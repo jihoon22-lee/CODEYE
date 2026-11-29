@@ -86,6 +86,8 @@ func pythonScopingCases() []bindCase {
 		{name: "an imported def whose module calls __import__", tree: map[string]string{"app/jobs.py": "from .util import helper\n\n\ndef run(x):\n    return helper(x)\n",
 			"app/util.py": "codec = __import__('json')\n" + pyHelper},
 			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", target: "app/util.py", first: "def helper(x):", last: "return x * 2"},
+		{name: "same-file def beside eval", tree: map[string]string{"app/jobs.py": "def run(x, expr=''):\n    eval(expr)\n    return helper(x)\n" + pyHelper},
+			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 		{name: "same-file def beside globals", tree: map[string]string{"app/jobs.py": "def run(x):\n    return helper(x)\n" + pyHelper + "\n\nglobals()['helper'] = abs\n"},
 			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 		{name: "an imported def whose module uses globals", tree: map[string]string{"app/jobs.py": "from .util import helper\n\n\ndef run(x):\n    return helper(x)\n",

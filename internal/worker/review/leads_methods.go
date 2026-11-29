@@ -1107,30 +1107,72 @@ func pyMetaclass(tokens []callToken, b pyBlock) bool {
 	return false
 }
 
-// pySelves tells which receivers of one Python source are an instance, the
-// scopes of self read once.
-type pySelves struct {
-	tokens []callToken
-	scopes scriptScopes
-}
-
-func newPySelves(tokens []callToken) *pySelves {
-	return &pySelves{tokens: tokens, scopes: scriptScopesOf(tokens, "self", true, false, nil)}
-}
-
-// instance reports a receiver ending at token at that is the instance of a
-// class: self as the first parameter of a plain method (pySelfClass), or
-// super() directly in a plain method.
-func (p *pySelves) instance(at int) bool {
-	tokens, blocks := p.tokens, p.scopes.blocks
+// pyClassReceiver reports the expression from token from to before token end
+// (a call's argument, an attribute's receiver) as visibly a class: cls; the
+// first parameter of a def in a class body Python calls with the class
+// (pyClassParameter); type(...); ... .__class__; super() in a def that is
+// no plain method. name is a single name it cannot tell: a class when the
+// world declares one of the name (leadWorld.pythonClass). Anything else (a
+// local, a parameter, self of a plain method, an attribute) it reads as an
+// instance.
+func pyClassReceiver(tokens []callToken, blocks []pyBlock, from, end int) (class bool, name string) {
 	switch {
-	case tokenIs(tokens, at, "self"):
-		return !tokenIs(tokens, at-1, ".") && pySelfClassOf(tokens, blocks, p.scopes, at) >= 0
-	case tokenIs(tokens, at, ")"):
-		open := tokens[at].parent
-		return tokenIs(tokens, open-1, "super") && !tokenIs(tokens, open-2, ".") && pyPlainMethod(tokens, blocks, innermostBlock(blocks, open-1, false))
+	case end-from == 1 && tokenName(tokens, from) && !tokens[from].quoted:
+		if tokens[from].text == "cls" || pyClassParameter(tokens, blocks, from) {
+			return true, ""
+		}
+		return false, tokens[from].text
+	case end-from >= 2 && tokenIs(tokens, end-1, "__class__") && tokenIs(tokens, end-2, "."):
+		return true, ""
+	case tokenIs(tokens, from+1, "(") && tokens[from+1].close == end-1:
+		switch {
+		case tokenIs(tokens, from, "type"):
+			return true, ""
+		case tokenIs(tokens, from, "super") && from+2 == end-1:
+			return !pyPlainMethod(tokens, blocks, innermostBlock(blocks, from, false)), ""
+		}
 	}
-	return false
+	return false, ""
+}
+
+// pyClassParameter reports a name token at bound, where it stands, to the
+// first parameter of a def directly in a class body that Python calls with
+// the class: no plain method (pyPlainMethod) and not a staticmethod.
+func pyClassParameter(tokens []callToken, blocks []pyBlock, at int) bool {
+	s := scriptScopesOf(tokens, tokens[at].text, true, false, nil)
+	var around []scriptOccurrence
+	for _, o := range s.occurrences {
+		if o.kind == occBinding && !o.module && o.from <= at && at <= o.to {
+			around = append(around, o)
+		}
+	}
+	if len(around) != 1 {
+		return false
+	}
+	p := around[0].at
+	open := tokens[p].parent
+	if open < 2 || !tokenIs(tokens, open, "(") || open+1 != p || !tokenIs(tokens, open-2, "def") {
+		return false
+	}
+	def := slices.IndexFunc(blocks, func(b pyBlock) bool { return b.kind == "def" && b.name == open-1 })
+	if def < 0 || pyPlainMethod(tokens, blocks, def) || slices.Contains(pyDecorators(tokens, blocks[def]), "staticmethod") {
+		return false
+	}
+	cls := innermostBlock(blocks, blocks[def].first, false)
+	return cls >= 0 && blocks[cls].kind == "class"
+}
+
+// pyFirstArgumentEnd is the token after the first argument of the call
+// opening at open: its "," or the call's ")".
+func pyFirstArgumentEnd(tokens []callToken, open int) int {
+	end := open + 1
+	for end < tokens[open].close && !(tokenIs(tokens, end, ",") && tokens[end].parent == open) {
+		if tokens[end].close > end {
+			end = tokens[end].close
+		}
+		end++
+	}
+	return end
 }
 
 // pyDecorators are the names of the decorators of block b (the last part
@@ -1225,8 +1267,6 @@ func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []
 			if c := class(i); c >= 0 {
 				owners = append(owners, c)
 			}
-		case (t.text == "exec" || t.text == "eval") && tokenIs(tokens, i+1, "(") && !tokenIs(tokens, i-1, "."):
-			writes = true
 		case t.text == "type" && tokenIs(tokens, i+1, "(") && !tokenIs(tokens, i-1, ".") && pyArguments(tokens, i+1) >= 3:
 			writes = true
 		}
@@ -1330,19 +1370,30 @@ var pyPatchWords = []string{"setattr", "delattr", "__setattr__", "__delattr__", 
 // attribute of a name shows what runs: setattr or delattr, or a call of
 // __setattr__ or __delattr__ (object.__setattr__(x, k, v),
 // type.__setattr__(C, k, v), x.__setattr__(k, v)), that names no string
-// (or is not called) on anything but an instance (pySelves.instance); a
+// (or is not called) on what is visibly a class (pyClassReceiver; names
+// lists the single names of receivers that are a class when the world
+// declares one so); a
 // class's __getattribute__; an assignment to __class__; a metaclass other
 // than abc's ABCMeta. An instance's own attributes of computed names
 // (setattr(self, k, v), self.__dict__.update(...)) may shadow a method too;
-// the resolver follows the declaration there, as an editor does. A class's
-// __dict__ cannot be written, so no write through one patches a class.
-func pyPatches(tokens []callToken) bool {
-	var selves *pySelves
-	instance := func(at int) bool {
-		if selves == nil {
-			selves = newPySelves(tokens)
+// the resolver follows the declaration there, as an editor does, and so it
+// does for any receiver not visibly a class (setattr(instance, k, v) of a
+// serializer). A class's __dict__ cannot be written, so no write through
+// one patches a class.
+func pyPatches(tokens []callToken) (patches bool, names []string) {
+	var blocks []pyBlock
+	class := func(from, end int) bool {
+		if blocks == nil {
+			blocks = pythonBlocks(tokens)
 		}
-		return selves.instance(at)
+		c, name := pyClassReceiver(tokens, blocks, from, end)
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+		return c
+	}
+	argument := func(open int) bool {
+		return tokenIs(tokens, open, "(") && class(open+1, pyFirstArgumentEnd(tokens, open))
 	}
 	for i, t := range tokens {
 		if !t.name || t.quoted {
@@ -1351,43 +1402,54 @@ func pyPatches(tokens []callToken) bool {
 		switch t.text {
 		case "setattr", "delattr":
 			// setattr(x, name, v) sets x's.
-			if pyComputedName(tokens, i+1, 1) && !(pyOneTokenArgument(tokens, i+1) && instance(i+2)) {
-				return true
+			if pyComputedName(tokens, i+1, 1) && argument(i+1) {
+				return true, nil
 			}
 		case "__setattr__", "__delattr__":
 			switch {
 			case tokenIs(tokens, i-1, "def"):
 				// Its def patches nothing by itself.
+			case tokenIs(tokens, i-1, ".") && tokenIs(tokens, i-2, "type") && !tokenIs(tokens, i-3, "."):
+				// type.__setattr__(C, name, v) sets a class's.
+				if pyComputedName(tokens, i+1, 1) {
+					return true, nil
+				}
 			case tokenIs(tokens, i-1, ".") && tokenIs(tokens, i-2, "object") && !tokenIs(tokens, i-3, "."):
 				// object.__setattr__(x, name, v) sets x's.
-				if pyComputedName(tokens, i+1, 1) && !(pyOneTokenArgument(tokens, i+1) && instance(i+2)) {
-					return true
+				if pyComputedName(tokens, i+1, 1) && argument(i+1) {
+					return true, nil
 				}
 			case tokenIs(tokens, i-1, "."):
-				// x.__setattr__(name, v) sets x's; type.__setattr__(C, name, v)
-				// a class's.
-				if pyComputedName(tokens, i+1, 0) && !instance(i-2) {
-					return true
+				// x.__setattr__(name, v) sets x's.
+				from := i - 2
+				if tokenIs(tokens, from, ")") {
+					from = tokens[from].parent - 1
+				}
+				for tokenIs(tokens, from-1, ".") && tokenName(tokens, from-2) {
+					from -= 2
+				}
+				if pyComputedName(tokens, i+1, 0) && from >= 0 && class(from, i-1) {
+					return true, nil
 				}
 			case pyComputedName(tokens, i+1, 0):
-				return true
+				return true, nil
 			}
 		case "__getattribute__":
 			if tokenIs(tokens, i-1, "def") {
-				return true
+				return true, nil
 			}
 		case "__class__":
 			if tokenIs(tokens, i-1, ".") && (assignsAfter(tokens, i) || pyTargetAttribute(tokens, i)) {
-				return true
+				return true, nil
 			}
 		case "metaclass":
 			if tokenIs(tokens, i+1, "=") && !tokenIs(tokens, i+2, "=") &&
 				!(tokenIs(tokens, i+2, "ABCMeta") && !tokenIs(tokens, i+3, ".") || tokenIs(tokens, i+2, "abc") && tokenIs(tokens, i+3, ".") && tokenIs(tokens, i+4, "ABCMeta")) {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, names
 }
 
 // pyComputedName reports a call of setattr's kind, whose "(" would be token

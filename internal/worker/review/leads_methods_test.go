@@ -47,9 +47,10 @@ const (
 // of the name through an attribute dictionary, a constructor parameter
 // property, a getter beside the method, a prototype's patch (Object.assign
 // onto one, a computed member of one, its replacement, setPrototypeOf),
-// setattr with a computed name on anything but the instance (a class, cls,
-// type(self), a receiver it cannot tell) or a same-named method in another
-// class is ambiguous; a getter or property alone, a field, a decorated
+// setattr with a computed name on what is visibly a class (cls, a name a
+// source declares as a class, type(x), x.__class__, super() in a
+// classmethod) or a same-named method in another class is ambiguous, one on
+// any other receiver (a parameter, an attribute) is not; a getter or property alone, a field, a decorated
 // method, an inherited method and a receiver that is not the instance
 // resolve nothing; a withheld source holding the name or a word of a
 // class's patch leaves the lead unanswered. The instance is narrow: a
@@ -59,9 +60,9 @@ const (
 // __class_getitem__, a def a classmethod alias or a class body's assignment
 // wraps, or a metaclass. A Python file that may rebind
 // its names (globals, global, another object's __dict__, __import__ is no
-// such code) stops no call through self, but exec in the anchor's file does,
-// and such code in the anchor's or the class's file stops a call through the
-// class's name.
+// such code, nor are exec and eval) stops no call through self, but such
+// code in the anchor's or the class's file stops a call through the class's
+// name.
 func TestMethodLeadsBindInAClosedWorld(t *testing.T) {
 	runBindCases(t, methodCases())
 }
@@ -366,18 +367,36 @@ func methodCases() []bindCase {
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 		{name: "setattr with a computed name on type(self)", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def install(self, name, f):\n        setattr(type(self), name, f)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
-		{name: "setattr with a computed name on a receiver it cannot tell", tree: map[string]string{"app/job.py": pyJob, "app/util.py": "def assign(target, name, value):\n    setattr(target, name, value)\n"},
-			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on a parameter", tree: map[string]string{"app/job.py": pyJob, "app/util.py": "def assign(target, name, value):\n    setattr(target, name, value)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
 		{name: "setattr with a computed name on a classmethod's first parameter named self", tree: map[string]string{"app/job.py": pyJob,
 			"app/base.py": "class Base:\n    @classmethod\n    def configure(self, **options):\n        for k, v in options.items():\n            setattr(self, k, v)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 		{name: "setattr with a computed name on a function's parameter named self", tree: map[string]string{"app/job.py": pyJob, "app/init.py": "def init(self, **options):\n    for k, v in options.items():\n        setattr(self, k, v)\n"},
-			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
 		{name: "setattr with a computed name on an attribute of self", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def __init__(self, **options):\n        for k, v in options.items():\n            setattr(self.settings, k, v)\n"},
-			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
 		{name: "super().__setattr__ with a computed name in a classmethod", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    @classmethod\n    def configure(cls, name, value):\n        super().__setattr__(name, value)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
-		{name: "object.__setattr__ with a computed name on a receiver it cannot tell", tree: map[string]string{"app/job.py": pyJob, "app/util.py": "def force(target, name, value):\n    object.__setattr__(target, name, value)\n"},
+		{name: "object.__setattr__ with a computed name on a parameter", tree: map[string]string{"app/job.py": pyJob, "app/util.py": "def force(target, name, value):\n    object.__setattr__(target, name, value)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "setattr with a computed name on type of a parameter", tree: map[string]string{"app/job.py": pyJob, "app/util.py": "def install(obj, name, f):\n    setattr(type(obj), name, f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on a parameter's __class__", tree: map[string]string{"app/job.py": pyJob, "app/util.py": "def install(obj, name, f):\n    setattr(obj.__class__, name, f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "__setattr__ with a computed name through self's __class__", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def install(self, name, f):\n        self.__class__.__setattr__(name, f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on a staticmethod's first parameter", tree: map[string]string{"app/job.py": pyJob,
+			"app/util.py": "class Util:\n    @staticmethod\n    def assign(target, name, value):\n        setattr(target, name, value)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "setattr with a computed name on a name no source declares as a class", tree: map[string]string{"app/job.py": pyJob,
+			"app/config.py": "import types\n\nConfig = types.SimpleNamespace()\n\n\ndef load(data):\n    for k, v in data.items():\n        setattr(Config, k, v)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "setattr with a computed name on a name a withheld source holds", tree: map[string]string{"app/job.py": pyJob,
+			"app/config.py": "def load(data):\n    for k, v in data.items():\n        setattr(Settings, k, v)\n", "app/keys.py": "Settings = None\n"},
+			withheld: []string{"app/keys.py"}, path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on a class of another module", tree: map[string]string{"app/job.py": pyJob,
+			"app/config.py": "from .models import Model\n\n\ndef load(data):\n    for k, v in data.items():\n        setattr(Model, k, v)\n", "app/models.py": "class Model:\n    pass\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 		{name: "type.__setattr__ with a computed name", tree: map[string]string{"app/job.py": pyJob, "app/meta.py": "def install(cls, name, f):\n    type.__setattr__(cls, name, f)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
@@ -428,8 +447,8 @@ func methodCases() []bindCase {
 
 		{name: "an ordinary Python method beside an attribute named eval", tree: map[string]string{"app/job.py": pyJob + "\n    def check(self, model):\n        return model.eval()\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
-		{name: "an ordinary Python method beside exec in its file", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def run(self, x):\n", "    def run(self, x, code=''):\n        exec(code)\n", 1)},
-			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
+		{name: "an ordinary Python method beside exec and eval in its file", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def run(self, x):\n", "    def run(self, x, code=''):\n        exec(code)\n        eval(code)\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
 		{name: "a staticmethod through a class name globals rebinds", tree: map[string]string{"app/job.py": pyStaticJob + "\n\nglobals()['Job'] = object\n"},
 			path: "app/job.py", line: "return Job.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 		{name: "a staticmethod of an imported class whose module uses globals", tree: map[string]string{"app/run.py": "from .job import Job\n\n\ndef run(x):\n    return Job.helper(x)\n",

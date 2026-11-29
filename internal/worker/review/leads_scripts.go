@@ -1353,7 +1353,7 @@ func (r *leadResolver) scriptDefinitions(scan *leadScan, anchor record.Excerpt, 
 		return nil, false, false, "", nil
 	}
 	tokens := leadTokens(anchor.Path, text)
-	if tokens == nil || python && pythonExecutes(tokens) {
+	if tokens == nil {
 		return nil, false, false, "", nil
 	}
 	// Where the file's names may be rebound at run time no call binds by its
@@ -1478,18 +1478,6 @@ func pythonLeadRebinds(tokens []callToken) bool {
 			if tokenIs(tokens, i+1, "*") {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-// pythonExecutes reports a Python file that names exec or eval (not as an
-// attribute): the code it runs may patch any class of the file, so no call
-// of the file binds.
-func pythonExecutes(tokens []callToken) bool {
-	for i, t := range tokens {
-		if t.name && !t.quoted && (t.text == "exec" || t.text == "eval") && !tokenIs(tokens, i-1, ".") {
-			return true
 		}
 	}
 	return false

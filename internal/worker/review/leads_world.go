@@ -72,6 +72,9 @@ type leadWorld struct {
 	native  map[[2]string]nativeFile
 	methods map[[2]string]methodFile
 	patches map[string]bool
+	// classes caches whether a Python source of the world declares a class
+	// of a name (pythonClass).
+	classes map[string]bool
 }
 
 // worldSet is the sources of one language the world read, in manifest
@@ -106,7 +109,7 @@ func (r *leadResolver) closedWorld() *leadWorld {
 		}
 		r.world = &leadWorld{r: r, read: read, texts: map[string]string{}, opaque: map[string]string{}, untokenized: map[string]bool{},
 			sets: map[string]*worldSet{}, holding: map[[2]string]map[string]bool{}, native: map[[2]string]nativeFile{}, methods: map[[2]string]methodFile{},
-			patches: map[string]bool{}}
+			patches: map[string]bool{}, classes: map[string]bool{}}
 	}
 	return r.world
 }
@@ -354,8 +357,10 @@ func (w *leadWorld) methodAnswer(lang, p, name string, owner int, declarations f
 		return why, nil
 	}
 	for _, q := range candidates {
-		patches, ok := w.patching(lang, q)
+		patches, ok, err := w.patching(lang, q)
 		switch {
+		case err != nil:
+			return "", err
 		case !ok:
 			return record.LeadDefinitionMissing, nil
 		case patches:
@@ -427,22 +432,67 @@ func (w *leadWorld) tokens(p string) []callToken {
 }
 
 // patching reports a source of lang that may patch a class (jsPatches,
-// pyPatches); false ok when it cannot be tokenized.
-func (w *leadWorld) patching(lang, p string) (patches, ok bool) {
+// pyPatches, a receiver of a Python setattr the world declares as a class:
+// pythonClass); false ok when it cannot be tokenized.
+func (w *leadWorld) patching(lang, p string) (patches, ok bool, err error) {
 	if v, seen := w.patches[p]; seen {
-		return v, true
+		return v, true, nil
 	}
 	tokens := w.tokens(p)
 	if tokens == nil {
-		return false, false
+		return false, false, nil
 	}
 	if lang == "python" {
-		patches = pyPatches(tokens)
+		var names []string
+		patches, names = pyPatches(tokens)
+		for _, name := range names {
+			if patches {
+				break
+			}
+			if patches, err = w.pythonClass(name); err != nil {
+				return false, false, err
+			}
+		}
 	} else {
 		patches = jsPatches(tokens)
 	}
 	w.patches[p] = patches
-	return patches, true
+	return patches, true, nil
+}
+
+// pythonClass reports a class statement of name in a Python source of the
+// world, or a source holding the name the world cannot read for one
+// (withheld, not text, not tokenized, past maxWorldFiles): it may be one.
+func (w *leadWorld) pythonClass(name string) (bool, error) {
+	if v, ok := w.classes[name]; ok {
+		return v, nil
+	}
+	found, reason, err := w.holdingName("python", name)
+	if err != nil {
+		return false, err
+	}
+	class := reason != "" || len(found) > maxWorldFiles
+	for _, q := range w.sets["python"].paths {
+		if class {
+			break
+		}
+		if !found[q] {
+			continue
+		}
+		tokens := w.tokens(q)
+		if w.opaqueReason(q) != "" || tokens == nil {
+			class = true
+			break
+		}
+		for k := range tokens {
+			if tokenIs(tokens, k, "class") && tokenIs(tokens, k+1, name) && statementStart(tokens, k) {
+				class = true
+				break
+			}
+		}
+	}
+	w.classes[name] = class
+	return class, nil
 }
 
 // method reads what the world's source p of lang holds for the method name;
