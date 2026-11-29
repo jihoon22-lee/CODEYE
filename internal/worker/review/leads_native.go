@@ -32,7 +32,8 @@ import (
 // declaration, a call in a class, a member function, an initializer's
 // braces or a lambda at namespace scope bind nothing; so does, in C++ with a
 // system include, a name the C library also declares. A name in a template
-// parameter list declares nothing. A header anchor reads with C++ rules (no
+// parameter list declares nothing. A function-like macro in a declaration's
+// specifiers (API(int) f(int x)) is part of its type (nativeTypeMacros). A header anchor reads with C++ rules (no
 // translation unit says which language includes it); an included header
 // follows its includer.
 
@@ -158,12 +159,11 @@ func (u *nativeUnit) block(b int) nativeBlock {
 			return nativeBlock{kind: "init"}
 		}
 	}
-	for x, k := range h {
-		if tokenIs(t, k, "(") && x > 0 && h[x-1] == k-1 && tokenName(t, k-1) && !slices.Contains(nativeSkipNames, t[k-1].text) {
-			name := k - 1
-			member := tokenIs(t, name-1, ":") && tokenIs(t, name-2, ":") || tokenIs(t, name-1, "~") || tokenIs(t, name-1, "operator")
-			return nativeBlock{kind: "function", name: name, params: k, member: member}
-		}
+	if pairs := nativeNamePairs(t, h); len(pairs) > 0 {
+		k := h[pairs[nativeTypeMacros(t, h, pairs)]]
+		name := k - 1
+		member := tokenIs(t, name-1, ":") && tokenIs(t, name-2, ":") || tokenIs(t, name-1, "~") || tokenIs(t, name-1, "operator")
+		return nativeBlock{kind: "function", name: name, params: k, member: member}
 	}
 	for _, k := range h {
 		switch t[k].text {
@@ -172,6 +172,45 @@ func (u *nativeUnit) block(b int) nativeBlock {
 		}
 	}
 	return nativeBlock{}
+}
+
+// nativeNamePairs are the indices in a declaration's head h (its tokens at
+// its depth) of each "(" a name stands right before, the names of
+// nativeSkipNames aside.
+func nativeNamePairs(t []callToken, h []int) []int {
+	var pairs []int
+	for x, k := range h {
+		if tokenIs(t, k, "(") && x > 0 && h[x-1] == k-1 && tokenName(t, k-1) && !slices.Contains(nativeSkipNames, t[k-1].text) {
+			pairs = append(pairs, x)
+		}
+	}
+	return pairs
+}
+
+// nativeStorageWords may stand before a function-like macro that writes a
+// declaration's type (static API(int) f(void), const API(char) *g(void)).
+var nativeStorageWords = []string{"static", "extern", "inline", "__inline", "__inline__", "__forceinline", "constexpr", "const", "volatile"}
+
+// nativeTypeMacros is the index in pairs (nativeNamePairs of the head h) of
+// the name "(" pair a namespace-scope declaration declares: the first, past
+// function-like macros in its specifiers (API(int) f(void), static API(int)
+// CALL(c) f(void)). Such a macro is a pair before another that only storage
+// words, qualifiers (nativeStorageWords) and such macros stand before (a
+// macro after a definition's parameters, f(void) NOTHROW(x), is none): no
+// call stands there at namespace scope, so the later pair declares. A macro
+// that holds the declared name (MACRO(f, int)) declares nothing the reader
+// sees.
+func nativeTypeMacros(t []callToken, h, pairs []int) int {
+	from := 0
+	for m, x := range pairs[:len(pairs)-1] {
+		for y := from; y < x-1; y++ {
+			if !slices.ContainsFunc(nativeStorageWords, func(w string) bool { return tokenIs(t, h[y], w) }) {
+				return m
+			}
+		}
+		from = x + 1
+	}
+	return len(pairs) - 1
 }
 
 // declScope is the namespace path of token x when it sits at namespace
@@ -367,7 +406,7 @@ func (u *nativeUnit) decls(name string) []nativeDecl {
 		d := nativeDecl{unit: u, name: i, first: start, scope: append(scope, qualifier...)}
 		d.static = slices.ContainsFunc(t[start:head], func(x callToken) bool { return x.depth == t[i].depth && x.text == "static" })
 		if tokenIs(t, i+1, "(") {
-			if head > start && !nativeTypeToken(t, head-1) && !tokenIs(t, head-1, "*") && !tokenIs(t, head-1, "&") {
+			if head > start && !nativeTypeToken(t, head-1) && !tokenIs(t, head-1, "*") && !tokenIs(t, head-1, "&") && !u.declaredPastMacros(start, i) {
 				continue // a call in an expression
 			}
 			close := t[i+1].close
@@ -412,6 +451,21 @@ func (u *nativeUnit) decls(name string) []nativeDecl {
 		out = append(out, d)
 	}
 	return out
+}
+
+// declaredPastMacros reports name token i, a "(" after it, as the name the
+// declaration from token start declares past function-like macros in its
+// specifiers (nativeTypeMacros).
+func (u *nativeUnit) declaredPastMacros(start, i int) bool {
+	t := u.tokens
+	var h []int
+	for k := start; k <= i+1; k++ {
+		if t[k].depth == t[i].depth {
+			h = append(h, k)
+		}
+	}
+	pairs := nativeNamePairs(t, h)
+	return len(pairs) > 1 && h[pairs[nativeTypeMacros(t, h, pairs)]] == i+1
 }
 
 // nativeTemplateEnd is the token after a template parameter list opening a

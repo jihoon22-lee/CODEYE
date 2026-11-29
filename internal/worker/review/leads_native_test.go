@@ -36,6 +36,10 @@ const ratesCaller = "#include <stdio.h>\n#include <string.h>\n#include \"rates.h
 // parameter, a default argument) or a prototype's numeric default argument.
 // In C++ the innermost namespace declaring
 // the name decides, an anonymous namespace's names being visible around it.
+// A function-like macro in a declaration's specifiers past storage words
+// only (API(int) f(int x)) is part of the type; one holding the name
+// (MACRO(f, int)) or a parenthesized name declares nothing the reader sees,
+// and a conditional definition written so stays ambiguous.
 func TestNativeDefinitionLeadsFollowLookup(t *testing.T) {
 	runBindCases(t, nativeLookupCases())
 }
@@ -74,6 +78,10 @@ func nativeLookupCases() []bindCase {
 			path: "native/abs.c", line: "return abs(n);", symbol: "abs", target: "native/abs.c", first: "static int abs(", last: "// abs end"},
 		{name: "a C++ prototype with a numeric default argument", tree: map[string]string{"native/notify.cpp": "void notify(int level = 0);\n\nint run() {\n  notify();\n  return 0;\n}\n\nvoid notify(int level) {\n  (void)level;\n} // notify end\n"},
 			path: "native/notify.cpp", line: "  notify();", symbol: "notify", target: "native/notify.cpp", first: "void notify(int level) {", last: "// notify end"},
+		{name: "a definition whose type a function-like macro writes", tree: map[string]string{"native/core.c": "#define API(t) t\n\nAPI(int) foo(int x)\n{\n    return x;\n} // foo end\n\nint bar(void)\n{\n    return foo(1);\n}\n"},
+			path: "native/core.c", line: "return foo(1);", symbol: "foo", target: "native/core.c", first: "API(int) foo(int x)", last: "// foo end"},
+		{name: "a call in a function past storage words and two type macros", tree: map[string]string{"native/core.c": "#define API(t) t\n#define CALL(c)\n\nstatic API(int) CALL(fast) foo(int x)\n{\n    return x;\n} // foo end\n\nAPI(int) *bar(void)\n{\n    return foo(1) ? 0 : 0;\n}\n"},
+			path: "native/core.c", line: "return foo(1)", symbol: "foo", target: "native/core.c", first: "static API(int) CALL(fast) foo(int x)", last: "// foo end"},
 
 		{name: "parameter of the name", tree: map[string]string{"native/app.c": "#include \"rates.h\"\n\nint run(int (*rate)(int), int n) {\n  return rate(n);\n}\n", "native/rates.h": ratesHeader, "native/rates.c": ratesSource},
 			path: "native/app.c", line: "return rate(n);", symbol: "rate", reason: record.LeadDefinitionMissing},
@@ -128,6 +136,16 @@ func nativeLookupCases() []bindCase {
 			path: "native/app.c", line: "return rate(n);", symbol: "rate", reason: record.LeadAmbiguous},
 		{name: "definitions under both branches of a condition", tree: map[string]string{"native/app.c": "#ifdef FAST\nstatic int rate(int n) {\n  return n * 8;\n}\n#else\nstatic int rate(int n) {\n  return n * 7;\n}\n#endif\n\nint run(int n) {\n  return rate(n);\n}\n"},
 			path: "native/app.c", line: "return rate(n);", symbol: "rate", reason: record.LeadAmbiguous},
+		{name: "a conditional definition whose type a function-like macro writes", tree: map[string]string{"native/core.c": "#define API(t) t\n\n#if FAST\nAPI(int) foo(int x)\n{\n    return x;\n}\n#endif\n\nint bar(void)\n{\n    return foo(1);\n}\n"},
+			path: "native/core.c", line: "return foo(1);", symbol: "foo", reason: record.LeadAmbiguous},
+		{name: "a function-like macro holding the name", tree: map[string]string{"native/core.c": "#define DEFINE_FN(name, t) t name(t x) { return x; }\n\nDEFINE_FN(foo, int)\n\nint bar(void)\n{\n    return foo(1);\n}\n"},
+			path: "native/core.c", line: "return foo(1);", symbol: "foo", reason: record.LeadDefinitionMissing},
+		{name: "a parenthesized name", tree: map[string]string{"native/core.c": "int (foo)(int x)\n{\n    return x;\n}\n\nint bar(void)\n{\n    return foo(1);\n}\n"},
+			path: "native/core.c", line: "return foo(1);", symbol: "foo", reason: record.LeadDefinitionMissing},
+		{name: "a call in an out-of-line member function whose type a macro writes", tree: map[string]string{"native/shape.cpp": "#define API(t) t\n\nint area(int w, int h) {\n  return w * h;\n}\n\nAPI(int) Shape::run() {\n  return area(1, 2);\n}\n"},
+			path: "native/shape.cpp", line: "return area(1, 2);", symbol: "area", reason: record.LeadDefinitionMissing},
+		{name: "a parameter of the name in a definition before a trailing macro", tree: map[string]string{"native/core.c": "#define NOTHROW(x)\n\nint f(int x)\n{\n    return x;\n}\n\nint apply(int (*f)(int)) NOTHROW(1)\n{\n    return f(1);\n}\n"},
+			path: "native/core.c", line: "return f(1);", symbol: "f", reason: record.LeadDefinitionMissing},
 	}
 }
 
@@ -163,6 +181,39 @@ func TestNativeHeaderPrototypeReachesItsDefinition(t *testing.T) {
 				t.Fatalf("lead %+v", l)
 			}
 			for k, w := range want {
+				if g := l.Targets[k]; g.Path != w.Path || g.Start != w.Start || g.End != w.End || g.Partial != w.Partial {
+					t.Fatalf("target %d %+v, want %+v", k, g, w)
+				}
+			}
+		})
+	}
+}
+
+// A function-like macro in a declaration's specifiers (API(int) f(int x),
+// the style of a library built as a DLL) is part of the type: a header
+// prototype written so reaches the one definition written so, sent first
+// with the prototype partial after it, and alone it is sent alone.
+func TestNativeMacroTypedPrototypeReachesItsDefinition(t *testing.T) {
+	header := "#pragma once\n#define API(t) t\n\nAPI(int) foo(int x);\n"
+	use := "#include \"api.h\"\n\nint run(void) {\n  return foo(1);\n}\n"
+	lib := "#include \"api.h\"\n\nAPI(int) foo(int x) {\n  return x;\n} // foo end\n"
+	proto := record.LeadTarget{Path: "native/api.h", Start: 4, End: 4, Partial: true}
+	for _, c := range []struct {
+		name string
+		tree map[string]string
+		want []record.LeadTarget
+	}{
+		{"with its definition", map[string]string{"native/api.h": header, "native/use.c": use, "native/lib.c": lib}, []record.LeadTarget{{Path: "native/lib.c", Start: 3, End: 5}, proto}},
+		{"alone", map[string]string{"native/api.h": header, "native/use.c": use}, []record.LeadTarget{proto}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := leadStage(t, treeJob(t, c.tree))
+			window, anchor := leadWindow(t, s, "native/use.c", "return foo(1);", 0)
+			l := resolveOne(t, s, record.LeadNeedDefinition, "foo", window, anchor)
+			if !l.Resolved() || len(l.Targets) != len(c.want) {
+				t.Fatalf("lead %+v, want %+v", l, c.want)
+			}
+			for k, w := range c.want {
 				if g := l.Targets[k]; g.Path != w.Path || g.Start != w.Start || g.End != w.End || g.Partial != w.Partial {
 					t.Fatalf("target %d %+v, want %+v", k, g, w)
 				}
