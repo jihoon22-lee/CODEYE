@@ -840,7 +840,7 @@ func jsReflected(tokens []callToken, i int) bool {
 
 // jsPatchWords are the words of a JavaScript or TypeScript source that may
 // patch a class (jsPatches): a source holding none does not.
-var jsPatchWords = []string{"prototype", "__proto__", "setPrototypeOf"}
+var jsPatchWords = []string{"prototype", "__proto__", "setPrototypeOf", "getPrototypeOf"}
 
 // jsPatches reports a JavaScript or TypeScript source that may patch a
 // class so that no member of a name shows what runs: an assignment to a
@@ -848,7 +848,10 @@ var jsPatchWords = []string{"prototype", "__proto__", "setPrototypeOf"}
 // key is no string (X.prototype[k] = ..., delete X.prototype[k]);
 // Object.assign, Object.defineProperty or defineProperties,
 // Reflect.defineProperty or Reflect.set on a prototype (X.prototype,
-// this.constructor.prototype); setPrototypeOf; __proto__. An instance's own
+// this.constructor.prototype); setPrototypeOf; __proto__; a prototype or
+// getPrototypeOf(...) whose value goes on (jsEscapes: an argument, as of
+// extend(Job.prototype, ...) or install.call(Job.prototype), a variable's
+// value), or a computed member of getPrototypeOf(...) written. An instance's own
 // members of computed names (this[k] = ..., Object.assign(this, ...) in a
 // class's method) may shadow a method too; the resolver follows the
 // declaration there, as an editor does. TypeScript's ambient declarations (jsAmbient) patch nothing.
@@ -864,7 +867,12 @@ func jsPatches(tokens []callToken) bool {
 		case t.text == "setPrototypeOf":
 			return true
 		case t.text == "prototype" && tokenIs(tokens, i-1, "."):
-			if assignsAfter(tokens, i) || tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close) {
+			if assignsAfter(tokens, i) || tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close) || jsEscapes(tokens, i) {
+				return true
+			}
+		case t.text == "getPrototypeOf" && tokenIs(tokens, i+1, "("):
+			end := tokens[i+1].close
+			if tokenIs(tokens, end+1, "[") && !jsStringKey(tokens, end+1) && jsWritten(tokens, tokens[end+1].close) || jsEscapes(tokens, end) {
 				return true
 			}
 		case tokenIs(tokens, i+1, "(") && tokenIs(tokens, i-1, ".") && jsPrototypeArgument(tokens, i+1) &&
@@ -873,6 +881,47 @@ func jsPatches(tokens []callToken) bool {
 		}
 	}
 	return false
+}
+
+// jsEscapes reports an expression ending at token end (a prototype, a call
+// of getPrototypeOf) whose value goes on: a call's argument, a variable's
+// value, a return, a member of a literal. Its members read (X.prototype.m,
+// a call through it), a comparison or typeof keep it.
+func jsEscapes(tokens []callToken, end int) bool {
+	next := end + 1
+	switch {
+	case next >= len(tokens):
+		return false
+	case tokenIs(tokens, next, ".") || tokenIs(tokens, next, "[") || tokenIs(tokens, next, "(") || tokenIs(tokens, next, "?"):
+		return false
+	case tokenIs(tokens, next, "=") || tokenIs(tokens, next, "!") && tokenIs(tokens, next+1, "="):
+		// An assignment (a patch already) or a comparison.
+		return false
+	}
+	// The chain's start: names joined by ".", calls and keys.
+	start := end
+	for {
+		switch {
+		case tokenIs(tokens, start, ")") || tokenIs(tokens, start, "]"):
+			start = tokens[start].parent
+			if tokenName(tokens, start-1) && !tokens[start-1].quoted || tokenIs(tokens, start-1, ")") || tokenIs(tokens, start-1, "]") {
+				start-- // a call's callee or a key's object
+				continue
+			}
+		case tokenIs(tokens, start-1, ".") && (tokenName(tokens, start-2) || tokenIs(tokens, start-2, ")") || tokenIs(tokens, start-2, "]")):
+			start -= 2
+			continue
+		}
+		break
+	}
+	prev := start - 1
+	switch {
+	case tokenIs(tokens, prev, "=") && (tokenIs(tokens, prev-1, "=") || tokenIs(tokens, prev-1, "!")):
+		return false
+	case slices.ContainsFunc([]string{"typeof", "instanceof", "keyof", "void", "delete"}, func(w string) bool { return tokenIs(tokens, prev, w) }):
+		return false
+	}
+	return true
 }
 
 // jsMergedInto reports a token at that is the whole first argument of
