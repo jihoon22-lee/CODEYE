@@ -374,6 +374,45 @@ func (w *leadWorld) methodAnswer(lang, p, name string, owner int, declarations f
 	return "", nil
 }
 
+// mangledAnswer is whether the world leaves the Python class whose block's
+// name token is owner in p the only class declaring the member symbol (a
+// name __m Python mangles) among the classes whose name, leading
+// underscores stripped, is class: each mangles it to the same _class__m. ""
+// when it does, else lead_ambiguous, lead_definition_not_found (a source
+// holding symbol the reader cannot tokenize) or the reason the world cannot
+// answer.
+func (w *leadWorld) mangledAnswer(p, symbol, class string, owner int) (string, error) {
+	named, reason, err := w.holdingName("python", symbol)
+	if err != nil || reason != "" {
+		return reason, err
+	}
+	var candidates []string
+	for _, q := range w.sets["python"].paths {
+		if named[q] {
+			candidates = append(candidates, q)
+		}
+	}
+	if len(candidates) > maxWorldFiles {
+		return record.LeadScanLimit, nil
+	}
+	if why := w.opaqueAmong(candidates); why != "" {
+		return why, nil
+	}
+	for _, q := range candidates {
+		f, ok := w.method("python", q, symbol)
+		if !ok {
+			return record.LeadDefinitionMissing, nil
+		}
+		tokens := w.tokens(q)
+		for _, o := range f.owners {
+			if strings.TrimLeft(tokens[o].text, "_") == class && (q != p || o != owner) {
+				return record.LeadAmbiguous, nil
+			}
+		}
+	}
+	return "", nil
+}
+
 // tokens is the world's source p tokenized, or nil when the reader cannot
 // tokenize it.
 func (w *leadWorld) tokens(p string) []callToken {

@@ -157,9 +157,14 @@ func (r *leadResolver) pythonSelfCall(p string, tokens []callToken, blocks []pyB
 	name, owner := symbol, blocks[cls].name
 	if class := strings.TrimLeft(tokens[owner].text, "_"); class != "" && strings.HasPrefix(symbol, "__") && !strings.HasSuffix(symbol, "__") {
 		// Name mangling makes it the class's own (_Class__name): the class's
-		// code reaches it, and code anywhere spelling the mangled name.
+		// code reaches it, and code anywhere spelling the mangled name, and
+		// so does another class of the same name past leading underscores
+		// declaring __name (a subclass class Client(base.Client)).
 		if _, writes := pyMemberSites(tokens, blocks, symbol); writes {
 			return leadHit{}, false, record.LeadAmbiguous, nil
+		}
+		if why, err := r.closedWorld().mangledAnswer(p, symbol, class, owner); err != nil || why != "" {
+			return leadHit{}, false, why, err
 		}
 		name, owner = "_"+class+symbol, -1
 	}
