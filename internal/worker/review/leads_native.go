@@ -12,7 +12,7 @@ import (
 // of the lead's name on the anchor lines binds by the language's lookup over
 // the anchor and the project headers its quoted includes reach (four
 // levels, sixteen headers; a system <...> include is not read and does not
-// stop the reading). A declaration of the name in the enclosing function (a
+// stop the reading; a header the lead may not send is read, never sent). A declaration of the name in the enclosing function (a
 // parameter, a local, a structured binding) is no project function; else
 // the innermost namespace scope declaring the name decides (the call's
 // namespaces outward, the file last). There a variable of the name binds
@@ -649,8 +649,9 @@ func (u *nativeUnit) calls(anchor record.Excerpt, symbol string) []int {
 }
 
 // nativeTU is the anchor's translation unit as a lead reads it: the anchor
-// and the project headers its quoted includes reach; complete reports every
-// quoted include read.
+// and the project headers its quoted includes reach, read through the closed
+// world when the lead may not send them (leadWorld.header); complete reports
+// every quoted include read.
 type nativeTU struct {
 	units    []*nativeUnit
 	complete bool
@@ -685,6 +686,11 @@ func (r *leadResolver) nativeTranslationUnit(scan *leadScan, anchor *nativeUnit)
 				continue
 			}
 			text, ok, err := scan.index.text(h)
+			if err == nil && !ok {
+				// A header the lead may not send (outside the scope or a pull
+				// request's change, generated) is read for its declarations.
+				text, ok, err = r.closedWorld().header(h)
+			}
 			if err != nil {
 				return nativeTU{}, err
 			}

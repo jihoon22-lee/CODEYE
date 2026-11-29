@@ -290,6 +290,32 @@ func (w *leadWorld) opaqueAmong(paths []string) string {
 	return reason
 }
 
+// header is the text of the project header p a C or C++ translation unit
+// includes, read for the unit's declarations and never sent, generated or
+// not, inside or outside the run's scope and a pull request's change: false
+// when the snapshot gives no bytes for it or no question may tokenize it
+// (opaqueReason).
+func (w *leadWorld) header(p string) (string, bool, error) {
+	e, ok := w.r.catalog.files[p]
+	if !ok || e.Kind != "file" || e.Size == nil || e.SHA256 == "" || e.ExcludedReason != "" {
+		return "", false, nil
+	}
+	if _, ok := w.texts[p]; !ok {
+		if err := w.r.s.ctx.Err(); err != nil {
+			return "", false, err
+		}
+		text, ok, err := w.read(e)
+		if err != nil || !ok {
+			return "", false, err
+		}
+		w.texts[p] = text
+	}
+	if w.opaqueReason(p) != "" {
+		return "", false, nil
+	}
+	return w.text(p), true, nil
+}
+
 // text is the world's source p as the lead's scan reads it.
 func (w *leadWorld) text(p string) string {
 	return strings.TrimSuffix(w.texts[p], "\n")
