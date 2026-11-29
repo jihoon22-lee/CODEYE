@@ -44,12 +44,17 @@ const (
 // initializer); self the first parameter of a plain method, bound nowhere
 // else (a nested function's closure keeps it). A subclass's override, an
 // instance or class assignment, an annotation (a dataclass field), a write
-// of the name through an attribute dictionary, a constructor parameter
+// of the name through an attribute dictionary (its key any string of the
+// name: triple-quoted, prefixed, in parentheses, joined from adjacent
+// strings, a template without substitutions), a constructor parameter
 // property, a getter beside the method, a prototype's patch (Object.assign
 // onto one, a computed member of one, its replacement, setPrototypeOf),
 // setattr with a computed name on what is visibly a class (cls, a name a
 // source declares as a class, type(x), x.__class__, super() in a
-// classmethod) or a same-named method in another class is ambiguous, one on
+// classmethod), setattr with a name joined from adjacent strings on any
+// receiver (the word search does not find it), a def a compound statement
+// of the class body holds (if, try) or a same-named method in another class
+// is ambiguous, one on
 // any other receiver (a parameter, an attribute) is not; a getter or property alone, a field, a decorated
 // method, an inherited method and a receiver that is not the instance
 // resolve nothing; a withheld source holding the name or a word of a
@@ -430,6 +435,54 @@ func methodCases() []bindCase {
 			withheld: []string{"app/register.py"}, path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadWithheld},
 		{name: "object.__setattr__ of the name", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job):\n    object.__setattr__(job, 'helper', abs)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr of the name in a triple-quoted string", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    setattr(job, \"\"\"helper\"\"\", f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr of the name in a single-quoted triple string", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    setattr(job, '''helper''', f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr of an f-string with fields on a class", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "class Registry:\n    @classmethod\n    def install(cls, name, f):\n        setattr(cls, f'{name}', f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr of the name in parentheses", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    setattr(job, ('helper'), f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "object.__setattr__ of the name in parentheses", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    object.__setattr__(job, (('helper')), f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr of the name with a raw or f prefix", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    setattr(job, rf'helper', f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr of a name joined from adjacent strings", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    setattr(job, 'hel' 'per', f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "object.__setattr__ of a name joined from adjacent strings", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    object.__setattr__(job, 'hel' 'per', f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "x.__setattr__ of a name joined from adjacent strings", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    job.__setattr__('hel'\n                    'per', f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "an item of a name joined from adjacent strings in __dict__ beside the name", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    job.__dict__['hel' 'per'] = f\n    return job.helper\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "the name as a key of a dictionary merged into __dict__", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    job.__dict__ |= {'helper': f}\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "an ordinary Python method beside strings of the name read and other names written", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job, f):\n    '''helper'''\n    log(('helper'), 'hel' 'per')\n    setattr(job, 'other', f)\n    setattr(job, f'{name}', f)\n    setattr(job, name('helper'), f)\n    setattr(job, b'helper', f)\n    job.__dict__ |= {'other': f}\n    job.__dict__['help' 'er2'] = f\n    x = 'hel'\n    'per'\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "a Python method an if of the class body defines", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def helper(self, x):\n        return x + 1  # helper end\n", "    if FAST:\n        def helper(self, x):\n            return x + 1  # helper end\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a Python method a try of the class body defines", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def helper(self, x):\n        return x + 1  # helper end\n", "    try:\n        from .fast import helper\n    except ImportError:\n        def helper(self, x):\n            return x + 1  # helper end\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "an ordinary Python method after an if of the class body", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def helper(self, x):\n        return x + 1  # helper end\n", "    if FAST:\n        size = 2\n\n    def helper(self, x):\n        return x + 1  # helper end\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "a member of the name in a template written", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  job[`helper`] = f;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a member of the name in parentheses written", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  job[('helper')] = f;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a property of the name in a template defined", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  Object.defineProperty(job, `helper`, { value: f });\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a property of the name in parentheses defined", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  Object.defineProperty(job, (('helper')), { value: f });\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "Reflect.set of the name in a template", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  Reflect.set(job, `helper`, f);\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a prototype's member written under a key a string begins", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "import { Job } from './job.js';\n\nexport function patch(k, f) {\n  Job.prototype['on' + k] = f;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a prototype's member written under a template with a substitution", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "import { Job } from './job.js';\n\nexport function patch(k, f) {\n  Job.prototype[`${k}`] = f;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "Reflect.set of the name in parentheses", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  Reflect.set(job, ('helper'), f);\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "an ordinary method beside templates of the name read and other names written", tree: map[string]string{"app/job.ts": tsJob, "app/patch.js": "export function patch(job, f) {\n  console.log(`helper`, ('helper'));\n  job[`other`] = f;\n  job[(`other`)] = f;\n  job[`hel${'per'}`];\n  return `helper`;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
 		{name: "setattr with a computed name on self in __new__", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def __new__(self, *args):\n        for k, v in HOOKS.items():\n            setattr(self, k, v)\n        return object.__new__(self)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 		{name: "setattr with a computed name on self in __init_subclass__", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def __init_subclass__(self, **hooks):\n        for k, v in hooks.items():\n            setattr(self, k, v)\n"},

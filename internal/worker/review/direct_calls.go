@@ -45,6 +45,9 @@ type callToken struct {
 	name, quoted        bool
 	stringLiteral       bool
 	character           bool
+	// value is the value of a string literal the lead scan reads whose
+	// text holds none (leadLiteralValues); "" otherwise.
+	value string
 }
 
 func callLanguage(p string) string {

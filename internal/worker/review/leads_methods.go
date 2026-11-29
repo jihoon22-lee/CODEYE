@@ -544,12 +544,13 @@ func jsClassMethod(tokens []callToken, body int, name string, private, static, t
 }
 
 // jsOtherKey reports a computed key "[...]" opening at open that names
-// another string than name, or a Symbol property.
+// another string than name (jsKey), or a Symbol property.
 func jsOtherKey(tokens []callToken, open int, name string) bool {
 	close := tokens[open].close
+	if v, ok := jsKey(tokens, open); ok {
+		return v != name
+	}
 	switch {
-	case close == open+2 && tokens[open+1].quoted:
-		return tokens[open+1].text != name
 	case close == open+4 && tokenIs(tokens, open+1, "Symbol") && tokenIs(tokens, open+2, ".") && tokenName(tokens, open+3):
 		return true
 	}
@@ -593,8 +594,9 @@ func jsMethodDeclaration(tokens []callToken, m jsMethod) scriptDeclaration {
 // jsMemberSites lists what in a JavaScript or TypeScript source may give a
 // class's instances a member of name, by the bracket each stands in: a name
 // token of the name directly in a class body (a member's name, static or
-// not, or a word of an initializer), a string of the name or a computed key
-// that may be the name at a member's place, and a TypeScript constructor
+// not, or a word of an initializer), a string of the name (leadString: a
+// string, a template without substitutions, in parentheses or not) or a
+// computed key that may be the name at a member's place, and a TypeScript constructor
 // parameter property of the name. writes reports an assignment or update
 // of a member of the name (.m =, .m += , ++x.m, x["m"] =, a target of a
 // destructuring assignment or a for head, delete x.m) or a key of the name
@@ -639,17 +641,21 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			default:
 				writes = writes || jsReflected(tokens, i)
 			}
-		case t.quoted && t.text == name:
+		case t.stringLiteral && jsStringOf(tokens, i, name):
+			// A string of the name ('m', `m`, ('m')); from-1 is the "[" of a
+			// computed member or key holding just it.
+			_, from, to, _, _ := leadString(tokens, i, false)
+			key := tokenIs(tokens, from-1, "[") && tokens[from-1].close == to+1
 			switch {
-			case tokenIs(tokens, i-1, "[") && tokenIs(tokens, i+1, "]") && jsWritten(tokens, i+1, chains):
+			case key && jsWritten(tokens, to+1, chains):
 				writes = true
 			case inClass(p) && memberPosition(tokens, i, p):
 				if !jsAmbientMember(tokens, i, p) {
 					owners = append(owners, p)
 				}
-			case tokenIs(tokens, i-1, "[") && p >= 0 && inClass(tokens[p].parent) && memberPosition(tokens, p, tokens[p].parent):
-				if !jsAmbientMember(tokens, p, tokens[p].parent) {
-					owners = append(owners, tokens[p].parent)
+			case key && inClass(tokens[from-1].parent) && memberPosition(tokens, from-1, tokens[from-1].parent):
+				if !jsAmbientMember(tokens, from-1, tokens[from-1].parent) {
+					owners = append(owners, tokens[from-1].parent)
 				}
 			default:
 				writes = writes || jsReflected(tokens, i)
@@ -1072,9 +1078,24 @@ func jsFirstArgumentEnd(tokens []callToken, open int) int {
 }
 
 // jsStringKey reports a computed member "[...]" opening at open whose key
-// is one string.
+// is one string (jsKey).
 func jsStringKey(tokens []callToken, open int) bool {
-	return tokens[open].close == open+2 && tokens[open+1].quoted
+	_, ok := jsKey(tokens, open)
+	return ok
+}
+
+// jsKey is the value of the key of a computed member "[...]" opening at
+// open when the key is one string (leadString: a string, a template without
+// substitutions, in parentheses or not).
+func jsKey(tokens []callToken, open int) (string, bool) {
+	v, from, to, _, ok := leadString(tokens, open+1, false)
+	return v, ok && from == open+1 && to == tokens[open].close-1
+}
+
+// jsStringOf reports a string at token i whose value is name (leadString).
+func jsStringOf(tokens []callToken, i int, name string) bool {
+	v, _, _, _, ok := leadString(tokens, i, false)
+	return ok && v == name
 }
 
 // jsPrototypeArgument reports a call opening at open whose first argument
@@ -1287,7 +1308,8 @@ func pyDecorators(tokens []callToken, b pyBlock) []string {
 // the class block cls: a def without decorators or, with static, one whose
 // only decorator is staticmethod or classmethod; -1 when the class binds the
 // name otherwise (an assignment, an annotation alone, another decorator) or
-// not at all, the reason lead_ambiguous for more than one binding of it.
+// not at all, the reason lead_ambiguous for more than one binding of it or
+// for a def a compound statement of the body holds (pyNested).
 func pyClassMethod(tokens []callToken, blocks []pyBlock, cls int, name string, static bool) (int, string) {
 	owners, _ := pyMemberSites(tokens, blocks, name)
 	n := 0
@@ -1300,7 +1322,7 @@ func pyClassMethod(tokens []callToken, blocks []pyBlock, cls int, name string, s
 		return b.kind == "def" && tokens[b.name].text == name && innermostBlock(blocks, b.first, false) == cls
 	})
 	switch {
-	case n > 1:
+	case n > 1, def >= 0 && pyNested(tokens, blocks, def, cls):
 		return -1, record.LeadAmbiguous
 	case n == 0 || def < 0:
 		return -1, ""
@@ -1312,6 +1334,20 @@ func pyClassMethod(tokens []callToken, blocks []pyBlock, cls int, name string, s
 	return def, ""
 }
 
+// pyNested reports a def block d directly in the class block cls that a
+// compound statement of the class body holds (if, try, with, for, while,
+// match): its first token stands right of the body's first statement. The
+// class may then bind the name or not, so the def is no one binding.
+func pyNested(tokens []callToken, blocks []pyBlock, d, cls int) bool {
+	c := blocks[cls]
+	for k := c.colon + 1; k <= c.last; k++ {
+		if statementStart(tokens, k) {
+			return tokens[k].line > tokens[c.colon].line && tokens[blocks[d].first].column > tokens[k].column
+		}
+	}
+	return false
+}
+
 // pyMemberSites lists what in a Python source may give a class's instances
 // an attribute of name, by the class block it stands in (its name token): a
 // binding of the name in a class body (a def, an assignment, an annotation
@@ -1320,8 +1356,10 @@ func pyClassMethod(tokens []callToken, blocks []pyBlock, cls int, name string, s
 // (x.m = ..., x.m += ..., a, x.m = ..., for x.m in, del x.m, setattr(x,
 // "m", v), object.__setattr__(x, "m", v)), a key or keyword of the name
 // written to an attribute dictionary (pyDictWrite: x.__dict__["m"] = v,
-// vars(x).update(m=v)) or a definition the reader cannot follow (exec,
-// eval, a three-argument type()).
+// vars(x).update(m=v), x.__dict__ |= {"m": v}) or a definition the reader
+// cannot follow (a three-argument type()). A string of the name is any
+// string expression of that value (leadString: a triple-quoted string,
+// r"m", ("m"), "hel" "per" joined).
 func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []int, writes bool) {
 	class := func(i int) int {
 		if b := innermostBlock(blocks, i, false); b >= 0 && blocks[b].kind == "class" {
@@ -1339,11 +1377,14 @@ func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []
 		}
 	}
 	for i, t := range tokens {
-		switch {
-		case t.quoted:
-			if t.text == name && (pyCallArgument(tokens, i, "setattr", "delattr", "__setattr__", "__delattr__", "type") || pyDictWrite(tokens, i)) {
+		if v, from, _, _, ok := leadString(tokens, i, true); ok {
+			// A string of the name ('m', '''m''', ('m'), 'm' 'n' joined).
+			if v == name && (pyCallArgument(tokens, from, "setattr", "delattr", "__setattr__", "__delattr__", "type") || pyDictWrite(tokens, from)) {
 				writes = true
 			}
+			continue
+		}
+		switch {
 		case !t.name:
 		case t.text == name && tokenIs(tokens, i-1, "."):
 			if st == nil {
@@ -1366,13 +1407,16 @@ func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []
 }
 
 // pyDictWrite reports a token inside a key of an attribute dictionary
-// (x.__dict__[...], vars(x)[...]) or inside the arguments of its update,
-// setdefault or __setitem__: a string or keyword of a name there may write
-// an attribute of the name. It errs towards a write.
+// (x.__dict__[...], vars(x)[...]), inside the arguments of its update,
+// setdefault or __setitem__ or inside the dictionary merged into it
+// (x.__dict__ |= {...}): a string or keyword of a name there may write an
+// attribute of the name. It errs towards a write.
 func pyDictWrite(tokens []callToken, i int) bool {
 	for p := tokens[i].parent; p >= 0; p = tokens[p].parent {
 		switch {
 		case tokenIs(tokens, p, "[") && pyAttributeDict(tokens, p-1):
+			return true
+		case tokenIs(tokens, p, "{") && tokenIs(tokens, p-1, "=") && tokenIs(tokens, p-2, "|") && pyAttributeDict(tokens, p-3):
 			return true
 		case tokenIs(tokens, p, "(") && tokenIs(tokens, p-2, ".") && (tokenIs(tokens, p-1, "update") || tokenIs(tokens, p-1, "setdefault") || tokenIs(tokens, p-1, "__setitem__")) &&
 			pyAttributeDict(tokens, p-3):
@@ -1490,7 +1534,8 @@ var pyPatchWords = []string{"setattr", "delattr", "__setattr__", "__delattr__", 
 // type.__setattr__(C, k, v), x.__setattr__(k, v)), that names no string
 // (or is not called) on what is visibly a class (pyClassReceiver; names
 // lists the single names of receivers that are a class when the world
-// declares one so); a
+// declares one so), or that names a string of adjacent parts on any
+// receiver (the word search finds no name there: pyJoinedName); a
 // class's __getattribute__; an assignment to __class__; a metaclass other
 // than abc's ABCMeta. An instance's own attributes of computed names
 // (setattr(self, k, v), self.__dict__.update(...)) may shadow a method too;
@@ -1522,13 +1567,19 @@ func pyPatches(tokens []callToken) (patches bool, names []string) {
 		switch t.text {
 		case "setattr", "delattr":
 			// setattr(x, name, v) sets x's.
-			if pyComputedName(tokens, i+1, 1) && argument(i+1) {
+			if pyJoinedName(tokens, i+1, 1) || pyComputedName(tokens, i+1, 1) && argument(i+1) {
 				return true, nil
 			}
 		case "__setattr__", "__delattr__":
+			n := 0
+			if tokenIs(tokens, i-1, ".") && (tokenIs(tokens, i-2, "type") || tokenIs(tokens, i-2, "object")) && !tokenIs(tokens, i-3, ".") {
+				n = 1
+			}
 			switch {
 			case tokenIs(tokens, i-1, "def"):
 				// Its def patches nothing by itself.
+			case pyJoinedName(tokens, i+1, n):
+				return true, nil
 			case tokenIs(tokens, i-1, ".") && tokenIs(tokens, i-2, "type") && !tokenIs(tokens, i-3, "."):
 				// type.__setattr__(C, name, v) sets a class's.
 				if pyComputedName(tokens, i+1, 1) {
@@ -1579,7 +1630,7 @@ func pyPatches(tokens []callToken) (patches bool, names []string) {
 // open and whose argument n names the attribute, that may name any: it is
 // not called, has no argument n, or argument n is no one string.
 func pyComputedName(tokens []callToken, open, n int) bool {
-	return !tokenIs(tokens, open, "(") || pyArguments(tokens, open) <= n || !pyStringArgument(tokens, open, n)
+	return !tokenIs(tokens, open, "(") || pyArguments(tokens, open) <= n || pyStringArgument(tokens, open, n) == 0
 }
 
 // pyOneTokenArgument reports a call opening at open whose first argument is
@@ -1588,9 +1639,16 @@ func pyOneTokenArgument(tokens []callToken, open int) bool {
 	return tokenIs(tokens, open, "(") && open+1 < tokens[open].close && (open+2 == tokens[open].close || tokenIs(tokens, open+2, ","))
 }
 
-// pyStringArgument reports a call opening at open whose argument n (from 0)
-// is one string.
-func pyStringArgument(tokens []callToken, open, n int) bool {
+// pyJoinedName reports a call of setattr's kind, whose "(" would be token
+// open, whose argument n is a string of adjacent parts ('hel' 'per'): the
+// word search finds no name there, so it may name any.
+func pyJoinedName(tokens []callToken, open, n int) bool {
+	return tokenIs(tokens, open, "(") && pyArguments(tokens, open) > n && pyStringArgument(tokens, open, n) > 1
+}
+
+// pyStringArgument counts the strings of argument n (from 0) of the call
+// opening at open when it is one string (leadString), else 0.
+func pyStringArgument(tokens []callToken, open, n int) int {
 	k := open + 1
 	for ; n > 0 && k < tokens[open].close; k++ {
 		if tokenIs(tokens, k, ",") && tokens[k].parent == open {
@@ -1600,5 +1658,11 @@ func pyStringArgument(tokens []callToken, open, n int) bool {
 			k = tokens[k].close
 		}
 	}
-	return n == 0 && k < tokens[open].close && tokens[k].quoted && (tokenIs(tokens, k+1, ",") || k+1 == tokens[open].close)
+	if n > 0 || k >= tokens[open].close {
+		return 0
+	}
+	if _, _, to, parts, ok := leadString(tokens, k, true); ok && (tokenIs(tokens, to+1, ",") || to+1 == tokens[open].close) {
+		return parts
+	}
+	return 0
 }

@@ -86,7 +86,120 @@ func leadTokenScan(lang string, jsx bool, text string) (tokens []callToken, ok b
 	if !ok {
 		return nil, false
 	}
+	if m.python || m.member {
+		leadLiteralValues(text, tokens, m.python)
+	}
 	return tokens, true
+}
+
+// leadLiteralValues gives the string literals of Python or JavaScript text
+// whose token holds no text their value (callToken.value): a Python
+// triple-quoted string and a JavaScript template without substitutions, on
+// one line and without escapes.
+func leadLiteralValues(text string, tokens []callToken, python bool) {
+	var starts []int
+	for i := range tokens {
+		t := &tokens[i]
+		if !t.stringLiteral || t.quoted || t.text != "" || t.endLine != t.line {
+			continue
+		}
+		if starts == nil {
+			starts = []int{0}
+			for k := 0; k < len(text); k++ {
+				if text[k] == '\n' {
+					starts = append(starts, k+1)
+				}
+			}
+		}
+		if t.line < 1 || t.line > len(starts) || starts[t.line-1]+t.column >= len(text) {
+			continue
+		}
+		rest := text[starts[t.line-1]+t.column:]
+		quote := ""
+		switch {
+		case python && (strings.HasPrefix(rest, "'''") || strings.HasPrefix(rest, `"""`)):
+			quote = rest[:3]
+		case !python && rest[0] == '`':
+			quote = "`"
+		default:
+			continue
+		}
+		rest = rest[len(quote):]
+		end := strings.Index(rest, quote)
+		if v := rest[:max(end, 0)]; end > 0 && !strings.ContainsAny(v, "\\\n") && !strings.Contains(v, "${") {
+			t.value = v
+		}
+	}
+}
+
+// leadString is the value of the string expression whose first token is k:
+// a string (quoted, or with a value leadLiteralValues read), in Python with
+// a prefix (r, u, f and their mixes; an f-string without fields) and its
+// adjacent strings joined ('hel' 'per'), in parentheses that call nothing
+// (('m')). from and to are its first and last tokens, the parentheses
+// included; parts counts its strings. ok is false when no such expression
+// starts at k or its value is unknown (escapes, fields, bytes).
+func leadString(tokens []callToken, k int, python bool) (value string, from, to, parts int, ok bool) {
+	// part is the value of the string starting at token at and its last
+	// token; known is false for a string of unknown value.
+	part := func(at int) (v string, last int, isString, known bool) {
+		prefix := ""
+		if python && at+1 < len(tokens) && tokens[at].name && tokens[at+1].stringLiteral && leadAdjacent(tokens, at) {
+			prefix, at = strings.ToLower(tokens[at].text), at+1
+			if strings.Trim(prefix, "ruf") != "" || len(prefix) > 2 {
+				return "", at, true, false
+			}
+		}
+		t := tokens[at]
+		switch {
+		case !t.stringLiteral:
+			return "", at, prefix != "", false
+		case t.quoted:
+			v = t.text
+		case t.value != "":
+			v = t.value
+		default:
+			return "", at, true, false
+		}
+		if strings.Contains(prefix, "f") && strings.ContainsAny(v, "{}") {
+			return "", at, true, false
+		}
+		return v, at, true, true
+	}
+	if k < 0 || k >= len(tokens) || python && k > 0 && tokens[k].stringLiteral && tokens[k-1].name && leadAdjacent(tokens, k-1) {
+		return "", 0, 0, 0, false
+	}
+	if python && k > 0 && tokens[k-1].stringLiteral && !statementStart(tokens, k) {
+		return "", 0, 0, 0, false // a string after another: one expression with it
+	}
+	from, to = k, k-1
+	for at := k; at < len(tokens) && (at == k || python && !statementStart(tokens, at)); {
+		v, last, isString, known := part(at)
+		if !isString {
+			break
+		}
+		if !known {
+			return "", 0, 0, 0, false
+		}
+		value, to, parts = value+v, last, parts+1
+		at = last + 1
+		if !python {
+			break
+		}
+	}
+	if parts == 0 {
+		return "", 0, 0, 0, false
+	}
+	for tokenIs(tokens, from-1, "(") && tokens[from-1].close == to+1 && !tokenName(tokens, from-2) && !tokenIs(tokens, from-2, ")") && !tokenIs(tokens, from-2, "]") {
+		from, to = from-1, to+1
+	}
+	return value, from, to, parts, true
+}
+
+// leadAdjacent reports a name token at that its next token follows with no
+// space: a Python string's prefix (r'm').
+func leadAdjacent(tokens []callToken, at int) bool {
+	return tokens[at+1].line == tokens[at].line && tokens[at+1].column == tokens[at].column+len(tokens[at].text)
 }
 
 // jsxPath reports a JavaScript or TSX file, whose "<" where an operand

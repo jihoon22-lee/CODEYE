@@ -641,6 +641,79 @@ func angleForms() []angleForm {
 // lines are read whole (or the scan gives up at the first, for a "<" it
 // cannot read). The race detector slows every reading alike, so the bound
 // is wider there.
+// A string expression the method rules read a name from (leadString): a
+// string, a Python triple-quoted string on one line, a prefixed one (r, u,
+// f without fields; no bytes) and adjacent strings joined within a logical
+// line, a JavaScript template without substitutions (never joined), in
+// parentheses that call nothing. A later part of a joined string starts
+// none.
+func TestLeadStringReadsLiteralForms(t *testing.T) {
+	for _, c := range []struct {
+		path, text, at string
+		k              int
+		value          string
+		from, to       string
+		parts          int
+	}{
+		{"a.py", "x = 'helper'\n", "'helper'", 0, "helper", "'helper'", "'helper'", 1},
+		{"a.py", "x = '''helper'''\n", "'''helper'''", 0, "helper", "'''helper'''", "'''helper'''", 1},
+		{"a.py", "x = \"\"\"helper\"\"\"\n", "\"\"\"helper\"\"\"", 0, "helper", "\"\"\"", "\"\"\"", 1},
+		{"a.py", "x = '''a\nb'''\n", "'''a", 0, "", "", "", 0},
+		{"a.py", "x = rf'helper'\n", "rf'helper'", 0, "helper", "rf", "'helper'", 1},
+		{"a.py", "x = f'{name}'\n", "f'{name}'", 0, "", "", "", 0},
+		{"a.py", "x = b'helper'\n", "b'helper'", 0, "", "", "", 0},
+		{"a.py", "x = b'helper'\n", "'helper'", 0, "", "", "", 0},
+		{"a.py", "x = ('hel'\n     'per')\n", "('hel'", 1, "helper", "(", ")", 2},
+		{"a.py", "x = ('hel'\n     'per')\n", "'per'", 0, "", "", "", 0},
+		{"a.py", "x = 'hel'\n'per'\n", "'hel'", 0, "hel", "'hel'", "'hel'", 1},
+		{"a.py", "x = 'hel'\n'per'\n", "'per'", 0, "per", "'per'", "'per'", 1},
+		{"a.py", "x = name('helper')\n", "'helper'", 0, "helper", "'helper'", "'helper'", 1},
+		{"a.py", "x = 'hel' 'p\\x65r'\n", "'hel'", 0, "", "", "", 0},
+		{"a.js", "x[`helper`] = f;\n", "`helper`", 0, "helper", "`helper`", "`helper`", 1},
+		{"a.js", "x[`a${b}`] = f;\n", "`a", 0, "", "", "", 0},
+		{"a.js", "x[(('helper'))] = f;\n", "(('helper'", 2, "helper", "((", ")]", 1},
+		{"a.js", "x = ['hel', 'per'];\n", "'hel'", 0, "hel", "'hel'", "'hel'", 1},
+	} {
+		t.Run(c.path+" "+c.text+" "+c.at, func(t *testing.T) {
+			tokens := leadTokens(c.path, c.text)
+			if tokens == nil {
+				t.Fatal("no tokens")
+			}
+			// The token starting at the byte offset of c.at, plus c.k.
+			offset := strings.Index(c.text, c.at)
+			line := strings.Count(c.text[:offset], "\n") + 1
+			column := offset - strings.LastIndex(c.text[:offset], "\n") - 1
+			k := slices.IndexFunc(tokens, func(x callToken) bool { return x.line == line && x.column == column })
+			if k < 0 {
+				t.Fatalf("no token at %d:%d", line, column)
+			}
+			k += c.k
+			v, from, to, parts, ok := leadString(tokens, k, c.path == "a.py")
+			if c.parts == 0 {
+				if ok {
+					t.Fatalf("leadString = %q %d-%d %d, want none", v, from, to, parts)
+				}
+				return
+			}
+			if !ok || v != c.value || parts != c.parts {
+				t.Fatalf("leadString = %q, %d parts, %v; want %q, %d", v, parts, ok, c.value, c.parts)
+			}
+			if got := tokenSource(c.text, tokens[from]); !strings.HasPrefix(got, c.from) {
+				t.Fatalf("from %d at %q, want %q", from, got, c.from)
+			}
+			if got := tokenSource(c.text, tokens[to]); !strings.HasPrefix(got, c.to) {
+				t.Fatalf("to %d at %q, want %q", to, got, c.to)
+			}
+		})
+	}
+}
+
+// tokenSource is text from where token t starts.
+func tokenSource(text string, t callToken) string {
+	lines := strings.SplitAfter(text, "\n")
+	return strings.Join(lines[t.line-1:], "")[t.column:]
+}
+
 func TestScriptLeadScanOfManyAnglesIsBounded(t *testing.T) {
 	limit := 250 * time.Millisecond
 	if raceDetector {
