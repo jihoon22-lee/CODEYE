@@ -1353,9 +1353,13 @@ func (r *leadResolver) scriptDefinitions(scan *leadScan, anchor record.Excerpt, 
 		return nil, false, false, "", nil
 	}
 	tokens := leadTokens(anchor.Path, text)
-	if tokens == nil || python && pythonDynamicBindings(tokens) {
+	if tokens == nil || python && pythonExecutes(tokens) {
 		return nil, false, false, "", nil
 	}
+	// Where the file's names may be rebound at run time no call binds by its
+	// name, through a class's name included; a method's binding through self
+	// reads no name the file binds.
+	rebinds := python && pythonLeadRebinds(tokens)
 	var imports []scriptBinding
 	if python {
 		imports = pythonImports(tokens)
@@ -1384,7 +1388,7 @@ func (r *leadResolver) scriptDefinitions(scan *leadScan, anchor record.Excerpt, 
 	}
 	followed := map[int]follow{}
 	for i, t := range tokens {
-		if !t.name || !slices.Contains(names, t.text) || t.line < anchor.Start || anchor.End < t.line || !scriptCall(tokens, i, python, typeScript) {
+		if rebinds || !t.name || !slices.Contains(names, t.text) || t.line < anchor.Start || anchor.End < t.line || !scriptCall(tokens, i, python, typeScript) {
 			continue
 		}
 		calls++
@@ -1441,7 +1445,7 @@ func (r *leadResolver) scriptDefinitions(scan *leadScan, anchor record.Excerpt, 
 		add(declarationHit(anchor.Path, d))
 	}
 	// Calls through this, self or a class's name.
-	methods, through, why, err := r.scriptMethods(scan, anchor, tokens, symbol, python, typeScript, imports)
+	methods, through, why, err := r.scriptMethods(scan, anchor, tokens, symbol, python, typeScript, rebinds, imports)
 	if err != nil {
 		return nil, true, false, "", err
 	}
@@ -1455,6 +1459,40 @@ func (r *leadResolver) scriptDefinitions(scan *leadScan, anchor record.Excerpt, 
 		return nil, true, false, why, nil
 	}
 	return hits, calls > 0 || through, calls > 0 && locals == calls, "", nil
+}
+
+// pythonLeadRebinds reports a Python file whose names code may rebind at
+// run time (pythonDynamicBindings, which the other readers of calls keep):
+// exec, eval, globals, locals, nonlocal, global, __dict__, __builtins__ or a
+// star import. __import__ alone binds no name of the file: it returns a
+// module.
+func pythonLeadRebinds(tokens []callToken) bool {
+	for i, t := range tokens {
+		if !t.name {
+			continue
+		}
+		switch t.text {
+		case "exec", "eval", "globals", "locals", "nonlocal", "global", "__dict__", "__builtins__":
+			return true
+		case "import":
+			if tokenIs(tokens, i+1, "*") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// pythonExecutes reports a Python file that names exec or eval (not as an
+// attribute): the code it runs may patch any class of the file, so no call
+// of the file binds.
+func pythonExecutes(tokens []callToken) bool {
+	for i, t := range tokens {
+		if t.name && !t.quoted && (t.text == "exec" || t.text == "eval") && !tokenIs(tokens, i-1, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // pythonClassScope reports a call directly in a class body whose class
@@ -1532,7 +1570,7 @@ func (r *leadResolver) scriptImported(scan *leadScan, caller string, b scriptBin
 			return leadHit{}, false, err
 		}
 		tokens := leadTokens(p, text)
-		if tokens == nil || python && pythonDynamicBindings(tokens) {
+		if tokens == nil || python && pythonLeadRebinds(tokens) {
 			return leadHit{}, false, nil
 		}
 		e := scriptExported(tokens, name, python, typeScriptPath(p))

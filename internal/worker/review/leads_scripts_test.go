@@ -66,8 +66,10 @@ const pyHelper = "\n\ndef helper(x):\n    return x * 2\n"
 // with, an assignment or a comprehension, nested or starred); a def and an
 // import of the name, or a module-level rebinding (a tuple target too),
 // leave the run-time order to decide; a read of the name (in a tuple
-// argument or a subscript key too) binds nothing; a method through self
-// binds to the class's method, not to a module function of the name
+// argument or a subscript key too) binds nothing; a file that may rebind
+// its names (globals, in the anchor's file or the imported module) binds
+// no call by its name, __import__ alone does not stop it; a method through
+// self binds to the class's method, not to a module function of the name
 // (TestMethodLeadsBindInAClosedWorld).
 func TestPythonDefinitionLeadsFollowScoping(t *testing.T) {
 	runBindCases(t, pythonScopingCases())
@@ -79,6 +81,16 @@ func pythonScopingCases() []bindCase {
 	return []bindCase{
 		{name: "same-file def after the caller", tree: map[string]string{"app/jobs.py": "def run(x):\n    return helper(x)\n" + pyHelper},
 			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", target: "app/jobs.py", first: "def helper(x):", last: "return x * 2"},
+		{name: "same-file def beside __import__", tree: map[string]string{"app/jobs.py": "codec = __import__('json')\n\n\ndef run(x):\n    return helper(x)\n" + pyHelper},
+			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", target: "app/jobs.py", first: "def helper(x):", last: "return x * 2"},
+		{name: "an imported def whose module calls __import__", tree: map[string]string{"app/jobs.py": "from .util import helper\n\n\ndef run(x):\n    return helper(x)\n",
+			"app/util.py": "codec = __import__('json')\n" + pyHelper},
+			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", target: "app/util.py", first: "def helper(x):", last: "return x * 2"},
+		{name: "same-file def beside globals", tree: map[string]string{"app/jobs.py": "def run(x):\n    return helper(x)\n" + pyHelper + "\n\nglobals()['helper'] = abs\n"},
+			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
+		{name: "an imported def whose module uses globals", tree: map[string]string{"app/jobs.py": "from .util import helper\n\n\ndef run(x):\n    return helper(x)\n",
+			"app/util.py": "globals()['helper'] = abs\n" + pyHelper},
+			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 		{name: "decorated same-file def", tree: map[string]string{"app/jobs.py": "import functools\n\n\ndef run(x):\n    return helper(x)\n\n\n@functools.lru_cache(maxsize=None)\ndef helper(x):\n    return x * 2\n"},
 			path: "app/jobs.py", line: "return helper(x)", symbol: "helper", target: "app/jobs.py", first: "@functools.lru_cache", last: "return x * 2"},
 		{name: "module function from a method beside a method of the name", tree: map[string]string{"app/jobs.py": "def helper(x):\n    return x * 2\n\n\nclass Job:\n    def helper(self, x):\n        return x\n\n    def run(self, x):\n        return helper(x)\n"},

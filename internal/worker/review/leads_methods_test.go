@@ -52,7 +52,11 @@ const (
 // class is ambiguous; a getter or property alone, a field, a decorated
 // method, an inherited method and a receiver that is not the instance
 // resolve nothing; a withheld source holding the name or a word of a
-// class's patch leaves the lead unanswered.
+// class's patch leaves the lead unanswered. A Python file that may rebind
+// its names (globals, global, another object's __dict__, __import__ is no
+// such code) stops no call through self, but exec in the anchor's file does,
+// and such code in the anchor's or the class's file stops a call through the
+// class's name.
 func TestMethodLeadsBindInAClosedWorld(t *testing.T) {
 	runBindCases(t, methodCases())
 }
@@ -348,5 +352,26 @@ func methodCases() []bindCase {
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 		{name: "an inherited Python method", tree: map[string]string{"app/job.py": "class Base:\n    def helper(self, x):\n        return x\n\n\nclass Job(Base):\n    def run(self, x):\n        return self.helper(x)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
+
+		{name: "an ordinary Python method beside __import__ in a method", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def run(self, x):\n", "    def run(self, x):\n        codec = __import__('json')\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "an ordinary Python method beside another object's __dict__ read and written", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def run(self, x):\n",
+			"    def run(self, x, obj=None):\n        if obj is not None:\n            obj.__dict__['seen'] = obj.__dict__.get('seen', 0) + 1\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "a name-mangled method beside globals and a global statement", tree: map[string]string{"app/job.py": pyMangledJob + "\n\nCOUNT = 0\n\n\ndef bump():\n    global COUNT\n    COUNT += 1\n    return globals()['COUNT']\n"},
+			path: "app/job.py", line: "return self.__helper(x)", symbol: "__helper", target: "app/job.py", first: "def __helper(self, x):", last: "# helper end"},
+		{name: "a staticmethod of an imported class whose module calls __import__", tree: map[string]string{"app/run.py": "from .job import Job\n\n\ndef run(x):\n    return Job.helper(x)\n",
+			"app/job.py": "codec = __import__('json')\n\n\nclass Job:\n    @staticmethod\n    def helper(x):\n        return x + 1  # helper end\n"},
+			path: "app/run.py", line: "return Job.helper(x)", symbol: "helper", target: "app/job.py", first: "@staticmethod", last: "# helper end"},
+
+		{name: "an ordinary Python method beside an attribute named eval", tree: map[string]string{"app/job.py": pyJob + "\n    def check(self, model):\n        return model.eval()\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
+		{name: "an ordinary Python method beside exec in its file", tree: map[string]string{"app/job.py": strings.Replace(pyJob, "    def run(self, x):\n", "    def run(self, x, code=''):\n        exec(code)\n", 1)},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
+		{name: "a staticmethod through a class name globals rebinds", tree: map[string]string{"app/job.py": pyStaticJob + "\n\nglobals()['Job'] = object\n"},
+			path: "app/job.py", line: "return Job.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
+		{name: "a staticmethod of an imported class whose module uses globals", tree: map[string]string{"app/run.py": "from .job import Job\n\n\ndef run(x):\n    return Job.helper(x)\n",
+			"app/job.py": "class Job:\n    @staticmethod\n    def helper(x):\n        return x + 1\n\n\nglobals()['Job'] = object\n"},
+			path: "app/run.py", line: "return Job.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 	}
 }

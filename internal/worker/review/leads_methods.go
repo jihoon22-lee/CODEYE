@@ -73,8 +73,10 @@ func methodCalls(tokens []callToken, anchor record.Excerpt, symbol string, pytho
 // scriptMethods resolves the calls of symbol through a receiver on the
 // anchor lines (methodCalls): their hits, whether there was such a call,
 // and why one bound nothing when that says more than that no definition was
-// found (lead_ambiguous before any other reason).
-func (r *leadResolver) scriptMethods(scan *leadScan, anchor record.Excerpt, tokens []callToken, symbol string, python, typeScript bool, imports []scriptBinding) (hits []leadHit, called bool, reason string, err error) {
+// found (lead_ambiguous before any other reason). rebinds reports a Python
+// file whose names may be rebound at run time (pythonLeadRebinds): no call
+// through a class's name binds there.
+func (r *leadResolver) scriptMethods(scan *leadScan, anchor record.Excerpt, tokens []callToken, symbol string, python, typeScript, rebinds bool, imports []scriptBinding) (hits []leadHit, called bool, reason string, err error) {
 	calls := methodCalls(tokens, anchor, symbol, python, typeScript)
 	var blocks []pyBlock
 	if python && len(calls) > 0 {
@@ -87,8 +89,9 @@ func (r *leadResolver) scriptMethods(scan *leadScan, anchor record.Excerpt, toke
 		switch {
 		case python && tokenIs(tokens, c.receiver, "self"):
 			h, found, why, err = r.pythonSelfCall(anchor.Path, tokens, blocks, c, symbol)
-		case python:
+		case python && !rebinds:
 			h, found, why, err = r.classCall(scan, anchor.Path, tokens, blocks, c, symbol, true, false, imports)
+		case python:
 		case tokenIs(tokens, c.receiver, "this"):
 			h, found, why, err = r.thisCall(anchor.Path, tokens, c, symbol, typeScript)
 		case !c.private:
@@ -204,7 +207,7 @@ func (r *leadResolver) classCall(scan *leadScan, p string, tokens []callToken, b
 		if err != nil || !ok {
 			return leadHit{}, false, scan.refused[file], err
 		}
-		if ftokens = leadTokens(file, text); ftokens == nil || python && pythonDynamicBindings(ftokens) {
+		if ftokens = leadTokens(file, text); ftokens == nil || python && pythonLeadRebinds(ftokens) {
 			return leadHit{}, false, "", nil
 		}
 		if python {
