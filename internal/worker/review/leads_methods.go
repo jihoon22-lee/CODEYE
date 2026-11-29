@@ -401,14 +401,15 @@ func jsParamsOf(tokens []callToken, b int) int {
 
 // classLike reports a "{" that may open a class body: a class keyword
 // before it, past what a class's name, type parameters and extends or
-// implements clauses may hold (names, strings, operators, groups). It errs
-// towards a class.
+// implements clauses may hold (names, strings, operators, groups, an object
+// type in TypeScript: extends Job<{ id: number }>, T extends { id: number }).
+// It errs towards a class.
 func classLike(tokens []callToken, open int) bool {
 	depth := tokens[open].depth
 	for k := open - 1; k >= 0 && open-k < 400; k-- {
 		t := tokens[k]
 		switch {
-		case !t.quoted && (t.text == ")" || t.text == "]") && t.parent >= 0:
+		case !t.quoted && t.parent >= 0 && (t.text == ")" || t.text == "]" || t.text == "}" && jsObjectType(tokens, t.parent)):
 			k = t.parent
 		case t.depth != depth, tokenIs(tokens, k, ";"), tokenIs(tokens, k, "{"), tokenIs(tokens, k, "}"):
 			return false
@@ -417,6 +418,13 @@ func classLike(tokens []callToken, open int) bool {
 		}
 	}
 	return false
+}
+
+// jsObjectType reports a "{" at open that may open a TypeScript object type
+// in a class's head: after "<", ",", "|", "&", "=" or extends. A block or a
+// class body stands after none of them.
+func jsObjectType(tokens []callToken, open int) bool {
+	return slices.ContainsFunc([]string{"<", ",", "|", "&", "=", "extends"}, func(w string) bool { return tokenIs(tokens, open-1, w) })
 }
 
 // jsMemberHead is what stands before a class member's name: its first
