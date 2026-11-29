@@ -605,7 +605,7 @@ func jsMethodDeclaration(tokens []callToken, m jsMethod) scriptDeclaration {
 // the name's too. TypeScript's ambient declarations (jsAmbient) and
 // members that declare nothing at run time (jsAmbientMember) are none.
 func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) {
-	ambient := jsAmbient(tokens)
+	ambient, chains := jsAmbient(tokens), newJsChains()
 	classes := map[int]bool{}
 	inClass := func(b int) bool {
 		if b < 0 || !tokenIs(tokens, b, "{") {
@@ -627,7 +627,7 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 		case t.name && !t.quoted && t.text == name:
 			switch {
 			case tokenIs(tokens, i-1, "."):
-				writes = writes || jsWritten(tokens, i)
+				writes = writes || jsWritten(tokens, i, chains)
 			case tokenIs(tokens, i-1, "#"):
 				// A private name: no other class's member.
 			case inClass(p):
@@ -641,7 +641,7 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			}
 		case t.quoted && t.text == name:
 			switch {
-			case tokenIs(tokens, i-1, "[") && tokenIs(tokens, i+1, "]") && jsWritten(tokens, i+1):
+			case tokenIs(tokens, i-1, "[") && tokenIs(tokens, i+1, "]") && jsWritten(tokens, i+1, chains):
 				writes = true
 			case inClass(p) && memberPosition(tokens, i, p):
 				if !jsAmbientMember(tokens, i, p) {
@@ -656,7 +656,7 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			}
 		case tokenIs(tokens, i, "[") && inClass(p) && memberPosition(tokens, i, p) && !jsOtherKey(tokens, i, name) && !jsAmbientMember(tokens, i, p):
 			owners = append(owners, p)
-		case t.name && !t.quoted && t.text == "this" && (tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close) || jsMergedInto(tokens, i)):
+		case t.name && !t.quoted && t.text == "this" && (tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close, chains) || jsMergedInto(tokens, i)):
 			writes = writes || !jsClassThis(tokens, i)
 		}
 	}
@@ -776,9 +776,60 @@ func jsAmbientBody(tokens []callToken, i int) int {
 
 // jsWritten reports a member expression ending at token k (a name after
 // "." or the "]" of a key) that is assigned or updated, a target of a
-// destructuring assignment or a for head, or deleted.
-func jsWritten(tokens []callToken, k int) bool {
-	return assignsAfter(tokens, k) || increments(tokens, k) || jsTarget(tokens, k) || jsDeleted(tokens, k)
+// destructuring assignment or a for head, or deleted (chains holds the
+// chain starts of the source read so far).
+func jsWritten(tokens []callToken, k int, chains *jsChains) bool {
+	return assignsAfter(tokens, k) || increments(tokens, k) || jsTarget(tokens, k) || jsDeleted(tokens, k, chains)
+}
+
+// jsChains memoizes the start of each member chain of one source a reader
+// walked (jsChains.start): a chain of many members of a name is walked once.
+// steps counts the tokens walked.
+type jsChains struct {
+	starts map[int]int
+	steps  int
+}
+
+func newJsChains() *jsChains {
+	return &jsChains{starts: map[int]int{}}
+}
+
+// start is the first token of the chain of names, this, calls and keys
+// joined by "." that ends at token k (a name after "." or a closer), -1 when
+// a closer opens nowhere.
+func (c *jsChains) start(tokens []callToken, k int) int {
+	var path []int
+	at := k
+	for {
+		if s, ok := c.starts[at]; ok {
+			at = s
+			break
+		}
+		c.steps++
+		path = append(path, at)
+		if tokenIs(tokens, at, "]") || tokenIs(tokens, at, ")") {
+			open := tokens[at].parent
+			if open < 0 {
+				at = -1
+				break
+			}
+			at = open
+			if tokenIs(tokens, open-1, "]") || tokenIs(tokens, open-1, ")") || tokenName(tokens, open-1) && !tokenIs(tokens, open-1, "delete") {
+				// A call's callee or a key's object.
+				at = open - 1
+				continue
+			}
+			break
+		}
+		if !tokenIs(tokens, at-1, ".") {
+			break
+		}
+		at -= 2
+	}
+	for _, p := range path {
+		c.starts[p] = at
+	}
+	return at
 }
 
 // jsTarget reports a member expression ending at token k that is the target
@@ -801,28 +852,9 @@ func jsTarget(tokens []callToken, k int) bool {
 // jsDeleted reports a member expression ending at token k (a name after
 // "." or the "]" of a key) that delete removes: delete stands before the
 // chain of names, this, calls and keys joined by "." that ends there.
-func jsDeleted(tokens []callToken, k int) bool {
-	at := k
-	for {
-		if tokenIs(tokens, at, "]") || tokenIs(tokens, at, ")") {
-			open := tokens[at].parent
-			if open < 0 {
-				return false
-			}
-			at = open
-			if tokenIs(tokens, open-1, "]") || tokenIs(tokens, open-1, ")") || tokenName(tokens, open-1) && !tokenIs(tokens, open-1, "delete") {
-				// A call's callee or a key's object.
-				at = open - 1
-				continue
-			}
-			break
-		}
-		if !tokenIs(tokens, at-1, ".") {
-			break
-		}
-		at -= 2
-	}
-	return tokenIs(tokens, at-1, "delete")
+func jsDeleted(tokens []callToken, k int, chains *jsChains) bool {
+	at := chains.start(tokens, k)
+	return at >= 0 && tokenIs(tokens, at-1, "delete")
 }
 
 // jsReflected reports a token inside the arguments of a call of Object's or
@@ -856,7 +888,7 @@ var jsPatchWords = []string{"prototype", "__proto__", "setPrototypeOf", "getProt
 // class's method) may shadow a method too; the resolver follows the
 // declaration there, as an editor does. TypeScript's ambient declarations (jsAmbient) patch nothing.
 func jsPatches(tokens []callToken) bool {
-	ambient := jsAmbient(tokens)
+	ambient, chains := jsAmbient(tokens), newJsChains()
 	for i, t := range tokens {
 		switch {
 		case ambient != nil && ambient[i]:
@@ -867,12 +899,12 @@ func jsPatches(tokens []callToken) bool {
 		case t.text == "setPrototypeOf":
 			return true
 		case t.text == "prototype" && tokenIs(tokens, i-1, "."):
-			if assignsAfter(tokens, i) || tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close) || jsEscapes(tokens, i) {
+			if assignsAfter(tokens, i) || tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close, chains) || jsEscapes(tokens, i) {
 				return true
 			}
 		case t.text == "getPrototypeOf" && tokenIs(tokens, i+1, "("):
 			end := tokens[i+1].close
-			if tokenIs(tokens, end+1, "[") && !jsStringKey(tokens, end+1) && jsWritten(tokens, tokens[end+1].close) || jsEscapes(tokens, end) {
+			if tokenIs(tokens, end+1, "[") && !jsStringKey(tokens, end+1) && jsWritten(tokens, tokens[end+1].close, chains) || jsEscapes(tokens, end) {
 				return true
 			}
 		case tokenIs(tokens, i+1, "(") && tokenIs(tokens, i-1, ".") && jsPrototypeArgument(tokens, i+1) &&
@@ -982,10 +1014,11 @@ func jsClassThis(tokens []callToken, at int) bool {
 // whose key is no string: in a static member this is the class, so a
 // class's own members may change through either.
 func jsAssigns(tokens []callToken) bool {
+	chains := newJsChains()
 	for i, t := range tokens {
 		switch {
 		case !t.name || t.quoted:
-		case t.text == "this" && tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close):
+		case t.text == "this" && tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close, chains):
 			return true
 		case tokenIs(tokens, i+1, "(") && tokenIs(tokens, i-1, ".") && (tokenIs(tokens, i-2, "Object") || tokenIs(tokens, i-2, "Reflect")) &&
 			slices.Contains([]string{"assign", "defineProperty", "defineProperties", "set", "setPrototypeOf"}, t.text) && !jsFreshArgument(tokens, i+1):
@@ -1164,10 +1197,10 @@ func pyMetaclass(tokens []callToken, b pyBlock) bool {
 // world declares one of the name (leadWorld.pythonClass). Anything else (a
 // local, a parameter, self of a plain method, an attribute) it reads as an
 // instance.
-func pyClassReceiver(tokens []callToken, blocks []pyBlock, from, end int) (class bool, name string) {
+func pyClassReceiver(tokens []callToken, blocks []pyBlock, scopes map[string]scriptScopes, from, end int) (class bool, name string) {
 	switch {
 	case end-from == 1 && tokenName(tokens, from) && !tokens[from].quoted:
-		if tokens[from].text == "cls" || pyClassParameter(tokens, blocks, from) {
+		if tokens[from].text == "cls" || pyClassParameter(tokens, blocks, scopes, from) {
 			return true, ""
 		}
 		return false, tokens[from].text
@@ -1186,9 +1219,14 @@ func pyClassReceiver(tokens []callToken, blocks []pyBlock, from, end int) (class
 
 // pyClassParameter reports a name token at bound, where it stands, to the
 // first parameter of a def directly in a class body that Python calls with
-// the class: no plain method (pyPlainMethod) and not a staticmethod.
-func pyClassParameter(tokens []callToken, blocks []pyBlock, at int) bool {
-	s := scriptScopesOf(tokens, tokens[at].text, true, false, nil)
+// the class: no plain method (pyPlainMethod) and not a staticmethod. scopes
+// holds the scopes of each name read so far.
+func pyClassParameter(tokens []callToken, blocks []pyBlock, scopes map[string]scriptScopes, at int) bool {
+	s, ok := scopes[tokens[at].text]
+	if !ok {
+		s = scriptScopesOf(tokens, tokens[at].text, true, false, nil)
+		scopes[tokens[at].text] = s
+	}
 	var around []scriptOccurrence
 	for _, o := range s.occurrences {
 		if o.kind == occBinding && !o.module && o.from <= at && at <= o.to {
@@ -1291,6 +1329,7 @@ func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []
 		}
 		return -1
 	}
+	var st *pyStatements
 	s := scriptScopesOf(tokens, name, true, false, pythonImports(tokens))
 	for _, o := range s.occurrences {
 		if o.kind == occBinding {
@@ -1307,7 +1346,10 @@ func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []
 			}
 		case !t.name:
 		case t.text == name && tokenIs(tokens, i-1, "."):
-			writes = writes || assignsAfter(tokens, i) || pyTargetAttribute(tokens, i)
+			if st == nil {
+				st = newPyStatements(tokens)
+			}
+			writes = writes || assignsAfter(tokens, i) || st.targetAttribute(tokens, i)
 		case t.text == name && tokenIs(tokens, i+1, "=") && !tokenIs(tokens, i+2, "=") && pyDictWrite(tokens, i):
 			// A keyword argument (vars(x).update(m=v)).
 			writes = true
@@ -1353,40 +1395,67 @@ func pyAttributeDict(tokens []callToken, k int) bool {
 	return false
 }
 
-// pyTargetAttribute reports an attribute ending at token i that a
+// targetAttribute reports an attribute ending at token i that a
 // statement binds: after del, as or a for before its in, or in the targets
 // before a statement's "=" (a, x.m = ...).
-func pyTargetAttribute(tokens []callToken, i int) bool {
-	start := logicalStart(tokens, i)
+func (st *pyStatements) targetAttribute(tokens []callToken, i int) bool {
+	start := st.start[i]
 	receiver := i - 2
-	for tokenIs(tokens, receiver-1, ".") && tokenName(tokens, receiver-2) {
-		receiver -= 2
+	if receiver >= 0 {
+		receiver = st.chain[receiver]
 	}
 	switch {
 	case tokenIs(tokens, start, "del"), tokenIs(tokens, receiver-1, "as"):
 		return true
 	case tokenIs(tokens, start, "for"):
-		for k := i + 1; k < len(tokens) && !statementStart(tokens, k); k++ {
-			if tokenIs(tokens, k, "in") && tokens[k].depth == tokens[start].depth {
-				return true
-			}
-		}
-		return false
+		k, ok := st.in[start]
+		return ok && k > i
 	}
 	// Climb the displays holding the attribute ((a, x.m) = ...).
 	at := i
 	for p := tokens[at].parent; p >= 0 && (tokenIs(tokens, p, "(") || tokenIs(tokens, p, "[")) && !(pythonOperand(tokens, p-1) && !statementStart(tokens, p)); p = tokens[p].parent {
+		st.steps++
 		at = p
 	}
 	if tokens[at].depth != 0 {
 		return false
 	}
-	for k := i + 1; k < len(tokens) && !statementStart(tokens, k); k++ {
-		if tokens[k].depth == 0 && tokenIs(tokens, k, "=") && !tokenIs(tokens, k+1, "=") && !strings.Contains("=<>!:", tokens[k-1].text) {
-			return true
+	k, ok := st.assign[start]
+	return ok && k > i
+}
+
+// pyStatements holds what the readers of one Python source's attributes ask
+// of each token's logical line, read once: its first token (logicalStart),
+// its last "=" of an assignment at depth 0 and last "in" at its first
+// token's depth, and each name's chain start (the first name of a.b.c). A
+// line of many attributes is read once. steps counts the tokens read.
+type pyStatements struct {
+	start, chain []int
+	assign, in   map[int]int
+	steps        int
+}
+
+func newPyStatements(tokens []callToken) *pyStatements {
+	st := &pyStatements{start: make([]int, len(tokens)), chain: make([]int, len(tokens)), assign: map[int]int{}, in: map[int]int{}}
+	at := 0
+	for k, t := range tokens {
+		st.steps++
+		if statementStart(tokens, k) {
+			at = k
+		}
+		st.start[k] = at
+		st.chain[k] = k
+		if k >= 2 && t.name && tokenIs(tokens, k-1, ".") && tokenName(tokens, k-2) {
+			st.chain[k] = st.chain[k-2]
+		}
+		if k > 0 && t.depth == 0 && tokenIs(tokens, k, "=") && !tokenIs(tokens, k+1, "=") && !strings.Contains("=<>!:", tokens[k-1].text) {
+			st.assign[at] = k
+		}
+		if tokenIs(tokens, k, "in") && t.depth == tokens[at].depth {
+			st.in[at] = k
 		}
 	}
-	return false
+	return st
 }
 
 // pyCallArgument reports a token that is an argument of a call of one of
@@ -1431,11 +1500,13 @@ var pyPatchWords = []string{"setattr", "delattr", "__setattr__", "__delattr__", 
 // one patches a class.
 func pyPatches(tokens []callToken) (patches bool, names []string) {
 	var blocks []pyBlock
+	var st *pyStatements
+	scopes := map[string]scriptScopes{}
 	class := func(from, end int) bool {
 		if blocks == nil {
 			blocks = pythonBlocks(tokens)
 		}
-		c, name := pyClassReceiver(tokens, blocks, from, end)
+		c, name := pyClassReceiver(tokens, blocks, scopes, from, end)
 		if name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -1488,7 +1559,10 @@ func pyPatches(tokens []callToken) (patches bool, names []string) {
 				return true, nil
 			}
 		case "__class__":
-			if tokenIs(tokens, i-1, ".") && (assignsAfter(tokens, i) || pyTargetAttribute(tokens, i)) {
+			if st == nil {
+				st = newPyStatements(tokens)
+			}
+			if tokenIs(tokens, i-1, ".") && (assignsAfter(tokens, i) || st.targetAttribute(tokens, i)) {
 				return true, nil
 			}
 		case "metaclass":

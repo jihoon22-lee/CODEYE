@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -229,6 +230,64 @@ func TestLeadWorldLeavesOutWhatTheSnapshotDidNotAcquire(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A source of huge statements costs the world one pass: a Python statement
+// of 16,000 tokens reading o.helper and a JavaScript member chain of 7,000
+// segments of the name are read in steps linear in their tokens (a line's
+// start and assignments and a chain's start each read once), and a task
+// whose world holds 199 of each answers a JavaScript and a Python method in
+// time.
+func TestLeadWorldReadsHugeStatementsOnce(t *testing.T) {
+	py := "x = [" + strings.Repeat("o.helper, ", 4000) + "]\n"
+	js := "export const v = o" + strings.Repeat(".helper", 7000) + ";\n"
+	for _, c := range []struct{ path, text string }{{"app/big.py", py}, {"app/big.js", js}} {
+		tokens := leadTokens(c.path, c.text)
+		if len(tokens) < 14000 {
+			t.Fatalf("%s: %d tokens", c.path, len(tokens))
+		}
+		steps := 0
+		if strings.HasSuffix(c.path, ".py") {
+			st := newPyStatements(tokens)
+			for i := range tokens {
+				if tokenIs(tokens, i, "helper") && st.targetAttribute(tokens, i) {
+					t.Fatalf("a read of o.helper taken for a target")
+				}
+			}
+			steps = st.steps
+		} else {
+			chains := newJsChains()
+			for i := range tokens {
+				if tokenIs(tokens, i, "helper") && jsWritten(tokens, i, chains) {
+					t.Fatalf("a read of o.helper taken for a write")
+				}
+			}
+			steps = chains.steps
+		}
+		if steps > 2*len(tokens) {
+			t.Fatalf("%s: %d steps for %d tokens", c.path, steps, len(tokens))
+		}
+	}
+	tree := map[string]string{"app/job.ts": tsJob, "app/job.py": pyJob}
+	for k := 0; k < maxWorldFiles-1; k++ {
+		tree[fmt.Sprintf("app/big%03d.py", k)] = py
+		tree[fmt.Sprintf("app/big%03d.js", k)] = js
+	}
+	s := leadStage(t, treeJob(t, tree))
+	limit := 10 * time.Second
+	if raceDetector {
+		limit = 2 * time.Minute
+	}
+	began := time.Now()
+	for _, m := range []struct{ path, line string }{{"app/job.ts", "return this.helper(x)"}, {"app/job.py", "return self.helper(x)"}} {
+		window, anchor := leadWindow(t, s, m.path, m.line, 0)
+		if l := resolveOne(t, s, record.LeadNeedDefinition, "helper", window, anchor); !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != m.path {
+			t.Fatalf("lead %+v, want %s", l, m.path)
+		}
+	}
+	if took := time.Since(began); took > limit {
+		t.Fatalf("the two leads took %v", took)
 	}
 }
 

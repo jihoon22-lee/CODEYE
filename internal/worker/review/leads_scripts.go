@@ -204,12 +204,16 @@ func pythonOccurrences(tokens []callToken, name string, blocks []pyBlock, import
 		bound[b.token] = true
 	}
 	var out []scriptOccurrence
+	var st *pyStatements
 	for i, t := range tokens {
 		if !t.name || t.text != name {
 			continue
 		}
 		o := scriptOccurrence{at: i, kind: occRead}
-		start := logicalStart(tokens, i)
+		if st == nil {
+			st = newPyStatements(tokens)
+		}
+		start := st.start[i]
 		switch {
 		case tokenIs(tokens, i-1, "."):
 			o.kind = occSkip
