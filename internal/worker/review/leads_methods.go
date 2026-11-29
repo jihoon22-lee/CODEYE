@@ -594,7 +594,10 @@ func jsMethodDeclaration(tokens []callToken, m jsMethod) scriptDeclaration {
 // of a member of the name (.m =, .m += , ++x.m, x["m"] =, a target of a
 // destructuring assignment or a for head, delete x.m) or a key of the name
 // in what a call of Object or Reflect copies or defines. It errs towards a site: the
-// check refuses on one. TypeScript's ambient declarations (jsAmbient) and
+// check refuses on one. A write of a computed member of this, or a merge
+// into it, outside a class body's code (jsClassThis) writes too: a call may
+// give this a prototype there (install.call(Job.prototype)), and any member,
+// the name's too. TypeScript's ambient declarations (jsAmbient) and
 // members that declare nothing at run time (jsAmbientMember) are none.
 func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) {
 	ambient := jsAmbient(tokens)
@@ -648,6 +651,8 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			}
 		case tokenIs(tokens, i, "[") && inClass(p) && memberPosition(tokens, i, p) && !jsOtherKey(tokens, i, name) && !jsAmbientMember(tokens, i, p):
 			owners = append(owners, p)
+		case t.name && !t.quoted && t.text == "this" && (tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close) || jsMergedInto(tokens, i)):
+			writes = writes || !jsClassThis(tokens, i)
 		}
 	}
 	return owners, writes
@@ -839,9 +844,9 @@ var jsPatchWords = []string{"prototype", "__proto__", "setPrototypeOf"}
 // Object.assign, Object.defineProperty or defineProperties,
 // Reflect.defineProperty or Reflect.set on a prototype (X.prototype,
 // this.constructor.prototype); setPrototypeOf; __proto__. An instance's own
-// members of computed names (this[k] = ..., Object.assign(this, ...)) may
-// shadow a method too; the resolver follows the declaration there, as an
-// editor does. TypeScript's ambient declarations (jsAmbient) patch nothing.
+// members of computed names (this[k] = ..., Object.assign(this, ...) in a
+// class's method) may shadow a method too; the resolver follows the
+// declaration there, as an editor does. TypeScript's ambient declarations (jsAmbient) patch nothing.
 func jsPatches(tokens []callToken) bool {
 	ambient := jsAmbient(tokens)
 	for i, t := range tokens {
@@ -861,6 +866,58 @@ func jsPatches(tokens []callToken) bool {
 			(t.text == "assign" && tokenIs(tokens, i-2, "Object") || t.text == "defineProperty" || t.text == "defineProperties" || t.text == "set" && tokenIs(tokens, i-2, "Reflect")):
 			return true
 		}
+	}
+	return false
+}
+
+// jsMergedInto reports a token at that is the whole first argument of
+// Object.assign, defineProperty or defineProperties, or of Reflect's set or
+// defineProperty.
+func jsMergedInto(tokens []callToken, at int) bool {
+	open := tokens[at].parent
+	if open < 3 || open+1 != at || !tokenIs(tokens, open, "(") || jsFirstArgumentEnd(tokens, open) != at+1 || !tokenIs(tokens, open-2, ".") {
+		return false
+	}
+	switch tokens[open-3].text {
+	case "Object":
+		return tokenIs(tokens, open-1, "assign") || tokenIs(tokens, open-1, "defineProperty") || tokenIs(tokens, open-1, "defineProperties")
+	case "Reflect":
+		return tokenIs(tokens, open-1, "set") || tokenIs(tokens, open-1, "defineProperty")
+	}
+	return false
+}
+
+// jsClassThis reports this (token at) in a class body's code: past arrow
+// functions, the innermost function holding it is a method, an accessor or
+// the constructor of a class body (a static one too, where this is the
+// class), or no function stands between it and a class body (a field's
+// initializer, a static block). Elsewhere (a function declaration or
+// expression, an object's method, module code) a call may give this a
+// prototype or a class (install.call(Job.prototype)).
+func jsClassThis(tokens []callToken, at int) bool {
+	for b := tokens[at].parent; b >= 0; b = tokens[b].parent {
+		switch {
+		case !tokenIs(tokens, b, "{"):
+			continue
+		case classBody(tokens, b):
+			return true
+		case !functionBrace(tokens, b), tokenIs(tokens, b-1, ">") && tokenIs(tokens, b-2, "="):
+			continue
+		}
+		open := jsParamsOf(tokens, b)
+		if open < 0 {
+			return false
+		}
+		name := open - 1
+		if tokenIs(tokens, name, ">") {
+			name = genericsStart(tokens, name) - 1
+		}
+		if !tokenName(tokens, name) || tokens[name].quoted || tokenIs(tokens, name, "function") || tokenIs(tokens, name-1, "function") ||
+			tokenIs(tokens, name-1, "*") && tokenIs(tokens, name-2, "function") {
+			return false
+		}
+		owner := tokens[name].parent
+		return owner >= 0 && tokenIs(tokens, owner, "{") && classBody(tokens, owner) && methodName(tokens, name)
 	}
 	return false
 }
@@ -971,8 +1028,16 @@ func pySelfClassOf(tokens []callToken, blocks []pyBlock, s scriptScopes, at int)
 	return innermostBlock(blocks, blocks[def].first, false)
 }
 
-// pyPlainMethod reports a def block directly in a class body that is
-// neither a staticmethod nor a classmethod.
+// pyClassLevelMethods are the defs Python calls with the class, not an
+// instance: __new__ is a static method, the others implicit classmethods.
+var pyClassLevelMethods = []string{"__new__", "__init_subclass__", "__class_getitem__"}
+
+// pyPlainMethod reports a def block directly in a class body whose first
+// parameter is an instance: not one of pyClassLevelMethods, not a
+// staticmethod or classmethod (by its decorator, a name the file binds to
+// either, cm = classmethod, or an assignment of the class body,
+// configure = classmethod(configure)), and not in a metaclass
+// (pyMetaclass), whose instances are classes.
 func pyPlainMethod(tokens []callToken, blocks []pyBlock, def int) bool {
 	if def < 0 || blocks[def].kind != "def" {
 		return false
@@ -981,12 +1046,60 @@ func pyPlainMethod(tokens []callToken, blocks []pyBlock, def int) bool {
 	if cls < 0 || blocks[cls].kind != "class" {
 		return false
 	}
+	name := tokens[blocks[def].name].text
+	if slices.Contains(pyClassLevelMethods, name) || pyMetaclass(tokens, blocks[cls]) {
+		return false
+	}
 	for _, d := range pyDecorators(tokens, blocks[def]) {
-		if d == "staticmethod" || d == "classmethod" {
+		if pyMethodWrapper(d) || pyWrapperAlias(tokens, d) {
+			return false
+		}
+	}
+	for k := blocks[cls].colon + 1; k <= blocks[cls].last && k < len(tokens); k++ {
+		if tokenIs(tokens, k, name) && statementStart(tokens, k) && tokenIs(tokens, k+1, "=") && pyMethodWrapper(tokens[min(k+2, len(tokens)-1)].text) {
 			return false
 		}
 	}
 	return true
+}
+
+// pyMethodWrapper reports staticmethod or classmethod.
+func pyMethodWrapper(name string) bool {
+	return name == "staticmethod" || name == "classmethod"
+}
+
+// pyWrapperAlias reports a name the file binds to staticmethod or
+// classmethod (cm = classmethod).
+func pyWrapperAlias(tokens []callToken, name string) bool {
+	for k := range tokens {
+		if tokenIs(tokens, k, name) && statementStart(tokens, k) && tokenIs(tokens, k+1, "=") && k+2 < len(tokens) && !tokens[k+2].quoted && pyMethodWrapper(tokens[k+2].text) {
+			return true
+		}
+	}
+	return false
+}
+
+// pyMetaclass reports a class block whose bases hold type or a name ending
+// in Meta (abc.ABCMeta, EnumMeta): a metaclass, whose instances are classes.
+// A keyword's value (metaclass=ABCMeta) is no base.
+func pyMetaclass(tokens []callToken, b pyBlock) bool {
+	open := b.name + 1
+	if !tokenIs(tokens, open, "(") {
+		return false
+	}
+	for k := open + 1; k < tokens[open].close; k++ {
+		if tokens[k].parent != open || !tokenName(tokens, k) || tokens[k].quoted || tokenIs(tokens, k+1, ".") {
+			continue
+		}
+		s := k
+		for tokenIs(tokens, s-1, ".") && tokenName(tokens, s-2) {
+			s -= 2
+		}
+		if (s-1 == open || tokenIs(tokens, s-1, ",")) && (tokens[k].text == "type" || strings.HasSuffix(tokens[k].text, "Meta")) {
+			return true
+		}
+	}
+	return false
 }
 
 // pySelves tells which receivers of one Python source are an instance, the

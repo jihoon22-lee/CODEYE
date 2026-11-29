@@ -52,7 +52,12 @@ const (
 // class is ambiguous; a getter or property alone, a field, a decorated
 // method, an inherited method and a receiver that is not the instance
 // resolve nothing; a withheld source holding the name or a word of a
-// class's patch leaves the lead unanswered. A Python file that may rebind
+// class's patch leaves the lead unanswered. The instance is narrow: a
+// computed member of this written, or a merge into this, in a function or
+// an object's method (not a class body's code) is ambiguous, as is setattr
+// with a computed name on self in __new__, __init_subclass__,
+// __class_getitem__, a def a classmethod alias or a class body's assignment
+// wraps, or a metaclass. A Python file that may rebind
 // its names (globals, global, another object's __dict__, __import__ is no
 // such code) stops no call through self, but exec in the anchor's file does,
 // and such code in the anchor's or the class's file stops a call through the
@@ -217,6 +222,18 @@ func methodCases() []bindCase {
 			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 		{name: "overload signatures before the implementation", tree: map[string]string{"app/job.ts": "export class Job {\n  helper(x: number): number;\n  helper(x: string): string;\n  helper(x: any) {\n    return x;\n  } // helper end\n\n  run(x: number) {\n    return this.helper(x);\n  }\n}\n"},
 			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: "helper(x: any) {", last: "// helper end"},
+		{name: "a function merging into this beside a module function of the name", tree: map[string]string{"app/job.ts": tsJob,
+			"app/mixin.js": "export function install(methods) {\n  Object.assign(this, methods);\n}\n\nexport function helper(x) {\n  return x;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a computed member of this written in an object's method beside a module function of the name", tree: map[string]string{"app/job.ts": tsJob,
+			"app/mixin.js": "export const mixin = {\n  install(methods) {\n    for (const k of Object.keys(methods)) {\n      this[k] = methods[k];\n    }\n  },\n};\n\nexport function helper(x) {\n  return x;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "Reflect.set onto this in a function beside a module function of the name", tree: map[string]string{"app/job.ts": tsJob,
+			"app/put.js": "export function put(k, v) {\n  Reflect.set(this, k, v);\n}\n\nexport function helper(x) {\n  return x;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a static method merging into this beside a module function of the name", tree: map[string]string{"app/job.ts": tsJob,
+			"app/options.js": "export class Options {\n  static configure(o) {\n    Reflect.defineProperty(this, 'x', o);\n    Object.assign(this, o);\n  }\n\n  size = Object.assign(this, {}).length;\n}\n\nexport function helper(x) {\n  return x;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
 		{name: "an inherited method", tree: map[string]string{"app/job.ts": "export class Base {\n  helper(x: number) {\n    return x;\n  }\n}\n\nexport class Job extends Base {\n  run(x: number) {\n    return this.helper(x);\n  }\n}\n"},
 			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 
@@ -365,6 +382,25 @@ func methodCases() []bindCase {
 			withheld: []string{"app/register.py"}, path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadWithheld},
 		{name: "object.__setattr__ of the name", tree: map[string]string{"app/job.py": pyJob, "app/patch.py": "def patch(job):\n    object.__setattr__(job, 'helper', abs)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self in __new__", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def __new__(self, *args):\n        for k, v in HOOKS.items():\n            setattr(self, k, v)\n        return object.__new__(self)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self in __init_subclass__", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def __init_subclass__(self, **hooks):\n        for k, v in hooks.items():\n            setattr(self, k, v)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self in __class_getitem__", tree: map[string]string{"app/job.py": pyJob, "app/base.py": "class Base:\n    def __class_getitem__(self, item):\n        setattr(self, item, HOOKS[item])\n        return self\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self of a method the class body makes a classmethod", tree: map[string]string{"app/job.py": pyJob,
+			"app/base.py": "class Base:\n    def configure(self, **options):\n        for k, v in options.items():\n            setattr(self, k, v)\n    configure = classmethod(configure)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self of a method an alias of classmethod decorates", tree: map[string]string{"app/job.py": pyJob,
+			"app/base.py": "cm = classmethod\n\n\nclass Base:\n    @cm\n    def configure(self, **options):\n        for k, v in options.items():\n            setattr(self, k, v)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self in a metaclass", tree: map[string]string{"app/job.py": pyJob, "app/meta.py": "class Registry(type):\n    def install(self, name, f):\n        setattr(self, name, f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self in a metaclass deriving from abc's", tree: map[string]string{"app/job.py": pyJob, "app/meta.py": "import abc\n\n\nclass Registry(abc.ABCMeta):\n    def install(self, name, f):\n        setattr(self, name, f)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setattr with a computed name on self of a class with an abstract metaclass and another decorator", tree: map[string]string{"app/job.py": pyJob,
+			"app/base.py": "import abc\nimport functools\n\nwrap = functools.wraps\n\n\nclass Base(object, metaclass=abc.ABCMeta):\n    @functools.lru_cache\n    def configure(self, **options):\n        for k, v in options.items():\n            setattr(self, k, v)\n"},
+			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},
 		{name: "an inherited Python method", tree: map[string]string{"app/job.py": "class Base:\n    def helper(self, x):\n        return x\n\n\nclass Job(Base):\n    def run(self, x):\n        return self.helper(x)\n"},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
 
