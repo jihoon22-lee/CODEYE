@@ -21,9 +21,12 @@ import (
 // body declares the name once, as a method; no source of the language
 // writes a member of the name through any receiver or patches a class
 // (jsPatches, pyPatches); and no other class declares a member of the name.
-// An instance's own members of computed names (this[k] = ..., setattr(self,
-// k, v)) may shadow it at run time; the resolver follows the declaration
-// there, as an editor does. The receiver must be the instance:
+// TypeScript's declarations that emit no code (a type declaration file, a
+// declare block, an abstract or declare member without a body: jsAmbient,
+// jsAmbientMember) are none of these. An instance's own members of computed
+// names (this[k] = ..., setattr(self, k, v)) may shadow it at run time; the
+// resolver follows the declaration there, as an editor does. The receiver
+// must be the instance:
 // in JavaScript this in a method of the class, through arrow functions only;
 // in Python self as the first parameter of a plain method directly in the
 // class body, bound nowhere else. A method the class does not declare (an
@@ -415,10 +418,12 @@ func classLike(tokens []callToken, open int) bool {
 
 // jsMemberHead is what stands before a class member's name: its first
 // token (a decorator or modifier, else the name), and whether it is static,
-// an accessor (get, set), TypeScript private or decorated.
+// an accessor (get, set), TypeScript private, ambient (abstract or declare
+// followed on its line: TypeScript reads either on a line of its own as a
+// member's name) or decorated.
 type jsMemberHead struct {
-	first                                  int
-	static, accessor, tsPrivate, decorated bool
+	first                                           int
+	static, accessor, tsPrivate, ambient, decorated bool
 }
 
 // jsHead reads the head of the member of the class body opening at body
@@ -437,6 +442,8 @@ func jsHead(tokens []callToken, k, body int) jsMemberHead {
 			h.accessor = h.accessor || i == h.first-1
 		case "private":
 			h.tsPrivate = true
+		case "abstract", "declare":
+			h.ambient = h.ambient || tokens[i+1].line == tokens[i].endLine
 		}
 		h.first = i
 	}
@@ -576,8 +583,10 @@ func jsMethodDeclaration(tokens []callToken, m jsMethod) scriptDeclaration {
 // of a member of the name (.m =, .m += , ++x.m, x["m"] =, a target of a
 // destructuring assignment or a for head, delete x.m) or a key of the name
 // in what a call of Object or Reflect copies or defines. It errs towards a site: the
-// check refuses on one.
+// check refuses on one. TypeScript's ambient declarations (jsAmbient) and
+// members that declare nothing at run time (jsAmbientMember) are none.
 func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) {
+	ambient := jsAmbient(tokens)
 	classes := map[int]bool{}
 	inClass := func(b int) bool {
 		if b < 0 || !tokenIs(tokens, b, "{") {
@@ -591,6 +600,9 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 		return v
 	}
 	for i, t := range tokens {
+		if ambient != nil && ambient[i] {
+			continue
+		}
 		p := t.parent
 		switch {
 		case t.name && !t.quoted && t.text == name:
@@ -600,7 +612,9 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			case tokenIs(tokens, i-1, "#"):
 				// A private name: no other class's member.
 			case inClass(p):
-				owners = append(owners, p)
+				if !jsAmbientMember(tokens, i, p) {
+					owners = append(owners, p)
+				}
 			case jsParameterProperty(tokens, i) >= 0:
 				owners = append(owners, jsParameterProperty(tokens, i))
 			default:
@@ -611,17 +625,132 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			case tokenIs(tokens, i-1, "[") && tokenIs(tokens, i+1, "]") && jsWritten(tokens, i+1):
 				writes = true
 			case inClass(p) && memberPosition(tokens, i, p):
-				owners = append(owners, p)
+				if !jsAmbientMember(tokens, i, p) {
+					owners = append(owners, p)
+				}
 			case tokenIs(tokens, i-1, "[") && p >= 0 && inClass(tokens[p].parent) && memberPosition(tokens, p, tokens[p].parent):
-				owners = append(owners, tokens[p].parent)
+				if !jsAmbientMember(tokens, p, tokens[p].parent) {
+					owners = append(owners, tokens[p].parent)
+				}
 			default:
 				writes = writes || jsReflected(tokens, i)
 			}
-		case tokenIs(tokens, i, "[") && inClass(p) && memberPosition(tokens, i, p) && !jsOtherKey(tokens, i, name):
+		case tokenIs(tokens, i, "[") && inClass(p) && memberPosition(tokens, i, p) && !jsOtherKey(tokens, i, name) && !jsAmbientMember(tokens, i, p):
 			owners = append(owners, p)
 		}
 	}
 	return owners, writes
+}
+
+// jsAmbientMember reports a member of the class body opening at body whose
+// key is token k (a name, a string, a computed key's "[") that declares
+// nothing at run time: an abstract or declare modifier (jsHead) on a field
+// or on a method without a body. TypeScript emits neither such a field (an
+// initializer there is an error) nor a method without a body; a method's
+// body it emits even after abstract (an error too).
+func jsAmbientMember(tokens []callToken, k, body int) bool {
+	h := jsHead(tokens, k, body)
+	if !h.ambient {
+		return false
+	}
+	next := k + 1
+	if tokenIs(tokens, k, "[") {
+		next = tokens[k].close + 1
+	}
+	if tokenIs(tokens, next, "?") || tokenIs(tokens, next, "!") {
+		next++
+	}
+	if open := skipGenerics(tokens, next); tokenIs(tokens, open, "(") {
+		return functionBody(tokens, tokens[open].close) < 0
+	}
+	return true
+}
+
+// maxAmbientHead bounds the tokens jsAmbientBody reads from a declared
+// class's name to its body, a bracket group counting as one.
+const maxAmbientHead = 200
+
+// jsAmbient marks the tokens of TypeScript's ambient declarations, which
+// emit no code: a declare class (abstract or not), module, namespace or
+// global, from declare to its body's "}" (export declare too). nil when the
+// source has none.
+func jsAmbient(tokens []callToken) []bool {
+	var mask []bool
+	for i := range tokens {
+		if mask != nil && mask[i] {
+			continue
+		}
+		body := jsAmbientBody(tokens, i)
+		if body < 0 {
+			continue
+		}
+		if mask == nil {
+			mask = make([]bool, len(tokens))
+		}
+		for k := i; k <= tokens[body].close; k++ {
+			mask[k] = true
+		}
+	}
+	return mask
+}
+
+// jsAmbientBody is the "{" of the body of an ambient declaration whose
+// declare is token i, -1 when none begins there. declare must be followed
+// on its line (TypeScript reads it on a line of its own as a name) and not
+// stand in a class body: global, then "{"; module or namespace, a string or
+// a dotted name, then "{" (declare module "m" without one declares no
+// body); class or abstract class, its name, then the first "{" at its level
+// before a ";", within maxAmbientHead tokens. A "{" of a type in a class's
+// head taken for the body marks less: the check errs towards a site.
+func jsAmbientBody(tokens []callToken, i int) int {
+	if !tokenIs(tokens, i, "declare") || !tokens[i].name || i+1 >= len(tokens) || tokens[i+1].line != tokens[i].endLine ||
+		tokenIs(tokens, i-1, ".") || tokens[i].parent >= 0 && classLike(tokens, tokens[i].parent) {
+		return -1
+	}
+	k := i + 1
+	switch {
+	case tokenIs(tokens, k, "global"):
+		k++
+	case tokenIs(tokens, k, "module"), tokenIs(tokens, k, "namespace"):
+		k++
+		if k < len(tokens) && tokens[k].quoted {
+			k++
+			break
+		}
+		for tokenName(tokens, k) && !tokens[k].quoted && tokenIs(tokens, k+1, ".") {
+			k += 2
+		}
+		if !tokenName(tokens, k) || tokens[k].quoted {
+			return -1
+		}
+		k++
+	case tokenIs(tokens, k, "class"), tokenIs(tokens, k, "abstract") && tokenIs(tokens, k+1, "class") && tokens[k+1].line == tokens[k].endLine:
+		if tokenIs(tokens, k, "abstract") {
+			k++
+		}
+		k++
+		if !tokenName(tokens, k) || tokens[k].quoted {
+			return -1
+		}
+		depth := tokens[i].depth
+		for steps := 0; k < len(tokens) && steps < maxAmbientHead; k, steps = k+1, steps+1 {
+			switch {
+			case tokens[k].depth < depth, tokenIs(tokens, k, ";"):
+				return -1
+			case tokenIs(tokens, k, "{"):
+				return k
+			case tokens[k].close > k:
+				k = tokens[k].close
+			}
+		}
+		return -1
+	default:
+		return -1
+	}
+	if tokenIs(tokens, k, "{") {
+		return k
+	}
+	return -1
 }
 
 // jsWritten reports a member expression ending at token k (a name after
@@ -701,10 +830,12 @@ var jsPatchWords = []string{"prototype", "__proto__", "setPrototypeOf"}
 // this.constructor.prototype); setPrototypeOf; __proto__. An instance's own
 // members of computed names (this[k] = ..., Object.assign(this, ...)) may
 // shadow a method too; the resolver follows the declaration there, as an
-// editor does.
+// editor does. TypeScript's ambient declarations (jsAmbient) patch nothing.
 func jsPatches(tokens []callToken) bool {
+	ambient := jsAmbient(tokens)
 	for i, t := range tokens {
 		switch {
+		case ambient != nil && ambient[i]:
 		case t.text == "__proto__":
 			return true
 		case t.quoted || !t.name:

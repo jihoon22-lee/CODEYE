@@ -8,9 +8,12 @@ import (
 )
 
 // tsJob and pyJob are a class whose run calls its own method helper; the
-// others the same with a private, a static or a name-mangled helper.
+// others the same in JavaScript, extending a base class, or with a private,
+// a static or a name-mangled helper.
 const (
 	tsJob        = "export class Job {\n  helper(x: number) {\n    return x + 1;\n  } // helper end\n\n  run(x: number) {\n    return this.helper(x);\n  }\n}\n"
+	jsJob        = "export class Job {\n  helper(x) {\n    return x + 1;\n  } // helper end\n\n  run(x) {\n    return this.helper(x);\n  }\n}\n"
+	abstractJob  = "import { Base } from './base.js';\n\nexport class Job extends Base {\n  helper(x: number) {\n    return x + 1;\n  } // helper end\n\n  run(x: number) {\n    return this.helper(x);\n  }\n}\n"
 	tsPrivateJob = "export class Job {\n  private helper(x: number) {\n    return x + 1;\n  } // helper end\n\n  run(x: number) {\n    return this.helper(x);\n  }\n}\n"
 	tsStaticJob  = "export class Job {\n  static helper(x: number) {\n    return x + 1;\n  } // helper end\n}\n\nexport function run(x: number) {\n  return Job.helper(x);\n}\n"
 	pyJob        = "class Job:\n    def helper(self, x):\n        return x + 1  # helper end\n\n    def run(self, x):\n        return self.helper(x)\n"
@@ -28,7 +31,11 @@ const (
 // source of the language writes a member of the name through any receiver,
 // patches a class or declares a member of the name in another class:
 // sources outside the scope, in a directory the review does not read
-// (.github) or on a secondary path are read for this and do not stop it. An
+// (.github) or on a secondary path are read for this and do not stop it, nor
+// do TypeScript's declarations that emit no code (a type declaration file, a
+// declare class, module, namespace or global block, a declare field, an
+// abstract method without a body; one with a body, or another subclass's
+// implementation, still does). An
 // instance's own members of computed names (this[k] = ..., Object.assign(this,
 // ...), setattr(self, k, v), an update of self.__dict__) do not stop it: the
 // resolver follows the declaration, as an editor does. this must be the
@@ -193,6 +200,58 @@ func methodCases() []bindCase {
 			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: "helper(x: any) {", last: "// helper end"},
 		{name: "an inherited method", tree: map[string]string{"app/job.ts": "export class Base {\n  helper(x: number) {\n    return x;\n  }\n}\n\nexport class Job extends Base {\n  run(x: number) {\n    return this.helper(x);\n  }\n}\n"},
 			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadDefinitionMissing},
+
+		{name: "a typings file declaring the class beside its JavaScript", tree: map[string]string{"app/job.js": jsJob,
+			"app/job.d.ts": "export declare class Job {\n  helper(x: number): number;\n  run(x: number): number;\n}\n"},
+			path: "app/job.js", line: "return this.helper(x)", symbol: "helper", target: "app/job.js", first: "helper(x) {", last: "// helper end"},
+		{name: "a typings file naming setPrototypeOf", tree: map[string]string{"app/job.ts": tsJob,
+			"types/globals.d.mts": "interface ObjectConstructor {\n  setPrototypeOf(o: object, proto: object | null): object;\n}\n\ndeclare function helper(x: number): number;\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "a withheld typings file holding the name", tree: map[string]string{"app/job.ts": tsJob, "app/keys.d.cts": "export declare class Keyed {\n  helper(x: number): number;\n}\n"},
+			withheld: []string{"app/keys.d.cts"}, path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "a declare class of the name", tree: map[string]string{"app/job.ts": tsJob,
+			"app/legacy.ts": "declare class Legacy {\n  helper(x: number): number;\n}\n\nexport const legacy = new Legacy();\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "a class of an ambient module", tree: map[string]string{"app/job.ts": tsJob,
+			"app/shims.ts": "declare module 'legacy' {\n  export class Legacy {\n    helper(x: number): number;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "a class of a declare namespace", tree: map[string]string{"app/job.ts": tsJob,
+			"app/tools.ts": "export declare namespace Legacy.Tools {\n  class Tool {\n    helper(x: number): number;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "setPrototypeOf in a declare global block", tree: map[string]string{"app/job.ts": tsJob,
+			"app/globals.ts": "export {};\n\ndeclare global {\n  interface ObjectConstructor {\n    setPrototypeOf(o: object, proto: object | null): object;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "a declare field of the name in another class", tree: map[string]string{"app/job.ts": tsJob, "app/other.ts": "export class Other {\n  declare helper: (x: number) => number;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+		{name: "an abstract method of the name in a base class", tree: map[string]string{"app/job.ts": abstractJob,
+			"app/base.ts": "export abstract class Base {\n  abstract helper(x: number): number;\n  abstract ['helper']: unknown;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", target: "app/job.ts", first: first, last: last},
+
+		{name: "an abstract method beside another subclass's implementation", tree: map[string]string{"app/job.ts": abstractJob,
+			"app/base.ts": "export abstract class Base {\n  abstract helper(x: number): number;\n}\n",
+			"app/slow.ts": "import { Base } from './base.js';\n\nexport class Slow extends Base {\n  helper(x: number) {\n    return x - 1;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "an abstract method with a body", tree: map[string]string{"app/job.ts": abstractJob,
+			"app/base.ts": "export abstract class Base {\n  abstract helper(x: number) {\n    return x;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a field named abstract before a field of the name", tree: map[string]string{"app/job.ts": tsJob,
+			"app/other.js": "export class Other {\n  abstract\n  helper = (x) => x;\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "declare on a line of its own before a class", tree: map[string]string{"app/job.ts": tsJob,
+			"app/other.ts": "const declare = true;\n\ndeclare\nclass Other {\n  helper(x: number) {\n    return x;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a class of a namespace", tree: map[string]string{"app/job.ts": tsJob,
+			"app/other.ts": "export namespace Legacy {\n  export class Other {\n    helper(x: number) {\n      return x;\n    }\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a class after an ambient module without a body", tree: map[string]string{"app/job.ts": tsJob,
+			"app/other.ts": "declare module 'legacy'\n\nexport class Other {\n  helper(x: number) {\n    return x;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "a class after a declare class", tree: map[string]string{"app/job.ts": tsJob,
+			"app/other.ts": "declare class Legacy {\n  helper(x: number): number;\n}\n\nexport class Other {\n  helper(x: number) {\n    return x;\n  }\n}\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
+		{name: "setPrototypeOf after a declare global block", tree: map[string]string{"app/job.ts": tsJob,
+			"app/globals.ts": "declare global {\n  interface Window {\n    job: object;\n  }\n}\n\nObject.setPrototypeOf(window.job, null);\n"},
+			path: "app/job.ts", line: "return this.helper(x)", symbol: "helper", reason: record.LeadAmbiguous},
 
 		{name: "an ordinary Python method", tree: map[string]string{"app/job.py": pyJob},
 			path: "app/job.py", line: "return self.helper(x)", symbol: "helper", target: "app/job.py", first: "def helper(self, x):", last: "# helper end"},

@@ -34,7 +34,8 @@ import (
 // language past maxWorldBytes and a question that would tokenize more than
 // maxWorldFiles of them (lead_scan_limit). What the snapshot did not acquire
 // is outside the world (worldOutside), as are its build outputs and
-// dependency caches. The task's leads share what the world read and found,
+// dependency caches, and TypeScript's type declaration files, which emit no
+// code (worldSource). The task's leads share what the world read and found,
 // and each gets the answer it would get alone. The scan limits
 // (maxScanFiles, maxScanBytes) stay with what a lead reads to send.
 
@@ -131,11 +132,17 @@ func (s *roleStage) worldBytes(e source.Entry) (string, bool, error) {
 
 // worldSource reports a source of the world's language lang: C files for
 // c, C and C++ files for cpp (nativeSource), else the files lang's lead
-// resolver reads (javascript for JavaScript and TypeScript, python).
+// resolver reads (javascript for JavaScript and TypeScript, python). A
+// TypeScript type declaration file (.d.ts, .d.mts, .d.cts) emits no code,
+// so it is none.
 func worldSource(p, lang string) bool {
 	switch lang {
 	case "c", "cpp":
 		return nativeSource(p, lang)
+	case "javascript":
+		if typeDeclarationPath(p) {
+			return false
+		}
 	}
 	return leadDefinitionLanguage(p) == lang
 }

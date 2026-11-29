@@ -158,6 +158,29 @@ func TestLeadWorldNeedsEveryProjectSource(t *testing.T) {
 	}
 }
 
+// TypeScript's type declaration files emit no code and are outside a
+// JavaScript method's closed world: one the snapshot holds as a Git LFS
+// pointer or left out for credentials leaves a method answered, as one
+// declaring the class does (TestMethodLeadsBindInAClosedWorld).
+func TestLeadWorldLeavesOutTypeDeclarations(t *testing.T) {
+	size := int64(40)
+	for _, extra := range []source.Entry{
+		{Path: "app/types/job.d.ts", Kind: "lfs_pointer", Size: &size, SHA256: strings.Repeat("0", 64)},
+		{Path: "app/.aws/keys.d.mts", Kind: "file", ExcludedReason: "credential_directory"},
+	} {
+		t.Run(extra.Path, func(t *testing.T) {
+			j := treeJob(t, map[string]string{"app/job.ts": tsJob})
+			j.Snapshot.Manifest.Entries = append(j.Snapshot.Manifest.Entries, extra)
+			s := leadStage(t, j)
+			window, anchor := leadWindow(t, s, "app/job.ts", "return this.helper(x)", 0)
+			if l := resolveOne(t, s, record.LeadNeedDefinition, "helper", window, anchor); !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != "app/job.ts" ||
+				l.Targets[0].Start != 2 || l.Targets[0].End != 4 {
+				t.Fatalf("lead %+v, want app/job.ts 2-4", l)
+			}
+		})
+	}
+}
+
 // What the snapshot did not acquire is outside the closed world: a
 // submodule (another repository, as a dependency is), a link it did not
 // follow and a special file, each named like a source of the language.
