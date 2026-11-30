@@ -29,8 +29,9 @@ import (
 // namespace, or, for a call with arguments, one in a namespace the lookup
 // does not reach or a class's friend (argument-dependent lookup decides by
 // the arguments' types). A macro of the name, a using directive or
-// declaration, a call in a class, a member function, an initializer's
-// braces or a lambda at namespace scope bind nothing; so does, in C++ with a
+// declaration, a call in a class, a member function, in C++ the body of a
+// capitals NAME(...) { a macro may make a member function (macroBody), an
+// initializer's braces or a lambda at namespace scope bind nothing; so does, in C++ with a
 // system include, a name the C library also declares. A name in a template
 // parameter list declares nothing. A function-like macro in a declaration's
 // specifiers (API(int) f(int x)) is part of its type (nativeTypeMacros). A header anchor reads with C++ rules (no
@@ -269,6 +270,29 @@ func (u *nativeUnit) callScope(x int) (scope []string, fn nativeBlock, body int,
 		}
 	}
 	return scope, fn, body, true
+}
+
+// macroBody reports a function block fn opening at body that may be a
+// macro's member code: its head is NAME(...) alone, the name in capitals
+// (TEST_F(Fixture, Works) {), no return type before it. A test macro of
+// C++ makes such a body a member function of a class deriving from the
+// fixture, whose members a call there may name.
+func (u *nativeUnit) macroBody(fn nativeBlock, body int) bool {
+	h := u.head(body)
+	if len(h) == 0 || h[0] != fn.name {
+		return false
+	}
+	name, letter := u.tokens[fn.name].text, false
+	for _, c := range name {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			letter = true
+		case c >= '0' && c <= '9' || c == '_':
+		default:
+			return false
+		}
+	}
+	return letter
 }
 
 // nativeDeclarator reports token i (a name no "(" follows) as the name a
@@ -769,7 +793,7 @@ func (r *leadResolver) newNativeLead(scan *leadScan, tu nativeTU, symbol, lang s
 func (l *nativeLead) bind(i int) (nativeOutcome, error) {
 	u := l.tu.units[0]
 	scope, fn, body, ok := u.callScope(i)
-	if !ok {
+	if !ok || l.lang == "cpp" && body >= 0 && u.macroBody(fn, body) {
 		return nativeOutcome{refused: true}, nil
 	}
 	if body >= 0 {
