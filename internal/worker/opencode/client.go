@@ -502,7 +502,7 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 		return nil, nil, "model_output_incomplete"
 	}
 	var answer packet
-	canonical, err := domain.CanonicalJSON(buf.Bytes())
+	canonical, err := domain.CanonicalJSON(unfence(buf.Bytes()))
 	if err != nil || json.Unmarshal(canonical, &answer) != nil || len(answer.Result) == 0 || answer.Result[0] != '{' {
 		return nil, usage, "model_output_invalid"
 	}
@@ -513,4 +513,36 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 		return nil, usage, "model_output_invalid"
 	}
 	return answer.Result, usage, ""
+}
+
+// unfence returns the content of a reply that is exactly one Markdown code
+// fence, which models often put around a JSON answer. The trimmed text must
+// open with a line of three backticks and an optional json tag (any case),
+// close with a line of three backticks, and hold no other fence line between.
+// Other tags, text outside the fence, a second block and an unterminated fence
+// leave the reply unchanged, so it is judged as written. The tag is limited to
+// json because a fence labelled otherwise says the model did not mean the
+// content as the JSON reply. Everything inside is still checked in full.
+func unfence(text []byte) []byte {
+	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
+	if len(lines) < 3 {
+		return text
+	}
+	open := strings.TrimSpace(lines[0])
+	if !strings.HasPrefix(open, "```") {
+		return text
+	}
+	if tag := strings.TrimPrefix(open, "```"); tag != "" && !strings.EqualFold(tag, "json") {
+		return text
+	}
+	if strings.TrimSpace(lines[len(lines)-1]) != "```" {
+		return text
+	}
+	inner := lines[1 : len(lines)-1]
+	for _, line := range inner {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			return text
+		}
+	}
+	return []byte(strings.Join(inner, "\n"))
 }
