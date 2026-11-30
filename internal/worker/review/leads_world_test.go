@@ -149,24 +149,30 @@ func TestLeadWorldSearchesSourcesLargerThanAReviewSends(t *testing.T) {
 // The world cannot answer for a language whose sources pass maxWorldBytes
 // (by one byte too), that has a source the snapshot policy left out for
 // credentials or one it holds as a Git LFS pointer: a method is left
-// unanswered (lead_scan_limit, lead_secret_withheld, lead_read_failed) and a
-// C prototype sent alone; nothing is read. Sources of maxWorldBytes in all
-// are read.
+// unanswered (lead_scan_limit, lead_secret_withheld, lead_read_failed; with
+// several, a withheld source before an unread one before the byte bound)
+// and a C prototype sent alone; nothing is read. Sources of maxWorldBytes in
+// all are read.
 func TestLeadWorldNeedsEveryProjectSource(t *testing.T) {
 	huge, over, pointer := int64(maxWorldBytes), int64(maxWorldBytes-len(tsJob)+1), int64(130)
+	hugeSource := source.Entry{Path: "app/huge.js", Kind: "file", Size: &huge, SHA256: strings.Repeat("0", 64)}
+	lfs := source.Entry{Path: "app/model.js", Kind: "lfs_pointer", Size: &pointer, SHA256: strings.Repeat("0", 64)}
+	credentials := source.Entry{Path: "app/.aws/keys.js", Kind: "file", ExcludedReason: "credential_directory"}
 	for _, c := range []struct {
 		name   string
-		extra  source.Entry
+		extra  []source.Entry
 		reason string
 	}{
-		{"past the byte bound", source.Entry{Path: "app/huge.js", Kind: "file", Size: &huge, SHA256: strings.Repeat("0", 64)}, record.LeadScanLimit},
-		{"past the byte bound by one", source.Entry{Path: "app/huge.js", Kind: "file", Size: &over, SHA256: strings.Repeat("0", 64)}, record.LeadScanLimit},
-		{"a Git LFS pointer", source.Entry{Path: "app/model.js", Kind: "lfs_pointer", Size: &pointer, SHA256: strings.Repeat("0", 64)}, record.LeadReadFailed},
-		{"left out for credentials", source.Entry{Path: "app/.aws/keys.js", Kind: "file", ExcludedReason: "credential_directory"}, record.LeadWithheld},
+		{"past the byte bound", []source.Entry{hugeSource}, record.LeadScanLimit},
+		{"past the byte bound by one", []source.Entry{{Path: "app/huge.js", Kind: "file", Size: &over, SHA256: strings.Repeat("0", 64)}}, record.LeadScanLimit},
+		{"a Git LFS pointer", []source.Entry{lfs}, record.LeadReadFailed},
+		{"left out for credentials", []source.Entry{credentials}, record.LeadWithheld},
+		{"a Git LFS pointer before a source left out for credentials", []source.Entry{lfs, credentials}, record.LeadWithheld},
+		{"past the byte bound beside a Git LFS pointer", []source.Entry{hugeSource, lfs}, record.LeadReadFailed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			j := treeJob(t, map[string]string{"app/job.ts": tsJob})
-			j.Snapshot.Manifest.Entries = append(j.Snapshot.Manifest.Entries, c.extra)
+			j.Snapshot.Manifest.Entries = append(j.Snapshot.Manifest.Entries, c.extra...)
 			s := leadStage(t, j)
 			window, anchor := leadWindow(t, s, "app/job.ts", "return this.helper(x)", 0)
 			read := 0

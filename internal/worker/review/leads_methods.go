@@ -900,14 +900,23 @@ func jsPatches(tokens []callToken) bool {
 		case ambient != nil && ambient[i]:
 		case t.text == "__proto__":
 			return true
+		case t.stringLiteral && jsStringOf(tokens, i, "prototype"):
+			// A prototype read by a string key (X['prototype']).
+			_, from, to, _, _ := leadString(tokens, i, false)
+			if tokenIs(tokens, from-1, "[") && tokens[from-1].close == to+1 && jsMemberOf(tokens, from-1) && jsPrototypeGoesOn(tokens, to+1, chains) {
+				return true
+			}
 		case t.quoted || !t.name:
 			continue
 		case t.text == "setPrototypeOf":
 			return true
 		case t.text == "prototype" && tokenIs(tokens, i-1, "."):
-			if assignsAfter(tokens, i) || tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close, chains) || jsEscapes(tokens, i) {
+			if jsPrototypeGoesOn(tokens, i, chains) {
 				return true
 			}
+		case t.text == "prototype" && jsDestructured(tokens, i):
+			// const { prototype } = Job: the prototype in a variable.
+			return true
 		case t.text == "getPrototypeOf" && tokenIs(tokens, i+1, "("):
 			end := tokens[i+1].close
 			if tokenIs(tokens, end+1, "[") && !jsStringKey(tokens, end+1) && jsWritten(tokens, tokens[end+1].close, chains) || jsEscapes(tokens, end) {
@@ -919,6 +928,34 @@ func jsPatches(tokens []callToken) bool {
 		}
 	}
 	return false
+}
+
+// jsPrototypeGoesOn reports a prototype ending at token end (X.prototype,
+// X['prototype']) assigned, a computed member of it whose key is no string
+// written, or its value going on (jsEscapes).
+func jsPrototypeGoesOn(tokens []callToken, end int, chains *jsChains) bool {
+	return assignsAfter(tokens, end) || tokenIs(tokens, end+1, "[") && !jsStringKey(tokens, end+1) && jsWritten(tokens, tokens[end+1].close, chains) || jsEscapes(tokens, end)
+}
+
+// jsMemberOf reports a "[" at open that reads a member of the expression
+// before it (a name, a call's or a key's result), not an array literal.
+func jsMemberOf(tokens []callToken, open int) bool {
+	prev := open - 1
+	return tokenIs(tokens, prev, ")") || tokenIs(tokens, prev, "]") || tokenName(tokens, prev) && !tokens[prev].quoted && !slices.Contains(regexKeywords, tokens[prev].text)
+}
+
+// jsDestructured reports a name token at that an object pattern binds as a
+// property (const { prototype } = X, ({ prototype: p } = X)).
+func jsDestructured(tokens []callToken, at int) bool {
+	p := tokens[at].parent
+	if p < 0 || !tokenIs(tokens, p, "{") || !(tokenIs(tokens, at-1, "{") || tokenIs(tokens, at-1, ",")) {
+		return false
+	}
+	if !tokenIs(tokens, at+1, ",") && !tokenIs(tokens, at+1, ":") && !tokenIs(tokens, at+1, "=") && at+1 != tokens[p].close {
+		return false
+	}
+	after := tokens[p].close + 1
+	return tokenIs(tokens, after, "=") && !tokenIs(tokens, after+1, "=") && !tokenIs(tokens, after+1, ">")
 }
 
 // jsEscapes reports an expression ending at token end (a prototype, a call
@@ -1614,15 +1651,21 @@ func pyMemberSites(tokens []callToken, blocks []pyBlock, name string) (owners []
 
 // pyDictWrite reports a token inside a key of an attribute dictionary
 // (x.__dict__[...], vars(x)[...]), inside the arguments of its update,
-// setdefault or __setitem__ or inside the dictionary merged into it
-// (x.__dict__ |= {...}): a string or keyword of a name there may write an
+// setdefault or __setitem__ or inside the dictionary merged into it or
+// assigned to it (x.__dict__ |= {...}, x.__dict__ |= dict(...),
+// x.__dict__ = {...}): a string or keyword of a name there may write an
 // attribute of the name. It errs towards a write.
 func pyDictWrite(tokens []callToken, i int) bool {
+	// assigned reports an attribute dictionary merged or assigned the
+	// expression starting at token k.
+	assigned := func(k int) bool {
+		return tokenIs(tokens, k-1, "=") && (tokenIs(tokens, k-2, "|") && pyAttributeDict(tokens, k-3) || pyAttributeDict(tokens, k-2))
+	}
 	for p := tokens[i].parent; p >= 0; p = tokens[p].parent {
 		switch {
 		case tokenIs(tokens, p, "[") && pyAttributeDict(tokens, p-1):
 			return true
-		case tokenIs(tokens, p, "{") && tokenIs(tokens, p-1, "=") && tokenIs(tokens, p-2, "|") && pyAttributeDict(tokens, p-3):
+		case tokenIs(tokens, p, "{") && assigned(p), tokenIs(tokens, p, "(") && tokenIs(tokens, p-1, "dict") && !tokenIs(tokens, p-2, ".") && assigned(p-1):
 			return true
 		case tokenIs(tokens, p, "(") && tokenIs(tokens, p-2, ".") && (tokenIs(tokens, p-1, "update") || tokenIs(tokens, p-1, "setdefault") || tokenIs(tokens, p-1, "__setitem__")) &&
 			pyAttributeDict(tokens, p-3):
@@ -1802,7 +1845,7 @@ func pyPatchesRead(tokens []callToken) (patches bool, names, bases []string, rea
 		switch t.text {
 		case "setattr", "delattr":
 			// setattr(x, name, v) sets x's.
-			if pyJoinedName(tokens, i+1, 1) || pyComputedName(tokens, i+1, 1) && argument(i+1) {
+			if pyJoinedName(tokens, i+1, 1) || pyOpaqueName(tokens, i+1, 1) || pyComputedName(tokens, i+1, 1) && argument(i+1) {
 				return true, nil, nil, read
 			}
 		case "__setattr__", "__delattr__":
@@ -1813,7 +1856,7 @@ func pyPatchesRead(tokens []callToken) (patches bool, names, bases []string, rea
 			switch {
 			case tokenIs(tokens, i-1, "def"):
 				// Its def patches nothing by itself.
-			case pyJoinedName(tokens, i+1, n):
+			case pyJoinedName(tokens, i+1, n) || pyOpaqueName(tokens, i+1, n):
 				return true, nil, nil, read
 			case tokenIs(tokens, i-1, ".") && tokenIs(tokens, i-2, "type") && !tokenIs(tokens, i-3, "."):
 				// type.__setattr__(C, name, v) sets a class's.
@@ -1886,8 +1929,26 @@ func pyJoinedName(tokens []callToken, open, n int) bool {
 }
 
 // pyStringArgument counts the strings of argument n (from 0) of the call
-// opening at open when it is one string (leadString), else 0.
+// opening at open when it is one string (leadString, in parentheses or
+// not), else 0.
 func pyStringArgument(tokens []callToken, open, n int) int {
+	from, end, ok := pyArgument(tokens, open, n)
+	if !ok {
+		return 0
+	}
+	k := from
+	for tokenIs(tokens, k, "(") && k < end {
+		k++
+	}
+	if _, first, to, parts, ok := leadString(tokens, k, true); ok && first == from && to+1 == end {
+		return parts
+	}
+	return 0
+}
+
+// pyArgument is the tokens from to before end of argument n (from 0) of the
+// call opening at open; false when it has none.
+func pyArgument(tokens []callToken, open, n int) (from, end int, ok bool) {
 	k := open + 1
 	for ; n > 0 && k < tokens[open].close; k++ {
 		if tokenIs(tokens, k, ",") && tokens[k].parent == open {
@@ -1898,10 +1959,42 @@ func pyStringArgument(tokens []callToken, open, n int) int {
 		}
 	}
 	if n > 0 || k >= tokens[open].close {
-		return 0
+		return 0, 0, false
 	}
-	if _, _, to, parts, ok := leadString(tokens, k, true); ok && (tokenIs(tokens, to+1, ",") || to+1 == tokens[open].close) {
-		return parts
+	end = k
+	for end < tokens[open].close && !(tokenIs(tokens, end, ",") && tokens[end].parent == open) {
+		if tokens[end].close > end {
+			end = tokens[end].close
+		}
+		end++
 	}
-	return 0
+	return k, end, true
+}
+
+// pyOpaqueName reports a call of setattr's kind, whose "(" would be token
+// open, whose argument n is strings whose value the reader cannot tell (an
+// escape, 'hel\x70er'; parts a backslash joins over lines): the word search
+// finds no name there, so it may name any. An f-string with fields or a
+// bytes literal is no such name: a computed one, or no name.
+func pyOpaqueName(tokens []callToken, open, n int) bool {
+	if !tokenIs(tokens, open, "(") || pyArguments(tokens, open) <= n || pyStringArgument(tokens, open, n) > 0 {
+		return false
+	}
+	from, end, ok := pyArgument(tokens, open, n)
+	if !ok {
+		return false
+	}
+	parts := 0
+	for k := from; k < end; k++ {
+		t := tokens[k]
+		switch {
+		case t.stringLiteral:
+			parts++
+		case tokenIs(tokens, k, "(") || tokenIs(tokens, k, ")") || tokenIs(tokens, k, "\\"):
+		case t.name && k+1 < end && tokens[k+1].stringLiteral && leadAdjacent(tokens, k) && strings.Trim(strings.ToLower(t.text), "ru") == "":
+		default:
+			return false
+		}
+	}
+	return parts > 0
 }

@@ -1035,8 +1035,14 @@ func (r *leadResolver) nativeDefinitions(scan *leadScan, anchor record.Excerpt, 
 		}
 	}
 	primary := slices.DeleteFunc(slices.Clone(hits), func(h leadHit) bool { return h.secondary })
-	if ambiguous || len(primary) > 1 {
+	switch {
+	case ambiguous || len(primary) > 1:
 		return nil, true, false, false, record.LeadAmbiguous, nil
+	case len(hits) == 0 && lead.otherwise:
+		// What the unit read binds the name otherwise (a macro, a using, a
+		// name of the C library): no file it could not send names the
+		// reason, even one it read that macro from.
+		return nil, true, false, false, record.LeadDefinitionMissing, nil
 	}
 	return hits, true, locals == len(calls), false, "", nil
 }
