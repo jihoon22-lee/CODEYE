@@ -15,6 +15,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -1228,7 +1229,7 @@ class MessagesPayloadTests(unittest.TestCase):
         openai = g.build_upstream_request(chat_request(reasoning_effort="high"), MODEL, 4096)
         self.assertEqual(openai["payload"]["reasoning"], {"effort": "low"})
         self.assertIn("reasoning_effort", openai["dropped_keys"])
-        self.assertIsNone(openai["effort"])
+        self.assertEqual((openai["effort"], openai["effort_source"]), ("low", "default"))
 
     def test_shapes_the_api_rejects_are_refused_before_reserving(self):
         cases = {
@@ -1553,6 +1554,215 @@ class MessagesProcessTests(unittest.TestCase):
         real.wait(timeout=20)
         self.assertEqual(real.returncode, 1)
         self.assertIn(b"test-loopback upstream", real.stderr.read())
+
+
+class EffortAndDeadlineTests(unittest.TestCase):
+    """--effort, the output cap and --upstream-deadline."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="relay-effort-")
+        self.fake = None
+        self.processes = []
+
+    def tearDown(self):
+        for process in self.processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            for stream in (process.stdout, process.stderr):
+                if stream and not stream.closed:
+                    stream.close()
+        if self.fake is not None:
+            self.fake.close()
+        self.dir.cleanup()
+
+    def path(self, name):
+        return os.path.join(self.dir.name, name)
+
+    def served(self, model, **options):
+        """A gateway over a fresh ledger and the local fake."""
+        self.fake = FakeAnthropic() if model in g.ANTHROPIC_MODELS else FakeOpenAI()
+        kind = g.upstream_of(model)
+        ledger = g.Ledger(self.path("ledger.jsonl"), cap_microusd=5_000_000, upstream_kind=kind, model=model,
+                          effort=options.get("effort"))
+        factory = {"openai": g.OpenAIUpstream, "anthropic": g.AnthropicUpstream}[kind]
+        gateway = g.Gateway(model=model, ledger=ledger, token="tok-123", log=lambda event: None,
+                            upstream=factory(CANARY_KEY, _connection_factory=self.fake.factory), **options)
+        server = g.start_server(gateway)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(ledger.close)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return gateway, ledger
+
+    def post(self, gateway, body):
+        return http_call(gateway.port, "POST", "/v1/chat/completions", body, {"Authorization": "Bearer tok-123"})
+
+    @staticmethod
+    def reserves(ledger):
+        return [r for r in map(json.loads, Path(ledger.path).read_text().splitlines()) if r["type"] == "reserve"]
+
+    def test_default_payloads_are_unchanged(self):
+        openai = g.build_upstream_request({"model": MODEL, "messages": [{"role": "user", "content": "hi"}]}, MODEL, 4096)
+        self.assertEqual(json.dumps(openai["payload"]),
+                         '{"model": "gpt-6.2-sol", "input": [{"role": "user", "content": "hi"}], '
+                         '"max_output_tokens": 16384, "reasoning": {"effort": "low"}, "service_tier": "default", '
+                         '"store": false}')
+        claude = g.build_upstream_request({"model": CLAUDE, "messages": [{"role": "user", "content": "hi"}]}, CLAUDE, 4096)
+        self.assertEqual(json.dumps(claude["payload"]),
+                         '{"model": "claude-opus-5-5", "max_tokens": 16384, "messages": '
+                         '[{"role": "user", "content": "hi"}], "output_config": {"effort": "low"}}')
+        for model in (MODEL, CLAUDE):  # naming the default changes nothing
+            plain = g.build_upstream_request(chat_request(model=model), model, 4096)
+            named = g.build_upstream_request(chat_request(model=model), model, 4096, g.DEFAULT_MAX_OUTPUT_TOKENS, "low")
+            self.assertEqual(json.dumps(plain["payload"]), json.dumps(named["payload"]))
+        self.assertEqual((g.DEFAULT_EFFORT, g.DEFAULT_MAX_OUTPUT_TOKENS, g.UPSTREAM_DEADLINE_S), ("low", 16384, 600.0))
+
+    def test_effort_reaches_the_payload_and_a_claude_client_still_wins(self):
+        for effort in g.OPENAI_EFFORTS:
+            prepared = g.build_upstream_request(chat_request(reasoning_effort="low"), MODEL, 4096,
+                                                g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
+            self.assertEqual(prepared["payload"]["reasoning"], {"effort": effort})  # a client's value is dropped
+            self.assertEqual((prepared["effort"], prepared["effort_source"]), (effort, "default"))
+        for effort in g.ANTHROPIC_EFFORTS:
+            prepared = g.build_upstream_request(claude_request(), CLAUDE, 4096, g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
+            self.assertEqual(prepared["payload"]["output_config"], {"effort": effort})
+            self.assertEqual((prepared["effort"], prepared["effort_source"]), (effort, "default"))
+        named = g.build_upstream_request(claude_request(reasoning_effort="medium"), CLAUDE, 4096,
+                                         g.DEFAULT_MAX_OUTPUT_TOKENS, "max")
+        self.assertEqual(named["payload"]["output_config"], {"effort": "medium"})
+        self.assertEqual(named["effort_source"], "client")
+
+    def test_effort_is_in_the_header_the_reserve_records_and_the_report(self):
+        for model, effort in ((MODEL, "high"), (CLAUDE, "xhigh")):
+            with self.subTest(model=model):
+                gateway, ledger = self.served(model, effort=effort)
+                status, _, body = self.post(gateway, chat_request(model=model))
+                self.assertEqual(status, 200, body)
+                head = json.loads(Path(ledger.path).read_text().splitlines()[0])
+                self.assertEqual(head["effort"], effort)
+                (reserve,) = self.reserves(ledger)
+                self.assertEqual((reserve["effort"], reserve["effort_source"]), (effort, "default"))
+                sent = self.fake.calls[0]["payload"]
+                self.assertEqual(sent.get("reasoning") or sent["output_config"], {"effort": effort})
+                self.assertEqual(ledger.report()["effort"], effort)
+                self.fake.close()
+                self.fake = None
+                os.unlink(ledger.path)
+
+    def test_a_ledger_never_mixes_efforts(self):
+        g.Ledger(self.path("high"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL, effort="high").close()
+        for other in ("low", "medium"):
+            with self.assertRaises(g.LedgerError, msg=other) as raised:
+                g.Ledger(self.path("high"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL, effort=other)
+            self.assertIn("effort", str(raised.exception))
+        g.Ledger(self.path("high"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL, effort="high").close()
+        g.Ledger(self.path("high"), create=False).close()  # report and clear-halt read any effort
+        # A ledger without the field was run at low.
+        g.Ledger(self.path("old"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL).close()
+        self.assertNotIn("effort", json.loads(Path(self.path("old")).read_text().splitlines()[0]))
+        g.Ledger(self.path("old"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL, effort="low").close()
+        with self.assertRaises(g.LedgerError):
+            g.Ledger(self.path("old"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL, effort="high")
+        report = g.Ledger(self.path("old"), create=False)
+        self.assertEqual(report.report()["effort"], "low")
+        report.close()
+
+    def test_an_effort_the_upstream_does_not_take_is_refused(self):
+        for model, bad in ((MODEL, "xhigh"), (MODEL, "max"), (MODEL, "minimal"), (CLAUDE, "extreme"), (SONNET, "")):
+            with self.assertRaises(ValueError, msg=(model, bad)):
+                g.Gateway(model=model, ledger=None, upstream=None, token="t" * 32, effort=bad)
+        for model, bad in ((MODEL, "xhigh"), ("gpt-6-luna", "max"), (CLAUDE, "extreme"), (SONNET, "LOW")):
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "model_budget_relay.py"), "--ready-file", self.path("ready.json"),
+                 "--ledger", self.path("l.jsonl"), "--model", model, "--effort", bad],
+                env=child_env(OPENAI_API_KEY=CANARY_KEY, ANTHROPIC_API_KEY=CANARY_KEY),
+                capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 2, (model, bad))
+            self.assertIn(b"invalid --effort", result.stderr)
+        self.assertFalse(os.path.exists(self.path("l.jsonl")))
+
+    def test_the_product_output_maximum_is_reachable_and_sizes_the_reservation(self):
+        source = (SCRIPTS.parent / "internal" / "worker" / "opencode" / "client.go").read_text()
+        product_max = int(re.search(r"MaxOutputTokens\s*=\s*(\d+)", source).group(1))
+        self.assertGreaterEqual(g.HARD_MAX_OUTPUT_TOKENS, product_max)
+        request = {"model": MODEL, "messages": [{"role": "user", "content": "hi"}]}
+        small = g.build_upstream_request(request, MODEL, 4096)
+        for cap in (32768, g.HARD_MAX_OUTPUT_TOKENS):
+            big = g.build_upstream_request(request, MODEL, 4096, cap)
+            self.assertEqual(big["payload"]["max_output_tokens"], cap)
+            self.assertEqual(big["reserved_microusd"] - small["reserved_microusd"],
+                             g.RESERVATION_MULTIPLIER * (cap - g.DEFAULT_MAX_OUTPUT_TOKENS) * g.PRICE_OUTPUT)
+        claude = g.build_upstream_request(claude_request(), CLAUDE, 4096, 32768)
+        self.assertEqual(claude["payload"]["max_tokens"], 32768)
+        self.assertGreater(claude["reserved_microusd"],
+                           g.build_upstream_request(claude_request(), CLAUDE, 4096)["reserved_microusd"])
+
+    def test_the_deadline_option_bounds_and_follows_through(self):
+        self.assertEqual(g.Gateway(model=MODEL, ledger=None, upstream=None, token="t" * 32).upstream_deadline_s, 600.0)
+        for good in (0.5, 1200, g.MAX_UPSTREAM_DEADLINE_S):
+            gateway = g.Gateway(model=MODEL, ledger=None, upstream=None, token="t" * 32, upstream_deadline_s=good)
+            self.assertEqual(gateway.upstream_deadline_s, good)
+        for bad in (0, -1, g.MAX_UPSTREAM_DEADLINE_S + 1, float("nan")):
+            with self.assertRaises(ValueError, msg=bad):
+                g.Gateway(model=MODEL, ledger=None, upstream=None, token="t" * 32, upstream_deadline_s=bad)
+        self.assertEqual(g.MAX_UPSTREAM_DEADLINE_S, 1800.0)
+        for bad in ("0", "-5", "1800.5", "nan", "x"):
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "model_budget_relay.py"), "--ready-file", self.path("r.json"),
+                 "--ledger", self.path("l.jsonl"), "--model", MODEL, "--upstream-deadline", bad],
+                env=child_env(OPENAI_API_KEY=CANARY_KEY), capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0, bad)
+        self.assertFalse(os.path.exists(self.path("l.jsonl")))
+
+    def test_the_configured_deadline_ends_a_hung_call(self):
+        gateway, ledger = self.served(MODEL, upstream_deadline_s=0.5)
+        self.fake.mode = "hang"
+        started = time.monotonic()
+        status, _, body = self.post(gateway, chat_request())
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual((status, json.loads(body)["error"]["code"]), (424, "upstream_timeout"))
+        self.assertEqual(ledger.report()["settled_by_status"], {"timeout": 1})
+
+    def test_a_process_serves_the_chosen_effort_cap_and_deadline(self):
+        self.fake = FakeOpenAI()
+        ledger_path, ready = self.path("ledger.jsonl"), self.path("ready.json")
+
+        def start(ready_file, *extra):
+            process = subprocess.Popen(
+                [sys.executable, "-c", HARNESS, str(SCRIPTS), str(self.fake.port), "--ready-file", ready_file,
+                 "--ledger", ledger_path, "--model", MODEL, *extra],
+                env=child_env(OPENAI_API_KEY=CANARY_KEY), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.processes.append(process)
+            return process
+
+        process = start(ready, "--effort", "high", "--max-output-tokens", "32768", "--upstream-deadline", "1200")
+        deadline = time.monotonic() + 20
+        while not os.path.exists(ready):
+            self.assertIsNone(process.poll())
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        info = json.loads(Path(ready).read_text())
+        port = int(info["base_url"].rsplit(":", 1)[1].split("/")[0])
+        status, _, body = http_call(port, "POST", "/v1/chat/completions", chat_request(),
+                                    {"Authorization": "Bearer " + info["token"]})
+        self.assertEqual(status, 200, body)
+        sent = self.fake.calls[0]["payload"]
+        self.assertEqual((sent["reasoning"], sent["max_output_tokens"]), ({"effort": "high"}, 32768))
+        process.send_signal(signal.SIGTERM)
+        _, err = process.communicate(timeout=20)
+        ready_event = json.loads(next(line for line in err.decode().splitlines() if '"ready"' in line))
+        self.assertEqual((ready_event["effort"], ready_event["max_output_tokens"], ready_event["upstream_deadline_s"]),
+                         ("high", 32768, 1200.0))
+        # The same ledger refuses a relay at the default effort.
+        again = start(self.path("ready2.json"))
+        _, err = again.communicate(timeout=20)
+        self.assertEqual(again.returncode, 1)
+        self.assertIn(b"separate ledger for each effort", err)
+        report = json.loads(subprocess.run([sys.executable, str(SCRIPTS / "model_budget_relay.py"), "--ledger",
+                                            ledger_path, "--report"], env=child_env(), capture_output=True,
+                                           timeout=30).stdout)
+        self.assertEqual(report["effort"], "high")
 
 
 if __name__ == "__main__":

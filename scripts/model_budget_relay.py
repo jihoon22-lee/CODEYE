@@ -70,6 +70,9 @@ UPSTREAM_PORT = 443
 UPSTREAM_PATH = "/v1/responses"  # OpenCode-facing side stays /v1/chat/completions
 OPENAI_MODELS = ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna")
 SERVICE_TIER = "default"
+# Reasoning effort of the Responses API models: the relay pins it (--effort);
+# a client's own value is dropped.
+OPENAI_EFFORTS = ("low", "medium", "high")
 REASONING_EFFORT = "low"
 # Anthropic Messages API. The newer API version changes sampling parameters
 # and citation/document blocks, none of which the relay sends.
@@ -80,11 +83,17 @@ ANTHROPIC_VERSION = "2023-06-01"
 ANTHROPIC_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 # output_config.effort. The API default differs per model (Opus 5.5 medium,
 # Sonnet 5.5 high), so the relay always sends one; a client that names none
-# gets the effort the OpenAI path pins.
+# gets the relay's --effort. DEFAULT_EFFORT is what --effort defaults to and
+# what a ledger without an effort field was run at.
 ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = REASONING_EFFORT
 ALLOWED_MODELS = OPENAI_MODELS + ANTHROPIC_MODELS
 OPENAI, ANTHROPIC = "openai", "anthropic"
+
+
+def efforts_of(model: str) -> tuple[str, ...]:
+    """The reasoning efforts the model's upstream accepts."""
+    return ANTHROPIC_EFFORTS if model in ANTHROPIC_MODELS else OPENAI_EFFORTS
 
 HARD_CAP_MICROUSD = 25_000_000  # $25 for all processes sharing one ledger
 # Integer microUSD per token. $X per 1M tokens == X microUSD per token.
@@ -110,6 +119,7 @@ FIXED_PROMPT_TOKENS = 256
 
 # Output tokens per request: the worker's default review output budget and
 # its largest (internal/worker/opencode: DefaultOutputTokens, MaxOutputTokens).
+# Output includes reasoning tokens, so a higher --effort needs a higher cap.
 DEFAULT_MAX_OUTPUT_TOKENS = 16384
 HARD_MAX_OUTPUT_TOKENS = 65536
 MAX_MESSAGES = 64
@@ -128,9 +138,13 @@ MAX_BODY_BYTES = 4 << 20
 MAX_HEADER_BYTES = 16384
 MAX_RESPONSE_BYTES = 4 << 20
 CLIENT_IO_TIMEOUT_S = 30.0
-# The worker's default model call timeout (opencode.DefaultTimeout).
+# The worker's default model call timeout (opencode.DefaultTimeout) and its
+# longest (opencode.MaxTimeout). --upstream-deadline picks the total time one
+# upstream call may take, up to the maximum.
 UPSTREAM_DEADLINE_S = 600.0
-QUEUE_WAIT_S = UPSTREAM_DEADLINE_S + 60.0
+MAX_UPSTREAM_DEADLINE_S = 1800.0
+# A queued request waits for the call ahead of it, then this much longer.
+QUEUE_WAIT_MARGIN_S = 60.0
 # How often a queued request checks that its client is still connected.
 QUEUE_POLL_S = 1.0
 
@@ -288,7 +302,8 @@ class Ledger:
 
     def __init__(self, path: str, *, cap_microusd: int | None = None,
                  max_requests: int | None = None, create: bool = True,
-                 upstream_kind: str | None = None, model: str | None = None):
+                 upstream_kind: str | None = None, model: str | None = None,
+                 effort: str | None = None):
         """upstream_kind: None (report/clear-halt: any ledger), OPENAI or
         ANTHROPIC (a pinned endpoint; refuses a ledger of any other upstream)
         or TEST_UPSTREAM_KIND (refuses a real ledger; a new test ledger is
@@ -296,7 +311,9 @@ class Ledger:
         ledger records its model and that model's prices in the header and
         refuses any other model; an OpenAI ledger keeps the original header
         and is shared by every OpenAI model (they share the worst-case
-        rates)."""
+        rates). effort: the reasoning effort a relay serves; the header of a
+        new ledger records it and a relay refuses a ledger of another effort
+        (a header without the field is DEFAULT_EFFORT). None: any effort."""
         self.path = path
         self._thread_lock = threading.Lock()
         flags = os.O_RDWR | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW
@@ -326,6 +343,8 @@ class Ledger:
                         header["upstream"] = upstream_kind  # OpenAI ledgers keep the original header
                     if model is not None and upstream_of(model) == ANTHROPIC:
                         header["model"] = model
+                    if effort is not None:
+                        header["effort"] = effort
                     self._append(header)
                     _fsync_dir(path)
                 else:
@@ -338,6 +357,10 @@ class Ledger:
                         owner = records[0].get("model") or "OpenAI"
                         raise LedgerError("ledger belongs to the " + str(owner)[:32]
                                           + " model; use a separate ledger for each Claude model")
+                    if effort is not None and records[0].get("effort", DEFAULT_EFFORT) != effort:
+                        raise LedgerError("ledger was started at reasoning effort "
+                                          + str(records[0].get("effort", DEFAULT_EFFORT))[:16]
+                                          + "; use a separate ledger for each effort")
                     state = self._state(records)
                     if cap_microusd is not None and cap_microusd < state["cap_microusd"]:
                         self._append({"type": "cap", "at": _now(), "cap_microusd": cap_microusd})
@@ -487,7 +510,7 @@ class Ledger:
                           "input_bytes": input_bytes, "input_token_bound": input_token_bound,
                           "message_count": message_count, "output_cap": output_cap,
                           "dropped_keys": dropped_keys, "role_hint": role_hint,
-                          # Claude only: the effort sent and whether the client named it.
+                          # The effort sent and whether the client named it.
                           **({"effort": effort, "effort_source": effort_source} if effort is not None else {}),
                           **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES], "echo_match_count": len(echo_matches)}
                              if echo_matches else {})})
@@ -583,6 +606,7 @@ class Ledger:
             "consecutive_failures": state["consecutive_failures"],
             "upstream": records[0].get("upstream", OPENAI),
             "model": records[0].get("model"),
+            "effort": records[0].get("effort", DEFAULT_EFFORT),
             "pricing": records[0]["pricing"],
             "refused_by_code": refused_by_code,
             "blocked_answer_leaks": sum(blocked_by_role.values()),
@@ -615,7 +639,8 @@ def _text_of(content) -> str:
 
 
 def build_upstream_request(request, model: str, max_input_bytes: int,
-                           max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS) -> dict:
+                           max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+                           default_effort: str = DEFAULT_EFFORT) -> dict:
     """Rebuild a text-only upstream payload from an untrusted client request,
     in the API shape of the model's upstream. `texts` is every text the
     payload forwards, one entry per forwarded message (the answer scan and
@@ -654,20 +679,19 @@ def build_upstream_request(request, model: str, max_input_bytes: int,
     options = request.get("stream_options")
     include_usage = isinstance(options, dict) and options.get("include_usage") is True
     handled = {"model", "messages", "max_completion_tokens", "max_tokens", "stream", "stream_options"}
-    effort = effort_source = None
+    effort, effort_source = default_effort, "default"
     if upstream_of(model) == ANTHROPIC:
         handled.add("reasoning_effort")
-        effort, effort_source = request.get("reasoning_effort"), "client"
-        if effort is None:
-            effort, effort_source = DEFAULT_EFFORT, "default"
-        elif effort not in ANTHROPIC_EFFORTS:
+        if request.get("reasoning_effort") is not None:
+            effort, effort_source = request["reasoning_effort"], "client"
+        if effort not in ANTHROPIC_EFFORTS:
             raise RequestRejected(400, "invalid_reasoning_effort")
         payload, texts = _messages_payload(model, rebuilt, output_cap, effort)
     else:
         # Responses API payload; every key is pinned here (single output, no tools,
-        # no cache retention, no storage, standard tier, low reasoning effort).
+        # no cache retention, no storage, standard tier, the relay's reasoning effort).
         payload = {"model": model, "input": rebuilt, "max_output_tokens": output_cap,
-                   "reasoning": {"effort": REASONING_EFFORT}, "service_tier": SERVICE_TIER,
+                   "reasoning": {"effort": effort}, "service_tier": SERVICE_TIER,
                    "store": False}
         texts = [m["content"] for m in rebuilt]
     dropped = sorted(str(key)[:64] for key in request if key not in handled)[:32]
@@ -1160,9 +1184,17 @@ class Gateway:
     def __init__(self, *, model: str, ledger: Ledger, upstream: OpenAIUpstream, token: str,
                  max_input_bytes: int = DEFAULT_MAX_INPUT_BYTES, log=None,
                  forbidden: ForbiddenPhrases | None = None, allow_model_echo: bool = False,
-                 max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS):
+                 max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS, effort: str = DEFAULT_EFFORT,
+                 upstream_deadline_s: float | None = None):
         if allow_model_echo and forbidden is None:
             raise ValueError("allow_model_echo needs an answer list")
+        if effort not in efforts_of(model):
+            raise ValueError("effort not accepted by the model's upstream")
+        # None follows the module's UPSTREAM_DEADLINE_S.
+        if upstream_deadline_s is not None and not 0 < upstream_deadline_s <= MAX_UPSTREAM_DEADLINE_S:
+            raise ValueError("upstream_deadline_s out of range")
+        self.effort = effort
+        self._upstream_deadline_s = upstream_deadline_s
         if not 1 <= max_output_tokens <= HARD_MAX_OUTPUT_TOKENS:
             raise ValueError("max_output_tokens out of range")
         self.max_output_tokens = max_output_tokens
@@ -1183,6 +1215,10 @@ class Gateway:
         self.log = log or (lambda event: print(json.dumps(event), file=sys.stderr, flush=True))
         self.port = 0
 
+    @property
+    def upstream_deadline_s(self) -> float:
+        return UPSTREAM_DEADLINE_S if self._upstream_deadline_s is None else self._upstream_deadline_s
+
     def authorized(self, header: str | None) -> bool:
         if not header or not header.startswith("Bearer "):
             return False
@@ -1193,7 +1229,8 @@ class Gateway:
             request = json.loads(body)
         except ValueError:
             raise RequestRejected(400, "invalid_json") from None
-        prepared = build_upstream_request(request, self.model, self.max_input_bytes, self.max_output_tokens)
+        prepared = build_upstream_request(request, self.model, self.max_input_bytes, self.max_output_tokens,
+                                          self.effort)
         texts = prepared["texts"]
         hint = next((m.group(1) for m in map(ROLE_HINT.search, texts) if m), None)
         echo = None
@@ -1211,7 +1248,7 @@ class Gateway:
                 raise RequestRejected(403, BLOCKED_STATUS)
         # Wait for the upstream slot; a client that left meanwhile is neither
         # reserved nor forwarded (nothing would read the answer).
-        give_up = time.monotonic() + QUEUE_WAIT_S
+        give_up = time.monotonic() + self.upstream_deadline_s + QUEUE_WAIT_MARGIN_S
         while True:
             if client_alive is not None and not client_alive():
                 self.log({"event": "client_gone", "role_hint": hint})
@@ -1238,7 +1275,7 @@ class Gateway:
             outcome = None
             try:
                 upstream_body = json.dumps(prepared["payload"]).encode()
-                status, raw = self.upstream.post(upstream_body, time.monotonic() + UPSTREAM_DEADLINE_S)
+                status, raw = self.upstream.post(upstream_body, time.monotonic() + self.upstream_deadline_s)
                 outcome = self.evaluate(status, raw, prepared, self.model)
             except UpstreamFailure as failure:
                 outcome = {"status": failure.kind, "charged": prepared["reserved_microusd"],
@@ -1451,6 +1488,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-output-tokens", type=int, default=DEFAULT_MAX_OUTPUT_TOKENS,
                         help=f"per-request output token cap, reserved in full (default %(default)s; "
                              f"<= {HARD_MAX_OUTPUT_TOKENS})")
+    parser.add_argument("--effort", default=DEFAULT_EFFORT, metavar="LEVEL",
+                        help="reasoning effort sent upstream (default %(default)s): "
+                             + ", ".join(OPENAI_EFFORTS) + " for gpt-* models; " + ", ".join(ANTHROPIC_EFFORTS)
+                             + " for claude-* models, where a client that names an effort keeps its own. "
+                             "Recorded in the ledger; a ledger is never shared between efforts. Output "
+                             "includes reasoning tokens: raise --max-output-tokens and --upstream-deadline "
+                             "with it.")
+    parser.add_argument("--upstream-deadline", type=float, default=UPSTREAM_DEADLINE_S, metavar="SECONDS",
+                        help=f"total time one upstream call may take (default %(default)s, <= "
+                             f"{MAX_UPSTREAM_DEADLINE_S:g}); keep the agent's --model-timeout at least as long")
     parser.add_argument("--port", type=int, default=0, help="loopback port (default: ephemeral)")
     parser.add_argument("--report", action="store_true", help="print the ledger report and exit")
     parser.add_argument("--clear-halt", metavar="REASON",
@@ -1500,6 +1547,13 @@ def main(argv=None, *, _connection_factory=None) -> int:
     if not 1 <= args.max_output_tokens <= HARD_MAX_OUTPUT_TOKENS:
         print("invalid --max-output-tokens", file=sys.stderr)
         return 2
+    if args.effort not in efforts_of(args.model):
+        print(f"invalid --effort for {args.model}: choose one of " + ", ".join(efforts_of(args.model)),
+              file=sys.stderr)
+        return 2
+    if not 0 < args.upstream_deadline <= MAX_UPSTREAM_DEADLINE_S:
+        print(f"invalid --upstream-deadline: 0 < SECONDS <= {MAX_UPSTREAM_DEADLINE_S:g}", file=sys.stderr)
+        return 2
     if not 0 <= args.port <= 65535:
         print("invalid --port", file=sys.stderr)
         return 2
@@ -1543,7 +1597,7 @@ def main(argv=None, *, _connection_factory=None) -> int:
         del api_key
     try:
         ledger = Ledger(args.ledger, cap_microusd=cap, max_requests=args.max_requests, upstream_kind=kind,
-                        model=args.model)
+                        model=args.model, effort=args.effort)
         if forbidden is not None:
             ledger.note_forbidden(forbidden, allow_model_echo=args.allow_model_echo)
     except LedgerError as exc:
@@ -1551,7 +1605,8 @@ def main(argv=None, *, _connection_factory=None) -> int:
         return 1
     gateway = Gateway(model=args.model, ledger=ledger, token=secrets.token_urlsafe(32),
                       upstream=upstream, max_input_bytes=args.max_input_bytes, forbidden=forbidden,
-                      allow_model_echo=args.allow_model_echo, max_output_tokens=args.max_output_tokens)
+                      allow_model_echo=args.allow_model_echo, max_output_tokens=args.max_output_tokens,
+                      effort=args.effort, upstream_deadline_s=args.upstream_deadline)
     server = start_server(gateway, args.port)
     if test_port is not None and gateway.port == test_port:
         server.server_close()
@@ -1577,6 +1632,8 @@ def main(argv=None, *, _connection_factory=None) -> int:
                      "cap_microusd": report["cap_microusd"],
                      "charged_microusd_total": report["charged_microusd_total"],
                      "halted": report["halted"], "upstream": kind,
+                     "effort": args.effort, "max_output_tokens": args.max_output_tokens,
+                     "upstream_deadline_s": args.upstream_deadline,
                      "forbidden_sha256": forbidden.sha256 if forbidden else None,
                      "allow_model_echo": args.allow_model_echo})
         server.serve_forever(poll_interval=0.2)
@@ -1589,7 +1646,7 @@ def main(argv=None, *, _connection_factory=None) -> int:
             remove_ready_file(args.ready_file, identity)
         # Let an in-flight upstream call settle before closing the ledger. If it
         # cannot, its reservation stays pending and is charged in full.
-        if not gateway.in_flight.acquire(timeout=UPSTREAM_DEADLINE_S + 10):
+        if not gateway.in_flight.acquire(timeout=gateway.upstream_deadline_s + 10):
             gateway.log({"event": "shutdown_with_pending_request"})
         ledger.close()
     return 0

@@ -88,6 +88,13 @@ CONSTANTS = {
 }
 DEFAULTS = {"margin": 1.5, "repair_rate": 0.1, "reserve_usd": "1.00", "request_reserve": 5,
             "bytes_per_token": 3.0, "output_tokens_upper": 600, "review_max_calls": 99}
+# Output tokens one call is assumed to write, per relay reasoning effort (the ledger's `effort`).
+# Output includes reasoning tokens. low is the measured basis of CONSTANTS and DEFAULTS; the others
+# are planning assumptions, not measurements: usage recorded in --history stays as measured at the
+# effort that history ran at. A call never exceeds the agent's --review-output-tokens.
+EFFORT_OUTPUT_TOKENS = {"low": DEFAULTS["output_tokens_upper"], "medium": 1500, "high": 4000, "xhigh": 8000,
+                        "max": 12000}
+MODEL_TIMEOUT_RANGE = (1, 1800)  # seconds; codeye agent --model-timeout accepts 1s..30m
 
 
 def now():
@@ -349,6 +356,14 @@ def ledger_prices(report):
     return rates
 
 
+def ledger_effort(report):
+    """The reasoning effort the ledger was run at (a ledger without the field is low)."""
+    effort = report.get("effort", "low")
+    if effort not in EFFORT_OUTPUT_TOKENS:
+        raise SystemExit(f"relay --report names an unknown effort {effort!r}")
+    return effort
+
+
 def model_prices(model):
     """(input, output) worst-case rates of a relay model (PROVIDER/MODEL or the bare relay model)."""
     import model_budget_relay as gateway
@@ -429,7 +444,7 @@ def history_profile(dirs):
 
 def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAULTS["repair_rate"],
              max_calls=DEFAULTS["review_max_calls"], slices_unknown=False, budget=None,
-             prices=(PRICE_IN, PRICE_OUT)):
+             prices=(PRICE_IN, PRICE_OUT), effort="low"):
     """Calls and conservative ledger cost for a review batch.
 
     expected: per-role calls of the same variant in history (else history's per-variant average,
@@ -451,6 +466,10 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     history input sizes or constants; usage recorded in history and the number of calls stay as
     measured, so a smaller request budget (more slices, more calls) is not predicted.
     prices: the ledger's (input, output) worst-case microUSD per token.
+    effort: the relay's reasoning effort (the ledger's). Reasoning counts as output, so a cost that
+    comes from constants or history input sizes assumes EFFORT_OUTPUT_TOKENS[effort] output tokens per
+    call (never above the agent's output budget); low keeps the measured numbers. Usage recorded in
+    history stays as measured, so history from a lower effort understates a higher-effort run.
     """
     roles = PACK_ROLES
     base = CONSTANTS
@@ -459,8 +478,12 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     price_in, price_out = prices
     # The constant is the measured ledger charge per call at the OpenAI rates; other rates
     # price the same measured tokens.
-    constant = (base["ledger_microusd_per_call"] if tuple(prices) == (PRICE_IN, PRICE_OUT) else
-                int(base["input_tokens_per_call"] * price_in + base["output_tokens_per_call"] * price_out))
+    out_assumed = min(EFFORT_OUTPUT_TOKENS[effort], (budget or {}).get("review_output_tokens", float("inf")))
+    if effort != "low":
+        constant = int(base["input_tokens_per_call"] * price_in + out_assumed * price_out)
+    else:
+        constant = (base["ledger_microusd_per_call"] if tuple(prices) == (PRICE_IN, PRICE_OUT) else
+                    int(base["input_tokens_per_call"] * price_in + base["output_tokens_per_call"] * price_out))
     per_call = {r: constant for r in roles}
     if history:
         basis = "history:" + ",".join(history["dirs"])
@@ -471,8 +494,7 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
                 per_call[r] = int(i * price_in + o * price_out)
             elif r in history["input_bytes_max"]:
                 size = min(history["input_bytes_max"][r], (budget or {}).get("review_request_bytes", float("inf")))
-                out_tokens = min(DEFAULTS["output_tokens_upper"], (budget or {}).get("review_output_tokens", float("inf")))
-                per_call[r] = int(size / DEFAULTS["bytes_per_token"] * price_in + out_tokens * price_out)
+                per_call[r] = int(size / DEFAULTS["bytes_per_token"] * price_in + out_assumed * price_out)
     n = len(plan)
     expected_calls = 0.0
     expected_cost = 0.0
@@ -506,11 +528,16 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         upper_cost += 2 * per_call["leads"] * margin
     out = {"variants": n, "basis": basis, "margin": margin, "repair_rate": repair_rate, "max_calls": max_calls,
            "slices_unknown": slices_unknown, "prices_microusd_per_token": {"input": price_in, "output": price_out},
+           "effort": effort,
            "per_call_microusd": per_call, "calls_per_variant": rates,
            "expected": {"calls": round(expected_calls, 1), "ledger_microusd": int(expected_cost)},
            "upper": {"calls": int(upper_calls + 0.999), "ledger_microusd": int(upper_cost)}}
     if budget:
         out["agent_budget"] = budget
+    if effort != "low":
+        out["effort_note"] = (f"effort {effort}: calls priced from constants or history input sizes assume "
+                              f"{out_assumed} output tokens each (a planning assumption); usage recorded in "
+                              "history is used as measured and understates a run above its own effort")
     return out
 
 
@@ -760,6 +787,29 @@ def agent_budget(args):
     return out or None
 
 
+def model_timeout(args):
+    """--model-timeout in seconds, or None (the product default applies and nothing is passed)."""
+    value = getattr(args, "model_timeout", None)
+    if value is None:
+        return None
+    low, high = MODEL_TIMEOUT_RANGE
+    if not low <= value <= high:
+        raise SystemExit(f"--model-timeout must be {low}..{high} seconds, got {value}")
+    return value
+
+
+def review_agent_args(args, root_id, budget, timeout_s):
+    """The codeye agent options of a review batch: the model, its relay, the call ceiling, the
+    optional model call time limit (seconds, passed as a duration) and the operator budget."""
+    out = ["--model-source-root", root_id, "--opencode", args.opencode, "--model", args.model,
+           "--model-relay-file", args.relay_file, "--review-max-calls", str(args.review_max_calls)]
+    if timeout_s is not None:
+        out += ["--model-timeout", f"{timeout_s}s"]
+    for name, value in (budget or {}).items():
+        out += ["--" + name.replace("_", "-"), str(value)]
+    return out
+
+
 def agent_switches(values):
     """Boolean agent options given as --agent-flag NAME (e.g. python-both-type-checkers)."""
     import re
@@ -863,6 +913,9 @@ def run_batch(args):
     budget = agent_budget(args)
     if budget and not review:
         raise SystemExit("--review-request-bytes and --review-output-tokens apply to --condition review only")
+    timeout_s = model_timeout(args)
+    if timeout_s is not None and not review:
+        raise SystemExit("--model-timeout applies to --condition review only")
     results_root = Path(args.results_root).resolve()
     results_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     chosen, selection = select(corpus, cases=set(args.cases.split(",")) if args.cases else None,
@@ -879,7 +932,7 @@ def run_batch(args):
     batch = results_root / name
     batch.mkdir(mode=0o700)
     pack = pack_tree(build_root) if review else None  # the instructions are compiled into the built binary
-    relay, report_before, est, forbidden = None, None, None, None
+    relay, report_before, est, forbidden, effort = None, None, None, None, "low"
     upstream = None
     if review:
         relay_info = json.loads(Path(args.relay_file).read_text())
@@ -889,6 +942,7 @@ def run_batch(args):
         report_before = ledger_report(args.ledger)
         upstream = report_before.get("upstream", "openai")
         prices = ledger_prices(report_before)
+        effort = ledger_effort(report_before)
         if prices != model_prices(str(relay["model"])):
             raise SystemExit("the relay's model is not priced like its ledger: use the ledger of that model")
         if args.dry_run != (upstream == "test-loopback"):
@@ -907,7 +961,7 @@ def run_batch(args):
         forbidden["allow_model_echo"] = bool(active[-1].get("allow_model_echo"))
         history = history_profile([Path(h) for h in args.history or []])
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=budget, prices=prices)
+                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort)
         refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve)
         write_json(batch / "plan.json", {"estimate": est, "refusal": refusal, "selection": selection})
         if refusal:
@@ -937,7 +991,8 @@ def run_batch(args):
         "dry_run": bool(args.dry_run), "upstream": upstream, "started_at": now(), "finished_at": None,
         "selection": selection, "variants": [key_of(c["id"], v, r) for c, v, r in plan],
         "corpus": corpus.describe(),
-        "pack": pack, "model": ({"id": args.model, "relay_model": relay["model"]} if review else None),
+        "pack": pack, "model": ({"id": args.model, "relay_model": relay["model"], "effort": effort,
+                                 "timeout_seconds": timeout_s} if review else None),
         # checkout: the build root the product binary (and its instructions) came from; runner_checkout:
         # this runner and corpus. They differ when a baseline binary is measured with a newer runner.
         "checkout": checkout_state(build_root), "runner_checkout": checkout_state(ROOT),
@@ -985,11 +1040,7 @@ def run_batch(args):
                 if not args.no_repo_code_grant:
                     out += ["--repo-code-source-root", root_id]
                 if review:
-                    out += ["--model-source-root", root_id, "--opencode", args.opencode, "--model", args.model,
-                            "--model-relay-file", args.relay_file,
-                            "--review-max-calls", str(args.review_max_calls)]
-                    for name, value in (budget or {}).items():
-                        out += ["--" + name.replace("_", "-"), str(value)]
+                    out += review_agent_args(args, root_id, budget, timeout_s)
                 return out
 
             concurrency = 1 if review else max(1, args.agents * args.max_workers)
@@ -1044,10 +1095,11 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
     reserve = parse_usd(args.reserve_usd) if review else 0
     est_one = None
     if review:
+        report_now = ledger_report(ledger)
         est_one = estimate(plan[:1], history=history_profile([Path(h) for h in args.history or []]),
                            margin=args.margin, max_calls=args.review_max_calls,
                            slices_unknown=corpus.project, budget=agent_budget(args),
-                           prices=ledger_prices(ledger_report(ledger)))["upper"]
+                           prices=ledger_prices(report_now), effort=ledger_effort(report_now))["upper"]
     deadline = time.monotonic() + args.timeout
     while queue or inflight:
         if not cluster.alive():
@@ -1234,6 +1286,9 @@ def main(argv=None):
     p.add_argument("--model", help="relay model to price the estimate at without --ledger (e.g. "
                                    "codeye-gateway/claude-opus-5-5; default the OpenAI rates); with --ledger it "
                                    "must be priced like the ledger")
+    p.add_argument("--effort", choices=sorted(EFFORT_OUTPUT_TOKENS), help="relay reasoning effort to price the "
+                   "estimate at without --ledger (default low); with --ledger the ledger's effort is used and "
+                   "this must match. Higher efforts assume more output tokens per call (EFFORT_OUTPUT_TOKENS)")
     p.add_argument("--margin", type=float, default=DEFAULTS["margin"])
     p.add_argument("--review-max-calls", type=int, default=DEFAULTS["review_max_calls"],
                    help="the agents' model call ceiling per attempt (codeye agent --review-max-calls)")
@@ -1287,6 +1342,9 @@ def main(argv=None):
     r.add_argument("--review-output-tokens", type=int, help="operator output budget per call, 1536..65536 "
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
+    r.add_argument("--model-timeout", type=int, metavar="SECONDS", help="one model call's time limit, 1..1800 "
+                   "(codeye agent --model-timeout, passed as SECONDS s); omitted: product default (600 s), "
+                   "nothing passed. Keep it at least as long as the relay's --upstream-deadline. Review only")
     r.add_argument("--request-reserve", type=int, default=DEFAULTS["request_reserve"])
     r.add_argument("--dry-run", action="store_true", help="the relay uses --test-upstream (labelled, never evaluation)")
     r.add_argument("--plant-leak", metavar="CASE:VARIANT", help="dry-run self-test: put a label phrase in a comment near the top of that input")
@@ -1337,17 +1395,21 @@ def main(argv=None):
         history = history_profile([Path(h) for h in args.history or []])
         report = ledger_report(args.ledger) if args.ledger else None
         prices = model_prices(args.model) if args.model else (PRICE_IN, PRICE_OUT)
+        effort = args.effort or "low"
         if report is not None:
             if args.model and ledger_prices(report) != prices:
                 raise SystemExit("--model is not priced like the --ledger")
             prices = ledger_prices(report)
+            if args.effort and args.effort != ledger_effort(report):
+                raise SystemExit(f"--effort {args.effort} differs from the --ledger's effort {ledger_effort(report)}")
+            effort = ledger_effort(report)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=agent_budget(args), prices=prices)
+                       slices_unknown=corpus.project, budget=agent_budget(args), prices=prices, effort=effort)
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
                "usd": {"expected": est["expected"]["ledger_microusd"] / 1e6, "upper": est["upper"]["ledger_microusd"] / 1e6}}
         if report is not None:
-            out["ledger"] = {k: report.get(k) for k in ("upstream", "model", "remaining_microusd", "requests",
+            out["ledger"] = {k: report.get(k) for k in ("upstream", "model", "effort", "remaining_microusd", "requests",
                                                          "max_requests", "halted")}
             out["refusal"] = budget_gate(est, report, parse_usd(args.reserve_usd), args.request_reserve)
         print(json.dumps(out, ensure_ascii=False, indent=1))
