@@ -216,6 +216,9 @@ func webhookStoreFailure(err error) (string, bool) {
 	if errors.Is(err, domain.ErrForbidden) || errors.Is(err, domain.ErrNotFound) {
 		return "project_access_denied", false
 	}
+	if errors.Is(err, postgres.ErrProjectArchived) {
+		return "project_archived", false
+	}
 	if errors.Is(err, domain.ErrInvalid) {
 		return "project_source_changed", false
 	}

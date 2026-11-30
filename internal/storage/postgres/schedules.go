@@ -38,6 +38,7 @@ const (
 	ReasonActorForbidden   = "actor_forbidden"   // the schedule's actor may no longer run the project
 	ReasonActorDisabled    = "actor_disabled"    // the schedule's actor is disabled
 	ReasonProjectDeleted   = "project_deleted"   // the project was deleted
+	ReasonProjectArchived  = "project_archived"  // the project is archived
 	ReasonScheduleDisabled = "schedule_disabled" // a pending occurrence when the schedule was disabled
 	ReasonScheduleDeleted  = "schedule_deleted"  // a pending occurrence when the schedule was deleted
 )

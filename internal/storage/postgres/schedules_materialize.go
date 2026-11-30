@@ -85,14 +85,16 @@ type materializer struct {
 	run            json.RawMessage
 	now            time.Time
 	projectDeleted bool
-	out            []ScheduleDecision
+	// projectArchived: the project takes no new run; occurrences are skipped.
+	projectArchived bool
+	out             []ScheduleDecision
 }
 
 func materializeOne(ctx context.Context, tx pgx.Tx, id, project string, at *time.Time) ([]ScheduleDecision, error) {
 	m := &materializer{ctx: ctx, tx: tx, id: id, project: project}
 	// Lock order: project, then schedule (as the API and enqueue). A second
 	// controller waits here and then finds the schedule no longer due.
-	if err := tx.QueryRow(ctx, "SELECT deleted_at IS NOT NULL FROM projects WHERE id=$1 FOR UPDATE", project).Scan(&m.projectDeleted); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT deleted_at IS NOT NULL,archived_at IS NOT NULL FROM projects WHERE id=$1 FOR UPDATE", project).Scan(&m.projectDeleted, &m.projectArchived); err != nil {
 		return nil, err
 	}
 	var n normalized
@@ -213,6 +215,8 @@ func (m *materializer) enqueue(at time.Time, missedFrom *time.Time, promote bool
 	reason := ""
 	if m.projectDeleted {
 		reason = ReasonProjectDeleted
+	} else if m.projectArchived {
+		reason = ReasonProjectArchived
 	} else {
 		var enabled bool
 		if err := m.tx.QueryRow(m.ctx, "SELECT disabled_at IS NULL FROM users WHERE id=$1", m.actor).Scan(&enabled); err != nil {

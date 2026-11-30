@@ -33,6 +33,8 @@ const (
 	viewerRole
 	runnerRole
 	managerRole
+	// ownerRole: the project's owner only.
+	ownerRole
 	// adminRole: an enabled administrator.
 	adminRole
 )
@@ -120,7 +122,25 @@ type isoCase struct {
 }
 
 func isoProject(w *isoWorld) []string { return []string{w.f.projectID} }
-func isoRun(w *isoWorld) []string     { return []string{w.run.runID} }
+
+// sideProject is a new project of the world's owner with the world's
+// viewer, runner and manager as members, for requests that would change the
+// world's project for the cases after them (archive, delete).
+func (w *isoWorld) sideProject() []string {
+	ctx := context.Background()
+	p, err := w.e.store.RegisterProject(ctx, w.f.user.id, postgres.ProjectRegistration{Name: w.name("side"),
+		Source: domain.Source{Kind: domain.SourceLocal, SourceRootID: w.f.root.ID, RelativePath: "."}})
+	if err != nil {
+		w.e.t.Fatal(err)
+	}
+	for name, role := range map[string]domain.Role{"viewer": domain.RoleViewer, "runner": domain.RoleRunner, "manager": domain.RoleManager} {
+		if err := w.e.store.SetMember(ctx, w.f.user.id, p.ID, w.actors[name].id, role); err != nil {
+			w.e.t.Fatal(err)
+		}
+	}
+	return []string{p.ID}
+}
+func isoRun(w *isoWorld) []string { return []string{w.run.runID} }
 func idem(_ *isoWorld, o opts) opts {
 	o.idem = domain.NewID()
 	return o
@@ -150,7 +170,12 @@ func isoCases() map[string]isoCase {
 		"projects.create": {need: signedIn, ok: 201, body: func(w *isoWorld) any {
 			return map[string]any{"name": w.name("p"), "source": map[string]any{"kind": "local", "source_root_id": w.f.root.ID, "relative_path": "."}}
 		}},
-		"projects.get": {need: viewerRole, ok: 200, ids: isoProject},
+		"projects.get":    {need: viewerRole, ok: 200, ids: isoProject},
+		"projects.update": {need: managerRole, ok: 200, ids: isoProject, body: func(w *isoWorld) any { return map[string]string{"name": w.name("renamed")} }},
+		"projects.archive": {need: managerRole, ok: 200, ids: func(w *isoWorld) []string { return w.sideProject() },
+			body: func(*isoWorld) any { return map[string]bool{"archived": true} }},
+		"projects.delete": {need: ownerRole, ok: 200, ids: func(w *isoWorld) []string { return w.sideProject() }},
+		"runs.list":       {need: viewerRole, ok: 200, ids: isoProject},
 		"projects.analysis.put": {need: managerRole, ok: 200, ids: isoProject, body: func(*isoWorld) any {
 			return map[string]bool{"send_source_to_model": true, "run_build_scripts": true}
 		}},
@@ -266,7 +291,7 @@ func (w *isoWorld) expected(c isoCase, actor string) (int, string) {
 		}
 		return 403, "FORBIDDEN"
 	}
-	need := map[access]int{viewerRole: 1, runnerRole: 2, managerRole: 3}[c.need]
+	need := map[access]int{viewerRole: 1, runnerRole: 2, managerRole: 3, ownerRole: 4}[c.need]
 	switch r := w.rank[actor]; {
 	case r == 0:
 		return 404, "NOT_FOUND"

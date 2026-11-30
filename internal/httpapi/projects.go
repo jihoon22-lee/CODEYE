@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
@@ -36,6 +37,10 @@ type projectView struct {
 	Role      string `json:"role"`
 	CanRun    bool   `json:"can_run"`
 	CanManage bool   `json:"can_manage"`
+	// CanDelete: only the owner deletes a project.
+	CanDelete bool `json:"can_delete"`
+	// ArchivedAt is when the project was archived (null while it is not).
+	ArchivedAt *time.Time `json:"archived_at"`
 }
 
 func viewOf(p postgres.ProjectSummary, gaps []string) projectView {
@@ -44,9 +49,11 @@ func viewOf(p postgres.ProjectSummary, gaps []string) projectView {
 		gaps = append(gaps, string(domain.GapReportUnavailable))
 	}
 	v := projectView{ID: p.ID, Name: p.Name, Source: p.Source, Analysis: p.Analysis, Revision: p.Revision,
-		SourceStatus: "declared_unverified", CapabilityGaps: gaps, Activity: activityOf(p.Activity), Role: p.Role}
+		SourceStatus: "declared_unverified", CapabilityGaps: gaps, Activity: activityOf(p.Activity), Role: p.Role, ArchivedAt: p.ArchivedAt}
 	switch p.Role {
-	case postgres.RoleOwner, string(domain.RoleManager):
+	case postgres.RoleOwner:
+		v.CanRun, v.CanManage, v.CanDelete = true, true, true
+	case string(domain.RoleManager):
 		v.CanRun, v.CanManage = true, true
 	case string(domain.RoleRunner):
 		v.CanRun = true
@@ -207,26 +214,36 @@ func (s *Server) existingProject(q *request, src domain.Source, reuse bool) (pos
 
 func (s *Server) listProjects(q *request) {
 	query := q.r.URL.Query()
-	limit := 20
-	if v := query.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 100 {
-			writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "limit must be 1..100", false)
-			return
-		}
-		limit = n
+	limit, ok := pageLimit(q)
+	if !ok {
+		return
 	}
 	cursor := query.Get("cursor")
 	if len(cursor) > 400 {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "invalid cursor", false)
 		return
 	}
+	// The default list leaves archived projects out; archived=true lists only them.
+	archived := false
+	switch query.Get("archived") {
+	case "", "false":
+	case "true":
+		archived = true
+	default:
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "archived must be true or false", false)
+		return
+	}
+	filter := postgres.ProjectFilter{Name: query.Get("name"), Archived: &archived}
+	if utf8.RuneCountInString(filter.Name) > postgres.MaxProjectNameFilter {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "name filter is too long", false)
+		return
+	}
 	ctx, cancel := q.ctx()
 	defer cancel()
-	page, err := s.store.ListProjects(ctx, q.session.UserID, cursor, limit)
+	page, err := s.store.ListProjectsFiltered(ctx, q.session.UserID, filter, cursor, limit)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalid) {
-			writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "invalid cursor", false)
+			writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "invalid cursor or filter", false)
 		} else {
 			s.storeError(q, err)
 		}
@@ -245,6 +262,21 @@ func (s *Server) listProjects(q *request) {
 		next = &page.NextCursor
 	}
 	writeJSON(q.w, http.StatusOK, map[string]any{"items": items, "next_cursor": next})
+}
+
+// pageLimit reads ?limit= (1..100, default 20); false when the error
+// response was written.
+func pageLimit(q *request) (int, bool) {
+	v := q.r.URL.Query().Get("limit")
+	if v == "" {
+		return 20, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > 100 {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "limit must be 1..100", false)
+		return 0, false
+	}
+	return n, true
 }
 
 // putProjectAnalysis replaces the project's analysis choices (owner or

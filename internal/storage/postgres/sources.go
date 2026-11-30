@@ -342,6 +342,9 @@ type ProjectSummary struct {
 	// Activity is the representative run's stage view. Store reads
 	// always fill it; a hand-built summary has CheckedAt zero.
 	Activity Activity
+	// ArchivedAt is when the project was archived (nil while it is not):
+	// it takes no new run, and its runs and reports stay readable.
+	ArchivedAt *time.Time
 	// representative is the run chosen per docs/ARCHITECTURE.md#대표-실행-선택 ("" without runs).
 	representative string
 }
@@ -367,7 +370,7 @@ const (
 const projectSummarySQL = `SELECT p.id::text,p.name,p.current_revision,r.config->'source',r.config->'analysis',p.created_at,lr.id::text,lr.status,
 	lp.run_id::text,lp.revision,lp.created_at,COALESCE(act.id,lr.id)::text,
 	(SELECT count(*) FROM runs o WHERE o.project_id=p.id AND o.status IN ` + nonTerminalRuns + `)-(CASE WHEN act.id IS NULL THEN 0 ELSE 1 END),
-	statement_timestamp(),p.owner_id::text
+	statement_timestamp(),p.owner_id::text,p.archived_at
 	FROM projects p
 	JOIN project_revisions r ON r.project_id=p.id AND r.revision=p.current_revision
 	LEFT JOIN LATERAL (SELECT id,status FROM runs WHERE project_id=p.id ORDER BY created_at DESC,id DESC LIMIT 1) lr ON true
@@ -395,9 +398,10 @@ func scanSummary(row pgx.Row) (ProjectSummary, time.Time, error) {
 		represents *string
 	)
 	if err := row.Scan(&p.ID, &p.Name, &p.Revision, &source, &analysis, &created, &lastID, &lastStat,
-		&reportRun, &reportRev, &reportAt, &represents, &p.Activity.OtherActiveRuns, &p.Activity.CheckedAt, &p.OwnerID); err != nil {
+		&reportRun, &reportRev, &reportAt, &represents, &p.Activity.OtherActiveRuns, &p.Activity.CheckedAt, &p.OwnerID, &p.ArchivedAt); err != nil {
 		return p, created, err
 	}
+	p.ArchivedAt = utc(p.ArchivedAt)
 	p.Activity.CheckedAt = p.Activity.CheckedAt.UTC()
 	var kind struct {
 		Kind domain.SourceKind `json:"kind"`
@@ -447,10 +451,28 @@ func (s *Store) GetProjectSummary(ctx context.Context, actor, id string) (Projec
 	})
 }
 
+// ProjectFilter narrows a project listing. Name keeps the projects whose
+// name contains it (case-insensitive, "" keeps all). Archived nil lists
+// archived and unarchived projects alike; otherwise only those in that state.
+type ProjectFilter struct {
+	Name     string
+	Archived *bool
+}
+
+// MaxProjectNameFilter bounds the name filter (characters).
+const MaxProjectNameFilter = 200
+
 // ListProjects returns the projects the actor owns or is a member of, newest
-// first. cursor is the opaque NextCursor of the previous page ("" for the first).
+// first, archived or not. cursor is the opaque NextCursor of the previous page
+// ("" for the first).
 func (s *Store) ListProjects(ctx context.Context, actor, cursor string, limit int) (ProjectPage, error) {
-	if !validIDs(actor) || limit < 1 || limit > 100 {
+	return s.ListProjectsFiltered(ctx, actor, ProjectFilter{}, cursor, limit)
+}
+
+// ListProjectsFiltered is ListProjects narrowed by f. A cursor continues the
+// listing it came from; the caller passes the same filter again.
+func (s *Store) ListProjectsFiltered(ctx context.Context, actor string, f ProjectFilter, cursor string, limit int) (ProjectPage, error) {
+	if !validIDs(actor) || limit < 1 || limit > 100 || utf8.RuneCountInString(f.Name) > MaxProjectNameFilter || !utf8.ValidString(f.Name) || strings.ContainsRune(f.Name, 0) {
 		return ProjectPage{}, domain.ErrInvalid
 	}
 	var after *projectCursor
@@ -470,10 +492,13 @@ func (s *Store) ListProjects(ctx context.Context, actor, cursor string, limit in
 	if after != nil {
 		afterTime, afterID = &after.CreatedAt, &after.ID
 	}
+	// The name filter is a literal substring: LIKE wildcards in it match themselves.
+	pattern := "%" + likeEscaper.Replace(strings.TrimSpace(f.Name)) + "%"
 	return transaction(ctx, s, func(tx pgx.Tx) (ProjectPage, error) {
 		rows, err := tx.Query(ctx, projectSummarySQL+`AND (p.owner_id=$1 OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))
 			AND ($2::timestamptz IS NULL OR (p.created_at,p.id) < ($2::timestamptz,$3::uuid))
-			ORDER BY p.created_at DESC,p.id DESC LIMIT $4`, actor, afterTime, afterID, limit+1)
+			AND p.name ILIKE $5 AND ($6::boolean IS NULL OR (p.archived_at IS NOT NULL)=$6::boolean)
+			ORDER BY p.created_at DESC,p.id DESC LIMIT $4`, actor, afterTime, afterID, limit+1, pattern, f.Archived)
 		if err != nil {
 			return ProjectPage{}, err
 		}
@@ -505,6 +530,10 @@ func (s *Store) ListProjects(ctx context.Context, actor, cursor string, limit in
 		return page, attachActivity(ctx, tx, page.Items)
 	})
 }
+
+// likeEscaper makes a user's text literal inside a LIKE pattern (the default
+// escape character is the backslash).
+var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 // attachRoles fills each summary's Role for actor (one statement per page).
 func attachRoles(ctx context.Context, tx pgx.Tx, actor string, items []ProjectSummary) error {
