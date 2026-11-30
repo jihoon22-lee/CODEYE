@@ -241,10 +241,13 @@ type Execution struct {
 	Stderr   StreamRef                `json:"stderr"`
 }
 
+const ReasonModuleLimit = "analyzer_module_limit_exceeded"
+
 // Coverage is what the task covered. ProcessedPaths is null when unknown;
 // [] means the tool processed nothing (e.g. not_run). FilesInScope is null
 // when the adapter cannot enumerate its inputs.
 type Coverage struct {
+	OmittedModules []string       `json:"omitted_modules,omitempty"`
 	Unit           string         `json:"unit"`
 	FilesInScope   *int           `json:"files_in_scope"`
 	ProcessedPaths []string       `json:"processed_paths"`
@@ -718,6 +721,20 @@ func checkOutcome(d Document) error {
 		}
 	} else if o.ExitClass == ExitSuccessWithFindings || o.ExitClass == ExitSuccessWithoutFindings {
 		return invalid("a failed task cannot have a success exit class")
+	}
+	mods := d.Coverage.OmittedModules
+	if o.Reason != nil && *o.Reason == ReasonModuleLimit {
+		if len(mods) == 0 || o.TaskStatus != domain.TaskUnsupported || o.ExitClass != ExitNotRun || len(d.Executions) != 0 ||
+			d.Coverage.Unit != "module" || len(d.Coverage.Units) != 1 || d.Coverage.Units["not_analyzed"] != len(mods) || !slices.Contains(d.Limitations, ReasonModuleLimit) {
+			return invalid("omitted module coverage")
+		}
+		for i, dir := range mods {
+			if !validDir(dir) || (i > 0 && mods[i-1] >= dir) {
+				return invalid("omitted module directory")
+			}
+		}
+	} else if mods != nil {
+		return invalid("unexpected omitted modules")
 	}
 	if o.ExitClass == ExitNotRun && (len(d.Observations) != 0 || o.PartialParse || d.Coverage.ProcessedPaths == nil || len(d.Coverage.ProcessedPaths) != 0) {
 		// Nothing ran: nothing was processed, and that is known.

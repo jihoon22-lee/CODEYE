@@ -649,6 +649,8 @@ var koSectionLabels = map[string]string{
 	"gap.compile_db_not_generated":       "C/C++ compile DB를 만들지 못했다",
 	"gap.dependencies_not_fetched":       "의존성 받기를 하지 않아 분석기가 의존성을 찾지 못했다",
 	"gap.dependency_versions_not_pinned": "의존성 버전이 lockfile로 고정되지 않았다",
+	"gap.file_size_limit_exceeded":       "파일 크기 한도를 넘어 제외함",
+	"gap.analyzer_module_limit_exceeded": "검사기 한도 64개를 넘어 검사하지 못한 모듈",
 	"gap.discovery_limitation":           "탐색 한계",
 	"gap.document_budget_exceeded":       "예산 초과로 읽지 않은 문서",
 	"gap.document_excluded":              "제외한 문서",

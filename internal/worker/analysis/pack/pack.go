@@ -148,10 +148,40 @@ type Toolchain struct {
 // Owns reports whether a task key belongs to the analyzer named name.
 func Owns(name, key string) bool { return key == name || strings.HasPrefix(key, name+".") }
 
+// MaxModules is the number of module executions one analyzer may plan.
+const MaxModules = 64
+
+// LimitModules keeps the runnable prefix and one coverage record for the rest.
+func LimitModules(tasks []Task, name string) []Task {
+	if len(tasks) <= MaxModules {
+		return tasks
+	}
+	gap := Task{Spec: analysis.TaskSpec{Key: name + ".omitted", Title: "Modules outside the analysis limit", Stage: domain.StageStaticAnalysis, Required: tasks[0].Spec.Required}, Module: "."}
+	for _, t := range tasks[MaxModules:] {
+		gap.OmittedModules = append(gap.OmittedModules, t.Module)
+	}
+	return append(tasks[:MaxModules], gap)
+}
+
+// RunModuleLimit writes the omitted-module record from the same plan that
+// declared it. An ordinary plan without overflow cannot produce this record.
+func RunModuleLimit(ctx context.Context, job analysis.Job, d Descriptor, plan PlanFunc) analysis.TaskResult {
+	tasks, err := plan(ctx, job)
+	if err != nil {
+		return handlerFailure("plan_failed")
+	}
+	t := findTask(tasks, d.Name+".omitted")
+	if t == nil || len(t.OmittedModules) == 0 {
+		return handlerFailure(ReasonUnknownTask)
+	}
+	return NotRun(job, d, *t, obsdoc.ReasonModuleLimit)
+}
+
 // Task is one planned analyzer task with what it targets, so an analyzer that
 // cannot run still reports its scope.
 type Task struct {
-	Spec analysis.TaskSpec
+	Spec           analysis.TaskSpec
+	OmittedModules []string
 	// Module is the snapshot-relative module directory ("." = root).
 	Module string
 	// Patterns are the tool scope arguments relative to Module.
@@ -358,6 +388,9 @@ func (c *Composite) Run(ctx context.Context, job analysis.Job, task analysis.Tas
 	if t == nil {
 		return handlerFailure(ReasonUnknownTask)
 	}
+	if len(t.OmittedModules) > 0 {
+		return NotRun(job, m.Descriptor(), *t, obsdoc.ReasonModuleLimit)
+	}
 	if !t.RepositoryCode {
 		return m.Run(ctx, job, task, runner)
 	}
@@ -424,6 +457,9 @@ func (n notConfigured) Run(ctx context.Context, job analysis.Job, task analysis.
 	if t == nil {
 		return handlerFailure(ReasonUnknownTask)
 	}
+	if len(t.OmittedModules) > 0 {
+		return NotRun(job, n.d, *t, obsdoc.ReasonModuleLimit)
+	}
 	return NotRun(job, n.d, *t, n.reason)
 }
 
@@ -439,6 +475,11 @@ func NotRun(job analysis.Job, d Descriptor, t Task, reason string, limitations .
 		doc.Module.Dir = "."
 	}
 	doc.Patterns = append([]string{}, t.Patterns...)
+	if len(t.OmittedModules) > 0 {
+		doc.Coverage.Unit = "module"
+		doc.Coverage.OmittedModules = t.OmittedModules
+		doc.Coverage.Units["not_analyzed"] = len(t.OmittedModules)
+	}
 	doc.Tool.Name = d.Tool
 	doc.RulePack = obsdoc.RulePack{ID: "none", Version: "1", Selection: []string{}, RepositoryConfig: obsdoc.RepoConfigNone, SourceSuppressions: obsdoc.SuppressNone, ConfigFiles: []obsdoc.ConfigFile{}, UnreportedSuppressionRules: []string{}}
 	doc.Outcome = obsdoc.Outcome{TaskStatus: domain.TaskUnsupported, Reason: &reason, ExitClass: obsdoc.ExitNotRun}

@@ -93,24 +93,7 @@ func Plan(ctx context.Context, job analysis.Job) ([]pack.Task, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return plan(job)
-}
-
-// plan is deterministic for a manifest and scope; Run re-derives it.
-func plan(job analysis.Job) ([]pack.Task, error) {
-	mods, err := govet.PlanModules(job.Snapshot.Manifest, job.Scope, Name, "staticcheck")
-	if err != nil {
-		return nil, err
-	}
-	files := govet.IncludedFiles(job.Snapshot.Manifest)
-	modules := govet.ModuleDirs(files)
-	out := make([]pack.Task, 0, len(mods))
-	for _, m := range mods {
-		n := len(govet.GoFilesInScope(files, modules, m.ModuleDir, m.Patterns))
-		out = append(out, pack.Task{Spec: analysis.TaskSpec{Key: m.Key, Required: false, Title: m.Title, Stage: domain.StageStaticAnalysis},
-			Module: m.ModuleDir, Patterns: m.Patterns, FilesInScope: &n})
-	}
-	return out, nil
+	return govet.AnalyzerPlan(ctx, job, Descriptor(), "staticcheck")
 }
 
 // Config selects the operator-installed tools. Nothing is searched in PATH
@@ -216,7 +199,7 @@ func (a *Analyzer) Probe(ctx context.Context, runner executor.Runner, dir string
 
 // Run executes one staticcheck task.
 func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
-	tasks, err := plan(job)
+	tasks, err := Plan(ctx, job)
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "plan_failed")
 	}
@@ -228,6 +211,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	}
 	if pt == nil {
 		return pack.Failed(analysis.ReasonHandlerError, pack.ReasonUnknownTask)
+	}
+	if len(pt.OmittedModules) > 0 {
+		return pack.NotRun(job, a.Descriptor(), *pt, obsdoc.ReasonModuleLimit)
 	}
 	if !filepath.IsAbs(job.Scratch) || !filepath.IsAbs(job.Snapshot.WorkspaceDir) || !filepath.IsAbs(job.Snapshot.SnapshotDir) {
 		return pack.Failed(analysis.ReasonHandlerError, "invalid_job_paths")

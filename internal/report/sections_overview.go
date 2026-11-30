@@ -4,18 +4,23 @@ import (
 	"sort"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 var gapSectionOrder = map[string]int{SectionEnvironment: 0, SectionDocuments: 1, SectionStaticAnalysis: 2, SectionMetrics: 3, SectionSecrets: 4, SectionCodeReview: 5, SectionReport: 6}
 
 // gaps is the consolidated list of what was not analyzed or only partly,
 // derived from the sections and the task rows.
-func (c sectionContext) gaps() []Gap {
+func (c sectionContext) gaps(oversized []string) []Gap {
 	var out []Gap
 	add := func(section, code string, subject, detail *string) {
 		out = append(out, Gap{Section: section, Code: code, Subject: subject, Detail: detail})
+	}
+	for _, path := range oversized {
+		add(SectionEnvironment, source.ExcludedFileSize, strPtr(path), nil)
 	}
 	r := c.r
 	for _, l := range r.Limitations {
@@ -99,8 +104,13 @@ func (c sectionContext) gaps() []Gap {
 				case PurposeSecrets:
 					section = SectionSecrets
 				}
+				identity := c.states[t.TaskKey].analyzer
 				subject := strPtr(t.TaskKey)
 				switch {
+				case identity != nil && len(identity.OmittedModules) > 0:
+					for _, mod := range identity.OmittedModules {
+						add(section, obsdoc.ReasonModuleLimit, strPtr(mod), strPtr(t.TaskKey))
+					}
 				case t.TaskStatus != string(domain.TaskSucceeded):
 					add(section, "task_"+t.TaskStatus, subject, t.TaskReason)
 				case t.Result != DiscoveryAccepted:

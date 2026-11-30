@@ -5,6 +5,7 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -433,5 +434,44 @@ func TestNonGoSnapshotsShowTheGapNotARequiredFailure(t *testing.T) {
 				t.Fatalf("tool rows %v", analyzers)
 			}
 		})
+	}
+}
+
+func TestSizeAndModuleLimitsReachReportGaps(t *testing.T) {
+	files := map[string]string{"large.bin": strings.Repeat("x", int(source.DefaultLimits().MaxFileBytes)+1)}
+	for i := 0; i <= pack.MaxModules; i++ {
+		dir := fmt.Sprintf("pkg%02d/", i)
+		files[dir+"pyproject.toml"] = "[project]\n"
+		files[dir+"app.py"] = "value = 1\n"
+	}
+	result := runPackCatalog(t, files, nil, func(t *testing.T, c *pack.Composite) *pack.Composite {
+		ruff, ok := c.Owner("ruff")
+		if !ok {
+			t.Fatal("missing ruff analyzer")
+		}
+		only, err := pack.NewComposite(ruff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return only
+	})
+	r := result.report
+	if result.complete.Outcome != nodeproto.OutcomePartial || r.Status != report.StatusPartial || r.QualityVerdict != report.VerdictInconclusive {
+		t.Fatalf("completion %s report %s/%s", result.complete.Outcome, r.Status, r.QualityVerdict)
+	}
+	if !slices.Contains(r.Limitations, source.ExcludedFileSize+":1") {
+		t.Fatal(r.Limitations)
+	}
+	for _, want := range []struct{ code, subject, detail string }{{source.ExcludedFileSize, "large.bin", ""}, {obsdoc.ReasonModuleLimit, "pkg64", "ruff.omitted"}} {
+		if !slices.ContainsFunc(r.Gaps, func(g report.Gap) bool {
+			return g.Code == want.code && g.Subject != nil && *g.Subject == want.subject && ((g.Detail == nil && want.detail == "") || (g.Detail != nil && *g.Detail == want.detail))
+		}) {
+			t.Fatalf("missing gap %+v", want)
+		}
+	}
+	if !slices.ContainsFunc(r.Coverage.Tools, func(t report.ToolCoverage) bool {
+		return t.TaskKey == "ruff.omitted" && t.ProcessedFiles != nil && *t.ProcessedFiles == 0 && t.Packages["not_analyzed"] == 1
+	}) {
+		t.Fatal("module omitted from tool coverage")
 	}
 }

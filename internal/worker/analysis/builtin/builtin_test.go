@@ -2,15 +2,24 @@ package builtin
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 func goPath(t *testing.T) string {
@@ -179,5 +188,67 @@ func TestHandlersProbeRealStaticcheck(t *testing.T) {
 	// Only the Go rows are asserted; the other packs' tools are not configured here.
 	if len(hs) != 1 || slices.ContainsFunc(missing, func(m Unavailable) bool { return m.Name == "go-vet" || m.Name == "staticcheck" }) {
 		t.Fatalf("staticcheck configured: %d %+v", len(hs), missing)
+	}
+}
+
+func TestModuleCapRecordsOmittedModules(t *testing.T) {
+	for _, tc := range []struct {
+		d              pack.Descriptor
+		plan           pack.PlanFunc
+		manifest, file string
+	}{
+		{govet.Descriptor(), govet.Plan, "go.mod", "main.go"},
+		{python.RuffDescriptor(), python.RuffPlan, "pyproject.toml", "main.py"},
+		{rustpack.CheckDescriptor(), rustpack.CheckPlan, "Cargo.toml", "src/main.rs"},
+		{eslint.Descriptor(), eslint.Plan, "package.json", "index.js"},
+	} {
+		t.Run(tc.d.Name, func(t *testing.T) {
+			job := analysis.Job{Scratch: t.TempDir(), Snapshot: source.Snapshot{Digest: strings.Repeat("a", 64)}}
+			for i := 64; i >= 0; i-- {
+				for _, file := range []string{tc.manifest, tc.file} {
+					job.Snapshot.Manifest.Entries = append(job.Snapshot.Manifest.Entries, source.Entry{Kind: "file", Path: fmt.Sprintf("pkg%02d/%s", i, file), SHA256: job.Snapshot.Digest})
+				}
+			}
+			a, err := pack.NotConfigured(tc.d, tc.plan, pack.ReasonToolNotConfigured)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := pack.NewComposite(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tasks, err := c.PlanTasks(t.Context(), job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tasks) != 65 {
+				t.Fatalf("got %d tasks", len(tasks))
+			}
+			for i, task := range tasks[:64] {
+				if task.Module != fmt.Sprintf("pkg%02d", i) {
+					t.Fatal(task)
+				}
+			}
+			result := c.Run(t.Context(), job, tasks[64].Spec, nil)
+			if result.Status != "unsupported" || result.Reason != "analyzer_module_limit_exceeded" || len(result.Executions) != 0 || len(result.Artifacts) != 1 {
+				t.Fatal(result)
+			}
+			data, err := os.ReadFile(result.Artifacts[0].Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := obsdoc.Decode(data, pack.Expect(job, tasks[64].Spec.Key))
+			if err != nil || doc.Coverage.Units["not_analyzed"] != 1 || doc.Coverage.ProcessedPaths == nil || len(doc.Coverage.ProcessedPaths) != 0 {
+				t.Fatal(doc.Coverage, err)
+			}
+			var ledger struct {
+				Coverage struct {
+					Omitted []string `json:"omitted_modules"`
+				}
+			}
+			if err = json.Unmarshal(data, &ledger); err != nil || !slices.Equal(ledger.Coverage.Omitted, []string{"pkg64"}) {
+				t.Fatal(ledger, err)
+			}
+		})
 	}
 }

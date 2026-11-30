@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 )
 
@@ -40,7 +41,7 @@ func DependencyModules(job analysis.Job) ([]DependencyModule, error) {
 		return nil, err
 	}
 	var out []DependencyModule
-	for _, p := range ps {
+	for _, p := range ps[:min(len(ps), pack.MaxModules)] {
 		if p.Module.Placeholder {
 			continue
 		}

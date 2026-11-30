@@ -493,6 +493,8 @@ export const reportKo = {
       result_manifest_rejected: '결과 manifest 거부',
       model_not_performed: '모델 해석을 하지 않음',
       verdict_unknown: '모듈 요구를 판단할 수 없음',
+      file_size_limit_exceeded: '파일 크기 한도를 넘어 제외함',
+      analyzer_module_limit_exceeded: '검사기 한도 64개를 넘어 검사하지 못한 모듈',
       discovery_limitation: '탐색 한계',
       document_scope_items_omitted: '적용 범위를 확인하지 못한 문서 항목을 제외했습니다',
       contract_comparison_omitted: '검사를 통과하지 못한 문서 계약 대조를 제외했습니다(구현 대조 미확인)',

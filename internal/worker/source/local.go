@@ -32,7 +32,7 @@ func scanLocal(ctx context.Context, root *os.Root, limits Limits) ([]localFile, 
 			return nil
 		}
 		if len(out) >= limits.MaxFiles {
-			return ErrLimit
+			return &LimitError{"entries", int64(len(out) + 1), int64(limits.MaxFiles)}
 		}
 		if !portablePath(path) {
 			return ErrUnsupported
@@ -62,15 +62,14 @@ func scanLocal(ctx context.Context, root *os.Root, limits Limits) ([]localFile, 
 		case !info.Mode().IsRegular():
 			entry.Kind = "special"
 			reason = "special_file_not_copied"
+		case reason == "" && size > limits.MaxFileBytes:
+			reason = ExcludedFileSize
 		}
 		entry.ExcludedReason = reason
 		if reason == "" && entry.Kind == "file" {
-			if info.Size() > limits.MaxFileBytes {
-				return ErrLimit
-			}
 			bytes += info.Size()
 			if bytes > limits.MaxTotalBytes {
-				return ErrLimit
+				return &LimitError{"bytes", bytes, limits.MaxTotalBytes}
 			}
 		}
 		out = append(out, localFile{entry, info.ModTime(), info})
@@ -217,6 +216,9 @@ func copyLocal(ctx context.Context, root *os.Root, s *Snapshot, limits Limits, a
 		data, readErr := readLimited(ctx, file, limits.MaxFileBytes)
 		post, postErr := file.Stat()
 		_ = file.Close()
+		if errors.Is(readErr, ErrLimit) {
+			return ErrUnstable
+		}
 		if readErr != nil {
 			return readErr
 		}

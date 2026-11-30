@@ -19,6 +19,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
@@ -188,8 +189,12 @@ func within(root, p string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// sourceReason maps source acquisition errors to reason codes 1:1 by their text.
+// sourceReason exposes acquisition failures without sending paths or Git diagnostics.
 func sourceReason(err error) string {
+	var limit *source.LimitError
+	if errors.As(err, &limit) {
+		return fmt.Sprintf("source_%s_%d_of_%d", limit.Resource, limit.Observed, limit.Maximum)
+	}
 	for _, e := range []error{source.ErrHoldsProtected, source.ErrAuthRequired, source.ErrUnreachable, source.ErrUnavailable, source.ErrUnstable, source.ErrLimit, source.ErrUnsupported, source.ErrIntegrity} {
 		if errors.Is(err, e) {
 			return e.Error()
@@ -403,6 +408,9 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	}
 	w.saveSourceExcerpts(a, tasks)
 	outcome, reason := decideOutcome(tasks)
+	if outcome == nodeproto.OutcomeSucceeded && m.OversizedFiles() > 0 {
+		outcome, reason = nodeproto.OutcomePartial, source.ExcludedFileSize
+	}
 	if outcome == nodeproto.OutcomeFailed {
 		// Tasks ran but none succeeded: still upload the result manifest so the
 		// controller can report the real task states, raw streams and gaps.
@@ -458,7 +466,7 @@ func decideOutcome(tasks []*taskRun) (string, string) {
 			anySucceeded = true
 			continue
 		}
-		if t.spec.Required {
+		if t.spec.Required || t.reason == obsdoc.ReasonModuleLimit {
 			allRequired = false
 			if reason == "" {
 				reason = t.reason

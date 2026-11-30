@@ -127,13 +127,13 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	planned, err := planTasks(job.Snapshot.Manifest, job.Scope)
+	planned, err := analyzerPlan(ctx, job, Descriptor(), "go vet", true)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]analysis.TaskSpec, 0, len(planned))
 	for _, p := range planned {
-		out = append(out, analysis.TaskSpec{Key: p.Key, Required: true, Title: p.Title, Stage: domain.StageStaticAnalysis})
+		out = append(out, p.Spec)
 	}
 	return out, nil
 }
@@ -214,10 +214,15 @@ func ObservationsPath(scratch, key string) string {
 
 // Run executes one go-vet task.
 func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
+	if task.Key == HandlerName+".omitted" {
+		return pack.RunModuleLimit(ctx, job, Descriptor(), Plan)
+	}
 	planned, err := planTasks(job.Snapshot.Manifest, job.Scope)
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "plan_failed")
 	}
+
+	planned = planned[:min(len(planned), pack.MaxModules)]
 	var pt *plannedTask
 	for i := range planned {
 		if planned[i].Key == task.Key {

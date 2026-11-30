@@ -9,6 +9,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -61,7 +62,7 @@ func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, error) 
 	}
 	byDir := map[string]*InstallRoot{}
 	var order []string
-	for _, mod := range mods {
+	for _, mod := range mods[:min(len(mods), pack.MaxModules)] {
 		root := ""
 		for d := mod.Dir; ; d = parent(d) {
 			if len(locks(d)) > 0 {
@@ -110,9 +111,6 @@ func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, error) 
 			r.Suffix = fmt.Sprintf(".m%02d", n)
 		}
 		out = append(out, r)
-	}
-	if len(out) > MaxModules {
-		return nil, fmt.Errorf("snapshot has %d JS/TS install roots; at most %d are planned", len(out), MaxModules)
 	}
 	return out, nil
 }

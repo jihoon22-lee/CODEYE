@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -41,6 +42,20 @@ var (
 	// connection, TLS). It also matches ErrUnavailable.
 	ErrUnreachable = errors.New("source_unreachable")
 )
+
+const ExcludedFileSize = "file_size_limit_exceeded"
+
+// LimitError reports the first observed crossing, before copying more data.
+type LimitError struct {
+	Resource          string
+	Observed, Maximum int64
+}
+
+func (e *LimitError) Error() string {
+	return fmt.Sprintf("%s: %s %d > %d (over by %d)", ErrLimit, e.Resource, e.Observed, e.Maximum, e.Observed-e.Maximum)
+}
+
+func (e *LimitError) Unwrap() error { return ErrLimit }
 
 type Limits struct {
 	MaxFiles                    int
@@ -88,6 +103,17 @@ type Manifest struct {
 type Snapshot struct {
 	Root, SnapshotDir, WorkspaceDir, ManifestPath, Digest string
 	Manifest                                              Manifest
+}
+
+// OversizedFiles counts regular files omitted solely because of their size.
+func (m Manifest) OversizedFiles() int {
+	count := 0
+	for _, e := range m.Entries {
+		if e.ExcludedReason == ExcludedFileSize {
+			count++
+		}
+	}
+	return count
 }
 
 const maxManifestBytes = 16 << 20
@@ -507,7 +533,7 @@ var (
 	shaPattern    = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 	pullRef       = regexp.MustCompile(`^refs/pull/[1-9][0-9]{0,9}/head$`)
 	entryKinds    = map[string]bool{"file": true, "directory": true, "symlink": true, "special": true, "submodule": true, "lfs_pointer": true}
-	excludeReason = map[string]bool{"": true, "generated_or_cache": true, "credential_directory": true, "secret_file_policy": true, "link_not_followed": true, "special_file_not_copied": true, "submodule_not_acquired": true}
+	excludeReason = map[string]bool{"": true, "generated_or_cache": true, "credential_directory": true, "secret_file_policy": true, "link_not_followed": true, "special_file_not_copied": true, ExcludedFileSize: true, "submodule_not_acquired": true}
 	limitations   = map[string]bool{"local_copy_is_not_atomic": true, "excluded_links_and_special_files_are_not_analyzed": true, "submodule_objects_not_acquired": true, "lfs_objects_not_acquired": true}
 )
 
@@ -540,6 +566,9 @@ func validateManifest(m Manifest) error {
 			return ErrIntegrity
 		}
 		previous = e.Path
+		if e.ExcludedReason == ExcludedFileSize && (e.Kind != "file" || e.Size == nil || *e.Size <= 0 || e.SHA256 != "" || e.Encoding != "") {
+			return ErrIntegrity
+		}
 		if (e.Kind == "file" || e.Kind == "lfs_pointer") && e.ExcludedReason == "" {
 			if e.Size == nil || !hashPattern.MatchString(e.SHA256) || (e.Encoding != "utf-8" && e.Encoding != "binary_or_unknown") {
 				return ErrIntegrity

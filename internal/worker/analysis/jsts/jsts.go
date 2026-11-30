@@ -25,9 +25,6 @@ import (
 // Ecosystem is the envdoc ecosystem of JS and TS sources.
 const Ecosystem = envdoc.EcoJavaScript
 
-// MaxModules bounds the planned JS/TS modules (as go vet's module cap).
-const MaxModules = 64
-
 // jsExt and tsExt are the source extensions of the ecosystem
 // (pack.SourceFiles counts the same set).
 var (
@@ -138,29 +135,26 @@ func PackageModules(files map[string]source.Entry) ([]string, map[string][]strin
 		}
 	}
 	sort.Strings(dirs)
-	if len(dirs) > envdoc.MaxModules {
-		dirs = dirs[:envdoc.MaxModules]
-	}
 	nested := map[string][]string{}
-	for _, d := range dirs {
-		out := []string{}
-		for _, n := range dirs {
-			if n == d || !envdoc.Under(n, d) {
-				continue
-			}
-			outermost := true
-			for _, o := range dirs {
-				if o != d && o != n && envdoc.Under(o, d) && envdoc.Under(n, o) {
-					outermost = false
-				}
-			}
-			if outermost {
-				out = append(out, n)
-			}
+	has := map[string]bool{}
+	for _, dir := range dirs {
+		has[dir] = true
+	}
+	for _, dir := range dirs {
+		if dir != "." {
+			owner := nearestPackage(parent(dir), has)
+			nested[owner] = append(nested[owner], dir)
 		}
-		nested[d] = out
 	}
 	return dirs, nested
+}
+
+// nearestPackage returns the enclosing package directory or the implicit root.
+func nearestPackage(dir string, packages map[string]bool) string {
+	for dir != "." && !packages[dir] {
+		dir = parent(dir)
+	}
+	return dir
 }
 
 // Modules plans the JS/TS modules of a manifest and scope, deterministically
@@ -175,23 +169,7 @@ func Modules(m source.Manifest, scope domain.Scope) ([]Module, error) {
 	dirs, nested := PackageModules(files)
 	hasRoot := slices.Contains(dirs, ".")
 	if !hasRoot {
-		// Sources outside every package.json module belong to an implicit
-		// root whose nested modules are the outermost discovered ones.
-		var outer []string
-		for _, d := range dirs {
-			top := true
-			for _, o := range dirs {
-				if o != d && envdoc.Under(d, o) {
-					top = false
-				}
-			}
-			if top {
-				outer = append(outer, d)
-			}
-		}
-		sort.Strings(outer)
 		dirs = append(dirs, ".")
-		nested["."] = outer
 	}
 	sort.Slice(dirs, func(i, j int) bool {
 		if dirs[i] == "." || dirs[j] == "." {
@@ -199,6 +177,17 @@ func Modules(m source.Manifest, scope domain.Scope) ([]Module, error) {
 		}
 		return dirs[i] < dirs[j]
 	})
+	packages := map[string]bool{}
+	for _, dir := range dirs {
+		packages[dir] = true
+	}
+	byModule := map[string][]string{}
+	for p := range files {
+		if IsSource(p) && !pack.UnderDataDir(p) && pack.PathInScope(p, scope) {
+			owner := nearestPackage(parent(p), packages)
+			byModule[owner] = append(byModule[owner], p)
+		}
+	}
 	var out []Module
 	index := 0
 	for _, d := range dirs {
@@ -207,12 +196,10 @@ func Modules(m source.Manifest, scope domain.Scope) ([]Module, error) {
 			index++
 			mod.Index = index
 		}
-		for p := range files {
-			if IsSource(p) && !pack.UnderDataDir(p) && pack.PathInScope(p, scope) && mod.Owns(p) {
-				mod.Files = append(mod.Files, p)
-				if IsTS(p) {
-					mod.TSFiles = append(mod.TSFiles, p)
-				}
+		mod.Files = byModule[d]
+		for _, p := range mod.Files {
+			if IsTS(p) {
+				mod.TSFiles = append(mod.TSFiles, p)
 			}
 		}
 		if len(mod.Files) == 0 {
@@ -223,9 +210,6 @@ func Modules(m source.Manifest, scope domain.Scope) ([]Module, error) {
 		_, mod.TSConfig = files[Join(d, "tsconfig.json")]
 		mod.Patterns = patterns(mod, scope, files)
 		out = append(out, mod)
-	}
-	if len(out) > MaxModules {
-		return nil, fmt.Errorf("snapshot has %d JS/TS modules; at most %d are planned", len(out), MaxModules)
 	}
 	return out, nil
 }

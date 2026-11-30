@@ -12,9 +12,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// maxModules bounds the number of tasks one snapshot can create per analyzer.
-const maxModules = 64
-
 // Placeholder reasons: Rust source is in scope but no Cargo package can be
 // planned for it. The placeholder runs nothing (RepositoryCode=false), so the
 // real reason is not hidden behind the repository-code grant.
@@ -141,8 +138,15 @@ func planModules(m source.Manifest, scope domain.Scope, name, title string) (pla
 			}
 		}
 		var inScope []string
-		for _, f := range rs {
-			if pack.UnderDir(f, root) && scopeCovers(pack.RelTo(f, root), patterns) {
+		candidates := rs
+		if root != "." {
+			candidates = rs[sort.SearchStrings(rs, root+"/"):]
+		}
+		for _, f := range candidates {
+			if !pack.UnderDir(f, root) {
+				break
+			}
+			if scopeCovers(pack.RelTo(f, root), patterns) {
 				inScope = append(inScope, f)
 			}
 		}
@@ -155,9 +159,6 @@ func planModules(m source.Manifest, scope domain.Scope, name, title string) (pla
 			key = fmt.Sprintf("%s.m%02d", name, index)
 		}
 		out = append(out, moduleTask{Key: key, Title: title + " in " + root, Dir: root, Patterns: patterns, Files: inScope})
-	}
-	if len(out) > maxModules {
-		return planResult{}, fmt.Errorf("snapshot has %d Cargo modules; at most %d are planned", len(out), maxModules)
 	}
 	if len(out) == 0 && sourceInScope(m, scope) {
 		reason := ReasonScopeNoPackage

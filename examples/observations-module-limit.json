@@ -1,0 +1,77 @@
+{
+  "adapter": {
+    "id": "codeye-not-run",
+    "version": "1"
+  },
+  "analyzer": {
+    "ecosystem": "python",
+    "id": "python.ruff",
+    "required": true
+  },
+  "coverage": {
+    "files_in_scope": null,
+    "files_skipped": 0,
+    "files_unlisted": 0,
+    "processed_paths": [],
+    "unit": "module",
+    "units": {
+      "not_analyzed": 1
+    },
+    "omitted_modules": [
+      "packages/z-last"
+    ]
+  },
+  "executions": [],
+  "kind": "analyzer_observations",
+  "limitations": [
+    "analyzer_module_limit_exceeded"
+  ],
+  "module": {
+    "dir": ".",
+    "name": ""
+  },
+  "observations": [],
+  "outcome": {
+    "task_status": "unsupported",
+    "exit_class": "not_run",
+    "reason": "analyzer_module_limit_exceeded",
+    "partial_parse": false
+  },
+  "parse": {
+    "observations": 0,
+    "ok": false,
+    "records": 0,
+    "shape_errors": 0,
+    "tool_errors": 0,
+    "unparsed_bytes": 0,
+    "unresolved_observations": 0
+  },
+  "parser": {
+    "id": "codeye-not-run",
+    "version": "1"
+  },
+  "patterns": [],
+  "rule_pack": {
+    "id": "none",
+    "version": "1",
+    "selection": [],
+    "repository_config": "none",
+    "source_suppressions": "none",
+    "config_files": [],
+    "unreported_suppression_rules": []
+  },
+  "schema_version": "0.1",
+  "snapshot_manifest_digest": "fa949f1354a829b227cedb869cc6b07f0efa4a60dbf110eead8258af00ff23aa",
+  "target": {
+    "platform": null,
+    "properties": {}
+  },
+  "task_key": "ruff.omitted",
+  "tool": {
+    "name": "ruff",
+    "version": null,
+    "version_tested": false
+  },
+  "tool_errors": [],
+  "workspace_drift": []
+}

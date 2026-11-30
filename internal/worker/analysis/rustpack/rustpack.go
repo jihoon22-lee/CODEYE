@@ -129,7 +129,7 @@ func planTasks(ctx context.Context, k Kind, job analysis.Job) ([]pack.Task, erro
 		out = append(out, pack.Task{Spec: analysis.TaskSpec{Key: m.Key, Required: d.Required, Title: m.Title, Stage: domain.StageStaticAnalysis},
 			Module: m.Dir, Patterns: m.Patterns, FilesInScope: &n, RepositoryCode: true})
 	}
-	return out, nil
+	return pack.LimitModules(out, d.Name), nil
 }
 
 // Config selects the operator-installed tools. Nothing is searched in PATH
@@ -397,6 +397,9 @@ func (a *Analyzer) Probe(ctx context.Context, runner executor.Runner, dir string
 // Run executes one cargo check or clippy task.
 func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
 	d := a.kind.descriptor()
+	if task.Key == d.Name+".omitted" {
+		return pack.RunModuleLimit(ctx, job, d, a.Plan)
+	}
 	pr, err := planModules(job.Snapshot.Manifest, job.Scope, d.Name, a.kind.title())
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "plan_failed")
@@ -409,7 +412,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		return pack.NotRun(job, d, tasks[0], pr.Placeholder)
 	}
 	var mod *moduleTask
-	for i := range pr.Modules {
+	for i := range min(len(pr.Modules), pack.MaxModules) {
 		if pr.Modules[i].Key == task.Key {
 			mod = &pr.Modules[i]
 		}

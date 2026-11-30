@@ -15,9 +15,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// maxModules bounds the number of go-vet tasks one snapshot can create.
-const maxModules = 64
-
 // plannedTask is one go-vet task derived purely from the snapshot manifest and scope.
 type plannedTask struct {
 	Key         string
@@ -178,9 +175,6 @@ func planTasks(m source.Manifest, scope domain.Scope) ([]plannedTask, error) {
 			key = fmt.Sprintf("go-vet.m%02d", index)
 		}
 		tasks = append(tasks, plannedTask{Key: key, Title: "go vet " + strings.Join(list, " ") + " in " + mod, ModuleDir: mod, Patterns: list})
-	}
-	if len(tasks) > maxModules {
-		return nil, fmt.Errorf("snapshot has %d Go modules; at most %d are planned", len(tasks), maxModules)
 	}
 	if len(tasks) == 0 {
 		return []plannedTask{{Key: "go-vet", Title: "go vet (scope has no Go packages)", ModuleDir: ".", Unsupported: "scope_has_no_go_packages"}}, nil

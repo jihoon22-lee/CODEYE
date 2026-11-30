@@ -191,13 +191,15 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 
 ## 상태와 판정
 
+보고서 한계에는 파일 크기로 제외한 개수가, 분석 공백의 환경 항목에는 제외한 각 파일의 경로가 나온다. 개별 경로와 크기는 산출물의 스냅샷 파일 목록(`source_manifest`)에 있다. 정적 분석 항목에서는 모듈 한도 때문에 실행하지 못한 검사기와 모듈 경로를 확인할 수 있다.
+
 상태와 판정은 구조화된 사실로만 정한다. 모델 서술은 원천이 아니다.
 
 | `status` | 조건(위에서부터 처음 맞는 것) |
 |---|---|
 | `cancelled` | run이 취소로 끝났다. |
 | `failed` | run이 실패했거나, 수락된 결과 manifest와 함께 성공하고 거부되지 않은 task가 하나도 없다. |
-| `partial` | 필수 task 미성공(정적 분석이 모두 실패하고 탐색만 성공한 실행도 여기다), 성공한 필수 task의 산출물 누락, 산출물 거부, 정적 분석 공백(`static_analysis_gap`) 또는 미계획(`static_analysis_not_planned`), 정리 미확인, `with-tests`의 테스트 결과가 `passed`가 아닌 경우, 또는 AI 검토가 `performed`가 아니다. |
+| `partial` | 필수 task 미성공(정적 분석이 모두 실패하고 탐색만 성공한 실행도 여기다), 성공한 필수 task의 산출물 누락, 산출물 거부, 파일 크기 또는 검사기 모듈 한도로 일부 제외, 정적 분석 공백(`static_analysis_gap`) 또는 미계획(`static_analysis_not_planned`), 정리 미확인, `with-tests`의 테스트 결과가 `passed`가 아닌 경우, 또는 AI 검토가 `performed`가 아니다. |
 | `completed` | 위 어느 것도 아니다. |
 
 | `quality_verdict` | 조건(처음 맞는 것) |

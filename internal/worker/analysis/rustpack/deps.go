@@ -10,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -40,7 +41,7 @@ func PlanModules(m source.Manifest, scope domain.Scope) ([]Module, error) {
 		return nil, err
 	}
 	out := make([]Module, 0, len(pr.Modules))
-	for _, mod := range pr.Modules {
+	for _, mod := range pr.Modules[:min(len(pr.Modules), pack.MaxModules)] {
 		out = append(out, Module{Suffix: strings.TrimPrefix(mod.Key, CheckName), Dir: mod.Dir})
 	}
 	return out, nil

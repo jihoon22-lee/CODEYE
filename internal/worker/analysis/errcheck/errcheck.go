@@ -43,18 +43,7 @@ func Plan(ctx context.Context, job analysis.Job) ([]pack.Task, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	modules, err := govet.PlanModules(job.Snapshot.Manifest, job.Scope, Name, "unchecked Go error returns")
-	if err != nil {
-		return nil, err
-	}
-	files := govet.IncludedFiles(job.Snapshot.Manifest)
-	dirs := govet.ModuleDirs(files)
-	tasks := make([]pack.Task, 0, len(modules))
-	for _, m := range modules {
-		count := len(govet.GoFilesInScope(files, dirs, m.ModuleDir, m.Patterns))
-		tasks = append(tasks, pack.Task{Spec: analysis.TaskSpec{Key: m.Key, Title: m.Title, Stage: domain.StageStaticAnalysis}, Module: m.ModuleDir, Patterns: m.Patterns, FilesInScope: &count})
-	}
-	return tasks, nil
+	return govet.AnalyzerPlan(ctx, job, Descriptor(), "unchecked Go error returns")
 }
 
 type Analyzer struct {
@@ -88,6 +77,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		return *failure
 	}
 	desc := Descriptor()
+	if len(run.Task.OmittedModules) > 0 {
+		return pack.NotRun(job, desc, run.Task, obsdoc.ReasonModuleLimit)
+	}
 	component := obsdoc.Component{ID: Name, Version: "1"}
 	doc := obsdoc.New(desc.Analyzer(), component, component, task.Key, job.Snapshot.Digest)
 	module := run.Task.Module

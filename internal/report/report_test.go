@@ -342,6 +342,15 @@ func TestStaticAnalysisGapMakesTheReportPartial(t *testing.T) {
 	if r.Status != StatusPartial || r.QualityVerdict != VerdictInconclusive || !has(r.Limitations, LimStaticAnalysisGap+":python") || has(r.Limitations, LimRequiredTaskIncomplete) {
 		t.Fatalf("gap: %s %s %v", r.Status, r.QualityVerdict, r.Limitations)
 	}
+	// An optional analyzer can hit its own cap even when every required task succeeded.
+	f.in.Tasks[len(f.in.Tasks)-1].Key = "staticcheck.omitted"
+	rm.Tasks[len(rm.Tasks)-1].Key = "staticcheck.omitted"
+	reason = "analyzer_module_limit_exceeded"
+	f.setManifest(t, rm)
+	if r := build(t, f.in, reg); r.Status != StatusPartial || r.QualityVerdict != VerdictInconclusive {
+		t.Fatalf("optional module gap: %s %s", r.Status, r.QualityVerdict)
+	}
+	reason = "analyzer_pack_missing"
 	// The same reason on a key outside the gap namespace is not a gap.
 	f = withReview(t, all)
 	_ = json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm)

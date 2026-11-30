@@ -84,7 +84,23 @@ def main() -> None:
     activity_validator = api_validator("ProjectActivity")
     activity_validator.validate(activity)
     check_activity(activity, stage_order)
-    validators["snapshot-manifest.schema.json"].validate(json_file(ROOT / "examples/snapshot-manifest.json"))
+    local_manifest = json_file(ROOT / "examples/snapshot-manifest.json")
+    validators["snapshot-manifest.schema.json"].validate(local_manifest)
+    oversized = [entry for entry in local_manifest["entries"] if entry.get("excluded_reason") == "file_size_limit_exceeded"]
+    ensure(len(oversized) == 1 and oversized[0]["size_bytes"] > 16 << 20 and "sha256" not in oversized[0],
+           "oversized file example needs a size and exclusion reason")
+    omitted = json_file(ROOT / "examples/observations-module-limit.json")
+    validators["analyzer-observations.schema.json"].validate(omitted)
+    coverage = omitted["coverage"]
+    ensure(omitted["outcome"]["reason"] == "analyzer_module_limit_exceeded" and not omitted["executions"]
+           and coverage["processed_paths"] == [] and coverage["units"]["not_analyzed"] == len(coverage["omitted_modules"]),
+           "module limit example must account for every omitted module")
+    ensure(not validators["analyzer-observations.schema.json"].is_valid(
+        omitted | {"coverage": coverage | {"processed_paths": ["packages/z-last/a.py"]}}),
+        "a module limit must not claim processed paths")
+    ensure(not validators["snapshot-manifest.schema.json"].is_valid(
+        local_manifest | {"entries": [oversized[0] | {"sha256": "0" * 64}]}),
+        "a file omitted for size cannot carry a copied blob")
     git_manifest = json_file(ROOT / "examples/snapshot-manifest-git.json")
     validators["snapshot-manifest.schema.json"].validate(git_manifest)
     # A pull-request snapshot names its ref instead of a branch: exactly one of the two.
