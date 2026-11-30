@@ -37,16 +37,44 @@ func TestLeadWorldReadsAPullRequestsUnchangedSources(t *testing.T) {
 
 // A question the world would answer by tokenizing more than maxWorldFiles
 // sources (those holding the name) is unanswered: lead_scan_limit, the
-// method not chosen.
+// method not chosen. At maxWorldFiles it is answered. So it is for a
+// name-mangled method, and a receiver of setattr is a class past the bound
+// (it may be one).
 func TestLeadWorldPastItsFileBoundIsUnanswered(t *testing.T) {
-	tree := map[string]string{"app/job.ts": tsJob}
-	for k := range maxWorldFiles {
-		tree[fmt.Sprintf("app/notes/n%03d.ts", k)] = fmt.Sprintf("// helper notes %d\nexport const n%d = %d;\n", k, k, k)
+	notes := func(tree map[string]string, n int, ext, comment, word string) map[string]string {
+		for k := range n {
+			tree[fmt.Sprintf("app/notes/n%03d.%s", k, ext)] = fmt.Sprintf("%s %s notes %d\nn%d = %d\n", comment, word, k, k, k)
+		}
+		return tree
 	}
-	s := leadStage(t, treeJob(t, tree))
-	window, anchor := leadWindow(t, s, "app/job.ts", "return this.helper(x)", 0)
-	if l := resolveOne(t, s, record.LeadNeedDefinition, "helper", window, anchor); l.Resolved() || l.Reason != record.LeadScanLimit {
-		t.Fatalf("lead %+v, want lead_scan_limit", l)
+	setattr := "def load(data):\n    for k, v in data.items():\n        setattr(Model, k, v)\n"
+	for _, c := range []struct {
+		name               string
+		tree               map[string]string
+		path, line, symbol string
+		reason             string
+	}{
+		{"a method at the bound", notes(map[string]string{"app/job.ts": tsJob}, maxWorldFiles-1, "ts", "//", "helper"), "app/job.ts", "return this.helper(x)", "helper", ""},
+		{"a method past the bound", notes(map[string]string{"app/job.ts": tsJob}, maxWorldFiles, "ts", "//", "helper"), "app/job.ts", "return this.helper(x)", "helper", record.LeadScanLimit},
+		{"a name-mangled method at the bound", notes(map[string]string{"app/job.py": pyMangledJob}, maxWorldFiles-1, "py", "#", "__helper"), "app/job.py", "return self.__helper(x)", "__helper", ""},
+		{"a name-mangled method past the bound", notes(map[string]string{"app/job.py": pyMangledJob}, maxWorldFiles, "py", "#", "__helper"), "app/job.py", "return self.__helper(x)", "__helper", record.LeadScanLimit},
+		{"setattr on a name at the bound", notes(map[string]string{"app/job.py": pyJob, "app/config.py": setattr}, maxWorldFiles-1, "py", "#", "Model"), "app/job.py", "return self.helper(x)", "helper", ""},
+		{"setattr on a name past the bound", notes(map[string]string{"app/job.py": pyJob, "app/config.py": setattr}, maxWorldFiles, "py", "#", "Model"), "app/job.py", "return self.helper(x)", "helper", record.LeadAmbiguous},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := leadStage(t, treeJob(t, c.tree))
+			window, anchor := leadWindow(t, s, c.path, c.line, 0)
+			l := resolveOne(t, s, record.LeadNeedDefinition, c.symbol, window, anchor)
+			if c.reason != "" {
+				if l.Resolved() || l.Reason != c.reason {
+					t.Fatalf("lead %+v, want %s", l, c.reason)
+				}
+				return
+			}
+			if !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != c.path {
+				t.Fatalf("lead %+v, want %s", l, c.path)
+			}
+		})
 	}
 }
 
@@ -118,18 +146,22 @@ func TestLeadWorldSearchesSourcesLargerThanAReviewSends(t *testing.T) {
 	}
 }
 
-// The world cannot answer for a language whose sources pass maxWorldBytes,
-// or that has a source the snapshot policy left out for credentials: a
-// method is left unanswered (lead_scan_limit, lead_secret_withheld) and a C
-// prototype sent alone; nothing is read.
+// The world cannot answer for a language whose sources pass maxWorldBytes
+// (by one byte too), that has a source the snapshot policy left out for
+// credentials or one it holds as a Git LFS pointer: a method is left
+// unanswered (lead_scan_limit, lead_secret_withheld, lead_read_failed) and a
+// C prototype sent alone; nothing is read. Sources of maxWorldBytes in all
+// are read.
 func TestLeadWorldNeedsEveryProjectSource(t *testing.T) {
-	huge := int64(maxWorldBytes)
+	huge, over, pointer := int64(maxWorldBytes), int64(maxWorldBytes-len(tsJob)+1), int64(130)
 	for _, c := range []struct {
 		name   string
 		extra  source.Entry
 		reason string
 	}{
 		{"past the byte bound", source.Entry{Path: "app/huge.js", Kind: "file", Size: &huge, SHA256: strings.Repeat("0", 64)}, record.LeadScanLimit},
+		{"past the byte bound by one", source.Entry{Path: "app/huge.js", Kind: "file", Size: &over, SHA256: strings.Repeat("0", 64)}, record.LeadScanLimit},
+		{"a Git LFS pointer", source.Entry{Path: "app/model.js", Kind: "lfs_pointer", Size: &pointer, SHA256: strings.Repeat("0", 64)}, record.LeadReadFailed},
 		{"left out for credentials", source.Entry{Path: "app/.aws/keys.js", Kind: "file", ExcludedReason: "credential_directory"}, record.LeadWithheld},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -150,10 +182,26 @@ func TestLeadWorldNeedsEveryProjectSource(t *testing.T) {
 			}
 		})
 	}
-	j := treeJob(t, prototypeCase{extra: map[string]string{"native/rates.c": ratesSource}}.tree())
-	j.Snapshot.Manifest.Entries = append(j.Snapshot.Manifest.Entries, source.Entry{Path: "native/.ssh/agent.c", Kind: "file", ExcludedReason: "credential_directory"})
+	at := int64(maxWorldBytes - len(tsJob))
+	j := treeJob(t, map[string]string{"app/job.ts": tsJob})
+	j.Snapshot.Manifest.Entries = append(j.Snapshot.Manifest.Entries, source.Entry{Path: "app/big.js", Kind: "file", Size: &at, SHA256: strings.Repeat("0", 64)})
 	s := leadStage(t, j)
-	window, anchor := leadWindow(t, s, "native/app.c", "return rate(", 0)
+	window, anchor := leadWindow(t, s, "app/job.ts", "return this.helper(x)", 0)
+	r := s.newLeadResolver([]record.Excerpt{window})
+	r.worldRead = func(e source.Entry) (string, bool, error) {
+		if e.Path == "app/big.js" {
+			return "export const big = 1;\n", true, nil
+		}
+		return s.worldBytes(e)
+	}
+	l, err := r.resolve(record.Lead{ID: "lead_1", Need: record.LeadNeedDefinition, Symbol: "helper", EvidenceID: anchor.ID, Suspicion: "호출한 함수가 오류를 돌려주는지 확인해야 한다."}, anchor)
+	if err != nil || !l.Resolved() || len(l.Targets) != 1 {
+		t.Fatalf("lead %+v (%v), want the method beside sources of maxWorldBytes", l, err)
+	}
+	j = treeJob(t, prototypeCase{extra: map[string]string{"native/rates.c": ratesSource}}.tree())
+	j.Snapshot.Manifest.Entries = append(j.Snapshot.Manifest.Entries, source.Entry{Path: "native/.ssh/agent.c", Kind: "file", ExcludedReason: "credential_directory"})
+	s = leadStage(t, j)
+	window, anchor = leadWindow(t, s, "native/app.c", "return rate(", 0)
 	if l := resolveOne(t, s, record.LeadNeedDefinition, "rate", window, anchor); !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != "native/rates.h" {
 		t.Fatalf("lead %+v, want the prototype alone beside a source left out for credentials", l)
 	}
@@ -199,7 +247,7 @@ func TestLeadWorldLeavesOutWhatTheSnapshotDidNotAcquire(t *testing.T) {
 		name  string
 		extra []source.Entry
 	}{
-		{"a submodule", unacquired("submodule", "submodule_not_acquired", "third_party/zlib")},
+		{"a submodule", unacquired("submodule", "submodule_not_acquired", "third_party/sdk.ts", "third_party/sdk.py", "third_party/zlib.c")},
 		{"links", unacquired("symlink", "link_not_followed", "app/linked.ts", "app/linked.py", "native/linked.c")},
 		{"special files", unacquired("special", "special_file_not_copied", "app/pipe.js", "app/pipe.py", "native/pipe.c")},
 	} {

@@ -83,14 +83,19 @@ func (s *roleStage) newLeadResolver(sent []record.Excerpt) *leadResolver {
 }
 
 // blocked is why a file may not be read for a lead or sent as one of its
-// excerpts; "" when it may. The closed world (leadWorld) reads every
-// source but a withheld one for its checks, and sends none.
+// excerpts; "" when it may. A source past maxFileBytes, which the review
+// reads none of, is past the lead's scan limit (lead_scan_limit). The closed
+// world (leadWorld) reads every source but a withheld one for its checks,
+// and sends none.
 func (r *leadResolver) blocked(p string) string {
 	switch {
 	case r.s.secretFiles()[p] || record.Sensitive([]byte(p)):
 		return record.LeadWithheld
 	case !inScope(p, normalizedScope(r.s.j.Scope)):
 		return record.LeadOutsideScope
+	}
+	if e, ok := r.catalog.files[p]; ok && e.Size != nil && *e.Size > maxFileBytes {
+		return record.LeadScanLimit
 	}
 	if _, ok := r.g.rank[p]; !ok {
 		return record.LeadOutsideScope
@@ -136,7 +141,12 @@ func (l *leadScan) read(e source.Entry) (string, bool, error) {
 	// A file the investigation sent may be read again to find what its
 	// lines call or define; go.mod and Cargo.toml give module identity.
 	if !callPathMetadata(e.Path) && !l.r.sentPaths[e.Path] {
-		if reason := l.r.blocked(e.Path); reason != "" {
+		switch reason := l.r.blocked(e.Path); reason {
+		case "":
+		case record.LeadScanLimit:
+			l.limited = true
+			return "", false, nil
+		default:
 			l.refused[e.Path] = reason
 			return "", false, nil
 		}
@@ -329,6 +339,11 @@ func (r *leadResolver) resolve(l record.Lead, anchor record.Excerpt) (record.Lea
 			}
 			primaryOut = true
 			if !ok {
+				// Its read may find it generated (a definition the closed
+				// world found, which the scan had not read).
+				if scan.refused[h.loc.path] == record.LeadGenerated {
+					blockedBy = cmpReason(blockedBy, record.LeadGenerated)
+				}
 				continue
 			}
 			if r.excerpts <= 0 || record.JSONLen(x.Text) > r.bytes {
