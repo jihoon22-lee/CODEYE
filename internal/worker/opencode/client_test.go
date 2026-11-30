@@ -188,6 +188,45 @@ func TestEventGates(t *testing.T) {
 	}
 }
 
+// A complete answer wrapped in exactly one code fence is read as the answer;
+// every other shape is judged as written.
+func TestFencedReply(t *testing.T) {
+	const body = `{"workspace_proof":"proof","result":{"k":1}}`
+	const bad = `{"workspace_proof":"other","result":{"k":1}}`
+	fence := "```"
+	cases := []struct {
+		name, text, want string
+		ok               bool
+	}{
+		{"json tag", fence + "json\n" + body + "\n" + fence, "", true},
+		{"upper tag", fence + "JSON\n" + body + "\n" + fence, "", true},
+		{"no tag", fence + "\n" + body + "\n" + fence, "", true},
+		{"crlf and trailing space", "\r\n " + fence + "json \r\n" + body + "\r\n" + fence + "  \r\n\r\n", "", true},
+		{"pretty body", fence + "json\n{\n  \"workspace_proof\": \"proof\",\n  \"result\": {\"k\": 1}\n}\n" + fence, "", true},
+		{"other tag", fence + "text\n" + body + "\n" + fence, "model_output_invalid", false},
+		{"prose before", "Here it is:\n" + fence + "json\n" + body + "\n" + fence, "model_output_invalid", false},
+		{"prose after", fence + "json\n" + body + "\n" + fence + "\nDone.", "model_output_invalid", false},
+		{"two blocks", fence + "json\n" + body + "\n" + fence + "\n" + fence + "json\n" + body + "\n" + fence, "model_output_invalid", false},
+		{"unterminated", fence + "json\n" + body, "model_output_invalid", false},
+		{"fence inside bare json", "{\"workspace_proof\":\"proof\",\n" + fence + "\n\"result\":{}}", "model_output_invalid", false},
+		{"one line", fence + body + fence, "model_output_invalid", false},
+		{"proof mismatch", fence + "json\n" + bad + "\n" + fence, reasonProofMismatch, false},
+		{"proof inside result", fence + "json\n" + `{"workspace_proof":"proof","result":{"k":"proof"}}` + "\n" + fence, "model_output_invalid", false},
+		{"result not object", fence + "json\n" + `{"workspace_proof":"proof","result":"ok"}` + "\n" + fence, "model_output_invalid", false},
+		{"over the output limit", fence + "json\n" + strings.Repeat(" ", maxOutput) + body + "\n" + fence, "model_output_incomplete", false},
+		{"bare json", body, "", true},
+	}
+	for _, c := range cases {
+		out, _, got := collect([]byte(events(c.text)), "proof")
+		if got != c.want || (out != nil) != c.ok {
+			t.Errorf("%s: reason %q result %s, want reason %q accepted %v", c.name, got, out, c.want, c.ok)
+		}
+		if c.ok && string(out) != `{"k":1}` {
+			t.Errorf("%s: result %s", c.name, out)
+		}
+	}
+}
+
 func writeCredential(t *testing.T, dir string, body string, mode os.FileMode) string {
 	t.Helper()
 	path := filepath.Join(dir, "model.json")
