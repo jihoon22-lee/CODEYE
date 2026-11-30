@@ -596,6 +596,15 @@
 
 [평가](EVALUATION.md)
 
+**A79 — 예산 relay의 두 번째 고정 upstream은 Anthropic Messages API다.** (기록 2026-11-30) REQ-027, NFR-010과 TC-79·TC-121·TC-182에 대해 다음을 확정한다. 소유자가 Claude로 하는 유료 평가 실행에 예산을 주었다. A30의 relay 보장은 두 upstream에 모두 그대로다.
+
+1. **모델이 upstream을 정한다.** `--model`의 `gpt-*` 모델은 이전처럼 `https://api.openai.com/v1/responses`, `claude-opus-5-5`·`claude-sonnet-5-5`는 `https://api.anthropic.com/v1/messages`(`anthropic-version: 2023-06-01`)로 간다. 둘 다 `http.client`로 직접 연결하고 프록시·redirect·재시도가 없다. 대상을 바꾸는 환경변수나 옵션은 두지 않았다. 키는 `ANTHROPIC_API_KEY`, 없으면 `CLAUDE_API_KEY`에서 한 번 읽고 두 변수를 모두 환경에서 지운다.
+2. **SDK를 쓰지 않는다.** `anthropic` 패키지는 쓰지 않았다. relay는 의존성 없는 표준 라이브러리 도구이고, 프로젝트는 조용한 외부 다운로드를 금지한다. SDK의 자동 재시도는 relay의 "재시도 없음"과도 맞지 않는다.
+3. **모델이 바뀌는 길을 두지 않는다.** payload는 `model`, `max_tokens`(relay 출력 상한), `system`, 역할이 번갈아 오는 `messages`, `output_config.effort`만 담는다. `fallbacks`, sampling, 도구, `cache_control`, assistant prefill은 보내지 않는다. `thinking`은 비워 둔다(이 모델들에서 adaptive이고, Opus 5.5에서 `disabled`는 400이다). `refusal`과 `end_turn`·`max_tokens`가 아닌 완료 사유는 실패(예약 전액 차감, 재시도되지 않는 424)이고 장부에는 완료 사유와 `stop_details.category`만 남긴다. 다른 모델 이름의 응답은 정지다.
+4. **effort는 명시한다.** 기본 effort가 모델마다 다르므로(Opus 5.5 `medium`, Sonnet 5.5 `high`) 항상 보낸다. 클라이언트의 `reasoning_effort`(`low`~`max`)를 옮기고, 없으면 OpenAI 경로가 고정한 `low`를 쓴다. 제품의 relay 프로필은 effort를 정하지 않고, OpenCode 1.19.6이 relay에 보낸 요청에도 그 필드가 없었다(가짜 upstream dry run의 `dropped_keys`가 비어 있다). OpenAI payload는 바뀌지 않았다.
+5. **장부는 upstream과 Claude 모델에 묶인다.** Claude 장부의 header는 모델과 그 단가(Opus 5.5 입력 4·출력 20, Sonnet 5.5 입력 2·출력 10 microUSD/token)를 적고 다른 모델의 relay를 거부한다. OpenAI 장부의 header는 이전과 같아 기존 장부가 그대로 열리고 OpenAI 모델끼리 공유한다. 시험 장부도 Claude 모델이면 그 모델에 묶인다. runner의 계획·사전 거절·실행 중 예비금 확인은 장부 header의 단가를 쓴다. Claude 입력 단가는 기본 입력 단가다. relay가 `cache_control`을 보내지 않아 캐시 쓰기가 없기 때문이고, 그래도 보고된 캐시 토큰은 입력 토큰으로 같은 단가에 센다.
+6. **제품 쪽 변경은 허용 목록 하나다.** 제품은 relay 모델을 `executor.MeteredModel`로 확인했고 이 목록이 `gpt-*`만 담았다. 두 Claude 모델을 더했다. relay 프로필(`OPENCODE_CONFIG_CONTENT`)의 모양은 그대로다.
+
 ## 보고서
 
 **A55 — 실행 결과와 코드 검토를 같은 테스트 줄에서 연결한다.** REQ-009/010/011/012/013/014/027, TC-278~280.

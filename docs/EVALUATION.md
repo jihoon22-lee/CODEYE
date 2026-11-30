@@ -357,7 +357,7 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 - 이력의 그 변형 호출 수가 역할 수보다 많으면 모듈 단위 slice가 계획된 변형이다. slice는 남은 호출이 있는 동안 승인되므로 형식 복구가 많으면 attempt 상한까지 쓸 수 있다. 이 변형의 상한은 `--review-max-calls`(기본 99, 에이전트에 그대로 넘긴다)회 × investigate·verify·contract·leads(slot의 단서 후속 조사) 중 비싼 호출당 비용 × 여유 계수다. 이력이 없는 변형은 slice 여부를 알 수 없으므로 같은 표본의 capture dry run을 먼저 돌려 이력으로 준다([검토](REVIEW.md#모듈-단위-검토-분할)).
 - `plan`·`run`의 `--review-request-bytes`(40000~1048576)와 `--review-output-tokens`(1536~65536)는 `codeye agent`의 같은 이름 옵션으로 모든 에이전트에 넘어가는 요청 예산이다([요청 크기](REVIEW.md#요청-크기)). 주지 않으면 아무것도 넘기지 않아 제품 기본값이 적용되고 manifest와 등록부도 이전과 같다. 주면 manifest의 `agent_budget`과 holdout 등록부 항목에 적히고, 등록부는 예산이 다른 실행을 다른 구성으로 등록한다. review 조건에만 쓴다. 비용 추정은 이력의 입력 크기와 출력 토큰 가정을 그 예산으로 낮출 뿐이다. 예산이 작을 때 늘어나는 호출 수(slice)는 이력(`--history`)에서만 오므로 같은 예산의 dry run을 이력으로 준다.
 - `--history DIR`은 manifest의 지침 id로 같은 지침의 batch만 쓴다. 쓸 수 있는 행이 없으면 상수표로 돌아가지 않고 오류로 끝난다.
-- 호출당 비용의 출처 우선순위: (1) 실제 batch 이력이면 역할별 usage 평균 × relay 단가(입력 5, 출력 10 microUSD/token), (2) dry run 이력이면 역할별 최대 요청 바이트 ÷ 3(바이트당 토큰) × 5 + 출력 600 토큰 × 10, (3) 상수표(`quality_eval.py`의 `CONSTANTS`). 상수표는 단일 파일 Go 입력에서 나온 값이라 다파일·다언어 사례에서는 작을 수 있다.
+- 호출당 비용의 출처 우선순위: (1) 실제 batch 이력이면 역할별 usage 평균 × relay 단가, (2) dry run 이력이면 역할별 최대 요청 바이트 ÷ 3(바이트당 토큰) × 입력 단가 + 출력 600 토큰 × 출력 단가, (3) 상수표(`quality_eval.py`의 `CONSTANTS`, OpenAI 단가로 잰 호출당 차감이고 다른 단가에서는 같은 토큰 수에 그 단가를 곱한다). 단가는 `--ledger` 장부 header의 단가([장부와 차감](#장부와-차감))이고, 장부 없는 `plan`은 `--model codeye-gateway/<model>`의 단가, 둘 다 없으면 OpenAI 단가(입력 5, 출력 10 microUSD/token)다. `run`과 실행 중 예비금 확인은 항상 장부의 단가를 쓰고, relay 모델이 장부와 다른 단가면 시작하지 않는다. 상수표는 단일 파일 Go 입력에서 나온 값이라 다파일·다언어 사례에서는 작을 수 있다.
 - 바이트당 3토큰과 여유 계수 1.5는 실측에 맞춘 값이 아닌 보수적 근사다. 실제 batch의 usage를 이력으로 주면 그 값을 쓴다.
 - 프로젝트 규모 집합은 범위가 커서 대부분의 변형이 모듈 slice를 계획한다. 이력이 없는 변형의 상한은 slice가 있다고 보고 `--review-max-calls` 회로 잡는다. 상수표의 기대값은 단일 파일 입력에서 나온 값이라 이 집합에서는 크게 작다. 같은 분할의 dry run(가짜 upstream)을 먼저 돌려 `--history`로 주고, 그 추정은 dry run을 실행한 제품의 입력 크기를 반영한다는 점을 결과와 함께 적는다. 입력 구성이 바뀐 제품에는 그 제품으로 dry run을 다시 한다.
 
@@ -425,7 +425,8 @@ TOOLS=(--go "$GO" --tool staticcheck="$STATICCHECK" --tool cargo="$CARGO" --tool
 # 또는 서비스와 같은 설정: 탐색 결과를 한 번 만들고 모든 batch에 같은 파일을 준다(패키지 관리자 포함).
 #   codeye tools --json > "$R/tools.json"
 #   TOOLS=(--tools-json "$R/tools.json" --agent-flag dependency-fetch)
-REVIEW=(--opencode "$OPENCODE" --model codeye-gateway/gpt-6.2-sol)
+MODEL=gpt-6.2-sol            # 또는 claude-opus-5-5, claude-sonnet-5-5(장부는 모델마다 따로)
+REVIEW=(--opencode "$OPENCODE" --model "codeye-gateway/$MODEL")
 SEL=(--sample N --seed S)   # 표본. 5단계 plan으로 예산 안인지 확인한다
 
 # 1. tools(모델 없음): 전체와 비교용 표본
@@ -435,12 +436,13 @@ python3 scripts/quality_eval.py run --condition tools --results-root "$R" --batc
 # 2. envelope 수집 dry run(가짜 upstream, 시험 장부, 키 없음). 이 batch가 계획 이력도 된다.
 python3 scripts/quality_eval.py capture-list --output "$R/capture-list.json"
 mkdir -p "$R/cap"
-env -u OPENAI_API_KEY python3 scripts/fake_model_upstream.py --ready-file "$R/cap/fake.json" --dump "$R/cap/dump" &
+NOKEY=(env -u OPENAI_API_KEY -u ANTHROPIC_API_KEY -u CLAUDE_API_KEY)
+"${NOKEY[@]}" python3 scripts/fake_model_upstream.py --ready-file "$R/cap/fake.json" --dump "$R/cap/dump" &
 FAKE_PID=$!
 until [ -s "$R/cap/fake.json" ]; do sleep 0.2; done
 PORT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["port"])' "$R/cap/fake.json")
-env -u OPENAI_API_KEY python3 scripts/model_budget_relay.py --ready-file "$R/cap/relay.json" \
-  --ledger "$R/cap/ledger.jsonl" --model gpt-6.2-sol --forbidden-phrases "$R/capture-list.json" \
+"${NOKEY[@]}" python3 scripts/model_budget_relay.py --ready-file "$R/cap/relay.json" \
+  --ledger "$R/cap/ledger.jsonl" --model "$MODEL" --forbidden-phrases "$R/capture-list.json" \
   --test-upstream "http://127.0.0.1:$PORT" &
 CAP_RELAY_PID=$!
 until [ -s "$R/cap/relay.json" ]; do sleep 0.2; done
@@ -457,7 +459,7 @@ python3 -I fixtures/quality-holdout/corpus.py forbidden --allow-text prompts/rev
 # 4. 실제 relay(운영자 셸, 키는 이 프로세스만 읽는다). --allow-model-echo는 선택이다.
 READY="$R/relay-$(date +%s).json"
 python3 scripts/model_budget_relay.py --ready-file "$READY" --ledger "$LEDGER" \
-  --model gpt-6.2-sol --forbidden-phrases "$R/forbidden.json" [--allow-model-echo] &
+  --model "$MODEL" --forbidden-phrases "$R/forbidden.json" [--allow-model-echo] &
 until [ -s "$READY" ]; do sleep 0.2; done
 RELAY=(--relay-file "$READY" --ledger "$LEDGER" --forbidden-phrases "$R/forbidden.json")
 
@@ -488,17 +490,17 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
 - 결과 수치와 판단은 [평가 결과](EVALUATION-RESULTS.md)에 쓰고 batch 디렉터리는 저장소 밖에 둔다.
 - 프로젝트 규모 집합: 모든 `plan`·`run`·`score`·`capture-list`·`blind`에 `--corpus project-defects --split dev --cache "$CACHE"`(holdout이면 `--split holdout`)를 더하고, 3단계 정답 목록은 `python3 -I fixtures/project-defects/corpus.py forbidden --split dev --cache "$CACHE" --allow-text prompts/review --allow-text "$R/allow.txt" --output "$R/forbidden.json"`로 만든다. `$CACHE`는 영구 비공개 경로에 둔다. 첫 `verify --cache "$CACHE"`가 캐시를 채운다. 기준 커밋의 제품을 잴 때는 그 커밋의 checkout을 따로 만들어 2단계 capture와 6단계 `run`에 `--build-root BASE`를 주고, runner·corpus는 지금 checkout을 쓴다. 7단계 판정은 `blind`로 만든 묶음을 판정한 뒤 `blind-merge`로 판정 파일을 만든다.
 
-검토 모델을 비교할 때는 같은 고정 입력을 `gpt-6.1-terra`와 `gpt-6-luna`로 번갈아 실행하고 두 relay가 장부 하나를 공유한다. 파일럿의 모델 ID는 ready 파일에서 읽는다.
+검토 모델을 비교할 때는 같은 고정 입력을 `gpt-6.1-terra`와 `gpt-6-luna`로 번갈아 실행하고 두 relay가 장부 하나를 공유한다. Claude 장부는 모델 하나에 묶이므로 Claude 모델끼리나 OpenAI 모델과 비교할 때는 모델마다 장부를 따로 쓰고, 두 장부의 합이 승인된 예산 안에 들게 상한을 나눈다. 파일럿의 모델 ID는 ready 파일에서 읽는다.
 
 ## 예산 relay와 장부
 
-[`scripts/model_budget_relay.py`](../scripts/model_budget_relay.py)는 사람이 승인한 실모델 평가에서 유료 모델 호출 상한을 강제하는 QA 전용 보조 도구다. 제품 런타임·CI 의존성이 아니다. 모델 연결 방식(허용된 OpenCode 우선, 자동 fallback 금지)을 바꾸지 않는다. 제품 쪽 relay 파일 사용은 [모델 검토](REVIEW.md)에 있다. 이 저장소의 시험은 과금 호출을 하지 않는다.
+[`scripts/model_budget_relay.py`](../scripts/model_budget_relay.py)는 사람이 승인한 실모델 평가에서 유료 모델 호출 상한을 강제하는 QA 전용 보조 도구다. 제품 런타임·CI 의존성이 아니다. 고정 upstream은 두 개이고 `--model`이 고른다. `gpt-*` 모델은 OpenAI Responses API, `claude-*` 모델은 Anthropic Messages API다. 아래 보장은 두 upstream에 모두 적용된다. 표준 라이브러리만 쓴다. 공급자 SDK(`anthropic` 패키지 등)를 설치하지 않는 것은 의존성 없는 QA 도구를 유지하고, 프로젝트가 금지하는 조용한 외부 다운로드를 만들지 않으며, SDK의 자동 재시도가 유료 호출을 늘리지 못하게 하려는 것이다([결정 A79](DECISIONS.md)). 모델 연결 방식(허용된 OpenCode 우선, 자동 fallback 금지)을 바꾸지 않는다. 제품 쪽 relay 파일 사용은 [모델 검토](REVIEW.md)에 있다. 이 저장소의 시험은 과금 호출을 하지 않는다.
 
 ### 키 취급
 
-- 상위 API 키는 운영자 셸의 `OPENAI_API_KEY`에만 둔다. relay만 읽고, 시작 시 환경에서 제거한다. 파일·로그·응답·장부·ready file에 쓰지 않는다. 키가 없거나 형식이 틀리면 값을 보이지 않고 종료한다.
+- 상위 API 키는 운영자 셸에만 둔다. OpenAI 모델은 `OPENAI_API_KEY`, Claude 모델은 `ANTHROPIC_API_KEY`(없으면 `CLAUDE_API_KEY`)다. relay만 읽고, 시작 시 환경에서 제거한다(Claude relay는 두 변수를 모두 지운다). 파일·로그·응답·장부·ready file에 쓰지 않는다. 키가 없거나 형식이 틀리면 값을 보이지 않고 종료한다.
 - 키를 출력하지 않는다. `echo`, `env`, `set -x`, 명령줄 인자, 결과 디렉터리, 프롬프트, 커밋 어디에도 키 값을 두지 않는다. 키가 있는지만 확인할 때도 값을 보이지 않는 방법을 쓴다.
-- runner, 가짜 upstream, `--test-upstream` relay는 키를 읽지 않는다. dry run 프로세스는 `env -u OPENAI_API_KEY`로 띄운다. 시험은 실제 키와 프록시 변수를 자식 환경에서 제거한다.
+- runner, 가짜 upstream, `--test-upstream` relay는 키를 읽지 않는다. `--test-upstream` relay는 세 키 변수를 모두 환경에서 지운다. dry run 프로세스는 `env -u OPENAI_API_KEY -u ANTHROPIC_API_KEY -u CLAUDE_API_KEY`로 띄운다. 시험은 실제 키와 프록시 변수를 자식 환경에서 제거한다.
 - OpenCode에는 ready file의 임시 로컬 token만 간다. 상위 오류 메시지(키 일부를 포함할 수 있음)는 버린다.
 
 ### 시작
@@ -507,12 +509,12 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
 python3 scripts/model_budget_relay.py \
   --ready-file "$DIR/ready-$(date +%s).json" \
   --ledger "$LEDGER" \
-  --model gpt-6.2-sol            # --budget-usd 기본 9.99, 소유자 승인 범위에서 최대 25
+  --model gpt-6.2-sol            # 또는 claude-opus-5-5. --budget-usd 기본 9.99, 소유자 승인 범위에서 최대 25
 ```
 
 | 옵션 | 기본 | 제한 |
 |---|---|---|
-| `--model` | — | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` |
+| `--model` | — | OpenAI: `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna`. Anthropic: `claude-opus-5-5`, `claude-sonnet-5-5` |
 | `--budget-usd` | 9.99 | 0 초과 25 이하, 소수 6자리까지. 기존 장부의 상한을 낮출 수만 있다 |
 | `--max-requests` | 200 | 1~1000. 장부 전체 요청 수 상한이며 낮출 수만 있다 |
 | `--max-input-bytes` | 278528 | 1~1,064,960. 요청당 메시지 텍스트 UTF-8 바이트 합. 기본은 제품의 기본 요청 예산(256 KiB)에 OpenCode가 덧붙이는 메시지 몫 16 KiB를 더한 값이고, 상한은 제품 요청 예산의 최대(1 MiB)에 같은 몫을 더한 값이다 |
@@ -520,7 +522,7 @@ python3 scripts/model_budget_relay.py \
 | `--port` | 0(임시) | 항상 127.0.0.1에만 bind |
 | `--forbidden-phrases` | 없음 | 정답 목록. 주면 일치 요청을 막는다. 파일이 없거나 형식이 틀리면 종료 코드 2. 감시용 목록은 `--test-upstream`에서만 받는다 |
 | `--allow-model-echo` | 꺼짐 | 위 정답 차단의 예외 방식. 목록 없이 주면 종료 코드 2 |
-| `--test-upstream` | 없음 | dry run 전용. `http://127.0.0.1:PORT`만 받는다. 키를 읽지 않고 환경에서 지운다. 장부 header에 `upstream: test-loopback`을 남기고 실제 장부와 섞지 않는다 |
+| `--test-upstream` | 없음 | dry run 전용. `http://127.0.0.1:PORT`만 받는다. 모델의 API 형식(OpenAI는 `/v1/responses`, Claude는 `/v1/messages`)으로 말하므로 dry run이 유료 실행과 같은 경로를 지난다. 키를 읽지 않고 환경에서 지운다. 장부 header에 `upstream: test-loopback`(Claude 모델이면 `model`도)을 남기고 실제 장부와 섞지 않는다 |
 
 - 상한은 장부 하나에 걸린다(`HARD_CAP_MICROUSD = 25_000_000`, 모든 relay 프로세스 합계 최대 USD 25). 더 큰 금액을 지정해 재시작해도 기존 장부의 상한과 잔액은 그대로 적용한다. 장부를 잃거나 새 경로를 쓰면 별도 예산이 생기므로, 예산 보장은 같은 장부 파일을 유지하는 운영 절차에 의존한다. 예산 기간마다 영구 경로의 장부 하나를 쓰고(`/tmp` 같은 휘발 경로 금지), 소유자 승인 없이 새 장부를 만들지 않는다.
 - ready file은 반드시 새 경로여야 한다(이미 있으면 종료 코드 2). 0600으로 원자적으로 만들고 내용은 `{"base_url":"http://127.0.0.1:PORT/v1","token":"...","model":"gpt-6.2-sol","pid":N}`이다. SIGTERM/SIGINT 정상 종료 시 삭제한다. SIGKILL 뒤 남은 파일은 무효 token을 담으므로 지운 뒤 새 경로로 다시 시작한다.
@@ -536,16 +538,18 @@ python3 scripts/model_budget_relay.py \
 - 매 실행 임의 bearer token, peer 127.0.0.1, `Host`가 `127.0.0.1:PORT` 또는 `localhost:PORT`여야 한다. `Origin`·CORS preflight 헤더가 있으면 403이고 CORS 헤더를 보내지 않는다.
 - 본문은 `Content-Length` 필수(chunked 거부), 4 MiB 이하, 헤더 합 16 KiB 이하, 읽기 30초. 한 프로세스에서 상위 호출은 동시에 1개이고 나머지는 최대 660초 대기 후 거부한다(`relay_busy`).
 - 클라이언트 오류는 재시도되지 않는 상태 코드(400/401/402/403/404/411/413/415/424)만 쓴다. 408/409/429/5xx를 내지 않아 SDK 자동 재시도가 유료 호출을 늘리지 못하게 한다. 예산·요청 수·정지는 402, 상위 실패는 424.
-- 오류 본문에는 relay 코드, 상위 HTTP 상태, 형식이 안전한 상위 `error.code`/`error.type`만 담는다.
+- 오류 본문에는 relay 코드, 상위 HTTP 상태, 형식이 안전한 상위 `error.code`/`error.type`만 담는다(Messages API는 `error.type`과 `error.details.error_code`). 상위 오류 메시지는 버린다. 상위의 429·5xx도 클라이언트에는 424다.
 
 ### 상위 요청
 
-- OpenCode 쪽은 `/v1/chat/completions`이고, relay→OpenAI 구간만 Responses API를 쓴다.
-- 고정 대상은 `https://api.openai.com/v1/responses`이고 `http.client`로 직접 연결한다. 프록시 환경변수·redirect·재시도를 쓰지 않는다. 대상을 바꾸는 환경변수는 없다. 유일한 예외는 dry run용 `--test-upstream`이고 loopback 주소만 받으며 실제 대상으로 돌아가는 fallback이 없다.
-- payload는 매번 새로 만든다: `model`, `input`(메시지를 순서대로 `{role, content: 문자열}`로 재구성, role `system|developer|user|assistant`), `max_output_tokens`(`--max-output-tokens` 이하, 추론 토큰 포함, 클라이언트 `max_tokens`/`max_completion_tokens`와 최소값), `reasoning: {effort: "low"}`, `service_tier: "default"`, `store: false`. 응답은 하나이며 스트리밍하지 않는다.
+- OpenCode 쪽은 두 upstream 모두 `/v1/chat/completions`이고, relay→공급자 구간만 공급자의 API를 쓴다.
+- 고정 대상은 OpenAI 모델이 `https://api.openai.com/v1/responses`(`Authorization: Bearer`), Claude 모델이 `https://api.anthropic.com/v1/messages`(`x-api-key`, `anthropic-version: 2023-06-01`)이고 `http.client`로 직접 연결한다. 프록시 환경변수·redirect·재시도를 쓰지 않는다. 대상을 바꾸는 환경변수는 없다. 유일한 예외는 dry run용 `--test-upstream`이고 loopback 주소만 받으며 실제 대상으로 돌아가는 fallback이 없다.
+- OpenAI payload는 매번 새로 만든다: `model`, `input`(메시지를 순서대로 `{role, content: 문자열}`로 재구성, role `system|developer|user|assistant`), `max_output_tokens`(`--max-output-tokens` 이하, 추론 토큰 포함, 클라이언트 `max_tokens`/`max_completion_tokens`와 최소값), `reasoning: {effort: "low"}`, `service_tier: "default"`, `store: false`. 응답은 하나이며 스트리밍하지 않는다.
 - 응답에서는 assistant `message` 항목의 `output_text`(없으면 `refusal`)만 읽는다. reasoning 등 다른 출력 항목은 클라이언트에 보내지 않는다. `completed`는 `finish_reason: stop`, `incomplete`는 `max_output_tokens`→`length`, `content_filter`→`content_filter`다. 추론이 상한을 모두 쓰면 빈 content와 `length`로 200을 돌려준다. `failed`·`cancelled` 등은 424이고 예약 전액을 차감한다.
+- Messages payload도 매번 새로 만든다: `model`, `max_tokens`(위 출력 상한과 같은 규칙, thinking 토큰 포함), `system`(system·developer 메시지를 빈 줄로 이은 것), `messages`(나머지를 순서대로, 같은 역할이 이어지면 빈 줄로 합쳐 user·assistant가 번갈아 온다. 공백뿐인 메시지는 API가 거부하므로 뺀다), `output_config: {effort}`. effort는 클라이언트의 `reasoning_effort`(`low`·`medium`·`high`·`xhigh`·`max`, 그 밖의 값은 400)이고 없으면 `low`다. 기본 effort가 모델마다 달라(Opus 5.5 `medium`, Sonnet 5.5 `high`) 항상 보낸다. 제품의 relay 프로필은 effort를 정하지 않으므로 평가 실행은 `low`다. `thinking`은 보내지 않는다(이 모델들에서 adaptive이고 끌 수 없다). `temperature`·`top_p`·`top_k`, 도구·`tool_choice`, `cache_control`, `fallbacks`, assistant prefill은 보내지 않는다. 모델이 조용히 바뀌면 안 되므로 거부는 실패로 드러나야 한다. user로 시작하지 않거나 assistant로 끝나는 대화는 예약 전에 400(`first_message_not_user`, `assistant_prefill_not_supported`)이다. 상위에서 400을 받으면 예약 전액을 차감하기 때문이다.
+- Messages 응답에서는 `text` 블록만 이어 붙이고 `thinking` 등 다른 블록은 버린다. `stop_reason`이 `end_turn`이면 `stop`, `max_tokens`면 `length`다(thinking이 상한을 모두 쓰면 빈 content와 `length`로 200). `refusal`과 그 밖의 완료 사유는 실패(424, 예약 전액)이고 장부 `detail`에 `stop_reason`과 `stop_details.category`만 남긴다. 실패이므로 거부가 세 번 이어지면 장부가 정지한다. 응답 `model`이 요청 모델(또는 그 이름에 `-`로 붙은 snapshot)이 아니면 정지한다.
 - content가 text part 배열이면 줄바꿈으로 합친다. 이미지·오디오·파일 part, `tool` role, `tool_calls`/`function_call`/`tool_call_id`가 있는 메시지는 400으로 거부한다. 메시지는 64개 이하.
-- `tools`, `tool_choice`, `temperature`, cache·retention·tier 지정 등 그 밖의 최상위 키는 버리고 이름만 장부 `dropped_keys`에 남긴다. OpenCode가 도구 정의를 보내도 모델은 도구 없이 텍스트로만 답한다.
+- `tools`, `tool_choice`, `temperature`, cache·retention·tier 지정 등 그 밖의 최상위 키는 버리고 이름만 장부 `dropped_keys`에 남긴다. OpenAI 경로는 `reasoning_effort`도 버린다(effort는 `low` 고정). Claude 경로의 `reserve`에는 보낸 `effort`가 남는다. OpenCode가 도구 정의를 보내도 모델은 도구 없이 텍스트로만 답한다.
 - `stream: true` 요청은 한 번의 비스트리밍 결과로 `chat.completion.chunk` SSE(role → content → finish → `stream_options.include_usage`일 때 usage → `[DONE]`)를 만든다.
 - 상위 전체 제한시간 600초(연결·전송·헤더 대기·본문 읽기 합계, 제품의 기본 호출 제한시간과 같다), 응답 4 MiB.
 - 클라이언트가 요청을 취소하거나 연결을 끊어도 이미 보낸 상위 호출과 그 차감은 멈추지 않는다. 대기열에서 기다리는 동안 연결을 끊은 요청은 예약도 전달도 하지 않는다. SIGTERM 시 진행 중 호출의 정산을 최대 610초 기다린 뒤 종료한다.
@@ -553,15 +557,25 @@ python3 scripts/model_budget_relay.py \
 ### 장부와 차감
 
 - JSONL, 0600, 소유자 본인, symlink 거부. 모든 갱신은 `flock` 배타 잠금(프로세스 간)과 스레드 잠금 아래에서 전체를 다시 읽고 한 줄을 추가한 뒤 `fsync`한다.
-- 기록 종류: `header`(상한·가격 상수), `cap`(상한 하향), `reserve`, `settle`, `halt`, `clear_halt`, `repair`, `forbidden`(정답 목록 SHA-256·항목 수·corpus digest), `blocked`(정답 차단, 차감 0), `refused`(예산·요청 수·정지로 거절, 차감 0). 상태 계산은 `forbidden`·`blocked`·`refused`를 무시한다. 가격 상수가 다른 장부는 거부한다. `reserve`에는 프롬프트의 `Role:` 줄에서 읽은 역할 표지가 붙는다.
+- 기록 종류: `header`(상한·가격 상수, upstream, Claude 모델), `cap`(상한 하향), `reserve`, `settle`, `halt`, `clear_halt`, `repair`, `forbidden`(정답 목록 SHA-256·항목 수·corpus digest), `blocked`(정답 차단, 차감 0), `refused`(예산·요청 수·정지로 거절, 차감 0). 상태 계산은 `forbidden`·`blocked`·`refused`를 무시한다. 가격 상수가 다른 장부는 거부한다. `reserve`에는 프롬프트의 `Role:` 줄에서 읽은 역할 표지가 붙는다.
 - `reserve`는 상위 요청 전에 durable하게 기록한다. 마지막 줄이 줄바꿈 없이 끊겨 있으면 쓰기가 끝나지 않은 것이므로(그 요청은 전송되지 않았다) 잘라내고 `repair`를 남긴다. 중간 줄이 깨졌으면 동작을 거부한다.
-- 금액은 정수 microUSD다. 단가는 공식 standard 단기 컨텍스트 단가 입력 $2, 출력 $10 /1M과 캐시 쓰기 30분 $2.50, 12시간 $5 /1M 중 최악값을 쓴다.
-  - 입력 토큰 상한 = 텍스트 UTF-8 바이트 + 메시지당 16 + 고정 256(BPE 토큰은 최소 1바이트를 덮는다).
-  - 예약 = 2 × (입력 상한 × 5 + 출력 상한 × 10) + 1000.
-  - 정산: 응답의 `usage.input_tokens`·`output_tokens`(추론 포함)가 정수이고 상한 안이며 `service_tier`가 `default`로 확인되면 `input × 5 + output × 10`. 장부에는 `prompt_tokens`=input, `completion_tokens`=output, `cached_tokens`, `reasoning_tokens`로 남긴다.
-  - 그 밖의 모든 경우(usage 없음, tier 미표시, HTTP 오류, redirect, timeout, 전송 오류, 응답 이상, relay 오류)는 예약 전액을 차감한다. 미정산(충돌·SIGKILL·동시 실행 중) 예약도 전액으로 센다.
+- 금액은 정수 microUSD다. 단가(microUSD/token = USD/1M token)는 모델마다 최악값이다.
+
+| 모델 | 입력 | 출력 | 근거 |
+|---|---|---|---|
+| OpenAI 네 모델(공유) | 5 | 10 | standard 단기 컨텍스트 입력 $2, 출력 $10과 캐시 쓰기 30분 $2.50, 12시간 $5 중 최악값 |
+| `claude-opus-5-5` | 4 | 20 | 기본 입력 $4, 출력 $20(thinking 포함) |
+| `claude-sonnet-5-5` | 2 | 10 | 기본 입력 $2, 출력 $10(thinking 포함) |
+
+  - Claude 입력 단가는 기본 입력 단가다. 캐시 쓰기(5분·1시간)는 더 비싸지만 relay가 `cache_control`을 보내지 않으므로 생기지 않는다. 캐시 읽기는 더 싸다. 그래도 응답이 캐시 토큰을 보고하면 입력 토큰으로 같은 단가에 센다. relay가 캐시를 쓰게 바꾸면 이 단가를 다시 정해야 한다.
+  - 입력 토큰 상한 = 텍스트 UTF-8 바이트 + 메시지당 16 + 고정 256(BPE 토큰은 최소 1바이트를 덮는다). 메시지 수는 합치기 전 클라이언트의 수다.
+  - 예약 = 2 × (입력 상한 × 입력 단가 + 출력 상한 × 출력 단가) + 1000.
+  - OpenAI 정산: 응답의 `usage.input_tokens`·`output_tokens`(추론 포함)가 정수이고 상한 안이며 `service_tier`가 `default`로 확인되면 `input × 5 + output × 10`. 장부에는 `prompt_tokens`=input, `completion_tokens`=output, `cached_tokens`, `reasoning_tokens`로 남긴다.
+  - Claude 정산: `prompt_tokens` = `input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens`, `completion_tokens` = `output_tokens`(thinking 포함)가 정수이고 상한 안이면 `prompt × 입력 단가 + completion × 출력 단가`. 장부에는 그 둘과 `cached_tokens`(캐시 읽기), `cache_creation_tokens`(캐시 쓰기)를 남긴다. Messages API에는 tier 표시가 없으므로 tier를 보지 않는다.
+  - 그 밖의 모든 경우(usage 없음, OpenAI의 tier 미표시, HTTP 오류, redirect, timeout, 전송 오류, 응답 이상, 모델 거부와 예상 밖 완료 사유, relay 오류)는 예약 전액을 차감한다. 미정산(충돌·SIGKILL·동시 실행 중) 예약도 전액으로 센다.
+- 장부는 upstream 하나에 묶인다(header `upstream`: 없으면 `openai`, `anthropic`, `test-loopback`). relay는 다른 upstream의 장부를 거부한다. Claude 장부는 header에 `model`과 그 모델의 단가를 적고 다른 모델의 relay를 거부한다. OpenAI 장부의 header는 이전과 같아 OpenAI 네 모델이 한 장부를 공유한다. `--report`는 header의 `model`과 `pricing`을 보이고, runner는 이 단가로 계획한다.
 - 승인: `정산액 합 + 미정산 예약 합 + 새 예약 > 상한`이면 상위 요청 없이 402.
-- 정지(halt): 연속 실패 3회, usage 상한 초과, 응답 모델이 요청 모델(또는 그 날짜 snapshot)과 다름, `service_tier`가 `default`가 아님. 장부에 기록되어 재시작 뒤에도 유지된다.
+- 정지(halt): 연속 실패 3회(모델 거부 포함), usage 상한 초과, 응답 모델이 요청 모델(또는 그 날짜 snapshot)과 다름, OpenAI 응답의 `service_tier`가 `default`가 아님. 장부에 기록되어 재시작 뒤에도 유지된다.
 
 | 보고 필드 | 의미 |
 |---|---|
@@ -571,12 +585,15 @@ python3 scripts/model_budget_relay.py \
 | `usage` | 응답이 보고한 prompt/completion/cached/reasoning 토큰 합 |
 | `standard_rate_estimate_microusd` | 보고된 입력·출력 토큰에 요청 모델의 Standard 요율을 적용한 정보용 추정(캐시 할인 미적용). 청구서가 아니며 승인에 쓰지 않는다 |
 | `settled_by_status`, `halted`, `halt_reasons` | 결과 분포와 정지 상태 |
+| `model`, `pricing` | Claude 장부의 모델(OpenAI 장부는 `null`)과 header의 단가 |
 | `upstream`, `forbidden_lists`, `blocked_answer_leaks`, `blocked_by_role`, `echo_exempted_requests`, `echo_exempted_by_role`, `refused_by_code` | 장부 종류(시험용이면 `test-loopback`), 읽은 정답 목록과 `allow_model_echo`, 차단·예외·거절 수 |
 
 ### relay 한계
 
 - 바이트 기반 토큰 상한은 BPE 토크나이저 가정에 기댄다. 상한을 넘는 usage가 보이면 즉시 정지한다.
 - 정산은 응답의 usage를 신뢰한다. usage가 없거나 형식이 다르면 예약 전액으로 남겨 실제보다 크게 차감한다.
+- Claude 경로는 실제 API 호출 없이 문서의 요청·응답·오류 형식과 loopback 가짜로만 시험했다. 실제 거부 응답의 모양(`stop_details`), 오류 본문, `anthropic-version: 2023-06-01`에서 `output_config`가 받아들여지는지, 응답 `model` 이름, 토큰 수와 바이트 상한의 관계(다른 토크나이저)는 첫 유료 canary에서 확인한다.
+- 거부 응답이 청구되는지는 거부 범주에 따라 다르다. relay는 거부를 예약 전액으로 차감하므로 청구서보다 크게 센다.
 - `fcntl`을 쓰므로 Linux/macOS 전용이다. 같은 장부를 공유하는 프로세스는 같은 파일시스템의 로컬 잠금을 써야 한다(NFS 잠금은 보장하지 않는다).
 
 ## 평가 한계

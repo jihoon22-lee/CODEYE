@@ -14,6 +14,7 @@ import time
 from uuid import uuid4
 
 from eval_harness import Cluster, extract_commit, keep_review_artifacts, tree_digest
+from fake_model_upstream import payload_messages
 
 
 DEV_AGENT_MARKER = "<!-- CODEYE test fixture (TC-97)."
@@ -568,14 +569,14 @@ _NORMALIZE = [
 
 def normalized_requests(dump):
     """The (role, prompt) of every request a fake_model_upstream.py --dump
-    directory holds, with run-specific identities replaced (UUIDs, evidence
+    directory holds (either API shape), with run-specific identities replaced (UUIDs, evidence
     and observation IDs bound to the snapshot digest, digests, the random
     source directory, temporary paths and the date OpenCode's system prompt
     gives)."""
     out = []
     for path in sorted(Path(dump).glob("*.json")):
         payload = json.loads(path.read_bytes())
-        text = "\n".join(str(m.get("content", "")) for m in payload.get("input", []) if isinstance(m, dict))
+        text = "\n".join(m["content"] for m in payload_messages(payload))
         for pattern, repl in _NORMALIZE:
             text = pattern.sub(repl, text)
         role = re.search(r"^Role: ([a-z]+)$", text, re.M)

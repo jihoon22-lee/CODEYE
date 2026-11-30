@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Local-simulation tests for scripts/model_budget_relay.py.
 
-No network and no billable calls: the upstream is a local fake OpenAI server on
-127.0.0.1 reached through the in-process _connection_factory hook, and the real
-HTTPS constructor is replaced by a recorder. A fake API key canary is used; the
-real OPENAI_API_KEY is scrubbed from every child environment.
+No network and no billable calls: the upstream is a local fake OpenAI or
+Anthropic server on 127.0.0.1 reached through the in-process _connection_factory
+hook, and the real HTTPS constructors are replaced by recorders. A fake API key
+canary is used; every real key variable is scrubbed from every child environment.
 
 Run: python3 -m unittest discover -s scripts -p test_model_budget_relay.py -v
 """
@@ -38,12 +38,16 @@ def _no_network(timeout):
 
 
 _ORIGINAL_HTTPS = g.OpenAIUpstream._https  # verified with a recorder, never connected
+_ORIGINAL_ANTHROPIC_HTTPS = g.AnthropicUpstream._https
 g.OpenAIUpstream._https = staticmethod(_no_network)
+g.AnthropicUpstream._https = staticmethod(_no_network)
+CLAUDE = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-5"
 
 
 def child_env(**extra):
     env = {k: v for k, v in os.environ.items()
-           if k != "OPENAI_API_KEY" and not k.lower().endswith("_proxy")}
+           if k not in g.KEY_VARIABLES and not k.lower().endswith("_proxy")}
     env.update(extra)
     return env
 
@@ -657,6 +661,7 @@ HARNESS = (
     "sys.path.insert(0, sys.argv[1]); import model_budget_relay as g\n"
     "def nonet(t): raise RuntimeError('network disabled in test')\n"
     "g.OpenAIUpstream._https = staticmethod(nonet)\n"
+    "g.AnthropicUpstream._https = staticmethod(nonet)\n"
     "port = int(sys.argv[2])\n"
     "sys.exit(g.main(sys.argv[3:], _connection_factory=lambda t: http.client.HTTPConnection("
     "'127.0.0.1', port, timeout=t)))\n")
@@ -1111,6 +1116,438 @@ class TestUpstreamTests(unittest.TestCase):
         self.assertEqual(test.returncode, 0)
         self.assertFalse(os.path.exists(os.path.join(self.dir.name, "c1.json")))
         self.assertEqual(self.fake.calls, [])
+
+
+
+# ---------------------------------------------------------------------------
+# Anthropic Messages upstream
+# ---------------------------------------------------------------------------
+class FakeAnthropic(FakeOpenAI):
+    """Local double of POST /v1/messages (shapes from the Messages API reference)."""
+
+    def respond(self, payload):
+        model = payload.get("model", CLAUDE)
+        ok = {"id": "msg_x", "type": "message", "role": "assistant", "model": model,
+              "content": [{"type": "thinking", "thinking": REASONING_CANARY, "signature": "sig"},
+                          {"type": "text", "text": "hello "}, {"type": "text", "text": "from claude"}],
+              "stop_reason": "end_turn", "stop_sequence": None, "stop_details": None,
+              "usage": {"input_tokens": 30, "output_tokens": 25, "cache_creation_input_tokens": 6,
+                        "cache_read_input_tokens": 4}}
+        mode = self.mode
+        if mode == "ok":
+            return 200, ok, {}
+        if mode == "length":
+            ok.update(stop_reason="max_tokens", content=ok["content"][:1])  # the cap went to thinking
+            return 200, ok, {}
+        if mode == "refusal":
+            ok.update(stop_reason="refusal", content=[{"type": "text", "text": REASONING_CANARY}],
+                      stop_details={"type": "refusal", "category": "cyber", "explanation": REASONING_CANARY})
+            return 200, ok, {}
+        if mode == "refusal_null":
+            ok.update(stop_reason="refusal", content=[], stop_details=None)
+            return 200, ok, {}
+        if mode == "pause":
+            ok["stop_reason"] = "pause_turn"
+            return 200, ok, {}
+        if mode == "no_usage":
+            ok.pop("usage")
+            return 200, ok, {}
+        if mode == "other_model":
+            ok["model"] = "claude-opus-5"
+            return 200, ok, {}
+        if mode == "huge_usage":
+            ok["usage"]["output_tokens"] = 99999
+            return 200, ok, {}
+        if mode == "invalid":
+            return 400, {"type": "error", "error": {"type": "invalid_request_error",
+                                                    "message": "messages.0: " + REASONING_CANARY},
+                         "request_id": "req_x"}, {}
+        if mode == "key_echo":
+            return 401, {"type": "error", "error": {"type": "authentication_error",
+                                                    "message": "invalid x-api-key " + CANARY_KEY}}, {}
+        if mode == "overloaded":
+            return 529, {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}, {}
+        if mode == "spend_cap":
+            return 429, {"type": "error", "error": {"type": "rate_limit_error", "message": "x",
+                                                    "details": {"error_code": "enforced_spend_limit_reached"}}}, {}
+        raise AssertionError(mode)
+
+
+def claude_request(model=CLAUDE, **extra):
+    request = {"model": model, "messages": [{"role": "system", "content": "be brief"},
+                                            {"role": "user", "content": "say hi"}]}
+    request.update(extra)
+    return request
+
+
+class MessagesPayloadTests(unittest.TestCase):
+    def test_payload_is_rebuilt_with_roles_merged_and_effort_set(self):
+        request = claude_request(
+            tools=[{"type": "function", "function": {"name": "x"}}], tool_choice="auto", temperature=0.2,
+            top_p=0.5, top_k=5, thinking={"type": "disabled"}, fallbacks="default",
+            cache_control={"type": "ephemeral"}, max_tokens=99999, stream=True)
+        request["messages"] = [
+            {"role": "system", "content": "be brief"}, {"role": "developer", "content": "Role: verify"},
+            {"role": "user", "content": "1: proof"}, {"role": "user", "content": [{"type": "text", "text": "a"},
+                                                                                 {"type": "text", "text": "b"}]},
+            {"role": "assistant", "content": "earlier"}, {"role": "user", "content": "   "},
+            {"role": "user", "content": "now"}]
+        prepared = g.build_upstream_request(request, CLAUDE, 4096)
+        payload = prepared["payload"]
+        self.assertEqual(set(payload), {"model", "max_tokens", "messages", "output_config", "system"})
+        self.assertEqual(payload["system"], "be brief\n\nRole: verify")
+        self.assertEqual(payload["messages"], [{"role": "user", "content": "1: proof\n\na\nb"},
+                                               {"role": "assistant", "content": "earlier"},
+                                               {"role": "user", "content": "now"}])
+        self.assertEqual(payload["max_tokens"], g.DEFAULT_MAX_OUTPUT_TOKENS)
+        self.assertEqual(payload["output_config"], {"effort": "low"})
+        self.assertEqual(prepared["effort"], "low")
+        self.assertEqual(prepared["texts"], [payload["system"]] + [m["content"] for m in payload["messages"]])
+        # Nothing the client sends reaches the payload as a key; the names are recorded.
+        self.assertEqual(prepared["dropped_keys"], ["cache_control", "fallbacks", "temperature", "thinking",
+                                                    "tool_choice", "tools", "top_k", "top_p"])
+        # The client's message count (before the merge) and the model's rates size the reservation.
+        self.assertEqual(prepared["message_count"], 7)
+        self.assertEqual(prepared["reserved_microusd"],
+                         g.reservation_for(prepared["input_bytes"], 7, g.DEFAULT_MAX_OUTPUT_TOKENS, (4, 20))[1])
+        sonnet = g.build_upstream_request(claude_request(SONNET), SONNET, 4096)
+        self.assertEqual(sonnet["reserved_microusd"],
+                         g.reservation_for(sonnet["input_bytes"], 2, g.DEFAULT_MAX_OUTPUT_TOKENS, (2, 10))[1])
+        self.assertEqual(sonnet["payload"]["output_config"], {"effort": "low"})
+
+    def test_client_effort_is_mapped_and_unknown_values_rejected(self):
+        for effort in g.ANTHROPIC_EFFORTS:
+            prepared = g.build_upstream_request(claude_request(reasoning_effort=effort), CLAUDE, 4096)
+            self.assertEqual(prepared["payload"]["output_config"], {"effort": effort})
+            self.assertNotIn("reasoning_effort", prepared["dropped_keys"])
+        for bad in ("minimal", "none", "LOW", 3, ""):
+            with self.assertRaises(g.RequestRejected, msg=bad) as raised:
+                g.build_upstream_request(claude_request(reasoning_effort=bad), CLAUDE, 4096)
+            self.assertEqual(raised.exception.code, "invalid_reasoning_effort")
+        # The OpenAI payload is unchanged: effort pinned low, the client's field dropped.
+        openai = g.build_upstream_request(chat_request(reasoning_effort="high"), MODEL, 4096)
+        self.assertEqual(openai["payload"]["reasoning"], {"effort": "low"})
+        self.assertIn("reasoning_effort", openai["dropped_keys"])
+        self.assertIsNone(openai["effort"])
+
+    def test_shapes_the_api_rejects_are_refused_before_reserving(self):
+        cases = {
+            "first_message_not_user": [{"role": "system", "content": "x"}],
+            "first_message_not_user ": [{"role": "assistant", "content": "x"}, {"role": "user", "content": "y"}],
+            "first_message_not_user  ": [{"role": "user", "content": " \n"}, {"role": "system", "content": "x"}],
+            "assistant_prefill_not_supported": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "{"}],
+        }
+        for code, messages in cases.items():
+            with self.assertRaises(g.RequestRejected, msg=code) as raised:
+                g.build_upstream_request({"model": CLAUDE, "messages": messages}, CLAUDE, 4096)
+            self.assertEqual((raised.exception.status, raised.exception.code), (400, code.strip()))
+        with self.assertRaises(g.RequestRejected):
+            g.build_upstream_request(claude_request(), SONNET, 4096)  # another model than the relay's
+        with self.assertRaises(g.RequestRejected):
+            g.build_upstream_request({"model": CLAUDE, "messages": [{"role": "tool", "content": "x"}]}, CLAUDE, 4096)
+
+    def test_real_upstream_is_pinned_https_with_messages_headers(self):
+        recorded = {}
+
+        class Response:
+            status = 200
+
+            def __init__(self):
+                self.data = [b'{"ok":true}', b""]
+
+            def read1(self, n):
+                return self.data.pop(0)
+
+        class Recorder:
+            def __init__(self, host, port, timeout=None, context=None):
+                recorded.update(host=host, port=port, context=context)
+                self.sock = None
+
+            def connect(self):
+                pass
+
+            def request(self, method, path, body=None, headers=None):
+                recorded.update(method=method, path=path, headers=headers)
+
+            def getresponse(self):
+                return Response()
+
+            def close(self):
+                pass
+
+        original = g.http.client.HTTPSConnection
+        g.http.client.HTTPSConnection = Recorder
+        try:
+            upstream = g.AnthropicUpstream("sk-ant-unit", _connection_factory=_ORIGINAL_ANTHROPIC_HTTPS)
+            upstream.post(b"{}", time.monotonic() + 5)
+        finally:
+            g.http.client.HTTPSConnection = original
+        self.assertEqual((recorded["host"], recorded["port"]), ("api.anthropic.com", 443))
+        self.assertEqual((recorded["method"], recorded["path"]), ("POST", "/v1/messages"))
+        self.assertIsNotNone(recorded["context"])
+        self.assertEqual(recorded["headers"]["x-api-key"], "sk-ant-unit")
+        self.assertEqual(recorded["headers"]["anthropic-version"], "2023-06-01")
+        self.assertNotIn("Authorization", recorded["headers"])
+
+
+class MessagesGatewayTests(unittest.TestCase):
+    model = CLAUDE
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="relay-claude-")
+        self.fake = FakeAnthropic()
+        self.ledger_path = os.path.join(self.dir.name, "ledger.jsonl")
+        self.ledger = g.Ledger(self.ledger_path, cap_microusd=5_000_000, upstream_kind=g.ANTHROPIC, model=self.model)
+        self.events = []
+        self.gateway = g.Gateway(model=self.model, ledger=self.ledger, token="tok-123",
+                                 upstream=g.AnthropicUpstream(CANARY_KEY, _connection_factory=self.fake.factory),
+                                 log=self.events.append)
+        self.server = g.start_server(self.gateway)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.fake.close()
+        self.ledger.close()
+        self.dir.cleanup()
+
+    def call(self, body):
+        result = http_call(self.gateway.port, "POST", "/v1/chat/completions", body, {"Authorization": "Bearer tok-123"})
+        self.assertNotIn(CANARY_KEY.encode(), result[2])
+        self.assertNotIn(REASONING_CANARY.encode(), result[2])
+        return result
+
+    def assert_private(self):
+        for blob in (Path(self.ledger_path).read_bytes(), json.dumps(self.events).encode()):
+            self.assertNotIn(CANARY_KEY.encode(), blob)
+            self.assertNotIn(REASONING_CANARY.encode(), blob)
+            self.assertNotIn(b"say hi", blob)  # request text never reaches the ledger or the log
+
+    def test_success_drops_thinking_and_charges_usage_at_the_models_rates(self):
+        status, _, body = self.call(claude_request(temperature=1, tools=[{"type": "function"}]))
+        self.assertEqual(status, 200, body)
+        data = json.loads(body)
+        self.assertEqual(data["choices"][0]["message"]["content"], "hello from claude")
+        self.assertEqual(data["choices"][0]["finish_reason"], "stop")
+        self.assertEqual(data["usage"], {"prompt_tokens": 40, "completion_tokens": 25, "total_tokens": 65})
+        call = self.fake.calls[0]
+        self.assertEqual(call["path"], "/v1/messages")
+        self.assertEqual(call["headers"]["x-api-key"], CANARY_KEY)
+        self.assertEqual(call["headers"]["anthropic-version"], "2023-06-01")
+        self.assertNotIn("Authorization", call["headers"])
+        self.assertEqual(set(call["payload"]), {"model", "max_tokens", "messages", "output_config", "system"})
+        report = self.ledger.report()
+        rate_in, rate_out = g.WORST_RATES[self.model]
+        self.assertEqual(report["charged_microusd_total"], 40 * rate_in + 25 * rate_out)
+        self.assertEqual(report["usage"], {"prompt_tokens": 40, "completion_tokens": 25, "cached_tokens": 4,
+                                           "reasoning_tokens": 0})
+        std_in, std_out = g.STANDARD_RATES[self.model]
+        self.assertEqual(report["standard_rate_estimate_microusd"], (40 * std_in + 25 * std_out + 9) // 10)
+        self.assertEqual((report["upstream"], report["model"]), ("anthropic", self.model))
+        self.assertEqual(report["pricing"], g.pricing_for(self.model))
+        settle = [json.loads(line) for line in Path(self.ledger_path).read_text().splitlines()][-1]
+        self.assertEqual(settle["usage"]["cache_creation_tokens"], 6)
+        self.assertEqual(settle["detail"], {"api": "messages", "model": self.model, "stop_reason": "end_turn"})
+        reserve = [json.loads(line) for line in Path(self.ledger_path).read_text().splitlines()][1]
+        self.assertEqual(reserve["effort"], "low")
+        self.assert_private()
+
+    def test_max_tokens_returns_an_empty_length_reply(self):
+        self.fake.mode = "length"
+        status, _, body = self.call(claude_request(stream=True, stream_options={"include_usage": True}))
+        self.assertEqual(status, 200)
+        self.assertIn(b'"finish_reason": "length"', body)
+        self.assertEqual(self.ledger.report()["settled_by_status"], {"ok": 1})
+
+    def test_refusal_and_other_stops_fail_at_the_full_reservation(self):
+        for mode, status_name in (("refusal", "refusal"), ("refusal_null", "refusal"), ("pause", "unexpected_stop")):
+            self.fake.mode = mode
+            before = self.ledger.report()
+            status, _, body = self.call(claude_request())
+            self.assertEqual(status, 424, mode)
+            self.assertEqual(json.loads(body)["error"]["code"], "upstream_" + status_name)
+            after = self.ledger.report()
+            reserved = after["reserved_microusd_total"] - before["reserved_microusd_total"]
+            self.assertEqual(after["charged_microusd_total"] - before["charged_microusd_total"], reserved)
+        records = [json.loads(line) for line in Path(self.ledger_path).read_text().splitlines()]
+        settles = [r for r in records if r["type"] == "settle"]
+        self.assertEqual(settles[0]["detail"]["stop_reason"], "refusal")
+        self.assertEqual(settles[0]["detail"]["stop_category"], "cyber")
+        self.assertNotIn("stop_category", settles[1]["detail"])
+        self.assertEqual(settles[2]["detail"]["stop_reason"], "pause_turn")
+        # Three failures in a row halt the ledger like any other failure.
+        self.assertTrue(self.ledger.report()["halted"])
+        self.assertEqual([r["reason"] for r in records if r["type"] == "halt"], ["consecutive_failures"])
+        self.assert_private()
+
+    def test_api_errors_are_non_retryable_and_redacted(self):
+        for mode, upstream_status, error_type in (("invalid", 400, "invalid_request_error"),
+                                                  ("key_echo", 401, "authentication_error"),
+                                                  ("overloaded", 529, "overloaded_error")):
+            self.fake.mode = mode
+            status, _, body = self.call(claude_request())
+            self.assertEqual(status, 424, mode)
+            error = json.loads(body)["error"]
+            self.assertEqual((error["code"], error["upstream_status"], error["upstream_type"]),
+                             ("upstream_http_error", upstream_status, error_type))
+            self.ledger.clear_halt("test")
+        self.fake.mode = "spend_cap"
+        status, _, body = self.call(claude_request())
+        self.assertEqual(json.loads(body)["error"]["upstream_code"], "enforced_spend_limit_reached")
+        report = self.ledger.report()
+        self.assertEqual(report["settled_by_status"], {"http_error": 4})
+        self.assertEqual(report["charged_microusd_total"], report["reserved_microusd_total"])
+        self.assert_private()
+
+    def test_missing_usage_other_model_and_huge_usage(self):
+        self.fake.mode = "no_usage"
+        status, _, _ = self.call(claude_request())
+        self.assertEqual(status, 200)
+        report = self.ledger.report()
+        self.assertEqual(report["settled_by_status"], {"usage_missing": 1})
+        self.assertEqual(report["charged_microusd_total"], report["reserved_microusd_total"])
+        for mode, halt in (("other_model", "model_mismatch"), ("huge_usage", "usage_out_of_bounds")):
+            self.fake.mode = mode
+            status, _, _ = self.call(claude_request())
+            self.assertEqual(status, 424, mode)
+            self.assertEqual(self.ledger.report()["halt_reasons"][-1], halt)
+            self.ledger.clear_halt("test")
+
+
+class SonnetGatewayTests(MessagesGatewayTests):
+    model = SONNET
+
+    def call(self, body):
+        body = dict(body, model=SONNET)
+        return super().call(body)
+
+
+class LedgerBindingTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="relay-bind-")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def path(self, name):
+        return os.path.join(self.dir.name, name)
+
+    def test_each_ledger_keeps_its_upstream_and_claude_model(self):
+        g.Ledger(self.path("openai"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL).close()
+        g.Ledger(self.path("claude"), cap_microusd=100, upstream_kind=g.ANTHROPIC, model=CLAUDE).close()
+        g.Ledger(self.path("test-openai"), cap_microusd=100, upstream_kind=g.TEST_UPSTREAM_KIND, model=MODEL).close()
+        g.Ledger(self.path("test-claude"), cap_microusd=100, upstream_kind=g.TEST_UPSTREAM_KIND, model=CLAUDE).close()
+        headers = {name: json.loads(Path(self.path(name)).read_text().splitlines()[0])
+                   for name in ("openai", "claude", "test-openai", "test-claude")}
+        # The OpenAI header is the original one; a Claude header names its model and prices.
+        self.assertEqual(set(headers["openai"]), {"type", "v", "created_at", "cap_microusd", "max_requests", "pricing"})
+        self.assertEqual(headers["openai"]["pricing"], g.PRICING)
+        self.assertEqual((headers["claude"]["upstream"], headers["claude"]["model"]), ("anthropic", CLAUDE))
+        self.assertEqual(headers["claude"]["pricing"]["input_worst_microusd_per_token"], 4)
+        self.assertEqual(headers["claude"]["pricing"]["output_microusd_per_token"], 20)
+        self.assertEqual((headers["test-claude"]["upstream"], headers["test-claude"]["model"]), ("test-loopback", CLAUDE))
+        self.assertNotIn("model", headers["test-openai"])
+        allowed = [("openai", g.OPENAI, "gpt-6-luna"), ("claude", g.ANTHROPIC, CLAUDE),
+                   ("test-openai", g.TEST_UPSTREAM_KIND, "gpt-6.1-terra"), ("test-claude", g.TEST_UPSTREAM_KIND, CLAUDE)]
+        refused = [("openai", g.ANTHROPIC, CLAUDE), ("claude", g.OPENAI, MODEL), ("claude", g.ANTHROPIC, SONNET),
+                   ("test-openai", g.TEST_UPSTREAM_KIND, CLAUDE), ("test-claude", g.TEST_UPSTREAM_KIND, MODEL),
+                   ("test-claude", g.TEST_UPSTREAM_KIND, SONNET), ("claude", g.TEST_UPSTREAM_KIND, CLAUDE)]
+        for name, kind, model in allowed:
+            g.Ledger(self.path(name), cap_microusd=100, upstream_kind=kind, model=model).close()
+        for name, kind, model in refused:
+            with self.assertRaises(g.LedgerError, msg=(name, kind, model)):
+                g.Ledger(self.path(name), cap_microusd=100, upstream_kind=kind, model=model)
+        report = g.Ledger(self.path("claude"), create=False)
+        self.assertEqual((report.report()["model"], report.report()["pricing"]), (CLAUDE, g.pricing_for(CLAUDE)))
+        report.close()
+
+    def test_a_header_whose_prices_or_model_differ_is_refused(self):
+        g.Ledger(self.path("claude"), cap_microusd=100, upstream_kind=g.ANTHROPIC, model=SONNET).close()
+        lines = Path(self.path("claude")).read_text().splitlines()
+        for change in ({"pricing": g.PRICING}, {"model": "claude-opus-5"}, {"model": MODEL}):
+            head = dict(json.loads(lines[0]), **change)
+            Path(self.path("claude")).write_text("\n".join([json.dumps(head)] + lines[1:]) + "\n")
+            with self.assertRaises(g.LedgerError, msg=change):
+                g.Ledger(self.path("claude"), create=False)
+
+
+class MessagesProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="relay-claude-proc-")
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        self.fake = FakeAnthropic()
+        self.processes = []
+
+    def tearDown(self):
+        for process in self.processes:
+            if process.poll() is None:
+                process.kill()
+            process.communicate()
+        self.fake.close()
+        self.dir.cleanup()
+
+    def start(self, ready, port, *extra, **keys):
+        process = subprocess.Popen(
+            [sys.executable, "-c", HARNESS, str(SCRIPTS), str(port), "--ready-file", ready, "--ledger", self.ledger,
+             "--model", CLAUDE, *extra], env=child_env(**keys), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.processes.append(process)
+        deadline = time.monotonic() + 20
+        while not os.path.exists(ready):
+            if process.poll() is not None:
+                return process, None
+            self.assertLess(time.monotonic(), deadline, "relay not ready")
+            time.sleep(0.05)
+        return process, json.loads(Path(ready).read_text())
+
+    def stop(self, process):
+        process.send_signal(signal.SIGTERM)
+        out, err = process.communicate(timeout=20)
+        self.assertEqual(process.returncode, 0, err)
+        return out + err
+
+    def post(self, info):
+        port = int(info["base_url"].rsplit(":", 1)[1].split("/")[0])
+        return http_call(port, "POST", "/v1/chat/completions", claude_request(),
+                         {"Authorization": "Bearer " + info["token"]})
+
+    def test_key_from_either_variable_never_persisted(self):
+        for n, keys in enumerate(({"ANTHROPIC_API_KEY": CANARY_KEY, "CLAUDE_API_KEY": "sk-other-" + "y" * 20},
+                                  {"CLAUDE_API_KEY": CANARY_KEY})):
+            ready = os.path.join(self.dir.name, f"ready{n}.json")
+            process, info = self.start(ready, self.fake.port, **keys)
+            status, _, body = self.post(info)
+            self.assertEqual(status, 200, body)
+            logs = self.stop(process)
+            self.assertEqual(self.fake.calls[-1]["headers"]["x-api-key"], CANARY_KEY)
+            for blob in (logs, body, Path(self.ledger).read_bytes()):
+                self.assertNotIn(CANARY_KEY.encode(), blob)
+        missing, _ = self.start(os.path.join(self.dir.name, "none.json"), self.fake.port,
+                                OPENAI_API_KEY=CANARY_KEY)
+        missing.wait(timeout=20)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(b"ANTHROPIC_API_KEY (or CLAUDE_API_KEY)", missing.stderr.read())
+
+    def test_test_upstream_speaks_messages_and_reads_no_key(self):
+        url = f"http://127.0.0.1:{self.fake.port}"
+        ready = os.path.join(self.dir.name, "ready.json")
+        process, info = self.start(ready, 1, "--test-upstream", url, "--budget-usd", "0.5", "--max-output-tokens", "2048",
+                                   ANTHROPIC_API_KEY=CANARY_KEY, CLAUDE_API_KEY=CANARY_KEY, OPENAI_API_KEY=CANARY_KEY)
+        status, _, body = self.post(info)
+        self.assertEqual(status, 200, body)
+        logs = self.stop(process)
+        call = self.fake.calls[0]
+        self.assertEqual((call["path"], call["headers"]["x-api-key"]), ("/v1/messages", g.TEST_UPSTREAM_KEY))
+        self.assertEqual(call["payload"]["output_config"], {"effort": "low"})
+        for blob in (logs, json.dumps(self.fake.calls).encode(), Path(self.ledger).read_bytes()):
+            self.assertNotIn(CANARY_KEY.encode(), blob)
+        head = json.loads(Path(self.ledger).read_text().splitlines()[0])
+        self.assertEqual((head["upstream"], head["model"]), ("test-loopback", CLAUDE))
+        # A real Claude relay never adopts the test ledger.
+        real, _ = self.start(os.path.join(self.dir.name, "ready2.json"), self.fake.port, ANTHROPIC_API_KEY=CANARY_KEY)
+        real.wait(timeout=20)
+        self.assertEqual(real.returncode, 1)
+        self.assertIn(b"test-loopback upstream", real.stderr.read())
 
 
 if __name__ == "__main__":

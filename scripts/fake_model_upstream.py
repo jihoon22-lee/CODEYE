@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dry-run double: a loopback-only fake of the OpenAI Responses endpoint.
+"""Dry-run double: a loopback-only fake of the OpenAI Responses and Anthropic Messages endpoints.
 
 It exists so the evaluation runner, OpenCode and the budget relay can be run end
 to end without a model or a key. It is NOT a model: every reply is a fixed
@@ -8,8 +8,13 @@ from labels, and results produced through it carry no quality information. The
 relay reaches it only through `model_budget_relay.py --test-upstream
 http://127.0.0.1:PORT`.
 
-Replies satisfy the relay's settlement rules (model `<requested>-fake`,
-`service_tier: default`, usage within the request bounds) and the CODEYE review
+`POST /v1/responses` answers in the Responses shape and `POST /v1/messages` in
+the Messages shape (an empty `thinking` block, then the `text` block, stop
+reason `end_turn`); both give the same scripted answer to the same request.
+`--dump` writes each payload as received; `payload_messages` reads the
+messages of either shape. Replies satisfy the relay's settlement rules (model
+`<requested>-fake`, `service_tier: default` on Responses, usage within the
+request bounds) and the CODEYE review
 output contract: `workspace_proof` is copied from the attached identity file and
 only evidence ids present in `<review-input>` are cited. A code or test excerpt
 longer than the citation limit is cited as a line range inside it
@@ -58,7 +63,9 @@ on the repair block, so the repair of an item gets the same fault.
 
 Modes: `normal` (small usage), `expensive` (usage at the relay's bounds, to
 exhaust a small ledger cap quickly), `fail` (HTTP 500, charged in full by the relay),
-`unauthorized` (HTTP 401, which OpenCode does not retry: a fast failing probe).
+`unauthorized` (HTTP 401, which OpenCode does not retry: a fast failing probe). Error
+bodies take the shape of the endpoint asked (`{"type": "error", "error": {...}}` on
+Messages).
 A request with `"stream": true` (OpenCode's OpenAI provider called directly, without
 the relay) gets the same reply as a Responses event stream; its `input` content
 may be a list of `input_text` parts.
@@ -595,7 +602,8 @@ def result_for(role: str, review_input, echo: str | None = None, shape: float = 
 
 def content_text(content) -> str:
     """The text of a message: a string (the relay's rebuilt payload) or the
-    list of input_text parts OpenCode's OpenAI provider sends directly."""
+    list of input_text (or Messages text) parts OpenCode's OpenAI provider
+    sends directly."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -604,10 +612,28 @@ def content_text(content) -> str:
     return ""
 
 
+def payload_messages(payload) -> list[dict]:
+    """[{role, content}] with text content of a Responses payload (`input`)
+    or a Messages payload (`system`, then `messages`). Readers of --dump
+    files use this, so either shape reads the same."""
+    if not isinstance(payload, dict):
+        return []
+    if "messages" in payload and "input" not in payload:
+        out = []
+        if payload.get("system"):
+            out.append({"role": "system", "content": content_text(payload["system"])})
+        source = payload.get("messages")
+    else:
+        out, source = [], payload.get("input")
+    for m in source if isinstance(source, list) else []:
+        if isinstance(m, dict):
+            out.append({"role": m.get("role"), "content": content_text(m.get("content", ""))})
+    return out
+
+
 def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integrity: float = 0.0, leads: bool | str = False) -> tuple[str, str]:
-    """Return (role, assistant text) for a Responses payload."""
-    texts = [content_text(m.get("content", "")) for m in payload.get("input", [])
-             if isinstance(m, dict) and m.get("role") == "user"]
+    """Return (role, assistant text) for a Responses or Messages payload."""
+    texts = [m["content"] for m in payload_messages(payload) if m["role"] == "user"]
     prompt = next((t for t in texts if ROLE.search(t)), "")
     found = ROLE.search(prompt)
     role = found.group(1) if found else "unknown"
@@ -632,7 +658,7 @@ def request_delay(payload: dict, delay: float, jitter: float, seed: int) -> floa
     order."""
     if jitter <= 0:
         return delay
-    texts = [content_text(m.get("content", "")) for m in payload.get("input", []) if isinstance(m, dict)]
+    texts = [m["content"] for m in payload_messages(payload)]
     found = next((m.group(1) for m in map(REVIEW_INPUT.search, texts) if m), None)
     key = found if found is not None else json.dumps(payload, sort_keys=True)
     digest = hashlib.sha256(f"{seed}\x00{key}".encode()).digest()
@@ -656,37 +682,49 @@ class FakeUpstream:
         self.peak = 0
         self.lock = threading.Lock()
 
-    def respond(self, payload: dict) -> tuple[int, dict]:
+    def respond(self, payload: dict, api: str = "responses") -> tuple[int, dict]:
+        """api: "responses" (POST /v1/responses) or "messages" (POST /v1/messages)."""
         with self.lock:
             self.calls += 1
             number = self.calls
             self.in_flight += 1
             self.peak = max(self.peak, self.in_flight)
         try:
-            return self._respond(payload, number)
+            return self._respond(payload, number, api)
         finally:
             with self.lock:
                 self.in_flight -= 1
 
-    def _respond(self, payload: dict, number: int) -> tuple[int, dict]:
+    def _respond(self, payload: dict, number: int, api: str) -> tuple[int, dict]:
         if self.dump is not None:
             (self.dump / f"{number:04d}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1))
         wait = request_delay(payload, self.delay, self.jitter, self.seed)
         if wait > 0:
             time.sleep(wait)
+        messages_api = api == "messages"
         if self.mode == "fail":
+            if messages_api:
+                return 500, {"type": "error", "error": {"type": "api_error", "message": "fake failure"}}
             return 500, {"error": {"message": "fake failure", "type": "server_error", "code": "fake_failure"}}
         if self.mode == "unauthorized":
+            if messages_api:
+                return 401, {"type": "error", "error": {"type": "authentication_error", "message": "fake: invalid x-api-key"}}
             return 401, {"error": {"message": "fake: invalid api key", "type": "invalid_request_error", "code": "invalid_api_key"}}
         role, text = reply_text(payload, self.echo, self.shape, self.integrity, self.leads)
-        messages = payload.get("input", [])
-        input_bytes = sum(len(content_text(m.get("content", "")).encode()) for m in messages if isinstance(m, dict))
-        cap = int(payload.get("max_output_tokens") or 1)
+        input_bytes = sum(len(m["content"].encode()) for m in payload_messages(payload))
+        cap = int(payload.get("max_tokens" if messages_api else "max_output_tokens") or 1)
         if self.mode == "expensive":
             usage_in, usage_out = input_bytes, cap  # the relay's bounds: input bytes and the output cap
         else:
             usage_in, usage_out = max(1, input_bytes // 4), min(cap, max(1, len(text) // 4))
         model = str(payload.get("model", "")) + "-fake"
+        if messages_api:
+            return 200, {"id": f"msg_fake_{number}", "type": "message", "role": "assistant", "model": model,
+                         "content": [{"type": "thinking", "thinking": "", "signature": "fake"},
+                                     {"type": "text", "text": text}],
+                         "stop_reason": "end_turn", "stop_sequence": None, "stop_details": None,
+                         "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
+                                   "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
         return 200, {"id": f"resp_fake_{number}", "object": "response", "status": "completed", "model": model,
                      "service_tier": "default", "incomplete_details": None,
                      "output": [{"type": "message", "id": f"msg_{number}", "role": "assistant", "status": "completed",
@@ -730,7 +768,8 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
             return
 
         def do_POST(self):
-            if self.client_address[0] != "127.0.0.1" or self.path != "/v1/responses":
+            api = {"/v1/responses": "responses", "/v1/messages": "messages"}.get(self.path)
+            if self.client_address[0] != "127.0.0.1" or api is None:
                 self.send_error(404)
                 return
             length = int(self.headers.get("Content-Length") or 0)
@@ -739,7 +778,10 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
             except ValueError:
                 self.send_error(400)
                 return
-            status, body = fake.respond(payload)
+            if api == "messages" and payload.get("stream") is True:
+                self.send_error(400, "the Messages double does not stream")  # the relay never asks for it
+                return
+            status, body = fake.respond(payload, api)
             stream = status == 200 and payload.get("stream") is True
             data = sse_events(body) if stream else json.dumps(body).encode()
             self.send_response(status)

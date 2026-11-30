@@ -83,6 +83,13 @@ func TestRelayProfileUnchanged(t *testing.T) {
 	if !validOpenCode("codeye-gateway/gpt-6.2-sol", p) || validOpenCode("codeye-gateway/gpt-6.1-sol", p) {
 		t.Fatal("relay model rule")
 	}
+	// The relay's Claude models take the same profile; other names are refused.
+	for model, ok := range map[string]bool{"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5": false, "claude": false} {
+		c := &LocalModelRelay{BaseURL: r.BaseURL, Token: r.Token, Model: model}
+		if MeteredModel(model) != ok || validOpenCode("codeye-gateway/"+model, RelayProvider(c)) != ok {
+			t.Fatalf("relay model rule for %s", model)
+		}
+	}
 	want := `{"autoupdate":false,"enabled_providers":["codeye-gateway"],"formatter":false,"lsp":false,"model":"codeye-gateway/gpt-6.2-sol","permission":"deny","plugin":[],"provider":{"codeye-gateway":{"models":{"gpt-6.2-sol":{"id":"gpt-6.2-sol","limit":{"context":294912,"output":16384},"name":"gpt-6.2-sol","tool_call":false}},"name":"CODEYE budgeted QA relay","npm":"@ai-sdk/openai-compatible","options":{"apiKey":"tok-0123456789abcdef0123456789abcdef","baseURL":"http://127.0.0.1:4567/v1","chunkTimeout":600000,"headerTimeout":600000}}},"share":"disabled","small_model":"codeye-gateway/gpt-6.2-sol","snapshot":false,"tools":{"*":false}}`
 	if got := managedOpenCodeEnv("codeye-gateway/gpt-6.2-sol", p, 600*time.Second)["OPENCODE_CONFIG_CONTENT"]; got != want {
 		t.Fatalf("relay profile changed:\n got %s\nwant %s", got, want)
