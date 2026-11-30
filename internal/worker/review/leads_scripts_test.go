@@ -1,6 +1,7 @@
 package review
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -652,20 +653,13 @@ func angleForms() []angleForm {
 		// Each "<" here makes the scan look for the ")" of a <p>(...),
 		// which no later text holds.
 		{name: "markup whose text opens a parenthesis", line: "x = <p>(a</p>;\n", read: true},
-		// A template is one token of the file, its expression read by a
-		// scan of its own, whose tokens the limit counts too.
+		// A template's expression is code of the file, whose tokens the
+		// limit counts too.
 		{name: "markup whose text opens a parenthesis in templates", line: "s = `${[" + strings.Repeat("<p>(a</p>, ", 100) + "]}`;\n", read: true},
 		{name: "a < opening nothing readable", line: "y = <T(z);\n"},
 	}
 }
 
-// The lead scan reads a "<" where an operand starts with a bounded
-// lookahead: a TSX file of about 1 MB repeating one form of "<" (tens of
-// thousands of them) takes well under a second, the scan giving up at its
-// token limit (template expressions' tokens included), while twenty of its
-// lines are read whole (or the scan gives up at the first, for a "<" it
-// cannot read). The race detector slows every reading alike, so the bound
-// is wider there.
 // A string expression the method rules read a name from (leadString): a
 // string, a Python triple-quoted string on one line, a prefixed one (r, u,
 // f without fields; no bytes) and adjacent strings joined within a logical
@@ -734,12 +728,56 @@ func TestLeadStringReadsLiteralForms(t *testing.T) {
 	}
 }
 
+// The calls of one lead share what an import binding led to: a TypeScript
+// anchor citing 200 calls of a function it imports from a module of about
+// 50 KB follows the import once and resolves in about the time of an
+// anchor citing one call.
+func TestScriptLeadFollowsAnImportOnce(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("export function helper(x: number) {\n  return x * 2;\n} // helper end\n\n")
+	for k := 0; b.Len() < 50<<10; k++ {
+		fmt.Fprintf(&b, "// %s\nexport function other%d(x: number) {\n  return helper(x + %d);\n}\n\n", strings.Repeat("shares the work. ", 10), k, k)
+	}
+	var lines []string
+	for k := 0; k < 200; k += 4 {
+		lines = append(lines, fmt.Sprintf("  s += helper(%d) + helper(%d) + helper(%d) + helper(%d);", k, k+1, k+2, k+3))
+	}
+	run := "import { helper } from './share.js';\n\nexport function one(x: number) {\n  return helper(x);\n}\n\nexport function many() {\n  let s = 0;\n" +
+		strings.Join(lines, "\n") + "\n  return s;\n}\n"
+	tree := map[string]string{"app/run.ts": run, "app/share.ts": b.String()}
+	s := leadStage(t, treeJob(t, tree))
+	resolve := func(first, last string) time.Duration {
+		whole := sentLines(t, s, "app/run.ts", 1, strings.Count(run, "\n"))
+		anchor := record.Narrow(whole, s.j.Snapshot.Digest, evidenceLine(t, run, first), evidenceLine(t, run, last))
+		r := s.newLeadResolver([]record.Excerpt{whole})
+		began := time.Now()
+		l, err := r.resolve(record.Lead{ID: "lead_1", Need: record.LeadNeedDefinition, Symbol: "helper", EvidenceID: anchor.ID, Suspicion: "호출한 함수가 오류를 돌려주는지 확인해야 한다."}, anchor)
+		took := time.Since(began)
+		if err != nil || !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != "app/share.ts" || r.followed != 1 {
+			t.Fatalf("lead %+v (%v) after following %d imports, want one", l, err, r.followed)
+		}
+		return took
+	}
+	once := resolve("return helper(x);", "return helper(x);")
+	many := resolve("s += helper(0)", "helper(199)")
+	if many > 4*once+250*time.Millisecond || !raceDetector && many > 2*time.Second {
+		t.Fatalf("200 calls took %v, one call %v", many, once)
+	}
+}
+
 // tokenSource is text from where token t starts.
 func tokenSource(text string, t callToken) string {
 	lines := strings.SplitAfter(text, "\n")
 	return strings.Join(lines[t.line-1:], "")[t.column:]
 }
 
+// The lead scan reads a "<" where an operand starts with a bounded
+// lookahead: a TSX file of about 1 MB repeating one form of "<" (tens of
+// thousands of them) takes well under a second, the scan giving up at its
+// token limit (template expressions' tokens included), while twenty of its
+// lines are read whole (or the scan gives up at the first, for a "<" it
+// cannot read). The race detector slows every reading alike, so the bound
+// is wider there.
 func TestScriptLeadScanOfManyAnglesIsBounded(t *testing.T) {
 	limit := 250 * time.Millisecond
 	if raceDetector {
@@ -752,9 +790,9 @@ func TestScriptLeadScanOfManyAnglesIsBounded(t *testing.T) {
 			}
 			text := strings.Repeat(form.line, (1<<20)/len(form.line))
 			began := time.Now()
-			leadTokens("app/view.tsx", text)
-			if took := time.Since(began); took > limit {
-				t.Fatalf("the scan of %d bytes took %v", len(text), took)
+			tokens := leadTokens("app/view.tsx", text)
+			if took := time.Since(began); took > limit || tokens != nil {
+				t.Fatalf("the scan of %d bytes took %v and read %d tokens, want none (past the token limit)", len(text), took, len(tokens))
 			}
 		})
 	}

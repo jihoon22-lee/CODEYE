@@ -1574,6 +1574,7 @@ func leadPythonModule(files map[string]source.Entry, caller, module string) stri
 // name, else the binding that module passes the name on with (an import it
 // exports, a re-export), through at most four modules.
 func (r *leadResolver) scriptImported(scan *leadScan, caller string, b scriptBinding, python bool) (leadHit, bool, error) {
+	r.followed++
 	seen := map[string]bool{caller: true}
 	module, name := b.module, b.imported
 	for range 4 {

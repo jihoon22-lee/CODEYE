@@ -1,6 +1,8 @@
 package review
 
 import (
+	"go/scanner"
+	"go/token"
 	"maps"
 	"os"
 	"path"
@@ -566,26 +568,97 @@ func FuzzLeadGoJavaReasons(f *testing.F) {
 
 // Full lead resolution of a small tree, its windows included: no input may
 // panic it, and every target lies in its file, bound to its blob, within the
-// window limits, in a file the lead may send (not withheld, not on a
-// secondary path) and outside the excerpts the request sent; a definition
-// target not marked partial is the whole of a declaration the lead's
-// definitions found (a clipped window is always partial). The input names
-// the anchor's tree and symbol and, in sent, lines of a second file the
-// request also sent.
+// window limits, in a file the lead may send and outside the excerpts the
+// request sent. Whether the lead may send a file is checked twice: by the
+// input's own account (not withheld, inside the run's scope, in a
+// pull-request run among the changed files) and by the resolver's (not on a
+// secondary path either). A definition target not marked partial is checked
+// apart from the readers that chose it: its lines cut no bracket pair or
+// string and end on a line of code (leadWindowCut), so a declaration window
+// cut short shows. The input names the anchor's tree and symbol; sent names
+// lines of a second file the request also sent, bounds the run's scope and
+// pull request (newLeadFuzzRun).
 func FuzzLeadResolution(f *testing.F) {
-	for _, x := range leadFixtures() {
-		f.Add(encodeLeadFiles(x.files()), x.symbol, uint16(0))
-		if len(x.files()) > 1 {
-			f.Add(encodeLeadFiles(x.files()), x.symbol, uint16(1<<6|8)) // lines 2 to 10 of the second file
+	for i, x := range leadFixtures() {
+		files := x.files()
+		f.Add(encodeLeadFiles(files), x.symbol, uint16(0), uint16(0))
+		if len(files) > 1 {
+			f.Add(encodeLeadFiles(files), x.symbol, uint16(1<<6|8), uint16(0)) // lines 2 to 10 of the second file
+			// The anchor as the scope, or its directory; a pull request
+			// changing the anchor and the second file, or every other file.
+			f.Add(encodeLeadFiles(files), x.symbol, uint16(0), []uint16{1, 1 | 8, 2 | 1<<8, 2 | 4 | 0x7f<<8}[i%4])
 		}
 	}
-	f.Fuzz(func(t *testing.T, tree, symbol string, sent uint16) {
+	f.Fuzz(func(t *testing.T, tree, symbol string, sent, bounds uint16) {
 		files, ok := decodeLeadFiles(tree)
 		if !ok || leadDefinitionLanguage(files[0].path) == "" || files[0].refused || !record.ValidEvidenceSymbol(symbol) {
 			return
 		}
-		runLeadResolution(t, files, symbol, sent)
+		runLeadResolution(t, files, symbol, sent, bounds)
 	})
+}
+
+// leadFuzzRun is the run of one FuzzLeadResolution input and the input's
+// own account of the files its leads may send: those not withheld, inside
+// scope (nil: the whole project) and, in a pull-request run, in changed.
+type leadFuzzRun struct {
+	s        *roleStage
+	withheld map[string]bool
+	scope    []string
+	changed  map[string]bool
+}
+
+// newLeadFuzzRun reads the bounds of the run over files from bounds: with
+// bit 0 the scope is the anchor (its directory with bit 3) and file k (1 to
+// 4) where bit 3+k is set; with bit 1 the run is a pull request changing the
+// anchor (unless bit 2 is set) and file k (1 to 7) where bit 7+k is set.
+func newLeadFuzzRun(files []leadFile, bounds uint16) (domain.Scope, *domain.PullRequestJob, leadFuzzRun) {
+	run := leadFuzzRun{withheld: map[string]bool{}}
+	for _, f := range files {
+		if f.refused {
+			run.withheld[f.path] = true
+		}
+	}
+	scope := domain.Scope{Kind: "full"}
+	if bounds&1 != 0 {
+		run.scope = []string{files[0].path}
+		if dir := path.Dir(files[0].path); bounds&8 != 0 && dir != "." {
+			run.scope[0] = dir
+		}
+		for k := 1; k < min(len(files), 5); k++ {
+			if bounds>>(3+k)&1 != 0 {
+				run.scope = append(run.scope, files[k].path)
+			}
+		}
+		scope = domain.Scope{Kind: "paths", Paths: run.scope}
+	}
+	var pr *domain.PullRequestJob
+	if bounds&2 != 0 {
+		pr = &domain.PullRequestJob{Changed: []string{}}
+		run.changed = map[string]bool{}
+		for k, f := range files {
+			if k == 0 && bounds&4 == 0 || k > 0 && bounds>>(7+k)&1 != 0 {
+				pr.Changed = append(pr.Changed, f.path)
+				run.changed[f.path] = true
+			}
+		}
+		slices.Sort(pr.Changed)
+	}
+	return scope, pr, run
+}
+
+// refuses is why the input's own account keeps the lead from sending p, ""
+// when it doesn't.
+func (run leadFuzzRun) refuses(p string) string {
+	switch {
+	case run.withheld[p]:
+		return "withheld"
+	case run.scope != nil && !slices.ContainsFunc(run.scope, func(q string) bool { return p == q || strings.HasPrefix(p, q+"/") }):
+		return "outside the scope"
+	case run.changed != nil && !run.changed[p]:
+		return "unchanged"
+	}
+	return ""
 }
 
 // runLeadResolution resolves a definition and a callers lead of symbol
@@ -593,27 +666,25 @@ func FuzzLeadResolution(f *testing.F) {
 // at the whole file), the request having sent the lines around the anchor,
 // and a callers lead anchored at the first definition found, and checks
 // their targets.
-func runLeadResolution(t *testing.T, files []leadFile, symbol string, sent uint16) {
+func runLeadResolution(t *testing.T, files []leadFile, symbol string, sent, bounds uint16) {
 	root := t.TempDir()
-	withheld := map[string]bool{}
 	for _, f := range files {
 		p := filepath.Join(root, filepath.FromSlash(f.path))
 		if os.MkdirAll(filepath.Dir(p), 0o700) != nil || os.WriteFile(p, []byte(f.text), 0o600) != nil {
 			return // a tree no directory holds (a file and a directory of one name)
-		}
-		if f.refused {
-			withheld[f.path] = true
 		}
 	}
 	snapshot, err := source.AcquireLocal(t.Context(), root, ".", t.TempDir(), source.DefaultLimits())
 	if err != nil {
 		return
 	}
+	scope, pr, run := newLeadFuzzRun(files, bounds)
 	s := leadStage(t, analysis.Job{RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: "deep-review", Snapshot: snapshot,
-		Scratch: t.TempDir(), Scope: domain.Scope{Kind: "full"}, AllowModelReview: true})
-	if len(withheld) > 0 {
-		s.screen = secretScreen{state: screenApplied, withheld: withheld}
+		Scratch: t.TempDir(), Scope: scope, PullRequest: pr, AllowModelReview: true})
+	if len(run.withheld) > 0 {
+		s.screen = secretScreen{state: screenApplied, withheld: run.withheld}
 	}
+	run.s = s
 	excerpt := func(p string, start, end int) (record.Excerpt, bool) {
 		e, ok := s.entries()[p]
 		if !ok {
@@ -655,13 +726,13 @@ func runLeadResolution(t *testing.T, files []leadFile, symbol string, sent uint1
 			anchor = record.Narrow(window, s.j.Snapshot.Digest, n, n)
 		}
 		carried := append([]record.Excerpt{window}, extra...)
-		hits := resolveFuzzLead(t, s, record.LeadNeedDefinition, symbol, anchor, carried)
-		resolveFuzzLead(t, s, record.LeadNeedCallers, symbol, anchor, carried)
+		hits := resolveFuzzLead(t, run, record.LeadNeedDefinition, symbol, anchor, carried)
+		resolveFuzzLead(t, run, record.LeadNeedCallers, symbol, anchor, carried)
 		// The callers of the definition found, anchored at its declaration.
 		if len(hits) > 0 {
 			d := hits[0].declaration()
 			if x, ok := excerpt(d.path, d.start, d.end); ok {
-				resolveFuzzLead(t, s, record.LeadNeedCallers, symbol, x, append([]record.Excerpt{x}, extra...))
+				resolveFuzzLead(t, run, record.LeadNeedCallers, symbol, x, append([]record.Excerpt{x}, extra...))
 			}
 		}
 	}
@@ -669,7 +740,8 @@ func runLeadResolution(t *testing.T, files []leadFile, symbol string, sent uint1
 
 // resolveFuzzLead resolves a lead of symbol at anchor, the request having
 // sent carried, checks its targets and returns a definition lead's hits.
-func resolveFuzzLead(t *testing.T, s *roleStage, need, symbol string, anchor record.Excerpt, carried []record.Excerpt) []leadHit {
+func resolveFuzzLead(t *testing.T, run leadFuzzRun, need, symbol string, anchor record.Excerpt, carried []record.Excerpt) []leadHit {
+	s := run.s
 	l := record.Lead{ID: "lead_1", Need: need, Symbol: symbol, EvidenceID: anchor.ID, Suspicion: "호출한 함수가 오류를 돌려주는지 확인해야 한다."}
 	out, err := s.resolveLeads([]record.Lead{l}, map[string]record.Excerpt{anchor.ID: anchor}, carried)
 	if err != nil {
@@ -683,20 +755,24 @@ func resolveFuzzLead(t *testing.T, s *roleStage, need, symbol string, anchor rec
 		}
 	}
 	for _, target := range out[0].Targets {
-		checkLeadTarget(t, s, carried, hits, target)
+		checkLeadTarget(t, run, carried, target)
 	}
 	return hits
 }
 
 // checkLeadTarget fails unless target is a window of its file's blob within
 // the limits, in a file the lead may send, none of whose lines the request
-// sent, and, as a definition target not marked partial, the whole
-// declaration of one of hits.
-func checkLeadTarget(t *testing.T, s *roleStage, carried []record.Excerpt, hits []leadHit, target record.LeadTarget) {
+// sent, and, as a definition target not marked partial, a window that cuts
+// no code.
+func checkLeadTarget(t *testing.T, run leadFuzzRun, carried []record.Excerpt, target record.LeadTarget) {
 	t.Helper()
+	s := run.s
 	e, ok := s.entries()[target.Path]
 	if !ok || target.SHA256 != e.SHA256 || target.ID != record.ExcerptID(s.j.Snapshot.Digest, target.Path, e.SHA256, target.Start, target.End) {
 		t.Fatalf("target %+v not bound to its blob", target)
+	}
+	if why := run.refuses(target.Path); why != "" {
+		t.Fatalf("target %+v in a file the lead may not send (%s)", target, why)
 	}
 	if why := s.newLeadResolver(carried).blocked(target.Path); why != "" {
 		t.Fatalf("target %+v in a file the lead may not send (%s)", target, why)
@@ -711,11 +787,159 @@ func checkLeadTarget(t *testing.T, s *roleStage, carried []record.Excerpt, hits 
 	}) {
 		t.Fatalf("target %+v holds lines the request sent", target)
 	}
-	if target.Origin == "context" && !target.Partial && !slices.ContainsFunc(hits, func(h leadHit) bool {
-		d := h.declaration()
-		return d.path == target.Path && d.start == target.Start && d.end == target.End
-	}) {
-		t.Fatalf("target %+v is not partial but no whole declaration of %+v", target, hits)
+	if target.Origin == "context" && !target.Partial {
+		if why := leadWindowCut(target.Path, strings.Join(lines, "\n"), target.Start, target.End); why != "" {
+			t.Fatalf("target %+v is not partial but %s", target, why)
+		}
+	}
+}
+
+// leadSpan is a token of leadWindowCut: its lines and whether it opens or
+// closes a bracket.
+type leadSpan struct {
+	line, endLine int
+	open, close   bool
+}
+
+// leadSpans tokenizes text, a file at p, for leadWindowCut: Go with the
+// standard scanner, Java with the shared scan, the other lead languages
+// with the lead scan; false when the text cannot be read so.
+func leadSpans(p, text string) ([]leadSpan, bool) {
+	var out []leadSpan
+	if leadDefinitionLanguage(p) == "go" {
+		fset := token.NewFileSet()
+		var sc scanner.Scanner
+		failed := false
+		sc.Init(fset.AddFile(p, -1, len(text)), []byte(text), func(token.Position, string) { failed = true }, 0)
+		for {
+			pos, tok, lit := sc.Scan()
+			if tok == token.EOF || failed {
+				break
+			}
+			if tok == token.SEMICOLON && lit == "\n" {
+				continue // an inserted semicolon: no code of its own
+			}
+			line := fset.Position(pos).Line
+			end := line
+			if tok == token.STRING || tok == token.CHAR {
+				end += strings.Count(lit, "\n")
+			}
+			out = append(out, leadSpan{line: line, endLine: end, open: tok == token.LPAREN || tok == token.LBRACK || tok == token.LBRACE,
+				close: tok == token.RPAREN || tok == token.RBRACK || tok == token.RBRACE})
+		}
+		return out, !failed
+	}
+	var tokens []callToken
+	switch leadDefinitionLanguage(p) {
+	case "java":
+		tokens = lexicalCallTokens(text, false, false, false, callMaxTokens)
+	case "c", "cpp":
+		tokens, _ = leadTokenScan("c", false, text)
+	default:
+		tokens = leadTokens(p, text)
+	}
+	if tokens == nil {
+		return nil, false
+	}
+	for _, tok := range tokens {
+		code := !tok.quoted && !tok.stringLiteral
+		out = append(out, leadSpan{line: tok.line, endLine: tok.endLine, open: code && strings.Contains("([{", tok.text) && len(tok.text) == 1,
+			close: code && strings.Contains(")]}", tok.text) && len(tok.text) == 1})
+	}
+	return out, true
+}
+
+// leadWindowCut is how lines start to end of text, a file at p, cut its
+// code, "" when they don't: a bracket opened in them closes in them; one
+// closed in them opened in them or, on their first line, before it (code a
+// declaration follows); no token crosses their first or last line; and
+// their last line holds a token or, in C and C++, a preprocessor line. The
+// check reads the brackets apart from the lead's own pairing; a text it
+// cannot tokenize, or whose brackets do not pair, passes.
+func leadWindowCut(p, text string, start, end int) string {
+	spans, ok := leadSpans(p, text)
+	if !ok {
+		return ""
+	}
+	partner := make([]int, len(spans))
+	var stack []int
+	for i, sp := range spans {
+		switch {
+		case sp.open:
+			stack = append(stack, i)
+		case sp.close:
+			if len(stack) == 0 {
+				return ""
+			}
+			partner[i], partner[stack[len(stack)-1]] = stack[len(stack)-1], i
+			stack = stack[:len(stack)-1]
+		}
+	}
+	if len(stack) > 0 {
+		return ""
+	}
+	last := false
+	for i, sp := range spans {
+		switch {
+		case sp.line < start && sp.endLine >= start || sp.line <= end && sp.endLine > end:
+			return "a token crosses its first or last line"
+		case sp.line < start || sp.line > end:
+			continue
+		case sp.open && spans[partner[i]].line > end:
+			return "a bracket it opens closes after it"
+		case sp.close && spans[partner[i]].line < start && sp.line != start:
+			return "a bracket it closes opened before it"
+		}
+		last = last || sp.endLine == end
+	}
+	if !last && !nativeDirectiveLine(p, text, end) {
+		return "its last line holds no code"
+	}
+	return ""
+}
+
+// nativeDirectiveLine reports whether line n of text, a file at p, is a C
+// or C++ preprocessor line or a continuation of one.
+func nativeDirectiveLine(p, text string, n int) bool {
+	if lang := leadDefinitionLanguage(p); lang != "c" && lang != "cpp" {
+		return false
+	}
+	lines := strings.Split(text, "\n")
+	for k := n - 1; k >= 0 && k < len(lines); k-- {
+		if strings.HasPrefix(strings.TrimSpace(lines[k]), "#") {
+			return true
+		}
+		if k == 0 || !strings.HasSuffix(strings.TrimRight(lines[k-1], " \t\r"), "\\") {
+			return false
+		}
+	}
+	return false
+}
+
+// FuzzLeadResolution's check of a whole window tells a declaration cut
+// short (the brackets of a call over lines, a raw string, a Python body)
+// from one whole, and reads a C macro line and a closer that ends code
+// before the declaration as whole.
+func TestLeadWindowCutTellsACutDeclaration(t *testing.T) {
+	for _, c := range []struct {
+		path, text string
+		start, end int
+		cut        bool
+	}{
+		{"app/run.ts", "const mk = () => create<A, B>(\n  1,\n  2,\n);\n", 1, 1, true},
+		{"app/run.ts", "const mk = () => create<A, B>(\n  1,\n  2,\n);\n", 1, 4, false},
+		{"app/run.ts", "const mk = () => create<A, B>(\n  1,\n  2,\n);\n\n", 1, 5, true},
+		{"app/run.go", "package app\n\nfunc mk() string {\n\treturn `a\nb`\n}\n", 3, 4, true},
+		{"app/run.go", "package app\n\nfunc mk() string {\n\treturn `a\nb`\n}\n", 3, 6, false},
+		{"app/run.py", "def mk(x):\n    return f(\n        x)\n", 1, 2, true},
+		{"app/run.py", "def mk(x):\n    return f(\n        x)\n", 1, 3, false},
+		{"native/app.c", "#define mk(x) \\\n  ((x) + 1)\nint f(void) { return mk(1); }\n", 1, 2, false},
+		{"native/app.c", "int g(void) { if (1) {\n} int mk(void) {\n  return 1;\n}\n}\n", 2, 4, false},
+		{"native/app.c", "int g(void) {\n  return 1;\n}\n", 2, 3, true},
+	} {
+		if got := leadWindowCut(c.path, c.text, c.start, c.end); (got != "") != c.cut {
+			t.Errorf("%s lines %d-%d of %q: cut %q, want cut %v", c.path, c.start, c.end, c.text, got, c.cut)
+		}
 	}
 }
 

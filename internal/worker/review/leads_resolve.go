@@ -67,6 +67,9 @@ type leadResolver struct {
 	// is how it reads a source's bytes (else worldBytes).
 	world     *leadWorld
 	worldRead func(source.Entry) (string, bool, error)
+	// followed counts the import bindings the resolver followed into their
+	// modules (scriptImported).
+	followed int
 }
 
 func (s *roleStage) newLeadResolver(sent []record.Excerpt) *leadResolver {
