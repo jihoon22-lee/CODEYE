@@ -662,7 +662,7 @@ func jsMemberSites(tokens []callToken, name string) (owners []int, writes bool) 
 			}
 		case tokenIs(tokens, i, "[") && inClass(p) && memberPosition(tokens, i, p) && !jsOtherKey(tokens, i, name) && !jsAmbientMember(tokens, i, p):
 			owners = append(owners, p)
-		case t.name && !t.quoted && t.text == "this" && (tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close, chains) || jsMergedInto(tokens, i)):
+		case t.name && !t.quoted && t.text == "this" && jsThisWritten(tokens, i, chains):
 			writes = writes || !jsClassThis(tokens, i)
 		}
 	}
@@ -923,13 +923,17 @@ func jsPatches(tokens []callToken) bool {
 
 // jsEscapes reports an expression ending at token end (a prototype, a call
 // of getPrototypeOf) whose value goes on: a call's argument, a variable's
-// value, a return, a member of a literal. Its members read (X.prototype.m,
-// a call through it), a comparison or typeof keep it.
+// value, a return, a member of a literal, this of a method called on it
+// (X.prototype.configure(o), X.prototype[k](o)). Its members read
+// (X.prototype.m, X.prototype.m.call(o)), a comparison or typeof keep it.
 func jsEscapes(tokens []callToken, end int) bool {
 	next := end + 1
 	switch {
 	case next >= len(tokens):
 		return false
+	case tokenIs(tokens, next, ".") && tokenName(tokens, next+1) && tokenIs(tokens, next+2, "("),
+		tokenIs(tokens, next, "[") && tokenIs(tokens, tokens[next].close+1, "("):
+		return true
 	case tokenIs(tokens, next, ".") || tokenIs(tokens, next, "[") || tokenIs(tokens, next, "(") || tokenIs(tokens, next, "?"):
 		return false
 	case tokenIs(tokens, next, "=") || tokenIs(tokens, next, "!") && tokenIs(tokens, next+1, "="):
@@ -962,12 +966,13 @@ func jsEscapes(tokens []callToken, end int) bool {
 	return true
 }
 
-// jsMergedInto reports a token at that is the whole first argument of
-// Object.assign, defineProperty or defineProperties, or of Reflect's set or
-// defineProperty.
-func jsMergedInto(tokens []callToken, at int) bool {
-	open := tokens[at].parent
-	if open < 3 || open+1 != at || !tokenIs(tokens, open, "(") || jsFirstArgumentEnd(tokens, open) != at+1 || !tokenIs(tokens, open-2, ".") {
+// jsMergedInto reports tokens from to to that are the whole first argument
+// of Object.assign, defineProperty or defineProperties, or of Reflect's set
+// or defineProperty, but for a TypeScript cast after them (this as any).
+func jsMergedInto(tokens []callToken, from, to int) bool {
+	open := tokens[from].parent
+	if open < 3 || open+1 != from || !tokenIs(tokens, open, "(") || !tokenIs(tokens, open-2, ".") ||
+		jsFirstArgumentEnd(tokens, open) != to+1 && !tokenIs(tokens, to+1, "as") && !tokenIs(tokens, to+1, "satisfies") {
 		return false
 	}
 	switch tokens[open-3].text {
@@ -977,6 +982,53 @@ func jsMergedInto(tokens []callToken, at int) bool {
 		return tokenIs(tokens, open-1, "set") || tokenIs(tokens, open-1, "defineProperty")
 	}
 	return false
+}
+
+// jsThisExpression is the first and last token of the expression around
+// this (token at) that is this seen through TypeScript's non-null
+// assertions, casts and parentheses: this!, (this), (this as T),
+// (this satisfies T), (<T>this), nested.
+func jsThisExpression(tokens []callToken, at int) (from, to int) {
+	from, to = at, at
+	for {
+		for tokenIs(tokens, to+1, "!") && !tokenIs(tokens, to+2, "=") {
+			to++
+		}
+		open := tokens[from].parent
+		if open < 0 || !tokenIs(tokens, open, "(") || tokens[open].close <= to {
+			return from, to
+		}
+		// A call's parentheses hold an argument, not this.
+		if prev := open - 1; tokenIs(tokens, prev, ")") || tokenIs(tokens, prev, "]") ||
+			tokenName(tokens, prev) && !tokens[prev].quoted && !slices.Contains(regexKeywords, tokens[prev].text) {
+			return from, to
+		}
+		switch first := open + 1; {
+		case first == from:
+		case tokenIs(tokens, first, "<") && typeArguments(tokens, first) == from:
+		default:
+			return from, to
+		}
+		if close := tokens[open].close; to+1 != close && !tokenIs(tokens, to+1, "as") && !tokenIs(tokens, to+1, "satisfies") {
+			return from, to
+		}
+		from, to = open, tokens[open].close
+	}
+}
+
+// jsThisComputed reports a write of a computed member of this (token at),
+// seen through casts (jsThisExpression), whose key is no string.
+func jsThisComputed(tokens []callToken, at int, chains *jsChains) bool {
+	_, to := jsThisExpression(tokens, at)
+	return tokenIs(tokens, to+1, "[") && !jsStringKey(tokens, to+1) && jsWritten(tokens, tokens[to+1].close, chains)
+}
+
+// jsThisWritten reports a write of a computed member of this (token at)
+// whose key is no string, or a merge into this (jsMergedInto), this seen
+// through casts (jsThisExpression).
+func jsThisWritten(tokens []callToken, at int, chains *jsChains) bool {
+	from, to := jsThisExpression(tokens, at)
+	return jsThisComputed(tokens, at, chains) || jsMergedInto(tokens, from, to)
 }
 
 // jsClassThis reports this (token at) in a class body's code: past arrow
@@ -1017,14 +1069,15 @@ func jsClassThis(tokens []callToken, at int) bool {
 // jsAssigns reports a call of Object's or Reflect's assign,
 // defineProperty, defineProperties, set or setPrototypeOf on anything but a
 // fresh object (jsFreshArgument), or a write of a computed member of this
-// whose key is no string: in a static member this is the class, so a
-// class's own members may change through either.
+// whose key is no string, this seen through TypeScript's casts
+// (jsThisExpression): in a static member this is the class, so a class's
+// own members may change through either.
 func jsAssigns(tokens []callToken) bool {
 	chains := newJsChains()
 	for i, t := range tokens {
 		switch {
 		case !t.name || t.quoted:
-		case t.text == "this" && tokenIs(tokens, i+1, "[") && !jsStringKey(tokens, i+1) && jsWritten(tokens, tokens[i+1].close, chains):
+		case t.text == "this" && jsThisComputed(tokens, i, chains):
 			return true
 		case tokenIs(tokens, i+1, "(") && tokenIs(tokens, i-1, ".") && (tokenIs(tokens, i-2, "Object") || tokenIs(tokens, i-2, "Reflect")) &&
 			slices.Contains([]string{"assign", "defineProperty", "defineProperties", "set", "setPrototypeOf"}, t.text) && !jsFreshArgument(tokens, i+1):
