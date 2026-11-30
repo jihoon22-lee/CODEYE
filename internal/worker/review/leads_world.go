@@ -73,8 +73,9 @@ type leadWorld struct {
 	methods map[[2]string]methodFile
 	patches map[string]bool
 	// classes caches whether a Python source of the world declares a class
-	// of a name (pythonClass).
-	classes map[string]bool
+	// of a name (pythonClass), metaclasses whether one declares a metaclass
+	// of a name (pythonMetaclass).
+	classes, metaclasses map[string]bool
 }
 
 // worldSet is the sources of one language the world read, in manifest
@@ -109,7 +110,7 @@ func (r *leadResolver) closedWorld() *leadWorld {
 		}
 		r.world = &leadWorld{r: r, read: read, texts: map[string]string{}, opaque: map[string]string{}, untokenized: map[string]bool{},
 			sets: map[string]*worldSet{}, holding: map[[2]string]map[string]bool{}, native: map[[2]string]nativeFile{}, methods: map[[2]string]methodFile{},
-			patches: map[string]bool{}, classes: map[string]bool{}}
+			patches: map[string]bool{}, classes: map[string]bool{}, metaclasses: map[string]bool{}}
 	}
 	return r.world
 }
@@ -459,7 +460,8 @@ func (w *leadWorld) tokens(p string) []callToken {
 
 // patching reports a source of lang that may patch a class (jsPatches,
 // pyPatches, a receiver of a Python setattr the world declares as a class:
-// pythonClass); false ok when it cannot be tokenized.
+// pythonClass, or as an instance of a metaclass: pythonMetaclass); false ok
+// when it cannot be tokenized.
 func (w *leadWorld) patching(lang, p string) (patches, ok bool, err error) {
 	if v, seen := w.patches[p]; seen {
 		return v, true, nil
@@ -469,13 +471,21 @@ func (w *leadWorld) patching(lang, p string) (patches, ok bool, err error) {
 		return false, false, nil
 	}
 	if lang == "python" {
-		var names []string
-		patches, names = pyPatches(tokens)
+		var names, bases []string
+		patches, names, bases = pyPatches(tokens)
 		for _, name := range names {
 			if patches {
 				break
 			}
 			if patches, err = w.pythonClass(name); err != nil {
+				return false, false, err
+			}
+		}
+		for _, base := range bases {
+			if patches {
+				break
+			}
+			if patches, err = w.pythonMetaclass(base); err != nil {
 				return false, false, err
 			}
 		}
@@ -519,6 +529,57 @@ func (w *leadWorld) pythonClass(name string) (bool, error) {
 	}
 	w.classes[name] = class
 	return class, nil
+}
+
+// pythonMetaclass reports a class statement of name in a Python source of
+// the world that is a metaclass (pyMetaclass, its bases outside its file
+// read the same way), or a source holding the name the world cannot read
+// for one: it may be one.
+func (w *leadWorld) pythonMetaclass(name string) (bool, error) {
+	if v, ok := w.metaclasses[name]; ok {
+		return v, nil
+	}
+	// No class derives from itself: a name read again while it is read
+	// adds nothing.
+	w.metaclasses[name] = false
+	found, reason, err := w.holdingName("python", name)
+	if err != nil {
+		return false, err
+	}
+	meta := reason != "" || len(found) > maxWorldFiles
+	outside := func(base string) bool {
+		if err != nil {
+			return true
+		}
+		var m bool
+		m, err = w.pythonMetaclass(base)
+		return m
+	}
+	for _, q := range w.sets["python"].paths {
+		if meta || err != nil {
+			break
+		}
+		if !found[q] {
+			continue
+		}
+		tokens := w.tokens(q)
+		if w.opaqueReason(q) != "" || tokens == nil {
+			meta = true
+			break
+		}
+		blocks := pythonBlocks(tokens)
+		for _, b := range blocks {
+			if b.kind == "class" && tokens[b.name].text == name && pyMetaclass(tokens, blocks, b, outside) {
+				meta = true
+				break
+			}
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	w.metaclasses[name] = meta
+	return meta, nil
 }
 
 // method reads what the world's source p of lang holds for the method name;

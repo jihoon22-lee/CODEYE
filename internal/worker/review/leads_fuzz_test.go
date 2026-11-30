@@ -341,8 +341,8 @@ func checkLeadFileReaders(t testing.TB, f leadFile) {
 		if python {
 			words, blocks = pyPatchWords, pythonBlocks(tokens)
 			patches = func(tokens []callToken) bool {
-				p, names := pyPatches(tokens)
-				return p || len(names) > 0
+				p, names, bases := pyPatches(tokens)
+				return p || len(names) > 0 || len(bases) > 0
 			}
 		} else {
 			jsAssigns(tokens)
