@@ -48,8 +48,9 @@ func typeScriptPath(p string) bool {
 // leadTokens scans the text of file p for a lead's binding. Python uses
 // the shared scan; JavaScript and TypeScript the member scan in slashes mode
 // (a "/" is division after an operand and opens a regular expression
-// literal where an operand starts; template and regular expression literals
-// are opaque tokens), JavaScript and TSX files in jsx mode too (JSX markup
+// literal where an operand starts; regular expression literals are opaque
+// tokens, template literals opaque pieces around their ${...} expressions,
+// which are code), JavaScript and TSX files in jsx mode too (JSX markup
 // is opaque, its {...} expressions code; jsxPath); Rust the Rust scan (raw
 // strings, lifetimes, nested comments).
 // C and C++ text is scanned with comments, strings, character literals and
@@ -82,7 +83,7 @@ func leadTokenScan(lang string, jsx bool, text string) (tokens []callToken, ok b
 	default:
 		return nil, false
 	}
-	tokens, _, ok = lexScan(text, m, callMaxTokens, 0)
+	tokens, ok = lexScan(text, m, callMaxTokens)
 	if !ok {
 		return nil, false
 	}
@@ -100,7 +101,8 @@ func leadLiteralValues(text string, tokens []callToken, python bool) {
 	var starts []int
 	for i := range tokens {
 		t := &tokens[i]
-		if !t.stringLiteral || t.quoted || t.text != "" || t.endLine != t.line {
+		if !t.stringLiteral || t.quoted || t.text != "" || t.endLine != t.line || !python && tokenIs(tokens, i-1, "}") {
+			// After a "}" a template may go on past an expression.
 			continue
 		}
 		if starts == nil {

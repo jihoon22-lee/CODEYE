@@ -76,7 +76,7 @@ func documentationTokens(content string, python bool) []callToken {
 }
 
 func lexicalCallTokens(content string, python, member, rust bool, limit int) []callToken {
-	tokens, _, ok := lexScan(content, lexMode{python: python, member: member, rust: rust}, limit, 0)
+	tokens, ok := lexScan(content, lexMode{python: python, member: member, rust: rust}, limit)
 	if !ok {
 		return nil
 	}
@@ -89,8 +89,9 @@ func lexicalCallTokens(content string, python, member, rust bool, limit int) []c
 // TypeScript (member mode). With slashes a "/" after an operand
 // (slashDivides) is the division operator, and a "/" where an operand
 // starts (slashRegex) opens a regular expression literal, one opaque token
-// like a string; a template literal is one opaque token too, its ${...}
-// expressions read as code to the "}" that ends each. A "/" where neither
+// like a string; a template literal is opaque tokens (templatePiece) around
+// its ${...} expressions, each read as code in its "{" and "}" as a JSX
+// expression container is. A "/" where neither
 // can be told (after "}" or "<") and a "\" outside a literal still abandon
 // the scan. With jsx a "<" where an operand starts opens JSX markup
 // (jsxMarkup), read as opaque tokens, its {...} expressions as code.
@@ -101,13 +102,9 @@ type lexMode struct {
 	count *int
 }
 
-// lexScan reads content in mode m. With nesting above 0 it reads the
-// expression of a template's ${...} (slashes mode): the "}" that closes no
-// bracket ends it, and used counts the bytes read through that "}". The
-// limit bounds the tokens of the whole scan, a template expression's
-// included, so no nesting of templates lets the scan read past it. ok is
-// false when the text cannot be separated safely.
-func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken, used int, ok bool) {
+// lexScan reads content in mode m. The limit bounds the tokens of the
+// scan. ok is false when the text cannot be separated safely.
+func lexScan(content string, m lexMode, limit int) (tokens []callToken, ok bool) {
 	python, member, rust, slashes := m.python, m.member, m.rust, m.slashes
 	if m.count == nil {
 		m.count = new(int)
@@ -116,6 +113,11 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 	var stack []int
 	// jsx holds the JSX element trees being read, the innermost last.
 	var jsx []jsxTree
+	// templates holds the "{" of each template expression being read, the
+	// innermost last; opens marks a template piece ending at "${", piece a
+	// template going on after the "}" of an expression.
+	var templates []int
+	opens, piece := false, false
 	line, column := 1, 0
 	advance := func(chunk string) {
 		line += strings.Count(chunk, "\n")
@@ -127,11 +129,25 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 	}
 	for len(content) > 0 {
 		if *m.count >= limit || len(stack) > callMaxDepth || len(jsx) > callMaxDepth {
-			return nil, 0, false
+			return nil, false
 		}
 		t := callToken{line: line, column: column, depth: len(stack), parent: -1}
 		if len(stack) > 0 {
 			t.parent = stack[len(stack)-1]
+		}
+		if piece {
+			piece = false
+			size, more := templatePiece(content, 0)
+			if size == 0 {
+				return nil, false
+			}
+			t.stringLiteral, opens = true, more
+			advance(content[:size])
+			t.endLine = line
+			tokens = append(tokens, t)
+			*m.count++
+			content = content[size:]
+			continue
 		}
 		if n := len(jsx); n > 0 && jsx[n-1].container < 0 && !jsx[n-1].pending {
 			// Markup: one opaque token up to an expression container or
@@ -139,7 +155,7 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			size, stop := jsxMarkup(content, &jsx[n-1])
 			switch stop {
 			case jsxUnread:
-				return nil, 0, false
+				return nil, false
 			case jsxContainer:
 				jsx[n-1].pending = true
 			case jsxEnd:
@@ -162,7 +178,7 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			content = content[1:]
 			continue
 		case (python && c == '#') || (!python && strings.HasPrefix(content, "//")) ||
-			slashes && nesting == 0 && len(content) == length && strings.HasPrefix(content, "#!"):
+			slashes && len(content) == length && strings.HasPrefix(content, "#!"):
 			// A hashbang line opening a script is a comment too.
 			size = strings.IndexByte(content, '\n')
 			if size < 0 {
@@ -175,7 +191,7 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			if rust {
 				size = rustCommentSize(content)
 				if size == 0 {
-					return nil, 0, false
+					return nil, false
 				}
 				advance(content[:size])
 				content = content[size:]
@@ -183,7 +199,7 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			}
 			end := strings.Index(content[2:], "*/")
 			if end < 0 {
-				return nil, 0, false
+				return nil, false
 			}
 			size = end + 4
 			advance(content[:size])
@@ -191,19 +207,20 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			continue
 		case !python && member && c == '`':
 			if slashes {
-				size, t.stringLiteral = codeTemplateSize(content, m, limit, nesting), true
+				size, opens = templatePiece(content, 1)
+				t.stringLiteral = true
 			} else {
 				size = memberTemplateSize(content)
 			}
 			if size == 0 {
-				return nil, 0, false
+				return nil, false
 			}
 		case rust && rustRawStringPrefix(content) != "":
 			prefix := rustRawStringPrefix(content)
 			end := `"` + prefix[1:len(prefix)-1]
 			at := strings.Index(content[len(prefix):], end)
 			if at < 0 {
-				return nil, 0, false
+				return nil, false
 			}
 			size = len(prefix) + at + len(end)
 			t.stringLiteral = true
@@ -225,14 +242,14 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 				size++
 			}
 			if size >= len(content) {
-				return nil, 0, false
+				return nil, false
 			}
 			raw := content[len(quote):size]
 			if c == '`' && (strings.Contains(raw, "${") || strings.Contains(raw, "\\")) {
-				return nil, 0, false
+				return nil, false
 			}
 			if len(quote) == 1 && c != '`' && strings.Contains(raw, "\n") && !strings.Contains(raw, "\\") {
-				return nil, 0, false
+				return nil, false
 			}
 			if len(quote) == 1 && c != '`' && !strings.ContainsAny(raw, "\\\n") {
 				t.text, t.quoted = raw, true
@@ -243,7 +260,7 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 		case slashes && c == '/' && slashRegex(tokens):
 			size = regexSize(content)
 			if size == 0 {
-				return nil, 0, false
+				return nil, false
 			}
 			t.text, t.stringLiteral = content[:size], true
 		case m.jsx && c == '<' && !slashDivides(tokens) && slashRegex(tokens) && !tokenIs(tokens, len(tokens)-1, ".") &&
@@ -251,12 +268,12 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			// Where an operand starts, "<" opens JSX markup, or nothing the
 			// scan can read.
 			if !jsxOpens(content) {
-				return nil, 0, false
+				return nil, false
 			}
 			jsx = append(jsx, jsxTree{container: -1})
 			continue
 		case !python && !rust && (c == '/' || c == '\\'):
-			return nil, 0, false
+			return nil, false
 		default:
 			first, n := utf8.DecodeRuneInString(content)
 			isName := func(r rune) bool {
@@ -275,27 +292,31 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 			t.text = content[:size]
 			switch c {
 			case '(', '[', '{':
-				if n := len(jsx); c == '{' && n > 0 && jsx[n-1].pending {
+				switch n := len(jsx); {
+				case c == '{' && opens:
+					templates, opens = append(templates, len(tokens)), false
+				case c == '{' && n > 0 && jsx[n-1].pending:
 					jsx[n-1].pending, jsx[n-1].container = false, len(tokens)
 				}
 				stack = append(stack, len(tokens))
 			case ')', ']', '}':
 				matching := "([{"[strings.IndexByte(")]}", c)]
 				if len(stack) == 0 {
-					if nesting > 0 && c == '}' && len(jsx) == 0 {
-						return tokens, length - len(content) + 1, true
-					}
-					return nil, 0, false
+					return nil, false
 				}
 				open := stack[len(stack)-1]
 				if tokens[open].text[0] != matching {
-					return nil, 0, false
+					return nil, false
 				}
 				tokens[open].close = len(tokens)
 				stack = stack[:len(stack)-1]
 				if n := len(jsx); n > 0 && jsx[n-1].container == open {
 					// The container closes: its markup goes on.
 					jsx[n-1].container = -1
+				}
+				if n := len(templates); n > 0 && templates[n-1] == open {
+					// The expression ends: its template goes on.
+					templates, piece = templates[:n-1], true
 				}
 			}
 		}
@@ -305,10 +326,10 @@ func lexScan(content string, m lexMode, limit, nesting int) (tokens []callToken,
 		*m.count++
 		content = content[size:]
 	}
-	if len(stack) != 0 || nesting > 0 || len(jsx) != 0 {
-		return nil, 0, false
+	if len(stack) != 0 || len(jsx) != 0 || piece || opens {
+		return nil, false
 	}
-	return tokens, length, true
+	return tokens, true
 }
 
 // jsxTree is one JSX element tree lexScan reads: the names of its open
@@ -633,8 +654,11 @@ func slashDivides(tokens []callToken) bool {
 			return true
 		}
 		switch t.text {
-		case "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else",
-			"yield", "await", "extends", "export", "import", "default", "if", "while", "for", "with", "as", "satisfies":
+		case "of", "await", "yield":
+			keyword, known := contextualKeyword(tokens, last)
+			return known && !keyword
+		case "return", "typeof", "instanceof", "in", "new", "delete", "void", "throw", "case", "do", "else",
+			"extends", "export", "import", "default", "if", "while", "for", "with", "as", "satisfies":
 			return false
 		}
 		return true
@@ -670,12 +694,85 @@ func slashRegex(tokens []callToken) bool {
 	switch {
 	case t.quoted || t.stringLiteral:
 		return false
+	case t.name && (t.text == "of" || t.text == "await" || t.text == "yield") && !tokenIs(tokens, len(tokens)-2, "."):
+		keyword, known := contextualKeyword(tokens, len(tokens)-1)
+		return known && keyword
 	case t.name:
 		return slices.Contains(regexKeywords, t.text)
 	case t.text == ")":
 		return true
 	}
 	return len(t.text) == 1 && strings.Contains("([{,;:=!?&|^~+-*%>.", t.text)
+}
+
+// contextualKeyword reports whether of, await or yield at token k (no
+// property name) is the keyword, which an expression follows, or a name;
+// known is false where the reader cannot tell, and a "/" after it is not
+// read. of is the keyword in a for head right after its binding (a name, a
+// destructuring pattern, after const, let or var), else a name. await is the
+// keyword in the body of an async function, method or arrow function, yield
+// in a generator's, the innermost function body around it deciding; in
+// another function's body (an async arrow function's expression body there
+// too) and at a module's top level the reader does not tell.
+func contextualKeyword(tokens []callToken, k int) (keyword, known bool) {
+	if tokens[k].text == "of" {
+		p := tokens[k].parent
+		if p < 1 || !tokenIs(tokens, p, "(") || !tokenIs(tokens, p-1, "for") && !(tokenIs(tokens, p-1, "await") && tokenIs(tokens, p-2, "for")) {
+			return false, true
+		}
+		j := p + 1
+		if tokenIs(tokens, j, "const") || tokenIs(tokens, j, "let") || tokenIs(tokens, j, "var") {
+			j++
+		}
+		switch {
+		case j < k && tokens[j].name && !tokens[j].quoted && j+1 == k:
+			return true, true
+		case j < k && (tokenIs(tokens, j, "[") || tokenIs(tokens, j, "{")) && tokens[j].close+1 == k:
+			return true, true
+		}
+		return false, true
+	}
+	for b := tokens[k].parent; b >= 0; b = tokens[b].parent {
+		if !tokenIs(tokens, b, "{") {
+			continue
+		}
+		async, generator := false, false
+		switch {
+		case tokenIs(tokens, b-1, ">") && tokenIs(tokens, b-2, "="):
+			// An arrow function: async (x) => {, async x => {.
+			params := b - 3
+			if tokenIs(tokens, params, ")") {
+				params = tokens[params].parent
+			}
+			async = params > 0 && tokenIs(tokens, params-1, "async")
+		case tokenIs(tokens, b-1, ")"):
+			open := tokens[b-1].parent
+			head := open - 1
+			if head < 0 || slices.Contains([]string{"if", "for", "while", "switch", "catch", "with"}, tokens[head].text) {
+				continue
+			}
+			// [async] [function] [*] [name] ( or [async] [*] name (.
+			if tokens[head].name && tokens[head].text != "function" {
+				head--
+			}
+			if tokenIs(tokens, head, "*") {
+				generator, head = true, head-1
+			}
+			if tokenIs(tokens, head, "function") {
+				head--
+			}
+			async = tokenIs(tokens, head, "async")
+		case functionBrace(tokens, b):
+			return false, false
+		default:
+			continue
+		}
+		if tokens[k].text == "await" && async || tokens[k].text == "yield" && generator {
+			return true, true
+		}
+		return false, false
+	}
+	return false, false
 }
 
 // regexSize is the length of the regular expression literal content opens:
@@ -711,32 +808,25 @@ func regexSize(content string) int {
 	return 0
 }
 
-// codeTemplateSize is the length of the template literal content opens, its
-// ${...} expressions read as code (lexScan, nesting one deeper, their
-// tokens counted against the scan's limit) to the "}" that ends each, so
-// their strings, comments, templates and regular expressions are their own;
-// 0 when the template cannot be read.
-func codeTemplateSize(content string, m lexMode, limit, nesting int) int {
-	if nesting >= callMaxDepth {
-		return 0
-	}
-	for i := 1; i < len(content); i++ {
+// templatePiece is the length of the opaque piece of a template literal
+// content begins, from its opening "`" (from 1) or from the "}" ending one
+// of its expressions (from 0): to its closing "`", or through the "$" of the
+// next "${", opens then reporting the expression. 0 when the text ends
+// first.
+func templatePiece(content string, from int) (size int, opens bool) {
+	for i := from; i < len(content); i++ {
 		switch content[i] {
 		case '\\':
 			i++
 		case '`':
-			return i + 1
+			return i + 1, false
 		case '$':
 			if i+1 < len(content) && content[i+1] == '{' {
-				_, used, ok := lexScan(content[i+2:], m, limit, nesting+1)
-				if !ok {
-					return 0
-				}
-				i += 1 + used
+				return i + 1, true
 			}
 		}
 	}
-	return 0
+	return 0, false
 }
 
 func rustCommentSize(content string) int {

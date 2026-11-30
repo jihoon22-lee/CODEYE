@@ -427,17 +427,18 @@ func importStatement(tokens []callToken, i int) bool {
 
 // methodName reports a class or object member head name(...) {,
 // name<T>(...) { or name(...): T {: not a call and no binding of the name.
-// A call has no body after it, so any such head in braces is a member's,
-// whatever stands before it (a decorator, a modifier); one whose return
-// annotation the reader cannot follow is a member's in a class body, or
-// where a member of an object literal begins.
+// Such a head in the braces of members (memberBrace) is a member's,
+// whatever stands before it (a decorator, a modifier); in a block it is a
+// call and a block after it. One whose return annotation the reader cannot
+// follow is a member's in a class body, or where a member of an object
+// literal begins.
 func methodName(tokens []callToken, i int) bool {
 	open := skipGenerics(tokens, i+1)
 	if !tokenName(tokens, i) || !tokenIs(tokens, open, "(") {
 		return false
 	}
 	p := tokens[i].parent
-	if p < 0 || !tokenIs(tokens, p, "{") || controlKeyword(tokens, i) && !classBody(tokens, p) {
+	if p < 0 || !tokenIs(tokens, p, "{") || controlKeyword(tokens, i) && !classBody(tokens, p) || !memberBrace(tokens, p) {
 		return false
 	}
 	close := tokens[open].close
@@ -457,15 +458,43 @@ func methodName(tokens []callToken, i int) bool {
 // classModifiers are the keywords that may open a class member.
 var classModifiers = []string{"static", "async", "get", "set", "*", "public", "private", "protected", "readonly", "override", "abstract", "declare", "accessor"}
 
+// memberBrace reports a "{" that holds members: a class body, a TypeScript
+// interface body, or an object literal or object type, a "{" where an
+// expression or a type begins (after an operator, "(", "[", ",", ":", a
+// keyword an expression follows, "export default"). A "{" after ")", "=>",
+// "}", ";", another "{" or a statement keyword opens a block.
+func memberBrace(tokens []callToken, open int) bool {
+	if classBody(tokens, open) || headed(tokens, open, "interface") {
+		return true
+	}
+	k := open - 1
+	switch {
+	case k < 0 || tokens[k].quoted || tokens[k].stringLiteral:
+		return false
+	case tokens[k].name:
+		return slices.Contains(regexKeywords, tokens[k].text) && tokens[k].text != "do" && tokens[k].text != "else"
+	case tokenIs(tokens, k, ">"):
+		return !tokenIs(tokens, k-1, "=")
+	}
+	return len(tokens[k].text) == 1 && strings.Contains("=([,:?!&|^~+-*%<.", tokens[k].text)
+}
+
 // classBody reports a "{" that opens a class body: class, an optional name,
 // type parameters, extends and implements clauses, then "{".
 func classBody(tokens []callToken, open int) bool {
+	return headed(tokens, open, "class")
+}
+
+// headed reports a "{" a declaration of keyword (class, interface) opens:
+// the keyword, an optional name, type parameters, extends and implements
+// clauses, then "{".
+func headed(tokens []callToken, open int, keyword string) bool {
 	depth := tokens[open].depth
 	for k := open - 1; k >= 0 && open-k < 200; k-- {
 		t := tokens[k]
 		switch {
 		case t.depth > depth:
-		case tokenIs(tokens, k, "class"):
+		case tokenIs(tokens, k, keyword):
 			return true
 		case t.name && !t.quoted, len(t.text) == 1 && strings.Contains(".,<>(", t.text) && !t.quoted:
 		default:

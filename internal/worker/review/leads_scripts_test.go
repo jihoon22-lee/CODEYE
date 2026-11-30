@@ -181,6 +181,16 @@ func scriptScopingCases() []bindCase {
 	return []bindCase{
 		{name: "same-file function declaration", tree: map[string]string{"app/run.ts": run + tsHelper},
 			path: "app/run.ts", line: "return helper(x)", symbol: "helper", target: "app/run.ts", first: "function helper(", last: "// helper end"},
+		{name: "a call before a block on the next line", tree: map[string]string{"app/run.ts": "export function run(x: number) {\n  helper(x)\n  {\n    log(x);\n  }\n}\n" + tsHelper},
+			path: "app/run.ts", line: "helper(x)", symbol: "helper", target: "app/run.ts", first: "function helper(", last: "// helper end"},
+		{name: "a call before a block on the next line in an arrow function", tree: map[string]string{"app/run.ts": "export const run = (x: number) => {\n  helper(x)\n  {\n    log(x);\n  }\n};\n" + tsHelper},
+			path: "app/run.ts", line: "helper(x)", symbol: "helper", target: "app/run.ts", first: "function helper(", last: "// helper end"},
+		{name: "a call in a template's expression", tree: map[string]string{"app/run.ts": "export function run(x: number) {\n  return `value ${helper(x)} of ${`${x}`}`;\n}\n" + tsHelper},
+			path: "app/run.ts", line: "return `value ${helper(x)}", symbol: "helper", target: "app/run.ts", first: "function helper(", last: "// helper end"},
+		{name: "a parameter of the name in a template's arrow function", tree: map[string]string{"app/run.ts": "export function run(xs: number[]) {\n  return `${xs.map((helper) => helper(1))}`;\n}\n" + tsHelper},
+			path: "app/run.ts", line: "return `${xs.map((helper) => helper(1))}`", symbol: "helper", reason: record.LeadDefinitionMissing},
+		{name: "a method of an object literal is no call", tree: map[string]string{"app/run.ts": "export const o = {\n  helper(x: number) {\n    return x;\n  },\n};\n\nexport function run(x: number) {\n  return helper(x);\n}\n" + tsHelper},
+			path: "app/run.ts", line: "return helper(x)", symbol: "helper", target: "app/run.ts", first: "function helper(", last: "// helper end"},
 		{name: "same-file arrow function", tree: map[string]string{"app/run.ts": run + "\nconst helper = (x: number): number => x * 2;\n"},
 			path: "app/run.ts", line: "return helper(x)", symbol: "helper", target: "app/run.ts", first: "const helper =", last: "const helper ="},
 		{name: "same-file async function expression", tree: map[string]string{"app/run.js": "export async function run(x) {\n  return helper(x);\n}\n\nlet helper = async function (x) {\n  return x * 2;\n}; // helper end\n"},
@@ -401,9 +411,13 @@ type slashCase struct {
 
 // The lead scan reads a "/" after an operand as division and a "/" where an
 // operand starts as a regular expression literal, one opaque token; a
-// template's ${...} expressions are read as code to their "}". Where the two
-// cannot be told apart (after "}" or "<"), at an unterminated literal and at
-// a "\" outside a literal it gives up.
+// template's text is opaque and its ${...} expressions are code (their
+// regular expressions, divisions, templates and names). of, await and
+// yield are keywords an expression follows only where the code says so (a
+// for head after its binding; an async function's, a generator's body), of
+// a name elsewhere. Where the two cannot be told apart (after "}" or "<",
+// after await or yield outside such a body), at an unterminated literal and
+// at a "\" outside a literal it gives up.
 func TestScriptLeadTokensTellRegularExpressionsFromDivision(t *testing.T) {
 	for _, c := range slashCases() {
 		t.Run(c.name, func(t *testing.T) {
@@ -463,7 +477,7 @@ func slashCases() []slashCase {
 		{name: "a declaration spelled in a literal", text: "const re = /function helper\\(x\\)/;\nrun(re);", regexes: []string{`/function helper\(x\)/`},
 			names: []string{"run"}, hidden: []string{"helper"}},
 		{name: "template expressions", text: "msg = `a ${s.replace(/[}`/]/g, '')} b ${`c ${d / 2}`} e ${x /* } */ + y}`;\ndone(msg);",
-			names: []string{"msg", "done"}, hidden: []string{"replace", "d", "x", "y"}},
+			regexes: []string{"/[}`/]/g"}, divisions: 1, names: []string{"msg", "done", "s", "replace", "d", "x", "y"}, hidden: []string{"a", "b", "c", "e"}},
 
 		{name: "division after operands", text: "a = b / c;\nd = f(x) / 2;\ne = arr[0] / n;\ng = (a + b) / 2;\nh = 10 / 3;\ni = 's'.length / 2;", divisions: 6},
 		{name: "division after a template, a non-null assertion and a postfix increment", text: "a = `t` / 2;\nb = x! / 2;\nc = this.count! / total;\nd = i++ / 2;\ne = j-- / 2;",
@@ -475,6 +489,17 @@ func slashCases() []slashCase {
 		{name: "a compound division and a division on the next line", text: "total /= n;\nx = a\n  / b;", divisions: 2},
 		{name: "code between two divisions", text: "x = a / (helper = other) / 2;\ny = a! / (helper = other) / 2;", divisions: 4, names: []string{"helper", "other"}},
 
+		{name: "of as a name", text: "const of = 4;\nx = of / 2 / y;\nfor (of / 2; of < 9; of++) {}", divisions: 3},
+		{name: "of in a for head", text: "for (const x of /a/g.exec(s)) {}\nfor (const of of /b/.exec(s)) {}\nfor ([a, b] of /c/.exec(s)) {}\nfor await (const x of /d/.exec(s)) {}",
+			regexes: []string{"/a/g", "/b/", "/c/", "/d/"}},
+		{name: "await and yield as keywords", text: "async function f(s) {\n  return await /x/.exec(s);\n}\nfunction* g() {\n  yield /y/;\n}\n" +
+			"class A {\n  async m(s) {\n    if (s) {\n      await /z/.test(s);\n    }\n  }\n  *n() {\n    yield /w/;\n  }\n}\nconst h = async (s) => {\n  await /v/.test(s);\n};\nconst k = async s => {\n  await /u/.test(s);\n};",
+			regexes: []string{"/x/", "/y/", "/z/", "/w/", "/v/", "/u/"}},
+		{name: "await outside an async function", text: "function f() {\n  return await / 2 / x;\n}", abandon: true},
+		{name: "yield outside a generator", text: "function f() {\n  return yield / 2 / x;\n}", abandon: true},
+		{name: "await at the top level", text: "const v = await /x/.exec(s);", abandon: true},
+		{name: "await in an async arrow function's expression body in another function", text: "function f() {\n  return async () => await /x/.exec(s);\n}", abandon: true},
+		{name: "await in a function with a return type in an async one", text: "async function f() {\n  function g(): number {\n    return await / 2 / x;\n  }\n}", abandon: true},
 		{name: "a slash after a closing brace", text: "function f() {}\n/x/.test(s);", abandon: true},
 		{name: "JSX closing tags", text: "const v = <p>a</p><b>c</b>;", abandon: true},
 		{name: "an unterminated literal", text: "s.split(/abc\n);", abandon: true},
@@ -673,6 +698,7 @@ func TestLeadStringReadsLiteralForms(t *testing.T) {
 		{"a.js", "x[`a${b}`] = f;\n", "`a", 0, "", "", "", 0},
 		{"a.js", "x[(('helper'))] = f;\n", "(('helper'", 2, "helper", "((", ")]", 1},
 		{"a.js", "x = ['hel', 'per'];\n", "'hel'", 0, "hel", "'hel'", "'hel'", 1},
+		{"a.js", "x = f(`${a}`, `b`);\n", "`, `b`", 0, "", "", "", 0},
 	} {
 		t.Run(c.path+" "+c.text+" "+c.at, func(t *testing.T) {
 			tokens := leadTokens(c.path, c.text)
