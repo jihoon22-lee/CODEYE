@@ -225,7 +225,7 @@ func pythonOccurrences(tokens []callToken, name string, blocks []pyBlock, import
 			o.kind, o.decl = occBinding, tokens[i-1].text
 		case tokenIs(tokens, i+1, "("):
 			o.kind = occCall
-		case pythonBinds(tokens, i, start, blocks):
+		case pythonBinds(tokens, i, st, blocks):
 			o.kind, o.decl = occBinding, "other"
 		}
 		if o.kind == occBinding {
@@ -255,7 +255,8 @@ func pythonOccurrences(tokens []callToken, name string, blocks []pyBlock, import
 // walrus target; a capture in a case pattern. A target inside a tuple or
 // list display ((a, name), [a, name], nested or starred) is a target where
 // one of the displays holding it stands.
-func pythonBinds(tokens []callToken, i, start int, blocks []pyBlock) bool {
+func pythonBinds(tokens []callToken, i int, st *pyStatements, blocks []pyBlock) bool {
+	start := st.start[i]
 	for _, k := range []string{"global", "nonlocal"} {
 		if tokenIs(tokens, i-1, k) {
 			return true
@@ -280,7 +281,7 @@ func pythonBinds(tokens []callToken, i, start int, blocks []pyBlock) bool {
 		return p < 0 || !tokenIs(tokens, p, "(") // a keyword argument names no binding
 	}
 	for g := i; ; {
-		if pythonTarget(tokens, g) {
+		if pythonTarget(tokens, g, st) {
 			return true
 		}
 		// The display holding g as an element: "(" or "[" opening a logical
@@ -302,15 +303,16 @@ func pythonBinds(tokens []callToken, i, start int, blocks []pyBlock) bool {
 // pythonTarget reports token g (a name, or the "(" or "[" of a display) in
 // a target list: after as, del or for, among the names, starred names and
 // displays after a for before its in, or among those of a logical line's
-// top level before an "=" (no ==, <=, >= or !=).
-func pythonTarget(tokens []callToken, g int) bool {
+// top level before an "=" (no ==, <=, >= or !=; st holds the last of each
+// line). A for's target list is read back up to maxTypeList tokens.
+func pythonTarget(tokens []callToken, g int, st *pyStatements) bool {
 	for _, k := range []string{"as", "del", "for"} {
 		if tokenIs(tokens, g-1, k) {
 			return true
 		}
 	}
 walk:
-	for j := g - 1; j >= 0; j-- {
+	for j, steps := g-1, 0; j >= 0 && steps < maxTypeList; j, steps = j-1, steps+1 {
 		switch {
 		case tokenIs(tokens, j, ")") || tokenIs(tokens, j, "]"):
 			// A display before g; its closer stands one level below it.
@@ -332,13 +334,8 @@ walk:
 	if tokens[g].close > g {
 		end = tokens[g].close
 	}
-	for k := end + 1; k < len(tokens) && !statementStart(tokens, k); k++ {
-		if tokens[k].depth == 0 && tokenIs(tokens, k, "=") && !tokenIs(tokens, k+1, "=") && !tokenIs(tokens, k-1, "=") &&
-			!tokenIs(tokens, k-1, "!") && !(tokenIs(tokens, k-1, "<") && !tokenIs(tokens, k-2, "<")) && !(tokenIs(tokens, k-1, ">") && !tokenIs(tokens, k-2, ">")) {
-			return true
-		}
-	}
-	return false
+	k, ok := st.targets[st.start[g]]
+	return ok && k > end
 }
 
 // pythonOperand reports token k as the end of an operand a "(" or "[" after
@@ -643,11 +640,18 @@ func controlKeyword(tokens []callToken, k int) bool {
 	return false
 }
 
+// maxTypeList bounds the tokens genericsStart and skipGenerics read of a
+// type parameter or argument list, and pythonTarget of a for's targets, a
+// bracket group counting as one: past it the "<" opens no list and the
+// names are no for's, so a text of many comparisons or names is not read
+// once per token.
+const maxTypeList = 200
+
 // genericsStart is the "<" opening the type parameter list whose ">" is
 // token close, -1 when none is found.
 func genericsStart(tokens []callToken, close int) int {
 	depth := 0
-	for k := close; k >= 0; k-- {
+	for k, steps := close, 0; k >= 0 && steps < maxTypeList; k, steps = k-1, steps+1 {
 		switch {
 		case tokenIs(tokens, k, ">") && !tokenIs(tokens, k-1, "="):
 			depth++
@@ -1202,7 +1206,7 @@ func skipGenerics(tokens []callToken, k int) int {
 		return k
 	}
 	depth := 0
-	for ; k < len(tokens); k++ {
+	for steps := 0; k < len(tokens) && steps < maxTypeList; k, steps = k+1, steps+1 {
 		switch {
 		case tokenIs(tokens, k, "<"):
 			depth++

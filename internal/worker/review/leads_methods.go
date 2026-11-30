@@ -1476,11 +1476,14 @@ func (st *pyStatements) targetAttribute(tokens []callToken, i int) bool {
 type pyStatements struct {
 	start, chain []int
 	assign, in   map[int]int
-	steps        int
+	// targets holds each line's last "=" of an assignment, augmented
+	// assignment included (pythonTarget).
+	targets map[int]int
+	steps   int
 }
 
 func newPyStatements(tokens []callToken) *pyStatements {
-	st := &pyStatements{start: make([]int, len(tokens)), chain: make([]int, len(tokens)), assign: map[int]int{}, in: map[int]int{}}
+	st := &pyStatements{start: make([]int, len(tokens)), chain: make([]int, len(tokens)), assign: map[int]int{}, in: map[int]int{}, targets: map[int]int{}}
 	at := 0
 	for k, t := range tokens {
 		st.steps++
@@ -1497,6 +1500,10 @@ func newPyStatements(tokens []callToken) *pyStatements {
 		}
 		if tokenIs(tokens, k, "in") && t.depth == tokens[at].depth {
 			st.in[at] = k
+		}
+		if k > 0 && t.depth == 0 && tokenIs(tokens, k, "=") && !tokenIs(tokens, k+1, "=") && !tokenIs(tokens, k-1, "=") && !tokenIs(tokens, k-1, "!") &&
+			!(tokenIs(tokens, k-1, "<") && !tokenIs(tokens, k-2, "<")) && !(tokenIs(tokens, k-1, ">") && !tokenIs(tokens, k-2, ">")) {
+			st.targets[at] = k
 		}
 	}
 	return st

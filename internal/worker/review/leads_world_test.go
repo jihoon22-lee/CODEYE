@@ -339,6 +339,58 @@ func TestLeadWorldReadsHugeStatementsOnce(t *testing.T) {
 	}
 }
 
+// A source of many comparisons and names in one statement costs the lead
+// reader one pass: TypeScript arrays of 1,500 "helper < b" and 1,200
+// "c > (helper)" (each "<" or "(" no longer reads to the statement's end or
+// start looking for a type list) and a Python list naming a function 7,000 times (each name no
+// longer reads to the line's end looking for an "=") resolve a definition
+// lead in time, and a Python method whose closed world holds 199 such
+// tuples. A type list is read up to maxTypeList tokens.
+func TestScriptLeadsReadStatementsOfManyAnglesAndNamesInTime(t *testing.T) {
+	ts := "export function helper(x: number) {\n  return x;\n} // helper end\n\nexport const v = [" + strings.Repeat("helper < b, ", 1500) + "];\nexport const w = [" + strings.Repeat("c > (helper), ", 1200) +
+		"];\n\nexport function run(x: number) {\n  return helper(x);\n}\n"
+	py := "def helper(x):\n    return x  # helper end\n\n\nv = [" + strings.Repeat("helper, ", 7000) + "]\n\n\ndef run(x):\n    return helper(x)\n"
+	s := leadStage(t, treeJob(t, map[string]string{"app/run.ts": ts, "app/run.py": py}))
+	limit := 2 * time.Second
+	if raceDetector {
+		limit = time.Minute
+	}
+	for _, p := range []string{"app/run.ts", "app/run.py"} {
+		if leadTokens(p, map[string]string{"app/run.ts": ts, "app/run.py": py}[p]) == nil {
+			t.Fatalf("%s: no tokens", p)
+		}
+		window, anchor := leadWindow(t, s, p, "return helper(x)", 0)
+		began := time.Now()
+		l := resolveOne(t, s, record.LeadNeedDefinition, "helper", window, anchor)
+		if took := time.Since(began); took > limit {
+			t.Fatalf("%s: the lead took %v", p, took)
+		}
+		if !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != p || l.Targets[0].Start != 1 {
+			t.Fatalf("%s: lead %+v", p, l)
+		}
+	}
+	// A Python method's closed world reads each source's occurrences of the
+	// name: 199 sources naming it 7,000 times in one tuple each.
+	tree := map[string]string{"app/job.py": pyJob}
+	for k := range maxWorldFiles - 1 {
+		tree[fmt.Sprintf("app/names%03d.py", k)] = "v = " + strings.Repeat("helper, ", 7000) + "0\n"
+	}
+	long := leadTokens("app/long.ts", "f<"+strings.Repeat("A, ", maxTypeList)+"B>(x);\n")
+	if open := slices.IndexFunc(long, func(x callToken) bool { return x.text == "<" }); skipGenerics(long, open) != -1 || genericsStart(long, len(long)-5) != -1 {
+		t.Fatalf("a type list past maxTypeList tokens read")
+	}
+	s = leadStage(t, treeJob(t, tree))
+	window, anchor := leadWindow(t, s, "app/job.py", "return self.helper(x)", 0)
+	began := time.Now()
+	l := resolveOne(t, s, record.LeadNeedDefinition, "helper", window, anchor)
+	if took := time.Since(began); took > 5*limit {
+		t.Fatalf("the method lead took %v", took)
+	}
+	if !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != "app/job.py" {
+		t.Fatalf("lead %+v", l)
+	}
+}
+
 // The world's word search finds a name as a whole word only, but wherever
 // a token of it may stand: after a number (0x1A, a token after 0x1), a
 // string's quote, a sign or a non-ASCII byte; not inside a longer name.
