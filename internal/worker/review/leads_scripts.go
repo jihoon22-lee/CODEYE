@@ -1195,9 +1195,32 @@ func jsFunctionDeclaration(tokens []callToken, at int, typeScript bool) (scriptD
 	for tokenIs(tokens, first-1, "async") || tokenIs(tokens, first-1, "default") || tokenIs(tokens, first-1, "export") {
 		first--
 	}
-	d := scriptDeclaration{start: tokens[first].line, end: tokens[last].endLine, open: open}
+	d := scriptDeclaration{start: tokens[first].line, end: tokens[last].endLine, open: open || linesCut(tokens, first, last)}
 	d.boundStart, d.bound = d.start, scriptFirstReturn(tokens, body, d.start, false)
 	return d, true
+}
+
+// linesCut reports a declaration from token first to token last whose
+// lines cut other code: on its first line before it or on its last line
+// after it, a bracket opens that closes past its lines, or a token goes on
+// past them (const mk = () => a, b = (\n  1\n);). Its window is then
+// no whole piece of code.
+func linesCut(tokens []callToken, first, last int) bool {
+	start, end := tokens[first].line, tokens[last].endLine
+	cut := func(k int) bool {
+		return tokens[k].endLine > end || tokens[k].close > k && tokens[tokens[k].close].line > end
+	}
+	for k := first - 1; k >= 0 && tokens[k].line == start; k-- {
+		if cut(k) {
+			return true
+		}
+	}
+	for k := last + 1; k < len(tokens) && tokens[k].line <= end; k++ {
+		if cut(k) {
+			return true
+		}
+	}
+	return false
 }
 
 // skipGenerics skips a TypeScript type parameter list "<...>" at k.
