@@ -1251,3 +1251,202 @@ Two checks named in advance: a dev Python case's `KeyError` -> lead_secret_withh
 Output: counts per category per language, the two checks' verdicts. Only structural statements leave this file for
 an author (no case IDs, symbols or counts), and that transfer is disclosed with the results.
 ```
+
+## 단서 해석 범위 확장(PR #101)의 확인과 Claude 모델 유료 확인
+
+정의 단서의 [해석 범위를 넓힌 변경](REVIEW.md#단서-후속-조사)(PR #101, 마지막 커밋 `cbd81d9`, 병합 `186157b`, 결정 A78)을 실행 전에 적은 규칙으로 확인한 기록이다. 검토 지침과 모델 요청은 바뀌지 않았다. 비용 없는 확인은 가짜 upstream과 시험 relay, 그리고 조정자의 직접 측정이다. 유료 확인은 dev 사례 하나(K2)를 Claude Opus 5.5로 두 번 실행했다. 봉인한 holdout 분할은 쓰지 않았다. OpenCode는 1.19.6이다. 판정은 조정자와 조정자가 맡긴 모델 에이전트가 했고 사람의 판정이 아니다. dev 사례 하나의 실행이므로 품질에 대한 주장은 없다.
+
+### 실행 전에 적은 기준과 두 번의 덧붙임
+
+| 시점 | 문서 | sha256 |
+|---|---|---|
+| 2026-11-27, 작성 지시와 첫 확인 전 | 규칙. 비용 없는 확인(CI, 회귀 집합 dry run 셋, 요청 dump가 main과 같은지, 실제 트리 열 사례에서 분류가 S·X에 둔 단서 넷이 그 정의에 묶이는지), 지침이 바뀌지 않으면 회귀 유료 실행 없음, canary 두 사례(K2 다음 K1)의 설정과 통과 조건, 두 사례 모두에서 찾은 단서가 새 줄을 더한 후속 조사가 실행될 때만 봉인 측정을 권한다는 결정 규칙 | `551abc17669cd6b16ff16bae4af77c8908001a35690248695ae0c58c66138172` |
+| 2026-11-30, 첫 유료 호출 전 | 첫 덧붙임. 모델을 Claude Opus 5.5로, 예산을 소유자가 따로 준 50달러로 바꾼다. 장부는 사례마다 하나, 실행기 승인 관문의 여유율을 낮춘 것과 그 근거 | `a4fd6157f3cc840801f4acfef64fd279f8dc02c2b2db810a50a997bd8bd9da5c` |
+| 2026-11-30, 고친 빌드의 첫 호출 전 | 둘째 덧붙임. 첫 실행이 실패한 원인(코드 펜스로 감싼 답)을 고친 빌드에서 K2를 다시 실행한다. 이 뒤로는 소유자의 새 결정 없이 다시 실행하지 않는다 | `91ae78dbc64412eaaf45854229e95987c547bc5ccef7a114464d3ae94ef91b4b` |
+
+원문은 [아래](#단서-해석-범위-확인의-기준-문서-전문)에 있다. 규칙에는 틀린 문장이 둘 있다.
+
+- 맥락 문단이 TypeScript의 `.js` 지정자를 공백으로 적었다. 그 지정자는 전에도 이었다([앞 기록의 정정](#가짜-단서의-분류9677e65의-53개)).
+- 호출 상한 99와 모델을 정하면서 평가 실행기의 승인 관문을 확인하지 않았다. 관문은 상한의 호출이 모두 가장 큰 요청으로 나간다고 보고 장부 잔액과 비교한다. OpenAI 장부(상한 20.08달러)에서는 62.45달러로 계산되어 실행을 거부했고 호출은 하나도 나가지 않았다.
+
+### 비용 없는 확인(`cbd81d9`)
+
+- CI의 다섯 검사가 통과했다. `prompts/review`는 main과 같아 규칙대로 회귀 유료 실행은 하지 않았다.
+- 회귀 집합 24사례의 dry run 셋(보통, `--leads project`, `--shape-errors 0.5`)이 모두 통과했다. 요청 dump는 보통 실행 69개와 단서 실행 71개가 main(`d34c03a`)과 같았다. 보통 실행의 비교는 조정자가 사본으로 다시 해 같은 결과를 얻었다.
+- 실제 트리 열 사례(dev 5, spent 5, 가짜 `--leads project`, 상한 99)는 모두 `completed`였다. 가짜 단서 53개 중 찾은 것은 4개이고, 분류가 S·X에 둔 넷(Go 하나, TypeScript 셋)이 분류가 찾아 둔 정의의 줄 범위에 그대로 묶였다. 다른 선언에 묶인 단서는 없었다. 나머지는 `lead_definition_not_found` 43, `lead_symbol_not_at_anchor` 3, `lead_already_in_request` 1, `lead_secret_withheld` 1, `lead_secondary_path` 1이다.
+- 가짜 upstream은 수신 값이 있는 호출(`this.m()`)을 마지막 순위로 고르므로, 이 확인은 새 메서드 규칙을 거의 실행하지 않는다. 아래 측정이 그 부분을 본다.
+
+### 조정자의 실제 트리 측정
+
+규칙에 없는 확인이다. 저장소에 넣지 않은 시험 하나로, dev·spent 사례 여섯의 변경 전 트리에서 호출 자리마다 정의 단서를 하나씩 풀게 했다. JS·Python 트리 다섯은 `this.`·`self.`·대문자 이름 수신 호출 약 750곳, C 트리 하나는 `.c` 파일 76개의 호출 4,370곳이다. 묶인 대상은 스크립트로 확인했다(대상 범위가 그 메서드의 머리를 담고 호출과 같은 클래스에 있는지, C는 대상이 부른 이름을 담는지).
+
+| 트리 | 처음(`e167d8d`) | 마지막(`cbd81d9`) | 묶이지 않은 이유 |
+|---|---|---|---|
+| JS 하나(K2) | 자기 클래스 호출 201곳 중 93 | 140 | 예제·시험의 재정의 41, 상속·필드 20 |
+| JS 둘 | 14곳 중 12, 25곳 중 16 | 같음 | 상속, 필드 |
+| Python 하나 | `self` 호출 64곳 중 26, static 3 | 같음 | 상속, 여러 클래스의 같은 이름 메서드 |
+| Python 다른 하나 | 162곳 중 0 | 0 | 객체의 `__class__`를 바꾸는 줄 하나. 그 줄이 없으면 111 |
+| C 하나(K1) | 헤더를 거친 다른 파일 정의 0 | 한 파일에서 75, 다른 파일에서 55 | C 라이브러리 함수, 매크로 |
+
+- 잘못 묶인 대상은 없었다. 단서 하나의 해석은 C에서 중앙값 38 ms, 최대 105 ms였다.
+- 이 측정에서 거부의 원인 넷을 찾았다. 자기 클래스를 다시 선언하는 TypeScript 선언 파일(`.d.ts`), 파일에 `__import__`나 `__dict__`가 있으면 메서드 호출까지 막던 Python 파일 수준 확인, 반환 형식 자리의 함수형 매크로(`API(int) f(...)`), 인스턴스로 보이는 수신 값에 이름을 계산해 쓰는 `setattr`다. 넷 모두 구조로만 작성자에게 알렸고 변경에 들어갔다.
+
+### 유료 확인(Claude Opus 5.5, K2)
+
+OpenAI 장부로는 위 관문 때문에 시작하지 못했다. 조정자가 이 사실과 K2의 최악 추정을 소유자에게 알렸고, 소유자는 Claude API 키와 별도 예산 50달러를 주었다. 예산 relay에 Anthropic upstream을 더하고(PR #102, `3b86057`), 첫 덧붙임을 적은 뒤 실행했다. 모델은 `claude-opus-5-5`, effort는 relay가 OpenAI 경로에 고정하는 `low`, 대체 모델은 없다. 그 밖의 설정은 규칙과 같다(변경 전 변형, 호출 상한 99, 기본 요청·출력 예산, 같은 빌드의 `tools.json`, `dependency-fetch`).
+
+| 실행 | 빌드 | 상태 | 호출 | 거부된 답 | 실패한 검토 task | 단서를 받은 조사 | 남긴 단서 | 후속 조사 | 차감 |
+|---|---|---|---|---|---|---|---|---|---|
+| 첫 실행 | `3b86057` | `completed`, AI 검토 `performed` | 18 | 9(`output_not_json` 8, `contract_comparison_invalid` 1) | 3(계약 후속 검토, slot 조사 둘) | 3(나머지 둘은 실패) | 0 | 0 | 5.07달러 |
+| 다시 실행 | `d9bd037` | `completed`, AI 검토 `performed` | 14 | 3(`observation_ids_invalid` 1은 복구, `contract_comparison_invalid` 2) | 1(계약 후속 검토) | 5 | 0 | 0 | 3.63달러 |
+
+- 두 실행 모두 relay 거절·차단은 없었다. 토큰은 첫 실행이 입력 1,157,903·출력 21,774, 다시 실행이 입력 820,474·출력 17,572다.
+- 첫 실행의 `output_not_json`은 제품 결함이었다. 이 모델은 JSON 답을 코드 펜스로 감싸 보내는 일이 있고, 제품은 답 전체를 JSON으로 읽었다. 조정자가 dry run dump의 조사 요청 하나를 relay로 다시 보내(0.45달러, 같은 장부) 펜스 안에 온전한 답이 오는 것을 확인했다. 답 전체가 펜스 하나일 때 안을 읽도록 고쳤다(PR #103, `d9bd037`, A80). 다시 실행에서 조사 다섯은 모두 첫 호출에 수락됐다.
+- 다시 실행에서도 계약 후속 검토는 비교 형식이 두 번 거부되어 실패했다. 규칙의 통과 조건(실패한 검토 task 0)을 채우지 못한다.
+- 단서를 받은 조사 다섯이 후보 셋을 냈고 단서는 하나도 남기지 않았다. 후속 조사 task 97개 중 5개는 `no_leads`, 92개는 `no_review_scope`다. 게시된 발견은 62개(조치 대상 4, 도구 진단 등 58)다.
+
+### 결정
+
+- 규칙의 §4로 HOLD다. K2에서 단서가 하나도 나오지 않았으므로 후속 조사는 실행되지 않았다. 통과 조건도 채우지 못해 K1은 실행하지 않았다. 이 빌드로 봉인 측정을 요청하지 않는다.
+- 해석기는 실제 트리에서 틀리게 묶지 않고 전보다 많이 묶는다. 그러나 이 모델은 이 사례에서 단서 경로를 쓰지 않았다. 단서가 나오는지는 해석기가 아니라 조사가 정한다. gpt-6.2-sol에서는 이 빌드의 유료 확인을 하지 못했다.
+- 결함 발견의 개선은 측정하지 않았다.
+
+### 비용
+
+| 장부(상한) | 내용 | 차감 | 요청 |
+|---|---|---|---|
+| Claude 첫째(25달러) | 확인 요청 하나, K2 첫 실행 18, 진단 요청 하나 | 5.52달러 | 20 |
+| Claude 둘째(25달러) | K2 다시 실행 | 3.63달러 | 14 |
+
+Claude 예산 50달러 중 9.15달러를 썼고 거절·차단 요청은 없다. Claude 장부의 차감 요율은 모델의 기본 요율(입력 4·출력 20달러/백만 토큰)이다. OpenAI 장부는 이번에 차감이 없다. 그쪽 누적은 59.62달러 그대로이고 예산은 앞 기록 뒤에 소유자가 10달러를 더해 80달러다. 공급자 청구서는 대조하지 않았다.
+
+### 독립성 공개
+
+- 해석기 작성자와 독립 검토자(모델 에이전트)는 평가 자료와 이 문서를 뺀 작업 사본에서 일했다. 검토자는 다섯 번 검토했고 마지막 판단은 병합을 막는 것이 없다는 것이었다. 남긴 문제는 둘이다. 프로젝트 어디서든 `X.prototype`을 값으로 넘기면 그 프로젝트의 자기 클래스 호출이 모두 모호해지는 과한 거부, 그리고 K&R 정의다.
+- 조정자는 dev·spent 사례의 트리를 보았고 구조만 작성자에게 옮겼다. 사례 ID·이름·수는 옮기지 않았다. 옮긴 것은 앞 기록의 다섯(값으로 쓰는 이름, TS 반환 형식, C 원형, 헤더, 정규식 리터럴)과 다음이다.
+  - 한 ESM 라이브러리 모듈에서 자기 클래스 `this` 호출이 대부분이라는 것. `this`·`self` 규칙은 여기서 나왔다.
+  - 계산한 이름으로 인스턴스에 쓰는 코드는 묶기를 막지 않는다는 결정. 조정자는 이 결정 전에 K2의 주 클래스에 그런 줄이 있는 것을 보았다. 작성자의 처음 규칙으로는 그 프로젝트의 자기 클래스 호출이 모두 거부된다.
+  - 위 측정이 찾은 원인 넷. 둘은 canary 두 사례의 트리에서, 둘은 spent 사례 하나의 트리에서 나왔다.
+- 유료 확인은 규칙이 정한 모델이 아닌 모델로 했고, 다시 실행은 첫 실행이 드러낸 결함을 고친 뒤에 했다. 고친 것은 답을 읽는 부분이고 단서를 남기는지와는 관계가 없다. 두 실행을 모두 적었다.
+- 실행기 승인 관문은 여유율 0.6을 넘겨 통과시켰다. 그러면 장부 상한만이 지출을 막는다. 근거와 추정은 첫 덧붙임에 있다.
+- relay 변경과 펜스 수정의 작성자는 평가 자료를 열지 말라는 지시를 받았다. relay 작성자는 저장소 전체 검색의 출력에 이 문서와 합성 말뭉치의 몇 줄, dry run 출력에 사례 ID 하나가 지나갔다고 보고했다.
+- 봉인한 holdout 분할은 이 기록의 어떤 확인에도 쓰지 않았다.
+
+### 단서 해석 범위 확인의 기준 문서 전문
+
+세 문서 모두 원문 그대로이고 위 sha256은 이 원문의 값이다. K1·K2는 앞 기록의 두 dev 사례다.
+
+```
+# Paid confirmation for the resolver-coverage PR (leads follow-up) — written 2026-11-27 before the brief and before any capture
+
+Context. PR #98 (guideline 2.11.0) merged without a paid canary: its last free gate (a5392760…) resolved 0 of 9 fake
+leads in each canary case. A classification of those fake leads (3c24d76d…) and a reading of the resolver code found
+structural gaps, now recorded in docs/ROADMAP.md: same-file definitions in C/C++, Python, JS/TS and Rust; C/C++
+definitions in other files beyond the one-local-header case; TypeScript ESM `.js` specifiers to `.ts` sources; the
+withheld reason given to an unresolved name. The author's brief carries only those structural statements.
+
+Build. The final head of the resolver PR after its independent review; the same commit for every check below.
+
+## 1. Cost-free checks on that commit, all before any paid call
+- CI green on that head; go test ./... and go vet ./....
+- Fake upstream on the synthetic regression set plus pilot (the 24-case list of the last regression run): pilot dry
+  runs normal, --leads project and --shape-errors 0.5; every row completed/performed, no coverage-check failures.
+- --compare-dumps of the normal dry run against main's: identical requests expected.
+- Correctness on real trees (a bug check, not a go/no-go): fake --leads project on the same 10 lead-offering dev/spent
+  cases and settings as the last free gate. Each of the 4 leads the classification put in S or X must now resolve to
+  the definition the classification located; one that does not is a bug to fix before any paid call. A lead resolved
+  to a declaration other than the one its call names is a blocking bug. Other counts are reported only.
+
+## 2. Paid regression run
+- Only if prompts/review/ changes in this PR or the compare-dumps check differs. If the synthetic set differs or the
+  prompts change: the 22 synthetic and fixed cases (Q01-Q10 before/after, modules, caller-closes) with the blocking
+  conditions of canary-criteria.md §1 (d85fa4d8…). If only the pilot differs: the pilot case alone, same conditions.
+- Otherwise none: the synthetic set and pilot send the requests of the build that passed the last regression run.
+
+## 3. Paid confirmation run: K2 then K1, before variant, one run each
+- K1 and K2 are the two dev cases the lead-offer rule (db23d3b2…) chose, named in canary-criteria.md.
+- Settings as the lead-offer check: default request and output budgets, --review-max-calls 99, tools.json from
+  `codeye tools --json` of the same build, --agent-flag dependency-fetch; real model gpt-6.2-sol through the budget
+  relay; one new ledger capped at the owner's remaining budget minus 0.30 USD (after §2, if it ran).
+- Order: K2 first. On the last free gate the test relay charged K2 2.59 and K1 3.32 USD at the worst-case rate, before
+  real output and follow-ups. Start K1 only if the ledger has at least 1.6 x 3.32 = 5.31 USD left; otherwise do not
+  run K1, record "K1 not run: budget" and report.
+- Pass per case (any failure: stop and record, no further paid runs on this build): AI review performed; required
+  review tasks failed 0; relay refusals 0.
+- Report only: offered investigate requests, leads asked, resolved, unresolved by reason, follow-ups run and not run
+  by reason, new lines, dispositions; calls and charge per case; whether a published finding cites a resolved lead
+  excerpt. No quality claim: dev cases, used for tuning and for finding these gaps, n = 2.
+
+## 4. Decision on asking the owner for the sealed measurement
+- GO: in BOTH cases at least one follow-up call ran with >= 1 resolved lead adding >= 1 new line. Then recommend to the
+  owner, with a cost estimate from the measured per-case charges, either the sealed paired measurement under the
+  ROADMAP rules (seal base 2f7ee0d and this build as arms of one pre-registered batch, 18 pairs, ceiling 99) or waiting
+  for the other candidates so the seal is used once for all of them.
+- K1 not run for budget: no decision; report K2's result and ask the owner whether to fund K1.
+- HOLD: otherwise. Report why (no leads asked, unresolved by reason, refused by the ceiling). No sealed request for this
+  build and no new free gate on it.
+```
+
+```
+# Addendum to rule 551abc17… (paid confirmation of the resolver build) — written 2026-11-30, before any paid call
+
+Why. The rule fixed the model (gpt-6.2-sol) and --review-max-calls 99 without checking the runner's admission gate.
+On the OpenAI ledger (cap 20.08 USD) the gate refused: its upper estimate is 99 calls at the dearest request size
+times margin 1.5 (62.45 USD). No OpenAI call was made (ledger: 0 requests, 0 charged). The coordinator computed the
+product's own worst case for K2 from the per-task call caps (about 26 USD at that ledger's rates), reported both to
+the owner and asked. The owner's answer, verbatim: "env에 CLAUDE_API_KEY 추가해뒀어. 이건 50달러 예산 줄테니 알아서 써."
+
+What changes. Everything in the rule stands except the points below.
+1. Model and budget. The paid confirmation runs on claude-opus-5-5 (the product's documented default for the
+   anthropic provider) through the budget relay's Anthropic upstream (PR #102, merged 3b86057; worst-case debit
+   4 / 20 microUSD per input / output token; effort low, the level the relay pins on the OpenAI path; no fallback
+   model; a refusal is a failure). Budget: the owner's separate 50 USD. The OpenAI budget is not used.
+2. Build. main at 3b86057. Its review code and prompts are byte-identical to the reviewed head cbd81d9 (no diff under
+   internal/worker/review and prompts/); the only product change since is the relay provider accepting the two
+   Claude model names.
+3. Ledgers. The relay's hard cap is 25 USD per ledger and a Claude ledger is bound to one model, so: one new ledger
+   per case. K2: cap 25.00. K1: cap min(25.00, 49.70 - what K2's ledger charged). A smoke request (one short
+   message) goes on K2's ledger first to confirm the API accepts the payload; it counts toward that ledger.
+4. Admission gate. At these rates the gate's upper estimate is still above a ledger's cap (99 x 0.349 x 1.5 = 51.8
+   USD). The coordinator's bounds for K2 at Opus rates, from the Claude-model dry run's largest request per role
+   (bytes / 3 tokens) and the full 16,384-token output cap: every planned task once = about 12 USD; every task using
+   every allowed retry = about 36 USD; expected from the dry run = 5 to 6 USD. The runs pass --margin 0.6 to the
+   runner (plan, admission and the in-loop check), which admits them; the relay's ledger cap is then the only hard
+   stop. If a cap is reached mid-run the case fails under §3 (relay refusals 0) and what it charged is lost; no
+   rerun on this build.
+5. K1 start condition. §3's "at least 1.6 x the free gate's K1 charge left" is applied at the new rates: K1 starts
+   only if 49.70 minus K2's charge is at least 1.6 x K1's charge on the Claude-model dry run.
+6. Allowed text and answer list. Rebuilt on this build from the Claude-model dry run (dev and spent groups, all
+   roles but contract, whose wrapper is the role name, the prompt pack and the sentence every role shares) and a
+   tools batch of the two cases; relay started with --allow-model-echo as in earlier paid project runs.
+7. §4. GO / HOLD is read as written (both cases: at least one follow-up call with a resolved lead adding a new
+   line). A GO now speaks for this model only. Any sealed measurement would be a new owner decision on model and
+   budget; the recommendation will say so.
+Unchanged: order K2 then K1, before variant, default request and output budgets, ceiling 99, same-build tools.json,
+dependency-fetch, pass criteria, report-only items, no quality claim (dev cases, n = 2).
+```
+
+```
+# Second addendum to rule 551abc17… (after addendum a4fd6157…) — written 2026-11-30, before any call on the new build
+
+What happened. K2 ran on build 3b86057 with claude-opus-5-5 under addendum a4fd6157: completed, AI review performed,
+relay refusals 0, 18 calls, 5.07 USD. It failed §3's pass criterion: three review tasks failed (review_output_invalid)
+and 9 of 18 calls were rejected (8 output_not_json). No lead was asked, so §4 read HOLD, and K1 was not run. One
+diagnostic request (a dry-run-dump request replayed through the relay, 0.45 USD on the same ledger) showed the cause:
+the model wraps its JSON reply in a Markdown code fence and the product parsed the whole text as JSON. That is a
+product defect for this model family, not a property of the resolver build. PR #103 (merged d9bd037) accepts a reply
+that is exactly one fenced JSON block; nothing else in the review path changed.
+
+What this addendum allows. The rule says "no further paid runs on this build" after a failed case. The fixed build is
+a new build, so this is a new paid confirmation of the same question, on these terms:
+1. Build: main at d9bd037 (review code and prompts as cbd81d9; plus the relay provider's model names and the fenced
+   reply). Model, effort, relay settings and --margin 0.6 as in addendum a4fd6157.
+2. Lists rebuilt on d9bd037 from a new Claude-model dry run and tools batch.
+3. Ledgers: K2 again, new ledger, cap 25.00. K1: new ledger, cap min(25.00, 49.70 - 5.52 - K2's new charge). K1
+   starts only if that amount is at least 1.6 x K1's charge on the new dry run.
+4. Pass criteria, report-only items and §4 are read as written, on the rerun. The first run stays in the record as
+   run and as failed; its figures are reported next to the rerun's.
+5. Disclosure: the rerun follows a fix that the first paid run motivated. The fix is to reply parsing, upstream of
+   everything §4 measures; it cannot make the model ask for leads, but it does let two more investigations be read.
+No further rerun after this one on any ground without a new owner decision.
+```
