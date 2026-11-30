@@ -1201,7 +1201,7 @@ class MessagesPayloadTests(unittest.TestCase):
                                                {"role": "user", "content": "now"}])
         self.assertEqual(payload["max_tokens"], g.DEFAULT_MAX_OUTPUT_TOKENS)
         self.assertEqual(payload["output_config"], {"effort": "low"})
-        self.assertEqual(prepared["effort"], "low")
+        self.assertEqual((prepared["effort"], prepared["effort_source"]), ("low", "default"))
         self.assertEqual(prepared["texts"], [payload["system"]] + [m["content"] for m in payload["messages"]])
         # Nothing the client sends reaches the payload as a key; the names are recorded.
         self.assertEqual(prepared["dropped_keys"], ["cache_control", "fallbacks", "temperature", "thinking",
@@ -1350,7 +1350,12 @@ class MessagesGatewayTests(unittest.TestCase):
         self.assertEqual(settle["usage"]["cache_creation_tokens"], 6)
         self.assertEqual(settle["detail"], {"api": "messages", "model": self.model, "stop_reason": "end_turn"})
         reserve = [json.loads(line) for line in Path(self.ledger_path).read_text().splitlines()][1]
-        self.assertEqual(reserve["effort"], "low")
+        self.assertEqual((reserve["effort"], reserve["effort_source"]), ("low", "default"))
+        self.call(claude_request(reasoning_effort="high"))
+        reserve = [json.loads(line) for line in Path(self.ledger_path).read_text().splitlines()
+                   if json.loads(line)["type"] == "reserve"][-1]
+        self.assertEqual((reserve["effort"], reserve["effort_source"]), ("high", "client"))
+        self.assertEqual(self.fake.calls[-1]["payload"]["output_config"], {"effort": "high"})
         self.assert_private()
 
     def test_max_tokens_returns_an_empty_length_reply(self):

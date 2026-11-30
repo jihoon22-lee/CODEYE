@@ -227,8 +227,11 @@ class PlannerTests(unittest.TestCase):
 class ModelPricingTests(unittest.TestCase):
     """The plan, the admission gate and the in-loop reserve check price a batch at its ledger's model."""
 
+    def case(self):
+        return next(iter(CORPUS.by_id.values()))
+
     def test_estimate_uses_the_given_rates(self):
-        plan = quality_eval.variant_plan(CORPUS, [CORPUS.by_id["HOLD-GO-06"]] * 5)
+        plan = quality_eval.variant_plan(CORPUS, [self.case()] * 5)
         openai = quality_eval.estimate(plan)
         self.assertEqual(openai, quality_eval.estimate(plan, prices=(5, 10)))
         self.assertEqual(openai["per_call_microusd"]["verify"], 22_148)  # the measured constant is kept
@@ -258,7 +261,7 @@ class ModelPricingTests(unittest.TestCase):
                 report = quality_eval.ledger_report(path)
                 self.assertEqual(quality_eval.ledger_prices(report), prices)
                 # plan prices at the ledger and refuses a --model priced otherwise
-                argv = ["plan", "--cases", "HOLD-GO-06", "--ledger", path]
+                argv = ["plan", "--cases", self.case()["id"], "--ledger", path]
                 with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
                     quality_eval.main(argv)
                 self.assertEqual(json.loads(out.getvalue())["estimate"]["prices_microusd_per_token"],

@@ -465,7 +465,8 @@ class Ledger:
     def reserve(self, *, model: str, reserved_microusd: int, input_bytes: int,
                 input_token_bound: int, message_count: int, output_cap: int,
                 dropped_keys: list[str], role_hint: str | None = None,
-                echo_matches: list[str] | None = None, effort: str | None = None) -> str:
+                echo_matches: list[str] | None = None, effort: str | None = None,
+                effort_source: str | None = None) -> str:
         with self._locked() as records:
             state = self._state(records)
             refused = None
@@ -486,7 +487,8 @@ class Ledger:
                           "input_bytes": input_bytes, "input_token_bound": input_token_bound,
                           "message_count": message_count, "output_cap": output_cap,
                           "dropped_keys": dropped_keys, "role_hint": role_hint,
-                          **({"effort": effort} if effort is not None else {}),
+                          # Claude only: the effort sent and whether the client named it.
+                          **({"effort": effort, "effort_source": effort_source} if effort is not None else {}),
                           **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES], "echo_match_count": len(echo_matches)}
                              if echo_matches else {})})
             return rid
@@ -652,12 +654,12 @@ def build_upstream_request(request, model: str, max_input_bytes: int,
     options = request.get("stream_options")
     include_usage = isinstance(options, dict) and options.get("include_usage") is True
     handled = {"model", "messages", "max_completion_tokens", "max_tokens", "stream", "stream_options"}
-    effort = None
+    effort = effort_source = None
     if upstream_of(model) == ANTHROPIC:
         handled.add("reasoning_effort")
-        effort = request.get("reasoning_effort")
+        effort, effort_source = request.get("reasoning_effort"), "client"
         if effort is None:
-            effort = DEFAULT_EFFORT
+            effort, effort_source = DEFAULT_EFFORT, "default"
         elif effort not in ANTHROPIC_EFFORTS:
             raise RequestRejected(400, "invalid_reasoning_effort")
         payload, texts = _messages_payload(model, rebuilt, output_cap, effort)
@@ -674,15 +676,16 @@ def build_upstream_request(request, model: str, max_input_bytes: int,
     return {"payload": payload, "texts": texts, "input_bytes": total_bytes, "message_count": len(rebuilt),
             "output_cap": output_cap, "input_token_bound": input_bound,
             "reserved_microusd": reserved, "stream": stream, "include_usage": include_usage,
-            "dropped_keys": dropped, "effort": effort}
+            "dropped_keys": dropped, "effort": effort, "effort_source": effort_source}
 
 
 def _messages_payload(model: str, rebuilt: list[dict], output_cap: int, effort: str) -> tuple[dict, list[str]]:
     """Messages API payload; every key is pinned here. System and developer
     text goes to the top-level `system`; the other messages alternate user
     and assistant, consecutive messages of one role joined by a blank line
-    (line-anchored markers such as `Role:` stay at a line start). The API
-    rejects empty text, so whitespace-only messages are left out. `thinking`
+    (line-anchored markers such as `Role:` stay at a line start).
+    Whitespace-only messages are left out: they carry nothing, and an empty
+    text block is a likely 400 that would be charged in full. `thinking`
     stays unset (adaptive on these models; disabling it is a 400), and no
     sampling, tool, cache, or fallback key is ever sent: a refusal must
     surface as a failure, never as another model's answer."""
@@ -1227,7 +1230,7 @@ class Gateway:
                     input_bytes=prepared["input_bytes"], input_token_bound=prepared["input_token_bound"],
                     message_count=prepared["message_count"], output_cap=prepared["output_cap"],
                     dropped_keys=prepared["dropped_keys"], role_hint=hint, echo_matches=echo,
-                    effort=prepared["effort"])
+                    effort=prepared["effort"], effort_source=prepared["effort_source"])
             except BudgetRefused as refused:
                 self.log({"event": "refused", "code": refused.code,
                           "reserved_microusd": prepared["reserved_microusd"]})

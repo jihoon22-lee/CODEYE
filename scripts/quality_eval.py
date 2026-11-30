@@ -838,7 +838,8 @@ def echo_audit(requests, records, phrases_file):
 
 
 def run_batch(args):
-    from eval_harness import Cluster, build_product, file_sha256, home_relative, keep_review_artifacts, tree_digest
+    from eval_harness import (MODEL_KEY_VARIABLES, Cluster, build_product, file_sha256, home_relative,
+                              keep_review_artifacts, tree_digest)
     import test_postgres
 
     corpus = Corpus(args.corpus, args.split, args.cache)
@@ -969,7 +970,7 @@ def run_batch(args):
         source = base / "source"
         source.mkdir()
         with test_postgres.temporary_postgres(base) as (url, env, _):
-            env = {k: v for k, v in env.items() if k != "OPENAI_API_KEY"}
+            env = {k: v for k, v in env.items() if k not in MODEL_KEY_VARIABLES}
             env["CODEYE_DATABASE_URL"] = url
             binary = build_product(base, build_root, env)
             flags = help_flags(binary)
