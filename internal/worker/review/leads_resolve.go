@@ -330,7 +330,7 @@ func (r *leadResolver) resolve(l record.Lead, anchor record.Excerpt) (record.Lea
 				primaryOut = true
 				continue
 			}
-			x, partial, held, ok := r.window(scan, h)
+			xs, partial, held, ok := r.window(scan, h)
 			if len(held) > 0 {
 				sentAll = true
 				for _, id := range held {
@@ -349,16 +349,24 @@ func (r *leadResolver) resolve(l record.Lead, anchor record.Excerpt) (record.Lea
 				}
 				continue
 			}
-			if r.excerpts <= 0 || record.JSONLen(x.Text) > r.bytes {
-				overCap = true
-				continue
+			// A definition the request sent the middle of comes in two
+			// pieces, its head first: the other piece only within the caps.
+			for k, x := range xs {
+				if k > 0 && len(l.Targets) == record.MaxLeadTargets {
+					break
+				}
+				if r.excerpts <= 0 || record.JSONLen(x.Text) > r.bytes {
+					overCap = true
+					break
+				}
+				if slices.ContainsFunc(l.Targets, func(t record.LeadTarget) bool { return t.ID == x.ID }) {
+					continue
+				}
+				r.excerpts--
+				r.bytes -= record.JSONLen(x.Text)
+				l.Targets = append(l.Targets, record.LeadTarget{ID: x.ID, Path: x.Path, SHA256: x.SHA256, Start: x.Start, End: x.End, Kind: x.Kind, Origin: x.Origin, Symbol: x.Symbol,
+					Partial: partial || h.partial})
 			}
-			if slices.ContainsFunc(l.Targets, func(t record.LeadTarget) bool { return t.ID == x.ID }) {
-				continue
-			}
-			r.excerpts--
-			r.bytes -= record.JSONLen(x.Text)
-			l.Targets = append(l.Targets, record.LeadTarget{ID: x.ID, Path: x.Path, SHA256: x.SHA256, Start: x.Start, End: x.End, Kind: x.Kind, Origin: x.Origin, Symbol: x.Symbol, Partial: partial || h.partial})
 		}
 	}
 	switch {
@@ -825,23 +833,24 @@ func (r *leadResolver) callers(scan *leadScan, symbol string, anchor record.Exce
 	return hits, "", nil
 }
 
-// window is the excerpt of one hit: a definition's whole declaration when
+// window is the excerpts of one hit: a definition's whole declaration when
 // it fits one window and the investigate request sent none of its lines,
 // else the definition from its bound location; a call site with three
 // lines around it. A window holds at most record.MaxLeadWindowLines lines
 // and maxWindowBytes bytes, bound to the snapshot blob, and only lines the
-// investigate request did not send (unsent); held names the sent excerpts
+// investigate request did not send (unsent: a definition the request sent
+// the middle of gives two, its head first); held names the sent excerpts
 // of a window with none left. partial reports a definition window that is
 // not its whole declaration.
-func (r *leadResolver) window(scan *leadScan, h leadHit) (x record.Excerpt, partial bool, held []string, ok bool) {
+func (r *leadResolver) window(scan *leadScan, h leadHit) (xs []record.Excerpt, partial bool, held []string, ok bool) {
 	kind := windowKind(h.loc.path)
 	if kind != "code" && kind != "test" {
-		return record.Excerpt{}, false, nil, false
+		return nil, false, nil, false
 	}
 	if h.excerpt != nil {
 		x := *h.excerpt
 		if x.End-x.Start+1 > record.MaxLeadWindowLines || record.JSONLen(x.Text) > maxWindowBytes {
-			return record.Excerpt{}, false, nil, false
+			return nil, false, nil, false
 		}
 		// The expansion window's call is the line calling the symbol; with
 		// none found the whole window stands for it.
@@ -852,16 +861,16 @@ func (r *leadResolver) window(scan *leadScan, h leadHit) (x record.Excerpt, part
 				break
 			}
 		}
-		x, held, ok := r.unsent(x, call)
-		return x, false, held, ok
+		xs, held, ok := r.unsent(x, call)
+		return xs, false, held, ok
 	}
 	e, ok := r.catalog.files[h.loc.path]
 	if !ok || e.Kind != "file" || e.Size == nil || e.SHA256 == "" || e.ExcludedReason != "" {
-		return record.Excerpt{}, false, nil, false
+		return nil, false, nil, false
 	}
 	text, readable, err := scan.read(e)
 	if err != nil || !readable {
-		return record.Excerpt{}, false, nil, false
+		return nil, false, nil, false
 	}
 	lines := strings.Split(text, "\n")
 	start, end := h.loc.start, h.loc.end
@@ -874,30 +883,35 @@ func (r *leadResolver) window(scan *leadScan, h leadHit) (x record.Excerpt, part
 	}
 	end = min(end, start+record.MaxLeadWindowLines-1, len(lines))
 	if start < 1 || end < start {
-		return record.Excerpt{}, false, nil, false
+		return nil, false, nil, false
 	}
 	whole := h.declaration()
-	if origin == "context" && whole.path == h.loc.path && whole.start >= 1 && whole.start <= h.loc.start && h.loc.end <= whole.end &&
-		whole.end <= len(lines) && whole.end-whole.start+1 <= record.MaxLeadWindowLines &&
-		!slices.ContainsFunc(r.carried, func(x record.Excerpt) bool {
-			return x.Path == whole.path && x.Start <= whole.end && whole.start <= x.End
-		}) {
+	declared := origin == "context" && whole.path == h.loc.path && whole.start >= 1 && whole.start <= h.loc.start && h.loc.end <= whole.end && whole.end <= len(lines)
+	sentPart := declared && slices.ContainsFunc(r.carried, func(x record.Excerpt) bool {
+		return x.Path == whole.path && x.Start <= whole.end && whole.start <= x.End
+	})
+	switch {
+	case declared && !sentPart && whole.end-whole.start+1 <= record.MaxLeadWindowLines:
 		if x, ok := r.s.boundedExcerpt(e, kind, origin, whole.start, lines[whole.start-1:whole.end], maxWindowBytes); ok && x.End == whole.end {
-			return x, false, nil, true
+			return []record.Excerpt{x}, false, nil, true
 		}
+	case sentPart:
+		// The request sent part of the declaration: the window is the whole
+		// of it, and unsent keeps what is left on either side.
+		start, end = whole.start, min(whole.end, whole.start+record.MaxLeadWindowLines-1)
 	}
-	x, ok = r.s.boundedExcerpt(e, kind, origin, start, lines[start-1:end], maxWindowBytes)
+	x, ok := r.s.boundedExcerpt(e, kind, origin, start, lines[start-1:end], maxWindowBytes)
 	if !ok || (origin != "context" && x.End < h.loc.end) {
-		return record.Excerpt{}, false, nil, false
+		return nil, false, nil, false
 	}
 	if origin != "context" && record.ValidEvidenceSymbol(h.symbol) {
 		x.Symbol = h.symbol
 	}
-	x, held, ok = r.unsent(x, h.loc)
+	xs, held, ok = r.unsent(x, h.loc)
 	if !ok {
-		return record.Excerpt{}, false, held, false
+		return nil, false, held, false
 	}
-	return x, origin == "context" && (x.Start > whole.start || x.End < whole.end), nil, true
+	return xs, origin == "context" && (xs[0].Start > whole.start || xs[0].End < whole.end), nil, true
 }
 
 // unsent clips a window to the lines the investigate request did not send,
@@ -907,11 +921,12 @@ func (r *leadResolver) window(scan *leadScan, h leadHit) (x record.Excerpt, part
 // whose call (hit) the request sent any line of is already in the request:
 // held names the sent excerpts holding the call. Of the runs of unsent
 // lines that hold code (not only blank lines, brackets and punctuation) a
-// call window keeps the one holding its call; a definition window the one
-// holding a line of its bound location (hit), else the larger, the first of
-// equal ones. With no such run, held names the sent excerpts the window
-// overlaps.
-func (r *leadResolver) unsent(x record.Excerpt, hit sourceCallLocation) (out record.Excerpt, held []string, ok bool) {
+// call window keeps the one holding its call; a definition window the
+// first (its head) and, of the others, the largest (the first of equal
+// ones): a definition the request sent the middle of keeps both sides,
+// whatever its bound location. With no such run, held names the sent
+// excerpts the window overlaps.
+func (r *leadResolver) unsent(x record.Excerpt, hit sourceCallLocation) (out []record.Excerpt, held []string, ok bool) {
 	var over []record.Excerpt
 	for _, e := range r.carried {
 		if e.Path == x.Path && e.SHA256 == x.SHA256 && e.Start <= x.End && x.Start <= e.End {
@@ -919,7 +934,7 @@ func (r *leadResolver) unsent(x record.Excerpt, hit sourceCallLocation) (out rec
 		}
 	}
 	if len(over) == 0 {
-		return x, nil, true
+		return []record.Excerpt{x}, nil, true
 	}
 	heldBy := func(list []record.Excerpt) []string {
 		var ids []string
@@ -934,16 +949,16 @@ func (r *leadResolver) unsent(x record.Excerpt, hit sourceCallLocation) (out rec
 		// leaves the call unknown, so any sent line may be the call.
 		first, last := max(hit.start, x.Start), min(hit.end, x.End)
 		if hit.path != x.Path || first > last {
-			return record.Excerpt{}, heldBy(over), false
+			return nil, heldBy(over), false
 		}
 		holding := slices.DeleteFunc(slices.Clone(over), func(e record.Excerpt) bool { return e.End < first || last < e.Start })
 		if len(holding) > 0 {
-			return record.Excerpt{}, heldBy(holding), false
+			return nil, heldBy(holding), false
 		}
 	}
 	lines := strings.Split(x.Text, "\n")
 	if len(lines) != x.End-x.Start+1 {
-		return record.Excerpt{}, nil, false
+		return nil, nil, false
 	}
 	type run struct{ start, end int }
 	var runs []run
@@ -965,25 +980,24 @@ func (r *leadResolver) unsent(x record.Excerpt, hit sourceCallLocation) (out rec
 		runs = slices.DeleteFunc(runs, func(p run) bool { return !atHit(p) })
 	}
 	if len(runs) == 0 {
-		return record.Excerpt{}, heldBy(over), false
+		return nil, heldBy(over), false
 	}
-	best := 0
-	for i, p := range runs[1:] {
-		b := runs[best]
-		if atHit(p) != atHit(b) {
-			if atHit(p) {
-				best = i + 1
+	keep := []run{runs[0]}
+	if len(runs) > 1 {
+		best := 1
+		for k := 2; k < len(runs); k++ {
+			if runs[k].end-runs[k].start > runs[best].end-runs[best].start {
+				best = k
 			}
-			continue
 		}
-		if p.end-p.start > b.end-b.start {
-			best = i + 1
-		}
+		keep = append(keep, runs[best])
 	}
-	p := runs[best]
-	out = x
-	out.Start, out.End, out.Text = p.start, p.end, text(p)
-	out.ID = record.ExcerptID(r.s.j.Snapshot.Digest, x.Path, x.SHA256, p.start, p.end)
+	for _, p := range keep {
+		y := x
+		y.Start, y.End, y.Text = p.start, p.end, text(p)
+		y.ID = record.ExcerptID(r.s.j.Snapshot.Digest, x.Path, x.SHA256, p.start, p.end)
+		out = append(out, y)
+	}
 	return out, nil, true
 }
 

@@ -402,9 +402,9 @@ func TestLeadReasonsFollowTheirOwnCall(t *testing.T) {
 
 // A Go definition the call binds across packages is sent whole when the
 // declaration fits one window (here 34 lines, past the 24 lines of the
-// bounded return the call binding keeps). A longer one, or one whose first
-// lines the investigate request already carried, is sent as that bounded
-// return and marked partial.
+// bounded return the call binding keeps). A longer one is sent as that
+// bounded return, one whose first lines the investigate request already
+// carried as the rest of its declaration, both marked partial.
 func TestLeadDefinitionWindowHoldsTheDeclaration(t *testing.T) {
 	body := func(pad int) string {
 		return "package quote\n\n// Price returns the price of n items; a negative count gives -1.\nfunc Price(n int) int {\n" +
@@ -429,7 +429,7 @@ func TestLeadDefinitionWindowHoldsTheDeclaration(t *testing.T) {
 		}
 		head, _ := leadWindow(t, s, "quote/price.go", "func Price(", 2)
 		l = resolveOne(t, s, record.LeadNeedDefinition, "Price", window, anchor, head)
-		if !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Start != 33 || l.Targets[0].End != 36 || !l.Targets[0].Partial {
+		if !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Start != 7 || l.Targets[0].End != 37 || !l.Targets[0].Partial {
 			t.Fatalf("declaration head already sent: lead %+v", l)
 		}
 	}
@@ -548,12 +548,62 @@ func TestGoCallersLeadReadsThroughItsScan(t *testing.T) {
 	}
 }
 
+// A definition the request sent the middle of (its recursive call and the
+// lines around it) is sent on both sides, its head first, each piece
+// partial, in every language family: C, C++, Go and Rust, whose bound
+// location is the whole definition, and Python and TypeScript, whose bound
+// location is the head. When the caps allow one piece the head is sent.
+func TestDefinitionSentInTheMiddleIsSentOnBothSides(t *testing.T) {
+	for _, c := range []struct{ path, text string }{
+		{"native/walk.c", "int walk(int n) {\n  if (n <= 0) {\n    return walk(n - 1);\n  }\n  int a = n * 2;\n  int b = a + 1;\n  int c = b + 2;\n  return a + b + c;\n}\n"},
+		{"native/walk.cpp", "int walk(int n) {\n  if (n <= 0) {\n    return walk(n - 1);\n  }\n  int a = n * 2;\n  int b = a + 1;\n  int c = b + 2;\n  return a + b + c;\n}\n"},
+		{"walk.go", "package walk\n\nfunc walk(n int) int {\n\tif n <= 0 {\n\t\treturn walk(n - 1)\n\t}\n\ta := n * 2\n\tb := a + 1\n\tc := b + 2\n\treturn a + b + c\n}\n"},
+		{"src/lib.rs", "fn walk(n: i32) -> i32 {\n    if n <= 0 {\n        return walk(n - 1);\n    }\n    let a = n * 2;\n    let b = a + 1;\n    let c = b + 2;\n    a + b + c\n}\n"},
+		{"app/walk.py", "def walk(n):\n    if n <= 0:\n        return walk(n - 1)\n    a = n * 2\n    b = a + 1\n    c = b + 2\n    d = c + 3\n    return a + b + c + d\n"},
+		{"app/walk.ts", "export function walk(n: number): number {\n  if (n <= 0) {\n    return walk(n - 1);\n  }\n  const a = n * 2;\n  const b = a + 1;\n  const c = b + 2;\n  return a + b + c;\n}\n"},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			tree := map[string]string{c.path: c.text}
+			if strings.HasSuffix(c.path, ".go") {
+				tree["go.mod"] = "module example.org/walk\n\ngo 1.23\n"
+			}
+			if strings.HasSuffix(c.path, ".rs") {
+				tree["Cargo.toml"] = "[package]\nname = \"walk\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+			}
+			s := leadStage(t, treeJob(t, tree))
+			window, anchor := leadWindow(t, s, c.path, "return walk(n - 1)", 1)
+			head := evidenceLine(t, c.text, "walk(")
+			last := strings.Count(c.text, "\n")
+			if strings.HasSuffix(c.path, ".py") {
+				last = evidenceLine(t, c.text, "return a + b + c + d")
+			}
+			l := resolveOne(t, s, record.LeadNeedDefinition, "walk", window, anchor)
+			want := [][2]int{{head, window.Start - 1}, {window.End + 1, last}}
+			if !l.Resolved() || len(l.Targets) != 2 {
+				t.Fatalf("lead %+v, want lines %v", l, want)
+			}
+			for k, w := range want {
+				if g := l.Targets[k]; g.Path != c.path || g.Start != w[0] || g.End != w[1] || !g.Partial {
+					t.Fatalf("target %d %+v, want lines %v partial", k, g, w)
+				}
+			}
+			r := s.newLeadResolver([]record.Excerpt{window})
+			r.excerpts = 1
+			one, err := r.resolve(record.Lead{ID: "lead_1", Need: record.LeadNeedDefinition, Symbol: "walk", EvidenceID: anchor.ID, Suspicion: "호출한 함수가 오류를 돌려주는지 확인해야 한다."}, anchor)
+			if err != nil || !one.Resolved() || len(one.Targets) != 1 || one.Targets[0].Start != head || one.Targets[0].End != window.Start-1 || !one.Targets[0].Partial {
+				t.Fatalf("with room for one piece: lead %+v (%v), want the head", one, err)
+			}
+		})
+	}
+}
+
 // unsent keeps a window's lines the investigate request did not send: the
 // whole window when it sent none; for a call window the run holding the
 // call, and none when the request sent a line of the call; for a definition
-// window the run holding its bound lines, else the largest (the first of
-// equal ones). A run without code (blank lines, brackets, punctuation) is
-// dropped, and a window with no run left names the sent excerpts.
+// window the first run (its head) and the largest of the others (the first
+// of equal ones), wherever its bound lines lie. A run without code (blank
+// lines, brackets, punctuation) is dropped, and a window with no run left
+// names the sent excerpts.
 func TestUnsentKeepsTheNewLinesOfAWindow(t *testing.T) {
 	j := treeJob(t, map[string]string{"go.mod": "module example.org/w\n\ngo 1.23\n", "w.go": "package w\n"})
 	digest := j.Snapshot.Digest
@@ -576,24 +626,26 @@ func TestUnsentKeepsTheNewLinesOfAWindow(t *testing.T) {
 		window [2]int
 		other  map[int]string // lines without code
 		call   [2]int         // the call, or a definition's bound lines
-		want   [2]int         // the kept lines; zero when none is left
+		want   [][2]int       // the kept lines; none when none is left
 		held   int            // the sent excerpts named when none is left
 	}{
-		"no line sent":                              {"caller", [][2]int{{20, 30}}, [2]int{10, 16}, nil, [2]int{13, 13}, [2]int{10, 16}, 0},
-		"three sent lines before the call":          {"caller", [][2]int{{1, 11}}, [2]int{9, 15}, nil, [2]int{12, 12}, [2]int{12, 15}, 0},
-		"split: the run of the call":                {"caller", [][2]int{{10, 12}}, [2]int{8, 16}, nil, [2]int{9, 9}, [2]int{8, 9}, 0},
-		"split: a test window's call":               {"test", [][2]int{{10, 12}}, [2]int{8, 16}, nil, [2]int{13, 13}, [2]int{13, 16}, 0},
-		"the call line sent":                        {"caller", [][2]int{{12, 12}}, [2]int{9, 15}, nil, [2]int{12, 12}, [2]int{}, 1},
-		"the call sent in two pieces":               {"caller", [][2]int{{11, 12}, {13, 13}}, [2]int{9, 16}, nil, [2]int{12, 13}, [2]int{}, 2},
-		"the context before the call sent":          {"caller", [][2]int{{9, 11}, {13, 14}}, [2]int{9, 16}, nil, [2]int{12, 12}, [2]int{12, 12}, 0},
-		"the call beside a run of braces":           {"caller", [][2]int{{12, 13}}, [2]int{9, 16}, braces, [2]int{10, 10}, [2]int{9, 11}, 0},
-		"definition split, bound lines sent":        {"context", [][2]int{{11, 12}, {13, 13}}, [2]int{9, 16}, nil, [2]int{12, 13}, [2]int{14, 16}, 0},
-		"definition split, equal runs: the first":   {"context", [][2]int{{11, 13}}, [2]int{9, 15}, nil, [2]int{12, 12}, [2]int{9, 10}, 0},
-		"definition: only braces left":              {"context", [][2]int{{9, 13}}, [2]int{9, 16}, braces, [2]int{10, 10}, [2]int{}, 1},
-		"definition: only a blank line left":        {"context", [][2]int{{9, 12}, {14, 16}}, [2]int{9, 16}, map[int]string{13: ""}, [2]int{12, 12}, [2]int{}, 2},
-		"definition: braces beside code: the code":  {"context", [][2]int{{11, 13}}, [2]int{9, 16}, braces, [2]int{12, 12}, [2]int{9, 10}, 0},
-		"every line sent":                           {"caller", [][2]int{{9, 12}, {13, 16}}, [2]int{9, 16}, nil, [2]int{12, 13}, [2]int{}, 2},
-		"a window nothing was sent of keeps braces": {"context", [][2]int{{20, 30}}, [2]int{14, 16}, braces, [2]int{14, 14}, [2]int{14, 16}, 0},
+		"no line sent":                                  {"caller", [][2]int{{20, 30}}, [2]int{10, 16}, nil, [2]int{13, 13}, [][2]int{{10, 16}}, 0},
+		"three sent lines before the call":              {"caller", [][2]int{{1, 11}}, [2]int{9, 15}, nil, [2]int{12, 12}, [][2]int{{12, 15}}, 0},
+		"split: the run of the call":                    {"caller", [][2]int{{10, 12}}, [2]int{8, 16}, nil, [2]int{9, 9}, [][2]int{{8, 9}}, 0},
+		"split: a test window's call":                   {"test", [][2]int{{10, 12}}, [2]int{8, 16}, nil, [2]int{13, 13}, [][2]int{{13, 16}}, 0},
+		"the call line sent":                            {"caller", [][2]int{{12, 12}}, [2]int{9, 15}, nil, [2]int{12, 12}, nil, 1},
+		"the call sent in two pieces":                   {"caller", [][2]int{{11, 12}, {13, 13}}, [2]int{9, 16}, nil, [2]int{12, 13}, nil, 2},
+		"the context before the call sent":              {"caller", [][2]int{{9, 11}, {13, 14}}, [2]int{9, 16}, nil, [2]int{12, 12}, [][2]int{{12, 12}}, 0},
+		"the call beside a run of braces":               {"caller", [][2]int{{12, 13}}, [2]int{9, 16}, braces, [2]int{10, 10}, [][2]int{{9, 11}}, 0},
+		"definition split, bound lines sent":            {"context", [][2]int{{11, 12}, {13, 13}}, [2]int{9, 16}, nil, [2]int{12, 13}, [][2]int{{9, 10}, {14, 16}}, 0},
+		"definition split, equal runs":                  {"context", [][2]int{{11, 13}}, [2]int{9, 15}, nil, [2]int{12, 12}, [][2]int{{9, 10}, {14, 15}}, 0},
+		"definition split thrice: the head, the larger": {"context", [][2]int{{10, 10}, {12, 12}}, [2]int{9, 16}, nil, [2]int{9, 16}, [][2]int{{9, 9}, {13, 16}}, 0},
+		"definition: the head sent":                     {"context", [][2]int{{9, 11}}, [2]int{9, 16}, nil, [2]int{9, 16}, [][2]int{{12, 16}}, 0},
+		"definition: only braces left":                  {"context", [][2]int{{9, 13}}, [2]int{9, 16}, braces, [2]int{10, 10}, nil, 1},
+		"definition: only a blank line left":            {"context", [][2]int{{9, 12}, {14, 16}}, [2]int{9, 16}, map[int]string{13: ""}, [2]int{12, 12}, nil, 2},
+		"definition: braces beside code: the code":      {"context", [][2]int{{11, 13}}, [2]int{9, 16}, braces, [2]int{12, 12}, [][2]int{{9, 10}}, 0},
+		"every line sent":                               {"caller", [][2]int{{9, 12}, {13, 16}}, [2]int{9, 16}, nil, [2]int{12, 13}, nil, 2},
+		"a window nothing was sent of keeps braces":     {"context", [][2]int{{20, 30}}, [2]int{14, 16}, braces, [2]int{14, 14}, [][2]int{{14, 16}}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := &leadResolver{s: &roleStage{ctx: t.Context(), j: j}}
@@ -602,14 +654,17 @@ func TestUnsentKeepsTheNewLinesOfAWindow(t *testing.T) {
 			}
 			x := excerpt(c.origin, c.window[0], c.window[1], c.other)
 			out, held, ok := r.unsent(x, sourceCallLocation{"w.go", c.call[0], c.call[1]})
-			if c.want == ([2]int{}) {
+			if c.want == nil {
 				if ok || len(held) != c.held {
 					t.Fatalf("kept %+v, held %v", out, held)
 				}
 				return
 			}
-			want := excerpt(c.origin, c.want[0], c.want[1], c.other)
-			if !ok || held != nil || out != want {
+			var want []record.Excerpt
+			for _, w := range c.want {
+				want = append(want, excerpt(c.origin, w[0], w[1], c.other))
+			}
+			if !ok || held != nil || !slices.Equal(out, want) {
 				t.Fatalf("kept %+v, held %v; want %+v", out, held, want)
 			}
 		})
