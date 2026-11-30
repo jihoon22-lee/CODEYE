@@ -339,6 +339,49 @@ func TestLeadWorldReadsHugeStatementsOnce(t *testing.T) {
 	}
 }
 
+// The receivers of a Python source's setattr calls read each name's
+// bindings and each def once: a source of 2,000 such calls through the
+// first parameters of four defs reads four defs and two names, and a
+// method lead whose closed world holds 199 sources of 1,500
+// setattr(self, k, v) each resolves in time.
+func TestPythonSetattrReceiversReadEachDefOnce(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("class Options:\n")
+	for _, def := range []string{"    def load(self, k, v):\n", "    def save(self, k, v):\n", "    def merge(self, k, v):\n", "    @classmethod\n    def install(klass, k, v):\n"} {
+		b.WriteString(def)
+		param := "self"
+		if strings.Contains(def, "klass") {
+			param = "klass"
+		}
+		b.WriteString(strings.Repeat("        setattr("+param+", k, v)\n", 500))
+	}
+	patches, _, _, read := pyPatchesRead(leadTokens("app/options.py", b.String()))
+	if !patches || read == nil {
+		t.Fatalf("patches %v, receivers read %v", patches, read != nil)
+	}
+	if read.plainReads != 4 || read.scopeReads != 2 {
+		t.Fatalf("read %d defs and %d names, want 4 and 2", read.plainReads, read.scopeReads)
+	}
+	tree := map[string]string{"app/job.py": pyJob}
+	for k := range maxWorldFiles - 1 {
+		tree[fmt.Sprintf("app/opts%03d.py", k)] = fmt.Sprintf("class Options%d:\n    def configure(self, k, v):\n", k) + strings.Repeat("        setattr(self, k, v)\n", 1500)
+	}
+	limit := 5 * time.Second
+	if raceDetector {
+		limit = time.Minute
+	}
+	s := leadStage(t, treeJob(t, tree))
+	window, anchor := leadWindow(t, s, "app/job.py", "return self.helper(x)", 0)
+	began := time.Now()
+	l := resolveOne(t, s, record.LeadNeedDefinition, "helper", window, anchor)
+	if took := time.Since(began); took > limit {
+		t.Fatalf("the method lead took %v", took)
+	}
+	if !l.Resolved() || len(l.Targets) != 1 || l.Targets[0].Path != "app/job.py" {
+		t.Fatalf("lead %+v", l)
+	}
+}
+
 // A source of many comparisons and names in one statement costs the lead
 // reader one pass: TypeScript arrays of 1,500 "helper < b" and 1,200
 // "c > (helper)" (each "<" or "(" no longer reads to the statement's end or

@@ -1310,27 +1310,60 @@ func pyBaseWalk(tokens []callToken, blocks []pyBlock, b pyBlock, visit func(name
 	}
 }
 
+// pyReceivers reads the receivers of one Python source's calls of
+// setattr's kind (pyClassReceiver), each name's bindings, each first
+// parameter's def and each def's kind read once: a source of many such
+// calls through one self is read in time linear in its calls. plainReads
+// and scopeReads count the defs and names read.
+type pyReceivers struct {
+	tokens     []callToken
+	blocks     []pyBlock
+	bindings   map[string][]scriptOccurrence
+	firsts     map[int]int
+	plains     map[int]bool
+	bases      map[int][]string
+	plainReads int
+	scopeReads int
+}
+
+func newPyReceivers(tokens []callToken, blocks []pyBlock) *pyReceivers {
+	return &pyReceivers{tokens: tokens, blocks: blocks, bindings: map[string][]scriptOccurrence{}, firsts: map[int]int{}, plains: map[int]bool{},
+		bases: map[int][]string{}}
+}
+
+// plain is pyPlainMethod of def block def, read once.
+func (r *pyReceivers) plain(def int) bool {
+	v, ok := r.plains[def]
+	if !ok {
+		r.plainReads++
+		v = pyPlainMethod(r.tokens, r.blocks, def)
+		r.plains[def] = v
+	}
+	return v
+}
+
 // pyClassReceiver reads the expression from token from to before token end
 // (a call's argument, an attribute's receiver), parentheses around it
 // aside. class is visibly a class: cls; the first parameter of a def in a
-// class body Python calls with the class (pyClassParameter); type(...);
+// class body Python calls with the class (classParameter); type(...);
 // ... .__class__; super() in a def that is no plain method. name is a name
 // it cannot tell, a class when the world declares one of the name
 // (leadWorld.pythonClass): a single name, or the last part of a dotted
 // one (job.Job). bases are the bases outside the file of the class whose
-// instance a single name is (pyInstanceBases): a class when the world
+// instance a single name is (instanceBases): a class when the world
 // declares one of them a metaclass. Anything else (a local, a parameter,
 // self of a plain method, an attribute) it reads as an instance.
-func pyClassReceiver(tokens []callToken, blocks []pyBlock, scopes map[string]scriptScopes, from, end int) (class bool, name string, bases []string) {
+func (r *pyReceivers) pyClassReceiver(from, end int) (class bool, name string, bases []string) {
+	tokens := r.tokens
 	for end-from >= 3 && tokenIs(tokens, from, "(") && tokens[from].close == end-1 {
 		from, end = from+1, end-1
 	}
 	switch {
 	case end-from == 1 && tokenName(tokens, from) && !tokens[from].quoted:
-		if tokens[from].text == "cls" || pyClassParameter(tokens, blocks, scopes, from) {
+		if tokens[from].text == "cls" || r.classParameter(from) {
 			return true, "", nil
 		}
-		return false, tokens[from].text, pyInstanceBases(tokens, blocks, scopes, from)
+		return false, tokens[from].text, r.instanceBases(from)
 	case end-from >= 2 && tokenIs(tokens, end-1, "__class__") && tokenIs(tokens, end-2, "."):
 		return true, "", nil
 	case tokenIs(tokens, from+1, "(") && tokens[from+1].close == end-1:
@@ -1338,7 +1371,7 @@ func pyClassReceiver(tokens []callToken, blocks []pyBlock, scopes map[string]scr
 		case tokenIs(tokens, from, "type"):
 			return true, "", nil
 		case tokenIs(tokens, from, "super") && from+2 == end-1:
-			return !pyPlainMethod(tokens, blocks, innermostBlock(blocks, from, false)), "", nil
+			return !r.plain(innermostBlock(r.blocks, from, false)), "", nil
 		}
 	case pyDottedName(tokens, from, end):
 		return false, tokens[end-1].text, nil
@@ -1360,25 +1393,43 @@ func pyDottedName(tokens []callToken, from, end int) bool {
 	return true
 }
 
-// pyFirstParameterOf is the def block directly in a class body whose first
+// firstParameterOf is the def block directly in a class body whose first
 // parameter binds name token at where it stands, -1 when there is none.
-// scopes holds the scopes of each name read so far.
-func pyFirstParameterOf(tokens []callToken, blocks []pyBlock, scopes map[string]scriptScopes, at int) int {
-	s, ok := scopes[tokens[at].text]
+func (r *pyReceivers) firstParameterOf(at int) int {
+	tokens, name := r.tokens, r.tokens[at].text
+	bindings, ok := r.bindings[name]
 	if !ok {
-		s = scriptScopesOf(tokens, tokens[at].text, true, false, nil)
-		scopes[tokens[at].text] = s
+		r.scopeReads++
+		for _, o := range scriptScopesOf(tokens, name, true, false, nil).occurrences {
+			if o.kind == occBinding && !o.module {
+				bindings = append(bindings, o)
+			}
+		}
+		r.bindings[name] = bindings
 	}
-	var around []scriptOccurrence
-	for _, o := range s.occurrences {
-		if o.kind == occBinding && !o.module && o.from <= at && at <= o.to {
-			around = append(around, o)
+	p := -1
+	for _, o := range bindings {
+		if o.from <= at && at <= o.to {
+			if p >= 0 {
+				return -1
+			}
+			p = o.at
 		}
 	}
-	if len(around) != 1 {
+	if p < 0 {
 		return -1
 	}
-	p := around[0].at
+	if def, ok := r.firsts[p]; ok {
+		return def
+	}
+	def := pyFirstParameterDef(tokens, r.blocks, p)
+	r.firsts[p] = def
+	return def
+}
+
+// pyFirstParameterDef is the def block directly in a class body whose first
+// parameter is binding token p, -1 when there is none.
+func pyFirstParameterDef(tokens []callToken, blocks []pyBlock, p int) int {
 	open := tokens[p].parent
 	if open < 2 || !tokenIs(tokens, open, "(") || open+1 != p || !tokenIs(tokens, open-2, "def") {
 		return -1
@@ -1393,31 +1444,35 @@ func pyFirstParameterOf(tokens []callToken, blocks []pyBlock, scopes map[string]
 	return def
 }
 
-// pyClassParameter reports a name token at bound, where it stands, to the
+// classParameter reports a name token at bound, where it stands, to the
 // first parameter of a def directly in a class body that Python calls with
 // the class: no plain method (pyPlainMethod) and not a staticmethod.
-func pyClassParameter(tokens []callToken, blocks []pyBlock, scopes map[string]scriptScopes, at int) bool {
-	def := pyFirstParameterOf(tokens, blocks, scopes, at)
-	return def >= 0 && !pyPlainMethod(tokens, blocks, def) && !slices.Contains(pyDecorators(tokens, blocks[def]), "staticmethod")
+func (r *pyReceivers) classParameter(at int) bool {
+	def := r.firstParameterOf(at)
+	return def >= 0 && !r.plain(def) && !slices.Contains(pyDecorators(r.tokens, r.blocks[def]), "staticmethod")
 }
 
-// pyInstanceBases are the bases the file does not declare (object aside)
-// of the class, and of the classes it derives from in the file
-// (pyBaseWalk), whose plain method binds name token at, where it stands, as
-// its first parameter: the parameter is a class when the world declares
-// one of them a metaclass (leadWorld.pythonMetaclass).
-func pyInstanceBases(tokens []callToken, blocks []pyBlock, scopes map[string]scriptScopes, at int) []string {
-	def := pyFirstParameterOf(tokens, blocks, scopes, at)
-	if def < 0 || !pyPlainMethod(tokens, blocks, def) {
+// instanceBases are the bases the file does not declare (object aside) of
+// the class, and of the classes it derives from in the file (pyBaseWalk),
+// whose plain method binds name token at, where it stands, as its first
+// parameter: the parameter is a class when the world declares one of them
+// a metaclass (leadWorld.pythonMetaclass).
+func (r *pyReceivers) instanceBases(at int) []string {
+	def := r.firstParameterOf(at)
+	if def < 0 || !r.plain(def) {
 		return nil
 	}
-	var out []string
-	pyBaseWalk(tokens, blocks, blocks[innermostBlock(blocks, blocks[def].first, false)], func(name string, declared bool) bool {
+	if out, ok := r.bases[def]; ok {
+		return out
+	}
+	out := []string{}
+	pyBaseWalk(r.tokens, r.blocks, r.blocks[innermostBlock(r.blocks, r.blocks[def].first, false)], func(name string, declared bool) bool {
 		if !declared && name != "object" && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 		return true
 	})
+	r.bases[def] = out
 	return out
 }
 
@@ -1702,13 +1757,18 @@ var pyPatchWords = []string{"setattr", "delattr", "__setattr__", "__delattr__", 
 // serializer). A class's __dict__ cannot be written, so no write through
 // one patches a class.
 func pyPatches(tokens []callToken) (patches bool, names, bases []string) {
-	var blocks []pyBlock
+	patches, names, bases, _ = pyPatchesRead(tokens)
+	return patches, names, bases
+}
+
+// pyPatchesRead is pyPatches and the receivers it read (nil when it read
+// none).
+func pyPatchesRead(tokens []callToken) (patches bool, names, bases []string, read *pyReceivers) {
 	var st *pyStatements
 	var aliases map[string]string
-	scopes := map[string]scriptScopes{}
 	class := func(from, end int) bool {
-		if blocks == nil {
-			blocks = pythonBlocks(tokens)
+		if read == nil {
+			read = newPyReceivers(tokens, pythonBlocks(tokens))
 			// An import alias of a class is the class (from .job import
 			// Job as J).
 			aliases = map[string]string{}
@@ -1718,7 +1778,7 @@ func pyPatches(tokens []callToken) (patches bool, names, bases []string) {
 				}
 			}
 		}
-		c, name, of := pyClassReceiver(tokens, blocks, scopes, from, end)
+		c, name, of := read.pyClassReceiver(from, end)
 		if imported, ok := aliases[name]; ok {
 			name = imported
 		}
@@ -1743,7 +1803,7 @@ func pyPatches(tokens []callToken) (patches bool, names, bases []string) {
 		case "setattr", "delattr":
 			// setattr(x, name, v) sets x's.
 			if pyJoinedName(tokens, i+1, 1) || pyComputedName(tokens, i+1, 1) && argument(i+1) {
-				return true, nil, nil
+				return true, nil, nil, read
 			}
 		case "__setattr__", "__delattr__":
 			n := 0
@@ -1754,16 +1814,16 @@ func pyPatches(tokens []callToken) (patches bool, names, bases []string) {
 			case tokenIs(tokens, i-1, "def"):
 				// Its def patches nothing by itself.
 			case pyJoinedName(tokens, i+1, n):
-				return true, nil, nil
+				return true, nil, nil, read
 			case tokenIs(tokens, i-1, ".") && tokenIs(tokens, i-2, "type") && !tokenIs(tokens, i-3, "."):
 				// type.__setattr__(C, name, v) sets a class's.
 				if pyComputedName(tokens, i+1, 1) {
-					return true, nil, nil
+					return true, nil, nil, read
 				}
 			case tokenIs(tokens, i-1, ".") && tokenIs(tokens, i-2, "object") && !tokenIs(tokens, i-3, "."):
 				// object.__setattr__(x, name, v) sets x's.
 				if pyComputedName(tokens, i+1, 1) && argument(i+1) {
-					return true, nil, nil
+					return true, nil, nil, read
 				}
 			case tokenIs(tokens, i-1, "."):
 				// x.__setattr__(name, v) sets x's.
@@ -1779,30 +1839,30 @@ func pyPatches(tokens []callToken) (patches bool, names, bases []string) {
 					from -= 2
 				}
 				if pyComputedName(tokens, i+1, 0) && from >= 0 && class(from, i-1) {
-					return true, nil, nil
+					return true, nil, nil, read
 				}
 			case pyComputedName(tokens, i+1, 0):
-				return true, nil, nil
+				return true, nil, nil, read
 			}
 		case "__getattribute__":
 			if tokenIs(tokens, i-1, "def") {
-				return true, nil, nil
+				return true, nil, nil, read
 			}
 		case "__class__":
 			if st == nil {
 				st = newPyStatements(tokens)
 			}
 			if tokenIs(tokens, i-1, ".") && (assignsAfter(tokens, i) || st.targetAttribute(tokens, i)) {
-				return true, nil, nil
+				return true, nil, nil, read
 			}
 		case "metaclass":
 			if tokenIs(tokens, i+1, "=") && !tokenIs(tokens, i+2, "=") &&
 				!(tokenIs(tokens, i+2, "ABCMeta") && !tokenIs(tokens, i+3, ".") || tokenIs(tokens, i+2, "abc") && tokenIs(tokens, i+3, ".") && tokenIs(tokens, i+4, "ABCMeta")) {
-				return true, nil, nil
+				return true, nil, nil, read
 			}
 		}
 	}
-	return false, names, bases
+	return false, names, bases, read
 }
 
 // pyComputedName reports a call of setattr's kind, whose "(" would be token
