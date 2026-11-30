@@ -34,7 +34,8 @@ import (
 // initializer's braces or a lambda at namespace scope bind nothing; so does, in C++ with a
 // system include, a name the C library also declares. A name in a template
 // parameter list declares nothing. A function-like macro in a declaration's
-// specifiers (API(int) f(int x)) is part of its type (nativeTypeMacros). A header anchor reads with C++ rules (no
+// specifiers (API(int) f(int x), int ATTR(unused) f(int x)) is part of its
+// type (nativeTypeMacros). A header anchor reads with C++ rules (no
 // translation unit says which language includes it); an included header
 // follows its includer.
 
@@ -195,16 +196,19 @@ var nativeStorageWords = []string{"static", "extern", "inline", "__inline", "__i
 // nativeTypeMacros is the index in pairs (nativeNamePairs of the head h) of
 // the name "(" pair a namespace-scope declaration declares: the first, past
 // function-like macros in its specifiers (API(int) f(void), static API(int)
-// CALL(c) f(void)). Such a macro is a pair before another that only storage
-// words, qualifiers (nativeStorageWords) and such macros stand before (a
-// macro after a definition's parameters, f(void) NOTHROW(x), is none): no
-// call stands there at namespace scope, so the later pair declares. A macro
-// that holds the declared name (MACRO(f, int)) declares nothing the reader
-// sees.
+// CALL(c) f(void), int ATTR(unused) f(void)). Such a macro is a pair before
+// another that only storage words, qualifiers (nativeStorageWords) and such
+// macros stand before, or one named in capitals before a pair that is not
+// (nativeCapitals): no call stands there at namespace scope, so the later
+// pair declares. A macro after a definition's parameters (int f(void)
+// NOTHROW(x)) is none: the earlier pair is no capitals one after a type. A
+// macro that holds the declared name (MACRO(f, int)) declares nothing the
+// reader sees.
 func nativeTypeMacros(t []callToken, h, pairs []int) int {
 	from := 0
 	for m, x := range pairs[:len(pairs)-1] {
-		for y := from; y < x-1; y++ {
+		macro := nativeCapitals(t[h[x]-1].text) && !nativeCapitals(t[h[pairs[m+1]]-1].text)
+		for y := from; y < x-1 && !macro; y++ {
 			if !slices.ContainsFunc(nativeStorageWords, func(w string) bool { return tokenIs(t, h[y], w) }) {
 				return m
 			}
@@ -212,6 +216,22 @@ func nativeTypeMacros(t []callToken, h, pairs []int) int {
 		from = x + 1
 	}
 	return len(pairs) - 1
+}
+
+// nativeCapitals reports a name in capitals (digits and "_" besides), as
+// macros are named.
+func nativeCapitals(name string) bool {
+	letter := false
+	for _, c := range name {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			letter = true
+		case c >= '0' && c <= '9' || c == '_':
+		default:
+			return false
+		}
+	}
+	return letter
 }
 
 // declScope is the namespace path of token x when it sits at namespace
@@ -279,20 +299,7 @@ func (u *nativeUnit) callScope(x int) (scope []string, fn nativeBlock, body int,
 // fixture, whose members a call there may name.
 func (u *nativeUnit) macroBody(fn nativeBlock, body int) bool {
 	h := u.head(body)
-	if len(h) == 0 || h[0] != fn.name {
-		return false
-	}
-	name, letter := u.tokens[fn.name].text, false
-	for _, c := range name {
-		switch {
-		case c >= 'A' && c <= 'Z':
-			letter = true
-		case c >= '0' && c <= '9' || c == '_':
-		default:
-			return false
-		}
-	}
-	return letter
+	return len(h) > 0 && h[0] == fn.name && nativeCapitals(u.tokens[fn.name].text)
 }
 
 // nativeDeclarator reports token i (a name no "(" follows) as the name a
