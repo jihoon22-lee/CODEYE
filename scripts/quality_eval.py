@@ -73,7 +73,9 @@ REGISTRY = "holdout-registry.jsonl"
 HOLDOUT_LABEL = "holdout_seen_by_prior_revision"
 SPENT_LABEL = "split_seal_spent"
 BUDGET_REFUSALS = ("budget_exhausted", "request_limit_reached", "relay_halted")
-# Relay settlement prices (microUSD per token; model_budget_relay.PRICE_INPUT_WORST / PRICE_OUTPUT).
+# Relay settlement prices of the OpenAI models (microUSD per token; model_budget_relay.WORST_RATES).
+# A batch is priced at its ledger's own rates (ledger_prices); these are the default when no ledger
+# or model names other rates.
 PRICE_IN, PRICE_OUT = 5, 10
 
 # Planner fallback when no history directory is given (docs/EVALUATION.md#표본과-예산). Source: docs/EVALUATION.md#회귀-집합-실행,
@@ -338,6 +340,24 @@ def ledger_report(ledger):
     return json.loads(out.stdout)
 
 
+def ledger_prices(report):
+    """(input, output) worst-case microUSD per token the ledger settles at (its header pricing)."""
+    pricing = report.get("pricing") or {}
+    rates = (pricing.get("input_worst_microusd_per_token"), pricing.get("output_microusd_per_token"))
+    if not all(isinstance(r, int) and not isinstance(r, bool) and r > 0 for r in rates):
+        raise SystemExit("relay --report has no ledger pricing")
+    return rates
+
+
+def model_prices(model):
+    """(input, output) worst-case rates of a relay model (PROVIDER/MODEL or the bare relay model)."""
+    import model_budget_relay as gateway
+    name = model.split("/", 1)[1] if "/" in model else model
+    if name not in gateway.WORST_RATES:
+        raise SystemExit(f"--model {model}: not a relay model ({', '.join(gateway.ALLOWED_MODELS)})")
+    return gateway.WORST_RATES[name]
+
+
 def ledger_records(ledger, start=0):
     """Ledger records from index start (complete lines only; never writes)."""
     data = Path(ledger).read_bytes()
@@ -408,7 +428,8 @@ def history_profile(dirs):
 
 
 def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAULTS["repair_rate"],
-             max_calls=DEFAULTS["review_max_calls"], slices_unknown=False, budget=None):
+             max_calls=DEFAULTS["review_max_calls"], slices_unknown=False, budget=None,
+             prices=(PRICE_IN, PRICE_OUT)):
     """Calls and conservative ledger cost for a review batch.
 
     expected: per-role calls of the same variant in history (else history's per-variant average,
@@ -429,23 +450,29 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     budget (agent_budget) only lowers the per-call input and output assumed when a cost comes from
     history input sizes or constants; usage recorded in history and the number of calls stay as
     measured, so a smaller request budget (more slices, more calls) is not predicted.
+    prices: the ledger's (input, output) worst-case microUSD per token.
     """
     roles = PACK_ROLES
     base = CONSTANTS
     rates = dict(base["calls_per_variant"])
     basis = "constants:" + base["source"]
-    per_call = {r: base["ledger_microusd_per_call"] for r in roles}
+    price_in, price_out = prices
+    # The constant is the measured ledger charge per call at the OpenAI rates; other rates
+    # price the same measured tokens.
+    constant = (base["ledger_microusd_per_call"] if tuple(prices) == (PRICE_IN, PRICE_OUT) else
+                int(base["input_tokens_per_call"] * price_in + base["output_tokens_per_call"] * price_out))
+    per_call = {r: constant for r in roles}
     if history:
         basis = "history:" + ",".join(history["dirs"])
         rates = {r: history["calls_per_variant"].get(r, 0.0) for r in roles}
         for r in roles:
             if r in history["usage_mean"]:
                 i, o = history["usage_mean"][r]
-                per_call[r] = int(i * PRICE_IN + o * PRICE_OUT)
+                per_call[r] = int(i * price_in + o * price_out)
             elif r in history["input_bytes_max"]:
                 size = min(history["input_bytes_max"][r], (budget or {}).get("review_request_bytes", float("inf")))
                 out_tokens = min(DEFAULTS["output_tokens_upper"], (budget or {}).get("review_output_tokens", float("inf")))
-                per_call[r] = int(size / DEFAULTS["bytes_per_token"] * PRICE_IN + out_tokens * PRICE_OUT)
+                per_call[r] = int(size / DEFAULTS["bytes_per_token"] * price_in + out_tokens * price_out)
     n = len(plan)
     expected_calls = 0.0
     expected_cost = 0.0
@@ -478,7 +505,7 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         upper_calls += 2
         upper_cost += 2 * per_call["leads"] * margin
     out = {"variants": n, "basis": basis, "margin": margin, "repair_rate": repair_rate, "max_calls": max_calls,
-           "slices_unknown": slices_unknown,
+           "slices_unknown": slices_unknown, "prices_microusd_per_token": {"input": price_in, "output": price_out},
            "per_call_microusd": per_call, "calls_per_variant": rates,
            "expected": {"calls": round(expected_calls, 1), "ledger_microusd": int(expected_cost)},
            "upper": {"calls": int(upper_calls + 0.999), "ledger_microusd": int(upper_cost)}}
@@ -811,7 +838,8 @@ def echo_audit(requests, records, phrases_file):
 
 
 def run_batch(args):
-    from eval_harness import Cluster, build_product, file_sha256, home_relative, keep_review_artifacts, tree_digest
+    from eval_harness import (MODEL_KEY_VARIABLES, Cluster, build_product, file_sha256, home_relative,
+                              keep_review_artifacts, tree_digest)
     import test_postgres
 
     corpus = Corpus(args.corpus, args.split, args.cache)
@@ -860,6 +888,9 @@ def run_batch(args):
             raise SystemExit("--model does not match the relay file's model")
         report_before = ledger_report(args.ledger)
         upstream = report_before.get("upstream", "openai")
+        prices = ledger_prices(report_before)
+        if prices != model_prices(str(relay["model"])):
+            raise SystemExit("the relay's model is not priced like its ledger: use the ledger of that model")
         if args.dry_run != (upstream == "test-loopback"):
             raise SystemExit("--dry-run must be given exactly when the relay ledger belongs to the test upstream")
         phrases = Path(args.forbidden_phrases).read_bytes()
@@ -876,7 +907,7 @@ def run_batch(args):
         forbidden["allow_model_echo"] = bool(active[-1].get("allow_model_echo"))
         history = history_profile([Path(h) for h in args.history or []])
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=budget)
+                       slices_unknown=corpus.project, budget=budget, prices=prices)
         refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve)
         write_json(batch / "plan.json", {"estimate": est, "refusal": refusal, "selection": selection})
         if refusal:
@@ -939,7 +970,7 @@ def run_batch(args):
         source = base / "source"
         source.mkdir()
         with test_postgres.temporary_postgres(base) as (url, env, _):
-            env = {k: v for k, v in env.items() if k != "OPENAI_API_KEY"}
+            env = {k: v for k, v in env.items() if k not in MODEL_KEY_VARIABLES}
             env["CODEYE_DATABASE_URL"] = url
             binary = build_product(base, build_root, env)
             flags = help_flags(binary)
@@ -1015,7 +1046,8 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
     if review:
         est_one = estimate(plan[:1], history=history_profile([Path(h) for h in args.history or []]),
                            margin=args.margin, max_calls=args.review_max_calls,
-                           slices_unknown=corpus.project, budget=agent_budget(args))["upper"]
+                           slices_unknown=corpus.project, budget=agent_budget(args),
+                           prices=ledger_prices(ledger_report(ledger)))["upper"]
     deadline = time.monotonic() + args.timeout
     while queue or inflight:
         if not cluster.alive():
@@ -1128,6 +1160,7 @@ def allow_text(output, batches=(), dumps=()):
     requests (system messages and user text outside <review-input>: OpenCode's prompt, the pack
     instructions and the role contracts). Review inputs themselves are never taken from dumps."""
     import re
+    from fake_model_upstream import payload_messages
     tool, envelope = set(), set()
     for batch in batches:
         for f in sorted((Path(batch) / "reports").glob("*.json")):
@@ -1139,8 +1172,8 @@ def allow_text(output, batches=(), dumps=()):
     for d in dumps:
         for f in sorted(Path(d).glob("*.json")):
             payload = json.loads(f.read_bytes())
-            for m in payload.get("input", []):
-                text = m.get("content", "")
+            for m in payload_messages(payload):  # a Responses or Messages payload
+                text = m["content"]
                 if m.get("role") == "user":
                     text = re.sub(r"<review-input>\n.*?\n</review-input>", "", text, flags=re.S)
                 envelope.add(text)
@@ -1196,7 +1229,11 @@ def main(argv=None):
     p = sub.add_parser("plan", help="selection and estimate only")
     add_selection(p)
     p.add_argument("--history", action="append", help="saved review batch dir (repeatable)")
-    p.add_argument("--ledger", help="relay ledger to check the estimate against (read only)")
+    p.add_argument("--ledger", help="relay ledger to check the estimate against (read only); the estimate "
+                                    "uses its prices")
+    p.add_argument("--model", help="relay model to price the estimate at without --ledger (e.g. "
+                                   "codeye-gateway/claude-opus-5-5; default the OpenAI rates); with --ledger it "
+                                   "must be priced like the ledger")
     p.add_argument("--margin", type=float, default=DEFAULTS["margin"])
     p.add_argument("--review-max-calls", type=int, default=DEFAULTS["review_max_calls"],
                    help="the agents' model call ceiling per attempt (codeye agent --review-max-calls)")
@@ -1298,15 +1335,20 @@ def main(argv=None):
         plan = variant_plan(corpus, chosen, set(args.variants.split(",")) if args.variants else None, args.repeat,
                             set(args.repeat_cases.split(",")) if args.repeat_cases else None)
         history = history_profile([Path(h) for h in args.history or []])
+        report = ledger_report(args.ledger) if args.ledger else None
+        prices = model_prices(args.model) if args.model else (PRICE_IN, PRICE_OUT)
+        if report is not None:
+            if args.model and ledger_prices(report) != prices:
+                raise SystemExit("--model is not priced like the --ledger")
+            prices = ledger_prices(report)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=agent_budget(args))
+                       slices_unknown=corpus.project, budget=agent_budget(args), prices=prices)
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
                "usd": {"expected": est["expected"]["ledger_microusd"] / 1e6, "upper": est["upper"]["ledger_microusd"] / 1e6}}
-        if args.ledger:
-            report = ledger_report(args.ledger)
-            out["ledger"] = {k: report.get(k) for k in ("upstream", "remaining_microusd", "requests", "max_requests",
-                                                         "halted")}
+        if report is not None:
+            out["ledger"] = {k: report.get(k) for k in ("upstream", "model", "remaining_microusd", "requests",
+                                                         "max_requests", "halted")}
             out["refusal"] = budget_gate(est, report, parse_usd(args.reserve_usd), args.request_reserve)
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 1 if out.get("refusal") else 0

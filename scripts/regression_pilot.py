@@ -13,7 +13,8 @@ import tempfile
 import time
 from uuid import uuid4
 
-from eval_harness import Cluster, extract_commit, keep_review_artifacts, tree_digest
+from eval_harness import MODEL_KEY_VARIABLES, Cluster, extract_commit, keep_review_artifacts, tree_digest
+from fake_model_upstream import payload_messages
 
 
 DEV_AGENT_MARKER = "<!-- CODEYE test fixture (TC-97)."
@@ -568,14 +569,14 @@ _NORMALIZE = [
 
 def normalized_requests(dump):
     """The (role, prompt) of every request a fake_model_upstream.py --dump
-    directory holds, with run-specific identities replaced (UUIDs, evidence
+    directory holds (either API shape), with run-specific identities replaced (UUIDs, evidence
     and observation IDs bound to the snapshot digest, digests, the random
     source directory, temporary paths and the date OpenCode's system prompt
     gives)."""
     out = []
     for path in sorted(Path(dump).glob("*.json")):
         payload = json.loads(path.read_bytes())
-        text = "\n".join(str(m.get("content", "")) for m in payload.get("input", []) if isinstance(m, dict))
+        text = "\n".join(m["content"] for m in payload_messages(payload))
         for pattern, repl in _NORMALIZE:
             text = pattern.sub(repl, text)
         role = re.search(r"^Role: ([a-z]+)$", text, re.M)
@@ -605,7 +606,8 @@ def dry_run(args, root):
         raise SystemExit("--dry-run needs the ledger of a relay started with --test-upstream")
     env = dict(os.environ, CODEYE_PILOT_RELAY_FILE=str(args.relay_file), CODEYE_PILOT_RESULTS=str(args.results),
                CODEYE_PILOT_CASES=args.cases, CODEYE_PILOT_LEDGER=str(args.ledger))
-    env.pop("OPENAI_API_KEY", None)
+    for key in MODEL_KEY_VARIABLES:
+        env.pop(key, None)
     for key, value in (("CODEYE_PILOT_GITLEAKS", args.gitleaks), ("CODEYE_PILOT_REVIEW_MAX_CALLS", args.max_calls), ("CODEYE_PILOT_COMMIT", args.pilot_commit),
                        ("CODEYE_PILOT_TOOLS", " ".join(args.tool or []))):
         env.pop(key, None)
@@ -616,7 +618,7 @@ def dry_run(args, root):
     with tempfile.TemporaryDirectory(prefix="codeye-pilot-dry-") as directory:
         base = Path(directory)
         with temporary_postgres(base) as (url, penv, _):
-            penv = {k: v for k, v in penv.items() if k != "OPENAI_API_KEY"}
+            penv = {k: v for k, v in penv.items() if k not in MODEL_KEY_VARIABLES}
             penv["CODEYE_DATABASE_URL"] = url
             subprocess.run(["go", "build", "-o", str(base / "codeye"), "./cmd/codeye"], cwd=args.build_root, env=penv, check=True)
             subprocess.run([str(base / "codeye"), "migrate"], cwd=base, env=penv, check=True, capture_output=True, timeout=120)

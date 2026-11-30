@@ -87,10 +87,12 @@ func RelayProvider(r *LocalModelRelay) *ModelProvider {
 // Relay reports whether p is the QA relay.
 func (p *ModelProvider) Relay() bool { return p != nil && p.relay != nil }
 
-// MeteredModel reports whether the budget relay accepts this upstream model.
+// MeteredModel reports whether the budget relay accepts this upstream model
+// (scripts/model_budget_relay.py ALLOWED_MODELS: its OpenAI and Anthropic
+// models).
 func MeteredModel(id string) bool {
 	switch id {
-	case "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna":
+	case "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "claude-opus-5-5", "claude-sonnet-5-5":
 		return true
 	}
 	return false

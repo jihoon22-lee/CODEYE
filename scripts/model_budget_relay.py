@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""QA-only loopback relay: Chat Completions in (OpenCode), OpenAI Responses API out.
+"""QA-only loopback relay: Chat Completions in (OpenCode), one pinned paid API out.
 
 This is NOT a CODEYE product component and not the product model path (D10).
 It exists only for a human-approved, budget-capped OpenCode integration probe.
@@ -8,11 +8,18 @@ Guarantees (see docs/EVALUATION.md):
 - Listens on 127.0.0.1 only, per-run random bearer token, no CORS, Origin rejected.
 - Rebuilds every upstream payload from text-only messages with an output cap
   (--max-output-tokens, never above the hard maximum).
-- Upstream is pinned to https://api.openai.com/v1/responses via http.client
-  (no proxy, no redirect, no retry). OPENAI_API_KEY is read once from the
-  environment and never written or logged.
+- The model decides the upstream, and each upstream is pinned via http.client
+  (no proxy, no redirect, no retry): gpt-* models go to
+  https://api.openai.com/v1/responses with OPENAI_API_KEY, claude-* models to
+  https://api.anthropic.com/v1/messages with ANTHROPIC_API_KEY (CLAUDE_API_KEY
+  when that is unset). The key is read once from the environment and never
+  written or logged.
+- No silent switch to another model: the Messages payload carries no fallback
+  parameter, a refusal is a failure, and a reply naming another model halts.
 - Every upstream request is reserved in a JSONL ledger (flock + fsync) before it
-  is sent. Failures, missing usage and crashes are charged the full reservation.
+  is sent, at the worst-case prices of its model. Failures, missing usage and
+  crashes are charged the full reservation. A ledger belongs to one upstream
+  (and a Claude ledger to one model) and a relay refuses any other.
 - Errors returned to clients use non-retryable HTTP statuses only, so SDK retry
   loops cannot silently multiply paid calls.
 - One request is upstream at a time. A queued request whose client has closed
@@ -24,11 +31,13 @@ Guarantees (see docs/EVALUATION.md):
   forwarded; a durable `blocked` ledger record (no charge) is written instead.
   Budget/request-limit refusals are also recorded (`refused`, no charge).
 - dry runs only: --test-upstream http://127.0.0.1:PORT replaces the pinned
-  endpoint with a loopback fake. It never reads OPENAI_API_KEY, accepts no other
-  host, and binds the ledger to the test upstream (a real relay refuses that
-  ledger and a test relay refuses a real one). Default behaviour is unchanged.
+  endpoint with a loopback fake that is spoken to in the model's API shape. It
+  never reads a key, accepts no other host, and binds the ledger to the test
+  upstream (a real relay refuses that ledger and a test relay refuses a real
+  one). Default behaviour is unchanged.
 
-Stdlib only; Linux/macOS (fcntl).
+Stdlib only, on purpose: no provider SDK is installed or downloaded for this
+QA tool. Linux/macOS (fcntl).
 """
 from __future__ import annotations
 
@@ -59,9 +68,23 @@ import uuid
 UPSTREAM_HOST = "api.openai.com"
 UPSTREAM_PORT = 443
 UPSTREAM_PATH = "/v1/responses"  # OpenCode-facing side stays /v1/chat/completions
-ALLOWED_MODELS = ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna")
+OPENAI_MODELS = ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna")
 SERVICE_TIER = "default"
 REASONING_EFFORT = "low"
+# Anthropic Messages API. The newer API version changes sampling parameters
+# and citation/document blocks, none of which the relay sends.
+ANTHROPIC_HOST = "api.anthropic.com"
+ANTHROPIC_PORT = 443
+ANTHROPIC_PATH = "/v1/messages"
+ANTHROPIC_VERSION = "2023-06-01"
+ANTHROPIC_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
+# output_config.effort. The API default differs per model (Opus 5.5 medium,
+# Sonnet 5.5 high), so the relay always sends one; a client that names none
+# gets the effort the OpenAI path pins.
+ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_EFFORT = REASONING_EFFORT
+ALLOWED_MODELS = OPENAI_MODELS + ANTHROPIC_MODELS
+OPENAI, ANTHROPIC = "openai", "anthropic"
 
 HARD_CAP_MICROUSD = 25_000_000  # $25 for all processes sharing one ledger
 # Integer microUSD per token. $X per 1M tokens == X microUSD per token.
@@ -69,10 +92,17 @@ HARD_CAP_MICROUSD = 25_000_000  # $25 for all processes sharing one ledger
 # ($2.50) and 12h cache write ($5). Output ($10) includes reasoning tokens.
 PRICE_INPUT_WORST = 5
 PRICE_OUTPUT = 10
+# Worst-case (input, output) microUSD per token of each model. Claude input is
+# the base input price: the relay sends no cache_control, so the API writes no
+# cache (5-minute and 1-hour cache writes cost more) and a cache read costs
+# less. Output includes thinking tokens.
+WORST_RATES = {**{model: (PRICE_INPUT_WORST, PRICE_OUTPUT) for model in OPENAI_MODELS},
+               "claude-opus-5-5": (4, 20), "claude-sonnet-5-5": (2, 10)}
 # Tenths of a microUSD per token, uncached Standard prices. Informational
-# only; admission and settlement keep the shared worst-case rates above.
+# only; admission and settlement keep the worst-case rates above.
 STANDARD_RATES = {"gpt-6.2-sol": (20, 100), "gpt-6.1-sol": (20, 100),
-                  "gpt-6.1-terra": (10, 50), "gpt-6-luna": (1, 5)}
+                  "gpt-6.1-terra": (10, 50), "gpt-6-luna": (1, 5),
+                  "claude-opus-5-5": (40, 200), "claude-sonnet-5-5": (20, 100)}
 RESERVATION_MULTIPLIER = 2
 RESERVATION_FIXED_MICROUSD = 1000
 PER_MESSAGE_TOKENS = 16
@@ -113,11 +143,30 @@ PRICING = {
     "per_message_tokens": PER_MESSAGE_TOKENS,
     "fixed_prompt_tokens": FIXED_PROMPT_TOKENS,
 }
+
+
+def upstream_of(model: str) -> str:
+    """The pinned upstream a model is served by."""
+    return ANTHROPIC if model in ANTHROPIC_MODELS else OPENAI
+
+
+def pricing_for(model: str | None) -> dict:
+    """The ledger header pricing of a model. Every OpenAI model shares the
+    original constants (so existing ledgers stay valid); a Claude model has
+    its own rates."""
+    if model is None or upstream_of(model) == OPENAI:
+        return PRICING
+    rate_in, rate_out = WORST_RATES[model]
+    return {**PRICING, "input_worst_microusd_per_token": rate_in, "output_microusd_per_token": rate_out}
+
+
 ALLOWED_ROLES = ("system", "developer", "user", "assistant")
 INCOMPLETE_FINISH = {"max_output_tokens": "length", "content_filter": "content_filter"}
 # Statuses that delivered usable text to the client; anything else is a failure.
 NON_FAILURE_STATUSES = ("ok", "usage_missing", "tier_unverified")
 HALT_STATUSES = ("usage_out_of_bounds", "tier_mismatch", "model_mismatch")
+# Messages API stop reasons that deliver the reply; any other is a failure.
+MESSAGES_FINISH = {"end_turn": "stop", "max_tokens": "length"}
 # Client-visible statuses. AI SDK style clients retry 408/409/429/5xx; never use them.
 RETRYABLE_STATUSES = frozenset({408, 409, 429}) | frozenset(range(500, 600))
 SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -137,6 +186,8 @@ ROLE_HINT = re.compile(r"^Role: ([a-z]{1,32})$", re.M)
 TEST_UPSTREAM = re.compile(r"\Ahttp://127\.0\.0\.1:([0-9]{1,5})/?\Z")
 TEST_UPSTREAM_KIND = "test-loopback"
 TEST_UPSTREAM_KEY = "test-upstream-no-key"
+# Environment variables that may hold a real key; a test relay removes them all.
+KEY_VARIABLES = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY")
 
 
 class LedgerError(Exception):
@@ -210,15 +261,17 @@ def parse_budget(text: str) -> int:
     return micro
 
 
-def reservation_for(input_bytes: int, message_count: int, output_cap: int) -> tuple[int, int]:
-    """Return (input token upper bound, reserved microUSD).
+def reservation_for(input_bytes: int, message_count: int, output_cap: int,
+                    rates: tuple[int, int] = (PRICE_INPUT_WORST, PRICE_OUTPUT)) -> tuple[int, int]:
+    """Return (input token upper bound, reserved microUSD) at the model's
+    worst-case (input, output) rates.
 
     BPE tokens cover at least one UTF-8 byte each, so text bytes bound text tokens.
     Chat framing and any provider-injected preamble are covered by fixed allowances,
     and the whole worst-case price is doubled.
     """
     input_bound = input_bytes + PER_MESSAGE_TOKENS * message_count + FIXED_PROMPT_TOKENS
-    worst = input_bound * PRICE_INPUT_WORST + output_cap * PRICE_OUTPUT
+    worst = input_bound * rates[0] + output_cap * rates[1]
     return input_bound, RESERVATION_MULTIPLIER * worst + RESERVATION_FIXED_MICROUSD
 
 
@@ -235,10 +288,15 @@ class Ledger:
 
     def __init__(self, path: str, *, cap_microusd: int | None = None,
                  max_requests: int | None = None, create: bool = True,
-                 upstream_kind: str | None = None):
-        """upstream_kind: None (report/clear-halt: any ledger), "openai" (the
-        pinned endpoint; refuses a test ledger) or TEST_UPSTREAM_KIND (refuses
-        a real ledger; a new test ledger is marked in its header)."""
+                 upstream_kind: str | None = None, model: str | None = None):
+        """upstream_kind: None (report/clear-halt: any ledger), OPENAI or
+        ANTHROPIC (a pinned endpoint; refuses a ledger of any other upstream)
+        or TEST_UPSTREAM_KIND (refuses a real ledger; a new test ledger is
+        marked in its header). model: the model a relay serves. A Claude
+        ledger records its model and that model's prices in the header and
+        refuses any other model; an OpenAI ledger keeps the original header
+        and is shared by every OpenAI model (they share the worst-case
+        rates)."""
         self.path = path
         self._thread_lock = threading.Lock()
         flags = os.O_RDWR | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW
@@ -263,16 +321,23 @@ class Ledger:
                     header = {"type": "header", "v": LEDGER_VERSION, "created_at": _now(),
                               "cap_microusd": cap_microusd,
                               "max_requests": max_requests or DEFAULT_MAX_REQUESTS,
-                              "pricing": PRICING}
-                    if upstream_kind == TEST_UPSTREAM_KIND:
-                        header["upstream"] = TEST_UPSTREAM_KIND  # real ledgers keep the original header
+                              "pricing": pricing_for(model)}
+                    if upstream_kind not in (None, OPENAI):
+                        header["upstream"] = upstream_kind  # OpenAI ledgers keep the original header
+                    if model is not None and upstream_of(model) == ANTHROPIC:
+                        header["model"] = model
                     self._append(header)
                     _fsync_dir(path)
                 else:
-                    kind = records[0].get("upstream", "openai")
+                    kind = records[0].get("upstream", OPENAI)
                     if upstream_kind is not None and kind != upstream_kind:
                         raise LedgerError("ledger belongs to the " + str(kind)[:32]
                                           + " upstream; use a separate ledger for each upstream")
+                    if model is not None and records[0].get("model") != (model if upstream_of(model) == ANTHROPIC
+                                                                         else None):
+                        owner = records[0].get("model") or "OpenAI"
+                        raise LedgerError("ledger belongs to the " + str(owner)[:32]
+                                          + " model; use a separate ledger for each Claude model")
                     state = self._state(records)
                     if cap_microusd is not None and cap_microusd < state["cap_microusd"]:
                         self._append({"type": "cap", "at": _now(), "cap_microusd": cap_microusd})
@@ -336,7 +401,8 @@ class Ledger:
             head = records[0]
             if head.get("type") != "header" or head.get("v") != LEDGER_VERSION:
                 raise LedgerError("ledger header missing or unsupported version")
-            if head.get("pricing") != PRICING:
+            model = head.get("model")
+            if model is not None and model not in ANTHROPIC_MODELS or head.get("pricing") != pricing_for(model):
                 raise LedgerError("ledger pricing differs from this relay version")
         return records
 
@@ -399,7 +465,8 @@ class Ledger:
     def reserve(self, *, model: str, reserved_microusd: int, input_bytes: int,
                 input_token_bound: int, message_count: int, output_cap: int,
                 dropped_keys: list[str], role_hint: str | None = None,
-                echo_matches: list[str] | None = None) -> str:
+                echo_matches: list[str] | None = None, effort: str | None = None,
+                effort_source: str | None = None) -> str:
         with self._locked() as records:
             state = self._state(records)
             refused = None
@@ -420,6 +487,8 @@ class Ledger:
                           "input_bytes": input_bytes, "input_token_bound": input_token_bound,
                           "message_count": message_count, "output_cap": output_cap,
                           "dropped_keys": dropped_keys, "role_hint": role_hint,
+                          # Claude only: the effort sent and whether the client named it.
+                          **({"effort": effort, "effort_source": effort_source} if effort is not None else {}),
                           **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES], "echo_match_count": len(echo_matches)}
                              if echo_matches else {})})
             return rid
@@ -512,7 +581,9 @@ class Ledger:
             "halted": state["halted"],
             "halt_reasons": state["halt_reasons"],
             "consecutive_failures": state["consecutive_failures"],
-            "upstream": records[0].get("upstream", "openai"),
+            "upstream": records[0].get("upstream", OPENAI),
+            "model": records[0].get("model"),
+            "pricing": records[0]["pricing"],
             "refused_by_code": refused_by_code,
             "blocked_answer_leaks": sum(blocked_by_role.values()),
             "blocked_by_role": blocked_by_role,
@@ -523,7 +594,7 @@ class Ledger:
             "note": ("charged_microusd_total is the conservative budget debit (worst-case rates; "
                      "full reservation for failures, missing usage and pending/crashed requests). "
                      "standard_rate_estimate_microusd uses reported usage at each model's uncached Standard rates and is "
-                     "informational only; neither is an OpenAI invoice."),
+                     "informational only; neither is a provider invoice."),
         }
 
 
@@ -545,7 +616,10 @@ def _text_of(content) -> str:
 
 def build_upstream_request(request, model: str, max_input_bytes: int,
                            max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS) -> dict:
-    """Rebuild a text-only upstream payload from an untrusted client request."""
+    """Rebuild a text-only upstream payload from an untrusted client request,
+    in the API shape of the model's upstream. `texts` is every text the
+    payload forwards, one entry per forwarded message (the answer scan and
+    the role hint read exactly these)."""
     if not isinstance(request, dict):
         raise RequestRejected(400, "invalid_json_object")
     if request.get("model") != model:
@@ -580,17 +654,64 @@ def build_upstream_request(request, model: str, max_input_bytes: int,
     options = request.get("stream_options")
     include_usage = isinstance(options, dict) and options.get("include_usage") is True
     handled = {"model", "messages", "max_completion_tokens", "max_tokens", "stream", "stream_options"}
+    effort = effort_source = None
+    if upstream_of(model) == ANTHROPIC:
+        handled.add("reasoning_effort")
+        effort, effort_source = request.get("reasoning_effort"), "client"
+        if effort is None:
+            effort, effort_source = DEFAULT_EFFORT, "default"
+        elif effort not in ANTHROPIC_EFFORTS:
+            raise RequestRejected(400, "invalid_reasoning_effort")
+        payload, texts = _messages_payload(model, rebuilt, output_cap, effort)
+    else:
+        # Responses API payload; every key is pinned here (single output, no tools,
+        # no cache retention, no storage, standard tier, low reasoning effort).
+        payload = {"model": model, "input": rebuilt, "max_output_tokens": output_cap,
+                   "reasoning": {"effort": REASONING_EFFORT}, "service_tier": SERVICE_TIER,
+                   "store": False}
+        texts = [m["content"] for m in rebuilt]
     dropped = sorted(str(key)[:64] for key in request if key not in handled)[:32]
-    # Responses API payload; every key is pinned here (single output, no tools,
-    # no cache retention, no storage, standard tier, low reasoning effort).
-    payload = {"model": model, "input": rebuilt, "max_output_tokens": output_cap,
-               "reasoning": {"effort": REASONING_EFFORT}, "service_tier": SERVICE_TIER,
-               "store": False}
-    input_bound, reserved = reservation_for(total_bytes, len(rebuilt), output_cap)
-    return {"payload": payload, "input_bytes": total_bytes, "message_count": len(rebuilt),
+    # The client's message count (before any merge) sizes the reservation.
+    input_bound, reserved = reservation_for(total_bytes, len(rebuilt), output_cap, WORST_RATES[model])
+    return {"payload": payload, "texts": texts, "input_bytes": total_bytes, "message_count": len(rebuilt),
             "output_cap": output_cap, "input_token_bound": input_bound,
             "reserved_microusd": reserved, "stream": stream, "include_usage": include_usage,
-            "dropped_keys": dropped}
+            "dropped_keys": dropped, "effort": effort, "effort_source": effort_source}
+
+
+def _messages_payload(model: str, rebuilt: list[dict], output_cap: int, effort: str) -> tuple[dict, list[str]]:
+    """Messages API payload; every key is pinned here. System and developer
+    text goes to the top-level `system`; the other messages alternate user
+    and assistant, consecutive messages of one role joined by a blank line
+    (line-anchored markers such as `Role:` stay at a line start).
+    Whitespace-only messages are left out: they carry nothing, and an empty
+    text block is a likely 400 that would be charged in full. `thinking`
+    stays unset (adaptive on these models; disabling it is a 400), and no
+    sampling, tool, cache, or fallback key is ever sent: a refusal must
+    surface as a failure, never as another model's answer."""
+    system, turns = [], []
+    for message in rebuilt:
+        text = message["content"]
+        if not text.strip():
+            continue
+        if message["role"] in ("system", "developer"):
+            system.append(text)
+        elif turns and turns[-1]["role"] == message["role"]:
+            turns[-1]["content"] += "\n\n" + text
+        else:
+            turns.append({"role": message["role"], "content": text})
+    # Rejected here, before any reservation: the API would answer 400 and the
+    # relay would charge the full reservation for it.
+    if not turns or turns[0]["role"] != "user":
+        raise RequestRejected(400, "first_message_not_user")
+    if turns[-1]["role"] != "user":
+        raise RequestRejected(400, "assistant_prefill_not_supported")
+    payload = {"model": model, "max_tokens": output_cap, "messages": turns, "output_config": {"effort": effort}}
+    texts = [m["content"] for m in turns]
+    if system:
+        payload["system"] = "\n\n".join(system)
+        texts.insert(0, payload["system"])
+    return payload, texts
 
 
 # ---------------------------------------------------------------------------
@@ -696,7 +817,8 @@ def parse_test_upstream(url: str) -> int:
 # Upstream
 # ---------------------------------------------------------------------------
 class OpenAIUpstream:
-    """Single-shot POST to the pinned endpoint. No proxy, redirect or retry."""
+    """Single-shot POST to the pinned OpenAI endpoint. No proxy, redirect or retry."""
+    PATH = UPSTREAM_PATH
 
     def __init__(self, api_key: str, *, _connection_factory=None):
         self._api_key = api_key
@@ -707,6 +829,9 @@ class OpenAIUpstream:
         # http.client never consults proxy environment variables or follows redirects.
         return http.client.HTTPSConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=timeout,
                                            context=ssl.create_default_context())
+
+    def _headers(self) -> dict:
+        return {"Authorization": "Bearer " + self._api_key}
 
     @staticmethod
     def _tighten(connection, deadline: float) -> None:
@@ -725,8 +850,8 @@ class OpenAIUpstream:
             # One total deadline across connect, send, header wait and body read.
             connection.connect()
             self._tighten(connection, deadline)
-            connection.request("POST", UPSTREAM_PATH, body=body, headers={
-                "Authorization": "Bearer " + self._api_key,
+            connection.request("POST", self.PATH, body=body, headers={
+                **self._headers(),
                 "Content-Type": "application/json",
                 "Accept": "application/json",
                 "User-Agent": "codeye-qa-relay/1",
@@ -754,14 +879,35 @@ class OpenAIUpstream:
             connection.close()
 
 
-class LoopbackTestUpstream(OpenAIUpstream):
-    """Dry runs: plain HTTP to 127.0.0.1:PORT, same path, deadline and
-    response limits. It never sees a real key: the bearer is a fixed dummy."""
+class AnthropicUpstream(OpenAIUpstream):
+    """Single-shot POST to the pinned Anthropic Messages endpoint, same
+    deadline and limits. No proxy, redirect or retry."""
+    PATH = ANTHROPIC_PATH
 
-    def __init__(self, port: int):
+    @staticmethod
+    def _https(timeout: float) -> http.client.HTTPConnection:
+        return http.client.HTTPSConnection(ANTHROPIC_HOST, ANTHROPIC_PORT, timeout=timeout,
+                                           context=ssl.create_default_context())
+
+    def _headers(self) -> dict:
+        return {"x-api-key": self._api_key, "anthropic-version": ANTHROPIC_VERSION}
+
+
+class LoopbackTestUpstream(OpenAIUpstream):
+    """Dry runs: plain HTTP to 127.0.0.1:PORT in the model's API shape (path
+    and headers), same deadline and response limits. It never sees a real
+    key: the credential is a fixed dummy."""
+
+    def __init__(self, port: int, model: str | None = None):
         super().__init__(TEST_UPSTREAM_KEY,
                          _connection_factory=lambda timeout: http.client.HTTPConnection("127.0.0.1", port, timeout=timeout))
         self.port = port
+        self.messages = model is not None and upstream_of(model) == ANTHROPIC
+        if self.messages:
+            self.PATH = ANTHROPIC_PATH
+
+    def _headers(self) -> dict:
+        return AnthropicUpstream._headers(self) if self.messages else OpenAIUpstream._headers(self)
 
 
 def _safe(value) -> str | None:
@@ -879,6 +1025,88 @@ def evaluate_upstream(status: int, body: bytes, prepared: dict, model: str) -> d
     return outcome
 
 
+def evaluate_messages(status: int, body: bytes, prepared: dict, model: str) -> dict:
+    """Decide the ledger settlement and the client outcome from a Messages API reply.
+
+    Ledger usage: prompt_tokens = input_tokens + cache_creation_input_tokens +
+    cache_read_input_tokens, completion_tokens = output_tokens (thinking
+    included); cached_tokens and cache_creation_tokens keep the cache counters.
+    Only `text` blocks reach the client; `thinking` and every other block are
+    dropped. A stop reason other than end_turn or max_tokens (a refusal
+    included) is a failure charged the full reservation; its ledger detail
+    names the stop reason and the refusal category, never content.
+    """
+    reserved = prepared["reserved_microusd"]
+    rate_in, rate_out = WORST_RATES[model]
+    outcome = {"status": "", "charged": reserved, "usage": None, "detail": {},
+               "halt": None, "text": None, "finish": "stop"}
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    if status != 200:
+        outcome["status"] = "http_error"
+        detail = {"http_status": status}
+        # {"type": "error", "error": {"type": ..., "message": ...}}; the message is never kept.
+        error = data.get("error") if isinstance(data, dict) else None
+        if isinstance(error, dict):
+            details = error.get("details")
+            detail["error_code"] = _safe(details.get("error_code")) if isinstance(details, dict) else None
+            detail["error_type"] = _safe(error.get("type"))
+            detail["error_param"] = None
+        outcome["detail"] = detail
+        return outcome
+    if not isinstance(data, dict) or data.get("type") != "message":
+        outcome["status"] = "invalid_response"
+        return outcome
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    counts = {key: usage.get(key) for key in ("input_tokens", "output_tokens", "cache_creation_input_tokens",
+                                              "cache_read_input_tokens")}
+    for key in ("cache_creation_input_tokens", "cache_read_input_tokens"):
+        if counts[key] is None:
+            counts[key] = 0
+    usage_ok = all(_is_count(value) for value in counts.values())
+    if usage_ok:
+        prompt = counts["input_tokens"] + counts["cache_creation_input_tokens"] + counts["cache_read_input_tokens"]
+        completion = counts["output_tokens"]
+        outcome["usage"] = {"prompt_tokens": prompt, "completion_tokens": completion,
+                            "cached_tokens": counts["cache_read_input_tokens"],
+                            "cache_creation_tokens": counts["cache_creation_input_tokens"]}
+        usage_cost = prompt * rate_in + completion * rate_out
+    returned_model = data.get("model")
+    stop_reason = data.get("stop_reason")
+    stop_details = data.get("stop_details")
+    outcome["detail"] = {"api": "messages", "model": _safe(returned_model), "stop_reason": _safe(stop_reason)}
+    if isinstance(stop_details, dict) and stop_details.get("category") is not None:
+        outcome["detail"]["stop_category"] = _safe(stop_details.get("category"))
+    if not isinstance(returned_model, str) or not (returned_model == model or returned_model.startswith(model + "-")):
+        outcome.update(status="model_mismatch", halt="model_mismatch",
+                       charged=max(reserved, usage_cost) if usage_ok else reserved)
+        return outcome
+    if usage_ok and (prompt > prepared["input_token_bound"] or completion > prepared["output_cap"]):
+        outcome.update(status="usage_out_of_bounds", halt="usage_out_of_bounds",
+                       charged=max(reserved, usage_cost))
+        return outcome
+    finish = MESSAGES_FINISH.get(stop_reason)
+    if finish is None:
+        outcome["status"] = "refusal" if stop_reason == "refusal" else "unexpected_stop"
+        return outcome
+    content = data.get("content")
+    if not isinstance(content, list):
+        outcome["status"] = "invalid_response"
+        return outcome
+    outcome["finish"] = finish
+    # An empty reply (max_tokens spent on thinking) is returned as such, like the OpenAI path.
+    outcome["text"] = "".join(block["text"] for block in content
+                              if isinstance(block, dict) and block.get("type") == "text"
+                              and isinstance(block.get("text"), str))
+    if usage_ok:
+        outcome.update(status="ok", charged=usage_cost)
+    else:
+        outcome["status"] = "usage_missing"
+    return outcome
+
+
 # ---------------------------------------------------------------------------
 # Client responses
 # ---------------------------------------------------------------------------
@@ -939,6 +1167,7 @@ class Gateway:
             raise ValueError("max_output_tokens out of range")
         self.max_output_tokens = max_output_tokens
         self.model = model
+        self.evaluate = evaluate_messages if upstream_of(model) == ANTHROPIC else evaluate_upstream
         self.ledger = ledger
         self.upstream = upstream
         self.token = token.encode()
@@ -965,7 +1194,7 @@ class Gateway:
         except ValueError:
             raise RequestRejected(400, "invalid_json") from None
         prepared = build_upstream_request(request, self.model, self.max_input_bytes, self.max_output_tokens)
-        texts = [m["content"] for m in prepared["payload"]["input"]]
+        texts = prepared["texts"]
         hint = next((m.group(1) for m in map(ROLE_HINT.search, texts) if m), None)
         echo = None
         if self.forbidden is not None:
@@ -1000,7 +1229,8 @@ class Gateway:
                     model=self.model, reserved_microusd=prepared["reserved_microusd"],
                     input_bytes=prepared["input_bytes"], input_token_bound=prepared["input_token_bound"],
                     message_count=prepared["message_count"], output_cap=prepared["output_cap"],
-                    dropped_keys=prepared["dropped_keys"], role_hint=hint, echo_matches=echo)
+                    dropped_keys=prepared["dropped_keys"], role_hint=hint, echo_matches=echo,
+                    effort=prepared["effort"], effort_source=prepared["effort_source"])
             except BudgetRefused as refused:
                 self.log({"event": "refused", "code": refused.code,
                           "reserved_microusd": prepared["reserved_microusd"]})
@@ -1009,7 +1239,7 @@ class Gateway:
             try:
                 upstream_body = json.dumps(prepared["payload"]).encode()
                 status, raw = self.upstream.post(upstream_body, time.monotonic() + UPSTREAM_DEADLINE_S)
-                outcome = evaluate_upstream(status, raw, prepared, self.model)
+                outcome = self.evaluate(status, raw, prepared, self.model)
             except UpstreamFailure as failure:
                 outcome = {"status": failure.kind, "charged": prepared["reserved_microusd"],
                            "usage": None, "detail": {}, "halt": None, "text": None}
@@ -1187,19 +1417,29 @@ def remove_ready_file(path: str, identity: tuple[int, int]) -> None:
         pass
 
 
-def _read_api_key() -> str:
-    key = os.environ.pop("OPENAI_API_KEY", None)
+def _read_api_key(upstream: str = OPENAI) -> str:
+    """The upstream's key, removed from the environment. A Claude relay
+    removes both of its variables whichever one it uses."""
+    if upstream == ANTHROPIC:
+        primary = os.environ.pop("ANTHROPIC_API_KEY", None)
+        secondary = os.environ.pop("CLAUDE_API_KEY", None)
+        key, names = primary or secondary, "ANTHROPIC_API_KEY (or CLAUDE_API_KEY)"
+    else:
+        key, names = os.environ.pop("OPENAI_API_KEY", None), "OPENAI_API_KEY"
     if not key or not 8 <= len(key) <= 512 or not all(33 <= ord(c) <= 126 for c in key):
-        raise SystemExit("OPENAI_API_KEY is missing or malformed (value not shown)")
+        raise SystemExit(names + " is missing or malformed (value not shown)")
     return key
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="QA-only budgeted loopback relay (Chat Completions in, OpenAI Responses API out; not a product path).")
+        description="QA-only budgeted loopback relay (Chat Completions in; OpenAI Responses API or Anthropic "
+                    "Messages API out, chosen by --model; not a product path).")
     parser.add_argument("--ledger", required=True, help="durable JSONL budget ledger (one per run)")
     parser.add_argument("--ready-file", help="fresh path to write {base_url, token, model} (0600)")
-    parser.add_argument("--model", choices=ALLOWED_MODELS)
+    parser.add_argument("--model", choices=ALLOWED_MODELS,
+                        help="gpt-* models use the OpenAI upstream (OPENAI_API_KEY), claude-* models the Anthropic "
+                             "upstream (ANTHROPIC_API_KEY, else CLAUDE_API_KEY)")
     parser.add_argument("--budget-usd", default="9.99",
                         help=f"ledger cap in USD (default %(default)s, <= {HARD_CAP_MICROUSD // 1_000_000}); "
                              "can lower but never raise an existing ledger")
@@ -1224,7 +1464,8 @@ def _parser() -> argparse.ArgumentParser:
                              "verify). Exempted ids are recorded on the request. Default: block every match.")
     parser.add_argument("--test-upstream", metavar="URL",
                         help="dry runs only: http://127.0.0.1:PORT fake upstream instead of the pinned "
-                             "endpoint. Never reads OPENAI_API_KEY; needs a ledger created in this mode.")
+                             "endpoint, in the model's API shape. Never reads a key; needs a ledger created in "
+                             "this mode.")
     return parser
 
 
@@ -1290,16 +1531,19 @@ def main(argv=None, *, _connection_factory=None) -> int:
             print("invalid --test-upstream: same port as the relay", file=sys.stderr)
             return 2
         # Never read, keep or forward a real key in test mode.
-        os.environ.pop("OPENAI_API_KEY", None)
-        upstream = LoopbackTestUpstream(test_port)
+        for name in KEY_VARIABLES:
+            os.environ.pop(name, None)
+        upstream = LoopbackTestUpstream(test_port, args.model)
         kind = TEST_UPSTREAM_KIND
     else:
-        api_key = _read_api_key()
-        upstream = OpenAIUpstream(api_key, _connection_factory=_connection_factory)
+        kind = upstream_of(args.model)
+        api_key = _read_api_key(kind)
+        upstream = (AnthropicUpstream if kind == ANTHROPIC else OpenAIUpstream)(
+            api_key, _connection_factory=_connection_factory)
         del api_key
-        kind = "openai"
     try:
-        ledger = Ledger(args.ledger, cap_microusd=cap, max_requests=args.max_requests, upstream_kind=kind)
+        ledger = Ledger(args.ledger, cap_microusd=cap, max_requests=args.max_requests, upstream_kind=kind,
+                        model=args.model)
         if forbidden is not None:
             ledger.note_forbidden(forbidden, allow_model_echo=args.allow_model_echo)
     except LedgerError as exc:

@@ -205,5 +205,52 @@ class LeadsTest(unittest.TestCase):
                 self.assertEqual([x["symbol"] for x in f.result_for("investigate", request, leads="project")["leads"]], want[path])
 
 
+class MessagesShapeTest(unittest.TestCase):
+    """The Messages endpoint gives the scripted answer the Responses endpoint
+    gives to the same request, in the Messages shape, and its dumps read the
+    same through payload_messages."""
+
+    def post(self, port, path, body):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        result = response.status, json.loads(response.read())
+        conn.close()
+        return result
+
+    def test_same_answer_in_both_shapes(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(prefix="fake-dump-")
+        self.addCleanup(tmp.cleanup)
+        dump = Path(tmp.name)
+        fake = f.FakeUpstream("normal", dump)
+        server = f.make_server(fake)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        responses = payload(1)
+        responses["input"].insert(0, {"role": "system", "content": "be brief"})
+        messages = {"model": "fixture", "max_tokens": 64, "system": "be brief",
+                    "messages": [{"role": "user", "content": responses["input"][1]["content"]}],
+                    "output_config": {"effort": "low"}}
+        status, a = self.post(port, "/v1/responses", responses)
+        self.assertEqual(status, 200)
+        status, b = self.post(port, "/v1/messages", messages)
+        self.assertEqual(status, 200)
+        self.assertEqual((b["type"], b["stop_reason"], b["model"]), ("message", "end_turn", "fixture-fake"))
+        self.assertEqual([block["type"] for block in b["content"]], ["thinking", "text"])
+        self.assertEqual(b["content"][1]["text"], a["output"][0]["content"][0]["text"])
+        self.assertEqual(set(b["usage"]), {"input_tokens", "output_tokens", "cache_creation_input_tokens",
+                                           "cache_read_input_tokens"})
+        self.assertLessEqual(b["usage"]["output_tokens"], 64)
+        dumps = [json.loads(p.read_text()) for p in sorted(dump.glob("*.json"))]
+        self.assertEqual(dumps[1], messages)  # the payload as received
+        self.assertEqual(f.payload_messages(dumps[0]), f.payload_messages(dumps[1]))
+        fake.mode = "fail"
+        status, error = self.post(port, "/v1/messages", messages)
+        self.assertEqual((status, error["type"], error["error"]["type"]), (500, "error", "api_error"))
+
+
 if __name__ == "__main__":
     unittest.main()

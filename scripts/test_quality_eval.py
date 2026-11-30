@@ -7,6 +7,7 @@ python3 -m unittest discover -s scripts -p test_quality_eval.py -v
 """
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 import sys
@@ -223,6 +224,55 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(est["upper"], {"calls": 40, "ledger_microusd": int(40 * per_call["leads"] * est["margin"])})
 
 
+class ModelPricingTests(unittest.TestCase):
+    """The plan, the admission gate and the in-loop reserve check price a batch at its ledger's model."""
+
+    def case(self):
+        return next(iter(CORPUS.by_id.values()))
+
+    def test_estimate_uses_the_given_rates(self):
+        plan = quality_eval.variant_plan(CORPUS, [self.case()] * 5)
+        openai = quality_eval.estimate(plan)
+        self.assertEqual(openai, quality_eval.estimate(plan, prices=(5, 10)))
+        self.assertEqual(openai["per_call_microusd"]["verify"], 22_148)  # the measured constant is kept
+        opus = quality_eval.estimate(plan, prices=(4, 20))
+        self.assertEqual(opus["per_call_microusd"]["verify"], 3_872 * 4 + 279 * 20)
+        self.assertEqual(opus["prices_microusd_per_token"], {"input": 4, "output": 20})
+        self.assertEqual(opus["upper"]["calls"], openai["upper"]["calls"])
+        hist = {"dirs": ["h"], "calls_per_variant": {"investigate": 1.0}, "input_bytes_max": {"verify": 21000},
+                "usage_mean": {"investigate": (4000, 300)}, "per_key": {}}
+        est = quality_eval.estimate(plan, history=hist, prices=(2, 10))
+        self.assertEqual(est["per_call_microusd"]["investigate"], 4000 * 2 + 300 * 10)
+        self.assertEqual(est["per_call_microusd"]["verify"], int(21000 / 3 * 2 + 600 * 10))
+
+    def test_ledger_and_model_prices(self):
+        import model_budget_relay as gateway
+        self.assertEqual(quality_eval.model_prices("codeye-gateway/claude-opus-5-5"), (4, 20))
+        self.assertEqual(quality_eval.model_prices("claude-sonnet-5-5"), (2, 10))
+        self.assertEqual(quality_eval.model_prices("codeye-gateway/gpt-6.2-sol"), (5, 10))
+        with self.assertRaises(SystemExit):
+            quality_eval.model_prices("codeye-gateway/claude-opus-5")
+        with tempfile.TemporaryDirectory() as tmp:
+            for model, kind, prices in (("claude-opus-5-5", gateway.TEST_UPSTREAM_KIND, (4, 20)),
+                                        ("claude-sonnet-5-5", gateway.ANTHROPIC, (2, 10)),
+                                        ("gpt-6.2-sol", gateway.OPENAI, (5, 10))):
+                path = str(Path(tmp, model + ".jsonl"))
+                gateway.Ledger(path, cap_microusd=1_000_000, upstream_kind=kind, model=model).close()
+                report = quality_eval.ledger_report(path)
+                self.assertEqual(quality_eval.ledger_prices(report), prices)
+                # plan prices at the ledger and refuses a --model priced otherwise
+                argv = ["plan", "--cases", self.case()["id"], "--ledger", path]
+                with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    quality_eval.main(argv)
+                self.assertEqual(json.loads(out.getvalue())["estimate"]["prices_microusd_per_token"],
+                                 {"input": prices[0], "output": prices[1]})
+                other = "codeye-gateway/" + ("gpt-6.2-sol" if model.startswith("claude") else "claude-opus-5-5")
+                with mock.patch("sys.stdout", new_callable=io.StringIO), self.assertRaises(SystemExit):
+                    quality_eval.main(argv + ["--model", other])
+        with self.assertRaises(SystemExit):
+            quality_eval.ledger_prices({})
+
+
 class DumpComparisonTests(unittest.TestCase):
     """regression_pilot.compare_dumps: the request multisets of two dumps."""
 
@@ -241,6 +291,23 @@ class DumpComparisonTests(unittest.TestCase):
             (cand / "0001.json").write_text(json.dumps({"input": [{"role": "user", "content": "Role: investigate\nanother request"}]}))
             out = regression_pilot.compare_dumps(base, cand)
             self.assertEqual((len(out["only_baseline"]), len(out["only_candidate"])), (1, 1))
+
+    def test_messages_dumps_read_like_responses_dumps(self):
+        import regression_pilot
+        with tempfile.TemporaryDirectory() as tmp:
+            responses, messages = Path(tmp, "responses"), Path(tmp, "messages")
+            responses.mkdir()
+            messages.mkdir()
+            user = "Role: investigate\n<review-input>\n{}\n</review-input>"
+            (responses / "0001.json").write_text(json.dumps({"input": [{"role": "system", "content": "You review code."},
+                                                                       {"role": "user", "content": user}]}))
+            (messages / "0001.json").write_text(json.dumps({"system": "You review code.", "max_tokens": 64,
+                                                            "messages": [{"role": "user", "content": user}]}))
+            self.assertEqual(regression_pilot.normalized_requests(responses), regression_pilot.normalized_requests(messages))
+            self.assertEqual(regression_pilot.normalized_requests(messages)[0][0], "investigate")
+            out = Path(tmp, "allow.txt")
+            quality_eval.allow_text(out, dumps=[messages])
+            self.assertEqual(out.read_text(), "Role: investigate\n\nYou review code.\n")
 
 
 class RegressionPilotCoverageTests(unittest.TestCase):

@@ -89,9 +89,13 @@ def keep_analyzer_artifacts(report, artifacts, destination):
     return kept
 
 
+# Environment variables that may hold a model key (the budget relay's upstreams).
+MODEL_KEY_VARIABLES = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY")
+
+
 def child_env(env):
     """The controller's environment without any model key."""
-    return {k: v for k, v in env.items() if k != "OPENAI_API_KEY"}
+    return {k: v for k, v in env.items() if k not in MODEL_KEY_VARIABLES}
 
 
 def build_product(base, root, env):
