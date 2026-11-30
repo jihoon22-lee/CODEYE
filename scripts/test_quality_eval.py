@@ -7,6 +7,7 @@ python3 -m unittest discover -s scripts -p test_quality_eval.py -v
 """
 from __future__ import annotations
 
+import argparse
 import io
 import json
 from pathlib import Path
@@ -656,6 +657,82 @@ class AgentBudgetTests(unittest.TestCase):
         small = quality_eval.estimate(plan, history=history, budget={"review_request_bytes": 40000})
         self.assertEqual(small["agent_budget"], {"review_request_bytes": 40000})
         self.assertLess(small["per_call_microusd"]["investigate"], base["per_call_microusd"]["investigate"])
+
+    def test_effort_prices_the_estimate_and_low_is_unchanged(self):
+        plan = [({"id": "c1"}, "v1", 1)]
+        history = {"calls_per_variant": {"investigate": 1.0}, "usage_mean": {"investigate": (4000, 300)},
+                   "per_key": {}, "input_bytes_max": {"verify": 30000, "contract": 30000, "triage": 30000},
+                   "dirs": ["h"]}
+        for hist in (None, history):
+            base = quality_eval.estimate(plan, history=hist)
+            self.assertEqual(base, quality_eval.estimate(plan, history=hist, effort="low"))
+            self.assertEqual(base["effort"], "low")
+            self.assertNotIn("effort_note", base)
+        self.assertEqual(quality_eval.estimate(plan)["per_call_microusd"]["verify"],
+                         quality_eval.CONSTANTS["ledger_microusd_per_call"])  # the measured number
+        # Constants: input as measured, output at the effort's assumption, so the per-call price rises.
+        prices = (quality_eval.PRICE_IN, quality_eval.PRICE_OUT)
+        high = quality_eval.estimate(plan, effort="high")
+        self.assertEqual(high["per_call_microusd"]["verify"],
+                         int(quality_eval.CONSTANTS["input_tokens_per_call"] * prices[0]
+                             + quality_eval.EFFORT_OUTPUT_TOKENS["high"] * prices[1]))
+        self.assertGreater(high["upper"]["ledger_microusd"], quality_eval.estimate(plan)["upper"]["ledger_microusd"])
+        self.assertIn("effort_note", high)
+        # History input sizes: the assumption is capped by the agent's output budget; measured usage is not.
+        hist = quality_eval.estimate(plan, history=history, effort="high")
+        self.assertEqual(hist["per_call_microusd"]["verify"],
+                         int(30000 / 3.0 * prices[0] + quality_eval.EFFORT_OUTPUT_TOKENS["high"] * prices[1]))
+        self.assertEqual(hist["per_call_microusd"]["investigate"], 4000 * prices[0] + 300 * prices[1])
+        capped = quality_eval.estimate(plan, history=history, effort="high", budget={"review_output_tokens": 1536})
+        self.assertEqual(capped["per_call_microusd"]["verify"], int(30000 / 3.0 * prices[0] + 1536 * prices[1]))
+        for effort in quality_eval.EFFORT_OUTPUT_TOKENS:
+            self.assertGreaterEqual(quality_eval.EFFORT_OUTPUT_TOKENS[effort], quality_eval.EFFORT_OUTPUT_TOKENS["low"])
+        self.assertEqual(quality_eval.EFFORT_OUTPUT_TOKENS["low"], quality_eval.DEFAULTS["output_tokens_upper"])
+
+    def test_plan_takes_the_ledgers_effort(self):
+        import model_budget_relay as gateway
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {}
+            for name, effort in (("high", "high"), ("old", None)):
+                paths[name] = str(Path(tmp, name + ".jsonl"))
+                gateway.Ledger(paths[name], cap_microusd=1_000_000, upstream_kind=gateway.OPENAI,
+                               model="gpt-6.2-sol", effort=effort).close()
+            argv = ["plan", "--cases", next(iter(CORPUS.by_id))]
+
+            def plan(*extra):
+                with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    quality_eval.main(argv + list(extra))
+                return json.loads(out.getvalue())
+            self.assertEqual(plan()["estimate"]["effort"], "low")
+            self.assertEqual(plan("--effort", "max")["estimate"]["effort"], "max")
+            seen = plan("--ledger", paths["high"])
+            self.assertEqual((seen["estimate"]["effort"], seen["ledger"]["effort"]), ("high", "high"))
+            self.assertEqual(plan("--ledger", paths["high"], "--effort", "high")["estimate"]["effort"], "high")
+            self.assertEqual(plan("--ledger", paths["old"])["estimate"]["effort"], "low")
+            for path, effort in ((paths["high"], "low"), (paths["old"], "high")):
+                with mock.patch("sys.stdout", new_callable=io.StringIO), self.assertRaises(SystemExit):
+                    quality_eval.main(argv + ["--ledger", path, "--effort", effort])
+
+    def test_model_timeout_is_validated_and_reaches_the_agent(self):
+        def args(**kw):
+            return argparse.Namespace(model_timeout=kw.get("t"))
+        self.assertIsNone(quality_eval.model_timeout(args()))
+        self.assertEqual(quality_eval.model_timeout(args(t=1200)), 1200)
+        for bad in (0, -1, 1801):
+            with self.assertRaises(SystemExit):
+                quality_eval.model_timeout(args(t=bad))
+        review = argparse.Namespace(opencode="/x/opencode", model="codeye-gateway/gpt-6.2-sol", relay_file="/r.json",
+                                    review_max_calls=99)
+        plain = quality_eval.review_agent_args(review, "root", None, None)
+        self.assertNotIn("--model-timeout", plain)
+        timed = quality_eval.review_agent_args(review, "root", {"review_output_tokens": 32768}, 1200)
+        self.assertEqual(timed[timed.index("--model-timeout") + 1], "1200s")
+        self.assertEqual(timed[timed.index("--review-output-tokens") + 1], "32768")
+        self.assertEqual([a for a in timed if a not in ("--model-timeout", "1200s")][:len(plain)], plain)
+        # The product accepts that duration: codeye agent --model-timeout is 1s..30m.
+        go = (SCRIPTS.parent / "internal/agent/agent.go").read_text(encoding="utf-8")
+        self.assertIn("cfg.ModelTimeout > 30*time.Minute", go)
+        self.assertEqual(quality_eval.MODEL_TIMEOUT_RANGE, (1, 30 * 60))
 
     def test_registry_treats_another_budget_as_another_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
