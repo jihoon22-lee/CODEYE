@@ -144,6 +144,9 @@ func callExploreTool(t *testing.T, srv *explore.Server, name string, args any) (
 type exploringCaller struct {
 	mu       sync.Mutex
 	unserved bool
+	// cut ends every exploring verify call the way the platform ends a
+	// call past the budget: tool calls served, no answer.
+	cut bool
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
@@ -195,6 +198,15 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 			"improvement": "부호를 먼저 확인한다", "counterpoint": "호출부가 이미 막을 수 있다", "evidence_ids": []string{cite}}}})
 		reply.Output = out
 	default:
+		if c.cut {
+			reply.Reason, reply.Exploration.Turns = opencode.ReasonExplorationBudget, 1
+			return reply
+		}
+		if fn := c.script[q.Role]; fn != nil {
+			out := fn(c.n[q.Role], q)
+			out.Model, out.Version, out.RequestDigest, out.Usage, out.Exploration = reply.Model, reply.Version, reply.RequestDigest, reply.Usage, reply.Exploration
+			return out
+		}
 		reply.Reason = "model_unavailable"
 	}
 	return reply
@@ -208,6 +220,8 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 // exploration.
 func TestExploringInvestigation(t *testing.T) {
 	j := exploreJob(t)
+	j.RunID, j.AttemptID = "0195f3a0-0000-7000-8000-000000000e11", "0195f3a0-0000-7000-8000-000000000e12"
+	pinExampleSnapshot(t, &j)
 	caller := &exploringCaller{script: validScript(t)}
 	_, results := runRole(t, j, vetStub{}, caller, "1.30.0")
 	inv := readRecord(t, j, record.StageInvestigate)
@@ -255,10 +269,8 @@ func TestExploringInvestigation(t *testing.T) {
 
 // storeExploreExample keeps an exploring role record as
 // examples/review/explore/<stage>.json, which scripts/validate_bundle.py
-// checks against the record schema and the tool call digest. The fixture's
-// run and snapshot IDs differ on every run, so the stored example is
-// rewritten on request only; otherwise it must still read as an exploring
-// record of the same stage.
+// checks against the record schema and the tool call digest; the run and
+// the snapshot are pinned, so the stored example must stay the same.
 func storeExploreExample(t *testing.T, j analysis.Job, stage string) {
 	t.Helper()
 	var pretty bytes.Buffer
@@ -269,12 +281,7 @@ func storeExploreExample(t *testing.T, j analysis.Job, stage string) {
 	dir := filepath.Join(exampleDir, "explore")
 	p := filepath.Join(dir, stage+".json")
 	if os.Getenv("CODEYE_UPDATE_EXAMPLES") != "1" {
-		var stored record.Record
-		if err := json.Unmarshal(mustRead(t, p), &stored); err != nil || stored.Stage != stage || len(stored.Calls) == 0 ||
-			len(stored.Calls[0].ToolCalls) == 0 || stored.Calls[0].ToolDigest != record.ToolDigest(stored.Calls[0].ToolCalls) ||
-			stored.Pack.Version != readRecord(t, j, stage).Pack.Version {
-			t.Fatalf("%s is not a current exploring %s record (%v); rerun with CODEYE_UPDATE_EXAMPLES=1", p, stage, err)
-		}
+		compareStoredExample(t, p, pretty.Bytes())
 		return
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
