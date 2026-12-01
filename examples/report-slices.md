@@ -624,7 +624,7 @@ inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언
 
 상태\: △ 일부 수행 · 작업 302개 중 13개 성공
 
-검토 지침\: review@2\.11\.0
+검토 지침\: review@2\.12\.0
 
 모델 호출 14회, 그중 수락 14회\(환경·문서 역할 호출 포함, 전체 합계\)\.
 
@@ -834,7 +834,7 @@ inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000604` rev `1` |
-| digest | `c006a40a558e` |
+| digest | `3b6b1e2341c7` |
 | status | `partial` |
 | quality\_verdict | `inconclusive` |
 | run | `0195f3a0-0000-7000-8000-000000000601` |
@@ -844,4 +844,4 @@ inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `c006a40a558eae49a04e72f8be56caa98f7351260a6f84e90602b83d109e24a0`
+digest sha256: `3b6b1e2341c7e0ccee1a03dc23d8ae06b11584d8567ab172b2728d2734c545ab`

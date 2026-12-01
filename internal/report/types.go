@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "26"
+	BuilderVersion             = "27"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -73,6 +73,9 @@ type Report struct {
 	// shipped code (record.ShippedSourceIn is false); sections store it as
 	// code_review.subject.
 	scopeNonShipped bool
+	// exploration counts the exploring calls composeReviews listed; sections
+	// store it as code_review.exploration.
+	exploration *Exploration
 	Project         *ProjectInfo  `json:"project,omitempty"`
 	SchemaVersion   string        `json:"schema_version"`
 	Demo            bool          `json:"demo"`
@@ -194,6 +197,12 @@ type ReviewCall struct {
 	// TaskKey is the review task whose record holds the call (builder 6): a
 	// whole-run role or a slice task.
 	TaskKey string `json:"task_key,omitempty"`
+	// Turns, ToolCalls and ToolDigest are an exploring call's reply turns,
+	// the number of its tool calls and their chained digest (builder 27,
+	// review_exploration.go); absent on a call that did not explore.
+	Turns      int    `json:"turns,omitempty"`
+	ToolCalls  int    `json:"tool_calls,omitempty"`
+	ToolDigest string `json:"tool_digest,omitempty"`
 }
 
 type Coverage struct {

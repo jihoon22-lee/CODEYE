@@ -303,6 +303,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 		obs[o.ID] = o
 	}
 	exposed, known := map[string]bool{}, true
+	var listed []*record.Record
 	if scope := states[record.TaskScope]; scopeAccepted(scope) && scope.scope.LineCoverage() &&
 		!coverageOverviewInScope(scope.scope, states["review.investigate"]) {
 		scope.rejected = true
@@ -342,12 +343,19 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 				continue
 			}
 			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, Purpose: c.Purpose, Model: c.Model, Effort: c.Effort, Version: c.Version, PackDigest: c.PackDigest,
-				RequestDigest: c.RequestDigest, Outcome: c.Outcome, PackID: c.PackID, PackVersion: c.PackVersion, TaskKey: key})
+				RequestDigest: c.RequestDigest, Outcome: c.Outcome, PackID: c.PackID, PackVersion: c.PackVersion, TaskKey: key,
+				Turns: c.Turns, ToolCalls: len(c.ToolCalls), ToolDigest: c.ToolDigest})
 			sent = sent || c.RequestDigest != ""
 		}
+		listed = append(listed, rec)
 		if sent {
+			// The evidence holds the planned excerpts and the ranges reads
+			// served on request; a search sent matching lines of its files.
 			for _, e := range rec.Evidence {
 				exposed[e.Path] = true
+			}
+			for _, p := range searchedPaths(rec) {
+				exposed[p] = true
 			}
 		}
 	}
@@ -355,6 +363,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 		n := len(exposed)
 		r.Coverage.LLMExposedFiles = &n
 	}
+	r.exploration = exploration(listed)
 	var candidates []record.Candidate
 	verdicts := map[string]record.Verification{}
 	evidence := map[string]record.Excerpt{}

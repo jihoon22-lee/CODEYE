@@ -190,7 +190,7 @@ func TestRequiredRolesFromPlan(t *testing.T) {
 	if len(r.Coverage.ReviewCalls) != 5 || r.Coverage.LLMExposedFiles == nil || *r.Coverage.LLMExposedFiles != moduleFixtureExposedFiles {
 		t.Fatalf("calls %d exposed %v", len(r.Coverage.ReviewCalls), r.Coverage.LLMExposedFiles)
 	}
-	if !sentPaths(states, reviewRecordKeys(states))["docs/design.md"] {
+	if !sentPaths(states, reviewRecordKeys(states), true)["docs/design.md"] {
 		t.Fatal("the newly eligible design document did not count as exposed")
 	}
 	for _, c := range r.Coverage.ReviewCalls {

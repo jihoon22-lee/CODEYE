@@ -152,7 +152,7 @@ func TestFinalContractReportRequiresAcceptedLineage(t *testing.T) {
 				slices.Contains(limits, LimReviewLineage+":"+record.TaskContract) != tc.rejected {
 				t.Fatalf("calls, exposure, test or lineage changed incorrectly: %+v, %+v, %v", r.Coverage, ai, limits)
 			}
-			if sentPaths(states, reviewRecordKeys(states))[test.Path] != tc.sent {
+			if sentPaths(states, reviewRecordKeys(states), true)[test.Path] != tc.sent {
 				t.Fatal("PR accounting did not use sent final requests")
 			}
 			section := &DocumentsSection{Contracts: make([]DocContract, len(docs.Contracts)), Evidence: evidenceOf(docs, prior.DocumentEvidenceIDs)}

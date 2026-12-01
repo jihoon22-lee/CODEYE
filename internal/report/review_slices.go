@@ -166,8 +166,10 @@ func contractCallRecord(st *taskState) bool {
 }
 
 // sentPaths are the snapshot paths the model received according to the
-// accepted role records and the optional contract call record.
-func sentPaths(states map[string]*taskState, keys []string) map[string]bool {
+// accepted role records and the optional contract call record. Without
+// explored, the ranges reads served on request do not count: the ledger
+// counts the planned excerpts and the exploration its reads apart.
+func sentPaths(states map[string]*taskState, keys []string, explored bool) map[string]bool {
 	out := map[string]bool{}
 	for _, k := range keys {
 		st := states[k]
@@ -177,7 +179,14 @@ func sentPaths(states map[string]*taskState, keys []string) map[string]bool {
 		rec := st.reviewResult.Record
 		if slices.ContainsFunc(rec.Calls, func(c record.Call) bool { return c.RequestDigest != "" }) {
 			for _, e := range rec.Evidence {
-				out[e.Path] = true
+				if explored || e.Origin != record.OriginExplored {
+					out[e.Path] = true
+				}
+			}
+			if explored {
+				for _, p := range searchedPaths(rec) {
+					out[p] = true
+				}
 			}
 		}
 	}
@@ -207,7 +216,7 @@ func (c sectionContext) ledger() *ReviewLedger {
 	if len(keys) != 0 && keys[len(keys)-1] == record.TaskContract {
 		moduleKeys = keys[:len(keys)-1]
 	}
-	sent := sentPaths(c.states, moduleKeys)
+	sent := sentPaths(c.states, moduleKeys, false)
 
 	// Calls: those before the slices as the scope artifact counted them (the
 	// attempt's own counter, failed whole-run calls included), else the
