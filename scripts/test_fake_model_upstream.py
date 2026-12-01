@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TC-314: tests of the dry-run upstream's concurrency and seeded delays
+"""TC-314, TC-389: tests of the dry-run upstream's concurrency, seeded delays and tool mode
 (scripts/fake_model_upstream.py). Loopback only; no model and no key."""
 from __future__ import annotations
 
@@ -281,6 +281,85 @@ class MessagesShapeTest(unittest.TestCase):
         self.assertEqual(stop["delta"]["stop_reason"], "end_turn")
         self.assertEqual(stop["usage"]["output_tokens"], whole["usage"]["output_tokens"])
 
+
+class ToolModeTest(unittest.TestCase):
+    """--tools: a request that offers tools gets the plan's next tool call in
+    the shape of its API, and after the last step the role's answer citing
+    what a read served (docs/REVIEW.md#읽기-전용-탐색). A request without
+    tools is answered as before."""
+
+    SERVED = "codeye read_source\nevidence_id: ev_0123456789abcdef01234567\nlines: 3-9\n3: func Charge() {}"
+
+    def responses(self, results=()):
+        body = payload(1)
+        body["tools"] = [{"type": "function", "name": n} for n in ("codeye_read_source", "codeye_search_source", "codeye_list_files")]
+        for i, r in enumerate(results):
+            body["input"].append({"type": "function_call", "call_id": f"c{i}", "name": "codeye_read_source", "arguments": "{}"})
+            body["input"].append({"type": "function_call_output", "call_id": f"c{i}", "output": r})
+        return body
+
+    def messages(self, results=()):
+        body = {"model": "fixture", "max_tokens": 64, "messages": [{"role": "user", "content": payload(1)["input"][0]["content"]}],
+                "tools": [{"name": "codeye_read_source", "input_schema": {"type": "object"}}]}
+        for i, r in enumerate(results):
+            body["messages"].append({"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "codeye_read_source", "input": {}}]})
+            body["messages"].append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": r}]})
+        return body
+
+    def answer(self, body):
+        text = body["output"][0]["content"][0]["text"]
+        return json.loads(text)["result"]
+
+    def test_explore_preset_lists_reads_searches_then_cites(self):
+        fake = f.FakeUpstream("normal", None, tools="explore")
+        self.assertEqual(f.offered_tools(self.responses()), ["codeye_read_source", "codeye_search_source", "codeye_list_files"])
+        status, body = fake.respond(self.responses())
+        self.assertEqual((status, body["output"][0]["type"], body["output"][0]["name"]), (200, "function_call", "codeye_list_files"))
+        _, body = fake.respond(self.responses(["svc/b/charge.go 120 bytes\nsvc/a/creds.go 80 bytes"]))
+        self.assertEqual(json.loads(body["output"][0]["arguments"]), {"path": "svc/b/charge.go", "start_line": 1, "end_line": 20})
+        _, body = fake.respond(self.responses(["svc/b/charge.go 120 bytes", self.SERVED]))
+        self.assertEqual(body["output"][0]["name"], "codeye_search_source")
+        self.assertEqual(json.loads(body["output"][0]["arguments"]), {"text": "func"})
+        _, body = fake.respond(self.responses(["svc/b/charge.go 120 bytes", self.SERVED, "no match"]))
+        self.assertEqual(body["output"][0]["type"], "message")
+        cited = [e for c in self.answer(body)["candidates"] for e in c["evidence_ids"]]
+        self.assertEqual(cited, ["ev_0123456789abcdef01234567:3-9"])
+        # The stream of a tool call carries its arguments.
+        events = f.sse_events(fake.respond(self.responses())[1]).decode()
+        self.assertIn("response.function_call_arguments.delta", events)
+
+    def test_messages_shape_uses_tool_use(self):
+        fake = f.FakeUpstream("normal", None, tools="explore")
+        status, body = fake.respond(self.messages(), "messages")
+        self.assertEqual((status, body["stop_reason"]), (200, "tool_use"))
+        self.assertEqual([b["type"] for b in body["content"]], ["thinking", "tool_use"])
+        self.assertEqual(body["content"][1]["name"], "codeye_list_files")
+        self.assertIn("input_json_delta", f.message_events(body).decode())
+        self.assertEqual(f.tool_results(self.messages(["a", "b"])), ["a", "b"])
+
+    def test_presets_and_plan_files(self):
+        import tempfile
+        endless = f.FakeUpstream("normal", None, tools="endless")
+        for n in range(3):
+            _, body = endless.respond(self.responses([self.SERVED] * n))
+            self.assertEqual(body["output"][0]["name"], "codeye_read_source")
+        foreign = f.FakeUpstream("normal", None, tools="foreign")
+        self.assertEqual(foreign.respond(self.responses())[1]["output"][0]["name"], "read")
+        self.assertEqual(foreign.respond(self.responses(["unavailable tool"]))[1]["output"][0]["type"], "message")
+        tmp = tempfile.TemporaryDirectory(prefix="fake-plan-")
+        self.addCleanup(tmp.cleanup)
+        plan = Path(tmp.name) / "plan.json"
+        plan.write_text(json.dumps({"steps": [{"name": "codeye_read_source", "arguments": {"path": "a.go", "start_line": 3, "end_line": 9}}],
+                                    "final": "unserved"}))
+        planned = f.FakeUpstream("normal", None, tools=str(plan))
+        self.assertEqual(json.loads(planned.respond(self.responses())[1]["output"][0]["arguments"])["path"], "a.go")
+        cited = [e for c in self.answer(planned.respond(self.responses([self.SERVED]))[1])["candidates"] for e in c["evidence_ids"]]
+        self.assertEqual(cited, ["ev_0123456789abcdef01234567:109-114"])
+        # Read again on every request: a test may rewrite the plan.
+        plan.write_text(json.dumps({"steps": []}))
+        self.assertEqual(planned.respond(self.responses())[1]["output"][0]["type"], "message")
+        # Without tools in the request the mode answers as before.
+        self.assertEqual(planned.respond(payload(1))[1]["output"][0]["type"], "message")
 
 if __name__ == "__main__":
     unittest.main()
