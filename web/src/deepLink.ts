@@ -1,6 +1,7 @@
 // A link printed by `codeye up` opens one project and one of its runs: #project=ID&run=ID
 // (after the launch token, which the session controller removes). Only these keys are read,
-// only canonical UUIDs are accepted, and nothing else in the fragment is kept.
+// only canonical UUIDs are accepted, and nothing else in the fragment is kept. The app's own
+// routes (router.ts) read this form too and replace it with #/projects/ID/runs/ID.
 export const DEEP_LINK_KEYS = ['project', 'run'] as const;
 
 export type DeepLink = { project: string | null; run: string | null };
@@ -17,7 +18,8 @@ export function readDeepLink(hash: string): DeepLink {
   return { project, run: project === null ? null : pick('run') };
 }
 
-// The fragment to keep when the launch token is removed ('' when there is no deep link).
+// The fragment to keep when the launch token is removed: the route of the linked project or run
+// ('' when there is no deep link).
 export function deepLinkFragment(params: URLSearchParams): string {
   const kept = new URLSearchParams();
   for (const key of DEEP_LINK_KEYS) {
@@ -26,7 +28,5 @@ export function deepLinkFragment(params: URLSearchParams): string {
   }
   const link = readDeepLink(`#${kept.toString()}`);
   if (link.project === null) return '';
-  const out = new URLSearchParams({ project: link.project });
-  if (link.run !== null) out.set('run', link.run);
-  return `#${out.toString()}`;
+  return `#/projects/${link.project}${link.run === null ? '' : `/runs/${link.run}`}`;
 }

@@ -87,8 +87,9 @@ function FlatReport({ report, history }: { report: AnalysisReport; history?: Rep
 }
 
 // The report of a finished run opens by itself; extra renders above it (the improvement hints).
-export function ReportPanel({ api, runID, extra, claimReportLanding }: {
-  api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; claimReportLanding?: (runId: string) => boolean;
+// baseline: the run the address names as the comparison base (null: the server's default).
+export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null }: {
+  api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; claimReportLanding?: (runId: string) => boolean; baseline?: string | null;
 }) {
   const [requested, setRequested] = useState(1);
   const [report, setReport] = useState<AnalysisReport | null>(null);
@@ -118,14 +119,14 @@ export function ReportPanel({ api, runID, extra, claimReportLanding }: {
     if (revision === undefined) return;
     // The comparison is of the revision shown, never of a newer one published meanwhile.
     const controller = new AbortController();
-    api.getComparison(runID, revision, controller.signal).then(
+    api.getComparison(runID, revision, controller.signal, baseline).then(
       (value) => setLoad({ state: 'ready', value }),
       (err) => {
         if (!controller.signal.aborted) setLoad({ state: 'failed', error: describeError(err) });
       },
     );
     return () => controller.abort();
-  }, [api, runID, revision, loads]);
+  }, [api, runID, revision, loads, baseline]);
   useEffect(() => {
     if (!requested) return;
     const controller = new AbortController();

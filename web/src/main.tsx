@@ -2,15 +2,16 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { createApi } from './api';
-import { readDeepLink } from './deepLink';
 import { browserStorage, createIdempotency } from './idempotency';
+import { createRouter } from './router';
 import { createSessionController } from './session';
 import './style.css';
 
 const api = createApi();
 const controller = createSessionController(api);
 const idempotency = createIdempotency(browserStorage());
-// Read before the session controller removes the launch token from the fragment.
-const link = readDeepLink(window.location.hash);
+// The route is read before the session controller removes the launch token from the fragment
+// (it keeps the linked run as #/projects/ID/runs/ID).
+const router = createRouter();
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App api={api} controller={controller} idempotency={idempotency} link={link} /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><App api={api} controller={controller} idempotency={idempotency} router={router} /></StrictMode>);

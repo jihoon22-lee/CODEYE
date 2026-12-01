@@ -18,10 +18,17 @@ export function ErrorNote({ error }: { error: ErrorText }) {
 }
 
 // onRunChange lets the project list re-read its aggregate after this run was accepted or changed state.
-type Props = { api: Api; userId: string; project: Project; idempotency: Idempotency; openRunId?: string | null; onRunChange?: () => void; setup?: Setup | null; claimReportLanding?: (runId: string) => boolean };
+// onOpenRun puts a run this panel started (or a retry's new run) into the address; baseline is the
+// comparison base the address names for the open run's report.
+type Props = {
+  api: Api; userId: string; project: Project; idempotency: Idempotency; openRunId?: string | null; onRunChange?: () => void; setup?: Setup | null;
+  claimReportLanding?: (runId: string) => boolean; onOpenRun?: (runId: string) => void; baseline?: string | null;
+};
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
+  // Another run chosen from outside (the address) replaces the one this panel started.
+  useEffect(() => setRunId(null), [openRunId]);
   // A retry of the same run restarts its status view; a new run replaces it.
   const [generation, setGeneration] = useState(0);
   const [retried, setRetried] = useState<RetryAck | null>(null);
@@ -33,7 +40,9 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
   const [accepted, setAccepted] = useState<RunAck | null>(null);
   const activeId = runId ?? openRunId;
   // The server decides; this only keeps a viewer from offering an action it will refuse.
-  const canRun = project.can_run;
+  // An archived project takes no new run (cancelling one already running stays possible).
+  const archived = project.archived_at != null;
+  const canRun = project.can_run && !archived;
   const canTest = project.analysis?.run_build_scripts === true && setup?.available.build_scripts?.available !== false;
   const canExtend = project.analysis?.send_source_to_model !== false && setup?.available.model_review?.available !== false;
   const requested = requestedRunScope(pathsInput);
@@ -55,6 +64,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
       idempotency.complete(userId, project.id, body);
       setAccepted(ack);
       setRunId(ack.id);
+      onOpenRun?.(ack.id);
       onRunChange?.();
     } catch (e) {
       setError(describeError(e));
@@ -77,7 +87,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
         </button>}
       </div>
     </div>
-    {!canRun && <p id="run-not-allowed" className="small">{t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
+    {!canRun && <p id="run-not-allowed" className="small">{archived ? t.projectManage.archivedNoRun : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
     <details className="disclosure">
       <summary>{t.runs.settings}</summary>
       <ul className="plain small"><li>{t.runs.profile}</li><li>{t.runs.policy}</li></ul>
@@ -92,19 +102,23 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
     {error && <><ErrorNote error={error} />{retrying && <p className="small">{t.runs.retryNote}</p>}</>}
     {accepted && <p role="status">{t.runs.accepted(shorten(accepted.id, 12))}</p>}
     {retried && <p role="status">{'attempt_id' in retried ? t.runs.recovered(retried.retry) : t.runs.retried(retried.retry)}</p>}
-    {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={canRun}
+    {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={project.can_run} canStart={canRun} baseline={baseline}
       claimReportLanding={runId === null ? claimReportLanding : undefined}
       placeholder={accepted?.id === activeId ? accepted : retried?.id === activeId ? retried : null} onRunChange={onRunChange}
-      onRetried={ack => { setRetried(ack); setAccepted(null); setRunId(ack.id); setGeneration(n => n + 1); onRunChange?.(); }} />}
+      onRetried={ack => { setRetried(ack); setAccepted(null); setRunId(ack.id); setGeneration(n => n + 1); onOpenRun?.(ack.id); onRunChange?.(); }} />}
   </section>;
 }
 
-type StatusProps = { api: Api; runId: string; project: Project; setup: Setup | null; canRun: boolean; placeholder: RunAck | null; onRunChange?: () => void; onRetried: (ack: RetryAck) => void; claimReportLanding?: (runId: string) => boolean };
+// canRun: the role may act on runs (cancel, recover); canStart: it may also start one (not archived).
+type StatusProps = {
+  api: Api; runId: string; project: Project; setup: Setup | null; canRun: boolean; canStart: boolean; baseline: string | null; placeholder: RunAck | null;
+  onRunChange?: () => void; onRetried: (ack: RetryAck) => void; claimReportLanding?: (runId: string) => boolean;
+};
 
 // Finished runs that a retry can improve: a failure, a partial result, a cancellation.
 const RETRYABLE = new Set(['failed', 'partial', 'cancelled']);
 
-function RunStatus({ api, runId, project, setup, canRun, placeholder, onRunChange, onRetried, claimReportLanding }: StatusProps) {
+function RunStatus({ api, runId, project, setup, canRun, canStart, baseline, placeholder, onRunChange, onRetried, claimReportLanding }: StatusProps) {
   const { run, error, stopped, hidden, confirmedAt, mode, applyAck, refresh } = useRunPolling(api, runId);
   const runVersion = run?.version;
   useEffect(() => { if (runVersion !== undefined) onRunChange?.(); }, [runVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -119,8 +133,10 @@ function RunStatus({ api, runId, project, setup, canRun, placeholder, onRunChang
     const label = runStatusLabel(status) + (!terminal && percent !== null ? ` ${Math.floor(percent)}%` : '');
     document.title = t.pageTitle(name === '' ? label : `${label} · ${name}`);
   }, [status, terminal, percent, name]);
+  // A run of another project (an edited address) is not shown as this project's.
+  if (run && run.project_id !== project.id) return <p role="alert" className="notice">{t.projectManage.runNotInProject}</p>;
   return <div className="run" aria-labelledby="run-current">
-    <h3 id="run-current">{t.runs.current}</h3>
+    <h3 id="run-current" data-screen-heading={`run:${project.id}:${runId}`}>{t.runs.current}</h3>
     <div className="run-status">
       <div role="status" aria-live="polite" aria-atomic="true">
         {status === null
@@ -141,7 +157,7 @@ function RunStatus({ api, runId, project, setup, canRun, placeholder, onRunChang
     {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}</p>}
     <div className="actions">
       {(!terminal || (run?.snapshot_id && !run.reportRevision)) && <button type="button" onClick={refresh}>{t.runs.refresh}</button>}
-      {terminal && status !== null && RETRYABLE.has(status) && canRun && <RetryControl api={api} runId={runId} onRetried={onRetried} />}
+      {terminal && status !== null && RETRYABLE.has(status) && canStart && <RetryControl api={api} runId={runId} onRetried={onRetried} />}
       {status === 'recovery_required' && (canRun
         ? <RecoverControl api={api} runId={runId} onRetried={onRetried} />
         : <p className="small">{t.runs.recoverNotAllowed}</p>)}
@@ -151,9 +167,9 @@ function RunStatus({ api, runId, project, setup, canRun, placeholder, onRunChang
     </div>
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
-    {terminal && run?.reportRevision && <ReportPanel key={runId} api={api} runID={runId}
+    {terminal && run?.reportRevision && <ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
-      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canRun} operator={operatorHints(setup)} onRetried={onRetried} />} />}
+      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} />}
   </div>;
 }
 

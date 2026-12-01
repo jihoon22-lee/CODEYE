@@ -76,6 +76,7 @@ export const AUDIT_ACTIONS = [
   'node.enrollment_token_created', 'node.enrollment_token_revoked', 'node.enrolled', 'node.revoked',
   'pool.policy_set', 'scheduler.limits_set', 'scheduler.artifact_quota_set', 'attempt.stale_rejected',
   'source_root.everyone_set', 'service.settings_set', 'account.github_token_set', 'account.github_token_removed',
+  'project.renamed', 'project.archived', 'project.unarchived', 'project.deleted',
 ] as const;
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -61,6 +61,55 @@ test('real session, project registration, durable request and cancellation', asy
   await page.getByRole('button', { name: '적용', exact: true }).click();
   await expect(audit).not.toContainText('취소 요청');
   await expect(audit).toContainText('프로젝트 등록');
+
+  // Every screen has its own address: tabs, Back and Forward, a reload and an address typed in.
+  const projectHash = /^#\/projects\/([0-9a-f-]+)\/audit$/.exec(new URL(page.url()).hash);
+  expect(projectHash).not.toBeNull();
+  const projectId = projectHash![1]!;
+  await tabs.getByRole('button', { name: '실행', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/runs$`));
+  const history = page.getByRole('region', { name: '실행 기록' });
+  await expect(history.locator('.run-history-item')).toHaveCount(1);
+  await expect(history.locator('.run-history-item')).toContainText('취소됨');
+  await page.goBack();
+  await expect(audit).toBeVisible();
+  await page.goForward();
+  await expect(history).toBeVisible();
+  await history.getByRole('link', { name: /^열기/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/runs/${run.id}$`));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '현재 실행', exact: true })).toBeVisible();
+  await expect(page.getByText('취소됨', { exact: true })).toBeVisible();
+
+  // Rename and archive: the archived project leaves the default list and takes no new run.
+  await page.goto(`/#/projects/${projectId}/manage`);
+  await page.getByLabel('프로젝트 이름', { exact: true }).fill('browser-renamed');
+  await page.getByRole('button', { name: '이름 저장', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'browser-renamed', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '프로젝트 보관', exact: true }).click();
+  await expect(page.getByText(/에 보관되었습니다/)).toBeVisible();
+  await tabs.getByRole('button', { name: '분석·예약', exact: true }).click();
+  await expect(page.getByText('보관된 프로젝트는 새 분석을 시작할 수 없습니다.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: '새로 분석', exact: true })).toBeDisabled();
+  await page.goto('/#/projects');
+  const list = page.locator('ul.projects');
+  await expect(page.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
+  await expect(list.getByText('browser-renamed')).toHaveCount(0);
+  await page.getByLabel('보관된 프로젝트', { exact: true }).check();
+  await expect(list.getByText('browser-renamed', { exact: true })).toBeVisible();
+
+  // Deletion asks for the exact name, then the project and its runs are gone.
+  await page.goto(`/#/projects/${projectId}/manage`);
+  const remove = page.getByRole('button', { name: '영구 삭제', exact: true });
+  await expect(remove).toBeDisabled();
+  await page.getByLabel(/프로젝트 이름 ‘browser-renamed’/).fill('browser-renamed');
+  await remove.click();
+  await expect(page.getByText('‘browser-renamed’ 프로젝트를 삭제했습니다.')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/projects');
+  expect((await page.request.get(`/api/v1/runs/${run.id}`)).status()).toBe(404);
+  await page.goto(`/#/projects/${projectId}`);
+  await expect(page.getByText('이 프로젝트를 찾을 수 없습니다. 삭제되었거나 볼 권한이 없습니다.')).toBeVisible();
+
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page.getByRole('heading', { name: '로그인이 필요합니다' })).toBeVisible();
   expect((await page.request.get(`/api/v1/runs/${run.id}`)).status()).toBe(401);

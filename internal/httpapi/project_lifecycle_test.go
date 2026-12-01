@@ -11,7 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
-// TC-353..TC-356 over HTTP: the project fields, list filters, the run list,
+// TC-360..TC-363 over HTTP: the project fields, list filters, the run list,
 // rename and archive with their refusals, and deletion with its files.
 
 func artifactFiles(t *testing.T, dir string) map[string]bool {

@@ -112,7 +112,7 @@ Native 실행은 신뢰된 프로젝트를 편리하게 분석하는 기본 실�
 
 ### 프로젝트 권한
 
-프로젝트 역할은 `manager`(예약·구성원·프로젝트 감사 기록), `runner`(분석 요청·취소와 사람 판정), `viewer`(읽기와 내보내기)다. 프로젝트를 만든 사용자는 소유자이며 역할을 바꾸거나 제거할 수 없다. 프로젝트, run, 보고서, 내보내기, SSE, 예약, 사람 판정, 구성원, 프로젝트 감사 API는 요청마다 저장 계층에서 프로젝트 행을 잠근 채 역할을 확인한다. 비구성원은 프로젝트의 존재 여부를 알 수 없도록 404를 받고, 구성원의 역할 부족만 403이다. 프로젝트 응답의 `role`, `can_run`, `can_manage`는 화면 표시용이며 권한의 원천이 아니다. SSE는 매 poll마다 세션과 구성원 여부를 다시 확인하고, 구성원 제거·사용자 비활성화·비밀번호 재설정 시 스트림을 닫는다. 실행 시점에 요청자의 프로젝트 실행 권한을 다시 확인한다. 비교 기준 run은 같은 프로젝트의 것만 받는다.
+프로젝트 역할은 `manager`(예약·구성원·프로젝트 감사 기록·이름 바꾸기·보관), `runner`(분석 요청·취소와 사람 판정), `viewer`(읽기와 내보내기)다. 프로젝트를 만든 사용자는 소유자이며 역할을 바꾸거나 제거할 수 없다. 프로젝트 영구 삭제는 소유자만 한다(manager는 403). 프로젝트, run, 보고서, 내보내기, SSE, 예약, 사람 판정, 구성원, 프로젝트 감사 API는 요청마다 저장 계층에서 프로젝트 행을 잠근 채 역할을 확인한다. 비구성원은 프로젝트의 존재 여부를 알 수 없도록 404를 받고, 구성원의 역할 부족만 403이다. 프로젝트 응답의 `role`, `can_run`, `can_manage`, `can_delete`는 화면 표시용이며 권한의 원천이 아니다. SSE는 매 poll마다 세션과 구성원 여부를 다시 확인하고, 구성원 제거·사용자 비활성화·비밀번호 재설정 시 스트림을 닫는다. 실행 시점에 요청자의 프로젝트 실행 권한을 다시 확인한다. 비교 기준 run은 같은 프로젝트의 것만 받는다.
 
 manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로 구성원을 추가할 수 있다. 이 요청으로 그 식별자의 활성 계정 유무를 확인할 수 있다. 사용자 목록 전체는 관리자만 본다. 같은 소스 주소로 프로젝트를 등록하면 요청자의 프로젝트에서만 기존 소스를 찾아 재사용한다.
 
@@ -229,16 +229,18 @@ action 목록(의미가 같은 이름은 묶음):
 | 계정 | `user.created`, `user.disabled`, `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
 | 서비스·계정 | `service.settings_set`(바뀐 스위치 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음) |
-| 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed` |
+| 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deleted`(이름과 지운 run 수) |
 | 실행·결과 | `run.requested`, `run.cancel_requested`, `report.exported`, `finding_review.recorded` |
 | 예약 | `schedule.created`, `schedule.updated`, `schedule.deleted` |
 | 노드 | `node.enrollment_token_created`, `node.enrollment_token_revoked`, `node.enrolled`, `node.revoked` |
 | 배치 한도 | `pool.policy_set`, `scheduler.limits_set`, `scheduler.artifact_quota_set` |
 | fencing | `attempt.stale_rejected` |
 
-목록은 migration(0010에서 만들고 0011·0013·0014가 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
+목록은 migration(0010에서 만들고 0011·0013·0014·0017이 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
 
 감사 행을 쓰지 않는 변경: 노드 프로토콜 쓰기(위), 보고서 게시·거부(run 이벤트 `report.published`·`report.rejected`), 노드 heartbeat가 보고한 정리 결과 중 오래된 attempt에 대한 것(응답 본문으로만 알린다), 복원 직후의 세션·토큰·노드 무효화(새 DB에 복원하는 운영자 명령 `codeye restore`의 일부다).
+
+프로젝트를 삭제해도 그 프로젝트의 감사 행과 `project.deleted` 행은 남는다. 이를 위해 migration 0017이 `audit_events.project_id`의 외래키를 없앴고, 삭제 뒤의 프로젝트 ID는 관리자의 `GET /audit`에서만 읽힌다(프로젝트 경로는 404다)(A81).
 
 운영 한계: 감사 표는 지우는 경로가 없어 계속 커진다(보관 정책은 아래 제안과 함께 미구현). keyset은 행 id 순이므로 읽는 중에 먼저 시작한 트랜잭션이 더 작은 id로 늦게 커밋되면 이미 지나간 페이지에 나타날 수 있다.
 

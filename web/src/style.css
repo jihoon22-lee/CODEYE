@@ -117,7 +117,7 @@ p, li, dd { text-wrap: pretty; }
 .signin h2 { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--border); font-size: var(--fs-lg); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s5); align-items: start; }
 .grid > section { margin-top: var(--s5); }
-ul.plain { list-style: none; padding: 0; margin: var(--s2) 0; }
+ul.plain, ol.plain { list-style: none; padding: 0; margin: var(--s2) 0; }
 li { padding: 2px 0; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s4); margin: var(--s3) 0; }
 dt { color: var(--text-muted); font-size: var(--fs-sm); }
@@ -333,7 +333,32 @@ ul.projects > li > a { align-self: flex-start; margin: var(--s1) var(--s4) 0; }
 .tabs button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .tabs button[aria-current='page'], .tabs button[aria-current='page']:hover:not(:disabled) { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
 .tabs + .panel, .tabs + section { margin-top: var(--s4); }
+.tabs { flex-wrap: wrap; }
 .opencode-form { max-width: 42rem; }
+
+/* project list filters, run history, comparison base, project management */
+.project-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s4); margin: var(--s3) 0 0; }
+.project-filters .field { margin: 0; flex: 1 1 14rem; min-width: 0; }
+.project-filters input[type='search'] { width: 100%; }
+label.check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); min-height: 40px; }
+label.check input { width: 16px; height: 16px; margin: 0; }
+ol.run-history-list { display: grid; gap: var(--s2); }
+.run-history-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--s3) var(--s4); background: var(--surface); }
+.run-history-item:hover { border-color: var(--accent); }
+.run-history-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.run-history-head a { font-weight: 600; }
+.run-history-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: var(--s2) 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.run-history-facts > div { display: flex; gap: var(--s1); }
+.run-history-facts dt { font-weight: 600; }
+.run-history-facts dt::after { content: ':'; }
+.run-history-facts dd { margin: 0; }
+.run-history-item[aria-current='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.field.baseline-picker { max-width: 32rem; }
+.project-settings > section, .project-settings > form { border-top: 1px solid var(--border); padding-top: var(--s4); margin-top: var(--s4); }
+.project-settings > h2 + section, .project-settings > h2 + form { border-top: 0; padding-top: 0; }
+.project-settings .field input { max-width: 32rem; }
+.danger-zone { border: 1px solid var(--bad-line) !important; border-radius: var(--radius-sm); padding: var(--s4) !important; background: var(--bad-soft); }
+.danger-zone h3 { color: var(--bad); margin-top: 0; }
 @media (min-width: 1050px) {
   .project-workspace.has-project:not(:has(> .project-detail .web-report)) { display: grid; grid-template-columns: minmax(14rem, 22%) minmax(0, 1fr); align-items: start; gap: var(--s5); }
   .project-workspace.has-project:not(:has(> .project-detail .web-report)) > .list-panel { padding: var(--s4); }

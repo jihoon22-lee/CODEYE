@@ -2104,7 +2104,7 @@ components:
         source_revision:
           type: [string, 'null']
           description: 고정한 스냅샷의 digest(Git commit 또는 폴더 manifest의 SHA-256). 소스를 고정하기 전에는 null.
-        quality_verdict: {type: [string, 'null'], description: 게시된 최신 보고서의 품질 판정. 보고서가 없으면 null.}
+        quality_verdict: {enum: [attention_required, no_actionable_findings, inconclusive, null], description: 게시된 최신 보고서의 품질 판정. 보고서가 없으면 null.}
         has_report: {type: boolean}
         report_revision: {type: [integer, 'null'], minimum: 1}
     TaskStage:

@@ -671,7 +671,7 @@ codeye serve --reconcile-interval 5s
 - 시각은 DB의 `clock_timestamp()`다. controller 시계가 어긋나도 판단이 바뀌지 않는다.
 - 예약마다 짧은 트랜잭션에서 프로젝트 행, 예약 행 순서로 `FOR UPDATE`(API와 같은 순서)한 뒤 `next_at`을 다시 확인한다. 두 번째 controller는 기다린 뒤 이미 처리된 예약을 본다.
 - occurrence 키 `(schedule_id, scheduled_for)`는 기본 키이고 삽입은 `ON CONFLICT DO NOTHING`이다. run은 `(schedule_id, scheduled_for)`로 occurrence를 참조하며 그 쌍은 유일하다.
-- 실행 요청은 수동 요청과 같은 enqueue 경로를 쓴다. 요청자는 예약의 actor(마지막으로 정의를 바꾼 manager)이며 occurrence마다 권한을 다시 검사한다. 권한이 없으면 `skipped(actor_forbidden)`, 비활성 사용자는 `skipped(actor_disabled)`, 삭제된 프로젝트는 `skipped(project_deleted)`다.
+- 실행 요청은 수동 요청과 같은 enqueue 경로를 쓴다. 요청자는 예약의 actor(마지막으로 정의를 바꾼 manager)이며 occurrence마다 권한을 다시 검사한다. 권한이 없으면 `skipped(actor_forbidden)`, 비활성 사용자는 `skipped(actor_disabled)`, 삭제된 프로젝트는 `skipped(project_deleted)`, 보관한 프로젝트는 `skipped(project_archived)`다(예약 정의는 그대로 두고 보관을 풀면 다음 occurrence부터 다시 실행한다).
 - 멱등성 키는 `schedule <id> <unix 초>`다.
 - 예약을 삭제(소프트 삭제)하면 대기 occurrence는 `cancelled(schedule_deleted)`가 된다.
 - `run.queued` 이벤트와 `GET /runs/{id}`의 `trigger`가 출처(`manual` 또는 `schedule`+`schedule_id`+`scheduled_for`)를 보여 준다.
@@ -679,6 +679,6 @@ codeye serve --reconcile-interval 5s
 ### 예약 데이터
 
 - `schedules`: 정의, 버전, `next_at`, 소프트 삭제. 행 삭제는 거부한다.
-- `schedule_occurrences`: 상태 `pending`, `enqueued`, `skipped`, `coalesced`, `cancelled`와 사유, `missed_from`, 결정 시각. 결정 뒤 불변이며 삭제·truncate를 거부한다.
+- `schedule_occurrences`: 상태 `pending`, `enqueued`, `skipped`, `coalesced`, `cancelled`와 사유, `missed_from`, 결정 시각. 결정 뒤 불변이며 삭제·truncate를 거부한다. 예외는 프로젝트 삭제 하나로, 그 트랜잭션 안에서 그 프로젝트의 행만 지울 수 있다(A81).
 - `runs.schedule_id`·`scheduled_for`: 쌍 CHECK, occurrence 외래키, 불변. NULL이면 수동 run이다.
 - 백업 복원 뒤에도 대기 run, 예약, 이미 만든 occurrence는 그대로라서 같은 occurrence가 다시 만들어지지 않는다.

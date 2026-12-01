@@ -16,7 +16,8 @@ describe('readDeepLink', () => {
     expect(readDeepLink('')).toEqual({ project: null, run: null });
   });
   it('keeps only the deep-link keys in the fragment', () => {
-    expect(deepLinkFragment(new URLSearchParams(`launch=t&a=1&project=${P}&run=${R}`))).toBe(`#project=${P}&run=${R}`);
+    expect(deepLinkFragment(new URLSearchParams(`launch=t&a=1&project=${P}&run=${R}`))).toBe(`#/projects/${P}/runs/${R}`);
+    expect(deepLinkFragment(new URLSearchParams(`launch=t&project=${P}`))).toBe(`#/projects/${P}`);
     expect(deepLinkFragment(new URLSearchParams('launch=t&a=1'))).toBe('');
   });
 });

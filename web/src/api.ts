@@ -55,11 +55,36 @@ export type Project = {
   role: ProjectRole;
   can_run: boolean;
   can_manage: boolean;
+  // Only the owner deletes a project. Older servers do not send it (false).
+  can_delete?: boolean;
+  // When the project was archived (null while it is not): it takes no new run.
+  archived_at?: string | null;
   // Optional: older servers do not send it (docs/API.md).
   activity?: ProjectActivity;
   analysis?: ProjectChoices;
 };
 export type ProjectPage = { items: Project[]; next_cursor: string | null };
+// The project list's filters: a name substring and archived (true: only archived projects).
+export type ProjectFilter = { name?: string; archived?: boolean };
+// One row of a project's run list (GET /projects/{id}/runs). Times and the verdict are the
+// server's; null means not known yet (never "none").
+export type RunListItem = {
+  id: string;
+  status: string;
+  trigger: RunTrigger;
+  pull_request: number | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_seconds: number | null;
+  source_revision: string | null;
+  quality_verdict: string | null;
+  has_report: boolean;
+  report_revision: number | null;
+};
+export type RunListPage = { items: RunListItem[]; next_cursor: string | null };
+// DELETE /projects/{id}: what was removed; artifact_files_left counts files the server could not delete.
+export type ProjectDeletion = { id: string; name: string; runs: number; artifact_files_removed: number; artifact_files_left: number };
 export type SourceRoot = { id: string; label: string };
 export type Provider = { id: string; kind: string; host: string }; // kind: github | ghes
 export type { SessionInfo } from './accounts';
@@ -351,8 +376,19 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'GET', path: `/api/v1/audit${auditQuery(filter, cursor)}`, signal }, parseAuditPage),
     listSourceRoots: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/source-roots', signal }, items(parseSourceRoot)),
     listProviders: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/providers', signal }, items(parseProvider)),
-    listProjects: (cursor?: string | null, signal?: AbortSignal) =>
-      json({ method: 'GET', path: '/api/v1/projects' + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''), signal }, parseProjectPage),
+    listProjects: (cursor?: string | null, signal?: AbortSignal, filter: ProjectFilter = {}) => {
+      const q: string[] = [];
+      if (cursor) q.push(`cursor=${encodeURIComponent(cursor)}`);
+      if (filter.name && filter.name.trim() !== '') q.push(`name=${encodeURIComponent(filter.name.trim())}`);
+      if (filter.archived) q.push('archived=true');
+      return json({ method: 'GET', path: '/api/v1/projects' + (q.length ? `?${q.join('&')}` : ''), signal }, parseProjectPage);
+    },
+    getProject: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: project(id), signal }, parseProject),
+    renameProject: (id: string, name: string) => json({ method: 'PATCH', path: project(id), body: { name } }, parseProject),
+    setProjectArchived: (id: string, archived: boolean) => json({ method: 'PUT', path: `${project(id)}/archived`, body: { archived } }, parseProject),
+    deleteProject: (id: string) => json({ method: 'DELETE', path: project(id) }, parseDeletion),
+    listProjectRuns: (id: string, cursor: string | null, signal?: AbortSignal) =>
+      json({ method: 'GET', path: `${project(id)}/runs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, signal }, parseRunListPage),
     // 201 a new project; 200 the existing project of the same folder or repository (open_existing).
     createProject: (body: CreateProjectBody) => json({ method: 'POST', path: '/api/v1/projects', body }, parseProject),
     setProjectAnalysis: (projectId: string, choices: ProjectChoices) =>
@@ -378,8 +414,9 @@ export function createApi(options: ApiOptions = {}) {
     createSchedule: (projectId: string, body: CreateScheduleBody, idempotencyKey: string) =>
       json({ method: 'POST', path: schedules(projectId), body, headers: { 'Idempotency-Key': idempotencyKey } }, parseSchedule),
     // The comparison of one published revision with its baseline, and human finding reviews.
-    getComparison: (id: string, revision: number, signal?: AbortSignal) =>
-      json({ method: 'GET', path: comparisonURL(id, revision), signal }, v => parseComparison(v, id, revision)),
+    // baseline: a run the user chose to compare with (its newest report); absent, the server's default.
+    getComparison: (id: string, revision: number, signal?: AbortSignal, baseline?: string | null) =>
+      json({ method: 'GET', path: comparisonURL(id, revision) + (baseline ? `&baseline=${encodeURIComponent(baseline)}` : ''), signal }, v => parseComparison(v, id, revision)),
     // version: the fingerprint's current review version (If-Match), or null for its first review (If-None-Match: *).
     createFindingReview: (projectId: string, body: FindingReviewBody, version: number | null, idempotencyKey: string) =>
       json({
@@ -496,6 +533,8 @@ function parseProject(v: unknown): Project {
     role: parseRole(o.role),
     can_run: bool(o.can_run),
     can_manage: bool(o.can_manage),
+    can_delete: o.can_delete === true,
+    archived_at: o.archived_at == null ? null : date(o.archived_at),
     ...(o.activity == null ? {} : { activity: parseActivity(o.activity) }),
     ...(o.analysis == null ? {} : { analysis: parseChoices(o.analysis) }),
   };
@@ -654,6 +693,32 @@ function parseActivity(v: unknown): ProjectActivity {
 function parseLastRun(v: unknown): { id: string; status: string } {
   const o = rec(v);
   return { id: str(o.id), status: str(o.status) };
+}
+function parseDeletion(v: unknown): ProjectDeletion {
+  const o = rec(v);
+  return { id: str(o.id), name: typeof o.name === 'string' ? o.name : '', runs: int(o.runs, 0), artifact_files_removed: int(o.artifact_files_removed, 0), artifact_files_left: int(o.artifact_files_left, 0) };
+}
+function parseRunListItem(v: unknown): RunListItem {
+  const o = rec(v);
+  const n = (x: unknown) => (x == null ? null : int(x, 0));
+  return {
+    id: str(o.id),
+    status: str(o.status),
+    trigger: parseTrigger(o.trigger),
+    pull_request: n(o.pull_request),
+    created_at: date(o.created_at),
+    started_at: nullableDate(o.started_at),
+    finished_at: nullableDate(o.finished_at),
+    duration_seconds: n(o.duration_seconds),
+    source_revision: nullableStr(o.source_revision),
+    quality_verdict: nullableStr(o.quality_verdict),
+    has_report: bool(o.has_report),
+    report_revision: n(o.report_revision),
+  };
+}
+function parseRunListPage(v: unknown): RunListPage {
+  const o = rec(v);
+  return { items: list(parseRunListItem)(o.items), next_cursor: nullableStr(o.next_cursor) };
 }
 function parseProjectPage(v: unknown): ProjectPage {
   const o = rec(v);

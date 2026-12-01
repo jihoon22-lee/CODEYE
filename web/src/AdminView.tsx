@@ -21,10 +21,12 @@ const MAX_USER_PAGES = 50;
 
 export type UsersState = { items: UserView[]; truncated: boolean; error: ErrorText | null; loading: boolean };
 
-type Props = { api: Api; controller: SessionController; me: string; initialTab: AdminTab };
+// initialTab follows the address (#/admin/<tab>); onTab lets the app record a chosen tab there.
+type Props = { api: Api; controller: SessionController; me: string; initialTab: AdminTab; onTab?: (tab: AdminTab) => void };
 
-export function AdminView({ api, controller, me, initialTab }: Props) {
+export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
   const [tab, setTab] = useState(initialTab);
+  useEffect(() => setTab(initialTab), [initialTab]);
   const [users, setUsers] = useState<UsersState>({ items: [], truncated: false, error: null, loading: true });
   const [loads, setLoads] = useState(0);
   const reloadUsers = useCallback(() => setLoads(n => n + 1), []);
@@ -74,7 +76,7 @@ export function AdminView({ api, controller, me, initialTab }: Props) {
       </>}
     </section>
     <nav aria-label={s.tabs.label} className="tabs">
-      {TABS.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => setTab(x)}>{s.tabs[x]}</button>)}
+      {TABS.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => { setTab(x); onTab?.(x); }}>{s.tabs[x]}</button>)}
     </nav>
     <section className="panel" aria-labelledby="admin-tab-title">
       <h2 id="admin-tab-title">{s.tabs[tab]}</h2>

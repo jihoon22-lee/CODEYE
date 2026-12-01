@@ -314,7 +314,8 @@ var auditActions = map[string]bool{
 	AuditEnrollTokenCreated: true, AuditEnrollTokenRevoked: true, AuditNodeEnrolled: true, AuditNodeRevoked: true,
 	AuditPoolPolicySet: true, AuditSchedulerLimitsSet: true, AuditArtifactQuotaSet: true, AuditStaleRejected: true,
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
-	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true,
+	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
+	AuditProjectUnarchived: true, AuditProjectDeleted: true,
 }
 
 // AuditActions lists the closed action vocabulary.

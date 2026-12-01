@@ -1,0 +1,71 @@
+{
+  "run_list": {
+    "items": [
+      {
+        "id": "01969cc2-a4dc-7b69-bc31-0a784675c9a3",
+        "status": "running",
+        "trigger": {"kind": "schedule", "schedule_id": "01969cc2-a4dc-7b69-bc31-0a784675c901", "scheduled_for": "2026-11-30T00:00:00Z"},
+        "pull_request": null,
+        "created_at": "2026-11-30T00:00:01Z",
+        "started_at": "2026-11-30T00:00:04Z",
+        "finished_at": null,
+        "duration_seconds": null,
+        "source_revision": "6f1c0e1d4b9a8f2e7c3d5a6b0e9f8a7c6b5d4e3f",
+        "quality_verdict": null,
+        "has_report": false,
+        "report_revision": null
+      },
+      {
+        "id": "01969cc2-a4dc-7b69-bc31-0a784675c9a2",
+        "status": "completed",
+        "trigger": {"kind": "manual"},
+        "pull_request": 42,
+        "created_at": "2026-11-29T09:12:00Z",
+        "started_at": "2026-11-29T09:12:03Z",
+        "finished_at": "2026-11-29T09:19:33Z",
+        "duration_seconds": 450,
+        "source_revision": "0b7d3e9a2c4f6e8d1a3b5c7e9f0a2b4c6d8e0f1a",
+        "quality_verdict": "attention_required",
+        "has_report": true,
+        "report_revision": 1
+      },
+      {
+        "id": "01969cc2-a4dc-7b69-bc31-0a784675c9a1",
+        "status": "failed",
+        "trigger": {"kind": "github_webhook"},
+        "pull_request": null,
+        "created_at": "2026-11-28T17:40:10Z",
+        "started_at": null,
+        "finished_at": "2026-11-28T17:40:15Z",
+        "duration_seconds": null,
+        "source_revision": null,
+        "quality_verdict": null,
+        "has_report": false,
+        "report_revision": null
+      }
+    ],
+    "next_cursor": "eyJ0IjoiMjAyNi0xMS0yOFQxNzo0MDoxMFoiLCJpZCI6IjAxOTY5Y2MyLWE0ZGMtN2I2OS1iYzMxLTBhNzg0Njc1YzlhMSJ9"
+  },
+  "archived_project": {
+    "id": "01969cc2-a4dc-7b69-bc31-0a784675c900",
+    "name": "결제 서비스",
+    "source": {"kind": "git", "provider_id": "01969cc2-a4dc-7b69-bc31-0a784675c9f0", "repository_url": "https://github.com/example/payments"},
+    "analysis": {"send_source_to_model": true, "run_build_scripts": false},
+    "revision": 2,
+    "source_status": "declared_unverified",
+    "capability_gaps": ["source_access_unverified"],
+    "last_run": {"id": "01969cc2-a4dc-7b69-bc31-0a784675c9a3", "status": "running"},
+    "role": "owner",
+    "can_run": true,
+    "can_manage": true,
+    "can_delete": true,
+    "archived_at": "2026-11-30T08:00:00Z"
+  },
+  "deletion": {
+    "id": "01969cc2-a4dc-7b69-bc31-0a784675c900",
+    "name": "결제 서비스",
+    "runs": 3,
+    "artifact_files_removed": 57,
+    "artifact_files_left": 0
+  }
+}

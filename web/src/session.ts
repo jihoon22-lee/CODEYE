@@ -38,8 +38,8 @@ const MIN_RECHECK_MS = 30_000;
 
 // A launch link carries a single-use secret in the URL fragment (#launch=...). It is read
 // once and removed from the address bar and history entry before any network call is
-// made; only a deep link (#project=...&run=..., deepLink.ts) is kept. The secret is never
-// stored, logged or rendered.
+// made; only a deep link (#project=...&run=..., deepLink.ts) is kept, as the route of that run
+// (#/projects/ID/runs/ID, router.ts). The secret is never stored, logged or rendered.
 export function takeLaunchToken(env: Env): string | null {
   const hash = env.location.hash;
   if (!hash.startsWith('#')) return null;

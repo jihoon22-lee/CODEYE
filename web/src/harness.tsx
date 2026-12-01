@@ -2,8 +2,8 @@ import { act, render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from './App';
 import { createApi, type EventSourceFactory } from './api';
-import { readDeepLink } from './deepLink';
 import { createIdempotency } from './idempotency';
+import { createRouter } from './router';
 import { createSessionController } from './session';
 import { PROJECT, SESSION, apiError, json, mockFetch, runView, type Call, type Handler } from './test-utils';
 
@@ -49,8 +49,11 @@ export function renderApp(handler: Handler = backend(), options: { hash?: string
     history: { state: null, replaceState },
   });
   const idempotency = createIdempotency(null);
-  const view = render(<App api={api} controller={controller} idempotency={idempotency} link={readDeepLink(options.hash ?? '')} />);
-  return { ...m, api, controller, idempotency, replaceState, ...view };
+  // The app's routes use the real (jsdom) address; the session controller gets its own fake one.
+  window.history.replaceState(null, '', '/' + (options.hash ?? ''));
+  const router = createRouter(window);
+  const view = render(<App api={api} controller={controller} idempotency={idempotency} router={router} />);
+  return { ...m, api, controller, idempotency, replaceState, router, ...view };
 }
 
 // Let queued promises and zero-delay timers run (works with vitest fake timers).

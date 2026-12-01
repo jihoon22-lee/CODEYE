@@ -45,7 +45,7 @@ describe('takeLaunchToken', () => {
       history: { state: null, replaceState: vi.fn((_s: unknown, _t: string, url?: string | URL | null) => { urls.push(url); }) },
     };
     expect(takeLaunchToken(env)).toBe('tok');
-    expect(urls).toEqual([`/#project=${project}&run=${run}`]);
+    expect(urls).toEqual([`/#/projects/${project}/runs/${run}`]);
     // A malformed project ID is not a deep link: the fragment is cleared.
     const bad = { ...env, location: { hash: '#launch=tok&project=../x&run=y', pathname: '/', search: '' } };
     urls.length = 0;

@@ -12,7 +12,7 @@ import (
 )
 
 // Project rename, archive, delete and the run list over real PostgreSQL
-// (docs/API.md#프로젝트-관리, TC-353..TC-356). Skips (NOT executed) without
+// (docs/API.md#프로젝트-관리, TC-360..TC-363). Skips (NOT executed) without
 // CODEYE_TEST_DATABASE_URL.
 
 func (e *nodeEnv) auditCount(action, project string) int {
@@ -35,7 +35,7 @@ func (e *nodeEnv) listNames(actor string, f ProjectFilter) []string {
 
 func boolp(b bool) *bool { return &b }
 
-// TC-353: rename and archive follow the manage permission, are audited, and
+// TC-360: rename and archive follow the manage permission, are audited, and
 // an archived project leaves the default list and takes no new run from any
 // entry point; unarchiving restores both.
 func TestRenameArchiveAndListFilters(t *testing.T) {
@@ -139,7 +139,7 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 	}
 }
 
-// TC-354: only the owner deletes; a run that can still change blocks it;
+// TC-361: only the owner deletes; a run that can still change blocks it;
 // deletion removes every row of the project in one transaction, frees only
 // the contents no other project references, keeps the audit log and adds a
 // project.deleted row; another project is untouched.
@@ -293,7 +293,7 @@ func TestDeleteProjectRemovesEverything(t *testing.T) {
 	}
 }
 
-// TC-355: the run list is newest first, paged, readable by every member and
+// TC-362: the run list is newest first, paged, readable by every member and
 // hidden from non-members; each row carries the stored trigger, times,
 // source revision and the newest report's verdict.
 func TestListProjectRuns(t *testing.T) {

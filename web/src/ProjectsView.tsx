@@ -1,20 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Api, Project, ProjectPage, Provider, Setup, SourceRoot } from './api';
+import { ApiError, type Api, type Project, type ProjectDeletion, type ProjectFilter, type ProjectPage, type Provider, type Setup, type SourceRoot } from './api';
 import { QuickStart } from './QuickStart';
-import { describeError, formatClock, isTerminalRun, roleLabel, runStatusText, shorten, type ErrorText } from './format';
+import { describeError, formatClock, formatInstant, isTerminalRun, roleLabel, runStatusText, shorten, type ErrorText } from './format';
 import { createPoller, type Poller } from './poller';
 import { LastReportLink, ProjectActivity } from './StageView';
 import { retryable } from './useRunPolling';
 import type { Idempotency } from './idempotency';
-import type { DeepLink } from './deepLink';
 import { ko as t } from './locales/ko';
 import { ProjectForm } from './ProjectForm';
 import { ErrorNote, RunPanel } from './RunPanel';
 import { SchedulePanel } from './SchedulePanel';
 import { MembersPanel } from './MembersPanel';
 import { ProjectAudit } from './ProjectAudit';
+import { BaselinePicker, RunHistory } from './RunHistory';
+import { ProjectSettings } from './ProjectSettings';
+import type { ProjectTab, Route, Router } from './router';
 
-type Props = { api: Api; userId: string; idempotency: Idempotency; link?: DeepLink; claimReportLanding?: (runId: string) => boolean };
+// What the address says about the project screen (router.ts): the open project, its tab, the run
+// shown and the comparison base of that run's report.
+export type ProjectRoute = { projectId: string | null; tab: ProjectTab; runId: string | null; baseline: string | null };
+
+type Props = {
+  api: Api; userId: string; idempotency: Idempotency; route: ProjectRoute; router: Pick<Router, 'href'>;
+  navigate: (route: Route, options?: { replace?: boolean }) => void; claimReportLanding?: (runId: string) => boolean;
+};
 
 type Lookup<T> = { loading: boolean; items: T[]; error: ErrorText | null };
 const initial = { loading: true, items: [], error: null };
@@ -55,14 +64,17 @@ export function mergeFirstPage(prev: Project[], first: Project[]): Project[] {
   return [...first, ...prev.filter(p => !ids.has(p.id))];
 }
 
-export function ProjectsView({ api, userId, idempotency, link, claimReportLanding }: Props) {
+// The project the address names: from the list when it is there, else read by its ID (a later
+// page, an archived or filtered-out project, a shared link). null while loading; 'missing' when
+// the server says there is no such project for this user (404, the same for no access).
+type Opened = { id: string; project: Project | null; missing: boolean; error: ErrorText | null };
+
+export function ProjectsView({ api, userId, idempotency, route, router, navigate, claimReportLanding }: Props) {
   const roots = useLookup<SourceRoot>(useCallback(signal => api.listSourceRoots(signal), [api]));
   const providers = useLookup<Provider>(useCallback(signal => api.listProviders(signal), [api]));
   // What this service offers the user: the one-field start and the improvement hints use it.
   const setupLookup = useLookup<Setup>(useCallback(signal => api.getSetup(signal).then(s => [s]), [api]));
   const setup = setupLookup.items[0] ?? null;
-  // The run to open in the selected project: a deep link's, then the one the quick start requested.
-  const [opened, setOpened] = useState<{ project: string; run: string } | null>(link?.project && link.run ? { project: link.project, run: link.run } : null);
   // After the quick start the run panel is brought into view (it sits below the forms).
   const [started, setStarted] = useState(0);
   useEffect(() => {
@@ -75,13 +87,22 @@ export function ProjectsView({ api, userId, idempotency, link, claimReportLandin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ErrorText | null>(null);
   const [lastOk, setLastOk] = useState<Date | null>(null);
-  // A deep link (codeye up) opens its project once it is in the list.
-  const [selectedId, setSelectedId] = useState<string | null>(link?.project ?? null);
   const [projectsExpanded, setProjectsExpanded] = useState(false);
   const [reloads, setReloads] = useState(0);
+  // The list filters: what is typed, and what was last asked of the server (after a short pause).
+  const [nameInput, setNameInput] = useState('');
+  const [filter, setFilter] = useState<ProjectFilter>({});
+  const [deleted, setDeleted] = useState<ProjectDeletion | null>(null);
   const latest = useRef<Project[]>([]);
   const poller = useRef<Poller<ProjectPage> | null>(null);
   const firstCursor = useRef(false);
+  const selectedId = route.projectId;
+
+  useEffect(() => {
+    if ((filter.name ?? '') === nameInput.trim()) return;
+    const id = setTimeout(() => setFilter(f => ({ ...f, name: nameInput.trim() })), 300);
+    return () => clearTimeout(id);
+  }, [nameInput, filter.name]);
 
   const commit = useCallback((next: Project[]) => { latest.current = next; setProjects(next); }, []);
   // Start (or fetch now) after a run was accepted or changed state; no-op before the first poller exists.
@@ -96,10 +117,11 @@ export function ProjectsView({ api, userId, idempotency, link, claimReportLandin
   useEffect(() => {
     latest.current = [];
     firstCursor.current = false;
+    setProjects([]);
     setLoading(true);
     setError(null);
     const p = createPoller<ProjectPage>({
-      fetch: signal => api.listProjects(null, signal),
+      fetch: signal => api.listProjects(null, signal, filter),
       onData: page => {
         commit(mergeFirstPage(latest.current, page.items));
         if (!firstCursor.current) { firstCursor.current = true; setCursor(page.next_cursor); }
@@ -114,13 +136,13 @@ export function ProjectsView({ api, userId, idempotency, link, claimReportLandin
     poller.current = p;
     p.start();
     return () => { p.stop(); poller.current = null; };
-  }, [api, reloads, commit]);
+  }, [api, reloads, commit, filter]);
 
   async function loadMore() {
     if (!cursor || loading) return;
     setLoading(true);
     try {
-      const page = await api.listProjects(cursor);
+      const page = await api.listProjects(cursor, undefined, filter);
       commit([...latest.current, ...page.items.filter(item => !latest.current.some(p => p.id === item.id))]);
       setCursor(page.next_cursor);
       setError(null);
@@ -132,28 +154,75 @@ export function ProjectsView({ api, userId, idempotency, link, claimReportLandin
     }
   }
 
-  const selected = projects.find(p => p.id === selectedId) ?? null;
+  // The opened project when the list does not hold it.
+  const listed = projects.find(p => p.id === selectedId) ?? null;
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [openReads, setOpenReads] = useState(0);
+  const needRead = selectedId !== null && listed === null && !loading;
+  useEffect(() => {
+    if (!needRead || selectedId === null) return;
+    const controller = new AbortController();
+    setOpened(o => (o?.id === selectedId ? o : { id: selectedId, project: null, missing: false, error: null }));
+    api.getProject(selectedId, controller.signal).then(
+      project => setOpened({ id: selectedId, project, missing: false, error: null }),
+      e => {
+        if (controller.signal.aborted) return;
+        const missing = e instanceof ApiError && e.kind === 'http' && e.status === 404;
+        setOpened({ id: selectedId, project: null, missing, error: missing ? null : describeError(e) });
+      },
+    );
+    return () => controller.abort();
+  }, [api, needRead, selectedId, openReads]);
+  const selected = listed ?? (opened?.id === selectedId ? opened.project : null);
+  // A changed project (rename, archive) replaces its list entry and the opened copy. One that no
+  // longer matches the list's filter (archived from the default list, renamed past the name filter)
+  // leaves the list, as the server's next page would leave it out; its screen stays open.
+  const changed = useCallback((project: Project) => {
+    const name = (filter.name ?? '').toLowerCase();
+    const fits = (filter.archived === true) === (project.archived_at != null) && (name === '' || project.name.toLowerCase().includes(name));
+    commit(fits ? latest.current.map(p => (p.id === project.id ? project : p)) : latest.current.filter(p => p.id !== project.id));
+    setOpened({ id: project.id, project, missing: false, error: null });
+    wake();
+  }, [commit, wake, filter]);
+  const removed = useCallback((d: ProjectDeletion) => {
+    commit(latest.current.filter(p => p.id !== d.id));
+    setOpened(null);
+    setDeleted(d);
+    navigate({ view: 'projects' }, { replace: true });
+  }, [commit, navigate]);
+
   const p = t.projects;
+  const l = t.projectList;
   useEffect(() => { if (selected === null) document.title = t.pageTitle(p.title); }, [selected, p.title]);
+  const open = (id: string) => { setDeleted(null); navigate({ view: 'project', projectId: id, tab: 'run' }); };
   // Every user starts with the one-field start; the projects are listed under it.
-  const created = (project: Project) => { commit([project, ...latest.current.filter(x => x.id !== project.id)]); setSelectedId(project.id); };
+  const created = (project: Project) => { commit([project, ...latest.current.filter(x => x.id !== project.id)]); open(project.id); };
+  const filtered = (filter.name ?? '') !== '' || filter.archived === true;
   const list = <section className="panel list-panel" aria-labelledby="list-title">
     <div className="project-list-header">
-      <h2 id="list-title">{p.listTitle}</h2>
+      <h2 id="list-title">{filter.archived ? l.archivedTitle : p.listTitle}</h2>
       <button type="button" className="project-list-toggle" aria-controls="project-list-content" aria-expanded={projectsExpanded}
         onClick={() => setProjectsExpanded(expanded => !expanded)}>{projectsExpanded ? p.closeList : p.openList}</button>
     </div>
     <div id="project-list-content" className="project-list-content" data-expanded={projectsExpanded}>
+      <div className="project-filters" role="search">
+        <label className="field">{l.filterLabel}
+          <input type="search" value={nameInput} placeholder={l.filterPlaceholder} maxLength={200} onChange={e => setNameInput(e.target.value)} />
+        </label>
+        <label className="check"><input type="checkbox" checked={filter.archived === true} onChange={e => setFilter(f => ({ ...f, archived: e.target.checked }))} /> {l.archivedToggle}</label>
+      </div>
       {error && <><ErrorNote error={{ ...error, message: `${p.loadFailed} ${error.message}` }} />{projects.length > 0 && lastOk && <p className="small">{t.stages.listPollError} {t.stages.lastConfirmed(formatClock(lastOk))}</p>}<button type="button" onClick={() => setReloads(n => n + 1)}>{p.reload}</button></>}
       <div aria-live="polite" aria-busy={loading}>
-        {loading && projects.length === 0 ? <p>{p.loading}</p> : projects.length === 0 && !error ? <p className="small">{p.listEmpty}</p> : null}
+        {loading && projects.length === 0 ? <p>{p.loading}</p>
+          : projects.length === 0 && !error ? <p className="small">{filter.archived && !filter.name ? l.archivedEmpty : filtered ? l.noMatch : p.listEmpty}</p> : null}
       </div>
       <ul className="plain projects">
         {projects.map(project => {
           const summary = describeSource(project, roots.items, providers.items);
           return <li key={project.id}>
-            <button type="button" className="item" aria-pressed={project.id === selectedId} onClick={() => setSelectedId(project.id)}>
+            <button type="button" className="item" aria-pressed={project.id === selectedId} onClick={() => open(project.id)}>
               <strong>{project.name === '' ? shorten(summary, 60) : project.name}</strong>
+              {project.archived_at && <span className="badge">{l.archivedBadge}</span>}
               {project.name !== '' && <span className="small">{summary}</span>}
             </button>
             <ProjectActivity project={project} />
@@ -168,41 +237,57 @@ export function ProjectsView({ api, userId, idempotency, link, claimReportLandin
     <h2 id="create-title" className="visually-hidden">{p.createTitle}</h2>
     {(roots.error || providers.error) && <p role="alert" className="error">{p.lookupFailed} {(roots.error ?? providers.error)!.message}</p>}
     <QuickStart api={api} userId={userId} idempotency={idempotency} setup={setup} providers={providers.items}
-      onStarted={(project, run) => { commit([project, ...latest.current.filter(x => x.id !== project.id)]); setOpened({ project: project.id, run }); setSelectedId(project.id); setStarted(n => n + 1); wake(); }} />
+      onStarted={(project, run) => {
+        commit([project, ...latest.current.filter(x => x.id !== project.id)]);
+        navigate({ view: 'run', projectId: project.id, runId: run, baseline: null });
+        setStarted(n => n + 1);
+        wake();
+      }} />
     <details><summary>{p.otherForm}</summary><ProjectForm api={api} providers={providers.items} onCreated={created} /></details>
   </section>;
+  const missing = selectedId !== null && selected === null && opened?.id === selectedId && (opened.missing || opened.error !== null);
   return <>
     <section className="page-head" aria-labelledby="projects-title">
       <h1 id="projects-title">{p.title}</h1>
       <p>{p.intro}</p>
     </section>
+    {deleted && <div role="status" className="notice">
+      <p>{l.deleted(deleted.name)}</p>
+      {deleted.artifact_files_left > 0 && <p className="small">{l.deletedFilesLeft(deleted.artifact_files_left)}</p>}
+    </div>}
     {create}
-    <div className={selected ? 'project-workspace has-project' : 'project-workspace'}>
+    <div className={selectedId ? 'project-workspace has-project' : 'project-workspace'}>
       {list}
-      {selected && <div className="project-detail">
-        <ProjectDetail key={`${selected.id}:${opened?.project === selected.id ? opened.run : ''}`} api={api} userId={userId} project={selected} idempotency={idempotency} onRunChange={wake} source={describeSource(selected, roots.items, providers.items)}
-          setup={setup} initialRun={opened?.project === selected.id ? opened.run : null}
-          claimReportLanding={link?.project === selected.id && link.run && opened?.run === link.run ? claimReportLanding : undefined} />
+      {selectedId && <div className="project-detail">
+        {selected ? <ProjectDetail key={selected.id} api={api} userId={userId} project={selected} idempotency={idempotency} onRunChange={wake}
+          source={describeSource(selected, roots.items, providers.items)} setup={setup} route={route} router={router} navigate={navigate}
+          onChanged={changed} onDeleted={removed} claimReportLanding={claimReportLanding} />
+          : missing ? <section className="panel" aria-labelledby="detail-title">
+            <h2 id="detail-title" data-screen-heading={route.runId ? `run:${selectedId}:${route.runId}` : `project:${selectedId}`}>{l.notFound}</h2>
+            {opened?.error && <><ErrorNote error={opened.error} /><button type="button" onClick={() => setOpenReads(n => n + 1)}>{p.reload}</button></>}
+            <p><a href={router.href({ view: 'projects' })}>{l.backToList}</a></p>
+          </section>
+          : <section className="panel" role="status"><p>{p.loading}</p></section>}
       </div>}
     </div>
   </>;
 }
 
-type DetailTab = 'run' | 'members' | 'audit';
-
-function ProjectDetail({ api, userId, project, idempotency, source, onRunChange, initialRun, setup, claimReportLanding }: {
-  api: Api; userId: string; project: Project; idempotency: Idempotency; source: string; onRunChange: () => void; initialRun: string | null; setup: Setup | null;
-  claimReportLanding?: (runId: string) => boolean;
+function ProjectDetail({ api, userId, project, idempotency, source, onRunChange, setup, route, router, navigate, onChanged, onDeleted, claimReportLanding }: {
+  api: Api; userId: string; project: Project; idempotency: Idempotency; source: string; onRunChange: () => void; setup: Setup | null;
+  route: ProjectRoute; router: Pick<Router, 'href'>; navigate: Props['navigate'];
+  onChanged: (project: Project) => void; onDeleted: (d: ProjectDeletion) => void; claimReportLanding?: (runId: string) => boolean;
 }) {
-  // The run shown first: the one asked for (a link, the quick start), else the project's latest.
-  const [openRun, setOpenRun] = useState<string | null>(initialRun ?? project.last_run?.id ?? null);
-  const [chosen, setChosen] = useState<DetailTab>('run');
-  // The audit tab exists only for the owner and managers; a lost role falls back to the run tab.
-  const tabs: DetailTab[] = project.can_manage ? ['run', 'members', 'audit'] : ['run', 'members'];
-  const tab = tabs.includes(chosen) ? chosen : 'run';
+  // The run shown: the one the address names, else the project's latest.
+  const openRun = route.runId ?? project.last_run?.id ?? null;
+  // The audit and management tabs exist only for the owner and managers; a lost role falls back to the run tab.
+  const tabs: ProjectTab[] = project.can_manage ? ['run', 'runs', 'members', 'audit', 'manage'] : ['run', 'runs', 'members'];
+  const tab = tabs.includes(route.tab) ? route.tab : 'run';
   const p = t.projects;
   const status = Object.hasOwn(p.sourceStatuses, project.source_status) ? p.sourceStatuses[project.source_status] : p.sourceStatusUnknown;
   const title = project.name === '' ? shorten(source, 60) : project.name;
+  const go = (next: ProjectTab) => navigate({ view: 'project', projectId: project.id, tab: next });
+  const openRunRoute = (runId: string) => navigate({ view: 'run', projectId: project.id, runId, baseline: null });
   // Opening a project brings it into view: it sits below the start form and the list.
   useEffect(() => { document.getElementById('detail-title')?.scrollIntoView?.({ block: 'start', behavior: claimReportLanding ? 'instant' : 'smooth' }); }, [claimReportLanding]);
   useEffect(() => { document.title = t.pageTitle(title); }, [title]);
@@ -214,13 +299,14 @@ function ProjectDetail({ api, userId, project, idempotency, source, onRunChange,
   return <>
     <section className="panel" aria-labelledby="detail-title">
       <div className="detail-head">
-        <h2 id="detail-title">{title}</h2>
+        <h2 id="detail-title" data-screen-heading={`project:${project.id}`}>{title}{project.archived_at && <> <span className="badge">{t.projectList.archivedBadge}</span></>}</h2>
         <p className="small">{source} · {t.accounts.members.myRoleLabel} {roleLabel(project.role)}</p>
       </div>
+      {project.archived_at && <p className="notice">{t.projectManage.archived(formatInstant(project.archived_at))}</p>}
       {loud.length > 0 && <div className="notice"><h3 className="visually-hidden">{p.gaps}</h3><ul className="plain">{loud.map(gap => <li key={gap}>{gapText(gap)}</li>)}</ul></div>}
-      {project.last_run && openRun !== project.last_run.id && <div className="actions">
+      {tab === 'run' && project.last_run && openRun !== project.last_run.id && <div className="actions">
         <p className="small">{p.lastRunHint(runStatusText(project.last_run.status))}</p>
-        <button type="button" onClick={() => { setOpenRun(project.last_run!.id); setChosen('run'); }}>{p.lastRunOpen}</button>
+        <button type="button" onClick={() => navigate({ view: 'project', projectId: project.id, tab: 'run' })}>{p.lastRunOpen}</button>
       </div>}
       <details className="disclosure">
         <summary>{p.details}</summary>
@@ -235,13 +321,18 @@ function ProjectDetail({ api, userId, project, idempotency, source, onRunChange,
       </details>
     </section>
     <nav aria-label={t.accounts.tabs.label} className="tabs">
-      {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => setChosen(x)}>{t.accounts.tabs[x]}</button>)}
+      {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => go(x)}>{t.accounts.tabs[x]}</button>)}
     </nav>
     {tab === 'run' && <>
-      <RunPanel api={api} userId={userId} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup} claimReportLanding={claimReportLanding} />
+      {route.runId && <BaselinePicker api={api} projectId={project.id} runId={route.runId} baseline={route.baseline}
+        onChange={baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true })} />}
+      <RunPanel api={api} userId={userId} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
+        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} />
       <SchedulePanel api={api} projectId={project.id} />
     </>}
+    {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}
     {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
     {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}
+    {tab === 'manage' && <ProjectSettings api={api} project={project} onChanged={onChanged} onDeleted={onDeleted} onForbidden={onRunChange} />}
   </>;
 }
