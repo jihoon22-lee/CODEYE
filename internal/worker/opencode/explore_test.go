@@ -74,6 +74,19 @@ func TestCollectStepsJoinsTheTurns(t *testing.T) {
 	}
 }
 
+// A call cancelled or failed after tool calls still has turns: the steps
+// its output started, at least one when it made tool calls, so its record
+// never holds tool calls without turns.
+func TestStepsSeenOfACutCall(t *testing.T) {
+	raw := []byte(stepEvents(toolStep("codeye_read_source", 1), toolStep("codeye_read_source", 1)))
+	if n := stepsSeen(raw, 2); n != 2 {
+		t.Fatalf("steps %d", n)
+	}
+	if stepsSeen(nil, 3) != 1 || stepsSeen(nil, 0) != 0 || stepsSeen([]byte("not json\n"), 1) != 1 {
+		t.Fatal("a cut output")
+	}
+}
+
 func boolp(v bool) *bool { return &v }
 
 // The switch is model-wide or per role, only for the exploring roles, and

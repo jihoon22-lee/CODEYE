@@ -442,7 +442,8 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		// The endpoint closes with the call; what it served is kept for the
 		// record whatever the call's outcome.
 		log := tools.Close()
-		reply.Exploration = &Exploration{Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls), Exhausted: log.Exhausted}
+		reply.Exploration = &Exploration{Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls), Exhausted: log.Exhausted,
+			Turns: stepsSeen(run.Stdout.Data, len(log.Calls))}
 		if !log.Listed && run.Status == executor.StatusExited && run.Cleanup == executor.CleanupConfirmed && outcome(run) == "" {
 			reply.Cleanup, reply.Reason = run.Cleanup, ReasonExplorationUnavailable
 			return
@@ -470,7 +471,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if exploring {
 		var turns int
 		reply.Output, reply.Usage, turns, reply.Reason = collectSteps(run.Stdout.Data, proof)
-		reply.Exploration.Turns = turns
+		reply.Exploration.Turns = max(turns, reply.Exploration.Turns)
 	} else {
 		reply.Output, reply.Usage, reply.Reason = collect(run.Stdout.Data, proof)
 	}
@@ -626,6 +627,26 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 // tool or a permission request is policy_blocked, whatever its status.
 // Usage is summed over the steps; turns is the number of steps. The answer
 // then passes the same checks as a single-message reply.
+// stepsSeen counts the reply steps an exploring call's output started,
+// whatever its outcome; a call that made tool calls had at least one step
+// even when the output was cut before it (a cancelled call). The call
+// record then always has turns next to its tool calls.
+func stepsSeen(raw []byte, toolCalls int) int {
+	n := 0
+	for line := range bytes.Lines(raw) {
+		var event struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Type == "step_start" {
+			n++
+		}
+	}
+	if n == 0 && toolCalls > 0 {
+		return 1
+	}
+	return n
+}
+
 func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, string) {
 	var buf bytes.Buffer
 	var session, message string

@@ -114,7 +114,9 @@ func checkExploration(r Record, catalog map[string]Excerpt) error {
 			continue
 		}
 		any = true
-		if c.Turns < 0 || len(c.ToolCalls) > MaxToolCalls || c.ToolDigest != ToolDigest(c.ToolCalls) {
+		// A call with tool calls had at least one step (opencode.stepsSeen):
+		// the report counts a call as exploring by its turns.
+		if c.Turns < 1 || len(c.ToolCalls) > MaxToolCalls || c.ToolDigest != ToolDigest(c.ToolCalls) {
 			return invalid("exploration of a call")
 		}
 		for _, t := range c.ToolCalls {

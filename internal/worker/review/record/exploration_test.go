@@ -51,6 +51,7 @@ func TestExplorationFieldsOfACall(t *testing.T) {
 			r.Calls[0].ToolDigest = ToolDigest(r.Calls[0].ToolCalls)
 		},
 		"stage that does not explore": func(r *Record) { r.Stage = StageDocuments },
+		"tool calls without turns":    func(r *Record) { r.Calls[0].Turns = 0 },
 	} {
 		r, catalog := exploringRecord()
 		edit(&r)
