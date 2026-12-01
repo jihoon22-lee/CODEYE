@@ -250,6 +250,41 @@ describe('analysis sections', () => {
     expect(broken((_, d) => { d.builder.version = '25'; })).toThrow();
   });
 
+  it('shows the read-only exploration counts in the code review tab and rejects counts the calls do not give', () => {
+    const doc = example('report.json');
+    doc.project = { name: 'Exploration' };
+    const call = doc.coverage.review_calls.find((c: { role: string }) => c.role === 'investigate');
+    Object.assign(call, { turns: 3, tool_calls: 4, tool_calls_sha256: '0'.repeat(64) });
+    const counts = { calls: 1, tool_calls: 4, reads_requested: 3, reads_served: 2, reads_refused: 1, searches: 1, lines_read: 14, files_read: 2 };
+    doc.code_review.exploration = { run: counts, roles: [{ ...counts, role: 'investigate' }], refusals: { secret_withheld: 1 } };
+    render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+    const name = t.sections.titles.code_review;
+    fireEvent.click(screen.getByRole('tab', { name }));
+    const block = screen.getByRole('tabpanel', { name }).querySelector<HTMLElement>('.report-exploration')!;
+    const e = t.sections.explore;
+    expect(within(block).getByText(e.heading)).toBeTruthy();
+    expect(within(block).getByText(e.run(1, 4, 3, 2, 1, 1))).toBeTruthy();
+    expect(within(block).getByText(e.lines(14, 2))).toBeTruthy();
+    expect(within(block).getByText(e.refusal.secret_withheld)).toBeTruthy();
+    expect(within(block).queryByText('secret_withheld')).toBeNull();
+
+    const broken = (edit: (x: Record<string, any>, d: Record<string, any>) => void) => {
+      const d = structuredClone(doc);
+      edit(d.code_review.exploration, d);
+      return () => parseAnalysisReport(d, d.run_id);
+    };
+    expect(broken(() => {})).not.toThrow();
+    expect(broken(x => { x.run.calls = 2; })).toThrow();
+    expect(broken(x => { x.run.reads_served = 3; })).toThrow();
+    expect(broken(x => { x.roles[0].role = 'documents'; })).toThrow();
+    expect(broken((_, d) => { delete d.code_review.exploration; })).toThrow();
+    expect(broken((_, d) => { d.builder.version = '26'; })).toThrow();
+    // An older revision without the fields still reads.
+    const older = example('report.json');
+    olderBuilder(older, '26');
+    expect(() => parseAnalysisReport(older, older.run_id)).not.toThrow();
+  });
+
   it('counts the hypotheses about diagnostics outside shipped code, from builder 25 on', () => {
     const withCount = (builder: string) => {
       const doc = example('report-slices.json');
