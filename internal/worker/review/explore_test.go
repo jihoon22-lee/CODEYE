@@ -146,7 +146,7 @@ type exploringCaller struct {
 	unserved bool
 	// cut ends every exploring verify call the way the platform ends a
 	// call past the budget: tool calls served, no answer.
-	cut bool
+	cut      bool
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
