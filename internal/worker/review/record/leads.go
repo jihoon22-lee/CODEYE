@@ -116,6 +116,7 @@ const (
 	ReasonNoLeadsResolved  = domain.ReasonNoLeadsResolved
 	ReasonLeadsNotAdmitted = domain.ReasonLeadsNotAdmitted
 	ReasonLeadsSlotNotRun  = domain.ReasonLeadsSlotNotRun
+	ReasonLeadsReplaced    = domain.ReasonLeadsReplaced
 )
 
 // Lead is one lead of an investigation with the platform's resolution.

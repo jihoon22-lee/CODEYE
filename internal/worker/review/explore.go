@@ -1,0 +1,206 @@
+package review
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
+)
+
+// Read-only exploration (docs/REVIEW.md#읽기-전용-탐색). When the operator
+// turns it on for a role (opencode.Config.Explores), the role's requests
+// carry the exploration instruction and the call reads the snapshot through
+// the platform's tools. Every byte a tool serves passes exploreSource's
+// gates, which are the review's own: the manifest (a file entry, not
+// excluded, with its blob verified against the manifest digest), the path
+// rules, the secrets screen and the credential pattern on the path, the
+// run's scope, a pull request's changed files, the size the review reads,
+// UTF-8 text without NUL, the content screen and generated files (a
+// generated-code header or a minified script). The ranges a read served
+// join the record's evidence (origin explored) and the citations the task
+// accepts; a citation of lines no request and no read sent is rejected as
+// before.
+
+// exploreChecker is how the handler's caller tells which roles explore.
+type exploreChecker interface {
+	Explores(role string) bool
+	ExplorationBudget() explore.Budget
+}
+
+// LimLeadsReplaced marks an investigation that explored: the platform's
+// lead follow-up of it is replaced by the model's own reads and does not
+// run (record.ReasonLeadsReplaced).
+const limLeadsReplaced = record.ReasonLeadsReplaced
+
+// explores reports whether this task's calls explore: an investigation (the
+// whole run or a module slot) or a verify whose role the operator turned
+// exploration on for.
+func (s *roleStage) explores() bool {
+	if s.h.Caller == nil || !record.ExploringStage(s.role) || (s.role == record.StageInvestigate && s.triage != "") {
+		return false
+	}
+	c, ok := s.h.Caller.(exploreChecker)
+	return ok && c.Explores(s.role)
+}
+
+// exploration returns the instruction text appended to an exploring request
+// with the budget's numbers, and the pack selection that includes its file.
+func (s *roleStage) exploration() (string, error) {
+	budget := explore.Budget{}
+	if c, ok := s.h.Caller.(exploreChecker); ok {
+		budget = c.ExplorationBudget()
+	}
+	sel, text, err := reviewpack.WithExploration(s.pack)
+	if err != nil {
+		return "", err
+	}
+	s.pack = sel
+	b := budget.Resolved()
+	return strings.NewReplacer("{tool_calls}", strconv.Itoa(b.ToolCalls), "{bytes}", strconv.Itoa(b.Bytes), "{read_lines}", strconv.Itoa(b.ReadLines),
+		"{read_bytes}", strconv.Itoa(b.ReadBytes)).Replace(text), nil
+}
+
+// exploreSource is the screened snapshot of one task (explore.Source).
+type exploreSource struct {
+	s       *roleStage
+	entries map[string]source.Entry
+	changed map[string]bool // nil without a pull request
+	cache   map[string][]string
+	files   []explore.File
+}
+
+func (s *roleStage) newExploreSource() *exploreSource {
+	x := &exploreSource{s: s, entries: map[string]source.Entry{}, cache: map[string][]string{}}
+	for _, e := range s.j.Snapshot.Manifest.Entries {
+		x.entries[e.Path] = e
+	}
+	if s.j.PullRequest != nil {
+		x.changed = map[string]bool{}
+		for _, p := range s.j.PullRequest.Changed {
+			x.changed[p] = true
+		}
+	}
+	for _, p := range sortedKeys(x.entries) {
+		e := x.entries[p]
+		if x.pathRefusal(e) == "" {
+			x.files = append(x.files, explore.File{Path: p, Size: *e.Size})
+		}
+	}
+	return x
+}
+
+// pathRefusal applies the gates that need no content.
+func (x *exploreSource) pathRefusal(e source.Entry) string {
+	switch {
+	case e.Kind == "symlink":
+		return explore.RefuseSymlink
+	case e.Kind != "file":
+		return explore.RefuseNotInSnapshot
+	case e.ExcludedReason != "":
+		return explore.RefuseExcluded
+	case e.SHA256 == "" || e.Size == nil || domain.ValidateEvidencePath(e.Path) != nil:
+		return explore.RefuseUnreadable
+	case x.s.secretFiles()[e.Path] || record.Sensitive([]byte(e.Path)):
+		return explore.RefuseWithheld
+	case !inScope(e.Path, normalizedScope(x.s.j.Scope)):
+		return explore.RefuseOutsideScope
+	case x.changed != nil && !x.changed[e.Path]:
+		return explore.RefuseOutsideChange
+	case *e.Size > maxFileBytes:
+		return explore.RefuseTooLarge
+	case minifiedSource(e.Path):
+		return explore.RefuseGenerated
+	}
+	return ""
+}
+
+func (x *exploreSource) Files() []explore.File { return x.files }
+
+func (x *exploreSource) Lines(p string) ([]string, string, error) {
+	if lines, ok := x.cache[p]; ok {
+		return lines, "", nil
+	}
+	e, ok := x.entries[p]
+	if !ok {
+		return nil, explore.RefuseNotInSnapshot, nil
+	}
+	if why := x.pathRefusal(e); why != "" {
+		return nil, why, nil
+	}
+	text, reason, err := x.s.screenedSource(e)
+	switch {
+	case err != nil:
+		return nil, "", err
+	case reason == record.ScopeReasonWithheld:
+		return nil, explore.RefuseWithheld, nil
+	case reason == record.ScopeReasonTooLarge:
+		return nil, explore.RefuseTooLarge, nil
+	case reason != "":
+		return nil, explore.RefuseUnreadable, nil
+	case record.GeneratedHeader([]byte(text)):
+		return nil, explore.RefuseGenerated, nil
+	}
+	lines := strings.Split(text, "\n")
+	x.cache[p] = lines
+	return lines, "", nil
+}
+
+func (x *exploreSource) EvidenceID(p string, start, end int) string {
+	return record.ExcerptID(x.s.j.Snapshot.Digest, p, x.entries[p].SHA256, start, end)
+}
+
+// excerpts are the ranges a call's reads served, with their text, as the
+// record and the citations hold them.
+func (x *exploreSource) excerpts(served []explore.Served) []record.Excerpt {
+	var out []record.Excerpt
+	for _, r := range served {
+		e := x.entries[r.Path]
+		kind := record.SourceKind(r.Path)
+		if kind == "" {
+			kind = "document"
+		}
+		lines := x.cache[r.Path]
+		if r.End > len(lines) || r.EvidenceID != x.EvidenceID(r.Path, r.Start, r.End) {
+			continue
+		}
+		out = append(out, record.Excerpt{ID: r.EvidenceID, Path: r.Path, SHA256: e.SHA256, Start: r.Start, End: r.End, Kind: kind,
+			Origin: record.OriginExplored, Text: strings.Join(lines[r.Start-1:r.End], "\n")})
+	}
+	return out
+}
+
+// screenedSource is reviewSource without its record side effect: the
+// secrets screen was applied before (pathRefusal), and the tool server
+// reads on its own goroutine while the stage waits for the call.
+func (s *roleStage) screenedSource(e source.Entry) (string, string, error) {
+	if s.secretFiles()[e.Path] {
+		return "", record.ScopeReasonWithheld, nil
+	}
+	return s.reviewSource(e)
+}
+
+// noteExploration records what an exploring call's tools did: the call's
+// turns, tool calls and digest, and every served range as explored
+// evidence (also for a failed call: those lines were sent). The served
+// excerpts join what the task's citations accept.
+func (s *roleStage) noteExploration(call *record.Call, reply opencode.Reply) {
+	x := reply.Exploration
+	if x == nil || s.explorer == nil {
+		return
+	}
+	call.Turns, call.ToolCalls, call.ToolDigest = x.Turns, x.Calls, x.Digest
+	for _, e := range s.explorer.excerpts(x.Served) {
+		if !slices.ContainsFunc(s.explored, func(y record.Excerpt) bool { return y.ID == e.ID }) {
+			s.explored = append(s.explored, e)
+		}
+		text := e
+		text.Text = ""
+		s.rec.Evidence = withCited(s.rec.Evidence, []record.Excerpt{text})
+	}
+}

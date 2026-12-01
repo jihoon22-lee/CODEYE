@@ -20,6 +20,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
@@ -263,6 +264,22 @@ type roleStage struct {
 	lastChance bool
 	degraded   []string
 	repairable bool
+	// explorer is the screened snapshot of an exploring task (explore.go),
+	// nil otherwise; exploreText is the exploration instruction its
+	// requests carry and explored the ranges its calls' reads served, with
+	// their text, which the task's citations accept.
+	explorer    *exploreSource
+	exploreText string
+	explored    []record.Excerpt
+}
+
+// exploreRequest is the request's source for the tools: nil (no
+// exploration) unless the task explores.
+func (s *roleStage) exploreRequest() explore.Source {
+	if s.explorer == nil {
+		return nil
+	}
+	return s.explorer
 }
 
 // limRepairNotSent: the format repair could not be sent (call budget,
@@ -286,6 +303,14 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		return &r
 	}
 	s.pack = sel
+	if s.explores() {
+		text, err := s.exploration()
+		if err != nil {
+			r := result(domain.TaskFailed, "review_instructions_invalid")
+			return &r
+		}
+		s.exploreText, s.explorer = text, s.newExploreSource()
+	}
 	if upstream == nil {
 		upstream = []record.Upstream{}
 	}
@@ -328,6 +353,11 @@ func (s *roleStage) setEvidence(list []record.Excerpt) {
 }
 
 func (s *roleStage) instructions(contract string) string {
+	if s.exploreText != "" {
+		// Appended only to an exploring task's requests: every other
+		// request carries the same instructions as before exploration.
+		return s.pack.Text + "\n" + contract + s.requestRules() + "\n" + s.exploreText
+	}
 	return s.pack.Text + "\n" + contract + s.requestRules()
 }
 
@@ -397,7 +427,7 @@ func (s *roleStage) fitItems(repair *outputRepair, issues []itemIssue, instructi
 // fits reports whether the request text fits the budget, keeping room for
 // one repair request when reserve is set.
 func (s *roleStage) fits(instructions string, input []byte, reserve bool) (int, bool) {
-	n := len(opencode.Prompt(opencode.Request{Role: s.role, Instructions: instructions + repairRules, Input: input}))
+	n := len(opencode.Prompt(opencode.Request{Role: s.role, Instructions: instructions + repairRules, Input: input, Explore: s.exploreRequest()}))
 	if reserve {
 		n += s.limit().reserve
 	}
@@ -452,7 +482,8 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		if repair != nil {
 			text += repairRules
 		}
-		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir}}
+		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
+			Explore: s.exploreRequest()}
 		size := len(opencode.Prompt(q))
 		if size > s.limit().request {
 			return end(result(domain.TaskFailed, reasonInputTooLarge), limRepairNotSent)
@@ -525,9 +556,11 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 
 func (s *roleStage) recordCall(reply opencode.Reply, size, attempt int) record.Call {
 	s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
-	return record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
+	call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 		PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size,
 		Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
+	s.noteExploration(&call, reply)
+	return call
 }
 
 // unavailable is the result of a task whose input could not be built:

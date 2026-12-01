@@ -36,6 +36,7 @@ type Server struct {
 	mu       sync.Mutex
 	log      Log
 	used     int // bytes served
+	counted  int // tool calls served or refused within the budget
 	over     int // tool calls after the budget message
 	closed   bool
 	closeLog Log
@@ -201,16 +202,34 @@ func (s *Server) tools() []map[string]any {
 	}
 }
 
-// call serves one tool call under the budget; calls are served one at a
-// time, in arrival order.
+// endCall asks once for the model call to be cancelled.
+func (s *Server) endCall() {
+	if !s.log.Cancelled {
+		s.log.Cancelled = true
+		if s.cancel != nil {
+			s.cancel()
+		}
+	}
+}
+
+// call serves one tool call under the budget. Calls are served one at a
+// time, in arrival order, also when OpenCode sends them in parallel: the
+// whole decision and the log entry are made under one lock. The counters
+// (s.counted, s.over, s.used) are incremented by every request and never
+// derived from the log. A call is served only when it can be recorded;
+// Budget.Validate keeps the calls a budget lets through (its tool calls,
+// its grace and the call that ends it) within record.MaxToolCalls, and a
+// call past that is refused unrecorded and ends the model call.
 func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.log.Calls) >= record.MaxToolCalls || s.closed {
+		s.endCall()
+		return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
+	}
 	refuse := func(c Call, code string) toolResult {
-		c.Refusal = code
-		if len(s.log.Calls) < record.MaxToolCalls {
-			s.log.Calls = append(s.log.Calls, c)
-		}
+		c.Refusal, c.Bytes, c.EvidenceID, c.Hits, c.HitPaths, c.Truncated = code, 0, "", 0, nil, false
+		s.log.Calls = append(s.log.Calls, c)
 		if code == RefuseBudget {
 			return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 		}
@@ -221,22 +240,23 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	switch tool {
 	case ToolRead, ToolSearch, ToolList:
 	default:
-		c.Tool = "unknown"
-		return refuse(c, RefuseInvalid)
+		c.Tool = record.ToolUnknown
 	}
-	if s.closed {
-		return refuse(c, RefuseBudget)
-	}
-	if len(s.log.Calls)-s.over >= s.budget.ToolCalls || s.used >= s.budget.Bytes {
+	if s.counted >= s.budget.ToolCalls || s.used >= s.budget.Bytes {
 		s.log.Exhausted = true
 		s.over++
-		if s.over > s.budget.Grace && !s.log.Cancelled {
-			s.log.Cancelled = true
-			if s.cancel != nil {
-				s.cancel()
-			}
+		if s.over > s.budget.Grace {
+			s.endCall()
+		}
+		c.Tool = tool
+		if c.Tool != ToolRead && c.Tool != ToolSearch && c.Tool != ToolList {
+			c.Tool = record.ToolUnknown
 		}
 		return refuse(c, RefuseBudget)
+	}
+	s.counted++
+	if c.Tool == record.ToolUnknown {
+		return refuse(c, RefuseInvalid)
 	}
 	var args struct {
 		Path       string `json:"path"`
@@ -266,8 +286,16 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	if code != "" {
 		return refuse(c, code)
 	}
+	if c.Bytes > remain {
+		// The tools never return more than the remaining budget; a result
+		// that would is not served.
+		return refuse(c, RefuseBudget)
+	}
 	s.used += c.Bytes
 	s.log.Calls = append(s.log.Calls, c)
+	if c.Tool == ToolRead {
+		s.log.Served = append(s.log.Served, Served{Path: c.Path, Start: c.StartLine, End: c.EndLine, EvidenceID: c.EvidenceID})
+	}
 	return toolResult{Content: []textContent{{"text", text}}}
 }
 
@@ -293,6 +321,7 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 		return "", RefuseInvalid, nil
 	}
 	c.StartLine, c.EndLine = start, end
+	asked := end
 	lines, code, err := s.src.Lines(path)
 	if err != nil || code != "" {
 		return "", code, err
@@ -318,7 +347,9 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 	}
 	id := s.src.EvidenceID(path, start, last)
 	c.StartLine, c.EndLine, c.EvidenceID, c.Bytes = start, last, id, used
-	s.log.Served = append(s.log.Served, Served{Path: path, Start: start, End: last, EvidenceID: id})
+	// A read cut by the read cap, the remaining budget or the file's end
+	// serves its first lines; the record says it was cut.
+	c.Truncated = last < asked
 	return fmt.Sprintf("path: %s\nevidence_id: %s\nlines: %d-%d of %d\n%s", path, id, start, last, len(lines), body.String()), "", nil
 }
 
@@ -353,6 +384,7 @@ func (s *Server) search(c *Call, query, prefix string, remain int) (string, stri
 			shown := cut(line, maxHitBytes)
 			cost := len(shown) + 1
 			if c.Hits == maxSearchHits || used+cost > remain {
+				c.Truncated = true
 				break
 			}
 			fmt.Fprintf(&out, "%s:%d: %s\n", f.Path, i+1, shown)
@@ -386,8 +418,11 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 			continue
 		}
 		line := fmt.Sprintf("%s %d bytes\n", f.Path, f.Size)
-		if n == maxListEntries || out.Len()+len(line) > remain {
-			out.WriteString("(list cut: narrow it with path_prefix)\n")
+		if n == maxListEntries || out.Len()+len(line)+len(listCut) > remain {
+			if out.Len()+len(listCut) <= remain {
+				out.WriteString(listCut)
+			}
+			c.Truncated = true
 			break
 		}
 		out.WriteString(line)
@@ -401,6 +436,8 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 }
 
 func (s *Server) files0() []File { return s.src.Files() }
+
+const listCut = "(list cut: narrow it with path_prefix)\n"
 
 // sensitiveQuery: a query that looks like a credential is neither run nor
 // recorded.

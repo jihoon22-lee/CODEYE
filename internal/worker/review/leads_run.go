@@ -185,6 +185,8 @@ func (s *roleStage) leadsTask(slot string) analysis.TaskResult {
 	switch {
 	case uInv.State != record.UpstreamAccepted:
 		return result(domain.TaskSkippedPolicy, reasonDependency)
+	case slices.Contains(inv.Limitations, record.ReasonLeadsReplaced):
+		return result(domain.TaskSkippedPolicy, record.ReasonLeadsReplaced)
 	case len(inv.Leads) == 0 && inv.LeadLimit == 0:
 		return result(domain.TaskSkippedPolicy, record.ReasonLeadsNotOffered)
 	case len(inv.Leads) == 0:

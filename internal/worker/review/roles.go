@@ -1047,7 +1047,11 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	// lines out and the request still fits with the offer: it never
 	// displaces an excerpt, a document or a note.
 	offered := false
-	if leadsOffered(s.rec.Limitations) {
+	if s.explorer != nil {
+		// The model reads what it needs itself: the platform-resolved lead
+		// follow-up of this investigation is replaced, not skipped.
+		s.rec.Limitations = addLim(s.rec.Limitations, limLeadsReplaced)
+	} else if leadsOffered(s.rec.Limitations) {
 		x := in
 		x.Scope.LeadLimit = record.MaxLeads
 		withLeads := contract + fmt.Sprintf(investigateLeadsContract, record.MaxLeads)
@@ -1086,7 +1090,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 			return errs
 		}
 		var f outputFaults
-		reply := newCiter(s.j.Snapshot.Digest, sent, docEv)
+		reply := newCiter(s.j.Snapshot.Digest, sent, docEv, s.explored)
 		var list []record.Candidate
 		// keptAs maps an output candidate's 1-based position to the ID it
 		// was kept with (a lead names its candidate by position).

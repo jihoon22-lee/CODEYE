@@ -74,6 +74,10 @@ type ToolCall struct {
 	HitPaths   []string `json:"hit_paths,omitempty"`
 	Refusal    string   `json:"refusal,omitempty"`
 	Bytes      int      `json:"bytes"`
+	// Truncated: the call served less than it asked for (a read's range,
+	// a search's matches or the listing) because of a cap or the remaining
+	// byte budget.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // Served reports a tool call that sent source lines (a read's range or a
@@ -136,7 +140,7 @@ func checkToolCall(t ToolCall, catalog map[string]Excerpt) error {
 	switch {
 	case t.Tool != ToolRead && t.Tool != ToolSearch && t.Tool != ToolList && t.Tool != ToolUnknown:
 		return bad()
-	case t.Refusal != "" && (!slices.Contains(ToolRefusals, t.Refusal) || t.Bytes != 0 || t.EvidenceID != "" || t.Hits != 0 || t.HitPaths != nil):
+	case t.Refusal != "" && (!slices.Contains(ToolRefusals, t.Refusal) || t.Bytes != 0 || t.EvidenceID != "" || t.Hits != 0 || t.HitPaths != nil || t.Truncated):
 		return bad()
 	case !path(t.Path) || t.Bytes < 0 || t.StartLine < 0 || t.EndLine < 0 || t.Hits < 0 || t.Hits > MaxSearchHits || len(t.HitPaths) > t.Hits:
 		return bad()

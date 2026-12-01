@@ -132,6 +132,9 @@ func (cfg Config) Explores(role string) bool {
 	return cfg.Explore
 }
 
+// ExplorationBudget is the budget of one exploring call, defaults filled.
+func (cfg Config) ExplorationBudget() explore.Budget { return cfg.ExploreBudget.Resolved() }
+
 // exploring reports whether any role explores.
 func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.Explores("verify") }
 

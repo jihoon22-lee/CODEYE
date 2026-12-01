@@ -74,7 +74,7 @@ const (
 	DefaultReadLines = 200
 	DefaultReadBytes = 16 << 10
 	DefaultGrace     = 2
-	MaxToolCalls     = 64
+	MaxToolCalls     = record.MaxToolCalls
 	MaxBytes         = 512 << 10
 	MaxReadLines     = 1000
 	MaxReadBytes     = 40 << 10
@@ -116,6 +116,12 @@ func (b Budget) Validate() (field, rule string) {
 	}
 	if b.Grace < 0 {
 		return "grace", "must be between 0 and " + itoa(MaxGrace)
+	}
+	// Every call the budget lets through is recorded: its tool calls, the
+	// grace calls after the budget message and the call that ends the
+	// model call.
+	if r := b.Resolved(); r.ToolCalls+r.Grace+1 > record.MaxToolCalls {
+		return "tool_calls", "plus grace plus one must be at most " + itoa(record.MaxToolCalls) + ", the tool calls one call record holds"
 	}
 	return "", ""
 }

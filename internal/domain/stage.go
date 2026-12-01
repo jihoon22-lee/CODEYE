@@ -57,6 +57,10 @@ const (
 	ReasonNoLeadsResolved  = "no_leads_resolved"
 	ReasonLeadsNotAdmitted = "leads_not_admitted"
 	ReasonLeadsSlotNotRun  = "leads_slot_not_run"
+	// ReasonLeadsReplaced: the investigation explored the snapshot itself
+	// (docs/REVIEW.md#읽기-전용-탐색), so the platform-resolved follow-up was
+	// not planned for it.
+	ReasonLeadsReplaced = "leads_replaced_by_exploration"
 )
 
 // Controlled skip reasons for a planned dependency task that had nothing to
@@ -116,7 +120,7 @@ func NothingToReview(reason string) bool {
 // the review stage partial (SkipKeepsStage), and its reason stays visible.
 func LeadsNotRun(reason string) bool {
 	switch reason {
-	case ReasonLeadsNotOffered, ReasonNoLeads, ReasonNoLeadsResolved, ReasonLeadsNotAdmitted, ReasonLeadsSlotNotRun:
+	case ReasonLeadsNotOffered, ReasonNoLeads, ReasonNoLeadsResolved, ReasonLeadsNotAdmitted, ReasonLeadsSlotNotRun, ReasonLeadsReplaced:
 		return true
 	}
 	return false

@@ -577,7 +577,8 @@ func (s *roleStage) verify() analysis.TaskResult {
 		if repair != nil {
 			text += verifyRepairRules
 		}
-		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir}}
+		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
+			Explore: s.exploreRequest()}
 		size := len(opencode.Prompt(q))
 		// A repair that does not fit the request budget or the call budget
 		// is not sent; the verdicts accepted so far and the held entries
@@ -600,6 +601,10 @@ func (s *roleStage) verify() analysis.TaskResult {
 		s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
 		call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version, PackDigest: s.pack.Digest,
 			PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size, Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
+		// The ranges this task's reads served are sent lines of the task:
+		// a verdict may cite them (also in a later call of the task).
+		s.noteExploration(&call, reply)
+		cite.add(s.explored)
 		if reply.Reason != "" && reply.Reason != "model_output_invalid" {
 			call.Outcome = reply.Reason
 			if !record.ValidCode(call.Outcome) {

@@ -44,6 +44,35 @@ var languageFiles = map[string]string{
 	"rust":       "languages/rust.md",
 }
 
+// ExplorationFile is the instruction appended only to the requests of an
+// exploring call (docs/REVIEW.md#읽기-전용-탐색); pack.yaml names it.
+const ExplorationFile = "exploration.md"
+
+// WithExploration returns sel with the exploration instruction among its
+// files (the digest covers it too) and that instruction's text, whose
+// {tool_calls}, {bytes}, {read_lines} and {read_bytes} the caller fills
+// with the call's budget.
+func WithExploration(sel Selection) (Selection, string, error) {
+	text, err := files.ReadFile(ExplorationFile)
+	if err != nil {
+		return Selection{}, "", err
+	}
+	names := append(slices.Clone(sel.Files), ExplorationFile)
+	sort.Strings(names)
+	h := sha256.New()
+	for _, name := range names {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			return Selection{}, "", err
+		}
+		fmt.Fprintf(h, "%s%c", name, 0)
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	sel.Files, sel.Digest = names, hex.EncodeToString(h.Sum(nil))
+	return sel, strings.TrimSpace(string(text)), nil
+}
+
 // Languages returns the ecosystems that have a language guide, sorted.
 func Languages() []string {
 	out := make([]string, 0, len(languageFiles))
