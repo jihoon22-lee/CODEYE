@@ -172,11 +172,14 @@ func prepare(spec Spec) (*prepared, *specError) {
 	if serr != nil {
 		return nil, serr
 	}
+	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !ToolCallVerified(spec.OpenCodeProvider)) {
+		return nil, reject("invalid_opencode_tools", "invalid tool endpoint or a provider kind without verified tool calls")
+	}
 	if spec.OpenCodeModel != "" || spec.OpenCodeProvider != nil {
 		if !validOpenCode(spec.OpenCodeModel, spec.OpenCodeProvider) {
 			return nil, reject("invalid_opencode_model", "invalid model identifier")
 		}
-		for key, value := range managedOpenCodeEnv(spec.OpenCodeModel, spec.OpenCodeProvider, spec.Timeout) {
+		for key, value := range managedOpenCodeEnv(spec.OpenCodeModel, spec.OpenCodeProvider, spec.Timeout, spec.OpenCodeTools) {
 			env[key] = value
 		}
 		if p := spec.OpenCodeProvider; p != nil && p.Native != nil {
@@ -346,6 +349,9 @@ func secretValues(spec Spec) []string {
 	}
 	for _, v := range spec.Redact {
 		add(v)
+	}
+	if spec.OpenCodeTools != nil {
+		add(spec.OpenCodeTools.Token)
 	}
 	if spec.OpenCodeProvider != nil {
 		add(spec.OpenCodeProvider.APIKey)

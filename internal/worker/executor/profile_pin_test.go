@@ -59,7 +59,7 @@ func TestProfilesWithoutRoleSettingsUnchanged(t *testing.T) {
 		"no-timeout":       "3b751aea0d8bc951d16b307e45ef88c983e1a77d4cb516b1b1b3e3962987665c",
 	}
 	for name, c := range pinnedProviders() {
-		env := managedOpenCodeEnv(c.model, c.provider, c.timeout)
+		env := managedOpenCodeEnv(c.model, c.provider, c.timeout, nil)
 		data, err := json.Marshal(env)
 		if err != nil {
 			t.Fatal(err)
@@ -106,7 +106,7 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 		}
 		c.provider.Effort, c.provider.OutputTokens, c.provider.ContextTokens = "high", 24000, 300000
 		_, modelName, _ := strings.Cut(c.model, "/")
-		entry := models(t, managedOpenCodeEnv(c.model, c.provider, 600*time.Second))[modelName]
+		entry := models(t, managedOpenCodeEnv(c.model, c.provider, 600*time.Second, nil))[modelName]
 		options, _ := entry["options"].(map[string]any)
 		if (want[name] == "" && entry["options"] != nil) || (want[name] != "" && (options[want[name]] != "high" || len(options) != 1)) {
 			t.Errorf("%s: model options %v", name, entry["options"])
@@ -124,8 +124,64 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 	google := &ModelProvider{ID: "google", APIKey: "k-0123456789", Effort: "high"}
 	native := &ModelProvider{ID: "internal", BaseURL: "http://127.0.0.1:9/v1", Native: &NativeModel{Package: "@ai-sdk/google"}, Effort: "high"}
 	for _, p := range []*ModelProvider{google, native} {
-		if EffortOption(p) != "" || strings.Contains(managedOpenCodeEnv(p.ID+"/m", p, 0)["OPENCODE_CONFIG_CONTENT"], "high") {
+		if EffortOption(p) != "" || strings.Contains(managedOpenCodeEnv(p.ID+"/m", p, 0, nil)["OPENCODE_CONFIG_CONTENT"], "high") {
 			t.Fatalf("%s carries an effort", p.ID)
 		}
+	}
+}
+
+// An exploring call offers the platform's codeye_* tools through its
+// loopback endpoint and nothing else: every other tool is off and denied,
+// and the selected model declares tool calls. Only the provider kinds whose
+// tool calls were verified (an OpenAI or Anthropic credential) may explore;
+// every other branch of the profile is refused before a process starts.
+func TestExploreProfileOffersOnlyPlatformTools(t *testing.T) {
+	tools := &ToolEndpoint{URL: "http://127.0.0.1:40001/mcp", Token: strings.Repeat("t", 43)}
+	for name, c := range pinnedProviders() {
+		verified := name == "openai" || name == "openai-base" || name == "anthropic" || name == "no-timeout"
+		if ToolCallVerified(c.provider) != verified {
+			t.Fatalf("%s: verified %v", name, !verified)
+		}
+		if !verified {
+			continue
+		}
+		var s struct {
+			Permission map[string]string `json:"permission"`
+			Tools      map[string]bool   `json:"tools"`
+			MCP        map[string]struct {
+				Type    string            `json:"type"`
+				URL     string            `json:"url"`
+				Headers map[string]string `json:"headers"`
+				OAuth   *bool             `json:"oauth"`
+			} `json:"mcp"`
+			Provider map[string]struct {
+				Models map[string]map[string]any `json:"models"`
+			} `json:"provider"`
+		}
+		if err := json.Unmarshal([]byte(ManagedExploreProfile(c.model, c.provider, c.timeout, tools)), &s); err != nil {
+			t.Fatal(err)
+		}
+		m := s.MCP[ToolServer]
+		if len(s.MCP) != 1 || m.Type != "remote" || m.URL != tools.URL || m.Headers["Authorization"] != "Bearer "+tools.Token || m.OAuth == nil || *m.OAuth {
+			t.Fatalf("%s: mcp %+v", name, s.MCP)
+		}
+		if len(s.Tools) != 2 || s.Tools["*"] || !s.Tools["codeye_*"] || len(s.Permission) != 2 || s.Permission["*"] != "deny" || s.Permission["codeye_*"] != "allow" {
+			t.Fatalf("%s: tools %v permission %v", name, s.Tools, s.Permission)
+		}
+		_, model, _ := strings.Cut(c.model, "/")
+		if s.Provider[c.provider.ID].Models[model]["tool_call"] != true {
+			t.Fatalf("%s: model entry %v", name, s.Provider[c.provider.ID].Models[model])
+		}
+	}
+	for _, bad := range []*ToolEndpoint{
+		{URL: "http://localhost:40001/mcp", Token: tools.Token}, {URL: "http://127.0.0.1:40001/other", Token: tools.Token},
+		{URL: "https://127.0.0.1:40001/mcp", Token: tools.Token}, {URL: tools.URL, Token: "short"}, {URL: tools.URL, Token: tools.Token + "\n"},
+	} {
+		if bad.valid() {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if !tools.valid() {
+		t.Fatal("refused a valid endpoint")
 	}
 }

@@ -84,6 +84,24 @@ requests in flight at once (`peak_in_flight`).
 `--echo-text TEXT` appends an operator-chosen text to every investigate candidate
 title, to see whether a model's own words reach the verify request (the relay's
 `--allow-model-echo` path). The text comes from the operator, never from labels.
+`--tools PLAN` answers a request that offers tools (`tools` in the payload: the
+read-only exploration of docs/REVIEW.md#읽기-전용-탐색) with scripted tool
+calls before the answer; a request that offers none is answered as without it.
+The step of a request is the number of tool results it already carries
+(`function_call_output` items of a Responses payload, `tool_result` blocks of a
+Messages payload). PLAN is `explore` (list the files, read lines 1-20 of the
+first listed path, search the first word of length four or more of that read,
+then answer), `endless` (read lines 1-5 of the first excerpt's path on every
+step and never answer: a caller the platform's cap has to stop), `foreign`
+(call the tool `read`, which is no platform tool, then answer) or a path to a
+JSON file read at every request: `{"steps": [{"name": TOOL, "arguments": {...}},
+...], "final": "served" | "unserved" | "none"}`. The answer of a plan is the
+usual answer of its role whose first candidate cites a line range the tool
+results served (`served`: the first served evidence id with its own range;
+`unserved`: the same id with lines after its range, which the platform
+rejects; `none`: unchanged). A tool call is streamed as the provider streams
+one (`function_call` output item; `tool_use` content block with stop reason
+`tool_use`).
 `--leads` (or `--leads=qualified`) makes an investigation with a candidate whose
 request offers leads (`scope.lead_limit`, docs/REVIEW.md#단서-후속-조사) name up to
 that many: one per qualified call (`pkg.Name(`) on a sent code line whose name no
@@ -634,8 +652,8 @@ def payload_messages(payload) -> list[dict]:
     return out
 
 
-def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integrity: float = 0.0, leads: bool | str = False) -> tuple[str, str]:
-    """Return (role, assistant text) for a Responses or Messages payload."""
+def read_prompt(payload: dict) -> tuple[str, object, str]:
+    """(role, review input, workspace proof) of a Responses or Messages payload."""
     texts = [m["content"] for m in payload_messages(payload) if m["role"] == "user"]
     prompt = next((t for t in texts if ROLE.search(t)), "")
     found = ROLE.search(prompt)
@@ -647,11 +665,125 @@ def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integ
             review_input = json.loads(match.group(1))
         except ValueError:
             review_input = None
-    head = prompt[:found.start()] if found else prompt  # the attachment precedes the prompt
+    head = prompt[:found.start()] if found else prompt
     proofs = PROOF.findall(head)
-    proof = proofs[-1] if proofs else ""
+    return role, review_input, proofs[-1] if proofs else ""
+
+
+def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integrity: float = 0.0, leads: bool | str = False) -> tuple[str, str]:
+    """Return (role, assistant text) for a Responses or Messages payload."""
+    role, review_input, proof = read_prompt(payload)
     return role, json.dumps({"workspace_proof": proof, "result": result_for(role, review_input, echo, shape, integrity, leads)},
                             ensure_ascii=False)
+
+
+TOOL_PRESETS = ("explore", "endless", "foreign")
+# A served range in a tool result: "evidence_id: ev_…" and "lines: START-END".
+SERVED_ID = re.compile(r"evidence_id: (ev_[0-9a-f]{24})\nlines: (\d+)-(\d+)")
+LISTED_PATH = re.compile(r"^(\S+) \d+ bytes$", re.M)
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
+
+
+def offered_tools(payload: dict) -> list[str]:
+    """The tool names a Responses or Messages payload offers."""
+    out = []
+    for t in payload.get("tools") or []:
+        if isinstance(t, dict):
+            name = t.get("name") or (t.get("function") or {}).get("name")
+            if isinstance(name, str):
+                out.append(name)
+    return out
+
+
+def tool_results(payload: dict) -> list[str]:
+    """The text of every tool result a Responses or Messages payload carries,
+    in order."""
+    out: list[str] = []
+    if "input" in payload:
+        for item in payload.get("input") or []:
+            if isinstance(item, dict) and item.get("type") == "function_call_output":
+                value = item.get("output")
+                out.append(value if isinstance(value, str) else content_text(value))
+        return out
+    for m in payload.get("messages") or []:
+        if not isinstance(m, dict) or not isinstance(m.get("content"), list):
+            continue
+        for block in m["content"]:
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                value = block.get("content")
+                out.append(value if isinstance(value, str) else content_text(value))
+    return out
+
+
+def load_plan(plan: str) -> dict:
+    """The steps of a preset, or of a plan file read now (so a test can
+    rewrite it between calls)."""
+    if plan in TOOL_PRESETS:
+        return {"preset": plan}
+    data = json.loads(Path(plan).read_text())
+    if not isinstance(data, dict) or not isinstance(data.get("steps"), list):
+        raise ValueError("a tool plan has steps")
+    return data
+
+
+def _first_excerpt_path(review_input) -> str:
+    paths = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("path"), str) and isinstance(node.get("id"), str) and node["id"].startswith("ev_"):
+                paths.append(node["path"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(review_input)
+    return paths[0] if paths else "README.md"
+
+
+def next_tool_call(plan: dict, step: int, results: list[str], review_input) -> dict | None:
+    """The tool call of this step, or None for the answer."""
+    preset = plan.get("preset")
+    if preset == "endless":
+        return {"name": "codeye_read_source", "arguments": {"path": _first_excerpt_path(review_input), "start_line": 1, "end_line": 5}}
+    if preset == "foreign":
+        return {"name": "read", "arguments": {"filePath": "/etc/hostname"}} if step == 0 else None
+    if preset == "explore":
+        if step == 0:
+            return {"name": "codeye_list_files", "arguments": {}}
+        if step == 1:
+            listed = LISTED_PATH.findall(results[0]) if results else []
+            return {"name": "codeye_read_source", "arguments": {"path": listed[0] if listed else _first_excerpt_path(review_input),
+                                                                "start_line": 1, "end_line": 20}}
+        if step == 2:
+            body = results[1].split("\n", 3)[-1] if len(results) > 1 else ""
+            words = WORD.findall(body)
+            return {"name": "codeye_search_source", "arguments": {"text": words[0] if words else "func"}}
+        return None
+    steps = plan.get("steps") or []
+    return steps[step] if step < len(steps) and isinstance(steps[step], dict) else None
+
+
+def explored_answer(role: str, review_input, results: list[str], final: str, **kw) -> dict:
+    """The role's answer whose first candidate cites what the tools served
+    (final "served") or lines after it (final "unserved")."""
+    out = result_for(role, review_input, **kw)
+    served = [m for r in results for m in SERVED_ID.findall(r)]
+    if final == "none" or not served:
+        return out
+    ident, start, end = served[0][0], int(served[0][1]), int(served[0][2])
+    end = min(end, start + CITED_LINES - 1)
+    cite = f"{ident}:{start}-{end}" if final == "served" else f"{ident}:{end + 100}-{end + 105}"
+    for c in out.get("candidates") or []:
+        c["evidence_ids"] = [cite]
+        break
+    else:
+        if role == "investigate":
+            out.setdefault("candidates", []).append({"title": "Placeholder candidate from explored source (dry run)", "condition": TEXT,
+                                                     "mechanism": TEXT, "impact": TEXT, "improvement": TEXT, "counterpoint": TEXT,
+                                                     "evidence_ids": [cite]})
+    return out
 
 
 def request_delay(payload: dict, delay: float, jitter: float, seed: int) -> float:
@@ -670,8 +802,10 @@ def request_delay(payload: dict, delay: float, jitter: float, seed: int) -> floa
 
 class FakeUpstream:
     def __init__(self, mode: str, dump: Path | None, echo: str | None = None, delay: float = 0.0,
-                 shape: float = 0.0, integrity: float = 0.0, jitter: float = 0.0, seed: int = 0, leads: bool | str = False):
+                 shape: float = 0.0, integrity: float = 0.0, jitter: float = 0.0, seed: int = 0, leads: bool | str = False,
+                 tools: str | None = None):
         self.mode = mode
+        self.tools = tools
         self.leads = leads
         self.shape = shape
         self.integrity = integrity
@@ -713,7 +847,17 @@ class FakeUpstream:
             if messages_api:
                 return 401, {"type": "error", "error": {"type": "authentication_error", "message": "fake: invalid x-api-key"}}
             return 401, {"error": {"message": "fake: invalid api key", "type": "invalid_request_error", "code": "invalid_api_key"}}
-        role, text = reply_text(payload, self.echo, self.shape, self.integrity, self.leads)
+        call = None
+        if self.tools and offered_tools(payload):
+            role, review_input, proof = read_prompt(payload)
+            plan = load_plan(self.tools)
+            results = tool_results(payload)
+            call = next_tool_call(plan, len(results), results, review_input)
+            answer = explored_answer(role, review_input, results, plan.get("final", "served") if "steps" in plan else "served",
+                                     echo=self.echo, shape=self.shape, integrity=self.integrity, leads=self.leads)
+            text = json.dumps(call["arguments"]) if call else json.dumps({"workspace_proof": proof, "result": answer}, ensure_ascii=False)
+        else:
+            role, text = reply_text(payload, self.echo, self.shape, self.integrity, self.leads)
         input_bytes = sum(len(m["content"].encode()) for m in payload_messages(payload))
         cap = int(payload.get("max_tokens" if messages_api else "max_output_tokens") or 1)
         if self.mode == "expensive":
@@ -722,15 +866,18 @@ class FakeUpstream:
             usage_in, usage_out = max(1, input_bytes // 4), min(cap, max(1, len(text) // 4))
         model = str(payload.get("model", "")) + "-fake"
         if messages_api:
+            block = {"type": "tool_use", "id": f"toolu_fake_{number}", "name": call["name"], "input": call["arguments"]} if call \
+                else {"type": "text", "text": text}
             return 200, {"id": f"msg_fake_{number}", "type": "message", "role": "assistant", "model": model,
-                         "content": [{"type": "thinking", "thinking": "", "signature": "fake"},
-                                     {"type": "text", "text": text}],
-                         "stop_reason": "end_turn", "stop_sequence": None, "stop_details": None,
+                         "content": [{"type": "thinking", "thinking": "", "signature": "fake"}, block],
+                         "stop_reason": "tool_use" if call else "end_turn", "stop_sequence": None, "stop_details": None,
                          "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
                                    "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
         return 200, {"id": f"resp_fake_{number}", "object": "response", "status": "completed", "model": model,
                      "service_tier": "default", "incomplete_details": None,
-                     "output": [{"type": "message", "id": f"msg_{number}", "role": "assistant", "status": "completed",
+                     "output": [{"type": "function_call", "id": f"fc_{number}", "call_id": f"call_fake_{number}", "name": call["name"],
+                                 "arguments": text, "status": "completed"} if call else
+                                {"type": "message", "id": f"msg_{number}", "role": "assistant", "status": "completed",
                                  "content": [{"type": "output_text", "text": text, "annotations": []}]}],
                      "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
                                "total_tokens": usage_in + usage_out,
@@ -743,8 +890,18 @@ def sse_events(body: dict) -> bytes:
     """The Responses stream of a completed reply (what OpenCode's OpenAI
     provider requests with "stream": true): created, one text delta, done."""
     message = body["output"][0]
-    text = message["content"][0]["text"]
     started = dict(body, status="in_progress", output=[], usage=None, created_at=int(time.time()))
+    if message["type"] == "function_call":
+        events = [
+            {"type": "response.created", "response": started},
+            {"type": "response.output_item.added", "output_index": 0, "item": dict(message, status="in_progress", arguments="")},
+            {"type": "response.function_call_arguments.delta", "item_id": message["id"], "output_index": 0, "delta": message["arguments"]},
+            {"type": "response.function_call_arguments.done", "item_id": message["id"], "output_index": 0, "arguments": message["arguments"]},
+            {"type": "response.output_item.done", "output_index": 0, "item": message},
+            {"type": "response.completed", "response": dict(body, created_at=started["created_at"])},
+        ]
+        return _sse(events)
+    text = message["content"][0]["text"]
     events = [
         {"type": "response.created", "response": started},
         {"type": "response.output_item.added", "output_index": 0,
@@ -758,6 +915,10 @@ def sse_events(body: dict) -> bytes:
         {"type": "response.output_item.done", "output_index": 0, "item": message},
         {"type": "response.completed", "response": dict(body, created_at=started["created_at"])},
     ]
+    return _sse(events)
+
+
+def _sse(events: list[dict]) -> bytes:
     out = bytearray()
     for number, event in enumerate(events):
         event["sequence_number"] = number
@@ -769,12 +930,22 @@ def message_events(body: dict) -> bytes:
     """The Messages stream of a completed reply (what OpenCode's Anthropic
     provider requests with "stream": true): the text block only, then the
     stop reason and the output usage."""
-    text = next(block["text"] for block in body["content"] if block["type"] == "text")
     started = dict(body, content=[], stop_reason=None, usage=dict(body["usage"], output_tokens=0))
+    tool = next((block for block in body["content"] if block["type"] == "tool_use"), None)
+    if tool is not None:
+        blocks = [
+            {"type": "content_block_start", "index": 0, "content_block": dict(tool, input={})},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": json.dumps(tool["input"])}},
+        ]
+    else:
+        text = next(block["text"] for block in body["content"] if block["type"] == "text")
+        blocks = [
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+        ]
     events = [
         {"type": "message_start", "message": started},
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+        *blocks,
         {"type": "content_block_stop", "index": 0},
         {"type": "message_delta", "delta": {"stop_reason": body["stop_reason"], "stop_sequence": None},
          "usage": {"output_tokens": body["usage"]["output_tokens"]}},
@@ -825,6 +996,8 @@ def main(argv=None) -> int:
     parser.add_argument("--leads", nargs="?", const="qualified", choices=("qualified", "project"), default=None, metavar="MODE",
                         help="name leads when an investigation offers them and answer their follow-up: qualified (the default "
                              "of a bare --leads) names qualified calls only, project any undeclared project call")
+    parser.add_argument("--tools", metavar="PLAN",
+                        help="answer a request that offers tools with scripted tool calls: explore, endless, foreign or a plan file")
     parser.add_argument("--delay-seconds", type=float, default=0.0, help="answer every request this many seconds late")
     parser.add_argument("--delay-jitter", type=float, default=0.0, metavar="SECONDS",
                         help="add a seeded delay between 0 and SECONDS per request (see --seed)")
@@ -839,6 +1012,9 @@ def main(argv=None) -> int:
     if (args.tls_cert is None) != (args.tls_key is None):
         print("--tls-cert and --tls-key go together", file=sys.stderr)
         return 2
+    if args.tools is not None and args.tools not in TOOL_PRESETS and not Path(args.tools).is_file():
+        print("--tools is explore, endless, foreign or a plan file", file=sys.stderr)
+        return 2
     if args.ready_file.exists():
         print("ready file exists", file=sys.stderr)
         return 2
@@ -851,7 +1027,7 @@ def main(argv=None) -> int:
         print("--shape-errors and --integrity-errors are between 0 and 1", file=sys.stderr)
         return 2
     fake = FakeUpstream(args.mode, args.dump, args.echo_text, args.delay_seconds, args.shape_errors, args.integrity_errors,
-                        args.delay_jitter, args.seed, args.leads)
+                        args.delay_jitter, args.seed, args.leads, args.tools)
     server = make_server(fake)
     if args.tls_cert is not None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
