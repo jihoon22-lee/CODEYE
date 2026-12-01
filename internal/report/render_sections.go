@@ -385,12 +385,20 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 		env.Parts = append(env.Parts, secPart{Heading: l.Label("env.observed"), Table: ot, Empty: l.Label("none")})
 		vt := &secTable{Head: []string{l.Label("col.module"), l.Label("col.tool"), l.Label("col.requirement"), l.Label("col.status"), l.Label("col.reason")}}
+		sources := map[string]string{}
+		for _, q := range e.Requirements {
+			sources[q.ID] = sourceRange(q.Path, q.StartLine, q.EndLine)
+		}
 		for _, x := range e.Verdicts {
+			source := "-"
+			if path, ok := sources[optText(x.Requirement, "")]; ok {
+				source = path
+			}
 			reason := "-"
 			if x.Reason != nil {
-				reason = *x.Reason
+				reason = reasonText(l, *x.Reason)
 			}
-			vt.Rows = append(vt.Rows, []secCell{code(x.Module), code(x.Tool), code(optText(x.Requirement, "-")), txt(lab(l, "verdict_env", x.Status)), code(reason)})
+			vt.Rows = append(vt.Rows, []secCell{code(x.Module), code(x.Tool), code(source), txt(lab(l, "verdict_env", x.Status)), txt(reason)})
 		}
 		env.Parts = append(env.Parts, secPart{Heading: l.Label("env.verdicts"), Table: vt, Empty: l.Label("none")})
 		at := &secTable{Head: []string{l.Label("col.tool"), l.Label("col.analyzers"), l.Label("col.status"), l.Label("col.version"), l.Label("col.detail")}}
@@ -733,7 +741,11 @@ func ledgerParts(l Locale, x ReviewLedger) []secPart {
 		}
 		st.Rows = append(st.Rows, []secCell{code(k), txt(lab(l, "task_status", s.Status)), txt(reason), code(strings.Join(modulesOf[k], ", "))})
 	}
-	parts := []secPart{head, {Heading: l.Label("ledger.modules"), Table: mt, Empty: l.Label("ledger.none")}, {Heading: l.Label("ledger.slices"), Table: st, Empty: l.Label("ledger.none")}}
+	heading := l.Label("ledger.slices")
+	if len(x.Files) > 0 {
+		heading = l.Label("ledger.tasks_and_lines")
+	}
+	parts := []secPart{head, {Heading: l.Label("ledger.modules"), Table: mt, Empty: l.Label("ledger.none")}, {Heading: heading, Table: st, Empty: l.Label("ledger.none")}}
 	if len(x.Files) > 0 {
 		parts = append(parts, ledgerFilePart(l, x.Files))
 	}

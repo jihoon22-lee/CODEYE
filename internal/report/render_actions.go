@@ -340,6 +340,27 @@ func (v secView) buildActions() actionBlock {
 	return a
 }
 
+// uniqueActionConditions keeps the first wording when two review roles restate
+// one assumption. Model prose is Korean by contract. Merge only equal statuses
+// and equal normalized statements, so distinct conditions sharing evidence stay separate.
+func uniqueActionConditions(conditions []Condition) []Condition {
+	var rows []Condition
+	seen := make(map[[2]string]bool)
+	for _, c := range conditions {
+		statement := strings.Join(strings.Fields(c.Statement), " ")
+		statement = strings.TrimRight(statement, ".。")
+		if stem, ok := strings.CutSuffix(statement, "하는 경우"); ok {
+			statement = stem + "한다"
+		}
+		key := [2]string{c.Status, statement}
+		if !seen[key] {
+			seen[key] = true
+			rows = append(rows, c)
+		}
+	}
+	return rows
+}
+
 // actionCard shows one finding to act on: what happens and when, the impact,
 // the stored code, how to fix and check it, and where the evidence is.
 func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
@@ -379,17 +400,7 @@ func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
 			*target = append(*target, actionRow{Label: l.Label(label), Text: text})
 		}
 	}
-	seenConditions := map[[2]string]bool{}
-	for _, x := range f.Conditions {
-		statement := strings.TrimRight(strings.Join(strings.Fields(x.Statement), " "), ".。")
-		if stem, ok := strings.CutSuffix(statement, "하는 경우"); ok {
-			statement = stem + "한다"
-		}
-		key := [2]string{x.Status, statement}
-		if seenConditions[key] {
-			continue
-		}
-		seenConditions[key] = true
+	for _, x := range uniqueActionConditions(f.Conditions) {
 		add(&c.Before, "opening.condition."+x.Status, x.Statement)
 	}
 	add(&c.Before, "opening.impact", f.Impact)

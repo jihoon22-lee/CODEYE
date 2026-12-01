@@ -173,7 +173,10 @@ func Render(in Input) string {
 	if in.PublicOrigin != "" {
 		footer = fmt.Sprintf(msg("report_link"), in.PublicOrigin+"/#project="+url.QueryEscape(in.ProjectID)+"&run="+url.QueryEscape(in.RunID))
 	}
-	return finish(&b, fmt.Sprintf(msg("omitted"), len(r.Findings)-shownF)+" "+footer)
+	if omitted := len(r.Findings) - shownF; omitted > 0 {
+		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
+	}
+	return finish(&b, footer)
 }
 
 // ConfiguredOrigin uses the same first, canonical public address as the service.

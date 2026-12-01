@@ -397,3 +397,59 @@ func TestFullFindingUsesReaderLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestActionCardConditionRows(t *testing.T) {
+	raw, err := os.ReadFile("testdata/action_conditions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name       string
+		Conditions []Condition
+		Keep       []int
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	r := actionScenario(t)
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			for i := range tc.Conditions {
+				tc.Conditions[i].EvidenceIDs = []string{"same-evidence"}
+			}
+			for i := range r.Findings {
+				if r.Findings[i].ID == "review_interpret_1" {
+					r.Findings[i].Conditions = tc.Conditions
+				}
+			}
+			card := newSummaryView(r, "", Korean).Actions.Cards[0]
+			var rows []actionRow
+			for _, row := range card.Before {
+				if row.Label == Korean.Label("opening.condition.assumed") || row.Label == Korean.Label("opening.condition.verified") {
+					rows = append(rows, row)
+				}
+			}
+			if len(rows) != len(tc.Keep) {
+				t.Fatalf("got %d condition rows, want %d", len(rows), len(tc.Keep))
+			}
+			for i, index := range tc.Keep {
+				want := tc.Conditions[index]
+				if rows[i].Text != want.Statement || rows[i].Label != Korean.Label("opening.condition."+want.Status) {
+					t.Errorf("unexpected row %d: %+v", i, rows[i])
+				}
+			}
+		})
+	}
+}
+
+func TestReviewLedgerUsesReaderHeading(t *testing.T) {
+	r := storedExample(t, "../../examples/report-slices.json")
+	for _, detail := range []string{DetailFull, DetailSummary} {
+		md, h := renderBoth(t, r, detail)
+		for _, out := range []string{md, h} {
+			if !strings.Contains(out, "구간별 검토 작업과 파일별 검토 줄 수") || strings.Contains(out, "slice 작업") {
+				t.Error("missing ledger heading in " + detail)
+			}
+		}
+	}
+}

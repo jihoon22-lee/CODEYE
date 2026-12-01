@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import conditionCases from '../../internal/report/testdata/action_conditions.json';
 import sectioned from '../../examples/report.json';
 import withSlices from '../../examples/report-slices.json';
 import pullRequest from '../../examples/report-pull-request.json';
@@ -385,4 +386,21 @@ it('links failed checks to a single explanation and keeps the zero warning at th
   fireEvent.click(links[0]);
   expect(screen.getByRole('tab', {name: t.sections.titles.gaps}).getAttribute('aria-selected')).toBe('true');
   expect(within(screen.getByRole('tabpanel', {name: t.sections.titles.gaps})).getAllByText(/노드의 toolchain이 없거나/)).toHaveLength(1);
+});
+
+it.each(conditionCases)('renders condition rows for $name', ({ conditions, keep }) => {
+  const report = scenario();
+  const finding = report.findings.find(f => f.id === 'review_interpret_1')!;
+  finding.conditions = conditions.map(c => ({ ...c, evidence: ['same-evidence'] }));
+  const { overview } = overviewOf(report);
+  const card = overview.querySelector('[data-finding-card="review_interpret_1"]')!;
+  const rows = Array.from(card.querySelectorAll('dt')).filter(dt => [a.conditions.assumed, a.conditions.verified].includes(dt.textContent!));
+  expect(rows.map(dt => [dt.textContent, dt.nextElementSibling?.textContent])).toEqual(keep.map(i => [a.conditions[conditions[i].status], conditions[i].statement]));
+});
+
+it('names the review task and file line coverage tables', () => {
+  const { report } = overviewOf(parsed('report-slices.json'));
+  fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
+  expect(report.sections!.codeReview.ledger?.files?.length).toBeGreaterThan(0);
+  expect(screen.getByText('구간별 검토 작업과 파일별 검토 줄 수').tagName).toMatch(/^H[1-6]$/);
 });

@@ -694,9 +694,9 @@ func (v secView) summaryLedger(x ReviewLedger) []secPart {
 	}
 	st := &secTable{Head: []string{l.Label("col.slots"), l.Label("col.status"), l.Label("col.reason"), l.Label("col.modules")}}
 	for _, r := range runs {
-		span := r.first
+		span := strings.TrimLeft(r.first, "s0")
 		if r.last != r.first {
-			span += "–" + r.last
+			span += "–" + strings.TrimLeft(r.last, "s0")
 		}
 		reason := "-"
 		if r.reason != "" {
@@ -704,7 +704,11 @@ func (v secView) summaryLedger(x ReviewLedger) []secPart {
 		}
 		st.Rows = append(st.Rows, []secCell{txt(tf(l, "summary.slot_span", span, r.n)), txt(lab(l, "task_status", r.status)), txt(reason), txt(shortList(l, r.modules))})
 	}
-	out := []secPart{head, {Heading: parts[1].Heading, Table: &mt, Empty: l.Label("ledger.none")}, {Heading: parts[2].Heading, Paras: []string{l.Label("summary.slots_lead")}, Table: st, Empty: l.Label("ledger.none")}}
+	taskNote := l.Label("summary.slots_lead")
+	if len(runs) == 0 {
+		taskNote = l.Label("ledger.no_tasks")
+	}
+	out := []secPart{head, {Heading: parts[1].Heading, Table: &mt, Empty: l.Label("ledger.none")}, {Heading: parts[2].Heading, Paras: []string{taskNote}, Table: st}}
 	return append(out, parts[3:]...)
 }
 
@@ -881,7 +885,7 @@ func (v secView) summaryEnvironment(b secBlock) secBlock {
 				grouped[k] = append(grouped[k], x.Module)
 			}
 			for _, k := range keys {
-				t.Rows = append(t.Rows, []secCell{txt(shortList(l, grouped[k])), code(k.tool), code("-"), txt(lab(l, "verdict_env", k.status)), code(k.reason)})
+				t.Rows = append(t.Rows, []secCell{txt(shortList(l, grouped[k])), code(k.tool), code("-"), txt(lab(l, "verdict_env", k.status)), txt(reasonText(l, k.reason))})
 			}
 			t.Rows = append(t.Rows, secondaryMismatch...)
 			p.Table = t
@@ -1031,7 +1035,7 @@ func (v secView) summaryAppendix() []secPart {
 	}
 	var es []string
 	for s, n := range execs {
-		es = append(es, s+" "+strconv.Itoa(n))
+		es = append(es, lab(l, "execution_status", s)+" "+strconv.Itoa(n))
 	}
 	sort.Strings(es)
 	var bytes int64

@@ -23,20 +23,27 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
   return <div><dt>{name}</dt><dd>{children}</dd></div>;
 }
 
+// Two review roles may restate one assumption. Model prose is Korean by contract.
+// Merge only equal statuses and equal normalized statements, so distinct conditions
+// sharing evidence stay separate. Keep the first wording for the card.
+function uniqueActionConditions(conditions: Finding['conditions']): Finding['conditions'] {
+  const seen = new Set<string>();
+  return conditions.filter(c => {
+    const statement = c.statement.split(/\p{White_Space}+/u).filter(Boolean).join(' ')
+      .replace(/[.。]+$/u, '').replace(/하는 경우$/u, '한다');
+    const key = JSON.stringify([c.status, statement]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function ActionCard({ f, included, openFinding }: { f: Finding; included: boolean; openFinding: (id: string) => void }) {
   const text = (value: string) => included && value.trim() !== '' ? value : '';
   const code = f.evidence.find(e => e.kind === 'code' && e.path && e.lines && !f.counter.includes(e.id));
   const stored = included ? code : undefined;
   const location = code?.path && code.lines ? sourceLocation(code.path, code.lines.start, code.lines.end) : f.locations[0];
-  const seen = new Set<string>();
-  const conditions = f.conditions.filter(c => {
-    const statement = text(c.statement);
-    if (!statement) return false;
-    const key = c.status + ':' + statement.trim().replace(/\s+/g, ' ').replace(/[.。]+$/, '').replace(/하는 경우$/, '한다');
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const conditions = included ? uniqueActionConditions(f.conditions).filter(c => text(c.statement)) : [];
   const impact = text(f.impact);
   const recommendation = text(f.recommendation);
   const checks = f.verification.filter(text);

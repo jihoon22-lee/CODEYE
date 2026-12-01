@@ -295,6 +295,7 @@ function LedgerBlock({ ledger }: { ledger: Ledger }) {
   const acceptedModules = ledger.modules.filter((m) => (m.accepted ?? 0) > 0).length;
   const lineReason = (reason: string) => l.lineReasons[reason] ?? label(l.lineStates, reason);
   const files = ledger.files;
+  const runs = slotRuns(ledger);
   return (
     <details><summary>{withLines ? t.moduleSummary(ledger.modules.length, acceptedModules) : l.heading}</summary>
       <h6>{l.heading}</h6>
@@ -322,10 +323,11 @@ function LedgerBlock({ ledger }: { ledger: Ledger }) {
         ]}
         empty={l.none}
       />
-      <p className="small">{l.slotsLead}</p>
+      <h6>{files?.length ? l.tasksAndLines : l.taskHeading}</h6>
+      <p className="small">{runs.length ? l.slotsLead : l.noReviewTasks}</p>
       <Table
         head={[l.col.slots, s.col.status, l.col.reason, l.col.modules]}
-        rows={slotRuns(ledger).map((x) => [l.slotSpan(x.first, x.last, x.n), label(s.taskStatus, x.status), x.reason ? explainReason(x.reason) : '—', <code key="m">{shortList(x.modules)}</code>])}
+        rows={runs.map((x) => [l.slotSpan(x.first, x.last, x.n), label(s.taskStatus, x.status), x.reason ? explainReason(x.reason) : '—', <code key="m">{shortList(x.modules)}</code>])}
       />
       <More title={l.allModules(ledger.modules.length)}>
         {() => (
@@ -606,7 +608,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
   const docSecondary = d.items.length - docItems.length + d.modules.length - docModules.length;
   const moduleRow = (x: (typeof e.modules)[number]) => [<code key="m">{x.id}</code>, x.ecosystem, <span key="p"><code>{x.path}</code>{x.buildSystem && <small className="report-test-detail">{x.buildSystem}{x.buildRoot && x.buildRoot !== x.path && <> · <code>{x.buildRoot}</code></>}</small>}</span>, label(s.inScope, String(x.inScope))];
   const requirementRow = (x: (typeof e.requirements)[number]) => [<code key="m">{x.module}</code>, x.tool, <code key="c">{x.constraint ?? s.withheld}</code>, <code key="s">{x.source}</code>];
-  const verdictRow = (x: (typeof e.verdicts)[number]) => [<code key="m">{x.module}</code>, x.tool, label(s.verdictStatus, x.status), or(x.reason)];
+  const verdictRow = (x: (typeof e.verdicts)[number]) => [<code key="m">{x.module}</code>, x.tool, label(s.verdictStatus, x.status), x.reason ? explainReason(x.reason) : or(null)];
   const itemRow = (x: (typeof d.items)[number]) => [<code key="p">{x.path}</code>, label(t.documentClasses,x.cls), <code key="a">{x.appliesTo}</code>, label(s.docStatus, x.status), x.reason ? explainReason(x.reason) : '—', x.size ?? '—'];
   const docModuleRow = (x: (typeof d.modules)[number]) => [<code key="m">{x.module}</code>, label(s.docState, x.state), or(x.own.join(', ')), or(x.inherited.join(', '))];
   const bodies: Record<string, ReactNode> = {

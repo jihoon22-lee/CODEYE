@@ -78,3 +78,14 @@ func TestReportLinkRequiresConfiguredOrigin(t *testing.T) {
 		t.Error("missing report deep link")
 	}
 }
+
+func TestCommentListsEveryFinding(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := Render(Input{ProjectID: project, RunID: runA, Pin: pin(headA, true), Report: &r, PublicOrigin: "https://codeye.example"})
+	if !strings.Contains(body, oneLine(r.Findings[0].Title)) || strings.Contains(body, fmt.Sprintf(msg("omitted"), 0)) || !strings.Contains(body, "[CODEYE 보고서](") {
+		t.Fatal("expected the finding and report link without a zero-omission sentence")
+	}
+}
