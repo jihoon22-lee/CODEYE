@@ -240,7 +240,7 @@ action 목록(의미가 같은 이름은 묶음):
 
 감사 행을 쓰지 않는 변경: 노드 프로토콜 쓰기(위), 보고서 게시·거부(run 이벤트 `report.published`·`report.rejected`), 노드 heartbeat가 보고한 정리 결과 중 오래된 attempt에 대한 것(응답 본문으로만 알린다), 복원 직후의 세션·토큰·노드 무효화(새 DB에 복원하는 운영자 명령 `codeye restore`의 일부다).
 
-프로젝트를 삭제해도 그 프로젝트의 감사 행과 `project.deleted` 행은 남는다. 이를 위해 migration 0017이 `audit_events.project_id`의 외래키를 없앴고, 삭제 뒤의 프로젝트 ID는 관리자의 `GET /audit`에서만 읽힌다(프로젝트 경로는 404다)(A81).
+프로젝트를 삭제해도 그 프로젝트의 감사 행과 `project.deleted` 행은 남는다. 이를 위해 migration 0017이 `audit_events.project_id`의 외래키를 없앴고, 삭제 뒤의 프로젝트 ID는 관리자의 `GET /audit`에서만 읽힌다(프로젝트 경로는 404다)(A83).
 
 운영 한계: 감사 표는 지우는 경로가 없어 계속 커진다(보관 정책은 아래 제안과 함께 미구현). keyset은 행 id 순이므로 읽는 중에 먼저 시작한 트랜잭션이 더 작은 id로 늦게 커밋되면 이미 지나간 페이지에 나타날 수 있다.
 

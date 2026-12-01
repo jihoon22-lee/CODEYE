@@ -11,7 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
-// Project rename, archive and delete (docs/API.md#프로젝트-관리, decision A81).
+// Project rename, archive and delete (docs/API.md#프로젝트-관리, decision A83).
 
 var (
 	// ErrProjectArchived: an archived project takes no new run (manual,

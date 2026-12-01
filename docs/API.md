@@ -179,7 +179,7 @@
 
 ## 프로젝트 관리
 
-이름 바꾸기, 보관, 삭제와 실행 기록이다. 형식은 OpenAPI `Project`·`RunListItem`·`ProjectDeletion`이고 예시는 [`examples/project-lifecycle.json`](../examples/project-lifecycle.json)이다. 보관과 삭제를 나눈 이유는 [결정 기록](DECISIONS.md)의 A81에 있다.
+이름 바꾸기, 보관, 삭제와 실행 기록이다. 형식은 OpenAPI `Project`·`RunListItem`·`ProjectDeletion`이고 예시는 [`examples/project-lifecycle.json`](../examples/project-lifecycle.json)이다. 보관과 삭제를 나눈 이유는 [결정 기록](DECISIONS.md)의 A83에 있다.
 
 | 경로 | 권한 | 본문 | 결과 |
 |---|---|---|---|

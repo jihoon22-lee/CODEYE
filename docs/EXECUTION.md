@@ -679,6 +679,6 @@ codeye serve --reconcile-interval 5s
 ### 예약 데이터
 
 - `schedules`: 정의, 버전, `next_at`, 소프트 삭제. 행 삭제는 거부한다.
-- `schedule_occurrences`: 상태 `pending`, `enqueued`, `skipped`, `coalesced`, `cancelled`와 사유, `missed_from`, 결정 시각. 결정 뒤 불변이며 삭제·truncate를 거부한다. 예외는 프로젝트 삭제 하나로, 그 트랜잭션 안에서 그 프로젝트의 행만 지울 수 있다(A81).
+- `schedule_occurrences`: 상태 `pending`, `enqueued`, `skipped`, `coalesced`, `cancelled`와 사유, `missed_from`, 결정 시각. 결정 뒤 불변이며 삭제·truncate를 거부한다. 예외는 프로젝트 삭제 하나로, 그 트랜잭션 안에서 그 프로젝트의 행만 지울 수 있다(A83).
 - `runs.schedule_id`·`scheduled_for`: 쌍 CHECK, occurrence 외래키, 불변. NULL이면 수동 run이다.
 - 백업 복원 뒤에도 대기 run, 예약, 이미 만든 occurrence는 그대로라서 같은 occurrence가 다시 만들어지지 않는다.
