@@ -232,3 +232,44 @@ func TestStatusShowsCertificateExpiry(t *testing.T) {
 		t.Fatalf("text:\n%s", out.String())
 	}
 }
+
+// TC-373: the build identity covers the executable's content: a rebuild of
+// the same version and commit differs, the same file (or a copy of it) does
+// not, so `up` restarts a stale process once and never restarts a current one.
+func TestBuildIDCoversTheExecutable(t *testing.T) {
+	old := instanceExecutable
+	t.Cleanup(func() { instanceExecutable = old })
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	idOf := func(path string) string {
+		instanceExecutable = func() (string, error) { return path, nil }
+		return buildID()
+	}
+	a, copyOfA, b := write("a", "build one"), write("copy", "build one"), write("b", "build two")
+	first := idOf(a)
+	if first != idOf(a) || first != idOf(copyOfA) {
+		t.Fatalf("the same content gives different identities: %s %s", first, idOf(copyOfA))
+	}
+	if second := idOf(b); second == first || !strings.Contains(second, "#") {
+		t.Fatalf("a rebuild of the same version is not told apart: %s %s", first, second)
+	}
+	// A process started from the same file is current, one from a rebuilt
+	// file at the same path is replaced.
+	rec := &instance.Record{Executable: a, Version: first, Args: []string{"x"}}
+	if why := restartReason(rec, []string{"x"}, a, idOf(a)); why != "" {
+		t.Fatalf("a current process is restarted: %s", why)
+	}
+	if err := os.WriteFile(a, []byte("build three"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	executableDigests.Delete(a)
+	if why := restartReason(rec, []string{"x"}, a, idOf(a)); !strings.Contains(why, "the codeye binary changed") {
+		t.Fatalf("a rebuilt binary at the same path is not detected: %q", why)
+	}
+}

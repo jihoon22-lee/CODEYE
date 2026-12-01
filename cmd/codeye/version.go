@@ -1,11 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"runtime"
 	"runtime/debug"
+	"sync"
 
 	"github.com/jihoon22-lee/CODEYE/migrations"
 )
@@ -46,18 +50,67 @@ func currentVersion() versionInfo {
 	return v
 }
 
-// buildID names this binary's build in a process record: the release version
-// and, when known, the commit it was built from.
+// buildID names this binary's build in a process record: the release version,
+// the commit it was built from ("-dirty" when the working tree had changes)
+// and a digest of the executable itself. The digest tells apart two builds of
+// the same version and commit (a rebuild with uncommitted changes, or without
+// version stamping) that would otherwise look current; the same file always
+// gives the same digest, so a second `codeye up` never restarts a process the
+// first one started. Hashing the executable (about 45 MB) takes tens of
+// milliseconds.
 func buildID() string {
 	v := currentVersion()
-	if v.Commit == "" {
-		return v.Version
+	id := v.Version
+	if v.Commit != "" {
+		commit := v.Commit
+		if len(commit) > 12 {
+			commit = commit[:12]
+		}
+		id += "+" + commit
 	}
-	commit := v.Commit
-	if len(commit) > 12 {
-		commit = commit[:12]
+	if vcsModified() {
+		id += "-dirty"
 	}
-	return v.Version + "+" + commit
+	if d := executableDigest(); d != "" {
+		id += "#" + d
+	}
+	return id
+}
+
+// vcsModified reports a binary built from a working tree with changes.
+func vcsModified() bool {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.modified" {
+				return s.Value == "true"
+			}
+		}
+	}
+	return false
+}
+
+var executableDigests sync.Map // path -> digest
+
+// executableDigest is the first 12 hex digits of the SHA-256 of the running
+// executable ("" when it cannot be read). It is computed once per path.
+func executableDigest() string {
+	exe, err := instanceExecutable()
+	if err != nil {
+		return ""
+	}
+	if d, ok := executableDigests.Load(exe); ok {
+		return d.(string)
+	}
+	digest := ""
+	if f, err := os.Open(exe); err == nil {
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err == nil {
+			digest = hex.EncodeToString(h.Sum(nil))[:12]
+		}
+		f.Close()
+	}
+	executableDigests.Store(exe, digest)
+	return digest
 }
 
 // versionCommand is `codeye version [--json]`.

@@ -285,7 +285,7 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 
 프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
 
-JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고, 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
+JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
 ### 실행 보기
 
