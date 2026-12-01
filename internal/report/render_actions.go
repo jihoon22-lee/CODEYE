@@ -326,6 +326,9 @@ func (v secView) buildActions() actionBlock {
 		}
 	}
 	if len(a.Notices) > 0 {
+		if len(a.Cards) == 0 {
+			a.Paras = append(a.Paras, l.Label("actions.notices_only"))
+		}
 		// The anchors are section ids; drop a link to a section that is absent.
 		for i := range a.Notices {
 			if !anchors[a.Notices[i].Link] {

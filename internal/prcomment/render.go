@@ -107,9 +107,10 @@ func Render(in Input) string {
 		}
 	}
 	b.WriteString("\n")
-	shownF, shownO := 0, 0
+	shownF, shownO, omitted := 0, 0, 0
 	if s != nil {
 		findings, observations := changedItems(r, s)
+		omitted = max(0, len(findings)-maxFindings)
 		// A diagnostic a listed finding stands on is not listed again.
 		covered := map[string]bool{}
 		for i, f := range findings {
@@ -173,7 +174,7 @@ func Render(in Input) string {
 	if in.PublicOrigin != "" {
 		footer = fmt.Sprintf(msg("report_link"), in.PublicOrigin+"/#project="+url.QueryEscape(in.ProjectID)+"&run="+url.QueryEscape(in.RunID))
 	}
-	if omitted := len(r.Findings) - shownF; omitted > 0 {
+	if omitted > 0 {
 		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
 	}
 	return finish(&b, footer)
@@ -231,7 +232,7 @@ func changedItems(r *report.Report, s *report.PullRequestSection) ([]findingAt, 
 			// A candidate that was not sent to verification, or a hypothesis about
 			// diagnostics outside shipped code, is listed in the report, never in
 			// the short list of a comment.
-			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) {
+			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && f.Validation != report.ValidationRefuted && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) {
 				fs = append(fs, findingAt{f: f, path: it.Path, line: it.Line})
 			}
 		case "observation":

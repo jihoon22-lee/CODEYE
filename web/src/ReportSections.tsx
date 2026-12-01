@@ -717,7 +717,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
         <p>{staticTools.length ? t.reading.staticResults(staticAccepted, staticTools.length) : inspectionsKo.noStaticTasks}</p>
         <StaticDiagnosticReading languages={staticLanguages} findings={report.findings} byID={byID} severityOf={sevOf} />
         {staticLanguages.map(lang => (
-          <InspectionReading gapTasks={gapTasks} openGap={() => go('gaps')} key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
+          <InspectionReading environment={e} gapTasks={gapTasks} openGap={() => go('gaps')} key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
         ))}
         <details><summary>{inspectionsKo.allAnalyzerCounts}</summary><SectionCounts sections={sections} keyName="static_analysis" /></details>
         <details><summary>{t.glossary}</summary><Table head={[s.col.tool,s.col.message]} rows={Object.entries(t.tools)} /></details>
@@ -913,7 +913,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
             table?.scrollIntoView?.({ block: 'start' });
             table?.focus({ preventScroll: true });
           }} />
-          <ReportActions report={report} sections={sections} plan={plan} openSection={go}
+          <ReportActions report={report} sections={sections} plan={plan} sectionKeys={ORDER} openSection={go}
             openFinding={findingID => navigateSearch({ kind: 'finding', section: 'code_review', id: findingID })}
             openComparison={index => {
               documentTarget.current = comparisonId(index);
@@ -949,10 +949,14 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
             {(remaining.length > 0 || priorities.length > 0) && <>
               <h6>{t.remaining}</h6>
               <ul className="attention">
-                {priorities.map(f => <li key={f.id}>{f.displayTitle ?? f.title} · {label(t.validation, f.validation)} · {label(t.severity, f.severity)}</li>)}
                 {remaining.map(a => <li key={a.section + ':' + a.code}>
                   <span>{(s.attentionText[a.code] ?? (() => a.code))(a.count)}</span>
                   <ReportAction onClick={() => go(a.section)}>{s.go(label(s.titles, a.section))}</ReportAction>
+                </li>)}
+                {priorities.map(f => <li key={f.id}>
+                  <ReportAction onClick={() => navigateSearch({ kind: 'finding', id: f.id, section: cr.findings.includes(f.id) ? 'code_review' : 'static_analysis' })}>
+                    {f.displayTitle ?? f.title}{' — '}{label(t.validation, f.validation)}{' · '}{label(t.severity, f.severity)}
+                  </ReportAction>
                 </li>)}
               </ul>
             </>}

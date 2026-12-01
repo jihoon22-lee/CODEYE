@@ -12,16 +12,16 @@ var overviewGlossaryJSON []byte
 //go:embed reportui/reading_guide_ko.json
 var readingGuideJSON []byte
 
-var readingGuide = func() []string {
-	var lines []string
-	if err := json.Unmarshal(readingGuideJSON, &lines); err != nil {
+var koreanGuideLines = func() []string {
+	var entries struct{ Export []string }
+	if err := json.Unmarshal(readingGuideJSON, &entries); err != nil {
 		panic(err)
 	}
-	return lines
+	return entries.Export
 }()
 
 func (v view) ReadingGuide() secPart {
-	return secPart{Fold: v.L.Label("reading.guide"), Paras: readingGuide}
+	return secPart{Fold: v.L.Label("reading.guide"), Paras: v.L.GuideLines}
 }
 
 type reportTerm struct {

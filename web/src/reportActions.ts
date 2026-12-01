@@ -54,8 +54,14 @@ export function actionPlan(report: AnalysisReport, sections: Sections, isDispose
     const f = byID.get(id);
     return f && !shown.has(id) && visible(f) ? [f] : [];
   });
+  const actionIDs = new Set(actions.map(f => f.id));
+  const staticIDs = new Set(sections.staticAnalysis.languages.flatMap(lang => lang.tools.flatMap(tool => tool.findings)));
+  const cardsIn = new Map([
+    ['static_analysis', [...staticIDs].filter(id => actionIDs.has(id)).length],
+    ['code_review', sections.codeReview.findings.filter(id => actionIDs.has(id)).length],
+  ]);
   const remainingAttention = sections.attention.filter(a => !COVERAGE_ATTENTION.has(a.code) && !NOTICE_ATTENTION.has(a.code)
-    && !(a.code === 'actionable_findings' && a.count === actions.length)
+    && !(a.code === 'actionable_findings' && a.count === cardsIn.get(a.section))
     && !(a.code === 'contract_differences' && a.count === mismatches.length));
   return { actions, candidates, secondary, mismatches, assessed, remainingAttention, remainingPriorities };
 }

@@ -244,8 +244,8 @@ export function ReportCoverageNote({ report, sections, openCoverage }: { report:
 
 // ReportActions is the opening of the overview: what to fix and why, then the
 // documents that disagree with the code, then what still needs checking.
-export function ReportActions({ report, sections, plan, openFinding, openComparison, openSection }: {
-  report: AnalysisReport; sections: Sections; plan: ActionPlan;
+export function ReportActions({ report, sections, plan, openFinding, openComparison, openSection, sectionKeys }: {
+  report: AnalysisReport; sections: Sections; plan: ActionPlan; sectionKeys: readonly string[];
   openFinding: (id: string) => void; openComparison: (index: number) => void; openSection: (key: string) => void;
 }) {
   const included = report.includesCode !== false;
@@ -280,6 +280,7 @@ export function ReportActions({ report, sections, plan, openFinding, openCompari
   }
   if (!included) paragraphs.push(a.leadCodeFree);
   const notices = sections.attention.filter(x => NOTICE_ATTENTION.has(x.code));
+  if (!actions.length && notices.length) paragraphs.push(a.noticesOnly);
   return <section className="report-actions" aria-labelledby="report-actions-heading">
     <div className="report-group" data-tone="action">
       <header className="report-group-title">
@@ -291,7 +292,9 @@ export function ReportActions({ report, sections, plan, openFinding, openCompari
       {(actions.length > 0 || notices.length > 0) && <ol className="report-ranked-actions">
         {actions.map(f => <li key={f.id}><ActionCard f={f} included={included} openFinding={openFinding} /></li>)}
         {notices.map(x => <li key={x.code}>
-        <button type="button" className="report-plain-action" onClick={() => openSection(x.section)}>{t.sections.attentionText[x.code](x.count)}</button>
+        {sectionKeys.includes(x.section) ?
+          <button type="button" className="report-plain-action" onClick={() => openSection(x.section)}>{t.sections.attentionText[x.code](x.count)}</button> :
+          t.sections.attentionText[x.code](x.count)}
       </li>)}
       </ol>}
     </div>

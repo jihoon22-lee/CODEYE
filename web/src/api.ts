@@ -41,7 +41,7 @@ export type Source =
 export type AnalysisChoices = { send_source_to_model: boolean; run_build_scripts: boolean; fetch_dependencies: boolean };
 // A project's stored choices: comment_on_pull_request is the remembered result-comment choice of
 // its pull-request runs (absent: off).
-export type ProjectChoices = AnalysisChoices & { comment_on_pull_request?: boolean };
+export type ProjectChoices = AnalysisChoices & { comment_on_pull_request?: boolean; omit_comment_report_link?: boolean };
 
 export type Project = {
   id: string;
@@ -502,6 +502,7 @@ function parseChoices(v: unknown): ProjectChoices {
   const o = rec(v);
   // Older servers and stored records do not send fetch_dependencies: absent means on.
   return { send_source_to_model: bool(o.send_source_to_model), run_build_scripts: bool(o.run_build_scripts), fetch_dependencies: o.fetch_dependencies == null ? true : bool(o.fetch_dependencies),
+    ...(o.omit_comment_report_link == null ? {} : { omit_comment_report_link: bool(o.omit_comment_report_link) }),
     ...(o.comment_on_pull_request == null ? {} : { comment_on_pull_request: bool(o.comment_on_pull_request) }) };
 }
 function optionalStr(v: unknown): string | null {

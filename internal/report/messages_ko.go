@@ -3,7 +3,8 @@ package report
 // Locale holds user-facing strings of the renderers. Codes stay in JSON; only
 // renderers translate them, so another locale is one more table.
 type Locale struct {
-	Labels map[string]string
+	GuideLines []string
+	Labels     map[string]string
 	// Codes are the reason and limitation codes, ModelReasons the codes of a
 	// model review role that would be ambiguous elsewhere, Units the coverage
 	// counter keys. All three come from reportui/code_labels_ko.json, which the
@@ -17,6 +18,7 @@ type Locale struct {
 
 // Korean is the default locale.
 var Korean = Locale{
+	GuideLines:       koreanGuideLines,
 	RuleDescriptions: koreanRuleDescriptions,
 	Labels: map[string]string{
 		"rule.promise_rejection":  koreanRuleDescriptions["javascript.eslint:prefer-promise-reject-errors"],

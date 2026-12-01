@@ -53,6 +53,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 ## 결과 댓글
 
 - **켜기**는 PR 주소를 입력한 뒤 **고급 > pull request에 결과 댓글 남기기**를 선택하거나 `codeye up --comment …/pull/N`을 실행한다. 프로젝트별로 기억하며 기본은 꺼져 있다. `--comment=false`로 끈다.
+- **댓글의 보고서 링크**는 공개 주소를 설정한 서비스에서 기본으로 포함한다. 링크는 서비스 주소를 공개하며 보고서를 열려면 로그인해야 한다. **고급 > 댓글의 보고서 링크 > 링크 생략**을 선택하거나 프로젝트 설정의 `analysis.omit_comment_report_link`를 `true`로 저장한다. 현재 설정을 미리보기와 이후 게시·재시도에 적용한다. [프로젝트 분석 설정 예시](../examples/project-analysis.json)
 - **미리 보기**는 보고서의 PR 줄에서 **미리 보기**를 누르거나 `codeye up --dry-run-comment …/pull/N`을 실행한다. CLI는 보고서를 기다려 본문을 터미널에 출력한다(`--comment-wait` 기본 1시간). 미리 보기는 게시나 프로젝트 설정 변경 없이 확인하는 경로다.
 
 CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계정이 작성한 CODEYE 댓글 하나를 갱신하고, 이전 분석이 더 최근 댓글을 덮지 않게 한다. 댓글 실패는 별도 상태와 사유로 기록되며 게시된 보고서는 유지된다. 연결·rate limit 오류는 1분부터 최대 30분 간격까지 지연을 늘려 최대 6회 재시도한다. 댓글 상태는 `GET /api/v1/runs/{id}`의 `pull_request.comment`에서도 확인할 수 있다.

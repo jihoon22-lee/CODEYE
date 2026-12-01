@@ -1043,6 +1043,12 @@ export const ko = {
     preview: '미리 보기',
     previewNote: '아래는 이 실행이 pull request에 남기는(또는 남길) 댓글입니다. 미리 보기는 아무것도 게시하지 않습니다.',
     headMoved: (sha: string) => `분석 뒤 pull request의 head가 ${sha}로 바뀌었습니다.`,
+    linkLabel: '댓글의 보고서 링크',
+    linkProject: '프로젝트 설정 따르기 (기본값은 포함)',
+    linkInclude: '링크 포함',
+    linkOmit: '링크 생략',
+    linkHelp: '링크를 포함하면 서비스 주소가 공개됩니다. 보고서를 열려면 로그인해야 합니다.',
+    linkPermission: '댓글 링크 설정은 프로젝트 관리자만 변경할 수 있습니다.',
     commentBox: 'pull request에 결과 댓글 남기기',
     commentHelp: '보고서가 나오면 분석을 시작한 내 GitHub token 계정으로 댓글 하나를 남기고(token이 없으면 댓글을 남기지 않습니다), 같은 pull request를 다시 분석하면 그 댓글을 고칩니다. 코드는 싣지 않습니다. 이 프로젝트의 선택으로 기억합니다.',
     errors: {

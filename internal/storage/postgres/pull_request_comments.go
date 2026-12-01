@@ -204,7 +204,8 @@ func loadRunPullRequest(ctx context.Context, tx pgx.Tx, runID string) (*RunPullR
 // its publication version and the newest published report (nil Body before
 // one exists).
 type CommentPreview struct {
-	RunID, ProjectID string
+	OmitCommentReportLink bool
+	RunID, ProjectID      string
 	// RequesterID is the user who started the run (whose token reads the
 	// current head).
 	RequesterID    string
@@ -255,6 +256,11 @@ func commentPreview(ctx context.Context, tx pgx.Tx, r Run, revision int) (Commen
 		return CommentPreview{}, domain.ErrUnsupported
 	}
 	out := CommentPreview{RunID: r.ID, ProjectID: r.ProjectID, RequesterID: r.ActorID, Pin: pr.Pin, Version: r.CreatedAt.UnixMicro(), Comment: pr.Comment}
+	// The current project choice also applies to previews and queued retries.
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((pr.config->'analysis'->>'omit_comment_report_link')::boolean,false)
+		FROM projects p JOIN project_revisions pr ON pr.project_id=p.id AND pr.revision=p.current_revision WHERE p.id=$1`, r.ProjectID).Scan(&out.OmitCommentReportLink); err != nil {
+		return CommentPreview{}, err
+	}
 	q := "SELECT revision,body FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1"
 	args := []any{r.ID}
 	if revision > 0 {

@@ -333,9 +333,21 @@ func newSecView(r Report, digest string, l Locale) secView {
 	}
 	ov.Parts = append(ov.Parts, secPart{Heading: l.Label("overview_sections"), Table: t})
 	primary, secondary := v.actionableFindings()
+	cardsIn := map[string]int{}
+	visibleCards := map[string]bool{}
+	for _, f := range primary {
+		visibleCards[f.ID] = true
+	}
+	for section, ids := range map[string][]string{SectionStaticAnalysis: StaticFindingIDs(r), SectionCodeReview: r.CodeReview.FindingIDs} {
+		for _, f := range findingsOf(r, ids) {
+			if visibleCards[f.ID] {
+				cardsIn[section]++
+			}
+		}
+	}
 	var remaining []secItem
 	for _, a := range r.Overview.Attention {
-		if coverageAttention[a.Code] || noticeAttention[a.Code] || (a.Code == "actionable_findings" && a.Count == len(primary)) || (a.Code == "contract_differences" && a.Count == contractDifferences(r.Documents)) {
+		if coverageAttention[a.Code] || noticeAttention[a.Code] || (a.Code == "actionable_findings" && a.Count == cardsIn[a.Section]) || (a.Code == "contract_differences" && a.Count == contractDifferences(r.Documents)) {
 			continue
 		}
 		remaining = append(remaining, secItem{Text: attentionText(l, a.Code, a.Count), Link: a.Section})

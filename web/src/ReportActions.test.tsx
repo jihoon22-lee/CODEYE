@@ -367,7 +367,7 @@ it('keeps one action group, a reading guide and folded coverage records', () => 
   render(<ReportDocument report={report} />);
   const group = document.querySelector('.report-actions .report-group')!;
   expect(group.textContent).toContain('비밀정보로 보이는 값');
-  expect(group.textContent).not.toMatch(/unreviewed|supported|review_interpret_1/);
+  expect(group.textContent).not.toMatch(/unreviewed|supported|inconclusive|refuted|reproduced|review_interpret_1/);
   expect(group.textContent?.match(/발생 조건/g)).toHaveLength(1);
   expect(screen.getByText('읽는 법').closest('details')?.open).toBe(false);
   expect(screen.queryByRole('heading', {name: '함께 확인할 것'})).toBeNull();
@@ -403,4 +403,58 @@ it('names the review task and file line coverage tables', () => {
   fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
   expect(report.sections!.codeReview.ledger?.files?.length).toBeGreaterThan(0);
   expect(screen.getByText('구간별 검토 작업과 파일별 검토 줄 수').tagName).toMatch(/^H[1-6]$/);
+});
+
+it('uses the published badges in the reading guide and localizes the rejected reproduction reason', () => {
+  const {overview} = overviewOf(parsed('report.json'));
+  const guide=within(overview).getByText(t.readingGuide).closest('details')!;
+  for(const state of ['unreviewed','inconclusive','refuted','supported','reproduced']) expect(guide.textContent).toContain(t.validation[state]);
+  expect(t.reasons.reproduction_claim_rejected).toContain(t.validation.inconclusive);
+  expect(t.reasons.reproduction_claim_rejected).not.toMatch(/inconclusive/);
+});
+
+it('keeps section attention and opens the refuted priority from the coverage fold', () => {
+  const report=parsed('report.json');
+  const f=report.findings.find(x=>x.validation==='refuted')!;
+  report.priorities=[f.id];
+  report.sections!.attention=[
+    {section:'static_analysis',code:'actionable_findings',count:1},
+    {section:'code_review',code:'actionable_findings',count:1},
+    {section:'static_analysis',code:'pending_candidates',count:3},
+  ];
+  const {overview}=overviewOf(report);
+  const fold=within(overview).getByText(t.reading.operations).closest('details')!;
+  fold.open=true; fireEvent(fold,new Event('toggle'));
+  const entries=Array.from(fold.querySelectorAll('ul.attention li'));
+  expect(entries.map(x=>x.textContent)).toHaveLength(3);
+  expect(entries[0].textContent).toContain(t.sections.titles.static_analysis);
+  expect(entries[1].textContent).toContain(t.sections.attentionText.pending_candidates(3));
+  expect(entries[2].textContent).toBe((f.displayTitle??f.title)+' — '+t.validation.refuted+' · '+t.severity[f.severity]);
+  fireEvent.click(within(entries[2] as HTMLElement).getByRole('button'));
+  expect(screen.getByRole('tab',{name:t.sections.titles.code_review}).getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement?.closest('details[data-finding-id]')?.getAttribute('data-finding-id')).toBe(f.id);
+});
+
+it.each(['not_performed','performed'])('explains notices without code actions (%s) and leaves missing destinations as text', status=>{
+  const report=parsed('report.json');report.findings=[];report.aiReview=status;
+  report.sections!.attention=[{code:'secrets_detected',section:'missing',count:1}];
+  const {overview}=overviewOf(report);
+  const list=overview.querySelector('.report-ranked-actions')!;
+  expect(list.textContent).toContain(t.sections.attentionText.secrets_detected(1));
+  expect(list.querySelector('button,a')).toBeNull();
+  expect(overview.querySelector('.report-actions')?.textContent).toContain('아래 항목');
+  expect(overview.querySelector('.report-actions')?.textContent).not.toContain('목록이 비어');
+});
+
+it('shows Korean badge words for every validation state in the overview', () => {
+  const report = scenario();
+  report.priorities.push('review_investigate_1');
+  const { overview } = overviewOf(report);
+  const fold = within(overview).getByText(t.reading.operations).closest('details')!;
+  fold.open = true;
+  fireEvent(fold, new Event('toggle'));
+  for (const state of ['supported', 'unreviewed', 'refuted', 'inconclusive', 'reproduced']) {
+    expect(overview.textContent).toContain(t.validation[state]);
+    expect(overview.textContent).not.toMatch(new RegExp('\\b' + state + '\\b'));
+  }
 });

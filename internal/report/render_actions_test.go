@@ -351,7 +351,7 @@ func TestOverviewReadingOrderAndDisclosures(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
 	md, html := renderBoth(t, r, DetailSummary)
 	overview := strings.Split(md, "<a id=\"environment\"></a>")[0]
-	for _, old := range []string{"함께 확인할 것", "우선 확인할 발견", "### 먼저 볼 것", "supported", "unreviewed", " / low", "`review_interpret_1`"} {
+	for _, old := range []string{"함께 확인할 것", "우선 확인할 발견", "### 먼저 볼 것", "supported", "unreviewed", "inconclusive", "refuted", "reproduced", " / low", "`review_interpret_1`"} {
 		if strings.Contains(overview, old) {
 			t.Errorf("overview still shows %q", old)
 		}
@@ -450,6 +450,104 @@ func TestReviewLedgerUsesReaderHeading(t *testing.T) {
 			if !strings.Contains(out, "구간별 검토 작업과 파일별 검토 줄 수") || strings.Contains(out, "slice 작업") {
 				t.Error("missing ledger heading in " + detail)
 			}
+		}
+	}
+}
+
+func TestGuideUsesLocaleAndBadgeNames(t *testing.T) {
+	guide := strings.Join((view{L: Korean}).ReadingGuide().Paras, " ")
+	for _, v := range []string{"unreviewed", "supported", "inconclusive", "refuted", "reproduced"} {
+		if !strings.Contains(guide, Korean.Label("validation."+v)) {
+			t.Error("missing badge", v)
+		}
+	}
+	if len((view{L: Locale{}}).ReadingGuide().Paras) != 0 {
+		t.Error("another locale received Korean guide text")
+	}
+	if strings.Contains(Korean.Code("reproduction_claim_rejected"), "inconclusive") {
+		t.Error("raw state in reason")
+	}
+}
+
+func TestNoticesWithoutCardsExplainWhatToCheck(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	r.Findings = nil
+	r.Overview.Attention = []Attention{{Section: "absent", Code: "secrets_detected", Count: 1}}
+	for _, status := range []string{AIReviewNotPerformed, AIReviewPerformed} {
+		r.Coverage.AIReview.Status = status
+		a := newSummaryView(r, "", Korean).Actions
+		if len(a.Notices) != 1 || a.Notices[0].Link != "" || !strings.Contains(a.Lead+" "+strings.Join(a.Paras, " "), "아래 항목") || strings.Contains(a.Lead+" "+strings.Join(a.Paras, " "), "목록이 비어") {
+			t.Error(status, a.Lead, a.Paras)
+		}
+	}
+}
+
+func TestFoldKeepsAttentionAndRefutedPriority(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	id := "review_investigate_1"
+	r.Summary.Priorities = []string{id}
+	r.Overview.Attention = []Attention{{Section: SectionStaticAnalysis, Code: "actionable_findings", Count: 1}, {Section: SectionCodeReview, Code: "actionable_findings", Count: 1}, {Section: SectionStaticAnalysis, Code: "pending_candidates", Count: 3}}
+	v := newSummaryView(r, "", Korean)
+	for _, part := range v.OverviewDetail {
+		if part.Heading == Korean.Label("overview.remaining") {
+			if len(part.List) != 3 || part.List[0].Link != SectionStaticAnalysis || part.List[1].Text != attentionText(Korean, "pending_candidates", 3) || part.List[2].Link != id {
+				t.Fatal(part.List)
+			}
+			return
+		}
+	}
+	t.Fatal("missing fold")
+}
+
+func TestGroupedChecksNameModulesEvenOnFailure(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	var tools []StaticTool
+	for _, x := range r.StaticAnalysis.Languages[0].Tools {
+		if strings.HasPrefix(x.TaskKey, "go-vet") {
+			x.ObservationIDs = nil
+			tools = append(tools, x)
+		}
+	}
+	if len(tools) != 3 {
+		t.Fatal("expected three go vet tasks")
+	}
+	for _, status := range []string{"succeeded", "failed"} {
+		for i := range tools {
+			tools[i].TaskStatus = status
+			tools[i].TaskReason = nil
+			tools[i].Result = tools[0].Result
+		}
+		r.StaticAnalysis.Languages[0].Tools = tools
+		v := newSecView(r, "", Korean)
+		parts := v.staticInspectionParts(r.StaticAnalysis.Languages[0], nil)
+		var labels []string
+		var scan func([]secPart)
+		scan = func(ps []secPart) {
+			for _, p := range ps {
+				if p.Fold == tf(Korean, "inspection.module_checks", 3) {
+					for _, row := range p.Parts {
+						labels = append(labels, row.List[0].Label)
+					}
+				}
+				scan(p.Parts)
+			}
+		}
+		scan(parts)
+		if strings.Join(labels, ",") != ".,svc/a,svc/b" {
+			t.Errorf("%s: %v", status, labels)
+		}
+	}
+}
+
+func TestOverviewDisplaysBadgeWordsForEveryValidation(t *testing.T) {
+	r := actionScenario(t)
+	r.Summary.Priorities = append(r.Summary.Priorities, "review_investigate_1")
+	md, _ := renderBoth(t, r, DetailSummary)
+	overview, _, _ := strings.Cut(md, "<a id=\"environment\"></a>")
+	visible := regexp.MustCompile(`<[^>]*>|\]\(#[^)]*\)`).ReplaceAllString(overview, "")
+	for _, state := range []string{"supported", "unreviewed", "refuted", "inconclusive", "reproduced"} {
+		if regexp.MustCompile(`\b`+state+`\b`).MatchString(visible) || !strings.Contains(visible, Korean.Label("validation."+state)) {
+			t.Error(state)
 		}
 	}
 }

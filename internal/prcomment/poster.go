@@ -132,7 +132,7 @@ func (p *Poster) post(ctx context.Context, c *github.Client, login *string, j po
 			return postgres.CommentOutcome{State: postgres.CommentSuperseded, Reason: ReasonNewerRun}
 		}
 	}
-	body := Render(Input{PublicOrigin: p.PublicOrigin, ProjectID: j.ProjectID, RunID: j.RunID, Version: j.Version, Pin: pin, Report: &r, CurrentHead: info.Head.SHA})
+	body := Render(Input{PublicOrigin: commentOrigin(p.PublicOrigin, src), ProjectID: j.ProjectID, RunID: j.RunID, Version: j.Version, Pin: pin, Report: &r, CurrentHead: info.Head.SHA})
 	var posted github.Comment
 	switch {
 	case mine != nil && mine.Body == body:
@@ -192,11 +192,18 @@ func (p *Poster) retry(j postgres.CommentJob, reason string) postgres.CommentOut
 	return postgres.CommentOutcome{State: postgres.CommentPending, Reason: reason, RetryAt: p.now().Add(wait)}
 }
 
+func commentOrigin(origin string, src postgres.CommentPreview) string {
+	if src.OmitCommentReportLink {
+		return ""
+	}
+	return origin
+}
+
 // Preview renders the comment the run would post now, without posting:
 // the current head is asked from GitHub when c is given (and left out when
 // GitHub cannot be reached).
 func Preview(ctx context.Context, c *github.Client, src postgres.CommentPreview, publicOrigin string) (string, string, error) {
-	in := Input{PublicOrigin: publicOrigin, ProjectID: src.ProjectID, RunID: src.RunID, Version: src.Version, Pin: src.Pin}
+	in := Input{PublicOrigin: commentOrigin(publicOrigin, src), ProjectID: src.ProjectID, RunID: src.RunID, Version: src.Version, Pin: src.Pin}
 	if src.ReportBody != nil {
 		r, err := report.Unmarshal(src.ReportBody)
 		if err != nil {

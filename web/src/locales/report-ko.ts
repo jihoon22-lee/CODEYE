@@ -1,4 +1,5 @@
 import ruleDescriptions from '../../../internal/report/reportui/rule_descriptions_ko.json';
+import guide from '../../../internal/report/reportui/reading_guide_ko.json';
 import { codeLabels } from './codeLabels';
 
 const descriptions: Partial<Record<string, string>> = ruleDescriptions;
@@ -250,6 +251,7 @@ export const reportKo = {
   documentClasses: {'readme': '프로젝트 안내', 'agent_instructions': '에이전트 지침', 'design': '설계 문서', 'contributing': '기여 안내', 'java_javadoc': 'Java API 문서', 'other': '기타 문서'} as Record<string, string>,
   scopeSelection: '선택한 범위',
   scopeModes: { full: '프로젝트 전체', paths: '선택한 경로', pr: 'PR 변경 범위' } as Record<string,string>,
+  guideLines: guide.web,
   readingGuide: '읽는 법',
   remaining: '추가 확인 기록',
   emptyLeads: (n: number) => `단서 후속 조사 · 요청된 단서 ${n}개`,

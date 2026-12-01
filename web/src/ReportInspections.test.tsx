@@ -49,7 +49,7 @@ it('displays both verified clone ranges and submitted file scope', () => {
   expect(screen.getByText('test/b.ts:7–22')).toBeTruthy();
 });
 
-it('groups repeated analyzer outcomes while retaining task keys and scopes', () => {
+it('groups repeated analyzer outcomes and retains their recorded scopes', () => {
   const failure = { status: 'unsupported', reason: 'tool_not_configured', processed: 0 };
   const tools = [
     tool('staticcheck', 'go.staticcheck', failure),
@@ -60,7 +60,7 @@ it('groups repeated analyzer outcomes while retaining task keys and scopes', () 
   expect(screen.getAllByText(/미지원.*도구 경로/)).toHaveLength(1);
   expect(screen.getAllByText('Go의 오류 가능성·성능·유지보수 규칙을 검사합니다.')).toHaveLength(1);
   const group = screen.getByText('모듈별 검사 2개 보기').closest('details');
-  expect(group?.querySelector('[data-task="staticcheck.m01"]')).toBeTruthy();
+  expect(group?.textContent).not.toContain('staticcheck.m01');
   expect(container.textContent).toContain('기록된 처리 파일 1개 보기');
 });
 
@@ -207,4 +207,15 @@ it('keeps the raw reason code of a failed row in a title', () => {
   const { container } = render(<InspectionReading language={{ ecosystem: 'python', tools: [failed] }} byID={new Map()} />);
   const reason = container.querySelector('[title="mypy_failed"]');
   expect(reason?.textContent).toContain('mypy가 구문 오류가 아닌 오류');
+});
+
+it.each(['failed','succeeded'])('labels each grouped check with its recorded module path (%s)', status=>{
+  const tools=['go-vet','go-vet.m01'].map(k=>tool(k,'go.vet',{status, observations:[]}));
+  const dependencies=['.','svc/a'].map((path,i)=>({task:i?'deps.go.m01':'deps.go',ecosystem:'go',path}));
+  render(<InspectionReading language={{ecosystem:'go',tools}} byID={new Map()} environment={{ modules: [], dependencies }} />);
+  const rows=screen.getByText('모듈별 검사 2개 보기').closest('details')!.querySelectorAll(':scope > ul > li');
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain('.');
+  expect(rows[1].textContent).toContain('svc/a');
+  expect(rows[1].textContent).not.toContain('go-vet.m01');
 });

@@ -1,6 +1,9 @@
 package report
 
 import (
+	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -144,6 +147,11 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 	for _, tool := range v.R.Coverage.Tools {
 		coverage[tool.TaskKey] = tool
 	}
+	moduleNames := v.inspectionModules(language, coverage, obs)
+	instances := map[string]int{}
+	for _, tool := range language.Tools {
+		instances[checkIdentity(tool)]++
+	}
 	details := map[string]bool{}
 	parts := []secPart{{Heading: heading}}
 	for _, kind := range []string{"lint", "type", "format", "other"} {
@@ -169,6 +177,9 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 			if len(rows) == 1 {
 				part := v.staticTaskPart(tool, kind, coverage[tool.TaskKey], obs, false)
 				part.List[0].Label = name
+				if dir := moduleNames[tool.TaskKey]; instances[key.id] > 1 && dir != "" {
+					part.List[0].Label += " · " + dir
+				}
 				if detail != "" {
 					part.List[0].Text += " · " + detail
 				}
@@ -181,7 +192,12 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 			}
 			fold := secPart{Fold: tf(l, "inspection.module_checks", len(rows))}
 			for _, row := range rows {
-				fold.Parts = append(fold.Parts, v.staticTaskPart(row, kind, coverage[row.TaskKey], obs, true))
+				part := v.staticTaskPart(row, kind, coverage[row.TaskKey], obs, true)
+				part.List[0].Label = moduleNames[row.TaskKey]
+				if part.List[0].Label == "" {
+					part.List[0].Label = l.Label("inspection.unknown_module")
+				}
+				fold.Parts = append(fold.Parts, part)
 			}
 			category.Parts = append(category.Parts, secPart{List: []secItem{{Label: name, Text: outcome, Link: v.gapLink(tool)}}, Parts: []secPart{fold}})
 		}
@@ -194,6 +210,88 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 		parts = append(parts, category)
 	}
 	return parts
+}
+
+// Module-scoped analyzer tasks number non-root module paths in sorted order.
+// Use that numbering only for a complete matching plan. A task's recorded
+// files and its ecosystem's bound preparation record also identify its module.
+func (v secView) inspectionModules(language StaticLanguage, coverage map[string]ToolCoverage, obs map[string]Observation) map[string]string {
+	eco := optText(language.Ecosystem, "")
+	modules := map[string]bool{}
+	var nested []string
+	for _, m := range v.R.Environment.Modules {
+		if m.Ecosystem == eco && m.InScope {
+			modules[m.Path] = true
+			if m.Path != "." {
+				nested = append(nested, m.Path)
+			}
+		}
+	}
+	slices.Sort(nested)
+	deps := map[string]string{}
+	for _, d := range v.R.Environment.Dependencies {
+		if optText(d.Ecosystem, "") == eco && d.Path != nil {
+			deps[d.TaskKey] = *d.Path
+		}
+	}
+	names := map[string]string{}
+	byTool := map[string][]string{}
+	for _, t := range language.Tools {
+		base, suffix, _ := strings.Cut(t.TaskKey, ".")
+		byTool[base] = append(byTool[base], t.TaskKey)
+		// These preparation tasks share their analyzer's module suffix.
+		if eco == "go" || eco == "python" || eco == "rust" {
+			key := "deps." + eco
+			if suffix != "" {
+				key += "." + suffix
+			}
+			if dir := deps[key]; dir != "" {
+				names[t.TaskKey] = dir
+				continue
+			}
+		}
+		targets := map[string]bool{}
+		identify := func(file string) {
+			for dir := path.Dir(file); ; dir = path.Dir(dir) {
+				if modules[dir] {
+					targets[dir] = true
+					return
+				}
+				if dir == "." || dir == "/" {
+					return
+				}
+			}
+		}
+		for _, file := range coverage[t.TaskKey].ProcessedPaths {
+			identify(file)
+		}
+		for _, id := range t.ObservationIDs {
+			if loc := obs[id].Location; loc != nil {
+				identify(loc.Path)
+			}
+		}
+		if len(targets) > 0 {
+			names[t.TaskKey] = strings.Join(slices.Sorted(maps.Keys(targets)), ", ")
+			continue
+		}
+
+	}
+	for base, keys := range byTool {
+		planned := map[string]string{}
+		if modules["."] {
+			planned[base] = "."
+		}
+		for i, dir := range nested {
+			planned[fmt.Sprintf("%s.m%02d", base, i+1)] = dir
+		}
+		if len(keys) != len(planned) || slices.ContainsFunc(keys, func(key string) bool { return planned[key] == "" || (names[key] != "" && names[key] != planned[key]) }) {
+			continue
+		}
+		for _, key := range keys {
+			names[key] = planned[key]
+		}
+	}
+	return names
 }
 
 func (v secView) gapLink(tool StaticTool) string {

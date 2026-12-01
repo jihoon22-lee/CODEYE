@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 )
@@ -70,7 +71,7 @@ func TestReportLinkRequiresConfiguredOrigin(t *testing.T) {
 	}
 	r.PullRequest.Items = nil
 	in := Input{ProjectID: project, RunID: runA, Report: &r}
-	if body := Render(in); strings.Contains(body, "](http") || !strings.Contains(body, fmt.Sprintf(msg("omitted"), len(r.Findings))) {
+	if body := Render(in); strings.Contains(body, "](http") || strings.Contains(body, "댓글에서 생략한 발견") {
 		t.Error("footer without origin")
 	}
 	in.PublicOrigin = "https://codeye.example"
@@ -87,5 +88,54 @@ func TestCommentListsEveryFinding(t *testing.T) {
 	body := Render(Input{ProjectID: project, RunID: runA, Pin: pin(headA, true), Report: &r, PublicOrigin: "https://codeye.example"})
 	if !strings.Contains(body, oneLine(r.Findings[0].Title)) || strings.Contains(body, fmt.Sprintf(msg("omitted"), 0)) || !strings.Contains(body, "[CODEYE 보고서](") {
 		t.Fatal("expected the finding and report link without a zero-omission sentence")
+	}
+}
+
+func TestOmissionCountsOnlyEligibleChangesAboveCap(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := r.Findings[0]
+	add := func(id, validation, disposition string, inChanges bool, limits ...string) {
+		f := base
+		f.ID = id
+		f.Title = id
+		f.Validation = validation
+		f.Disposition = disposition
+		f.Limitations = limits
+		r.Findings = append(r.Findings, f)
+		if inChanges {
+			r.PullRequest.Items = append(r.PullRequest.Items, report.PullRequestItem{Kind: "finding", ID: id, Scope: report.ScopeChangedLines, Path: "example.go", Line: 5})
+			r.PullRequest.Findings.ChangedLines++
+		} else {
+			r.PullRequest.Findings.Elsewhere++
+		}
+	}
+	for i := 0; i < maxFindings; i++ {
+		add(fmt.Sprintf("eligible-%d", i), "supported", "open", true)
+	}
+	add("refuted-example", "refuted", "open", true)
+	add("dismissed", "supported", "false_positive", true)
+	add("held", "unreviewed", "open", true, "candidate_not_shipped")
+	add("elsewhere", "supported", "open", false)
+	body := Render(Input{ProjectID: project, RunID: runA, Report: &r})
+	if !strings.Contains(body, fmt.Sprintf(msg("omitted"), 1)) || strings.Contains(body, "refuted-example") {
+		t.Fatal(body)
+	}
+}
+
+func TestFinishKeepsFooterAndWholeCharacters(t *testing.T) {
+	ending := fmt.Sprintf(msg("report_link"), "https://codeye.example/#project="+project+"&run="+runA)
+	suffix := "\n\n" + msg("cut") + "\n<sub>" + msg("footer") + "</sub>\n\n" + ending + "\n"
+	// Vary the offset so the byte limit falls both on and inside a Korean character.
+	for offset := 0; offset < len("한"); offset++ {
+		var b strings.Builder
+		b.WriteString(strings.Repeat("a", offset))
+		b.WriteString(strings.Repeat("한", MaxBody/len("한")+1))
+		out := finish(&b, ending)
+		if len(out) > MaxBody || len(out) < MaxBody-2 || !utf8.ValidString(out) || !strings.HasSuffix(out, suffix) {
+			t.Fatalf("truncated comment at offset %d lost text or its footer", offset)
+		}
 	}
 }

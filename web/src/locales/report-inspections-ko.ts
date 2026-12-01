@@ -48,6 +48,7 @@ export const inspectionsKo = {
   processedPaths: (n: number) => `기록된 처리 파일 ${n}개 보기`,
   coverageNotes: (n: number) => `범위 단위와 한계 ${n}개 보기`,
   submittedPaths: (n: number) => `도구에 전달한 파일 ${n}개 보기`,
+  unknownModule: '모듈 경로 미기록',
   moduleChecks: (n: number) => `모듈별 검사 ${n}개 보기`,
   earlier: '저장된 분석기 결과를 읽을 수 없는 작업',
   metric: {

@@ -19,13 +19,13 @@ CODEYE 분석 보고서
 
 모델 후보는 AI가 코드나 문서를 읽고 제기한 의심이다\.
 
-근거 있음은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻이다\.
+‘근거 있음’은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻이다\.
 
-실행으로 재현은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻이다\.
+‘실행으로 재현’은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻이다\.
 
-검증 전인 후보는 아직 검토하지 않았다\. 판단 보류는 검토했지만 결론을 내릴 근거가 부족한 경우다\.
+‘미검증’은 아직 검토하지 않은 후보이고, ‘판단 보류’는 검토했지만 결론을 내릴 근거가 부족한 후보다\.
 
-기각은 반대 근거를 찾아 해당 조건에서 후보의 설명이 성립하지 않는다고 판단한 경우다\.
+‘반증됨’은 해당 조건에서 후보의 설명이 성립하지 않는다는 반대 근거를 찾았다는 뜻이다\.
 
 주요 경로는 제품 코드를 중심으로 본 범위다\. 시험·예제 같은 부차 경로의 결과는 따로 모았다\.
 
@@ -618,7 +618,7 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>모듈별 검사 2개 보기</summary>
 
-- 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리
+- **\.** 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -635,7 +635,7 @@ that every tool, including bash and webfetch, is set to "allow".
 
 </details>
 
-- 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리
+- **svc/a** 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -654,7 +654,7 @@ that every tool, including bash and webfetch, is set to "allow".
 
 </details>
 
-- **go vet go1\.27\.4** ✕ 실패 · 분석 공백 보기 · 0건은 통과가 아님
+- **go vet go1\.27\.4 · svc/b** ✕ 실패 · 분석 공백 보기 · 0건은 통과가 아님
   [보기](#gaps)
 
 <details>
@@ -669,7 +669,7 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>모듈별 검사 2개 보기</summary>
 
-- 진단 1건 · 대상 파일 1개 중 1개 처리
+- **\.** 진단 1건 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -686,7 +686,7 @@ that every tool, including bash and webfetch, is set to "allow".
 
 </details>
 
-- 진단 1건 · 대상 파일 1개 중 1개 처리
+- **svc/a** 진단 1건 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -705,7 +705,7 @@ that every tool, including bash and webfetch, is set to "allow".
 
 </details>
 
-- **Staticcheck 2026\.2\.2** ✕ 실패 · 분석 공백 보기 · 0건은 통과가 아님
+- **Staticcheck 2026\.2\.2 · svc/b** ✕ 실패 · 분석 공백 보기 · 0건은 통과가 아님
   [보기](#gaps)
 
 ### 타입·컴파일
