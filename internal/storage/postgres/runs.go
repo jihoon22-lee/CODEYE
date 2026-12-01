@@ -169,12 +169,16 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 	var existing, stored string
 	err := tx.QueryRow(ctx, "SELECT id::text,request_digest FROM runs WHERE project_id=$1 AND actor_id=$2 AND idempotency_key=$3", project, actor, key).Scan(&existing, &stored)
 	if err == nil {
+		// A repeated request returns the run it made, even after archiving.
 		if stored != digest {
 			return Run{}, domain.ErrConflict
 		}
 		return lockRun(ctx, tx, existing)
 	}
 	if err != pgx.ErrNoRows {
+		return Run{}, err
+	}
+	if err := requireUnarchived(ctx, tx, project); err != nil {
 		return Run{}, err
 	}
 	// A request that names a pull request needs its pin, and a pin needs a
@@ -454,6 +458,9 @@ func (s *Store) RetryRun(ctx context.Context, actor, id string) (Run, string, er
 		case domain.RunFailed, domain.RunCancelled, domain.RunPartial, domain.RunCompleted:
 		default:
 			return result{run: r}, domain.ErrConflict
+		}
+		if err := requireUnarchived(ctx, tx, r.ProjectID); err != nil {
+			return result{run: r}, err
 		}
 		// The same run again keeps its project revision; after the project's
 		// configuration changed (its analysis choices), a new run follows it.

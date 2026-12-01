@@ -1,41 +1,82 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AdminView, type AdminTab } from './AdminView';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { AdminView } from './AdminView';
 import { personName } from './accounts';
 import type { Api } from './api';
-import type { DeepLink } from './deepLink';
 import { DoctorView } from './DoctorView';
 import type { Idempotency } from './idempotency';
 import { CopyText } from './CopyText';
 import { ko as t } from './locales/ko';
 import { PasswordForm } from './PasswordForm';
 import { ProjectsView } from './ProjectsView';
+import { createRouter, screenKey, type Route, type Router } from './router';
 import type { SessionController, SessionState } from './session';
 import { SignInForm } from './SignInForm';
 import { ToolsView } from './ToolsView';
 
-type View = 'projects' | 'doctor' | 'account' | 'admin';
-type Props = { api: Api; controller: SessionController; idempotency: Idempotency; link?: DeepLink };
+type View = 'projects' | 'tools' | 'doctor' | 'account' | 'admin';
+type Props = { api: Api; controller: SessionController; idempotency: Idempotency; router?: Router };
 type Authenticated = Extract<SessionState, { status: 'authenticated' }>;
 
-export function App({ api, controller, idempotency, link }: Props) {
+function viewOf(route: Route): View {
+  return route.view === 'project' || route.view === 'run' ? 'projects' : route.view;
+}
+
+export function App({ api, controller, idempotency, router: given }: Props) {
+  const router = useMemo(() => given ?? createRouter(), [given]);
   const session = useSyncExternalStore(controller.subscribe, controller.getState);
-  const [view, setView] = useState<View>('projects');
-  const [adminTab, setAdminTab] = useState<AdminTab>('users');
+  const route = useSyncExternalStore(router.subscribe, router.getRoute);
+  const view = viewOf(route);
   const [passwordSet, setPasswordSet] = useState(false);
-  const pendingReport = useRef(link?.run ?? null);
+  // A run opened by the address the page loaded with (a shared link, `codeye up`) brings its
+  // report into view once, unless the user acts first.
+  const pendingReport = useRef(route.view === 'run' ? route.runId : null);
   const dismissReportLanding = () => { pendingReport.current = null; };
   const claimReportLanding = useCallback((runId: string) => {
     if (runId !== pendingReport.current) return false;
     pendingReport.current = null;
     return document.activeElement === document.body;
   }, []);
+  // Focus follows the screen: the first screen of the page keeps the browser's focus; after
+  // every later screen change the new screen's heading takes it once. Project and run screens
+  // mark their heading (data-screen-heading, which may appear only after loading); the others use
+  // their first heading.
+  const screen = screenKey(route);
+  const shownScreen = useRef(screen);
+  const focusFor = useRef<string | null>(null);
+  if (shownScreen.current !== screen) {
+    shownScreen.current = screen;
+    focusFor.current = screen;
+  }
+  useEffect(() => {
+    const main = document.getElementById('main');
+    if (focusFor.current !== screen || !main) return;
+    const marked = route.view === 'project' || route.view === 'run';
+    const find = () => marked
+      ? Array.from(main.querySelectorAll<HTMLElement>('[data-screen-heading]')).find(el => el.dataset.screenHeading === screen)
+      : main.querySelector<HTMLElement>('h1, h2') ?? undefined;
+    const apply = (el: HTMLElement) => {
+      focusFor.current = null;
+      if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+      el.scrollIntoView?.({ block: 'start' });
+    };
+    const now = find();
+    if (now) { apply(now); return; }
+    const watch = new MutationObserver(() => {
+      const el = find();
+      if (el && focusFor.current === screen) { watch.disconnect(); apply(el); }
+    });
+    watch.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-screen-heading'] });
+    return () => watch.disconnect();
+  }, [screen, route.view]);
   useEffect(() => { void controller.start(); }, [controller]);
-  const go = (next: View, tab: AdminTab = 'users') => {
+  // A launch link pasted into this open tab arrives as an address change, not a page load.
+  useEffect(() => router.subscribe(() => controller.takeLaunch()), [router, controller]);
+  const navigate = useCallback((next: Route, options?: { replace?: boolean }) => {
     dismissReportLanding();
     setPasswordSet(false);
-    setView(next);
-    if (next === 'admin') setAdminTab(tab);
-  };
+    router.navigate(next, options);
+  }, [router]);
 
   const signedIn = session.status === 'authenticated' ? session : null;
   // A session that must change its password sees only that screen and logout: nothing else is
@@ -43,49 +84,54 @@ export function App({ api, controller, idempotency, link }: Props) {
   const forced = signedIn?.mustChangePassword === true;
   // The admin area exists only for admins; a stale choice falls back to projects.
   const shown: View = forced ? 'account' : view === 'admin' && !signedIn?.isAdmin ? 'projects' : (view === 'account') && !signedIn ? 'projects' : view;
-  const cancelLanding = shown === 'projects' && signedIn && link?.run ? dismissReportLanding : undefined;
+  const cancelLanding = shown === 'projects' && signedIn && pendingReport.current ? dismissReportLanding : undefined;
   // The project screen names its project and run in the title itself.
   useEffect(() => {
     if (shown === 'projects' && signedIn) return;
-    document.title = !signedIn && shown !== 'doctor' ? t.pageTitle(t.session.anonymous.title)
-      : shown === 'doctor' ? t.pageTitle(t.nav.doctor)
+    document.title = !signedIn && shown !== 'doctor' && shown !== 'tools' ? t.pageTitle(t.session.anonymous.title)
+      : shown === 'doctor' || shown === 'tools' ? t.pageTitle(t.nav.doctor)
       : shown === 'admin' ? t.pageTitle(t.accounts.nav.admin)
       : shown === 'account' ? t.pageTitle(t.accounts.password.title)
       : t.appName;
   }, [shown, signedIn]);
+  const projectRoute = route.view === 'project' ? { projectId: route.projectId, tab: route.tab, runId: null, baseline: null }
+    : route.view === 'run' ? { projectId: route.projectId, tab: 'run' as const, runId: route.runId, baseline: route.baseline }
+    : { projectId: null, tab: 'run' as const, runId: null, baseline: null };
 
   return <>
-    <a className="skip" href="#main" onClick={dismissReportLanding}>{t.skipToMain}</a>
+    <a className="skip" href="#main" onClick={e => { e.preventDefault(); dismissReportLanding(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
     <main onClickCapture={cancelLanding} onKeyDownCapture={cancelLanding} onWheelCapture={cancelLanding} onTouchMoveCapture={cancelLanding}>
       <header>
         <span className="brand">{t.appName}<span>{t.eyebrow}</span></span>
         {!forced && <nav aria-label={t.nav.label}>
-          <NavButton current={shown} view="projects" onSelect={go}>{t.nav.projects}</NavButton>
-          <NavButton current={shown} view="doctor" onSelect={go}>{t.nav.doctor}</NavButton>
-          {signedIn?.isAdmin && <NavButton current={shown} view="admin" onSelect={go}>{t.accounts.nav.admin}</NavButton>}
+          <NavButton current={shown} view="projects" onSelect={() => navigate({ view: 'projects' })}>{t.nav.projects}</NavButton>
+          <NavButton current={shown === 'doctor' ? 'tools' : shown} view="tools" onSelect={() => navigate({ view: 'tools' })}>{t.nav.doctor}</NavButton>
+          {signedIn?.isAdmin && <NavButton current={shown} view="admin" onSelect={() => navigate({ view: 'admin', tab: 'users' })}>{t.accounts.nav.admin}</NavButton>}
         </nav>}
         <div className="session">
-          {signedIn && <AccountMenu session={signedIn} forced={forced} current={shown} onAccount={() => go('account')} onLogout={() => void controller.logout()} />}
+          {signedIn && <AccountMenu session={signedIn} forced={forced} current={shown} onAccount={() => navigate({ view: 'account' })} onLogout={() => void controller.logout()} />}
         </div>
       </header>
       {signedIn?.logoutFailed && <p role="alert" className="error">{t.session.logoutFailed}</p>}
       {passwordSet && !forced && shown === 'projects' && <p role="status">{t.accounts.password.done}</p>}
       <div id="main" tabIndex={-1}>
-        {shown === 'doctor' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => go('admin', 'runtimes') : undefined} onOpenCode={signedIn.isAdmin ? () => go('admin', 'opencode') : undefined} /> : <DoctorView />)
+        {shown === 'doctor' ? <DoctorView />
+          : shown === 'tools' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'runtimes' }) : undefined} onOpenCode={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'opencode' }) : undefined} /> : <DoctorView />)
           : !signedIn ? <ConnectionPanel session={session} controller={controller} />
           : shown === 'account' ? <>
-            <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { setPasswordSet(true); setView('projects'); } }} />
-            {!forced && <p><button type="button" onClick={() => go('projects')}>{t.accounts.password.back}</button></p>}
+            <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
+            {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
           </>
-          : shown === 'admin' ? <AdminView key={adminTab} api={api} controller={controller} me={signedIn.userId} initialTab={adminTab} />
-          : <ProjectsView api={api} userId={signedIn.userId} idempotency={idempotency} link={link} claimReportLanding={claimReportLanding} />}
+          : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
+          : <ProjectsView api={api} userId={signedIn.userId} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
       </div>
     </main>
   </>;
 }
 
-function NavButton({ current, view, onSelect, children }: { current: View; view: View; onSelect: (v: View) => void; children: string }) {
-  return <button type="button" aria-current={current === view ? 'page' : undefined} onClick={() => onSelect(view)}>{children}</button>;
+// Menu entries change the address (router.ts); the address bar is what a user shares.
+function NavButton({ current, view, onSelect, children }: { current: View; view: View; onSelect: () => void; children: string }) {
+  return <button type="button" aria-current={current === view ? 'page' : undefined} onClick={onSelect}>{children}</button>;
 }
 
 function AccountMenu({ session, forced, current, onAccount, onLogout }: { session: Authenticated; forced: boolean; current: View; onAccount: () => void; onLogout: () => void }) {

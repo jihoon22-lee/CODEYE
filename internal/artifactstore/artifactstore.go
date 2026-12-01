@@ -159,3 +159,13 @@ func (s *Store) Open(key string) (*os.File, error) {
 	}
 	return os.Open(filepath.Join(s.dir, filepath.FromSlash(key)))
 }
+
+// Remove deletes the stored content of sha. A missing file is not an error
+// (it reports os.ErrNotExist, which callers may treat as already gone).
+// Callers check first that no database row still references the content.
+func (s *Store) Remove(sha string) error {
+	if !shaPattern.MatchString(sha) {
+		return ErrIntegrity
+	}
+	return os.Remove(filepath.Join(s.dir, filepath.FromSlash(Key(sha))))
+}

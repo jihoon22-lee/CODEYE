@@ -94,12 +94,16 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "projects", "projects.list", true, false, (*Server).listProjects),
 		r("POST", "projects", "projects.create", true, true, (*Server).createProject).audits(postgres.AuditProjectRegistered),
 		r("GET", "projects/{id}", "projects.get", true, false, (*Server).getProject),
+		r("PATCH", "projects/{id}", "projects.update", true, true, (*Server).renameProject).audits(postgres.AuditProjectRenamed),
+		r("DELETE", "projects/{id}", "projects.delete", true, false, (*Server).deleteProject).audits(postgres.AuditProjectDeleted),
+		r("PUT", "projects/{id}/archived", "projects.archive", true, true, (*Server).archiveProject).audits(postgres.AuditProjectArchived, postgres.AuditProjectUnarchived),
 		r("PUT", "projects/{id}/analysis", "projects.analysis.put", true, true, (*Server).putProjectAnalysis).audits(postgres.AuditProjectRevised),
 		r("GET", "projects/{id}/members", "members.list", true, false, (*Server).listMembers),
 		r("POST", "projects/{id}/members", "members.add", true, true, (*Server).addMember).audits(postgres.AuditMemberSet),
 		r("PUT", "projects/{id}/members/{id}", "members.put", true, true, (*Server).putMember).audits(postgres.AuditMemberSet),
 		r("DELETE", "projects/{id}/members/{id}", "members.delete", true, false, (*Server).deleteMember).audits(postgres.AuditMemberRemoved),
 		r("GET", "projects/{id}/audit", "projects.audit", true, false, (*Server).projectAudit),
+		r("GET", "projects/{id}/runs", "runs.list", true, false, (*Server).listProjectRuns),
 		r("POST", "projects/{id}/runs", "runs.create", true, true, (*Server).createRun).audits(postgres.AuditRunRequested),
 		r("GET", "projects/{id}/schedules", "schedules.list", true, false, (*Server).listSchedules),
 		r("POST", "projects/{id}/schedules", "schedules.create", true, true, (*Server).createSchedule).audits(postgres.AuditScheduleCreated),
@@ -308,6 +312,12 @@ func (s *Server) storeError(q *request, err error) {
 		writeError(q.w, q.r, http.StatusForbidden, "FORBIDDEN", "insufficient role", false)
 	case errors.Is(err, domain.ErrStaleAttempt):
 		writeError(q.w, q.r, http.StatusConflict, "STALE_ATTEMPT", "the attempt lease is not held by this worker and epoch", false)
+	case errors.Is(err, postgres.ErrProjectArchived):
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_ARCHIVED", "the project is archived and takes no new run or schedule; unarchive it first", false)
+	case errors.Is(err, postgres.ErrProjectBusy):
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_HAS_ACTIVE_RUNS", "the project has a run that has not finished; cancel it or wait until it ends", false)
+	case errors.Is(err, postgres.ErrProjectTooLarge):
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_TOO_LARGE_TO_DELETE", "the project is too large to delete in one request; nothing was deleted", false)
 	case errors.Is(err, domain.ErrConflict):
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the request conflicts with the current state", false)
 	case errors.Is(err, domain.ErrUnsupported):

@@ -70,7 +70,14 @@ type Store interface {
 	ProviderForHost(ctx context.Context, host string) (postgres.Provider, error)
 	RegisterProject(ctx context.Context, actor string, in postgres.ProjectRegistration) (postgres.Project, error)
 	ListProjects(ctx context.Context, actor, cursor string, limit int) (postgres.ProjectPage, error)
+	ListProjectsFiltered(ctx context.Context, actor string, f postgres.ProjectFilter, cursor string, limit int) (postgres.ProjectPage, error)
 	GetProjectSummary(ctx context.Context, actor, id string) (postgres.ProjectSummary, error)
+	// Project rename, archive and delete; the run list of a project.
+	RenameProject(ctx context.Context, actor, id, name string) error
+	SetProjectArchived(ctx context.Context, actor, id string, archived bool) (bool, error)
+	DeleteProject(ctx context.Context, actor, id string) (postgres.ProjectDeletion, error)
+	ContentPresent(ctx context.Context, sha string) (bool, error)
+	ListProjectRuns(ctx context.Context, actor, project, cursor string, limit int) (postgres.RunHistoryPage, error)
 	Enqueue(ctx context.Context, actor, project, key string, body json.RawMessage) (postgres.Run, error)
 	EnqueuePullRequest(ctx context.Context, actor, project, key string, body json.RawMessage, pin domain.PullRequest) (postgres.Run, error)
 	StoreWebhookDelivery(ctx context.Context, d postgres.WebhookDelivery) error

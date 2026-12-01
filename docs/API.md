@@ -96,7 +96,7 @@
 | 403 | `FORBIDDEN`(구성원이지만 역할 부족, 관리자 아님), `HOST_REJECTED`, `ORIGIN_REJECTED`, `CSRF_REJECTED`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_INCORRECT` |
 | 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. |
 | 405 | `METHOD_NOT_ALLOWED` |
-| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing) |
+| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(끝나지 않은 run이 있는 프로젝트의 삭제), `PROJECT_TOO_LARGE_TO_DELETE`(한 요청 안에 끝나지 않는 삭제, 아무것도 지우지 않음) |
 | 411 | `LENGTH_REQUIRED`(노드 산출물 업로드) |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
@@ -123,7 +123,8 @@
 
 ## 목록과 pagination
 
-- `GET /projects`: `?cursor&limit`(1..100, 기본 20), 최신순 keyset. 응답은 `{items, next_cursor}`이고 마지막 페이지의 `next_cursor`는 null이다. 형식이 틀린 cursor는 400이다.
+- `GET /projects`: `?cursor&limit`(1..100, 기본 20), 최신순 keyset. 응답은 `{items, next_cursor}`이고 마지막 페이지의 `next_cursor`는 null이다. 형식이 틀린 cursor는 400이다. `name`(이름 일부, 대소문자 무시, 200자까지)과 `archived`(`false` 기본, `true`면 보관한 프로젝트만)로 거른다([프로젝트 관리](#프로젝트-관리)).
+- `GET /projects/{id}/runs`: `?cursor&limit`(1..100, 기본 20), 요청 시각과 ID의 최신순 keyset. cursor는 앞 페이지의 `next_cursor`를 그대로 보낸다. 형식이 틀린 cursor와 모르는 query 인자는 400이다.
 - `GET /projects/{id}/finding-reviews`: `?cursor&limit`(1..200, 기본 50). cursor는 fp2 fingerprint이며 `fingerprint`와 함께 쓸 수 없다.
 - `GET /admin/users`: `?cursor&limit`(1..200, 기본 50), 생성순 keyset. cursor는 앞 페이지의 `next_cursor`(사용자 ID)다.
 - `GET /audit`, `GET /projects/{id}/audit`: `?since&until&actor&action&cursor&limit`(`/audit`은 `project`도). 최신순(id 내림차순) keyset이고 cursor는 앞 페이지의 `next_cursor`(행 id 문자열)다. `since`는 포함, `until`은 제외하는 RFC 3339 시각이다. 모르는 action·형식 오류는 400이다.
@@ -141,7 +142,10 @@
 | `POST /session/password` | 세션+CSRF(변경 대기 세션 포함) | [비밀번호 변경](#비밀번호-변경) |
 | `GET /source-roots` | 세션 | 이 사용자에게 허가된 root의 `{id, label}`만. 서버 경로는 보이지 않는다. |
 | `GET /providers` | 세션 | `{id, kind(github·ghes), host}` |
-| `POST /projects`, `GET /projects`, `GET /projects/{id}` | 세션(+CSRF) | 등록 201+`Location`(`open_existing`이고 같은 폴더·저장소면 200과 그 프로젝트), 허가된 목록·상세. 항목마다 호출자의 `role`(`owner`·`manager`·`runner`·`viewer`), `can_run`, `can_manage`, `analysis` |
+| `POST /projects`, `GET /projects`, `GET /projects/{id}` | 세션(+CSRF) | 등록 201+`Location`(`open_existing`이고 같은 폴더·저장소면 200과 그 프로젝트), 허가된 목록·상세. 항목마다 호출자의 `role`(`owner`·`manager`·`runner`·`viewer`), `can_run`, `can_manage`, `can_delete`, `archived_at`, `analysis` |
+| `PATCH /projects/{id}`, `PUT /projects/{id}/archived` | 소유자·manager(+CSRF) | 이름 바꾸기, 보관과 보관 풀기. 200과 프로젝트([프로젝트 관리](#프로젝트-관리)) |
+| `DELETE /projects/{id}` | 소유자(+CSRF) | 영구 삭제. 200 `ProjectDeletion`([프로젝트 관리](#프로젝트-관리)) |
+| `GET /projects/{id}/runs` | 구성원 | 실행 기록, 최신순([프로젝트 관리](#프로젝트-관리)) |
 | `PUT /projects/{id}/analysis` | 소유자·manager(+CSRF) | 분석 선택을 바꾼 새 설정 revision. 200과 프로젝트([프로젝트 등록](#프로젝트-등록)) |
 | `GET /setup` | 세션 | 이 사용자에게 맞춘 첫 화면 정보([설치 정보](#설치-정보)) |
 | `GET /projects/{id}/members`, `PUT/DELETE /projects/{id}/members/{uid}` | 소유자·manager | [구성원](#구성원) |
@@ -173,6 +177,24 @@
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
 - 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. `capability_gaps`는 `source_access_unverified`(항상), `execution_unavailable`(철회되지 않은 등록 노드가 없음), `report_unavailable`(게시된 보고서가 없음)이다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다.
 
+## 프로젝트 관리
+
+이름 바꾸기, 보관, 삭제와 실행 기록이다. 형식은 OpenAPI `Project`·`RunListItem`·`ProjectDeletion`이고 예시는 [`examples/project-lifecycle.json`](../examples/project-lifecycle.json)이다. 보관과 삭제를 나눈 이유는 [결정 기록](DECISIONS.md)의 A83에 있다.
+
+| 경로 | 권한 | 본문 | 결과 |
+|---|---|---|---|
+| `GET /projects/{id}/runs` | 구성원 | — | `{items, next_cursor}`. 실행 기록, 최신순 |
+| `PATCH /projects/{id}` | 소유자·manager | `{name}` | 200과 프로젝트. 같은 이름이면 바꾸지 않는다 |
+| `PUT /projects/{id}/archived` | 소유자·manager | `{archived: true\|false}` | 200과 프로젝트. 이미 그 상태면 바꾸지 않는다 |
+| `DELETE /projects/{id}` | 소유자 | — | 200 `{id, name, runs, artifact_files_removed, artifact_files_left}` |
+
+- 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
+- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다. 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
+- **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다. 보관한 프로젝트는 기본 목록(`archived=false`)에서 빠지고 `?archived=true`에 나온다. 새 run(직접 요청, 다시 시도, pull request run, GitHub 웹훅)은 409 `PROJECT_ARCHIVED`이고, 웹훅 배달은 재시도하지 않는 `project_archived`로 기록된다. 예약 occurrence는 run을 만들지 않고 `skipped`(`project_archived`)로 남는다. 예약을 새로 만들거나 꺼진 예약을 켜는 요청도 409 `PROJECT_ARCHIVED`다(끄기·삭제·다른 변경은 받는다). 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다. 같은 `Idempotency-Key`로 보관 전에 만든 run을 다시 물으면 그 run을 준다. 보관 전에 받은 run은 취소하지 않고 끝까지 진행한다. 실행·보고서·비교·구성원·감사 기록 읽기와 사람 판정은 그대로다. 감사는 `project.archived`, `project.unarchived`다.
+- **이름 바꾸기**: 감사 `project.renamed`(detail `name`, `previous_name`). 설정 revision은 바뀌지 않는다.
+- **삭제**: 영구적이고 되돌릴 수 없다. 끝나지 않은 run(`queued`부터 `cancelling`, `recovery_required` 포함)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이며 아무것도 지우지 않는다. 한 트랜잭션에서 프로젝트의 모든 행(설정 revision, 구성원, run, attempt, task, 이벤트, 스냅샷 기록, 산출물 기록, 보고서, 판정, 예약, pull request 댓글 기록, 웹훅 배달 기록, 노드 명령·예약 기록)을 표마다 정해진 수씩 나눠 지운다. 요청 제한시간 안에 끝나지 않으면 rollback하고 409 `PROJECT_TOO_LARGE_TO_DELETE`(다시 요청해도 같으므로 `retryable=false`)이며 아무것도 지우지 않는다. 그런 프로젝트는 보관해 목록에서 치운다. 커밋 뒤 다른 프로젝트가 참조하지 않는 산출물 파일을 controller 저장소에서 지우고, 프로젝트의 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다. 파일 정리는 요청과 떨어진 자체 제한시간(2분)으로 돌아 브라우저를 닫아도 멈추지 않는다. 지우지 못한 파일은 `artifact_files_left`로 세고, 파일마다 SHA-256과 저장 위치를 서비스 로그에 남긴다(행이 없어 다른 방법으로는 찾을 수 없다, [운영](OPERATIONS.md#보존-정리)). 서비스 감사 기록에는 `project.deleted`(누가, 언제, detail `name`, `runs`)가 남고 그 프로젝트의 이전 감사 행도 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 공간은 기존 보존 기간 정리(`codeye cleanup`)가 회수한다([운영](OPERATIONS.md)). 분석한 원본 폴더와 저장소는 건드리지 않는다.
+- 삭제 뒤 그 프로젝트와 run의 모든 경로는 404다.
+
 ## 실행 요청과 취소
 
 요청 본문은 다음 형태다.
@@ -198,7 +220,7 @@
 
 - `retry: "same_run"`: `failed`·`cancelled` run의 스냅샷을 철회되지 않고 heartbeat가 신선한 노드가 갖고 있고, 모든 attempt의 정리가 확인됐고, 그 뒤 프로젝트 설정이 바뀌지 않았으면 그 run 자체를 같은 스냅샷으로 다시 큐에 넣는다. 응답의 `id`는 같은 run이다.
 - `retry: "new_run"`: 그 밖에는 저장된 같은 요청으로 새 run을 만든다. 소스를 다시 확보한다(소스 확보 실패, 도구를 설치하거나 분석 선택을 바꾼 뒤의 부분 완료). 같은 run version에 대한 반복 요청은 같은 새 run을 준다. 응답과 `Location`은 새 run이다.
-- 아직 끝나지 않았거나 `recovery_required`인 run은 409 `RUN_NOT_FINISHED`, viewer는 403이다. 어느 경우든 성공하면 `run.requested` 감사(`trigger: "retry"`)를 남긴다. 클라이언트는 응답의 run을 따라간다. `recovery_required`는 [정리 확인](#정리-확인)을 쓴다.
+- 아직 끝나지 않았거나 `recovery_required`인 run은 409 `RUN_NOT_FINISHED`, 보관한 프로젝트는 409 `PROJECT_ARCHIVED`, viewer는 403이다. 어느 경우든 성공하면 `run.requested` 감사(`trigger: "retry"`)를 남긴다. 클라이언트는 응답의 run을 따라간다. `recovery_required`는 [정리 확인](#정리-확인)을 쓴다.
 
 ### 정리 확인
 

@@ -6,7 +6,9 @@ import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 import { retryable } from './useRunPolling';
 
-// Project schedules: members see them, managers (can_manage) create and delete.
+// Project schedules: members see them, managers (can_manage) create and delete. In an archived
+// project the schedules stand still (the server takes no new or re-enabled one): they are shown
+// as stopped by the archive and no form is offered.
 // Every value shown comes from the schedule API; the next time is the server's.
 
 const label = (labels: Record<string, string>, raw: string) => (Object.hasOwn(labels, raw) ? labels[raw]! : t.schedules.unknown(shorten(raw, 40)));
@@ -15,7 +17,7 @@ function browserZone(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 }
 
-export function SchedulePanel({ api, projectId }: { api: Api; projectId: string }) {
+export function SchedulePanel({ api, projectId, archived = false }: { api: Api; projectId: string; archived?: boolean }) {
   const [list, setList] = useState<ScheduleList | null>(null);
   const [error, setError] = useState<ErrorText | null>(null);
   const [loads, setLoads] = useState(0);
@@ -38,13 +40,14 @@ export function SchedulePanel({ api, projectId }: { api: Api; projectId: string 
     {list === null && !error && <p>{s.loading}</p>}
     {list && (list.items.length === 0
       ? <p>{s.empty}</p>
-      : <ul className="plain schedules">{list.items.map(item => <ScheduleItem key={item.id} api={api} projectId={projectId} item={item} canManage={list.can_manage} onChanged={reload} />)}</ul>)}
+      : <ul className="plain schedules">{list.items.map(item => <ScheduleItem key={item.id} api={api} projectId={projectId} item={item} canManage={list.can_manage} archived={archived} onChanged={reload} />)}</ul>)}
     {list && !list.can_manage && <p className="small">{s.viewerNote}</p>}
-    {list?.can_manage && <ScheduleForm api={api} projectId={projectId} onCreated={reload} />}
+    {archived && <p className="small">{s.archivedNote}</p>}
+    {list?.can_manage && !archived && <ScheduleForm api={api} projectId={projectId} onCreated={reload} />}
   </section>;
 }
 
-function ScheduleItem({ api, projectId, item, canManage, onChanged }: { api: Api; projectId: string; item: Schedule; canManage: boolean; onChanged: () => void }) {
+function ScheduleItem({ api, projectId, item, canManage, archived, onChanged }: { api: Api; projectId: string; item: Schedule; canManage: boolean; archived: boolean; onChanged: () => void }) {
   const [step, setStep] = useState<'idle' | 'confirm' | 'sending'>('idle');
   const [error, setError] = useState<ErrorText | null>(null);
   const s = t.schedules;
@@ -63,9 +66,9 @@ function ScheduleItem({ api, projectId, item, canManage, onChanged }: { api: Api
     }
   }
   return <li>
-    <p><code>{item.cron}</code> · {item.timezone} · {item.enabled ? s.enabled : s.disabled}</p>
+    <p><code>{item.cron}</code> · {item.timezone} · {archived && item.enabled ? s.pausedByArchive : item.enabled ? s.enabled : s.disabled}</p>
     <p className="small">{label(s.overlapLabels, item.overlap)} · {label(s.misfireLabels, item.misfire)}</p>
-    <p className="small">{item.next_run_at ? s.next(formatInstant(item.next_run_at)) : s.nextNone}</p>
+    <p className="small">{archived ? s.archivedNoNext : item.next_run_at ? s.next(formatInstant(item.next_run_at)) : s.nextNone}</p>
     {last && <p className="small">
       {s.last(formatInstant(last.scheduled_for), label(s.states, last.state))}
       {last.reason && <> ({label(s.reasons, last.reason)})</>}

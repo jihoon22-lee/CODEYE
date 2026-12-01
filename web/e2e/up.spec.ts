@@ -11,7 +11,8 @@ test('the codeye up link signs in and opens the project run with its report', as
   await page.goto(readFileSync(file!, 'utf8').trim());
   await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
   expect(page.url()).not.toContain('launch=');
-  expect(new URL(page.url()).hash).toContain('project=');
+  // The run keeps its own address once the token is gone: a reload or a copied link opens it again.
+  expect(new URL(page.url()).hash).toMatch(/^#\/projects\/[0-9a-f-]+\/runs\/[0-9a-f-]+$/);
   await expect(page.getByRole('heading', { level: 2, name: project, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '현재 실행', exact: true })).toBeVisible();
   // The published report opens by itself.

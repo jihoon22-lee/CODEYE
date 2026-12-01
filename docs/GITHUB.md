@@ -83,7 +83,7 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
 
 `pull_requests`는 열기·다시 열기·새 커밋·검토 준비 이벤트를 처리한다. `mentions`는 PR의 새 댓글에서 한 줄로 입력한 `@플랫폼-GitHub-로그인`을 처리한다. 인용·코드·봇·플랫폼 계정 자신의 댓글을 건너뛰고 작성자의 `write`·`admin` 권한을 확인한다. 이를 위해 플랫폼 계정은 PR 읽기와 [저장소 권한 조회](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user)가 가능해야 한다. CODEYE에서 실행을 요청한 계정으로 `actor_user_id`를 기록하고 대기열에 넣기 직전에 그 권한을 다시 확인한다. 자동 분석은 닫힌 PR·draft·포크 PR·다른 SHA로 바뀐 이벤트를 건너뛴다.
 
-서명과 저장소를 확인해 전달을 기록하면 202를 반환한다. 같은 배달 ID의 같은 내용은 202, 다른 내용은 409다. 전달을 처리할 때 같은 PR head나 댓글로 중복 실행을 만들지 않으며 연결·rate limit 오류는 최대 5회 시도한다. 처리 상태는 `github_webhook_deliveries`에서 확인한다. 설정 파일을 제거하면 새 전달을 받지 않고 아직 처리하지 않은 전달도 건너뛴다. [웹훅 API](API.md#github-저장소-웹훅)
+서명과 저장소를 확인해 전달을 기록하면 202를 반환한다. 같은 배달 ID의 같은 내용은 202, 다른 내용은 409다. 전달을 처리할 때 같은 PR head나 댓글로 중복 실행을 만들지 않으며 연결·rate limit 오류는 최대 5회 시도한다. 처리 상태는 `github_webhook_deliveries`에서 확인한다. 설정 파일을 제거하면 새 전달을 받지 않고 아직 처리하지 않은 전달도 건너뛴다. 보관한 프로젝트로 온 전달은 실행을 만들지 않고 재시도하지 않는 `project_archived`로 남는다. 프로젝트를 삭제하면 이 설정 파일과 전달 기록도 함께 지워진다. GitHub 저장소의 웹훅 설정은 저장소 관리자가 지운다. [웹훅 API](API.md#github-저장소-웹훅)
 
 ## 범위
 

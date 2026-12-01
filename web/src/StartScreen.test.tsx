@@ -160,7 +160,7 @@ describe('the start screen', () => {
     type(t.quick.field, '/home/me/app');
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
-    expect(app.calls.some(c => c.url === '/api/v1/projects/p-folder/runs')).toBe(false);
+    expect(app.calls.some(c => c.method === 'POST' && c.url === '/api/v1/projects/p-folder/runs')).toBe(false);
     expect(screen.getByText(t.runs.statusLabels.running!)).toBeTruthy();
   });
 

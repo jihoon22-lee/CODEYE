@@ -49,6 +49,10 @@ const (
 	AuditProjectRevised        = "project.revised"
 	AuditMemberSet             = "project.member_set"
 	AuditMemberRemoved         = "project.member_removed"
+	AuditProjectRenamed        = "project.renamed"
+	AuditProjectArchived       = "project.archived"
+	AuditProjectUnarchived     = "project.unarchived"
+	AuditProjectDeleted        = "project.deleted"
 	AuditRunRequested          = "run.requested"
 	AuditRunCancelRequested    = "run.cancel_requested"
 	AuditRecoveryConfirmed     = "run.recovery_confirmed"
@@ -87,6 +91,7 @@ var auditDetailKeys = map[string]bool{
 	"link_issued_by": true, "link_purpose": true, "pull_request": true,
 	"artifacts_removed": true, "bytes_removed": true, "older_than_days": true,
 	"everyone": true, "others_model_review": true, "others_build_scripts": true, "login": true,
+	"previous_name": true, "runs": true,
 }
 
 const maxAuditString = 200
@@ -309,7 +314,8 @@ var auditActions = map[string]bool{
 	AuditEnrollTokenCreated: true, AuditEnrollTokenRevoked: true, AuditNodeEnrolled: true, AuditNodeRevoked: true,
 	AuditPoolPolicySet: true, AuditSchedulerLimitsSet: true, AuditArtifactQuotaSet: true, AuditStaleRejected: true,
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
-	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true,
+	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
+	AuditProjectUnarchived: true, AuditProjectDeleted: true,
 }
 
 // AuditActions lists the closed action vocabulary.

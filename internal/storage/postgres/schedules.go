@@ -38,6 +38,7 @@ const (
 	ReasonActorForbidden   = "actor_forbidden"   // the schedule's actor may no longer run the project
 	ReasonActorDisabled    = "actor_disabled"    // the schedule's actor is disabled
 	ReasonProjectDeleted   = "project_deleted"   // the project was deleted
+	ReasonProjectArchived  = "project_archived"  // the project is archived
 	ReasonScheduleDisabled = "schedule_disabled" // a pending occurrence when the schedule was disabled
 	ReasonScheduleDeleted  = "schedule_deleted"  // a pending occurrence when the schedule was deleted
 )
@@ -197,6 +198,11 @@ func (s *Store) CreateSchedule(ctx context.Context, actor, project, key string, 
 			return readSchedule(ctx, tx, project, existing)
 		}
 		if err != pgx.ErrNoRows {
+			return Schedule{}, err
+		}
+		// An archived project takes no new schedule (a repeated request still
+		// answers the schedule it made before archiving).
+		if err := requireUnarchived(ctx, tx, project); err != nil {
 			return Schedule{}, err
 		}
 		var live int
@@ -364,6 +370,13 @@ func (s *Store) UpdateSchedule(ctx context.Context, actor, project, id string, e
 		}
 		if err := n.validate(now); err != nil {
 			return Schedule{}, err
+		}
+		// An archived project switches no schedule on; switching one off and
+		// other edits stay possible.
+		if n.Enabled && !before.Enabled {
+			if err := requireUnarchived(ctx, tx, project); err != nil {
+				return Schedule{}, err
+			}
 		}
 		restart := n.Cron != before.Cron || n.Timezone != before.Timezone || (n.Enabled && !before.Enabled)
 		if !n.Enabled && before.Enabled {

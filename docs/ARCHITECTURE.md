@@ -604,6 +604,7 @@ task key와 단계의 대응:
 | [0013](../migrations/sql/0013_retention_and_recovery.sql) | `artifacts.content_removed_at`(한 번만), `artifacts_content_present_idx`, 감사 action `run.recovery_confirmed`·`storage.retention_applied` | 보존 정리가 원시 산출물 내용을 지운 표시와 사람의 정리 확인. 기존 행은 바꾸지 않는다. |
 | [0015](../migrations/sql/0015_email_accounts.sql) | `users.email`(정규형·고유, 한 번 정하면 불변), 비밀번호 사용 계정의 식별자 제약 | 기존 사용자 행과 프로젝트 소유권을 유지하고 이메일 계정이 같은 비밀번호·세션·감사 구조를 쓴다. |
 | [0016](../migrations/sql/0016_github_webhooks.sql) | `github_webhook_deliveries` | 서명을 확인한 저장소 웹훅의 중복 방지, 후속 처리 lease·상태, 그 전달이 만든 run 참조. |
+| [0017](../migrations/sql/0017_project_lifecycle.sql) | `projects.archived_at`, `runs_project_created_idx`, 불변 표 trigger의 프로젝트 삭제 예외, `audit_events.project_id` 외래키 제거, 감사 action `project.renamed`·`project.archived`·`project.unarchived`·`project.deleted` | 프로젝트 보관(되돌릴 수 있음)과 영구 삭제, 실행 기록 keyset. 기존 행은 바꾸지 않는다(모두 보관하지 않은 상태로 읽힌다). [A83](DECISIONS.md) |
 
 migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_at)`다. 0006~0010은 기존 행을 바꾸지 않는다(0010은 새 열의 기본값만 채운다). 0011은 쓰지 않은 로그인 링크를 끝내고 로그인 제한 카운터를 버린다.
 
@@ -656,7 +657,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - snapshot 연결은 null → 확정 ID로 한 번만 허용한다. 같은 digest 재전송은 허용하고, 다른 입력으로 교체·해제하지 않는다. 바꾸려면 새 run을 만든다.
 - 상태 변경, 이벤트, 필요한 claim·enqueue는 한 트랜잭션이다. 이벤트 삽입이 실패하면 상태 변경도 rollback한다. artifact bytes 업로드는 DB 트랜잭션 밖이다.
 - lease epoch를 만족하지 않는 완료·근거·보고서 finalize 요청은 거부한다.
-- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다).
+- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다). 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다. 소속은 `project_id` 열이 없는 표에서 부모(run, attempt, 예약)로 확인한다(A83). 감사 행은 INSERT 때 `project_id`가 있는 프로젝트를 가리켜야 한다(삭제 기록 `project.deleted`만 예외).
 - 외래키는 `ON DELETE RESTRICT`다. CASCADE로 감사·보고서 근거가 지워지지 않게 한다. 삭제는 명시적 GC 작업으로 해야 하며, 현재 GC는 없다.
 - soft deletion 직후 새 요청을 막고, 진행 중 작업의 취소·정리 뒤 보존 정책에 따라 bytes를 지우는 절차는 설계 계약(미구현)이다. DB 기록 실패로 생긴 참조 없는 artifact 파일도 현재는 남는다.
 

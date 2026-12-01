@@ -494,6 +494,68 @@ def check_account_contracts() -> None:
           f"examples/accounts.json; {negatives} negative cases)")
 
 
+TERMINAL_RUN_STATUSES = ("completed", "partial", "failed", "cancelled")
+
+
+def check_project_lifecycle_contracts() -> None:
+    """Run history, archive and delete (docs/API.md#프로젝트-관리): the example
+    documents fit their OpenAPI schemas, the run list is newest first, its
+    times and report fields agree with each other, and the permission flags
+    follow the role (deletion is the owner's alone)."""
+    example = json_file(ROOT / "examples/project-lifecycle.json")
+    item_validator, project_validator, deletion_validator = (api_validator(n) for n in ("RunListItem", "Project", "ProjectDeletion"))
+
+    def instant(value: str):
+        from datetime import datetime
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    def check(doc: dict) -> None:
+        runs = doc["run_list"]
+        ensure(set(runs) == {"items", "next_cursor"}, "Run list page is {items, next_cursor}")
+        for item in runs["items"]:
+            item_validator.validate(item)
+            terminal = item["status"] in TERMINAL_RUN_STATUSES
+            ensure((item["finished_at"] is not None) == terminal, "finished_at is set exactly for a finished run: " + item["id"])
+            both = item["started_at"] is not None and item["finished_at"] is not None
+            ensure((item["duration_seconds"] is not None) == both, "duration only when start and finish are known: " + item["id"])
+            if both:
+                ensure(item["duration_seconds"] == int((instant(item["finished_at"]) - instant(item["started_at"])).total_seconds()),
+                       "duration is finished_at - started_at: " + item["id"])
+            ensure(item["has_report"] == (item["report_revision"] is not None), "has_report follows report_revision: " + item["id"])
+            ensure(item["has_report"] or item["quality_verdict"] is None, "a verdict comes only from a published report: " + item["id"])
+        keys = [(instant(i["created_at"]), i["id"]) for i in runs["items"]]
+        ensure(keys == sorted(keys, reverse=True), "Run list is newest first")
+        project = doc["archived_project"]
+        project_validator.validate(project)
+        ensure(project["can_manage"] == (project["role"] in ("owner", "manager")), "can_manage follows the role")
+        ensure(project.get("can_delete", False) == (project["role"] == "owner"), "Only the owner can delete")
+        ensure(project["archived_at"] is not None, "An archived project carries its archive time")
+        deletion = doc["deletion"]
+        deletion_validator.validate(deletion)
+        ensure(deletion["id"] == project["id"] and deletion["name"] == project["name"], "Deletion answers the deleted project")
+
+    check(example)
+    negatives = 0
+    for name, edit in (
+        ("run list oldest first", lambda d: d["run_list"]["items"].reverse()),
+        ("running run with a finish time", lambda d: d["run_list"]["items"][0].update(finished_at="2026-11-30T00:10:00Z")),
+        ("duration without a start", lambda d: d["run_list"]["items"][2].update(duration_seconds=5)),
+        ("duration that disagrees with the times", lambda d: d["run_list"]["items"][1].update(duration_seconds=1)),
+        ("verdict without a report", lambda d: d["run_list"]["items"][0].update(quality_verdict="no_actionable_findings")),
+        ("verdict outside the vocabulary", lambda d: d["run_list"]["items"][1].update(quality_verdict="passed")),
+        ("report flag without a revision", lambda d: d["run_list"]["items"][0].update(has_report=True)),
+        ("run row with a node path", lambda d: d["run_list"]["items"][0].update(workspace="/var/lib/codeye/data/ws-1")),
+        ("manager that can delete", lambda d: d["archived_project"].update(role="manager")),
+        ("deletion with a negative count", lambda d: d["deletion"].update(artifact_files_left=-1)),
+        ("deletion of another project", lambda d: d["deletion"].update(id="01969cc2-a4dc-7b69-bc31-0a784675c999")),
+    ):
+        bad = copy.deepcopy(example)
+        edit(bad)
+        expect_invalid(name, check, bad)
+        negatives += 1
+    print(f"PASS: project lifecycle contracts (examples/project-lifecycle.json; {negatives} negative cases)")
+
+
 def check_shared_service_contracts() -> None:
     """Shared platform source access and per-user analysis options."""
     example = json_file(ROOT / "examples/shared-service.json")

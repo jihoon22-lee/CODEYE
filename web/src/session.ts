@@ -38,8 +38,8 @@ const MIN_RECHECK_MS = 30_000;
 
 // A launch link carries a single-use secret in the URL fragment (#launch=...). It is read
 // once and removed from the address bar and history entry before any network call is
-// made; only a deep link (#project=...&run=..., deepLink.ts) is kept. The secret is never
-// stored, logged or rendered.
+// made; only a deep link (#project=...&run=..., deepLink.ts) is kept, as the route of that run
+// (#/projects/ID/runs/ID, router.ts). The secret is never stored, logged or rendered.
 export function takeLaunchToken(env: Env): string | null {
   const hash = env.location.hash;
   if (!hash.startsWith('#')) return null;
@@ -146,6 +146,18 @@ export function createSessionController(api: Api, env?: Env) {
     start(): Promise<void> {
       started ??= begin(takeLaunchToken(env ?? window));
       return started;
+    },
+    // A launch link that arrives while the app is open (pasted into this tab): the address
+    // changed without a page load. Same flow as start(): the token leaves the address bar and
+    // this history entry before the exchange, then the session is the link's. Any other
+    // address change does nothing.
+    takeLaunch(): void {
+      const hash = (env ?? window).location.hash;
+      if (!new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : '').has('launch')) return;
+      const token = takeLaunchToken(env ?? window);
+      if (token === null) return;
+      set({ status: 'checking' });
+      started = begin(token);
     },
     // Used by the "reconnect" button after the server was unreachable.
     retry(): Promise<void> {
