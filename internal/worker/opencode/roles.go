@@ -8,6 +8,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 )
 
 // RoleSetting is the operator's setting for the model calls of one review
@@ -27,7 +28,15 @@ type RoleSetting struct {
 	OutputTokens int `json:"output_tokens,omitempty"`
 	// TimeoutSeconds bounds one call of the role (1..1800).
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+	// Explore turns the read-only exploration of the role's calls on or off
+	// (docs/REVIEW.md#읽기-전용-탐색); nil keeps the model-wide switch. Only
+	// an exploring role (ExploreRole) may set it.
+	Explore *bool `json:"explore,omitempty"`
 }
+
+// ExploreRole reports a role whose calls may explore the snapshot: the
+// investigations (whole run and module slots) and verify.
+func ExploreRole(role string) bool { return role == "investigate" || role == "verify" }
 
 // SettingRole reports a role a setting may name: a model role of the review
 // instruction pack (not the live probe).
@@ -96,7 +105,54 @@ func ValidRoleSettings(effort string, roles map[string]RoleSetting) error {
 			return bad("output_tokens", "must be between %d and %d (OpenCode sends at most %d output tokens)", MinOutputTokens, MaxRoleOutputTokens, MaxRoleOutputTokens)
 		case r.TimeoutSeconds < 0 || time.Duration(r.TimeoutSeconds)*time.Second > MaxTimeout:
 			return bad("timeout_seconds", "must be 1..%d (0 = the model's)", int(MaxTimeout/time.Second))
+		case r.Explore != nil && !ExploreRole(role):
+			return bad("explore", "is only for the roles investigate and verify")
 		}
+	}
+	return nil
+}
+
+// ValidExploreBudget checks the exploration budget (agent.model.explore_budget).
+func ValidExploreBudget(b explore.Budget) error {
+	if field, rule := b.Validate(); field != "" {
+		return &SettingsError{Field: "explore_budget." + field, Rule: rule}
+	}
+	return nil
+}
+
+// Explores reports whether a call of role explores: the role's switch, else
+// the model-wide one, for an exploring role only.
+func (cfg Config) Explores(role string) bool {
+	if !ExploreRole(role) {
+		return false
+	}
+	if r, ok := cfg.Roles[role]; ok && r.Explore != nil {
+		return *r.Explore
+	}
+	return cfg.Explore
+}
+
+// exploring reports whether any role explores.
+func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.Explores("verify") }
+
+// exploreSettingsError is the settings error of an exploring role whose
+// calls cannot explore: through the evaluation relay (it carries no tool
+// round trips), or a provider kind whose tool calls were not verified
+// (executor.ToolCallVerified; a model that needs no key, a native
+// configuration). p is the call's provider when known.
+func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, known bool) error {
+	bad := func(rule string) error { return &SettingsError{Role: role, Field: "explore", Rule: rule} }
+	switch {
+	case cfg.RelayFile != "":
+		return bad("cannot run through the evaluation relay, which carries no tool round trips")
+	case cfg.ConfigFile != "":
+		return bad("needs an OpenAI or Anthropic credential: tool calls of a native OpenCode configuration were not verified")
+	case cfg.Provider() != "openai" && cfg.Provider() != "anthropic":
+		return bad(fmt.Sprintf("needs an OpenAI or Anthropic credential: tool calls of the provider %q were not verified", cfg.Provider()))
+	case cfg.CredentialFile == "":
+		return bad("needs an OpenAI or Anthropic credential")
+	case known && !executor.ToolCallVerified(p):
+		return bad("needs an OpenAI or Anthropic credential: tool calls of an OpenAI-compatible endpoint were not verified")
 	}
 	return nil
 }
@@ -117,6 +173,16 @@ func RoleModel(model, setting string) string {
 func (cfg Config) ValidSettings() error {
 	if err := ValidRoleSettings(cfg.Effort, cfg.Roles); err != nil {
 		return err
+	}
+	if err := ValidExploreBudget(cfg.ExploreBudget); err != nil {
+		return err
+	}
+	for _, role := range []string{"investigate", "verify"} {
+		if cfg.Explores(role) {
+			if err := cfg.exploreSettingsError(role, nil, false); err != nil {
+				return err
+			}
+		}
 	}
 	for role, r := range cfg.Roles {
 		if r.Model == "" {
