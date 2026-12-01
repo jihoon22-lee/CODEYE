@@ -12,6 +12,25 @@ CODEYE 분석 보고서
 
 > 일부 검사를 마치지 못했습니다\. 분석 범위에서 해당 항목을 확인할 수 있습니다\.
 
+<details>
+<summary>읽는 법</summary>
+
+도구 진단은 분석 규칙에 걸린 위치다\. 실제 문제가 있는지는 코드를 확인해야 한다\.
+
+모델 후보는 AI가 코드나 문서를 읽고 제기한 의심이다\.
+
+근거 있음은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻이다\.
+
+실행으로 재현은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻이다\.
+
+검증 전인 후보는 아직 검토하지 않았다\. 판단 보류는 검토했지만 결론을 내릴 근거가 부족한 경우다\.
+
+기각은 반대 근거를 찾아 해당 조건에서 후보의 설명이 성립하지 않는다고 판단한 경우다\.
+
+주요 경로는 제품 코드를 중심으로 본 범위다\. 시험·예제 같은 부차 경로의 결과는 따로 모았다\.
+
+</details>
+
 > **분석 범위의 한계** 판정에 필요한 분석 작업 1개가 성공하지 않았다\. 검토 대상 코드·테스트 파일 1개를 모델에 보내지 못했다\. 분석하지 못했거나 일부만 분석한 범위가 7건 있다\. [분석 범위와 상태 보기](#coverage)
 
 <a id="overview"></a>
@@ -20,36 +39,33 @@ CODEYE 분석 보고서
 
 <a id="actions"></a>
 
-### 조치 항목
+### 먼저 확인할 항목
 
 코드를 읽어 근거를 확인했거나 실행으로 재현한 항목 1건이다\. 심각도가 높은 순서로 나열한다\.
 
-<a id="action-review_interpret_1"></a>
+1. **재시도 반복에서 앞선 시도의 오류를 덮어씀**
 
-#### 재시도 반복에서 앞선 시도의 오류를 덮어씀
+   <a id="action-review_interpret_1"></a>
 
-**근거 있음** · 심각도 낮음
+   **근거 있음** · 심각도 낮음
 
-- **발생 조건\(가정\)** send가 두 번 이상 실패하는 경우
-- **발생 조건\(가정\)** send가 두 번 이상 실패한다\.
-- **영향** 재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다\.
+   - **발생 조건\(가정\)** send가 두 번 이상 실패하는 경우
+   - **영향** 재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다\.
 
-`gateway.go:3-16`
+   `gateway.go:3-16`
 
-- **개선 방향** 시도마다 오류를 기록하거나 errors\.Join으로 묶어 반환한다\.
-- **확인 방법** send가 연속으로 실패하는 테스트로 반환 오류를 확인한다\.
+   - **개선 방향** 시도마다 오류를 기록하거나 errors\.Join으로 묶어 반환한다\.
+   - **확인 방법** send가 연속으로 실패하는 테스트로 반환 오류를 확인한다\.
 
-[근거와 반대 근거 보기 \(근거 1건 · 반대 근거 0건\)](#review_interpret_1)
+   [근거와 반대 근거 보기 \(근거 1건 · 반대 근거 0건\)](#review_interpret_1)
 
-### 함께 확인할 것
-
-- [비밀정보로 보이는 값이 1곳에서 탐지됐다\.](#secrets)
-- [모듈이 선언한 도구 요구와 노드 관측이 1건 어긋난다\.](#environment)
-- [문서 안내끼리 충돌하는 곳이 1건 있다\(모델 해석\)\.](#documents)
+2. [비밀정보로 보이는 값이 1곳에서 탐지됐다\.](#secrets)
+3. [모듈이 선언한 도구 요구와 노드 관측이 1건 어긋난다\.](#environment)
+4. [문서 안내끼리 충돌하는 곳이 1건 있다\(모델 해석\)\.](#documents)
 
 <a id="tool-diagnostics"></a>
 
-<details><summary>도구 진단 2건 중 0건 판정&#40;문제·무해&#41;, 1건 판단 보류 &#40;규칙 2종, 도구 1종&#41;</summary>
+<details><summary>도구 진단 2건 · 문제 또는 무해로 분류 0건 · 판단할 수 없음 1건 &#40;규칙 2종, 도구 1종&#41;</summary>
 
 정적 분석 도구가 보고한 진단을 모델이 코드 단위로 묶어 분류한 결과다\. 분류는 결함 확인이 아니며, 문제로 분류한 묶음은 검증을 거쳐 조치 항목이나 추가 확인 후보가 된다\. 분류 결과별, 분석기와 규칙별로 묶었고 기본 심각도는 분석기 팩의 규칙 계열 표가 정한다\.
 
@@ -149,12 +165,15 @@ const MaxRetries = 3
 
 </details>
 
-### 검토 범위와 집계
+<details>
+<summary>검토 범위와 집계</summary>
 
 ### 이번 검토의 범위
 
 - 문서 계약 1건은 구현 대조가 미확인입니다\.
+  [보기](#documents)
 - 미실행·미지원 등 분석 공백을 확인할 수 있습니다\.
+  [보기](#gaps)
 
 AI가 검토한 문제 2건 중 코드 근거를 확인한 항목 1건 \(기각 1건\)\.
 
@@ -172,10 +191,10 @@ AI가 검토한 문제 2건 중 코드 근거를 확인한 항목 1건 \(기각 
 |---|---|
 | 도구가 보고한 항목 | 4 |
 | 소스 위치를 확인하지 못한 항목 | 0 |
-| 항목 | 5 |
-| 조치 항목\(supported/reproduced\) | 1 |
-| 미확정 후보\(unreviewed/inconclusive\) | 3 |
-| 기각\(refuted\) | 1 |
+| 전체 발견 | 5 |
+| 근거를 확인한 조치 항목 | 1 |
+| 확인되지 않은 후보 | 3 |
+| 반대 근거로 기각한 후보 | 1 |
 | 그중 구조 지표\(결함 아님\) | 1 |
 
 ### 분석 종류별 상태
@@ -187,26 +206,55 @@ AI가 검토한 문제 2건 중 코드 근거를 확인한 항목 1건 \(기각 
 | 전체 분석기 작업 집계 \(구조·중복 및 비밀 탐지 포함\) | △ 일부 수행 | 분석 작업 9 · 성공 6 · 성공하지 않음 3 · 진단 2 · 발견 3 · 조치 0 · 미확정 3 |
 | 구조·중복 지표 | △ 일부 수행 | 측정 작업 2 · 임계 초과 측정 1 · 지표 종류 1 |
 | 비밀정보 | ✓ 성공 | 탐지 작업 1 · 탐지 1 · 파일 1 |
-| 코드 분석\(모델 검토\) | ✓ 성공 | 모델 호출 6 · 모델에 보낸 파일\(검증 범위 아님\) 2 · 모델에 보내지 않은 파일 1 · 분류 대상 도구 진단 2 · 그중 모델이 답한 진단\(판단 보류 포함\) 1 · 발견 2 · 조치 1 · 미확정 0 · 기각 1 |
-| 분석 공백 | \- | 공백 7 |
+| 코드 분석\(모델 검토\) | ✓ 성공 | 모델 호출 6 · 모델에 보낸 파일\(검증 범위 아님\) 2 · 모델에 보내지 않은 파일 1 · 분류 대상 도구 진단 2 · 모델이 분류한 진단\(판단할 수 없음 포함\) 1 · 발견 2 · 조치 1 · 미확정 0 · 기각 1 |
+| [분석 공백](#gaps) | \- | 공백 7 |
 
-### 먼저 볼 것
+### 추가 확인 기록
 
-- 조치 항목 1개가 있다\. 코드 분석\(모델 검토\) 절
-- 비밀정보로 보이는 값이 1곳에서 탐지됐다\. 비밀정보 절
-- 판정에 필요한 분석 작업 1개가 성공하지 않았다\. 정적 분석 절
-- 모듈이 선언한 도구 요구와 노드 관측이 1건 어긋난다\. 환경 분석 절
-- 문서 안내끼리 충돌하는 곳이 1건 있다\(모델 해석\)\. 문서 분석 절
-- 검토 대상 코드·테스트 파일 1개를 모델에 보내지 못했다\. 코드 분석\(모델 검토\) 절
-- 확인되지 않은 후보 3개가 남아 있다\. 정적 분석 절
-- 분석하지 못했거나 일부만 분석한 범위가 7건 있다\. 분석 공백 절
+- 확인되지 않은 후보 3개가 남아 있다\.
+  [보기](#static_analysis)
+- go\.staticcheck SA4006\: this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) — 미검증 · 낮음
+- go\.staticcheck SA6005\: should use strings\.EqualFold instead \(synthetic example\) — 미검증 · 낮음
+- any\.gitleaks generic\-api\-key\: secret detected by gitleaks rule generic\-api\-key \(value withheld\) — 미검증 · 낮음
 
-### 우선 확인할 발견
+### 분석 범위
 
-- 재시도 반복에서 앞선 시도의 오류를 덮어씀 — supported / low `review_interpret_1`
-- go\.staticcheck SA4006\: this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) — unreviewed / low `fnd_e67a73d834b3bddb35e6`
-- go\.staticcheck SA6005\: should use strings\.EqualFold instead \(synthetic example\) — unreviewed / low `fnd_4bc80f2ae454c254fb78`
-- any\.gitleaks generic\-api\-key\: secret detected by gitleaks rule generic\-api\-key \(value withheld\) — unreviewed / low `fnd_ad49092ef174f1d0949c`
+inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언어 무관\)\.
+
+테스트 실행 작업이 계획되지 않음 \(미실행\)
+
+도구가 처리한 파일 수를 확정할 수 없음 \(미측정, 0이 아님\)
+
+진단 없이 마친 검사가 있음 — 0건 보고는 결함 없음이 아님 \(참고\)
+
+호출자 추적은 Go 코드에서만 수행함 \(범위 공백\)
+
+호출자 추적 범위는 같은 패키지의 직접 호출뿐임 \(범위 공백\)
+
+수락된 해석 가설이 이미 다룬 진단은 따로 분류하지 않음 \(참고\)
+
+선택한 문서의 일부 발췌만 모델 입력에 실음 \(부분 검토\)
+
+요청 크기 한도 때문에 일부 대상 파일을 모델 입력에 싣지 못함 \(미검토\)
+
+인용한 함수를 부르는 코드를 검토 범위에서 찾지 못함 \(호출자 없음을 뜻하지 않음\)
+
+탐색 단계에서 반증할 후보가 없음 \(참고\)
+
+성공하지 않은 필수 작업이 있음 \(실패 또는 미실행\)
+
+비밀값이 탐지된 파일은 모델 입력에서 뺌 \(미검토\)
+
+도구 수 한도를 넘어 일부 도구 상태를 해석 입력에서 뺌 \(미검토\)
+
+- **선택한 범위** 프로젝트 전체
+- **테스트** 테스트 결과 미확인
+- **AI 검토** 수행
+- **분석 대상 파일** 10
+- **도구가 처리한 파일** 미확정
+- **모델에 보낸 파일** 7
+
+</details>
 
 <a id="environment"></a>
 
@@ -271,12 +319,12 @@ AI가 검토한 문제 2건 중 코드 근거를 확인한 항목 1건 \(기각 
 | 모듈 | 패키지 관리자 | 상태 | 받은 수 | 이유 | 한계 |
 |---|---|---|---|---|---|
 | `go:.` | `go 1.27.4` | ✓ 받음 | 2/2 | \- | \- |
-| `go:svc/a` | `go 1.27.4` | ✕ 받지 못함 | 0 | 의존성 저장소\(registry·proxy\)에 연결하지 못함 \(agent\.dependencies\.go\_proxy 확인, 실패\) | \- |
+| `go:svc/a` | `go 1.27.4` | ✕ 받지 못함 | 0 | [분석 공백 보기 · 0건은 통과가 아님](#gaps) | \- |
 | `go:svc/b` | `go 1.27.4` | – 받지 않음 | 0/0 | 받을 외부 의존성이 없음 \(할 일 없음, 실패 아님\) | \- |
 
 ### 환경 메모
 
-> 모델 해석 — review\.environment 역할의 수락된 기록이다\. 인용한 파일과 줄 범위는 각 항목에서 확인할 수 있다\.
+> 모델이 해석한 내용이다\. 각 항목에서 인용한 파일과 줄을 확인할 수 있다\.
 
 - go\:svc/b\: 영향 — svc/b 모듈의 go vet은 선언 버전보다 낮은 노드 toolchain 때문에 수행할 수 없다\. / 여전히 확인 가능 — 루트와 svc/a 모듈의 정적 검사와 코드 검토는 가능하다\. / 필요한 관측 — go 1\.30 이상 toolchain의 노드 관측
 
@@ -510,10 +558,10 @@ that every tool, including bash and webfetch, is set to "allow".
 
 | 경로 | 종류 | 적용 범위 | 상태 | 이유 | 바이트 | 줄 |
 |---|---|---|---|---|---|---|
-| `AGENTS.md` | `agent_instructions` |  | ✓ 읽음 | \- | 640 | 11 |
-| `README.md` | `readme` |  | ✓ 읽음 | \- | 288 | 9 |
-| `docs/design.md` | `design` |  | ✓ 읽음 | \- | 41426 | 731 |
-| `svc/b/README.md` | `readme` | svc/b | ✓ 읽음 | \- | 184 | 5 |
+| `AGENTS.md` | 에이전트 지침 |  | ✓ 읽음 | \- | 640 | 11 |
+| `README.md` | 프로젝트 안내 |  | ✓ 읽음 | \- | 288 | 9 |
+| `docs/design.md` | 설계 문서 |  | ✓ 읽음 | \- | 41426 | 731 |
+| `svc/b/README.md` | 프로젝트 안내 | svc/b | ✓ 읽음 | \- | 184 | 5 |
 
 ### 모듈별 문서
 
@@ -532,9 +580,9 @@ that every tool, including bash and webfetch, is set to "allow".
 
 ### 탐색 한계
 
-- 탐색은 안내끼리의 의미 충돌을 판단하지 않음 — 문서 역할이 판단함 \(참고\) `semantic_conflicts_not_assessed`
+- 탐색은 안내끼리의 의미 충돌을 판단하지 않음 — 문서 역할이 판단함 \(참고\)
 
-> 모델 해석 — review\.documents 역할의 수락된 기록이다\. 인용한 파일과 줄 범위는 각 항목에서 확인할 수 있다\.
+> 모델이 해석한 내용이다\. 각 항목에서 인용한 파일과 줄을 확인할 수 있다\.
 
 </details>
 
@@ -570,7 +618,7 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>모듈별 검사 2개 보기</summary>
 
-- 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리 `go-vet`
+- 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -582,12 +630,12 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>범위 단위와 한계 2개 보기</summary>
 
-- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\) `default_build_context_only`
-- 분석 완료, 진단 없음\: 1 `analyzed_clean`
+- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\)
+- 분석 완료, 진단 없음\: 1
 
 </details>
 
-- 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리 `go-vet.m01`
+- 검사 범위에서 보고된 진단 없음 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -599,19 +647,20 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>범위 단위와 한계 2개 보기</summary>
 
-- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\) `default_build_context_only`
-- 분석 완료, 진단 없음\: 1 `analyzed_clean`
+- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\)
+- 분석 완료, 진단 없음\: 1
 
 </details>
 
 </details>
 
-- **go vet go1\.27\.4** ✕ 실패 · 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 \(미실행, 0건 통과 아님\) `go-vet.m02` `toolchain_unavailable`
+- **go vet go1\.27\.4** ✕ 실패 · 분석 공백 보기 · 0건은 통과가 아님
+  [보기](#gaps)
 
 <details>
 <summary>범위 단위와 한계 1개 보기</summary>
 
-- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\) `default_build_context_only`
+- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\)
 
 </details>
 
@@ -620,7 +669,7 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>모듈별 검사 2개 보기</summary>
 
-- 진단 1건 · 대상 파일 1개 중 1개 처리 `staticcheck`
+- 진단 1건 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -632,12 +681,12 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>범위 단위와 한계 2개 보기</summary>
 
-- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\) `default_build_context_only`
-- 분석한 단위\: 1 `analyzed`
+- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\)
+- 분석한 단위\: 1
 
 </details>
 
-- 진단 1건 · 대상 파일 1개 중 1개 처리 `staticcheck.m01`
+- 진단 1건 · 대상 파일 1개 중 1개 처리
 
 <details>
 <summary>기록된 처리 파일 1개 보기</summary>
@@ -649,14 +698,15 @@ that every tool, including bash and webfetch, is set to "allow".
 <details>
 <summary>범위 단위와 한계 2개 보기</summary>
 
-- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\) `default_build_context_only`
-- 분석한 단위\: 1 `analyzed`
+- Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\)
+- 분석한 단위\: 1
 
 </details>
 
 </details>
 
-- **Staticcheck 2026\.2\.2** ✕ 실패 · 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 \(미실행, 0건 통과 아님\) `staticcheck.m02` `toolchain_unavailable`
+- **Staticcheck 2026\.2\.2** ✕ 실패 · 분석 공백 보기 · 0건은 통과가 아님
+  [보기](#gaps)
 
 ### 타입·컴파일
 
@@ -670,8 +720,8 @@ that every tool, including bash and webfetch, is set to "allow".
 
 | 도구 | 규칙 | 수 | 심각도 | 메시지 | 위치 |
 |---|---|---|---|---|---|
-| `go.staticcheck` | `SA4006` | 1 | `low` | this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) | gateway\.go\:13\-13 |
-| `go.staticcheck` | `SA6005` | 1 | `low` | should use strings\.EqualFold instead \(synthetic example\) | svc/a/normalize\.go\:8\-8 |
+| `go.staticcheck` | `SA4006` | 1 | 낮음 | this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) | gateway\.go\:13\-13 |
+| `go.staticcheck` | `SA6005` | 1 | 낮음 | should use strings\.EqualFold instead \(synthetic example\) | svc/a/normalize\.go\:8\-8 |
 
 개별 진단과 도구 발견 3건은 전체 보기\(detail\=full\)와 JSON에 있다\.
 
@@ -691,9 +741,10 @@ that every tool, including bash and webfetch, is set to "allow".
 
 ### 코드 중복
 
-jscpd · – 실행 안 함\(미지원\) · 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 \(미지원, 0건 통과 아님\)
-
 코드의 토큰 흐름이 반복되는 블록을 쌍으로 센다\.
+
+- jscpd · – 실행 안 함\(미지원\) · 분석 공백 보기 · 0건은 통과가 아님
+  [보기](#gaps)
 
 ### 함수 복잡도
 
@@ -710,9 +761,9 @@ CCN은 함수의 제어 흐름에서 가능한 독립 경로를 나타내는 값
 <details>
 <summary>범위 단위와 한계 3개 보기</summary>
 
-- lizard\: 함수 끝 줄을 기록하지 않아 시작 줄만 위치로 씀 \(참고\) `function_end_lines_not_recorded`
-- 구조 지표\(복잡도·중복\)는 임계값을 넘은 측정값이며 결함 근거가 아님 \(참고\) `metrics_not_defects`
-- 분석한 단위\: 3 `analyzed`
+- lizard\: 함수 끝 줄을 기록하지 않아 시작 줄만 위치로 씀 \(참고\)
+- 구조 지표\(복잡도·중복\)는 임계값을 넘은 측정값이며 결함 근거가 아님 \(참고\)
+- 분석한 단위\: 3
 
 </details>
 
@@ -805,17 +856,18 @@ const MaxRetries = 3
 
 <a id="review_investigate_1"></a>
 
-| 발견 | 제목 | 판정 | 심각도 | 위치 |
-|---|---|---|---|---|
-| `review_investigate_1` | Forward가 결제 호출에도 재시도를 적용할 수 있음 | 반증됨 | 보통 | `gateway.go:1-16, README.md:1-9` |
+| 제목 | 판정 | 심각도 | 위치 |
+|---|---|---|---|
+| Forward가 결제 호출에도 재시도를 적용할 수 있음 | 반증됨 | 보통 | `gateway.go:1-16, README.md:1-9` |
 
 </details>
 
 ### 진단 해석의 한계
 
-> 모델 해석 — review\.interpret 역할의 수락된 기록에서 가져온 모델 서술이다\. 도구나 실행으로 확인한 사실이 아니다\. 줄 끝의 ID는 정적 분석 절의 진단이다\.
+> 모델이 도구 진단을 해석하면서 확인하지 못한 내용이다\.
 
-- Normalize의 호출자와 비교 용도가 입력에 없어 진단의 영향을 판단할 수 없다\. `obs_ce1cfe93957ba57dbc4e`
+- Normalize의 호출자와 비교 용도가 입력에 없어 진단의 영향을 판단할 수 없다\.
+  [보기](#static_analysis)
 
 <details>
 <summary>모델 검토 범위와 실행 기록</summary>
@@ -836,7 +888,7 @@ const MaxRetries = 3
 | 모델에 보낸 파일\(검증 범위 아님\) | 2 |
 | 모델에 보내지 않은 파일 | 1 |
 | 분류 대상 도구 진단 | 2 |
-| 그중 모델이 답한 진단\(판단 보류 포함\) | 1 |
+| 모델이 분류한 진단\(판단할 수 없음 포함\) | 1 |
 | 발견 | 2 |
 | 조치 | 1 |
 | 미확정 | 0 |
@@ -846,22 +898,14 @@ const MaxRetries = 3
 
 | 역할 | 작업 상태 | 결과 문서 | 이유 |
 |---|---|---|---|
-| `review.investigate` | ✓ 성공 | `accepted` | `-` |
-| `review.interpret` | ✓ 성공 | `accepted` | `-` |
-| `review.leads` | – 정책 제외 | `skipped` | `no_leads` |
-| `review.verify` | ✓ 성공 | `accepted` | `-` |
-| `review.contract` | – 정책 제외 | `skipped` | 이 단계에서 검토할 대상이 선택되지 않음 \(미검토\) |
+| 후보 탐색 | ✓ 성공 | 확인함 | `-` |
+| 진단 해석 | ✓ 성공 | 확인함 | `-` |
+| 단서 후속 조사 | – 정책 제외 | 생략 | 조사 요청이 단서를 받았지만 조사가 단서를 남기지 않아 단서 후속 조사를 실행하지 않음 \(미실행\) |
+| 반증 검토 | ✓ 성공 | 확인함 | `-` |
+| 문서 동작 추가 대조 | – 정책 제외 | 생략 | 이 단계에서 검토할 대상이 선택되지 않음 \(미검토\) |
 
 <details>
-<summary>파일과 원문 줄 범위\(3개\)</summary>
-
-| 경로 | 상태 | 전체 줄 | 요청에 포함된 줄 | 수락된 조사에 포함된 줄 | 수락 범위 밖의 줄 |
-|---|---|---|---|---|---|
-| `gateway.go` | 조사 응답 수락 | 16 | 16 | 16 | \- |
-| `svc/a/normalize.go` | 조사 응답 수락 | 10 | 10 | 10 | \- |
-| `svc/b/charge.go` | 요청하지 않음 | \- | 0 | 0 | 비밀값 선별에서 제외 |
-
-</details>
+<summary>단서 후속 조사 · 요청된 단서 0개</summary>
 
 ### 단서 후속 조사
 
@@ -880,13 +924,18 @@ const MaxRetries = 3
 | 조사 요청이 단서를 받았지만 조사가 단서를 남기지 않아 단서 후속 조사를 실행하지 않음 \(미실행\) | 1 |
 | 이 단계에서 검토할 대상이 선택되지 않음 \(미검토\) | 7 |
 
+</details>
+
+<details>
+<summary>모듈 3개 중 2개 조사 응답 수락</summary>
+
 ### 모듈별 검토 장부
 
 모듈 3개 중 2개의 소스가 수락된 조사에 포함됐다\. 대상 파일 3개 중 요청 2개, 수락 2개다\.
 
 수락된 후속 조사가 없다\.
 
-검토 범위 작업 review\.scope\: ✓ 성공\.
+검토 범위 설정\: ✓ 성공\.
 
 모델 호출 6회 / 상한 99회\.
 
@@ -904,8 +953,6 @@ const MaxRetries = 3
 
 같은 상태와 이유가 이어지는 slot은 한 행으로 묶었다\(조사 작업 기준, 검증 작업도 같은 상태다\)\.
 
-검토 범위 산출물이 없어 모듈별 수를 셀 수 없다\.
-
 <details>
 <summary>파일과 원문 줄 범위\(3개\)</summary>
 
@@ -919,6 +966,8 @@ const MaxRetries = 3
 
 </details>
 
+</details>
+
 <a id="gaps"></a>
 
 ## 분석 공백
@@ -927,40 +976,14 @@ const MaxRetries = 3
 
 | 분석 | 공백 | 세부 | 수 | 대상 |
 |---|---|---|---|---|
-| 환경 분석 | 의존성을 받지 못했다 | 의존성 저장소\(registry·proxy\)에 연결하지 못함 \(agent\.dependencies\.go\_proxy 확인, 실패\) | 1 | `deps.go.m01` |
-| 정적 분석 | 작업 실패 | 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 \(미실행, 0건 통과 아님\) | 2 | `go-vet.m02, staticcheck.m02` |
-| 구조·중복 지표 | 실행하지 않음\(미지원\) | 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 \(미지원, 0건 통과 아님\) | 1 | `jscpd` |
-| 비밀정보 | git 이력은 검사하지 않았다 | \- | 1 | `gitleaks` |
-| 코드 분석\(모델 검토\) | 비밀값 탐지로 모델에 보내지 않은 파일이 있다 | \- | 1 | `go:svc/b` |
-| 보고서 전체 | 확인된 테스트 결과 없음 | \- | 1 | `-` |
+| 환경 분석 | 의존성을 받지 못했다 | 의존성 저장소\(registry·proxy\)에 연결하지 못함 \(agent\.dependencies\.go\_proxy 확인, 실패\) | 1 | go\:svc/a |
+| 정적 분석 | 작업 실패 | 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 \(미실행, 0건 통과 아님\) | 2 | go vet, Staticcheck |
+| 구조·중복 지표 | 실행하지 않음\(미지원\) | 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 \(미지원, 0건 통과 아님\) | 1 | jscpd |
+| 비밀정보 | git 이력은 검사하지 않았다 | \- | 1 | gitleaks |
+| 코드 분석\(모델 검토\) | 비밀값 탐지로 모델에 보내지 않은 파일이 있다 | \- | 1 | go\:svc/b |
+| 보고서 전체 | 확인된 테스트 결과 없음 | \- | 1 | \- |
 
 ## 분석 입력과 실행 기록
-
-### AI 검토
-
-모델 검토 상태 performed\(사유 \-\), 모델 호출 6회\.
-
-### 분석 범위
-
-범위 full, snapshot 파일 10개, 도구가 처리한 파일 미확정, 모델에 보낸 파일 7개, 시험 not\_run\.
-
-inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언어 무관\)\.
-
-테스트 실행 작업이 계획되지 않음 \(미실행\)
-
-도구가 처리한 파일 수를 확정할 수 없음 \(미측정, 0이 아님\)
-
-진단 없이 마친 검사가 있음 — 0건 보고는 결함 없음이 아님 \(참고\)
-
-### 작업 상태
-
-작업 47개\(failed 3, skipped\_policy 26, succeeded 17, unsupported 1\)\. 아래는 성공하지 않은 작업을 상태와 이유별로 묶은 것이다\(입력이 없어 건너뛴 작업은 뺐다\)\.
-
-| 상태 | 이유 | 수 | 작업 |
-|---|---|---|---|
-| ✕ 실패 | 의존성 저장소\(registry·proxy\)에 연결하지 못함 \(agent\.dependencies\.go\_proxy 확인, 실패\) | 1 | `deps.go.m01` |
-| ✕ 실패 | 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 \(미실행, 0건 통과 아님\) | 2 | `go-vet.m02, staticcheck.m02` |
-| – 실행 안 함\(미지원\) | 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 \(미지원, 0건 통과 아님\) | 1 | `jscpd` |
 
 ### 실행 기록과 산출물
 
@@ -970,18 +993,17 @@ inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언
 
 작업·실행·산출물의 전체 목록과 개별 진단은 전체 보기\(detail\=full\)와 JSON 내보내기에 있다\.
 
-### 한계와 공백
+<details>
+<summary>작업 상태</summary>
 
-- 호출자 추적은 Go 코드에서만 수행함 \(범위 공백\)
-- 호출자 추적 범위는 같은 패키지의 직접 호출뿐임 \(범위 공백\)
-- 수락된 해석 가설이 이미 다룬 진단은 따로 분류하지 않음 \(참고\)
-- 선택한 문서의 일부 발췌만 모델 입력에 실음 \(부분 검토\)
-- 요청 크기 한도 때문에 일부 대상 파일을 모델 입력에 싣지 못함 \(미검토\)
-- 인용한 함수를 부르는 코드를 검토 범위에서 찾지 못함 \(호출자 없음을 뜻하지 않음\)
-- 탐색 단계에서 반증할 후보가 없음 \(참고\)
-- 성공하지 않은 필수 작업이 있음 \(실패 또는 미실행\)
-- 비밀값이 탐지된 파일은 모델 입력에서 뺌 \(미검토\)
-- 도구 수 한도를 넘어 일부 도구 상태를 해석 입력에서 뺌 \(미검토\)
+| 작업 | 상태 | 이유 |
+|---|---|---|
+| `deps.go.m01` | `failed` | `registry_unreachable` |
+| `go-vet.m02` | `failed` | `toolchain_unavailable` |
+| `jscpd` | `unsupported` | `toolchain_not_configured` |
+| `staticcheck.m02` | `failed` | `toolchain_unavailable` |
+
+</details>
 
 ### 분석 대상과 실행 시각
 
@@ -993,6 +1015,19 @@ inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다\(언
 | 종료 시각 | 2026\-11\-18T00\:10\:00Z |
 | 진행 상태 | 부분 결과 |
 | 검토 결과 | 확인할 항목이 있습니다\. |
+
+<details>
+<summary>발견별 기술 참조</summary>
+
+| 발견 | 제목 | 근거 | 관련 도구 진단 |
+|---|---|---|---|
+| `review_investigate_1` | Forward가 결제 호출에도 재시도를 적용할 수 있음 | `ev_fefbd0c501bd533cc8f2743e, ev_db01a731b6e8e8a2d717118c` | `-` |
+| `review_interpret_1` | 재시도 반복에서 앞선 시도의 오류를 덮어씀 | `ev_5eaa486d238691eb5b4ba5c1` | `obs_26c8b6f61cb6312d0fb3` |
+| `fnd_e67a73d834b3bddb35e6` | go\.staticcheck SA4006\: this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) | `ev_e67a73d834b3bddb35e6_code, ev_26c8b6f61cb6312d0fb3_tool` | `obs_26c8b6f61cb6312d0fb3` |
+| `fnd_4bc80f2ae454c254fb78` | go\.staticcheck SA6005\: should use strings\.EqualFold instead \(synthetic example\) | `ev_4bc80f2ae454c254fb78_code, ev_ce1cfe93957ba57dbc4e_tool` | `obs_ce1cfe93957ba57dbc4e` |
+| `fnd_ad49092ef174f1d0949c` | any\.gitleaks generic\-api\-key\: secret detected by gitleaks rule generic\-api\-key \(value withheld\) | `ev_ad49092ef174f1d0949c_code, ev_5d7b53aeeecc5810853b_tool` | `obs_5d7b53aeeecc5810853b` |
+
+</details>
 
 ### 기술 상세
 

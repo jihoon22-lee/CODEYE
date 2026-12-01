@@ -260,7 +260,7 @@ describe('analysis sections', () => {
     };
     const doc = withCount('25');
     expect(parseAnalysisReport(doc, doc.run_id).sections!.codeReview.hypothesesNotShipped).toBe(1);
-    expect(t.sections.countLabels['code_review.hypotheses_not_shipped']).toContain('해석 가설');
+    expect(t.sections.countLabels['code_review.hypotheses_not_shipped']).toContain('진단에서 나온 가설');
     expect(parseAnalysisReport(example('report-slices.json'), doc.run_id).sections!.codeReview.hypothesesNotShipped).toBe(0);
     const old = withCount('24');
     expect(() => parseAnalysisReport(old, old.run_id)).toThrow();
@@ -276,7 +276,7 @@ describe('analysis sections', () => {
     };
     const doc = withCount('24');
     expect(parseAnalysisReport(doc, doc.run_id).sections!.codeReview.candidatesNotShipped).toBe(2);
-    expect(t.sections.countLabels['code_review.candidates_not_shipped']).toContain('배포 코드가 아닌 경로');
+    expect(t.sections.countLabels['code_review.candidates_not_shipped']).toContain('부차 경로만 인용');
     expect(parseAnalysisReport(example('report-slices.json'), doc.run_id).sections!.codeReview.candidatesNotShipped).toBe(0);
     const old = withCount('23');
     expect(() => parseAnalysisReport(old, old.run_id)).toThrow();
@@ -1253,7 +1253,7 @@ describe('analysis sections', () => {
     fireEvent(all, new Event('toggle'));
     expect(jscpdRow().find((tr) => tr.cells.length === 9)).toBeUndefined();
     // Model interpretation is labeled with its role.
-    expect(within(article).queryByText(t.sections.model('review.documents'))).toBeNull();
+    expect(within(article).getAllByText(t.sections.model).length).toBeGreaterThan(0);
     expect(within(article).getAllByText(/하위 호출이 실패하면 최대 3번 재시도한다/).length).toBeGreaterThan(0);
     // Each finding is listed once, in the static or the code review section
     // (with every disclosure open).

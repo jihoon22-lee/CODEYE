@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"html/template"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -50,17 +51,13 @@ func newView(r Report, digest string, l Locale) view {
 		v.Banner = l.Label("banner_completed")
 	}
 	s := r.Summary
-	rawLabel, unresolvedLabel := "원시 도구 진단", "위치 미확인 진단"
-	if r.hasSections() {
-		rawLabel, unresolvedLabel = l.Label("count.tool_reported"), l.Label("count.tool_location_unverified")
-	}
 	v.Counts = []countRow{
-		{"raw_observations", rawLabel, strconv.Itoa(s.RawObservations)},
-		{"unresolved_observations", unresolvedLabel, strconv.Itoa(s.UnresolvedObservations)},
-		{"total_findings", "항목", strconv.Itoa(s.TotalFindings)},
-		{"actionable_findings", "조치 항목(supported/reproduced)", strconv.Itoa(s.ActionableFindings)},
-		{"pending_candidates", "미확정 후보(unreviewed/inconclusive)", strconv.Itoa(s.PendingCandidates)},
-		{"refuted_findings", "기각(refuted)", strconv.Itoa(s.RefutedFindings)},
+		{"raw_observations", l.Label("count.tool_reported"), strconv.Itoa(s.RawObservations)},
+		{"unresolved_observations", l.Label("count.tool_location_unverified"), strconv.Itoa(s.UnresolvedObservations)},
+		{"total_findings", l.Label("count.total_findings"), strconv.Itoa(s.TotalFindings)},
+		{"actionable_findings", l.Label("count.actionable_findings"), strconv.Itoa(s.ActionableFindings)},
+		{"pending_candidates", l.Label("count.pending_candidates"), strconv.Itoa(s.PendingCandidates)},
+		{"refuted_findings", l.Label("count.refuted_findings"), strconv.Itoa(s.RefutedFindings)},
 	}
 	if s.MetricObservations > 0 {
 		// Structure metrics (docs/ANALYZERS.md) are a subset of the raw
@@ -125,6 +122,7 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 		b.WriteByte('\n')
 	}
 	mdHeader(p, r, v, l)
+	mdPart(p, v.ReadingGuide(), l)
 	p("## ", mdText(l.Label("summary")))
 	p()
 	p("| ", mdText(l.Label("raw_to_findings")), " | 수 |")
@@ -134,9 +132,9 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	}
 	p()
 	if len(r.Summary.Priorities) > 0 {
-		p("우선 확인:")
+		p(mdText(l.Label("overview.remaining")))
 		for _, id := range r.Summary.Priorities {
-			p("- ", mdCode(id))
+			p("- ", mdText(v.FindingTitle[id]))
 		}
 		p()
 	}
@@ -219,6 +217,7 @@ func (v view) Identity() []countRow {
 }
 
 func mdTechnical(p func(...string), r Report, v view, l Locale) {
+	mdPart(p, v.FindingReferences(), l)
 	p("### ", mdText(l.Label("identity.technical")))
 	p()
 	p("| 항목 | 값 |")
@@ -242,6 +241,22 @@ func mdTechnical(p func(...string), r Report, v view, l Locale) {
 		row("export", mdText(l.Label("export_codefree")))
 	}
 	p()
+}
+
+// FindingReferences keeps the stored keys for readers cross-checking the JSON.
+func (v view) FindingReferences() secPart {
+	if len(v.R.Findings) == 0 {
+		return secPart{}
+	}
+	table := &secTable{Head: []string{v.L.Label("col.finding"), v.L.Label("col.title"), v.L.Label("finding.evidence"), v.L.Label("finding.observations")}}
+	for _, f := range v.R.Findings {
+		var ids []string
+		for _, e := range f.Evidence {
+			ids = append(ids, e.ID)
+		}
+		table.Rows = append(table.Rows, []secCell{code(f.ID), txt(v.FindingTitle[f.ID]), code(joinOr(ids, "-")), code(joinOr(f.ObservationIDs, "-"))})
+	}
+	return secPart{Fold: v.L.Label("finding.references"), Table: table}
 }
 
 func mdAIReview(p func(...string), r Report, l Locale, h string) {
@@ -356,30 +371,28 @@ func mdFinding(p func(...string), l Locale, f Finding, h string, sectioned bool)
 	}
 	p(h, mdText(f.Title))
 	p()
-	p("- id: ", mdCode(f.ID))
-	p("- category / severity: ", mdCode(f.Category), " / ", mdCode(f.Severity), " — ", mdText(f.SeverityReason))
-	p("- validation / disposition: ", mdCode(f.Validation), " / ", mdCode(f.Disposition))
+	p("- ", mdText(lab(l, "category", f.Category)), " · ", mdText(tf(l, "actions.severity", lab(l, "severity", f.Severity))), " — ", mdText(f.SeverityReason))
+	p("- ", mdText(l.Label("col.validation")), " · ", mdText(lab(l, "validation", f.Validation)), " · ", mdText(l.Label("opening.disposition")), " · ", mdText(lab(l, "disposition", f.Disposition)))
 	if x := f.LeadRefinement; x != nil {
-		p("- ", mdText(l.Label("finding.lead_refinement")), ": ", mdCode(x.CandidateID), " · ", mdCode(x.Lead), " · ", mdCode(x.TaskKey), " — ", mdText(x.OriginalTitle))
+		p("- ", mdText(l.Label("finding.lead_refinement")), " · ", mdText(x.OriginalTitle))
 	}
+
 	for _, e := range f.Evidence {
 		if e.Excerpt != nil && e.Location != nil {
 			mdCitations(p, []sourceCitation{citeSource(e.Location.Path, e.Location.StartLine, e.Location.EndLine, e.Excerpt)})
 		}
 	}
 	for _, loc := range f.Locations {
-		p("- location: ", mdCode(loc.Path+":"+strconv.Itoa(loc.StartLine)+"-"+strconv.Itoa(loc.EndLine)))
+		p("- ", mdText(l.Label("col.location")), " · ", mdCode(loc.Path+":"+strconv.Itoa(loc.StartLine)+"-"+strconv.Itoa(loc.EndLine)))
 	}
 	for _, cond := range f.Conditions {
-		p("- 발생 조건 (", mdCode(cond.Status), ") ", mdText(cond.Statement), " ", mdCode(strings.Join(cond.EvidenceIDs, ",")))
+		p("- ", mdText(lab(l, "opening.condition", cond.Status)), " · ", mdText(cond.Statement))
 	}
-	if len(f.CounterevidenceIDs) > 0 {
-		p("- 반대 근거 ", mdCode(strings.Join(f.CounterevidenceIDs, ",")))
-	}
-	p("- impact: ", mdText(f.Impact))
+	p("- ", mdText(l.Label("opening.impact")), " · ", mdText(f.Impact))
 	for _, c := range f.Claims {
-		p("- claim (", mdCode(c.Kind), "): ", mdText(c.Assertion), " [", mdCode(strings.Join(c.EvidenceIDs, ",")), "]")
+		p("- ", mdText(lab(l, "opening.claim", c.Kind)), " · ", mdText(c.Assertion))
 	}
+
 	for _, e := range f.Evidence {
 		ref := e.ArtifactID
 		if e.Location != nil {
@@ -392,17 +405,18 @@ func mdFinding(p func(...string), l Locale, f Finding, h string, sectioned bool)
 		} else if e.JSONPointer != nil {
 			ref += " " + *e.JSONPointer
 		}
-		p("- evidence ", mdCode(e.ID), " (", mdCode(e.Kind), "): ", mdText(e.Description), " ", mdCode(ref))
+		label := l.Label("finding.evidence")
+		if slices.Contains(f.CounterevidenceIDs, e.ID) {
+			label = l.Label("opening.counterevidence")
+		}
+		p("- ", mdText(label), " · ", mdText(lab(l, "evidence_kind", e.Kind)), " · ", mdText(e.Description), " ", mdCode(ref))
 	}
-	if len(f.ObservationIDs) > 0 {
-		p("- observations: ", mdCode(strings.Join(f.ObservationIDs, ",")))
-	}
-	p("- recommendation: ", mdText(f.Recommendation.Summary))
+	p("- ", mdText(l.Label("opening.recommendation")), " · ", mdText(f.Recommendation.Summary))
 	for _, x := range f.Verification {
-		p("- verification: ", mdText(x))
+		p("- ", mdText(l.Label("opening.verification")), " · ", mdText(x))
 	}
 	for _, x := range f.Limitations {
-		p("- limitation: ", mdLimitation(l, x))
+		p("- ", mdText(l.Label("limitations")), " · ", mdText(l.Code(x)))
 	}
 	p()
 }
@@ -666,6 +680,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 
 // htmlFuncs are the template functions of both HTML layouts.
 var htmlFuncs = template.FuncMap{
+	"lab": lab, "hasID": slices.Contains[[]string, string],
 	"inlineCodeParts": inlineCodeParts,
 	"itoa":            strconv.Itoa,
 	"i64":             func(n int64) string { return strconv.FormatInt(n, 10) },
@@ -717,11 +732,12 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 {{range .Identity}}<tr><th scope="row">{{.Label}}</th><td>{{.Value}}</td></tr>{{end}}
 </table>
 <p class="banner" role="status">{{.Banner}}</p>
+<details><summary>{{.L.Label "reading.guide"}}</summary><ul>{{range .ReadingGuide.Paras}}<li>{{.}}</li>{{end}}</ul></details>
 <h2 id="summary">{{.L.Label "summary"}}</h2>
 <table><tr><th>{{.L.Label "raw_to_findings"}}</th><th>수</th></tr>
 {{range .Counts}}<tr><td>{{.Label}}</td><td data-count="{{.Name}}">{{.Value}}</td></tr>
 {{end}}</table>
-{{if .R.Summary.Priorities}}<p>우선 확인:</p><ul>{{range .R.Summary.Priorities}}<li><a href="#{{.}}"><code>{{.}}</code></a></li>{{end}}</ul>{{end}}
+{{if .R.Summary.Priorities}}<p>{{.L.Label "overview.remaining"}}</p><ul>{{range .R.Summary.Priorities}}<li><a href="#{{.}}">{{index $.FindingTitle .}}</a></li>{{end}}</ul>{{end}}
 <h2 id="ai-review">{{.L.Label "ai_review"}}</h2>
 <p>상태: <code data-field="ai_review">{{.R.Coverage.AIReview.Status}}</code> {{with .R.Coverage.AIReview.Reason}}{{reasonHTML $.L .}}{{end}}</p>
 <table><tr><th>task</th><th>상태</th><th>결과</th></tr>
@@ -754,19 +770,19 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 {{range .R.Findings}}<section class="finding" id="{{.ID}}" data-finding="{{.ID}}">
 <h3>{{index $.FindingTitle .ID}}</h3>
 <ul>
-<li>category / severity: <code>{{.Category}}</code> / <code>{{.Severity}}</code> — {{.SeverityReason}}</li>
-<li>validation / disposition: <code>{{.Validation}}</code> / <code>{{.Disposition}}</code></li>{{with .LeadRefinement}}
-<li>{{$.L.Label "finding.lead_refinement"}}: <code>{{.CandidateID}}</code> · <code>{{.Lead}}</code> · <code>{{.TaskKey}}</code> — {{.OriginalTitle}}</li>{{end}}
-{{range .Locations}}<li>location: <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
-{{range .Conditions}}<li>발생 조건 (<code>{{.Status}}</code>) {{.Statement}} <code>{{join .EvidenceIDs ","}}</code></li>{{end}}
-{{if .CounterevidenceIDs}}<li>반대 근거 <code>{{join .CounterevidenceIDs ","}}</code></li>{{end}}
-<li>impact: {{.Impact}}</li>
-{{range .Claims}}<li>claim (<code>{{.Kind}}</code>): {{.Assertion}} <code>{{join .EvidenceIDs ","}}</code></li>{{end}}
-{{range .Evidence}}<li>evidence <code>{{.ID}}</code> (<code>{{.Kind}}</code>): {{.Description}} {{with .Location}}<code>{{.Path}}:{{.StartLine}}</code>{{end}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}</li>{{end}}
-{{range .ObservationIDs}}<li>observation <a href="#{{.}}"><code>{{.}}</code></a></li>{{end}}
-<li>recommendation: {{.Recommendation.Summary}}</li>
-{{range .Verification}}<li>verification: {{.}}</li>{{end}}
-{{range .Limitations}}<li>limitation: {{limitationHTML $.L .}}</li>{{end}}
+<li>{{lab $.L "category" .Category}} · {{tf $.L "actions.severity" (lab $.L "severity" .Severity)}} — {{.SeverityReason}}</li>
+<li>{{$.L.Label "col.validation"}} · {{lab $.L "validation" .Validation}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with .LeadRefinement}}
+<li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$.L.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}
+{{range .Locations}}<li>{{$.L.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
+{{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
+{{$counter := .CounterevidenceIDs}}
+<li>{{$.L.Label "opening.impact"}} · {{.Impact}}</li>
+{{range .Claims}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.claim" .Kind}} · {{.Assertion}}</li>{{end}}
+{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$.L.Label "opening.counterevidence"}}{{else}}{{$.L.Label "finding.evidence"}}{{end}} · {{lab $.L "evidence_kind" .Kind}} · {{.Description}} {{with .Location}}<code>{{.Path}}:{{.StartLine}}</code>{{end}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}</li>{{end}}
+{{range .ObservationIDs}}<li><a href="#{{.}}">{{$.L.Label "finding.observations"}}</a></li>{{end}}
+<li>{{$.L.Label "opening.recommendation"}} · {{.Recommendation.Summary}}</li>
+{{range .Verification}}<li>{{$.L.Label "opening.verification"}} · {{.}}</li>{{end}}
+{{range .Limitations}}<li>{{$.L.Label "limitations"}} · {{limitationHTML $.L .}}</li>{{end}}
 </ul></section>
 {{end}}
 <h2 id="observations">{{.L.Label "observations"}}</h2>
@@ -783,6 +799,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 {{end}}</table></div>
 <h2 id="limitations">{{.L.Label "limitations"}}</h2>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>
+{{with .FindingReferences}}{{if .Table}}<details><summary>{{.Fold}}</summary><div class="scroll"><table><tr>{{range .Table.Head}}<th>{{.}}</th>{{end}}</tr>{{range .Table.Rows}}<tr>{{range .}}<td>{{.Text}}</td>{{end}}</tr>{{end}}</table></div></details>{{end}}{{end}}
 <details><summary>{{.L.Label "identity.technical"}}</summary>
 <table>
 <tr><th>report</th><td><code>{{.R.ID}}</code> rev <span data-field="revision">{{.R.Revision}}</span></td></tr>

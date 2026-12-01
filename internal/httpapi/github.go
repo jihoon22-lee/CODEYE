@@ -154,7 +154,7 @@ func (s *Server) previewPullRequestComment(q *request) {
 		return
 	}
 	client, _ := s.platformGitHub(ctx, src.Pin.Host)
-	body, current, err := prcomment.Preview(ctx, client, src)
+	body, current, err := prcomment.Preview(ctx, client, src, prcomment.ConfiguredOrigin(s.origins))
 	if err != nil {
 		s.storeError(q, err)
 		return

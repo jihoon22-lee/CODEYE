@@ -5,7 +5,9 @@
 .review-theme .report-actions .report-group { margin-block: 1.1rem; }
 .review-theme .report-actions-lead { margin: .1rem 0 .55rem; color: var(--report-ink); font-weight: 650; }
 .review-theme .report-actions-note { margin: .1rem 0 .55rem; color: var(--report-muted); font-size: .88rem; }
-.review-theme .report-actions-notices { margin: 0; padding-inline-start: 1.1rem; }
+.review-theme .report-ranked-actions { margin: 0; padding-inline-start: 1.6rem; }
+.review-theme .report-ranked-actions > li { margin-block: .45rem; }
+.review-theme .report-ranked-actions > li::marker { font-weight: 650; }
 .review-theme .report-coverage-note { margin: .5rem 0 0; color: var(--report-warn); font-size: .86rem; line-height: 1.5; }
 .review-theme .report-coverage-note a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: .18em; white-space: nowrap; }
 
@@ -71,4 +73,10 @@
 }
 @media print {
   .review-theme .report-action-card { break-inside: avoid; }
+}
+
+.review-theme .report-ranked-actions,
+.review-theme .report-coverage-note {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }

@@ -1,7 +1,7 @@
 // Strings of the action-first opening of the overview (ReportActions).
 // They match the saved export's wording (internal/report/messages_actions_ko.go).
 export const reportActionsKo = {
-  heading: '조치 항목',
+  heading: '먼저 확인할 항목',
   lead: (n: number) => `코드를 읽어 근거를 확인했거나 실행으로 재현한 항목 ${n}건입니다. 심각도가 높은 순서로 나열합니다.`,
   leadCodeFree: '코드 미포함으로 내보내 서술과 코드 발췌는 생략했습니다. 위치와 검증 상태만 표시합니다.',
   leadPartial: '일부 AI 검토 결과만 확보했습니다. 아래는 확보한 결과에서 근거를 확인한 항목입니다.',
@@ -31,7 +31,6 @@ export const reportActionsKo = {
   appliesTo: '적용 범위',
   openComparison: '대조 근거 보기',
   interpretation: 'AI의 문서·코드 검토',
-  noticesHeading: '함께 확인할 것',
   candidates: (n: number) => `추가 확인이 필요한 후보 ${n}건`,
   candidatesNote: '검증이 끝나지 않았거나(판단 보류) 검증 전인 모델 후보입니다. 확인하기 전에는 조치 항목으로 세지 않습니다.',
   secondary: (n: number) => `예제·시험 입력 등에서 발견한 항목 ${n}건`,
@@ -39,9 +38,9 @@ export const reportActionsKo = {
   secondaryNotShipped: (n: number) => ` · 이 중 배포 코드를 인용하지 않아 검증하지 않은 모델 후보 ${n}건`,
   secondaryHypotheses: (n: number) => ` · 이 중 배포 코드가 아닌 경로의 도구 진단에 대한 모델 해석 가설 ${n}건`,
   hypothesisNotShippedLabel: '조치 항목 아님',
-  hypothesisNotShippedText: '배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 도구 진단과 줄에 대한 해석 가설입니다. 검증 상태는 모델 검증의 결과 그대로이고, 조치 항목이나 미확정 후보로 세지 않습니다(한계 hypothesis_not_shipped).',
+  hypothesisNotShippedText: '배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 도구 진단과 줄에 대한 해석 가설입니다. 검증 상태는 모델 검증의 결과 그대로이고, 조치 항목이나 미확정 후보로 세지 않습니다.',
   notShippedLabel: '검증하지 않음',
-  notShippedText: '배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 줄만 인용한 조사 후보라 검증 요청에 보내지 않았습니다(검증 상태 unreviewed, 한계 candidate_not_shipped). 조치 항목이나 미확정 후보로 세지 않습니다.',
+  notShippedText: '배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 줄만 인용한 조사 후보라 검증 요청에 보내지 않았습니다. 조치 항목이나 미확정 후보로 세지 않습니다.',
   openFinding: '근거 보기',
   diagnostics: (diagnostics: number, rules: number, tools: number) => `도구 진단 ${diagnostics}건 (규칙 ${rules}종, 도구 ${tools}종)`,
   diagnosticsNote: '정적 분석 도구가 보고한 진단이며 결함으로 확인된 것이 아닙니다. 분석기와 규칙별로 묶었고 규칙을 펼치면 위치가 나옵니다.',
@@ -49,7 +48,7 @@ export const reportActionsKo = {
   noPlace: '없음',
   diagnosticCount: (n: number) => `${n}건`,
   diagnosticMore: (n: number) => `외 ${n}곳은 정적 분석 탭과 JSON에 있습니다.`,
-  diagnosticsTriaged: (diagnostics: number, decided: number, unclear: number, rules: number, tools: number) => `도구 진단 ${diagnostics}건 중 ${decided}건 판정(문제·무해), ${unclear}건 판단 보류 (규칙 ${rules}종, 도구 ${tools}종)`,
+  diagnosticsTriaged: (diagnostics: number, decided: number, unclear: number, rules: number, tools: number) => `도구 진단 ${diagnostics}건 · 문제 또는 무해로 분류 ${decided}건 · 판단할 수 없음 ${unclear}건 (규칙 ${rules}종, 도구 ${tools}종)`,
   diagnosticsTriageNote: '정적 분석 도구가 보고한 진단을 모델이 코드 단위로 묶어 분류한 결과입니다. 분류는 결함 확인이 아니며, 문제로 분류한 묶음은 검증을 거쳐 조치 항목이나 추가 확인 후보가 됩니다. 분류 결과별, 분석기와 규칙별로 묶었고 기본 심각도는 분석기 팩의 규칙 계열 표가 정합니다.',
   diagnosticBucket: {
     attention: (n: number) => `확인이 필요한 진단 ${n}건`,

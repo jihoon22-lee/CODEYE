@@ -451,16 +451,10 @@ func TestRefusedFollowupIsListedAsNotRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The tasks table of the summary: a row per status and reason with the
-	// task keys (Markdown escapes the parentheses of the reason text).
+	// The technical task table identifies each follow-up that could not run.
 	md := string(report.RenderMarkdownAt(asked, report.Digest(raw), report.Korean, report.DetailSummary))
 	listed := func(code, key string) bool {
-		text, _ := report.Korean.CodeLabel(code)
-		return slices.ContainsFunc(strings.Split(md, "\n"), func(line string) bool {
-			line = strings.ReplaceAll(line, "\\", "")
-			return strings.HasPrefix(line, "|") && strings.Contains(line, text) && strings.Contains(line, "`"+key+"`") ||
-				strings.HasPrefix(line, "|") && strings.Contains(line, text) && strings.Contains(line, key+",")
-		})
+		return strings.Contains(md, "| `"+key+"` | `skipped_policy` | `"+code+"` |")
 	}
 	for _, key := range refused {
 		if !listed(record.ReasonLeadsNotAdmitted, key) {

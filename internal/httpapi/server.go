@@ -377,7 +377,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	if s.artifacts != nil {
 		s.publisher = &reportsvc.Publisher{Store: store, Artifacts: s.artifacts, Registry: report.DefaultRegistry(), Log: s.log}
 		s.publishKick = make(chan struct{}, 1)
-		s.commenter = &prcomment.Poster{Store: store, GitHub: s.platformGitHub, Log: s.log}
+		s.commenter = &prcomment.Poster{PublicOrigin: prcomment.ConfiguredOrigin(s.origins), Store: store, GitHub: s.platformGitHub, Log: s.log}
 	}
 	if cfg.WebDir != "" {
 		if root, err := os.OpenRoot(cfg.WebDir); err == nil {

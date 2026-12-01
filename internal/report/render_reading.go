@@ -384,14 +384,14 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 			continue
 		}
 		if part.Table == nil {
-			part.Table = &secTable{Head: []string{l.Label("col.finding"), l.Label("col.title"), l.Label("col.validation"), l.Label("col.severity"), l.Label("col.location")}}
+			part.Table = &secTable{Head: []string{l.Label("col.title"), l.Label("col.validation"), l.Label("col.severity"), l.Label("col.location")}}
 		}
 		var locations []string
 		for _, loc := range f.Locations {
 			locations = append(locations, sourceRange(loc.Path, loc.StartLine, loc.EndLine))
 		}
 		part.Table.RowIDs = append(part.Table.RowIDs, f.ID)
-		part.Table.Rows = append(part.Table.Rows, []secCell{code(f.ID), txt(f.Title), txt(lab(l, "validation", f.Validation)), txt(lab(l, "severity", f.Severity)), code(joinOr(locations, "-"))})
+		part.Table.Rows = append(part.Table.Rows, []secCell{txt(f.Title), txt(lab(l, "validation", f.Validation)), txt(lab(l, "severity", f.Severity)), code(joinOr(locations, "-"))})
 	}
 	if p := &groups[0]; len(p.Findings)+len(p.Cards) == 0 {
 		p.Paras = []string{l.Label("review.reading_none")}

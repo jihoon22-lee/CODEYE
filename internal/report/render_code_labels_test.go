@@ -82,12 +82,12 @@ func TestSectionedRenderFoldsToolCoverageNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"<summary>범위 단위와 한계", "분석 완료, 진단 없음\\: 1 `analyzed_clean`"} {
+	for _, want := range []string{"<summary>범위 단위와 한계", "분석 완료, 진단 없음\\: 1"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown lacks %q", want)
 		}
 	}
-	if !strings.Contains(string(html), "범위 단위와 한계") || !strings.Contains(string(html), "analyzed_clean") {
+	if !strings.Contains(string(html), "범위 단위와 한계") || !strings.Contains(string(html), "분석 완료, 진단 없음") {
 		t.Error("html lacks the coverage notes")
 	}
 	// A failed row says its reason once, in the outcome line.
@@ -136,14 +136,14 @@ func TestFindingLimitationsAndSummaryReasonAreWorded(t *testing.T) {
 	}
 	for _, detail := range []string{DetailFull} {
 		md := string(RenderMarkdownAt(r, strings.Repeat("0", 64), Korean, detail))
-		if !strings.Contains(md, "- limitation: "+mdText(words)+" `"+code+"`") {
+		if !strings.Contains(md, "- "+Korean.Label("limitations")+" · "+mdText(words)) {
 			t.Errorf("%s markdown does not word the finding limitation", detail)
 		}
 		html, err := RenderHTMLAt(r, strings.Repeat("0", 64), Korean, detail)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(html), `<li>limitation: <span title="`+code+`">`+template.HTMLEscapeString(words)+`</span></li>`) {
+		if !strings.Contains(string(html), `<li>`+Korean.Label("limitations")+` · <span title="`+code+`">`+template.HTMLEscapeString(words)+`</span></li>`) {
 			t.Errorf("%s html does not word the finding limitation", detail)
 		}
 	}

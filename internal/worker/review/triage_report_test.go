@@ -70,7 +70,7 @@ func triageHeadline(d *report.DiagnosticTriage) string {
 			decided += len(g.ObservationIDs)
 		}
 	}
-	return fmt.Sprintf("도구 진단 %d건 중 %d건 판정&#40;문제·무해&#41;, %d건 판단 보류", d.Diagnostics, decided, unclear)
+	return fmt.Sprintf("도구 진단 %d건 · 문제 또는 무해로 분류 %d건 · 판단할 수 없음 %d건", d.Diagnostics, decided, unclear)
 }
 
 // triageFixture is fixtures/modules/triage/input: a module of six files

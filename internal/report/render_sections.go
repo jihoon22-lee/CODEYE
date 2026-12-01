@@ -21,6 +21,7 @@ import (
 // secView is the translated section model shared by Markdown and HTML.
 type secView struct {
 	view
+	taskGaps       map[[2]string]bool
 	testEvidence   map[string][]testLine
 	Sections       []secBlock
 	Appendix       []secPart
@@ -201,7 +202,8 @@ var countOrder = map[string][]string{
 
 // dependencyPart is the dependency table: one row per deps.* task with what
 // it prepared, or why not.
-func dependencyPart(l Locale, deps []EnvDependency) secPart {
+func (v secView) dependencyPart(deps []EnvDependency) secPart {
+	l := v.L
 	t := &secTable{Head: []string{l.Label("col.module"), l.Label("col.manager"), l.Label("col.state"), l.Label("col.prepared"), l.Label("col.reason"), l.Label("col.limitations")}}
 	for _, d := range deps {
 		module, manager, state, counts := d.TaskKey, "-", lab(l, "task_status", d.TaskStatus), "-"
@@ -244,14 +246,26 @@ func dependencyPart(l Locale, deps []EnvDependency) secPart {
 		if len(lims) > 0 {
 			lim = strings.Join(lims, "; ")
 		}
-		t.Rows = append(t.Rows, []secCell{code(module), code(manager), txt(state), txt(counts), txt(reason), txt(lim)})
+		why := txt(reason)
+		if v.taskGaps[[2]string{d.TaskKey, optText(d.Reason, optText(d.TaskReason, ""))}] && (d.Reason != nil || d.TaskReason != nil) {
+			why = secCell{Text: l.Label("inspection.gap_link"), Anchor: SectionGaps}
+		}
+		t.Rows = append(t.Rows, []secCell{code(module), code(manager), txt(state), txt(counts), why, txt(lim)})
 	}
 	return secPart{Heading: l.Label("env.dependencies"), Table: t}
 }
 
+func reviewRoleLabel(l Locale, key string) string {
+	role, _, _ := strings.Cut(strings.TrimPrefix(key, "review."), ".")
+	if text, ok := l.Labels["review_role."+role]; ok {
+		return text
+	}
+	return l.Label("col.role")
+}
+
 func modelPart(l Locale, m ModelInterpretation) secPart {
 	if m.State == ModelPerformed {
-		return secPart{Model: tf(l, "model.performed", m.TaskKey)}
+		return secPart{Model: l.Label("model.performed")}
 	}
 	return secPart{Paras: []string{tf(l, "model.not_performed", reasonText(l, optText(m.Reason, m.State)))}}
 }
@@ -262,6 +276,12 @@ func listPart(heading string, items []secItem, empty string) secPart {
 
 func newSecView(r Report, digest string, l Locale) secView {
 	v := secView{view: newView(r, digest, l), testEvidence: testLines(r.Executions)}
+	v.taskGaps = map[[2]string]bool{}
+	for _, g := range r.Gaps {
+		if g.Subject != nil {
+			v.taskGaps[[2]string{*g.Subject, optText(g.Detail, "")}] = true
+		}
+	}
 	findings := map[string]Finding{}
 	for _, f := range r.Findings {
 		findings[f.ID] = f
@@ -312,18 +332,28 @@ func newSecView(r Report, digest string, l Locale) secView {
 		t.Rows = append(t.Rows, []secCell{{Text: name, Anchor: s.Key}, txt(st), txt(strings.Join(parts, " · "))})
 	}
 	ov.Parts = append(ov.Parts, secPart{Heading: l.Label("overview_sections"), Table: t})
-	var attention []secItem
+	primary, secondary := v.actionableFindings()
+	var remaining []secItem
 	for _, a := range r.Overview.Attention {
-		attention = append(attention, secItem{Text: attentionText(l, a.Code, a.Count) + " " + tf(l, "attention_see", title(a.Section)), Link: a.Section})
-	}
-	ov.Parts = append(ov.Parts, listPart(l.Label("overview_attention"), attention, l.Label("overview_no_attention")))
-	if len(r.Summary.Priorities) > 0 {
-		var pr []secItem
-		for _, id := range r.Summary.Priorities {
-			f := findings[id]
-			pr = append(pr, secItem{Text: v.FindingTitle[f.ID] + " — " + f.Validation + " / " + f.Severity, Codes: []string{id}, Link: id})
+		if coverageAttention[a.Code] || noticeAttention[a.Code] || (a.Code == "actionable_findings" && a.Count == len(primary)) || (a.Code == "contract_differences" && a.Count == contractDifferences(r.Documents)) {
+			continue
 		}
-		ov.Parts = append(ov.Parts, listPart(l.Label("overview_priorities"), pr, ""))
+		remaining = append(remaining, secItem{Text: attentionText(l, a.Code, a.Count), Link: a.Section})
+	}
+	pending, secondaryPending := v.pendingCandidates()
+	shown := map[string]bool{}
+	for _, group := range [][]Finding{primary, secondary, pending, secondaryPending} {
+		for _, f := range group {
+			shown[f.ID] = true
+		}
+	}
+	for _, id := range r.Summary.Priorities {
+		if f, ok := findings[id]; ok && !shown[id] && !hiddenDisposition[f.Disposition] {
+			remaining = append(remaining, secItem{Text: v.FindingTitle[id] + " — " + lab(l, "validation", f.Validation) + " · " + lab(l, "severity", f.Severity), Link: id})
+		}
+	}
+	if len(remaining) > 0 {
+		ov.Parts = append(ov.Parts, listPart(l.Label("overview.remaining"), remaining, ""))
 	}
 	v.Sections = append(v.Sections, ov)
 
@@ -377,7 +407,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 	}
 	if len(e.Dependencies) > 0 {
-		env.Parts = append(env.Parts, dependencyPart(l, e.Dependencies))
+		env.Parts = append(env.Parts, v.dependencyPart(e.Dependencies))
 	}
 	mp := modelPart(l, e.Model)
 	if e.Model.State == ModelPerformed {
@@ -433,7 +463,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 			if x.Reason != nil {
 				reason = reasonText(l, *x.Reason)
 			}
-			it.Rows = append(it.Rows, []secCell{code(x.Path), code(x.Class), txt(displayDocumentScope(x.AppliesTo)), txt(lab(l, "doc_status", x.Status)), txt(reason), txt(size), txt(optInt(x.LineCount, "-"))})
+			it.Rows = append(it.Rows, []secCell{code(x.Path), txt(lab(l, "doc_class", x.Class)), txt(displayDocumentScope(x.AppliesTo)), txt(lab(l, "doc_status", x.Status)), txt(reason), txt(size), txt(optInt(x.LineCount, "-"))})
 		}
 		docs.Parts = append(docs.Parts, secPart{Heading: l.Label("docs.items"), Table: it, Empty: l.Label("none")})
 		dm := &secTable{Head: []string{l.Label("col.module"), l.Label("col.status"), l.Label("col.own"), l.Label("col.inherited")}}
@@ -543,24 +573,24 @@ func newSecView(r Report, digest string, l Locale) secView {
 		for _, x := range c.Roles {
 			reason := optText(x.Reason, "-")
 			detail := code(reason)
-			if reason == "no_review_scope" {
+			if x.Reason != nil {
 				detail = txt(reasonText(l, reason))
 			}
-			rt.Rows = append(rt.Rows, []secCell{code(x.Key), txt(lab(l, "task_status", optText(x.TaskStatus, "-"))), code(x.Result), detail})
+			rt.Rows = append(rt.Rows, []secCell{txt(reviewRoleLabel(l, x.Key)), txt(lab(l, "task_status", optText(x.TaskStatus, "-"))), txt(lab(l, "result", x.Result)), detail})
 		}
 		cb.Parts = append(cb.Parts, secPart{Heading: l.Label("review.roles"), Table: rt})
 	}
 	if c.Ledger != nil {
-		cb.Parts = append(cb.Parts, ledgerParts(l, *c.Ledger)...)
+		cb.Parts = append(cb.Parts, secPart{Fold: ledgerSummary(l, *c.Ledger), Parts: ledgerParts(l, *c.Ledger)})
 	}
 	if c.LeadFollowups != nil {
 		cb.Parts = append(cb.Parts, leadFollowupParts(l, *c.LeadFollowups)...)
 	}
 	cb.Parts = append(cb.Parts, secPart{Heading: l.Label("review.findings"), Findings: pick(c.FindingIDs), Empty: l.Label("review.no_findings")})
 	if len(c.Limits) > 0 {
-		lp := secPart{Heading: l.Label("review.limits"), Model: tf(l, "model.performed_observations", "review.interpret")}
+		lp := secPart{Heading: l.Label("review.limits"), Model: l.Label("model.performed_observations")}
 		for _, x := range c.Limits {
-			lp.List = append(lp.List, secItem{Text: x.Statement, Codes: x.ObservationIDs})
+			lp.List = append(lp.List, secItem{Text: x.Statement, Link: SectionStaticAnalysis})
 		}
 		cb.Parts = append(cb.Parts, lp)
 	}
@@ -608,7 +638,23 @@ func leadFollowupParts(l Locale, x LeadFollowups) []secPart {
 	counts("leads.unresolved", x.LeadsUnresolved, reason)
 	counts("leads.not_run", x.TasksNotRun, reason)
 	counts("leads.dispositions", x.Dispositions, func(k string) string { return lab(l, "leads.disposition", k) })
+	if x.LeadsAsked == 0 {
+		return []secPart{{Fold: tf(l, "leads.empty_summary", x.LeadsAsked), Parts: out}}
+	}
 	return out
+}
+
+func ledgerSummary(l Locale, x ReviewLedger) string {
+	if x.Files == nil {
+		return l.Label("ledger.heading")
+	}
+	reviewed := 0
+	for _, m := range x.Modules {
+		if m.FilesAccepted != nil && *m.FilesAccepted > 0 {
+			reviewed++
+		}
+	}
+	return tf(l, "ledger.module_summary", len(x.Modules), reviewed)
 }
 
 // ledgerParts render the code review ledger: its header, one row per module
@@ -620,7 +666,7 @@ func ledgerParts(l Locale, x ReviewLedger) []secPart {
 		scope += " — " + reasonText(l, *x.Scope.Reason)
 	}
 	head := secPart{Heading: l.Label("ledger.heading"), Paras: []string{l.Label("ledger.lead"), l.Label("ledger.status." + x.Status),
-		tf(l, "ledger.scope", x.Scope.Key, scope), tf(l, "ledger.calls", optInt(x.CallsUsed, unknown), optInt(x.MaxCalls, unknown)),
+		tf(l, "ledger.scope", scope), tf(l, "ledger.calls", optInt(x.CallsUsed, unknown), optInt(x.MaxCalls, unknown)),
 		tf(l, "ledger.bytes", optInt(x.RequestBytesSent, unknown), optInt(x.MaxRequestBytes, unknown))}}
 	if x.ExtendedCoverage {
 		head.Paras = append(head.Paras, l.Label("ledger.extended"))
@@ -736,9 +782,9 @@ func detectionPlace(l Locale, x SecretDetection) string {
 // is shown once.
 func codeItem(l Locale, c string) secItem {
 	if t := l.Code(c); t != c {
-		return secItem{Text: t, Codes: []string{c}}
+		return secItem{Text: t}
 	}
-	return secItem{Codes: []string{c}}
+	return secItem{Text: l.Label("reading.unknown_reason")}
 }
 
 func joinOr(list []string, def string) string {
@@ -828,6 +874,7 @@ func renderMarkdownSections(r Report, digest string, l Locale) []byte {
 		b.WriteByte('\n')
 	}
 	mdHeader(p, r, v.view, l)
+	mdPart(p, v.ReadingGuide(), l)
 	mdCoverageLine(p, v.Actions)
 	for _, s := range v.Sections {
 		mdSectionAnchor(p, s.ID)
@@ -836,6 +883,8 @@ func renderMarkdownSections(r Report, digest string, l Locale) []byte {
 		if s.ID == "overview" {
 			mdActionBlock(p, v.Actions, l)
 			mdReadingOverview(p, v)
+			mdPart(p, secPart{Fold: l.Label("opening.coverage_details"), Parts: s.Parts}, l)
+			continue
 		}
 		for _, part := range s.Parts {
 			mdComparisonAnchor(p, v.Decision, v.Behaviors, part.Anchor)
@@ -860,7 +909,9 @@ func mdCell(c secCell) string {
 	if c.Code {
 		text = mdCode(c.Text + c.Suffix)
 	}
-	if c.URL != "" {
+	if c.Anchor == SectionGaps {
+		text = "[" + text + "](#gaps)"
+	} else if c.URL != "" {
 		text = "[" + text + "](<" + c.URL + ">)"
 	}
 	if c.Note != "" {
@@ -957,6 +1008,9 @@ func mdPart(p func(...string), part secPart, l Locale) {
 	if len(part.List) > 0 {
 		for _, it := range part.List {
 			mdItem(p, it)
+			if it.Link != "" {
+				p("  [", mdText(l.Label("reading.view")), "](#", it.Link, ")")
+			}
 		}
 		p()
 	}
@@ -1056,6 +1110,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{if .HasStatusBanner}}<p class="report-hero-note" role="status">{{.Banner}}</p>{{end}}
 {{if not .R.Export.IncludeCode}}<p class="report-hero-note">{{.L.Label "opening.code_free"}}</p>{{end}}
 </header>
+{{template "part" (pair .L .ReadingGuide)}}
 {{template "action_coverage" .}}
 {{$l := .L}}{{range .Sections}}<section id="{{.ID}}" data-section="{{.ID}}" class="export-section">
 <h2>{{.Title}}</h2>
@@ -1106,6 +1161,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <h3>{{.L.Label "limitations"}}</h3>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>
 {{end}}</section>
+{{template "part" (pair .L .FindingReferences)}}
 <details class="card report-disclosure"><summary>{{reportIcon "chevron-down"}} {{.L.Label "identity.technical"}}</summary>
 <div class="scroll"><table>
 {{range .Identity}}<tr><th scope="row">{{.Label}}</th><td>{{.Value}}</td></tr>{{end}}
@@ -1253,20 +1309,19 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{end}}{{template "workflow_reading" .Workflow}}{{range .Sources}}{{template "citation" .}}{{end}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
 <h4>{{.Title}}</h4>
 <ul>
-<li>id: <code>{{.ID}}</code></li>
-<li>category / severity: <code>{{.Category}}</code> / <code>{{.Severity}}</code> — {{.SeverityReason}}</li>
-<li>validation / disposition: <code>{{.Validation}}</code> / <code>{{.Disposition}}</code></li>{{with .LeadRefinement}}
-<li>{{$l.Label "finding.lead_refinement"}}: <code>{{.CandidateID}}</code> · <code>{{.Lead}}</code> · <code>{{.TaskKey}}</code> — {{.OriginalTitle}}</li>{{end}}
-{{range .Locations}}<li>location: <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
-{{range .Conditions}}<li>발생 조건 (<code>{{.Status}}</code>) {{.Statement}} <code>{{join .EvidenceIDs ","}}</code></li>{{end}}
-{{if .CounterevidenceIDs}}<li>반대 근거 <code>{{join .CounterevidenceIDs ","}}</code></li>{{end}}
-<li>impact: {{.Impact}}</li>
-{{range .Claims}}<li>claim (<code>{{.Kind}}</code>): {{.Assertion}} <code>{{join .EvidenceIDs ","}}</code></li>{{end}}
-{{range .Evidence}}<li>evidence <code>{{.ID}}</code> (<code>{{.Kind}}</code>): {{.Description}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}{{if .Location}}{{template "citation" (findingCitation $l .)}}{{end}}</li>{{end}}
-{{range .ObservationIDs}}<li>observation <a href="#{{.}}"><code>{{.}}</code></a></li>{{end}}
-<li>recommendation: {{.Recommendation.Summary}}</li>
-{{range .Verification}}<li>verification: {{.}}</li>{{end}}
-{{range .Limitations}}<li>limitation: {{limitationHTML $l .}}</li>{{end}}
+<li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
+<li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with .LeadRefinement}}
+<li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}
+{{range .Locations}}<li>{{$l.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
+{{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
+{{$counter := .CounterevidenceIDs}}
+<li>{{$l.Label "opening.impact"}} · {{.Impact}}</li>
+{{range .Claims}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.claim" .Kind}} · {{.Assertion}}</li>{{end}}
+{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$l.Label "opening.counterevidence"}}{{else}}{{$l.Label "finding.evidence"}}{{end}} · {{lab $l "evidence_kind" .Kind}} · {{.Description}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}{{if .Location}}{{template "citation" (findingCitation $l .)}}{{end}}</li>{{end}}
+{{range .ObservationIDs}}<li><a href="#{{.}}">{{$l.Label "finding.observations"}}</a></li>{{end}}
+<li>{{$l.Label "opening.recommendation"}} · {{.Recommendation.Summary}}</li>
+{{range .Verification}}<li>{{$l.Label "opening.verification"}} · {{.}}</li>{{end}}
+{{range .Limitations}}<li>{{$l.Label "limitations"}} · {{limitationHTML $l .}}</li>{{end}}
 </ul></section>
 {{end}}{{if .Cards}}<div class="report-export-workbench">
 <div class="report-workbench-index">

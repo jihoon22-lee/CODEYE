@@ -240,7 +240,7 @@ describe('summary grouping', () => {
     expect(improvementHints(r.sections!.gaps, null, project, many).find((h) => h.key === 'budget')!.text).toBe(ko.improve.budgetCallsMax(99, 60, 99 + 118 + 2));
   });
 
-  it('keeps analysis statistics and full gap rows behind keyboard-reachable disclosures', () => {
+  it('folds analysis statistics and lists each gap group once', () => {
     const r = load(sectioned);
     const { container } = render(<ReportDocument report={r} />);
     expect(container.querySelector('.report-summary')).toBeNull();
@@ -252,13 +252,7 @@ describe('summary grouping', () => {
     expect(lines.some((x) => x!.startsWith(t.sections.summary.static(f.diagnostics.total, f.diagnostics.rules, f.diagnostics.tools)))).toBe(true);
     if (r.project) fireEvent.click(within(container).getByRole('tab',{name:t.sections.titles.gaps}));
     const gaps = container.querySelector('#report-section-gaps') as HTMLElement;
-    const more = within(gaps).getByText(t.sections.summary.allGaps(r.sections!.gaps.length));
-    // A native summary element: focusable and toggled by the keyboard.
-    expect(more.tagName).toBe('SUMMARY');
-    const details = more.closest('details') as HTMLDetailsElement;
-    expect(details.querySelector('table')).toBeNull();
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-    expect(details.querySelectorAll('tbody tr').length).toBe(r.sections!.gaps.length);
+    expect(gaps.querySelectorAll('table')).toHaveLength(1);
+    expect(gaps.querySelectorAll('tbody tr')).toHaveLength(gapGroups(r.sections!.gaps).length);
   });
 });

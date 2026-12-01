@@ -81,6 +81,8 @@ export type AnalysisReport = {
   snapshot: string;
   status: string;
   verdict: string;
+  scopeMode?: string;
+  testStatus?: string;
   aiReview: string;
   aiReviewReasons: string[];
   counts: {
@@ -487,6 +489,8 @@ export function parseAnalysisReport(
     snapshot: str(input.snapshot_id),
     status: str(r.status),
     verdict: str(r.quality_verdict),
+    scopeMode: nullable(coverage.scope_mode) ?? undefined,
+    testStatus: nullable(coverage.test_status) ?? undefined,
     aiReview: str(aiReview.status),
     aiReviewReasons: [
       ...array(aiReview.required_tasks ?? [], task => nullable(object(task).reason)),

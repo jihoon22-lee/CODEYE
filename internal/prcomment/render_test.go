@@ -1,6 +1,7 @@
 package prcomment
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -59,5 +60,21 @@ func TestRenderedCommentWithNothingInTheChanges(t *testing.T) {
 	}
 	if want := "변경 밖(기존 코드)에는 발견 "; !strings.Contains(body, want) {
 		t.Fatalf("comment lacks %q:\n%s", want, body)
+	}
+}
+
+func TestReportLinkRequiresConfiguredOrigin(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.PullRequest.Items = nil
+	in := Input{ProjectID: project, RunID: runA, Report: &r}
+	if body := Render(in); strings.Contains(body, "](http") || !strings.Contains(body, fmt.Sprintf(msg("omitted"), len(r.Findings))) {
+		t.Error("footer without origin")
+	}
+	in.PublicOrigin = "https://codeye.example"
+	if body := Render(in); !strings.Contains(body, "[CODEYE 보고서](https://codeye.example/#project="+project+"&run="+runA+")") {
+		t.Error("missing report deep link")
 	}
 }

@@ -8,6 +8,7 @@ package prcomment
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -31,6 +32,7 @@ const (
 // Input is what a comment is rendered from.
 type Input struct {
 	ProjectID, RunID string
+	PublicOrigin     string
 	// Version is the publication version: the run's creation time in
 	// microseconds. A later run of the pull request has a higher one.
 	Version int64
@@ -80,7 +82,7 @@ func Render(in Input) string {
 	r := in.Report
 	if r == nil {
 		fmt.Fprintf(&b, msg("no_report")+"\n", short(p.HeadSHA))
-		return finish(&b)
+		return finish(&b, msg("report_sentence"))
 	}
 	fmt.Fprintf(&b, "- "+msg("status")+"\n", report.Korean.Label("status."+r.Status), report.Korean.Label("verdict."+r.QualityVerdict))
 	fmt.Fprintf(&b, "- "+msg("head")+"\n", short(p.HeadSHA), short(p.BaseSHA))
@@ -167,20 +169,33 @@ func Render(in Input) string {
 		}
 		b.WriteString("\n")
 	}
-	return finish(&b)
+	footer := msg("report_sentence")
+	if in.PublicOrigin != "" {
+		footer = fmt.Sprintf(msg("report_link"), in.PublicOrigin+"/#project="+url.QueryEscape(in.ProjectID)+"&run="+url.QueryEscape(in.RunID))
+	}
+	return finish(&b, fmt.Sprintf(msg("omitted"), len(r.Findings)-shownF)+" "+footer)
 }
 
-func finish(b *strings.Builder) string {
-	b.WriteString("<sub>" + msg("footer") + "</sub>\n")
+// ConfiguredOrigin uses the same first, canonical public address as the service.
+func ConfiguredOrigin(origins []string) string {
+	if len(origins) == 0 {
+		return ""
+	}
+	return origins[0]
+}
+
+func finish(b *strings.Builder, ending string) string {
+	footer := "<sub>" + msg("footer") + "</sub>\n\n" + ending + "\n"
 	out := b.String()
-	if len(out) > MaxBody {
-		cut := MaxBody - 200
+	if len(out)+len(footer) > MaxBody {
+		mark := "\n\n" + msg("cut") + "\n"
+		cut := MaxBody - len(footer) - len(mark)
 		for cut > 0 && !utf8.RuneStart(out[cut]) {
 			cut--
 		}
-		out = out[:cut] + "\n\n" + msg("cut") + "\n"
+		out = out[:cut] + mark
 	}
-	return out
+	return out + footer
 }
 
 type findingAt struct {

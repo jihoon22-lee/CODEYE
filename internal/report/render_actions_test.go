@@ -342,7 +342,58 @@ func TestPartialReviewWithoutCardsAndFoldSummaries(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(md, "<details><summary>도구 진단 2건 중 0건 판정&#40;문제·무해&#41;, 1건 판단 보류 &#40;규칙 2종, 도구 1종&#41;</summary>") {
+	if !strings.Contains(md, "<details><summary>도구 진단 2건 · 문제 또는 무해로 분류 0건 · 판단할 수 없음 1건 &#40;규칙 2종, 도구 1종&#41;</summary>") {
 		t.Fatal("the diagnostic fold summary is not entity-encoded")
+	}
+}
+
+func TestOverviewReadingOrderAndDisclosures(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	md, html := renderBoth(t, r, DetailSummary)
+	overview := strings.Split(md, "<a id=\"environment\"></a>")[0]
+	for _, old := range []string{"함께 확인할 것", "우선 확인할 발견", "### 먼저 볼 것", "supported", "unreviewed", " / low", "`review_interpret_1`"} {
+		if strings.Contains(overview, old) {
+			t.Errorf("overview still shows %q", old)
+		}
+	}
+	for _, want := range []string{"읽는 법", "비밀정보로 보이는 값", "확인되지 않은 후보", "파일과 원문 줄 범위"} {
+		if !strings.Contains(md, want) || !strings.Contains(html, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if n := strings.Count(overview, "**발생 조건"); n != 1 {
+		t.Errorf("action condition rendered %d times", n)
+	}
+	if n := strings.Count(md, "파일과 원문 줄 범위"); n != 1 {
+		t.Errorf("file table rendered %d times", n)
+	}
+	for _, fold := range []string{"검토 범위와 집계", "단서 후속 조사", "모듈 3개 중 2개"} {
+		if !strings.Contains(md, "<summary>"+fold) {
+			t.Errorf("missing disclosure %s", fold)
+		}
+	}
+}
+
+func TestReportUsesOneGapExplanation(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	md, html := renderBoth(t, r, DetailSummary)
+	reason := reasonText(Korean, "toolchain_unavailable")
+	for _, output := range []struct{ body, reason string }{{md, mdText(reason)}, {html, reason}} {
+		if strings.Count(output.body, output.reason) != 1 {
+			t.Error("toolchain gap needs one explanation")
+		}
+		if !strings.Contains(output.body, "0건은 통과가 아님") {
+			t.Error("missing local warning")
+		}
+	}
+}
+
+func TestFullFindingUsesReaderLabels(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	md, h := renderBoth(t, r, DetailFull)
+	for _, word := range []string{"validation / disposition", "category / severity", "- id: `review_interpret_1`", "<li>id: <code>review_interpret_1</code>"} {
+		if strings.Contains(md, word) || strings.Contains(h, word) {
+			t.Errorf("raw finding label %q", word)
+		}
 	}
 }

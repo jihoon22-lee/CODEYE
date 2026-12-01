@@ -347,7 +347,7 @@ describe('a finding a lead follow-up refined', () => {
       { task: 'review.leads', candidate: 'investigate_1', lead: 'lead_1', originalTitle: lineage.original_title });
     render(<FindingCard f={report.findings.find(f => f.id === 'review_investigate_1')!} />);
     expect(screen.getAllByText(t.refinement).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(`${t.refinementLineage('investigate_1', 'lead_1', 'review.leads')} — ${lineage.original_title}`).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(lineage.original_title).length).toBeGreaterThan(0);
 
     const other = example('report.json');
     other.findings.find((f: Doc) => f.id === 'review_interpret_1').lead_refinement = lineage;
@@ -358,4 +358,31 @@ describe('a finding a lead follow-up refined', () => {
     older.findings.find((f: Doc) => f.id === 'review_investigate_1').lead_refinement = lineage;
     expect(() => parseAnalysisReport(older, older.run_id)).toThrow();
   });
+});
+
+it('keeps one action group, a reading guide and folded coverage records', () => {
+  const doc = example('report.json');
+  const report = parseAnalysisReport(doc, doc.run_id);
+  render(<ReportDocument report={report} />);
+  const group = document.querySelector('.report-actions .report-group')!;
+  expect(group.textContent).toContain('비밀정보로 보이는 값');
+  expect(group.textContent).not.toMatch(/unreviewed|supported|review_interpret_1/);
+  expect(group.textContent?.match(/발생 조건/g)).toHaveLength(1);
+  expect(screen.getByText('읽는 법').closest('details')?.open).toBe(false);
+  expect(screen.queryByRole('heading', {name: '함께 확인할 것'})).toBeNull();
+  fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
+  for (const title of [/단서 후속 조사.*0/, /모듈 3개 중 2개/]) {
+    expect([...document.querySelectorAll('summary')].some(el => title.test(el.textContent ?? '') && !el.parentElement?.hasAttribute('open'))).toBe(true);
+  }
+});
+
+it('links failed checks to a single explanation and keeps the zero warning at the check', () => {
+  const doc = example('report.json');
+  render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+  fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.static_analysis}));
+  const links = screen.getAllByRole('button', {name: /분석 공백 보기 · 0건은 통과가 아님/});
+  expect(links.length).toBeGreaterThan(0);
+  fireEvent.click(links[0]);
+  expect(screen.getByRole('tab', {name: t.sections.titles.gaps}).getAttribute('aria-selected')).toBe('true');
+  expect(within(screen.getByRole('tabpanel', {name: t.sections.titles.gaps})).getAllByText(/노드의 toolchain이 없거나/)).toHaveLength(1);
 });

@@ -83,7 +83,11 @@ func staticCheckCounts(languages []StaticLanguage) (planned, accepted int) {
 	return planned, accepted
 }
 
-func checkOutcome(l Locale, tool StaticTool) string {
+func (v secView) checkOutcome(tool StaticTool) string {
+	l := v.L
+	if !checkCompleted(tool) && v.taskGaps[[2]string{tool.TaskKey, optText(tool.TaskReason, "")}] {
+		return lab(l, "task_status", tool.TaskStatus) + " · " + l.Label("inspection.gap_link")
+	}
 	status := lab(l, "task_status", tool.TaskStatus)
 	if tool.TaskReason != nil {
 		return status + " · " + reasonText(l, *tool.TaskReason)
@@ -92,15 +96,6 @@ func checkOutcome(l Locale, tool StaticTool) string {
 		return status + " · " + lab(l, "result", tool.Result)
 	}
 	return status
-}
-
-// reasonCodes is the raw reason code behind a check's outcome text, kept
-// beside the words for an operator.
-func reasonCodes(tool StaticTool) []string {
-	if tool.TaskReason == nil {
-		return nil
-	}
-	return []string{*tool.TaskReason}
 }
 
 func checkFileScope(l Locale, tool StaticTool, submitted bool) string {
@@ -174,16 +169,13 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 			if len(rows) == 1 {
 				part := v.staticTaskPart(tool, kind, coverage[tool.TaskKey], obs, false)
 				part.List[0].Label = name
-				if strings.Contains(tool.TaskKey, ".") {
-					part.List[0].Codes = append([]string{tool.TaskKey}, part.List[0].Codes...)
-				}
 				if detail != "" {
 					part.List[0].Text += " · " + detail
 				}
 				category.Parts = append(category.Parts, part)
 				continue
 			}
-			outcome := checkOutcome(l, tool)
+			outcome := v.checkOutcome(tool)
 			if detail != "" {
 				outcome += " · " + detail
 			}
@@ -191,7 +183,7 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 			for _, row := range rows {
 				fold.Parts = append(fold.Parts, v.staticTaskPart(row, kind, coverage[row.TaskKey], obs, true))
 			}
-			category.Parts = append(category.Parts, secPart{List: []secItem{{Label: name, Text: outcome, Codes: reasonCodes(tool)}}, Parts: []secPart{fold}})
+			category.Parts = append(category.Parts, secPart{List: []secItem{{Label: name, Text: outcome, Link: v.gapLink(tool)}}, Parts: []secPart{fold}})
 		}
 		if len(category.Parts) == 0 {
 			if kind == "other" || language.Ecosystem == nil {
@@ -204,16 +196,19 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 	return parts
 }
 
+func (v secView) gapLink(tool StaticTool) string {
+	if !checkCompleted(tool) && v.taskGaps[[2]string{tool.TaskKey, optText(tool.TaskReason, "")}] {
+		return SectionGaps
+	}
+	return ""
+}
+
 func (v secView) staticTaskPart(tool StaticTool, kind string, coverage ToolCoverage, obs map[string]Observation, grouped bool) secPart {
 	l := v.L
 	item := secItem{}
-	if grouped {
-		item.Codes = []string{tool.TaskKey}
-	} else {
-		item.Text = checkOutcome(l, tool)
-	}
-	if !checkCompleted(tool) {
-		item.Codes = append(item.Codes, reasonCodes(tool)...)
+	if !grouped {
+		item.Text = v.checkOutcome(tool)
+		item.Link = v.gapLink(tool)
 	}
 	total := 0
 	for _, id := range tool.ObservationIDs {
@@ -259,18 +254,18 @@ var (
 )
 
 // coverageNotesPart folds a tool row's limitations and coverage counters in
-// words, the raw code beside each. The row's own task reason is already in its
+// words. The row's own task reason is already in its
 // outcome line and is not repeated. ok is false when the row has nothing more.
 func coverageNotesPart(l Locale, c ToolCoverage, taskReason *string) (secPart, bool) {
 	var items []secItem
 	for _, code := range c.Limitations {
 		if base := strings.SplitN(code, ":", 2)[0]; !shownLimitations[base] && (taskReason == nil || base != strings.SplitN(*taskReason, ":", 2)[0]) {
-			items = append(items, secItem{Text: reasonText(l, code), Codes: []string{code}})
+			items = append(items, secItem{Text: reasonText(l, code)})
 		}
 	}
 	for _, key := range sortedKeys(c.Packages) {
 		if !shownCounters[key] {
-			items = append(items, secItem{Text: l.Unit(key) + ": " + strconv.Itoa(c.Packages[key]), Codes: []string{key}})
+			items = append(items, secItem{Text: l.Unit(key) + ": " + strconv.Itoa(c.Packages[key])})
 		}
 	}
 	if len(items) == 0 {
@@ -425,7 +420,7 @@ func (v secView) measurementParts(obs map[string]Observation, detail bool) []sec
 		if checkCompleted(tool) {
 			line += " · " + checkFileScope(l, tool, name == "duplicated_lines")
 		} else {
-			line += " · " + checkOutcome(l, tool)
+			line += " · " + v.checkOutcome(tool)
 		}
 		units := coverage[key].Packages
 		if n, ok := units["functions_measured"]; ok && checkCompleted(tool) {
@@ -441,6 +436,10 @@ func (v secView) measurementParts(obs map[string]Observation, detail bool) []sec
 			line += " · " + l.Label("measurement.threshold."+name)
 		}
 		part := secPart{Heading: heading, Paras: []string{line}}
+		if target := v.gapLink(tool); target != "" {
+			part.Paras = nil
+			part.List = []secItem{{Text: line, Link: target}}
+		}
 		if paths := coverage[key].ProcessedPaths; detail && len(paths) > 0 {
 			label := "inspection.processed_paths"
 			if name == "duplicated_lines" {

@@ -261,7 +261,7 @@ function FindingDetails({ f, history }: { f: Finding; history?: ReactNode }) {
         {f.refinement && (
           <>
             <dt>{t.refinement}</dt>
-            <dd>{t.refinementLineage(f.refinement.candidate, f.refinement.lead, f.refinement.task)} — {f.refinement.originalTitle}</dd>
+            <dd data-candidate={f.refinement.candidate} data-lead={f.refinement.lead} data-task={f.refinement.task}>{f.refinement.originalTitle}</dd>
           </>
         )}
         <dt>{t.verification}</dt>
@@ -427,7 +427,7 @@ export function ReportCalls({ report }: { report: AnalysisReport }) {
   );
 }
 
-export function ReportTasks({ report }: { report: AnalysisReport }) {
+export function ReportTasks({ report, technical = false }: { report: AnalysisReport; technical?: boolean }) {
   return (
     <details>
       <summary>{t.tasks}</summary>
@@ -447,7 +447,7 @@ export function ReportTasks({ report }: { report: AnalysisReport }) {
                   <code>{row.key}</code>
                 </td>
                 <td>{label(t.statuses, row.status)}</td>
-                <td>{row.reason ? explainReason(row.reason) : '—'}</td>
+                <td>{row.reason ? (technical ? <code>{row.reason}</code> : explainReason(row.reason)) : '—'}</td>
               </tr>
             ))}
           </tbody>

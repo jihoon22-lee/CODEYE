@@ -13,8 +13,8 @@ import (
 // report; no number, severity or sentence is made up. A reader gets, in order:
 //
 //  1. the action cards (supported or reproduced findings on primary paths),
-//  2. documents that disagree with the implementation,
-//  3. notices of other sections (secret detections, environment mismatches),
+//  2. notices of secrets, environment mismatches and conflicting guidance,
+//  3. documents that disagree with the implementation,
 //  4. candidates that need more checking and the tool diagnostics grouped by
 //     analyzer and rule, both collapsed.
 //
@@ -22,7 +22,6 @@ import (
 // missing, failed or unsupported work is never read as success.
 
 const (
-	actionCardLimit   = 100
 	mismatchCardLimit = 5
 	diagPlaceLimit    = 25
 )
@@ -115,8 +114,7 @@ type actionBlock struct {
 	Mismatches, MismatchMore      []mismatchCard
 	MismatchMoreLabel             string
 
-	NoticesHeading string
-	Notices        []secItem
+	Notices []secItem
 
 	Candidates, Secondary candidateFold
 	Diagnostics           diagFold
@@ -239,10 +237,7 @@ func (v secView) buildActions() actionBlock {
 	}
 
 	primary, secondaryActions := v.actionableFindings()
-	for i, f := range primary {
-		if i == actionCardLimit {
-			break
-		}
+	for _, f := range primary {
 		a.Cards = append(a.Cards, v.actionCard(f, anchors))
 	}
 	mismatches := v.mismatchCards(anchors)
@@ -331,7 +326,6 @@ func (v secView) buildActions() actionBlock {
 		}
 	}
 	if len(a.Notices) > 0 {
-		a.NoticesHeading = l.Label("actions.notices_heading")
 		// The anchors are section ids; drop a link to a section that is absent.
 		for i := range a.Notices {
 			if !anchors[a.Notices[i].Link] {
@@ -351,7 +345,7 @@ func (v secView) buildActions() actionBlock {
 func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
 	l := v.L
 	c := actionCard{
-		Anchor: "action-" + f.ID, FindingID: f.ID, Title: openingText(f.Title, f.ID),
+		Anchor: "action-" + f.ID, FindingID: f.ID, Title: openingText(v.FindingTitle[f.ID], l.Label("col.finding")),
 		State: lab(l, "validation", f.Validation), ValidationCode: f.Validation,
 		Severity: tf(l, "actions.severity", lab(l, "severity", f.Severity)), SeverityCode: f.Severity, Tone: "ready",
 	}
@@ -385,7 +379,17 @@ func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
 			*target = append(*target, actionRow{Label: l.Label(label), Text: text})
 		}
 	}
+	seenConditions := map[[2]string]bool{}
 	for _, x := range f.Conditions {
+		statement := strings.TrimRight(strings.Join(strings.Fields(x.Statement), " "), ".。")
+		if stem, ok := strings.CutSuffix(statement, "하는 경우"); ok {
+			statement = stem + "한다"
+		}
+		key := [2]string{x.Status, statement}
+		if seenConditions[key] {
+			continue
+		}
+		seenConditions[key] = true
 		add(&c.Before, "opening.condition."+x.Status, x.Statement)
 	}
 	add(&c.Before, "opening.impact", f.Impact)
@@ -471,7 +475,7 @@ func (v secView) candidateFold(id, label, note string, findings []Finding, ancho
 	}
 	for _, f := range findings {
 		row := candidateRow{
-			Title: openingText(f.Title, f.ID), State: lab(l, "validation", f.Validation), Tone: "attention",
+			Title: openingText(v.FindingTitle[f.ID], l.Label("col.finding")), State: lab(l, "validation", f.Validation), Tone: "attention",
 			Severity: tf(l, "actions.severity", lab(l, "severity", f.Severity)),
 		}
 		if f.Validation == ValidationSupported || f.Validation == ValidationReproduced {
@@ -873,32 +877,33 @@ func mdActionBlock(p func(...string), a actionBlock, l Locale) {
 		p(mdText(text))
 		p()
 	}
-	for _, c := range a.Cards {
-		mdReadingAnchor(p, c.Anchor)
-		p("#### ", mdText(c.Title))
+	for i, c := range a.Cards {
+		rank := strconv.Itoa(i+1) + ". "
+		p(rank, "**", mdText(c.Title), "**")
 		p()
-		p("**", mdText(c.State), "** · ", mdText(c.Severity))
+		indent := strings.Repeat(" ", len(rank))
+		cardLine := func(parts ...string) {
+			for _, line := range strings.Split(strings.Join(parts, ""), "\n") {
+				if line == "" {
+					p()
+				} else {
+					p(indent, line)
+				}
+			}
+		}
+		mdReadingAnchor(cardLine, c.Anchor)
+		mdRankedCard(cardLine, c)
+	}
+	if len(a.Notices) > 0 {
+		for i, it := range a.Notices {
+			rank := strconv.Itoa(len(a.Cards)+i+1) + ". "
+			if it.Link != "" {
+				p(rank, "[", mdText(it.Text), "](#", it.Link, ")")
+			} else {
+				p(rank, mdText(it.Text))
+			}
+		}
 		p()
-		for _, row := range c.Before {
-			mdActionRow(p, row)
-		}
-		if len(c.Before) > 0 {
-			p()
-		}
-		if c.Source.Location != "" {
-			mdCitations(p, []sourceCitation{c.Source})
-		} else if c.Location != "" {
-			p(mdCode(c.Location))
-			p()
-		}
-		for _, row := range c.After {
-			mdActionRow(p, row)
-		}
-		p()
-		if c.EvidenceLink != "" {
-			p("[", mdText(c.EvidenceLabel), "](#", c.EvidenceLink, ")")
-			p()
-		}
 	}
 	if a.MismatchHeading != "" {
 		p("### ", mdText(a.MismatchHeading))
@@ -914,21 +919,34 @@ func mdActionBlock(p func(...string), a actionBlock, l Locale) {
 			p()
 		}
 	}
-	if len(a.Notices) > 0 {
-		p("### ", mdText(a.NoticesHeading))
-		p()
-		for _, it := range a.Notices {
-			if it.Link != "" {
-				p("- [", mdText(it.Text), "](#", it.Link, ")")
-			} else {
-				p("- ", mdText(it.Text))
-			}
-		}
-		p()
-	}
 	mdCandidateFold(p, a.Candidates)
 	mdCandidateFold(p, a.Secondary)
 	mdDiagnosticFold(p, a.Diagnostics)
+}
+
+func mdRankedCard(p func(...string), c actionCard) {
+	p("**", mdText(c.State), "** · ", mdText(c.Severity))
+	p()
+	for _, row := range c.Before {
+		mdActionRow(p, row)
+	}
+	if len(c.Before) > 0 {
+		p()
+	}
+	if c.Source.Location != "" {
+		mdCitations(p, []sourceCitation{c.Source})
+	} else if c.Location != "" {
+		p(mdCode(c.Location))
+		p()
+	}
+	for _, row := range c.After {
+		mdActionRow(p, row)
+	}
+	p()
+	if c.EvidenceLink != "" {
+		p("[", mdText(c.EvidenceLabel), "](#", c.EvidenceLink, ")")
+		p()
+	}
 }
 
 func mdMismatchCards(p func(...string), cards []mismatchCard) {
