@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import conditionCases from '../../internal/report/testdata/action_conditions.json';
 import sectioned from '../../examples/report.json';
 import withSlices from '../../examples/report-slices.json';
 import pullRequest from '../../examples/report-pull-request.json';
@@ -347,7 +348,7 @@ describe('a finding a lead follow-up refined', () => {
       { task: 'review.leads', candidate: 'investigate_1', lead: 'lead_1', originalTitle: lineage.original_title });
     render(<FindingCard f={report.findings.find(f => f.id === 'review_investigate_1')!} />);
     expect(screen.getAllByText(t.refinement).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(`${t.refinementLineage('investigate_1', 'lead_1', 'review.leads')} — ${lineage.original_title}`).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(lineage.original_title).length).toBeGreaterThan(0);
 
     const other = example('report.json');
     other.findings.find((f: Doc) => f.id === 'review_interpret_1').lead_refinement = lineage;
@@ -358,4 +359,102 @@ describe('a finding a lead follow-up refined', () => {
     older.findings.find((f: Doc) => f.id === 'review_investigate_1').lead_refinement = lineage;
     expect(() => parseAnalysisReport(older, older.run_id)).toThrow();
   });
+});
+
+it('keeps one action group, a reading guide and folded coverage records', () => {
+  const doc = example('report.json');
+  const report = parseAnalysisReport(doc, doc.run_id);
+  render(<ReportDocument report={report} />);
+  const group = document.querySelector('.report-actions .report-group')!;
+  expect(group.textContent).toContain('비밀정보로 보이는 값');
+  expect(group.textContent).not.toMatch(/unreviewed|supported|inconclusive|refuted|reproduced|review_interpret_1/);
+  expect(group.textContent?.match(/발생 조건/g)).toHaveLength(1);
+  expect(screen.getByText('읽는 법').closest('details')?.open).toBe(false);
+  expect(screen.queryByRole('heading', {name: '함께 확인할 것'})).toBeNull();
+  fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
+  for (const title of [/단서 후속 조사.*0/, /모듈 3개 중 2개/]) {
+    expect([...document.querySelectorAll('summary')].some(el => title.test(el.textContent ?? '') && !el.parentElement?.hasAttribute('open'))).toBe(true);
+  }
+});
+
+it('links failed checks to a single explanation and keeps the zero warning at the check', () => {
+  const doc = example('report.json');
+  render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+  fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.static_analysis}));
+  const links = screen.getAllByRole('button', {name: /분석 공백 보기 · 0건은 통과가 아님/});
+  expect(links.length).toBeGreaterThan(0);
+  fireEvent.click(links[0]);
+  expect(screen.getByRole('tab', {name: t.sections.titles.gaps}).getAttribute('aria-selected')).toBe('true');
+  expect(within(screen.getByRole('tabpanel', {name: t.sections.titles.gaps})).getAllByText(/노드의 toolchain이 없거나/)).toHaveLength(1);
+});
+
+it.each(conditionCases)('renders condition rows for $name', ({ conditions, keep }) => {
+  const report = scenario();
+  const finding = report.findings.find(f => f.id === 'review_interpret_1')!;
+  finding.conditions = conditions.map(c => ({ ...c, evidence: ['same-evidence'] }));
+  const { overview } = overviewOf(report);
+  const card = overview.querySelector('[data-finding-card="review_interpret_1"]')!;
+  const rows = Array.from(card.querySelectorAll('dt')).filter(dt => [a.conditions.assumed, a.conditions.verified].includes(dt.textContent!));
+  expect(rows.map(dt => [dt.textContent, dt.nextElementSibling?.textContent])).toEqual(keep.map(i => [a.conditions[conditions[i].status], conditions[i].statement]));
+});
+
+it('names the review task and file line coverage tables', () => {
+  const { report } = overviewOf(parsed('report-slices.json'));
+  fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
+  expect(report.sections!.codeReview.ledger?.files?.length).toBeGreaterThan(0);
+  expect(screen.getByText('구간별 검토 작업과 파일별 검토 줄 수').tagName).toMatch(/^H[1-6]$/);
+});
+
+it('uses the published badges in the reading guide and localizes the rejected reproduction reason', () => {
+  const {overview} = overviewOf(parsed('report.json'));
+  const guide=within(overview).getByText(t.readingGuide).closest('details')!;
+  for(const state of ['unreviewed','inconclusive','refuted','supported','reproduced']) expect(guide.textContent).toContain(t.validation[state]);
+  expect(t.reasons.reproduction_claim_rejected).toContain(t.validation.inconclusive);
+  expect(t.reasons.reproduction_claim_rejected).not.toMatch(/inconclusive/);
+});
+
+it('keeps section attention and opens the refuted priority from the coverage fold', () => {
+  const report=parsed('report.json');
+  const f=report.findings.find(x=>x.validation==='refuted')!;
+  report.priorities=[f.id];
+  report.sections!.attention=[
+    {section:'static_analysis',code:'actionable_findings',count:1},
+    {section:'code_review',code:'actionable_findings',count:1},
+    {section:'static_analysis',code:'pending_candidates',count:3},
+  ];
+  const {overview}=overviewOf(report);
+  const fold=within(overview).getByText(t.reading.operations).closest('details')!;
+  fold.open=true; fireEvent(fold,new Event('toggle'));
+  const entries=Array.from(fold.querySelectorAll('ul.attention li'));
+  expect(entries.map(x=>x.textContent)).toHaveLength(3);
+  expect(entries[0].textContent).toContain(t.sections.titles.static_analysis);
+  expect(entries[1].textContent).toContain(t.sections.attentionText.pending_candidates(3));
+  expect(entries[2].textContent).toBe((f.displayTitle??f.title)+' — '+t.validation.refuted+' · '+t.severity[f.severity]);
+  fireEvent.click(within(entries[2] as HTMLElement).getByRole('button'));
+  expect(screen.getByRole('tab',{name:t.sections.titles.code_review}).getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement?.closest('details[data-finding-id]')?.getAttribute('data-finding-id')).toBe(f.id);
+});
+
+it.each(['not_performed','performed'])('explains notices without code actions (%s) and leaves missing destinations as text', status=>{
+  const report=parsed('report.json');report.findings=[];report.aiReview=status;
+  report.sections!.attention=[{code:'secrets_detected',section:'missing',count:1}];
+  const {overview}=overviewOf(report);
+  const list=overview.querySelector('.report-ranked-actions')!;
+  expect(list.textContent).toContain(t.sections.attentionText.secrets_detected(1));
+  expect(list.querySelector('button,a')).toBeNull();
+  expect(overview.querySelector('.report-actions')?.textContent).toContain('아래 항목');
+  expect(overview.querySelector('.report-actions')?.textContent).not.toContain('목록이 비어');
+});
+
+it('shows Korean badge words for every validation state in the overview', () => {
+  const report = scenario();
+  report.priorities.push('review_investigate_1');
+  const { overview } = overviewOf(report);
+  const fold = within(overview).getByText(t.reading.operations).closest('details')!;
+  fold.open = true;
+  fireEvent(fold, new Event('toggle'));
+  for (const state of ['supported', 'unreviewed', 'refuted', 'inconclusive', 'reproduced']) {
+    expect(overview.textContent).toContain(t.validation[state]);
+    expect(overview.textContent).not.toMatch(new RegExp('\\b' + state + '\\b'));
+  }
 });

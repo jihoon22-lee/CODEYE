@@ -8,19 +8,38 @@
 
 > 일부 검사를 마치지 못했습니다\. 분석 범위에서 해당 항목을 확인할 수 있습니다\.
 
+<details>
+<summary>읽는 법</summary>
+
+도구 진단은 분석 규칙에 걸린 위치다\. 실제 문제가 있는지는 코드를 확인해야 한다\.
+
+모델 후보는 AI가 코드나 문서를 읽고 제기한 의심이다\.
+
+‘근거 있음’은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻이다\.
+
+‘실행으로 재현’은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻이다\.
+
+‘미검증’은 아직 검토하지 않은 후보이고, ‘판단 보류’는 검토했지만 결론을 내릴 근거가 부족한 후보다\.
+
+‘반증됨’은 해당 조건에서 후보의 설명이 성립하지 않는다는 반대 근거를 찾았다는 뜻이다\.
+
+주요 경로는 제품 코드를 중심으로 본 범위다\. 시험·예제 같은 부차 경로의 결과는 따로 모았다\.
+
+</details>
+
 ## 요약
 
 | 원시 진단 수와 항목 수 | 수 |
 |---|---|
-| 원시 도구 진단 | 1 |
-| 위치 미확인 진단 | 0 |
-| 항목 | 1 |
-| 조치 항목\(supported/reproduced\) | 0 |
-| 미확정 후보\(unreviewed/inconclusive\) | 1 |
-| 기각\(refuted\) | 0 |
+| 도구가 보고한 항목 | 1 |
+| 소스 위치를 확인하지 못한 항목 | 0 |
+| 전체 발견 | 1 |
+| 근거를 확인한 조치 항목 | 0 |
+| 확인되지 않은 후보 | 1 |
+| 반대 근거로 기각한 후보 | 0 |
 
-우선 확인:
-- `fnd_8dc98efebf4ba6bda61d`
+추가 확인 기록
+- go\.vet printf 진단 \(example\.go\:5\)
 
 ## AI 검토
 
@@ -59,20 +78,18 @@
 
 ### go\.vet printf 진단 \(example\.go\:5\)
 
-- id: `fnd_8dc98efebf4ba6bda61d`
-- category / severity: `correctness` / `low` — 정책 go\-vet\-v1\: go vet은 심각도를 제공하지 않으며 영향을 검토하지 않았다\. 검토 전 기본값 low이다\.
-- validation / disposition: `unreviewed` / `open`
-- location: `example.go:5-5`
-- 발생 조건 (`verified`) go vet이 이 snapshot 위치에 진단을 보고했다\. `ev_9a5607ac979b4c2b1416_tool`
-- impact: 도구가 보고한 진단이다\. 실제 영향은 검토하지 않았다\(validation\=unreviewed\)\.
-- claim (`observed`): 원문 생략\(코드 미포함 내보내기\)\. [`ev_9a5607ac979b4c2b1416_tool,ev_8dc98efebf4ba6bda61d_code`]
-- evidence `ev_8dc98efebf4ba6bda61d_code` (`code`): 진단 위치\. 경로와 blob hash를 snapshot manifest와 대조했다\. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다\. `example.go:5 sha256 33befd57c8b2`
-- evidence `ev_9a5607ac979b4c2b1416_tool` (`tool`): go vet stdout의 원시 진단\(JSON pointer로 위치 지정\)\. `25992040-6180-4857-9880-8e7b4bb632a1 /smoke.test~1example/printf/0`
-- observations: `obs_9a5607ac979b4c2b1416`
-- recommendation: 도구 메시지와 해당 snapshot 코드를 확인한다\.
-- verification: 수정 뒤 이 보고서의 실행 기록과 같은 argv로 go vet을 다시 실행해 진단이 사라지는지 확인한다\.
-- limitation: 사람이나 AI가 검토하지 않은 도구 진단이다\.
-- limitation: 정적 도구 관찰만 포함하며 실행으로 재현하지 않았다\.
+- 정확성 · 심각도 낮음 — 정책 go\-vet\-v1\: go vet은 심각도를 제공하지 않으며 영향을 검토하지 않았다\. 검토 전 기본값 low이다\.
+- 판정 · 미검증 · 게시 시점 판정 · 미판정
+- 위치 · `example.go:5-5`
+- 확인된 발생 조건 · go vet이 이 snapshot 위치에 진단을 보고했다\.
+- 영향 · 도구가 보고한 진단이다\. 실제 영향은 검토하지 않았다\(validation\=unreviewed\)\.
+- 관찰 · 원문 생략\(코드 미포함 내보내기\)\.
+- 근거 · 코드 · 진단 위치\. 경로와 blob hash를 snapshot manifest와 대조했다\. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다\. `example.go:5 sha256 33befd57c8b2`
+- 근거 · 도구 진단 · go vet stdout의 원시 진단\(JSON pointer로 위치 지정\)\. `25992040-6180-4857-9880-8e7b4bb632a1 /smoke.test~1example/printf/0`
+- 개선 방향 · 도구 메시지와 해당 snapshot 코드를 확인한다\.
+- 확인 방법 · 수정 뒤 이 보고서의 실행 기록과 같은 argv로 go vet을 다시 실행해 진단이 사라지는지 확인한다\.
+- 한계와 공백 · 사람이나 AI가 검토하지 않은 도구 진단이다\.
+- 한계와 공백 · 정적 도구 관찰만 포함하며 실행으로 재현하지 않았다\.
 
 ## 원시 도구 관찰
 
@@ -109,6 +126,15 @@
 
 - AI 검토를 수행하지 않았거나 그 결과를 검증하지 못함 — 도구 진단만 포함함 \(미검토\)
 - 고정 스냅샷에서 표시할 발췌를 확보하지 못함 \(참고\)
+
+<details>
+<summary>발견별 기술 참조</summary>
+
+| 발견 | 제목 | 근거 | 관련 도구 진단 |
+|---|---|---|---|
+| `fnd_8dc98efebf4ba6bda61d` | go\.vet printf 진단 \(example\.go\:5\) | `ev_8dc98efebf4ba6bda61d_code, ev_9a5607ac979b4c2b1416_tool` | `obs_9a5607ac979b4c2b1416` |
+
+</details>
 
 ### 기술 상세
 

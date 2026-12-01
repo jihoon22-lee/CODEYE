@@ -118,11 +118,11 @@ func TestPosterKeepsOneCommentAndNeverGoesBack(t *testing.T) {
 	// Someone pasted the marker into their own comment.
 	fake.AddComment("acme/widget", 7, "mallory", ProjectMarker(project)+"\nnot CODEYE")
 	m := &memStore{sources: map[string]postgres.CommentPreview{}, posted: map[string]bool{}, versions: map[string]int64{}, outcomes: map[string]postgres.CommentOutcome{}}
-	p := &Poster{Store: m, GitHub: func(context.Context, string) (*github.Client, string) { return github.New(fake.URL, token), "" }}
+	p := &Poster{PublicOrigin: "https://codeye.example", Store: m, GitHub: func(context.Context, string) (*github.Client, string) { return github.New(fake.URL, token), "" }}
 	ctx := context.Background()
 
 	// Preview first: nothing is written.
-	body, current, err := Preview(ctx, github.New(fake.URL, token), m.preview(t, runA, headA, 100))
+	body, current, err := Preview(ctx, github.New(fake.URL, token), m.preview(t, runA, headA, 100), p.PublicOrigin)
 	if err != nil || current != headA || fake.Writes() != 0 {
 		t.Fatalf("preview: %v %q writes %d", err, current, fake.Writes())
 	}
@@ -148,10 +148,16 @@ func TestPosterKeepsOneCommentAndNeverGoesBack(t *testing.T) {
 	// A push: the next run updates the same comment.
 	fake.SetHead("acme/widget", 7, headB)
 	m.queue(t, runB, headB, 200, 1)
+	src := m.sources[runB]
+	src.OmitCommentReportLink = true
+	m.sources[runB] = src
 	if _, err := p.Run(ctx); err != nil || m.outcomes[runB].State != postgres.CommentPosted || m.outcomes[runB].CommentID != cs[1].ID {
 		t.Fatalf("update: %v %+v", err, m.outcomes[runB])
 	}
 	cs = fake.Comments("acme/widget", 7)
+	if len(cs) != 2 || strings.Contains(cs[1].Body, p.PublicOrigin) || !strings.Contains(cs[1].Body, msg("report_sentence")) {
+		t.Fatal("posted comment disclosed the disabled public origin")
+	}
 	if len(cs) != 2 || !strings.Contains(cs[1].Body, "version=200") || !strings.Contains(cs[1].Body, "`bbbbbbb`") {
 		t.Fatalf("comments after the push %+v", cs)
 	}
@@ -172,7 +178,7 @@ func TestPosterKeepsOneCommentAndNeverGoesBack(t *testing.T) {
 
 	// The current head moved past the analyzed one: the comment says so.
 	fake.SetHead("acme/widget", 7, strings.Repeat("c", 40))
-	body, _, _ = Preview(ctx, github.New(fake.URL, token), m.preview(t, runB, headB, 200))
+	body, _, _ = Preview(ctx, github.New(fake.URL, token), m.preview(t, runB, headB, 200), p.PublicOrigin)
 	if !strings.Contains(body, "`ccccccc`") {
 		t.Fatalf("moved head not noted:\n%s", body)
 	}
@@ -219,7 +225,7 @@ func TestPosterFailuresAreRecorded(t *testing.T) {
 	fake.AddPullRequest("acme/widget", githubtest.PullRequest{Number: 7, Title: "Fix", State: "open", BaseRef: "main", BaseSHA: base, HeadRef: "fix", HeadSHA: headA})
 	m := &memStore{sources: map[string]postgres.CommentPreview{}, posted: map[string]bool{}, versions: map[string]int64{}, outcomes: map[string]postgres.CommentOutcome{}}
 	now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-	p := &Poster{Store: m, GitHub: func(context.Context, string) (*github.Client, string) {
+	p := &Poster{PublicOrigin: "https://codeye.example", Store: m, GitHub: func(context.Context, string) (*github.Client, string) {
 		return github.New(fake.URL, token), "codeye-bot"
 	}, Now: func() time.Time { return now }}
 	ctx := context.Background()
@@ -259,5 +265,15 @@ func TestPublicationMarkerRoundTrip(t *testing.T) {
 	p, ok := ParsePublication(body)
 	if !ok || p.RunID != runA || p.Version != 1763596800000000 || p.Head != headA {
 		t.Fatalf("%+v %v\n%s", p, ok, body)
+	}
+}
+
+func TestCommentProjectCanOmitPublicLink(t *testing.T) {
+	m := &memStore{}
+	src := m.preview(t, runA, headA, 100)
+	src.OmitCommentReportLink = true
+	body, _, err := Preview(context.Background(), nil, src, "https://codeye.example")
+	if err != nil || strings.Contains(body, "codeye.example") || !strings.Contains(body, msg("report_sentence")) {
+		t.Fatal("project link choice ignored", err)
 	}
 }

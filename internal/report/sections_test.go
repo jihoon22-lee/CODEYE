@@ -340,6 +340,11 @@ func TestOldRevisionRendersFlat(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, got := range map[string][]byte{"testdata/report-go-vet.md": md, "testdata/report-go-vet.html": html} {
+		if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
+			if err := os.WriteFile(name, got, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		want, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -375,8 +380,8 @@ func TestExampleFormatsShowSameNumbers(t *testing.T) {
 		// The opening repeats a finding to act on and a document mismatch as a
 		// card with its own heading; the full record of each stays once.
 		opening := withInsights(newSecView(r, Digest(b), Korean)).Actions
-		cards := len(opening.Cards) + len(opening.Mismatches) + len(opening.MismatchMore)
-		if strings.Count(h, `data-observation="`) != len(r.Observations) || strings.Count(h, `data-finding="`) != len(r.Findings) || strings.Count(md, "\n#### ") != len(r.Findings)+cards {
+		comparisonCards := len(opening.Mismatches) + len(opening.MismatchMore)
+		if strings.Count(h, `data-observation="`) != len(r.Observations) || strings.Count(h, `data-finding="`) != len(r.Findings) || strings.Count(md, "\n#### ") != len(r.Findings)+comparisonCards || strings.Count(md, `<a id="action-`) != len(opening.Cards) {
 			t.Fatalf("include_code=%v: rendered lists differ from the report", include)
 		}
 		for _, s := range r.Overview.Sections {

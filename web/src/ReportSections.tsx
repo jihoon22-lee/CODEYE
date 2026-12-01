@@ -10,6 +10,8 @@ import { ReportAction, ReportIcon, ReportLayout } from './ReportLayout';
 import { ProjectOverview } from './ProjectOverview';
 import { ReportDocumentReading } from './ReportDocumentReading';
 import { ReportOverviewTable } from './ReportOverviewTable';
+import { ReadingGuide } from './ReportGlossary';
+import { actionPlan } from './reportActions';
 import { ReportActions, ReportCoverageNote } from './ReportActions';
 import { InspectionReading, MeasurementReading, StaticDiagnosticReading, ToolCoverageNotes } from './ReportInspections';
 import { ReportGoDependencies } from './ReportGoDependencies';
@@ -187,7 +189,7 @@ function ModelNote({ model }: { model: ModelState }) {
   if (model.performed)
     return (
       <p className="model-note" role="note">
-        {s.model(model.task)}
+        {s.model}
       </p>
     );
   return <p>{s.noModel(label(s.modelReasons, model.reason ?? '') || explainReason(model.reason ?? ''))}</p>;
@@ -224,7 +226,7 @@ function LeadFollowupsBlock({ leads }: { leads: LeadFollowups }) {
         <Table compact head={[s.col.reason, s.col.count]} rows={Object.keys(m).sort().map((k) => [text(k), m[k]])} />
       </>
     );
-  return (
+  const body = (
     <section className="report-lead-followups">
       <h5>{l.heading}</h5>
       <p className="small">{l.lead}</p>
@@ -238,6 +240,7 @@ function LeadFollowupsBlock({ leads }: { leads: LeadFollowups }) {
       {table(l.dispositions, leads.dispositions, (k) => label(l.disposition, k))}
     </section>
   );
+  return leads.asked === 0 ? <details><summary>{t.emptyLeads(0)}</summary>{body}</details> : body;
 }
 
 // LedgerBlock is the per-module review ledger: what of each module's code
@@ -292,8 +295,9 @@ function LedgerBlock({ ledger }: { ledger: Ledger }) {
   const acceptedModules = ledger.modules.filter((m) => (m.accepted ?? 0) > 0).length;
   const lineReason = (reason: string) => l.lineReasons[reason] ?? label(l.lineStates, reason);
   const files = ledger.files;
+  const runs = slotRuns(ledger);
   return (
-    <>
+    <details><summary>{withLines ? t.moduleSummary(ledger.modules.length, acceptedModules) : l.heading}</summary>
       <h6>{l.heading}</h6>
       <p>
         <strong>{withLines ? l.lineCoverage(ledger.modules.length, acceptedModules, eligible, sent, accepted) : l.coverage(ledger.modules.length, eligible, sent)}</strong>
@@ -302,7 +306,7 @@ function LedgerBlock({ ledger }: { ledger: Ledger }) {
       <ul>
         <li>{label(withLines ? l.lineStatus : l.status, ledger.status)}</li>
         <li>
-          {l.scope} <code>{ledger.scope.key}</code> {label(s.taskStatus, ledger.scope.status ?? '')}
+          {l.scope} {label(s.taskStatus, ledger.scope.status ?? '')}
           {ledger.scope.reason ? ' — ' + explainReason(ledger.scope.reason) : ''}
         </li>
         <li>{l.calls(n(ledger.callsUsed), n(ledger.maxCalls))}</li>
@@ -319,15 +323,16 @@ function LedgerBlock({ ledger }: { ledger: Ledger }) {
         ]}
         empty={l.none}
       />
-      <p className="small">{l.slotsLead}</p>
+      <h6>{files?.length ? l.tasksAndLines : l.taskHeading}</h6>
+      <p className="small">{runs.length ? l.slotsLead : l.noReviewTasks}</p>
       <Table
         head={[l.col.slots, s.col.status, l.col.reason, l.col.modules]}
-        rows={slotRuns(ledger).map((x) => [l.slotSpan(x.first, x.last, x.n), label(s.taskStatus, x.status), x.reason ? explainReason(x.reason) : '—', <code key="m">{shortList(x.modules)}</code>])}
+        rows={runs.map((x) => [l.slotSpan(x.first, x.last, x.n), label(s.taskStatus, x.status), x.reason ? explainReason(x.reason) : '—', <code key="m">{shortList(x.modules)}</code>])}
       />
       <More title={l.allModules(ledger.modules.length)}>
         {() => (
           <>
-            <Table compact head={head} rows={ledger.modules.map((m) => row(m, <code key="m">{m.id}</code>, m.discovered ? l.discovered : l.notDiscovered))} empty={l.none} />
+            {secondary.length > 0 && <Table compact head={head} rows={secondary.map(m => row(m, <code key={m.id}>{m.id}</code>, m.discovered ? l.discovered : l.notDiscovered))} />}
             <Table
               head={[l.col.task, s.col.status, l.col.reason, l.col.modules]}
               rows={[...slices.entries()]
@@ -348,13 +353,13 @@ function LedgerBlock({ ledger }: { ledger: Ledger }) {
           />}
         </More>
       )}
-    </>
+    </details>
   );
 }
 
 // DependencyBlock is what each dependency task prepared before the analyzers ran,
 // or why it did not: the record's facts, or only the task's when the record is missing.
-function DependencyBlock({ dependencies }: { dependencies: Dependency[] }) {
+function DependencyBlock({ dependencies, gapTasks, openGap }: { dependencies: Dependency[]; gapTasks: Set<string>; openGap: () => void }) {
   const l = s.dependencies;
   const name = (x: Dependency) => x.module ?? x.task;
   const prepared = (x: Dependency) => {
@@ -364,6 +369,7 @@ function DependencyBlock({ dependencies }: { dependencies: Dependency[] }) {
   };
   const reason = (x: Dependency) => {
     const code = x.reason ?? x.taskReason;
+    if (code !== null && gapTasks.has(JSON.stringify([x.task, code]))) return <button type="button" className="report-plain-action" onClick={openGap}>{t.gapLink}</button>;
     if (code !== null) return explainReason(code);
     return x.result === 'accepted' ? '—' : label(l.record, x.result);
   };
@@ -562,10 +568,18 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
   const reviewFindings = allReviewFindings.filter(f => !duplicates.has(f.id));
   const supported = (f: Finding) => f.validation === 'supported' || f.validation === 'reproduced';
   const currentDisposition = new Map(history?.load.state === 'ready' ? history.load.value.findings.map(f => [f.findingID, f.current]) : []);
+  const taskNames = new Map(e.dependencies.map(dep => [dep.task, dep.module ?? dep.manager ?? s.dependencies.heading]));
+  for (const language of sections.staticAnalysis.languages) for (const tool of language.tools) {
+    taskNames.set(tool.task, inspectionsKo.tool[tool.analyzer ?? '']?.[0] ?? tool.tool ?? tool.analyzer ?? s.col.tool);
+  }
+  for (const role of cr.roles) taskNames.set(role.key, t.reviewRoles[role.key.split('.')[1]] ?? s.col.role);
+  const gapTasks = new Set(sections.gaps.flatMap(g => g.subject ? [JSON.stringify([g.subject, g.detail])] : []));
   const isDisposed = (f: Finding) => {
     const disposition = currentDisposition.get(f.id) ?? f.disposition;
     return HIDDEN.has(disposition) || disposition === 'fixed_by_user';
   };
+  const plan = actionPlan(report, sections, isDisposed);
+  const { remainingAttention: remaining, remainingPriorities: priorities } = plan;
   const refuted = reviewFindings.filter(f => f.validation === 'refuted');
   const disposed = reviewFindings.filter(f => f.validation !== 'refuted' && isDisposed(f));
   const reviewable = reviewFindings.filter(f => f.validation !== 'refuted' && !isDisposed(f));
@@ -594,8 +608,8 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
   const docSecondary = d.items.length - docItems.length + d.modules.length - docModules.length;
   const moduleRow = (x: (typeof e.modules)[number]) => [<code key="m">{x.id}</code>, x.ecosystem, <span key="p"><code>{x.path}</code>{x.buildSystem && <small className="report-test-detail">{x.buildSystem}{x.buildRoot && x.buildRoot !== x.path && <> · <code>{x.buildRoot}</code></>}</small>}</span>, label(s.inScope, String(x.inScope))];
   const requirementRow = (x: (typeof e.requirements)[number]) => [<code key="m">{x.module}</code>, x.tool, <code key="c">{x.constraint ?? s.withheld}</code>, <code key="s">{x.source}</code>];
-  const verdictRow = (x: (typeof e.verdicts)[number]) => [<code key="m">{x.module}</code>, x.tool, label(s.verdictStatus, x.status), or(x.reason)];
-  const itemRow = (x: (typeof d.items)[number]) => [<code key="p">{x.path}</code>, x.cls, <code key="a">{x.appliesTo}</code>, label(s.docStatus, x.status), x.reason ? explainReason(x.reason) : '—', x.size ?? '—'];
+  const verdictRow = (x: (typeof e.verdicts)[number]) => [<code key="m">{x.module}</code>, x.tool, label(s.verdictStatus, x.status), x.reason ? explainReason(x.reason) : or(null)];
+  const itemRow = (x: (typeof d.items)[number]) => [<code key="p">{x.path}</code>, label(t.documentClasses,x.cls), <code key="a">{x.appliesTo}</code>, label(s.docStatus, x.status), x.reason ? explainReason(x.reason) : '—', x.size ?? '—'];
   const docModuleRow = (x: (typeof d.modules)[number]) => [<code key="m">{x.module}</code>, label(s.docState, x.state), or(x.own.join(', ')), or(x.inherited.join(', '))];
   const bodies: Record<string, ReactNode> = {
     environment: (
@@ -631,7 +645,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
             />
           </>
         )}
-        {e.dependencies.length > 0 && <DependencyBlock dependencies={e.dependencies} />}
+        {e.dependencies.length > 0 && <DependencyBlock gapTasks={gapTasks} openGap={() => go('gaps')} dependencies={e.dependencies} />}
         <h6>{s.notes}</h6>
         <ModelNote model={e.model} />
         {e.model.performed && (
@@ -703,7 +717,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
         <p>{staticTools.length ? t.reading.staticResults(staticAccepted, staticTools.length) : inspectionsKo.noStaticTasks}</p>
         <StaticDiagnosticReading languages={staticLanguages} findings={report.findings} byID={byID} severityOf={sevOf} />
         {staticLanguages.map(lang => (
-          <InspectionReading key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
+          <InspectionReading environment={e} gapTasks={gapTasks} openGap={() => go('gaps')} key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
         ))}
         <details><summary>{inspectionsKo.allAnalyzerCounts}</summary><SectionCounts sections={sections} keyName="static_analysis" /></details>
         <details><summary>{t.glossary}</summary><Table head={[s.col.tool,s.col.message]} rows={Object.entries(t.tools)} /></details>
@@ -751,7 +765,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
         <StageLine stage={m.stage} />
         <p>{s.metricsLead}</p>
         <ReportGoDependencies graphs={m.goDependencies ?? []} />
-        <MeasurementReading sections={sections} byID={byID} />
+        <MeasurementReading gapTasks={gapTasks} openGap={() => go('gaps')} sections={sections} byID={byID} />
         <details><summary>{inspectionsKo.counts}</summary><SectionCounts sections={sections} keyName="metrics" /></details>
       </>
     ),
@@ -806,12 +820,12 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
           <>
             <h6>{s.limits}</h6>
             <p className="model-note" role="note">
-              {s.model('review.interpret')}
+              {s.modelLimits}
             </p>
             <ul>
               {cr.limits.map((x, i) => (
                 <li key={i}>
-                  {x.statement} <small>{x.observations.join(', ')}</small>
+                  {x.statement}
                 </li>
               ))}
             </ul>
@@ -838,7 +852,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
             <Table
               head={[s.col.role, s.col.status, s.col.result]}
               rows={cr.roles.map((x) => [
-                <code key="k">{x.key}</code>,
+                <span key="k" data-task={x.key}>{t.reviewRoles[x.key.split('.')[1]] ?? s.col.role}</span>,
                 <>
                   {label(s.taskStatus, x.status ?? '')}
                   {x.reason === 'no_review_scope' && <small> · {explainReason(x.reason)}</small>}
@@ -859,19 +873,9 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
         {sections.gaps.length > 0 && <p className="small">{sm.gapGroups}</p>}
         <Table
           head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]}
-          rows={gapGroups(sections.gaps).map((g) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <code key="s">{shortList(g.subjects)}</code>])}
+          rows={gapGroups(sections.gaps).map((g) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>])}
           empty={s.noGaps}
         />
-        {sections.gaps.length > 0 && (
-          <More title={sm.allGaps(sections.gaps.length)}>
-            {() => (
-              <Table
-                head={[s.col.section, s.col.gap, s.col.subject, s.col.detail]}
-                rows={sections.gaps.map((g) => [label(s.titles, g.section), label(s.gapLabels, g.code), <code key="s">{or(g.subject)}</code>, g.detail ? explainReason(g.detail) : '—'])}
-              />
-            )}
-          </More>
-        )}
       </>
     ),
   };
@@ -903,12 +907,13 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
       <section id={anchor('overview')} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? tabId('overview') : 'report-overview'} hidden={tabbed && active!=='overview'} tabIndex={tabbed ? 0 : undefined}>
         <h5 id="report-overview" className="visually-hidden">{s.overview}</h5>
         {(!tabbed || active === 'overview') && <>
+          <ReadingGuide />
           <ReportCoverageNote report={report} sections={sections} openCoverage={() => {
             const table = document.getElementById('report-coverage');
             table?.scrollIntoView?.({ block: 'start' });
             table?.focus({ preventScroll: true });
           }} />
-          <ReportActions report={report} sections={sections} isDisposed={isDisposed} openSection={go}
+          <ReportActions report={report} sections={sections} plan={plan} sectionKeys={ORDER} openSection={go}
             openFinding={findingID => navigateSearch({ kind: 'finding', section: 'code_review', id: findingID })}
             openComparison={index => {
               documentTarget.current = comparisonId(index);
@@ -931,15 +936,27 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
           <More title={t.reading.operations}>{() => <div className="report-more-body">
             <ReportReviewStatus report={report} />
             <ReportCounts report={report} />
+            <ReportScope report={report} />
+            {report.scopeMode && <p>{t.scopeSelection} · {label(t.scopeModes, report.scopeMode)}</p>}
+            {report.testStatus && <p>{label(t.tests.summary, report.testStatus)}</p>}
+            {report.limitations.length > 0 && <section>
+              <h6>{t.scope}</h6>
+              <TextList values={report.limitations.map(explainReason)} />
+            </section>}
             <ul className="report-summary">
               {summaryLines(facts, report.aiReview).map(line => <li key={line}>{line}</li>)}
             </ul>
-            {sections.attention.length > 0 && <>
-              <h6>{s.attention}</h6>
+            {(remaining.length > 0 || priorities.length > 0) && <>
+              <h6>{t.remaining}</h6>
               <ul className="attention">
-                {sections.attention.map(a => <li key={a.section + ':' + a.code}>
+                {remaining.map(a => <li key={a.section + ':' + a.code}>
                   <span>{(s.attentionText[a.code] ?? (() => a.code))(a.count)}</span>
                   <ReportAction onClick={() => go(a.section)}>{s.go(label(s.titles, a.section))}</ReportAction>
+                </li>)}
+                {priorities.map(f => <li key={f.id}>
+                  <ReportAction onClick={() => navigateSearch({ kind: 'finding', id: f.id, section: cr.findings.includes(f.id) ? 'code_review' : 'static_analysis' })}>
+                    {f.displayTitle ?? f.title}{' — '}{label(t.validation, f.validation)}{' · '}{label(t.severity, f.severity)}
+                  </ReportAction>
                 </li>)}
               </ul>
             </>}
@@ -968,18 +985,11 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
         </summary>
         <p>{t.revision(report.revision)}</p>
         <ReportIdentity report={report} showStatus={false} />
-        <ReportScope report={report} />
         <ReportCalls report={report} />
         <p>
           {t.snapshot} <code>{report.snapshot}</code>
         </p>
-        {report.limitations.length > 0 && (
-          <section>
-            <h6>{t.scope}</h6>
-            <TextList values={report.limitations.map(explainReason)} />
-          </section>
-        )}
-        <ReportTasks report={report} />
+        <ReportTasks report={report} technical />
       </details>
       <ReportExports report={report} />
     </ReportLayout>

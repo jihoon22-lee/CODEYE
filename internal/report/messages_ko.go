@@ -3,7 +3,8 @@ package report
 // Locale holds user-facing strings of the renderers. Codes stay in JSON; only
 // renderers translate them, so another locale is one more table.
 type Locale struct {
-	Labels map[string]string
+	GuideLines []string
+	Labels     map[string]string
 	// Codes are the reason and limitation codes, ModelReasons the codes of a
 	// model review role that would be ambiguous elsewhere, Units the coverage
 	// counter keys. All three come from reportui/code_labels_ko.json, which the
@@ -17,6 +18,7 @@ type Locale struct {
 
 // Korean is the default locale.
 var Korean = Locale{
+	GuideLines:       koreanGuideLines,
 	RuleDescriptions: koreanRuleDescriptions,
 	Labels: map[string]string{
 		"rule.promise_rejection":  koreanRuleDescriptions["javascript.eslint:prefer-promise-reject-errors"],
@@ -374,10 +376,10 @@ var koSectionLabels = map[string]string{
 	"count.code_review.secondary_files":             "부차 경로 파일",
 	"count.code_review.secondary_files_not_reached": "그중 예산 안에서 보내지 못한 파일",
 	"count.code_review.diagnostics":                 "분류 대상 도구 진단",
-	"count.code_review.diagnostics_triaged":         "그중 모델이 답한 진단(판단 보류 포함)",
-	"count.code_review.diagnostics_not_shipped":     "그중 시험·예제 등 배포 코드가 아닌 경로의 진단",
-	"count.code_review.candidates_not_shipped":      "시험·예제 등 배포 코드가 아닌 경로만 인용해 검증하지 않은 모델 후보",
-	"count.code_review.hypotheses_not_shipped":      "시험·예제 등 배포 코드가 아닌 경로의 도구 진단에 대한 모델 해석 가설(조치 항목에서 제외, 반증된 것은 뺌)",
+	"count.code_review.diagnostics_triaged":         "모델이 분류한 진단(판단할 수 없음 포함)",
+	"count.code_review.diagnostics_not_shipped":     "시험·예제 등 부차 경로의 진단",
+	"count.code_review.candidates_not_shipped":      "부차 경로만 인용해 검증을 생략한 후보",
+	"count.code_review.hypotheses_not_shipped":      "부차 경로의 진단에서 나온 가설(기각된 가설 제외)",
 	"count.gaps.gaps":                               "공백",
 
 	"discovery.accepted":        "탐색 산출물을 검증해 사용했다.",
@@ -386,8 +388,8 @@ var koSectionLabels = map[string]string{
 	"discovery.result_missing":  "탐색 산출물을 읽지 못해 이 절의 탐색 결과가 없다.",
 	"discovery.result_rejected": "탐색 산출물이 검증에 실패해 쓰지 않았다.",
 
-	"model.performed":              "모델 해석 — %s 역할의 수락된 기록이다. 인용한 파일과 줄 범위는 각 항목에서 확인할 수 있다.",
-	"model.performed_observations": "모델 해석 — %s 역할의 수락된 기록에서 가져온 모델 서술이다. 도구나 실행으로 확인한 사실이 아니다. 줄 끝의 ID는 정적 분석 절의 진단이다.",
+	"model.performed":              "모델이 해석한 내용이다. 각 항목에서 인용한 파일과 줄을 확인할 수 있다.",
+	"model.performed_observations": "모델이 도구 진단을 해석하면서 확인하지 못한 내용이다.",
 	"model.not_performed":          "모델 해석 없음: %s.",
 	"col.location":                 "위치",
 
@@ -421,7 +423,7 @@ var koSectionLabels = map[string]string{
 	"col.status":            "상태",
 	"col.version":           "버전",
 	"col.detail":            "세부",
-	"col.requirement":       "요구 ID",
+	"col.requirement":       "요구 선언 위치",
 	"col.reason":            "이유",
 	"col.analyzers":         "분석기",
 	"in_scope.true":         "이번 분석에 포함",
@@ -560,7 +562,7 @@ var koSectionLabels = map[string]string{
 	// review was skipped instead).
 	"secrets.model_input.not_screened_unusable": "탐지 작업 %s의 결과를 쓸 수 없어(%s: %s) 모델 입력을 비밀값 기준으로 다 거르지 못했다. 그 결과가 보고한 파일은 뺐고, 나머지 모델 입력은 기본 읽기 필터(민감값 모양·보류 파일)만 거쳤다.",
 
-	"review.pack":                  "검토 팩: %s",
+	"review.pack":                  "검토 지침: %s",
 	"review.pack.none":             "이 실행에는 모델 검토 작업이 계획되지 않았다. 코드 분석은 도구 진단만으로 이뤄졌다.",
 	"review.calls":                 "모델 호출 %d회, 그중 수락 %d회(환경·문서 역할 호출 포함, 전체 합계).",
 	"review.request_bytes":         "모델 요청 크기 합계 %d바이트(지침과 입력을 합친 요청 크기이며 소스 크기가 아니다).",
@@ -600,10 +602,11 @@ var koSectionLabels = map[string]string{
 	"summary.findings_supported":              "근거로 지지한 발견",
 	"summary.findings_supported_none":         "근거로 지지하거나 재현한 발견이 없다.",
 	"summary.findings_other":                  "그 밖의 모델 검토 발견",
-	"summary.ledger_refused_slots":            "호출 상한 때문에 실행하지 못한 주요 파일 slot이 %d개다.",
+	"summary.ledger_refused_slots":            "호출 상한 때문에 실행하지 못한 주요 파일의 구간별 검토 작업이 %d개다.",
 	"summary.ledger_secondary_modules":        "부차 경로 모듈 %d개(합계)",
 	"summary.slot_span":                       "%s(%d개)",
-	"summary.slots_lead":                      "같은 상태와 이유가 이어지는 slot은 한 행으로 묶었다(조사 작업 기준, 검증 작업도 같은 상태다).",
+	"ledger.no_tasks":                         "기록된 구간별 조사 작업이 없다.",
+	"summary.slots_lead":                      "조사 상태와 이유가 같은 연속 구간을 한 행에 묶었다.",
 	"summary.static_rules":                    "%s: 규칙별 진단",
 	"summary.static_full":                     "개별 진단과 도구 발견 %d건은 전체 보기(detail=full)와 JSON에 있다.",
 	"summary.secrets_secondary":               "부차 경로의 탐지 %d건: %s.",
@@ -619,13 +622,19 @@ var koSectionLabels = map[string]string{
 	"summary.files":                           "%d개",
 	"summary.tasks":                           "작업 %d개(%s). 아래는 성공하지 않은 작업을 상태와 이유별로 묶은 것이다(입력이 없어 건너뛴 작업은 뺐다).",
 	"summary.records":                         "실행 기록과 산출물",
+	"execution_status.exited":                 "프로세스 종료",
+	"execution_status.timed_out":              "시간 초과",
+	"execution_status.cancelled":              "취소",
+	"execution_status.rejected":               "실행 요청 거부",
+	"execution_status.start_failed":           "시작 실패",
+	"execution_status.unsupported":            "실행 미지원",
 	"summary.executions":                      "실행 기록 %d개(%s).",
 	"summary.artifacts":                       "산출물 %d개, 합계 %d바이트.",
 	"summary.full_hint":                       "작업·실행·산출물의 전체 목록과 개별 진단은 전체 보기(detail=full)와 JSON 내보내기에 있다.",
 	"col.title":                               "제목",
 	"col.validation":                          "판정",
 	"col.severity":                            "심각도",
-	"col.slots":                               "slot",
+	"col.slots":                               "구간 번호",
 	"col.tasks":                               "작업",
 	"col.succeeded":                           "성공",
 	"col.not_succeeded":                       "성공하지 않은 작업",
@@ -696,7 +705,7 @@ var koSectionLabels = map[string]string{
 	"gap.review_scope_line_input_limit":      "입력 크기 한도로 요청에 넣지 못한 소스 범위",
 	"gap.review_scope_response_unaccepted":   "조사 요청을 보냈으나 응답을 수락하지 못한 소스 범위",
 	"gap.review_scope_request_unconfirmed":   "조사 요청을 보냈는지 확인하지 못한 소스 범위",
-	"gap.review_scope_not_planned":           "slot 상한 밖이라 계획하지 않은 주요 파일이 있다",
+	"gap.review_scope_not_planned":           "검토 구간 수 한도 때문에 선택하지 못한 주요 파일이 있다",
 	"gap.review_scope_secondary_not_reached": "부차 경로(시험 입력·예제·생성 파일 등)의 파일을 예산 안에서 보내지 못했다",
 	"gap.review_scope_withheld":              "비밀값 탐지로 모델에 보내지 않은 파일이 있다",
 	"gap.review_scope_unreadable":            "읽을 수 없어 모델에 보내지 않은 파일이 있다",
@@ -723,13 +732,14 @@ var koSectionLabels = map[string]string{
 	"ledger.extended":                  "확장 코드 검토가 선택됐다. 실제 조사 범위는 호출 상한과 입력 한도에 따른다.",
 	"ledger.lead":                      "모듈마다 검토 대상 코드·테스트 파일 중 모델에 보낸 파일과 보내지 못한 이유를 센다. 모델에 보낸 범위는 검증된 범위가 아니다. 모델이 본 파일에도 후보로 지목되지 않은 결함이 있을 수 있다.",
 	"ledger.status.complete":           "모든 대상 파일을 요청에 넣었고 확인 역할이 끝났다.",
-	"ledger.status.partial":            "장부 상태: 일부 slice만 모델에 보냈다.",
-	"ledger.status.overview_only":      "장부 상태: 전체 실행 검토(overview)만 파일을 보냈고 slice는 하나도 실행되지 않았다.",
-	"ledger.scope":                     "검토 범위 작업 %s: %s.",
+	"ledger.status.partial":            "일부 검토 구간만 모델에 보냈다.",
+	"ledger.status.overview_only":      "전체 범위의 첫 검토에만 파일을 보냈고 구간별 검토는 실행하지 않았다.",
+	"ledger.scope":                     "검토 범위 설정: %s.",
 	"ledger.calls":                     "모델 호출 %s회 / 상한 %s회.",
 	"ledger.bytes":                     "모델 요청 크기 합계 %s바이트, 요청당 상한 %s바이트.",
 	"ledger.modules":                   "모듈",
-	"ledger.slices":                    "slice 작업",
+	"ledger.slices":                    "구간별 검토 작업",
+	"ledger.tasks_and_lines":           "구간별 검토 작업과 파일별 검토 줄 수",
 	"ledger.none":                      "검토 범위 산출물이 없어 모듈별 수를 셀 수 없다.",
 	"ledger.line_coverage":             "모듈 %d개 중 %d개의 소스가 수락된 조사에 포함됐다. 대상 파일 %d개 중 요청 %d개, 수락 %d개다.",
 	"ledger.line_status.complete":      "모든 대상 파일의 원문 줄이 수락된 조사 응답에 포함됐다.",

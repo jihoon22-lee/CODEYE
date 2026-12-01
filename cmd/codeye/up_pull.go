@@ -154,7 +154,7 @@ func shortSHA(s string) string {
 
 // printCommentPreview waits until the run has a report (or ends without
 // one) and prints the comment it would post. Nothing is posted.
-func printCommentPreview(ctx context.Context, store *postgres.Store, platform github.Platform, user, runID string, wait time.Duration, out, stderr io.Writer) int {
+func printCommentPreview(ctx context.Context, store *postgres.Store, platform github.Platform, user, runID string, publicOrigins []string, wait time.Duration, out, stderr io.Writer) int {
 	fmt.Fprintf(out, "waiting for the report of run %s to preview its pull-request comment (nothing is posted)...\n", runID)
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -195,7 +195,7 @@ func printCommentPreview(ctx context.Context, store *postgres.Store, platform gi
 		return 1
 	}
 	client, _ := platform.Client(provider.Host, provider.APIURL)
-	body, _, err := prcomment.Preview(ctx, client, src)
+	body, _, err := prcomment.Preview(ctx, client, src, prcomment.ConfiguredOrigin(publicOrigins))
 	if err != nil {
 		fmt.Fprintln(stderr, "cannot render the comment:", err)
 		return 1

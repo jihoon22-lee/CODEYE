@@ -238,7 +238,7 @@ func l0(l Locale) string { return l.Label("none") }
 // newSummaryView is the summary layout's section model.
 func newSummaryView(r Report, digest string, l Locale) secView {
 	full := newSecView(r, digest, l)
-	v := secView{view: full.view, testEvidence: full.testEvidence, Summary: true}
+	v := secView{view: full.view, taskGaps: full.taskGaps, testEvidence: full.testEvidence, Summary: true}
 	byID := map[string]secBlock{}
 	for _, s := range full.Sections {
 		byID[s.ID] = s
@@ -279,6 +279,20 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 	}
 	v.OverviewDetail = append(v.OverviewDetail, detail, secPart{Heading: fullOverview[1].Heading, Table: &table})
 	v.OverviewDetail = append(v.OverviewDetail, fullOverview[2:]...)
+	scope := secPart{Heading: l.Label("coverage"), Paras: slices.Concat(v.Notes, v.Limitations)}
+	scope.List = []secItem{
+		{Label: l.Label("coverage.scope"), Text: lab(l, "scope", r.Coverage.ScopeMode)},
+		{Label: l.Label("tests.test"), Text: lab(l, "tests.summary", r.Coverage.TestStatus)},
+		{Label: l.Label("ai_review"), Text: lab(l, "review_status", r.Coverage.AIReview.Status)},
+	}
+	if reason := r.Coverage.AIReview.Reason; reason != nil {
+		scope.List[len(scope.List)-1].Text += " · " + reasonText(l, *reason)
+	}
+	scopeRows := []countRow{{"inventory_files", l.Label("count.inventory_files"), strconv.Itoa(r.Coverage.InventoryFiles)}, {"tool_processed_files", l.Label("count.processed_files"), v.Processed}, {"llm_exposed_files", l.Label("count.exposed_files"), optInt(r.Coverage.LLMExposedFiles, l.Label("unknown"))}}
+	for _, row := range scopeRows {
+		scope.List = append(scope.List, secItem{Label: row.Label, Text: row.Value})
+	}
+	v.OverviewDetail = append(v.OverviewDetail, scope)
 	v.Sections = append(v.Sections, ov)
 
 	for _, k := range order {
@@ -457,7 +471,7 @@ func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secB
 	parts = append(parts, v.reviewFindingParts(ordered)...)
 	for _, p := range b.Parts[1:] {
 		switch {
-		case p.Heading == l.Label("ledger.heading"), p.Heading == l.Label("ledger.modules"), p.Heading == l.Label("ledger.slices"):
+		case c.Ledger != nil && p.Fold == ledgerSummary(l, *c.Ledger):
 			continue
 		case p.Heading == l.Label("review.findings"):
 			continue
@@ -465,7 +479,7 @@ func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secB
 		parts = append(parts, p)
 	}
 	if c.Ledger != nil {
-		parts = append(parts, v.summaryLedger(*c.Ledger)...)
+		parts = append(parts, secPart{Fold: ledgerSummary(l, *c.Ledger), Parts: v.summaryLedger(*c.Ledger)})
 	}
 	b.Parts = parts
 	return b
@@ -528,7 +542,7 @@ func (v secView) findingCard(f Finding) secCard {
 	add(&c.Lines, "opening.recommendation", f.Recommendation.Summary, nil)
 	add(&c.Lines, "opening.severity_reason", f.SeverityReason, nil)
 	if x := f.LeadRefinement; x != nil {
-		add(&c.Context, "finding.lead_refinement", leadRefinementText(*x), nil)
+		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
 	}
 	for _, x := range f.Conditions {
 		add(&c.Context, "opening.condition."+x.Status, x.Statement, x.EvidenceIDs)
@@ -548,16 +562,6 @@ func (v secView) findingCard(f Finding) secCard {
 	}
 	add(&c.Context, "opening.disposition", lab(l, "disposition", f.Disposition), nil)
 	return c
-}
-
-// leadRefinementText names the candidate a follow-up refined, its lead and
-// the follow-up task, then the original title unless the export omits it.
-func leadRefinementText(x LeadRefinement) string {
-	text := x.CandidateID + " · " + x.Lead + " · " + x.TaskKey
-	if title := openingText(x.OriginalTitle, ""); title != "" {
-		text += " — " + title
-	}
-	return text
 }
 
 // findingSecondary reports a finding supported only by secondary source.
@@ -690,9 +694,9 @@ func (v secView) summaryLedger(x ReviewLedger) []secPart {
 	}
 	st := &secTable{Head: []string{l.Label("col.slots"), l.Label("col.status"), l.Label("col.reason"), l.Label("col.modules")}}
 	for _, r := range runs {
-		span := r.first
+		span := strings.TrimLeft(r.first, "s0")
 		if r.last != r.first {
-			span += "–" + r.last
+			span += "–" + strings.TrimLeft(r.last, "s0")
 		}
 		reason := "-"
 		if r.reason != "" {
@@ -700,7 +704,11 @@ func (v secView) summaryLedger(x ReviewLedger) []secPart {
 		}
 		st.Rows = append(st.Rows, []secCell{txt(tf(l, "summary.slot_span", span, r.n)), txt(lab(l, "task_status", r.status)), txt(reason), txt(shortList(l, r.modules))})
 	}
-	out := []secPart{head, {Heading: parts[1].Heading, Table: &mt, Empty: l.Label("ledger.none")}, {Heading: parts[2].Heading, Paras: []string{l.Label("summary.slots_lead")}, Table: st, Empty: l.Label("ledger.none")}}
+	taskNote := l.Label("summary.slots_lead")
+	if len(runs) == 0 {
+		taskNote = l.Label("ledger.no_tasks")
+	}
+	out := []secPart{head, {Heading: parts[1].Heading, Table: &mt, Empty: l.Label("ledger.none")}, {Heading: parts[2].Heading, Paras: []string{taskNote}, Table: st}}
 	return append(out, parts[3:]...)
 }
 
@@ -735,7 +743,7 @@ func (v secView) summaryStatic(b secBlock, obs map[string]Observation, findings 
 		}
 		gt := &secTable{Head: []string{l.Label("col.tool"), l.Label("col.rule"), l.Label("col.count"), l.Label("col.severity"), l.Label("col.message"), l.Label("col.location")}}
 		for _, g := range groups {
-			gt.Rows = append(gt.Rows, []secCell{code(g.Analyzer), code(g.Rule), num(g.Count), code(joinOr([]string{g.Severity}, "-")), txt(g.Message), txt(placesText(l, g.Primary, g.Secondary))})
+			gt.Rows = append(gt.Rows, []secCell{code(g.Analyzer), code(g.Rule), num(g.Count), txt(lab(l, "severity", g.Severity)), txt(g.Message), txt(placesText(l, g.Primary, g.Secondary))})
 		}
 		parts = append(parts, secPart{Heading: tf(l, "summary.static_rules", heading), Table: gt})
 	}
@@ -877,7 +885,7 @@ func (v secView) summaryEnvironment(b secBlock) secBlock {
 				grouped[k] = append(grouped[k], x.Module)
 			}
 			for _, k := range keys {
-				t.Rows = append(t.Rows, []secCell{txt(shortList(l, grouped[k])), code(k.tool), code("-"), txt(lab(l, "verdict_env", k.status)), code(k.reason)})
+				t.Rows = append(t.Rows, []secCell{txt(shortList(l, grouped[k])), code(k.tool), code("-"), txt(lab(l, "verdict_env", k.status)), txt(reasonText(l, k.reason))})
 			}
 			t.Rows = append(t.Rows, secondaryMismatch...)
 			p.Table = t
@@ -975,6 +983,22 @@ func (v secView) summaryDocuments(b secBlock) secBlock {
 func (v secView) summaryGaps(b secBlock) secBlock {
 	l := v.L
 	type key struct{ section, code, detail string }
+	names := map[string]string{}
+	for _, dep := range v.R.Environment.Dependencies {
+		names[dep.TaskKey] = optText(dep.Module, optText(dep.Manager, l.Label("env.dependencies")))
+	}
+	for _, lang := range v.R.StaticAnalysis.Languages {
+		for _, tool := range lang.Tools {
+			name := l.Labels["inspection.name."+checkIdentity(tool)]
+			if name == "" {
+				name = optText(tool.Tool, optText(tool.Analyzer, l.Label("col.tool")))
+			}
+			names[tool.TaskKey] = name
+		}
+	}
+	for _, role := range v.R.CodeReview.Roles {
+		names[role.Key] = reviewRoleLabel(l, role.Key)
+	}
 	grouped := map[key][]string{}
 	var keys []key
 	for _, g := range v.R.Gaps {
@@ -982,7 +1006,11 @@ func (v secView) summaryGaps(b secBlock) secBlock {
 		if _, ok := grouped[k]; !ok {
 			keys = append(keys, k)
 		}
-		grouped[k] = append(grouped[k], optText(g.Subject, "-"))
+		subject := optText(g.Subject, "-")
+		if name := names[subject]; name != "" {
+			subject = name
+		}
+		grouped[k] = append(grouped[k], subject)
 	}
 	t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.detail"), l.Label("col.count"), l.Label("col.subject")}}
 	for _, k := range keys {
@@ -990,73 +1018,24 @@ func (v secView) summaryGaps(b secBlock) secBlock {
 		if k.detail != "" {
 			detail = reasonText(l, k.detail)
 		}
-		t.Rows = append(t.Rows, []secCell{txt(lab(l, "section", k.section)), txt(lab(l, "gap", k.code)), txt(detail), num(len(grouped[k])), code(shortList(l, grouped[k]))})
+		t.Rows = append(t.Rows, []secCell{txt(lab(l, "section", k.section)), txt(lab(l, "gap", k.code)), txt(detail), num(len(grouped[k])), txt(strings.Join(grouped[k], ", "))})
 	}
 	b.Parts = []secPart{{Paras: []string{l.Label("gaps.lead")}, Table: t, Empty: l.Label("gaps.none")}}
 	return b
 }
 
-// summaryAppendix is the appendix in counts: the AI review state, the
-// coverage figures, the tasks that did not succeed grouped by state and
-// reason, executions and artifacts by count, and the limitations.
+// summaryAppendix retains publication records and the technical keys of incomplete tasks.
 func (v secView) summaryAppendix() []secPart {
 	l := v.L
 	r := v.R
-	ai := r.Coverage.AIReview
-	aiReason := "-"
-	if ai.Reason != nil {
-		aiReason = reasonText(l, *ai.Reason)
-	}
-	aiText := tf(l, "summary.ai_review", ai.Status, aiReason, len(r.Coverage.ReviewCalls))
-	files := func(p *int) string {
-		if p == nil {
-			return l.Label("unknown")
-		}
-		return tf(l, "summary.files", *p)
-	}
-	cov := []string{
-		tf(l, "summary.coverage", r.Coverage.ScopeMode, tf(l, "summary.files", r.Coverage.InventoryFiles), files(r.Coverage.ToolProcessedFiles), files(r.Coverage.LLMExposedFiles), r.Coverage.TestStatus),
-	}
-	cov = append(cov, v.Notes...)
-	out := []secPart{{Heading: l.Label("ai_review"), Paras: []string{aiText}}, {Heading: l.Label("coverage"), Paras: cov}}
-	// Tasks.
-	type key struct{ status, reason string }
-	grouped := map[key][]string{}
-	var keys []key
-	byStatus := map[string]int{}
-	for _, t := range r.Tasks {
-		byStatus[t.Status]++
-		reason := optText(t.Reason, "")
-		if t.Status == string(domain.TaskSucceeded) || (t.Status == string(domain.TaskSkippedPolicy) && domain.NothingToDo(reason)) {
-			continue
-		}
-		k := key{t.Status, reason}
-		if _, ok := grouped[k]; !ok {
-			keys = append(keys, k)
-		}
-		grouped[k] = append(grouped[k], t.Key)
-	}
-	var states []string
-	for s, n := range byStatus {
-		states = append(states, s+" "+strconv.Itoa(n))
-	}
-	sort.Strings(states)
-	tt := &secTable{Head: []string{l.Label("col.status"), l.Label("col.reason"), l.Label("col.count"), l.Label("col.task")}}
-	for _, k := range keys {
-		reason := "-"
-		if k.reason != "" {
-			reason = reasonText(l, k.reason)
-		}
-		tt.Rows = append(tt.Rows, []secCell{txt(lab(l, "task_status", k.status)), txt(reason), num(len(grouped[k])), code(shortList(l, grouped[k]))})
-	}
-	out = append(out, secPart{Heading: l.Label("tasks"), Paras: []string{tf(l, "summary.tasks", len(r.Tasks), strings.Join(states, ", "))}, Table: tt})
+	var out []secPart
 	execs := map[string]int{}
 	for _, e := range r.Executions {
 		execs[e.Status]++
 	}
 	var es []string
 	for s, n := range execs {
-		es = append(es, s+" "+strconv.Itoa(n))
+		es = append(es, lab(l, "execution_status", s)+" "+strconv.Itoa(n))
 	}
 	sort.Strings(es)
 	var bytes int64
@@ -1068,14 +1047,15 @@ func (v secView) summaryAppendix() []secPart {
 		tf(l, "summary.artifacts", len(r.Artifacts), bytes),
 		l.Label("summary.full_hint"),
 	}})
-	var lims []secItem
-	for _, x := range v.Limitations {
-		lims = append(lims, secItem{Text: x})
+	tasks := &secTable{Head: []string{l.Label("col.task"), l.Label("col.status"), l.Label("col.reason")}}
+	for _, t := range r.Tasks {
+		if t.Status == string(domain.TaskSucceeded) || (t.Status == string(domain.TaskSkippedPolicy) && domain.NothingToDo(optText(t.Reason, ""))) {
+			continue
+		}
+		tasks.Rows = append(tasks.Rows, []secCell{code(t.Key), code(t.Status), code(optText(t.Reason, "-"))})
 	}
-	out = append(out, listPart(l.Label("limitations"), lims, l.Label("none")))
-	for i := range out {
-		x := &out[i]
-		x.ShowEmpty = x.Empty != "" && (x.Table == nil || len(x.Table.Rows) == 0) && len(x.List) == 0
+	if len(tasks.Rows) > 0 {
+		out = append(out, secPart{Fold: l.Label("tasks"), Table: tasks})
 	}
 	return out
 }
@@ -1180,6 +1160,7 @@ func renderMarkdownSummary(r Report, digest string, l Locale) []byte {
 		p(mdText(l.Label("opening.code_free")))
 		p()
 	}
+	mdPart(p, v.ReadingGuide(), l)
 	mdCoverageLine(p, v.Actions)
 
 	for _, s := range v.Sections {
@@ -1193,11 +1174,7 @@ func renderMarkdownSummary(r Report, digest string, l Locale) []byte {
 		if s.ID == "overview" {
 			mdActionBlock(p, v.Actions, l)
 			mdReadingOverview(p, v)
-			p("### ", mdText(l.Label("opening.coverage_details")))
-			p()
-			for _, part := range v.OverviewDetail {
-				mdPart(p, part, l)
-			}
+			mdPart(p, secPart{Fold: l.Label("opening.coverage_details"), Parts: v.OverviewDetail}, l)
 		}
 	}
 	p("## ", mdText(l.Label("section.appendix")))

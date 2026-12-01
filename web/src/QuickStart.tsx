@@ -18,6 +18,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
   const [name, setName] = useState('');
   const [branch, setBranch] = useState<string | null>(null); // null: follow the address
   const [touched, setTouched] = useState<Partial<AnalysisChoices>>({});
+  const [linkChoice, setLinkChoice] = useState<'project' | 'include' | 'omit'>('project');
   const [comment, setComment] = useState<boolean | null>(null); // null: the project's remembered choice
   const [withTests, setWithTests] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,8 +53,19 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
       if (target.kind === 'git' && target.pullRequest) {
         // A pull request always gets a new run on its current head; an explicit comment
         // choice is remembered for the project.
-        if (comment !== null && project.can_manage && project.analysis && (project.analysis.comment_on_pull_request ?? false) !== comment) {
-          await api.setProjectAnalysis(project.id, { ...project.analysis, comment_on_pull_request: comment });
+        const saved = project.analysis;
+        const omitLink = linkChoice === 'omit';
+        const changeLink = linkChoice !== 'project' && (!saved || (saved.omit_comment_report_link ?? false) !== omitLink);
+        if (changeLink && (!project.can_manage || !saved)) {
+          setError(t.pullRequest.linkPermission);
+          return;
+        }
+        const changeComment = comment !== null && (saved?.comment_on_pull_request ?? false) !== comment;
+        if (project.can_manage && saved && (changeLink || changeComment)) {
+          await api.setProjectAnalysis(project.id, { ...saved,
+            ...(comment !== null ? { comment_on_pull_request: comment } : {}),
+            ...(changeLink ? { omit_comment_report_link: omitLink } : {}),
+          });
         }
         const body = pullRequestRunBody(target.pullRequest, comment, runBody.profile);
         const key = idempotency.keyFor(userId, project.id, body);
@@ -73,6 +85,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
       setBranch(null);
       setTouched({});
       setComment(null);
+      setLinkChoice('project');
       setWithTests(false);
       onStarted(project, runId);
     } catch (e) {
@@ -128,6 +141,13 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
       {box('fetch_dependencies', q.fetchDependencies, q.fetchDependenciesHelp)}
       {pullRequest !== null && <div className="field">
         <label className="inline"><input type="checkbox" checked={comment ?? false} aria-describedby={`${uid}-comment-help`} onChange={e => setComment(e.target.checked)} /> {t.pullRequest.commentBox}</label>
+        <label htmlFor={`${uid}-report-link`}>{t.pullRequest.linkLabel}</label>
+        <select id={`${uid}-report-link`} value={linkChoice} onChange={e => setLinkChoice(e.target.value as typeof linkChoice)}>
+          <option value="project">{t.pullRequest.linkProject}</option>
+          <option value="include">{t.pullRequest.linkInclude}</option>
+          <option value="omit">{t.pullRequest.linkOmit}</option>
+        </select>
+        <small className="small">{t.pullRequest.linkHelp}</small>
         <small id={`${uid}-comment-help`} className="small">{t.pullRequest.commentHelp}</small>
       </div>}
     </details>

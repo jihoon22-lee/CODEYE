@@ -130,7 +130,16 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 	e.do("GET", "/api/v1/runs/"+plain.body["id"].(string)+"/pull-request-comment", nil, u.o()).want(t, 404, "NOT_A_PULL_REQUEST_RUN")
 
 	// The remembered choice applies; the request's own choice wins.
-	e.do("PUT", "/api/v1/projects/"+p+"/analysis", map[string]bool{"send_source_to_model": true, "run_build_scripts": false, "comment_on_pull_request": true}, u.o()).want(t, 200, "")
+	e.do("PUT", "/api/v1/projects/"+p+"/analysis", map[string]bool{"send_source_to_model": true, "run_build_scripts": false, "comment_on_pull_request": true, "omit_comment_report_link": true}, u.o()).want(t, 200, "")
+	// Preview and delivery both load the current project choice, even for an older run.
+	src, err := e.store.PullRequestCommentPreview(ctx, u.id, r.body["id"].(string), 0)
+	if err != nil || !src.OmitCommentReportLink {
+		t.Fatalf("preview link setting: %v", err)
+	}
+	src, err = e.store.PullRequestCommentSource(ctx, r.body["id"].(string), 0)
+	if err != nil || !src.OmitCommentReportLink {
+		t.Fatalf("delivery link setting: %v", err)
+	}
 	on := run(u, p, runBody(map[string]any{"number": 7}), 202, "")
 	off := run(u, p, runBody(map[string]any{"number": 7, "comment": false}), 202, "")
 	for id, want := range map[string]bool{on.body["id"].(string): true, off.body["id"].(string): false} {

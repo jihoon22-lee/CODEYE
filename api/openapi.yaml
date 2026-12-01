@@ -1917,6 +1917,11 @@ components:
         run_build_scripts: {type: boolean}
         fetch_dependencies: {type: boolean, default: true}
         comment_on_pull_request: {type: boolean, default: false}
+        omit_comment_report_link:
+          type: boolean
+          default: false
+          description: 공개 주소가 설정되면 기본으로 링크를 포함하며 true이면 이 프로젝트의 댓글과 미리보기에서 생략한다. 링크는 서비스 주소를 공개하며 보고서를 열려면 로그인해야 한다.
+      example: {send_source_to_model: true, run_build_scripts: false, comment_on_pull_request: true, omit_comment_report_link: true}
     ProjectCreate:
       type: object
       additionalProperties: false

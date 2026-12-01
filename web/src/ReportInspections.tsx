@@ -37,7 +37,8 @@ function scope(tool: StaticTool) {
 }
 
 // The raw reason code stays in a title for an operator.
-function status(tool: StaticTool): ReactNode {
+function status(tool: StaticTool, openGap?: (key: string) => void): ReactNode {
+  if (!shown(tool) && openGap) return <>{label(s.taskStatus, tool.status)} · <button type="button" className="report-plain-action" onClick={() => openGap(tool.task)}>{reportKo.gapLink}</button></>;
   if (tool.reason) return <span title={tool.reason}>{`${label(s.taskStatus, tool.status)} · ${explainReason(tool.reason)}`}</span>;
   return shown(tool) ? label(s.taskStatus, tool.status) : `${label(s.taskStatus, tool.status)} · ${label(s.result, tool.result)}`;
 }
@@ -58,7 +59,7 @@ const shownCounters = new Set(['format_input_limit', 'functions_measured', 'excl
 const shownLimitations = new Set(['no_file_reached_clone_thresholds']);
 
 // A tool row's limitations and coverage counters in words, the raw code in a
-// title and a small code beside each. Nothing is shown for a row without any.
+// title. Nothing is shown for a row without any.
 export function ToolCoverageNotes({ tool }: { tool: StaticTool }) {
   const limitations = tool.limitations.filter(code => !shownLimitations.has(code.split(':')[0]) && code.split(':')[0] !== tool.reason?.split(':')[0]);
   const counters = Object.keys(tool.units).sort().filter(key => !shownCounters.has(key));
@@ -66,8 +67,8 @@ export function ToolCoverageNotes({ tool }: { tool: StaticTool }) {
   return <details className="inspection-paths inspection-coverage-notes">
     <summary>{i.coverageNotes(limitations.length + counters.length)}</summary>
     <ul className="plain">
-      {limitations.map(code => <li key={'l-' + code}><span title={code}>{codeText(code) ?? code}</span> <small><code>{code}</code></small></li>)}
-      {counters.map(key => <li key={'u-' + key}><span title={key}>{unitText(key)}: {tool.units[key]}</span> <small><code>{key}</code></small></li>)}
+      {limitations.map(code => <li key={'l-' + code}><span title={code}>{codeText(code) ?? code}</span></li>)}
+      {counters.map(key => <li key={'u-' + key}><span title={key}>{unitText(key)}: {tool.units[key]}</span></li>)}
     </ul>
   </details>;
 }
@@ -76,7 +77,6 @@ function TaskScope({ tool, kind, byID, grouped }: { tool: StaticTool; kind: stri
   const total = tool.observations.filter(id => !byID.get(id)?.suppressed).length;
   const limit = kind === 'format' ? tool.units.format_input_limit : 0;
   return <>
-    {grouped && <code>{tool.task}</code>}
     {shown(tool) && <> · {i.issues(total, kind === 'format')} · {scope(tool)}</>}
     {!shown(tool) && total > 0 && <> · {i.recordedDiagnostics(total)}</>}
     {limit > 0 && <small className="inspection-detail">{i.formatLimit(limit)}</small>}
@@ -88,9 +88,58 @@ function TaskScope({ tool, kind, byID, grouped }: { tool: StaticTool; kind: stri
   </>;
 }
 
-export function InspectionReading({ language, byID }: { byID: Map<string, Observation>; language: Sections['staticAnalysis']['languages'][number] }) {
+type InspectionEnvironment = {
+  modules: Sections['environment']['modules'];
+  dependencies: Pick<Sections['environment']['dependencies'][number], 'task' | 'ecosystem' | 'path'>[];
+};
+
+function inspectionModules(language: Sections['staticAnalysis']['languages'][number], environment: InspectionEnvironment | undefined, byID: Map<string, Observation>) {
+  const names = new Map<string, string>();
+  if (!environment) return names;
+  const eco = language.ecosystem;
+  const modules = new Set(environment.modules.filter(m => m.ecosystem === eco && m.inScope).map(m => m.path));
+  const nested = [...modules].filter(dir => dir !== '.').sort();
+  const deps = new Map(environment.dependencies.filter(d => d.ecosystem === eco).map(d => [d.task, d.path]));
+  const byTool = new Map<string, string[]>();
+  for (const tool of language.tools) {
+    const [base, suffix] = tool.task.split('.');
+    const keys = byTool.get(base) ?? [];
+    keys.push(tool.task);
+    byTool.set(base, keys);
+    if (eco === 'go' || eco === 'python' || eco === 'rust') {
+      const dir = deps.get('deps.' + eco + (suffix ? '.' + suffix : ''));
+      if (dir) {
+        names.set(tool.task, dir);
+        continue;
+      }
+    }
+    const targets = new Set<string>();
+    const paths = [...(tool.paths ?? []), ...tool.observations.flatMap(id => byID.get(id)?.location?.path ?? [])];
+    for (const file of paths) {
+      let dir = file;
+      while (dir !== '.') {
+        const slash = dir.lastIndexOf('/');
+        dir = slash < 0 ? '.' : dir.slice(0, slash);
+        if (modules.has(dir)) { targets.add(dir); break; }
+      }
+    }
+    if (targets.size) names.set(tool.task, [...targets].sort().join(', '));
+  }
+  // Only infer a module from numbering when the whole recorded plan matches.
+  for (const [base, keys] of byTool) {
+    const planned = new Map(nested.map((dir, i) => [base + '.m' + String(i + 1).padStart(2, '0'), dir]));
+    if (modules.has('.')) planned.set(base, '.');
+    if (keys.length === planned.size && keys.every(k => planned.has(k) && (!names.has(k) || names.get(k) === planned.get(k)))) {
+      for (const key of keys) names.set(key, planned.get(key)!);
+    }
+  }
+  return names;
+}
+
+export function InspectionReading({ language, byID, gapTasks, openGap, environment }: { environment?: InspectionEnvironment; gapTasks?: Set<string>; openGap?: (key: string) => void; byID: Map<string, Observation>; language: Sections['staticAnalysis']['languages'][number] }) {
   const tools = language.tools.filter(t => t.purpose !== 'metrics' && t.purpose !== 'secrets');
   if (!tools.length) return null;
+  const modules = inspectionModules(language, environment, byID);
   const groups = ['lint', 'type', 'format', 'other'];
   const details = new Set<string>();
   return <section data-language={language.ecosystem ?? 'unknown'} className="report-inspections">
@@ -111,14 +160,13 @@ export function InspectionReading({ language, byID }: { byID: Map<string, Observ
               if (detail) details.add(detail);
               const completed = shown(tool);
               return <li key={tool.task}>
-                <strong>{name}</strong> {tool.version && <code>{tool.version}</code>}
-                {(!completed || group.length > 1) && <> · {status(tool)}</>}
-                {group.length === 1 && tool.task.includes('.') && <small> <code>{tool.task}</code></small>}
+                <strong>{name}</strong>{group.length === 1 && modules.has(tool.task) && tools.some(other => other.task !== tool.task && identity(other) === id) && <> · <code>{modules.get(tool.task)}</code></>} {tool.version && <code>{tool.version}</code>}
+                {(!completed || group.length > 1) && <> · {status(tool, gapTasks?.has(JSON.stringify([tool.task, tool.reason])) ? openGap : undefined)}</>}
                 {group.length === 1 && <TaskScope tool={tool} kind={kind} byID={byID} grouped={false} />}
                 {showDetail && <small className="inspection-detail">{detail}</small>}
                 {group.length > 1 && <details className="inspection-paths">
                   <summary>{i.moduleChecks(group.length)}</summary>
-                  <ul className="plain">{group.map(row => <li key={row.task}><TaskScope tool={row} kind={kind} byID={byID} grouped /></li>)}</ul>
+                  <ul className="plain">{group.map(row => <li key={row.task}><strong>{modules.get(row.task) ?? i.unknownModule}</strong><TaskScope tool={row} kind={kind} byID={byID} grouped /></li>)}</ul>
                 </details>}
               </li>;
             })}
@@ -311,7 +359,7 @@ function CloneRows({ groups, selection }: { groups: Observation[][]; selection: 
   })}</>;
 }
 
-export function MeasurementReading({ sections, byID }: { sections: Pick<Sections, 'staticAnalysis' | 'metrics'>; byID: Map<string, Observation> }) {
+export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapTasks?: Set<string>; openGap?: (key: string) => void; sections: Pick<Sections, 'staticAnalysis' | 'metrics'>; byID: Map<string, Observation> }) {
   const [value, set] = useState<string | null>(null);
   const selection = { value, set };
   const tools = sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sections.metrics.tasks.includes(tool.task));
@@ -330,7 +378,7 @@ export function MeasurementReading({ sections, byID }: { sections: Pick<Sections
     return <section key={tool.task} className="report-inspections">
       <h6>{m?.label ?? tool.task}</h6>
       <p><strong>{m?.engine ?? id}</strong> {tool.version && <code>{tool.version}</code>}
-        {' · '}{shown(tool) ? scope(tool) : status(tool)}
+        {' · '}{shown(tool) ? scope(tool) : status(tool, gapTasks?.has(JSON.stringify([tool.task, tool.reason])) ? openGap : undefined)}
         {shown(tool) && tool.units.functions_measured !== undefined && <> · {i.totalFunctions(tool.units.functions_measured)}</>}
         {m && (shown(tool) || rows.length > 0) && <> · {i.threshold(m.floor)}</>}</p>
       {m && <p className="small">{m.meaning}</p>}

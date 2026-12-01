@@ -1,3 +1,4 @@
+import { ReadingGuide } from './ReportGlossary';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Api } from './api';
 import type { AnalysisReport } from './analysisReport';
@@ -47,6 +48,7 @@ function FlatReport({ report, history }: { report: AnalysisReport; history?: Rep
       {report.findings.length > 0 && <ReportSearch key={report.runID + ':' + report.revision} report={report}
         navigate={target => { if (target.kind === 'finding') setFinding({ id: target.id }); }} />}
     </>}>
+      <ReadingGuide />
       <ReportGroup title={t.findings} tone="neutral" icon="findings" id="report-findings">
         <div ref={findingList}><FindingList findings={report.findings} history={history} empty={t.empty} reveal={finding} /></div>
       </ReportGroup>

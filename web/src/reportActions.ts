@@ -22,6 +22,8 @@ export type ActionPlan = {
   candidates: Finding[];
   secondary: Finding[];
   mismatches: { index: number; comparison: Sections['documents']['comparisons'][number] }[];
+  remainingAttention: Sections['attention'];
+  remainingPriorities: Finding[];
   // Whether the review was accepted well enough to read an empty list as "found none".
   assessed: boolean;
 };
@@ -46,5 +48,20 @@ export function actionPlan(report: AnalysisReport, sections: Sections, isDispose
     .filter(row => row.comparison.status === 'mismatch' || row.comparison.status === 'partial')
     .sort((a, b) => Number(b.comparison.status === 'mismatch') - Number(a.comparison.status === 'mismatch'));
   const assessed = (report.aiReview === 'performed' || report.aiReview === 'partial') && report.status !== 'failed' && report.status !== 'cancelled';
-  return { actions, candidates, secondary, mismatches, assessed };
+  const shown = new Set([...actions, ...candidates, ...secondary].map(f => f.id));
+  const byID = new Map(report.findings.map(f => [f.id, f]));
+  const remainingPriorities = report.priorities.flatMap(id => {
+    const f = byID.get(id);
+    return f && !shown.has(id) && visible(f) ? [f] : [];
+  });
+  const actionIDs = new Set(actions.map(f => f.id));
+  const staticIDs = new Set(sections.staticAnalysis.languages.flatMap(lang => lang.tools.flatMap(tool => tool.findings)));
+  const cardsIn = new Map([
+    ['static_analysis', [...staticIDs].filter(id => actionIDs.has(id)).length],
+    ['code_review', sections.codeReview.findings.filter(id => actionIDs.has(id)).length],
+  ]);
+  const remainingAttention = sections.attention.filter(a => !COVERAGE_ATTENTION.has(a.code) && !NOTICE_ATTENTION.has(a.code)
+    && !(a.code === 'actionable_findings' && a.count === cardsIn.get(a.section))
+    && !(a.code === 'contract_differences' && a.count === mismatches.length));
+  return { actions, candidates, secondary, mismatches, assessed, remainingAttention, remainingPriorities };
 }

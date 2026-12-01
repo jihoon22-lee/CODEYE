@@ -4,7 +4,7 @@ import type { DiagnosticTriage, Sections } from './parseReportSections';
 import { Citations, FindingSourceLink, PinnedSourceLink, ReportPath, ReportPreview, explainReason, label, sourceLocation } from './ReportParts';
 import { ReportIcon } from './ReportLayout';
 import { inlineComparisonCode } from './ProjectOverview';
-import { actionPlan, COVERAGE_ATTENTION, DIAGNOSTIC_PLACES, MISMATCH_SHOWN, NOTICE_ATTENTION } from './reportActions';
+import { type ActionPlan, COVERAGE_ATTENTION, DIAGNOSTIC_PLACES, MISMATCH_SHOWN, NOTICE_ATTENTION } from './reportActions';
 import { findingHypothesisNotShipped, findingNotShipped, overviewFacts, regularStaticLanguages, ruleGroups, severityOf, type RuleGroup } from './reportGroups';
 import { reportKo as t, diagnosticDescription } from './locales/report-ko';
 import { reportActionsKo as a } from './locales/report-actions-ko';
@@ -23,12 +23,27 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
   return <div><dt>{name}</dt><dd>{children}</dd></div>;
 }
 
+// Two review roles may restate one assumption. Model prose is Korean by contract.
+// Merge only equal statuses and equal normalized statements, so distinct conditions
+// sharing evidence stay separate. Keep the first wording for the card.
+function uniqueActionConditions(conditions: Finding['conditions']): Finding['conditions'] {
+  const seen = new Set<string>();
+  return conditions.filter(c => {
+    const statement = c.statement.split(/\p{White_Space}+/u).filter(Boolean).join(' ')
+      .replace(/[.。]+$/u, '').replace(/하는 경우$/u, '한다');
+    const key = JSON.stringify([c.status, statement]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function ActionCard({ f, included, openFinding }: { f: Finding; included: boolean; openFinding: (id: string) => void }) {
   const text = (value: string) => included && value.trim() !== '' ? value : '';
   const code = f.evidence.find(e => e.kind === 'code' && e.path && e.lines && !f.counter.includes(e.id));
   const stored = included ? code : undefined;
   const location = code?.path && code.lines ? sourceLocation(code.path, code.lines.start, code.lines.end) : f.locations[0];
-  const conditions = f.conditions.filter(c => text(c.statement));
+  const conditions = included ? uniqueActionConditions(f.conditions).filter(c => text(c.statement)) : [];
   const impact = text(f.impact);
   const recommendation = text(f.recommendation);
   const checks = f.verification.filter(text);
@@ -229,12 +244,12 @@ export function ReportCoverageNote({ report, sections, openCoverage }: { report:
 
 // ReportActions is the opening of the overview: what to fix and why, then the
 // documents that disagree with the code, then what still needs checking.
-export function ReportActions({ report, sections, isDisposed, openFinding, openComparison, openSection }: {
-  report: AnalysisReport; sections: Sections; isDisposed: (f: Finding) => boolean;
+export function ReportActions({ report, sections, plan, openFinding, openComparison, openSection, sectionKeys }: {
+  report: AnalysisReport; sections: Sections; plan: ActionPlan; sectionKeys: readonly string[];
   openFinding: (id: string) => void; openComparison: (index: number) => void; openSection: (key: string) => void;
 }) {
   const included = report.includesCode !== false;
-  const { actions, candidates, secondary, mismatches, assessed } = actionPlan(report, sections, isDisposed);
+  const { actions, candidates, secondary, mismatches, assessed } = plan;
   const facts = overviewFacts(report, sections);
   const paragraphs: string[] = [];
   let lead: string;
@@ -265,6 +280,7 @@ export function ReportActions({ report, sections, isDisposed, openFinding, openC
   }
   if (!included) paragraphs.push(a.leadCodeFree);
   const notices = sections.attention.filter(x => NOTICE_ATTENTION.has(x.code));
+  if (!actions.length && notices.length) paragraphs.push(a.noticesOnly);
   return <section className="report-actions" aria-labelledby="report-actions-heading">
     <div className="report-group" data-tone="action">
       <header className="report-group-title">
@@ -273,7 +289,14 @@ export function ReportActions({ report, sections, isDisposed, openFinding, openC
       </header>
       <p className="report-actions-lead">{lead}</p>
       {paragraphs.filter(Boolean).map((text, i) => <p key={i} className="report-actions-note">{text}</p>)}
-      {actions.map(f => <ActionCard key={f.id} f={f} included={included} openFinding={openFinding} />)}
+      {(actions.length > 0 || notices.length > 0) && <ol className="report-ranked-actions">
+        {actions.map(f => <li key={f.id}><ActionCard f={f} included={included} openFinding={openFinding} /></li>)}
+        {notices.map(x => <li key={x.code}>
+        {sectionKeys.includes(x.section) ?
+          <button type="button" className="report-plain-action" onClick={() => openSection(x.section)}>{t.sections.attentionText[x.code](x.count)}</button> :
+          t.sections.attentionText[x.code](x.count)}
+      </li>)}
+      </ol>}
     </div>
     {mismatches.length > 0 && <div className="report-group" data-tone="pending">
       <header className="report-group-title">
@@ -285,15 +308,6 @@ export function ReportActions({ report, sections, isDisposed, openFinding, openC
       {mismatches.length > MISMATCH_SHOWN && <Fold title={a.mismatchMore(mismatches.length - MISMATCH_SHOWN)}>
         {mismatches.slice(MISMATCH_SHOWN).map(row => <MismatchCard key={row.index} {...row} sections={sections} included={included} openComparison={openComparison} />)}
       </Fold>}
-    </div>}
-    {notices.length > 0 && <div className="report-group" data-tone="neutral">
-      <header className="report-group-title">
-        <span className="report-group-mark"><ReportIcon name="check" /></span>
-        <h6>{a.noticesHeading}</h6>
-      </header>
-      <ul className="report-actions-notices">{notices.map(x => <li key={x.code}>
-        <button type="button" className="report-plain-action" onClick={() => openSection(x.section)}>{(t.sections.attentionText[x.code] ?? (() => x.code))(x.count)}</button>
-      </li>)}</ul>
     </div>}
     <CandidateList title={a.candidates(candidates.length)} note={a.candidatesNote} findings={candidates} included={included} openFinding={openFinding} />
     <CandidateList title={a.secondary(secondary.length) + (secondary.some(findingNotShipped) ? a.secondaryNotShipped(secondary.filter(findingNotShipped).length) : '') +

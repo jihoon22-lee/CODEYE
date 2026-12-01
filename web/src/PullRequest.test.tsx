@@ -55,11 +55,12 @@ describe('pull-request addresses', () => {
     const box = screen.getByLabelText(t.pullRequest.commentBox) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
+    fireEvent.change(screen.getByLabelText('댓글의 보고서 링크'), {target: {value: 'omit'}});
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
     const created = a.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(created.body).toMatchObject({ source: { kind: 'git', repository_url: 'https://github.com/acme/widget' } });
-    expect(a.calls.find(c => c.method === 'PUT')!.body).toMatchObject({ comment_on_pull_request: true });
+    expect(a.calls.find(c => c.method === 'PUT')!.body).toMatchObject({ comment_on_pull_request: true, omit_comment_report_link: true });
     const run = a.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects/p-repo/runs')!;
     expect(run.body).toEqual({ profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' }, pull_request: { number: 7, comment: true } });
     // The run shows its pull request and comment state.

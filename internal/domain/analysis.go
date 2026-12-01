@@ -25,6 +25,8 @@ type AnalysisChoices struct {
 	// (docs/GITHUB.md#결과-댓글). Absent means off; it is written only when on,
 	// so the choices of every other project keep their bytes.
 	CommentOnPullRequest bool `json:"comment_on_pull_request,omitempty"`
+	// OmitCommentReportLink keeps the public service address out of PR comments.
+	OmitCommentReportLink bool `json:"omit_comment_report_link,omitempty"`
 }
 
 // UnmarshalJSON decodes a choices object leniently (the node job and older
@@ -32,16 +34,17 @@ type AnalysisChoices struct {
 // other two are off as before.
 func (c *AnalysisChoices) UnmarshalJSON(raw []byte) error {
 	var in struct {
-		SendSourceToModel    bool  `json:"send_source_to_model"`
-		RunBuildScripts      bool  `json:"run_build_scripts"`
-		FetchDependencies    *bool `json:"fetch_dependencies"`
-		CommentOnPullRequest bool  `json:"comment_on_pull_request"`
+		SendSourceToModel     bool  `json:"send_source_to_model"`
+		RunBuildScripts       bool  `json:"run_build_scripts"`
+		FetchDependencies     *bool `json:"fetch_dependencies"`
+		CommentOnPullRequest  bool  `json:"comment_on_pull_request"`
+		OmitCommentReportLink bool  `json:"omit_comment_report_link"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return err
 	}
 	*c = AnalysisChoices{SendSourceToModel: in.SendSourceToModel, RunBuildScripts: in.RunBuildScripts, FetchDependencies: in.FetchDependencies == nil || *in.FetchDependencies,
-		CommentOnPullRequest: in.CommentOnPullRequest}
+		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest}
 	return nil
 }
 
@@ -56,6 +59,9 @@ func (c AnalysisChoices) Stored() map[string]bool {
 	}
 	if c.CommentOnPullRequest {
 		m["comment_on_pull_request"] = true
+	}
+	if c.OmitCommentReportLink {
+		m["omit_comment_report_link"] = true
 	}
 	return m
 }
@@ -74,10 +80,11 @@ func DefaultAnalysisChoices(kind SourceKind) AnalysisChoices {
 // optional (absent = off).
 func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 	var in struct {
-		SendSourceToModel    *bool `json:"send_source_to_model"`
-		RunBuildScripts      *bool `json:"run_build_scripts"`
-		FetchDependencies    *bool `json:"fetch_dependencies"`
-		CommentOnPullRequest *bool `json:"comment_on_pull_request"`
+		SendSourceToModel     *bool `json:"send_source_to_model"`
+		RunBuildScripts       *bool `json:"run_build_scripts"`
+		FetchDependencies     *bool `json:"fetch_dependencies"`
+		CommentOnPullRequest  *bool `json:"comment_on_pull_request"`
+		OmitCommentReportLink bool  `json:"omit_comment_report_link"`
 	}
 	if err := DecodeStrict(raw, &in); err != nil {
 		return AnalysisChoices{}, err
@@ -86,7 +93,7 @@ func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 		return AnalysisChoices{}, invalidf("analysis needs send_source_to_model and run_build_scripts")
 	}
 	return AnalysisChoices{SendSourceToModel: *in.SendSourceToModel, RunBuildScripts: *in.RunBuildScripts, FetchDependencies: in.FetchDependencies == nil || *in.FetchDependencies,
-		CommentOnPullRequest: in.CommentOnPullRequest != nil && *in.CommentOnPullRequest}, nil
+		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest != nil && *in.CommentOnPullRequest}, nil
 }
 
 // AnalysisChoicesOf reads the stored "analysis" object of a project

@@ -58,6 +58,7 @@ func init() {
 		"inspection.diagnostic_hits":                    "진단 %d건",
 		"inspection.recorded_diagnostics":               "저장된 진단 %d건",
 		"inspection.format_limit":                       "입력 한도로 %d개 파일의 서식을 확인하지 못했다.",
+		"inspection.unknown_module":                     "모듈 경로 미기록",
 		"inspection.module_checks":                      "모듈별 검사 %d개 보기",
 		"inspection.processed_paths":                    "기록된 처리 파일 %d개 보기",
 		"inspection.no_static_tasks":                    "이 실행에 계획된 정적 진단 작업 없음",

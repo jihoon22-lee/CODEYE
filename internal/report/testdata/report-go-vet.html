@@ -23,16 +23,17 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <tr><th scope="row">진행 상태</th><td>부분 결과</td></tr><tr><th scope="row">검토 결과</th><td>추가 확인이 필요합니다.</td></tr><tr><th scope="row">보고서 작성 시각</th><td>2026-11-17T23:50:09.29466596Z</td></tr>
 </table>
 <p class="banner" role="status">일부 검사를 마치지 못했습니다. 분석 범위에서 해당 항목을 확인할 수 있습니다.</p>
+<details><summary>읽는 법</summary><ul><li>도구 진단은 분석 규칙에 걸린 위치다. 실제 문제가 있는지는 코드를 확인해야 한다.</li><li>모델 후보는 AI가 코드나 문서를 읽고 제기한 의심이다.</li><li>‘근거 있음’은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻이다.</li><li>‘실행으로 재현’은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻이다.</li><li>‘미검증’은 아직 검토하지 않은 후보이고, ‘판단 보류’는 검토했지만 결론을 내릴 근거가 부족한 후보다.</li><li>‘반증됨’은 해당 조건에서 후보의 설명이 성립하지 않는다는 반대 근거를 찾았다는 뜻이다.</li><li>주요 경로는 제품 코드를 중심으로 본 범위다. 시험·예제 같은 부차 경로의 결과는 따로 모았다.</li></ul></details>
 <h2 id="summary">요약</h2>
 <table><tr><th>원시 진단 수와 항목 수</th><th>수</th></tr>
-<tr><td>원시 도구 진단</td><td data-count="raw_observations">1</td></tr>
-<tr><td>위치 미확인 진단</td><td data-count="unresolved_observations">0</td></tr>
-<tr><td>항목</td><td data-count="total_findings">1</td></tr>
-<tr><td>조치 항목(supported/reproduced)</td><td data-count="actionable_findings">0</td></tr>
-<tr><td>미확정 후보(unreviewed/inconclusive)</td><td data-count="pending_candidates">1</td></tr>
-<tr><td>기각(refuted)</td><td data-count="refuted_findings">0</td></tr>
+<tr><td>도구가 보고한 항목</td><td data-count="raw_observations">1</td></tr>
+<tr><td>소스 위치를 확인하지 못한 항목</td><td data-count="unresolved_observations">0</td></tr>
+<tr><td>전체 발견</td><td data-count="total_findings">1</td></tr>
+<tr><td>근거를 확인한 조치 항목</td><td data-count="actionable_findings">0</td></tr>
+<tr><td>확인되지 않은 후보</td><td data-count="pending_candidates">1</td></tr>
+<tr><td>반대 근거로 기각한 후보</td><td data-count="refuted_findings">0</td></tr>
 </table>
-<p>우선 확인:</p><ul><li><a href="#fnd_8dc98efebf4ba6bda61d"><code>fnd_8dc98efebf4ba6bda61d</code></a></li></ul>
+<p>추가 확인 기록</p><ul><li><a href="#fnd_8dc98efebf4ba6bda61d">go.vet printf 진단 (example.go:5)</a></li></ul>
 <h2 id="ai-review">AI 검토</h2>
 <p>상태: <code data-field="ai_review">not_performed</code> <span title="review_tasks_not_planned">이 실행에는 모델 검토 작업이 계획되지 않음 (미실행)</span></p>
 <table><tr><th>task</th><th>상태</th><th>결과</th></tr>
@@ -64,18 +65,18 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <section class="finding" id="fnd_8dc98efebf4ba6bda61d" data-finding="fnd_8dc98efebf4ba6bda61d">
 <h3>go.vet printf 진단 (example.go:5)</h3>
 <ul>
-<li>category / severity: <code>correctness</code> / <code>low</code> — 정책 go-vet-v1: go vet은 심각도를 제공하지 않으며 영향을 검토하지 않았다. 검토 전 기본값 low이다.</li>
-<li>validation / disposition: <code>unreviewed</code> / <code>open</code></li>
-<li>location: <code>example.go:5-5</code></li>
-<li>발생 조건 (<code>verified</code>) go vet이 이 snapshot 위치에 진단을 보고했다. <code>ev_9a5607ac979b4c2b1416_tool</code></li>
+<li>정확성 · 심각도 낮음 — 정책 go-vet-v1: go vet은 심각도를 제공하지 않으며 영향을 검토하지 않았다. 검토 전 기본값 low이다.</li>
+<li>판정 · 미검증 · 게시 시점 판정 · 미판정</li>
+<li>위치 · <code>example.go:5-5</code></li>
+<li data-evidence="ev_9a5607ac979b4c2b1416_tool">확인된 발생 조건 · go vet이 이 snapshot 위치에 진단을 보고했다.</li>
 
-<li>impact: 도구가 보고한 진단이다. 실제 영향은 검토하지 않았다(validation=unreviewed).</li>
-<li>claim (<code>observed</code>): 원문 생략(코드 미포함 내보내기). <code>ev_9a5607ac979b4c2b1416_tool,ev_8dc98efebf4ba6bda61d_code</code></li>
-<li>evidence <code>ev_8dc98efebf4ba6bda61d_code</code> (<code>code</code>): 진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다. <code>example.go:5</code>  </li><li>evidence <code>ev_9a5607ac979b4c2b1416_tool</code> (<code>tool</code>): go vet stdout의 원시 진단(JSON pointer로 위치 지정).  <code>25992040-6180-4857-9880-8e7b4bb632a1</code> <code>/smoke.test~1example/printf/0</code></li>
-<li>observation <a href="#obs_9a5607ac979b4c2b1416"><code>obs_9a5607ac979b4c2b1416</code></a></li>
-<li>recommendation: 도구 메시지와 해당 snapshot 코드를 확인한다.</li>
-<li>verification: 수정 뒤 이 보고서의 실행 기록과 같은 argv로 go vet을 다시 실행해 진단이 사라지는지 확인한다.</li>
-<li>limitation: 사람이나 AI가 검토하지 않은 도구 진단이다.</li><li>limitation: 정적 도구 관찰만 포함하며 실행으로 재현하지 않았다.</li>
+<li>영향 · 도구가 보고한 진단이다. 실제 영향은 검토하지 않았다(validation=unreviewed).</li>
+<li data-evidence="ev_9a5607ac979b4c2b1416_tool,ev_8dc98efebf4ba6bda61d_code">관찰 · 원문 생략(코드 미포함 내보내기).</li>
+<li data-evidence="ev_8dc98efebf4ba6bda61d_code">근거 · 코드 · 진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다. <code>example.go:5</code>  </li><li data-evidence="ev_9a5607ac979b4c2b1416_tool">근거 · 도구 진단 · go vet stdout의 원시 진단(JSON pointer로 위치 지정).  <code>25992040-6180-4857-9880-8e7b4bb632a1</code> <code>/smoke.test~1example/printf/0</code></li>
+<li><a href="#obs_9a5607ac979b4c2b1416">관련 도구 진단</a></li>
+<li>개선 방향 · 도구 메시지와 해당 snapshot 코드를 확인한다.</li>
+<li>확인 방법 · 수정 뒤 이 보고서의 실행 기록과 같은 argv로 go vet을 다시 실행해 진단이 사라지는지 확인한다.</li>
+<li>한계와 공백 · 사람이나 AI가 검토하지 않은 도구 진단이다.</li><li>한계와 공백 · 정적 도구 관찰만 포함하며 실행으로 재현하지 않았다.</li>
 </ul></section>
 
 <h2 id="observations">원시 도구 관찰</h2>
@@ -105,6 +106,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 </table></div>
 <h2 id="limitations">한계와 공백</h2>
 <ul><li>AI 검토를 수행하지 않았거나 그 결과를 검증하지 못함 — 도구 진단만 포함함 (미검토)</li><li>고정 스냅샷에서 표시할 발췌를 확보하지 못함 (참고)</li></ul>
+<details><summary>발견별 기술 참조</summary><div class="scroll"><table><tr><th>발견</th><th>제목</th><th>근거</th><th>관련 도구 진단</th></tr><tr><td>fnd_8dc98efebf4ba6bda61d</td><td>go.vet printf 진단 (example.go:5)</td><td>ev_8dc98efebf4ba6bda61d_code, ev_9a5607ac979b4c2b1416_tool</td><td>obs_9a5607ac979b4c2b1416</td></tr></table></div></details>
 <details><summary>기술 상세</summary>
 <table>
 <tr><th>report</th><td><code>eebfcfd1-b7c6-4417-ab52-cf481ccf487a</code> rev <span data-field="revision">1</span></td></tr>

@@ -6,6 +6,11 @@ const entries = glossary.map(({ name, definition, pattern, source }) => ({
   name, definition, source, match: pattern ? new RegExp(pattern, 'i') : undefined,
 }));
 
+export function ReadingGuide() {
+  return <details className="report-glossary"><summary><ReportIcon name="chevron" />{t.readingGuide}</summary>
+    <ul>{t.guideLines.map(line => <li key={line}>{line}</li>)}</ul></details>;
+}
+
 export function ReportGlossary({ text, hasSources }: { text: string[]; hasSources: boolean }) {
   const terms = entries.filter(entry => entry.source && hasSources || text.some(part => entry.match?.test(part)));
   if (!terms.length) return null;

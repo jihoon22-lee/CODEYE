@@ -9,6 +9,21 @@ import (
 //go:embed reportui/overview_glossary.json
 var overviewGlossaryJSON []byte
 
+//go:embed reportui/reading_guide_ko.json
+var readingGuideJSON []byte
+
+var koreanGuideLines = func() []string {
+	var entries struct{ Export []string }
+	if err := json.Unmarshal(readingGuideJSON, &entries); err != nil {
+		panic(err)
+	}
+	return entries.Export
+}()
+
+func (v view) ReadingGuide() secPart {
+	return secPart{Fold: v.L.Label("reading.guide"), Paras: v.L.GuideLines}
+}
+
 type reportTerm struct {
 	Name, Definition, Pattern string
 	Source                    bool

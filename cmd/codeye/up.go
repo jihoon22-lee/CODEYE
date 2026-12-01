@@ -201,7 +201,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if code != 0 || !pull.dryRunComment {
 		return code
 	}
-	return printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, pull.wait, out, stderr)
+	return printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, cfg.PublicOrigins, pull.wait, out, stderr)
 }
 
 func cmdOpen(ctx context.Context, args []string, out, stderr io.Writer) int {

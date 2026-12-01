@@ -1,6 +1,9 @@
 package report
 
 import (
+	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -83,7 +86,11 @@ func staticCheckCounts(languages []StaticLanguage) (planned, accepted int) {
 	return planned, accepted
 }
 
-func checkOutcome(l Locale, tool StaticTool) string {
+func (v secView) checkOutcome(tool StaticTool) string {
+	l := v.L
+	if !checkCompleted(tool) && v.taskGaps[[2]string{tool.TaskKey, optText(tool.TaskReason, "")}] {
+		return lab(l, "task_status", tool.TaskStatus) + " · " + l.Label("inspection.gap_link")
+	}
 	status := lab(l, "task_status", tool.TaskStatus)
 	if tool.TaskReason != nil {
 		return status + " · " + reasonText(l, *tool.TaskReason)
@@ -92,15 +99,6 @@ func checkOutcome(l Locale, tool StaticTool) string {
 		return status + " · " + lab(l, "result", tool.Result)
 	}
 	return status
-}
-
-// reasonCodes is the raw reason code behind a check's outcome text, kept
-// beside the words for an operator.
-func reasonCodes(tool StaticTool) []string {
-	if tool.TaskReason == nil {
-		return nil
-	}
-	return []string{*tool.TaskReason}
 }
 
 func checkFileScope(l Locale, tool StaticTool, submitted bool) string {
@@ -149,6 +147,11 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 	for _, tool := range v.R.Coverage.Tools {
 		coverage[tool.TaskKey] = tool
 	}
+	moduleNames := v.inspectionModules(language, coverage, obs)
+	instances := map[string]int{}
+	for _, tool := range language.Tools {
+		instances[checkIdentity(tool)]++
+	}
 	details := map[string]bool{}
 	parts := []secPart{{Heading: heading}}
 	for _, kind := range []string{"lint", "type", "format", "other"} {
@@ -174,8 +177,8 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 			if len(rows) == 1 {
 				part := v.staticTaskPart(tool, kind, coverage[tool.TaskKey], obs, false)
 				part.List[0].Label = name
-				if strings.Contains(tool.TaskKey, ".") {
-					part.List[0].Codes = append([]string{tool.TaskKey}, part.List[0].Codes...)
+				if dir := moduleNames[tool.TaskKey]; instances[key.id] > 1 && dir != "" {
+					part.List[0].Label += " · " + dir
 				}
 				if detail != "" {
 					part.List[0].Text += " · " + detail
@@ -183,15 +186,20 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 				category.Parts = append(category.Parts, part)
 				continue
 			}
-			outcome := checkOutcome(l, tool)
+			outcome := v.checkOutcome(tool)
 			if detail != "" {
 				outcome += " · " + detail
 			}
 			fold := secPart{Fold: tf(l, "inspection.module_checks", len(rows))}
 			for _, row := range rows {
-				fold.Parts = append(fold.Parts, v.staticTaskPart(row, kind, coverage[row.TaskKey], obs, true))
+				part := v.staticTaskPart(row, kind, coverage[row.TaskKey], obs, true)
+				part.List[0].Label = moduleNames[row.TaskKey]
+				if part.List[0].Label == "" {
+					part.List[0].Label = l.Label("inspection.unknown_module")
+				}
+				fold.Parts = append(fold.Parts, part)
 			}
-			category.Parts = append(category.Parts, secPart{List: []secItem{{Label: name, Text: outcome, Codes: reasonCodes(tool)}}, Parts: []secPart{fold}})
+			category.Parts = append(category.Parts, secPart{List: []secItem{{Label: name, Text: outcome, Link: v.gapLink(tool)}}, Parts: []secPart{fold}})
 		}
 		if len(category.Parts) == 0 {
 			if kind == "other" || language.Ecosystem == nil {
@@ -204,16 +212,101 @@ func (v secView) staticInspectionParts(language StaticLanguage, obs map[string]O
 	return parts
 }
 
+// Module-scoped analyzer tasks number non-root module paths in sorted order.
+// Use that numbering only for a complete matching plan. A task's recorded
+// files and its ecosystem's bound preparation record also identify its module.
+func (v secView) inspectionModules(language StaticLanguage, coverage map[string]ToolCoverage, obs map[string]Observation) map[string]string {
+	eco := optText(language.Ecosystem, "")
+	modules := map[string]bool{}
+	var nested []string
+	for _, m := range v.R.Environment.Modules {
+		if m.Ecosystem == eco && m.InScope {
+			modules[m.Path] = true
+			if m.Path != "." {
+				nested = append(nested, m.Path)
+			}
+		}
+	}
+	slices.Sort(nested)
+	deps := map[string]string{}
+	for _, d := range v.R.Environment.Dependencies {
+		if optText(d.Ecosystem, "") == eco && d.Path != nil {
+			deps[d.TaskKey] = *d.Path
+		}
+	}
+	names := map[string]string{}
+	byTool := map[string][]string{}
+	for _, t := range language.Tools {
+		base, suffix, _ := strings.Cut(t.TaskKey, ".")
+		byTool[base] = append(byTool[base], t.TaskKey)
+		// These preparation tasks share their analyzer's module suffix.
+		if eco == "go" || eco == "python" || eco == "rust" {
+			key := "deps." + eco
+			if suffix != "" {
+				key += "." + suffix
+			}
+			if dir := deps[key]; dir != "" {
+				names[t.TaskKey] = dir
+				continue
+			}
+		}
+		targets := map[string]bool{}
+		identify := func(file string) {
+			for dir := path.Dir(file); ; dir = path.Dir(dir) {
+				if modules[dir] {
+					targets[dir] = true
+					return
+				}
+				if dir == "." || dir == "/" {
+					return
+				}
+			}
+		}
+		for _, file := range coverage[t.TaskKey].ProcessedPaths {
+			identify(file)
+		}
+		for _, id := range t.ObservationIDs {
+			if loc := obs[id].Location; loc != nil {
+				identify(loc.Path)
+			}
+		}
+		if len(targets) > 0 {
+			names[t.TaskKey] = strings.Join(slices.Sorted(maps.Keys(targets)), ", ")
+			continue
+		}
+
+	}
+	for base, keys := range byTool {
+		planned := map[string]string{}
+		if modules["."] {
+			planned[base] = "."
+		}
+		for i, dir := range nested {
+			planned[fmt.Sprintf("%s.m%02d", base, i+1)] = dir
+		}
+		if len(keys) != len(planned) || slices.ContainsFunc(keys, func(key string) bool { return planned[key] == "" || (names[key] != "" && names[key] != planned[key]) }) {
+			continue
+		}
+		for _, key := range keys {
+			names[key] = planned[key]
+		}
+	}
+	return names
+}
+
+func (v secView) gapLink(tool StaticTool) string {
+	if !checkCompleted(tool) && v.taskGaps[[2]string{tool.TaskKey, optText(tool.TaskReason, "")}] {
+		return SectionGaps
+	}
+	return ""
+}
+
 func (v secView) staticTaskPart(tool StaticTool, kind string, coverage ToolCoverage, obs map[string]Observation, grouped bool) secPart {
 	l := v.L
 	item := secItem{}
-	if grouped {
-		item.Codes = []string{tool.TaskKey}
-	} else {
-		item.Text = checkOutcome(l, tool)
-	}
-	if !checkCompleted(tool) {
-		item.Codes = append(item.Codes, reasonCodes(tool)...)
+	if !grouped {
+		item.Text = v.checkOutcome(tool)
+		item.Link = v.gapLink(tool)
 	}
 	total := 0
 	for _, id := range tool.ObservationIDs {
@@ -259,18 +352,18 @@ var (
 )
 
 // coverageNotesPart folds a tool row's limitations and coverage counters in
-// words, the raw code beside each. The row's own task reason is already in its
+// words. The row's own task reason is already in its
 // outcome line and is not repeated. ok is false when the row has nothing more.
 func coverageNotesPart(l Locale, c ToolCoverage, taskReason *string) (secPart, bool) {
 	var items []secItem
 	for _, code := range c.Limitations {
 		if base := strings.SplitN(code, ":", 2)[0]; !shownLimitations[base] && (taskReason == nil || base != strings.SplitN(*taskReason, ":", 2)[0]) {
-			items = append(items, secItem{Text: reasonText(l, code), Codes: []string{code}})
+			items = append(items, secItem{Text: reasonText(l, code)})
 		}
 	}
 	for _, key := range sortedKeys(c.Packages) {
 		if !shownCounters[key] {
-			items = append(items, secItem{Text: l.Unit(key) + ": " + strconv.Itoa(c.Packages[key]), Codes: []string{key}})
+			items = append(items, secItem{Text: l.Unit(key) + ": " + strconv.Itoa(c.Packages[key])})
 		}
 	}
 	if len(items) == 0 {
@@ -425,7 +518,7 @@ func (v secView) measurementParts(obs map[string]Observation, detail bool) []sec
 		if checkCompleted(tool) {
 			line += " · " + checkFileScope(l, tool, name == "duplicated_lines")
 		} else {
-			line += " · " + checkOutcome(l, tool)
+			line += " · " + v.checkOutcome(tool)
 		}
 		units := coverage[key].Packages
 		if n, ok := units["functions_measured"]; ok && checkCompleted(tool) {
@@ -441,6 +534,10 @@ func (v secView) measurementParts(obs map[string]Observation, detail bool) []sec
 			line += " · " + l.Label("measurement.threshold."+name)
 		}
 		part := secPart{Heading: heading, Paras: []string{line}}
+		if target := v.gapLink(tool); target != "" {
+			part.Paras = nil
+			part.List = []secItem{{Text: line, Link: target}}
+		}
 		if paths := coverage[key].ProcessedPaths; detail && len(paths) > 0 {
 			label := "inspection.processed_paths"
 			if name == "duplicated_lines" {
