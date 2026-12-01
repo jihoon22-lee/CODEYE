@@ -154,6 +154,11 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	var cfg opencode.Config
 	var configPath string
 	var asJSON bool
+	// The service configuration's model and layout, when that is what is
+	// probed: its outcome is recorded, so that codeye up and the setup screen
+	// show it.
+	var recordModel *instance.ResolvedModel
+	var recordLayout instance.Layout
 	flags.StringVar(&cfg.Executable, "executable", "", "")
 	flags.StringVar(&cfg.Model, "model", "", "")
 	flags.StringVar(&cfg.RelayFile, "relay-file", "", "")
@@ -192,6 +197,7 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		if m.Notice != "" {
 			fmt.Fprintln(stderr, "model:", m.Notice)
 		}
+		recordModel, recordLayout = m, layout
 		timeout := cfg.Timeout
 		cfg = m.Caller()
 		if timeout != 0 {
@@ -202,6 +208,11 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		cfg.Timeout = opencode.DefaultTimeout
 	}
 	r := probeModel(ctx, cfg)
+	if recordModel != nil && r.Reason != "cancelled" {
+		if err := instance.RecordModelProbe(recordLayout, recordModel, r.Verified, r.Reason); err != nil {
+			fmt.Fprintln(stderr, "model: cannot record the probe result:", err)
+		}
+	}
 	if asJSON {
 		if err := json.NewEncoder(out).Encode(r); err != nil {
 			return 1

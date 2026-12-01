@@ -214,7 +214,7 @@ codeye stop   [--config PATH] [--format text|json]
 codeye status [--config PATH] [--format text|json]
 ```
 
-시작 순서: `up`·`start`는 PostgreSQL 프로그램 찾기와 DB 단계를 가장 먼저 한다. DB를 쓸 수 없으면 도구 탐지나 모델 요청 없이 바로 실패한다. 그다음 도구를 찾고 모델을 정한다. 모델 연결 확인이 필요하면(마지막 확인과 설정이 다를 때) 요청을 보내기 전에 모델과 최대 소요 시간, `--no-probe`로 건너뛸 수 있다는 안내를 한 줄 출력한다. `codeye start`(systemd unit)의 확인은 60초로 제한한다. 시간이 지나거나 실패해도 서비스는 그대로 뜨고 그 확인은 `failed`, 곧 검증되지 않음으로 기록된다. `codeye model probe`로 다시 확인한다.
+시작 순서: `up`·`start`는 PostgreSQL 프로그램 찾기와 DB 단계를 가장 먼저 한다. DB를 쓸 수 없으면 도구 탐지나 모델 요청 없이 바로 실패한다. 그다음 도구를 찾고 모델을 정한다. 모델 연결 확인이 필요하면(마지막 확인과 설정이 다를 때) 요청을 보내기 전에 모델과 최대 소요 시간, `--no-probe`로 건너뛸 수 있다는 안내를 한 줄 출력한다. `codeye start`(systemd unit)의 확인은 60초로 제한한다. 단계마다 시간 예산이 따로 있어(DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분) 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다. 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력하며 결과를 기록하지 않는다(다음 `codeye up`이 다시 확인한다). 호출 자체가 실패한 확인은 `failed`로 기록된다. `codeye model probe`는 서비스 설정의 모델을 확인하면 그 결과를 같은 곳에 기록하므로 다시 확인하면 `up`과 설정 화면의 상태가 갱신된다.
 
 `codeye --help`는 자주 쓰는 명령(서비스 띄우기와 분석, 다른 머신에 열기, open·status·stop·tools·doctor)을 먼저 보이고, 그다음 운영(백업·복원, 정리, 사용자 서비스, 실행 복구, 모델 확인), 따로 띄운 controller와 노드의 관리 명령 순으로 묶는다. `codeye COMMAND --help`(또는 `-h`)는 그 명령의 사용법만 보이고 0으로 끝난다(`codeye user --help`는 user 명령 모두).
 

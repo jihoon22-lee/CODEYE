@@ -64,6 +64,13 @@ func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
 // the service unit runs under a start timeout of its own (unitStartTimeoutSeconds).
 const startProbeTimeout = 60 * time.Second
 
+// stepBudget bounds each of the database step and the steps after the model
+// check (tests shorten it).
+var stepBudget = 10 * time.Minute
+
+// openInstanceDatabase is instanceDatabase (tests replace it).
+var openInstanceDatabase = instanceDatabase
+
 // bringUpOptions are the inputs of bringUp beyond the configuration.
 type bringUpOptions struct {
 	// postgresBinDir is `codeye up --postgres-bin-dir`.
@@ -123,10 +130,12 @@ func versionText(v string) string {
 // returned with a nil result.
 func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, o bringUpOptions, out, stderr io.Writer) (*running, int) {
 	// The database is the prerequisite that most often is missing, so it is
-	// found first, before anything that takes time.
-	opCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	db, err := instanceDatabase(opCtx, cfg, layout, dbOptions{start: true, flagBinDir: o.postgresBinDir, notices: out})
+	// found first, before anything that takes time. Each step has a budget of
+	// its own: the model check below may take as long as the provider takes
+	// and must not use up the time of the steps after it.
+	dbCtx, dbCancel := context.WithTimeout(ctx, stepBudget)
+	db, err := openInstanceDatabase(dbCtx, cfg, layout, dbOptions{start: true, flagBinDir: o.postgresBinDir, notices: out})
+	dbCancel()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, 1
@@ -137,15 +146,12 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 		}
 	}
 	// Detected tools and the model complete the configuration before the
-	// agent argv is built and compared with a running agent's.
+	// agent argv is built and compared with a running agent's. A failed or
+	// slow check never fails the start (the model is reported not verified).
 	applyDetectedTools(ctx, cfg, out)
-	probeCtx := ctx
-	if o.probeTimeout > 0 {
-		var stop context.CancelFunc
-		probeCtx, stop = context.WithTimeout(ctx, o.probeTimeout)
-		defer stop()
-	}
-	model := setupInstanceModel(probeCtx, cfg, layout, o.noProbe, out)
+	model := setupInstanceModelBound(ctx, cfg, layout, o.noProbe, o.probeTimeout, out)
+	opCtx, cancel := context.WithTimeout(ctx, stepBudget)
+	defer cancel()
 	state := layout.Inspect(probedListen(cfg), true)
 	ctrlUp, agentUp := state.Running(instance.RoleController), state.Running(instance.RoleAgent)
 	if !ctrlUp && !cfg.ListenExplicit() && !addrFree(cfg.Listen) {

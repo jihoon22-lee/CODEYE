@@ -211,6 +211,14 @@ func (c *instanceModelCaller) pinNative(path, model, home string) {
 // key. A failed probe is reported and does not stop `up`: static analysis
 // runs, and the report says why model review was not performed.
 func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instance.Layout, noProbe bool, out io.Writer) *instance.ResolvedModel {
+	return setupInstanceModelBound(ctx, cfg, layout, noProbe, 0, out)
+}
+
+// setupInstanceModelBound is setupInstanceModel with a time bound on the check
+// (0: the model's own call timeout only). `codeye start` runs under a unit
+// start timeout, so it bounds the check; a check the bound cut off is not
+// recorded, so that the next `codeye up` makes it again.
+func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout instance.Layout, noProbe bool, bound time.Duration, out io.Writer) *instance.ResolvedModel {
 	// Offline, a key from the environment is for a provider's public endpoint:
 	// it is neither stored nor used, and the key file stays as it is.
 	var setup instance.ModelSetup
@@ -250,8 +258,20 @@ func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instan
 	if noProbe || !instance.ModelProbeDue(layout, m) {
 		return m
 	}
-	fmt.Fprintf(out, "model: sending one check request to %s (it may take up to %s; codeye up --no-probe skips it)\n", m.ID, probeWaitText(ctx, m.Timeout))
-	r := probeModel(ctx, m.Caller())
+	probeCtx := ctx
+	if bound > 0 {
+		var stop context.CancelFunc
+		probeCtx, stop = context.WithTimeout(ctx, bound)
+		defer stop()
+		fmt.Fprintf(out, "model: sending one check request to %s (codeye start waits at most %s; the service starts either way)\n", m.ID, probeWaitText(probeCtx, m.Timeout))
+	} else {
+		fmt.Fprintf(out, "model: sending one check request to %s (it may take up to %s; codeye up --no-probe skips it)\n", m.ID, probeWaitText(ctx, m.Timeout))
+	}
+	r := probeModel(probeCtx, m.Caller())
+	if bound > 0 && !r.Verified && ctx.Err() == nil && probeCtx.Err() != nil {
+		fmt.Fprintf(out, "model: not verified - the check was cut off after %s and is not recorded; codeye up checks again, codeye model probe checks now\n", bound)
+		return m
+	}
 	fmt.Fprint(out, r.text())
 	if err := instance.RecordModelProbe(layout, m, r.Verified, r.Reason); err != nil {
 		fmt.Fprintln(out, "model: cannot record the probe result (the next codeye up probes again):", err)

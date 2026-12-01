@@ -28,6 +28,8 @@ type instanceDB struct {
 	started bool
 	// binDir holds pg_dump and pg_restore for backup and restore.
 	binDir string
+	// stopHook replaces the server shutdown (tests).
+	stopHook func(context.Context) error
 }
 
 type dbOptions struct {
@@ -111,7 +113,11 @@ func (db *instanceDB) stop(ctx context.Context) error {
 	if db == nil || !db.managed || !db.running {
 		return nil
 	}
-	if err := db.cluster.Stop(ctx); err != nil {
+	stop := db.cluster.Stop
+	if db.stopHook != nil {
+		stop = db.stopHook
+	}
+	if err := stop(ctx); err != nil {
 		return err
 	}
 	db.running = false
