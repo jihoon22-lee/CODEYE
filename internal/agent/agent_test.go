@@ -704,9 +704,31 @@ func TestLocalAgentFollowsLoopbackControllerAddress(t *testing.T) {
 	moved := first
 	moved.EnrollTokenFile = ""
 	moved.ControllerURL = "http://127.0.0.1:7332/"
+	record := filepath.Join(t.TempDir(), "controller.json")
+	moved.ControllerRecord = record
+	var ee *ExitError
+	// Without the controller's record, or when it names another address, any
+	// loopback port is somebody else's: the secret is not presented to it.
+	for name, content := range map[string]string{"no record": "", "other origin": `{"origin":"http://127.0.0.1:9999"}`, "no origin": `{"listen":"127.0.0.1:7332"}`, "corrupt": "{"} {
+		if content != "" {
+			if err := os.WriteFile(record, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stranger, _ := New(moved)
+		if err := stranger.loadOrEnroll(context.Background()); !errors.As(err, &ee) || ee.Code != ExitUsage {
+			t.Fatalf("%s: an arbitrary loopback port was followed: %v", name, err)
+		}
+		if kept, _ := loadIdentity(h.state); kept.Controller != registered.Controller {
+			t.Fatalf("%s: a refused start rewrote the identity: %+v", name, kept)
+		}
+	}
+	if err := os.WriteFile(record, []byte(`{"origin":"http://127.0.0.1:7332/"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	same, _ := New(moved)
 	if err := same.loadOrEnroll(context.Background()); err != nil {
-		t.Fatalf("a local agent whose loopback controller moved: %v", err)
+		t.Fatalf("a local agent whose loopback controller moved to the recorded address: %v", err)
 	}
 	after, err := loadIdentity(h.state)
 	if err != nil || after.NodeID != registered.NodeID || after.NodeSecret != registered.NodeSecret || after.Controller != "http://127.0.0.1:7332" {
@@ -724,9 +746,18 @@ func TestLocalAgentFollowsLoopbackControllerAddress(t *testing.T) {
 	}
 	plain := moved
 	plain.ControllerSources = false
-	plain.ControllerURL = "http://127.0.0.1:7333"
+	plain.ControllerURL = "http://127.0.0.1:7340"
+	if err := os.WriteFile(record, []byte(`{"origin":"http://127.0.0.1:7340"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moved2 := moved
+	moved2.ControllerURL = "http://127.0.0.1:7333"
+	if refused, _ := New(moved2); true {
+		if err := refused.loadOrEnroll(context.Background()); !errors.As(err, &ee) || ee.Code != ExitUsage {
+			t.Fatalf("another loopback port than the recorded one was followed: %v", err)
+		}
+	}
 	other, _ := New(plain)
-	var ee *ExitError
 	if err := other.loadOrEnroll(context.Background()); !errors.As(err, &ee) || ee.Code != ExitUsage {
 		t.Fatalf("an agent that is not local followed the address: %v", err)
 	}

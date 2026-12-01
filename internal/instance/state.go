@@ -80,6 +80,11 @@ type Record struct {
 	// Listen is the controller's address (it may differ from the configured
 	// default when that port was busy).
 	Listen string `json:"listen,omitempty"`
+	// Origin is the controller's address on this machine (the loopback URL
+	// the local agent and the commands use), recorded for the controller. The
+	// local agent follows a change of its controller's address only to this
+	// one.
+	Origin string `json:"origin,omitempty"`
 	// Args is the argv (the agent's without the one-time enrollment flag);
 	// a different argv from the configuration means the process is
 	// restarted.

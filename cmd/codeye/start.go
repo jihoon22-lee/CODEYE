@@ -338,7 +338,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 			}
 			return rollback(err.Error())
 		}
-		rec.Listen, rec.Args, rec.Version = ctrlListen, ctrlArgs, build
+		rec.Listen, rec.Args, rec.Version, rec.Origin = ctrlListen, ctrlArgs, build, cfg.Origin()
 		started = append(started, &rec)
 		if err := layout.WriteRecord(rec); err != nil {
 			return rollback("cannot record the controller process")
@@ -672,7 +672,7 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 	// build scripts run, for folders and Git alike. The agent runs on the
 	// controller's machine: folders and Git hosts the administrator adds in
 	// the web are served without restarting it.
-	args = append(args, "--project-analysis-policy", "--controller-sources")
+	args = append(args, "--project-analysis-policy", "--controller-sources", "--controller-record", filepath.Join(layout.RunDir(), instance.RoleController+".json"))
 	// A project folder must not hold CODEYE's own data, however it was
 	// registered.
 	args = append(args, "--protected-dir", layout.Root, "--protected-dir", backupDirOf(cfg))
