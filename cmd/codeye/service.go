@@ -94,6 +94,38 @@ func serviceUnit(exe, config, path string, stop time.Duration) string {
 // check of `codeye start` is bounded far below it (startProbeTimeout).
 const unitStartTimeoutSeconds = 300
 
+// unitExecutable is the program the unit's ExecStart runs ("" when the text
+// has none); it undoes the quoting serviceUnit applies.
+func unitExecutable(unit string) string {
+	for _, line := range strings.Split(unit, "\n") {
+		rest, ok := strings.CutPrefix(line, "ExecStart=")
+		if !ok {
+			continue
+		}
+		if !strings.HasPrefix(rest, `"`) {
+			exe, _, _ := strings.Cut(rest, " ")
+			return exe
+		}
+		var b strings.Builder
+		for i := 1; i < len(rest); i++ {
+			switch c := rest[i]; {
+			case c == '"':
+				return b.String()
+			case c == '\\' && i+1 < len(rest):
+				i++
+				b.WriteByte(rest[i])
+			case (c == '%' || c == '$') && i+1 < len(rest) && rest[i+1] == c:
+				i++
+				b.WriteByte(c)
+			default:
+				b.WriteByte(c)
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
 // userUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config).
 func userUnitDir() (string, error) {
 	base, err := os.UserConfigDir()
@@ -168,6 +200,12 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	if existing, err := os.ReadFile(file); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
 		fmt.Fprintln(stderr, file, "exists and was not written by codeye; not replaced")
 		return 1
+	}
+	if existing, err := os.ReadFile(file); err == nil {
+		if old := unitExecutable(string(existing)); old != "" && old != exe {
+			fmt.Fprintf(out, "warning: the installed unit %s ran %s; this codeye is %s and the unit now runs it.\n", file, old, exe)
+			fmt.Fprintln(out, "         A running service keeps its old binary until codeye up --config", config, "or a restart of the unit.")
+		}
 	}
 	tmp := file + ".tmp"
 	if err := os.WriteFile(tmp, []byte(unit), 0o644); err != nil {

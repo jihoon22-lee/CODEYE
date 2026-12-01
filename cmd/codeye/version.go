@@ -46,6 +46,20 @@ func currentVersion() versionInfo {
 	return v
 }
 
+// buildID names this binary's build in a process record: the release version
+// and, when known, the commit it was built from.
+func buildID() string {
+	v := currentVersion()
+	if v.Commit == "" {
+		return v.Version
+	}
+	commit := v.Commit
+	if len(commit) > 12 {
+		commit = commit[:12]
+	}
+	return v.Version + "+" + commit
+}
+
 // versionCommand is `codeye version [--json]`.
 func versionCommand(args []string, out, stderr io.Writer) int {
 	asJSON := len(args) == 1 && args[0] == "--json"

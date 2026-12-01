@@ -74,6 +74,9 @@ type Record struct {
 	StartTime     uint64    `json:"start_time"`
 	Executable    string    `json:"executable"`
 	StartedAt     time.Time `json:"started_at"`
+	// Version identifies the codeye build that started the process (empty in
+	// a record written by an older build, which counts as a different build).
+	Version string `json:"version,omitempty"`
 	// Listen is the controller's address (it may differ from the configured
 	// default when that port was busy).
 	Listen string `json:"listen,omitempty"`

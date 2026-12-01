@@ -27,8 +27,17 @@ type areaStatus struct {
 	Basis string `json:"basis"`
 }
 
+// binaryReport is the codeye binary running the status command.
+type binaryReport struct {
+	Version    string `json:"version"`
+	Executable string `json:"executable,omitempty"`
+}
+
 type statusReport struct {
-	State      string         `json:"state"`
+	State string `json:"state"`
+	// Binary is this command's own build; a process whose build differs is
+	// flagged and is replaced by the next codeye up or start.
+	Binary     binaryReport   `json:"binary"`
 	Processes  []procReport   `json:"processes"`
 	Issues     []string       `json:"issues"`
 	Controller map[string]any `json:"controller"`
@@ -65,10 +74,16 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	state := layout.Inspect(probedListen(cfg), probe)
 	rep.Issues = append(rep.Issues, state.Issues...)
+	build := buildID()
+	rep.Binary.Version = build
+	exe, _ := instanceExecutable()
+	rep.Binary.Executable = exe
 	for _, p := range state.Processes {
 		pr := procReport{Role: p.Role, Before: p.State, After: p.State, Action: "none"}
 		if p.Record != nil {
 			pr.PID = p.Record.PID
+			pr.Version, pr.Executable = p.Record.Version, p.Record.Executable
+			pr.BinaryChanged = p.State == instance.ProcRunning && (p.Record.Version != build || p.Record.Executable != exe)
 		}
 		rep.Processes = append(rep.Processes, pr)
 	}
@@ -174,8 +189,16 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		printJSON(out, rep)
 	} else {
 		fmt.Fprintln(out, "state:", rep.State)
+		fmt.Fprintf(out, "binary %s %s\n", rep.Binary.Version, rep.Binary.Executable)
 		for _, p := range rep.Processes {
-			fmt.Fprintf(out, "%-10s %-12s pid=%d\n", p.Role, p.After, p.PID)
+			fmt.Fprintf(out, "%-10s %-12s pid=%d", p.Role, p.After, p.PID)
+			if p.Executable != "" {
+				fmt.Fprintf(out, " version=%s binary=%s", versionText(p.Version), p.Executable)
+			}
+			if p.BinaryChanged {
+				fmt.Fprint(out, " (differs from this codeye; codeye up restarts it)")
+			}
+			fmt.Fprintln(out)
 		}
 		fmt.Fprintf(out, "controller %s ready=%v database=%v\n", cfg.Origin(), ready, store != nil)
 		if cfg.Managed() {

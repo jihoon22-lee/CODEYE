@@ -87,6 +87,32 @@ type running struct {
 	already bool
 }
 
+// restartReason says why the running process of rec must be replaced, or ""
+// when it is current: its argv no longer matches the configuration, or it was
+// started from another codeye binary (another path, or another build at the
+// same path, as after an upgrade that did not stop the service first). A
+// record without a build identity comes from an older build.
+func restartReason(rec *instance.Record, args []string, exe, build string) string {
+	if rec == nil {
+		return ""
+	}
+	if rec.Executable != exe || rec.Version != build {
+		return fmt.Sprintf("the codeye binary changed (running %s from %s, now %s from %s)", versionText(rec.Version), rec.Executable, build, exe)
+	}
+	if rec.Args != nil && !slices.Equal(rec.Args, args) {
+		return "its configuration changed"
+	}
+	return ""
+}
+
+// versionText is a recorded build identity, or "an older build".
+func versionText(v string) string {
+	if v == "" {
+		return "an older build"
+	}
+	return v
+}
+
 // bringUp is the shared core of `codeye start` and `codeye up`; the caller
 // holds the service lock. It starts the database (managed mode), brings the
 // schema up to date (managed mode migrates by itself), registers the service's
@@ -216,8 +242,9 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 		}
 	}
 	desired := agentArgv(cfg, layout, roots, false)
-	if agentUp && agentRec.Args != nil && !slices.Equal(agentRec.Args, desired) {
-		fmt.Fprintf(out, "restarting the agent: its configuration changed (running work finishes first, up to %ds)\n", cfg.Stop.DrainTimeoutSeconds)
+	build := buildID()
+	if why := restartReason(agentRec, desired, exe, build); agentUp && why != "" {
+		fmt.Fprintf(out, "restarting the agent: %s (running work finishes first, up to %ds)\n", why, cfg.Stop.DrainTimeoutSeconds)
 		if err := agentRec.Drain(); err != nil && !errors.Is(err, instance.ErrProcessGone) {
 			return fail("cannot ask the agent to drain:", signalAction(err, "drain_requested"))
 		}
@@ -246,8 +273,8 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	if cfg.CABundle != "" {
 		ctrlArgs = append(ctrlArgs, "--ca-bundle", cfg.CABundle)
 	}
-	if ctrlUp && ctrlRec.Args != nil && !slices.Equal(ctrlRec.Args, ctrlArgs) {
-		fmt.Fprintln(out, "restarting the controller: its configuration changed")
+	if why := restartReason(ctrlRec, ctrlArgs, exe, build); ctrlUp && why != "" {
+		fmt.Fprintf(out, "restarting the controller: %s\n", why)
 		if err := ctrlRec.Terminate(); err != nil && !errors.Is(err, instance.ErrProcessGone) {
 			return fail("cannot stop the controller:", signalAction(err, "terminate_requested"))
 		}
@@ -305,7 +332,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 			}
 			return rollback(err.Error())
 		}
-		rec.Listen, rec.Args = ctrlListen, ctrlArgs
+		rec.Listen, rec.Args, rec.Version = ctrlListen, ctrlArgs, build
 		started = append(started, &rec)
 		if err := layout.WriteRecord(rec); err != nil {
 			return rollback("cannot record the controller process")
@@ -334,7 +361,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 			}
 			return rollback(err.Error())
 		}
-		arec.Args = desired
+		arec.Args, arec.Version = desired, build
 		started = append(started, &arec)
 		if err := layout.WriteRecord(arec); err != nil {
 			return rollback("cannot record the agent process")
