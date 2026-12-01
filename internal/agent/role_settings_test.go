@@ -25,6 +25,20 @@ func TestRoleSettingsReachTheHello(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// With a model the settings are checked against it when the agent starts,
+	// not at each call (where every review would fail model_not_configured).
+	for name, cfg := range map[string]Config{
+		"other provider": {ModelName: "anthropic/claude-opus-5-5", ModelRoles: map[string]opencode.RoleSetting{"verify": {Model: "openai/gpt-6.2-sol"}}},
+		"relay model":    {ModelName: "codeye-gateway/gpt-6.2-sol", ModelRelayFile: "/abs/relay.json", ModelRoles: map[string]opencode.RoleSetting{"verify": {Model: "gpt-6.1-sol"}}},
+	} {
+		cfg.ControllerURL, cfg.StateDir, cfg.Workers = "http://127.0.0.1:1", t.TempDir(), 1
+		cfg.ModelExecutable = "/abs/opencode"
+		_, err := New(cfg)
+		var exit *ExitError
+		if !errors.As(err, &exit) || exit.Code != ExitUsage || !strings.Contains(exit.Msg, "roles.verify.model") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 	roles := map[string]opencode.RoleSetting{"investigate": {Effort: "high", Model: "m2", OutputTokens: 32000, TimeoutSeconds: 1200}}
 	hello := &workerproto.Hello{}
 	setModelRoles(hello, Config{ModelEffort: "medium", ModelRoles: roles})

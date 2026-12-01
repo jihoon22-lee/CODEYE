@@ -98,3 +98,53 @@ func TestModelAgentArgsCarryRoleSettings(t *testing.T) {
 		t.Fatalf("args without settings %s", got)
 	}
 }
+
+// A role setting that breaks a rule against the model (here a role model of
+// another provider) is reported as such, naming the role and the rule, by
+// codeye up/start, codeye model probe and GET /admin/opencode, instead of
+// as a missing model.
+func TestRoleSettingsErrorIsReported(t *testing.T) {
+	home := t.TempDir()
+	state := filepath.Join(home, "state")
+	settings := filepath.Join(home, "codeye.json")
+	profile := filepath.Join(home, "opencode.json")
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(profile, []byte(`{"model":"lab/reviewer","provider":{"lab":{"options":{"baseURL":"http://127.0.0.1:9000/v1"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := fmt.Sprintf(`{"schema_version":"0.1","state_dir":%q,"database":{"mode":"external"},"agent":{"model":{"opencode":%q,"config_file":%q,"roles":{"verify":{"model":"openai/gpt-6.2-sol"}}}}}`,
+		state, executable, profile)
+	if err := os.WriteFile(settings, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previousEnv := instanceModelEnv
+	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{Home: home} }
+	t.Cleanup(func() { instanceModelEnv = previousEnv })
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("OPENCODE_API_KEY", "")
+
+	view, err := newManagedOpenCode(settings, state, true, "").Get()
+	if err != nil || view.Reason != opencode.ReasonSettingsInvalid || !strings.Contains(view.SettingsError, "roles.verify.model") || view.Configured {
+		t.Fatalf("admin view %#v %v", view, err)
+	}
+
+	cfg, err := instance.LoadForStateDir(settings, knownTools(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if m := setupInstanceModel(t.Context(), cfg, instance.Layout{Root: state}, true, &out); m != nil ||
+		!strings.Contains(out.String(), opencode.ReasonSettingsInvalid) || !strings.Contains(out.String(), "roles.verify.model") {
+		t.Fatalf("up: %v\n%s", m, out.String())
+	}
+
+	var probeOut, probeErr strings.Builder
+	if code := modelCommand(t.Context(), []string{"probe", "--config", settings}, &probeOut, &probeErr); code != 1 ||
+		!strings.Contains(probeErr.String(), opencode.ReasonSettingsInvalid) || !strings.Contains(probeErr.String(), "roles.verify.model") {
+		t.Fatalf("probe %d: %s%s", code, probeOut.String(), probeErr.String())
+	}
+}

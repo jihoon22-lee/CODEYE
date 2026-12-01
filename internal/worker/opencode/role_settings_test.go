@@ -3,6 +3,7 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -178,12 +179,48 @@ func TestRoleSettingsValidation(t *testing.T) {
 	}
 }
 
+// A role's output cap is accepted only up to what OpenCode sends
+// (OpenCode 1.19.6 sends min(declared, 32000)), so the configured, sent and
+// priced caps agree.
+func TestRoleOutputCapIsWhatOpenCodeSends(t *testing.T) {
+	if MaxRoleOutputTokens != 32000 {
+		t.Fatalf("role output cap bound %d", MaxRoleOutputTokens)
+	}
+	if err := ValidRoleSettings("", map[string]RoleSetting{"verify": {OutputTokens: 32000}}); err != nil {
+		t.Fatal(err)
+	}
+	err := ValidRoleSettings("", map[string]RoleSetting{"verify": {OutputTokens: 32001}})
+	if err == nil || !strings.Contains(err.Error(), "32000") || !strings.Contains(err.Error(), "roles.verify.output_tokens") {
+		t.Fatalf("over the sent cap: %v", err)
+	}
+}
+
+// A settings error names the role and the rule it breaks and carries its
+// own reason code, so configuration surfaces tell it apart from a missing
+// model.
+func TestSettingsErrorNamesTheRole(t *testing.T) {
+	cfg := Config{Model: "anthropic/claude-opus-5-5", Roles: map[string]RoleSetting{"verify": {Model: "openai/gpt-6.2-sol"}}}
+	err := cfg.ValidSettings()
+	var se *SettingsError
+	if !errors.As(err, &se) || se.Role != "verify" || se.Field != "model" || !strings.Contains(se.Rule, "provider") {
+		t.Fatalf("%#v", err)
+	}
+	if ReasonSettingsInvalid != "model_settings_invalid" || !strings.Contains(err.Error(), "roles.verify.model") {
+		t.Fatalf("%s %v", ReasonSettingsInvalid, err)
+	}
+	if err := ValidRoleSettings("extreme", nil); !errors.As(err, &se) || se.Role != "" || se.Field != "effort" {
+		t.Fatalf("model-wide effort: %#v", err)
+	}
+}
+
 // The effort leaves OpenCode as each provider's own parameter. Explicit
 // opt-in, never a paid call: run it against scripts/fake_model_upstream.py
 // --dump DIR (CODEYE_TEST_EFFORT_UPSTREAM=http://127.0.0.1:PORT/v1,
 // CODEYE_TEST_EFFORT_DUMP=DIR) and optionally a relay started with
 // --test-upstream in front of it (CODEYE_TEST_REVIEW_RELAY, its ready file;
-// a gpt-* relay model), with CODEYE_TEST_OPENCODE_BIN the OpenCode binary.
+// a gpt-* relay model; CODEYE_TEST_REVIEW_LEDGER, its ledger), with
+// CODEYE_TEST_OPENCODE_BIN the OpenCode binary. A role with nothing set
+// sends no effort.
 func TestLiveEffortReachesTheUpstream(t *testing.T) {
 	upstream, dump := os.Getenv("CODEYE_TEST_EFFORT_UPSTREAM"), os.Getenv("CODEYE_TEST_EFFORT_DUMP")
 	if upstream == "" || dump == "" {
@@ -216,6 +253,24 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 			func(p map[string]any) any { r, _ := p["reasoning"].(map[string]any); return r["effort"] }},
 		{"anthropic", "anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, "",
 			func(p map[string]any) any { r, _ := p["output_config"].(map[string]any); return r["effort"] }},
+	}
+	lastReserve := func(t *testing.T) map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(os.Getenv("CODEYE_TEST_REVIEW_LEDGER"))
+		if err != nil {
+			t.Fatalf("relay ledger (CODEYE_TEST_REVIEW_LEDGER): %v", err)
+		}
+		var last map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			var rec map[string]any
+			if json.Unmarshal([]byte(line), &rec) == nil && rec["type"] == "reserve" {
+				last = rec
+			}
+		}
+		if last == nil {
+			t.Fatal("no reservation in the relay ledger")
+		}
+		return last
 	}
 	if relay := os.Getenv("CODEYE_TEST_REVIEW_RELAY"); relay != "" {
 		desc, err := readRelay(relay)
@@ -254,6 +309,18 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 					t.Fatalf("investigate sent effort %v, recorded %q", got, reply.Effort)
 				case role == "verify" && reply.Effort != "":
 					t.Fatalf("verify recorded effort %q", reply.Effort)
+				case role == "verify" && c.relay == "" && got != nil:
+					// Nothing set: OpenCode sends no effort field at all.
+					t.Fatalf("verify sent effort %v with nothing set", got)
+				}
+				if c.relay != "" {
+					// The relay's upstream body always carries an effort; what
+					// OpenCode sent is the reservation's effort_source: none
+					// (the relay's default, as before) unless the role set one.
+					want := map[string]string{"verify": "default", "investigate": "client"}[role]
+					if source := lastReserve(t)["effort_source"]; source != want {
+						t.Fatalf("%s: relay effort_source %v, want %s", role, source, want)
+					}
 				}
 				t.Logf("%s %s: upstream effort %v, output cap %v, recorded %q", c.name, role, got, cap, reply.Effort)
 			}

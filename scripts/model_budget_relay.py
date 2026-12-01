@@ -556,6 +556,14 @@ class Ledger:
                           "input_bytes": input_bytes, "message_count": message_count, "role_hint": role_hint,
                           **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES]} if echo_matches else {})})
 
+    def reject(self, *, code: str, effort) -> None:
+        """A request refused before any reservation for an effort the model does not take:
+        recorded (never reserved or charged) so the evaluation runner can tell a review that never
+        ran from one that found nothing."""
+        with self._locked():
+            self._append({"type": "rejected", "at": _now(), "pid": os.getpid(), "code": code,
+                          "effort": effort if isinstance(effort, str) else None})
+
     def report(self) -> dict:
         with self._locked() as records:
             state = self._state(records)
@@ -1248,8 +1256,13 @@ class Gateway:
             request = json.loads(body)
         except ValueError:
             raise RequestRejected(400, "invalid_json") from None
-        prepared = build_upstream_request(request, self.model, self.max_input_bytes, self.max_output_tokens,
-                                          self.effort)
+        try:
+            prepared = build_upstream_request(request, self.model, self.max_input_bytes, self.max_output_tokens,
+                                              self.effort)
+        except RequestRejected as rejected:
+            if rejected.code == "invalid_reasoning_effort" and self.ledger is not None and isinstance(request, dict):
+                self.ledger.reject(code=rejected.code, effort=request.get("reasoning_effort"))
+            raise
         texts = prepared["texts"]
         hint = next((m.group(1) for m in map(ROLE_HINT.search, texts) if m), None)
         echo = None
@@ -1647,7 +1660,10 @@ def main(argv=None, *, _connection_factory=None) -> int:
     try:
         identity = write_ready_file(args.ready_file, {
             "base_url": f"http://127.0.0.1:{gateway.port}/v1",
-            "token": gateway.token.decode(), "model": args.model, "pid": os.getpid()})
+            "token": gateway.token.decode(), "model": args.model, "pid": os.getpid(),
+            # The evaluation runner checks its settings against these limits.
+            "max_output_tokens": args.max_output_tokens, "max_input_bytes": args.max_input_bytes,
+            "upstream_deadline_s": args.upstream_deadline})
         report = ledger.report()
         gateway.log({"event": "ready", "port": gateway.port, "model": args.model,
                      "cap_microusd": report["cap_microusd"],

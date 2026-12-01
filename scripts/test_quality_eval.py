@@ -229,9 +229,13 @@ class PlannerTests(unittest.TestCase):
             est = quality_eval.estimate(plan, history=hist, max_calls=40)
             per_call = est["per_call_microusd"]
             planned = {"documents": 1, "investigate": 4, "verify": 4}
-            self.assertEqual(est["upper"]["calls"], int(9 * 1.1 + 0.999))
+            # The recorded calls with repairs, plus what a real answer may add
+            # beyond the fake one: the contract follow-up and the whole run's
+            # lead follow-up (two requests each); no triage, so no verify of it.
+            self.assertEqual(est["upper"]["calls"], int(9 * 1.1 + 4 + 0.999))
             self.assertEqual(est["upper"]["ledger_microusd"],
-                             int(sum(n * 1.1 * per_call[r] * 1.5 for r, n in planned.items())))
+                             int(sum(n * 1.1 * per_call[r] * 1.5 for r, n in planned.items())
+                                 + 2 * per_call["contract"] * 1.5 + 2 * per_call["leads"] * 1.5))
             self.assertEqual(est["upper_rules"], {"captured_plan": 1})
             # A capture above the ceiling is still bounded by it.
             tight = quality_eval.estimate(plan, history=hist, max_calls=6)
@@ -668,6 +672,12 @@ class AgentBudgetTests(unittest.TestCase):
             return int(m.group(1)) << int(m.group(2) or 0)
         self.assertEqual(quality_eval.REQUEST_BYTES_RANGE, (const("MinRequestBytes"), const("MaxRequestBytes")))
         self.assertEqual(quality_eval.OUTPUT_TOKENS_RANGE, (const("MinOutputTokens"), const("MaxOutputTokens")))
+        self.assertEqual((quality_eval.DEFAULT_REQUEST_BYTES, quality_eval.DEFAULT_OUTPUT_TOKENS),
+                         (const("DefaultRequestBytes"), const("DefaultOutputTokens")))
+        roles = (SCRIPTS.parent / "internal/worker/opencode/roles.go").read_text(encoding="utf-8")
+        self.assertEqual(quality_eval.ROLE_OUTPUT_TOKENS_RANGE[1],
+                         int(re.search(r"const MaxRoleOutputTokens = (\d+)", roles).group(1)))
+        self.assertIn(f"DefaultTimeout = {quality_eval.MODEL_DEFAULT_TIMEOUT} * time.Second", go)
 
     def test_omitted_is_none_and_given_is_validated(self):
         self.assertIsNone(quality_eval.agent_budget(self.args()))
@@ -825,6 +835,100 @@ class AgentBudgetTests(unittest.TestCase):
             self.assertTrue(quality_eval.register(tmp, {**entry, "agent_budget": {"review_request_bytes": 40000}}))
             self.assertFalse(quality_eval.register(tmp, {**entry, "agent_budget": {"review_request_bytes": 40000}}))
             self.assertTrue(quality_eval.register(tmp, {**entry, "agent_budget": {"review_request_bytes": 50000}}))
+
+
+class RelaySettingsTests(unittest.TestCase):
+    """The run's model settings must be ones the relay can serve as configured, so an arm is not
+    recorded as reviews that never ran, a cap that was never sent or a deadline that cuts calls."""
+
+    RELAY = {"model": "gpt-6.2-sol", "max_output_tokens": 16384, "max_input_bytes": (256 << 10) + 16384,
+             "upstream_deadline_s": 600.0}
+
+    def check(self, budget, relay=None, timeout_s=None):
+        return quality_eval.check_relay_settings(budget, relay or self.RELAY, timeout_s)
+
+    def test_efforts_the_relay_model_refuses_stop_the_batch(self):
+        self.check(None)
+        self.check({"model_effort": "high", "model_roles": {"verify": {"effort": "low"}}})
+        for budget in ({"model_effort": "xhigh"}, {"model_roles": {"verify": {"effort": "max"}}},
+                       {"model_effort": "minimal"}):
+            with self.assertRaises(SystemExit, msg=budget) as raised:
+                self.check(budget)
+            self.assertIn("gpt-6.2-sol", str(raised.exception))
+        self.check({"model_effort": "max"}, {**self.RELAY, "model": "claude-opus-5-5"})
+        quality_eval.check_relay_efforts({"model_effort": "high"}, "codeye-gateway/gpt-6.2-sol")
+        with self.assertRaises(SystemExit):
+            quality_eval.check_relay_efforts({"model_effort": "xhigh"}, "codeye-gateway/gpt-6.2-sol")
+        with self.assertRaises(SystemExit):
+            quality_eval.check_relay_efforts({"model_roles": {"triage": {"effort": "xhigh"}}}, "gpt-6.1-sol")
+        quality_eval.check_relay_efforts({"model_effort": "xhigh"}, None)  # no model named: nothing to check
+
+    def test_the_relay_deadline_equals_every_role_timeout(self):
+        self.check(None)  # product default 600 s and the relay's default 600 s
+        with self.assertRaises(SystemExit) as raised:
+            self.check({"model_roles": {"verify": {"timeout_seconds": 1200}}})
+        self.assertIn("verify", str(raised.exception))
+        with self.assertRaises(SystemExit):
+            self.check(None, timeout_s=1200)
+        long = {**self.RELAY, "upstream_deadline_s": 1200.0}
+        self.check({"model_roles": {"verify": {"timeout_seconds": 1200}}}, long, timeout_s=1200)
+        with self.assertRaises(SystemExit):  # one role still at the shorter timeout
+            self.check({"model_roles": {"verify": {"timeout_seconds": 600}}}, long, timeout_s=1200)
+        with self.assertRaises(SystemExit) as raised:  # a relay file without its limits
+            self.check(None, {"model": "gpt-6.2-sol"})
+        self.assertIn("restart the relay", str(raised.exception))
+
+    def test_an_output_cap_above_the_relays_is_refused(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.check({"model_roles": {"investigate": {"output_tokens": 24000}}})
+        self.assertIn("--max-output-tokens", str(raised.exception))
+        with self.assertRaises(SystemExit):
+            self.check({"review_output_tokens": 20000})
+        self.check({"model_roles": {"investigate": {"output_tokens": 24000}}}, {**self.RELAY, "max_output_tokens": 32768})
+        # The role cap stops where OpenCode stops sending.
+        args = argparse.Namespace(review_request_bytes=None, review_output_tokens=None, model_effort=None,
+                                  model_roles='{"verify":{"output_tokens":32001}}')
+        with self.assertRaises(SystemExit):
+            quality_eval.agent_budget(args)
+
+    def test_a_refused_effort_makes_the_variant_invalid(self):
+        records = [{"type": "rejected", "code": "invalid_reasoning_effort", "effort": "xhigh"}]
+        delta = quality_eval.ledger_delta(records)
+        self.assertEqual(delta["rejected"], ["invalid_reasoning_effort"])
+        self.assertEqual(quality_eval.review_invalid(None, delta, "not_performed:x"), "effort_refused")
+        self.assertIsNone(quality_eval.review_invalid(None, quality_eval.ledger_delta([]), None))
+
+    def test_the_gate_needs_room_for_the_largest_single_reservation(self):
+        import model_budget_relay as gateway
+        largest = quality_eval.largest_reservation({"model_roles": {"investigate": {"output_tokens": 32000}}},
+                                                   {**self.RELAY, "max_output_tokens": 32768}, (5, 10))
+        bound = (256 << 10) + 16384 + gateway.PER_MESSAGE_TOKENS * gateway.MAX_MESSAGES + gateway.FIXED_PROMPT_TOKENS
+        self.assertEqual(largest, gateway.RESERVATION_MULTIPLIER * (bound * 5 + 32000 * 10) + gateway.RESERVATION_FIXED_MICROUSD)
+        # The default caps reserve at the review output budget.
+        self.assertLess(quality_eval.largest_reservation(None, self.RELAY, (5, 10)), largest)
+        est = {"upper": {"ledger_microusd": 1000, "calls": 1}}
+        report = {"remaining_microusd": largest + 10, "max_requests": 200, "requests": 0, "halted": False}
+        self.assertEqual(quality_eval.budget_gate(est, report, 0, 0, largest=largest), [])
+        refusal = quality_eval.budget_gate(est, report, 20, 0, largest=largest)
+        self.assertEqual(len(refusal), 1)
+        self.assertIn("largest single-request reservation", refusal[0])
+
+    def test_the_capture_must_match_the_run_and_wins_over_other_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sliced = [{"role": r, "input_bytes": 20000} for r in ("documents", "investigate", "verify") + ("investigate", "verify") * 3]
+            capture_rows = [{"case": "HOLD-GO-06", "variant": "before", "ledger": {"requests": sliced}}]
+            paid_rows = [{"case": "HOLD-GO-06", "variant": "before", "ledger": {"requests": sliced[:3] + sliced[:3]}}]
+            budget = {"model_effort": "high"}
+            capture = make_batch(tmp, "capture", capture_rows, {}, dry_run=True)
+            manifest = json.loads((capture / "manifest.json").read_text())
+            (capture / "manifest.json").write_text(json.dumps({**manifest, "agent_budget": budget}))
+            paid = make_batch(tmp, "paid", paid_rows, {}, dry_run=False)
+            with mock.patch.object(quality_eval, "pack_tree", return_value={"id": PACK_ID}):
+                hist = quality_eval.history_profile([capture, paid], budget=budget)
+                self.assertEqual(sum(hist["per_key"][("HOLD-GO-06", "before")].values()), 9)
+                with self.assertRaises(SystemExit) as raised:
+                    quality_eval.history_profile([capture], budget=None)
+                self.assertIn("agent_budget", str(raised.exception))
 
 
 class CaptureListTests(unittest.TestCase):

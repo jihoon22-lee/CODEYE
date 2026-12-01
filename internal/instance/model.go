@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -490,6 +491,20 @@ func (m *ResolvedModel) ProbeFingerprint() string {
 			parts = append(parts, st.ModTime().UTC().Format(time.RFC3339Nano), fmt.Sprint(st.Size()))
 		}
 	}
+	// The probe sends the model-wide effort, and a role model is another
+	// model behind the same credential: a change of either asks for a new
+	// probe. Without them the fingerprint is what earlier probes recorded.
+	if m.Effort != "" {
+		parts = append(parts, "effort="+m.Effort)
+	}
+	roles := make([]string, 0, len(m.Roles))
+	for role, r := range m.Roles {
+		if r.Model != "" {
+			roles = append(roles, "role_model="+role+"="+r.Model)
+		}
+	}
+	sort.Strings(roles)
+	parts = append(parts, roles...)
 	return strings.Join(parts, "\x00")
 }
 

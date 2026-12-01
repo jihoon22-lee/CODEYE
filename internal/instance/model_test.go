@@ -133,6 +133,35 @@ func TestModelSecretFromEnvironment(t *testing.T) {
 // Credential sources in order: agent.model.credential_file, the state
 // secret, OpenCode's auth.json (type api only). The model: agent.model.name,
 // the OpenCode config's model of that provider, the default table.
+// A changed model-wide effort or role model asks for a new probe; without
+// them the fingerprint stays what earlier probes recorded.
+func TestProbeFingerprintFollowsModelSettings(t *testing.T) {
+	m := &ResolvedModel{ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", RelayFile: "/r.json"}
+	if got := m.ProbeFingerprint(); got != "openai/gpt-6.2-sol\x00/opt/opencode\x00\x00/r.json" {
+		t.Fatalf("default fingerprint changed: %q", got)
+	}
+	base := m.ProbeFingerprint()
+	m.Roles = map[string]opencode.RoleSetting{"verify": {Effort: "high", OutputTokens: 20000}}
+	if m.ProbeFingerprint() != base {
+		t.Fatal("a role effort or output cap (not probed) changed the fingerprint")
+	}
+	m.Effort = "medium"
+	withEffort := m.ProbeFingerprint()
+	if withEffort == base {
+		t.Fatal("the model-wide effort is not in the fingerprint")
+	}
+	m.Roles = map[string]opencode.RoleSetting{"verify": {Model: "gpt-6.1-sol"}, "triage": {Model: "gpt-6-luna"}}
+	withRoles := m.ProbeFingerprint()
+	if withRoles == withEffort {
+		t.Fatal("role models are not in the fingerprint")
+	}
+	for range 5 {
+		if m.ProbeFingerprint() != withRoles {
+			t.Fatal("the fingerprint depends on map order")
+		}
+	}
+}
+
 func TestModelResolutionOrder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX modes")

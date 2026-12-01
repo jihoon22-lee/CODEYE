@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -223,7 +224,11 @@ func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instan
 		fmt.Fprintf(out, "model: stored the %s API key from %s in %s (mode 0600)\n", setup.Provider, setup.EnvVar, layout.ModelSecret())
 	}
 	m, err := instance.ResolveModel(cfg, layout, instanceModelEnv())
+	var settingsErr *opencode.SettingsError
 	switch {
+	case errors.As(err, &settingsErr):
+		fmt.Fprintf(out, "model: role settings invalid (%s) - agent.model.%s - model review is skipped, static analysis runs\n", opencode.ReasonSettingsInvalid, settingsErr)
+		return nil
 	case err != nil:
 		fmt.Fprintln(out, "model: not configured -", err, "- model review is skipped, static analysis runs")
 		return nil

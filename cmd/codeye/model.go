@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -175,6 +176,11 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 			return 2
 		}
 		m, err := instance.ResolveModel(pcfg, layout, instanceModelEnv())
+		var settingsErr *opencode.SettingsError
+		if errors.As(err, &settingsErr) {
+			fmt.Fprintf(stderr, "model role settings invalid (%s): agent.model.%s\n", opencode.ReasonSettingsInvalid, settingsErr)
+			return 1
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, "model not configured:", err)
 			return 1

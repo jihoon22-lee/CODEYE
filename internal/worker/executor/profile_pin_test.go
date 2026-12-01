@@ -9,45 +9,57 @@ import (
 	"time"
 )
 
-// pinnedProviders are one provider of every branch of the managed profile:
-// the relay, a credential of OpenAI and of Anthropic, an OpenAI-compatible
-// endpoint, a native model with its own limits and a model that needs no
-// key.
-func pinnedProviders() map[string]struct {
+type pinnedProvider struct {
 	model    string
 	provider *ModelProvider
-} {
+	timeout  time.Duration
+}
+
+// pinnedProviders are one provider of every branch of the managed profile:
+// the relay, a credential of OpenAI (with and without an endpoint) and of
+// Anthropic, an OpenAI-compatible endpoint, native models with and without
+// their own limits, a native model of OpenCode's own provider (no package),
+// a model that needs no key, and a call without a time limit.
+func pinnedProviders() map[string]pinnedProvider {
 	relay := &LocalModelRelay{BaseURL: "http://127.0.0.1:4567/v1", Token: "tok-0123456789abcdef0123456789abcdef", Model: "claude-opus-5-5",
 		OutputTokens: 16384, ContextTokens: 262144 + 16384 + 16384}
-	return map[string]struct {
-		model    string
-		provider *ModelProvider
-	}{
-		"relay":     {"codeye-gateway/claude-opus-5-5", RelayProvider(relay)},
-		"openai":    {"openai/gpt-6.2-sol", &ModelProvider{ID: "openai", APIKey: "sk-test-0123456789", BaseURL: "http://127.0.0.1:9/v1"}},
-		"anthropic": {"anthropic/claude-sonnet-5-5", &ModelProvider{ID: "anthropic", APIKey: "sk-ant-test-0123456789"}},
-		"compat":    {"local/qwen/coder", &ModelProvider{ID: "local", APIKey: "k", BaseURL: "http://127.0.0.1:9/v1", OpenAICompatible: true}},
+	const limit = 600 * time.Second
+	return map[string]pinnedProvider{
+		"relay":       {"codeye-gateway/claude-opus-5-5", RelayProvider(relay), limit},
+		"openai":      {"openai/gpt-6.2-sol", &ModelProvider{ID: "openai", APIKey: "sk-test-0123456789", BaseURL: "http://127.0.0.1:9/v1"}, limit},
+		"openai-base": {"openai/gpt-6.2-sol", &ModelProvider{ID: "openai", APIKey: "sk-test-0123456789"}, limit},
+		"anthropic":   {"anthropic/claude-sonnet-5-5", &ModelProvider{ID: "anthropic", APIKey: "sk-ant-test-0123456789"}, limit},
+		"compat":      {"local/qwen/coder", &ModelProvider{ID: "local", APIKey: "k", BaseURL: "http://127.0.0.1:9/v1", OpenAICompatible: true}, limit},
 		"native": {"internal/alias", &ModelProvider{ID: "internal", BaseURL: "http://127.0.0.1:9000/v1", Native: &NativeModel{
 			Package: "@ai-sdk/anthropic", ID: "upstream/model", Limit: map[string]int{"context": 200000, "output": 32000},
-			Headers: map[string]string{"X-Test": "fixture"}}}},
-		"keyless": {"opencode/big-pickle", nil},
+			Headers: map[string]string{"X-Test": "fixture"}}}, limit},
+		"native-unlimited": {"internal/alias", &ModelProvider{ID: "internal", BaseURL: "http://127.0.0.1:9000/v1", Native: &NativeModel{
+			Package: "@ai-sdk/openai-compatible", ID: "upstream/model"}}, limit},
+		"native-opencode": {"opencode/alias", &ModelProvider{ID: "opencode", APIKey: "k-zen-0123456789", Native: &NativeModel{ID: "big-pickle"}}, limit},
+		"keyless":         {"opencode/big-pickle", nil, limit},
+		"no-timeout":      {"openai/gpt-6.2-sol", &ModelProvider{ID: "openai", APIKey: "sk-test-0123456789", BaseURL: "http://127.0.0.1:9/v1"}, 0},
 	}
 }
 
 // Without effort or role settings the whole managed environment of every
 // provider branch stays byte for byte what it was before those settings
-// existed, so a review run without them sends the same model requests.
+// existed, so a review run without them sends the same model requests. The
+// digests were computed with the code before those settings existed.
 func TestProfilesWithoutRoleSettingsUnchanged(t *testing.T) {
 	want := map[string]string{
-		"relay":     "e228f74d48db2c346f74f2a1a86656ef15971e910e608d51984e5fb14f6333bd",
-		"openai":    "dd33be2f4db2fd75cb5d3fd58af68b33c501f19b4b02ed1c5f889fb7d853d170",
-		"anthropic": "1a4b70c26bb3b2dce97769d29cffb330b9517e7039a6052ab9f7de77059fdce5",
-		"compat":    "45f425e7aaa929af57744a94ce3e347cf9b2e84e8410d9c5480c7eb433ec47f7",
-		"native":    "fbf4d6c108a1ec4bce135abe33b33eb5f507eb2cb614ad868561deeaa1958024",
-		"keyless":   "e154c847e8530109b82ef41a56f4fdfaab4f2bee8757c54b2f97ca88ca2e7aff",
+		"relay":            "e228f74d48db2c346f74f2a1a86656ef15971e910e608d51984e5fb14f6333bd",
+		"openai":           "dd33be2f4db2fd75cb5d3fd58af68b33c501f19b4b02ed1c5f889fb7d853d170",
+		"openai-base":      "e9ff2d5281d23c41dd8ce242db9846d449da57a61b7d0371fe6569ed8dc5edba",
+		"anthropic":        "1a4b70c26bb3b2dce97769d29cffb330b9517e7039a6052ab9f7de77059fdce5",
+		"compat":           "45f425e7aaa929af57744a94ce3e347cf9b2e84e8410d9c5480c7eb433ec47f7",
+		"native":           "fbf4d6c108a1ec4bce135abe33b33eb5f507eb2cb614ad868561deeaa1958024",
+		"native-unlimited": "083bf05309936e5bcf0cdd823de6993a4b7781236327d100bd72a82eaef237d4",
+		"native-opencode":  "f09913bb14fac9fe9efd52e7cef5ea146c1197a95342f21a0f4ee6f1bc2b3fb9",
+		"keyless":          "e154c847e8530109b82ef41a56f4fdfaab4f2bee8757c54b2f97ca88ca2e7aff",
+		"no-timeout":       "3b751aea0d8bc951d16b307e45ef88c983e1a77d4cb516b1b1b3e3962987665c",
 	}
 	for name, c := range pinnedProviders() {
-		env := managedOpenCodeEnv(c.model, c.provider, 600*time.Second)
+		env := managedOpenCodeEnv(c.model, c.provider, c.timeout)
 		data, err := json.Marshal(env)
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +95,8 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 		}
 		return out
 	}
-	want := map[string]string{"relay": "reasoningEffort", "openai": "reasoningEffort", "anthropic": "effort", "compat": "reasoningEffort", "native": "effort", "keyless": ""}
+	want := map[string]string{"relay": "reasoningEffort", "openai": "reasoningEffort", "openai-base": "reasoningEffort", "anthropic": "effort",
+		"compat": "reasoningEffort", "native": "effort", "native-unlimited": "reasoningEffort", "native-opencode": "", "keyless": "", "no-timeout": "reasoningEffort"}
 	for name, c := range pinnedProviders() {
 		if got := EffortOption(c.provider); got != want[name] {
 			t.Errorf("%s: effort option %q, want %q", name, got, want[name])
@@ -95,7 +108,7 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 		_, modelName, _ := strings.Cut(c.model, "/")
 		entry := models(t, managedOpenCodeEnv(c.model, c.provider, 600*time.Second))[modelName]
 		options, _ := entry["options"].(map[string]any)
-		if options[want[name]] != "high" || len(options) != 1 {
+		if (want[name] == "" && entry["options"] != nil) || (want[name] != "" && (options[want[name]] != "high" || len(options) != 1)) {
 			t.Errorf("%s: model options %v", name, entry["options"])
 		}
 		limit, _ := entry["limit"].(map[string]any)

@@ -804,6 +804,7 @@ export const ko = {
           opencode_config_invalid: 'OpenCode 설정 파일이 읽을 수 있는 JSON·JSONC인지, 선택한 모델과 공급자가 있는지 확인하세요.',
           opencode_unavailable: '서비스 계정이 OpenCode 실행 파일과 설정을 사용할 수 있는지 확인하세요.',
           model_not_configured: 'OpenCode 실행 파일과 사용할 모델을 지정하세요.',
+          model_settings_invalid: '설정 파일의 역할별 모델 설정(agent.model.effort·roles)이 규칙을 어깁니다. 아래 표시된 역할의 설정을 고치세요.',
           model_credential_unavailable: '서비스 계정이 인증 파일을 읽을 수 있는지, 파일에 지정한 공급자의 인증정보가 있는지 확인하세요.',
           model_auth_failed: '공급자가 인증을 거부했습니다. 서비스 계정에서 모델 인증을 갱신한 뒤 다시 확인하세요.',
           model_not_found: '공급자가 이 모델을 찾지 못했습니다. 설정 파일 또는 모델 지정의 공급자/모델 이름을 확인하세요.',

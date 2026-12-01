@@ -39,12 +39,41 @@ func SettingRole(role string) bool { return role != "probe" && ReviewRole(role) 
 // The call runs without it.
 const LimSettingNotApplied = "model_setting_not_applied"
 
+// MaxRoleOutputTokens is the largest output cap a role may set: OpenCode
+// 1.19.6 sends min(declared output limit, 32000) for every model (its
+// OUTPUT_TOKEN_MAX, which the managed environment does not raise), so a
+// larger setting would be declared, priced and recorded but never sent.
+const MaxRoleOutputTokens = 32000
+
+// ReasonSettingsInvalid is the reason configuration surfaces (codeye up and
+// start, codeye model probe, GET /admin/opencode) give for effort or role
+// settings that break a rule; the SettingsError names the role and rule.
+const ReasonSettingsInvalid = "model_settings_invalid"
+
+// SettingsError is a setting of agent.model.effort or agent.model.roles that
+// breaks a rule. Role is empty for the model-wide effort; Field is the
+// setting (empty for an unknown role).
+type SettingsError struct {
+	Role, Field, Rule string
+}
+
+func (e *SettingsError) Error() string {
+	path := e.Field
+	if e.Role != "" {
+		path = "roles." + e.Role
+		if e.Field != "" {
+			path += "." + e.Field
+		}
+	}
+	return path + " " + e.Rule
+}
+
 // ValidRoleSettings checks the form of the settings: a known effort, known
 // roles and the per-call limits. The model of a role is checked against the
-// model itself by Config.ValidSettings.
+// model itself by Config.ValidSettings. An error is a *SettingsError.
 func ValidRoleSettings(effort string, roles map[string]RoleSetting) error {
 	if effort != "" && !domain.ValidModelEffort(effort) {
-		return fmt.Errorf("effort %q is not one of %s", effort, strings.Join(domain.ModelEfforts, ", "))
+		return &SettingsError{Field: "effort", Rule: fmt.Sprintf("%q is not one of %s", effort, strings.Join(domain.ModelEfforts, ", "))}
 	}
 	names := make([]string, 0, len(roles))
 	for role := range roles {
@@ -53,17 +82,20 @@ func ValidRoleSettings(effort string, roles map[string]RoleSetting) error {
 	sort.Strings(names)
 	for _, role := range names {
 		r := roles[role]
+		bad := func(field, rule string, args ...any) error {
+			return &SettingsError{Role: role, Field: field, Rule: fmt.Sprintf(rule, args...)}
+		}
 		switch {
 		case !SettingRole(role):
-			return fmt.Errorf("roles has an unknown review role %q", role)
+			return bad("", "is not a review role")
 		case r.Effort != "" && !domain.ValidModelEffort(r.Effort):
-			return fmt.Errorf("roles.%s.effort %q is not one of %s", role, r.Effort, strings.Join(domain.ModelEfforts, ", "))
+			return bad("effort", "%q is not one of %s", r.Effort, strings.Join(domain.ModelEfforts, ", "))
 		case r.Model != "" && !executor.ValidOpenCodeModel(r.Model) && (strings.Contains(r.Model, "/") || !executor.ValidOpenCodeModel("p/"+r.Model)):
-			return fmt.Errorf("roles.%s.model must be PROVIDER/MODEL or a model name (no spaces)", role)
-		case !ValidOutputTokens(r.OutputTokens):
-			return fmt.Errorf("roles.%s.output_tokens must be between %d and %d", role, MinOutputTokens, MaxOutputTokens)
+			return bad("model", "must be PROVIDER/MODEL or a model name (no spaces)")
+		case r.OutputTokens != 0 && (r.OutputTokens < MinOutputTokens || r.OutputTokens > MaxRoleOutputTokens):
+			return bad("output_tokens", "must be between %d and %d (OpenCode sends at most %d output tokens)", MinOutputTokens, MaxRoleOutputTokens, MaxRoleOutputTokens)
 		case r.TimeoutSeconds < 0 || time.Duration(r.TimeoutSeconds)*time.Second > MaxTimeout:
-			return fmt.Errorf("roles.%s.timeout_seconds must be 1..%d (0 = the model's)", role, int(MaxTimeout/time.Second))
+			return bad("timeout_seconds", "must be 1..%d (0 = the model's)", int(MaxTimeout/time.Second))
 		}
 	}
 	return nil
@@ -94,9 +126,9 @@ func (cfg Config) ValidSettings() error {
 		provider, _, _ := strings.Cut(m, "/")
 		switch {
 		case provider != cfg.Provider():
-			return fmt.Errorf("roles.%s.model %q is not a model of the provider %q (one provider serves every role)", role, m, cfg.Provider())
+			return &SettingsError{Role: role, Field: "model", Rule: fmt.Sprintf("%q is not a model of the provider %q (one provider serves every role)", m, cfg.Provider())}
 		case cfg.RelayFile != "" && m != cfg.Model:
-			return fmt.Errorf("roles.%s.model %q: the relay serves %s only", role, m, cfg.Model)
+			return &SettingsError{Role: role, Field: "model", Rule: fmt.Sprintf("%q: the relay serves %s only", m, cfg.Model)}
 		}
 	}
 	return nil

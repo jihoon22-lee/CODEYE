@@ -490,6 +490,9 @@ func validateLedger(r Report) error {
 	_, planned := tasks[record.TaskScope]
 	workflow := false
 	for _, c := range r.Coverage.ReviewCalls {
+		if c.Effort != "" && !domain.ValidModelEffort(c.Effort) {
+			return invalidf("review call effort %q is not a known effort level", c.Effort)
+		}
 		if c.Purpose != "" {
 			if workflow || n < WorkflowReviewSince || c.Purpose != record.WorkflowSelectionPurpose ||
 				c.Role != record.StageDocuments || c.TaskKey != "review.documents" {

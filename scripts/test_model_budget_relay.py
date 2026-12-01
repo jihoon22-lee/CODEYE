@@ -1626,6 +1626,19 @@ class EffortAndDeadlineTests(unittest.TestCase):
             self.assertEqual(json.dumps(plain["payload"]), json.dumps(named["payload"]))
         self.assertEqual((g.DEFAULT_EFFORT, g.DEFAULT_MAX_OUTPUT_TOKENS, g.UPSTREAM_DEADLINE_S), ("low", 16384, 600.0))
 
+    def test_a_refused_effort_is_recorded_for_the_runner(self):
+        # Refused before any reservation, but written to the ledger so the
+        # evaluation runner can exclude the variant instead of scoring a
+        # review that never ran.
+        gateway, ledger = self.served(MODEL)
+        status, _, body = self.post(gateway, chat_request(reasoning_effort="xhigh"))
+        self.assertEqual((status, json.loads(body)["error"]["code"]), (400, "invalid_reasoning_effort"))
+        records = [json.loads(line) for line in Path(ledger.path).read_text().splitlines()]
+        rejected = [r for r in records if r["type"] == "rejected"]
+        self.assertEqual([(r["code"], r["effort"]) for r in rejected], [("invalid_reasoning_effort", "xhigh")])
+        self.assertEqual((self.reserves(ledger), self.fake.calls), ([], []))
+        self.assertEqual(ledger.report()["charged_microusd_total"], 0)
+
     def test_effort_reaches_the_payload_and_a_client_effort_wins(self):
         for effort in g.OPENAI_EFFORTS:
             prepared = g.build_upstream_request(chat_request(), MODEL, 4096, g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
@@ -1811,6 +1824,9 @@ class EffortAndDeadlineTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.05)
         info = json.loads(Path(ready).read_text())
+        # The runner checks its settings against the relay's limits.
+        self.assertEqual((info["max_output_tokens"], info["max_input_bytes"], info["upstream_deadline_s"]),
+                         (32768, g.DEFAULT_MAX_INPUT_BYTES, 1200.0))
         port = int(info["base_url"].rsplit(":", 1)[1].split("/")[0])
         status, _, body = http_call(port, "POST", "/v1/chat/completions", chat_request(),
                                     {"Authorization": "Bearer " + info["token"]})

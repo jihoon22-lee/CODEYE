@@ -280,6 +280,15 @@ func New(cfg Config) (*Agent, error) {
 	if err := opencode.ValidRoleSettings(cfg.ModelEffort, cfg.ModelRoles); err != nil {
 		return nil, &ExitError{ExitUsage, "--model-effort or --model-roles: " + err.Error()}
 	}
+	// With a model the settings are checked against it now (a role model of
+	// the same provider; through the relay, the relay's model), not at each
+	// call where every review would fail model_not_configured.
+	if cfg.ModelName != "" {
+		check := opencode.Config{Model: cfg.ModelName, RelayFile: cfg.ModelRelayFile, Effort: cfg.ModelEffort, Roles: cfg.ModelRoles}
+		if err := check.ValidSettings(); err != nil {
+			return nil, &ExitError{ExitUsage, "--model-roles: " + err.Error()}
+		}
+	}
 	if cfg.ModelRelayFile != "" && cfg.ModelCredentialFile != "" {
 		return nil, &ExitError{ExitUsage, "--model-relay-file and --model-credential-file are alternatives"}
 	}

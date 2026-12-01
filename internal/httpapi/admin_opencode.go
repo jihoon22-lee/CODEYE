@@ -27,6 +27,9 @@ type OpenCodeSettings struct {
 	EffectiveModel *string `json:"effective_model"`
 	Probe          *string `json:"probe"`
 	Reason         string  `json:"reason,omitempty"`
+	// SettingsError names the role setting and the rule it breaks when
+	// Reason is model_settings_invalid.
+	SettingsError string `json:"settings_error,omitempty"`
 	// Effort and Roles are the reasoning effort and per-role settings of
 	// the configuration file (agent.model.effort, agent.model.roles); this
 	// API shows them and does not change them.
@@ -135,7 +138,7 @@ func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error)
 	case errors.Is(err, ErrOpenCodeValidation):
 		details := map[string]any{}
 		switch settings.Reason {
-		case "opencode_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid":
+		case "opencode_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid":
 			details["reason"] = settings.Reason
 		}
 		writeErrorDetails(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "check the service paths and model name", false, details)
