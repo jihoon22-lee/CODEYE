@@ -1165,13 +1165,18 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
     stopped = None
     ledger = args.ledger if review else None
     reserve = parse_usd(args.reserve_usd) if review else 0
-    est_one = None
+    est_next = None
     if review:
+        # Each variant is gated on its own upper: a variant bounded by its captured plan may
+        # need far fewer (or more) calls than the first one in the queue.
         report_now = ledger_report(ledger)
-        est_one = estimate(plan[:1], history=history_profile([Path(h) for h in args.history or []]),
-                           margin=args.margin, max_calls=args.review_max_calls,
-                           slices_unknown=corpus.project, budget=agent_budget(args),
-                           prices=ledger_prices(report_now), effort=ledger_effort(report_now))["upper"]
+        profile = history_profile([Path(h) for h in args.history or []])
+        prices, effort, budget_now = ledger_prices(report_now), ledger_effort(report_now), agent_budget(args)
+
+        def est_next(item):
+            return estimate([item], history=profile, margin=args.margin, max_calls=args.review_max_calls,
+                            slices_unknown=corpus.project, budget=budget_now,
+                            prices=prices, effort=effort)["upper"]
     deadline = time.monotonic() + args.timeout
     while queue or inflight:
         if not cluster.alive():
@@ -1185,8 +1190,9 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                 if report.get("halted"):
                     stopped = "relay_halted"
                     break
-                if (report["remaining_microusd"] - reserve < est_one["ledger_microusd"]
-                        or report["max_requests"] - report["requests"] - args.request_reserve < est_one["calls"]):
+                upper = est_next(queue[0])
+                if (report["remaining_microusd"] - reserve < upper["ledger_microusd"]
+                        or report["max_requests"] - report["requests"] - args.request_reserve < upper["calls"]):
                     stopped = "budget_reserve_reached"
                     break
             case, variant, repeat = queue.pop(0)

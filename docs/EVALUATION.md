@@ -367,7 +367,7 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 
 - 시작 전: runner는 relay `--report`를 읽는다. 상한 차감이 `remaining_microusd − 예약`(`--reserve-usd`, 기본 $1.00)을 넘거나, 상한 호출 수가 `max_requests − requests − 5`(`--request-reserve`)를 넘으면 batch를 시작하지 않는다. 사유는 `plan.json`과 manifest에 남는다.
 - relay의 예약·상한이 실제 보장이다. 계획은 batch가 중간에 끊겨 앞 호출 비용만 쓰는 일을 줄이는 사전 거절이다.
-- 중간 정지: 사례마다 시작 전에 남은 금액·요청 수가 변형 하나의 상한에 미달하면 `budget_reserve_reached`로 멈춘다. 실행 중 장부에 `refused`가 생기면 그 사례를 `invalid: budget_refused`로 두고 `relay_refused_budget`으로 멈춘다. 실행하지 않은 변형은 `not_run:<사유>` 행으로 남는다.
+- 중간 정지: 사례마다 시작 전에 남은 금액·요청 수가 다음에 보낼 그 변형의 상한(capture 계획으로 정한 상한이면 변형마다 다르다)에 미달하면 `budget_reserve_reached`로 멈춘다. 실행 중 장부에 `refused`가 생기면 그 사례를 `invalid: budget_refused`로 두고 `relay_refused_budget`으로 멈춘다. 실행하지 않은 변형은 `not_run:<사유>` 행으로 남는다.
 
 ### 채점
 

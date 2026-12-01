@@ -244,6 +244,12 @@ JSON·Markdown·HTML로 내보낼 수 있다. 기본 내보내기에는 테스�
 - `review_output_tokens`를 낮춘다. 서술 길이와 후보 수가 준다. 1,536이면 이전과 같은 120자 서술과 후보 4개다.
 - `review_max_calls`를 낮춘다. 후속 검토 수가 줄고 보내지 못한 줄은 보고서의 모듈별 장부에 남는다.
 
+`effort`(`minimal`·`low`·`medium`·`high`·`xhigh`·`max`)는 모든 검토 호출의 추론 effort 기본값이고, `roles`는 검토 역할별로 `effort`·`model`(같은 provider)·`output_tokens`·`timeout_seconds`를 바꾼다. 정하지 않으면 요청은 이전과 같다. 추론 토큰도 출력 한도에 들어간다. effort를 실제로 보내는 provider 종류와 보내지 않을 때 남는 한계는 [역할별 모델 설정](REVIEW.md#역할별-모델-설정)에 있다.
+
+```json
+{"agent": {"model": {"effort": "medium", "roles": {"verify": {"effort": "high", "output_tokens": 24000}}}}}
+```
+
 `review_parallel`(1~16, 기본 4)은 모듈 단위 후속 검토와 분류를 몇 쌍까지 함께 실행할지 정한다. 호출 수·비용·보고서 내용은 병렬도와 관계없이 같고, 같은 비용을 더 짧은 시간에 쓴다. 공급자가 사용량 제한(HTTP 429)으로 거절하면 그 검토는 `model_rate_limited`로 실패하고 다시 보내지 않는다. 이 사유가 보이면 `review_parallel`을 낮춘다(1이면 하나씩 실행한다). 함께 실행하는 요청마다 OpenCode 프로세스가 하나씩 떠 메모리를 더 쓴다. [호출 상한과 승인](REVIEW.md#호출-상한과-승인)
 
 ```json

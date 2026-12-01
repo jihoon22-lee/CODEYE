@@ -872,7 +872,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 - 역할은 `environment`, `documents`, `investigate`, `interpret`, `leads`, `triage`, `verify`, `contract`다. 다른 이름, 모르는 필드, 범위 밖 값은 설정 오류다. 다른 provider의 역할 모델이나 relay가 내지 않는 모델을 고르면 모델 설정 전체를 쓸 수 없다고 보고하고(`codeye start`·관리 화면의 사유), 다른 모델로 대신 보내지 않는다.
 - 에이전트를 직접 시작하면 `--model-effort LEVEL`과 `--model-roles JSON`(위 `roles`와 같은 JSON 객체)으로 준다. 서비스(`codeye up`)의 워커는 설정 파일을 attempt마다 다시 읽는다. 역할 모델이 OpenCode 설정 파일에서 파일 참조(`{file:…}` 머리글)를 쓰면 그 파일도 모델 자체의 파일처럼 소스에서 보호한다.
-- effort의 값은 공급자가 판단한다. OpenAI Responses 모델은 `minimal`~`high`(일부 `xhigh`), Anthropic 모델은 `low`~`max`를 받는다. 받지 않는 값은 호출이 실패하고(Anthropic SDK는 보내기 전에 거부해 `model_unavailable`), 다른 값으로 바꿔 보내지 않는다.
+- 어떤 effort 값을 받는지는 공급자가 판단하고 CODEYE는 확인하지 않는다. 확인한 것은 OpenCode가 값을 그대로 옮긴다는 것과 Anthropic SDK가 자기 목록에 없는 값을 보내기 전에 거부한다(`model_unavailable`)는 것뿐이다. 실제 공급자 API가 각 값을 받는지는 확인하지 않았다. 받지 않는 값은 호출이 실패하고 다른 값으로 바꿔 보내지 않는다.
 - **전송.** effort는 OpenCode 설정의 모델 `options`로 넣는다. `--variant`는 쓰지 않는다(OpenCode 목록에 없는 모델에는 아무것도 하지 않았고, 목록의 Claude 모델에서는 thinking 표시 방식도 바꿨다). 2026-12-01 OpenCode 1.19.6으로 `scripts/fake_model_upstream.py`가 받은 요청을 확인했다(`TestLiveEffortReachesTheUpstream`, 유료 호출 없음).
 
 | provider 종류 | OpenCode 옵션 | 상위로 나간 파라미터 | 확인 |

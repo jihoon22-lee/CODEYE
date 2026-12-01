@@ -228,7 +228,7 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 	for _, c := range checks {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := Config{Executable: os.Getenv("CODEYE_TEST_OPENCODE_BIN"), Model: c.model, Timeout: 2 * time.Minute, RelayFile: c.relay,
-				Roles: map[string]RoleSetting{"investigate": {Effort: "high"}}}
+				Roles: map[string]RoleSetting{"investigate": {Effort: "high", OutputTokens: 24000}}}
 			if c.credential != "" {
 				cfg.CredentialFile = writeCredential(t, dir, c.credential, 0o600)
 			}
@@ -238,14 +238,24 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 				if reply.Reason != "" && reply.Reason != "model_output_invalid" {
 					t.Fatalf("%s: %s (cleanup %s)", role, reply.Reason, reply.Cleanup)
 				}
-				got := c.effort(latest(t))
+				payload := latest(t)
+				got := c.effort(payload)
+				var cap any
+				for _, k := range []string{"max_output_tokens", "max_tokens", "max_completion_tokens"} {
+					if v, ok := payload[k]; ok {
+						cap = v
+					}
+				}
+				if role == "investigate" && cap != float64(24000) {
+					t.Fatalf("investigate sent output cap %v, want the role's 24000", cap)
+				}
 				switch {
 				case role == "investigate" && (got != "high" || reply.Effort != "high"):
 					t.Fatalf("investigate sent effort %v, recorded %q", got, reply.Effort)
 				case role == "verify" && reply.Effort != "":
 					t.Fatalf("verify recorded effort %q", reply.Effort)
 				}
-				t.Logf("%s %s: upstream effort %v, recorded %q", c.name, role, got, reply.Effort)
+				t.Logf("%s %s: upstream effort %v, output cap %v, recorded %q", c.name, role, got, cap, reply.Effort)
 			}
 		})
 	}
