@@ -10,49 +10,41 @@
 package explore
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // Tool names as the server offers them; OpenCode prefixes each with the
 // server name (codeye_read_source).
 const (
-	ToolRead   = "read_source"
-	ToolSearch = "search_source"
-	ToolList   = "list_files"
+	ToolRead   = record.ToolRead
+	ToolSearch = record.ToolSearch
+	ToolList   = record.ToolList
 )
 
 // Refusal codes of a tool call that served nothing (the call's record and
-// the tool result carry the code, never content).
+// the tool result carry the code, never content): a path that is no file
+// of the manifest, a file the snapshot excludes or a symbolic link; a file
+// the secrets screen withholds or whose path names a credential; outside
+// the run's scope or a pull request's changed files; a generated file; a
+// file larger than the review reads, not UTF-8 text or not matching the
+// manifest; invalid arguments (an unknown tool, a malformed path, a range
+// outside the file, an empty or unsafe query); and the spent budget.
 const (
-	// The path is not a file of the snapshot manifest, or names a file the
-	// snapshot excludes (RefuseExcluded) or a symbolic link (RefuseSymlink).
-	RefuseNotInSnapshot = "not_in_snapshot"
-	RefuseExcluded      = "excluded_from_snapshot"
-	RefuseSymlink       = "symlink"
-	// The file is withheld by the secrets screen or names a credential.
-	RefuseWithheld = "secret_withheld"
-	// The file lies outside the run's scope or a pull request's changed files.
-	RefuseOutsideScope  = "outside_scope"
-	RefuseOutsideChange = "outside_change"
-	// The file is generated (a generated-code header or a minified script).
-	RefuseGenerated = "generated_file"
-	// The file is larger than the review reads, not UTF-8 text, or does not
-	// match the manifest.
-	RefuseTooLarge   = "file_too_large"
-	RefuseUnreadable = "unreadable"
-	// The arguments are not valid: an unknown tool, a malformed path, a
-	// range outside the file, an empty or unsafe query.
-	RefuseInvalid = "invalid_arguments"
-	// The call's budget is spent: the result asks for the final answer.
-	RefuseBudget = "exploration_budget_exhausted"
+	RefuseNotInSnapshot = record.ToolNotInSnapshot
+	RefuseExcluded      = record.ToolExcluded
+	RefuseSymlink       = record.ToolSymlink
+	RefuseWithheld      = record.ToolWithheld
+	RefuseOutsideScope  = record.ToolOutsideScope
+	RefuseOutsideChange = record.ToolOutsideChange
+	RefuseGenerated     = record.ToolGenerated
+	RefuseTooLarge      = record.ToolTooLarge
+	RefuseUnreadable    = record.ToolUnreadable
+	RefuseInvalid       = record.ToolInvalid
+	RefuseBudget        = record.ToolBudget
 )
-
-// Refusals lists every refusal code (record validation, report labels).
-var Refusals = []string{RefuseNotInSnapshot, RefuseExcluded, RefuseSymlink, RefuseWithheld, RefuseOutsideScope, RefuseOutsideChange,
-	RefuseGenerated, RefuseTooLarge, RefuseUnreadable, RefuseInvalid, RefuseBudget}
 
 // BudgetMessage is the fixed tool result once the budget is spent.
 const BudgetMessage = "The exploration budget of this request is spent. Give your final answer now, without further tool calls."
@@ -82,13 +74,13 @@ const (
 	DefaultReadLines = 200
 	DefaultReadBytes = 16 << 10
 	DefaultGrace     = 2
-	MaxToolCalls     = 200
+	MaxToolCalls     = 64
 	MaxBytes         = 512 << 10
 	MaxReadLines     = 1000
 	MaxReadBytes     = 40 << 10
 	MaxGrace         = 10
 	// Search and listing bounds.
-	maxSearchHits  = 40
+	maxSearchHits  = record.MaxSearchHits
 	maxHitBytes    = 240
 	maxListEntries = 400
 	maxQueryBytes  = 200
@@ -150,20 +142,9 @@ type Source interface {
 }
 
 // Call is the record of one tool call.
-type Call struct {
-	Tool       string `json:"tool"`
-	Path       string `json:"path,omitempty"`
-	StartLine  int    `json:"start_line,omitempty"`
-	EndLine    int    `json:"end_line,omitempty"`
-	Query      string `json:"query,omitempty"`
-	EvidenceID string `json:"evidence_id,omitempty"`
-	// Hits is the number of matching lines a search served.
-	Hits    int    `json:"hits,omitempty"`
-	Refusal string `json:"refusal,omitempty"`
-	Bytes   int    `json:"bytes"`
-}
+type Call = record.ToolCall
 
-// Served is one line range the tools sent to the model.
+// Served is one line range a read sent to the model.
 type Served struct {
 	Path       string
 	Start, End int
@@ -181,20 +162,8 @@ type Log struct {
 	Exhausted, Cancelled bool
 }
 
-// Digest chains the ordered tool calls: d0 is the SHA-256 of nothing and
-// d(i) the SHA-256 of d(i-1) and the JSON of call i, hex. It is "" without
-// calls.
-func Digest(calls []Call) string {
-	if len(calls) == 0 {
-		return ""
-	}
-	h := sha256.Sum256(nil)
-	for _, c := range calls {
-		b, _ := json.Marshal(c)
-		h = sha256.Sum256(append(h[:], b...))
-	}
-	return hex.EncodeToString(h[:])
-}
+// Digest chains the ordered tool calls (record.ToolDigest).
+func Digest(calls []Call) string { return record.ToolDigest(calls) }
 
 // ErrBudgetExceeded is the cancel cause of a call the model went on with
 // past the budget and its grace.

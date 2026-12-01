@@ -194,7 +194,7 @@ func (s *Server) tools() []map[string]any {
 	return []map[string]any{
 		{"name": ToolRead, "description": fmt.Sprintf("Read lines of one source file of the review snapshot, numbered \"<line>| <text>\", with the platform evidence ID of exactly the lines served. At most %d lines or %d bytes per read.", b.ReadLines, b.ReadBytes),
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": str, "start_line": integer, "end_line": integer}, "required": []string{"path", "start_line", "end_line"}}},
-		{"name": ToolSearch, "description": fmt.Sprintf("Find source lines that contain the exact text (case-sensitive) in the readable files of the review snapshot, optionally under a path prefix. At most %d matching lines, each with its path, line number and the evidence ID of that line.", maxSearchHits),
+		{"name": ToolSearch, "description": fmt.Sprintf("Find source lines that contain the exact text (case-sensitive) in the readable files of the review snapshot, optionally under a path prefix. At most %d matching lines, each as \"<path>:<line>: <text>\". Read the lines with read_source to get an evidence ID you can cite.", maxSearchHits),
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": str, "path_prefix": str}, "required": []string{"text"}}},
 		{"name": ToolList, "description": fmt.Sprintf("List the source paths of the review snapshot a read may ask for, with their sizes, optionally under a path prefix. At most %d paths.", maxListEntries),
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path_prefix": str}}},
@@ -208,7 +208,9 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	defer s.mu.Unlock()
 	refuse := func(c Call, code string) toolResult {
 		c.Refusal = code
-		s.log.Calls = append(s.log.Calls, c)
+		if len(s.log.Calls) < record.MaxToolCalls {
+			s.log.Calls = append(s.log.Calls, c)
+		}
 		if code == RefuseBudget {
 			return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 		}
@@ -343,6 +345,7 @@ func (s *Server) search(c *Call, query, prefix string, remain int) (string, stri
 		if code != "" {
 			continue
 		}
+		hit := false
 		for i, line := range lines {
 			if !strings.Contains(line, query) {
 				continue
@@ -352,11 +355,13 @@ func (s *Server) search(c *Call, query, prefix string, remain int) (string, stri
 			if c.Hits == maxSearchHits || used+cost > remain {
 				break
 			}
-			id := s.src.EvidenceID(f.Path, i+1, i+1)
-			fmt.Fprintf(&out, "%s:%d: %s: %s\n", f.Path, i+1, id, shown)
+			fmt.Fprintf(&out, "%s:%d: %s\n", f.Path, i+1, shown)
 			used += cost
 			c.Hits++
-			s.log.Served = append(s.log.Served, Served{Path: f.Path, Start: i + 1, End: i + 1, EvidenceID: id})
+			hit = true
+		}
+		if hit {
+			c.HitPaths = append(c.HitPaths, f.Path)
 		}
 		if c.Hits == maxSearchHits {
 			break
