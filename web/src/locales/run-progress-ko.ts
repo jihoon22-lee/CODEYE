@@ -5,7 +5,7 @@ export const runProgressKo = {
   // Verb phrase of each stage while it runs, and the noun a count is given in.
   stagePhrases: {
     source: { now: '소스 사본을 준비하고 있습니다.', unit: null },
-    environment: { now: '프로젝트의 언어와 도구 환경을 확인하고 있습니다.', unit: '확인' },
+    environment: { now: '프로젝트의 언어와 도구 환경을 확인하고 있습니다.', unit: '확인 항목' },
     documents: { now: '프로젝트 문서를 읽고 있습니다.', unit: '문서 작업' },
     build: { now: '빌드를 실행하고 있습니다.', unit: '빌드 작업' },
     test: { now: '기존 테스트를 실행하고 있습니다.', unit: '테스트 작업' },
