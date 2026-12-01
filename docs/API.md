@@ -268,6 +268,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 | `status`, `version` | run 상태와 낙관적 version |
 | `event_sequence` | 문서를 읽은 시점의 run 이벤트 순번. 이벤트 스트림의 cursor다. |
 | `trigger` | 직접 요청 `{kind:"manual"}`, 예약 `{kind:"schedule", schedule_id, scheduled_for}`, GitHub 웹훅 `{kind:"github_webhook"}` |
+| `created_at`, `started_at`, `finished_at`, `duration_seconds` | 실행 기록의 같은 이름 필드와 같은 값이다. 요청 시각, 노드가 마지막 시도를 맡은 시각(그 전에는 null), 종료 상태인 run의 마지막 기록 시각(그 전에는 null), 둘 다 있을 때의 차이(초). 화면은 진행 중인 run의 경과 시간을 이 시각과 `progress.checked_at`(서버 시계)으로 계산한다. 대기 중인 run이 기다린 시간은 `progress.last_event_at`부터 센다(다시 대기열에 들어간 run은 그 이벤트가 대기 시작이다). |
 | `snapshot_id` | 고정된 snapshot이 없으면 null |
 | `quality_verdict`, `report` | 최신 게시 리비전의 판정과 `{revision, status, sha256, url}`. 판정은 저장된 보고서에서만 읽으며 run 상태로 추측하지 않는다. |
 | `progress.stage` | run 상태와 같다. 활성 분석 역할을 뜻하지 않는다. 세부 단계는 `progress.stages`다. |

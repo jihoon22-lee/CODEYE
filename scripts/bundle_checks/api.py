@@ -149,6 +149,18 @@ def check_schedule_contracts() -> None:
 
     def check_progress(doc: dict) -> None:
         run_validator.validate(doc)
+        final = doc["status"] in ("completed", "partial", "failed", "cancelled")
+        ensure(final == (doc["finished_at"] is not None), "finished_at must be set exactly for a final run")
+        ensure(doc["started_at"] is None or doc["started_at"] >= doc["created_at"], "Run started before it was requested")
+        both = doc["started_at"] is not None and doc["finished_at"] is not None
+        from datetime import datetime
+
+        def instant(value: str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+        ensure((doc["duration_seconds"] is not None) == both, "duration_seconds needs started_at and finished_at")
+        if both:
+            ensure(doc["duration_seconds"] == int((instant(doc["finished_at"]) - instant(doc["started_at"])).total_seconds()), "duration_seconds is not finished_at - started_at")
         p = doc["progress"]
         derived = (p["estimated_percent"], p["planned_weight"], p["finished_weight"], p["weight_basis"])
         if p["plan_revision"] is None:
@@ -213,6 +225,12 @@ def check_schedule_contracts() -> None:
     bad = copy.deepcopy(run)
     bad["progress"]["plan_revision"] = 3
     reject("plan revision drift", check_progress, bad)
+    bad = copy.deepcopy(run)
+    bad["finished_at"] = "2026-11-18T03:05:00Z"
+    reject("finish time on a running run", check_progress, bad)
+    bad = copy.deepcopy(run)
+    bad["status"], bad["finished_at"], bad["duration_seconds"] = "failed", "2026-11-18T03:05:01Z", 7
+    reject("duration that is not the difference", check_progress, bad)
     bad = copy.deepcopy(run)
     bad["progress"]["estimated_percent"] = 30.0
     reject("percent not from weights", check_progress, bad)
