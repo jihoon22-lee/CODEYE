@@ -5,6 +5,10 @@ import { advance, backend, flush, renderApp, runCalls } from './harness';
 import { formatClock } from './format';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
+import { STAGE_ORDER } from './format';
+import { statusSentence } from './runProgress';
+import { parseRun } from './api';
+import sectioned from '../../examples/report.json';
 import { FakeEventSource, PROJECT, SESSION, json, runView } from './test-utils';
 
 // The run screen's words, as a person reads them: the status sentence, the elapsed time, the
@@ -21,7 +25,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-type Stage = { key: string; state: string; planned?: number | null; finished?: number; counts?: Record<string, number>; reasons?: string[] };
+type Stage = { key: string; state: string; planned?: number | null; finished?: number; succeeded?: number; counts?: Record<string, number>; reasons?: string[] };
 const stage = (s: Stage) => ({ planned: null, finished: 0, succeeded: 0, counts: {}, reasons: [], started_at: null, finished_at: null, ...s });
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 
@@ -85,6 +89,21 @@ describe('status sentence and bar', () => {
     await open(() => live({}, [stage({ key: 'telepathy', state: 'running', planned: 2, finished: 1 })]));
     expect(sentence()).toBe(rp.stageUnknownNow);
     expect(sentence()).not.toContain('telepathy');
+  });
+});
+
+describe('every stage and waiting reason', () => {
+  it('has a sentence for each known stage and each known waiting reason, with no raw code', () => {
+    const at = (key: string) => parseRun(live({}, [stage({ key, state: 'running', planned: 4, finished: 1 })]));
+    for (const key of STAGE_ORDER) {
+      const text = statusSentence(at(key));
+      expect(text, key).toContain(rp.stagePhrases[key]!.now);
+      expect(text, key).not.toContain(key);
+    }
+    for (const reason of Object.keys(t.runs.waitingLabels)) {
+      const queued = parseRun(live({ status: 'queued', started_at: null }, [], { waiting_reason: reason, plan_revision: null, estimated_percent: null }));
+      expect(statusSentence(queued), reason).toBe(t.runs.waitingLabels[reason]);
+    }
   });
 });
 
@@ -167,6 +186,35 @@ describe('no new progress', () => {
   });
 });
 
+describe('no new progress after the page was away', () => {
+  const hide = async (hidden: boolean) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flush();
+  };
+  afterEach(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); });
+
+  it('does not turn a long absence into "no new progress" while the server has not answered again', async () => {
+    let answer: ((r: Response) => void) | null = null;
+    let wait = false;
+    const last = minutesAgo(4);
+    await open(() => live({}, RUNNING, { last_event_at: last }), {}, false, {
+      'GET /api/v1/runs/run1': () => (wait ? new Promise<Response>(resolve => { answer = resolve; }) : json(200, live({}, RUNNING, { last_event_at: last }))),
+    });
+    expect(screenText()).not.toContain('새 진행 기록');
+    await hide(true);
+    await advance(20 * 60_000); // nothing is read while the tab is hidden
+    wait = true;
+    await hide(false); // shown again; the refresh is still pending
+    await advance(1000);
+    expect(screenText()).not.toContain('새 진행 기록');
+    // The answer shows the run really was quiet for 24 minutes: now it is said.
+    await act(async () => { answer!(json(200, live({}, RUNNING, { last_event_at: minutesAgo(24) }))); });
+    await flush();
+    expect(screenText()).toContain('24분째 새 진행 기록이 없습니다.');
+  });
+});
+
 describe('no new progress for an admin', () => {
   it('names where to look at the analysis agent, and shows a viewer who can cancel', async () => {
     const admin = { 'GET /api/v1/session': () => json(200, { ...SESSION, is_admin: true }) };
@@ -206,6 +254,32 @@ describe('why it did not finish', () => {
     // The report is not drawn in this test (its request is not answered): the link says so.
     fireEvent.click(screen.getByRole('button', { name: rp.headline.toGaps }));
     expect(screen.getByText(rp.headline.gapsLoading)).toBeTruthy();
+  });
+
+  it('a run whose report was refused: the report stage is where it stopped, reasons come only from the stage', async () => {
+    await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 },
+      [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'static_analysis', state: 'succeeded', planned: 3, finished: 3, succeeded: 3 }), stage({ key: 'report', state: 'failed' })]));
+    expect(sentence()).toBe('분석이 실패했습니다. 멈춘 곳: 보고서 작성 단계.');
+    cleanup();
+    // A run that ended before it had a source: the attempt's reason sits on the source stage.
+    await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 5, snapshot_id: null }, [stage({ key: 'source', state: 'failed', reasons: ['source_auth_required'] })]));
+    expect(sentence()).toContain('소스 사본 준비 단계');
+    expect(sentence()).toContain('플랫폼 GitHub 계정에 읽기 권한을 부여하세요');
+  });
+
+  it('the gap link opens the report\'s gap list once the report is drawn', async () => {
+    const doc = structuredClone(sectioned) as Record<string, any>;
+    doc.demo = false;
+    doc.run_id = 'run1';
+    await open(() => live({ status: 'partial', report: { revision: 1, status: 'partial', sha256: 'a'.repeat(64), url: 'x' }, finished_at: minutesAgo(1), duration_seconds: 60 },
+      [stage({ key: 'code_review', state: 'partial', reasons: ['model_not_configured'] })]), {}, false, { 'GET /api/v1/runs/run1/report': () => json(200, doc) });
+    await flush();
+    const control = document.querySelector<HTMLElement>('[aria-controls="report-section-gaps"]')!;
+    expect(control).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: rp.headline.toGaps }));
+    expect(screen.queryByText(rp.headline.gapsLoading)).toBeNull();
+    const selected = control.getAttribute('role') === 'tab' ? control.getAttribute('aria-selected') === 'true' : (document.getElementById('report-section-gaps') as HTMLDetailsElement).open;
+    expect(selected).toBe(true);
   });
 
   it('cancelled and timed-out stages read in plain words, and an unknown reason is not printed raw', async () => {
@@ -342,6 +416,30 @@ describe('event stream mode', () => {
     await flush();
     expect(sentence()).toContain('검사 5개 중 4개 끝남.');
     expect(screenText()).toContain('시작한 지 15분');
+    // The stream is tried again later from a fresh read and carries on.
+    await advance(30_000);
+    const again = FakeEventSource.last();
+    expect(again).not.toBe(es);
+    act(() => {
+      again.open();
+      again.row(4);
+      again.row(5);
+      again.emit('run.view', live({ event_sequence: 5, version: 7, started_at: new Date(NOW.getTime() - 12 * 60_000).toISOString() }, [stage({ key: 'static_analysis', state: 'running', planned: 5, finished: 5 })]));
+    });
+    expect(sentence()).toContain('검사 5개 중 5개 끝남.');
+    expect(screenText()).toContain('시작한 지 15분');
+  });
+});
+
+describe('keyboard', () => {
+  it('every control on a run screen is a native button, link, input or disclosure (the spec drives the stage button with Enter)', async () => {
+    await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'static_analysis', state: 'failed', reasons: ['tool_not_configured'] })]));
+    const panel = document.querySelector('.run-panel')!;
+    expect(panel.querySelectorAll('[role="button"], [onclick]').length).toBe(0);
+    for (const control of panel.querySelectorAll('button, summary, input, a')) expect((control as HTMLElement).tabIndex).toBeGreaterThanOrEqual(0);
+    // The headline links are real buttons that can be reached in order after the status.
+    const names = [...panel.querySelectorAll('.run-links button')].map(b => b.textContent);
+    expect(names).toEqual([rp.headline.toStages]);
   });
 });
 

@@ -190,7 +190,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         {terminal ? t.runs.terminalNote : hidden && mode !== 'paused' ? t.runs.pollingHidden : stopped ? t.runs.pollStopped : updateText(mode)}
       </p>
     </div>
-    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
+    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
     {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
     {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} />}

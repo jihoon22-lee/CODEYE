@@ -83,7 +83,7 @@ export const runProgressKo = {
     reportSoFar: '그때까지의 결과는 보고서에서 볼 수 있습니다.',
     toStages: '단계별 결과 보기',
     toGaps: '보고서에서 빠진 부분 보기',
-    gapsLoading: '보고서를 아직 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.',
+    gapsLoading: '보고서의 빠진 부분을 아직 열 수 없습니다. 보고서가 열린 뒤 다시 눌러 주세요.',
   },
 
   // Cancel flow: the states the run passes through, from its status.

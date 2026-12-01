@@ -30,6 +30,11 @@ export function openReportGaps(root: ParentNode = document): boolean {
   return true;
 }
 
+// "No new progress" is said only while this page has heard from the server this recently (a view
+// or a heartbeat): after a hidden tab, a sleep or a reconnect the shown view may be old, and the
+// quiet that grew meanwhile is the page's, not the run's.
+export const CONTACT_FRESH_MS = 60_000;
+
 type SentenceProps = {
   run: RunView;
   // When this page received the run view (browser clock); with the view's server reading it gives
@@ -37,6 +42,8 @@ type SentenceProps = {
   viewAt: number | null;
   // False when this page has not heard from the server lately (hidden tab, failed refresh).
   fresh: boolean;
+  // When the server last answered this page (a view or a heartbeat).
+  confirmedAt: Date | null;
   id: string;
   canCancel: boolean;
   isAdmin: boolean;
@@ -45,12 +52,13 @@ type SentenceProps = {
 
 // The sentence a person reads: what is happening, how long, and whether it has gone quiet. For a
 // run that did not finish cleanly the sentence is the headline, with links to the details.
-export function RunStatusLine({ run, viewAt, fresh, id, canCancel, isAdmin, onShowStages }: SentenceProps) {
+export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, isAdmin, onShowStages }: SentenceProps) {
   const final = isTerminalRun(run.status);
   const now = useNow(!final && fresh);
   const nowMs = serverNowMs(run, viewAt, now);
   const timing = timingText(run, nowMs);
-  const quiet = quietNotice(run, nowMs, fresh);
+  const heard = confirmedAt !== null && now - confirmedAt.getTime() <= CONTACT_FRESH_MS;
+  const quiet = quietNotice(run, nowMs, fresh && heard);
   const explain = needsExplanation(run.status);
   const headline = explain ? failureHeadline(run) : null;
   const hasReport = run.reportRevision !== undefined;

@@ -541,6 +541,10 @@ func TestRunsIdempotencyStatusAndCancel(t *testing.T) {
 		prog["plan_revision"] != nil || prog["completed_tasks"] != float64(0) {
 		t.Fatalf("run view %s", v.raw)
 	}
+	// A queued run has been requested but not taken: no start, no end, no duration.
+	if v.body["created_at"] == nil || v.body["started_at"] != nil || v.body["finished_at"] != nil || v.body["duration_seconds"] != nil {
+		t.Fatalf("queued run times %s", v.raw)
+	}
 	p := e.do("GET", "/api/v1/projects/"+pid, nil, a.o()).want(t, 200, "")
 	if lr := p.body["last_run"].(map[string]any); lr["id"] != rid || lr["status"] != "queued" {
 		t.Fatalf("last_run %s", p.raw)
