@@ -2,12 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
@@ -20,24 +20,62 @@ var (
 	// ErrProjectBusy: a project with a run that can still change (queued,
 	// running, cancelling or awaiting recovery) cannot be deleted.
 	ErrProjectBusy = fmt.Errorf("%w: the project has a run that has not finished", domain.ErrConflict)
+	// ErrProjectTooLarge: the deletion could not finish within the caller's
+	// deadline (or a statement ran out of time) and was rolled back. Asking
+	// again fails the same way, so it is not a transient error.
+	ErrProjectTooLarge = fmt.Errorf("%w: the project is too large to delete in one request", domain.ErrConflict)
 )
 
-// MaxProjectName is the longest project name (bytes, as at registration).
-const MaxProjectName = 200
+// deleteBatchSize bounds the rows one DELETE statement of a project deletion
+// removes, so no statement nears the connection's statement timeout however
+// many events a project has. Tests lower it; afterDeleteBatch (tests only)
+// runs after each batch.
+var (
+	deleteBatchSize  = 5000
+	afterDeleteBatch func()
+)
 
-// cleanProjectName trims surrounding space and checks a project name: not
-// blank, at most MaxProjectName bytes, valid UTF-8 without control characters.
-func cleanProjectName(name string) (string, bool) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > MaxProjectName || !utf8.ValidString(name) {
-		return "", false
-	}
-	for _, r := range name {
-		if unicode.IsControl(r) {
-			return "", false
+// deleteInBatches removes the rows of table matching where ($1 is the
+// project) deleteBatchSize at a time, until none is left.
+func deleteInBatches(ctx context.Context, tx pgx.Tx, table, where, project string) error {
+	q := "DELETE FROM " + table + " WHERE ctid = ANY(ARRAY(SELECT ctid FROM " + table + " WHERE " + where + " LIMIT $2))"
+	for {
+		tag, err := tx.Exec(ctx, q, project, deleteBatchSize)
+		if err != nil {
+			return err
+		}
+		if afterDeleteBatch != nil {
+			afterDeleteBatch()
+		}
+		if tag.RowsAffected() < int64(deleteBatchSize) {
+			return nil
 		}
 	}
-	return name, true
+}
+
+// deletionError names a deletion that ran out of time (the caller's
+// deadline, or a statement the server cancelled) as ErrProjectTooLarge. A
+// caller that went away (cancelled, not timed out) keeps its own error.
+func deletionError(ctx context.Context, err error) error {
+	var pgerr *pgconn.PgError
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &pgerr) && pgerr.Code == "57014") {
+		return ErrProjectTooLarge
+	}
+	return err
+}
+
+// MaxProjectName is the longest project name in characters, the
+// registration rule (cleanLabel), so any registered name can be renamed to.
+const MaxProjectName = 200
+
+// cleanProjectName trims surrounding space and checks a project name as
+// registration does: not blank, at most MaxProjectName characters, valid
+// UTF-8 without control characters.
+func cleanProjectName(name string) (string, bool) {
+	if !utf8.ValidString(name) {
+		return "", false
+	}
+	return cleanLabel(name, MaxProjectName)
 }
 
 // requireUnarchived refuses new work in an archived project. The caller
@@ -119,7 +157,8 @@ type ProjectDeletion struct {
 // keeps every row of the project and gains a project.deleted row.
 //
 // The rows are deleted children first in one transaction with the
-// foreign keys left RESTRICT. The immutable tables let a DELETE through only
+// foreign keys left RESTRICT, each table in bounded batches. A deletion that
+// runs out of time is rolled back and reported as ErrProjectTooLarge. The immutable tables let a DELETE through only
 // while codeye.purge_project names this project (migration 0017); each
 // statement below names its rows by this project's runs, attempts or
 // schedules. Two pairs reference each other (attempts and their result
@@ -167,35 +206,49 @@ func (s *Store) DeleteProject(ctx context.Context, actor, id string) (ProjectDel
 		}
 		const runsOf = "(SELECT id FROM runs WHERE project_id=$1)"
 		const attemptsOf = "(SELECT a.id FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.project_id=$1)"
-		for _, q := range []string{
-			"DELETE FROM finding_reviews WHERE project_id=$1",
-			"DELETE FROM pull_request_comments WHERE project_id=$1",
-			"DELETE FROM github_webhook_deliveries WHERE project_id=$1",
-			"DELETE FROM evidence WHERE project_id=$1",
-			"DELETE FROM reports WHERE project_id=$1",
-			"DELETE FROM report_rejections WHERE run_id IN " + runsOf,
-			"DELETE FROM task_executions WHERE run_id IN " + runsOf,
-			"DELETE FROM node_commands WHERE attempt_id IN " + attemptsOf,
-			"DELETE FROM capacity_reservations WHERE attempt_id IN " + attemptsOf,
-			"DELETE FROM node_claims WHERE attempt_id IN " + attemptsOf,
-			"DELETE FROM attempt_client_events WHERE attempt_id IN " + attemptsOf,
-			// attempts.result_manifest_id and artifacts.attempt_id reference each other.
-			"WITH gone AS (DELETE FROM artifacts WHERE project_id=$1) DELETE FROM attempts WHERE run_id IN " + runsOf,
-			"DELETE FROM tasks WHERE run_id IN " + runsOf,
-			"DELETE FROM events WHERE run_id IN " + runsOf,
-			"DELETE FROM runs WHERE project_id=$1",
-			"DELETE FROM schedule_occurrences WHERE schedule_id IN (SELECT id FROM schedules WHERE project_id=$1)",
-			"DELETE FROM schedules WHERE project_id=$1",
-			"DELETE FROM snapshot_locations WHERE snapshot_id IN (SELECT id FROM snapshots WHERE project_id=$1)",
-			"DELETE FROM snapshots WHERE project_id=$1",
-			"DELETE FROM project_dispatch WHERE project_id=$1",
-			"DELETE FROM project_members WHERE project_id=$1",
-			// projects.current_revision and project_revisions.project_id reference each other.
-			"WITH gone AS (DELETE FROM project_revisions WHERE project_id=$1) DELETE FROM projects WHERE id=$1",
+		type step struct{ table, where string }
+		for _, st := range []step{
+			{"finding_reviews", "project_id=$1"},
+			{"pull_request_comments", "project_id=$1"},
+			{"github_webhook_deliveries", "project_id=$1"},
+			{"evidence", "project_id=$1"},
+			{"reports", "project_id=$1"},
+			{"report_rejections", "run_id IN " + runsOf},
+			{"task_executions", "run_id IN " + runsOf},
+			{"node_commands", "attempt_id IN " + attemptsOf},
+			{"capacity_reservations", "attempt_id IN " + attemptsOf},
+			{"node_claims", "attempt_id IN " + attemptsOf},
+			{"attempt_client_events", "attempt_id IN " + attemptsOf},
+			// Every artifact but the result manifests the attempts still name.
+			{"artifacts", "project_id=$1 AND id NOT IN (SELECT result_manifest_id FROM attempts WHERE run_id IN " + runsOf + " AND result_manifest_id IS NOT NULL)"},
 		} {
-			if _, err := tx.Exec(ctx, q, id); err != nil {
-				return out, err
+			if err := deleteInBatches(ctx, tx, st.table, st.where, id); err != nil {
+				return out, deletionError(ctx, err)
 			}
+		}
+		// attempts.result_manifest_id and artifacts.attempt_id reference each
+		// other: the remaining manifests (one per attempt at most) go with them.
+		if _, err := tx.Exec(ctx, "WITH gone AS (DELETE FROM artifacts WHERE project_id=$1) DELETE FROM attempts WHERE run_id IN "+runsOf, id); err != nil {
+			return out, deletionError(ctx, err)
+		}
+		for _, st := range []step{
+			{"tasks", "run_id IN " + runsOf},
+			{"events", "run_id IN " + runsOf},
+			{"runs", "project_id=$1"},
+			{"schedule_occurrences", "schedule_id IN (SELECT id FROM schedules WHERE project_id=$1)"},
+			{"schedules", "project_id=$1"},
+			{"snapshot_locations", "snapshot_id IN (SELECT id FROM snapshots WHERE project_id=$1)"},
+			{"snapshots", "project_id=$1"},
+			{"project_dispatch", "project_id=$1"},
+			{"project_members", "project_id=$1"},
+		} {
+			if err := deleteInBatches(ctx, tx, st.table, st.where, id); err != nil {
+				return out, deletionError(ctx, err)
+			}
+		}
+		// projects.current_revision and project_revisions.project_id reference each other.
+		if _, err := tx.Exec(ctx, "WITH gone AS (DELETE FROM project_revisions WHERE project_id=$1) DELETE FROM projects WHERE id=$1", id); err != nil {
+			return out, deletionError(ctx, err)
 		}
 		if _, err := tx.Exec(ctx, "SELECT set_config('codeye.purge_project','',true)"); err != nil {
 			return out, err

@@ -1,7 +1,8 @@
 -- CODEYE: 프로젝트 이름 바꾸기·보관·삭제와 실행 기록 목록.
 --
--- 0001~0016과 같은 규칙: BEGIN/COMMIT 없음, 비한정 이름(current_schema), 외래키는 ON DELETE RESTRICT,
--- 트리거는 NEW/OLD/TG_*와 트랜잭션 설정만 읽는다. 기존 행은 바꾸지 않는다.
+-- 0001~0016과 같은 규칙: BEGIN/COMMIT 없음, 비한정 이름(current_schema), 외래키는 ON DELETE RESTRICT.
+-- 기존 행은 바꾸지 않는다. 삭제 예외의 트리거는 지우려는 행이 어느 프로젝트의 것인지 부모 행(run, attempt,
+-- 예약)에서 읽고, 감사 행의 INSERT 트리거는 projects를 읽는다.
 
 -- ---------------------------------------------------------------------------
 -- projects.archived_at: 보관한 시각(NULL = 보관 안 함)
@@ -20,18 +21,38 @@ CREATE INDEX runs_project_created_idx ON runs (project_id, created_at DESC, id D
 -- ---------------------------------------------------------------------------
 -- 삭제는 저장 계층의 한 트랜잭션이 자식부터 순서대로 지운다(외래키는 계속 RESTRICT). 불변 행을 지키는 트리거는
 -- 그 트랜잭션이 SET LOCAL codeye.purge_project = '<project id>'를 둔 동안만 DELETE를 통과시킨다. UPDATE와
--- TRUNCATE는 여전히 거절한다. project_id 열이 있는 행은 그 값이 설정과 같아야 지워진다. project_id가 없는 행
--- (events, report_rejections, attempt_client_events, schedule_occurrences, node_commands, capacity_reservations)은
--- 트리거가 소속을 확인할 수 없으므로, 그 범위는 삭제 문의 WHERE(그 프로젝트의 run·attempt·예약)가 정한다.
+-- TRUNCATE는 여전히 거절한다. 지우려는 행의 프로젝트가 설정과 같아야 한다. project_id 열이 있는 행은 그 값으로,
+-- 없는 행은 부모로 정한다: events·report_rejections는 run, attempt_client_events·node_commands·
+-- capacity_reservations는 attempt의 run, schedule_occurrences는 예약. 자식이 부모보다 먼저 지워지므로 부모는 아직
+-- 있다. attempt가 없는 노드 명령(워커 시작·정지)은 어느 프로젝트의 것도 아니어서 지워지지 않는다.
 -- 설정은 트랜잭션 지역이므로 같은 연결의 다음 트랜잭션에서는 ''로 읽힌다(NULL이 아님). 그래서 text로 비교한다.
 
+-- codeye_attempt_project: attempt가 속한 프로젝트(text). 모르면 NULL이고 NULL은 어느 설정과도 같지 않다.
+CREATE FUNCTION codeye_attempt_project(attempt uuid) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT r.project_id::text FROM attempts a JOIN runs r ON r.id = a.run_id WHERE a.id = attempt
+$$;
+
+-- PL/pgSQL은 트리거 함수를 붙은 표마다 따로 컴파일하므로, 각 분기는 그 표에 있는 열만 읽는다.
 CREATE FUNCTION codeye_reject_mutation_unless_purge() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
     purge text := COALESCE(current_setting('codeye.purge_project', true), '');
+    owner text;
 BEGIN
-    IF TG_OP = 'DELETE' AND purge <> '' AND COALESCE(to_jsonb(OLD) ->> 'project_id', purge) = purge THEN
-        RETURN OLD;
+    IF TG_OP = 'DELETE' AND purge <> '' THEN
+        IF TG_TABLE_NAME IN ('events', 'report_rejections') THEN
+            SELECT project_id::text INTO owner FROM runs WHERE id = OLD.run_id;
+        ELSIF TG_TABLE_NAME = 'attempt_client_events' THEN
+            owner := codeye_attempt_project(OLD.attempt_id);
+        ELSIF TG_TABLE_NAME = 'schedule_occurrences' THEN
+            SELECT project_id::text INTO owner FROM schedules WHERE id = OLD.schedule_id;
+        ELSE
+            owner := OLD.project_id::text;
+        END IF;
+        IF owner = purge THEN
+            RETURN OLD;
+        END IF;
     END IF;
     RAISE EXCEPTION '% on % is not allowed: rows are immutable', TG_OP, TG_TABLE_NAME
         USING ERRCODE = 'CY001';
@@ -103,7 +124,7 @@ CREATE OR REPLACE FUNCTION codeye_node_commands_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        IF COALESCE(current_setting('codeye.purge_project', true), '') <> '' THEN
+        IF COALESCE(current_setting('codeye.purge_project', true), '') = codeye_attempt_project(OLD.attempt_id) THEN
             RETURN OLD;
         END IF;
         RAISE EXCEPTION '% on % is not allowed', TG_OP, TG_TABLE_NAME USING ERRCODE = 'CY001';
@@ -126,7 +147,8 @@ BEGIN
     IF TG_OP = 'DELETE' THEN
         -- Only a released reservation goes with its project: an active one
         -- still counts against the node's capacity.
-        IF COALESCE(current_setting('codeye.purge_project', true), '') <> '' AND OLD.released_at IS NOT NULL THEN
+        IF COALESCE(current_setting('codeye.purge_project', true), '') = codeye_attempt_project(OLD.attempt_id)
+           AND OLD.released_at IS NOT NULL THEN
             RETURN OLD;
         END IF;
         RAISE EXCEPTION '% on % is not allowed', TG_OP, TG_TABLE_NAME USING ERRCODE = 'CY001';
@@ -151,6 +173,23 @@ $$;
 -- (프로젝트 감사 기록 화면은 프로젝트가 없으므로 404다). 값은 여전히 uuid다.
 
 ALTER TABLE audit_events DROP CONSTRAINT audit_events_project_id_fkey;
+
+-- 외래키 대신: 새 감사 행의 project_id는 있는 프로젝트를 가리켜야 한다. 예외는 삭제 기록(project.deleted)뿐이다.
+-- 복원(pg_restore)은 트리거를 데이터 다음에 만들므로 지운 프로젝트의 옛 행도 그대로 복원된다.
+CREATE FUNCTION codeye_audit_project_exists() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.project_id IS NOT NULL AND NEW.action <> 'project.deleted'
+       AND NOT EXISTS (SELECT 1 FROM projects WHERE id = NEW.project_id) THEN
+        RAISE EXCEPTION 'audit row names a project that does not exist' USING ERRCODE = '23503';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER audit_events_project_exists
+    BEFORE INSERT ON audit_events
+    FOR EACH ROW EXECUTE FUNCTION codeye_audit_project_exists();
 
 -- ---------------------------------------------------------------------------
 -- 감사 action(0014 목록에 더한다)

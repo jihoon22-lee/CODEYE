@@ -1,3 +1,4 @@
+import { BaselinePicker } from './RunHistory';
 import { ReportPanel } from './ReportPanel';
 import { useEffect, useState } from 'react';
 import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
@@ -23,9 +24,12 @@ export function ErrorNote({ error }: { error: ErrorText }) {
 type Props = {
   api: Api; userId: string; project: Project; idempotency: Idempotency; openRunId?: string | null; onRunChange?: () => void; setup?: Setup | null;
   claimReportLanding?: (runId: string) => boolean; onOpenRun?: (runId: string) => void; baseline?: string | null;
+  // onBaseline: the run's address may name a comparison base (a run route); offered once the run
+  // has finished with a report.
+  onBaseline?: (baseline: string | null) => void;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -87,7 +91,9 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
         </button>}
       </div>
     </div>
-    {!canRun && <p id="run-not-allowed" className="small">{archived ? t.projectManage.archivedNoRun : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
+    {!canRun && <p id="run-not-allowed" className="small">{archived
+      ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`
+      : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
     <details className="disclosure">
       <summary>{t.runs.settings}</summary>
       <ul className="plain small"><li>{t.runs.profile}</li><li>{t.runs.policy}</li></ul>
@@ -102,7 +108,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
     {error && <><ErrorNote error={error} />{retrying && <p className="small">{t.runs.retryNote}</p>}</>}
     {accepted && <p role="status">{t.runs.accepted(shorten(accepted.id, 12))}</p>}
     {retried && <p role="status">{'attempt_id' in retried ? t.runs.recovered(retried.retry) : t.runs.retried(retried.retry)}</p>}
-    {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={project.can_run} canStart={canRun} baseline={baseline}
+    {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={project.can_run} canStart={canRun} baseline={baseline} onBaseline={onBaseline}
       claimReportLanding={runId === null ? claimReportLanding : undefined}
       placeholder={accepted?.id === activeId ? accepted : retried?.id === activeId ? retried : null} onRunChange={onRunChange}
       onRetried={ack => { setRetried(ack); setAccepted(null); setRunId(ack.id); setGeneration(n => n + 1); onOpenRun?.(ack.id); onRunChange?.(); }} />}
@@ -112,16 +118,28 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
 // canRun: the role may act on runs (cancel, recover); canStart: it may also start one (not archived).
 type StatusProps = {
   api: Api; runId: string; project: Project; setup: Setup | null; canRun: boolean; canStart: boolean; baseline: string | null; placeholder: RunAck | null;
+  onBaseline?: (baseline: string | null) => void;
   onRunChange?: () => void; onRetried: (ack: RetryAck) => void; claimReportLanding?: (runId: string) => boolean;
 };
 
 // Finished runs that a retry can improve: a failure, a partial result, a cancellation.
 const RETRYABLE = new Set(['failed', 'partial', 'cancelled']);
 
-function RunStatus({ api, runId, project, setup, canRun, canStart, baseline, placeholder, onRunChange, onRetried, claimReportLanding }: StatusProps) {
+// A run of another project (an edited address) is not shown as this project's: once the
+// server's answer names another project, the reading part unmounts (its polling stops) and only
+// the notice stays. Nothing of that run reaches the page title.
+function RunStatus(props: StatusProps) {
+  const [foreign, setForeign] = useState<string | null>(null);
+  if (foreign === props.runId) return <p role="alert" className="notice">{t.projectManage.runNotInProject}</p>;
+  return <RunStatusBody {...props} onForeign={() => setForeign(props.runId)} />;
+}
+
+function RunStatusBody({ api, runId, project, setup, canRun, canStart, baseline, onBaseline, placeholder, onRunChange, onRetried, claimReportLanding, onForeign }: StatusProps & { onForeign: () => void }) {
   const { run, error, stopped, hidden, confirmedAt, mode, applyAck, refresh } = useRunPolling(api, runId);
+  const foreign = run !== null && run.project_id !== project.id;
+  useEffect(() => { if (foreign) onForeign(); }, [foreign]); // eslint-disable-line react-hooks/exhaustive-deps
   const runVersion = run?.version;
-  useEffect(() => { if (runVersion !== undefined) onRunChange?.(); }, [runVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (runVersion !== undefined && !foreign) onRunChange?.(); }, [runVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = run?.status ?? placeholder?.status ?? null;
   const version = run?.version ?? placeholder?.version ?? null;
   const terminal = status !== null && isTerminalRun(status);
@@ -129,12 +147,11 @@ function RunStatus({ api, runId, project, setup, canRun, canStart, baseline, pla
   const percent = run?.progress.estimated_percent ?? null;
   const name = project.name;
   useEffect(() => {
-    if (status === null) return;
+    if (status === null || foreign) return;
     const label = runStatusLabel(status) + (!terminal && percent !== null ? ` ${Math.floor(percent)}%` : '');
     document.title = t.pageTitle(name === '' ? label : `${label} · ${name}`);
-  }, [status, terminal, percent, name]);
-  // A run of another project (an edited address) is not shown as this project's.
-  if (run && run.project_id !== project.id) return <p role="alert" className="notice">{t.projectManage.runNotInProject}</p>;
+  }, [status, terminal, percent, name, foreign]);
+  if (foreign) return <p role="alert" className="notice">{t.projectManage.runNotInProject}</p>;
   return <div className="run" aria-labelledby="run-current">
     <h3 id="run-current" data-screen-heading={`run:${project.id}:${runId}`}>{t.runs.current}</h3>
     <div className="run-status">
@@ -167,6 +184,7 @@ function RunStatus({ api, runId, project, setup, canRun, canStart, baseline, pla
     </div>
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
+    {terminal && run?.reportRevision && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
     {terminal && run?.reportRevision && <ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
       extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} />}

@@ -49,7 +49,8 @@ function RenameForm({ api, project, onChanged, onForbidden }: Common & { onChang
   const [done, setDone] = useState(false);
   const { busy, error, setError, run } = useAction();
   const trimmed = name.trim();
-  const tooLong = new TextEncoder().encode(trimmed).length > 200;
+  // As at registration: up to 200 characters (code points), however many bytes they take.
+  const tooLong = [...trimmed].length > 200;
   async function submit(e: FormEvent) {
     e.preventDefault();
     setDone(false);
@@ -67,7 +68,7 @@ function RenameForm({ api, project, onChanged, onForbidden }: Common & { onChang
   return <form onSubmit={submit} aria-labelledby="rename-title" noValidate>
     <h3 id="rename-title">{t.renameTitle}</h3>
     <label className="field">{t.renameLabel}
-      <input value={name} onChange={e => { setName(e.target.value); setDone(false); }} maxLength={200} required aria-invalid={trimmed === '' || tooLong ? true : undefined} />
+      <input value={name} onChange={e => { setName(e.target.value); setDone(false); }} required aria-invalid={trimmed === '' || tooLong ? true : undefined} />
     </label>
     <div className="actions">
       <button type="submit" disabled={busy || trimmed === project.name} aria-busy={busy}>{busy ? t.renameSaving : t.renameSave}</button>

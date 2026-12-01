@@ -12,7 +12,7 @@ import { ErrorNote, RunPanel } from './RunPanel';
 import { SchedulePanel } from './SchedulePanel';
 import { MembersPanel } from './MembersPanel';
 import { ProjectAudit } from './ProjectAudit';
-import { BaselinePicker, RunHistory } from './RunHistory';
+import { RunHistory } from './RunHistory';
 import { ProjectSettings } from './ProjectSettings';
 import type { ProjectTab, Route, Router } from './router';
 
@@ -58,10 +58,15 @@ export function hasActiveRun(p: Project): boolean {
   return status !== undefined && !isTerminalRun(status) || (p.activity?.other_active_runs ?? 0) > 0;
 }
 
-// Replace first-page entries with fresh values, keep entries loaded by "more" that the first page does not cover.
-export function mergeFirstPage(prev: Project[], first: Project[]): Project[] {
+// Replace first-page entries with fresh values. The fresh first page covers the list up to its
+// last entry, so an earlier entry it no longer holds is gone (deleted, archived or renamed past
+// the filter elsewhere) and leaves; entries loaded by "more" beyond that point stay. A first page
+// without a next cursor is the whole list.
+export function mergeFirstPage(prev: Project[], first: Project[], complete = false): Project[] {
+  if (complete) return first;
   const ids = new Set(first.map(p => p.id));
-  return [...first, ...prev.filter(p => !ids.has(p.id))];
+  const covered = Math.max(-1, ...first.map(p => prev.findIndex(x => x.id === p.id)));
+  return [...first, ...prev.filter((p, i) => !ids.has(p.id) && i > covered)];
 }
 
 // The project the address names: from the list when it is there, else read by its ID (a later
@@ -123,7 +128,7 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
     const p = createPoller<ProjectPage>({
       fetch: signal => api.listProjects(null, signal, filter),
       onData: page => {
-        commit(mergeFirstPage(latest.current, page.items));
+        commit(mergeFirstPage(latest.current, page.items, page.next_cursor === null));
         if (!firstCursor.current) { firstCursor.current = true; setCursor(page.next_cursor); }
         setLoading(false);
         setError(null);
@@ -154,26 +159,31 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
     }
   }
 
-  // The opened project when the list does not hold it.
+  // The opened project is read again whenever it is opened, so a project changed or deleted
+  // elsewhere (another tab, another member) does not open from a stale list entry. A fresh copy
+  // replaces the list entry; a 404 removes it.
   const listed = projects.find(p => p.id === selectedId) ?? null;
   const [opened, setOpened] = useState<Opened | null>(null);
   const [openReads, setOpenReads] = useState(0);
-  const needRead = selectedId !== null && listed === null && !loading;
   useEffect(() => {
-    if (!needRead || selectedId === null) return;
+    if (selectedId === null) return;
     const controller = new AbortController();
-    setOpened(o => (o?.id === selectedId ? o : { id: selectedId, project: null, missing: false, error: null }));
+    setOpened(o => (o?.id === selectedId ? { ...o, error: null } : { id: selectedId, project: null, missing: false, error: null }));
     api.getProject(selectedId, controller.signal).then(
-      project => setOpened({ id: selectedId, project, missing: false, error: null }),
+      project => {
+        setOpened({ id: selectedId, project, missing: false, error: null });
+        if (latest.current.some(p => p.id === project.id)) commit(latest.current.map(p => (p.id === project.id ? project : p)));
+      },
       e => {
         if (controller.signal.aborted) return;
         const missing = e instanceof ApiError && e.kind === 'http' && e.status === 404;
+        if (missing) commit(latest.current.filter(p => p.id !== selectedId));
         setOpened({ id: selectedId, project: null, missing, error: missing ? null : describeError(e) });
       },
     );
     return () => controller.abort();
-  }, [api, needRead, selectedId, openReads]);
-  const selected = listed ?? (opened?.id === selectedId ? opened.project : null);
+  }, [api, selectedId, openReads, commit]);
+  const selected = (opened?.id === selectedId && opened.missing) ? null : listed ?? (opened?.id === selectedId ? opened.project : null);
   // A changed project (rename, archive) replaces its list entry and the opened copy. One that no
   // longer matches the list's filter (archived from the default list, renamed past the name filter)
   // leaves the list, as the server's next page would leave it out; its screen stays open.
@@ -237,6 +247,7 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
     <h2 id="create-title" className="visually-hidden">{p.createTitle}</h2>
     {(roots.error || providers.error) && <p role="alert" className="error">{p.lookupFailed} {(roots.error ?? providers.error)!.message}</p>}
     <QuickStart api={api} userId={userId} idempotency={idempotency} setup={setup} providers={providers.items}
+      projectHref={(id, manage) => router.href({ view: 'project', projectId: id, tab: manage ? 'manage' : 'run' })}
       onStarted={(project, run) => {
         commit([project, ...latest.current.filter(x => x.id !== project.id)]);
         navigate({ view: 'run', projectId: project.id, runId: run, baseline: null });
@@ -245,7 +256,9 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
       }} />
     <details><summary>{p.otherForm}</summary><ProjectForm api={api} providers={providers.items} onCreated={created} /></details>
   </section>;
-  const missing = selectedId !== null && selected === null && opened?.id === selectedId && (opened.missing || opened.error !== null);
+  const missing = selectedId !== null && selected === null && opened?.id === selectedId && opened.missing;
+  const unreadable = selectedId !== null && selected === null && opened?.id === selectedId && opened.error !== null ? opened.error : null;
+  const screenHeading = route.runId ? `run:${selectedId}:${route.runId}` : `project:${selectedId}`;
   return <>
     <section className="page-head" aria-labelledby="projects-title">
       <h1 id="projects-title">{p.title}</h1>
@@ -263,8 +276,13 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
           source={describeSource(selected, roots.items, providers.items)} setup={setup} route={route} router={router} navigate={navigate}
           onChanged={changed} onDeleted={removed} claimReportLanding={claimReportLanding} />
           : missing ? <section className="panel" aria-labelledby="detail-title">
-            <h2 id="detail-title" data-screen-heading={route.runId ? `run:${selectedId}:${route.runId}` : `project:${selectedId}`}>{l.notFound}</h2>
-            {opened?.error && <><ErrorNote error={opened.error} /><button type="button" onClick={() => setOpenReads(n => n + 1)}>{p.reload}</button></>}
+            <h2 id="detail-title" data-screen-heading={screenHeading}>{l.notFound}</h2>
+            <p><a href={router.href({ view: 'projects' })}>{l.backToList}</a></p>
+          </section>
+          : unreadable ? <section className="panel" aria-labelledby="detail-title">
+            <h2 id="detail-title" data-screen-heading={screenHeading}>{l.loadFailedTitle}</h2>
+            <ErrorNote error={unreadable} />
+            <div className="actions"><button type="button" onClick={() => setOpenReads(n => n + 1)}>{p.reload}</button></div>
             <p><a href={router.href({ view: 'projects' })}>{l.backToList}</a></p>
           </section>
           : <section className="panel" role="status"><p>{p.loading}</p></section>}
@@ -324,11 +342,10 @@ function ProjectDetail({ api, userId, project, idempotency, source, onRunChange,
       {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => go(x)}>{t.accounts.tabs[x]}</button>)}
     </nav>
     {tab === 'run' && <>
-      {route.runId && <BaselinePicker api={api} projectId={project.id} runId={route.runId} baseline={route.baseline}
-        onChange={baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true })} />}
       <RunPanel api={api} userId={userId} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
-        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} />
-      <SchedulePanel api={api} projectId={project.id} />
+        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
+        onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true }) : undefined} />
+      <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />
     </>}
     {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}
     {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}

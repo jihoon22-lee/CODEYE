@@ -70,6 +70,8 @@ export function App({ api, controller, idempotency, router: given }: Props) {
     return () => watch.disconnect();
   }, [screen, route.view]);
   useEffect(() => { void controller.start(); }, [controller]);
+  // A launch link pasted into this open tab arrives as an address change, not a page load.
+  useEffect(() => router.subscribe(() => controller.takeLaunch()), [router, controller]);
   const navigate = useCallback((next: Route, options?: { replace?: boolean }) => {
     dismissReportLanding();
     setPasswordSet(false);

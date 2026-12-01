@@ -200,6 +200,11 @@ func (s *Store) CreateSchedule(ctx context.Context, actor, project, key string, 
 		if err != pgx.ErrNoRows {
 			return Schedule{}, err
 		}
+		// An archived project takes no new schedule (a repeated request still
+		// answers the schedule it made before archiving).
+		if err := requireUnarchived(ctx, tx, project); err != nil {
+			return Schedule{}, err
+		}
 		var live int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM schedules WHERE project_id=$1 AND deleted_at IS NULL", project).Scan(&live); err != nil {
 			return Schedule{}, err
@@ -365,6 +370,13 @@ func (s *Store) UpdateSchedule(ctx context.Context, actor, project, id string, e
 		}
 		if err := n.validate(now); err != nil {
 			return Schedule{}, err
+		}
+		// An archived project switches no schedule on; switching one off and
+		// other edits stay possible.
+		if n.Enabled && !before.Enabled {
+			if err := requireUnarchived(ctx, tx, project); err != nil {
+				return Schedule{}, err
+			}
 		}
 		restart := n.Cron != before.Cron || n.Timezone != before.Timezone || (n.Enabled && !before.Enabled)
 		if !n.Enabled && before.Enabled {

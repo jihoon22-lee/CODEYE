@@ -69,7 +69,7 @@ func (s *Server) createRun(q *request) {
 	}
 	if err != nil {
 		if errors.Is(err, postgres.ErrProjectArchived) {
-			s.lifecycleError(q, err)
+			s.storeError(q, err)
 		} else if errors.Is(err, domain.ErrConflict) {
 			writeError(q.w, q.r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used with a different body", false)
 		} else {
@@ -224,7 +224,7 @@ func (s *Server) retryRun(q *request) {
 	run, how, err := s.store.RetryRun(ctx, q.session.UserID, q.params[0])
 	if err != nil {
 		if errors.Is(err, postgres.ErrProjectArchived) {
-			s.lifecycleError(q, err)
+			s.storeError(q, err)
 		} else if errors.Is(err, domain.ErrConflict) {
 			writeError(q.w, q.r, http.StatusConflict, "RUN_NOT_FINISHED", "only a finished run can run again (failed, cancelled, partial or completed)", false)
 		} else {

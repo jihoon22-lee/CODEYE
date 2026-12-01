@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
@@ -17,20 +18,13 @@ import (
 // deleteTimeout bounds a project deletion: it removes every row of the
 // project in one transaction, which takes longer than an ordinary request
 // for a project with many runs (still inside the server's write timeout).
-const deleteTimeout = 25 * time.Second
-
-// lifecycleError writes the reasons the lifecycle routes and run requests
-// state on their own, and the usual mapping otherwise.
-func (s *Server) lifecycleError(q *request, err error) {
-	switch {
-	case errors.Is(err, postgres.ErrProjectArchived):
-		writeError(q.w, q.r, http.StatusConflict, "PROJECT_ARCHIVED", "the project is archived and takes no new run; unarchive it first", false)
-	case errors.Is(err, postgres.ErrProjectBusy):
-		writeError(q.w, q.r, http.StatusConflict, "PROJECT_HAS_ACTIVE_RUNS", "the project has a run that has not finished; cancel it or wait until it ends", false)
-	default:
-		s.storeError(q, err)
-	}
-}
+// fileCleanupTimeout bounds the removal of the freed artifact files after
+// the commit. That runs on a context of its own: the rows are already gone,
+// so a closed tab or a slow transaction must not stop it half way.
+const (
+	deleteTimeout      = 25 * time.Second
+	fileCleanupTimeout = 2 * time.Minute
+)
 
 // renameProject is PATCH /projects/{id}: {"name": "..."} (owner or manager).
 func (s *Server) renameProject(q *request) {
@@ -49,7 +43,7 @@ func (s *Server) renameProject(q *request) {
 	defer cancel()
 	if err := s.store.RenameProject(ctx, q.session.UserID, q.params[0], *in.Name); err != nil {
 		if errors.Is(err, domain.ErrInvalid) {
-			writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "name must not be blank, at most 200 bytes, without control characters", false)
+			writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "name must not be blank, at most 200 characters, without control characters", false)
 			return
 		}
 		s.storeError(q, err)
@@ -101,37 +95,49 @@ func (s *Server) deleteProject(q *request) {
 	defer cancel()
 	d, err := s.store.DeleteProject(ctx, q.session.UserID, q.params[0])
 	if err != nil {
-		s.lifecycleError(q, err)
+		s.storeError(q, err)
 		return
 	}
 	out := deletionView{ID: q.params[0], Name: d.Name, Runs: d.Runs}
-	for _, b := range d.FreedBlobs {
-		// Empty contents free nothing and are shared by many runs; a content
-		// uploaded again since the commit stays.
-		if s.artifacts == nil || b.Size == 0 {
+	out.ArtifactFilesRemoved, out.ArtifactFilesLeft = s.removeFreedFiles(out.ID, d.FreedBlobs)
+	s.removeWebhookConfig(out.ID)
+	writeJSON(q.w, http.StatusOK, out)
+}
+
+// removeFreedFiles removes the stored contents a deleted project no longer
+// shares with anything, after the commit, on a context detached from the
+// request with its own deadline. Each content is checked again first (one
+// uploaded again since the commit stays). A file that cannot be removed has
+// no row pointing at it any more, so its SHA-256 goes to the service log:
+// that line is how an administrator finds it under the artifact directory.
+func (s *Server) removeFreedFiles(project string, blobs []postgres.Blob) (removed, left int) {
+	if s.artifacts == nil {
+		return 0, 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), fileCleanupTimeout)
+	defer cancel()
+	for _, b := range blobs {
+		// Empty contents free nothing and are shared by many runs.
+		if b.Size == 0 {
 			continue
 		}
 		present, err := s.store.ContentPresent(ctx, b.SHA256)
-		if err != nil {
-			out.ArtifactFilesLeft++
+		if err == nil && present {
 			continue
 		}
-		if present {
-			continue
+		if err == nil {
+			err = s.artifacts.Remove(b.SHA256)
 		}
-		switch err := s.artifacts.Remove(b.SHA256); {
+		switch {
 		case err == nil:
-			out.ArtifactFilesRemoved++
+			removed++
 		case errors.Is(err, os.ErrNotExist):
 		default:
-			out.ArtifactFilesLeft++
+			left++
+			s.log.Warn("project deleted; an artifact file was not removed", "project_id", project, "sha256", b.SHA256, "file", artifactstore.Key(b.SHA256))
 		}
 	}
-	if out.ArtifactFilesLeft > 0 {
-		s.log.Warn("project deleted; some artifact files were not removed", "project_id", out.ID, "files_left", out.ArtifactFilesLeft)
-	}
-	s.removeWebhookConfig(out.ID)
-	writeJSON(q.w, http.StatusOK, out)
+	return removed, left
 }
 
 // removeWebhookConfig deletes the deleted project's webhook configuration

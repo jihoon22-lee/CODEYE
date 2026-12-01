@@ -1,12 +1,14 @@
 package postgres
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 )
@@ -50,10 +52,15 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 			t.Fatalf("archive by %s: %v, want %v", who, err, want)
 		}
 	}
-	for _, bad := range []string{"", "   ", "a\x00b", "tab\tname", strings.Repeat("가", 67)} {
+	for _, bad := range []string{"", "   ", "a\x00b", "tab\tname", strings.Repeat("가", 201)} {
 		if err := e.s.RenameProject(e.ctx, manager, p, bad); !errors.Is(err, domain.ErrInvalid) {
 			t.Fatalf("name %q: %v", bad, err)
 		}
+	}
+	// The registration rule: up to 200 characters, however many bytes.
+	long := strings.Repeat("가", 200)
+	if err := e.s.RenameProject(e.ctx, manager, p, long); err != nil {
+		t.Fatalf("200-character name: %v", err)
 	}
 	if err := e.s.RenameProject(e.ctx, manager, p, "  결제 서비스  "); err != nil {
 		t.Fatal(err)
@@ -65,7 +72,7 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 	if err != nil || got.Name != "결제 서비스" || got.ArchivedAt != nil {
 		t.Fatalf("renamed %+v %v", got, err)
 	}
-	if n := e.auditCount(AuditProjectRenamed, p); n != 1 {
+	if n := e.auditCount(AuditProjectRenamed, p); n != 2 {
 		t.Fatalf("rename audit rows %d (the same name again records nothing)", n)
 	}
 	other := e.secondProject("100%_done")
@@ -126,6 +133,19 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 	// A run already accepted can still be cancelled; archiving cancels nothing.
 	if _, err := e.s.Cancel(e.ctx, e.user, before.ID); err != nil {
 		t.Fatalf("cancel after archiving: %v", err)
+	}
+	// Schedules: none created and none switched on while archived; switching
+	// one off still works (archived is read-only for new work).
+	if _, err := e.s.CreateSchedule(e.ctx, e.user, p, "archived-new", ScheduleInput{Cron: "0 9 * * *", Timezone: "UTC", Run: json.RawMessage(scheduleRun)}); !errors.Is(err, ErrProjectArchived) {
+		t.Fatalf("schedule created in an archived project: %v", err)
+	}
+	off, on := false, true
+	paused, err := e.s.UpdateSchedule(e.ctx, e.user, p, sc.ID, sc.Version, SchedulePatch{Enabled: &off})
+	if err != nil {
+		t.Fatalf("switch a schedule off while archived: %v", err)
+	}
+	if _, err := e.s.UpdateSchedule(e.ctx, e.user, p, sc.ID, paused.Version, SchedulePatch{Enabled: &on}); !errors.Is(err, ErrProjectArchived) {
+		t.Fatalf("schedule switched on in an archived project: %v", err)
 	}
 
 	if changed, err = e.s.SetProjectArchived(e.ctx, e.user, p, false); err != nil || !changed {
@@ -291,6 +311,39 @@ func TestDeleteProjectRemovesEverything(t *testing.T) {
 	if _, err := e.s.pool.Exec(e.ctx, "DELETE FROM audit_events"); err == nil {
 		t.Fatal("audit rows deleted")
 	}
+	// A purge names one project: rows owned by another project through their
+	// run, attempt or schedule stay protected even inside a purge.
+	for table, q := range map[string]string{
+		"events":                "DELETE FROM events WHERE run_id IN (SELECT id FROM runs WHERE project_id=$1)",
+		"attempt_client_events": "DELETE FROM attempt_client_events WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.project_id=$1)",
+		"node_commands":         "DELETE FROM node_commands WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.project_id=$1)",
+	} {
+		var deleted int64
+		var refused error
+		_, _ = transaction(e.ctx, e.s, func(tx pgx.Tx) (bool, error) {
+			if _, err := tx.Exec(e.ctx, "SELECT set_config('codeye.purge_project',$1,true)", p); err != nil {
+				return false, err
+			}
+			tag, err := tx.Exec(e.ctx, q, other.ID)
+			deleted, refused = tag.RowsAffected(), err
+			return false, errors.New("roll back") // never keep what this probe deleted
+		})
+		if refused == nil && deleted > 0 {
+			t.Fatalf("%d %s rows of another project deleted under a purge of %s", deleted, table, p)
+		}
+		if table == "events" && refused == nil {
+			t.Fatalf("fixture: the other project has no %s", table)
+		}
+	}
+	// Audit rows name an existing project, except the deletion record.
+	for action, wantErr := range map[string]bool{AuditProjectRenamed: true, AuditProjectDeleted: false} {
+		_, err := transaction(e.ctx, e.s, func(tx pgx.Tx) (bool, error) {
+			return true, writeAudit(e.ctx, tx, userAudit(e.ctx, e.user, action).target("project", p).in(p))
+		})
+		if (err != nil) != wantErr {
+			t.Fatalf("audit %s for a deleted project: %v", action, err)
+		}
+	}
 }
 
 // TC-362: the run list is newest first, paged, readable by every member and
@@ -341,6 +394,142 @@ func TestListProjectRuns(t *testing.T) {
 	for _, bad := range []string{"!", "e30", strings.Repeat("a", 300)} {
 		if _, err := e.s.ListProjectRuns(e.ctx, viewer, p, bad, 2); !errors.Is(err, domain.ErrInvalid) {
 			t.Fatalf("cursor %q: %v", bad, err)
+		}
+	}
+}
+
+// TC-361: a project with more rows than one delete batch is still removed
+// completely (every table goes in bounded batches inside the transaction);
+// one that cannot finish within the caller's deadline is ErrProjectTooLarge,
+// not a retryable failure, and nothing is deleted.
+func TestDeleteProjectInBatches(t *testing.T) {
+	e := newStageEnv(t)
+	p := e.project.ID
+	for i := 0; i < 5; i++ {
+		e.endRun(e.enqueue("batch-"+string(rune('a'+i)), deepReview).ID)
+	}
+	events := e.count("SELECT count(*) FROM events e JOIN runs r ON r.id=e.run_id WHERE r.project_id=$1", p)
+	defer func(n int) { deleteBatchSize = n }(deleteBatchSize)
+	deleteBatchSize = 2
+	if events <= deleteBatchSize*2 {
+		t.Fatalf("fixture: %d events do not cross the batch size", events)
+	}
+
+	// Too slow for its deadline: refused as too large, rolled back.
+	defer func() { afterDeleteBatch = nil }()
+	afterDeleteBatch = func() { time.Sleep(20 * time.Millisecond) }
+	ctx, cancel := context.WithTimeout(e.ctx, 150*time.Millisecond)
+	_, err := e.s.DeleteProject(ctx, e.user, p)
+	cancel()
+	if !errors.Is(err, ErrProjectTooLarge) {
+		t.Fatalf("slow delete: %v, want ErrProjectTooLarge", err)
+	}
+	if n := e.count("SELECT count(*) FROM runs WHERE project_id=$1", p); n != 5 {
+		t.Fatalf("a refused delete left %d of 5 runs", n)
+	}
+
+	afterDeleteBatch = nil
+	d, err := e.s.DeleteProject(e.ctx, e.user, p)
+	if err != nil || d.Runs != 5 {
+		t.Fatalf("batched delete %+v %v", d, err)
+	}
+	for _, q := range []string{"SELECT count(*) FROM runs WHERE project_id=$1", "SELECT count(*) FROM projects WHERE id=$1",
+		"SELECT count(*) FROM events WHERE run_id NOT IN (SELECT id FROM runs) AND $1::text <> ''"} {
+		if n := e.count(q, p); n != 0 {
+			t.Fatalf("%s: %d left", q, n)
+		}
+	}
+}
+
+// TC-362: a run retried on its own snapshot reports the times of the attempt
+// that produced its result: started_at is that attempt's lease, so the
+// duration leaves out earlier attempts and the time spent queued between.
+func TestRunHistoryTimesComeFromTheLastAttempt(t *testing.T) {
+	e := newNodeEnv(t)
+	a := e.enroll("a", e.root.ID)
+	r, o := e.expiredOnNode(a, "r1")
+	if _, err := e.s.ConfirmCleanupNode(e.ctx, a.id, o); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(a)
+	if next, how, err := e.s.RetryRun(e.ctx, e.user, r.ID); err != nil || how != RetrySameRun || next.ID != r.ID {
+		t.Fatalf("%v %v %v", next, how, err)
+	}
+	o2 := owner(a, e.claimOK(a, a.workers[0], "pinned"))
+	if _, err := e.s.CompleteAttempt(e.ctx, a.id, o2, Completion{Outcome: "failed", Cleanup: "confirmed"}); err != nil {
+		t.Fatal(err)
+	}
+	var first, last time.Time
+	if err := e.s.pool.QueryRow(e.ctx, "SELECT min(created_at),max(created_at) FROM events WHERE run_id=$1 AND type='attempt.leased'", r.ID).Scan(&first, &last); err != nil || !last.After(first) {
+		t.Fatalf("fixture: leases %v %v %v", first, last, err)
+	}
+	page, err := e.s.ListProjectRuns(e.ctx, e.user, e.project.ID, "", 5)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	if got := page.Items[0].StartedAt; got == nil || !got.Equal(last) {
+		t.Fatalf("started_at %v, want the last lease %v (first %v)", got, last, first)
+	}
+}
+
+// TC-360: in an archived project a recovery confirmation stands (the attempt
+// and its reservation are released and the run fails) but the work is not
+// queued again: RequeueError is ErrProjectArchived.
+func TestArchivedProjectConfirmsRecoveryWithoutRequeue(t *testing.T) {
+	e := newNodeEnv(t)
+	a := e.enroll("a", e.root.ID)
+	r, _ := e.expiredOnNode(a, "r1")
+	if _, err := e.s.SetProjectArchived(e.ctx, e.user, e.project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(a)
+	rec, err := e.s.ConfirmRecovery(e.ctx, UserPrincipal(e.user), r.ID)
+	if err != nil || rec.Confirmed.Status != domain.RunFailed || rec.Requeued != nil || !errors.Is(rec.RequeueError, ErrProjectArchived) {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if n := e.count("SELECT count(*) FROM runs WHERE project_id=$1", e.project.ID); n != 1 {
+		t.Fatalf("runs %d after a refused requeue", n)
+	}
+}
+
+// TC-361: a deletion and a run request racing on the same project: the
+// project row lock orders them. Either the run is accepted first (the
+// deletion is then refused as busy and nothing is removed) or the deletion
+// wins (the request finds no project and nothing is left half deleted).
+func TestDeleteRacingEnqueue(t *testing.T) {
+	for i := 0; i < 6; i++ {
+		e := newStageEnv(t)
+		p := e.project.ID
+		start := make(chan struct{})
+		var delErr, enqErr error
+		done := make(chan struct{}, 2)
+		go func() {
+			<-start
+			_, delErr = e.s.DeleteProject(e.ctx, e.user, p)
+			done <- struct{}{}
+		}()
+		go func() {
+			<-start
+			_, enqErr = e.s.Enqueue(e.ctx, e.user, p, "race", json.RawMessage(deepReview))
+			done <- struct{}{}
+		}()
+		close(start)
+		<-done
+		<-done
+		projects := e.count("SELECT count(*) FROM projects WHERE id=$1", p)
+		runs := e.count("SELECT count(*) FROM runs WHERE project_id=$1", p)
+		switch {
+		case enqErr == nil:
+			if !errors.Is(delErr, ErrProjectBusy) || projects != 1 || runs != 1 {
+				t.Fatalf("run first: delete %v, %d projects, %d runs", delErr, projects, runs)
+			}
+		case delErr == nil:
+			if !errors.Is(enqErr, domain.ErrNotFound) || projects != 0 || runs != 0 ||
+				e.count("SELECT count(*) FROM project_revisions WHERE project_id=$1", p) != 0 {
+				t.Fatalf("delete first: enqueue %v, %d projects, %d runs", enqErr, projects, runs)
+			}
+		default:
+			t.Fatalf("both failed: delete %v, enqueue %v", delErr, enqErr)
 		}
 	}
 }

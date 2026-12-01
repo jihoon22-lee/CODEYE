@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -92,6 +93,7 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	e.do("POST", "/api/v1/projects/"+p+"/runs", body, opts{cookie: owner.cookie, csrf: owner.csrf, idem: domain.NewID()}).want(t, 409, "PROJECT_ARCHIVED")
 	e.do("POST", "/api/v1/runs/"+a.runID+"/retry", nil, owner.o()).want(t, 409, "PROJECT_ARCHIVED")
+	e.do("POST", "/api/v1/projects/"+p+"/schedules", scheduleBody(), opts{cookie: owner.cookie, csrf: owner.csrf, idem: domain.NewID()}).want(t, 409, "PROJECT_ARCHIVED")
 	e.do("GET", "/api/v1/runs/"+a.runID+"/report?format=json", nil, manager.o()).want(t, 200, "")
 	e.do("PUT", "/api/v1/projects/"+p+"/archived", map[string]bool{"archived": false}, manager.o()).want(t, 200, "")
 	if listed("") != 1 {
@@ -144,6 +146,43 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("audit %v lacks %s", actions, x)
+		}
+	}
+}
+
+// TC-363: artifact files that cannot be removed after the rows are gone are
+// counted in the answer and each one's SHA-256 is written to the service log,
+// so an administrator can find and remove it; the cleanup does not depend on
+// the request (it runs on its own context and deadline).
+func TestDeletionLogsArtifactFilesLeftBehind(t *testing.T) {
+	e := newEnv(t)
+	a := e.driveAttempt("succeeded")
+	e.publishRun(a)
+	owner, p := a.f.user, a.f.projectID
+	files := artifactFiles(t, e.artifacts)
+	delete(files, domain.Digest(nil))
+	if len(files) == 0 {
+		t.Fatal("fixture: no artifact file stored")
+	}
+	// Directories the service may not write: no file under them can go.
+	dirs := map[string]bool{}
+	for sha := range files {
+		dirs[filepath.Join(e.artifacts, "sha256", sha[:2])] = true
+	}
+	for dir := range dirs {
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	}
+	d := e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 200, "")
+	if d.body["artifact_files_left"] != float64(len(files)) || d.body["artifact_files_removed"] != float64(0) {
+		t.Fatalf("deletion %s, want %d files left", d.raw, len(files))
+	}
+	logs := e.logs.String()
+	for sha := range files {
+		if !strings.Contains(logs, sha) {
+			t.Fatalf("file %s left behind without a log line", sha)
 		}
 	}
 }

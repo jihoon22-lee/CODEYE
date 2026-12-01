@@ -147,6 +147,18 @@ export function createSessionController(api: Api, env?: Env) {
       started ??= begin(takeLaunchToken(env ?? window));
       return started;
     },
+    // A launch link that arrives while the app is open (pasted into this tab): the address
+    // changed without a page load. Same flow as start(): the token leaves the address bar and
+    // this history entry before the exchange, then the session is the link's. Any other
+    // address change does nothing.
+    takeLaunch(): void {
+      const hash = (env ?? window).location.hash;
+      if (!new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : '').has('launch')) return;
+      const token = takeLaunchToken(env ?? window);
+      if (token === null) return;
+      set({ status: 'checking' });
+      started = begin(token);
+    },
     // Used by the "reconnect" button after the server was unreachable.
     retry(): Promise<void> {
       set({ status: 'checking' });

@@ -7,13 +7,16 @@ import { CHOICE_AVAILABILITY, choiceLocked, choicesFor, parseTarget, quickBody, 
 import { ErrorNote } from './RunPanel';
 import { pullRequestRunBody } from './pullRequest';
 
-type Props = { api: Api; userId: string; idempotency: Idempotency; setup: Setup | null; providers: Provider[]; onStarted: (project: Project, runId: string) => void };
+// projectHref: the address of a project screen (its management tab with manage), for the links
+// to an archived project the input matched.
+type Props = { api: Api; userId: string; idempotency: Idempotency; setup: Setup | null; providers: Provider[]; onStarted: (project: Project, runId: string) => void;
+  projectHref?: (projectId: string, manage?: boolean) => string };
 
 // The first screen for every user: one field (a Git address, or a folder on the server the user
 // may read) and the analyze button. The project is registered (or the user's existing one of the
 // same folder or repository opened), a run is requested unless one is still going, and the
 // caller opens that run.
-export function QuickStart({ api, userId, idempotency, setup, providers, onStarted }: Props) {
+export function QuickStart({ api, userId, idempotency, setup, providers, onStarted, projectHref }: Props) {
   const [input, setInput] = useState('');
   const [name, setName] = useState('');
   const [branch, setBranch] = useState<string | null>(null); // null: follow the address
@@ -24,6 +27,8 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
   const [error, setError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<ErrorText | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The input matched a project that is archived: it takes no run, so say so and link to it.
+  const [archived, setArchived] = useState<Project | null>(null);
   const uid = useId();
   const q = t.quick;
   const parsed = parseTarget(input).target;
@@ -39,6 +44,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
     event.preventDefault();
     if (submitting) return;
     setServerError(null);
+    setArchived(null);
     const { target, error: invalid } = parseTarget(input);
     if (!target) { setError(invalid); return; }
     const { body, error: refused } = quickBody(target, name, shownBranch, choices, providers, setup);
@@ -48,6 +54,10 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
     const runBody = withTests && canTest ? TEST_RUN_BODY : RUN_BODY;
     try {
       const project = await api.createProject(body);
+      if (project.archived_at) {
+        setArchived(project);
+        return;
+      }
       const active = project.activity?.run;
       let runId: string;
       if (target.kind === 'git' && target.pullRequest) {
@@ -115,6 +125,14 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
         onChange={e => { setInput(e.target.value); setError(null); }} />
       <small id={`${uid}-help`} className="small">{q.help}</small>
       {error && <small id={`${uid}-error`} role="alert" className="error">{error}</small>}
+      {archived && <div role="alert" className="notice">
+        <p>{q.archivedMatch(archived.name)}</p>
+        <p>
+          {projectHref && <a href={projectHref(archived.id)}>{q.openArchived}</a>}
+          {archived.can_manage ? projectHref && <> · <a href={projectHref(archived.id, true)}>{q.unarchiveLink}</a></>
+            : <> {t.projectManage.archivedAskManager}</>}
+        </p>
+      </div>}
 
     </div>
     {limits.length > 0 && <div id="start-unavailable" className="notice small">

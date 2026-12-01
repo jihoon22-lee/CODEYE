@@ -312,6 +312,12 @@ func (s *Server) storeError(q *request, err error) {
 		writeError(q.w, q.r, http.StatusForbidden, "FORBIDDEN", "insufficient role", false)
 	case errors.Is(err, domain.ErrStaleAttempt):
 		writeError(q.w, q.r, http.StatusConflict, "STALE_ATTEMPT", "the attempt lease is not held by this worker and epoch", false)
+	case errors.Is(err, postgres.ErrProjectArchived):
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_ARCHIVED", "the project is archived and takes no new run or schedule; unarchive it first", false)
+	case errors.Is(err, postgres.ErrProjectBusy):
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_HAS_ACTIVE_RUNS", "the project has a run that has not finished; cancel it or wait until it ends", false)
+	case errors.Is(err, postgres.ErrProjectTooLarge):
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_TOO_LARGE_TO_DELETE", "the project is too large to delete in one request; nothing was deleted", false)
 	case errors.Is(err, domain.ErrConflict):
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the request conflicts with the current state", false)
 	case errors.Is(err, domain.ErrUnsupported):

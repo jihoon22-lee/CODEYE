@@ -87,6 +87,22 @@ describe('launch and recovery', () => {
     expect(env.history.replaceState).toHaveBeenCalledTimes(1);
   });
 
+  it('uses and removes a launch link that arrives in an open tab (a pasted link), and ignores other address changes', async () => {
+    const m = mockFetch(call => json(200, call.method === 'POST' ? { ...SESSION, user_id: 'second' } : SESSION));
+    const env = fakeEnv('');
+    const controller = createSessionController(createApi({ fetch: m.fetch }), env);
+    await controller.start();
+    controller.takeLaunch(); // an ordinary address change: nothing to take
+    expect(env.history.replaceState).not.toHaveBeenCalled();
+    env.location.hash = '#launch=PASTED';
+    controller.takeLaunch();
+    expect(env.history.replaceState).toHaveBeenCalledTimes(1); // removed before the request
+    await settle();
+    expect(m.calls.map(c => c.method)).toEqual(['GET', 'POST']);
+    expect(m.calls[1]!.body).toEqual({ launch_token: 'PASTED' });
+    expect(controller.getState()).toMatchObject({ status: 'authenticated', userId: 'second' });
+  });
+
   it('recovers an existing cookie session with GET when there is no launch link', async () => {
     const m = mockFetch(() => json(200, SESSION));
     const controller = createSessionController(createApi({ fetch: m.fetch }), fakeEnv(''));

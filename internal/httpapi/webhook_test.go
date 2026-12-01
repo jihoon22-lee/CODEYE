@@ -226,6 +226,24 @@ func TestGitHubWebhookDelivery(t *testing.T) {
 		JOIN github_webhook_deliveries d ON d.run_id=r.id WHERE d.project_id=$1 AND d.delivery_id=$2`, project, mentionDelivery).Scan(&commentRequested); err != nil || commentRequested {
 		t.Fatalf("webhook used obsolete comment choice: %v, %v", commentRequested, err)
 	}
+	// An archived project takes no webhook run: the delivery ends as
+	// project_archived without a retry (TC-363).
+	if _, err := e.store.SetProjectArchived(ctx, owner.id, project, true); err != nil {
+		t.Fatal(err)
+	}
+	archivedDelivery := domain.NewID()
+	send(mention, archivedDelivery, secret, "", comment(17, "@codeye-bot", "developer", "User"), 202)
+	for e.srv.processWebhook(ctx) {
+	}
+	countRuns(2)
+	var status, reason string
+	if err := e.pool.QueryRow(ctx, "SELECT status,COALESCE(reason,'') FROM github_webhook_deliveries WHERE project_id=$1 AND delivery_id=$2", project, archivedDelivery).Scan(&status, &reason); err != nil ||
+		status != "ignored" || reason != "project_archived" {
+		t.Fatalf("archived delivery %s/%s %v", status, reason, err)
+	}
+	if _, err := e.store.SetProjectArchived(ctx, owner.id, project, false); err != nil {
+		t.Fatal(err)
+	}
 	send(mention, domain.NewID(), secret, "", comment(16, "@codeye-bot", "developer", "User"), 202)
 	if _, err := e.pool.Exec(ctx, "UPDATE users SET disabled_at=now() WHERE id=$1", owner.id); err != nil {
 		t.Fatal(err)

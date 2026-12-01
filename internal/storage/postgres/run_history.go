@@ -21,8 +21,10 @@ type RunHistoryItem struct {
 	// PullRequest is the pinned pull request's number (0 for other runs).
 	PullRequest int
 	CreatedAt   time.Time
-	// StartedAt is when a node first took the run (its first lease); nil
-	// before that.
+	// StartedAt is when a node took the run's latest attempt (its lease): for
+	// a run retried on its own snapshot, the attempt that produced the result,
+	// so FinishedAt - StartedAt leaves out earlier attempts and the queue
+	// between them. nil before any lease.
 	StartedAt *time.Time
 	// FinishedAt is the time of the run's last event once it is terminal
 	// (completed, partial, failed, cancelled); nil otherwise.
@@ -54,7 +56,7 @@ const terminalRuns = `('completed','partial','failed','cancelled')`
 const runHistorySQL = `SELECT r.id::text,r.status,r.created_at,r.schedule_id::text,r.scheduled_for,
 	EXISTS(SELECT 1 FROM github_webhook_deliveries w WHERE w.run_id=r.id),
 	COALESCE((r.pull_request->>'number')::int,0),
-	(SELECT min(e.created_at) FROM events e WHERE e.run_id=r.id AND e.type='attempt.leased'),
+	(SELECT max(e.created_at) FROM events e WHERE e.run_id=r.id AND e.type='attempt.leased'),
 	CASE WHEN r.status IN ` + terminalRuns + ` THEN (SELECT e.created_at FROM events e WHERE e.run_id=r.id AND e.sequence=r.event_sequence) END,
 	s.digest,rp.revision,rp.quality_verdict
 	FROM runs r
