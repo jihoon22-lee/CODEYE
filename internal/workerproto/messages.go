@@ -80,6 +80,19 @@ type ModelRole struct {
 	Model          string `json:"model,omitempty"`
 	OutputTokens   int    `json:"output_tokens,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	// Explore is the role's exploration switch; absent keeps the
+	// model-wide one (Hello.ModelExplore).
+	Explore *bool `json:"explore,omitempty"`
+}
+
+// ExploreBudget bounds one exploring model call on the wire (explore.Budget);
+// a zero field takes its default.
+type ExploreBudget struct {
+	ToolCalls int `json:"tool_calls,omitempty"`
+	Bytes     int `json:"bytes,omitempty"`
+	ReadLines int `json:"read_lines,omitempty"`
+	ReadBytes int `json:"read_bytes,omitempty"`
+	Grace     int `json:"grace,omitempty"`
 }
 
 // Hello is the first agent→worker message.
@@ -113,6 +126,12 @@ type Hello struct {
 	// sent and every role uses the model-wide settings.
 	ModelEffort string               `json:"model_effort,omitempty"`
 	ModelRoles  map[string]ModelRole `json:"model_roles,omitempty"`
+	// ModelExplore turns the read-only exploration of the exploring roles
+	// on and ModelExploreBudget bounds each exploring call (codeye agent
+	// --model-explore, --model-explore-budget;
+	// docs/REVIEW.md#읽기-전용-탐색); absent: no call explores.
+	ModelExplore       bool           `json:"model_explore,omitempty"`
+	ModelExploreBudget *ExploreBudget `json:"model_explore_budget,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers

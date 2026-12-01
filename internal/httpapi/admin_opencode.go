@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
@@ -35,6 +36,11 @@ type OpenCodeSettings struct {
 	// API shows them and does not change them.
 	Effort string                          `json:"effort,omitempty"`
 	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
+	// Explore and ExploreBudget are agent.model.explore and
+	// agent.model.explore_budget (docs/REVIEW.md#읽기-전용-탐색), shown and
+	// not changed by this API.
+	Explore       bool            `json:"explore,omitempty"`
+	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
 }
 
 // OpenCodeConnection is present only on a controller managing its local installation.

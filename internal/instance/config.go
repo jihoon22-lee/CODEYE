@@ -28,6 +28,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/hostaddr"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
@@ -242,6 +243,13 @@ type Model struct {
 	// role uses the settings above, the requests of before these fields.
 	Effort string                          `json:"effort,omitempty"`
 	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
+	// Explore turns the read-only exploration of the exploring roles on
+	// (codeye agent --model-explore; a role's roles.<role>.explore decides
+	// for that role) and ExploreBudget bounds each exploring call (codeye
+	// agent --model-explore-budget; docs/REVIEW.md#읽기-전용-탐색). Both
+	// absent: no call explores, the requests of before these fields.
+	Explore       bool            `json:"explore,omitempty"`
+	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
 }
 
 // Quota are storage area limits in bytes (0 = no limit).
@@ -727,6 +735,11 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		if err := opencode.ValidRoleSettings(m.Effort, m.Roles); err != nil {
 			return fmt.Errorf("agent.model.%w", err)
+		}
+		if m.ExploreBudget != nil {
+			if err := opencode.ValidExploreBudget(*m.ExploreBudget); err != nil {
+				return fmt.Errorf("agent.model.%w", err)
+			}
 		}
 	}
 	for _, v := range []int64{c.Quota.SnapshotBytes, c.Quota.WorkspaceBytes, c.Quota.CacheBytes, c.Quota.LogsBytes, c.Quota.ArtifactsBytes} {
