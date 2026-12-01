@@ -57,7 +57,9 @@ export function RunStatusLine({ run, viewAt, fresh, id, canCancel, isAdmin, onSh
   const [gapsMissing, setGapsMissing] = useState(false);
   const k = r.headline;
   return <div className="run-now">
-    <p id={id} className={explain ? 'run-sentence run-headline' : 'run-sentence'}>{statusSentence(run)}</p>
+    <p id={id} className={explain ? 'run-sentence run-headline' : 'run-sentence'}>
+      {headline !== null ? <><strong>{headline.lead}</strong>{headline.rest !== '' && <> {headline.rest}</>}</> : statusSentence(run)}
+    </p>
     {headline !== null && (visibleStages(run).length > 0 || hasReport) && <p className="run-links">
       {visibleStages(run).length > 0 && <button type="button" className="linklike" onClick={onShowStages}>{k.toStages}</button>}
       {hasReport && <button type="button" className="linklike" onClick={() => setGapsMissing(!openReportGaps())}>{k.toGaps}</button>}

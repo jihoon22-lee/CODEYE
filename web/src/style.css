@@ -375,7 +375,8 @@ ol.run-history-list { display: grid; gap: var(--s2); }
 .run-status .badge { font-size: var(--fs-md); padding: 4px 14px; }
 .run-progress { margin: var(--s4) 0 var(--s2); }
 .run-progress .bar { display: flex; align-items: center; gap: var(--s3); }
-.run-progress .figure { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4.5em; }
+.run-progress .figure { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.run-progress .figure-wrap { white-space: nowrap; min-width: 6em; }
 progress { vertical-align: middle; width: 160px; height: 10px; appearance: none; border: 0; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--surface-2); border-radius: 999px; }
 progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
@@ -387,7 +388,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 /* the sentence a person reads: what is happening, how long, whether it went quiet */
 .run-now { margin: var(--s3) 0 0; }
 .run-sentence { margin: 0; font-size: var(--fs-md); line-height: 1.5; max-width: 62rem; overflow-wrap: anywhere; }
-.run-headline { font-weight: 600; }
+.run-headline strong { font-weight: 700; }
 .run-timing { margin: var(--s1) 0 0; color: var(--text-muted); }
 .run-links { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: var(--s2) 0 0; align-items: center; }
 button.linklike { border: 0; background: transparent; padding: 2px 0; min-height: 32px; color: var(--accent); font-weight: 600; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; }

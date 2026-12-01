@@ -192,7 +192,10 @@ export function announcement(run: RunView | null): string {
 // --- why it did not finish ---
 
 export type Headline = {
+  // text is lead and rest in one line; the screen sets the lead (what happened) apart from the rest.
   text: string;
+  lead: string;
+  rest: string;
   // The first stage that did not succeed, or null when no stage says so.
   stageKey: string | null;
 };
@@ -249,7 +252,7 @@ export function failureHeadline(run: RunView): Headline {
   }
   if (run.status === 'partial') parts.push(hasReport ? h.reportKept : h.reportNone);
   else if (run.status === 'cancelled' && hasReport) parts.push(h.reportSoFar);
-  return { text: parts.join(' '), stageKey: stage?.key ?? null };
+  return { text: parts.join(' '), lead: parts[0]!, rest: parts.slice(1).join(' '), stageKey: stage?.key ?? null };
 }
 
 // --- cancel flow ---

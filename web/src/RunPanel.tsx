@@ -191,13 +191,13 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
       </p>
     </div>
     {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
+    {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
     {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} />}
     {run && (terminal && run.reportRevision
       ? <details className="disclosure" open={stagesOpen} onToggle={e => setStagesOpen(e.currentTarget.open)}><summary>{t.stages.title}</summary><div ref={stageDetails}><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div></details>
       : <div ref={stageDetails}><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div>)}
     {!run && <dl><dt>{t.runs.id}</dt><dd><code>{runId}</code></dd>{version !== null && <><dt>{t.runs.version}</dt><dd>{version}</dd></>}</dl>}
-    {status !== null && <CancelFlow status={status} />}
     {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}{confirmedAt && <small> {t.stages.lastConfirmed(formatClock(confirmedAt))}</small>}</p>}
     <div className="actions">
       {(!terminal || (run?.snapshot_id && !run.reportRevision)) && <button type="button" onClick={refresh}>{t.runs.refresh}</button>}
@@ -280,7 +280,7 @@ function RunDetails({ run, sentenceId, confirmedAt }: { run: RunView; sentenceId
       <div className="bar">
         {p.estimated_percent === null
           ? <span className="small">{t.runs.percent}: {t.runs.percentUnknown}</span>
-          : <><progress max={100} value={p.estimated_percent} aria-labelledby={sentenceId} /> <span className="figure">{p.estimated_percent}%</span> <span className="small">{rp.estimate}</span></>}
+          : <><progress max={100} value={p.estimated_percent} aria-labelledby={sentenceId} /> <span className="figure-wrap"><span className="figure">{p.estimated_percent}%</span> <span className="small">{rp.estimate}</span></span></>}
       </div>
       {p.estimated_percent !== null && !isTerminalRun(run.status) && <p className="small run-estimate-note">{rp.estimateNote}</p>}
       {run.quality_verdict !== null && <p className="run-facts">
