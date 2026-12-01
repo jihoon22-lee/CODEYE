@@ -553,6 +553,12 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-25 | 같은 예약 중복, 실행 중 여러 occurrence, 서버 정지 | 유일성·coalesce_latest·latest_once 적용 | REQ-023; NFR-002,003 |
 | TC-26 | browser 종료/reconnect와 plan 추가 task | 실행 유지, cursor 복원, revision과 새 진행 분모 표시 | REQ-016,017,034; NFR-004,005 |
 | TC-99 | 도구 실패와 성공 혼합, 정책 제외, 취소, 새 attempt 후 옛 이벤트 재전송, 연결 단절, 단계 정보가 없는 이전 기록, SSE 순번 누락, 계획 분모 변경 | 일부 수행·미실행·복구를 구분한다. 새로고침 뒤 같은 상태가 복원되고 오래된 epoch가 덮어쓰지 않는다. SSE 순번이 끊기면 서버가 `state.resync`(`gap`)로 연결을 닫고 클라이언트는 GET 뒤 다시 연결한다. 계획 확정 뒤 task가 추가되면 계획 revision이 오르고 진행 분모가 바뀐다. | REQ-013,016,017,022; NFR-003,004 |
+| TC-390 | 실행 문서의 시각: 보고서가 있는 끝난 run, 같은 스냅샷으로 다시 실행한 run, 대기 중이고 아직 lease가 없는 run, 구버전 서버의 시각 없는 문서(`TestRunHistoryTimesComeFromTheLastAttempt`, `TestProjectLifecycleOverHTTP`, `web/src/apiRunProgress.test.ts`, `validate_bundle.py`) | 실행 화면의 `created_at`·`started_at`·`finished_at`·`duration_seconds`가 실행 기록의 같은 run 행과 같다. 시작은 마지막 시도의 lease이고 종료는 끝난 run의 마지막 이벤트이며 그 전에는 null이다. 시각이 없는 구버전 문서는 파싱되고 경과 시간을 보이지 않는다(추측하지 않는다). 예제와 검증 스크립트가 종료 시각의 유무와 걸린 시간의 산식을 확인한다 | REQ-016; NFR-004 |
+| TC-391 | 실행 화면의 상태 문장과 경과 시간: 단계마다(소스·환경·문서·빌드·테스트·분석기·모델 검토·보고서)와 둘 이상이 함께 진행, 계획 미확정(`planned: null`), 세부 단계 미기록, 대기 사유(알려진 코드·모르는 코드·없음), 모르는 단계·상태 코드, 경과·대기 시간(가짜 타이머, 서버 시계 기준, 브라우저 시계가 틀린 경우, 다시 대기열에 들어간 run), 끝난 run의 걸린 시간, 오래전에 끝나 주소로 연 run(`web/src/runProgress.test.ts`, `web/src/RunStatusDisplay.test.tsx`) | 문장은 구조화된 단계 상태·개수·대기 사유만으로 만들고 "N개 중 M개 끝남"은 계획이 확정됐을 때만 쓴다. 모르는 코드는 본문에 그대로 나오지 않고 중립 문장이다. 경과 시간은 추가 요청 없이 늘고 서버의 확인 시각을 기준으로 센다. 끝난 run은 걸린 시간만 보이고 타이머·"새 진행 없음"이 없으며 더 조회하지 않는다. 진행률에는 "추정"이 붙고 막대의 글자 대안은 상태 문장이다 | REQ-013,016,017; NFR-005 |
+| TC-392 | 조용한 실행 안내: 단계별 문턱 아래·위, 모델 검토의 긴 문턱, 둘 이상 진행 중일 때 가장 긴 문턱, 모르는 단계, 새 기록이 오면 사라짐, 서버에 닿지 못할 때·숨긴 탭, 대기·종료·`recovery_required`, 관리자와 취소 권한이 없는 사용자(`web/src/runProgress.test.ts`, `web/src/RunStatusDisplay.test.tsx`) | 마지막 이벤트 시각에서 문턱을 넘으면 "N분째 새 진행 기록이 없습니다"와 마지막 기록 시각, 기다려도 된다는 설명, 취소(권한이 없으면 누가 할 수 있는지), 관리자에게는 노드를 보는 방법을 보인다. 멈췄다고 단정하지 않는다. 이 화면이 서버 응답을 받지 못하는 동안은 말하지 않고 연결 오류가 보인다. 문턱은 판단이며 측정값이 아니다 | REQ-016; NFR-004,005 |
+| TC-393 | 끝나지 못한 run의 한 줄: 실패·일부 완료(보고서 있음·없음)·취소·`recovery_required`·run 상태 `timed_out`(방어), 첫 비성공 단계와 그 사유 코드의 문구·힌트, 시간 초과 건수, 단계 기록이 없음, 모르는 사유·단계, 단계 목록과 보고서 빠진 부분으로 가는 링크(`web/src/runProgress.test.ts`, `web/src/RunStatusDisplay.test.tsx`) | 배지 바로 아래에 어느 단계에서 왜(공유 문구 목록의 문장과 웹 힌트)가 한 줄로 나온다. 일부 완료는 끝나지 못한 부분과 보고서를 볼 수 있다는 말을 한다. 모르는 코드는 원문 없이 중립 문장이다. 링크는 단계 목록을 열고 초점을 옮기며, 보고서의 빠진 부분 탭을 연다(보고서를 아직 그리지 않았으면 그렇다고 알린다). 실패·미지원·미실행을 성공으로 쓰지 않는다 | REQ-012,013,016; NFR-005 |
+| TC-394 | 취소와 확인 요청의 흐름: 취소 요청 뒤 접수·멈추는 중·취소됨의 상태 변화, 새로 고침 뒤 같은 흐름, 더는 맞지 않는 단추의 비활성과 이유, 권한이 없는 사용자의 안내, `recovery_required`의 쉬운 말 설명·기술 세부 접힘·확인 상자와 단추·권한 안내(`web/src/RunStatusDisplay.test.tsx`, `web/src/StartScreen.test.tsx`, `web/src/ProjectsView.test.tsx`) | 흐름은 run 상태에서 정해지므로 새로 고침과 갱신 방식과 무관하다. 취소 단추와 다시 시도는 이유와 함께 비활성이다. 권한이 없는 사람에게는 단추 대신 누가 할 수 있는지가 보인다. 확인 요청은 무슨 일인지·확인한다는 뜻·그다음을 쉬운 말로 쓰고 시스템 용어는 접힌 세부에 둔다. 확인 상자를 체크해야 단추가 켜진다 | REQ-021,022; NFR-005 |
+| TC-395 | 실행 화면의 접근성과 갱신 방식: 실시간 영역이 단계·완료·실패 때만 읽히고 개수·시계로는 바뀌지 않음, 폴링과 이벤트 스트림, 스트림이 끊겼다 다시 열림, 주소로 연 run의 탭 제목, 좁은 화면(390px)과 넓은 화면(1440px) 캡처(`web/src/RunStatusDisplay.test.tsx`, 손으로 한 캡처) | 안내 문구는 단계가 바뀔 때만 바뀐다. 두 갱신 방식과 재연결 뒤 문장·경과가 같다. 제목은 상태와 진행 중일 때의 백분율을 따른다. 모든 조작은 키보드로 된다. `prefers-reduced-motion: reduce`에서는 진행 막대의 전환 효과가 없다(CSS 규칙이고 자동 시험하지 않는다) | REQ-016,034; NFR-005 |
 
 ## 평가
 
@@ -661,7 +667,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189,191 |
-| REQ-016,017,034 | API, REPORT | TC-26,98,99 |
+| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~395 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
