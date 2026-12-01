@@ -50,6 +50,10 @@ type statusReport struct {
 	// GitHub is each Git host's platform credential state (never the token);
 	// absent when no host has a token source or a stored credential.
 	GitHub []instance.GitHubCredentialState `json:"github,omitempty"`
+	// TLS is the end date of the served certificate file (tls_cert); absent
+	// without one. The running service keeps the certificate it loaded at
+	// start, so a renewed file needs a restart.
+	TLS *instance.CertificateStatus `json:"tls,omitempty"`
 }
 
 func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -157,6 +161,7 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	healthy = healthy && heartbeatFresh
 	rep.GitHub = instance.GitHubCredentialStates(cfg)
+	rep.TLS = instance.CertificateExpiry(cfg, time.Now())
 	l := quota.Layout{AgentStateDir: layout.AgentDir(), GoModCache: cfg.Agent.GoModCache, DependencyCache: cfg.Agent.DependencyCache(layout), LogDir: layout.LogDir()}
 	for _, area := range quota.NodeAreas {
 		as := areaStatus{Area: area, Limit: cfg.Quota.Limit(area), Basis: "node_heartbeat"}
@@ -214,6 +219,13 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 				used = strconv.FormatInt(*s.Bytes, 10)
 			}
 			fmt.Fprintf(out, "storage %-10s %s bytes limit=%d exceeded=%v (%s)\n", s.Area, used, s.Limit, s.Exceeded, s.Basis)
+		}
+		if rep.TLS != nil {
+			prefix := "tls "
+			if rep.TLS.State != instance.CertValid {
+				prefix = "tls WARNING: "
+			}
+			fmt.Fprintln(out, prefix+rep.TLS.Text())
 		}
 		for _, g := range rep.GitHub {
 			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)

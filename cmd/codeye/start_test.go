@@ -3,7 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -178,5 +185,47 @@ func TestUnitExecutable(t *testing.T) {
 	}
 	if unitExecutable("[Service]\nType=oneshot\n") != "" {
 		t.Error("a unit without ExecStart has an executable")
+	}
+}
+
+// TC-376: status shows the end date of the certificate file the service is
+// configured with, with a warning inside the last 14 days.
+func TestStatusShowsCertificateExpiry(t *testing.T) {
+	base := t.TempDir()
+	certFile := filepath.Join(base, "cert.pem")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "codeye.example"}, NotBefore: time.Now().Add(-24 * time.Hour), NotAfter: time.Now().Add(9*24*time.Hour + time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(base, "config.json")
+	raw := `{"schema_version":"0.1","state_dir":"` + filepath.Join(base, "state") + `","listen":"0.0.0.0:7443","tls_cert":"` + certFile + `","tls_key":"` + filepath.Join(base, "key.pem") + `","public_origins":["https://codeye.example:7443"]}`
+	if err := os.WriteFile(cfg, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEYE_DATABASE_URL", "")
+	var out, errb bytes.Buffer
+	run(context.Background(), []string{"status", "--config", cfg, "--format", "json"}, &out, &errb)
+	var rep struct {
+		TLS struct {
+			Path, State   string
+			NotAfter      string `json:"not_after"`
+			DaysRemaining int    `json:"days_remaining"`
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || rep.TLS.Path != certFile || rep.TLS.State != "expiring" || rep.TLS.DaysRemaining != 9 || rep.TLS.NotAfter == "" {
+		t.Fatalf("%v %+v\n%s", err, rep.TLS, out.String())
+	}
+	out.Reset()
+	run(context.Background(), []string{"status", "--config", cfg}, &out, &errb)
+	if !strings.Contains(out.String(), "tls WARNING: certificate "+certFile+" expires on") || !strings.Contains(out.String(), "(9 days left)") {
+		t.Fatalf("text:\n%s", out.String())
 	}
 }

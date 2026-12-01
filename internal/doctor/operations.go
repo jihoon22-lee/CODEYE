@@ -27,6 +27,9 @@ type Operations struct {
 	// GitHub is each Git host's platform credential state (never the token);
 	// absent when no host has a token source or a stored credential.
 	GitHub []instance.GitHubCredentialState `json:"github,omitempty"`
+	// TLS is the end date of the served certificate file (tls_cert); absent
+	// without one.
+	TLS *instance.CertificateStatus `json:"tls,omitempty"`
 }
 
 // AreaStatus is one storage area. Bytes is measured by walking the area's
@@ -130,6 +133,7 @@ func operations(cfg *instance.Config, now time.Time) *Operations {
 		ops.Processes.Status = "inconsistent"
 	}
 	ops.GitHub = instance.GitHubCredentialStates(cfg)
+	ops.TLS = instance.CertificateExpiry(cfg, now)
 	return ops
 }
 
@@ -208,6 +212,15 @@ func (o *Operations) write(w io.Writer) error {
 	}
 	if _, err := fmt.Fprintf(w, "processes %-22s controller=%s agent=%s issues=%s\n", o.Processes.Status, o.Processes.Controller, o.Processes.Agent, strings.Join(o.Processes.Issues, ",")); err != nil {
 		return err
+	}
+	if o.TLS != nil {
+		prefix := "tls "
+		if o.TLS.State != instance.CertValid {
+			prefix = "tls WARNING: "
+		}
+		if _, err := fmt.Fprintln(w, prefix+o.TLS.Text()); err != nil {
+			return err
+		}
 	}
 	for _, g := range o.GitHub {
 		line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)

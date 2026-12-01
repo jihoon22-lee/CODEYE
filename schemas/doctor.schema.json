@@ -844,6 +844,89 @@
               }
             ]
           }
+        },
+        "tls": {
+          "description": "End date of the certificate file the service serves with (tls_cert). Absent without one. The service loads the file at start, so a renewed file needs a restart.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "state"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "enum": [
+                "valid",
+                "expiring",
+                "expired",
+                "unreadable"
+              ]
+            },
+            "not_after": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "days_remaining": {
+              "type": "integer"
+            },
+            "reason": {
+              "enum": [
+                "file_missing",
+                "file_unreadable",
+                "no_certificate",
+                "certificate_invalid"
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "const": "unreadable"
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              },
+              "then": {
+                "required": [
+                  "reason"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "not_after"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "days_remaining"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "required": [
+                  "not_after",
+                  "days_remaining"
+                ],
+                "not": {
+                  "required": [
+                    "reason"
+                  ]
+                }
+              }
+            }
+          ]
         }
       }
     },

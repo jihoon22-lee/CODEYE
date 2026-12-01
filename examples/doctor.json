@@ -200,7 +200,13 @@
         "state": "configured",
         "source": "file /home/user/.config/codeye/github-token"
       }
-    ]
+    ],
+    "tls": {
+      "path": "/home/user/.config/codeye/tls/cert.pem",
+      "state": "valid",
+      "not_after": "2027-02-14T09:30:00Z",
+      "days_remaining": 75
+    }
   },
   "offline": {
     "enabled": true,

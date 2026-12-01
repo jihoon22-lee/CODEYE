@@ -3,7 +3,14 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -205,5 +212,47 @@ func TestOperationsGitHubState(t *testing.T) {
 	var out strings.Builder
 	if err := ops.write(&out); err != nil || !strings.Contains(out.String(), "github github.com missing (file "+tokenFile+") token_file_missing") {
 		t.Fatalf("%v\n%s", err, out.String())
+	}
+}
+
+// TC-376: the operations section carries the end date of the served
+// certificate file, and warns when it is near or past.
+func TestOperationsTLSExpiry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths")
+	}
+	base := t.TempDir()
+	certFile := filepath.Join(base, "cert.pem")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "codeye.example"}, NotBefore: now.Add(-24 * time.Hour), NotAfter: now.Add(5 * 24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+filepath.Join(base, "state")+`","listen":"0.0.0.0:7443","tls_cert":"`+certFile+`","tls_key":"`+filepath.Join(base, "key.pem")+`","public_origins":["https://codeye.example:7443"]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := operations(cfg, now)
+	if ops.TLS == nil || ops.TLS.State != instance.CertExpiring || ops.TLS.DaysRemaining == nil || *ops.TLS.DaysRemaining != 4 {
+		t.Fatalf("%+v", ops.TLS)
+	}
+	var out strings.Builder
+	if err := ops.write(&out); err != nil || !strings.Contains(out.String(), "tls WARNING: certificate "+certFile+" expires on") {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	plain, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+filepath.Join(base, "state2")+`"}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := operations(plain, now); got.TLS != nil {
+		t.Fatalf("a service without a certificate file has a tls section: %+v", got.TLS)
 	}
 }
