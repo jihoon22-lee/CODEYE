@@ -12,7 +12,10 @@ import (
 )
 
 func TestCLIRejectsUnsupportedAndSensitiveOptions(t *testing.T) {
-	for _, args := range [][]string{{"status", "--format=secret"}, {"start", "secret"}, {"secret"}, {"doctor", "--url=secret"}, {"doctor", "--format=secret"}, {"doctor", "--timeout=0"}, {"doctor", "extra"}} {
+	for _, args := range [][]string{{"start", "--config=secret"}, {"stop", "--config", "/secret/none.json"}, {"status", "--config=postgres://u:secret@h/db"}, {"start", "--config", "postgres://u:secret@h/db"},
+		{"backup", "--config=secret"}, {"restore", "--config=secret"}, {"restore", "--config", "postgres://u:secret@h/db"}, {"run", "list", "--config", "postgres://u:secret@h/db"}, {"user", "list", "--config=secret"},
+		{"service", "print", "--config", "postgres://u:secret@h/db"}, {"model", "probe", "--config", "postgres://u:secret@h/db"},
+		{"status", "--format=secret"}, {"start", "secret"}, {"secret"}, {"doctor", "--url=secret"}, {"doctor", "--format=secret"}, {"doctor", "--timeout=0"}, {"doctor", "extra"}, {"doctor", "--config", "/secret/none.json"}, {"doctor", "--config", "postgres://u:secret@h/db"}} {
 		var out, stderr bytes.Buffer
 		if run(context.Background(), args, &out, &stderr) != 2 {
 			t.Fatalf("accepted %v", args)
@@ -24,12 +27,14 @@ func TestCLIRejectsUnsupportedAndSensitiveOptions(t *testing.T) {
 }
 
 // TC-377: a configuration file that cannot be read or is not valid is named
-// in the error (a path is not a credential), with the line of a syntax error.
+// in the error, with the line of a syntax error, when the --config value is a
+// plain path of an existing file (or the default path). Any other value, such
+// as a connection URL with a password, is not repeated.
 func TestConfigErrorsNameTheFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none.json")
 	for _, args := range [][]string{{"start", "--config", missing}, {"stop", "--config", missing}, {"backup", "--config", missing}, {"restore", "--config", missing}, {"doctor", "--config", missing}} {
 		var out, stderr bytes.Buffer
-		if run(context.Background(), args, &out, &stderr) == 0 || !strings.Contains(stderr.String(), missing) {
+		if run(context.Background(), args, &out, &stderr) == 0 || strings.Contains(stderr.String(), missing) || !strings.Contains(stderr.String(), "not shown") {
 			t.Errorf("%v: %q", args, stderr.String())
 		}
 	}

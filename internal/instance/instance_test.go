@@ -339,8 +339,13 @@ func TestConfigDecodeErrorsSayWhere(t *testing.T) {
 func TestLoadNamesTheFile(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "none.json")
-	if _, err := Load(missing, nil); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("missing: %v", err)
+	if _, err := Load(missing, nil); err == nil || strings.Contains(err.Error(), missing) || !strings.Contains(err.Error(), "not shown") {
+		t.Errorf("missing explicit path: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	def, _ := DefaultPath()
+	if _, err := Load(def, nil); err == nil || !strings.Contains(err.Error(), def) {
+		t.Errorf("missing default path: %v", err)
 	}
 	bad := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(bad, []byte("{\"schema_version\": \"9\"}"), 0o600); err != nil {
@@ -351,5 +356,33 @@ func TestLoadNamesTheFile(t *testing.T) {
 	}
 	if _, err := EditFile(bad, nil, ConfigEdit{}); err == nil || !strings.Contains(err.Error(), bad) {
 		t.Errorf("edit: %v", err)
+	}
+}
+
+// TC-377: a --config value is shown only as a plain path of an existing file
+// or the default path; a public origin's user and password never are.
+func TestConfigValuesAreNotEchoed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	file := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	def, _ := DefaultPath()
+	for path, shown := range map[string]bool{file: true, def: true, filepath.Join(dir, "none.json"): false, "postgres://u:pw@h/db": false, filepath.Join(dir, "a@b.json"): false, "secret": false} {
+		got := PathForMessage(path)
+		if (got == path) != shown || (!shown && (strings.Contains(got, "pw") || strings.Contains(got, "secret"))) {
+			t.Errorf("%q shown as %q", path, got)
+		}
+	}
+	for _, o := range []string{"https://user:hunter2@codeye.example:7443/path", "user:hunter2@codeye.example:7443/x"} {
+		raw := `{"schema_version":"0.1","state_dir":"` + filepath.Join(dir, "s") + `","listen":"0.0.0.0:7443","tls_cert":"/c","tls_key":"/k","public_origins":["` + o + `"]}`
+		_, err := Parse([]byte(raw), nil)
+		if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "user:") {
+			t.Errorf("%s: %v", o, err)
+		}
+	}
+	if got := withoutUserinfo("https://u:p@h:1/x@y"); got != "https://h:1/x@y" {
+		t.Errorf("%s", got)
 	}
 }

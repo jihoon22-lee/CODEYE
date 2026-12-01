@@ -81,7 +81,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	} else if created {
-		fmt.Fprintln(out, "wrote a new configuration:", path)
+		fmt.Fprintln(out, "wrote a new configuration:", instance.PathForMessage(path))
 	}
 	cfg, err := instance.Load(path, knownTools())
 	if err != nil {
@@ -93,7 +93,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
-		fmt.Fprintln(out, "saved database.postgres_bin_dir in", path)
+		fmt.Fprintln(out, "saved database.postgres_bin_dir in", instance.PathForMessage(path))
 	}
 	if offline && !cfg.Offline {
 		// Saved, so that a later codeye start stays offline too.
@@ -101,7 +101,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
-		fmt.Fprintln(out, "saved \"offline\": true in", path)
+		fmt.Fprintln(out, "saved \"offline\": true in", instance.PathForMessage(path))
 	}
 	if !listenSet && serveFlags.TLSCert == "" && serveFlags.TLSKey == "" && !serveFlags.PlainHTTP && len(serveFlags.PublicOrigins) != 0 {
 		// Only the addresses people use change; how the service listens stays.
@@ -109,7 +109,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
-		fmt.Fprintln(out, "saved public_origins in", path)
+		fmt.Fprintln(out, "saved public_origins in", instance.PathForMessage(path))
 	} else if listenSet || serveFlags.TLSCert != "" || serveFlags.TLSKey != "" || serveFlags.PlainHTTP {
 		// How the service listens is saved, so that codeye start and the
 		// user service serve the same address.
@@ -127,7 +127,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
-		fmt.Fprintln(out, "saved how the service listens in", path)
+		fmt.Fprintln(out, "saved how the service listens in", instance.PathForMessage(path))
 	}
 	if cfg.PlainHTTP {
 		fmt.Fprintln(out, "plain HTTP on", cfg.Listen, "(plain_http): sign-in cookies and passwords travel unencrypted on this network")

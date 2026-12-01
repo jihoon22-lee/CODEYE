@@ -349,24 +349,62 @@ func LoadForStateDir(path string, knownTools []string, defaultStateDir string) (
 		path = abs
 	}
 	// Every error names the file: the operator may have several (--config,
-	// the default path, a restored copy).
+	// the default path, a restored copy). A --config value that is not a
+	// plain path of an existing file is not repeated (see PathForMessage).
+	shown := PathForMessage(path)
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the configuration file %s (--config, default $XDG_CONFIG_HOME/codeye/config.json)", path)
+		return nil, fmt.Errorf("cannot read the configuration file %s (--config, default $XDG_CONFIG_HOME/codeye/config.json)", shown)
 	}
 	if !st.Mode().IsRegular() || st.Size() > maxConfigBytes {
-		return nil, fmt.Errorf("%s: the configuration must be a regular file of at most 1 MiB", path)
+		return nil, fmt.Errorf("%s: the configuration must be a regular file of at most 1 MiB", shown)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the configuration file %s", path)
+		return nil, fmt.Errorf("cannot read the configuration file %s", shown)
 	}
 	cfg, err := parseConfig(raw, knownTools, defaultStateDir)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", shown, err)
 	}
 	cfg.filePath = filepath.Clean(path)
 	return cfg, nil
+}
+
+// notAPathShown replaces a --config value that must not be echoed.
+const notAPathShown = "(the --config value, not shown: it is not an existing configuration file)"
+
+// PathForMessage is path as an error message may show it. A --config value
+// is operator input and may be a connection URL with a password, so it is
+// shown only when it is a plain path (no "://" and no "@") of a file that
+// exists, or the default configuration path.
+func PathForMessage(path string) string {
+	if def, err := DefaultPath(); err == nil && filepath.Clean(path) == def {
+		return def
+	}
+	if strings.Contains(path, "://") || strings.Contains(path, "@") {
+		return notAPathShown
+	}
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return notAPathShown
+	}
+	return path
+}
+
+// withoutUserinfo is an origin as written without a "user:password@" part.
+func withoutUserinfo(origin string) string {
+	rest, prefix := origin, ""
+	if i := strings.Index(origin, "://"); i >= 0 {
+		prefix, rest = origin[:i+3], origin[i+3:]
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	if j := strings.LastIndex(rest[:end], "@"); j >= 0 {
+		rest = rest[j+1:]
+	}
+	return prefix + rest
 }
 
 // FilePath is the source of a loaded service configuration.
@@ -490,7 +528,7 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		canon, _, err := hostaddr.ParseOrigin(o, scheme)
 		if err != nil {
-			return fmt.Errorf("public_origins: %q must be %s://HOST[:PORT] without a path", o, scheme)
+			return fmt.Errorf("public_origins: %q must be %s://HOST[:PORT] without a path", withoutUserinfo(o), scheme)
 		}
 		c.PublicOrigins[i] = canon
 	}

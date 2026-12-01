@@ -92,7 +92,7 @@ func serviceStore(ctx context.Context, path string, startDB bool, stderr io.Writ
 		if path == "" {
 			fmt.Fprintf(stderr, "no service configuration at %s and CODEYE_DATABASE_URL is not set: run codeye up first, pass --config PATH, or set CODEYE_DATABASE_URL for a separately run controller\n", resolved)
 		} else {
-			fmt.Fprintf(stderr, "no configuration file at %s\n", resolved)
+			fmt.Fprintf(stderr, "no configuration file at %s\n", instance.PathForMessage(resolved))
 		}
 		return nil, nil, 2
 	}
@@ -108,7 +108,7 @@ func serviceStore(ctx context.Context, path string, startDB bool, stderr io.Writ
 		return nil, nil, 1
 	}
 	if !cfg.Managed() && os.Getenv("CODEYE_DATABASE_URL") == "" {
-		fmt.Fprintf(stderr, "the configuration %s uses database.mode external: set CODEYE_DATABASE_URL\n", resolved)
+		fmt.Fprintf(stderr, "the configuration %s uses database.mode external: set CODEYE_DATABASE_URL\n", instance.PathForMessage(resolved))
 		return nil, nil, 1
 	}
 	if cfg.Managed() && !db.running {

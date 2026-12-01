@@ -198,7 +198,7 @@ func EditFile(path string, knownTools []string, e ConfigEdit) (*Config, error) {
 	if err != nil {
 		// The file is named for the operator at the command line; the web
 		// path (EditFileChecked) keeps server paths out of its answers.
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", PathForMessage(path), err)
 	}
 	return cfg, nil
 }
