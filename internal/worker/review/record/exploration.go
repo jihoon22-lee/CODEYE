@@ -129,7 +129,9 @@ func checkExploration(r Record, catalog map[string]Excerpt) error {
 }
 
 func checkToolCall(t ToolCall, catalog map[string]Excerpt) error {
-	path := func(p string) bool { return p == "" || (domain.ValidateEvidencePath(p) == nil && !Sensitive([]byte(p))) }
+	path := func(p string) bool {
+		return p == "" || (domain.ValidateEvidencePath(p) == nil && !Sensitive([]byte(p)))
+	}
 	bad := func() error { return invalid("tool call") }
 	switch {
 	case t.Tool != ToolRead && t.Tool != ToolSearch && t.Tool != ToolList && t.Tool != ToolUnknown:
