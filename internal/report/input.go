@@ -243,6 +243,7 @@ type Contribution struct {
 // AnalyzerIdentity is the decoded envelope identity of one analyzer task.
 // Purpose is PurposeDiagnostics, PurposeMetrics or PurposeSecrets.
 type AnalyzerIdentity struct {
+	OmittedModules                         []string
 	ID, Ecosystem, Purpose, Tool, RulePack string
 }
 

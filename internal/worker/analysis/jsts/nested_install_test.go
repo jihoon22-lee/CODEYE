@@ -26,7 +26,7 @@ func TestPreparedTreesAcceptTheEnclosingInstallRoot(t *testing.T) {
 		"bench/b.ts":              "export const b = 1;\n",
 	}, domain.Scope{})
 	job := fx.Job
-	roots, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
+	roots, _, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
 	if err != nil || len(roots) != 2 || roots[0].Dir != "." || roots[1].Dir != "bench" {
 		t.Fatalf("roots %+v %v", roots, err)
 	}

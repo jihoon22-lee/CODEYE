@@ -32,7 +32,7 @@ func TestInstallRootsFromTheManifest(t *testing.T) {
 		"web/sub/d.js":              "module.exports = 1;\n",
 		"web/e.js":                  "module.exports = 1;\n",
 	}, domain.Scope{})
-	roots, err := jsts.InstallRoots(fx.Job.Snapshot.Manifest, fx.Job.Scope)
+	roots, _, err := jsts.InstallRoots(fx.Job.Snapshot.Manifest, fx.Job.Scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestInstallRootsFromTheManifest(t *testing.T) {
 		"web/sub/d.js":         "module.exports = 1;\n",
 		"web/e.js":             "module.exports = 1;\n",
 	}, domain.Scope{})
-	roots, err = jsts.InstallRoots(fx.Job.Snapshot.Manifest, fx.Job.Scope)
+	roots, _, err = jsts.InstallRoots(fx.Job.Snapshot.Manifest, fx.Job.Scope)
 	if err != nil || len(roots) != 1 || roots[0].Dir != "web" || roots[0].Suffix != ".m01" || len(roots[0].Lockfiles) != 0 || len(roots[0].Modules) != 2 {
 		t.Fatalf("roots without a lockfile = %+v %v", roots, err)
 	}

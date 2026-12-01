@@ -14,9 +14,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// maxModules bounds the Python tasks one analyzer plans for a snapshot.
-const maxModules = 64
-
 // ReasonNoAnalyzableFiles: Python source is in scope (pack.SourceFiles) but
 // every file lies in a directory the pack never analyzes (a virtual
 // environment, site-packages, __pycache__): the task is planned and ends
@@ -127,13 +124,13 @@ func moduleDirs(files map[string]source.Entry) []string {
 // owningModule is the deepest module directory containing p; "." (the
 // implicit root module) when none does.
 func owningModule(p string, modules []string) string {
-	best := "."
-	for _, m := range modules {
-		if m != "." && pack.UnderDir(p, m) && (best == "." || len(m) > len(best)) {
-			best = m
+	for p != "." {
+		if _, found := slices.BinarySearch(modules, p); found {
+			return p
 		}
+		p = pack.DirOf(p)
 	}
-	return best
+	return "."
 }
 
 // module is one planned Python module of a snapshot and scope.
@@ -186,15 +183,19 @@ func planModules(m source.Manifest, scope domain.Scope) ([]module, error) {
 		dirs = append(dirs, d)
 	}
 	sort.Strings(dirs)
-	if len(dirs) > maxModules {
-		return nil, fmt.Errorf("snapshot has %d Python modules; at most %d are planned", len(dirs), maxModules)
-	}
 	out := make([]module, 0, len(dirs))
 	for _, d := range dirs {
 		mod := module{Dir: d, Files: byModule[d], Nested: []string{}}
 		sort.Strings(mod.Files)
-		for _, n := range modules {
-			if n != d && pack.UnderDir(n, d) {
+		nested := modules
+		if d != "." {
+			nested = modules[sort.SearchStrings(modules, d+"/"):]
+		}
+		for _, n := range nested {
+			if !pack.UnderDir(n, d) {
+				break
+			}
+			if n != d {
 				mod.Nested = append(mod.Nested, pack.RelTo(n, d))
 			}
 		}
@@ -255,7 +256,7 @@ func planFor(d pack.Descriptor) pack.PlanFunc {
 		for i, p := range ps {
 			out[i] = p.Task
 		}
-		return out, nil
+		return pack.LimitModules(out, d.Name), nil
 	}
 }
 

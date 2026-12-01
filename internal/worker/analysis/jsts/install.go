@@ -39,10 +39,10 @@ type InstallRoot struct {
 // InstallRoots groups the planned JS/TS modules of a manifest and scope by
 // install root, from the manifest only. An implicit root module without a
 // package.json and without a lockfile above it has no install root.
-func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, error) {
+func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, []string, error) {
 	mods, err := Modules(m, scope)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files := Included(m)
 	dirs, _ := PackageModules(files)
@@ -61,6 +61,7 @@ func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, error) 
 	}
 	byDir := map[string]*InstallRoot{}
 	var order []string
+	var omitted []string
 	for _, mod := range mods {
 		root := ""
 		for d := mod.Dir; ; d = parent(d) {
@@ -87,6 +88,10 @@ func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, error) 
 		if root == "" {
 			continue
 		}
+		if mod.BeyondLimit {
+			omitted = append(omitted, mod.Dir)
+			continue
+		}
 		r := byDir[root]
 		if r == nil {
 			r = &InstallRoot{Dir: root, Lockfiles: locks(root)}
@@ -111,10 +116,7 @@ func InstallRoots(m source.Manifest, scope domain.Scope) ([]InstallRoot, error) 
 		}
 		out = append(out, r)
 	}
-	if len(out) > MaxModules {
-		return nil, fmt.Errorf("snapshot has %d JS/TS install roots; at most %d are planned", len(out), MaxModules)
-	}
-	return out, nil
+	return out, omitted, nil
 }
 
 // parent is the snapshot-relative parent directory ("." stays ".").
@@ -150,7 +152,7 @@ const (
 // false when there is no usable record: the analyzer then runs exactly as
 // without one.
 func PreparedTrees(job analysis.Job, moduleDir string) (dirs []string, limitation string, ok bool) {
-	roots, err := InstallRoots(job.Snapshot.Manifest, job.Scope)
+	roots, _, err := InstallRoots(job.Snapshot.Manifest, job.Scope)
 	if err != nil {
 		return nil, "", false
 	}

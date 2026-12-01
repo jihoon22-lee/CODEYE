@@ -188,8 +188,17 @@ func within(root, p string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// sourceReason maps source acquisition errors to reason codes 1:1 by their text.
+// sourceReason exposes acquisition failures without sending paths or Git diagnostics.
 func sourceReason(err error) string {
+	var limit *source.LimitError
+	if errors.As(err, &limit) {
+		switch limit.Resource {
+		case "entries":
+			return nodeproto.ReasonSourceEntriesLimitExceeded
+		case "bytes":
+			return nodeproto.ReasonSourceBytesLimitExceeded
+		}
+	}
 	for _, e := range []error{source.ErrHoldsProtected, source.ErrAuthRequired, source.ErrUnreachable, source.ErrUnavailable, source.ErrUnstable, source.ErrLimit, source.ErrUnsupported, source.ErrIntegrity} {
 		if errors.Is(err, e) {
 			return e.Error()

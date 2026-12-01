@@ -50,6 +50,8 @@ type ManifestTask struct {
 	Executions  []ManifestExecution `json:"executions"`
 	Artifacts   []ManifestArtifact  `json:"artifacts"`
 	Limitations []string            `json:"limitations"`
+
+	OmittedModules []string `json:"omitted_modules,omitempty"`
 }
 
 type ManifestExecution struct {
@@ -156,6 +158,22 @@ func FormatTime(t time.Time) string {
 
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// ModuleOmission identifies a bounded dependency or test plan's summary task.
+func ModuleOmission(key string) (ecosystem, reason string) {
+	stage, rest, _ := strings.Cut(key, ".")
+	eco, suffix, _ := strings.Cut(rest, ".")
+	if suffix != "omitted" || (eco != "go" && eco != "python" && eco != "rust" && eco != "javascript") {
+		return "", ""
+	}
+	switch stage {
+	case "deps":
+		return eco, ReasonDependencyModuleLimit
+	case "test":
+		return eco, ReasonTestModuleLimit
+	}
+	return "", ""
+}
+
 // Validate enforces the invariants the report builder relies on.
 func (m ResultManifest) Validate() error {
 	if m.SchemaVersion != ResultManifestSchemaVersion {
@@ -185,6 +203,21 @@ func (m ResultManifest) Validate() error {
 		}
 		if t.Executions == nil || t.Artifacts == nil || t.Limitations == nil {
 			return invalidf("task %s arrays must not be null", t.Key)
+		}
+		_, omittedReason := ModuleOmission(t.Key)
+		isOmission := omittedReason != "" && t.Reason != nil && *t.Reason == omittedReason
+		if isOmission != (t.OmittedModules != nil) || (omittedReason != "" && t.Status == domain.TaskSucceeded) {
+			return invalidf("task %s omission record missing or unexpected", t.Key)
+		}
+		if isOmission {
+			if len(t.OmittedModules) == 0 || t.Required || t.Status != domain.TaskUnsupported || len(t.Executions) != 0 || len(t.Artifacts) != 0 {
+				return invalidf("task %s omitted modules but ran", t.Key)
+			}
+			for i, dir := range t.OmittedModules {
+				if (dir != "." && domain.ValidateEvidencePath(dir) != nil) || (i > 0 && t.OmittedModules[i-1] >= dir) {
+					return invalidf("task %s omitted module path", t.Key)
+				}
+			}
 		}
 		for _, e := range t.Executions {
 			if e.Name != "unreported" && !ValidTaskKey(e.Name) {

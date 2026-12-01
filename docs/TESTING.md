@@ -87,6 +87,7 @@ TC-02·TC-31의 "여러 사용자" 부분은 TC-140·TC-144·TC-145가 실행한
 | TC-53 | 승인 root 원자적 경계·symlink/FIFO 교체·credential 제외·원본 아래 data root | 경계 유지, credential 제외, 원본 아래 data root 거부 | REQ-002,015; TC-04 |
 | TC-54 | 변경 감지 재시도·불안정 실패·manifest 무결성·독립 workspace·retained retry | 안정 사본 또는 `source_unstable`, manifest 무결, retained retry는 원본 재확보 없음 | REQ-003,015; TC-03,04 |
 | TC-55 | 실제 Git 확보 | SHA 고정, filter 미실행, LFS/submodule 공백 표시, host/전송 제한, soft fetch quota | REQ-003,024,030 |
+| TC-353 | 로컬 폴더와 Git 커밋에서 파일 하나만 크기 한도를 초과한다. 항목 수와 전체 복사 바이트 한도도 각각 초과시킨다. | 큰 파일의 경로·크기·사유만 남고 경계 크기의 파일은 사본에 있다. 보고서는 제외한 파일 수와 목록 위치를 표시한다. Git 링크·서브모듈·LFS 포인터는 종류를 유지하고 기존 정책으로 제외한 큰 파일은 그 사유를 유지한다. 큰 파일만 제외한 실행의 시도 결과·보고서 상태·품질 판정은 그대로다. 항목 수와 전체 바이트 한도는 서로 다른 고정 사유로 중단하며 측정값은 로그에 있다. | REQ-003,012,013 |
 
 TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에서 수동으로 확인했다. 외부망이 차단된 내부 브리지에 서버의 `secure` export를 두고 WSL2 호스트 커널에서 `ro,vers=4.1,sec=sys`로 마운트했다. Red Hat UBI 8.10 사용자 공간에서 UID 1000으로 실제 `codeye up --offline`을 실행했고 PostgreSQL 17은 같은 환경의 로컬 DB로 띄웠다. 탐색 산출물에 기록된 README SHA-256이 원본과 일치했다. 모델 미설정 상태에서 run이 `partial`로 끝났으며 로그인한 웹 화면에서 보고서를 열고 HTML을 내보냈다.
 
@@ -159,6 +160,7 @@ Go 형식 비교는 TC-07·TC-08·TC-101의 판정과 범위를 따른다. `Test
 | TC-67 | 타입 오류 부분 파싱, 잘림·손상·analyzer 오류 | 실패로 기록하고 0건으로 바꾸지 않음 | REQ-007,008; TC-08 |
 | TC-68 | 오프라인 의존 모듈·toolchain 부족, snapshot 밖 `replace` | configuration_error, 다운로드 fallback 없음, `replace`는 실행 전 거부 | REQ-015; NFR-006 |
 | TC-69 | timeout·취소·실행 거부·정리 불확실·비 Go 입력, probe 실패. 분석기 팩 composite에서 Go 소스가 범위에 없음, 분석기가 없는 언어의 소스, 지원 언어 소스 없음 | 각 상태 기록, probe 실패 시 capability 미광고. Go 소스가 없으면 go vet 작업을 계획하지 않는다. 분석기가 없는 언어의 소스는 필수가 아닌 공백 작업(`pack-gap.<생태계>`, `analyzer_pack_missing`)과 보고서 `static_analysis_gap`으로, 지원 언어 소스가 없으면 `static_analysis_not_planned`로 보이며 보고서는 `partial`이다 | REQ-012,022,035; TC-18 |
+| TC-354 | Go·Python·Rust·JS/TS의 기본·보조 검사기에 65개 이상 모듈을 넣고, 이름에 하이픈이 있는 검사기와 뒤쪽 모듈에만 TypeScript 설정이 있는 경우를 확인한다. | 검사기는 경로 순서로 64개를 계획한다. 나머지 대상 모듈의 경로와 미분석 수가 도구 기록과 스키마를 통과한 보고서에 남는다. 의존성 준비와 기존 테스트의 누락도 각 절에서 확인할 수 있다. 시도 결과는 기존 필수 작업 성공 규칙을 따르고, 다른 필수 작업이 모두 성공해도 모듈 공백이 있는 보고서는 부분 완료이며 기존 품질 판정 규칙을 따른다. | REQ-006,007,012,013 |
 | TC-70 | build constraint·cgo로 빠진 패키지, 무시 파일, 분석 패키지 0개, 중첩 모듈·scope, workspace drift | 범위 표시, 0개는 미지원, drift 실패·위치 미연결, handler registry·result manifest 검증 | REQ-006,008; TC-05 |
 | TC-101 | 각 분석기 팩. 도구 경로 없음, 잘못된 경로·버전, 필요한 toolchain(`--go`, 공유 `--node`) 없음·검증 실패 | 작업은 계획되고 `unsupported`(`tool_not_configured`·`tool_unavailable`·`toolchain_not_configured`)로 끝난다. 처리 파일 0이 알려지고 성공·0건 통과로 세지 않는다. 공유 toolchain은 시작 시 한 번 검증하고 그 핸들로만 도구 스크립트를 실행한다(`#!` 해석 없음). 탐색은 `not_probed`·`probe_failed`를 기록하고 PATH 검색·다운로드가 없다. | REQ-007,012,013,015 |
 | TC-102 | 같은 스냅샷에서 두 분석 엔진이 같은 줄·같은 구성을 보고, 같은 행에 다른 메시지 | 중복 검사는 규칙 선택에서 제외하고 남은 관찰은 도구별로 분리한다. 같은 분석기·규칙·위치·메시지만 한 finding으로 묶는다. 처리 파일은 합집합으로 센다. | REQ-007,008,009,013; TC-09,13 |
@@ -637,10 +639,10 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 |---|---|---|
 | REQ-001,004,005 | ARCHITECTURE, REVIEW, REPORT, OPERATIONS | TC-01,05,96,97,265 |
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256~264 |
-| REQ-003 | ARCHITECTURE | TC-03,04 |
-| REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08 |
+| REQ-003 | ARCHITECTURE | TC-03,04,353 |
+| REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354 |
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16 |
-| REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134 |
+| REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189,191 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24 |

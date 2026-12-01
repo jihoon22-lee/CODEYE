@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 )
 
@@ -34,19 +35,20 @@ type DependencyModule struct {
 // DependencyModules lists the modules the type checkers plan for the job's
 // manifest and scope, with the same key suffixes. A placeholder module (no
 // analyzable file) has nothing to check and is left out.
-func DependencyModules(job analysis.Job) ([]DependencyModule, error) {
+func DependencyModules(job analysis.Job) ([]DependencyModule, []string, error) {
 	ps, err := planTasks(MypyDescriptor(), job)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	kept, omitted := pack.SplitModules(ps, func(p planned) string { return p.Module.Dir })
 	var out []DependencyModule
-	for _, p := range ps {
+	for _, p := range kept {
 		if p.Module.Placeholder {
 			continue
 		}
 		out = append(out, DependencyModule{Suffix: strings.TrimPrefix(p.Task.Spec.Key, MypyName), Dir: p.Module.Dir})
 	}
-	return out, nil
+	return out, omitted, nil
 }
 
 // SitePackagesRel is the site-packages directory of a prepared tree,

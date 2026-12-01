@@ -94,7 +94,8 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	if spec.Key == noEntries {
 		return unsupported("test_entries_unavailable")
 	}
-	if !job.AllowRepositoryCode {
+	// A scope summary runs no project code and keeps its planning reason when execution is disabled.
+	if _, reason := analysis.ModuleOmission(spec.Key); !job.AllowRepositoryCode && reason == "" {
 		if job.RepositoryCodeWithheld {
 			return unsupported(pack.ReasonRepositoryCodeNotOffered)
 		}
@@ -106,6 +107,9 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	}
 	for _, p := range list {
 		if p.spec.Key == spec.Key {
+			if len(p.omittedModules) > 0 {
+				return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: analysis.ReasonTestModuleLimit, OmittedModules: p.omittedModules}
+			}
 			return h.run(ctx, job, p, runner)
 		}
 	}

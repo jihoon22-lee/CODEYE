@@ -11,9 +11,10 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/deps"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -28,6 +29,7 @@ const (
 )
 
 type testPlan struct {
+	omittedModules   []string
 	spec             analysis.TaskSpec
 	dir              string
 	args             []string
@@ -40,10 +42,21 @@ func task(key, dir, title string, args ...string) testPlan {
 	return testPlan{spec: analysis.TaskSpec{Key: key, Title: title, Stage: domain.StageTest, Required: true}, dir: dir, args: args}
 }
 
+// withOmissions retains the module paths whose test entry points were not planned.
+func withOmissions(plans []testPlan, ecosystem string, dirs []string) []testPlan {
+	if len(dirs) == 0 {
+		return plans
+	}
+	p := task("test."+ecosystem+".omitted", ".", "모듈 한도로 테스트 생략")
+	p.spec.Required = false
+	p.omittedModules = dirs
+	return append(plans, p)
+}
+
 func plans(job analysis.Job) ([]testPlan, error) {
 	manifest := job.Snapshot.Manifest
 	files := govet.IncludedFiles(manifest)
-	goModules, err := govet.PlanModules(manifest, job.Scope, goKey, "Go 테스트")
+	goModules, omittedGo, err := govet.PlanModules(manifest, job.Scope, goKey, "Go 테스트")
 	if err != nil {
 		return nil, err
 	}
@@ -55,39 +68,50 @@ func plans(job analysis.Job) ([]testPlan, error) {
 			out = append(out, task(mod.Key, mod.ModuleDir, mod.Title, mod.Patterns...))
 		}
 	}
-	out = append(out, javascriptPlans(job)...)
+	out = withOmissions(out, "go", omittedGo)
+	js, err := javascriptPlans(job)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, js...)
 	out = append(out, cmakePlans(job, files)...)
 	java, err := javaPlans(job)
 	if err != nil {
 		return nil, err
 	}
 	out = append(out, java...)
-	pyModules, err := (deps.PythonFetcher{}).Plan(job)
+	pyModules, omittedPython, err := python.DependencyModules(job)
 	if err != nil {
 		return nil, err
 	}
+	var pyDirs []string
+	for _, m := range pyModules {
+		pyDirs = append(pyDirs, m.Dir)
+	}
+	pyDirs = append(pyDirs, omittedPython...)
 	for _, mod := range pyModules {
 		if !pack.PathInScope(mod.Dir, job.Scope) {
 			continue
 		}
 		// unittest's conventional test directory may be a namespace-free
 		// directory, so use it directly when present.
-		if start := pythonTests(mod.Dir, pyModules, files); start != "" {
+		if start := pythonTests(mod.Dir, pyDirs, files); start != "" {
 			p := task(pythonKey+mod.Suffix, mod.Dir, "Python 테스트", start)
 			p.runner = "unittest"
-			if usesPytest(job, mod.Dir, pyModules, files) {
+			if usesPytest(job, mod.Dir, pyDirs, files) {
 				p.runner = "pytest"
 				p.args = nil
-				for _, nested := range pyModules {
-					if nested.Dir != mod.Dir && pack.UnderDir(nested.Dir, mod.Dir) {
-						p.args = append(p.args, "--ignore="+strings.TrimPrefix(nested.Dir, strings.TrimPrefix(mod.Dir+"/", "./")))
+				for _, nested := range pyDirs {
+					if nested != mod.Dir && pack.UnderDir(nested, mod.Dir) {
+						p.args = append(p.args, "--ignore="+strings.TrimPrefix(nested, strings.TrimPrefix(mod.Dir+"/", "./")))
 					}
 				}
 			}
 			out = append(out, p)
 		}
 	}
-	rustModules, err := rustpack.PlanModules(manifest, job.Scope)
+	out = withOmissions(out, "python", omittedPython)
+	rustModules, omittedRust, err := rustpack.PlanModules(manifest, job.Scope)
 	if err != nil {
 		return nil, err
 	}
@@ -96,17 +120,14 @@ func plans(job analysis.Job) ([]testPlan, error) {
 			out = append(out, rustTestPlans(files, mod)...)
 		}
 	}
+	out = withOmissions(out, "rust", omittedRust)
 	if len(out) == 0 {
 		out = append(out, task(noEntries, ".", "기존 테스트 진입점 확인"))
 	}
 	return out, nil
 }
 
-func pythonTests(dir string, modules []deps.Module, files map[string]source.Entry) string {
-	var moduleDirs []string
-	for _, mod := range modules {
-		moduleDirs = append(moduleDirs, mod.Dir)
-	}
+func pythonTests(dir string, moduleDirs []string, files map[string]source.Entry) string {
 	start := ""
 	for file := range files {
 		base := path.Base(file)
@@ -126,7 +147,7 @@ func pythonTests(dir string, modules []deps.Module, files map[string]source.Entr
 	return start
 }
 
-func usesPytest(job analysis.Job, dir string, modules []deps.Module, files map[string]source.Entry) bool {
+func usesPytest(job analysis.Job, dir string, moduleDirs []string, files map[string]source.Entry) bool {
 	if _, ok := files[path.Join(dir, "pytest.ini")]; ok {
 		return true
 	}
@@ -143,10 +164,6 @@ func usesPytest(job analysis.Job, dir string, modules []deps.Module, files map[s
 		}) {
 			return true
 		}
-	}
-	var moduleDirs []string
-	for _, mod := range modules {
-		moduleDirs = append(moduleDirs, mod.Dir)
 	}
 	for name, entry := range files {
 		owner, ok := govet.OwningModule(name, moduleDirs)
@@ -175,13 +192,26 @@ type packageScripts struct {
 	OptionalDependencies json.RawMessage   `json:"optionalDependencies"`
 }
 
-func javascriptPlans(job analysis.Job) []testPlan {
+func javascriptPlans(job analysis.Job) ([]testPlan, error) {
+	mods, err := jsts.Modules(job.Snapshot.Manifest, job.Scope)
+	if err != nil {
+		return nil, err
+	}
+	var omitted []string
+	excluded := map[string]bool{}
+	for _, m := range mods {
+		if m.BeyondLimit {
+			omitted = append(omitted, m.Dir)
+			excluded[m.Dir] = true
+		}
+	}
+
 	var out []testPlan
 	var n int
 	full := job
 	full.Scope = domain.Scope{Kind: "full"}
 	for _, file := range anypack.Files(full, func(p string) bool { return path.Base(p) == "package.json" }, true) {
-		if file.Size == nil || *file.Size > 1<<20 || anypack.ThirdPartyDirectory(file.Path) {
+		if excluded[path.Dir(file.Path)] || file.Size == nil || *file.Size > 1<<20 || anypack.ThirdPartyDirectory(file.Path) {
 			continue
 		}
 		body, err := govet.ReadSnapshotFile(job.Snapshot.SnapshotDir, file.Path)
@@ -226,7 +256,7 @@ func javascriptPlans(job analysis.Job) []testPlan {
 			}
 		}
 	}
-	return out
+	return withOmissions(out, "javascript", omitted), nil
 }
 
 func aggregateScript(command string, scripts map[string]string) bool {

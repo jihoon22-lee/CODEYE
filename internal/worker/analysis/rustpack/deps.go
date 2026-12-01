@@ -10,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -34,16 +35,17 @@ type Module struct {
 // PlanModules lists the Cargo modules of the manifest and scope with
 // cargo check's planner (no placeholder: a snapshot without a module has
 // none).
-func PlanModules(m source.Manifest, scope domain.Scope) ([]Module, error) {
+func PlanModules(m source.Manifest, scope domain.Scope) ([]Module, []string, error) {
 	pr, err := planModules(m, scope, CheckName, KindCheck.title())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	kept, omitted := pack.SplitModules(pr.Modules, func(mod moduleTask) string { return mod.Dir })
 	out := make([]Module, 0, len(pr.Modules))
-	for _, mod := range pr.Modules {
+	for _, mod := range kept {
 		out = append(out, Module{Suffix: strings.TrimPrefix(mod.Key, CheckName), Dir: mod.Dir})
 	}
-	return out, nil
+	return out, omitted, nil
 }
 
 // prepared is what a cargo task takes from a usable deps.rust record.

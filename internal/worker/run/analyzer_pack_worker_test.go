@@ -5,6 +5,7 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,11 +22,13 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/deps"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -433,5 +436,134 @@ func TestNonGoSnapshotsShowTheGapNotARequiredFailure(t *testing.T) {
 				t.Fatalf("tool rows %v", analyzers)
 			}
 		})
+	}
+}
+
+func TestSizeAndModuleLimitsReachReportGaps(t *testing.T) {
+	files := map[string]string{"large.bin": strings.Repeat("x", int(source.DefaultLimits().MaxFileBytes)+1)}
+	for i := 0; i <= pack.MaxModules; i++ {
+		dir := fmt.Sprintf("pkg%02d/", i)
+		files[dir+"pyproject.toml"] = "[project]\n"
+		files[dir+"app.py"] = "value = 1\n"
+	}
+	result := runPackCatalog(t, files, nil, func(t *testing.T, c *pack.Composite) *pack.Composite {
+		ruff, ok := c.Owner("ruff")
+		if !ok {
+			t.Fatal("missing ruff analyzer")
+		}
+		only, err := pack.NewComposite(ruff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return only
+	})
+	r := result.report
+	if result.complete.Outcome != nodeproto.OutcomePartial || r.Status != report.StatusPartial || r.QualityVerdict != report.VerdictInconclusive {
+		t.Fatalf("completion %s report %s/%s", result.complete.Outcome, r.Status, r.QualityVerdict)
+	}
+	if !slices.Contains(r.Limitations, source.ExcludedFileSize+":1") {
+		t.Fatal(r.Limitations)
+	}
+	for _, want := range []struct{ code, subject, detail string }{{source.ExcludedFileSize, "large.bin", ""}, {obsdoc.ReasonModuleLimit, "ruff · pkg64", ""}} {
+		if !slices.ContainsFunc(r.Gaps, func(g report.Gap) bool {
+			return g.Code == want.code && g.Subject != nil && *g.Subject == want.subject && ((g.Detail == nil && want.detail == "") || (g.Detail != nil && *g.Detail == want.detail))
+		}) {
+			t.Fatalf("missing gap %+v", want)
+		}
+	}
+	if !slices.ContainsFunc(r.Coverage.Tools, func(t report.ToolCoverage) bool {
+		return t.TaskKey == "ruff.omitted" && t.ProcessedFiles != nil && *t.ProcessedFiles == 0 && t.Packages["not_analyzed"] == 1
+	}) {
+		t.Fatal("module omitted from tool coverage")
+	}
+}
+
+// Keep only the coverage records and one successful task so the test can
+// exercise the worker upload and publication without running project tools.
+type omissionTasks struct{ analysis.Handler }
+
+func (h omissionTasks) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {
+	tasks, err := h.Handler.Plan(ctx, job)
+	for _, s := range tasks {
+		if strings.HasSuffix(s.Key, ".m65") || strings.HasSuffix(s.Key, ".m66") || (strings.HasSuffix(s.Key, ".omitted") && s.Required) {
+			return nil, fmt.Errorf("unexpected executable or required task %s", s.Key)
+		}
+	}
+	return slices.DeleteFunc(tasks, func(s analysis.TaskSpec) bool { return s.Key != "t.one" && !strings.HasSuffix(s.Key, ".omitted") }), err
+}
+func TestDependencyAndTestModuleGapsReachReport(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 66; i++ {
+		dir := filepath.Join(e.src, fmt.Sprintf("p%02d", i))
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range map[string]string{"go.mod": "module x", "app_test.go": "package x", "Cargo.toml": "[package]", "lib.rs": "", "pyproject.toml": "[project]", "test_app.py": "", "package.json": `{"scripts":{"test":"node --test"}}`, "index.ts": "", "package-lock.json": "{}"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	base, err := deps.Wrap(&testHandler{script: "true"}, deps.Config{CacheRoot: t.TempDir(), Offline: true}, deps.Fetchers()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := omissionTasks{testexec.New(base, testexec.Config{})}
+	fa, in, done, _ := startWorker(t, h)
+	defer func() {
+		in.Close()
+		if code := <-done; code != 0 {
+			t.Errorf("worker exit %d", code)
+		}
+	}()
+	fa.hello(e)
+	job := localJob(e)
+	job.Profile = "with-tests"
+	job.AllowDependencyFetch = true
+	if err := fa.conn.Send(job); err != nil {
+		t.Fatal(err)
+	}
+	completed := waitComplete(t, fa)
+	if completed.ResultManifestClientArtifact == nil {
+		t.Fatal(completed)
+	}
+	fa.mu.Lock()
+	defer fa.mu.Unlock()
+	var m analysis.ResultManifest
+	id := *completed.ResultManifestClientArtifact
+	if err := json.Unmarshal(fa.artifacts[id], &m); err != nil {
+		t.Fatal(err)
+	}
+	input := reportInput(t, fa, m, id)
+	input.Run.Profile = "with-tests"
+	for i := range input.Tasks {
+		key := input.Tasks[i].Key
+		if strings.HasPrefix(key, "test.") {
+			input.Tasks[i].Stage = string(domain.StageTest)
+		} else if strings.HasPrefix(key, "deps.") {
+			input.Tasks[i].Stage = string(domain.StageEnvironment)
+		}
+	}
+	r, err := report.Build(input, report.DefaultRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, eco := range []string{"go", "javascript", "python", "rust"} {
+		for _, kind := range []string{"deps", "test"} {
+			section, code := report.SectionEnvironment, "dependency_module_limit_exceeded"
+			if kind == "test" {
+				section, code = report.SectionReport, "test_module_limit_exceeded"
+			}
+			for _, dir := range []string{"p64", "p65"} {
+				if !slices.ContainsFunc(r.Gaps, func(g report.Gap) bool {
+					return g.Section == section && g.Code == code && g.Subject != nil && *g.Subject == eco+" · "+dir && g.Detail == nil
+				}) {
+					t.Errorf("missing %s %s %s", kind, eco, dir)
+				}
+			}
+		}
+	}
+	if r.Coverage.TestStatus != report.TestNotRun || r.Status != report.StatusPartial {
+		t.Fatal(r.Coverage.TestStatus, r.Status)
 	}
 }

@@ -64,8 +64,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 		return Report{}, invalidf("source manifest is invalid")
 	}
 	index := &SourceIndex{entries: map[string]string{}}
-	var included []string
+	var included, oversized []string
 	for _, e := range manifest.Entries {
+		if e.ExcludedReason == source.ExcludedFileSize {
+			oversized = append(oversized, e.Path)
+		}
 		if (e.Kind == "file" || e.Kind == "lfs_pointer") && e.ExcludedReason == "" {
 			index.entries[e.Path] = e.SHA256
 			index.files++
@@ -80,6 +83,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 	index.shipped = record.ShippedSourceIn(included, domain.Scope{Kind: in.Run.ScopeKind, Paths: in.Run.ScopePaths}, in.PullRequest != nil, changed)
 	lim := newSet()
+	if len(oversized) > 0 {
+		lim.add(source.ExcludedFileSize + ":" + itoa(len(oversized)))
+	}
 	notes := newSet()
 	r := Report{
 		Project:       in.Project,
@@ -411,6 +417,10 @@ func Build(in Input, reg *Registry) (Report, error) {
 		if st.facts.Status == string(domain.TaskSucceeded) && rm != nil && !st.rejected {
 			readable = true
 		}
+		_, omissionReason := analysis.ModuleOmission(k)
+		if st.facts.Status == string(domain.TaskUnsupported) && st.facts.Reason != nil && (*st.facts.Reason == obsdoc.ReasonModuleLimit || omissionReason != "" && *st.facts.Reason == omissionReason) {
+			incompleteResult = true
+		}
 		if st.facts.Required && st.facts.Status != string(domain.TaskSucceeded) {
 			requiredMissing = true
 		}
@@ -467,7 +477,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	r.Limitations = lim.list()
 	// The sections read the finished report and the task states; they never
 	// change a limitation, note, count, status or verdict.
-	composeSections(&r, in, states, keys, rm != nil)
+	composeSections(&r, in, states, keys, rm != nil, oversized)
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
 	attachExcerpts(&r, snippets, documentSnippets, legacyExcerpts)

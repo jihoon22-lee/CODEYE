@@ -101,12 +101,12 @@ func TestPythonPlanFollowsTheTypeCheckerModules(t *testing.T) {
 	if want := []string{"deps.python", "deps.python.m01", "mypy"}; !slices.Equal(keys, want) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}
-	mods, _ := python.DependencyModules(job)
+	mods, _, _ := python.DependencyModules(job)
 	if len(mods) != 2 || mods[1].Dir != "svc" || mods[1].Suffix != ".m01" {
 		t.Fatalf("modules %+v", mods)
 	}
 	only, _ := jobOf(t, map[string]string{"venv/lib/x.py": "x = 1\n"})
-	if mods, _ := python.DependencyModules(only); len(mods) != 0 {
+	if mods, _, _ := python.DependencyModules(only); len(mods) != 0 {
 		t.Fatalf("placeholder module planned: %+v", mods)
 	}
 }

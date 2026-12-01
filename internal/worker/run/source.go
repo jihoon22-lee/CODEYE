@@ -75,6 +75,10 @@ func (w *worker) acquire(a *attempt) string {
 	}
 	result := "ok"
 	if err != nil {
+		var limit *source.LimitError
+		if errors.As(err, &limit) {
+			w.log("warn", reason, limit.Error())
+		}
 		result = reason
 		if errors.Is(err, source.ErrRecoveryRequired) {
 			a.uncertain.Store(true)

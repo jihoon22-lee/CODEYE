@@ -2,6 +2,8 @@ package python
 
 import (
 	"context"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"slices"
 	"strings"
 	"testing"
@@ -270,5 +272,11 @@ func TestRulePackSelections(t *testing.T) {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("pyright config lacks %s:\n%s", want, cfg)
 		}
+	}
+}
+
+func TestCompanionModulePlanAndRun(t *testing.T) {
+	for _, a := range []pack.Analyzer{&Ruff{base: base{desc: RuffDescriptor()}}, &Mypy{base: base{desc: MypyDescriptor()}}, &Pyright{base: base{desc: PyrightDescriptor()}}, &Bandit{base: base{desc: BanditDescriptor()}}} {
+		t.Run(a.Descriptor().Name, func(t *testing.T) { packtest.CheckModuleLimit(t, a, "pyproject.toml", "app.py") })
 	}
 }

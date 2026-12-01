@@ -118,6 +118,7 @@ func plan(job analysis.Job, typed bool) ([]pack.Task, error) {
 		name, title = TypedName, "eslint type-aware "
 	}
 	var out []pack.Task
+	var omitted []string
 	for _, m := range mods {
 		n := len(m.Files)
 		if typed {
@@ -131,10 +132,14 @@ func plan(job analysis.Job, typed bool) ([]pack.Task, error) {
 				continue
 			}
 		}
+		if m.BeyondLimit {
+			omitted = append(omitted, m.Dir)
+			continue
+		}
 		out = append(out, pack.Task{Spec: analysis.TaskSpec{Key: jsts.Key(name, m), Required: !typed, Title: title + strings.Join(m.Patterns, " ") + " in " + m.Dir,
 			Stage: domain.StageStaticAnalysis}, Module: m.Dir, Patterns: append([]string{}, m.Patterns...), FilesInScope: &n})
 	}
-	return out, nil
+	return pack.WithModuleGap(out, name, omitted), nil
 }
 
 // Config selects the operator-installed tool. Nothing is searched in PATH
@@ -287,6 +292,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	}
 	if pt == nil {
 		return pack.Failed(analysis.ReasonHandlerError, pack.ReasonUnknownTask)
+	}
+	if len(pt.OmittedModules) > 0 {
+		return pack.NotRun(job, a.Descriptor(), *pt, obsdoc.ReasonModuleLimit)
 	}
 	var mod jsts.Module
 	for _, m := range mods {

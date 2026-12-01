@@ -45,7 +45,7 @@
 | `any.gitleaks` | `gitleaks` | 아니오 | `--gitleaks` | 아니오 | `codeye-secrets-gitleaks` v1 | `honored` / `disabled` |
 | `any.opengrep` | `opengrep` | 아니오 | `--opengrep` | 아니오 | `codeye-taint` v2 | `overridden` / `reported` |
 
-go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder와 비교가 합성한다([규칙 문맥과 소스 안 억제](#규칙-문맥과-소스-안-억제)). 모듈 단위 분석기는 루트 모듈의 key에 이름만 쓰고 나머지 모듈은 경로 정렬 순서로 `.m01`부터 붙인다. 모듈이 64개를 넘으면 계획 오류다. 무엇이 모듈인지는 팩별 절이 정한다. C/C++과 `any` 분석기는 작업 하나다.
+go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder와 비교가 합성한다([규칙 문맥과 소스 안 억제](#규칙-문맥과-소스-안-억제)). 모듈 단위 분석기는 루트 모듈의 key에 이름만 쓰고 나머지 모듈은 경로 정렬 순서로 `.m01`부터 붙인다. Go·Python·Rust·JS/TS의 모듈 단위 검사기는 범위에 맞는 모듈을 기존 경로 순서로 최대 64개까지 실행 대상으로 삼는다. 초과분은 검사기마다 `<이름>.omitted` 작업 하나에 묶는다. 이 작업은 도구 실행 없이 `unsupported`와 `analyzer_module_limit_exceeded`를 기록한다. 관찰 문서의 `coverage.omitted_modules`에 빠진 상대 경로를 모두 싣고, 단위는 `module`, 미분석 수는 `units.not_analyzed`, 처리한 경로는 빈 배열이다. 누락 목록은 필수 작업 수에 포함하지 않는다. JS/TS는 범위에 소스가 있는 모듈의 공통 순서에서 먼저 64개를 고르고 그 안에서 각 검사기의 적용 조건을 확인한다. 뒤쪽 모듈 중 그 검사기가 다룰 대상은 미분석 목록에 남는다. 설치할 디렉터리도 같은 모듈 순서에서 정한다. 무엇이 모듈인지는 팩별 절이 정한다. C/C++과 `any` 분석기는 작업 하나다.
 
 ## 도구 설정
 

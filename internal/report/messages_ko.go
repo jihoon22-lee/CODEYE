@@ -649,6 +649,8 @@ var koSectionLabels = map[string]string{
 	"gap.compile_db_not_generated":       "C/C++ compile DB를 만들지 못했다",
 	"gap.dependencies_not_fetched":       "의존성 받기를 하지 않아 분석기가 의존성을 찾지 못했다",
 	"gap.dependency_versions_not_pinned": "의존성 버전이 lockfile로 고정되지 않았다",
+	"gap.file_size_limit_exceeded":       "파일 크기 한도를 넘어 제외함",
+	"gap.analyzer_module_limit_exceeded": "검사기 한도 64개를 넘어 검사하지 못한 모듈",
 	"gap.discovery_limitation":           "탐색 한계",
 	"gap.document_budget_exceeded":       "예산 초과로 읽지 않은 문서",
 	"gap.document_excluded":              "제외한 문서",
@@ -686,6 +688,9 @@ var koSectionLabels = map[string]string{
 	"gap.role_result_rejected":           "역할 기록이 거부됐다",
 	"gap.role_skipped":                   "역할을 생략했다",
 	"gap.exposure_unknown":               "모델에 보낸 파일 수를 알 수 없다",
+
+	"gap.dependency_module_limit_exceeded": "모듈 한도로 이 모듈의 의존성 준비를 생략함",
+	"gap.test_module_limit_exceeded":       "모듈 한도로 이 모듈의 테스트를 계획하지 않음",
 
 	"gap.review_scope_budget_exhausted":      "호출 상한 때문에 요청에 넣지 못한 소스 범위",
 	"gap.review_scope_line_input_limit":      "입력 크기 한도로 요청에 넣지 못한 소스 범위",

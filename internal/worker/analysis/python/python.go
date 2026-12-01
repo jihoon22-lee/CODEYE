@@ -373,11 +373,14 @@ type toolRun interface {
 // scratch, identify the tool, run the tool, check the workspace, assemble
 // and write the envelope.
 func (b *base) run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner, t toolRun) analysis.TaskResult {
+	if task.Key == b.desc.Name+".omitted" {
+		return pack.RunModuleLimit(ctx, job, b.desc, b.Plan)
+	}
 	ps, err := planTasks(b.desc, job)
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "plan_failed")
 	}
-	p := findPlanned(ps, task.Key)
+	p := findPlanned(ps[:min(len(ps), pack.MaxModules)], task.Key)
 	if p == nil {
 		return pack.Failed(analysis.ReasonHandlerError, pack.ReasonUnknownTask)
 	}

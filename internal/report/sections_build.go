@@ -15,7 +15,7 @@ import (
 // finished report and the task states. It is read-only towards everything
 // Build decided before it: no limitation, note, count, rejection, status or
 // verdict depends on a section.
-func composeSections(r *Report, in Input, states map[string]*taskState, keys []string, manifest bool) {
+func composeSections(r *Report, in Input, states map[string]*taskState, keys []string, manifest bool, oversized []string) {
 	c := sectionContext{r: r, states: states, keys: keys, manifest: manifest, fixed: len(in.Tasks) > 0, recorded: true}
 	for _, t := range in.Tasks {
 		if t.Stage == "" {
@@ -29,7 +29,7 @@ func composeSections(r *Report, in Input, states map[string]*taskState, keys []s
 	r.Metrics = c.metrics()
 	r.Secrets = c.secrets()
 	r.CodeReview = c.codeReview()
-	r.Gaps = c.gaps()
+	r.Gaps = c.gaps(oversized)
 	o := overviewOf(*r)
 	r.Overview = &o
 }

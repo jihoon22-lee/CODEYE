@@ -109,11 +109,16 @@
               "secret_file_policy",
               "link_not_followed",
               "special_file_not_copied",
+              "file_size_limit_exceeded",
               "submodule_not_acquired"
             ]
           }
         },
         "allOf": [
+          {
+            "if": {"required": ["excluded_reason"], "properties": {"excluded_reason": {"const": "file_size_limit_exceeded"}}},
+            "then": {"properties": {"kind": {"const": "file"}, "size_bytes": {"type": "integer", "minimum": 1}, "sha256": false, "encoding": false}}
+          },
           {
             "if": {
               "properties": {

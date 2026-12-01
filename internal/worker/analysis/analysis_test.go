@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"go/parser"
 	"go/token"
@@ -186,5 +187,36 @@ func TestNoProcessOrNetworkImports(t *testing.T) {
 	})
 	if err != nil || count < 8 {
 		t.Fatalf("walk: %v (files=%d)", err, count)
+	}
+}
+
+func TestModuleOmissionManifest(t *testing.T) {
+	body, err := os.ReadFile("../../../examples/result-manifest-module-limit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m ResultManifest
+	if err := json.Unmarshal(body, &m); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*ManifestTask){
+		func(t *ManifestTask) { t.Status = domain.TaskSucceeded },
+		func(t *ManifestTask) { t.OmittedModules = nil },
+		func(t *ManifestTask) { t.OmittedModules = []string{"../../outside"} },
+		func(t *ManifestTask) { t.OmittedModules = []string{"pkg", "pkg"} },
+		func(t *ManifestTask) { t.Required = true },
+		func(t *ManifestTask) { t.Key = "test.python.omitted" },
+		func(t *ManifestTask) { t.Executions = []ManifestExecution{{}} },
+	} {
+		row := m.Tasks[0]
+		mutate(&row)
+		changed := m
+		changed.Tasks = []ManifestTask{row}
+		if err := changed.Validate(); err == nil {
+			t.Fatalf("accepted invalid scope record %+v", row)
+		}
 	}
 }

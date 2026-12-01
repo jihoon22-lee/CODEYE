@@ -173,6 +173,9 @@ func (w *worker) manifestForTask(a *attempt, t *taskRun, status domain.TaskStatu
 		status, reason = domain.TaskFailed, nodeproto.ReasonArtifactUploadFailed
 	}
 	mt.Status = status
+	if status == domain.TaskUnsupported && reason == res.Reason {
+		mt.OmittedModules = res.OmittedModules
+	}
 	if reason != "" {
 		r := reason
 		mt.Reason = &r

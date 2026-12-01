@@ -339,11 +339,15 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 		}
 		s.Manifest.SourceSHA = got
 	}
-	tree, err := run(nil, int64(limits.MaxFiles)*8192, "ls-tree", "-r", "-z", "--full-tree", s.Manifest.SourceSHA)
+	tree, err := run(nil, int64(limits.MaxFiles)*8192, "ls-tree", "-l", "-r", "-z", "--full-tree", s.Manifest.SourceSHA)
+	if errors.Is(err, ErrLimit) && !errors.Is(err, ErrRecoveryRequired) {
+		// Each valid tree record fits in 8192 bytes. A longer listing necessarily crosses the entry cap.
+		return Snapshot{}, &LimitError{"entries", int64(limits.MaxFiles) + 1, int64(limits.MaxFiles)}
+	}
 	if err != nil {
 		return Snapshot{}, err
 	}
-	type record struct{ mode, oid, path string }
+	type record struct{ mode, oid, path, size string }
 	var records []record
 	names := map[string]bool{}
 	for _, raw := range bytes.Split(tree, []byte{0}) {
@@ -351,11 +355,11 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 			continue
 		}
 		if len(records) >= limits.MaxFiles {
-			return Snapshot{}, ErrLimit
+			return Snapshot{}, &LimitError{"entries", int64(len(records) + 1), int64(limits.MaxFiles)}
 		}
 		header, path, ok := strings.Cut(string(raw), "\t")
 		fields := strings.Fields(header)
-		if !ok || len(fields) != 3 || !objectID.MatchString(fields[2]) || !portablePath(path) {
+		if !ok || len(fields) != 4 || !objectID.MatchString(fields[2]) || !portablePath(path) {
 			return Snapshot{}, ErrUnsupported
 		}
 		folded := strings.ToLower(path)
@@ -363,8 +367,9 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 			return Snapshot{}, ErrUnsupported
 		}
 		names[folded] = true
-		records = append(records, record{fields[0], fields[2], path})
+		records = append(records, record{fields[0], fields[2], path, fields[3]})
 	}
+	var total int64
 	var inputs []string
 	var entries []Entry
 	for _, r := range records {
@@ -383,6 +388,21 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 			e.ExcludedReason = "submodule_not_acquired"
 			s.Manifest.Limitations = append(s.Manifest.Limitations, "submodule_objects_not_acquired")
 		case "100644", "100755":
+			if e.ExcludedReason == "" {
+				size, err := strconv.ParseInt(r.size, 10, 64)
+				if err != nil || size < 0 {
+					return Snapshot{}, ErrUnavailable
+				}
+				e.Size = &size
+				if size > limits.MaxFileBytes {
+					e.ExcludedReason = ExcludedFileSize
+				} else {
+					total += size
+					if total > limits.MaxTotalBytes {
+						return Snapshot{}, &LimitError{"bytes", total, limits.MaxTotalBytes}
+					}
+				}
+			}
 		default:
 			return Snapshot{}, ErrUnsupported
 		}
@@ -397,7 +417,7 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if err = extractObjects(ctx, &s, entries, batch, inputs, limits); err != nil {
+	if err = extractObjects(ctx, &s, entries, batch, inputs); err != nil {
 		return Snapshot{}, err
 	}
 	if err = Remove(gitDir); err != nil {
@@ -410,10 +430,9 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	success = true
 	return s, nil
 }
-func extractObjects(ctx context.Context, s *Snapshot, entries []Entry, batch []byte, objects []string, limits Limits) error {
+func extractObjects(ctx context.Context, s *Snapshot, entries []Entry, batch []byte, objects []string) error {
 	reader := bytes.NewBuffer(batch)
 	idx := 0
-	var total int64
 	for _, entry := range entries {
 		if entry.ExcludedReason != "" {
 			s.Manifest.Entries = append(s.Manifest.Entries, entry)
@@ -432,12 +451,8 @@ func extractObjects(ctx context.Context, s *Snapshot, entries []Entry, batch []b
 		if err != nil || size < 0 {
 			return ErrUnavailable
 		}
-		if size > limits.MaxFileBytes {
-			return ErrLimit
-		}
-		total += size
-		if total > limits.MaxTotalBytes {
-			return ErrLimit
+		if entry.Size == nil || size != *entry.Size || size >= int64(reader.Len()) {
+			return ErrUnavailable
 		}
 		data := make([]byte, size)
 		if _, err = io.ReadFull(reader, data); err != nil {

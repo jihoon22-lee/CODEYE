@@ -1,0 +1,49 @@
+{
+  "schema_version": "0.1",
+  "run_id": "187596db-5246-49ae-a546-5c72cc613f07",
+  "attempt_id": "923dd83d-4963-49b5-bbad-8de8d2b2de1a",
+  "lease_epoch": 1,
+  "snapshot": {
+    "id": "3d2a4631-4d96-4a60-88fc-9e069ac024e6",
+    "manifest_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "handlers": [
+    {
+      "name": "with-tests",
+      "version": "1",
+      "capability": "analysis:with-tests"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "567b2eb5-bc01-418a-b06f-b9e0dbddc7d0",
+      "key": "deps.python.omitted",
+      "required": false,
+      "status": "unsupported",
+      "reason": "dependency_module_limit_exceeded",
+      "omitted_modules": [
+        "packages/y",
+        "packages/z"
+      ],
+      "executions": [],
+      "artifacts": [],
+      "limitations": []
+    },
+    {
+      "task_id": "a84ac1d5-4778-4152-8aef-c17e4496dd1d",
+      "key": "test.python.omitted",
+      "required": false,
+      "status": "unsupported",
+      "reason": "test_module_limit_exceeded",
+      "omitted_modules": [
+        "packages/y",
+        "packages/z"
+      ],
+      "executions": [],
+      "artifacts": [],
+      "limitations": []
+    }
+  ],
+  "cleanup_state": "confirmed",
+  "limitations": []
+}

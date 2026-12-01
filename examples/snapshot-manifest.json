@@ -11,6 +11,13 @@
       "mode": 420,
       "sha256": "be7482b37c88eef1708114611b345ff1514f4b2f645d81bb7abfa589e8e666fc",
       "encoding": "utf-8"
+    },
+    {
+      "path": "media/archive.bin",
+      "kind": "file",
+      "size_bytes": 16777217,
+      "mode": 420,
+      "excluded_reason": "file_size_limit_exceeded"
     }
   ],
   "limitations": [

@@ -317,7 +317,7 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 | 변경 감지 재시도 | 2회(0~5) |
 | Git 확보 deadline | 최대 10분 |
 
-한도를 넘은 파일을 성공한 분석 범위에 몰래 넣지 않는다. 실패를 0개 파일 검사 성공으로 바꾸지 않는다. 재시도 workspace는 같은 승인 data root 아래의 새 경로만 허용한다.
+로컬과 Git에서 파일 하나가 크기 한도를 넘으면 그 파일만 복사 대상에서 뺀다. 스냅샷 파일 목록에는 경로, 크기, 제외 사유 `file_size_limit_exceeded`를 남긴다. Git은 fetch로 큰 blob도 먼저 내려받는다. 임시 저장소 용량 감시가 한도 초과를 감지하면 파일별로 제외하기 전에 `source_limit_exceeded`로 확보를 중단한다. fetch가 끝나면 트리에서 크기를 확인하고 복사할 객체의 본문만 추출한다. 제외한 파일도 항목 수에는 포함한다. 항목 수나 복사할 파일의 합계가 한도를 넘으면 각각 `source_entries_limit_exceeded`, `source_bytes_limit_exceeded`로 확보를 중단하고 워커 로그에 처음 확인한 초과 수치와 적용한 한도를 기록한다. 재시도 workspace는 같은 승인 data root 아래의 새 경로만 허용한다.
 
 ### 보존과 재실행
 

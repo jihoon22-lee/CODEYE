@@ -20,6 +20,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -237,6 +238,13 @@ func waitComplete(t *testing.T, fa *fakeAgent) *workerproto.Complete {
 
 func TestJobSucceedsWithManifestAndOrderedEvents(t *testing.T) {
 	e := newEnv(t)
+	large := filepath.Join(e.src, "archive.bin")
+	if err := os.WriteFile(large, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(large, source.DefaultLimits().MaxFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
 	fa, in, done, transcript := startWorker(t, &testHandler{script: "echo ok; ls"})
 	fa.hello(e)
 	job := localJob(e)
@@ -486,4 +494,25 @@ func TestUnknownStageFailsBeforeTaskCreated(t *testing.T) {
 	}
 	in.Close()
 	<-done
+}
+
+func TestOptionalModuleGapKeepsAttemptSuccessful(t *testing.T) {
+	tasks := []*taskRun{{spec: analysis.TaskSpec{Required: true}, status: domain.TaskSucceeded}, {status: domain.TaskUnsupported, reason: "analyzer_module_limit_exceeded"}}
+	if status, reason := decideOutcome(tasks); status != nodeproto.OutcomeSucceeded || reason != "" {
+		t.Fatal(status, reason)
+	}
+}
+
+func TestHardSourceLimitsHaveStableReasons(t *testing.T) {
+	for _, resource := range []string{"entries", "bytes"} {
+		for _, max := range []int64{2, 1000} {
+			err := &source.LimitError{Resource: resource, Observed: max + 2, Maximum: max}
+			if got := sourceReason(err); got != "source_"+resource+"_limit_exceeded" {
+				t.Errorf("%v: %s", err, got)
+			}
+		}
+	}
+	if got := sourceReason(source.ErrLimit); got != "source_limit_exceeded" {
+		t.Fatal(got)
+	}
 }

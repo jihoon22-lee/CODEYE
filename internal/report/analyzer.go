@@ -294,7 +294,7 @@ func (AnalyzerDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (
 	if purpose == "" {
 		purpose = PurposeDiagnostics
 	}
-	out.Analyzer = &AnalyzerIdentity{ID: d.Analyzer.ID, Ecosystem: d.Analyzer.Ecosystem, Purpose: purpose, Tool: d.Tool.Name, RulePack: d.RulePack.ID + "@" + d.RulePack.Version}
+	out.Analyzer = &AnalyzerIdentity{OmittedModules: d.Coverage.OmittedModules, ID: d.Analyzer.ID, Ecosystem: d.Analyzer.Ecosystem, Purpose: purpose, Tool: d.Tool.Name, RulePack: d.RulePack.ID + "@" + d.RulePack.Version}
 	return out, nil
 }
 

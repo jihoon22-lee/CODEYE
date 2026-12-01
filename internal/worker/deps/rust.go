@@ -39,7 +39,7 @@ func (RustFetcher) Ecosystem() string { return "rust" }
 // Plan uses cargo check's module planner: one module per outermost
 // Cargo.toml, keyed with cargo check's suffix.
 func (RustFetcher) Plan(job analysis.Job) ([]Module, error) {
-	mods, err := rustpack.PlanModules(job.Snapshot.Manifest, job.Scope)
+	mods, omitted, err := rustpack.PlanModules(job.Snapshot.Manifest, job.Scope)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (RustFetcher) Plan(job analysis.Job) ([]Module, error) {
 	for _, m := range mods {
 		out = append(out, Module{Suffix: m.Suffix, Dir: m.Dir, Title: "의존성 받기 (Rust " + m.Dir + ")"})
 	}
-	return out, nil
+	return withOmissions(out, omitted), nil
 }
 
 // Fetch implements Fetcher.

@@ -163,18 +163,54 @@ func TestLocalLinksBoundariesAndDataPath(t *testing.T) {
 		t.Fatal("wrote inside original before validation")
 	}
 }
-func TestLocalLimitsCancellationAndIntegrity(t *testing.T) {
+func TestOversizedFileExcluded(t *testing.T) {
+	for _, kind := range []string{"local", "git"} {
+		t.Run(kind, func(t *testing.T) {
+			root, data := fixture(t)
+			put(t, root, "large", strings.Repeat("x", 4096))
+			put(t, root, "small", "1234")
+			acquire := func(l Limits) (Snapshot, error) { return AcquireLocal(t.Context(), root, ".", data, l) }
+			if kind == "git" {
+				git(t, root, "init", "-b", "main")
+				git(t, root, "add", ".")
+				git(t, root, "commit", "-m", "fixture")
+				bin, _ := exec.LookPath("git")
+				acquire = func(l Limits) (Snapshot, error) {
+					return AcquireGit(t.Context(), fileURL(root), "main", data, l, GitOptions{Executable: bin, AllowedLocalRoot: root, Timeout: 10 * time.Second})
+				}
+			}
+			l := Limits{MaxFiles: 2, MaxFileBytes: 4, MaxTotalBytes: 4}
+			s, err := acquire(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSnapshot(t, s)
+			e := find(s, "large")
+			if e.ExcludedReason != "file_size_limit_exceeded" || e.Size == nil || *e.Size != 4096 || e.SHA256 != "" {
+				t.Fatal(e)
+			}
+			for _, dir := range []string{s.WorkspaceDir, s.SnapshotDir} {
+				if _, err := os.Stat(filepath.Join(dir, "large")); !os.IsNotExist(err) || read(t, dir, "small") != "1234" {
+					t.Fatal("incorrect copy", dir, err)
+				}
+			}
+			l.MaxFiles = 1
+			if _, err := acquire(l); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "2 > 1") {
+				t.Fatal(err)
+			}
+			l = Limits{MaxFiles: 2, MaxFileBytes: 4096, MaxTotalBytes: 4096}
+			if _, err := acquire(l); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "4100 > 4096") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+func TestLocalCancellationAndIntegrity(t *testing.T) {
 	root, data := fixture(t)
 	put(t, root, "a.txt", "12345")
-	limit := DefaultLimits()
-	limit.MaxFileBytes = 4
-	_, err := AcquireLocal(context.Background(), root, ".", data, limit)
-	if !errors.Is(err, ErrLimit) {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = AcquireLocal(ctx, root, ".", data, DefaultLimits())
+	_, err := AcquireLocal(ctx, root, ".", data, DefaultLimits())
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
@@ -293,8 +329,42 @@ func TestGitTransportPolicyAndMalformedBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleanupSnapshot(t, s)
-	err = extractObjects(context.Background(), &s, []Entry{{Path: "a.txt", Kind: "file"}}, []byte("bad blob -1\n"), []string{strings.Repeat("a", 40)}, DefaultLimits())
+	err = extractObjects(context.Background(), &s, []Entry{{Path: "a.txt", Kind: "file"}}, []byte("bad blob -1\n"), []string{strings.Repeat("a", 40)})
 	if err == nil {
 		t.Fatal("malformed object accepted")
+	}
+}
+
+func TestSizeExclusionPreservesPolicy(t *testing.T) {
+	root, data := fixture(t)
+	put(t, root, ".env", strings.Repeat("x", 32))
+	s, err := AcquireLocal(t.Context(), root, ".", data, Limits{MaxFiles: 1, MaxFileBytes: 8, MaxTotalBytes: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if e := find(s, ".env"); e.ExcludedReason != "secret_file_policy" || e.SHA256 != "" {
+		t.Fatal(e)
+	}
+}
+func TestGitTreeSizesKeepLinkAndPointerReasons(t *testing.T) {
+	root, data := fixture(t)
+	git(t, root, "init", "-b", "main")
+	put(t, root, "pointer", "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("0", 64)+"\nsize 10000000\n")
+	if err := os.Symlink("pointer", filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "pointer and link")
+	git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+git(t, root, "rev-parse", "HEAD")+",sub")
+	git(t, root, "commit", "-m", "gitlink")
+	bin, _ := exec.LookPath("git")
+	s, err := AcquireGit(t.Context(), fileURL(root), "main", data, DefaultLimits(), GitOptions{Executable: bin, AllowedLocalRoot: root, Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if find(s, "link").ExcludedReason != "link_not_followed" || find(s, "sub").ExcludedReason != "submodule_not_acquired" || find(s, "pointer").Kind != "lfs_pointer" {
+		t.Fatal(s.Manifest)
 	}
 }

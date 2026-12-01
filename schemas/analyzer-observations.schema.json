@@ -65,6 +65,7 @@
         "stderr": {"$ref": "#/$defs/stream"}
       }}},
     "coverage": {"type": "object", "additionalProperties": false, "required": ["unit", "files_in_scope", "processed_paths", "files_skipped", "files_unlisted", "units"], "properties": {
+      "omitted_modules": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/reldir", "maxLength": 4096}},
       "unit": {"enum": ["crate", "file", "module", "package", "project", "translation_unit"]},
       "files_in_scope": {"type": ["integer", "null"], "minimum": 0},
       "processed_paths": {"anyOf": [{"type": "null"}, {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/relpath"}}]},
@@ -135,6 +136,9 @@
       "cwe": {"type": "array", "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "pattern": "^CWE-[1-9][0-9]{0,5}$"}}}}}
   },
   "allOf": [
+    {"if": {"properties": {"outcome": {"properties": {"reason": {"const": "analyzer_module_limit_exceeded"}}}}},
+     "then": {"properties": {"outcome": {"properties": {"task_status": {"const": "unsupported"}, "exit_class": {"const": "not_run"}}}, "executions": {"maxItems": 0}, "limitations": {"contains": {"const": "analyzer_module_limit_exceeded"}}, "coverage": {"required": ["omitted_modules"], "properties": {"unit": {"const": "module"}, "units": {"required": ["not_analyzed"], "maxProperties": 1}}}}},
+     "else": {"properties": {"coverage": {"not": {"required": ["omitted_modules"]}}}}},
     {"if": {"properties": {"outcome": {"properties": {"task_status": {"const": "succeeded"}}}}},
      "then": {"properties": {"coverage": {"properties": {"processed_paths": {"type": "array", "minItems": 1}}}, "tool_errors": {"maxItems": 0}, "workspace_drift": {"maxItems": 0}, "executions": {"minItems": 1}, "parse": {"properties": {"ok": {"const": true}, "unparsed_bytes": {"const": 0}, "shape_errors": {"const": 0}}}}}},
     {"if": {"properties": {"outcome": {"properties": {"exit_class": {"const": "not_run"}}}}},

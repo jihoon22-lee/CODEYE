@@ -57,6 +57,15 @@ func Descriptor() pack.Descriptor {
 // scope but no module or package can be analyzed (go_module_missing,
 // scope_has_no_go_packages): that is a real gap of this ecosystem.
 func Plan(ctx context.Context, job analysis.Job) ([]pack.Task, error) {
+	return analyzerPlan(ctx, job, Descriptor(), "go vet", pack.SourceFiles(job.Snapshot.Manifest, job.Scope)["go"] > 0)
+}
+
+// AnalyzerPlan derives a companion analyzer's Go module tasks without a placeholder.
+func AnalyzerPlan(ctx context.Context, job analysis.Job, d pack.Descriptor, title string) ([]pack.Task, error) {
+	return analyzerPlan(ctx, job, d, title, false)
+}
+
+func analyzerPlan(ctx context.Context, job analysis.Job, d pack.Descriptor, title string, placeholder bool) ([]pack.Task, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -64,7 +73,7 @@ func Plan(ctx context.Context, job analysis.Job) ([]pack.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(planned) == 1 && planned[0].Unsupported != "" && pack.SourceFiles(job.Snapshot.Manifest, job.Scope)["go"] == 0 {
+	if len(planned) == 1 && planned[0].Unsupported != "" && !placeholder {
 		return nil, nil
 	}
 	files := includedFiles(job.Snapshot.Manifest)
@@ -72,13 +81,13 @@ func Plan(ctx context.Context, job analysis.Job) ([]pack.Task, error) {
 	out := make([]pack.Task, 0, len(planned))
 	for _, p := range planned {
 		n := 0
-		if p.Unsupported == "" {
+		if len(out) < pack.MaxModules && p.Unsupported == "" {
 			n = len(goFilesInScope(files, modules, p.ModuleDir, p.Patterns))
 		}
-		out = append(out, pack.Task{Spec: analysis.TaskSpec{Key: p.Key, Required: true, Title: p.Title, Stage: domain.StageStaticAnalysis},
+		out = append(out, pack.Task{Spec: analysis.TaskSpec{Key: d.Name + strings.TrimPrefix(p.Key, HandlerName), Required: d.Required, Title: title + strings.TrimPrefix(p.Title, "go vet"), Stage: domain.StageStaticAnalysis},
 			Module: p.ModuleDir, Patterns: append([]string{}, p.Patterns...), FilesInScope: &n})
 	}
-	return out, nil
+	return pack.LimitModules(out, d.Name), nil
 }
 
 // member adapts the configured handler to pack.Analyzer.
@@ -162,15 +171,16 @@ type ModuleTask struct {
 // PlanModules plans one task per Go module like go vet, keyed name,
 // name.m01, ... (name instead of "go-vet"). With no Go module it returns
 // nil: only go vet keeps its placeholder task.
-func PlanModules(m source.Manifest, scope domain.Scope, name, title string) ([]ModuleTask, error) {
+func PlanModules(m source.Manifest, scope domain.Scope, name, title string) ([]ModuleTask, []string, error) {
 	planned, err := planTasks(m, scope)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	kept, omitted := pack.SplitModules(planned, func(p plannedTask) string { return p.ModuleDir })
 	var out []ModuleTask
-	for _, p := range planned {
+	for _, p := range kept {
 		if p.Unsupported != "" {
-			return nil, nil
+			return nil, nil, nil
 		}
 		key := name
 		if p.Key != HandlerName {
@@ -178,7 +188,7 @@ func PlanModules(m source.Manifest, scope domain.Scope, name, title string) ([]M
 		}
 		out = append(out, ModuleTask{Key: key, Title: title + p.Title[len("go vet"):], ModuleDir: p.ModuleDir, Patterns: append([]string{}, p.Patterns...)})
 	}
-	return out, nil
+	return out, omitted, nil
 }
 
 // IncludedFiles maps included regular file paths of the manifest to entries.
