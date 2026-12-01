@@ -156,3 +156,81 @@ func TestGitHubCredentialStates(t *testing.T) {
 		t.Fatalf("broken credential file: %+v", st)
 	}
 }
+
+// TC-372: a token pasted where a variable name belongs is rejected by name
+// and never repeated; a pipe or a link is refused as a token file without
+// blocking; a kept credential is a state of its own and a bad token file is
+// shown next to a stored credential.
+func TestTokenEnvHoldsNamesNotTokens(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "s")
+	for _, value := range []string{"ghp_abcdefghijklmnopqrstuvwxyz0123456789", "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz", "GHP_UPPERCASEPASTEDTOKEN0123", strings.Repeat("A", 65)} {
+		raw := `{"schema_version":"0.1","state_dir":"` + state + `","git_hosts":["github.com"],"github":{"token_env":{"github.com":"` + value + `"}}}`
+		_, err := Parse([]byte(raw), nil)
+		if err == nil || !strings.Contains(err.Error(), "NAME") || strings.Contains(err.Error(), value) {
+			t.Errorf("%.12s...: %v", value, err)
+		}
+		// Whatever reaches the output paths without validation is not shown.
+		cfg := &Config{GitHosts: []string{"github.com"}, StateDir: state}
+		cfg.GitHub.TokenEnv = map[string]string{"github.com": value}
+		for _, st := range GitHubCredentialStates(cfg) {
+			if strings.Contains(st.Source, value) {
+				t.Errorf("source shows the value: %s", st.Source)
+			}
+		}
+		setup, _ := SetupGitHub(context.Background(), cfg, "github.com", "")
+		if strings.Contains(setup.Detail+setup.Reason, value) {
+			t.Errorf("setup shows the value: %+v", setup)
+		}
+	}
+	good := `{"schema_version":"0.1","state_dir":"` + state + `","git_hosts":["github.com"],"github":{"token_env":{"github.com":"CODEYE_PLATFORM_GITHUB_TOKEN"}}}`
+	if _, err := Parse([]byte(good), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeptCredentialIsItsOwnState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths")
+	}
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	tokenFile := filepath.Join(dir, "token")
+	if err := os.WriteFile(tokenFile, []byte("ghp_filetoken0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tokenFile, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","git_hosts":["github.com"],"github":{"token_file":{"github.com":"`+tokenFile+`"}}}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := github.Credential{SchemaVersion: github.CredentialSchema, Host: "github.com", Token: "ghp_filetoken0123456789", Source: "platform"}
+	write := func(c github.Credential) {
+		if err := github.WritePlatformCredentials(github.PlatformCredentialFile(state), github.PlatformCredentials{"github.com": c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one := func() GitHubCredentialState {
+		got := GitHubCredentialStates(cfg)
+		if len(got) != 1 {
+			t.Fatalf("%+v", got)
+		}
+		return got[0]
+	}
+	write(cred)
+	if st := one(); st.State != GitHubConfigured || st.TokenFile != ReasonTokenFileMode {
+		t.Fatalf("a stored credential next to a badly protected token file: %+v", st)
+	}
+	cred.Unchecked = true
+	write(cred)
+	if st := one(); st.State != GitHubStoredUnchecked || st.Reason != "no_token_last_start" || st.TokenFile != ReasonTokenFileMode {
+		t.Fatalf("kept: %+v", st)
+	}
+	if err := os.Chmod(tokenFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := one(); st.State != GitHubStoredUnchecked || st.TokenFile != "ok" {
+		t.Fatalf("kept, file now fine: %+v", st)
+	}
+}

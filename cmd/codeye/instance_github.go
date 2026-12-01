@@ -34,7 +34,12 @@ func configurePlatformGitHub(ctx context.Context, s *postgres.Store, cfg *instan
 func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout instance.Layout, out io.Writer, apiURL func(context.Context, string) (string, error)) ([]httpapi.SetupGitHub, error) {
 	creds := github.PlatformCredentials{}
 	credFile := github.PlatformCredentialFile(layout.Root)
-	earlier, _ := github.ReadPlatformCredentials(credFile)
+	// A stored file that cannot be read is left exactly as it is: rewriting it
+	// from this start's hosts alone would drop what it holds.
+	earlier, readErr := github.ReadPlatformCredentials(credFile)
+	if readErr != nil {
+		fmt.Fprintf(out, "github: the stored credentials %s cannot be read (%v); the file is left untouched and nothing changes this start\n", credFile, readErr)
+	}
 	connections := []httpapi.SetupGitHub{}
 	for _, host := range cfg.GitHosts {
 		if !github.HostAllowed(host, cfg.Offline, cfg.GitHosts) {
@@ -50,6 +55,7 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 		}
 		kept := false
 		if old, ok := earlier[host]; ok && cred == nil && cfg.GitHub.On() && instance.NoTokenSupplied(st.Reason) {
+			old.Unchecked = true
 			creds[host], kept = old, true
 			st.Login = old.Login
 		}
@@ -68,6 +74,9 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 				fmt.Fprintf(out, "github: %s\n", st.Detail)
 			}
 		}
+	}
+	if readErr != nil {
+		return connections, nil
 	}
 	if err := github.WritePlatformCredentials(credFile, creds); err != nil {
 		return nil, err

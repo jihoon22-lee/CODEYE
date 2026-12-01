@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,8 +31,43 @@ func (g GitHub) On() bool { return g.Enabled == nil || *g.Enabled }
 
 var tokenEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
+// maxEnvNameLength is the longest variable name accepted; a real token is
+// longer and a name of this length is not plausible.
+const maxEnvNameLength = 64
+
+// tokenPrefixes begin the tokens of GitHub and the common Git hosts.
+var tokenPrefixes = []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-"}
+
+// LooksLikeToken reports a configured "variable name" that is a token (or
+// too long to be a name). Such a value is never printed.
+func LooksLikeToken(name string) bool {
+	lower := strings.ToLower(name)
+	for _, p := range tokenPrefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return len(name) > maxEnvNameLength
+}
+
+// errTokenInEnvName is the validation error for a token pasted where a
+// variable name belongs; it does not repeat the value.
+var errTokenInEnvName = errors.New("github.token_env holds an environment variable NAME (for example CODEYE_PLATFORM_GITHUB_TOKEN), not a token: put the token in that variable or in a file named by github.token_file; the value is not repeated here")
+
+// safeEnvName is name for messages: a value that looks like a token is not
+// shown.
+func safeEnvName(name string) string {
+	if LooksLikeToken(name) {
+		return "(an invalid name)"
+	}
+	return name
+}
+
 func (g GitHub) validate(hosts map[string]bool) error {
 	for host, name := range g.TokenEnv {
+		if LooksLikeToken(name) {
+			return errTokenInEnvName
+		}
 		if !hosts[host] || !tokenEnvName.MatchString(name) {
 			return domain.ErrInvalid
 		}
@@ -80,17 +116,26 @@ const maxTokenFileBytes = 4096
 // the ReasonTokenFile* codes and detail says how to fix it; the token is
 // never part of either.
 func ReadTokenFile(path string) (token, reason, detail string) {
-	f, err := os.Open(path)
+	// A FIFO or device would block the open or the read forever, and a
+	// symbolic link would make the mode check apply to another file.
+	lst, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", ReasonTokenFileMissing, fmt.Sprintf("the token file %s does not exist; create it (mode 0600) with the token as its only content", path)
 		}
+		return "", ReasonTokenFileUnreadable, fmt.Sprintf("the token file %s cannot be examined by the service account; make it readable by that account only (chown, chmod 600)", path)
+	}
+	if !lst.Mode().IsRegular() {
+		return "", ReasonTokenFileUnreadable, fmt.Sprintf("%s is not a regular file (a link, directory, pipe or device is refused); point github.token_file at the file itself", path)
+	}
+	f, err := openTokenFile(path)
+	if err != nil {
 		return "", ReasonTokenFileUnreadable, fmt.Sprintf("the token file %s cannot be opened by the service account; make it readable by that account only (chown, chmod 600)", path)
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		return "", ReasonTokenFileUnreadable, fmt.Sprintf("%s is not a regular file; point github.token_file at a file", path)
+		return "", ReasonTokenFileUnreadable, fmt.Sprintf("%s is not a regular file; point github.token_file at the file itself", path)
 	}
 	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		return "", ReasonTokenFileMode, fmt.Sprintf("the token file %s is accessible by group or others (mode %04o); run chmod 600 %s", path, st.Mode().Perm(), path)
@@ -120,11 +165,11 @@ func SetupGitHub(ctx context.Context, cfg *Config, host, apiURL string) (GitHubS
 		return st, nil
 	}
 	var token string
-	if envName != "" {
+	if envName != "" && !LooksLikeToken(envName) {
 		token = strings.TrimSpace(os.Getenv(envName))
 		if token == "" {
 			st.Reason = ReasonTokenEnvEmpty
-			st.Detail = fmt.Sprintf("the variable %s is empty in this process; a service started by systemd does not see the shell's variables (use github.token_file)", envName)
+			st.Detail = fmt.Sprintf("the variable %s is empty in this process; a service started by systemd does not see the shell's variables (use github.token_file)", safeEnvName(envName))
 		}
 	}
 	if token == "" && file != "" {

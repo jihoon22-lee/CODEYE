@@ -227,6 +227,9 @@ func (o *Operations) write(w io.Writer) error {
 		if g.Reason != "" {
 			line += " " + g.Reason
 		}
+		if g.TokenFile != "" {
+			line += " token_file=" + g.TokenFile
+		}
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err
 		}

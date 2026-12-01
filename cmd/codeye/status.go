@@ -232,6 +232,9 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 			if g.Reason != "" {
 				line += " " + g.Reason
 			}
+			if g.TokenFile != "" {
+				line += " token_file=" + g.TokenFile
+			}
 			fmt.Fprintln(out, line)
 		}
 		for _, i := range rep.Issues {

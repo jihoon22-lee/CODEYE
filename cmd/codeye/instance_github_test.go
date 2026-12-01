@@ -96,7 +96,7 @@ func TestPlatformGitHubKeepsStoredCredentialWithoutToken(t *testing.T) {
 	}
 	// The states shown by status and doctor, never the value.
 	states := instance.GitHubCredentialStates(config(withFile))
-	if len(states) != 1 || states[0].State != instance.GitHubConfigured || strings.Contains(states[0].Source, token) {
+	if len(states) != 1 || states[0].State != instance.GitHubStoredUnchecked || states[0].TokenFile != instance.ReasonTokenFileMode || strings.Contains(states[0].Source, token) {
 		t.Fatalf("%+v", states)
 	}
 	// A host without a token source is not kept; neither is a disabled platform.
@@ -112,5 +112,35 @@ func TestPlatformGitHubKeepsStoredCredentialWithoutToken(t *testing.T) {
 	start(config(`{"enabled":false,"token_file":{"` + host + `":"` + tokenFile + `"}}`))
 	if len(stored()) != 0 {
 		t.Fatal("github.enabled=false kept the credential")
+	}
+}
+
+// TC-372: a stored credential file that cannot be read is left exactly as it
+// is: it is not rewritten from this start's hosts alone.
+func TestUnreadableStoredCredentialsAreLeftUntouched(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths")
+	}
+	base := t.TempDir()
+	state := filepath.Join(base, "state")
+	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","git_hosts":["localhost:1"],"github":{"token_env":{"localhost:1":"CODEYE_TEST_NO_SUCH_TOKEN"}}}`), knownTools())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := github.PlatformCredentialFile(state)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const damaged = "{this is not json"
+	if err := os.WriteFile(file, []byte(damaged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	api := func(context.Context, string) (string, error) { return "", nil }
+	if _, err := writePlatformGitHub(context.Background(), cfg, instance.Layout{Root: state}, &out, api); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(file); string(raw) != damaged || !strings.Contains(out.String(), "left untouched") {
+		t.Fatalf("file %q\n%s", raw, out.String())
 	}
 }

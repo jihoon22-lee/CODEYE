@@ -682,6 +682,9 @@ func (c *Config) validate(knownTools []string) error {
 		hosts[h], c.GitHosts[i] = true, h
 	}
 	if err := c.GitHub.validate(hosts); err != nil {
+		if errors.Is(err, errTokenInEnvName) {
+			return err
+		}
 		return errors.New("github.token_env must map configured git_hosts to environment variable names and github.token_file to absolute, clean file paths")
 	}
 	if c.Stop.DrainTimeoutSeconds == 0 {

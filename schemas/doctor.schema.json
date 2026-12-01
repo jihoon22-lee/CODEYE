@@ -785,7 +785,7 @@
           ]
         },
         "github": {
-          "description": "Platform GitHub credential state per Git host, from the installation's credential file and the configured token file (never the token). Absent when no host has a token source or a stored credential.",
+          "description": "Platform GitHub credential state per Git host, from the installation's credential file and the configured token file (never the token). stored_unchecked: an earlier start stored the credential and the latest start was given no token (kept, not checked). Absent when no host has a token source or a stored credential.",
           "type": "array",
           "items": {
             "type": "object",
@@ -803,6 +803,7 @@
               "state": {
                 "enum": [
                   "configured",
+                  "stored_unchecked",
                   "missing",
                   "unreadable"
                 ]
@@ -814,6 +815,11 @@
               "source": {
                 "type": "string",
                 "minLength": 1
+              },
+              "token_file": {
+                "type": "string",
+                "minLength": 1,
+                "description": "State of the configured token file: ok, or why it cannot be used. Absent without a token_file setting."
               }
             },
             "allOf": [

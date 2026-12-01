@@ -197,8 +197,10 @@
     "github": [
       {
         "host": "github.com",
-        "state": "configured",
-        "source": "file /home/user/.config/codeye/github-token"
+        "state": "stored_unchecked",
+        "reason": "no_token_last_start",
+        "source": "file /home/user/.config/codeye/github-token",
+        "token_file": "token_file_missing"
       }
     ],
     "tls": {
