@@ -11,6 +11,9 @@ http://127.0.0.1:PORT`.
 `POST /v1/responses` answers in the Responses shape and `POST /v1/messages` in
 the Messages shape (an empty `thinking` block, then the `text` block, stop
 reason `end_turn`); both give the same scripted answer to the same request.
+A request with `"stream": true` gets the same answer as server-sent events of
+its shape (the Messages stream carries the text block only), which is what
+OpenCode's OpenAI and Anthropic providers ask for.
 `--dump` writes each payload as received; `payload_messages` reads the
 messages of either shape. Replies satisfy the relay's settlement rules (model
 `<requested>-fake`, `service_tier: default` on Responses, usage within the
@@ -762,6 +765,24 @@ def sse_events(body: dict) -> bytes:
     return bytes(out)
 
 
+def message_events(body: dict) -> bytes:
+    """The Messages stream of a completed reply (what OpenCode's Anthropic
+    provider requests with "stream": true): the text block only, then the
+    stop reason and the output usage."""
+    text = next(block["text"] for block in body["content"] if block["type"] == "text")
+    started = dict(body, content=[], stop_reason=None, usage=dict(body["usage"], output_tokens=0))
+    events = [
+        {"type": "message_start", "message": started},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": body["stop_reason"], "stop_sequence": None},
+         "usage": {"output_tokens": body["usage"]["output_tokens"]}},
+        {"type": "message_stop"},
+    ]
+    return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+
+
 def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPServer:
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -778,12 +799,12 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
             except ValueError:
                 self.send_error(400)
                 return
-            if api == "messages" and payload.get("stream") is True:
-                self.send_error(400, "the Messages double does not stream")  # the relay never asks for it
-                return
             status, body = fake.respond(payload, api)
             stream = status == 200 and payload.get("stream") is True
-            data = sse_events(body) if stream else json.dumps(body).encode()
+            if stream:
+                data = message_events(body) if api == "messages" else sse_events(body)
+            else:
+                data = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
             self.send_header("Content-Length", str(len(data)))

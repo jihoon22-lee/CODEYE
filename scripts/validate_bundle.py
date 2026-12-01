@@ -312,6 +312,15 @@ def main() -> None:
     fourth = copy.deepcopy(retried)
     fourth["calls"][2]["attempt"] = 4
     expect_invalid("review call attempt 4", review_validator.validate, fourth)
+    # A call names the reasoning effort it sent (docs/REVIEW.md#역할별-모델-설정);
+    # a call that sent none has no field, as every earlier record.
+    with_effort = copy.deepcopy(role_docs["investigate"])
+    with_effort["calls"][0]["effort"] = "high"
+    review_validator.validate(with_effort)
+    with_effort["calls"][0]["effort"] = "extreme"
+    expect_invalid("review call with an unknown effort", review_validator.validate, with_effort)
+    with_effort["calls"][0]["effort"] = ""
+    expect_invalid("review call with an empty effort", review_validator.validate, with_effort)
     # Schema 0.7 (docs/REVIEW.md#schema-07줄-번호-인용): narrowed citations, a
     # candidate's mechanism, wider candidate IDs and longer prose; none of them
     # is valid in an earlier record, which keeps its own bounds.
@@ -551,6 +560,11 @@ def main() -> None:
     bad = copy.deepcopy(role_calls)
     del bad["coverage"]["review_calls"][0]["pack_id"]
     expect_invalid("report review call without its pack", validators["report.schema.json"].validate, bad)
+    effort = copy.deepcopy(role_calls)
+    effort["coverage"]["review_calls"][0]["effort"] = "max"
+    validators["report.schema.json"].validate(effort)
+    effort["coverage"]["review_calls"][0]["effort"] = "HIGH"
+    expect_invalid("report review call with an unknown effort", validators["report.schema.json"].validate, effort)
     # The largest operator-set call ceiling fits the report.
     most = copy.deepcopy(role_calls)
     most["coverage"]["review_calls"] = [dict(role_calls["coverage"]["review_calls"][0]) for _ in range(2013)]

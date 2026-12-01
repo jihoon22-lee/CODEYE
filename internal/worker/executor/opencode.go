@@ -64,7 +64,65 @@ type ModelProvider struct {
 	// Native holds the selected provider and model settings projected from
 	// an explicit OpenCode configuration file.
 	Native *NativeModel
-	relay  *LocalModelRelay
+	// Effort is this call's reasoning effort, written into the model's
+	// options under EffortOption; "" (and a provider kind without an
+	// option) writes nothing.
+	Effort string
+	// OutputTokens and ContextTokens, when OutputTokens > 0, are this call's
+	// output cap and the context declared with it as the model's limits (a
+	// native model keeps its own context limit). 0 declares nothing new. The
+	// relay's limits are LocalModelRelay's.
+	OutputTokens  int
+	ContextTokens int
+	relay         *LocalModelRelay
+}
+
+// EffortOption is the model option OpenCode turns into the provider's
+// reasoning effort parameter for p, "" for a provider kind whose option was
+// not verified (docs/REVIEW.md#역할별-모델-설정). Verified with OpenCode 1.19.6
+// against scripts/fake_model_upstream.py: reasoningEffort becomes
+// reasoning.effort in a Responses request (@ai-sdk/openai) and
+// reasoning_effort in a chat completions request (@ai-sdk/openai-compatible,
+// also the relay's); effort becomes output_config.effort in a Messages
+// request (@ai-sdk/anthropic).
+func EffortOption(p *ModelProvider) string {
+	if p == nil {
+		return ""
+	}
+	pkg := ""
+	switch {
+	case p.relay != nil || p.OpenAICompatible:
+		pkg = "@ai-sdk/openai-compatible"
+	case p.Native != nil:
+		pkg = p.Native.Package
+	case p.ID == "openai" || p.ID == "anthropic":
+		pkg = "@ai-sdk/" + p.ID
+	}
+	switch pkg {
+	case "@ai-sdk/openai", "@ai-sdk/openai-compatible":
+		return "reasoningEffort"
+	case "@ai-sdk/anthropic":
+		return "effort"
+	}
+	return ""
+}
+
+// callModel adds p's effort and output cap to a model entry of the profile.
+func callModel(entry map[string]any, p *ModelProvider) map[string]any {
+	if key := EffortOption(p); key != "" && p.Effort != "" {
+		entry["options"] = map[string]any{key: p.Effort}
+	}
+	if p.OutputTokens > 0 && p.relay == nil {
+		limit := map[string]int{"context": p.ContextTokens}
+		if old, ok := entry["limit"].(map[string]int); ok {
+			for key, value := range old {
+				limit[key] = value
+			}
+		}
+		limit["output"] = p.OutputTokens
+		entry["limit"] = limit
+	}
+	return entry
 }
 
 // NativeModel carries the subset of OpenCode settings used by the managed
@@ -174,7 +232,7 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 		settings["provider"] = map[string]any{provider: map[string]any{
 			"npm": "@ai-sdk/openai-compatible", "name": "CODEYE budgeted QA relay",
 			"options": withWaits(map[string]any{"apiKey": r.Token, "baseURL": r.BaseURL}, waits),
-			"models":  map[string]any{r.Model: relayModel(r)},
+			"models":  map[string]any{r.Model: callModel(relayModel(r), p)},
 		}}
 	case p != nil && p.Native != nil:
 		n := p.Native
@@ -205,7 +263,7 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 		if len(n.Limit) > 0 {
 			entry["limit"] = n.Limit
 		}
-		block := map[string]any{"options": options, "models": map[string]any{name: entry}}
+		block := map[string]any{"options": options, "models": map[string]any{name: callModel(entry, p)}}
 		if n.Package != "" {
 			block["npm"] = n.Package
 		}
@@ -218,10 +276,13 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 		// The model is always declared: OpenCode's offline catalog does not
 		// know every model a provider serves, and a declared catalog model
 		// keeps its catalog metadata.
-		block := map[string]any{"options": options, "models": map[string]any{name: map[string]any{"name": name}}}
+		entry := map[string]any{"name": name}
+		if p.OpenAICompatible {
+			entry["tool_call"] = false
+		}
+		block := map[string]any{"options": options, "models": map[string]any{name: callModel(entry, p)}}
 		if p.OpenAICompatible {
 			block["npm"] = "@ai-sdk/openai-compatible"
-			block["models"] = map[string]any{name: map[string]any{"name": name, "tool_call": false}}
 		}
 		settings["provider"] = map[string]any{provider: block}
 	}
@@ -238,6 +299,13 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 		// port instead of registry.npmjs.org or an internal mirror.
 		"npm_config_registry": OpenCodeNpmRegistry,
 	}
+}
+
+// ManagedProfile is the OPENCODE_CONFIG_CONTENT a managed call of model
+// through p with this timeout runs with. It holds p's key: callers use it
+// in tests and never log or record it.
+func ManagedProfile(model string, p *ModelProvider, timeout time.Duration) string {
+	return managedOpenCodeEnv(model, p, timeout)["OPENCODE_CONFIG_CONTENT"]
 }
 
 func withWaits(options, waits map[string]any) map[string]any {

@@ -223,7 +223,7 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.
 
-`coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다. 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다. 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다. 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
+`coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다. 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다. 생성기 버전은 그대로다(26). 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다. 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다. 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다. 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
 
 생성기 14부터 HTTP 경로 보충 선택을 호출했으면 문서 역할의 호출 내역에 `purpose=workflow_selection`을 표시한다. 상세의 모델 호출 기록과 전체 호출 수에 포함한다. 보충 응답이 실패해도 먼저 수락한 문서 응답을 보존한다.
 

@@ -1,0 +1,258 @@
+package opencode
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+)
+
+// captureRun answers the version probe and the model call and keeps the
+// spec of the model call.
+func captureRun(t *testing.T, seen *executor.Spec) runnerFunc {
+	return func(_ context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful(Version + "\n")
+		}
+		*seen = s
+		proof, err := os.ReadFile(s.Args[len(s.Args)-1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{"sum":5}}`))
+	}
+}
+
+// Without effort or role settings a call runs the same command with the
+// same prompt, timeout and provider as before those settings existed.
+func TestCallWithoutRoleSettingsUnchanged(t *testing.T) {
+	scratch := t.TempDir()
+	cfg := Config{Executable: "/opt/opencode", Model: "opencode/fixture", Timeout: 7 * time.Minute}
+	q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
+	var seen executor.Spec
+	reply := cfg.Review(t.Context(), captureRun(t, &seen), q)
+	if reply.Reason != "" {
+		t.Fatal(reply.Reason)
+	}
+	want := []string{"run", "--pure", "--print-logs", "--log-level", "ERROR", "--model", "opencode/fixture", "--format", "json", "--title", "CODEYE investigate", "--dir", seen.Dir, "--file", seen.Args[len(seen.Args)-1]}
+	if !reflect.DeepEqual(seen.Args, want) || seen.Timeout != 7*time.Minute || seen.OpenCodeModel != "opencode/fixture" || seen.OpenCodeProvider != nil {
+		t.Fatalf("call changed: %v %s %s %v", seen.Args, seen.Timeout, seen.OpenCodeModel, seen.OpenCodeProvider)
+	}
+	if reply.RequestDigest != "a08f9bd7b098414f280d168bc38f81c27946e36a4d0a793e5b08b6cf3e31044b" {
+		t.Fatalf("prompt changed: %s", reply.RequestDigest)
+	}
+	if reply.Model != "opencode/fixture" || reply.Effort != "" || reply.SettingNotApplied {
+		t.Fatalf("model %s effort %q %v", reply.Model, reply.Effort, reply.SettingNotApplied)
+	}
+}
+
+// A role's setting picks the call's model, effort, output cap and time
+// limit; a role without one takes the model-wide effort and the rest of the
+// model-wide settings.
+func TestRoleSettingsSelectTheCall(t *testing.T) {
+	dir := t.TempDir()
+	path := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: "/opt/opencode", Model: "openai/gpt-6.2-sol", CredentialFile: path, Timeout: 10 * time.Minute,
+		Effort: "medium", Roles: map[string]RoleSetting{
+			"investigate": {Effort: "high", Model: "gpt-6.1-sol", OutputTokens: 24000, TimeoutSeconds: 900},
+			"verify":      {OutputTokens: 20000},
+		}}
+	if err := cfg.ValidSettings(); err != nil {
+		t.Fatal(err)
+	}
+	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
+	var seen executor.Spec
+	reply := cfg.Review(t.Context(), captureRun(t, &seen), q)
+	p := seen.OpenCodeProvider
+	if reply.Reason != "" || seen.OpenCodeModel != "openai/gpt-6.1-sol" || !slicesContain(seen.Args, "openai/gpt-6.1-sol") ||
+		seen.Timeout != 15*time.Minute || p.Effort != "high" || p.OutputTokens != 24000 || p.ContextTokens != MaxRequestBytes+relayOverheadTokens+24000 {
+		t.Fatalf("investigate call: %+v %v %s %+v", reply, seen.Args, seen.Timeout, p)
+	}
+	if reply.Model != "openai/gpt-6.1-sol" || reply.Effort != "high" || reply.SettingNotApplied {
+		t.Fatalf("investigate reply: %s %q", reply.Model, reply.Effort)
+	}
+	q.Role = "verify"
+	reply = cfg.Review(t.Context(), captureRun(t, &seen), q)
+	p = seen.OpenCodeProvider
+	if reply.Reason != "" || seen.OpenCodeModel != cfg.Model || seen.Timeout != cfg.Timeout || p.Effort != "medium" || p.OutputTokens != 20000 || reply.Effort != "medium" {
+		t.Fatalf("verify call: %+v %s %+v", reply, seen.Timeout, p)
+	}
+	q.Role = "documents"
+	reply = cfg.Review(t.Context(), captureRun(t, &seen), q)
+	if p = seen.OpenCodeProvider; reply.Effort != "medium" || p.Effort != "medium" || p.OutputTokens != 0 || p.ContextTokens != 0 {
+		t.Fatalf("documents call: %+v %+v", reply, p)
+	}
+}
+
+// A provider kind whose effort option was not verified gets no effort; the
+// reply says the setting was not applied instead of naming an effort that
+// was never sent.
+func TestEffortNotAppliedToAnUnverifiedProvider(t *testing.T) {
+	dir := t.TempDir()
+	path := writeCredential(t, dir, `{"schema_version":"0.1","provider":"google","api_key":"k-one"}`, 0o600)
+	for _, cfg := range []Config{
+		{Executable: "/opt/opencode", Model: "opencode/fixture", Timeout: time.Minute, Effort: "high"},
+		{Executable: "/opt/opencode", Model: "google/gemini-fixture", CredentialFile: path, Timeout: time.Minute, Effort: "high"},
+	} {
+		var seen executor.Spec
+		reply := cfg.Review(t.Context(), captureRun(t, &seen), Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "verify", Input: json.RawMessage(`{}`)})
+		if reply.Reason != "" || reply.Effort != "" || !reply.SettingNotApplied || (seen.OpenCodeProvider != nil && seen.OpenCodeProvider.Effort != "") {
+			t.Fatalf("%s: %+v", cfg.Model, reply)
+		}
+	}
+}
+
+// The relay carries the effort as an OpenAI-compatible option and a role's
+// output cap as the relay model's output limit.
+func TestRelayCallCarriesRoleSettings(t *testing.T) {
+	dir := t.TempDir()
+	descriptor := filepath.Join(dir, "relay.json")
+	if err := os.WriteFile(descriptor, []byte(`{"base_url":"http://127.0.0.1:4567/v1","token":"tok-0123456789abcdef0123456789abcdef","model":"claude-opus-5-5"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Executable: "/opt/opencode", Model: "codeye-gateway/claude-opus-5-5", RelayFile: descriptor, Timeout: time.Minute,
+		Roles: map[string]RoleSetting{"investigate": {Effort: "xhigh", OutputTokens: 32000}}}
+	if err := cfg.ValidSettings(); err != nil {
+		t.Fatal(err)
+	}
+	var seen executor.Spec
+	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
+	reply := cfg.Review(t.Context(), captureRun(t, &seen), q)
+	if reply.Reason != "" || reply.Effort != "xhigh" || seen.OpenCodeProvider.Effort != "xhigh" || !seen.OpenCodeProvider.Relay() {
+		t.Fatalf("%+v %+v", reply, seen.OpenCodeProvider)
+	}
+	env := relayEnv(t, seen)
+	if !strings.Contains(env, `"limit":{"context":1096960,"output":32000}`) || !strings.Contains(env, `"options":{"reasoningEffort":"xhigh"}`) {
+		t.Fatalf("relay profile %s", env)
+	}
+	// Without a role setting the relay keeps the review budget's limits and
+	// sends no effort (the relay then applies its own default).
+	q.Role = "verify"
+	reply = cfg.Review(t.Context(), captureRun(t, &seen), q)
+	if env := relayEnv(t, seen); reply.Effort != "" || reply.SettingNotApplied || !strings.Contains(env, `"output":16384`) || strings.Contains(env, "reasoningEffort") {
+		t.Fatalf("verify relay call %+v %s", reply, env)
+	}
+}
+
+// The operator's settings are checked before any call: known roles and
+// effort levels, a role model of the model's provider (the relay serves
+// one model), and limits of the model-wide settings.
+func TestRoleSettingsValidation(t *testing.T) {
+	base := Config{Executable: "/opt/opencode", Model: "anthropic/claude-opus-5-5", Timeout: time.Minute}
+	for name, c := range map[string]struct {
+		effort string
+		roles  map[string]RoleSetting
+		ok     bool
+	}{
+		"empty":           {"", nil, true},
+		"effort":          {"max", nil, true},
+		"bad effort":      {"extreme", nil, false},
+		"role":            {"", map[string]RoleSetting{"triage": {Effort: "low", Model: "anthropic/claude-sonnet-5-5"}}, true},
+		"bare role model": {"", map[string]RoleSetting{"triage": {Model: "claude-sonnet-5-5"}}, true},
+		"unknown role":    {"", map[string]RoleSetting{"probe": {Effort: "low"}}, false},
+		"other provider":  {"", map[string]RoleSetting{"verify": {Model: "openai/gpt-6.2-sol"}}, false},
+		"bad role effort": {"", map[string]RoleSetting{"verify": {Effort: "HIGH"}}, false},
+		"output":          {"", map[string]RoleSetting{"verify": {OutputTokens: MaxOutputTokens + 1}}, false},
+		"timeout":         {"", map[string]RoleSetting{"verify": {TimeoutSeconds: 1801}}, false},
+		"negative":        {"", map[string]RoleSetting{"verify": {TimeoutSeconds: -1}}, false},
+	} {
+		cfg := base
+		cfg.Effort, cfg.Roles = c.effort, c.roles
+		if err := cfg.ValidSettings(); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	relay := Config{Model: "codeye-gateway/gpt-6.2-sol", RelayFile: "/r", Roles: map[string]RoleSetting{"verify": {Model: "gpt-6.1-sol"}}}
+	if relay.ValidSettings() == nil {
+		t.Fatal("relay accepted a second model")
+	}
+	relay.Roles["verify"] = RoleSetting{Model: "gpt-6.2-sol"}
+	if err := relay.ValidSettings(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The effort leaves OpenCode as each provider's own parameter. Explicit
+// opt-in, never a paid call: run it against scripts/fake_model_upstream.py
+// --dump DIR (CODEYE_TEST_EFFORT_UPSTREAM=http://127.0.0.1:PORT/v1,
+// CODEYE_TEST_EFFORT_DUMP=DIR) and optionally a relay started with
+// --test-upstream in front of it (CODEYE_TEST_REVIEW_RELAY, its ready file;
+// a gpt-* relay model), with CODEYE_TEST_OPENCODE_BIN the OpenCode binary.
+func TestLiveEffortReachesTheUpstream(t *testing.T) {
+	upstream, dump := os.Getenv("CODEYE_TEST_EFFORT_UPSTREAM"), os.Getenv("CODEYE_TEST_EFFORT_DUMP")
+	if upstream == "" || dump == "" {
+		t.Skip("effort transport against the fake upstream not requested")
+	}
+	dir := t.TempDir()
+	latest := func(t *testing.T) map[string]any {
+		t.Helper()
+		entries, err := os.ReadDir(dump)
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("no dump: %v", err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dump, entries[len(entries)-1].Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			t.Fatal(err)
+		}
+		return payload
+	}
+	type check struct {
+		name, model, credential string
+		relay                   string
+		effort                  func(map[string]any) any
+	}
+	checks := []check{
+		{"openai", "openai/gpt-6.2-sol", `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, "",
+			func(p map[string]any) any { r, _ := p["reasoning"].(map[string]any); return r["effort"] }},
+		{"anthropic", "anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, "",
+			func(p map[string]any) any { r, _ := p["output_config"].(map[string]any); return r["effort"] }},
+	}
+	if relay := os.Getenv("CODEYE_TEST_REVIEW_RELAY"); relay != "" {
+		desc, err := readRelay(relay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checks = append(checks, check{"relay", "codeye-gateway/" + desc.Model, "", relay,
+			func(p map[string]any) any { r, _ := p["reasoning"].(map[string]any); return r["effort"] }})
+	}
+	for _, c := range checks {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := Config{Executable: os.Getenv("CODEYE_TEST_OPENCODE_BIN"), Model: c.model, Timeout: 2 * time.Minute, RelayFile: c.relay,
+				Roles: map[string]RoleSetting{"investigate": {Effort: "high"}}}
+			if c.credential != "" {
+				cfg.CredentialFile = writeCredential(t, dir, c.credential, 0o600)
+			}
+			for _, role := range []string{"verify", "investigate"} {
+				q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: role, Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
+				reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+				if reply.Reason != "" && reply.Reason != "model_output_invalid" {
+					t.Fatalf("%s: %s (cleanup %s)", role, reply.Reason, reply.Cleanup)
+				}
+				got := c.effort(latest(t))
+				switch {
+				case role == "investigate" && (got != "high" || reply.Effort != "high"):
+					t.Fatalf("investigate sent effort %v, recorded %q", got, reply.Effort)
+				case role == "verify" && reply.Effort != "":
+					t.Fatalf("verify recorded effort %q", reply.Effort)
+				}
+				t.Logf("%s %s: upstream effort %v, recorded %q", c.name, role, got, reply.Effort)
+			}
+		})
+	}
+}
+
+func relayEnv(t *testing.T, s executor.Spec) string {
+	t.Helper()
+	p := s.OpenCodeProvider
+	return executor.ManagedProfile(s.OpenCodeModel, p, s.Timeout)
+}

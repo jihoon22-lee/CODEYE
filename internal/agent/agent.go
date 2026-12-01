@@ -66,11 +66,16 @@ type Config struct {
 	// default.
 	ReviewRequestBytes int
 	ReviewOutputTokens int
-	ModelSourceRoots   map[string]bool
-	ControllerURL      string
-	StateDir           string
-	Name               string
-	EnrollTokenFile    string
+	// ModelEffort and ModelRoles are the reasoning effort of every review
+	// call and the per-role settings (--model-effort, --model-roles); empty
+	// sends no effort and keeps every role on the settings above.
+	ModelEffort      string
+	ModelRoles       map[string]opencode.RoleSetting
+	ModelSourceRoots map[string]bool
+	ControllerURL    string
+	StateDir         string
+	Name             string
+	EnrollTokenFile  string
 	// SourceRoots is the private mapping source_root_id → absolute path.
 	SourceRoots map[string]string
 	// RepositoryCodeSourceRoots are the local source roots whose jobs may run
@@ -271,6 +276,9 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if !opencode.ValidOutputTokens(cfg.ReviewOutputTokens) {
 		return nil, &ExitError{ExitUsage, fmt.Sprintf("--review-output-tokens must be between %d and %d", opencode.MinOutputTokens, opencode.MaxOutputTokens)}
+	}
+	if err := opencode.ValidRoleSettings(cfg.ModelEffort, cfg.ModelRoles); err != nil {
+		return nil, &ExitError{ExitUsage, "--model-effort or --model-roles: " + err.Error()}
 	}
 	if cfg.ModelRelayFile != "" && cfg.ModelCredentialFile != "" {
 		return nil, &ExitError{ExitUsage, "--model-relay-file and --model-credential-file are alternatives"}

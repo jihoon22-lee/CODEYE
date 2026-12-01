@@ -379,7 +379,7 @@
       "type":"object","additionalProperties":false,
       "required":["role","model","opencode_version","pack_id","pack_version","pack_sha256","pack_files","request_sha256","request_bytes","usage","attempt","outcome","output_errors"],
       "properties": {
-        "role":{"$ref":"#/$defs/stage"},"purpose":{"const":"workflow_selection"},"model":{"type":"string","maxLength":160},"opencode_version":{"type":"string","maxLength":64},
+        "role":{"$ref":"#/$defs/stage"},"purpose":{"const":"workflow_selection"},"model":{"type":"string","maxLength":160},"effort":{"enum":["minimal","low","medium","high","xhigh","max"],"description":"호출이 보낸 추론 effort. 보내지 않은 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},"opencode_version":{"type":"string","maxLength":64},
         "pack_id":{"$ref":"#/$defs/pack_id"},"pack_version":{"$ref":"#/$defs/version"},
         "pack_sha256":{"$ref":"#/$defs/digest"},"pack_files":{"type":"array","minItems":1,"maxItems":24,"uniqueItems":true,"items":{"$ref":"#/$defs/path"}},
         "request_sha256":{"oneOf":[{"$ref":"#/$defs/digest"},{"const":""}]},"request_bytes":{"type":"integer","minimum":0},"attempt":{"type":"integer","minimum":1,"maximum":3},

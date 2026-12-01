@@ -70,8 +70,9 @@ UPSTREAM_PORT = 443
 UPSTREAM_PATH = "/v1/responses"  # OpenCode-facing side stays /v1/chat/completions
 OPENAI_MODELS = ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna")
 SERVICE_TIER = "default"
-# Reasoning effort of the Responses API models: the relay pins it (--effort);
-# a client's own value is dropped.
+# Reasoning effort of the Responses API models: a client that names one
+# (reasoning_effort, the product's per-role setting) keeps its own, checked
+# against these; a client that names none gets the relay's --effort.
 OPENAI_EFFORTS = ("low", "medium", "high")
 REASONING_EFFORT = "low"
 # Anthropic Messages API. The newer API version changes sampling parameters
@@ -311,9 +312,11 @@ class Ledger:
         ledger records its model and that model's prices in the header and
         refuses any other model; an OpenAI ledger keeps the original header
         and is shared by every OpenAI model (they share the worst-case
-        rates). effort: the reasoning effort a relay serves; the header of a
-        new ledger records it and a relay refuses a ledger of another effort
-        (a header without the field is DEFAULT_EFFORT). None: any effort."""
+        rates). effort: the relay's default reasoning effort (requests that
+        name none); the header of a new ledger records it and a relay refuses
+        a ledger of another default (a header without the field is
+        DEFAULT_EFFORT). Requests that name their own effort share the ledger
+        and its cap; each reserve records the effort sent. None: any effort."""
         self.path = path
         self._thread_lock = threading.Lock()
         flags = os.O_RDWR | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW
@@ -489,7 +492,7 @@ class Ledger:
                 input_token_bound: int, message_count: int, output_cap: int,
                 dropped_keys: list[str], role_hint: str | None = None,
                 echo_matches: list[str] | None = None, effort: str | None = None,
-                effort_source: str | None = None) -> str:
+                effort_source: str | None = None, output_cap_requested: int | None = None) -> str:
         with self._locked() as records:
             state = self._state(records)
             refused = None
@@ -512,6 +515,9 @@ class Ledger:
                           "dropped_keys": dropped_keys, "role_hint": role_hint,
                           # The effort sent and whether the client named it.
                           **({"effort": effort, "effort_source": effort_source} if effort is not None else {}),
+                          # A client that asked for more output than --max-output-tokens.
+                          **({"output_cap_requested": output_cap_requested}
+                             if output_cap_requested is not None else {}),
                           **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES], "echo_match_count": len(echo_matches)}
                              if echo_matches else {})})
             return rid
@@ -572,6 +578,13 @@ class Ledger:
                                                                     "allow_model_echo")})
         usage_totals = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0,
                         "reasoning_tokens": 0}
+        # The effort each request was sent at (a reserve without the field ran
+        # at the ledger's default).
+        default_effort = records[0].get("effort", DEFAULT_EFFORT)
+        requests_by_effort: dict[str, int] = {}
+        for reserve in state["reserves"].values():
+            effort = str(reserve.get("effort", default_effort))
+            requests_by_effort[effort] = requests_by_effort.get(effort, 0) + 1
         by_status: dict[str, int] = {}
         standard_tenths = 0
         for record in state["settles"].values():
@@ -606,7 +619,8 @@ class Ledger:
             "consecutive_failures": state["consecutive_failures"],
             "upstream": records[0].get("upstream", OPENAI),
             "model": records[0].get("model"),
-            "effort": records[0].get("effort", DEFAULT_EFFORT),
+            "effort": default_effort,
+            "requests_by_effort": requests_by_effort,
             "pricing": records[0]["pricing"],
             "refused_by_code": refused_by_code,
             "blocked_answer_leaks": sum(blocked_by_role.values()),
@@ -666,30 +680,34 @@ def build_upstream_request(request, model: str, max_input_bytes: int,
         if total_bytes > max_input_bytes:
             raise RequestRejected(413, "input_too_large")
         rebuilt.append({"role": message["role"], "content": text})
-    output_cap = max_output_tokens
+    output_cap, requested = max_output_tokens, None
     for key in ("max_completion_tokens", "max_tokens"):
         if key in request and request[key] is not None:
             value = request[key]
             if not _is_count(value) or value == 0:
                 raise RequestRejected(400, "invalid_max_tokens")
             output_cap = min(output_cap, value)
+            requested = max(requested or 0, value)
     stream = request.get("stream", False)
     if not isinstance(stream, bool):
         raise RequestRejected(400, "invalid_stream")
     options = request.get("stream_options")
     include_usage = isinstance(options, dict) and options.get("include_usage") is True
-    handled = {"model", "messages", "max_completion_tokens", "max_tokens", "stream", "stream_options"}
+    handled = {"model", "messages", "max_completion_tokens", "max_tokens", "stream", "stream_options",
+               "reasoning_effort"}
+    # The client's effort (the product's per-role setting) wins over the
+    # relay's default; an effort the model's upstream does not take is
+    # refused before any reservation.
     effort, effort_source = default_effort, "default"
+    if request.get("reasoning_effort") is not None:
+        effort, effort_source = request["reasoning_effort"], "client"
+    if not isinstance(effort, str) or effort not in efforts_of(model):
+        raise RequestRejected(400, "invalid_reasoning_effort")
     if upstream_of(model) == ANTHROPIC:
-        handled.add("reasoning_effort")
-        if request.get("reasoning_effort") is not None:
-            effort, effort_source = request["reasoning_effort"], "client"
-        if effort not in ANTHROPIC_EFFORTS:
-            raise RequestRejected(400, "invalid_reasoning_effort")
         payload, texts = _messages_payload(model, rebuilt, output_cap, effort)
     else:
         # Responses API payload; every key is pinned here (single output, no tools,
-        # no cache retention, no storage, standard tier, the relay's reasoning effort).
+        # no cache retention, no storage, standard tier, the request's reasoning effort).
         payload = {"model": model, "input": rebuilt, "max_output_tokens": output_cap,
                    "reasoning": {"effort": effort}, "service_tier": SERVICE_TIER,
                    "store": False}
@@ -700,7 +718,8 @@ def build_upstream_request(request, model: str, max_input_bytes: int,
     return {"payload": payload, "texts": texts, "input_bytes": total_bytes, "message_count": len(rebuilt),
             "output_cap": output_cap, "input_token_bound": input_bound,
             "reserved_microusd": reserved, "stream": stream, "include_usage": include_usage,
-            "dropped_keys": dropped, "effort": effort, "effort_source": effort_source}
+            "dropped_keys": dropped, "effort": effort, "effort_source": effort_source,
+            "output_cap_requested": requested if requested is not None and requested > output_cap else None}
 
 
 def _messages_payload(model: str, rebuilt: list[dict], output_cap: int, effort: str) -> tuple[dict, list[str]]:
@@ -1267,7 +1286,8 @@ class Gateway:
                     input_bytes=prepared["input_bytes"], input_token_bound=prepared["input_token_bound"],
                     message_count=prepared["message_count"], output_cap=prepared["output_cap"],
                     dropped_keys=prepared["dropped_keys"], role_hint=hint, echo_matches=echo,
-                    effort=prepared["effort"], effort_source=prepared["effort_source"])
+                    effort=prepared["effort"], effort_source=prepared["effort_source"],
+                    output_cap_requested=prepared["output_cap_requested"])
             except BudgetRefused as refused:
                 self.log({"event": "refused", "code": refused.code,
                           "reserved_microusd": prepared["reserved_microusd"]})
@@ -1489,12 +1509,13 @@ def _parser() -> argparse.ArgumentParser:
                         help=f"per-request output token cap, reserved in full (default %(default)s; "
                              f"<= {HARD_MAX_OUTPUT_TOKENS})")
     parser.add_argument("--effort", default=DEFAULT_EFFORT, metavar="LEVEL",
-                        help="reasoning effort sent upstream (default %(default)s): "
-                             + ", ".join(OPENAI_EFFORTS) + " for gpt-* models; " + ", ".join(ANTHROPIC_EFFORTS)
-                             + " for claude-* models, where a client that names an effort keeps its own. "
-                             "Recorded in the ledger; a ledger is never shared between efforts. Output "
-                             "includes reasoning tokens: raise --max-output-tokens and --upstream-deadline "
-                             "with it.")
+                        help="reasoning effort sent upstream for a request that names none (default "
+                             "%(default)s): " + ", ".join(OPENAI_EFFORTS) + " for gpt-* models; "
+                             + ", ".join(ANTHROPIC_EFFORTS) + " for claude-* models. A request that names an "
+                             "effort the model takes keeps its own; every reserve records the effort sent. "
+                             "The ledger header records this default and a ledger is never shared between "
+                             "defaults. Output includes reasoning tokens: raise --max-output-tokens and "
+                             "--upstream-deadline with it.")
     parser.add_argument("--upstream-deadline", type=float, default=UPSTREAM_DEADLINE_S, metavar="SECONDS",
                         help=f"total time one upstream call may take (default %(default)s, <= "
                              f"{MAX_UPSTREAM_DEADLINE_S:g}); keep the agent's --model-timeout at least as long")

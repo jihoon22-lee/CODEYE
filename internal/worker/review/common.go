@@ -42,10 +42,14 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 }
 
 // noteVersion adds opencode_version_untested when reply came through an
-// OpenCode release other than the tested one.
+// OpenCode release other than the tested one, and model_setting_not_applied
+// when the call could not carry its effort or output cap.
 func noteVersion(lims []string, reply opencode.Reply) []string {
 	if opencode.VersionUntested(reply.Version) {
-		return addLim(lims, opencode.LimVersionUntested)
+		lims = addLim(lims, opencode.LimVersionUntested)
+	}
+	if reply.SettingNotApplied {
+		lims = addLim(lims, opencode.LimSettingNotApplied)
 	}
 	return lims
 }

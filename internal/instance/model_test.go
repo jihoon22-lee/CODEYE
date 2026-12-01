@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 // fakeHome is a home with an executable ~/.opencode/bin/opencode and
@@ -185,6 +188,22 @@ func TestModelResolutionOrder(t *testing.T) {
 	c.Agent.Model = &Model{Name: "codeye-gateway/gpt-6.2-sol", RelayFile: "/srv/relay.json"}
 	if m, err = ResolveModel(c, layout, home); err != nil || m.ID != "codeye-gateway/gpt-6.2-sol" || m.CredentialFile != "" || m.RelayFile != "/srv/relay.json" {
 		t.Fatalf("relay: %+v %v", m, err)
+	}
+	// The effort and role settings reach the worker's call configuration;
+	// a role model of another provider, or a second model through the
+	// relay, makes the model unusable instead of being sent elsewhere.
+	roles := map[string]opencode.RoleSetting{"investigate": {Effort: "high", OutputTokens: 32000, TimeoutSeconds: 1200}}
+	c.Agent.Model = &Model{Name: "codeye-gateway/gpt-6.2-sol", RelayFile: "/srv/relay.json", Effort: "medium", Roles: roles}
+	if m, err = ResolveModel(c, layout, home); err != nil || m.Caller().Effort != "medium" || !reflect.DeepEqual(m.Caller().Roles, roles) {
+		t.Fatalf("role settings: %+v %v", m, err)
+	}
+	c.Agent.Model.Roles = map[string]opencode.RoleSetting{"verify": {Model: "gpt-6.1-sol"}}
+	if _, err = ResolveModel(c, layout, home); err == nil || !strings.Contains(err.Error(), "agent.model.roles.verify.model") {
+		t.Fatalf("second relay model: %v", err)
+	}
+	c.Agent.Model = &Model{Name: "anthropic/claude-opus-5-5", Roles: map[string]opencode.RoleSetting{"triage": {Model: "openai/gpt-6.2-sol"}}}
+	if _, err = ResolveModel(c, layout, home); err == nil {
+		t.Fatal("role model of another provider accepted")
 	}
 	// A shared secret file is reported, not silently skipped.
 	if err := os.Chmod(layout.ModelSecret(), 0o644); err != nil {

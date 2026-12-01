@@ -170,9 +170,13 @@ type Candidate struct {
 // Call is one model request of the stage. OutputErrors are the fixed
 // platform codes the output of this call was rejected with.
 type Call struct {
-	Role          string   `json:"role"`
-	Purpose       string   `json:"purpose,omitempty"`
-	Model         string   `json:"model"`
+	Role    string `json:"role"`
+	Purpose string `json:"purpose,omitempty"`
+	Model   string `json:"model"`
+	// Effort is the reasoning effort the call sent (domain.ModelEfforts);
+	// absent when it sent none, which is also how records written before
+	// the setting existed read.
+	Effort        string   `json:"effort,omitempty"`
 	Version       string   `json:"opencode_version"`
 	PackID        string   `json:"pack_id"`
 	PackVersion   string   `json:"pack_version"`
@@ -308,6 +312,10 @@ var executionClaim = regexp.MustCompile(`(재현|실행|통과)(됨|된 것|되�
 // ClaimsExecution reports model prose that claims an execution or a
 // reproduction the platform never performed.
 func ClaimsExecution(s string) bool { return executionClaim.MatchString(s) }
+
+// ValidCallEffort reports whether a call record's effort is one of
+// domain.ModelEfforts or empty (no effort sent).
+func ValidCallEffort(s string) bool { return s == "" || domain.ValidModelEffort(s) }
 
 // ModelText bounds one review model text field (JSON-encoded size, credentials,
 // execution claims).
@@ -987,6 +995,9 @@ func checkCalls(r Record) error {
 		accepted = accepted || ok
 		if (ok || c.Model != "") && (len(c.Model) > 160 || !modelID.MatchString(c.Model) || Sensitive([]byte(c.Model))) {
 			return invalid("model identity")
+		}
+		if !ValidCallEffort(c.Effort) {
+			return invalid("model effort")
 		}
 		if (ok || c.Version != "") && !version.MatchString(c.Version) {
 			return invalid("model client version")

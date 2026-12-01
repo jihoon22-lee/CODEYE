@@ -73,6 +73,15 @@ type Limits struct {
 	Retries       int   `json:"retries"`
 }
 
+// ModelRole is one review role's model settings on the wire
+// (opencode.RoleSetting).
+type ModelRole struct {
+	Effort         string `json:"effort,omitempty"`
+	Model          string `json:"model,omitempty"`
+	OutputTokens   int    `json:"output_tokens,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+}
+
 // Hello is the first agent→worker message.
 type Hello struct {
 	ModelExecutable string `json:"model_executable,omitempty"`
@@ -98,6 +107,12 @@ type Hello struct {
 	ModelSettings *ModelSettings `json:"model_settings,omitempty"`
 	// ModelTimeoutSeconds bounds one model call; 0 means the default (600).
 	ModelTimeoutSeconds int `json:"model_timeout_seconds,omitempty"`
+	// ModelEffort is the reasoning effort of every review call and
+	// ModelRoles the per-role settings (codeye agent --model-effort,
+	// --model-roles; docs/REVIEW.md#역할별-모델-설정); absent: no effort is
+	// sent and every role uses the model-wide settings.
+	ModelEffort string               `json:"model_effort,omitempty"`
+	ModelRoles  map[string]ModelRole `json:"model_roles,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers

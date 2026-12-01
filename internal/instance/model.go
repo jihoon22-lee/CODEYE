@@ -136,6 +136,10 @@ type ResolvedModel struct {
 	// budget (0: the default).
 	ReviewRequestBytes int
 	ReviewOutputTokens int
+	// Effort and Roles are agent.model.effort and agent.model.roles (empty:
+	// no effort is sent and every role uses the model-wide settings).
+	Effort string
+	Roles  map[string]opencode.RoleSetting
 	// Source says where the credential comes from (ModelSource*).
 	Source string
 	// Notice explains a problem that will make model calls fail (for
@@ -156,7 +160,8 @@ func (m *ResolvedModel) Provider() string {
 // Caller is the worker-side call configuration of m.
 func (m *ResolvedModel) Caller() opencode.Config {
 	return opencode.Config{Executable: m.OpenCode, Model: m.ID, RelayFile: m.RelayFile, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
-		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes}
+		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes,
+		Effort: m.Effort, Roles: m.Roles}
 }
 
 // ResolveModel decides the local agent's model. It returns (nil, nil) when
@@ -175,7 +180,7 @@ func ResolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 		m = &Model{}
 	}
 	res := &ResolvedModel{RelayFile: m.RelayFile, Timeout: opencode.DefaultTimeout, ReviewMaxCalls: m.ReviewMaxCalls, ReviewParallel: m.ReviewParallel,
-		ReviewRequestBytes: m.ReviewRequestBytes, ReviewOutputTokens: m.ReviewOutputTokens,
+		ReviewRequestBytes: m.ReviewRequestBytes, ReviewOutputTokens: m.ReviewOutputTokens, Effort: m.Effort, Roles: m.Roles,
 		Offline: cfg.Offline, CABundle: cfg.CABundle}
 	if m.TimeoutSeconds > 0 {
 		res.Timeout = time.Duration(m.TimeoutSeconds) * time.Second
@@ -299,6 +304,11 @@ func resolveNativeModel(cfg *Config, m *Model, res *ResolvedModel, layout Layout
 }
 
 func resolveModelExecutable(m *Model, res *ResolvedModel, env ModelEnv) (*ResolvedModel, error) {
+	// A role model is checked against the resolved model: another provider
+	// or a second model through the relay is never reached instead.
+	if err := res.Caller().ValidSettings(); err != nil {
+		return nil, fmt.Errorf("agent.model.%w", err)
+	}
 	res.OpenCode = m.OpenCode
 	if res.OpenCode == "" {
 		res.OpenCode = env.FindOpenCode()

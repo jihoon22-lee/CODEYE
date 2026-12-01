@@ -27,6 +27,11 @@ type OpenCodeSettings struct {
 	EffectiveModel *string `json:"effective_model"`
 	Probe          *string `json:"probe"`
 	Reason         string  `json:"reason,omitempty"`
+	// Effort and Roles are the reasoning effort and per-role settings of
+	// the configuration file (agent.model.effort, agent.model.roles); this
+	// API shows them and does not change them.
+	Effort string                          `json:"effort,omitempty"`
+	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
 }
 
 // OpenCodeConnection is present only on a controller managing its local installation.

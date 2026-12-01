@@ -196,14 +196,15 @@ class PlannerTests(unittest.TestCase):
                     quality_eval.history_profile([tools])
 
     def test_variant_with_slices_is_bounded_by_the_ceiling(self):
-        # A variant whose history made more calls than the pack has roles planned
-        # module slices: with repairs it may use the whole per-attempt ceiling.
+        # A variant whose earlier real batch made more calls than the pack has
+        # roles planned module slices: with repairs it may use the whole
+        # per-attempt ceiling.
         with tempfile.TemporaryDirectory() as tmp:
             sliced = [{"role": r, "input_bytes": 20000} for r in ("documents", "investigate", "verify") + ("investigate", "verify") * 3]
             rows = [{"case": "HOLD-GO-06", "variant": "before", "ledger": {"requests": sliced}},
                     {"case": "HOLD-GO-06", "variant": "after", "ledger": {"requests": sliced[:3]}}]
             with mock.patch.object(quality_eval, "pack_tree", return_value={"id": PACK_ID}):
-                hist = quality_eval.history_profile([make_batch(tmp, "h", rows, {}, dry_run=True)])
+                hist = quality_eval.history_profile([make_batch(tmp, "h", rows, {}, dry_run=False)])
             plan = quality_eval.variant_plan(CORPUS, [CORPUS.by_id["HOLD-GO-06"]])
             est = quality_eval.estimate(plan, history=hist, max_calls=40)
             per_call = est["per_call_microusd"]
@@ -212,6 +213,37 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(est["upper"]["calls"], 40 + int(5 * 1.1 + 2 * 1.1 + 2 + 2 + 0.999))
             dearest = max(per_call[r] for r in ("investigate", "verify", "contract", "leads"))
             self.assertGreaterEqual(est["upper"]["ledger_microusd"], int(40 * dearest * 1.5))
+
+    def test_sliced_variant_with_a_dry_run_capture_is_bounded_by_its_planned_calls(self):
+        # The dry run of the same selection records the calls each variant
+        # plans (slices, their verifies, lead follow-ups, the contract); the
+        # upper estimate is those calls with the repair rate and the margin,
+        # never above the ceiling, instead of the whole ceiling.
+        with tempfile.TemporaryDirectory() as tmp:
+            sliced = [{"role": r, "input_bytes": 20000} for r in ("documents", "investigate", "verify") + ("investigate", "verify") * 3]
+            rows = [{"case": "HOLD-GO-06", "variant": "before", "ledger": {"requests": sliced}},
+                    {"case": "HOLD-GO-06", "variant": "after", "ledger": {"requests": sliced[:3]}}]
+            with mock.patch.object(quality_eval, "pack_tree", return_value={"id": PACK_ID}):
+                hist = quality_eval.history_profile([make_batch(tmp, "capture", rows, {}, dry_run=True)])
+            plan = [(CORPUS.by_id["HOLD-GO-06"], "before", 1)]
+            est = quality_eval.estimate(plan, history=hist, max_calls=40)
+            per_call = est["per_call_microusd"]
+            planned = {"documents": 1, "investigate": 4, "verify": 4}
+            self.assertEqual(est["upper"]["calls"], int(9 * 1.1 + 0.999))
+            self.assertEqual(est["upper"]["ledger_microusd"],
+                             int(sum(n * 1.1 * per_call[r] * 1.5 for r, n in planned.items())))
+            self.assertEqual(est["upper_rules"], {"captured_plan": 1})
+            # A capture above the ceiling is still bounded by it.
+            tight = quality_eval.estimate(plan, history=hist, max_calls=6)
+            self.assertEqual(tight["upper"]["calls"], 6)
+            dearest = max(per_call[r] for r in ("investigate", "verify", "contract", "leads"))
+            self.assertEqual(tight["upper"]["ledger_microusd"], int(6 * dearest * 1.5))
+            # The gate keeps refusing a plan the ledger cannot hold.
+            report = {"remaining_microusd": est["upper"]["ledger_microusd"] - 1, "max_requests": 200, "requests": 0,
+                      "halted": False}
+            self.assertEqual(len(quality_eval.budget_gate(est, report, 0, 0)), 1)
+            report["remaining_microusd"] += 1
+            self.assertEqual(quality_eval.budget_gate(est, report, 0, 0), [])
 
     def test_sliced_upper_prices_the_ceiling_at_a_dearer_lead_follow_up(self):
         # Lead follow-ups share the ceiling with the slots: when a follow-up
@@ -688,6 +720,57 @@ class AgentBudgetTests(unittest.TestCase):
         for effort in quality_eval.EFFORT_OUTPUT_TOKENS:
             self.assertGreaterEqual(quality_eval.EFFORT_OUTPUT_TOKENS[effort], quality_eval.EFFORT_OUTPUT_TOKENS["low"])
         self.assertEqual(quality_eval.EFFORT_OUTPUT_TOKENS["low"], quality_eval.DEFAULTS["output_tokens_upper"])
+
+    def test_role_efforts_price_each_role(self):
+        # --model-effort and --model-roles price each role's calls at that
+        # role's effort (the ledger's effort is the default of a role that
+        # names none) and its output cap; no setting keeps the estimate as it was.
+        plan = [({"id": "c1"}, "v1", 1)]
+        prices = (quality_eval.PRICE_IN, quality_eval.PRICE_OUT)
+        base = quality_eval.estimate(plan)
+        roles = {"investigate": {"effort": "high"}, "verify": {"effort": "max", "output_tokens": 6000}}
+        est = quality_eval.estimate(plan, budget={"model_effort": "medium", "model_roles": roles})
+        per_call = est["per_call_microusd"]
+        tokens = quality_eval.CONSTANTS["input_tokens_per_call"] * prices[0]
+        self.assertEqual(per_call["investigate"], int(tokens + quality_eval.EFFORT_OUTPUT_TOKENS["high"] * prices[1]))
+        self.assertEqual(per_call["verify"], int(tokens + 6000 * prices[1]))
+        self.assertEqual(per_call["documents"], int(tokens + quality_eval.EFFORT_OUTPUT_TOKENS["medium"] * prices[1]))
+        self.assertEqual(est["role_efforts"]["investigate"], "high")
+        self.assertEqual(est["role_efforts"]["triage"], "medium")
+        self.assertIn("effort_note", est)
+        self.assertNotIn("role_efforts", base)
+        low = quality_eval.estimate(plan, budget={"model_roles": {"investigate": {"effort": "low"}}})
+        self.assertEqual(low["per_call_microusd"], base["per_call_microusd"])
+
+    def test_role_settings_are_validated_and_reach_the_agent(self):
+        def args(**kw):
+            return argparse.Namespace(review_request_bytes=None, review_output_tokens=None,
+                                      model_effort=kw.get("effort"), model_roles=kw.get("roles"))
+        self.assertIsNone(quality_eval.agent_budget(args()))
+        budget = quality_eval.agent_budget(args(effort="high", roles='{"verify":{"effort":"xhigh","output_tokens":32000}}'))
+        self.assertEqual(budget, {"model_effort": "high", "model_roles": {"verify": {"effort": "xhigh", "output_tokens": 32000}}})
+        for bad in ({"effort": "minimal"}, {"roles": '{"probe":{"effort":"low"}}'}, {"roles": '{"verify":{"reasoning":"high"}}'},
+                    {"roles": '{"verify":{"effort":"extreme"}}'}, {"roles": "[]"}, {"roles": '{"verify":{"output_tokens":70000}}'}):
+            with self.assertRaises(SystemExit, msg=bad):
+                quality_eval.agent_budget(args(**bad))
+        review = argparse.Namespace(opencode="/x/opencode", model="codeye-gateway/claude-opus-5-5", relay_file="/r.json",
+                                    review_max_calls=99)
+        out = quality_eval.review_agent_args(review, "root", budget, None)
+        self.assertEqual(out[out.index("--model-effort") + 1], "high")
+        self.assertEqual(json.loads(out[out.index("--model-roles") + 1]), budget["model_roles"])
+        # The registry keeps runs of other role settings apart.
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = {"pack_id": "review", "pack_digest": "d", "corpus_digest": "c", "condition": "review", "dry_run": False}
+            self.assertTrue(quality_eval.register(tmp, dict(entry)))
+            self.assertTrue(quality_eval.register(tmp, {**entry, "agent_budget": budget}))
+
+    def test_ledger_requests_keep_their_effort(self):
+        records = [{"type": "reserve", "id": "a", "role_hint": "investigate", "input_bytes": 10, "message_count": 2,
+                    "reserved_microusd": 5, "effort": "high", "effort_source": "client"},
+                   {"type": "reserve", "id": "b", "role_hint": "verify", "input_bytes": 10, "message_count": 2,
+                    "reserved_microusd": 5}]
+        requests = quality_eval.ledger_delta(records)["requests"]
+        self.assertEqual([q.get("effort") for q in requests], ["high", None])
 
     def test_plan_takes_the_ledgers_effort(self):
         import model_budget_relay as gateway
