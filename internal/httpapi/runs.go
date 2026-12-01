@@ -159,6 +159,9 @@ func (s *Server) getRun(q *request) {
 	writeJSON(q.w, http.StatusOK, runViewOf(v))
 }
 
+// RunDocument is the GET /runs/{id} body of v, for the operator CLI.
+func RunDocument(v postgres.RunView) any { return runViewOf(v) }
+
 // runViewOf is the GET /runs/{id} body; the SSE run.view event carries the
 // same document.
 func runViewOf(v postgres.RunView) runView {

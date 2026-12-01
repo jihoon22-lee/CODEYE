@@ -71,27 +71,20 @@ func (s *Server) getReport(q *request) {
 		s.storeError(q, err)
 		return
 	}
-	stored, err := report.Unmarshal(rec.Body)
-	if err != nil || domain.Digest(rec.Body) != rec.BodySHA256 {
-		s.log.Error("stored report failed validation", "report_id", rec.ID)
-		writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the stored report failed validation", false)
-		return
-	}
-	doc := report.Project(stored, includeCode)
-	body := rec.Body
-	if !includeCode {
-		if body, err = report.Marshal(doc); err != nil {
-			writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the report export failed validation", false)
+	out, err := RenderReport(rec, format, includeCode, detail)
+	if err != nil {
+		if errors.Is(err, ErrReportInvalid) {
+			s.log.Error("stored report failed validation", "report_id", rec.ID)
+			writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the report failed validation or could not be rendered", false)
 			return
 		}
+		writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the report could not be rendered", false)
+		return
 	}
-	// The digest printed in every format is that of the JSON document of the
-	// same projection, so a reader can match Markdown/HTML to the JSON export.
-	digest := report.Digest(body)
 	h := q.w.Header()
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("X-CODEYE-Report-Revision", strconv.Itoa(rec.Revision))
-	h.Set("X-CODEYE-Report-SHA256", digest)
+	h.Set("X-CODEYE-Report-SHA256", out.Digest)
 	h.Set("X-CODEYE-Include-Code", strconv.FormatBool(includeCode))
 	name := "codeye-report-" + rec.RunID + "-r" + strconv.Itoa(rec.Revision)
 	if !includeCode {
@@ -104,21 +97,63 @@ func (s *Server) getReport(q *request) {
 	case report.FormatJSON:
 		h.Set("Content-Type", "application/json; charset=utf-8")
 	case report.FormatMarkdown:
-		body = report.RenderMarkdownAt(doc, digest, report.Korean, detail)
 		h.Set("Content-Type", "text/markdown; charset=utf-8")
 		h.Set("Content-Disposition", `attachment; filename="`+name+`.md"`)
 	case report.FormatHTML:
-		if body, err = report.RenderHTMLAt(doc, digest, report.Korean, detail); err != nil {
-			writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the report could not be rendered", false)
-			return
-		}
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", report.HTMLContentSecurityPolicy)
 		h.Set("Content-Disposition", `attachment; filename="`+name+`.html"`)
 	}
-	h.Set("ETag", `"`+report.Digest(body)+`"`)
+	h.Set("ETag", `"`+report.Digest(out.Body)+`"`)
 	q.w.WriteHeader(http.StatusOK)
-	_, _ = q.w.Write(body)
+	_, _ = q.w.Write(out.Body)
+}
+
+// ErrReportInvalid: the stored report does not decode, does not match its
+// recorded digest, or its export failed validation or rendering.
+var ErrReportInvalid = errors.New("the stored report failed validation")
+
+// RenderedReport is one export of a stored report.
+type RenderedReport struct {
+	// Body is the document in the requested format.
+	Body []byte
+	// Digest is the SHA-256 of the JSON document of the same projection (code
+	// included or not), printed in every format so a reader can match
+	// Markdown or HTML to the JSON export.
+	Digest string
+}
+
+// RenderReport validates the stored report rec and renders it in format
+// (report.FormatJSON, FormatMarkdown or FormatHTML), with or without the
+// code evidence, at the given detail level. It is the one path both the API
+// and the operator CLI export through: the stored bytes are checked against
+// their recorded digest and the schema before anything is projected, and
+// Markdown and HTML are rendered from those bytes, never rebuilt from the run.
+func RenderReport(rec postgres.ReportRecord, format string, includeCode bool, detail string) (RenderedReport, error) {
+	stored, err := report.Unmarshal(rec.Body)
+	if err != nil || domain.Digest(rec.Body) != rec.BodySHA256 {
+		return RenderedReport{}, ErrReportInvalid
+	}
+	doc := report.Project(stored, includeCode)
+	body := rec.Body
+	if !includeCode {
+		if body, err = report.Marshal(doc); err != nil {
+			return RenderedReport{}, ErrReportInvalid
+		}
+	}
+	digest := report.Digest(body)
+	switch format {
+	case report.FormatJSON:
+	case report.FormatMarkdown:
+		body = report.RenderMarkdownAt(doc, digest, report.Korean, detail)
+	case report.FormatHTML:
+		if body, err = report.RenderHTMLAt(doc, digest, report.Korean, detail); err != nil {
+			return RenderedReport{}, ErrReportInvalid
+		}
+	default:
+		return RenderedReport{}, domain.ErrInvalid
+	}
+	return RenderedReport{Body: body, Digest: digest}, nil
 }
 
 type reportRevisionView struct {

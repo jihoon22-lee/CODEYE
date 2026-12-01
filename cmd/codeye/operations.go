@@ -12,12 +12,14 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
-// runOperations handles run recover, cleanup and service. ok is false for
+// runOperations handles run recover, list, status and report, cleanup and service. ok is false for
 // other commands.
 func runOperations(ctx context.Context, args []string, out, stderr io.Writer) (code int, ok bool) {
 	switch {
 	case len(args) >= 2 && args[0] == "run" && args[1] == "recover":
 		return runRecover(ctx, args[2:], out, stderr), true
+	case len(args) >= 2 && args[0] == "run" && (args[1] == "list" || args[1] == "status" || args[1] == "report"):
+		return runViewCommand(ctx, args[1:], out, stderr), true
 	case len(args) >= 1 && args[0] == "run":
 		fmt.Fprintln(stderr, "missing run subcommand; use codeye --help")
 		return 2, true

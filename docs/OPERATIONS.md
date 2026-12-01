@@ -284,6 +284,21 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 
 프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
 
+### 실행 보기
+
+서비스 머신의 운영자는 브라우저 없이 실행과 보고서를 본다. 설치의 DB는 다른 운영자 명령과 같은 규칙으로 고른다(`--config`의 기본값은 `up`·`status`와 같은 설정 파일, `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 그 URL). 관리형 DB가 떠 있지 않으면 새로 띄우지 않고 `codeye start`를 안내한다. 운영자는 모든 프로젝트의 실행을 본다. 삭제한 프로젝트의 실행은 보이지 않는다.
+
+```text
+codeye run list [--project PROJECT_ID] [--limit 20] [--format text|json]   # 최신 실행부터, 최대 1000개
+codeye run status RUN_ID [--format text|json]
+codeye run report RUN_ID [--format markdown|html|json] [--output FILE] [--revision N] [--detail summary|full] [--include-code]
+```
+
+- `list`는 실행 ID·상태·프로젝트·생성 시각·최신 보고서 판본과 품질 판정을 보인다. `--format json`은 `{"items":[…]}`다.
+- `status`의 텍스트는 상태, 끝난 작업 수, 대기 사유, 보고서를 요약하고 `--format json`은 API의 `GET /runs/{id}`와 같은 문서다.
+- `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다. 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다. 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다. `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다. 내보내기는 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. `--revision`을 생략하면 최신 판본이다.
+- 종료 코드: 0 성공, 1 읽기 실패(없는 실행·프로젝트, 게시된 보고서 없음, 검증 실패, DB 사용 불가), 2 사용법 오류.
+
 ### 프로세스 상태 일관성
 
 `start`·`status`·`doctor --config`는 기록, 살아 있는 프로세스, 에이전트 상태 lock(`agent/agent.lock`), listen 주소를 대조한다.

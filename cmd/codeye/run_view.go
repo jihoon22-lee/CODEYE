@@ -1,0 +1,244 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
+	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
+)
+
+// `codeye run list|status|report` (docs/OPERATIONS.md#실행-보기): the operator
+// on the service machine reads runs and reports of every project through the
+// installation's database (--config, default as for codeye status) without a
+// browser session. A report is exported through httpapi.RenderReport, the
+// same validation and rendering as GET /runs/{id}/report.
+
+const (
+	defaultRunListLimit = 20
+	maxRunListLimit     = 1000
+)
+
+// runViewCommand handles run list, status and report; args follow the word
+// "run" (args[0] is the subcommand).
+func runViewCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
+	ctx, rest, ok := withConfigArg(ctx, args[1:], stderr)
+	if !ok {
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		return runList(ctx, rest, out, stderr)
+	case "status":
+		return runStatus(ctx, rest, out, stderr)
+	default:
+		return runReport(ctx, rest, out, stderr)
+	}
+}
+
+// runArgument splits "RUN_ID [flags]" and checks the ID.
+func runArgument(name string, args []string, stderr io.Writer) (id string, flags []string, ok bool) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(stderr, "usage: codeye run %s RUN_ID [options]; use codeye --help\n", name)
+		return "", nil, false
+	}
+	if !domain.ValidID(args[0]) {
+		fmt.Fprintln(stderr, "RUN_ID must be a run ID (codeye run list shows them)")
+		return "", nil, false
+	}
+	return args[0], args[1:], true
+}
+
+func runList(ctx context.Context, args []string, out, stderr io.Writer) int {
+	var project, format string
+	limit := defaultRunListLimit
+	if !parse("run list", args, stderr, func(fs *flag.FlagSet) {
+		fs.StringVar(&project, "project", "", "")
+		fs.IntVar(&limit, "limit", defaultRunListLimit, "")
+		fs.StringVar(&format, "format", "text", "")
+	}) {
+		return 2
+	}
+	if format != "text" && format != "json" {
+		fmt.Fprintln(stderr, "--format must be text or json")
+		return 2
+	}
+	if limit < 1 || limit > maxRunListLimit || (project != "" && !domain.ValidID(project)) {
+		fmt.Fprintf(stderr, "--limit must be 1..%d and --project a project ID\n", maxRunListLimit)
+		return 2
+	}
+	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
+		runs, err := s.OperatorRuns(ctx, project, limit)
+		if err != nil {
+			return runReadError(err, "project", stderr)
+		}
+		if format == "json" {
+			items := make([]map[string]any, 0, len(runs))
+			for _, r := range runs {
+				items = append(items, map[string]any{"id": r.ID, "project_id": r.ProjectID, "project_name": r.ProjectName, "status": string(r.Status),
+					"created_at": r.CreatedAt, "report_revision": r.ReportRevision, "quality_verdict": r.QualityVerdict})
+			}
+			_ = printJSON(out, map[string]any{"items": items})
+			return 0
+		}
+		if len(runs) == 0 {
+			fmt.Fprintln(out, "no runs")
+			return 0
+		}
+		w := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(w, "RUN\tSTATUS\tPROJECT\tCREATED\tREPORT")
+		for _, r := range runs {
+			rep := "-"
+			if r.ReportRevision != nil {
+				rep = fmt.Sprintf("r%d %s", *r.ReportRevision, *r.QualityVerdict)
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s (%s)\t%s\t%s\n", r.ID, r.Status, r.ProjectName, r.ProjectID, r.CreatedAt.Format("2006-01-02 15:04:05Z"), rep)
+		}
+		_ = w.Flush()
+		return 0
+	})
+}
+
+func runStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
+	id, flags, ok := runArgument("status", args, stderr)
+	if !ok {
+		return 2
+	}
+	var format string
+	if !parse("run status", flags, stderr, func(fs *flag.FlagSet) { fs.StringVar(&format, "format", "text", "") }) {
+		return 2
+	}
+	if format != "text" && format != "json" {
+		fmt.Fprintln(stderr, "--format must be text or json")
+		return 2
+	}
+	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
+		v, project, err := s.OperatorRunView(ctx, id)
+		if err != nil {
+			return runReadError(err, "run", stderr)
+		}
+		if format == "json" {
+			_ = printJSON(out, httpapi.RunDocument(v))
+			return 0
+		}
+		fmt.Fprintf(out, "run      %s\nproject  %s (%s)\nstatus   %s\ncreated  %s\n", v.ID, project, v.ProjectID, v.Status, v.CreatedAt.Format("2006-01-02 15:04:05Z"))
+		if v.TotalTasks > 0 {
+			fmt.Fprintf(out, "tasks    %d of %d finished\n", v.CompletedTasks, v.TotalTasks)
+		}
+		if v.WaitingReason != nil {
+			fmt.Fprintf(out, "waiting  %s\n", *v.WaitingReason)
+		}
+		switch o := v.Origin; {
+		case o == nil:
+		case o.Webhook:
+			fmt.Fprintln(out, "trigger  webhook")
+		default:
+			fmt.Fprintf(out, "trigger  schedule %s\n", o.ScheduleID)
+		}
+		if r := v.LatestReport; r != nil {
+			fmt.Fprintf(out, "report   revision %d, %s, quality %s (codeye run report %s --format markdown)\n", r.Revision, r.Status, r.QualityVerdict, v.ID)
+		} else {
+			fmt.Fprintln(out, "report   none yet")
+		}
+		return 0
+	})
+}
+
+func runReport(ctx context.Context, args []string, out, stderr io.Writer) int {
+	id, flags, ok := runArgument("report", args, stderr)
+	if !ok {
+		return 2
+	}
+	var format, output, detail string
+	var revision int
+	var includeCode bool
+	if !parse("run report", flags, stderr, func(fs *flag.FlagSet) {
+		fs.StringVar(&format, "format", report.FormatMarkdown, "")
+		fs.StringVar(&output, "output", "", "")
+		fs.StringVar(&detail, "detail", report.DetailSummary, "")
+		fs.IntVar(&revision, "revision", 0, "")
+		fs.BoolVar(&includeCode, "include-code", false, "")
+	}) {
+		return 2
+	}
+	if format != report.FormatJSON && format != report.FormatMarkdown && format != report.FormatHTML {
+		fmt.Fprintln(stderr, "--format must be markdown, html or json")
+		return 2
+	}
+	if !report.ValidDetail(detail) || revision < 0 || revision > 1_000_000 {
+		fmt.Fprintln(stderr, "--detail must be summary or full and --revision a positive integer")
+		return 2
+	}
+	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
+		rec, err := s.OperatorExportReport(ctx, id, revision, postgres.ReportExport{Format: format, IncludeCode: includeCode})
+		if err != nil {
+			return runReadError(err, "report", stderr)
+		}
+		doc, err := httpapi.RenderReport(rec, format, includeCode, detail)
+		if err != nil {
+			fmt.Fprintln(stderr, "the stored report failed validation or could not be rendered; nothing was written")
+			return 1
+		}
+		return emitReport(out, stderr, output, doc, rec.Revision)
+	})
+}
+
+// emitReport writes the rendered report to out, or to the file output. The
+// file may hold source code (--include-code) or findings: it is created 0600
+// and an existing file is never replaced.
+func emitReport(out, stderr io.Writer, output string, doc httpapi.RenderedReport, revision int) int {
+	if output == "" {
+		if _, err := out.Write(doc.Body); err != nil {
+			fmt.Fprintln(stderr, "cannot write the report")
+			return 1
+		}
+		return 0
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			fmt.Fprintf(stderr, "%s already exists; choose another --output or remove it\n", output)
+		} else {
+			fmt.Fprintf(stderr, "cannot create %s\n", output)
+		}
+		return 1
+	}
+	if _, err := f.Write(doc.Body); err != nil {
+		_ = f.Close()
+		_ = os.Remove(output)
+		fmt.Fprintf(stderr, "cannot write %s\n", output)
+		return 1
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(output)
+		fmt.Fprintf(stderr, "cannot write %s\n", output)
+		return 1
+	}
+	fmt.Fprintf(out, "wrote %s (report revision %d, sha256 %s)\n", output, revision, doc.Digest)
+	return 0
+}
+
+// runReadError prints why a read of what ("run", "project", "report") failed.
+func runReadError(err error, what string, stderr io.Writer) int {
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		if what == "report" {
+			fmt.Fprintln(stderr, "no such run, or it has no published report revision")
+		} else {
+			fmt.Fprintf(stderr, "%s not found\n", what)
+		}
+	case errors.Is(err, domain.ErrInvalid):
+		fmt.Fprintf(stderr, "invalid %s\n", what)
+	default:
+		fmt.Fprintln(stderr, "cannot read:", err)
+	}
+	return 1
+}
