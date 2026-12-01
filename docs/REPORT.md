@@ -66,7 +66,7 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 | 4 | 정적 분석 | `static_analysis` | 생태계(`languages[].ecosystem`)별, 그 안에서 분석기 task별 한 행: 목적, 작업 상태·사유, 결과 수락 여부, exit class, 규칙 팩, 범위·처리 파일 수, 규칙별 관찰 수, 관찰·발견 ID |
 | 5 | 구조·중복 지표 | `metrics` | 복잡도·중복 분석기 작업과 측정값(이름·단위·임계값·최댓값·관찰 ID), Go 내부 패키지 의존 관계 |
 | 6 | 비밀정보 | `secrets` | 비밀정보 분석기 task, 탐지마다 규칙·위치·근거 상태·관찰 ID·도구 발견 ID, 모델 입력에서 비밀값을 걸렀는지(`model_input`) |
-| 7 | 코드 분석(모델 검토) | `code_review` | 지침 팩, 역할별 결과, 호출 수·수락 수·요청 바이트, 모델에 노출한 파일 수, 해석 한계, 모델 후보 발견 ID, slice가 계획된 실행이면 [모듈별 검토 장부](#모듈별-검토-장부)(`ledger`), 분류 slot이 계획된 실행이면 [도구 진단 분류](#도구-진단-분류)(`diagnostic_triage`, builder 22부터), 단서 후속 조사가 계획된 실행이면 [단서 후속 조사](#단서-후속-조사)(`lead_followups`, builder 26부터) |
+| 7 | 코드 분석(모델 검토) | `code_review` | 지침 팩, 역할별 결과, 호출 수·수락 수·요청 바이트, 모델에 노출한 파일 수, 해석 한계, 모델 후보 발견 ID, slice가 계획된 실행이면 [모듈별 검토 장부](#모듈별-검토-장부)(`ledger`), 분류 slot이 계획된 실행이면 [도구 진단 분류](#도구-진단-분류)(`diagnostic_triage`, builder 22부터), 단서 후속 조사가 계획된 실행이면 [단서 후속 조사](#단서-후속-조사)(`lead_followups`, builder 26부터), 탐색한 호출이 있으면 [읽기 전용 탐색](#읽기-전용-탐색)(`exploration`, builder 27부터) |
 | 8 | 분석 공백 | `gaps` | 분석하지 못했거나 일부만 분석한 범위(`section`, `code`, 선택 `subject`·`detail`). 비어 있으면 생략한다. |
 
 "이전 실행과 비교"는 저장 문서의 절이 아니다. 비교는 요청마다 계산하므로([run 비교](#run-비교)) 웹 화면만 종합 아래에 그 결과를 따로 보여주고, 내보내기에는 넣지 않는다.
@@ -154,7 +154,7 @@ builder 26부터 단서 후속 조사(`review.leads`·`review.leads.sNNN`, [검�
 | `leads_asked`, `leads_resolved` | 수락된 조사 기록이 남긴 단서와 그중 플랫폼이 스냅샷에서 찾은 단서 |
 | `leads_unresolved` | 찾지 못한 단서의 이유별 수(`lead_definition_not_found`·`lead_secret_withheld` 등). `leads_asked = leads_resolved + 합`이다 |
 | `tasks_planned`, `tasks_run`, `tasks_accepted` | 계획된 후속 조사 task, 그중 `coverage.review_calls`에 호출이 하나 이상 있는 task, 결과를 받아들인 task |
-| `tasks_not_run` | 호출이 없는 task의 이유별 수(이유가 없으면 상태). `leads_not_offered`(요청이 단서를 받지 않음), `no_leads`(받았지만 남기지 않음), `no_leads_resolved`, `leads_not_admitted`(상한), `leads_slot_not_run`(slot 조사가 상한으로 실행되지 않음), 조사가 실행되지 않은 이유, 호출 전의 실패 이유다. task 행과 같아야 한다 |
+| `tasks_not_run` | 호출이 없는 task의 이유별 수(이유가 없으면 상태). `leads_not_offered`(요청이 단서를 받지 않음), `no_leads`(받았지만 남기지 않음), `no_leads_resolved`, `leads_not_admitted`(상한), `leads_slot_not_run`(slot 조사가 상한으로 실행되지 않음), `leads_replaced_by_exploration`(조사가 [탐색](#읽기-전용-탐색)함), 조사가 실행되지 않은 이유, 호출 전의 실패 이유다. task 행과 같아야 한다 |
 | `calls` | `coverage.review_calls` 가운데 후속 조사 task의 호출 수 |
 | `new_excerpts`, `new_lines` | 수락된 후속 조사가 새로 보낸 찾은 발췌, 그 줄 가운데 따라간 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수(여러 후속 조사가 같은 줄을 보내도 한 번) |
 | `dispositions` | 수락된 후속 조사 뒤 후보의 처리별 수(`kept`·`refined`·`contested`·`added`) |
@@ -163,6 +163,26 @@ builder 26부터 단서 후속 조사(`review.leads`·`review.leads.sNNN`, [검�
 - 수락된 후속 조사의 최종 후보가 그 조사의 발견이 되고 같은 조사의 검증 판정을 싣는다. 후속 조사가 실행되지 않았거나 실패하면 조사의 후보가 그대로 발견이 된다. 고친 후보의 발견은 `lead_refinement`(후속 조사 task, 고치기 전 조사 후보 ID, 단서, 원래 후보의 제목)를 가져 무엇이 바뀌었는지 보인다. 원래 후보의 글 전체는 후속 조사 기록에 있다. 검증은 이 표시가 조사 후보의 발견에만 있고, 그 발견의 slot과 같은 후속 조사 task가 성공했으며, 표시의 수가 `dispositions.refined`와 같은지 본다. 코드 미포함 내보내기는 원래 제목을 생략 문구로 바꾼다. 반박한 후보(`contested`)도 발견이고, 검증이 반박을 받아들였으면 다른 반박된 후보처럼 `refuted`로 실린다.
 - 장부의 `calls_used`는 slot 후속 조사 기록의 호출을 slice처럼 더하고, 전체 조사의 후속 조사 호출은 `calls_before_slices`에 들어 있다.
 - Markdown·HTML의 코드 분석 절과 웹 보고서 패널의 코드 분석 탭에 "단서 후속 조사" 단락이 있고, 찾지 못한 단서와 호출하지 않은 후속 조사는 공유 사유 문구(`code_labels_ko.json`)와 함께 따로 센다. 고친 발견의 카드와 상세는 "단서 후속 조사가 고친 후보" 줄에 원래 후보 ID, 단서, task와 원래 제목을 보인다.
+
+### 읽기 전용 탐색
+
+builder 27부터 탐색한 호출([검토](REVIEW.md#읽기-전용-탐색))이 있는 보고서의 코드 분석 절은 `exploration`을 싣는다. 탐색한 호출이 없으면 필드가 없고, 이전 리비전에는 없다. [생성과 검증](../internal/report/review_exploration.go)
+
+| 필드 | 내용 |
+|---|---|
+| `run` | 실행 전체의 수. `roles`의 합이고, `lines_read`·`files_read`만 실행 전체에서 한 번씩 센다 |
+| `roles[]` | 탐색한 역할(`investigate`, `verify` 순)마다 같은 수와 `role` |
+| `calls`, `tool_calls` | 탐색 호출 수와 그 도구 호출 수. `coverage.review_calls`의 `turns`가 있는 호출과 그 `tool_calls`의 합과 같다 |
+| `reads_requested`, `reads_served`, `reads_refused` | 읽기 요청, 그중 범위를 보낸 읽기, 거절된 읽기 |
+| `searches` | 검색 호출 수 |
+| `lines_read`, `files_read` | 보낸 읽기의 범위를 파일마다 합쳐 센 줄과 파일(요청으로 읽은 줄) |
+| `refusals` | 아무것도 보내지 않은 도구 호출의 거절 코드별 수 |
+
+- `coverage.review_calls`의 탐색 호출은 `turns`(응답 단계 수), `tool_calls`(도구 호출 수), `tool_calls_sha256`(기록의 도구 호출 digest)을 싣는다. 탐색하지 않은 호출에는 없다.
+- 수는 모두 검토 기록의 도구 호출에서 센다. 모델이 쓴 숫자는 쓰지 않는다. 검증(`ValidateReport`)이 호출 목록과 다시 대조하고, 수가 맞지 않거나, 탐색 호출이 있는데 필드가 없거나, builder 27 이전 리비전에 탐색 필드가 있으면 거부한다.
+- 요청으로 읽은 줄은 [모듈별 검토 장부](#모듈별-검토-장부)의 보낸 파일·줄과 따로 센다. 장부는 계획된 발췌만 세므로 탐색으로만 읽은 파일은 장부에서 보낸 파일이 되지 않는다. `llm_exposed_files`(모델에 노출한 파일 수)는 탐색으로 읽거나 검색 결과로 줄을 받은 파일도 센다. PR 절의 "모델에 보낸 파일"도 같다.
+- Markdown·HTML의 코드 분석 절과 웹 보고서 패널의 코드 분석 탭은 장부 다음에 "읽기 전용 탐색" 단락으로 실행 전체의 수, 역할별 표, 거절 사유별 표를 보인다.
+- 탐색하는 조사의 후속 조사 task는 `tasks_not_run.leads_replaced_by_exploration`으로 센다([단서 후속 조사](#단서-후속-조사)).
 
 ### 의존성 목록
 
@@ -223,7 +243,7 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.
 
-`coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다. 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다. 웹 화면의 호출 목록은 아직 effort를 보이지 않는다. 보고서 검증은 schema와 같은 effort 값만 받는다. 생성기 버전은 그대로다(26). 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다. 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다. 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다. 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
+`coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다. 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다. 웹 화면의 호출 목록은 아직 effort를 보이지 않는다. 보고서 검증은 schema와 같은 effort 값만 받는다. effort를 더할 때 생성기 버전은 그대로였다(26). 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다. 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다. 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다. 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
 
 생성기 14부터 HTTP 경로 보충 선택을 호출했으면 문서 역할의 호출 내역에 `purpose=workflow_selection`을 표시한다. 상세의 모델 호출 기록과 전체 호출 수에 포함한다. 보충 응답이 실패해도 먼저 수락한 문서 응답을 보존한다.
 

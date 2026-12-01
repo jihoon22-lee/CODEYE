@@ -2521,6 +2521,18 @@ components:
               model: {type: string, description: PROVIDER/MODEL 또는 같은 공급자의 모델 이름}
               output_tokens: {type: integer, minimum: 1536, maximum: 32000, description: 호출 하나의 출력 상한(추론 포함). OpenCode가 보내는 최대 32,000까지}
               timeout_seconds: {type: integer, minimum: 1, maximum: 1800}
+              explore: {type: boolean, description: '그 역할 호출의 읽기 전용 탐색(investigate·verify만). 없으면 agent.model.explore'}
+        explore: {type: boolean, description: '설정 파일의 agent.model.explore(조사·검증 호출의 읽기 전용 탐색). 끄면 생략. 읽기 전용(docs/REVIEW.md#읽기-전용-탐색)'}
+        explore_budget:
+          type: object
+          additionalProperties: false
+          description: '설정 파일의 agent.model.explore_budget(탐색 호출 하나의 예산). 정한 필드만 싣고 없는 필드는 기본값(도구 호출 24, 96 KiB, 읽기 200줄·16 KiB, 유예 2)이다. 읽기 전용'
+          properties:
+            tool_calls: {type: integer, minimum: 1, maximum: 96}
+            bytes: {type: integer, minimum: 1024, maximum: 524288}
+            read_lines: {type: integer, minimum: 1, maximum: 1000}
+            read_bytes: {type: integer, minimum: 256, maximum: 40960}
+            grace: {type: integer, minimum: 1, maximum: 10}
     ServiceSettings:
       type: object
       additionalProperties: false
