@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/toolfind"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
@@ -315,7 +316,7 @@ func resolveModelExecutable(m *Model, res *ResolvedModel, env ModelEnv) (*Resolv
 		res.OpenCode = env.FindOpenCode()
 	}
 	if res.OpenCode == "" {
-		return nil, errors.New("OpenCode not found (looked in ~/.opencode/bin and PATH); install it or set agent.model.opencode")
+		return nil, errors.New("OpenCode not found (looked in ~/.opencode/bin and PATH): " + toolfind.Hint("opencode"))
 	}
 	return res, nil
 }

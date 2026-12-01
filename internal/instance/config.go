@@ -14,12 +14,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -346,21 +348,22 @@ func LoadForStateDir(path string, knownTools []string, defaultStateDir string) (
 		}
 		path = abs
 	}
-	// The path is not echoed: --config is operator input.
+	// Every error names the file: the operator may have several (--config,
+	// the default path, a restored copy).
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, errors.New("cannot read the configuration file (--config, default $XDG_CONFIG_HOME/codeye/config.json)")
+		return nil, fmt.Errorf("cannot read the configuration file %s (--config, default $XDG_CONFIG_HOME/codeye/config.json)", path)
 	}
 	if !st.Mode().IsRegular() || st.Size() > maxConfigBytes {
-		return nil, errors.New("the configuration must be a regular file of at most 1 MiB")
+		return nil, fmt.Errorf("%s: the configuration must be a regular file of at most 1 MiB", path)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, errors.New("cannot read the configuration file")
+		return nil, fmt.Errorf("cannot read the configuration file %s", path)
 	}
 	cfg, err := parseConfig(raw, knownTools, defaultStateDir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	cfg.filePath = filepath.Clean(path)
 	return cfg, nil
@@ -379,7 +382,7 @@ func parseConfig(raw []byte, knownTools []string, defaultStateDir string) (*Conf
 	dec.DisallowUnknownFields()
 	var c Config
 	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err))
+		return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err, raw))
 	}
 	if dec.More() {
 		return nil, errors.New("config is not valid: trailing data")
@@ -393,19 +396,49 @@ func parseConfig(raw []byte, knownTools []string, defaultStateDir string) (*Conf
 	return &c, nil
 }
 
-// jsonProblem describes a decode error without echoing configuration values.
-func jsonProblem(err error) string {
+// jsonProblem describes a decode error without echoing configuration values,
+// and says on which line of raw it is when the decoder knows (a syntax error)
+// or the text shows it (the line of an unknown field's name).
+func jsonProblem(err error, raw []byte) string {
 	var syntax *json.SyntaxError
 	var typ *json.UnmarshalTypeError
 	switch {
 	case errors.As(err, &syntax):
-		return fmt.Sprintf("JSON syntax error at byte %d", syntax.Offset)
+		line, col := lineColumn(raw, syntax.Offset)
+		return fmt.Sprintf("JSON syntax error at line %d, column %d", line, col)
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		line, _ := lineColumn(raw, int64(len(raw)))
+		return fmt.Sprintf("the file ends before the JSON document is complete (line %d)", line)
 	case errors.As(err, &typ):
-		return fmt.Sprintf("field %q has the wrong type", typ.Field)
+		line, _ := lineColumn(raw, typ.Offset)
+		return fmt.Sprintf("field %q has the wrong type (near line %d)", typ.Field, line)
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		return "unknown field " + strings.TrimPrefix(err.Error(), "json: unknown field ")
+		name := strings.TrimPrefix(err.Error(), "json: unknown field ")
+		msg := "unknown field " + name
+		if unq, uerr := strconv.Unquote(name); uerr == nil {
+			if i := bytes.Index(raw, []byte(strconv.Quote(unq))); i >= 0 {
+				line, _ := lineColumn(raw, int64(i)+1)
+				msg += fmt.Sprintf(" (line %d)", line)
+			}
+		}
+		return msg
 	}
 	return "JSON decode error"
+}
+
+// lineColumn is the 1-based line and column of the byte before offset (the
+// decoder reports the offset after the byte it rejected).
+func lineColumn(raw []byte, offset int64) (line, col int) {
+	if offset > int64(len(raw)) {
+		offset = int64(len(raw))
+	}
+	if offset < 1 {
+		return 1, 1
+	}
+	head := raw[:offset]
+	line = 1 + bytes.Count(head[:len(head)-1], []byte{'\n'})
+	col = len(head) - bytes.LastIndexByte(head[:len(head)-1], '\n') - 1
+	return line, col
 }
 
 func absClean(p string) bool {

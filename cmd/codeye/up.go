@@ -194,6 +194,9 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return 1
 		}
 		runID = run
+		if !proj.git() {
+			printSkippedAnalyzers(out, cfg, proj.path)
+		}
 		fragment.Set("project", projectID)
 		fragment.Set("run", runID)
 	}

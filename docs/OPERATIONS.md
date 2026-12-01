@@ -131,7 +131,7 @@ toolchain path /usr/bin:/bin: cmake, make, cc, c++, ar found; ninja missing
 ## codeye doctor
 
 ```text
-codeye doctor [--format text|json] [--work-dir .codeye/work] [--timeout 5s] [--config PATH]
+codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PATH]
 ```
 
 호스트·도구·디스크·DB를 검사한다. 실제 모델 요청은 하지 않는다. 모델 연결은 `codeye model probe`(실제 추론을 요청하므로 비용이 들 수 있다)로 확인한다. [schema](../schemas/doctor.schema.json)와 [합성 예시](../examples/doctor.json)가 있다. 예시는 현재 머신의 실측 결과가 아니다.
@@ -150,12 +150,12 @@ codeye doctor [--format text|json] [--work-dir .codeye/work] [--timeout 5s] [--c
 - 모델 연결과 프로세스 제어는 doctor가 확인하지 않는다. 항목으로 두지 않는다.
 - **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구가 쓸 수 없음이다. `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다. 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태 표시만 하고 종료 코드를 바꾸지 않는다. 이 값은 분석 run 상태와 무관하다.
 - `--timeout`은 probe별 제한이며 기본 5초, 최대 1분이다. 여러 probe를 순서대로 실행하므로 전체 시간 제한은 아니다.
-- 작업 디스크 probe는 `--work-dir`를 만들고 임시 파일 쓰기, sync, 읽기, 삭제를 확인한다. 분석 대상 프로젝트 경로를 지정하지 않는다. 같은 경로의 기존 파일을 덮어쓰지 않는다.
+- 작업 디스크 probe는 작업 디렉터리를 만들고 임시 파일 쓰기, sync, 읽기, 삭제를 확인한다. `--work-dir`를 생략하면 설정이 있을 때 `state_dir` 안(그 디스크가 서비스가 쓰는 디스크다), 없으면 시스템 임시 디렉터리에 `.codeye-doctor-*` 디렉터리를 만들고 끝나면 지운다. 현재 디렉터리에는 아무것도 만들지 않는다. `--work-dir DIR`를 주면 그 디렉터리를 쓰고 남긴다. 분석 대상 프로젝트 경로를 지정하지 않는다. 같은 경로의 기존 파일을 덮어쓰지 않는다.
 - 도구는 찾은 실행 파일을 argv로 호출한다(`psql`만 PATH). 임시 cwd/home, 제한된 환경, 출력 상한을 쓰고 계정 credential을 상속하지 않는다. 실행 파일 자체는 운영자가 신뢰하는 설치여야 한다. 이는 OS 샌드박스가 아니다.
 - 원시 stdout/stderr, 실행 경로, DSN, 비밀번호를 결과에 넣지 않는다. 버전은 숫자 부분만 기록하고 실패는 고정 reason으로 표시한다. timeout은 종료를 확정하지 않고 `recovery_required`다. probe의 process group 중지는 실행기의 취소 계약을 대체하지 않는다.
 - **DB 검사.** `CODEYE_DATABASE_URL`에 명시한 PostgreSQL URL만 검사한다. argv에 URL을 넣는 옵션은 없다. URL에는 host·user·database가 필요하고 `sslmode`, `sslrootcert`만 허용한다. 기본 TLS는 verify-full이며 `sslmode=disable`은 `127.0.0.1`/`::1`만 허용한다. 인증정보는 psql 자식 환경에만 전달하고 사용자 psqlrc, PGSERVICE, 기존 PGPASS, 운영 DB 환경을 상속하지 않는다. `psql -X -w`로 비대화형 읽기 쿼리 `SELECT current_setting('server_version')`만 수행한다. psql이 없으면 명확히 실패한다. TCP 포트가 열렸다는 이유로 DB 정상이라고 표시하지 않는다. DB 생성과 migration은 하지 않는다.
 
-**`--config` 운영 점검.** 서비스 설정 파일 경로를 주면 선택 필드 `operations`가 붙는다. `--config`가 없으면 출력에 이 필드가 없다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
+**`--config` 운영 점검.** 서비스 설정 파일이 있으면 선택 필드 `operations`가 붙는다. `--config`를 생략하면 `up`·`status`와 같은 기본 설정 경로를 쓰며 그 파일이 없으면(설치 전의 머신) `operations` 없이 머신만 점검한다. 명시한 `--config`나 있는 기본 설정이 읽히지 않거나 잘못되면 파일 이름과 줄을 말하고 종료 코드 2다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
 
 - `storage[]`: 다섯 영역마다 `status`(`within_limit`·`over_limit`·`no_limit`·`unmeasured`), `bytes`, `limit_bytes`, `filesystem_available_bytes`(statfs, Linux 외 null), `incomplete`, `enforcement`(`claim_refusal_node_heartbeat`·`claim_refusal_database_accounting`).
 - `backup`: `backup_dir`의 가장 최근 완성 세트(manifest 형식이 맞는 것). `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트 검증(hash)은 하지 않는다. 검증은 restore가 한다.
@@ -265,6 +265,7 @@ codeye status [--config PATH] [--format text|json]
 4. start와 같다. 이미 실행 중이면 바뀐 것만 반영한다.
 5. PATH가 있으면 그 root·상대 경로의 프로젝트를, Git 주소면 같은 provider와 저장소(대소문자·끝의 `/`·`.git` 무시)의 프로젝트를 찾고 없으면 등록한다(이름은 폴더·저장소 이름, 분석 선택은 소스 종류의 기본값). 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을, 아니면(끝났거나 취소 중이거나 `recovery_required`) 새 run(`deep-review`, `latest_at_acquire`, 전체 범위)을 쓴다. 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
 6. 일회용 로그인 링크(10분)를 발급해 출력한다. PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. `--no-open`이 없으면 브라우저로 연다: `$BROWSER`, WSL(`WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`)이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 중 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. 열지 못해도 실패가 아니다.
+   로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어(소스 파일 확장자, 숨김·`vendor`·`node_modules`·`testdata` 폴더 제외)를 읽어, 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. Git 주소를 줬을 때는 폴더가 없어 보이지 않는다. 도구는 설치하거나 내려받지 않는다. 도구 표는 `codeye tools`와 같다.
 
 `codeye open`은 controller가 실행 중일 때 6단계만 한다.
 

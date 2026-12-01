@@ -311,3 +311,45 @@ func TestInspectFindsStaleAndUnrecordedProcesses(t *testing.T) {
 		t.Skip()
 	}
 }
+
+// TC-377: a decode error says where it is without echoing values: the
+// line and column of a syntax error, the line of an unknown field, the line
+// near a value of the wrong type, the end of an unfinished file.
+func TestConfigDecodeErrorsSayWhere(t *testing.T) {
+	for _, c := range []struct {
+		name, raw, want string
+	}{
+		{"missing comma", "{\n  \"schema_version\": \"0.1\"\n  \"listen\": \"127.0.0.1:7331\"\n}", "JSON syntax error at line 3, column 3"},
+		{"unknown field", "{\n  \"schema_version\": \"0.1\",\n\n  \"lisen\": \"x\"\n}", `unknown field "lisen" (line 4)`},
+		{"wrong type", "{\n  \"schema_version\": \"0.1\",\n  \"offline\": \"yes\"\n}", `field "offline" has the wrong type (near line 3)`},
+		{"unfinished", "{\n  \"schema_version\": \"0.1\",\n", "the file ends before the JSON document is complete (line 2)"},
+		{"trailing comma", "{\"schema_version\": \"0.1\",}", "JSON syntax error at line 1, column 26"},
+	} {
+		_, err := Parse([]byte(c.raw), nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+		if err != nil && strings.Contains(err.Error(), "127.0.0.1") {
+			t.Errorf("%s: a value is echoed: %v", c.name, err)
+		}
+	}
+}
+
+// TC-377: Load names the file in every error.
+func TestLoadNamesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "none.json")
+	if _, err := Load(missing, nil); err == nil || !strings.Contains(err.Error(), missing) {
+		t.Errorf("missing: %v", err)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("{\"schema_version\": \"9\"}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(bad, nil); err == nil || !strings.HasPrefix(err.Error(), bad+": config is not valid: schema_version") {
+		t.Errorf("invalid: %v", err)
+	}
+	if _, err := EditFile(bad, nil, ConfigEdit{}); err == nil || !strings.Contains(err.Error(), bad) {
+		t.Errorf("edit: %v", err)
+	}
+}

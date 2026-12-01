@@ -86,6 +86,11 @@ var specs = map[string]spec{
 	"clippy":             {kindClippy, "cargo-clippy", "", "`rustup component add clippy` or set `agent.tools.clippy`"},
 }
 
+// Hint is the one-line way to add the tool called name (its agent flag
+// name), or "" for a name this build does not know. Nothing is installed or
+// downloaded by CODEYE; the line tells the operator what to do.
+func Hint(name string) string { return specs[name].hint }
+
 // candidate is one path to validate and the place it came from.
 type candidate struct{ path, source string }
 
