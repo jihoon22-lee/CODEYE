@@ -34,7 +34,7 @@ func captureRun(t *testing.T, seen *executor.Spec) runnerFunc {
 // same prompt, timeout and provider as before those settings existed.
 func TestCallWithoutRoleSettingsUnchanged(t *testing.T) {
 	scratch := t.TempDir()
-	cfg := Config{Executable: "/opt/opencode", Model: "opencode/fixture", Timeout: 7 * time.Minute}
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: 7 * time.Minute}
 	q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
 	var seen executor.Spec
 	reply := cfg.Review(t.Context(), captureRun(t, &seen), q)
@@ -59,7 +59,7 @@ func TestCallWithoutRoleSettingsUnchanged(t *testing.T) {
 func TestRoleSettingsSelectTheCall(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
-	cfg := Config{Executable: "/opt/opencode", Model: "openai/gpt-6.2-sol", CredentialFile: path, Timeout: 10 * time.Minute,
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", CredentialFile: path, Timeout: 10 * time.Minute,
 		Effort: "medium", Roles: map[string]RoleSetting{
 			"investigate": {Effort: "high", Model: "gpt-6.1-sol", OutputTokens: 24000, TimeoutSeconds: 900},
 			"verify":      {OutputTokens: 20000},
@@ -98,8 +98,8 @@ func TestEffortNotAppliedToAnUnverifiedProvider(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCredential(t, dir, `{"schema_version":"0.1","provider":"google","api_key":"k-one"}`, 0o600)
 	for _, cfg := range []Config{
-		{Executable: "/opt/opencode", Model: "opencode/fixture", Timeout: time.Minute, Effort: "high"},
-		{Executable: "/opt/opencode", Model: "google/gemini-fixture", CredentialFile: path, Timeout: time.Minute, Effort: "high"},
+		{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: time.Minute, Effort: "high"},
+		{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "google/gemini-fixture", CredentialFile: path, Timeout: time.Minute, Effort: "high"},
 	} {
 		var seen executor.Spec
 		reply := cfg.Review(t.Context(), captureRun(t, &seen), Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "verify", Input: json.RawMessage(`{}`)})
@@ -117,7 +117,7 @@ func TestRelayCallCarriesRoleSettings(t *testing.T) {
 	if err := os.WriteFile(descriptor, []byte(`{"base_url":"http://127.0.0.1:4567/v1","token":"tok-0123456789abcdef0123456789abcdef","model":"claude-opus-5-5"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Executable: "/opt/opencode", Model: "codeye-gateway/claude-opus-5-5", RelayFile: descriptor, Timeout: time.Minute,
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "codeye-gateway/claude-opus-5-5", RelayFile: descriptor, Timeout: time.Minute,
 		Roles: map[string]RoleSetting{"investigate": {Effort: "xhigh", OutputTokens: 32000}}}
 	if err := cfg.ValidSettings(); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestRelayCallCarriesRoleSettings(t *testing.T) {
 // effort levels, a role model of the model's provider (the relay serves
 // one model), and limits of the model-wide settings.
 func TestRoleSettingsValidation(t *testing.T) {
-	base := Config{Executable: "/opt/opencode", Model: "anthropic/claude-opus-5-5", Timeout: time.Minute}
+	base := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-opus-5-5", Timeout: time.Minute}
 	for name, c := range map[string]struct {
 		effort string
 		roles  map[string]RoleSetting
