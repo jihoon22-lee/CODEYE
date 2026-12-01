@@ -88,7 +88,7 @@ codeye serve --listen 0.0.0.0:8443 --tls-cert /etc/codeye/tls/cert.pem --tls-key
 - 인증서 갱신은 재시작으로 반영한다.
 - Host 검사는 노드 경로에도 적용되므로 노드 에이전트도 `--controller https://HOST[:PORT]`(public origin)로 접속한다. 에이전트가 사설 CA나 자체 서명 인증서를 신뢰하게 하는 설정은 시험하지 않았다.
 - TLS를 앞단 reverse proxy에서 종료하는 배포는 지원하지 않는다. 서버가 forwarded 헤더를 읽지 않아 접속 주소별 로그인 제한과 Origin·Host 검사가 맞지 않는다.
-- `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다. 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다. 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
+- `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다. 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다. 기존 설치의 `listen`을 loopback이 아닌 주소로 바꾸면 이 로컬 에이전트의 controller 주소가 `127.0.0.1:<포트 + 1>`로 달라진다. 이 에이전트(`--controller-sources`)는 저장된 노드 신원(`node.json`)의 controller가 loopback 주소이고 새 주소도 loopback이면 같은 노드로 인정해 주소만 갱신한다. 두 번째 노드를 등록하지 않으며 `local_listen`을 고정할 필요가 없다. loopback이 아닌 주소로 가리키는 에이전트와 로컬 에이전트가 아닌 에이전트는 이전처럼 `node.json belongs to a different --controller`로 거부한다. 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
 - **평문 HTTP.** 믿을 수 있는 LAN에서는 `--plain-http`(설정 `plain_http: true`)로 TLS 없이 받는다. `0.0.0.0`·`[::]`에도 `--public-origin`이 필요 없다. 시작할 때 `plain HTTP on ADDR … sign-in cookies and passwords travel unencrypted on this network` 한 줄을 출력한다. 세션 cookie는 `codeye_session`이고 Secure가 아니며 HSTS를 보내지 않는다.
 - `codeye login-link --origin`은 `https://HOST[:PORT]`와 평문 HTTP의 `http://HOST[:PORT]`(loopback이 아닌 host)도 받는다.
 

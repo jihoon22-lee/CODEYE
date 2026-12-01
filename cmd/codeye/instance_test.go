@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,5 +95,44 @@ func TestInstanceAgentArgvDependencies(t *testing.T) {
 		if !strings.Contains(got, " --go /usr/local/go/bin/go"+tc.want) || (tc.want == "" && strings.Contains(got, "--dependency")) {
 			t.Fatalf("argv %s\nwant ...%s", got, tc.want)
 		}
+	}
+}
+
+// TC-374: moving listen off loopback moves the local agent's loopback
+// controller address (the controller gets its loopback listener on the next
+// port), and the agent argv carries --controller-sources, the flag that lets
+// the agent keep its node identity across that change.
+func TestLocalAgentControllerAddressFollowsListen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths")
+	}
+	state := filepath.Join(t.TempDir(), "state")
+	argv := func(extra string) []string {
+		cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"}`+extra+`}`), knownTools())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agentArgv(cfg, instance.Layout{Root: state}, nil, false)
+	}
+	controllerOf := func(args []string) string {
+		for i, a := range args {
+			if a == "--controller" {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	loopback, public := argv(``), argv(`,"listen":"0.0.0.0:7331","plain_http":true`)
+	if got := controllerOf(loopback); got != "http://127.0.0.1:7331" {
+		t.Fatalf("loopback listen: %s", got)
+	}
+	if got := controllerOf(public); got != "http://127.0.0.1:7332" {
+		t.Fatalf("public listen: %s", got)
+	}
+	if !slices.Contains(public, "--controller-sources") {
+		t.Fatalf("the local agent lacks --controller-sources: %v", public)
+	}
+	if got := controllerOf(argv(`,"listen":"0.0.0.0:7331","plain_http":true,"local_listen":"127.0.0.1:7331"`)); got != "http://127.0.0.1:7331" {
+		t.Fatalf("pinned local_listen: %s", got)
 	}
 }
