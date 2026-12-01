@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
-	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -28,34 +28,47 @@ const (
 // projectLanguages lists the language ecosystems (go, python, javascript,
 // rust, cpp, java) with source files under root, outside the data and vendored
 // directories the analyzers skip too (hidden directories, testdata, vendor,
-// node_modules). It reads only names and never follows symbolic links.
+// node_modules). It reads only names and never follows symbolic links. A
+// directory is read in batches of 256 entries and the entry and time bounds
+// are checked between batches, so one huge directory on a slow file system
+// cannot hold the command for longer than a batch takes.
 func projectLanguages(root string) []string {
 	found := map[string]bool{}
 	seen := 0
 	deadline := time.Now().Add(maxLanguageScanTime)
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	var walk func(dir string) bool
+	walk = func(dir string) bool {
+		f, err := os.Open(dir)
 		if err != nil {
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
+			return true
+		}
+		defer f.Close()
+		for {
+			entries, err := f.ReadDir(256)
+			for _, e := range entries {
+				if seen++; seen > maxLanguageScanEntries {
+					return false
+				}
+				switch {
+				case e.IsDir():
+					if !pack.DataDir(e.Name()) && !walk(filepath.Join(dir, e.Name())) {
+						return false
+					}
+				case e.Type().IsRegular():
+					if eco := record.SourceEcosystem(e.Name()); eco != "" {
+						found[eco] = true
+					}
+				}
 			}
-			return nil
-		}
-		if seen++; seen > maxLanguageScanEntries || (seen%256 == 0 && time.Now().After(deadline)) {
-			return fs.SkipAll
-		}
-		if d.IsDir() {
-			if p != root && pack.DataDir(d.Name()) {
-				return fs.SkipDir
+			if err != nil {
+				return true // the end of this directory (or it cannot be read)
 			}
-			return nil
-		}
-		if d.Type().IsRegular() {
-			if eco := record.SourceEcosystem(d.Name()); eco != "" {
-				found[eco] = true
+			if time.Now().After(deadline) {
+				return false
 			}
 		}
-		return nil
-	})
+	}
+	walk(root)
 	langs := make([]string, 0, len(found))
 	for eco := range found {
 		langs = append(langs, eco)
@@ -104,6 +117,10 @@ func skippedAnalyzers(cfg *instance.Config, languages []string) []string {
 	lines := make([]string, 0, len(rows))
 	for _, r := range rows {
 		line := fmt.Sprintf("  %s: %s", r.language, r.tool)
+		if !cfg.Agent.AutoDetectEnabled() {
+			// Nothing was searched for: only agent.tools and agent.go count.
+			line += " (not configured; agent.auto_detect is false)"
+		}
 		if hint := toolfind.Hint(r.tool); hint != "" {
 			line += " - " + hint
 		}
@@ -121,6 +138,10 @@ func printSkippedAnalyzers(out io.Writer, cfg *instance.Config, path string) {
 	if len(lines) == 0 {
 		return
 	}
-	fmt.Fprintln(out, "These analyzers will be skipped for the languages in this project (tool not found; `codeye tools` shows all):")
+	reason := "tool not found"
+	if !cfg.Agent.AutoDetectEnabled() {
+		reason = "tool not configured, automatic detection is off"
+	}
+	fmt.Fprintf(out, "These analyzers will be skipped for the languages in this project (%s; `codeye tools` shows all):\n", reason)
 	fmt.Fprintln(out, strings.Join(lines, "\n"))
 }

@@ -386,3 +386,33 @@ func TestConfigValuesAreNotEchoed(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// TC-377: the line of an unknown field comes from the file's tokens: a string
+// value of the same text does not count, and when the name is a key in more
+// than one place no line is given rather than a wrong one. Columns count
+// characters.
+func TestConfigErrorPositionsAreExact(t *testing.T) {
+	state := `"state_dir":"` + filepath.Join(t.TempDir(), "s") + `"`
+	parse := func(body string) string {
+		_, err := Parse([]byte("{\n"+body+"\n}"), nil)
+		if err == nil {
+			t.Fatal("accepted")
+		}
+		return err.Error()
+	}
+	// "lisen" is a value on line 2 and the unknown key on line 4.
+	got := parse(`"schema_version":"0.1","backup_dir":"lisen",` + "\n" + state + `,` + "\n" + `"lisen":"x"`)
+	if !strings.Contains(got, `unknown field "lisen" (line 4)`) {
+		t.Errorf("a value of the same text confused the line: %s", got)
+	}
+	// The same unknown key twice: no line.
+	got = parse(`"schema_version":"0.1",` + "\n" + `"agent":{"zzz":1},` + "\n" + `"zzz":2,` + state)
+	if !strings.Contains(got, `unknown field "zzz"`) || strings.Contains(got, "(line") {
+		t.Errorf("an ambiguous key got a line: %s", got)
+	}
+	// Columns count characters, not bytes.
+	got = parse(`"schema_version":"0.1",` + "\n" + `"é한":"x" "y":1`)
+	if !strings.Contains(got, "line 3, column 10") {
+		t.Errorf("columns: %s", got)
+	}
+}

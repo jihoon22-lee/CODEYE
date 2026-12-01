@@ -454,8 +454,10 @@ func jsonProblem(err error, raw []byte) string {
 		name := strings.TrimPrefix(err.Error(), "json: unknown field ")
 		msg := "unknown field " + name
 		if unq, uerr := strconv.Unquote(name); uerr == nil {
-			if i := bytes.Index(raw, []byte(strconv.Quote(unq))); i >= 0 {
-				line, _ := lineColumn(raw, int64(i)+1)
+			// The line is given only when the name is the key of exactly one
+			// member in the whole file; otherwise it could point elsewhere.
+			if at := keyOffsets(raw, unq); len(at) == 1 {
+				line, _ := lineColumn(raw, at[0])
 				msg += fmt.Sprintf(" (line %d)", line)
 			}
 		}
@@ -464,8 +466,48 @@ func jsonProblem(err error, raw []byte) string {
 	return "JSON decode error"
 }
 
-// lineColumn is the 1-based line and column of the byte before offset (the
-// decoder reports the offset after the byte it rejected).
+// keyOffsets lists the offsets just after the text of every object key of raw
+// that equals name. It reads tokens, so a string value, or the same text in
+// another place, is told apart from a key.
+func keyOffsets(raw []byte, name string) []int64 {
+	type frame struct{ object, wantKey bool }
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var stack []frame
+	var found []int64
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return found
+		}
+		if d, ok := tok.(json.Delim); ok {
+			if d == '{' || d == '[' {
+				stack = append(stack, frame{object: d == '{', wantKey: d == '{'})
+				continue
+			}
+			stack = stack[:len(stack)-1]
+			if n := len(stack); n > 0 && stack[n-1].object {
+				stack[n-1].wantKey = true
+			}
+			continue
+		}
+		n := len(stack)
+		if n == 0 || !stack[n-1].object {
+			continue
+		}
+		if stack[n-1].wantKey {
+			if s, ok := tok.(string); ok && s == name {
+				found = append(found, dec.InputOffset())
+			}
+			stack[n-1].wantKey = false
+		} else {
+			stack[n-1].wantKey = true
+		}
+	}
+}
+
+// lineColumn is the 1-based line and column (counted in characters) of the
+// byte before offset: the decoder reports the offset after the byte it
+// rejected.
 func lineColumn(raw []byte, offset int64) (line, col int) {
 	if offset > int64(len(raw)) {
 		offset = int64(len(raw))
@@ -475,8 +517,8 @@ func lineColumn(raw []byte, offset int64) (line, col int) {
 	}
 	head := raw[:offset]
 	line = 1 + bytes.Count(head[:len(head)-1], []byte{'\n'})
-	col = len(head) - bytes.LastIndexByte(head[:len(head)-1], '\n') - 1
-	return line, col
+	start := bytes.LastIndexByte(head[:len(head)-1], '\n') + 1
+	return line, utf8.RuneCount(head[start:])
 }
 
 func absClean(p string) bool {

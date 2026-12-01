@@ -104,3 +104,20 @@ func TestPrintSkippedAnalyzers(t *testing.T) {
 		t.Fatalf("a folder without source prints %q", out.String())
 	}
 }
+
+// TC-377: with automatic detection off nothing was searched for, so the
+// lines say "not configured" and never "not found".
+func TestPrintSkippedAnalyzersWithDetectionOff(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	cfg := &instance.Config{}
+	cfg.Agent.AutoDetect = &off
+	var out bytes.Buffer
+	printSkippedAnalyzers(&out, cfg, root)
+	if strings.Contains(out.String(), "not found") || !strings.Contains(out.String(), "automatic detection is off") || !strings.Contains(out.String(), "not configured; agent.auto_detect is false") {
+		t.Fatalf("%s", out.String())
+	}
+}
