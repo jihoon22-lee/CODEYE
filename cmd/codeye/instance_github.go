@@ -12,31 +12,64 @@ import (
 )
 
 // configurePlatformGitHub replaces credentials using only this installation's
-// explicit host-to-variable configuration. User token files are never read.
+// explicit host configuration (github.token_env, github.token_file). User
+// token files are never read.
+//
+// The credential file under <state_dir>/secrets is the copy the controller and
+// the agent read, and it may be the only one: a service started by systemd
+// has no shell variables, so a start that is given no token (empty variable,
+// missing or unreadable token file) keeps the credential an earlier start
+// stored for that host, says so, and does not check it again. A token that
+// was supplied and refused, a host that is no longer configured and
+// github.enabled=false still remove the stored credential.
 func configurePlatformGitHub(ctx context.Context, s *postgres.Store, cfg *instance.Config, layout instance.Layout, out io.Writer) ([]httpapi.SetupGitHub, error) {
+	return writePlatformGitHub(ctx, cfg, layout, out, func(ctx context.Context, host string) (string, error) {
+		provider, err := s.ProviderForHost(ctx, host)
+		return provider.APIURL, err
+	})
+}
+
+// writePlatformGitHub is configurePlatformGitHub with the provider's API
+// address supplied by apiURL.
+func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout instance.Layout, out io.Writer, apiURL func(context.Context, string) (string, error)) ([]httpapi.SetupGitHub, error) {
 	creds := github.PlatformCredentials{}
+	credFile := github.PlatformCredentialFile(layout.Root)
+	earlier, _ := github.ReadPlatformCredentials(credFile)
 	connections := []httpapi.SetupGitHub{}
 	for _, host := range cfg.GitHosts {
 		if !github.HostAllowed(host, cfg.Offline, cfg.GitHosts) {
 			continue
 		}
-		provider, err := s.ProviderForHost(ctx, host)
+		api, err := apiURL(ctx, host)
 		if err != nil {
 			return nil, err
 		}
-		st, cred := instance.SetupGitHub(ctx, cfg, host, provider.APIURL)
+		st, cred := instance.SetupGitHub(ctx, cfg, host, api)
 		if cred != nil {
 			creds[host] = *cred
 		}
-		connections = append(connections, httpapi.SetupGitHub{Enabled: cfg.GitHub.On(), Host: host, Token: cred != nil, Account: st.Login, Reason: st.Reason})
+		kept := false
+		if old, ok := earlier[host]; ok && cred == nil && cfg.GitHub.On() && instance.NoTokenSupplied(st.Reason) {
+			creds[host], kept = old, true
+			st.Login = old.Login
+		}
+		connections = append(connections, httpapi.SetupGitHub{Enabled: cfg.GitHub.On(), Host: host, Token: cred != nil || kept, Account: st.Login, Reason: st.Reason})
 		switch {
+		case kept:
+			fmt.Fprintf(out, "github: %s: no token on this start (%s); keeping the credential stored by an earlier start, not checked now\n", host, st.Reason)
+			if st.Detail != "" {
+				fmt.Fprintf(out, "github: %s\n", st.Detail)
+			}
 		case st.Login != "":
 			fmt.Fprintf(out, "github: platform account %s on %s\n", st.Login, host)
 		case st.Reason != "":
 			fmt.Fprintf(out, "github: %s (%s)\n", host, st.Reason)
+			if st.Detail != "" {
+				fmt.Fprintf(out, "github: %s\n", st.Detail)
+			}
 		}
 	}
-	if err := github.WritePlatformCredentials(github.PlatformCredentialFile(layout.Root), creds); err != nil {
+	if err := github.WritePlatformCredentials(credFile, creds); err != nil {
 		return nil, err
 	}
 	return connections, nil

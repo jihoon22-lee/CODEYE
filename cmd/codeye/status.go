@@ -38,6 +38,9 @@ type statusReport struct {
 	Database map[string]any  `json:"database"`
 	InFlight []attemptReport `json:"in_flight"`
 	Storage  []areaStatus    `json:"storage"`
+	// GitHub is each Git host's platform credential state (never the token);
+	// absent when no host has a token source or a stored credential.
+	GitHub []instance.GitHubCredentialState `json:"github,omitempty"`
 }
 
 func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -138,6 +141,7 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		rep.Issues = append(rep.Issues, "database_unavailable")
 	}
 	healthy = healthy && heartbeatFresh
+	rep.GitHub = instance.GitHubCredentialStates(cfg)
 	l := quota.Layout{AgentStateDir: layout.AgentDir(), GoModCache: cfg.Agent.GoModCache, DependencyCache: cfg.Agent.DependencyCache(layout), LogDir: layout.LogDir()}
 	for _, area := range quota.NodeAreas {
 		as := areaStatus{Area: area, Limit: cfg.Quota.Limit(area), Basis: "node_heartbeat"}
@@ -187,6 +191,13 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 				used = strconv.FormatInt(*s.Bytes, 10)
 			}
 			fmt.Fprintf(out, "storage %-10s %s bytes limit=%d exceeded=%v (%s)\n", s.Area, used, s.Limit, s.Exceeded, s.Basis)
+		}
+		for _, g := range rep.GitHub {
+			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
+			if g.Reason != "" {
+				line += " " + g.Reason
+			}
+			fmt.Fprintln(out, line)
 		}
 		for _, i := range rep.Issues {
 			fmt.Fprintln(out, "issue:", i)

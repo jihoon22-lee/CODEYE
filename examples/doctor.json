@@ -193,7 +193,14 @@
       "controller": "not_recorded",
       "agent": "not_recorded",
       "issues": []
-    }
+    },
+    "github": [
+      {
+        "host": "github.com",
+        "state": "configured",
+        "source": "file /home/user/.config/codeye/github-token"
+      }
+    ]
   },
   "offline": {
     "enabled": true,

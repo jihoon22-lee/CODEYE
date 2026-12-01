@@ -34,11 +34,21 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
    }
    ```
 
-3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다. 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다. 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
+   systemd 사용자 서비스(`codeye service install`)는 셸의 환경변수를 받지 않는다. 이 경우 `token_env` 대신 `token_file`을 쓴다. 토큰만 담은 파일을 서비스 계정이 만들고 group·other의 접근을 막는다(`chmod 600`). group·other가 읽을 수 있으면 CODEYE는 그 파일을 거부하고 고치는 명령을 알려 준다. 토큰은 출력·로그·`status`에 나오지 않는다.
+
+   ```json
+   {
+     "schema_version": "0.1",
+     "git_hosts": ["github.com"],
+     "github": {"token_file": {"github.com": "/home/user/.config/codeye/github-token"}}
+   }
+   ```
+
+3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다. `codeye status`와 `codeye doctor --config`는 호스트별 인증정보 상태를 `configured`(저장됨), `missing`(토큰 출처는 있으나 저장된 것이 없음), `unreadable`(저장된 파일이나 토큰 파일을 읽을 수 없음)로 보인다. 값은 보이지 않는다. 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다. 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
 
 서비스는 시작 시 호스트별 `GET /user`로 계정을 확인한다. 401로 거부된 토큰은 저장하지 않는다. 인증이 필요한 소스에서 읽기 권한을 확인하지 못하면 `source_auth_required`, 연결에 실패하면 `source_unreachable`이 보고된다. `GH_TOKEN`·`GITHUB_TOKEN`은 설정에 지정한 경우에만 사용하며 `gh` 로그인과 기존 웹 사용자별 토큰은 사용하지 않는다.
 
-토큰은 `<state_dir>/secrets/github-platform.json`(권한 `0600`)에 저장된다. 복원했다면 시작 환경에서 다시 공급한다. Git fetch와 PR API는 대상 호스트의 인증정보를 사용한다. GHES의 사설 CA는 `ca_bundle`로 설정한다. 오프라인 모드는 `git_hosts`에 명시한 사내 GHES만 사용한다. [자격증명](SECURITY.md) · [사내 CA](OPERATIONS.md#사내-ca) · [오프라인 모드](OPERATIONS.md#오프라인-모드)
+토큰은 `<state_dir>/secrets/github-platform.json`(권한 `0600`)에 저장된다. 이 파일은 컨트롤러와 에이전트가 읽는 사본이며 재부팅 뒤의 유일한 사본일 수 있다. 그래서 이번 시작에 토큰이 없으면(변수가 비었거나 `token_file`이 없거나 읽을 수 없거나 group·other가 읽을 수 있음) 이전 시작이 저장한 그 호스트의 항목을 그대로 두고 `no token on this start … keeping the credential stored by an earlier start, not checked now`를 출력한다. 유지한 토큰은 이번에 확인하지 않으므로 폐기됐다면 인증이 필요한 소스에서 `source_auth_required`가 보고된다. 거부된 토큰(401), 설정에서 빠진 호스트, `github.enabled: false`는 저장된 항목도 지운다. 복원했다면 시작 환경에서 다시 공급한다. Git fetch와 PR API는 대상 호스트의 인증정보를 사용한다. GHES의 사설 CA는 `ca_bundle`로 설정한다. 오프라인 모드는 `git_hosts`에 명시한 사내 GHES만 사용한다. [자격증명](SECURITY.md) · [사내 CA](OPERATIONS.md#사내-ca) · [오프라인 모드](OPERATIONS.md#오프라인-모드)
 
 ## pull request 분석
 

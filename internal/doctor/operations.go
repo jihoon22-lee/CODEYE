@@ -24,6 +24,9 @@ type Operations struct {
 	Storage   []AreaStatus     `json:"storage"`
 	Backup    BackupStatus     `json:"backup"`
 	Processes ProcessesSummary `json:"processes"`
+	// GitHub is each Git host's platform credential state (never the token);
+	// absent when no host has a token source or a stored credential.
+	GitHub []instance.GitHubCredentialState `json:"github,omitempty"`
 }
 
 // AreaStatus is one storage area. Bytes is measured by walking the area's
@@ -126,6 +129,7 @@ func operations(cfg *instance.Config, now time.Time) *Operations {
 	} else if len(ops.Processes.Issues) > 0 {
 		ops.Processes.Status = "inconsistent"
 	}
+	ops.GitHub = instance.GitHubCredentialStates(cfg)
 	return ops
 }
 
@@ -202,6 +206,17 @@ func (o *Operations) write(w io.Writer) error {
 	if _, err := fmt.Fprintf(w, "backup  %-24s latest=%s age_seconds=%s\n", o.Backup.Status, latest, num(o.Backup.AgeSeconds)); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(w, "processes %-22s controller=%s agent=%s issues=%s\n", o.Processes.Status, o.Processes.Controller, o.Processes.Agent, strings.Join(o.Processes.Issues, ","))
-	return err
+	if _, err := fmt.Fprintf(w, "processes %-22s controller=%s agent=%s issues=%s\n", o.Processes.Status, o.Processes.Controller, o.Processes.Agent, strings.Join(o.Processes.Issues, ",")); err != nil {
+		return err
+	}
+	for _, g := range o.GitHub {
+		line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
+		if g.Reason != "" {
+			line += " " + g.Reason
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return err
+		}
+	}
+	return nil
 }

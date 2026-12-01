@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -182,5 +183,27 @@ func TestOperationsStorageBackupAndProcesses(t *testing.T) {
 	out.Reset()
 	if err := full.Write(&out, "text"); err != nil || !strings.Contains(out.String(), "storage logs       over_limit") {
 		t.Fatalf("text %q %v", out.String(), err)
+	}
+}
+
+// TC-372: the operations section lists the platform GitHub credential state
+// per host and never the token.
+func TestOperationsGitHubState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths")
+	}
+	base := t.TempDir()
+	tokenFile := filepath.Join(base, "token")
+	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+filepath.Join(base, "state")+`","git_hosts":["github.com"],"github":{"token_file":{"github.com":"`+tokenFile+`"}}}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := operations(cfg, time.Now())
+	if len(ops.GitHub) != 1 || ops.GitHub[0].State != instance.GitHubMissing || ops.GitHub[0].Reason != instance.ReasonTokenFileMissing {
+		t.Fatalf("%+v", ops.GitHub)
+	}
+	var out strings.Builder
+	if err := ops.write(&out); err != nil || !strings.Contains(out.String(), "github github.com missing (file "+tokenFile+") token_file_missing") {
+		t.Fatalf("%v\n%s", err, out.String())
 	}
 }

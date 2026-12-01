@@ -2,6 +2,8 @@
   "schema_version": "0.1",
   "state_dir": "/home/user/.local/state/codeye",
   "listen": "127.0.0.1:7331",
+  "git_hosts": ["github.com"],
+  "github": {"token_file": {"github.com": "/home/user/.config/codeye/github-token"}},
   "web_dir": "/opt/codeye/web/dist",
   "database": {
     "mode": "managed",
