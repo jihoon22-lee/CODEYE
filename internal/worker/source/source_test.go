@@ -334,3 +334,37 @@ func TestGitTransportPolicyAndMalformedBatch(t *testing.T) {
 		t.Fatal("malformed object accepted")
 	}
 }
+
+func TestSizeExclusionPreservesPolicy(t *testing.T) {
+	root, data := fixture(t)
+	put(t, root, ".env", strings.Repeat("x", 32))
+	s, err := AcquireLocal(t.Context(), root, ".", data, Limits{MaxFiles: 1, MaxFileBytes: 8, MaxTotalBytes: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if e := find(s, ".env"); e.ExcludedReason != "secret_file_policy" || e.SHA256 != "" {
+		t.Fatal(e)
+	}
+}
+func TestGitTreeSizesKeepLinkAndPointerReasons(t *testing.T) {
+	root, data := fixture(t)
+	git(t, root, "init", "-b", "main")
+	put(t, root, "pointer", "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("0", 64)+"\nsize 10000000\n")
+	if err := os.Symlink("pointer", filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "pointer and link")
+	git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+git(t, root, "rev-parse", "HEAD")+",sub")
+	git(t, root, "commit", "-m", "gitlink")
+	bin, _ := exec.LookPath("git")
+	s, err := AcquireGit(t.Context(), fileURL(root), "main", data, DefaultLimits(), GitOptions{Executable: bin, AllowedLocalRoot: root, Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if find(s, "link").ExcludedReason != "link_not_followed" || find(s, "sub").ExcludedReason != "submodule_not_acquired" || find(s, "pointer").Kind != "lfs_pointer" {
+		t.Fatal(s.Manifest)
+	}
+}
