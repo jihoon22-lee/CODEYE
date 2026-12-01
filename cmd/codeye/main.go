@@ -90,9 +90,11 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	opts := doctor.Options{WorkDir: *work, DatabaseURL: os.Getenv("CODEYE_DATABASE_URL"), Timeout: *timeout}
 	configPath := *config
-	if configPath == "" {
+	if configPath == "" && opts.DatabaseURL == "" {
 		// Like up and status, the default configuration is used when there
-		// is one; a machine without an installation is still checked.
+		// is one; a machine without an installation is still checked. A
+		// database URL in the environment names the database to check, as for
+		// the operator commands, so the installation's own is left alone.
 		if p, err := instance.DefaultPath(); err == nil {
 			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
 				configPath = p

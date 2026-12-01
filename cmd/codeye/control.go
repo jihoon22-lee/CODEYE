@@ -98,9 +98,9 @@ func parseSet(name string, args []string, stderr io.Writer, define func(*flag.Fl
 // set) or the one of CODEYE_DATABASE_URL. A stopped managed database is not
 // started here.
 func withStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
-	opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	if useServiceDatabase(ctx) {
+		opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		store, stop, code := serviceStore(opCtx, configPathOf(ctx), false, stderr)
 		if store == nil {
 			return code
@@ -108,6 +108,15 @@ func withStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *
 		defer stop()
 		return fn(opCtx, store)
 	}
+	return withEnvStore(ctx, stderr, fn)
+}
+
+// withEnvStore runs fn with the database of CODEYE_DATABASE_URL only, for the
+// commands that name their own data (cleanup --artifact-dir) and must never
+// be pointed at an installation's database by a default.
+func withEnvStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
+	opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	store, err := openStore(opCtx)
 	if err != nil {
 		fmt.Fprintln(stderr, "database unavailable:", err)

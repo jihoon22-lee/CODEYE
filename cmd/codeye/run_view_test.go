@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 // TC-375: argument errors are usage errors (exit 2) before any database is
 // opened, and a stopped service database is reported with what to do.
 func TestRunViewCommandsArguments(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths")
+	}
 	t.Setenv("CODEYE_DATABASE_URL", "")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	id := domain.NewID()
@@ -53,6 +57,9 @@ func TestRunViewCommandsArguments(t *testing.T) {
 // TC-375: a report goes to stdout, or to a new private file that is never
 // replaced.
 func TestEmitReport(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file modes")
+	}
 	doc := httpapi.RenderedReport{Body: []byte("# report\n"), Digest: strings.Repeat("a", 64)}
 	var out, stderr bytes.Buffer
 	if code := emitReport(&out, &stderr, "", doc, 3); code != 0 || out.String() != "# report\n" {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,9 @@ func TestMigrateRequiresExplicitSafeConfiguration(t *testing.T) {
 // disk probe writes into a directory of its own that is removed again:
 // nothing is left in the current directory or the state directory.
 func TestDoctorDefaultsConfigAndCleansItsWorkDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths")
+	}
 	base := t.TempDir()
 	xdg := filepath.Join(base, "xdg")
 	t.Setenv("XDG_CONFIG_HOME", xdg)
@@ -135,6 +139,17 @@ func TestDoctorDefaultsConfigAndCleansItsWorkDirectory(t *testing.T) {
 	if len(entries(cwd)) != 0 {
 		t.Fatalf("doctor left files in the current directory: %v", entries(cwd))
 	}
+
+	// A database URL in the environment names the database to check: the
+	// default configuration (the installation's own database) is not read.
+	t.Setenv("CODEYE_DATABASE_URL", "postgres://u:p@127.0.0.1:1/none?sslmode=disable")
+	out.Reset()
+	run(context.Background(), []string{"doctor", "--format", "json", "--timeout", "1s"}, &out, &stderr)
+	rep.Operations = nil
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || rep.Operations != nil {
+		t.Fatalf("a database URL and the default configuration: %v\n%s", err, out.String())
+	}
+	t.Setenv("CODEYE_DATABASE_URL", "")
 
 	// A default configuration that is broken is an error naming the file.
 	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte("{\n\"schema_version\": \"0.1\",,\n}"), 0o600); err != nil {

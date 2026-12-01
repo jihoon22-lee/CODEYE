@@ -191,6 +191,9 @@ func TestUnitExecutable(t *testing.T) {
 // TC-376: status shows the end date of the certificate file the service is
 // configured with, with a warning inside the last 14 days.
 func TestStatusShowsCertificateExpiry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths")
+	}
 	base := t.TempDir()
 	certFile := filepath.Join(base, "cert.pem")
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

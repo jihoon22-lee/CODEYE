@@ -155,7 +155,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - 원시 stdout/stderr, 실행 경로, DSN, 비밀번호를 결과에 넣지 않는다. 버전은 숫자 부분만 기록하고 실패는 고정 reason으로 표시한다. timeout은 종료를 확정하지 않고 `recovery_required`다. probe의 process group 중지는 실행기의 취소 계약을 대체하지 않는다.
 - **DB 검사.** `CODEYE_DATABASE_URL`에 명시한 PostgreSQL URL만 검사한다. argv에 URL을 넣는 옵션은 없다. URL에는 host·user·database가 필요하고 `sslmode`, `sslrootcert`만 허용한다. 기본 TLS는 verify-full이며 `sslmode=disable`은 `127.0.0.1`/`::1`만 허용한다. 인증정보는 psql 자식 환경에만 전달하고 사용자 psqlrc, PGSERVICE, 기존 PGPASS, 운영 DB 환경을 상속하지 않는다. `psql -X -w`로 비대화형 읽기 쿼리 `SELECT current_setting('server_version')`만 수행한다. psql이 없으면 명확히 실패한다. TCP 포트가 열렸다는 이유로 DB 정상이라고 표시하지 않는다. DB 생성과 migration은 하지 않는다.
 
-**`--config` 운영 점검.** 서비스 설정 파일이 있으면 선택 필드 `operations`가 붙는다. `--config`를 생략하면 `up`·`status`와 같은 기본 설정 경로를 쓰며 그 파일이 없으면(설치 전의 머신) `operations` 없이 머신만 점검한다. 명시한 `--config`나 있는 기본 설정이 읽히지 않거나 잘못되면 파일 이름과 줄을 말하고 종료 코드 2다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
+**`--config` 운영 점검.** 서비스 설정 파일이 있으면 선택 필드 `operations`가 붙는다. `--config`를 생략하면 `up`·`status`와 같은 기본 설정 경로를 쓰며 그 파일이 없으면(설치 전의 머신) `operations` 없이 머신만 점검한다. `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 기본 설정을 읽지 않고 그 URL의 DB를 점검한다(운영자 명령과 같은 규칙). 명시한 `--config`나 있는 기본 설정이 읽히지 않거나 잘못되면 파일 이름과 줄을 말하고 종료 코드 2다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
 
 - `storage[]`: 다섯 영역마다 `status`(`within_limit`·`over_limit`·`no_limit`·`unmeasured`), `bytes`, `limit_bytes`, `filesystem_available_bytes`(statfs, Linux 외 null), `incomplete`, `enforcement`(`claim_refusal_node_heartbeat`·`claim_refusal_database_accounting`).
 - `backup`: `backup_dir`의 가장 최근 완성 세트(manifest 형식이 맞는 것). `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트 검증(hash)은 하지 않는다. 검증은 restore가 한다.
@@ -265,7 +265,7 @@ codeye status [--config PATH] [--format text|json]
 4. start와 같다. 이미 실행 중이면 바뀐 것만 반영한다.
 5. PATH가 있으면 그 root·상대 경로의 프로젝트를, Git 주소면 같은 provider와 저장소(대소문자·끝의 `/`·`.git` 무시)의 프로젝트를 찾고 없으면 등록한다(이름은 폴더·저장소 이름, 분석 선택은 소스 종류의 기본값). 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을, 아니면(끝났거나 취소 중이거나 `recovery_required`) 새 run(`deep-review`, `latest_at_acquire`, 전체 범위)을 쓴다. 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
 6. 일회용 로그인 링크(10분)를 발급해 출력한다. PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. `--no-open`이 없으면 브라우저로 연다: `$BROWSER`, WSL(`WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`)이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 중 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. 열지 못해도 실패가 아니다.
-   로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어(소스 파일 확장자, 숨김·`vendor`·`node_modules`·`testdata` 폴더 제외)를 읽어, 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. Git 주소를 줬을 때는 폴더가 없어 보이지 않는다. 도구는 설치하거나 내려받지 않는다. 도구 표는 `codeye tools`와 같다.
+   로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어(소스 파일 확장자, 숨김·`vendor`·`node_modules`·`testdata` 폴더 제외)를 읽어, 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. 폴더 읽기는 항목 20만 개와 3초로 제한한다. Git 주소를 줬을 때는 폴더가 없어 보이지 않는다. 도구는 설치하거나 내려받지 않는다. 도구 표는 `codeye tools`와 같다.
 
 `codeye open`은 controller가 실행 중일 때 6단계만 한다.
 
@@ -284,6 +284,8 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 ### status
 
 프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
+
+JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고, 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
 ### 실행 보기
 
@@ -354,15 +356,15 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
 
 1. 머신의 OS와 CPU에 맞는 새 묶음과 SHA-256 검증 파일을 받아 기존 배포판과 다른 디렉터리에 푼다. 묶음의 `INSTALL.md`에 따라 압축 파일과 내용물을 확인한다. 이전 배포판의 실행 파일과 웹 파일은 복구에 쓸 수 있게 보관한다.
-2. 아래 경로를 자신의 설치에 맞게 지정한다. 이전 배포판으로 버전과 상태를 확인하고 백업한다. 정지한 뒤 백업하면 실행 중이던 run이 `recovery_required`로 남지 않으므로 정지를 권한다. 종료 코드 0과 `stopped` 또는 `not_running` 결과를 확인한다. `recovery_required`나 `failed`가 나오면 문제를 먼저 해결한다. `backup`이 출력한 백업 세트 경로를 기록하고 설정 파일도 접근이 제한된 곳에 별도로 보관한다. [장애 대응](#장애-대응-runbook) · [백업과 복원](#백업과-복원)
+2. 경로를 자신의 설치에 맞게 지정하고 이전 배포판으로 상태를 확인한 뒤 백업한다. 정지(`stop`)는 선택이다. 정지한 뒤 백업하면 실행 중이던 run이 `recovery_required`로 남지 않는다. 정지하면 종료 코드 0과 `stopped` 또는 `not_running`을 확인하고, `recovery_required`나 `failed`면 문제를 먼저 해결한다. `backup`이 출력한 백업 세트 경로를 기록하고 설정 파일도 접근이 제한된 곳에 별도로 보관한다. [장애 대응](#장애-대응-runbook) · [백업과 복원](#백업과-복원)
 
    ```sh
    old=/절대/경로/이전-배포판
    new=/절대/경로/새-배포판
    config=/절대/경로/config.json
    "$old/codeye" status --config "$config" --format json
-   "$old/codeye" stop --config "$config" --format json &&
-     "$old/codeye" backup --config "$config"
+   "$old/codeye" stop --config "$config" --format json   # 선택
+   "$old/codeye" backup --config "$config"
    ```
 
 3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)

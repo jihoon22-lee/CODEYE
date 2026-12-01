@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/toolfind"
@@ -16,9 +17,13 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// maxLanguageScanEntries bounds the directory walk that finds a project's
-// languages: a project this large is judged by the part seen first.
-const maxLanguageScanEntries = 200000
+// The directory walk that finds a project's languages is bounded in entries
+// and in time (a folder on a network file system can be slow): a project this
+// large is judged by the part seen first.
+const (
+	maxLanguageScanEntries = 200000
+	maxLanguageScanTime    = 3 * time.Second
+)
 
 // projectLanguages lists the language ecosystems (go, python, javascript,
 // rust, cpp, java) with source files under root, outside the data and vendored
@@ -27,6 +32,7 @@ const maxLanguageScanEntries = 200000
 func projectLanguages(root string) []string {
 	found := map[string]bool{}
 	seen := 0
+	deadline := time.Now().Add(maxLanguageScanTime)
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
@@ -34,7 +40,7 @@ func projectLanguages(root string) []string {
 			}
 			return nil
 		}
-		if seen++; seen > maxLanguageScanEntries {
+		if seen++; seen > maxLanguageScanEntries || (seen%256 == 0 && time.Now().After(deadline)) {
 			return fs.SkipAll
 		}
 		if d.IsDir() {

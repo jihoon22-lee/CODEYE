@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,9 @@ import (
 // TC-377: the languages of a project folder are found from source file
 // names outside data and vendored directories, without following links.
 func TestProjectLanguages(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links and Unix modes")
+	}
 	root := t.TempDir()
 	files := map[string]string{
 		"main.go": "", "cmd/x/y.go": "", "tool.py": "", "web/app.tsx": "",

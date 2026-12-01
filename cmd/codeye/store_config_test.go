@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -39,6 +40,9 @@ func TestSplitConfigFlag(t *testing.T) {
 // installation's database. A missing default configuration and a stopped
 // managed database are reported with what to do; nothing is started.
 func TestOperatorCommandsUseServiceDatabase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths and service processes")
+	}
 	t.Setenv("CODEYE_DATABASE_URL", "")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	opened := false

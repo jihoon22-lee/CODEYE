@@ -21,6 +21,11 @@ import (
 // files off and the update notifier off. The user configuration file is
 // still the user's: their npm_config_userconfig when set, otherwise
 // <home>/.npmrc, which npm would have read with the real HOME.
+// databaseURLVariable holds the service database's URL, with its password
+// in managed mode. The probes of the user's own go and npm configuration
+// never need it, so it is not handed to them.
+const databaseURLVariable = "CODEYE_DATABASE_URL"
+
 func npmProbeEnv(environ []string, home, dir string) []string {
 	override := map[string]string{
 		"cache":           filepath.Join(dir, "cache"),
@@ -32,6 +37,9 @@ func npmProbeEnv(environ []string, home, dir string) []string {
 	out := make([]string, 0, len(environ)+7)
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
+		if envKey(k) == databaseURLVariable {
+			continue
+		}
 		if key, ok := npmConfigKey(k); ok {
 			if key == "userconfig" {
 				userconfig = v
@@ -99,7 +107,7 @@ func goProbeEnv(environ []string, dir string) []string {
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
 		switch envKey(k) {
-		case "GOTOOLCHAIN", "GOWORK", "GOFLAGS":
+		case "GOTOOLCHAIN", "GOWORK", "GOFLAGS", databaseURLVariable:
 			continue
 		case "GOENV":
 			userGoEnv = v
