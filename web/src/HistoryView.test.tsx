@@ -96,6 +96,12 @@ describe('comparison contract parsing', () => {
     await createApi({ fetch: m.fetch }).getComparison(RUN, example.revision);
     expect(m.calls[0]!.url).toBe(`/api/v1/runs/${RUN}/comparison?revision=${example.revision}`);
   });
+
+  it('asks for the comparison base the address names', async () => {
+    const m = mockFetch(() => json(200, example));
+    await createApi({ fetch: m.fetch }).getComparison(RUN, example.revision, undefined, 'base-run');
+    expect(m.calls[0]!.url).toBe(`/api/v1/runs/${RUN}/comparison?revision=${example.revision}&baseline=base-run`);
+  });
 });
 
 describe('report history view', () => {

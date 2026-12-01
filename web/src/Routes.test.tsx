@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import { backend, flush, renderApp } from './harness';
 import { ko as t } from './locales/ko';
-import { PROJECT, apiError, json, runView } from './test-utils';
+import { PROJECT, SESSION, apiError, json, runView } from './test-utils';
 
 // Every screen has an address (router.ts): Back and Forward, reload, shared links, the older
 // codeye up link, focus on the new screen's heading, and the project management screens.
@@ -112,6 +112,25 @@ describe('addresses for every screen', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: t.accounts.tabs.runs }));
     await goTo('#/projects');
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: t.projects.title }));
+  });
+});
+
+describe('the admin area by address', () => {
+  it('opens an admin tab from its address for an admin, and the project list for anyone else', async () => {
+    const settings = { others_model_review: true, others_build_scripts: false, updated_at: '2026-11-20T00:00:00Z', service_origin: null, service_addresses: [] };
+    renderApp(backend({ 'GET /api/v1/session': () => json(200, { ...SESSION, is_admin: true }), 'GET /api/v1/admin/settings': () => json(200, settings) }), { hash: '#/admin/service' });
+    await flush();
+    const tabs = screen.getByRole('navigation', { name: t.accounts.admin.tabs.label });
+    expect(within(tabs).getByRole('button', { name: t.accounts.admin.tabs.service }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(tabs).getByRole('button', { name: t.accounts.admin.tabs.audit }));
+    await flush();
+    expect(window.location.hash).toBe('#/admin/audit');
+    cleanup();
+    const { calls } = renderApp(backend(), { hash: '#/admin/service' });
+    await flush();
+    expect(screen.queryByRole('navigation', { name: t.accounts.admin.tabs.label })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: t.projects.title })).toBeTruthy();
+    expect(calls.some(c => c.url.startsWith('/api/v1/admin') || c.url.startsWith('/api/v1/audit'))).toBe(false);
   });
 });
 
