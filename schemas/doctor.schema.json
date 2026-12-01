@@ -852,7 +852,7 @@
           }
         },
         "tls": {
-          "description": "End date of the certificate file the service serves with (tls_cert). Absent without one. The service loads the file at start, so a renewed file needs a restart.",
+          "description": "End date of the certificate file the service serves with (tls_cert); for a chain file, of the certificate that expires first. Absent without a certificate file. The service loads the file at start, so a renewed file needs a restart.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -886,6 +886,18 @@
                 "no_certificate",
                 "certificate_invalid"
               ]
+            },
+            "subject": {
+              "type": "string",
+              "minLength": 1
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "chain_length": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "allOf": [
@@ -923,7 +935,10 @@
               "else": {
                 "required": [
                   "not_after",
-                  "days_remaining"
+                  "days_remaining",
+                  "subject",
+                  "position",
+                  "chain_length"
                 ],
                 "not": {
                   "required": [

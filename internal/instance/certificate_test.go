@@ -92,3 +92,37 @@ func TestCertificateExpiry(t *testing.T) {
 		t.Errorf("missing: %+v", got)
 	}
 }
+
+// TC-376: a chain file is judged by the certificate that expires first, and
+// the report says which one it is.
+func TestCertificateChainReportsTheEarliestExpiry(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	var chain []byte
+	for _, c := range []struct {
+		cn   string
+		days int
+	}{{"leaf.example", 60}, {"Intermediate CA", 5}, {"Root CA", 90}} {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: c.cn}, NotBefore: now.Add(-24 * time.Hour), NotAfter: now.Add(time.Duration(c.days)*24*time.Hour + time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain = append(chain, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	path := filepath.Join(dir, "chain.pem")
+	if err := os.WriteFile(path, chain, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := CertificateExpiry(&Config{TLSCert: path}, now)
+	if got.State != CertExpiring || got.Position != 2 || got.ChainLength != 3 || !strings.Contains(got.Subject, "Intermediate CA") || *got.DaysRemaining != 5 {
+		t.Fatalf("%+v", got)
+	}
+	if text := got.Text(); !strings.Contains(text, "certificate 2 of 3 in the file, CN=Intermediate CA") {
+		t.Fatalf("%s", text)
+	}
+}

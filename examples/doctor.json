@@ -207,7 +207,10 @@
       "path": "/home/user/.config/codeye/tls/cert.pem",
       "state": "valid",
       "not_after": "2027-02-14T09:30:00Z",
-      "days_remaining": 75
+      "days_remaining": 75,
+      "subject": "CN=codeye.example",
+      "position": 1,
+      "chain_length": 1
     }
   },
   "offline": {
