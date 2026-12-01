@@ -376,9 +376,9 @@ func TestConfigValuesAreNotEchoed(t *testing.T) {
 		}
 	}
 	for _, o := range []string{"https://user:hunter2@codeye.example:7443/path", "user:hunter2@codeye.example:7443/x"} {
-		raw := `{"schema_version":"0.1","state_dir":"` + filepath.Join(dir, "s") + `","listen":"0.0.0.0:7443","tls_cert":"/c","tls_key":"/k","public_origins":["` + o + `"]}`
+		raw := `{"schema_version":"0.1","state_dir":` + q(filepath.Join(dir, "s")) + `,"listen":"0.0.0.0:7443","tls_cert":` + q(filepath.Join(dir, "c.pem")) + `,"tls_key":` + q(filepath.Join(dir, "k.pem")) + `,"public_origins":["` + o + `"]}`
 		_, err := Parse([]byte(raw), nil)
-		if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "user:") {
+		if err == nil || !strings.Contains(err.Error(), "public_origins") || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "user:") {
 			t.Errorf("%s: %v", o, err)
 		}
 	}
@@ -392,7 +392,7 @@ func TestConfigValuesAreNotEchoed(t *testing.T) {
 // than one place no line is given rather than a wrong one. Columns count
 // characters.
 func TestConfigErrorPositionsAreExact(t *testing.T) {
-	state := `"state_dir":"` + filepath.Join(t.TempDir(), "s") + `"`
+	state := `"state_dir":` + q(filepath.Join(t.TempDir(), "s")) + ``
 	parse := func(body string) string {
 		_, err := Parse([]byte("{\n"+body+"\n}"), nil)
 		if err == nil {

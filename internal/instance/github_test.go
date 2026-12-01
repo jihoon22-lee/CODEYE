@@ -32,7 +32,7 @@ func TestSetupGitHubUsesExplicitPlatformSource(t *testing.T) {
 
 func TestGitHubConfigField(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "s")
-	raw := `{"schema_version":"0.1","state_dir":"` + filepath.ToSlash(state) + `","github":{"enabled":false}}`
+	raw := `{"schema_version":"0.1","state_dir":` + q(filepath.ToSlash(state)) + `,"github":{"enabled":false}}`
 	if runtime.GOOS == "windows" {
 		t.Skip("absolute Unix path")
 	}
@@ -90,7 +90,7 @@ func TestGitHubTokenFile(t *testing.T) {
 	}
 	state := filepath.Join(dir, "s")
 	parse := func(github string) error {
-		_, err := Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","git_hosts":["github.com"],"github":`+github+`}`), nil)
+		_, err := Parse([]byte(`{"schema_version":"0.1","state_dir":`+q(state)+`,"git_hosts":["github.com"],"github":`+github+`}`), nil)
 		return err
 	}
 	if err := parse(`{"token_file":{"github.com":"` + good + `"}}`); err != nil {
@@ -112,7 +112,7 @@ func TestGitHubCredentialStates(t *testing.T) {
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
 	tokenFile := filepath.Join(dir, "token")
-	cfg, err := Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","git_hosts":["github.com"],"github":{"token_file":{"github.com":"`+tokenFile+`"}}}`), nil)
+	cfg, err := Parse([]byte(`{"schema_version":"0.1","state_dir":`+q(state)+`,"git_hosts":["github.com"],"github":{"token_file":{"github.com":"`+tokenFile+`"}}}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestGitHubCredentialStates(t *testing.T) {
 func TestTokenEnvHoldsNamesNotTokens(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "s")
 	for _, value := range []string{"ghp_abcdefghijklmnopqrstuvwxyz0123456789", "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz", "GHP_UPPERCASEPASTEDTOKEN0123", strings.Repeat("A", 65)} {
-		raw := `{"schema_version":"0.1","state_dir":"` + state + `","git_hosts":["github.com"],"github":{"token_env":{"github.com":"` + value + `"}}}`
+		raw := `{"schema_version":"0.1","state_dir":` + q(state) + `,"git_hosts":["github.com"],"github":{"token_env":{"github.com":"` + value + `"}}}`
 		_, err := Parse([]byte(raw), nil)
 		if err == nil || !strings.Contains(err.Error(), "NAME") || strings.Contains(err.Error(), value) {
 			t.Errorf("%.12s...: %v", value, err)
@@ -182,7 +182,7 @@ func TestTokenEnvHoldsNamesNotTokens(t *testing.T) {
 			t.Errorf("setup shows the value: %+v", setup)
 		}
 	}
-	good := `{"schema_version":"0.1","state_dir":"` + state + `","git_hosts":["github.com"],"github":{"token_env":{"github.com":"CODEYE_PLATFORM_GITHUB_TOKEN"}}}`
+	good := `{"schema_version":"0.1","state_dir":` + q(state) + `,"git_hosts":["github.com"],"github":{"token_env":{"github.com":"CODEYE_PLATFORM_GITHUB_TOKEN"}}}`
 	if _, err := Parse([]byte(good), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestKeptCredentialIsItsOwnState(t *testing.T) {
 	if err := os.Chmod(tokenFile, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","git_hosts":["github.com"],"github":{"token_file":{"github.com":"`+tokenFile+`"}}}`), nil)
+	cfg, err := Parse([]byte(`{"schema_version":"0.1","state_dir":`+q(state)+`,"git_hosts":["github.com"],"github":{"token_file":{"github.com":"`+tokenFile+`"}}}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

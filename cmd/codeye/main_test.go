@@ -17,8 +17,15 @@ func TestCLIRejectsUnsupportedAndSensitiveOptions(t *testing.T) {
 		{"service", "print", "--config", "postgres://u:secret@h/db"}, {"model", "probe", "--config", "postgres://u:secret@h/db"},
 		{"status", "--format=secret"}, {"start", "secret"}, {"secret"}, {"doctor", "--url=secret"}, {"doctor", "--format=secret"}, {"doctor", "--timeout=0"}, {"doctor", "extra"}, {"doctor", "--config", "/secret/none.json"}, {"doctor", "--config", "postgres://u:secret@h/db"}} {
 		var out, stderr bytes.Buffer
-		if run(context.Background(), args, &out, &stderr) != 2 {
-			t.Fatalf("accepted %v", args)
+		// The service command writes a systemd unit: off Linux it says so and
+		// exits 1 before it looks at --config; everywhere else a rejected
+		// option is a usage error (2). Either way it must not succeed.
+		want := 2
+		if args[0] == "service" && runtime.GOOS != "linux" {
+			want = 1
+		}
+		if code := run(context.Background(), args, &out, &stderr); code != want {
+			t.Fatalf("%v exited %d, want %d", args, code, want)
 		}
 		if strings.Contains(out.String()+stderr.String(), "secret") {
 			t.Fatal("leaked rejected input")
