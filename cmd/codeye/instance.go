@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
@@ -179,6 +180,22 @@ func webMissingHint() string {
 		}
 	}
 	return "web UI not found - keep the web folder of the release next to the codeye binary (web/dist/index.html), or set web_dir"
+}
+
+// environWithoutDatabase is this process's environment without the service
+// database's URL (it holds the managed database's password) and the PG*
+// variables: for the helper programs `codeye` starts that have nothing to do
+// with the database (the desktop browser, systemctl).
+func environWithoutDatabase() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if key == "CODEYE_DATABASE_URL" || strings.HasPrefix(strings.ToUpper(key), "PG") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
 }
 
 // childEnv copies only the named variables of this process.

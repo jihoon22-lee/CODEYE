@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
@@ -175,5 +176,37 @@ func TestBrowserCommands(t *testing.T) {
 	t.Setenv("BROWSER", "firefox")
 	if got := browserCommands(); got[0][0] != "firefox" {
 		t.Fatal(got)
+	}
+}
+
+// TC-370: the helper programs codeye starts for the desktop (the browser
+// opener, systemctl) do not inherit the database URL or the PG* variables.
+func TestBrowserOpenerDoesNotInheritTheDatabaseURL(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("shell script stands in for the browser")
+	}
+	dir := t.TempDir()
+	dump := filepath.Join(dir, "env")
+	script := filepath.Join(dir, "browser")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nenv > "+dump+".tmp && mv "+dump+".tmp "+dump+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BROWSER", script)
+	t.Setenv("CODEYE_DATABASE_URL", "postgres://codeye:hunter2@127.0.0.1:55432/codeye")
+	t.Setenv("PGPASSWORD", "hunter2")
+	t.Setenv("CODEYE_TEST_KEPT", "yes")
+	if _, err := openBrowser("https://example.test/"); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	for i := 0; i < 100; i++ {
+		if b, err := os.ReadFile(dump); err == nil {
+			raw = b
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(raw) == 0 || strings.Contains(string(raw), "hunter2") || strings.Contains(string(raw), "CODEYE_DATABASE_URL") || !strings.Contains(string(raw), "CODEYE_TEST_KEPT=yes") {
+		t.Fatalf("the opener's environment:\n%s", raw)
 	}
 }

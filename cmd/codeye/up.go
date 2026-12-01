@@ -520,6 +520,7 @@ var openBrowser = func(link string) (string, error) {
 			continue
 		}
 		cmd := exec.Command(exe, append(argv[1:], link)...)
+		cmd.Env = environWithoutDatabase()
 		if err := cmd.Start(); err != nil {
 			continue
 		}

@@ -239,7 +239,7 @@ func systemctl(ctx context.Context, out io.Writer, args ...string) bool {
 	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, bin, append([]string{"--user"}, args...)...)
-	cmd.Env = os.Environ()
+	cmd.Env = environWithoutDatabase()
 	if os.Getenv("XDG_RUNTIME_DIR") == "" {
 		dir := "/run/user/" + strconv.Itoa(os.Getuid())
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
