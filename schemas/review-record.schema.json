@@ -225,7 +225,7 @@
         "package_reference":{"$ref":"#/$defs/package_reference","description":"문서의 호출 예제에서 검증한 로컬 npm 패키지와 런타임 진입점."}
       },
       "allOf": [
-        {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"anyOf":[{"not":{"required":["origin"]}},{"properties":{"origin":{"const":"explored"}}}]}},
+        {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"anyOf":[{"not":{"required":["origin"]}},{"properties":{"kind":{"const":"document"},"origin":{"const":"explored"}}}]}},
         {"if":{"required":["origin"],"properties":{"origin":{"enum":["caller","test"]}}},"then":{"required":["symbol"]},"else":{"not":{"required":["symbol"]}}},
         {"if":{"required":["directive_path"]},"then":{"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.(py|rs)$"}}}},
         {"if":{"required":["package_reference"]},"then":{"not":{"required":["directive_path"]},"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.[mM]([dD][xX]?|[aA][rR][kK][dD][oO][wW][nN])$"}}}}
