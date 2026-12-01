@@ -67,7 +67,9 @@ func TestLiveExploration(t *testing.T) {
 			Input: input, Explore: s.explorer}
 		return cfg.Review(t.Context(), &executor.Executor{}, q), s
 	}
-	served := func(s *roleStage, r opencode.Reply) []record.Excerpt { return s.explorer.excerpts(r.Exploration.Served) }
+	served := func(s *roleStage, r opencode.Reply) []record.Excerpt {
+		return s.explorer.excerpts(r.Exploration.Served)
+	}
 	candidateCite := func(t *testing.T, r opencode.Reply) []string {
 		var out struct {
 			Candidates []struct {
