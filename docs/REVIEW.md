@@ -467,10 +467,10 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `explore_budget.bytes` | 98,304(96 KiB) | 1,024~524,288 | 호출 하나가 받는 원문 바이트 합 |
 | `explore_budget.read_lines` | 200 | 1~1,000 | 읽기 한 번의 줄 수 |
 | `explore_budget.read_bytes` | 16,384(16 KiB) | 256~40,960 | 읽기 한 번의 바이트 |
-| `explore_budget.grace` | 2 | 0~10 | 예산이 끝났다는 답 뒤에 받아 주는 호출 수 |
+| `explore_budget.grace` | 2 | 1~10 | 예산이 끝났다는 답 뒤에 받아 주는 호출 수 |
 
-- `tool_calls + grace + 1`은 96(호출 기록 하나가 담는 도구 호출 수) 이하여야 한다. 넘으면 시작할 때 설정 오류다(`explore_budget.tool_calls`). 그래서 기록되지 않는 도구 호출은 없다.
-- 에이전트를 직접 시작하면 `--model-explore`와 `--model-explore-budget JSON`으로 준다. 서비스는 `codeye.json`의 값을 에이전트 인자로 넘기고, 워커는 시작 인사(hello)로 받는다. `codeye model probe`와 `codeye up`은 `model settings: … exploration investigate, verify`로, `GET /admin/opencode`는 `explore`·`explore_budget`으로 보인다(읽기 전용).
+- 예산의 0은 기본값이다. 그래서 유예를 0으로 둘 수 없다(예산이 끝나면 적어도 한 번은 답을 받아 준다). `tool_calls + grace + 1`은 96(호출 기록 하나가 담는 도구 호출 수) 이하여야 한다. 넘으면 시작할 때 설정 오류다(`explore_budget.tool_calls`). 그래서 기록되지 않는 도구 호출은 없다.
+- 에이전트를 직접 시작하면 `--model-explore`와 `--model-explore-budget JSON`으로 준다. 서비스는 설정 파일(`config.json`)의 값을 에이전트 인자로 넘기고, 워커는 시작 인사(hello)로 받는다. `codeye model probe`와 `codeye up`은 `model settings: … exploration investigate, verify`로, `GET /admin/opencode`는 `explore`·`explore_budget`으로 보인다(읽기 전용).
 - **확인한 provider 종류.** 탐색 호출은 도구 호출을 OpenCode가 실제로 옮기는 것을 확인한 종류에서만 한다. 키 파일의 `openai`(`@ai-sdk/openai`, Responses의 `function_call`)와 `anthropic`(`@ai-sdk/anthropic`, Messages의 `tool_use`)이다. 2026-12-01 OpenCode 1.19.6과 가짜 upstream으로 확인했다(`TestLiveExploration`, 유료 호출 없음). OpenAI 호환 종류, OpenCode 설정 파일의 provider, 키 없는 모델, 평가 relay(`codeye-gateway`)에서 탐색을 켜면 모델 설정 오류(`model_settings_invalid`)이고 탐색 없이 대신 보내지 않는다. relay는 요청마다 최악을 예약하므로 도구 반복의 요청 수를 미리 정할 수 없다(A76 2).
 
 ### 도구
