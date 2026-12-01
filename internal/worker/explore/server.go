@@ -1,0 +1,417 @@
+package explore
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+)
+
+// protocolVersions are the MCP revisions the server answers in; OpenCode
+// 1.19.6 asks for 2025-11-25.
+var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
+
+// Server is the tool endpoint of one model call.
+type Server struct {
+	src    Source
+	budget Budget
+	cancel func()
+	token  string
+	ln     net.Listener
+	http   *http.Server
+	done   chan struct{}
+
+	mu       sync.Mutex
+	log      Log
+	used     int // bytes served
+	over     int // tool calls after the budget message
+	closed   bool
+	closeLog Log
+}
+
+// Start binds a fresh loopback port and serves src under budget until
+// Close. cancel is called once when the model calls on past the budget's
+// grace; the caller then cancels the model call.
+func Start(src Source, budget Budget, cancel func()) (*Server, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return nil, err
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{src: src, budget: budget.Resolved(), cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{})}
+	s.http = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() {
+		defer close(s.done)
+		_ = s.http.Serve(ln)
+	}()
+	return s, nil
+}
+
+// Endpoint is the URL and token OpenCode's managed profile names.
+func (s *Server) Endpoint() *executor.ToolEndpoint {
+	return &executor.ToolEndpoint{URL: "http://" + s.ln.Addr().String() + "/mcp", Token: s.token}
+}
+
+// Close stops the endpoint (the port is closed when it returns) and
+// returns the log. A request still being handled finishes first.
+func (s *Server) Close() Log {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.http.Shutdown(ctx); err != nil {
+		_ = s.http.Close()
+	}
+	<-s.done
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		s.closeLog = s.log
+	}
+	return s.closeLog
+}
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+type toolResult struct {
+	Content []textContent `json:"content"`
+	IsError bool          `json:"isError"`
+}
+
+type textContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	got := r.Header.Get("Authorization")
+	if subtle.ConstantTimeCompare([]byte(got), []byte("Bearer "+s.token)) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.URL.Path != "/mcp" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		// No server-initiated stream and no session to end.
+		w.Header().Set("Allow", "POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
+	var req rpcRequest
+	if err != nil || len(body) > 64<<10 || json.Unmarshal(body, &req) != nil || req.JSONRPC != "2.0" {
+		writeRPC(w, nil, nil, &rpcError{Code: -32700, Message: "parse error"})
+		return
+	}
+	if len(req.ID) == 0 {
+		// A notification (initialized, cancelled): nothing to answer and
+		// nothing served is taken back.
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	switch req.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		version := protocolVersions[1]
+		for _, v := range protocolVersions {
+			if v == p.ProtocolVersion {
+				version = v
+			}
+		}
+		writeRPC(w, req.ID, map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]string{"name": executor.ToolServer, "version": "1"}}, nil)
+	case "ping":
+		writeRPC(w, req.ID, map[string]any{}, nil)
+	case "tools/list":
+		s.mu.Lock()
+		s.log.Listed = true
+		s.mu.Unlock()
+		writeRPC(w, req.ID, map[string]any{"tools": s.tools()}, nil)
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if json.Unmarshal(req.Params, &p) != nil {
+			writeRPC(w, req.ID, nil, &rpcError{Code: -32602, Message: "invalid params"})
+			return
+		}
+		res := s.call(p.Name, p.Arguments)
+		writeRPC(w, req.ID, res, nil)
+	default:
+		writeRPC(w, req.ID, nil, &rpcError{Code: -32601, Message: "method not found"})
+	}
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeRPC(w http.ResponseWriter, id json.RawMessage, result any, e *rpcError) {
+	out := map[string]any{"jsonrpc": "2.0", "id": id}
+	if id == nil {
+		out["id"] = nil
+	}
+	if e != nil {
+		out["error"] = e
+	} else {
+		out["result"] = result
+	}
+	b, _ := json.Marshal(out)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(b)
+}
+
+func (s *Server) tools() []map[string]any {
+	b := s.budget
+	str := map[string]string{"type": "string"}
+	integer := map[string]any{"type": "integer", "minimum": 1}
+	return []map[string]any{
+		{"name": ToolRead, "description": fmt.Sprintf("Read lines of one source file of the review snapshot, numbered \"<line>| <text>\", with the platform evidence ID of exactly the lines served. At most %d lines or %d bytes per read.", b.ReadLines, b.ReadBytes),
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": str, "start_line": integer, "end_line": integer}, "required": []string{"path", "start_line", "end_line"}}},
+		{"name": ToolSearch, "description": fmt.Sprintf("Find source lines that contain the exact text (case-sensitive) in the readable files of the review snapshot, optionally under a path prefix. At most %d matching lines, each with its path, line number and the evidence ID of that line.", maxSearchHits),
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": str, "path_prefix": str}, "required": []string{"text"}}},
+		{"name": ToolList, "description": fmt.Sprintf("List the source paths of the review snapshot a read may ask for, with their sizes, optionally under a path prefix. At most %d paths.", maxListEntries),
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path_prefix": str}}},
+	}
+}
+
+// call serves one tool call under the budget; calls are served one at a
+// time, in arrival order.
+func (s *Server) call(name string, raw json.RawMessage) toolResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	refuse := func(c Call, code string) toolResult {
+		c.Refusal = code
+		s.log.Calls = append(s.log.Calls, c)
+		if code == RefuseBudget {
+			return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
+		}
+		return toolResult{Content: []textContent{{"text", "refused: " + code}}, IsError: true}
+	}
+	tool := strings.TrimPrefix(name, executor.ToolServer+"_")
+	c := Call{Tool: tool}
+	switch tool {
+	case ToolRead, ToolSearch, ToolList:
+	default:
+		c.Tool = "unknown"
+		return refuse(c, RefuseInvalid)
+	}
+	if s.closed {
+		return refuse(c, RefuseBudget)
+	}
+	if len(s.log.Calls)-s.over >= s.budget.ToolCalls || s.used >= s.budget.Bytes {
+		s.log.Exhausted = true
+		s.over++
+		if s.over > s.budget.Grace && !s.log.Cancelled {
+			s.log.Cancelled = true
+			if s.cancel != nil {
+				s.cancel()
+			}
+		}
+		return refuse(c, RefuseBudget)
+	}
+	var args struct {
+		Path       string `json:"path"`
+		PathPrefix string `json:"path_prefix"`
+		Start      int    `json:"start_line"`
+		End        int    `json:"end_line"`
+		Text       string `json:"text"`
+	}
+	if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &args) != nil {
+		return refuse(c, RefuseInvalid)
+	}
+	remain := s.budget.Bytes - s.used
+	var text string
+	var code string
+	var err error
+	switch tool {
+	case ToolRead:
+		text, code, err = s.read(&c, args.Path, args.Start, args.End, remain)
+	case ToolSearch:
+		text, code, err = s.search(&c, args.Text, args.PathPrefix, remain)
+	case ToolList:
+		text, code = s.list(&c, args.PathPrefix, remain)
+	}
+	if err != nil {
+		code = RefuseUnreadable
+	}
+	if code != "" {
+		return refuse(c, code)
+	}
+	s.used += c.Bytes
+	s.log.Calls = append(s.log.Calls, c)
+	return toolResult{Content: []textContent{{"text", text}}}
+}
+
+// safePath reports a relative slash path a record may name.
+func safePath(p string) bool {
+	if p == "" || len(p) > 1024 || strings.HasPrefix(p, "/") || !utf8.ValidString(p) || strings.ContainsAny(p, "\\\x00\r\n\t") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) read(c *Call, path string, start, end, remain int) (string, string, error) {
+	if !safePath(path) {
+		return "", RefuseInvalid, nil
+	}
+	c.Path = path
+	if start < 1 || end < start {
+		return "", RefuseInvalid, nil
+	}
+	c.StartLine, c.EndLine = start, end
+	lines, code, err := s.src.Lines(path)
+	if err != nil || code != "" {
+		return "", code, err
+	}
+	if start > len(lines) {
+		return "", RefuseInvalid, nil
+	}
+	end = min(end, len(lines), start+s.budget.ReadLines-1)
+	limit := min(s.budget.ReadBytes, remain)
+	var body strings.Builder
+	used, last := 0, start-1
+	for n := start; n <= end; n++ {
+		cost := len(lines[n-1]) + 1
+		if used+cost > limit {
+			break
+		}
+		fmt.Fprintf(&body, "%d| %s\n", n, lines[n-1])
+		used += cost
+		last = n
+	}
+	if last < start {
+		return "", RefuseBudget, nil
+	}
+	id := s.src.EvidenceID(path, start, last)
+	c.StartLine, c.EndLine, c.EvidenceID, c.Bytes = start, last, id, used
+	s.log.Served = append(s.log.Served, Served{Path: path, Start: start, End: last, EvidenceID: id})
+	return fmt.Sprintf("path: %s\nevidence_id: %s\nlines: %d-%d of %d\n%s", path, id, start, last, len(lines), body.String()), "", nil
+}
+
+func (s *Server) search(c *Call, query, prefix string, remain int) (string, string, error) {
+	if query == "" || len(query) > maxQueryBytes || !utf8.ValidString(query) || strings.ContainsAny(query, "\x00\r\n") || sensitiveQuery(query) {
+		return "", RefuseInvalid, nil
+	}
+	if prefix != "" && !safePath(strings.TrimSuffix(prefix, "/")) {
+		return "", RefuseInvalid, nil
+	}
+	c.Query, c.Path = query, strings.TrimSuffix(prefix, "/")
+	var out strings.Builder
+	used := 0
+	for _, f := range s.files0() {
+		if !under(f.Path, c.Path) {
+			continue
+		}
+		// Every gate runs before a file is matched: a withheld or refused
+		// file shows no line and no sign of a match.
+		lines, code, err := s.src.Lines(f.Path)
+		if err != nil {
+			return "", "", err
+		}
+		if code != "" {
+			continue
+		}
+		for i, line := range lines {
+			if !strings.Contains(line, query) {
+				continue
+			}
+			shown := cut(line, maxHitBytes)
+			cost := len(shown) + 1
+			if c.Hits == maxSearchHits || used+cost > remain {
+				break
+			}
+			id := s.src.EvidenceID(f.Path, i+1, i+1)
+			fmt.Fprintf(&out, "%s:%d: %s: %s\n", f.Path, i+1, id, shown)
+			used += cost
+			c.Hits++
+			s.log.Served = append(s.log.Served, Served{Path: f.Path, Start: i + 1, End: i + 1, EvidenceID: id})
+		}
+		if c.Hits == maxSearchHits {
+			break
+		}
+	}
+	c.Bytes = used
+	if c.Hits == 0 {
+		return "no matching lines\n", "", nil
+	}
+	return out.String(), "", nil
+}
+
+func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
+	if prefix != "" && !safePath(strings.TrimSuffix(prefix, "/")) {
+		return "", RefuseInvalid
+	}
+	c.Path = strings.TrimSuffix(prefix, "/")
+	var out strings.Builder
+	n := 0
+	for _, f := range s.files0() {
+		if !under(f.Path, c.Path) {
+			continue
+		}
+		line := fmt.Sprintf("%s %d bytes\n", f.Path, f.Size)
+		if n == maxListEntries || out.Len()+len(line) > remain {
+			out.WriteString("(list cut: narrow it with path_prefix)\n")
+			break
+		}
+		out.WriteString(line)
+		n++
+	}
+	c.Bytes = out.Len()
+	if n == 0 {
+		return "no files\n", ""
+	}
+	return out.String(), ""
+}
+
+func (s *Server) files0() []File { return s.src.Files() }
+
+// sensitiveQuery: a query that looks like a credential is neither run nor
+// recorded.
+func sensitiveQuery(q string) bool { return record.Sensitive([]byte(q)) }
+
+func under(p, prefix string) bool {
+	return prefix == "" || p == prefix || strings.HasPrefix(p, prefix+"/")
+}
+
+// cut shortens a line to at most n bytes at a rune boundary.
+func cut(line string, n int) string {
+	if len(line) <= n {
+		return line
+	}
+	for n > 0 && !utf8.RuneStart(line[n]) {
+		n--
+	}
+	return line[:n] + "…"
+}
