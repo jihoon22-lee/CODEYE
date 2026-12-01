@@ -1,0 +1,175 @@
+{
+  "schema_version": "0.7",
+  "pack": {
+    "id": "review",
+    "version": "2.12.0"
+  },
+  "snapshot_manifest_digest": "a3cde083dc33b57908893edf0b8d2124902dab5dfb2f4d842b5072d606ecb12b",
+  "run_id": "ebec9b8b-4d16-4622-a98e-ab56539bd246",
+  "attempt_id": "139f9563-75de-4bca-92f5-ccd350b3b015",
+  "stage": "investigate",
+  "outcome": "accepted",
+  "upstream": [
+    {
+      "source": "review.environment",
+      "state": "skipped",
+      "reason": "no_environment_gap"
+    },
+    {
+      "source": "review.documents",
+      "state": "accepted",
+      "sha256": "2cdbc65625124c28c19bc8f8d776bd12b06115ed9f54b8ecade5f02ad71ee286"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_469b9a668959e4e449347b62",
+      "path": "gateway.go",
+      "sha256": "a03fee1a659e56ed4175a7562b7a6838839236d736e602444b8ed2fdb65958d8",
+      "start_line": 1,
+      "end_line": 16,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_7eb1ba4897295d9118727106",
+      "path": "web/app.min.js",
+      "sha256": "ae429bbb1e1f39cf872abfd8811f09d9723f314c2aebccb1b514b8c02b2a6a2a",
+      "start_line": 1,
+      "end_line": 1,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_487e88a01169937394d59f87",
+      "path": "svc/a/gen.go",
+      "sha256": "003f748d07ec9f142f00c0b529f8a322104c02aa29253e0815500d73b1596634",
+      "start_line": 1,
+      "end_line": 3,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_7fb3117a62a9e8c9816a7eeb",
+      "path": "svc/a/normalize.go",
+      "sha256": "2ebaac2aba0720821efc5e7918e69ebf5d29f4af0d88d1bd59124f9b867a89f9",
+      "start_line": 1,
+      "end_line": 10,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_43c4950486f52199f3e54652",
+      "path": "svc/b/charge.go",
+      "sha256": "4d5338492857ca28cf5b13535cdfe0af79fa948928a6b508c6f90aa3fa3b7c78",
+      "start_line": 1,
+      "end_line": 8,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_41661443f67ec2458825a07c",
+      "path": "README.md",
+      "sha256": "cb8e4c2940c4429f22db9ad7b760e6b0adc48f82d0129177fe406c8da145bd3d",
+      "start_line": 1,
+      "end_line": 9,
+      "kind": "document"
+    },
+    {
+      "id": "ev_da3c4cf12e1a77d5b31a03ef",
+      "path": "svc/b/README.md",
+      "sha256": "49ae0cef2ada45c8a3959ef394af12aa0a7d2067310d5c6eed71f021cda99744",
+      "start_line": 1,
+      "end_line": 5,
+      "kind": "document"
+    },
+    {
+      "id": "ev_ae063e454900c0149c4ade9b",
+      "path": "svc/b/charge.go",
+      "sha256": "4d5338492857ca28cf5b13535cdfe0af79fa948928a6b508c6f90aa3fa3b7c78",
+      "start_line": 2,
+      "end_line": 6,
+      "kind": "code",
+      "origin": "explored"
+    },
+    {
+      "id": "ev_57a8220a65f1e27e9b6831d8",
+      "path": "svc/b/charge.go",
+      "sha256": "4d5338492857ca28cf5b13535cdfe0af79fa948928a6b508c6f90aa3fa3b7c78",
+      "start_line": 3,
+      "end_line": 4,
+      "kind": "code",
+      "origin": "cited"
+    }
+  ],
+  "observations": [],
+  "candidates": [
+    {
+      "id": "investigate_1",
+      "title": "결제 금액 반올림 오류",
+      "condition": "음수 금액이 들어오는 경우",
+      "impact": "청구 금액이 틀린다",
+      "improvement": "부호를 먼저 확인한다",
+      "counterpoint": "호출부가 이미 막을 수 있다",
+      "mechanism": "인용한 줄이 부호를 확인하지 않고 금액을 계산해 잘못된 값이 그대로 반환된다",
+      "evidence_ids": [
+        "ev_57a8220a65f1e27e9b6831d8"
+      ],
+      "origin": "investigate"
+    }
+  ],
+  "limitations": [
+    "files_outside_review_context",
+    "leads_replaced_by_exploration",
+    "model_input_not_secret_screened",
+    "upstream_environment_skipped"
+  ],
+  "calls": [
+    {
+      "role": "investigate",
+      "model": "fake/scripted",
+      "opencode_version": "1.19.5",
+      "pack_id": "review",
+      "pack_version": "2.12.0",
+      "pack_sha256": "4487bc5a95015536139ae69a90a9b22ccff33251f05f10d15f005d2115829d84",
+      "pack_files": [
+        "00-core.md",
+        "domains.md",
+        "exploration.md",
+        "investigate.md",
+        "languages/go.md",
+        "languages/javascript.md",
+        "pack.yaml"
+      ],
+      "request_sha256": "0dcfab7cdde7b4724ed6f772fde6ebe653dd6b7b1aa4f5122020e6371e539c1b",
+      "request_bytes": 21535,
+      "usage": {
+        "input": 10,
+        "output": 10
+      },
+      "attempt": 1,
+      "outcome": "accepted",
+      "output_errors": [],
+      "turns": 3,
+      "tool_calls": [
+        {
+          "tool": "read_source",
+          "path": "svc/b/charge.go",
+          "start_line": 2,
+          "end_line": 6,
+          "evidence_id": "ev_ae063e454900c0149c4ade9b",
+          "bytes": 191
+        },
+        {
+          "tool": "read_source",
+          "path": "svc/a/creds.go",
+          "start_line": 1,
+          "end_line": 3,
+          "refusal": "secret_withheld",
+          "bytes": 0
+        }
+      ],
+      "tool_calls_sha256": "8431041cf6cd79832843b7ed90dbf7d62c0937e7b19d956b018be954e0ae3d7b"
+    }
+  ]
+}

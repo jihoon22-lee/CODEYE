@@ -18,7 +18,7 @@
         "stage": {"$ref":"#/$defs/stage"}, "outcome": {"enum":["accepted","failed"]},
         "failure_reason": {"$ref":"#/$defs/code"},
         "upstream": {"type":"array","maxItems":16,"items":{"$ref":"#/$defs/upstream"}},
-        "evidence": {"type":"array","maxItems":256,"items":{"$ref":"#/$defs/excerpt"}},
+        "evidence": {"type":"array","maxItems":544,"items":{"$ref":"#/$defs/excerpt"},"description":"인용할 수 있는 발췌는 256개까지다. 탐색 호출이 요청으로 읽은 범위(origin explored)는 그 한도와 별도로 기록마다 288개(호출 3회 × 도구 호출 96회)까지 더해진다(docs/REVIEW.md#읽기-전용-탐색)."},
         "observations": {"type":"array","maxItems":1024,"items":{"$ref":"#/$defs/observation_ref"}},
         "environment_notes": {"type":"array","minItems":1,"maxItems":4,"items":{"$ref":"#/$defs/environment_note"}},
         "contracts": {"type":"array","minItems":1,"maxItems":6,"items":{"$ref":"#/$defs/contract"}},
@@ -220,12 +220,12 @@
       "properties": {
         "id":{"$ref":"#/$defs/id"}, "path":{"$ref":"#/$defs/path"},
         "sha256":{"$ref":"#/$defs/digest"}, "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},
-        "kind":{"enum":["code","test","document","manifest"]},"origin":{"enum":["context","caller","test","observation","cited","header","declaration"]},"symbol":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
+        "kind":{"enum":["code","test","document","manifest"]},"origin":{"enum":["context","caller","test","observation","cited","header","declaration","explored"],"description":"explored는 탐색 호출의 읽기 요청에 플랫폼이 보낸 범위다(문서 파일에도 붙는다)."},"symbol":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
         "directive_path":{"$ref":"#/$defs/path","description":"Python docstring 또는 rustdoc을 공개 문서에 연결하는 스냅샷 안내 경로."},
         "package_reference":{"$ref":"#/$defs/package_reference","description":"문서의 호출 예제에서 검증한 로컬 npm 패키지와 런타임 진입점."}
       },
       "allOf": [
-        {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"not":{"required":["origin"]}}},
+        {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"anyOf":[{"not":{"required":["origin"]}},{"properties":{"origin":{"const":"explored"}}}]}},
         {"if":{"required":["origin"],"properties":{"origin":{"enum":["caller","test"]}}},"then":{"required":["symbol"]},"else":{"not":{"required":["symbol"]}}},
         {"if":{"required":["directive_path"]},"then":{"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.(py|rs)$"}}}},
         {"if":{"required":["package_reference"]},"then":{"not":{"required":["directive_path"]},"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.[mM]([dD][xX]?|[aA][rR][kK][dD][oO][wW][nN])$"}}}}
@@ -384,8 +384,29 @@
         "pack_sha256":{"$ref":"#/$defs/digest"},"pack_files":{"type":"array","minItems":1,"maxItems":24,"uniqueItems":true,"items":{"$ref":"#/$defs/path"}},
         "request_sha256":{"oneOf":[{"$ref":"#/$defs/digest"},{"const":""}]},"request_bytes":{"type":"integer","minimum":0},"attempt":{"type":"integer","minimum":1,"maximum":3},
         "outcome":{"$ref":"#/$defs/code"},"output_errors":{"$ref":"#/$defs/codes"},
-        "usage":{"type":["object","null"],"additionalProperties":false,"required":["input","output"],"properties":{"input":{"type":"integer","minimum":0},"output":{"type":"integer","minimum":0}}}
-      }
+        "usage":{"type":["object","null"],"additionalProperties":false,"required":["input","output"],"properties":{"input":{"type":"integer","minimum":0},"output":{"type":"integer","minimum":0}}},
+        "turns":{"type":"integer","minimum":1,"description":"탐색 호출의 응답 단계 수. 탐색하지 않은 호출에는 없다(docs/REVIEW.md#읽기-전용-탐색)."},
+        "tool_calls":{"type":"array","minItems":1,"maxItems":96,"items":{"$ref":"#/$defs/tool_call"},"description":"탐색 호출이 부른 플랫폼 도구를 도착 순서대로 적는다."},
+        "tool_calls_sha256":{"$ref":"#/$defs/digest","description":"d0 = SHA-256(빈 값), d(i) = SHA-256(d(i-1) ‖ 도구 호출 i의 JSON)의 마지막 값(hex)."}
+      },
+      "dependentRequired":{"tool_calls":["turns","tool_calls_sha256"],"tool_calls_sha256":["tool_calls"]}
+    },
+    "tool_call": {
+      "type":"object","additionalProperties":false,"required":["tool","bytes"],
+      "description":"탐색 호출의 도구 호출 하나. 읽기는 보낸 범위와 그 발췌 ID를, 검색은 일치한 줄 수와 그 파일을, 아무것도 보내지 않은 호출은 거부 코드를 적는다.",
+      "properties": {
+        "tool":{"enum":["read_source","search_source","list_files","unknown"]},
+        "path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},
+        "query":{"type":"string","minLength":1,"maxLength":200},"evidence_id":{"$ref":"#/$defs/id"},
+        "hits":{"type":"integer","minimum":1,"maximum":40},"hit_paths":{"type":"array","minItems":1,"maxItems":40,"items":{"$ref":"#/$defs/path"}},
+        "refusal":{"enum":["not_in_snapshot","excluded_from_snapshot","symlink","secret_withheld","outside_scope","outside_change","generated_file","file_too_large","unreadable","invalid_arguments","exploration_budget_exhausted"]},
+        "bytes":{"type":"integer","minimum":0},"truncated":{"const":true}
+      },
+      "allOf": [
+        {"if":{"required":["refusal"]},"then":{"properties":{"bytes":{"const":0}},"not":{"anyOf":[{"required":["evidence_id"]},{"required":["hits"]},{"required":["hit_paths"]},{"required":["truncated"]}]}}},
+        {"if":{"required":["query"]},"then":{"properties":{"tool":{"const":"search_source"}}}},
+        {"if":{"properties":{"tool":{"const":"unknown"}}},"then":{"required":["refusal"],"not":{"required":["path"]}}}
+      ]
     }
   }
 }

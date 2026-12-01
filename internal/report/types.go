@@ -202,7 +202,7 @@ type ReviewCall struct {
 	// review_exploration.go); absent on a call that did not explore.
 	Turns      int    `json:"turns,omitempty"`
 	ToolCalls  int    `json:"tool_calls,omitempty"`
-	ToolDigest string `json:"tool_digest,omitempty"`
+	ToolDigest string `json:"tool_calls_sha256,omitempty"`
 }
 
 type Coverage struct {

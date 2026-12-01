@@ -238,6 +238,7 @@ func TestExploringInvestigation(t *testing.T) {
 	if r := results[record.TaskLeads]; r.Status != domain.TaskSkippedPolicy || r.Reason != record.ReasonLeadsReplaced {
 		t.Fatalf("lead follow-up %+v", r)
 	}
+	storeExploreExample(t, j, record.StageInvestigate)
 	// A citation of lines no read served is rejected as before.
 	j2 := exploreJob(t)
 	_, _ = runRole(t, j2, vetStub{}, &exploringCaller{script: validScript(t), unserved: true}, "1.30.0")
@@ -249,6 +250,38 @@ func TestExploringInvestigation(t *testing.T) {
 	// is complete.
 	if !slices.ContainsFunc(inv2.Evidence, func(e record.Excerpt) bool { return e.Origin == record.OriginExplored }) {
 		t.Fatal("failed exploring record lost its explored evidence")
+	}
+}
+
+// storeExploreExample keeps an exploring role record as
+// examples/review/explore/<stage>.json, which scripts/validate_bundle.py
+// checks against the record schema and the tool call digest. The fixture's
+// run and snapshot IDs differ on every run, so the stored example is
+// rewritten on request only; otherwise it must still read as an exploring
+// record of the same stage.
+func storeExploreExample(t *testing.T, j analysis.Job, stage string) {
+	t.Helper()
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, mustRead(t, recordPath(j, stage)), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	pretty.WriteByte('\n')
+	dir := filepath.Join(exampleDir, "explore")
+	p := filepath.Join(dir, stage+".json")
+	if os.Getenv("CODEYE_UPDATE_EXAMPLES") != "1" {
+		var stored record.Record
+		if err := json.Unmarshal(mustRead(t, p), &stored); err != nil || stored.Stage != stage || len(stored.Calls) == 0 ||
+			len(stored.Calls[0].ToolCalls) == 0 || stored.Calls[0].ToolDigest != record.ToolDigest(stored.Calls[0].ToolCalls) ||
+			stored.Pack.Version != readRecord(t, j, stage).Pack.Version {
+			t.Fatalf("%s is not a current exploring %s record (%v); rerun with CODEYE_UPDATE_EXAMPLES=1", p, stage, err)
+		}
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, pretty.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

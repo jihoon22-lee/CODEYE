@@ -1037,3 +1037,91 @@ def check_not_shipped_examples(docs: dict) -> int:
         edit(doc)
         expect_invalid(name, check_not_shipped_marker, doc)
     return len(negatives)
+
+
+def tool_digest(calls: list) -> str:
+    """record.ToolDigest: d0 = SHA-256 of nothing, d(i) = SHA-256 of d(i-1)
+    and the compact JSON of call i (the record keeps the fields in the Go
+    struct order)."""
+    if not calls:
+        return ""
+    d = hashlib.sha256(b"").digest()
+    for c in calls:
+        d = hashlib.sha256(d + json.dumps(c, separators=(",", ":"), ensure_ascii=False).encode()).digest()
+    return d.hex()
+
+
+def check_explore_example(validators: dict) -> int:
+    """Validate the exploring investigation example
+    (docs/REVIEW.md#읽기-전용-탐색); returns the negative cases run. Beyond
+    the schema: the call's digest chains its tool calls, every served read
+    names an excerpt of exactly its range whose ID binds path, blob and
+    lines, and the record's stage is one that explores."""
+    record_v = validators["review-record.schema.json"]
+    doc = json.loads((ROOT / "examples/review/explore/investigate.json").read_text(encoding="utf-8"))
+
+    def check(doc: dict) -> None:
+        record_v.validate(doc)
+        ensure(doc["stage"] in ("investigate", "verify"), "exploration on a stage that does not explore")
+        catalog = {e["id"]: e for e in doc["evidence"]}
+        for e in doc["evidence"]:
+            ensure(e["id"] == excerpt_id(doc["snapshot_manifest_digest"], e), "explored evidence ID")
+        served = 0
+        for call in doc["calls"]:
+            calls = call.get("tool_calls", [])
+            ensure(call.get("tool_calls_sha256", "") == tool_digest(calls), "tool call digest")
+            for t in calls:
+                if t["tool"] == "read_source" and "evidence_id" in t:
+                    e = catalog.get(t["evidence_id"])
+                    ensure(e is not None and e["path"] == t["path"] and e["start_line"] == t["start_line"] and e["end_line"] == t["end_line"],
+                           "served read without its excerpt")
+                    served += 1
+        ensure(served > 0 and any(e.get("origin") == "explored" for e in doc["evidence"]), "exploring example serves no read")
+
+    check(doc)
+    negatives = 0
+
+    def bad(name: str, edit) -> None:
+        nonlocal negatives
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, check, broken)
+        negatives += 1
+
+    call = next(i for i, c in enumerate(doc["calls"]) if c.get("tool_calls"))
+    tools = doc["calls"][call]["tool_calls"]
+    read = next(i for i, t in enumerate(tools) if "evidence_id" in t)
+    refused = next(i for i, t in enumerate(tools) if "refusal" in t)
+    bad("reordered tool calls", lambda d: d["calls"][call]["tool_calls"].reverse())
+    bad("a read wider than its excerpt", lambda d: d["calls"][call]["tool_calls"][read].update(end_line=tools[read]["end_line"] + 1))
+    bad("a refused call that served bytes", lambda d: d["calls"][call]["tool_calls"][refused].update(bytes=10))
+    bad("an unknown refusal", lambda d: d["calls"][call]["tool_calls"][refused].update(refusal="not_allowed"))
+    bad("tool calls without turns", lambda d: d["calls"][call].pop("turns"))
+    bad("exploration on the documents stage", lambda d: d.update(stage="documents"))
+    return negatives
+
+
+def check_explore_report(validators: dict, report: dict) -> int:
+    """The report's exploration fields (docs/REPORT.md#읽기-전용-탐색):
+    an exploring call of investigate or verify carries turns, its tool call
+    count and digest, and code_review.exploration counts with known refusal
+    codes; returns the negative cases run."""
+    report_v = validators["report.schema.json"]
+    doc = copy.deepcopy(report)
+    call = next(c for c in doc["coverage"]["review_calls"] if c["role"] == "investigate")
+    call.update(turns=3, tool_calls=2, tool_calls_sha256="0" * 64)
+    counts = {"calls": 1, "tool_calls": 2, "reads_requested": 2, "reads_served": 1, "reads_refused": 1, "searches": 0, "lines_read": 5, "files_read": 1}
+    doc["code_review"]["exploration"] = {"run": counts, "roles": [dict(counts, role="investigate")], "refusals": {"secret_withheld": 1}}
+    report_v.validate(doc)
+    negatives = 0
+    for name, edit in {
+        "a refusal code the tools do not have": lambda d: d["code_review"]["exploration"]["refusals"].update(nope=1),
+        "a digest without the tool call count": lambda d: next(c for c in d["coverage"]["review_calls"] if c.get("tool_calls_sha256")).pop("tool_calls"),
+        "exploration fields on the documents call": lambda d: next(c for c in d["coverage"]["review_calls"] if c["role"] == "documents").update(turns=1),
+        "a role row without its role": lambda d: d["code_review"]["exploration"]["roles"][0].pop("role"),
+    }.items():
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, report_v.validate, broken)
+        negatives += 1
+    return negatives
