@@ -299,7 +299,7 @@ codeye run report RUN_ID [--format markdown|html|json] [--output FILE] [--revisi
 
 - `list`는 실행 ID·상태·프로젝트·생성 시각·최신 보고서 판본과 품질 판정을 보인다. `--format json`은 `{"items":[…]}`다.
 - `status`의 텍스트는 상태, 끝난 작업 수, 대기 사유, 보고서를 요약하고 `--format json`은 API의 `GET /runs/{id}`와 같은 문서다.
-- `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다. 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다. 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다. `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다. 내보내기는 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. `--revision`을 생략하면 최신 판본이다.
+- `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다. 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다. 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다. `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다. 내보내기는 끝까지 전달한 뒤(표준 출력으로 썼거나 파일을 만들었을 때) 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. 검증·렌더링에 실패했거나 `--output` 파일이 이미 있어 거부한 요청은 기록하지 않는다. 파일을 쓴 뒤 기록에 실패하면 그 사실을 알리고 종료 코드 1이다(API의 내보내기는 본문을 보내기 전에 기록한다). `--revision`을 생략하면 최신 판본이다.
 - 종료 코드: 0 성공, 1 읽기 실패(없는 실행·프로젝트, 게시된 보고서 없음, 검증 실패, DB 사용 불가), 2 사용법 오류.
 
 ### 프로세스 상태 일관성

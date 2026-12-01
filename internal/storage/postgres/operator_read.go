@@ -84,11 +84,11 @@ func (s *Store) OperatorRunView(ctx context.Context, id string) (RunView, string
 	return out.view, out.name, err
 }
 
-// OperatorExportReport is ExportReport for the operator CLI: revision 0 is
-// the newest published revision. The export is audited as operator_cli in the
-// same transaction.
-func (s *Store) OperatorExportReport(ctx context.Context, runID string, revision int, ex ReportExport) (ReportRecord, error) {
-	if !validIDs(runID) || revision < 0 || ex.Format == "" || len(ex.Format) > 20 {
+// OperatorReport reads a published report revision of a live project for the
+// operator CLI (revision 0: the newest). Reading is not audited: the export
+// is recorded by OperatorAuditExport once it has been delivered.
+func (s *Store) OperatorReport(ctx context.Context, runID string, revision int) (ReportRecord, error) {
+	if !validIDs(runID) || revision < 0 {
 		return ReportRecord{}, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (ReportRecord, error) {
@@ -109,13 +109,24 @@ func (s *Store) OperatorExportReport(ctx context.Context, runID string, revision
 		} else {
 			rec, err = readReport(tx.QueryRow(ctx, "SELECT "+reportColumns+" FROM reports WHERE run_id=$1 AND revision=$2", runID, revision))
 		}
-		if err != nil {
-			return ReportRecord{}, notFound(err)
-		}
-		e := principalAudit(OperatorPrincipal(), AuditReportExported).target("report", rec.ID).in(project).
-			with(map[string]any{"run_id": runID, "revision": rec.Revision, "format": ex.Format, "include_code": ex.IncludeCode})
-		return rec, writeAudit(ctx, tx, e)
+		return rec, notFound(err)
 	})
+}
+
+// OperatorAuditExport records that the operator CLI delivered the export ex
+// of rec (report.exported, actor operator_cli). The CLI calls it after the
+// report was validated, rendered and written, so a refused or failed export
+// leaves no row.
+func (s *Store) OperatorAuditExport(ctx context.Context, rec ReportRecord, ex ReportExport) error {
+	if !validIDs(rec.ID, rec.ProjectID, rec.RunID) || ex.Format == "" || len(ex.Format) > 20 {
+		return domain.ErrInvalid
+	}
+	_, err := transaction(ctx, s, func(tx pgx.Tx) (struct{}, error) {
+		e := principalAudit(OperatorPrincipal(), AuditReportExported).target("report", rec.ID).in(rec.ProjectID).
+			with(map[string]any{"run_id": rec.RunID, "revision": rec.Revision, "format": ex.Format, "include_code": ex.IncludeCode})
+		return struct{}{}, writeAudit(ctx, tx, e)
+	})
+	return err
 }
 
 // notFound maps a missing row to domain.ErrNotFound.

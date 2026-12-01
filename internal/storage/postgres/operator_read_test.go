@@ -52,17 +52,23 @@ func TestOperatorReadsRunsAndReports(t *testing.T) {
 		t.Fatalf("unknown run: %v", err)
 	}
 
-	rec, err := e.s.OperatorExportReport(e.ctx, done, 0, ReportExport{Format: "markdown"})
+	rec, err := e.s.OperatorReport(e.ctx, done, 0)
 	if err != nil || rec.Revision != 1 || rec.RunID != done {
 		t.Fatalf("%+v %v", rec, err)
+	}
+	if e.count("SELECT count(*) FROM audit_events WHERE action='report.exported'") != 0 {
+		t.Fatal("reading a report is audited before it was delivered")
+	}
+	if err := e.s.OperatorAuditExport(e.ctx, rec, ReportExport{Format: "markdown"}); err != nil {
+		t.Fatal(err)
 	}
 	if e.count("SELECT count(*) FROM audit_events WHERE action='report.exported' AND actor_kind='operator_cli' AND target_id=$1 AND detail->>'format'='markdown' AND detail->>'include_code'='false'", rec.ID) != 1 {
 		t.Fatal("the export is not audited as the operator")
 	}
-	if _, err := e.s.OperatorExportReport(e.ctx, done, 2, ReportExport{Format: "json"}); err != domain.ErrNotFound {
+	if _, err := e.s.OperatorReport(e.ctx, done, 2); err != domain.ErrNotFound {
 		t.Fatalf("unknown revision: %v", err)
 	}
-	if _, err := e.s.OperatorExportReport(e.ctx, queued.ID, 0, ReportExport{Format: "json"}); err != domain.ErrNotFound {
+	if _, err := e.s.OperatorReport(e.ctx, queued.ID, 0); err != domain.ErrNotFound {
 		t.Fatalf("run without a report: %v", err)
 	}
 
@@ -73,7 +79,7 @@ func TestOperatorReadsRunsAndReports(t *testing.T) {
 	if _, _, err := e.s.OperatorRunView(e.ctx, done); err != domain.ErrNotFound {
 		t.Fatalf("deleted project's run: %v", err)
 	}
-	if _, err := e.s.OperatorExportReport(e.ctx, done, 0, ReportExport{Format: "json"}); err != domain.ErrNotFound {
+	if _, err := e.s.OperatorReport(e.ctx, done, 0); err != domain.ErrNotFound {
 		t.Fatalf("deleted project's report: %v", err)
 	}
 }

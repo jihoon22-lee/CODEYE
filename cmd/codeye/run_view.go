@@ -178,7 +178,7 @@ func runReport(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
-		rec, err := s.OperatorExportReport(ctx, id, revision, postgres.ReportExport{Format: format, IncludeCode: includeCode})
+		rec, err := s.OperatorReport(ctx, id, revision)
 		if err != nil {
 			return runReadError(err, "report", stderr)
 		}
@@ -187,7 +187,16 @@ func runReport(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "the stored report failed validation or could not be rendered; nothing was written")
 			return 1
 		}
-		return emitReport(out, stderr, output, doc, rec.Revision)
+		if code := emitReport(out, stderr, output, doc, rec.Revision); code != 0 {
+			return code
+		}
+		// The export is audited once it has been delivered; a report that
+		// failed validation, or an output file that was refused, leaves no row.
+		if err := s.OperatorAuditExport(ctx, rec, postgres.ReportExport{Format: format, IncludeCode: includeCode}); err != nil {
+			fmt.Fprintln(stderr, "the report was written, but the export could not be recorded in the audit log:", err)
+			return 1
+		}
+		return 0
 	})
 }
 
