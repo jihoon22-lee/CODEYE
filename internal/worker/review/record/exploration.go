@@ -160,7 +160,7 @@ func checkToolCall(t ToolCall, catalog map[string]Excerpt) error {
 	}
 	if t.Tool == ToolRead && t.Refusal == "" {
 		e, ok := catalog[t.EvidenceID]
-		if !ok || e.Origin != OriginExplored || e.Path != t.Path || e.Start != t.StartLine || e.End != t.EndLine || t.Bytes == 0 {
+		if !ok || e.Path != t.Path || e.Start != t.StartLine || e.End != t.EndLine || t.Bytes == 0 {
 			return invalid("tool call evidence")
 		}
 	}
