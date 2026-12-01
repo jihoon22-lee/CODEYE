@@ -1,9 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/hostaddr"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
@@ -23,6 +26,36 @@ func TestControllerListenArgs(t *testing.T) {
 	}
 	if got := controllerListenArgs(&instance.Config{Listen: "127.0.0.1:7331"}); len(got) != 0 {
 		t.Fatalf("loopback %v", got)
+	}
+}
+
+// TC-370: the web folder hint tells a release user to keep the web folder
+// next to the binary and a source checkout to build it.
+func TestWebMissingHint(t *testing.T) {
+	old := instanceExecutable
+	t.Cleanup(func() { instanceExecutable = old })
+	release := t.TempDir()
+	instanceExecutable = func() (string, error) { return filepath.Join(release, "codeye"), nil }
+	if got := webMissingHint(); strings.Contains(got, "npm") || !strings.Contains(got, "next to the codeye binary") {
+		t.Fatalf("release hint: %s", got)
+	}
+	source := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(source, "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "web", "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	instanceExecutable = func() (string, error) { return filepath.Join(source, "bin", "codeye"), nil }
+	if got := webMissingHint(); !strings.Contains(got, "npm ci") {
+		t.Fatalf("source hint: %s", got)
+	}
+}
+
+// The start-time model check must end well before the unit's start timeout.
+func TestStartProbeTimeoutBelowUnitStartTimeout(t *testing.T) {
+	if startProbeTimeout*3 > time.Duration(unitStartTimeoutSeconds)*time.Second {
+		t.Fatalf("probe bound %s too close to the unit start timeout %ds", startProbeTimeout, unitStartTimeoutSeconds)
 	}
 }
 

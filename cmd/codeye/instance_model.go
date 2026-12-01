@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -249,12 +250,34 @@ func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instan
 	if noProbe || !instance.ModelProbeDue(layout, m) {
 		return m
 	}
+	fmt.Fprintf(out, "model: sending one check request to %s (it may take up to %s; codeye up --no-probe skips it)\n", m.ID, probeWaitText(ctx, m.Timeout))
 	r := probeModel(ctx, m.Caller())
 	fmt.Fprint(out, r.text())
 	if err := instance.RecordModelProbe(layout, m, r.Verified, r.Reason); err != nil {
 		fmt.Fprintln(out, "model: cannot record the probe result (the next codeye up probes again):", err)
 	}
 	return m
+}
+
+// probeWaitText is the longest the check request can take: the model's call
+// timeout, or the time left before ctx's deadline when that comes first.
+func probeWaitText(ctx context.Context, limit time.Duration) string {
+	if limit <= 0 {
+		limit = opencode.DefaultTimeout
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		if left := time.Until(dl); left < limit {
+			limit = left
+		}
+	}
+	limit = limit.Round(time.Second)
+	if limit >= time.Minute && limit%time.Minute == 0 {
+		return fmt.Sprintf("%d min", int(limit/time.Minute))
+	}
+	if limit < time.Second {
+		limit = time.Second
+	}
+	return fmt.Sprintf("%d s", int(limit/time.Second))
 }
 
 func modelSourceText(m *instance.ResolvedModel, layout instance.Layout) string {

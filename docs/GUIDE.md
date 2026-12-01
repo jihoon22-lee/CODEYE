@@ -308,7 +308,7 @@ Linux의 systemd 사용자 서비스에서 실행한다. `codeye service install
 |---|---|
 | PostgreSQL 프로그램을 찾지 못함 | 설정한 `database.postgres_bin_dir`에 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`가 모두 있는지 확인한다. 기존 관리형 DB에는 해당 DB를 만든 PostgreSQL 주 버전이 필요하다. [관리형 PostgreSQL](OPERATIONS.md#관리형-postgresql) |
 | 외부 DB 연결 또는 schema 오류 | `CODEYE_DATABASE_URL`과 연결에 영향을 주는 `PG*` 변수를 확인한다. DB가 이 실행 파일보다 새 schema라면 그 schema에 맞는 배포판을 사용한다. [외부 PostgreSQL](OPERATIONS.md#외부-postgresql) |
-| 웹 화면 없음(`web UI not built`) | 배포된 실행 파일과 함께 제공된 `web/dist`가 있는지 확인한다. 다른 위치를 쓴다면 `web_dir`를 설정한다. |
+| 웹 화면 없음(`web UI not found` 또는 `web UI not built`) | 릴리스에서는 압축을 푼 `web` 폴더를 `codeye` 실행 파일 옆에 둔다(`web/dist/index.html`). 소스 저장소에서는 `cd web && npm ci && npm run build`를 실행한다. 다른 위치를 쓴다면 `web_dir`를 설정한다. |
 | 기본 포트 또는 지정한 포트 사용 중 | 기본 포트가 사용 중이면 `up`이 선택한 주소를 터미널에서 확인한다. 직접 지정한 `listen`의 포트가 사용 중이면 설정을 바꾸거나 그 프로그램을 중지한다. [받는 주소](OPERATIONS.md#받는-주소) |
 | 로그인 링크가 만료됐거나 이미 사용됨 | `codeye open`으로 새 링크를 받는다. |
 | 소스 확보 실패 | 비공개 저장소는 플랫폼 GitHub 계정의 읽기 권한을, 폴더는 서비스 계정의 접근 권한을 확인한다. 상태·백업 디렉터리 안이거나 이를 포함하는 경로는 거부된다. |

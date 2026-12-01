@@ -164,6 +164,23 @@ func defaultWebDir() string {
 	return ""
 }
 
+// webMissingHint says what to do when no built web app was found next to the
+// executable. A source checkout (web/package.json beside or above the binary)
+// is told to build it; a release layout is told to keep the unpacked web
+// folder next to the binary.
+func webMissingHint() string {
+	exe, err := instanceExecutable()
+	if err == nil {
+		dir := filepath.Dir(exe)
+		for _, c := range []string{dir, filepath.Dir(dir)} {
+			if st, err := os.Stat(filepath.Join(c, "web", "package.json")); err == nil && st.Mode().IsRegular() {
+				return "web UI not built - run `cd web && npm ci && npm run build` (or set web_dir)"
+			}
+		}
+	}
+	return "web UI not found - keep the web folder of the release next to the codeye binary (web/dist/index.html), or set web_dir"
+}
+
 // childEnv copies only the named variables of this process.
 func childEnv(keys ...string) []string {
 	var env []string

@@ -83,12 +83,16 @@ func serviceUnit(exe, config, path string, stop time.Duration) string {
 		"Environment=LANG=C.UTF-8\n" +
 		"ExecStart=" + quote(exe) + " start --config " + quote(config) + "\n" +
 		"ExecStop=" + quote(exe) + " stop --config " + quote(config) + "\n" +
-		"TimeoutStartSec=300\n" +
+		"TimeoutStartSec=" + strconv.Itoa(unitStartTimeoutSeconds) + "\n" +
 		"TimeoutStopSec=" + strconv.Itoa(int(stop/time.Second)) + "\n" +
 		"\n" +
 		"[Install]\n" +
 		"WantedBy=default.target\n"
 }
+
+// unitStartTimeoutSeconds is the unit's TimeoutStartSec. The model connection
+// check of `codeye start` is bounded far below it (startProbeTimeout).
+const unitStartTimeoutSeconds = 300
 
 // userUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config).
 func userUnitDir() (string, error) {

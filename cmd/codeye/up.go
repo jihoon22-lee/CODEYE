@@ -181,7 +181,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		printAddresses(out, cfg.ServiceAddresses())
 	}
 	if cfg.WebDir == "" {
-		fmt.Fprintf(out, "web UI not built - run `cd web && npm ci && npm run build` next to the codeye binary (or set web_dir); API is up at %s/api/v1\n", cfg.Origin())
+		fmt.Fprintf(out, "%s; API is up at %s/api/v1\n", webMissingHint(), cfg.Origin())
 	}
 	opCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
