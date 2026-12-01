@@ -44,28 +44,28 @@ var usageGroups = []usageGroup{
 		{"model probe", "codeye model probe [--config PATH] [--timeout 600s] [--json]", "Ask the configured review model one small question."},
 		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model."},
 	}},
-	{"Administration of a separately run controller and nodes (CODEYE_DATABASE_URL)", []usageEntry{
+	{"Administration of a separately run controller and nodes (CODEYE_DATABASE_URL), or of the service (--config)", []usageEntry{
 		{"migrate", "codeye migrate", ""},
-		{"user create", "codeye user create [--name NAME] [--username NAME [--password-file PATH]] [--admin]", ""},
-		{"user passwd", "codeye user passwd (--id USER_ID | --username NAME) [--password-file PATH] [--must-change]", ""},
-		{"user list", "codeye user list", ""},
-		{"user disable", "codeye user disable (--id USER_ID | --username NAME)", ""},
-		{"user admin", "codeye user admin (--id USER_ID | --username NAME) (--set | --unset)", ""},
-		{"source-root add", "codeye source-root add --label LABEL --path ABSOLUTE_DIR", ""},
-		{"source-root grant", "codeye source-root grant --root ROOT_ID --user USER_ID", ""},
-		{"provider add", "codeye provider add --kind github|ghes --host HOST [--api-url https://HOST/api/v3]", ""},
-		{"login-link", "codeye login-link --user USER_ID [--output .codeye/login-link] [--origin http://127.0.0.1:7331 | https://HOST[:PORT]]", ""},
+		{"user create", "codeye user create [--name NAME] [--username NAME [--password-file PATH]] [--admin] [--config PATH]", ""},
+		{"user passwd", "codeye user passwd (--id USER_ID | --username NAME) [--password-file PATH] [--must-change] [--config PATH]", ""},
+		{"user list", "codeye user list [--config PATH]", ""},
+		{"user disable", "codeye user disable (--id USER_ID | --username NAME) [--config PATH]", ""},
+		{"user admin", "codeye user admin (--id USER_ID | --username NAME) (--set | --unset) [--config PATH]", ""},
+		{"source-root add", "codeye source-root add --label LABEL --path ABSOLUTE_DIR [--config PATH]", ""},
+		{"source-root grant", "codeye source-root grant --root ROOT_ID --user USER_ID [--config PATH]", ""},
+		{"provider add", "codeye provider add --kind github|ghes --host HOST [--api-url https://HOST/api/v3] [--config PATH]", ""},
+		{"login-link", "codeye login-link --user USER_ID [--output .codeye/login-link] [--origin http://127.0.0.1:7331 | https://HOST[:PORT]] [--config PATH]", ""},
 		{"serve", "codeye serve [--listen 127.0.0.1:7331] [--web-dir web/dist] [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] [--user USER_ID [--login-link-file .codeye/login-link]] [--session-ttl 12h (at most 168h)] [--state-dir DIR] [--local-listen 127.0.0.1:PORT]\n" +
 			"             [--tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT] ... | --plain-http [--public-origin http://HOST:PORT ...]]",
 			"The controller API, node protocol, pool autoscaler and schedules. A non-loopback --listen needs TLS or --plain-http; it answers on this machine's own names and addresses and on each --public-origin."},
-		{"node token create", "codeye node token create --pool NAME [--source-root ID[,ID...]] [--output .codeye/enroll-token] [--ttl 10m]", ""},
-		{"node token revoke", "codeye node token revoke --id TOKEN_ID", ""},
-		{"node list", "codeye node list", ""},
-		{"node revoke", "codeye node revoke --id NODE_ID", ""},
-		{"scheduler set", "codeye scheduler set [--global-max-running N] [--project-max-running N] [--artifact-quota-bytes N]", ""},
+		{"node token create", "codeye node token create --pool NAME [--source-root ID[,ID...]] [--output .codeye/enroll-token] [--ttl 10m] [--config PATH]", ""},
+		{"node token revoke", "codeye node token revoke --id TOKEN_ID [--config PATH]", ""},
+		{"node list", "codeye node list [--config PATH]", ""},
+		{"node revoke", "codeye node revoke --id NODE_ID [--config PATH]", ""},
+		{"scheduler set", "codeye scheduler set [--global-max-running N] [--project-max-running N] [--artifact-quota-bytes N] [--config PATH]", ""},
 		{"pool set", "codeye pool set --name NAME [--min-workers N] [--max-workers N] [--idle-timeout-seconds S]\n" +
-			"                  [--scale-up-cooldown-seconds S] [--scale-down-cooldown-seconds S] [--expect-revision R]", ""},
-		{"pool list", "codeye pool list", ""},
+			"                  [--scale-up-cooldown-seconds S] [--scale-down-cooldown-seconds S] [--expect-revision R] [--config PATH]", ""},
+		{"pool list", "codeye pool list [--config PATH]", ""},
 		{"agent", "codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--name NAME] [--source-root ID=/abs/path ...]\n" +
 			"             [--workers N | --autoscale [--max-workers N]] [--toolchain-path PATH] [--git /abs/git --git-host HOST ... [--git-credential-file PATH]] [--controller-sources] [--go /abs/go] [--go-mod-cache DIR] [--node /abs/node] [--staticcheck /abs/staticcheck] [--errcheck /abs/errcheck]\n" +
 			"             [--cppcheck /abs/cppcheck] [--clang-tidy /abs/clang-tidy] [--gcc /abs/gcc]\n" +
@@ -87,6 +87,7 @@ var usageGroups = []usageGroup{
 
 const usageNotes = `Notes:
   The configuration defaults to $XDG_CONFIG_HOME/codeye/config.json (codeye up creates it). database.mode managed (the default) runs PostgreSQL in the state directory; external uses CODEYE_DATABASE_URL.
+  The administration commands use the database of CODEYE_DATABASE_URL when it is set and --config is not given; otherwise the service's database from --config (default: the same path as codeye up), which must be running (codeye start).
   Only "migrate" changes the schema, except that up/start with a managed database migrate after saving a pg_dump copy.
   Sign-in links: codeye up and codeye open print them and open the browser; codeye start and codeye login-link write them to a 0600 file. Enrollment tokens go to a 0600 file and are never printed.
   Passwords are read from --password-file (mode 0600) or standard input (echo off on a Linux terminal), never from arguments.

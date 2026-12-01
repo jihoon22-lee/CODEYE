@@ -21,6 +21,15 @@ const defaultEnrollTTL = 10 * time.Minute
 // argument list after the program name. ok is false for anything else (for
 // example the node agent commands owned by runNode).
 func runNodeAdmin(ctx context.Context, args []string, out, stderr io.Writer) (code int, ok bool) {
+	if len(args) >= 2 && (args[0] == "scheduler" || args[0] == "pool" || args[0] == "node") {
+		// --config selects the service's database (see withStore).
+		var rest []string
+		ctx, rest, ok = withConfigArg(ctx, args[2:], stderr)
+		if !ok {
+			return 2, true
+		}
+		args = append(append([]string{}, args[:2]...), rest...)
+	}
 	if len(args) >= 2 && args[0] == "scheduler" && args[1] == "set" {
 		return schedulerSet(ctx, args[2:], out, stderr), true
 	}

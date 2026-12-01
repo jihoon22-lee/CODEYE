@@ -56,10 +56,10 @@ codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--auto
 
 `codeye up`은 처음 실행할 때 관리자를 자동 생성한다. [링크로 로그인하거나 본인 이메일에 관리자 권한 부여하기](GUIDE.md#첫-관리자-로그인)
 
-운영자 CLI는 `CODEYE_DATABASE_URL`로 DB에 직접 접근하며 감사 기록에는 행위자 `operator_cli`로 남는다. 사용자는 `--id USER_ID` 또는 `--username NAME` 중 하나로 가리킨다.
+운영자 CLI는 DB에 직접 접근하며 감사 기록에는 행위자 `operator_cli`로 남는다. 사용자는 `--id USER_ID` 또는 `--username NAME` 중 하나로 가리킨다. 대상 DB는 이렇게 정한다. `--config PATH`를 주거나 `CODEYE_DATABASE_URL`이 없으면 서비스 설치의 DB(`--config`의 기본값은 `up`·`status`와 같은 설정 파일 경로)를 쓰고, 별도로 띄운 controller처럼 `CODEYE_DATABASE_URL`을 주고 `--config`가 없으면 그 URL을 쓴다. 관리형 PostgreSQL이 떠 있지 않으면 DB를 새로 띄우지 않고 `the service's database is not running`과 `codeye start`를 안내하며 종료 코드 1로 끝난다. 이 선택은 `user`, `login-link`, `source-root`, `provider add`, `node token`·`node list`·`node revoke`, `pool`, `scheduler`에 같다. `login-link`는 서비스 DB를 쓸 때 `--output`·`--origin`의 기본값이 `start`와 같은 로그인 링크 파일과 서비스 주소다.
 
 ```text
-codeye user create --username admin --admin --name "운영 담당"   # 비밀번호를 터미널에서 두 번 입력
+codeye user create --username admin --admin --name "운영 담당"   # 비밀번호를 터미널에서 두 번 입력. 서비스가 떠 있는 설치라면 --config PATH를 줄 수 있다
 codeye user create --username dana --password-file ./dana.pw     # 파일은 group·other 접근 불가(0600·0400)
 codeye user passwd --username dana [--must-change]                # 새 비밀번호, 그 사용자의 모든 세션 폐기
 codeye user list                                                  # {"items":[…]}. hash는 출력하지 않는다
