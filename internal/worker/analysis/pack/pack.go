@@ -151,16 +151,33 @@ func Owns(name, key string) bool { return key == name || strings.HasPrefix(key, 
 // MaxModules is the number of module executions one analyzer may plan.
 const MaxModules = 64
 
+// SplitModules returns the admitted prefix and the paths left outside it.
+// Callers supply candidates in the same order as the ecosystem's analyzer.
+func SplitModules[T any](modules []T, dir func(T) string) ([]T, []string) {
+	cut := min(len(modules), MaxModules)
+	var omitted []string
+	for _, mod := range modules[cut:] {
+		omitted = append(omitted, dir(mod))
+	}
+	return modules[:cut], omitted
+}
+
 // LimitModules keeps the runnable prefix and one coverage record for the rest.
 func LimitModules(tasks []Task, name string) []Task {
 	if len(tasks) <= MaxModules {
 		return tasks
 	}
-	gap := Task{Spec: analysis.TaskSpec{Key: name + ".omitted", Title: "Modules outside the analysis limit", Stage: domain.StageStaticAnalysis, Required: tasks[0].Spec.Required}, Module: "."}
-	for _, t := range tasks[MaxModules:] {
-		gap.OmittedModules = append(gap.OmittedModules, t.Module)
+	kept, omitted := SplitModules(tasks, func(t Task) string { return t.Module })
+	return WithModuleGap(kept, name, omitted)
+}
+
+// WithModuleGap also serves tools that filter their targets after the shared
+// module cutoff and may have no eligible module in the admitted prefix.
+func WithModuleGap(tasks []Task, name string, omitted []string) []Task {
+	if len(omitted) == 0 {
+		return tasks
 	}
-	return append(tasks[:MaxModules], gap)
+	return append(tasks, Task{Spec: analysis.TaskSpec{Key: name + ".omitted", Title: "Modules outside the analysis limit", Stage: domain.StageStaticAnalysis}, Module: ".", OmittedModules: omitted})
 }
 
 // RunModuleLimit writes the omitted-module record from the same plan that
@@ -206,8 +223,9 @@ type Analyzer interface {
 	// Plan derives the analyzer's tasks from job.Snapshot.Manifest and
 	// job.Scope only. It must not need the tool: NotConfigured reuses it.
 	// Every task key is owned by Descriptor().Name, Required equals
-	// Descriptor().Required and Stage is static_analysis. An analyzer plans
-	// no task when its ecosystem has no module in scope.
+	// Descriptor().Required for runnable tasks. Omitted-module summaries are
+	// optional. Stage is static_analysis. An analyzer plans no task when its
+	// ecosystem has no module in scope.
 	Plan(ctx context.Context, job analysis.Job) ([]Task, error)
 	// Run executes one planned task, starting processes only via runner,
 	// and writes its envelope to obsdoc.ArtifactPath(job.Scratch, key)
@@ -289,7 +307,7 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 			switch {
 			case !analysis.ValidTaskKey(k) || !Owns(d.Name, k) || seen[k] || slices.Contains(reservedKeys, k) || strings.HasPrefix(k, "review."):
 				return nil, fmt.Errorf("pack: analyzer %s planned key %q it does not own", d.ID, k)
-			case t.Spec.Required != d.Required:
+			case t.Spec.Required != (d.Required && len(t.OmittedModules) == 0):
 				return nil, fmt.Errorf("pack: analyzer %s task %s required flag differs from its descriptor", d.ID, k)
 			case t.Spec.Stage != domain.StageStaticAnalysis:
 				return nil, fmt.Errorf("pack: analyzer %s task %s is not a static_analysis task", d.ID, k)
@@ -476,6 +494,7 @@ func NotRun(job analysis.Job, d Descriptor, t Task, reason string, limitations .
 	}
 	doc.Patterns = append([]string{}, t.Patterns...)
 	if len(t.OmittedModules) > 0 {
+		doc.Analyzer.Required = false
 		doc.Coverage.Unit = "module"
 		doc.Coverage.OmittedModules = t.OmittedModules
 		doc.Coverage.Units["not_analyzed"] = len(t.OmittedModules)

@@ -471,6 +471,9 @@ const (
 	ReasonDependencyFailed        = "dependency_failed"
 	ReasonActorRevoked            = "actor_revoked"
 	ReasonSourceGrantRevoked      = "source_grant_revoked"
+
+	ReasonSourceEntriesLimitExceeded = "source_entries_limit_exceeded"
+	ReasonSourceBytesLimitExceeded   = "source_bytes_limit_exceeded"
 )
 
 var reasonPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)

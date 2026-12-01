@@ -2,8 +2,10 @@ package report
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -21,6 +23,24 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 	}
 	for _, path := range oversized {
 		add(SectionEnvironment, source.ExcludedFileSize, strPtr(path), nil)
+	}
+	for _, key := range c.keys {
+		eco, reason := analysis.ModuleOmission(key)
+		if reason == "" {
+			continue
+		}
+		section := SectionReport
+		if reason == analysis.ReasonDependencyModuleLimit {
+			section = SectionEnvironment
+		}
+		st := c.states[key]
+		if st.manifest == nil || len(st.manifest.OmittedModules) == 0 || deref(st.facts.Reason) != reason || st.facts.Status != string(domain.TaskUnsupported) {
+			add(section, "task_"+st.facts.Status, strPtr(key), st.facts.Reason)
+			continue
+		}
+		for _, dir := range st.manifest.OmittedModules {
+			add(section, reason, strPtr(eco+" · "+dir), nil)
+		}
 	}
 	r := c.r
 	for _, l := range r.Limitations {
@@ -109,7 +129,7 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 				switch {
 				case identity != nil && len(identity.OmittedModules) > 0:
 					for _, mod := range identity.OmittedModules {
-						add(section, obsdoc.ReasonModuleLimit, strPtr(mod), strPtr(t.TaskKey))
+						add(section, obsdoc.ReasonModuleLimit, strPtr(strings.TrimSuffix(t.TaskKey, ".omitted")+" · "+mod), nil)
 					}
 				case t.TaskStatus != string(domain.TaskSucceeded):
 					add(section, "task_"+t.TaskStatus, subject, t.TaskReason)

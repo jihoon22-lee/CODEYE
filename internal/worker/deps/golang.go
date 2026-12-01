@@ -56,7 +56,7 @@ func (GoFetcher) Ecosystem() string { return "go" }
 // Plan uses go vet's module planner: one module per go.mod the go command
 // treats as a module, keyed with go vet's suffix.
 func (GoFetcher) Plan(job analysis.Job) ([]Module, error) {
-	mods, err := govet.PlanModules(job.Snapshot.Manifest, job.Scope, "go-vet", "go vet")
+	mods, omitted, err := govet.PlanModules(job.Snapshot.Manifest, job.Scope, "go-vet", "go vet")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (GoFetcher) Plan(job analysis.Job) ([]Module, error) {
 	for _, m := range mods {
 		out = append(out, Module{Suffix: strings.TrimPrefix(m.Key, govet.HandlerName), Dir: m.ModuleDir, Title: "의존성 받기 (Go " + m.ModuleDir + ")"})
 	}
-	return out, nil
+	return withOmissions(out, omitted), nil
 }
 
 // goModJSON is the part of `go mod edit -json` the fetch reads.

@@ -221,7 +221,12 @@ func (ag *Agent) readWorker(w *workerProc) {
 		case *workerproto.ProcessEnded:
 			ag.replyJournal(w, v.ID, v.AttemptID, v.Epoch, Record{Kind: RecProcessEnded, AttemptID: v.AttemptID, Epoch: v.Epoch, TaskKey: v.TaskKey, Ordinal: v.Ordinal, PID: v.PID, StartTime: v.StartTime, Cleanup: v.Cleanup})
 		case *workerproto.Log:
-			ag.log("info", "worker_log", "worker_id", w.id, "worker_code", v.Code)
+			switch v.Code {
+			case nodeproto.ReasonSourceEntriesLimitExceeded, nodeproto.ReasonSourceBytesLimitExceeded:
+				ag.log("warn", "worker_log", "worker_id", w.id, "worker_code", v.Code, "detail", v.Message)
+			default:
+				ag.log("info", "worker_log", "worker_id", w.id, "worker_code", v.Code)
+			}
 		case *workerproto.Idle:
 			ag.mu.Lock()
 			if w.att == nil && w.state == nodeproto.WorkerBusy {

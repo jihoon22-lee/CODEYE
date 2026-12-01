@@ -314,7 +314,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - outcome은 구조화 상태로만 정한다. 사용자 취소는 `cancelled`, lease 상실·agent 종료는 `failed`(reason `lease_lost`·`agent_shutdown`)다. 필수 task가 모두 성공하면 `succeeded`, 일부만 읽을 수 있는 결과가 있으면 `partial`, 그 외는 `failed`다.
 - result manifest는 `analysis.ResultManifest`로 만든다. `Validate`와 canonical JSON을 거치고, 노드 절대 경로는 workspace 상대 경로나 `[REDACTED]`로 바꾼다.
 - cleanup은 실행·확보·intent 중 하나라도 불확실하면 `uncertain`이다. agent journal에 열린 intent가 있으면 워커가 `confirmed`라고 보고해도 `uncertain`으로 덮어쓴다.
-- 완료 사유 코드: `snapshot_unavailable`, `source_unavailable`, `source_unstable`, `source_limit_exceeded`, `source_unsupported`, `snapshot_integrity_failed`, `analysis_unsupported`, `lease_lost`, `agent_shutdown`, `worker_lost`, `cancelled`, `handler_error`, `artifact_upload_failed`, `dependency_failed`, `actor_revoked` 등. 형식은 `^[a-z][a-z0-9_]{0,63}$`다.
+- 모듈 한도로 테스트 대상을 모두 계획하지 못한 실행은 `test.<생태계>.omitted`에 경로를 남긴다. 이 목록은 저장소 코드 실행 허가와 무관하게 기록한다. 실행을 확인한 테스트가 없으면 `not_run`, 실행한 테스트가 모두 통과해도 누락된 모듈이 있으면 `partial`이다. 실패한 테스트가 있으면 `failed`가 우선한다.
+- 완료 사유 코드: `snapshot_unavailable`, `source_unavailable`, `source_unstable`, `source_entries_limit_exceeded`(스냅샷 항목 수), `source_bytes_limit_exceeded`(복사할 전체 바이트), `source_limit_exceeded`(Git 임시 저장소 등 확보 용량), `source_unsupported`, `snapshot_integrity_failed`, `analysis_unsupported`, `lease_lost`, `agent_shutdown`, `worker_lost`, `cancelled`, `handler_error`, `artifact_upload_failed`, `dependency_failed`, `actor_revoked` 등. 형식은 `^[a-z][a-z0-9_]{0,63}$`다.
 
 ### lease watchdog
 

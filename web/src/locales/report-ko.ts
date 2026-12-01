@@ -494,6 +494,8 @@ export const reportKo = {
       model_not_performed: '모델 해석을 하지 않음',
       verdict_unknown: '모듈 요구를 판단할 수 없음',
       file_size_limit_exceeded: '파일 크기 한도를 넘어 제외함',
+      dependency_module_limit_exceeded: '모듈 한도로 이 모듈의 의존성 준비를 생략함',
+      test_module_limit_exceeded: '모듈 한도로 이 모듈의 테스트를 계획하지 않음',
       analyzer_module_limit_exceeded: '검사기 한도 64개를 넘어 검사하지 못한 모듈',
       discovery_limitation: '탐색 한계',
       document_scope_items_omitted: '적용 범위를 확인하지 못한 문서 항목을 제외했습니다',

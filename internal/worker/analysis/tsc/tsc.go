@@ -111,14 +111,19 @@ func plan(job analysis.Job) ([]pack.Task, error) {
 		return nil, err
 	}
 	var out []pack.Task
+	var omitted []string
 	for _, m := range mods {
 		if !m.TSConfig {
+			continue
+		}
+		if m.BeyondLimit {
+			omitted = append(omitted, m.Dir)
 			continue
 		}
 		out = append(out, pack.Task{Spec: analysis.TaskSpec{Key: jsts.Key(Name, m), Required: false, Title: "tsc -p tsconfig.json in " + m.Dir,
 			Stage: domain.StageStaticAnalysis}, Module: m.Dir, Patterns: []string{"tsconfig.json"}})
 	}
-	return pack.LimitModules(out, Name), nil
+	return pack.WithModuleGap(out, Name, omitted), nil
 }
 
 // Config selects the operator-installed tool.

@@ -101,6 +101,11 @@ def main() -> None:
     ensure(not validators["snapshot-manifest.schema.json"].is_valid(
         local_manifest | {"entries": [oversized[0] | {"sha256": "0" * 64}]}),
         "a file omitted for size cannot carry a copied blob")
+    scope_tasks = json_file(ROOT / "examples/result-manifest-module-limit.json")["tasks"]
+    for task, reason in zip(scope_tasks, ("dependency_module_limit_exceeded", "test_module_limit_exceeded"), strict=True):
+        ensure(task["reason"] == reason and task["status"] == "unsupported" and not task["required"]
+               and not task["executions"] and task["omitted_modules"] == ["packages/y", "packages/z"],
+               "omitted dependency and test modules must record exact paths without executions")
     git_manifest = json_file(ROOT / "examples/snapshot-manifest-git.json")
     validators["snapshot-manifest.schema.json"].validate(git_manifest)
     # A pull-request snapshot names its ref instead of a branch: exactly one of the two.

@@ -25,7 +25,7 @@ func TestWithTestsReportRequiresAcceptedExecution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			specs := []taskSpec{goVet(t), {key: "test.go", status: tc.taskStatus, required: true}}
 			if tc.unsupported {
-				specs = append(specs, taskSpec{key: "test.python", status: "unsupported", required: true})
+				specs = append(specs, taskSpec{key: "test.python.omitted", status: "unsupported"})
 			}
 			f := newFixture(t, specs...)
 			f.in.Run.Profile = "with-tests"
@@ -36,6 +36,12 @@ func TestWithTestsReportRequiresAcceptedExecution(t *testing.T) {
 				var manifest analysis.ResultManifest
 				if err := json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &manifest); err != nil {
 					t.Fatal(err)
+				}
+				if tc.unsupported {
+					reason := analysis.ReasonTestModuleLimit
+					manifest.Tasks[2].Reason = &reason
+					manifest.Tasks[2].OmittedModules = []string{"packages/z"}
+					f.in.Tasks[2].Reason = &reason
 				}
 				manifest.Tasks[1].Executions = []analysis.ManifestExecution{{
 					Name: "test.run", Status: executor.StatusExited, ExitCode: tc.exit, Cleanup: executor.CleanupConfirmed,

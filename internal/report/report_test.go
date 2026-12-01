@@ -889,3 +889,41 @@ func TestWithTestsProfileRequiresTestResults(t *testing.T) {
 		t.Fatalf("with-tests without tests: %s %+v", got.Status, got.Limitations)
 	}
 }
+
+func TestOversizedExclusionKeepsVerdict(t *testing.T) {
+	f := withReview(t, map[string]string{"review.investigate": "succeeded", "review.verify": "succeeded"})
+	reg, _ := NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
+	f.rewriteDoc(t, func(d map[string]any) {
+		d["observations"] = []any{}
+		d["parse"].(map[string]any)["observations"] = 0
+		d["outcome"].(map[string]any)["exit_class"] = "success_without_findings"
+		for _, item := range d["inventory"].([]any) {
+			pkg := item.(map[string]any)
+			if pkg["state"] == "analyzed_with_findings" {
+				pkg["state"] = "analyzed_clean"
+			}
+		}
+		counts := d["coverage"].(map[string]any)["packages"].(map[string]any)
+		counts["analyzed_clean"] = 2
+		delete(counts, "analyzed_with_findings")
+	})
+	before := build(t, f.in, reg)
+	var m map[string]any
+	if err := json.Unmarshal(f.in.SourceManifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["entries"] = append(m["entries"].([]any), map[string]any{"path": "z.bin", "kind": "file", "size_bytes": 16777217, "mode": 420, "excluded_reason": "file_size_limit_exceeded"})
+	f.in.SourceManifest = canonical(t, m)
+	f.in.Snapshot.ManifestDigest = domain.Digest(f.in.SourceManifest)
+	f.rewriteDoc(t, func(d map[string]any) { d["snapshot_manifest_digest"] = f.in.Snapshot.ManifestDigest })
+	var rm analysis.ResultManifest
+	if err := json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm); err != nil {
+		t.Fatal(err)
+	}
+	rm.Snapshot.ManifestDigest = f.in.Snapshot.ManifestDigest
+	f.setManifest(t, rm)
+	r := build(t, f.in, reg)
+	if before.Status != StatusCompleted || before.QualityVerdict != VerdictNoActionable || r.Status != before.Status || r.QualityVerdict != before.QualityVerdict || !has(r.Limitations, "file_size_limit_exceeded:1") || len(subjectGaps(r, "z.bin")) != 1 {
+		t.Fatalf("before %s/%s after %s/%s: %v", before.Status, before.QualityVerdict, r.Status, r.QualityVerdict, r.Limitations)
+	}
+}

@@ -9,10 +9,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -225,4 +227,38 @@ func GoExecutable(t testing.TB) string {
 		t.Skipf("go toolchain not found at GOROOT/bin (set CODEYE_TEST_GO): %v", err)
 	}
 	return p
+}
+
+// CheckModuleLimit calls the configured adapter directly. Its last runnable
+// key, omitted-module record and rejection of an unplanned key must agree.
+func CheckModuleLimit(t *testing.T, a pack.Analyzer, manifest, sourceFile string) {
+	t.Helper()
+	files := map[string]string{}
+	for i := 0; i < 66; i++ {
+		dir := fmt.Sprintf("p%02d/", i)
+		files[dir+manifest] = ""
+		files[dir+sourceFile] = ""
+	}
+	job := NewFixture(t, "", files, domain.Scope{}).Job
+	name := a.Descriptor().Name
+	tasks, err := a.Plan(t.Context(), job)
+	if err != nil || len(tasks) != 65 || tasks[63].Spec.Key != name+".m64" || tasks[63].Module != "p63" || tasks[63].Spec.Required != a.Descriptor().Required || tasks[64].Spec.Required || tasks[64].Spec.Key != name+".omitted" {
+		t.Fatalf("%s plan: %d tasks, %v", name, len(tasks), err)
+	}
+	gap := a.Run(t.Context(), job, tasks[64].Spec, nil)
+	if gap.Status != domain.TaskUnsupported || gap.Reason != obsdoc.ReasonModuleLimit || len(gap.Executions) != 0 || len(gap.Artifacts) != 1 {
+		t.Fatal(gap)
+	}
+	data, err := os.ReadFile(gap.Artifacts[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := obsdoc.Decode(data, pack.Expect(job, tasks[64].Spec.Key))
+	if err != nil || doc.Analyzer.Required || !slices.Equal(doc.Coverage.OmittedModules, []string{"p64", "p65"}) {
+		t.Fatal(err, doc.Coverage)
+	}
+	unplanned := a.Run(t.Context(), job, analysis.TaskSpec{Key: name + ".m65"}, nil)
+	if unplanned.Status != domain.TaskFailed || !slices.Contains(unplanned.Limitations, pack.ReasonUnknownTask) || len(unplanned.Executions) != 0 {
+		t.Fatal(unplanned)
+	}
 }

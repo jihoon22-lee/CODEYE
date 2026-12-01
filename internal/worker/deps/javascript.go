@@ -76,7 +76,7 @@ func (JSFetcher) Ecosystem() string { return "javascript" }
 // Plan lists the install roots of the JS/TS modules (jsts.InstallRoots),
 // the grouping tsc and type-aware ESLint use to find the record.
 func (JSFetcher) Plan(job analysis.Job) ([]Module, error) {
-	roots, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
+	roots, omitted, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (JSFetcher) Plan(job analysis.Job) ([]Module, error) {
 	for _, r := range roots {
 		out = append(out, Module{Suffix: r.Suffix, Dir: r.Dir, Title: "의존성 받기 (JS/TS " + r.Dir + ")"})
 	}
-	return out, nil
+	return withOmissions(out, omitted), nil
 }
 
 // jsManager is the package manager an install root uses.
@@ -163,7 +163,7 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 		return out
 	}
 	job, cfg := env.Job, env.Config
-	roots, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
+	roots, _, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
 	if err != nil {
 		return fail(domain.TaskFailed, depdoc.StateFailed, analysis.ReasonHandlerError)
 	}

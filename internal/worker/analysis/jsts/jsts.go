@@ -46,6 +46,8 @@ func IsTS(p string) bool { return slices.Contains(tsExt, strings.ToLower(path.Ex
 // every package.json module (docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백: a pack shows the source it cannot
 // place instead of dropping it).
 type Module struct {
+	// BeyondLimit is set by the shared in-scope order before tool-specific filtering.
+	BeyondLimit bool
 	// Dir is the snapshot-relative module directory ("." = root).
 	Dir string
 	// Index numbers the module in path order; 0 is the root ("."), the task
@@ -208,6 +210,7 @@ func Modules(m source.Manifest, scope domain.Scope) ([]Module, error) {
 		sort.Strings(mod.Files)
 		sort.Strings(mod.TSFiles)
 		_, mod.TSConfig = files[Join(d, "tsconfig.json")]
+		mod.BeyondLimit = len(out) >= pack.MaxModules
 		mod.Patterns = patterns(mod, scope, files)
 		out = append(out, mod)
 	}

@@ -30,8 +30,8 @@ describe('shared code catalog', () => {
   });
 
   it('words a code with a detail and a composed upstream code, and leaves an unknown code as it is', () => {
-    expect(reasonText('source_bytes_4100_of_4096')).toContain('확인한 크기 4100바이트, 한도 4096바이트');
-    expect(reasonText('source_entries_3_of_2')).toContain('확인한 수 3개, 한도 2개');
+    expect(reasonText('source_bytes_limit_exceeded')).toContain('전체 크기');
+    expect(reasonText('source_entries_limit_exceeded')).toContain('파일·폴더 수');
     expect(codeText('static_analysis_gap:go')).toMatch(/ \(go\)$/);
     expect(codeText('upstream_interpret_skipped')).toContain('interpret');
     expect(codeText('upstream_interpret_exploded')).toBeNull();

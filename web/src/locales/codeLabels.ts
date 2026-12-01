@@ -14,11 +14,6 @@ export const codeLabels = catalog as {
 // when the code has none. Role-level model reasons come after the analyzer
 // reasons, as in the Go renderers.
 export function codeText(value: string): string | null {
-  const measured = /^source_(entries|bytes)_([0-9]+)_of_([0-9]+)$/.exec(value);
-  if (measured) {
-    const label = codeLabels.reasons[`source_${measured[1]}_limit`];
-    if (label) return label.replace('{observed}', measured[2]!).replace('{maximum}', measured[3]!);
-  }
   const [code, ...detail] = value.split(':');
   if (!code) return null;
   const text = Object.hasOwn(codeLabels.reasons, code) ? codeLabels.reasons[code]

@@ -93,7 +93,7 @@ func (in Input) goTestFailureSources(manifest source.Manifest, rm analysis.Resul
 	if !in.mayHaveGoTestFailures() || rm.CleanupState != "confirmed" {
 		return nil
 	}
-	modules, err := govet.PlanModules(manifest, domain.Scope{Kind: in.Run.ScopeKind, Paths: in.Run.ScopePaths}, "test.go", "Go tests")
+	modules, _, err := govet.PlanModules(manifest, domain.Scope{Kind: in.Run.ScopeKind, Paths: in.Run.ScopePaths}, "test.go", "Go tests")
 	if err != nil || len(modules) == 0 {
 		return nil
 	}

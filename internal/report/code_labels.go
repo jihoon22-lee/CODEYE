@@ -3,7 +3,6 @@ package report
 import (
 	_ "embed"
 	"encoding/json"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,16 +39,9 @@ var koreanCodeLabels = func() codeLabels {
 	return c
 }()
 
-var sourceLimitReason = regexp.MustCompile(`^source_(entries|bytes)_([0-9]+)_of_([0-9]+)$`)
-
 // CodeLabel is the text of a code ("code" or "code:detail"). ok is false for a
 // code with no text, which is then shown as is.
 func (l Locale) CodeLabel(c string) (string, bool) {
-	if m := sourceLimitReason.FindStringSubmatch(c); m != nil {
-		if label, ok := l.Codes["source_"+m[1]+"_limit"]; ok {
-			return strings.NewReplacer("{observed}", m[2], "{maximum}", m[3]).Replace(label), true
-		}
-	}
 	base, detail, _ := strings.Cut(c, ":")
 	t, ok := l.Codes[base]
 	if !ok {

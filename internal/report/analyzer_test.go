@@ -1,8 +1,10 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +13,10 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -448,4 +454,51 @@ func defaultSeverityOK(x Finding) bool {
 		}
 	}
 	return x.Severity == severity.Low && (x.SeverityReason == severity.ReasonUnknown || x.SeverityReason == severity.ReasonMismatch)
+}
+
+func TestModuleGapReportMatchesSchema(t *testing.T) {
+	specs := []taskSpec{staticcheckTask(t)}
+	owners := []pack.Descriptor{govet.Descriptor(), rustpack.CheckDescriptor(), eslint.TypedDescriptor()}
+	for _, o := range owners {
+		doc := readExample(t, "module-limit")
+		doc["tool"].(map[string]any)["name"] = o.Tool
+		doc["analyzer"] = map[string]any{"id": o.ID, "ecosystem": o.Ecosystem, "required": false}
+		doc["coverage"].(map[string]any)["omitted_modules"] = []string{"pkg64", "pkg65"}
+		doc["coverage"].(map[string]any)["units"] = map[string]any{"not_analyzed": 2}
+		specs = append(specs, taskSpec{key: o.Name + ".omitted", status: "unsupported", doc: doc})
+	}
+	f := analyzerFixture(t, nil, specs...)
+	for i := 1; i < len(f.in.Tasks); i++ {
+		f.in.Tasks[i].Reason = strPtr("analyzer_module_limit_exceeded")
+	}
+	r := build(t, f.in, DefaultRegistry())
+	if err := ValidateReport(r); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range owners {
+		for _, mod := range []string{"pkg64", "pkg65"} {
+			if !slices.ContainsFunc(r.Gaps, func(g Gap) bool {
+				return g.Section == SectionStaticAnalysis && g.Code == "analyzer_module_limit_exceeded" && deref(g.Subject) == o.Name+" · "+mod && g.Detail == nil
+			}) {
+				t.Fatalf("missing %s %s", o.Name, mod)
+			}
+		}
+	}
+	t.Run("published schema", func(t *testing.T) {
+		if err := exec.Command("python3", "-c", "import jsonschema, referencing, yaml").Run(); err != nil {
+			t.Skip("python3 with jsonschema is required for schema validation")
+		}
+		body, err := Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("python3", "-c", `import json,sys
+sys.path.insert(0,"../../scripts")
+from bundle_checks.common import make_validators
+make_validators()["report.schema.json"].validate(json.load(sys.stdin))`)
+		cmd.Stdin = bytes.NewReader(body)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	})
 }

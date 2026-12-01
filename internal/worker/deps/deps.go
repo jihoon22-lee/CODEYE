@@ -138,6 +138,15 @@ func (c Config) withDefaults() Config {
 // the record of their own module.
 type Module struct {
 	Suffix, Dir, Title string
+	OmittedModules     []string
+}
+
+// withOmissions adds one planning record, which never calls the fetcher.
+func withOmissions(modules []Module, omitted []string) []Module {
+	if len(omitted) == 0 {
+		return modules
+	}
+	return append(modules, Module{Suffix: ".omitted", Title: "모듈 한도로 의존성 준비 생략", OmittedModules: omitted})
 }
 
 // Outcome is what a fetcher decided; the handler adds the binding and
@@ -236,7 +245,8 @@ func (h *Handler) plan(job analysis.Job) ([]planned, error) {
 		}
 		for _, m := range mods {
 			key := depdoc.TaskKey(f.Ecosystem(), m.Suffix)
-			if !depdoc.ValidTaskKey(key) {
+			_, reason := analysis.ModuleOmission(key)
+			if !depdoc.ValidTaskKey(key) && (reason != analysis.ReasonDependencyModuleLimit || len(m.OmittedModules) == 0) {
 				return nil, fmt.Errorf("deps: invalid task key %q", key)
 			}
 			out = append(out, planned{spec: analysis.TaskSpec{Key: key, Title: m.Title, Stage: domain.StageEnvironment}, fetcher: f, module: m})
@@ -285,6 +295,9 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	}
 	for _, p := range ps {
 		if p.spec.Key == task.Key {
+			if len(p.module.OmittedModules) > 0 {
+				return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: analysis.ReasonDependencyModuleLimit, OmittedModules: p.module.OmittedModules}
+			}
 			return h.run(ctx, job, p, runner)
 		}
 	}

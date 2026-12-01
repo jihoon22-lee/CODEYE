@@ -105,6 +105,9 @@ type TaskResult struct {
 	Executions  []Execution
 	Artifacts   []ArtifactFile
 	Limitations []string
+
+	// OmittedModules lists the dependency or test module paths left outside the plan.
+	OmittedModules []string
 }
 
 // Handler plans and runs the tasks of one capability.
@@ -129,8 +132,10 @@ const (
 
 // Reasons used by handlers for task results.
 const (
-	ReasonAnalysisUnsupported = "analysis_unsupported"
-	ReasonHandlerError        = "handler_error"
+	ReasonDependencyModuleLimit = "dependency_module_limit_exceeded"
+	ReasonTestModuleLimit       = "test_module_limit_exceeded"
+	ReasonAnalysisUnsupported   = "analysis_unsupported"
+	ReasonHandlerError          = "handler_error"
 )
 
 var (

@@ -96,7 +96,7 @@ func (PythonFetcher) Ecosystem() string { return "python" }
 
 // Plan uses the type checkers' module planner, keyed with their suffix.
 func (PythonFetcher) Plan(job analysis.Job) ([]Module, error) {
-	mods, err := python.DependencyModules(job)
+	mods, omitted, err := python.DependencyModules(job)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (PythonFetcher) Plan(job analysis.Job) ([]Module, error) {
 	for _, m := range mods {
 		out = append(out, Module{Suffix: m.Suffix, Dir: m.Dir, Title: "의존성 받기 (Python " + m.Dir + ")"})
 	}
-	return out, nil
+	return withOmissions(out, omitted), nil
 }
 
 // requirement is one line CODEYE writes into its own requirements file.

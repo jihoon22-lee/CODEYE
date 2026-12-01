@@ -2,6 +2,7 @@ package rustpack
 
 import (
 	"context"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -464,5 +465,12 @@ func TestRuleConfig(t *testing.T) {
 	}
 	if _, known, external := ruleConfig(KindCheck, entries, ".", ws, read); known || !external {
 		t.Fatalf("external cargo config: known %v external %v", known, external)
+	}
+}
+
+func TestCompanionModulePlanAndRun(t *testing.T) {
+	for _, k := range []Kind{KindCheck, KindClippy, KindDoc} {
+		a := &Analyzer{kind: k}
+		t.Run(k.descriptor().Name, func(t *testing.T) { packtest.CheckModuleLimit(t, a, "Cargo.toml", "src/lib.rs") })
 	}
 }

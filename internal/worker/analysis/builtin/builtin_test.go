@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,12 +13,16 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/errcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/staticcheck"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/tsc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -250,5 +255,34 @@ func TestModuleCapRecordsOmittedModules(t *testing.T) {
 				t.Fatal(ledger, err)
 			}
 		})
+	}
+}
+
+func TestTypedToolsRespectSharedModuleOrder(t *testing.T) {
+	job := analysis.Job{}
+	for i := 0; i < 66; i++ {
+		files := []string{"package.json", "lib.ts"}
+		if i >= 63 {
+			files = append(files, "tsconfig.json")
+		}
+		for _, f := range files {
+			job.Snapshot.Manifest.Entries = append(job.Snapshot.Manifest.Entries, source.Entry{Path: fmt.Sprintf("p%02d/%s", i, f), SHA256: strings.Repeat("a", 64), Kind: "file"})
+		}
+	}
+	roots, omitted, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
+	if err != nil || len(roots) != 64 || roots[63].Dir != "p63" || !slices.Equal(omitted, []string{"p64", "p65"}) {
+		t.Fatalf("install roots %d, omitted %v, err %v", len(roots), omitted, err)
+	}
+	for _, plan := range []pack.PlanFunc{tsc.Plan, eslint.TypedPlan} {
+		tasks, err := plan(t.Context(), job)
+		if err != nil || len(tasks) != 2 || tasks[0].Module != "p63" || !slices.Equal(tasks[1].OmittedModules, []string{"p64", "p65"}) {
+			t.Errorf("typed plan: %+v %v", tasks, err)
+		}
+	}
+}
+
+func TestCompanionModulePlanAndRun(t *testing.T) {
+	for _, a := range []pack.Analyzer{(&govet.Handler{}).Analyzer(), &staticcheck.Analyzer{}, &errcheck.Analyzer{}} {
+		t.Run(a.Descriptor().Name, func(t *testing.T) { packtest.CheckModuleLimit(t, a, "go.mod", "app.go") })
 	}
 }

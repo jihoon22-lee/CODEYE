@@ -105,17 +105,6 @@ type Snapshot struct {
 	Manifest                                              Manifest
 }
 
-// OversizedFiles counts regular files omitted solely because of their size.
-func (m Manifest) OversizedFiles() int {
-	count := 0
-	for _, e := range m.Entries {
-		if e.ExcludedReason == ExcludedFileSize {
-			count++
-		}
-	}
-	return count
-}
-
 const maxManifestBytes = 16 << 20
 
 func within(root, path string) bool {

@@ -397,7 +397,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 
 	// Status from structured facts only.
-	readable, requiredMissing, incompleteResult := false, false, len(oversized) > 0
+	readable, requiredMissing, incompleteResult := false, false, false
 	testRuns := testExecutions(r.Executions)
 	var testTasks []Task
 	analyzerPlanned := false
@@ -417,7 +417,8 @@ func Build(in Input, reg *Registry) (Report, error) {
 		if st.facts.Status == string(domain.TaskSucceeded) && rm != nil && !st.rejected {
 			readable = true
 		}
-		if st.facts.Reason != nil && *st.facts.Reason == obsdoc.ReasonModuleLimit {
+		_, omissionReason := analysis.ModuleOmission(k)
+		if st.facts.Status == string(domain.TaskUnsupported) && st.facts.Reason != nil && (*st.facts.Reason == obsdoc.ReasonModuleLimit || omissionReason != "" && *st.facts.Reason == omissionReason) {
 			incompleteResult = true
 		}
 		if st.facts.Required && st.facts.Status != string(domain.TaskSucceeded) {

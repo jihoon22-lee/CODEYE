@@ -6,7 +6,7 @@
   "analyzer": {
     "ecosystem": "python",
     "id": "python.ruff",
-    "required": true
+    "required": false
   },
   "coverage": {
     "files_in_scope": null,

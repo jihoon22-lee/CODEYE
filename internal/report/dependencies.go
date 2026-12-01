@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 )
 
@@ -48,7 +49,8 @@ var dependencyReasons = map[string]bool{"dependency_unavailable": true}
 func (c sectionContext) dependencies() []EnvDependency {
 	var out []EnvDependency
 	for _, k := range c.keys {
-		if !depdoc.IsTask(k) {
+		// Scope summaries are shown as gaps; each dependency row describes a fetch for one install root.
+		if _, reason := analysis.ModuleOmission(k); !depdoc.IsTask(k) || reason != "" {
 			continue
 		}
 		st := c.states[k]

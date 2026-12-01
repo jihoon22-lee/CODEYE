@@ -689,6 +689,9 @@ var koSectionLabels = map[string]string{
 	"gap.role_skipped":                   "역할을 생략했다",
 	"gap.exposure_unknown":               "모델에 보낸 파일 수를 알 수 없다",
 
+	"gap.dependency_module_limit_exceeded": "모듈 한도로 이 모듈의 의존성 준비를 생략함",
+	"gap.test_module_limit_exceeded":       "모듈 한도로 이 모듈의 테스트를 계획하지 않음",
+
 	"gap.review_scope_budget_exhausted":      "호출 상한 때문에 요청에 넣지 못한 소스 범위",
 	"gap.review_scope_line_input_limit":      "입력 크기 한도로 요청에 넣지 못한 소스 범위",
 	"gap.review_scope_response_unaccepted":   "조사 요청을 보냈으나 응답을 수락하지 못한 소스 범위",

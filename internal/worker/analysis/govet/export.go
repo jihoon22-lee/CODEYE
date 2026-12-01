@@ -171,15 +171,16 @@ type ModuleTask struct {
 // PlanModules plans one task per Go module like go vet, keyed name,
 // name.m01, ... (name instead of "go-vet"). With no Go module it returns
 // nil: only go vet keeps its placeholder task.
-func PlanModules(m source.Manifest, scope domain.Scope, name, title string) ([]ModuleTask, error) {
+func PlanModules(m source.Manifest, scope domain.Scope, name, title string) ([]ModuleTask, []string, error) {
 	planned, err := planTasks(m, scope)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	kept, omitted := pack.SplitModules(planned, func(p plannedTask) string { return p.ModuleDir })
 	var out []ModuleTask
-	for _, p := range planned[:min(len(planned), pack.MaxModules)] {
+	for _, p := range kept {
 		if p.Unsupported != "" {
-			return nil, nil
+			return nil, nil, nil
 		}
 		key := name
 		if p.Key != HandlerName {
@@ -187,7 +188,7 @@ func PlanModules(m source.Manifest, scope domain.Scope, name, title string) ([]M
 		}
 		out = append(out, ModuleTask{Key: key, Title: title + p.Title[len("go vet"):], ModuleDir: p.ModuleDir, Patterns: append([]string{}, p.Patterns...)})
 	}
-	return out, nil
+	return out, omitted, nil
 }
 
 // IncludedFiles maps included regular file paths of the manifest to entries.
