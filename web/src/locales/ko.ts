@@ -392,7 +392,7 @@ export const ko = {
       finalizing: '보고서 만드는 중',
       cancel_requested: '취소 요청됨',
       cancelling: '취소 중',
-      recovery_required: '정리 확인 필요',
+      recovery_required: '중단 확인 필요',
       completed: '완료',
       partial: '일부만 완료',
       failed: '실패',
@@ -422,19 +422,13 @@ export const ko = {
     cancelYes: '취소 요청 보내기',
     cancelNo: '돌아가기',
     cancelSending: '요청 중…',
-    cancelDone: '취소를 요청했습니다. 실행 중인 도구를 정리하면 상태가 바뀝니다.',
-    cancelUnavailable: '지금 상태에서는 취소할 수 없습니다.',
     retry: '다시 시도',
     retrying: '다시 시작하는 중…',
     retried: (how: string) => (how === 'same_run' ? '같은 입력으로 다시 실행합니다.' : '소스를 다시 받아 새 실행을 시작했습니다.'),
-    // --- recovery_required: the user confirms the node's cleanup ---
-    recoverTitle: '정리를 확인해야 다시 실행할 수 있습니다',
-    recoverExplain: '이 실행을 맡은 노드가 응답하지 않거나 하위 프로세스가 끝났는지 확인하지 못했습니다. 노드에서 이 실행의 프로세스가 하나도 남지 않았는지 확인한 뒤(codeye status, 작업 관리자 등) 정리를 확인하면 같은 일을 다시 실행합니다.',
-    recoverCheck: '노드에 이 실행의 프로세스가 남아 있지 않음을 확인했습니다',
-    recover: '정리 확인 후 다시 실행',
+    // --- recovery_required: the user confirms the node's cleanup (the wording is in run-progress-ko.ts) ---
+    recover: '확인을 기록하고 다시 실행',
     recovering: '확인을 기록하는 중…',
     recovered: (how: string) => (how === 'not_queued' ? '정리 확인을 기록했습니다. 다시 실행하지는 못했습니다(권한이나 설정을 확인하세요).' : how === 'same_run' ? '정리 확인을 기록하고 같은 입력으로 다시 실행합니다.' : '정리 확인을 기록하고 소스를 다시 받아 새 실행을 시작했습니다.'),
-    recoverNotAllowed: '정리 확인은 실행 권한이 있는 구성원이 할 수 있습니다.',
     // --- retention removed the raw tool output ---
     rawEvidenceRemoved: (at: string) => `원시 증거가 삭제됨 (${at}): 보존 정리가 이 실행의 도구 원시 출력(stdout·stderr 등)을 지웠습니다. 보고서와 근거 위치는 그대로입니다.`,
     // --- event stream, plan revision, trigger ---
@@ -532,14 +526,14 @@ export const ko = {
   stages: {
     title: '세부 단계',
     names: {
-      source: '소스 확보',
-      environment: '환경 분석',
-      documents: '문서 검토',
+      source: '소스 사본 준비',
+      environment: '환경 확인',
+      documents: '문서 읽기',
       build: '빌드',
-      test: '기존 테스트',
-      static_analysis: '정적 분석',
-      code_review: '코드 분석',
-      report: '보고서 생성',
+      test: '기존 테스트 실행',
+      static_analysis: '분석기 실행',
+      code_review: '모델 검토',
+      report: '보고서 작성',
     } as Record<string, string>,
     unknownName: (raw: string) => `알 수 없는 단계 (${raw})`,
     // Icon and text share one string: state is never conveyed by color alone.
@@ -810,7 +804,7 @@ export const ko = {
       viewer: '실행 상태, 보고서, 비교와 판정을 볼 수만 있습니다.',
     } as Record<string, string>,
     runNotAllowed: (role: string) => `🔒 내 역할(${role})로는 분석을 요청하거나 취소할 수 없습니다. 소유자·관리 담당·실행 담당만 할 수 있습니다.`,
-    cancelNotAllowed: '🔒 내 역할로는 취소를 요청할 수 없습니다.',
+    cancelNotAllowed: '🔒 내 역할로는 취소를 요청할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있습니다.',
     forbiddenReload: '권한이 바뀌었을 수 있어 프로젝트 정보를 다시 불러옵니다.',
     tabs: { label: '프로젝트 화면', run: '분석·예약', runs: '실행', members: '구성원', audit: '감사 기록', manage: '프로젝트 관리' },
 

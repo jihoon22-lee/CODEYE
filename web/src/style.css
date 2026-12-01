@@ -384,6 +384,25 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .run-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); color: var(--text-muted); font-size: var(--fs-sm); margin: 0; }
 .update-note { font-size: var(--fs-xs); color: var(--text-muted); }
 
+/* the sentence a person reads: what is happening, how long, whether it went quiet */
+.run-now { margin: var(--s3) 0 0; }
+.run-sentence { margin: 0; font-size: var(--fs-md); line-height: 1.5; max-width: 62rem; overflow-wrap: anywhere; }
+.run-headline { font-weight: 600; }
+.run-timing { margin: var(--s1) 0 0; color: var(--text-muted); }
+.run-links { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: var(--s2) 0 0; align-items: center; }
+button.linklike { border: 0; background: transparent; padding: 2px 0; min-height: 32px; color: var(--accent); font-weight: 600; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; }
+button.linklike:hover:not(:disabled) { background: transparent; text-decoration-thickness: 2px; }
+.run-quiet { margin: var(--s3) 0 0; }
+.run-quiet p { margin: 0 0 var(--s1); }
+.run-estimate-note { margin: var(--s1) 0 0; color: var(--text-muted); }
+.cancel-flow { margin: var(--s3) 0 0; padding: 0; display: grid; gap: var(--s2); }
+.cancel-step { list-style: none; border-left: 4px solid var(--neutral-line); padding: var(--s1) var(--s3); background: var(--surface); }
+.cancel-step.cs-current { border-left-color: var(--accent); background: var(--accent-soft); }
+.cancel-step.cs-done { border-left-color: var(--ok-line); }
+.cancel-step p { margin: var(--s1) 0 0; }
+.recover p { margin: 0 0 var(--s2); max-width: 62rem; }
+.recover label { display: flex; align-items: flex-start; gap: var(--s2); margin: var(--s3) 0; }
+
 /* stages: one row each; the button names the stage and its state */
 .stage-summary h4 { margin-bottom: var(--s2); }
 ol.stages { margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
@@ -504,6 +523,8 @@ td [role='group'] p { margin: 0 0 6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   button { transition: background-color .12s, border-color .12s; }
+  progress::-webkit-progress-value { transition: width .3s ease; }
+  progress::-moz-progress-bar { transition: width .3s ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   summary::before { transition: none; }

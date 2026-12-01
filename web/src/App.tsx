@@ -123,7 +123,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
             {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
           </>
           : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
-          : <ProjectsView api={api} userId={signedIn.userId} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
+          : <ProjectsView api={api} userId={signedIn.userId} isAdmin={signedIn.isAdmin} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
       </div>
     </main>
   </>;

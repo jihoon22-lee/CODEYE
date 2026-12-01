@@ -23,7 +23,8 @@ export const progressText = (st: StageView): string =>
 const visible = (stages: StageView[]) => orderStages(stages.filter(x => x.state !== 'no_tasks'));
 
 // Run detail: ordered stages, each expandable by a real button (keyboard accessible).
-export function StageList({ summary, runStatus, confirmedAt }: { summary: StageSummary | undefined; runStatus: string; confirmedAt?: Date | null }) {
+// showTimes=false leaves the record times to the caller's details.
+export function StageList({ summary, runStatus, confirmedAt, showTimes = true }: { summary: StageSummary | undefined; runStatus: string; confirmedAt?: Date | null; showTimes?: boolean }) {
   const body = (() => {
     if (!summary || summary.detail === 'not_recorded') return <p>{s.unrecordedWithStatus(runStatusText(runStatus))}</p>;
     if (summary.detail !== 'recorded') return <p>{s.unknownDetail(shorten(summary.detail, 40))}</p>;
@@ -32,7 +33,7 @@ export function StageList({ summary, runStatus, confirmedAt }: { summary: StageS
     return <ol className="plain stages">{stages.map(st => <StageItem key={st.key} stage={st} />)}</ol>;
   })();
   // Relative times read faster; the exact time stays in the title and the datetime attribute.
-  const times: ReactNode[] = [
+  const times: ReactNode[] = !showTimes ? [] : [
     summary?.last_event_at ? <>{s.lastEvent} <Time iso={summary.last_event_at} /></> : null,
     summary?.checked_at ? <>{s.checkedAt} <Time iso={summary.checked_at} /></> : null,
     confirmedAt ? s.lastConfirmed(formatClock(confirmedAt)) : null,

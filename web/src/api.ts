@@ -143,6 +143,12 @@ export type RunView = {
   // The run's event sequence when the view was read; the event stream cursor. Absent on servers without streaming.
   event_sequence?: number;
   trigger?: RunTrigger;
+  // Times of the run as the history shows them. Absent on a server that predates them: the screen
+  // then shows no elapsed time instead of a guess.
+  created_at?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  duration_seconds?: number | null;
   snapshot_id: string | null;
   quality_verdict: string | null;
   reportRevision?: number;
@@ -760,6 +766,10 @@ export function parseRun(v: unknown): RunView {
     version: int(o.version, 1),
     ...(o.event_sequence === undefined ? {} : { event_sequence: int(o.event_sequence) }),
     ...(o.trigger == null ? {} : { trigger: parseTrigger(o.trigger) }),
+    ...(o.created_at == null ? {} : { created_at: date(o.created_at) }),
+    ...(o.started_at === undefined ? {} : { started_at: nullableDate(o.started_at) }),
+    ...(o.finished_at === undefined ? {} : { finished_at: nullableDate(o.finished_at) }),
+    ...(o.duration_seconds === undefined ? {} : { duration_seconds: o.duration_seconds === null ? null : int(o.duration_seconds, 0) }),
     snapshot_id: nullableStr(o.snapshot_id),
     quality_verdict: nullableStr(o.quality_verdict),
     ...(o.report == null ? {} : {reportRevision:int(rec(o.report).revision, 1)}),
