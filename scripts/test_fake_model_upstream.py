@@ -251,6 +251,36 @@ class MessagesShapeTest(unittest.TestCase):
         status, error = self.post(port, "/v1/messages", messages)
         self.assertEqual((status, error["type"], error["error"]["type"]), (500, "error", "api_error"))
 
+    def test_messages_stream_carries_the_same_answer(self):
+        # OpenCode's Anthropic provider asks for a stream; the double answers
+        # it with the Messages events of the same reply, so a request from
+        # OpenCode reaches the dump and completes.
+        fake = f.FakeUpstream("normal", None)
+        server = f.make_server(fake)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        messages = {"model": "fixture", "max_tokens": 64,
+                    "messages": [{"role": "user", "content": [{"type": "text", "text": payload(1)["input"][0]["content"]}]}]}
+        status, whole = self.post(port, "/v1/messages", messages)
+        self.assertEqual(status, 200)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("POST", "/v1/messages", json.dumps(dict(messages, stream=True)), {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        self.assertEqual((response.status, response.getheader("Content-Type")), (200, "text/event-stream"))
+        events = [json.loads(line[len("data: "):]) for line in response.read().decode().splitlines()
+                  if line.startswith("data: ")]
+        conn.close()
+        self.assertEqual([e["type"] for e in events][0], "message_start")
+        self.assertEqual([e["type"] for e in events][-1], "message_stop")
+        text = "".join(e["delta"]["text"] for e in events
+                       if e["type"] == "content_block_delta" and e["delta"]["type"] == "text_delta")
+        self.assertEqual(text, whole["content"][1]["text"])
+        stop = next(e for e in events if e["type"] == "message_delta")
+        self.assertEqual(stop["delta"]["stop_reason"], "end_turn")
+        self.assertEqual(stop["usage"]["output_tokens"], whole["usage"]["output_tokens"])
+
 
 if __name__ == "__main__":
     unittest.main()

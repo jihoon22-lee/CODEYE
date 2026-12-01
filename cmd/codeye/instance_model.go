@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,6 +39,11 @@ func modelAgentArgs(cfg *instance.Config, layout instance.Layout) []string {
 	if err != nil || m == nil {
 		return nil
 	}
+	return resolvedModelArgs(m)
+}
+
+// resolvedModelArgs are the agent's model flags of a resolved model.
+func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	args := []string{"--opencode", m.OpenCode, "--model", m.ID}
 	if m.ConfigFile != "" {
 		args = append(args, "--model-config-file", m.ConfigFile)
@@ -49,6 +56,15 @@ func modelAgentArgs(cfg *instance.Config, layout instance.Layout) []string {
 	}
 	if m.Timeout != opencode.DefaultTimeout {
 		args = append(args, "--model-timeout", m.Timeout.String())
+	}
+	if m.Effort != "" {
+		args = append(args, "--model-effort", m.Effort)
+	}
+	if len(m.Roles) > 0 {
+		// One argv element of JSON; the values were validated with the
+		// configuration and carry no credential.
+		roles, _ := json.Marshal(m.Roles)
+		args = append(args, "--model-roles", string(roles))
 	}
 	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
 }
@@ -173,6 +189,17 @@ func (c *instanceModelCaller) pinNative(path, model, home string) {
 	c.nativeRefs = paths
 	c.protected = append(c.protected, paths...)
 	c.caller.NativeConfigDigest = digest
+	// A role model of the same file reads its own private files (headers
+	// from files); they are protected like the model's own.
+	for _, r := range c.caller.Roles {
+		if r.Model == "" {
+			continue
+		}
+		if roleDigest, rolePaths := opencode.PinNativeConfig(path, opencode.RoleModel(model, r.Model), home); roleDigest == digest {
+			c.nativeRefs = append(c.nativeRefs, rolePaths...)
+			c.protected = append(c.protected, rolePaths...)
+		}
+	}
 }
 
 // setupInstanceModel is the model step of `codeye up`: it writes
@@ -197,7 +224,11 @@ func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instan
 		fmt.Fprintf(out, "model: stored the %s API key from %s in %s (mode 0600)\n", setup.Provider, setup.EnvVar, layout.ModelSecret())
 	}
 	m, err := instance.ResolveModel(cfg, layout, instanceModelEnv())
+	var settingsErr *opencode.SettingsError
 	switch {
+	case errors.As(err, &settingsErr):
+		fmt.Fprintf(out, "model: role settings invalid (%s) - agent.model.%s - model review is skipped, static analysis runs\n", opencode.ReasonSettingsInvalid, settingsErr)
+		return nil
 	case err != nil:
 		fmt.Fprintln(out, "model: not configured -", err, "- model review is skipped, static analysis runs")
 		return nil
@@ -209,6 +240,9 @@ func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instan
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))
+	if settings := roleSettingsText(m.ID, m.Effort, m.Roles); settings != "" {
+		fmt.Fprintln(out, "model settings:", settings)
+	}
 	if m.Notice != "" {
 		fmt.Fprintln(out, "model:", m.Notice)
 	}

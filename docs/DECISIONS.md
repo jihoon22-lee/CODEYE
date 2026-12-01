@@ -613,6 +613,26 @@
 4. **흔적은 남기지 않는다.** `review_output_degraded`와 호출의 `output_errors`는 플랫폼이 항목을 고치거나 뺀 형식 오류의 흔적이다. 펜스는 내용을 바꾸지 않고 답은 완전하며 이후 검사를 모두 거치므로 사용자가 알아야 할 한계가 없다. 한계를 남기면 모든 보고서에 소음이 되고, `output_errors`에 새 코드를 두면 분류표와 기록 규칙을 바꾸게 된다. 기록 schema는 그대로다. 펜스가 얼마나 흔한지는 기록에서 알 수 없다. 필요해지면 호출 수준의 표지를 기록 schema 변경으로 더한다.
 5. **한계.** 설명 문장과 함께 JSON을 준 답은 여전히 재시도한다. 검토 지침은 바꾸지 않았다.
 
+**A81 — 역할별 추론 effort·모델·출력 상한·제한시간은 정하지 않으면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-026·027, NFR-010과 TC-355·TC-356에 대해 다음을 확정한다. 소유자는 한 커밋에서 세 가지(지금 동작, 역할별 effort, 역할별 effort와 읽기 전용 탐색)를 재기로 했다. 그래서 새 설정은 모두 기본값에서 지금 요청을 바이트 단위로 바꾸지 않아야 한다.
+
+1. **모양.** `agent.model.effort`(모든 검토 호출)와 `agent.model.roles.<역할>`(`effort`·`model`·`output_tokens`·`timeout_seconds`)를 두고, 직접 시작한 에이전트는 `--model-effort`·`--model-roles JSON`, 워커는 Hello `model_effort`·`model_roles`로 받는다. 역할은 지침 팩의 모델 역할 여덟이다. 연결 확인(`probe`)은 역할 설정을 받지 않고 모든 호출의 effort만 받는다(공급자가 그 값을 받는지 확인하는 몫, 소유자 확정). 모든 호출의 effort나 역할 모델이 바뀌면 연결 확인 기록이 낡은 것으로 보고 다시 확인한다. 둘 다 없으면 이전 기록의 fingerprint 그대로다.
+2. **전송은 모델 `options`다.** `--variant`는 OpenCode 목록에 없는 모델에서 아무것도 하지 않았고 목록의 Claude 모델에서는 thinking 표시도 바꿨다. 옵션 이름은 SDK 패키지별로 가짜 upstream에서 확인한 것만 쓴다(`@ai-sdk/openai`·`@ai-sdk/openai-compatible`은 `reasoningEffort`, `@ai-sdk/anthropic`은 `effort`). 확인하지 않은 패키지와 키 없는 모델에는 보내지 않고 `model_setting_not_applied`를 남긴다. 짐작한 키를 보내면 공급자가 조용히 무시하거나 거부하는데, 어느 쪽인지 기록에서 알 수 없다. 운영자 OpenCode 설정의 모델 `options`는 지금처럼 옮기지 않는다(옮기면 기본값에서도 요청이 바뀐다).
+3. **출력 상한은 호출의 상한이고 답의 크기는 그대로다.** 역할의 `output_tokens`는 모델 출력 한도(추론과 답)로 선언하고, 서술 길이와 후보 수는 계속 `review_output_tokens`가 정한다. effort를 올리며 출력 상한을 올렸을 때 답 요구까지 커지면 늘린 몫을 답이 다시 쓰고, effort 비교에 지침 변화가 섞인다. 선언하지 않으면 지금 상한이다(relay는 출력 토큰 예산, 그 밖에는 OpenCode 목록 값). effort를 정해도 상한과 제한시간을 자동으로 올리지 않는다. 역할 출력 상한은 1,536~32,000만 받는다. OpenCode 1.19.6은 모델과 무관하게 선언값과 32,000 중 작은 값을 보내므로(`OUTPUT_TOKEN_MAX`), 그 위의 값은 설정·예약·추정과 실제로 보낸 값을 어긋나게 할 뿐이다. 소유자가 이 분리(역할 상한은 호출 한도만, 답의 크기는 그대로)를 확정했다.
+4. **역할 모델은 같은 provider다.** 키 파일 하나와 relay 하나는 provider·모델 하나를 낸다. 다른 provider나 relay가 내지 않는 모델은 설정 오류로 모델 전체를 쓰지 않으며, 다른 곳으로 보내지 않는다. 소유자가 같은 provider만 받는 것으로 확정했다. 이 오류는 사유 `model_settings_invalid`와 역할·규칙을 적은 문장으로 `codeye up`·`codeye start`·`codeye model probe`·`GET /admin/opencode`가 보이고, 직접 시작한 에이전트는 시작할 때 사용법 오류로 끝난다(호출마다 `model_not_configured`로 실패하지 않게).
+5. **기록.** 호출 기록과 보고서 호출 목록은 실제로 보낸 effort만 `effort`에 싣는다. 보내지 않았으면 필드가 없어 이전 기록·보고서와 바이트가 같다. 기록 schema 버전과 보고서 생성기 버전은 올리지 않았다(소유자 확정). 이전 decoder와 생성기는 이 필드가 있는 기록을 받지 않았으므로(엄격 decode) 같은 입력이 다른 보고서가 되는 경우가 없다(생성기 버전 규칙, `internal/report/types.go`).
+6. **화면.** 설정 파일에서만 바꾼다. `codeye model probe`·`codeye up`이 보이고 `GET /admin/opencode`가 읽기 전용으로 싣는다. 웹 편집은 이번에 만들지 않았다.
+
+[검토](REVIEW.md#역할별-모델-설정)
+
+**A82 — 평가 relay는 요청마다 제품의 effort를 옮기고, runner의 상한은 capture dry run이 기록한 계획 호출을 쓴다.** (기록 2026-12-01) REQ-027, NFR-010과 TC-357에 대해 A30·A79를 다음과 같이 고친다.
+
+1. **effort.** relay는 두 경로 모두 클라이언트의 `reasoning_effort`를 옮기고 모델의 상위가 받지 않는 값은 예약 전에 400으로 거부한다. 이전에는 OpenAI 경로가 이 값을 버리고 `--effort`로 고정했다. 장부 header의 effort는 effort를 이름 대지 않은 요청의 기본값이 되고, 기본값이 다른 장부는 이전처럼 거부한다(소유자 확정). 거부한 effort 요청은 장부에 `rejected`로 남아 runner가 그 변형을 `effort_refused`로 결과에서 뺀다. runner는 relay 모델이 받지 않는 effort가 설정에 있으면 `run`·`plan`을 시작하지 않는다. 요청마다 `reserve`에 보낸 effort와 출처가 남고 `--report`가 effort별 요청 수를 낸다.
+2. **상한은 그대로 단단하다.** 예약은 effort와 무관하게 그 요청의 출력 상한을 최악 단가로 잡는다. effort가 섞여도 장부 하나의 상한과 예약 규칙은 바뀌지 않는다. relay의 `--max-output-tokens`보다 큰 출력 상한을 보낸 요청은 이전처럼 낮추되, 요청한 값을 `output_cap_requested`로 남겨 잘림을 effort 탓으로 잘못 읽지 않게 한다. runner는 역할 출력 상한이 relay의 값을 넘으면 시작하지 않는다. 요청은 이전처럼 하나씩 보낸다. relay의 `--upstream-deadline`은 모든 역할의 실효 제한시간과 같아야 하고 runner가 시작 전에 검사한다. 더 길면 클라이언트가 버린 답을 relay가 기다리며 비용을 치르고 다음 요청을 막으며, 더 짧으면 클라이언트가 기다리는 느린 호출을 끊고 예약 전액을 차감한다. relay ready 파일이 이 한도들을 싣는다.
+3. **사전 거절의 상한.** slice가 계획된 변형의 상한은 호출 상한 × 가장 비싼 호출 × 여유 계수였고, 99회 상한에서 실제 계획보다 몇 배 커서 현실적인 장부를 거절했다. slot과 그 역할은 manifest와 범위에서 정해지므로 같은 표본의 capture dry run이 기록한 호출 수가 계획이다. 그 변형을 기록한 dry run이 있으면 상한은 (그 호출 수 + triage 호출마다 verify 하나) × (1 + 형식 복구 비율)에 계약 후속 검토와 실행 전체의 단서 후속 조사 각 두 요청을 더한 호출에 역할별 호출당 비용 × 여유 계수를 곱한 값이고, 호출 상한을 넘으면 이전 규칙이다. dry run은 이 실행과 같은 `agent_budget`으로 돌린 것만 받고, 같은 변형이면 다른 이력보다 dry run의 행을 쓴다. dry run 기록이 없으면(실제 batch 이력만, 또는 이력 없음) 이전 규칙 그대로다. 계획이 장부의 남은 금액이나 요청 수를 넘으면 이전처럼 시작하지 않는다. 남은 금액은 이 실행의 가장 큰 요청 하나의 relay 예약도 덮어야 한다(추정은 effort별 출력 가정, 예약은 출력 상한 전체이므로). 실모델 답에 따라 달라지는 호출은 복구 비율과 여유 계수로만 덮으므로 이 상한은 보장이 아니고, 지출의 보장은 장부 상한이다.
+4. **역할별 effort의 추정.** runner의 `--model-effort`·`--model-roles`는 에이전트의 같은 옵션으로 넘어가고 `agent_budget`에 들어가 등록부가 구성으로 구분한다. 추정은 역할마다 그 effort의 출력 가정(`EFFORT_OUTPUT_TOKENS`)과 역할 출력 상한으로 센다. relay가 한 모델만 내므로 역할 모델은 runner가 받지 않는다.
+
+[평가](EVALUATION.md#표본과-예산)
+
 ## 보고서
 
 **A55 — 실행 결과와 코드 검토를 같은 테스트 줄에서 연결한다.** REQ-009/010/011/012/013/014/027, TC-278~280.

@@ -150,6 +150,7 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	w.conn.Transcript = ag.cfg.Transcript
 	w.conn.Start()
 	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, ReviewMaxCalls: ag.cfg.ReviewMaxCalls, ReviewParallel: ag.cfg.ReviewParallel, ReviewRequestBytes: ag.cfg.ReviewRequestBytes, ReviewOutputTokens: ag.cfg.ReviewOutputTokens, ModelName: ag.cfg.ModelName, ModelRelayFile: ag.cfg.ModelRelayFile, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
+	setModelRoles(hello, ag.cfg)
 	hello.ModelConfigFile, hello.ModelSettings = ag.cfg.ModelConfigFile, ag.cfg.ModelSettings
 	hello.AdvertiseWithoutBaseline = ag.cfg.AdvertiseWithoutBaseline
 	hello.Offline, hello.CABundle = ag.cfg.Offline, ag.cfg.CABundle
@@ -519,4 +520,17 @@ func (ag *Agent) journalUncertain(attemptID string) bool {
 		}
 	})
 	return uncertain
+}
+
+// setModelRoles puts the effort and role settings into a worker's hello;
+// without them the hello is unchanged.
+func setModelRoles(hello *workerproto.Hello, cfg Config) {
+	hello.ModelEffort = cfg.ModelEffort
+	if len(cfg.ModelRoles) == 0 {
+		return
+	}
+	hello.ModelRoles = map[string]workerproto.ModelRole{}
+	for role, r := range cfg.ModelRoles {
+		hello.ModelRoles[role] = workerproto.ModelRole{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds}
+	}
 }

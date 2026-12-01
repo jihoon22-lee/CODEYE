@@ -90,6 +90,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       {settings.effective_model && <p className="small">{t.effectiveModel} <code>{settings.effective_model}</code></p>}
       {settings.probe === 'failed' ? <p className="small">{reason ?? t.failureHint}</p>
         : !settings.configured && editable && <p className="small">{reason ?? t.configureHint}</p>}
+      {settings.settings_error && <p className="small"><code>{settings.settings_error}</code></p>}
     </div>
     {!editable && <p className="notice">{t.readOnly}</p>}
     <form className="opencode-form" onSubmit={submit} aria-describedby={`${id}-defaults`}>

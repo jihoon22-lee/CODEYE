@@ -41,13 +41,17 @@ func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSetting
 	view := httpapi.OpenCodeSettings{Editable: true}
 	if m := cfg.Agent.Model; m != nil {
 		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name}
+		view.Effort, view.Roles = m.Effort, m.Roles
 	}
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
 	m, err := instance.ResolveModel(cfg, c.layout, instanceModelEnv())
 	var keyRef *opencode.NativeKeyReference
+	var settingsErr *opencode.SettingsError
 	switch {
 	case view.Executable != "" && !usableExecutable(view.Executable):
 		view.Reason = "opencode_unavailable"
+	case errors.As(err, &settingsErr):
+		view.Reason, view.SettingsError = opencode.ReasonSettingsInvalid, "agent.model."+settingsErr.Error()
 	case errors.Is(err, opencode.ErrNativeEndpoint):
 		view.Reason = "model_endpoint_not_configured"
 	case errors.Is(err, opencode.ErrNativeKeyMissing), errors.Is(err, opencode.ErrCredentialUnavailable), errors.As(err, &keyRef):

@@ -95,6 +95,8 @@ DEFAULTS = {"margin": 1.5, "repair_rate": 0.1, "reserve_usd": "1.00", "request_r
 EFFORT_OUTPUT_TOKENS = {"low": DEFAULTS["output_tokens_upper"], "medium": 1500, "high": 4000, "xhigh": 8000,
                         "max": 12000}
 MODEL_TIMEOUT_RANGE = (1, 1800)  # seconds; codeye agent --model-timeout accepts 1s..30m
+MODEL_DEFAULT_TIMEOUT = 600  # seconds; opencode.DefaultTimeout, the call limit when none is given
+DEFAULT_OUTPUT_TOKENS = 16384  # opencode.DefaultOutputTokens, the output cap when none is given
 
 
 def now():
@@ -394,31 +396,40 @@ def ledger_delta(records):
                          "message_count": r.get("message_count"),
                          "charged_microusd": s.get("charged_microusd") if s else r.get("reserved_microusd"),
                          "status": s.get("status") if s else "pending", "usage": (s or {}).get("usage"),
+                         **({"effort": r["effort"]} if r.get("effort") else {}),
                          **({"echo_matches": r["echo_matches"], "echo_match_count": r.get("echo_match_count")}
                             if r.get("echo_matches") else {})})
     blocked = [{"role": r.get("role_hint"), "matches": r.get("matches", []), "match_count": r.get("match_count")}
                for r in records if r.get("type") == "blocked"]
     refused = [r.get("code") for r in records if r.get("type") == "refused"]
-    return {"requests": requests, "charged_microusd": sum(q["charged_microusd"] or 0 for q in requests),
-            "blocked": blocked, "refused": refused, "halts": [r.get("reason") for r in records if r.get("type") == "halt"]}
+    out = {"requests": requests, "charged_microusd": sum(q["charged_microusd"] or 0 for q in requests),
+           "blocked": blocked, "refused": refused, "halts": [r.get("reason") for r in records if r.get("type") == "halt"]}
+    # Requests the relay refused before any reservation (an effort its model does not take).
+    out["rejected"] = [r.get("code") for r in records if r.get("type") == "rejected"]
+    return out
 
 
 # ---------------------------------------------------------------- planner
 
-def history_profile(dirs):
+def history_profile(dirs, budget=None):
     """Per-role calls per variant and request sizes from saved batch dirs of the review pack (rows.jsonl).
 
     Batches are matched by the pack id of prompts/review. Given directories without a usable row
-    of this pack are an error, never a silent constants fallback."""
+    of this pack are an error, never a silent constants fallback. A dry run (the capture) is the
+    plan of this run only when it ran with the same agent settings (budget, agent_budget): another
+    one is an error. Its rows win over another directory's row of the same variant."""
     if not dirs:
         return None
     pack_id = pack_tree()["id"]
     variants, calls, sizes, usage = 0, Counter(), defaultdict(list), defaultdict(list)
-    per_key = {}
+    per_key, captured = {}, set()
     for d in dirs:
         manifest = json.loads((Path(d) / "manifest.json").read_text())
         if (manifest.get("pack") or {}).get("id") != pack_id:
             continue
+        if manifest.get("dry_run") and (manifest.get("agent_budget") or None) != (budget or None):
+            raise SystemExit(f"--history {d}: the capture ran with agent_budget {manifest.get('agent_budget')}, "
+                             f"this run with {budget}; run the capture with the same agent settings")
         for row in read_rows(Path(d)):
             if row.get("invalid"):
                 continue
@@ -432,14 +443,19 @@ def history_profile(dirs):
                     u = q.get("usage") or {}
                     if not manifest.get("dry_run") and isinstance(u.get("prompt_tokens"), int):
                         usage[q["role"]].append((u["prompt_tokens"], u.get("completion_tokens") or 0))
-            per_key[(row["case"], row["variant"])] = roles
+            key = (row["case"], row["variant"])
+            if manifest.get("dry_run"):
+                captured.add(key)
+                per_key[key] = roles
+            elif key not in captured:
+                per_key[key] = roles
     if not variants:
         raise SystemExit(f"--history: no valid rows of pack {pack_id} in " + ", ".join(map(str, dirs)))
     return {"variants": variants, "calls_per_variant": {r: calls[r] / variants for r in calls},
             "input_bytes_max": {r: max(v) for r, v in sizes.items()},
             "input_bytes_mean": {r: sum(v) / len(v) for r, v in sizes.items()},
             "usage_mean": {r: (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for r, v in usage.items()},
-            "per_key": per_key, "dirs": [str(d) for d in dirs]}
+            "per_key": per_key, "captured": captured, "dirs": [str(d) for d in dirs]}
 
 
 def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAULTS["repair_rate"],
@@ -458,10 +474,17 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     Module slices (docs/REVIEW.md#모듈-단위-검토-분할): a variant whose history made
     more original-role calls than original roles may have planned slices. Slices, their lead
     follow-ups and final contract followup share the per-attempt ceiling. Its upper is max_calls
-    calls at the dearest per-call cost of investigate, verify, contract and leads. A variant without history is
+    calls at the dearest per-call cost of investigate, verify, contract and leads, unless a dry run
+    (the capture of the same selection, given as --history) recorded the variant's calls: then its
+    upper is those calls per role with repair_rate extra calls, a verify after each triage call
+    and two requests each for the contract follow-up and the whole run's lead follow-up (a real
+    answer may plan them where the fake one did not), each at its per-call cost times margin,
+    bounded by the ceiling. The capture must have run with this run's agent settings
+    (history_profile) (docs/EVALUATION.md#표본과-예산). A variant without history is
     estimated as above (the constants are single-file inputs without slices); run the capture
     dry run with the same selection first. With slices_unknown (project-scale cases) a variant
     without history is treated as one that may plan slices: its upper is the per-attempt ceiling.
+    upper_rules counts the variants by the rule that bounded them.
     budget (agent_budget) only lowers the per-call input and output assumed when a cost comes from
     history input sizes or constants; usage recorded in history and the number of calls stay as
     measured, so a smaller request budget (more slices, more calls) is not predicted.
@@ -470,21 +493,33 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     comes from constants or history input sizes assumes EFFORT_OUTPUT_TOKENS[effort] output tokens per
     call (never above the agent's output budget); low keeps the measured numbers. Usage recorded in
     history stays as measured, so history from a lower effort understates a higher-effort run.
+    The agents' --model-effort and --model-roles (in budget as model_effort and model_roles) set
+    each role's effort, effort the default of a role that names none, and a role's output_tokens
+    caps its assumption like --review-output-tokens.
     """
     roles = PACK_ROLES
     base = CONSTANTS
     rates = dict(base["calls_per_variant"])
     basis = "constants:" + base["source"]
     price_in, price_out = prices
-    # The constant is the measured ledger charge per call at the OpenAI rates; other rates
-    # price the same measured tokens.
-    out_assumed = min(EFFORT_OUTPUT_TOKENS[effort], (budget or {}).get("review_output_tokens", float("inf")))
-    if effort != "low":
-        constant = int(base["input_tokens_per_call"] * price_in + out_assumed * price_out)
-    else:
-        constant = (base["ledger_microusd_per_call"] if tuple(prices) == (PRICE_IN, PRICE_OUT) else
-                    int(base["input_tokens_per_call"] * price_in + base["output_tokens_per_call"] * price_out))
-    per_call = {r: constant for r in roles}
+    role_settings = (budget or {}).get("model_roles") or {}
+    default_effort = (budget or {}).get("model_effort") or effort
+
+    def role_effort(r):
+        return (role_settings.get(r) or {}).get("effort") or default_effort
+
+    def out_assumed(r):
+        cap = (role_settings.get(r) or {}).get("output_tokens") or (budget or {}).get("review_output_tokens", float("inf"))
+        return min(EFFORT_OUTPUT_TOKENS[role_effort(r)], cap)
+
+    def constant(r):
+        # The constant is the measured ledger charge per call at the OpenAI rates; other rates
+        # price the same measured tokens.
+        if role_effort(r) != "low":
+            return int(base["input_tokens_per_call"] * price_in + out_assumed(r) * price_out)
+        return (base["ledger_microusd_per_call"] if tuple(prices) == (PRICE_IN, PRICE_OUT) else
+                int(base["input_tokens_per_call"] * price_in + base["output_tokens_per_call"] * price_out))
+    per_call = {r: constant(r) for r in roles}
     if history:
         basis = "history:" + ",".join(history["dirs"])
         rates = {r: history["calls_per_variant"].get(r, 0.0) for r in roles}
@@ -494,12 +529,14 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
                 per_call[r] = int(i * price_in + o * price_out)
             elif r in history["input_bytes_max"]:
                 size = min(history["input_bytes_max"][r], (budget or {}).get("review_request_bytes", float("inf")))
-                per_call[r] = int(size / DEFAULTS["bytes_per_token"] * price_in + out_assumed * price_out)
+                per_call[r] = int(size / DEFAULTS["bytes_per_token"] * price_in + out_assumed(r) * price_out)
     n = len(plan)
     expected_calls = 0.0
     expected_cost = 0.0
     upper_calls = 0.0
     upper_cost = 0.0
+    rules = Counter()
+    captured = (history or {}).get("captured", ())
     for case, variant, _ in plan:
         seen = (history or {}).get("per_key", {}).get((case["id"], variant))
         # expected: the exact variant's history when recorded, else the per-variant average
@@ -509,9 +546,26 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         sliced = (sum(seen.get(r, 0) for r in BASE_REVIEW_ROLES) > len(BASE_REVIEW_ROLES) if seen is not None
                   else slices_unknown)
         if sliced:
-            upper_calls += max_calls
-            upper_cost += max_calls * max(per_call[r] for r in SLICED_ROLES) * margin
+            ceiling_cost = max_calls * max(per_call[r] for r in SLICED_ROLES) * margin
+            # The dry run's calls for this variant with repairs, plus what a real answer may add to
+            # the fake one's: a verify after each triage call, the contract follow-up and the whole
+            # run's lead follow-up (two requests each, as in the per-role bound).
+            triage = seen.get("triage", 0) if seen is not None else 0
+            planned = ((sum(seen.values()) + triage) * (1 + repair_rate) + 4) if seen is not None else 0
+            if (case["id"], variant) in captured and planned < max_calls:
+                rules["captured_plan"] += 1
+                upper_calls += planned
+                upper_cost += sum(n * (1 + repair_rate) * per_call.get(r, max(per_call.values())) * margin
+                                  for r, n in seen.items())
+                upper_cost += triage * (1 + repair_rate) * per_call["verify"] * margin
+                upper_cost += 2 * per_call["contract"] * margin
+                upper_cost += 2 * per_call["leads"] * margin
+            else:
+                rules["captured_plan" if (case["id"], variant) in captured else "ceiling"] += 1
+                upper_calls += max_calls
+                upper_cost += ceiling_cost
             continue
+        rules["per_role"] += 1
         for r in BASE_REVIEW_ROLES:
             count = max(1, seen.get(r, 0)) if seen is not None else 1
             upper_calls += count * (1 + repair_rate)
@@ -531,18 +585,26 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
            "effort": effort,
            "per_call_microusd": per_call, "calls_per_variant": rates,
            "expected": {"calls": round(expected_calls, 1), "ledger_microusd": int(expected_cost)},
-           "upper": {"calls": int(upper_calls + 0.999), "ledger_microusd": int(upper_cost)}}
+           "upper": {"calls": int(upper_calls + 0.999), "ledger_microusd": int(upper_cost)},
+           "upper_rules": dict(rules)}
     if budget:
         out["agent_budget"] = budget
-    if effort != "low":
-        out["effort_note"] = (f"effort {effort}: calls priced from constants or history input sizes assume "
-                              f"{out_assumed} output tokens each (a planning assumption); usage recorded in "
+    if role_settings or (budget or {}).get("model_effort"):
+        out["role_efforts"] = {r: role_effort(r) for r in roles}
+    above = sorted({role_effort(r) for r in roles} - {"low"})
+    if above:
+        assumed = ", ".join(f"{r} {out_assumed(r)}" for r in roles if role_effort(r) != "low")
+        out["effort_note"] = (f"effort {'/'.join(above)}: calls priced from constants or history input sizes assume "
+                              f"these output tokens each (a planning assumption): {assumed}; usage recorded in "
                               "history is used as measured and understates a run above its own effort")
     return out
 
 
-def budget_gate(est, report, reserve_microusd, request_reserve):
-    """Refusal reasons (empty when the batch may start)."""
+def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
+    """Refusal reasons (empty when the batch may start). largest: the largest single-request
+    reservation of the run (largest_reservation). The relay reserves it before a call however
+    little the call then costs, so even a plan within the estimate is refused at its first large
+    call when the remaining budget cannot hold that reservation."""
     reasons = []
     if report.get("halted"):
         reasons.append("relay_halted")
@@ -550,6 +612,10 @@ def budget_gate(est, report, reserve_microusd, request_reserve):
     if est["upper"]["ledger_microusd"] > remaining:
         reasons.append(f"upper estimate {est['upper']['ledger_microusd']} microUSD exceeds remaining "
                        f"{report['remaining_microusd']} minus reserve {reserve_microusd}")
+    elif largest > remaining:
+        reasons.append(f"remaining {report['remaining_microusd']} minus reserve {reserve_microusd} microUSD does not "
+                       f"cover the largest single-request reservation {largest} microUSD the relay makes for these "
+                       "output caps and request budget (2 x worst-case input and output plus a fixed amount)")
     left = report["max_requests"] - report["requests"] - request_reserve
     if est["upper"]["calls"] > left:
         reasons.append(f"upper estimate {est['upper']['calls']} requests exceeds the ledger's remaining "
@@ -618,6 +684,8 @@ def review_invalid(current, delta, outcome):
         return "blocked_answer_leak"
     if set(delta["refused"]) & set(BUDGET_REFUSALS):
         return "budget_refused"
+    if "invalid_reasoning_effort" in delta.get("rejected", ()):
+        return "effort_refused"  # the relay refused the configured effort: the review never ran
     if delta.get("echo_unverified"):
         return "answer_echo_unverified"
     if outcome == "secret_screen_failed":
@@ -769,12 +837,17 @@ def help_flags(binary):
 # internal/worker/opencode/client.go; test_quality_eval fails when those constants change.
 REQUEST_BYTES_RANGE = (40000, 1 << 20)
 OUTPUT_TOKENS_RANGE = (1536, 65536)
+# A role's output cap (opencode.MaxRoleOutputTokens): OpenCode sends at most 32000 output tokens.
+ROLE_OUTPUT_TOKENS_RANGE = (1536, 32000)
+DEFAULT_REQUEST_BYTES = 262144  # opencode.DefaultRequestBytes
 
 
 def agent_budget(args):
-    """The operator request budget given on the command line as {"review_request_bytes": N,
-    "review_output_tokens": N} (only the given ones), or None when neither was given (the product
-    default applies and nothing is passed or recorded)."""
+    """The operator request budget and model settings given on the command line as
+    {"review_request_bytes": N, "review_output_tokens": N, "model_effort": LEVEL, "model_roles":
+    {ROLE: {...}}} (only the given ones), or None when none was given (the product default applies
+    and nothing is passed or recorded). The model settings are the agents' --model-effort and
+    --model-roles (docs/REVIEW.md#역할별-모델-설정)."""
     out = {}
     for name, (low, high) in (("review_request_bytes", REQUEST_BYTES_RANGE),
                               ("review_output_tokens", OUTPUT_TOKENS_RANGE)):
@@ -784,7 +857,40 @@ def agent_budget(args):
         if not low <= value <= high:
             raise SystemExit(f"--{name.replace('_', '-')} must be {low}..{high}, got {value}")
         out[name] = value
+    effort = getattr(args, "model_effort", None)
+    if effort is not None:
+        if effort not in EFFORT_OUTPUT_TOKENS:
+            raise SystemExit(f"--model-effort must be one of {', '.join(EFFORT_OUTPUT_TOKENS)}, got {effort!r}")
+        out["model_effort"] = effort
+    roles = getattr(args, "model_roles", None)
+    if roles is not None:
+        out["model_roles"] = role_settings(roles)
     return out or None
+
+
+def role_settings(text):
+    """--model-roles: a JSON object of review roles to {effort, output_tokens, timeout_seconds}. A
+    role model is refused: the relay serves one model."""
+    try:
+        roles = json.loads(text)
+    except ValueError:
+        raise SystemExit("--model-roles must be a JSON object") from None
+    if not isinstance(roles, dict):
+        raise SystemExit("--model-roles must be a JSON object of review roles")
+    low, high = ROLE_OUTPUT_TOKENS_RANGE
+    for role, setting in roles.items():
+        if role not in PACK_ROLES or not isinstance(setting, dict):
+            raise SystemExit(f"--model-roles: unknown review role {role!r} (roles: {', '.join(PACK_ROLES)})")
+        for key, value in setting.items():
+            ok = {"effort": lambda v: v in EFFORT_OUTPUT_TOKENS,
+                  "output_tokens": lambda v: isinstance(v, int) and low <= v <= high,
+                  "timeout_seconds": lambda v: isinstance(v, int) and MODEL_TIMEOUT_RANGE[0] <= v <= MODEL_TIMEOUT_RANGE[1]}
+            if key not in ok:
+                raise SystemExit(f"--model-roles: {role}.{key} is not a setting the relay batch takes "
+                                 "(effort, output_tokens, timeout_seconds; the relay serves one model)")
+            if not ok[key](value):
+                raise SystemExit(f"--model-roles: {role}.{key} is out of range: {value!r}")
+    return roles
 
 
 def model_timeout(args):
@@ -798,6 +904,75 @@ def model_timeout(args):
     return value
 
 
+def configured_efforts(budget):
+    """Every effort the run's model settings name (model-wide and per role)."""
+    budget = budget or {}
+    efforts = {budget["model_effort"]} if budget.get("model_effort") else set()
+    efforts |= {s["effort"] for s in (budget.get("model_roles") or {}).values() if s.get("effort")}
+    return efforts
+
+
+def check_relay_efforts(budget, model):
+    """Stop when a configured effort is one the relay model's upstream refuses: the relay answers
+    every such call with invalid_reasoning_effort before any reservation, and the arm would read as
+    reviews not performed. model: the relay model (PROVIDER/MODEL or bare), None when unknown."""
+    if not model:
+        return
+    import model_budget_relay as gateway
+    name = model.split("/", 1)[1] if "/" in model else model
+    refused = sorted(configured_efforts(budget) - set(gateway.efforts_of(name)))
+    if refused:
+        raise SystemExit(f"effort {', '.join(refused)} is not one the relay model {name} takes "
+                         f"({', '.join(gateway.efforts_of(name))}); every call would be refused")
+
+
+def role_limits(budget, timeout_s):
+    """{role: (output cap, timeout seconds)} each review role's calls run with: the role's setting,
+    else the model-wide one, else the product default."""
+    budget = budget or {}
+    roles = budget.get("model_roles") or {}
+    cap = budget.get("review_output_tokens") or DEFAULT_OUTPUT_TOKENS
+    timeout = timeout_s or MODEL_DEFAULT_TIMEOUT
+    return {r: ((roles.get(r) or {}).get("output_tokens") or cap, (roles.get(r) or {}).get("timeout_seconds") or timeout)
+            for r in PACK_ROLES}
+
+
+def check_relay_settings(budget, relay, timeout_s):
+    """Stop a review batch whose settings the relay (its ready file) cannot serve as configured:
+    an effort its model refuses; an output cap above its --max-output-tokens (it would clamp, so the
+    configured, sent and priced caps would differ); a role timeout other than its
+    --upstream-deadline. The deadline must equal every role's timeout: a longer one keeps the
+    relay waiting on, and paying for, an answer the client has abandoned, while the serial relay
+    holds the next call back; a shorter one cuts a slow call the client still waits for and
+    charges its whole reservation (docs/REVIEW.md#역할별-모델-설정)."""
+    check_relay_efforts(budget, relay.get("model"))
+    if not all(isinstance(relay.get(k), (int, float)) for k in ("max_output_tokens", "upstream_deadline_s")):
+        raise SystemExit("the relay file does not name its --max-output-tokens and --upstream-deadline: "
+                         "restart the relay with this checkout's scripts/model_budget_relay.py")
+    problems = []
+    for role, (cap, timeout) in sorted(role_limits(budget, timeout_s).items()):
+        if cap > relay["max_output_tokens"]:
+            problems.append(f"{role} output cap {cap} exceeds the relay's --max-output-tokens {relay['max_output_tokens']}")
+        if timeout != relay["upstream_deadline_s"]:
+            problems.append(f"{role} timeout {timeout}s differs from the relay's --upstream-deadline "
+                            f"{relay['upstream_deadline_s']:g}s")
+    if problems:
+        raise SystemExit("the relay cannot serve these settings as configured: " + "; ".join(problems))
+
+
+def largest_reservation(budget, relay, prices):
+    """The largest reservation one request of this run makes at the relay (model_budget_relay
+    reservation_for): the request budget's input with OpenCode's messages, at most the relay's
+    input limit, and the largest output cap of a role, at most the relay's."""
+    import model_budget_relay as gateway
+    request_bytes = (budget or {}).get("review_request_bytes") or DEFAULT_REQUEST_BYTES
+    input_bytes = min(relay.get("max_input_bytes") or gateway.DEFAULT_MAX_INPUT_BYTES,
+                      request_bytes + gateway.OPENCODE_MESSAGE_BYTES)
+    cap = min(max(c for c, _ in role_limits(budget, None).values()),
+              relay.get("max_output_tokens") or gateway.DEFAULT_MAX_OUTPUT_TOKENS)
+    return gateway.reservation_for(input_bytes, gateway.MAX_MESSAGES, cap, tuple(prices))[1]
+
+
 def review_agent_args(args, root_id, budget, timeout_s):
     """The codeye agent options of a review batch: the model, its relay, the call ceiling, the
     optional model call time limit (seconds, passed as a duration) and the operator budget."""
@@ -806,7 +981,7 @@ def review_agent_args(args, root_id, budget, timeout_s):
     if timeout_s is not None:
         out += ["--model-timeout", f"{timeout_s}s"]
     for name, value in (budget or {}).items():
-        out += ["--" + name.replace("_", "-"), str(value)]
+        out += ["--" + name.replace("_", "-"), canonical(value) if isinstance(value, dict) else str(value)]
     return out
 
 
@@ -939,6 +1114,9 @@ def run_batch(args):
         relay = {"model": relay_info.get("model"), "pid": relay_info.get("pid")}
         if "codeye-gateway/" + str(relay["model"]) != args.model:
             raise SystemExit("--model does not match the relay file's model")
+        check_relay_settings(budget, relay_info, timeout_s)
+        relay.update({k: relay_info[k] for k in ("max_output_tokens", "max_input_bytes", "upstream_deadline_s")
+                      if k in relay_info})
         report_before = ledger_report(args.ledger)
         upstream = report_before.get("upstream", "openai")
         prices = ledger_prices(report_before)
@@ -959,10 +1137,11 @@ def run_batch(args):
             raise SystemExit("answer blocking is not active: the relay process must have loaded this "
                              "--forbidden-phrases file for the current corpus digest")
         forbidden["allow_model_echo"] = bool(active[-1].get("allow_model_echo"))
-        history = history_profile([Path(h) for h in args.history or []])
+        history = history_profile([Path(h) for h in args.history or []], budget=budget)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
                        slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort)
-        refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve)
+        refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve,
+                              largest=largest_reservation(budget, relay_info, prices))
         write_json(batch / "plan.json", {"estimate": est, "refusal": refusal, "selection": selection})
         if refusal:
             write_json(batch / "manifest.json", {"schema": MANIFEST_SCHEMA, "version": 1, "batch": name,
@@ -1093,13 +1272,19 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
     stopped = None
     ledger = args.ledger if review else None
     reserve = parse_usd(args.reserve_usd) if review else 0
-    est_one = None
+    est_next = None
     if review:
+        # Each variant is gated on its own upper: a variant bounded by its captured plan may
+        # need far fewer (or more) calls than the first one in the queue.
         report_now = ledger_report(ledger)
-        est_one = estimate(plan[:1], history=history_profile([Path(h) for h in args.history or []]),
-                           margin=args.margin, max_calls=args.review_max_calls,
-                           slices_unknown=corpus.project, budget=agent_budget(args),
-                           prices=ledger_prices(report_now), effort=ledger_effort(report_now))["upper"]
+        prices, effort, budget_now = ledger_prices(report_now), ledger_effort(report_now), agent_budget(args)
+        profile = history_profile([Path(h) for h in args.history or []], budget=budget_now)
+        largest = largest_reservation(budget_now, json.loads(Path(args.relay_file).read_text()), prices)
+
+        def est_next(item):
+            return estimate([item], history=profile, margin=args.margin, max_calls=args.review_max_calls,
+                            slices_unknown=corpus.project, budget=budget_now,
+                            prices=prices, effort=effort)["upper"]
     deadline = time.monotonic() + args.timeout
     while queue or inflight:
         if not cluster.alive():
@@ -1113,8 +1298,9 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                 if report.get("halted"):
                     stopped = "relay_halted"
                     break
-                if (report["remaining_microusd"] - reserve < est_one["ledger_microusd"]
-                        or report["max_requests"] - report["requests"] - args.request_reserve < est_one["calls"]):
+                upper = est_next(queue[0])
+                if (report["remaining_microusd"] - reserve < max(upper["ledger_microusd"], largest)
+                        or report["max_requests"] - report["requests"] - args.request_reserve < upper["calls"]):
                     stopped = "budget_reserve_reached"
                     break
             case, variant, repeat = queue.pop(0)
@@ -1300,6 +1486,11 @@ def main(argv=None):
     p.add_argument("--review-output-tokens", type=int, help="operator output budget per call, 1536..65536 "
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
+    p.add_argument("--model-effort", help="reasoning effort of every review call (codeye agent --model-effort: "
+                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the relay applies its own "
+                   "default. Recorded in agent_budget; the estimate prices each role at its effort")
+    p.add_argument("--model-roles", metavar="JSON", help="per-role settings (codeye agent --model-roles), a "
+                   "JSON object of review roles to {effort, output_tokens, timeout_seconds}; recorded in agent_budget")
     p.add_argument("--request-reserve", type=int, default=DEFAULTS["request_reserve"])
     r = sub.add_parser("run", help="run one batch through a real controller and agents")
     add_selection(r)
@@ -1342,6 +1533,11 @@ def main(argv=None):
     r.add_argument("--review-output-tokens", type=int, help="operator output budget per call, 1536..65536 "
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
+    r.add_argument("--model-effort", help="reasoning effort of every review call (codeye agent --model-effort: "
+                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the relay applies its own "
+                   "default. Recorded in agent_budget; the estimate prices each role at its effort")
+    r.add_argument("--model-roles", metavar="JSON", help="per-role settings (codeye agent --model-roles), a "
+                   "JSON object of review roles to {effort, output_tokens, timeout_seconds}; recorded in agent_budget")
     r.add_argument("--model-timeout", type=int, metavar="SECONDS", help="one model call's time limit, 1..1800 "
                    "(codeye agent --model-timeout, passed as SECONDS s); omitted: product default (600 s), "
                    "nothing passed. Keep it at least as long as the relay's --upstream-deadline. Review only")
@@ -1392,8 +1588,10 @@ def main(argv=None):
                                    sample=args.sample, seed=args.seed)
         plan = variant_plan(corpus, chosen, set(args.variants.split(",")) if args.variants else None, args.repeat,
                             set(args.repeat_cases.split(",")) if args.repeat_cases else None)
-        history = history_profile([Path(h) for h in args.history or []])
+        budget = agent_budget(args)
+        history = history_profile([Path(h) for h in args.history or []], budget=budget)
         report = ledger_report(args.ledger) if args.ledger else None
+        check_relay_efforts(budget, args.model or (report or {}).get("model"))
         prices = model_prices(args.model) if args.model else (PRICE_IN, PRICE_OUT)
         effort = args.effort or "low"
         if report is not None:
@@ -1404,14 +1602,16 @@ def main(argv=None):
                 raise SystemExit(f"--effort {args.effort} differs from the --ledger's effort {ledger_effort(report)}")
             effort = ledger_effort(report)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=agent_budget(args), prices=prices, effort=effort)
+                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort)
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
                "usd": {"expected": est["expected"]["ledger_microusd"] / 1e6, "upper": est["upper"]["ledger_microusd"] / 1e6}}
         if report is not None:
             out["ledger"] = {k: report.get(k) for k in ("upstream", "model", "effort", "remaining_microusd", "requests",
                                                          "max_requests", "halted")}
-            out["refusal"] = budget_gate(est, report, parse_usd(args.reserve_usd), args.request_reserve)
+            # plan sees no relay file: its reservation uses the relay's default limits.
+            out["refusal"] = budget_gate(est, report, parse_usd(args.reserve_usd), args.request_reserve,
+                                         largest=largest_reservation(budget, {}, prices))
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 1 if out.get("refusal") else 0
     if args.command == "run":

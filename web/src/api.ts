@@ -179,6 +179,8 @@ export type RuntimePathSettings = { editable: boolean; auto_detect: boolean; pat
 export type OpenCodeSettingsInput = { executable: string; config_file: string; credential_file: string; model: string };
 export type OpenCodeSettings = OpenCodeSettingsInput & {
   editable: boolean; configured: boolean; effective_model: string | null; probe: string | null; reason: string | null;
+  /** The role setting and the rule it breaks when reason is model_settings_invalid. */
+  settings_error?: string;
 };
 export type AddSourceRootBody = { path: string; label?: string; everyone?: boolean };
 
@@ -577,7 +579,8 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
   const field = (name: keyof OpenCodeSettingsInput) => o[name] === '' ? '' : str(o[name]);
   return { executable: field('executable'), config_file: field('config_file'), credential_file: field('credential_file'), model: field('model'),
     editable: bool(o.editable), configured: bool(o.configured), effective_model: nullableStr(o.effective_model),
-    probe: nullableStr(o.probe), reason: nullableStr(o.reason) };
+    probe: nullableStr(o.probe), reason: nullableStr(o.reason),
+    ...(typeof o.settings_error === 'string' && o.settings_error ? { settings_error: o.settings_error } : {}) };
 }
 const ADDRESS_KINDS: readonly ServiceAddressKind[] = ['configured', 'this_machine', 'name', 'lan', 'vpn'];
 function parseServiceAddress(v: unknown): ServiceAddress {

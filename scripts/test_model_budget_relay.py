@@ -1225,11 +1225,19 @@ class MessagesPayloadTests(unittest.TestCase):
             with self.assertRaises(g.RequestRejected, msg=bad) as raised:
                 g.build_upstream_request(claude_request(reasoning_effort=bad), CLAUDE, 4096)
             self.assertEqual(raised.exception.code, "invalid_reasoning_effort")
-        # The OpenAI payload is unchanged: effort pinned low, the client's field dropped.
-        openai = g.build_upstream_request(chat_request(reasoning_effort="high"), MODEL, 4096)
-        self.assertEqual(openai["payload"]["reasoning"], {"effort": "low"})
-        self.assertIn("reasoning_effort", openai["dropped_keys"])
-        self.assertEqual((openai["effort"], openai["effort_source"]), ("low", "default"))
+        # The OpenAI upstream takes the client's effort too (the product's
+        # per-role setting), checked against the efforts it accepts.
+        for effort in g.OPENAI_EFFORTS:
+            openai = g.build_upstream_request(chat_request(reasoning_effort=effort), MODEL, 4096)
+            self.assertEqual(openai["payload"]["reasoning"], {"effort": effort})
+            self.assertNotIn("reasoning_effort", openai["dropped_keys"])
+            self.assertEqual((openai["effort"], openai["effort_source"]), (effort, "client"))
+        for bad in ("xhigh", "max", "minimal", "HIGH", 3):
+            with self.assertRaises(g.RequestRejected) as raised:
+                g.build_upstream_request(chat_request(reasoning_effort=bad), MODEL, 4096)
+            self.assertEqual(raised.exception.code, "invalid_reasoning_effort")
+        plain = g.build_upstream_request(chat_request(reasoning_effort=None), MODEL, 4096)
+        self.assertEqual((plain["effort"], plain["effort_source"]), ("low", "default"))
 
     def test_shapes_the_api_rejects_are_refused_before_reserving(self):
         cases = {
@@ -1618,12 +1626,28 @@ class EffortAndDeadlineTests(unittest.TestCase):
             self.assertEqual(json.dumps(plain["payload"]), json.dumps(named["payload"]))
         self.assertEqual((g.DEFAULT_EFFORT, g.DEFAULT_MAX_OUTPUT_TOKENS, g.UPSTREAM_DEADLINE_S), ("low", 16384, 600.0))
 
-    def test_effort_reaches_the_payload_and_a_claude_client_still_wins(self):
+    def test_a_refused_effort_is_recorded_for_the_runner(self):
+        # Refused before any reservation, but written to the ledger so the
+        # evaluation runner can exclude the variant instead of scoring a
+        # review that never ran.
+        gateway, ledger = self.served(MODEL)
+        status, _, body = self.post(gateway, chat_request(reasoning_effort="xhigh"))
+        self.assertEqual((status, json.loads(body)["error"]["code"]), (400, "invalid_reasoning_effort"))
+        records = [json.loads(line) for line in Path(ledger.path).read_text().splitlines()]
+        rejected = [r for r in records if r["type"] == "rejected"]
+        self.assertEqual([(r["code"], r["effort"]) for r in rejected], [("invalid_reasoning_effort", "xhigh")])
+        self.assertEqual((self.reserves(ledger), self.fake.calls), ([], []))
+        self.assertEqual(ledger.report()["charged_microusd_total"], 0)
+
+    def test_effort_reaches_the_payload_and_a_client_effort_wins(self):
         for effort in g.OPENAI_EFFORTS:
-            prepared = g.build_upstream_request(chat_request(reasoning_effort="low"), MODEL, 4096,
-                                                g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
-            self.assertEqual(prepared["payload"]["reasoning"], {"effort": effort})  # a client's value is dropped
+            prepared = g.build_upstream_request(chat_request(), MODEL, 4096, g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
+            self.assertEqual(prepared["payload"]["reasoning"], {"effort": effort})
             self.assertEqual((prepared["effort"], prepared["effort_source"]), (effort, "default"))
+            named = g.build_upstream_request(chat_request(reasoning_effort="medium"), MODEL, 4096,
+                                             g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
+            self.assertEqual(named["payload"]["reasoning"], {"effort": "medium"})
+            self.assertEqual(named["effort_source"], "client")
         for effort in g.ANTHROPIC_EFFORTS:
             prepared = g.build_upstream_request(claude_request(), CLAUDE, 4096, g.DEFAULT_MAX_OUTPUT_TOKENS, effort)
             self.assertEqual(prepared["payload"]["output_config"], {"effort": effort})
@@ -1649,6 +1673,63 @@ class EffortAndDeadlineTests(unittest.TestCase):
                 self.fake.close()
                 self.fake = None
                 os.unlink(ledger.path)
+
+    def test_requests_of_several_efforts_share_one_ledger_under_its_cap(self):
+        # The product sends an effort per role; the relay forwards each, the
+        # reserve records it, and the reservation is the request's output cap
+        # at the worst-case rate whatever the effort, so the ledger's hard cap
+        # holds for every mix of efforts.
+        for model, efforts in ((MODEL, ("high", "medium")), (CLAUDE, ("max", "xhigh"))):
+            with self.subTest(model=model):
+                gateway, ledger = self.served(model)
+                request = chat_request if model == MODEL else claude_request
+                for effort in (None, *efforts):
+                    body = request(model=model) if effort is None else request(model=model, reasoning_effort=effort)
+                    status, _, answer = self.post(gateway, body)
+                    self.assertEqual(status, 200, answer)
+                reserves = self.reserves(ledger)
+                self.assertEqual([(r["effort"], r["effort_source"]) for r in reserves],
+                                 [("low", "default"), (efforts[0], "client"), (efforts[1], "client")])
+                self.assertEqual(len({r["reserved_microusd"] for r in reserves}), 1)
+                sent = [c["payload"].get("reasoning") or c["payload"]["output_config"] for c in self.fake.calls]
+                self.assertEqual(sent, [{"effort": "low"}, {"effort": efforts[0]}, {"effort": efforts[1]}])
+                report = ledger.report()
+                self.assertEqual(report["effort"], "low")
+                self.assertEqual(report["requests_by_effort"], {"low": 1, efforts[0]: 1, efforts[1]: 1})
+                self.fake.close()
+                self.fake = None
+                os.unlink(ledger.path)
+        # Once what is left under the cap is less than one reservation, the
+        # next request is refused, whatever effort it names, before anything
+        # is forwarded.
+        one = g.build_upstream_request(chat_request(), MODEL, g.DEFAULT_MAX_INPUT_BYTES)["reserved_microusd"]
+        self.fake = FakeOpenAI()
+        ledger = g.Ledger(self.path("cap.jsonl"), cap_microusd=5 * one, upstream_kind=g.OPENAI, model=MODEL)
+        self.addCleanup(ledger.close)
+        gateway = g.Gateway(model=MODEL, ledger=ledger, token="tok-123", log=lambda event: None,
+                            upstream=g.OpenAIUpstream(CANARY_KEY, _connection_factory=self.fake.factory))
+        server = g.start_server(gateway)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.assertEqual(self.post(gateway, chat_request(reasoning_effort="low"))[0], 200)
+        charged = ledger.report()["charged_microusd_total"]
+        g.Ledger(self.path("cap.jsonl"), cap_microusd=charged + one - 1, upstream_kind=g.OPENAI, model=MODEL).close()
+        status, _, body = self.post(gateway, chat_request(reasoning_effort="high"))
+        self.assertEqual(status, 402, body)
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertLessEqual(ledger.report()["charged_microusd_total"], ledger.report()["cap_microusd"])
+
+    def test_a_lowered_output_cap_is_recorded(self):
+        # The relay's --max-output-tokens bounds a client that asks for more
+        # (a role's output cap); the reserve records what the client asked.
+        gateway, ledger = self.served(MODEL)
+        self.assertEqual(self.post(gateway, chat_request(max_tokens=32000))[0], 200)
+        self.assertEqual(self.post(gateway, chat_request(max_tokens=8000))[0], 200)
+        clamped, kept = self.reserves(ledger)
+        self.assertEqual((clamped["output_cap"], clamped["output_cap_requested"]), (g.DEFAULT_MAX_OUTPUT_TOKENS, 32000))
+        self.assertEqual(kept["output_cap"], 8000)
+        self.assertNotIn("output_cap_requested", kept)
 
     def test_a_ledger_never_mixes_efforts(self):
         g.Ledger(self.path("high"), cap_microusd=100, upstream_kind=g.OPENAI, model=MODEL, effort="high").close()
@@ -1743,6 +1824,9 @@ class EffortAndDeadlineTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.05)
         info = json.loads(Path(ready).read_text())
+        # The runner checks its settings against the relay's limits.
+        self.assertEqual((info["max_output_tokens"], info["max_input_bytes"], info["upstream_deadline_s"]),
+                         (32768, g.DEFAULT_MAX_INPUT_BYTES, 1200.0))
         port = int(info["base_url"].rsplit(":", 1)[1].split("/")[0])
         status, _, body = http_call(port, "POST", "/v1/chat/completions", chat_request(),
                                     {"Authorization": "Bearer " + info["token"]})

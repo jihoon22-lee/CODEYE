@@ -654,7 +654,11 @@ func differences(cur, base Side) []Difference {
 	for i, s := range []Side{base, cur} {
 		for _, call := range s.Report.Coverage.ReviewCalls {
 			v := roles[call.Role]
-			v[i] = ptr(call.Model + " / " + call.PackDigest)
+			label := call.Model + " / " + call.PackDigest
+			if call.Effort != "" {
+				label += " / effort " + call.Effort // a run without effort keeps its earlier label
+			}
+			v[i] = ptr(label)
 			roles[call.Role] = v
 		}
 	}

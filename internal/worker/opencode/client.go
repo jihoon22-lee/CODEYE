@@ -118,6 +118,12 @@ type Config struct {
 	// DefaultOutputTokens and MaxRequestBytes.
 	OutputTokens int
 	RequestBytes int
+	// Effort is the reasoning effort of every review call and Roles the
+	// per-role model, effort, output cap and time limit
+	// (docs/REVIEW.md#역할별-모델-설정). Both empty: every call is the
+	// request it was before these settings existed.
+	Effort string
+	Roles  map[string]RoleSetting
 }
 
 // ReasonEndpointNotConfigured: offline mode and the model would be reached
@@ -139,14 +145,19 @@ type Usage struct {
 }
 
 type Reply struct {
-	Output        json.RawMessage
-	Usage         *Usage
-	Model         string
-	Version       string
-	RequestDigest string
-	Cleanup       executor.Cleanup
-	Reason        string
-	proofMismatch bool
+	Output json.RawMessage
+	Usage  *Usage
+	// Model is the model the call used and Effort the reasoning effort it
+	// sent ("" when none was sent). SettingNotApplied: an effort or output
+	// cap was set and the provider kind cannot carry it (LimSettingNotApplied).
+	Model             string
+	Effort            string
+	SettingNotApplied bool
+	Version           string
+	RequestDigest     string
+	Cleanup           executor.Cleanup
+	Reason            string
+	proofMismatch     bool
 }
 
 // WorkspaceProofMismatch reports a completed model reply that failed the
@@ -274,9 +285,11 @@ func ReviewRole(role string) bool {
 // Review bounds a request including process cleanup. The raw event stream and
 // private reasoning stay out of Reply, journals, logs and report artifacts.
 func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request) (reply Reply) {
+	settingsErr := cfg.ValidSettings()
+	cfg, effort, outputCap := cfg.forRole(q.Role)
 	reply.Model = cfg.Model
 	reply.Cleanup = executor.CleanupNotStarted
-	if !cfg.valid() || runner == nil {
+	if !cfg.valid() || runner == nil || settingsErr != nil {
 		reply.Reason = "model_not_configured"
 		return
 	}
@@ -330,6 +343,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Reason = why
 		return
 	}
+	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap)
 	if provider != nil {
 		spec.OpenCodeProvider = provider
 		spec.Redact = []string{provider.APIKey}

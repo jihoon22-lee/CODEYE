@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
@@ -33,12 +35,16 @@ type modelProbeResult struct {
 	Stage         string           `json:"stage,omitempty"`
 	Reason        string           `json:"reason,omitempty"`
 	Cleanup       executor.Cleanup `json:"cleanup"`
+	// Effort and Roles are the configured effort and role settings the
+	// review calls use (the probe itself sends the model-wide effort).
+	Effort string                          `json:"effort,omitempty"`
+	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
 }
 
 // probeModel makes one live request with a synthetic input (2 + 3) and
 // checks the answer. It is the same call a review task makes.
 func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
-	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model}
+	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Roles: cfg.Roles}
 	dir, err := os.MkdirTemp("", "codeye-model-probe-")
 	if err != nil {
 		r.Stage, r.Reason, r.Cleanup = probeStageConfig, "workspace_unreachable", executor.CleanupNotStarted
@@ -118,6 +124,9 @@ func (r modelProbeResult) text() string {
 		version += " (not a tested release: " + opencode.TestedVersionList() + "; results are marked opencode_version_untested)"
 	}
 	fmt.Fprintf(&b, "model probe: provider %s, model %s, OpenCode %s\n", r.Provider, r.Model, version)
+	if settings := roleSettingsText(r.Model, r.Effort, r.Roles); settings != "" {
+		fmt.Fprintf(&b, "model settings: %s\n", settings)
+	}
 	if r.Verified {
 		b.WriteString("model probe: OK - the model answered the test request correctly\n")
 		return b.String()
@@ -167,6 +176,11 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 			return 2
 		}
 		m, err := instance.ResolveModel(pcfg, layout, instanceModelEnv())
+		var settingsErr *opencode.SettingsError
+		if errors.As(err, &settingsErr) {
+			fmt.Fprintf(stderr, "model role settings invalid (%s): agent.model.%s\n", opencode.ReasonSettingsInvalid, settingsErr)
+			return 1
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, "model not configured:", err)
 			return 1
@@ -199,6 +213,40 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		return 1
 	}
 	return 0
+}
+
+// roleSettingsText is the effort and role settings in one line, "" without
+// any (docs/REVIEW.md#역할별-모델-설정).
+func roleSettingsText(model, effort string, roles map[string]opencode.RoleSetting) string {
+	var parts []string
+	if effort != "" {
+		parts = append(parts, "effort "+effort)
+	}
+	names := make([]string, 0, len(roles))
+	for role := range roles {
+		names = append(names, role)
+	}
+	sort.Strings(names)
+	for _, role := range names {
+		r := roles[role]
+		var fields []string
+		if r.Model != "" {
+			fields = append(fields, "model "+opencode.RoleModel(model, r.Model))
+		}
+		if r.Effort != "" {
+			fields = append(fields, "effort "+r.Effort)
+		}
+		if r.OutputTokens > 0 {
+			fields = append(fields, fmt.Sprintf("output %d tokens", r.OutputTokens))
+		}
+		if r.TimeoutSeconds > 0 {
+			fields = append(fields, fmt.Sprintf("timeout %ds", r.TimeoutSeconds))
+		}
+		if len(fields) > 0 {
+			parts = append(parts, role+": "+strings.Join(fields, ", "))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func configArgs(path string) []string {

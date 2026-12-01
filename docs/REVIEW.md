@@ -286,6 +286,7 @@
 - 예산이 모자라면 목록 뒤쪽이 먼저 빠진다. 첫 순회에서 생태계 이름 순으로 뒤인 언어의 발췌가 여기에 해당한다. 여섯 생태계가 모두 범위에 있으면 언어 지침이 커져 코드 발췌가 줄고, 최대 길이 후보가 많은 verify는 일부 후보를 보내지 못할 수 있다. 합성 최악 입력(모든 서술 필드를 최대 길이로 쓴 후보)에서 최소 예산의 verify는 후보 6개 중 4개를 보내고, 기본과 최대 예산은 모두 보낸다(`TestReviewRequestSizeWorstCase`). 보내지 못한 후보는 `unreviewed`(`verification_budget_exceeded`)다.
 - 서술 필드 한도와 조사 후보 상한은 출력 토큰에서만 정한다. 후보 수는 그 상한 안에서 보낸 코드에 따라 는다. 작은 요청 바이트에 큰 출력 토큰을 짝지으면 후보 서술이 verify 요청의 자리를 차지해, 최대 길이로 쓴 후보는 일부만 검증되고 나머지는 `unreviewed`(`verification_budget_exceeded`, task `review_input_incomplete`)로 남는다. 합성 최악 입력에서 최소 요청 바이트(40,000)에 기본 출력 토큰(16,384)을 짝지으면 verify는 후보 6개 중 2개만 보낸다. 최소 출력 토큰과 짝지으면 4개다(`TestReviewRequestSizeWorstCase`). 요청 바이트를 줄일 때는 출력 토큰도 함께 줄인다.
 - 비용은 요청과 출력 크기에 비례한다. 요청 바이트를 줄이면 한 번에 읽는 코드가 줄고 남은 줄은 slice로 넘어간다. 출력 토큰을 줄이면 서술과 후보 수가 준다. 호출 수는 `review_max_calls`가 정한다. 실제 비용과 지연 시간은 측정하지 않았다.
+- 추론 토큰도 출력으로 센다. 역할에 추론 effort를 주면 같은 출력 한도 안에서 답이 잘릴 수 있다(완료 사유가 `stop`이 아니면 `model_output_incomplete`, 잘린 JSON은 `output_not_json`). 역할별 호출 출력 상한과 제한시간으로 그 여유를 따로 준다([역할별 모델 설정](#역할별-모델-설정)). 출력 토큰 예산은 그대로 답의 크기(서술 길이, 후보 수)를 정한다.
 
 ## 모듈 단위 검토 분할
 
@@ -830,7 +831,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 설정 파일은 OpenCode 1.x의 JSON·JSONC 형식이다. 모델을 비워 두면 파일의 `model`을 쓰고, 값을 입력하면 그 모델을 선택한다. 사내 OpenAI 호환 서버는 선택한 `provider`의 `npm`과 `options.baseURL`로 연결한다. 인증 파일을 함께 지정하면 그 파일의 provider 키를 사용한다. 키 파일은 서비스 계정만 읽을 수 있게 둔다. 관리자가 지정한 모델 연결 항목만 읽으며, 프로젝트의 플러그인이나 도구 권한은 실행 설정으로 가져오지 않는다.
 
-- **에이전트.** `codeye agent --opencode ABSOLUTE_PATH --model PROVIDER/MODEL [--model-credential-file ABSOLUTE_PATH | --model-relay-file ABSOLUTE_PATH] [--model-timeout 600s] [--review-request-bytes N] [--review-output-tokens N]`. 키 파일 경로, 제한시간, 요청 예산은 Hello의 `model_credential_file`, `model_timeout_seconds`, `review_request_bytes`, `review_output_tokens`로 워커에 간다. 키 파일 없이 고른 provider는 키가 필요 없는 경우(OpenCode Zen의 무료 모델)에만 답한다.
+- **에이전트.** `codeye agent --opencode ABSOLUTE_PATH --model PROVIDER/MODEL [--model-credential-file ABSOLUTE_PATH | --model-relay-file ABSOLUTE_PATH] [--model-timeout 600s] [--review-request-bytes N] [--review-output-tokens N] [--model-effort LEVEL] [--model-roles JSON]`. 키 파일 경로, 제한시간, 요청 예산, effort와 역할별 설정은 Hello의 `model_credential_file`, `model_timeout_seconds`, `review_request_bytes`, `review_output_tokens`, `model_effort`, `model_roles`로 워커에 간다([역할별 모델 설정](#역할별-모델-설정)). 키 파일 없이 고른 provider는 키가 필요 없는 경우(OpenCode Zen의 무료 모델)에만 답한다.
 - **키 파일 형식.** CODEYE 키 파일 `{"schema_version":"0.1","provider":"openai","api_key":"…","base_url":"…","openai_compatible":false}`(`base_url`·`openai_compatible` 선택, 알 수 없는 필드 거부) 또는 OpenCode의 `auth.json`이다. `auth.json`은 모델 provider의 항목이 `{"type":"api","key":"…"}`일 때만 쓴다(OAuth 항목은 쓰지 않는다). `base_url`은 http·https URL이다. OpenAI 호환 서버, 프록시, 시험용 가짜 upstream에 쓴다.
 - **OpenCode 설정 파일을 지정하지 않았을 때의 키.** 순서대로 찾는다. (1) `agent.model.credential_file`, (2) `<state_dir>/secrets/model.json`(0600, 디렉터리 0700), (3) 사용자의 OpenCode `auth.json`(`$XDG_DATA_HOME/opencode/auth.json`, 기본 `~/.local/share/opencode/auth.json`)에서 모델 provider의 `api` 항목. `agent.model.name`이 없으면 (3)은 아래 표의 provider를 표 순서로 찾는다. 환경변수 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` 중 처음 있는 것을 `codeye up`이 (2)에 쓴다(`instance.WriteModelSecretFromEnv`). 같은 키면 파일을 다시 쓰지 않는다.
 - **OpenCode 설정 파일을 지정하지 않았을 때의 모델.** `agent.model.name`(`PROVIDER/MODEL`, 또는 키 provider의 모델 이름), 없으면 사용자 OpenCode 설정(`~/.config/opencode/opencode.json`, 주석 없는 JSON일 때)의 `model` 중 그 provider의 것, 없으면 provider별 기본값이다. OpenCode 실행 파일은 `agent.model.opencode`, 없으면 `~/.opencode/bin/opencode`, 없으면 PATH의 `opencode`다. 제한시간은 `agent.model.timeout_seconds`(1~1800, 기본 600)다. 요청 예산은 `agent.model.review_request_bytes`(40,000~1,048,576, 기본 262,144)와 `review_output_tokens`(1,536~65,536, 기본 16,384)다.
@@ -846,6 +847,49 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - OpenCode는 플러그인을 꺼도 시작할 때 npm 레지스트리에 `@opencode-ai/plugin`을 묻는다(1.19.5 측정). CODEYE는 OpenCode 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 그 요청이 loopback에서 바로 실패하게 한다. `--ca-bundle`이 있으면 `NODE_EXTRA_CA_CERTS` 등 CA 변수도 넣는다.
 - `codeye model probe`가 같은 해석으로 확인한다. `codeye up`은 모델 설정(모델 ID와 실행 파일 경로, 지정한 설정·인증 파일 정보)이 마지막 확인과 다를 때 한 번 확인하고 결과를 `<state_dir>/run/model-probe.json`에 둔다(키에서 나온 값은 없다).
 - 이 표의 기본값 중 `gpt-6.2-sol`은 OpenCode 1.19.5의 오프라인 모델 목록에 없다. OpenCode가 요청을 OpenAI Responses API(`POST {base_url}/responses`, 스트리밍)로 보내는 것은 가짜 upstream으로 확인했고, OpenAI가 이 요청을 받는지는 실제 확인 한 번으로만 알 수 있다.
+
+### 역할별 모델 설정
+
+검토 역할마다 추론 effort, 모델, 호출 출력 상한, 호출 제한시간을 따로 정할 수 있다([`roles.go`](../internal/worker/opencode/roles.go)). 아무것도 정하지 않으면 모든 호출이 이 설정이 생기기 전과 같은 요청이다. 관리 설정·argv·프롬프트가 바이트 단위로 같다(`TestProfilesWithoutRoleSettingsUnchanged`, `TestCallWithoutRoleSettingsUnchanged`). 한 커밋에서 기본 동작과 역할별 effort를 나란히 재기 위한 스위치이며, 값을 정하지 않는 한 제품 동작은 바뀌지 않는다.
+
+```json
+"agent": {"model": {
+  "effort": "medium",
+  "roles": {
+    "investigate": {"effort": "high", "output_tokens": 32000, "timeout_seconds": 1200},
+    "triage": {"model": "claude-sonnet-5-5", "effort": "low"}
+  }
+}}
+```
+
+| 필드 | 값 | 뜻 |
+|---|---|---|
+| `agent.model.effort` | `minimal`·`low`·`medium`·`high`·`xhigh`·`max` | 모든 검토 호출과 `codeye model probe`의 추론 effort. 없으면 보내지 않는다 |
+| `roles.<역할>.effort` | 같은 값 | 그 역할 호출의 effort. 없으면 위의 값 |
+| `roles.<역할>.model` | `PROVIDER/MODEL` 또는 모델 이름 | 그 역할 호출의 모델. 같은 provider의 모델만 받고 같은 키·엔드포인트를 쓴다. relay로는 relay의 모델만 받는다 |
+| `roles.<역할>.output_tokens` | 1,536~32,000 | 호출 하나의 출력 상한(추론과 답). 없으면 지금의 상한. OpenCode 1.19.6이 보내는 최대값(32,000)을 넘는 값은 설정 오류다 |
+| `roles.<역할>.timeout_seconds` | 1~1800 | 그 역할 호출의 제한시간. 없으면 `timeout_seconds` |
+
+- 역할은 `environment`, `documents`, `investigate`, `interpret`, `leads`, `triage`, `verify`, `contract`다. 다른 이름, 모르는 필드, 범위 밖 값은 설정 오류다. 다른 provider의 역할 모델이나 relay가 내지 않는 모델을 고르면 모델 설정 전체를 쓸 수 없다고 보고하고 다른 모델로 대신 보내지 않는다. `codeye up`·`codeye start`(모델 단계의 `model: role settings invalid (model_settings_invalid)`), `codeye model probe`(종료 코드 1), `GET /admin/opencode`(`reason: model_settings_invalid`와 `settings_error`)가 어느 역할의 어느 설정이 어떤 규칙을 어겼는지 보인다. 이때 서비스는 모델 없이 정적 분석만 한다.
+- 에이전트를 직접 시작하면 `--model-effort LEVEL`과 `--model-roles JSON`(위 `roles`와 같은 JSON 객체)으로 준다. 에이전트는 시작할 때 이 설정을 `--model`과 `--model-relay-file`에 맞춰 모두 검사하고, 어기면 역할을 밝힌 사용법 오류로 끝난다. 서비스(`codeye up`)의 워커는 설정 파일을 attempt마다 다시 읽는다. 역할 모델이 OpenCode 설정 파일에서 파일 참조(`{file:…}` 머리글)를 쓰면 그 파일도 모델 자체의 파일처럼 소스에서 보호한다.
+- 어떤 effort 값을 받는지는 공급자가 판단하고 CODEYE는 확인하지 않는다. 확인한 것은 OpenCode가 값을 그대로 옮긴다는 것과 Anthropic SDK가 자기 목록에 없는 값을 보내기 전에 거부한다(`model_unavailable`)는 것뿐이다. 실제 공급자 API가 각 값을 받는지는 확인하지 않았다. 받지 않는 값은 호출이 실패하고 다른 값으로 바꿔 보내지 않는다.
+- **전송.** effort는 OpenCode 설정의 모델 `options`로 넣는다. `--variant`는 쓰지 않는다(OpenCode 목록에 없는 모델에는 아무것도 하지 않았고, 목록의 Claude 모델에서는 thinking 표시 방식도 바꿨다). 2026-12-01 OpenCode 1.19.6으로 `scripts/fake_model_upstream.py`가 받은 요청을 확인했다(`TestLiveEffortReachesTheUpstream`, 유료 호출 없음).
+
+| provider 종류 | OpenCode 옵션 | 상위로 나간 파라미터 | 확인 |
+|---|---|---|---|
+| `openai`(`@ai-sdk/openai`, Responses) | `reasoningEffort` | `reasoning.effort` | 가짜 upstream으로 확인 |
+| `anthropic`(`@ai-sdk/anthropic`, Messages) | `effort` | `output_config.effort` | 가짜 upstream으로 확인 |
+| OpenAI 호환(`@ai-sdk/openai-compatible`, 키 파일의 `openai_compatible`, 패키지 없는 설정 provider) | `reasoningEffort` | `reasoning_effort`(chat completions) | 평가 relay를 거쳐 확인(relay가 Responses의 `reasoning.effort`로 옮긴다) |
+| 평가 relay(`codeye-gateway`) | `reasoningEffort` | relay가 받는 `reasoning_effort` | 가짜 upstream으로 확인 |
+| OpenCode 설정 파일의 provider | 그 `npm` 패키지의 옵션 | 위와 같음 | `@ai-sdk/anthropic`·`@ai-sdk/openai`를 쓰는 다른 이름의 provider로 확인 |
+| 그 밖의 패키지(`google`, `azure`, `xai`, `mistral`, `groq`, `deepinfra`, `cerebras`, `cohere`, `togetherai`, `perplexity`, `openrouter`), 키 없는 OpenCode Zen 모델 | 없음 | 보내지 않음 | 확인하지 않음 |
+
+- 확인하지 않은 종류에는 effort를 넣지 않고 호출한다. 그 단계 기록에 `model_setting_not_applied`를 남기고 호출 기록에는 effort가 없다. 키가 필요 없는 모델은 provider 항목이 없어 출력 상한도 넣지 못하고 같은 한계를 남긴다.
+- 실제 OpenAI·Anthropic API가 각 모델에서 각 effort를 받는지는 유료 호출 없이는 알 수 없어 확인하지 않았다. Claude 모델은 effort를 정하지 않아도 OpenCode가 목록 정보로 `thinking: adaptive`를 보낸다(지금 요청 그대로).
+- **출력 상한.** `output_tokens`는 그 역할 호출의 모델 출력 한도로 선언한다. 키 파일과 OpenCode 설정 파일의 provider에는 `limit.output`과 함께 문맥 한도(요청 바이트 + 16,384 + 출력 상한, 설정 파일에 문맥 한도가 있으면 그 값)를 넣는다. relay에는 relay 프로필의 출력 한도가 된다. OpenCode 1.19.6은 선언한 값과 32,000 중 작은 값을 보낸다(48,000을 선언해도 `max_tokens`가 32,000이었다). 이 32,000은 모델과 무관한 OpenCode의 고정 상한(`OUTPUT_TOKEN_MAX`, 관리 환경은 바꾸지 않는다)이므로 역할 출력 상한은 32,000까지만 받는다. 설정한 값, 보내는 값, relay의 예약과 평가 runner의 비용 추정이 같은 값이 된다. 모델 전체의 `review_output_tokens`는 32,000을 넘게 줄 수 있으나 그 경우에도 OpenCode가 보내는 값은 32,000이다. 선언하지 않으면 지금처럼 OpenCode 목록의 값(측정한 모델은 32,000)이고 relay는 출력 토큰 예산이다. 출력 토큰 예산(`review_output_tokens`)은 그대로 서술 길이와 후보 수를 정하므로, 역할 출력 상한을 올려도 답의 크기 요구는 커지지 않고 그 차이가 추론의 여유가 된다. effort를 올릴 때 출력 상한과 제한시간을 자동으로 올리지 않는다.
+- **제한시간.** `timeout_seconds`는 그 역할 호출의 전체 제한시간이고 OpenCode의 `headerTimeout`·`chunkTimeout`도 따른다. 평가 relay를 쓸 때는 relay의 `--upstream-deadline`을 모든 역할의 실효 제한시간(역할의 `timeout_seconds`, 없으면 모델의 제한시간)과 같게 둔다. relay의 기한이 클라이언트보다 길면 클라이언트가 이미 버린 답을 relay가 계속 기다려 장부에서 비용을 치르고, relay는 한 번에 한 요청만 보내므로 다음 요청도 그만큼 밀린다. 짧으면 클라이언트가 아직 기다리는 느린 높은 effort 호출을 relay가 끊고 예약 전액을 차감한다. relay 기한은 하나이므로 두 경우를 모두 피하는 규칙은 같은 값뿐이다(클라이언트 제한시간은 OpenCode 시작 시간도 포함하므로 relay는 그 몇 초만큼만 더 기다릴 수 있다). 평가 runner는 이 규칙을 시작 전에 검사한다([표본과 예산](EVALUATION.md#표본과-예산)).
+- **기록.** 호출 기록(`calls[]`)과 보고서의 `review_calls[]`는 실제로 보낸 effort를 `effort`에 싣는다. 보내지 않은 호출과 이 필드가 없던 기록에는 없다. 모델은 지금처럼 `model`에 역할의 모델이 남는다. 이 필드를 받는 decoder와 같은 보고서 생성기(builder 26)가 쓴다. 이전 생성기는 이 필드가 있는 기록을 받지 않았으므로 같은 입력에서 다른 보고서가 나오지 않는다.
+- **확인 화면.** `codeye model probe`와 `codeye up`은 모델 줄 다음에 `model settings: …`로 설정을 보이고, `GET /admin/opencode`는 `effort`와 `roles`를 읽기 전용으로 싣는다. 웹 화면과 `PUT /admin/opencode`로는 바꾸지 않는다. 화면에서 고치려면 관리 → OpenCode 연결에 effort 선택, 역할별 표(모델·effort·출력 상한·제한시간), PUT 본문의 두 필드와 그 검증 문구가 필요하다.
 
 ## 모델에 보낼 수 있는 소스
 
@@ -866,6 +910,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 근거(`evidence`)는 `id`, `path`, `sha256`, `start_line`, `end_line`, `kind`, 선택 `origin`과 `symbol`을 가진다. `kind`는 code·test·document·manifest(환경 요구 원문)다. `origin`은 context·caller·test·observation(해석 창)이고, schema 0.7에서 cited(좁힌 인용)·header(나뉜 파일의 머리)·declaration(인용을 감싸는 선언)이 더해진다. document·manifest 근거에는 origin이 없다. 요청에서만 쓰는 `within`과 원문은 기록에 없다.
 - decoder(`record.Decode`)는 기록을 그 attempt의 run ID·attempt ID·snapshot manifest digest·단계와 대조한다. 근거마다 ID가 (snapshot digest, 경로, blob SHA-256, 행 범위)에서 다시 계산되는지, 경로가 manifest에 있고 blob이 같은지 확인한다. 모든 참조는 그 기록의 근거 목록 안에 있어야 한다. 허위 경로·행·blob·근거 ID, 다른 run·attempt·snapshot의 기록은 거부된다.
 - 사용량이 없으면 `null`이다. 요청을 만들기 전에 실패하면 요청 digest가 빈 문자열일 수 있다.
+- 호출이 추론 effort를 보냈으면 그 호출의 `effort`에 남는다([역할별 모델 설정](#역할별-모델-설정)). 어느 schema 버전의 기록에도 올 수 있고, 보내지 않은 호출에는 필드가 없다.
 - 실패한 기록은 시도한 호출, 준 입력, 앞 단계 상태를 남기고 모델 내용은 격리한다. 수락됐다가 버려진 호출의 `outcome`은 `result_discarded`다. verify가 실패하면 후보는 모두 `unreviewed`로 남는다. 일부 후보만 판정하고 실패한 verify(`review_output_incomplete`, `review_input_incomplete`)는 수락 기록을 남기고, 보고서는 그 판정을 싣는다([보고서 연결](#보고서-연결)).
 - 보고서가 검토 완료로 판단하려면 DB task 성공과 검증된 역할 기록을 함께 확인한다.
 

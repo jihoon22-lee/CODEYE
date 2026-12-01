@@ -341,7 +341,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			if key == record.TaskContract && c.RequestDigest == "" {
 				continue
 			}
-			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, Purpose: c.Purpose, Model: c.Model, Version: c.Version, PackDigest: c.PackDigest,
+			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, Purpose: c.Purpose, Model: c.Model, Effort: c.Effort, Version: c.Version, PackDigest: c.PackDigest,
 				RequestDigest: c.RequestDigest, Outcome: c.Outcome, PackID: c.PackID, PackVersion: c.PackVersion, TaskKey: key})
 			sent = sent || c.RequestDigest != ""
 		}

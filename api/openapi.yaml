@@ -2359,6 +2359,20 @@ components:
         effective_model: {type: [string, 'null'], description: 사용할 공급자/모델}
         probe: {enum: [null, not_probed, verified, failed]}
         reason: {type: [string, 'null'], description: 선택 또는 연결 확인의 사유 코드}
+        settings_error: {type: string, description: 'reason이 model_settings_invalid일 때 규칙을 어긴 설정과 규칙(예: agent.model.roles.verify.model ...). 없으면 생략'}
+        effort: {enum: [minimal, low, medium, high, xhigh, max], description: '설정 파일의 agent.model.effort(모든 검토 호출의 추론 effort). 없으면 effort를 보내지 않는다. 읽기 전용(docs/REVIEW.md#역할별-모델-설정)'}
+        roles:
+          type: object
+          description: '설정 파일의 agent.model.roles(검토 역할별 모델·effort·출력 상한·호출 제한시간). 읽기 전용이고 PUT은 바꾸지 않는다'
+          propertyNames: {enum: [environment, documents, investigate, interpret, leads, triage, verify, contract]}
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              effort: {enum: [minimal, low, medium, high, xhigh, max]}
+              model: {type: string, description: PROVIDER/MODEL 또는 같은 공급자의 모델 이름}
+              output_tokens: {type: integer, minimum: 1536, maximum: 32000, description: 호출 하나의 출력 상한(추론 포함). OpenCode가 보내는 최대 32,000까지}
+              timeout_seconds: {type: integer, minimum: 1, maximum: 1800}
     ServiceSettings:
       type: object
       additionalProperties: false

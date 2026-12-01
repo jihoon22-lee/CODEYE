@@ -26,7 +26,8 @@ func TestManagedOpenCodeRejectsInvalidUpdateWithoutReplacingConnection(t *testin
 	}
 	config, err := json.Marshal(map[string]any{
 		"schema_version": "0.1", "state_dir": state,
-		"agent": map[string]any{"model": map[string]any{"review_max_calls": 33}},
+		"agent": map[string]any{"model": map[string]any{"review_max_calls": 33, "effort": "medium",
+			"roles": map[string]any{"investigate": map[string]any{"effort": "high", "timeout_seconds": 1200}}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +52,11 @@ func TestManagedOpenCodeRejectsInvalidUpdateWithoutReplacingConnection(t *testin
 	saved, err := connection.Save(valid)
 	if err != nil || !saved.Editable || !saved.Configured || saved.ConfigFile != profile || saved.EffectiveModel == nil || *saved.EffectiveModel != "lab/reviewer" {
 		t.Fatalf("saving a readable native profile: %#v, %v", saved, err)
+	}
+	// The effort and role settings are file settings: the view shows them
+	// and a save through the connection keeps them.
+	if saved.Effort != "medium" || saved.Roles["investigate"].Effort != "high" || saved.Roles["investigate"].TimeoutSeconds != 1200 {
+		t.Fatalf("role settings after a save: %#v", saved)
 	}
 	before, err := os.ReadFile(settings)
 	if err != nil {

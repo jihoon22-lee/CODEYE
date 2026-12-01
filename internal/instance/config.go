@@ -233,6 +233,13 @@ type Model struct {
 	// 0 means the default.
 	ReviewRequestBytes int `json:"review_request_bytes,omitempty"`
 	ReviewOutputTokens int `json:"review_output_tokens,omitempty"`
+	// Effort is the reasoning effort of every review call and Roles the
+	// model, effort, output cap and call time limit of single review roles
+	// (codeye agent --model-effort, --model-roles;
+	// docs/REVIEW.md#역할별-모델-설정). Both empty: no effort is sent and every
+	// role uses the settings above, the requests of before these fields.
+	Effort string                          `json:"effort,omitempty"`
+	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
 }
 
 // Quota are storage area limits in bytes (0 = no limit).
@@ -604,6 +611,9 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		if !opencode.ValidOutputTokens(m.ReviewOutputTokens) {
 			return fmt.Errorf("agent.model.review_output_tokens must be between %d and %d", opencode.MinOutputTokens, opencode.MaxOutputTokens)
+		}
+		if err := opencode.ValidRoleSettings(m.Effort, m.Roles); err != nil {
+			return fmt.Errorf("agent.model.%w", err)
 		}
 	}
 	for _, v := range []int64{c.Quota.SnapshotBytes, c.Quota.WorkspaceBytes, c.Quota.CacheBytes, c.Quota.LogsBytes, c.Quota.ArtifactsBytes} {

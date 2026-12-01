@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
@@ -67,6 +68,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelConfig := fs.String("model-config-file", "", "")
 	modelInstance := fs.String("model-instance-config", "", "")
 	modelTimeout := fs.Duration("model-timeout", opencode.DefaultTimeout, "")
+	// The reasoning effort of every review call and the per-role settings
+	// (a JSON object of agent.model.roles; docs/REVIEW.md#역할별-모델-설정).
+	modelEffort := fs.String("model-effort", "", "")
+	modelRoles := fs.String("model-roles", "", "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -236,13 +241,19 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers,
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
-		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens,
+		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort,
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
 		Log:                       stderr,
 	}
 	cfg.ModelConfigFile = *modelConfig
+	if *modelRoles != "" {
+		if err := domain.DecodeStrict([]byte(*modelRoles), &cfg.ModelRoles); err != nil {
+			fmt.Fprintln(stderr, "invalid --model-roles: expected a JSON object of review roles to {effort, model, output_tokens, timeout_seconds}")
+			return agent.ExitUsage
+		}
+	}
 	if testSettings != (workerproto.TestSettings{}) {
 		cfg.Tests = &testSettings
 	}
@@ -330,7 +341,20 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	}
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
-		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes}
+		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles)}
+}
+
+// helloRoles are the hello's role settings for the call configuration (nil
+// without any).
+func helloRoles(in map[string]workerproto.ModelRole) map[string]opencode.RoleSetting {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]opencode.RoleSetting, len(in))
+	for role, r := range in {
+		out[role] = opencode.RoleSetting{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds}
+	}
+	return out
 }
 
 // workerHandlers registers the handlers of this build. Without a usable

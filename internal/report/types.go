@@ -178,9 +178,12 @@ type Summary struct {
 
 // ReviewCall records one model request of a review record.
 type ReviewCall struct {
-	Role          string `json:"role"`
-	Purpose       string `json:"purpose,omitempty"`
-	Model         string `json:"model"`
+	Role    string `json:"role"`
+	Purpose string `json:"purpose,omitempty"`
+	Model   string `json:"model"`
+	// Effort is the reasoning effort the call sent; absent when it sent
+	// none (and in reports of records without the field).
+	Effort        string `json:"effort,omitempty"`
 	Version       string `json:"opencode_version"`
 	PackDigest    string `json:"pack_sha256"`
 	RequestDigest string `json:"request_sha256"`

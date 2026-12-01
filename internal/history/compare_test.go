@@ -207,6 +207,25 @@ func TestModelAbsenceIsNotResolution(t *testing.T) {
 	}
 }
 
+func TestComparisonShowsReviewEffort(t *testing.T) {
+	base := vetRun("base", "succeeded", "go1.27.4", []string{"a.go"})
+	cur := vetRun("cur", "succeeded", "go1.27.4", []string{"a.go"})
+	base.Report.Coverage.ReviewCalls = []report.ReviewCall{{Role: "verify", Model: "m", PackDigest: "p"}}
+	cur.Report.Coverage.ReviewCalls = []report.ReviewCall{{Role: "verify", Model: "m", PackDigest: "p"}}
+	if slices.ContainsFunc(Compare(cur, base).Differences, func(d Difference) bool { return d.Key == "review:verify" }) {
+		t.Fatal("calls without effort differ")
+	}
+	cur.Report.Coverage.ReviewCalls[0].Effort = "high"
+	diffs := Compare(cur, base).Differences
+	i := slices.IndexFunc(diffs, func(d Difference) bool { return d.Key == "review:verify" })
+	if i < 0 {
+		t.Fatal("a changed effort is not a difference")
+	}
+	if *diffs[i].Baseline != "m / p" || *diffs[i].Current != "m / p / effort high" {
+		t.Fatalf("labels %q %q", *diffs[i].Baseline, *diffs[i].Current)
+	}
+}
+
 func TestOverlayKeepsPublicationAndCurrentApart(t *testing.T) {
 	now := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
 	strong := vetFinding("g1", "a.go", 5, msg)

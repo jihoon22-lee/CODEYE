@@ -150,6 +150,7 @@ API 권한·프로젝트 소유권·노드 식별·lease는 처음부터 여러 
 | REQ-022 | durable queue·lease/fencing·취소·복구·다시 시도(`POST /runs/{id}/retry`)는 구현. `recovery_required` run의 다시 시도는 미구현([API](API.md#다시-시도)) |
 | REQ-024 | GitHub.com·GHES 플랫폼 계정으로 저장소·PR을 읽고 선택적으로 결과 댓글을 게시한다. 서명된 PR 이벤트와 권한 있는 작성자의 플랫폼 계정 멘션으로 자동 분석을 요청할 수 있다. GitHub App과 실제 웹훅 전달 및 GHES 설치 검증이 남아 있다 |
 | REQ-025 | 플랫폼 계정 권한 설정 안내와 Git 인증·연결 실패 사유를 제공한다. GitHub App의 연결 상태별 진단은 설계 계약이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
+| REQ-026 | 실행 파일·설정·인증 파일·모델의 웹 지정과 연결 확인은 구현. 역할별 추론 effort·모델·출력 상한·제한시간은 설정 파일에서만 정하고 웹은 읽기 전용으로 보인다(`GET /admin/opencode`). effort는 OpenAI·Anthropic·OpenAI 호환 provider 종류에서만 가짜 upstream으로 전송을 확인했고 실제 API의 수락은 미확인이다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)) |
 | REQ-030 | 외부 다운로드·모델 fallback을 하지 않는 실행 경로, 폐쇄망 배포팩(`scripts/offline_pack.py`), 오프라인 모드(`offline`), 사내 CA(`ca_bundle`), doctor 오프라인 점검은 구현. 사설 CA·로컬 미러·network namespace로 확인했고 실제 폐쇄망·RHEL 8.10은 미실행 |
 | REQ-031 | 코드 포함/미포함 내보내기와 요청마다의 프로젝트 열람 권한 확인은 구현. [보고서 내보내기](REPORT.md#코드-미포함-내보내기) · [다중 사용자 시험](TESTING.md#여러-사용자의-한-서비스) |
 

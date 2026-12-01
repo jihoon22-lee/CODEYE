@@ -525,7 +525,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 
 func (s *roleStage) recordCall(reply opencode.Reply, size, attempt int) record.Call {
 	s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
-	return record.Call{Role: s.role, Model: reply.Model, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
+	return record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 		PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size,
 		Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
 }
