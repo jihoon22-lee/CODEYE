@@ -657,7 +657,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - snapshot 연결은 null → 확정 ID로 한 번만 허용한다. 같은 digest 재전송은 허용하고, 다른 입력으로 교체·해제하지 않는다. 바꾸려면 새 run을 만든다.
 - 상태 변경, 이벤트, 필요한 claim·enqueue는 한 트랜잭션이다. 이벤트 삽입이 실패하면 상태 변경도 rollback한다. artifact bytes 업로드는 DB 트랜잭션 밖이다.
 - lease epoch를 만족하지 않는 완료·근거·보고서 finalize 요청은 거부한다.
-- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다). 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다(A83).
+- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다). 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다. 소속은 `project_id` 열이 없는 표에서 부모(run, attempt, 예약)로 확인한다(A83). 감사 행은 INSERT 때 `project_id`가 있는 프로젝트를 가리켜야 한다(삭제 기록 `project.deleted`만 예외).
 - 외래키는 `ON DELETE RESTRICT`다. CASCADE로 감사·보고서 근거가 지워지지 않게 한다. 삭제는 명시적 GC 작업으로 해야 하며, 현재 GC는 없다.
 - soft deletion 직후 새 요청을 막고, 진행 중 작업의 취소·정리 뒤 보존 정책에 따라 bytes를 지우는 절차는 설계 계약(미구현)이다. DB 기록 실패로 생긴 참조 없는 artifact 파일도 현재는 남는다.
 
