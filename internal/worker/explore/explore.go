@@ -110,7 +110,7 @@ func (b Budget) Resolved() Budget {
 // setting's name and rule.
 func (b Budget) Validate() (field, rule string) {
 	check := []struct {
-		name     string
+		name      string
 		v, lo, hi int
 	}{
 		{"tool_calls", b.ToolCalls, 1, MaxToolCalls}, {"bytes", b.Bytes, 1024, MaxBytes},
