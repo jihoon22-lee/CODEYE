@@ -397,6 +397,117 @@ class SettlementTests(unittest.TestCase):
         self.assertEqual(g.evaluate_front(200, self.stream(start, huge, stop), self.prepared(), SONNET)["halt"], "usage_out_of_bounds")
 
 
+class ReplayedBlockTests(FrontCase):
+    """What the client echoes back on a replayed block: the direct caller
+    the API puts on every tool_use block passes, nothing else does, and a
+    rejection names what was unknown (positions and safe names, never values)."""
+
+    def second_turn(self):
+        body = first_request()
+        (status, _, raw), _ = self.post(body)
+        self.assertEqual(status, 200, raw)
+        return body, raw, next_request(body, raw, "svc/a.go")
+
+    def tool_uses(self, request):
+        return [b for m in request["messages"] if m["role"] == "assistant" for b in m["content"] if b["type"] == "tool_use"]
+
+    def test_a_direct_caller_is_accepted_forwarded_unchanged_and_attributed(self):
+        body, raw, second = self.second_turn()
+        calls = self.tool_uses(second)
+        self.assertTrue(calls and all(c["caller"] == {"type": "direct"} for c in calls))  # the fake emits it, the client echoes it
+        (status, _, reply), sent = self.post(second)
+        self.assertEqual(status, 200, reply)
+        forwarded = sorted(self.dump.glob("*.json"))[-1].read_text()
+        self.assertEqual(forwarded, json.dumps(json.loads(sent), ensure_ascii=False, indent=1))
+        self.assertIn('"caller"', forwarded)
+        reserve = self.records("reserve")[-1]
+        self.assertEqual((reserve["turn"], reserve["conversation"]), (2, SESSION))
+        # Turn 2's prefix is turn 1's whole request (caller or not): the digest leaves only cache_control out.
+        self.assertEqual(reserve["prefix_sha256"], self.records("reserve")[0]["messages_sha256"])
+        third = next_request(second, reply, "svc/b.go")
+        (status, _, again), _ = self.post(third)
+        self.assertEqual(status, 200, again)
+        self.assertEqual(self.records("reserve")[-1]["prefix_sha256"], self.records("reserve")[1]["messages_sha256"])
+        self.assertEqual(self.records("rejected"), [])
+
+    def test_a_caller_other_than_direct_is_rejected_before_reservation(self):
+        _, _, second = self.second_turn()
+        variants = {"code execution": {"type": "code_execution_20260120", "tool_id": "srvtoolu_SECRETVALUE"},
+                    "older code execution": {"type": "code_execution_20250825", "tool_id": "srvtoolu_x"},
+                    "direct with a field": {"type": "direct", "tool_id": "srvtoolu_SECRETVALUE"},
+                    "empty": {}, "not an object": "direct", "null": None, "list": ["direct"]}
+        before = len(self.upstream_calls())
+        for name, caller in variants.items():
+            with self.subTest(name):
+                request = json.loads(json.dumps(second))
+                self.tool_uses(request)[0]["caller"] = caller
+                (status, _, error), _ = self.post(request)
+                self.assertEqual((status, json.loads(error)["error"]["code"]), (400, "tool_caller_not_allowed"))
+        self.assertEqual(len(self.upstream_calls()), before)
+        self.assertEqual(len(self.records("reserve")), 1)
+        rows = self.records("rejected")
+        self.assertEqual(len(rows), len(variants))
+        first = rows[0]
+        self.assertEqual((first["turn"], first["detail"]["block_type"], first["detail"]["caller_type"]),
+                         (2, "tool_use", "code_execution_20260120"))
+        self.assertRegex(first["detail"]["where"], r"^messages\[\d+\]\.content\[\d+\]$")
+        self.assertEqual(rows[2]["detail"]["names"], ["tool_id"])
+        self.assertNotIn("SECRETVALUE", Path(self.ledger_path).read_text())
+        self.assertNotIn("SECRETVALUE", json.dumps(self.events))
+
+    def test_a_rejection_names_what_was_unknown_and_never_a_value(self):
+        _, _, second = self.second_turn()
+        def with_block(request, index, **change):
+            request = json.loads(json.dumps(request))
+            request["messages"][index]["content"][0].update(change)
+            return request
+        cases = {
+            "unknown field on a replayed tool_use": (self.mutate(second, "tool_use", toolset_name="TEXTVALUE"),
+                                                     "unsupported_block_field", {"names": ["toolset_name"], "block_type": "tool_use"}),
+            "unknown field on a text block": (with_block(first_request(), 0, citations=[{"cited_text": "TEXTVALUE"}]),
+                                              "unsupported_block_field", {"names": ["citations"], "block_type": "text",
+                                                                         "where": "messages[0].content[0]"}),
+            "unknown block type": (first_request(messages=[{"role": "user", "content": [{"type": "document", "source": "TEXTVALUE"}]}]),
+                                   "unsupported_content_block", {"block_type": "document", "where": "messages[0].content[0]"}),
+            "unsafe block type": (first_request(messages=[{"role": "user", "content": [{"type": "a b TEXTVALUE"}]}]),
+                                  "unsupported_content_block", {"block_type": "_unsafe_name_"}),
+            "unknown top level field": (first_request(service_tier="auto", context_management={"x": "TEXTVALUE"}),
+                                        "unsupported_field", {"names": ["context_management", "service_tier"], "where": "request"}),
+            "unknown message key": (first_request(messages=[{"role": "user", "content": "a", "name": "TEXTVALUE"}]),
+                                    "unsupported_role", {"names": ["name"], "where": "messages[0]"}),
+            "unknown tool key": (first_request(tools=[dict(TOOLS[0], defer_loading=True)] + TOOLS[1:]),
+                                 "tool_not_allowed", {"names": ["defer_loading"], "where": "tools[0]", "tool": TOOLS[0]["name"]}),
+            "foreign tool": (first_request(tools=[dict(TOOLS[0], name="bash")]), "tool_not_allowed",
+                             {"tool": "bash", "where": "tools[0]"}),
+            "unknown system key": (first_request(system=[{"type": "text", "text": "x", "citations": []}]),
+                                   "unsupported_block_field", {"names": ["citations"], "where": "system[0]"}),
+        }
+        for name, (request, code, detail) in cases.items():
+            with self.subTest(name):
+                before = len(self.records("rejected"))
+                (status, _, error), _ = self.post(request)
+                self.assertEqual((status, json.loads(error)["error"]["code"]), (400, code), error)
+                row = self.records("rejected")[before]
+                self.assertEqual(row["code"], code)
+                for key, value in detail.items():
+                    self.assertEqual(row["detail"][key], value, (name, key))
+        (status, _, error), _ = self.post(first_request(), {"anthropic-beta": BETAS + ",weird-beta-2099-01-01"})
+        self.assertEqual(json.loads(error)["error"]["code"], "beta_not_allowed")
+        self.assertEqual(self.records("rejected")[-1]["detail"], {"where": "anthropic-beta", "names": ["weird-beta-2099-01-01"]})
+        self.assertNotIn("TEXTVALUE", Path(self.ledger_path).read_text())
+        logged = [e for e in self.events if e.get("event") == "rejected"]
+        self.assertTrue(logged and all("detail" in e for e in logged))
+        self.assertNotIn("TEXTVALUE", json.dumps(self.events))
+
+    def mutate(self, request, kind, **change):
+        request = json.loads(json.dumps(request))
+        for message in request["messages"]:
+            for block in message["content"] if isinstance(message["content"], list) else []:
+                if block["type"] == kind:
+                    block.update(change)
+        return request
+
+
 class EchoTests(FrontCase):
     """--allow-model-echo learns from every turn the relay returned: the
     model's own tool inputs as well as its text."""
@@ -639,6 +750,109 @@ class UsageBoundsTests(unittest.TestCase):
                 self.assertGreaterEqual(outcome["charged"], 50_000)
         # An unknown key that counts nothing is no charge.
         self.assertEqual(g.evaluate_front(200, self.stream(dict(base, audio_input_tokens=0)), self.prepared(), SONNET)["status"], "ok")
+
+
+class OutputBreakdownTests(unittest.TestCase):
+    """usage.output_tokens_details is a breakdown of the billed output_tokens:
+    thinking_tokens within output_tokens is recorded and never charged on top;
+    anything else it counts stays a charge the ledger cannot price."""
+    BASE = {"input_tokens": 100, "cache_creation_input_tokens": 50, "cache_read_input_tokens": 0}
+
+    def prepared(self, stream=True):
+        return {"reserved_microusd": 50_000, "stream": stream, "input_token_bound": 10_000, "output_cap": 1000,
+                "rates": g.TOKEN_RATES_NANOUSD[SONNET]}
+
+    def streamed(self, final_usage, start_usage=None):
+        start = {"type": "message_start", "message": {"type": "message", "model": SONNET, "content": [],
+                                                      "usage": dict(self.BASE, output_tokens=1, **(start_usage or {}))}}
+        delta = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": final_usage}
+        events = (start, delta, {"type": "message_stop"})
+        return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+
+    def whole(self, usage):
+        return json.dumps({"type": "message", "model": SONNET, "stop_reason": "end_turn", "content": [], "usage": usage}).encode()
+
+    def settle(self, output, details="absent", stream=True):
+        usage = {"output_tokens": output}
+        if details != "absent":
+            usage["output_tokens_details"] = details
+        if stream:
+            return g.evaluate_front(200, self.streamed(usage), self.prepared(), SONNET)
+        return g.evaluate_front(200, self.whole(dict(self.BASE, **usage)), self.prepared(False), SONNET)
+
+    def test_a_documented_breakdown_is_recorded_and_not_charged(self):
+        for stream in (True, False):
+            plain = self.settle(40, stream=stream)
+            with_thinking = self.settle(40, {"thinking_tokens": 31}, stream=stream)
+            self.assertEqual(with_thinking["status"], "ok", stream)
+            self.assertEqual(with_thinking["charged"], plain["charged"])
+            self.assertEqual(with_thinking["detail"]["cost_nanousd"], plain["detail"]["cost_nanousd"])
+            self.assertEqual(with_thinking["detail"]["tokens"], dict(plain["detail"]["tokens"], thinking=31))
+            self.assertNotIn("thinking", plain["detail"]["tokens"])
+            self.assertEqual(with_thinking["usage"], plain["usage"])
+            for details in ({"thinking_tokens": 0}, {"thinking_tokens": 40}, {}, None, {"thinking_tokens": 3, "other": 0}):
+                self.assertEqual(self.settle(40, details, stream=stream)["charged"], plain["charged"], details)
+
+    def test_the_charge_is_the_same_with_and_without_the_breakdown(self):
+        rng = random.Random(11)
+        for _ in range(500):
+            rates = g.TOKEN_RATES_NANOUSD[rng.choice(list(g.TOKEN_RATES_NANOUSD))]
+            output = rng.randint(0, 65536)
+            usage = {"input_tokens": rng.randint(0, 1 << 20), "cache_creation_input_tokens": rng.randint(0, 1 << 20),
+                     "cache_read_input_tokens": rng.randint(0, 1 << 20), "output_tokens": output}
+            with_details = dict(usage, output_tokens_details={"thinking_tokens": rng.randint(0, output)})
+            self.assertEqual(g.front_cost(with_details, rates)[0], g.front_cost(usage, rates)[0])
+            self.assertEqual(g.front_cost(with_details, rates)[2], g.front_cost(usage, rates)[2])
+            self.assertEqual(g.unpriced_usage(with_details), [])
+
+    def test_the_final_delta_alone_carries_the_breakdown(self):
+        # message_start has no breakdown, the final delta brings it whole: nothing is merged or counted twice.
+        outcome = g.evaluate_front(200, self.streamed({"output_tokens": 40, "output_tokens_details": {"thinking_tokens": 25}}),
+                                   self.prepared(), SONNET)
+        self.assertEqual((outcome["status"], outcome["detail"]["tokens"]["output"], outcome["detail"]["tokens"]["thinking"]),
+                         ("ok", 40, 25))
+        # A start-time breakdown does not outlive a final delta that has none.
+        kept = g.evaluate_front(200, self.streamed({"output_tokens": 40}, {"output_tokens_details": {"thinking_tokens": 9}}),
+                                self.prepared(), SONNET)
+        self.assertEqual(kept["status"], "ok")
+        # A final delta without output usage is no usage at all, breakdown included.
+        none = g.evaluate_front(200, self.streamed({}, {"output_tokens_details": {"thinking_tokens": 9}}), self.prepared(), SONNET)
+        self.assertEqual((none["status"], none["charged"]), ("usage_missing", 50_000))
+
+    def test_anything_else_in_the_breakdown_halts_with_its_path(self):
+        bad = {"another counting key": ({"thinking_tokens": 5, "audio_tokens": 2}, "output_tokens_details.audio_tokens"),
+               "nested counting key": ({"thinking_tokens": 5, "foo": {"bar": 1}}, "output_tokens_details.foo"),
+               "thinking above output": ({"thinking_tokens": 41}, "output_tokens_details.thinking_tokens"),
+               "negative thinking": ({"thinking_tokens": -1}, "output_tokens_details.thinking_tokens"),
+               "fractional thinking": ({"thinking_tokens": 2.5}, "output_tokens_details.thinking_tokens"),
+               "string thinking": ({"thinking_tokens": "5"}, "output_tokens_details.thinking_tokens"),
+               "boolean thinking": ({"thinking_tokens": True}, "output_tokens_details.thinking_tokens"),
+               "negative other key": ({"foo": -3}, "output_tokens_details.foo"),
+               "unsafe key name": ({"a b": 4}, "output_tokens_details._unsafe_name_"),
+               "breakdown not an object": ("many", "output_tokens_details")}
+        for stream in (True, False):
+            for name, (details, path) in bad.items():
+                with self.subTest(name, stream=stream):
+                    outcome = self.settle(40, details, stream=stream)
+                    self.assertEqual((outcome["status"], outcome["halt"], outcome["ok"]),
+                                     ("usage_out_of_bounds", "usage_out_of_bounds", False))
+                    self.assertGreaterEqual(outcome["charged"], 50_000)
+                    self.assertEqual(outcome["detail"]["unpriced_usage"], [path])
+                    self.assertNotIn("thinking", outcome["detail"]["tokens"] if path.endswith("thinking_tokens") else {})
+
+    def test_the_report_sums_thinking_beside_the_priced_kinds(self):
+        def turn(rid, thinking):
+            tokens = {"input": 1, "cache_write": 0, "cache_read": 0, "output": 10}
+            if thinking is not None:
+                tokens["thinking"] = thinking
+            return ({"api": "messages", "conversation": "c", "turn": 1, "reserved_microusd": 9},
+                    {"charged_microusd": 5, "detail": {"tokens": tokens}})
+        reserves, settles = {}, {}
+        for rid, thinking in (("a", 7), ("b", None), ("c", 3)):
+            reserves[rid], settles[rid] = turn(rid, thinking)
+        front = g.Ledger._front_report({"reserves": reserves, "settles": settles})
+        self.assertEqual(front["tokens"], {"input": 3, "cache_write": 0, "cache_read": 0, "output": 30, "thinking": 10})
+        self.assertNotIn("thinking", front["cost_microusd"])
 
 
 class ResponseCapTests(unittest.TestCase):

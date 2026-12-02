@@ -185,7 +185,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(g.parse_budget("0.5"), 500_000)
         self.assertEqual(g.parse_budget("20"), 20_000_000)
         self.assertEqual(g.parse_budget("25"), 25_000_000)
-        for bad in ("26", "25.000001", "0", "-1", "nan", "inf", "1.0000001", "abc"):
+        self.assertEqual(g.parse_budget("170"), 170_000_000)
+        self.assertEqual(g.parse_budget("200"), 200_000_000)
+        self.assertEqual(g.HARD_CAP_MICROUSD, 200_000_000)
+        for bad in ("201", "200.000001", "1000", "0", "-1", "nan", "inf", "1.0000001", "abc"):
             with self.assertRaises(ValueError, msg=bad):
                 g.parse_budget(bad)
 
@@ -326,6 +329,18 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(report["charged_microusd_total"], 10_000)
         self.assertEqual(report["pending_count"], 3)
         ledger.close()
+
+    def test_a_large_cap_is_kept_and_never_exceeds_the_hard_cap(self):
+        ledger = g.Ledger(self.path, cap_microusd=170_000_000)
+        report = ledger.report()
+        self.assertEqual((report["cap_microusd"], report["hard_cap_microusd"]), (170_000_000, 200_000_000))
+        ledger.close()
+        reopened = g.Ledger(self.path, cap_microusd=g.HARD_CAP_MICROUSD)  # restarting larger keeps the ledger's cap
+        self.assertEqual(reopened.report()["cap_microusd"], 170_000_000)
+        reopened.close()
+        over = g.Ledger(os.path.join(os.path.dirname(self.path), "over.jsonl"), cap_microusd=300_000_000)
+        self.assertEqual(over.report()["cap_microusd"], g.HARD_CAP_MICROUSD)  # a header above the limit is clamped
+        over.close()
 
     def test_settlement_and_restart_keep_conservative_totals(self):
         ledger = g.Ledger(self.path, cap_microusd=15_000_000)
@@ -743,7 +758,7 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(self.cli("--ready-file", ready, "--ledger", self.ledger, "--model", MODEL,
                                   key=CANARY_KEY).returncode, 2)
         fresh = os.path.join(self.dir.name, "fresh.json")
-        for args in (["--budget-usd", "26"], ["--budget-usd", "25.000001"], ["--model", "gpt-4o"],
+        for args in (["--budget-usd", "201"], ["--budget-usd", "200.000001"], ["--model", "gpt-4o"],
                      ["--max-output-tokens", "0"], ["--max-output-tokens", str(g.HARD_MAX_OUTPUT_TOKENS + 1)],
                      ["--max-input-bytes", str(g.HARD_MAX_INPUT_BYTES + 1)]):
             argv = ["--ready-file", fresh, "--ledger", self.ledger, "--model", MODEL, *args]

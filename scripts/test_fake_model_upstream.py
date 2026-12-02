@@ -242,7 +242,9 @@ class MessagesShapeTest(unittest.TestCase):
         self.assertEqual([block["type"] for block in b["content"]], ["thinking", "text"])
         self.assertEqual(b["content"][1]["text"], a["output"][0]["content"][0]["text"])
         self.assertEqual(set(b["usage"]), {"input_tokens", "output_tokens", "cache_creation_input_tokens",
-                                           "cache_read_input_tokens"})
+                                           "cache_read_input_tokens", "output_tokens_details"})
+        thinking = b["usage"]["output_tokens_details"]["thinking_tokens"]  # the real API's breakdown of output_tokens
+        self.assertTrue(0 < thinking <= b["usage"]["output_tokens"])
         self.assertLessEqual(b["usage"]["output_tokens"], 64)
         dumps = [json.loads(p.read_text()) for p in sorted(dump.glob("*.json"))]
         self.assertEqual(dumps[1], messages)  # the payload as received
@@ -280,6 +282,9 @@ class MessagesShapeTest(unittest.TestCase):
         stop = next(e for e in events if e["type"] == "message_delta")
         self.assertEqual(stop["delta"]["stop_reason"], "end_turn")
         self.assertEqual(stop["usage"]["output_tokens"], whole["usage"]["output_tokens"])
+        self.assertEqual(stop["usage"]["output_tokens_details"], whole["usage"]["output_tokens_details"])  # only on the final delta
+        start = next(e for e in events if e["type"] == "message_start")
+        self.assertNotIn("output_tokens_details", start["message"]["usage"])
         # The thinking block streams first, its signature as a signature_delta
         # (what a client passes back unchanged on the next turn).
         starts = [e["content_block"]["type"] for e in events if e["type"] == "content_block_start"]
@@ -395,6 +400,10 @@ class ToolModeTest(unittest.TestCase):
         self.assertEqual((status, body["stop_reason"]), (200, "tool_use"))
         self.assertEqual([b["type"] for b in body["content"]], ["thinking", "tool_use"])
         self.assertEqual(body["content"][1]["name"], "codeye_list_files")
+        self.assertEqual(body["content"][1]["caller"], {"type": "direct"})  # the real API tags every tool_use block
+        events = [json.loads(line[6:]) for line in f.message_events(body).decode().splitlines() if line.startswith("data: ")]
+        started = next(e for e in events if e["type"] == "content_block_start" and e["content_block"]["type"] == "tool_use")
+        self.assertEqual(started["content_block"]["caller"], {"type": "direct"})
         self.assertIn("input_json_delta", f.message_events(body).decode())
         self.assertEqual(f.tool_results(self.messages(["a", "b"])), ["a", "b"])
 
