@@ -414,18 +414,6 @@ def ledger_delta(records):
     return out
 
 
-def token_kinds(usage):
-    """Tokens by kind (input, cache_write, cache_read, output) of a ledger settle's usage. Both relay
-    paths report prompt_tokens with cache writes and reads included (cached_tokens,
-    cache_creation_tokens), so uncached input is what remains."""
-    u = usage or {}
-    if not isinstance(u.get("prompt_tokens"), int):
-        return None
-    write, read = u.get("cache_creation_tokens") or 0, u.get("cached_tokens") or 0
-    return {"input": u["prompt_tokens"] - write - read, "cache_write": write, "cache_read": read,
-            "output": u.get("completion_tokens") or 0}
-
-
 # ---------------------------------------------------------------- planner
 
 def history_profile(dirs, budget=None):
@@ -723,6 +711,8 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         out["exploration"] = {
             "roles": sorted(explore), "budget": resolved_explore_budget(budget.get("model_explore_budget")),
             "rates_nanousd_per_token": front, "per_call": explore,
+            # The relay --max-input-bytes these calls need (run refuses a relay below it).
+            "max_input_bytes": front_input_bytes(budget),
             "note": ("upper: every turn of an exploring call priced at the 5-minute cache write rate (no cache hit "
                      "assumed), the conversation at its most turns (tool_calls + grace + 2), every turn after the "
                      "first carrying the whole exploration byte budget and every earlier turn's output, times "
@@ -882,16 +872,16 @@ def summarize_report(report, records):
     tools = [{k: row.get(k) for k in ("task_key", "analyzer", "tool_version", "exit_class", "processed_files",
                                        "files_in_scope")} for row in report["coverage"].get("tools", [])]
     out = {"status": report["status"], "quality_verdict": report.get("quality_verdict"),
-            "ai_review": report["coverage"]["ai_review"]["status"], "review_outcome": review_outcome(report),
-            "summary": report["summary"],
-            "llm_exposed_files": report["coverage"].get("llm_exposed_files"),
-            "tool_processed_files": report["coverage"].get("tool_processed_files"),
-            "tasks": tasks, "gaps": gaps, "tools": tools,
-            "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
-                                                    "opencode_version")} for c in calls],
-            "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
-            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
-            "exploration": exploration(report)}
+           "ai_review": report["coverage"]["ai_review"]["status"], "review_outcome": review_outcome(report),
+           "summary": report["summary"],
+           "llm_exposed_files": report["coverage"].get("llm_exposed_files"),
+           "tool_processed_files": report["coverage"].get("tool_processed_files"),
+           "tasks": tasks, "gaps": gaps, "tools": tools,
+           "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
+                                                   "opencode_version")} for c in calls],
+           "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
+           "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
+           "exploration": exploration(report)}
     if exploring:
         out["exploring_calls"] = exploring
     return out

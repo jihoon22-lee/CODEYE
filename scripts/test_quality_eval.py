@@ -1040,13 +1040,13 @@ class ExplorationRunnerTests(unittest.TestCase):
         self.assertEqual(est["upper"]["requests"], int((3 * 1.1 + 2 * 1.1 * n) + 1.1 * (1 + n) + 4 + 0.999))
         self.assertGreater(est["upper"]["ledger_microusd"], plain["upper"]["ledger_microusd"] + 2 * call["upper_microusd"])
         self.assertIn("no cache hit", est["exploration"]["note"])
-        # The upper never assumes a cache hit: it covers the turns' settled costs when every
-        # token of the bound is a 5-minute cache write.
-        for k in range(1, n + 1):
-            tokens = f + (s + (k - 1) * (o + t) if k > 1 else 0)
-            self.assertLessEqual(gateway.front_cost({"input_tokens": 0, "cache_creation_input_tokens": int(tokens),
-                                                     "cache_read_input_tokens": 0, "output_tokens": o}, rates)[0],
-                                 call["upper_microusd"] / n * 1.5)
+        # The upper never assumes a cache hit: it is margin times what the relay would settle for
+        # the N turns if every input token of each were a 5-minute cache write.
+        settled = sum(gateway.front_cost({"input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": o,
+                                          "cache_creation_input_tokens": round(f + (s + (k - 1) * (o + t) if k > 1 else 0))},
+                                         rates)[0] for k in range(1, n + 1))
+        self.assertAlmostEqual(call["upper_microusd"], 1.5 * settled, delta=1.5 * n * 3)
+        self.assertEqual(est["exploration"]["max_input_bytes"], quality_eval.front_input_bytes(budget))
 
     def test_the_gate_counts_turns_as_requests_both_ways(self):
         import model_budget_relay as gateway
