@@ -92,7 +92,8 @@ DEFAULTS = {"margin": 1.5, "repair_rate": 0.1, "reserve_usd": "1.00", "request_r
 # Output tokens one call is assumed to write, per relay reasoning effort (the ledger's `effort`).
 # Output includes reasoning tokens. low is the measured basis of CONSTANTS and DEFAULTS; the others
 # are planning assumptions, not measurements: usage recorded in --history stays as measured at the
-# effort that history ran at. A call never exceeds the agent's --review-output-tokens.
+# effort that history ran at. A call never exceeds its role's output cap (role_limits: the role's
+# output_tokens, else --review-output-tokens, raised to HIGH_EFFORT_OUTPUT_TOKENS for xhigh or max).
 EFFORT_OUTPUT_TOKENS = {"low": DEFAULTS["output_tokens_upper"], "medium": 1500, "high": 4000, "xhigh": 8000,
                         "max": 12000}
 MODEL_TIMEOUT_RANGE = (1, 1800)  # seconds; codeye agent --model-timeout accepts 1s..30m
@@ -665,11 +666,12 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     prices: the ledger's (input, output) worst-case microUSD per token.
     effort: the relay's reasoning effort (the ledger's). Reasoning counts as output, so a cost that
     comes from constants or history input sizes assumes EFFORT_OUTPUT_TOKENS[effort] output tokens per
-    call (never above the agent's output budget); low keeps the measured numbers. Usage recorded in
+    call (never above the role's output cap, role_limits); low keeps the measured numbers. Usage recorded in
     history stays as measured, so history from a lower effort understates a higher-effort run.
     The agents' --model-effort and --model-roles (in budget as model_effort and model_roles) set
     each role's effort, effort the default of a role that names none, and a role's output_tokens
-    caps its assumption like --review-output-tokens.
+    caps its assumption like --review-output-tokens; a role that sends xhigh or max with no
+    output_tokens is capped at HIGH_EFFORT_OUTPUT_TOKENS or more, as role_limits gives it.
     front: the per-kind token rates of the Claude model (front_rates) when a role explores
     (exploring_roles). An exploring role's call is then priced as a whole conversation
     (explore_estimate) in both figures, and upper and expected also count requests (turns): the
