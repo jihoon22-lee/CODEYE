@@ -852,6 +852,13 @@ class AgentBudgetTests(unittest.TestCase):
         self.assertNotIn("role_efforts", base)
         low = quality_eval.estimate(plan, budget={"model_roles": {"investigate": {"effort": "low"}}})
         self.assertEqual(low["per_call_microusd"], base["per_call_microusd"])
+        # TC-449: a role that sends xhigh or max runs with at least the high-effort cap, so a small
+        # request budget output does not bound its assumption; one that only inherits the ledger's
+        # effort sends none and keeps the budget's cap.
+        small = quality_eval.estimate(plan, budget={"review_output_tokens": 4096, "model_roles": {"investigate": {"effort": "xhigh"}}},
+                                      effort="xhigh")
+        self.assertEqual(small["per_call_microusd"]["investigate"], int(tokens + quality_eval.EFFORT_OUTPUT_TOKENS["xhigh"] * prices[1]))
+        self.assertEqual(small["per_call_microusd"]["verify"], int(tokens + 4096 * prices[1]))
 
     def test_role_settings_are_validated_and_reach_the_agent(self):
         def args(**kw):
