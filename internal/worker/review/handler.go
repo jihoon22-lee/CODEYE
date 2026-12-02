@@ -363,14 +363,41 @@ func (s *roleStage) instructions(contract string) string {
 }
 
 // requestRules state the input, citation and prose rules of every role;
-// the prose length follows the request budget.
+// the prose length follows the request budget. An exploring task's
+// requests also admit what its reads returned (exploringRequestRules);
+// every other request carries requestRules unchanged.
 func (s *roleStage) requestRules() string {
-	return fmt.Sprintf(requestRules, s.limit().chars, 2*s.limit().chars)
+	rules := requestRules
+	if s.exploreText != "" {
+		rules = exploringRequestRules
+	}
+	return fmt.Sprintf(rules, s.limit().chars, 2*s.limit().chars)
+}
+
+// repairRules is the format repair's rule of this task's requests, the
+// exploring wording for an exploring task.
+func (s *roleStage) repairRules() string {
+	if s.exploreText != "" {
+		return exploringRepairRules
+	}
+	return repairRules
 }
 
 const requestRules = "\nUse only the provided input. No code execution, test runs, reproduction or external access: never claim any. " +
 	"Source excerpts show each line as \"<line>| <text>\"; the numbers are not part of the source. Cite only evidence and observation IDs given in this input. " +
 	citationRule + " Add no paths or other fields. " +
+	"Keep every text field under %d characters of concise Korean prose (a mechanism under %d)."
+
+// exploringRequestRules is requestRules for a request that may read the
+// snapshot with the platform's tools: the lines a read returned are input
+// too, and the evidence ID a read returned is citable within the lines it
+// covers (a search hit has none).
+const exploringRequestRules = "\nUse only the provided input and what the codeye_ tools returned in this call. " +
+	"No code execution, test runs, reproduction or external access: never claim any. " +
+	"Source excerpts and read results show each line as \"<line>| <text>\"; the numbers are not part of the source. " +
+	"Cite only evidence and observation IDs given in this input or returned by codeye_read_source; search results carry no evidence ID. " +
+	citationRule + " A read's evidence ID covers the lines of its \"lines:\" header: cite within them, with a range for a code or test file, " +
+	"by the ID alone for any other file. Add no paths or other fields. " +
 	"Keep every text field under %d characters of concise Korean prose (a mechanism under %d)."
 
 // citationRule is how every role cites code and test lines (record.MaxCitedLines,
@@ -383,6 +410,12 @@ const citationRule = "Cite a code or test excerpt as \"<evidence id>:<start>-<en
 const repairRules = "\nFormat repair: your previous output was rejected with the platform error codes in input.repair.output_errors; " +
 	"input.repair.items names each rejected item by list, 1-based index and field, with the cited evidence_id when the fault is a citation. " +
 	"Return the complete result again in the same contract, citing only IDs from this input and an excerpt of more than 80 lines only as \"<evidence id>:<start>-<end>\"."
+
+// exploringRepairRules is repairRules for an exploring request.
+const exploringRepairRules = "\nFormat repair: your previous output was rejected with the platform error codes in input.repair.output_errors; " +
+	"input.repair.items names each rejected item by list, 1-based index and field, with the cited evidence_id when the fault is a citation. " +
+	"Return the complete result again in the same contract, citing only IDs from this input or returned by codeye_read_source " +
+	"and an excerpt or read of more than 80 lines only as \"<evidence id>:<start>-<end>\"."
 
 // outputRepair carries fixed codes and, for document scope failures, choices
 // derived from the excerpts already sent to the model; items names each
@@ -428,7 +461,7 @@ func (s *roleStage) fitItems(repair *outputRepair, issues []itemIssue, instructi
 // fits reports whether the request text fits the budget, keeping room for
 // one repair request when reserve is set.
 func (s *roleStage) fits(instructions string, input []byte, reserve bool) (int, bool) {
-	n := len(opencode.Prompt(opencode.Request{Role: s.role, Instructions: instructions + repairRules, Input: input, Explore: s.exploreRequest()}))
+	n := len(opencode.Prompt(opencode.Request{Role: s.role, Instructions: instructions + s.repairRules(), Input: input, Explore: s.exploreRequest()}))
 	if reserve {
 		n += s.limit().reserve
 	}
@@ -481,7 +514,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		}
 		text := instructions
 		if repair != nil {
-			text += repairRules
+			text += s.repairRules()
 		}
 		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
 			Explore: s.exploreRequest()}

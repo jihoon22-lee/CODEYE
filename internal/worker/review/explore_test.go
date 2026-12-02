@@ -277,10 +277,10 @@ func TestExploringInvestigation(t *testing.T) {
 		t.Fatalf("cited %s: %+v", cited, e)
 	}
 	for _, q := range caller.requests {
-		if q.Role == record.StageInvestigate && (q.Explore == nil || !strings.Contains(q.Instructions, "읽기 전용 탐색 지침")) {
+		if q.Role == record.StageInvestigate && (q.Explore == nil || !strings.Contains(q.Instructions, "모델 직접 읽기 지침")) {
 			t.Fatal("investigate request without the exploration instruction")
 		}
-		if q.Role != record.StageInvestigate && q.Role != record.StageVerify && (q.Explore != nil || strings.Contains(q.Instructions, "읽기 전용 탐색")) {
+		if q.Role != record.StageInvestigate && q.Role != record.StageVerify && (q.Explore != nil || strings.Contains(q.Instructions, "모델 직접 읽기 지침")) {
 			t.Fatalf("%s explored", q.Role)
 		}
 	}
@@ -456,7 +456,7 @@ func TestNoExplorationWithoutTheSwitch(t *testing.T) {
 	caller := &scriptedCaller{script: validScript(t)}
 	runRole(t, j, vetStub{}, caller, "1.30.0")
 	for _, q := range caller.requests {
-		if q.Explore != nil || strings.Contains(q.Instructions, "읽기 전용 탐색") || strings.Contains(opencode.Prompt(q), "codeye_ tools") {
+		if q.Explore != nil || strings.Contains(q.Instructions, "모델 직접 읽기 지침") || strings.Contains(opencode.Prompt(q), "codeye_ tools") {
 			t.Fatalf("%s explored without the switch", q.Role)
 		}
 	}

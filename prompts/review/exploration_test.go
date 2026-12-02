@@ -19,7 +19,7 @@ func TestExplorationInstruction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if slices.Contains(sel.Files, ExplorationFile) || strings.Contains(sel.Text, "읽기 전용 탐색") {
+		if slices.Contains(sel.Files, ExplorationFile) || strings.Contains(sel.Text, "모델 직접 읽기 지침") {
 			t.Fatalf("%s carries the exploration instruction", role)
 		}
 		x, text, err := WithExploration(sel)
