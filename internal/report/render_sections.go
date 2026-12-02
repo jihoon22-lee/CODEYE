@@ -1106,7 +1106,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 </head>
 <body class="review-theme report-export">
 <header class="export-brand-bar"><div class="export-brand-inner report-brand">
-<span class="report-mark">{{reportIcon "scan-eye"}}</span>
+<span class="report-mark">{{reportIcon "eye"}}</span>
 <strong>CODEYE</strong><span class="report-brand-label">{{.L.Label "report.document"}}</span>
 </div></header>
 <div class="report-layout export-page">

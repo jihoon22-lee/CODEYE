@@ -6,6 +6,16 @@ export const ko = {
   appName: 'CODEYE',
   eyebrow: '코드를 보는 눈',
   skipToMain: '본문으로 건너뛰기',
+  theme: {
+    label: '화면 색',
+    choices: { system: '시스템 설정을 따름', light: '밝게', dark: '어둡게' },
+    note: '이 브라우저에 저장됩니다. 보고서 화면도 같은 색을 씁니다. 내려받은 HTML 보고서는 여는 사람의 시스템 설정을 따르고, 인쇄는 항상 흰 종이에 합니다.',
+  },
+  errorBoundary: {
+    title: '이 화면을 그리지 못했습니다',
+    body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
+    reload: '페이지 다시 불러오기',
+  },
   nav: { label: '주 메뉴', projects: '프로젝트·분석', doctor: '도구' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---

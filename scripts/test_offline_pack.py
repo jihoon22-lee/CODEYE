@@ -41,6 +41,18 @@ class WebCheck(unittest.TestCase):
             self.assertIn(host, text)
         self.assertIn("source map from a remote host", text)
 
+    def test_gzip_copies_must_match_the_scanned_file(self):
+        import gzip
+        js = b'console.log("CODEYE")'
+        self.assertEqual(self.scan({"assets/a.js": js, "assets/a.js.gz": gzip.compress(js)}), [])
+        hidden = gzip.compress(b'fetch("https://telemetry.example.org/v1")')
+        problems = self.scan({"assets/a.js": js, "assets/a.js.gz": hidden, "assets/b.js.gz": gzip.compress(js), "assets/c.js": js, "assets/c.js.gz": b"not gzip"})
+        self.assertEqual(sorted(problems), [
+            "assets/a.js.gz: gzip copy does not match a.js",
+            "assets/b.js.gz: gzip copy does not match b.js",
+            "assets/c.js.gz: gzip copy does not match c.js",
+        ])
+
     def test_the_built_web_app_when_present(self):
         dist = ROOT / "web" / "dist"
         if not (dist / "index.html").is_file():

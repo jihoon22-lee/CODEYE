@@ -1,6 +1,5 @@
 import { BaselinePicker } from './RunHistory';
-import { ReportPanel } from './ReportPanel';
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
 import { improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
@@ -14,6 +13,10 @@ import type { StreamMode } from './runStream';
 import { StageList } from './StageView';
 import { CopyText } from './CopyText';
 import { useRunPolling } from './useRunPolling';
+import { reportKo } from './locales/report-ko';
+
+// The report's screen is most of the app's code; it loads when a run with a report is opened.
+const ReportPanel = lazy(() => import('./ReportPanel').then(m => ({ default: m.ReportPanel })));
 import { PullRequestPanel } from './PullRequestPanel';
 import { requestedRunScope, RunScopeField } from './RunScopeField';
 
@@ -228,9 +231,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
     {terminal && run?.reportRevision && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
-    {terminal && run?.reportRevision && <div className="run-report"><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
+    {terminal && run?.reportRevision && <div className="run-report"><Suspense fallback={<p role="status" className="report-loading">{reportKo.loading}</p>}><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
-      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} /></div>}
+      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
   </div>;
 }
 

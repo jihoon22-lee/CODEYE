@@ -3,14 +3,17 @@ import { AdminView } from './AdminView';
 import { personName } from './accounts';
 import type { Api } from './api';
 import { DoctorView } from './DoctorView';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { Idempotency } from './idempotency';
 import { CopyText } from './CopyText';
 import { ko as t } from './locales/ko';
+import { Mark } from './Mark';
 import { PasswordForm } from './PasswordForm';
 import { ProjectsView } from './ProjectsView';
 import { createRouter, screenKey, type Route, type Router } from './router';
 import type { SessionController, SessionState } from './session';
 import { SignInForm } from './SignInForm';
+import { ThemeChoiceField } from './theme';
 import { ToolsView } from './ToolsView';
 
 type View = 'projects' | 'tools' | 'doctor' | 'account' | 'admin';
@@ -102,7 +105,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
     <a className="skip" href="#main" onClick={e => { e.preventDefault(); dismissReportLanding(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
     <main onClickCapture={cancelLanding} onKeyDownCapture={cancelLanding} onWheelCapture={cancelLanding} onTouchMoveCapture={cancelLanding}>
       <header>
-        <span className="brand">{t.appName}<span>{t.eyebrow}</span></span>
+        <span className="brand"><Mark className="brand-mark" /><span className="brand-name">{t.appName}<span>{t.eyebrow}</span></span></span>
         {!forced && <nav aria-label={t.nav.label}>
           <NavButton current={shown} view="projects" onSelect={() => navigate({ view: 'projects' })}>{t.nav.projects}</NavButton>
           <NavButton current={shown === 'doctor' ? 'tools' : shown} view="tools" onSelect={() => navigate({ view: 'tools' })}>{t.nav.doctor}</NavButton>
@@ -114,17 +117,18 @@ export function App({ api, controller, idempotency, router: given }: Props) {
       </header>
       {signedIn?.logoutFailed && <p role="alert" className="error">{t.session.logoutFailed}</p>}
       {passwordSet && !forced && shown === 'projects' && <p role="status">{t.accounts.password.done}</p>}
-      <div id="main" tabIndex={-1}>
+      <div id="main" tabIndex={-1}><ErrorBoundary resetKey={`${shown}:${screen}`}>
         {shown === 'doctor' ? <DoctorView />
           : shown === 'tools' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'runtimes' }) : undefined} onOpenCode={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'opencode' }) : undefined} /> : <DoctorView />)
           : !signedIn ? <ConnectionPanel session={session} controller={controller} />
           : shown === 'account' ? <>
             <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
+            {!forced && <section className="panel account-theme" aria-label={t.theme.label}><ThemeChoiceField /></section>}
             {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
           </>
           : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
           : <ProjectsView api={api} userId={signedIn.userId} isAdmin={signedIn.isAdmin} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
-      </div>
+      </ErrorBoundary></div>
     </main>
   </>;
 }

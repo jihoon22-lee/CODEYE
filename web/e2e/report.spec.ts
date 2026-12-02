@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 test('saved report navigation follows scroll and fragment links under CSP', async ({page}, info) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const css = ['tabler.css', 'report.css', 'export.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
+  const css = ['tokens.css', 'tabler.css', 'report.css', 'export.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const script = readFileSync(new URL('export-navigation.js', assets), 'utf8');
   const hash = createHash('sha256').update(script).digest('base64');
   const sections = { overview: '종합', documents: '문서 분석', code_review: '코드 분석', appendix: '부록' };
@@ -52,7 +52,7 @@ test('saved report navigation follows scroll and fragment links under CSP', asyn
 
 test('long saved source scrolls inside the HTML finding card at mobile and desktop widths', async ({page}) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const css = ['tabler.css', 'report.css', 'export.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
+  const css = ['tokens.css', 'tabler.css', 'report.css', 'export.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const tail = 'END_OF_SAVED_SOURCE';
   await page.setContent(`<!DOCTYPE html><html lang="ko"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>
     <body class="review-theme report-export"><div class="report-layout export-page"><main class="report-main">
@@ -89,7 +89,7 @@ test('long saved source scrolls inside the HTML finding card at mobile and deskt
 
 test('comparison rows keep the example and opened document within the web report', async ({page}) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const styles = ['tabler.css', 'report.css'].map(name => readFileSync(new URL(name, assets), 'utf8'));
+  const styles = ['tokens.css', 'tabler.css', 'report.css'].map(name => readFileSync(new URL(name, assets), 'utf8'));
   styles.push(...['style.css', 'report.css'].map(name => readFileSync(new URL('../src/' + name, import.meta.url), 'utf8')));
   await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles.join('\n')}</style>
     <article class="report-document review-theme web-report"><div class="report-layout"><aside class="report-rail">종합</aside>
@@ -123,7 +123,7 @@ test('comparison rows keep the example and opened document within the web report
 
 test('mobile source wraps every code line and can scroll complete unwrapped code', async ({page}) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const css = ['tabler.css', 'report.css', 'workbench.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
+  const css = ['tokens.css', 'tabler.css', 'report.css', 'workbench.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const line = '    fmt.Printf("the report records this format expression", firstArgument, secondArgument)';
   await page.setViewportSize({width:390,height:844});
   await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>
@@ -153,7 +153,7 @@ test('mobile source wraps every code line and can scroll complete unwrapped code
 
 test('saved report focuses one mobile finding while retaining its list, links and print source', async ({page}) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const css = ['tabler.css', 'report.css', 'workbench.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
+  const css = ['tokens.css', 'tabler.css', 'report.css', 'workbench.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const script = readFileSync(new URL('export-navigation.js', assets), 'utf8');
   const finding = (id: string, title: string) => `
     <section class="report-group"><div class="report-export-workbench">
@@ -208,7 +208,7 @@ test('saved report focuses one mobile finding while retaining its list, links an
 
 test('action cards keep status, line numbers and expanders inside phone and desktop widths', async ({page}) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const css = ['tabler.css', 'report.css', 'workbench.css', 'actions.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
+  const css = ['tokens.css', 'tabler.css', 'report.css', 'workbench.css', 'actions.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const longPath = 'internal/gateway/' + 'very_long_directory_name/'.repeat(4) + 'forward.go';
   const line = (n: number, text: string) => `<span class="source-line"><span class="source-line-number" aria-hidden="true">${n}</span><span class="source-line-code">${text}</span></span>`;
   await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>
@@ -262,8 +262,8 @@ test('action cards keep status, line numbers and expanders inside phone and desk
 for (const surface of ['web panel', 'saved HTML']) {
   test(`${surface} keeps long unbreakable values of action cards and findings inside the report`, async ({page}) => {
     const assets = new URL('../../internal/report/reportui/', import.meta.url);
-    const names = surface === 'web panel' ? ['tabler.css', 'report.css', '../../../web/src/report.css', 'workbench.css', 'actions.css', '../../../web/src/style.css']
-      : ['tabler.css', 'report.css', 'export.css', 'workbench.css', 'actions.css'];
+    const names = surface === 'web panel' ? ['tokens.css', 'tabler.css', 'report.css', '../../../web/src/report.css', 'workbench.css', 'actions.css', '../../../web/src/style.css']
+      : ['tokens.css', 'tabler.css', 'report.css', 'export.css', 'workbench.css', 'actions.css'];
     const css = names.map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
     const [open, close] = surface === 'web panel'
       ? ['<main><div class="project-detail"><article class="report-document review-theme web-report sectioned-report"><div class="report-layout"><div class="report-main">', '</div></div></article></div></main>']
@@ -336,7 +336,7 @@ for (const surface of ['web panel', 'saved HTML']) {
 
 test('a link from an action card opens the collapsed blocks around its target in the saved HTML', async ({page}, info) => {
   const assets = new URL('../../internal/report/reportui/', import.meta.url);
-  const css = ['tabler.css', 'report.css', 'export.css', 'workbench.css', 'actions.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
+  const css = ['tokens.css', 'tabler.css', 'report.css', 'export.css', 'workbench.css', 'actions.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const script = readFileSync(new URL('export-navigation.js', assets), 'utf8');
   const hash = createHash('sha256').update(script).digest('base64');
   const file = info.outputPath('actions.html');

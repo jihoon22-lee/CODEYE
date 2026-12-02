@@ -321,7 +321,7 @@
 
 .report-export :where(a):not(.btn, .nav-link) {
   color: var(--report-blue);
-  text-decoration-color: #809ac5;
+  text-decoration-color: var(--cy-line-strong);
   text-decoration-thickness: .08em;
   text-underline-offset: .18em;
 }
@@ -398,7 +398,7 @@
 
 .report-export th {
   color: var(--report-muted);
-  background: #edf2f8;
+  background: var(--report-raised);
   font-weight: 650;
 }
 
@@ -513,7 +513,7 @@
   }
 
   .review-theme.report-export {
-    background: #fff;
+    background: var(--cy-canvas);
   }
 
   .export-hero-meta,

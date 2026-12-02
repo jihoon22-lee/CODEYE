@@ -15,6 +15,9 @@ var reportIcons embed.FS
 //go:embed reportui/font.css
 var reportFontCSS string
 
+//go:embed reportui/tokens.css
+var reportTokensCSS string
+
 //go:embed reportui/noto-sans-kr.woff2
 var reportFont []byte
 
@@ -56,7 +59,7 @@ var notoSansKRNotice string
 // The same font and components are bundled by the web app. The saved HTML has
 // no companion files, so use a data URL for the font in this renderer.
 var reportFontURL = "data:font/woff2;base64," + base64.StdEncoding.EncodeToString(reportFont)
-var sectionedExportCSS = strings.Replace(reportFontCSS, "./noto-sans-kr.woff2", reportFontURL, 1) +
+var sectionedExportCSS = reportTokensCSS + strings.Replace(reportFontCSS, "./noto-sans-kr.woff2", reportFontURL, 1) +
 	reportTablerCSS + reportThemeCSS + reportExportCSS + reportWorkbenchCSS + reportActionsCSS
 
 type reportTimestamp struct {
