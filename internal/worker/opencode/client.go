@@ -448,8 +448,11 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		// The endpoint closes with the call; what it served is kept for the
 		// record whatever the call's outcome.
 		log := tools.Close()
-		reply.Exploration = &Exploration{Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls), Exhausted: log.Exhausted,
-			Turns: stepsSeen(run.Stdout.Data, len(log.Calls))}
+		reply.Exploration = &Exploration{Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls), Exhausted: log.Exhausted}
+		// Whatever the outcome, the steps the output started and the tokens
+		// of the steps it finished are kept; a collected answer replaces
+		// them below.
+		reply.Exploration.Turns, reply.Usage = stepsSeen(run.Stdout.Data, len(log.Calls))
 		if !log.Listed && run.Status == executor.StatusExited && run.Cleanup == executor.CleanupConfirmed && outcome(run) == "" {
 			reply.Cleanup, reply.Reason = run.Cleanup, ReasonExplorationUnavailable
 			return
@@ -483,8 +486,12 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	if exploring {
 		var turns int
-		reply.Output, reply.Usage, turns, reply.Reason = collectSteps(run.Stdout.Data, proof)
+		var usage *Usage
+		reply.Output, usage, turns, reply.Reason = collectSteps(run.Stdout.Data, proof)
 		reply.Exploration.Turns = max(turns, reply.Exploration.Turns)
+		if usage != nil {
+			reply.Usage = usage
+		}
 	} else {
 		reply.Output, reply.Usage, reply.Reason = collect(run.Stdout.Data, proof)
 	}
@@ -640,24 +647,40 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 // tool or a permission request is policy_blocked, whatever its status.
 // Usage is summed over the steps; turns is the number of steps. The answer
 // then passes the same checks as a single-message reply.
-// stepsSeen counts the reply steps an exploring call's output started,
-// whatever its outcome; a call that made tool calls had at least one step
-// even when the output was cut before it (a cancelled call). The call
-// record then always has turns next to its tool calls.
-func stepsSeen(raw []byte, toolCalls int) int {
+// stepsSeen counts the reply steps an exploring call's output started and
+// sums the tokens of the steps it finished, whatever its outcome; a call
+// that made tool calls had at least one step even when the output was cut
+// before it (a cancelled call). The call record then always has turns next
+// to its tool calls, and the usage the provider reported for the steps it
+// finished. usage is nil when no finished step reported tokens.
+func stepsSeen(raw []byte, toolCalls int) (int, *Usage) {
 	n := 0
+	var usage *Usage
 	for line := range bytes.Lines(raw) {
 		var event struct {
 			Type string `json:"type"`
+			Part struct {
+				Tokens *Usage `json:"tokens"`
+			} `json:"part"`
 		}
-		if json.Unmarshal(line, &event) == nil && event.Type == "step_start" {
+		if json.Unmarshal(line, &event) != nil {
+			continue
+		}
+		switch {
+		case event.Type == "step_start":
 			n++
+		case event.Type == "step_finish" && event.Part.Tokens != nil:
+			if usage == nil {
+				usage = &Usage{}
+			}
+			usage.Input += event.Part.Tokens.Input
+			usage.Output += event.Part.Tokens.Output
 		}
 	}
 	if n == 0 && toolCalls > 0 {
-		return 1
+		n = 1
 	}
-	return n
+	return n, usage
 }
 
 func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, string) {

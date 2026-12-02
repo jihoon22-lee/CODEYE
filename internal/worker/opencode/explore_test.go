@@ -77,16 +77,50 @@ func TestCollectStepsJoinsTheTurns(t *testing.T) {
 	}
 }
 
-// A call cancelled or failed after tool calls still has turns: the steps
-// its output started, at least one when it made tool calls, so its record
-// never holds tool calls without turns.
+// A call cancelled or failed after tool calls still has turns and usage:
+// the steps its output started (at least one when it made tool calls, so
+// its record never holds tool calls without turns) and the tokens of the
+// steps it finished.
 func TestStepsSeenOfACutCall(t *testing.T) {
-	raw := []byte(stepEvents(toolStep("codeye_read_source", 1), toolStep("codeye_read_source", 1)))
-	if n := stepsSeen(raw, 2); n != 2 {
-		t.Fatalf("steps %d", n)
+	raw := []byte(stepEvents(toolStep("codeye_read_source", 5), toolStep("codeye_read_source", 7)))
+	if n, u := stepsSeen(raw, 2); n != 2 || u == nil || *u != (Usage{Input: 12, Output: 2}) {
+		t.Fatalf("steps %d usage %+v", n, u)
 	}
-	if stepsSeen(nil, 3) != 1 || stepsSeen(nil, 0) != 0 || stepsSeen([]byte("not json\n"), 1) != 1 {
+	if n, u := stepsSeen(nil, 3); n != 1 || u != nil {
 		t.Fatal("a cut output")
+	}
+	if n, _ := stepsSeen(nil, 0); n != 0 {
+		t.Fatal("no output")
+	}
+	if n, _ := stepsSeen([]byte("not json\n"), 1); n != 1 {
+		t.Fatal("a broken output")
+	}
+}
+
+// The reply of an exploring call that was cancelled, failed or answered
+// out of form keeps the usage of the steps it finished.
+func TestCutCallKeepsItsUsage(t *testing.T) {
+	dir := t.TempDir()
+	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", CredentialFile: cred, Timeout: time.Minute, Explore: true}
+	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`), Explore: nopSource{}}
+	steps := stepEvents(toolStep("codeye_list_files", 5), toolStep("codeye_list_files", 7))
+	for name, result := range map[string]executor.Result{
+		"cancelled":  {Status: executor.StatusCancelled, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(steps)}},
+		"failed":     {Status: executor.StatusExited, ExitCode: new(1), Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(steps)}},
+		"incomplete": successful(steps),
+	} {
+		run := runnerFunc(func(ctx context.Context, s executor.Spec) executor.Result {
+			if len(s.Args) == 1 {
+				return successful(Version + "\n")
+			}
+			toolRPC(t, s.OpenCodeTools, "tools/list", nil)
+			return result
+		})
+		reply := cfg.Review(t.Context(), run, q)
+		if reply.Reason == "" || reply.Usage == nil || *reply.Usage != (Usage{Input: 12, Output: 2}) || reply.Exploration == nil || reply.Exploration.Turns != 2 {
+			t.Fatalf("%s: %+v usage %+v", name, reply, reply.Usage)
+		}
 	}
 }
 
