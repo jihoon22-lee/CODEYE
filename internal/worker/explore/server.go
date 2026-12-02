@@ -507,7 +507,7 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 	// file's path and line numbers as the hits are added.
 	room -= entryBytes(*c) + 64
 	var out strings.Builder
-	used, scanned := 0, 0
+	used, scanned, ended := 0, 0, false
 	var scannedBytes int64
 	for _, f := range s.files0() {
 		if !under(f.Path, c.Path) {
@@ -515,7 +515,7 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 		}
 		if s.ctx.Err() != nil {
 			// The call has ended: what was found is not shown anyway.
-			c.Truncated = true
+			c.Truncated, ended = true, true
 			break
 		}
 		if scanned >= MaxSearchFiles || scannedBytes+f.Size > MaxSearchBytes {
@@ -569,6 +569,8 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 	}
 	text := out.String()
 	switch {
+	case c.Hits == 0 && ended:
+		text = "nothing is shown\n"
 	case c.Hits == 0 && c.Truncated:
 		text = "matching lines exist, but none is shown\n"
 	case c.Hits == 0 && c.ScanLimited:
@@ -577,6 +579,8 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 		text = "no matching lines\n"
 	}
 	switch {
+	case ended:
+		text += "(search cut: the request has ended)\n"
 	case c.ScanLimited:
 		text += fmt.Sprintf("(search cut: searched the first %d files; one search reads at most %d files or %d MiB; narrow it with path_prefix)\n",
 			scanned, MaxSearchFiles, MaxSearchBytes>>20)
@@ -607,7 +611,7 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string, error
 	}
 	c.Path = prefix
 	var out strings.Builder
-	n, scanned, bound := 0, 0, false
+	n, scanned, bound, ended := 0, 0, false, false
 	var scannedBytes int64
 	for _, f := range s.files0() {
 		if !under(f.Path, c.Path) {
@@ -615,7 +619,10 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string, error
 		}
 		line := f.Path + "\n"
 		switch {
-		case s.ctx.Err() != nil || n == maxListEntries || out.Len()+len(line) > remain-noteBytes:
+		case s.ctx.Err() != nil:
+			// The call has ended: what was found is not shown anyway.
+			c.Truncated, ended = true, true
+		case n == maxListEntries || out.Len()+len(line) > remain-noteBytes:
 			c.Truncated = true
 		case scanned >= maxListEntries || scannedBytes+f.Size > MaxSearchBytes:
 			c.Truncated, bound = true, true
@@ -643,6 +650,8 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string, error
 		text = "no files\n"
 	}
 	switch {
+	case ended:
+		text += "(list cut: the request has ended)\n"
 	case bound:
 		text += fmt.Sprintf("(list cut: one listing checks at most %d files or %d MiB; narrow it with path_prefix)\n", maxListEntries, MaxSearchBytes>>20)
 	case c.Truncated && n == maxListEntries:
