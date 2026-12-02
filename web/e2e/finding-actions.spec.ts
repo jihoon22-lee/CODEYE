@@ -51,7 +51,7 @@ test('a finding opens from its link, copies its fix request and is judged from i
   await expect(value(actions, '현재 프로젝트 판정')).toHaveText('오탐');
   await expect(value(actions, atPublication)).toHaveText('열림');
   await expect(actions.getByRole('note')).toContainText('게시 뒤 판정이 바뀌었습니다');
-  await expect(card.getByText('게시 시점 열림 → 현재 오탐', { exact: true })).toBeVisible();
+  await expect(card.locator('summary').first()).toContainText('게시 시점 열림 → 현재 오탐');
   await expect(card).toBeInViewport();
 
   // The link survives a reload; the judgement is the project's now.
