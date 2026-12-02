@@ -283,6 +283,8 @@ describe('tools panel', () => {
     await flush();
     // One table per language group (ToolsView.test.tsx covers the grouping).
     const go = document.querySelector('[data-tool="go"]')!.textContent;
+    // Each tool's row is headed by the tool's name.
+    expect(within(document.querySelector<HTMLElement>('[data-tool="go"]')!).getByRole('rowheader').textContent).toBe('go');
     const cppcheck = document.querySelector('[data-tool="cppcheck"]')!.textContent;
     expect(go).toContain(t.tools.statuses.found!);
     expect(cppcheck).toContain(t.tools.statuses.not_found!);
