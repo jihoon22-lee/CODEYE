@@ -400,6 +400,10 @@ class ToolModeTest(unittest.TestCase):
         self.assertEqual((status, body["stop_reason"]), (200, "tool_use"))
         self.assertEqual([b["type"] for b in body["content"]], ["thinking", "tool_use"])
         self.assertEqual(body["content"][1]["name"], "codeye_list_files")
+        self.assertEqual(body["content"][1]["caller"], {"type": "direct"})  # the real API tags every tool_use block
+        events = [json.loads(line[6:]) for line in f.message_events(body).decode().splitlines() if line.startswith("data: ")]
+        started = next(e for e in events if e["type"] == "content_block_start" and e["content_block"]["type"] == "tool_use")
+        self.assertEqual(started["content_block"]["caller"], {"type": "direct"})
         self.assertIn("input_json_delta", f.message_events(body).decode())
         self.assertEqual(f.tool_results(self.messages(["a", "b"])), ["a", "b"])
 

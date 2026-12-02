@@ -397,6 +397,117 @@ class SettlementTests(unittest.TestCase):
         self.assertEqual(g.evaluate_front(200, self.stream(start, huge, stop), self.prepared(), SONNET)["halt"], "usage_out_of_bounds")
 
 
+class ReplayedBlockTests(FrontCase):
+    """What the client echoes back on a replayed block: the direct caller
+    the API puts on every tool_use block passes, nothing else does, and a
+    rejection names what was unknown (positions and safe names, never values)."""
+
+    def second_turn(self):
+        body = first_request()
+        (status, _, raw), _ = self.post(body)
+        self.assertEqual(status, 200, raw)
+        return body, raw, next_request(body, raw, "svc/a.go")
+
+    def tool_uses(self, request):
+        return [b for m in request["messages"] if m["role"] == "assistant" for b in m["content"] if b["type"] == "tool_use"]
+
+    def test_a_direct_caller_is_accepted_forwarded_unchanged_and_attributed(self):
+        body, raw, second = self.second_turn()
+        calls = self.tool_uses(second)
+        self.assertTrue(calls and all(c["caller"] == {"type": "direct"} for c in calls))  # the fake emits it, the client echoes it
+        (status, _, reply), sent = self.post(second)
+        self.assertEqual(status, 200, reply)
+        forwarded = sorted(self.dump.glob("*.json"))[-1].read_text()
+        self.assertEqual(forwarded, json.dumps(json.loads(sent), ensure_ascii=False, indent=1))
+        self.assertIn('"caller"', forwarded)
+        reserve = self.records("reserve")[-1]
+        self.assertEqual((reserve["turn"], reserve["conversation"]), (2, SESSION))
+        # Turn 2's prefix is turn 1's whole request (caller or not): the digest leaves only cache_control out.
+        self.assertEqual(reserve["prefix_sha256"], self.records("reserve")[0]["messages_sha256"])
+        third = next_request(second, reply, "svc/b.go")
+        (status, _, again), _ = self.post(third)
+        self.assertEqual(status, 200, again)
+        self.assertEqual(self.records("reserve")[-1]["prefix_sha256"], self.records("reserve")[1]["messages_sha256"])
+        self.assertEqual(self.records("rejected"), [])
+
+    def test_a_caller_other_than_direct_is_rejected_before_reservation(self):
+        _, _, second = self.second_turn()
+        variants = {"code execution": {"type": "code_execution_20260120", "tool_id": "srvtoolu_SECRETVALUE"},
+                    "older code execution": {"type": "code_execution_20250825", "tool_id": "srvtoolu_x"},
+                    "direct with a field": {"type": "direct", "tool_id": "srvtoolu_SECRETVALUE"},
+                    "empty": {}, "not an object": "direct", "null": None, "list": ["direct"]}
+        before = len(self.upstream_calls())
+        for name, caller in variants.items():
+            with self.subTest(name):
+                request = json.loads(json.dumps(second))
+                self.tool_uses(request)[0]["caller"] = caller
+                (status, _, error), _ = self.post(request)
+                self.assertEqual((status, json.loads(error)["error"]["code"]), (400, "tool_caller_not_allowed"))
+        self.assertEqual(len(self.upstream_calls()), before)
+        self.assertEqual(len(self.records("reserve")), 1)
+        rows = self.records("rejected")
+        self.assertEqual(len(rows), len(variants))
+        first = rows[0]
+        self.assertEqual((first["turn"], first["detail"]["block_type"], first["detail"]["caller_type"]),
+                         (2, "tool_use", "code_execution_20260120"))
+        self.assertRegex(first["detail"]["where"], r"^messages\[\d+\]\.content\[\d+\]$")
+        self.assertEqual(rows[2]["detail"]["names"], ["tool_id"])
+        self.assertNotIn("SECRETVALUE", Path(self.ledger_path).read_text())
+        self.assertNotIn("SECRETVALUE", json.dumps(self.events))
+
+    def test_a_rejection_names_what_was_unknown_and_never_a_value(self):
+        _, _, second = self.second_turn()
+        def with_block(request, index, **change):
+            request = json.loads(json.dumps(request))
+            request["messages"][index]["content"][0].update(change)
+            return request
+        cases = {
+            "unknown field on a replayed tool_use": (self.mutate(second, "tool_use", toolset_name="TEXTVALUE"),
+                                                     "unsupported_block_field", {"names": ["toolset_name"], "block_type": "tool_use"}),
+            "unknown field on a text block": (with_block(first_request(), 0, citations=[{"cited_text": "TEXTVALUE"}]),
+                                              "unsupported_block_field", {"names": ["citations"], "block_type": "text",
+                                                                         "where": "messages[0].content[0]"}),
+            "unknown block type": (first_request(messages=[{"role": "user", "content": [{"type": "document", "source": "TEXTVALUE"}]}]),
+                                   "unsupported_content_block", {"block_type": "document", "where": "messages[0].content[0]"}),
+            "unsafe block type": (first_request(messages=[{"role": "user", "content": [{"type": "a b TEXTVALUE"}]}]),
+                                  "unsupported_content_block", {"block_type": "_unsafe_name_"}),
+            "unknown top level field": (first_request(service_tier="auto", context_management={"x": "TEXTVALUE"}),
+                                        "unsupported_field", {"names": ["context_management", "service_tier"], "where": "request"}),
+            "unknown message key": (first_request(messages=[{"role": "user", "content": "a", "name": "TEXTVALUE"}]),
+                                    "unsupported_role", {"names": ["name"], "where": "messages[0]"}),
+            "unknown tool key": (first_request(tools=[dict(TOOLS[0], defer_loading=True)] + TOOLS[1:]),
+                                 "tool_not_allowed", {"names": ["defer_loading"], "where": "tools[0]", "tool": TOOLS[0]["name"]}),
+            "foreign tool": (first_request(tools=[dict(TOOLS[0], name="bash")]), "tool_not_allowed",
+                             {"tool": "bash", "where": "tools[0]"}),
+            "unknown system key": (first_request(system=[{"type": "text", "text": "x", "citations": []}]),
+                                   "unsupported_block_field", {"names": ["citations"], "where": "system[0]"}),
+        }
+        for name, (request, code, detail) in cases.items():
+            with self.subTest(name):
+                before = len(self.records("rejected"))
+                (status, _, error), _ = self.post(request)
+                self.assertEqual((status, json.loads(error)["error"]["code"]), (400, code), error)
+                row = self.records("rejected")[before]
+                self.assertEqual(row["code"], code)
+                for key, value in detail.items():
+                    self.assertEqual(row["detail"][key], value, (name, key))
+        (status, _, error), _ = self.post(first_request(), {"anthropic-beta": BETAS + ",weird-beta-2099-01-01"})
+        self.assertEqual(json.loads(error)["error"]["code"], "beta_not_allowed")
+        self.assertEqual(self.records("rejected")[-1]["detail"], {"where": "anthropic-beta", "names": ["weird-beta-2099-01-01"]})
+        self.assertNotIn("TEXTVALUE", Path(self.ledger_path).read_text())
+        logged = [e for e in self.events if e.get("event") == "rejected"]
+        self.assertTrue(logged and all("detail" in e for e in logged))
+        self.assertNotIn("TEXTVALUE", json.dumps(self.events))
+
+    def mutate(self, request, kind, **change):
+        request = json.loads(json.dumps(request))
+        for message in request["messages"]:
+            for block in message["content"] if isinstance(message["content"], list) else []:
+                if block["type"] == kind:
+                    block.update(change)
+        return request
+
+
 class EchoTests(FrontCase):
     """--allow-model-echo learns from every turn the relay returned: the
     model's own tool inputs as well as its text."""

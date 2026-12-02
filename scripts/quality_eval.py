@@ -418,6 +418,12 @@ def ledger_delta(records):
     # Requests the relay refused before any reservation (an effort its model does not take, or a
     # Messages front turn outside its rules).
     out["rejected"] = [r.get("code") for r in records if r.get("type") == "rejected"]
+    # What a Messages front rejection says was unknown (positions and safe names only), so the
+    # operator reads the next unsupported field from the row.
+    details = [{"code": r.get("code"), "turn": r.get("turn"), "detail": r["detail"]}
+               for r in records if r.get("type") == "rejected" and r.get("detail")]
+    if details:
+        out["rejected_details"] = details
     return out
 
 

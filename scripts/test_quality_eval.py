@@ -1361,7 +1361,12 @@ class ExplorationRunnerTests(unittest.TestCase):
                          "usage": {"prompt_tokens": 1000, "completion_tokens": 50, "cached_tokens": 600,
                                    "cache_creation_tokens": 300, "input_tokens": 100}}]
         records.append({"type": "rejected", "code": "conversation_turn_limit", "conversation": "ses_one", "turn": 97})
+        records.append({"type": "rejected", "code": "unsupported_block_field", "conversation": "ses_one", "turn": 2,
+                        "detail": {"where": "messages[1].content[1]", "block_type": "tool_use", "names": ["caller"]}})
         delta = quality_eval.ledger_delta(records)
+        # The operator reads what was unknown from the row (a rejection without detail adds none).
+        self.assertEqual(delta["rejected_details"], [{"code": "unsupported_block_field", "turn": 2, "detail": {
+            "where": "messages[1].content[1]", "block_type": "tool_use", "names": ["caller"]}}])
         self.assertFalse(quality_eval.exploring_turn(delta["requests"][0]))
         self.assertEqual(delta["requests"][0]["effort"], "absent")
         self.assertEqual([(q["conversation"], q["turn"]) for q in delta["requests"][1:]],

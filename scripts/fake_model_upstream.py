@@ -947,7 +947,8 @@ class FakeUpstream:
             usage_in, usage_out = max(1, input_bytes // 4), min(cap, max(1, len(text) // 4))
         model = str(payload.get("model", "")) + "-fake"
         if messages_api:
-            block = {"type": "tool_use", "id": f"toolu_fake_{number}", "name": call["name"], "input": call["arguments"]} if call \
+            block = {"type": "tool_use", "id": f"toolu_fake_{number}", "name": call["name"], "input": call["arguments"],
+                                                  "caller": {"type": "direct"}} if call \
                 else {"type": "text", "text": text}
             written = read = 0
             if self.mode != "expensive" and has_cache_breakpoint(payload):

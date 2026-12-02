@@ -185,6 +185,9 @@ CONVERSATION_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")  # used with fullmatch onl
 # their values are the ones the fast mode, data residency and service tier
 # pages name (platform.claude.com/docs, read 2026-12-02): usage.speed
 # "fast"/"standard", usage.inference_geo "global"/"us" ("us" is 1.1x).
+# The only caller a replayed tool_use block may carry (platform.claude.com/docs/en/
+# agents-and-tools/tool-use/programmatic-tool-calling, read 2026-12-03).
+DIRECT_CALLER = {"type": "direct"}
 PRICED_USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 PRICED_CACHE_CREATION = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 # usage.output_tokens_details is a read-only breakdown of the already billed
@@ -374,10 +377,13 @@ class BudgetRefused(Exception):
 
 
 class RequestRejected(Exception):
-    def __init__(self, status: int, code: str):
+    def __init__(self, status: int, code: str, detail: dict | None = None):
         super().__init__(code)
         self.status = status
         self.code = code
+        # What was unknown, as safe short identifiers and positions only (never values or
+        # message text): recorded on the ledger's rejected row and in the relay log.
+        self.detail = detail
 
 
 class ConversationRefused(Exception):
@@ -1056,8 +1062,18 @@ def _messages_payload(model: str, rebuilt: list[dict], output_cap: int, effort: 
 # ---------------------------------------------------------------------------
 # Messages front: one turn of an exploring call, forwarded as received
 # ---------------------------------------------------------------------------
-def _front_reject(code: str, status: int = 400) -> RequestRejected:
-    return RequestRejected(status, code)
+def _front_reject(code: str, status: int = 400, **detail) -> RequestRejected:
+    return RequestRejected(status, code, {k: v for k, v in detail.items() if v not in (None, [], "")} or None)
+
+
+def _safe_name(value) -> str:
+    """A name from the request as a short identifier, or a placeholder: a
+    rejection records what was unknown, never what it contained."""
+    return value if isinstance(value, str) and SAFE_TOKEN.match(value) else "_unsafe_name_"
+
+
+def _names(values) -> list[str]:
+    return sorted({_safe_name(v) for v in values})[:8]
 
 
 def _cache_control_ok(block: dict) -> int:
@@ -1073,26 +1089,30 @@ def _cache_control_ok(block: dict) -> int:
     return 1
 
 
-def _keys(block: dict, allowed: set[str]) -> None:
-    if set(block) - allowed:
-        raise _front_reject("unsupported_block_field")
+def _keys(block: dict, allowed: set[str], where: str) -> None:
+    unknown = set(block) - allowed
+    if unknown:
+        raise _front_reject("unsupported_block_field", where=where, block_type=_safe_name(block.get("type")),
+                            names=_names(unknown))
 
 
-def _strings(value) -> str:
+def _strings(value, where: str) -> str:
     """Text of a tool_result content: a string or text blocks."""
     if isinstance(value, str):
         return value
     if isinstance(value, list):
         out = []
-        for part in value:
+        for number, part in enumerate(value):
+            place = f"{where}.content[{number}]"
             if not isinstance(part, dict) or part.get("type") != "text" or not isinstance(part.get("text"), str):
-                raise _front_reject("unsupported_tool_result_content")
-            _keys(part, {"type", "text", "cache_control"})
+                raise _front_reject("unsupported_tool_result_content", where=place,
+                                    block_type=_safe_name(part.get("type")) if isinstance(part, dict) else None)
+            _keys(part, {"type", "text", "cache_control"}, place)
             if "cache_control" in part:
-                raise _front_reject("cache_control_not_allowed")
+                raise _front_reject("cache_control_not_allowed", where=place)
             out.append(part["text"])
         return "\n".join(out)
-    raise _front_reject("unsupported_tool_result_content")
+    raise _front_reject("unsupported_tool_result_content", where=where)
 
 
 def _without_cache_control(node):
@@ -1162,7 +1182,7 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     headers = {str(k).lower(): v for k, v in headers.items()}
     unknown = sorted(str(k)[:64] for k in request if k not in FRONT_FIELDS)
     if unknown:
-        rejected = _front_reject("unsupported_field")
+        rejected = _front_reject("unsupported_field", where="request", names=_names(unknown))
         rejected.extra = {"fields": ",".join(k for k in unknown[:8] if SAFE_TOKEN.match(k)) or None}
         raise rejected
     if len(raw) > max_input_bytes:
@@ -1172,7 +1192,8 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
         raise _front_reject("anthropic_version_not_allowed")
     betas = [b.strip() for b in (headers.get("anthropic-beta") or "").split(",") if b.strip()]
     if any(b not in ALLOWED_BETAS for b in betas):
-        raise _front_reject("beta_not_allowed")
+        raise _front_reject("beta_not_allowed", where="anthropic-beta",
+                            names=_names(b for b in betas if b not in ALLOWED_BETAS))
     conversation = headers.get(CONVERSATION_HEADER.lower())
     if not isinstance(conversation, str) or not CONVERSATION_ID.fullmatch(conversation):
         raise _front_reject("conversation_unattributed")
@@ -1200,7 +1221,9 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
         if not isinstance(thinking, dict) or thinking.get("type") != "adaptive" \
                 or set(thinking) - {"type", "display", "block_binding"} \
                 or thinking.get("display", "omitted") not in ("omitted", "summarized"):
-            raise _front_reject("unsupported_thinking")
+            raise _front_reject("unsupported_thinking", where="thinking",
+                                names=_names(set(thinking) - {"type", "display", "block_binding"}
+                                             if isinstance(thinking, dict) else []))
         if "block_binding" in thinking:
             binding = thinking["block_binding"]
             if not isinstance(binding, dict) or set(binding) != {"prefix_mismatch_behavior"} \
@@ -1209,20 +1232,26 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     choice = request.get("tool_choice")
     if choice is not None and (not isinstance(choice, dict) or choice.get("type") != "auto"
                                or set(choice) - {"type", "disable_parallel_tool_use"}):
-        raise _front_reject("tool_choice_not_allowed")
+        raise _front_reject("tool_choice_not_allowed", where="tool_choice",
+                            names=_names(set(choice) - {"type", "disable_parallel_tool_use"}
+                                         if isinstance(choice, dict) else []))
     texts: list[str] = []
     breakpoints = 0
     tools = request.get("tools")
     if tools is not None:
         if not isinstance(tools, list) or not 1 <= len(tools) <= len(EXPLORE_TOOLS):
-            raise _front_reject("tool_not_allowed")
+            raise _front_reject("tool_not_allowed", where="tools")
         names = set()
-        for tool in tools:
+        tool_keys = {"type", "name", "description", "input_schema", "eager_input_streaming", "cache_control", "strict"}
+        for number, tool in enumerate(tools):
             if not isinstance(tool, dict) or tool.get("type", "custom") != "custom" or tool.get("name") not in EXPLORE_TOOLS \
                     or tool["name"] in names or not isinstance(tool.get("input_schema"), dict) \
-                    or set(tool) - {"type", "name", "description", "input_schema", "eager_input_streaming",
-                                    "cache_control", "strict"}:
-                raise _front_reject("tool_not_allowed")
+                    or set(tool) - tool_keys:
+                known = isinstance(tool, dict)
+                raise _front_reject("tool_not_allowed", where=f"tools[{number}]",
+                                    block_type=_safe_name(tool.get("type", "custom")) if known else None,
+                                    tool=_safe_name(tool.get("name")) if known else None,
+                                    names=_names(set(tool) - tool_keys) if known else None)
             names.add(tool["name"])
             breakpoints += _cache_control_ok(tool)
             texts.append(str(tool.get("description") or "") + "\n" + json.dumps(tool["input_schema"], ensure_ascii=False))
@@ -1230,14 +1259,16 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     if isinstance(system, str):
         texts.append(system)
     elif isinstance(system, list):
-        for block in system:
+        for number, block in enumerate(system):
+            place = f"system[{number}]"
             if not isinstance(block, dict) or block.get("type") != "text" or not isinstance(block.get("text"), str):
-                raise _front_reject("unsupported_system")
-            _keys(block, {"type", "text", "cache_control"})
+                raise _front_reject("unsupported_system", where=place,
+                                    block_type=_safe_name(block.get("type")) if isinstance(block, dict) else None)
+            _keys(block, {"type", "text", "cache_control"}, place)
             breakpoints += _cache_control_ok(block)
             texts.append(block["text"])
     elif system is not None:
-        raise _front_reject("unsupported_system")
+        raise _front_reject("unsupported_system", where="system")
     messages = request.get("messages")
     if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_FRONT_MESSAGES:
         raise _front_reject("invalid_messages")
@@ -1249,7 +1280,8 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     turns = 1
     for index, message in enumerate(messages):
         if not isinstance(message, dict) or set(message) - {"role", "content"} or message.get("role") not in ("user", "assistant"):
-            raise _front_reject("unsupported_role")
+            raise _front_reject("unsupported_role", where=f"messages[{index}]",
+                                names=_names(set(message) - {"role", "content"}) if isinstance(message, dict) else None)
         role, content = message["role"], message.get("content")
         if role == "assistant":
             turns += 1
@@ -1257,34 +1289,43 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
             texts.append(content)
             continue
         if not isinstance(content, list) or not content:
-            raise _front_reject("unsupported_content")
+            raise _front_reject("unsupported_content", where=f"messages[{index}]")
         answered: set[str] = set()
-        for block in content:
+        for number, block in enumerate(content):
+            where = f"messages[{index}].content[{number}]"
             kind = block.get("type") if isinstance(block, dict) else None
             if kind == "text" and isinstance(block.get("text"), str):
-                _keys(block, {"type", "text", "cache_control"})
+                _keys(block, {"type", "text", "cache_control"}, where)
                 texts.append(block["text"])
             elif kind == "thinking" and role == "assistant" and isinstance(block.get("thinking"), str) \
                     and isinstance(block.get("signature"), str):
-                _keys(block, {"type", "thinking", "signature"})
+                _keys(block, {"type", "thinking", "signature"}, where)
                 texts.append(block["thinking"])
             elif kind == "redacted_thinking" and role == "assistant" and isinstance(block.get("data"), str):
-                _keys(block, {"type", "data"})
+                _keys(block, {"type", "data"}, where)
             elif kind == "tool_use" and role == "assistant" and block.get("name") in EXPLORE_TOOLS \
                     and isinstance(block.get("id"), str) and isinstance(block.get("input"), dict):
-                _keys(block, {"type", "id", "name", "input", "cache_control"})
+                _keys(block, {"type", "id", "name", "input", "cache_control", "caller"}, where)
+                # The API puts caller on every tool_use block and the client echoes it back. Only a
+                # direct call is measured here: a programmatic caller (code execution) is not.
+                if "caller" in block and block["caller"] != DIRECT_CALLER:
+                    caller = block["caller"]
+                    raise _front_reject("tool_caller_not_allowed", where=where, block_type="tool_use",
+                                        caller_type=_safe_name(caller.get("type")) if isinstance(caller, dict) else None,
+                                        names=_names(set(caller) - {"type"}) if isinstance(caller, dict) else None)
                 calls.add(block["id"])
                 texts.append(json.dumps(block["input"], ensure_ascii=False))
             elif kind == "tool_result" and role == "user" and isinstance(block.get("tool_use_id"), str):
-                _keys(block, {"type", "tool_use_id", "content", "is_error", "cache_control"})
+                _keys(block, {"type", "tool_use_id", "content", "is_error", "cache_control"}, where)
                 if block["tool_use_id"] not in calls or block["tool_use_id"] in answered:
-                    raise _front_reject("tool_result_unmatched")
+                    raise _front_reject("tool_result_unmatched", where=where)
                 answered.add(block["tool_use_id"])
                 if "is_error" in block and not isinstance(block["is_error"], bool):
-                    raise _front_reject("unsupported_content_block")
-                texts.append(_strings(block.get("content", "")))
+                    raise _front_reject("unsupported_content_block", where=where, block_type="tool_result")
+                texts.append(_strings(block.get("content", ""), where))
             else:
-                raise _front_reject("unsupported_content_block")
+                raise _front_reject("unsupported_content_block", where=where, role=role,
+                                    block_type=_safe_name(kind) if kind is not None else None)
             breakpoints += _cache_control_ok(block)
     if breakpoints > MAX_CACHE_BREAKPOINTS:
         raise _front_reject("cache_control_not_allowed")
@@ -2152,7 +2193,9 @@ class Gateway:
                 turn = 1 + sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "assistant") \
                     if isinstance(messages, list) else None
                 self.ledger.reject(code=rejected.code, effort=effort,
-                                   extra={"api": "messages", "conversation": conversation, "turn": turn})
+                                   extra={"api": "messages", "conversation": conversation, "turn": turn,
+                                          **({"detail": rejected.detail} if rejected.detail else {})})
+            self.log({"event": "rejected", "api": "messages", "code": rejected.code, "detail": rejected.detail})
             raise
         front = prepared["front"]
         # Turn k > 1 sends back the earlier turns' output as input.

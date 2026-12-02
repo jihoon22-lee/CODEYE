@@ -687,12 +687,14 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 [평가](EVALUATION.md#예산-relay와-장부) · [시험](TESTING.md)
 
-**A91 — 이미 청구된 합계의 문서화된 분해는 받고, 모르는 usage는 계속 정지한다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-445에 대해 A86의 단가표가 매기지 않는 usage 정지를 다음과 같이 고친다.
+**A91 — 이미 청구된 합계의 문서화된 분해와 직접 호출의 `caller`는 받고, 모르는 usage·필드는 계속 거절하며 무엇이 모르는 것인지 남긴다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-445·446에 대해 A86의 단가표가 매기지 않는 usage 정지를 다음과 같이 고친다.
 
 1. **관찰.** 첫 유료 canary(실제 Anthropic API, `claude-sonnet-5-5`, Messages 앞단)에서 생각을 많이 쓴 `documents` 호출이 `usage.output_tokens_details`를 담아 왔고, relay는 이를 모르는 usage로 보아 `usage_out_of_bounds`로 정지하고 예약 전액(828,350 microUSD)을 차감했다. 생각이 적은 호출(출력 488)은 `ok`였다.
 2. **받는 것.** 모델 문서(Pricing 절, 2026-12-03 읽음)는 `output_tokens`가 청구의 전체이고 `output_tokens_details.thinking_tokens`는 그 안의 읽기 전용 분해라고 적는다. 그래서 `thinking_tokens`가 0 이상의 정수이고 `output_tokens` 이하이면 청구액을 바꾸지 않고 `detail.tokens.thinking`에 남기며 `--report`가 더한다. 스트림에서는 마지막 `message_delta`의 `usage`가 객체를 통째로 가져오고 `message_start`의 값과 합치지 않는다.
 3. **계속 정지하는 것.** 그 객체의 다른 0이 아닌 키, 정수가 아니거나 음수인 값, 출력보다 큰 `thinking_tokens`, 객체가 아닌 값은 이전처럼 `usage_out_of_bounds`이고 적어도 예약 전액이다. `unpriced_usage`는 중첩 키를 `output_tokens_details.NAME` 경로로 남겨 장부만으로 다음 모르는 키를 알 수 있게 한다.
-4. **채택하지 않은 안.** 모든 모르는 키를 받는 안은 청구되는 새 수치를 놓칠 수 있어 버렸다. 문서가 청구된 합계의 분해라고 밝힌 키만 받는다. 가짜 upstream은 실제 모양대로 생각 블록이 있는 응답에 이 분해를 싣는다.
+4. **되돌려 보내는 블록의 필드.** 두 번째 유료 canary에서 OpenCode의 Anthropic 패키지가 API가 모든 `tool_use` 블록에 붙이는 `caller`를 되돌려 보내 회차 2가 `unsupported_block_field`로 거절됐다. 가짜 upstream이 이 필드를 내지 않아 dry run이 이를 놓쳤다. 응답 블록에 API가 붙이는 필드는 문서가 밝히고 비용에 영향이 없을 때만 받는다. `caller`는 `{"type":"direct"}`만 받고 프로그램 호출(code execution)은 `tool_caller_not_allowed`로 거절한다. 앞단은 플랫폼 도구의 직접 호출만 재기 때문이다. 가짜 upstream은 모든 `tool_use`에 `caller`를 싣는다.
+5. **거절의 진단.** 모르는 키·블록 type·필드·beta·도구·caller로 거절하면 장부 `rejected` 줄에 위치와 안전한 이름(`detail`)을 남겨, 다음에 모르는 것을 유료 호출을 다시 하지 않고 장부에서 읽는다. 값과 메시지 글은 남기지 않는다.
+6. **채택하지 않은 안.** 모든 모르는 키를 받는 안은 청구되는 새 수치를 놓칠 수 있어 버렸다. 문서가 청구된 합계의 분해라고 밝힌 키만 받는다. 가짜 upstream은 실제 모양대로 생각 블록이 있는 응답에 이 분해를 싣는다.
 
 [평가](EVALUATION.md#messages-앞단) · [시험](TESTING.md)
 
