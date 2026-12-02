@@ -478,17 +478,21 @@ func TestRealESLintTypedProgramErrorsOnAFixedFile(t *testing.T) {
 	dir := t.TempDir()
 	tree := map[string]string{
 		"package.json":  pkgJSON,
-		"tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"types\":[\"missing-lib\"]},\"include\":[\"src\"]}\n",
+		"tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"jsx\":\"react-jsx\",\"types\":[\"missing-lib\"]},\"include\":[\"src\"]}\n",
 		"src/a.ts":      fixBroken,
 		"src/b.ts":      "export const big: number[] = [" + strings.Repeat("1, ", 200000) + "1];\n",
+		// The checker reports the missing react/jsx-runtime once, on the
+		// first JSX it checks: c.tsx in path order, read last (largest).
+		"src/c.tsx": "export const big: number[] = [" + strings.Repeat("1, ", 200000) + "1];\nexport const c = <div>c</div>;\n",
 	}
 	for i := range 20 {
 		tree[fmt.Sprintf("src/m%02d.ts", i)] = fmt.Sprintf("export const v%d: number = %d;\n", i, i)
+		tree[fmt.Sprintf("src/x%02d.tsx", i)] = fmt.Sprintf("export const x%d = <span>%d</span>;\n", i, i)
 	}
 	packtest.WriteTree(t, dir, tree)
 	mod := jsts.Module{Dir: "."}
 	for p := range tree {
-		if strings.HasSuffix(p, ".ts") {
+		if strings.HasSuffix(p, ".ts") || strings.HasSuffix(p, ".tsx") {
 			mod.TSFiles = append(mod.TSFiles, p)
 		}
 	}
@@ -516,16 +520,25 @@ func TestRealESLintTypedProgramErrorsOnAFixedFile(t *testing.T) {
 		if err := json.Unmarshal(res.Stdout.Data, &results); err != nil {
 			t.Fatalf("run %d: %s %v %s", run+1, res.Status, err, res.Stderr.Data)
 		}
-		var on []string
+		var on, jsx []string
 		for _, r := range results {
 			for _, m := range r.Messages {
-				if m.RuleID != nil && *m.RuleID == "codeye/program-diagnostics" && strings.Contains(m.Message, " program: ") {
+				if m.RuleID == nil || *m.RuleID != "codeye/program-diagnostics" {
+					continue
+				}
+				if strings.Contains(m.Message, " program: ") {
 					on = append(on, filepath.ToSlash(strings.TrimPrefix(r.FilePath, dir)))
+				}
+				if strings.HasPrefix(m.Message, "TS2875 ") {
+					jsx = append(jsx, filepath.ToSlash(strings.TrimPrefix(r.FilePath, dir)))
 				}
 			}
 		}
 		if len(on) != 1 || on[0] != "/src/b.ts" {
 			t.Fatalf("run %d: program errors on %v, want once on /src/b.ts", run+1, on)
+		}
+		if len(jsx) == 0 || jsx[0] != "/src/c.tsx" {
+			t.Fatalf("run %d: TS2875 on %v, want first on /src/c.tsx", run+1, jsx)
 		}
 		if first == nil {
 			first = res.Stdout.Data

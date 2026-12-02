@@ -90,29 +90,55 @@ func baselineConfig(p plugins, mod jsts.Module) string {
 // tell a rule that a type came from a module it could not resolve; without
 // this signal a type-aware run with missing dependencies would look complete.
 //
-// The program's own errors go on one fixed file: the first of the linted
-// files (LINT, sorted) that is in the program and parses. ESLint 10 reads
-// every file asynchronously and lints each as its read completes, so "the
-// first file linted" follows I/O timing; attached to it, the raw output and
-// the order of the tool records would change between runs.
+// Nothing of what it reports depends on the order ESLint lints the files.
+// ESLint 10 reads every file asynchronously and lints each as its read
+// completes, so that order follows I/O timing; and the TypeScript checker
+// reports some errors once, on whichever file it checks first (a missing
+// react/jsx-runtime, TS2875, measured). On its first visit of a program the
+// rule therefore checks the linted files (LINT, sorted) in path order, before
+// any other rule asked the checker anything, and keeps each file's gap
+// diagnostics and then the program's own errors; every visit reports from
+// that record. The program's own errors go on one fixed file: the first of
+// LINT that is in the program and parses.
 const programRule = `const GAP = new Set(%GAP%);
 const LINT = %LINT%;
-const anchors = new WeakMap();
+const programs = new WeakMap();
 const reported = new Set();
-function anchor(p) {
-  if (!anchors.has(p)) {
-    anchors.set(p, LINT.find((f) => {
-      const sf = p.getSourceFile(f);
-      return sf !== undefined && p.getSyntacticDiagnostics(sf).length === 0;
-    }));
-  }
-  return anchors.get(p);
-}
 function flat(m) {
   if (typeof m === "string") return m;
   let s = m.messageText;
   for (const n of m.next || []) s += "\n" + flat(n);
   return s;
+}
+function gaps(p, sf) {
+  const out = [];
+  for (const d of p.getSemanticDiagnostics(sf)) {
+    if (!GAP.has(d.code) || d.file !== sf || d.start === undefined) continue;
+    const at = sf.getLineAndCharacterOfPosition(d.start);
+    out.push({ loc: { line: at.line + 1, column: at.character }, code: String(d.code), text: flat(d.messageText) });
+  }
+  return out;
+}
+function prepare(p) {
+  let st = programs.get(p);
+  if (st) return st;
+  st = { anchor: undefined, own: [], files: new Map() };
+  for (const f of LINT) {
+    const sf = p.getSourceFile(f);
+    if (sf === undefined) continue;
+    if (st.anchor === undefined && p.getSyntacticDiagnostics(sf).length === 0) st.anchor = f;
+    st.files.set(f, gaps(p, sf));
+  }
+  const seen = new Set();
+  for (const d of [...p.getConfigFileParsingDiagnostics(), ...p.getOptionsDiagnostics(), ...p.getGlobalDiagnostics()]) {
+    if (d.category !== 1) continue;
+    const text = flat(d.messageText);
+    if (seen.has(d.code + text)) continue;
+    seen.add(d.code + text);
+    st.own.push({ code: String(d.code), text });
+  }
+  programs.set(p, st);
+  return st;
 }
 const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagnostics": {
   meta: { type: "problem", schema: [], messages: { d: "TS{{code}} {{scope}}: {{text}}" } },
@@ -122,23 +148,14 @@ const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagn
     return { Program(node) {
       const p = s.program;
       const sf = s.esTreeNodeToTSNodeMap.get(node);
-      if (context.filename === anchor(p) && !reported.has(context.filename)) {
+      const st = prepare(p);
+      if (context.filename === st.anchor && !reported.has(context.filename)) {
         reported.add(context.filename);
-        const seen = new Set();
-        for (const d of [...p.getConfigFileParsingDiagnostics(), ...p.getOptionsDiagnostics(), ...p.getGlobalDiagnostics()]) {
-          if (d.category !== 1) continue;
-          const text = flat(d.messageText);
-          if (seen.has(d.code + text)) continue;
-          seen.add(d.code + text);
-          context.report({ loc: { line: 1, column: 0 }, messageId: "d", data: { code: String(d.code), scope: "program", text } });
-        }
+        for (const d of st.own) context.report({ loc: { line: 1, column: 0 }, messageId: "d", data: { code: d.code, scope: "program", text: d.text } });
       }
       if (!sf) return;
-      for (const d of p.getSemanticDiagnostics(sf)) {
-        if (!GAP.has(d.code) || d.file !== sf || d.start === undefined) continue;
-        const at = sf.getLineAndCharacterOfPosition(d.start);
-        context.report({ loc: { line: at.line + 1, column: at.character }, messageId: "d", data: { code: String(d.code), scope: "file", text: flat(d.messageText) } });
-      }
+      const list = st.files.get(context.filename) || gaps(p, sf);
+      for (const d of list) context.report({ loc: d.loc, messageId: "d", data: { code: d.code, scope: "file", text: d.text } });
     } };
   } } } };
 `

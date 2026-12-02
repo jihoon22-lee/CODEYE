@@ -34,8 +34,9 @@ type slotsRun struct {
 	manifest analysis.ResultManifest
 	report   report.Report
 	wall     time.Duration
-	// envelopes are the observations artifact bodies by task key.
-	envelopes map[string][]byte
+	// envelopes are the observations artifact bodies by task key; stdout
+	// the stored stdout streams by task key and execution index.
+	envelopes, stdout map[string][]byte
 }
 
 // runWithSlots runs the production deep-review composition (discovery →
@@ -122,11 +123,16 @@ func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache 
 	if err := report.ValidateReport(out.report); err != nil {
 		t.Fatal(err)
 	}
-	out.envelopes = map[string][]byte{}
+	out.envelopes, out.stdout = map[string][]byte{}, map[string][]byte{}
 	for _, task := range out.manifest.Tasks {
 		for _, a := range task.Artifacts {
 			if a.Role == analysis.RoleObservations {
 				out.envelopes[task.Key] = fa.artifacts[clientID(fa, a.ArtifactID)]
+			}
+		}
+		for i, e := range task.Executions {
+			if e.StdoutArtifactID != nil {
+				out.stdout[task.Key+"."+strconv.Itoa(i)+".stdout"] = fa.artifacts[clientID(fa, *e.StdoutArtifactID)]
 			}
 		}
 	}
@@ -218,6 +224,11 @@ func TestAnalyzerSlotsTimingOnRealTools(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				for k, b := range r.stdout {
+					if err := os.WriteFile(filepath.Join(run, k), b, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			t.Logf("repetition %d slots %d wall %.1fs", i+1, n, r.wall.Seconds())
 			logSpans(t, r)
@@ -240,23 +251,22 @@ func sameEnvelopes(t *testing.T, first, r slotsRun) {
 	}
 }
 
-// varyingStreams are the analyzers whose raw streams differ between two
+// varyingStreams are the analyzers whose stored streams differ between two
 // sequential runs of the same input (measured on dumped envelopes): pyright
 // and jscpd print durations, gitleaks its elapsed time and its findings in
-// an order that changes between runs; pyright's raw size counts the
-// unmasked scratch path, whose length differs between test directories.
+// an order that changes between runs.
 var varyingStreams = map[string]bool{"gitleaks": true, "jscpd": true, "pyright": true}
 
 // comparableEnvelope is the envelope of task key with the run's snapshot
-// digest replaced and, for varyingStreams only, the digests and sizes of the
-// captured streams and (gitleaks) the offsets into them. Every other value,
-// the order of the tool errors included, must be the same.
+// digest and every stream's total_bytes replaced (the raw size counts the
+// unmasked scratch path, whose length differs between test directories;
+// the stored, masked bytes do not) and, for varyingStreams only, the
+// digests and stored sizes of the streams and (gitleaks) the offsets into
+// them. Every other value, the order of the tool errors included, must be
+// the same.
 func comparableEnvelope(r slotsRun, key string, b []byte) []byte {
 	b = bytes.ReplaceAll(b, []byte(r.manifest.Snapshot.ManifestDigest), []byte("<snapshot digest>"))
 	name, _, _ := strings.Cut(key, ".")
-	if !varyingStreams[name] {
-		return b
-	}
 	var v any
 	if json.Unmarshal(b, &v) != nil {
 		return b
@@ -267,7 +277,9 @@ func comparableEnvelope(r slotsRun, key string, b []byte) []byte {
 		case map[string]any:
 			for k, e := range x {
 				switch {
-				case k == "stream_sha256", (k == "sha256" || k == "total_bytes" || k == "captured_bytes") && (parent == "stdout" || parent == "stderr"):
+				case k == "total_bytes" && (parent == "stdout" || parent == "stderr"):
+					x[k] = "<raw size>"
+				case varyingStreams[name] && (k == "stream_sha256" || (k == "sha256" || k == "captured_bytes") && (parent == "stdout" || parent == "stderr")):
 					x[k] = "<stream>"
 				case name == "gitleaks" && (k == "byte_start" || k == "byte_end" || k == "record_index"):
 					x[k] = "<offset>"
