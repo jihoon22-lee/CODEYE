@@ -258,6 +258,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 - `available`은 `git_url`, `local_path`, `pull_requests`, `model_review`, `build_scripts`, `fetch_dependencies`별 가용 여부와 사유를 담는다. 절대 경로 등록은 해당 경로를 서비스 계정이 실제로 읽을 수 있는지 확인한다.
 - `github_connections`는 호스트별 `enabled`, `host`, `token`(설정 여부), 선택 `account` 및 `reason`이다. 서비스 시작 시 확인한 상태로 토큰 값은 포함하지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 오프라인에서는 설정한 사내 GHES가 `git.hosts`에 표시된다. `readable_folders`는 이전 클라이언트용 필드이며 빈 배열이다.
+- `include=project_languages`를 주면 `project_languages`가 더해진다. 이 사용자가 소유하거나 구성원인 보관되지 않은 프로젝트 가운데 최근 보고서가 새로운 20개의 마지막 게시 보고서에서, 환경 절의 범위 안 모듈과 정적 분석 절의 언어 묶음이 이름 붙인 생태계(`go`, `python`, `javascript`, `java`, `cpp`, `rust` 등)를 정렬해 중복 없이 담는다. 언어 공통 도구 묶음(`any`)과 모델 문장은 읽지 않는다. 보고서가 없으면 빈 배열이고, 관리자 권한만으로는 다른 사람의 프로젝트가 세어지지 않는다. 보고서를 읽는 비용이 있어 도구 화면만 요청하며, 매개변수가 없으면 필드도 없다. 다른 `include` 값이나 반복은 400 `INVALID_REQUEST`다. 예시는 [`examples/shared-service.json`](../examples/shared-service.json)의 `setup_member_after`다.
 
 ## 실행 조회와 진행
 

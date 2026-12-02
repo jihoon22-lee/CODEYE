@@ -591,6 +591,14 @@ td [role='group'] p { margin: 0 0 6px; }
   .report-identity dd { font-size: var(--fs-xs); }
 }
 
+/* tools screen: one folded group per language */
+details.tool-group { margin: var(--s4) 0 0; border-top: 1px solid var(--border); padding-top: var(--s2); }
+details.tool-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); padding: var(--s2) 0; }
+details.tool-group > summary h3 { margin: 0; font-size: var(--fs-lg); display: inline; }
+details.tool-group > summary::before { align-self: center; }
+details.install { margin: var(--s2) 0 0; }
+details.install > :not(summary) { margin-left: 0; }
+
 /* theme choice and a screen that failed to draw */
 .theme-choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
 .theme-choice legend { width: 100%; margin-bottom: var(--s2); font-size: var(--fs-md); }

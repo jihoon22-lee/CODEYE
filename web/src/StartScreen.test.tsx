@@ -281,12 +281,12 @@ describe('tools panel', () => {
     await flush();
     fireEvent.click(screen.getByRole('button', { name: t.nav.doctor }));
     await flush();
-    const table = screen.getByRole('table');
-    const rows = within(table).getAllByRole('row').map(r => r.textContent);
-    expect(rows[1]).toContain('go');
-    expect(rows[1]).toContain(t.tools.statuses.found!);
-    expect(rows[2]).toContain(t.tools.statuses.not_found!);
-    expect(rows[2]).toContain('apt install cppcheck');
+    // One table per language group (ToolsView.test.tsx covers the grouping).
+    const go = document.querySelector('[data-tool="go"]')!.textContent;
+    const cppcheck = document.querySelector('[data-tool="cppcheck"]')!.textContent;
+    expect(go).toContain(t.tools.statuses.found!);
+    expect(cppcheck).toContain(t.tools.statuses.not_found!);
+    expect(cppcheck).toContain('apt install cppcheck');
     expect(screen.getByText(t.tools.modelNone)).toBeTruthy();
     expect(screen.getByText(t.tools.gitOn('github.com'))).toBeTruthy();
     expect(screen.getByText(t.tools.foldersNote)).toBeTruthy();

@@ -100,6 +100,8 @@ type Store interface {
 	SetServiceSettings(ctx context.Context, by postgres.Principal, p postgres.ServiceSettingsPatch) (postgres.ServiceSettings, error)
 	RecordLocalSettingsOperation(ctx context.Context, by postgres.Principal, target, operation string) error
 	OfferFor(ctx context.Context, user string) (nodeproto.AnalysisOffer, error)
+	// ProjectLanguages: the languages the latest reports of the user's readable projects name.
+	ProjectLanguages(ctx context.Context, actor string) ([]string, error)
 	// Run event stream and schedules.
 	RunEvents(ctx context.Context, actor, id string, after int64, limit int) (postgres.EventPage, error)
 	ListSchedules(ctx context.Context, actor, project string) ([]postgres.Schedule, bool, error)

@@ -634,6 +634,15 @@ paths:
       description: >-
         로그인한 사용자의 분석 기본값과 가용 기능, 승인된 Git 호스트, 플랫폼 GitHub 계정 상태, 설정된 모델과 도구 목록을 돌려준다.
         도구 경로·힌트는 관리자에게만 보인다. 플랫폼 자격증명 값은 응답에 포함하지 않는다.
+        include=project_languages를 주면 이 사용자가 읽을 수 있는 프로젝트의 최근 보고서에 나온 언어(project_languages)를 더한다.
+      parameters:
+        - name: include
+          in: query
+          description: >-
+            project_languages만 받는다. 이 사용자가 소유하거나 구성원인 보관되지 않은 프로젝트 가운데 최근 보고서가 새로운 20개의
+            마지막 게시 보고서를 읽어, 환경 절의 범위 안 모듈과 정적 분석 절의 언어 묶음이 이름 붙인 생태계를 모은다(모델 문장은 읽지 않는다).
+            보고서를 읽는 비용이 있어 도구 화면만 요청한다. 다른 값이나 반복은 400 INVALID_REQUEST다.
+          schema: {enum: [project_languages]}
       responses:
         '200':
           description: 설치 정보
@@ -2435,6 +2444,14 @@ components:
               account: {type: string, description: 플랫폼 계정 로그인 이름}
               reason: {type: string, description: 토큰이나 계정 확인 결과의 사유}
         offline: {type: boolean, description: 오프라인 모드. 설정한 사내 GHES만 연결 가능}
+        project_languages:
+          type: array
+          description: >-
+            include=project_languages로 요청했을 때만 있다. 생태계 이름(go, python, javascript, java, cpp, rust 등)을 정렬해 중복 없이 담고,
+            읽을 수 있는 프로젝트에 보고서가 없으면 빈 배열이다. 다른 사용자의 프로젝트나 관리자 권한만으로 보이는 프로젝트는 세지 않는다.
+          maxItems: 32
+          uniqueItems: true
+          items: {type: string, pattern: '^[a-z][a-z0-9_]{0,31}$'}
     SetupAvailable:
       type: object
       additionalProperties: false
