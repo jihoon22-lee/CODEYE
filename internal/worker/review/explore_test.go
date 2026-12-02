@@ -151,7 +151,10 @@ type exploringCaller struct {
 	hostile bool
 	// corrupt adds a tool call the record's checks reject, as a server
 	// fault would.
-	corrupt  bool
+	corrupt bool
+	// first is read before anything else, after before ran.
+	first  string
+	before func()
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
@@ -184,6 +187,12 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 		reply.Reason = opencode.ReasonExplorationUnavailable
 		return reply
 	}
+	if c.before != nil {
+		c.before()
+	}
+	if c.first != "" {
+		callExploreTool(nil, srv, "codeye_read_source", map[string]any{"path": c.first, "start_line": 1, "end_line": 2})
+	}
 	if c.hostile {
 		for _, a := range hostileToolArguments() {
 			callExploreTool(nil, srv, "codeye_"+a.tool, a.args)
@@ -194,6 +203,12 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 	log := srv.Close()
 	if c.corrupt {
 		log.Calls = append(log.Calls, explore.Call{Tool: "search_source", Query: "a\nb"})
+	}
+	if log.SourceFailed {
+		// As the client does (opencode.ReasonExplorationSourceFailed).
+		reply.Reason = opencode.ReasonExplorationSourceFailed
+		reply.Exploration = &opencode.Exploration{Turns: 1, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
+		return reply
 	}
 	reply.Exploration = &opencode.Exploration{Turns: 3, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
 	id := log.Served[0].EvidenceID
@@ -354,6 +369,29 @@ func TestUnrecordableToolCallsReduceTheRecord(t *testing.T) {
 		if slices.Contains(r.Limitations, "review_record_failed") || !slices.Contains(r.Limitations, record.LimExplorationReduced) {
 			t.Fatalf("result %+v", r)
 		}
+	}
+}
+
+// A snapshot file that fails its integrity check while a tool reads it
+// fails the task as a request that could not be built does
+// (review_input_unavailable): the model call ends and its record keeps
+// what was served before.
+func TestExploredIntegrityFailureFailsTheTask(t *testing.T) {
+	j := exploreJob(t)
+	// The blob changes once the request is built, while the call explores.
+	tamper := func() {
+		gen := filepath.Join(j.Snapshot.SnapshotDir, "svc/b/charge.go")
+		if os.Chmod(gen, 0o600) != nil || os.WriteFile(gen, []byte("changed after the manifest\n"), 0o600) != nil {
+			panic("tamper")
+		}
+	}
+	_, results := runRole(t, j, vetStub{}, &exploringCaller{script: validScript(t), first: "svc/b/charge.go", before: tamper}, "1.30.0")
+	inv := readRecord(t, j, record.StageInvestigate)
+	if inv.Accepted() || inv.FailureReason != "review_input_unavailable" || len(inv.Calls) != 1 || inv.Calls[0].Outcome != opencode.ReasonExplorationSourceFailed {
+		t.Fatalf("investigate %s %s %+v", inv.Outcome, inv.FailureReason, inv.Calls)
+	}
+	if r := results["review."+record.StageInvestigate]; r.Status != domain.TaskFailed || r.Reason != "review_input_unavailable" {
+		t.Fatalf("result %+v", r)
 	}
 }
 

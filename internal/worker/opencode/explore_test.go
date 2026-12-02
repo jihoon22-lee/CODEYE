@@ -1,9 +1,12 @@
 package opencode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -178,4 +181,51 @@ func TestExploringCallSpec(t *testing.T) {
 	if reply := cfg.Review(t.Context(), run, q); reply.Reason != ReasonSettingsInvalid {
 		t.Fatalf("switch off: %+v", reply)
 	}
+}
+
+// failingSource fails every read as a snapshot blob that no longer matches
+// its manifest does.
+type failingSource struct{ nopSource }
+
+func (failingSource) Files() []explore.File { return []explore.File{{Path: "a.go", Size: 1}} }
+func (failingSource) Lines(string) ([]string, string, error) {
+	return nil, "", errors.New("snapshot_integrity_failed")
+}
+
+// A source that fails while a tool reads it ends the model call and the
+// reply says so (ReasonExplorationSourceFailed), whatever the process did
+// after: the stage fails the task as it does a request it cannot build.
+func TestExploringSourceFailureEndsTheCall(t *testing.T) {
+	dir := t.TempDir()
+	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", CredentialFile: cred, Timeout: time.Minute, Explore: true}
+	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`), Explore: failingSource{}}
+	ended := false
+	run := runnerFunc(func(ctx context.Context, s executor.Spec) executor.Result {
+		if len(s.Args) == 1 {
+			return successful(Version + "\n")
+		}
+		toolRPC(t, s.OpenCodeTools, "tools/list", nil)
+		toolRPC(t, s.OpenCodeTools, "tools/call", map[string]any{"name": "codeye_read_source", "arguments": map[string]any{"path": "a.go", "start_line": 1, "end_line": 1}})
+		ended = errors.Is(context.Cause(ctx), explore.ErrSourceFailed)
+		proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
+		return successful(stepEvents(toolStep("codeye_read_source", 5), answerStep(`{"workspace_proof":"`+strings.TrimSpace(string(proof))+`","result":{"sum":5}}`)))
+	})
+	reply := cfg.Review(t.Context(), run, q)
+	if !ended || reply.Reason != ReasonExplorationSourceFailed || reply.Exploration == nil || len(reply.Exploration.Calls) != 1 || reply.Output != nil {
+		t.Fatalf("ended %v, reply %+v", ended, reply)
+	}
+}
+
+// toolRPC posts one JSON-RPC request to a tool endpoint.
+func toolRPC(t *testing.T, ep *executor.ToolEndpoint, method string, params any) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	req, _ := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+ep.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
 }

@@ -28,7 +28,7 @@ var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 type Server struct {
 	src    Source
 	budget Budget
-	cancel func()
+	cancel func(cause error)
 	token  string
 	ln     net.Listener
 	http   *http.Server
@@ -45,9 +45,11 @@ type Server struct {
 }
 
 // Start binds a fresh loopback port and serves src under budget until
-// Close. cancel is called once when the model calls on past the budget's
-// grace; the caller then cancels the model call.
-func Start(src Source, budget Budget, cancel func()) (*Server, error) {
+// Close. cancel is called once with the reason the model call must end:
+// ErrBudgetExceeded when the model calls on past the budget's grace,
+// ErrSourceFailed when reading the source failed; the caller then cancels
+// the model call with that cause.
+func Start(src Source, budget Budget, cancel func(cause error)) (*Server, error) {
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, err
@@ -204,12 +206,12 @@ func (s *Server) tools() []map[string]any {
 	}
 }
 
-// endCall asks once for the model call to be cancelled.
-func (s *Server) endCall() {
+// endCall asks once for the model call to be cancelled, with cause.
+func (s *Server) endCall(cause error) {
 	if !s.log.Cancelled {
 		s.log.Cancelled = true
 		if s.cancel != nil {
-			s.cancel()
+			s.cancel(cause)
 		}
 	}
 }
@@ -226,7 +228,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.log.Calls) >= record.MaxToolCalls || s.closed {
-		s.endCall()
+		s.endCall(ErrBudgetExceeded)
 		return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 	}
 	// refuse logs c refused with code; detail, when set, follows the code
@@ -258,7 +260,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		s.log.Exhausted = true
 		s.over++
 		if s.over > s.budget.Grace {
-			s.endCall()
+			s.endCall(ErrBudgetExceeded)
 		}
 		c.Tool = tool
 		if c.Tool != ToolRead && c.Tool != ToolSearch && c.Tool != ToolList {
@@ -293,7 +295,11 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		text, code = s.list(&c, args.PathPrefix, remain)
 	}
 	if err != nil {
-		code = RefuseUnreadable
+		// The platform fails a task whose source it cannot read; so does a
+		// tool read: the model call ends and the task fails.
+		s.log.SourceFailed = true
+		s.endCall(ErrSourceFailed)
+		code, text = RefuseUnreadable, ""
 	}
 	if code != "" {
 		// A refused call's text is the refusal's detail.

@@ -195,6 +195,9 @@ const (
 	// ReasonExplorationUnavailable: OpenCode never listed the platform's
 	// tools, so the model answered without them.
 	ReasonExplorationUnavailable = "exploration_unavailable"
+	// ReasonExplorationSourceFailed: reading the snapshot failed while a
+	// tool served the call (explore.ErrSourceFailed).
+	ReasonExplorationSourceFailed = "exploration_source_failed"
 )
 
 // WorkspaceProofMismatch reports a completed model reply that failed the
@@ -427,7 +430,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	spec.Timeout, spec.StdoutLimit, spec.StderrLimit = cfg.Timeout, 4*maxOutput, 32<<10
 	var tools *explore.Server
 	if exploring {
-		tools, err = explore.Start(q.Explore, budget, func() { stop(explore.ErrBudgetExceeded) })
+		tools, err = explore.Start(q.Explore, budget, stop)
 		if err != nil {
 			reply.Reason = ReasonExplorationUnavailable
 			return
@@ -450,6 +453,13 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		}
 	}
 	reply.Cleanup, reply.Reason = run.Cleanup, outcome(run)
+	if reply.Reason != "recovery_required" && reply.Exploration != nil && errors.Is(context.Cause(ctx), explore.ErrSourceFailed) {
+		// Whatever the process did after, its answer may rest on a read that
+		// failed: the stage fails the task as one whose input it could not
+		// build.
+		reply.Reason = ReasonExplorationSourceFailed
+		return
+	}
 	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), explore.ErrBudgetExceeded) {
 		reply.Reason = ReasonExplorationBudget
 		return

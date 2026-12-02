@@ -171,6 +171,10 @@ type Log struct {
 	// Exhausted: the budget message was sent; Cancelled: the model went on
 	// past the grace and the server asked for the call to be cancelled.
 	Exhausted, Cancelled bool
+	// SourceFailed: reading the snapshot failed (a blob that no longer
+	// matches the manifest, an I/O error); the server asked for the call to
+	// be cancelled with ErrSourceFailed.
+	SourceFailed bool
 }
 
 // Digest chains the ordered tool calls (record.ToolDigest).
@@ -179,3 +183,7 @@ func Digest(calls []Call) string { return record.ToolDigest(calls) }
 // ErrBudgetExceeded is the cancel cause of a call the model went on with
 // past the budget and its grace.
 var ErrBudgetExceeded = errors.New("exploration budget exceeded")
+
+// ErrSourceFailed is the cancel cause of a call whose source failed while a
+// tool read it: the task fails as one whose input could not be built.
+var ErrSourceFailed = errors.New("exploration source failed")

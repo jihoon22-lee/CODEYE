@@ -611,6 +611,10 @@ func (s *roleStage) verify() analysis.TaskResult {
 				call.Outcome = "model_unavailable"
 			}
 			s.rec.Calls = append(s.rec.Calls, call)
+			if reply.Reason == opencode.ReasonExplorationSourceFailed {
+				// As a request whose input could not be read.
+				return *s.inputUnavailable()
+			}
 			if reply.WorkspaceProofMismatch() {
 				if s.ctx.Err() != nil {
 					return *s.fail(result(domain.TaskCancelled, "cancelled"))

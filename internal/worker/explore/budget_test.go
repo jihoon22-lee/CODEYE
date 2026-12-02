@@ -28,7 +28,7 @@ func TestBudgetLargerThanTheRecordIsRefused(t *testing.T) {
 // counts), every call is recorded, and the model call ends after the grace.
 func TestExactlyNServedThenGraceThenCancel(t *testing.T) {
 	cancelled := 0
-	s, _ := Start(source(), Budget{ToolCalls: 5, Grace: 2}, func() { cancelled++ })
+	s, _ := Start(source(), Budget{ToolCalls: 5, Grace: 2}, func(error) { cancelled++ })
 	defer s.Close()
 	served := 0
 	for i := range 12 {
@@ -64,7 +64,7 @@ func TestParallelCallsKeepTheCaps(t *testing.T) {
 	for _, b := range []Budget{{ToolCalls: 7, Grace: 3}, {Bytes: 2048, Grace: 3}} {
 		cancelled := 0
 		var mu sync.Mutex
-		s, _ := Start(source(), b, func() { mu.Lock(); cancelled++; mu.Unlock() })
+		s, _ := Start(source(), b, func(error) { mu.Lock(); cancelled++; mu.Unlock() })
 		var wg sync.WaitGroup
 		for i := range 40 {
 			wg.Add(1)
@@ -96,7 +96,7 @@ func TestParallelCallsKeepTheCaps(t *testing.T) {
 // ends the model call.
 func TestCallPastTheRecordEndsTheCall(t *testing.T) {
 	cancelled := 0
-	s, _ := Start(source(), Budget{}, func() { cancelled++ })
+	s, _ := Start(source(), Budget{}, func(error) { cancelled++ })
 	s.budget.ToolCalls, s.budget.Grace = record.MaxToolCalls+10, 0 // past Validate on purpose
 	for range record.MaxToolCalls + 3 {
 		callTool(t, s, "codeye_read_source", map[string]any{"path": "app/a.go", "start_line": 1, "end_line": 1})

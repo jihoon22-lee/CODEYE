@@ -168,7 +168,7 @@ func TestReadSearchAndListThroughTheGates(t *testing.T) {
 // goes on past the grace has its call cancelled, once.
 func TestBudgetMessageThenCancel(t *testing.T) {
 	cancelled := 0
-	s, _ := Start(source(), Budget{ToolCalls: 2, Grace: 1}, func() { cancelled++ })
+	s, _ := Start(source(), Budget{ToolCalls: 2, Grace: 1}, func(error) { cancelled++ })
 	defer s.Close()
 	read := map[string]any{"path": "app/a.go", "start_line": 1, "end_line": 1}
 	for i := range 5 {

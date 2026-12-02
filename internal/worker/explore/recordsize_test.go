@@ -68,7 +68,7 @@ func TestRecordFitsUnderTheLargestBudget(t *testing.T) {
 		t.Fatal(field, rule)
 	}
 	w := newWideSource()
-	s, err := Start(w, b, func() {})
+	s, err := Start(w, b, func(error) {})
 	if err != nil {
 		t.Fatal(err)
 	}

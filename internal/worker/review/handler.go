@@ -499,6 +499,10 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 				call.Outcome = "model_unavailable"
 			}
 			s.rec.Calls = append(s.rec.Calls, call)
+			if reply.Reason == opencode.ReasonExplorationSourceFailed {
+				// As a request whose input could not be read.
+				return end(s.unavailable(), "")
+			}
 			if reply.WorkspaceProofMismatch() {
 				if s.ctx.Err() != nil {
 					return s.fail(result(domain.TaskCancelled, "cancelled"))
