@@ -18,12 +18,12 @@ func TestReportLanguagesReadsOnlyItsTwoFields(t *testing.T) {
 	}{
 		"both sections": {`{"environment":{"modules":[{"ecosystem":"go","in_scope":true},{"ecosystem":"python","in_scope":false}]},
 			"static_analysis":{"languages":[{"ecosystem":"javascript"},{"ecosystem":"any"},{"ecosystem":null}]}}`, []string{"go", "javascript"}},
-		"old report without the sections": {`{"schema_version":"0.1","findings":[]}`, nil},
-		"text with a NUL escape elsewhere":  {`{"summary":"a\u0000b","environment":{"modules":[{"ecosystem":"rust","in_scope":true}]}}`, []string{"rust"}},
-		"invalid UTF-8 elsewhere":           {"{\"summary\":\"\xff\xfe\",\"static_analysis\":{\"languages\":[{\"ecosystem\":\"java\"}]}}", []string{"java"}},
-		"sections of another shape":         {`{"environment":"none","static_analysis":{"languages":"x"}}`, nil},
-		"not JSON":                          {`{"environment":`, nil},
-		"a name outside the vocabulary":     {`{"static_analysis":{"languages":[{"ecosystem":"Go Lang"}]}}`, nil},
+		"old report without the sections":  {`{"schema_version":"0.1","findings":[]}`, nil},
+		"text with a NUL escape elsewhere": {`{"summary":"a\u0000b","environment":{"modules":[{"ecosystem":"rust","in_scope":true}]}}`, []string{"rust"}},
+		"invalid UTF-8 elsewhere":          {"{\"summary\":\"\xff\xfe\",\"static_analysis\":{\"languages\":[{\"ecosystem\":\"java\"}]}}", []string{"java"}},
+		"sections of another shape":        {`{"environment":"none","static_analysis":{"languages":"x"}}`, nil},
+		"not JSON":                         {`{"environment":`, nil},
+		"a name outside the vocabulary":    {`{"static_analysis":{"languages":[{"ecosystem":"Go Lang"}]}}`, nil},
 	} {
 		if got := reportLanguages([]byte(c.body)); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", name, got, c.want)
