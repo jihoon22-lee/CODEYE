@@ -5,6 +5,7 @@ import { act } from 'react';
 import { backend, flush, renderApp } from './harness';
 import { ko as t } from './locales/ko';
 import { PROJECT, SESSION, apiError, json, runView } from './test-utils';
+import comparisonExample from '../../examples/comparison.json';
 
 // Every screen has an address (router.ts): Back and Forward, reload, shared links, the older
 // codeye up link, focus on the new screen's heading, and the project management screens.
@@ -350,6 +351,46 @@ describe('the run list', () => {
     fireEvent.change(screen.getByLabelText(t.runHistory.baselineLabel), { target: { value: 'run0' } });
     await flush();
     expect(window.location.hash).toBe('#/projects/p1/runs/run1/compare/run0');
+  });
+
+  it('keeps the open finding in the address when another base is chosen, and copies links with that base', async () => {
+    const withTwoReports = { items: [{ ...RUNS.items[1], id: 'run0', created_at: '2026-11-28T00:00:00Z' }, RUNS.items[1]], next_cursor: null };
+    const comparison = { ...structuredClone(comparisonExample), run_id: 'run1', revision: 1 };
+    const finding = comparisonExample.findings[1]!.finding_id;
+    const report = {
+      schema_version: '0.1', demo: false, run_id: 'run1', revision: 1, status: 'completed', quality_verdict: 'issues_found', inputs: { snapshot_id: 'snap1' },
+      summary: { total_findings: 1, actionable_findings: 0, pending_candidates: 1, refuted_findings: 0, raw_observations: 0 },
+      coverage: { ai_review: { status: 'not_requested' } }, observations: [], tasks: [], limitations: [],
+      findings: [{ id: finding, title: '링크한 진단', category: 'correctness', severity: 'medium', validation: 'unreviewed', disposition: 'open',
+        severity_reason: '도구 진단', impact: '검토 필요', conditions: [{ statement: '도구 진단' }], recommendation: { summary: '확인' }, verification: ['재실행'],
+        limitations: [], counterevidence_ids: [], claims: [], evidence: [], locations: [{ snapshot_id: 'snap1', path: 'a.go', start_line: 1, end_line: 1 }] }],
+    };
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { writes.push(text); } } });
+    try {
+      renderApp(backend({
+        'GET /api/v1/projects/p1/runs': () => json(200, withTwoReports),
+        'GET /api/v1/runs/run1': () => json(200, runView({ status: 'completed', report: { revision: 1 } })),
+        'GET /api/v1/runs/run1/report': () => json(200, report),
+        'GET /api/v1/runs/run1/comparison': () => json(200, comparison),
+      }), { hash: `#/projects/p1/runs/run1/findings/${finding}` });
+      await flush(12);
+      fireEvent.change(screen.getByLabelText(t.runHistory.baselineLabel), { target: { value: 'run0' } });
+      await flush(12);
+      expect(window.location.hash).toBe(`#/projects/p1/runs/run1/compare/run0/findings/${finding}`);
+      fireEvent.click(await vi.waitFor(() => screen.getByRole('button', { name: /^발견 링크 복사:/ })));
+      await flush();
+      expect(writes).toEqual([`${window.location.origin}/#/projects/p1/runs/run1/compare/run0/findings/${finding}`]);
+      // The default base keeps the short form.
+      fireEvent.change(screen.getByLabelText(t.runHistory.baselineLabel), { target: { value: '' } });
+      await flush(12);
+      expect(window.location.hash).toBe(`#/projects/p1/runs/run1/findings/${finding}`);
+      fireEvent.click(screen.getByRole('button', { name: /^발견 링크 복사:/ }));
+      await flush();
+      expect(writes[1]).toBe(`${window.location.origin}/#/projects/p1/runs/run1/findings/${finding}`);
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 
   it('offers a comparison base only once the run has finished with a report', async () => {

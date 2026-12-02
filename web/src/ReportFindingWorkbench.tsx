@@ -4,6 +4,8 @@ import { label } from './format';
 import { ReportPath } from './ReportParts';
 import { reportKo as t } from './locales/report-ko';
 import { secondaryReviewFinding } from './reportGroups';
+import { useLinkedFinding } from './FindingActions';
+import { findingActionsKo } from './locales/finding-actions-ko';
 
 function FindingLocation({ finding, full = false }: { finding: Finding; full?: boolean }) {
   const first = finding.locations[0];
@@ -29,6 +31,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail }: {
   const target = reveal && reveal !== dismissed ? reveal.id : chosen;
   const selected = findings.find(f => f.id === target);
   const selectedID = selected?.id;
+  const linked = useLinkedFinding(selectedID ?? '');
   useLayoutEffect(() => {
     if (!selectedID || !heading.current) return;
     heading.current.focus({ preventScroll: true });
@@ -62,7 +65,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail }: {
         })}</tbody>
       </table>
     </div>
-    <section className="report-workbench-detail" aria-label={t.evidence}>
+    <section className="report-workbench-detail" aria-label={t.evidence} data-linked={linked || undefined}>
       {selected ? <>
         <button type="button" className="report-plain-action" onClick={() => {
           const returnTo = selected.id;
@@ -76,6 +79,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail }: {
           <span className="report-status-badge" data-tone={selected.validation === 'supported' || selected.validation === 'reproduced' ? 'ready' : 'attention'}>{label(t.validation, selected.validation)}</span>
           <span className="report-detail-severity">{label(t.severity, selected.severity)}</span>
           {secondaryReviewFinding(selected) && <span>{t.reading.secondary}</span>}
+          {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
           {!selected.evidence.some(e => e.kind === 'code' && e.excerpt && !selected.counter.includes(e.id)) && <FindingLocation finding={selected} full />}
         </div>
         {detail(selected)}

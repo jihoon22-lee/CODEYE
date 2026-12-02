@@ -507,6 +507,24 @@ ul.attention > li { display: flex; flex-wrap: wrap; justify-content: space-betwe
 .finding-evidence > summary { color: var(--accent); font-weight: 600; font-size: var(--fs-sm); padding: var(--s1) 0; }
 .finding-evidence ul { padding-inline-start: 1.2em; }
 .finding-history { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--surface-2); border-radius: var(--radius-sm); }
+/* the actions on one finding: both judgements, the quick judgement, the link and the fix request */
+.finding-actions { display: grid; gap: var(--s2); margin: 0 0 var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.finding-actions > * { margin: 0; }
+.finding-actions .finding-judgement { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--s1) var(--s3); }
+.finding-actions .finding-judgement > div { display: grid; gap: 2px; min-width: 0; }
+.finding-actions .finding-judgement dt { color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; }
+.finding-actions .finding-judgement dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.finding-action-buttons { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.finding-action-buttons button[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.finding-quick-review { display: grid; gap: var(--s2); }
+.finding-quick-review textarea { width: 100%; }
+.finding-link-text { overflow-wrap: anywhere; }
+.finding-request-preview > summary { color: var(--accent); font-size: var(--fs-sm); font-weight: 600; }
+.finding-request-preview pre { max-height: 20rem; overflow: auto; margin: var(--s2) 0 0; padding: var(--s2) var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.finding-review-more > summary { color: var(--accent); font-size: var(--fs-sm); font-weight: 600; }
+/* the finding a link opened: outlined, with its label in words (not colour only) */
+.report-finding[data-linked], .report-workbench-detail[data-linked] { outline: 3px solid var(--focus); outline-offset: 2px; scroll-margin-top: 5rem; }
+.finding-linked-badge { background: var(--info-soft); color: var(--info); border-color: var(--info-line); }
 
 /* --- accounts, members, administration --- */
 /* the account menu: a button and a small panel under it (not a modal; nothing is trapped) */

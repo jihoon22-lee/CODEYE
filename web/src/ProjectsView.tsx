@@ -19,7 +19,8 @@ import type { ProjectTab, Route, Router } from './router';
 
 // What the address says about the project screen (router.ts): the open project, its tab, the run
 // shown and the comparison base of that run's report.
-export type ProjectRoute = { projectId: string | null; tab: ProjectTab; runId: string | null; baseline: string | null };
+// finding: the report finding the address opens the run's report at (a run route only).
+export type ProjectRoute = { projectId: string | null; tab: ProjectTab; runId: string | null; baseline: string | null; finding?: string | null };
 
 type Props = {
   api: Api; userId: string; isAdmin?: boolean; idempotency: Idempotency; route: ProjectRoute; router: Pick<Router, 'href'>;
@@ -292,6 +293,11 @@ export function Breadcrumbs({ items }: { items: { label: string; href?: string }
   </nav>;
 }
 
+// The full address of one finding, to paste anywhere (the hash route on this page's own URL).
+function findingAddress(hash: string): string {
+  return window.location.origin + window.location.pathname + window.location.search + hash;
+}
+
 function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onRunChange, setup, route, router, navigate, onChanged, onDeleted, claimReportLanding, registered = false }: {
   api: Api; userId: string; isAdmin: boolean; project: Project; idempotency: Idempotency; source: string; onRunChange: () => void; setup: Setup | null;
   route: ProjectRoute; router: Pick<Router, 'href'>; navigate: Props['navigate'];
@@ -376,8 +382,10 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     </nav>}
     {tab === 'run' && <>
       <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
-        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
-        onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true }) : undefined} />
+        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
+        finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null}
+        findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: runId === route.runId ? route.baseline : null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
+        onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline, ...(route.finding ? { finding: route.finding } : {}) }, { replace: true }) : undefined} />
       {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />}
     </>}
     {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}

@@ -157,12 +157,14 @@ function ComparisonHeader({ c }: { c: Comparison }) {
   );
 }
 
-// The comparison state and current disposition shown next to a finding's title.
+// The comparison state and current disposition shown next to a finding's title; both
+// judgements when the current one differs from this revision's.
 export function findingBadge(status: FindingStatus | undefined): string | null {
   if (!status) return null;
   const parts: string[] = [];
   if (status.state) parts.push(stateText(status.state));
-  if (status.current !== 'open') parts.push(dispositionText(status.current));
+  if (status.current !== status.publication) parts.push(t.judgementChanged(dispositionText(status.publication), dispositionText(status.current)));
+  else if (status.current !== 'open') parts.push(dispositionText(status.current));
   return parts.length ? parts.join(' · ') : null;
 }
 
@@ -182,13 +184,10 @@ export function FindingHistory({ api, comparison, status, entry, onChanged }: Re
         </p>
       )}
       <h6>{t.review}</h6>
+      {/* Both judgements and the role notes lead the card (FindingActions); this is the record. */}
       <dl>
-        <dt>{t.atPublication}</dt>
-        <dd>{dispositionText(status.publication)}</dd>
-        <dt>{t.current}</dt>
-        <dd>
-          {dispositionText(status.current)} — {pick(t.matches, status.match, t.matchUnknown)}
-        </dd>
+        <dt>{t.match}</dt>
+        <dd>{pick(t.matches, status.match, t.matchUnknown)}</dd>
         {r && (
           <>
             <dt>{t.reviewReason}</dt>
@@ -206,12 +205,11 @@ export function FindingHistory({ api, comparison, status, entry, onChanged }: Re
           </>
         )}
       </dl>
-      {!status.fingerprint ? (
-        <p className="small">{t.noFingerprint}</p>
-      ) : comparison.canReview ? (
-        <ReviewForm api={api} comparison={comparison} status={status} onChanged={onChanged} />
-      ) : (
-        <p className="small">{t.viewerNote}</p>
+      {status.fingerprint && comparison.canReview && (
+        <details className="finding-review-more">
+          <summary>{t.moreReview}</summary>
+          <ReviewForm api={api} comparison={comparison} status={status} onChanged={onChanged} />
+        </details>
       )}
     </section>
   );
@@ -224,18 +222,59 @@ function expiryInstant(day: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+// Recording one review of a finding: the same request rules for the card's quick judgement and
+// the full form. One key per exact request (body and precondition) until the server answers it,
+// so a retry after a lost response returns the recorded version instead of appending another.
+export function useFindingReview(api: Api, comparison: Comparison, status: FindingStatus, onChanged: () => void) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ErrorText | null>(null);
+  const [unknownOutcome, setUnknownOutcome] = useState(false);
+  const key = useRef<{ request: string; key: string } | null>(null);
+  async function record(review: { disposition: string; reason: string; expires_at: string | null; path_prefix: string | null }): Promise<boolean> {
+    if (pending || !status.fingerprint) return false;
+    const body = { fingerprint: status.fingerprint, ...review, run_id: comparison.runID, revision: comparison.revision, finding_id: status.findingID };
+    const version = status.review?.version ?? null;
+    const request = JSON.stringify([body, version]);
+    if (key.current?.request !== request) key.current = { request, key: newKey() };
+    setPending(true);
+    setError(null);
+    try {
+      await api.createFindingReview(comparison.projectID, body, version, key.current.key);
+      key.current = null;
+      setUnknownOutcome(false);
+      onChanged();
+      return true;
+    } catch (err) {
+      const conflict = err instanceof ApiError && err.status === 409 && err.code === 'CONFLICT';
+      setError(conflict ? { message: t.conflict, detail: null, requestId: err.requestId } : describeError(err));
+      setUnknownOutcome(!conflict && retryable(err));
+      // A version changed elsewhere: re-read so the next attempt uses the new precondition.
+      if (conflict) onChanged();
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  return { record, pending, error, setError, unknownOutcome };
+}
+
+// The error of a recording attempt, with the note that a resend is safe when the outcome is unknown.
+export function ReviewError({ error, unknownOutcome }: { error: ErrorText | null; unknownOutcome: boolean }) {
+  return error && (
+    <>
+      <ErrorNote error={error} />
+      {unknownOutcome && <p className="small">{t.retryNote}</p>}
+    </>
+  );
+}
+
 function ReviewForm({ api, comparison, status, onChanged }: Omit<ReviewProps, 'entry'>) {
   const [disposition, setDisposition] = useState(status.current === 'open' ? 'acknowledged' : 'open');
   const [reason, setReason] = useState('');
   const [expires, setExpires] = useState('');
   const [pathPrefix, setPathPrefix] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<ErrorText | null>(null);
-  const [unknownOutcome, setUnknownOutcome] = useState(false);
   const [done, setDone] = useState(false);
-  // One key per exact request (body and precondition) until the server answers it, so a retry
-  // after a lost response returns the recorded version instead of appending another.
-  const key = useRef<{ request: string; key: string } | null>(null);
+  const { record, pending, error, setError, unknownOutcome } = useFindingReview(api, comparison, status, onChanged);
   const id = 'review-' + status.findingID;
   const scoped = disposition !== 'open';
 
@@ -252,36 +291,15 @@ function ReviewForm({ api, comparison, status, onChanged }: Omit<ReviewProps, 'e
       setError({ message: t.expiryPast, detail: null, requestId: null });
       return;
     }
-    const body = {
-      fingerprint: status.fingerprint,
+    const saved = await record({
       disposition,
       reason: reason.trim(),
       expires_at: expiry ? expiry.toISOString() : null,
       path_prefix: scoped && pathPrefix.trim() ? pathPrefix.trim() : null,
-      run_id: comparison.runID,
-      revision: comparison.revision,
-      finding_id: status.findingID,
-    };
-    const version = status.review?.version ?? null;
-    const request = JSON.stringify([body, version]);
-    if (key.current?.request !== request) key.current = { request, key: newKey() };
-    setPending(true);
-    setError(null);
-    try {
-      await api.createFindingReview(comparison.projectID, body, version, key.current.key);
-      key.current = null;
+    });
+    if (saved) {
       setReason('');
       setDone(true);
-      setUnknownOutcome(false);
-      onChanged();
-    } catch (err) {
-      const conflict = err instanceof ApiError && err.status === 409 && err.code === 'CONFLICT';
-      setError(conflict ? { message: t.conflict, detail: null, requestId: err.requestId } : describeError(err));
-      setUnknownOutcome(!conflict && retryable(err));
-      // A version changed elsewhere: re-read so the next attempt uses the new precondition.
-      if (conflict) onChanged();
-    } finally {
-      setPending(false);
     }
   }
 
@@ -327,12 +345,7 @@ function ReviewForm({ api, comparison, status, onChanged }: Omit<ReviewProps, 'e
       <button type="submit" className="primary" disabled={pending} aria-busy={pending}>
         {pending ? t.submitting : t.submit}
       </button>
-      {error && (
-        <>
-          <ErrorNote error={error} />
-          {unknownOutcome && <p className="small">{t.retryNote}</p>}
-        </>
-      )}
+      <ReviewError error={error} unknownOutcome={unknownOutcome} />
       {done && <p role="status">{t.saved}</p>}
     </form>
   );

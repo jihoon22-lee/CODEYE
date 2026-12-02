@@ -1,4 +1,4 @@
-import { useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { sourceEvidenceURL, type AnalysisReport, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
@@ -17,11 +17,13 @@ import { InspectionReading, MeasurementReading, StaticDiagnosticReading, ToolCov
 import { ReportGoDependencies } from './ReportGoDependencies';
 import { ReportCodeStrengths } from './ReportCodeStrengths';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation, type ReportSearchTarget } from './ReportSearch';
+import { FindingActionsContext, useJudgedFinding, type FindingLinks } from './FindingActions';
 import { projectBehaviors } from './reportBehaviors';
 import {
   acceptedStaticResult,
   gapGroups,
   duplicateReadingFindings,
+  findingSection,
   locationPath,
   moduleDir,
   moduleSecondary,
@@ -465,7 +467,7 @@ function pick(findings: Finding[], ids: string[]) {
 
 // Project reports use tabs. Archived reports without project metadata use
 // the same reading order in native disclosures.
-export function SectionedReport({ report, sections, history }: { report: AnalysisReport; sections: Sections; history?: ReportHistory }) {
+export function SectionedReport({ report, sections, history, links }: { report: AnalysisReport; sections: Sections; history?: ReportHistory; links?: FindingLinks }) {
   // Sections the overview points at start open; the rest stay collapsed.
   const [open, setOpen] = useState<Set<string>>(() => new Set(sections.attention.map((a) => a.section)));
   const tabbed = Boolean(report.project);
@@ -533,6 +535,18 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
     if (tabbed) setActive(section);
     else setOpen(prev => new Set(prev).add(section));
   };
+  // A finding the address names, and a finding just judged: opened where its section lists it.
+  const revealFinding = (findingID: string) => {
+    const section = findingSection(report, findingID);
+    if (section) navigateSearch({ kind: 'finding', id: findingID, section });
+  };
+  const focus = links?.focus;
+  // Again once the current judgements arrive: they may move the finding to the judged fold.
+  const judgementsRead = history?.load.state === 'ready';
+  useEffect(() => {
+    if (focus) revealFinding(focus);
+  }, [focus, report, judgementsRead]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { onJudged, announcement } = useJudgedFinding(history, revealFinding);
   const select = (key:string) => {
     setSearchTarget(undefined);
     setActive(key);
@@ -930,6 +944,8 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
       onClick={() => go(key)}><ReportIcon name={TAB_ICONS[key]} /><span>{label(s.titles, key)}</span></button>)}
   </nav>;
   return (
+    <FindingActionsContext value={{ report, history, linked: focus, href: links?.href, onJudged }}>
+    <p role="status" className="visually-hidden">{announcement}</p>
     <ReportLayout report={report} rail={<>
       {rail}
       {(d.comparisons.length > 0 || report.findings.length > 0) &&
@@ -1024,5 +1040,6 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
       </details>
       <ReportExports report={report} />
     </ReportLayout>
+    </FindingActionsContext>
   );
 }

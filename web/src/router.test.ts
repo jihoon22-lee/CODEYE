@@ -23,6 +23,8 @@ describe('route addresses', () => {
       { view: 'project', projectId: P, tab: 'manage' },
       { view: 'run', projectId: P, runId: R, baseline: null },
       { view: 'run', projectId: P, runId: R, baseline: B },
+      { view: 'run', projectId: P, runId: R, baseline: null, finding: 'fnd_8dc98efebf4ba6bda61d' },
+      { view: 'run', projectId: P, runId: R, baseline: B, finding: 'review_s002_investigate_1' },
       { view: 'tools' }, { view: 'doctor' }, { view: 'account' },
       { view: 'admin', tab: 'users' }, { view: 'admin', tab: 'service' }, { view: 'admin', tab: 'runtimes' },
       { view: 'admin', tab: 'opencode' }, { view: 'admin', tab: 'providers' }, { view: 'admin', tab: 'audit' },
@@ -38,6 +40,22 @@ describe('route addresses', () => {
     for (const hash of ['', '#', '#/', '#/nowhere', '#project=../x', '#/projects/a%2Fb', '#/projects/<script>', '#main']) expect(parseRoute(hash)).toEqual({ view: 'projects' });
     expect(parseRoute(`#/projects/${P}/unknown`)).toEqual({ view: 'project', projectId: P, tab: 'run' });
     expect(parseRoute('#/admin/nope')).toEqual({ view: 'admin', tab: 'users' });
+  });
+
+  it('opens a run at one finding and drops a finding segment it cannot read', () => {
+    expect(formatRoute({ view: 'run', projectId: P, runId: R, baseline: null, finding: 'fnd_1' })).toBe(`#/projects/${P}/runs/${R}/findings/fnd_1`);
+    expect(formatRoute({ view: 'run', projectId: P, runId: R, baseline: B, finding: 'fnd_1' })).toBe(`#/projects/${P}/runs/${R}/compare/${B}/findings/fnd_1`);
+    expect(parseRoute(`#/projects/${P}/runs/${R}/findings/a%20b`)).toEqual({ view: 'run', projectId: P, runId: R, baseline: null });
+    expect(parseRoute(`#/projects/${P}/runs/${R}/findings`)).toEqual({ view: 'run', projectId: P, runId: R, baseline: null });
+    expect(parseRoute(`#/projects/${P}/runs/${R}/compare/x%2Fy/findings/fnd_1`)).toEqual({ view: 'run', projectId: P, runId: R, baseline: null });
+    // Changing the finding keeps the run screen, so the focus stays where the reader is.
+    expect(screenKey({ view: 'run', projectId: P, runId: R, baseline: null, finding: 'fnd_1' })).toBe(screenKey({ view: 'run', projectId: P, runId: R, baseline: null }));
+  });
+
+  it('keeps a finding link through a reload', () => {
+    at(`#/projects/${P}/runs/${R}/findings/fnd_1`);
+    expect(createRouter(window).getRoute()).toEqual({ view: 'run', projectId: P, runId: R, baseline: null, finding: 'fnd_1' });
+    expect(window.location.hash).toBe(`#/projects/${P}/runs/${R}/findings/fnd_1`);
   });
 
   it('keys screens without their tabs, so a tab change keeps the focus where the user is', () => {

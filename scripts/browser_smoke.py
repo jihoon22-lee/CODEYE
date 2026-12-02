@@ -78,3 +78,12 @@ def published_report(root, env, origin, login, project, run_id):
                        CODEYE_TEST_REPORT_PROJECT=project, CODEYE_TEST_REPORT_ID=run_id)
     subprocess.run(["npm", "run", "test:e2e", "--", "report.spec.ts"],
                    cwd=root / "web", env=browser_env, check=True, timeout=120)
+
+
+# The actions of one finding card on a real published report: its link, its judgement.
+def finding_actions(root, env, origin, login, project_id, run_id, finding_id, revision):
+    browser_env = dict(env, CODEYE_TEST_BASE_URL=origin, CODEYE_TEST_FINDING_LOGIN=str(login),
+                       CODEYE_TEST_FINDING_PROJECT=project_id, CODEYE_TEST_FINDING_RUN=run_id,
+                       CODEYE_TEST_FINDING_ID=finding_id, CODEYE_TEST_FINDING_REVISION=str(revision))
+    subprocess.run(["npm", "run", "test:e2e", "--", "finding-actions.spec.ts"],
+                   cwd=root / "web", env=browser_env, check=True, timeout=120)
