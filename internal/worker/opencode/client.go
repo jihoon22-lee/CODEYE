@@ -435,6 +435,9 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 			reply.Reason = ReasonExplorationUnavailable
 			return
 		}
+		// The endpoint closes however the call ends; Close returns the
+		// same log again below.
+		defer tools.Close()
 		spec.OpenCodeTools = tools.Endpoint()
 		// Every tool result comes back in the event stream: its share of
 		// stdout is the served bytes, JSON-escaped, and each call's framing.

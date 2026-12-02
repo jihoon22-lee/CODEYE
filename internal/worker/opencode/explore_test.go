@@ -229,3 +229,31 @@ func toolRPC(t *testing.T, ep *executor.ToolEndpoint, method string, params any)
 	}
 	_ = resp.Body.Close()
 }
+
+// The tool endpoint closes however the call ends, also when the run
+// panics.
+func TestToolServerClosesWhenTheRunPanics(t *testing.T) {
+	dir := t.TempDir()
+	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", CredentialFile: cred, Timeout: time.Minute, Explore: true}
+	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`), Explore: nopSource{}}
+	var ep *executor.ToolEndpoint
+	run := runnerFunc(func(ctx context.Context, s executor.Spec) executor.Result {
+		if len(s.Args) == 1 {
+			return successful(Version + "\n")
+		}
+		ep = s.OpenCodeTools
+		panic("run failed")
+	})
+	func() {
+		defer func() { _ = recover() }()
+		cfg.Review(t.Context(), run, q)
+	}()
+	if ep == nil {
+		t.Fatal("no endpoint")
+	}
+	if resp, err := http.Post(ep.URL, "application/json", strings.NewReader("{}")); err == nil {
+		resp.Body.Close()
+		t.Fatal("the endpoint still answers after the call")
+	}
+}
