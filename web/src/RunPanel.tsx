@@ -37,6 +37,8 @@ type Props = {
   // has finished with a report.
   onBaseline?: (baseline: string | null) => void;
   // actionsTarget: the project header's action area; the start buttons go there when it is given.
+  // Left out (undefined), the buttons stay in the panel; null means the header exists but its area
+  // is not mounted yet, and the buttons wait for it rather than appear in the panel and then move.
   actionsTarget?: HTMLElement | null;
   // runScreen: the panel is a run's own screen; its heading stays for assistive technology only
   // (the run's own heading leads), the settings still serve the header's start button.
@@ -45,11 +47,12 @@ type Props = {
   onRunTime?: (runId: string, requestedAt: string) => void;
   // settingsTarget: where the analysis settings go (beside the project details in the header, on
   // one row, so the run's status starts higher). The same place on the analysis tab and the run
-  // screen, so moving between them keeps the settings as they are.
+  // screen, so moving between them keeps the settings as they are. Undefined and null as for
+  // actionsTarget.
   settingsTarget?: HTMLElement | null;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget = null, runScreen = false, onRunTime, settingsTarget = null }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget, runScreen = false, onRunTime, settingsTarget }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -122,12 +125,12 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
     {actionsTarget && createPortal(startButtons, actionsTarget)}
     <div className="run-head">
       <h2 id="run-title" className={runScreen ? 'visually-hidden' : undefined}>{t.runs.title}</h2>
-      {actionsTarget ? null : startButtons}
+      {actionsTarget === undefined && startButtons}
     </div>
     {!canRun && <p id="run-not-allowed" className="small">{archived
       ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`
       : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
-    {settingsTarget ? createPortal(settings, settingsTarget) : settings}
+    {settingsTarget ? createPortal(settings, settingsTarget) : settingsTarget === undefined && settings}
     {error && <><ErrorNote error={error} />{retrying && <p className="small">{t.runs.retryNote}</p>}</>}
     {accepted && <p role="status">{t.runs.accepted(shorten(accepted.id, 12))}</p>}
     {retried && <p role="status">{'attempt_id' in retried ? t.runs.recovered(retried.retry) : t.runs.retried(retried.retry)}</p>}

@@ -166,6 +166,25 @@ describe('each screen shows only its own content', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.runs.start }));
   });
 
+  it('puts the start buttons and the settings straight into the header, never first in the panel', async () => {
+    let inPanel = false;
+    // The first render inserts the screen as one subtree; a start button or the settings shown
+    // there in the panel first would show up as a later removal from the panel.
+    const seen = new MutationObserver(records => {
+      for (const r of records) for (const n of r.removedNodes) {
+        const at = r.target as Element;
+        if (n instanceof Element && (at.closest?.('.run-head') && (n.matches('button') || n.querySelector('button')) || at.matches?.('.run-panel') && n.matches('details'))) inPanel = true;
+      }
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+    renderApp(backend(), { hash: '#/projects/p1' });
+    await flush();
+    seen.disconnect();
+    expect(within(document.querySelector('.project-actions') as HTMLElement).getByRole('button', { name: t.runs.start })).toBeTruthy();
+    expect(document.querySelector('.disclosure-row')!.textContent).toContain(t.runs.settings);
+    expect(inPanel).toBe(false);
+  });
+
   it('shows a run without the tabs or the schedules; the breadcrumb leads back to the project and its run history', async () => {
     renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, runView({ created_at: '2026-12-02T03:22:00Z' })) }), { hash: '#/projects/p1/runs/run1' });
     await flush();
