@@ -217,9 +217,9 @@ func (s *Server) tools() []map[string]any {
 	return []map[string]any{
 		{"name": ToolRead, "description": fmt.Sprintf("Read lines of one source file of the review snapshot, numbered \"<line>| <text>\", with the platform evidence ID of exactly the lines served. At most %d lines or %d bytes per read.", b.ReadLines, b.ReadBytes),
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": str, "start_line": integer, "end_line": integer}, "required": []string{"path", "start_line", "end_line"}}},
-		{"name": ToolSearch, "description": fmt.Sprintf("Find source lines that contain the exact text (case-sensitive) in the readable files of the review snapshot, optionally under a path prefix. At most %d matching lines, each as \"<path>:<line>: <text>\". Read the lines with read_source to get an evidence ID you can cite.", maxSearchHits),
+		{"name": ToolSearch, "description": fmt.Sprintf("Find source lines that contain the exact text (case-sensitive) in the readable files of the review snapshot, optionally under a path prefix. At most %d matching lines, under a \"path: <path>\" line each as \"line <n>: <text>\". Read the lines with read_source to get an evidence ID you can cite.", maxSearchHits),
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": str, "path_prefix": str}, "required": []string{"text"}}},
-		{"name": ToolList, "description": fmt.Sprintf("List the source paths of the review snapshot a read may ask for, with their sizes, optionally under a path prefix. At most %d paths.", maxListEntries),
+		{"name": ToolList, "description": fmt.Sprintf("List the source paths of the review snapshot a read may ask for, optionally under a path prefix. At most %d paths.", maxListEntries),
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path_prefix": str}}},
 	}
 }
@@ -568,7 +568,7 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 		if !under(f.Path, c.Path) {
 			continue
 		}
-		line := fmt.Sprintf("%s %d bytes\n", f.Path, f.Size)
+		line := f.Path + "\n"
 		if n == maxListEntries || out.Len()+len(line) > remain-noteBytes {
 			c.Truncated = true
 			break

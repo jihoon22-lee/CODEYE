@@ -35,6 +35,19 @@ func reviewDataPath(p string) bool {
 	})
 }
 
+// notProjectSource reports a path below a build-output or
+// installed-dependency directory: one of generatedDirs other than
+// third_party (vendored code, the project's own copy) or node_modules. The
+// review sends none of these (reviewDataPath); exploration refuses them
+// (record.ToolNotProjectSource).
+func notProjectSource(p string) bool {
+	segs := strings.Split(p, "/")
+	return slices.ContainsFunc(segs[:len(segs)-1], func(seg string) bool {
+		seg = strings.ToLower(seg)
+		return seg == "node_modules" || (seg != "third_party" && slices.Contains(generatedDirs, seg))
+	})
+}
+
 // otherSource returns the ecosystem of a non-Go source path a review may
 // read, or "". A Go path (any case of .go) is never "other": it follows the
 // Go rules or is not selected.

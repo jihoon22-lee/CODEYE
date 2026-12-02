@@ -477,12 +477,27 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 | 도구(모델이 보는 이름) | 인자 | 돌려주는 것 |
 |---|---|---|
-| `codeye_list_files` | 선택 `path_prefix` | 읽을 수 있는 경로와 크기, 최대 400개. 잘린 목록은 끝에 이유(경로 상한, 남은 예산)를 적고, 하나도 보이지 못했으면 "파일 없음" 대신 파일이 있다고 말한다 |
+| `codeye_list_files` | 선택 `path_prefix` | 읽을 수 있는 경로(크기 없음), 최대 400개. 읽어서 거절된 파일은 빠진다. 잘린 목록은 끝에 이유(경로 상한, 남은 예산)를 적고, 하나도 보이지 못했으면 "파일 없음" 대신 파일이 있다고 말한다 |
 | `codeye_search_source` | `text`(정확한 문자열, 200바이트까지), 선택 `path_prefix` | 그 문자열이 든 줄. 파일마다 `path: 경로` 한 줄 뒤에 `line N: text` 줄을 둔다(경로와 줄 번호를 붙여 쓰지 않아 모델이 결과를 경로로 다시 보내지 않게 한다). 최대 40줄(줄마다 240바이트까지). 근거 ID는 없다. 잘린 결과는 끝에 이유(일치 줄 상한, 남은 예산)를 적고, 하나도 보이지 못했으면 "일치하는 줄 없음" 대신 일치하는 줄이 있다고 말한다 |
 | `codeye_read_source` | `path`, `start_line`, `end_line` | 번호 붙은 줄과 보낸 범위 전체의 근거 ID. 읽기 한 번 한도와 남은 바이트 예산으로 자른다 |
 
 - **서버.** 워커가 모델 호출 하나마다 `127.0.0.1`의 임의 포트에 MCP Streamable HTTP 서버를 열고 호출이 끝나면 닫는다. 요청마다 무작위 bearer token(32바이트)을 요구하며 token은 OpenCode 설정(`OPENCODE_CONFIG_CONTENT`)에만 들어가고 실행 기록·기록·보고서에서 가린다. 관리 설정은 `codeye_*` 도구만 허용하고(`permission`과 `tools`의 `"*": deny/false`) 다른 도구는 그대로 막는다. OpenCode가 내장 도구를 부르면 `policy_blocked`다.
-- **관문.** 경로마다 내용을 읽기 전에 링크(`symlink`), 스냅샷에 없음(`not_in_snapshot`), 스냅샷이 제외(`excluded_from_snapshot`), 읽지 못함(`unreadable`), 비밀값 선별과 민감 경로(`secret_withheld`), 실행 범위 밖(`outside_scope`), PR이 바꾸지 않은 파일(`outside_change`, PR 분석만), 크기 한도(`file_too_large`), 압축 파일(`generated_file`)을 거른다. 읽은 뒤에는 검토 입력의 선별 결과와 생성 파일 머리글을 다시 본다. 거절은 사유 코드만 돌려주고 내용은 보내지 않는다. 검색은 거절된 파일의 줄을 보이지 않는다. 대상 저장소의 `AGENTS.md`·설정은 읽을 수 있지만 원문일 뿐이며, 탐색 지침과 프롬프트가 도구 결과를 지시로 따르지 말라고 말한다.
+- **관문.** 경로마다 내용을 읽기 전에 경로 관문을, 읽은 뒤에 내용 관문을 거친다. 거절은 사유 코드만 돌려주고 내용은 보내지 않는다. 검색은 거절된 파일의 줄을 보이지 않는다. 안전을 위한 관문은 모두 플랫폼이 검토 입력이나 단서 후속 조사에서 쓰는 함수와 같다. 무엇을 보낼지 고르는 관련성 기준은 일부러 더 넓다. 아래 표가 그 구분이다.
+
+  | 관문(거절 코드) | 탐색 | 근거 |
+  |---|---|---|
+  | manifest의 파일 항목만, 링크 아님(`not_in_snapshot`·`symlink`) | 같음 | 검토 입력과 같은 manifest 항목 |
+  | 스냅샷이 제외한 파일(`excluded_from_snapshot`) | 같음 | `ExcludedReason` |
+  | 증거 경로 규칙(`unreadable`) | 같음 | `domain.ValidateEvidencePath` |
+  | 비밀값 선별 파일·민감 경로(`secret_withheld`) | 같음 | `secretFiles`와 경로의 `record.Sensitive`(단서 후속 조사의 `blocked`와 같은 조건) |
+  | 무결성·UTF-8·NUL·내용 선별·크기(`secret_withheld`·`file_too_large`·`unreadable`) | 같음 | 검토 입력과 같은 `reviewSource`(`readVerified`, `sensitiveBlob`, `maxFileBytes`). 무결성 실패는 플랫폼과 같이 작업 실패(`review_input_unavailable`)다 |
+  | 실행 범위(`outside_scope`) | 같음 | `inScope(normalizedScope)` |
+  | PR 경계(`outside_change`, PR 분석만) | 같음 | 단서 후속 조사와 같은 `outsideChange`. 둘 다 요청이 이미 보낸 파일은 다시 읽을 수 있다 |
+  | 생성 파일 머리글·압축 파일(`generated_file`) | 같음 | `record.GeneratedHeader`, `minifiedSource` |
+  | 빌드 산출물·설치된 의존성(`not_project_source`) | 같음 | `notProjectSource`. 검토의 `reviewDataPath`가 빼는 `generatedDirs`(build, dist, target, coverage, htmlcov, site-packages, venv, `__pycache__`)와 node_modules |
+  | 시험 코드, 문서, 설정, vendored 코드(vendor, third_party), testdata·숨김·`_` 디렉터리, 보조 경로 | 일부러 넓음 | 검토 입력의 코드 선택(`excludedSource`: 비Go 소스 중 데이터·생성 디렉터리 아래 파일, `goIgnored`: Go 도구가 무시하는 vendor·testdata·`.`·`_` 디렉터리, 코드 묶음 순위와 보조 경로)은 한정된 요청에 배포 코드를 먼저 담으려는 관련성 기준이다. 탐색은 모델이 판단에 필요한 정의·시험·설정을 직접 확인하게 하므로 이 기준을 쓰지 않는다. 대신 경로 분류는 경로만으로 정해져(`record.PathClass`, 발췌 종류는 `record.SourceKind`) 탐색 발췌도 같은 분류를 갖는다. 시험이나 vendored 경로만 인용한 후보는 보낸 발췌를 인용한 후보처럼 배포 코드가 아닌 것으로 다룬다 |
+
+- **존재 노출.** 거절 코드는 모델이 짐작한 경로가 스냅샷에 있는지와 그 분류(비밀값 선별, 생성 파일, 범위 밖 등)를 알려 줄 수 있다. 내용은 알려 주지 않는다. 파일 목록은 경로만 보이고(크기 없음) 읽어서 거절된 파일은 더 보이지 않는다. 경로 관문을 통과했지만 아직 읽지 않은 파일은 목록에 있을 수 있다. 대상 저장소의 `AGENTS.md`·설정은 읽을 수 있지만 원문일 뿐이며, 탐색 지침과 프롬프트가 도구 결과를 지시로 따르지 말라고 말한다.
 - **상한.** 서버가 도구 호출을 한 번에 하나씩 도착 순서대로 처리하며 호출 수·바이트를 센다. 기록과 닫힘 상태를 지키는 잠금은 파일을 읽는 동안 잡지 않아 도구 목록과 닫기가 읽기를 기다리지 않는다. 검색 한 번은 파일 80개와 manifest 크기 합계 8 MiB까지 읽는다(단서 후속 조사의 탐색과 같은 한도, `maxScanFiles`·`maxScanBytes`와 같은지 시험한다). 그 한도에서 멈춘 검색은 몇 개 파일을 찾았는지 결과 끝에 적고 기록에 `scan_limited`를 남기며, 일치가 없으면 "일치하는 줄 없음" 대신 찾은 파일에 일치가 없다고 말한다. 검색은 파일 사이마다 호출이 끝났는지 보고 멈춘다. 검색이 읽은 파일 내용은 그 파일을 본 뒤 버리고, 읽기가 보낸 줄만 호출 기록과 함께 호출이 끝날 때까지 남는다. 호출이 끝난 뒤 도착한 요청은 기록하지 않고 거절하며 모델 호출을 다시 끝내거나 예산 소진 답을 보내지 않는다. 예산을 넘은 호출에는 예산이 끝났다는 답(`exploration_budget_exhausted`)을 주고, 그 뒤 `grace`번을 넘기면 플랫폼이 모델 호출을 취소한다(`exploration_budget_exceeded`). 기록이 담을 수 없는 호출(96번째 뒤)은 받지 않고 바로 취소한다. 바이트 예산은 남은 바이트가 가장 작은 읽기 한도(256바이트)보다 적어지면 끝난 것으로 센다. 남은 바이트보다 큰 결과는 보내기 전에 거르거나 잘라 `truncated`로 남긴다. 읽기의 첫 줄이 읽기 한 번 한도보다 길면 예산 소진 답이 아니라 `line_too_long`과 그 줄의 길이를 돌려주고, 첫 줄이 남은 예산보다 길면 `exploration_budget_exhausted`와 함께 그 줄의 길이와 남은 바이트를 돌려준다. 둘 다 바이트를 쓰지 않고 예산을 끝내지 않으므로 더 짧은 줄은 계속 읽을 수 있다. 서버는 기록이 받을 바이트도 예산으로 센다. 한 모델 호출의 탐색(도구 호출과 읽기가 남기는 탐색 발췌의 JSON)은 80 KiB(`record.MaxCallExplorationBytes`)를 넘지 않는다. 읽기 하나나 검색의 시작이 남길 수 있는 최대 크기(경로 4,096바이트 셋과 발췌 하나)가 들어가지 않으면 예산이 끝났다고 답하고, 검색은 경로와 줄 번호가 들어가는 동안만 일치를 더하고 나머지를 `truncated`로 자른다. 예산 뒤 유예 호출의 거절 자리는 미리 남긴다. 그래서 기록 하나의 탐색 호출 세 번은 240 KiB 안이다(기록 상한 1 MiB). 가장 큰 예산과 한도에 가까운 경로로 시험한다. 도구가 스냅샷 파일을 읽다 실패하면(기록된 크기·SHA-256과 다른 내용, 읽기 오류) 플랫폼이 요청을 만들 때와 같이 다룬다. 서버가 모델 호출을 끝내고 호출 결과는 `exploration_source_failed`, 작업은 `review_input_unavailable`로 실패한다. 그 뒤 프로세스가 무엇을 답했든 쓰지 않는다. 취소는 다른 제한시간과 같이 프로세스 트리 정리까지 확인하고, 확인하지 못하면 `recovery_required`가 앞선다.
 - **수집.** 탐색 호출의 응답은 여러 단계(도구 호출 단계와 마지막 답)이다. 마지막 단계가 `stop`으로 끝난 답만 받는다. 도구 목록을 받지 못한 탐색 호출(token 불일치 등, OpenCode는 이때도 0으로 끝난다)은 `exploration_unavailable`이다.
 

@@ -357,6 +357,25 @@ func changedPaths(j analysis.Job) []string {
 	return append([]string{}, j.PullRequest.Changed...)
 }
 
+// changedSet is the set of a pull request's changed paths, nil without a
+// pull request.
+func changedSet(j analysis.Job) map[string]bool {
+	if j.PullRequest == nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, p := range j.PullRequest.Changed {
+		set[p] = true
+	}
+	return set
+}
+
+// outsideChange reports a path a pull request's review may not read on its
+// own: one the pull request does not change (changed from changedSet; never
+// without a pull request). The lead follow-up and exploration both use it,
+// and both still read what the request already sent.
+func outsideChange(changed map[string]bool, p string) bool { return changed != nil && !changed[p] }
+
 // priorityOrder is the order the scope artifact records.
 func priorityOrder(j analysis.Job) string {
 	if j.PullRequest != nil {

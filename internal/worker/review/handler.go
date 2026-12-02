@@ -279,6 +279,7 @@ func (s *roleStage) exploreRequest() explore.Source {
 	if s.explorer == nil {
 		return nil
 	}
+	s.explorer.sendSent(s.rec.Evidence)
 	return s.explorer
 }
 

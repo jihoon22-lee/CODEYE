@@ -148,7 +148,7 @@ func TestReadSearchAndListThroughTheGates(t *testing.T) {
 		t.Fatalf("credential query: %q", text)
 	}
 	text, _ = callTool(t, s, "codeye_list_files", map[string]any{})
-	if !strings.HasPrefix(text, "app/a.go 29 bytes\n") || !strings.Contains(text, "z.md ") {
+	if !strings.HasPrefix(text, "app/a.go\napp/b.go\n") || !strings.Contains(text, "z.md\n") || strings.Contains(text, "bytes") {
 		t.Fatalf("list: %q", text)
 	}
 	if text, isErr := callTool(t, s, "codeye_shell", map[string]any{}); !isErr || text != "refused: "+RefuseInvalid {

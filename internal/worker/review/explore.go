@@ -70,31 +70,33 @@ func (s *roleStage) exploration() (string, error) {
 type exploreSource struct {
 	s       *roleStage
 	entries map[string]source.Entry
-	changed map[string]bool // nil without a pull request
+	changed map[string]bool // changedSet
+	// sent are the paths the request sent (exploreRequest): open across the
+	// pull request's boundary, as for the lead follow-up.
+	sent map[string]bool
 	// refused keeps the refusal of a file found only by reading it (its
 	// content withheld, a generated header); no file's text is kept.
 	refused map[string]string
-	files   []explore.File
+	paths   []string // the manifest's paths, sorted
 }
 
 func (s *roleStage) newExploreSource() *exploreSource {
-	x := &exploreSource{s: s, entries: map[string]source.Entry{}, refused: map[string]string{}}
+	x := &exploreSource{s: s, entries: map[string]source.Entry{}, refused: map[string]string{}, changed: changedSet(s.j), sent: map[string]bool{}}
 	for _, e := range s.j.Snapshot.Manifest.Entries {
 		x.entries[e.Path] = e
 	}
-	if s.j.PullRequest != nil {
-		x.changed = map[string]bool{}
-		for _, p := range s.j.PullRequest.Changed {
-			x.changed[p] = true
-		}
-	}
-	for _, p := range sortedKeys(x.entries) {
-		e := x.entries[p]
-		if x.pathRefusal(e) == "" {
-			x.files = append(x.files, explore.File{Path: p, Size: *e.Size})
-		}
-	}
+	x.paths = sortedKeys(x.entries)
 	return x
+}
+
+// sendSent opens the paths of the excerpts the request sent across the pull
+// request's boundary.
+func (x *exploreSource) sendSent(evidence []record.Excerpt) {
+	for _, e := range evidence {
+		if e.Origin != record.OriginExplored {
+			x.sent[e.Path] = true
+		}
+	}
 }
 
 // pathRefusal applies the gates that need no content.
@@ -110,9 +112,11 @@ func (x *exploreSource) pathRefusal(e source.Entry) string {
 		return explore.RefuseUnreadable
 	case x.s.secretFiles()[e.Path] || record.Sensitive([]byte(e.Path)):
 		return explore.RefuseWithheld
+	case notProjectSource(e.Path):
+		return explore.RefuseNotProject
 	case !inScope(e.Path, normalizedScope(x.s.j.Scope)):
 		return explore.RefuseOutsideScope
-	case x.changed != nil && !x.changed[e.Path]:
+	case outsideChange(x.changed, e.Path) && !x.sent[e.Path]:
 		return explore.RefuseOutsideChange
 	case *e.Size > maxFileBytes:
 		return explore.RefuseTooLarge
@@ -122,7 +126,17 @@ func (x *exploreSource) pathRefusal(e source.Entry) string {
 	return ""
 }
 
-func (x *exploreSource) Files() []explore.File { return x.files }
+// Files are the files a read may serve: every gate on the path passes and
+// no read found the file unreadable.
+func (x *exploreSource) Files() []explore.File {
+	var out []explore.File
+	for _, p := range x.paths {
+		if e := x.entries[p]; x.refused[p] == "" && x.pathRefusal(e) == "" {
+			out = append(out, explore.File{Path: p, Size: *e.Size})
+		}
+	}
+	return out
+}
 
 func (x *exploreSource) Lines(p string) ([]string, string, error) {
 	if code := x.refused[p]; code != "" {

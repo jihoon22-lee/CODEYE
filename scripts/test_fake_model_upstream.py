@@ -315,7 +315,7 @@ class ToolModeTest(unittest.TestCase):
         self.assertEqual(f.offered_tools(self.responses()), ["codeye_read_source", "codeye_search_source", "codeye_list_files"])
         status, body = fake.respond(self.responses())
         self.assertEqual((status, body["output"][0]["type"], body["output"][0]["name"]), (200, "function_call", "codeye_list_files"))
-        _, body = fake.respond(self.responses(["svc/b/charge.go 120 bytes\nsvc/a/creds.go 80 bytes"]))
+        _, body = fake.respond(self.responses(["svc/b/charge.go\nsvc/a/creds.go\n(list cut at 400 paths: narrow it with path_prefix)"]))
         self.assertEqual(json.loads(body["output"][0]["arguments"]), {"path": "svc/b/charge.go", "start_line": 1, "end_line": 20})
         _, body = fake.respond(self.responses(["svc/b/charge.go 120 bytes", self.SERVED]))
         self.assertEqual(body["output"][0]["name"], "codeye_search_source")

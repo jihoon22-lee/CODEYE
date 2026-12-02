@@ -680,7 +680,7 @@ def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integ
 TOOL_PRESETS = ("explore", "endless", "foreign")
 # A served range in a tool result: "evidence_id: ev_…" and "lines: START-END".
 SERVED_ID = re.compile(r"evidence_id: (ev_[0-9a-f]{24})\nlines: (\d+)-(\d+)")
-LISTED_PATH = re.compile(r"^(\S+) \d+ bytes$", re.M)
+LISTED_PATH = re.compile(r"^([^\s(]\S*)$", re.M)
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
 
 
