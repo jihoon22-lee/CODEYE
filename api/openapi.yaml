@@ -2770,7 +2770,7 @@ components:
                 missed_from: {type: [string, 'null'], format: date-time}
     RunView:
       type: object
-      required: [id, project_id, status, version, event_sequence, trigger, snapshot_id, progress]
+      required: [id, project_id, status, version, event_sequence, trigger, created_at, started_at, finished_at, duration_seconds, snapshot_id, progress]
       properties:
         id: {type: string}
         project_id: {type: string}
@@ -2783,6 +2783,10 @@ components:
             이 응답을 읽기 시작할 때의 run 최신 event sequence. GET /runs/{run_id}/events의 cursor로 쓴다. 집계는 이 값 이후의
             이벤트를 이미 반영했을 수 있으므로 클라이언트는 이벤트를 무효화 신호로 다루고 event_sequence가 작아지는 응답을 적용하지 않는다.
         trigger: {$ref: '#/components/schemas/RunTrigger'}
+        created_at: {type: string, format: date-time, description: 요청 시각. 실행 기록의 created_at과 같다.}
+        started_at: {type: [string, 'null'], format: date-time, description: 노드가 마지막 시도를 맡은 시각(그 시도의 lease). 실행 기록의 started_at과 같고, 맡기 전에는 null이다.}
+        finished_at: {type: [string, 'null'], format: date-time, description: 종료 상태(completed, partial, failed, cancelled)인 run의 마지막 기록 시각이며 그 전에는 null이다.}
+        duration_seconds: {type: [integer, 'null'], minimum: 0, description: 'started_at과 finished_at이 모두 있을 때만 그 차이(초). 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다.'}
         snapshot_id: {type: [string, 'null']}
         quality_verdict: {enum: [attention_required, no_actionable_findings, inconclusive, null]}
         pull_request: {$ref: '#/components/schemas/RunPullRequest', description: pull request run에만 있다}

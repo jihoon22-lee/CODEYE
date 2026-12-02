@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import sectioned from '../../examples/report.json';
 import { PROVIDERS, advance, backend, flush, renderApp, runCalls } from './harness';
 import { ko as t } from './locales/ko';
+import { runProgressKo as rp } from './locales/run-progress-ko';
 import { reportKo } from './locales/report-ko';
 import { PROJECT, apiError, json, runView } from './test-utils';
 
@@ -391,7 +392,7 @@ describe('starting a run', () => {
       await flush();
     })();
     expect(screen.getByText(t.runs.statusLabels.queued!)).toBeTruthy();
-    expect(screen.getByText(t.runs.waitingLabels.execution_unavailable!)).toBeTruthy();
+    expect(document.querySelector('.run-sentence')!.textContent).toBe(t.runs.waitingLabels.execution_unavailable);
     expect(screen.getByText(t.runs.percentUnknown)).toBeTruthy();
     expect(document.querySelector('progress')).toBeNull();
     expect(screen.getByText(t.runs.tasksValue(0, null))).toBeTruthy();
@@ -435,7 +436,8 @@ describe('run polling', () => {
     expect(runCalls(calls)).toHaveLength(2);
     expect(screen.getByText(t.runs.statusLabels.running!)).toBeTruthy();
     expect(screen.getByText(t.runs.tasksValue(2, 8))).toBeTruthy();
-    expect(screen.getByRole('progressbar', { name: t.runs.percent })).toBeTruthy();
+    // The status sentence is the bar's text alternative.
+    expect(screen.getByRole('progressbar', { name: new RegExp('^' + rp.runningUnrecorded(t.runs.tasksValue(2, 8)).replace(/[/]/g, '[/]')) })).toBeTruthy();
   });
 
   it.each(['completed', 'partial', 'failed', 'cancelled'])('stops polling once the run is %s', async status => {
@@ -454,7 +456,9 @@ describe('run polling', () => {
     expect(screen.getByText(new RegExp(t.runs.statusUnknownNote))).toBeTruthy();
     expect(screen.queryByText(t.runs.statusLabels.completed!)).toBeNull();
     expect(screen.queryByText(t.runs.terminalNote)).toBeNull();
-    expect(screen.queryByRole('button', { name: t.runs.cancel })).toBeNull(); // cancel only for known cancellable states
+    // Cancel is not offered for a state this screen does not know: the button is there, disabled, with its reason.
+    expect((screen.getByRole('button', { name: t.runs.cancel }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(rp.cancelFlow.cancelButtonUnavailable)).toBeTruthy();
   });
 
   it('keeps the last good value on errors, backs off, and recovers', async () => {
@@ -584,7 +588,11 @@ describe('cancellation', () => {
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
     click(t.runs.start);
     await flush();
-    expect(screen.queryByRole('button', { name: t.runs.cancel })).toBeNull();
-    expect(screen.getByText(t.runs.cancelDone)).toBeTruthy();
+    // The button stays, disabled, with the reason; the flow shows where the cancel stands.
+    const cancel = screen.getByRole('button', { name: t.runs.cancel }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    expect(cancel.getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.getByText(rp.cancelFlow.cancelButtonDone)).toBeTruthy();
+    expect(screen.getByRole('list', { name: rp.cancelFlow.label })).toBeTruthy();
   });
 });

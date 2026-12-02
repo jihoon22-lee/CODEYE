@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import sectioned from '../../examples/report.json';
 import { backend, flush, renderApp } from './harness';
 import { ko as t } from './locales/ko';
+import { runProgressKo as rp } from './locales/run-progress-ko';
 import { PROJECT, SESSION, apiError, json, runView, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
@@ -205,13 +206,13 @@ describe('retry, report and hints', () => {
     type(t.quick.field, '/home/me/app');
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
-    expect(screen.getByText(t.runs.recoverTitle)).toBeTruthy();
+    expect(screen.getByText(rp.recovery.title)).toBeTruthy();
     expect(screen.getByRole('note').textContent).toContain('원시 증거가 삭제됨');
     // No cancel for a run that needs recovery; the button waits for the check box.
     expect(screen.queryByRole('button', { name: t.runs.cancel })).toBeNull();
     const recover = screen.getByRole('button', { name: t.runs.recover }) as HTMLButtonElement;
     expect(recover.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(t.runs.recoverCheck));
+    fireEvent.click(screen.getByLabelText(rp.recovery.check));
     fireEvent.click(recover);
     await flush();
     const call = app.calls.find(c => c.method === 'POST' && c.url === '/api/v1/runs/run-f/recover');

@@ -1,12 +1,15 @@
 import { BaselinePicker } from './RunHistory';
 import { ReportPanel } from './ReportPanel';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
 import { improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
 import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, runStatusLabel, shorten, stageName, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
+import { runProgressKo as rp } from './locales/run-progress-ko';
+import { announcement, isWorking } from './runProgress';
+import { CancelFlow, RunStatusLine } from './RunProgressParts';
 import type { StreamMode } from './runStream';
 import { StageList } from './StageView';
 import { CopyText } from './CopyText';
@@ -24,12 +27,14 @@ export function ErrorNote({ error }: { error: ErrorText }) {
 type Props = {
   api: Api; userId: string; project: Project; idempotency: Idempotency; openRunId?: string | null; onRunChange?: () => void; setup?: Setup | null;
   claimReportLanding?: (runId: string) => boolean; onOpenRun?: (runId: string) => void; baseline?: string | null;
+  // isAdmin: the signed-in user runs the service (the quiet-run notice then names where to look).
+  isAdmin?: boolean;
   // onBaseline: the run's address may name a comparison base (a run route); offered once the run
   // has finished with a report.
   onBaseline?: (baseline: string | null) => void;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -108,7 +113,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
     {error && <><ErrorNote error={error} />{retrying && <p className="small">{t.runs.retryNote}</p>}</>}
     {accepted && <p role="status">{t.runs.accepted(shorten(accepted.id, 12))}</p>}
     {retried && <p role="status">{'attempt_id' in retried ? t.runs.recovered(retried.retry) : t.runs.retried(retried.retry)}</p>}
-    {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={project.can_run} canStart={canRun} baseline={baseline} onBaseline={onBaseline}
+    {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={project.can_run} canStart={canRun} isAdmin={isAdmin} baseline={baseline} onBaseline={onBaseline}
       claimReportLanding={runId === null ? claimReportLanding : undefined}
       placeholder={accepted?.id === activeId ? accepted : retried?.id === activeId ? retried : null} onRunChange={onRunChange}
       onRetried={ack => { setRetried(ack); setAccepted(null); setRunId(ack.id); setGeneration(n => n + 1); onOpenRun?.(ack.id); onRunChange?.(); }} />}
@@ -117,7 +122,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
 
 // canRun: the role may act on runs (cancel, recover); canStart: it may also start one (not archived).
 type StatusProps = {
-  api: Api; runId: string; project: Project; setup: Setup | null; canRun: boolean; canStart: boolean; baseline: string | null; placeholder: RunAck | null;
+  api: Api; runId: string; project: Project; setup: Setup | null; canRun: boolean; canStart: boolean; isAdmin: boolean; baseline: string | null; placeholder: RunAck | null;
   onBaseline?: (baseline: string | null) => void;
   onRunChange?: () => void; onRetried: (ack: RetryAck) => void; claimReportLanding?: (runId: string) => boolean;
 };
@@ -134,8 +139,8 @@ function RunStatus(props: StatusProps) {
   return <RunStatusBody {...props} onForeign={() => setForeign(props.runId)} />;
 }
 
-function RunStatusBody({ api, runId, project, setup, canRun, canStart, baseline, onBaseline, placeholder, onRunChange, onRetried, claimReportLanding, onForeign }: StatusProps & { onForeign: () => void }) {
-  const { run, error, stopped, hidden, confirmedAt, mode, applyAck, refresh } = useRunPolling(api, runId);
+function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, baseline, onBaseline, placeholder, onRunChange, onRetried, claimReportLanding, onForeign }: StatusProps & { onForeign: () => void }) {
+  const { run, viewAt, ackPending, error, stopped, hidden, confirmedAt, mode, applyAck, refresh } = useRunPolling(api, runId);
   const foreign = run !== null && run.project_id !== project.id;
   useEffect(() => { if (foreign) onForeign(); }, [foreign]); // eslint-disable-line react-hooks/exhaustive-deps
   const runVersion = run?.version;
@@ -143,41 +148,79 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, baseline,
   const status = run?.status ?? placeholder?.status ?? null;
   const version = run?.version ?? placeholder?.version ?? null;
   const terminal = status !== null && isTerminalRun(status);
-  // The tab title follows the run: "분석 중 42% · project · CODEYE".
+  // The tab title follows the run: "분석 중 42% · project · CODEYE". The percent is shown only
+  // while a node works on the run (a run that waits, or waits for a person, has none to show).
   const percent = run?.progress.estimated_percent ?? null;
   const name = project.name;
+  const working = status !== null && isWorking(status) && status !== 'cancel_requested' && status !== 'cancelling';
   useEffect(() => {
     if (status === null || foreign) return;
-    const label = runStatusLabel(status) + (!terminal && percent !== null ? ` ${Math.floor(percent)}%` : '');
+    const label = runStatusLabel(status) + (working && percent !== null ? ` ${Math.floor(percent)}%` : '');
     document.title = t.pageTitle(name === '' ? label : `${label} · ${name}`);
-  }, [status, terminal, percent, name, foreign]);
+  }, [status, working, percent, name, foreign]);
+  // The live region speaks only for a change after the first view: a run opened after it finished
+  // long ago is not announced at load.
+  const spoken = useRef<string | null>(null);
+  const [announced, setAnnounced] = useState('');
+  const sayNow = run === null ? null : announcement(run);
+  useEffect(() => {
+    if (sayNow === null) return;
+    if (spoken.current !== null && spoken.current !== sayNow) setAnnounced(sayNow);
+    spoken.current = sayNow;
+  }, [sayNow]);
+  const sentenceId = useId();
+  const stageDetails = useRef<HTMLDivElement>(null);
+  const [stagesOpen, setStagesOpen] = useState(false);
+  const [focusStages, setFocusStages] = useState(0);
+  // The link in the headline opens the stage list (closed once a report exists) and moves focus there.
+  useEffect(() => {
+    if (focusStages === 0) return;
+    const heading = stageDetails.current?.querySelector<HTMLElement>('h4');
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus();
+    heading.scrollIntoView?.({ block: 'start' });
+  }, [focusStages]);
   if (foreign) return <p role="alert" className="notice">{t.projectManage.runNotInProject}</p>;
+  // This page has heard from the server lately: only then can "no new progress" be said of the run.
+  const fresh = error === null && !hidden && mode !== 'paused' && !stopped && !ackPending;
+  const showStages = () => { setStagesOpen(true); setFocusStages(n => n + 1); };
+  const cancelling = status === 'cancel_requested' || status === 'cancelling';
   return <div className="run" aria-labelledby="run-current">
     <h3 id="run-current" data-screen-heading={`run:${project.id}:${runId}`}>{t.runs.current}</h3>
     <div className="run-status">
+      {/* Read out when the status or the stage changes, never for each tick of a count or a clock. */}
       <div role="status" aria-live="polite" aria-atomic="true">
         {status === null
           ? <p>{t.projects.loading}</p>
           : <p className={`badge ${isKnownRunStatus(status) ? `s-${status}` : 's-unknown'}`}><span aria-hidden="true">{isKnownRunStatus(status) ? t.runStatusIcons[status] : t.runStatusUnknownIcon}</span><strong>{runStatusLabel(status)}</strong></p>}
+        {status !== null && <span className="visually-hidden">{announced}</span>}
       </div>
       <p className="update-note">
         {terminal ? t.runs.terminalNote : hidden && mode !== 'paused' ? t.runs.pollingHidden : stopped ? t.runs.pollStopped : updateText(mode)}
-        {!terminal && !stopped && mode === 'live' && confirmedAt && <> {t.stages.lastConfirmed(formatClock(confirmedAt))}</>}
       </p>
     </div>
+    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
+    {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
     {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} />}
     {run && (terminal && run.reportRevision
-      ? <details className="disclosure"><summary>{t.stages.title}</summary><RunDetails run={run} confirmedAt={error !== null ? confirmedAt : null} /></details>
-      : <RunDetails run={run} confirmedAt={error !== null ? confirmedAt : null} />)}
+      ? <details className="disclosure" open={stagesOpen} onToggle={e => setStagesOpen(e.currentTarget.open)}><summary>{t.stages.title}</summary><div ref={stageDetails}><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div></details>
+      : <div ref={stageDetails}><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div>)}
     {!run && <dl><dt>{t.runs.id}</dt><dd><code>{runId}</code></dd>{version !== null && <><dt>{t.runs.version}</dt><dd>{version}</dd></>}</dl>}
-    {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}</p>}
+    {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}{confirmedAt && <small> {t.stages.lastConfirmed(formatClock(confirmedAt))}</small>}</p>}
     <div className="actions">
       {(!terminal || (run?.snapshot_id && !run.reportRevision)) && <button type="button" onClick={refresh}>{t.runs.refresh}</button>}
-      {terminal && status !== null && RETRYABLE.has(status) && canStart && <RetryControl api={api} runId={runId} onRetried={onRetried} />}
+      {terminal && status !== null && RETRYABLE.has(status) && (canStart
+        ? <RetryControl api={api} runId={runId} onRetried={onRetried} />
+        : !canRun && <p className="small">{rp.who.retry}</p>)}
+      {cancelling && canStart && <>
+        <button type="button" disabled aria-describedby={`${sentenceId}-retry-wait`}>{t.runs.retry}</button>
+        <span id={`${sentenceId}-retry-wait`} className="small">{rp.cancelFlow.retryButtonWait}</span>
+      </>}
       {status === 'recovery_required' && (canRun
-        ? <RecoverControl api={api} runId={runId} onRetried={onRetried} />
-        : <p className="small">{t.runs.recoverNotAllowed}</p>)}
+        ? <RecoverControl api={api} runId={runId} archived={project.archived_at != null} onRetried={onRetried} />
+        : <p className="small">{rp.who.recover}</p>)}
       {status !== null && status !== 'recovery_required' && !terminal && (canRun
         ? <CancelControl api={api} runId={runId} status={status} onAck={applyAck} onForbidden={onRunChange} />
         : <p className="small">{t.accounts.cancelNotAllowed}</p>)}
@@ -185,9 +228,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, baseline,
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
     {terminal && run?.reportRevision && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
-    {terminal && run?.reportRevision && <ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
+    {terminal && run?.reportRevision && <div className="run-report"><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
-      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} />}
+      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} /></div>}
   </div>;
 }
 
@@ -235,35 +278,47 @@ function PlanDetails({ p }: { p: RunProgress }) {
   </>;
 }
 
-// The run at a glance (overall progress, what it waits for, the verdict), the stages, then
-// the identifiers and the plan behind the percentage in a disclosure.
-function RunDetails({ run, confirmedAt }: { run: RunView; confirmedAt: Date | null }) {
+// The run at a glance (the bar with its estimate, the verdict), the stages, then the identifiers,
+// times and the plan behind the percentage in a disclosure. The status sentence above the bar is
+// the bar's text alternative.
+function RunDetails({ run, sentenceId, confirmedAt }: { run: RunView; sentenceId: string; confirmedAt: Date | null }) {
   const p = run.progress;
-  const reason = p.waiting_reason;
+  const d = rp.details;
+  const stages = p.stages;
+  // The estimate belongs to a run that is being worked on: not to a finished one, one being
+  // stopped, or one whose node the service could not confirm stopped.
+  const showBar = !isTerminalRun(run.status) && run.status !== 'recovery_required' && run.status !== 'cancel_requested' && run.status !== 'cancelling';
   return <>
     <div className="run-progress">
-      <div className="bar">
+      {showBar && <div className="bar">
         {p.estimated_percent === null
           ? <span className="small">{t.runs.percent}: {t.runs.percentUnknown}</span>
-          : <><progress max={100} value={p.estimated_percent} aria-label={t.runs.percent} /> <span className="figure">{p.estimated_percent}%</span></>}
-      </div>
-      <p className="run-facts">
-        <span>{t.runs.tasks} <strong>{t.runs.tasksValue(p.completed_tasks, p.total_tasks)}</strong></span>
-        {run.quality_verdict !== null && <span><span className="visually-hidden">{t.runs.verdict} </span><strong>{Object.hasOwn(t.runs.verdictLabels, run.quality_verdict) ? t.runs.verdictLabels[run.quality_verdict] : t.runs.statusUnknown}</strong></span>}
-      </p>
+          : <><progress max={100} value={p.estimated_percent} aria-labelledby={sentenceId} /> <span className="figure-wrap"><span className="figure">{p.estimated_percent}%</span> <span className="small">{rp.estimate}</span></span></>}
+      </div>}
+      {showBar && p.estimated_percent !== null && <p className="small run-estimate-note">{rp.estimateNote}</p>}
+      {run.quality_verdict !== null && <p className="run-facts">
+        <span><span className="visually-hidden">{t.runs.verdict} </span><strong>{Object.hasOwn(t.runs.verdictLabels, run.quality_verdict) ? t.runs.verdictLabels[run.quality_verdict] : t.runs.statusUnknown}</strong></span>
+      </p>}
     </div>
-    {reason !== null && <p className="notice"><strong>{t.runs.waiting}</strong> · <span>{Object.hasOwn(t.runs.waitingLabels, reason) ? t.runs.waitingLabels[reason] : shorten(reason, 120)}</span></p>}
-    <StageList summary={p.stages} runStatus={run.status} confirmedAt={confirmedAt} />
+    <StageList summary={stages} runStatus={run.status} confirmedAt={null} showTimes={false} />
     <details className="disclosure">
       <summary>{t.runs.details}</summary>
       <dl>
         <dt>{t.runs.id}</dt><dd><code>{run.id}</code></dd>
+        <dt>{d.statusCode}</dt><dd><code>{shorten(run.status, 40)}</code></dd>
         <dt>{t.runs.version}</dt><dd>{run.version}</dd>
         {run.trigger && <><dt>{t.runs.trigger}</dt><dd>{triggerText(run.trigger)}</dd></>}
+        {run.created_at && <><dt>{d.requestedAt}</dt><dd>{formatInstant(run.created_at)}</dd></>}
+        {run.started_at && <><dt>{d.startedAt}</dt><dd>{formatInstant(run.started_at)}</dd></>}
+        {run.finished_at && <><dt>{d.finishedAt}</dt><dd>{formatInstant(run.finished_at)}</dd></>}
+        {stages?.last_event_at && <><dt>{d.lastRecord}</dt><dd>{formatInstant(stages.last_event_at)}</dd></>}
+        {stages?.checked_at && <><dt>{d.checkedAt}</dt><dd>{formatInstant(stages.checked_at)}</dd></>}
+        {confirmedAt && <><dt>{d.lastAnswer}</dt><dd>{formatClock(confirmedAt)}</dd></>}
+        <dt>{t.runs.tasks}</dt><dd>{t.runs.tasksValue(p.completed_tasks, p.total_tasks)}</dd>
         <dt>{t.runs.snapshot}</dt><dd>{run.snapshot_id ? <code>{run.snapshot_id}</code> : t.runs.snapshotNone}</dd>
-        <dt>{t.runs.percent}</dt>
+        {showBar && <><dt>{t.runs.percent}</dt>
         <dd>{p.estimated_percent === null ? t.runs.percentUnknown : `${p.estimated_percent}%`}
-          {p.planned_weight !== undefined && <p className="small">{t.runs.percentNote}</p>}</dd>
+          {p.planned_weight !== undefined && <p className="small">{t.runs.percentNote}</p>}</dd></>}
         <PlanDetails p={p} />
       </dl>
     </details>
@@ -289,13 +344,15 @@ function RetryControl({ api, runId, onRetried }: { api: Api; runId: string; onRe
   </>;
 }
 
-// A recovery_required run: CODEYE could not confirm that the attempt's processes ended, so the
-// user states it (an explicit check box) before the work runs again. The statement is audited.
-function RecoverControl({ api, runId, onRetried }: { api: Api; runId: string; onRetried: (ack: RetryAck) => void }) {
+// A recovery_required run: the service could not confirm that the work on the analysis machine
+// stopped, so the user states it (an explicit check box) before the work runs again. The
+// statement is audited. The question is put in plain words; the system's term stays in a disclosure.
+function RecoverControl({ api, runId, archived, onRetried }: { api: Api; runId: string; archived: boolean; onRetried: (ack: RetryAck) => void }) {
   const [checked, setChecked] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<ErrorText | null>(null);
   const [notQueued, setNotQueued] = useState(false);
+  const k = rp.recovery;
   async function send() {
     setSending(true);
     setError(null);
@@ -313,11 +370,18 @@ function RecoverControl({ api, runId, onRetried }: { api: Api; runId: string; on
     }
   }
   if (notQueued) return <p role="status">{t.runs.recovered('not_queued')}</p>;
-  return <div role="group" aria-labelledby={`recover-${runId}`} className="notice">
-    <p id={`recover-${runId}`}><strong>{t.runs.recoverTitle}</strong></p>
-    <p className="small">{t.runs.recoverExplain}</p>
-    <label><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} disabled={sending} /> {t.runs.recoverCheck}</label>
-    <button type="button" className="primary" onClick={send} disabled={!checked || sending} aria-busy={sending}>{sending ? t.runs.recovering : t.runs.recover}</button>
+  return <div role="group" aria-labelledby={`recover-${runId}`} className="notice recover">
+    <p id={`recover-${runId}`}><strong>{k.title}</strong></p>
+    <p>{k.what}</p>
+    <p>{k.meaning}</p>
+    <p>{archived ? k.afterArchived : k.after}</p>
+    <details className="disclosure">
+      <summary>{k.technical}</summary>
+      <p className="small">{k.technicalBody}</p>
+      <p className="small">{k.note}</p>
+    </details>
+    <label><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} disabled={sending} /> {k.check}</label>
+    <button type="button" className="primary" onClick={send} disabled={!checked || sending} aria-busy={sending}>{sending ? t.runs.recovering : archived ? k.recordOnly : t.runs.recover}</button>
     {error && <ErrorNote error={error} />}
   </div>;
 }
@@ -357,25 +421,31 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
   </section>;
 }
 
+// The cancel request. Once it was made the run's status carries the flow (CancelFlow), so the
+// button that no longer applies stays, disabled, with the reason beside it.
 function CancelControl({ api, runId, status, onAck, onForbidden }: { api: Api; runId: string; status: string; onAck: (ack: RunAck) => void; onForbidden?: () => void }) {
-  const [step, setStep] = useState<'idle' | 'confirm' | 'sending' | 'done'>('idle');
+  const [step, setStep] = useState<'idle' | 'confirm' | 'sending'>('idle');
   const [error, setError] = useState<ErrorText | null>(null);
+  const why = useId();
   if (!canCancelRun(status)) {
-    return <p className="small">{status === 'cancel_requested' || status === 'cancelling' ? t.runs.cancelDone : t.runs.cancelUnavailable}</p>;
+    const asked = status === 'cancel_requested' || status === 'cancelling';
+    return <>
+      <button type="button" disabled aria-describedby={why}>{t.runs.cancel}</button>
+      <span id={why} className="small">{asked ? rp.cancelFlow.cancelButtonDone : rp.cancelFlow.cancelButtonUnavailable}</span>
+    </>;
   }
   async function send() {
     setStep('sending');
     setError(null);
     try {
       onAck(await api.cancelRun(runId));
-      setStep('done');
+      setStep('idle');
     } catch (e) {
       setError(describeError(e));
       setStep('confirm');
       if (e instanceof ApiError && e.status === 403) onForbidden?.();
     }
   }
-  if (step === 'done') return <p role="status">{t.runs.cancelDone}</p>;
   if (step === 'idle') return <button type="button" onClick={() => setStep('confirm')}>{t.runs.cancel}</button>;
   return <div role="group" aria-label={t.runs.cancel}>
     <p>{t.runs.cancelConfirm}</p>

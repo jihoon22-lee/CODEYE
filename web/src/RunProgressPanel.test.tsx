@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { advance, backend, flush, renderApp, runCalls } from './harness';
 import { formatInstant } from './format';
 import { ko as t } from './locales/ko';
+import { runProgressKo as rp } from './locales/run-progress-ko';
 import { FakeEventSource, apiError, json, runView } from './test-utils';
 
 beforeEach(() => { vi.useFakeTimers(); FakeEventSource.reset(); });
@@ -43,7 +44,7 @@ describe('run panel over the event stream', () => {
     });
     expect(screen.getByText(t.runs.planValue(2, 1, 7))).toBeTruthy();
     expect(screen.getByText(new RegExp(t.runs.planChange(2, t.stages.names.code_review!, 3, 7).replace(/[()]/g, '\\$&')))).toBeTruthy();
-    expect(screen.getByText(new RegExp(t.stages.lastConfirmed('')))).toBeTruthy();
+    expect(screen.getByText(rp.details.lastAnswer)).toBeTruthy();
     // Live: no polling.
     await advance(12_000);
     expect(runCalls(calls)).toHaveLength(1);

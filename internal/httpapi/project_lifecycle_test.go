@@ -66,6 +66,13 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 		row["trigger"].(map[string]any)["kind"] != "manual" || row["pull_request"] != nil {
 		t.Fatalf("run row %s", runs.raw)
 	}
+	// The run screen's document carries the same times as the history row.
+	view := e.do("GET", "/api/v1/runs/"+a.runID, nil, manager.o()).want(t, 200, "")
+	for _, k := range []string{"created_at", "started_at", "finished_at", "duration_seconds"} {
+		if view.body[k] == nil || view.body[k] != row[k] {
+			t.Fatalf("run view %s = %v, history row %v", k, view.body[k], row[k])
+		}
+	}
 	e.do("GET", "/api/v1/projects/"+p+"/runs", nil, stranger.o()).want(t, 404, "NOT_FOUND")
 	e.do("GET", "/api/v1/projects/"+p+"/runs?cursor=nope", nil, owner.o()).want(t, 400, "INVALID_REQUEST")
 	e.do("GET", "/api/v1/projects/"+p+"/runs?status=x", nil, owner.o()).want(t, 400, "INVALID_REQUEST")

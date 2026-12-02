@@ -23,12 +23,22 @@ describe('run progress contract parsing', () => {
     expect('planned_weight' in v.progress || 'plan_changes' in v.progress).toBe(false);
   });
 
+  it('reads the run times of the repository example and leaves them absent for an older server', () => {
+    expect(parseRun(runProgress)).toMatchObject({ created_at: '2026-11-18T03:00:00Z', started_at: '2026-11-18T03:00:01Z', finished_at: null, duration_seconds: null });
+    const old = parseRun(runView());
+    expect('created_at' in old || 'started_at' in old || 'finished_at' in old || 'duration_seconds' in old).toBe(false);
+    expect(parseRun(runView({ status: 'failed', created_at: '2026-11-18T03:00:00Z', started_at: '2026-11-18T03:00:01Z', finished_at: '2026-11-18T03:05:01Z', duration_seconds: 300 })))
+      .toMatchObject({ finished_at: '2026-11-18T03:05:01Z', duration_seconds: 300 });
+  });
+
   it('rejects malformed plan changes and sequences instead of guessing', async () => {
     for (const bad of [
       runView({ event_sequence: -1 }),
       runView({}, { plan_changes: [{ revision: 1, reason: 'task_added', stage: null, weight: 1, planned_weight: 1, recorded_at: null }] }),
       runView({}, { plan_changes: [{ revision: 2, reason: 'task_added', stage: null, weight: 0, planned_weight: 1, recorded_at: null }] }),
       runView({ trigger: { kind: 'schedule', scheduled_for: 'yesterday' } }),
+      runView({ started_at: 'soon' }),
+      runView({ duration_seconds: -3 }),
     ]) {
       expect(await rejection(createApi({ fetch: mockFetch(() => json(200, bad)).fetch }).getRun('run1'))).toMatchObject({ kind: 'invalid_response' });
     }

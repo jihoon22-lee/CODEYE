@@ -25,15 +25,15 @@ test('real session, project registration, durable request and cancellation', asy
   expect(response.status()).toBe(202);
   const run = await response.json();
   expect(run.status).toBe('queued');
-  await expect(page.getByText('분석 에이전트가 아직 연결되지 않아 시작하지 못했습니다.', { exact: true })).toBeVisible();
+  await expect(page.locator('.run-sentence')).toHaveText('분석 에이전트가 아직 연결되지 않아 시작하지 못했습니다.');
   // Chromium has EventSource, so the panel follows the run's event stream (same origin,
   // session cookie, CSP connect-src 'self') instead of polling.
   await expect(page.getByText(/^실시간으로 갱신하고 있습니다/)).toBeVisible();
   // Stages come from the same server aggregation for detail and list. A queued
   // run has not started source acquisition and has no plan yet.
-  const source = page.getByRole('button', { name: '소스 확보 ◷ 대기', exact: true });
+  const source = page.getByRole('button', { name: '소스 사본 준비 ◷ 대기', exact: true });
   await expect(source).toBeVisible();
-  await expect(page.getByRole('button', { name: '정적 분석 ○ 계획 미확정', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '분석기 실행 ○ 계획 미확정', exact: true })).toBeVisible();
   await source.focus();
   await page.keyboard.press('Enter');
   await expect(source).toHaveAttribute('aria-expanded', 'true');
@@ -46,7 +46,7 @@ test('real session, project registration, durable request and cancellation', asy
   await page.getByRole('button', { name: /browser-fixture/ }).click();
   await expect(page.getByText('취소됨', { exact: true })).toBeVisible();
   // After a reload the cancelled run keeps its recorded stages: source never completed.
-  await expect(page.getByRole('button', { name: '소스 확보 ■ 취소됨', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '소스 사본 준비 ■ 취소됨', exact: true })).toBeVisible();
   // The owner manages members and reads the project's audit log from the real server.
   const tabs = page.getByRole('navigation', { name: '프로젝트 화면' });
   await tabs.getByRole('button', { name: '구성원', exact: true }).click();

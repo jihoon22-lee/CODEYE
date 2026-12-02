@@ -556,6 +556,10 @@ func attachRoles(ctx context.Context, tx pgx.Tx, actor string, items []ProjectSu
 type RunView struct {
 	Run
 	CompletedTasks, TotalTasks int64
+	// StartedAt is when a node took the run's latest attempt (the newest
+	// attempt.leased event), the same value the run history shows; nil before
+	// any lease.
+	StartedAt *time.Time
 	// WaitingReason is set only for a queued run: a structured reason derived
 	// from nodes, grants, snapshot locations and limits (nodeproto.Waiting*),
 	// or nil when a capable node with free capacity exists.
@@ -626,6 +630,7 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 		return v, err
 	}
 	v.Stages = stages[id]
+	v.StartedAt = v.Stages.LastLeaseAt
 	if err = tx.QueryRow(ctx, "SELECT max(content_removed_at) FROM artifacts WHERE run_id=$1", id).Scan(&v.RawEvidenceRemovedAt); err != nil {
 		return v, err
 	}

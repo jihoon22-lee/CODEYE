@@ -470,6 +470,11 @@ func TestRunHistoryTimesComeFromTheLastAttempt(t *testing.T) {
 	if got := page.Items[0].StartedAt; got == nil || !got.Equal(last) {
 		t.Fatalf("started_at %v, want the last lease %v (first %v)", got, last, first)
 	}
+	// The run screen reads the same start as the history.
+	view, err := e.s.GetRunView(e.ctx, e.user, r.ID)
+	if err != nil || view.StartedAt == nil || !view.StartedAt.Equal(last) || view.StartedAt.Location() != time.UTC {
+		t.Fatalf("run view started_at %v, want the last lease %v (%v)", view.StartedAt, last, err)
+	}
 }
 
 // TC-360: in an archived project a recovery confirmation stands (the attempt

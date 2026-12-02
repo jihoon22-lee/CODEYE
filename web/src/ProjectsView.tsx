@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type Project, type ProjectDeletion, type ProjectFilter, type ProjectPage, type Provider, type Setup, type SourceRoot } from './api';
 import { QuickStart } from './QuickStart';
 import { describeError, formatClock, formatInstant, isTerminalRun, roleLabel, runStatusText, shorten, type ErrorText } from './format';
@@ -21,7 +21,7 @@ import type { ProjectTab, Route, Router } from './router';
 export type ProjectRoute = { projectId: string | null; tab: ProjectTab; runId: string | null; baseline: string | null };
 
 type Props = {
-  api: Api; userId: string; idempotency: Idempotency; route: ProjectRoute; router: Pick<Router, 'href'>;
+  api: Api; userId: string; isAdmin?: boolean; idempotency: Idempotency; route: ProjectRoute; router: Pick<Router, 'href'>;
   navigate: (route: Route, options?: { replace?: boolean }) => void; claimReportLanding?: (runId: string) => boolean;
 };
 
@@ -74,7 +74,7 @@ export function mergeFirstPage(prev: Project[], first: Project[], complete = fal
 // the server says there is no such project for this user (404, the same for no access).
 type Opened = { id: string; project: Project | null; missing: boolean; error: ErrorText | null };
 
-export function ProjectsView({ api, userId, idempotency, route, router, navigate, claimReportLanding }: Props) {
+export function ProjectsView({ api, userId, isAdmin = false, idempotency, route, router, navigate, claimReportLanding }: Props) {
   const roots = useLookup<SourceRoot>(useCallback(signal => api.listSourceRoots(signal), [api]));
   const providers = useLookup<Provider>(useCallback(signal => api.listProviders(signal), [api]));
   // What this service offers the user: the one-field start and the improvement hints use it.
@@ -272,7 +272,7 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
     <div className={selectedId ? 'project-workspace has-project' : 'project-workspace'}>
       {list}
       {selectedId && <div className="project-detail">
-        {selected ? <ProjectDetail key={selected.id} api={api} userId={userId} project={selected} idempotency={idempotency} onRunChange={wake}
+        {selected ? <ProjectDetail key={selected.id} api={api} userId={userId} isAdmin={isAdmin} project={selected} idempotency={idempotency} onRunChange={wake}
           source={describeSource(selected, roots.items, providers.items)} setup={setup} route={route} router={router} navigate={navigate}
           onChanged={changed} onDeleted={removed} claimReportLanding={claimReportLanding} />
           : missing ? <section className="panel" aria-labelledby="detail-title">
@@ -291,8 +291,8 @@ export function ProjectsView({ api, userId, idempotency, route, router, navigate
   </>;
 }
 
-function ProjectDetail({ api, userId, project, idempotency, source, onRunChange, setup, route, router, navigate, onChanged, onDeleted, claimReportLanding }: {
-  api: Api; userId: string; project: Project; idempotency: Idempotency; source: string; onRunChange: () => void; setup: Setup | null;
+function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onRunChange, setup, route, router, navigate, onChanged, onDeleted, claimReportLanding }: {
+  api: Api; userId: string; isAdmin: boolean; project: Project; idempotency: Idempotency; source: string; onRunChange: () => void; setup: Setup | null;
   route: ProjectRoute; router: Pick<Router, 'href'>; navigate: Props['navigate'];
   onChanged: (project: Project) => void; onDeleted: (d: ProjectDeletion) => void; claimReportLanding?: (runId: string) => boolean;
 }) {
@@ -308,7 +308,8 @@ function ProjectDetail({ api, userId, project, idempotency, source, onRunChange,
   const openRunRoute = (runId: string) => navigate({ view: 'run', projectId: project.id, runId, baseline: null });
   // Opening a project brings it into view: it sits below the start form and the list.
   useEffect(() => { document.getElementById('detail-title')?.scrollIntoView?.({ block: 'start', behavior: claimReportLanding ? 'instant' : 'smooth' }); }, [claimReportLanding]);
-  useEffect(() => { document.title = t.pageTitle(title); }, [title]);
+  // A layout effect, so that the open run's passive effect (which sets "분석 중 42% · name") runs after it.
+  useLayoutEffect(() => { document.title = t.pageTitle(title); }, [title]);
   // Gaps a reader must know stay in view; "not read yet" is a detail.
   const quiet = new Set(['source_access_unverified']);
   const gapText = (gap: string) => Object.hasOwn(p.gapLabels, gap) ? p.gapLabels[gap] : shorten(gap, 80);
@@ -342,7 +343,7 @@ function ProjectDetail({ api, userId, project, idempotency, source, onRunChange,
       {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => go(x)}>{t.accounts.tabs[x]}</button>)}
     </nav>
     {tab === 'run' && <>
-      <RunPanel api={api} userId={userId} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
+      <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
         claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
         onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true }) : undefined} />
       <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />

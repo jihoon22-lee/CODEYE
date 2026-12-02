@@ -5,6 +5,7 @@ import { Time } from './CopyText';
 import { formatClock, formatInstant, isTerminalRun, orderStages, runStatusText, shorten, stageName, stageStateText } from './format';
 import { ko as t } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
+import { runProgressKo as rp } from './locales/run-progress-ko';
 
 const s = t.stages;
 
@@ -23,16 +24,17 @@ export const progressText = (st: StageView): string =>
 const visible = (stages: StageView[]) => orderStages(stages.filter(x => x.state !== 'no_tasks'));
 
 // Run detail: ordered stages, each expandable by a real button (keyboard accessible).
-export function StageList({ summary, runStatus, confirmedAt }: { summary: StageSummary | undefined; runStatus: string; confirmedAt?: Date | null }) {
+// showTimes=false leaves the record times to the caller's details.
+export function StageList({ summary, runStatus, confirmedAt, showTimes = true }: { summary: StageSummary | undefined; runStatus: string; confirmedAt?: Date | null; showTimes?: boolean }) {
   const body = (() => {
     if (!summary || summary.detail === 'not_recorded') return <p>{s.unrecordedWithStatus(runStatusText(runStatus))}</p>;
     if (summary.detail !== 'recorded') return <p>{s.unknownDetail(shorten(summary.detail, 40))}</p>;
     const stages = visible(summary.stages);
     if (stages.length === 0) return <p>{s.noStages}</p>;
-    return <ol className="plain stages">{stages.map(st => <StageItem key={st.key} stage={st} />)}</ol>;
+    return <ol className="plain stages">{stages.map(st => <StageItem key={st.key} stage={st} runStatus={runStatus} />)}</ol>;
   })();
   // Relative times read faster; the exact time stays in the title and the datetime attribute.
-  const times: ReactNode[] = [
+  const times: ReactNode[] = !showTimes ? [] : [
     summary?.last_event_at ? <>{s.lastEvent} <Time iso={summary.last_event_at} /></> : null,
     summary?.checked_at ? <>{s.checkedAt} <Time iso={summary.checked_at} /></> : null,
     confirmedAt ? s.lastConfirmed(formatClock(confirmedAt)) : null,
@@ -44,7 +46,17 @@ export function StageList({ summary, runStatus, confirmedAt }: { summary: StageS
   </div>;
 }
 
-function StageItem({ stage }: { stage: StageView }) {
+// A stage stored as running while the run is being stopped, or while the service cannot tell
+// whether its work stopped, is not shown as running.
+function stateLabel(stage: StageView, runStatus: string): string {
+  if (stage.state === 'running') {
+    if (runStatus === 'recovery_required') return rp.recovery.unconfirmedStage;
+    if (runStatus === 'cancel_requested' || runStatus === 'cancelling') return rp.recovery.stoppingStage;
+  }
+  return stageStateText(stage.state);
+}
+
+function StageItem({ stage, runStatus }: { stage: StageView; runStatus: string }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   const name = stageName(stage.key);
@@ -52,7 +64,7 @@ function StageItem({ stage }: { stage: StageView }) {
   const known = Object.hasOwn(s.states, stage.state);
   return <li className={`stage st-${known ? stage.state : 'unknown'}`}>
     <button type="button" className="stage-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(v => !v)}>
-      <strong>{name}</strong> <span>{stageStateText(stage.state)}</span>
+      <strong>{name}</strong> <span>{stateLabel(stage, runStatus)}</span>
     </button>
     {(counts !== '' || stage.reasons.length > 0) && <ul className="stage-notes">
       {counts !== '' && <li>{counts}</li>}

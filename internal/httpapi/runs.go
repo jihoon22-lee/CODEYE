@@ -122,16 +122,23 @@ type triggerView struct {
 }
 
 type runView struct {
-	ID             string         `json:"id"`
-	ProjectID      string         `json:"project_id"`
-	Status         string         `json:"status"`
-	Version        int64          `json:"version"`
-	EventSequence  int64          `json:"event_sequence"`
-	Trigger        triggerView    `json:"trigger"`
-	SnapshotID     *string        `json:"snapshot_id"`
-	QualityVerdict *string        `json:"quality_verdict"`
-	Report         *runReportView `json:"report"`
-	Progress       progressView   `json:"progress"`
+	ID            string      `json:"id"`
+	ProjectID     string      `json:"project_id"`
+	Status        string      `json:"status"`
+	Version       int64       `json:"version"`
+	EventSequence int64       `json:"event_sequence"`
+	Trigger       triggerView `json:"trigger"`
+	// CreatedAt, StartedAt, FinishedAt and DurationSeconds mean what they
+	// mean in the run list (RunListItem), so the run screen and the history
+	// show the same times for one run.
+	CreatedAt       time.Time      `json:"created_at"`
+	StartedAt       *time.Time     `json:"started_at"`
+	FinishedAt      *time.Time     `json:"finished_at"`
+	DurationSeconds *int64         `json:"duration_seconds"`
+	SnapshotID      *string        `json:"snapshot_id"`
+	QualityVerdict  *string        `json:"quality_verdict"`
+	Report          *runReportView `json:"report"`
+	Progress        progressView   `json:"progress"`
 	// RawEvidenceRemovedAt: retention removed raw tool output of this run
 	// (the report is unchanged; docs/OPERATIONS.md#보존-정리).
 	RawEvidenceRemovedAt *time.Time `json:"raw_evidence_removed_at"`
@@ -166,6 +173,7 @@ func RunDocument(v postgres.RunView) any { return runViewOf(v) }
 // same document.
 func runViewOf(v postgres.RunView) runView {
 	out := runView{ID: v.ID, ProjectID: v.ProjectID, Status: string(v.Status), Version: v.Version, EventSequence: v.EventSequence, SnapshotID: v.SnapshotID,
+		CreatedAt: v.CreatedAt.UTC(), StartedAt: v.StartedAt,
 		Trigger:              triggerView{Kind: postgres.TriggerManual},
 		Progress:             progressView{Stage: string(v.Status), CompletedTasks: v.CompletedTasks, LastEventAt: v.Stages.LastEventAt, CheckedAt: v.Stages.CheckedAt},
 		RawEvidenceRemovedAt: v.RawEvidenceRemovedAt,
@@ -176,6 +184,14 @@ func runViewOf(v postgres.RunView) runView {
 		} else {
 			id, at := o.ScheduleID, o.ScheduledFor
 			out.Trigger = triggerView{Kind: postgres.TriggerSchedule, ScheduleID: &id, ScheduledFor: &at}
+		}
+	}
+	// The run's last event is its end once the status is final.
+	if v.Status.Terminal() && v.Stages.LastEventAt != nil {
+		out.FinishedAt = v.Stages.LastEventAt
+		if v.StartedAt != nil && !v.Stages.LastEventAt.Before(*v.StartedAt) {
+			secs := int64(v.Stages.LastEventAt.Sub(*v.StartedAt) / time.Second)
+			out.DurationSeconds = &secs
 		}
 	}
 	detail, stages := stagesOf(&v.Stages.View)

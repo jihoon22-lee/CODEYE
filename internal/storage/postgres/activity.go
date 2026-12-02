@@ -21,6 +21,10 @@ type RunStages struct {
 	RequestedAt time.Time
 	// LastEventAt is the time of the run's latest accepted event.
 	LastEventAt *time.Time
+	// LastLeaseAt is when a node took the run's latest attempt (the newest
+	// attempt.leased event, kept even while the run waits in the queue again):
+	// the run history's started_at.
+	LastLeaseAt *time.Time
 	// CheckedAt is the database time of the read.
 	CheckedAt time.Time
 }
@@ -37,6 +41,7 @@ const lifecycleTypes = `('attempt.leased','run.retried','run.status','snapshot.f
 // lease_epoch; earlier attempts' reports and reasons are history.
 const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.created_at,
 	(SELECT e.created_at FROM events e WHERE e.run_id=x.id AND e.sequence=x.event_sequence),
+	(SELECT max(l.created_at) FROM events l WHERE l.run_id=x.id AND l.type='attempt.leased'),
 	cur.leased_at,cur.snapshot_at,cur.running_at,cur.running_seq,cur.finalizing_at,
 	(SELECT max(rp.created_at) FROM reports rp WHERE rp.run_id=x.id AND rp.lease_epoch=x.lease_epoch),
 	(SELECT a.completion_reason FROM attempts a WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
@@ -98,14 +103,14 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			id                    string
-			in                    progress.Run
-			rs                    RunStages
-			lastEvent, report     *time.Time
-			attemptReason, reject *string
-			tasks                 []byte
+			id                           string
+			in                           progress.Run
+			rs                           RunStages
+			lastEvent, lastLease, report *time.Time
+			attemptReason, reject        *string
+			tasks                        []byte
 		)
-		if err := rows.Scan(&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent,
+		if err := rows.Scan(&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
 			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &reject, &tasks, &rs.CheckedAt); err != nil {
 			return nil, err
 		}
@@ -121,7 +126,7 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 				StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt)})
 		}
 		rs.View = progress.Compute(in)
-		rs.RequestedAt, rs.LastEventAt, rs.CheckedAt = rs.RequestedAt.UTC(), utc(lastEvent), rs.CheckedAt.UTC()
+		rs.RequestedAt, rs.LastEventAt, rs.LastLeaseAt, rs.CheckedAt = rs.RequestedAt.UTC(), utc(lastEvent), utc(lastLease), rs.CheckedAt.UTC()
 		out[id] = rs
 	}
 	return out, rows.Err()
