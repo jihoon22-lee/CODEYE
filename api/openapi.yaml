@@ -739,6 +739,96 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/runs/{run_id}/findings/{finding_id}/fix-request:
+    parameters:
+      - {$ref: '#/components/parameters/RunId'}
+      - {$ref: '#/components/parameters/FindingId'}
+    get:
+      operationId: getFindingFixRequest
+      x-codeye-status: implemented
+      description: >-
+        프로젝트 읽기 권한(viewer 포함, 비구성원 404)으로 게시 revision(기본 최신)의 발견 하나에 대한 수정 요청문(Markdown)을 준다.
+        서버의 한 builder(report.BuildFixRequest)가 저장 보고서(코드 포함)의 구조화 필드와 고정 문구로만 만든다. 웹의 "수정 요청문 복사"가 쓰는
+        글이며 감사 행을 남기지 않는다(보고서 읽기와 같다). current는 화면이 읽은 비교 응답의 현재 판정이며 글의 판정 줄에만 쓰인다.
+        그 revision에 없는 발견은 404 FINDING_NOT_FOUND다(docs/REPORT.md#발견-카드의-동작).
+      parameters:
+        - {name: revision, in: query, schema: {type: integer, minimum: 1, maximum: 1000000}}
+        - {name: current, in: query, schema: {$ref: '#/components/schemas/Disposition'}}
+      responses:
+        '200':
+          description: 수정 요청문
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FixRequest'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/runs/{run_id}/findings/{finding_id}/issue:
+    parameters:
+      - {$ref: '#/components/parameters/RunId'}
+      - {$ref: '#/components/parameters/FindingId'}
+    get:
+      operationId: getFindingIssue
+      x-codeye-status: implemented
+      description: >-
+        프로젝트 읽기 권한으로 발견 식별(fp2)에 연결된 GitHub 이슈를 준다. 같은 식별의 발견이면 어느 실행·리비전에서 만든 이슈든 같다. 이슈가
+        없으면 만들 수 있는지(can_create)와 없는 이유(unavailable_reason), 만들 수 있으면 만들 이슈의 제목·본문(preview, include_code
+        projection)을 준다. 미리 보기 본문의 표지 ID는 만들 때 정해진다.
+      parameters:
+        - {name: revision, in: query, schema: {type: integer, minimum: 1, maximum: 1000000}}
+        - {name: include_code, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: 발견의 이슈 상태
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FindingIssueState'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createFindingIssue
+      x-codeye-status: implemented
+      description: >-
+        소유자·manager·runner가 발견의 GitHub 이슈를 플랫폼 GitHub 계정으로 만든다(viewer 403, 비구성원 404). Idempotency-Key가
+        필요하다. 이슈는 프로젝트·발견 식별마다 하나다. 이미 있으면 200과 그 이슈(existing), 새로 만들었으면 201(created), 결과를 모르던 이전
+        시도가 만든 이슈를 표지로 찾았으면 201(adopted)이다. 다른 요청이 만드는 중이면 409 ISSUE_IN_PROGRESS(retryable)다. 만들 수 없으면
+        422 ISSUE_UNAVAILABLE과 details.reason(issue_not_github_repository, issue_no_fingerprint, github_token_missing,
+        github_unauthorized, issue_write_forbidden, issues_disabled, repository_archived, repository_not_found), rate limit은 503
+        GITHUB_RATE_LIMITED(retryable, Retry-After), 연결 실패·알 수 없는 응답은 502 GITHUB_UNAVAILABLE(retryable; 다시 보내도 이슈를
+        두 번 만들지 않는다)이다. 성공하면 finding_issue.created 감사 행을 쓴다(docs/GITHUB.md#발견에서-이슈-만들기).
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, include_code]
+              properties:
+                revision: {type: integer, minimum: 1, maximum: 1000000}
+                include_code: {type: boolean, description: 이슈 본문을 코드 포함 projection에서 만들지(발췌·서술 포함) 코드 미포함 projection에서 만들지}
+      responses:
+        '200':
+          description: 이미 있던 이슈
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FindingIssueCreated'}
+        '201':
+          description: 새로 만들었거나 이전 시도의 이슈를 찾아 연결함
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FindingIssueCreated'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '502': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/runs/{run_id}/comparison:
     parameters:
       - {$ref: '#/components/parameters/RunId'}
@@ -1951,6 +2041,7 @@ components:
     NodeBearer: {type: http, scheme: bearer, description: '등록 응답의 node_secret(43자 base64url). 서버는 SHA-256만 저장한다. 철회된 노드는 401 NODE_UNAUTHENTICATED. 경로 node_id가 인증 노드와 다르거나 다른 노드의 attempt이면 404.'}
   parameters:
     RunId: {name: run_id, in: path, required: true, schema: {type: string}}
+    FindingId: {name: finding_id, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,200}$'}}
     NodeId: {name: node_id, in: path, required: true, schema: {type: string}}
     AttemptId: {name: attempt_id, in: path, required: true, schema: {type: string}}
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 200, pattern: '^[!-~]+$'}}
@@ -1967,8 +2058,8 @@ components:
         인증·권한·검증·충돌·일시 오류. code와 retryable을 확인한다. 사용자 경로 code:
         INVALID_REQUEST(400), UNAUTHENTICATED(401), FORBIDDEN/HOST_REJECTED/ORIGIN_REJECTED/CSRF_REJECTED/
         PASSWORD_CHANGE_REQUIRED/PASSWORD_INCORRECT(403), NOT_FOUND(404), METHOD_NOT_ALLOWED(405),
-        CONFLICT/IDEMPOTENCY_CONFLICT/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/PROJECT_TOO_LARGE_TO_DELETE(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
-        VALIDATION_FAILED/SOURCE_UNSUPPORTED/ATTACHMENTS_UNSUPPORTED(422), RATE_LIMITED(429, retryable, Retry-After),
+        CONFLICT/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/PROJECT_TOO_LARGE_TO_DELETE(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
+        VALIDATION_FAILED/SOURCE_UNSUPPORTED/ATTACHMENTS_UNSUPPORTED/ISSUE_UNAVAILABLE(422), FINDING_NOT_FOUND(404), GITHUB_UNAVAILABLE(502, retryable), GITHUB_RATE_LIMITED(503, retryable), RATE_LIMITED(429, retryable, Retry-After),
         INTERNAL/REPORT_INVALID(500), UNAVAILABLE(503, retryable). HOST_REJECTED의 message는 쓴 주소, 받는 주소와
         그 주소를 더하는 명령을 한국어로 말하고 details에 host·accepted_origins·add_command가 있다(브라우저가 연 화면이면 같은
         내용의 HTML). 노드 code: NODE_UNAUTHENTICATED(401), STALE_ATTEMPT(409),
@@ -1978,6 +2069,67 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
   schemas:
+    FixRequest:
+      type: object
+      additionalProperties: false
+      required: [run_id, revision, finding_id, format, title, body]
+      properties:
+        run_id: {type: string}
+        revision: {type: integer, minimum: 1}
+        finding_id: {type: string}
+        format: {const: markdown}
+        title: {type: string}
+        body: {type: string}
+    FindingIssue:
+      type: object
+      additionalProperties: false
+      required: [number, url, host, repository, created_by, created_at, run_id, revision, finding_id]
+      properties:
+        number: {type: integer, minimum: 1}
+        url: {type: string}
+        host: {type: string}
+        repository: {type: string}
+        created_by: {type: string, description: 이슈를 만든 CODEYE 사용자 이름}
+        created_at: {type: string, format: date-time}
+        run_id: {type: string, description: 이슈를 만든 발견의 실행}
+        revision: {type: integer, minimum: 1}
+        finding_id: {type: string}
+    FindingIssueState:
+      type: object
+      additionalProperties: false
+      required: [run_id, revision, finding_id, issue, can_create, unavailable_reason, preview]
+      properties:
+        run_id: {type: string}
+        revision: {type: integer, minimum: 1}
+        finding_id: {type: string}
+        issue:
+          oneOf: [{$ref: '#/components/schemas/FindingIssue'}, {type: 'null'}]
+        can_create: {type: boolean}
+        unavailable_reason:
+          oneOf:
+            - {type: 'null'}
+            - enum: [issue_not_github_repository, issue_no_fingerprint, github_token_missing, issue_role_required]
+        preview:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [title, body, include_code, repository, host]
+              properties:
+                title: {type: string}
+                body: {type: string}
+                include_code: {type: boolean}
+                repository: {type: string}
+                host: {type: string}
+    FindingIssueCreated:
+      type: object
+      additionalProperties: false
+      required: [issue, created, adopted, existing]
+      properties:
+        issue: {$ref: '#/components/schemas/FindingIssue'}
+        created: {type: boolean}
+        adopted: {type: boolean}
+        existing: {type: boolean}
     Error:
       type: object
       required: [error]

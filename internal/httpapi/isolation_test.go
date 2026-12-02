@@ -116,6 +116,9 @@ type isoCase struct {
 	body   func(w *isoWorld) any
 	opts   func(w *isoWorld, o opts) opts
 	stream bool
+	// code is the error code a permitted actor gets when ok is an error
+	// status (a route whose success needs what this world lacks).
+	code string
 	// disposable runs the request as a fresh signed-in user (session routes
 	// that end or change the caller's own session).
 	disposable func(w *isoWorld) user
@@ -141,6 +144,14 @@ func (w *isoWorld) sideProject() []string {
 	return []string{p.ID}
 }
 func isoRun(w *isoWorld) []string { return []string{w.run.runID} }
+
+// isoFinding is the world's run and its first finding.
+func isoFinding(w *isoWorld) []string {
+	if len(w.findings) == 0 {
+		w.e.t.Fatal("the world's report has no finding")
+	}
+	return []string{w.run.runID, w.findings[0]["id"].(string)}
+}
 func idem(_ *isoWorld, o opts) opts {
 	o.idem = domain.NewID()
 	return o
@@ -215,6 +226,12 @@ func isoCases() map[string]isoCase {
 		"runs.comparison":           {need: viewerRole, ok: 200, ids: isoRun},
 		"runs.pull_request_comment": {need: viewerRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.pullRequestRun()} }},
 		"finding_reviews.list":      {need: viewerRole, ok: 200, ids: isoProject},
+		"runs.finding_fix_request":  {need: viewerRole, ok: 200, ids: isoFinding},
+		"runs.finding_issue":        {need: viewerRole, ok: 200, ids: isoFinding},
+		// The world's project is a local folder: a permitted actor learns why
+		// no issue can be made, and nothing is written or audited.
+		"runs.finding_issue.create": {need: runnerRole, ok: 422, code: "ISSUE_UNAVAILABLE", ids: isoFinding, opts: idem,
+			body: func(*isoWorld) any { return map[string]any{"revision": 1, "include_code": false} }},
 		"finding_reviews.create": {need: runnerRole, ok: 201, ids: isoProject,
 			opts: func(_ *isoWorld, o opts) opts { o.idem, o.ifNoneMatch = domain.NewID(), "*"; return o },
 			body: func(w *isoWorld) any {
@@ -284,10 +301,10 @@ func isoToken(actor string) string { return "tok-iso-" + actor + "-123456" }
 func (w *isoWorld) expected(c isoCase, actor string) (int, string) {
 	switch c.need {
 	case anyone, signedIn:
-		return c.ok, ""
+		return c.ok, c.code
 	case adminRole:
 		if actor == "admin" {
-			return c.ok, ""
+			return c.ok, c.code
 		}
 		return 403, "FORBIDDEN"
 	}
@@ -298,7 +315,7 @@ func (w *isoWorld) expected(c isoCase, actor string) (int, string) {
 	case r < need:
 		return 403, "FORBIDDEN"
 	}
-	return c.ok, ""
+	return c.ok, c.code
 }
 
 func (w *isoWorld) auditActions(requestID string) []string {

@@ -38,6 +38,8 @@ const (
 	ReasonArchived       = "repository_archived"         // the repository is archived (read-only)
 	ReasonNotFound       = "repository_not_found"        // the repository is gone or not visible to the account
 	ReasonRateLimited    = "github_rate_limited"
+	// ReasonRole: viewers read the issue of a finding but do not make one.
+	ReasonRole = "issue_role_required"
 	// ReasonUnavailable: GitHub could not be reached or answered
 	// unexpectedly. After the creation was sent the outcome is unknown; a
 	// retry looks for the issue first and never makes a second one.

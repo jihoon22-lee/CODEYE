@@ -128,6 +128,12 @@ type Store interface {
 
 	// Reports.
 	ExportReport(ctx context.Context, actor, runID string, revision int, ex postgres.ReportExport) (postgres.ReportRecord, error)
+	GetReport(ctx context.Context, actor, runID string, revision int) (postgres.ReportRecord, error)
+	// The GitHub issue of a finding identity.
+	FindingIssueOf(ctx context.Context, actor, project, fingerprint string) (postgres.IssueView, error)
+	ClaimFindingIssue(ctx context.Context, actor, project string, in postgres.IssueClaimRequest) (postgres.IssueClaim, error)
+	FinishFindingIssue(ctx context.Context, actor, id string, number int64, url string) (postgres.FindingIssue, error)
+	ReleaseFindingIssue(ctx context.Context, id string, refused bool) error
 	ListReports(ctx context.Context, actor, runID string) ([]postgres.ReportSummary, error)
 	reportsvc.Store
 	// Pull-request comments.
