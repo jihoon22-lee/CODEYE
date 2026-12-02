@@ -41,6 +41,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import runpy
 import shutil
 import subprocess
@@ -396,17 +397,35 @@ def ledger_delta(records):
                          "message_count": r.get("message_count"),
                          "charged_microusd": s.get("charged_microusd") if s else r.get("reserved_microusd"),
                          "status": s.get("status") if s else "pending", "usage": (s or {}).get("usage"),
-                         **({"effort": r["effort"]} if r.get("effort") else {}),
+                         # The effort sent; "absent": a front request that named none (the
+                         # provider's default applied).
+                         **({"effort": r["effort"]} if r.get("effort") else
+                            {"effort": "absent"} if r.get("effort_source") == "absent" else {}),
                          **({"echo_matches": r["echo_matches"], "echo_match_count": r.get("echo_match_count")}
-                            if r.get("echo_matches") else {})})
+                            if r.get("echo_matches") else {}),
+                         # The relay front the request came through (a reserve without the field
+                         # predates the Messages front: chat completions).
+                         "api": r.get("api") or "chat_completions",
+                         # A turn on the Messages front: the conversation (one product call), the
+                         # turn's index in it and the tools it declared (an exploring call's).
+                         **({"conversation": r.get("conversation"), "turn": r.get("turn"), "tools": r.get("tools") or 0}
+                            if r.get("api") == "messages" else {})})
     blocked = [{"role": r.get("role_hint"), "matches": r.get("matches", []), "match_count": r.get("match_count")}
                for r in records if r.get("type") == "blocked"]
     refused = [r.get("code") for r in records if r.get("type") == "refused"]
     out = {"requests": requests, "charged_microusd": sum(q["charged_microusd"] or 0 for q in requests),
            "blocked": blocked, "refused": refused, "halts": [r.get("reason") for r in records if r.get("type") == "halt"]}
-    # Requests the relay refused before any reservation (an effort its model does not take).
+    # Requests the relay refused before any reservation (an effort its model does not take, or a
+    # Messages front turn outside its rules).
     out["rejected"] = [r.get("code") for r in records if r.get("type") == "rejected"]
     return out
+
+
+def exploring_turn(q):
+    """Whether a ledger request (ledger_delta) is a turn of an exploring call: a Messages front turn
+    that declared the platform tools. Every call goes to the front when the relay declares it, so
+    a conversation alone does not make a call an exploring one."""
+    return "conversation" in q and bool(q.get("tools"))
 
 
 # ---------------------------------------------------------------- planner
@@ -423,6 +442,10 @@ def history_profile(dirs, budget=None):
     pack_id = pack_tree()["id"]
     variants, calls, sizes, usage = 0, Counter(), defaultdict(list), defaultdict(list)
     per_key, captured = {}, set()
+    # Exploring calls: the turns (upstream requests) of each conversation on the Messages front
+    # and the tool calls each exploring call recorded. A conversation is one call; only its first
+    # turn's size is the call's request size.
+    turns, tool_calls, charged = defaultdict(list), defaultdict(list), defaultdict(list)
     for d in dirs:
         manifest = json.loads((Path(d) / "manifest.json").read_text())
         if (manifest.get("pack") or {}).get("id") != pack_id:
@@ -435,14 +458,29 @@ def history_profile(dirs, budget=None):
                 continue
             variants += 1
             roles = Counter()
+            conversations = {}
             for q in (row.get("ledger") or {}).get("requests", []):
+                if exploring_turn(q):
+                    entry = conversations.setdefault(q["conversation"], {"role": q.get("role"), "turns": 0, "charged": 0})
+                    entry["turns"] = max(entry["turns"], q.get("turn") or 0)
+                    entry["charged"] += q.get("charged_microusd") or 0
+                    if q.get("turn") != 1:
+                        continue
                 if q.get("role"):
                     calls[q["role"]] += 1
                     roles[q["role"]] += 1
                     sizes[q["role"]].append(q.get("input_bytes") or 0)
                     u = q.get("usage") or {}
-                    if not manifest.get("dry_run") and isinstance(u.get("prompt_tokens"), int):
+                    if not manifest.get("dry_run") and isinstance(u.get("prompt_tokens"), int) and not exploring_turn(q):
                         usage[q["role"]].append((u["prompt_tokens"], u.get("completion_tokens") or 0))
+            for entry in conversations.values():
+                if entry["role"]:
+                    turns[entry["role"]].append(entry["turns"])
+                    if not manifest.get("dry_run"):
+                        # A real conversation's charge (a capture's comes from the fake upstream).
+                        charged[entry["role"]].append(entry["charged"])
+            for c in row.get("exploring_calls") or []:
+                tool_calls[c.get("role")].append(c.get("tool_calls") or 0)
             key = (row["case"], row["variant"])
             if manifest.get("dry_run"):
                 captured.add(key)
@@ -451,16 +489,86 @@ def history_profile(dirs, budget=None):
                 per_key[key] = roles
     if not variants:
         raise SystemExit(f"--history: no valid rows of pack {pack_id} in " + ", ".join(map(str, dirs)))
-    return {"variants": variants, "calls_per_variant": {r: calls[r] / variants for r in calls},
-            "input_bytes_max": {r: max(v) for r, v in sizes.items()},
-            "input_bytes_mean": {r: sum(v) / len(v) for r, v in sizes.items()},
-            "usage_mean": {r: (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for r, v in usage.items()},
-            "per_key": per_key, "captured": captured, "dirs": [str(d) for d in dirs]}
+    out = {"variants": variants, "calls_per_variant": {r: calls[r] / variants for r in calls},
+           "input_bytes_max": {r: max(v) for r, v in sizes.items()},
+           "input_bytes_mean": {r: sum(v) / len(v) for r, v in sizes.items()},
+           "usage_mean": {r: (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for r, v in usage.items()},
+           "per_key": per_key, "captured": captured, "dirs": [str(d) for d in dirs]}
+    if turns or tool_calls:
+        out["exploring"] = {r: {"calls": len(turns.get(r, ())), "turns_mean": sum(turns[r]) / len(turns[r]) if turns.get(r) else None,
+                                "turns_max": max(turns[r]) if turns.get(r) else None,
+                                "tool_calls_mean": sum(tool_calls[r]) / len(tool_calls[r]) if tool_calls.get(r) else None,
+                                "charged_mean": sum(charged[r]) / len(charged[r]) if charged.get(r) else None}
+                            for r in sorted(set(turns) | set(tool_calls)) if r}
+    return out
+
+
+def first_request_tokens(role, history, budget, base=CONSTANTS):
+    """Input tokens of an exploring call's first request: the role's largest request in history (at
+    most the request budget) at DEFAULTS bytes_per_token, else the constants' input per call."""
+    if history and role in history["input_bytes_max"]:
+        size = min(history["input_bytes_max"][role], (budget or {}).get("review_request_bytes", float("inf")))
+        return size / DEFAULTS["bytes_per_token"]
+    return base["input_tokens_per_call"]
+
+
+def explore_estimate(budget, *, rates, history, margin, out_assumed, first_tokens):
+    """{role: per-call figures} of the exploring roles ({} when none explores).
+
+    turns_upper = min(96, tool_calls + grace + 2): a call records at most tool_calls + grace + 1
+    tool calls (the platform cancels it at the next), every turn after the first carries at least
+    one tool result, and one turn is allowed for a cancel that races a tool result. The relay's
+    96-turn conversation limit stays the guarantee.
+    upper_microusd = margin x (sum over turns k = 1..N of input_k x cache_write_5m + N x O x output)
+    with input_1 = F and input_k = F + S + (k - 1) x (O + T) for k >= 2: F the first request's tokens
+    (first_tokens), S the whole exploration byte budget at bytes_per_token (all of it may arrive in
+    the first turn's results, as parallel tool calls), O the role's assumed output per turn
+    (out_assumed; thinking blocks are passed back as input), T FRONT_TURN_TOKENS. Every input token
+    is priced at the 5-minute cache write rate, the dearest an accepted turn is billed at: no cache
+    read is assumed.
+    expected_microusd (an estimate, labelled, not a guarantee): the mean charge of that role's
+    exploring conversations in real (not dry-run) history rows when recorded; else
+    E turns, the history's mean turns
+    of that role's exploring calls when recorded (a capture's turns come from the fake upstream's
+    scripted plan), else tool_calls / 2 + 1; each turn after the first reads the previous turn's
+    prompt from the cache and writes D = S / tool_calls + O + T tokens:
+    F x cache_write + (E - 1) x (F x cache_read + D x cache_write) + D x cache_read x (E - 1)(E - 2)/2
+    + E x O x output."""
+    explorers = exploring_roles(budget)
+    if not explorers:
+        return {}
+    import model_budget_relay as gateway
+    b = resolved_explore_budget(budget.get("model_explore_budget"))
+    n = min(gateway.MAX_CONVERSATION_TURNS, b["tool_calls"] + b["grace"] + 2)
+    source = b["bytes"] / DEFAULTS["bytes_per_token"]
+    out = {}
+    for r in explorers:
+        first, o = first_tokens(r), out_assumed(r)
+        grow = o + FRONT_TURN_TOKENS
+        upper_in = n * first + (n - 1) * source + grow * n * (n - 1) / 2
+        upper = margin * (upper_in * rates["cache_write_5m"] + n * o * rates["output"]) / 1000
+        recorded = ((history or {}).get("exploring") or {}).get(r) or {}
+        e = recorded.get("turns_mean") or min(n, b["tool_calls"] // 2 + 1)
+        d = source / b["tool_calls"] + grow
+        expected = (first * rates["cache_write_5m"] + (e - 1) * (first * rates["cache_read"] + d * rates["cache_write_5m"])
+                    + d * rates["cache_read"] * (e - 1) * (e - 2) / 2 + e * o * rates["output"]) / 1000
+        if recorded.get("charged_mean") is not None:
+            # Real rows of this variant's settings: their measured charge per conversation.
+            expected = recorded["charged_mean"]
+        out[r] = {"turns_upper": n, "turns_expected": round(e, 2),
+                  "turns_basis": "history" if recorded.get("turns_mean") else "assumed: tool_calls / 2 + 1",
+                  "expected_basis": ("history: measured charge per conversation" if recorded.get("charged_mean") is not None
+                                     else "formula" + (" with the history's turns" if recorded.get("turns_mean") else "")),
+                  **({"tool_calls_recorded_mean": recorded["tool_calls_mean"]}
+                     if recorded.get("tool_calls_mean") is not None else {}),
+                  "first_request_tokens": int(first), "output_tokens_per_turn": o,
+                  "upper_microusd": int(upper), "expected_microusd": int(expected)}
+    return out
 
 
 def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAULTS["repair_rate"],
              max_calls=DEFAULTS["review_max_calls"], slices_unknown=False, budget=None,
-             prices=(PRICE_IN, PRICE_OUT), effort="low"):
+             prices=(PRICE_IN, PRICE_OUT), effort="low", front=None):
     """Calls and conservative ledger cost for a review batch.
 
     expected: per-role calls of the same variant in history (else history's per-variant average,
@@ -496,6 +604,10 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     The agents' --model-effort and --model-roles (in budget as model_effort and model_roles) set
     each role's effort, effort the default of a role that names none, and a role's output_tokens
     caps its assumption like --review-output-tokens.
+    front: the per-kind token rates of the Claude model (front_rates) when a role explores
+    (exploring_roles). An exploring role's call is then priced as a whole conversation
+    (explore_estimate) in both figures, and upper and expected also count requests (turns): the
+    relay's request limit counts those, not calls.
     """
     roles = PACK_ROLES
     base = CONSTANTS
@@ -530,11 +642,33 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
             elif r in history["input_bytes_max"]:
                 size = min(history["input_bytes_max"][r], (budget or {}).get("review_request_bytes", float("inf")))
                 per_call[r] = int(size / DEFAULTS["bytes_per_token"] * price_in + out_assumed(r) * price_out)
+    if exploring_roles(budget) and not front:
+        raise SystemExit("an exploring run is priced at a Claude model's token rates (front_rates)")
+    explore = explore_estimate(budget, rates=front, history=history, margin=margin, out_assumed=out_assumed,
+                               first_tokens=lambda r: first_request_tokens(r, history, budget, base))
+
+    def upper_of(count, r):
+        """count calls of role r at the upper per-call cost: an exploring role's whole conversation."""
+        if r in explore:
+            return count * explore[r]["upper_microusd"]
+        return count * per_call.get(r, max(per_call.values())) * margin
+
+    def turns_of(r, kind="turns_upper"):
+        return explore[r][kind] if r in explore else 1
+
     n = len(plan)
     expected_calls = 0.0
     expected_cost = 0.0
+    expected_requests = 0.0
     upper_calls = 0.0
     upper_cost = 0.0
+    upper_requests = 0.0
+    admission_requests = 0.0  # the same planned calls at their expected turns
+
+    def add_requests(count_of):
+        nonlocal upper_requests, admission_requests
+        upper_requests += count_of("turns_upper")
+        admission_requests += count_of("turns_expected")
     rules = Counter()
     captured = (history or {}).get("captured", ())
     for case, variant, _ in plan:
@@ -542,11 +676,17 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         # expected: the exact variant's history when recorded, else the per-variant average
         counts = {r: seen.get(r, 0) for r in roles} if seen is not None else {r: rates.get(r, 0) for r in roles}
         expected_calls += sum(counts.values())
-        expected_cost += sum(counts[r] * per_call[r] for r in roles)
+        if explore:
+            expected_cost += sum(counts[r] * (explore[r]["expected_microusd"] if r in explore else per_call[r])
+                                 for r in roles)
+            expected_requests += sum(counts[r] * turns_of(r, "turns_expected") for r in roles)
+        else:
+            expected_cost += sum(counts[r] * per_call[r] for r in roles)
         sliced = (sum(seen.get(r, 0) for r in BASE_REVIEW_ROLES) > len(BASE_REVIEW_ROLES) if seen is not None
                   else slices_unknown)
         if sliced:
-            ceiling_cost = max_calls * max(per_call[r] for r in SLICED_ROLES) * margin
+            ceiling_cost = (max_calls * max(upper_of(1, r) for r in SLICED_ROLES) if explore
+                            else max_calls * max(per_call[r] for r in SLICED_ROLES) * margin)
             # The dry run's calls for this variant with repairs, plus what a real answer may add to
             # the fake one's: a verify after each triage call, the contract follow-up and the whole
             # run's lead follow-up (two requests each, as in the per-role bound).
@@ -555,31 +695,39 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
             if (case["id"], variant) in captured and planned < max_calls:
                 rules["captured_plan"] += 1
                 upper_calls += planned
-                upper_cost += sum(n * (1 + repair_rate) * per_call.get(r, max(per_call.values())) * margin
-                                  for r, n in seen.items())
-                upper_cost += triage * (1 + repair_rate) * per_call["verify"] * margin
-                upper_cost += 2 * per_call["contract"] * margin
-                upper_cost += 2 * per_call["leads"] * margin
+                upper_cost += sum(upper_of(n * (1 + repair_rate), r) for r, n in seen.items())
+                upper_cost += upper_of(triage * (1 + repair_rate), "verify")
+                upper_cost += upper_of(2, "contract")
+                upper_cost += upper_of(2, "leads")
+                add_requests(lambda k: sum(n * (1 + repair_rate) * turns_of(r, k) for r, n in seen.items())
+                             + triage * (1 + repair_rate) * turns_of("verify", k) + 4)
             else:
                 rules["captured_plan" if (case["id"], variant) in captured else "ceiling"] += 1
                 upper_calls += max_calls
                 upper_cost += ceiling_cost
+                add_requests(lambda k: max_calls * max(turns_of(r, k) for r in SLICED_ROLES))
             continue
         rules["per_role"] += 1
         for r in BASE_REVIEW_ROLES:
             count = max(1, seen.get(r, 0)) if seen is not None else 1
             upper_calls += count * (1 + repair_rate)
-            upper_cost += count * (1 + repair_rate) * per_call[r] * margin
+            upper_cost += upper_of(count * (1 + repair_rate), r)
+            add_requests(lambda k, count=count, r=r: count * (1 + repair_rate) * turns_of(r, k))
         # A triage slot classifies and verifies its problem groups: each
         # triage call may be followed by one verify call.
         count = max(1, seen.get("triage", 0)) if seen is not None else 1
         upper_calls += 2 * count * (1 + repair_rate)
-        upper_cost += count * (1 + repair_rate) * (per_call["triage"] + per_call["verify"]) * margin
+        if "verify" in explore:
+            upper_cost += upper_of(count * (1 + repair_rate), "triage") + upper_of(count * (1 + repair_rate), "verify")
+        else:
+            upper_cost += count * (1 + repair_rate) * (per_call["triage"] + per_call["verify"]) * margin
+        add_requests(lambda k: count * (1 + repair_rate) * (1 + turns_of("verify", k)))
         upper_calls += 2
-        upper_cost += 2 * per_call["contract"] * margin
+        upper_cost += upper_of(2, "contract")
         # The whole run's lead follow-up: one request and one repair or retry.
         upper_calls += 2
-        upper_cost += 2 * per_call["leads"] * margin
+        upper_cost += upper_of(2, "leads")
+        add_requests(lambda k: 4)
     out = {"variants": n, "basis": basis, "margin": margin, "repair_rate": repair_rate, "max_calls": max_calls,
            "slices_unknown": slices_unknown, "prices_microusd_per_token": {"input": price_in, "output": price_out},
            "effort": effort,
@@ -587,6 +735,29 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
            "expected": {"calls": round(expected_calls, 1), "ledger_microusd": int(expected_cost)},
            "upper": {"calls": int(upper_calls + 0.999), "ledger_microusd": int(upper_cost)},
            "upper_rules": dict(rules)}
+    if explore:
+        # A call is one product call; an exploring call makes several upstream requests (turns),
+        # and the relay's request limit counts requests.
+        out["upper"]["requests"] = int(upper_requests + 0.999)
+        out["expected"]["requests"] = round(expected_requests, 1)
+        # Admission of an exploring variant (docs/EVALUATION.md#표본과-예산, decision A86): the
+        # upper is a worst-case assumption no real conversation approaches, so the gate admits on
+        # ADMISSION_FACTOR x expected and the largest single turn instead; the relay's hard cap
+        # stays the only guarantee. Requests: the planned calls at their expected turns.
+        out["admission"] = {"ledger_microusd": int(ADMISSION_FACTOR * expected_cost),
+                            "requests": int(admission_requests + 0.999), "factor": ADMISSION_FACTOR,
+                            "rule": "expected x factor and the largest single-turn reservation must fit; "
+                                    "only the relay hard cap is a guarantee"}
+        out["exploration"] = {
+            "roles": sorted(explore), "budget": resolved_explore_budget(budget.get("model_explore_budget")),
+            "rates_nanousd_per_token": front, "per_call": explore,
+            # The relay --max-input-bytes these calls need (run refuses a relay below it).
+            "max_input_bytes": front_input_bytes(budget),
+            "note": ("upper: every turn of an exploring call priced at the 5-minute cache write rate (no cache hit "
+                     "assumed), the conversation at its most turns (tool_calls + grace + 2), every turn after the "
+                     "first carrying the whole exploration byte budget and every earlier turn's output, times "
+                     "margin; expected: an estimate, not a guarantee, that assumes each turn reads the previous "
+                     "turn's prompt from the cache and writes only what it adds")}
     if budget:
         out["agent_budget"] = budget
     if role_settings or (budget or {}).get("model_effort"):
@@ -609,17 +780,25 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
     if report.get("halted"):
         reasons.append("relay_halted")
     remaining = report["remaining_microusd"] - reserve_microusd
-    if est["upper"]["ledger_microusd"] > remaining:
-        reasons.append(f"upper estimate {est['upper']['ledger_microusd']} microUSD exceeds remaining "
+    # An exploring run is admitted on its admission figure (expected x ADMISSION_FACTOR); any
+    # other run on its upper, as before.
+    gate, name = (est["admission"], f"expected x {est['admission']['factor']}") if "admission" in est \
+        else (est["upper"], "upper estimate")
+    if gate["ledger_microusd"] > remaining:
+        reasons.append(f"{name} {gate['ledger_microusd']} microUSD exceeds remaining "
                        f"{report['remaining_microusd']} minus reserve {reserve_microusd}")
     elif largest > remaining:
         reasons.append(f"remaining {report['remaining_microusd']} minus reserve {reserve_microusd} microUSD does not "
                        f"cover the largest single-request reservation {largest} microUSD the relay makes for these "
                        "output caps and request budget (2 x worst-case input and output plus a fixed amount)")
     left = report["max_requests"] - report["requests"] - request_reserve
-    if est["upper"]["calls"] > left:
-        reasons.append(f"upper estimate {est['upper']['calls']} requests exceeds the ledger's remaining "
-                       f"{report['max_requests'] - report['requests']} minus reserve {request_reserve}")
+    # An exploring call makes one request per turn: those are counted when a role explores.
+    requests = gate.get("requests", gate["calls"] if "calls" in gate else est["upper"]["calls"])
+    if requests > left:
+        need = report["requests"] + requests + request_reserve
+        reasons.append(f"{name} {requests} requests exceeds the ledger's remaining "
+                       f"{report['max_requests'] - report['requests']} minus reserve {request_reserve}: "
+                       f"start a new relay ledger with --max-requests {need} (at most 5000 with --messages-front)")
     return reasons
 
 
@@ -686,6 +865,14 @@ def review_invalid(current, delta, outcome):
         return "budget_refused"
     if "invalid_reasoning_effort" in delta.get("rejected", ()):
         return "effort_refused"  # the relay refused the configured effort: the review never ran
+    if set(delta.get("rejected", ())) - {"invalid_reasoning_effort"}:
+        # The Messages front refused a turn before spending (outside its rules, or a conversation
+        # it cannot attribute): that exploring call ended as a failure the relay caused.
+        return "relay_rejected"
+    if any(q.get("status") == "refusal" for q in delta.get("requests", ())):
+        # The model declined a request (stop_reason refusal, charged its reservation): that call
+        # failed for a reason the review's input did not cause.
+        return "model_refusal"
     if delta.get("echo_unverified"):
         return "answer_echo_unverified"
     if outcome == "secret_screen_failed":
@@ -717,13 +904,16 @@ def summarize_report(report, records):
     gaps = sorted({t["key"] + ":" + str(t.get("reason")) for t in report["tasks"]
                    if t.get("status") in ("unsupported", "skipped_policy", "failed")})
     calls = report["coverage"].get("review_calls", [])
-    usage, seen = Counter(), set()
+    usage, seen, exploring = Counter(), set(), []
     for r in records:
         for c in r.get("calls", []):
             key = (c.get("request_sha256"), c.get("attempt"), c.get("role"))
             if key in seen:
                 continue
             seen.add(key)
+            if c.get("turns"):
+                # An exploring call (docs/REVIEW.md#인용과-기록): its turns and tool calls.
+                exploring.append({"role": c.get("role"), "turns": c["turns"], "tool_calls": len(c.get("tool_calls") or [])})
             u = c.get("usage") or {}
             for k in ("input", "output"):
                 if isinstance(u.get(k), int):
@@ -731,17 +921,20 @@ def summarize_report(report, records):
     limitations = sorted({m for r in records for m in r.get("limitations", [])})
     tools = [{k: row.get(k) for k in ("task_key", "analyzer", "tool_version", "exit_class", "processed_files",
                                        "files_in_scope")} for row in report["coverage"].get("tools", [])]
-    return {"status": report["status"], "quality_verdict": report.get("quality_verdict"),
-            "ai_review": report["coverage"]["ai_review"]["status"], "review_outcome": review_outcome(report),
-            "summary": report["summary"],
-            "llm_exposed_files": report["coverage"].get("llm_exposed_files"),
-            "tool_processed_files": report["coverage"].get("tool_processed_files"),
-            "tasks": tasks, "gaps": gaps, "tools": tools,
-            "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
-                                                    "opencode_version")} for c in calls],
-            "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
-            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
-            "exploration": exploration(report)}
+    out = {"status": report["status"], "quality_verdict": report.get("quality_verdict"),
+           "ai_review": report["coverage"]["ai_review"]["status"], "review_outcome": review_outcome(report),
+           "summary": report["summary"],
+           "llm_exposed_files": report["coverage"].get("llm_exposed_files"),
+           "tool_processed_files": report["coverage"].get("tool_processed_files"),
+           "tasks": tasks, "gaps": gaps, "tools": tools,
+           "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
+                                                   "opencode_version")} for c in calls],
+           "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
+           "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
+           "exploration": exploration(report)}
+    if exploring:
+        out["exploring_calls"] = exploring
+    return out
 
 
 # ---------------------------------------------------------------- run
@@ -848,6 +1041,259 @@ OUTPUT_TOKENS_RANGE = (1536, 65536)
 # A role's output cap (opencode.MaxRoleOutputTokens): OpenCode sends at most 32000 output tokens.
 ROLE_OUTPUT_TOKENS_RANGE = (1536, 32000)
 DEFAULT_REQUEST_BYTES = 262144  # opencode.DefaultRequestBytes
+# Read-only exploration (docs/REVIEW.md#모델-직접-읽기): the roles whose calls may read the snapshot
+# themselves and explore.Budget's (default, low, high) per field (internal/worker/explore/explore.go;
+# test_quality_eval fails when those constants change). A call records at most 96 tool calls, so
+# tool_calls + grace + 1 may not exceed that.
+EXPLORE_ROLES = ("investigate", "verify")
+EXPLORE_BUDGET = {"tool_calls": (24, 1, 96), "bytes": (96 << 10, 1024, 512 << 10), "read_lines": (200, 1, 1000),
+                  "read_bytes": (16 << 10, 256, 40 << 10), "grace": (2, 1, 10)}
+EXPLORE_MAX_TOOL_CALLS = 96
+# Room an exploring call's turn takes besides the request and the served source: the tool
+# definitions, tool calls and thinking blocks (opencode frontOverheadTokens, declared as context).
+# The relay's --max-input-bytes must hold the request budget with OpenCode's messages, the
+# exploration bytes and this room, since the Messages front bounds a turn's whole body by it.
+FRONT_OVERHEAD_BYTES = 256 << 10
+# Tokens one turn's tool calls and results add to the next turn's input besides the served source
+# and the turn's output (tool_use blocks, tool_result framing, line numbers). A planning allowance,
+# not a measurement.
+FRONT_TURN_TOKENS = 512
+# The agent settings an arm of a comparison may change (docs/EVALUATION.md#비교-실행): reasoning
+# effort and read-only exploration, model-wide and per role. Everything else of a review batch
+# (model, pack, corpus, selection, ceilings, relay limits, analyzers) must be the same in every arm.
+ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget")
+ARM_ROLE_SWITCHES = ("effort", "explore")
+# The effort a Claude model runs at when a request on the Messages front names none (the request
+# omits output_config.effort): the provider's default, per the Anthropic effort documentation
+# (platform.claude.com/docs/en/build-with-claude/effort, read 2026-12-02).
+PROVIDER_DEFAULT_EFFORT = {"claude-sonnet-5-5": "high", "claude-opus-5-5": "medium"}
+# An exploring variant is admitted when its expected cost times this fits the remaining budget
+# (docs/EVALUATION.md#표본과-예산); only the relay's hard cap is a guarantee.
+ADMISSION_FACTOR = 3
+
+
+def explore_budget(text):
+    """--model-explore-budget: a JSON object of explore.Budget fields (0 or omitted: the default)."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        raise SystemExit("--model-explore-budget must be a JSON object") from None
+    if not isinstance(value, dict):
+        raise SystemExit("--model-explore-budget must be a JSON object of " + ", ".join(EXPLORE_BUDGET))
+    for key, v in value.items():
+        if key not in EXPLORE_BUDGET:
+            raise SystemExit(f"--model-explore-budget: unknown field {key!r} ({', '.join(EXPLORE_BUDGET)})")
+        _, low, high = EXPLORE_BUDGET[key]
+        if not isinstance(v, int) or isinstance(v, bool) or not (v == 0 or low <= v <= high):
+            raise SystemExit(f"--model-explore-budget: {key} must be {low}..{high} (0: the default), got {v!r}")
+    resolved = resolved_explore_budget(value)
+    if resolved["tool_calls"] + resolved["grace"] + 1 > EXPLORE_MAX_TOOL_CALLS:
+        raise SystemExit(f"--model-explore-budget: tool_calls + grace + 1 must not exceed {EXPLORE_MAX_TOOL_CALLS}")
+    return value
+
+
+def resolved_explore_budget(value):
+    """explore.Budget.Resolved: every zero or omitted field at its default."""
+    return {k: (value or {}).get(k) or default for k, (default, _, _) in EXPLORE_BUDGET.items()}
+
+
+def exploring_roles(budget):
+    """The roles whose calls explore under these settings: --model-explore turns on every role that
+    can (investigate, verify) and a role's explore in --model-roles wins over it."""
+    budget = budget or {}
+    roles = budget.get("model_roles") or {}
+    return tuple(r for r in EXPLORE_ROLES if (roles.get(r) or {}).get("explore", bool(budget.get("model_explore"))))
+
+
+def front_input_bytes(budget):
+    """The --max-input-bytes a relay needs for these settings' exploring calls: a turn carries the
+    request (with OpenCode's messages), the served source and the front's room."""
+    import model_budget_relay as gateway
+    request = (budget or {}).get("review_request_bytes") or DEFAULT_REQUEST_BYTES
+    source = resolved_explore_budget((budget or {}).get("model_explore_budget"))["bytes"]
+    return request + gateway.OPENCODE_MESSAGE_BYTES + source + FRONT_OVERHEAD_BYTES
+
+
+def relay_front(relay):
+    """The front a relay serves every review call on (its ready file): "messages" when it declares
+    the Messages front (model_budget_relay --messages-front), else "chat_completions"."""
+    return "messages" if (relay or {}).get("tool_round_trips") == "messages" else "chat_completions"
+
+
+def front_prices(rates):
+    """(input, output) microUSD per token a call on the Messages front is priced at outside an
+    exploring conversation: every input token at the 5-minute cache write rate (the relay reserves
+    so), output at its rate."""
+    return (rates["cache_write_5m"] / 1000, rates["output"] / 1000)
+
+
+def model_name(model):
+    return model.split("/", 1)[1] if model and "/" in model else model
+
+
+def run_effort(front, model, ledger_effort_value):
+    """The effort a call that names none runs at: on the Messages front the request names none and
+    the provider's default applies; on the chat front the relay's (the ledger's) default."""
+    if front == "messages":
+        return PROVIDER_DEFAULT_EFFORT[model_name(model)]
+    return ledger_effort_value
+
+
+def run_pricing(budget, relay, report):
+    """(prices, effort, front rates) a review run is estimated at: the ledger's worst-case prices
+    and effort on the chat front; on the Messages front (the relay declares it) every input token
+    at the 5-minute cache write rate and the provider's default effort for calls that name none
+    (the request names none, so the ledger's --effort does not apply)."""
+    front = relay_front(relay)
+    rates = front_rates(budget, relay.get("model"), messages_front=front == "messages")
+    prices = ledger_prices(report)
+    if front == "messages":
+        if report.get("relay_front") != "messages":
+            raise SystemExit("the relay declares the Messages front but its ledger was not started with it")
+        prices = front_prices(rates)
+    return prices, run_effort(front, relay.get("model"), ledger_effort(report)), rates
+
+
+def front_rates(budget, model, messages_front=False):
+    """The per-kind token rates (nanoUSD per token) a run is priced at on the Messages front: when a
+    role explores, or every call goes through a relay that declares the front (messages_front).
+    None otherwise. Exploring calls go through a Claude relay's Messages front only, so any other
+    model, or no model to price at, is refused here."""
+    explorers = exploring_roles(budget)
+    if not explorers and not messages_front:
+        return None
+    import model_budget_relay as gateway
+    name = model_name(model)
+    if name not in gateway.TOKEN_RATES_NANOUSD:
+        raise SystemExit(f"calls on the Messages front ({', '.join(explorers) or 'every role'}) go through a Claude "
+                         f"relay only ({', '.join(gateway.TOKEN_RATES_NANOUSD)}); "
+                         + (f"the model is {name}" if name else "give --model codeye-gateway/<claude model> or --ledger"))
+    need = front_input_bytes(budget)
+    if need > gateway.HARD_MAX_INPUT_BYTES:
+        raise SystemExit(f"exploring calls need a relay --max-input-bytes of {need}, above its largest "
+                         f"{gateway.HARD_MAX_INPUT_BYTES}: lower --review-request-bytes or the exploration bytes")
+    return gateway.TOKEN_RATES_NANOUSD[name]
+
+
+def arm_split(budget):
+    """(fixed, switches) of agent_budget: the registered switches an arm may change and the rest."""
+    fixed, switches = {}, {}
+    for key, value in (budget or {}).items():
+        if key == "model_roles":
+            for role, setting in value.items():
+                for k, v in setting.items():
+                    side = switches if k in ARM_ROLE_SWITCHES else fixed
+                    side.setdefault("model_roles", {}).setdefault(role, {})[k] = v
+        else:
+            (switches if key in ARM_SWITCHES else fixed)[key] = value
+    return fixed, switches
+
+
+def arm_differences(a, b):
+    """The fixed settings in which two arms differ (empty when they may be compared)."""
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def arm_of_run(args, budget, plan, pack, corpus, build_root, timeout_s, effort, relay_info, forbidden, tools,
+               switches, extra_args, upstream=None):
+    """The arm a review batch is (manifest `arm`): the settings it holds fixed (model, pack and the
+    commit it was built from, corpus and selection, ceilings, relay limits, the relay's front,
+    script and token rates, the upstream kind (fake or real), the default effort, analyzers,
+    answer blocking) and the registered switches it sets (arm_split)."""
+    from eval_harness import file_sha256
+    fixed_budget, arm_switches = arm_split(budget)
+    analyzers = canonical(sorted((k, file_sha256(v)) for k, v in {**tools, "go": args.go}.items()) + list(switches)
+                          + list(extra_args))
+    return {"fixed": {"model": args.model, "pack_digest": pack["tree_digest"],
+                      "build_commit": checkout_state(build_root).get("commit"), "corpus_digest": corpus.digest,
+                      "variants": [key_of(c["id"], v, r) for c, v, r in plan], "dry_run": bool(args.dry_run),
+                      "review_max_calls": args.review_max_calls, "timeout_seconds": timeout_s, "ledger_effort": effort,
+                      "agent_budget": fixed_budget,
+                      "relay_limits": {k: relay_info.get(k) for k in ("max_output_tokens", "max_input_bytes",
+                                                                      "upstream_deadline_s")},
+                      # One transport for every arm: the front all calls went through, the relay
+                      # script, its per-kind rates and whether the upstream was the fake.
+                      "relay_front": relay_front(relay_info), "relay_script_sha256": relay_info.get("script_sha256"),
+                      "token_rates_sha256": relay_info.get("token_rates_sha256"), "upstream": upstream,
+                      "analyzers": hashlib.sha256(analyzers.encode()).hexdigest(),
+                      "repo_code_grant": not args.no_repo_code_grant, "toolchain_path": args.toolchain_path,
+                      "answer_list": [forbidden["sha256"], forbidden["allow_model_echo"]]},
+            "switches": arm_switches}
+
+
+def arm_refusal(arm, others):
+    """Refusal reasons when this arm differs from the arms of the batches named by --arm-of in
+    anything but the registered switches: the arms are compared, so a difference elsewhere would be
+    read as the switches' effect."""
+    reasons = []
+    for other in others or []:
+        doc = json.loads((Path(other) / "manifest.json").read_text())
+        if not isinstance(doc.get("arm"), dict):
+            reasons.append(f"--arm-of {other}: that batch records no arm (a review batch of this runner)")
+            continue
+        diff = arm_differences(doc["arm"]["fixed"], arm["fixed"])
+        if diff:
+            reasons.append(f"--arm-of {other}: the arms differ in {', '.join(diff)}; arms may differ only in "
+                           f"{', '.join(ARM_SWITCHES)} and the roles' {', '.join(ARM_ROLE_SWITCHES)}")
+    return reasons
+
+
+COMPARISON_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+
+def comparison_file(results_root, name):
+    return Path(results_root) / "comparisons" / (name + ".json")
+
+
+def comparison_arms(results_root, name, batch):
+    """(name, earlier arm batch dirs) of the comparison `run --comparison NAME` joins: the first arm
+    declares it, every later one is checked against the arms already in it (arm_refusal). (None, [])
+    without --comparison."""
+    if not name:
+        return None, []
+    if not COMPARISON_NAME.fullmatch(name):
+        raise SystemExit("--comparison: a name of lower-case letters, digits, '.', '_' and '-'")
+    path = comparison_file(results_root, name)
+    arms = json.loads(path.read_text())["arms"] if path.exists() else []
+    if batch in arms:
+        raise SystemExit(f"--comparison {name}: batch {batch} is already an arm of it")
+    return name, [Path(results_root) / a for a in arms]
+
+
+def register_comparison(results_root, name, batch):
+    """Add a started arm to its comparison (results_root/comparisons/NAME.json)."""
+    path = comparison_file(results_root, name)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    doc = json.loads(path.read_text()) if path.exists() else {"name": name, "declared_at": now(), "arms": []}
+    doc["arms"].append(batch)
+    write_json(path, doc)
+
+
+def comparison_refusal(batches, arms=False):
+    """Why `score` refuses these batches as one result (empty when it may score them). When any of
+    two or more review batches names a comparison, or --arms is given, they are arms: they must
+    be the checked arms of one declared comparison (`run --comparison NAME`), each using one relay
+    front. Review batches that name no comparison (a pack revision or build comparison, or
+    batches from before comparisons were declared) and tools batches are scored as before."""
+    docs = [(b, json.loads((Path(b) / "manifest.json").read_text())) for b in batches]
+    review = [(b, d) for b, d in docs if d.get("condition") == "review"]
+    if len(review) < 2 or not (arms or any((d.get("comparison") or {}).get("name") for _, d in review)):
+        return []
+    reasons = []
+    names = {(d.get("comparison") or {}).get("name") for _, d in review}
+    for b, d in review:
+        c = d.get("comparison") or {}
+        if not c.get("name") or not c.get("checked"):
+            reasons.append(f"{b}: not a checked arm of a declared comparison (run --comparison NAME)")
+        apis = sorted(((d.get("spend") or {}).get("requests_by_api") or {}))
+        if len(apis) > 1:
+            reasons.append(f"{b}: its requests used more than one relay front ({', '.join(apis)})")
+    if len(names) > 1:
+        reasons.append("the batches belong to different comparisons: " + ", ".join(sorted(map(str, names))))
+    if not reasons:
+        first, *rest = [b for b, _ in review]
+        reasons += arm_refusal(dict(review)[first]["arm"], rest)
+    return reasons
 
 
 def agent_budget(args):
@@ -873,12 +1319,23 @@ def agent_budget(args):
     roles = getattr(args, "model_roles", None)
     if roles is not None:
         out["model_roles"] = role_settings(roles)
+    # Read-only exploration (codeye agent --model-explore, --model-explore-budget); recorded only
+    # when given, so a run without it keeps its earlier agent arguments and registry key.
+    if getattr(args, "model_explore", False):
+        out["model_explore"] = True
+    text = getattr(args, "model_explore_budget", None)
+    if text is not None:
+        out["model_explore_budget"] = explore_budget(text)
+        if not exploring_roles(out):
+            raise SystemExit("--model-explore-budget applies only when a role explores (--model-explore, or "
+                             "explore in --model-roles)")
     return out or None
 
 
 def role_settings(text):
-    """--model-roles: a JSON object of review roles to {effort, output_tokens, timeout_seconds}. A
-    role model is refused: the relay serves one model."""
+    """--model-roles: a JSON object of review roles to {effort, output_tokens, timeout_seconds,
+    explore}; explore (a boolean) only for the roles that can explore. A role model is refused: the
+    relay serves one model."""
     try:
         roles = json.loads(text)
     except ValueError:
@@ -892,10 +1349,13 @@ def role_settings(text):
         for key, value in setting.items():
             ok = {"effort": lambda v: v in EFFORT_OUTPUT_TOKENS,
                   "output_tokens": lambda v: isinstance(v, int) and low <= v <= high,
-                  "timeout_seconds": lambda v: isinstance(v, int) and MODEL_TIMEOUT_RANGE[0] <= v <= MODEL_TIMEOUT_RANGE[1]}
+                  "timeout_seconds": lambda v: isinstance(v, int) and MODEL_TIMEOUT_RANGE[0] <= v <= MODEL_TIMEOUT_RANGE[1],
+                  "explore": lambda v: isinstance(v, bool)}
             if key not in ok:
                 raise SystemExit(f"--model-roles: {role}.{key} is not a setting the relay batch takes "
-                                 "(effort, output_tokens, timeout_seconds; the relay serves one model)")
+                                 "(effort, output_tokens, timeout_seconds, explore; the relay serves one model)")
+            if key == "explore" and role not in EXPLORE_ROLES:
+                raise SystemExit(f"--model-roles: {role}.explore: only {', '.join(EXPLORE_ROLES)} calls can explore")
             if not ok[key](value):
                 raise SystemExit(f"--model-roles: {role}.{key} is out of range: {value!r}")
     return roles
@@ -952,12 +1412,35 @@ def check_relay_settings(budget, relay, timeout_s):
     --upstream-deadline. The deadline must equal every role's timeout: a longer one keeps the
     relay waiting on, and paying for, an answer the client has abandoned, while the serial relay
     holds the next call back; a shorter one cuts a slow call the client still waits for and
-    charges its whole reservation (docs/REVIEW.md#역할별-모델-설정)."""
+    charges its whole reservation (docs/REVIEW.md#역할별-모델-설정).
+    Exploring calls need a relay that declares its Messages front (tool_round_trips) and a
+    --max-input-bytes that holds a whole turn (front_input_bytes). The deadline is per upstream
+    request, so it bounds each turn of an exploring call and the call's own timeout bounds the
+    conversation."""
     check_relay_efforts(budget, relay.get("model"))
     if not all(isinstance(relay.get(k), (int, float)) for k in ("max_output_tokens", "upstream_deadline_s")):
         raise SystemExit("the relay file does not name its --max-output-tokens and --upstream-deadline: "
                          "restart the relay with this checkout's scripts/model_budget_relay.py")
     problems = []
+    explorers = exploring_roles(budget)
+    import model_budget_relay as gateway
+    if relay.get("script_sha256") != gateway.script_sha256():
+        raise SystemExit("the relay was started from another scripts/model_budget_relay.py than this checkout's "
+                         "(script_sha256 in the ready file): restart it with this checkout's script")
+    front = relay_front(relay)
+    if explorers and front != "messages":
+        front_rates(budget, relay.get("model"))
+        raise SystemExit(f"exploring calls ({', '.join(explorers)}) need a relay that declares its Messages front "
+                         "(tool_round_trips in the ready file): restart the Claude relay with --messages-front")
+    if front == "messages":
+        front_rates(budget, relay.get("model"), messages_front=True)
+        if relay.get("token_rates_sha256") != gateway.token_rates_digest(model_name(relay.get("model"))):
+            raise SystemExit("the relay's per-kind token rates differ from this checkout's (token_rates_sha256)")
+        need = front_input_bytes(budget)
+        if not isinstance(relay.get("max_input_bytes"), int) or relay["max_input_bytes"] < need:
+            problems.append(f"calls on the Messages front need --max-input-bytes {need} (the request budget with "
+                            f"OpenCode's messages, the exploration bytes and the front's room); the relay has "
+                            f"{relay.get('max_input_bytes')}")
     for role, (cap, timeout) in sorted(role_limits(budget, timeout_s).items()):
         if cap > relay["max_output_tokens"]:
             problems.append(f"{role} output cap {cap} exceeds the relay's --max-output-tokens {relay['max_output_tokens']}")
@@ -968,17 +1451,34 @@ def check_relay_settings(budget, relay, timeout_s):
         raise SystemExit("the relay cannot serve these settings as configured: " + "; ".join(problems))
 
 
-def largest_reservation(budget, relay, prices):
+def largest_reservation(budget, relay, prices, rates=None):
     """The largest reservation one request of this run makes at the relay (model_budget_relay
     reservation_for): the request budget's input with OpenCode's messages, at most the relay's
-    input limit, and the largest output cap of a role, at most the relay's."""
+    input limit, and the largest output cap of a role, at most the relay's. With exploring calls
+    (rates: front_rates) a turn on the Messages front may reach the relay's input limit (else the
+    limit those calls need) with the most messages a conversation holds (front_reservation)."""
     import model_budget_relay as gateway
     request_bytes = (budget or {}).get("review_request_bytes") or DEFAULT_REQUEST_BYTES
     input_bytes = min(relay.get("max_input_bytes") or gateway.DEFAULT_MAX_INPUT_BYTES,
                       request_bytes + gateway.OPENCODE_MESSAGE_BYTES)
     cap = min(max(c for c, _ in role_limits(budget, None).values()),
               relay.get("max_output_tokens") or gateway.DEFAULT_MAX_OUTPUT_TOKENS)
-    return gateway.reservation_for(input_bytes, gateway.MAX_MESSAGES, cap, tuple(prices))[1]
+    largest = gateway.reservation_for(input_bytes, gateway.MAX_MESSAGES, cap, tuple(prices))[1]
+    if rates:
+        # A later turn also reserves for the output its earlier turns were settled for (thinking
+        # sent back): at most the conversation's other turns at the output cap each.
+        body = relay.get("max_input_bytes") or front_input_bytes(budget)
+        turns = (min(gateway.MAX_CONVERSATION_TURNS, explore_turns_upper(budget)) if exploring_roles(budget) else 1)
+        largest = max(largest, gateway.front_reservation(body, gateway.MAX_FRONT_MESSAGES, True, cap, rates,
+                                                         replayed_tokens=(turns - 1) * cap)[1])
+    return largest
+
+
+def explore_turns_upper(budget):
+    """The most turns one exploring call makes (explore_estimate's N)."""
+    import model_budget_relay as gateway
+    b = resolved_explore_budget((budget or {}).get("model_explore_budget"))
+    return min(gateway.MAX_CONVERSATION_TURNS, b["tool_calls"] + b["grace"] + 2)
 
 
 def review_agent_args(args, root_id, budget, timeout_s):
@@ -989,7 +1489,11 @@ def review_agent_args(args, root_id, budget, timeout_s):
     if timeout_s is not None:
         out += ["--model-timeout", f"{timeout_s}s"]
     for name, value in (budget or {}).items():
-        out += ["--" + name.replace("_", "-"), canonical(value) if isinstance(value, dict) else str(value)]
+        flag = "--" + name.replace("_", "-")
+        if value is True:
+            out.append(flag)  # a boolean agent option (--model-explore) takes no value
+        else:
+            out += [flag, canonical(value) if isinstance(value, dict) else str(value)]
     return out
 
 
@@ -1115,7 +1619,7 @@ def run_batch(args):
     batch = results_root / name
     batch.mkdir(mode=0o700)
     pack = pack_tree(build_root) if review else None  # the instructions are compiled into the built binary
-    relay, report_before, est, forbidden, effort = None, None, None, None, "low"
+    relay, report_before, est, forbidden, effort, arm = None, None, None, None, "low", None
     upstream = None
     if review:
         relay_info = json.loads(Path(args.relay_file).read_text())
@@ -1127,10 +1631,10 @@ def run_batch(args):
                       if k in relay_info})
         report_before = ledger_report(args.ledger)
         upstream = report_before.get("upstream", "openai")
-        prices = ledger_prices(report_before)
-        effort = ledger_effort(report_before)
-        if prices != model_prices(str(relay["model"])):
+        if ledger_prices(report_before) != model_prices(str(relay["model"])):
             raise SystemExit("the relay's model is not priced like its ledger: use the ledger of that model")
+        prices, effort, front = run_pricing(budget, relay_info, report_before)
+        relay["front"] = relay_front(relay_info)
         if args.dry_run != (upstream == "test-loopback"):
             raise SystemExit("--dry-run must be given exactly when the relay ledger belongs to the test upstream")
         phrases = Path(args.forbidden_phrases).read_bytes()
@@ -1145,11 +1649,20 @@ def run_batch(args):
             raise SystemExit("answer blocking is not active: the relay process must have loaded this "
                              "--forbidden-phrases file for the current corpus digest")
         forbidden["allow_model_echo"] = bool(active[-1].get("allow_model_echo"))
+        arm = arm_of_run(args, budget, plan, pack, corpus, build_root, timeout_s, effort, relay_info, forbidden,
+                         tools, switches, extra_args, upstream)
+        comparison, against = comparison_arms(results_root, args.comparison, name)
+        refusal = arm_refusal(arm, list(args.arm_of or []) + against)
+        if refusal:
+            write_json(batch / "manifest.json", {"schema": MANIFEST_SCHEMA, "version": 1, "batch": name,
+                                                 "condition": args.condition, "refused": refusal, "arm": arm,
+                                                 "started_at": None, "dry_run": args.dry_run})
+            raise SystemExit("batch refused before start: " + "; ".join(refusal))
         history = history_profile([Path(h) for h in args.history or []], budget=budget)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort)
+                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front)
         refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve,
-                              largest=largest_reservation(budget, relay_info, prices))
+                              largest=largest_reservation(budget, relay_info, prices, front))
         write_json(batch / "plan.json", {"estimate": est, "refusal": refusal, "selection": selection})
         if refusal:
             write_json(batch / "manifest.json", {"schema": MANIFEST_SCHEMA, "version": 1, "batch": name,
@@ -1179,7 +1692,10 @@ def run_batch(args):
         "selection": selection, "variants": [key_of(c["id"], v, r) for c, v, r in plan],
         "corpus": corpus.describe(),
         "pack": pack, "model": ({"id": args.model, "relay_model": relay["model"], "effort": effort,
-                                 "timeout_seconds": timeout_s} if review else None),
+                                 # The effort of calls that name none: the provider's default on the
+                                 # Messages front (the request names none), else the ledger's.
+                                 "effort_default": "provider" if relay["front"] == "messages" else "ledger",
+                                 "relay_front": relay["front"], "timeout_seconds": timeout_s} if review else None),
         # checkout: the build root the product binary (and its instructions) came from; runner_checkout:
         # this runner and corpus. They differ when a baseline binary is measured with a newer runner.
         "checkout": checkout_state(build_root), "runner_checkout": checkout_state(ROOT),
@@ -1201,11 +1717,19 @@ def run_batch(args):
     }
     if budget:
         manifest["agent_budget"] = budget
+    if arm:
+        manifest["arm"] = arm
+        # The comparison this arm belongs to and the arms it was checked against before it started
+        # (score refuses arms of a comparison that were not checked).
+        manifest["comparison"] = {"name": comparison, "checked": True,
+                                  "against": sorted({Path(p).name for p in list(args.arm_of or []) + against})}
     if args.dry_run:
         manifest["notes"].append("dry run: fake loopback upstream; results carry no quality information")
     write_json(batch / "manifest.json", manifest)
     manifest["holdout"]["registered"] = register(results_root, reg_entry)
     write_json(batch / "manifest.json", manifest)
+    if review and comparison:
+        register_comparison(results_root, comparison, name)
 
     with tempfile.TemporaryDirectory(prefix="codeye-eval-") as tmp:
         base = Path(tmp)
@@ -1258,6 +1782,13 @@ def run_batch(args):
             "halted")}
         manifest["budget"]["batch_delta_microusd"] = (report_after["charged_microusd_total"]
                                                       - report_before["charged_microusd_total"])
+        import quality_score
+        manifest["spend"] = quality_score.arm_spend(rows, effort)
+        fronts = sorted(manifest["spend"]["requests_by_api"])
+        if fronts and fronts != [("messages" if relay["front"] == "messages" else "chat_completions")]:
+            # The ledger, not only the ready file, says which front the calls used.
+            manifest["notes"].append("requests used the relay fronts " + ", ".join(fronts)
+                                     + "; this arm declared " + relay["front"])
         manifest["model"]["opencode_versions"] = sorted({c.get("opencode_version") for row in rows
                                                          for c in row.get("review_calls", []) if c.get("opencode_version")})
     manifest["stopped"] = stopped
@@ -1285,14 +1816,18 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
         # Each variant is gated on its own upper: a variant bounded by its captured plan may
         # need far fewer (or more) calls than the first one in the queue.
         report_now = ledger_report(ledger)
-        prices, effort, budget_now = ledger_prices(report_now), ledger_effort(report_now), agent_budget(args)
+        budget_now = agent_budget(args)
         profile = history_profile([Path(h) for h in args.history or []], budget=budget_now)
-        largest = largest_reservation(budget_now, json.loads(Path(args.relay_file).read_text()), prices)
+        relay_now = json.loads(Path(args.relay_file).read_text())
+        prices, effort, front = run_pricing(budget_now, relay_now, report_now)
+        largest = largest_reservation(budget_now, relay_now, prices, front)
 
         def est_next(item):
-            return estimate([item], history=profile, margin=args.margin, max_calls=args.review_max_calls,
-                            slices_unknown=corpus.project, budget=budget_now,
-                            prices=prices, effort=effort)["upper"]
+            # An exploring variant is admitted on its admission figure, any other on its upper.
+            est = estimate([item], history=profile, margin=args.margin, max_calls=args.review_max_calls,
+                           slices_unknown=corpus.project, budget=budget_now,
+                           prices=prices, effort=effort, front=front)
+            return est.get("admission") or est["upper"]
     deadline = time.monotonic() + args.timeout
     while queue or inflight:
         if not cluster.alive():
@@ -1308,7 +1843,8 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                     break
                 upper = est_next(queue[0])
                 if (report["remaining_microusd"] - reserve < max(upper["ledger_microusd"], largest)
-                        or report["max_requests"] - report["requests"] - args.request_reserve < upper["calls"]):
+                        or report["max_requests"] - report["requests"] - args.request_reserve
+                        < upper.get("requests", upper.get("calls", 0))):
                     stopped = "budget_reserve_reached"
                     break
             case, variant, repeat = queue.pop(0)
@@ -1469,6 +2005,15 @@ def add_selection(p):
     p.add_argument("--repeat-cases", help="limit --repeat to these case ids")
 
 
+def add_exploration(p):
+    p.add_argument("--model-explore", action="store_true", help="investigate and verify calls read the snapshot "
+                   "themselves (codeye agent --model-explore; docs/REVIEW.md#모델-직접-읽기). Needs a Claude relay "
+                   "that declares its Messages front; recorded in agent_budget")
+    p.add_argument("--model-explore-budget", metavar="JSON", help="exploration budget (codeye agent "
+                   "--model-explore-budget), a JSON object of " + ", ".join(EXPLORE_BUDGET) + "; recorded in "
+                   "agent_budget. The estimate bounds an exploring call's turns and input by it")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1495,10 +2040,16 @@ def main(argv=None):
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
     p.add_argument("--model-effort", help="reasoning effort of every review call (codeye agent --model-effort: "
-                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the relay applies its own "
-                   "default. Recorded in agent_budget; the estimate prices each role at its effort")
+                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent; a chat-completions relay applies its own --effort, and "
+                   "on the relay's Messages front the provider's default applies (Sonnet 5.5 high, Opus 5.5 medium). Recorded in agent_budget; the estimate prices each role at its effort")
     p.add_argument("--model-roles", metavar="JSON", help="per-role settings (codeye agent --model-roles), a "
-                   "JSON object of review roles to {effort, output_tokens, timeout_seconds}; recorded in agent_budget")
+                   "JSON object of review roles to {effort, output_tokens, timeout_seconds, explore}; recorded in "
+                   "agent_budget")
+    add_exploration(p)
+    p.add_argument("--messages-front", action="store_true",
+                   help="price every call as one on a Claude relay started with --messages-front (implied when a "
+                        "role explores): input at the 5-minute cache write rate, the provider's default effort for "
+                        "calls that name none")
     p.add_argument("--request-reserve", type=int, default=DEFAULTS["request_reserve"])
     r = sub.add_parser("run", help="run one batch through a real controller and agents")
     add_selection(r)
@@ -1542,10 +2093,18 @@ def main(argv=None):
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
     r.add_argument("--model-effort", help="reasoning effort of every review call (codeye agent --model-effort: "
-                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the relay applies its own "
-                   "default. Recorded in agent_budget; the estimate prices each role at its effort")
+                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent; a chat-completions relay applies its own --effort, and "
+                   "on the relay's Messages front the provider's default applies (Sonnet 5.5 high, Opus 5.5 medium). Recorded in agent_budget; the estimate prices each role at its effort")
     r.add_argument("--model-roles", metavar="JSON", help="per-role settings (codeye agent --model-roles), a "
-                   "JSON object of review roles to {effort, output_tokens, timeout_seconds}; recorded in agent_budget")
+                   "JSON object of review roles to {effort, output_tokens, timeout_seconds, explore}; recorded in "
+                   "agent_budget")
+    add_exploration(r)
+    r.add_argument("--arm-of", action="append", type=Path, metavar="BATCH",
+                   help="a review batch this one is compared with as another arm (repeatable): refused before "
+                        "start unless the two differ only in the registered switches (effort, exploration)")
+    r.add_argument("--comparison", metavar="NAME",
+                   help="declare (first arm) or join a comparison: every later arm is checked against the arms "
+                        "already in it before it starts, and score compares only checked arms of one comparison")
     r.add_argument("--model-timeout", type=int, metavar="SECONDS", help="one model call's time limit, 1..1800 "
                    "(codeye agent --model-timeout, passed as SECONDS s); omitted: product default (600 s), "
                    "nothing passed. Keep it at least as long as the relay's --upstream-deadline. Review only")
@@ -1558,6 +2117,9 @@ def main(argv=None):
     s.add_argument("--judgments", action="append", type=Path, default=[])
     s.add_argument("--output", type=Path)
     s.add_argument("--line-slack", type=int, default=2)
+    s.add_argument("--arms", action="store_true", help="the batches are arms of one comparison: refused unless "
+                   "every one records an arm and they differ only in the registered switches. Review batches of a "
+                   "declared comparison (`run --comparison`) are always checked so, and must be its checked arms")
     a = sub.add_parser("allow-text", help="tool messages and instruction envelopes that may reach the model")
     a.add_argument("--tools-batch", type=Path, action="append", default=[])
     a.add_argument("--request-dump", type=Path, action="append", default=[],
@@ -1609,17 +2171,30 @@ def main(argv=None):
             if args.effort and args.effort != ledger_effort(report):
                 raise SystemExit(f"--effort {args.effort} differs from the --ledger's effort {ledger_effort(report)}")
             effort = ledger_effort(report)
+        model = args.model or (report or {}).get("model")
+        on_front = args.messages_front or bool(exploring_roles(budget)) or (report or {}).get("relay_front") == "messages"
+        front = front_rates(budget, model, messages_front=on_front)
+        if on_front:
+            if args.effort:
+                raise SystemExit("--effort does not apply on the Messages front: a call that names none runs at the "
+                                 "provider's default")
+            prices, effort = front_prices(front), run_effort("messages", model, effort)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort)
+                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front)
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
                "usd": {"expected": est["expected"]["ledger_microusd"] / 1e6, "upper": est["upper"]["ledger_microusd"] / 1e6}}
+        if "admission" in est:
+            out["usd"]["admission"] = est["admission"]["ledger_microusd"] / 1e6
+            out["summary"] = (f"예상(추정) ${out['usd']['expected']:.2f} · 최악 가정(보증 아님) ${out['usd']['upper']:.2f} · "
+                              f"입장 기준(예상 x {ADMISSION_FACTOR}) ${out['usd']['admission']:.2f}. "
+                              "보증은 relay의 hard cap뿐이다.")
         if report is not None:
             out["ledger"] = {k: report.get(k) for k in ("upstream", "model", "effort", "remaining_microusd", "requests",
                                                          "max_requests", "halted")}
             # plan sees no relay file: its reservation uses the relay's default limits.
             out["refusal"] = budget_gate(est, report, parse_usd(args.reserve_usd), args.request_reserve,
-                                         largest=largest_reservation(budget, {}, prices))
+                                         largest=largest_reservation(budget, {}, prices, front))
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 1 if out.get("refusal") else 0
     if args.command == "run":
@@ -1635,6 +2210,17 @@ def main(argv=None):
         return 0
     import quality_score
     if args.command == "score":
+        if args.arms:
+            first, *rest = args.batches
+            doc = json.loads((Path(first) / "manifest.json").read_text())
+            if not isinstance(doc.get("arm"), dict):
+                raise SystemExit(f"--arms: {first} records no arm (a review batch of this runner)")
+            refusal = arm_refusal(doc["arm"], rest)
+            if refusal:
+                raise SystemExit("--arms: " + "; ".join(refusal))
+        refusal = comparison_refusal(args.batches, args.arms)
+        if refusal:
+            raise SystemExit("score refused: " + "; ".join(refusal))
         result = quality_score.score(args.batches, args.judgments, corpus_of(args), line_slack=args.line_slack)
         text = json.dumps(result, ensure_ascii=False, indent=1, sort_keys=True)
         if args.output:

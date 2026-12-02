@@ -471,7 +471,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 - 예산의 0은 기본값이다. 그래서 유예를 0으로 둘 수 없다(예산이 끝나면 적어도 한 번은 답을 받아 준다). `tool_calls + grace + 1`은 96(호출 기록 하나가 담는 도구 호출 수) 이하여야 한다. 넘으면 시작할 때 설정 오류다(`explore_budget.tool_calls`). 그래서 기록되지 않는 도구 호출은 없다.
 - 에이전트를 직접 시작하면 `--model-explore`와 `--model-explore-budget JSON`으로 준다. 서비스는 설정 파일(`config.json`)의 값을 에이전트 인자로 넘기고, 워커는 시작 인사(hello)로 받는다. `codeye model probe`와 `codeye up`은 `model settings: … exploration investigate, verify`로, `GET /admin/opencode`는 `explore`·`explore_budget`으로 보인다(읽기 전용).
-- **확인한 provider 종류.** 직접 읽기 호출은 도구 호출을 OpenCode가 실제로 옮기는 것을 확인한 종류에서만 한다. 키 파일의 `openai`(`@ai-sdk/openai`, Responses의 `function_call`)와 `anthropic`(`@ai-sdk/anthropic`, Messages의 `tool_use`)이다. 2026-12-01 OpenCode 1.19.6과 가짜 upstream으로 확인했다(`TestLiveExploration`, 유료 호출 없음). OpenAI 호환 종류, OpenCode 설정 파일의 provider, 키 없는 모델, 평가 relay(`codeye-gateway`)에서 직접 읽기를 켜면 모델 설정 오류(`model_settings_invalid`)이고 직접 읽기 없이 대신 보내지 않는다. relay는 요청마다 최악을 예약하므로 도구 반복의 요청 수를 미리 정할 수 없다(A76 2).
+- **확인한 provider 종류.** 직접 읽기 호출은 도구 호출을 OpenCode가 실제로 옮기는 것을 확인한 종류에서만 한다. 키 파일의 `openai`(`@ai-sdk/openai`, Responses의 `function_call`)와 `anthropic`(`@ai-sdk/anthropic`, Messages의 `tool_use`)이다. 2026-12-01 OpenCode 1.19.6과 가짜 upstream으로 확인했다(`TestLiveExploration`, 유료 호출 없음). OpenAI 호환 종류, OpenCode 설정 파일의 provider, 키 없는 모델에서 직접 읽기를 켜면 모델 설정 오류(`model_settings_invalid`)이고 직접 읽기 없이 대신 보내지 않는다.
+- **평가 relay(`codeye-gateway`).** ready 파일에 `tool_round_trips: "messages"`를 밝힌 Claude relay(`--messages-front`로 시작)에서만 직접 읽는다([A86](DECISIONS.md)). 그런 relay에서는 직접 읽든 아니든 모든 검토 호출이 OpenCode의 `@ai-sdk/anthropic` 패키지로 relay의 Messages 앞단(`base_url`의 `/messages`)에 가고, relay가 요청 바이트를 그대로 Anthropic에 전하며 회차마다 예약·정산한다([Messages 앞단](EVALUATION.md#messages-앞단)). 요청은 직접 Anthropic 호출과 같다. effort는 역할이 정했을 때만 보내고, 정하지 않으면 보내지 않아 공급자 기본값(Sonnet 5.5 `high`, Opus 5.5 `medium`)이 적용되며 기록의 effort는 비어 있다. 직접 읽는 호출의 관리 설정 모델은 `tool_call: true`이고, 선언하는 컨텍스트는 relay 요청 한도에 원문 예산과 도구 정의·도구 호출·thinking 블록의 몫 256 KiB를 더한 값이다. 앞단을 밝히지 않은 relay에서는 모든 호출이 이전처럼 chat completions 경로이고 요청이 같다. gpt-* relay와 앞단을 밝히지 않은 relay에서 직접 읽기를 켜면 이유를 밝힌 설정 오류다. 2026-12-02 OpenCode 1.19.6, relay, 가짜 upstream으로 확인했다(`TestLiveExplorationThroughTheRelay`, 유료 호출 없음).
 
 ### 도구
 
@@ -520,7 +521,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 ### 호출 상한과 비용
 
 - 직접 읽기 호출은 호출 상한에서 한 번이다. 도구 단계가 몇 번이든 호출 수 계산과 승인 순서는 그대로다.
-- 단계마다 공급자 요청이 하나 들고 앞 단계의 원문이 다시 입력이 되므로, 직접 읽기 호출의 실제 입력 토큰은 첫 요청 크기보다 크다. 출력 상한은 단계마다 적용된다. 바이트 예산(기본 96 KiB)이 한 호출이 받는 원문을 묶지만 공급자 비용의 상한을 미리 정하지는 않는다.
+- 단계마다 공급자 요청이 하나 들고 앞 단계의 원문이 다시 입력이 되므로, 직접 읽기 호출의 실제 입력 토큰은 첫 요청 크기보다 크다. 출력 상한은 단계마다 적용된다. 바이트 예산(기본 96 KiB)이 한 호출이 받는 원문을 묶지만 공급자 비용의 상한을 미리 정하지는 않는다. 단계 수는 기록되는 도구 호출 수(`tool_calls + grace + 1`, 96 이하)로 묶인다.
+- 평가 relay를 거치면 단계(회차)마다 장부가 예약·정산하고 장부 상한이 그대로 걸린다. 대화 중간에 예산이 모자라면 그 회차가 거절되어 호출은 실패한 호출(`model_unavailable`)로 끝나고, 호출 기록에는 그때까지의 단계와 도구 호출이 남는다. relay의 기한(`--upstream-deadline`)은 단계 하나의 제한시간이고 호출 전체는 호출 제한시간이 묶는다. 호출 기록의 `usage`는 직접 호출처럼 입력·출력만 싣고 캐시 쓰기·읽기 토큰은 장부에 있다.
 
 ## 도구 진단 분류
 

@@ -22,6 +22,7 @@ import quality_eval  # noqa: E402
 import quality_score  # noqa: E402
 
 CORPUS = quality_eval.Corpus()
+RELAY_SCRIPT = __import__("model_budget_relay").script_sha256()
 TESTDATA = SCRIPTS / "testdata/quality_eval"
 PACK_ID = "review"
 
@@ -842,7 +843,7 @@ class RelaySettingsTests(unittest.TestCase):
     recorded as reviews that never ran, a cap that was never sent or a deadline that cuts calls."""
 
     RELAY = {"model": "gpt-6.2-sol", "max_output_tokens": 16384, "max_input_bytes": (256 << 10) + 16384,
-             "upstream_deadline_s": 600.0}
+             "upstream_deadline_s": 600.0, "script_sha256": RELAY_SCRIPT}
 
     def check(self, budget, relay=None, timeout_s=None):
         return quality_eval.check_relay_settings(budget, relay or self.RELAY, timeout_s)
@@ -929,6 +930,384 @@ class RelaySettingsTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as raised:
                     quality_eval.history_profile([capture], budget=None)
                 self.assertIn("agent_budget", str(raised.exception))
+
+
+class ExplorationRunnerTests(unittest.TestCase):
+    """Exploring calls through the relay's Messages front: settings passed as the agent takes them,
+    a relay that cannot carry them refused, each call priced as a whole conversation, turns counted
+    as requests, and arms that differ outside the registered switches refused."""
+
+    SONNET = {"model": "claude-sonnet-5-5", "max_output_tokens": 16384, "max_input_bytes": (256 << 10) + 16384,
+              "upstream_deadline_s": 600.0, "script_sha256": RELAY_SCRIPT}
+    PLAN = [({"id": "SYNTHETIC-1"}, "before", 1)]
+
+    @staticmethod
+    def args(**kw):
+        return argparse.Namespace(review_request_bytes=None, review_output_tokens=None, model_effort=None,
+                                  model_roles=kw.get("roles"), model_explore=kw.get("explore", False),
+                                  model_explore_budget=kw.get("budget"))
+
+    def test_the_budget_mirrors_the_product_constants(self):
+        import re
+        go = (SCRIPTS.parent / "internal/worker/explore/explore.go").read_text(encoding="utf-8")
+        record = (SCRIPTS.parent / "internal/worker/review/record/exploration.go").read_text(encoding="utf-8")
+
+        def const(name):
+            if name.isdigit():
+                return int(name)
+            text = record if name.startswith("record.") else go
+            m = re.search(rf"^\s*{name.removeprefix('record.')}\s*=\s*(\d+|record\.\w+)(?: << (\d+))?\s*$", text, re.M)
+            self.assertIsNotNone(m, name)
+            if m.group(1).startswith("record."):
+                return const(m.group(1))
+            return int(m.group(1)) << int(m.group(2) or 0)
+        for field, (default, low, high) in quality_eval.EXPLORE_BUDGET.items():
+            name = "".join(p.title() for p in field.split("_"))
+            self.assertEqual((default, high), (const("Default" + name), const("Max" + name)), field)
+            lo = re.search(rf'\{{"{field}", b\.\w+, (\w+), (\w+)\}}', go).group(1)
+            # Validate's lower bound; grace's 0 is its default, so its smallest value is 1.
+            self.assertEqual(low, max(1, const(lo)), field)
+        self.assertEqual(quality_eval.EXPLORE_MAX_TOOL_CALLS, const("record.MaxToolCalls"))
+        client = (SCRIPTS.parent / "internal/worker/opencode/client.go").read_text(encoding="utf-8")
+        self.assertIn(f"const frontOverheadTokens = {quality_eval.FRONT_OVERHEAD_BYTES >> 10} << 10", client)
+
+    def test_settings_are_recorded_and_passed_as_the_agent_takes_them(self):
+        self.assertIsNone(quality_eval.agent_budget(self.args()))
+        budget = quality_eval.agent_budget(self.args(explore=True, budget='{"tool_calls": 8, "bytes": 0}'))
+        self.assertEqual(budget, {"model_explore": True, "model_explore_budget": {"tool_calls": 8, "bytes": 0}})
+        self.assertEqual(quality_eval.exploring_roles(budget), ("investigate", "verify"))
+        self.assertEqual(quality_eval.resolved_explore_budget(budget["model_explore_budget"])["bytes"], 96 << 10)
+        args = argparse.Namespace(opencode="/oc", model="codeye-gateway/claude-sonnet-5-5", relay_file="/r",
+                                  review_max_calls=99)
+        argv = quality_eval.review_agent_args(args, "root", budget, None)
+        self.assertIn("--model-explore", argv)
+        self.assertNotIn("True", argv)  # a boolean flag takes no value
+        self.assertEqual(argv[argv.index("--model-explore-budget") + 1], '{"bytes":0,"tool_calls":8}')
+        roles = quality_eval.agent_budget(self.args(roles='{"investigate": {"explore": true, "effort": "high"}}'))
+        self.assertEqual(quality_eval.exploring_roles(roles), ("investigate",))
+        off = quality_eval.agent_budget(self.args(explore=True, roles='{"verify": {"explore": false}}'))
+        self.assertEqual(quality_eval.exploring_roles(off), ("investigate",))
+        for bad in ({"roles": '{"documents": {"explore": true}}'}, {"roles": '{"verify": {"explore": 1}}'},
+                    {"explore": True, "budget": '{"tool_calls": 90, "grace": 10}'},
+                    {"explore": True, "budget": '{"turns": 3}'}, {"explore": True, "budget": '{"bytes": 10}'},
+                    {"budget": '{"tool_calls": 8}'}):
+            with self.assertRaises(SystemExit, msg=bad):
+                quality_eval.agent_budget(self.args(**bad))
+
+    def test_a_relay_that_cannot_carry_exploring_calls_is_refused(self):
+        budget = {"model_explore": True}
+        need = quality_eval.front_input_bytes(budget)
+        self.assertEqual(need, (256 << 10) + 16384 + (96 << 10) + (256 << 10))
+        import model_budget_relay as gateway
+        ready = {**self.SONNET, "tool_round_trips": "messages", "max_input_bytes": need,
+                 "token_rates_sha256": gateway.token_rates_digest("claude-sonnet-5-5")}
+        quality_eval.check_relay_settings(budget, ready, None)
+        quality_eval.check_relay_settings(None, self.SONNET, None)  # not exploring: unchanged
+        quality_eval.check_relay_settings(None, ready, None)  # a front relay serves calls that do not explore
+        cases = [({**ready, "tool_round_trips": None}, "Messages front"),
+                 ({**ready, "max_input_bytes": need - 1}, f"--max-input-bytes {need}"),
+                 ({**ready, "model": "gpt-6.2-sol"}, "Claude relay"),
+                 ({**ready, "script_sha256": "0" * 64}, "another scripts/model_budget_relay.py"),
+                 ({**ready, "token_rates_sha256": None}, "token rates")]
+        for relay, words in cases:
+            with self.assertRaises(SystemExit, msg=relay) as raised:
+                quality_eval.check_relay_settings(budget, relay, None)
+            self.assertIn(words, str(raised.exception))
+        with self.assertRaises(SystemExit):  # a plan priced at no model
+            quality_eval.front_rates(budget, None)
+        with self.assertRaises(SystemExit):  # beyond the relay's largest input
+            quality_eval.front_rates({**budget, "review_request_bytes": 1 << 20}, "claude-sonnet-5-5")
+
+    def test_an_exploring_call_is_priced_as_a_whole_conversation(self):
+        import model_budget_relay as gateway
+        rates = gateway.TOKEN_RATES_NANOUSD["claude-sonnet-5-5"]
+        prices = gateway.WORST_RATES["claude-sonnet-5-5"]
+        plain = quality_eval.estimate(self.PLAN, prices=prices)
+        # A run that does not explore is estimated exactly as before, whatever rates it is given.
+        self.assertEqual(quality_eval.estimate(self.PLAN, prices=prices, front=rates), plain)
+        self.assertNotIn("requests", plain["upper"])
+        budget = {"model_explore": True}
+        with self.assertRaises(SystemExit):
+            quality_eval.estimate(self.PLAN, prices=prices, budget=budget)
+        est = quality_eval.estimate(self.PLAN, prices=prices, budget=budget, front=rates)
+        call = est["exploration"]["per_call"]["investigate"]
+        # Default budget: 24 tool calls, grace 2, so 28 turns at most; constants' first request.
+        n, f, s, o, t = 28, 3872, (96 << 10) / 3.0, 600, quality_eval.FRONT_TURN_TOKENS
+        upper_in = n * f + (n - 1) * s + (o + t) * n * (n - 1) / 2
+        self.assertEqual(call["turns_upper"], n)
+        self.assertEqual(call["upper_microusd"], int(1.5 * (upper_in * 2500 + n * o * 10000) / 1000))
+        e, d = 13, s / 24 + o + t
+        expected = (f * 2500 + (e - 1) * (f * 100 + d * 2500) + d * 100 * (e - 1) * (e - 2) / 2 + e * o * 10000) / 1000
+        self.assertEqual(call["expected_microusd"], int(expected))
+        self.assertLess(call["expected_microusd"], call["upper_microusd"])
+        # Every original role once, a triage and its verify, two contract and two lead requests;
+        # investigate and verify calls make up to 28 requests each.
+        self.assertEqual(est["upper"]["calls"], plain["upper"]["calls"])
+        self.assertEqual(est["upper"]["requests"], int((3 * 1.1 + 2 * 1.1 * n) + 1.1 * (1 + n) + 4 + 0.999))
+        self.assertGreater(est["upper"]["ledger_microusd"], plain["upper"]["ledger_microusd"] + 2 * call["upper_microusd"])
+        self.assertIn("no cache hit", est["exploration"]["note"])
+        # The upper never assumes a cache hit: it is margin times what the relay would settle for
+        # the N turns if every input token of each were a 5-minute cache write.
+        settled = sum(gateway.front_cost({"input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": o,
+                                          "cache_creation_input_tokens": round(f + (s + (k - 1) * (o + t) if k > 1 else 0))},
+                                         rates)[0] for k in range(1, n + 1))
+        self.assertAlmostEqual(call["upper_microusd"], 1.5 * settled, delta=1.5 * n * 3)
+        self.assertEqual(est["exploration"]["max_input_bytes"], quality_eval.front_input_bytes(budget))
+
+    def test_the_gate_counts_turns_as_requests_both_ways(self):
+        import model_budget_relay as gateway
+        rates = gateway.TOKEN_RATES_NANOUSD["claude-sonnet-5-5"]
+        budget = {"model_explore": True}
+        est = quality_eval.estimate(self.PLAN, prices=(2, 10), budget=budget, front=rates)
+        relay = {**self.SONNET, "max_input_bytes": quality_eval.front_input_bytes(budget)}
+        largest = quality_eval.largest_reservation(budget, relay, (2, 10), rates)
+        # The last turn also reserves for every earlier turn's output sent back (27 turns of 16384).
+        self.assertEqual(largest, gateway.front_reservation(relay["max_input_bytes"], gateway.MAX_FRONT_MESSAGES, True,
+                                                            16384, rates, replayed_tokens=27 * 16384)[1])
+        self.assertGreater(largest, quality_eval.largest_reservation(None, relay, (2, 10)))
+        # An exploring run is admitted on expected x 3 and its largest single turn, not on the upper.
+        admission = est["admission"]
+        self.assertEqual(admission["ledger_microusd"], int(3 * est["expected"]["ledger_microusd"]))
+        self.assertLess(admission["ledger_microusd"], est["upper"]["ledger_microusd"])
+        room = max(admission["ledger_microusd"], largest)
+        self.assertLess(room, est["upper"]["ledger_microusd"])
+        report = {"remaining_microusd": room, "max_requests": admission["requests"], "requests": 0, "halted": False}
+        self.assertEqual(quality_eval.budget_gate(est, report, 0, 0, largest=largest), [])
+        poorer = quality_eval.budget_gate(est, {**report, "remaining_microusd": room - 1}, 0, 0, largest=largest)
+        self.assertEqual(len(poorer), 1)
+        tiny = quality_eval.budget_gate(est, {**report, "remaining_microusd": largest - 1}, 0, 0, largest=largest)
+        self.assertEqual(len(tiny), 1)
+        fewer = quality_eval.budget_gate(est, {**report, "max_requests": admission["requests"] - 1}, 0, 0,
+                                         largest=largest)
+        self.assertEqual(len(fewer), 1)
+        self.assertIn(f"{admission['requests']} requests", fewer[0])
+        self.assertIn(f"--max-requests {admission['requests']}", fewer[0])
+        # Requests are the planned calls at their expected turns; the calls alone would have fit.
+        self.assertLess(est["upper"]["calls"], admission["requests"] - 1)
+        self.assertLess(admission["requests"], est["upper"]["requests"])
+        # A run that does not explore keeps the upper as its gate.
+        plain = quality_eval.estimate(self.PLAN, prices=(2, 10))
+        self.assertNotIn("admission", plain)
+        self.assertEqual(len(quality_eval.budget_gate(plain, {**report, "remaining_microusd": plain["upper"]["ledger_microusd"] - 1,
+                                                               "max_requests": 1000}, 0, 0)), 1)
+
+    def test_front_turns_are_one_call_and_reported_per_arm(self):
+        # A call that does not explore goes through the same front (no tools, no effort named).
+        records = [{"type": "reserve", "id": "a", "role_hint": "documents", "input_bytes": 9000, "api": "messages",
+                    "conversation": "ses_doc", "turn": 1, "tools": 0, "effort": None, "effort_source": "absent"},
+                   {"type": "settle", "id": "a", "status": "ok", "charged_microusd": 50,
+                    "usage": {"prompt_tokens": 900, "completion_tokens": 40, "cached_tokens": 0}}]
+        for turn in (1, 2, 3):
+            records += [{"type": "reserve", "id": f"t{turn}", "role_hint": "investigate", "input_bytes": 20000 * turn,
+                         "api": "messages", "conversation": "ses_one", "turn": turn, "effort": "high", "tools": 3},
+                        {"type": "settle", "id": f"t{turn}", "status": "ok", "charged_microusd": 100,
+                         "usage": {"prompt_tokens": 1000, "completion_tokens": 50, "cached_tokens": 600,
+                                   "cache_creation_tokens": 300, "input_tokens": 100}}]
+        records.append({"type": "rejected", "code": "conversation_turn_limit", "conversation": "ses_one", "turn": 97})
+        delta = quality_eval.ledger_delta(records)
+        self.assertFalse(quality_eval.exploring_turn(delta["requests"][0]))
+        self.assertEqual(delta["requests"][0]["effort"], "absent")
+        self.assertEqual([(q["conversation"], q["turn"]) for q in delta["requests"][1:]],
+                         [("ses_one", 1), ("ses_one", 2), ("ses_one", 3)])
+        self.assertTrue(all(quality_eval.exploring_turn(q) for q in delta["requests"][1:]))
+        self.assertEqual(quality_eval.review_invalid(None, delta, "performed"), "relay_rejected")
+        row = {"case": "HOLD-GO-06", "variant": "before", "ledger": delta, "calls": 2,
+               "exploring_calls": [{"role": "investigate", "turns": 3, "tool_calls": 4}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = make_batch(tmp, "capture", [row], {}, dry_run=True)
+            with mock.patch.object(quality_eval, "pack_tree", return_value={"id": PACK_ID}):
+                hist = quality_eval.history_profile([batch])
+        self.assertEqual(hist["per_key"][("HOLD-GO-06", "before")], {"documents": 1, "investigate": 1})
+        self.assertEqual(hist["input_bytes_max"]["investigate"], 20000)  # the first turn's request
+        self.assertEqual(hist["exploring"]["investigate"],
+                         {"calls": 1, "turns_mean": 3.0, "turns_max": 3, "tool_calls_mean": 4.0,
+                          "charged_mean": None})  # a capture's charge is the fake upstream's
+        est = quality_eval.estimate([({"id": "HOLD-GO-06"}, "before", 1)], history=hist, prices=(2, 10),
+                                    budget={"model_explore": True},
+                                    front=__import__("model_budget_relay").TOKEN_RATES_NANOUSD["claude-sonnet-5-5"])
+        self.assertEqual(est["exploration"]["per_call"]["investigate"]["turns_expected"], 3.0)
+        self.assertEqual(est["expected"]["requests"], 4.0)
+        spend = quality_score.arm_spend([row], "low")
+        self.assertEqual(spend["tokens"], {"input": 900 + 300, "cache_write": 900, "cache_read": 1800, "output": 190})
+        self.assertEqual((spend["calls"], spend["requests"], spend["front_calls"], spend["front_turns"]), (2, 4, 2, 4))
+        self.assertEqual(spend["requests_by_api"], {"messages": 4})
+        self.assertEqual((spend["exploring_calls"], spend["exploring_turns"], spend["tool_calls"]), (1, 3, 4))
+        self.assertEqual(spend["requests_by_effort"], {"absent": 1, "high": 3})
+        self.assertEqual((spend["wasted_microusd"], spend["model_refusals"], spend["excluded"]), (0, 0, {}))
+        self.assertEqual(spend["charged_microusd"], 350)
+
+    def test_exploring_calls_are_summarized_from_the_records(self):
+        rep = report([])
+        rep.update({"tasks": [], "coverage": {"ai_review": {"status": "performed"}, "review_calls": []}})
+        calls = [{"role": "investigate", "request_sha256": "a", "attempt": 1, "turns": 4,
+                  "tool_calls": [{}, {}, {}]},
+                 {"role": "documents", "request_sha256": "b", "attempt": 1}]
+        out = quality_eval.summarize_report(rep, [{"calls": calls}, {"calls": calls[:1]}])
+        self.assertEqual(out["exploring_calls"], [{"role": "investigate", "turns": 4, "tool_calls": 3}])
+        self.assertNotIn("exploring_calls", quality_eval.summarize_report(rep, [{"calls": calls[1:]}]))
+
+    def test_arms_that_differ_in_an_unregistered_setting_are_refused(self):
+        base = {"review_request_bytes": 100000, "model_roles": {"verify": {"output_tokens": 4000}}}
+        effort = {**base, "model_effort": "high", "model_roles": {"verify": {"output_tokens": 4000, "effort": "max"}}}
+        explore = {**effort, "model_explore": True, "model_explore_budget": {"tool_calls": 8}}
+        fixed = [quality_eval.arm_split(b)[0] for b in (base, effort, explore)]
+        self.assertEqual(fixed[0], fixed[1])
+        self.assertEqual(fixed[1], fixed[2])
+        self.assertEqual(quality_eval.arm_split(explore)[1],
+                         {"model_effort": "high", "model_roles": {"verify": {"effort": "max"}},
+                          "model_explore": True, "model_explore_budget": {"tool_calls": 8}})
+
+        def arm(budget, **over):
+            return {"fixed": {"model": "codeye-gateway/claude-sonnet-5-5", "pack_digest": "p", "review_max_calls": 99,
+                              "agent_budget": quality_eval.arm_split(budget)[0], **over},
+                    "switches": quality_eval.arm_split(budget)[1]}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, value in (("a", arm(base)), ("none", None)):
+                (Path(tmp) / name).mkdir()
+                (Path(tmp) / name / "manifest.json").write_text(json.dumps({"arm": value}))
+            first = Path(tmp) / "a"
+            self.assertEqual(quality_eval.arm_refusal(arm(explore), [first]), [])
+            for other, word in ((arm({**explore, "review_request_bytes": 90000}), "agent_budget"),
+                                (arm({**explore, "model_roles": {"verify": {"output_tokens": 8000, "explore": True}}}),
+                                 "agent_budget"),
+                                (arm(explore, model="codeye-gateway/claude-opus-5-5"), "model"),
+                                (arm(explore, pack_digest="q"), "pack_digest"),
+                                (arm(explore, review_max_calls=60), "review_max_calls")):
+                refusal = quality_eval.arm_refusal(other, [first])
+                self.assertEqual(len(refusal), 1, other)
+                self.assertIn(word, refusal[0])
+            self.assertIn("records no arm", quality_eval.arm_refusal(arm(base), [Path(tmp) / "none"])[0])
+
+
+class FrontRunTests(unittest.TestCase):
+    """One relay front for every arm, admission of exploring variants, requests per ledger,
+    declared comparisons and the model's refusals."""
+
+    SONNET = "claude-sonnet-5-5"
+
+    def rates(self):
+        import model_budget_relay as gateway
+        return gateway.TOKEN_RATES_NANOUSD[self.SONNET]
+
+    def test_calls_that_name_no_effort_run_at_the_providers_default_on_the_front(self):
+        self.assertEqual(quality_eval.run_effort("messages", "codeye-gateway/claude-sonnet-5-5", "low"), "high")
+        self.assertEqual(quality_eval.run_effort("messages", "claude-opus-5-5", "low"), "medium")
+        self.assertEqual(quality_eval.run_effort("chat_completions", "claude-sonnet-5-5", "low"), "low")
+        self.assertEqual(quality_eval.front_prices(self.rates()), (2.5, 10.0))
+        self.assertEqual(quality_eval.relay_front({"tool_round_trips": "messages"}), "messages")
+        self.assertEqual(quality_eval.relay_front({}), "chat_completions")
+        report = {"pricing": {"input_worst_microusd_per_token": 2, "output_microusd_per_token": 10}, "effort": "low",
+                  "relay_front": "messages"}
+        relay = {"model": self.SONNET, "tool_round_trips": "messages"}
+        prices, effort, rates = quality_eval.run_pricing(None, relay, report)
+        self.assertEqual((prices, effort, rates), ((2.5, 10.0), "high", self.rates()))
+        self.assertEqual(quality_eval.run_pricing(None, {"model": self.SONNET}, {**report, "relay_front": "chat_completions"}),
+                         ((2, 10), "low", None))
+        with self.assertRaisesRegex(SystemExit, "ledger was not started"):
+            quality_eval.run_pricing(None, relay, {**report, "relay_front": "chat_completions"})
+
+    def test_an_exploring_variants_expected_cost_comes_from_real_rows_when_recorded(self):
+        rows = [{"case": "HOLD-GO-06", "variant": "before", "calls": 1, "ledger": {"requests": [
+            {"role": "investigate", "conversation": "s1", "turn": t, "tools": 3, "charged_microusd": 40_000,
+             "input_bytes": 9000} for t in (1, 2, 3)]}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = make_batch(tmp, "real", rows, {})
+            with mock.patch.object(quality_eval, "pack_tree", return_value={"id": PACK_ID}):
+                hist = quality_eval.history_profile([batch])
+        self.assertEqual(hist["exploring"]["investigate"]["charged_mean"], 120_000)
+        est = quality_eval.estimate([({"id": "HOLD-GO-06"}, "before", 1)], history=hist, prices=(2.5, 10),
+                                    budget={"model_roles": {"investigate": {"explore": True}}}, front=self.rates())
+        call = est["exploration"]["per_call"]["investigate"]
+        self.assertEqual((call["expected_microusd"], call["expected_basis"]),
+                         (120_000, "history: measured charge per conversation"))
+        self.assertEqual(est["admission"]["ledger_microusd"], 3 * est["expected"]["ledger_microusd"])
+
+    def test_the_worked_example_of_one_exploring_call(self):
+        # One investigate call at the default exploration budget on Sonnet 5.5, effort absent
+        # (the provider's default, high) and xhigh: the figures the documentation quotes.
+        out = {}
+        for effort in ("high", "xhigh"):
+            budget = {"model_roles": {"investigate": {"explore": True, "effort": effort}}}
+            est = quality_eval.explore_estimate(budget, rates=self.rates(), history=None, margin=1.5,
+                                                out_assumed=lambda r: quality_eval.EFFORT_OUTPUT_TOKENS[effort],
+                                                first_tokens=lambda r: quality_eval.CONSTANTS["input_tokens_per_call"])
+            out[effort] = est["investigate"]
+        self.assertEqual(out["high"]["turns_upper"], 28)
+        self.assertEqual(out["high"]["turns_expected"], 13)
+        self.assertEqual({e: (c["expected_microusd"], c["upper_microusd"]) for e, c in out.items()},
+                         {"high": (749_436, 11_800_080), "xhigh": (1_415_836, 19_150_080)})
+
+    def test_a_refusal_excludes_the_variant_and_is_counted_per_arm(self):
+        delta = {"requests": [{"status": "ok", "charged_microusd": 10}, {"status": "refusal", "charged_microusd": 90}],
+                 "blocked": [], "refused": [], "rejected": [], "charged_microusd": 100}
+        self.assertEqual(quality_eval.review_invalid(None, delta, "performed"), "model_refusal")
+        cut = {"requests": [{"status": "ok", "charged_microusd": 70}], "blocked": [], "refused": ["budget_exhausted"],
+               "rejected": [], "charged_microusd": 70}
+        self.assertEqual(quality_eval.review_invalid(None, cut, "performed"), "budget_refused")
+        rows = [{"ledger": delta, "invalid": "model_refusal"}, {"ledger": cut, "invalid": "budget_refused"}]
+        spend = quality_score.arm_spend(rows, "high")
+        self.assertEqual((spend["model_refusals"], spend["wasted_microusd"], spend["charged_microusd"]), (1, 70, 170))
+        self.assertEqual(spend["excluded"], {"budget_refused": 1, "model_refusal": 1})
+
+    def test_a_declared_comparison_checks_every_later_arm_and_score_needs_checked_arms(self):
+        def arm(**over):
+            return {"fixed": {"model": "codeye-gateway/claude-sonnet-5-5", "relay_front": "messages",
+                              "relay_script_sha256": "s", "token_rates_sha256": "r", "upstream": "anthropic", **over},
+                    "switches": {}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(quality_eval.comparison_arms(root, None, "a"), (None, []))
+            with self.assertRaises(SystemExit):
+                quality_eval.comparison_arms(root, "Bad Name", "a")
+            self.assertEqual(quality_eval.comparison_arms(root, "effort-explore", "a"), ("effort-explore", []))
+            quality_eval.register_comparison(root, "effort-explore", "a")
+            name, against = quality_eval.comparison_arms(root, "effort-explore", "b")
+            self.assertEqual(against, [root / "a"])
+            with self.assertRaises(SystemExit):
+                quality_eval.comparison_arms(root, "effort-explore", "a")
+
+            def batch(name, arm_doc, comparison, apis=("messages",)):
+                (root / name).mkdir()
+                (root / name / "manifest.json").write_text(json.dumps({
+                    "condition": "review", "arm": arm_doc, "comparison": comparison,
+                    "spend": {"requests_by_api": {a: 1 for a in apis}}}))
+                return root / name
+            a = batch("a", arm(), {"name": "effort-explore", "checked": True})
+            # Every fixed setting of one transport takes part in the arm check.
+            for key, value in (("relay_front", "chat_completions"), ("relay_script_sha256", "t"),
+                               ("token_rates_sha256", "q"), ("upstream", "test-loopback")):
+                self.assertIn(key, quality_eval.arm_refusal(arm(**{key: value}), [a])[0])
+            b = batch("b", arm(), {"name": "effort-explore", "checked": True})
+            self.assertEqual(quality_eval.comparison_refusal([a, b]), [])
+            self.assertEqual(quality_eval.comparison_refusal([a]), [])
+            loose = batch("loose", arm(), None)
+            self.assertIn("not a checked arm", quality_eval.comparison_refusal([a, loose])[0])
+            # Batches that name no comparison (a pack or build comparison, earlier batches) are
+            # scored as before unless --arms asks for the arm check.
+            older = batch("older", arm(pack_digest="other"), None)
+            self.assertEqual(quality_eval.comparison_refusal([loose, older]), [])
+            self.assertIn("not a checked arm", quality_eval.comparison_refusal([loose, older], arms=True)[0])
+            other = batch("other", arm(), {"name": "other", "checked": True})
+            self.assertIn("different comparisons", quality_eval.comparison_refusal([a, other])[-1])
+            mixed = batch("mixed", arm(), {"name": "effort-explore", "checked": True},
+                          apis=("messages", "chat_completions"))
+            self.assertIn("more than one relay front", quality_eval.comparison_refusal([a, mixed])[0])
+            changed = batch("changed", arm(relay_front="chat_completions"), {"name": "effort-explore", "checked": True})
+            self.assertIn("relay_front", quality_eval.comparison_refusal([a, changed])[0])
+
+    def test_plan_prints_the_expected_and_worst_case_figures(self):
+        argv = ["plan", "--cases", next(iter(CORPUS.by_id)), "--model", "codeye-gateway/claude-sonnet-5-5",
+                "--model-explore"]
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            quality_eval.main(argv)
+        doc = json.loads(out.getvalue())
+        self.assertIn("예상(추정)", doc["summary"])
+        self.assertIn("최악 가정(보증 아님)", doc["summary"])
+        self.assertIn("hard cap", doc["summary"])
+        self.assertEqual(doc["estimate"]["effort"], "high")  # the provider's default on the front
+        self.assertEqual(doc["usd"]["admission"], doc["estimate"]["admission"]["ledger_microusd"] / 1e6)
+        with mock.patch("sys.stdout", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            quality_eval.main(argv + ["--effort", "low"])
 
 
 class CaptureListTests(unittest.TestCase):

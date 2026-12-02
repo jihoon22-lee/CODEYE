@@ -9,13 +9,23 @@ relay reaches it only through `model_budget_relay.py --test-upstream
 http://127.0.0.1:PORT`.
 
 `POST /v1/responses` answers in the Responses shape and `POST /v1/messages` in
-the Messages shape (an empty `thinking` block, then the `text` block, stop
-reason `end_turn`); both give the same scripted answer to the same request.
-A request with `"stream": true` gets the same answer as server-sent events of
-its shape (the Messages stream carries the text block only), which is what
+the Messages shape (a `thinking` block with empty text and a signature unique
+to the call, as a model with the thinking display omitted streams it, then
+the `text` block, stop reason `end_turn`); both give the same scripted answer
+to the same request. A request with `"stream": true` gets the same answer as
+server-sent events of its shape (the Messages stream carries every block in
+order, the thinking block's signature as a `signature_delta`), which is what
 OpenCode's OpenAI and Anthropic providers ask for.
-`--dump` writes each payload as received; `payload_messages` reads the
-messages of either shape. Replies satisfy the relay's settlement rules (model
+A Messages request that marks a cache breakpoint (`cache_control` on a tool,
+system or content block, or at the top level) is answered with cache usage:
+the longest prefix an earlier request wrote at a breakpoint, within 20 blocks
+before a breakpoint of this one, counts as `cache_read_input_tokens`, the rest up to the last breakpoint as
+`cache_creation_input_tokens`, what follows as `input_tokens`, all at four
+bytes a token of the blocks' canonical JSON. A request without one keeps the
+usage it had (no cache tokens).
+`--dump` writes each payload as received, and its request headers beside it
+(`NNNN.headers`, without the credential headers); `payload_messages` reads
+the messages of either shape. Replies satisfy the relay's settlement rules (model
 `<requested>-fake`, `service_tier: default` on Responses, usage within the
 request bounds) and the CODEYE review
 output contract: `workspace_proof` is copied from the attached identity file and
@@ -678,6 +688,11 @@ def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integ
 
 
 TOOL_PRESETS = ("explore", "endless", "foreign")
+# Blocks a cache breakpoint looks back for an earlier entry (the API's
+# lookback window).
+CACHE_LOOKBACK = 20
+# Request headers a dump never keeps: the key and the relay token.
+CREDENTIAL_HEADERS = frozenset({"authorization", "x-api-key", "api-key", "cookie", "proxy-authorization"})
 # A served range in a tool result: "evidence_id: ev_…" and "lines: START-END".
 SERVED_ID = re.compile(r"evidence_id: (ev_[0-9a-f]{24})\nlines: (\d+)-(\d+)")
 LISTED_PATH = re.compile(r"^([^\s(]\S*)$", re.M)
@@ -800,6 +815,38 @@ def request_delay(payload: dict, delay: float, jitter: float, seed: int) -> floa
     return delay + jitter * int.from_bytes(digest[:8], "big") / 2**64
 
 
+def has_cache_breakpoint(payload: dict) -> bool:
+    """Whether a Messages payload marks a cache breakpoint anywhere."""
+    return any(marked for _, marked in cache_segments(payload))
+
+
+def cache_segments(payload: dict) -> list[tuple[str, bool]]:
+    """The prompt of a Messages payload in render order (tools, system,
+    messages), one entry per tool or content block: its canonical text
+    without `cache_control`, and whether it is a breakpoint. A top-level
+    `cache_control` marks the last block."""
+    def entry(block) -> tuple[str, bool]:
+        if isinstance(block, dict):
+            marked = "cache_control" in block
+            block = {k: v for k, v in block.items() if k != "cache_control"}
+        else:
+            marked = False
+        return json.dumps(block, sort_keys=True, ensure_ascii=False), marked
+
+    out = [entry(t) for t in payload.get("tools") or []]
+    system = payload.get("system")
+    out += [entry(b) for b in system] if isinstance(system, list) else [entry(system)] if system else []
+    for m in payload.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        content = m.get("content")
+        blocks = content if isinstance(content, list) else [content]
+        out += [(m.get("role", "") + "\x00" + text, marked) for text, marked in map(entry, blocks)]
+    if "cache_control" in payload and out:
+        out[-1] = (out[-1][0], True)
+    return out
+
+
 class FakeUpstream:
     def __init__(self, mode: str, dump: Path | None, echo: str | None = None, delay: float = 0.0,
                  shape: float = 0.0, integrity: float = 0.0, jitter: float = 0.0, seed: int = 0, leads: bool | str = False,
@@ -815,26 +862,59 @@ class FakeUpstream:
         self.dump = dump
         self.echo = echo
         self.calls = 0
+        # Prefix digests of the cache breakpoints seen (cache_usage).
+        self.cached: set[str] = set()
         self.in_flight = 0
         self.peak = 0
         self.lock = threading.Lock()
 
-    def respond(self, payload: dict, api: str = "responses") -> tuple[int, dict]:
-        """api: "responses" (POST /v1/responses) or "messages" (POST /v1/messages)."""
+    def respond(self, payload: dict, api: str = "responses", headers: dict | None = None) -> tuple[int, dict]:
+        """api: "responses" (POST /v1/responses) or "messages" (POST /v1/messages).
+        headers: the request headers, written beside the dump without the
+        credential headers."""
         with self.lock:
             self.calls += 1
             number = self.calls
             self.in_flight += 1
             self.peak = max(self.peak, self.in_flight)
         try:
-            return self._respond(payload, number, api)
+            return self._respond(payload, number, api, headers)
         finally:
             with self.lock:
                 self.in_flight -= 1
 
-    def _respond(self, payload: dict, number: int, api: str) -> tuple[int, dict]:
+    def cache_usage(self, payload: dict) -> tuple[int, int, int]:
+        """(input, cache write, cache read) tokens of a Messages payload with
+        breakpoints, at four bytes a token: the longest prefix an earlier
+        request wrote at one of its breakpoints, found within the lookback
+        window of a breakpoint of this one, is read; the rest up to the last
+        breakpoint is written; what follows it is input. No time to live: an
+        entry stays for the fake's lifetime."""
+        digest = hashlib.sha256(str(payload.get("model", "")).encode())
+        size, positions, marks = 0, [], []
+        for text, marked in cache_segments(payload):
+            digest.update(text.encode() + b"\x00")
+            size += len(text.encode())
+            positions.append((digest.hexdigest(), size // 4))
+            if marked:
+                marks.append(len(positions) - 1)
+        total = max(1, size // 4)
+        with self.lock:
+            # Each breakpoint looks back up to CACHE_LOOKBACK blocks for an
+            # entry an earlier request wrote.
+            read = max((positions[j][1] for i in marks for j in range(max(0, i - CACHE_LOOKBACK), i + 1)
+                        if positions[j][0] in self.cached), default=0)
+            self.cached.update(positions[i][0] for i in marks)
+        last = positions[marks[-1]][1] if marks else 0
+        written = max(0, last - read)
+        return max(1, total - read - written), written, read
+
+    def _respond(self, payload: dict, number: int, api: str, headers: dict | None = None) -> tuple[int, dict]:
         if self.dump is not None:
             (self.dump / f"{number:04d}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1))
+            if headers is not None:
+                kept = {k.lower(): v for k, v in headers.items() if k.lower() not in CREDENTIAL_HEADERS}
+                (self.dump / f"{number:04d}.headers").write_text(json.dumps(kept, sort_keys=True, indent=1))
         wait = request_delay(payload, self.delay, self.jitter, self.seed)
         if wait > 0:
             time.sleep(wait)
@@ -868,11 +948,14 @@ class FakeUpstream:
         if messages_api:
             block = {"type": "tool_use", "id": f"toolu_fake_{number}", "name": call["name"], "input": call["arguments"]} if call \
                 else {"type": "text", "text": text}
+            written = read = 0
+            if self.mode != "expensive" and has_cache_breakpoint(payload):
+                usage_in, written, read = self.cache_usage(payload)
             return 200, {"id": f"msg_fake_{number}", "type": "message", "role": "assistant", "model": model,
-                         "content": [{"type": "thinking", "thinking": "", "signature": "fake"}, block],
+                         "content": [{"type": "thinking", "thinking": "", "signature": f"fake-signature-{number}"}, block],
                          "stop_reason": "tool_use" if call else "end_turn", "stop_sequence": None, "stop_details": None,
                          "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
-                                   "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+                                   "cache_creation_input_tokens": written, "cache_read_input_tokens": read}}
         return 200, {"id": f"resp_fake_{number}", "object": "response", "status": "completed", "model": model,
                      "service_tier": "default", "incomplete_details": None,
                      "output": [{"type": "function_call", "id": f"fc_{number}", "call_id": f"call_fake_{number}", "name": call["name"],
@@ -928,25 +1011,33 @@ def _sse(events: list[dict]) -> bytes:
 
 def message_events(body: dict) -> bytes:
     """The Messages stream of a completed reply (what OpenCode's Anthropic
-    provider requests with "stream": true): the text block only, then the
-    stop reason and the output usage."""
+    provider requests with "stream": true): every content block in order
+    (the thinking block with its signature, then the text or tool_use
+    block), then the stop reason and the output usage."""
     started = dict(body, content=[], stop_reason=None, usage=dict(body["usage"], output_tokens=0))
-    tool = next((block for block in body["content"] if block["type"] == "tool_use"), None)
-    if tool is not None:
-        blocks = [
-            {"type": "content_block_start", "index": 0, "content_block": dict(tool, input={})},
-            {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": json.dumps(tool["input"])}},
-        ]
-    else:
-        text = next(block["text"] for block in body["content"] if block["type"] == "text")
-        blocks = [
-            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
-        ]
+    blocks: list[dict] = []
+    for index, block in enumerate(body["content"]):
+        if block["type"] == "thinking":
+            blocks += [
+                {"type": "content_block_start", "index": index, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
+                {"type": "content_block_delta", "index": index, "delta": {"type": "thinking_delta", "thinking": block["thinking"]}},
+                {"type": "content_block_delta", "index": index, "delta": {"type": "signature_delta", "signature": block["signature"]}},
+            ]
+        elif block["type"] == "tool_use":
+            blocks += [
+                {"type": "content_block_start", "index": index, "content_block": dict(block, input={})},
+                {"type": "content_block_delta", "index": index,
+                 "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}},
+            ]
+        else:
+            blocks += [
+                {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}},
+                {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": block["text"]}},
+            ]
+        blocks.append({"type": "content_block_stop", "index": index})
     events = [
         {"type": "message_start", "message": started},
         *blocks,
-        {"type": "content_block_stop", "index": 0},
         {"type": "message_delta", "delta": {"stop_reason": body["stop_reason"], "stop_sequence": None},
          "usage": {"output_tokens": body["usage"]["output_tokens"]}},
         {"type": "message_stop"},
@@ -970,7 +1061,7 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
             except ValueError:
                 self.send_error(400)
                 return
-            status, body = fake.respond(payload, api)
+            status, body = fake.respond(payload, api, dict(self.headers.items()))
             stream = status == 200 and payload.get("stream") is True
             if stream:
                 data = message_events(body) if api == "messages" else sse_events(body)
