@@ -590,6 +590,19 @@ class ReplayedOutputTests(FrontCase):
         self.assertEqual(g.Ledger._conversation_refusal(state, front), "conversation_unattributed")
         front["replayed_output_tokens"] = replayed + second["detail"]["tokens"]["output"]
         self.assertIsNone(g.Ledger._conversation_refusal(state, front))
+        # A turn settled without usage counts its whole output cap.
+        state["settles"][second["id"]] = dict(second, status="usage_missing", detail={"stop_reason": "tool_use"})
+        self.assertEqual(g.Ledger._replayed(state, SESSION), replayed + body["max_tokens"])
+
+    def test_a_rejected_turn_names_its_turn(self):
+        body = first_request()
+        (_, _, raw), _ = self.post(body)
+        second = next_request(body, raw, "a.go")
+        second["temperature"] = 0
+        (status, _, _), _ = self.post(second)
+        self.assertEqual(status, 400)
+        rejected = self.records("rejected")[-1]
+        self.assertEqual((rejected["code"], rejected["conversation"], rejected["turn"]), ("unsupported_field", SESSION, 2))
 
 
 class UsageBoundsTests(unittest.TestCase):
@@ -729,14 +742,35 @@ class RestartTests(FrontCase):
 
 
 class ConcurrencyTests(FrontCase):
+    """Two relays (two processes' worth: separate Gateway and Ledger
+    objects) on one ledger file run turns at the same time; the ledger's
+    lock keeps every reservation within the cap."""
+
     cap_microusd = 200_000
 
-    def test_concurrent_turns_never_commit_past_the_cap(self):
+    def test_concurrent_turns_on_one_ledger_never_commit_past_the_cap(self):
         self.fake.mode = "expensive"  # every turn settles near its bound
+        self.fake.delay = 0.2  # overlap the two relays' upstream calls
+        second_ledger = g.Ledger(self.ledger_path, upstream_kind=g.TEST_UPSTREAM_KIND, model=SONNET, messages_front=True)
+        self.addCleanup(second_ledger.close)
+        second = g.Gateway(model=SONNET, ledger=second_ledger, token=TOKEN, log=self.events.append,
+                           upstream=g.LoopbackTestUpstream(self.server.server_address[1], SONNET),
+                           max_input_bytes=1 << 20, messages_front=True)
+        relay = g.start_server(second)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        self.addCleanup(relay.server_close)
+        self.addCleanup(relay.shutdown)
         results = []
 
         def one(n):
-            results.append(self.post(first_request(max_tokens=2048), {"x-opencode-session-id": f"{SESSION}c{n:02d}"})[0][0])
+            port = (self.gateway, second)[n % 2].port
+            body = json.dumps(first_request(max_tokens=2048)).encode()
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+            connection.request("POST", "/v1/messages", body=body, headers={
+                "Content-Type": "application/json", "x-api-key": TOKEN, "anthropic-version": "2023-06-01",
+                "anthropic-beta": BETAS, "x-opencode-session-id": f"{SESSION}c{n:02d}"})
+            results.append(connection.getresponse().status)
+            connection.close()
         threads = [threading.Thread(target=one, args=(n,)) for n in range(12)]
         for t in threads:
             t.start()
@@ -745,9 +779,19 @@ class ConcurrencyTests(FrontCase):
         self.assertEqual(len(results), 12)
         self.assertIn(402, results)
         self.assertIn(200, results)
-        report = self.ledger.report()
-        self.assertLessEqual(report["charged_microusd_total"], self.cap_microusd)
-        self.assertLessEqual(sum(s["charged_microusd"] for s in self.records("settle")), self.cap_microusd)
+        # Replay the ledger: at every reserve the committed amount (settled
+        # charges plus open reservations) stays within the cap.
+        committed, reserved, overlapped = 0, {}, False
+        for record in self.records():
+            if record["type"] == "reserve":
+                overlapped = overlapped or bool(reserved)
+                reserved[record["id"]] = record["reserved_microusd"]
+                committed += record["reserved_microusd"]
+                self.assertLessEqual(committed, self.cap_microusd)
+            elif record["type"] == "settle":
+                committed += record["charged_microusd"] - reserved.pop(record["id"])
+        self.assertTrue(overlapped, "the two relays never held reservations at the same time")
+        self.assertLessEqual(self.ledger.report()["charged_microusd_total"], self.cap_microusd)
         self.assertEqual(len(self.records("refused")), results.count(402))
         self.assertEqual(len(self.upstream_calls()), results.count(200))
 

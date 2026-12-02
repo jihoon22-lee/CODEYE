@@ -740,14 +740,14 @@ class Ledger:
     def _replayed(state: dict, conversation: str) -> int:
         """Output tokens settled for a conversation's turns so far: the
         thinking and tool calls a later turn sends back count as its input,
-        whatever their size in the request body."""
+        whatever their size in the request body. A turn settled without
+        usage counts its whole output cap."""
         total = 0
         for rid, reserve in state["reserves"].items():
             if reserve.get("conversation") != conversation:
                 continue
             tokens = ((state["settles"].get(rid) or {}).get("detail") or {}).get("tokens") or {}
-            if _is_count(tokens.get("output")):
-                total += tokens["output"]
+            total += tokens["output"] if _is_count(tokens.get("output")) else reserve.get("output_cap") or 0
         return total
 
     def replayed_output(self, conversation: str) -> int:
@@ -2106,8 +2106,11 @@ class Gateway:
             if self.ledger is not None:
                 effort = (request.get("output_config") or {}).get("effort") \
                     if isinstance(request, dict) and isinstance(request.get("output_config"), dict) else None
+                messages = request.get("messages") if isinstance(request, dict) else None
+                turn = 1 + sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "assistant") \
+                    if isinstance(messages, list) else None
                 self.ledger.reject(code=rejected.code, effort=effort,
-                                   extra={"api": "messages", "conversation": conversation})
+                                   extra={"api": "messages", "conversation": conversation, "turn": turn})
             raise
         front = prepared["front"]
         # Turn k > 1 sends back the earlier turns' output as input.
