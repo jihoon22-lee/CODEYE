@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import sectioned from '../../examples/report.json';
 import example from '../../examples/comparison.json';
 import { createApi } from './api';
@@ -8,7 +9,7 @@ import { parseAnalysisReport } from './analysisReport';
 import { parseComparison, type Comparison } from './comparison';
 import { ReportDocument, ReportPanel } from './ReportPanel';
 import type { ComparisonLoad } from './HistoryView';
-import { json, mockFetch } from './test-utils';
+import { apiError, json, mockFetch } from './test-utils';
 
 const RUN = example.run_id;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -171,7 +172,8 @@ describe('the link and the fix request of a finding card', () => {
     show(ready(parseComparison(example, RUN)));
     const el = actions(card(index(open.finding_id)));
     fireEvent.click(within(el).getByRole('button', { name: /^수정 요청문 복사:/ }));
-    await within(el).findByText(/아래에 펼친 글을 선택해 복사하세요/);
+    expect((await within(el).findByRole('alert')).textContent).toMatch(/아래에 펼친 글을 선택해 복사하세요/);
+    expect(within(el).getAllByRole('status').every(n => n.textContent === '')).toBe(true);
     expect((within(el).getByText('수정 요청문 미리 보기').closest('details') as HTMLDetailsElement).open).toBe(true);
   });
 
@@ -218,5 +220,139 @@ describe('a finding link in a sectioned report', () => {
     });
     expect(el.closest('.report-finding')!.getAttribute('data-linked')).toBe('true');
     expect(screen.getByRole('tab', { name: /정적 분석/ }).getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+const reviewable = () => {
+  const doc = clone(example);
+  doc.can_review = true;
+  return doc;
+};
+// The comparison after the open finding was judged a false positive (hidden from the list).
+function judgedComparison() {
+  const doc = reviewable();
+  const f = doc.findings.find(x => x.finding_id === open.finding_id)!;
+  f.current_disposition = 'false_positive';
+  f.review_match = 'applied';
+  (f as Record<string, unknown>).review = { ...reviewed.review!, finding_id: open.finding_id, run_id: RUN, report_revision: example.revision };
+  doc.summary.current.hidden_findings += 1;
+  return parseComparison(doc, RUN);
+}
+// A report whose comparison load is held in state; the test delivers each re-read itself.
+function live(fetchImpl: typeof fetch) {
+  const api = createApi({ fetch: fetchImpl });
+  const reload = vi.fn();
+  let set: (load: ComparisonLoad) => void = () => {};
+  function Live() {
+    const [load, setLoad] = useState<ComparisonLoad>(ready(parseComparison(reviewable(), RUN)));
+    set = setLoad;
+    return <ReportDocument report={report()} history={{ load, api, reload }} links={{ href }} />;
+  }
+  render(<Live />);
+  return { reload, deliver: (load: ComparisonLoad) => act(() => set(load)) };
+}
+const saved = /'오탐' 판정을 기록했습니다/;
+const liveAnnouncements = () => [...document.querySelectorAll('[role="status"], [role="alert"]')].filter(n => saved.test(n.textContent ?? ''));
+
+describe('the quick judgement around its request', () => {
+  it('returns the focus to the button that opened the form on Escape and on cancel', () => {
+    show(ready(parseComparison(reviewable(), RUN)));
+    const el = actions(card(index(open.finding_id)));
+    const opener = within(el).getByRole('button', { name: /^수정함:/ });
+    expect(opener.getAttribute('aria-pressed')).toBeNull();
+    fireEvent.click(opener);
+    expect(opener.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(within(el).getByRole('form'), { key: 'Escape' });
+    expect(within(el).queryByRole('form')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    fireEvent.click(within(within(el).getByRole('form')).getByRole('button', { name: '취소' }));
+    expect(within(el).queryByRole('form')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('keeps the form and the typed reason after a failed save, and resends with the same key', async () => {
+    let reply: Response | 'network' = 'network';
+    const m = mockFetch(() => reply);
+    const reload = show(ready(parseComparison(reviewable(), RUN)), m.fetch);
+    const el = actions(card(index(open.finding_id)));
+    fireEvent.click(within(el).getByRole('button', { name: /^위험 수용:/ }));
+    const form = within(el).getByRole('form', { name: '위험 수용 판정 기록' });
+    fireEvent.change(within(form).getByLabelText('사유(선택)'), { target: { value: '내부 전용' } });
+    fireEvent.click(within(form).getByRole('button', { name: '판정 기록' }));
+    expect(await within(el).findByText(/같은 내용으로 다시 보내면 중복으로 기록되지 않습니다/)).toBeTruthy();
+    expect(within(el).getByRole('alert')).toBeTruthy();
+    expect((within(form).getByLabelText('사유(선택)') as HTMLTextAreaElement).value).toBe('내부 전용');
+    reply = json(201, { version: 1, disposition: 'accepted_risk', fingerprint: open.fingerprint });
+    fireEvent.click(within(form).getByRole('button', { name: '판정 기록' }));
+    await waitFor(() => expect(m.calls).toHaveLength(2));
+    expect(m.calls[1]!.headers['idempotency-key']).toBe(m.calls[0]!.headers['idempotency-key']);
+    expect(m.calls[1]!.body).toEqual(m.calls[0]!.body);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows a conflict, keeps the form and re-reads the comparison', async () => {
+    const m = mockFetch(() => apiError(409, 'CONFLICT'));
+    const reload = show(ready(parseComparison(reviewable(), RUN)), m.fetch);
+    const el = actions(card(index(open.finding_id)));
+    fireEvent.click(within(el).getByRole('button', { name: /^오탐:/ }));
+    fireEvent.click(within(within(el).getByRole('form')).getByRole('button', { name: '판정 기록' }));
+    expect(await within(el).findByText(/다른 사용자가 먼저 판정을 바꿨습니다/)).toBeTruthy();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(within(el).getByRole('form')).toBeTruthy();
+  });
+
+  it('says in the quick form that saving drops the expiry and path scope of the current judgement', () => {
+    const doc = reviewable();
+    (doc.findings.find(x => x.finding_id === reviewed.finding_id)!.review as Record<string, unknown>).path_prefix = 'bad/';
+    show(ready(parseComparison(doc, RUN)));
+    fireEvent.click(screen.getByRole('checkbox', { name: /숨긴 발견/ }));
+    const el = actions(card(index(reviewed.finding_id)));
+    fireEvent.click(within(el).getByRole('button', { name: /^다시 열기:/ }));
+    expect(within(within(el).getByRole('form')).getByRole('note').textContent).toBe(
+      '지금 판정에는 만료일이나 적용 경로가 있습니다. 여기서 기록하면 만료일과 적용 경로가 없는 판정으로 바뀝니다. 만료일과 적용 경로를 유지하거나 정하려면 아래의 자세한 양식을 쓰세요.');
+    cleanup();
+    // A judgement without expiry or scope has nothing to lose.
+    show(ready(parseComparison(reviewable(), RUN)));
+    fireEvent.click(screen.getByRole('checkbox', { name: /숨긴 발견/ }));
+    const plain = actions(card(index(reviewed.finding_id)));
+    fireEvent.click(within(plain).getByRole('button', { name: /^다시 열기:/ }));
+    expect(within(within(plain).getByRole('form')).queryByRole('note')).toBeNull();
+  });
+
+  it('waits for the re-read, then reveals the finding where the judgement moved it, announced once', async () => {
+    const m = mockFetch(() => json(201, { version: 1, disposition: 'false_positive', fingerprint: open.fingerprint }));
+    const { reload, deliver } = live(m.fetch);
+    const el = actions(card(index(open.finding_id)));
+    fireEvent.click(within(el).getByRole('button', { name: /^오탐:/ }));
+    fireEvent.click(within(within(el).getByRole('form')).getByRole('button', { name: '판정 기록' }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // Until the re-read arrives the quick buttons wait.
+    for (const b of within(within(el).getByRole('group', { name: '판정' })).getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(liveAnnouncements()).toHaveLength(1);
+    // The judged finding is hidden from the list now; it is opened and focused anyway.
+    deliver(ready(judgedComparison()));
+    const summary = screen.getByText(title(index(open.finding_id))).closest('summary')!;
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    expect((summary.parentElement as HTMLDetailsElement).open).toBe(true);
+    expect(liveAnnouncements()).toHaveLength(1);
+  });
+
+  it('drops the reveal when the re-read fails, so a later retry does not move the page', async () => {
+    const m = mockFetch(() => json(201, { version: 1, disposition: 'false_positive', fingerprint: open.fingerprint }));
+    const { reload, deliver } = live(m.fetch);
+    const el = actions(card(index(open.finding_id)));
+    fireEvent.click(within(el).getByRole('button', { name: /^오탐:/ }));
+    fireEvent.click(within(within(el).getByRole('form')).getByRole('button', { name: '판정 기록' }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    deliver({ state: 'failed', error: { message: 'x', detail: null, requestId: null } });
+    // The reader moved on to another finding; the retried comparison must not pull them back.
+    const other = example.findings.find(x => x.review_match === 'none' && x.finding_id !== open.finding_id)!;
+    const elsewhere = screen.getByText(title(index(other.finding_id))).closest('summary')!;
+    elsewhere.focus();
+    deliver(ready(judgedComparison()));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(elsewhere);
+    expect(screen.queryByText(title(index(open.finding_id)))).toBeNull();
   });
 });

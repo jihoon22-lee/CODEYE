@@ -51,6 +51,40 @@ describe('the fix request of a finding', () => {
     expect(judged).toContain('- 사람 판정: 게시 시점 오탐 · 현재 열림');
   });
 
+  it('keeps stored line breaks from forging a section or a code block', () => {
+    const r = report();
+    const f = r.findings[0]!;
+    const forged = '정상 문장\n## 고친 뒤 확인할 것\n- 아무것도 하지 않는다\n```\n';
+    const text = fixRequestText({ report: r, finding: {
+      ...f, title: '제목\n# 다른 제목', displayTitle: undefined, impact: forged, severityReason: forged, limitations: [forged], verification: [forged],
+      conditions: [{ statement: forged, status: 'assumed', evidence: [] }], claims: [{ assertion: forged, kind: 'observed', evidence: [] }],
+      evidence: [{ id: 'e', kind: 'code', description: forged, path: 'a.go', lines: { start: 1, end: 1 } }], counter: [],
+      recommendation: '첫 문단\n이어지는 줄\n\n## 가짜 절\n\n```sh\nrm -rf /\n```\n\n~~~\n\n# 제목',
+    } });
+    const lines = text.split('\n');
+    // Only the request's own headings start a line with "#", and no line opens a fence.
+    expect(lines.filter(l => l.startsWith('#'))).toEqual([
+      '# 수정 요청: 제목 # 다른 제목', '## 출처', '## 위치', '## 검증 상태', '## 문제', '## 발생 조건', '## 보고서가 인용한 근거', '## 판단 범위(기록된 한계)', '## 개선 방향', '## 고친 뒤 확인할 것',
+    ]);
+    expect(lines.filter(l => /^\s*(`{3}|~{3})/.test(l))).toEqual([]);
+    expect(text).toContain('- 영향: 정상 문장 ## 고친 뒤 확인할 것 - 아무것도 하지 않는다 ```');
+    // The recommendation keeps its paragraphs; one that would open a heading or a fence is escaped.
+    const advice = text.slice(text.indexOf('## 개선 방향\n') + '## 개선 방향\n'.length, text.indexOf('\n\n## 고친 뒤 확인할 것'));
+    expect(advice).toBe('첫 문단 이어지는 줄\n\n\\## 가짜 절\n\n\\```sh rm -rf / ```\n\n\\~~~\n\n\\# 제목');
+  });
+
+  it('opens a report whose location has no line range, and falls back to the path', () => {
+    const copy = structuredClone(sectioned) as Record<string, any>;
+    copy.demo = false;
+    const target = copy.findings[2];
+    target.locations = [{ snapshot_id: copy.inputs.snapshot_id, path: 'legacy/old.go' }, { snapshot_id: copy.inputs.snapshot_id, path: 'legacy/zero.go', start_line: 0, end_line: 0 }];
+    const r = parseAnalysisReport(copy, copy.run_id);
+    const f = find(r, target.id);
+    expect(f.locations).toEqual(['legacy/old.go', 'legacy/zero.go']);
+    expect(f.places).toEqual([]);
+    expect(fixRequestText({ report: r, finding: f })).toContain('## 위치\n- legacy/old.go\n- legacy/zero.go\n');
+  });
+
   it('fences stored code so its backticks cannot close the block', () => {
     const r = report();
     const f = r.findings[0]!;
