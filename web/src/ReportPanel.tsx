@@ -2,7 +2,8 @@ import { ReadingGuide } from './ReportGlossary';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Api } from './api';
 import type { AnalysisReport } from './analysisReport';
-import { describeError } from './format';
+import { describeError, type ErrorText } from './format';
+import { LoadError, Skeleton } from './LoadState';
 import { ComparisonSection, type ComparisonLoad } from './HistoryView';
 import { reportKo as t } from './locales/report-ko';
 import { ReportIdentity, FindingList, ReportCalls, ReportCounts, ReportExports, ReportReviewStatus, ReportScope, ReportSourceContext, ReportTasks, TextList, explainReason, type ReportHistory } from './ReportParts';
@@ -93,7 +94,7 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
 }) {
   const [requested, setRequested] = useState(1);
   const [report, setReport] = useState<AnalysisReport | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorText | null>(null);
   const [load, setLoad] = useState<ComparisonLoad>({ state: 'loading' });
   const [loads, setLoads] = useState(0);
   const reload = useCallback(() => setLoads((n) => n + 1), []);
@@ -136,7 +137,7 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
         if (!controller.signal.aborted) setReport(value);
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setError(describeError(err).message);
+        if (!controller.signal.aborted) setError(describeError(err));
       });
     return () => controller.abort();
   }, [api, runID, requested]);
@@ -144,22 +145,11 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
     <div ref={attachReport}><ReportDocument report={report} history={{ load, api, reload }} /></div>
     {extra?.(report)}
   </>;
+  // The same loading and failure shapes as every other screen (LoadState.tsx).
   return (
     <section>
-      {error && <p role="alert">{error}</p>}
-      {!requested || error ? (
-        <button
-          type="button"
-          onClick={() => {
-            setError('');
-            setRequested(requested + 1);
-          }}
-        >
-          {error ? t.retry : t.open}
-        </button>
-      ) : (
-        <p role="status">{t.loading}</p>
-      )}
+      {error ? <LoadError error={error} onRetry={() => { setError(null); setRequested(requested + 1); }} retryLabel={t.retry} />
+        : <Skeleton label={t.loading} shape="block" />}
     </section>
   );
 }

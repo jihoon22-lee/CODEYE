@@ -469,12 +469,12 @@ export function ReportExports({ report }: { report: AnalysisReport }) {
         <div className="actions">
           {['json', 'markdown', 'html'].map((format) => (
             <a key={format} className="btn btn-sm btn-ghost-primary report-card-action" download href={reportURL(report.runID, format, includeCode, report.revision)}>
-              {format.toUpperCase()}
+              {t.exportFormats[format]}
             </a>
           ))}
           {['markdown', 'html'].map((format) => (
             <a key={format + '-full'} className="btn btn-sm btn-ghost-primary report-card-action" download href={reportURL(report.runID, format, includeCode, report.revision, 'full')}>
-              {t.exportFull(format.toUpperCase())}
+              {t.exportFull(t.exportFormats[format]!)}
             </a>
           ))}
         </div>

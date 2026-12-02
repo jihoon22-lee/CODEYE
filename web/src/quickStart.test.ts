@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Setup } from './api';
-import { improvementHints, operatorHints, type Gap } from './improve';
+import { hostSideHint, improvementHints, operatorHints, type Gap } from './improve';
 import type { Dependency } from './parseReportSections';
 import { ko as t } from './locales/ko';
 import { choiceLocked, choicesFor, parseTarget, quickBody, unavailableReason } from './quickStart';
@@ -111,6 +111,10 @@ describe('better results', () => {
       // Dependency fetching is on, so the same switch fetches the crates first.
       { key: 'build_scripts', text: t.improve.buildScriptsCrates('cargo-check'), turnOn: 'run_build_scripts' },
     ]);
+    // What the server operator does is said in words; no hint tells the reader to run a terminal
+    // command (the restart command is offered apart, folded, to an administrator).
+    for (const h of hints) expect(h.text).not.toMatch(/codeye up을 다시 실행/);
+    for (const h of hints.filter(h => hostSideHint(h.key) && h.key !== 'budget')) expect(h.text).toContain('서버 운영자');
     const noFetch = project({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: false });
     expect(improvementHints([gap('task_unsupported', 'clippy', 'repository_code_not_allowed')], OPERATOR, noFetch)).toEqual([
       { key: 'build_scripts', text: t.improve.buildScripts('clippy'), turnOn: 'run_build_scripts' },

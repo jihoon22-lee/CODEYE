@@ -2,7 +2,7 @@ import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
-import { improvementHints, operatorHints, type Hint } from './improve';
+import { hostSideHint, improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
 import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, runStatusLabel, shorten, stageName, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
@@ -430,9 +430,9 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
   }
   const i = t.improve;
   const action: Record<keyof AnalysisChoices, string> = { send_source_to_model: i.sendSourceAction, run_build_scripts: i.buildScriptsAction, fetch_dependencies: i.fetchDependenciesAction };
-  // Most hints end with running codeye up again in a terminal: offer the command to copy.
-  // Only the person who runs the service can run it.
-  const command = operator && hints.some(h => h.text.includes(i.command));
+  // Hints the server operator acts on say what to do in words; the restart command is offered,
+  // folded, only to an administrator (as on the tools screen).
+  const command = operator && hints.some(h => hostSideHint(h.key));
   return <section className="notice improve" aria-labelledby={`improve-${runId}`}>
     <h4 id={`improve-${runId}`}>{i.title}</h4>
     <ul>{hints.map(h => <li key={h.key}>{h.text}
@@ -440,7 +440,7 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
         ? <> <button type="button" onClick={() => void turnOn(h.turnOn!)} disabled={sending} aria-busy={sending}>{sending ? i.sending : action[h.turnOn]}</button></>
         : <small> {i.needsManager}</small>)}
     </li>)}</ul>
-    {command && <CopyText text={i.command} label={i.commandLabel} />}
+    {command && <details className="disclosure"><summary>{i.commandTitle}</summary><CopyText text={i.command} label={i.commandLabel} /></details>}
     {error && <ErrorNote error={error} />}
   </section>;
 }

@@ -39,7 +39,8 @@ export function ReportLayout({ report, rail, children, className = '', purpose }
         </aside>}
         <div className="report-main">
           <header className="report-hero">
-            <p className="report-kicker">{name ? t.title : t.revision(report.revision)}</p>
+            {/* The rail already says this is the analysis report; the kicker says it only without one. */}
+            {(!name || !rail) && <p className="report-kicker">{name ? t.title : t.revision(report.revision)}</p>}
             <h4 className="report-name">{name || t.title}</h4>
             {purpose?.excerpt && <details className="report-purpose"><summary>{t.projectIntro}</summary><p>
               {purpose.excerpt.text.trim()}{' '}
