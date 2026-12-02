@@ -246,6 +246,9 @@ func roleSettingsText(model, effort string, roles map[string]opencode.RoleSettin
 	var parts []string
 	if effort != "" {
 		parts = append(parts, "effort "+effort)
+		if opencode.HighEffort(effort) && opencode.ClaudeModel(model) {
+			parts[len(parts)-1] += fmt.Sprintf(" (a role without output_tokens: output %d tokens, timeout scaled with it)", opencode.HighEffortOutputTokens)
+		}
 	}
 	if len(exploring) > 0 {
 		parts = append(parts, "exploration "+strings.Join(exploring, ", "))
@@ -264,8 +267,22 @@ func roleSettingsText(model, effort string, roles map[string]opencode.RoleSettin
 		if r.Effort != "" {
 			fields = append(fields, "effort "+r.Effort)
 		}
-		if r.OutputTokens > 0 {
+		roleEffort := effort
+		if r.Effort != "" {
+			roleEffort = r.Effort
+		}
+		roleModel := model
+		if r.Model != "" {
+			roleModel = opencode.RoleModel(model, r.Model)
+		}
+		high := opencode.HighEffort(roleEffort) && opencode.ClaudeModel(roleModel)
+		switch {
+		case r.OutputTokens > 0 && high && r.OutputTokens < opencode.HighEffortOutputTokens:
+			fields = append(fields, fmt.Sprintf("output %d tokens (below the %d recommended for effort %s: calls may stop at the cap)", r.OutputTokens, opencode.HighEffortOutputTokens, roleEffort))
+		case r.OutputTokens > 0:
 			fields = append(fields, fmt.Sprintf("output %d tokens", r.OutputTokens))
+		case high && r.Effort != "":
+			fields = append(fields, fmt.Sprintf("output %d tokens (default for effort %s)", opencode.HighEffortOutputTokens, roleEffort))
 		}
 		if r.TimeoutSeconds > 0 {
 			fields = append(fields, fmt.Sprintf("timeout %ds", r.TimeoutSeconds))
