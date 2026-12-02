@@ -246,7 +246,8 @@ func sameEnvelopes(t *testing.T, first, r slotsRun) {
 // print durations, gitleaks its elapsed time; the raw size counts the
 // unmasked scratch path, whose length differs between test directories);
 // offsets into a stream (gitleaks prints its findings in an order that
-// changes between runs); and the order of the tool errors.
+// changes between runs); and the order of the tool errors, which is the
+// one value seen to change only with slots (type-aware ESLint, below).
 func comparableEnvelope(r slotsRun, b []byte) []byte {
 	b = bytes.ReplaceAll(b, []byte(r.manifest.Snapshot.ManifestDigest), []byte("<snapshot digest>"))
 	var v any
@@ -274,9 +275,10 @@ func comparableEnvelope(r slotsRun, b []byte) []byte {
 		}
 	}
 	walk("", v)
-	// Type-aware ESLint attaches a program-wide TypeScript diagnostic to
-	// whichever file it checks first, which changes between sequential runs:
-	// the tool errors are compared as a set.
+	// Type-aware ESLint reports the program-wide TypeScript diagnostics once
+	// per program, on the file being linted when the program is built; with
+	// slots that file changed while the set stayed the same (not seen
+	// between two sequential runs): the tool errors are compared as a set.
 	if m, ok := v.(map[string]any); ok {
 		if list, ok := m["tool_errors"].([]any); ok {
 			sort.Slice(list, func(i, j int) bool {
