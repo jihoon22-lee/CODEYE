@@ -433,6 +433,10 @@ def run(base, root, env, web=True, coverage_check=True):
     budget, timeout_s = pilot_settings(os.environ)
     setting_args = quality_eval.agent_setting_args(budget, timeout_s)
     explorers = quality_eval.exploring_roles(budget)
+    if budget or timeout_s is not None:
+        # The relay must serve the settings as given (quality_eval.py run's check): the front for
+        # direct reading, its input, output and deadline limits, the efforts its model takes.
+        quality_eval.check_relay_settings(budget, json.loads(relay.read_text()), timeout_s)
     # What the agents were given, next to the results (check_coverage reads it).
     (output / "agent-settings.json").write_text(json.dumps(
         {"agent_budget": budget, "model_timeout_seconds": timeout_s, "exploring_roles": list(explorers),

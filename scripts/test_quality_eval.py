@@ -544,6 +544,23 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         write_ledger(3, 0)
         self.assertIn("without the platform tools", check(("investigate", "verify"))[0][-1])
 
+    def test_explored_lines_and_replaced_follow_ups_are_no_repeat_and_no_refusal(self):
+        self.write_pilot()
+        # The slot investigation read a.go:1 (sent by the overview) through the tools.
+        doc = json.loads((self.out / "pilot" / "investigate.s001.json").read_text())
+        doc["evidence"].append({"path": "a.go", "kind": "code", "origin": "explored", "start_line": 1, "end_line": 1})
+        (self.out / "pilot" / "investigate.s001.json").write_text(json.dumps(doc))
+        rows = self.rows()
+        rows[1]["tasks"].append({"key": "review.leads.s001", "status": "skipped_policy", "reason": "leads_replaced_by_exploration"})
+        failures, pilot = self.check(rows)
+        self.assertEqual(failures, [])
+        self.assertEqual((pilot["lead_tasks_refused"], pilot["lead_tasks_by_status"]),
+                         (0, {"skipped_policy/leads_replaced_by_exploration": 1}))
+        # The same line planned twice (origin context) is still a repeat.
+        doc["evidence"][-1]["origin"] = "context"
+        (self.out / "pilot" / "investigate.s001.json").write_text(json.dumps(doc))
+        self.assertIn("same source lines", " ".join(self.check(rows)[0]))
+
     def test_pilot_settings_come_from_the_environment_and_are_validated(self):
         settings = self.rp.pilot_settings
         self.assertEqual(settings({}), ({}, None))
