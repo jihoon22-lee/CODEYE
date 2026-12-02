@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -218,6 +219,19 @@ func TestAnalyzerSlotsGiveTheSequentialReport(t *testing.T) {
 	}
 	if !slices.Equal(taskKeys(serial.manifest), taskKeys(parallel.manifest)) || serial.complete.Outcome != parallel.complete.Outcome || parallel.complete.CleanupState != "confirmed" {
 		t.Fatalf("manifests: %v / %v, outcomes %+v / %+v", taskKeys(serial.manifest), taskKeys(parallel.manifest), serial.complete, parallel.complete)
+	}
+	// The scripts print no times: every stream is byte-identical too.
+	streams := func(m analysis.ResultManifest) map[string][]string {
+		out := map[string][]string{}
+		for _, task := range m.Tasks {
+			for _, a := range task.Artifacts {
+				out[task.Key] = append(out[task.Key], a.Role+":"+a.SHA256)
+			}
+		}
+		return out
+	}
+	if a, b := streams(serial.manifest), streams(parallel.manifest); !reflect.DeepEqual(a, b) {
+		t.Fatalf("streams differ:\n%v\n%v", a, b)
 	}
 	if string(serial.report) != string(parallel.report) {
 		t.Fatalf("reports differ:\n%s", firstDifference(serial.report, parallel.report))

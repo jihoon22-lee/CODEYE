@@ -3,6 +3,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -32,6 +33,8 @@ type slotsRun struct {
 	manifest analysis.ResultManifest
 	report   report.Report
 	wall     time.Duration
+	// envelopes are the observations artifact bodies by task key.
+	envelopes map[string][]byte
 }
 
 // runWithSlots runs the production deep-review composition (discovery →
@@ -118,6 +121,14 @@ func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache 
 	if err := report.ValidateReport(out.report); err != nil {
 		t.Fatal(err)
 	}
+	out.envelopes = map[string][]byte{}
+	for _, task := range out.manifest.Tasks {
+		for _, a := range task.Artifacts {
+			if a.Role == analysis.RoleObservations {
+				out.envelopes[task.Key] = fa.artifacts[clientID(fa, a.ArtifactID)]
+			}
+		}
+	}
 	return out
 }
 
@@ -178,20 +189,64 @@ func TestAnalyzerSlotsTimingOnRealTools(t *testing.T) {
 		modes = []int{1}
 	}
 	var want []byte
+	var first slotsRun
 	for i := range repeat {
 		for _, n := range modes {
 			r := runWithSlots(t, src, tools, os.Getenv("CODEYE_TEST_SLOTS_GOMODCACHE"), n, repoCode)
 			got := normalizedReport(t, r)
 			if want == nil {
-				want = got
+				want, first = got, r
 				logTasks(t, r)
-			} else if string(got) != string(want) {
-				t.Errorf("repetition %d with %d slots: report differs from the first serial one\n%s", i+1, n, firstDifference(want, got))
+			} else {
+				if string(got) != string(want) {
+					t.Errorf("repetition %d with %d slots: report differs from the first serial one\n%s", i+1, n, firstDifference(want, got))
+				}
+				sameEnvelopes(t, first, r)
+			}
+			if dir := os.Getenv("CODEYE_TEST_SLOTS_DUMP"); dir != "" {
+				run := filepath.Join(dir, strconv.Itoa(i+1)+"-"+strconv.Itoa(n))
+				if err := os.MkdirAll(run, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for k, b := range r.envelopes {
+					if err := os.WriteFile(filepath.Join(run, k+".json"), b, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			t.Logf("repetition %d slots %d wall %.1fs", i+1, n, r.wall.Seconds())
 			logSpans(t, r)
 		}
 	}
+}
+
+// sameEnvelopes compares every observations envelope of r with first's,
+// each run's snapshot digest replaced by a placeholder.
+func sameEnvelopes(t *testing.T, first, r slotsRun) {
+	t.Helper()
+	if len(first.envelopes) != len(r.envelopes) {
+		t.Errorf("%d envelopes, first run %d", len(r.envelopes), len(first.envelopes))
+	}
+	for k, b := range first.envelopes {
+		a, c := comparableEnvelope(first, b), comparableEnvelope(r, r.envelopes[k])
+		if !bytes.Equal(a, c) {
+			t.Errorf("envelope %s differs from the first serial run\n%s", k, firstDifference(a, c))
+		}
+	}
+}
+
+// comparableEnvelope replaces the run's snapshot digest and stream digests
+// in an envelope.
+func comparableEnvelope(r slotsRun, b []byte) []byte {
+	b = bytes.ReplaceAll(b, []byte(r.manifest.Snapshot.ManifestDigest), []byte("<snapshot digest>"))
+	for _, task := range r.manifest.Tasks {
+		for _, a := range task.Artifacts {
+			if a.Role == analysis.RoleStdout || a.Role == analysis.RoleStderr {
+				b = bytes.ReplaceAll(b, []byte(a.SHA256), []byte("<stream>"))
+			}
+		}
+	}
+	return b
 }
 
 func logTasks(t *testing.T, r slotsRun) {
@@ -241,14 +296,17 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 			}
 		}
 	}
-	// The source and result manifests record when the snapshot was taken
-	// and when each execution ran: their digests differ between any two
-	// runs. Every other artifact (streams, envelopes) must match byte for
-	// byte.
+	// Artifact digests and sizes differ between any two runs of the same
+	// input, sequential ones too: the source and result manifests record
+	// when the snapshot was taken and each execution ran, every envelope
+	// binds the snapshot's manifest digest, and several tools print times
+	// into their streams (gitleaks' elapsed time, jscpd's and pyright's
+	// durations). Their contents are compared apart: envelopes with the
+	// snapshot digest and the stream digests replaced (sameEnvelopes), the
+	// parsed observations, findings and statuses in the report itself.
+	names[r.manifest.Snapshot.ManifestDigest] = "<snapshot digest>"
 	for _, a := range r.report.Artifacts {
-		if a.Role == "source_manifest" || a.Role == analysis.RoleResultManifest {
-			names[a.SHA256] = "<sha256:" + a.Role + ">"
-		}
+		names[a.SHA256] = "<sha256>"
 	}
 	b, err := json.Marshal(r.report)
 	if err != nil {
@@ -269,7 +327,7 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 				keys = append(keys, k)
 			}
 			sort.Strings(keys)
-			if role, _ := x["role"].(string); role == "source_manifest" || role == analysis.RoleResultManifest {
+			if _, ok := x["role"].(string); ok {
 				x["size_bytes"] = "<size>"
 			}
 			for _, k := range keys {
