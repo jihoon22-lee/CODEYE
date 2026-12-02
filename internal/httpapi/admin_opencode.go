@@ -37,7 +37,7 @@ type OpenCodeSettings struct {
 	Effort string                          `json:"effort,omitempty"`
 	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
 	// Explore and ExploreBudget are agent.model.explore and
-	// agent.model.explore_budget (docs/REVIEW.md#읽기-전용-탐색), shown and
+	// agent.model.explore_budget (docs/REVIEW.md#모델-직접-읽기), shown and
 	// not changed by this API.
 	Explore       bool            `json:"explore,omitempty"`
 	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`

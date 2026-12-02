@@ -1053,7 +1053,7 @@ def tool_digest(calls: list) -> str:
 
 def check_explore_example(validators: dict) -> int:
     """Validate the exploring investigation example
-    (docs/REVIEW.md#읽기-전용-탐색); returns the negative cases run. Beyond
+    (docs/REVIEW.md#모델-직접-읽기); returns the negative cases run. Beyond
     the schema: the call's digest chains its tool calls, every served read
     names an excerpt of exactly its range whose ID binds path, blob and
     lines, and the record's stage is one that explores."""
@@ -1113,7 +1113,7 @@ def check_explore_example(validators: dict) -> int:
 
 
 def check_explore_report(validators: dict, report: dict) -> int:
-    """The report's exploration fields (docs/REPORT.md#읽기-전용-탐색):
+    """The report's exploration fields (docs/REPORT.md#모델-직접-읽기):
     an exploring call of investigate or verify carries turns, its tool call
     count and digest, and code_review.exploration counts with known refusal
     codes; returns the negative cases run."""

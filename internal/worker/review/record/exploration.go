@@ -10,7 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
-// Read-only exploration (docs/REVIEW.md#읽기-전용-탐색). An exploring call
+// Read-only exploration (docs/REVIEW.md#모델-직접-읽기). An exploring call
 // reads and searches the snapshot through the platform's tools; its call
 // record keeps the turns of the reply and every tool call in arrival order,
 // chained into one digest, and the record's evidence keeps every line

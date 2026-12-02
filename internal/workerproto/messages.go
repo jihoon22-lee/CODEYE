@@ -129,7 +129,7 @@ type Hello struct {
 	// ModelExplore turns the read-only exploration of the exploring roles
 	// on and ModelExploreBudget bounds each exploring call (codeye agent
 	// --model-explore, --model-explore-budget;
-	// docs/REVIEW.md#읽기-전용-탐색); absent: no call explores.
+	// docs/REVIEW.md#모델-직접-읽기); absent: no call explores.
 	ModelExplore       bool           `json:"model_explore,omitempty"`
 	ModelExploreBudget *ExploreBudget `json:"model_explore_budget,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from

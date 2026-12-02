@@ -285,7 +285,7 @@ class MessagesShapeTest(unittest.TestCase):
 class ToolModeTest(unittest.TestCase):
     """--tools: a request that offers tools gets the plan's next tool call in
     the shape of its API, and after the last step the role's answer citing
-    what a read served (docs/REVIEW.md#읽기-전용-탐색). A request without
+    what a read served (docs/REVIEW.md#모델-직접-읽기). A request without
     tools is answered as before."""
 
     SERVED = "codeye read_source\nevidence_id: ev_0123456789abcdef01234567\nlines: 3-9\n3: func Charge() {}"

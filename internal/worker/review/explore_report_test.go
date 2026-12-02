@@ -102,7 +102,7 @@ func TestExplorationReachesTheReport(t *testing.T) {
 				t.Fatalf("verify %+v", results["review.verify"])
 			}
 			md := string(report.RenderMarkdown(r, strings.Repeat("0", 64), report.Korean))
-			if !strings.Contains(md, "읽기 전용 탐색") || !strings.Contains(md, "비밀정보 검사로 제외된 파일") {
+			if !strings.Contains(md, "모델 직접 읽기") || !strings.Contains(md, "비밀정보 검사로 제외된 파일") {
 				t.Fatal("the Markdown report does not show the exploration")
 			}
 		})

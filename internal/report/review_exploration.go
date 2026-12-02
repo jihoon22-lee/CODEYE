@@ -7,7 +7,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// Read-only exploration (docs/REPORT.md#읽기-전용-탐색): an exploring model
+// Read-only exploration (docs/REPORT.md#모델-직접-읽기): an exploring model
 // call reads and searches the snapshot through the platform's tools. The
 // call records keep every tool call; the report counts, per role and for the
 // run, the exploring calls, their tool calls, the reads requested, served

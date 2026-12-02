@@ -358,7 +358,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ## 단서 후속 조사
 
-조사 요청이 범위의 파일이나 줄을 다 담지 못했으면(`files_outside_review_context`·`excerpt_only`) 조사 역할은 후보와 함께 단서를 남길 수 있다. 단서는 판정이 아니라, 원인 분기나 발생 조건이 요청에 없던 코드에 달린 의심이다. 플랫폼이 고정 스냅샷에서 단서가 가리키는 코드를 결정적으로 찾고, 조사마다 계획된 후속 조사 한 번이 그 코드를 보내 그 조사의 최종 후보를 받는다. 모델은 이 일에 파일 도구를 쓰지 않는다([A76](DECISIONS.md)). [읽기 전용 탐색](#읽기-전용-탐색)을 켠 조사는 단서 대신 직접 읽으므로 후속 조사를 하지 않는다(`leads_replaced_by_exploration`). [해석](../internal/worker/review/leads_resolve.go) · [실행](../internal/worker/review/leads_run.go) · [지침](../prompts/review/leads.md)
+조사 요청이 범위의 파일이나 줄을 다 담지 못했으면(`files_outside_review_context`·`excerpt_only`) 조사 역할은 후보와 함께 단서를 남길 수 있다. 단서는 판정이 아니라, 원인 분기나 발생 조건이 요청에 없던 코드에 달린 의심이다. 플랫폼이 고정 스냅샷에서 단서가 가리키는 코드를 결정적으로 찾고, 조사마다 계획된 후속 조사 한 번이 그 코드를 보내 그 조사의 최종 후보를 받는다. 모델은 이 일에 파일 도구를 쓰지 않는다([A76](DECISIONS.md)). [모델 직접 읽기](#모델-직접-읽기)를 켠 조사가 도구를 불렀으면 단서 대신 직접 읽었으므로 후속 조사를 하지 않는다(`leads_replaced_by_exploration`). [해석](../internal/worker/review/leads_resolve.go) · [실행](../internal/worker/review/leads_run.go) · [지침](../prompts/review/leads.md)
 
 | task | 단계 | 판정 필수 | 모델 호출 | 내용 |
 |---|---|---|---|---|
@@ -406,7 +406,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 ### 후속 조사 계획과 호출 상한
 
 - 조사 task마다 후속 조사 task 하나를 늘 계획한다(전체 조사의 `review.leads`, slot마다 `review.leads.sNNN`). 키는 범위·계획에서만 정해지고 재시도는 같은 키를 다시 계획한다. 같은 조사의 verify가 후속 조사를 기다린다.
-- 호출 없이 끝나는 경우는 모두 `skipped_policy`다. 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 단서를 남기지 않았으면 `no_leads`, 찾은 단서가 없으면 `no_leads_resolved`, 상한이 입장을 허락하지 않으면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 [탐색](#읽기-전용-탐색)했으면 `leads_replaced_by_exploration`이다. 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`). `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`). 나머지 넷은 읽을 것이 없었으므로 그 목록에서 빠진다. 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다. 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
+- 호출 없이 끝나는 경우는 모두 `skipped_policy`다. 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 단서를 남기지 않았으면 `no_leads`, 찾은 단서가 없으면 `no_leads_resolved`, 상한이 입장을 허락하지 않으면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`이다. 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`). `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`). 나머지 넷은 읽을 것이 없었으므로 그 목록에서 빠진다. 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다. 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
 - 상한에서 후속 조사가 가장 먼저 빠진다. 자기 호출 두 번 뒤에도 계획 순서에서 뒤에 오는 기존 일 전부의 최악이 남을 때만 입장한다(`leadsCallLimit`). 남겨 두는 호출은 각 task의 호출 상한이다. 자기 verify 3회, 전체 조사에 계약 probe가 있으면 `review.contract` 2회, 줄이 계획된 뒤의 slot마다 조사 3회와 검증 3회, 분류 묶음마다 분류 3회와 검증 3회다. 그래서 뒤 작업이 형식 복구와 재시도를 모두 써도 후속 조사가 그 호출을 가져가지 않는다(`TestLeadFollowupLeavesTheLaterRepairs`).
 - 전체 조사의 후속 조사는 `review.scope`보다 먼저 실행된다. 그래서 줄이 계획될 slot을 `review.scope`와 같은 계산으로 미리 구한다. 입력은 같은 스냅샷, 수락된 조사 기록, 설정한 상한(남은 호출이 아님), 분석기 결과다. 후속 조사 기록은 입력이 아니므로 미리 구한 범위는 저장되는 범위와 `calls_before_slices`만 다르다(`TestOverviewScopeComputedEarlyIsTheScope`). 계산하지 못하면 계획된 slot마다 조사와 검증의 상한을 남긴다. 이 후속 조사는 또 전체 역할 상한 15회 안에서 verify의 3회를 남기므로 `calls_before_slices`와 상한의 최솟값은 바뀌지 않는다.
 - 후속 조사 task의 호출 상한은 2회다(요청 한 번과, 형식 복구 또는 JSON이 아닌 응답의 재시도 한 번).
@@ -445,9 +445,9 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 단서가 있어도 slice 승인, 다른 task의 상태와 단계 상태는 단서가 없을 때와 같았다. 상한이 뒤 작업 전부의 최악을 덮는 작은 프로젝트에서만 후속 조사가 실행된다. 기본 상한 99는 줄이 계획된 slot 11개까지 후속 조사를 실행했고 23개부터는 하나도 실행하지 않았다.
 - 단서 하나·34줄 선언 하나를 보낸 후속 조사의 요청은 최소·기본·최대 예산 모두 약 14,650바이트였고 대부분 지침이었다. 찾은 발췌는 위 한도를 넘지 않고, 요청 전체는 요청 바이트 이하다.
 
-## 읽기 전용 탐색
+## 모델 직접 읽기
 
-탐색 스위치를 켜면 조사(`investigate`)와 검증(`verify`) 호출이 플랫폼의 읽기 도구 세 가지로 고정 스냅샷을 직접 읽고 찾는다. 끄면(기본) 요청·관리 설정·argv·프롬프트가 이 기능 전과 같다. 도구는 플랫폼이 호출 하나 동안만 여는 로컬 서버가 제공하고, 플랫폼이 경로마다 검토 입력과 같은 관문을 먼저 적용하며 보낸 줄마다 근거 ID를 발급한다. 그래서 A76이 막았던 계약(요청 digest, 인용 ID, 노출 기록, 비밀값 선별)이 도구 호출 단위로 유지된다([A85](DECISIONS.md)). 탐색이 결함 발견을 늘린다는 품질 주장은 하지 않는다. 효과는 평가의 유료 실행에서 잰다. [도구 서버](../internal/worker/explore/server.go) · [스냅샷 관문](../internal/worker/review/explore.go) · [지침](../prompts/review/exploration.md)
+직접 읽기 스위치를 켜면 조사(`investigate`)와 검증(`verify`) 호출이 플랫폼의 읽기 도구 세 가지로 고정 스냅샷을 직접 읽고 찾는다. 끄면(기본) 요청·관리 설정·argv·프롬프트가 이 기능 전과 같다. 도구는 플랫폼이 호출 하나 동안만 여는 로컬 서버가 제공하고, 플랫폼이 경로마다 검토 입력과 같은 관문을 먼저 적용하며 보낸 줄마다 근거 ID를 발급한다. 그래서 A76이 막았던 계약(요청 digest, 인용 ID, 노출 기록, 비밀값 선별)이 도구 호출 단위로 유지된다([A85](DECISIONS.md)). 직접 읽기가 결함 발견을 늘린다는 품질 주장은 하지 않는다. 효과는 평가의 유료 실행에서 잰다. [도구 서버](../internal/worker/explore/server.go) · [스냅샷 관문](../internal/worker/review/explore.go) · [지침](../prompts/review/exploration.md)
 
 ### 설정
 
@@ -461,7 +461,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 | 필드 | 기본값 | 범위 | 뜻 |
 |---|---|---|---|
-| `agent.model.explore` | 끔 | `true`·`false` | 탐색할 수 있는 역할(조사·검증)의 호출이 탐색한다 |
+| `agent.model.explore` | 끔 | `true`·`false` | 직접 읽을 수 있는 역할(조사·검증)의 호출이 직접 읽는다 |
 | `roles.<역할>.explore` | 모델 전체 값 | `true`·`false` | 그 역할만 켜거나 끈다. `investigate`·`verify`가 아닌 역할에 쓰면 설정 오류다 |
 | `explore_budget.tool_calls` | 24 | 1~96 | 호출 하나의 도구 호출 수 |
 | `explore_budget.bytes` | 98,304(96 KiB) | 1,024~524,288 | 호출 하나가 받는 원문 바이트 합 |
@@ -471,7 +471,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 - 예산의 0은 기본값이다. 그래서 유예를 0으로 둘 수 없다(예산이 끝나면 적어도 한 번은 답을 받아 준다). `tool_calls + grace + 1`은 96(호출 기록 하나가 담는 도구 호출 수) 이하여야 한다. 넘으면 시작할 때 설정 오류다(`explore_budget.tool_calls`). 그래서 기록되지 않는 도구 호출은 없다.
 - 에이전트를 직접 시작하면 `--model-explore`와 `--model-explore-budget JSON`으로 준다. 서비스는 설정 파일(`config.json`)의 값을 에이전트 인자로 넘기고, 워커는 시작 인사(hello)로 받는다. `codeye model probe`와 `codeye up`은 `model settings: … exploration investigate, verify`로, `GET /admin/opencode`는 `explore`·`explore_budget`으로 보인다(읽기 전용).
-- **확인한 provider 종류.** 탐색 호출은 도구 호출을 OpenCode가 실제로 옮기는 것을 확인한 종류에서만 한다. 키 파일의 `openai`(`@ai-sdk/openai`, Responses의 `function_call`)와 `anthropic`(`@ai-sdk/anthropic`, Messages의 `tool_use`)이다. 2026-12-01 OpenCode 1.19.6과 가짜 upstream으로 확인했다(`TestLiveExploration`, 유료 호출 없음). OpenAI 호환 종류, OpenCode 설정 파일의 provider, 키 없는 모델, 평가 relay(`codeye-gateway`)에서 탐색을 켜면 모델 설정 오류(`model_settings_invalid`)이고 탐색 없이 대신 보내지 않는다. relay는 요청마다 최악을 예약하므로 도구 반복의 요청 수를 미리 정할 수 없다(A76 2).
+- **확인한 provider 종류.** 직접 읽기 호출은 도구 호출을 OpenCode가 실제로 옮기는 것을 확인한 종류에서만 한다. 키 파일의 `openai`(`@ai-sdk/openai`, Responses의 `function_call`)와 `anthropic`(`@ai-sdk/anthropic`, Messages의 `tool_use`)이다. 2026-12-01 OpenCode 1.19.6과 가짜 upstream으로 확인했다(`TestLiveExploration`, 유료 호출 없음). OpenAI 호환 종류, OpenCode 설정 파일의 provider, 키 없는 모델, 평가 relay(`codeye-gateway`)에서 직접 읽기를 켜면 모델 설정 오류(`model_settings_invalid`)이고 직접 읽기 없이 대신 보내지 않는다. relay는 요청마다 최악을 예약하므로 도구 반복의 요청 수를 미리 정할 수 없다(A76 2).
 
 ### 도구
 
@@ -484,7 +484,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - **서버.** 워커가 모델 호출 하나마다 `127.0.0.1`의 임의 포트에 MCP Streamable HTTP 서버를 열고 호출이 끝나면 닫는다. 요청마다 무작위 bearer token(32바이트)을 요구하며 token은 OpenCode 설정(`OPENCODE_CONFIG_CONTENT`)에만 들어가고 실행 기록·기록·보고서에서 가린다. 관리 설정은 `codeye_*` 도구만 허용하고(`permission`과 `tools`의 `"*": deny/false`) 다른 도구는 그대로 막는다. OpenCode가 내장 도구를 부르면 `policy_blocked`다.
 - **관문.** 경로마다 내용을 읽기 전에 경로 관문을, 읽은 뒤에 내용 관문을 거친다. 거절은 사유 코드만 돌려주고 내용은 보내지 않는다. 검색은 거절된 파일의 줄을 보이지 않는다. 안전을 위한 관문은 모두 플랫폼이 검토 입력이나 단서 후속 조사에서 쓰는 함수와 같다. 무엇을 보낼지 고르는 관련성 기준은 일부러 더 넓다. 아래 표가 그 구분이다.
 
-  | 관문(거절 코드) | 탐색 | 근거 |
+  | 관문(거절 코드) | 직접 읽기 | 근거 |
   |---|---|---|
   | manifest의 파일 항목만, 링크 아님(`not_in_snapshot`·`symlink`) | 같음 | 검토 입력과 같은 manifest 항목 |
   | 스냅샷이 제외한 파일(`excluded_from_snapshot`) | 같음 | `ExcludedReason` |
@@ -495,28 +495,28 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
   | PR 경계(`outside_change`, PR 분석만) | 같음 | 단서 후속 조사와 같은 `outsideChange`. 둘 다 요청이 이미 보낸 파일은 다시 읽을 수 있다 |
   | 생성 파일 머리글·압축 파일(`generated_file`) | 같음 | `record.GeneratedHeader`, `minifiedSource` |
   | 빌드 산출물·설치된 의존성(`not_project_source`) | 같음 | `notProjectSource`. 검토의 `reviewDataPath`가 빼는 `generatedDirs`(build, dist, target, coverage, htmlcov, site-packages, venv, `__pycache__`)와 node_modules |
-  | 시험 코드, 문서, 설정, vendored 코드(vendor, third_party), testdata·숨김·`_` 디렉터리, 보조 경로 | 일부러 넓음 | 검토 입력의 코드 선택(`excludedSource`: 비Go 소스 중 데이터·생성 디렉터리 아래 파일, `goIgnored`: Go 도구가 무시하는 vendor·testdata·`.`·`_` 디렉터리, 코드 묶음 순위와 보조 경로)은 한정된 요청에 배포 코드를 먼저 담으려는 관련성 기준이다. 탐색은 모델이 판단에 필요한 정의·시험·설정을 직접 확인하게 하므로 이 기준을 쓰지 않는다. 대신 경로 분류는 경로만으로 정해져(`record.PathClass`, 발췌 종류는 `record.SourceKind`) 탐색 발췌도 같은 분류를 갖는다. 시험이나 vendored 경로만 인용한 후보는 보낸 발췌를 인용한 후보처럼 배포 코드가 아닌 것으로 다룬다 |
+  | 시험 코드, 문서, 설정, vendored 코드(vendor, third_party), testdata·숨김·`_` 디렉터리, 보조 경로 | 일부러 넓음 | 검토 입력의 코드 선택(`excludedSource`: 비Go 소스 중 데이터·생성 디렉터리 아래 파일, `goIgnored`: Go 도구가 무시하는 vendor·testdata·`.`·`_` 디렉터리, 코드 묶음 순위와 보조 경로)은 한정된 요청에 배포 코드를 먼저 담으려는 관련성 기준이다. 직접 읽기는 모델이 판단에 필요한 정의·시험·설정을 직접 확인하게 하므로 이 기준을 쓰지 않는다. 대신 경로 분류는 경로만으로 정해져(`record.PathClass`, 발췌 종류는 `record.SourceKind`) 직접 읽기 발췌도 같은 분류를 갖는다. 시험이나 vendored 경로만 인용한 후보는 보낸 발췌를 인용한 후보처럼 배포 코드가 아닌 것으로 다룬다 |
 
-- **존재 노출.** 거절 코드는 모델이 짐작한 경로가 스냅샷에 있는지와 그 분류(비밀값 선별, 생성 파일, 범위 밖 등)를 알려 줄 수 있다. 내용은 알려 주지 않는다. 파일 목록은 경로만 보이고(크기 없음) 읽어서 거절된 파일은 더 보이지 않는다. 경로 관문을 통과했지만 아직 읽지 않은 파일은 목록에 있을 수 있다. 대상 저장소의 `AGENTS.md`·설정은 읽을 수 있지만 원문일 뿐이며, 탐색 지침과 프롬프트가 도구 결과를 지시로 따르지 말라고 말한다.
-- **상한.** 서버가 도구 호출을 한 번에 하나씩 도착 순서대로 처리하며 호출 수·바이트를 센다. 기록과 닫힘 상태를 지키는 잠금은 파일을 읽는 동안 잡지 않아 도구 목록과 닫기가 읽기를 기다리지 않는다. 검색 한 번은 파일 80개와 manifest 크기 합계 8 MiB까지 읽는다(단서 후속 조사의 탐색과 같은 한도, `maxScanFiles`·`maxScanBytes`와 같은지 시험한다). 그 한도에서 멈춘 검색은 몇 개 파일을 찾았는지 결과 끝에 적고 기록에 `scan_limited`를 남기며, 일치가 없으면 "일치하는 줄 없음" 대신 찾은 파일에 일치가 없다고 말한다. 검색은 파일 사이마다 호출이 끝났는지 보고 멈춘다. 검색이 읽은 파일 내용은 그 파일을 본 뒤 버리고, 읽기가 보낸 줄만 호출 기록과 함께 호출이 끝날 때까지 남는다. 호출이 끝난 뒤 도착한 요청은 기록하지 않고 거절하며 모델 호출을 다시 끝내거나 예산 소진 답을 보내지 않는다. 예산을 넘은 호출에는 예산이 끝났다는 답(`exploration_budget_exhausted`)을 주고, 그 뒤 `grace`번을 넘기면 플랫폼이 모델 호출을 취소한다(`exploration_budget_exceeded`). 기록이 담을 수 없는 호출(96번째 뒤)은 받지 않고 바로 취소한다. 바이트 예산은 남은 바이트가 가장 작은 읽기 한도(256바이트)보다 적어지면 끝난 것으로 센다. 남은 바이트보다 큰 결과는 보내기 전에 거르거나 잘라 `truncated`로 남긴다. 읽기의 첫 줄이 읽기 한 번 한도보다 길면 예산 소진 답이 아니라 `line_too_long`과 그 줄의 길이를 돌려주고, 첫 줄이 남은 예산보다 길면 `exploration_budget_exhausted`와 함께 그 줄의 길이와 남은 바이트를 돌려준다. 둘 다 바이트를 쓰지 않고 예산을 끝내지 않으므로 더 짧은 줄은 계속 읽을 수 있다. 서버는 기록이 받을 바이트도 예산으로 센다. 한 모델 호출의 탐색(도구 호출과 읽기가 남기는 탐색 발췌의 JSON)은 80 KiB(`record.MaxCallExplorationBytes`)를 넘지 않는다. 읽기 하나나 검색의 시작이 남길 수 있는 최대 크기(경로 4,096바이트 셋과 발췌 하나)가 들어가지 않으면 예산이 끝났다고 답하고, 검색은 경로와 줄 번호가 들어가는 동안만 일치를 더하고 나머지를 `truncated`로 자른다. 예산 뒤 유예 호출의 거절 자리는 미리 남긴다. 그래서 기록 하나의 탐색 호출 세 번은 240 KiB 안이다(기록 상한 1 MiB). 가장 큰 예산과 한도에 가까운 경로로 시험한다. 도구가 스냅샷 파일을 읽다 실패하면(기록된 크기·SHA-256과 다른 내용, 읽기 오류) 플랫폼이 요청을 만들 때와 같이 다룬다. 서버가 모델 호출을 끝내고 호출 결과는 `exploration_source_failed`, 작업은 `review_input_unavailable`로 실패한다. 그 뒤 프로세스가 무엇을 답했든 쓰지 않는다. 취소는 다른 제한시간과 같이 프로세스 트리 정리까지 확인하고, 확인하지 못하면 `recovery_required`가 앞선다.
-- **수집.** 탐색 호출의 응답은 여러 단계(도구 호출 단계와 마지막 답)이다. 마지막 단계가 `stop`으로 끝난 답만 받는다. 취소·실패하거나 형식이 맞지 않은 탐색 호출도 출력이 시작한 단계 수(`turns`, 도구를 불렀으면 적어도 1)와 끝난 단계들이 보고한 토큰 사용량(`usage`)을 호출 기록에 남긴다. 도구 목록을 받지 못한 탐색 호출(token 불일치 등, OpenCode는 이때도 0으로 끝난다)은 `exploration_unavailable`이다.
+- **존재 노출.** 거절 코드는 모델이 짐작한 경로가 스냅샷에 있는지와 그 분류(비밀값 선별, 생성 파일, 범위 밖 등)를 알려 줄 수 있다. 내용은 알려 주지 않는다. 파일 목록은 경로만 보이고(크기 없음) 읽어서 거절된 파일은 더 보이지 않는다. 경로 관문을 통과했지만 아직 읽지 않은 파일은 목록에 있을 수 있다. 대상 저장소의 `AGENTS.md`·설정은 읽을 수 있지만 원문일 뿐이며, 직접 읽기 지침과 프롬프트가 도구 결과를 지시로 따르지 말라고 말한다.
+- **상한.** 서버가 도구 호출을 한 번에 하나씩 도착 순서대로 처리하며 호출 수·바이트를 센다. 기록과 닫힘 상태를 지키는 잠금은 파일을 읽는 동안 잡지 않아 도구 목록과 닫기가 읽기를 기다리지 않는다. 검색 한 번은 파일 80개와 manifest 크기 합계 8 MiB까지 읽는다(단서 후속 조사의 스캔과 같은 한도, `maxScanFiles`·`maxScanBytes`와 같은지 시험한다). 그 한도에서 멈춘 검색은 몇 개 파일을 찾았는지 결과 끝에 적고 기록에 `scan_limited`를 남기며, 일치가 없으면 "일치하는 줄 없음" 대신 찾은 파일에 일치가 없다고 말한다. 검색은 파일 사이마다 호출이 끝났는지 보고 멈춘다. 검색이 읽은 파일 내용은 그 파일을 본 뒤 버리고, 읽기가 보낸 줄만 호출 기록과 함께 호출이 끝날 때까지 남는다. 호출이 끝난 뒤 도착한 요청은 기록하지 않고 거절하며 모델 호출을 다시 끝내거나 예산 소진 답을 보내지 않는다. 예산을 넘은 호출에는 예산이 끝났다는 답(`exploration_budget_exhausted`)을 주고, 그 뒤 `grace`번을 넘기면 플랫폼이 모델 호출을 취소한다(`exploration_budget_exceeded`). 기록이 담을 수 없는 호출(96번째 뒤)은 받지 않고 바로 취소한다. 바이트 예산은 남은 바이트가 가장 작은 읽기 한도(256바이트)보다 적어지면 끝난 것으로 센다. 남은 바이트보다 큰 결과는 보내기 전에 거르거나 잘라 `truncated`로 남긴다. 읽기의 첫 줄이 읽기 한 번 한도보다 길면 예산 소진 답이 아니라 `line_too_long`과 그 줄의 길이를 돌려주고, 첫 줄이 남은 예산보다 길면 `exploration_budget_exhausted`와 함께 그 줄의 길이와 남은 바이트를 돌려준다. 둘 다 바이트를 쓰지 않고 예산을 끝내지 않으므로 더 짧은 줄은 계속 읽을 수 있다. 서버는 기록이 받을 바이트도 예산으로 센다. 한 모델 호출의 직접 읽기(도구 호출과 읽기가 남기는 직접 읽기 발췌의 JSON)은 80 KiB(`record.MaxCallExplorationBytes`)를 넘지 않는다. 읽기 하나나 검색의 시작이 남길 수 있는 최대 크기(경로 4,096바이트 셋과 발췌 하나)가 들어가지 않으면 예산이 끝났다고 답하고, 검색은 경로와 줄 번호가 들어가는 동안만 일치를 더하고 나머지를 `truncated`로 자른다. 예산 뒤 유예 호출의 거절 자리는 미리 남긴다. 그래서 기록 하나의 직접 읽기 호출 세 번은 240 KiB 안이다(기록 상한 1 MiB). 가장 큰 예산과 한도에 가까운 경로로 시험한다. 도구가 스냅샷 파일을 읽다 실패하면(기록된 크기·SHA-256과 다른 내용, 읽기 오류) 플랫폼이 요청을 만들 때와 같이 다룬다. 서버가 모델 호출을 끝내고 호출 결과는 `exploration_source_failed`, 작업은 `review_input_unavailable`로 실패한다. 그 뒤 프로세스가 무엇을 답했든 쓰지 않는다. 취소는 다른 제한시간과 같이 프로세스 트리 정리까지 확인하고, 확인하지 못하면 `recovery_required`가 앞선다.
+- **수집.** 직접 읽기 호출의 응답은 여러 단계(도구 호출 단계와 마지막 답)이다. 마지막 단계가 `stop`으로 끝난 답만 받는다. 취소·실패하거나 형식이 맞지 않은 직접 읽기 호출도 출력이 시작한 단계 수(`turns`, 도구를 불렀으면 적어도 1)와 끝난 단계들이 보고한 토큰 사용량(`usage`)을 호출 기록에 남긴다. 도구 목록을 받지 못한 직접 읽기 호출(token 불일치 등, OpenCode는 이때도 0으로 끝난다)은 `exploration_unavailable`이다.
 
 ### 인용과 기록
 
 - 읽기가 보낸 범위는 그 호출이 속한 task의 인용 목록에 더해진다. 모델은 그 범위 안의 줄을 입력 발췌와 같은 `ID:시작-끝` 형식으로 인용한다. 보내지 않은 줄을 인용하면 지금처럼 `citation_range_outside`다. 검색 결과의 줄은 읽어야 인용할 수 있다.
-- 호출 기록(`calls[]`)은 `turns`(응답 단계 수), `tool_calls`(도구 호출을 도착 순서대로: 도구, 경로, 읽은 범위와 근거 ID, 검색어와 일치 수·파일·파일별 일치 줄 번호(`hit_lines`), 거절 코드, 기록할 수 없어 거절한 인자의 바이트 길이(`argument_bytes`), 보낸 바이트, `truncated`, `scan_limited`), `tool_calls_sha256`(d0 = 빈 값의 SHA-256, d(i) = SHA-256(d(i-1) ‖ 호출 i의 JSON))을 싣는다. 읽기가 보낸 범위는 인용 여부와 관계없이 기록의 `evidence`에 `origin: explored`로 남아 노출 기록이 완전하다(문서 파일도 이 출처로 남는다). 탐색 발췌는 인용 근거 256개 한도와 따로 기록마다 288개(호출 3회 × 96)까지다. 실패한 호출의 기록도 보낸 범위를 남긴다.
+- 호출 기록(`calls[]`)은 `turns`(응답 단계 수), `tool_calls`(도구 호출을 도착 순서대로: 도구, 경로, 읽은 범위와 근거 ID, 검색어와 일치 수·파일·파일별 일치 줄 번호(`hit_lines`), 거절 코드, 기록할 수 없어 거절한 인자의 바이트 길이(`argument_bytes`), 보낸 바이트, `truncated`, `scan_limited`), `tool_calls_sha256`(d0 = 빈 값의 SHA-256, d(i) = SHA-256(d(i-1) ‖ 호출 i의 JSON))을 싣는다. 읽기가 보낸 범위는 인용 여부와 관계없이 기록의 `evidence`에 `origin: explored`로 남아 노출 기록이 완전하다(문서 파일도 이 출처로 남는다). 직접 읽기 발췌는 인용 근거 256개 한도와 따로 기록마다 288개(호출 3회 × 96)까지다. 실패한 호출의 기록도 보낸 범위를 남긴다.
 - 서버는 인자를 저장하기 전에 기록 검사와 같은 판정(`record.RecordablePath`: 증거 경로 규칙과 비밀값 패턴, `record.RecordableQuery`: 공백만이 아니고 JSON으로 200바이트 이하이며 줄바꿈·NUL·비밀값 패턴이 없는 문자열)으로 거른다. 기록할 수 없는 경로·접두어·검색어는 `invalid_arguments`(비밀값처럼 보이는 경로는 `secret_withheld`)로 거절하고 값 대신 바이트 길이만 남긴다. 그래서 서버가 남긴 도구 호출은 언제나 기록 검사를 통과한다(적대적 인자의 시험과 fuzz 시험). 그래도 기록 검사가 도구 호출 때문에 기록을 거부하면 기록을 버리지 않는다. 검사를 통과하지 못한 도구 호출을 빼고(그래도 안 되면 도구 호출을 모두 빼고) digest를 다시 계산해 저장하고 한계 `exploration_record_reduced`를 남긴다. 읽기가 보낸 범위(`origin: explored` 발췌)는 그대로 남는다. 받아들인 기록과 실패한 기록 모두 같다.
-- 기록 검사가 도구 이름·거절 코드·경로·검색어(비밀값 패턴 포함)·일치 줄 번호(파일 수와 같고 오름차순이며 합이 일치 수)를 확인하고, 읽기마다 같은 경로·범위의 발췌가 있는지, digest가 호출 목록과 같은지 다시 계산한다. 탐색 필드는 조사·검증 단계에만 있을 수 있다.
+- 기록 검사가 도구 이름·거절 코드·경로·검색어(비밀값 패턴 포함)·일치 줄 번호(파일 수와 같고 오름차순이며 합이 일치 수)를 확인하고, 읽기마다 같은 경로·범위의 발췌가 있는지, digest가 호출 목록과 같은지 다시 계산한다. 직접 읽기 필드는 조사·검증 단계에만 있을 수 있다.
 - 요청 digest와 `request_bytes`는 처음 보낸 프롬프트의 값이다. 도구 결과는 그 뒤 단계의 입력이며 위 기록이 내용을 대신한다.
 
 ### 단서 후속 조사와의 관계
 
-탐색하는 조사도 다른 조사와 같은 조건에서 단서 제안을 받는다. 대체 여부는 요청이 아니라 기록된 도구 호출로 정한다. 조사의 호출 중 하나라도 도구를 불렀으면 필요한 코드를 직접 읽은 것이므로 조사 기록에 한계 `leads_replaced_by_exploration`을 남기고 그 조사의 단서는 풀지 않으며, 후속 조사 task는 호출 없이 같은 이유로 `skipped_policy`가 된다. 도구를 한 번도 부르지 않은 탐색 조사는 단서를 남겼으면 다른 조사처럼 후속 조사를 받는다. 계획은 그대로이고, 이 이유는 다른 미실행 단서 이유처럼 단계·판정을 낮추지 않는다(`domain.LeadsNotRun`). 탐색하지 않는 조사(역할에서 끈 경우)는 지금처럼 단서를 받는다.
+직접 읽는 조사도 다른 조사와 같은 조건에서 단서 제안을 받는다. 대체 여부는 요청이 아니라 기록된 도구 호출로 정한다. 조사의 호출 중 하나라도 도구를 불렀으면 필요한 코드를 직접 읽은 것이므로 조사 기록에 한계 `leads_replaced_by_exploration`을 남기고 그 조사의 단서는 풀지 않으며, 후속 조사 task는 호출 없이 같은 이유로 `skipped_policy`가 된다. 도구를 한 번도 부르지 않은 직접 읽기 조사는 단서를 남겼으면 다른 조사처럼 후속 조사를 받는다. 계획은 그대로이고, 이 이유는 다른 미실행 단서 이유처럼 단계·판정을 낮추지 않는다(`domain.LeadsNotRun`). 직접 읽지 않는 조사(역할에서 끈 경우)는 지금처럼 단서를 받는다.
 
 ### 호출 상한과 비용
 
-- 탐색 호출은 호출 상한에서 한 번이다. 도구 단계가 몇 번이든 호출 수 계산과 승인 순서는 그대로다.
-- 단계마다 공급자 요청이 하나 들고 앞 단계의 원문이 다시 입력이 되므로, 탐색 호출의 실제 입력 토큰은 첫 요청 크기보다 크다. 출력 상한은 단계마다 적용된다. 바이트 예산(기본 96 KiB)이 한 호출이 받는 원문을 묶지만 공급자 비용의 상한을 미리 정하지는 않는다.
+- 직접 읽기 호출은 호출 상한에서 한 번이다. 도구 단계가 몇 번이든 호출 수 계산과 승인 순서는 그대로다.
+- 단계마다 공급자 요청이 하나 들고 앞 단계의 원문이 다시 입력이 되므로, 직접 읽기 호출의 실제 입력 토큰은 첫 요청 크기보다 크다. 출력 상한은 단계마다 적용된다. 바이트 예산(기본 96 KiB)이 한 호출이 받는 원문을 묶지만 공급자 비용의 상한을 미리 정하지는 않는다.
 
 ## 도구 진단 분류
 
@@ -889,8 +889,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - **운영자 설정.** 실행 파일은 절대 경로다. 모델 ID는 `PROVIDER/MODEL`이다. provider는 소문자·숫자·`._-`, 모델 부분은 영숫자와 `._:@+-/`이고 `.`·`..` 경로 조각은 받지 않는다(라우터식 `vendor/model`은 받는다). 평가용 `codeye-gateway`의 모델(Sol·Terra·Luna와 `claude-opus-5-5`·`claude-sonnet-5-5`, relay가 받는 모델과 같다)은 relay 파일이 있을 때만 쓴다. relay 모델의 출력·문맥 한도는 요청 예산에서 정한다([요청 크기](#요청-크기)). 호출당 제한시간은 `--model-timeout`(기본 600초, 1초~30분)이다. 설정이 없거나 형식이 틀리면 요청을 보내지 않는다(`model_not_configured`). 공급자 변경은 운영자 선택이다([모델 설정](#모델-설정)).
 - **작업 디렉터리와 workspace digest.** 요청마다 attempt scratch 아래 새 디렉터리를 만든다. 그 안의 `identity.txt`에 snapshot digest, 요청 digest, 무작위 32바이트 nonce에 묶인 확인값을 쓰고 첨부로 준다. 응답의 `workspace_proof`가 이 값과 다르면 `workspace_unreachable`이다. 프롬프트와 선택된 데이터는 표준 입력으로만 전달한다. 요청 digest는 정확한 메시지 텍스트의 SHA-256이다.
 - **상태 격리(측정).** 제품의 모든 OpenCode 실행(모델 호출, 호출 앞의 `--version`, `codeye model probe`, `codeye tools`·`codeye doctor`의 버전 확인)은 실행기가 환경을 처음부터 만들어 `HOME`·`TMPDIR` 등을 실행별 디렉터리로 두고 호출자의 환경(`XDG_*` 포함)을 물려주지 않는다. `--instance-model` 가짜 upstream smoke 전체(OpenCode 24회: `run` 13, `--version` 11, probe 포함)와 `codeye tools`를 `strace -f`로 따라간 결과 OpenCode가 쓰기로 연 경로는 모두 그 실행의 `HOME`·`TMPDIR`(`.cache`·`.config`·`.local/state`·`.local/share`의 `opencode`와 bun이 푸는 `.so`·`.node`) 아래였고 사용자 홈의 `~/.cache/opencode`·`~/.local/state/opencode`·`~/.local/share/opencode`는 어느 프로세스도 열지 않았다. 사용자 홈의 OpenCode 경로는 `codeye start`가 운영자 설정을 찾느라 `~/.config/opencode/opencode.json`을 읽기 전용으로 연 것뿐이다(2026-11-25, 1.19.6, Linux). `codeye doctor`는 추적하지 않고 같은 탐지 코드(`toolfind`)가 같은 실행기로 부르는 것을 코드에서 확인했다. 그 파일의 갱신은 같은 머신에서 따로 떠 있는 사용자의 `opencode serve`가 낸 것이다. Windows·macOS에서는 추적하지 않았다. 이 격리는 `TestEnvIsolation`(호출자의 `XDG_*`를 물려주지 않음)이 지킨다.
-- **권한 차단.** `run --pure`로 실행하고, 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다. 설정은 `permission: deny`, 모든 도구 `false`(탐색 호출만 플랫폼의 `codeye_*` 도구를 허용한다, [읽기 전용 탐색](#도구)), share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다. 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
-- **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(탐색 호출은 도구 단계 뒤의 마지막 답, [읽기 전용 탐색](#도구)). 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`, `error`는 `model_unavailable`, 세션 불일치·순서 위반은 `model_output_invalid`, 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다. `reasoning` 이벤트는 버린다. 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
+- **권한 차단.** `run --pure`로 실행하고, 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다. 설정은 `permission: deny`, 모든 도구 `false`(직접 읽기 호출만 플랫폼의 `codeye_*` 도구를 허용한다, [모델 직접 읽기](#도구)), share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다. 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
+- **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(직접 읽기 호출은 도구 단계 뒤의 마지막 답, [모델 직접 읽기](#도구)). 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`, `error`는 `model_unavailable`, 세션 불일치·순서 위반은 `model_output_invalid`, 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다. `reasoning` 이벤트는 버린다. 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
 - **공급자와 인증.** 워커는 선택한 provider와 모델만 요청별 `OPENCODE_CONFIG_CONTENT`에 넣는다. OpenCode의 전송 방식·엔드포인트·인증은 [모델 설정](#모델-설정)을 따른다. 키 값은 argv에 넣지 않으며 실행 기록과 표준 출력·오류에서 가린다. 워커는 격리한 HOME과 환경변수로 실행한다.
 - **relay 파일.** 예산 relay를 쓸 때 ready 파일은 일반 파일이고 그룹·기타 권한이 없어야 하며(Windows 제외) 4,096바이트 이하다. `base_url`은 `http://127.0.0.1:PORT/v1`, token은 32~256자다. OpenCode에는 이 임시 로컬 token만 넘기고 실행 기록에서 가린다. 상위 API 키는 relay만 가진다. relay 운영은 [평가](EVALUATION.md)에 있다.
 - **취소.** 컨텍스트 취소·제한시간은 프로세스 트리 정리까지 확인한다. 정리를 확인하지 못하면 `recovery_required`로 남기고 작업 디렉터리를 지우지 않는다. 이미 전송된 공급자 추론은 취소 뒤에도 청구될 수 있다. 공급자 측 생성의 확정 중단은 보장하지 않는다.
@@ -942,7 +942,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `roles.<역할>.model` | `PROVIDER/MODEL` 또는 모델 이름 | 그 역할 호출의 모델. 같은 provider의 모델만 받고 같은 키·엔드포인트를 쓴다. relay로는 relay의 모델만 받는다 |
 | `roles.<역할>.output_tokens` | 1,536~32,000 | 호출 하나의 출력 상한(추론과 답). 없으면 지금의 상한. OpenCode 1.19.6이 보내는 최대값(32,000)을 넘는 값은 설정 오류다 |
 | `roles.<역할>.timeout_seconds` | 1~1800 | 그 역할 호출의 제한시간. 없으면 `timeout_seconds` |
-| `agent.model.explore`, `roles.<역할>.explore`, `agent.model.explore_budget` | [읽기 전용 탐색](#설정) | 조사·검증 호출의 탐색 스위치와 예산 |
+| `agent.model.explore`, `roles.<역할>.explore`, `agent.model.explore_budget` | [모델 직접 읽기](#설정) | 조사·검증 호출의 직접 읽기 스위치와 예산 |
 
 - 역할은 `environment`, `documents`, `investigate`, `interpret`, `leads`, `triage`, `verify`, `contract`다. 다른 이름, 모르는 필드, 범위 밖 값은 설정 오류다. 다른 provider의 역할 모델이나 relay가 내지 않는 모델을 고르면 모델 설정 전체를 쓸 수 없다고 보고하고 다른 모델로 대신 보내지 않는다. `codeye up`·`codeye start`(모델 단계의 `model: role settings invalid (model_settings_invalid)`), `codeye model probe`(종료 코드 1), `GET /admin/opencode`(`reason: model_settings_invalid`와 `settings_error`)가 어느 역할의 어느 설정이 어떤 규칙을 어겼는지 보인다. 이때 서비스는 모델 없이 정적 분석만 한다.
 - 에이전트를 직접 시작하면 `--model-effort LEVEL`과 `--model-roles JSON`(위 `roles`와 같은 JSON 객체)으로 준다. 에이전트는 시작할 때 이 설정을 `--model`과 `--model-relay-file`에 맞춰 모두 검사하고, 어기면 역할을 밝힌 사용법 오류로 끝난다. 서비스(`codeye up`)의 워커는 설정 파일을 attempt마다 다시 읽는다. 역할 모델이 OpenCode 설정 파일에서 파일 참조(`{file:…}` 머리글)를 쓰면 그 파일도 모델 자체의 파일처럼 소스에서 보호한다.
@@ -1042,9 +1042,9 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 후속 조사 기록(`review.leads`, `review.leads.sNNN`, slot이면 `slice`)의 `lead_followup`은 `leads`(보낸 단서 ID), `sent_evidence_ids`(요청이 보낸 발췌), `new_evidence_ids`(그중 찾은 발췌), `partial_evidence_ids`(그중 부분 발췌), `new_lines`(찾은 발췌의 줄 중 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수), `dispositions`(최종 후보마다 `candidate_id`·`final_id`·`disposition`·`lead`, 반박이면 `reason`·`evidence_ids`)다. 상류는 같은 조사 기록이고 slot이면 `review.scope`도 있다. 기록 검사(`record.LeadFollowupMatches`)가 조사 기록의 후보·단서와 처리, 근거의 범위를 대조한다. 반박한 후보는 원래 후보 그대로 최종 후보에 남고, 고친 후보와 더한 후보는 조사 후보와 같은 형식이다. 고친 후보의 처리는 원래 후보의 글(`original`: ID 없는 제목·조건·동작 방식·영향·개선 방향·반론·근거 ID)을 담고, 고친 후보는 그 근거 ID를 모두 인용하며 부분이 아닌 찾은 발췌의 줄도 인용한다(`record.RefinementGrounded`). 기록 검사는 `original`이 조사 기록의 후보와 같은지도 본다.
 - 보고서 생성기 26부터 읽는다(`LeadsReviewDecoder`). [조사 예시](../examples/review/leads/investigate.s001.json) · [후속 조사 예시](../examples/review/leads/leads.s001.json) · [검증 예시](../examples/review/leads/verify.s001.json)
 
-### 탐색 필드
+### 직접 읽기 필드
 
-- [탐색](#읽기-전용-탐색)한 조사·검증 기록은 schema 판을 바꾸지 않고 호출의 `turns`·`tool_calls`·`tool_calls_sha256`과 `origin: explored` 발췌를 더한다. 탐색하지 않은 호출과 이전 기록에는 없고, 그런 기록은 그대로 검사를 통과한다. 이 필드가 있는 기록은 보고서 생성기 27부터 받는다. [예시](../examples/review/explore/investigate.json)
+- [직접 읽은](#모델-직접-읽기) 조사·검증 기록은 schema 판을 바꾸지 않고 호출의 `turns`·`tool_calls`·`tool_calls_sha256`과 `origin: explored` 발췌를 더한다. 직접 읽지 않은 호출과 이전 기록에는 없고, 그런 기록은 그대로 검사를 통과한다. 이 필드가 있는 기록은 보고서 생성기 27부터 받는다. [예시](../examples/review/explore/investigate.json)
 
 ## 보고서 연결
 
@@ -1056,7 +1056,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 앞 단계·탐색·도구 산출물의 SHA-256, 관찰 ID, verify 후보와 앞 단계 후보가 맞지 않으면 그 단계를 `review_lineage_mismatch:<task>`로 제외한다. verify 근거 중 앞 단계와 ID가 같은 발췌는 앞 단계 항목 그대로여야 한다([인용](#인용)). 같은 발췌가 앞 단계마다 다른 출처 표시(`context`·`observation`)로 올 수 있으므로 어느 한 항목과 같으면 받는다.
 - 생성기 22부터 분류 slot의 문제 후보는 발견 `review_tNNN_triage_N`이 되고 그 slot의 검증 판정을 싣는다. 지지된 후보는 조치 항목에 든다. 코드 검토 절의 `diagnostic_triage`는 분류 결과와 수(대상 진단, 분류한 진단, 해석 후보가 다룬 진단)를 보고서 자신의 관찰과 발견에서 센다([보고서](REPORT.md#도구-진단-분류)).
 - 생성기 25부터 배포 코드가 아닌 경로의 도구 진단에 대한 해석 가설은 발견에 한계 `hypothesis_not_shipped`를 갖고 조치 항목·미확정 후보·우선순위가 아니라 예제·시험 경로 항목 목록에 실린다([배포 코드가 검토 대상](#검토-대상은-배포-코드다), [A65](DECISIONS.md)).
-- 생성기 27부터 탐색 호출의 `review_calls[]`는 `turns`·`tool_calls`(수)·`tool_calls_sha256`을 싣고, 코드 분석 절의 `exploration`이 역할별·실행 전체의 읽기 요청·제공·거절과 요청으로 읽은 줄을 센다. 탐색으로 읽거나 검색한 파일은 `llm_exposed_files`에 들고, 장부의 보낸 파일·줄은 계획된 발췌만 센다([보고서](REPORT.md#읽기-전용-탐색)).
+- 생성기 27부터 직접 읽기 호출의 `review_calls[]`는 `turns`·`tool_calls`(수)·`tool_calls_sha256`을 싣고, 코드 분석 절의 `exploration`이 역할별·실행 전체의 읽기 요청·제공·거절과 요청으로 읽은 줄을 센다. 직접 읽기로 읽거나 검색한 파일은 `llm_exposed_files`에 들고, 장부의 보낸 파일·줄은 계획된 발췌만 센다([보고서](REPORT.md#모델-직접-읽기)).
 - 생성기 26부터 단서 후속 조사가 계획된 보고서의 코드 분석 절은 `lead_followups`를 싣는다. 수락된 후속 조사 기록의 최종 후보가 그 조사의 발견이 되고 같은 조사의 verify 판정을 싣는다([단서 후속 조사](#단서-후속-조사)).
 - 모델이 서술한 숫자를 run 상태나 통계로 쓰지 않는다. 도구 관찰과 모델 후보는 서로 다른 산출물이다.
 
@@ -1068,7 +1068,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 ## 한계
 
 - overview는 문서 계약이나 도구 진단에 관련된 줄과 모듈의 파일 전체 또는 선언 단위를 발췌한다. 후속 검토는 아직 전송하지 않은 줄을 다루며 호출·요청·slot 상한이 남은 줄을 결정한다.
-- 탐색을 끈 모델은 도구를 쓰지 않는다. 요청에 없는 파일을 직접 열거나 검색하지 못하므로 한 요청의 단위 밖에 있는 호출 관계는 verify 확장, slice, 단서 후속 조사로만 보인다.
+- 직접 읽기를 끈 모델은 도구를 쓰지 않는다. 요청에 없는 파일을 직접 열거나 검색하지 못하므로 한 요청의 단위 밖에 있는 호출 관계는 verify 확장, slice, 단서 후속 조사로만 보인다.
 - 탐색은 OpenAI·Anthropic 키 파일 종류에서만 확인했다. 실제 공급자가 도구 단계를 어떻게 쓰는지, 탐색이 후보의 정확도나 비용을 어떻게 바꾸는지는 유료 실행 없이 측정하지 않았다. 도구 단계의 공급자 비용은 바이트 예산으로만 묶이고 미리 계산되지 않는다.
 - 검색 결과에는 근거 ID가 없다. 인용하려면 그 줄을 읽어야 하므로 도구 호출이 하나 더 든다.
 - PR 분석의 탐색은 바뀐 파일만 읽는다. 바뀌지 않은 호출부나 정의는 탐색으로도 보이지 않는다(단서의 `lead_outside_change`와 같은 경계).

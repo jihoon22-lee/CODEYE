@@ -1,5 +1,5 @@
 // Package explore serves the read-only exploration of one model call
-// (docs/REVIEW.md#읽기-전용-탐색): a loopback MCP endpoint that OpenCode
+// (docs/REVIEW.md#모델-직접-읽기): a loopback MCP endpoint that OpenCode
 // reaches as the remote server "codeye" and whose tools read and search the
 // run's fixed snapshot. Every byte it serves comes from a Source, which
 // applies the review's gates before anything leaves the platform; every

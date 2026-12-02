@@ -246,7 +246,7 @@ type Model struct {
 	// Explore turns the read-only exploration of the exploring roles on
 	// (codeye agent --model-explore; a role's roles.<role>.explore decides
 	// for that role) and ExploreBudget bounds each exploring call (codeye
-	// agent --model-explore-budget; docs/REVIEW.md#읽기-전용-탐색). Both
+	// agent --model-explore-budget; docs/REVIEW.md#모델-직접-읽기). Both
 	// absent: no call explores, the requests of before these fields.
 	Explore       bool            `json:"explore,omitempty"`
 	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`

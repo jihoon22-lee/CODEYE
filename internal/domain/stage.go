@@ -58,7 +58,7 @@ const (
 	ReasonLeadsNotAdmitted = "leads_not_admitted"
 	ReasonLeadsSlotNotRun  = "leads_slot_not_run"
 	// ReasonLeadsReplaced: the investigation explored the snapshot itself
-	// (docs/REVIEW.md#읽기-전용-탐색), so the platform-resolved follow-up was
+	// (docs/REVIEW.md#모델-직접-읽기), so the platform-resolved follow-up was
 	// not planned for it.
 	ReasonLeadsReplaced = "leads_replaced_by_exploration"
 )

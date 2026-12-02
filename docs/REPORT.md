@@ -66,7 +66,7 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 | 4 | 정적 분석 | `static_analysis` | 생태계(`languages[].ecosystem`)별, 그 안에서 분석기 task별 한 행: 목적, 작업 상태·사유, 결과 수락 여부, exit class, 규칙 팩, 범위·처리 파일 수, 규칙별 관찰 수, 관찰·발견 ID |
 | 5 | 구조·중복 지표 | `metrics` | 복잡도·중복 분석기 작업과 측정값(이름·단위·임계값·최댓값·관찰 ID), Go 내부 패키지 의존 관계 |
 | 6 | 비밀정보 | `secrets` | 비밀정보 분석기 task, 탐지마다 규칙·위치·근거 상태·관찰 ID·도구 발견 ID, 모델 입력에서 비밀값을 걸렀는지(`model_input`) |
-| 7 | 코드 분석(모델 검토) | `code_review` | 지침 팩, 역할별 결과, 호출 수·수락 수·요청 바이트, 모델에 노출한 파일 수, 해석 한계, 모델 후보 발견 ID, slice가 계획된 실행이면 [모듈별 검토 장부](#모듈별-검토-장부)(`ledger`), 분류 slot이 계획된 실행이면 [도구 진단 분류](#도구-진단-분류)(`diagnostic_triage`, builder 22부터), 단서 후속 조사가 계획된 실행이면 [단서 후속 조사](#단서-후속-조사)(`lead_followups`, builder 26부터), 탐색한 호출이 있으면 [읽기 전용 탐색](#읽기-전용-탐색)(`exploration`, builder 27부터) |
+| 7 | 코드 분석(모델 검토) | `code_review` | 지침 팩, 역할별 결과, 호출 수·수락 수·요청 바이트, 모델에 노출한 파일 수, 해석 한계, 모델 후보 발견 ID, slice가 계획된 실행이면 [모듈별 검토 장부](#모듈별-검토-장부)(`ledger`), 분류 slot이 계획된 실행이면 [도구 진단 분류](#도구-진단-분류)(`diagnostic_triage`, builder 22부터), 단서 후속 조사가 계획된 실행이면 [단서 후속 조사](#단서-후속-조사)(`lead_followups`, builder 26부터), 직접 읽은 호출이 있으면 [모델 직접 읽기](#모델-직접-읽기)(`exploration`, builder 27부터) |
 | 8 | 분석 공백 | `gaps` | 분석하지 못했거나 일부만 분석한 범위(`section`, `code`, 선택 `subject`·`detail`). 비어 있으면 생략한다. |
 
 "이전 실행과 비교"는 저장 문서의 절이 아니다. 비교는 요청마다 계산하므로([run 비교](#run-비교)) 웹 화면만 종합 아래에 그 결과를 따로 보여주고, 내보내기에는 넣지 않는다.
@@ -154,7 +154,7 @@ builder 26부터 단서 후속 조사(`review.leads`·`review.leads.sNNN`, [검�
 | `leads_asked`, `leads_resolved` | 수락된 조사 기록이 남긴 단서와 그중 플랫폼이 스냅샷에서 찾은 단서 |
 | `leads_unresolved` | 찾지 못한 단서의 이유별 수(`lead_definition_not_found`·`lead_secret_withheld` 등). `leads_asked = leads_resolved + 합`이다 |
 | `tasks_planned`, `tasks_run`, `tasks_accepted` | 계획된 후속 조사 task, 그중 `coverage.review_calls`에 호출이 하나 이상 있는 task, 결과를 받아들인 task |
-| `tasks_not_run` | 호출이 없는 task의 이유별 수(이유가 없으면 상태). `leads_not_offered`(요청이 단서를 받지 않음), `no_leads`(받았지만 남기지 않음), `no_leads_resolved`, `leads_not_admitted`(상한), `leads_slot_not_run`(slot 조사가 상한으로 실행되지 않음), `leads_replaced_by_exploration`(조사가 [탐색](#읽기-전용-탐색)함), 조사가 실행되지 않은 이유, 호출 전의 실패 이유다. task 행과 같아야 한다 |
+| `tasks_not_run` | 호출이 없는 task의 이유별 수(이유가 없으면 상태). `leads_not_offered`(요청이 단서를 받지 않음), `no_leads`(받았지만 남기지 않음), `no_leads_resolved`, `leads_not_admitted`(상한), `leads_slot_not_run`(slot 조사가 상한으로 실행되지 않음), `leads_replaced_by_exploration`(조사가 [직접 읽기](#모델-직접-읽기)함), 조사가 실행되지 않은 이유, 호출 전의 실패 이유다. task 행과 같아야 한다 |
 | `calls` | `coverage.review_calls` 가운데 후속 조사 task의 호출 수 |
 | `new_excerpts`, `new_lines` | 수락된 후속 조사가 새로 보낸 찾은 발췌, 그 줄 가운데 따라간 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수(여러 후속 조사가 같은 줄을 보내도 한 번) |
 | `dispositions` | 수락된 후속 조사 뒤 후보의 처리별 수(`kept`·`refined`·`contested`·`added`) |
@@ -164,25 +164,25 @@ builder 26부터 단서 후속 조사(`review.leads`·`review.leads.sNNN`, [검�
 - 장부의 `calls_used`는 slot 후속 조사 기록의 호출을 slice처럼 더하고, 전체 조사의 후속 조사 호출은 `calls_before_slices`에 들어 있다.
 - Markdown·HTML의 코드 분석 절과 웹 보고서 패널의 코드 분석 탭에 "단서 후속 조사" 단락이 있고, 찾지 못한 단서와 호출하지 않은 후속 조사는 공유 사유 문구(`code_labels_ko.json`)와 함께 따로 센다. 고친 발견의 카드와 상세는 "단서 후속 조사가 고친 후보" 줄에 원래 후보 ID, 단서, task와 원래 제목을 보인다.
 
-### 읽기 전용 탐색
+### 모델 직접 읽기
 
-builder 27부터 탐색한 호출([검토](REVIEW.md#읽기-전용-탐색))이 있는 보고서의 코드 분석 절은 `exploration`을 싣는다. 탐색한 호출이 없으면 필드가 없고, 이전 리비전에는 없다. [생성과 검증](../internal/report/review_exploration.go)
+builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))이 있는 보고서의 코드 분석 절은 `exploration`을 싣는다. 직접 읽은 호출이 없으면 필드가 없고, 이전 리비전에는 없다. [생성과 검증](../internal/report/review_exploration.go)
 
 | 필드 | 내용 |
 |---|---|
 | `run` | 실행 전체의 수. `roles`의 합이고, `lines_read`·`files_read`만 실행 전체에서 한 번씩 센다 |
-| `roles[]` | 탐색한 역할(`investigate`, `verify` 순)마다 같은 수와 `role` |
-| `calls`, `tool_calls` | 탐색 호출 수와 그 도구 호출 수. `coverage.review_calls`의 `turns`가 있는 호출과 그 `tool_calls`의 합과 같다 |
+| `roles[]` | 직접 읽은 역할(`investigate`, `verify` 순)마다 같은 수와 `role` |
+| `calls`, `tool_calls` | 직접 읽기 호출 수와 그 도구 호출 수. `coverage.review_calls`의 `turns`가 있는 호출과 그 `tool_calls`의 합과 같다 |
 | `reads_requested`, `reads_served`, `reads_refused` | 읽기 요청, 그중 범위를 보낸 읽기, 거절된 읽기 |
 | `searches` | 검색 호출 수 |
 | `lines_read`, `files_read` | 보낸 읽기의 범위를 파일마다 합쳐 센 줄과 파일(요청으로 읽은 줄) |
 | `refusals` | 아무것도 보내지 않은 도구 호출의 거절 코드별 수 |
 
-- `coverage.review_calls`의 탐색 호출은 `turns`(응답 단계 수), `tool_calls`(도구 호출 수), `tool_calls_sha256`(기록의 도구 호출 digest)을 싣는다. 탐색하지 않은 호출에는 없다.
-- 수는 모두 검토 기록의 도구 호출에서 센다. 모델이 쓴 숫자는 쓰지 않는다. 검증(`ValidateReport`)이 호출 목록과 다시 대조하고, 수가 맞지 않거나, 탐색 호출이 있는데 필드가 없거나, builder 27 이전 리비전에 탐색 필드가 있으면 거부한다.
-- 요청으로 읽은 줄은 [모듈별 검토 장부](#모듈별-검토-장부)의 보낸 파일·줄과 따로 센다. 장부는 계획된 발췌만 세므로 탐색으로만 읽은 파일은 장부에서 보낸 파일이 되지 않는다. `llm_exposed_files`(모델에 노출한 파일 수)는 탐색으로 읽거나 검색 결과로 줄을 받은 파일도 센다. PR 절의 "모델에 보낸 파일"도 같고, 도구가 보낸 범위와 검색 일치 파일은 작업이 실패·취소·제한시간으로 끝난 기록에서도 센다. 검색 기록은 파일마다 일치 줄 번호(`hit_lines`)를 남겨 어느 줄을 보냈는지 남는다.
-- Markdown·HTML의 코드 분석 절과 웹 보고서 패널의 코드 분석 탭은 장부 다음에 "읽기 전용 탐색" 단락으로 실행 전체의 수, 역할별 표, 거절 사유별 표를 보인다.
-- 탐색하는 조사의 후속 조사 task는 `tasks_not_run.leads_replaced_by_exploration`으로 센다([단서 후속 조사](#단서-후속-조사)).
+- `coverage.review_calls`의 직접 읽기 호출은 `turns`(응답 단계 수), `tool_calls`(도구 호출 수), `tool_calls_sha256`(기록의 도구 호출 digest)을 싣는다. 직접 읽지 않은 호출에는 없다.
+- 수는 모두 검토 기록의 도구 호출에서 센다. 모델이 쓴 숫자는 쓰지 않는다. 검증(`ValidateReport`)이 호출 목록과 다시 대조하고, 수가 맞지 않거나, 직접 읽기 호출이 있는데 필드가 없거나, builder 27 이전 리비전에 직접 읽기 필드가 있으면 거부한다.
+- 요청으로 읽은 줄은 [모듈별 검토 장부](#모듈별-검토-장부)의 보낸 파일·줄과 따로 센다. 장부는 계획된 발췌만 세므로 직접 읽기로만 읽은 파일은 장부에서 보낸 파일이 되지 않는다. `llm_exposed_files`(모델에 노출한 파일 수)는 직접 읽기로 읽거나 검색 결과로 줄을 받은 파일도 센다. PR 절의 "모델에 보낸 파일"도 같고, 도구가 보낸 범위와 검색 일치 파일은 작업이 실패·취소·제한시간으로 끝난 기록에서도 센다. 검색 기록은 파일마다 일치 줄 번호(`hit_lines`)를 남겨 어느 줄을 보냈는지 남는다.
+- Markdown·HTML의 코드 분석 절과 웹 보고서 패널의 코드 분석 탭은 장부 다음에 "모델 직접 읽기" 단락으로 실행 전체의 수, 역할별 표, 거절 사유별 표를 보인다.
+- 직접 읽는 조사의 후속 조사 task는 `tasks_not_run.leads_replaced_by_exploration`으로 센다([단서 후속 조사](#단서-후속-조사)).
 
 ### 의존성 목록
 

@@ -74,7 +74,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelEffort := fs.String("model-effort", "", "")
 	modelRoles := fs.String("model-roles", "", "")
 	// The read-only exploration of the exploring roles and its budget (a
-	// JSON object of agent.model.explore_budget; docs/REVIEW.md#읽기-전용-탐색).
+	// JSON object of agent.model.explore_budget; docs/REVIEW.md#모델-직접-읽기).
 	modelExplore := fs.Bool("model-explore", false, "")
 	modelExploreBudget := fs.String("model-explore-budget", "", "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")

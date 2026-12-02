@@ -45,7 +45,7 @@ var languageFiles = map[string]string{
 }
 
 // ExplorationFile is the instruction appended only to the requests of an
-// exploring call (docs/REVIEW.md#읽기-전용-탐색); pack.yaml names it.
+// exploring call (docs/REVIEW.md#모델-직접-읽기); pack.yaml names it.
 const ExplorationFile = "exploration.md"
 
 // WithExploration returns sel with the exploration instruction among its

@@ -663,22 +663,22 @@ export const reportKo = {
         modules: '모듈',
       },
     },
-    // Read-only exploration (docs/REPORT.md#읽기-전용-탐색); the same words as
+    // Read-only exploration (docs/REPORT.md#모델-직접-읽기); the same words as
     // the Markdown and HTML report (internal/report/messages_ko.go, explore.*).
     explore: {
-      heading: '읽기 전용 탐색',
-      lead: '탐색을 켠 조사·검증 호출은 플랫폼의 읽기 도구로 고정 스냅샷의 파일을 직접 읽고 찾습니다. 요청으로 읽은 줄은 위 장부가 센 계획된 발췌와 따로 셉니다. 읽은 코드는 실행 결과가 아닙니다.',
+      heading: '모델 직접 읽기',
+      lead: '직접 읽기를 켠 조사·검증 호출은 플랫폼의 읽기 도구로 고정 스냅샷의 파일을 직접 읽고 찾습니다. 요청으로 읽은 줄은 위 장부가 센 계획된 발췌와 따로 셉니다. 읽은 내용은 실행 결과가 아닙니다.',
       run: (calls: number, tools: number, asked: number, served: number, refused: number, searches: number) =>
-        `탐색 호출 ${calls}회에서 도구를 ${tools}번 불렀습니다. 읽기 요청 ${asked}개 중 ${served}개를 보냈고 ${refused}개를 거부했습니다. 검색 ${searches}번.`,
-      lines: (lines: number, files: number) => `요청으로 읽은 코드 ${lines}줄, 파일 ${files}개.`,
-      roles: '역할별 탐색',
+        `직접 읽기 호출 ${calls}회에서 도구를 ${tools}번 불렀습니다. 읽기 요청 ${asked}개 중 ${served}개를 보냈고 ${refused}개를 거부했습니다. 검색 ${searches}번.`,
+      lines: (lines: number, files: number) => `요청으로 읽은 줄 ${lines}줄, 파일 ${files}개.`,
+      roles: '역할별 직접 읽기',
       refusals: '거부한 도구 호출',
-      col: { calls: '탐색 호출', toolCalls: '도구 호출', reads: '읽기 요청', served: '보냄', refused: '거부', searches: '검색', lines: '읽은 줄' },
+      col: { calls: '직접 읽기 호출', toolCalls: '도구 호출', reads: '읽기 요청', served: '보냄', refused: '거부', searches: '검색', lines: '읽은 줄' },
       refusal: {
         not_in_snapshot: '스냅샷에 없는 파일', excluded_from_snapshot: '스냅샷에서 제외된 파일', symlink: '링크 파일',
         secret_withheld: '비밀정보 검사로 제외된 파일', outside_scope: '실행 범위 밖', outside_change: 'pull request가 바꾸지 않은 파일',
         generated_file: '생성되거나 압축된 파일', file_too_large: '크기 한도를 넘는 파일', unreadable: '읽지 못한 파일',
-        invalid_arguments: '잘못된 도구 인자', exploration_budget_exhausted: '탐색 예산 소진',
+        invalid_arguments: '잘못된 도구 인자', exploration_budget_exhausted: '직접 읽기 예산 소진',
         line_too_long: '한 번에 읽을 수 있는 길이를 넘는 줄', not_project_source: '빌드 산출물이나 설치된 의존성',
       } as Record<string, string>,
     },

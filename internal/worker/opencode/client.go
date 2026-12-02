@@ -126,7 +126,7 @@ type Config struct {
 	Effort string
 	Roles  map[string]RoleSetting
 	// Explore turns on the read-only exploration of the exploring roles'
-	// calls (docs/REVIEW.md#읽기-전용-탐색) and ExploreBudget bounds each
+	// calls (docs/REVIEW.md#모델-직접-읽기) and ExploreBudget bounds each
 	// such call (zero fields: explore defaults). Off, every call is the
 	// request it was before exploration existed.
 	Explore       bool

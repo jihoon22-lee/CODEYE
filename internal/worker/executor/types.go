@@ -101,7 +101,7 @@ type Spec struct {
 	// need no credential. Its key is masked like Redact values.
 	OpenCodeProvider *ModelProvider `json:"-"`
 	// OpenCodeTools is the platform's read-only tool endpoint of an
-	// exploring call (docs/REVIEW.md#읽기-전용-탐색): the managed profile
+	// exploring call (docs/REVIEW.md#모델-직접-읽기): the managed profile
 	// then offers its codeye_* tools and nothing else. nil keeps every
 	// tool off. Its token is masked like Redact values.
 	OpenCodeTools *ToolEndpoint `json:"-"`

@@ -40,7 +40,7 @@ type modelProbeResult struct {
 	Effort string                          `json:"effort,omitempty"`
 	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
 	// Explore lists the roles whose calls explore (the probe itself never
-	// explores; docs/REVIEW.md#읽기-전용-탐색).
+	// explores; docs/REVIEW.md#모델-직접-읽기).
 	Explore []string `json:"explore,omitempty"`
 }
 

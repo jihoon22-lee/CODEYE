@@ -85,7 +85,7 @@ requests in flight at once (`peak_in_flight`).
 title, to see whether a model's own words reach the verify request (the relay's
 `--allow-model-echo` path). The text comes from the operator, never from labels.
 `--tools PLAN` answers a request that offers tools (`tools` in the payload: the
-read-only exploration of docs/REVIEW.md#읽기-전용-탐색) with scripted tool
+read-only exploration of docs/REVIEW.md#모델-직접-읽기) with scripted tool
 calls before the answer; a request that offers none is answered as without it.
 The step of a request is the number of tool results it already carries
 (`function_call_output` items of a Responses payload, `tool_result` blocks of a

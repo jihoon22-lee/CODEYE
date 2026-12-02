@@ -706,7 +706,7 @@ def lead_followups(report):
 
 def exploration(report):
     """The report's read-only exploration counts (builder 27,
-    docs/REPORT.md#읽기-전용-탐색), None when no call explored."""
+    docs/REPORT.md#모델-직접-읽기), None when no call explored."""
     block = (report.get("code_review") or {}).get("exploration")
     return block if isinstance(block, dict) else None
 

@@ -13,7 +13,7 @@ import (
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
 )
 
-// Read-only exploration (docs/REVIEW.md#읽기-전용-탐색). When the operator
+// Read-only exploration (docs/REVIEW.md#모델-직접-읽기). When the operator
 // turns it on for a role (opencode.Config.Explores), the role's requests
 // carry the exploration instruction and the call reads the snapshot through
 // the platform's tools. Every byte a tool serves passes exploreSource's

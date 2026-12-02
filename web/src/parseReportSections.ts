@@ -303,7 +303,7 @@ export type LeadFollowups = {
 const LEAD_DISPOSITIONS = ['kept', 'refined', 'contested', 'added'];
 
 // ExplorationCounts are the read-only exploration counts of a role or of the
-// run (docs/REPORT.md#읽기-전용-탐색): exploring calls, tool calls, reads
+// run (docs/REPORT.md#모델-직접-읽기): exploring calls, tool calls, reads
 // requested, served and refused, searches, and the distinct lines and files
 // served on request. Every count comes from the call records.
 export type ExplorationCounts = {

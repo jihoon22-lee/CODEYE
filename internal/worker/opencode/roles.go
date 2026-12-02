@@ -29,7 +29,7 @@ type RoleSetting struct {
 	// TimeoutSeconds bounds one call of the role (1..1800).
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 	// Explore turns the read-only exploration of the role's calls on or off
-	// (docs/REVIEW.md#읽기-전용-탐색); nil keeps the model-wide switch. Only
+	// (docs/REVIEW.md#모델-직접-읽기); nil keeps the model-wide switch. Only
 	// an exploring role (ExploreRole) may set it.
 	Explore *bool `json:"explore,omitempty"`
 }
