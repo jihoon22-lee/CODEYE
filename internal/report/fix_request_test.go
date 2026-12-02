@@ -160,11 +160,12 @@ func TestFixRequestAsAGitHubIssue(t *testing.T) {
 	if !strings.HasPrefix(out.Title, "[CODEYE] ") || strings.Contains(out.Title, "\n") {
 		t.Fatalf("title %q", out.Title)
 	}
-	for _, bad := range []string{"@octocat", "#12", "GH-3", "https://evil", "<!-- codeye:finding-issue id=x", "<img"} {
+	for _, bad := range []string{"@octocat", "#12", "GH-3", "https://evil", "<!-- codeye:finding-issue id=x"} {
 		if strings.Contains(out.Body, bad) {
 			t.Fatalf("the issue body carries %q", bad)
 		}
 	}
+	assertInertIssue(t, out, marker, "https://codeye.example/#/x", "https://ghes.example.test/")
 	if !strings.HasSuffix(out.Body, "\n"+marker+"\n") || strings.Count(out.Body, "<!-- codeye:finding-issue") != 1 {
 		t.Fatalf("marker:\n%s", out.Body)
 	}

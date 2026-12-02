@@ -67,10 +67,9 @@ var (
 	fixParagraph = regexp.MustCompile(`\n[^\S\n]*\n\s*`)
 	fixOpener    = regexp.MustCompile("^(#|`{3}|~{3})")
 	fixBackticks = regexp.MustCompile("`+")
-	fixMention   = regexp.MustCompile(`@([A-Za-z0-9])`)
-	fixIssueRef  = regexp.MustCompile(`#([0-9])`)
 	fixGHRef     = regexp.MustCompile(`(?i)\b(gh)-([0-9])`)
-	fixAutolink  = regexp.MustCompile(`(?i)(https?:|www)(//|\.)`)
+	fixScheme    = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]{1,30}:|www)(/|\.|[a-z0-9])`)
+	fixHexRun    = regexp.MustCompile(`[0-9A-Fa-f]{7,}`)
 )
 
 // fixOneLine is stored text as one line: a stored line break followed by
@@ -79,15 +78,16 @@ func fixOneLine(s string) string { return strings.TrimSpace(fixSpace.ReplaceAllS
 
 // fixParagraphs keeps the recommendation's paragraphs (blank lines), each one
 // line; a paragraph that would open a heading or a fence starts with a
-// backslash so Markdown shows it as text.
-func fixParagraphs(s string) []string {
+// backslash so Markdown shows it as text (escapeOpener; the GitHub issue
+// escapes every Markdown character instead).
+func fixParagraphs(s string, escapeOpener bool) []string {
 	var out []string
 	for _, p := range fixParagraph.Split(s, -1) {
 		p = fixOneLine(p)
 		if p == "" {
 			continue
 		}
-		if fixOpener.MatchString(p) {
+		if escapeOpener && fixOpener.MatchString(p) {
 			p = `\` + p
 		}
 		out = append(out, p)
@@ -106,15 +106,59 @@ func fixFenced(text string) []string {
 	return []string{fence, text, fence}
 }
 
-// gitHubPlain neutralizes stored text for a GitHub issue: HTML, mentions,
-// issue references and autolinks become text. "&" is escaped first, so a
-// character reference cannot turn into a mention after the replacements.
+// gitHubInert breaks what GitHub turns into a notification or a link after
+// Markdown parsing (it works on the text nodes, so a backslash escape alone
+// does not stop it): a word joiner (U+2060) follows "@" (user, team and
+// e-mail mentions), "#" (issue references, also owner/repo#N), "GH-", the
+// "scheme:" of a URL and "www", and splits every run of seven or more hex
+// digits (commit references) every six digits. The text reads the same.
+func gitHubInert(s string) string {
+	s = strings.ReplaceAll(s, "@", "@\u2060")
+	s = strings.ReplaceAll(s, "#", "#\u2060")
+	s = fixGHRef.ReplaceAllString(s, "${1}-\u2060$2")
+	s = fixScheme.ReplaceAllString(s, "$1\u2060$2")
+	return fixHexRun.ReplaceAllStringFunc(s, func(run string) string {
+		var b strings.Builder
+		for i, r := range run {
+			if i > 0 && i%6 == 0 {
+				b.WriteRune('\u2060')
+			}
+			b.WriteRune(r)
+		}
+		return b.String()
+	})
+}
+
+// fixMarkdownSpecial are the ASCII characters with a meaning in GitHub
+// Flavored Markdown (emphasis, links and images, code, HTML and entities,
+// tables, headings, lists, block quotes, setext underlines, strikethrough).
+const fixMarkdownSpecial = "\\`*_{}[]()#+-.!|<>~&=:\""
+
+// gitHubPlain renders untrusted text (stored from the analysed repository or
+// a model) as plain text in a GitHub issue: every Markdown-significant ASCII
+// character is backslash-escaped (the backslash itself first, by doing it in
+// one pass), so no link, image, HTML, entity, emphasis, code span, table or
+// block can form, and gitHubInert keeps it from mentioning anyone or
+// referencing an issue, a commit or a URL. Only CODEYE's own links (the
+// permalinks to the analysed commit and the link back to the finding) are
+// written unescaped, and only by the builder.
 func gitHubPlain(s string) string {
-	s = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
-	s = fixMention.ReplaceAllString(s, "@⁠$1")
-	s = fixIssueRef.ReplaceAllString(s, "#⁠$1")
-	s = fixGHRef.ReplaceAllString(s, "${1}⁠-$2")
-	return fixAutolink.ReplaceAllString(s, "$1⁠$2")
+	s = gitHubInert(s)
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x80 && strings.ContainsRune(fixMarkdownSpecial, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// gitHubTitle is an issue title: one line, no code span, and nothing that
+// mentions or references (titles render references, not other Markdown, so
+// they are not backslash-escaped).
+func gitHubTitle(s string) string {
+	return gitHubInert(strings.ReplaceAll(fixOneLine(s), "`", "'"))
 }
 
 func fixRange(path string, start, end int) string {
@@ -319,16 +363,23 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 
 	var limits []string
 	for _, s := range f.Limitations {
-		if t, ok := l.CodeLabel(s); ok {
-			limits = append(limits, "- "+t)
-		} else {
+		// A recorded limitation code is the catalog's fixed text; its
+		// ":detail" part comes from the run and is treated like stored text.
+		base, detail, hasDetail := strings.Cut(s, ":")
+		t, ok := l.CodeLabel(base)
+		switch {
+		case !ok:
 			limits = append(limits, "- "+text(s))
+		case hasDetail:
+			limits = append(limits, "- "+t+" ("+text(detail)+")")
+		default:
+			limits = append(limits, "- "+t)
 		}
 	}
 	section(label("fix.limits"), limits)
 
 	var advice []string
-	for i, p := range fixParagraphs(f.Recommendation.Summary) {
+	for i, p := range fixParagraphs(f.Recommendation.Summary, !issue) {
 		if issue {
 			p = gitHubPlain(p)
 		}
@@ -350,7 +401,7 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 	body := strings.Join(out, "\n") + "\n"
 	res := FixRequest{Title: title, Body: body}
 	if issue {
-		res.Title = fixCut(fmt.Sprintf(label("fix.issue_title"), title), maxIssueTitle)
+		res.Title = fixCut(fmt.Sprintf(label("fix.issue_title"), gitHubTitle(title)), maxIssueTitle)
 		ending := "\n" + in.Marker + "\n"
 		if len(body)+len(ending) > MaxIssueBody {
 			cut := "\n\n" + label("fix.issue_cut") + "\n"
