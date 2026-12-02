@@ -6,6 +6,7 @@ import { readDeepLink } from './deepLink';
 //   #/projects                                   the project list
 //   #/projects/<id>[/runs|/members|/audit|/manage] a project and one of its tabs (default: analysis)
 //   #/projects/<id>/runs/<run>[/compare/<run>]   one run and its report (optionally against a chosen base)
+//   …/runs/<run>[/compare/<run>]/findings/<finding>  the same report opened at one finding
 //   #/tools  #/doctor  #/account  #/admin[/<tab>]
 //
 // The link `codeye up` prints (#project=ID&run=ID, after the one-time #launch=…) still opens its
@@ -20,7 +21,7 @@ export type AdminRouteTab = (typeof ADMIN_TABS)[number];
 export type Route =
   | { view: 'projects' }
   | { view: 'project'; projectId: string; tab: ProjectTab }
-  | { view: 'run'; projectId: string; runId: string; baseline: string | null }
+  | { view: 'run'; projectId: string; runId: string; baseline: string | null; finding?: string }
   | { view: 'tools' }
   | { view: 'doctor' }
   | { view: 'account' }
@@ -28,6 +29,8 @@ export type Route =
 
 // Route IDs are opaque to the client (the server decides access); only a safe alphabet is taken.
 const ID = /^[A-Za-z0-9-]{1,64}$/;
+// Finding IDs of a report (fnd_…, review_s002_investigate_1): the report decides whether one exists.
+const FINDING_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 const PROJECTS: Route = { view: 'projects' };
 
 function isTab<T extends string>(tabs: readonly T[], value: string | undefined): value is T {
@@ -45,7 +48,7 @@ export function parseRoute(hash: string): Route {
   const parts = raw.replace(/^\/+/, '').split('/').filter(p => p !== '').map(p => {
     try { return decodeURIComponent(p); } catch { return ''; }
   });
-  const [head, id, sub, runId, compare, baseline] = parts;
+  const [head, id, sub, runId, ...rest] = parts;
   switch (head) {
     case 'tools': return { view: 'tools' };
     case 'doctor': return { view: 'doctor' };
@@ -54,7 +57,11 @@ export function parseRoute(hash: string): Route {
     case 'projects':
       if (id === undefined || !ID.test(id)) return PROJECTS;
       if (sub === 'runs' && runId !== undefined && ID.test(runId)) {
-        return { view: 'run', projectId: id, runId, baseline: compare === 'compare' && baseline !== undefined && ID.test(baseline) ? baseline : null };
+        const compared = rest[0] === 'compare' && rest[1] !== undefined && ID.test(rest[1]);
+        const baseline = compared ? rest[1]! : null;
+        const [kind, finding] = compared ? rest.slice(2) : rest;
+        const run: Route = { view: 'run', projectId: id, runId, baseline };
+        return kind === 'findings' && finding !== undefined && FINDING_ID.test(finding) ? { ...run, finding } : run;
       }
       return { view: 'project', projectId: id, tab: isTab(PROJECT_TABS, sub) ? sub : 'run' };
   }
@@ -66,7 +73,7 @@ export function formatRoute(route: Route): string {
   switch (route.view) {
     case 'projects': return '#/projects';
     case 'project': return `#/projects/${e(route.projectId)}${route.tab === 'run' ? '' : `/${route.tab}`}`;
-    case 'run': return `#/projects/${e(route.projectId)}/runs/${e(route.runId)}${route.baseline ? `/compare/${e(route.baseline)}` : ''}`;
+    case 'run': return `#/projects/${e(route.projectId)}/runs/${e(route.runId)}${route.baseline ? `/compare/${e(route.baseline)}` : ''}${route.finding ? `/findings/${e(route.finding)}` : ''}`;
     case 'admin': return route.tab === 'users' ? '#/admin' : `#/admin/${route.tab}`;
     default: return `#/${route.view}`;
   }
