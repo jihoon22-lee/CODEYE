@@ -386,18 +386,13 @@ test('published report exposes the same counts, evidence and revision in the bro
   await target.click();
   const report = page.getByRole('article', {name:'분석 보고서'});
   await expect(report).toBeVisible();
-  const listToggle = page.getByRole('button', {name:'목록 열기',exact:true});
-  const workspace = page.locator('.project-workspace');
+  // The project screen shows that project alone: the list stays on the project list screen,
+  // and the run panel with its report takes the full width at desktop and phone sizes.
+  const screenBox = page.locator('.project-screen');
   for (const width of [1280,390]) {
     await page.setViewportSize({width,height:844});
-    await expect.poll(() => workspace.evaluate(element => element.clientWidth - element.querySelector<HTMLElement>('.project-detail')!.clientWidth)).toBeLessThanOrEqual(1);
-    await listToggle.focus();
-    await expect(target).toBeHidden();
-    await listToggle.press('Enter');
-    await expect(target).toBeVisible();
-    await expect(target).toHaveAttribute('aria-pressed','true');
-    await page.getByRole('button', {name:'목록 접기',exact:true}).press('Space');
-    await expect(target).toBeHidden();
+    await expect(page.locator('ul.projects')).toHaveCount(0);
+    await expect.poll(() => screenBox.evaluate(element => element.clientWidth - element.querySelector<HTMLElement>('.run-panel')!.clientWidth)).toBeLessThanOrEqual(1);
   }
   const response = await page.request.get('/api/v1/runs/' + id + '/report?format=json&include_code=true');
   expect(response.ok()).toBe(true);

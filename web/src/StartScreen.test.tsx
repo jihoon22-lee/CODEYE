@@ -97,7 +97,7 @@ describe('the start screen', () => {
     const created = app.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(created.body).toEqual({ local_path: '/home/me/app', analysis: { ...ANALYSIS_ON, fetch_dependencies: true }, open_existing: true });
     expect(app.calls.some(c => c.method === 'POST' && c.url === '/api/v1/projects/p-folder/runs')).toBe(true);
-    expect(screen.getByRole('heading', { level: 2, name: 'app' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'app' })).toBeTruthy();
     expect(screen.getByText(t.runs.statusLabels.running!)).toBeTruthy();
   });
 
@@ -281,12 +281,14 @@ describe('tools panel', () => {
     await flush();
     fireEvent.click(screen.getByRole('button', { name: t.nav.doctor }));
     await flush();
-    const table = screen.getByRole('table');
-    const rows = within(table).getAllByRole('row').map(r => r.textContent);
-    expect(rows[1]).toContain('go');
-    expect(rows[1]).toContain(t.tools.statuses.found!);
-    expect(rows[2]).toContain(t.tools.statuses.not_found!);
-    expect(rows[2]).toContain('apt install cppcheck');
+    // One table per language group (ToolsView.test.tsx covers the grouping).
+    const go = document.querySelector('[data-tool="go"]')!.textContent;
+    // Each tool's row is headed by the tool's name.
+    expect(within(document.querySelector<HTMLElement>('[data-tool="go"]')!).getByRole('rowheader').textContent).toBe('go');
+    const cppcheck = document.querySelector('[data-tool="cppcheck"]')!.textContent;
+    expect(go).toContain(t.tools.statuses.found!);
+    expect(cppcheck).toContain(t.tools.statuses.not_found!);
+    expect(cppcheck).toContain('apt install cppcheck');
     expect(screen.getByText(t.tools.modelNone)).toBeTruthy();
     expect(screen.getByText(t.tools.gitOn('github.com'))).toBeTruthy();
     expect(screen.getByText(t.tools.foldersNote)).toBeTruthy();

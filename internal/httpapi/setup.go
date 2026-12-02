@@ -219,7 +219,19 @@ func offered(c domain.AnalysisChoices, o nodeproto.AnalysisOffer) domain.Analysi
 // their own GitHub connection, whether the model review, build scripts and
 // dependency fetching are available to their projects (and why not), and
 // the model and tools. Administrators also see tool paths.
+//
+// include=project_languages adds the languages of the user's projects (the
+// tools screen orders its groups by them); reading reports costs more, so
+// only that screen asks.
 func (s *Server) getSetup(q *request) {
+	languages := false
+	if v, ok := q.r.URL.Query()["include"]; ok {
+		if len(v) != 1 || v[0] != "project_languages" {
+			writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "include accepts project_languages", false)
+			return
+		}
+		languages = true
+	}
 	ctx, cancel := q.ctx()
 	defer cancel()
 	offer, err := s.store.OfferFor(ctx, q.session.UserID)
@@ -298,7 +310,25 @@ func (s *Server) getSetup(q *request) {
 			v.Tools = &res
 		}
 	}
+	if languages {
+		// The languages only order the tools screen: without them it groups by
+		// language alone, so a failed lookup leaves the field out instead of
+		// failing the answer.
+		if langs, err := s.store.ProjectLanguages(ctx, q.session.UserID); err == nil {
+			writeJSON(q.w, http.StatusOK, setupWithLanguages{v, langs})
+			return
+		} else if ctx.Err() == nil {
+			s.log.Warn("project languages not read", "error_class", errorClass(err))
+		}
+	}
 	writeJSON(q.w, http.StatusOK, v)
+}
+
+// setupWithLanguages is the setup answer with project_languages, which is
+// present only when asked for and then always a list (empty without reports).
+type setupWithLanguages struct {
+	setupView
+	ProjectLanguages []string `json:"project_languages"`
 }
 
 // withoutPaths is a tool detection without the machine's paths (what a

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { MEMBER_ROLES, personName, type Member, type MemberRole } from './accounts';
 import { ApiError, type Api, type Project } from './api';
 import { describeError, roleLabel, type ErrorText } from './format';
@@ -58,13 +59,13 @@ function ManagedMembers({ api, project, me, onAccessChange }: Props) {
   return <section className="panel" aria-labelledby="members-title">
     <h2 id="members-title">{s.title}</h2>
     <p><strong>{s.myRole(roleLabel(project.role))}</strong></p>
-    {error && <><ErrorNote error={{ ...error, message: `${s.loadFailed} ${error.message}` }} /><button type="button" onClick={reload}>{s.reload}</button></>}
-    {members === null && !error && <p>{s.loading}</p>}
+    {error && <LoadError error={error} prefix={s.loadFailed} onRetry={reload} retryLabel={s.reload} />}
+    {members === null && !error && <Skeleton label={s.loading} shape="table" />}
     <div aria-live="polite">{notice && <p role="status">{notice}</p>}</div>
-    {members && <div className="table"><table>
+    {members && <div className="table stack"><table role="table">
       <caption>{s.caption}</caption>
-      <thead><tr>{s.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-      <tbody>{members.map(m => <MemberRow key={`${m.user_id}:${m.role}`} api={api} projectId={project.id} member={m} self={m.user_id === me} onChanged={changed} />)}</tbody>
+      <thead role="rowgroup"><tr role="row">{s.columns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
+      <tbody role="rowgroup">{members.map(m => <MemberRow key={`${m.user_id}:${m.role}`} api={api} projectId={project.id} member={m} self={m.user_id === me} onChanged={changed} />)}</tbody>
     </table></div>}
     <AddMember api={api} projectId={project.id} onAdded={changed} />
   </section>;
@@ -77,10 +78,11 @@ function MemberRow({ api, projectId, member, self, onChanged }: { api: Api; proj
   const s = t.accounts.members;
   const name = memberName(member);
   const label = <>{name}{self && <> {s.you}</>}</>;
-  const status = <td>{member.disabled ? s.disabled : s.active}</td>;
+  const [c0, c1, c2, c3] = s.columns;
+  const status = <td role="cell" data-label={c2}>{member.disabled ? s.disabled : s.active}</td>;
 
   if (member.role === 'owner') {
-    return <tr><td>{label}</td><td>{roleLabel('owner')}</td>{status}<td className="small">{s.ownerFixedRow}</td></tr>;
+    return <tr role="row"><td role="cell" data-label={c0}>{label}</td><td role="cell" data-label={c1}>{roleLabel('owner')}</td>{status}<td role="cell" data-label={c3} className="small">{s.ownerFixedRow}</td></tr>;
   }
 
   function fail(e: unknown) {
@@ -108,16 +110,16 @@ function MemberRow({ api, projectId, member, self, onChanged }: { api: Api; proj
     } catch (e) { fail(e); }
   }
   const busy = step === 'saving' || step === 'removing';
-  return <tr>
-    <td>{label}</td>
-    <td>
+  return <tr role="row">
+    <td role="cell" data-label={c0}>{label}</td>
+    <td role="cell" data-label={c1}>
       <label className="visually-hidden" htmlFor={`role-${member.user_id}`}>{s.roleFor(name)}</label>
       <select id={`role-${member.user_id}`} value={role} onChange={e => setRole(e.target.value)} disabled={busy}>
         {MEMBER_ROLES.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
       </select>
     </td>
     {status}
-    <td>
+    <td role="cell" data-label={c3}>
       {step === 'confirm' || step === 'removing'
         ? <div role="group" aria-label={s.removeFor(name)}>
           <p>{s.removeConfirm(name)}{self && <> {s.removeSelf}</>}</p>
@@ -125,7 +127,7 @@ function MemberRow({ api, projectId, member, self, onChanged }: { api: Api; proj
           <button type="button" onClick={() => setStep('idle')} disabled={busy}>{s.removeNo}</button>
         </div>
         : <div className="actions">
-          <button type="button" onClick={save} disabled={busy || role === member.role}>{step === 'saving' ? s.saving : s.save}</button>
+          <button type="button" onClick={save} disabled={busy || role === member.role} aria-label={step === 'saving' ? undefined : s.saveFor(name)}>{step === 'saving' ? s.saving : s.save}</button>
           <button type="button" aria-label={s.removeFor(name)} onClick={() => setStep('confirm')} disabled={busy}>{s.remove}</button>
         </div>}
       {error && <ErrorNote error={error} />}

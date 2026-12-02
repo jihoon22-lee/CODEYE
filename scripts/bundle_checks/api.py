@@ -588,6 +588,9 @@ def check_shared_service_contracts() -> None:
                    "Local path registration follows service account permissions without exposing server folder lists")
             for tool in (s["tools"] or {}).get("tools", []):
                 ensure(s["is_admin"] or not {"path", "hint", "source"} & set(tool), "A user who is not an administrator sees no tool path or hint")
+            langs = s.get("project_languages")
+            ensure(langs is None or langs == sorted(set(langs)) and "any" not in langs,
+                   "Project languages are sorted, distinct and name languages (not the cross-language group)")
             built = s["available"]["build_scripts"]
             ensure(built["available"] or s["analysis_defaults"]["local"]["run_build_scripts"] is False,
                    "A switch that is off must also turn the default off")
@@ -616,6 +619,9 @@ def check_shared_service_contracts() -> None:
         ("path gated by a grant", lambda d: d["setup_member"]["available"]["local_path"].update(available=False, reason="no_allowed_folder")),
         ("tool path shown to a user", lambda d: d["setup_member"]["tools"]["tools"][0].update(path="/usr/bin/go")),
         ("reason outside the vocabulary", lambda d: d["setup_member"]["available"]["build_scripts"].update(reason="server_mode")),
+        ("project languages out of order", lambda d: d["setup_member_after"].update(project_languages=["python", "go"])),
+        ("project language in capitals", lambda d: d["setup_member_after"].update(project_languages=["Go"])),
+        ("cross-language group as a language", lambda d: d["setup_member_after"].update(project_languages=["any", "go"])),
         ("settings without the service address", lambda d: d["settings"].pop("service_origin")),
         ("settings without the address list", lambda d: d["settings"].pop("service_addresses")),
         ("address of an unknown kind", lambda d: d["settings"]["service_addresses"][0].update(kind="docker")),

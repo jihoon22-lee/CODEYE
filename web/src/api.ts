@@ -195,6 +195,9 @@ export type Setup = {
   github: SetupGitHub | null;
   github_connections?: SetupGitHub[];
   offline: boolean;
+  // Only when asked for (include=project_languages) and only from a server that knows it:
+  // the ecosystems the latest reports of the user's readable projects name. Absent otherwise.
+  project_languages?: string[];
 };
 export type SetupGitHub = { enabled: boolean; host: string; token: boolean; account: string | null; source: string | null; reason: string | null };
 // One address the service answers on and what kind of network reaches it.
@@ -399,7 +402,10 @@ export function createApi(options: ApiOptions = {}) {
     createProject: (body: CreateProjectBody) => json({ method: 'POST', path: '/api/v1/projects', body }, parseProject),
     setProjectAnalysis: (projectId: string, choices: ProjectChoices) =>
       json({ method: 'PUT', path: `${project(projectId)}/analysis`, body: choices }, parseProject),
-    getSetup: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/setup', signal }, parseSetup),
+    // languages: also ask for the languages of the user's projects (the tools screen); an older
+    // server ignores the parameter and answers without them.
+    getSetup: (signal?: AbortSignal, options?: { languages?: boolean }) =>
+      json({ method: 'GET', path: options?.languages ? '/api/v1/setup?include=project_languages' : '/api/v1/setup', signal }, parseSetup),
     // The run to follow: the same run again (same_run) or a new one (new_run).
     retryRun: (id: string) => json({ method: 'POST', path: `${run(id)}/retry` }, parseRetryAck),
     // A recovery_required run: the user states that no process of its attempt is left on the node.
@@ -598,6 +604,8 @@ function parseSetup(v: unknown): Setup {
     service_origin: nullableStr(o.service_origin),
     model, git, readable_folders: list(str)(o.readable_folders ?? []), analysis_defaults: { local: parseChoices(d.local), git: parseChoices(d.git) },
     available, tools, github, github_connections: list(parseSetupGitHub)(o.github_connections ?? []), offline: o.offline === true,
+    // Tolerant: a value of another shape is treated as absent, never as a failed answer.
+    ...(Array.isArray(o.project_languages) ? { project_languages: o.project_languages.filter((x): x is string => typeof x === 'string').slice(0, 32) } : {}),
   };
 }
 function parseSetupGitHub(v: unknown): SetupGitHub {

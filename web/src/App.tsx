@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AdminView } from './AdminView';
 import { personName } from './accounts';
 import type { Api } from './api';
@@ -123,7 +123,6 @@ export function App({ api, controller, idempotency, router: given }: Props) {
           : !signedIn ? <ConnectionPanel session={session} controller={controller} />
           : shown === 'account' ? <>
             <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
-            {!forced && <section className="panel account-theme" aria-label={t.theme.label}><ThemeChoiceField /></section>}
             {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
           </>
           : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
@@ -138,21 +137,50 @@ function NavButton({ current, view, onSelect, children }: { current: View; view:
   return <button type="button" aria-current={current === view ? 'page' : undefined} onClick={onSelect}>{children}</button>;
 }
 
+// The account menu: a button that opens a small panel with the password change, the theme choice
+// and sign-out. It is a disclosure, not a modal: Escape closes it and returns focus to the button,
+// and focus or a click leaving it closes it without being pulled back. A session that must change
+// its password has nothing else to offer, so it shows sign-out directly.
 function AccountMenu({ session, forced, current, onAccount, onLogout }: { session: Authenticated; forced: boolean; current: View; onAccount: () => void; onLogout: () => void }) {
   const m = t.accounts.menu;
   const name = personName({ username: session.username, email: session.email, display_name: session.displayName }) ?? m.unnamed(session.userId.slice(0, 8));
-  return <div className="account" role="group" aria-label={m.label}>
-    <span className="small">{name}</span>
-    {session.isAdmin && <span className="badge role-badge">{m.admin}</span>}
-    {!forced && <button type="button" aria-current={current === 'account' ? 'page' : undefined} onClick={onAccount}>{m.account}</button>}
-    <button type="button" onClick={onLogout} disabled={session.loggingOut}>{session.loggingOut ? t.session.loggingOut : t.session.logout}</button>
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const logout = <button type="button" onClick={onLogout} disabled={session.loggingOut} aria-busy={session.loggingOut}>{session.loggingOut ? t.session.loggingOut : t.session.logout}</button>;
+  if (forced) return <div className="account" role="group" aria-label={m.label}><span className="small">{name}</span>{logout}</div>;
+  return <div className="account" role="group" aria-label={m.label} ref={box}
+    onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); toggle.current?.focus(); } }}
+    onBlur={e => { if (open && e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+    <button type="button" ref={toggle} className="account-toggle" aria-expanded={open} aria-controls={panelId} aria-label={m.toggle(name)}
+      aria-current={current === 'account' ? 'page' : undefined} onClick={() => setOpen(o => !o)}>
+      <span className="avatar" aria-hidden="true">{[...name][0]?.toUpperCase() ?? '?'}</span>
+      <span className="account-name">{name}</span>
+      {session.isAdmin && <span className="badge role-badge">{m.admin}</span>}
+      <span className="chevron" aria-hidden="true" />
+    </button>
+    <div id={panelId} className="account-panel" hidden={!open}>
+      <p className="account-who"><strong>{session.displayName ?? session.username ?? session.email ?? m.unnamed(session.userId.slice(0, 8))}</strong>
+        {(session.username ?? session.email) && session.displayName ? <> <span className="small">{session.username ?? session.email}</span></> : null}
+        {session.isAdmin && <> <span className="badge role-badge">{m.admin}</span></>}</p>
+      <button type="button" className="menu-item" onClick={() => { setOpen(false); onAccount(); }}>{m.account}</button>
+      <ThemeChoiceField />
+      <div className="menu-foot">{logout}</div>
+    </div>
   </div>;
 }
 
 function ConnectionPanel({ session, controller }: { session: SessionState; controller: SessionController }) {
-  if (session.status === 'checking') return <section className="panel" role="status"><p>{t.session.checking}</p></section>;
+  if (session.status === 'checking') return <section className="panel state-card" role="status"><p>{t.session.checking}</p></section>;
   if (session.status === 'unavailable') {
-    return <section className="panel" aria-labelledby="conn-title">
+    return <section className="panel state-card" aria-labelledby="conn-title">
       <h1 id="conn-title">{t.session.unavailable.title}</h1>
       <p role="alert">{t.session.unavailable.body}</p>
       <p><CopyText text={t.session.unavailable.command} /></p>

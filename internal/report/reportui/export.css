@@ -80,8 +80,7 @@
   display: none;
 }
 
-.export-mobile-nav[open] > summary > :last-child,
-.report-disclosure[open] > summary > :first-child {
+.export-mobile-nav[open] > summary > :last-child {
   rotate: 180deg;
 }
 

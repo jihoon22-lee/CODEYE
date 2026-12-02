@@ -123,6 +123,95 @@ describe('addresses for every screen', () => {
   });
 });
 
+describe('each screen shows only its own content', () => {
+  const tabs = () => document.querySelector(`nav[aria-label="${t.accounts.tabs.label}"]`);
+  const crumbs = () => screen.queryByRole('navigation', { name: t.nav.breadcrumb });
+
+  it('keeps the register form and the project list on the project list alone', async () => {
+    renderApp(backend());
+    await flush();
+    expect(screen.getByRole('heading', { level: 1, name: t.projects.title })).toBeTruthy();
+    expect(document.getElementById('create-title')!.textContent).toBe(t.projects.createTitle);
+    expect(document.querySelector('ul.projects')!.textContent).toContain('sample');
+    expect(tabs()).toBeNull();
+    expect(crumbs()).toBeNull();
+  });
+
+  it('shows a project with its breadcrumb, header and tabs, and neither the form nor the list', async () => {
+    renderApp(backend(), { hash: '#/projects/p1' });
+    await flush();
+    expect(screen.getByRole('heading', { level: 1, name: 'sample' })).toBeTruthy();
+    expect(within(crumbs()!).getByRole('link', { name: t.projects.title }).getAttribute('href')).toBe('#/projects');
+    expect(tabs()).not.toBeNull();
+    expect(document.getElementById('create-title')).toBeNull();
+    expect(document.querySelector('ul.projects')).toBeNull();
+    expect(screen.getByRole('heading', { name: t.schedules.title })).toBeTruthy();
+    // The start of an analysis is the project's primary action and sits in its header.
+    expect(within(document.querySelector('.project-head')! as HTMLElement).getByRole('button', { name: t.runs.start })).toBeTruthy();
+    // On another tab the header's action leads back to the analysis tab and its start button.
+    click(t.accounts.tabs.members);
+    await flush();
+    click(t.projects.toStart);
+    await flush();
+    expect(window.location.hash).toBe('#/projects/p1');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t.runs.start }));
+    // That request moves focus once: opening the analysis tab later from the tabs leaves focus on the tab.
+    click(t.accounts.tabs.members);
+    await flush();
+    const runTab = screen.getByRole('button', { name: t.accounts.tabs.run });
+    runTab.focus();
+    fireEvent.click(runTab);
+    await flush();
+    expect(window.location.hash).toBe('#/projects/p1');
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.runs.start }));
+  });
+
+  it('puts the start buttons and the settings straight into the header, never first in the panel', async () => {
+    let inPanel = false;
+    // The first render inserts the screen as one subtree; a start button or the settings shown
+    // there in the panel first would show up as a later removal from the panel.
+    const seen = new MutationObserver(records => {
+      for (const r of records) for (const n of r.removedNodes) {
+        const at = r.target as Element;
+        if (n instanceof Element && (at.closest?.('.run-head') && (n.matches('button') || n.querySelector('button')) || at.matches?.('.run-panel') && n.matches('details'))) inPanel = true;
+      }
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+    renderApp(backend(), { hash: '#/projects/p1' });
+    await flush();
+    seen.disconnect();
+    expect(within(document.querySelector('.project-actions') as HTMLElement).getByRole('button', { name: t.runs.start })).toBeTruthy();
+    expect(document.querySelector('.disclosure-row')!.textContent).toContain(t.runs.settings);
+    expect(inPanel).toBe(false);
+  });
+
+  it('shows a run without the tabs or the schedules; the breadcrumb leads back to the project and its run history', async () => {
+    renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, runView({ created_at: '2026-12-02T03:22:00Z' })) }), { hash: '#/projects/p1/runs/run1' });
+    await flush();
+    expect(screen.getByRole('heading', { name: t.runs.current })).toBeTruthy();
+    expect(tabs()).toBeNull();
+    expect(screen.queryByRole('heading', { name: t.schedules.title })).toBeNull();
+    expect(document.querySelector('ul.projects')).toBeNull();
+    const nav = crumbs()!;
+    expect(within(nav).getByRole('link', { name: 'sample' }).getAttribute('href')).toBe('#/projects/p1');
+    expect(within(nav).getByRole('link', { name: t.accounts.tabs.runs }).getAttribute('href')).toBe('#/projects/p1/runs');
+    // The run is named by when it was requested, never by its ID.
+    expect(nav.querySelector('[aria-current="page"]')!.textContent).toBe(t.projects.runCrumb(new Date('2026-12-02T03:22:00Z'), new Date()));
+    expect(nav.textContent).not.toContain('run1');
+    // The project details and the analysis settings share one row under the header.
+    const row = document.querySelector('.project-head .disclosure-row')!;
+    expect([...row.querySelectorAll('summary')].map(x => x.textContent)).toEqual([t.projects.details, t.runs.settings]);
+  });
+
+  it('names the run neutrally while it loads, and adds the year only for another year', async () => {
+    renderApp(backend({ 'GET /api/v1/runs/run1': () => new Promise<Response>(() => {}) }), { hash: '#/projects/p1/runs/run1' });
+    await flush();
+    expect(screen.getByRole('navigation', { name: t.nav.breadcrumb }).querySelector('[aria-current="page"]')!.textContent).toBe(t.projects.runCrumbLoading);
+    expect(t.projects.runCrumb(new Date(2026, 11, 2, 9, 5), new Date(2026, 11, 3))).toBe('12월 2일 09:05 실행');
+    expect(t.projects.runCrumb(new Date(2025, 2, 4, 13, 40), new Date(2026, 0, 1))).toBe('2025년 3월 4일 13:40 실행');
+  });
+});
+
 describe('opening a project by address', () => {
   it('says the project could not be read, with a retry, when the server fails; not found only for a 404', async () => {
     let fail = true;
@@ -143,6 +232,7 @@ describe('opening a project by address', () => {
     click(/sample/);
     await flush();
     expect(screen.getByRole('heading', { name: t.projectList.notFound })).toBeTruthy();
+    await goTo('#/projects');
     expect(document.querySelector('ul.projects')!.textContent).not.toContain('sample');
   });
 
@@ -291,18 +381,19 @@ describe('project management', () => {
     click(t.projectManage.renameSave);
     await flush();
     expect(calls.find(c => c.method === 'PATCH')!.body).toEqual({ name: '결제 서비스' });
-    expect(screen.getByRole('heading', { level: 2, name: /결제 서비스/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /결제 서비스/ })).toBeTruthy();
     click(t.projectManage.archive);
     await flush();
     expect(calls.find(c => c.method === 'PUT')!.body).toEqual({ archived: true });
-    // The archived project leaves the default list; its screen stays open.
-    expect(document.querySelector('ul.projects')!.textContent).not.toContain('결제 서비스');
-    expect(screen.getByRole('heading', { level: 2, name: /결제 서비스/ })).toBeTruthy();
+    // The archived project's screen stays open (it leaves the default list: checked at the end).
+    expect(screen.getByRole('heading', { level: 1, name: /결제 서비스/ })).toBeTruthy();
     expect(screen.getByText(t.projectManage.archived(new Date('2026-12-01T00:00:00Z').getFullYear() + '-12-01 ' + '09:00:00').slice(0, 10), { exact: false })).toBeTruthy();
     click(t.accounts.tabs.run);
     await flush();
     expect((screen.getByRole('button', { name: t.runs.start }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(`${t.projectManage.archivedNoRun} ${t.projectManage.archivedUnarchiveHint}`)).toBeTruthy();
+    await goTo('#/projects');
+    expect(document.querySelector('ul.projects')!.textContent).not.toContain('결제 서비스');
   });
 
   it('deletes only after the exact name is typed, then returns to the list and says what happened', async () => {

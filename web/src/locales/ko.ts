@@ -16,7 +16,7 @@ export const ko = {
     body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
     reload: '페이지 다시 불러오기',
   },
-  nav: { label: '주 메뉴', projects: '프로젝트·분석', doctor: '도구' },
+  nav: { label: '주 메뉴', projects: '프로젝트·분석', doctor: '도구', breadcrumb: '현재 위치' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---
   runtimePaths: {
@@ -30,12 +30,20 @@ export const ko = {
   },
   tools: {
     title: '도구',
-    intro: '이 서비스가 찾은 분석 도구와 모델, Git입니다. 서비스를 띄운 컴퓨터에서 codeye up을 실행할 때마다 다시 찾습니다.',
+    intro: '이 서비스가 찾은 분석 도구와 모델, Git입니다. 내 프로젝트에 쓰이는 언어의 도구를 먼저 보여 줍니다.',
+    noInstall: 'CODEYE는 도구를 설치하지 않습니다. 서버 운영자가 도구를 추가하면 다음에 서비스를 시작하거나 도구를 다시 찾을 때 찾습니다.',
     loading: '불러오는 중…',
     failed: '설치 정보를 불러오지 못했습니다.',
     reload: '다시 불러오기',
     table: '분석 도구',
-    columns: ['도구', '상태', '버전', '위치 · 추가 방법'],
+    columns: ['도구', '하는 일', '상태', '버전 · 없을 때 영향'],
+    groupCaption: (group: string) => `${group} 도구`,
+    groupCount: (found: number, total: number) => `${total}개 중 ${found}개 찾음`,
+    groupYours: '내 프로젝트',
+    zeroIsNotPass: '이 검사의 0건은 통과가 아닙니다.',
+    installCommand: '설치 명령',
+    unknownPurpose: '이 화면에 설명이 없는 도구입니다.',
+    unknownLoses: '이 도구로 하는 검사를 하지 않습니다.',
     statuses: { found: '✓ 찾음', not_found: '✕ 없음', unusable: '△ 쓸 수 없음' } as Record<string, string>,
     statusUnknown: (raw: string) => `알 수 없음 (${raw})`,
     none: '아직 찾아본 적이 없습니다. 터미널에서 codeye up을 실행하면 도구를 찾습니다.',
@@ -219,7 +227,14 @@ export const ko = {
     title: '프로젝트',
     intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 코드 검토 결과를 보고서로 보여 줍니다.',
     listTitle: '프로젝트 목록',
-    openList: '목록 열기', closeList: '목록 접기',
+    // A run named by when it was requested, in the viewer's time zone; the year only when it is not this year's.
+    runCrumb: (at: Date, now: Date) => {
+      const two = (n: number) => String(n).padStart(2, '0');
+      const day = `${at.getMonth() + 1}월 ${at.getDate()}일 ${two(at.getHours())}:${two(at.getMinutes())} 실행`;
+      return at.getFullYear() === now.getFullYear() ? day : `${at.getFullYear()}년 ${day}`;
+    },
+    runCrumbLoading: '실행',
+    toStart: '새로 분석…',
     listEmpty: '아직 분석한 프로젝트가 없습니다. 위에 폴더 경로나 Git 주소를 붙여넣어 시작하세요.',
     loading: '불러오는 중…',
     loadMore: '더 보기',
@@ -601,15 +616,14 @@ export const ko = {
     checkedAt: '서버 확인',
     lastConfirmed: (v: string) => `마지막 확인 ${v}`,
     // project list
-    noRun: '아직 분석하지 않음',
+    noRun: '· 아직 분석하지 않음',
     noStarted: '아직 시작하지 않음',
     planPending: '○ 계획 미확정',
     activeNow: (name: string) => `◉ ${name} 중`,
     waitingFor: (name: string) => `◷ ${name} 대기`,
     attention: (name: string, state: string) => `${name} ${state}`,
     otherActive: (n: number) => `함께 진행 중인 다른 실행 ${n}건`,
-    lastReport: (runId: string, revision: number) => `최근 보고서 HTML (리비전 ${revision})`,
-    lastReportTitle: (runId: string, revision: number) => `실행 ${runId}의 보고서 리비전 ${revision}, 코드 미포함 HTML`,
+    lastReport: '최근 보고서',
     listPollError: '목록을 갱신하지 못했습니다. 마지막으로 받은 값을 표시하고 있습니다.',
   },
   runStatusIcons: {
@@ -803,6 +817,7 @@ export const ko = {
       account: '비밀번호 바꾸기',
       github: 'GitHub 연결',
       unnamed: (id: string) => `사용자 ${id}`,
+      toggle: (name: string) => `내 계정: ${name}`,
     },
     nav: { admin: '관리' },
     roles: { owner: '소유자', manager: '관리 담당(manager)', runner: '실행 담당(runner)', viewer: '보기 전용(viewer)' } as Record<string, string>,
@@ -836,6 +851,7 @@ export const ko = {
       unnamed: (id: string) => `이름 없는 사용자 ${id}`,
       roleFor: (name: string) => `${name}의 역할`,
       save: '역할 저장',
+      saveFor: (name: string) => `${name} 역할 저장`,
       saving: '저장 중…',
       saved: (name: string) => `✓ ${name}의 역할을 저장했습니다.`,
       remove: '제거',
@@ -860,8 +876,7 @@ export const ko = {
     },
     admin: {
       title: '관리',
-      intro: '사용자, 서버 폴더와 Git 호스트, 다른 사용자가 쓸 수 있는 기능을 관리합니다.',
-      noProjectAccess: 'ⓘ 관리자 권한은 프로젝트를 열거나 볼 권한을 주지 않습니다. 프로젝트에 접근하려면 그 프로젝트의 소유자나 관리 담당이 구성원으로 추가해야 합니다.',
+      noProjectAccess: 'ⓘ 관리자 권한으로는 프로젝트를 볼 수 없습니다. 프로젝트를 보려면 그 프로젝트의 구성원으로 추가되어야 합니다.',
       tabs: { label: '관리 화면', runtimes: '언어 도구 경로', service: '서비스', opencode: 'OpenCode 연결', users: '사용자', roots: '폴더', providers: 'Git 공급자', audit: '감사 기록' },
       opencode: {
         intro: '모델 검토에 사용할 OpenCode를 연결합니다.',
@@ -980,6 +995,8 @@ export const ko = {
       resetSelf: '내 비밀번호는 계정 메뉴의 비밀번호 변경에서 바꿉니다.',
       selfConflict: '자기 계정은 여기서 재설정할 수 없습니다.',
       actionsFor: (name: string) => `${name} 작업`,
+      // The accessible name of a row's button says whose row it acts on.
+      rowAction: (name: string, action: string) => `${name} ${action}`,
       create: '사용자 만들기',
       createUsername: '사용자 이름',
       createUsernameHelp: '2~64자의 영문 소문자·숫자·. _ -. 첫 글자는 영문 소문자나 숫자입니다. 대문자는 소문자로 저장합니다.',

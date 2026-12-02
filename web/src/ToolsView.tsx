@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
-import type { Api, Setup } from './api';
+import { LoadError, Skeleton } from './LoadState';
+import type { Api, Setup, SetupTool } from './api';
 import { DoctorView } from './DoctorView';
 import { describeError, formatInstant, type ErrorText } from './format';
 import { CopyText } from './CopyText';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
+import { TOOL_GROUPS, groupOfEcosystem, toolGroupNames, toolTexts, type ToolGroup } from './locales/tools-ko';
 
 const t = ko.tools;
 
-// The tools panel: the tools `codeye up` found (<state>/tools.json), how to add a missing one,
-// the model and platform source access. A controller that recorded no setup (started
+// The tools panel: the tools `codeye up` found (<state>/tools.json) grouped by language, the
+// groups of the languages in the user's projects first and open, what a missing tool costs, the
+// model and platform source access. A controller that recorded no setup (started
 // on its own) does not know its nodes' tools; there the doctor file view stays. Tool paths and
 // hints reach administrators only.
 export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpenCode?: () => void; onRuntimePaths?: () => void }) {
@@ -19,11 +21,12 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
   useEffect(() => {
     const controller = new AbortController();
     setError(null);
-    api.getSetup(controller.signal).then(setSetup, e => { if (!controller.signal.aborted) setError(describeError(e)); });
+    api.getSetup(controller.signal, { languages: true }).then(setSetup, e => { if (!controller.signal.aborted) setError(describeError(e)); });
     return () => controller.abort();
   }, [api, loads]);
-  if (error) return <section className="panel"><ErrorNote error={{ ...error, message: `${t.failed} ${error.message}` }} /><button type="button" onClick={() => setLoads(n => n + 1)}>{t.reload}</button></section>;
-  if (!setup) return <section className="panel" role="status"><p>{t.loading}</p></section>;
+  const head = <section className="page-head" aria-labelledby="tools-title"><h1 id="tools-title">{t.title}</h1><p>{t.intro}</p></section>;
+  if (error) return <>{head}<section className="section"><LoadError error={error} prefix={t.failed} onRetry={() => setLoads(n => n + 1)} retryLabel={t.reload} /></section></>;
+  if (!setup) return <>{head}<section className="section"><Skeleton label={t.loading} shape="table" count={6} /></section></>;
   const openCode = setup.is_admin && onOpenCode && <button type="button" onClick={onOpenCode}>{ko.accounts.admin.tabs.opencode}</button>;
   const runtimePaths = setup.is_admin && onRuntimePaths && <button type="button" onClick={onRuntimePaths}>{ko.accounts.admin.tabs.runtimes}</button>;
   if (setup.tools === null && setup.model === null) return <>{runtimePaths}{openCode}<DoctorView /></>;
@@ -37,24 +40,17 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
       ? t.modelAvailable
       : model?.configured ? t.modelUnavailable : t.modelNone;
   return <>
-    <section aria-labelledby="tools-title"><h1 id="tools-title">{t.title}</h1><p>{t.intro}</p></section>
-    <section className="panel" aria-labelledby="tools-table">
-      <h2 id="tools-table">{t.table}</h2>
+    {head}
+    <section className="section" aria-labelledby="tools-table">
+      <h2 id="tools-table" className="visually-hidden">{t.table}</h2>
+      <p className="notice-line">{t.noInstall}</p>
       {runtimePaths}
       {setup.tools?.detected_at && <p className="small">{t.detectedAt(formatInstant(setup.tools.detected_at))}</p>}
-      {tools.length === 0 ? <p>{t.none}</p> : <div className="table"><table>
-        <thead><tr>{t.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-        <tbody>{tools.map(x => <tr key={x.name} className={x.status === 'found' ? undefined : 'missing'}>
-          <th scope="row">{x.name}</th>
-          <td>{status(x.status)}</td>
-          <td>{x.version ?? '—'}</td>
-          <td>{x.status === 'found' ? <code>{x.path ?? '—'}</code> : <>{x.hint ?? x.reason ?? '—'}</>}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      {tools.length === 0 ? <p>{t.none}</p> : <ToolGroups tools={tools} languages={setup.project_languages} admin={setup.is_admin} status={status} />}
       {!setup.is_admin && <p className="small">{t.pathsAdminOnly}</p>}
       {setup.is_admin && tools.some(x => x.status !== 'found') && <><p className="small">{t.addAfter}</p><CopyText text="codeye up" label={t.command} /></>}
     </section>
-    <section className="panel" aria-labelledby="tools-setup">
+    <section className="section" aria-labelledby="tools-setup">
       <h2 id="tools-setup" className="visually-hidden">{t.model}</h2>
       <dl>
         <dt>{t.model}</dt>
@@ -71,4 +67,57 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
       </dl>
     </section>
   </>;
+}
+
+// The groups in screen order: with the languages of the user's projects, those groups first (and
+// open), then the common tools, then the rest folded; without them (an older server, no report
+// yet) the fixed language order, all open. A tool without Korean texts goes to the common group.
+function ToolGroups({ tools, languages, admin, status }: { tools: SetupTool[]; languages: string[] | undefined; admin: boolean; status: (s: string) => string }) {
+  const groupOf = (name: string): ToolGroup => (Object.hasOwn(toolTexts, name) ? toolTexts[name]!.group : 'common');
+  const yours = new Set((languages ?? []).map(groupOfEcosystem).filter((g): g is ToolGroup => g !== null));
+  const order = yours.size === 0 ? TOOL_GROUPS : [...TOOL_GROUPS.filter(g => yours.has(g)), 'common' as const, ...TOOL_GROUPS.filter(g => g !== 'common' && !yours.has(g))];
+  return <>{order.map(group => {
+    const members = tools.filter(x => groupOf(x.name) === group);
+    if (members.length === 0) return null;
+    const name = toolGroupNames[group];
+    const found = members.filter(x => x.status === 'found').length;
+    return <details key={group} className="tool-group" data-group={group} open={yours.size === 0 || group === 'common' || yours.has(group)}>
+      <summary>
+        <h3>{name}</h3>
+        <span className="small">{t.groupCount(found, members.length)}</span>
+        {yours.has(group) && <span className="pill tone-plain">{t.groupYours}</span>}
+      </summary>
+      <div className="table stack"><table role="table">
+        <caption className="visually-hidden">{t.groupCaption(name)}</caption>
+        <thead role="rowgroup"><tr role="row">{t.columns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
+        <tbody role="rowgroup">{members.map(x => <ToolRow key={x.name} tool={x} admin={admin} status={status} />)}</tbody>
+      </table></div>
+    </details>;
+  })}</>;
+}
+
+// The command to copy: the first `quoted` part of the service's hint, else the hint itself.
+function installCommand(hint: string): string {
+  return /`([^`]+)`/.exec(hint)?.[1] ?? hint;
+}
+
+function ToolRow({ tool, admin, status }: { tool: SetupTool; admin: boolean; status: (s: string) => string }) {
+  const text = Object.hasOwn(toolTexts, tool.name) ? toolTexts[tool.name]! : null;
+  const found = tool.status === 'found';
+  const [c0, c1, c2, c3] = t.columns;
+  return <tr data-tool={tool.name} className={found ? undefined : 'missing'} role="row">
+    <th scope="row" role="rowheader" data-label={c0}>{tool.name}</th>
+    <td role="cell" data-label={c1}>{text?.purpose ?? t.unknownPurpose}</td>
+    <td role="cell" data-label={c2}>{status(tool.status)}</td>
+    <td role="cell" data-label={c3}>{found
+      ? <>{tool.version ?? '—'}{admin && tool.path && <><br /><code>{tool.path}</code></>}</>
+      : <>
+        <span>{text?.loses ?? t.unknownLoses} {t.zeroIsNotPass}</span>
+        {admin && tool.hint && <details className="disclosure install">
+          <summary>{t.installCommand}</summary>
+          <CopyText text={installCommand(tool.hint)} />
+          {installCommand(tool.hint) !== tool.hint && <p className="small">{tool.hint}</p>}
+        </details>}
+      </>}</td>
+  </tr>;
 }

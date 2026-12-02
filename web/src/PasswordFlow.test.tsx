@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { advance, backend, flush, renderApp } from './harness';
+import { advance, backend, flush, openAccountMenu, renderApp } from './harness';
 import { ko as t } from './locales/ko';
 import { SESSION, apiError, json, rateLimited, type Call } from './test-utils';
 
@@ -41,7 +41,8 @@ describe('forced password change', () => {
     expect(post.headers['x-codeye-csrf']).toBe(SESSION.csrf_token);
     expect(screen.getByRole('heading', { name: t.projects.title })).toBeTruthy();
     expect(screen.getByText(p.done)).toBeTruthy();
-    // Later calls use the session view's new CSRF token.
+    // Later calls use the session view's new CSRF token; sign-out now sits in the account menu.
+    openAccountMenu();
     fireEvent.click(screen.getByRole('button', { name: t.session.logout }));
     await flush();
     expect(calls.find(c => c.method === 'DELETE')!.headers['x-codeye-csrf']).toBe('csrf-after-change');
@@ -79,6 +80,7 @@ describe('voluntary password change', () => {
   async function open(over: Record<string, (c: Call) => Response>) {
     const app = renderApp(backend(over));
     await flush();
+    openAccountMenu();
     fireEvent.click(screen.getByRole('button', { name: t.accounts.menu.account }));
     return app;
   }

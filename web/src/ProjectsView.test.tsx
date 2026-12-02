@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act } from 'react';
 import sectioned from '../../examples/report.json';
-import { PROVIDERS, advance, backend, flush, renderApp, runCalls } from './harness';
+import { PROVIDERS, advance, backend, flush, openAccountMenu, renderApp, runCalls } from './harness';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { reportKo } from './locales/report-ko';
@@ -17,6 +18,12 @@ afterEach(() => {
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+// What the browser does on Back or Forward or a followed link: the address changes, then popstate.
+const goTo = async (hash: string) => {
+  window.history.replaceState(null, '', '/' + hash);
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  await flush();
+};
 
 async function openProject() {
   const app = renderApp();
@@ -124,9 +131,9 @@ describe('shared run links', () => {
     expect(reportHeading().tabIndex).toBe(-1);
     expect(reportScrolls()).toHaveLength(1);
     expect(replaceState).not.toHaveBeenCalled();
-    click(t.accounts.tabs.members);
-    click(t.accounts.tabs.run);
-    await flush();
+    // The run screen has no tabs: leave for the project's members tab, then open its analysis tab.
+    await goTo(`#/projects/${projectId}/members`);
+    await goTo(`#/projects/${projectId}`);
     expect(reportHeading()).toBeTruthy();
     expect(reportScrolls()).toHaveLength(1);
   });
@@ -151,7 +158,7 @@ describe('shared run links', () => {
     let calls = 0;
     open(() => calls++ === 0 ? new Promise(resolve => { reply = resolve; }) : report());
     await flush();
-    click(t.accounts.tabs.members);
+    await goTo(`#/projects/${projectId}/members`);
     reply(report());
     await flush();
     expect(screen.getByRole('button', { name: t.accounts.tabs.members }).getAttribute('aria-current')).toBe('page');
@@ -165,7 +172,8 @@ describe('shared run links', () => {
     let reply!: (response: Response) => void;
     open(() => new Promise(resolve => { reply = resolve; }));
     await flush();
-    const field = screen.getByRole('textbox', { name: t.quick.field });
+    // The run screen has no form of its own above the report; the breadcrumb link stands in.
+    const field = screen.getByRole('link', { name: 'sample' });
     field.focus();
     reply(report());
     await flush();
@@ -228,8 +236,9 @@ describe('project registration', () => {
     await flush();
     const post = calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(post.body).toEqual({ local_path: '/srv/team/service' });
+    // The new project's screen opens in place of the form and says it was registered.
     expect(screen.getByText(t.projects.created)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /team\/service|팀 저장소 루트/ })).toBeTruthy(); // new project is selected
+    expect(screen.getByRole('heading', { level: 1, name: /team\/service|팀 저장소 루트/ })).toBeTruthy();
   });
 
   it('posts a git source with the chosen provider and a name', async () => {
@@ -500,6 +509,7 @@ describe('run polling', () => {
 
   it('stops requesting when the screen goes away (logout)', async () => {
     const { calls } = await started();
+    openAccountMenu();
     click(t.session.logout);
     await flush();
     const before = runCalls(calls).length;
@@ -594,5 +604,47 @@ describe('cancellation', () => {
     expect(cancel.getAttribute('aria-describedby')).toBeTruthy();
     expect(screen.getByText(rp.cancelFlow.cancelButtonDone)).toBeTruthy();
     expect(screen.getByRole('list', { name: rp.cancelFlow.label })).toBeTruthy();
+  });
+});
+
+describe('loading, empty and failed lists', () => {
+  it('shows a skeleton that reads as the loading sentence, then the cause with its request ID and a retry', async () => {
+    let fail = true;
+    renderApp(backend({ 'GET /api/v1/projects': () => (fail ? apiError(503, 'UNAVAILABLE', 'm', false) : json(200, { items: [PROJECT], next_cursor: null })) }));
+    await flush();
+    const box = document.querySelector('.load-error')!;
+    expect(box.textContent).toContain(t.projects.loadFailed);
+    expect(box.textContent).toContain(t.errors.requestId('req-1'));
+    fail = false;
+    fireEvent.click(within(box as HTMLElement).getByRole('button', { name: t.projects.reload }));
+    await flush();
+    expect(document.querySelector('.load-error')).toBeNull();
+    expect(document.querySelector('ul.projects')!.textContent).toContain('sample');
+  });
+
+  it('marks the list placeholder as decoration with the loading sentence as its text', async () => {
+    renderApp(backend({ 'GET /api/v1/projects': () => new Promise<Response>(() => {}) }));
+    await flush();
+    const sk = document.querySelector('.list-panel .skeleton')!;
+    expect(sk.textContent).toBe(t.projects.loading);
+    expect(sk.querySelector('[aria-hidden="true"] .sk-bar')).not.toBeNull();
+  });
+
+  it('says the list is empty in words', async () => {
+    renderApp(backend({ 'GET /api/v1/projects': () => json(200, { items: [], next_cursor: null }) }));
+    await flush();
+    expect(screen.getByText(t.projects.listEmpty)).toBeTruthy();
+  });
+});
+
+describe('project list rows', () => {
+  it('opens the latest report in the app and says plainly when a project was never analysed', async () => {
+    const reported = { ...PROJECT, activity: { run: { id: 'r9', status: 'completed', requested_at: '2026-12-01T00:00:00Z' }, other_active_runs: 0, detail: 'recorded', stages: [], last_event_at: null, checked_at: '2026-12-01T00:00:00Z', last_report: { run_id: 'r9', revision: 2, published_at: '2026-12-01T00:00:00Z' } } };
+    const never = { ...PROJECT, id: 'p2', name: 'never', last_run: null, activity: { run: null, other_active_runs: 0, detail: null, stages: [], last_event_at: null, checked_at: '2026-12-01T00:00:00Z', last_report: null } };
+    renderApp(backend({ 'GET /api/v1/projects': () => json(200, { items: [reported, never], next_cursor: null }) }));
+    await flush();
+    const link = screen.getByRole('link', { name: t.stages.lastReport });
+    expect(link.getAttribute('href')).toBe('#/projects/p1/runs/r9');
+    expect(screen.getByText(t.stages.noRun).textContent!.startsWith('· ')).toBe(true);
   });
 });

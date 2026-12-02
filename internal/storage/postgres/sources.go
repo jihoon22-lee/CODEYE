@@ -495,7 +495,7 @@ func (s *Store) ListProjectsFiltered(ctx context.Context, actor string, f Projec
 	// The name filter is a literal substring: LIKE wildcards in it match themselves.
 	pattern := "%" + likeEscaper.Replace(strings.TrimSpace(f.Name)) + "%"
 	return transaction(ctx, s, func(tx pgx.Tx) (ProjectPage, error) {
-		rows, err := tx.Query(ctx, projectSummarySQL+`AND (p.owner_id=$1 OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))
+		rows, err := tx.Query(ctx, projectSummarySQL+`AND `+readableProjectSQL+`
 			AND ($2::timestamptz IS NULL OR (p.created_at,p.id) < ($2::timestamptz,$3::uuid))
 			AND p.name ILIKE $5 AND ($6::boolean IS NULL OR (p.archived_at IS NOT NULL)=$6::boolean)
 			ORDER BY p.created_at DESC,p.id DESC LIMIT $4`, actor, afterTime, afterID, limit+1, pattern, f.Archived)

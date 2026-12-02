@@ -42,7 +42,10 @@ test('real session, project registration, durable request and cancellation', asy
   await page.getByRole('button', { name: '취소 요청 보내기' }).click();
   await expect(page.getByText('취소됨', { exact: true })).toBeVisible();
   await page.reload();
-  // Selecting the project opens its latest run.
+  // The run screen leads back to the list through its breadcrumb; selecting the project there
+  // opens its latest run.
+  await expect(page.getByRole('navigation', { name: '프로젝트 화면' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: '현재 위치' }).getByRole('link', { name: '프로젝트', exact: true }).click();
   await page.getByRole('button', { name: /browser-fixture/ }).click();
   await expect(page.getByText('취소됨', { exact: true })).toBeVisible();
   // After a reload the cancelled run keeps its recorded stages: source never completed.
@@ -85,7 +88,7 @@ test('real session, project registration, durable request and cancellation', asy
   await page.goto(`/#/projects/${projectId}/manage`);
   await page.getByLabel('프로젝트 이름', { exact: true }).fill('browser-renamed');
   await page.getByRole('button', { name: '이름 저장', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 2, name: 'browser-renamed', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'browser-renamed', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '프로젝트 보관', exact: true }).click();
   await expect(page.getByText(/에 보관되었습니다/)).toBeVisible();
   await tabs.getByRole('button', { name: '분석·예약', exact: true }).click();
@@ -110,6 +113,7 @@ test('real session, project registration, durable request and cancellation', asy
   await page.goto(`/#/projects/${projectId}`);
   await expect(page.getByText('이 프로젝트를 찾을 수 없습니다. 삭제되었거나 볼 권한이 없습니다.')).toBeVisible();
 
+  await page.getByRole('button', { name: /^내 계정/ }).click();
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page.getByRole('heading', { name: '로그인이 필요합니다' })).toBeVisible();
   expect((await page.request.get(`/api/v1/runs/${run.id}`)).status()).toBe(401);

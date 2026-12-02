@@ -466,6 +466,10 @@
         "token": true,
         "account": "codeye-platform"
       }
+    ],
+    "project_languages": [
+      "go",
+      "python"
     ]
   },
   "host_refusal": {

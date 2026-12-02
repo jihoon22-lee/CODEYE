@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
@@ -38,8 +39,8 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   }, [api, loads, onForbidden]);
 
   if (!settings || !draft) {
-    return error ? <><ErrorNote error={error} /><button type="button" onClick={() => setLoads(n => n + 1)}>{ko.accounts.admin.reload}</button></>
-      : <p role="status">{ko.accounts.admin.loading}</p>;
+    return error ? <LoadError error={error} onRetry={() => setLoads(n => n + 1)} retryLabel={ko.accounts.admin.reload} />
+      : <Skeleton label={ko.accounts.admin.loading} shape="block" />;
   }
 
   const values = { executable: draft.executable.trim(), config_file: draft.config_file.trim(),

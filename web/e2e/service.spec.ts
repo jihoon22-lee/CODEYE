@@ -37,7 +37,7 @@ test('two people on one codeye up service', async ({ browser }) => {
   const adminContext = await browser.newContext({ baseURL: env.CODEYE_TEST_BASE_URL, ignoreHTTPSErrors: tls });
   const admin = await adminContext.newPage();
   await admin.goto(readFileSync(linkFile!, 'utf8').trim());
-  await expect(admin.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
+  await expect(admin.getByRole('button', { name: /^내 계정/ })).toBeVisible();
   expect(admin.url()).not.toContain('launch=');
   if (tls) {
     const cookies = await adminContext.cookies();
@@ -46,6 +46,7 @@ test('two people on one codeye up service', async ({ browser }) => {
 
   // The address to share is the public origin.
   await admin.getByRole('button', { name: '관리', exact: true }).click();
+  await admin.getByRole('navigation', { name: '관리 화면' }).getByRole('button', { name: '서비스', exact: true }).click();
   await expect(admin.locator('#service-address-value')).toContainText(env.CODEYE_TEST_BASE_URL!);
 
   const { context: bobContext, page: bob } = await register(browser);
@@ -74,6 +75,9 @@ test('two people on one codeye up service', async ({ browser }) => {
     await shot(admin, 'admin-settings');
 
     await bob.reload();
+    // The start form lives on the project list only; bob is on his run's screen.
+    await bob.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트·분석', exact: true }).click();
+    await expect(bob.locator('#start-target')).toBeVisible();
     await expect(bob.locator('#start-unavailable [data-unavailable="build_scripts"]')).toHaveCount(0);
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_STATE!);
     await bob.locator('#start-submit').click();

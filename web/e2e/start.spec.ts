@@ -12,7 +12,7 @@ let page: Page;
 test.beforeAll(async ({ browser }) => {
   page = await browser.newPage();
   await page.goto(readFileSync(env.CODEYE_TEST_START_LINK_FILE!, 'utf8').trim());
-  await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^내 계정/ })).toBeVisible();
 });
 test.afterAll(async () => { await page?.close(); });
 
@@ -22,14 +22,15 @@ async function analyze(target: string) {
   await page.getByLabel('폴더 경로 또는 Git 주소', { exact: true }).fill(target);
   await page.getByRole('button', { name: '분석', exact: true }).click();
   const name = target.replace(/\/+$/, '').split('/').pop()!;
-  await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '현재 실행', exact: true })).toBeVisible();
 }
 
 test('the tools panel lists what was found and how to add the rest', async () => {
   await page.getByRole('button', { name: '도구', exact: true }).click();
-  const table = page.getByRole('table');
-  await expect(table.getByRole('row').filter({ hasText: /^go/ }).first()).toContainText('찾음');
+  // One table per language group; the go row says the tool was found.
+  await expect(page.locator('details[data-group="go"] [data-tool="go"]')).toContainText('찾음');
+  await expect(page.getByText('CODEYE는 도구를 설치하지 않습니다.', { exact: false })).toBeVisible();
   await expect(page.getByText('서버 폴더', { exact: true })).toBeVisible();
   await expect(page.getByText(/연결할 수 있는 호스트: github\.com/)).toBeVisible();
 });

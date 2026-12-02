@@ -1,6 +1,5 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { Project, StageSummary, StageView } from './api';
-import { reportURL } from './analysisReport';
 import { Time } from './CopyText';
 import { formatClock, formatInstant, isTerminalRun, orderStages, runStatusText, shorten, stageName, stageStateText } from './format';
 import { ko as t } from './locales/ko';
@@ -118,9 +117,9 @@ export function ProjectActivity({ project }: { project: Project }) {
   </div>;
 }
 
-// Pinned to the report's own run and revision; never to "the latest".
-export function LastReportLink({ project }: { project: Project }) {
+// The latest published report opens on its own run's screen in the app (the list names that run).
+export function LastReportLink({ project, href }: { project: Project; href: (runId: string) => string }) {
   const r = project.activity?.last_report;
   if (!r) return null;
-  return <a className="button-link small-button" href={reportURL(r.run_id, 'html', false, r.revision)} title={s.lastReportTitle(r.run_id, r.revision)}>{s.lastReport(shorten(r.run_id, 16), r.revision)}</a>;
+  return <a className="small-button button-link" href={href(r.run_id)}>{s.lastReport}</a>;
 }

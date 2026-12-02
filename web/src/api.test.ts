@@ -144,6 +144,14 @@ describe('response validation', () => {
       github: { token: true, account: 'octo', source: 'web' } });
     expect(s.available).toEqual({ local_path: { available: true, reason: null }, build_scripts: { available: false, reason: 'not_offered' } });
     expect(await rejection(createApi({ fetch: mockFetch(() => json(200, { ...setup, available: { build_scripts: { available: 'no' } } })).fetch }).getSetup())).toMatchObject({ kind: 'invalid_response' });
+    // The languages of the user's projects: asked for by the tools screen only; absent from an
+    // older server; a value of another shape is left out rather than failing the answer.
+    const m = mockFetch(() => json(200, { ...setup, project_languages: ['go', 'python'] }));
+    expect((await createApi({ fetch: m.fetch }).getSetup(undefined, { languages: true })).project_languages).toEqual(['go', 'python']);
+    expect(m.calls[0]!.url).toBe('/api/v1/setup?include=project_languages');
+    expect('project_languages' in s).toBe(false);
+    expect('project_languages' in await createApi({ fetch: mockFetch(() => json(200, { ...setup, project_languages: 'go' })).fetch }).getSetup()).toBe(false);
+    expect((await createApi({ fetch: mockFetch(() => json(200, { ...setup, project_languages: ['go', 7] })).fetch }).getSetup()).project_languages).toEqual(['go']);
   });
 
   it('calls the administrator routes', async () => {
