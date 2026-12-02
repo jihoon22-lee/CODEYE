@@ -6,6 +6,7 @@ import { DoctorView } from './DoctorView';
 import type { Idempotency } from './idempotency';
 import { CopyText } from './CopyText';
 import { ko as t } from './locales/ko';
+import { Mark } from './Mark';
 import { PasswordForm } from './PasswordForm';
 import { ProjectsView } from './ProjectsView';
 import { createRouter, screenKey, type Route, type Router } from './router';
@@ -102,7 +103,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
     <a className="skip" href="#main" onClick={e => { e.preventDefault(); dismissReportLanding(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
     <main onClickCapture={cancelLanding} onKeyDownCapture={cancelLanding} onWheelCapture={cancelLanding} onTouchMoveCapture={cancelLanding}>
       <header>
-        <span className="brand">{t.appName}<span>{t.eyebrow}</span></span>
+        <span className="brand"><Mark className="brand-mark" /><span className="brand-name">{t.appName}<span>{t.eyebrow}</span></span></span>
         {!forced && <nav aria-label={t.nav.label}>
           <NavButton current={shown} view="projects" onSelect={() => navigate({ view: 'projects' })}>{t.nav.projects}</NavButton>
           <NavButton current={shown === 'doctor' ? 'tools' : shown} view="tools" onSelect={() => navigate({ view: 'tools' })}>{t.nav.doctor}</NavButton>

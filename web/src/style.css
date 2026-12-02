@@ -73,19 +73,9 @@ main > header {
   padding: var(--s4) 0;
   border-bottom: 1px solid var(--border);
 }
-.brand { position: relative; padding-inline-start: 2.75rem; font-weight: 800; letter-spacing: .1em; font-size: 20px; line-height: 1.2; color: var(--text); }
-.brand::before {
-  content: '';
-  position: absolute;
-  inset: .42rem auto auto .15rem;
-  width: 1.65rem;
-  height: 1.65rem;
-  border: 2px solid var(--accent);
-  border-radius: 74% 18%;
-  transform: rotate(45deg);
-  background: radial-gradient(circle, var(--accent) 0 22%, transparent 25% 33%, var(--accent) 35% 40%, transparent 42%);
-}
-.brand span { display: block; font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
+.brand { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 800; letter-spacing: .1em; font-size: 20px; line-height: 1.2; color: var(--text); }
+.brand-mark { width: 2rem; height: 2rem; flex: none; color: var(--accent); }
+.brand-name span { display: block; font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
 nav { display: flex; gap: var(--s1); flex-wrap: wrap; }
 main > header nav button { border-color: transparent; background: transparent; font-weight: 600; color: var(--text-muted); }
 main > header nav button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }

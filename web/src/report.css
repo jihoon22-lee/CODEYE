@@ -77,7 +77,7 @@
 .report-icon-file { --report-icon: url('../../internal/report/reportui/icons/file-description.svg'); }
 .report-icon-findings { --report-icon: url('../../internal/report/reportui/icons/list-details.svg'); }
 .report-icon-jump { --report-icon: url('../../internal/report/reportui/icons/chevron-right.svg'); }
-.report-icon-mark { --report-icon: url('../../internal/report/reportui/icons/scan-eye.svg'); }
+.report-icon-mark { --report-icon: url('../../internal/report/reportui/icons/eye.svg'); }
 .report-icon-overview { --report-icon: url('../../internal/report/reportui/icons/dashboard.svg'); }
 .report-icon-secret { --report-icon: url('../../internal/report/reportui/icons/shield-lock.svg'); }
 .report-icon-server { --report-icon: url('../../internal/report/reportui/icons/server.svg'); }
