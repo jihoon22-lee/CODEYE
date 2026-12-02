@@ -47,7 +47,7 @@ func TestNativeConfigSelectsAliasesAndProtectsPrivateReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{ConfigFile: path, Model: name, Offline: true, NativeConfigDigest: digest}
-	if provider, reason := cfg.provider(); provider != nil || reason != "model_not_configured" {
+	if provider, reason := cfg.provider(false); provider != nil || reason != "model_not_configured" {
 		t.Fatal("a running attempt used a native config that changed after source protection")
 	}
 }

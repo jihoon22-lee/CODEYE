@@ -39,6 +39,13 @@ type LocalModelRelay struct {
 	BaseURL string `json:"base_url"`
 	Token   string `json:"token"`
 	Model   string `json:"model"`
+	// ToolRoundTrips is RelayMessagesFront when the relay also serves the
+	// Anthropic Messages API at BaseURL for the tool round trips of an
+	// exploring call (a Claude relay); "" when it serves chat completions
+	// only. Effort is the relay's default effort, which an exploring call
+	// through that front names when its role names none.
+	ToolRoundTrips string `json:"tool_round_trips"`
+	Effort         string `json:"effort"`
 	// OutputTokens and ContextTokens are the limits the profile declares
 	// for the model, set by the adapter from the review budget (never read
 	// from the descriptor).
@@ -75,6 +82,18 @@ type ModelProvider struct {
 	OutputTokens  int
 	ContextTokens int
 	relay         *LocalModelRelay
+	// front selects the relay's Messages front (RelayFrontProvider).
+	front bool
+}
+
+// RelayMessagesFront is LocalModelRelay.ToolRoundTrips of a relay that
+// serves the Messages front.
+const RelayMessagesFront = "messages"
+
+// MessagesFront reports whether r declares the Messages front for its
+// model (a Claude model only: the relay serves it for no other).
+func (r *LocalModelRelay) MessagesFront() bool {
+	return r != nil && r.ToolRoundTrips == RelayMessagesFront && strings.HasPrefix(r.Model, "claude-")
 }
 
 // EffortOption is the model option OpenCode turns into the provider's
@@ -91,6 +110,8 @@ func EffortOption(p *ModelProvider) string {
 	}
 	pkg := ""
 	switch {
+	case p.front:
+		pkg = "@ai-sdk/anthropic"
 	case p.relay != nil || p.OpenAICompatible:
 		pkg = "@ai-sdk/openai-compatible"
 	case p.Native != nil:
@@ -134,9 +155,14 @@ func (t *ToolEndpoint) valid() bool {
 // OpenCode 1.19.6 were verified against scripts/fake_model_upstream.py
 // --tools: a credential of OpenAI (Responses: function_call items and
 // function_call_output) or of Anthropic (Messages: tool_use and
-// tool_result blocks). The OpenAI-compatible package, native models, the
-// relay and keyless models were not verified and cannot explore.
+// tool_result blocks), and the evaluation relay's Messages front (the same
+// Anthropic package, through scripts/model_budget_relay.py). The
+// OpenAI-compatible package, native models, the relay's chat completions
+// front and keyless models were not verified and cannot explore.
 func ToolCallVerified(p *ModelProvider) bool {
+	if p != nil && p.front {
+		return p.relay.MessagesFront()
+	}
 	return p != nil && p.relay == nil && !p.OpenAICompatible && p.Native == nil && (p.ID == "openai" || p.ID == "anthropic")
 }
 
@@ -175,8 +201,26 @@ func RelayProvider(r *LocalModelRelay) *ModelProvider {
 	return &ModelProvider{ID: GatewayProvider, APIKey: r.Token, BaseURL: r.BaseURL, OpenAICompatible: true, relay: r}
 }
 
-// Relay reports whether p is the QA relay.
+// RelayFrontProvider is the QA relay's Messages front as a model provider:
+// OpenCode's Anthropic package against the relay, for an exploring call.
+func RelayFrontProvider(r *LocalModelRelay) *ModelProvider {
+	return &ModelProvider{ID: GatewayProvider, APIKey: r.Token, BaseURL: r.BaseURL, relay: r, front: true}
+}
+
+// Relay reports whether p is the QA relay (either front).
 func (p *ModelProvider) Relay() bool { return p != nil && p.relay != nil }
+
+// RelayFront reports whether p is the QA relay's Messages front.
+func (p *ModelProvider) RelayFront() bool { return p.Relay() && p.front }
+
+// RelayEffort is the relay's default effort, "" for a provider that is not
+// the relay or a relay that names none.
+func (p *ModelProvider) RelayEffort() string {
+	if !p.Relay() {
+		return ""
+	}
+	return p.relay.Effort
+}
 
 // MeteredModel reports whether the budget relay accepts this upstream model
 // (scripts/model_budget_relay.py ALLOWED_MODELS: its OpenAI and Anthropic
@@ -189,6 +233,10 @@ func MeteredModel(id string) bool {
 	return false
 }
 
+// Valid reports whether r is a relay descriptor the profile accepts for the
+// model name (PROVIDER/MODEL).
+func (r *LocalModelRelay) Valid(name string) bool { return r != nil && r.valid(name) }
+
 func (r *LocalModelRelay) valid(name string) bool {
 	u, err := url.Parse(r.BaseURL)
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil ||
@@ -196,6 +244,16 @@ func (r *LocalModelRelay) valid(name string) bool {
 		return false
 	}
 	n, err := strconv.Atoi(u.Port())
+	switch r.ToolRoundTrips {
+	case "", RelayMessagesFront:
+	default:
+		return false
+	}
+	switch r.Effort {
+	case "", "low", "medium", "high", "xhigh", "max":
+	default:
+		return false
+	}
 	return err == nil && n > 0 && n <= 65535 && MeteredModel(r.Model) &&
 		name == GatewayProvider+"/"+r.Model && len(r.Token) >= 32 && len(r.Token) <= 256 && !strings.ContainsAny(r.Token, "\r\n\x00")
 }
@@ -268,6 +326,17 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 			"headers": map[string]string{"Authorization": "Bearer " + tools.Token}, "oauth": false}}
 	}
 	switch {
+	case p.RelayFront():
+		// The Messages front: OpenCode's Anthropic package against the
+		// relay, so the request is the one a direct Anthropic call sends.
+		r := p.relay
+		entry := relayModel(r)
+		entry["tool_call"] = tools != nil
+		settings["provider"] = map[string]any{provider: map[string]any{
+			"npm": "@ai-sdk/anthropic", "name": "CODEYE budgeted QA relay",
+			"options": withWaits(map[string]any{"apiKey": r.Token, "baseURL": r.BaseURL}, waits),
+			"models":  map[string]any{r.Model: callModel(entry, p)},
+		}}
 	case p.Relay():
 		r := p.relay
 		settings["provider"] = map[string]any{provider: map[string]any{

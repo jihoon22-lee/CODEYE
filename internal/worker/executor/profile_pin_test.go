@@ -135,6 +135,52 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 // and the selected model declares tool calls. Only the provider kinds whose
 // tool calls were verified (an OpenAI or Anthropic credential) may explore;
 // every other branch of the profile is refused before a process starts.
+// The relay's Messages front is the only relay provider that may explore:
+// OpenCode's Anthropic package against the relay's base URL, its token
+// as the key, the model entry declaring tool calls, the effort as the
+// Anthropic option. Its descriptor must declare the front for a Claude
+// model; the chat completions front never explores.
+func TestRelayFrontProfile(t *testing.T) {
+	tools := &ToolEndpoint{URL: "http://127.0.0.1:40001/mcp", Token: strings.Repeat("t", 43)}
+	relay := &LocalModelRelay{BaseURL: "http://127.0.0.1:4567/v1", Token: "tok-0123456789abcdef0123456789abcdef", Model: "claude-sonnet-5-5",
+		ToolRoundTrips: RelayMessagesFront, Effort: "low", OutputTokens: 16384, ContextTokens: 400000}
+	front := RelayFrontProvider(relay)
+	front.Effort = "medium"
+	if !ToolCallVerified(front) || ToolCallVerified(RelayProvider(relay)) || EffortOption(front) != "effort" || !front.RelayFront() || front.RelayEffort() != "low" {
+		t.Fatal("front provider kind")
+	}
+	if !validOpenCode("codeye-gateway/claude-sonnet-5-5", front) {
+		t.Fatal("front refused")
+	}
+	var s struct {
+		Provider map[string]struct {
+			NPM     string                    `json:"npm"`
+			Options map[string]any            `json:"options"`
+			Models  map[string]map[string]any `json:"models"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(ManagedExploreProfile("codeye-gateway/claude-sonnet-5-5", front, time.Minute, tools)), &s); err != nil {
+		t.Fatal(err)
+	}
+	p := s.Provider[GatewayProvider]
+	m := p.Models["claude-sonnet-5-5"]
+	if p.NPM != "@ai-sdk/anthropic" || p.Options["baseURL"] != relay.BaseURL || p.Options["apiKey"] != relay.Token || m["tool_call"] != true ||
+		m["options"].(map[string]any)["effort"] != "medium" || m["limit"].(map[string]any)["context"] != float64(400000) {
+		t.Fatalf("front profile %+v", p)
+	}
+	for _, bad := range []*LocalModelRelay{
+		{BaseURL: relay.BaseURL, Token: relay.Token, Model: "gpt-6.2-sol", ToolRoundTrips: RelayMessagesFront},
+		{BaseURL: relay.BaseURL, Token: relay.Token, Model: "claude-sonnet-5-5"},
+	} {
+		if ToolCallVerified(RelayFrontProvider(bad)) {
+			t.Fatalf("explores without a declared front: %+v", bad)
+		}
+	}
+	if (&LocalModelRelay{BaseURL: relay.BaseURL, Token: relay.Token, Model: "claude-sonnet-5-5", ToolRoundTrips: "chat"}).Valid("codeye-gateway/claude-sonnet-5-5") {
+		t.Fatal("unknown front accepted")
+	}
+}
+
 func TestExploreProfileOffersOnlyPlatformTools(t *testing.T) {
 	tools := &ToolEndpoint{URL: "http://127.0.0.1:40001/mcp", Token: strings.Repeat("t", 43)}
 	for name, c := range pinnedProviders() {

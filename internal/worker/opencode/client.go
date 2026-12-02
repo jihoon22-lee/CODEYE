@@ -240,7 +240,9 @@ func (cfg Config) valid() bool {
 func VersionUntested(v string) bool { return v != "" && !VersionTested(v) }
 
 // provider reads this call's credential; nil when the model needs none.
-func (cfg Config) provider() (*executor.ModelProvider, string) {
+// An exploring call through a relay that declares the Messages front goes
+// to that front; every other relay call to its chat completions front.
+func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
 	switch {
 	case cfg.RelayFile != "":
 		relay, err := readRelay(cfg.RelayFile)
@@ -248,6 +250,17 @@ func (cfg Config) provider() (*executor.ModelProvider, string) {
 			return nil, "model_relay_unavailable"
 		}
 		relay.OutputTokens, relay.ContextTokens = cfg.relayLimits()
+		if exploring && relay.MessagesFront() {
+			// Its default effort travels in the request: the descriptor is
+			// checked now, before the call names it.
+			if !relay.Valid(cfg.Model) {
+				return nil, "model_relay_unavailable"
+			}
+			// The conversation grows by what the tools serve: the declared
+			// context holds the exploration budget besides the request.
+			relay.ContextTokens += cfg.ExploreBudget.Resolved().Bytes + frontOverheadTokens
+			return executor.RelayFrontProvider(relay), ""
+		}
 		return executor.RelayProvider(relay), ""
 	case cfg.ConfigFile != "":
 		_, p, err := nativeSelection(cfg.ConfigFile, cfg.Model, cfg.CredentialFile, cfg.Offline, cfg.NativeHome, cfg.NativeConfigDigest)
@@ -295,6 +308,11 @@ func (cfg Config) relayLimits() (output, context int) {
 
 // relayOverheadTokens is room for OpenCode's own system messages.
 const relayOverheadTokens = 16384
+
+// frontOverheadTokens is room, in an exploring call through the relay's
+// Messages front, for the tool definitions, the tool calls and the thinking
+// blocks each turn adds besides the served source.
+const frontOverheadTokens = 256 << 10
 
 func outcome(r executor.Result) string {
 	switch {
@@ -389,7 +407,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		Timeout: min(cfg.Timeout, versionProbeTimeout), StdoutLimit: 256, StderrLimit: 4096}
 	// The credential is read now, for this call only: a key rotated or
 	// removed between calls takes effect at the next call.
-	provider, why := cfg.provider()
+	provider, why := cfg.provider(exploring)
 	if why != "" {
 		reply.Reason = why
 		return
@@ -399,6 +417,12 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 			reply.Reason = ReasonSettingsInvalid
 			return
 		}
+	}
+	if provider.RelayFront() && effort == "" {
+		// The relay's chat front sends its default effort for a request
+		// that names none; its Messages front forwards the request as is,
+		// so the call names that default itself.
+		effort = provider.RelayEffort()
 	}
 	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap)
 	if provider != nil {
