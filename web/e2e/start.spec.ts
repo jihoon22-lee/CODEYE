@@ -12,7 +12,7 @@ let page: Page;
 test.beforeAll(async ({ browser }) => {
   page = await browser.newPage();
   await page.goto(readFileSync(env.CODEYE_TEST_START_LINK_FILE!, 'utf8').trim());
-  await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^내 계정/ })).toBeVisible();
 });
 test.afterAll(async () => { await page?.close(); });
 

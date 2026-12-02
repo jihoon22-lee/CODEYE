@@ -28,7 +28,7 @@ test('password sign-in, admin-created user, forced password change', async ({ pa
 
   // Admin: create a user; the one-time link is shown once, as text.
   await page.getByRole('button', { name: '관리', exact: true }).click();
-  await expect(page.getByText(/관리자 권한은 프로젝트를 열거나 볼 권한을 주지 않습니다/)).toBeVisible();
+  await expect(page.getByText(/관리자 권한으로는 프로젝트를 볼 수 없습니다/)).toBeVisible();
   await page.getByLabel('사용자 이름', { exact: true }).fill('browser-newcomer');
   await page.getByRole('button', { name: '사용자 만들기', exact: true }).click();
   const box = page.getByRole('region', { name: 'browser-newcomer의 일회용 로그인 링크' });
@@ -53,6 +53,7 @@ test('password sign-in, admin-created user, forced password change', async ({ pa
     await newcomer.getByLabel('새 비밀번호 확인').fill(chosen);
     await newcomer.getByRole('button', { name: '비밀번호 변경', exact: true }).click();
     await expect(newcomer.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
+    await newcomer.getByRole('button', { name: /^내 계정/ }).click();
     await newcomer.getByRole('button', { name: '로그아웃', exact: true }).click();
     await expect(newcomer.getByRole('heading', { name: '로그인이 필요합니다' })).toBeVisible();
     await newcomer.getByLabel('사용자 이름').fill('browser-newcomer');
@@ -81,6 +82,7 @@ test('password sign-in, admin-created user, forced password change', async ({ pa
   await page.getByRole('button', { name: '적용', exact: true }).click();
   await expect(audit).not.toContainText('사용자 생성');
   await expect(audit).toContainText('로그인 실패');
+  await page.getByRole('button', { name: /^내 계정/ }).click();
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page.getByRole('heading', { name: '로그인이 필요합니다' })).toBeVisible();
 });
@@ -98,6 +100,7 @@ test('email signup, duplicate signup, login and password settings', async ({ pag
   await expect(account).not.toContainText('★ 관리자');
   expect(await page.content()).not.toContain(password);
 
+  await page.getByRole('button', { name: /^내 계정/ }).click();
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
   await page.getByRole('button', { name: '회원가입', exact: true }).click();
   await page.getByLabel('이메일', { exact: true }).fill(email);

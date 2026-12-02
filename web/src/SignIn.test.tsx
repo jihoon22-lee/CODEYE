@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { advance, backend, flush, renderApp } from './harness';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { advance, backend, flush, openAccountMenu, renderApp } from './harness';
 import { ko as t } from './locales/ko';
 import { SESSION, apiError, json, rateLimited, type Call } from './test-utils';
 
@@ -121,5 +121,51 @@ describe('account menu', () => {
     renderApp(backend({ 'GET /api/v1/session': () => json(200, { ...SESSION, username: null, display_name: null, has_password: false }) }));
     await flush();
     expect(screen.getByRole('group', { name: t.accounts.menu.label }).textContent).toContain(t.accounts.menu.unnamed(SESSION.user_id.slice(0, 8)));
+  });
+});
+
+describe('account menu behaviour', () => {
+  const toggle = () => screen.getByRole('button', { name: new RegExp(`^${t.accounts.menu.label}`) });
+
+  it('keeps the password change, the theme choice and sign-out behind one button with its expanded state', async () => {
+    renderApp();
+    await flush();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: t.session.logout })).toBeNull();
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    const panel = document.getElementById(toggle().getAttribute('aria-controls')!)!;
+    expect(within(panel).getByRole('button', { name: t.accounts.menu.account })).toBeTruthy();
+    expect(within(panel).getByRole('group', { name: t.theme.label })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: t.session.logout })).toBeTruthy();
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes on Escape and returns focus to its button; focus leaving it closes it without being pulled back', async () => {
+    renderApp();
+    await flush();
+    openAccountMenu();
+    const logout = screen.getByRole('button', { name: t.session.logout });
+    logout.focus();
+    fireEvent.keyDown(logout, { key: 'Escape' });
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle());
+    openAccountMenu();
+    const outside = screen.getByRole('button', { name: t.nav.doctor });
+    fireEvent.focusOut(screen.getByRole('button', { name: t.session.logout }), { relatedTarget: outside });
+    outside.focus();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('opens the password screen from the menu and closes the menu', async () => {
+    renderApp();
+    await flush();
+    openAccountMenu();
+    fireEvent.click(screen.getByRole('button', { name: t.accounts.menu.account }));
+    await flush();
+    expect(window.location.hash).toBe('#/account');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
   });
 });

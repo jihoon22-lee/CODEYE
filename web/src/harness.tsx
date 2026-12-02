@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from './App';
 // The app loads the report screen on demand (RunPanel.tsx). Loading it here first lets that
@@ -6,6 +6,7 @@ import { App } from './App';
 import './ReportPanel';
 import { createApi, type EventSourceFactory } from './api';
 import { createIdempotency } from './idempotency';
+import { ko as t } from './locales/ko';
 import { createRouter } from './router';
 import { createSessionController } from './session';
 import { PROJECT, SESSION, apiError, json, mockFetch, runView, type Call, type Handler } from './test-utils';
@@ -101,3 +102,9 @@ export const flush = async (times = 6) => {
 };
 export const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 export const runCalls = (calls: Call[]) => calls.filter(c => c.method === 'GET' && c.url === '/api/v1/runs/run1');
+
+// The account menu in the header holds the password change, the theme choice and sign-out.
+export function openAccountMenu() {
+  const toggle = screen.getByRole('button', { name: new RegExp(`^${t.accounts.menu.label}`) });
+  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+}

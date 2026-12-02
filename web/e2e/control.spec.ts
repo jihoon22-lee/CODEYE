@@ -113,6 +113,7 @@ test('real session, project registration, durable request and cancellation', asy
   await page.goto(`/#/projects/${projectId}`);
   await expect(page.getByText('이 프로젝트를 찾을 수 없습니다. 삭제되었거나 볼 권한이 없습니다.')).toBeVisible();
 
+  await page.getByRole('button', { name: /^내 계정/ }).click();
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page.getByRole('heading', { name: '로그인이 필요합니다' })).toBeVisible();
   expect((await page.request.get(`/api/v1/runs/${run.id}`)).status()).toBe(401);

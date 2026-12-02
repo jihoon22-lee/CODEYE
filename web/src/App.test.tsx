@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { backend, flush, renderApp } from './harness';
+import { backend, flush, openAccountMenu, renderApp } from './harness';
 import { ko as t } from './locales/ko';
 import { SESSION, apiError } from './test-utils';
 
@@ -80,6 +80,7 @@ describe('launch and logout', () => {
   it('logs out with the CSRF header and returns to the login message', async () => {
     const { calls } = renderApp();
     await flush();
+    openAccountMenu();
     fireEvent.click(screen.getByRole('button', { name: t.session.logout }));
     await flush();
     expect(calls.find(c => c.method === 'DELETE')!.headers['x-codeye-csrf']).toBe(SESSION.csrf_token);

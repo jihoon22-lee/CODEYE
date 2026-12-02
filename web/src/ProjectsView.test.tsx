@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import sectioned from '../../examples/report.json';
-import { PROVIDERS, advance, backend, flush, renderApp, runCalls } from './harness';
+import { PROVIDERS, advance, backend, flush, openAccountMenu, renderApp, runCalls } from './harness';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { reportKo } from './locales/report-ko';
@@ -508,6 +508,7 @@ describe('run polling', () => {
 
   it('stops requesting when the screen goes away (logout)', async () => {
     const { calls } = await started();
+    openAccountMenu();
     click(t.session.logout);
     await flush();
     const before = runCalls(calls).length;

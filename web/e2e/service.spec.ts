@@ -37,7 +37,7 @@ test('two people on one codeye up service', async ({ browser }) => {
   const adminContext = await browser.newContext({ baseURL: env.CODEYE_TEST_BASE_URL, ignoreHTTPSErrors: tls });
   const admin = await adminContext.newPage();
   await admin.goto(readFileSync(linkFile!, 'utf8').trim());
-  await expect(admin.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
+  await expect(admin.getByRole('button', { name: /^내 계정/ })).toBeVisible();
   expect(admin.url()).not.toContain('launch=');
   if (tls) {
     const cookies = await adminContext.cookies();

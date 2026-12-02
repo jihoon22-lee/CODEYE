@@ -9,7 +9,7 @@ test('the codeye up link signs in and opens the project run with its report', as
   test.skip(!file, 'codeye up이 출력한 링크로 실행한다');
   const project = process.env.CODEYE_TEST_UP_PROJECT!;
   await page.goto(readFileSync(file!, 'utf8').trim());
-  await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^내 계정/ })).toBeVisible();
   expect(page.url()).not.toContain('launch=');
   // The run keeps its own address once the token is gone: a reload or a copied link opens it again.
   expect(new URL(page.url()).hash).toMatch(/^#\/projects\/[0-9a-f-]+\/runs\/[0-9a-f-]+$/);
