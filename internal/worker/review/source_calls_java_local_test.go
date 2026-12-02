@@ -150,7 +150,7 @@ func TestJavaDocumentContractReachesSameClassImplementation(t *testing.T) {
 		Path: javaDocSource, SHA256: helper.SHA256, Start: 10, End: 10, Kind: "code",
 	}}}
 	inv.Schema = record.SchemaVersionCitedLines
-	if _, err := persistRecord(j, inv); err != nil {
+	if _, _, err := persistRecord(j, inv); err != nil {
 		t.Fatal(err)
 	}
 	script[record.StageContract] = func(_ int, q opencode.Request) opencode.Reply {

@@ -41,7 +41,7 @@ function valueKind(value) {
 	contractExampleInput(t, j)
 	docs, inv := readRecord(t, j, record.StageDocuments), readRecord(t, j, record.StageInvestigate)
 	docs.Conflicts = nil
-	if _, err := persistRecord(j, docs); err != nil {
+	if _, _, err := persistRecord(j, docs); err != nil {
 		t.Fatal(err)
 	}
 	for i, up := range inv.Upstream {
@@ -73,7 +73,7 @@ function valueKind(value) {
 		inv.ContractProbe.Literals = []string{"valueKind"}
 		branch = makeID(1, record.MaxContractLocationLines)
 	}
-	if _, err := persistRecord(j, inv); err != nil {
+	if _, _, err := persistRecord(j, inv); err != nil {
 		t.Fatal(err)
 	}
 	whole := makeID(1, last)

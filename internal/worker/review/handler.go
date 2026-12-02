@@ -662,8 +662,11 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 			r.Calls[i].Outcome = callDiscarded
 		}
 	}
-	if art, err := persistRecord(s.j, r); err == nil {
+	if art, reduced, err := persistRecord(s.j, r); err == nil {
 		res.Artifacts = append(res.Artifacts, art)
+		if reduced {
+			res.Limitations = addLim(res.Limitations, record.LimExplorationReduced)
+		}
 	} else {
 		res.Limitations = addLim(res.Limitations, "review_record_failed")
 	}
@@ -673,9 +676,12 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 // finish writes the accepted record.
 func (s *roleStage) finish() analysis.TaskResult {
 	s.rec.Limitations = s.screenLimitation(addLim(s.rec.Limitations))
-	art, err := persistRecord(s.j, s.rec)
+	art, reduced, err := persistRecord(s.j, s.rec)
 	if err != nil {
 		return result(domain.TaskFailed, "review_record_failed")
+	}
+	if reduced {
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimExplorationReduced)
 	}
 	return analysis.TaskResult{Status: domain.TaskSucceeded, Artifacts: []analysis.ArtifactFile{art}, Limitations: s.rec.PublicLimitations()}
 }
@@ -716,16 +722,57 @@ func expectStage(j analysis.Job, stage string) record.Expect {
 	return e
 }
 
-func persistRecord(j analysis.Job, r record.Record) (analysis.ArtifactFile, error) {
-	b, err := record.Marshal(r, expectRecord(j, recordName(r)))
+// persistRecord writes r. A record that fails its checks only because of
+// its tool calls is not lost: it is written in a reduced form, first
+// without the tool calls that fail the checks, then without any tool call,
+// keeping every served range in its evidence (the exposure record), and
+// reduced reports it.
+func persistRecord(j analysis.Job, r record.Record) (art analysis.ArtifactFile, reduced bool, err error) {
+	e := expectRecord(j, recordName(r))
+	b, err := record.Marshal(r, e)
+	for _, all := range []bool{false, true} {
+		if err == nil || !hasToolCalls(r) {
+			break
+		}
+		if b, err = record.Marshal(reduceExploration(r, all), e); err == nil {
+			reduced = true
+		}
+	}
 	if err != nil {
-		return analysis.ArtifactFile{}, err
+		return analysis.ArtifactFile{}, false, err
 	}
 	p := recordPath(j, recordName(r))
 	if err = os.WriteFile(p, bytes.TrimSpace(b), 0600); err != nil {
-		return analysis.ArtifactFile{}, err
+		return analysis.ArtifactFile{}, false, err
 	}
-	return analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType}, nil
+	return analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType}, reduced, nil
+}
+
+func hasToolCalls(r record.Record) bool {
+	return slices.ContainsFunc(r.Calls, func(c record.Call) bool { return len(c.ToolCalls) > 0 })
+}
+
+// reduceExploration is r with the tool calls that fail the record's checks
+// left out (all: every tool call), each call's digest recomputed, and
+// record.LimExplorationReduced added. The explored evidence is kept.
+func reduceExploration(r record.Record, all bool) record.Record {
+	catalog := catalogOf(r.Evidence)
+	r.Calls = slices.Clone(r.Calls)
+	for i, c := range r.Calls {
+		if len(c.ToolCalls) == 0 {
+			continue
+		}
+		var kept []record.ToolCall
+		for _, t := range c.ToolCalls {
+			if !all && len(kept) < record.MaxToolCalls && record.CheckToolCalls([]record.ToolCall{t}, catalog) == nil {
+				kept = append(kept, t)
+			}
+		}
+		c.ToolCalls, c.ToolDigest, c.Turns = kept, record.ToolDigest(kept), max(c.Turns, 1)
+		r.Calls[i] = c
+	}
+	r.Limitations = addLim(slices.Clone(r.Limitations), record.LimExplorationReduced)
+	return r
 }
 
 func digestOf(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }

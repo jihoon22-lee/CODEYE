@@ -148,7 +148,10 @@ type exploringCaller struct {
 	// call past the budget: tool calls served, no answer.
 	cut bool
 	// hostile first sends the tool arguments no record may hold as they are.
-	hostile  bool
+	hostile bool
+	// corrupt adds a tool call the record's checks reject, as a server
+	// fault would.
+	corrupt  bool
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
@@ -189,6 +192,9 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 	read, _ := callExploreTool(nil, srv, "codeye_read_source", map[string]any{"path": "svc/b/charge.go", "start_line": 2, "end_line": 6})
 	callExploreTool(nil, srv, "codeye_read_source", map[string]any{"path": "svc/a/creds.go", "start_line": 1, "end_line": 3})
 	log := srv.Close()
+	if c.corrupt {
+		log.Calls = append(log.Calls, explore.Call{Tool: "search_source", Query: "a\nb"})
+	}
 	reply.Exploration = &opencode.Exploration{Turns: 3, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
 	id := log.Served[0].EvidenceID
 	cite := id + ":3-4"
@@ -321,6 +327,33 @@ func TestHostileToolArgumentsKeepTheRecordValid(t *testing.T) {
 	}
 	if _, err := record.Marshal(inv, expectRecord(j, record.StageInvestigate)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A record whose tool calls fail the record's checks is still stored, in
+// its reduced form: the failing calls are left out, the digest is of the
+// calls kept, every served range stays in the evidence and the record says
+// it was reduced. Accepted and failed records alike.
+func TestUnrecordableToolCallsReduceTheRecord(t *testing.T) {
+	for _, unserved := range []bool{false, true} {
+		j := exploreJob(t)
+		_, results := runRole(t, j, vetStub{}, &exploringCaller{script: validScript(t), corrupt: true, unserved: unserved}, "1.30.0")
+		inv := readRecord(t, j, record.StageInvestigate)
+		if inv.Accepted() == unserved || !slices.Contains(inv.Limitations, record.LimExplorationReduced) {
+			t.Fatalf("unserved %v: %s %s %v", unserved, inv.Outcome, inv.FailureReason, inv.Limitations)
+		}
+		for _, c := range inv.Calls {
+			if len(c.ToolCalls) != 0 && (len(c.ToolCalls) != 2 || c.ToolDigest != record.ToolDigest(c.ToolCalls)) {
+				t.Fatalf("calls %+v", c)
+			}
+		}
+		if !slices.ContainsFunc(inv.Evidence, func(e record.Excerpt) bool { return e.Origin == record.OriginExplored }) {
+			t.Fatal("reduced record lost its explored evidence")
+		}
+		r := results["review."+record.StageInvestigate]
+		if slices.Contains(r.Limitations, "review_record_failed") || !slices.Contains(r.Limitations, record.LimExplorationReduced) {
+			t.Fatalf("result %+v", r)
+		}
 	}
 }
 

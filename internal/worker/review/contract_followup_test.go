@@ -293,7 +293,7 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 				// Leave the chosen implementation unread by this fixture's
 				// overview so the final window contains new executable lines.
 				inv.Evidence = slices.DeleteFunc(inv.Evidence, func(e record.Excerpt) bool { return e.Path == focusPath })
-				if _, err := persistRecord(j, doc); err != nil {
+				if _, _, err := persistRecord(j, doc); err != nil {
 					t.Fatal(err)
 				}
 				for i, up := range inv.Upstream {
@@ -301,7 +301,7 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 						inv.Upstream[i].SHA256 = digestOf(mustRead(t, recordPath(j, record.StageDocuments)))
 					}
 				}
-				if _, err := persistRecord(j, inv); err != nil {
+				if _, _, err := persistRecord(j, inv); err != nil {
 					t.Fatal(err)
 				}
 			}
