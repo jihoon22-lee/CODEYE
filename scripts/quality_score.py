@@ -643,7 +643,14 @@ def arm_spend(rows, default_effort="low"):
             else:
                 full += 1
     exploring = [c for row in rows for c in row.get("exploring_calls") or []]
-    return {"calls": sum(row.get("calls") or 0 for row in rows), "requests": requests,
+    # Rows of an arm with direct reading on carry exploring_calls_offered (the exploring-role calls
+    # that reached the relay with the tools): an arm whose valid variants explored zero times is
+    # visible as such rather than looking like a working exploring arm.
+    offered = [row for row in rows if "exploring_calls_offered" in row and not row.get("invalid")]
+    extra = {"exploring_calls_offered": sum(row["exploring_calls_offered"] for row in offered),
+             "variants_without_exploring_call": sum(1 for row in offered if not row["exploring_calls_offered"])} \
+        if any("exploring_calls_offered" in row for row in rows) else {}
+    return {**extra, "calls": sum(row.get("calls") or 0 for row in rows), "requests": requests,
             "front_calls": len(conversations), "front_turns": turns,
             "exploring_calls": len(exploring), "exploring_turns": sum(c["turns"] for c in exploring),
             "tool_calls": sum(c["tool_calls"] for c in exploring), "tokens": tokens,
@@ -718,6 +725,10 @@ def render_table(result):
             ("exploring calls / turns / tool calls", lambda b: "-" if "spend" not in b["cost_time"] else
              f"{b['cost_time']['spend']['exploring_calls']} / {b['cost_time']['spend']['exploring_turns']} / "
              f"{b['cost_time']['spend']['tool_calls']}"),
+            ("exploring calls with tools / valid variants without one", lambda b: "-" if
+             "exploring_calls_offered" not in b["cost_time"].get("spend", {}) else
+             f"{b['cost_time']['spend']['exploring_calls_offered']} / "
+             f"{b['cost_time']['spend']['variants_without_exploring_call']}"),
             ("tokens input / cache write / cache read / output", lambda b: "-" if "spend" not in b["cost_time"] else
              " / ".join(str(b["cost_time"]["spend"]["tokens"][k]) for k in TOKEN_KINDS)),
             ("requests by effort", lambda b: "-" if "spend" not in b["cost_time"] else

@@ -561,6 +561,12 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         (self.out / "pilot" / "investigate.s001.json").write_text(json.dumps(doc))
         self.assertIn("same source lines", " ".join(self.check(rows)[0]))
 
+    def test_an_exploring_run_needs_the_relay_ledger(self):
+        with self.assertRaisesRegex(SystemExit, "CODEYE_PILOT_LEDGER"):
+            self.rp.require_ledger(("investigate",), {})
+        self.rp.require_ledger(("investigate",), {"CODEYE_PILOT_LEDGER": "/l"})
+        self.rp.require_ledger((), {})
+
     def test_pilot_settings_come_from_the_environment_and_are_validated(self):
         settings = self.rp.pilot_settings
         self.assertEqual(settings({}), ({}, None))
@@ -1045,7 +1051,7 @@ class ExplorationOfferedTests(unittest.TestCase):
         self.assertEqual(quality_eval.exploration_gap(never, ("verify",)), {"verify": {"requests": 2, "without_tools": 1}})
         self.assertEqual(quality_eval.exploration_gap(never, ()), {})
 
-    def execute(self, requests, explore=True):
+    def execute(self, requests, explore=True, tasks=None):
         """quality_eval.execute over two synthetic variants with a fake cluster whose runs finish at
         once and a ledger whose delta for each variant is requests."""
         case = {"id": "SYNTHETIC-1", "language": "go", "kind": "pair", "category": "c", "detection": None}
@@ -1080,7 +1086,9 @@ class ExplorationOfferedTests(unittest.TestCase):
                 return {"status": "completed", "snapshot_id": "s"}
 
             def report(self, run_id):
-                raise RuntimeError("no report in this test")
+                if tasks is None:
+                    raise RuntimeError("no report in this test")
+                return {"status": "partial", "tasks": tasks, "inputs": {"manifest_sha256": "m"}}
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -1100,7 +1108,8 @@ class ExplorationOfferedTests(unittest.TestCase):
                 mock.patch.object(quality_eval, "ledger_records", return_value=[]), \
                 mock.patch.object(quality_eval, "ledger_delta", side_effect=lambda _r: {
                     "requests": requests, "blocked": [], "refused": [], "rejected": [], "halts": [], "charged_microusd": 0}), \
-                mock.patch.object(quality_eval, "echo_audit", return_value=None):
+                mock.patch.object(quality_eval, "echo_audit", return_value=None), \
+                mock.patch.object(quality_eval, "summarize_report", return_value={"review_outcome": "performed"}):
             run = Path(tempfile.mkdtemp(dir=tmp.name))
             batch, source = run / "batch", run / "source"
             batch.mkdir()
@@ -1130,6 +1139,44 @@ class ExplorationOfferedTests(unittest.TestCase):
         stopped, rows, _ = self.execute([self.turn("investigate", "i1", 1, 0)], explore=False)
         self.assertIsNone(stopped)
         self.assertEqual([r["invalid"] for r in rows], [None, None])
+
+    def test_exploring_calls_with_tools_are_counted_and_an_arm_that_explored_none_is_visible(self):
+        _, rows, _ = self.execute([self.turn("investigate", "i1", 1, 3), self.turn("investigate", "i1", 2, 3),
+                                   self.turn("verify", "v1", 1, 3), self.turn("documents", "d1", 1, 0)])
+        self.assertEqual([r["exploring_calls_offered"] for r in rows], [2, 2])
+        # No exploring call was due (no investigation ran): valid, counted as zero.
+        _, none, _ = self.execute([self.turn("documents", "d1", 1, 0)])
+        self.assertEqual([(r["invalid"], r["exploring_calls_offered"]) for r in none], [(None, 0), (None, 0)])
+        spend = quality_score.arm_spend(rows + none)
+        self.assertEqual((spend["exploring_calls_offered"], spend["variants_without_exploring_call"]), (4, 2))
+        # Without direct reading the rows carry no count and the spend has no such fields.
+        _, off, _ = self.execute([self.turn("documents", "d1", 1, 0)], explore=False)
+        self.assertNotIn("exploring_calls_offered", off[0])
+        self.assertNotIn("exploring_calls_offered", quality_score.arm_spend(off))
+
+    def test_an_exploring_call_that_could_not_start_makes_the_variant_invalid_and_stops(self):
+        tasks = [{"key": "review.documents", "status": "succeeded", "reason": None},
+                 {"key": "review.investigate", "status": "failed", "reason": "exploration_unavailable"}]
+        stopped, rows, submitted = self.execute([self.turn("documents", "d1", 1, 0)], tasks=tasks)
+        self.assertEqual(stopped, quality_eval.EXPLORATION_NOT_STARTED)
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual((rows[0]["invalid"], rows[0]["exploration_not_started"], rows[0]["exploring_calls_offered"]),
+                         ("exploration_not_started", ["review.investigate:exploration_unavailable"], 0))
+        self.assertEqual(rows[1]["invalid"], "not_run:exploration_not_started")
+        self.assertIn("could not start", quality_eval.exploration_stop_message({"model_explore": True}, rows,
+                                                                                 quality_eval.EXPLORATION_NOT_STARTED))
+        # Slot and triage keys of an exploring role count; other roles' tasks and other reasons do not.
+        self.assertEqual(quality_eval.exploration_start_failures([
+            {"key": "review.verify.t001", "reason": "model_settings_invalid"},
+            {"key": "review.investigate.s002", "reason": "exploration_unavailable"},
+            {"key": "review.documents", "reason": "exploration_unavailable"},
+            {"key": "review.investigate", "reason": "exploration_budget_exceeded"}], ("investigate", "verify")),
+            ["review.investigate.s002:exploration_unavailable", "review.verify.t001:model_settings_invalid"])
+        # Skipped for another reason (nothing to investigate): no start failure.
+        stopped, rows, _ = self.execute([self.turn("documents", "d1", 1, 0)], tasks=[
+            {"key": "review.investigate", "status": "skipped_policy", "reason": "no_review_scope"}])
+        self.assertIsNone(stopped)
+        self.assertIsNone(rows[0]["invalid"])
 
     def test_a_batch_that_stopped_for_it_is_no_history(self):
         with tempfile.TemporaryDirectory() as tmp:

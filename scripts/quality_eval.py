@@ -426,6 +426,32 @@ def ledger_delta(records):
 EXPLORATION_NOT_OFFERED = "exploration_not_offered"
 
 
+# The stop and invalid reason when an exploring role's task ended because direct reading could not
+# start (exploration_start_failures): its calls never reached the relay with the tools.
+EXPLORATION_NOT_STARTED = "exploration_not_started"
+# Task reasons of a review task whose exploring calls failed before any request: the platform's
+# tool endpoint could not start (exploration_unavailable) or the exploring settings cannot be
+# carried to the model (model_settings_invalid).
+EXPLORATION_START_FAILURES = ("exploration_unavailable", "model_settings_invalid")
+
+
+def exploration_start_failures(tasks, explorers):
+    """The review tasks of an exploring role (explorers) that ended for an
+    EXPLORATION_START_FAILURES reason, as "key:reason" (sorted)."""
+    out = []
+    for t in tasks:
+        parts = str(t.get("key", "")).split(".")
+        if len(parts) >= 2 and parts[0] == "review" and parts[1] in explorers and t.get("reason") in EXPLORATION_START_FAILURES:
+            out.append(f"{t['key']}:{t['reason']}")
+    return sorted(out)
+
+
+def exploring_calls_offered(requests, explorers):
+    """The exploring-role calls that reached the relay with the platform tools: the distinct Messages
+    front conversations of those roles whose requests declared them."""
+    return len({q["conversation"] for q in requests if q.get("role") in explorers and exploring_turn(q)})
+
+
 def exploration_gap(requests, explorers):
     """{role: {"requests": N, "without_tools": M}} of the exploring roles (explorers) whose requests
     reached the relay without declaring the platform tools ({} when every one declared them).
@@ -476,9 +502,9 @@ def history_profile(dirs, budget=None):
         manifest = json.loads((Path(d) / "manifest.json").read_text())
         if (manifest.get("pack") or {}).get("id") != pack_id:
             continue
-        if manifest.get("stopped") == EXPLORATION_NOT_OFFERED:
-            raise SystemExit(f"--history {d}: that batch stopped because an exploring role's requests carried no "
-                             "tools (exploration_not_offered); fix the agent and run it again")
+        if manifest.get("stopped") in (EXPLORATION_NOT_OFFERED, EXPLORATION_NOT_STARTED):
+            raise SystemExit(f"--history {d}: that batch stopped because direct reading was on and its exploring "
+                             f"calls did not get the tools ({manifest['stopped']}); fix the agent and run it again")
         if manifest.get("dry_run") and (manifest.get("agent_budget") or None) != (budget or None):
             raise SystemExit(f"--history {d}: the capture ran with agent_budget {manifest.get('agent_budget')}, "
                              f"this run with {budget}; run the capture with the same agent settings")
@@ -1849,13 +1875,18 @@ def run_batch(args):
     write_json(batch / "judgments-template.json", quality_score.judgment_template(batch, corpus))
     print(json.dumps({"batch": str(batch), "rows": len(rows), "counts": manifest["counts"], "stopped": stopped},
                      ensure_ascii=False))
-    if stopped == EXPLORATION_NOT_OFFERED:
-        raise SystemExit(exploration_stop_message(budget, rows))
+    if stopped in (EXPLORATION_NOT_OFFERED, EXPLORATION_NOT_STARTED):
+        raise SystemExit(exploration_stop_message(budget, rows, stopped))
     return batch
 
 
-def exploration_stop_message(budget, rows):
-    """Why a batch stopped with exploration_not_offered, from its rows."""
+def exploration_stop_message(budget, rows, stopped=EXPLORATION_NOT_OFFERED):
+    """Why a batch stopped with exploration_not_offered or exploration_not_started, from its rows."""
+    if stopped == EXPLORATION_NOT_STARTED:
+        failed = next((r["exploration_not_started"] for r in rows if r.get("exploration_not_started")), [])
+        return ("stopped: direct reading is on for " + ", ".join(exploring_roles(budget)) + " but the exploring "
+                "calls could not start (" + ", ".join(failed) + "), so this batch is not the exploring arm "
+                f"(that variant is invalid: {EXPLORATION_NOT_STARTED}, the rest not_run)")
     gaps = next((r["exploration_not_offered"] for r in rows if r.get("exploration_not_offered")), {})
     return ("stopped: direct reading is on for " + ", ".join(exploring_roles(budget)) + " but "
             + ", ".join(f"{role} sent {g['without_tools']} of {g['requests']} requests without the platform tools"
@@ -1986,6 +2017,15 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                     row["exploration_not_offered"] = gap
                     row["invalid"] = row["invalid"] or EXPLORATION_NOT_OFFERED
                     stopped = stopped or EXPLORATION_NOT_OFFERED
+                if explorers:
+                    # How many exploring-role calls got the tools; 0 is valid when no such call was
+                    # due (the arm's spend counts those variants), not when one could not start.
+                    row["exploring_calls_offered"] = exploring_calls_offered(delta["requests"], explorers)
+                    failed = exploration_start_failures((report or {}).get("tasks", []), explorers)
+                    if failed:
+                        row["exploration_not_started"] = failed
+                        row["invalid"] = row["invalid"] or EXPLORATION_NOT_STARTED
+                        stopped = stopped or EXPLORATION_NOT_STARTED
             if info["planted"]:
                 row["planted_leak_blocked"] = any(info["planted"] in b["matches"]
                                                   for b in (row.get("ledger") or {}).get("blocked", []))

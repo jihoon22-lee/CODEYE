@@ -71,6 +71,15 @@ def pilot_settings(environ):
     return quality_eval.agent_budget(args) or {}, quality_eval.model_timeout(args)
 
 
+def require_ledger(explorers, environ):
+    """Stop a run with direct reading on (explorers) that names no relay ledger: the ledger is the
+    only record of whether the exploring calls declared the tools (check_coverage)."""
+    if explorers and not environ.get("CODEYE_PILOT_LEDGER"):
+        raise SystemExit("direct reading is on (" + ", ".join(explorers) + "): give the relay's ledger "
+                         "(CODEYE_PILOT_LEDGER, or --ledger of --dry-run) so the run can check that every "
+                         "exploring request carried the platform tools")
+
+
 def pilot_commit(root):
     name = os.environ.get("CODEYE_PILOT_COMMIT") or DEFAULT_PILOT_COMMIT
     return subprocess.check_output(["git", "rev-parse", name + "^{commit}"], cwd=root, text=True).strip()
@@ -384,6 +393,10 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
 
 
 def run(base, root, env, web=True, coverage_check=True):
+    import quality_eval
+    budget, timeout_s = pilot_settings(os.environ)
+    explorers = quality_eval.exploring_roles(budget)
+    require_ledger(explorers, os.environ)
     relay = Path(os.environ["CODEYE_PILOT_RELAY_FILE"]).resolve(strict=True)
     output = Path(os.environ["CODEYE_PILOT_RESULTS"]).resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -429,10 +442,7 @@ def run(base, root, env, web=True, coverage_check=True):
     git_smoke = not selected or "git" in selected
     if not dataset and not git_smoke:
         raise ValueError("선택한 사례가 없습니다")
-    import quality_eval
-    budget, timeout_s = pilot_settings(os.environ)
     setting_args = quality_eval.agent_setting_args(budget, timeout_s)
-    explorers = quality_eval.exploring_roles(budget)
     if budget or timeout_s is not None:
         # The relay must serve the settings as given (quality_eval.py run's check): the front for
         # direct reading, its input, output and deadline limits, the efforts its model takes.
