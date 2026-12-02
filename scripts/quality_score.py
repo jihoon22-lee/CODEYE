@@ -507,6 +507,9 @@ def batch_metrics(manifest, rows, reports, judgments, corpus, slack=2, batch_dir
     return {"batch": name, "condition": manifest["condition"], "pack": (manifest.get("pack") or {}).get("id"),
             "pack_version": (manifest.get("pack") or {}).get("version"), "dry_run": bool(manifest.get("dry_run")),
             "answer_blocking": blocking,
+            # The cap each role's calls sent and their time limit, derived from the arm's switches
+            # (an xhigh or max effort on a Claude relay raises both); absent before arms carried it.
+            "role_limits": (manifest.get("arm") or {}).get("role_limits"),
             "holdout_labels": (manifest.get("holdout") or {}).get("labels", []),
             "rows": len(rows), "scored_variants": len(units), "excluded": dict(excluded),
             "judged_findings": len(judged_all), "findings": total_findings,
@@ -691,6 +694,16 @@ def fmt(p):
     return f"{p['k']}/{p['n']} [{ci[0]:.2f},{ci[1]:.2f}]{tail}"
 
 
+def role_limits_text(limits):
+    """One line of a manifest's arm.role_limits (quality_eval.arm_role_limits) for a table: the roles grouped by cap and timeout."""
+    if not limits:
+        return "-"
+    groups = {}
+    for r, v in sorted(limits.items()):
+        groups.setdefault((v["output_tokens"], v["timeout_seconds"]), []).append(r)
+    return "; ".join(f"{c}/{t}s: {', '.join(rs)}" for (c, t), rs in sorted(groups.items()))
+
+
 def render_table(result):
     bs = result["batches"]
     # Columns are named by batch: runs of the same instructions before and after a change share a condition.
@@ -731,6 +744,7 @@ def render_table(result):
              f"{b['cost_time']['spend']['variants_without_exploring_call']}"),
             ("tokens input / cache write / cache read / output", lambda b: "-" if "spend" not in b["cost_time"] else
              " / ".join(str(b["cost_time"]["spend"]["tokens"][k]) for k in TOKEN_KINDS)),
+            ("role output cap / timeout (from the switches)", lambda b: role_limits_text(b.get("role_limits"))),
             ("requests by effort", lambda b: "-" if "spend" not in b["cost_time"] else
              ", ".join(f"{k} {v}" for k, v in b["cost_time"]["spend"]["requests_by_effort"].items()) or "-"),
             ("lead follow-ups: leads asked / resolved, tasks run / accepted, calls, new lines",

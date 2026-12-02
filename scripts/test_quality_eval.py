@@ -1511,6 +1511,33 @@ class ExplorationRunnerTests(unittest.TestCase):
                 self.assertIn(word, refusal[0])
             self.assertIn("records no arm", quality_eval.arm_refusal(arm(base), [Path(tmp) / "none"])[0])
 
+    def test_an_effort_switch_carries_the_cap_and_time_limit_it_gives(self):
+        # TC-449: on a Claude relay an xhigh or max effort switch raises the cap its roles send
+        # (64,000) and their time limit while agent_budget, a fixed item, stays the same; the arm
+        # records those per-role limits as derived from the switches, and score shows them.
+        model = "codeye-gateway/claude-sonnet-5-5"
+        base = {"review_output_tokens": 16384}
+        effort = {**base, "model_roles": {"investigate": {"effort": "xhigh"}}}
+        self.assertEqual(quality_eval.arm_split(base)[0], quality_eval.arm_split(effort)[0])
+        before, after = (quality_eval.arm_role_limits(b, None, model) for b in (base, effort))
+        self.assertEqual(before["investigate"], {"output_tokens": 16384, "timeout_seconds": 600})
+        self.assertEqual(after["investigate"], {"output_tokens": 64000, "timeout_seconds": 1200})
+        self.assertEqual(after["verify"], before["verify"])
+        self.assertEqual(quality_eval.arm_role_limits({"model_effort": "max"}, 1500, model)["triage"],
+                         {"output_tokens": 64000, "timeout_seconds": 1500})
+        text = quality_score.role_limits_text(after)
+        self.assertIn("64000/1200s: investigate", text)
+        self.assertIn("16384/600s: contract", text)
+        self.assertEqual(quality_score.role_limits_text(None), "-")
+        args = mock.Mock(model=model, dry_run=False, review_max_calls=99, no_repo_code_grant=False,
+                         toolchain_path=None, go="/usr/bin/true")
+        with mock.patch.object(quality_eval, "checkout_state", return_value={"commit": "c"}):
+            arm = quality_eval.arm_of_run(args, effort, [], {"tree_digest": "p"}, mock.Mock(digest="d"), None, None,
+                                          "low", {"model": "claude-sonnet-5-5"}, {"sha256": "s", "allow_model_echo": False},
+                                          {}, [], [])
+        self.assertEqual(arm["role_limits"], after)
+        self.assertNotIn("role_limits", arm["fixed"])
+
 
 class FrontRunTests(unittest.TestCase):
     """One relay front for every arm, admission of exploring variants, requests per ledger,
@@ -1641,6 +1668,12 @@ class FrontRunTests(unittest.TestCase):
         self.assertEqual(doc["usd"]["admission"], doc["estimate"]["admission"]["ledger_microusd"] / 1e6)
         with mock.patch("sys.stdout", new_callable=io.StringIO), self.assertRaises(SystemExit):
             quality_eval.main(argv + ["--effort", "low"])
+        # The per-role cap and time limit the agent will use, as the run's arm records them.
+        self.assertEqual(doc["role_limits"]["investigate"], {"output_tokens": 16384, "timeout_seconds": 600})
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            quality_eval.main(argv + ["--model-effort", "xhigh"])
+        self.assertEqual(json.loads(out.getvalue())["role_limits"]["investigate"],
+                         {"output_tokens": 64000, "timeout_seconds": 1200})
 
 
 class CaptureListTests(unittest.TestCase):
@@ -1804,6 +1837,10 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((item["repeats"], item["auto_location_hit_agreement"], item["fingerprint_jaccard_mean"]), (2, 0.5, 0.0))
         result = {"batches": [m, m], "comparison": {"independent": False, "not_independent_because": ["rep"]}}
         self.assertIn("independent comparison: False", quality_score.render_table(result))
+        self.assertIn("| role output cap / timeout (from the switches) | - | - |", quality_score.render_table(result))
+        limited = {**m, "role_limits": {"investigate": {"output_tokens": 64000, "timeout_seconds": 1200}}}
+        self.assertIn("| 64000/1200s: investigate | - |",
+                      quality_score.render_table({**result, "batches": [limited, m]}))
 
 
 class RealReportTests(unittest.TestCase):

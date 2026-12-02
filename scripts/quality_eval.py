@@ -1287,7 +1287,8 @@ def arm_of_run(args, budget, plan, pack, corpus, build_root, timeout_s, effort, 
     """The arm a review batch is (manifest `arm`): the settings it holds fixed (model, pack and the
     commit it was built from, corpus and selection, ceilings, relay limits, the relay's front,
     script and token rates, the upstream kind (fake or real), the default effort, analyzers,
-    answer blocking) and the registered switches it sets (arm_split)."""
+    answer blocking), the registered switches it sets (arm_split) and the per-role output cap and
+    time limit those give (arm_role_limits)."""
     from eval_harness import file_sha256
     fixed_budget, arm_switches = arm_split(budget)
     analyzers = canonical(sorted((k, file_sha256(v)) for k, v in {**tools, "go": args.go}.items()) + list(switches)
@@ -1306,7 +1307,10 @@ def arm_of_run(args, budget, plan, pack, corpus, build_root, timeout_s, effort, 
                       "analyzers": hashlib.sha256(analyzers.encode()).hexdigest(),
                       "repo_code_grant": not args.no_repo_code_grant, "toolchain_path": args.toolchain_path,
                       "answer_list": [forbidden["sha256"], forbidden["allow_model_echo"]]},
-            "switches": arm_switches}
+            "switches": arm_switches,
+            # Derived from the switches and the fixed settings, not compared: the cap each role's
+            # calls send and their time limit.
+            "role_limits": arm_role_limits(budget, timeout_s, relay_info.get("model") or args.model)}
 
 
 def arm_refusal(arm, others):
@@ -1513,6 +1517,15 @@ def role_limits(budget, timeout_s, model=None):
             max(cap, HIGH_EFFORT_OUTPUT_TOKENS) if claude and effort in ("xhigh", "max") else cap)
         out[r] = (role_cap, setting.get("timeout_seconds") or call_timeout(timeout, role_cap))
     return out
+
+
+def arm_role_limits(budget, timeout_s, model=None):
+    """{role: {"output_tokens", "timeout_seconds"}} each review role's calls run with (role_limits):
+    the cap the agent actually sends and the call's time limit. Derived from the arm's switches and
+    fixed settings, so an arm records it beside them (manifest `arm.role_limits`) without it being a
+    fixed item: an xhigh or max effort switch on a Claude relay carries the 64,000 default cap and
+    its longer time limit with it."""
+    return {r: {"output_tokens": c, "timeout_seconds": t} for r, (c, t) in role_limits(budget, timeout_s, model).items()}
 
 
 def check_relay_settings(budget, relay, timeout_s):
@@ -2346,6 +2359,7 @@ def main(argv=None):
                        slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front)
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
+               "role_limits": arm_role_limits(budget, model_timeout(args), model),
                "usd": {"expected": est["expected"]["ledger_microusd"] / 1e6, "upper": est["upper"]["ledger_microusd"] / 1e6}}
         if "admission" in est:
             out["usd"]["admission"] = est["admission"]["ledger_microusd"] / 1e6
