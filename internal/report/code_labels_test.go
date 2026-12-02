@@ -172,7 +172,7 @@ func labeled(l Locale, code string, unit bool) bool {
 // labelExempt with the reason it never reaches a report reader. A new code
 // without a text fails here, and so does an exemption that no longer applies.
 func TestEmittedCodesHaveLabels(t *testing.T) {
-	found := scanEmittedCodes(t, "../worker", "../domain", ".")
+	found := scanEmittedCodes(t, "../worker", "../domain", "../nodeproto", ".")
 	if len(found) < 500 {
 		t.Fatalf("the scan found only %d codes; it no longer sees the places codes are declared", len(found))
 	}

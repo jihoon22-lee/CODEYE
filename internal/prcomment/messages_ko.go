@@ -9,7 +9,7 @@ var messages = map[string]string{
 	"head":            "분석한 head: %s (base %s)",
 	"head_moved":      "이 분석 뒤 pull request의 head가 %s(으)로 바뀌었다. 새 커밋은 아직 분석하지 않았다.",
 	"files":           "변경 파일 %d개 중 %d개를 모델에 보냈다.",
-	"files_no_model":  "모델 검토를 하지 않아 변경 파일 %d개는 정적 분석만 거쳤다.",
+	"files_no_model":  "AI 검토를 하지 않아 변경 파일 %d개는 정적 분석만 거쳤습니다.",
 	"files_removed":   "삭제된 파일 %d개는 검토하지 않았다.",
 	"basis_mixed":     "GitHub이 파일 %d개의 변경 줄을 주지 않아 그 파일은 파일 단위로 셌다.",
 	"basis_files":     "GitHub이 변경 줄을 주지 않아 변경 파일 단위로 셌다.",
