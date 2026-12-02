@@ -2538,7 +2538,7 @@ components:
               effort: {enum: [minimal, low, medium, high, xhigh, max]}
               model: {type: string, description: PROVIDER/MODEL 또는 같은 공급자의 모델 이름}
               output_tokens: {type: integer, minimum: 1536, maximum: 65536, description: '호출 하나의 출력 상한(추론 포함). 없고 Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay로 Claude 모델에 effort xhigh·max로 가면 64,000. 운영자 OpenCode 설정과 OpenAI 호환 키 파일은 provider 이름이 anthropic이어도 기본값이 없다(docs/REVIEW.md#역할별-모델-설정)'}
-              timeout_seconds: {type: integer, minimum: 1, maximum: 1800, description: '그 역할 호출의 제한시간. 없으면 모델의 제한시간이고, 호출의 출력 상한이 32,000을 넘으면 600초 × 상한 / 32,000과 그중 긴 값(최대 1,800)'}
+              timeout_seconds: {type: integer, minimum: 1, maximum: 1800, description: '그 역할 호출의 제한시간. 없으면 모델의 제한시간이고, 호출의 출력 상한(정한 값이나 높은 effort의 기본 64,000)이 32,000을 넘으면 600초 × 상한 / 32,000과 그중 긴 값(최대 1,800)'}
               explore: {type: boolean, description: '그 역할 호출의 모델 직접 읽기(investigate·verify만). 없으면 agent.model.explore'}
         explore: {type: boolean, description: '설정 파일의 agent.model.explore(조사·검증 호출의 모델 직접 읽기). 끄면 생략. 읽기 전용(docs/REVIEW.md#모델-직접-읽기)'}
         explore_budget:
