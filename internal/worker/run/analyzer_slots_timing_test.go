@@ -233,23 +233,30 @@ func sameEnvelopes(t *testing.T, first, r slotsRun) {
 		t.Errorf("%d envelopes, first run %d", len(r.envelopes), len(first.envelopes))
 	}
 	for k, b := range first.envelopes {
-		a, c := comparableEnvelope(first, b), comparableEnvelope(r, r.envelopes[k])
+		a, c := comparableEnvelope(first, k, b), comparableEnvelope(r, k, r.envelopes[k])
 		if !bytes.Equal(a, c) {
 			t.Errorf("envelope %s differs from the first serial run\n%s", k, firstDifference(a, c))
 		}
 	}
 }
 
-// comparableEnvelope is an envelope with the values that differ between
-// two sequential runs of the same input replaced: the run's snapshot
-// digest; the digests and sizes of the captured streams (pyright and jscpd
-// print durations, gitleaks its elapsed time; the raw size counts the
-// unmasked scratch path, whose length differs between test directories);
-// offsets into a stream (gitleaks prints its findings in an order that
-// changes between runs); and the order of the tool errors, which is the
-// one value seen to change only with slots (type-aware ESLint, below).
-func comparableEnvelope(r slotsRun, b []byte) []byte {
+// varyingStreams are the analyzers whose raw streams differ between two
+// sequential runs of the same input (measured on dumped envelopes): pyright
+// and jscpd print durations, gitleaks its elapsed time and its findings in
+// an order that changes between runs; pyright's raw size counts the
+// unmasked scratch path, whose length differs between test directories.
+var varyingStreams = map[string]bool{"gitleaks": true, "jscpd": true, "pyright": true}
+
+// comparableEnvelope is the envelope of task key with the run's snapshot
+// digest replaced and, for varyingStreams only, the digests and sizes of the
+// captured streams and (gitleaks) the offsets into them. Every other value,
+// the order of the tool errors included, must be the same.
+func comparableEnvelope(r slotsRun, key string, b []byte) []byte {
 	b = bytes.ReplaceAll(b, []byte(r.manifest.Snapshot.ManifestDigest), []byte("<snapshot digest>"))
+	name, _, _ := strings.Cut(key, ".")
+	if !varyingStreams[name] {
+		return b
+	}
 	var v any
 	if json.Unmarshal(b, &v) != nil {
 		return b
@@ -262,7 +269,7 @@ func comparableEnvelope(r slotsRun, b []byte) []byte {
 				switch {
 				case k == "stream_sha256", (k == "sha256" || k == "total_bytes" || k == "captured_bytes") && (parent == "stdout" || parent == "stderr"):
 					x[k] = "<stream>"
-				case k == "byte_start" || k == "byte_end" || k == "record_index":
+				case name == "gitleaks" && (k == "byte_start" || k == "byte_end" || k == "record_index"):
 					x[k] = "<offset>"
 				default:
 					walk(k, e)
@@ -275,19 +282,6 @@ func comparableEnvelope(r slotsRun, b []byte) []byte {
 		}
 	}
 	walk("", v)
-	// Type-aware ESLint reports the program-wide TypeScript diagnostics once
-	// per program, on the file being linted when the program is built; with
-	// slots that file changed while the set stayed the same (not seen
-	// between two sequential runs): the tool errors are compared as a set.
-	if m, ok := v.(map[string]any); ok {
-		if list, ok := m["tool_errors"].([]any); ok {
-			sort.Slice(list, func(i, j int) bool {
-				a, _ := json.Marshal(list[i])
-				b, _ := json.Marshal(list[j])
-				return string(a) < string(b)
-			})
-		}
-	}
 	out, err := json.Marshal(v)
 	if err != nil {
 		return b
@@ -363,6 +357,9 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 		t.Fatal(err)
 	}
 	next := 0
+	// gitleaksRef marks the raw reference being walked as one into gitleaks'
+	// stdout, the only stream whose positions change between runs.
+	gitleaksRef := false
 	var walk func(key string, v any) any
 	walk = func(key string, v any) any {
 		switch x := v.(type) {
@@ -376,9 +373,14 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 			if _, ok := x["role"].(string); ok {
 				x["size_bytes"] = "<size>"
 			}
+			outer := gitleaksRef
+			if id, ok := x["artifact_id"].(string); ok {
+				gitleaksRef = strings.HasPrefix(names[id], "stdout:gitleaks:")
+			}
 			for _, k := range keys {
 				x[k] = walk(k, x[k])
 			}
+			gitleaksRef = outer
 			return x
 		case []any:
 			for i, e := range x {
@@ -426,9 +428,9 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 			if strings.HasSuffix(key, "_ms") || strings.HasSuffix(key, "_seconds") || strings.HasSuffix(key, "duration") {
 				return "<duration>"
 			}
-			// Offsets into a raw stream: gitleaks prints its findings in an
+			// Offsets into gitleaks' stdout: it prints its findings in an
 			// order that changes between any two runs, sequential ones too.
-			if key == "byte_start" || key == "byte_end" || key == "record_index" || key == "stream_index" {
+			if gitleaksRef && (key == "byte_start" || key == "byte_end" || key == "record_index" || key == "stream_index") {
 				return "<offset>"
 			}
 		}
