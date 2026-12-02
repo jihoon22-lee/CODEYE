@@ -71,6 +71,38 @@ def pilot_settings(environ):
     return quality_eval.agent_budget(args) or {}, quality_eval.model_timeout(args)
 
 
+# How long a run waits for all its reports. A paid run with direct reading sends its model
+# requests one at a time through the budget relay and can take two hours or more.
+RUN_DEADLINE_VARIABLE = "CODEYE_PILOT_RUN_DEADLINE"
+DEFAULT_RUN_DEADLINE = 3600
+RUN_DEADLINE_BOUNDS = (600, 86400)
+
+
+def run_deadline(environ):
+    """Seconds the run waits for its reports: RUN_DEADLINE_VARIABLE in environ, validated as an
+    integer within RUN_DEADLINE_BOUNDS; DEFAULT_RUN_DEADLINE without it. A bad value stops the
+    run before anything is created."""
+    text = environ.get(RUN_DEADLINE_VARIABLE, "").strip()
+    if not text:
+        return DEFAULT_RUN_DEADLINE
+    low, high = RUN_DEADLINE_BOUNDS
+    try:
+        seconds = int(text)
+    except ValueError:
+        raise SystemExit(f"{RUN_DEADLINE_VARIABLE} must be an integer of seconds, got {text!r}") from None
+    if not low <= seconds <= high:
+        raise SystemExit(f"{RUN_DEADLINE_VARIABLE} must be {low}..{high} seconds, got {seconds}")
+    return seconds
+
+
+def deadline_failure(deadline, elapsed, not_collected):
+    """The message of a run whose reports did not all arrive within the deadline."""
+    return (f"파일럿 기한 {deadline}초를 넘겨 {elapsed:.0f}초 만에 멈췄습니다. 수집하지 못한 사례 "
+            f"{len(not_collected)}개: {', '.join(not_collected)}. 이미 수집한 보고서는 결과 디렉터리에 "
+            f"남았습니다. 실패로 처리하며 통과로 보지 않습니다. 더 길게 기다리려면 {RUN_DEADLINE_VARIABLE}"
+            f"(dry run은 --run-deadline)을 올리세요({RUN_DEADLINE_BOUNDS[0]}..{RUN_DEADLINE_BOUNDS[1]}초)")
+
+
 def require_ledger(explorers, environ):
     """Stop a run with direct reading on (explorers) that names no relay ledger: the ledger is the
     only record of whether the exploring calls declared the tools (check_coverage)."""
@@ -395,6 +427,7 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
 def run(base, root, env, web=True, coverage_check=True):
     import quality_eval
     budget, timeout_s = pilot_settings(os.environ)
+    deadline = run_deadline(os.environ)
     explorers = quality_eval.exploring_roles(budget)
     require_ledger(explorers, os.environ)
     relay = Path(os.environ["CODEYE_PILOT_RELAY_FILE"]).resolve(strict=True)
@@ -450,7 +483,7 @@ def run(base, root, env, web=True, coverage_check=True):
     # What the agents were given, next to the results (check_coverage reads it).
     (output / "agent-settings.json").write_text(json.dumps(
         {"agent_budget": budget, "model_timeout_seconds": timeout_s, "exploring_roles": list(explorers),
-         "agent_args": setting_args}, ensure_ascii=False, indent=2) + "\n")
+         "run_deadline_seconds": deadline, "agent_args": setting_args}, ensure_ascii=False, indent=2) + "\n")
 
     def agent_args(root_id):
         return [
@@ -517,10 +550,17 @@ def run(base, root, env, web=True, coverage_check=True):
             outstanding[api.enqueue(git_project["id"])] = ("git", None, None)
         rows = []
         while outstanding:
-            if time.monotonic() - start > 3600 or any(
-                p.poll() is not None for p in children
-            ):
-                raise RuntimeError("파일럿 기한 또는 프로세스 종료")
+            if any(p.poll() is not None for p in children):
+                raise RuntimeError("파일럿 프로세스 종료")
+            elapsed = time.monotonic() - start
+            if elapsed > deadline:
+                # Reports and summary.json of the finished cases are already stored.
+                not_collected = [label for label, _, _ in outstanding.values()]
+                (output / "summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+                (output / "not-collected.json").write_text(json.dumps(
+                    {"run_deadline_seconds": deadline, "elapsed_seconds": round(elapsed, 1),
+                     "not_collected": not_collected}, ensure_ascii=False, indent=2) + "\n")
+                raise RuntimeError(deadline_failure(deadline, elapsed, not_collected))
             for run_id, (label, rel, digest) in list(outstanding.items()):
                 run = api.request("GET", "runs/" + run_id)
                 if run["status"] in {"failed", "cancelled", "recovery_required"}:
@@ -694,13 +734,15 @@ def dry_run(args, root):
                 SETTING_VARIABLES["model_explore_budget"]: args.model_explore_budget,
                 SETTING_VARIABLES["model_effort"]: args.model_effort, SETTING_VARIABLES["model_roles"]: args.model_roles,
                 SETTING_VARIABLES["model_timeout"]: args.model_timeout,
-                SETTING_VARIABLES["review_output_tokens"]: args.review_output_tokens}
+                SETTING_VARIABLES["review_output_tokens"]: args.review_output_tokens,
+                RUN_DEADLINE_VARIABLE: args.run_deadline}
     for key, value in (("CODEYE_PILOT_GITLEAKS", args.gitleaks), ("CODEYE_PILOT_REVIEW_MAX_CALLS", args.max_calls), ("CODEYE_PILOT_COMMIT", args.pilot_commit),
                        ("CODEYE_PILOT_TOOLS", " ".join(args.tool or [])), *settings.items()):
         env.pop(key, None)
         if value:
             env[key] = str(value)
     pilot_settings(env)  # a malformed setting stops before the database and the build
+    run_deadline(env)
     os.environ.clear()
     os.environ.update(env)
     with tempfile.TemporaryDirectory(prefix="codeye-pilot-dry-") as directory:
@@ -739,6 +781,9 @@ if __name__ == "__main__":
                         "timeout_seconds, explore")
     parser.add_argument("--model-timeout", type=int, metavar="SECONDS", help="model call time limit, 1..1800 seconds")
     parser.add_argument("--review-output-tokens", type=int, help="output cap of one review call")
+    parser.add_argument("--run-deadline", type=int, metavar="SECONDS", help="how long the run waits for all its "
+                        f"reports, {RUN_DEADLINE_BOUNDS[0]}..{RUN_DEADLINE_BOUNDS[1]} seconds (default {DEFAULT_RUN_DEADLINE}); "
+                        "--pilot takes it as " + RUN_DEADLINE_VARIABLE)
     parser.add_argument("--pilot-commit", help="commit of this repository the pilot copies (default bcfad99)")
     parser.add_argument("--build-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--no-coverage-check", action="store_true", help="baseline build without slices")

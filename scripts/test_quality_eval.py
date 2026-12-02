@@ -591,6 +591,22 @@ class RegressionPilotCoverageTests(unittest.TestCase):
                 settings(bad)
 
 
+    def test_run_deadline_defaults_and_is_validated(self):
+        deadline = self.rp.run_deadline
+        self.assertEqual(deadline({}), 3600)
+        self.assertEqual(deadline({"CODEYE_PILOT_RUN_DEADLINE": " 7200 "}), 7200)
+        self.assertEqual(deadline({"CODEYE_PILOT_RUN_DEADLINE": "600"}), 600)
+        self.assertEqual(deadline({"CODEYE_PILOT_RUN_DEADLINE": "86400"}), 86400)
+        for bad in ("599", "86401", "0", "-5", "2h", "3600.5"):
+            with self.assertRaisesRegex(SystemExit, "CODEYE_PILOT_RUN_DEADLINE", msg=bad):
+                deadline({"CODEYE_PILOT_RUN_DEADLINE": bad})
+
+    def test_deadline_failure_names_the_cases_not_collected_and_the_setting(self):
+        message = self.rp.deadline_failure(3600, 3601.4, ["Q02-after", "pilot"])
+        for text in ("3600", "Q02-after, pilot", "2개", "CODEYE_PILOT_RUN_DEADLINE", "--run-deadline", "통과로 보지 않습니다"):
+            self.assertIn(text, message)
+
+
 class EchoAuditTests(unittest.TestCase):
     def test_exempted_ids_must_come_from_this_variants_model_output(self):
         import model_budget_relay as gateway
