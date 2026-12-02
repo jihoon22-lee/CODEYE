@@ -16,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -117,14 +118,27 @@ type instanceModelCaller struct {
 	nativeRefs []string
 }
 
+var _ review.Caller = (*instanceModelCaller)(nil)
+
 func (c *instanceModelCaller) Review(ctx context.Context, runner executor.Runner, q opencode.Request) opencode.Reply {
+	return c.selected(q.Scratch).Review(ctx, runner, q)
+}
+
+// Exploration answers from the configuration the attempt in scratch selected
+// (prepareAttempt), the one its Review calls use; an attempt it did not
+// prepare has no model and does not explore.
+func (c *instanceModelCaller) Exploration(scratch, role string) (bool, explore.Budget) {
+	return c.selected(scratch).Exploration(scratch, role)
+}
+
+// selected is the configuration of the attempt in scratch (zero: no model).
+func (c *instanceModelCaller) selected(scratch string) opencode.Config {
 	c.mu.Lock()
-	var caller opencode.Config
-	if q.Scratch == c.scratch {
-		caller = c.caller
+	defer c.mu.Unlock()
+	if scratch != c.scratch {
+		return opencode.Config{}
 	}
-	c.mu.Unlock()
-	return caller.Review(ctx, runner, q)
+	return c.caller
 }
 
 func (c *instanceModelCaller) prepareAttempt(scratch string) []string {

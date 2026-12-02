@@ -32,6 +32,7 @@ import (
 // completion order changes with the seed and the degree of parallelism.
 // fault, when it returns true, replaces the scripted answer.
 type pairsCaller struct {
+	noExploration
 	script map[string]func(int, opencode.Request) opencode.Reply
 	fault  func(q opencode.Request) (opencode.Reply, bool)
 	// onCall runs before each answer with the number of calls so far.

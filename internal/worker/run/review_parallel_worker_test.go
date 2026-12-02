@@ -22,6 +22,7 @@ import (
 // slice request is in flight: at a degree of parallelism above one two
 // pairs then provably run at once. It records the most requests in flight.
 type overlapCaller struct {
+	noExploration
 	inner    sliceScripted
 	gate     bool
 	mu       sync.Mutex
@@ -138,6 +139,7 @@ const slowOpenCode = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.19.5
 // module slice investigation to a stand-in OpenCode process that does not
 // answer.
 type inFlightCaller struct {
+	noExploration
 	inner sliceScripted
 	model opencode.Config
 	mu    sync.Mutex

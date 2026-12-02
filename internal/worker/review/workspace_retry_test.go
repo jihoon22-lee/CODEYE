@@ -15,11 +15,14 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 type proofCaller func(context.Context, executor.Runner, opencode.Request) opencode.Reply
+
+func (proofCaller) Exploration(string, string) (bool, explore.Budget) { return false, explore.Budget{} }
 
 func (f proofCaller) Review(ctx context.Context, runner executor.Runner, q opencode.Request) opencode.Reply {
 	return f(ctx, runner, q)
