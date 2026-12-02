@@ -214,7 +214,13 @@ func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourc
 		choice := preferredExcerpt(snippets[key], start, end, model, legacy)
 		if model && document {
 			for _, window := range documents[key] {
-				if x, ok := window.AtDocumentCitation(start, end); ok && record.JSONLen(x.Text) <= budget &&
+				x, ok := window.AtDocumentCitation(start, end)
+				if ok && record.JSONLen(x.Text) > budget {
+					// A stored window the budget cannot take: if nothing
+					// else serves the citation, the budget is the cause.
+					overBudget = true
+				}
+				if ok && record.JSONLen(x.Text) <= budget &&
 					(choice == nil || choice.StartLine != start || x.EndLine > choice.EndLine) {
 					choice = &x
 				}

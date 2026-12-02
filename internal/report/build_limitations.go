@@ -40,6 +40,12 @@ const (
 // report holds no text for (Evidence.ExcerptOmitted says why).
 const LimReviewExcerptsMissing = "review_evidence_excerpt_missing"
 
+// LimSourceExcerptsUnreadable (":<reason>", a sourceexcerpt.Refused code):
+// the attempt's excerpt bundle was refused, so the report holds no excerpt;
+// edition_unknown means a worker newer than this controller (upgrade the
+// controller first, docs/OPERATIONS.md).
+const LimSourceExcerptsUnreadable = "source_excerpts_unreadable"
+
 type stringSet struct {
 	m map[string]bool
 }

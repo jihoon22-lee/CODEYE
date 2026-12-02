@@ -296,6 +296,9 @@ type Job struct {
 	RunVersion int64 `json:"run_version"`
 	// PullRequest is the pull request of a Git job (nodeproto.Job).
 	PullRequest *domain.PullRequestJob `json:"pull_request,omitempty"`
+	// SourceExcerptEditions are the excerpt editions the controller reads
+	// (nodeproto.Job); absent when the controller did not say.
+	SourceExcerptEditions []string `json:"source_excerpt_editions,omitempty"`
 }
 
 // ReplyError carries a stable code only.

@@ -513,13 +513,16 @@ func linesOf(list []Observation) string {
 	return strings.Join(lines, ",")
 }
 
+// shortTitlePrefix marks a candidate title shorter than five characters.
+const shortTitlePrefix = "검토 후보 · "
+
 // reviewFinding turns one accepted review candidate and its verdict into a
 // finding; v is the platform-validated verification, or the zero value when
 // none was accepted.
 func reviewFinding(snapshot string, c record.CandidateText, v record.Verification, catalog map[string]record.Excerpt) Finding {
 	title := c.Title
 	if utf8.RuneCountInString(title) < 5 {
-		title = "검토 후보 · " + title
+		title = shortTitlePrefix + title
 	}
 	f := Finding{SchemaVersion: SchemaVersion, ID: "review_" + c.ID, Title: title,
 		Category: "correctness", Severity: "info", SeverityReason: "검증 결과에서 심각도를 확인하지 못했습니다.",

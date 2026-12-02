@@ -163,7 +163,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	obsSeen := map[string]bool{}
 	findSeen := map[string]bool{}
 	var snippets, documentSnippets map[sourceexcerpt.Key][]sourceexcerpt.Excerpt
-	var legacyExcerpts bool
+	var legacyExcerpts, excerptsRefused bool
 	var goGraphs []gograph.Document
 	graphTasks := map[string]bool{}
 	graphBudget := gograph.MaxBytes
@@ -230,7 +230,14 @@ func Build(in Input, reg *Registry) (Report, error) {
 					continue
 				}
 				if art.MediaType == sourceexcerpt.MediaType {
-					if doc, ok := sourceexcerpt.Decode(body, in.Run.ID, in.Attempt.ID, in.Snapshot.ManifestDigest, index.Lookup); ok && art.Role == "other" && snippets == nil {
+					doc, refused := sourceexcerpt.Check(body, in.Run.ID, in.Attempt.ID, in.Snapshot.ManifestDigest, index.Lookup)
+					if refused != "" && art.Role == "other" && snippets == nil {
+						// A bundle this builder cannot read leaves every
+						// excerpt out: say so, not merely that none exists.
+						lim.add(LimSourceExcerptsUnreadable + ":" + refused)
+						excerptsRefused = true
+					}
+					if refused == "" && art.Role == "other" && snippets == nil {
 						legacyExcerpts = doc.SchemaVersion == sourceexcerpt.LegacyVersion
 						snippets = make(map[sourceexcerpt.Key][]sourceexcerpt.Excerpt, len(doc.Items))
 						documentSnippets = make(map[sourceexcerpt.Key][]sourceexcerpt.Excerpt)
@@ -471,7 +478,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 		notes.add(NotePullRequestFocus)
 	}
 	r.Coverage.Notes = notes.list()
-	if len(snippets) == 0 && len(documentSnippets) == 0 {
+	if len(snippets) == 0 && len(documentSnippets) == 0 && !excerptsRefused {
 		lim.add(LimNoCodeExcerpts)
 	}
 	r.Limitations = lim.list()

@@ -262,6 +262,11 @@ type Job struct {
 	// worker fetches its head commit and reviews its changed files first
 	// (docs/GITHUB.md). Absent for every other run.
 	PullRequest *domain.PullRequestJob `json:"pull_request,omitempty"`
+	// SourceExcerptEditions are the source-excerpts artifact editions the
+	// controller's report builder reads (sourceexcerpt.ReadableEditions).
+	// A worker writes the wide edition only when it is listed; absent from
+	// older controllers, which read only the narrow editions.
+	SourceExcerptEditions []string `json:"source_excerpt_editions,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

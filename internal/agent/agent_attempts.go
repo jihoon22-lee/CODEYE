@@ -173,6 +173,7 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	scope, _ := json.Marshal(j.Scope)
 	res, _ := json.Marshal(j.Resources)
 	job := &workerproto.Job{Attempt: workerproto.AttemptRef{ID: l.AttemptID, RunID: l.RunID, Epoch: l.LeaseEpoch}, Profile: j.Profile, Scope: scope, Resources: res, RunVersion: l.RunVersion, Source: workerproto.JobSource{Kind: j.Source.Kind}}
+	job.SourceExcerptEditions = j.SourceExcerptEditions
 	// The node's own upper bound: the operator's per-root grants, or
 	// everything under the project policy.
 	nodeModel, nodeCode := ag.cfg.ProjectAnalysisPolicy, ag.cfg.ProjectAnalysisPolicy

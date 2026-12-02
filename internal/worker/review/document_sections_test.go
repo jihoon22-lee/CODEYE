@@ -137,6 +137,25 @@ func TestDocumentContinuationReachesReport(t *testing.T) {
 	}) {
 		t.Fatalf("report did not retain the late document and comparison: %+v", r.Documents)
 	}
+
+	// TC-456: a bundle of an edition this builder does not read (a worker
+	// newer than the controller) is named as unreadable, not as absent.
+	b, err = sourceexcerpt.Encode(sourceexcerpt.Document{
+		SchemaVersion: "0.9", RunID: j.RunID, AttemptID: j.AttemptID, Snapshot: j.Snapshot.Digest, Items: items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(artifact, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	unread, err := report.Build(exampleInput(t, j, h, plan, results, &exampleIDs{n: 2}), report.DefaultRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(unread.Limitations, report.LimSourceExcerptsUnreadable+":"+sourceexcerpt.RefusedEdition) ||
+		slices.Contains(unread.Limitations, report.LimNoCodeExcerpts) {
+		t.Fatalf("limitations %v do not name the unreadable bundle", unread.Limitations)
+	}
 }
 
 func TestDocumentationContinuationUsesSectionStructure(t *testing.T) {

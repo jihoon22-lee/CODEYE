@@ -3,6 +3,7 @@ package report
 import (
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
@@ -87,7 +88,57 @@ func proseLocation(path string, start, end int) string {
 	return path + ":" + strconv.Itoa(start) + "-" + strconv.Itoa(end)
 }
 
+// rewrite replaces the IDs outside code: a backtick span or fenced block
+// quotes code, whose identifiers stay verbatim.
 func (p proseRefs) rewrite(namespace, s string, title bool) string {
+	return outsideCode(s, func(text string) string { return p.rewriteText(namespace, text, title) })
+}
+
+// outsideCode applies f to the parts of s outside backtick code: a run of n
+// backticks opens code that the next run of exactly n backticks closes (an
+// inline span or a fenced block). An unclosed run is ordinary text.
+func outsideCode(s string, f func(string) string) string {
+	var b strings.Builder
+	text := 0
+	for i := 0; i < len(s); {
+		if s[i] != '`' {
+			i++
+			continue
+		}
+		n := 0
+		for i+n < len(s) && s[i+n] == '`' {
+			n++
+		}
+		closing := -1
+		for j := i + n; j < len(s); {
+			if s[j] != '`' {
+				j++
+				continue
+			}
+			m := 0
+			for j+m < len(s) && s[j+m] == '`' {
+				m++
+			}
+			if m == n {
+				closing = j
+				break
+			}
+			j += m
+		}
+		if closing < 0 {
+			i += n
+			continue
+		}
+		b.WriteString(f(s[text:i]))
+		b.WriteString(s[i : closing+n])
+		i = closing + n
+		text = i
+	}
+	b.WriteString(f(s[text:]))
+	return b.String()
+}
+
+func (p proseRefs) rewriteText(namespace, s string, title bool) string {
 	return identifierRun.ReplaceAllStringFunc(s, func(token string) string {
 		if loc, ok := p.evidence[token]; ok {
 			return loc
@@ -122,12 +173,23 @@ func rewriteProseReferences(r *Report, records []*record.Record) {
 				l[j] = text(l[j])
 			}
 		}
+		raw := f.Title
 		f.Title = p.titles[ns][m[2]]
+		if f.LeadRefinement != nil {
+			// The title before the follow-up refined it: a title too.
+			f.LeadRefinement.OriginalTitle = p.rewrite(ns, f.LeadRefinement.OriginalTitle, true)
+		}
 		f.Impact, f.SeverityReason = text(f.Impact), text(f.SeverityReason)
 		for j := range f.Conditions {
 			f.Conditions[j].Statement = text(f.Conditions[j].Statement)
 		}
 		for j := range f.Claims {
+			if a := f.Claims[j].Assertion; a != "" && (a == raw || shortTitlePrefix+a == raw) {
+				// The claim that is the candidate's title reads as the
+				// finding's title does.
+				f.Claims[j].Assertion = p.rewrite(ns, a, true)
+				continue
+			}
 			f.Claims[j].Assertion = text(f.Claims[j].Assertion)
 		}
 		f.Recommendation.Summary = text(f.Recommendation.Summary)

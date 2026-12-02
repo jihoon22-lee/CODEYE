@@ -86,7 +86,8 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 	}
 	defer root.Close()
 
-	doc := g.collect(a.job.Attempt.RunID, a.job.Attempt.ID, a.snapshot.Digest, files, withheld, snapshotReader{root}, func() bool { return a.ctx.Err() != nil })
+	wide := slices.Contains(a.job.SourceExcerptEditions, sourceexcerpt.WideVersion)
+	doc := g.collect(a.job.Attempt.RunID, a.job.Attempt.ID, a.snapshot.Digest, files, withheld, snapshotReader{root}, func() bool { return a.ctx.Err() != nil }, wide)
 	if len(doc.Items) == 0 || a.ctx.Err() != nil {
 		return
 	}
@@ -136,10 +137,16 @@ func (g *excerptGroups) model(evidence []record.Excerpt) []excerptRequest {
 }
 
 func (g *excerptGroups) addRecord(rec record.Record, investigate bool) {
-	if keys := g.model(rec.FindingEvidence()); len(keys) > 0 {
+	findings := rec.FindingEvidence()
+	if keys := g.model(findings); len(keys) > 0 {
 		g.findings = append(g.findings, keys)
 	}
-	if keys := g.model(rec.CitedEvidence()); len(keys) > 0 {
+	// The other citations only: a finding citation the budget refused
+	// waits for the findings' own later pass, not the other class's share.
+	other := slices.DeleteFunc(rec.CitedEvidence(), func(e record.Excerpt) bool {
+		return slices.ContainsFunc(findings, func(f record.Excerpt) bool { return f.ID == e.ID })
+	})
+	if keys := g.model(other); len(keys) > 0 {
 		g.cited = append(g.cited, keys)
 	}
 	if investigate && rec.WorkflowReading != nil {
@@ -172,26 +179,49 @@ func (r snapshotReader) Diagnostic(e source.Entry, anchor int) (sourceexcerpt.Ex
 	return sourceexcerpt.Read(r.root, e, anchor)
 }
 
+// Byte floors of the excerpt bundle (sourceexcerpt.MaxBytes in all): what
+// the finding citations, the read-change-test triple and the other model
+// citations must leave for the classes after them. A window is at most about
+// 2 KB (1,800 bytes of text plus path and bounds), so the triple's floor
+// holds three of them, the other citations' about 15 and the diagnostics'
+// about 30 (more of their 9-line windows, which are usually smaller).
+const (
+	excerptFloorWorkflow    = 8 << 10
+	excerptFloorCited       = 32 << 10
+	excerptFloorDiagnostics = 64 << 10
+)
+
 // collect reads the windows in the order they get room: the citations of
-// report findings first (up to half the items), the workflow triple, the
-// other model citations, tool diagnostics, then whatever citations remain.
-// Each pass takes one request of every group in turn, so one large record
-// cannot crowd out another. The byte cap is the same for every edition; a
-// bundle of more than sourceexcerpt.NarrowMaxItems windows is written as
-// sourceexcerpt.WideVersion.
-func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]source.Entry, withheld map[string]bool, read excerptReader, stopped func() bool) sourceexcerpt.Document {
+// report findings first, the workflow triple, the other model citations,
+// tool diagnostics, then whatever was refused or not reached. Each class may
+// spend the bytes left minus the floors of the classes after it, so no class
+// is starved to nothing by an earlier one, and bytes a class leaves unused
+// flow to the next. Item counts are bounded too: half the cap for finding
+// citations, three more for the triple, 64 more for other citations. Each
+// pass takes one request of every group in turn, so one large record cannot
+// crowd out another. A window the byte budget refused is not marked done: a
+// later pass with more room may still take it. wide is whether the
+// controller reads sourceexcerpt.WideVersion (nodeproto.Job): only then may
+// a bundle hold more than sourceexcerpt.NarrowMaxItems windows, and only such
+// a bundle is written as that edition.
+func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]source.Entry, withheld map[string]bool, read excerptReader, stopped func() bool, wide bool) sourceexcerpt.Document {
 	doc := sourceexcerpt.Document{SchemaVersion: sourceexcerpt.Version, RunID: run,
 		AttemptID: attempt, Snapshot: snapshot, Items: []sourceexcerpt.Item{}}
+	capItems := sourceexcerpt.NarrowMaxItems
+	if wide {
+		capItems = sourceexcerpt.MaxItems
+	}
 	budget := newSourceExcerptBudget(doc)
-	seen := map[excerptRequest]bool{}
+	done := map[excerptRequest]bool{}
 	windows := map[sourceexcerpt.WindowKey]bool{}
 	documents := false
+	floor := 0
 	addItem := func(item sourceexcerpt.Item) bool {
 		bounds := item.WindowKey()
 		if windows[bounds] {
 			return true
 		}
-		if !budget.admit(item, len(doc.Items) > 0) {
+		if !budget.admit(item, len(doc.Items) > 0, floor) {
 			return false
 		}
 		windows[bounds] = true
@@ -199,7 +229,8 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 		documents = documents || item.Kind == sourceexcerpt.DocumentKind
 		return true
 	}
-	add := func(groups [][]excerptRequest, limit int) {
+	add := func(groups [][]excerptRequest, limit, reserve int) {
+		floor = reserve
 		if len(doc.Items) >= limit {
 			return
 		}
@@ -212,36 +243,42 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 				}
 				active = true
 				req := group[i]
-				if seen[req] || withheld[req.Path] {
+				if done[req] || withheld[req.Path] {
 					continue
 				}
-				seen[req] = true
+				done[req] = true
 				entry, ok := files[req.Path]
 				if !ok || entry.SHA256 != req.SHA256 {
 					continue
 				}
 				remaining--
 				item := sourceexcerpt.Item{Path: req.Path, SHA256: req.SHA256, Anchor: req.Line}
+				stored, refused := false, false
 				if req.model {
 					end := g.ends[req]
 					if req.document {
-						item.Excerpt, ok = read.DocumentRange(entry, req.Line, end)
-						if ok {
+						if item.Excerpt, ok = read.DocumentRange(entry, req.Line, end); ok {
 							if !item.Excerpt.ValidCitation(req.Line, end) {
 								item.Kind = sourceexcerpt.DocumentKind
 							}
-							ok = addItem(item)
+							stored = addItem(item)
+							refused = !stored
 						}
 					}
-					if !req.document || !ok {
+					if !stored {
 						item.Kind = ""
-						item.Excerpt, ok = read.Range(entry, req.Line, end)
-						if ok {
-							addItem(item)
+						if item.Excerpt, ok = read.Range(entry, req.Line, end); ok {
+							stored = addItem(item)
+							refused = !stored
 						}
 					}
 				} else if item.Excerpt, ok = read.Diagnostic(entry, req.Line); ok {
-					addItem(item)
+					stored = addItem(item)
+					refused = !stored
+				}
+				if refused {
+					// Only the budget said no: a later pass may have room.
+					done[req] = false
 				}
 				if len(doc.Items) == limit || remaining == 0 {
 					return
@@ -252,11 +289,14 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 			}
 		}
 	}
-	add(g.findings, sourceexcerpt.MaxItems/2)
-	add(g.workflow, min(sourceexcerpt.MaxItems, len(doc.Items)+3))
-	add(g.cited, min(sourceexcerpt.MaxItems, len(doc.Items)+sourceexcerpt.NarrowMaxItems/2))
-	add(g.diagnostics, sourceexcerpt.MaxItems)
-	add(g.cited, sourceexcerpt.MaxItems)
+	add(g.findings, capItems/2, excerptFloorWorkflow+excerptFloorCited+excerptFloorDiagnostics)
+	add(g.workflow, min(capItems, len(doc.Items)+3), excerptFloorCited+excerptFloorDiagnostics)
+	add(g.cited, min(capItems, len(doc.Items)+sourceexcerpt.NarrowMaxItems/2), excerptFloorDiagnostics)
+	add(g.diagnostics, capItems, 0)
+	add(g.findings, capItems, 0)
+	add(g.workflow, capItems, 0)
+	add(g.cited, capItems, 0)
+	add(g.diagnostics, capItems, 0)
 	switch {
 	case len(doc.Items) > sourceexcerpt.NarrowMaxItems:
 		doc.SchemaVersion = sourceexcerpt.WideVersion
@@ -276,13 +316,14 @@ func newSourceExcerptBudget(doc sourceexcerpt.Document) sourceExcerptBudget {
 	return sourceExcerptBudget(sourceexcerpt.MaxBytes - len(body))
 }
 
-func (b *sourceExcerptBudget) admit(item sourceexcerpt.Item, comma bool) bool {
+// admit takes item when it fits and leaves at least floor bytes.
+func (b *sourceExcerptBudget) admit(item sourceexcerpt.Item, comma bool, floor int) bool {
 	body, err := json.Marshal(item)
 	need := len(body)
 	if comma {
 		need++
 	}
-	if err != nil || need > int(*b) {
+	if err != nil || need > int(*b)-floor {
 		return false
 	}
 	*b -= sourceExcerptBudget(need)

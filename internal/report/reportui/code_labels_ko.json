@@ -493,6 +493,7 @@
     "solution_config_references_checked": "files 없이 references만 있는 solution tsconfig라 모듈 안 참조 프로젝트를 따로 검사함 (참고)",
     "source_auth_required": "저장소를 읽을 권한이 없음 (실패)",
     "source_blank_range": "공백만 있는 범위라 모델 입력에서 뺌 (참고)",
+    "source_excerpts_unreadable": "이 관리 서버가 워커의 발췌 묶음을 읽지 못해 보고서에 코드 원문이 없음 (판이 다르면 관리 서버를 먼저 올림, 원문 없음)",
     "source_file_empty": "내용이 없는 파일이라 모델 입력에서 뺌 (참고)",
     "source_file_too_large": "파일이 크기 한도(512KiB)를 넘어 모델 입력에서 뺌 (미검토)",
     "source_file_unreadable": "UTF-8 텍스트로 읽을 수 없어(NUL 포함·인용 불가 경로 포함) 모델 입력에서 뺌 (미검토)",

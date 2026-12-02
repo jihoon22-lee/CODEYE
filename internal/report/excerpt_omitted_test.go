@@ -149,6 +149,18 @@ func TestValidateExcerptOmitted(t *testing.T) {
 			t.Errorf("%s: valid=%v, err=%v", name, c.valid, err)
 		}
 	}
+	// The wide bundle edition is an ordinary decoder string to the report.
+	wide := base
+	wide.Artifacts = slices.Clone(base.Artifacts)
+	for i, a := range wide.Artifacts {
+		if a.MediaType == sourceexcerpt.MediaType {
+			d := sourceexcerpt.MediaType + ";schema_version=" + sourceexcerpt.WideVersion
+			wide.Artifacts[i].Decoder = &d
+		}
+	}
+	if err := ValidateReport(wide); err != nil {
+		t.Fatalf("a report from a wide bundle is invalid: %v", err)
+	}
 	// The code-free projection drops the reasons with the excerpts.
 	free := Project(base, false)
 	for _, f := range free.Findings {
@@ -198,5 +210,37 @@ func TestRenderStatesWhyCitedTextIsMissing(t *testing.T) {
 	md := string(RenderMarkdownAt(Project(r, false), "0", Korean, DetailFull))
 	if strings.Contains(md, mdText(want)) {
 		t.Error("code-free Markdown states a missing excerpt")
+	}
+}
+
+// A stored document window the budget cannot take states the budget, not a
+// missing window.
+func TestAttachExcerptsNamesTheBudgetForADocumentWindow(t *testing.T) {
+	var lines []string
+	for range 30 {
+		lines = append(lines, strings.Repeat("d", 60))
+	}
+	doc := sourceexcerpt.Excerpt{StartLine: 1, EndLine: 30, Text: strings.Join(lines, "\n")}
+	evidence := omittedEvidence("ev_doc", "guide.md", 1, 30)
+	evidence.Kind = "document"
+	key := sourceexcerpt.Key{Path: "guide.md", SHA256: "sha-guide.md", Line: 1}
+	// Tool windows spend the budget down to less than the document window.
+	snippets := map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{}
+	var tool []Evidence
+	line := strings.Repeat("y", 160)
+	text := strings.TrimSuffix(strings.Repeat(line+"\n", 9), "\n")
+	for i := range 180 {
+		path := "lint/g" + itoa(i) + ".go"
+		snippets[sourceexcerpt.Key{Path: path, SHA256: "sha-" + path, Line: 5}] = []sourceexcerpt.Excerpt{{StartLine: 2, EndLine: 10, Text: text}}
+		tool = append(tool, omittedEvidence("ev_g"+itoa(i), path, 5, 5))
+	}
+	r := Report{Export: Export{IncludeCode: true},
+		Findings:   []Finding{{ID: "review_investigate_1", Evidence: append(tool, evidence)}},
+		CodeReview: &CodeReviewSection{FindingIDs: []string{"review_investigate_1"}}, Documents: &DocumentsSection{}, Environment: &EnvironmentSection{},
+		Secrets: &SecretsSection{}}
+	attachExcerpts(&r, snippets, map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {doc}}, false)
+	got := r.Findings[0].Evidence[len(tool)]
+	if got.Excerpt != nil || got.ExcerptOmitted != ReasonExcerptReportBudget {
+		t.Fatalf("document evidence: excerpt %v, reason %q, want %s", got.Excerpt, got.ExcerptOmitted, ReasonExcerptReportBudget)
 	}
 }

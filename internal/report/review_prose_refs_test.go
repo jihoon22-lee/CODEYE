@@ -66,3 +66,33 @@ func TestRewriteProseReferencesNamesWhatAnIDRefersTo(t *testing.T) {
 		}
 	}
 }
+
+// An ID inside quoted code stays verbatim; the claim that is the candidate's
+// title and the title before a follow-up refined it read like the title.
+func TestRewriteProseReferencesKeepsCodeAndTitlesConsistent(t *testing.T) {
+	r := Report{Findings: []Finding{
+		proseFinding("review_investigate_1", "합계가 음수가 됨", "x"),
+		proseFinding("review_investigate_2", "investigate_1 뒤의 환불 누락",
+			"`investigate_1` 변수는 그대로, investigate_1은 바뀜.\n```go\nx := investigate_1\n```\n끝 investigate_1"),
+	}}
+	f := &r.Findings[1]
+	f.Claims = []Claim{{Assertion: "investigate_1 뒤의 환불 누락"}, {Assertion: "원인은 investigate_1"}}
+	f.LeadRefinement = &LeadRefinement{OriginalTitle: "investigate_1과 같은 환불 누락"}
+	rewriteProseReferences(&r, nil)
+	quoted := "‘합계가 음수가 됨’"
+	if want := "`investigate_1` 변수는 그대로, " + quoted + "은 바뀜.\n```go\nx := investigate_1\n```\n끝 " + quoted; f.Impact != want {
+		t.Errorf("impact %q, want %q", f.Impact, want)
+	}
+	if want := ProseOtherCandidate + " 뒤의 환불 누락"; f.Title != want || f.Claims[0].Assertion != want {
+		t.Errorf("title %q and its claim %q differ from %q", f.Title, f.Claims[0].Assertion, want)
+	}
+	if f.Claims[1].Assertion != "원인은 "+quoted {
+		t.Errorf("other claim %q", f.Claims[1].Assertion)
+	}
+	if want := ProseOtherCandidate + "과 같은 환불 누락"; f.LeadRefinement.OriginalTitle != want {
+		t.Errorf("original title %q, want %q", f.LeadRefinement.OriginalTitle, want)
+	}
+	if got := outsideCode("a ``b`` `c", func(s string) string { return "[" + s + "]" }); got != "[a ]``b``[ `c]" {
+		t.Errorf("outsideCode = %q", got)
+	}
+}
