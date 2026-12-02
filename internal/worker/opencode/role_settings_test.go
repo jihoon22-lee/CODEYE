@@ -262,12 +262,13 @@ func TestHighEffortDefaultsTheCapAndTheTimeout(t *testing.T) {
 		"longer model time":       {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Timeout: 1500 * time.Second}, "verify", 64000, 1500 * time.Second},
 		"role model not claude":   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Roles: role(RoleSetting{Model: "other-model"})}, "investigate", 0, 600 * time.Second},
 		"not claude":              {Config{Model: "openai/gpt-6.2-sol", Effort: "xhigh"}, "verify", 0, 600 * time.Second},
-		"router claude":           {Config{Model: "openrouter/anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
-		"probe":                   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "probe", 64000, 1200 * time.Second},
+		"router claude":           {Config{Model: "openrouter/anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "verify", 0, 600 * time.Second},
+		"probe":                   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "probe", 0, 600 * time.Second},
 		"relay budget":            {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor}, "verify", DefaultOutputTokens, 600 * time.Second},
 		"relay xhigh":             {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
 		"relay xhigh, budget max": {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh", OutputTokens: 65536}, "verify", 65536, 1229 * time.Second},
 		"relay budget max":        {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, OutputTokens: 65536}, "verify", 65536, 1229 * time.Second},
+		"relay probe":             {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh", OutputTokens: 65536}, "probe", 65536, 600 * time.Second},
 		"relay gpt xhigh":         {Config{Model: "codeye-gateway/gpt-6.2-sol", RelayFile: descriptor, Effort: "xhigh"}, "verify", DefaultOutputTokens, 600 * time.Second},
 	} {
 		cfg := c.cfg
@@ -560,5 +561,44 @@ func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 				t.Logf("%s: declared %d, sent %v", name, reply.OutputCap, sent(latest(t)))
 			})
 		}
+	}
+}
+
+// TC-450: a reply the provider stops at its output cap reaches the record
+// as such through the real OpenCode binary. Explicit opt-in, never a paid
+// call: CODEYE_TEST_CAPPED_UPSTREAM is scripts/fake_model_upstream.py
+// --mode capped (http://127.0.0.1:PORT/v1), CODEYE_TEST_OPENCODE_BIN the
+// binary, and optionally CODEYE_TEST_CAPPED_RELAY a --test-upstream relay
+// ready file in front of it (--max-output-tokens 65536).
+func TestLiveCapStopIsTold(t *testing.T) {
+	upstream, bin := os.Getenv("CODEYE_TEST_CAPPED_UPSTREAM"), os.Getenv("CODEYE_TEST_OPENCODE_BIN")
+	if upstream == "" || bin == "" {
+		t.Skip("cap stop against the capped fake upstream not requested (CODEYE_TEST_CAPPED_UPSTREAM, CODEYE_TEST_OPENCODE_BIN)")
+	}
+	key := func(provider string) string {
+		return writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"`+provider+`","api_key":"fake-key-0123456789","base_url":"`+upstream+`"}`, 0o600)
+	}
+	cases := map[string]Config{
+		"anthropic xhigh": {Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", CredentialFile: key("anthropic")},
+		"openai 48000":    {Model: "openai/gpt-6.2-sol", Roles: map[string]RoleSetting{"investigate": {OutputTokens: 48000}}, CredentialFile: key("openai")},
+	}
+	if relay := os.Getenv("CODEYE_TEST_CAPPED_RELAY"); relay != "" {
+		desc, err := readRelay(relay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases["relay xhigh"] = Config{Model: "codeye-gateway/" + desc.Model, RelayFile: relay, Effort: "xhigh"}
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg.Executable, cfg.Timeout = bin, 2*time.Minute
+			want, _ := cfg.RoleLimits("investigate")
+			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "investigate", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
+			reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+			if reply.Reason != "model_output_incomplete" || !reply.OutputCapReached || reply.OutputCap != want || reply.Output != nil {
+				t.Fatalf("reason %q, cap reached %v, cap %d (want %d), cleanup %s", reply.Reason, reply.OutputCapReached, reply.OutputCap, want, reply.Cleanup)
+			}
+			t.Logf("%s: %s at the declared cap %d (effort %q)", name, reply.Reason, reply.OutputCap, reply.Effort)
+		})
 	}
 }

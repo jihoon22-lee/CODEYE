@@ -90,6 +90,14 @@ func TestModelProbeShowsRoleSettings(t *testing.T) {
 	if got := r.text(); !strings.Contains(got, want) {
 		t.Fatalf("got\n%s", got)
 	}
+	// A Claude model through a provider that gets no default is told to set
+	// the cap; a model that is not a Claude model is told nothing.
+	r.Model, r.Roles = "openrouter/anthropic/claude-sonnet-5-5", map[string]opencode.RoleSetting{"investigate": {Effort: "max"}}
+	want = "model settings: effort xhigh (set output_tokens: 64000 is recommended for it, and this provider gets no default); " +
+		"investigate: effort max, no output_tokens (64000 is recommended for effort max, and this provider gets no default)\n"
+	if got := r.text(); !strings.Contains(got, want) {
+		t.Fatalf("got\n%s", got)
+	}
 	r.Model = "openai/gpt-6.2-sol"
 	if got := r.text(); strings.Contains(got, "64000") {
 		t.Fatalf("not a Claude model:\n%s", got)

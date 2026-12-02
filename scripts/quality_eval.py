@@ -688,6 +688,11 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
 
     def out_assumed(r):
         cap = (role_settings.get(r) or {}).get("output_tokens") or (budget or {}).get("review_output_tokens", float("inf"))
+        sent = (role_settings.get(r) or {}).get("effort") or (budget or {}).get("model_effort")
+        if not (role_settings.get(r) or {}).get("output_tokens") and sent in ("xhigh", "max"):
+            # Only a Claude relay takes these efforts (check_relay_efforts), and a call that sends
+            # one runs with at least HIGH_EFFORT_OUTPUT_TOKENS (role_limits).
+            cap = max(cap, HIGH_EFFORT_OUTPUT_TOKENS)
         return min(EFFORT_OUTPUT_TOKENS[role_effort(r)], cap)
 
     def constant(r):

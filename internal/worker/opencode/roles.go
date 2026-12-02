@@ -65,7 +65,9 @@ const MaxRoleOutputTokens = MaxOutputTokens
 const HighEffortOutputTokens = 64000
 
 // LimOutputCapReached marks records with a call the provider stopped at its
-// output cap (OpenCode's finish reason length). The call still ends
+// output cap: OpenCode's finish reason length, which its SDK packages give
+// for max_tokens and max_output_tokens and, rarer, for the Anthropic stop
+// model_context_window_exceeded. The call still ends
 // model_output_incomplete; its record names the cap the call declared
 // (output_cap) next to its effort.
 const LimOutputCapReached = "model_output_cap_reached"
@@ -75,13 +77,24 @@ const LimOutputCapReached = "model_output_cap_reached"
 func HighEffort(effort string) bool { return effort == "xhigh" || effort == "max" }
 
 // ClaudeModel reports a PROVIDER/MODEL whose model name (its last path
-// segment) is a Claude model: the models HighEffortOutputTokens is for.
+// segment) is a Claude model.
 func ClaudeModel(model string) bool {
 	_, name, _ := strings.Cut(model, "/")
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
 	}
 	return strings.HasPrefix(strings.ToLower(name), "claude-")
+}
+
+// HighEffortDefault reports a model whose calls at effort xhigh or max get
+// HighEffortOutputTokens when their role sets no cap: a Claude model of the
+// anthropic provider or of the evaluation relay, the kinds that carry the
+// effort to a Claude model (executor.EffortOption). Through another provider
+// (a router, a native alias) the effort may not be sent, so the cap is
+// left to the role's output_tokens.
+func HighEffortDefault(model string) bool {
+	provider, _, _ := strings.Cut(model, "/")
+	return (provider == "anthropic" || provider == executor.GatewayProvider) && ClaudeModel(model)
 }
 
 // CallTimeout is the time limit of a call whose role sets none: base, or,
@@ -278,8 +291,13 @@ func (cfg Config) forRole(role string) (Config, string, int) {
 	if r.Model != "" {
 		cfg.Model = RoleModel(cfg.Model, r.Model)
 	}
+	if !SettingRole(role) {
+		// The live probe keeps its cap and time limit: its answer is one
+		// small object, and its wait is what codeye up and start announce.
+		return cfg, effort, 0
+	}
 	outputCap := r.OutputTokens
-	if outputCap == 0 && HighEffort(effort) && ClaudeModel(cfg.Model) {
+	if outputCap == 0 && HighEffort(effort) && HighEffortDefault(cfg.Model) {
 		if output, _ := cfg.relayLimits(); cfg.RelayFile == "" || output < HighEffortOutputTokens {
 			outputCap = HighEffortOutputTokens
 		}
