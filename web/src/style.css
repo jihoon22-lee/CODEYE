@@ -293,7 +293,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 55%, var(--surf
 ul.projects { margin: var(--s3) 0 0; padding: 0; border-top: 1px solid var(--border); }
 ul.projects > li {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, auto);
+  /* fixed columns, so every status starts on one left edge whether or not a row has a report link */
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 8rem;
   align-items: center;
   gap: var(--s1) var(--s4);
   padding: var(--s2) 0;
@@ -322,6 +323,10 @@ ul.projects > li > a { justify-self: end; margin-right: var(--s2); }
 .project-head { margin-top: 0; }
 .project-head h1 { margin: var(--s2) 0 var(--s1); overflow-wrap: anywhere; }
 .project-actions { margin-top: 0; }
+/* project details and analysis settings: two disclosures on one row; an open one takes the full width */
+.disclosure-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--s5); margin: var(--s2) 0 0; }
+.disclosure-row > details.disclosure { margin: 0; }
+.disclosure-row > details.disclosure[open] { flex-basis: 100%; }
 .project-actions:empty { display: none; }
 .project-actions > .actions { margin-top: 0; }
 .notice-line { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--fs-sm); max-width: none; }
@@ -370,6 +375,9 @@ ol.run-history-list { display: grid; gap: 0; border-top: 1px solid var(--border)
 .run-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s3); }
 .run-head h2 { margin: 0; }
 .run-panel { min-width: 0; }
+/* on the run screen the panel is the run itself: one rule (the run's) under the header, not two */
+.run-panel.run-only { margin-top: var(--s2); padding-top: 0; border-top: 0; }
+.run-panel.run-only > .run { margin-top: var(--s2); }
 .run { margin-top: var(--s5); border-top: 1px solid var(--border); padding-top: var(--s3); }
 .run > h3 { margin-top: var(--s2); }
 .run-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
@@ -635,6 +643,8 @@ button[aria-busy='true']::after { content: ''; width: .85em; height: .85em; bord
   .table.stack th, .table.stack td { display: block; position: relative; padding: 3px 0 3px calc(32% + var(--s2)); min-height: 1.6em; border: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
   .table.stack [data-label]::before { content: attr(data-label) / ''; position: absolute; left: 0; top: 5px; width: 32%; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; }
   .table.stack td:not([data-label]) { padding-left: 0; }
+  /* a cell with nothing in it (no action for a disabled user) gets no label row */
+  .table.stack td:empty { display: none; }
   /* tabs move sideways instead of wrapping onto more lines */
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 3px 3px 0; margin-inline: -3px; }
   .tabs button { white-space: nowrap; flex: none; }

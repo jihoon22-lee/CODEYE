@@ -47,15 +47,16 @@ describe('project list activity', () => {
     expect(row('legacy').textContent).toContain('✓ 완료 · 세부 단계 미기록');
   });
 
-  it('shows the partial stage of a finished run and a report link pinned to its run and revision', async () => {
+  it('shows the partial stage of a finished run and a report link to that run\'s screen in the app', async () => {
     renderApp(projects([proj('p1', 'converter', activity('partial', [stage('static_analysis', 'succeeded'), stage('code_review', 'partial', { counts: { timed_out: 1 } }), stage('report', 'succeeded')],
       { last_report: { run_id: 'run0', revision: 3, published_at: '2026-11-17T00:00:00Z' } }))]));
     await flush();
     const li = row('converter');
     expect(li.textContent).toContain('△ 일부만 완료 · 모델 검토 △ 일부 수행');
     const link = within(li).getByRole('link');
-    expect(link.getAttribute('href')).toBe('/api/v1/runs/run0/report?format=html&include_code=false&revision=3');
-    expect(link.textContent).toContain('리비전 3');
+    // The run the list names, opened in the app (the run screen reads that run's report).
+    expect(link.getAttribute('href')).toBe('#/projects/p1/runs/run0');
+    expect(link.textContent).toBe(t.stages.lastReport);
   });
 
   it('falls back to last_run for a server without activity, and to the empty text without a run', async () => {

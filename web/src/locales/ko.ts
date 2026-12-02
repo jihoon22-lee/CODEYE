@@ -227,7 +227,13 @@ export const ko = {
     title: '프로젝트',
     intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 코드 검토 결과를 보고서로 보여 줍니다.',
     listTitle: '프로젝트 목록',
-    runCrumb: (id: string) => `실행 ${id}`,
+    // A run named by when it was requested, in the viewer's time zone; the year only when it is not this year's.
+    runCrumb: (at: Date, now: Date) => {
+      const two = (n: number) => String(n).padStart(2, '0');
+      const day = `${at.getMonth() + 1}월 ${at.getDate()}일 ${two(at.getHours())}:${two(at.getMinutes())} 실행`;
+      return at.getFullYear() === now.getFullYear() ? day : `${at.getFullYear()}년 ${day}`;
+    },
+    runCrumbLoading: '실행',
     toStart: '새로 분석…',
     listEmpty: '아직 분석한 프로젝트가 없습니다. 위에 폴더 경로나 Git 주소를 붙여넣어 시작하세요.',
     loading: '불러오는 중…',
@@ -610,15 +616,14 @@ export const ko = {
     checkedAt: '서버 확인',
     lastConfirmed: (v: string) => `마지막 확인 ${v}`,
     // project list
-    noRun: '아직 분석하지 않음',
+    noRun: '· 아직 분석하지 않음',
     noStarted: '아직 시작하지 않음',
     planPending: '○ 계획 미확정',
     activeNow: (name: string) => `◉ ${name} 중`,
     waitingFor: (name: string) => `◷ ${name} 대기`,
     attention: (name: string, state: string) => `${name} ${state}`,
     otherActive: (n: number) => `함께 진행 중인 다른 실행 ${n}건`,
-    lastReport: (runId: string, revision: number) => `최근 보고서 HTML (리비전 ${revision})`,
-    lastReportTitle: (runId: string, revision: number) => `실행 ${runId}의 보고서 리비전 ${revision}, 코드 미포함 HTML`,
+    lastReport: '최근 보고서',
     listPollError: '목록을 갱신하지 못했습니다. 마지막으로 받은 값을 표시하고 있습니다.',
   },
   runStatusIcons: {

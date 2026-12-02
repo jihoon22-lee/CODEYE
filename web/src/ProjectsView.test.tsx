@@ -636,3 +636,15 @@ describe('loading, empty and failed lists', () => {
     expect(screen.getByText(t.projects.listEmpty)).toBeTruthy();
   });
 });
+
+describe('project list rows', () => {
+  it('opens the latest report in the app and says plainly when a project was never analysed', async () => {
+    const reported = { ...PROJECT, activity: { run: { id: 'r9', status: 'completed', requested_at: '2026-12-01T00:00:00Z' }, other_active_runs: 0, detail: 'recorded', stages: [], last_event_at: null, checked_at: '2026-12-01T00:00:00Z', last_report: { run_id: 'r9', revision: 2, published_at: '2026-12-01T00:00:00Z' } } };
+    const never = { ...PROJECT, id: 'p2', name: 'never', last_run: null, activity: { run: null, other_active_runs: 0, detail: null, stages: [], last_event_at: null, checked_at: '2026-12-01T00:00:00Z', last_report: null } };
+    renderApp(backend({ 'GET /api/v1/projects': () => json(200, { items: [reported, never], next_cursor: null }) }));
+    await flush();
+    const link = screen.getByRole('link', { name: t.stages.lastReport });
+    expect(link.getAttribute('href')).toBe('#/projects/p1/runs/r9');
+    expect(screen.getByText(t.stages.noRun).textContent!.startsWith('· ')).toBe(true);
+  });
+});

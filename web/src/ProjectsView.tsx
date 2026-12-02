@@ -227,7 +227,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
               {project.name !== '' && <span className="small">{summary}</span>}
             </button>
             <ProjectActivity project={project} />
-            <LastReportLink project={project} />
+            <LastReportLink project={project} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />
           </li>;
         })}
       </ul>
@@ -311,6 +311,9 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
   const runScreen = route.runId !== null;
   // The header holds the project's primary action; the run panel puts its start buttons there.
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  // When the open run was requested (from the run panel's reading of it): the breadcrumb names it so.
+  const [settingsRow, setSettingsRow] = useState<HTMLDivElement | null>(null);
+  const [runAt, setRunAt] = useState<{ id: string; at: string } | null>(null);
   // From another tab the header's action leads to the analysis tab and its start button.
   const [toStart, setToStart] = useState(0);
   useEffect(() => {
@@ -330,7 +333,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     ...(runScreen ? [
       { label: title, href: router.href({ view: 'project', projectId: project.id, tab: 'run' }) },
       { label: t.accounts.tabs.runs, href: router.href({ view: 'project', projectId: project.id, tab: 'runs' }) },
-      { label: p.runCrumb(shorten(route.runId!, 12)) },
+      { label: runAt?.id === route.runId ? p.runCrumb(new Date(runAt.at), new Date()) : p.runCrumbLoading },
     ] : [{ label: title }]),
   ];
   return <>
@@ -352,6 +355,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
         <p className="small">{p.lastRunHint(runStatusText(project.last_run.status))}</p>
         <button type="button" onClick={() => navigate({ view: 'project', projectId: project.id, tab: 'run' })}>{p.lastRunOpen}</button>
       </div>}
+      <div className="disclosure-row" ref={setSettingsRow}>
       <details className="disclosure">
         <summary>{p.details}</summary>
         <dl>
@@ -363,13 +367,14 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
         </dl>
         {soft.length > 0 && <ul className="small">{soft.map(gap => <li key={gap}>{gapText(gap)}</li>)}</ul>}
       </details>
+      </div>
     </section>
     {!runScreen && <nav aria-label={t.accounts.tabs.label} className="tabs">
       {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => go(x)}>{t.accounts.tabs[x]}</button>)}
     </nav>}
     {tab === 'run' && <>
       <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
-        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} actionsTarget={actions} runScreen={runScreen}
+        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
         onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true }) : undefined} />
       {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />}
     </>}

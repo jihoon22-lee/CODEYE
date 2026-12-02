@@ -41,9 +41,15 @@ type Props = {
   // runScreen: the panel is a run's own screen; its heading stays for assistive technology only
   // (the run's own heading leads), the settings still serve the header's start button.
   runScreen?: boolean;
+  // onRunTime: when the shown run was requested, once its view is read (the run screen names it so).
+  onRunTime?: (runId: string, requestedAt: string) => void;
+  // settingsTarget: where the analysis settings go (beside the project details in the header, on
+  // one row, so the run's status starts higher). The same place on the analysis tab and the run
+  // screen, so moving between them keeps the settings as they are.
+  settingsTarget?: HTMLElement | null;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget = null, runScreen = false }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget = null, runScreen = false, onRunTime, settingsTarget = null }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -93,24 +99,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
     }
   }
 
-  const startButtons = <div className="actions">
-    <button type="button" className={activeId ? undefined : 'primary'} onClick={() => start(RUN_BODY.profile)} disabled={pending || !canRun || !scope} aria-busy={pending && lastBody.profile === RUN_BODY.profile} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
-          {pending && lastBody.profile === RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.start(scoped) : t.runs.start}
-        </button>
-        {canRun && canTest && <button type="button" onClick={() => start(TEST_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={pending && lastBody.profile === TEST_RUN_BODY.profile}>
-          {pending && lastBody.profile === TEST_RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.startTests(scoped) : t.runs.startWithTests}
-        </button>}
-      </div>;
-  return <section className="section run-panel" aria-labelledby="run-title">
-    {actionsTarget && createPortal(startButtons, actionsTarget)}
-    <div className="run-head">
-      <h2 id="run-title" className={runScreen ? 'visually-hidden' : undefined}>{t.runs.title}</h2>
-      {actionsTarget ? null : startButtons}
-    </div>
-    {!canRun && <p id="run-not-allowed" className="small">{archived
-      ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`
-      : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
-    <details className="disclosure">
+  const settings = <details className="disclosure">
       <summary>{t.runs.settings}</summary>
       <ul className="plain small"><li>{t.runs.profile}</li><li>{t.runs.policy}</li></ul>
       {canRun && <RunScopeField value={pathsInput} onChange={setPathsInput} scope={scope} kind={project.source.kind} disabled={pending} />}
@@ -120,12 +109,30 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
         <p id="run-extended-note" className="small">{t.runs.extendedReviewNote}</p>
       </>}
       <p className="small">{t.runs.startNote}</p>
-    </details>
+    </details>;
+  const startButtons = <div className="actions">
+    <button type="button" className={activeId ? undefined : 'primary'} onClick={() => start(RUN_BODY.profile)} disabled={pending || !canRun || !scope} aria-busy={pending && lastBody.profile === RUN_BODY.profile} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
+          {pending && lastBody.profile === RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.start(scoped) : t.runs.start}
+        </button>
+        {canRun && canTest && <button type="button" onClick={() => start(TEST_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={pending && lastBody.profile === TEST_RUN_BODY.profile}>
+          {pending && lastBody.profile === TEST_RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.startTests(scoped) : t.runs.startWithTests}
+        </button>}
+      </div>;
+  return <section className={runScreen ? 'section run-panel run-only' : 'section run-panel'} aria-labelledby="run-title">
+    {actionsTarget && createPortal(startButtons, actionsTarget)}
+    <div className="run-head">
+      <h2 id="run-title" className={runScreen ? 'visually-hidden' : undefined}>{t.runs.title}</h2>
+      {actionsTarget ? null : startButtons}
+    </div>
+    {!canRun && <p id="run-not-allowed" className="small">{archived
+      ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`
+      : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
+    {settingsTarget ? createPortal(settings, settingsTarget) : settings}
     {error && <><ErrorNote error={error} />{retrying && <p className="small">{t.runs.retryNote}</p>}</>}
     {accepted && <p role="status">{t.runs.accepted(shorten(accepted.id, 12))}</p>}
     {retried && <p role="status">{'attempt_id' in retried ? t.runs.recovered(retried.retry) : t.runs.retried(retried.retry)}</p>}
     {activeId && <RunStatus key={`${activeId}:${generation}`} api={api} runId={activeId} project={project} setup={setup} canRun={project.can_run} canStart={canRun} isAdmin={isAdmin} baseline={baseline} onBaseline={onBaseline}
-      claimReportLanding={runId === null ? claimReportLanding : undefined}
+      claimReportLanding={runId === null ? claimReportLanding : undefined} onRunTime={onRunTime}
       placeholder={accepted?.id === activeId ? accepted : retried?.id === activeId ? retried : null} onRunChange={onRunChange}
       onRetried={ack => { setRetried(ack); setAccepted(null); setRunId(ack.id); setGeneration(n => n + 1); onOpenRun?.(ack.id); onRunChange?.(); }} />}
   </section>;
@@ -136,6 +143,7 @@ type StatusProps = {
   api: Api; runId: string; project: Project; setup: Setup | null; canRun: boolean; canStart: boolean; isAdmin: boolean; baseline: string | null; placeholder: RunAck | null;
   onBaseline?: (baseline: string | null) => void;
   onRunChange?: () => void; onRetried: (ack: RetryAck) => void; claimReportLanding?: (runId: string) => boolean;
+  onRunTime?: (runId: string, requestedAt: string) => void;
 };
 
 // Finished runs that a retry can improve: a failure, a partial result, a cancellation.
@@ -150,10 +158,12 @@ function RunStatus(props: StatusProps) {
   return <RunStatusBody {...props} onForeign={() => setForeign(props.runId)} />;
 }
 
-function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, baseline, onBaseline, placeholder, onRunChange, onRetried, claimReportLanding, onForeign }: StatusProps & { onForeign: () => void }) {
+function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, baseline, onBaseline, placeholder, onRunChange, onRetried, claimReportLanding, onForeign, onRunTime }: StatusProps & { onForeign: () => void }) {
   const { run, viewAt, ackPending, error, stopped, hidden, confirmedAt, mode, applyAck, refresh } = useRunPolling(api, runId);
   const foreign = run !== null && run.project_id !== project.id;
   useEffect(() => { if (foreign) onForeign(); }, [foreign]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requestedAt = !foreign ? run?.created_at : undefined;
+  useEffect(() => { if (requestedAt) onRunTime?.(runId, requestedAt); }, [runId, requestedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const runVersion = run?.version;
   useEffect(() => { if (runVersion !== undefined && !foreign) onRunChange?.(); }, [runVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = run?.status ?? placeholder?.status ?? null;

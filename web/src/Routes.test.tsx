@@ -158,7 +158,7 @@ describe('each screen shows only its own content', () => {
   });
 
   it('shows a run without the tabs or the schedules; the breadcrumb leads back to the project and its run history', async () => {
-    renderApp(backend(), { hash: '#/projects/p1/runs/run1' });
+    renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, runView({ created_at: '2026-12-02T03:22:00Z' })) }), { hash: '#/projects/p1/runs/run1' });
     await flush();
     expect(screen.getByRole('heading', { name: t.runs.current })).toBeTruthy();
     expect(tabs()).toBeNull();
@@ -167,7 +167,20 @@ describe('each screen shows only its own content', () => {
     const nav = crumbs()!;
     expect(within(nav).getByRole('link', { name: 'sample' }).getAttribute('href')).toBe('#/projects/p1');
     expect(within(nav).getByRole('link', { name: t.accounts.tabs.runs }).getAttribute('href')).toBe('#/projects/p1/runs');
-    expect(nav.querySelector('[aria-current="page"]')!.textContent).toBe(t.projects.runCrumb('run1'));
+    // The run is named by when it was requested, never by its ID.
+    expect(nav.querySelector('[aria-current="page"]')!.textContent).toBe(t.projects.runCrumb(new Date('2026-12-02T03:22:00Z'), new Date()));
+    expect(nav.textContent).not.toContain('run1');
+    // The project details and the analysis settings share one row under the header.
+    const row = document.querySelector('.project-head .disclosure-row')!;
+    expect([...row.querySelectorAll('summary')].map(x => x.textContent)).toEqual([t.projects.details, t.runs.settings]);
+  });
+
+  it('names the run neutrally while it loads, and adds the year only for another year', async () => {
+    renderApp(backend({ 'GET /api/v1/runs/run1': () => new Promise<Response>(() => {}) }), { hash: '#/projects/p1/runs/run1' });
+    await flush();
+    expect(screen.getByRole('navigation', { name: t.nav.breadcrumb }).querySelector('[aria-current="page"]')!.textContent).toBe(t.projects.runCrumbLoading);
+    expect(t.projects.runCrumb(new Date(2026, 11, 2, 9, 5), new Date(2026, 11, 3))).toBe('12월 2일 09:05 실행');
+    expect(t.projects.runCrumb(new Date(2025, 2, 4, 13, 40), new Date(2026, 0, 1))).toBe('2025년 3월 4일 13:40 실행');
   });
 });
 

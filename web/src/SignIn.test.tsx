@@ -159,6 +159,16 @@ describe('account menu behaviour', () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  it('says who is signed in on the first line of the panel, with the sign-in identifier and the admin badge', async () => {
+    renderApp(backend({ 'GET /api/v1/session': () => json(200, { ...SESSION, is_admin: true }) }));
+    await flush();
+    fireEvent.click(toggle());
+    const first = document.getElementById(toggle().getAttribute('aria-controls')!)!.firstElementChild!;
+    expect(first.textContent).toContain('Dana');
+    expect(first.textContent).toContain('dana');
+    expect(first.textContent).toContain(t.accounts.menu.admin);
+  });
+
   it('opens the password screen from the menu and closes the menu', async () => {
     renderApp();
     await flush();

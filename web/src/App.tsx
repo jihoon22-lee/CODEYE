@@ -167,7 +167,9 @@ function AccountMenu({ session, forced, current, onAccount, onLogout }: { sessio
       <span className="chevron" aria-hidden="true" />
     </button>
     <div id={panelId} className="account-panel" hidden={!open}>
-      {session.email && !name.includes(session.email) && <p className="account-who small">{session.email}</p>}
+      <p className="account-who"><strong>{session.displayName ?? session.username ?? session.email ?? m.unnamed(session.userId.slice(0, 8))}</strong>
+        {(session.username ?? session.email) && session.displayName ? <> <span className="small">{session.username ?? session.email}</span></> : null}
+        {session.isAdmin && <> <span className="badge role-badge">{m.admin}</span></>}</p>
       <button type="button" className="menu-item" onClick={() => { setOpen(false); onAccount(); }}>{m.account}</button>
       <ThemeChoiceField />
       <div className="menu-foot">{logout}</div>
