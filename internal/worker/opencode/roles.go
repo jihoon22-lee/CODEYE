@@ -135,6 +135,13 @@ func (cfg Config) Explores(role string) bool {
 // ExplorationBudget is the budget of one exploring call, defaults filled.
 func (cfg Config) ExplorationBudget() explore.Budget { return cfg.ExploreBudget.Resolved() }
 
+// Exploration reports whether a call of role explores and the budget of
+// such a call (review.Caller). A Config is one attempt's configuration
+// already, so the attempt's scratch directory does not change the answer.
+func (cfg Config) Exploration(_, role string) (bool, explore.Budget) {
+	return cfg.Explores(role), cfg.ExplorationBudget()
+}
+
 // exploring reports whether any role explores.
 func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.Explores("verify") }
 

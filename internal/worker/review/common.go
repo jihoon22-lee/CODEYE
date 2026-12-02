@@ -6,15 +6,26 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 const MediaType = record.MediaType
 
+// Caller makes the model calls of review tasks. Exploration tells, for the
+// attempt whose scratch directory is given (opencode.Request.Scratch), whether
+// a call of role explores and the budget of such a call
+// (docs/REVIEW.md#모델-직접-읽기). It must answer from the same configuration
+// the attempt's Review calls use: a role's requests carry the tools exactly
+// when its calls take them. Both methods are required, so a caller that wraps
+// another (the agent's per-attempt selection) cannot drop the answer.
 type Caller interface {
 	Review(context.Context, executor.Runner, opencode.Request) opencode.Reply
+	Exploration(scratch, role string) (bool, explore.Budget)
 }
+
+var _ Caller = opencode.Config{}
 
 // Record types live in the I/O-free record package so report decoders can
 // validate artifacts without importing model or process code.

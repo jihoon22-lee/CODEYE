@@ -16,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -130,7 +131,16 @@ func gatewayObservation(j analysis.Job) []govet.Observation {
 
 // scriptedCaller scripts the model per role; n counts calls of that role. It never
 // starts a process or contacts a model.
+// noExploration is the Exploration of a test caller whose calls never
+// explore.
+type noExploration struct{}
+
+func (noExploration) Exploration(string, string) (bool, explore.Budget) {
+	return false, explore.Budget{}
+}
+
 type scriptedCaller struct {
+	noExploration
 	mu       sync.Mutex
 	requests []opencode.Request
 	byRole   map[string]int

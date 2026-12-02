@@ -421,6 +421,58 @@ def ledger_delta(records):
     return out
 
 
+# The stop reason, and the invalid reason of the variant that showed it, when a role the batch
+# turned direct reading on for reached the relay without the platform tools (exploration_gap).
+EXPLORATION_NOT_OFFERED = "exploration_not_offered"
+
+
+# The stop and invalid reason when an exploring role's task ended because direct reading could not
+# start (exploration_start_failures): its calls never reached the relay with the tools.
+EXPLORATION_NOT_STARTED = "exploration_not_started"
+# Task reasons of a review task whose exploring calls failed before any request: the platform's
+# tool endpoint could not start (exploration_unavailable) or the exploring settings cannot be
+# carried to the model (model_settings_invalid).
+EXPLORATION_START_FAILURES = ("exploration_unavailable", "model_settings_invalid")
+
+
+def exploration_start_failures(tasks, explorers):
+    """The review tasks of an exploring role (explorers) that ended for an
+    EXPLORATION_START_FAILURES reason, as "key:reason" (sorted)."""
+    out = []
+    for t in tasks:
+        parts = str(t.get("key", "")).split(".")
+        if len(parts) >= 2 and parts[0] == "review" and parts[1] in explorers and t.get("reason") in EXPLORATION_START_FAILURES:
+            out.append(f"{t['key']}:{t['reason']}")
+    return sorted(out)
+
+
+def exploring_calls_offered(requests, explorers):
+    """The exploring-role calls that reached the relay with the platform tools: the distinct Messages
+    front conversations of those roles whose requests declared them."""
+    return len({q["conversation"] for q in requests if q.get("role") in explorers and exploring_turn(q)})
+
+
+def exploration_gap(requests, explorers):
+    """{role: {"requests": N, "without_tools": M}} of the exploring roles (explorers) whose requests
+    reached the relay without declaring the platform tools ({} when every one declared them).
+
+    Every request of an exploring role declares the tools when the agent explores: each turn of an
+    exploring call is a Messages front request with its tool definitions, whether or not the model
+    then calls one. A request of such a role without them means the agent never offered the tools:
+    the variant measured the arm without direct reading. A conversation that declared the tools and
+    ended after its first turn (the model chose not to read) is a valid exploring call."""
+    out = {}
+    for q in requests:
+        role = q.get("role")
+        if role not in explorers:
+            continue
+        entry = out.setdefault(role, {"requests": 0, "without_tools": 0})
+        entry["requests"] += 1
+        if not exploring_turn(q):
+            entry["without_tools"] += 1
+    return {r: e for r, e in sorted(out.items()) if e["without_tools"]}
+
+
 def exploring_turn(q):
     """Whether a ledger request (ledger_delta) is a turn of an exploring call: a Messages front turn
     that declared the platform tools. Every call goes to the front when the relay declares it, so
@@ -450,6 +502,9 @@ def history_profile(dirs, budget=None):
         manifest = json.loads((Path(d) / "manifest.json").read_text())
         if (manifest.get("pack") or {}).get("id") != pack_id:
             continue
+        if manifest.get("stopped") in (EXPLORATION_NOT_OFFERED, EXPLORATION_NOT_STARTED):
+            raise SystemExit(f"--history {d}: that batch stopped because direct reading was on and its exploring "
+                             f"calls did not get the tools ({manifest['stopped']}); fix the agent and run it again")
         if manifest.get("dry_run") and (manifest.get("agent_budget") or None) != (budget or None):
             raise SystemExit(f"--history {d}: the capture ran with agent_budget {manifest.get('agent_budget')}, "
                              f"this run with {budget}; run the capture with the same agent settings")
@@ -775,7 +830,13 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
     """Refusal reasons (empty when the batch may start). largest: the largest single-request
     reservation of the run (largest_reservation). The relay reserves it before a call however
     little the call then costs, so even a plan within the estimate is refused at its first large
-    call when the remaining budget cannot hold that reservation."""
+    call when the remaining budget cannot hold that reservation.
+
+    On a test ledger (a relay started with --test-upstream, upstream test-loopback) the amount
+    estimate is not compared: every request settles at the fake upstream's usage, so the estimate
+    is no spend there (dry_run_spend). The relay still reserves before each request and counts
+    every request, so the largest single reservation and the request count are checked as on a
+    real ledger."""
     reasons = []
     if report.get("halted"):
         reasons.append("relay_halted")
@@ -784,7 +845,7 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
     # other run on its upper, as before.
     gate, name = (est["admission"], f"expected x {est['admission']['factor']}") if "admission" in est \
         else (est["upper"], "upper estimate")
-    if gate["ledger_microusd"] > remaining:
+    if gate["ledger_microusd"] > remaining and not dry_run_spend(report):
         reasons.append(f"{name} {gate['ledger_microusd']} microUSD exceeds remaining "
                        f"{report['remaining_microusd']} minus reserve {reserve_microusd}")
     elif largest > remaining:
@@ -800,6 +861,12 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
                        f"{report['max_requests'] - report['requests']} minus reserve {request_reserve}: "
                        f"start a new relay ledger with --max-requests {need} (at most 5000 with --messages-front)")
     return reasons
+
+
+def dry_run_spend(report):
+    """Whether a ledger --report is a test ledger: its charges are the fake upstream's usage, not
+    the estimate's amounts (budget_gate)."""
+    return report.get("upstream") == "test-loopback"
 
 
 def parse_usd(text):
@@ -927,8 +994,10 @@ def summarize_report(report, records):
            "llm_exposed_files": report["coverage"].get("llm_exposed_files"),
            "tool_processed_files": report["coverage"].get("tool_processed_files"),
            "tasks": tasks, "gaps": gaps, "tools": tools,
-           "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
-                                                   "opencode_version")} for c in calls],
+           # The effort a call sent is in the row only when the call sent one (as in the report).
+           "review_calls": [{**{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
+                                                      "opencode_version")}, **({"effort": c["effort"]} if c.get("effort") else {})}
+                            for c in calls],
            "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
            "exploration": exploration(report)}
@@ -1484,8 +1553,15 @@ def explore_turns_upper(budget):
 def review_agent_args(args, root_id, budget, timeout_s):
     """The codeye agent options of a review batch: the model, its relay, the call ceiling, the
     optional model call time limit (seconds, passed as a duration) and the operator budget."""
-    out = ["--model-source-root", root_id, "--opencode", args.opencode, "--model", args.model,
-           "--model-relay-file", args.relay_file, "--review-max-calls", str(args.review_max_calls)]
+    return ["--model-source-root", root_id, "--opencode", args.opencode, "--model", args.model,
+            "--model-relay-file", args.relay_file, "--review-max-calls", str(args.review_max_calls),
+            *agent_setting_args(budget, timeout_s)]
+
+
+def agent_setting_args(budget, timeout_s):
+    """The codeye agent options of the review settings (agent_budget, model_timeout), as the agent
+    takes them; shared with the regression run (regression_pilot.py)."""
+    out = []
     if timeout_s is not None:
         out += ["--model-timeout", f"{timeout_s}s"]
     for name, value in (budget or {}).items():
@@ -1799,7 +1875,24 @@ def run_batch(args):
     write_json(batch / "judgments-template.json", quality_score.judgment_template(batch, corpus))
     print(json.dumps({"batch": str(batch), "rows": len(rows), "counts": manifest["counts"], "stopped": stopped},
                      ensure_ascii=False))
+    if stopped in (EXPLORATION_NOT_OFFERED, EXPLORATION_NOT_STARTED):
+        raise SystemExit(exploration_stop_message(budget, rows, stopped))
     return batch
+
+
+def exploration_stop_message(budget, rows, stopped=EXPLORATION_NOT_OFFERED):
+    """Why a batch stopped with exploration_not_offered or exploration_not_started, from its rows."""
+    if stopped == EXPLORATION_NOT_STARTED:
+        failed = next((r["exploration_not_started"] for r in rows if r.get("exploration_not_started")), [])
+        return ("stopped: direct reading is on for " + ", ".join(exploring_roles(budget)) + " but the exploring "
+                "calls could not start (" + ", ".join(failed) + "), so this batch is not the exploring arm "
+                f"(that variant is invalid: {EXPLORATION_NOT_STARTED}, the rest not_run)")
+    gaps = next((r["exploration_not_offered"] for r in rows if r.get("exploration_not_offered")), {})
+    return ("stopped: direct reading is on for " + ", ".join(exploring_roles(budget)) + " but "
+            + ", ".join(f"{role} sent {g['without_tools']} of {g['requests']} requests without the platform tools"
+                        for role, g in gaps.items())
+            + "; the agent did not offer them, so this batch is not the exploring arm "
+            f"(that variant is invalid: {EXPLORATION_NOT_OFFERED}, the rest not_run)")
 
 
 def execute(cluster, corpus, plan, batch, args, review, source, concurrency, keep_review_artifacts, tree_digest):
@@ -1812,7 +1905,9 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
     ledger = args.ledger if review else None
     reserve = parse_usd(args.reserve_usd) if review else 0
     est_next = None
+    explorers = ()
     if review:
+        explorers = exploring_roles(agent_budget(args))
         # Each variant is gated on its own upper: a variant bounded by its captured plan may
         # need far fewer (or more) calls than the first one in the queue.
         report_now = ledger_report(ledger)
@@ -1842,7 +1937,8 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                     stopped = "relay_halted"
                     break
                 upper = est_next(queue[0])
-                if (report["remaining_microusd"] - reserve < max(upper["ledger_microusd"], largest)
+                need = largest if dry_run_spend(report) else max(upper["ledger_microusd"], largest)
+                if (report["remaining_microusd"] - reserve < need
                         or report["max_requests"] - report["requests"] - args.request_reserve
                         < upper.get("requests", upper.get("calls", 0))):
                     stopped = "budget_reserve_reached"
@@ -1914,6 +2010,22 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                 if set(delta["refused"]) & set(BUDGET_REFUSALS):
                     stopped = stopped or "relay_refused_budget"
                 row["invalid"] = review_invalid(row["invalid"], delta, row.get("review_outcome"))
+                gap = exploration_gap(delta["requests"], explorers)
+                if gap:
+                    # Direct reading was turned on and the agent did not offer the tools: the batch
+                    # would measure another arm. Stop before the next variant spends anything.
+                    row["exploration_not_offered"] = gap
+                    row["invalid"] = row["invalid"] or EXPLORATION_NOT_OFFERED
+                    stopped = stopped or EXPLORATION_NOT_OFFERED
+                if explorers:
+                    # How many exploring-role calls got the tools; 0 is valid when no such call was
+                    # due (the arm's spend counts those variants), not when one could not start.
+                    row["exploring_calls_offered"] = exploring_calls_offered(delta["requests"], explorers)
+                    failed = exploration_start_failures((report or {}).get("tasks", []), explorers)
+                    if failed:
+                        row["exploration_not_started"] = failed
+                        row["invalid"] = row["invalid"] or EXPLORATION_NOT_STARTED
+                        stopped = stopped or EXPLORATION_NOT_STARTED
             if info["planted"]:
                 row["planted_leak_blocked"] = any(info["planted"] in b["matches"]
                                                   for b in (row.get("ledger") or {}).get("blocked", []))

@@ -512,6 +512,84 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         (self.out / "Q01-before.json").write_text(json.dumps({"coverage": {"review_calls": [{"task_key": "review.leads.s001"}]}}))
         self.assertIn("unexpected model calls", self.check(self.rows())[0][0])
 
+    def test_exploring_runs_pin_the_exploration_digest_and_need_tools_on_every_exploring_request(self):
+        from bundle_checks.review import pack_selection
+        explored = pack_selection(("go",), exploration=True)[1]
+        self.assertNotEqual(explored["investigate"]["digest"], self.digests["investigate"])
+        self.assertIn("exploration.md", explored["investigate"]["files"])
+        self.write_pilot()
+        rows = self.rows()
+        rows[0]["review_calls"] = [{"role": "investigate", "pack_sha256": explored["investigate"]["digest"]},
+                                   {"role": "documents", "pack_sha256": self.digests["documents"]}]
+        ledger = self.out / "ledger.jsonl"
+
+        def write_ledger(*tools):
+            lines = [{"type": "header", "upstream": "test-loopback"}]
+            for i, n in enumerate(tools):
+                lines.append({"type": "reserve", "id": str(i), "role_hint": "investigate", "api": "messages",
+                              "conversation": f"c{i}", "turn": 1, "tools": n})
+            lines.append({"type": "reserve", "id": "d", "role_hint": "documents", "api": "messages", "conversation": "d", "turn": 1})
+            ledger.write_text("".join(json.dumps(x) + "\n" for x in lines))
+
+        write_ledger(3, 3)
+
+        def check(explorers):
+            self.check(rows, ledger=ledger)  # writes the pilot report
+            return self.rp.check_coverage(rows, self.out, SCRIPTS.parent, 99, ledger, explorers=explorers)
+        failures, pilot = check(("investigate", "verify"))
+        self.assertEqual(failures, [])
+        self.assertEqual(pilot["exploring_turns"], 2)
+        # The same digest without exploration is not the pinned one.
+        self.assertIn("is not the pinned", check(())[0][0])
+        write_ledger(3, 0)
+        self.assertIn("without the platform tools", check(("investigate", "verify"))[0][-1])
+
+    def test_explored_lines_and_replaced_follow_ups_are_no_repeat_and_no_refusal(self):
+        self.write_pilot()
+        # The slot investigation read a.go:1 (sent by the overview) through the tools.
+        doc = json.loads((self.out / "pilot" / "investigate.s001.json").read_text())
+        doc["evidence"].append({"path": "a.go", "kind": "code", "origin": "explored", "start_line": 1, "end_line": 1})
+        (self.out / "pilot" / "investigate.s001.json").write_text(json.dumps(doc))
+        rows = self.rows()
+        rows[1]["tasks"].append({"key": "review.leads.s001", "status": "skipped_policy", "reason": "leads_replaced_by_exploration"})
+        failures, pilot = self.check(rows)
+        self.assertEqual(failures, [])
+        self.assertEqual((pilot["lead_tasks_refused"], pilot["lead_tasks_by_status"]),
+                         (0, {"skipped_policy/leads_replaced_by_exploration": 1}))
+        # The same line planned twice (origin context) is still a repeat.
+        doc["evidence"][-1]["origin"] = "context"
+        (self.out / "pilot" / "investigate.s001.json").write_text(json.dumps(doc))
+        self.assertIn("same source lines", " ".join(self.check(rows)[0]))
+
+    def test_an_exploring_run_needs_the_relay_ledger(self):
+        with self.assertRaisesRegex(SystemExit, "CODEYE_PILOT_LEDGER"):
+            self.rp.require_ledger(("investigate",), {})
+        self.rp.require_ledger(("investigate",), {"CODEYE_PILOT_LEDGER": "/l"})
+        self.rp.require_ledger((), {})
+
+    def test_pilot_settings_come_from_the_environment_and_are_validated(self):
+        settings = self.rp.pilot_settings
+        self.assertEqual(settings({}), ({}, None))
+        budget, timeout = settings({"CODEYE_PILOT_MODEL_EXPLORE": "1", "CODEYE_PILOT_MODEL_EXPLORE_BUDGET": '{"tool_calls": 8}',
+                                    "CODEYE_PILOT_MODEL_EFFORT": "high", "CODEYE_PILOT_MODEL_ROLES": '{"verify": {"explore": false}}',
+                                    "CODEYE_PILOT_MODEL_TIMEOUT": "900", "CODEYE_PILOT_REVIEW_OUTPUT_TOKENS": "32000"})
+        self.assertEqual(budget, {"review_output_tokens": 32000, "model_effort": "high", "model_roles": {"verify": {"explore": False}},
+                                  "model_explore": True, "model_explore_budget": {"tool_calls": 8}})
+        self.assertEqual(timeout, 900)
+        import quality_eval as qe
+        args = qe.agent_setting_args(budget, timeout)
+        self.assertEqual(args[:2], ["--model-timeout", "900s"])
+        self.assertIn("--model-explore", args)
+        self.assertEqual(args[args.index("--model-roles") + 1], '{"verify":{"explore":false}}')
+        self.assertEqual(qe.exploring_roles(budget), ("investigate",))
+        for bad in ({"CODEYE_PILOT_MODEL_EXPLORE": "yes"}, {"CODEYE_PILOT_MODEL_TIMEOUT": "0"},
+                    {"CODEYE_PILOT_MODEL_TIMEOUT": "10m"}, {"CODEYE_PILOT_MODEL_EFFORT": "huge"},
+                    {"CODEYE_PILOT_MODEL_EXPLORE_BUDGET": '{"tool_calls": 8}'},
+                    {"CODEYE_PILOT_MODEL_ROLES": '{"documents": {"explore": true}}'},
+                    {"CODEYE_PILOT_REVIEW_OUTPUT_TOKENS": "10"}):
+            with self.assertRaises(SystemExit, msg=bad):
+                settings(bad)
+
 
 class EchoAuditTests(unittest.TestCase):
     def test_exempted_ids_must_come_from_this_variants_model_output(self):
@@ -914,6 +992,22 @@ class RelaySettingsTests(unittest.TestCase):
         self.assertEqual(len(refusal), 1)
         self.assertIn("largest single-request reservation", refusal[0])
 
+    def test_a_capture_on_a_test_ledger_is_gated_on_reservations_and_requests_only(self):
+        # A capture with no history at a 32,000-token output cap: its upper estimate is above the
+        # test ledger's default 9.99 USD, but every request settles at the fake upstream's usage.
+        largest = quality_eval.largest_reservation({"review_output_tokens": 32000}, {**self.RELAY, "max_output_tokens": 32768}, (5, 10))
+        est = {"upper": {"ledger_microusd": 40_000_000, "calls": 120}}
+        test = {"remaining_microusd": 9_990_000, "max_requests": 200, "requests": 0, "halted": False, "upstream": "test-loopback"}
+        self.assertTrue(quality_eval.dry_run_spend(test))
+        self.assertEqual(quality_eval.budget_gate(est, test, 1_000_000, 5, largest=largest), [])
+        self.assertIn("exceeds remaining", quality_eval.budget_gate(est, {**test, "upstream": "anthropic"}, 1_000_000, 5,
+                                                                    largest=largest)[0])
+        # The relay still reserves the largest request and counts every request.
+        self.assertIn("largest single-request reservation",
+                      quality_eval.budget_gate(est, {**test, "remaining_microusd": largest}, 1_000_000, 5, largest=largest)[0])
+        self.assertIn("--max-requests", quality_eval.budget_gate(est, {**test, "max_requests": 100}, 1_000_000, 5,
+                                                                 largest=largest)[0])
+
     def test_the_capture_must_match_the_run_and_wins_over_other_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             sliced = [{"role": r, "input_bytes": 20000} for r in ("documents", "investigate", "verify") + ("investigate", "verify") * 3]
@@ -930,6 +1024,169 @@ class RelaySettingsTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as raised:
                     quality_eval.history_profile([capture], budget=None)
                 self.assertIn("agent_budget", str(raised.exception))
+
+
+class ExplorationOfferedTests(unittest.TestCase):
+    """A batch with direct reading on whose exploring role reached the relay without the platform
+    tools stops after that variant and says why; tools offered and never called stay valid."""
+
+    @staticmethod
+    def turn(role, conversation, turn, tools):
+        return {"role": role, "api": "messages", "conversation": conversation, "turn": turn, "tools": tools,
+                "charged_microusd": 10, "status": "ok"}
+
+    def test_requests_of_an_exploring_role_without_tools_are_a_gap(self):
+        offered = [self.turn("documents", "d1", 1, 0), self.turn("investigate", "i1", 1, 3), self.turn("investigate", "i1", 2, 3)]
+        self.assertEqual(quality_eval.exploration_gap(offered, ("investigate", "verify")), {})
+        # The model was offered the tools and answered at once: a valid exploring call.
+        declined = [self.turn("investigate", "i1", 1, 3), self.turn("verify", "v1", 1, 3)]
+        self.assertEqual(quality_eval.exploration_gap(declined, ("investigate", "verify")), {})
+        never = [self.turn("investigate", "i1", 1, 0), self.turn("verify", "v1", 1, 0), self.turn("verify", "v2", 1, 3)]
+        self.assertEqual(quality_eval.exploration_gap(never, ("investigate", "verify")),
+                         {"investigate": {"requests": 1, "without_tools": 1}, "verify": {"requests": 2, "without_tools": 1}})
+        # A chat completions request carries no tools at all.
+        chat = [{"role": "investigate", "api": "chat_completions"}]
+        self.assertEqual(quality_eval.exploration_gap(chat, ("investigate",)), {"investigate": {"requests": 1, "without_tools": 1}})
+        # Roles outside the explorers are not checked; nothing explores without the switch.
+        self.assertEqual(quality_eval.exploration_gap(never, ("verify",)), {"verify": {"requests": 2, "without_tools": 1}})
+        self.assertEqual(quality_eval.exploration_gap(never, ()), {})
+
+    def execute(self, requests, explore=True, tasks=None):
+        """quality_eval.execute over two synthetic variants with a fake cluster whose runs finish at
+        once and a ledger whose delta for each variant is requests."""
+        case = {"id": "SYNTHETIC-1", "language": "go", "kind": "pair", "category": "c", "detection": None}
+
+        class Corpus:
+            project = False
+
+            def documented(self, _case):
+                return False
+
+            def materialize(self, path, *_):
+                path.mkdir(parents=True)
+                return "digest"
+
+            def scope(self, _case):
+                return None
+
+        class FakeCluster:
+            work = Path("/nonexistent")
+
+            def __init__(self):
+                self.submitted = []
+
+            def alive(self):
+                return True
+
+            def submit(self, name, rel, scope):
+                self.submitted.append(rel)
+                return f"run-{len(self.submitted)}"
+
+            def run(self, run_id):
+                return {"status": "completed", "snapshot_id": "s"}
+
+            def report(self, run_id):
+                if tasks is None:
+                    raise RuntimeError("no report in this test")
+                return {"status": "partial", "tasks": tasks, "inputs": {"manifest_sha256": "m"}}
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        relay = Path(tmp.name) / "relay.json"
+        relay.write_text(json.dumps({"model": "claude-sonnet-5-5", "tool_round_trips": "messages"}))
+        args = argparse.Namespace(ledger="/ledger", reserve_usd="0", history=None, margin=1.5, review_max_calls=99,
+                                  relay_file=str(relay), timeout=600, plant_leak=None, forbidden_phrases=None,
+                                  request_reserve=0, review_request_bytes=None, review_output_tokens=None,
+                                  model_effort=None, model_roles=None, model_explore=explore, model_explore_budget=None)
+        cluster = FakeCluster()
+        report = {"remaining_microusd": 10 ** 9, "max_requests": 5000, "requests": 0, "halted": False}
+        with mock.patch.object(quality_eval, "ledger_report", return_value=report), \
+                mock.patch.object(quality_eval, "history_profile", return_value=None), \
+                mock.patch.object(quality_eval, "run_pricing", return_value=((2.5, 10), "high", None)), \
+                mock.patch.object(quality_eval, "largest_reservation", return_value=0), \
+                mock.patch.object(quality_eval, "estimate", return_value={"upper": {"ledger_microusd": 1, "calls": 1}}), \
+                mock.patch.object(quality_eval, "ledger_records", return_value=[]), \
+                mock.patch.object(quality_eval, "ledger_delta", side_effect=lambda _r: {
+                    "requests": requests, "blocked": [], "refused": [], "rejected": [], "halts": [], "charged_microusd": 0}), \
+                mock.patch.object(quality_eval, "echo_audit", return_value=None), \
+                mock.patch.object(quality_eval, "summarize_report", return_value={"review_outcome": "performed"}):
+            run = Path(tempfile.mkdtemp(dir=tmp.name))
+            batch, source = run / "batch", run / "source"
+            batch.mkdir()
+            source.mkdir()
+            plan = [(case, "before", 1), (case, "after", 1)]
+            stopped = quality_eval.execute(cluster, Corpus(), plan, batch, args, True, source, 1,
+                                           lambda *a: 0, lambda _p: "tree")
+            rows = quality_eval.read_rows(batch)
+        return stopped, rows, cluster.submitted
+
+    def test_a_paid_or_capture_batch_stops_after_the_first_variant_without_tools(self):
+        stopped, rows, submitted = self.execute([self.turn("investigate", "i1", 1, 0)])
+        self.assertEqual(stopped, quality_eval.EXPLORATION_NOT_OFFERED)
+        self.assertEqual(len(submitted), 1)  # the second variant never started
+        self.assertEqual(rows[0]["invalid"], "exploration_not_offered")
+        self.assertEqual(rows[0]["exploration_not_offered"], {"investigate": {"requests": 1, "without_tools": 1}})
+        self.assertEqual((rows[1]["status"], rows[1]["invalid"]), ("not_run", "not_run:exploration_not_offered"))
+        text = quality_eval.exploration_stop_message({"model_explore": True}, rows)
+        self.assertIn("investigate sent 1 of 1 requests without the platform tools", text)
+        self.assertIn("not the exploring arm", text)
+
+    def test_tools_offered_and_not_called_and_runs_without_exploration_stay_valid(self):
+        stopped, rows, submitted = self.execute([self.turn("investigate", "i1", 1, 3)])
+        self.assertIsNone(stopped)
+        self.assertEqual([r["invalid"] for r in rows], [None, None])
+        self.assertEqual(len(submitted), 2)
+        stopped, rows, _ = self.execute([self.turn("investigate", "i1", 1, 0)], explore=False)
+        self.assertIsNone(stopped)
+        self.assertEqual([r["invalid"] for r in rows], [None, None])
+
+    def test_exploring_calls_with_tools_are_counted_and_an_arm_that_explored_none_is_visible(self):
+        _, rows, _ = self.execute([self.turn("investigate", "i1", 1, 3), self.turn("investigate", "i1", 2, 3),
+                                   self.turn("verify", "v1", 1, 3), self.turn("documents", "d1", 1, 0)])
+        self.assertEqual([r["exploring_calls_offered"] for r in rows], [2, 2])
+        # No exploring call was due (no investigation ran): valid, counted as zero.
+        _, none, _ = self.execute([self.turn("documents", "d1", 1, 0)])
+        self.assertEqual([(r["invalid"], r["exploring_calls_offered"]) for r in none], [(None, 0), (None, 0)])
+        spend = quality_score.arm_spend(rows + none)
+        self.assertEqual((spend["exploring_calls_offered"], spend["variants_without_exploring_call"]), (4, 2))
+        # Without direct reading the rows carry no count and the spend has no such fields.
+        _, off, _ = self.execute([self.turn("documents", "d1", 1, 0)], explore=False)
+        self.assertNotIn("exploring_calls_offered", off[0])
+        self.assertNotIn("exploring_calls_offered", quality_score.arm_spend(off))
+
+    def test_an_exploring_call_that_could_not_start_makes_the_variant_invalid_and_stops(self):
+        tasks = [{"key": "review.documents", "status": "succeeded", "reason": None},
+                 {"key": "review.investigate", "status": "failed", "reason": "exploration_unavailable"}]
+        stopped, rows, submitted = self.execute([self.turn("documents", "d1", 1, 0)], tasks=tasks)
+        self.assertEqual(stopped, quality_eval.EXPLORATION_NOT_STARTED)
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual((rows[0]["invalid"], rows[0]["exploration_not_started"], rows[0]["exploring_calls_offered"]),
+                         ("exploration_not_started", ["review.investigate:exploration_unavailable"], 0))
+        self.assertEqual(rows[1]["invalid"], "not_run:exploration_not_started")
+        self.assertIn("could not start", quality_eval.exploration_stop_message({"model_explore": True}, rows,
+                                                                                 quality_eval.EXPLORATION_NOT_STARTED))
+        # Slot and triage keys of an exploring role count; other roles' tasks and other reasons do not.
+        self.assertEqual(quality_eval.exploration_start_failures([
+            {"key": "review.verify.t001", "reason": "model_settings_invalid"},
+            {"key": "review.investigate.s002", "reason": "exploration_unavailable"},
+            {"key": "review.documents", "reason": "exploration_unavailable"},
+            {"key": "review.investigate", "reason": "exploration_budget_exceeded"}], ("investigate", "verify")),
+            ["review.investigate.s002:exploration_unavailable", "review.verify.t001:model_settings_invalid"])
+        # Skipped for another reason (nothing to investigate): no start failure.
+        stopped, rows, _ = self.execute([self.turn("documents", "d1", 1, 0)], tasks=[
+            {"key": "review.investigate", "status": "skipped_policy", "reason": "no_review_scope"}])
+        self.assertIsNone(stopped)
+        self.assertIsNone(rows[0]["invalid"])
+
+    def test_a_batch_that_stopped_for_it_is_no_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            capture = make_batch(tmp, "capture", [{"case": next(iter(CORPUS.by_id)), "variant": "before"}], {}, dry_run=True)
+            manifest = json.loads((capture / "manifest.json").read_text())
+            (capture / "manifest.json").write_text(json.dumps({**manifest, "stopped": "exploration_not_offered",
+                                                               "agent_budget": {"model_explore": True}}))
+            with mock.patch.object(quality_eval, "pack_tree", return_value={"id": PACK_ID}), \
+                    self.assertRaisesRegex(SystemExit, "exploration_not_offered"):
+                quality_eval.history_profile([capture], budget={"model_explore": True})
 
 
 class ExplorationRunnerTests(unittest.TestCase):
@@ -1145,6 +1402,14 @@ class ExplorationRunnerTests(unittest.TestCase):
         out = quality_eval.summarize_report(rep, [{"calls": calls}, {"calls": calls[:1]}])
         self.assertEqual(out["exploring_calls"], [{"role": "investigate", "turns": 4, "tool_calls": 3}])
         self.assertNotIn("exploring_calls", quality_eval.summarize_report(rep, [{"calls": calls[1:]}]))
+
+    def test_rows_carry_the_effort_each_review_call_sent(self):
+        rep = report([])
+        rep.update({"tasks": [], "coverage": {"ai_review": {"status": "performed"}, "review_calls": [
+            {"role": "investigate", "outcome": "accepted", "effort": "xhigh"}, {"role": "documents", "outcome": "accepted"}]}})
+        calls = quality_eval.summarize_report(rep, [])["review_calls"]
+        self.assertEqual(calls[0]["effort"], "xhigh")
+        self.assertNotIn("effort", calls[1])  # a call that sent none, as in the report
 
     def test_arms_that_differ_in_an_unregistered_setting_are_refused(self):
         base = {"review_request_bytes": 100000, "model_roles": {"verify": {"output_tokens": 4000}}}

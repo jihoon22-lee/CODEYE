@@ -75,6 +75,7 @@ func (cleanScreen) Run(_ context.Context, j analysis.Job, t analysis.TaskSpec, _
 // and verify validly. With block, the second investigate request (the
 // first slice) waits for cancellation.
 type sliceScripted struct {
+	noExploration
 	mu          sync.Mutex
 	roles       []string
 	investigate int

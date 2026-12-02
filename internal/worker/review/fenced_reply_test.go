@@ -12,12 +12,17 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 // fencedCaller sends each scripted answer through the real OpenCode client
 // as the event stream of a model that wraps its JSON reply in one code fence.
 type fencedCaller struct{ inner *scriptedCaller }
+
+func (fencedCaller) Exploration(string, string) (bool, explore.Budget) {
+	return false, explore.Budget{}
+}
 
 type streamRunner func(executor.Spec) executor.Result
 

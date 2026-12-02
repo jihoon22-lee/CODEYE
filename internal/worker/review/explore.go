@@ -14,7 +14,7 @@ import (
 )
 
 // Read-only exploration (docs/REVIEW.md#모델-직접-읽기). When the operator
-// turns it on for a role (opencode.Config.Explores), the role's requests
+// turns it on for a role (Caller.Exploration), the role's requests
 // carry the exploration instruction and the call reads the snapshot through
 // the platform's tools. Every byte a tool serves passes exploreSource's
 // gates, which are the review's own: the manifest (a file entry, not
@@ -26,12 +26,6 @@ import (
 // join the record's evidence (origin explored) and the citations the task
 // accepts; a citation of lines no request and no read sent is rejected as
 // before.
-
-// exploreChecker is how the handler's caller tells which roles explore.
-type exploreChecker interface {
-	Explores(role string) bool
-	ExplorationBudget() explore.Budget
-}
 
 // LimLeadsReplaced marks an investigation whose reads were served: the
 // platform's lead follow-up of it is replaced by the model's own reads and
@@ -50,24 +44,19 @@ func explored(calls []record.Call) bool {
 	})
 }
 
-// explores reports whether this task's calls explore: an investigation (the
-// whole run or a module slot) or a verify whose role the operator turned
-// exploration on for.
-func (s *roleStage) explores() bool {
+// explores reports whether this task's calls explore, and their budget: an
+// investigation (the whole run or a module slot) or a verify whose role the
+// operator turned exploration on for in this attempt's model configuration.
+func (s *roleStage) explores() (bool, explore.Budget) {
 	if s.h.Caller == nil || !record.ExploringStage(s.role) || (s.role == record.StageInvestigate && s.triage != "") {
-		return false
+		return false, explore.Budget{}
 	}
-	c, ok := s.h.Caller.(exploreChecker)
-	return ok && c.Explores(s.role)
+	return s.h.Caller.Exploration(s.j.Scratch, s.role)
 }
 
 // exploration returns the instruction text appended to an exploring request
 // with the budget's numbers, and the pack selection that includes its file.
-func (s *roleStage) exploration() (string, error) {
-	budget := explore.Budget{}
-	if c, ok := s.h.Caller.(exploreChecker); ok {
-		budget = c.ExplorationBudget()
-	}
+func (s *roleStage) exploration(budget explore.Budget) (string, error) {
 	sel, text, err := reviewpack.WithExploration(s.pack)
 	if err != nil {
 		return "", err

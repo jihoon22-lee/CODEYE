@@ -165,8 +165,9 @@ type exploringCaller struct {
 	n        map[string]int
 }
 
-func (c *exploringCaller) Explores(role string) bool         { return opencode.ExploreRole(role) }
-func (c *exploringCaller) ExplorationBudget() explore.Budget { return explore.Budget{}.Resolved() }
+func (c *exploringCaller) Exploration(_, role string) (bool, explore.Budget) {
+	return opencode.ExploreRole(role), explore.Budget{}.Resolved()
+}
 
 func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q opencode.Request) opencode.Reply {
 	c.mu.Lock()

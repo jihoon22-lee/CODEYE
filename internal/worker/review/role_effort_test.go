@@ -7,12 +7,17 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // effortCaller answers like inner and reports per role the effort the call
 // sent, or that a set effort could not be applied.
+func (c effortCaller) Exploration(scratch, role string) (bool, explore.Budget) {
+	return c.inner.Exploration(scratch, role)
+}
+
 type effortCaller struct {
 	inner      Caller
 	effort     map[string]string

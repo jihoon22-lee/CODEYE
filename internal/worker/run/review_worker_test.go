@@ -22,6 +22,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -36,7 +37,16 @@ import (
 // observation ID beside valid evidence for the first candidate and rejects
 // the second (a fabricated ID only), the repair reply is not JSON, and the
 // retry is valid.
+// noExploration is the Exploration of a test caller whose calls never
+// explore.
+type noExploration struct{}
+
+func (noExploration) Exploration(string, string) (bool, explore.Budget) {
+	return false, explore.Budget{}
+}
+
 type roleScripted struct {
+	noExploration
 	mu      sync.Mutex
 	roles   []string
 	retry   bool

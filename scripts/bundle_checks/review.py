@@ -141,10 +141,12 @@ ROLE_LANGUAGES = ("cpp", "go", "java", "javascript", "python", "rust")
 ROLE_EXAMPLE_LANGUAGES = ("go",)
 
 
-def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES) -> tuple[dict, dict]:
+def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES, exploration=False) -> tuple[dict, dict]:
     """The review instructions: identity, files and per-role digests (sha256
     over pack.yaml and the role's selected files) for the given in-scope
-    ecosystems."""
+    ecosystems. exploration adds the direct reading instructions to every
+    role's files (reviewpack.WithExploration; only investigate and verify
+    calls explore)."""
     pack_file = ROOT / "prompts/review/pack.yaml"
     pack = yaml_file(pack_file)
     ensure(pack["id"] == "review" and pack["status"] == "default" and pack["schema_version"] == "0.2", "review pack identity")
@@ -155,7 +157,7 @@ def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES) -> tuple[dict, dict]:
     selected = [pack["languages"][eco] for eco in sorted(set(languages)) if eco in pack["languages"]]
     roles = {}
     for role, file in pack["roles"].items():
-        names = sorted({"pack.yaml", pack["core"], file, pack["domains"], *selected})
+        names = sorted({"pack.yaml", pack["core"], file, pack["domains"], *selected, *(["exploration.md"] if exploration else [])})
         digest = hashlib.sha256()
         for relative in names:
             path = within_root(pack_file.parent / relative)

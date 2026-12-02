@@ -304,8 +304,8 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		return &r
 	}
 	s.pack = sel
-	if s.explores() {
-		text, err := s.exploration()
+	if on, budget := s.explores(); on {
+		text, err := s.exploration(budget)
 		if err != nil {
 			r := result(domain.TaskFailed, "review_instructions_invalid")
 			return &r
