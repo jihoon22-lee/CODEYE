@@ -1,36 +1,38 @@
 /* One restrained visual system: tokens first, then elements, components and the report.
-   States always pair an icon and a word with their colour (docs/REPORT.md#접근성). */
+   States always pair an icon and a word with their colour (docs/REPORT.md#접근성).
+   Colours come from the shared tokens; nothing below names a colour of its own. */
 :root {
-  /* colour: text on --surface and --bg is at least 4.5:1, borders of controls at least 3:1 */
-  --bg: #f3f6f4;
-  --surface: #ffffff;
-  --surface-2: #eef3f0;
-  --border: #dbe1e7;
-  --border-strong: #75828f;
-  --text: #17222d;
-  --text-muted: #4c5967;
-  --accent: #116955;
-  --accent-hover: #0d5044;
-  --accent-soft: #dff1e9;
-  --ok: #1b6b38;
-  --ok-soft: #e3f3e8;
-  --ok-line: #9ccfae;
-  --warn: #8a4600;
-  --warn-soft: #fdf1dc;
-  --warn-line: #e5bd78;
-  --bad: #a3221e;
-  --bad-soft: #fbe6e5;
-  --bad-line: #e7a5a2;
-  --info: #21675d;
-  --info-soft: #e5eff7;
-  --info-line: #a9c7de;
-  --neutral: #44515e;
-  --neutral-soft: #edf0f3;
-  --neutral-line: #c6ced6;
-  --focus: #2b78b8;
+  /* colour: aliases of the shared tokens (internal/report/reportui/tokens.css), light and dark */
+  --bg: var(--cy-canvas);
+  --surface: var(--cy-surface);
+  --surface-2: var(--cy-sunken);
+  --border: var(--cy-line);
+  --border-strong: var(--cy-line-strong);
+  --text: var(--cy-ink);
+  --text-muted: var(--cy-ink-muted);
+  --accent: var(--cy-accent);
+  --accent-hover: var(--cy-accent-hover);
+  --accent-soft: var(--cy-accent-soft);
+  --accent-on: var(--cy-accent-on);
+  --ok: var(--cy-ok);
+  --ok-soft: var(--cy-ok-soft);
+  --ok-line: var(--cy-ok-edge);
+  --warn: var(--cy-warn);
+  --warn-soft: var(--cy-warn-soft);
+  --warn-line: var(--cy-warn-edge);
+  --bad: var(--cy-bad);
+  --bad-soft: var(--cy-bad-soft);
+  --bad-line: var(--cy-bad-edge);
+  --info: var(--cy-info);
+  --info-soft: var(--cy-info-soft);
+  --info-line: var(--cy-info-edge);
+  --neutral: var(--cy-neutral);
+  --neutral-soft: var(--cy-neutral-soft);
+  --neutral-line: var(--cy-neutral-edge);
+  --focus: var(--cy-focus);
   /* type and space */
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font: var(--cy-font);
+  --mono: var(--cy-mono);
   --fs-xs: 12.5px;
   --fs-sm: 14px;
   --fs-md: 15.5px;
@@ -46,7 +48,6 @@
   --s7: 48px;
   --radius: 10px;
   --radius-sm: 6px;
-  --shadow: 0 1px 2px rgba(16, 32, 48, .05), 0 1px 1px rgba(16, 32, 48, .03);
 
   font-family: var(--font);
   font-size: var(--fs-md);
@@ -102,7 +103,7 @@ p, li, dd { text-wrap: pretty; }
 .lead { font-size: var(--fs-lg); color: var(--text-muted); margin-top: 0; }
 .small, small { color: var(--text-muted); font-size: var(--fs-sm); }
 .notice { border: 1px solid var(--warn-line); border-left-width: 4px; padding: var(--s3) var(--s4); background: var(--warn-soft); border-radius: var(--radius-sm); max-width: none; }
-.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s5); box-shadow: var(--shadow); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s5); }
 .panel > h1:first-child, .panel > h2:first-child, .panel > h3:first-child { margin-top: 0; }
 .signin h2 { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--border); font-size: var(--fs-lg); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s5); align-items: start; }
@@ -113,7 +114,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(-
 dt { color: var(--text-muted); font-size: var(--fs-sm); }
 dd { margin: 0; overflow-wrap: anywhere; }
 code { font-family: var(--mono); font-size: .86em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
-pre { background: #16232f; color: #e8f1fa; padding: var(--s4); border-radius: var(--radius-sm); overflow-x: auto; }
+pre { background: var(--cy-code-bg); color: var(--cy-code-ink); border: 1px solid var(--border); padding: var(--s4); border-radius: var(--radius-sm); overflow-x: auto; }
 pre code { background: none; }
 a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { color: var(--accent-hover); }
@@ -161,11 +162,12 @@ button, .button-link {
 }
 button:hover:not(:disabled), .button-link:hover { background: var(--surface-2); }
 .button-link { text-decoration: none; }
-button:disabled { opacity: .55; cursor: not-allowed; }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+/* Disabled controls keep readable text (no opacity): muted ink on the sunken surface. */
+button:disabled, button.primary:disabled, button.danger:disabled { cursor: not-allowed; color: var(--text-muted); background: var(--surface-2); border-color: var(--border); }
+button.primary { background: var(--accent); color: var(--accent-on); border-color: var(--accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
-button.danger:hover:not(:disabled) { background: #861b18; }
+button.danger { background: var(--bad); color: var(--surface); border-color: var(--bad); }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 85%, var(--text)); }
 .small-button { min-height: 30px; padding: 2px 10px; font-size: var(--fs-xs); }
 button.item {
   display: flex;
@@ -205,7 +207,7 @@ form label:has(> input:not([type='checkbox']):not([type='radio'])) > input, form
 tr.missing td { color: var(--warn); }
 .file { display: block; font-weight: 600; }
 .file input { display: block; margin-top: 10px; max-width: 100%; font: inherit; }
-.file input::file-selector-button { background: var(--accent); color: white; border: 0; padding: 9px 14px; border-radius: 5px; margin-right: 12px; cursor: pointer; }
+.file input::file-selector-button { background: var(--accent); color: var(--accent-on); border: 0; padding: 9px 14px; border-radius: 5px; margin-right: 12px; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 button:focus-visible, summary:focus-visible { outline-offset: 2px; }
 
@@ -253,7 +255,7 @@ td:first-child code, td:first-child small { white-space: nowrap; }
 .table.compact td, .table.compact th { white-space: nowrap; }
 label.field { font-size: var(--fs-sm); font-weight: 600; max-width: 460px; }
 label.field input { font-weight: 400; }
-tbody tr:hover { background: #fafbfc; }
+tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); }
 
 /* --- copy button --- */
 .copy { display: inline-flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
@@ -534,8 +536,9 @@ td [role='group'] p { margin: 0 0 6px; }
   padding: var(--s3);
   overflow: auto;
   max-width: 100%;
-  color: #e6f0ec;
-  background: #152b2b;
+  color: var(--cy-code-ink);
+  background: var(--cy-code-bg);
+  border: 1px solid var(--border);
   line-height: 1.65;
   tab-size: 4;
 }
@@ -553,3 +556,12 @@ td [role='group'] p { margin: 0 0 6px; }
   .report-identity { gap: var(--s2); padding-inline: var(--s3); }
   .report-identity dd { font-size: var(--fs-xs); }
 }
+
+/* theme choice and a screen that failed to draw */
+.theme-choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
+.theme-choice legend { width: 100%; margin-bottom: var(--s2); font-size: var(--fs-md); }
+.theme-choice .small { width: 100%; margin: var(--s2) 0 0; }
+.account-theme { margin-top: var(--s4); }
+.error-state { border-left: 4px solid var(--bad-line); }
+.error-state h2 { font-size: var(--fs-lg); }
+.report-loading { color: var(--text-muted); padding: var(--s4) 0; }

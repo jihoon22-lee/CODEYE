@@ -13,6 +13,7 @@ import { ProjectsView } from './ProjectsView';
 import { createRouter, screenKey, type Route, type Router } from './router';
 import type { SessionController, SessionState } from './session';
 import { SignInForm } from './SignInForm';
+import { ThemeChoiceField } from './theme';
 import { ToolsView } from './ToolsView';
 
 type View = 'projects' | 'tools' | 'doctor' | 'account' | 'admin';
@@ -122,6 +123,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
           : !signedIn ? <ConnectionPanel session={session} controller={controller} />
           : shown === 'account' ? <>
             <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
+            {!forced && <section className="panel account-theme" aria-label={t.theme.label}><ThemeChoiceField /></section>}
             {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
           </>
           : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />

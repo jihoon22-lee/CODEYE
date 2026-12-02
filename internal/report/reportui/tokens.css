@@ -1,0 +1,58 @@
+/* CODEYE colour, type and space tokens: one set for the web app, the web report and the saved
+   HTML report (docs/REPORT.md#화면-테마와-색). Each colour is light-dark(light, dark): the used
+   colour-scheme decides. The page follows the system setting; <html data-theme="light|dark">
+   (web/public/theme.js) is the user's choice in the web app. Print is always white paper.
+   Status colours always come with a glyph and a word; their edge colours are at least 3:1
+   against the surface so the edge is a second cue, never the only one. */
+:root {
+  color-scheme: light dark;
+
+  --cy-canvas: light-dark(#f4f6f5, #181e1c);
+  --cy-surface: light-dark(#ffffff, #1f2623);
+  --cy-sunken: light-dark(#eef2f0, #29312e);
+  --cy-line: light-dark(#d5dcd9, #3a4641);
+  --cy-line-strong: light-dark(#6f7d78, #84928c);
+  --cy-ink: light-dark(#16211d, #e8eeeb);
+  --cy-ink-muted: light-dark(#4a5752, #aab7b1);
+
+  --cy-accent: light-dark(#116955, #63c3a5);
+  --cy-accent-hover: light-dark(#0c5243, #86d3ba);
+  --cy-accent-soft: light-dark(#e1f0ea, #213f36);
+  --cy-accent-on: light-dark(#ffffff, #0b1f19);
+  --cy-focus: light-dark(#2463b8, #7fb1ee);
+
+  --cy-ok: light-dark(#1d6b3a, #93cfa5);
+  --cy-ok-soft: light-dark(#e6f3ea, #22372b);
+  --cy-ok-edge: light-dark(#3f9a5e, #5a9f70);
+  --cy-warn: light-dark(#8a4a00, #e3bf86);
+  --cy-warn-soft: light-dark(#fbf0dc, #3a311f);
+  --cy-warn-edge: light-dark(#c27c12, #b38a45);
+  --cy-bad: light-dark(#a42520, #eba59f);
+  --cy-bad-soft: light-dark(#fbe8e7, #3e2826);
+  --cy-bad-edge: light-dark(#d0453f, #c56a63);
+  --cy-info: light-dark(#285f9e, #a3c2e6);
+  --cy-info-soft: light-dark(#e7eff9, #23303f);
+  --cy-info-edge: light-dark(#4f86c6, #6189b8);
+  --cy-neutral: light-dark(#4f5b66, #b4bec7);
+  --cy-neutral-soft: light-dark(#eef1f4, #2b3237);
+  --cy-neutral-edge: light-dark(#78848f, #75818b);
+
+  --cy-code-bg: light-dark(#f3f5f4, #151b19);
+  --cy-code-ink: light-dark(#1b2520, #e3ebe7);
+  --cy-code-muted: light-dark(#5f6b66, #919e98);
+  --cy-code-focus: light-dark(#dcefe6, #25423a);
+
+  --cy-font: "CODEYE Noto Sans KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --cy-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Noto Sans Mono", "Liberation Mono", monospace;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@media print {
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --cy-canvas: #ffffff;
+    --cy-sunken: #f3f5f4;
+    --cy-line: #b9c2be;
+  }
+}

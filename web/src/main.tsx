@@ -6,6 +6,8 @@ import { createApi } from './api';
 import { browserStorage, createIdempotency } from './idempotency';
 import { createRouter } from './router';
 import { createSessionController } from './session';
+import '../../internal/report/reportui/tokens.css';
+import '../../internal/report/reportui/font.css';
 import './style.css';
 
 const api = createApi();
