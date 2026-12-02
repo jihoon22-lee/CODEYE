@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -116,5 +117,29 @@ func TestExplorationRendering(t *testing.T) {
 	}
 	if strings.Contains(all, "%!") || strings.Contains(all, "explore.") {
 		t.Errorf("unrendered label or format:\n%s", all)
+	}
+}
+
+// What a model call was sent by its tools counts as sent whatever the
+// task's outcome: the explored ranges and the files a search showed lines
+// of, also of a failed or cancelled record. Without explored, as before,
+// only an accepted record's planned excerpts count.
+func TestExposureCountsEveryExploringRecord(t *testing.T) {
+	calls := []record.ToolCall{
+		{Tool: record.ToolRead, Path: "src/a.go", StartLine: 1, EndLine: 2, EvidenceID: "e1", Bytes: 10},
+		{Tool: record.ToolSearch, Query: "x", Hits: 1, HitPaths: []string{"src/b.go"}, HitLines: [][]int{{4}}, Bytes: 20},
+	}
+	for _, status := range []domain.TaskStatus{domain.TaskFailed, domain.TaskCancelled, domain.TaskTimedOut} {
+		rec := &record.Record{Stage: record.StageInvestigate, Outcome: record.OutcomeFailed,
+			Calls:    []record.Call{{Role: "investigate", RequestDigest: strings.Repeat("1", 64), Turns: 2, ToolCalls: calls, ToolDigest: record.ToolDigest(calls)}},
+			Evidence: []record.Excerpt{{ID: "e1", Path: "src/a.go", Start: 1, End: 2, Origin: record.OriginExplored}, {ID: "p1", Path: "src/c.go", Start: 1, End: 1}}}
+		states := map[string]*taskState{"review.investigate": {facts: TaskFacts{Status: string(status)}, review: true, reviewResult: &ReviewResult{Record: rec}}}
+		sent := sentPaths(states, []string{"review.investigate"}, true)
+		if !sent["src/a.go"] || !sent["src/b.go"] || sent["src/c.go"] {
+			t.Fatalf("%s: sent %v", status, sent)
+		}
+		if planned := sentPaths(states, []string{"review.investigate"}, false); len(planned) != 0 {
+			t.Fatalf("%s: planned %v", status, planned)
+		}
 	}
 }

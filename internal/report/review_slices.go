@@ -168,11 +168,25 @@ func contractCallRecord(st *taskState) bool {
 // sentPaths are the snapshot paths the model received according to the
 // accepted role records and the optional contract call record. Without
 // explored, the ranges reads served on request do not count: the ledger
-// counts the planned excerpts and the exploration its reads apart.
+// counts the planned excerpts and the exploration its reads apart. With
+// explored, what the tools sent counts from every record that holds it,
+// whatever the task's outcome (a failed record keeps its explored ranges
+// and the files its searches showed lines of).
 func sentPaths(states map[string]*taskState, keys []string, explored bool) map[string]bool {
 	out := map[string]bool{}
 	for _, k := range keys {
 		st := states[k]
+		if explored && st != nil && st.reviewResult != nil && st.reviewResult.Record != nil {
+			rec := st.reviewResult.Record
+			for _, e := range rec.Evidence {
+				if e.Origin == record.OriginExplored {
+					out[e.Path] = true
+				}
+			}
+			for _, p := range searchedPaths(rec) {
+				out[p] = true
+			}
+		}
 		if !reviewAccepted(st) && !verifyIncomplete(k, st) && !(k == record.TaskContract && contractCallRecord(st)) {
 			continue
 		}
