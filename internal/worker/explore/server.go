@@ -218,7 +218,10 @@ const (
 	readText = "Return lines start_line..end_line of one file of the review snapshot. Output: \"path: <path>\", \"evidence_id: <id>\", " +
 		"\"lines: <first>-<last> of <total>\", then each line as \"<n>| <text>\" (the number is not part of the file). " +
 		"The evidence ID covers exactly lines <first>-<last>. One read returns at most %d lines or %d bytes and also stops at the end of the file " +
-		"or of this request's byte budget, so <last> can be below end_line; the lines after it were not returned. "
+		"or of this request's byte budget, so <last> can be below end_line; the lines after it were not returned. " +
+		"A read whose start_line alone is longer than one read allows is refused with line_too_long; one whose start_line alone is longer than " +
+		"the bytes left is refused with exploration_budget_exhausted and the bytes left. Neither spends bytes, and that line will not be served " +
+		"later, but a read starting at another line may still be. "
 	searchText = "Find the lines that contain text exactly (case-sensitive substring, no patterns) in the files of the review snapshot a read can return, " +
 		"in path order. Output: for each file with matches a line \"path: <path>\", then each match as \"  line <n>: <text>\" " +
 		"(a line longer than %d bytes is shortened and ends in \"…\"). One search shows at most %d matching lines and reads at most %d files or %d MiB. " +
