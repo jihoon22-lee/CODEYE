@@ -5,6 +5,8 @@ import { ko } from './locales/ko';
 import { reportKo } from './locales/report-ko';
 import { explainReason } from './ReportParts';
 import { reasonText } from './StageView';
+import runProgress from '../../examples/run-progress.json';
+import projectActivity from '../../examples/project-activity.json';
 
 // The stored example reports and observation documents, written by real worker runs.
 const examples = import.meta.glob('../../examples/{report*,observations-*}.json', { eager: true, import: 'default' }) as Record<string, unknown>;
@@ -119,6 +121,13 @@ describe('server reason codes', () => {
     const waiting = declared('Waiting');
     expect(waiting.length).toBeGreaterThan(5);
     expect(waiting.filter(code => !Object.hasOwn(ko.runs.waitingLabels, code))).toEqual([]);
+  });
+
+  it('has words for the stage reasons in the API examples of a run and a project list row', () => {
+    const reasons = [runProgress, projectActivity].flatMap(doc => (doc as { progress?: { stages: { reasons: string[] }[] }; stages?: { reasons: string[] }[] }))
+      .flatMap(doc => (doc.progress?.stages ?? doc.stages ?? []).flatMap(s => s.reasons));
+    expect(reasons.length).toBeGreaterThan(0);
+    expect(reasons.filter(code => reasonText(code).includes(code))).toEqual([]);
   });
 
   it('reads a reason this screen does not know as an unknown reason, not as a bare code', () => {
