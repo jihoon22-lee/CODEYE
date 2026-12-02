@@ -31,9 +31,9 @@ test('real session, project registration, durable request and cancellation', asy
   await expect(page.getByText(/^실시간으로 갱신하고 있습니다/)).toBeVisible();
   // Stages come from the same server aggregation for detail and list. A queued
   // run has not started source acquisition and has no plan yet.
-  const source = page.getByRole('button', { name: '소스 사본 준비 ◷ 대기', exact: true });
+  const source = page.getByRole('button', { name: '소스 준비 ◷ 대기', exact: true });
   await expect(source).toBeVisible();
-  await expect(page.getByRole('button', { name: '분석기 실행 ○ 계획 미확정', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '정적 분석 ○ 계획 미확정', exact: true })).toBeVisible();
   await source.focus();
   await page.keyboard.press('Enter');
   await expect(source).toHaveAttribute('aria-expanded', 'true');
@@ -49,7 +49,7 @@ test('real session, project registration, durable request and cancellation', asy
   await page.getByRole('button', { name: /browser-fixture/ }).click();
   await expect(page.getByText('취소됨', { exact: true })).toBeVisible();
   // After a reload the cancelled run keeps its recorded stages: source never completed.
-  await expect(page.getByRole('button', { name: '소스 사본 준비 ■ 취소됨', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '소스 준비 ■ 취소됨', exact: true })).toBeVisible();
   // The owner manages members and reads the project's audit log from the real server.
   const tabs = page.getByRole('navigation', { name: '프로젝트 화면' });
   await tabs.getByRole('button', { name: '구성원', exact: true }).click();
@@ -69,7 +69,7 @@ test('real session, project registration, durable request and cancellation', asy
   const projectHash = /^#\/projects\/([0-9a-f-]+)\/audit$/.exec(new URL(page.url()).hash);
   expect(projectHash).not.toBeNull();
   const projectId = projectHash![1]!;
-  await tabs.getByRole('button', { name: '실행', exact: true }).click();
+  await tabs.getByRole('button', { name: '실행 기록', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/runs$`));
   const history = page.getByRole('region', { name: '실행 기록' });
   await expect(history.locator('.run-history-item')).toHaveCount(1);
@@ -91,7 +91,7 @@ test('real session, project registration, durable request and cancellation', asy
   await expect(page.getByRole('heading', { level: 1, name: 'browser-renamed', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '프로젝트 보관', exact: true }).click();
   await expect(page.getByText(/에 보관되었습니다/)).toBeVisible();
-  await tabs.getByRole('button', { name: '분석·예약', exact: true }).click();
+  await tabs.getByRole('button', { name: '분석', exact: true }).click();
   await expect(page.getByText('보관된 프로젝트는 새 분석을 시작할 수 없습니다.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: '새로 분석', exact: true })).toBeDisabled();
   await page.goto('/#/projects');

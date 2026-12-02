@@ -18,7 +18,7 @@ test.afterAll(async () => { await page?.close(); });
 
 // The project opens under the name of the folder or repository (its last path segment).
 async function analyze(target: string) {
-  await page.getByRole('button', { name: '프로젝트·분석', exact: true }).click();
+  await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트', exact: true }).click();
   await page.getByLabel('폴더 경로 또는 Git 주소', { exact: true }).fill(target);
   await page.getByRole('button', { name: '분석', exact: true }).click();
   const name = target.replace(/\/+$/, '').split('/').pop()!;
