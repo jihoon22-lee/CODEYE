@@ -146,7 +146,9 @@ type exploringCaller struct {
 	unserved bool
 	// cut ends every exploring verify call the way the platform ends a
 	// call past the budget: tool calls served, no answer.
-	cut      bool
+	cut bool
+	// hostile first sends the tool arguments no record may hold as they are.
+	hostile  bool
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
@@ -178,6 +180,11 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 	if err != nil {
 		reply.Reason = opencode.ReasonExplorationUnavailable
 		return reply
+	}
+	if c.hostile {
+		for _, a := range hostileToolArguments() {
+			callExploreTool(nil, srv, "codeye_"+a.tool, a.args)
+		}
 	}
 	read, _ := callExploreTool(nil, srv, "codeye_read_source", map[string]any{"path": "svc/b/charge.go", "start_line": 2, "end_line": 6})
 	callExploreTool(nil, srv, "codeye_read_source", map[string]any{"path": "svc/a/creds.go", "start_line": 1, "end_line": 3})
@@ -264,6 +271,56 @@ func TestExploringInvestigation(t *testing.T) {
 	// is complete.
 	if !slices.ContainsFunc(inv2.Evidence, func(e record.Excerpt) bool { return e.Origin == record.OriginExplored }) {
 		t.Fatal("failed exploring record lost its explored evidence")
+	}
+}
+
+// hostileToolArguments are tool arguments a record cannot hold as they are:
+// a search hit copied as a path, control characters, credential-like paths
+// and queries, characters JSON escapes longer, an overlong path.
+func hostileToolArguments() []struct {
+	tool string
+	args map[string]any
+} {
+	return []struct {
+		tool string
+		args map[string]any
+	}{
+		{"read_source", map[string]any{"path": "svc/b/charge.go:3", "start_line": 1, "end_line": 2}},
+		{"read_source", map[string]any{"path": "svc/b/charge\x01.go", "start_line": 1, "end_line": 2}},
+		{"read_source", map[string]any{"path": "svc/sk-abcdefghijklmnopqrstuvwxyz0123.go", "start_line": 1, "end_line": 1}},
+		{"read_source", map[string]any{"path": strings.Repeat("a/", 3000) + "x.go", "start_line": 1, "end_line": 1}},
+		{"search_source", map[string]any{"text": strings.Repeat(`"`, 150)}},
+		{"search_source", map[string]any{"text": "   "}},
+		{"search_source", map[string]any{"text": "charge", "path_prefix": "svc:b"}},
+		{"list_files", map[string]any{"path_prefix": "svc/\x02"}},
+		{"shell", map[string]any{"command": "id"}},
+	}
+}
+
+// An exploring call sent hostile arguments still leaves a record that is
+// stored and passes its checks: the refused values are not kept, their
+// lengths are.
+func TestHostileToolArgumentsKeepTheRecordValid(t *testing.T) {
+	j := exploreJob(t)
+	_, _ = runRole(t, j, vetStub{}, &exploringCaller{script: validScript(t), hostile: true}, "1.30.0")
+	inv := readRecord(t, j, record.StageInvestigate)
+	if !inv.Accepted() || slices.Contains(inv.Limitations, record.LimExplorationReduced) {
+		t.Fatalf("investigate %s %s %v", inv.Outcome, inv.FailureReason, inv.Limitations)
+	}
+	calls := inv.Calls[0].ToolCalls
+	if len(calls) != len(hostileToolArguments())+2 {
+		t.Fatalf("%d tool calls", len(calls))
+	}
+	for _, c := range calls[:len(calls)-2] {
+		if c.Refusal == "" || strings.ContainsAny(c.Path, ":\x01\x02") || strings.Contains(c.Path, "sk-") || strings.Contains(c.Query, `"`) {
+			t.Fatalf("kept %+v", c)
+		}
+	}
+	if calls[0].ArgumentBytes != len("svc/b/charge.go:3") || calls[3].ArgumentBytes != 6004 {
+		t.Fatalf("argument lengths %+v %+v", calls[0], calls[3])
+	}
+	if _, err := record.Marshal(inv, expectRecord(j, record.StageInvestigate)); err != nil {
+		t.Fatal(err)
 	}
 }
 

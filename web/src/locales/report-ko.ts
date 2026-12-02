@@ -679,6 +679,7 @@ export const reportKo = {
         secret_withheld: '비밀정보 검사로 제외된 파일', outside_scope: '실행 범위 밖', outside_change: 'pull request가 바꾸지 않은 파일',
         generated_file: '생성되거나 압축된 파일', file_too_large: '크기 한도를 넘는 파일', unreadable: '읽지 못한 파일',
         invalid_arguments: '잘못된 도구 인자', exploration_budget_exhausted: '탐색 예산 소진',
+        line_too_long: '한 번에 읽을 수 있는 길이를 넘는 줄', not_project_source: '빌드 산출물이나 설치된 의존성',
       } as Record<string, string>,
     },
     // Lead follow-ups (docs/REPORT.md#단서-후속-조사); the same words as the

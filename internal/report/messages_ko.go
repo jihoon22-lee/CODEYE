@@ -752,6 +752,8 @@ var koSectionLabels = map[string]string{
 	"explore.refusal.unreadable":                   "읽지 못한 파일",
 	"explore.refusal.invalid_arguments":            "잘못된 도구 인자",
 	"explore.refusal.exploration_budget_exhausted": "탐색 예산 소진",
+	"explore.refusal.line_too_long":                "한 번에 읽을 수 있는 길이를 넘는 줄",
+	"explore.refusal.not_project_source":           "빌드 산출물이나 설치된 의존성",
 
 	"ledger.heading":                   "모듈별 검토 장부",
 	"ledger.extended":                  "확장 코드 검토가 선택됐다. 실제 조사 범위는 호출 상한과 입력 한도에 따른다.",

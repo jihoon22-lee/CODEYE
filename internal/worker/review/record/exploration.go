@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
@@ -42,11 +43,25 @@ const (
 	ToolUnreadable    = "unreadable"
 	ToolInvalid       = "invalid_arguments"
 	ToolBudget        = "exploration_budget_exhausted"
+	// ToolLineTooLong: the first line asked for is longer than one read
+	// serves; the budget is not spent.
+	ToolLineTooLong = "line_too_long"
+	// ToolNotProjectSource: a file below a build-output or installed
+	// dependency directory (build, dist, target, coverage, htmlcov,
+	// site-packages, venv, __pycache__, node_modules), which is not the
+	// project's source.
+	ToolNotProjectSource = "not_project_source"
 )
 
 // ToolRefusals lists every refusal code.
 var ToolRefusals = []string{ToolNotInSnapshot, ToolExcluded, ToolSymlink, ToolWithheld, ToolOutsideScope, ToolOutsideChange,
-	ToolGenerated, ToolTooLarge, ToolUnreadable, ToolInvalid, ToolBudget}
+	ToolGenerated, ToolTooLarge, ToolUnreadable, ToolInvalid, ToolBudget, ToolLineTooLong, ToolNotProjectSource}
+
+// LimExplorationReduced marks a record whose tool calls could not be
+// stored whole: the calls that fail the record's checks were left out and
+// the digest is of the calls kept; every served range is still in the
+// evidence.
+const LimExplorationReduced = "exploration_record_reduced"
 
 // Bounds of the exploration records. MaxToolCalls bounds the tool calls of
 // one model call (the budget, its grace and calls past it until the call
@@ -56,7 +71,41 @@ const (
 	MaxSearchHits       = 40
 	MaxToolQuery        = 200
 	MaxExploredEvidence = RoleMaxCalls * MaxToolCalls
+	// MaxCallExplorationBytes bounds the JSON a model call's exploration
+	// adds to its record: its tool calls and the excerpts its reads served.
+	// The tool server stops serving before a call would pass it, so the
+	// exploration of a record (RoleMaxCalls calls) stays within 240 KiB of
+	// MaxBytes.
+	MaxCallExplorationBytes = 80 << 10
+	// MaxArgumentBytes bounds the recorded length of a refused argument.
+	MaxArgumentBytes = 1 << 20
 )
+
+// RecordablePath reports a path a tool call record may name: a snapshot
+// evidence path that does not look like a credential. The tool server
+// stores no other path.
+func RecordablePath(p string) bool {
+	return domain.ValidateEvidencePath(p) == nil && !Sensitive([]byte(p))
+}
+
+// RecordableQuery reports a search text a tool call record may hold.
+func RecordableQuery(q string) bool {
+	return SafeText(q) && JSONLen(q) <= MaxToolQuery+2 && !strings.ContainsAny(q, "\x00\r\n")
+}
+
+// CheckToolCalls validates the tool calls of one model call against the
+// excerpts its reads served (by ID), as a record's validation does.
+func CheckToolCalls(calls []ToolCall, served map[string]Excerpt) error {
+	if len(calls) > MaxToolCalls {
+		return invalid("exploration of a call")
+	}
+	for _, t := range calls {
+		if err := checkToolCall(t, served); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // ToolCall is one tool call of an exploring model call: the tool, its path
 // (a read's file, a search's or listing's path prefix), a read's served
@@ -72,12 +121,22 @@ type ToolCall struct {
 	EvidenceID string   `json:"evidence_id,omitempty"`
 	Hits       int      `json:"hits,omitempty"`
 	HitPaths   []string `json:"hit_paths,omitempty"`
-	Refusal    string   `json:"refusal,omitempty"`
-	Bytes      int      `json:"bytes"`
+	// HitLines are the line numbers of the matching lines a search showed,
+	// per HitPaths entry, ascending.
+	HitLines [][]int `json:"hit_lines,omitempty"`
+	Refusal  string  `json:"refusal,omitempty"`
+	Bytes    int     `json:"bytes"`
 	// Truncated: the call served less than it asked for (a read's range,
 	// a search's matches or the listing) because of a cap or the remaining
 	// byte budget.
 	Truncated bool `json:"truncated,omitempty"`
+	// ScanLimited: a search stopped at its scan bound before every file
+	// under its prefix was searched.
+	ScanLimited bool `json:"scan_limited,omitempty"`
+	// ArgumentBytes is the length of a refused argument the record cannot
+	// hold (a path or search text that is no evidence path, looks like a
+	// credential or is too long); the value itself is not stored.
+	ArgumentBytes int `json:"argument_bytes,omitempty"`
 }
 
 // Served reports a tool call that sent source lines (a read's range or a
@@ -135,28 +194,48 @@ func checkExploration(r Record, catalog map[string]Excerpt) error {
 }
 
 func checkToolCall(t ToolCall, catalog map[string]Excerpt) error {
-	path := func(p string) bool {
-		return p == "" || (domain.ValidateEvidencePath(p) == nil && !Sensitive([]byte(p)))
-	}
+	path := func(p string) bool { return p == "" || RecordablePath(p) }
 	bad := func() error { return invalid("tool call") }
 	switch {
 	case t.Tool != ToolRead && t.Tool != ToolSearch && t.Tool != ToolList && t.Tool != ToolUnknown:
 		return bad()
-	case t.Refusal != "" && (!slices.Contains(ToolRefusals, t.Refusal) || t.Bytes != 0 || t.EvidenceID != "" || t.Hits != 0 || t.HitPaths != nil || t.Truncated):
+	case t.Refusal != "" && (!slices.Contains(ToolRefusals, t.Refusal) || t.Bytes != 0 || t.EvidenceID != "" || t.Hits != 0 || t.HitPaths != nil ||
+		t.HitLines != nil || t.Truncated || t.ScanLimited):
+		return bad()
+	case t.ArgumentBytes < 0 || t.ArgumentBytes > MaxArgumentBytes || (t.ArgumentBytes > 0 && t.Refusal == ""):
 		return bad()
 	case !path(t.Path) || t.Bytes < 0 || t.StartLine < 0 || t.EndLine < 0 || t.Hits < 0 || t.Hits > MaxSearchHits || len(t.HitPaths) > t.Hits:
 		return bad()
-	case t.Query != "" && (t.Tool != ToolSearch || JSONLen(t.Query) > MaxToolQuery+2 || !SafeText(t.Query) || Sensitive([]byte(t.Query))):
+	case t.Query != "" && (t.Tool != ToolSearch || !RecordableQuery(t.Query)):
 		return bad()
 	case t.Tool == ToolUnknown && (t.Refusal == "" || t.Path != ""):
 		return bad()
 	case t.Tool != ToolRead && (t.EvidenceID != "" || t.StartLine != 0 || t.EndLine != 0):
 		return bad()
-	case t.Tool != ToolSearch && (t.Hits != 0 || t.HitPaths != nil):
+	case t.Tool != ToolSearch && (t.Hits != 0 || t.HitPaths != nil || t.HitLines != nil || t.ScanLimited):
+		return bad()
+	case t.HitLines != nil && len(t.HitLines) != len(t.HitPaths):
 		return bad()
 	}
 	for i, p := range t.HitPaths {
 		if p == "" || !path(p) || (i > 0 && t.HitPaths[i-1] >= p) {
+			return bad()
+		}
+	}
+	if t.HitLines != nil {
+		n := 0
+		for _, lines := range t.HitLines {
+			if len(lines) == 0 {
+				return bad()
+			}
+			for i, l := range lines {
+				if l < 1 || (i > 0 && lines[i-1] >= l) {
+					return bad()
+				}
+			}
+			n += len(lines)
+		}
+		if n != t.Hits {
 			return bad()
 		}
 	}

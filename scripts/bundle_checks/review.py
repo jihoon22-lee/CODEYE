@@ -1097,6 +1097,17 @@ def check_explore_example(validators: dict) -> int:
     bad("a refused call that served bytes", lambda d: d["calls"][call]["tool_calls"][refused].update(bytes=10))
     bad("an unknown refusal", lambda d: d["calls"][call]["tool_calls"][refused].update(refusal="not_allowed"))
     bad("tool calls without turns", lambda d: d["calls"][call].pop("turns"))
+
+    def field(name: str, i: int, **values) -> None:
+        # The digest is recomputed so only the schema can reject the call.
+        def edit(d: dict) -> None:
+            d["calls"][call]["tool_calls"][i].update(values)
+            d["calls"][call]["tool_calls_sha256"] = tool_digest(d["calls"][call]["tool_calls"])
+        bad(name, edit)
+
+    field("an argument length on a served call", read, argument_bytes=12)
+    field("hit lines on a read", read, hit_lines=[[3]])
+    field("a scan bound on a refused call", refused, scan_limited=True)
     bad("exploration on the documents stage", lambda d: d.update(stage="documents"))
     return negatives
 

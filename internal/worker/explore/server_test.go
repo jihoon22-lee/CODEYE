@@ -136,7 +136,8 @@ func TestReadSearchAndListThroughTheGates(t *testing.T) {
 		t.Fatalf("missing: %q", text)
 	}
 	text, _ = callTool(t, s, "codeye_search_source", map[string]any{"text": "Needle", "path_prefix": "app"})
-	if strings.Contains(text, "secret/") || !strings.HasPrefix(text, "app/a.go:2: func Needle() {}\n") || strings.Count(text, "\n") != 40 {
+	if strings.Contains(text, "secret/") || !strings.HasPrefix(text, "path: app/a.go\n  line 2: func Needle() {}\npath: app/b.go\n  line 1: line 1 Needle\n") ||
+		strings.Count(text, "\n  line ") != 40 || strings.Count(text, "\npath: ") != 1 {
 		t.Fatalf("search: %q", text[:min(len(text), 300)])
 	}
 	text, _ = callTool(t, s, "codeye_search_source", map[string]any{"text": "withheld"})
@@ -155,7 +156,7 @@ func TestReadSearchAndListThroughTheGates(t *testing.T) {
 	}
 	log := s.Close()
 	if len(log.Calls) != 12 || log.Calls[0].EvidenceID != "ev_app_b.go_10_59" || log.Calls[0].Bytes == 0 || log.Calls[1].Refusal != RefuseWithheld ||
-		log.Calls[1].Bytes != 0 || log.Calls[7].Hits != 40 || len(log.Calls[7].HitPaths) != 2 || log.Calls[9].Query != "" || log.Calls[11].Tool != "unknown" {
+		log.Calls[1].Bytes != 0 || log.Calls[7].Hits != 40 || len(log.Calls[7].HitPaths) != 2 || len(log.Calls[7].HitLines[0]) != 1 || log.Calls[7].HitLines[1][38] != 39 || log.Calls[9].Query != "" || log.Calls[11].Tool != "unknown" {
 		t.Fatalf("calls %+v", log.Calls)
 	}
 	if log.Served[0] != (Served{Path: "app/b.go", Start: 10, End: 59, EvidenceID: "ev_app_b.go_10_59"}) || len(log.Served) != 1 {

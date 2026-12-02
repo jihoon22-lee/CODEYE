@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
@@ -38,6 +39,7 @@ type Server struct {
 	used     int // bytes served
 	counted  int // tool calls served or refused within the budget
 	over     int // tool calls after the budget message
+	stored   int // JSON bytes the log adds to the call's record
 	closed   bool
 	closeLog Log
 }
@@ -228,8 +230,9 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 	}
 	refuse := func(c Call, code string) toolResult {
-		c.Refusal, c.Bytes, c.EvidenceID, c.Hits, c.HitPaths, c.Truncated = code, 0, "", 0, nil, false
+		c.Refusal, c.Bytes, c.EvidenceID, c.Hits, c.HitPaths, c.HitLines, c.Truncated, c.ScanLimited = code, 0, "", 0, nil, nil, false, false
 		s.log.Calls = append(s.log.Calls, c)
+		s.stored += entryBytes(c)
 		if code == RefuseBudget {
 			return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 		}
@@ -242,7 +245,11 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	default:
 		c.Tool = record.ToolUnknown
 	}
-	if s.counted >= s.budget.ToolCalls || s.used >= s.budget.Bytes {
+	// The record's room is part of the budget: a call is served only while
+	// the largest entry a read or a search's start can add still fits, so
+	// the exploration of one call stays within
+	// record.MaxCallExplorationBytes (recordRoom).
+	if s.counted >= s.budget.ToolCalls || s.used >= s.budget.Bytes || s.recordRoom() < maxEntryBytes {
 		s.log.Exhausted = true
 		s.over++
 		if s.over > s.budget.Grace {
@@ -276,7 +283,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	case ToolRead:
 		text, code, err = s.read(&c, args.Path, args.Start, args.End, remain)
 	case ToolSearch:
-		text, code, err = s.search(&c, args.Text, args.PathPrefix, remain)
+		text, code, err = s.search(&c, args.Text, args.PathPrefix, remain, s.recordRoom())
 	case ToolList:
 		text, code = s.list(&c, args.PathPrefix, remain)
 	}
@@ -293,28 +300,64 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	}
 	s.used += c.Bytes
 	s.log.Calls = append(s.log.Calls, c)
+	s.stored += entryBytes(c)
 	if c.Tool == ToolRead {
 		s.log.Served = append(s.log.Served, Served{Path: c.Path, Start: c.StartLine, End: c.EndLine, EvidenceID: c.EvidenceID})
+		s.stored += excerptBytes(c.Path, c.EvidenceID, c.StartLine, c.EndLine)
 	}
 	return toolResult{Content: []textContent{{"text", text}}}
 }
 
-// safePath reports a relative slash path a record may name.
-func safePath(p string) bool {
-	if p == "" || len(p) > 1024 || strings.HasPrefix(p, "/") || !utf8.ValidString(p) || strings.ContainsAny(p, "\\\x00\r\n\t") {
-		return false
+// Record room. Every entry the log keeps is counted at its JSON size; a
+// read's entry also stands for the explored excerpt it adds to the record.
+// maxEntryBytes bounds what one call adds before its own checks: a read
+// (two paths of at most 4,096 bytes, its excerpt) or a search's query and
+// prefix; a search's hits are added only while they fit (search).
+// reserveBytes keeps room for the refusals that may follow the budget
+// message (the grace and the call that ends the model call).
+const (
+	maxPathBytes  = 4096
+	maxEntryBytes = 3*maxPathBytes + 1024
+	reserveBytes  = (MaxGrace + 2) * 160
+)
+
+// recordRoom is the record bytes this call may still add.
+func (s *Server) recordRoom() int { return record.MaxCallExplorationBytes - reserveBytes - s.stored }
+
+// entryBytes is a call's JSON size in the record, with its separator.
+func entryBytes(c Call) int {
+	b, _ := json.Marshal(c)
+	return len(b) + 1
+}
+
+// excerptBytes is the JSON size of the explored excerpt a read adds.
+func excerptBytes(path, id string, start, end int) int {
+	b, _ := json.Marshal(record.Excerpt{ID: id, Path: path, SHA256: strings.Repeat("0", 64), Start: start, End: end, Kind: "document", Origin: record.OriginExplored})
+	return len(b) + 1
+}
+
+// argument is the record of a path or prefix argument: "" and the
+// refusal code when the record cannot hold it (the call keeps its length
+// instead, record.ToolCall.ArgumentBytes). A path that looks like a
+// credential is refused as withheld, any other unrecordable path as an
+// invalid argument.
+func argument(c *Call, p string) (string, string) {
+	switch {
+	case record.RecordablePath(p):
+		return p, ""
+	case domain.ValidateEvidencePath(p) == nil:
+		c.ArgumentBytes = min(len(p), record.MaxArgumentBytes)
+		return "", RefuseWithheld
+	default:
+		c.ArgumentBytes = min(len(p), record.MaxArgumentBytes)
+		return "", RefuseInvalid
 	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *Server) read(c *Call, path string, start, end, remain int) (string, string, error) {
-	if !safePath(path) {
-		return "", RefuseInvalid, nil
+	path, code := argument(c, path)
+	if code != "" {
+		return "", code, nil
 	}
 	c.Path = path
 	if start < 1 || end < start {
@@ -353,14 +396,21 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 	return fmt.Sprintf("path: %s\nevidence_id: %s\nlines: %d-%d of %d\n%s", path, id, start, last, len(lines), body.String()), "", nil
 }
 
-func (s *Server) search(c *Call, query, prefix string, remain int) (string, string, error) {
-	if query == "" || len(query) > maxQueryBytes || !utf8.ValidString(query) || strings.ContainsAny(query, "\x00\r\n") || sensitiveQuery(query) {
+func (s *Server) search(c *Call, query, prefix string, remain, room int) (string, string, error) {
+	if !record.RecordableQuery(query) {
+		c.ArgumentBytes = min(len(query), record.MaxArgumentBytes)
 		return "", RefuseInvalid, nil
 	}
-	if prefix != "" && !safePath(strings.TrimSuffix(prefix, "/")) {
-		return "", RefuseInvalid, nil
+	if prefix = strings.TrimSuffix(prefix, "/"); prefix != "" {
+		var code string
+		if prefix, code = argument(c, prefix); code != "" {
+			return "", code, nil
+		}
 	}
-	c.Query, c.Path = query, strings.TrimSuffix(prefix, "/")
+	c.Query, c.Path = query, prefix
+	// room is what the record may still take: the entry so far, then each
+	// file's path and line numbers as the hits are added.
+	room -= entryBytes(*c) + 64
 	var out strings.Builder
 	used := 0
 	for _, f := range s.files0() {
@@ -376,26 +426,38 @@ func (s *Server) search(c *Call, query, prefix string, remain int) (string, stri
 		if code != "" {
 			continue
 		}
-		hit := false
+		var hits []int
+		var shown strings.Builder
 		for i, line := range lines {
 			if !strings.Contains(line, query) {
 				continue
 			}
-			shown := cut(line, maxHitBytes)
-			cost := len(shown) + 1
-			if c.Hits == maxSearchHits || used+cost > remain {
+			text := cut(line, maxHitBytes)
+			// A file's first hit also records its path; every hit its number.
+			cost, stored := len(text)+16, 12
+			if len(hits) == 0 {
+				cost += len(f.Path) + 7
+				stored += len(f.Path) + 8
+			}
+			if c.Hits == maxSearchHits || used+cost > remain || stored > room {
 				c.Truncated = true
 				break
 			}
-			fmt.Fprintf(&out, "%s:%d: %s\n", f.Path, i+1, shown)
+			if len(hits) == 0 {
+				fmt.Fprintf(&shown, "path: %s\n", f.Path)
+			}
+			fmt.Fprintf(&shown, "  line %d: %s\n", i+1, text)
 			used += cost
+			room -= stored
 			c.Hits++
-			hit = true
+			hits = append(hits, i+1)
 		}
-		if hit {
+		if len(hits) > 0 {
+			out.WriteString(shown.String())
 			c.HitPaths = append(c.HitPaths, f.Path)
+			c.HitLines = append(c.HitLines, hits)
 		}
-		if c.Hits == maxSearchHits {
+		if c.Truncated {
 			break
 		}
 	}
@@ -407,10 +469,13 @@ func (s *Server) search(c *Call, query, prefix string, remain int) (string, stri
 }
 
 func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
-	if prefix != "" && !safePath(strings.TrimSuffix(prefix, "/")) {
-		return "", RefuseInvalid
+	if prefix = strings.TrimSuffix(prefix, "/"); prefix != "" {
+		var code string
+		if prefix, code = argument(c, prefix); code != "" {
+			return "", code
+		}
 	}
-	c.Path = strings.TrimSuffix(prefix, "/")
+	c.Path = prefix
 	var out strings.Builder
 	n := 0
 	for _, f := range s.files0() {
@@ -438,10 +503,6 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 func (s *Server) files0() []File { return s.src.Files() }
 
 const listCut = "(list cut: narrow it with path_prefix)\n"
-
-// sensitiveQuery: a query that looks like a credential is neither run nor
-// recorded.
-func sensitiveQuery(q string) bool { return record.Sensitive([]byte(q)) }
 
 func under(p, prefix string) bool {
 	return prefix == "" || p == prefix || strings.HasPrefix(p, prefix+"/")
