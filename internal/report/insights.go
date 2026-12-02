@@ -208,6 +208,7 @@ const MaxReportedStrengths = 12
 
 func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourceexcerpt.Excerpt, legacy bool) {
 	budget := 256 << 10
+	overBudget := false
 	get := func(path, sha string, start, end int, model, document bool) *sourceexcerpt.Excerpt {
 		key := sourceexcerpt.Key{Path: path, SHA256: sha, Line: start}
 		choice := preferredExcerpt(snippets[key], start, end, model, legacy)
@@ -224,6 +225,7 @@ func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourc
 		}
 		cost := record.JSONLen(choice.Text)
 		if cost > budget {
+			overBudget = true
 			return nil
 		}
 		budget -= cost
@@ -235,15 +237,46 @@ func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourc
 			withheld[*d.Path] = true
 		}
 	}
-	for i := range r.Findings {
+	// The model findings take the excerpt budget first: their evidence is the
+	// only place a reader sees the code a verdict rests on.
+	order := make([]int, 0, len(r.Findings))
+	for _, model := range []bool{true, false} {
+		for i := range r.Findings {
+			if usesModelExcerpts(r, r.Findings[i].ID) == model {
+				order = append(order, i)
+			}
+		}
+	}
+	missing := false
+	for _, i := range order {
 		f := &r.Findings[i]
 		model := usesModelExcerpts(r, f.ID)
 		for j := range f.Evidence {
 			e := &f.Evidence[j]
-			if e.Location != nil && !withheld[e.Location.Path] {
+			if e.Location == nil {
+				continue
+			}
+			overBudget = false
+			if !withheld[e.Location.Path] {
 				e.Excerpt = get(e.Location.Path, e.BlobSHA256, e.Location.StartLine, e.Location.EndLine, model, e.Kind == "document")
 			}
+			if e.Excerpt != nil || (e.Kind != "code" && e.Kind != "document") {
+				continue
+			}
+			switch {
+			case withheld[e.Location.Path]:
+				e.ExcerptOmitted = ReasonExcerptSecretWithheld
+			case overBudget:
+				e.ExcerptOmitted = ReasonExcerptReportBudget
+			default:
+				e.ExcerptOmitted = ReasonExcerptNotStored
+			}
+			missing = missing || model
 		}
+	}
+	if missing {
+		r.Limitations = append(r.Limitations, LimReviewExcerptsMissing)
+		slices.Sort(r.Limitations)
 	}
 	for _, ev := range [][]SectionEvidence{r.Documents.Evidence, r.Environment.Evidence, r.CodeReview.Evidence} {
 		for i := range ev {

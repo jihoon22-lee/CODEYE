@@ -270,12 +270,19 @@ func ValidateReport(r Report) error {
 		}
 	}
 	findings := map[string]bool{}
+	excerptsMissing := false
 	for _, f := range r.Findings {
 		if err := validateFinding(f, r.Inputs.SnapshotID, obs, arts); err != nil {
 			return err
 		}
 		model := usesModelExcerpts(&r, f.ID)
 		for _, e := range f.Evidence {
+			if err := validateExcerptOmitted(r, e); err != nil {
+				return err
+			}
+			if e.ExcerptOmitted != "" && model {
+				excerptsMissing = true
+			}
 			if e.Excerpt == nil {
 				continue
 			}
@@ -300,6 +307,9 @@ func ValidateReport(r Report) error {
 		}
 		findings[f.ID] = true
 	}
+	if excerptsMissing && !slices.Contains(r.Limitations, LimReviewExcerptsMissing) {
+		return invalidf("a model finding without cited text needs the limitation %s", LimReviewExcerptsMissing)
+	}
 	for _, p := range r.Summary.Priorities {
 		if !findings[p] {
 			return invalidf("unknown priority")
@@ -318,6 +328,26 @@ func ValidateReport(r Report) error {
 		}
 	}
 	return validateSections(r)
+}
+
+// validateExcerptOmitted checks the reason a finding evidence states for a
+// missing excerpt. From builder ExcerptOmittedSince a report with code
+// states it for every located code or document evidence without an excerpt,
+// so a reader never meets a citation that silently shows nothing. An
+// evidence with an excerpt and a code-free export state none.
+func validateExcerptOmitted(r Report, e Evidence) error {
+	missing := r.Export.IncludeCode && e.Location != nil && (e.Kind == "code" || e.Kind == "document") && e.Excerpt == nil
+	switch {
+	case e.ExcerptOmitted == "" && missing && builderAtLeast(r.Builder.Version, ExcerptOmittedSince):
+		return invalidf("evidence %s has neither an excerpt nor the reason it is missing", e.ID)
+	case e.ExcerptOmitted == "":
+		return nil
+	case !missing:
+		return invalidf("evidence %s states a reason for an excerpt it does not miss", e.ID)
+	case e.ExcerptOmitted != ReasonExcerptNotStored && e.ExcerptOmitted != ReasonExcerptSecretWithheld && e.ExcerptOmitted != ReasonExcerptReportBudget:
+		return invalidf("evidence %s has an unknown excerpt reason", e.ID)
+	}
+	return nil
 }
 
 func validateFinding(f Finding, snapshot string, obs, arts map[string]bool) error {
@@ -595,7 +625,7 @@ func Project(r Report, includeCode bool) Report {
 		g.Evidence = make([]Evidence, len(f.Evidence))
 		for j, e := range f.Evidence {
 			e.Description = safeText(e.Description)
-			e.Excerpt = nil
+			e.Excerpt, e.ExcerptOmitted = nil, ""
 			if e.Location != nil {
 				l := *e.Location
 				l.Symbol = ""

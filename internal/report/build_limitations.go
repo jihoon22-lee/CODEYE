@@ -36,6 +36,10 @@ const (
 	NoteToolZeroIsNotClean      = "tool_reported_zero_is_not_clean"
 )
 
+// LimReviewExcerptsMissing: a model finding cites code or document lines the
+// report holds no text for (Evidence.ExcerptOmitted says why).
+const LimReviewExcerptsMissing = "review_evidence_excerpt_missing"
+
 type stringSet struct {
 	m map[string]bool
 }

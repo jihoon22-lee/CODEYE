@@ -385,7 +385,7 @@ func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
 		if e.Kind != "code" || e.Location == nil || slices.Contains(f.CounterevidenceIDs, e.ID) {
 			continue
 		}
-		c.Source = v.citeEvidence(e.Kind, e.Location.Path, e.Location.StartLine, e.Location.EndLine, e.Excerpt)
+		c.Source = v.citeFindingEvidence(e)
 		if v.R.Export.IncludeCode {
 			c.Preview = c.Source.previewFor(f.Title)
 		}

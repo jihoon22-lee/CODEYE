@@ -71,9 +71,11 @@
         "task_execution_id": {"type": "string", "minLength": 1},
         "exit_status": {"enum": ["succeeded", "failed", "timed_out", "cancelled"]},
         "excerpt": {"anyOf": [{"$ref": "#/$defs/sourceExcerpt"}, {"$ref": "#/$defs/documentSourceExcerpt"}]},
-        "json_pointer": {"type": "string"}
+        "json_pointer": {"type": "string"},
+        "excerpt_omitted": {"enum": ["excerpt_not_stored", "excerpt_secret_withheld", "excerpt_report_budget"], "description": "생성기 28부터 코드 포함 보고서에서 위치가 있는 code·document 근거에 발췌가 없을 때 그 이유. 발췌가 있거나 코드 미포함 내보내기이면 없다."}
       },
       "allOf": [
+        {"if": {"required": ["excerpt_omitted"]}, "then": {"required": ["location"], "not": {"required": ["excerpt"]}, "properties": {"kind": {"enum": ["code", "document"]}}}},
         {"if": {"properties": {"kind": {"enum": ["code", "document"]}}, "required": ["kind"]}, "then": {"required": ["location", "blob_sha256"]}},
         {"if": {"properties": {"kind": {"const": "code"}}}, "then": {"properties": {"excerpt": {"$ref": "#/$defs/sourceExcerpt"}}}},
         {"if": {"properties": {"kind": {"enum": ["tool", "execution"]}}, "required": ["kind"]}, "then": {"required": ["artifact_id", "task_execution_id"], "not": {"required": ["excerpt"]}}},

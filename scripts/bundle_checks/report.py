@@ -336,7 +336,49 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
                 ensure(digest == item["blob_sha256"], "Evidence hash mismatch: " + str(path))
                 check_excerpt(item, path, item["location"], include_code, finding["id"] in model_findings,
                               int(report.get("builder", {}).get("version", "0")) >= 18)
+            check_excerpt_omitted(item, include_code, int(report.get("builder", {}).get("version", "0")))
+            if item.get("excerpt_omitted") and finding["id"] in model_findings:
+                ensure("review_evidence_excerpt_missing" in report["limitations"],
+                       "Model finding without cited text lacks review_evidence_excerpt_missing")
     check_sections(report, source_root)
+
+
+EXCERPT_OMITTED = {"excerpt_not_stored", "excerpt_secret_withheld", "excerpt_report_budget"}
+
+
+def check_excerpt_omitted_contracts(validators: dict, base: dict) -> int:
+    """The schema half of excerpt_omitted: a known reason, only beside a missing excerpt of a located code or
+    document evidence. Returns the number of negative cases."""
+    check_report_schema = validators["report.schema.json"].validate
+    report = copy.deepcopy(base)
+    finding = next(f for f in report["findings"] if any(e.get("excerpt_omitted") for e in f["evidence"]))
+    row = next(e for e in finding["evidence"] if e.get("excerpt_omitted"))
+    check_report_schema(report)
+    row["excerpt_omitted"] = "lost"
+    expect_invalid("unknown excerpt_omitted reason", check_report_schema, report)
+    row["excerpt_omitted"] = "excerpt_not_stored"
+    row["excerpt"] = {"start_line": row["location"]["start_line"], "end_line": row["location"]["start_line"], "text": "x"}
+    expect_invalid("excerpt_omitted beside an excerpt", check_report_schema, report)
+    del row["excerpt"]
+    stored = row.pop("location")
+    expect_invalid("excerpt_omitted without a location", check_report_schema, report)
+    row["location"] = stored
+    del row["excerpt_omitted"]
+    expect_invalid("builder 28 cited range without text or reason",
+                   lambda r: check_excerpt_omitted(row, r["export"]["include_code"], int(r["builder"]["version"])), report)
+    return 4
+
+
+def check_excerpt_omitted(evidence: dict, include_code: bool | None, builder: int) -> None:
+    """Builder 28 states why a located code or document evidence of a report with code has no excerpt
+    (docs/REPORT.md#근거-발췌와-문서-대조); nothing else carries a reason."""
+    missing = (include_code is True and evidence.get("location") is not None
+               and evidence["kind"] in ("code", "document") and evidence.get("excerpt") is None)
+    reason = evidence.get("excerpt_omitted")
+    if reason is None:
+        ensure(not (missing and builder >= 28), "Cited range without text states no reason: " + evidence["id"])
+        return
+    ensure(missing and reason in EXCERPT_OMITTED, "Invalid excerpt_omitted: " + evidence["id"])
 
 
 def check_held_back_summary_contract() -> int:

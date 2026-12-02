@@ -13,6 +13,9 @@ scripts/test_postgres.py --instance 가 임시 PostgreSQL 안에서 실행한다
 2. 서비스 설정 경로: 서비스가 에이전트를 띄우는 대로 `--model-instance-config` 하나만 주고, 설정 파일의
    `agent.model`이 relay·`explore: true`·`roles.verify.explore: false`를 정한다(워커가 시도마다 읽음).
    1과 같은 확인에 더해 검증 요청이 있고 모두 도구를 선언하지 않으며, 보고서의 직접 읽기 역할은 조사뿐이다.
+   1과 2에서 가짜 upstream은 조사의 첫 후보가 읽기로 받은 줄을 인용하게 한다. 그 인용을 근거로 가진 AI 검토
+   발견은 보고서 JSON(`include_code=true`)에 원문 발췌가 있고, 코드 포함 Markdown(`detail=full`)에 그 원문이
+   보인다. AI 검토 발견의 어떤 code·document 근거도 원문 없이 남지 않는다(`excerpt_omitted` 없음, TC-455).
 3. 1에서 `--model-explore`만 뺀다. 어떤 요청도 도구를 선언하지 않고, 장부의 모든 회차가 첫 회차이며,
    보고서에 `exploration`이 없다.
 
@@ -23,6 +26,7 @@ scripts/test_postgres.py --instance 가 임시 PostgreSQL 안에서 실행한다
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -92,9 +96,31 @@ def _dumped(dump):
     return out
 
 
+# The text of a codeye_read_source result (internal/worker/explore/server.go).
+SERVED_READ = re.compile(r"path: (\S+)\nevidence_id: (ev_[0-9a-f]{24})\nlines: (\d+)-(\d+)")
+
+
+def _served_reads(dump):
+    """(path, first line) of every read the platform served, from the tool results the dumped requests carry."""
+    found = set()
+
+    def walk(v):
+        if isinstance(v, str):
+            found.update((m.group(1), int(m.group(3))) for m in SERVED_READ.finditer(v))
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    for path in sorted(Path(dump).glob("*.json")):
+        walk(json.loads(path.read_bytes()))
+    return found
+
+
 def _markdown(cluster, run_id):
     from urllib.request import Request
-    req = Request(f"{cluster.origin}/api/v1/runs/{run_id}/report?format=markdown", method="GET")
+    req = Request(f"{cluster.origin}/api/v1/runs/{run_id}/report?format=markdown&include_code=true&detail=full", method="GET")
     with cluster.api.client.open(req, timeout=10) as response:
         return response.read().decode()
 
@@ -159,7 +185,7 @@ def _analyse(base, binary, env, source, opencode, go, mode, plan="explore"):
             if time.monotonic() > deadline:
                 raise RuntimeError("relay 예약이 정산되지 않았습니다")
             time.sleep(0.2)
-        return report, markdown, _dumped(dump), records
+        return report, markdown, _dumped(dump), records, _served_reads(dump)
     finally:
         for p in reversed(procs):
             p.terminate()
@@ -174,7 +200,30 @@ def _reserves(ledger, role=None):
     return [r for r in ledger if r.get("type") == "reserve" and (role is None or r.get("role_hint") == role)]
 
 
-def _explored(report, markdown, dumped, ledger, label):
+def _served_citation_shown(report, markdown, served, label):
+    """A model finding that cites lines a read served shows their text in the JSON and the Markdown, and
+    no cited range of a model finding is left without text; returns the number of such citations."""
+    assert served, f"{label}: 가짜 upstream 요청에 제공된 읽기 결과가 없음"
+    review = [f for f in report["findings"] if f["id"].startswith("review_")]
+    assert review, f"{label}: AI 검토 발견이 없음"
+    shown = 0
+    for f in review:
+        for e in f["evidence"]:
+            loc = e.get("location") or {}
+            if e.get("kind") not in ("code", "document") or not loc:
+                continue
+            text = (e.get("excerpt") or {}).get("text")
+            assert text and "excerpt_omitted" not in e, f"{label}: {f['id']}의 인용 {loc.get('path')}:{loc.get('start_line')}에 원문이 없음 ({e.get('excerpt_omitted')})"
+            if (loc["path"], loc["start_line"]) in served:
+                first = next(line for line in text.splitlines() if line.strip())
+                assert first in markdown, f"{label}: 읽기로 받은 인용의 원문이 Markdown에 없음 ({loc['path']})"
+                shown += 1
+    assert shown, f"{label}: 읽기로 받은 줄을 인용한 AI 검토 발견이 없음 {sorted(served)}"
+    assert "review_evidence_excerpt_missing" not in report["limitations"], f"{label}: 원문 없는 인용 한계가 남음"
+    return shown
+
+
+def _explored(report, markdown, dumped, ledger, served, label):
     """The checks of a run with direct reading on; returns (tool requests, tool turns, report counts)."""
     offered = [names for names in dumped if names]
     assert offered and all(names <= PLATFORM_TOOLS for names in offered), f"{label}: 도구를 선언한 요청 없음 또는 플랫폼 밖 도구 {dumped}"
@@ -189,6 +238,7 @@ def _explored(report, markdown, dumped, ledger, label):
     assert counts.get("reads_requested", 0) > 0 and counts.get("reads_served", 0) > 0, f"{label}: 보고서 읽기 수 {counts}"
     assert any(r.get("role") == "investigate" for r in block.get("roles", [])), f"{label}: 조사 역할의 읽기가 없음"
     assert "직접 읽기 호출" in markdown, f"{label}: Markdown 보고서에 직접 읽기 줄이 없음"
+    _served_citation_shown(report, markdown, served, label)
     return offered, turns, counts, block
 
 
@@ -230,7 +280,7 @@ def run(base, root, env, probe_env):
     assert not any(r.get("tools") for r in verify_service), "직접 읽기 켬(서비스 설정): verify.explore가 꺼졌는데 검증 요청이 도구를 선언함"
     assert {r.get("role") for r in s_block.get("roles", [])} == {"investigate"}, "직접 읽기 켬(서비스 설정): 검증 역할의 직접 읽기가 보고서에 있음"
 
-    report_off, markdown_off, dumped_off, ledger_off = results["off"]
+    report_off, markdown_off, dumped_off, ledger_off, _ = results["off"]
     assert dumped_off and not any(dumped_off), "직접 읽기 끔: 도구를 선언한 요청이 있음"
     reserves_off = _reserves(ledger_off)
     assert reserves_off and not any(r.get("tools") for r in reserves_off), "직접 읽기 끔: 장부에 도구를 선언한 회차가 있음"
@@ -241,4 +291,5 @@ def run(base, root, env, probe_env):
           f"읽기 요청 {counts['reads_requested']}·제공 {counts['reads_served']}; 서비스 설정 — 도구 회차 {len(s_turns)}개, "
           f"읽기 요청 {s_counts['reads_requested']}·제공 {s_counts['reads_served']}, 검증 요청 {len(verify_service)}개 모두 도구 없음; "
           f"끔 — 요청 {len(dumped_off)}개 모두 도구 없음", flush=True)
+    print("PASS(TC-455): 읽기로 받은 줄을 인용한 AI 검토 발견이 보고서 JSON과 코드 포함 Markdown에 원문을 보임(두 경로)", flush=True)
     return True

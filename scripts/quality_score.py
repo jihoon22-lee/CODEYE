@@ -904,12 +904,17 @@ BLIND_KEY_SCHEMA = "codeye-quality-blind-key"
 
 def blind_finding(f):
     """What a judge needs to decide one finding, without run, snapshot, project or fingerprint ids."""
-    excerpts = []
+    excerpts, without_text = [], []
     for e in f.get("evidence", []):
         x, loc = e.get("excerpt"), e.get("location") or {}
         if isinstance(x, dict) and x.get("text") and loc.get("path"):
             excerpts.append({"kind": e.get("kind"), "path": loc["path"], "start_line": x.get("start_line"),
                              "end_line": x.get("end_line"), "text": x["text"]})
+        elif e.get("excerpt_omitted") and loc.get("path"):
+            # Builder 28: a cited range the report holds no text for, with the
+            # reason, so a judge sees the claim rests on code it cannot read.
+            without_text.append({"kind": e.get("kind"), "path": loc["path"], "start_line": loc.get("start_line"),
+                                 "end_line": loc.get("end_line"), "reason": e["excerpt_omitted"]})
     basis = f.get("fingerprint_basis") or {}
     return {"title": f.get("title", ""), "category": f.get("category"), "severity": f.get("severity"),
             "validation": f.get("validation"),
@@ -918,7 +923,7 @@ def blind_finding(f):
             "impact": f.get("impact"), "claims": [c.get("assertion") for c in f.get("claims", []) if c.get("assertion")],
             "locations": [{"path": l["path"], "start_line": l["start_line"], "end_line": l["end_line"]}
                           for l in f.get("locations", [])],
-            "cited_excerpts": excerpts}
+            "cited_excerpts": excerpts, "cited_without_text": without_text}
 
 
 def blind_packet(batch, corpus, seed, output):

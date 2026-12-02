@@ -429,6 +429,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			leadRefinements(leadsFor(states, key), record.LeadsTaskKey(key)))
 	}
 	composeTriage(r, states, obs)
+	rewriteProseReferences(r, listed)
 }
 
 // addFindings turns accepted candidates into findings; prefix is the slice

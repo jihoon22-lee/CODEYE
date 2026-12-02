@@ -167,7 +167,11 @@ export function FindingSourceLink({ evidence, actionLabel }: { evidence: Evidenc
   if (!evidence.path || !evidence.lines) return null;
   const { start, end } = evidence.lines;
   const href = ['code', 'document', 'test'].includes(evidence.kind) ? sourceEvidenceURL(base, evidence.path, start, end) : undefined;
-  return <EvidenceLocation location={sourceLocation(evidence.path, start, end)} href={href} excerpt={evidence.excerpt} path={evidence.path} kind={evidence.kind} actionLabel={actionLabel} />;
+  const link = <EvidenceLocation location={sourceLocation(evidence.path, start, end)} href={href} excerpt={evidence.excerpt} path={evidence.path} kind={evidence.kind} actionLabel={actionLabel} />;
+  // A citation without stored text says why instead of showing nothing.
+  return evidence.omitted && !evidence.excerpt
+    ? <>{link}<small className="report-source-omitted">{explainReason(evidence.omitted)}</small></>
+    : link;
 }
 
 export function Citations({ refs, catalog, actionLabel, example, showLocation }: {

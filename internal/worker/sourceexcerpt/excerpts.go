@@ -24,7 +24,12 @@ const (
 	DocumentVersion = "0.3"
 	DocumentKind    = "document"
 	LegacyVersion   = "0.1"
-	MaxItems        = 128
+	// WideVersion is DocumentVersion with room for more than NarrowMaxItems
+	// windows under the same byte cap. A worker writes it only when a bundle
+	// needs that room, so smaller bundles keep the earlier editions.
+	WideVersion     = "0.4"
+	NarrowMaxItems  = 128
+	MaxItems        = 512
 	MaxBytes        = 384 << 10
 	maxFile         = 512 << 10
 	maxText         = 1800 // JSON-encoded bytes per item
@@ -144,12 +149,20 @@ func SafePath(p string) bool {
 		ext != ".pem" && ext != ".key" && ext != ".p12" && ext != ".pfx"
 }
 
+// ItemCap is the number of windows an edition may hold.
+func ItemCap(version string) int {
+	if version == WideVersion {
+		return MaxItems
+	}
+	return NarrowMaxItems
+}
+
 func Decode(body []byte, run, attempt, snapshot string, lookup func(string) (string, bool)) (Document, bool) {
 	var doc Document
 	if len(body) > MaxBytes || domain.DecodeStrict(body, &doc) != nil ||
-		(doc.SchemaVersion != Version && doc.SchemaVersion != LegacyVersion && doc.SchemaVersion != DocumentVersion) ||
+		(doc.SchemaVersion != Version && doc.SchemaVersion != LegacyVersion && doc.SchemaVersion != DocumentVersion && doc.SchemaVersion != WideVersion) ||
 		doc.RunID != run || doc.AttemptID != attempt || doc.Snapshot != snapshot ||
-		len(doc.Items) == 0 || len(doc.Items) > MaxItems {
+		len(doc.Items) == 0 || len(doc.Items) > ItemCap(doc.SchemaVersion) {
 		return Document{}, false
 	}
 	legacy := doc.SchemaVersion == LegacyVersion
@@ -165,7 +178,7 @@ func Decode(body []byte, run, attempt, snapshot string, lookup func(string) (str
 		case "":
 			valid = i.ValidDiagnostic(i.Anchor) || !legacy && i.validModel(i.Anchor, i.EndLine)
 		case DocumentKind:
-			valid = doc.SchemaVersion == DocumentVersion && i.ValidDocumentCitation(i.Anchor, i.EndLine)
+			valid = (doc.SchemaVersion == DocumentVersion || doc.SchemaVersion == WideVersion) && i.ValidDocumentCitation(i.Anchor, i.EndLine)
 		}
 		if !ok || sha != i.SHA256 || !SafePath(i.Path) || !valid || seen[key] {
 			return Document{}, false
