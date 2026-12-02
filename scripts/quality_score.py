@@ -613,17 +613,24 @@ def arm_spend(rows, default_effort="low"):
     (docs/EVALUATION.md#비교-실행): product review calls, ledger requests, the turns and calls of
     exploring calls on the Messages front, the tool calls those calls recorded, tokens by kind
     (input, cache_write, cache_read, output), charged microUSD, the requests charged their whole
-    reservation (no usage to settle by) and requests by effort (a request that names none ran at
-    the ledger's default)."""
+    reservation (no usage to settle by), requests by effort (a request that names none ran at
+    default_effort; "absent": a front request that named none, at the provider's default) and by
+    relay front, the spend of variants the hard cap cut mid-way (wasted), the model's refusals
+    and the variants excluded by reason."""
     tokens = dict.fromkeys(TOKEN_KINDS, 0)
-    efforts, conversations = Counter(), set()
-    requests = turns = charged = full = 0
+    efforts, conversations, apis = Counter(), set(), Counter()
+    requests = turns = charged = full = wasted = refusals = 0
     for row in rows:
         ledger = row.get("ledger") or {}
+        if row.get("invalid") == "budget_refused":
+            # A variant the hard cap cut mid-way: excluded, its spend wasted.
+            wasted += ledger.get("charged_microusd") or 0
         for q in ledger.get("requests", []):
             requests += 1
             charged += q.get("charged_microusd") or 0
             efforts[str(q.get("effort") or default_effort)] += 1
+            apis[q.get("api") or "chat_completions"] += 1
+            refusals += q.get("status") == "refusal"
             if "conversation" in q:
                 turns += 1
                 conversations.add(q["conversation"])
@@ -641,7 +648,9 @@ def arm_spend(rows, default_effort="low"):
             "exploring_calls": len(exploring), "exploring_turns": sum(c["turns"] for c in exploring),
             "tool_calls": sum(c["tool_calls"] for c in exploring), "tokens": tokens,
             "charged_microusd": charged, "requests_without_usage": full,
-            "requests_by_effort": dict(sorted(efforts.items()))}
+            "requests_by_effort": dict(sorted(efforts.items())), "requests_by_api": dict(sorted(apis.items())),
+            "wasted_microusd": wasted, "model_refusals": refusals,
+            "excluded": dict(sorted(Counter(row["invalid"] for row in rows if row.get("invalid")).items()))}
 
 
 def score(batches, judgment_files, corpus, line_slack=2):
