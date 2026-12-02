@@ -171,7 +171,9 @@
 }
 
 .web-report :is(.report-more, .report-excerpt) > summary::before { display: none; }
-.web-report :is(.report-more, .report-excerpt)[open] > summary .report-icon-chevron { transform: rotate(180deg); }
+/* The leading chevron (the disclosure marker) turns with the shared rule in the report styles; a
+   chevron that ends the summary flips. */
+.web-report :is(.report-more, .report-excerpt)[open] > summary .report-icon-chevron:not(:first-child) { transform: rotate(180deg); }
 
 .web-report .report-evidence { max-width: 100%; }
 .web-report .report-file { padding-block: .28rem; }
