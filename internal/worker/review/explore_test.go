@@ -153,8 +153,10 @@ type exploringCaller struct {
 	// fault would.
 	corrupt bool
 	// first is read before anything else, after before ran.
-	first    string
-	before   func()
+	first  string
+	before func()
+	// noTools answers the investigation without any tool call.
+	noTools  bool
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
@@ -180,6 +182,11 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 			return out
 		}
 		reply.Reason = "model_unavailable"
+		return reply
+	}
+	if c.noTools && q.Role == record.StageInvestigate {
+		reply.Exploration = &opencode.Exploration{Turns: 1}
+		reply.Output = json.RawMessage(`{"candidates":[]}`)
 		return reply
 	}
 	srv, err := explore.Start(q.Explore, explore.Budget{}, nil)
@@ -241,7 +248,7 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 }
 
 // An exploring investigation: its request carries the exploration
-// instruction (and offers no leads), its call record keeps the tool calls
+// instruction (and the lead offer as any investigation), its call record keeps the tool calls
 // and their digest, the served ranges join the record's evidence with
 // their own origin, a candidate citing a served range is accepted, and the
 // lead follow-up of the investigation does not run, replaced by the
@@ -253,7 +260,7 @@ func TestExploringInvestigation(t *testing.T) {
 	caller := &exploringCaller{script: validScript(t)}
 	_, results := runRole(t, j, vetStub{}, caller, "1.30.0")
 	inv := readRecord(t, j, record.StageInvestigate)
-	if !inv.Accepted() || len(inv.Candidates) != 1 || !slices.Contains(inv.Limitations, record.ReasonLeadsReplaced) || inv.LeadLimit != 0 {
+	if !inv.Accepted() || len(inv.Candidates) != 1 || !slices.Contains(inv.Limitations, record.ReasonLeadsReplaced) || len(inv.Leads) != 0 {
 		t.Fatalf("investigate %s %s %v", inv.Outcome, inv.FailureReason, inv.Limitations)
 	}
 	call := inv.Calls[0]
@@ -270,8 +277,8 @@ func TestExploringInvestigation(t *testing.T) {
 		t.Fatalf("cited %s: %+v", cited, e)
 	}
 	for _, q := range caller.requests {
-		if q.Role == record.StageInvestigate && (q.Explore == nil || !strings.Contains(q.Instructions, "읽기 전용 탐색 지침") || strings.Contains(string(q.Input), "lead_limit")) {
-			t.Fatal("investigate request without the exploration instruction or with leads")
+		if q.Role == record.StageInvestigate && (q.Explore == nil || !strings.Contains(q.Instructions, "읽기 전용 탐색 지침")) {
+			t.Fatal("investigate request without the exploration instruction")
 		}
 		if q.Role != record.StageInvestigate && q.Role != record.StageVerify && (q.Explore != nil || strings.Contains(q.Instructions, "읽기 전용 탐색")) {
 			t.Fatalf("%s explored", q.Role)
@@ -342,6 +349,21 @@ func TestHostileToolArgumentsKeepTheRecordValid(t *testing.T) {
 	}
 	if _, err := record.Marshal(inv, expectRecord(j, record.StageInvestigate)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The lead follow-up is replaced only by an investigation that made tool
+// calls (its record's tool calls decide): an exploring investigation that
+// read nothing keeps its follow-up, which goes as for any investigation.
+func TestLeadsReplacedOnlyByToolCalls(t *testing.T) {
+	j := exploreJob(t)
+	_, results := runRole(t, j, vetStub{}, &exploringCaller{script: validScript(t), noTools: true}, "1.30.0")
+	inv := readRecord(t, j, record.StageInvestigate)
+	if !inv.Accepted() || slices.Contains(inv.Limitations, record.ReasonLeadsReplaced) || len(inv.Calls[0].ToolCalls) != 0 {
+		t.Fatalf("investigate %s %s %v", inv.Outcome, inv.FailureReason, inv.Limitations)
+	}
+	if r := results[record.TaskLeads]; r.Reason == record.ReasonLeadsReplaced {
+		t.Fatalf("lead follow-up %+v", r)
 	}
 }
 

@@ -1047,11 +1047,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	// lines out and the request still fits with the offer: it never
 	// displaces an excerpt, a document or a note.
 	offered := false
-	if s.explorer != nil {
-		// The model reads what it needs itself: the platform-resolved lead
-		// follow-up of this investigation is replaced, not skipped.
-		s.rec.Limitations = addLim(s.rec.Limitations, limLeadsReplaced)
-	} else if leadsOffered(s.rec.Limitations) {
+	if leadsOffered(s.rec.Limitations) {
 		x := in
 		x.Scope.LeadLimit = record.MaxLeads
 		withLeads := contract + fmt.Sprintf(investigateLeadsContract, record.MaxLeads)
@@ -1185,6 +1181,14 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	}
 	if leadsOmitted {
 		s.rec.Limitations = addLim(s.rec.Limitations, limLeadOmitted)
+	}
+	if explored(s.rec.Calls) {
+		// The model read what it needed itself: the platform-resolved lead
+		// follow-up of this investigation is replaced, not skipped, and its
+		// leads are not resolved. An exploring investigation that made no
+		// tool call keeps its follow-up.
+		s.rec.Limitations = addLim(s.rec.Limitations, limLeadsReplaced)
+		leads = nil
 	}
 	if len(leads) > 0 && cite != nil {
 		// A lead's lines are a narrowed range of a sent excerpt or a short

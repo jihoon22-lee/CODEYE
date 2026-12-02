@@ -38,6 +38,12 @@ type exploreChecker interface {
 // run (record.ReasonLeadsReplaced).
 const limLeadsReplaced = record.ReasonLeadsReplaced
 
+// explored reports calls of which one made a tool call (the record's tool
+// calls, not the request, decide).
+func explored(calls []record.Call) bool {
+	return slices.ContainsFunc(calls, func(c record.Call) bool { return len(c.ToolCalls) > 0 })
+}
+
 // explores reports whether this task's calls explore: an investigation (the
 // whole run or a module slot) or a verify whose role the operator turned
 // exploration on for.

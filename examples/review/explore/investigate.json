@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.7",
+  "schema_version": "0.9",
   "pack": {
     "id": "review",
     "version": "2.12.0"
@@ -118,6 +118,7 @@
       "origin": "investigate"
     }
   ],
+  "lead_limit": 3,
   "limitations": [
     "files_outside_review_context",
     "leads_replaced_by_exploration",
@@ -141,8 +142,8 @@
         "languages/javascript.md",
         "pack.yaml"
       ],
-      "request_sha256": "c29ebdc99a7df8a80df30f38754d5ee4f1fbdb64328c9cc4ff17243e04ba6bde",
-      "request_bytes": 21535,
+      "request_sha256": "1dc3385d5fe0c0c5f40847b57a14845d20e0a4f9e4728a3634ea5b1f603cefd7",
+      "request_bytes": 22552,
       "usage": {
         "input": 10,
         "output": 10
