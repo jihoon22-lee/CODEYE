@@ -87,6 +87,17 @@ def check_web(directory: Path) -> list[str]:
     for path in sorted(p for p in directory.rglob("*") if p.is_file()):
         data = path.read_bytes()
         rel = path.relative_to(directory).as_posix()
+        # The build's gzip copies (web/scripts/compress.mjs) are checked as the file they copy:
+        # each must read back to exactly its uncompressed sibling, which is scanned itself.
+        if rel.endswith(".gz"):
+            original = path.with_name(path.name[:-3])
+            try:
+                same = original.is_file() and gzip.decompress(data) == original.read_bytes()
+            except (OSError, EOFError):
+                same = False
+            if not same:
+                problems.append(f"{rel}: gzip copy does not match {original.name}")
+            continue
         # Vite emits this Markdown for distribution notices, not an application
         # asset. The pack moves it outside web/dist.
         if rel == WEB_NOTICES and data.startswith(b"# Licenses\n"):
