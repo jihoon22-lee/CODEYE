@@ -477,8 +477,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 | 도구(모델이 보는 이름) | 인자 | 돌려주는 것 |
 |---|---|---|
-| `codeye_list_files` | 선택 `path_prefix` | 읽을 수 있는 경로와 크기, 최대 400개 |
-| `codeye_search_source` | `text`(정확한 문자열, 200바이트까지), 선택 `path_prefix` | 그 문자열이 든 줄. 파일마다 `path: 경로` 한 줄 뒤에 `line N: text` 줄을 둔다(경로와 줄 번호를 붙여 쓰지 않아 모델이 결과를 경로로 다시 보내지 않게 한다). 최대 40줄(줄마다 240바이트까지). 근거 ID는 없다 |
+| `codeye_list_files` | 선택 `path_prefix` | 읽을 수 있는 경로와 크기, 최대 400개. 잘린 목록은 끝에 이유(경로 상한, 남은 예산)를 적고, 하나도 보이지 못했으면 "파일 없음" 대신 파일이 있다고 말한다 |
+| `codeye_search_source` | `text`(정확한 문자열, 200바이트까지), 선택 `path_prefix` | 그 문자열이 든 줄. 파일마다 `path: 경로` 한 줄 뒤에 `line N: text` 줄을 둔다(경로와 줄 번호를 붙여 쓰지 않아 모델이 결과를 경로로 다시 보내지 않게 한다). 최대 40줄(줄마다 240바이트까지). 근거 ID는 없다. 잘린 결과는 끝에 이유(일치 줄 상한, 남은 예산)를 적고, 하나도 보이지 못했으면 "일치하는 줄 없음" 대신 일치하는 줄이 있다고 말한다 |
 | `codeye_read_source` | `path`, `start_line`, `end_line` | 번호 붙은 줄과 보낸 범위 전체의 근거 ID. 읽기 한 번 한도와 남은 바이트 예산으로 자른다 |
 
 - **서버.** 워커가 모델 호출 하나마다 `127.0.0.1`의 임의 포트에 MCP Streamable HTTP 서버를 열고 호출이 끝나면 닫는다. 요청마다 무작위 bearer token(32바이트)을 요구하며 token은 OpenCode 설정(`OPENCODE_CONFIG_CONTENT`)에만 들어가고 실행 기록·기록·보고서에서 가린다. 관리 설정은 `codeye_*` 도구만 허용하고(`permission`과 `tools`의 `"*": deny/false`) 다른 도구는 그대로 막는다. OpenCode가 내장 도구를 부르면 `policy_blocked`다.

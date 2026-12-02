@@ -444,22 +444,20 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 			if !strings.Contains(line, query) {
 				continue
 			}
-			text := cut(line, maxHitBytes)
-			// A file's first hit also records its path; every hit its number.
-			cost, stored := len(text)+16, 12
+			// A file's first hit also shows and records its path; every hit
+			// its number.
+			hit := fmt.Sprintf("  line %d: %s\n", i+1, cut(line, maxHitBytes))
+			stored := 12
 			if len(hits) == 0 {
-				cost += len(f.Path) + 7
+				hit = "path: " + f.Path + "\n" + hit
 				stored += len(f.Path) + 8
 			}
-			if c.Hits == maxSearchHits || used+cost > remain || stored > room {
+			if c.Hits == maxSearchHits || used+len(hit) > remain-noteBytes || stored > room {
 				c.Truncated = true
 				break
 			}
-			if len(hits) == 0 {
-				fmt.Fprintf(&shown, "path: %s\n", f.Path)
-			}
-			fmt.Fprintf(&shown, "  line %d: %s\n", i+1, text)
-			used += cost
+			shown.WriteString(hit)
+			used += len(hit)
 			room -= stored
 			c.Hits++
 			hits = append(hits, i+1)
@@ -473,12 +471,27 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 			break
 		}
 	}
-	c.Bytes = used
-	if c.Hits == 0 {
-		return "no matching lines\n", "", nil
+	text := out.String()
+	switch {
+	case c.Hits == 0 && c.Truncated:
+		text = "matching lines exist, but none is shown\n"
+	case c.Hits == 0:
+		text = "no matching lines\n"
 	}
-	return out.String(), "", nil
+	switch {
+	case c.Truncated && c.Hits == maxSearchHits:
+		text += fmt.Sprintf("(search cut at %d matching lines: narrow it with path_prefix or a longer text)\n", maxSearchHits)
+	case c.Truncated:
+		text += "(search cut: the rest of this request's budget does not hold more matching lines)\n"
+	}
+	c.Bytes = len(text)
+	return text, "", nil
 }
+
+// noteBytes is kept free of a search's or listing's lines for its closing
+// note (no result, or why it was cut); every note is shorter. The byte
+// budget is spent below MinReadBytes, so a served call always has it.
+const noteBytes = 160
 
 func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 	if prefix = strings.TrimSuffix(prefix, "/"); prefix != "" {
@@ -495,26 +508,31 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 			continue
 		}
 		line := fmt.Sprintf("%s %d bytes\n", f.Path, f.Size)
-		if n == maxListEntries || out.Len()+len(line)+len(listCut) > remain {
-			if out.Len()+len(listCut) <= remain {
-				out.WriteString(listCut)
-			}
+		if n == maxListEntries || out.Len()+len(line) > remain-noteBytes {
 			c.Truncated = true
 			break
 		}
 		out.WriteString(line)
 		n++
 	}
-	c.Bytes = out.Len()
-	if n == 0 {
-		return "no files\n", ""
+	text := out.String()
+	switch {
+	case n == 0 && c.Truncated:
+		text = "files exist, but none is listed\n"
+	case n == 0:
+		text = "no files\n"
 	}
-	return out.String(), ""
+	switch {
+	case c.Truncated && n == maxListEntries:
+		text += fmt.Sprintf("(list cut at %d paths: narrow it with path_prefix)\n", maxListEntries)
+	case c.Truncated:
+		text += "(list cut: the rest of this request's budget does not hold more paths)\n"
+	}
+	c.Bytes = len(text)
+	return text, ""
 }
 
 func (s *Server) files0() []File { return s.src.Files() }
-
-const listCut = "(list cut: narrow it with path_prefix)\n"
 
 func under(p, prefix string) bool {
 	return prefix == "" || p == prefix || strings.HasPrefix(p, prefix+"/")
