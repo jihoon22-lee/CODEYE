@@ -211,7 +211,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 - 실행은 argv 배열, cwd, 명시 환경변수, 제한시간, 출력 상한으로 정한다. 사용자 값과 셸 문자열을 이어 붙이지 않는다. 환경은 상속하지 않는다. 공통값은 `PATH`(해석한 도구 또는 interpreter 디렉터리 하나), `LANG=C.UTF-8`, Windows의 `SystemRoot`이고, executor가 실행별 `HOME`·임시 디렉터리를 더한다.
 - 원본 사용자 경로와 스냅샷에서 실행하지 않는다. cwd는 attempt 작업 사본(또는 scratch의 빈 디렉터리)이고 스냅샷 디렉터리와 운영자 캐시는 보호 경로다. 캐시·설정·보고서 파일은 task scratch `analyzers/<key>/`(go vet은 `go-vet/<key>/`)에 둔다.
 - 실행 전에 도구가 읽는 manifest 파일(`go.mod`, `Cargo.toml` 등)을 manifest SHA-256과 대조한다. 실행 뒤 작업 사본이 manifest와 다르면 `workspace_drift`로 실패하고 그 파일의 관찰은 위치를 연결하지 않는다.
-- 한 attempt의 작업은 작업 사본 하나를 차례로 쓴다. 워커는 작업이 끝날 때마다 사본을 스냅샷 내용으로 되돌린다. 바뀐 manifest 파일(크기·수정 시각·권한, Linux에서는 inode·ctime이 다르면 내용 hash로 확인)은 스냅샷에서 다시 쓰고, manifest에 없는 파일·디렉터리는 지운다. manifest에 없는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`, 분석기가 소스로 보지 않는 이름)은 남기고 그 안을 읽지 않는다. 준비한 의존성이 그곳에 있다. 그 작업의 결과에는 `workspace_restored_after_task`·`workspace_leftovers_removed`가 남고, 되돌리지 못하면 `workspace_restore_failed`가 남는다. 그래서 한 작업이 남긴 파일(build script가 고쳐 쓴 소스, 생성물)이 뒤 작업의 `workspace_drift`가 되지 않는다. 자기 실행 중에 사본을 바꾼 작업은 여전히 `workspace_drift`로 실패한다.
+- 한 attempt의 작업은 작업 사본 하나를 함께 쓴다. 혼자 실행하는 작업은 차례로 쓰고, 읽기 전용 분석기는 함께 읽는다([동시 실행 등급](#동시-실행-등급)). 워커는 혼자 실행한 작업이 끝날 때마다, 읽기 전용 분석기가 이어진 구간은 구간이 끝난 뒤 사본을 스냅샷 내용으로 되돌린다. 바뀐 manifest 파일(크기·수정 시각·권한, Linux에서는 inode·ctime이 다르면 내용 hash로 확인)은 스냅샷에서 다시 쓰고, manifest에 없는 파일·디렉터리는 지운다. manifest에 없는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`, 분석기가 소스로 보지 않는 이름)은 남기고 그 안을 읽지 않는다. 준비한 의존성이 그곳에 있다. 그 작업의 결과에는 `workspace_restored_after_task`·`workspace_leftovers_removed`가 남는다. 공유 구간 뒤에는 바꾼 작업을 가릴 수 없으므로 구간의 작업 모두에 `workspace_changed_in_shared_span`이 남는다. 되돌리지 못하면 `workspace_restore_failed`가 남는다. 그래서 한 작업이 남긴 파일(build script가 고쳐 쓴 소스, 생성물)이 뒤 작업의 `workspace_drift`가 되지 않는다. 자기 실행 중에 사본을 바꾼 작업은 여전히 `workspace_drift`로 실패한다.
 - 저장소에서 온 위치 인자는 옵션으로 읽히지 않게 한다. `--` 뒤에 두거나, `./` 접두를 붙이거나, 절대 경로로 바꾸거나, scratch 목록 파일로만 넘긴다.
 - 작업 사본 절대 경로는 executor 마스킹으로 기록 stream과 명령에서 `[REDACTED]`가 된다. 구조화 산출물에는 노드 절대 경로와 환경변수 값을 넣지 않는다. result manifest에는 실행 파일 base name만 남는다.
 - 도구의 백그라운드 자식(데몬, telemetry, 언어 서버)은 팩마다 측정하고 끈다. executor는 setsid로 프로세스 그룹을 벗어난 자손을 추적하지 않으므로 정리 확인이 자손 전체를 보장하지 않는다.
@@ -297,6 +297,7 @@ type Descriptor struct {
     ParseVersion func(stdout []byte) (string, bool)
     Toolchains   []string // 필요한 공유 toolchain, 정렬·중복 없음, go와 자기 도구 이름 제외
     Interpreter  string   // Toolchains 중 도구 스크립트를 실행하는 것("node") 또는 ""
+    Slots        int      // 함께 실행할 때 차지하는 분석기 슬롯(0~8). 0은 혼자 실행
 }
 
 type Analyzer interface {
@@ -308,6 +309,36 @@ type Analyzer interface {
 
 - `Plan`은 도구 없이 결정적이어야 한다. 도구가 없는 노드도 같은 작업을 계획해 공백을 보인다. 생태계의 모듈이 범위에 없으면 계획하지 않는다. `pack.Task`는 `TaskSpec`, 모듈 디렉터리, 도구 범위 인자, `FilesInScope`(셀 수 없으면 nil), `RepositoryCode`를 갖는다.
 - `Run`은 envelope를 `obsdoc.ArtifactPath(scratch, key)` = `<scratch>/analyzers/<key>/observations.json`에 `pack.WriteEnvelope`로 쓴다. 이 함수는 문서를 정렬·검증하고 파일을 배타 생성한다. go vet만 자기 v0.1 문서를 자기 경로에 쓴다.
+
+### 동시 실행 등급
+
+`Descriptor.Slots`는 분석기 task 하나가 attempt의 분석기 슬롯([실행](EXECUTION.md#분석기-동시-실행))을 몇 개 차지하는지다. 1 이상이면 그 분석기는 작업 사본과 스냅샷을 읽기만 하고 자기 task scratch에만 쓰며 다른 task의 결과를 읽지 않는다는 선언이다. 0이면 계획 위치에서 혼자 실행한다. composite가 계획할 때 이 값을 task에 옮기고, 저장소 코드를 실행하는 task(`RepositoryCode`)는 분석기 등급과 관계없이 0이다. 값은 대략 도구가 바쁘게 쓰는 코어 수다. 메모리는 세지 않는다.
+
+읽기 전용이라는 근거는 넘기는 인자와 환경이다. 구간 뒤 되돌리기는 근거가 되지 못한다. 되돌리기는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`) 안을 보지 않으므로 도구가 그곳에 쓴 것은 찾지 못한다. 모든 도구에 공통인 근거가 있다. executor는 환경을 명시한 것만 넘기고 `HOME`·`USERPROFILE`·`TMPDIR`·`TMP`·`TEMP`를 실행마다 task scratch 아래의 새 디렉터리로 둔다. 그래서 `~/.cache`나 임시 디렉터리에 쓰는 기본 캐시는 작업 사본에 생기지 않는다. 남는 위험은 작업 디렉터리나 소스 옆에 쓰는 도구다. 아래 근거는 그 경로를 막는 인자다.
+
+| 분석기 | Slots | 근거 |
+|---|---|---|
+| go vet, Staticcheck, errcheck | 2 | `go list`·타입 검사가 여러 코어를 쓴다. 빌드 캐시·GOPATH는 task scratch, 모듈 캐시는 보호 경로다 |
+| gofmt | 1 | 파일 목록을 읽기만 한다 |
+| cppcheck, clang-tidy | 1 | compile DB 생성(혼자 실행하는 앞선 task)의 결과를 읽는다. 출력은 scratch다 |
+| GCC 파일 디스크립터 검사 | 1 | `-S -o /dev/null`, 진단은 `-fdiagnostics-format=json`으로 stderr에 나온다. compile DB에서 가져오는 인자는 허용 목록이라 의존성·임시 파일을 쓰는 `-MD`·`-MMD`·`-MF`·`-save-temps`와 `-o`는 버리거나 거부한다(`compiledb_flags.go`). 번역 단위를 하나씩 실행한다 |
+| ruff, mypy | 1 | 캐시는 끄거나(`--no-cache`) task scratch에 둔다. mypy의 가상환경 shim도 task scratch다 |
+| pyright | 1 | 설정 파일은 task scratch에 만들고(`-p`) 파일 목록은 stdin으로 준다. 결과는 stdout(`--outputjson`)이다. pyright는 캐시를 쓰지 않는다 |
+| bandit | 1 | 보고는 task scratch(`-o`)나 stdout이다. `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`이라 `__pycache__`를 쓰지 않는다 |
+| Import Linter | 1 | 작업 사본이 아니라 task scratch에 복사한 소스에서 `python -I -B`로 실행하고, 캐시는 끈다(`cache_dir=None`) |
+| ESLint(문법·타입) | 1 | 설정과 빈 suppressions 파일은 task scratch에 두고 `--no-config-lookup`이다. `--cache`·`--fix`를 주지 않으므로 캐시 파일이나 고친 소스를 쓰지 않는다. 결과는 stdout이다. 타입 검사 구성의 program은 typescript-eslint가 메모리에 만들고 내보내지 않는다. tsconfig의 쓰기 옵션은 실행 전에 거부한다 |
+| tsc | 1 | `--noEmit`, incremental·composite 끔으로 아무것도 쓰지 않는다 |
+| dependency-cruiser | 1 | task scratch에 복사한 소스에서 Node `--permission`(파일 시스템은 읽기만 허용)과 `--no-cache`로 실행한다 |
+| PMD | 1 | `--threads 1`, `--no-cache` |
+| SpotBugs | 2 | javac는 `-proc:none`, 빈 `-sourcepath`, `-d`는 task scratch다. SpotBugs는 그 클래스를 두 번째 JVM에서 분석하고 `-xml` 결과를 stdout으로 낸다 |
+| lizard | 1 | 파일 목록은 task scratch(`--input_file`), XML 결과는 stdout, `PYTHONDONTWRITEBYTECODE=1`이다 |
+| jscpd | 1 | 캐시는 task scratch다 |
+| gitleaks | 1 | `dir` 모드(git을 읽지 않음), 설정·무시 목록은 task scratch, 보고는 stdout(`--report-path -`)이다 |
+| cargo check, clippy, rustdoc | 0 | 저장소 코드(build script·proc macro)를 실행할 수 있고, 생성한 `Cargo.lock`을 모듈에 두며, 빌드가 모든 코어를 쓴다 |
+| Opengrep | 0 | 규칙 하나가 파일 하나에서 규칙별 제한시간을 넘으면 그 규칙을 버리므로 다른 도구와 CPU를 나누면 발견이 달라질 수 있다. 자체 worker 4개를 쓴다 |
+| 팩 공백 task | 1 | 프로세스를 시작하지 않고 `not_run` 기록만 task scratch에 쓴다 |
+
+새 분석기는 0으로 시작한다. 실행 중 작업 사본에 아무것도 쓰지 않는다는 것을 확인한 뒤에만 1 이상으로 바꾼다. 실제 도구로 순차 실행과 함께 실행한 보고서가 같은지 재는 시험이 있다(TC-443). 실행마다 달라지는 값은 빼고 비교한다.
 
 ### Composite
 
@@ -1161,7 +1192,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 해석되지 않는 모듈·타입은 coverage 공백이며 결함이나 clean으로 세지 않는다. 공백 코드는 `jsts.GapCodes`(TS2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026)다.
 
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
-- type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다. 공백이나 설정 오류가 있으면 모든 진단을 보류한다(`diagnostics_withheld_incomplete_types`). tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
+- type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다. 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다. ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다. TypeScript 검사기는 일부 오류(예: `react/jsx-runtime`이 없다는 TS2875)를 처음 검사한 파일에 한 번만 붙인다. 그래서 규칙은 program을 처음 만났을 때, 다른 규칙이 검사기에 묻기 전에, 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다. 그 뒤에 program의 진단을 모은다. 이후 파일마다 그 기록을 보고한다. program 진단은 검사할 파일 중 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙는다. 공백이나 설정 오류가 있으면 모든 진단을 보류한다(`diagnostics_withheld_incomplete_types`). tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
 - 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 import(자기 패키지의 `..`·`dist`)나 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).

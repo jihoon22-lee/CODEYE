@@ -104,6 +104,10 @@ type Hello struct {
 	// ReviewParallel is how many independent review pairs of an attempt run
 	// at once; 0 means one at a time (docs/REVIEW.md#호출-상한과-승인).
 	ReviewParallel int `json:"review_parallel,omitempty"`
+	// AnalyzerSlots is how many weight units of read-only analyzer tasks of
+	// an attempt run at once (docs/EXECUTION.md#분석기-동시-실행); 0 means
+	// one task at a time.
+	AnalyzerSlots int `json:"analyzer_slots,omitempty"`
 	// ReviewRequestBytes and ReviewOutputTokens are the node operator's
 	// review request budget; 0 means the default (docs/REVIEW.md#요청-크기).
 	ReviewRequestBytes int `json:"review_request_bytes,omitempty"`

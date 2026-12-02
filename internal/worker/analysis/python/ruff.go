@@ -69,7 +69,7 @@ func ruffExcludes(nested []string) string {
 
 // RuffDescriptor is ruff's pack identity: the Python baseline (required).
 func RuffDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: RuffID, Name: RuffName, Ecosystem: Ecosystem, Required: true, Tool: RuffTool, VersionArgs: []string{"--version"}, ParseVersion: ParseRuffVersion}
+	return pack.Descriptor{ID: RuffID, Slots: 1, Name: RuffName, Ecosystem: Ecosystem, Required: true, Tool: RuffTool, VersionArgs: []string{"--version"}, ParseVersion: ParseRuffVersion}
 }
 
 // RuffPlan is ruff's tool-independent planner.

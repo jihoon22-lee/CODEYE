@@ -14,6 +14,7 @@
   ],
   "agent": {
     "max_workers": 2,
+    "analyzer_slots": 2,
     "toolchain_path": "/usr/bin:/bin",
     "go": "/usr/local/go/bin/go",
     "tools": {"staticcheck": "/home/user/go/bin/staticcheck"}

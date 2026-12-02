@@ -45,7 +45,7 @@ var (
 )
 
 func Descriptor(name string) pack.Descriptor {
-	d := pack.Descriptor{Name: name, Tool: name, VersionArgs: []string{"--version"}}
+	d := pack.Descriptor{Name: name, Slots: 1, Tool: name, VersionArgs: []string{"--version"}}
 	pattern := nodeVersion
 	if name == DependencyCruiser {
 		d.ID, d.Ecosystem = "javascript.dependency_cruiser", "javascript"

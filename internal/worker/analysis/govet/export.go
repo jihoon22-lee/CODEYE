@@ -47,7 +47,7 @@ func DisableTelemetry(env map[string]string, dir string) error {
 
 // Descriptor is go vet's pack identity: the baseline (required) Go analyzer.
 func Descriptor() pack.Descriptor {
-	return pack.Descriptor{ID: AnalyzerID, Name: HandlerName, Ecosystem: "go", Required: true, Tool: "go", VersionArgs: []string{"version"},
+	return pack.Descriptor{ID: AnalyzerID, Slots: 2, Name: HandlerName, Ecosystem: "go", Required: true, Tool: "go", VersionArgs: []string{"version"},
 		ParseVersion: func(b []byte) (string, bool) { v, _, ok := parseVersion(b); return v, ok }}
 }
 

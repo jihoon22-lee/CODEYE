@@ -122,6 +122,8 @@ func TestParseDefaultsAndStrictness(t *testing.T) {
 		"no review parallelism":   cfg(state, `,"agent":{"model":{"opencode":`+q(filepath.Join(base, "oc"))+`,"name":"p/m","review_parallel":-1}}`),
 		"high review parallelism": cfg(state, `,"agent":{"model":{"opencode":`+q(filepath.Join(base, "oc"))+`,"name":"p/m","review_parallel":17}}`),
 		"backup in state":         cfg(state, `,"backup_dir":`+q(filepath.Join(state, "b"))),
+		"negative analyzer slots": cfg(state, `,"agent":{"analyzer_slots":-1}`),
+		"high analyzer slots":     cfg(state, `,"agent":{"analyzer_slots":65}`),
 		"git host IP":             cfg(state, `,"git_hosts":["127.0.0.1"]`),
 		"git host URL":            cfg(state, `,"git_hosts":["https://github.com"]`),
 		"git host twice":          cfg(state, `,"git_hosts":["github.com","GitHub.com"]`),

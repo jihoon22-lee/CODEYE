@@ -385,7 +385,29 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	schedule := review.NewSchedule(keys)
 	taskContext = review.WithSchedule(taskContext, schedule)
 	start, end := schedule.Region()
+	slots := w.analyzerSlots()
 	for i := 0; i < len(tasks); i++ {
+		if j := sharedSpan(tasks, i); slots > 1 && j-i > 1 && (j <= start || i >= end) {
+			// Read-only analyzers share the attempt's analyzer slots
+			// (slots.go); everything else keeps its plan position.
+			span := tasks[i:j]
+			weights := make([]int, len(span))
+			for k, t := range span {
+				weights[k] = t.spec.Slots
+			}
+			job := ajob
+			runShared(slots, weights, func(int) bool {
+				return a.ctx.Err() == nil && !a.stopNew.Load()
+			}, func(k int) {
+				w.runTaskRestoring(taskContext, a, handler, job, span[k], false)
+			})
+			w.restoreAfterSpan(a, span)
+			for _, t := range span {
+				collectTestEvidence(&ajob, t)
+			}
+			i = j - 1
+			continue
+		}
 		if i == start && end > start {
 			job := ajob
 			schedule.Run(taskContext, w.reviewParallel(a), func(k int) bool {
@@ -458,6 +480,13 @@ func (w *worker) reviewParallel(a *attempt) int {
 	return n
 }
 
+// analyzerSlots is how many weight units of read-only analyzer tasks of an
+// attempt run at once: the agent's setting, 1 (one task at a time) when the
+// hello has none.
+func (w *worker) analyzerSlots() int {
+	return min(max(w.hello.AnalyzerSlots, 1), MaxAnalyzerSlots)
+}
+
 // decideOutcome derives the attempt outcome from structured task states.
 func decideOutcome(tasks []*taskRun) (string, string) {
 	allRequired, anySucceeded := true, false
@@ -526,13 +555,21 @@ func (w *worker) setTask(a *attempt, t *taskRun, status domain.TaskStatus, reaso
 }
 
 func (w *worker) runTask(ctx context.Context, a *attempt, h analysis.Handler, job analysis.Job, t *taskRun) {
+	w.runTaskRestoring(ctx, a, h, job, t, true)
+}
+
+// runTaskRestoring is runTask; restore=false leaves the workspace restore
+// to the caller (a shared span restores once when it ends, slots.go).
+func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Handler, job analysis.Job, t *taskRun, restore bool) {
 	if err := w.setTask(a, t, domain.TaskRunning, ""); err != nil {
 		return
 	}
 	t.started = true
 	runner := &journalRunner{w: w, a: a, task: t.spec.Key, taskID: t.taskID}
 	res := safeRun(ctx, h, job, t.spec, runner)
-	res.Limitations = append(res.Limitations, w.restoreWorkspace(a)...)
+	if restore {
+		res.Limitations = append(res.Limitations, w.restoreWorkspace(a).limitations()...)
+	}
 	t.result = res
 	status, reason := w.verifyTaskResult(a, t.spec.Key, res)
 	t.manifest, status, reason = w.manifestForTask(a, t, status, reason, res)
@@ -545,38 +582,56 @@ func (w *worker) runTask(ctx context.Context, a *attempt, h analysis.Handler, jo
 
 // Limitations of the task after which the workspace was restored: it left
 // changed or missing manifest files, or unlisted files outside data
-// directories, or the restore itself failed.
+// directories, or the restore itself failed. After a shared span the change
+// cannot be traced to one task: every task of the span that ran carries
+// LimWorkspaceChangedInSpan instead of the first two (slots.go).
 const (
-	LimWorkspaceRestored     = "workspace_restored_after_task"
-	LimWorkspaceLeftovers    = "workspace_leftovers_removed"
-	LimWorkspaceRestoreError = "workspace_restore_failed"
+	LimWorkspaceRestored      = "workspace_restored_after_task"
+	LimWorkspaceLeftovers     = "workspace_leftovers_removed"
+	LimWorkspaceRestoreError  = "workspace_restore_failed"
+	LimWorkspaceChangedInSpan = "workspace_changed_in_shared_span"
 )
 
-// restoreWorkspace puts the attempt workspace back to the snapshot after a
-// task, so what one task's tools or build scripts changed or left behind
-// never reaches the next task (source.WorkspaceGuard). It returns the
-// limitations of the task that ran. A failed restore leaves the copy as it
-// is; every later task's own drift check still sees the difference.
-func (w *worker) restoreWorkspace(a *attempt) []string {
-	if a.guard == nil || a.ctx.Err() != nil {
-		return nil
-	}
-	// Review pairs that run concurrently end at different times; one
-	// restore runs at a time on the shared copy.
-	a.restoreMu.Lock()
-	defer a.restoreMu.Unlock()
-	res, err := a.guard.Restore(a.ctx)
+// workspaceRestore is what one restore of the attempt workspace found.
+type workspaceRestore struct {
+	restored, removed int
+	failed            bool
+}
+
+func (r workspaceRestore) changed() bool { return r.restored > 0 || r.removed > 0 }
+
+// limitations are the limitations of the one task after which r ran.
+func (r workspaceRestore) limitations() []string {
 	var lims []string
-	if len(res.Restored) > 0 {
+	if r.restored > 0 {
 		lims = append(lims, LimWorkspaceRestored)
 	}
-	if len(res.Removed) > 0 {
+	if r.removed > 0 {
 		lims = append(lims, LimWorkspaceLeftovers)
 	}
-	if err != nil && a.ctx.Err() == nil {
+	if r.failed {
 		lims = append(lims, LimWorkspaceRestoreError)
 	}
 	return lims
+}
+
+// restoreWorkspace puts the attempt workspace back to the snapshot after a
+// task, so what one task's tools or build scripts changed or left behind
+// never reaches the next task (source.WorkspaceGuard). A failed restore
+// leaves the copy as it is; every later task's own drift check still sees
+// the difference.
+func (w *worker) restoreWorkspace(a *attempt) workspaceRestore {
+	if a.guard == nil || a.ctx.Err() != nil {
+		return workspaceRestore{}
+	}
+	// Review pairs and read-only analyzers that run concurrently end at
+	// different times; one restore runs at a time on the shared copy. A
+	// read-only task leaves nothing to restore, so the restore after it
+	// changes nothing a sibling still reads (slots.go).
+	a.restoreMu.Lock()
+	defer a.restoreMu.Unlock()
+	res, err := a.guard.Restore(a.ctx)
+	return workspaceRestore{restored: len(res.Restored), removed: len(res.Removed), failed: err != nil && a.ctx.Err() == nil}
 }
 
 // verifyTaskResult never lets a handler claim success the recorded

@@ -55,7 +55,7 @@ func CppcheckArgs(input string) []string {
 
 // CppcheckDescriptor is cppcheck's pack identity.
 func CppcheckDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: CppcheckID, Name: CppcheckName, Ecosystem: Ecosystem, Required: true, Tool: CppcheckTool,
+	return pack.Descriptor{ID: CppcheckID, Slots: 1, Name: CppcheckName, Ecosystem: Ecosystem, Required: true, Tool: CppcheckTool,
 		VersionArgs: []string{"--version"}, ParseVersion: ParseCppcheckVersion}
 }
 

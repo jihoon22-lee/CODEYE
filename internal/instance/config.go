@@ -137,8 +137,13 @@ type SourceRoot struct {
 
 // Agent configures the local node agent (codeye agent flags, docs/EXECUTION.md).
 type Agent struct {
-	Name                 string                    `json:"name,omitempty"`
-	MaxWorkers           int                       `json:"max_workers,omitempty"`
+	Name       string `json:"name,omitempty"`
+	MaxWorkers int    `json:"max_workers,omitempty"`
+	// AnalyzerSlots is how many weight units of read-only analyzers one
+	// attempt runs at once (codeye agent --analyzer-slots,
+	// docs/EXECUTION.md#분석기-동시-실행); 0 lets the agent share the CPUs
+	// among max_workers.
+	AnalyzerSlots        int                       `json:"analyzer_slots,omitempty"`
 	ToolchainPath        string                    `json:"toolchain_path,omitempty"`
 	JavaClasspathCatalog string                    `json:"java_classpath_catalog,omitempty"`
 	Tests                *workerproto.TestSettings `json:"tests,omitempty"`
@@ -308,6 +313,9 @@ const (
 	maxConfigBytes        = 1 << 20
 	maxSourceRoots        = 32
 	maxAgentWorkersConfig = 16
+	// maxAnalyzerSlotsConfig is agent.MaxAnalyzerSlots (the agent refuses
+	// more).
+	maxAnalyzerSlotsConfig = 64
 )
 
 // DefaultGitHosts are the Git hosts of a configuration without git_hosts.
@@ -631,6 +639,9 @@ func (c *Config) validate(knownTools []string) error {
 	}
 	if a.MaxWorkers < 1 || a.MaxWorkers > maxAgentWorkersConfig {
 		return errors.New("agent.max_workers must be 1..16")
+	}
+	if a.AnalyzerSlots < 0 || a.AnalyzerSlots > maxAnalyzerSlotsConfig {
+		return errors.New("agent.analyzer_slots must be 1..64 (0 or absent: CPUs shared among max_workers)")
 	}
 	if a.Name != "" && (strings.TrimSpace(a.Name) != a.Name || utf8.RuneCountInString(a.Name) > 100) {
 		return errors.New("agent.name must be at most 100 characters without surrounding spaces")

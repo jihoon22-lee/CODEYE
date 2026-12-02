@@ -103,6 +103,14 @@ type Descriptor struct {
 	// obsdoc.PurposeSecrets; "" for diagnostics). Every envelope of the
 	// analyzer, including a not-run one, records it.
 	Purpose string
+	// Slots is how many of an attempt's analyzer slots one task of the
+	// analyzer occupies when it may run alongside other analyzers
+	// (analysis.TaskSpec.Slots): about the cores the tool keeps busy. 0
+	// runs every task of the analyzer alone, in plan order: an analyzer
+	// that writes into the workspace, takes a lock or a shared cache, or
+	// whose findings depend on the time it gets (docs/ANALYZERS.md#동시-실행-등급).
+	// A task that executes repository code always runs alone.
+	Slots int
 }
 
 // Analyzer is the envelope identity of the descriptor.
@@ -125,6 +133,8 @@ func (d Descriptor) Validate() error {
 		return fmt.Errorf("pack: analyzer %s interpreter %q is not one of its toolchains", d.ID, d.Interpreter)
 	case d.Purpose != "" && d.Purpose != obsdoc.PurposeMetrics && d.Purpose != obsdoc.PurposeSecrets:
 		return fmt.Errorf("pack: analyzer %s purpose %q is invalid", d.ID, d.Purpose)
+	case d.Slots < 0 || d.Slots > MaxSlots:
+		return fmt.Errorf("pack: analyzer %s slots %d is outside 0..%d", d.ID, d.Slots, MaxSlots)
 	}
 	for i, t := range d.Toolchains {
 		if !toolPattern.MatchString(t) || t == "go" || t == d.Tool || (i > 0 && d.Toolchains[i-1] >= t) {
@@ -147,6 +157,9 @@ type Toolchain struct {
 
 // Owns reports whether a task key belongs to the analyzer named name.
 func Owns(name, key string) bool { return key == name || strings.HasPrefix(key, name+".") }
+
+// MaxSlots bounds Descriptor.Slots.
+const MaxSlots = 8
 
 // MaxModules is the number of module executions one analyzer may plan.
 const MaxModules = 64
@@ -315,6 +328,13 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 				return nil, fmt.Errorf("pack: analyzer %s task %s module is invalid", d.ID, k)
 			}
 			seen[k] = true
+			// The sharing class is the descriptor's; a task that executes
+			// repository code (a build script may write anywhere in the
+			// copy) always runs alone.
+			t.Spec.Slots = d.Slots
+			if t.RepositoryCode {
+				t.Spec.Slots = 0
+			}
 			out = append(out, t)
 		}
 	}
@@ -338,8 +358,9 @@ func (c *Composite) gaps(job analysis.Job) []Task {
 			continue
 		}
 		n := files[eco]
+		// A gap task starts no process and only writes its envelope.
 		out = append(out, Task{Spec: analysis.TaskSpec{Key: GapName + "." + eco, Required: false, Title: "static analysis gap: no " + eco + " analyzer in this build",
-			Stage: domain.StageStaticAnalysis}, Module: ".", Patterns: []string{}, FilesInScope: &n})
+			Stage: domain.StageStaticAnalysis, Slots: 1}, Module: ".", Patterns: []string{}, FilesInScope: &n})
 	}
 	return out
 }

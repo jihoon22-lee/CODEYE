@@ -186,6 +186,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | `agent.name` | `local` | 100자 이하 |
 | `agent.max_workers` | min(4, 논리 CPU 수/2), 최소 1 | 1~16. 에이전트는 `--autoscale --max-workers N`으로 시작하고, `up`·`start`가 `default` 풀의 최대 워커 수를 같은 값으로 둔다 |
+| `agent.analyzer_slots` | 에이전트가 쓸 수 있는 CPU 수(`GOMAXPROCS`, 컨테이너 CPU 할당량을 따름) ÷ `agent.max_workers`, 1~4 | 1~64. attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수이고 에이전트의 `--analyzer-slots`로 간다. 1이면 모든 작업을 하나씩 실행한다. 한 머신의 합은 많아야 `max_workers` × 이 값이므로 메모리가 작은 머신은 낮춘다. 보고서 내용은 값과 관계없이 같다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)) |
 | `agent.toolchain_path` | `/usr/bin:/bin`(Linux) | 절대 경로 목록. 워커 `PATH`이며, 저장소 코드 실행 허가를 받은 작업(Rust build script, C/C++ compile DB 생성)이 cmake·make·ninja·`cc`·`ar` 같은 시스템 build 도구를 여기서 찾는다 |
 | `agent.java_classpath_catalog` | 비어 있음 | SpotBugs가 사용할 로컬 JAR 카탈로그의 절대 경로. [형식과 사용법](ANALYZERS.md#java-로컬-클래스패스) |
 | `agent.go`, `agent.go_mod_cache` | 빈 값 | 절대 경로. 비우면 [탐색](ANALYZERS.md#도구-찾기)이 찾은 go와 그 모듈 캐시를 쓴다 |

@@ -33,7 +33,11 @@ func ParseJavaVersion(stdout []byte) (string, bool) { return parsed(javaVersionL
 
 func Descriptor(name string) pack.Descriptor {
 	d := pack.Descriptor{ID: "java." + name, Name: name, Tool: name, Ecosystem: "java", Required: name == PMD, Toolchains: []string{"java"}}
+	// PMD runs one thread (--threads 1); SpotBugs compiles with javac into
+	// task scratch and then analyzes in a second JVM.
+	d.Slots = 2
 	if name == PMD {
+		d.Slots = 1
 		d.VersionArgs = []string{"--version"}
 		d.ParseVersion = func(out []byte) (string, bool) { return parsed(pmdVersionLine, out) }
 	} else {

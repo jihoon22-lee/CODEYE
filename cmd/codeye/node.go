@@ -98,6 +98,8 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	workers := fs.Int("workers", 1, "")
 	autoscale := fs.Bool("autoscale", false, "")
 	maxWorkers := fs.Int("max-workers", 2, "")
+	// 0: the agent shares the CPUs among the workers (agent.DefaultAnalyzerSlots).
+	analyzerSlots := fs.Int("analyzer-slots", 0, "")
 	toolPath := fs.String("toolchain-path", "/usr/bin:/bin", "")
 	javaClasspath := fs.String("java-classpath-catalog", "", "")
 	git := fs.String("git", "", "")
@@ -161,6 +163,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	if !review.ValidMaxCalls(*reviewMaxCalls) {
 		fmt.Fprintln(stderr, "invalid --review-max-calls; expected 15..2013 (default 99)")
+		return agent.ExitUsage
+	}
+	if *analyzerSlots < 0 || *analyzerSlots > agent.MaxAnalyzerSlots {
+		fmt.Fprintf(stderr, "invalid --analyzer-slots; expected 1..%d (default: CPUs / workers, at most 4)\n", agent.MaxAnalyzerSlots)
 		return agent.ExitUsage
 	}
 	if !review.ValidParallel(*reviewParallel) {
@@ -244,7 +250,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	cfg := agent.Config{
 		ControllerURL: *controller, StateDir: abs, Name: *name, EnrollTokenFile: *tokenFile,
-		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers,
+		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers, AnalyzerSlots: *analyzerSlots,
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
 		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore,

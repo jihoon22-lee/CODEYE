@@ -197,7 +197,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 ```text
 codeye agent --controller URL --state-dir DIR [--name NAME] [--enroll-token-file PATH]
              [--source-root ID=/abs/path ...] [--git /abs/git --git-host HOST ...]
-             [--workers N | --autoscale [--max-workers N]] [--toolchain-path PATH]
+             [--workers N | --autoscale [--max-workers N]] [--analyzer-slots N] [--toolchain-path PATH]
              [--go /abs/go] [--go-mod-cache /abs/dir] [--<tool> /abs/path ...] [--node /abs/node]
              [--python-both-type-checkers] [--repo-code-source-root ID ...]
              [--dependency-fetch [--dependency-cache-dir DIR] [--dependency-timeout 10m]
@@ -223,6 +223,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--git`, `--git-host` | 둘 다 있을 때만 Git 소스 능력을 알린다. |
 | `--workers N` | 고정 워커 수(기본 1). `--autoscale`과 함께 쓸 수 없다. |
 | `--autoscale`, `--max-workers N` | 워커 0개로 시작해 controller 명령을 따른다. 로컬 상한은 1~16, 기본 2. `--max-workers`는 `--autoscale`에서만 쓴다. |
+| `--analyzer-slots N` | attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수(1~64). 주지 않으면 에이전트가 쓸 수 있는 CPU 수(Go의 `GOMAXPROCS`: 컨테이너의 CPU 할당량과 운영자가 준 `GOMAXPROCS`를 따른다) ÷ 워커 수(고정 모드는 `--workers`, 자동 모드는 `--max-workers`)이고 1~4로 자른다. 1이면 모든 작업을 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `analyzer_slots`로 워커에 간다([분석기 동시 실행](#분석기-동시-실행)). |
 | `--toolchain-path` | 워커 `PATH`(기본 `/usr/bin:/bin`). |
 | `--go`, `--go-mod-cache`, `--<tool>`, `--node`, `--python-both-type-checkers` | 분석 도구와 공유 toolchain 경로. 절대 경로만 받고 PATH를 검색하거나 내려받지 않는다. 지정하지 않은 도구의 작업은 `unsupported`(`tool_not_configured`)로 끝난다([분석기](ANALYZERS.md)). |
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
@@ -300,8 +301,26 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 2. 소스 확보, 또는 고정 snapshot이면 `Load`+`CloneWorkspace`. 고정 snapshot은 다시 가져오지 않는다. 보유하지 않으면 `snapshot_unavailable`이다.
 3. intent done → `source_manifest` artifact → `snapshot_fixed` 이벤트.
 4. `Plan` → `task_created` × n → `run_advance running`.
-5. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`, 실패하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
+5. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
 6. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
+
+### 분석기 동시 실행
+
+한 attempt의 task는 계획 순서대로 하나씩 실행하는 것이 기본이다. 예외는 둘이다. 검토 쌍은 `--review-parallel`로 함께 실행하고([호출 상한과 승인](REVIEW.md#호출-상한과-승인)), 읽기 전용 분석기는 attempt의 분석기 슬롯(`--analyzer-slots`) 안에서 함께 실행한다.
+
+- **읽기 전용 분석기.** 분석기 서술의 `Slots`가 1 이상인 분석기 task다. 작업 사본과 스냅샷을 읽기만 하고, 쓰는 것은 자기 task scratch뿐이며, 다른 task의 결과를 읽지 않는다. 의존성 기록(`deps.*`)과 compile DB는 앞선 task가 만든 것을 읽으므로 이 구간보다 앞에 끝나 있다. 어떤 분석기가 이 등급인지는 [분석기 동시 실행 등급](ANALYZERS.md#동시-실행-등급)에 있다.
+- **혼자 실행하는 task.** 그 밖의 모든 task(환경·문서 탐색, 의존성 받기, compile DB 생성, 기존 테스트, 검토 역할, `Slots`가 0인 분석기, 저장소 코드를 실행하는 분석기 task)는 계획 위치에서 혼자 실행한다. 앞의 모든 task가 끝난 뒤 시작하고, 끝나기 전에는 뒤의 task가 시작하지 않는다. 순차 실행과 같다.
+- **공유 구간.** 계획에서 읽기 전용 task가 이어진 구간이다. 구간 안의 task는 계획 순서로 시작한다. 실행 중인 task의 슬롯 합과 자기 슬롯이 attempt의 슬롯 수를 넘지 않을 때 시작하고, 슬롯이 슬롯 수보다 큰 task는 혼자 실행한다. 슬롯 수가 1이면 구간을 만들지 않는다.
+- **결과는 순차 실행과 같다.** task마다 자기 실행·산출물·상태·사유를 따로 기록하고, result manifest의 task 순서는 계획 순서다. 보고서는 완료 순서를 쓰지 않는다(산출물은 역할과 ID, task는 manifest 순서). 실행 시각만 다르다.
+- **실패와 시간 초과.** 한 task의 실패·시간 초과·미지원은 그 task의 상태일 뿐 형제 task를 멈추지 않는다(순차 실행과 같다). 제한시간은 실행마다 벽시계 시간이므로 함께 도는 도구 때문에 느려진 도구가 제한시간에 걸릴 수 있다. 그때는 숨지 않고 그 task가 `timed_out`이다. 제한 안에서 시간에 따라 결과가 조용히 달라지는 분석기(규칙별 제한시간에 걸린 규칙을 버리는 Opengrep)는 혼자 실행한다.
+- **작업 사본 되돌리기.** 혼자 실행한 task 뒤에는 지금처럼 매번 되돌린다. 공유 구간에서는 구간의 task가 모두 끝난 뒤 한 번 되돌린다. 형제가 읽고 있는 파일을 지우거나 다시 쓰지 않기 위해서다. 읽기 전용 task는 되돌릴 것을 남기지 않는다. 그래도 바뀐 것이 있으면(분석기 등급이 틀렸다) 구간에서 실행한 모든 task에 `workspace_changed_in_shared_span`이 붙는다. 혼자 실행한 task의 `workspace_restored_after_task`·`workspace_leftovers_removed`와 다른 코드라서 보고서에서 "이 task가 바꿨다"와 "같은 구간의 어느 task가 바꿨다"를 가를 수 있다. 워커 로그에는 `shared_span_changed_workspace`와 되돌린 파일·지운 항목 수가 남는다. 어느 task가 바꿨는지는 가리지 못한다. 구간 뒤의 task는 되돌린 사본을 읽는다. 되돌리기가 실패하면 변경으로 기록하지 않는다. 구간의 task 모두에 `workspace_restore_failed`가 붙고 워커 로그에는 `shared_span_restore_failed`가 남는다. 혼자 실행한 task 뒤의 실패와 같다. 사본은 남은 그대로이고 뒤 task마다 자기 drift 검사가 남은 차이를 본다.
+- **취소·lease 상실.** 취소나 lease 상실이 오면 아직 시작하지 않은 task는 시작하지 않고, 실행 중인 task는 각자의 실행이 취소되어 process group 정리를 확인한다. 확인하지 못하면 지금처럼 cleanup `uncertain`이고 run은 `recovery_required`다. lease 갱신은 에이전트가 하므로 task 수와 관계없다.
+- **상한.** 한 노드가 함께 실행하는 분석기 슬롯은 많아야 워커 수 × `--analyzer-slots`다. 기본값은 이 곱이 에이전트가 쓸 수 있는 CPU 수(`GOMAXPROCS`, 컨테이너 할당량 포함)를 넘지 않게 정한다(1~4). 슬롯은 대략 도구가 바쁘게 쓰는 코어 수이고 메모리를 세지 않는다. 메모리가 작은 노드는 값을 낮춘다. 상한은 에이전트 설정이고 프로세스 전역 상태가 아니므로 노드를 늘려도 노드마다 따로 정해진다.
+- **측정(2026-12-02, 12 논리 CPU WSL2, 다른 작업이 함께 돌던 머신).** `TestAnalyzerSlotsTimingOnRealTools`(TC-443)로 이 저장소의 Go·TS·Python 소스와 C 표본(분석기 task 25개, 모델 없음)을 실제 도구로 순차와 슬롯 3·4로 번갈아 실행했다. 순차 137.9·144.7·160.2·138.3·140.3초, 슬롯 3(이 머신에서 `max_workers` 4일 때의 기본값) 111.3·106.4·127.4·114.8·117.4초, 슬롯 4 104.0·96.4·105.0·121.5·108.5초였다. 이 다섯 번의 중앙값으로 약 18%·25% 줄었다. 측정 중 load average는 1.7에서 22까지 올랐다. load average가 17~22로 계속 높던 세 번째 측정은 순차 204.2초, 슬롯 3 166.9초, 슬롯 4 109.6초로 편차가 컸다. load average 2.6에서 시작해 24까지 오른 네 번째 측정은 순차 136.9·157.7초, 슬롯 3 110.8·116.6초, 슬롯 4 114.2·113.1초였다. 여덟 번 모두의 중앙값은 순차 142.5초, 슬롯 3 115.7초(약 19% 감소), 슬롯 4 109.1초(약 23% 감소)다. 타입 검사 ESLint의 순서 문제를 고친 뒤(아래 동일성 확인) 같은 표본을 다시 다섯 번씩 쟀다(2026-12-03, load average 2.9에서 18.8). 순차 135.8·156.8·142.1·139.3·138.5초, 슬롯 3 106.7·128.3·107.7·103.5·104.0초, 슬롯 4 98.6·108.2·103.7·102.8·101.1초였다. 중앙값은 139.3·106.7·102.8초로 약 23%·26% 줄었다. `web` 모듈만 둔 표본은 순차 18.9~20.4초, 슬롯 4 10.5~12.6초였다.
+- **동일성 확인.** 측정 시험은 모든 실행의 보고서와 관측 envelope을 첫 순차 실행과 비교한다. 비교에서 빼는 값은 두 순차 실행 사이에서도 달라지는 것을 확인한 값뿐이다. 보고서에서는 식별자, 시각, 시간, 산출물 digest와 크기, `input_digest`를 뺀다. gitleaks stream 안의 위치(`byte_start`·`byte_end`·`record_index`·`stream_index`)도 뺀다. gitleaks는 발견을 출력하는 순서가 실행마다 다르다. envelope에서는 snapshot manifest digest를 뺀다. 모든 stream의 `total_bytes`도 뺀다. 가리기 전 크기라 임시 경로 길이를 센다(저장한 바이트와 digest는 그대로 비교한다). 시간을 찍는 gitleaks·jscpd·pyright만 stream digest와 저장 크기를 뺀다. 도구 오류는 순서까지 비교한다. 수정 뒤의 다섯 번씩 열다섯 번 실행과 `web` 표본의 열 번 실행은 이 비교를 모두 통과했다. 타입 검사 ESLint의 raw stdout은 열다섯 번과 열 번이 각각 바이트까지 같았다.
+- **타입 검사 ESLint의 순서 문제와 수정.** 수정 전에는 타입 검사 ESLint의 raw stdout과 도구 오류 순서가 실행마다 달랐다. `web` 표본에서는 순차 실행끼리도 달랐다. ESLint 10(동시 실행 옵션 기본 `off`)은 모든 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다(`lintFilesWithoutMultithreading`의 `Promise.all`). 그래서 검사 순서가 I/O 시각을 따른다. 관리 규칙 `codeye/program-diagnostics`는 program 진단을 그 program에서 처음 검사한 파일에 붙였다. TypeScript 검사기는 `react/jsx-runtime`이 없다는 TS2875 같은 오류를 처음 검사한 파일에 한 번만 붙인다. 둘 다 이 순서를 따랐다. 부하가 높을수록 순서가 흔들렸을 뿐 슬롯이 원인은 아니다. 이제 규칙은 program을 처음 만났을 때 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다. 다른 규칙이 검사기에 묻기 전이다. program 진단은 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙인다([분석기](ANALYZERS.md#실행-규칙)). 도구 오류의 내용과 수는 그대로이고 붙는 위치와 순서만 정해진다. 보고서에는 도구 오류의 수만 들어간다. 저장소의 캡처 시험 출력은 모두 파일 하나짜리 program이라 다시 캡처해도 바이트가 같았다. 구간 뒤 되돌리기가 작업 사본의 변경을 찾은 적은 없었다.
+- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task(탐색, 검토 역할)가 아래 한계다. 공유 빌드 캐시로 중복 타입 검사를 없애는 것은 별도 작업이다.
+- **화면.** 진행 표시는 단계별 task 수를 센다. 같은 단계의 여러 task가 함께 `running`이어도 단계는 `running`이고 끝난 수가 늘어난다. 검토 쌍이 이미 그렇게 표시된다.
 
 ### runner 감싸기
 
@@ -520,6 +539,7 @@ claim 응답의 job:
 - 순서는 프로젝트의 마지막 배정 시각 오름차순(배정된 적 없는 프로젝트가 먼저) → run 생성 시각 → run ID다. 프로젝트 사이 round-robin이고, 프로젝트 안에서는 오래 기다린 요청부터다.
 - 프로세스 실행 중 DB 행 잠금을 유지하지 않는다.
 - 우선순위 등급, 대기 시간 aging, resource-fit 실패 횟수 노출, 대형 작업의 예약 슬롯은 설계 계약(미구현)이다. PR이 예약 작업을 늘 굶기는 정책을 기본으로 두지 않는다.
+- 한 노드가 함께 실행하는 분석기 슬롯은 많아야 워커 수 × `--analyzer-slots`다([분석기 동시 실행](#분석기-동시-실행)).
 - 한 노드의 동시 모델 요청은 많아야 워커 수 × `--review-parallel`이다. 전체 역할 다섯 개와 `review.scope`는 하나씩 실행하고 그 뒤의 검토 쌍만 함께 실행한다.
 - endpoint별 동시 모델 요청 상한(`model_max_inflight`)과 노드·endpoint 전체의 모델 semaphore는 설계 계약(미구현)이다.
 

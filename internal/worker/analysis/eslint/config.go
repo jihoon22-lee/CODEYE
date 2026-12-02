@@ -2,6 +2,7 @@ package eslint
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
@@ -88,13 +89,56 @@ func baselineConfig(p plugins, mod jsts.Module) string {
 // is jsts.GapCodes, shared with the tsc adapter). typescript-eslint cannot
 // tell a rule that a type came from a module it could not resolve; without
 // this signal a type-aware run with missing dependencies would look complete.
+//
+// Nothing of what it reports depends on the order ESLint lints the files.
+// ESLint 10 reads every file asynchronously and lints each as its read
+// completes, so that order follows I/O timing; and the TypeScript checker
+// reports some errors once, on whichever file it checks first (a missing
+// react/jsx-runtime, TS2875, measured). On its first visit of a program the
+// rule therefore checks the linted files (LINT, sorted) in path order, before
+// any other rule asked the checker anything, and keeps each file's gap
+// diagnostics and then the program's own errors; every visit reports from
+// that record. The program's own errors go on one fixed file: the first of
+// LINT that is in the program and parses.
 const programRule = `const GAP = new Set(%GAP%);
-const reported = new WeakSet();
+const LINT = %LINT%;
+const programs = new WeakMap();
+const reported = new Set();
 function flat(m) {
   if (typeof m === "string") return m;
   let s = m.messageText;
   for (const n of m.next || []) s += "\n" + flat(n);
   return s;
+}
+function gaps(p, sf) {
+  const out = [];
+  for (const d of p.getSemanticDiagnostics(sf)) {
+    if (!GAP.has(d.code) || d.file !== sf || d.start === undefined) continue;
+    const at = sf.getLineAndCharacterOfPosition(d.start);
+    out.push({ loc: { line: at.line + 1, column: at.character }, code: String(d.code), text: flat(d.messageText) });
+  }
+  return out;
+}
+function prepare(p) {
+  let st = programs.get(p);
+  if (st) return st;
+  st = { anchor: undefined, own: [], files: new Map() };
+  for (const f of LINT) {
+    const sf = p.getSourceFile(f);
+    if (sf === undefined) continue;
+    if (st.anchor === undefined && p.getSyntacticDiagnostics(sf).length === 0) st.anchor = f;
+    st.files.set(f, gaps(p, sf));
+  }
+  const seen = new Set();
+  for (const d of [...p.getConfigFileParsingDiagnostics(), ...p.getOptionsDiagnostics(), ...p.getGlobalDiagnostics()]) {
+    if (d.category !== 1) continue;
+    const text = flat(d.messageText);
+    if (seen.has(d.code + text)) continue;
+    seen.add(d.code + text);
+    st.own.push({ code: String(d.code), text });
+  }
+  programs.set(p, st);
+  return st;
 }
 const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagnostics": {
   meta: { type: "problem", schema: [], messages: { d: "TS{{code}} {{scope}}: {{text}}" } },
@@ -104,23 +148,14 @@ const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagn
     return { Program(node) {
       const p = s.program;
       const sf = s.esTreeNodeToTSNodeMap.get(node);
-      if (!reported.has(p)) {
-        reported.add(p);
-        const seen = new Set();
-        for (const d of [...p.getConfigFileParsingDiagnostics(), ...p.getOptionsDiagnostics(), ...p.getGlobalDiagnostics()]) {
-          if (d.category !== 1) continue;
-          const text = flat(d.messageText);
-          if (seen.has(d.code + text)) continue;
-          seen.add(d.code + text);
-          context.report({ loc: { line: 1, column: 0 }, messageId: "d", data: { code: String(d.code), scope: "program", text } });
-        }
+      const st = prepare(p);
+      if (context.filename === st.anchor && !reported.has(context.filename)) {
+        reported.add(context.filename);
+        for (const d of st.own) context.report({ loc: { line: 1, column: 0 }, messageId: "d", data: { code: d.code, scope: "program", text: d.text } });
       }
       if (!sf) return;
-      for (const d of p.getSemanticDiagnostics(sf)) {
-        if (!GAP.has(d.code) || d.file !== sf || d.start === undefined) continue;
-        const at = sf.getLineAndCharacterOfPosition(d.start);
-        context.report({ loc: { line: at.line + 1, column: at.character }, messageId: "d", data: { code: String(d.code), scope: "file", text: flat(d.messageText) } });
-      }
+      const list = st.files.get(context.filename) || gaps(p, sf);
+      for (const d of list) context.report({ loc: d.loc, messageId: "d", data: { code: d.code, scope: "file", text: d.text } });
     } };
   } } } };
 `
@@ -132,14 +167,15 @@ const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagn
 // The project is "./tsconfig.json" relative to tsconfigRootDir: a relative
 // path without glob characters is used as is, while an absolute workspace
 // path holding "(", "[" or "*" would be expanded as a glob (measured,
-// typescript-eslint 8.73 resolveProjectList).
-func typedConfig(p plugins, mod jsts.Module, moduleAbs string) string {
+// typescript-eslint 8.73 resolveProjectList). lint are the absolute paths of
+// the files the task lints, sorted (typedLintFiles).
+func typedConfig(p plugins, mod jsts.Module, moduleAbs string, lint []string) string {
 	var b strings.Builder
 	b.WriteString("\"use strict\";\n")
 	b.WriteString("// CODEYE-managed ESLint configuration " + TypedRulePackID + " v" + TypedRulePackVersion + " (generated for one task; never the repository's).\n")
 	b.WriteString("const tseslint = require(" + lit(p.tseslint.Entry) + ");\n")
 	b.WriteString("const TS = " + lit(tsGlobs) + ";\n")
-	b.WriteString(strings.Replace(programRule, "%GAP%", lit(jsts.GapCodes), 1))
+	b.WriteString(strings.NewReplacer("%GAP%", lit(jsts.GapCodes), "%LINT%", lit(lint)).Replace(programRule))
 	b.WriteString("module.exports = [\n")
 	b.WriteString("  { name: \"codeye/ignores\", ignores: " + lit(ignores(mod, true)) + " },\n")
 	b.WriteString("  ...tseslint.configs.recommendedTypeCheckedOnly.filter((c) => c.name !== \"typescript-eslint/eslint-recommended\").map((c) => ({ ...c, files: TS })),\n")
@@ -147,4 +183,21 @@ func typedConfig(p plugins, mod jsts.Module, moduleAbs string) string {
 	b.WriteString("    languageOptions: { parserOptions: { project: [\"./tsconfig.json\"], tsconfigRootDir: " + lit(moduleAbs) + " } } },\n")
 	b.WriteString("];\n")
 	return b.String()
+}
+
+// typedLintFiles are the absolute paths of the module's TypeScript files the
+// type-aware configuration lints, in manifest order (sorted): the files whose
+// name ends exactly as tsGlobs (the globs are case-sensitive, jsts.IsTS is
+// not).
+func typedLintFiles(mod jsts.Module, workspace string) []string {
+	out := []string{}
+	for _, f := range mod.TSFiles {
+		for _, g := range tsGlobs {
+			if strings.HasSuffix(f, strings.TrimPrefix(g, "**/*")) {
+				out = append(out, filepath.Join(workspace, filepath.FromSlash(f)))
+				break
+			}
+		}
+	}
+	return out
 }

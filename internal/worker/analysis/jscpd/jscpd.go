@@ -92,7 +92,7 @@ func VersionTested(v string) bool { return pack.SeriesTested(v, TestedSeries) }
 // Descriptor is jscpd's pack identity: an extra-depth analyzer of every
 // supported language, run by the node toolchain.
 func Descriptor() pack.Descriptor {
-	return pack.Descriptor{ID: AnalyzerID, Name: Name, Ecosystem: "any", Required: false, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion,
+	return pack.Descriptor{ID: AnalyzerID, Slots: 1, Name: Name, Ecosystem: "any", Required: false, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion,
 		Toolchains: []string{Interpreter}, Interpreter: Interpreter, Purpose: obsdoc.PurposeMetrics}
 }
 

@@ -82,6 +82,13 @@ type TaskSpec struct {
 	// for the weighted progress. 0 means not declared (the server counts
 	// the task as 1). Handlers must not claim a weight they have not measured.
 	Weight int
+	// Slots marks a task that only reads the attempt workspace and the
+	// snapshot, writes only below its own scratch directory and reads no
+	// other task's output: the worker may run it while other such tasks of
+	// the attempt run, and it occupies Slots of the attempt's analyzer slots
+	// (docs/EXECUTION.md#분석기-동시-실행). 0, the default, runs the task
+	// alone in plan order. It is never sent to the controller.
+	Slots int
 }
 
 // Execution is one executor.Runner.Run call made by a handler. Name is stable

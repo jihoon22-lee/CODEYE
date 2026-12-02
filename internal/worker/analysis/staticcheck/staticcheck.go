@@ -83,7 +83,7 @@ const (
 // Descriptor is staticcheck's pack identity: an extra-depth (not required)
 // Go analyzer.
 func Descriptor() pack.Descriptor {
-	return pack.Descriptor{ID: AnalyzerID, Name: Name, Ecosystem: "go", Required: false, Tool: Tool, VersionArgs: []string{"-version"}, ParseVersion: ParseVersion}
+	return pack.Descriptor{ID: AnalyzerID, Slots: 2, Name: Name, Ecosystem: "go", Required: false, Tool: Tool, VersionArgs: []string{"-version"}, ParseVersion: ParseVersion}
 }
 
 // Plan is the tool-independent planner: one task per Go module, keyed

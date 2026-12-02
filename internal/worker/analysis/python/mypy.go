@@ -68,7 +68,7 @@ const (
 
 // MypyDescriptor is mypy's pack identity (extra depth, not required).
 func MypyDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: MypyID, Name: MypyName, Ecosystem: Ecosystem, Required: false, Tool: MypyTool, VersionArgs: []string{"--version"}, ParseVersion: ParseMypyVersion}
+	return pack.Descriptor{ID: MypyID, Slots: 1, Name: MypyName, Ecosystem: Ecosystem, Required: false, Tool: MypyTool, VersionArgs: []string{"--version"}, ParseVersion: ParseMypyVersion}
 }
 
 // MypyPlan is mypy's tool-independent planner.
