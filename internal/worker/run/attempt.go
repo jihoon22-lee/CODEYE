@@ -398,10 +398,10 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 			job := ajob
 			runShared(slots, weights, func(int) bool {
 				return a.ctx.Err() == nil && !a.stopNew.Load()
-			}, func(k int) bool {
-				w.runTask(taskContext, a, handler, job, span[k])
-				return changedWorkspace(span[k].result.Limitations)
+			}, func(k int) {
+				w.runTaskRestoring(taskContext, a, handler, job, span[k], false)
 			})
+			w.restoreAfterSpan(a, span)
 			for _, t := range span {
 				collectTestEvidence(&ajob, t)
 			}
@@ -555,13 +555,21 @@ func (w *worker) setTask(a *attempt, t *taskRun, status domain.TaskStatus, reaso
 }
 
 func (w *worker) runTask(ctx context.Context, a *attempt, h analysis.Handler, job analysis.Job, t *taskRun) {
+	w.runTaskRestoring(ctx, a, h, job, t, true)
+}
+
+// runTaskRestoring is runTask; restore=false leaves the workspace restore
+// to the caller (a shared span restores once when it ends, slots.go).
+func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Handler, job analysis.Job, t *taskRun, restore bool) {
 	if err := w.setTask(a, t, domain.TaskRunning, ""); err != nil {
 		return
 	}
 	t.started = true
 	runner := &journalRunner{w: w, a: a, task: t.spec.Key, taskID: t.taskID}
 	res := safeRun(ctx, h, job, t.spec, runner)
-	res.Limitations = append(res.Limitations, w.restoreWorkspace(a)...)
+	if restore {
+		res.Limitations = append(res.Limitations, w.restoreWorkspace(a)...)
+	}
 	t.result = res
 	status, reason := w.verifyTaskResult(a, t.spec.Key, res)
 	t.manifest, status, reason = w.manifestForTask(a, t, status, reason, res)

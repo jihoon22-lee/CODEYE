@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -217,6 +218,8 @@ func logSpans(t *testing.T, r slotsRun) {
 	t.Logf("  spans: %s", strings.Join(parts, " "))
 }
 
+var uuidPattern = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
 // normalizedReport is the report JSON with the values that differ between
 // two runs of the same input whatever the order: identifiers become names
 // derived from the task keys (or the order of first appearance) and
@@ -238,6 +241,15 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 			}
 		}
 	}
+	// The source and result manifests record when the snapshot was taken
+	// and when each execution ran: their digests differ between any two
+	// runs. Every other artifact (streams, envelopes) must match byte for
+	// byte.
+	for _, a := range r.report.Artifacts {
+		if a.Role == "source_manifest" || a.Role == analysis.RoleResultManifest {
+			names[a.SHA256] = "<sha256:" + a.Role + ">"
+		}
+	}
 	b, err := json.Marshal(r.report)
 	if err != nil {
 		t.Fatal(err)
@@ -251,28 +263,61 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 	walk = func(key string, v any) any {
 		switch x := v.(type) {
 		case map[string]any:
-			for k, e := range x {
-				x[k] = walk(k, e)
+			// Sorted keys: identifiers are numbered in a fixed order.
+			keys := make([]string, 0, len(x))
+			for k := range x {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			if role, _ := x["role"].(string); role == "source_manifest" || role == analysis.RoleResultManifest {
+				x["size_bytes"] = "<size>"
+			}
+			for _, k := range keys {
+				x[k] = walk(k, x[k])
 			}
 			return x
 		case []any:
 			for i, e := range x {
 				x[i] = walk(key, e)
 			}
+			if key == "artifacts" {
+				// The builder orders the artifacts of one role by their
+				// identifier, which the service draws at random for every
+				// upload: order them by the names given above instead.
+				sort.SliceStable(x, func(a, b int) bool {
+					ma, _ := x[a].(map[string]any)
+					mb, _ := x[b].(map[string]any)
+					ra, _ := ma["role"].(string)
+					rb, _ := mb["role"].(string)
+					if ra != rb {
+						return ra < rb
+					}
+					ia, _ := ma["id"].(string)
+					ib, _ := mb["id"].(string)
+					return ia < ib
+				})
+			}
 			return x
 		case string:
+			if key == "input_digest" {
+				// A digest over the inputs, identifiers and times included.
+				return "<input digest>"
+			}
 			if n, ok := names[x]; ok {
 				return n
-			}
-			if domain.ValidID(x) {
-				next++
-				names[x] = "id:" + strconv.Itoa(next)
-				return names[x]
 			}
 			if _, err := time.Parse(time.RFC3339Nano, x); err == nil {
 				return "<time>"
 			}
-			return x
+			// Identifiers, alone or inside composite values.
+			return uuidPattern.ReplaceAllStringFunc(x, func(id string) string {
+				if n, ok := names[id]; ok {
+					return n
+				}
+				next++
+				names[id] = "id:" + strconv.Itoa(next)
+				return names[id]
+			})
 		case float64:
 			if strings.HasSuffix(key, "_ms") || strings.HasSuffix(key, "_seconds") || strings.HasSuffix(key, "duration") {
 				return "<duration>"
