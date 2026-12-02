@@ -541,9 +541,11 @@ export function SectionedReport({ report, sections, history, links }: { report: 
     if (section) navigateSearch({ kind: 'finding', id: findingID, section });
   };
   const focus = links?.focus;
+  // Again once the current judgements arrive: they may move the finding to the judged fold.
+  const judgementsRead = history?.load.state === 'ready';
   useEffect(() => {
     if (focus) revealFinding(focus);
-  }, [focus, report]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focus, report, judgementsRead]); // eslint-disable-line react-hooks/exhaustive-deps
   const { onJudged, announcement } = useJudgedFinding(history, revealFinding);
   const select = (key:string) => {
     setSearchTarget(undefined);

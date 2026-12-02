@@ -30,9 +30,11 @@ function FlatReport({ report, history, links }: { report: AnalysisReport; histor
     if (finding) focusReportFinding(findingList.current, finding.id);
   }, [finding]);
   const focus = links?.focus;
+  // Again once the current judgements arrive: they may move the finding to another list.
+  const judgementsRead = history?.load.state === 'ready';
   useEffect(() => {
     if (focus && report.findings.some(f => f.id === focus)) setFinding({ id: focus });
-  }, [focus, report]);
+  }, [focus, report, judgementsRead]);
   const { onJudged, announcement } = useJudgedFinding(history, id => setFinding({ id }));
   const rail = <nav aria-label={t.title} className="nav report-tabs">
     <button type="button" className="nav-link" aria-controls="report-findings" onClick={() => document.getElementById('report-findings')?.focus()}>
