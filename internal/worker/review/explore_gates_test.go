@@ -22,22 +22,24 @@ func withEntries(j *analysis.Job, paths ...string) {
 	}
 }
 
-// The path gates that keep out what is not the project's source are the
-// review's own: build output and installed dependencies are refused
-// (not_project_source, the generatedDirs and node_modules of
-// reviewDataPath); vendored code, test data, hidden and underscore
-// directories are open on purpose (wider than the review's selection of
-// code to send, docs/REVIEW.md#모델-직접-읽기).
+// The path gate that keeps out what is not the project's source is the
+// review's own (excludedSource): a non-Go source file below a build-output
+// or installed-dependency directory is refused (not_project_source); Go
+// files there, which the review sends, and files of no source ecosystem
+// are not; vendored code, test data, hidden and underscore directories are
+// open on purpose (wider than the review's selection of code to send,
+// docs/REVIEW.md#모델-직접-읽기).
 func TestExploreNotProjectSource(t *testing.T) {
 	j := exploreJob(t)
 	withEntries(&j, "dist/app.js", "svc/build/gen.py", "target/classes/A.java", "web/node_modules/x/i.js", "py/venv/lib/site.py",
-		"py/__pycache__/m.py", "cov/htmlcov/index.html", "BUILD/x.c",
+		"py/__pycache__/m.py", "cov/htmlcov/app.js", "BUILD/x.c", "internal/build/x.go", "cmd/dist/main.go", "dist/notes.txt",
 		"vendor/x/y.go", "third_party/z/z.c", "svc/testdata/in.txt", ".github/workflows/ci.yml", "_tools/t.go")
 	x := exploreStage(t, j).newExploreSource()
 	for p, want := range map[string]string{
 		"dist/app.js": explore.RefuseNotProject, "svc/build/gen.py": explore.RefuseNotProject, "target/classes/A.java": explore.RefuseNotProject,
 		"web/node_modules/x/i.js": explore.RefuseNotProject, "py/venv/lib/site.py": explore.RefuseNotProject,
-		"py/__pycache__/m.py": explore.RefuseNotProject, "cov/htmlcov/index.html": explore.RefuseNotProject, "BUILD/x.c": explore.RefuseNotProject,
+		"py/__pycache__/m.py": explore.RefuseNotProject, "cov/htmlcov/app.js": explore.RefuseNotProject, "BUILD/x.c": explore.RefuseNotProject,
+		"internal/build/x.go": "", "cmd/dist/main.go": "", "dist/notes.txt": "",
 		"vendor/x/y.go": "", "third_party/z/z.c": "", "svc/testdata/in.txt": "", ".github/workflows/ci.yml": "", "_tools/t.go": "",
 	} {
 		if got := x.pathRefusal(x.entries[p]); got != want {
@@ -49,17 +51,23 @@ func TestExploreNotProjectSource(t *testing.T) {
 			t.Fatalf("listed %s", f.Path)
 		}
 	}
+	for p := range map[string]bool{"internal/build/x.go": true, "cmd/dist/main.go": true, "dist/app.js": true, "BUILD/x.c": true} {
+		if notProjectSource(p) && !excludedSource(p) {
+			t.Fatalf("%s refused by exploration but sent by the review", p)
+		}
+	}
 }
 
 // In a pull request a file the pull request does not change is refused,
-// unless the request already sent it: the boundary of the lead follow-up
-// (outsideChange), which reads again what the investigation sent.
+// unless the request already sent its code or tests: the boundary of the
+// lead follow-up (outsideChange), which reads again the code and test
+// excerpts the investigation sent. A sent document opens nothing.
 func TestExplorePullRequestBoundaryIsTheLeadBoundary(t *testing.T) {
 	j := exploreJob(t)
 	j.PullRequest = &domain.PullRequestJob{Changed: []string{"svc/b/charge.go"}}
 	s := exploreStage(t, j)
 	s.explorer = s.newExploreSource()
-	s.rec.Evidence = []record.Excerpt{{ID: "x", Path: "gateway.go", Kind: "code", Start: 1, End: 1}}
+	s.rec.Evidence = []record.Excerpt{{ID: "x", Path: "gateway.go", Kind: "code", Start: 1, End: 1}, {ID: "d", Path: "AGENTS.md", Kind: "document", Start: 1, End: 1}}
 	x := s.exploreRequest().(*exploreSource)
 	for p, want := range map[string]string{"svc/b/charge.go": "", "gateway.go": "", "AGENTS.md": explore.RefuseOutsideChange} {
 		if _, code, err := x.Lines(p); err != nil || code != want {
@@ -74,33 +82,22 @@ func TestExplorePullRequestBoundaryIsTheLeadBoundary(t *testing.T) {
 	}
 }
 
-// The tool list names only files a read may serve: a file found
-// unreadable by reading it (here a generated file) is no longer listed,
-// and no size is shown.
+// The tool list names only files a read may serve: a file whose content a
+// gate refuses (a generated header, a credential in the text) is never
+// listed, also before any read asked for it, and no size is shown.
 func TestExploreListOnlyReadable(t *testing.T) {
 	x := exploreStage(t, exploreJob(t)).newExploreSource()
-	listed := func(p string) bool {
-		for _, f := range x.Files() {
-			if f.Path == p {
-				return true
-			}
-		}
-		return false
-	}
-	if !listed("svc/a/gen.go") {
-		t.Fatal("gen.go not listed before it was read")
-	}
-	if _, code, _ := x.Lines("svc/a/gen.go"); code != explore.RefuseGenerated || listed("svc/a/gen.go") {
-		t.Fatalf("generated file %q still listed", code)
-	}
 	srv, err := explore.Start(x, explore.Budget{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
 	text, _ := callExploreTool(t, srv, "codeye_list_files", map[string]any{})
-	if strings.Contains(text, "bytes") || strings.Contains(text, "svc/a/gen.go") || !strings.Contains(text, "gateway.go\n") {
+	if strings.Contains(text, "bytes") || strings.Contains(text, "svc/a/gen.go") || strings.Contains(text, "svc/a/creds.go") || !strings.Contains(text, "gateway.go\n") {
 		t.Fatalf("list %q", text)
+	}
+	if _, code, _ := x.Lines("svc/a/gen.go"); code != explore.RefuseGenerated {
+		t.Fatalf("generated file %q", code)
 	}
 }
 

@@ -322,7 +322,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	case ToolSearch:
 		text, code, err = s.search(&c, args.Text, args.PathPrefix, remain, s.recordRoom())
 	case ToolList:
-		text, code = s.list(&c, args.PathPrefix, remain)
+		text, code, err = s.list(&c, args.PathPrefix, remain)
 	}
 	if err != nil {
 		// The platform fails a task whose source it cannot read; so does a
@@ -357,8 +357,9 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 // Record room. Every entry the log keeps is counted at its JSON size; a
 // read's entry also stands for the explored excerpt it adds to the record.
 // maxEntryBytes bounds what one call adds before its own checks: a read
-// (two paths of at most 4,096 bytes, its excerpt) or a search's query and
-// prefix; a search's hits are added only while they fit (search).
+// (two paths of at most maxPathBytes bytes as JSON, its excerpt) or a
+// search's query and prefix; a search's hits are added only while they fit
+// (search), each counted at its path's JSON length.
 // reserveBytes keeps room for the refusals that may follow the budget
 // message (the grace and the call that ends the model call).
 const (
@@ -386,10 +387,12 @@ func excerptBytes(path, id string, start, end int) int {
 // refusal code when the record cannot hold it (the call keeps its length
 // instead, record.ToolCall.ArgumentBytes). A path that looks like a
 // credential is refused as withheld, any other unrecordable path as an
-// invalid argument.
+// invalid argument; so is a path longer than maxPathBytes as JSON (a
+// character JSON escapes counts six bytes), which the record room does not
+// hold.
 func argument(c *Call, p string) (string, string) {
 	switch {
-	case record.RecordablePath(p):
+	case record.RecordablePath(p) && record.JSONLen(p) <= maxPathBytes+2:
 		return p, ""
 	case domain.ValidateEvidencePath(p) == nil:
 		c.ArgumentBytes = min(len(p), record.MaxArgumentBytes)
@@ -506,7 +509,7 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 			stored := 12
 			if len(hits) == 0 {
 				hit = "path: " + f.Path + "\n" + hit
-				stored += len(f.Path) + 8
+				stored += record.JSONLen(f.Path) + 6
 			}
 			if c.Hits == maxSearchHits || used+len(hit) > remain-noteBytes || stored > room {
 				c.Truncated = true
@@ -554,24 +557,43 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 // budget is spent below MinReadBytes, so a served call always has it.
 const noteBytes = 160
 
-func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
+// list names the files under prefix a read may serve. A file is listed only
+// once its content passed every gate (Source.Lines), so no withheld,
+// generated or unreadable file is named; the files checked are bounded as a
+// search's are (maxListEntries files, MaxSearchBytes bytes).
+func (s *Server) list(c *Call, prefix string, remain int) (string, string, error) {
 	if prefix = strings.TrimSuffix(prefix, "/"); prefix != "" {
 		var code string
 		if prefix, code = argument(c, prefix); code != "" {
-			return "", code
+			return "", code, nil
 		}
 	}
 	c.Path = prefix
 	var out strings.Builder
-	n := 0
+	n, scanned, bound := 0, 0, false
+	var scannedBytes int64
 	for _, f := range s.files0() {
 		if !under(f.Path, c.Path) {
 			continue
 		}
 		line := f.Path + "\n"
-		if n == maxListEntries || out.Len()+len(line) > remain-noteBytes {
+		switch {
+		case s.ctx.Err() != nil || n == maxListEntries || out.Len()+len(line) > remain-noteBytes:
 			c.Truncated = true
+		case scanned >= maxListEntries || scannedBytes+f.Size > MaxSearchBytes:
+			c.Truncated, bound = true, true
+		}
+		if c.Truncated {
 			break
+		}
+		scanned++
+		scannedBytes += f.Size
+		_, code, err := s.src.Lines(f.Path)
+		if err != nil {
+			return "", "", err
+		}
+		if code != "" {
+			continue
 		}
 		out.WriteString(line)
 		n++
@@ -579,18 +601,20 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string) {
 	text := out.String()
 	switch {
 	case n == 0 && c.Truncated:
-		text = "files exist, but none is listed\n"
+		text = "none is listed\n"
 	case n == 0:
 		text = "no files\n"
 	}
 	switch {
+	case bound:
+		text += fmt.Sprintf("(list cut: one listing checks at most %d files or %d MiB; narrow it with path_prefix)\n", maxListEntries, MaxSearchBytes>>20)
 	case c.Truncated && n == maxListEntries:
 		text += fmt.Sprintf("(list cut at %d paths: narrow it with path_prefix)\n", maxListEntries)
 	case c.Truncated:
 		text += "(list cut: the rest of this request's budget does not hold more paths)\n"
 	}
 	c.Bytes = len(text)
-	return text, ""
+	return text, "", nil
 }
 
 func (s *Server) files0() []File { return s.src.Files() }

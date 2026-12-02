@@ -77,8 +77,9 @@ type exploreSource struct {
 	s       *roleStage
 	entries map[string]source.Entry
 	changed map[string]bool // changedSet
-	// sent are the paths the request sent (exploreRequest): open across the
-	// pull request's boundary, as for the lead follow-up.
+	// sent are the code and test files the request sent (exploreRequest):
+	// open across the pull request's boundary, as the lead follow-up reads
+	// again the code and test excerpts the investigation carried.
 	sent map[string]bool
 	// refused keeps the refusal of a file found only by reading it (its
 	// content withheld, a generated header); no file's text is kept.
@@ -95,11 +96,13 @@ func (s *roleStage) newExploreSource() *exploreSource {
 	return x
 }
 
-// sendSent opens the paths of the excerpts the request sent across the pull
-// request's boundary.
+// sendSent opens the files of the code and test excerpts the request sent
+// across the pull request's boundary: the files the lead follow-up reads
+// again (newLeadResolver's sentPaths); a sent document does not open its
+// file.
 func (x *exploreSource) sendSent(evidence []record.Excerpt) {
 	for _, e := range evidence {
-		if e.Origin != record.OriginExplored {
+		if e.Origin != record.OriginExplored && (e.Kind == "code" || e.Kind == "test") {
 			x.sent[e.Path] = true
 		}
 	}

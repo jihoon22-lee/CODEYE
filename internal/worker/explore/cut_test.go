@@ -51,7 +51,7 @@ func TestCutResultsSayTheyWereCut(t *testing.T) {
 	s, _ = Start(newWideSource(), Budget{Bytes: 2048}, nil)
 	defer s.Close()
 	text, _ = callTool(t, s, "codeye_list_files", map[string]any{})
-	if text != "files exist, but none is listed\n(list cut: the rest of this request's budget does not hold more paths)\n" {
+	if text != "none is listed\n(list cut: the rest of this request's budget does not hold more paths)\n" {
 		t.Fatalf("budget cut list: %q", text)
 	}
 	if c := s.Close().Calls[0]; !c.Truncated || c.Bytes != len(text) {
