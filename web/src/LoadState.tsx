@@ -1,17 +1,21 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { ErrorText } from './format';
 import { ErrorNote } from './RunPanel';
 
 // What a screen shows before its data arrives and when reading it failed. The skeleton takes the
 // rough shape of what is coming (list rows, a table, a block of text) and carries the loading
 // sentence as its text alternative; the bars themselves are decoration and hidden from assistive
-// technology. live=false when the caller already sits in a live region.
+// technology. live=false when the caller already sits in a live region. A live region inserted
+// with its text already in it is not announced by every screen reader, so the region mounts empty
+// and the sentence follows once it is in the page.
 export type SkeletonShape = 'rows' | 'table' | 'block' | 'line';
 
 export function Skeleton({ label, shape = 'rows', count, live = true }: { label: string; shape?: SkeletonShape; count?: number; live?: boolean }) {
   const n = count ?? (shape === 'line' ? 1 : shape === 'block' ? 3 : 4);
+  const [mounted, setMounted] = useState(!live);
+  useEffect(() => setMounted(true), []);
   return <div className="skeleton" data-shape={shape} role={live ? 'status' : undefined}>
-    <span className="visually-hidden">{label}</span>
+    <span className="visually-hidden">{mounted ? label : ''}</span>
     <div aria-hidden="true">
       {Array.from({ length: n }, (_, i) => <div key={i} className="sk-row"><span className="sk-bar sk-main" />{shape !== 'line' && <span className="sk-bar sk-sub" />}</div>)}
     </div>
