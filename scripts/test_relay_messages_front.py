@@ -8,7 +8,9 @@ Run: python3 -m unittest discover -s scripts -p test_relay_messages_front.py -v
 """
 from __future__ import annotations
 
+import hashlib
 import http.client
+import http.server
 import json
 import os
 from pathlib import Path
@@ -109,7 +111,7 @@ class FrontCase(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         self.ledger_path = os.path.join(self.dir.name, "ledger.jsonl")
         self.ledger = g.Ledger(self.ledger_path, cap_microusd=self.cap_microusd, upstream_kind=g.TEST_UPSTREAM_KIND,
-                               model=SONNET)
+                               model=SONNET, messages_front=True)
         self.events = []
         self.gateway = self.make_gateway()
         self.relay = g.start_server(self.gateway)
@@ -118,7 +120,7 @@ class FrontCase(unittest.TestCase):
     def make_gateway(self, **options):
         return g.Gateway(model=SONNET, ledger=self.ledger, token=TOKEN, log=self.events.append,
                          upstream=g.LoopbackTestUpstream(self.server.server_address[1], SONNET),
-                         max_input_bytes=1 << 20, **options)
+                         max_input_bytes=1 << 20, **{"messages_front": True, **options})
 
     def tearDown(self):
         self.relay.shutdown()
@@ -260,7 +262,8 @@ class RefusedBeforeSpendingTests(FrontCase):
             "disabled thinking": (first_request(thinking={"type": "disabled"}), {}, "unsupported_thinking"),
             "one hour cache": (first_request(system=[{"type": "text", "text": "x", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
                                {}, "cache_control_not_allowed"),
-            "no effort": (first_request(output_config=None) | {"output_config": {}}, {}, "effort_missing"),
+            "empty output config": (first_request(output_config={}), {}, "unsupported_output_config"),
+            "other output config": (first_request(output_config={"effort": "low", "format": {}}), {}, "unsupported_output_config"),
             "effort the model does not take": (first_request(output_config={"effort": "minimal"}), {}, "invalid_reasoning_effort"),
             "output above the relay cap": (first_request(max_tokens=g.DEFAULT_MAX_OUTPUT_TOKENS + 1), {}, "max_tokens_above_relay_cap"),
             "other version": (first_request(), {"anthropic-version": "2026-10-21"}, "anthropic_version_not_allowed"),
@@ -432,27 +435,349 @@ class EchoTests(FrontCase):
 
 
 class ProcessTests(unittest.TestCase):
-    def test_a_claude_relay_declares_the_front_and_a_gpt_relay_does_not(self):
+    def serve(self, tmp, name, *extra, model=SONNET, ledger=None):
+        env = {k: v for k, v in os.environ.items() if k not in g.KEY_VARIABLES and not k.lower().endswith("_proxy")}
+        ready = os.path.join(tmp, name + ".json")
+        process = subprocess.Popen([sys.executable, str(SCRIPTS / "model_budget_relay.py"), "--ready-file", ready,
+                                    "--ledger", ledger or os.path.join(tmp, name + ".jsonl"), "--model", model,
+                                    "--effort", "medium", "--test-upstream", "http://127.0.0.1:9", *extra],
+                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 20
+            while not os.path.exists(ready):
+                if process.poll() is not None:
+                    return None, process.returncode, process.stderr.read().decode()
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            return json.loads(Path(ready).read_text()), None, ""
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.communicate(timeout=20)
+
+    def test_the_front_is_an_opt_in_of_a_claude_relay(self):
         tmp = tempfile.TemporaryDirectory(prefix="relay-front-proc-")
         self.addCleanup(tmp.cleanup)
-        env = {k: v for k, v in os.environ.items() if k not in g.KEY_VARIABLES and not k.lower().endswith("_proxy")}
-        for model, want in ((SONNET, {"tool_round_trips": "messages", "effort": "medium"}), ("gpt-6.2-sol", {})):
-            ready = os.path.join(tmp.name, model + ".json")
-            process = subprocess.Popen([sys.executable, str(SCRIPTS / "model_budget_relay.py"), "--ready-file", ready,
-                                        "--ledger", os.path.join(tmp.name, model + ".jsonl"), "--model", model,
-                                        "--effort", "medium", "--test-upstream", "http://127.0.0.1:9"],
-                                       env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                deadline = time.monotonic() + 20
-                while not os.path.exists(ready):
-                    self.assertIsNone(process.poll(), process.stderr.read() if process.poll() is not None else "")
-                    self.assertLess(time.monotonic(), deadline)
-                    time.sleep(0.05)
-                info = json.loads(Path(ready).read_text())
-                self.assertEqual({k: info.get(k) for k in ("tool_round_trips", "effort") if k in info}, want)
-            finally:
-                process.terminate()
-                process.communicate(timeout=20)
+        script = hashlib.sha256((SCRIPTS / "model_budget_relay.py").read_bytes()).hexdigest()
+        rates = g.token_rates_digest(SONNET)
+        # Without --messages-front a Claude relay declares no front (as on main) and names no effort.
+        plain, code, err = self.serve(tmp.name, "plain")
+        self.assertIsNotNone(plain, err)
+        self.assertNotIn("tool_round_trips", plain)
+        self.assertNotIn("effort", plain)
+        self.assertEqual(plain["script_sha256"], script)
+        front, code, err = self.serve(tmp.name, "front", "--messages-front", "--max-requests", "5000")
+        self.assertIsNotNone(front, err)
+        self.assertEqual((front["tool_round_trips"], front["script_sha256"], front["token_rates_sha256"]),
+                         ("messages", script, rates))
+        self.assertNotIn("effort", front)
+        header = json.loads(Path(tmp.name, "front.jsonl").read_text().splitlines()[0])
+        self.assertEqual((header["messages_front"], header["token_rates_nanousd"], header["max_requests"]),
+                         (True, g.TOKEN_RATES_NANOUSD[SONNET], 5000))
+        # A gpt-* relay has no front; 5000 requests need the front.
+        _, code, err = self.serve(tmp.name, "gpt", "--messages-front", model="gpt-6.2-sol")
+        self.assertEqual(code, 2, err)
+        _, code, err = self.serve(tmp.name, "many", "--max-requests", "5000")
+        self.assertEqual(code, 2, err)
+        self.assertIn("--messages-front", err)
+        # A ledger is never shared between a front and a chat relay.
+        _, code, err = self.serve(tmp.name, "mixed", ledger=os.path.join(tmp.name, "front.jsonl"))
+        self.assertEqual(code, 1, err)
+        self.assertIn("Messages front", err)
+
+    def test_a_claude_ledger_without_its_token_rates_cannot_serve_the_front(self):
+        tmp = tempfile.TemporaryDirectory(prefix="relay-front-old-")
+        self.addCleanup(tmp.cleanup)
+        old = os.path.join(tmp.name, "old.jsonl")
+        header = {"type": "header", "v": g.LEDGER_VERSION, "created_at": "2026-11-30T00:00:00Z", "cap_microusd": 1_000_000,
+                  "max_requests": 200, "pricing": g.pricing_for(SONNET), "upstream": g.TEST_UPSTREAM_KIND, "model": SONNET}
+        fd = os.open(old, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.write(fd, (json.dumps(header) + "\n").encode())
+        os.close(fd)
+        g.Ledger(old, upstream_kind=g.TEST_UPSTREAM_KIND, model=SONNET).close()  # the chat front still opens it
+        with self.assertRaisesRegex(g.LedgerError, "token rates"):
+            g.Ledger(old, upstream_kind=g.TEST_UPSTREAM_KIND, model=SONNET, messages_front=True)
+        # A header whose rates differ from this relay's is refused on every open.
+        changed = dict(header, token_rates_nanousd=dict(g.TOKEN_RATES_NANOUSD[SONNET], cache_read=50), messages_front=True)
+        Path(old).write_text(json.dumps(changed) + "\n")
+        with self.assertRaisesRegex(g.LedgerError, "pricing"):
+            g.Ledger(old, create=False)
+
+
+class StrictBodyTests(FrontCase):
+    """A front body is read once, strictly, as the upstream would read it:
+    two readers that disagree on a body could bill what the ledger never
+    checked."""
+
+    def test_ambiguous_bodies_are_refused_before_spending(self):
+        body = json.dumps(first_request())
+        cases = {
+            "duplicate top-level key": body[:-1] + ', "model": "claude-opus-5-5"}',
+            "duplicate nested key": body.replace('"type": "auto"', '"type": "auto", "type": "any"'),
+            "NaN": body.replace('"max_tokens": 4096', '"max_tokens": NaN'),
+            "Infinity": body.replace('"max_tokens": 4096', '"max_tokens": Infinity'),
+            "lone surrogate": body.replace("Return candidates.", "Return \\ud800 candidates."),
+        }
+        raws = {name: text.encode() for name, text in cases.items()}
+        raws["UTF-16 body"] = body.encode("utf-16")
+        raws["UTF-16 without BOM"] = body.encode("utf-16-le")
+        raws["UTF-8 BOM"] = b"\xef\xbb\xbf" + body.encode()
+        raws["invalid UTF-8"] = body.replace("Return", "Retérn").encode("latin-1")
+        for name, raw in raws.items():
+            with self.subTest(name):
+                (status, _, error), _ = self.post(None, raw=raw)
+                self.assertEqual(status, 400, error)
+                self.assertEqual(json.loads(error)["error"]["code"], "invalid_json")
+        self.assertEqual(self.upstream_calls(), [])
+        self.assertEqual(self.records("reserve"), [])
+        self.assertEqual([r["code"] for r in self.records("rejected")], ["invalid_json"] * len(raws))
+        # A pair of escapes that forms one character is a character.
+        (status, _, raw), _ = self.post(None, raw=body.replace("Return", "Return \\ud83d\\ude00").encode())
+        self.assertEqual(status, 200, raw)
+
+    def test_a_session_id_with_a_trailing_newline_is_not_a_conversation(self):
+        for session in ("ses_front0123456789abcdef\n", "ses_front0123456789abcdef\r"):
+            with self.subTest(repr(session)):
+                with self.assertRaises(g.RequestRejected) as raised:
+                    g.prepare_front(b"{}", first_request(), {"anthropic-version": "2023-06-01",
+                                                            "x-opencode-session-id": session, "anthropic-beta": BETAS},
+                                    SONNET, 1 << 20, 4096)
+                self.assertEqual(raised.exception.code, "conversation_unattributed")
+
+
+class EffortTests(FrontCase):
+    def test_a_request_without_effort_is_forwarded_as_built_and_recorded_absent(self):
+        body = first_request()
+        del body["output_config"]
+        (status, _, raw), sent = self.post(body)
+        self.assertEqual(status, 200, raw)
+        forwarded = json.loads((self.dump / "0001.json").read_text())
+        self.assertEqual(forwarded, json.loads(sent))
+        self.assertNotIn("output_config", forwarded)
+        reserve = self.records("reserve")[0]
+        self.assertEqual((reserve["effort"], reserve["effort_source"]), (None, "absent"))
+        self.assertEqual(self.ledger.report()["requests_by_effort"], {"absent": 1})
+        # A named effort is still checked against the model's list and kept.
+        (status, _, _), _ = self.post(first_request(output_config={"effort": "xhigh"}), {"x-opencode-session-id": SESSION + "x"})
+        self.assertEqual(status, 200)
+        reserve = self.records("reserve")[1]
+        self.assertEqual((reserve["effort"], reserve["effort_source"]), ("xhigh", "client"))
+
+
+class ReplayedOutputTests(FrontCase):
+    def test_a_later_turn_reserves_for_the_output_it_replays(self):
+        body = first_request()
+        (_, _, raw), _ = self.post(body)
+        body = next_request(body, raw, "a.go")
+        (status, _, raw), sent = self.post(body)
+        self.assertEqual(status, 200, raw)
+        first, second = self.records("settle")[:2]
+        reserve = self.records("reserve")[1]
+        replayed = first["detail"]["tokens"]["output"]
+        self.assertGreater(replayed, 0)
+        self.assertEqual(reserve["replayed_output_tokens"], replayed)
+        rates = g.TOKEN_RATES_NANOUSD[SONNET]
+        bound, reserved = g.front_reservation(len(sent), len(body["messages"]), True, body["max_tokens"], rates,
+                                              replayed_tokens=replayed)
+        self.assertEqual((reserve["input_token_bound"], reserve["reserved_microusd"]), (bound, reserved))
+        self.assertEqual(bound, g.front_reservation(len(sent), len(body["messages"]), True, body["max_tokens"], rates)[0]
+                         + replayed)
+        # The ledger checks the figure under its lock: a turn whose replayed
+        # output disagrees with the ledger's settled turns is unattributed.
+        state = g.Ledger._state(self.records())
+        front = dict(reserve, turn=3, prefix_sha256=reserve["messages_sha256"],
+                     replayed_output_tokens=replayed)  # misses turn 2's output
+        self.assertEqual(g.Ledger._conversation_refusal(state, front), "conversation_unattributed")
+        front["replayed_output_tokens"] = replayed + second["detail"]["tokens"]["output"]
+        self.assertIsNone(g.Ledger._conversation_refusal(state, front))
+
+
+class UsageBoundsTests(unittest.TestCase):
+    def stream(self, usage, **message):
+        start = {"type": "message_start", "message": {"type": "message", "model": SONNET, "content": [],
+                                                      "usage": usage, **message}}
+        delta = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 10}}
+        events = (start, delta, {"type": "message_stop"})
+        return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+
+    def prepared(self):
+        return {"reserved_microusd": 50_000, "stream": True, "input_token_bound": 10_000, "output_cap": 1000,
+                "rates": g.TOKEN_RATES_NANOUSD[SONNET]}
+
+    def test_usage_the_rates_do_not_price_halts_the_relay(self):
+        base = {"input_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        fine = [base, dict(base, service_tier="standard"), dict(base, service_tier=None, inference_geo="global"),
+                dict(base, cache_creation={"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 0}),
+                dict(base, server_tool_use={"web_search_requests": 0, "web_fetch_requests": 0}),
+                dict(base, inference_geo="not_available")]
+        for usage in fine:
+            with self.subTest(usage=usage):
+                self.assertEqual(g.evaluate_front(200, self.stream(usage), self.prepared(), SONNET)["status"], "ok")
+        bad = {"priority tier": dict(base, service_tier="priority"), "batch tier": dict(base, service_tier="batch"),
+               "us inference": dict(base, inference_geo="us"),
+               "server tool": dict(base, server_tool_use={"web_search_requests": 1}),
+               "unknown count": dict(base, audio_input_tokens=5),
+               "unknown nested count": dict(base, cache_creation={"ephemeral_5m_input_tokens": 0, "ephemeral_24h_input_tokens": 3}),
+               "unknown speed": dict(base, speed="fast")}
+        for name, usage in bad.items():
+            with self.subTest(name):
+                outcome = g.evaluate_front(200, self.stream(usage), self.prepared(), SONNET)
+                self.assertEqual((outcome["status"], outcome["halt"], outcome["ok"]),
+                                 ("usage_out_of_bounds", "usage_out_of_bounds", False))
+                self.assertGreaterEqual(outcome["charged"], 50_000)
+        # An unknown key that counts nothing is no charge.
+        self.assertEqual(g.evaluate_front(200, self.stream(dict(base, audio_input_tokens=0)), self.prepared(), SONNET)["status"], "ok")
+
+
+class ResponseCapTests(unittest.TestCase):
+    def test_the_largest_reply_fits_the_front_response_cap(self):
+        self.assertGreaterEqual(g.front_response_cap(g.HARD_MAX_OUTPUT_TOKENS), g.HARD_MAX_OUTPUT_TOKENS * 512)
+        self.assertEqual(g.front_response_cap(1), g.MAX_RESPONSE_BYTES)
+        body = b"x" * (g.MAX_RESPONSE_BYTES + 10)
+
+        class Big(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Big)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        upstream = g.LoopbackTestUpstream(server.server_address[1], SONNET)
+        with self.assertRaises(g.UpstreamFailure) as raised:
+            upstream.post(b"{}", time.monotonic() + 20)
+        self.assertEqual(raised.exception.kind, "response_too_large")
+        status, raw = upstream.post(b"{}", time.monotonic() + 20, max_bytes=g.front_response_cap(16384))
+        self.assertEqual((status, len(raw)), (200, len(body)))
+
+
+class HeaderTests(FrontCase):
+    def test_only_the_relays_own_credentials_and_the_allowed_headers_reach_upstream(self):
+        (status, _, raw), _ = self.post(first_request(), {"x-custom-trace": "abc",
+                                                          "anthropic-dangerous-direct-browser-access": "true"})
+        self.assertEqual(status, 200, raw)
+        headers = json.loads(sorted(self.dump.glob("*.headers"))[-1].read_text())
+        self.assertNotIn("x-custom-trace", headers)
+        self.assertNotIn("anthropic-dangerous-direct-browser-access", headers)
+        self.assertNotIn("x-opencode-session-id", headers)
+        self.assertEqual(set(headers) - {"host", "accept-encoding", "content-length", "connection"},
+                         {"anthropic-beta", "anthropic-version", "content-type", "accept", "user-agent"})
+        # The upstream key the relay sends is its own (a dummy here), never the client's token.
+        seen = []
+        original = self.fake.respond
+
+        def spy(payload, api="responses", headers=None):
+            seen.append({k.lower(): v for k, v in (headers or {}).items()})
+            return original(payload, api, headers)
+        self.fake.respond = spy
+        (status, _, raw), _ = self.post(first_request(), {"x-opencode-session-id": SESSION + "k"})
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(seen[-1]["x-api-key"], g.TEST_UPSTREAM_KEY)
+        self.assertNotIn(TOKEN, json.dumps(seen))
+
+
+class FailureTests(FrontCase):
+    def test_an_errored_turn_is_charged_its_reservation_and_three_halt_the_relay(self):
+        self.fake.mode = "fail"
+        for n in range(3):
+            (status, _, error), _ = self.post(first_request(), {"x-opencode-session-id": f"{SESSION}f{n}"})
+            self.assertEqual(status, 424, error)
+            self.assertEqual(json.loads(error)["error"]["upstream_status"], 500)
+        settles, reserves = self.records("settle"), self.records("reserve")
+        self.assertEqual([s["status"] for s in settles], ["http_error"] * 3)
+        self.assertEqual([s["charged_microusd"] for s in settles], [r["reserved_microusd"] for r in reserves])
+        self.assertEqual([h["reason"] for h in self.records("halt")], ["consecutive_failures"])
+        (status, _, error), _ = self.post(first_request(), {"x-opencode-session-id": SESSION + "after"})
+        self.assertEqual((status, json.loads(error)["error"]["code"]), (402, "relay_halted"))
+        self.assertEqual(len(self.upstream_calls()), 3)
+
+    def test_a_refusal_is_charged_its_reservation_and_ends_the_conversation(self):
+        original = self.fake.respond
+
+        def refuse(payload, api="responses", headers=None):
+            status, body = original(payload, api, headers)
+            return status, dict(body, stop_reason="refusal", content=[])
+        self.fake.respond = refuse
+        body = first_request(stream=False)
+        (status, _, error), _ = self.post(body)
+        self.assertEqual((status, json.loads(error)["error"]["code"]), (424, "upstream_refusal"))
+        settle, reserve = self.records("settle")[0], self.records("reserve")[0]
+        self.assertEqual((settle["status"], settle["charged_microusd"]), ("refusal", reserve["reserved_microusd"]))
+
+
+class RestartTests(FrontCase):
+    def test_a_conversation_continues_on_a_restarted_relay(self):
+        body = first_request()
+        (_, _, raw), _ = self.post(body)
+        self.relay.shutdown()
+        self.relay.server_close()
+        self.ledger.close()
+        self.ledger = g.Ledger(self.ledger_path, upstream_kind=g.TEST_UPSTREAM_KIND, model=SONNET, messages_front=True)
+        self.gateway = self.make_gateway()
+        self.relay = g.start_server(self.gateway)
+        threading.Thread(target=self.relay.serve_forever, daemon=True).start()
+        (status, _, raw), _ = self.post(next_request(body, raw, "a.go"))
+        self.assertEqual(status, 200, raw)
+        self.assertEqual([(r["conversation"], r["turn"]) for r in self.records("reserve")], [(SESSION, 1), (SESSION, 2)])
+
+
+class ConcurrencyTests(FrontCase):
+    cap_microusd = 200_000
+
+    def test_concurrent_turns_never_commit_past_the_cap(self):
+        self.fake.mode = "expensive"  # every turn settles near its bound
+        results = []
+
+        def one(n):
+            results.append(self.post(first_request(max_tokens=2048), {"x-opencode-session-id": f"{SESSION}c{n:02d}"})[0][0])
+        threads = [threading.Thread(target=one, args=(n,)) for n in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        self.assertEqual(len(results), 12)
+        self.assertIn(402, results)
+        self.assertIn(200, results)
+        report = self.ledger.report()
+        self.assertLessEqual(report["charged_microusd_total"], self.cap_microusd)
+        self.assertLessEqual(sum(s["charged_microusd"] for s in self.records("settle")), self.cap_microusd)
+        self.assertEqual(len(self.records("refused")), results.count(402))
+        self.assertEqual(len(self.upstream_calls()), results.count(200))
+
+
+class FrontOnlyWhenServedTests(FrontCase):
+    def test_a_relay_started_without_the_front_answers_404(self):
+        self.relay.shutdown()
+        self.relay.server_close()
+        self.gateway = self.make_gateway(messages_front=False)
+        self.relay = g.start_server(self.gateway)
+        threading.Thread(target=self.relay.serve_forever, daemon=True).start()
+        (status, _, error), _ = self.post(first_request())
+        self.assertEqual((status, json.loads(error)["error"]["code"]), (404, "messages_front_not_served"))
+        self.assertEqual(self.upstream_calls(), [])
+
+
+class BlockedRecordTests(FrontCase):
+    def test_a_blocked_turn_names_its_conversation_and_turn(self):
+        doc = {"schema": g.FORBIDDEN_SCHEMA, "version": g.FORBIDDEN_VERSION, "normalization": g.FORBIDDEN_NORMALIZATION,
+               "entries": [{"id": "leak-1", "text": "double charge window", "mode": "words"}]}
+        self.relay.shutdown()
+        self.relay.server_close()
+        self.gateway = self.make_gateway(forbidden=g.ForbiddenPhrases(json.dumps(doc).encode()))
+        self.relay = g.start_server(self.gateway)
+        threading.Thread(target=self.relay.serve_forever, daemon=True).start()
+        body = first_request()
+        (_, _, raw), _ = self.post(body)
+        self.post(next_request(body, raw, "the double charge window"))
+        blocked = self.records("blocked")[0]
+        self.assertEqual((blocked["api"], blocked["conversation"], blocked["turn"]), ("messages", SESSION, 2))
 
 
 if __name__ == "__main__":

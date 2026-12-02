@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """QA-only loopback relay: Chat Completions in (OpenCode), one pinned paid API out.
 
-A Claude relay also serves the Messages front (POST /v1/messages): the tool
-round trips of an exploring review call, each upstream request one ledger
-entry. A front request is checked against fixed rules (the platform's three
-read-only tools, adaptive thinking, the measured fields and betas, cache
-breakpoints of five minutes, a conversation the ledger can attribute),
-scanned, reserved at the dearest input rate, forwarded byte for byte with its
-anthropic-beta, settled per token kind (input, cache write, cache read,
-output) and answered with the upstream's own bytes. The chat completions
-front is unchanged.
+A Claude relay started with --messages-front also serves the Messages front
+(POST /v1/messages), and the product then sends every review call there: each
+upstream request (one turn of a call's tool round trips) is one ledger entry.
+A front request is read strictly (UTF-8, no duplicate keys, no NaN, no lone
+surrogate), checked against fixed rules (the platform's three read-only
+tools, adaptive thinking, the measured fields and betas, cache breakpoints of
+five minutes, a conversation the ledger can attribute), scanned, reserved at
+the dearest input rate, forwarded byte for byte with its anthropic-beta,
+settled per token kind (input, cache write, cache read, output) and answered
+once, when the upstream reply is complete, with the upstream's own bytes.
+Without the flag the relay is the chat completions relay it always was.
 
 This is NOT a CODEYE product component and not the product model path (D10).
 It exists only for a human-approved, budget-capped OpenCode integration probe.
@@ -133,8 +135,12 @@ FIXED_PROMPT_TOKENS = 256
 # per token kind in nanoUSD per token (USD per 1M tokens x 1000) from the
 # Anthropic pricing page (platform.claude.com/docs/en/about-claude/pricing,
 # read 2026-12-02): base input, 5-minute and 1-hour cache writes, cache reads
-# and output (thinking included). Base input and output equal WORST_RATES;
-# the ledger header keeps those, so existing Claude ledgers stay valid.
+# and output (thinking included). Each figure is the model's own listed price,
+# not a multiple of its input price. Base input and output equal WORST_RATES.
+# A new Claude ledger records this table in its header and every open checks
+# it; a ledger without it (created before the table) cannot serve the front.
+# Both models bill their whole context window at these rates (the page has
+# no long-context tier for them), so no request size changes a rate.
 TOKEN_RATES_NANOUSD = {
     "claude-opus-5-5": {"input": 4000, "cache_write_5m": 5000, "cache_write_1h": 8000, "cache_read": 200,
                         "output": 20000},
@@ -168,7 +174,15 @@ ALLOWED_BETAS = (BLOCK_BINDING_BETA, "structured-outputs-2025-11-13")
 # OpenCode names its session on every request; one product call is one
 # session, so it identifies the conversation.
 CONVERSATION_HEADER = "X-Opencode-Session-Id"
-CONVERSATION_ID = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+CONVERSATION_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")  # used with fullmatch only
+# Usage keys the per-kind rates price. Any other key that counts something
+# (a non-zero number), a service tier other than standard, a fast speed or a
+# regional inference multiplier is a charge the ledger cannot price: the turn
+# is charged at least its reservation and the relay halts.
+PRICED_USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+PRICED_CACHE_CREATION = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+STANDARD_USAGE_LABELS = {"service_tier": (None, "standard"), "speed": (None, "standard"),
+                         "inference_geo": (None, "global", "not_available")}
 FRONT_PATH = "/v1/messages"
 # Stop reasons that deliver a turn on the front: a tool call is a turn.
 FRONT_FINISH = ("end_turn", "max_tokens", "tool_use")
@@ -189,6 +203,9 @@ DEFAULT_MAX_INPUT_BYTES = (256 << 10) + OPENCODE_MESSAGE_BYTES
 HARD_MAX_INPUT_BYTES = (1 << 20) + OPENCODE_MESSAGE_BYTES
 DEFAULT_MAX_REQUESTS = 200
 HARD_MAX_REQUESTS = 1000
+# On the Messages front every turn is a request: an exploring variant needs
+# planned calls x turns, so a front ledger may allow more.
+HARD_MAX_REQUESTS_FRONT = 5000
 FAILURE_HALT_THRESHOLD = 3
 
 # A request body carries its messages JSON-escaped; a response carries up to
@@ -196,6 +213,9 @@ FAILURE_HALT_THRESHOLD = 3
 MAX_BODY_BYTES = 4 << 20
 MAX_HEADER_BYTES = 16384
 MAX_RESPONSE_BYTES = 4 << 20
+# A front reply is a stream of small events: FRONT_BYTES_PER_TOKEN bounds one
+# output token with its event framing, so the largest max_tokens fits.
+FRONT_BYTES_PER_TOKEN = 512
 CLIENT_IO_TIMEOUT_S = 30.0
 # The worker's default model call timeout (opencode.DefaultTimeout) and its
 # longest (opencode.MaxTimeout). --upstream-deadline picks the total time one
@@ -235,6 +255,66 @@ def pricing_for(model: str | None) -> dict:
 
 for _model, _rates in TOKEN_RATES_NANOUSD.items():
     assert (_rates["input"], _rates["output"]) == tuple(1000 * r for r in WORST_RATES[_model]), _model
+
+
+def token_rates_digest(model: str) -> str:
+    """sha256 of a Claude model's per-kind rate table, as the ready file
+    names it for the evaluation runner's arm check."""
+    data = json.dumps(TOKEN_RATES_NANOUSD[model], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def front_response_cap(output_cap: int) -> int:
+    """The largest front reply the relay reads for a turn of output_cap tokens."""
+    return max(MAX_RESPONSE_BYTES, output_cap * FRONT_BYTES_PER_TOKEN + (1 << 20))
+
+
+class _Invalid(ValueError):
+    pass
+
+
+def _no_duplicates(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _Invalid("duplicate key")
+        out[key] = value
+    return out
+
+
+def _constant(name):
+    raise _Invalid("non-finite number")
+
+
+def _check_text(node) -> None:
+    """Raise on a string (key or value) that is not valid Unicode text: a
+    lone surrogate from a \\uD800 escape."""
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            item.encode("utf-8")
+        elif isinstance(item, dict):
+            for key, value in item.items():
+                key.encode("utf-8")
+                stack.append(value)
+        elif isinstance(item, list):
+            stack.extend(item)
+
+
+def strict_json(raw: bytes):
+    """A front body as exactly one reading: UTF-8 without a byte order mark
+    (never UTF-16 or UTF-32), no duplicate key at any depth, no NaN or
+    Infinity, no lone surrogate. ValueError otherwise."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raise _Invalid("byte order mark")
+    try:
+        text = raw.decode("utf-8")
+        value = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_constant)
+        _check_text(value)
+    except (UnicodeError, RecursionError) as exc:
+        raise _Invalid(type(exc).__name__) from None
+    return value
 
 
 ALLOWED_ROLES = ("system", "developer", "user", "assistant")
@@ -375,7 +455,7 @@ class Ledger:
     def __init__(self, path: str, *, cap_microusd: int | None = None,
                  max_requests: int | None = None, create: bool = True,
                  upstream_kind: str | None = None, model: str | None = None,
-                 effort: str | None = None):
+                 effort: str | None = None, messages_front: bool | None = None):
         """upstream_kind: None (report/clear-halt: any ledger), OPENAI or
         ANTHROPIC (a pinned endpoint; refuses a ledger of any other upstream)
         or TEST_UPSTREAM_KIND (refuses a real ledger; a new test ledger is
@@ -387,7 +467,13 @@ class Ledger:
         name none); the header of a new ledger records it and a relay refuses
         a ledger of another default (a header without the field is
         DEFAULT_EFFORT). Requests that name their own effort share the ledger
-        and its cap; each reserve records the effort sent. None: any effort."""
+        and its cap; each reserve records the effort sent. None: any effort.
+        messages_front: whether the relay serves the Messages front. A new
+        Claude ledger records its per-kind token rates and, with the front,
+        `messages_front` (its request limit may then reach
+        HARD_MAX_REQUESTS_FRONT); a ledger is never shared between a front
+        and a chat relay, and one without token rates cannot serve the
+        front. None: either (report/clear-halt)."""
         self.path = path
         self._thread_lock = threading.Lock()
         flags = os.O_RDWR | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW
@@ -417,6 +503,9 @@ class Ledger:
                         header["upstream"] = upstream_kind  # OpenAI ledgers keep the original header
                     if model is not None and upstream_of(model) == ANTHROPIC:
                         header["model"] = model
+                        header["token_rates_nanousd"] = TOKEN_RATES_NANOUSD[model]
+                    if messages_front:
+                        header["messages_front"] = True
                     if effort is not None:
                         header["effort"] = effort
                     self._append(header)
@@ -435,6 +524,12 @@ class Ledger:
                         raise LedgerError("ledger was started at reasoning effort "
                                           + str(records[0].get("effort", DEFAULT_EFFORT))[:16]
                                           + "; use a separate ledger for each effort")
+                    if messages_front and "token_rates_nanousd" not in records[0]:
+                        raise LedgerError("ledger has no per-kind token rates (it predates the Messages front); "
+                                          "start a new ledger for the Messages front")
+                    if messages_front is not None and bool(records[0].get("messages_front")) != bool(messages_front):
+                        raise LedgerError("ledger was started " + ("with" if records[0].get("messages_front") else "without")
+                                          + " the Messages front; use a separate ledger for each relay front")
                     state = self._state(records)
                     if cap_microusd is not None and cap_microusd < state["cap_microusd"]:
                         self._append({"type": "cap", "at": _now(), "cap_microusd": cap_microusd})
@@ -499,7 +594,8 @@ class Ledger:
             if head.get("type") != "header" or head.get("v") != LEDGER_VERSION:
                 raise LedgerError("ledger header missing or unsupported version")
             model = head.get("model")
-            if model is not None and model not in ANTHROPIC_MODELS or head.get("pricing") != pricing_for(model):
+            if model is not None and model not in ANTHROPIC_MODELS or head.get("pricing") != pricing_for(model) \
+                    or "token_rates_nanousd" in head and head["token_rates_nanousd"] != TOKEN_RATES_NANOUSD.get(model):
                 raise LedgerError("ledger pricing differs from this relay version")
         return records
 
@@ -515,7 +611,7 @@ class Ledger:
     def _state(records: list[dict]) -> dict:
         head = records[0]
         cap = min(head["cap_microusd"], HARD_CAP_MICROUSD)
-        max_requests = min(head["max_requests"], HARD_MAX_REQUESTS)
+        max_requests = min(head["max_requests"], HARD_MAX_REQUESTS_FRONT if head.get("messages_front") else HARD_MAX_REQUESTS)
         reserves: dict[str, dict] = {}
         settles: dict[str, dict] = {}
         halted, halt_reasons, failures = False, [], 0
@@ -571,7 +667,8 @@ class Ledger:
         refused here, under the lock, before anything is reserved."""
         with self._locked() as records:
             state = self._state(records)
-            turn = {"conversation": front["conversation"], "turn": front["turn"]} if front else {}
+            turn = {"api": "messages", "conversation": front["conversation"], "turn": front["turn"]} if front \
+                else {"api": "chat_completions"}
             if front is not None:
                 code = self._conversation_refusal(state, front)
                 if code is not None:
@@ -591,13 +688,16 @@ class Ledger:
                               "reserved_microusd": reserved_microusd, **turn})
                 raise BudgetRefused(refused)
             rid = uuid.uuid4().hex
-            self._append({"type": "reserve", "id": rid, "at": _now(), "pid": os.getpid(),
+            self._append({"type": "reserve", "id": rid, "at": _now(), "pid": os.getpid(), "api": "chat_completions",
                           "model": model, "reserved_microusd": reserved_microusd,
                           "input_bytes": input_bytes, "input_token_bound": input_token_bound,
                           "message_count": message_count, "output_cap": output_cap,
                           "dropped_keys": dropped_keys, "role_hint": role_hint,
-                          # The effort sent and whether the client named it.
-                          **({"effort": effort, "effort_source": effort_source} if effort is not None else {}),
+                          # The effort sent and whether the client named it; a
+                          # front request without one runs at the provider's
+                          # default (effort None, source "absent").
+                          **({"effort": effort, "effort_source": effort_source}
+                             if effort is not None or effort_source is not None else {}),
                           # A client that asked for more output than --max-output-tokens.
                           **({"output_cap_requested": output_cap_requested}
                              if output_cap_requested is not None else {}),
@@ -613,7 +713,8 @@ class Ledger:
         continues one: turn k - 1 of the same id was reserved with exactly
         the messages this turn repeats before its own last two (the model's
         tool call and its results), settled with a tool call, and no later
-        turn exists."""
+        turn exists; its replayed_output_tokens, when given, equals the
+        output the ledger settled for the earlier turns."""
         mine = [r for r in state["reserves"].values() if r.get("conversation") == front["conversation"]]
         turn = front["turn"]
         if turn > MAX_CONVERSATION_TURNS:
@@ -629,7 +730,28 @@ class Ledger:
         if settle is None or (settle.get("detail") or {}).get("stop_reason") != "tool_use" \
                 or settle.get("status") not in NON_FAILURE_STATUSES:
             return "conversation_unattributed"
+        replayed = front.get("replayed_output_tokens")
+        if replayed is not None and replayed != Ledger._replayed(state, front["conversation"]):
+            return "conversation_unattributed"
         return None
+
+    @staticmethod
+    def _replayed(state: dict, conversation: str) -> int:
+        """Output tokens settled for a conversation's turns so far: the
+        thinking and tool calls a later turn sends back count as its input,
+        whatever their size in the request body."""
+        total = 0
+        for rid, reserve in state["reserves"].items():
+            if reserve.get("conversation") != conversation:
+                continue
+            tokens = ((state["settles"].get(rid) or {}).get("detail") or {}).get("tokens") or {}
+            if _is_count(tokens.get("output")):
+                total += tokens["output"]
+        return total
+
+    def replayed_output(self, conversation: str) -> int:
+        with self._locked() as records:
+            return self._replayed(self._state(records), conversation)
 
     def settle(self, rid: str, *, status: str, charged_microusd: int, usage: dict | None,
                detail: dict | None = None, halt_reason: str | None = None) -> None:
@@ -657,13 +779,15 @@ class Ledger:
                           "allow_model_echo": bool(allow_model_echo)})
 
     def block(self, *, matches: list[str], match_count: int, input_bytes: int, message_count: int,
-              role_hint: str | None, echo_matches: list[str] | None = None) -> None:
-        """A request that would have carried answer text: recorded, never reserved or charged."""
+              role_hint: str | None, echo_matches: list[str] | None = None, extra: dict | None = None) -> None:
+        """A request that would have carried answer text: recorded, never reserved or charged.
+        extra: the front's api, conversation and turn."""
         with self._locked():
             self._append({"type": "blocked", "at": _now(), "pid": os.getpid(), "status": BLOCKED_STATUS,
                           "matches": matches[:MAX_RECORDED_MATCHES], "match_count": match_count,
                           "input_bytes": input_bytes, "message_count": message_count, "role_hint": role_hint,
-                          **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES]} if echo_matches else {})})
+                          **({"echo_matches": echo_matches[:MAX_RECORDED_MATCHES]} if echo_matches else {}),
+                          **(extra or {"api": "chat_completions"})})
 
     def reject(self, *, code: str, effort, extra: dict | None = None) -> None:
         """A request refused before any reservation (an effort the model does not take, a
@@ -672,7 +796,8 @@ class Ledger:
         the front's conversation, turn and role hint."""
         with self._locked():
             self._append({"type": "rejected", "at": _now(), "pid": os.getpid(), "code": code,
-                          "effort": effort if isinstance(effort, str) else None, **(extra or {})})
+                          "effort": effort if isinstance(effort, str) else None,
+                          **(extra or {"api": "chat_completions"})})
 
     @staticmethod
     def _front_report(state: dict) -> dict:
@@ -728,11 +853,12 @@ class Ledger:
         usage_totals = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0,
                         "reasoning_tokens": 0}
         # The effort each request was sent at (a reserve without the field ran
-        # at the ledger's default).
+        # at the ledger's default; "absent": a front request that named none
+        # ran at the provider's default).
         default_effort = records[0].get("effort", DEFAULT_EFFORT)
         requests_by_effort: dict[str, int] = {}
         for reserve in state["reserves"].values():
-            effort = str(reserve.get("effort", default_effort))
+            effort = "absent" if reserve.get("effort_source") == "absent" else str(reserve.get("effort", default_effort))
             requests_by_effort[effort] = requests_by_effort.get(effort, 0) + 1
         by_status: dict[str, int] = {}
         standard_tenths = 0
@@ -772,6 +898,8 @@ class Ledger:
             "effort": default_effort,
             "requests_by_effort": requests_by_effort,
             "pricing": records[0]["pricing"],
+            "relay_front": "messages" if records[0].get("messages_front") else "chat_completions",
+            **({"token_rates_nanousd": records[0]["token_rates_nanousd"]} if "token_rates_nanousd" in records[0] else {}),
             "refused_by_code": refused_by_code,
             "blocked_answer_leaks": sum(blocked_by_role.values()),
             "blocked_by_role": blocked_by_role,
@@ -966,17 +1094,20 @@ def messages_digest(messages: list) -> str:
 
 
 def front_reservation(body_bytes: int, message_count: int, tools: bool, output_cap: int,
-                      rates: dict) -> tuple[int, int]:
+                      rates: dict, replayed_tokens: int = 0) -> tuple[int, int]:
     """(input token upper bound, reserved microUSD) of a front turn. Every
     token of the prompt covers at least one byte of the request body (text,
     tool definitions and inputs, tool results, thinking blocks and their
     signatures, JSON syntax), plus the per-message and fixed allowances and
-    the API's tool system prompt. The whole bound is priced at the 5-minute
+    the API's tool system prompt, plus replayed_tokens: the output tokens the
+    conversation's earlier turns were settled for (their thinking comes back
+    as input, and an omitted thinking display sends it as a signature far
+    smaller than its tokens). The whole bound is priced at the 5-minute
     cache write rate, the dearest kind an accepted request can be billed
     for input (a cache hit is never assumed), and doubled like every
     reservation."""
     bound = body_bytes + PER_MESSAGE_TOKENS * message_count + FIXED_PROMPT_TOKENS \
-        + (TOOL_SYSTEM_PROMPT_TOKENS if tools else 0)
+        + (TOOL_SYSTEM_PROMPT_TOKENS if tools else 0) + replayed_tokens
     worst_nano = bound * rates["cache_write_5m"] + output_cap * rates["output"]
     return bound, RESERVATION_MULTIPLIER * -(-worst_nano // 1000) + RESERVATION_FIXED_MICROUSD
 
@@ -1022,7 +1153,7 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     if any(b not in ALLOWED_BETAS for b in betas):
         raise _front_reject("beta_not_allowed")
     conversation = headers.get(CONVERSATION_HEADER.lower())
-    if not isinstance(conversation, str) or not CONVERSATION_ID.match(conversation):
+    if not isinstance(conversation, str) or not CONVERSATION_ID.fullmatch(conversation):
         raise _front_reject("conversation_unattributed")
     cap = request.get("max_tokens")
     if not _is_count(cap) or cap == 0:
@@ -1032,14 +1163,17 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     stream = request.get("stream", False)
     if not isinstance(stream, bool):
         raise _front_reject("invalid_stream")
-    # Effort: always named (the product sends the relay's default when its
-    # role names none), so the turn runs at the effort the ledger records.
-    config = request.get("output_config")
-    if not isinstance(config, dict) or set(config) != {"effort"}:
-        raise _front_reject("effort_missing" if config is None or config == {} else "unsupported_output_config")
-    effort = config["effort"]
-    if not isinstance(effort, str) or effort not in efforts_of(model):
-        raise _front_reject("invalid_reasoning_effort")
+    # Effort: forwarded as the product built the request. Without
+    # output_config the turn runs at the provider's default (recorded
+    # "absent"); a named effort must be one the model takes.
+    effort = None
+    if "output_config" in request:
+        config = request["output_config"]
+        if not isinstance(config, dict) or set(config) != {"effort"}:
+            raise _front_reject("unsupported_output_config")
+        effort = config["effort"]
+        if not isinstance(effort, str) or effort not in efforts_of(model):
+            raise _front_reject("invalid_reasoning_effort")
     thinking = request.get("thinking")
     if thinking is not None:
         if not isinstance(thinking, dict) or thinking.get("type") != "adaptive" \
@@ -1137,7 +1271,7 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
     bound, reserved = front_reservation(len(raw), len(messages), bool(tools), cap, rates)
     return {"texts": texts, "input_bytes": len(raw), "message_count": len(messages), "output_cap": cap,
             "input_token_bound": bound, "reserved_microusd": reserved, "stream": stream, "effort": effort,
-            "betas": betas, "rates": rates,
+            "betas": betas, "rates": rates, "has_tools": bool(tools),
             "front": {"api": "messages", "conversation": conversation, "turn": turns,
                       "messages_sha256": messages_digest(messages),
                       "prefix_sha256": messages_digest(messages[:-2]) if turns > 1 else None,
@@ -1219,6 +1353,36 @@ def front_message(body: bytes, stream: bool) -> tuple[dict | None, list[str], st
     return message, list(parts.values()), error
 
 
+def _counts(value) -> bool:
+    """Whether a usage value counts something: a non-zero number, or a
+    container holding one."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, dict):
+        return any(_counts(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_counts(v) for v in value)
+    return False
+
+
+def unpriced_usage(usage: dict) -> list[str]:
+    """Usage keys of a front reply that the per-kind rates do not price."""
+    out = []
+    for key, value in usage.items():
+        if key in PRICED_USAGE:
+            continue
+        if key in STANDARD_USAGE_LABELS:
+            if value not in STANDARD_USAGE_LABELS[key]:
+                out.append(key)
+        elif key == "cache_creation" and isinstance(value, dict):
+            out += ["cache_creation." + k for k, v in value.items() if k not in PRICED_CACHE_CREATION and _counts(v)]
+        elif _counts(value):
+            out.append(key)
+    return out
+
+
 def evaluate_front(status: int, body: bytes, prepared: dict, model: str) -> dict:
     """Settle a front turn from its upstream reply: usage at the per-kind
     rates when the reply is a complete Message of the model that stopped
@@ -1271,6 +1435,12 @@ def evaluate_front(status: int, body: bytes, prepared: dict, model: str) -> dict
     outcome["detail"] = detail
     if not isinstance(returned_model, str) or not (returned_model == model or returned_model.startswith(model + "-")):
         outcome.update(status="model_mismatch", halt="model_mismatch", charged=max(reserved, cost) if usage_ok else reserved)
+        return outcome
+    unpriced = unpriced_usage(usage)
+    if unpriced:
+        detail["unpriced_usage"] = [k for k in unpriced[:8] if SAFE_TOKEN.match(k)]
+        outcome.update(status="usage_out_of_bounds", halt="usage_out_of_bounds",
+                       charged=max(reserved, cost) if usage_ok else reserved)
         return outcome
     if usage_ok and (prompt > prepared["input_token_bound"] or tokens["output"] > prepared["output_cap"]):
         outcome.update(status="usage_out_of_bounds", halt="usage_out_of_bounds", charged=max(reserved, cost))
@@ -1421,10 +1591,12 @@ class OpenAIUpstream:
         if connection.sock is not None:
             connection.sock.settimeout(remaining)
 
-    def post(self, body: bytes, deadline: float, extra_headers: dict | None = None) -> tuple[int, bytes]:
+    def post(self, body: bytes, deadline: float, extra_headers: dict | None = None,
+             max_bytes: int = MAX_RESPONSE_BYTES) -> tuple[int, bytes]:
         """extra_headers: the Messages front's forwarded headers (its
         anthropic-beta and Accept); None sends what the chat front always
-        sent."""
+        sent. max_bytes: the largest reply read (front_response_cap on the
+        front). The whole reply is read before it is returned."""
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise UpstreamFailure("timeout")
@@ -1449,7 +1621,7 @@ class OpenAIUpstream:
                 if not chunk:
                     break
                 size += len(chunk)
-                if size > MAX_RESPONSE_BYTES:
+                if size > max_bytes:
                     raise UpstreamFailure("response_too_large")
                 chunks.append(chunk)
             return response.status, b"".join(chunks)
@@ -1745,9 +1917,12 @@ class Gateway:
                  max_input_bytes: int = DEFAULT_MAX_INPUT_BYTES, log=None,
                  forbidden: ForbiddenPhrases | None = None, allow_model_echo: bool = False,
                  max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS, effort: str = DEFAULT_EFFORT,
-                 upstream_deadline_s: float | None = None):
+                 upstream_deadline_s: float | None = None, messages_front: bool = False):
         if allow_model_echo and forbidden is None:
             raise ValueError("allow_model_echo needs an answer list")
+        if messages_front and upstream_of(model) != ANTHROPIC:
+            raise ValueError("the Messages front serves Claude models only")
+        self.messages_front = messages_front
         if effort not in efforts_of(model):
             raise ValueError("effort not accepted by the model's upstream")
         # None follows the module's UPSTREAM_DEADLINE_S.
@@ -1877,9 +2052,10 @@ class Gateway:
         return 200, "application/json", completion_body(self.model, outcome["text"], outcome["finish"],
                                                          outcome["usage"])
 
-    def _scan(self, texts: list[str], prepared: dict, hint: str | None) -> list[str] | None:
+    def _scan(self, texts: list[str], prepared: dict, hint: str | None, extra: dict | None = None) -> list[str] | None:
         """Block a request whose texts carry an answer-list entry the model
-        did not itself return (--allow-model-echo); return the exempted ids."""
+        did not itself return (--allow-model-echo); return the exempted ids.
+        extra: the front's api, conversation and turn for the blocked record."""
         echo = None
         if self.forbidden is not None:
             found = self.forbidden.matches(texts)
@@ -1889,7 +2065,8 @@ class Gateway:
                 found = [i for i in found if i not in echo]
             if found:
                 self.ledger.block(matches=found, match_count=len(found), input_bytes=prepared["input_bytes"],
-                                  message_count=prepared["message_count"], role_hint=hint, echo_matches=echo)
+                                  message_count=prepared["message_count"], role_hint=hint, echo_matches=echo,
+                                  extra=extra)
                 self.log({"event": "blocked", "status": BLOCKED_STATUS, "match_count": len(found), "role_hint": hint})
                 raise RequestRejected(403, BLOCKED_STATUS)
         return echo
@@ -1908,30 +2085,39 @@ class Gateway:
                 raise RequestRejected(424, "relay_busy")
 
     def front(self, body: bytes, headers, client_alive=None) -> tuple[int, str, bytes]:
-        """One turn of an exploring call on the Messages front (Claude models
-        only): checked, scanned, reserved, forwarded as received with its
-        anthropic-beta, settled from the reply's usage per token kind, and
-        the upstream reply returned byte for byte."""
-        if upstream_of(self.model) != ANTHROPIC:
+        """One turn of a review call on the Messages front (a Claude relay
+        started with --messages-front): read strictly, checked, scanned,
+        reserved, forwarded as received with its anthropic-beta, settled
+        from the reply's usage per token kind, and the upstream reply
+        returned byte for byte once it is complete."""
+        if not self.messages_front or upstream_of(self.model) != ANTHROPIC:
             raise RequestRejected(404, "messages_front_not_served")
+        conversation = headers.get(CONVERSATION_HEADER)
+        conversation = conversation if isinstance(conversation, str) and CONVERSATION_ID.fullmatch(conversation) else None
+        request = None
         try:
-            request = json.loads(body)
-        except ValueError:
-            raise RequestRejected(400, "invalid_json") from None
-        try:
+            try:
+                request = strict_json(body)
+            except ValueError:
+                raise RequestRejected(400, "invalid_json") from None
             prepared = prepare_front(body, request, headers, self.model, self.max_input_bytes, self.max_output_tokens)
         except RequestRejected as rejected:
             if self.ledger is not None:
-                conversation = headers.get(CONVERSATION_HEADER)
                 effort = (request.get("output_config") or {}).get("effort") \
                     if isinstance(request, dict) and isinstance(request.get("output_config"), dict) else None
-                self.ledger.reject(code=rejected.code, effort=effort, extra={
-                    "api": "messages",
-                    "conversation": conversation if isinstance(conversation, str) and CONVERSATION_ID.match(conversation)
-                    else None})
+                self.ledger.reject(code=rejected.code, effort=effort,
+                                   extra={"api": "messages", "conversation": conversation})
             raise
+        front = prepared["front"]
+        # Turn k > 1 sends back the earlier turns' output as input.
+        replayed = self.ledger.replayed_output(front["conversation"]) if front["turn"] > 1 else 0
+        bound, reserved = front_reservation(prepared["input_bytes"], prepared["message_count"], prepared["has_tools"],
+                                            prepared["output_cap"], prepared["rates"], replayed_tokens=replayed)
+        prepared.update(input_token_bound=bound, reserved_microusd=reserved)
+        front["replayed_output_tokens"] = replayed
         hint = next((m.group(1) for m in map(ROLE_HINT.search, prepared["texts"]) if m), None)
-        echo = self._scan(prepared["texts"], prepared, hint)
+        echo = self._scan(prepared["texts"], prepared, hint,
+                          extra={"api": "messages", "conversation": front["conversation"], "turn": front["turn"]})
         self._slot(client_alive, hint)
         try:
             if client_alive is not None and not client_alive():
@@ -1943,7 +2129,8 @@ class Gateway:
                     input_bytes=prepared["input_bytes"], input_token_bound=prepared["input_token_bound"],
                     message_count=prepared["message_count"], output_cap=prepared["output_cap"],
                     dropped_keys=[], role_hint=hint, echo_matches=echo,
-                    effort=prepared["effort"], effort_source="client", front=prepared["front"])
+                    effort=prepared["effort"], effort_source="client" if prepared["effort"] is not None else "absent",
+                    front=prepared["front"])
             except BudgetRefused as refused:
                 self.log({"event": "refused", "code": refused.code, "reserved_microusd": prepared["reserved_microusd"],
                           "conversation": prepared["front"]["conversation"], "turn": prepared["front"]["turn"]})
@@ -1957,7 +2144,8 @@ class Gateway:
                 extra["anthropic-beta"] = ",".join(prepared["betas"])
             raw = b""
             try:
-                status, raw = self.upstream.post(body, time.monotonic() + self.upstream_deadline_s, extra)
+                status, raw = self.upstream.post(body, time.monotonic() + self.upstream_deadline_s, extra,
+                                                 max_bytes=front_response_cap(prepared["output_cap"]))
                 outcome = evaluate_front(status, raw, prepared, self.model)
             except UpstreamFailure as failure:
                 outcome = {"status": failure.kind, "charged": prepared["reserved_microusd"], "usage": None,
@@ -2141,6 +2329,12 @@ def remove_ready_file(path: str, identity: tuple[int, int]) -> None:
         pass
 
 
+def script_sha256() -> str:
+    """sha256 of this relay script as it runs."""
+    with open(os.path.abspath(__file__), "rb") as source:
+        return hashlib.sha256(source.read()).hexdigest()
+
+
 def _read_api_key(upstream: str = OPENAI) -> str:
     """The upstream's key, removed from the environment. A Claude relay
     removes both of its variables whichever one it uses."""
@@ -2168,7 +2362,12 @@ def _parser() -> argparse.ArgumentParser:
                         help=f"ledger cap in USD (default %(default)s, <= {HARD_CAP_MICROUSD // 1_000_000}); "
                              "can lower but never raise an existing ledger")
     parser.add_argument("--max-requests", type=int, default=None,
-                        help=f"ledger-wide request cap (default {DEFAULT_MAX_REQUESTS}, <= {HARD_MAX_REQUESTS})")
+                        help=f"ledger-wide request cap (default {DEFAULT_MAX_REQUESTS}, <= {HARD_MAX_REQUESTS}; "
+                             f"<= {HARD_MAX_REQUESTS_FRONT} with --messages-front, where every turn is a request)")
+    parser.add_argument("--messages-front", action="store_true",
+                        help="claude-* models only: also serve the Messages front (POST /v1/messages) and declare it "
+                             "in the ready file, so the product sends every review call there, forwarded as built. "
+                             "Needs a ledger started with this flag (a new one records the per-kind token rates).")
     parser.add_argument("--max-input-bytes", type=int, default=DEFAULT_MAX_INPUT_BYTES,
                         help=f"per-request message text cap (default %(default)s: the worker's default request "
                              f"budget plus OpenCode's messages; <= {HARD_MAX_INPUT_BYTES})")
@@ -2226,8 +2425,13 @@ def main(argv=None, *, _connection_factory=None) -> int:
     except ValueError as exc:
         print("invalid --budget-usd:", exc, file=sys.stderr)
         return 2
-    if args.max_requests is not None and not 1 <= args.max_requests <= HARD_MAX_REQUESTS:
-        print("invalid --max-requests", file=sys.stderr)
+    if args.messages_front and upstream_of(args.model) != ANTHROPIC:
+        print("--messages-front serves claude-* models only", file=sys.stderr)
+        return 2
+    if args.max_requests is not None and not 1 <= args.max_requests <= (
+            HARD_MAX_REQUESTS_FRONT if args.messages_front else HARD_MAX_REQUESTS):
+        print(f"invalid --max-requests: 1..{HARD_MAX_REQUESTS} ({HARD_MAX_REQUESTS_FRONT} with --messages-front)",
+              file=sys.stderr)
         return 2
     if not 1 <= args.max_input_bytes <= HARD_MAX_INPUT_BYTES:
         print("invalid --max-input-bytes", file=sys.stderr)
@@ -2285,7 +2489,7 @@ def main(argv=None, *, _connection_factory=None) -> int:
         del api_key
     try:
         ledger = Ledger(args.ledger, cap_microusd=cap, max_requests=args.max_requests, upstream_kind=kind,
-                        model=args.model, effort=args.effort)
+                        model=args.model, effort=args.effort, messages_front=args.messages_front)
         if forbidden is not None:
             ledger.note_forbidden(forbidden, allow_model_echo=args.allow_model_echo)
     except LedgerError as exc:
@@ -2294,7 +2498,8 @@ def main(argv=None, *, _connection_factory=None) -> int:
     gateway = Gateway(model=args.model, ledger=ledger, token=secrets.token_urlsafe(32),
                       upstream=upstream, max_input_bytes=args.max_input_bytes, forbidden=forbidden,
                       allow_model_echo=args.allow_model_echo, max_output_tokens=args.max_output_tokens,
-                      effort=args.effort, upstream_deadline_s=args.upstream_deadline)
+                      effort=args.effort, upstream_deadline_s=args.upstream_deadline,
+                      messages_front=args.messages_front)
     server = start_server(gateway, args.port)
     if test_port is not None and gateway.port == test_port:
         server.server_close()
@@ -2318,11 +2523,13 @@ def main(argv=None, *, _connection_factory=None) -> int:
             # The evaluation runner checks its settings against these limits.
             "max_output_tokens": args.max_output_tokens, "max_input_bytes": args.max_input_bytes,
             "upstream_deadline_s": args.upstream_deadline,
-            # A Claude relay also serves the Messages front at the same base
-            # URL: the product sends an exploring call there, naming this
-            # default effort when its role names none.
-            **({"tool_round_trips": "messages", "effort": args.effort}
-               if upstream_of(args.model) == ANTHROPIC else {})})
+            # The evaluation runner's arm check compares these across arms.
+            "script_sha256": script_sha256(),
+            # With --messages-front the relay serves the Messages front at
+            # the same base URL and the product sends every review call
+            # there, as it built it.
+            **({"tool_round_trips": "messages", "token_rates_sha256": token_rates_digest(args.model)}
+               if args.messages_front else {})})
         report = ledger.report()
         gateway.log({"event": "ready", "port": gateway.port, "model": args.model,
                      "cap_microusd": report["cap_microusd"],
