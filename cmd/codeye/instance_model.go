@@ -271,7 +271,7 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))
-	if settings := roleSettingsText(m.ID, m.Effort, m.Roles, exploringRoles(m.Caller())); settings != "" {
+	if settings := roleSettingsText(m.ID, m.Effort, m.Roles, exploringRoles(m.Caller()), m.Caller().HighEffortKind()); settings != "" {
 		fmt.Fprintln(out, "model settings:", settings)
 	}
 	if m.Notice != "" {

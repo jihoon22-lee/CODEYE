@@ -1495,7 +1495,9 @@ def role_limits(budget, timeout_s, model=None):
     sets them (opencode Config.RoleLimits): the role's output cap, else for a call at effort xhigh
     or max on a Claude model (model: the relay's, PROVIDER/MODEL or bare) HIGH_EFFORT_OUTPUT_TOKENS
     when the request budget's output is smaller, else the request budget's output; the role's time
-    limit, else call_timeout of the model-wide one and that cap."""
+    limit, else call_timeout of the model-wide one and that cap. The runner's calls always go
+    through the evaluation relay, a provider kind the agent gives the default
+    (opencode Config.HighEffortKind), so only the model decides here."""
     budget = budget or {}
     roles = budget.get("model_roles") or {}
     cap = budget.get("review_output_tokens") or DEFAULT_OUTPUT_TOKENS

@@ -246,6 +246,16 @@ func TestDeclaredCapAboveOpenCodeDefault(t *testing.T) {
 // is not a Claude model keep what they had.
 func TestHighEffortDefaultsTheCapAndTheTimeout(t *testing.T) {
 	descriptor := filepath.Join(t.TempDir(), "relay.json")
+	dir := t.TempDir()
+	key := writeCredential(t, dir, `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789"}`, 0o600)
+	// An OpenAI-compatible endpoint and a native configuration get no
+	// default even when their provider is named anthropic: the kind of
+	// provider decides, not the name.
+	router := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","openai_compatible":true,"base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	native := filepath.Join(dir, "opencode.json")
+	if p, err := ReadCredential(router, "anthropic"); err != nil || !p.OpenAICompatible {
+		t.Fatalf("the OpenAI-compatible credential must be readable: %v", err)
+	}
 	role := func(r RoleSetting) map[string]RoleSetting { return map[string]RoleSetting{"investigate": r} }
 	for name, c := range map[string]struct {
 		cfg     Config
@@ -253,17 +263,19 @@ func TestHighEffortDefaultsTheCapAndTheTimeout(t *testing.T) {
 		cap     int
 		timeout time.Duration
 	}{
-		"model-wide xhigh":        {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
-		"role max":                {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "max"})}, "investigate", 64000, 1200 * time.Second},
-		"other role":              {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "max"})}, "verify", 0, 600 * time.Second},
-		"high":                    {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "high"}, "verify", 0, 600 * time.Second},
-		"explicit cap":            {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "xhigh", OutputTokens: 32000})}, "investigate", 32000, 600 * time.Second},
-		"explicit time":           {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "xhigh", TimeoutSeconds: 900})}, "investigate", 64000, 900 * time.Second},
-		"longer model time":       {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Timeout: 1500 * time.Second}, "verify", 64000, 1500 * time.Second},
-		"role model not claude":   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Roles: role(RoleSetting{Model: "other-model"})}, "investigate", 0, 600 * time.Second},
-		"not claude":              {Config{Model: "openai/gpt-6.2-sol", Effort: "xhigh"}, "verify", 0, 600 * time.Second},
+		"model-wide xhigh":        {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
+		"role max":                {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Roles: role(RoleSetting{Effort: "max"})}, "investigate", 64000, 1200 * time.Second},
+		"other role":              {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Roles: role(RoleSetting{Effort: "max"})}, "verify", 0, 600 * time.Second},
+		"high":                    {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Effort: "high"}, "verify", 0, 600 * time.Second},
+		"explicit cap":            {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Roles: role(RoleSetting{Effort: "xhigh", OutputTokens: 32000})}, "investigate", 32000, 600 * time.Second},
+		"explicit time":           {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Roles: role(RoleSetting{Effort: "xhigh", TimeoutSeconds: 900})}, "investigate", 64000, 900 * time.Second},
+		"longer model time":       {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Effort: "xhigh", Timeout: 1500 * time.Second}, "verify", 64000, 1500 * time.Second},
+		"role model not claude":   {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Effort: "xhigh", Roles: role(RoleSetting{Model: "other-model"})}, "investigate", 0, 600 * time.Second},
+		"not claude":              {Config{Model: "openai/gpt-6.2-sol", CredentialFile: key, Effort: "xhigh"}, "verify", 0, 600 * time.Second},
 		"router claude":           {Config{Model: "openrouter/anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "verify", 0, 600 * time.Second},
-		"probe":                   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "probe", 0, 600 * time.Second},
+		"compatible anthropic":    {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: router, Effort: "xhigh"}, "verify", 0, 600 * time.Second},
+		"native anthropic":        {Config{Model: "anthropic/claude-sonnet-5-5", ConfigFile: native, Effort: "xhigh"}, "verify", 0, 600 * time.Second},
+		"probe":                   {Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Effort: "xhigh"}, "probe", 0, 600 * time.Second},
 		"relay budget":            {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor}, "verify", DefaultOutputTokens, 600 * time.Second},
 		"relay xhigh":             {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
 		"relay xhigh, budget max": {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh", OutputTokens: 65536}, "verify", 65536, 1229 * time.Second},

@@ -86,15 +86,26 @@ func ClaudeModel(model string) bool {
 	return strings.HasPrefix(strings.ToLower(name), "claude-")
 }
 
-// HighEffortDefault reports a model whose calls at effort xhigh or max get
-// HighEffortOutputTokens when their role sets no cap: a Claude model of the
-// anthropic provider or of the evaluation relay, the kinds that carry the
-// effort to a Claude model (executor.EffortOption). Through another provider
-// (a router, a native alias) the effort may not be sent, so the cap is
-// left to the role's output_tokens.
-func HighEffortDefault(model string) bool {
-	provider, _, _ := strings.Cut(model, "/")
-	return (provider == "anthropic" || provider == executor.GatewayProvider) && ClaudeModel(model)
+// HighEffortKind reports a provider kind whose Claude models get
+// HighEffortOutputTokens at effort xhigh or max when their role sets no
+// cap: the evaluation relay, or a CODEYE key file of the anthropic provider
+// that OpenCode's Anthropic package sends (not openai_compatible). Those are
+// the kinds known to carry the effort to the Claude model itself
+// (executor.EffortOption). The kind is the one the call uses, not the
+// provider's name: an operator's OpenCode configuration (native, whose
+// limit.output and model id are the operator's) and an OpenAI-compatible
+// endpoint (a router) get no default, whatever they are called. The key
+// file is read here as each call reads it; an unreadable one is no default
+// (the call then fails on its credential anyway).
+func (cfg Config) HighEffortKind() bool {
+	switch {
+	case cfg.RelayFile != "":
+		return true
+	case cfg.ConfigFile != "" || cfg.CredentialFile == "" || cfg.Provider() != "anthropic":
+		return false
+	}
+	p, err := ReadCredential(cfg.CredentialFile, cfg.Provider())
+	return err == nil && !p.OpenAICompatible && p.Native == nil
 }
 
 // CallTimeout is the time limit of a call whose role sets none: base, or,
@@ -297,7 +308,7 @@ func (cfg Config) forRole(role string) (Config, string, int) {
 		return cfg, effort, 0
 	}
 	outputCap := r.OutputTokens
-	if outputCap == 0 && HighEffort(effort) && HighEffortDefault(cfg.Model) {
+	if outputCap == 0 && HighEffort(effort) && ClaudeModel(cfg.Model) && cfg.HighEffortKind() {
 		if output, _ := cfg.relayLimits(); cfg.RelayFile == "" || output < HighEffortOutputTokens {
 			outputCap = HighEffortOutputTokens
 		}

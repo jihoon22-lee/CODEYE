@@ -288,7 +288,7 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 - `review_output_tokens`를 낮춘다. 서술 길이와 후보 수가 준다. 1,536이면 이전과 같은 120자 서술과 후보 4개다.
 - `review_max_calls`를 낮춘다. 후속 검토 수가 줄고 보내지 못한 줄은 보고서의 모듈별 장부에 남는다.
 
-`effort`(`minimal`·`low`·`medium`·`high`·`xhigh`·`max`)는 모든 검토 호출의 추론 effort 기본값이고, `roles`는 검토 역할별로 `effort`·`model`(같은 provider)·`output_tokens`·`timeout_seconds`를 바꾼다. 정하지 않으면 요청은 이전과 같다. 추론 토큰도 출력 한도에 들어간다. `output_tokens`는 1,536~65,536이다. Anthropic 키(또는 평가 relay)의 Claude 모델에 `xhigh`·`max`를 주면 `output_tokens`를 정하지 않은 역할의 호출은 64,000 토큰과 그에 맞춘 제한시간(1,200초)을 쓴다. 32,000 상한으로는 `xhigh` 조사 호출이 생각만으로 상한을 다 써 답이 잘렸기 때문이다(실제 API 측정). 직접 정한 `output_tokens`가 64,000보다 작으면 `codeye model probe`가 알리고, 상한에서 잘린 호출은 보고서 한계 "출력 상한에 닿아 잘림"과 호출 줄의 "출력 상한 N 소진"으로 보인다. 그때는 그 역할의 `output_tokens`를 올리거나 effort를 낮춘다. effort를 실제로 보내는 provider 종류와 보내지 않을 때 남는 한계는 [역할별 모델 설정](REVIEW.md#역할별-모델-설정)에 있다.
+`effort`(`minimal`·`low`·`medium`·`high`·`xhigh`·`max`)는 모든 검토 호출의 추론 effort 기본값이고, `roles`는 검토 역할별로 `effort`·`model`(같은 provider)·`output_tokens`·`timeout_seconds`를 바꾼다. 정하지 않으면 요청은 이전과 같다. 추론 토큰도 출력 한도에 들어간다. `output_tokens`는 1,536~65,536이다. Anthropic 키 파일(OpenAI 호환 아님) 또는 평가 relay의 Claude 모델에 `xhigh`·`max`를 주면 `output_tokens`를 정하지 않은 역할의 호출은 64,000 토큰과 그에 맞춘 제한시간(1,200초)을 쓴다. 32,000 상한으로는 `xhigh` 조사 호출이 생각만으로 상한을 다 써 답이 잘렸기 때문이다(실제 API 측정). 직접 정한 `output_tokens`가 64,000보다 작으면 `codeye model probe`가 알리고, 상한에서 잘린 호출은 보고서 한계 "출력 상한에 닿아 잘림"과 호출 줄의 "출력 상한 N 소진"으로 보인다. 그때는 그 역할의 `output_tokens`를 올리거나 effort를 낮춘다. effort를 실제로 보내는 provider 종류와 보내지 않을 때 남는 한계는 [역할별 모델 설정](REVIEW.md#역할별-모델-설정)에 있다.
 
 ```json
 {"agent": {"model": {"effort": "medium", "roles": {"verify": {"effort": "high", "output_tokens": 24000}}}}}
