@@ -527,8 +527,9 @@ test('published report exposes the same counts, evidence and revision in the bro
       }
     }
   }
-  for (const format of ['json','markdown','html']) {
-    const ref = await report.getByRole('link', {name:format.toUpperCase(),exact:true}).getAttribute('href');
+  // The link names are the labels the report screen shows (locales/report-ko.ts exportFormats).
+  for (const [format, label] of [['json','JSON'],['markdown','Markdown'],['html','HTML']]) {
+    const ref = await report.getByRole('link', {name:label,exact:true}).getAttribute('href');
     const target = new URL(ref!, page.url());
     expect(target.origin).toBe(new URL(page.url()).origin);
     expect(target.searchParams.get('revision')).toBe(String(doc.revision));
