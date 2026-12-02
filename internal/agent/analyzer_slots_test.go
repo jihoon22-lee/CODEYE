@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"runtime"
 	"testing"
 )
 
@@ -34,5 +35,14 @@ func TestAnalyzerSlotsDefaultAndBounds(t *testing.T) {
 	cfg.AnalyzerSlots = 0
 	if a, err = New(cfg); err != nil || a.cfg.AnalyzerSlots < 1 || a.cfg.AnalyzerSlots > 4 {
 		t.Fatalf("derived slots: %v", err)
+	}
+	// The CPUs are GOMAXPROCS (a container's CPU quota), not the host's.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
+	if a, err = New(cfg); err != nil || a.cfg.AnalyzerSlots != 2 {
+		t.Fatalf("slots under GOMAXPROCS 2: %d %v", a.cfg.AnalyzerSlots, err)
+	}
+	runtime.GOMAXPROCS(1)
+	if a, err = New(cfg); err != nil || a.cfg.AnalyzerSlots != 1 {
+		t.Fatalf("slots under GOMAXPROCS 1: %d %v", a.cfg.AnalyzerSlots, err)
 	}
 }

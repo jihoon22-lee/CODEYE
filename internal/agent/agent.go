@@ -278,7 +278,9 @@ func New(cfg Config) (*Agent, error) {
 		if cfg.Autoscale {
 			workers = cfg.MaxWorkers
 		}
-		cfg.AnalyzerSlots = DefaultAnalyzerSlots(runtime.NumCPU(), workers)
+		// GOMAXPROCS, not NumCPU: it follows a container's CPU quota
+		// (cgroup limit) and an operator's GOMAXPROCS setting.
+		cfg.AnalyzerSlots = DefaultAnalyzerSlots(runtime.GOMAXPROCS(0), workers)
 	case cfg.AnalyzerSlots < 1 || cfg.AnalyzerSlots > MaxAnalyzerSlots:
 		return nil, &ExitError{ExitUsage, fmt.Sprintf("--analyzer-slots must be between 1 and %d", MaxAnalyzerSlots)}
 	}
