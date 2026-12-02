@@ -141,10 +141,10 @@ export function AuditLog({ load, actors, projectFilter, intro, onForbidden }: Pr
       {loading && items.length === 0 && <Skeleton label={s.loading} shape="table" live={false} />}
       {loaded && !loading && items.length === 0 && <p>{s.empty}</p>}
     </div>
-    {items.length > 0 && <div className="table stack"><table>
+    {items.length > 0 && <div className="table stack"><table role="table">
       <caption>{s.caption}</caption>
-      <thead><tr>{s.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-      <tbody>{items.map(e => <AuditRow key={e.id} event={e} />)}</tbody>
+      <thead role="rowgroup"><tr role="row">{s.columns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
+      <tbody role="rowgroup">{items.map(e => <AuditRow key={e.id} event={e} />)}</tbody>
     </table></div>}
     {cursor && <button type="button" onClick={more} disabled={loading}>{s.more}</button>}
     {loaded && !cursor && items.length > 0 && <p className="small">{s.end}</p>}
@@ -171,12 +171,12 @@ function AuditRow({ event: e }: { event: AuditEvent }) {
     : `${Object.hasOwn(s.targetTypes, e.target_type) ? s.targetTypes[e.target_type] : shorten(e.target_type, 32)}${e.target_id ? ` ${shorten(e.target_id, 12)}` : ''}`;
   const detail = detailText(e.detail);
   const [c0, c1, c2, c3, c4, c5] = s.columns;
-  return <tr>
-    <td data-label={c0}>{formatInstant(e.occurred_at)}</td>
-    <td data-label={c1}>{actorText(e)}</td>
-    <td data-label={c2}>{actionLabel(e.action)}<br /><code>{shorten(e.action, 60)}</code></td>
-    <td data-label={c3}>{target}</td>
-    <td data-label={c4}>{e.project_id ? <code>{e.project_id}</code> : s.none}</td>
-    <td data-label={c5} className="small">{detail === '' ? s.none : shorten(detail, 300)}{e.request_id && <><br />{s.requestId(e.request_id)}</>}</td>
+  return <tr role="row">
+    <td role="cell" data-label={c0}>{formatInstant(e.occurred_at)}</td>
+    <td role="cell" data-label={c1}>{actorText(e)}</td>
+    <td role="cell" data-label={c2}>{actionLabel(e.action)}<br /><code>{shorten(e.action, 60)}</code></td>
+    <td role="cell" data-label={c3}>{target}</td>
+    <td role="cell" data-label={c4}>{e.project_id ? <code>{e.project_id}</code> : s.none}</td>
+    <td role="cell" data-label={c5} className="small">{detail === '' ? s.none : shorten(detail, 300)}{e.request_id && <><br />{s.requestId(e.request_id)}</>}</td>
   </tr>;
 }

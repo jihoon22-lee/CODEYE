@@ -32,10 +32,10 @@ export function AdminUsers({ api, me, users, onChanged, onForbidden }: Props) {
     {users.loading && users.items.length === 0 && <Skeleton label={s.loading} shape="table" />}
     {!users.loading && !users.error && users.items.length === 0 && <p>{s.usersEmpty}</p>}
     {users.truncated && <p className="small">{s.usersTruncated}</p>}
-    {users.items.length > 0 && <div className="table stack"><table>
+    {users.items.length > 0 && <div className="table stack"><table role="table">
       <caption>{s.usersCaption}</caption>
-      <thead><tr>{s.userColumns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-      <tbody>{users.items.map(u => <UserRow key={`${u.id}:${u.is_admin}:${u.disabled}`} api={api} user={u} self={u.id === me} onChanged={onChanged} onForbidden={onForbidden} onIssued={show} />)}</tbody>
+      <thead role="rowgroup"><tr role="row">{s.userColumns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
+      <tbody role="rowgroup">{users.items.map(u => <UserRow key={`${u.id}:${u.is_admin}:${u.disabled}`} api={api} user={u} self={u.id === me} onChanged={onChanged} onForbidden={onForbidden} onIssued={show} />)}</tbody>
     </table></div>}
   </>;
 }
@@ -160,12 +160,13 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
     !user.disabled && !user.has_password && !user.must_change_password && s.badgeNoPassword,
   ].filter(Boolean) as string[];
   const busy = step === 'sending';
+  const adminLabel = busy ? s.adminSaving : user.is_admin ? s.revokeAdmin : s.grantAdmin;
   const [c0, c1, c2, c3] = s.userColumns;
-  return <tr>
-    <td data-label={c0}>{name}{self && <> {s.you}</>}<br /><code className="small">{user.id}</code></td>
-    <td data-label={c1}>{badges.map(b => <span key={b} className="badge role-badge">{b}</span>)}</td>
-    <td data-label={c2}>{user.last_login_at ? formatInstant(user.last_login_at) : s.neverLoggedIn}</td>
-    <td data-label={c3}>
+  return <tr role="row">
+    <td role="cell" data-label={c0}>{name}{self && <> {s.you}</>}<br /><code className="small">{user.id}</code></td>
+    <td role="cell" data-label={c1}>{badges.map(b => <span key={b} className="badge role-badge">{b}</span>)}</td>
+    <td role="cell" data-label={c2}>{user.last_login_at ? formatInstant(user.last_login_at) : s.neverLoggedIn}</td>
+    <td role="cell" data-label={c3}>
       {user.disabled ? null : step === 'confirm-disable' || step === 'confirm-reset'
         ? <div role="group" aria-label={step === 'confirm-disable' ? s.disable : s.reset}>
           <p>{step === 'confirm-disable' ? <>{s.disableConfirm(name)}{self && <> {s.disableSelf}</>}</> : s.resetConfirm(name)}</p>
@@ -175,10 +176,10 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
           <button type="button" onClick={() => setStep('idle')}>{step === 'confirm-disable' ? s.disableNo : s.resetNo}</button>
         </div>
         : <div className="actions" role="group" aria-label={s.actionsFor(name)}>
-          <button type="button" onClick={() => void send('admin')} disabled={busy}>{busy ? s.adminSaving : user.is_admin ? s.revokeAdmin : s.grantAdmin}</button>
+          <button type="button" onClick={() => void send('admin')} disabled={busy} aria-label={s.rowAction(name, adminLabel)}>{adminLabel}</button>
           {self ? <span className="small">{s.resetSelf}</span>
-            : <button type="button" onClick={() => setStep('confirm-reset')} disabled={busy}>{s.reset}</button>}
-          <button type="button" onClick={() => setStep('confirm-disable')} disabled={busy}>{s.disable}</button>
+            : <button type="button" onClick={() => setStep('confirm-reset')} disabled={busy} aria-label={s.rowAction(name, s.reset)}>{s.reset}</button>}
+          <button type="button" onClick={() => setStep('confirm-disable')} disabled={busy} aria-label={s.rowAction(name, s.disable)}>{s.disable}</button>
         </div>}
       {error && <ErrorNote error={error} />}
     </td>

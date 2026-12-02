@@ -157,10 +157,10 @@ describe('members panel', () => {
     tab(t.accounts.tabs.members);
     await flush();
     const row = () => within(screen.getByRole('table', { name: m.caption })).getAllByRole('row')[3]!;
-    const save = within(row()).getByRole('button', { name: m.save }) as HTMLButtonElement;
+    const save = within(row()).getByRole('button', { name: m.saveFor('Erin (erin)') }) as HTMLButtonElement;
     expect(save.disabled).toBe(true); // nothing changed yet
     fireEvent.change(within(row()).getByRole('combobox'), { target: { value: 'runner' } });
-    fireEvent.click(within(row()).getByRole('button', { name: m.save }));
+    fireEvent.click(within(row()).getByRole('button', { name: m.saveFor('Erin (erin)') }));
     await flush();
     expect(calls.find(c => c.method === 'PUT')!.body).toEqual({ role: 'runner' });
     expect(screen.getByRole('status').textContent).toBe(m.saved('Erin (erin)'));
@@ -191,7 +191,7 @@ describe('members panel', () => {
     await flush();
     const row = within(screen.getByRole('table', { name: m.caption })).getAllByRole('row')[3]!;
     fireEvent.change(within(row).getByRole('combobox'), { target: { value: 'manager' } });
-    fireEvent.click(within(row).getByRole('button', { name: m.save }));
+    fireEvent.click(within(row).getByRole('button', { name: m.saveFor('Erin (erin)') }));
     await flush();
     expect(screen.getByText(m.myRole(t.accounts.roles.viewer!))).toBeTruthy();
     expect(screen.queryByRole('table', { name: m.caption })).toBeNull();

@@ -194,14 +194,14 @@ function Providers({ api, onForbidden }: { api: Api; onForbidden: () => void }) 
     {error && <LoadError error={error} prefix={s.providersLoadFailed} onRetry={reload} retryLabel={s.reload} />}
     {items === null && !error && <Skeleton label={s.loading} shape="table" />}
     {items?.length === 0 && <p>{s.providersEmpty}</p>}
-    {items && items.length > 0 && <div className="table stack"><table>
+    {items && items.length > 0 && <div className="table stack"><table role="table">
       <caption>{s.providersCaption}</caption>
-      <thead><tr>{s.providerColumns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-      <tbody>{items.map(p => <tr key={p.id}>
-        <td data-label={s.providerColumns[0]}>{Object.hasOwn(s.providerKinds, p.kind) ? s.providerKinds[p.kind] : shorten(p.kind, 32)}</td>
-        <td data-label={s.providerColumns[1]}>{p.host}</td>
-        <td data-label={s.providerColumns[2]}>{p.api_url ?? s.apiDefault}</td>
-        <td data-label={s.providerColumns[3]}><code>{p.id}</code></td>
+      <thead role="rowgroup"><tr role="row">{s.providerColumns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
+      <tbody role="rowgroup">{items.map(p => <tr key={p.id} role="row">
+        <td role="cell" data-label={s.providerColumns[0]}>{Object.hasOwn(s.providerKinds, p.kind) ? s.providerKinds[p.kind] : shorten(p.kind, 32)}</td>
+        <td role="cell" data-label={s.providerColumns[1]}>{p.host}</td>
+        <td role="cell" data-label={s.providerColumns[2]}>{p.api_url ?? s.apiDefault}</td>
+        <td role="cell" data-label={s.providerColumns[3]}><code>{p.id}</code></td>
       </tr>)}</tbody>
     </table></div>}
   </>;

@@ -851,6 +851,7 @@ export const ko = {
       unnamed: (id: string) => `이름 없는 사용자 ${id}`,
       roleFor: (name: string) => `${name}의 역할`,
       save: '역할 저장',
+      saveFor: (name: string) => `${name} 역할 저장`,
       saving: '저장 중…',
       saved: (name: string) => `✓ ${name}의 역할을 저장했습니다.`,
       remove: '제거',
@@ -994,6 +995,8 @@ export const ko = {
       resetSelf: '내 비밀번호는 계정 메뉴의 비밀번호 변경에서 바꿉니다.',
       selfConflict: '자기 계정은 여기서 재설정할 수 없습니다.',
       actionsFor: (name: string) => `${name} 작업`,
+      // The accessible name of a row's button says whose row it acts on.
+      rowAction: (name: string, action: string) => `${name} ${action}`,
       create: '사용자 만들기',
       createUsername: '사용자 이름',
       createUsernameHelp: '2~64자의 영문 소문자·숫자·. _ -. 첫 글자는 영문 소문자나 숫자입니다. 대문자는 소문자로 저장합니다.',

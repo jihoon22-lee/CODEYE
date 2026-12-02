@@ -632,7 +632,9 @@ button[aria-busy='true']::after { content: ''; width: .85em; height: .85em; bord
 }
 
 /* tables marked .stack become labelled rows on a narrow screen instead of scrolling sideways; the
-   column headings stay for assistive technology, each cell shows its heading (data-label) */
+   column headings stay (visually hidden) and the markup's explicit table roles keep each cell tied
+   to its heading for assistive technology once the cells are blocks, so the visible label each cell
+   shows (data-label) has empty alternative text and is not read twice */
 @media (max-width: 640px) {
   .table.stack { border: 0; border-radius: 0; background: transparent; overflow: visible; }
   .table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

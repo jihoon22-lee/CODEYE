@@ -87,10 +87,10 @@ function ToolGroups({ tools, languages, admin, status }: { tools: SetupTool[]; l
         <span className="small">{t.groupCount(found, members.length)}</span>
         {yours.has(group) && <span className="pill tone-plain">{t.groupYours}</span>}
       </summary>
-      <div className="table stack"><table>
+      <div className="table stack"><table role="table">
         <caption className="visually-hidden">{t.groupCaption(name)}</caption>
-        <thead><tr>{t.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-        <tbody>{members.map(x => <ToolRow key={x.name} tool={x} admin={admin} status={status} />)}</tbody>
+        <thead role="rowgroup"><tr role="row">{t.columns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
+        <tbody role="rowgroup">{members.map(x => <ToolRow key={x.name} tool={x} admin={admin} status={status} />)}</tbody>
       </table></div>
     </details>;
   })}</>;
@@ -105,11 +105,11 @@ function ToolRow({ tool, admin, status }: { tool: SetupTool; admin: boolean; sta
   const text = Object.hasOwn(toolTexts, tool.name) ? toolTexts[tool.name]! : null;
   const found = tool.status === 'found';
   const [c0, c1, c2, c3] = t.columns;
-  return <tr data-tool={tool.name} className={found ? undefined : 'missing'}>
-    <th scope="row" data-label={c0}>{tool.name}</th>
-    <td data-label={c1}>{text?.purpose ?? t.unknownPurpose}</td>
-    <td data-label={c2}>{status(tool.status)}</td>
-    <td data-label={c3}>{found
+  return <tr data-tool={tool.name} className={found ? undefined : 'missing'} role="row">
+    <th scope="row" role="rowheader" data-label={c0}>{tool.name}</th>
+    <td role="cell" data-label={c1}>{text?.purpose ?? t.unknownPurpose}</td>
+    <td role="cell" data-label={c2}>{status(tool.status)}</td>
+    <td role="cell" data-label={c3}>{found
       ? <>{tool.version ?? '—'}{admin && tool.path && <><br /><code>{tool.path}</code></>}</>
       : <>
         <span>{text?.loses ?? t.unknownLoses} {t.zeroIsNotPass}</span>

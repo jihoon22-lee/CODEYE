@@ -83,7 +83,14 @@ describe('admin users', () => {
     expect(userRow(/Erin/).textContent).toContain(a.badgeMustChange);
     expect(userRow(/Erin/).textContent).toContain(a.neverLoggedIn);
     // No reset for oneself: the server refuses it.
-    expect(within(userRow(/Dana/)).queryByRole('button', { name: a.reset })).toBeNull();
+    expect(within(userRow(/Dana/)).queryByRole('button', { name: a.rowAction('Dana (dana)', a.reset) })).toBeNull();
+    // Each row's buttons say whose row they act on.
+    expect(within(userRow(/Erin/)).getByRole('button', { name: a.rowAction('Erin (erin)', a.reset) }).textContent).toBe(a.reset);
+    expect(within(userRow(/Dana/)).getByRole('button', { name: a.rowAction('Dana (dana)', a.disable) })).toBeTruthy();
+    // The rows stay a table for assistive technology when a narrow screen stacks them.
+    const table = screen.getByRole('table', { name: a.usersCaption });
+    expect(within(table).getAllByRole('columnheader').map(h => h.textContent)).toEqual([...a.userColumns]);
+    expect(within(userRow(/Erin/)).getAllByRole('cell').map(c => c.getAttribute('data-label'))).toEqual([...a.userColumns]);
   });
 
   it('shows a created user\'s login link once, with a copy button, and never again after closing', async () => {
@@ -125,7 +132,7 @@ describe('admin users', () => {
 
   it('disables a user only after confirmation', async () => {
     const { calls } = await openAdmin({ 'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/disable': () => json(200, { ...ERIN, disabled: true }) });
-    fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.disable }));
+    fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.rowAction('Erin (erin)', a.disable) }));
     expect(calls.some(c => c.url.endsWith('/disable'))).toBe(false);
     expect(within(userRow(/Erin/)).getByText(a.disableConfirm('Erin (erin)'))).toBeTruthy();
     fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.disableYes }));
