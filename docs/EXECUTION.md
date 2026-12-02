@@ -460,6 +460,7 @@ claim 응답의 job:
 - Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
+- `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓴다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
 
 ### 이벤트
 

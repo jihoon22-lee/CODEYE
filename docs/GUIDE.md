@@ -336,6 +336,8 @@ Linux의 systemd 사용자 서비스에서 실행한다. `codeye service install
 
 이전 버전에서 쓰던 계정, 프로젝트와 보고서를 이어서 쓰려면 기존 설치를 백업한 뒤 같은 설정과 상태 디렉터리로 v0.1.3을 시작한다. 관리형·외부 PostgreSQL별 이전 절차와 서비스 재시작 방법은 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)에 있다.
 
+다른 머신에 노드 에이전트를 따로 두었다면 서비스(controller)를 먼저 올리고 노드를 나중에 올린다. 보고서에 한계 `source_excerpts_unreadable`이 보이면 노드가 서비스보다 새 배포판이라 코드 원문을 읽지 못한 것이다. 서비스를 같은 배포판으로 올린 뒤 다시 분석한다.
+
 ## 문제 해결
 
 `codeye status --format json`으로 프로세스와 DB 상태를 확인하고 `codeye doctor --config PATH`로 설치를 점검한다. 자세한 로그는 `state_dir/logs/`의 `controller.log`, `agent.log`, `postgres.log`에 있다. [점검 항목](OPERATIONS.md#codeye-doctor) · [장애 대응](OPERATIONS.md#장애-대응-runbook)
