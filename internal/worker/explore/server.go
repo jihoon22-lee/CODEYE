@@ -229,11 +229,16 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		s.endCall()
 		return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 	}
-	refuse := func(c Call, code string) toolResult {
+	// refuse logs c refused with code; detail, when set, follows the code
+	// in the result (a refusal that is not the spent budget says why).
+	refuse := func(c Call, code, detail string) toolResult {
 		c.Refusal, c.Bytes, c.EvidenceID, c.Hits, c.HitPaths, c.HitLines, c.Truncated, c.ScanLimited = code, 0, "", 0, nil, nil, false, false
 		s.log.Calls = append(s.log.Calls, c)
 		s.stored += entryBytes(c)
-		if code == RefuseBudget {
+		switch {
+		case detail != "":
+			return toolResult{Content: []textContent{{"text", "refused: " + code + " (" + detail + ")"}}, IsError: true}
+		case code == RefuseBudget:
 			return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
 		}
 		return toolResult{Content: []textContent{{"text", "refused: " + code}}, IsError: true}
@@ -249,7 +254,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	// the largest entry a read or a search's start can add still fits, so
 	// the exploration of one call stays within
 	// record.MaxCallExplorationBytes (recordRoom).
-	if s.counted >= s.budget.ToolCalls || s.used >= s.budget.Bytes || s.recordRoom() < maxEntryBytes {
+	if s.counted >= s.budget.ToolCalls || s.budget.Bytes-s.used < MinReadBytes || s.recordRoom() < maxEntryBytes {
 		s.log.Exhausted = true
 		s.over++
 		if s.over > s.budget.Grace {
@@ -259,11 +264,11 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		if c.Tool != ToolRead && c.Tool != ToolSearch && c.Tool != ToolList {
 			c.Tool = record.ToolUnknown
 		}
-		return refuse(c, RefuseBudget)
+		return refuse(c, RefuseBudget, "")
 	}
 	s.counted++
 	if c.Tool == record.ToolUnknown {
-		return refuse(c, RefuseInvalid)
+		return refuse(c, RefuseInvalid, "")
 	}
 	var args struct {
 		Path       string `json:"path"`
@@ -273,7 +278,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		Text       string `json:"text"`
 	}
 	if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &args) != nil {
-		return refuse(c, RefuseInvalid)
+		return refuse(c, RefuseInvalid, "")
 	}
 	remain := s.budget.Bytes - s.used
 	var text string
@@ -291,12 +296,13 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		code = RefuseUnreadable
 	}
 	if code != "" {
-		return refuse(c, code)
+		// A refused call's text is the refusal's detail.
+		return refuse(c, code, text)
 	}
 	if c.Bytes > remain {
 		// The tools never return more than the remaining budget; a result
 		// that would is not served.
-		return refuse(c, RefuseBudget)
+		return refuse(c, RefuseBudget, "")
 	}
 	s.used += c.Bytes
 	s.log.Calls = append(s.log.Calls, c)
@@ -373,6 +379,15 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 		return "", RefuseInvalid, nil
 	}
 	end = min(end, len(lines), start+s.budget.ReadLines-1)
+	// A first line that no read can serve, or that is longer than what is
+	// left of the budget, is refused with its length: the budget is not
+	// spent, and a read of shorter lines is still served.
+	switch first := len(lines[start-1]); {
+	case first+1 > s.budget.ReadBytes:
+		return fmt.Sprintf("line %d is %d bytes; one read serves at most %d bytes", start, first, s.budget.ReadBytes), RefuseLineTooLong, nil
+	case first+1 > remain:
+		return fmt.Sprintf("line %d is %d bytes; %d bytes of this request's budget are left", start, first, remain), RefuseBudget, nil
+	}
 	limit := min(s.budget.ReadBytes, remain)
 	var body strings.Builder
 	used, last := 0, start-1
@@ -384,9 +399,6 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 		fmt.Fprintf(&body, "%d| %s\n", n, lines[n-1])
 		used += cost
 		last = n
-	}
-	if last < start {
-		return "", RefuseBudget, nil
 	}
 	id := s.src.EvidenceID(path, start, last)
 	c.StartLine, c.EndLine, c.EvidenceID, c.Bytes = start, last, id, used

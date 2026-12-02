@@ -44,6 +44,8 @@ const (
 	RefuseUnreadable    = record.ToolUnreadable
 	RefuseInvalid       = record.ToolInvalid
 	RefuseBudget        = record.ToolBudget
+	RefuseLineTooLong   = record.ToolLineTooLong
+	RefuseNotProject    = record.ToolNotProjectSource
 )
 
 // BudgetMessage is the fixed tool result once the budget is spent.
@@ -79,6 +81,9 @@ const (
 	MaxReadLines     = 1000
 	MaxReadBytes     = 40 << 10
 	MaxGrace         = 10
+	// MinReadBytes is the smallest read cap; the byte budget counts as
+	// spent once less than this is left.
+	MinReadBytes = 256
 	// Search and listing bounds.
 	maxSearchHits  = record.MaxSearchHits
 	maxHitBytes    = 240
@@ -106,7 +111,7 @@ func (b Budget) Validate() (field, rule string) {
 		v, lo, hi int
 	}{
 		{"tool_calls", b.ToolCalls, 1, MaxToolCalls}, {"bytes", b.Bytes, 1024, MaxBytes},
-		{"read_lines", b.ReadLines, 1, MaxReadLines}, {"read_bytes", b.ReadBytes, 256, MaxReadBytes},
+		{"read_lines", b.ReadLines, 1, MaxReadLines}, {"read_bytes", b.ReadBytes, MinReadBytes, MaxReadBytes},
 		{"grace", b.Grace, 0, MaxGrace},
 	}
 	for _, c := range check {
