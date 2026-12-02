@@ -155,8 +155,11 @@ type exploringCaller struct {
 	// first is read before anything else, after before ran.
 	first  string
 	before func()
-	// noTools answers the investigation without any tool call.
+	// noTools answers the investigation without any tool call; noRead
+	// answers it after tool calls that served no read (a search, a list
+	// and a refused read).
 	noTools  bool
+	noRead   bool
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
@@ -192,6 +195,15 @@ func (c *exploringCaller) Review(ctx context.Context, r executor.Runner, q openc
 	srv, err := explore.Start(q.Explore, explore.Budget{}, nil)
 	if err != nil {
 		reply.Reason = opencode.ReasonExplorationUnavailable
+		return reply
+	}
+	if c.noRead && q.Role == record.StageInvestigate {
+		callExploreTool(nil, srv, "codeye_search_source", map[string]any{"text": "func"})
+		callExploreTool(nil, srv, "codeye_list_files", map[string]any{})
+		callExploreTool(nil, srv, "codeye_read_source", map[string]any{"path": "svc/a/creds.go", "start_line": 1, "end_line": 3})
+		log := srv.Close()
+		reply.Exploration = &opencode.Exploration{Turns: 4, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
+		reply.Output = json.RawMessage(`{"candidates":[]}`)
 		return reply
 	}
 	if c.before != nil {
@@ -352,18 +364,22 @@ func TestHostileToolArgumentsKeepTheRecordValid(t *testing.T) {
 	}
 }
 
-// The lead follow-up is replaced only by an investigation that made tool
-// calls (its record's tool calls decide): an exploring investigation that
-// read nothing keeps its follow-up, which goes as for any investigation.
-func TestLeadsReplacedOnlyByToolCalls(t *testing.T) {
-	j := exploreJob(t)
-	_, results := runRole(t, j, vetStub{}, &exploringCaller{script: validScript(t), noTools: true}, "1.30.0")
-	inv := readRecord(t, j, record.StageInvestigate)
-	if !inv.Accepted() || slices.Contains(inv.Limitations, record.ReasonLeadsReplaced) || len(inv.Calls[0].ToolCalls) != 0 {
-		t.Fatalf("investigate %s %s %v", inv.Outcome, inv.FailureReason, inv.Limitations)
-	}
-	if r := results[record.TaskLeads]; r.Reason == record.ReasonLeadsReplaced {
-		t.Fatalf("lead follow-up %+v", r)
+// The lead follow-up is replaced only by an investigation whose record
+// shows a served read: an exploring investigation that made no tool call,
+// or whose tool calls only searched, listed or were refused, keeps its
+// follow-up, which goes as for any investigation.
+func TestLeadsReplacedOnlyByServedReads(t *testing.T) {
+	for _, caller := range []*exploringCaller{{noTools: true}, {noRead: true}} {
+		caller.script = validScript(t)
+		j := exploreJob(t)
+		_, results := runRole(t, j, vetStub{}, caller, "1.30.0")
+		inv := readRecord(t, j, record.StageInvestigate)
+		if !inv.Accepted() || slices.Contains(inv.Limitations, record.ReasonLeadsReplaced) || (caller.noRead && len(inv.Calls[0].ToolCalls) != 3) {
+			t.Fatalf("noRead %v: investigate %s %s %v %+v", caller.noRead, inv.Outcome, inv.FailureReason, inv.Limitations, inv.Calls)
+		}
+		if r := results[record.TaskLeads]; r.Reason == record.ReasonLeadsReplaced {
+			t.Fatalf("noRead %v: lead follow-up %+v", caller.noRead, r)
+		}
 	}
 }
 

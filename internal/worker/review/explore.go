@@ -33,15 +33,21 @@ type exploreChecker interface {
 	ExplorationBudget() explore.Budget
 }
 
-// LimLeadsReplaced marks an investigation that explored: the platform's
-// lead follow-up of it is replaced by the model's own reads and does not
-// run (record.ReasonLeadsReplaced).
+// LimLeadsReplaced marks an investigation whose reads were served: the
+// platform's lead follow-up of it is replaced by the model's own reads and
+// does not run (record.ReasonLeadsReplaced).
 const limLeadsReplaced = record.ReasonLeadsReplaced
 
-// explored reports calls of which one made a tool call (the record's tool
-// calls, not the request, decide).
+// explored reports calls of which one was served a read (a read with its
+// evidence ID; the record's tool calls, not the request, decide). Tool
+// calls that only searched, listed or were refused read no code, so they
+// do not replace the lead follow-up.
 func explored(calls []record.Call) bool {
-	return slices.ContainsFunc(calls, func(c record.Call) bool { return len(c.ToolCalls) > 0 })
+	return slices.ContainsFunc(calls, func(c record.Call) bool {
+		return slices.ContainsFunc(c.ToolCalls, func(t record.ToolCall) bool {
+			return t.Tool == record.ToolRead && t.Refusal == "" && t.EvidenceID != ""
+		})
+	})
 }
 
 // explores reports whether this task's calls explore: an investigation (the

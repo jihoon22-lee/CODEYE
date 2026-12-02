@@ -272,7 +272,7 @@
     "lead_symbol_not_at_anchor": "단서가 인용한 줄에 그 식별자의 호출이나 선언이 없음 (찾지 못함)",
     "leads_not_admitted": "남은 모델 호출 상한이 뒤 작업 전부의 최대 호출을 남기지 못해 단서 후속 조사를 실행하지 않음 (미실행, 다른 작업은 호출을 잃지 않음)",
     "leads_not_offered": "조사 요청이 범위를 모두 담아 단서를 받지 않았으므로 단서 후속 조사를 실행하지 않음 (미실행)",
-    "leads_replaced_by_exploration": "조사가 모델 직접 읽기로 필요한 코드를 직접 읽어 단서 후속 조사를 실행하지 않음 (직접 읽기로 대체, 미실행)",
+    "leads_replaced_by_exploration": "조사가 모델 직접 읽기로 코드를 읽어 단서 후속 조사를 실행하지 않음 (직접 읽기로 대체, 미실행)",
     "leads_slot_not_run": "모델 호출 상한 때문에 해당 구간의 조사와 그 단서의 후속 조사를 실행하지 않음 (미실행)",
     "lfs_object_not_acquired": "Git LFS 포인터 파일이고 실제 객체는 받지 않아 문서로 읽지 않음 (미검토)",
     "lfs_objects_not_acquired": "Git LFS 파일은 포인터만 있고 실제 객체를 받지 않아 분석하지 않음 (범위 공백, 결함 아님)",

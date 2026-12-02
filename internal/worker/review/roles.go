@@ -1201,8 +1201,9 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	if explored(s.rec.Calls) {
 		// The model read what it needed itself: the platform-resolved lead
 		// follow-up of this investigation is replaced, not skipped, and its
-		// leads are not resolved. An exploring investigation that made no
-		// tool call keeps its follow-up.
+		// leads are not resolved. An exploring investigation that was served
+		// no read (no tool call, or only searches, listings and refusals)
+		// keeps its follow-up.
 		s.rec.Limitations = addLim(s.rec.Limitations, limLeadsReplaced)
 		leads = nil
 	}
