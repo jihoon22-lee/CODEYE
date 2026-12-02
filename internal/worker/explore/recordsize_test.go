@@ -13,10 +13,13 @@ import (
 // every line matching "Needle": the largest record a call can make.
 type wideSource struct{ paths []string }
 
-func newWideSource() wideSource {
+func newWideSource() wideSource { return wideOf(strings.Repeat("d", 4000)) }
+
+// wideOf is a wideSource whose 60 files lie below dir.
+func wideOf(dir string) wideSource {
 	var w wideSource
 	for i := range 60 {
-		w.paths = append(w.paths, fmt.Sprintf("%s/f%02d.go", strings.Repeat("d", 4000), i))
+		w.paths = append(w.paths, fmt.Sprintf("%s/f%02d.go", dir, i))
 	}
 	return w
 }
@@ -61,13 +64,21 @@ func recordBytes(log Log) int {
 // line a match, a call's exploration stays within
 // record.MaxCallExplorationBytes: the server stops serving before the
 // record would pass it, and the record's three exploring calls fit
-// record.MaxBytes with the rest of the record.
+// record.MaxBytes with the rest of the record. Paths of characters JSON
+// escapes (six bytes each) count at their JSON length: within the bound
+// they are read, beyond it refused.
 func TestRecordFitsUnderTheLargestBudget(t *testing.T) {
+	for _, dir := range []string{strings.Repeat("d", 4000), strings.Repeat("&", 600), strings.Repeat("<", 2000)} {
+		recordFits(t, wideOf(dir))
+	}
+}
+
+func recordFits(t *testing.T, w wideSource) {
+	t.Helper()
 	b := Budget{ToolCalls: MaxToolCalls - MaxGrace - 1, Bytes: MaxBytes, ReadLines: MaxReadLines, ReadBytes: MaxReadBytes, Grace: MaxGrace}
 	if field, rule := b.Validate(); field != "" {
 		t.Fatal(field, rule)
 	}
-	w := newWideSource()
 	s, err := Start(w, b, func(error) {})
 	if err != nil {
 		t.Fatal(err)
