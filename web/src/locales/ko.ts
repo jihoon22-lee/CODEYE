@@ -227,7 +227,7 @@ export const ko = {
   // --- projects ---
   projects: {
     title: '프로젝트',
-    intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 코드 검토 결과를 보고서로 보여 줍니다.',
+    intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 AI 코드 검토 결과를 보고서로 보여 줍니다.',
     listTitle: '프로젝트 목록',
     // A run named by when it was requested, in the viewer's time zone; the year only when it is not this year's.
     runCrumb: (at: Date, now: Date) => {

@@ -91,7 +91,7 @@ export const reportKo = {
     withheldContract: (index: number) => `추가 문서 계약 ${index}`,
   },
   codeReading: {
-    results: '코드 검토 결과',
+    results: 'AI 코드 검토 결과',
     resultList: '결과 목록', pickResult: '항목을 선택하면 근거를 읽을 수 있습니다.',
     requestCounts: (investigation: number, verification: number) => `조사 요청 ${investigation}회 · 후보 검증 요청 ${verification}회`,
     actions: '근거를 확인한 문제와 개선 기회',
