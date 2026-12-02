@@ -128,6 +128,13 @@ def main():
             if "--instance" in sys.argv[1:]:
                 import instance_smoke
                 instance_smoke.run(base, ROOT, env, probe_env)
+                # Read-only exploration through the built agent and worker (TC-437); without a
+                # real OpenCode it prints a SKIP line and does not count as passed.
+                import exploration_smoke
+                exploration_smoke.run(base, ROOT, env, probe_env)
+            elif "--exploration" in sys.argv[1:]:
+                import exploration_smoke
+                exploration_smoke.run(base, ROOT, env, probe_env)
             if "--web-service" in sys.argv[1:]:
                 import web_service_smoke
                 web_service_smoke.run(base, ROOT, env)
