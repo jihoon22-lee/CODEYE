@@ -114,6 +114,8 @@ test('email signup, duplicate signup, login and password settings', async ({ pag
   await page.getByLabel('비밀번호', { exact: true }).fill(password);
   await page.getByRole('button', { name: '로그인', exact: true }).click();
   await expect(account).toContainText(email);
+  // The password change sits in the account menu.
+  await page.getByRole('button', { name: /^내 계정/ }).click();
   await page.getByRole('button', { name: '비밀번호 바꾸기', exact: true }).click();
   await expect(page.getByLabel('현재 비밀번호')).toBeVisible();
 });
