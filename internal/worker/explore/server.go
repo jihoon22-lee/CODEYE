@@ -210,17 +210,51 @@ func writeRPC(w http.ResponseWriter, id json.RawMessage, result any, e *rpcError
 	_, _ = w.Write(b)
 }
 
+// Tool texts as the model sees them (in English, like every provider-facing
+// rule of the request). They state what each tool does, its arguments and
+// bounds, its output format and what a refusal or a cut note means; how to
+// use the tools is the exploration instruction's (prompts/review).
+const (
+	readText = "Return lines start_line..end_line of one file of the review snapshot. Output: \"path: <path>\", \"evidence_id: <id>\", " +
+		"\"lines: <first>-<last> of <total>\", then each line as \"<n>| <text>\" (the number is not part of the file). " +
+		"The evidence ID covers exactly lines <first>-<last>. One read returns at most %d lines or %d bytes and also stops at the end of the file " +
+		"or of this request's byte budget, so <last> can be below end_line; the lines after it were not returned. "
+	searchText = "Find the lines that contain text exactly (case-sensitive substring, no patterns) in the files of the review snapshot a read can return, " +
+		"in path order. Output: for each file with matches a line \"path: <path>\", then each match as \"  line <n>: <text>\" " +
+		"(a line longer than %d bytes is shortened and ends in \"…\"). One search shows at most %d matching lines and reads at most %d files or %d MiB. " +
+		"A final line in parentheses starting with \"search cut\" means the search stopped early and more matches may exist. " +
+		"Matches carry no evidence ID and cannot be cited; read the lines with " + executor.ToolServer + "_" + ToolRead + " to cite them. "
+	listText = "List the files of the review snapshot a read can return, one path per line in path order, without sizes. " +
+		"Files a read would refuse are not listed. One listing shows at most %d paths and checks at most %d files or %d MiB. " +
+		"A final line in parentheses starting with \"list cut\" means the listing stopped early and more files may exist. "
+	// refusalText and budgetText end every tool text.
+	refusalText = "A refused call returns \"refused: <code>\", sometimes with a detail in parentheses, and nothing of the file; " +
+		"the code (such as not_in_snapshot, secret_withheld, generated_file, outside_scope, outside_change, not_project_source, file_too_large, " +
+		"line_too_long, unreadable, invalid_arguments) says why the file or argument cannot be served, not what the file contains. "
+	budgetText = "Every call, served or refused, counts against this request's exploration budget; once it is spent, every tool returns a fixed message asking for the final answer."
+	// Argument texts.
+	pathText   = "File path relative to the snapshot root, as " + executor.ToolServer + "_" + ToolList + " and " + executor.ToolServer + "_" + ToolSearch + " print it."
+	prefixText = "Optional directory (or file) path relative to the snapshot root; only files at or below it are considered. Omit for the whole snapshot."
+	startText  = "First line to return, 1-based; at most the file's line count."
+	endText    = "Last line wanted, inclusive; not below start_line. A range past the end of the file stops at its last line."
+	queryText  = "Exact text to find: one line of at most %d bytes."
+)
+
 func (s *Server) tools() []map[string]any {
 	b := s.budget
-	str := map[string]string{"type": "string"}
-	integer := map[string]any{"type": "integer", "minimum": 1}
+	arg := func(typ, text string) map[string]any { return map[string]any{"type": typ, "description": text} }
+	line := func(text string) map[string]any {
+		return map[string]any{"type": "integer", "minimum": 1, "description": text}
+	}
+	end := refusalText + budgetText
 	return []map[string]any{
-		{"name": ToolRead, "description": fmt.Sprintf("Read lines of one source file of the review snapshot, numbered \"<line>| <text>\", with the platform evidence ID of exactly the lines served. At most %d lines or %d bytes per read.", b.ReadLines, b.ReadBytes),
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": str, "start_line": integer, "end_line": integer}, "required": []string{"path", "start_line", "end_line"}}},
-		{"name": ToolSearch, "description": fmt.Sprintf("Find source lines that contain the exact text (case-sensitive) in the readable files of the review snapshot, optionally under a path prefix. At most %d matching lines, under a \"path: <path>\" line each as \"line <n>: <text>\". Read the lines with read_source to get an evidence ID you can cite.", maxSearchHits),
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": str, "path_prefix": str}, "required": []string{"text"}}},
-		{"name": ToolList, "description": fmt.Sprintf("List the source paths of the review snapshot a read may ask for, optionally under a path prefix. At most %d paths.", maxListEntries),
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path_prefix": str}}},
+		{"name": ToolRead, "description": fmt.Sprintf(readText, b.ReadLines, b.ReadBytes) + end,
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": arg("string", pathText), "start_line": line(startText), "end_line": line(endText)},
+				"required": []string{"path", "start_line", "end_line"}}},
+		{"name": ToolSearch, "description": fmt.Sprintf(searchText, maxHitBytes, maxSearchHits, MaxSearchFiles, MaxSearchBytes>>20) + end,
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": arg("string", fmt.Sprintf(queryText, record.MaxToolQuery)), "path_prefix": arg("string", prefixText)}, "required": []string{"text"}}},
+		{"name": ToolList, "description": fmt.Sprintf(listText, maxListEntries, maxListEntries, MaxSearchBytes>>20) + end,
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path_prefix": arg("string", prefixText)}}},
 	}
 }
 

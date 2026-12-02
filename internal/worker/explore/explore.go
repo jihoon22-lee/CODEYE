@@ -49,7 +49,10 @@ const (
 )
 
 // BudgetMessage is the fixed tool result once the budget is spent.
-const BudgetMessage = "The exploration budget of this request is spent. Give your final answer now, without further tool calls."
+// It says what the platform does next: no further call is served, and the
+// model call is cancelled once the grace is spent.
+const BudgetMessage = "The exploration budget of this request is spent: no further tool call will be served, and more tool calls end this request as a failure. " +
+	"Stop calling tools and give your final answer now, from what you have read; state what you could not check."
 
 // Budget bounds the tools of one model call (agent.model.explore_budget).
 // A zero field takes its default.
