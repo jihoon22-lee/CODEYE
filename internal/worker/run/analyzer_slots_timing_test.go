@@ -240,11 +240,13 @@ func sameEnvelopes(t *testing.T, first, r slotsRun) {
 	}
 }
 
-// comparableEnvelope is an envelope with the run's snapshot digest and the
-// digests and raw sizes of the captured streams (stdout/stderr sha256 and
-// total_bytes, stream_sha256) replaced: a tool that prints a time changes
-// the digest, and the raw size counts the unmasked scratch path, whose
-// length differs between test directories.
+// comparableEnvelope is an envelope with the values that differ between
+// two sequential runs of the same input replaced: the run's snapshot
+// digest; the digests and sizes of the captured streams (pyright and jscpd
+// print durations, gitleaks its elapsed time; the raw size counts the
+// unmasked scratch path, whose length differs between test directories);
+// offsets into a stream (gitleaks prints its findings in an order that
+// changes between runs); and the order of the tool errors.
 func comparableEnvelope(r slotsRun, b []byte) []byte {
 	b = bytes.ReplaceAll(b, []byte(r.manifest.Snapshot.ManifestDigest), []byte("<snapshot digest>"))
 	var v any
@@ -257,8 +259,10 @@ func comparableEnvelope(r slotsRun, b []byte) []byte {
 		case map[string]any:
 			for k, e := range x {
 				switch {
-				case k == "stream_sha256", (k == "sha256" || k == "total_bytes") && (parent == "stdout" || parent == "stderr"):
+				case k == "stream_sha256", (k == "sha256" || k == "total_bytes" || k == "captured_bytes") && (parent == "stdout" || parent == "stderr"):
 					x[k] = "<stream>"
+				case k == "byte_start" || k == "byte_end" || k == "record_index":
+					x[k] = "<offset>"
 				default:
 					walk(k, e)
 				}
@@ -270,6 +274,18 @@ func comparableEnvelope(r slotsRun, b []byte) []byte {
 		}
 	}
 	walk("", v)
+	// Type-aware ESLint attaches a program-wide TypeScript diagnostic to
+	// whichever file it checks first, which changes between sequential runs:
+	// the tool errors are compared as a set.
+	if m, ok := v.(map[string]any); ok {
+		if list, ok := m["tool_errors"].([]any); ok {
+			sort.Slice(list, func(i, j int) bool {
+				a, _ := json.Marshal(list[i])
+				b, _ := json.Marshal(list[j])
+				return string(a) < string(b)
+			})
+		}
+	}
 	out, err := json.Marshal(v)
 	if err != nil {
 		return b
@@ -407,6 +423,11 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 		case float64:
 			if strings.HasSuffix(key, "_ms") || strings.HasSuffix(key, "_seconds") || strings.HasSuffix(key, "duration") {
 				return "<duration>"
+			}
+			// Offsets into a raw stream: gitleaks prints its findings in an
+			// order that changes between any two runs, sequential ones too.
+			if key == "byte_start" || key == "byte_end" || key == "record_index" {
+				return "<offset>"
 			}
 		}
 		return v
