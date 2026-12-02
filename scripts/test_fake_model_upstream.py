@@ -280,6 +280,67 @@ class MessagesShapeTest(unittest.TestCase):
         stop = next(e for e in events if e["type"] == "message_delta")
         self.assertEqual(stop["delta"]["stop_reason"], "end_turn")
         self.assertEqual(stop["usage"]["output_tokens"], whole["usage"]["output_tokens"])
+        # The thinking block streams first, its signature as a signature_delta
+        # (what a client passes back unchanged on the next turn).
+        starts = [e["content_block"]["type"] for e in events if e["type"] == "content_block_start"]
+        self.assertEqual(starts, ["thinking", "text"])
+        signature = "".join(e["delta"]["signature"] for e in events
+                            if e["type"] == "content_block_delta" and e["delta"]["type"] == "signature_delta")
+        self.assertTrue(signature.startswith("fake-signature-"))
+        self.assertEqual([e["index"] for e in events if e["type"] == "content_block_stop"], [0, 1])
+
+    def test_dump_keeps_headers_without_credentials(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(prefix="fake-dump-")
+        self.addCleanup(tmp.cleanup)
+        dump = Path(tmp.name)
+        fake = f.FakeUpstream("normal", dump)
+        server = f.make_server(fake)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        body = {"model": "fixture", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]}
+        conn.request("POST", "/v1/messages", json.dumps(body), {"Content-Type": "application/json", "x-api-key": "sk-secret-value",
+                                                                "Authorization": "Bearer sk-secret-value",
+                                                                "anthropic-beta": "thinking-binding-controls-2026-08-01"})
+        conn.getresponse().read()
+        conn.close()
+        headers = json.loads((dump / "0001.headers").read_text())
+        self.assertEqual(headers["anthropic-beta"], "thinking-binding-controls-2026-08-01")
+        self.assertNotIn("sk-secret-value", (dump / "0001.headers").read_text())
+        # Readers of a dump take *.json only.
+        self.assertEqual(sorted(p.name for p in dump.glob("*.json")), ["0001.json"])
+
+    def test_cache_breakpoints_answer_with_cache_usage(self):
+        fake = f.FakeUpstream("normal", None)
+        text = "x" * 4000
+        first = {"model": "fixture", "max_tokens": 64,
+                 "system": [{"type": "text", "text": "s" * 4000, "cache_control": {"type": "ephemeral"}}],
+                 "messages": [{"role": "user", "content": [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]}]}
+        _, a = fake.respond(first, "messages")
+        self.assertEqual(a["usage"]["cache_read_input_tokens"], 0)
+        self.assertGreater(a["usage"]["cache_creation_input_tokens"], 1900)
+        # The next turn re-sends that prefix (without the old breakpoint) and
+        # marks its new end: the earlier prefix is read, the new part written.
+        second = json.loads(json.dumps(first))
+        del second["messages"][0]["content"][0]["cache_control"]
+        second["messages"] += [{"role": "assistant", "content": [{"type": "text", "text": "y" * 400}]},
+                               {"role": "user", "content": [{"type": "text", "text": "z" * 400, "cache_control": {"type": "ephemeral"}}]}]
+        _, b = fake.respond(second, "messages")
+        # The new breakpoint looks back to the prefix the first request
+        # wrote, so the whole first turn is read and only the new part written.
+        self.assertEqual(b["usage"]["cache_read_input_tokens"], a["usage"]["cache_creation_input_tokens"])
+        self.assertTrue(0 < b["usage"]["cache_creation_input_tokens"] < 300)
+        third = json.loads(json.dumps(second))
+        third["messages"][0]["content"][0]["cache_control"] = {"type": "ephemeral"}
+        _, c = fake.respond(third, "messages")
+        self.assertGreater(c["usage"]["cache_read_input_tokens"], a["usage"]["cache_creation_input_tokens"])
+        self.assertEqual(c["usage"]["cache_creation_input_tokens"], 0)
+        # Without a breakpoint the usage is as before: no cache tokens.
+        _, d = fake.respond({"model": "fixture", "max_tokens": 64, "messages": [{"role": "user", "content": text}]}, "messages")
+        self.assertEqual((d["usage"]["cache_creation_input_tokens"], d["usage"]["cache_read_input_tokens"]), (0, 0))
+        self.assertEqual(d["usage"]["input_tokens"], 1000)
 
 
 class ToolModeTest(unittest.TestCase):
