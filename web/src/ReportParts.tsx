@@ -4,7 +4,9 @@ import type { AnalysisReport, Evidence, Finding } from './analysisReport';
 import { formatInstant, label, runStatusLabel } from './format';
 import type { Citation, Excerpt, RelatedWorkflow } from './parseReportSections';
 import { reportURL, sourceEvidenceURL } from './analysisReport';
-import { FindingHistory, HIDDEN, findingBadge, type ComparisonLoad } from './HistoryView';
+import { FindingHistory, HIDDEN, dispositionText, findingBadge, type ComparisonLoad } from './HistoryView';
+import { FindingActions, useLinkedFinding } from './FindingActions';
+import { findingActionsKo } from './locales/finding-actions-ko';
 import { ko } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
 import { reportKo as t } from './locales/report-ko';
@@ -217,11 +219,13 @@ export function TextList({ values }: { values: string[] }) {
 export function FindingCard({ f, badge, history, showCategory, detailGroup }: { f: Finding; badge?: string | null; history?: ReactNode; showCategory?: boolean; detailGroup?: string }) {
   const known = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? key : 'unknown';
   const location = f.locations[0];
+  const linked = useLinkedFinding(f.id);
   return (
-    <div className="card report-card report-finding">
+    <div className="card report-card report-finding" data-linked={linked || undefined}>
       <details data-finding-id={f.id} name={detailGroup} className="finding-card">
         <summary>
           <strong>{f.displayTitle ?? f.title}</strong>
+          {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
           {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)} · {label(t.severity, f.severity)}
             {secondaryReviewFinding(f) && <small className="report-item-category">{t.reading.secondary}</small>}</span>
             <span className="report-index-location">{location ? <code>{location}</code> : '—'}</span></> : <span>
@@ -244,6 +248,7 @@ function FindingDetails({ f, history }: { f: Finding; history?: ReactNode }) {
   const source = f.evidence.find(e => e.kind === 'code' && e.excerpt && e.path && e.lines && !f.counter.includes(e.id));
   return (
     <div className="finding-body">
+      <FindingActions f={f} />
       {source?.excerpt && source.path && source.lines && <ReportPreview path={source.path} start={source.lines.start} end={source.lines.end} excerpt={source.excerpt} title={f.displayTitle ?? f.title} />}
       <dl className="key">
         <dt>{t.impact}</dt>
@@ -357,7 +362,9 @@ export function FindingList({ findings, history, empty, reveal, groupByCategory 
           return comparison && status && history && <FindingHistory api={history.api} comparison={comparison} status={status}
             entry={status.fingerprint ? entries.get(status.fingerprint) : undefined} onChanged={history.reload} />;
         };
-        const card = (f: Finding) => <FindingCard key={f.id} f={f} badge={findingBadge(statuses.get(f.id))} detailGroup={groupByCategory ? undefined : detailGroup}
+        // Before the comparison is read, the badge is this revision's own judgement.
+        const badge = (f: Finding) => comparison ? findingBadge(statuses.get(f.id)) : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));
+        const card = (f: Finding) => <FindingCard key={f.id} f={f} badge={badge(f)} detailGroup={groupByCategory ? undefined : detailGroup}
           history={historyFor(f)} />;
         if (inspect) return <ReportFindingWorkbench key={category} findings={items} reveal={revealedID ? reveal : undefined}
           detail={f => <FindingDetails key={f.id} f={f} history={historyFor(f)} />} />;

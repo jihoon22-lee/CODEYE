@@ -725,8 +725,10 @@ export const ko = {
       suppressed: '숨김',
     } as Record<string, string>,
     dispositionUnknown: (raw: string) => `알 수 없는 판정 (${raw})`,
-    atPublication: '게시 시점 판정',
-    current: '현재 판정',
+    judgementChanged: (atPublication: string, current: string) => `게시 시점 ${atPublication} → 현재 ${current}`,
+    publicationBadge: (disposition: string) => `게시 시점 판정 ${disposition}`,
+    match: '판정 적용',
+    moreReview: '만료일·적용 경로를 정하거나 다른 판정 고르기',
     matches: {
       none: '기록된 판정이 없습니다.',
       applied: '판정이 이 발견에 적용되어 있습니다.',

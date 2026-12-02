@@ -10,22 +10,30 @@ import { ReportIdentity, FindingList, ReportCalls, ReportCounts, ReportExports, 
 import { ReportGroup, ReportIcon, ReportLayout } from './ReportLayout';
 import { SectionedReport } from './ReportSections';
 import { ReportSearch, focusReportFinding } from './ReportSearch';
+import { FindingActionsContext, useJudgedFinding, type FindingLinks } from './FindingActions';
+import { findingActionsKo as fa } from './locales/finding-actions-ko';
+import { findingPlacement } from './reportGroups';
 
 export type { ReportHistory } from './ReportParts';
 
-export function ReportDocument({ report, history }: { report: AnalysisReport; history?: ReportHistory }) {
+export function ReportDocument({ report, history, links }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks }) {
   return <ReportSourceContext value={report.sourceBase}>
-    {report.sections ? <SectionedReport report={report} sections={report.sections} history={history} /> : <FlatReport report={report} history={history} />}
+    {report.sections ? <SectionedReport report={report} sections={report.sections} history={history} links={links} /> : <FlatReport report={report} history={history} links={links} />}
   </ReportSourceContext>;
 }
 
 // Revisions published before the analysis sections keep this flat layout.
-function FlatReport({ report, history }: { report: AnalysisReport; history?: ReportHistory }) {
+function FlatReport({ report, history, links }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks }) {
   const findingList = useRef<HTMLDivElement>(null);
   const [finding, setFinding] = useState<{ id: string }>();
   useLayoutEffect(() => {
     if (finding) focusReportFinding(findingList.current, finding.id);
   }, [finding]);
+  const focus = links?.focus;
+  useEffect(() => {
+    if (focus && report.findings.some(f => f.id === focus)) setFinding({ id: focus });
+  }, [focus, report]);
+  const { onJudged, announcement } = useJudgedFinding(history, id => setFinding({ id }));
   const rail = <nav aria-label={t.title} className="nav report-tabs">
     <button type="button" className="nav-link" aria-controls="report-findings" onClick={() => document.getElementById('report-findings')?.focus()}>
       <ReportIcon name="findings" /><span>{t.findings}</span>
@@ -44,6 +52,8 @@ function FlatReport({ report, history }: { report: AnalysisReport; history?: Rep
     </button>
   </nav>;
   return (
+    <FindingActionsContext value={{ report, history, linked: focus, href: links?.href, onJudged }}>
+    <p role="status" className="visually-hidden">{announcement}</p>
     <ReportLayout report={report} rail={<>
       {rail}
       {report.findings.length > 0 && <ReportSearch key={report.runID + ':' + report.revision} report={report}
@@ -84,13 +94,16 @@ function FlatReport({ report, history }: { report: AnalysisReport; history?: Rep
       )}
       <ReportExports report={report} />
     </ReportLayout>
+    </FindingActionsContext>
   );
 }
 
 // The report of a finished run opens by itself; extra renders above it (the improvement hints).
 // baseline: the run the address names as the comparison base (null: the server's default).
-export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null }: {
+// finding: the finding the address names; findingHref: the address of a finding of this run.
+export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null, finding = null, findingHref }: {
   api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; claimReportLanding?: (runId: string) => boolean; baseline?: string | null;
+  finding?: string | null; findingHref?: (findingId: string) => string;
 }) {
   const [requested, setRequested] = useState(1);
   const [report, setReport] = useState<AnalysisReport | null>(null);
@@ -99,13 +112,15 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
   const [loads, setLoads] = useState(0);
   const reload = useCallback(() => setLoads((n) => n + 1), []);
   const revision = report?.revision;
+  // A finding link lands on the finding, not on the report's heading.
+  const landing = finding ? undefined : claimReportLanding;
   const attachReport = useCallback((container: HTMLDivElement | null) => {
-    if (!claimReportLanding || !container) return;
+    if (!landing || !container) return;
     const reveal = () => {
       if (document.visibilityState === 'hidden') return;
       document.removeEventListener('visibilitychange', reveal);
       const heading = container.querySelector<HTMLElement>('.report-name');
-      if (!heading || !claimReportLanding(runID)) return;
+      if (!heading || !landing(runID)) return;
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
       heading.closest('article')?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
@@ -115,7 +130,7 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
       return () => document.removeEventListener('visibilitychange', reveal);
     }
     reveal();
-  }, [claimReportLanding, runID]);
+  }, [landing, runID]);
   useEffect(() => {
     if (revision === undefined) return;
     // The comparison is of the revision shown, never of a newer one published meanwhile.
@@ -141,8 +156,11 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
       });
     return () => controller.abort();
   }, [api, runID, requested]);
+  const placement = finding && report ? findingPlacement(report, finding) : null;
   if (report) return <>
-    <div ref={attachReport}><ReportDocument report={report} history={{ load, api, reload }} /></div>
+    {placement === 'missing' && <p role="alert" className="notice">{fa.notInRevision(report.revision, finding!)}</p>}
+    {placement === 'unlisted' && <p role="alert" className="notice">{fa.notShown(finding!)}</p>}
+    <div ref={attachReport}><ReportDocument report={report} history={{ load, api, reload }} links={{ focus: placement === 'shown' ? finding : null, href: findingHref }} /></div>
     {extra?.(report)}
   </>;
   // The same loading and failure shapes as every other screen (LoadState.tsx).

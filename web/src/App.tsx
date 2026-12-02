@@ -98,7 +98,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
       : t.appName;
   }, [shown, signedIn]);
   const projectRoute = route.view === 'project' ? { projectId: route.projectId, tab: route.tab, runId: null, baseline: null }
-    : route.view === 'run' ? { projectId: route.projectId, tab: 'run' as const, runId: route.runId, baseline: route.baseline }
+    : route.view === 'run' ? { projectId: route.projectId, tab: 'run' as const, runId: route.runId, baseline: route.baseline, finding: route.finding ?? null }
     : { projectId: null, tab: 'run' as const, runId: null, baseline: null };
 
   return <>

@@ -33,6 +33,11 @@ export type Finding = {
   counter: string[];
   // Snapshot paths of the finding's locations and its tool diagnostics.
   locations: string[];
+  // The same locations with their line ranges, in the report's order.
+  places?: { path: string; start: number; end: number }[];
+  // Who produced the finding (fingerprint_basis.producer): a tool diagnostic or an AI code
+  // review candidate; absent in code-free exports and reports from older builders.
+  producer?: 'tool' | 'model';
   observations: string[];
   // The candidate a lead follow-up refined, its lead, the follow-up task and
   // the original title (builder 26; the omission text in a code-free export).
@@ -259,9 +264,18 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown): Find
     evidence: array(f.evidence, v => evidence(v, expandedDocuments)),
     counter: array(f.counterevidence_ids, str),
     locations: array(f.locations ?? [], (l) => str(object(l).path)),
+    places: array(f.locations ?? [], (v) => {
+      const l = object(v);
+      return { path: str(l.path), start: count(l.start_line), end: count(l.end_line) };
+    }),
+    ...(f.fingerprint_basis == null ? {} : { producer: producer(object(f.fingerprint_basis).producer) }),
     observations: array(f.observation_ids ?? [], str),
     ...(f.lead_refinement == null ? {} : { refinement: leadRefinement(f.lead_refinement, str(f.id), builder) }),
   };
+}
+
+function producer(v: unknown): 'tool' | 'model' {
+  return v === 'tool' || v === 'model' ? v : invalid();
 }
 
 // leadRefinement reads the lineage of a refined investigation finding

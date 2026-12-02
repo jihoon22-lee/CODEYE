@@ -649,3 +649,18 @@ export function overviewFacts(report: AnalysisReport, sections: Sections): Overv
     gaps: { total: sections.gaps.length, kinds: new Set(sections.gaps.map((g) => g.section + '\u0000' + g.code)).size },
   };
 }
+
+// The section whose finding list holds a finding of a sectioned report (null: neither list).
+export function findingSection(report: AnalysisReport, id: string): 'code_review' | 'static_analysis' | null {
+  const s = report.sections;
+  if (!s) return null;
+  if (s.codeReview.findings.includes(id)) return 'code_review';
+  if (s.staticAnalysis.languages.some(language => language.tools.some(tool => tool.findings.includes(id)))) return 'static_analysis';
+  return null;
+}
+
+// Whether a linked finding is in this revision and whether the screen lists it.
+export function findingPlacement(report: AnalysisReport, id: string): 'missing' | 'unlisted' | 'shown' {
+  if (!report.findings.some(f => f.id === id)) return 'missing';
+  return !report.sections || findingSection(report, id) ? 'shown' : 'unlisted';
+}
