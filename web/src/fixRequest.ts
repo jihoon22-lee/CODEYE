@@ -20,8 +20,17 @@ export type FixRequestInput = {
   current?: string | null;
 };
 
-const pick = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key]! : key;
-const range = (path: string, start: number, end: number) => `${path}:${start === end ? start : `${start}–${end}`}`;
+// Stored text goes into the request as one line: a stored line break followed by "## " or a code
+// fence would otherwise start a section or a block of its own in the pasted Markdown.
+export const oneLine = (text: string) => text.replace(/\s+/gu, ' ').trim();
+// The recommendation keeps its paragraphs (blank lines), each made one line; a paragraph that would
+// open a heading or a fence starts with a backslash, so Markdown shows it as text.
+export function paragraphs(text: string): string[] {
+  return text.split(/\n[^\S\n]*\n\s*/u).map(oneLine).filter(p => p !== '')
+    .map(p => /^(#|`{3}|~{3})/u.test(p) ? '\\' + p : p);
+}
+const pick = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key]! : oneLine(key);
+const range = (path: string, start: number, end: number) => `${oneLine(path)}:${start === end ? start : `${start}–${end}`}`;
 
 // A Markdown fence longer than any run of backticks in the text, so stored code cannot close it.
 function fenced(text: string): string[] {
@@ -38,9 +47,9 @@ export function fixRequestText({ report, finding: f, link, current = null }: Fix
     blank();
     out.push(heading, ...lines);
   };
-  const item = (name: string, value: string | null | undefined) => value ? [`- ${name}: ${value}`] : [];
+  const item = (name: string, value: string | null | undefined) => value ? [`- ${name}: ${oneLine(value)}`] : [];
 
-  out.push(r.heading(f.displayTitle ?? f.title), r.intro);
+  out.push(r.heading(oneLine(f.displayTitle ?? f.title)), r.intro);
   section(r.source, [
     ...item(r.project, report.project?.name),
     ...item(r.report, r.reportValue(report.runID, report.revision)),
@@ -50,7 +59,7 @@ export function fixRequestText({ report, finding: f, link, current = null }: Fix
     ...item(r.commit, report.commit),
   ]);
 
-  const places = f.places?.length ? f.places.map(p => range(p.path, p.start, p.end)) : f.locations;
+  const places = f.places?.length ? f.places.map(p => range(p.path, p.start, p.end)) : f.locations.map(oneLine);
   section(r.where, [...new Set(places)].map(p => `- ${p}`));
 
   const origin = f.producer ?? 'unknown';
@@ -59,24 +68,25 @@ export function fixRequestText({ report, finding: f, link, current = null }: Fix
   section(r.status, [
     `- ${r.validation}: ${pick(t.validation, f.validation)} (${pick(r.validationMeaning, f.validation)})`,
     `- ${r.origin}: ${pick(r.origins, origin)}`,
-    `- ${r.severity}: ${pick(t.severity, f.severity)}${f.severityReason ? ` (${f.severityReason})` : ''}`,
+    `- ${r.severity}: ${pick(t.severity, f.severity)}${f.severityReason ? ` (${oneLine(f.severityReason)})` : ''}`,
     ...(judged ? [`- ${r.disposition}: ${r.dispositionValue(pick(dispositions, f.disposition), current === null ? null : pick(dispositions, current))}`] : []),
     `- ${r.confidence}`,
   ]);
 
-  section(r.problem, f.impact ? [`- ${r.impact}: ${f.impact}`] : []);
-  section(r.conditions, f.conditions.map(c => `- ${pick(a.conditions, c.status === '' ? 'other' : c.status)}: ${c.statement}`));
+  section(r.problem, f.impact ? [`- ${r.impact}: ${oneLine(f.impact)}`] : []);
+  section(r.conditions, f.conditions.map(c => `- ${pick(a.conditions, c.status === '' ? 'other' : c.status)}: ${oneLine(c.statement)}`));
 
   const evidence: string[] = [];
-  for (const c of f.claims) evidence.push(`- ${Object.hasOwn(r.claim, c.kind) ? r.claim[c.kind] : r.claimOther}: ${c.assertion}`);
+  for (const c of f.claims) evidence.push(`- ${Object.hasOwn(r.claim, c.kind) ? r.claim[c.kind] : r.claimOther}: ${oneLine(c.assertion)}`);
   for (const e of [...f.evidence.filter(e => !f.counter.includes(e.id)), ...f.evidence.filter(e => f.counter.includes(e.id))]) {
-    const where = e.path && e.lines ? ` (${range(e.path, e.lines.start, e.lines.end)})` : e.path ? ` (${e.path})` : '';
-    evidence.push(`- ${f.counter.includes(e.id) ? r.counter + ': ' : ''}${e.description}${where}`);
+    const where = e.path && e.lines ? ` (${range(e.path, e.lines.start, e.lines.end)})` : e.path ? ` (${oneLine(e.path)})` : '';
+    evidence.push(`- ${f.counter.includes(e.id) ? r.counter + ': ' : ''}${oneLine(e.description)}${where}`);
     if (e.excerpt) evidence.push(...fenced(e.excerpt.text));
   }
   section(r.evidence, evidence);
-  section(r.limits, f.limitations.map(l => `- ${reasonWithHint(l) ?? l}`));
-  section(r.recommendation, f.recommendation ? [f.recommendation] : []);
-  section(r.verification, f.verification.filter(v => v.trim() !== '').map(v => `- ${v}`));
+  section(r.limits, f.limitations.map(l => `- ${oneLine(reasonWithHint(l) ?? l)}`));
+  const advice = paragraphs(f.recommendation);
+  section(r.recommendation, advice.flatMap((p, i) => i === 0 ? [p] : ['', p]));
+  section(r.verification, f.verification.map(oneLine).filter(v => v !== '').map(v => `- ${v}`));
   return out.join('\n') + '\n';
 }

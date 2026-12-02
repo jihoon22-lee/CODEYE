@@ -264,10 +264,14 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown): Find
     evidence: array(f.evidence, v => evidence(v, expandedDocuments)),
     counter: array(f.counterevidence_ids, str),
     locations: array(f.locations ?? [], (l) => str(object(l).path)),
+    // Only for links and the fix request: a location without a valid line range is left out here
+    // (the path stays in locations) rather than refusing the whole report.
     places: array(f.locations ?? [], (v) => {
       const l = object(v);
-      return { path: str(l.path), start: count(l.start_line), end: count(l.end_line) };
-    }),
+      const start = l.start_line, end = l.end_line;
+      return Number.isSafeInteger(start) && Number.isSafeInteger(end) && (start as number) >= 1 && (end as number) >= (start as number)
+        ? [{ path: str(l.path), start: start as number, end: end as number }] : [];
+    }).flat(),
     ...(f.fingerprint_basis == null ? {} : { producer: producer(object(f.fingerprint_basis).producer) }),
     observations: array(f.observation_ids ?? [], str),
     ...(f.lead_refinement == null ? {} : { refinement: leadRefinement(f.lead_refinement, str(f.id), builder) }),

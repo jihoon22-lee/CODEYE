@@ -18,6 +18,7 @@ export const findingActionsKo = {
   reason: '사유(선택)',
   reasonHint: '비워 두면 사유를 입력하지 않았다는 고정 문장으로 기록합니다. 기록은 고치거나 지울 수 없는 감사 이력입니다.',
   defaultReason: (choice: string) => `발견 카드에서 '${choice}' 판정을 기록함(사유 입력 없음)`,
+  replacesScope: '지금 판정에는 만료일이나 적용 경로가 있습니다. 여기서 기록하면 만료일과 적용 경로가 없는 판정으로 바뀝니다. 만료일과 적용 경로를 유지하거나 정하려면 아래의 자세한 양식을 쓰세요.',
   save: '판정 기록',
   saving: '기록하는 중…',
   cancel: '취소',

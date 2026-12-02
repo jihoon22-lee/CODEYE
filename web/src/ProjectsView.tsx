@@ -384,8 +384,8 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
       <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
         claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
         finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null}
-        findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
-        onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true }) : undefined} />
+        findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: runId === route.runId ? route.baseline : null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
+        onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline, ...(route.finding ? { finding: route.finding } : {}) }, { replace: true }) : undefined} />
       {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />}
     </>}
     {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}

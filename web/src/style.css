@@ -515,7 +515,7 @@ ul.attention > li { display: flex; flex-wrap: wrap; justify-content: space-betwe
 .finding-actions .finding-judgement dt { color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; }
 .finding-actions .finding-judgement dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .finding-action-buttons { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
-.finding-action-buttons button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.finding-action-buttons button[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .finding-quick-review { display: grid; gap: var(--s2); }
 .finding-quick-review textarea { width: 100%; }
 .finding-link-text { overflow-wrap: anywhere; }
