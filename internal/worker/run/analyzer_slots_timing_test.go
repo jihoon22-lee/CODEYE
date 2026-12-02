@@ -4,6 +4,7 @@ package run
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -176,15 +177,19 @@ func TestAnalyzerSlotsTimingOnRealTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	repeat, slots := 3, 4
+	repeat := 3
 	if n, err := strconv.Atoi(os.Getenv("CODEYE_TEST_SLOTS_REPEAT")); err == nil && n > 0 {
 		repeat = n
 	}
-	if n, err := strconv.Atoi(os.Getenv("CODEYE_TEST_SLOTS")); err == nil && n > 0 {
-		slots = n
+	// CODEYE_TEST_SLOTS is a comma-separated list of slot counts run after
+	// the serial run of each repetition.
+	modes := []int{1}
+	for _, f := range strings.Split(cmp.Or(os.Getenv("CODEYE_TEST_SLOTS"), "4"), ",") {
+		if n, err := strconv.Atoi(f); err == nil && n > 1 {
+			modes = append(modes, n)
+		}
 	}
 	repoCode := os.Getenv("CODEYE_TEST_SLOTS_REPO_CODE") != ""
-	modes := []int{1, slots}
 	if os.Getenv("CODEYE_TEST_SLOTS_ONLY_SERIAL") != "" {
 		modes = []int{1}
 	}
@@ -235,18 +240,41 @@ func sameEnvelopes(t *testing.T, first, r slotsRun) {
 	}
 }
 
-// comparableEnvelope replaces the run's snapshot digest and stream digests
-// in an envelope.
+// comparableEnvelope is an envelope with the run's snapshot digest and the
+// digests and raw sizes of the captured streams (stdout/stderr sha256 and
+// total_bytes, stream_sha256) replaced: a tool that prints a time changes
+// the digest, and the raw size counts the unmasked scratch path, whose
+// length differs between test directories.
 func comparableEnvelope(r slotsRun, b []byte) []byte {
 	b = bytes.ReplaceAll(b, []byte(r.manifest.Snapshot.ManifestDigest), []byte("<snapshot digest>"))
-	for _, task := range r.manifest.Tasks {
-		for _, a := range task.Artifacts {
-			if a.Role == analysis.RoleStdout || a.Role == analysis.RoleStderr {
-				b = bytes.ReplaceAll(b, []byte(a.SHA256), []byte("<stream>"))
+	var v any
+	if json.Unmarshal(b, &v) != nil {
+		return b
+	}
+	var walk func(parent string, v any)
+	walk = func(parent string, v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, e := range x {
+				switch {
+				case k == "stream_sha256", (k == "sha256" || k == "total_bytes") && (parent == "stdout" || parent == "stderr"):
+					x[k] = "<stream>"
+				default:
+					walk(k, e)
+				}
+			}
+		case []any:
+			for _, e := range x {
+				walk(parent, e)
 			}
 		}
 	}
-	return b
+	walk("", v)
+	out, err := json.Marshal(v)
+	if err != nil {
+		return b
+	}
+	return out
 }
 
 func logTasks(t *testing.T, r slotsRun) {
