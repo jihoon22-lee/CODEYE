@@ -11,7 +11,8 @@ http://127.0.0.1:PORT`.
 `POST /v1/responses` answers in the Responses shape and `POST /v1/messages` in
 the Messages shape (a `thinking` block with empty text and a signature unique
 to the call, as a model with the thinking display omitted streams it, then
-the `text` block, stop reason `end_turn`); both give the same scripted answer
+the `text` block, stop reason `end_turn`, and `usage.output_tokens_details.thinking_tokens`
+as the real API reports it, on the final `message_delta` when streaming); both give the same scripted answer
 to the same request. A request with `"stream": true` gets the same answer as
 server-sent events of its shape (the Messages stream carries every block in
 order, the thinking block's signature as a `signature_delta`), which is what
@@ -955,7 +956,9 @@ class FakeUpstream:
                          "content": [{"type": "thinking", "thinking": "", "signature": f"fake-signature-{number}"}, block],
                          "stop_reason": "tool_use" if call else "end_turn", "stop_sequence": None, "stop_details": None,
                          "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
-                                   "cache_creation_input_tokens": written, "cache_read_input_tokens": read}}
+                                   "cache_creation_input_tokens": written, "cache_read_input_tokens": read,
+                                   # the reply carries a thinking block: its share of the billed output
+                                   "output_tokens_details": {"thinking_tokens": min(usage_out, max(1, usage_out // 2))}}}
         return 200, {"id": f"resp_fake_{number}", "object": "response", "status": "completed", "model": model,
                      "service_tier": "default", "incomplete_details": None,
                      "output": [{"type": "function_call", "id": f"fc_{number}", "call_id": f"call_fake_{number}", "name": call["name"],
@@ -1014,7 +1017,8 @@ def message_events(body: dict) -> bytes:
     provider requests with "stream": true): every content block in order
     (the thinking block with its signature, then the text or tool_use
     block), then the stop reason and the output usage."""
-    started = dict(body, content=[], stop_reason=None, usage=dict(body["usage"], output_tokens=0))
+    started_usage = {k: v for k, v in body["usage"].items() if k != "output_tokens_details"}
+    started = dict(body, content=[], stop_reason=None, usage=dict(started_usage, output_tokens=0))
     blocks: list[dict] = []
     for index, block in enumerate(body["content"]):
         if block["type"] == "thinking":
@@ -1039,7 +1043,8 @@ def message_events(body: dict) -> bytes:
         {"type": "message_start", "message": started},
         *blocks,
         {"type": "message_delta", "delta": {"stop_reason": body["stop_reason"], "stop_sequence": None},
-         "usage": {"output_tokens": body["usage"]["output_tokens"]}},
+         "usage": {"output_tokens": body["usage"]["output_tokens"],
+                   "output_tokens_details": body["usage"]["output_tokens_details"]}},
         {"type": "message_stop"},
     ]
     return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)

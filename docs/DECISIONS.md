@@ -679,6 +679,23 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 [검토](REVIEW.md#모델-직접-읽기) · [평가](EVALUATION.md#표본과-예산) · [시험](TESTING.md)
 
+**A90 — 평가 relay의 장부 하나당 hard limit는 USD 200이고, 적용되는 상한은 운영자가 `--budget-usd`로 정한 값이다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-79에 대해 다음을 확정한다.
+
+1. **안전장치이지 예산이 아니다.** `HARD_CAP_MICROUSD`는 잘못 친 `--budget-usd`(자릿수 오타)를 시작 전에 막는 값이다. 실제로 적용되는 상한은 운영자가 `--budget-usd`로 준 금액이며 소유자가 승인한 예산 안에서 정하고, 장부 header의 `cap_microusd`에 남는다. 기본값 9.99는 그대로이고 더 큰 금액은 명시해야 한다.
+2. **25에서 200으로.** 한 번의 batch가 작던 때는 USD 25로 충분했다. 한 비교의 여러 묶음은 장부 하나를 함께 써야 하고([비교 실행](EVALUATION.md#비교-실행)) 소유자가 더 큰 모델 예산을 승인했으므로, 직접 읽는 묶음의 입장 기준(기대값 × 3)이 25를 넘는 계획이 거절되던 것을 200으로 올려 푼다.
+3. **그대로 두는 것.** 200을 넘는 `--budget-usd`는 거절하고, 기존 장부는 더 큰 값으로 재시작해도 자기 상한과 잔액을 유지하며, header가 200을 넘는 장부는 200으로 줄여 읽는다. 금액은 정수 microUSD라 값을 키워도 넘침이 없고 예약은 상한과 요청 수로 막는다. 요청 수 상한(`HARD_MAX_REQUESTS` 1,000, 앞단 장부 5,000)은 바꾸지 않았다.
+
+[평가](EVALUATION.md#예산-relay와-장부) · [시험](TESTING.md)
+
+**A91 — 이미 청구된 합계의 문서화된 분해는 받고, 모르는 usage는 계속 정지한다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-445에 대해 A86의 단가표가 매기지 않는 usage 정지를 다음과 같이 고친다.
+
+1. **관찰.** 첫 유료 canary(실제 Anthropic API, `claude-sonnet-5-5`, Messages 앞단)에서 생각을 많이 쓴 `documents` 호출이 `usage.output_tokens_details`를 담아 왔고, relay는 이를 모르는 usage로 보아 `usage_out_of_bounds`로 정지하고 예약 전액(828,350 microUSD)을 차감했다. 생각이 적은 호출(출력 488)은 `ok`였다.
+2. **받는 것.** 모델 문서(Pricing 절, 2026-12-03 읽음)는 `output_tokens`가 청구의 전체이고 `output_tokens_details.thinking_tokens`는 그 안의 읽기 전용 분해라고 적는다. 그래서 `thinking_tokens`가 0 이상의 정수이고 `output_tokens` 이하이면 청구액을 바꾸지 않고 `detail.tokens.thinking`에 남기며 `--report`가 더한다. 스트림에서는 마지막 `message_delta`의 `usage`가 객체를 통째로 가져오고 `message_start`의 값과 합치지 않는다.
+3. **계속 정지하는 것.** 그 객체의 다른 0이 아닌 키, 정수가 아니거나 음수인 값, 출력보다 큰 `thinking_tokens`, 객체가 아닌 값은 이전처럼 `usage_out_of_bounds`이고 적어도 예약 전액이다. `unpriced_usage`는 중첩 키를 `output_tokens_details.NAME` 경로로 남겨 장부만으로 다음 모르는 키를 알 수 있게 한다.
+4. **채택하지 않은 안.** 모든 모르는 키를 받는 안은 청구되는 새 수치를 놓칠 수 있어 버렸다. 문서가 청구된 합계의 분해라고 밝힌 키만 받는다. 가짜 upstream은 실제 모양대로 생각 블록이 있는 응답에 이 분해를 싣는다.
+
+[평가](EVALUATION.md#messages-앞단) · [시험](TESTING.md)
+
 ## 보고서
 
 **A55 — 실행 결과와 코드 검토를 같은 테스트 줄에서 연결한다.** REQ-009/010/011/012/013/014/027, TC-278~280.

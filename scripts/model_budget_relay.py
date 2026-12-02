@@ -108,7 +108,10 @@ def efforts_of(model: str) -> tuple[str, ...]:
     """The reasoning efforts the model's upstream accepts."""
     return ANTHROPIC_EFFORTS if model in ANTHROPIC_MODELS else OPENAI_EFFORTS
 
-HARD_CAP_MICROUSD = 25_000_000  # $25 for all processes sharing one ledger
+# Guard against a mistyped --budget-usd, not the budget itself: the cap in force is
+# the operator's, recorded in the ledger header. One ledger is shared by every
+# process (and every arm of one comparison) that spends against it.
+HARD_CAP_MICROUSD = 200_000_000  # $200 per ledger
 # Integer microUSD per token. $X per 1M tokens == X microUSD per token.
 # Input is priced at the worst case of standard input ($2), 30m cache write
 # ($2.50) and 12h cache write ($5). Output ($10) includes reasoning tokens.
@@ -184,6 +187,13 @@ CONVERSATION_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")  # used with fullmatch onl
 # "fast"/"standard", usage.inference_geo "global"/"us" ("us" is 1.1x).
 PRICED_USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 PRICED_CACHE_CREATION = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+# usage.output_tokens_details is a read-only breakdown of the already billed
+# output_tokens (platform.claude.com/docs/en/build-with-claude/
+# thinking-steering-and-cost, "Pricing", read 2026-12-03): thinking_tokens is
+# at most output_tokens and never adds to the charge. It is recorded as the
+# turn's "thinking" tokens; any other counting key in it stays unpriced.
+OUTPUT_DETAILS_KEY = "output_tokens_details"
+THINKING_KEY = "thinking_tokens"
 STANDARD_USAGE_LABELS = {"service_tier": (None, "standard"), "speed": (None, "standard"),
                          "inference_geo": (None, "global")}
 FRONT_PATH = "/v1/messages"
@@ -193,6 +203,8 @@ FRONT_FINISH = ("end_turn", "max_tokens", "tool_use")
 # Token kinds a front turn is settled and reported by (cache_write sums both
 # time to live writes).
 FRONT_TOKEN_KINDS = ("input", "cache_write", "cache_read", "output")
+# Token kinds the report also sums: thinking is a part of output, never priced.
+FRONT_REPORTED_TOKEN_KINDS = FRONT_TOKEN_KINDS + ("thinking",)
 
 # Output tokens per request: the worker's default review output budget and
 # its largest (internal/worker/opencode: DefaultOutputTokens, MaxOutputTokens).
@@ -809,7 +821,7 @@ class Ledger:
         and their cost at the per-kind rates (settled turns; a turn charged
         its reservation counts in charged_microusd only)."""
         conversations: dict[str, dict] = {}
-        tokens = dict.fromkeys(FRONT_TOKEN_KINDS, 0)
+        tokens = dict.fromkeys(FRONT_REPORTED_TOKEN_KINDS, 0)
         cost = dict.fromkeys(FRONT_TOKEN_KINDS, 0)
         requests = charged = 0
         for rid, reserve in state["reserves"].items():
@@ -824,9 +836,10 @@ class Ledger:
             entry["turns"] = max(entry["turns"], reserve.get("turn") or 0)
             entry["charged_microusd"] += spent
             detail = (settle or {}).get("detail") or {}
-            for kind in FRONT_TOKEN_KINDS:
+            for kind in FRONT_REPORTED_TOKEN_KINDS:
                 if _is_count((detail.get("tokens") or {}).get(kind)):
                     tokens[kind] += detail["tokens"][kind]
+            for kind in FRONT_TOKEN_KINDS:
                 if _is_count((detail.get("cost_nanousd") or {}).get(kind)):
                     cost[kind] += detail["cost_nanousd"][kind]
         return {"requests": requests, "conversations": len(conversations),
@@ -1125,6 +1138,10 @@ def front_cost(usage: dict, rates: dict) -> tuple[int, dict, dict]:
     write_1h = min(write_1h, write)
     tokens = {"input": usage["input_tokens"], "cache_write": write, "cache_read": usage["cache_read_input_tokens"],
               "output": usage["output_tokens"]}
+    details = usage.get(OUTPUT_DETAILS_KEY)
+    thinking = details.get(THINKING_KEY) if isinstance(details, dict) else None
+    if _is_count(thinking) and thinking <= tokens["output"]:
+        tokens["thinking"] = thinking  # a part of output, not a charge
     cost = {"input": tokens["input"] * rates["input"],
             "cache_write": (write - write_1h) * rates["cache_write_5m"] + write_1h * rates["cache_write_1h"],
             "cache_read": tokens["cache_read"] * rates["cache_read"],
@@ -1354,6 +1371,7 @@ def front_message(body: bytes, stream: bool) -> tuple[dict | None, list[str], st
         return None, list(parts.values()), error
     if not delta_usage:
         message["usage"].pop("output_tokens", None)  # message_start's count is not the final one
+        message["usage"].pop(OUTPUT_DETAILS_KEY, None)
     return message, list(parts.values()), error
 
 
@@ -1371,11 +1389,32 @@ def _counts(value) -> bool:
     return False
 
 
+def _output_details_unpriced(details: dict, output_tokens) -> list[str]:
+    """Paths in output_tokens_details the ledger does not accept: thinking_tokens
+    must be a count within output_tokens, any other key may only be zero."""
+    out = []
+    for key, value in details.items():
+        path = OUTPUT_DETAILS_KEY + "." + (key if isinstance(key, str) and SAFE_TOKEN.match(key) else "_unsafe_name_")
+        if key == THINKING_KEY:
+            if not _is_count(value) or (_is_count(output_tokens) and value > output_tokens):
+                out.append(path)
+        elif _counts(value):
+            out.append(path)
+    return out
+
+
 def unpriced_usage(usage: dict) -> list[str]:
-    """Usage keys of a front reply that the per-kind rates do not price."""
+    """Usage keys of a front reply that the per-kind rates do not price, with
+    the path of a nested one (output_tokens_details.NAME)."""
     out = []
     for key, value in usage.items():
         if key in PRICED_USAGE:
+            continue
+        if key == OUTPUT_DETAILS_KEY:
+            if isinstance(value, dict):
+                out += _output_details_unpriced(value, usage.get("output_tokens"))
+            elif value is not None:
+                out.append(key)  # a breakdown that is not an object is not the documented one
             continue
         if key in STANDARD_USAGE_LABELS:
             if value not in STANDARD_USAGE_LABELS[key]:

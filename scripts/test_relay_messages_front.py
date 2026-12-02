@@ -641,6 +641,109 @@ class UsageBoundsTests(unittest.TestCase):
         self.assertEqual(g.evaluate_front(200, self.stream(dict(base, audio_input_tokens=0)), self.prepared(), SONNET)["status"], "ok")
 
 
+class OutputBreakdownTests(unittest.TestCase):
+    """usage.output_tokens_details is a breakdown of the billed output_tokens:
+    thinking_tokens within output_tokens is recorded and never charged on top;
+    anything else it counts stays a charge the ledger cannot price."""
+    BASE = {"input_tokens": 100, "cache_creation_input_tokens": 50, "cache_read_input_tokens": 0}
+
+    def prepared(self, stream=True):
+        return {"reserved_microusd": 50_000, "stream": stream, "input_token_bound": 10_000, "output_cap": 1000,
+                "rates": g.TOKEN_RATES_NANOUSD[SONNET]}
+
+    def streamed(self, final_usage, start_usage=None):
+        start = {"type": "message_start", "message": {"type": "message", "model": SONNET, "content": [],
+                                                      "usage": dict(self.BASE, output_tokens=1, **(start_usage or {}))}}
+        delta = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": final_usage}
+        events = (start, delta, {"type": "message_stop"})
+        return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+
+    def whole(self, usage):
+        return json.dumps({"type": "message", "model": SONNET, "stop_reason": "end_turn", "content": [], "usage": usage}).encode()
+
+    def settle(self, output, details="absent", stream=True):
+        usage = {"output_tokens": output}
+        if details != "absent":
+            usage["output_tokens_details"] = details
+        if stream:
+            return g.evaluate_front(200, self.streamed(usage), self.prepared(), SONNET)
+        return g.evaluate_front(200, self.whole(dict(self.BASE, **usage)), self.prepared(False), SONNET)
+
+    def test_a_documented_breakdown_is_recorded_and_not_charged(self):
+        for stream in (True, False):
+            plain = self.settle(40, stream=stream)
+            with_thinking = self.settle(40, {"thinking_tokens": 31}, stream=stream)
+            self.assertEqual(with_thinking["status"], "ok", stream)
+            self.assertEqual(with_thinking["charged"], plain["charged"])
+            self.assertEqual(with_thinking["detail"]["cost_nanousd"], plain["detail"]["cost_nanousd"])
+            self.assertEqual(with_thinking["detail"]["tokens"], dict(plain["detail"]["tokens"], thinking=31))
+            self.assertNotIn("thinking", plain["detail"]["tokens"])
+            self.assertEqual(with_thinking["usage"], plain["usage"])
+            for details in ({"thinking_tokens": 0}, {"thinking_tokens": 40}, {}, None, {"thinking_tokens": 3, "other": 0}):
+                self.assertEqual(self.settle(40, details, stream=stream)["charged"], plain["charged"], details)
+
+    def test_the_charge_is_the_same_with_and_without_the_breakdown(self):
+        rng = random.Random(11)
+        for _ in range(500):
+            rates = g.TOKEN_RATES_NANOUSD[rng.choice(list(g.TOKEN_RATES_NANOUSD))]
+            output = rng.randint(0, 65536)
+            usage = {"input_tokens": rng.randint(0, 1 << 20), "cache_creation_input_tokens": rng.randint(0, 1 << 20),
+                     "cache_read_input_tokens": rng.randint(0, 1 << 20), "output_tokens": output}
+            with_details = dict(usage, output_tokens_details={"thinking_tokens": rng.randint(0, output)})
+            self.assertEqual(g.front_cost(with_details, rates)[0], g.front_cost(usage, rates)[0])
+            self.assertEqual(g.front_cost(with_details, rates)[2], g.front_cost(usage, rates)[2])
+            self.assertEqual(g.unpriced_usage(with_details), [])
+
+    def test_the_final_delta_alone_carries_the_breakdown(self):
+        # message_start has no breakdown, the final delta brings it whole: nothing is merged or counted twice.
+        outcome = g.evaluate_front(200, self.streamed({"output_tokens": 40, "output_tokens_details": {"thinking_tokens": 25}}),
+                                   self.prepared(), SONNET)
+        self.assertEqual((outcome["status"], outcome["detail"]["tokens"]["output"], outcome["detail"]["tokens"]["thinking"]),
+                         ("ok", 40, 25))
+        # A start-time breakdown does not outlive a final delta that has none.
+        kept = g.evaluate_front(200, self.streamed({"output_tokens": 40}, {"output_tokens_details": {"thinking_tokens": 9}}),
+                                self.prepared(), SONNET)
+        self.assertEqual(kept["status"], "ok")
+        # A final delta without output usage is no usage at all, breakdown included.
+        none = g.evaluate_front(200, self.streamed({}, {"output_tokens_details": {"thinking_tokens": 9}}), self.prepared(), SONNET)
+        self.assertEqual((none["status"], none["charged"]), ("usage_missing", 50_000))
+
+    def test_anything_else_in_the_breakdown_halts_with_its_path(self):
+        bad = {"another counting key": ({"thinking_tokens": 5, "audio_tokens": 2}, "output_tokens_details.audio_tokens"),
+               "nested counting key": ({"thinking_tokens": 5, "foo": {"bar": 1}}, "output_tokens_details.foo"),
+               "thinking above output": ({"thinking_tokens": 41}, "output_tokens_details.thinking_tokens"),
+               "negative thinking": ({"thinking_tokens": -1}, "output_tokens_details.thinking_tokens"),
+               "fractional thinking": ({"thinking_tokens": 2.5}, "output_tokens_details.thinking_tokens"),
+               "string thinking": ({"thinking_tokens": "5"}, "output_tokens_details.thinking_tokens"),
+               "boolean thinking": ({"thinking_tokens": True}, "output_tokens_details.thinking_tokens"),
+               "negative other key": ({"foo": -3}, "output_tokens_details.foo"),
+               "unsafe key name": ({"a b": 4}, "output_tokens_details._unsafe_name_"),
+               "breakdown not an object": ("many", "output_tokens_details")}
+        for stream in (True, False):
+            for name, (details, path) in bad.items():
+                with self.subTest(name, stream=stream):
+                    outcome = self.settle(40, details, stream=stream)
+                    self.assertEqual((outcome["status"], outcome["halt"], outcome["ok"]),
+                                     ("usage_out_of_bounds", "usage_out_of_bounds", False))
+                    self.assertGreaterEqual(outcome["charged"], 50_000)
+                    self.assertEqual(outcome["detail"]["unpriced_usage"], [path])
+                    self.assertNotIn("thinking", outcome["detail"]["tokens"] if path.endswith("thinking_tokens") else {})
+
+    def test_the_report_sums_thinking_beside_the_priced_kinds(self):
+        def turn(rid, thinking):
+            tokens = {"input": 1, "cache_write": 0, "cache_read": 0, "output": 10}
+            if thinking is not None:
+                tokens["thinking"] = thinking
+            return ({"api": "messages", "conversation": "c", "turn": 1, "reserved_microusd": 9},
+                    {"charged_microusd": 5, "detail": {"tokens": tokens}})
+        reserves, settles = {}, {}
+        for rid, thinking in (("a", 7), ("b", None), ("c", 3)):
+            reserves[rid], settles[rid] = turn(rid, thinking)
+        front = g.Ledger._front_report({"reserves": reserves, "settles": settles})
+        self.assertEqual(front["tokens"], {"input": 3, "cache_write": 0, "cache_read": 0, "output": 30, "thinking": 10})
+        self.assertNotIn("thinking", front["cost_microusd"])
+
+
 class ResponseCapTests(unittest.TestCase):
     def test_the_largest_reply_fits_the_front_response_cap(self):
         self.assertGreaterEqual(g.front_response_cap(g.HARD_MAX_OUTPUT_TOKENS), g.HARD_MAX_OUTPUT_TOKENS * 512)
