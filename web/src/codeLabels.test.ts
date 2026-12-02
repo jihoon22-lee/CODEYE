@@ -92,3 +92,37 @@ describe('web-only reason hints', () => {
     for (const text of [...Object.values(codeLabels.reasons), ...Object.values(codeLabels.model_reasons)]) expect(text).not.toContain('메뉴');
   });
 });
+
+// Every reason the server declares for a task, a stage or a queued run reads as words on the
+// run page: the completion and task reasons of the node protocol, the stage reasons of the
+// domain, and the waiting reasons of a queued run. The Go test TestEmittedCodesHaveLabels
+// scans the worker packages too; this one reads the declarations the run page shows most.
+const serverSources = import.meta.glob(['../../internal/nodeproto/*.go', '../../internal/domain/*.go', '!**/*_test.go'],
+  { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
+
+describe('server reason codes', () => {
+  const declared = (prefix: string) => {
+    const codes = new Set<string>();
+    for (const source of Object.values(serverSources)) {
+      for (const m of source.matchAll(new RegExp(`\\b${prefix}\\w*\\s*(?:string\\s*)?=\\s*"([a-z][a-z0-9_]*)"`, 'g'))) codes.add(m[1]!);
+    }
+    return [...codes].sort();
+  };
+
+  it('has words for every task and stage reason', () => {
+    const reasons = declared('Reason');
+    expect(reasons.length).toBeGreaterThan(30);
+    expect(reasons.filter(code => reasonText(code).includes(code))).toEqual([]);
+  });
+
+  it('has words for every waiting reason of a queued run', () => {
+    const waiting = declared('Waiting');
+    expect(waiting.length).toBeGreaterThan(5);
+    expect(waiting.filter(code => !Object.hasOwn(ko.runs.waitingLabels, code))).toEqual([]);
+  });
+
+  it('reads a reason this screen does not know as an unknown reason, not as a bare code', () => {
+    expect(reasonText('tool_failed')).toBe(ko.stages.reasonLabel(ko.stages.unknownReason('tool_failed')));
+    expect(reasonText('tool_failed')).not.toBe('사유: tool_failed');
+  });
+});

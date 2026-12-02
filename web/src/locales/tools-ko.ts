@@ -17,7 +17,7 @@ export const toolGroupNames: Record<ToolGroup, string> = {
 export const toolTexts: Record<string, ToolText> = {
   git: { group: 'common', purpose: 'Git 저장소를 가져옵니다.', loses: '저장소 주소로는 분석할 수 없습니다. 서버 폴더 경로는 분석할 수 있습니다.' },
   gh: { group: 'common', purpose: 'GitHub pull request를 읽고 결과를 남깁니다.', loses: 'pull request 주소를 분석하거나 결과를 pull request에 남길 수 없습니다.' },
-  opencode: { group: 'common', purpose: '모델이 코드를 읽고 검토하게 합니다.', loses: '모델 검토 없이 도구가 찾은 결과만 보고서에 실립니다.' },
+  opencode: { group: 'common', purpose: '모델이 코드를 읽고 검토하게 합니다.', loses: 'AI 검토 없이 도구가 찾은 결과만 보고서에 실립니다.' },
   gitleaks: { group: 'common', purpose: '소스에 남은 비밀정보(키·토큰·비밀번호)를 찾습니다.', loses: '비밀정보 검사를 하지 않습니다.' },
   opengrep: { group: 'common', purpose: '여러 언어에 공통인 규칙으로 위험한 코드 패턴을 찾습니다.', loses: '언어 공통 패턴 검사를 하지 않습니다.' },
   lizard: { group: 'common', purpose: '함수의 길이와 복잡도를 잽니다.', loses: '복잡도 측정을 하지 않습니다.' },
