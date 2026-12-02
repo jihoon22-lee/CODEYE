@@ -1,6 +1,6 @@
 import { useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { sourceEvidenceURL, type AnalysisReport, type Finding, type GoTestFailure, type Observation } from './analysisReport';
-import type { Dependency, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
+import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
 import { reportKo as t, diagnosticDescription } from './locales/report-ko';
@@ -211,6 +211,36 @@ function ObservationTable({ ids, byID }: { ids: string[]; byID: Map<string, Obse
         ];
       })}
     />
+  );
+}
+
+// ExplorationBlock is the run's read-only exploration: the run's counts, the
+// exploring roles, then the refused tool calls by code.
+function ExplorationBlock({ x }: { x: Exploration }) {
+  const e = s.explore;
+  const r = x.run;
+  return (
+    <section className="report-exploration">
+      <h5>{e.heading}</h5>
+      <p className="small">{e.lead}</p>
+      <ul>
+        <li>{e.run(r.calls, r.toolCalls, r.readsRequested, r.readsServed, r.readsRefused, r.searches)}</li>
+        <li>{e.lines(r.linesRead, r.filesRead)}</li>
+      </ul>
+      {x.roles.length > 0 && (
+        <>
+          <h6>{e.roles}</h6>
+          <Table compact head={[s.col.role, e.col.calls, e.col.toolCalls, e.col.reads, e.col.served, e.col.refused, e.col.searches, e.col.lines]}
+            rows={x.roles.map((c) => [t.reviewRoles[c.role] ?? c.role, c.calls, c.toolCalls, c.readsRequested, c.readsServed, c.readsRefused, c.searches, c.linesRead])} />
+        </>
+      )}
+      {Object.keys(x.refusals).length > 0 && (
+        <>
+          <h6>{e.refusals}</h6>
+          <Table compact head={[s.col.reason, s.col.count]} rows={Object.keys(x.refusals).sort().map((k) => [label(e.refusal, k), x.refusals[k]])} />
+        </>
+      )}
+    </section>
   );
 }
 
@@ -863,6 +893,7 @@ export function SectionedReport({ report, sections, history }: { report: Analysi
           </>
         )}
         {cr.ledger && <LedgerBlock ledger={cr.ledger} />}
+        {cr.exploration && <ExplorationBlock x={cr.exploration} />}
         {cr.leadFollowups && <LeadFollowupsBlock leads={cr.leadFollowups} />}
         </details>
       </>

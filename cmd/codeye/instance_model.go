@@ -14,6 +14,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -66,6 +67,13 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 		// configuration and carry no credential.
 		roles, _ := json.Marshal(m.Roles)
 		args = append(args, "--model-roles", string(roles))
+	}
+	if m.Explore {
+		args = append(args, "--model-explore")
+	}
+	if m.ExploreBudget != (explore.Budget{}) {
+		budget, _ := json.Marshal(m.ExploreBudget)
+		args = append(args, "--model-explore-budget", string(budget))
 	}
 	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
 }
@@ -249,7 +257,7 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))
-	if settings := roleSettingsText(m.ID, m.Effort, m.Roles); settings != "" {
+	if settings := roleSettingsText(m.ID, m.Effort, m.Roles, exploringRoles(m.Caller())); settings != "" {
 		fmt.Fprintln(out, "model settings:", settings)
 	}
 	if m.Notice != "" {

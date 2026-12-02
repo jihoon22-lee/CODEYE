@@ -634,7 +634,7 @@ func TestContractFollowupReadsARangedPriorComparison(t *testing.T) {
 		Path: focusPath, SHA256: entry.SHA256, Start: 4, End: 16, Kind: "code", Symbol: "Forward",
 	}}}
 	inv.Evidence = slices.DeleteFunc(inv.Evidence, func(e record.Excerpt) bool { return e.Path == focusPath })
-	if _, err := persistRecord(j, doc); err != nil {
+	if _, _, err := persistRecord(j, doc); err != nil {
 		t.Fatal(err)
 	}
 	for k, up := range inv.Upstream {
@@ -642,7 +642,7 @@ func TestContractFollowupReadsARangedPriorComparison(t *testing.T) {
 			inv.Upstream[k].SHA256 = digestOf(mustRead(t, recordPath(j, record.StageDocuments)))
 		}
 	}
-	if _, err := persistRecord(j, inv); err != nil {
+	if _, _, err := persistRecord(j, inv); err != nil {
 		t.Fatal(err)
 	}
 	f := &scriptedCaller{script: map[string]func(int, opencode.Request) opencode.Reply{

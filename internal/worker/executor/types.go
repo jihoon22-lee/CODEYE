@@ -100,6 +100,11 @@ type Spec struct {
 	// credential and endpoint, or the QA relay); nil for providers that
 	// need no credential. Its key is masked like Redact values.
 	OpenCodeProvider *ModelProvider `json:"-"`
+	// OpenCodeTools is the platform's read-only tool endpoint of an
+	// exploring call (docs/REVIEW.md#모델-직접-읽기): the managed profile
+	// then offers its codeye_* tools and nothing else. nil keeps every
+	// tool off. Its token is masked like Redact values.
+	OpenCodeTools *ToolEndpoint `json:"-"`
 
 	// Stdin bytes; nil means the null device.
 	Stdin []byte `json:"-"`

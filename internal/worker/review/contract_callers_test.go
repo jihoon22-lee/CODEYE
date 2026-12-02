@@ -130,7 +130,7 @@ func choosePolicy(enabled bool) bool {
 	contractExampleInput(t, j)
 	doc, inv := readRecord(t, j, record.StageDocuments), readRecord(t, j, record.StageInvestigate)
 	doc.Conflicts = nil
-	if _, err := persistRecord(j, doc); err != nil {
+	if _, _, err := persistRecord(j, doc); err != nil {
 		t.Fatal(err)
 	}
 	for i, up := range inv.Upstream {
@@ -144,7 +144,7 @@ func choosePolicy(enabled bool) bool {
 		Start: 2, End: 5, Kind: "code", Symbol: "currentPolicy",
 	}}
 	inv.ContractProbe.Literals = nil
-	if _, err := persistRecord(j, inv); err != nil {
+	if _, _, err := persistRecord(j, inv); err != nil {
 		t.Fatal(err)
 	}
 	var callerID string

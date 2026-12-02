@@ -21,6 +21,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
@@ -69,13 +70,18 @@ type Config struct {
 	// ModelEffort and ModelRoles are the reasoning effort of every review
 	// call and the per-role settings (--model-effort, --model-roles); empty
 	// sends no effort and keeps every role on the settings above.
-	ModelEffort      string
-	ModelRoles       map[string]opencode.RoleSetting
-	ModelSourceRoots map[string]bool
-	ControllerURL    string
-	StateDir         string
-	Name             string
-	EnrollTokenFile  string
+	ModelEffort string
+	ModelRoles  map[string]opencode.RoleSetting
+	// ModelExplore and ModelExploreBudget are the exploration switch of the
+	// exploring roles and its budget (--model-explore,
+	// --model-explore-budget); off, no call explores.
+	ModelExplore       bool
+	ModelExploreBudget explore.Budget
+	ModelSourceRoots   map[string]bool
+	ControllerURL      string
+	StateDir           string
+	Name               string
+	EnrollTokenFile    string
 	// SourceRoots is the private mapping source_root_id → absolute path.
 	SourceRoots map[string]string
 	// RepositoryCodeSourceRoots are the local source roots whose jobs may run
@@ -286,13 +292,17 @@ func New(cfg Config) (*Agent, error) {
 	if err := opencode.ValidRoleSettings(cfg.ModelEffort, cfg.ModelRoles); err != nil {
 		return nil, &ExitError{ExitUsage, "--model-effort or --model-roles: " + err.Error()}
 	}
+	if err := opencode.ValidExploreBudget(cfg.ModelExploreBudget); err != nil {
+		return nil, &ExitError{ExitUsage, "--model-explore-budget: " + err.Error()}
+	}
 	// With a model the settings are checked against it now (a role model of
 	// the same provider; through the relay, the relay's model), not at each
 	// call where every review would fail model_not_configured.
 	if cfg.ModelName != "" {
-		check := opencode.Config{Model: cfg.ModelName, RelayFile: cfg.ModelRelayFile, Effort: cfg.ModelEffort, Roles: cfg.ModelRoles}
+		check := opencode.Config{Model: cfg.ModelName, RelayFile: cfg.ModelRelayFile, CredentialFile: cfg.ModelCredentialFile, ConfigFile: cfg.ModelConfigFile,
+			Effort: cfg.ModelEffort, Roles: cfg.ModelRoles, Explore: cfg.ModelExplore, ExploreBudget: cfg.ModelExploreBudget}
 		if err := check.ValidSettings(); err != nil {
-			return nil, &ExitError{ExitUsage, "--model-roles: " + err.Error()}
+			return nil, &ExitError{ExitUsage, "--model-roles or --model-explore: " + err.Error()}
 		}
 	}
 	if cfg.ModelRelayFile != "" && cfg.ModelCredentialFile != "" {

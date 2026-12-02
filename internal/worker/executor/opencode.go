@@ -107,6 +107,39 @@ func EffortOption(p *ModelProvider) string {
 	return ""
 }
 
+// ToolEndpoint is the loopback MCP endpoint of the platform's read-only
+// tools for one exploring call (internal/worker/explore): an http URL on
+// 127.0.0.1 with the path /mcp and the call's bearer token. The token is a
+// credential: it goes only into OPENCODE_CONFIG_CONTENT and is masked.
+type ToolEndpoint struct {
+	URL   string
+	Token string
+}
+
+// ToolServer is the MCP server name of the platform's tools; OpenCode
+// prefixes each tool with it (codeye_read_source).
+const ToolServer = "codeye"
+
+func (t *ToolEndpoint) valid() bool {
+	u, err := url.Parse(t.URL)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil || u.Port() == "" ||
+		u.Path != "/mcp" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	n, err := strconv.Atoi(u.Port())
+	return err == nil && n > 0 && n <= 65535 && len(t.Token) >= 32 && len(t.Token) <= 256 && !strings.ContainsAny(t.Token, " \t\r\n\x00")
+}
+
+// ToolCallVerified reports a provider kind whose tool calls through
+// OpenCode 1.19.6 were verified against scripts/fake_model_upstream.py
+// --tools: a credential of OpenAI (Responses: function_call items and
+// function_call_output) or of Anthropic (Messages: tool_use and
+// tool_result blocks). The OpenAI-compatible package, native models, the
+// relay and keyless models were not verified and cannot explore.
+func ToolCallVerified(p *ModelProvider) bool {
+	return p != nil && p.relay == nil && !p.OpenAICompatible && p.Native == nil && (p.ID == "openai" || p.ID == "anthropic")
+}
+
 // callModel adds p's effort and output cap to a model entry of the profile.
 func callModel(entry map[string]any, p *ModelProvider) map[string]any {
 	if key := EffortOption(p); key != "" && p.Effort != "" {
@@ -209,8 +242,10 @@ func ValidBaseURL(s string) bool {
 }
 
 // Arbitrary OPENCODE_* values in Spec.Env still follow the credential filter.
-// timeout is the call's wall-clock limit (Spec.Timeout).
-func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) map[string]string {
+// timeout is the call's wall-clock limit (Spec.Timeout). tools, when set,
+// offers the platform's codeye_* tools and only them: every other tool stays
+// off and denied, and the model entry declares tool calls.
+func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, tools *ToolEndpoint) map[string]string {
 	provider, name, _ := strings.Cut(model, "/")
 	// OpenCode aborts a provider request that gets no response headers, or
 	// no next stream chunk, within headerTimeout or chunkTimeout (300,000 ms
@@ -225,6 +260,12 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 		"enabled_providers": []string{provider}, "model": model, "small_model": model,
 		"permission": "deny", "tools": map[string]bool{"*": false}, "share": "disabled", "snapshot": false,
 		"autoupdate": false, "lsp": false, "formatter": false, "plugin": []string{},
+	}
+	if tools != nil {
+		settings["permission"] = map[string]string{"*": "deny", ToolServer + "_*": "allow"}
+		settings["tools"] = map[string]bool{"*": false, ToolServer + "_*": true}
+		settings["mcp"] = map[string]any{ToolServer: map[string]any{"type": "remote", "url": tools.URL,
+			"headers": map[string]string{"Authorization": "Bearer " + tools.Token}, "oauth": false}}
 	}
 	switch {
 	case p.Relay():
@@ -280,6 +321,9 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 		if p.OpenAICompatible {
 			entry["tool_call"] = false
 		}
+		if tools != nil {
+			entry["tool_call"] = true
+		}
 		block := map[string]any{"options": options, "models": map[string]any{name: callModel(entry, p)}}
 		if p.OpenAICompatible {
 			block["npm"] = "@ai-sdk/openai-compatible"
@@ -305,7 +349,13 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration) m
 // through p with this timeout runs with. It holds p's key: callers use it
 // in tests and never log or record it.
 func ManagedProfile(model string, p *ModelProvider, timeout time.Duration) string {
-	return managedOpenCodeEnv(model, p, timeout)["OPENCODE_CONFIG_CONTENT"]
+	return managedOpenCodeEnv(model, p, timeout, nil)["OPENCODE_CONFIG_CONTENT"]
+}
+
+// ManagedExploreProfile is ManagedProfile of an exploring call through the
+// tool endpoint t; it holds the endpoint's token as well.
+func ManagedExploreProfile(model string, p *ModelProvider, timeout time.Duration, t *ToolEndpoint) string {
+	return managedOpenCodeEnv(model, p, timeout, t)["OPENCODE_CONFIG_CONTENT"]
 }
 
 func withWaits(options, waits map[string]any) map[string]any {

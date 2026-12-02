@@ -188,6 +188,13 @@ type Call struct {
 	Attempt       int      `json:"attempt"`
 	Outcome       string   `json:"outcome"`
 	OutputErrors  []string `json:"output_errors"`
+	// Turns, ToolCalls and ToolDigest are set on an exploring call only
+	// (exploration.go): the steps of its reply, its tool calls in arrival
+	// order and their chained digest. A call that did not explore, and
+	// every record written before exploration existed, has none of them.
+	Turns      int        `json:"turns,omitempty"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolDigest string     `json:"tool_calls_sha256,omitempty"`
 }
 
 // SliceRef names the review slice of a 0.3 record and the modules its
@@ -237,8 +244,13 @@ type Record struct {
 	LeadLimit    int           `json:"lead_limit,omitempty"`
 	Leads        []Lead        `json:"leads,omitempty"`
 	LeadFollowup *LeadFollowup `json:"lead_followup,omitempty"`
-	Limitations  []string      `json:"limitations"`
-	Calls        []Call        `json:"calls"`
+	// SearchShown names the files, with their line numbers where known,
+	// that searches showed the model when their tool calls could not be
+	// stored (LimExplorationReduced): what the model was shown stays
+	// recorded.
+	SearchShown []ShownLines `json:"search_shown,omitempty"`
+	Limitations []string     `json:"limitations"`
+	Calls       []Call       `json:"calls"`
 }
 
 // Accepted reports whether the record carries an accepted stage result.
@@ -282,7 +294,7 @@ var (
 	candidateIDRule     = regexp.MustCompile(`^(investigate|interpret)_[1-4]$`)
 	candidateIDRuleWide = regexp.MustCompile(`^(investigate|interpret)_([1-9]|1[0-6])$`)
 	citedOrigins        = map[string]bool{"": true, "context": true, "caller": true, "test": true, "observation": true,
-		OriginCited: true, OriginHeader: true, OriginDeclaration: true}
+		OriginCited: true, OriginHeader: true, OriginDeclaration: true, OriginExplored: true}
 	moduleRef     = regexp.MustCompile(`^(cpp|go|java|javascript|python|rust):(\.|[^:\x00-\x1f]+)$`)
 	requirementID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}@[^@\x00-\x1f]+$`)
 	observationID = regexp.MustCompile(`^obs_[0-9a-f]{20}$`)
@@ -456,7 +468,7 @@ func Validate(r Record, want Expect) error {
 		return invalid("record belongs to another snapshot or attempt")
 	case r.Upstream == nil || r.Evidence == nil || r.Observations == nil || r.Limitations == nil || r.Calls == nil:
 		return invalid("missing list")
-	case len(r.Evidence) > b.evidence || len(r.Observations) > b.observations:
+	case len(r.Evidence)-exploredEvidence(r) > b.evidence || len(r.Observations) > b.observations:
 		return invalid("input size")
 	case !codes(r.Limitations):
 		return invalid("limitations")
@@ -521,6 +533,9 @@ func Validate(r Record, want Expect) error {
 		return err
 	}
 	if err := checkWorkflowReading(r, catalog); err != nil {
+		return err
+	}
+	if err := checkExploration(r, catalog); err != nil {
 		return err
 	}
 	return checkCalls(r)
@@ -669,7 +684,7 @@ func checkExcerpt(e Excerpt, snapshot string, lookup func(string) (string, bool)
 		return invalid("evidence kind")
 	case (e.Origin == "caller" || e.Origin == "test") != (e.Symbol != "") || (e.Origin == "test" && e.Kind != "test") || (e.Origin == "caller" && e.Kind != "code"):
 		return invalid("evidence origin")
-	case (e.Kind == "document" || e.Kind == "manifest") && e.Origin != "":
+	case (e.Kind == "document" || e.Kind == "manifest") && e.Origin != "" && (e.Kind != "document" || e.Origin != OriginExplored):
 		return invalid("evidence origin")
 	case e.Kind == "document" && SourceEcosystem(e.Path) == "java" && !e.IsJavaAPIDocument():
 		return invalid("Java document evidence path")

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
@@ -30,6 +31,38 @@ const verifyRepairRules = "\nFormat repair: your previous output for the candida
 	"issues names each fault by field and, for a citation, the excerpt it cited. Return a verifications entry only for those candidates. " +
 	"Cite an ID of input.repair.accepted_evidence_ids alone or with a range; cite an excerpt of input.repair.range_required_evidence only as " +
 	"\"<evidence id>:<start>-<end>\" inside its start_line..end_line and at most 80 lines, for example the candidate's own cited range."
+
+// An exploring verify also cites what its reads returned: its contract's
+// citation scope and its repair rule say so (exploringVerifyRepairRules);
+// a verify that does not explore keeps verifyContract and
+// verifyRepairRules unchanged.
+const (
+	verifyCiteScope          = "Cite only scope.excerpts IDs;"
+	exploringVerifyCiteScope = "Cite only scope.excerpts IDs or evidence IDs returned by codeye_read_source;"
+)
+
+const exploringVerifyRepairRules = "\nFormat repair: your previous output for the candidates in input.repair.candidates was rejected with the listed platform error codes; " +
+	"issues names each fault by field and, for a citation, the excerpt it cited. Return a verifications entry only for those candidates. " +
+	"Cite an ID of input.repair.accepted_evidence_ids alone or with a range; cite an excerpt of input.repair.range_required_evidence, " +
+	"and a code or test read of more than 80 lines, only as \"<evidence id>:<start>-<end>\" inside its lines and at most 80 lines, " +
+	"for example the candidate's own cited range. Cite another evidence ID returned by codeye_read_source inside its lines: " +
+	"a code or test read alone or with a range, a read of any other file by its ID alone."
+
+// verifyContractText is the verify contract of this task's requests.
+func (s *roleStage) verifyContractText() string {
+	if s.exploreText != "" {
+		return strings.Replace(verifyContract, verifyCiteScope, exploringVerifyCiteScope, 1)
+	}
+	return verifyContract
+}
+
+// verifyRepairText is the verify repair rule of this task's requests.
+func (s *roleStage) verifyRepairText() string {
+	if s.exploreText != "" {
+		return exploringVerifyRepairRules
+	}
+	return verifyRepairRules
+}
 
 type observedTestCase struct {
 	EvidenceID string `json:"evidence_id"`
@@ -397,7 +430,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 	// all excerpts it cites.
 	in := verifyInput{Observations: s.rec.Observations}
 	in.Scope.Snapshot, in.Scope.Subject = s.j.Snapshot.Digest, s.subject()
-	contract := verifyContract + s.subjectContract()
+	contract := s.verifyContractText() + s.subjectContract()
 	if slices.ContainsFunc(candidates, func(c record.Candidate) bool { return contests[c.ID] != nil }) {
 		contract += verifyContestContract
 	}
@@ -575,9 +608,10 @@ func (s *roleStage) verify() analysis.TaskResult {
 		}
 		text := instructions
 		if repair != nil {
-			text += verifyRepairRules
+			text += s.verifyRepairText()
 		}
-		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir}}
+		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
+			Explore: s.exploreRequest()}
 		size := len(opencode.Prompt(q))
 		// A repair that does not fit the request budget or the call budget
 		// is not sent; the verdicts accepted so far and the held entries
@@ -600,12 +634,20 @@ func (s *roleStage) verify() analysis.TaskResult {
 		s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
 		call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version, PackDigest: s.pack.Digest,
 			PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size, Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
+		// The ranges this task's reads served are sent lines of the task:
+		// a verdict may cite them (also in a later call of the task).
+		s.noteExploration(&call, reply)
+		cite.add(s.explored)
 		if reply.Reason != "" && reply.Reason != "model_output_invalid" {
 			call.Outcome = reply.Reason
 			if !record.ValidCode(call.Outcome) {
 				call.Outcome = "model_unavailable"
 			}
 			s.rec.Calls = append(s.rec.Calls, call)
+			if reply.Reason == opencode.ReasonExplorationSourceFailed {
+				// As a request whose input could not be read.
+				return *s.inputUnavailable()
+			}
 			if reply.WorkspaceProofMismatch() {
 				if s.ctx.Err() != nil {
 					return *s.fail(result(domain.TaskCancelled, "cancelled"))

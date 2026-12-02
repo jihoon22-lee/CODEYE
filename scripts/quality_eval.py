@@ -704,6 +704,13 @@ def lead_followups(report):
     return out
 
 
+def exploration(report):
+    """The report's read-only exploration counts (builder 27,
+    docs/REPORT.md#모델-직접-읽기), None when no call explored."""
+    block = (report.get("code_review") or {}).get("exploration")
+    return block if isinstance(block, dict) else None
+
+
 def summarize_report(report, records):
     """Structured facts of one published report (no LLM narrative is used)."""
     tasks = [{k: t.get(k) for k in ("key", "status", "reason", "required_for_verdict")} for t in report["tasks"]]
@@ -733,7 +740,8 @@ def summarize_report(report, records):
             "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
                                                     "opencode_version")} for c in calls],
             "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
-            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report)}
+            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
+            "exploration": exploration(report)}
 
 
 # ---------------------------------------------------------------- run

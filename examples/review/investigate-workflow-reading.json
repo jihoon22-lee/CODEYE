@@ -2,7 +2,7 @@
   "schema_version": "0.7",
   "pack": {
     "id": "review",
-    "version": "2.11.0"
+    "version": "2.12.0"
   },
   "snapshot_manifest_digest": "6666666666666666666666666666666666666666666666666666666666666666",
   "run_id": "0195f3a0-0000-7000-8000-000000000025",
@@ -18,7 +18,7 @@
     {
       "source": "review.documents",
       "state": "accepted",
-      "sha256": "9d76a080bdbf7b23d31153d042b9072cf1459576e2228dfa4b4d5d50114455c7"
+      "sha256": "72a4f04eabea09e17db22b6a706145841abd360e4ce1a608db07456d07418154"
     }
   ],
   "evidence": [
@@ -126,8 +126,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.11.0",
-      "pack_sha256": "50b3d1082190476fa1d57da08e02c505732d4ee61732a0a217b87a893379d363",
+      "pack_version": "2.12.0",
+      "pack_sha256": "087b696d80c77021d5a1e99f415527724afe855dfedd5e5429d8220c9a903145",
       "pack_files": [
         "00-core.md",
         "domains.md",

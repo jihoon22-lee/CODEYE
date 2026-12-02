@@ -18,7 +18,7 @@
         "stage": {"$ref":"#/$defs/stage"}, "outcome": {"enum":["accepted","failed"]},
         "failure_reason": {"$ref":"#/$defs/code"},
         "upstream": {"type":"array","maxItems":16,"items":{"$ref":"#/$defs/upstream"}},
-        "evidence": {"type":"array","maxItems":256,"items":{"$ref":"#/$defs/excerpt"}},
+        "evidence": {"type":"array","maxItems":544,"items":{"$ref":"#/$defs/excerpt"},"description":"인용할 수 있는 발췌는 256개까지다. 직접 읽기 호출이 요청으로 읽은 범위(origin explored)는 그 한도와 별도로 기록마다 288개(호출 3회 × 도구 호출 96회)까지 더해진다(docs/REVIEW.md#모델-직접-읽기)."},
         "observations": {"type":"array","maxItems":1024,"items":{"$ref":"#/$defs/observation_ref"}},
         "environment_notes": {"type":"array","minItems":1,"maxItems":4,"items":{"$ref":"#/$defs/environment_note"}},
         "contracts": {"type":"array","minItems":1,"maxItems":6,"items":{"$ref":"#/$defs/contract"}},
@@ -45,6 +45,7 @@
         "leads": {"type":"array","minItems":1,"maxItems":3,"description":"Schema 0.9 investigate record: the leads the output named, each naming one of its candidates, with the platform's resolution from the snapshot (docs/REVIEW.md#단서-후속-조사); absent when it named none.","items":{"$ref":"#/$defs/lead"}},
         "lead_followup": {"$ref":"#/$defs/lead_followup"},
         "verifications": {"type":"array","minItems":1,"maxItems":20,"items":{"allOf":[{"$ref":"#/$defs/verification"},{"properties":{"candidate_id":{"$ref":"#/$defs/candidate_id"}}}]}},
+        "search_shown": {"type":"array","minItems":1,"maxItems":11520,"description":"도구 호출을 기록에 담지 못해 줄인 직접 읽기 기록(limitations의 exploration_record_reduced)에서, 빠진 검색이 모델에 보여 준 파일과 그 줄 번호(알 때). 경로 오름차순으로 한 번씩.","items":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"$ref":"#/$defs/path"},"lines":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}}}}},
         "limitations": {"$ref":"#/$defs/codes"},
         "calls": {"type":"array","maxItems":3,"items":{"$ref":"#/$defs/call"}}
       },
@@ -220,12 +221,12 @@
       "properties": {
         "id":{"$ref":"#/$defs/id"}, "path":{"$ref":"#/$defs/path"},
         "sha256":{"$ref":"#/$defs/digest"}, "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},
-        "kind":{"enum":["code","test","document","manifest"]},"origin":{"enum":["context","caller","test","observation","cited","header","declaration"]},"symbol":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
+        "kind":{"enum":["code","test","document","manifest"]},"origin":{"enum":["context","caller","test","observation","cited","header","declaration","explored"],"description":"explored는 직접 읽기 호출의 읽기 요청에 플랫폼이 보낸 범위다(문서 파일에도 붙는다)."},"symbol":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
         "directive_path":{"$ref":"#/$defs/path","description":"Python docstring 또는 rustdoc을 공개 문서에 연결하는 스냅샷 안내 경로."},
         "package_reference":{"$ref":"#/$defs/package_reference","description":"문서의 호출 예제에서 검증한 로컬 npm 패키지와 런타임 진입점."}
       },
       "allOf": [
-        {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"not":{"required":["origin"]}}},
+        {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"anyOf":[{"not":{"required":["origin"]}},{"properties":{"kind":{"const":"document"},"origin":{"const":"explored"}}}]}},
         {"if":{"required":["origin"],"properties":{"origin":{"enum":["caller","test"]}}},"then":{"required":["symbol"]},"else":{"not":{"required":["symbol"]}}},
         {"if":{"required":["directive_path"]},"then":{"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.(py|rs)$"}}}},
         {"if":{"required":["package_reference"]},"then":{"not":{"required":["directive_path"]},"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.[mM]([dD][xX]?|[aA][rR][kK][dD][oO][wW][nN])$"}}}}
@@ -384,8 +385,34 @@
         "pack_sha256":{"$ref":"#/$defs/digest"},"pack_files":{"type":"array","minItems":1,"maxItems":24,"uniqueItems":true,"items":{"$ref":"#/$defs/path"}},
         "request_sha256":{"oneOf":[{"$ref":"#/$defs/digest"},{"const":""}]},"request_bytes":{"type":"integer","minimum":0},"attempt":{"type":"integer","minimum":1,"maximum":3},
         "outcome":{"$ref":"#/$defs/code"},"output_errors":{"$ref":"#/$defs/codes"},
-        "usage":{"type":["object","null"],"additionalProperties":false,"required":["input","output"],"properties":{"input":{"type":"integer","minimum":0},"output":{"type":"integer","minimum":0}}}
-      }
+        "usage":{"type":["object","null"],"additionalProperties":false,"required":["input","output"],"properties":{"input":{"type":"integer","minimum":0},"output":{"type":"integer","minimum":0}}},
+        "turns":{"type":"integer","minimum":1,"description":"직접 읽기 호출의 응답 단계 수. 직접 읽지 않은 호출에는 없다(docs/REVIEW.md#모델-직접-읽기)."},
+        "tool_calls":{"type":"array","minItems":1,"maxItems":96,"items":{"$ref":"#/$defs/tool_call"},"description":"직접 읽기 호출이 부른 플랫폼 도구를 도착 순서대로 적는다."},
+        "tool_calls_sha256":{"$ref":"#/$defs/digest","description":"d0 = SHA-256(빈 값), d(i) = SHA-256(d(i-1) ‖ 도구 호출 i의 JSON)의 마지막 값(hex)."}
+      },
+      "dependentRequired":{"tool_calls":["turns","tool_calls_sha256"],"tool_calls_sha256":["tool_calls"]}
+    },
+    "tool_call": {
+      "type":"object","additionalProperties":false,"required":["tool","bytes"],
+      "description":"직접 읽기 호출의 도구 호출 하나. 읽기는 보낸 범위와 그 발췌 ID를, 검색은 일치한 줄 수와 그 파일을, 아무것도 보내지 않은 호출은 거부 코드를 적는다.",
+      "properties": {
+        "tool":{"enum":["read_source","search_source","list_files","unknown"]},
+        "path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},
+        "query":{"type":"string","minLength":1,"maxLength":200},"evidence_id":{"$ref":"#/$defs/id"},
+        "hits":{"type":"integer","minimum":1,"maximum":40},"hit_paths":{"type":"array","minItems":1,"maxItems":40,"items":{"$ref":"#/$defs/path"}},
+        "hit_lines":{"type":"array","minItems":1,"maxItems":40,"items":{"type":"array","minItems":1,"maxItems":40,"items":{"type":"integer","minimum":1}},"description":"검색이 보여 준 일치 줄 번호. hit_paths의 같은 자리 파일의 줄을 오름차순으로 적고 모두 합하면 hits다."},
+        "refusal":{"enum":["not_in_snapshot","excluded_from_snapshot","symlink","secret_withheld","outside_scope","outside_change","generated_file","file_too_large","unreadable","invalid_arguments","exploration_budget_exhausted","line_too_long","not_project_source","line_exceeds_remaining_budget"]},
+        "bytes":{"type":"integer","minimum":0},"truncated":{"const":true},
+        "scan_limited":{"const":true,"description":"검색이 훑는 파일 수나 바이트 한도에 닿아 접두어 아래 파일을 다 찾지 못했다."},
+        "argument_bytes":{"type":"integer","minimum":1,"maximum":1048576,"description":"기록할 수 없는 인자(증거 경로가 아니거나 비밀정보처럼 보이거나 너무 긴 경로·검색어)를 거부할 때 그 값 대신 남기는 바이트 길이."}
+      },
+      "allOf": [
+        {"if":{"required":["refusal"]},"then":{"properties":{"bytes":{"const":0}},"not":{"anyOf":[{"required":["evidence_id"]},{"required":["hits"]},{"required":["hit_paths"]},{"required":["hit_lines"]},{"required":["truncated"]},{"required":["scan_limited"]}]}}},
+        {"if":{"required":["argument_bytes"]},"then":{"required":["refusal"]}},
+        {"if":{"anyOf":[{"required":["hit_lines"]},{"required":["scan_limited"]}]},"then":{"properties":{"tool":{"const":"search_source"}}}},
+        {"if":{"required":["query"]},"then":{"properties":{"tool":{"const":"search_source"}}}},
+        {"if":{"properties":{"tool":{"const":"unknown"}}},"then":{"required":["refusal"],"not":{"required":["path"]}}}
+      ]
     }
   }
 }

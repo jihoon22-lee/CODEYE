@@ -35,6 +35,25 @@ func reviewDataPath(p string) bool {
 	})
 }
 
+// notProjectSource reports a source file excludedSource leaves out
+// because it lies below a build-output or installed-dependency directory:
+// one of generatedDirs other than third_party (vendored code, the project's
+// own copy) or node_modules. Like excludedSource it never holds for Go,
+// whose own rules (goIgnored) do not skip such directories, nor for a file
+// of no source ecosystem. Exploration refuses these
+// (record.ToolNotProjectSource); the rest of what excludedSource leaves out
+// (hidden, testdata, vendor and third_party directories) it may read.
+func notProjectSource(p string) bool {
+	if !excludedSource(p) {
+		return false
+	}
+	segs := strings.Split(p, "/")
+	return slices.ContainsFunc(segs[:len(segs)-1], func(seg string) bool {
+		seg = strings.ToLower(seg)
+		return seg == "node_modules" || (seg != "third_party" && slices.Contains(generatedDirs, seg))
+	})
+}
+
 // otherSource returns the ecosystem of a non-Go source path a review may
 // read, or "". A Go path (any case of .go) is never "other": it follows the
 // Go rules or is not selected.

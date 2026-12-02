@@ -286,6 +286,12 @@ JSON·Markdown·HTML로 내보낼 수 있다. 기본 내보내기에는 테스�
 {"agent": {"model": {"effort": "medium", "roles": {"verify": {"effort": "high", "output_tokens": 24000}}}}}
 ```
 
+`explore`를 켜면 조사·검증 호출이 고정 스냅샷을 플랫폼의 읽기 도구로 직접 읽고 찾는다. 읽은 범위는 검토 입력과 같은 비밀값·범위 검사를 거치고 모두 기록에 남으며, 보고서의 코드 분석 절에 읽기 요청·제공·거절 수가 보인다. 호출 하나의 도구 단계는 `explore_budget`으로 묶는다(기본: 도구 호출 24번, 원문 96 KiB). OpenAI·Anthropic 키 파일로 연결한 모델에서만 쓸 수 있고 평가 relay에서는 쓸 수 없다. 도구 단계마다 공급자 요청이 하나씩 들어 비용이 늘 수 있다. [모델 직접 읽기](REVIEW.md#모델-직접-읽기)
+
+```json
+{"agent": {"model": {"explore": true, "explore_budget": {"tool_calls": 16}, "roles": {"verify": {"explore": false}}}}}
+```
+
 `review_parallel`(1~16, 기본 4)은 모듈 단위 후속 검토와 분류를 몇 쌍까지 함께 실행할지 정한다. 호출 수·비용·보고서 내용은 병렬도와 관계없이 같고, 같은 비용을 더 짧은 시간에 쓴다. 공급자가 사용량 제한(HTTP 429)으로 거절하면 그 검토는 `model_rate_limited`로 실패하고 다시 보내지 않는다. 이 사유가 보이면 `review_parallel`을 낮춘다(1이면 하나씩 실행한다). 함께 실행하는 요청마다 OpenCode 프로세스가 하나씩 떠 메모리를 더 쓴다. [호출 상한과 승인](REVIEW.md#호출-상한과-승인)
 
 ```json

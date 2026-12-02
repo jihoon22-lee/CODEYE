@@ -92,6 +92,16 @@ func newCiter(snapshot string, sent ...[]record.Excerpt) *citer {
 	return c
 }
 
+// add makes the excerpts of list citable as sent (the ranges an exploring
+// call's reads served); an ID already sent keeps its excerpt.
+func (c *citer) add(list []record.Excerpt) {
+	for _, e := range list {
+		if _, ok := c.sent[e.ID]; !ok {
+			c.sent[e.ID] = e
+		}
+	}
+}
+
 // resolve returns the evidence IDs of list (a narrowed range replaced by
 // its ID), the IDs of the excerpts cited (base) and error codes. An
 // unknown ID is kept so the caller's ID check reports it.

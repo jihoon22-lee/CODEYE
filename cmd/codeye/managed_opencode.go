@@ -41,7 +41,7 @@ func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSetting
 	view := httpapi.OpenCodeSettings{Editable: true}
 	if m := cfg.Agent.Model; m != nil {
 		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name}
-		view.Effort, view.Roles = m.Effort, m.Roles
+		view.Effort, view.Roles, view.Explore, view.ExploreBudget = m.Effort, m.Roles, m.Explore, m.ExploreBudget
 	}
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
 	m, err := instance.ResolveModel(cfg, c.layout, instanceModelEnv())

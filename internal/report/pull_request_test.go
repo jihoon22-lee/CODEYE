@@ -115,7 +115,7 @@ func TestPullRequestSectionClassifiesTheChanges(t *testing.T) {
 func TestPullRequestSectionCountsSentFilesOnlyWithModelCalls(t *testing.T) {
 	states, base := exampleStages(t)
 	r, _, _ := compose(states, base)
-	sent := sentPaths(states, reviewRecordKeys(states))
+	sent := sentPaths(states, reviewRecordKeys(states), true)
 	var seen string
 	for p := range sent {
 		if seen == "" || p < seen {

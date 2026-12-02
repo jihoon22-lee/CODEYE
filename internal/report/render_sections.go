@@ -603,6 +603,9 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if c.Ledger != nil {
 		cb.Parts = append(cb.Parts, secPart{Fold: ledgerSummary(l, *c.Ledger), Parts: ledgerParts(l, *c.Ledger)})
 	}
+	if c.Exploration != nil {
+		cb.Parts = append(cb.Parts, explorationParts(l, *c.Exploration)...)
+	}
 	if c.LeadFollowups != nil {
 		cb.Parts = append(cb.Parts, leadFollowupParts(l, *c.LeadFollowups)...)
 	}
@@ -635,6 +638,32 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 	}
 	return v
+}
+
+// explorationParts render the run's read-only exploration: the run's counts,
+// the exploring roles, then the refused tool calls by code.
+func explorationParts(l Locale, x Exploration) []secPart {
+	r := x.Run
+	out := []secPart{{Heading: l.Label("explore.heading"), Paras: []string{l.Label("explore.lead"),
+		tf(l, "explore.run", r.Calls, r.ToolCalls, r.ReadsRequested, r.ReadsServed, r.ReadsRefused, r.Searches),
+		tf(l, "explore.lines", r.LinesRead, r.FilesRead)}}}
+	if len(x.Roles) > 0 {
+		t := &secTable{Head: []string{l.Label("col.role"), l.Label("explore.col.calls"), l.Label("explore.col.tool_calls"), l.Label("explore.col.reads"),
+			l.Label("explore.col.served"), l.Label("explore.col.refused"), l.Label("explore.col.searches"), l.Label("explore.col.lines")}}
+		for _, c := range x.Roles {
+			t.Rows = append(t.Rows, []secCell{txt(reviewRoleLabel(l, "review."+c.Role)), num(c.Calls), num(c.ToolCalls), num(c.ReadsRequested),
+				num(c.ReadsServed), num(c.ReadsRefused), num(c.Searches), num(c.LinesRead)})
+		}
+		out = append(out, secPart{Heading: l.Label("explore.roles"), Table: t})
+	}
+	if len(x.Refusals) > 0 {
+		t := &secTable{Head: []string{l.Label("col.reason"), l.Label("col.count")}}
+		for _, k := range leadReasonsSorted(x.Refusals) {
+			t.Rows = append(t.Rows, []secCell{txt(lab(l, "explore.refusal", k)), num(x.Refusals[k])})
+		}
+		out = append(out, secPart{Heading: l.Label("explore.refusals"), Table: t})
+	}
+	return out
 }
 
 // leadFollowupParts render the run's leads and follow-up tasks: the counts,

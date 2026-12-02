@@ -25,6 +25,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	workerrun "github.com/jihoon22-lee/CODEYE/internal/worker/run"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
@@ -72,6 +73,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// (a JSON object of agent.model.roles; docs/REVIEW.md#역할별-모델-설정).
 	modelEffort := fs.String("model-effort", "", "")
 	modelRoles := fs.String("model-roles", "", "")
+	// The read-only exploration of the exploring roles and its budget (a
+	// JSON object of agent.model.explore_budget; docs/REVIEW.md#모델-직접-읽기).
+	modelExplore := fs.Bool("model-explore", false, "")
+	modelExploreBudget := fs.String("model-explore-budget", "", "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -242,7 +247,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers,
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
-		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort,
+		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore,
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
@@ -251,7 +256,13 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	cfg.ModelConfigFile = *modelConfig
 	if *modelRoles != "" {
 		if err := domain.DecodeStrict([]byte(*modelRoles), &cfg.ModelRoles); err != nil {
-			fmt.Fprintln(stderr, "invalid --model-roles: expected a JSON object of review roles to {effort, model, output_tokens, timeout_seconds}")
+			fmt.Fprintln(stderr, "invalid --model-roles: expected a JSON object of review roles to {effort, model, output_tokens, timeout_seconds, explore}")
+			return agent.ExitUsage
+		}
+	}
+	if *modelExploreBudget != "" {
+		if err := domain.DecodeStrict([]byte(*modelExploreBudget), &cfg.ModelExploreBudget); err != nil {
+			fmt.Fprintln(stderr, "invalid --model-explore-budget: expected a JSON object {tool_calls, bytes, read_lines, read_bytes, grace}")
 			return agent.ExitUsage
 		}
 	}
@@ -343,7 +354,16 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	}
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
-		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles)}
+		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget)}
+}
+
+// helloExploreBudget is the hello's exploration budget (zero: the defaults).
+func helloExploreBudget(b *workerproto.ExploreBudget) explore.Budget {
+	if b == nil {
+		return explore.Budget{}
+	}
+	return explore.Budget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
 }
 
 // helloRoles are the hello's role settings for the call configuration (nil
@@ -354,7 +374,7 @@ func helloRoles(in map[string]workerproto.ModelRole) map[string]opencode.RoleSet
 	}
 	out := make(map[string]opencode.RoleSetting, len(in))
 	for role, r := range in {
-		out[role] = opencode.RoleSetting{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds}
+		out[role] = opencode.RoleSetting{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds, Explore: r.Explore}
 	}
 	return out
 }

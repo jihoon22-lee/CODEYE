@@ -43,7 +43,7 @@ func TestContractFollowupUsesPromisedTermFromAcceptedSliceStrength(t *testing.T)
 		}
 		if e.ID != "" {
 			slice.Strengths = []record.Strength{{Title: "상한 s.limit에 맞춰 저장소를 유지", Benefit: "설정한 상한을 넘으면 오래된 항목을 제거한다.", Scope: "store", EvidenceIDs: []string{e.ID}}}
-			if _, err := persistRecord(j, slice); err != nil {
+			if _, _, err := persistRecord(j, slice); err != nil {
 				t.Fatal(err)
 			}
 			_, bound = s.prior(record.StageInvestigate + "." + slot.Key)

@@ -484,6 +484,9 @@ type CodeReviewSection struct {
 	// LeadFollowups counts the run's leads and follow-up tasks (builder 26,
 	// review_leads.go); present when the plan held follow-up tasks.
 	LeadFollowups *LeadFollowups `json:"lead_followups,omitempty"`
+	// Exploration counts the run's read-only exploration (builder 27,
+	// review_exploration.go); present when a review call explored.
+	Exploration *Exploration `json:"exploration,omitempty"`
 	// CandidatesNotShipped counts investigation candidates the verify stage
 	// did not send and the findings leave out because all their evidence is
 	// on test, example, benchmark, generated or vendored paths (builder 24).

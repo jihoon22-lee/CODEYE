@@ -196,6 +196,8 @@ export type Sections = {
     triage: DiagnosticTriage | null;
     // The lead follow-ups (builder 26), null when none was planned.
     leadFollowups: LeadFollowups | null;
+    // The read-only exploration (builder 27), null when no call explored.
+    exploration: Exploration | null;
     // Investigation candidates left out of the findings because all their
     // evidence is on paths that are not shipped code (builder 24; 0 otherwise).
     candidatesNotShipped: number;
@@ -299,6 +301,57 @@ export type LeadFollowups = {
 };
 
 const LEAD_DISPOSITIONS = ['kept', 'refined', 'contested', 'added'];
+
+// ExplorationCounts are the read-only exploration counts of a role or of the
+// run (docs/REPORT.md#모델-직접-읽기): exploring calls, tool calls, reads
+// requested, served and refused, searches, and the distinct lines and files
+// served on request. Every count comes from the call records.
+export type ExplorationCounts = {
+  role: string;
+  calls: number;
+  toolCalls: number;
+  readsRequested: number;
+  readsServed: number;
+  readsRefused: number;
+  searches: number;
+  linesRead: number;
+  filesRead: number;
+};
+
+export type Exploration = { run: ExplorationCounts; roles: ExplorationCounts[]; refusals: Record<string, number> };
+
+const EXPLORATION_ROLES = ['investigate', 'verify'];
+
+function explorationCounts(v: unknown): ExplorationCounts {
+  const x = object(v);
+  return {
+    role: x.role === undefined ? '' : str(x.role), calls: count(x.calls), toolCalls: count(x.tool_calls),
+    readsRequested: count(x.reads_requested), readsServed: count(x.reads_served), readsRefused: count(x.reads_refused),
+    searches: count(x.searches), linesRead: count(x.lines_read), filesRead: count(x.files_read),
+  };
+}
+
+function parseExploration(v: unknown): Exploration | null {
+  if (v == null) return null;
+  const x = object(v);
+  return { run: explorationCounts(x.run), roles: array(x.roles, explorationCounts), refusals: counts(x.refusals) };
+}
+
+// validateExploration checks the counts against the exploring review calls:
+// builder 27 on, the run's and each role's calls and tool calls are those of
+// the calls, and the read counts add up.
+function validateExploration(r: Record<string, unknown>, x: Exploration) {
+  const calls = array(object(r.coverage).review_calls ?? [], object).filter(c => c.turns !== undefined);
+  const of = (role: string) => calls.filter(c => role === '' || c.role === role);
+  const tools = (cs: Record<string, unknown>[]) => cs.reduce((a, c) => a + (c.tool_calls === undefined ? 0 : count(c.tool_calls)), 0);
+  const fits = (c: ExplorationCounts) => c.calls === of(c.role).length && c.toolCalls === tools(of(c.role)) && c.calls > 0 &&
+    c.readsRequested >= c.readsServed + c.readsRefused && c.toolCalls >= c.readsRequested + c.searches && c.filesRead <= c.linesRead;
+  const sum = (k: keyof ExplorationCounts) => x.roles.reduce((a, c) => a + Number(c[k]), 0);
+  if (Number(str(object(r.builder).version)) < 27 || x.run.role !== '' || !fits(x.run) ||
+    x.roles.some(c => !EXPLORATION_ROLES.includes(c.role) || !fits(c)) || new Set(x.roles.map(c => c.role)).size !== x.roles.length ||
+    sum('calls') !== x.run.calls || sum('readsRequested') !== x.run.readsRequested || sum('readsServed') !== x.run.readsServed ||
+    sum('readsRefused') !== x.run.readsRefused || sum('searches') !== x.run.searches || x.run.linesRead > sum('linesRead')) invalid();
+}
 const LEADS_TASK = /^review\.leads(\.s[0-9]{3})?$/;
 
 function parseLeadFollowups(v: unknown): LeadFollowups | null {
@@ -794,6 +847,7 @@ export function parseSections(
       ledger: parseLedger(cr.ledger),
       triage: parseTriage(cr.diagnostic_triage),
       leadFollowups: parseLeadFollowups(cr.lead_followups),
+      exploration: parseExploration(cr.exploration),
       candidatesNotShipped: cr.candidates_not_shipped === undefined ? 0 : count(cr.candidates_not_shipped),
       hypothesesNotShipped: cr.hypotheses_not_shipped === undefined ? 0 : count(cr.hypotheses_not_shipped),
     },
@@ -821,6 +875,9 @@ export function parseSections(
   if (out.codeReview.hypothesesNotShipped > 0 && Number(str(object(r.builder).version)) < 25) invalid();
   if (out.codeReview.triage) validateTriage(out.codeReview.triage, Number(str(object(r.builder).version)), observationIDs, out.codeReview.findings);
   if (out.codeReview.leadFollowups) validateLeadFollowups(r, out.codeReview.leadFollowups);
+  if (out.codeReview.exploration) validateExploration(r, out.codeReview.exploration);
+  else if (Number(str(object(r.builder).version)) >= 27 && r.code_review != null &&
+    array(object(r.coverage).review_calls ?? [], object).some(c => c.turns !== undefined)) invalid();
   const ledger = out.codeReview.ledger;
   if (ledger?.extended && Number(str(object(r.builder).version)) < 16) invalid();
   if (ledger?.files !== null && ledger?.files !== undefined) {

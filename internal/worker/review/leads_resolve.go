@@ -52,6 +52,7 @@ import (
 type leadResolver struct {
 	s       *roleStage
 	g       codeGroups
+	changed map[string]bool // changedSet
 	catalog *sourceCallCatalog
 	// sent are the code and test excerpts the investigate request carried,
 	// with their text.
@@ -73,7 +74,7 @@ type leadResolver struct {
 }
 
 func (s *roleStage) newLeadResolver(sent []record.Excerpt) *leadResolver {
-	r := &leadResolver{s: s, g: planCodeGroupsFor(s.j.Snapshot.Manifest, s.j.Scope, s.h.secondary(), changedPaths(s.j)),
+	r := &leadResolver{s: s, g: planCodeGroupsFor(s.j.Snapshot.Manifest, s.j.Scope, s.h.secondary(), changedPaths(s.j)), changed: changedSet(s.j),
 		catalog: s.callCatalog(), sentPaths: map[string]bool{}, excerpts: s.limit().leadExcerpts, bytes: s.limit().leadBytes}
 	r.carried = slices.Clone(sent)
 	for _, e := range sent {
@@ -104,7 +105,7 @@ func (r *leadResolver) blocked(p string) string {
 		return record.LeadOutsideScope
 	}
 	switch {
-	case r.g.tierOf(p) != tierChanged:
+	case outsideChange(r.changed, p):
 		return record.LeadOutsideChange
 	case r.g.secondary[p] != "":
 		return record.LeadSecondary

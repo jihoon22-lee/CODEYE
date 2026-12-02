@@ -16,6 +16,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -526,11 +527,15 @@ func (ag *Agent) journalUncertain(attemptID string) bool {
 // without them the hello is unchanged.
 func setModelRoles(hello *workerproto.Hello, cfg Config) {
 	hello.ModelEffort = cfg.ModelEffort
+	hello.ModelExplore = cfg.ModelExplore
+	if b := cfg.ModelExploreBudget; b != (explore.Budget{}) {
+		hello.ModelExploreBudget = &workerproto.ExploreBudget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
+	}
 	if len(cfg.ModelRoles) == 0 {
 		return
 	}
 	hello.ModelRoles = map[string]workerproto.ModelRole{}
 	for role, r := range cfg.ModelRoles {
-		hello.ModelRoles[role] = workerproto.ModelRole{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds}
+		hello.ModelRoles[role] = workerproto.ModelRole{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds, Explore: r.Explore}
 	}
 }

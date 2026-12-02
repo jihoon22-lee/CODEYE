@@ -874,7 +874,7 @@ const MaxRetries = 3
 
 상태\: ✓ 성공 · 작업 31개 중 6개 성공
 
-검토 지침\: review@2\.11\.0
+검토 지침\: review@2\.12\.0
 
 모델 호출 6회, 그중 수락 6회\(환경·문서 역할 호출 포함, 전체 합계\)\.
 
@@ -1034,7 +1034,7 @@ const MaxRetries = 3
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000504` rev `1` |
-| digest | `c8a08abd433c` |
+| digest | `8cbcae7f62ba` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000501` |
@@ -1044,4 +1044,4 @@ const MaxRetries = 3
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `c8a08abd433caf0c9e4dca4d696cd193c966abf9ab12726be4be248549b84c33`
+digest sha256: `8cbcae7f62ba59f25b402da215fc32e16701dee3f883d62abf70f03b1bcd63b4`

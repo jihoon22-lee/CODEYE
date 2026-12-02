@@ -20,6 +20,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
@@ -263,6 +264,23 @@ type roleStage struct {
 	lastChance bool
 	degraded   []string
 	repairable bool
+	// explorer is the screened snapshot of an exploring task (explore.go),
+	// nil otherwise; exploreText is the exploration instruction its
+	// requests carry and explored the ranges its calls' reads served, with
+	// their text, which the task's citations accept.
+	explorer    *exploreSource
+	exploreText string
+	explored    []record.Excerpt
+}
+
+// exploreRequest is the request's source for the tools: nil (no
+// exploration) unless the task explores.
+func (s *roleStage) exploreRequest() explore.Source {
+	if s.explorer == nil {
+		return nil
+	}
+	s.explorer.sendSent(s.rec.Evidence)
+	return s.explorer
 }
 
 // limRepairNotSent: the format repair could not be sent (call budget,
@@ -286,6 +304,14 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		return &r
 	}
 	s.pack = sel
+	if s.explores() {
+		text, err := s.exploration()
+		if err != nil {
+			r := result(domain.TaskFailed, "review_instructions_invalid")
+			return &r
+		}
+		s.exploreText, s.explorer = text, s.newExploreSource()
+	}
 	if upstream == nil {
 		upstream = []record.Upstream{}
 	}
@@ -328,18 +354,50 @@ func (s *roleStage) setEvidence(list []record.Excerpt) {
 }
 
 func (s *roleStage) instructions(contract string) string {
+	if s.exploreText != "" {
+		// Appended only to an exploring task's requests: every other
+		// request carries the same instructions as before exploration.
+		return s.pack.Text + "\n" + contract + s.requestRules() + "\n" + s.exploreText
+	}
 	return s.pack.Text + "\n" + contract + s.requestRules()
 }
 
 // requestRules state the input, citation and prose rules of every role;
-// the prose length follows the request budget.
+// the prose length follows the request budget. An exploring task's
+// requests also admit what its reads returned (exploringRequestRules);
+// every other request carries requestRules unchanged.
 func (s *roleStage) requestRules() string {
-	return fmt.Sprintf(requestRules, s.limit().chars, 2*s.limit().chars)
+	rules := requestRules
+	if s.exploreText != "" {
+		rules = exploringRequestRules
+	}
+	return fmt.Sprintf(rules, s.limit().chars, 2*s.limit().chars)
+}
+
+// repairRules is the format repair's rule of this task's requests, the
+// exploring wording for an exploring task.
+func (s *roleStage) repairRules() string {
+	if s.exploreText != "" {
+		return exploringRepairRules
+	}
+	return repairRules
 }
 
 const requestRules = "\nUse only the provided input. No code execution, test runs, reproduction or external access: never claim any. " +
 	"Source excerpts show each line as \"<line>| <text>\"; the numbers are not part of the source. Cite only evidence and observation IDs given in this input. " +
 	citationRule + " Add no paths or other fields. " +
+	"Keep every text field under %d characters of concise Korean prose (a mechanism under %d)."
+
+// exploringRequestRules is requestRules for a request that may read the
+// snapshot with the platform's tools: the lines a read returned are input
+// too, and the evidence ID a read returned is citable within the lines it
+// covers (a search hit has none).
+const exploringRequestRules = "\nUse only the provided input and what the codeye_ tools returned in this call. " +
+	"No code execution, test runs, reproduction or external access: never claim any. " +
+	"Source excerpts and read results show each line as \"<line>| <text>\"; the numbers are not part of the source. " +
+	"Cite only evidence and observation IDs given in this input or returned by codeye_read_source; search results carry no evidence ID. " +
+	citationRule + " A read's evidence ID covers the lines of its \"lines:\" header: cite within them, with a range for a code or test file, " +
+	"by the ID alone for any other file. Add no paths or other fields. " +
 	"Keep every text field under %d characters of concise Korean prose (a mechanism under %d)."
 
 // citationRule is how every role cites code and test lines (record.MaxCitedLines,
@@ -352,6 +410,13 @@ const citationRule = "Cite a code or test excerpt as \"<evidence id>:<start>-<en
 const repairRules = "\nFormat repair: your previous output was rejected with the platform error codes in input.repair.output_errors; " +
 	"input.repair.items names each rejected item by list, 1-based index and field, with the cited evidence_id when the fault is a citation. " +
 	"Return the complete result again in the same contract, citing only IDs from this input and an excerpt of more than 80 lines only as \"<evidence id>:<start>-<end>\"."
+
+// exploringRepairRules is repairRules for an exploring request.
+const exploringRepairRules = "\nFormat repair: your previous output was rejected with the platform error codes in input.repair.output_errors; " +
+	"input.repair.items names each rejected item by list, 1-based index and field, with the cited evidence_id when the fault is a citation. " +
+	"Return the complete result again in the same contract, citing only IDs from this input or returned by codeye_read_source, " +
+	"an excerpt of more than 80 lines and a code or test read of more than 80 lines only as \"<evidence id>:<start>-<end>\", " +
+	"and a read of any other file by its ID alone."
 
 // outputRepair carries fixed codes and, for document scope failures, choices
 // derived from the excerpts already sent to the model; items names each
@@ -397,7 +462,7 @@ func (s *roleStage) fitItems(repair *outputRepair, issues []itemIssue, instructi
 // fits reports whether the request text fits the budget, keeping room for
 // one repair request when reserve is set.
 func (s *roleStage) fits(instructions string, input []byte, reserve bool) (int, bool) {
-	n := len(opencode.Prompt(opencode.Request{Role: s.role, Instructions: instructions + repairRules, Input: input}))
+	n := len(opencode.Prompt(opencode.Request{Role: s.role, Instructions: instructions + s.repairRules(), Input: input, Explore: s.exploreRequest()}))
 	if reserve {
 		n += s.limit().reserve
 	}
@@ -450,9 +515,10 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		}
 		text := instructions
 		if repair != nil {
-			text += repairRules
+			text += s.repairRules()
 		}
-		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir}}
+		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
+			Explore: s.exploreRequest()}
 		size := len(opencode.Prompt(q))
 		if size > s.limit().request {
 			return end(result(domain.TaskFailed, reasonInputTooLarge), limRepairNotSent)
@@ -468,6 +534,10 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 				call.Outcome = "model_unavailable"
 			}
 			s.rec.Calls = append(s.rec.Calls, call)
+			if reply.Reason == opencode.ReasonExplorationSourceFailed {
+				// As a request whose input could not be read.
+				return end(s.unavailable(), "")
+			}
 			if reply.WorkspaceProofMismatch() {
 				if s.ctx.Err() != nil {
 					return s.fail(result(domain.TaskCancelled, "cancelled"))
@@ -525,9 +595,11 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 
 func (s *roleStage) recordCall(reply opencode.Reply, size, attempt int) record.Call {
 	s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
-	return record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
+	call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 		PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size,
 		Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
+	s.noteExploration(&call, reply)
+	return call
 }
 
 // unavailable is the result of a task whose input could not be built:
@@ -629,8 +701,11 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 			r.Calls[i].Outcome = callDiscarded
 		}
 	}
-	if art, err := persistRecord(s.j, r); err == nil {
+	if art, reduced, err := persistRecord(s.j, r); err == nil {
 		res.Artifacts = append(res.Artifacts, art)
+		if reduced {
+			res.Limitations = addLim(res.Limitations, record.LimExplorationReduced)
+		}
 	} else {
 		res.Limitations = addLim(res.Limitations, "review_record_failed")
 	}
@@ -640,9 +715,12 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 // finish writes the accepted record.
 func (s *roleStage) finish() analysis.TaskResult {
 	s.rec.Limitations = s.screenLimitation(addLim(s.rec.Limitations))
-	art, err := persistRecord(s.j, s.rec)
+	art, reduced, err := persistRecord(s.j, s.rec)
 	if err != nil {
 		return result(domain.TaskFailed, "review_record_failed")
+	}
+	if reduced {
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimExplorationReduced)
 	}
 	return analysis.TaskResult{Status: domain.TaskSucceeded, Artifacts: []analysis.ArtifactFile{art}, Limitations: s.rec.PublicLimitations()}
 }
@@ -683,16 +761,128 @@ func expectStage(j analysis.Job, stage string) record.Expect {
 	return e
 }
 
-func persistRecord(j analysis.Job, r record.Record) (analysis.ArtifactFile, error) {
-	b, err := record.Marshal(r, expectRecord(j, recordName(r)))
+// persistRecord writes r. A record that fails its checks only because of
+// its tool calls is not lost: it is written in a reduced form
+// (reduceExploration), first with the failing calls stripped of their
+// free-form arguments or left out, then without any tool call; every
+// served range stays in its evidence and every file a search showed stays
+// named, and reduced reports it.
+func persistRecord(j analysis.Job, r record.Record) (art analysis.ArtifactFile, reduced bool, err error) {
+	e := expectRecord(j, recordName(r))
+	b, err := record.Marshal(r, e)
+	for _, all := range []bool{false, true} {
+		if err == nil || !hasToolCalls(r) {
+			break
+		}
+		if b, err = record.Marshal(reduceExploration(r, all), e); err == nil {
+			reduced = true
+		}
+	}
 	if err != nil {
-		return analysis.ArtifactFile{}, err
+		return analysis.ArtifactFile{}, false, err
 	}
 	p := recordPath(j, recordName(r))
 	if err = os.WriteFile(p, bytes.TrimSpace(b), 0600); err != nil {
-		return analysis.ArtifactFile{}, err
+		return analysis.ArtifactFile{}, false, err
 	}
-	return analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType}, nil
+	return analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType}, reduced, nil
+}
+
+func hasToolCalls(r record.Record) bool {
+	return slices.ContainsFunc(r.Calls, func(c record.Call) bool { return len(c.ToolCalls) > 0 })
+}
+
+// reduceExploration is r with the tool calls that fail the record's checks
+// reduced, each call's digest recomputed and record.LimExplorationReduced
+// added. A failing call is kept stripped of its free-form arguments
+// (strippedToolCall) when that passes; a call that still fails, or every
+// call when all is set, is left out, and the files and lines a left-out
+// search showed go to the record's SearchShown. The explored evidence is
+// kept, so what the model was shown stays recorded.
+func reduceExploration(r record.Record, all bool) record.Record {
+	catalog := catalogOf(r.Evidence)
+	shown := map[string]map[int]bool{}
+	for _, s := range r.SearchShown {
+		noteShown(shown, s.Path, s.Lines)
+	}
+	r.Calls = slices.Clone(r.Calls)
+	for i, c := range r.Calls {
+		if len(c.ToolCalls) == 0 {
+			continue
+		}
+		var kept []record.ToolCall
+		for _, t := range c.ToolCalls {
+			if !all && len(kept) < record.MaxToolCalls {
+				if record.CheckToolCalls([]record.ToolCall{t}, catalog) == nil {
+					kept = append(kept, t)
+					continue
+				}
+				if x := strippedToolCall(t); record.CheckToolCalls([]record.ToolCall{x}, catalog) == nil {
+					kept = append(kept, x)
+					continue
+				}
+			}
+			for k, p := range t.HitPaths {
+				var lines []int
+				if k < len(t.HitLines) {
+					lines = t.HitLines[k]
+				}
+				noteShown(shown, p, lines)
+			}
+		}
+		c.ToolCalls, c.ToolDigest, c.Turns = kept, record.ToolDigest(kept), max(c.Turns, 1)
+		r.Calls[i] = c
+	}
+	r.SearchShown = shownList(shown)
+	r.Limitations = addLim(slices.Clone(r.Limitations), record.LimExplorationReduced)
+	return r
+}
+
+// strippedToolCall is t without what a record may fail to hold of a tool
+// call's arguments: a search's query, a search's or listing's path prefix,
+// an unknown tool's path and an out-of-range argument length. What the
+// call served (its counts, hit files and lines, flags) is kept.
+func strippedToolCall(t record.ToolCall) record.ToolCall {
+	t.Query = ""
+	if t.Tool != record.ToolRead {
+		t.Path = ""
+	}
+	if t.ArgumentBytes < 0 || t.ArgumentBytes > record.MaxArgumentBytes {
+		t.ArgumentBytes = 0
+	}
+	return t
+}
+
+// noteShown adds a file a search showed, with its lines (nil: unknown).
+func noteShown(shown map[string]map[int]bool, p string, lines []int) {
+	if !record.RecordablePath(p) {
+		// A path no record may hold is not kept anywhere.
+		return
+	}
+	if shown[p] == nil {
+		shown[p] = map[int]bool{}
+	}
+	for _, l := range lines {
+		if l > 0 {
+			shown[p][l] = true
+		}
+	}
+}
+
+func shownList(shown map[string]map[int]bool) []record.ShownLines {
+	if len(shown) == 0 {
+		return nil
+	}
+	var out []record.ShownLines
+	for _, p := range sortedKeys(shown) {
+		var lines []int
+		for l := range shown[p] {
+			lines = append(lines, l)
+		}
+		slices.Sort(lines)
+		out = append(out, record.ShownLines{Path: p, Lines: lines})
+	}
+	return out
 }
 
 func digestOf(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
