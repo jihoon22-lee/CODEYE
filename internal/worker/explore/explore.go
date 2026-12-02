@@ -81,6 +81,10 @@ const (
 	MaxReadLines     = 1000
 	MaxReadBytes     = 40 << 10
 	MaxGrace         = 10
+	// MaxSearchFiles and MaxSearchBytes bound the files one search reads
+	// and their manifest sizes, as the lead follow-up's scan is bounded.
+	MaxSearchFiles = 80
+	MaxSearchBytes = 8 << 20
 	// MinReadBytes is the smallest read cap; the byte budget counts as
 	// spent once less than this is left.
 	MinReadBytes = 256
@@ -155,11 +159,14 @@ type Source interface {
 // Call is the record of one tool call.
 type Call = record.ToolCall
 
-// Served is one line range a read sent to the model.
+// Served is one line range a read sent to the model, with the lines'
+// text: the excerpt the record and the citations hold is made from it, so
+// no file a tool read is kept beyond the call.
 type Served struct {
 	Path       string
 	Start, End int
 	EvidenceID string
+	Text       string
 }
 
 // Log is what the server did during one call.

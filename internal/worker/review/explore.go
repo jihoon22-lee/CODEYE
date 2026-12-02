@@ -71,12 +71,14 @@ type exploreSource struct {
 	s       *roleStage
 	entries map[string]source.Entry
 	changed map[string]bool // nil without a pull request
-	cache   map[string][]string
+	// refused keeps the refusal of a file found only by reading it (its
+	// content withheld, a generated header); no file's text is kept.
+	refused map[string]string
 	files   []explore.File
 }
 
 func (s *roleStage) newExploreSource() *exploreSource {
-	x := &exploreSource{s: s, entries: map[string]source.Entry{}, cache: map[string][]string{}}
+	x := &exploreSource{s: s, entries: map[string]source.Entry{}, refused: map[string]string{}}
 	for _, e := range s.j.Snapshot.Manifest.Entries {
 		x.entries[e.Path] = e
 	}
@@ -123,8 +125,8 @@ func (x *exploreSource) pathRefusal(e source.Entry) string {
 func (x *exploreSource) Files() []explore.File { return x.files }
 
 func (x *exploreSource) Lines(p string) ([]string, string, error) {
-	if lines, ok := x.cache[p]; ok {
-		return lines, "", nil
+	if code := x.refused[p]; code != "" {
+		return nil, code, nil
 	}
 	e, ok := x.entries[p]
 	if !ok {
@@ -134,29 +136,32 @@ func (x *exploreSource) Lines(p string) ([]string, string, error) {
 		return nil, why, nil
 	}
 	text, reason, err := x.s.screenedSource(e)
+	code := ""
 	switch {
 	case err != nil:
 		return nil, "", err
 	case reason == record.ScopeReasonWithheld:
-		return nil, explore.RefuseWithheld, nil
+		code = explore.RefuseWithheld
 	case reason == record.ScopeReasonTooLarge:
-		return nil, explore.RefuseTooLarge, nil
+		code = explore.RefuseTooLarge
 	case reason != "":
-		return nil, explore.RefuseUnreadable, nil
+		code = explore.RefuseUnreadable
 	case record.GeneratedHeader([]byte(text)):
-		return nil, explore.RefuseGenerated, nil
+		code = explore.RefuseGenerated
 	}
-	lines := strings.Split(text, "\n")
-	x.cache[p] = lines
-	return lines, "", nil
+	if code != "" {
+		x.refused[p] = code
+		return nil, code, nil
+	}
+	return strings.Split(text, "\n"), "", nil
 }
 
 func (x *exploreSource) EvidenceID(p string, start, end int) string {
 	return record.ExcerptID(x.s.j.Snapshot.Digest, p, x.entries[p].SHA256, start, end)
 }
 
-// excerpts are the ranges a call's reads served, with their text, as the
-// record and the citations hold them.
+// excerpts are the ranges a call's reads served, with the text they sent,
+// as the record and the citations hold them.
 func (x *exploreSource) excerpts(served []explore.Served) []record.Excerpt {
 	var out []record.Excerpt
 	for _, r := range served {
@@ -165,12 +170,11 @@ func (x *exploreSource) excerpts(served []explore.Served) []record.Excerpt {
 		if kind == "" {
 			kind = "document"
 		}
-		lines := x.cache[r.Path]
-		if r.End > len(lines) || r.EvidenceID != x.EvidenceID(r.Path, r.Start, r.End) {
+		if r.Start < 1 || strings.Count(r.Text, "\n") != r.End-r.Start || r.EvidenceID != x.EvidenceID(r.Path, r.Start, r.End) {
 			continue
 		}
 		out = append(out, record.Excerpt{ID: r.EvidenceID, Path: r.Path, SHA256: e.SHA256, Start: r.Start, End: r.End, Kind: kind,
-			Origin: record.OriginExplored, Text: strings.Join(lines[r.Start-1:r.End], "\n")})
+			Origin: record.OriginExplored, Text: r.Text})
 	}
 	return out
 }

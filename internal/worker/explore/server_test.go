@@ -159,7 +159,8 @@ func TestReadSearchAndListThroughTheGates(t *testing.T) {
 		log.Calls[1].Bytes != 0 || log.Calls[7].Hits != 40 || len(log.Calls[7].HitPaths) != 2 || len(log.Calls[7].HitLines[0]) != 1 || log.Calls[7].HitLines[1][38] != 39 || log.Calls[9].Query != "" || log.Calls[11].Tool != "unknown" {
 		t.Fatalf("calls %+v", log.Calls)
 	}
-	if log.Served[0] != (Served{Path: "app/b.go", Start: 10, End: 59, EvidenceID: "ev_app_b.go_10_59"}) || len(log.Served) != 1 {
+	if got := log.Served[0]; got.Path != "app/b.go" || got.Start != 10 || got.End != 59 || got.EvidenceID != "ev_app_b.go_10_59" ||
+		!strings.HasPrefix(got.Text, "line 10 Needle\nline 11 Needle\n") || !strings.HasSuffix(got.Text, "\nline 59 Needle") || len(log.Served) != 1 {
 		t.Fatalf("served %v", log.Served[:1])
 	}
 }

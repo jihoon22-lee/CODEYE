@@ -395,6 +395,13 @@ func TestExploredIntegrityFailureFailsTheTask(t *testing.T) {
 	}
 }
 
+// A search reads no more than the lead follow-up's scan does.
+func TestSearchBoundIsTheLeadScanBound(t *testing.T) {
+	if explore.MaxSearchFiles != maxScanFiles || explore.MaxSearchBytes != maxScanBytes {
+		t.Fatalf("search %d files %d bytes, lead scan %d files %d bytes", explore.MaxSearchFiles, explore.MaxSearchBytes, maxScanFiles, maxScanBytes)
+	}
+}
+
 // storeExploreExample keeps an exploring role record as
 // examples/review/explore/<stage>.json, which scripts/validate_bundle.py
 // checks against the record schema and the tool call digest; the run and

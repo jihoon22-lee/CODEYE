@@ -34,6 +34,15 @@ type Server struct {
 	http   *http.Server
 	done   chan struct{}
 
+	// work serves one tool call at a time and is held across its reads;
+	// mu guards the log and closed and is never held across I/O, so the
+	// tool list and Close do not wait for a read. ctx ends with Close: a
+	// search stops between files.
+	work sync.Mutex
+	ctx  context.Context
+	stop context.CancelFunc
+	once sync.Once
+
 	mu       sync.Mutex
 	log      Log
 	used     int // bytes served
@@ -59,6 +68,7 @@ func Start(src Source, budget Budget, cancel func(cause error)) (*Server, error)
 		return nil, err
 	}
 	s := &Server{src: src, budget: budget.Resolved(), cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{})}
+	s.ctx, s.stop = context.WithCancel(context.Background())
 	s.http = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		defer close(s.done)
@@ -73,20 +83,28 @@ func (s *Server) Endpoint() *executor.ToolEndpoint {
 }
 
 // Close stops the endpoint (the port is closed when it returns) and
-// returns the log. A request still being handled finishes first.
+// returns the log. A request still being handled finishes first (a search
+// stops at its next file); a request after that is refused unrecorded.
+// Close may be called again and returns the same log.
 func (s *Server) Close() Log {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := s.http.Shutdown(ctx); err != nil {
-		_ = s.http.Close()
-	}
-	<-s.done
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.closed {
+	s.once.Do(func() {
+		s.mu.Lock()
 		s.closed = true
+		s.mu.Unlock()
+		s.stop()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.http.Shutdown(ctx); err != nil {
+			_ = s.http.Close()
+		}
+		<-s.done
+		// A call still reading after the shutdown's wait ends first.
+		s.work.Lock()
+		defer s.work.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.closeLog = s.log
-	}
+	})
 	return s.closeLog
 }
 
@@ -218,24 +236,35 @@ func (s *Server) endCall(cause error) {
 
 // call serves one tool call under the budget. Calls are served one at a
 // time, in arrival order, also when OpenCode sends them in parallel: the
-// whole decision and the log entry are made under one lock. The counters
-// (s.counted, s.over, s.used) are incremented by every request and never
-// derived from the log. A call is served only when it can be recorded;
-// Budget.Validate keeps the calls a budget lets through (its tool calls,
-// its grace and the call that ends it) within record.MaxToolCalls, and a
-// call past that is refused unrecorded and ends the model call.
+// whole decision is made under s.work, and the log is changed under s.mu.
+// The counters (s.counted, s.over, s.used, s.stored) are changed only here
+// and never derived from the log. A call is served only when it can be
+// recorded; Budget.Validate keeps the calls a budget lets through (its
+// tool calls, its grace and the call that ends it) within
+// record.MaxToolCalls, and a call past that is refused unrecorded and ends
+// the model call. A call that arrives once the server is closed is refused
+// unrecorded and changes nothing.
 func (s *Server) call(name string, raw json.RawMessage) toolResult {
+	s.work.Lock()
+	defer s.work.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.log.Calls) >= record.MaxToolCalls || s.closed {
+	closed := s.closed
+	if !closed && len(s.log.Calls) >= record.MaxToolCalls {
 		s.endCall(ErrBudgetExceeded)
+		s.mu.Unlock()
 		return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
+	}
+	s.mu.Unlock()
+	if closed {
+		return toolResult{Content: []textContent{{"text", "refused: the model call has ended"}}, IsError: true}
 	}
 	// refuse logs c refused with code; detail, when set, follows the code
 	// in the result (a refusal that is not the spent budget says why).
 	refuse := func(c Call, code, detail string) toolResult {
 		c.Refusal, c.Bytes, c.EvidenceID, c.Hits, c.HitPaths, c.HitLines, c.Truncated, c.ScanLimited = code, 0, "", 0, nil, nil, false, false
+		s.mu.Lock()
 		s.log.Calls = append(s.log.Calls, c)
+		s.mu.Unlock()
 		s.stored += entryBytes(c)
 		switch {
 		case detail != "":
@@ -257,11 +286,13 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	// the exploration of one call stays within
 	// record.MaxCallExplorationBytes (recordRoom).
 	if s.counted >= s.budget.ToolCalls || s.budget.Bytes-s.used < MinReadBytes || s.recordRoom() < maxEntryBytes {
-		s.log.Exhausted = true
 		s.over++
+		s.mu.Lock()
+		s.log.Exhausted = true
 		if s.over > s.budget.Grace {
 			s.endCall(ErrBudgetExceeded)
 		}
+		s.mu.Unlock()
 		c.Tool = tool
 		if c.Tool != ToolRead && c.Tool != ToolSearch && c.Tool != ToolList {
 			c.Tool = record.ToolUnknown
@@ -283,12 +314,11 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		return refuse(c, RefuseInvalid, "")
 	}
 	remain := s.budget.Bytes - s.used
-	var text string
-	var code string
+	var text, code, served string
 	var err error
 	switch tool {
 	case ToolRead:
-		text, code, err = s.read(&c, args.Path, args.Start, args.End, remain)
+		text, served, code, err = s.read(&c, args.Path, args.Start, args.End, remain)
 	case ToolSearch:
 		text, code, err = s.search(&c, args.Text, args.PathPrefix, remain, s.recordRoom())
 	case ToolList:
@@ -297,8 +327,10 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	if err != nil {
 		// The platform fails a task whose source it cannot read; so does a
 		// tool read: the model call ends and the task fails.
+		s.mu.Lock()
 		s.log.SourceFailed = true
 		s.endCall(ErrSourceFailed)
+		s.mu.Unlock()
 		code, text = RefuseUnreadable, ""
 	}
 	if code != "" {
@@ -311,12 +343,14 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		return refuse(c, RefuseBudget, "")
 	}
 	s.used += c.Bytes
-	s.log.Calls = append(s.log.Calls, c)
 	s.stored += entryBytes(c)
+	s.mu.Lock()
+	s.log.Calls = append(s.log.Calls, c)
 	if c.Tool == ToolRead {
-		s.log.Served = append(s.log.Served, Served{Path: c.Path, Start: c.StartLine, End: c.EndLine, EvidenceID: c.EvidenceID})
+		s.log.Served = append(s.log.Served, Served{Path: c.Path, Start: c.StartLine, End: c.EndLine, EvidenceID: c.EvidenceID, Text: served})
 		s.stored += excerptBytes(c.Path, c.EvidenceID, c.StartLine, c.EndLine)
 	}
+	s.mu.Unlock()
 	return toolResult{Content: []textContent{{"text", text}}}
 }
 
@@ -366,23 +400,25 @@ func argument(c *Call, p string) (string, string) {
 	}
 }
 
-func (s *Server) read(c *Call, path string, start, end, remain int) (string, string, error) {
+// read serves lines start..end of path: the tool result, the served
+// lines' text, or a refusal code with its detail as the result.
+func (s *Server) read(c *Call, path string, start, end, remain int) (string, string, string, error) {
 	path, code := argument(c, path)
 	if code != "" {
-		return "", code, nil
+		return "", "", code, nil
 	}
 	c.Path = path
 	if start < 1 || end < start {
-		return "", RefuseInvalid, nil
+		return "", "", RefuseInvalid, nil
 	}
 	c.StartLine, c.EndLine = start, end
 	asked := end
 	lines, code, err := s.src.Lines(path)
 	if err != nil || code != "" {
-		return "", code, err
+		return "", "", code, err
 	}
 	if start > len(lines) {
-		return "", RefuseInvalid, nil
+		return "", "", RefuseInvalid, nil
 	}
 	end = min(end, len(lines), start+s.budget.ReadLines-1)
 	// A first line that no read can serve, or that is longer than what is
@@ -390,9 +426,9 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 	// spent, and a read of shorter lines is still served.
 	switch first := len(lines[start-1]); {
 	case first+1 > s.budget.ReadBytes:
-		return fmt.Sprintf("line %d is %d bytes; one read serves at most %d bytes", start, first, s.budget.ReadBytes), RefuseLineTooLong, nil
+		return fmt.Sprintf("line %d is %d bytes; one read serves at most %d bytes", start, first, s.budget.ReadBytes), "", RefuseLineTooLong, nil
 	case first+1 > remain:
-		return fmt.Sprintf("line %d is %d bytes; %d bytes of this request's budget are left", start, first, remain), RefuseBudget, nil
+		return fmt.Sprintf("line %d is %d bytes; %d bytes of this request's budget are left", start, first, remain), "", RefuseBudget, nil
 	}
 	limit := min(s.budget.ReadBytes, remain)
 	var body strings.Builder
@@ -411,7 +447,8 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 	// A read cut by the read cap, the remaining budget or the file's end
 	// serves its first lines; the record says it was cut.
 	c.Truncated = last < asked
-	return fmt.Sprintf("path: %s\nevidence_id: %s\nlines: %d-%d of %d\n%s", path, id, start, last, len(lines), body.String()), "", nil
+	return fmt.Sprintf("path: %s\nevidence_id: %s\nlines: %d-%d of %d\n%s", path, id, start, last, len(lines), body.String()),
+		strings.Join(lines[start-1:last], "\n"), "", nil
 }
 
 func (s *Server) search(c *Call, query, prefix string, remain, room int) (string, string, error) {
@@ -430,13 +467,26 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 	// file's path and line numbers as the hits are added.
 	room -= entryBytes(*c) + 64
 	var out strings.Builder
-	used := 0
+	used, scanned := 0, 0
+	var scannedBytes int64
 	for _, f := range s.files0() {
 		if !under(f.Path, c.Path) {
 			continue
 		}
+		if s.ctx.Err() != nil {
+			// The call has ended: what was found is not shown anyway.
+			c.Truncated = true
+			break
+		}
+		if scanned >= MaxSearchFiles || scannedBytes+f.Size > MaxSearchBytes {
+			c.ScanLimited = true
+			break
+		}
+		scanned++
+		scannedBytes += f.Size
 		// Every gate runs before a file is matched: a withheld or refused
-		// file shows no line and no sign of a match.
+		// file shows no line and no sign of a match. The lines are not kept
+		// past this file.
 		lines, code, err := s.src.Lines(f.Path)
 		if err != nil {
 			return "", "", err
@@ -481,10 +531,15 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 	switch {
 	case c.Hits == 0 && c.Truncated:
 		text = "matching lines exist, but none is shown\n"
+	case c.Hits == 0 && c.ScanLimited:
+		text = "no match in the files searched\n"
 	case c.Hits == 0:
 		text = "no matching lines\n"
 	}
 	switch {
+	case c.ScanLimited:
+		text += fmt.Sprintf("(search cut: searched the first %d files; one search reads at most %d files or %d MiB; narrow it with path_prefix)\n",
+			scanned, MaxSearchFiles, MaxSearchBytes>>20)
 	case c.Truncated && c.Hits == maxSearchHits:
 		text += fmt.Sprintf("(search cut at %d matching lines: narrow it with path_prefix or a longer text)\n", maxSearchHits)
 	case c.Truncated:
