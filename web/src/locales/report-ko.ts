@@ -93,7 +93,7 @@ export const reportKo = {
   codeReading: {
     results: '코드 검토 결과',
     resultList: '결과 목록', pickResult: '항목을 선택하면 근거를 읽을 수 있습니다.',
-    requestCounts: (investigation: number, verification: number) => `모델 조사 요청 ${investigation}회 · 후보 검증 요청 ${verification}회`,
+    requestCounts: (investigation: number, verification: number) => `조사 요청 ${investigation}회 · 후보 검증 요청 ${verification}회`,
     actions: '근거를 확인한 문제와 개선 기회',
     limited: (count: number) => `추가 확인이 필요한 후보(${count}건)`,
     refuted: (count: number) => `기각된 후보(${count}건)`,
@@ -720,7 +720,7 @@ export const reportKo = {
       staticSuppressed: (n: number) => `그중 ${n}건은 소스의 억제 표시가 숨긴 진단입니다.`,
       staticSecondary: (n: number) => `억제되지 않은 진단 중 ${n}건은 부차 경로에 있습니다.`,
       requiredNotSucceeded: (n: number) => `필수 분석 작업 ${n}개가 성공하지 않아 그 범위는 분석되지 않았습니다.`,
-      metrics: (n: number, kinds: number) => `구조·중복 지표 임계 초과 ${n}건(지표 ${kinds}종, 결함이 아닙니다).`,
+      metrics: (n: number, kinds: number) => `구조·중복 임계 초과 ${n}건(지표 ${kinds}종, 결함이 아닙니다).`,
       secrets: (n: number, files: number) => `비밀정보 탐지 ${n}건(파일 ${files}개).`,
       gaps: (n: number, kinds: number) => `분석 공백 ${n}건(종류 ${kinds}가지).`,
       tools: '분석기별 결과',

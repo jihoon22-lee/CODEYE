@@ -425,7 +425,7 @@ func TestProjectOpeningLeadsWithProductEvidenceWhenComparisonsAreUnknown(t *test
 				!strings.Contains(html, `href="#document-comparison-1"`) ||
 				!strings.Contains(html, `id="document-comparison-1"`) ||
 				!strings.Contains(md, "**문서 동작 대조 3개** · 구현 대조 미확인 3개") ||
-				!strings.Contains(md, "[문서 분석에서 보기](#document-comparison-1)") ||
+				!strings.Contains(md, "[문서 절에서 보기](#document-comparison-1)") ||
 				!strings.Contains(md, `<a id="document-comparison-1"></a>`) {
 				t.Fatalf("%s export lost status counts or the detail destination", detail)
 			}
@@ -526,7 +526,7 @@ func TestUnknownComparisonRowsEscapeTextAndKeepInlineCode(t *testing.T) {
 		}
 		output := string(RenderMarkdownAt(r, "0", Korean, detail))
 		for _, expected := range []string{"**설명서** 설명서는 `Read(path)`", "**코드** 코드에서 `<script>probe()</script>`",
-			"&lt;img src", "짝 없는 \\`", "[문서 분석에서 보기](#document-comparison-1)", `<a id="document-comparison-1"></a>`} {
+			"&lt;img src", "짝 없는 \\`", "[문서 절에서 보기](#document-comparison-1)", `<a id="document-comparison-1"></a>`} {
 			if !strings.Contains(output, expected) {
 				t.Errorf("Markdown %s missing %q", detail, expected)
 			}

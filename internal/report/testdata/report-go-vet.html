@@ -23,7 +23,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <tr><th scope="row">진행 상태</th><td>부분 결과</td></tr><tr><th scope="row">검토 결과</th><td>추가 확인이 필요합니다.</td></tr><tr><th scope="row">보고서 작성 시각</th><td>2026-11-17T23:50:09.29466596Z</td></tr>
 </table>
 <p class="banner" role="status">일부 검사를 마치지 못했습니다. 분석 범위에서 해당 항목을 확인할 수 있습니다.</p>
-<details><summary>읽는 법</summary><ul><li>도구 진단은 분석 규칙에 걸린 위치다. 실제 문제가 있는지는 코드를 확인해야 한다.</li><li>모델 후보는 AI가 코드나 문서를 읽고 제기한 의심이다.</li><li>‘근거 있음’은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻이다.</li><li>‘실행으로 재현’은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻이다.</li><li>‘미검증’은 아직 검토하지 않은 후보이고, ‘판단 보류’는 검토했지만 결론을 내릴 근거가 부족한 후보다.</li><li>‘반증됨’은 해당 조건에서 후보의 설명이 성립하지 않는다는 반대 근거를 찾았다는 뜻이다.</li><li>주요 경로는 제품 코드를 중심으로 본 범위다. 시험·예제 같은 부차 경로의 결과는 따로 모았다.</li></ul></details>
+<details><summary>읽는 법</summary><ul><li>도구 진단은 분석 규칙에 걸린 위치입니다. 실제 문제가 있는지는 코드를 확인해야 합니다.</li><li>모델 후보는 AI가 코드나 문서를 읽고 제기한 의심입니다.</li><li>AI 코드 검토는 AI가 코드를 읽고 찾은 후보를 근거로 검증한 결과입니다. 그 안에서도 도구 진단, 모델 후보, 근거가 확인된 항목을 따로 표시합니다.</li><li>‘근거 있음’은 코드에서 발생 조건과 영향을 뒷받침하는 근거를 찾았다는 뜻입니다.</li><li>‘실행으로 재현’은 해당 조건에서 문제가 실제로 발생하는 것을 확인했다는 뜻입니다.</li><li>‘미검증’은 아직 검토하지 않은 후보이고, ‘판단 보류’는 검토했지만 결론을 내릴 근거가 부족한 후보입니다.</li><li>‘반증됨’은 해당 조건에서 후보의 설명이 성립하지 않는다는 반대 근거를 찾았다는 뜻입니다.</li><li>주요 경로는 제품 코드를 중심으로 본 범위입니다. 시험·예제 같은 부차 경로의 결과는 따로 모았습니다.</li></ul></details>
 <h2 id="summary">요약</h2>
 <table><tr><th>원시 진단 수와 항목 수</th><th>수</th></tr>
 <tr><td>도구가 보고한 항목</td><td data-count="raw_observations">1</td></tr>
@@ -35,7 +35,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 </table>
 <p>추가 확인 기록</p><ul><li><a href="#fnd_8dc98efebf4ba6bda61d">go.vet printf 진단 (example.go:5)</a></li></ul>
 <h2 id="ai-review">AI 검토</h2>
-<p>상태: <code data-field="ai_review">not_performed</code> <span title="review_tasks_not_planned">이 실행에는 모델 검토 작업이 계획되지 않음 (미실행)</span></p>
+<p>상태: <code data-field="ai_review">not_performed</code> <span title="review_tasks_not_planned">이 실행에는 AI 검토 작업이 계획되지 않음 (미실행)</span></p>
 <table><tr><th>task</th><th>상태</th><th>결과</th></tr>
 <tr><td><code>review.context</code></td><td><code>없음</code></td><td><code>not_planned</code></td></tr>
 <tr><td><code>review.investigate</code></td><td><code>없음</code></td><td><code>not_planned</code></td></tr>
@@ -50,7 +50,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <li>tool_processed_files: <span data-count="tool_processed_files">1</span></li>
 <li>llm_exposed_files: 0</li>
 <li>test_status: <code>not_run</code></li>
-<li>inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수다(언어 무관).</li><li>테스트 실행 작업이 계획되지 않음 (미실행)</li>
+<li>inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수임 (언어 무관)</li><li>테스트 실행 작업이 계획되지 않음 (미실행)</li>
 </ul>
 <div class="scroll"><table><tr><th>task</th><th>도구</th><th>버전</th><th>exit class</th><th>범위 파일</th><th>처리 파일</th><th>제외</th><th>미목록</th><th>단위 상태</th><th>한계</th></tr>
 <tr><td><code>go-vet</code></td><td><code>go.vet</code></td><td><code>go1.27.4</code></td><td><code>success_with_findings</code></td><td>1</td><td>1</td><td>0</td><td>0</td><td><span title="analyzed_with_findings">분석 완료, 진단 있음: 1</span></td><td><span title="cgo_disabled">Go: cgo 파일은 분석하지 않음 (범위 공백, 결함 아님)</span><br><span title="default_build_context_only">Go: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 (범위 공백, 결함 아님)</span><br><span title="no_offline_module_cache">Go: 오프라인 모듈 캐시가 없음 (범위 공백)</span></td></tr>
@@ -119,7 +119,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 
 <tr><th>profile</th><td><code>deep-review</code></td></tr>
 <tr><th>created_at</th><td><code>2026-11-17T23:50:09.29466596Z</code></td></tr>
-<tr><th>export</th><td>코드 미포함 내보내기: 도구 원문 메시지와 서술 원문을 생략했다</td></tr>
+<tr><th>export</th><td>코드 미포함 내보내기: 도구 원문 메시지와 서술 원문을 생략함</td></tr>
 </table>
 <p>digest sha256: <code>90b935ba6a3ca1e6eef5e59c4350a66649e6fbcf092ee383a8d2e0816488cfb7</code></p>
 </details>

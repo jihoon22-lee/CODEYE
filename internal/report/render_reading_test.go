@@ -56,7 +56,7 @@ func TestDocumentReadingUsesOneStoredWindowAndKeepsExactRoutes(t *testing.T) {
 			_, html, _ := strings.Cut(string(page), `data-section="documents"`)
 			html, _, _ = strings.Cut(html, `data-section="static_analysis"`)
 			md := string(RenderMarkdownAt(report, "test", Korean, level))
-			_, md, _ = strings.Cut(md, "\n## 문서 분석\n")
+			_, md, _ = strings.Cut(md, "\n## 문서\n")
 			md, _, _ = strings.Cut(md, "\n## 정적 분석\n")
 			for _, body := range []string{html, md} {
 				for _, want := range []string{"GUIDE.md:1-3", "GUIDE.md:2-2", "docs/config.md:4-4", "문서 품질",
@@ -110,7 +110,7 @@ func TestCodeReadingKeepsSupportedActionsBeforeFoldedObservations(t *testing.T) 
 		}
 		_, codeHTML, _ := strings.Cut(string(html), `data-section="code_review"`)
 		codeHTML, _, _ = strings.Cut(codeHTML, `data-section="gaps"`)
-		_, codeMD, _ := strings.Cut(string(RenderMarkdownAt(r, "test", Korean, level)), "\n## 코드 분석")
+		_, codeMD, _ := strings.Cut(string(RenderMarkdownAt(r, "test", Korean, level)), "\n## AI 코드 검토")
 		codeMD, _, _ = strings.Cut(codeMD, "\n## 분석 공백")
 		for _, content := range []string{codeHTML, codeMD} {
 			previous := -1
