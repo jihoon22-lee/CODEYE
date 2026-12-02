@@ -195,6 +195,27 @@ def comparison_history(session, project_id, first_run, first_report, go_source, 
     assert c["baseline"]["selection"] == "explicit" and c["counts"]["resolved_observed"] == 1 and c["counts"]["new"] == 1, c["counts"]
     (go_source / "example.go").write_text(original)
     print("PASS: 실제 go vet 세 run 비교(줄 이동 persisting·새 진단 new·수정 resolved_observed)·게시 시점 판정·코드 제외 식별 없음")
+    return third
+
+
+def finding_card_actions(session, cli, user, directory, root, env, origin, project_id, run_id):
+    """TC-436 in a real browser: a finding of the last go vet report opens from its link, is
+    judged a false positive from its card with no reason written and reopened with one. The
+    reviews are the API's, recorded after the comparison history so its first review stays version 1."""
+    import browser_smoke
+    report = session.request("GET", f"runs/{run_id}/report?include_code=true")
+    finding = next(f for f in report["findings"] if f["disposition"] == "open" and f.get("fingerprint"))
+    link = directory / "finding-login"
+    cli("login-link", "--user", user, "--output", link, "--origin", origin)
+    browser_smoke.finding_actions(root, env, origin, link, project_id, run_id, finding["id"], report["revision"])
+    reviews = session.request("GET", f"projects/{project_id}/finding-reviews?fingerprint={finding['fingerprint']}")["items"]
+    assert [r["disposition"] for r in reviews] == ["open", "false_positive"], reviews
+    assert reviews[1]["reason"] == "발견 카드에서 '오탐' 판정을 기록함(사유 입력 없음)" and reviews[0]["reason"] == "브라우저 시험 재확인", reviews
+    assert all(r["run_id"] == run_id and r["finding_id"] == finding["id"] for r in reviews), reviews
+    # The published revision is not rewritten by judgements made after it.
+    after = session.request("GET", f"runs/{run_id}/report?include_code=true")
+    assert after["summary"] == report["summary"] and after["revision"] == report["revision"], (after["summary"], report["summary"])
+    print("PASS: 발견 링크로 연 카드에서 오탐 판정과 다시 열기, 게시된 보고서 집계 유지")
 
 
 def secrets_pack(session, cli, services, children, directory, binary, origin, user, node_env, sql_env, scalar):
@@ -612,8 +633,10 @@ def run(base, root, env, *, browser=False):
             cli("login-link", "--user", user, "--output", browser_link, "--origin", origin)
             browser_smoke.published_report(root, env, origin, browser_link, "published-go-report", actual)
         print("PASS: 실제 워커→검증된 보고서 revision, 미실행 AI 검토, 코드 제외·포함과 3개 형식")
-        comparison_history(session, go_project["id"], actual, full, go_source, original, lambda run: wait_for(
+        third = comparison_history(session, go_project["id"], actual, full, go_source, original, lambda run: wait_for(
             "Go vet 보고서 게시", lambda: published_report(session, run), children, timeout=140))
+        if browser:
+            finding_card_actions(session, cli, user, directory, root, env, origin, go_project["id"], third)
         print("PASS: 자동 증감 제품 워커·실제 Go vet·printf 관찰·산출물 무결성·원본 보존")
         secrets_pack(session, cli, services, children, directory, binary, origin, user, node_env, sql_env, scalar)
     print("PASS: 두 에이전트 등록·단일 attempt·취소 및 정리·후속 run 결과 접수 (시험용 handler)")
