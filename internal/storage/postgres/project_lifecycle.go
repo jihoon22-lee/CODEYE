@@ -209,6 +209,7 @@ func (s *Store) DeleteProject(ctx context.Context, actor, id string) (ProjectDel
 		type step struct{ table, where string }
 		for _, st := range []step{
 			{"finding_reviews", "project_id=$1"},
+			{"finding_issues", "project_id=$1"},
 			{"pull_request_comments", "project_id=$1"},
 			{"github_webhook_deliveries", "project_id=$1"},
 			{"evidence", "project_id=$1"},

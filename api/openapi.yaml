@@ -2334,6 +2334,7 @@ components:
         - run.recovery_confirmed
         - report.exported
         - finding_review.recorded
+        - finding_issue.created
         - schedule.created
         - schedule.updated
         - schedule.deleted

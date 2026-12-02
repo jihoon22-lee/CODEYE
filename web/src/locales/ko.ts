@@ -1112,6 +1112,7 @@ export const ko = {
         'run.cancel_requested': '취소 요청',
         'report.exported': '보고서 조회·내보내기',
         'finding_review.recorded': '사람 판정 기록',
+        'finding_issue.created': 'GitHub 이슈 만들기',
         'schedule.created': '예약 등록',
         'schedule.updated': '예약 변경',
         'schedule.deleted': '예약 삭제',
