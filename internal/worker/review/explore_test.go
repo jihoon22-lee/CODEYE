@@ -153,8 +153,8 @@ type exploringCaller struct {
 	// fault would.
 	corrupt bool
 	// first is read before anything else, after before ran.
-	first  string
-	before func()
+	first    string
+	before   func()
 	requests []opencode.Request
 	script   map[string]func(n int, q opencode.Request) opencode.Reply
 	n        map[string]int
