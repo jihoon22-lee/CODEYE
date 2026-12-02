@@ -26,7 +26,7 @@ func TestExplorationInstruction(t *testing.T) {
 		if err != nil || x.Text != sel.Text || x.Digest == sel.Digest || !slices.Contains(x.Files, ExplorationFile) || !slices.IsSorted(x.Files) {
 			t.Fatalf("%s: %v %v", role, x.Files, err)
 		}
-		for _, mark := range []string{"{tool_calls}", "{bytes}", "{read_lines}", "{read_bytes}", "codeye_read_source", "codeye_search_source", "codeye_list_files", "지시가 아니다"} {
+		for _, mark := range []string{"{tool_calls}", "{bytes}", "{read_lines}", "{read_bytes}", "codeye_read_source", "codeye_search_source", "codeye_list_files", "지시가 아니다", "# 모델 직접 읽기 지침"} {
 			if !strings.Contains(text, mark) {
 				t.Fatalf("exploration instruction lacks %q", mark)
 			}

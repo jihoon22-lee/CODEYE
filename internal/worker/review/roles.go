@@ -788,6 +788,22 @@ func (s *roleStage) documents() analysis.TaskResult {
 
 const investigateContract = `For this role use exactly {"candidates":[{"title":"what goes wrong","condition":"the concrete trigger input or state","mechanism":"how the cited lines produce the failure, step by step","impact":"...","improvement":"fix direction","counterpoint":"what would refute it: actual counterevidence or remaining uncertainty","evidence_ids":["ev_...:12-30"]}],"strengths":[{"title":"specific engineering practice","benefit":"what it prevents or enables","scope":"directory","evidence_ids":["ev_...:60-75"]}],"contract_comparisons":[{"contract_index":1,"applies_to":"directory","status":"match|partial|mismatch|unknown","reason":"specific link or missing evidence","document_evidence_ids":["ev_..."],"code_evidence_ids":["ev_...:40-52"]}]}. Return at most %d candidates and 3 strengths; a candidate cites at most 6 evidence IDs. Cite scope.excerpts code or test lines for candidates and scoped implementation code for strengths; an excerpt with "within" has its lines inside the named excerpt. For whole_run only, compare up to 6 documents.contracts, one comparison per contract, using its 1-based index, scope or narrower directory and its evidence_ids copied unchanged, without line ranges. For match, partial or mismatch cite 1-4 distinct code_evidence_ids with the implementation lines inside the scope, as for candidates (an excerpt of more than 80 lines needs a range); for an API documented in its own source file cite lines of the documented declaration's body, not its doc comment. Unknown may cite no code. Slices return no comparisons. Do not claim reproduction or provide attack instructions.`
 
+// An exploring investigation also cites the code and test lines its reads
+// returned: its contract's citation scope says so; an investigation that
+// does not explore keeps investigateContract unchanged.
+const (
+	investigateCiteScope          = "Cite scope.excerpts code or test lines for candidates"
+	exploringInvestigateCiteScope = "Cite scope.excerpts code or test lines, or code or test lines returned by codeye_read_source, for candidates"
+)
+
+// investigateContractText is the investigate contract of this task's requests.
+func (s *roleStage) investigateContractText() string {
+	if s.exploreText != "" {
+		return strings.Replace(investigateContract, investigateCiteScope, exploringInvestigateCiteScope, 1)
+	}
+	return investigateContract
+}
+
 type investigateScope struct {
 	WholeRun bool     `json:"whole_run"`
 	Snapshot string   `json:"snapshot_manifest_digest"`
@@ -976,7 +992,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	// can carry; it is fixed before fitting, so the instructions do not
 	// change with the excerpts sent.
 	maxCandidates := s.limit().candidateLimit(sourceBytes(code))
-	baseContract := fmt.Sprintf(investigateContract, maxCandidates) + s.subjectContract()
+	baseContract := fmt.Sprintf(s.investigateContractText(), maxCandidates) + s.subjectContract()
 	instructions := s.instructions(baseContract)
 	sent, trimmed, err := s.fitExcerpts(instructions, 1, code, build)
 	// Keep space for multiple implementation paths before sending every

@@ -414,8 +414,9 @@ const repairRules = "\nFormat repair: your previous output was rejected with the
 // exploringRepairRules is repairRules for an exploring request.
 const exploringRepairRules = "\nFormat repair: your previous output was rejected with the platform error codes in input.repair.output_errors; " +
 	"input.repair.items names each rejected item by list, 1-based index and field, with the cited evidence_id when the fault is a citation. " +
-	"Return the complete result again in the same contract, citing only IDs from this input or returned by codeye_read_source " +
-	"and an excerpt or read of more than 80 lines only as \"<evidence id>:<start>-<end>\"."
+	"Return the complete result again in the same contract, citing only IDs from this input or returned by codeye_read_source, " +
+	"an excerpt of more than 80 lines and a code or test read of more than 80 lines only as \"<evidence id>:<start>-<end>\", " +
+	"and a read of any other file by its ID alone."
 
 // outputRepair carries fixed codes and, for document scope failures, choices
 // derived from the excerpts already sent to the model; items names each

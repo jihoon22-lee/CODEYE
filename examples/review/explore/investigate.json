@@ -132,7 +132,7 @@
       "opencode_version": "1.19.5",
       "pack_id": "review",
       "pack_version": "2.12.0",
-      "pack_sha256": "a859f3cdf3a21fac67969a1bdb611cf699a76b61b0e07c2451f89c304cf4ee53",
+      "pack_sha256": "0c0d00dac7e97f43abf65d020bc2c0221d30eb455223320b8a5a447c24d7dfe7",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -142,8 +142,8 @@
         "languages/javascript.md",
         "pack.yaml"
       ],
-      "request_sha256": "ef887519f8cb844ba9c09a1bb30e957ce971ae0099f27e26252535a554c3cdb3",
-      "request_bytes": 26579,
+      "request_sha256": "311017cba606cffb2969632ac6eab8d453e44e4fe735bdc50adf464a653f8617",
+      "request_bytes": 26553,
       "usage": {
         "input": 10,
         "output": 10

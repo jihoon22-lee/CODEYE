@@ -8,7 +8,8 @@ import (
 
 // The standing rules of a request: a task that does not explore keeps the
 // wording it had before exploration, byte for byte; an exploring task's
-// requests admit what its reads returned. Both variants are pinned in full.
+// requests admit what its reads returned. Both variants of the rules are
+// pinned in full.
 func TestStandingRulesOfExploringRequests(t *testing.T) {
 	plain, exploring := &roleStage{}, &roleStage{exploreText: "x"}
 	chars := plain.limit().chars
@@ -34,23 +35,34 @@ func TestStandingRulesOfExploringRequests(t *testing.T) {
 			"Return the complete result again in the same contract, citing only IDs from this input and an excerpt of more than 80 lines only as \"<evidence id>:<start>-<end>\"."},
 		{"exploring repair", exploring.repairRules(), "\nFormat repair: your previous output was rejected with the platform error codes in input.repair.output_errors; " +
 			"input.repair.items names each rejected item by list, 1-based index and field, with the cited evidence_id when the fault is a citation. " +
-			"Return the complete result again in the same contract, citing only IDs from this input or returned by codeye_read_source " +
-			"and an excerpt or read of more than 80 lines only as \"<evidence id>:<start>-<end>\"."},
+			"Return the complete result again in the same contract, citing only IDs from this input or returned by codeye_read_source, " +
+			"an excerpt of more than 80 lines and a code or test read of more than 80 lines only as \"<evidence id>:<start>-<end>\", " +
+			"and a read of any other file by its ID alone."},
 		{"verify repair", plain.verifyRepairText(), "\nFormat repair: your previous output for the candidates in input.repair.candidates was rejected with the listed platform error codes; " +
 			"issues names each fault by field and, for a citation, the excerpt it cited. Return a verifications entry only for those candidates. " +
 			"Cite an ID of input.repair.accepted_evidence_ids alone or with a range; cite an excerpt of input.repair.range_required_evidence only as " +
 			"\"<evidence id>:<start>-<end>\" inside its start_line..end_line and at most 80 lines, for example the candidate's own cited range."},
 		{"exploring verify repair", exploring.verifyRepairText(), "\nFormat repair: your previous output for the candidates in input.repair.candidates was rejected with the listed platform error codes; " +
 			"issues names each fault by field and, for a citation, the excerpt it cited. Return a verifications entry only for those candidates. " +
-			"Cite an ID of input.repair.accepted_evidence_ids or an evidence ID returned by codeye_read_source alone or with a range; " +
-			"cite an excerpt of input.repair.range_required_evidence, and a read of more than 80 lines, only as " +
-			"\"<evidence id>:<start>-<end>\" inside its lines and at most 80 lines, for example the candidate's own cited range."},
+			"Cite an ID of input.repair.accepted_evidence_ids alone or with a range; cite an excerpt of input.repair.range_required_evidence, " +
+			"and a code or test read of more than 80 lines, only as \"<evidence id>:<start>-<end>\" inside its lines and at most 80 lines, " +
+			"for example the candidate's own cited range. Cite another evidence ID returned by codeye_read_source inside its lines: " +
+			"a code or test read alone or with a range, a read of any other file by its ID alone."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s rules\n got %q\nwant %q", c.name, c.got, c.want)
 		}
 	}
-	// The verify contract differs only in its citation scope.
+	// The investigate and verify contracts differ only in their citation
+	// scope.
+	if plain.investigateContractText() != investigateContract || !strings.Contains(investigateContract, " Cite scope.excerpts code or test lines for candidates and ") {
+		t.Error("investigate contract changed for a task that does not explore")
+	}
+	inv := strings.Replace(investigateContract, " Cite scope.excerpts code or test lines for candidates and ",
+		" Cite scope.excerpts code or test lines, or code or test lines returned by codeye_read_source, for candidates and ", 1)
+	if got := exploring.investigateContractText(); got != inv || got == investigateContract {
+		t.Errorf("exploring investigate contract %q", got)
+	}
 	if plain.verifyContractText() != verifyContract || !strings.Contains(verifyContract, " Cite only scope.excerpts IDs; for a long excerpt") {
 		t.Error("verify contract changed for a task that does not explore")
 	}

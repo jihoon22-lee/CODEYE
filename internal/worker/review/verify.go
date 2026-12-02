@@ -43,9 +43,10 @@ const (
 
 const exploringVerifyRepairRules = "\nFormat repair: your previous output for the candidates in input.repair.candidates was rejected with the listed platform error codes; " +
 	"issues names each fault by field and, for a citation, the excerpt it cited. Return a verifications entry only for those candidates. " +
-	"Cite an ID of input.repair.accepted_evidence_ids or an evidence ID returned by codeye_read_source alone or with a range; " +
-	"cite an excerpt of input.repair.range_required_evidence, and a read of more than 80 lines, only as " +
-	"\"<evidence id>:<start>-<end>\" inside its lines and at most 80 lines, for example the candidate's own cited range."
+	"Cite an ID of input.repair.accepted_evidence_ids alone or with a range; cite an excerpt of input.repair.range_required_evidence, " +
+	"and a code or test read of more than 80 lines, only as \"<evidence id>:<start>-<end>\" inside its lines and at most 80 lines, " +
+	"for example the candidate's own cited range. Cite another evidence ID returned by codeye_read_source inside its lines: " +
+	"a code or test read alone or with a range, a read of any other file by its ID alone."
 
 // verifyContractText is the verify contract of this task's requests.
 func (s *roleStage) verifyContractText() string {
