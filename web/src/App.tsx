@@ -3,6 +3,7 @@ import { AdminView } from './AdminView';
 import { personName } from './accounts';
 import type { Api } from './api';
 import { DoctorView } from './DoctorView';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { Idempotency } from './idempotency';
 import { CopyText } from './CopyText';
 import { ko as t } from './locales/ko';
@@ -115,7 +116,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
       </header>
       {signedIn?.logoutFailed && <p role="alert" className="error">{t.session.logoutFailed}</p>}
       {passwordSet && !forced && shown === 'projects' && <p role="status">{t.accounts.password.done}</p>}
-      <div id="main" tabIndex={-1}>
+      <div id="main" tabIndex={-1}><ErrorBoundary resetKey={`${shown}:${screen}`}>
         {shown === 'doctor' ? <DoctorView />
           : shown === 'tools' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'runtimes' }) : undefined} onOpenCode={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'opencode' }) : undefined} /> : <DoctorView />)
           : !signedIn ? <ConnectionPanel session={session} controller={controller} />
@@ -125,7 +126,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
           </>
           : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
           : <ProjectsView api={api} userId={signedIn.userId} isAdmin={signedIn.isAdmin} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
-      </div>
+      </ErrorBoundary></div>
     </main>
   </>;
 }
