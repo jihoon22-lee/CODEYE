@@ -1,6 +1,9 @@
 import { act, render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from './App';
+// The app loads the report screen on demand (RunPanel.tsx). Loading it here first lets that
+// import settle within the fake-timer flushes the tests use.
+import './ReportPanel';
 import { createApi, type EventSourceFactory } from './api';
 import { createIdempotency } from './idempotency';
 import { createRouter } from './router';
