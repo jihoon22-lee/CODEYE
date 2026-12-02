@@ -606,7 +606,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-426 | runner의 직접 읽는 호출(`ExplorationRunnerTests`): 예산·역할 스위치 검증과 에이전트 인자(값 없는 `--model-explore`), 제품 상수와의 일치, 앞단 없는 relay·gpt-* relay·작은 `--max-input-bytes`·다른 relay 스크립트·단가 digest 없음의 거절, 대화 전체의 상한·기대값 공식과 끈 실행의 같은 추정, 회차를 요청으로 세는 사전 거절(통과·금액 부족·요청 수 부족과 필요한 `--max-requests`), 가장 큰 앞단 예약(앞 회차 출력 포함), 도구를 선언한 대화 하나를 호출 하나로 세는 이력과 앞단 거절 행, 실행 묶음의 지출(호출·요청·회차·도구 호출·종류별 토큰·effort별 요청과 `absent`·경로별 요청), 등록된 스위치 밖에서 다른 실행 묶음 | 직접 읽지 않는 실행의 에이전트 인자·추정·`agent_budget`은 이전과 같다(review manifest에는 모든 실행 묶음에 `arm`·`spend`가 더해진다). 직접 읽는 호출의 상한은 캐시 적중 없이 회차 상한 전체로 잡고 기대값은 추정으로 표시된다. 직접 읽는 실행은 기대값 × 3과 가장 큰 한 회차가 남은 금액에 들 때, 계획 호출 × 기대 회차가 남은 요청 수에 들 때 시작한다(직접 읽지 않는 실행은 상한). 모델·지침 팩·호출 상한·요청 예산·출력 상한이 다른 실행 묶음은 첫 유료 호출 전에 거절된다 | REQ-027; NFR-010 |
 | TC-427 | 앞단의 엄격한 본문과 effort 없는 요청(`StrictBodyTests`, `EffortTests`): 최상위·중첩 중복 키, NaN, Infinity, 짝 없는 surrogate, BOM 있는·없는 UTF-16, UTF-8 BOM, 잘못된 UTF-8, 끝 줄바꿈이 붙은 세션 id, `output_config` 없는 요청과 `xhigh` 요청 | 모호한 본문은 예약·전달 없이 `invalid_json`으로 거절되고 장부 `rejected`에 남는다. 두 escape로 된 한 문자는 받는다. effort 없는 요청은 받은 그대로 상위에 가고 `effort: null`, `effort_source: absent`, `--report`의 `absent`로 남는다. 이름 댄 effort는 그대로 남는다 | REQ-027; NFR-007,010 |
 | TC-428 | runner의 앞단 실행(`FrontRunTests`): 앞단 호출의 단가·공급자 기본 effort와 앞단 아닌 장부의 거절, 실제 이력의 대화당 차감을 쓰는 기대값과 입장 기준, 계산한 예(`test_the_worked_example_of_one_exploring_call`), `plan`의 "예상(추정)"·"최악 가정(보증 아님)"·hard cap 문구와 앞단에서 `--effort` 거절 | 앞단 호출은 입력을 5분 캐시 쓰기 단가로, effort 없는 호출을 공급자 기본(Sonnet 5.5 `high`)으로 센다. 예: 직접 읽는 조사 호출 하나는 effort 없음에서 예상 749,436, 최악 가정 11,800,080 microUSD, `xhigh`에서 1,415,836과 19,150,080 microUSD다 | REQ-027; NFR-010 |
-| TC-429 | 선언한 비교와 제외 사유(`FrontRunTests`): `--comparison` 이름 검사·등록·뒤 묶음 대조, relay 앞단·스크립트·단가·upstream 종류가 다른 묶음, `score`의 비교 밖·다른 비교·두 경로가 섞인 묶음, 모델 거부와 상한에 잘린 변형의 지출 | 같은 비교의 검사한 묶음만 함께 채점된다. 고정 설정이 다른 묶음은 시작 전에 거절된다. 거부한 변형은 `model_refusal`로 빠지고 `spend.model_refusals`가, 잘린 변형의 지출은 `spend.wasted_microusd`가 센다 | REQ-027; NFR-010 |
+| TC-429 | 선언한 비교와 제외 사유(`FrontRunTests`): `--comparison` 이름 검사·등록·뒤 묶음 대조, relay 앞단·스크립트·단가·upstream 종류가 다른 묶음, `score`의 비교 밖·다른 비교·두 경로가 섞인 묶음과 비교 이름 없는 묶음(`--arms`일 때만 검사), 모델 거부와 상한에 잘린 변형의 지출 | 같은 비교의 검사한 묶음만 함께 채점된다. 고정 설정이 다른 묶음은 시작 전에 거절된다. 거부한 변형은 `model_refusal`로 빠지고 `spend.model_refusals`가, 잘린 변형의 지출은 `spend.wasted_microusd`가 센다 | REQ-027; NFR-010 |
 
 평가 방법과 보류 데이터 규칙은 [평가](EVALUATION.md)에 있다.
 
@@ -804,7 +804,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 python3 fixtures/regression/corpus.py --check                       # 회귀 집합의 결함 전후 계약 시험(모델 없음)
 python3 -m unittest discover -s fixtures/cleanup -p 'test_*.py' -v  # 합성 결함 전후
 python3 -m unittest discover -s scripts -p test_model_budget_relay.py -v
-python3 -m unittest discover -s scripts -p test_relay_messages_front.py -v  # relay의 Messages 앞단(TC-420·421)
+python3 -m unittest discover -s scripts -p test_relay_messages_front.py -v  # relay의 Messages 앞단(TC-420·421·427)
 python3 -m unittest discover -s scripts -p test_quality_eval.py -v
 python3 -m unittest discover -s scripts -p test_offline_pack.py -v  # 배포팩 재현·검증·웹 외부 주소(TC-240·241)
 python3 -m unittest discover -s scripts -p test_stage_labels.py -v  # 내용·경로의 단계·팩 세대 표시 검사와 허용 목록

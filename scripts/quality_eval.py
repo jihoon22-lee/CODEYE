@@ -2040,8 +2040,8 @@ def main(argv=None):
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
     p.add_argument("--model-effort", help="reasoning effort of every review call (codeye agent --model-effort: "
-                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the relay applies its own "
-                   "default. Recorded in agent_budget; the estimate prices each role at its effort")
+                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the model runs at the provider's "
+                   "default (on the relay front the estimate prices it so: Sonnet 5.5 high, Opus 5.5 medium). Recorded in agent_budget; the estimate prices each role at its effort")
     p.add_argument("--model-roles", metavar="JSON", help="per-role settings (codeye agent --model-roles), a "
                    "JSON object of review roles to {effort, output_tokens, timeout_seconds, explore}; recorded in "
                    "agent_budget")
@@ -2093,8 +2093,8 @@ def main(argv=None):
                      "(codeye agent --review-output-tokens); omitted: product default, nothing passed. The estimate "
                      "only lowers its assumed output tokens to it")
     r.add_argument("--model-effort", help="reasoning effort of every review call (codeye agent --model-effort: "
-                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the relay applies its own "
-                   "default. Recorded in agent_budget; the estimate prices each role at its effort")
+                   + ", ".join(EFFORT_OUTPUT_TOKENS) + "); omitted: none is sent and the model runs at the provider's "
+                   "default (on the relay front the estimate prices it so: Sonnet 5.5 high, Opus 5.5 medium). Recorded in agent_budget; the estimate prices each role at its effort")
     r.add_argument("--model-roles", metavar="JSON", help="per-role settings (codeye agent --model-roles), a "
                    "JSON object of review roles to {effort, output_tokens, timeout_seconds, explore}; recorded in "
                    "agent_budget")
