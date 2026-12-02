@@ -1,5 +1,6 @@
 import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
 import { improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
@@ -35,9 +36,11 @@ type Props = {
   // onBaseline: the run's address may name a comparison base (a run route); offered once the run
   // has finished with a report.
   onBaseline?: (baseline: string | null) => void;
+  // actionsTarget: the project header's action area; the start buttons go there when it is given.
+  actionsTarget?: HTMLElement | null;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget = null }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -87,17 +90,19 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
     }
   }
 
-  return <section className="panel run-panel" aria-labelledby="run-title">
-    <div className="run-head">
-      <h2 id="run-title">{t.runs.title}</h2>
-      <div className="actions">
-        <button type="button" className={activeId ? undefined : 'primary'} onClick={() => start(RUN_BODY.profile)} disabled={pending || !canRun || !scope} aria-busy={pending && lastBody.profile === RUN_BODY.profile} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
+  const startButtons = <div className="actions">
+    <button type="button" className={activeId ? undefined : 'primary'} onClick={() => start(RUN_BODY.profile)} disabled={pending || !canRun || !scope} aria-busy={pending && lastBody.profile === RUN_BODY.profile} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
           {pending && lastBody.profile === RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.start(scoped) : t.runs.start}
         </button>
         {canRun && canTest && <button type="button" onClick={() => start(TEST_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={pending && lastBody.profile === TEST_RUN_BODY.profile}>
           {pending && lastBody.profile === TEST_RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.startTests(scoped) : t.runs.startWithTests}
         </button>}
-      </div>
+      </div>;
+  return <section className="section run-panel" aria-labelledby="run-title">
+    {actionsTarget && createPortal(startButtons, actionsTarget)}
+    <div className="run-head">
+      <h2 id="run-title">{t.runs.title}</h2>
+      {actionsTarget ? null : startButtons}
     </div>
     {!canRun && <p id="run-not-allowed" className="small">{archived
       ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`

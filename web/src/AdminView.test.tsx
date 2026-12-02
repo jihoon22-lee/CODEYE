@@ -55,6 +55,9 @@ describe('admin navigation', () => {
     await openAdmin();
     expect(screen.getByRole('heading', { name: a.title, level: 1 })).toBeTruthy();
     expect(screen.getByText(a.noProjectAccess)).toBeTruthy();
+    // The tabs come right after the title and its one-line notice.
+    const nav = screen.getByRole('navigation', { name: a.tabs.label });
+    expect(nav.previousElementSibling?.querySelector('h1')).toBeTruthy();
   });
 
   it('drops the admin area when the server says the role is gone', async () => {
@@ -143,10 +146,12 @@ describe('admin users', () => {
 describe('shared service', () => {
   it('shows the address to share and changes the two switches', async () => {
     const { calls } = await openAdmin({ 'PUT /api/v1/admin/settings': c => json(200, { ...SETTINGS, ...(c.body as object) }) });
-    expect(document.getElementById('service-address')!.textContent).toContain(a.serviceAddress);
-    expect(document.getElementById('service-address-value')!.textContent).toBe('http://codeye.lan:7331');
+    // The addresses belong to the service tab; the users tab opens first and does not show them.
+    expect(document.getElementById('service-address')).toBeNull();
     adminTab(a.tabs.service);
     await flush();
+    expect(document.getElementById('service-address')!.textContent).toContain(a.serviceAddress);
+    expect(document.getElementById('service-address-value')!.textContent).toBe('http://codeye.lan:7331');
     const review = document.getElementById('switch-others-model-review') as HTMLInputElement;
     const scripts = document.getElementById('switch-others-build-scripts') as HTMLInputElement;
     expect(screen.getByLabelText(a.othersModelReview)).toBe(review);
@@ -162,6 +167,8 @@ describe('shared service', () => {
 
   it('lists every address the service answers on, grouped by network', async () => {
     await openAdmin({});
+    adminTab(a.tabs.service);
+    await flush();
     const box = document.getElementById('service-addresses')!;
     expect(box.textContent).toContain(a.serviceAddresses);
     const groups = [...box.querySelectorAll('dt')].map(x => x.textContent);
@@ -172,6 +179,8 @@ describe('shared service', () => {
 
   it('says a loopback-only service has no address to share', async () => {
     await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, service_origin: null }) });
+    adminTab(a.tabs.service);
+    await flush();
     expect(document.getElementById('service-address')!.textContent).toContain(a.serviceAddressLocal);
     expect(document.getElementById('service-addresses')).toBeNull();
   });

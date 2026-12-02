@@ -97,7 +97,7 @@ describe('the start screen', () => {
     const created = app.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(created.body).toEqual({ local_path: '/home/me/app', analysis: { ...ANALYSIS_ON, fetch_dependencies: true }, open_existing: true });
     expect(app.calls.some(c => c.method === 'POST' && c.url === '/api/v1/projects/p-folder/runs')).toBe(true);
-    expect(screen.getByRole('heading', { level: 2, name: 'app' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'app' })).toBeTruthy();
     expect(screen.getByText(t.runs.statusLabels.running!)).toBeTruthy();
   });
 

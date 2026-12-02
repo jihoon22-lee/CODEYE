@@ -16,7 +16,7 @@ export const ko = {
     body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
     reload: '페이지 다시 불러오기',
   },
-  nav: { label: '주 메뉴', projects: '프로젝트·분석', doctor: '도구' },
+  nav: { label: '주 메뉴', projects: '프로젝트·분석', doctor: '도구', breadcrumb: '현재 위치' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---
   runtimePaths: {
@@ -219,7 +219,7 @@ export const ko = {
     title: '프로젝트',
     intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 코드 검토 결과를 보고서로 보여 줍니다.',
     listTitle: '프로젝트 목록',
-    openList: '목록 열기', closeList: '목록 접기',
+    runCrumb: (id: string) => `실행 ${id}`,
     listEmpty: '아직 분석한 프로젝트가 없습니다. 위에 폴더 경로나 Git 주소를 붙여넣어 시작하세요.',
     loading: '불러오는 중…',
     loadMore: '더 보기',
@@ -860,8 +860,7 @@ export const ko = {
     },
     admin: {
       title: '관리',
-      intro: '사용자, 서버 폴더와 Git 호스트, 다른 사용자가 쓸 수 있는 기능을 관리합니다.',
-      noProjectAccess: 'ⓘ 관리자 권한은 프로젝트를 열거나 볼 권한을 주지 않습니다. 프로젝트에 접근하려면 그 프로젝트의 소유자나 관리 담당이 구성원으로 추가해야 합니다.',
+      noProjectAccess: 'ⓘ 관리자 권한으로는 프로젝트를 볼 수 없습니다. 프로젝트를 보려면 그 프로젝트의 구성원으로 추가되어야 합니다.',
       tabs: { label: '관리 화면', runtimes: '언어 도구 경로', service: '서비스', opencode: 'OpenCode 연결', users: '사용자', roots: '폴더', providers: 'Git 공급자', audit: '감사 기록' },
       opencode: {
         intro: '모델 검토에 사용할 OpenCode를 연결합니다.',

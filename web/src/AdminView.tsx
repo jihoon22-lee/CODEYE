@@ -11,8 +11,8 @@ import { OpenCodeSettings } from './OpenCodeSettings';
 import { ErrorNote } from './RunPanel';
 import type { SessionController } from './session';
 
-// The administrator area: the address to share, accounts, the service switches, the approved Git hosts and the server-wide audit log. Being
-// an administrator opens no project; the screen says so.
+// The administrator area: accounts, the service (the address to share and its switches), the approved Git hosts and the server-wide
+// audit log. Being an administrator opens no project; one line under the title says so.
 
 export type AdminTab = 'users' | 'service' | 'runtimes' | 'opencode' | 'providers' | 'audit';
 const TABS: AdminTab[] = ['users', 'service', 'runtimes', 'opencode', 'providers', 'audit'];
@@ -57,29 +57,26 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
 
   const actors: ActorOption[] = users.items.map(u => ({ id: u.id, label: userLabel(u) }));
   const loadAudit = useCallback((filter: Parameters<Api['listAudit']>[0], cursor: string | null, signal?: AbortSignal) => api.listAudit(filter, cursor, signal), [api]);
-  // The settings carry the service address shown above the tabs and the switches of the service tab.
+  // The settings carry the service addresses and the switches of the service tab.
   const settings = useAdminList<ServiceSettings>(useCallback(signal => api.getSettings(signal).then(x => [x]), [api]), forbidden);
   const current = settings.items?.[0] ?? null;
 
   return <>
-    <section aria-labelledby="admin-title">
+    <section className="page-head" aria-labelledby="admin-title">
       <h1 id="admin-title">{s.title}</h1>
-      {tab !== 'opencode' && tab !== 'runtimes' && <>
-        <p>{s.intro}</p>
-        <p className="notice">{s.noProjectAccess}</p>
-        {current && <div id="service-address" className="field">
-          <span>{s.serviceAddress}: </span>
-          {current.service_origin ? <><CopyText text={current.service_origin} id="service-address-value" /><small className="small">{s.serviceAddressHelp}</small></>
-            : <small className="small">{s.serviceAddressLocal}</small>}
-        </div>}
-        {current?.service_origin && current.service_addresses.length > 1 && <ServiceAddresses addresses={current.service_addresses} />}
-      </>}
+      <p className="notice-line">{s.noProjectAccess}</p>
     </section>
     <nav aria-label={s.tabs.label} className="tabs">
       {TABS.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => { setTab(x); onTab?.(x); }}>{s.tabs[x]}</button>)}
     </nav>
-    <section className="panel" aria-labelledby="admin-tab-title">
+    <section className="section" aria-labelledby="admin-tab-title">
       <h2 id="admin-tab-title">{s.tabs[tab]}</h2>
+      {tab === 'service' && current && <div id="service-address" className="field">
+        <span>{s.serviceAddress}: </span>
+        {current.service_origin ? <><CopyText text={current.service_origin} id="service-address-value" /><small className="small">{s.serviceAddressHelp}</small></>
+          : <small className="small">{s.serviceAddressLocal}</small>}
+      </div>}
+      {tab === 'service' && current?.service_origin && current.service_addresses.length > 1 && <ServiceAddresses addresses={current.service_addresses} />}
       {tab === 'users' && <AdminUsers api={api} me={me} users={users} onChanged={reloadUsers} onForbidden={forbidden} />}
       {tab === 'service' && <ServiceSwitches api={api} settings={current} error={settings.error} reload={settings.reload} onSaved={settings.set} onForbidden={forbidden} />}
       {tab === 'runtimes' && <RuntimePathForm api={api} onForbidden={forbidden} />}

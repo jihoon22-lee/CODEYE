@@ -22,7 +22,7 @@ async function analyze(target: string) {
   await page.getByLabel('폴더 경로 또는 Git 주소', { exact: true }).fill(target);
   await page.getByRole('button', { name: '분석', exact: true }).click();
   const name = target.replace(/\/+$/, '').split('/').pop()!;
-  await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '현재 실행', exact: true })).toBeVisible();
 }
 

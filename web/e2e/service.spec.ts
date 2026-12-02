@@ -46,6 +46,7 @@ test('two people on one codeye up service', async ({ browser }) => {
 
   // The address to share is the public origin.
   await admin.getByRole('button', { name: '관리', exact: true }).click();
+  await admin.getByRole('navigation', { name: '관리 화면' }).getByRole('button', { name: '서비스', exact: true }).click();
   await expect(admin.locator('#service-address-value')).toContainText(env.CODEYE_TEST_BASE_URL!);
 
   const { context: bobContext, page: bob } = await register(browser);

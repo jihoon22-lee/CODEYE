@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act } from 'react';
 import sectioned from '../../examples/report.json';
 import { PROVIDERS, advance, backend, flush, renderApp, runCalls } from './harness';
 import { ko as t } from './locales/ko';
@@ -17,6 +18,12 @@ afterEach(() => {
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+// What the browser does on Back or Forward or a followed link: the address changes, then popstate.
+const goTo = async (hash: string) => {
+  window.history.replaceState(null, '', '/' + hash);
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  await flush();
+};
 
 async function openProject() {
   const app = renderApp();
@@ -124,9 +131,9 @@ describe('shared run links', () => {
     expect(reportHeading().tabIndex).toBe(-1);
     expect(reportScrolls()).toHaveLength(1);
     expect(replaceState).not.toHaveBeenCalled();
-    click(t.accounts.tabs.members);
-    click(t.accounts.tabs.run);
-    await flush();
+    // The run screen has no tabs: leave for the project's members tab, then open its analysis tab.
+    await goTo(`#/projects/${projectId}/members`);
+    await goTo(`#/projects/${projectId}`);
     expect(reportHeading()).toBeTruthy();
     expect(reportScrolls()).toHaveLength(1);
   });
@@ -151,7 +158,7 @@ describe('shared run links', () => {
     let calls = 0;
     open(() => calls++ === 0 ? new Promise(resolve => { reply = resolve; }) : report());
     await flush();
-    click(t.accounts.tabs.members);
+    await goTo(`#/projects/${projectId}/members`);
     reply(report());
     await flush();
     expect(screen.getByRole('button', { name: t.accounts.tabs.members }).getAttribute('aria-current')).toBe('page');
@@ -165,7 +172,8 @@ describe('shared run links', () => {
     let reply!: (response: Response) => void;
     open(() => new Promise(resolve => { reply = resolve; }));
     await flush();
-    const field = screen.getByRole('textbox', { name: t.quick.field });
+    // The run screen has no form of its own above the report; the breadcrumb link stands in.
+    const field = screen.getByRole('link', { name: 'sample' });
     field.focus();
     reply(report());
     await flush();
@@ -228,8 +236,8 @@ describe('project registration', () => {
     await flush();
     const post = calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(post.body).toEqual({ local_path: '/srv/team/service' });
-    expect(screen.getByText(t.projects.created)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /team\/service|팀 저장소 루트/ })).toBeTruthy(); // new project is selected
+    // The new project's screen opens in place of the form.
+    expect(screen.getByRole('heading', { level: 1, name: /team\/service|팀 저장소 루트/ })).toBeTruthy();
   });
 
   it('posts a git source with the chosen provider and a name', async () => {
