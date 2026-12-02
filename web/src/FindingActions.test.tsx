@@ -49,7 +49,7 @@ const card = (i: number) => {
   if (!el.open) fireEvent.click(el.querySelector('summary')!);
   return el;
 };
-const actions = (el: HTMLElement) => within(el).getByRole('region', { name: /^발견 처리:/ });
+const actions = (el: HTMLElement) => within(el).getByRole('group', { name: /^발견 처리:/ });
 
 let writes: string[];
 beforeEach(() => {
@@ -160,8 +160,10 @@ describe('the link and the fix request of a finding card', () => {
     expect(writes[1]).toContain(`# 수정 요청: ${title(i)}`);
     expect(writes[1]).toContain('- bad/bad.go:14');
     expect(writes[1]).toContain(`- 링크: ${href(open.finding_id)}`);
-    // The preview shows the same text.
-    expect(within(el).getByLabelText('수정 요청문 미리 보기').textContent).toBe(writes[1]);
+    // The preview, once opened, shows the same text.
+    expect(within(el).queryByLabelText('수정 요청문 미리 보기')).toBeNull();
+    fireEvent.click(within(el).getByText('수정 요청문 미리 보기'));
+    expect((await within(el).findByLabelText('수정 요청문 미리 보기')).textContent).toBe(writes[1]);
   });
 
   it('opens the preview to select the text when nothing can be copied', async () => {

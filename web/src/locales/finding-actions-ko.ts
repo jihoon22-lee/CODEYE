@@ -22,7 +22,8 @@ export const findingActionsKo = {
   saving: '기록하는 중…',
   cancel: '취소',
   saved: (choice: string) => `'${choice}' 판정을 기록했습니다. 목록 위치가 바뀌면 이 발견으로 다시 이동합니다.`,
-  // link
+  // link and fix request
+  share: '링크와 수정 요청문',
   linked: '링크한 발견',
   copyLink: '발견 링크 복사',
   copyLinkLabel: (title: string) => `발견 링크 복사: ${title}`,

@@ -25,7 +25,7 @@ test('a finding opens from its link, copies its fix request and is judged from i
   await expect(card.locator(`details[data-finding-id="${id}"]`)).toHaveAttribute('open', '');
   await expect(card.getByText('링크한 발견', { exact: true })).toBeVisible();
   await expect(card).toBeInViewport();
-  const actions = card.getByRole('region', { name: /^발견 처리:/ });
+  const actions = card.getByRole('group', { name: /^발견 처리:/ });
   const value = (scope: Locator, name: string) => scope.locator('dt', { hasText: name }).locator('xpath=following-sibling::dd[1]');
   const atPublication = `이 보고서(리비전 ${revision}) 게시 시점`;
   await expect(value(actions, atPublication)).toHaveText('열림');

@@ -72,7 +72,8 @@ export function FindingActions({ f }: { f: Finding }) {
   const status = comparison?.findings.find(s => s.findingID === f.id);
   const title = f.displayTitle ?? f.title;
   const link = href?.(f.id);
-  const request = fixRequestText({ report, finding: f, link, current: status?.current ?? null });
+  // Built when asked for (copied or previewed), not for every card of a long report.
+  const request = () => fixRequestText({ report, finding: f, link, current: status?.current ?? null });
 
   // Without a clipboard the text stays on screen to select: the opened preview, or the link itself.
   async function copy(what: 'link' | 'request', text: string) {
@@ -85,7 +86,7 @@ export function FindingActions({ f }: { f: Finding }) {
   }
 
   return (
-    <section className="finding-actions" aria-label={t.group(title)}>
+    <div className="finding-actions" role="group" aria-label={t.group(title)}>
       <dl className="finding-judgement">
         <div>
           <dt>{t.atPublication(report.revision)}</dt>
@@ -103,9 +104,9 @@ export function FindingActions({ f }: { f: Finding }) {
       </dl>
       {status && status.current !== f.disposition && <p className="small" role="note">{t.differs}</p>}
       {comparison && status && history && <QuickJudgement f={f} title={title} comparison={comparison} status={status} history={history} onJudged={context.onJudged} />}
-      <div className="finding-action-buttons" role="group" aria-label={t.copyRequest}>
+      <div className="finding-action-buttons" role="group" aria-label={t.share}>
         {link && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyLinkLabel(title)} onClick={() => void copy('link', link)}>{t.copyLink}</button>}
-        <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} onClick={() => void copy('request', request)}>{t.copyRequest}</button>
+        <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} onClick={() => void copy('request', request())}>{t.copyRequest}</button>
       </div>
       <p role="status" className={copied?.ok === false ? 'error' : 'small'}>
         {copied === null ? '' : copied.ok ? (copied.what === 'link' ? t.linkCopied : t.requestCopied)
@@ -113,9 +114,9 @@ export function FindingActions({ f }: { f: Finding }) {
       </p>
       <details className="finding-request-preview" open={previewOpen} onToggle={e => setPreviewOpen(e.currentTarget.open)}>
         <summary>{t.requestPreview}</summary>
-        <pre ref={preview} tabIndex={0} aria-label={t.requestPreview}>{request}</pre>
+        {previewOpen && <pre ref={preview} tabIndex={0} aria-label={t.requestPreview}>{request()}</pre>}
       </details>
-    </section>
+    </div>
   );
 }
 
