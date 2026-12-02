@@ -518,7 +518,7 @@ func (v secView) findingCard(f Finding) secCard {
 			if e.Location == nil || !slices.Contains(refs, e.ID) {
 				continue
 			}
-			x := v.citeEvidence(e.Kind, e.Location.Path, e.Location.StartLine, e.Location.EndLine, e.Excerpt)
+			x := v.citeFindingEvidence(e)
 			if !seen[x.Location] {
 				if c.Preview != nil && x.Text != "" && x.ExcerptLocation == previewSource.ExcerptLocation && x.Text == previewSource.Text {
 					x.CoveredByPreview = true

@@ -10,6 +10,10 @@ export type Evidence = {
   lines?: { start: number; end: number };
   artifact?: string;
   excerpt?: Excerpt | null;
+  // Why a located code or document citation of a report with code shows no
+  // text (excerpt_omitted; a revision before builder 28 stated none, so its
+  // missing text reads as not stored).
+  omitted?: string;
 };
 export type Finding = {
   id: string;
@@ -205,19 +209,23 @@ export function sourceEvidenceURL(base: string | undefined, path: string, start:
     return;
   }
 }
-function evidence(v: unknown, expandedDocuments: boolean): Evidence {
+function evidence(v: unknown, expandedDocuments: boolean, includesCode: boolean): Evidence {
   const e = object(v);
   const loc = e.location == null ? null : object(e.location);
   const kind = str(e.kind);
   const lines = loc ? { start: count(loc.start_line), end: count(loc.end_line) } : undefined;
+  const excerpt = parseExcerpt(e.excerpt, expandedDocuments && kind === 'document' ? lines : undefined);
+  const omitted = includesCode && loc && !excerpt && (kind === 'code' || kind === 'document')
+    ? (typeof e.excerpt_omitted === 'string' && e.excerpt_omitted ? e.excerpt_omitted : 'excerpt_not_stored') : undefined;
   return {
     id: str(e.id),
     kind,
     description: str(e.description),
     path: loc ? str(loc.path) : undefined,
     lines,
-    excerpt: parseExcerpt(e.excerpt, expandedDocuments && kind === 'document' ? lines : undefined),
+    excerpt,
     artifact: nullable(e.artifact_id) ?? undefined,
+    ...(omitted ? { omitted } : {}),
   };
 }
 // LATER_MARKERS are the limitation codes the report builder gave a meaning at
@@ -234,7 +242,7 @@ export function withoutLaterMarkers(limitations: string[], builder: unknown): st
   return limitations.filter(note => !(note in LATER_MARKERS) || (canonical && Number(builder) >= LATER_MARKERS[note]));
 }
 
-function finding(v: unknown, expandedDocuments: boolean, builder: unknown): Finding {
+function finding(v: unknown, expandedDocuments: boolean, builder: unknown, includesCode = false): Finding {
   const f = object(v);
   return {
     id: str(f.id),
@@ -261,7 +269,7 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown): Find
     recommendation: str(object(f.recommendation).summary),
     verification: array(f.verification, str),
     limitations: withoutLaterMarkers(array(f.limitations, str), builder),
-    evidence: array(f.evidence, v => evidence(v, expandedDocuments)),
+    evidence: array(f.evidence, v => evidence(v, expandedDocuments, includesCode)),
     counter: array(f.counterevidence_ids, str),
     locations: array(f.locations ?? [], (l) => str(object(l).path)),
     // Only for links and the fix request: a location without a valid line range is left out here
@@ -320,7 +328,7 @@ export function parseAnalysisReport(
   const pathClasses = typeof builderVersion === 'string' && /^(?:2[3-9]|[3-9][0-9]|[1-9][0-9]{2,})$/.test(builderVersion);
   const includesCode = r.export != null && object(r.export).include_code === true;
   const expandedDocuments = builder18 && includesCode;
-  const findings = array(r.findings, v => finding(v, expandedDocuments, builderVersion));
+  const findings = array(r.findings, v => finding(v, expandedDocuments, builderVersion, includesCode));
   let unresolved = 0;
   const observations = array(r.observations, (v) => {
     const o = object(v),

@@ -365,6 +365,11 @@ func TestEarlierRevisionTreatsLaterMarkersAsModelText(t *testing.T) {
 			}
 			old.Findings = slices.Clone(old.Findings)
 			for i, f := range old.Findings {
+				// Nor excerpt_omitted.
+				old.Findings[i].Evidence = slices.Clone(f.Evidence)
+				for j := range old.Findings[i].Evidence {
+					old.Findings[i].Evidence[j].ExcerptOmitted = ""
+				}
 				if f.ID == c.run.finding.ID {
 					old.Findings[i].Limitations = append(slices.Clone(f.Limitations), c.marker)
 				}

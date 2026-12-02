@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "27"
+	BuilderVersion             = "28"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -41,6 +41,23 @@ const (
 	// its priorities and the pull request comment's list, and counts it
 	// (code_review.hypotheses_not_shipped).
 	HypothesisNotShippedSince = 25
+	// ExcerptOmittedSince is the first builder that states, for every code
+	// or document evidence of a finding without a stored excerpt, why the
+	// text is absent (excerpt_omitted), and that writes the platform IDs a
+	// model put in a finding's prose as what they refer to.
+	ExcerptOmittedSince = 28
+)
+
+// Why a located code or document evidence of a finding has no excerpt
+// (Evidence.ExcerptOmitted, builder ExcerptOmittedSince).
+const (
+	// ReasonExcerptNotStored: the attempt's excerpt bundle holds no window
+	// for the cited lines (the worker could not read or keep them).
+	ReasonExcerptNotStored = "excerpt_not_stored"
+	// ReasonExcerptSecretWithheld: a secret detection names the file.
+	ReasonExcerptSecretWithheld = "excerpt_secret_withheld"
+	// ReasonExcerptReportBudget: the report's excerpt text cap was spent.
+	ReasonExcerptReportBudget = "excerpt_report_budget"
 )
 
 // Report statuses (schemas/report.schema.json).
@@ -481,6 +498,9 @@ type Evidence struct {
 	TaskExecutionID string                 `json:"task_execution_id,omitempty"`
 	ExitStatus      string                 `json:"exit_status,omitempty"`
 	JSONPointer     *string                `json:"json_pointer,omitempty"`
+	// ExcerptOmitted is the reason a located code or document evidence has
+	// no excerpt in a report with code (a ReasonExcerpt code).
+	ExcerptOmitted string `json:"excerpt_omitted,omitempty"`
 }
 
 type Recommendation struct {

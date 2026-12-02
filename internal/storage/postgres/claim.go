@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
 // Default per-attempt reservation (fixed demand; derived from the
@@ -498,7 +500,8 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		Lease: nodeproto.Lease{RunID: r.ID, AttemptID: a.ID, WorkerID: worker, LeaseEpoch: a.Epoch, ExpiresAt: a.ExpiresAt.UTC(),
 			ProjectRevision: r.ProjectRevision, SnapshotID: r.SnapshotID, RunVersion: r.Version},
 		Job: nodeproto.Job{Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
-			Resources: nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes}},
+			Resources:             nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes},
+			SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions)},
 	}
 	// The service’s analysis offer follows the requesting web account.
 	offer, err := analysisOffer(ctx, tx, r.ActorID)

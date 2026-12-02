@@ -1410,6 +1410,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{else if .URL}}<a href="{{.URL}}" class="btn btn-sm btn-ghost-primary report-source-action export-evidence-control" target="_blank" rel="noopener noreferrer" aria-label="{{.ActionLabel}} · {{.Location}}">{{template "citation_action" .}}{{reportIcon "external-link"}}</a>
 {{else}}{{template "citation_file" .}}{{end}}
 {{if .Coverage}}<small class="report-source-coverage">{{.Coverage}}</small>{{end}}
+{{if .Omitted}}<small class="report-source-omitted">{{.Omitted}}</small>{{end}}
 </div>{{end}}
 {{define "source_preview"}}{{with .}}<div class="report-selected-source">
 <p class="report-excerpt-label"><code class="report-path-text">{{range $i, $segment := pathSegments .File}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}</code></p>

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,7 +25,12 @@ const (
 	DocumentVersion = "0.3"
 	DocumentKind    = "document"
 	LegacyVersion   = "0.1"
-	MaxItems        = 128
+	// WideVersion is DocumentVersion with room for more than NarrowMaxItems
+	// windows under the same byte cap. A worker writes it only when a bundle
+	// needs that room, so smaller bundles keep the earlier editions.
+	WideVersion     = "0.4"
+	NarrowMaxItems  = 128
+	MaxItems        = 512
 	MaxBytes        = 384 << 10
 	maxFile         = 512 << 10
 	maxText         = 1800 // JSON-encoded bytes per item
@@ -144,13 +150,52 @@ func SafePath(p string) bool {
 		ext != ".pem" && ext != ".key" && ext != ".p12" && ext != ".pfx"
 }
 
+// ItemCap is the number of windows an edition may hold.
+func ItemCap(version string) int {
+	if version == WideVersion {
+		return MaxItems
+	}
+	return NarrowMaxItems
+}
+
+// ReadableEditions are the editions this build's report builder reads. The
+// controller announces them to workers (nodeproto.Job).
+var ReadableEditions = []string{LegacyVersion, Version, DocumentVersion, WideVersion}
+
+// Why a bundle was refused (Check). A refused bundle gives the report no
+// excerpt at all, so the reason is a report limitation of its own.
+const (
+	RefusedOversize = "oversize"
+	RefusedSyntax   = "syntax"
+	// RefusedEdition: an edition this build does not read (a newer worker).
+	RefusedEdition = "edition_unknown"
+	// RefusedBinding: another run, attempt or snapshot.
+	RefusedBinding = "binding_mismatch"
+	// RefusedItemCount: no window, or more than the edition holds.
+	RefusedItemCount = "item_count"
+	// RefusedItem: a window that does not match the snapshot or its rules.
+	RefusedItem = "invalid_item"
+)
+
 func Decode(body []byte, run, attempt, snapshot string, lookup func(string) (string, bool)) (Document, bool) {
+	doc, reason := Check(body, run, attempt, snapshot, lookup)
+	return doc, reason == ""
+}
+
+// Check is Decode with the reason of a refusal ("" when accepted).
+func Check(body []byte, run, attempt, snapshot string, lookup func(string) (string, bool)) (Document, string) {
 	var doc Document
-	if len(body) > MaxBytes || domain.DecodeStrict(body, &doc) != nil ||
-		(doc.SchemaVersion != Version && doc.SchemaVersion != LegacyVersion && doc.SchemaVersion != DocumentVersion) ||
-		doc.RunID != run || doc.AttemptID != attempt || doc.Snapshot != snapshot ||
-		len(doc.Items) == 0 || len(doc.Items) > MaxItems {
-		return Document{}, false
+	switch {
+	case len(body) > MaxBytes:
+		return Document{}, RefusedOversize
+	case domain.DecodeStrict(body, &doc) != nil:
+		return Document{}, RefusedSyntax
+	case !slices.Contains(ReadableEditions, doc.SchemaVersion):
+		return Document{}, RefusedEdition
+	case doc.RunID != run || doc.AttemptID != attempt || doc.Snapshot != snapshot:
+		return Document{}, RefusedBinding
+	case len(doc.Items) == 0 || len(doc.Items) > ItemCap(doc.SchemaVersion):
+		return Document{}, RefusedItemCount
 	}
 	legacy := doc.SchemaVersion == LegacyVersion
 	seen := map[WindowKey]bool{}
@@ -165,14 +210,14 @@ func Decode(body []byte, run, attempt, snapshot string, lookup func(string) (str
 		case "":
 			valid = i.ValidDiagnostic(i.Anchor) || !legacy && i.validModel(i.Anchor, i.EndLine)
 		case DocumentKind:
-			valid = doc.SchemaVersion == DocumentVersion && i.ValidDocumentCitation(i.Anchor, i.EndLine)
+			valid = (doc.SchemaVersion == DocumentVersion || doc.SchemaVersion == WideVersion) && i.ValidDocumentCitation(i.Anchor, i.EndLine)
 		}
 		if !ok || sha != i.SHA256 || !SafePath(i.Path) || !valid || seen[key] {
-			return Document{}, false
+			return Document{}, RefusedItem
 		}
 		seen[key] = true
 	}
-	return doc, true
+	return doc, ""
 }
 
 // Read binds every line to bytes from the fixed snapshot, withholds a whole

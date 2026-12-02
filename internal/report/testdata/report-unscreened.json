@@ -506,9 +506,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "ad3730d174d9809b3dff975765ddc978cf9231b44366639857adad4f9d267f1a",
+    "input_digest": "f406a7ebca6eb4a9fbd84799c8e671e484628a5acb43f1471fd2def5e60045da",
     "result_manifest_artifact_id": null,
-    "version": "27"
+    "version": "28"
   },
   "code_review": {
     "accepted_calls": 22,
@@ -4130,6 +4130,7 @@
         {
           "blob_sha256": "7d44ca6fd3f465e7652f0e8bc5e27a737cfc86becf15714907baa7df8c6fcdc2",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_e909e06423121c89211aa189",
           "kind": "code",
           "location": {
@@ -4220,6 +4221,7 @@
         {
           "blob_sha256": "f379ae2250a7e03a822b9a31c8295450a503447ff3d9bc9b7def5e08789ffa6d",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_3448ec67b6cd95a0380b987f",
           "kind": "code",
           "location": {
@@ -4310,6 +4312,7 @@
         {
           "blob_sha256": "d45a70570fb87e528f95cf91dadead3d81d43212e049f989a1c9e25834c7d8b1",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_417ffa77e9faa4aece720832",
           "kind": "code",
           "location": {
@@ -4400,6 +4403,7 @@
         {
           "blob_sha256": "93f73314c5264c8dadf0f380e68a37ee6af6c6707019a72f9427661d1906b3d5",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_2869a1711ebab54a8cdb5f82",
           "kind": "code",
           "location": {
@@ -4490,6 +4494,7 @@
         {
           "blob_sha256": "77252f002872da47ace9a0d0439b028bb7c2405761ba9d6f43a262ea311e5dee",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_dff01031983cb5ed4eeb01d8",
           "kind": "code",
           "location": {
@@ -4580,6 +4585,7 @@
         {
           "blob_sha256": "74911882fadb23b36c435f9428e10653d7cef92effbf352b050141d24c9600b6",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_e191b070b647fb1e2b9a8ef0",
           "kind": "code",
           "location": {
@@ -4670,6 +4676,7 @@
         {
           "blob_sha256": "084d12650e95e9abe8b92f24376ae4d586fbc0c82518e2219e226bfc8f73a714",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_128c8cdad1bc92d9fa1f6d03",
           "kind": "code",
           "location": {
@@ -4760,6 +4767,7 @@
         {
           "blob_sha256": "d1359622403f56b8a6346fe74a2949c22f0c9c2212019a486ad609c665323430",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_d9f5d587d38183799db331bd",
           "kind": "code",
           "location": {
@@ -4850,6 +4858,7 @@
         {
           "blob_sha256": "5fdd39435bb0af44c3e37a506ac0fd9b6900a7c095e48d91063d9c37301e4e15",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_971cc54b80197c7dd76a7390",
           "kind": "code",
           "location": {
@@ -4940,6 +4949,7 @@
         {
           "blob_sha256": "02e5e0f4687b420d163306e28ee3ef6925d70bce57bab3b2443244c162a50515",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_e4d5dccd154a8ed22611de64",
           "kind": "code",
           "location": {
@@ -5065,6 +5075,7 @@
     "model_input_not_secret_screened",
     "no_callers_found",
     "no_symbol_for_expansion",
+    "review_evidence_excerpt_missing",
     "static_analysis_gap:javascript",
     "static_analysis_gap:python",
     "upstream_interpret_skipped"

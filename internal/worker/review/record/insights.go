@@ -227,6 +227,30 @@ func (c ContractComparison) MatchesContract(contracts []Contract) bool {
 	return ScopeUnder(c.AppliesTo, contract.AppliesTo) && slices.Equal(c.DocumentEvidenceIDs, contract.EvidenceIDs)
 }
 
+// FindingEvidence returns the references a candidate or a verification cites,
+// the evidence a report finding shows, in catalog order. It is a subset of
+// CitedEvidence.
+func (r Record) FindingEvidence() []Excerpt {
+	ids := map[string]bool{}
+	for _, c := range r.Candidates {
+		for _, id := range c.Evidence {
+			ids[id] = true
+		}
+	}
+	for _, v := range r.Verifications {
+		for _, id := range slices.Concat(v.SupportingEvidence, v.Counterevidence) {
+			ids[id] = true
+		}
+	}
+	var out []Excerpt
+	for _, e := range r.Evidence {
+		if ids[e.ID] {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // CitedEvidence returns only references used by a role's model output.
 func (r Record) CitedEvidence() []Excerpt {
 	ids := map[string]bool{}

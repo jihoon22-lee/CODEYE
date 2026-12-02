@@ -45,7 +45,7 @@ func TestSourceExcerptBudgetKeepsOtherEvidenceAfterOversizedAddition(t *testing.
 	for i := range sourceexcerpt.MaxItems {
 		item := sourceexcerpt.Item{Kind: sourceexcerpt.DocumentKind, Path: strings.Repeat("deepname/", 270) + fmt.Sprintf("guide-%d.md", i),
 			SHA256: sha, Anchor: 1, Excerpt: sourceexcerpt.Excerpt{StartLine: 1, EndLine: 1, Text: strings.Repeat("x", 1900)}}
-		if !budget.admit(item, len(doc.Items) > 0) {
+		if !budget.admit(item, len(doc.Items) > 0, 0) {
 			break
 		}
 		doc.Items = append(doc.Items, item)
@@ -55,7 +55,7 @@ func TestSourceExcerptBudgetKeepsOtherEvidenceAfterOversizedAddition(t *testing.
 	}
 	tail := sourceexcerpt.Item{Path: "short.go", SHA256: sha, Anchor: 1,
 		Excerpt: sourceexcerpt.Excerpt{StartLine: 1, EndLine: 1, Text: "package short"}}
-	if !budget.admit(tail, true) {
+	if !budget.admit(tail, true, 0) {
 		t.Fatal("a rejected item consumed space needed for another source window")
 	}
 	doc.SchemaVersion = sourceexcerpt.DocumentVersion

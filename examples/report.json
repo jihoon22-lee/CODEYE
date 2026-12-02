@@ -794,9 +794,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "95664c0e09cf46ddf22c45c894573b28e20fcc56ecfcc0a3817b5842bbbe1bb9",
+    "input_digest": "0271c4a7333160e351c55903225aa16def34cbc08593f8400f8d78b6be964bd0",
     "result_manifest_artifact_id": null,
-    "version": "27"
+    "version": "28"
   },
   "code_review": {
     "accepted_calls": 6,
@@ -3156,6 +3156,7 @@
         {
           "blob_sha256": "a03fee1a659e56ed4175a7562b7a6838839236d736e602444b8ed2fdb65958d8",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_5eaa486d238691eb5b4ba5c1",
           "kind": "code",
           "location": {
@@ -3233,6 +3234,7 @@
         {
           "blob_sha256": "a03fee1a659e56ed4175a7562b7a6838839236d736e602444b8ed2fdb65958d8",
           "description": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다.",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_e67a73d834b3bddb35e6_code",
           "kind": "code",
           "location": {
@@ -3320,6 +3322,7 @@
         {
           "blob_sha256": "2ebaac2aba0720821efc5e7918e69ebf5d29f4af0d88d1bd59124f9b867a89f9",
           "description": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다.",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_4bc80f2ae454c254fb78_code",
           "kind": "code",
           "location": {
@@ -3407,6 +3410,7 @@
         {
           "blob_sha256": "4d5338492857ca28cf5b13535cdfe0af79fa948928a6b508c6f90aa3fa3b7c78",
           "description": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다.",
+          "excerpt_omitted": "excerpt_secret_withheld",
           "id": "ev_ad49092ef174f1d0949c_code",
           "kind": "code",
           "location": {
@@ -3530,6 +3534,7 @@
     "no_callers_found",
     "no_candidates_to_verify",
     "required_task_not_succeeded",
+    "review_evidence_excerpt_missing",
     "secret_files_withheld",
     "tools_outside_interpret_input"
   ],

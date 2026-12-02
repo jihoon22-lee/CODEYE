@@ -2,10 +2,12 @@ package postgres
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
 // A colocated node takes a local project without a root enrollment and gets
@@ -58,7 +60,8 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	n := e.enroll("local")
 	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability}))
 	resp := e.claimOK(n, n.workers[0], "c1")
-	if resp.Job.Source.RootPath != dir || resp.Job.Offered == nil || !resp.Job.Offered.ModelReview || resp.Job.Offered.BuildScripts {
+	if resp.Job.Source.RootPath != dir || resp.Job.Offered == nil || !resp.Job.Offered.ModelReview || resp.Job.Offered.BuildScripts ||
+		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) {
 		t.Fatalf("job %+v offer %+v", resp.Job.Source, resp.Job.Offered)
 	}
 	// The administrator's switches change what other users' runs get.

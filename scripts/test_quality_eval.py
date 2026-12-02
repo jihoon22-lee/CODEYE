@@ -2135,6 +2135,22 @@ class ProjectCorpusTests(unittest.TestCase):
             self.assertEqual(judgments, {("p", PCASE + ".before.1", "fnd_one"):
                                          {"verdict": "valid_actionable", "matches_label": True, "duplicate_of": None}})
 
+    def test_blind_finding_shows_cited_ranges_without_text(self):
+        # TC-453: a judge sees the stored code and, for a cited range the
+        # report holds no text for, the range and the reason, never nothing.
+        f = finding("review_investigate_2", "ledger/post.go", 12, 15)
+        f["evidence"] = [
+            {"id": "ev_a", "kind": "code", "location": {"path": "ledger/post.go", "start_line": 12, "end_line": 15},
+             "excerpt": {"start_line": 12, "end_line": 15, "text": "total += e.Cents"}},
+            {"id": "ev_b", "kind": "code", "location": {"path": "ledger/read.go", "start_line": 30, "end_line": 34},
+             "excerpt_omitted": "excerpt_not_stored"},
+            {"id": "ev_c", "kind": "code", "location": {"path": "ledger/store.go", "start_line": 1, "end_line": 2}}]
+        blind = quality_score.blind_finding(f)
+        self.assertEqual([x["text"] for x in blind["cited_excerpts"]], ["total += e.Cents"])
+        self.assertEqual(blind["cited_without_text"], [{"kind": "code", "path": "ledger/read.go", "start_line": 30,
+                                                        "end_line": 34, "reason": "excerpt_not_stored"}])
+        self.assertNotIn("ev_", json.dumps(blind))
+
     def test_enqueue_passes_scope_paths(self):
         import node_smoke
         sent = []

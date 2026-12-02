@@ -107,7 +107,7 @@ func strengthAnchor(i int) string   { return "code-strength-" + strconv.Itoa(i+1
 type sourceCitation struct {
 	File, Range, Location, Coverage                   string
 	ID, Anchor, Jump                                  string
-	ExcerptLocation, Text                             string
+	ExcerptLocation, Text, Omitted                    string
 	URL, LinkLabel                                    string
 	ActionLabel, StoredLabel                          string
 	CitationLabel, PreviewLabel, FullLabel, WrapLabel string
@@ -277,6 +277,29 @@ func newSourceCitation(l Locale, kind, path string, start, end int, excerpt *sou
 	return s
 }
 
+// citeFindingEvidence cites one located evidence of a finding. In a report
+// with code, a code or document evidence without stored text states why
+// instead of showing nothing: the reason the builder recorded
+// (excerpt_omitted), or for a builder before ExcerptOmittedSince, which
+// recorded none, that the text was not stored.
+func (v secView) citeFindingEvidence(e Evidence) sourceCitation {
+	s := v.citeEvidence(e.Kind, e.Location.Path, e.Location.StartLine, e.Location.EndLine, e.Excerpt)
+	s.Omitted = excerptOmittedText(v.L, v.R, e)
+	return s
+}
+
+func excerptOmittedText(l Locale, r Report, e Evidence) string {
+	if !r.Export.IncludeCode || e.Excerpt != nil || e.Location == nil || (e.Kind != "code" && e.Kind != "document") {
+		return ""
+	}
+	reason := e.ExcerptOmitted
+	if reason == "" {
+		reason = ReasonExcerptNotStored
+	}
+	text, _ := l.CodeLabel(reason)
+	return text
+}
+
 func (v secView) citeEvidence(kind, path string, start, end int, excerpt *sourceexcerpt.Excerpt) sourceCitation {
 	s := newSourceCitation(v.L, kind, path, start, end, excerpt)
 	if v.Summary {
@@ -359,6 +382,10 @@ func mdCitations(p func(...string), sources []sourceCitation) {
 			p(mdCode(x.Location), " · [", mdText(x.LinkLabel), "](<", x.URL, ">)")
 		}
 		p()
+		if x.Omitted != "" {
+			p("_", mdText(x.Omitted), "_")
+			p()
+		}
 		if x.Text != "" {
 			if x.ExcerptLocation != "" && x.ExcerptLocation != x.Location {
 				p(mdCode(x.ExcerptLocation))

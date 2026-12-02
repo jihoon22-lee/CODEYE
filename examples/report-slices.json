@@ -479,9 +479,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "e6fba25cde74c325c9e29ab238321682bd8a65ed475d678f32c07119e6029200",
+    "input_digest": "69d6b83e99a661565862027dc29f45c40559ee2461cc39ca421c7bfac058af8d",
     "result_manifest_artifact_id": null,
-    "version": "27"
+    "version": "28"
   },
   "code_review": {
     "accepted_calls": 14,
@@ -4325,6 +4325,7 @@
         {
           "blob_sha256": "7d44ca6fd3f465e7652f0e8bc5e27a737cfc86becf15714907baa7df8c6fcdc2",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_e909e06423121c89211aa189",
           "kind": "code",
           "location": {
@@ -4415,6 +4416,7 @@
         {
           "blob_sha256": "f379ae2250a7e03a822b9a31c8295450a503447ff3d9bc9b7def5e08789ffa6d",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_3448ec67b6cd95a0380b987f",
           "kind": "code",
           "location": {
@@ -4505,6 +4507,7 @@
         {
           "blob_sha256": "93f73314c5264c8dadf0f380e68a37ee6af6c6707019a72f9427661d1906b3d5",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_2869a1711ebab54a8cdb5f82",
           "kind": "code",
           "location": {
@@ -4595,6 +4598,7 @@
         {
           "blob_sha256": "77252f002872da47ace9a0d0439b028bb7c2405761ba9d6f43a262ea311e5dee",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_dff01031983cb5ed4eeb01d8",
           "kind": "code",
           "location": {
@@ -4685,6 +4689,7 @@
         {
           "blob_sha256": "084d12650e95e9abe8b92f24376ae4d586fbc0c82518e2219e226bfc8f73a714",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_128c8cdad1bc92d9fa1f6d03",
           "kind": "code",
           "location": {
@@ -4775,6 +4780,7 @@
         {
           "blob_sha256": "5fdd39435bb0af44c3e37a506ac0fd9b6900a7c095e48d91063d9c37301e4e15",
           "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_971cc54b80197c7dd76a7390",
           "kind": "code",
           "location": {
@@ -4899,6 +4905,7 @@
     "files_outside_review_context",
     "no_callers_found",
     "no_symbol_for_expansion",
+    "review_evidence_excerpt_missing",
     "static_analysis_gap:javascript",
     "static_analysis_gap:python",
     "upstream_interpret_skipped"
