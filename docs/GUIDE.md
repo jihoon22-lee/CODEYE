@@ -291,7 +291,7 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 {"agent": {"model": {"effort": "medium", "roles": {"verify": {"effort": "high", "output_tokens": 24000}}}}}
 ```
 
-`explore`를 켜면 조사·검증 호출이 고정 스냅샷을 플랫폼의 읽기 도구로 직접 읽고 찾는다. 읽은 범위는 검토 입력과 같은 비밀값·범위 검사를 거치고 모두 기록에 남으며, 보고서의 AI 코드 검토 절에 읽기 요청·제공·거절 수가 보인다. 호출 하나의 도구 단계는 `explore_budget`으로 묶는다(기본: 도구 호출 24번, 원문 96 KiB). OpenAI·Anthropic 키 파일로 연결한 모델에서만 쓸 수 있고 평가 relay에서는 쓸 수 없다. 도구 단계마다 공급자 요청이 하나씩 들어 비용이 늘 수 있다. [모델 직접 읽기](REVIEW.md#모델-직접-읽기)
+`explore`를 켜면 조사·검증 호출이 고정 스냅샷을 플랫폼의 읽기 도구로 직접 읽고 찾는다. 읽은 범위는 검토 입력과 같은 비밀값·범위 검사를 거치고 모두 기록에 남으며, 보고서의 AI 코드 검토 절에 읽기 요청·제공·거절 수가 보인다. 호출 하나의 도구 단계는 `explore_budget`으로 묶는다(기본: 도구 호출 24번, 원문 96 KiB). OpenAI·Anthropic 키 파일로 연결한 모델에서 쓸 수 있고, 평가 relay에서는 Messages 앞단을 밝힌 Claude relay에서만 쓸 수 있다. 도구 단계마다 공급자 요청이 하나씩 들어 비용이 늘 수 있다. [모델 직접 읽기](REVIEW.md#모델-직접-읽기)
 
 ```json
 {"agent": {"model": {"explore": true, "explore_budget": {"tool_calls": 16}, "roles": {"verify": {"explore": false}}}}}
