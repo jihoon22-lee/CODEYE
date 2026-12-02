@@ -201,17 +201,22 @@ def comparison_history(session, project_id, first_run, first_report, go_source, 
 def finding_card_actions(session, cli, user, directory, root, env, origin, project_id, run_id):
     """TC-436 in a real browser: a finding of the last go vet report opens from its link, is
     judged a false positive from its card with no reason written and reopened with one. The
-    reviews are the API's, recorded after the comparison history so its first review stays version 1."""
+    reviews are the API's, recorded after the comparison history so its first review stays version 1.
+    Only the versions this step adds are checked, whatever was recorded on that finding before."""
     import browser_smoke
     report = session.request("GET", f"runs/{run_id}/report?include_code=true")
-    finding = next(f for f in report["findings"] if f["disposition"] == "open" and f.get("fingerprint"))
+    # A finding open at publication and now (the browser test starts from "열림" on both sides).
+    current = {f["finding_id"]: f["current_disposition"] for f in session.request("GET", f"runs/{run_id}/comparison")["findings"]}
+    finding = next(f for f in report["findings"] if f["disposition"] == "open" and f.get("fingerprint") and current.get(f["id"]) == "open")
+    history = f"projects/{project_id}/finding-reviews?fingerprint={finding['fingerprint']}"
+    before = max((r["version"] for r in session.request("GET", history)["items"]), default=0)
     link = directory / "finding-login"
     cli("login-link", "--user", user, "--output", link, "--origin", origin)
     browser_smoke.finding_actions(root, env, origin, link, project_id, run_id, finding["id"], report["revision"])
-    reviews = session.request("GET", f"projects/{project_id}/finding-reviews?fingerprint={finding['fingerprint']}")["items"]
-    assert [r["disposition"] for r in reviews] == ["open", "false_positive"], reviews
-    assert reviews[1]["reason"] == "발견 카드에서 '오탐' 판정을 기록함(사유 입력 없음)" and reviews[0]["reason"] == "브라우저 시험 재확인", reviews
-    assert all(r["run_id"] == run_id and r["finding_id"] == finding["id"] for r in reviews), reviews
+    added = [r for r in session.request("GET", history)["items"] if r["version"] > before]
+    assert [(r["version"], r["disposition"]) for r in added] == [(before + 2, "open"), (before + 1, "false_positive")], added
+    assert added[1]["reason"] == "발견 카드에서 '오탐' 판정을 기록함(사유 입력 없음)" and added[0]["reason"] == "브라우저 시험 재확인", added
+    assert all(r["run_id"] == run_id and r["finding_id"] == finding["id"] for r in added), added
     # The published revision is not rewritten by judgements made after it.
     after = session.request("GET", f"runs/{run_id}/report?include_code=true")
     assert after["summary"] == report["summary"] and after["revision"] == report["revision"], (after["summary"], report["summary"])
