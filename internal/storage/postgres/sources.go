@@ -630,10 +630,7 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 		return v, err
 	}
 	v.Stages = stages[id]
-	if err = tx.QueryRow(ctx, "SELECT max(created_at) FROM events WHERE run_id=$1 AND type='attempt.leased'", id).Scan(&v.StartedAt); err != nil {
-		return v, err
-	}
-	v.StartedAt = utc(v.StartedAt)
+	v.StartedAt = v.Stages.LastLeaseAt
 	if err = tx.QueryRow(ctx, "SELECT max(content_removed_at) FROM artifacts WHERE run_id=$1", id).Scan(&v.RawEvidenceRemovedAt); err != nil {
 		return v, err
 	}

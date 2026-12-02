@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { RunView } from './api';
-import { formatClock, isTerminalRun } from './format';
+import { isTerminalRun } from './format';
 import { runProgressKo as r } from './locales/run-progress-ko';
-import { cancelFlow, failureHeadline, needsExplanation, quietNotice, serverNowMs, statusSentence, timingText, visibleStages } from './runProgress';
+import { cancelFlow, failureHeadline, formatRecordTime, formatSpan, needsExplanation, quietNotice, serverNowMs, statusSentence, timingText, visibleStages } from './runProgress';
 
 // The browser's clock, re-read every few seconds while a run is still changing. A finished run
 // has no timer at all, and a hidden tab pauses it (the next read happens when it is shown again).
@@ -19,15 +19,21 @@ export function useNow(active: boolean, everyMs = 5000): number {
 
 // Moves the report's own tab to its gap list. The report component owns that control and gives
 // it the id of the section it shows; this only activates it, so the report needs no knowledge of
-// the run screen. Returns false when the report has not been drawn yet.
+// the run screen. The report sits in an element of class run-report: when it has not drawn the
+// control the answer says whether it is still loading or its request failed (it then shows an
+// alert and a retry of its own).
 export const REPORT_GAPS_ID = 'report-section-gaps';
-export function openReportGaps(root: ParentNode = document): boolean {
-  const control = root.querySelector<HTMLElement>(`[aria-controls="${REPORT_GAPS_ID}"]`);
-  if (!control) return false;
+export type GapsResult = 'opened' | 'loading' | 'failed';
+export function openReportGaps(root: ParentNode = document): GapsResult {
+  const box = root.querySelector('.run-report') ?? root;
+  const control = box.querySelector<HTMLElement>(`[aria-controls="${REPORT_GAPS_ID}"]`);
+  if (!control) return box.querySelector('[role="alert"]') ? 'failed' : 'loading';
   control.click();
-  const section = root.querySelector<HTMLElement>(`#${REPORT_GAPS_ID}`);
-  (section ?? control).scrollIntoView?.({ block: 'start' });
-  return true;
+  // The tab change renders first; the section is scrolled to on the next frame.
+  const scroll = () => (root.querySelector<HTMLElement>(`#${REPORT_GAPS_ID}`) ?? control).scrollIntoView?.({ block: 'start' });
+  if (typeof window !== 'undefined' && window.requestAnimationFrame) window.requestAnimationFrame(scroll);
+  else scroll();
+  return 'opened';
 }
 
 // "No new progress" is said only while this page has heard from the server this recently (a view
@@ -54,7 +60,8 @@ type SentenceProps = {
 // run that did not finish cleanly the sentence is the headline, with links to the details.
 export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, isAdmin, onShowStages }: SentenceProps) {
   const final = isTerminalRun(run.status);
-  const now = useNow(!final && fresh);
+  // A run waiting for a person to confirm the node has no running clock either.
+  const now = useNow(!final && fresh && run.status !== 'recovery_required');
   const nowMs = serverNowMs(run, viewAt, now);
   const timing = timingText(run, nowMs);
   const heard = confirmedAt !== null && now - confirmedAt.getTime() <= CONTACT_FRESH_MS;
@@ -62,7 +69,7 @@ export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, 
   const explain = needsExplanation(run.status);
   const headline = explain ? failureHeadline(run) : null;
   const hasReport = run.reportRevision !== undefined;
-  const [gapsMissing, setGapsMissing] = useState(false);
+  const [gaps, setGaps] = useState<GapsResult>('opened');
   const k = r.headline;
   return <div className="run-now">
     <p id={id} className={explain ? 'run-sentence run-headline' : 'run-sentence'}>
@@ -70,12 +77,12 @@ export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, 
     </p>
     {headline !== null && (visibleStages(run).length > 0 || hasReport) && <p className="run-links">
       {visibleStages(run).length > 0 && <button type="button" className="linklike" onClick={onShowStages}>{k.toStages}</button>}
-      {hasReport && <button type="button" className="linklike" onClick={() => setGapsMissing(!openReportGaps())}>{k.toGaps}</button>}
-      {gapsMissing && <span className="small" role="status"> {r.headline.gapsLoading}</span>}
+      {hasReport && <button type="button" className="linklike" onClick={() => setGaps(openReportGaps())}>{k.toGaps}</button>}
+      {gaps !== 'opened' && <span className="small" role="status"> {gaps === 'failed' ? k.gapsFailed : k.gapsLoading}</span>}
     </p>}
     {timing !== null && <p className="run-timing small">{timing}</p>}
     {quiet !== null && <div className="notice run-quiet">
-      <p><strong>{quiet.cancelling ? r.quiet.cancelling : r.quiet.title(quiet.minutes)}</strong> {r.quiet.last(formatClock(quiet.lastAt).slice(0, 5))}</p>
+      <p><strong>{quiet.cancelling ? r.quiet.cancelling : r.quiet.title(formatSpan(quiet.quietMs))}</strong> {r.quiet.last(formatRecordTime(quiet.lastAt, new Date(nowMs)))}</p>
       {!quiet.cancelling && <p className="small">{r.quiet.reassure} {canCancel ? r.quiet.cancelOption : r.quiet.cancelNotAllowed}{isAdmin ? ` ${r.quiet.admin}` : ''}</p>}
     </div>}
   </div>;

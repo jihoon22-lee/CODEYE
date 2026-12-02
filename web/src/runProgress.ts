@@ -6,7 +6,7 @@ import type { RunView, StageView } from './api';
 import { isTerminalRun, orderStages } from './format';
 import { ko as t } from './locales/ko';
 import { runProgressKo as r } from './locales/run-progress-ko';
-import { reasonWithHint } from './reasonHints';
+import { codeText } from './locales/codeLabels';
 
 // A final run no longer changes; a run in one of these states is being worked on by a node.
 const WORKING = new Set(['preparing', 'running', 'finalizing', 'cancel_requested', 'cancelling']);
@@ -41,11 +41,11 @@ export function serverNowMs(run: RunView, viewAt: number | null, now: number): n
   return at + Math.max(0, now - viewAt);
 }
 
-// Minutes at the grain a person reads: "1분 미만", "12분", "2시간 5분", "3일 4시간".
+// A span at the grain a person reads (less than a minute, minutes, hours, days).
 export function formatSpan(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   const k = r.timing;
-  if (minutes < 1) return '1분 미만';
+  if (minutes < 1) return k.lessThanMinute;
   if (minutes < 60) return k.minutes(minutes);
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return k.hours(hours, minutes % 60);
@@ -67,10 +67,24 @@ const ms = (iso: string | null | undefined): number | null => {
   return Number.isNaN(v) ? null : v;
 };
 
+// A recorded time in the viewer's time zone: the clock alone for today, with the date otherwise.
+export function formatRecordTime(at: Date, now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
+  return sameDay ? clock : r.timing.dated(at.getMonth() + 1, at.getDate(), clock);
+}
+
 // "대기 3분째", "시작한 지 12분", "걸린 시간 12분 30초"; null when the run view lacks the times
 // (an older server) or when there is nothing honest to say.
-export function timingText(run: RunView, nowMs: number): string | null {
+export function timingText(run: RunView, nowMs: number, now: Date = new Date(nowMs)): string | null {
   const k = r.timing;
+  // A run waiting for a person to confirm the node has no running clock: when it last recorded
+  // something is the honest fact.
+  if (run.status === 'recovery_required') {
+    const last = ms(run.progress.stages?.last_event_at);
+    return last === null ? null : r.recovery.lastRecord(formatRecordTime(new Date(last), now));
+  }
   if (isTerminalRun(run.status)) {
     return run.duration_seconds == null ? null : k.took(formatDurationSeconds(run.duration_seconds));
   }
@@ -111,7 +125,7 @@ const QUIET_DEFAULT_MS = 3 * MINUTE;
 const QUIET_UNKNOWN_MS = 15 * MINUTE;
 const QUIET_CANCEL_MS = 3 * MINUTE;
 
-export type QuietNotice = { minutes: number; lastAt: Date; cancelling: boolean };
+export type QuietNotice = { quietMs: number; lastAt: Date; cancelling: boolean };
 
 // The notice is for a run a node is working on, from the time of its latest recorded event (the
 // server's own number, which carries no heartbeat). With several stages running, the longest
@@ -130,7 +144,7 @@ export function quietNotice(run: RunView, nowMs: number, fresh: boolean): QuietN
   }
   const quiet = nowMs - last;
   if (quiet < limit) return null;
-  return { minutes: Math.floor(quiet / MINUTE), lastAt: new Date(last), cancelling };
+  return { quietMs: quiet, lastAt: new Date(last), cancelling };
 }
 
 // --- the sentence ---
@@ -217,13 +231,16 @@ export function firstUnfinished(run: RunView): StageView | null {
 export function failureHeadline(run: RunView): Headline {
   const h = r.headline;
   const stage = firstUnfinished(run);
-  const noun = stage === null ? null : r.stageNoun(plainStage(stage.key));
+  // A partial run whose stages were only skipped names the skipped stage instead.
+  const skipped = stage === null && run.status === 'partial' ? visibleStages(run).find(x => x.state === 'skipped') ?? null : null;
+  const target = stage ?? skipped;
+  const noun = target === null ? null : r.stageNoun(plainStage(target.key));
   const parts: string[] = [];
   const hasReport = run.reportRevision !== undefined;
   switch (run.status) {
     case 'partial':
       parts.push(h.partial);
-      if (noun !== null) parts.push(h.notFinished(noun));
+      if (noun !== null) parts.push(skipped !== null ? h.skippedAt(noun) : h.notFinished(noun));
       break;
     case 'cancelled':
       parts.push(h.cancelled);
@@ -241,18 +258,28 @@ export function failureHeadline(run: RunView): Headline {
       parts.push(h.failed);
       parts.push(noun === null ? h.noStage : h.failedAt(noun));
   }
-  if (stage !== null && run.status !== 'recovery_required') {
-    const code = stage.reasons[0];
-    if (code !== undefined) {
-      const text = reasonWithHint(code);
-      parts.push(text === null ? h.reasonUnknown : h.reason(text));
-    }
-    const timedOut = stage.counts['timed_out'] ?? 0;
+  if (target !== null && run.status !== 'recovery_required') {
+    const code = target.reasons[0];
+    if (code !== undefined) parts.push(reasonSentence(code));
+    const timedOut = target.counts['timed_out'] ?? 0;
     if (timedOut > 0) parts.push(h.timedOutCount(timedOut));
   }
   if (run.status === 'partial') parts.push(hasReport ? h.reportKept : h.reportNone);
   else if (run.status === 'cancelled' && hasReport) parts.push(h.reportSoFar);
-  return { text: parts.join(' '), lead: parts[0]!, rest: parts.slice(1).join(' '), stageKey: stage?.key ?? null };
+  return { text: parts.join(' '), lead: parts[0]!, rest: parts.slice(1).join(' '), stageKey: target?.key ?? null };
+}
+
+// A reason code as one plain sentence: the shared label without its trailing qualifier in
+// parentheses ("… (미지원, 0건 통과 아님)": the stage row keeps the full label), then the hint of
+// where to act. A code the catalog lacks is not shown raw.
+function reasonSentence(code: string): string {
+  const h = r.headline;
+  const label = codeText(code);
+  if (label === null) return h.reasonUnknown;
+  const plain = label.replace(/\s*\([^()]*\)\s*$/, '').trim();
+  const base = code.split(':')[0]!;
+  const hint = Object.hasOwn(t.stages.reasonHints, base) ? t.stages.reasonHints[base]! : null;
+  return h.reason(plain === '' ? label : plain, hint);
 }
 
 // --- cancel flow ---

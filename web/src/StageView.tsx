@@ -5,6 +5,7 @@ import { Time } from './CopyText';
 import { formatClock, formatInstant, isTerminalRun, orderStages, runStatusText, shorten, stageName, stageStateText } from './format';
 import { ko as t } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
+import { runProgressKo as rp } from './locales/run-progress-ko';
 
 const s = t.stages;
 
@@ -30,7 +31,7 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
     if (summary.detail !== 'recorded') return <p>{s.unknownDetail(shorten(summary.detail, 40))}</p>;
     const stages = visible(summary.stages);
     if (stages.length === 0) return <p>{s.noStages}</p>;
-    return <ol className="plain stages">{stages.map(st => <StageItem key={st.key} stage={st} />)}</ol>;
+    return <ol className="plain stages">{stages.map(st => <StageItem key={st.key} stage={st} runStatus={runStatus} />)}</ol>;
   })();
   // Relative times read faster; the exact time stays in the title and the datetime attribute.
   const times: ReactNode[] = !showTimes ? [] : [
@@ -45,7 +46,17 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
   </div>;
 }
 
-function StageItem({ stage }: { stage: StageView }) {
+// A stage stored as running while the run is being stopped, or while the service cannot tell
+// whether its work stopped, is not shown as running.
+function stateLabel(stage: StageView, runStatus: string): string {
+  if (stage.state === 'running') {
+    if (runStatus === 'recovery_required') return rp.recovery.unconfirmedStage;
+    if (runStatus === 'cancel_requested' || runStatus === 'cancelling') return rp.recovery.stoppingStage;
+  }
+  return stageStateText(stage.state);
+}
+
+function StageItem({ stage, runStatus }: { stage: StageView; runStatus: string }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   const name = stageName(stage.key);
@@ -53,7 +64,7 @@ function StageItem({ stage }: { stage: StageView }) {
   const known = Object.hasOwn(s.states, stage.state);
   return <li className={`stage st-${known ? stage.state : 'unknown'}`}>
     <button type="button" className="stage-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(v => !v)}>
-      <strong>{name}</strong> <span>{stageStateText(stage.state)}</span>
+      <strong>{name}</strong> <span>{stateLabel(stage, runStatus)}</span>
     </button>
     {(counts !== '' || stage.reasons.length > 0) && <ul className="stage-notes">
       {counts !== '' && <li>{counts}</li>}

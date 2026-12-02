@@ -24,6 +24,10 @@ export function useRunPolling(api: Api, runId: string) {
   const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
   const stream = useRef<RunStream | null>(null);
   const shown = useRef<RunView | null>(null);
+  // A cancel was acknowledged and no view at least as new has come back yet: what is shown is the
+  // old view with the new status, so its quiet time says nothing about the cancel.
+  const ackVersion = useRef<number | null>(null);
+  const [ackPending, setAckPending] = useState(false);
 
   useEffect(() => {
     setRun(null);
@@ -32,6 +36,8 @@ export function useRunPolling(api: Api, runId: string) {
     setError(null);
     setStopped(false);
     shown.current = null;
+    ackVersion.current = null;
+    setAckPending(false);
     const open = api.openRunEvents;
     const s = createRunStream({
       fetch: signal => api.getRun(runId, signal),
@@ -43,6 +49,10 @@ export function useRunPolling(api: Api, runId: string) {
         // A slow older response must not overwrite a newer state (nor move the time it was read).
         if (shown.current === null || isNotOlder(shown.current, value)) {
           shown.current = value;
+          if (ackVersion.current !== null && value.version >= ackVersion.current) {
+            ackVersion.current = null;
+            setAckPending(false);
+          }
           setRun(value);
           setViewAt(received.getTime());
         }
@@ -77,6 +87,8 @@ export function useRunPolling(api: Api, runId: string) {
     if (prev && prev.id === ack.id && ack.version >= prev.version) {
       const next = { ...prev, status: ack.status, version: ack.version };
       shown.current = next;
+      ackVersion.current = ack.version;
+      setAckPending(true);
       setRun(next);
     }
     stream.current?.refresh();
@@ -88,5 +100,5 @@ export function useRunPolling(api: Api, runId: string) {
     s.refresh();
   }, []);
 
-  return { run, viewAt, error, stopped, hidden, confirmedAt, mode, applyAck, refresh };
+  return { run, viewAt, ackPending, error, stopped, hidden, confirmedAt, mode, applyAck, refresh };
 }

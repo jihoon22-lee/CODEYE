@@ -151,7 +151,7 @@ describe('no new progress', () => {
     const { calls } = await open(() => live({}, RUNNING, {}, quiet));
     const last = formatClock(new Date(Date.now() - 7 * 60_000)).slice(0, 5);
     expect(screenText()).toContain('7분째 새 진행 기록이 없습니다.');
-    expect(screenText()).toContain(`마지막 진행 기록은 ${last}입니다.`);
+    expect(screenText()).toContain(rp.quiet.last(last));
     expect(screenText()).toContain(rp.quiet.reassure);
     expect(screenText()).toContain(rp.quiet.cancelOption);
     expect(screenText()).not.toContain(rp.quiet.admin); // not an admin
@@ -251,9 +251,9 @@ describe('why it did not finish', () => {
     expect(sentence()).toContain('끝나지 못한 곳: 모델 검토 단계.');
     expect(sentence()).toContain('시간 초과 2건.');
     expect(sentence()).toContain(rp.headline.reportKept);
-    // The report is not drawn in this test (its request is not answered): the link says so.
+    // The report request failed (the mock has no report): the link says so, not "still loading".
     fireEvent.click(screen.getByRole('button', { name: rp.headline.toGaps }));
-    expect(screen.getByText(rp.headline.gapsLoading)).toBeTruthy();
+    expect(screen.getByText(rp.headline.gapsFailed)).toBeTruthy();
   });
 
   it('a run whose report was refused: the report stage is where it stopped, reasons come only from the stage', async () => {
@@ -284,7 +284,7 @@ describe('why it did not finish', () => {
 
   it('cancelled and timed-out stages read in plain words, and an unknown reason is not printed raw', async () => {
     await open(() => live({ status: 'cancelled', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'build', state: 'cancelled' })]));
-    expect(sentence()).toBe('분석을 취소했습니다. 멈춘 곳: 빌드 단계.');
+    expect(sentence()).toBe('분석이 취소되었습니다. 멈춘 곳: 빌드 단계.');
     cleanup();
     await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'test', state: 'failed', reasons: ['gremlins'], counts: { timed_out: 1 } })]));
     expect(sentence()).toContain(rp.headline.reasonUnknown);
@@ -321,7 +321,7 @@ describe('cancel as a flow', () => {
     view = live({ status: 'cancelled', version: 8, finished_at: minutesAgo(0), duration_seconds: 700 }, [stage({ key: 'static_analysis', state: 'cancelled' })]);
     await advance(5000);
     expect(document.querySelector('.cancel-flow')).toBeNull();
-    expect(sentence()).toBe('분석을 취소했습니다. 멈춘 곳: 분석기 실행 단계.');
+    expect(sentence()).toBe('분석이 취소되었습니다. 멈춘 곳: 분석기 실행 단계.');
     expect(announced()).toBe(sentence());
   });
 
@@ -373,15 +373,14 @@ describe('a run that needs the user to confirm the node', () => {
 });
 
 describe('live region', () => {
-  it('announces the stage, not each tick of a count, and the failure at the end', async () => {
+  it('says nothing at load, then announces the stage, not each tick of a count, and the failure at the end', async () => {
     let view = live({}, [stage({ key: 'static_analysis', state: 'running', planned: 5, finished: 1 })]);
     await open(() => view);
-    const first = announced();
-    expect(first).toBe(rp.stagePhrases.static_analysis!.now);
+    expect(announced()).toBe('');
     view = live({ version: 6 }, [stage({ key: 'static_analysis', state: 'running', planned: 5, finished: 3 })], { estimated_percent: 60 });
     await advance(5000);
     expect(sentence()).toContain('검사 5개 중 3개 끝남.');
-    expect(announced()).toBe(first); // same words: nothing new to read out
+    expect(announced()).toBe(''); // a count is not announced
     view = live({ version: 7 }, [stage({ key: 'static_analysis', state: 'succeeded' }), stage({ key: 'code_review', state: 'running', planned: 2, finished: 0 })]);
     await advance(5000);
     expect(announced()).toBe(rp.stagePhrases.code_review!.now);
@@ -392,9 +391,19 @@ describe('live region', () => {
     expect(document.querySelector('.run-status [role="status"]')!.textContent).not.toMatch(/\d+%|\d분/);
   });
 
-  it('the status and its words come with a run opened for the first time (no stage yet)', async () => {
-    await open(() => live({ status: 'queued', started_at: null }, [], { waiting_reason: 'node_stale', plan_revision: null, estimated_percent: null }));
-    expect(announced()).toBe(t.runs.waitingLabels.node_stale);
+  it('does not announce a run that finished long ago when the page loads', async () => {
+    await open(() => live({ status: 'failed', finished_at: minutesAgo(3000), duration_seconds: 60 }, [stage({ key: 'build', state: 'failed' })], {}, 3000));
+    expect(announced()).toBe('');
+    expect(sentence()).toContain('분석이 실패했습니다.');
+  });
+
+  it('announces a change of the waiting reason of a queued run, not the first one', async () => {
+    let reason = 'node_stale';
+    await open(() => live({ status: 'queued', started_at: null }, [], { waiting_reason: reason, plan_revision: null, estimated_percent: null }));
+    expect(announced()).toBe('');
+    reason = 'capacity_full';
+    await advance(5000);
+    expect(announced()).toBe(t.runs.waitingLabels.capacity_full);
   });
 });
 
@@ -453,5 +462,174 @@ describe('the page title for a run opened by address', () => {
     cleanup();
     await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'build', state: 'failed' })]));
     expect(document.title).toBe(t.pageTitle(`${t.runs.statusLabels.failed} · sample`));
+  });
+});
+
+describe('a run that is not being worked on does not look as if it were', () => {
+  it('no estimate bar, percent or caption on any finished run', async () => {
+    for (const status of ['failed', 'partial', 'cancelled', 'completed']) {
+      await open(() => live({ status, finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'build', state: status === 'completed' ? 'succeeded' : 'failed' })], { estimated_percent: 22 }));
+      expect(document.querySelector('progress'), status).toBeNull();
+      expect(screenText(), status).not.toContain('22%');
+      expect(screenText(), status).not.toContain(rp.estimateNote);
+      expect(screenText(), status).toContain('걸린 시간');
+      cleanup();
+    }
+  });
+
+  it('recovery_required: no ticking clock, no estimate, a "running" stage is shown as unconfirmed', async () => {
+    const last = minutesAgo(40);
+    await open(() => live({ status: 'recovery_required', version: 8 }, [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'code_review', state: 'running', planned: 6, finished: 2 })], { estimated_percent: 60, last_event_at: last }));
+    expect(screenText()).not.toContain('시작한 지');
+    expect(screenText()).toContain('마지막 진행 기록 ');
+    expect(document.querySelector('progress')).toBeNull();
+    expect(screenText()).not.toContain('60%');
+    const stageRow = screen.getByRole('button', { name: /모델 검토/ });
+    expect(stageRow.textContent).toContain(rp.recovery.unconfirmedStage);
+    expect(stageRow.textContent).not.toContain('진행 중');
+    const before = document.querySelector('.run-now')!.textContent;
+    await advance(10 * 60_000);
+    expect(document.querySelector('.run-now')!.textContent).toBe(before); // nothing ticks
+  });
+
+  it('cancelling: no estimate bar and the running stage reads as being stopped', async () => {
+    await open(() => live({ status: 'cancelling', version: 7 }, [stage({ key: 'static_analysis', state: 'running', planned: 5, finished: 1 })]));
+    expect(document.querySelector('progress')).toBeNull();
+    expect(screen.getByRole('button', { name: /분석기 실행/ }).textContent).toContain(rp.recovery.stoppingStage);
+  });
+
+  it('an acknowledged cancel is not called quiet before a view as new as the acknowledgement has come back', async () => {
+    let view = live({}, RUNNING, { last_event_at: minutesAgo(7) });
+    await open(() => view, {}, false, { 'POST /api/v1/runs/run1/cancel': () => json(202, { id: 'run1', status: 'cancel_requested', version: 6, url: null }) });
+    expect(screenText()).toContain('새 진행 기록'); // quiet before the cancel
+    fireEvent.click(screen.getByRole('button', { name: t.runs.cancel }));
+    fireEvent.click(screen.getByRole('button', { name: t.runs.cancelYes }));
+    await flush();
+    expect(screenText()).not.toContain('새 진행 기록');
+    expect(screenText()).not.toContain(rp.quiet.cancelling);
+    view = live({ status: 'cancelling', version: 7 }, RUNNING, { last_event_at: minutesAgo(7) });
+    await advance(5000);
+    expect(screenText()).toContain(rp.quiet.cancelling);
+  });
+});
+
+describe('the headline reads as one plain sentence', () => {
+  it('drops the label\'s trailing qualifier and keeps the hint, while the stage row keeps the full label', async () => {
+    await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'static_analysis', state: 'failed', reasons: ['tool_not_configured'] })]));
+    expect(sentence()).not.toMatch(/[()]/);
+    expect(sentence()).toContain('사유: 노드 운영자가 이 분석 도구 경로를 지정하지 않아 실행하지 않음. 도구 메뉴에서 설치 방법을 확인하세요.');
+    expect(document.querySelector('.stage-notes')!.textContent).toContain('(미지원, 0건 통과 아님)');
+  });
+});
+
+describe('quiet notice after a night', () => {
+  it('says hours, the date of a record from another day, and the time zone', async () => {
+    await open(() => live({}, RUNNING, {}, 21 * 60));
+    expect(screenText()).toContain('21시간째 새 진행 기록이 없습니다.');
+    expect(screenText()).not.toContain('1260분');
+    expect(screenText()).toContain('11월 17일 15:00');
+    expect(screenText()).toContain('시간대 기준');
+  });
+});
+
+describe('the gap link', () => {
+  it('says the report is loading while its request is pending, and scrolls on the next frame once opened', async () => {
+    const doc = structuredClone(sectioned) as Record<string, any>;
+    doc.demo = false;
+    doc.run_id = 'run1';
+    let release: ((r: Response) => void) | null = null;
+    const scroll = vi.fn();
+    (Element.prototype as any).scrollIntoView = scroll;
+    await open(() => live({ status: 'partial', report: { revision: 1, status: 'partial', sha256: 'a'.repeat(64), url: 'x' }, finished_at: minutesAgo(1), duration_seconds: 60 },
+      [stage({ key: 'code_review', state: 'partial', reasons: ['model_not_configured'] })]), {}, false, { 'GET /api/v1/runs/run1/report': () => new Promise<Response>(resolve => { release = resolve; }) });
+    fireEvent.click(screen.getByRole('button', { name: rp.headline.toGaps }));
+    expect(screen.getByText(rp.headline.gapsLoading)).toBeTruthy();
+    await act(async () => { release!(json(200, doc)); });
+    await flush();
+    scroll.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: rp.headline.toGaps }));
+    expect(screen.queryByText(rp.headline.gapsLoading)).toBeNull();
+    await advance(50); // the next frame
+    expect(scroll).toHaveBeenCalled();
+  });
+});
+
+describe('recover and retry by project state and role', () => {
+  const failed = () => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'build', state: 'failed' })]);
+  const recovering = () => live({ status: 'recovery_required', version: 8 }, [stage({ key: 'code_review', state: 'running' })]);
+  const archivedAt = '2026-11-17T00:00:00Z';
+
+  it('an archived project says before the click that nothing will run again', async () => {
+    await open(recovering, { archived_at: archivedAt });
+    expect(screenText()).toContain(rp.recovery.afterArchived);
+    expect(screenText()).not.toContain(rp.recovery.after);
+    expect(screen.getByRole('button', { name: rp.recovery.recordOnly })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t.runs.recover })).toBeNull();
+  });
+
+  it('otherwise the wording is true when the server answers not_queued', async () => {
+    await open(recovering);
+    expect(screenText()).toContain(rp.recovery.after);
+    expect(rp.recovery.after).toContain('다시 실행하지 못하면 확인만 기록되고');
+    expect(screen.getByRole('button', { name: t.runs.recover })).toBeTruthy();
+  });
+
+  it('retry: offered to a runner, absent in an archived project, explained to a viewer', async () => {
+    await open(failed);
+    expect(screen.getByRole('button', { name: t.runs.retry })).toBeTruthy();
+    cleanup();
+    await open(failed, { archived_at: archivedAt });
+    expect(screen.queryByRole('button', { name: t.runs.retry })).toBeNull();
+    expect(document.querySelector('.run-panel')!.textContent).toContain(t.projectManage.archivedNoRun);
+    cleanup();
+    await open(failed, { role: 'viewer', can_run: false, can_manage: false });
+    expect(screenText()).toContain(rp.who.retry);
+  });
+
+  it('a viewer of an archived project is told who can confirm', async () => {
+    await open(recovering, { archived_at: archivedAt, role: 'viewer', can_run: false, can_manage: false });
+    expect(screenText()).toContain(rp.who.recover);
+    expect(screen.queryByLabelText(rp.recovery.check)).toBeNull();
+  });
+});
+
+describe('the clock after the page was away without a visibility change', () => {
+  it('a jump of the system clock (wake from sleep) does not read as no progress before the server answers', async () => {
+    let hold = false;
+    const last = minutesAgo(4);
+    await open(() => live({}, RUNNING, { last_event_at: last }), {}, false, {
+      'GET /api/v1/runs/run1': () => (hold ? new Promise<Response>(() => {}) : json(200, live({}, RUNNING, { last_event_at: last }))),
+    });
+    expect(screenText()).not.toContain('새 진행 기록');
+    hold = true;
+    await advance(5000); // a poll starts and never answers
+    vi.setSystemTime(new Date(Date.now() + 30 * 60_000));
+    await advance(5000);
+    expect(screenText()).not.toContain('새 진행 기록');
+  });
+});
+
+describe('switching to another run', () => {
+  it('the clock of the run left behind does not tick on the finished run opened next', async () => {
+    const done = () => live({ id: 'run2', status: 'completed', finished_at: minutesAgo(100), duration_seconds: 600 }, [stage({ key: 'report', state: 'succeeded' })], {}, 100);
+    await open(() => live({}, RUNNING), {}, false, { 'GET /api/v1/runs/run2': () => json(200, done()) });
+    expect(screenText()).toContain('시작한 지 12분');
+    window.history.replaceState(null, '', '/#/projects/p1/runs/run2');
+    await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    await flush();
+    expect(screenText()).toContain('걸린 시간 10분');
+    await advance(30 * 60_000);
+    expect(screenText()).not.toContain('시작한 지');
+    expect(screenText()).toContain('걸린 시간 10분');
+    expect(screenText()).not.toContain('새 진행 기록');
+  });
+});
+
+describe('a partial run whose stages were only skipped', () => {
+  it('names the skipped stage and its reason instead of saying nothing', async () => {
+    await open(() => live({ status: 'partial', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'documents', state: 'skipped', reasons: ['no_documents'] })]));
+    expect(sentence()).toContain('일부만 끝났습니다.');
+    expect(sentence()).toContain('제외된 곳: 문서 읽기 단계.');
+    expect(sentence()).toContain(rp.headline.reportNone);
   });
 });

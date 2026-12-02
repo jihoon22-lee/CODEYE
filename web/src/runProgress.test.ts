@@ -143,7 +143,7 @@ describe('no new progress', () => {
     const stages = [{ key: 'static_analysis', state: 'running' }];
     expect(quietNotice(quiet(stages, 4), NOW, true)).toBeNull();
     const notice = quietNotice(quiet(stages, 7), NOW, true);
-    expect(notice?.minutes).toBe(7);
+    expect(notice?.quietMs).toBe(7 * 60_000);
     expect(notice?.lastAt.toISOString()).toBe(at(7));
   });
 
@@ -206,7 +206,7 @@ describe('failure headline', () => {
   });
 
   it('covers a cancelled run, a recovery wait and a run status the server may add', () => {
-    expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }])).text).toBe('분석을 취소했습니다. 멈춘 곳: 빌드 단계.');
+    expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }])).text).toBe('분석이 취소되었습니다. 멈춘 곳: 빌드 단계.');
     expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }], { report: { revision: 1 } })).text).toContain(r.headline.reportSoFar);
     expect(failureHeadline(ended('recovery_required', [{ key: 'code_review', state: 'running' }])).text).toBe(`${r.headline.recovery}`);
     expect(failureHeadline(ended('timed_out', [{ key: 'test', state: 'failed', counts: { timed_out: 1 } }])).text).toContain(r.headline.timedOut);

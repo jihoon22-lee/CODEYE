@@ -46,17 +46,20 @@ export const runProgressKo = {
     runningJustNow: '방금 시작했습니다',
     requested: (span: string) => `요청한 지 ${span}`,
     took: (span: string) => `걸린 시간 ${span}`,
+    lessThanMinute: '1분 미만',
     minutes: (n: number) => `${n}분`,
     hours: (h: number, m: number) => (m === 0 ? `${h}시간` : `${h}시간 ${m}분`),
     days: (d: number, h: number) => (h === 0 ? `${d}일` : `${d}일 ${h}시간`),
+    dated: (month: number, day: number, clock: string) => `${month}월 ${day}일 ${clock}`,
     seconds: (n: number) => `${n}초`,
     minutesSeconds: (m: number, s: number) => (s === 0 ? `${m}분` : `${m}분 ${s}초`),
   },
 
   // No new progress record for a while. It says what the page knows, not that the run is stuck.
   quiet: {
-    title: (minutes: number) => `${minutes}분째 새 진행 기록이 없습니다.`,
-    last: (clock: string) => `마지막 진행 기록은 ${clock}입니다.`,
+    title: (span: string) => `${span}째 새 진행 기록이 없습니다.`,
+    // The time is in the viewer's time zone; a record from another day carries its date.
+    last: (when: string) => `마지막 진행 기록은 ${when}입니다(이 화면의 시간대 기준).`,
     reassure: '큰 빌드나 긴 모델 호출처럼 한동안 조용한 단계도 있어서, 기다리면 이어질 수 있습니다.',
     cancelOption: '기다리지 않으려면 분석을 취소할 수 있습니다.',
     cancelNotAllowed: '취소는 소유자·관리 담당·실행 담당이 할 수 있습니다.',
@@ -69,13 +72,14 @@ export const runProgressKo = {
     failed: '분석이 실패했습니다.',
     timedOut: '시간이 초과되어 분석이 끝나지 못했습니다.',
     partial: '일부만 끝났습니다.',
-    cancelled: '분석을 취소했습니다.',
+    cancelled: '분석이 취소되었습니다.',
     recovery: '분석하던 컴퓨터에서 작업이 모두 멈췄는지 확인하지 못했습니다.',
     noStage: '어느 단계에서 멈췄는지 기록이 없습니다.',
     failedAt: (noun: string) => `멈춘 곳: ${noun}.`,
     notFinished: (noun: string) => `끝나지 못한 곳: ${noun}.`,
     lastStage: (noun: string) => `마지막 단계: ${noun}.`,
-    reason: (text: string) => `사유: ${text}.`,
+    reason: (text: string, hint: string | null) => (hint === null ? `사유: ${text}.` : `사유: ${text}. ${hint}.`),
+    skippedAt: (noun: string) => `제외된 곳: ${noun}.`,
     reasonUnknown: '사유: 이 화면이 설명하지 못하는 코드입니다. 세부 단계에서 확인할 수 있습니다.',
     timedOutCount: (n: number) => `시간 초과 ${n}건.`,
     reportKept: '끝난 부분의 결과는 보고서에서 볼 수 있습니다.',
@@ -83,7 +87,8 @@ export const runProgressKo = {
     reportSoFar: '그때까지의 결과는 보고서에서 볼 수 있습니다.',
     toStages: '단계별 결과 보기',
     toGaps: '보고서에서 빠진 부분 보기',
-    gapsLoading: '보고서의 빠진 부분을 아직 열 수 없습니다. 보고서가 열린 뒤 다시 눌러 주세요.',
+    gapsLoading: '보고서를 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.',
+    gapsFailed: '보고서를 불러오지 못했습니다. 보고서 영역의 다시 가져오기를 먼저 눌러 주세요.',
   },
 
   // Cancel flow: the states the run passes through, from its status.
@@ -104,19 +109,23 @@ export const runProgressKo = {
 
   // Who may act, shown instead of a control the viewer may not use.
   who: {
-    cancel: '🔒 내 역할로는 취소를 요청할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있습니다.',
     retry: '🔒 내 역할로는 다시 시도할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있습니다.',
-    recover: '🔒 내 역할로는 이 확인을 할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있으니, 그분께 요청하세요.',
+    recover: '🔒 내 역할로는 이 확인을 할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있으니 그분께 요청해야 합니다.',
   },
 
   // recovery_required in the user's question.
   recovery: {
     title: '분석하던 컴퓨터에서 작업이 끝났는지 확인해 주세요',
     what: '무슨 일이 있었나요? 분석을 맡은 컴퓨터가 응답하지 않아, 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
-    meaning: '확인한다는 것은 그 컴퓨터에서 이 분석의 프로그램이 더 돌고 있지 않다는 것을 알고 있다고 알리는 일입니다. 모르면 서비스를 운영하는 분에게 물어보세요.',
-    after: '그다음에는? 확인을 기록하면 같은 입력으로 분석을 처음부터 다시 실행합니다. 확인 기록은 감사 기록에 남습니다.',
+    meaning: '확인한다는 것은 그 컴퓨터에서 이 분석의 프로그램이 더 돌고 있지 않다는 것을 알고 있다고 알리는 일입니다. 모르면 서비스를 운영하는 분에게 문의해야 합니다.',
+    after: '그다음에는? 확인을 기록하면 같은 입력으로 분석을 처음부터 다시 실행하려고 합니다. 다시 실행하지 못하면 확인만 기록되고 이 실행은 "실패"로 끝납니다. 확인 기록은 감사 기록에 남습니다.',
+    afterArchived: '이 프로젝트는 보관되어 있어, 확인을 기록해도 분석을 다시 실행하지 않습니다. 이 실행은 "실패"로 끝나며, 보관을 풀면 새로 분석할 수 있습니다. 확인 기록은 감사 기록에 남습니다.',
+    recordOnly: '확인만 기록',
+    unconfirmedStage: '? 중단 여부 미확인',
+    stoppingStage: '■ 멈추는 중',
+    lastRecord: (when: string) => `마지막 진행 기록 ${when}`,
     technical: '기술 세부 정보',
-    technicalBody: '상태 이름은 recovery_required입니다. 분석을 맡은 노드가 임대(lease)를 잃었거나 응답하지 않아 하위 프로세스의 정리를 확인하지 못한 상태입니다. 노드에서 codeye status나 작업 관리자로 이 실행의 프로세스가 남아 있지 않은지 볼 수 있습니다.',
+    technicalBody: '상태 이름은 recovery_required입니다. 분석을 맡은 노드가 한동안 응답하지 않아 그 노드에서 하위 프로세스가 끝났는지 확인하지 못한 상태입니다. 노드에서 codeye status나 작업 관리자로 이 실행의 프로세스가 남아 있지 않은지 볼 수 있습니다.',
     check: '그 컴퓨터에 이 분석의 프로그램이 남아 있지 않음을 확인했습니다',
     note: '확인하기 전에는 다시 실행하지 않습니다. 같은 컴퓨터에서 이전 작업이 계속 돌고 있으면 새 작업과 겹칠 수 있기 때문입니다.',
   },
