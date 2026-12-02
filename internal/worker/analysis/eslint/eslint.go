@@ -407,7 +407,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		}
 		body = managedJavaScriptConfig(a.plugins, moduleAbs, args)
 	} else if a.typed {
-		body = typedConfig(a.plugins, mod, moduleAbs)
+		body = typedConfig(a.plugins, mod, moduleAbs, typedLintFiles(mod, workspace))
 	}
 	suppressions := filepath.Join(dirs["cfg"], "eslint-suppressions.json")
 	if analysis.WriteFileExclusive(configPath, []byte(body)) != nil || analysis.WriteFileExclusive(suppressions, []byte("{}\n")) != nil {

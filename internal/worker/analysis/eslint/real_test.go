@@ -1,7 +1,10 @@
 package eslint
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -351,8 +354,8 @@ func TestRealESLintTypedDoesNotLoadTSConfigPlugins(t *testing.T) {
 	cfgDir := t.TempDir()
 	cfg := filepath.Join(cfgDir, "eslint.config.cjs")
 	sup := filepath.Join(cfgDir, "eslint-suppressions.json")
-	mod := jsts.Module{Dir: "."}
-	if err := os.WriteFile(cfg, []byte(typedConfig(typed.plugins, mod, dir)), 0o600); err != nil {
+	mod := jsts.Module{Dir: ".", TSFiles: []string{"src/main.ts"}}
+	if err := os.WriteFile(cfg, []byte(typedConfig(typed.plugins, mod, dir, typedLintFiles(mod, dir))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(sup, []byte("{}\n"), 0o600); err != nil {
@@ -461,6 +464,73 @@ func TestRealESLintTypedProgramDiagnostics(t *testing.T) {
 		doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
 		if res.Status != c.status || res.Reason != c.reason || !slices.Contains(doc.Limitations, c.lim) {
 			t.Fatalf("%s: %s/%s %v %+v %+v", c.name, res.Status, res.Reason, doc.Limitations, doc.ToolErrors, doc.Observations)
+		}
+	}
+}
+
+// The program's own errors go on the first linted file in path order that
+// is in the program and parses, whatever order ESLint's asynchronous reads
+// complete in (docs/ANALYZERS.md#jsts-실행). src/a.ts does not parse, so the
+// anchor is src/b.ts, the largest file (its read tends to finish last); the
+// raw output is the same on every run.
+func TestRealESLintTypedProgramErrorsOnAFixedFile(t *testing.T) {
+	typed := newReal(t, true)
+	dir := t.TempDir()
+	tree := map[string]string{
+		"package.json":  pkgJSON,
+		"tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"types\":[\"missing-lib\"]},\"include\":[\"src\"]}\n",
+		"src/a.ts":      fixBroken,
+		"src/b.ts":      "export const big: number[] = [" + strings.Repeat("1, ", 200000) + "1];\n",
+	}
+	for i := range 20 {
+		tree[fmt.Sprintf("src/m%02d.ts", i)] = fmt.Sprintf("export const v%d: number = %d;\n", i, i)
+	}
+	packtest.WriteTree(t, dir, tree)
+	mod := jsts.Module{Dir: "."}
+	for p := range tree {
+		if strings.HasSuffix(p, ".ts") {
+			mod.TSFiles = append(mod.TSFiles, p)
+		}
+	}
+	slices.Sort(mod.TSFiles)
+	cfgDir := t.TempDir()
+	cfg := filepath.Join(cfgDir, "eslint.config.cjs")
+	sup := filepath.Join(cfgDir, "eslint-suppressions.json")
+	if err := os.WriteFile(cfg, []byte(typedConfig(typed.plugins, mod, dir, typedLintFiles(mod, dir))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sup, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var first []byte
+	for run := range 5 {
+		res := (&executor.Executor{}).Run(context.Background(), executor.Spec{Executable: typed.script.Node.Executable, Args: typed.script.Argv(CheckArgs(cfg, sup, []string{"."})...),
+			WorkspaceRoot: dir, Dir: dir, TempParent: cfgDir, Env: typed.script.Env(), Timeout: 2 * time.Minute, StdoutLimit: 16 << 20, StderrLimit: 1 << 20})
+		var results []struct {
+			FilePath string `json:"filePath"`
+			Messages []struct {
+				RuleID  *string `json:"ruleId"`
+				Message string  `json:"message"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(res.Stdout.Data, &results); err != nil {
+			t.Fatalf("run %d: %s %v %s", run+1, res.Status, err, res.Stderr.Data)
+		}
+		var on []string
+		for _, r := range results {
+			for _, m := range r.Messages {
+				if m.RuleID != nil && *m.RuleID == "codeye/program-diagnostics" && strings.Contains(m.Message, " program: ") {
+					on = append(on, filepath.ToSlash(strings.TrimPrefix(r.FilePath, dir)))
+				}
+			}
+		}
+		if len(on) != 1 || on[0] != "/src/b.ts" {
+			t.Fatalf("run %d: program errors on %v, want once on /src/b.ts", run+1, on)
+		}
+		if first == nil {
+			first = res.Stdout.Data
+		} else if !bytes.Equal(first, res.Stdout.Data) {
+			t.Fatalf("run %d: raw output differs from the first run", run+1)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package eslint
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
@@ -88,8 +89,25 @@ func baselineConfig(p plugins, mod jsts.Module) string {
 // is jsts.GapCodes, shared with the tsc adapter). typescript-eslint cannot
 // tell a rule that a type came from a module it could not resolve; without
 // this signal a type-aware run with missing dependencies would look complete.
+//
+// The program's own errors go on one fixed file: the first of the linted
+// files (LINT, sorted) that is in the program and parses. ESLint 10 reads
+// every file asynchronously and lints each as its read completes, so "the
+// first file linted" follows I/O timing; attached to it, the raw output and
+// the order of the tool records would change between runs.
 const programRule = `const GAP = new Set(%GAP%);
-const reported = new WeakSet();
+const LINT = %LINT%;
+const anchors = new WeakMap();
+const reported = new Set();
+function anchor(p) {
+  if (!anchors.has(p)) {
+    anchors.set(p, LINT.find((f) => {
+      const sf = p.getSourceFile(f);
+      return sf !== undefined && p.getSyntacticDiagnostics(sf).length === 0;
+    }));
+  }
+  return anchors.get(p);
+}
 function flat(m) {
   if (typeof m === "string") return m;
   let s = m.messageText;
@@ -104,8 +122,8 @@ const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagn
     return { Program(node) {
       const p = s.program;
       const sf = s.esTreeNodeToTSNodeMap.get(node);
-      if (!reported.has(p)) {
-        reported.add(p);
+      if (context.filename === anchor(p) && !reported.has(context.filename)) {
+        reported.add(context.filename);
         const seen = new Set();
         for (const d of [...p.getConfigFileParsingDiagnostics(), ...p.getOptionsDiagnostics(), ...p.getGlobalDiagnostics()]) {
           if (d.category !== 1) continue;
@@ -132,14 +150,15 @@ const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagn
 // The project is "./tsconfig.json" relative to tsconfigRootDir: a relative
 // path without glob characters is used as is, while an absolute workspace
 // path holding "(", "[" or "*" would be expanded as a glob (measured,
-// typescript-eslint 8.73 resolveProjectList).
-func typedConfig(p plugins, mod jsts.Module, moduleAbs string) string {
+// typescript-eslint 8.73 resolveProjectList). lint are the absolute paths of
+// the files the task lints, sorted (typedLintFiles).
+func typedConfig(p plugins, mod jsts.Module, moduleAbs string, lint []string) string {
 	var b strings.Builder
 	b.WriteString("\"use strict\";\n")
 	b.WriteString("// CODEYE-managed ESLint configuration " + TypedRulePackID + " v" + TypedRulePackVersion + " (generated for one task; never the repository's).\n")
 	b.WriteString("const tseslint = require(" + lit(p.tseslint.Entry) + ");\n")
 	b.WriteString("const TS = " + lit(tsGlobs) + ";\n")
-	b.WriteString(strings.Replace(programRule, "%GAP%", lit(jsts.GapCodes), 1))
+	b.WriteString(strings.NewReplacer("%GAP%", lit(jsts.GapCodes), "%LINT%", lit(lint)).Replace(programRule))
 	b.WriteString("module.exports = [\n")
 	b.WriteString("  { name: \"codeye/ignores\", ignores: " + lit(ignores(mod, true)) + " },\n")
 	b.WriteString("  ...tseslint.configs.recommendedTypeCheckedOnly.filter((c) => c.name !== \"typescript-eslint/eslint-recommended\").map((c) => ({ ...c, files: TS })),\n")
@@ -147,4 +166,21 @@ func typedConfig(p plugins, mod jsts.Module, moduleAbs string) string {
 	b.WriteString("    languageOptions: { parserOptions: { project: [\"./tsconfig.json\"], tsconfigRootDir: " + lit(moduleAbs) + " } } },\n")
 	b.WriteString("];\n")
 	return b.String()
+}
+
+// typedLintFiles are the absolute paths of the module's TypeScript files the
+// type-aware configuration lints, in manifest order (sorted): the files whose
+// name ends exactly as tsGlobs (the globs are case-sensitive, jsts.IsTS is
+// not).
+func typedLintFiles(mod jsts.Module, workspace string) []string {
+	out := []string{}
+	for _, f := range mod.TSFiles {
+		for _, g := range tsGlobs {
+			if strings.HasSuffix(f, strings.TrimPrefix(g, "**/*")) {
+				out = append(out, filepath.Join(workspace, filepath.FromSlash(f)))
+				break
+			}
+		}
+	}
+	return out
 }
