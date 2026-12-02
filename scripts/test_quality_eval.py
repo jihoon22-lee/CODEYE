@@ -914,6 +914,22 @@ class RelaySettingsTests(unittest.TestCase):
         self.assertEqual(len(refusal), 1)
         self.assertIn("largest single-request reservation", refusal[0])
 
+    def test_a_capture_on_a_test_ledger_is_gated_on_reservations_and_requests_only(self):
+        # A capture with no history at a 32,000-token output cap: its upper estimate is above the
+        # test ledger's default 9.99 USD, but every request settles at the fake upstream's usage.
+        largest = quality_eval.largest_reservation({"review_output_tokens": 32000}, {**self.RELAY, "max_output_tokens": 32768}, (5, 10))
+        est = {"upper": {"ledger_microusd": 40_000_000, "calls": 120}}
+        test = {"remaining_microusd": 9_990_000, "max_requests": 200, "requests": 0, "halted": False, "upstream": "test-loopback"}
+        self.assertTrue(quality_eval.dry_run_spend(test))
+        self.assertEqual(quality_eval.budget_gate(est, test, 1_000_000, 5, largest=largest), [])
+        self.assertIn("exceeds remaining", quality_eval.budget_gate(est, {**test, "upstream": "anthropic"}, 1_000_000, 5,
+                                                                    largest=largest)[0])
+        # The relay still reserves the largest request and counts every request.
+        self.assertIn("largest single-request reservation",
+                      quality_eval.budget_gate(est, {**test, "remaining_microusd": largest}, 1_000_000, 5, largest=largest)[0])
+        self.assertIn("--max-requests", quality_eval.budget_gate(est, {**test, "max_requests": 100}, 1_000_000, 5,
+                                                                 largest=largest)[0])
+
     def test_the_capture_must_match_the_run_and_wins_over_other_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             sliced = [{"role": r, "input_bytes": 20000} for r in ("documents", "investigate", "verify") + ("investigate", "verify") * 3]

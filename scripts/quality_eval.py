@@ -804,7 +804,13 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
     """Refusal reasons (empty when the batch may start). largest: the largest single-request
     reservation of the run (largest_reservation). The relay reserves it before a call however
     little the call then costs, so even a plan within the estimate is refused at its first large
-    call when the remaining budget cannot hold that reservation."""
+    call when the remaining budget cannot hold that reservation.
+
+    On a test ledger (a relay started with --test-upstream, upstream test-loopback) the amount
+    estimate is not compared: every request settles at the fake upstream's usage, so the estimate
+    is no spend there (dry_run_spend). The relay still reserves before each request and counts
+    every request, so the largest single reservation and the request count are checked as on a
+    real ledger."""
     reasons = []
     if report.get("halted"):
         reasons.append("relay_halted")
@@ -813,7 +819,7 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
     # other run on its upper, as before.
     gate, name = (est["admission"], f"expected x {est['admission']['factor']}") if "admission" in est \
         else (est["upper"], "upper estimate")
-    if gate["ledger_microusd"] > remaining:
+    if gate["ledger_microusd"] > remaining and not dry_run_spend(report):
         reasons.append(f"{name} {gate['ledger_microusd']} microUSD exceeds remaining "
                        f"{report['remaining_microusd']} minus reserve {reserve_microusd}")
     elif largest > remaining:
@@ -829,6 +835,12 @@ def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
                        f"{report['max_requests'] - report['requests']} minus reserve {request_reserve}: "
                        f"start a new relay ledger with --max-requests {need} (at most 5000 with --messages-front)")
     return reasons
+
+
+def dry_run_spend(report):
+    """Whether a ledger --report is a test ledger: its charges are the fake upstream's usage, not
+    the estimate's amounts (budget_gate)."""
+    return report.get("upstream") == "test-loopback"
 
 
 def parse_usd(text):
@@ -1887,7 +1899,8 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                     stopped = "relay_halted"
                     break
                 upper = est_next(queue[0])
-                if (report["remaining_microusd"] - reserve < max(upper["ledger_microusd"], largest)
+                need = largest if dry_run_spend(report) else max(upper["ledger_microusd"], largest)
+                if (report["remaining_microusd"] - reserve < need
                         or report["max_requests"] - report["requests"] - args.request_reserve
                         < upper.get("requests", upper.get("calls", 0))):
                     stopped = "budget_reserve_reached"
