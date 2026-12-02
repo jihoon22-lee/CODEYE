@@ -186,7 +186,10 @@ type ReviewCall struct {
 	Model   string `json:"model"`
 	// Effort is the reasoning effort the call sent; absent when it sent
 	// none (and in reports of records without the field).
-	Effort        string `json:"effort,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	// OutputCap is the output cap of a call the provider stopped at that
+	// cap (outcome model_output_incomplete); absent otherwise.
+	OutputCap     int    `json:"output_cap,omitempty"`
 	Version       string `json:"opencode_version"`
 	PackDigest    string `json:"pack_sha256"`
 	RequestDigest string `json:"request_sha256"`

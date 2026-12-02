@@ -63,7 +63,8 @@ func TestCollectStepsJoinsTheTurns(t *testing.T) {
 		"permission":         {stepEvents([]map[string]any{{"type": "step_start"}, {"type": "permission"}}), "policy_blocked"},
 		"no final step":      {stepEvents(toolStep("codeye_list_files", 1)), "model_output_incomplete"},
 		"after the answer":   {stepEvents(answerStep(answer), toolStep("codeye_list_files", 1)), "model_output_invalid"},
-		"length stop":        {strings.Replace(stepEvents(answerStep(answer)), `"stop"`, `"length"`, 1), "model_output_incomplete"},
+		"length stop":        {strings.Replace(stepEvents(answerStep(answer)), `"stop"`, `"length"`, 1), LimOutputCapReached},
+		"filter stop":        {strings.Replace(stepEvents(answerStep(answer)), `"stop"`, `"content-filter"`, 1), "model_output_incomplete"},
 		"wrong proof":        {stepEvents(toolStep("codeye_list_files", 1), answerStep(strings.ReplaceAll(answer, "a", "b"))), reasonProofMismatch},
 		"answer only before": {stepEvents([]map[string]any{{"type": "step_start"}, {"type": "text", "text": answer}, {"type": "tool_use", "tool": "codeye_list_files"}, {"type": "step_finish", "reason": "tool-calls"}}, answerStep("")), "model_output_invalid"},
 	} {

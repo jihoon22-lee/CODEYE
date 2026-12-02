@@ -516,6 +516,9 @@ func validateLedger(r Report) error {
 		if c.Effort != "" && !domain.ValidModelEffort(c.Effort) {
 			return invalidf("review call effort %q is not a known effort level", c.Effort)
 		}
+		if !record.ValidCallOutputCap(c.OutputCap, c.Outcome) {
+			return invalidf("review call output cap %d is not one of a call stopped at its cap", c.OutputCap)
+		}
 		if c.Purpose != "" {
 			if workflow || n < WorkflowReviewSince || c.Purpose != record.WorkflowSelectionPurpose ||
 				c.Role != record.StageDocuments || c.TaskKey != "review.documents" {

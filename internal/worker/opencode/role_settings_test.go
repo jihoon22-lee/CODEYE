@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // captureRun answers the version probe and the model call and keeps the
@@ -179,19 +181,133 @@ func TestRoleSettingsValidation(t *testing.T) {
 	}
 }
 
-// A role's output cap is accepted only up to what OpenCode sends
-// (OpenCode 1.19.6 sends min(declared, 32000)), so the configured, sent and
-// priced caps agree.
-func TestRoleOutputCapIsWhatOpenCodeSends(t *testing.T) {
-	if MaxRoleOutputTokens != 32000 {
-		t.Fatalf("role output cap bound %d", MaxRoleOutputTokens)
+// TC-448: a role's output cap goes up to the review budget's largest
+// output, which is also the relay's largest --max-output-tokens and the
+// largest cap a call record carries; above OpenCode's default it is
+// carried by OpenCode's maximum (TestDeclaredCapAboveOpenCodeDefault).
+func TestRoleOutputCapRange(t *testing.T) {
+	if MaxRoleOutputTokens != MaxOutputTokens || MaxOutputTokens != record.MaxCallOutputCap || HighEffortOutputTokens > MaxRoleOutputTokens {
+		t.Fatalf("role cap %d, budget %d, record %d, high effort %d", MaxRoleOutputTokens, MaxOutputTokens, record.MaxCallOutputCap, HighEffortOutputTokens)
 	}
-	if err := ValidRoleSettings("", map[string]RoleSetting{"verify": {OutputTokens: 32000}}); err != nil {
+	for _, n := range []int{MinOutputTokens, 32000, 48000, HighEffortOutputTokens, MaxRoleOutputTokens} {
+		if err := ValidRoleSettings("", map[string]RoleSetting{"verify": {OutputTokens: n}}); err != nil {
+			t.Fatalf("%d: %v", n, err)
+		}
+	}
+	for _, n := range []int{MinOutputTokens - 1, MaxRoleOutputTokens + 1} {
+		err := ValidRoleSettings("", map[string]RoleSetting{"verify": {OutputTokens: n}})
+		if err == nil || !strings.Contains(err.Error(), "65536") || !strings.Contains(err.Error(), "roles.verify.output_tokens") {
+			t.Fatalf("%d: %v", n, err)
+		}
+	}
+}
+
+// TC-448: the cap a call declares is the one the managed environment
+// raises OpenCode's maximum to; a call that declares 32000 or less, or
+// nothing, leaves it unset (executor TestOutputTokenMaxOnlyAboveDefault).
+func TestDeclaredCapAboveOpenCodeDefault(t *testing.T) {
+	dir := t.TempDir()
+	key := writeCredential(t, dir, `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789"}`, 0o600)
+	descriptor := filepath.Join(dir, "relay.json")
+	if err := os.WriteFile(descriptor, []byte(`{"base_url":"http://127.0.0.1:4567/v1","token":"tok-0123456789abcdef0123456789abcdef","model":"claude-opus-5-5"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := ValidRoleSettings("", map[string]RoleSetting{"verify": {OutputTokens: 32001}})
-	if err == nil || !strings.Contains(err.Error(), "32000") || !strings.Contains(err.Error(), "roles.verify.output_tokens") {
-		t.Fatalf("over the sent cap: %v", err)
+	role := func(r RoleSetting) map[string]RoleSetting { return map[string]RoleSetting{"investigate": r} }
+	for name, c := range map[string]struct {
+		cfg  Config
+		want int
+	}{
+		"key, none":           {Config{Model: "anthropic/claude-opus-5-5", CredentialFile: key}, 0},
+		"key, 32000":          {Config{Model: "anthropic/claude-opus-5-5", CredentialFile: key, Roles: role(RoleSetting{OutputTokens: 32000})}, 32000},
+		"key, 48000":          {Config{Model: "anthropic/claude-opus-5-5", CredentialFile: key, Roles: role(RoleSetting{OutputTokens: 48000})}, 48000},
+		"key, xhigh":          {Config{Model: "anthropic/claude-opus-5-5", CredentialFile: key, Effort: "xhigh"}, 64000},
+		"relay, budget":       {Config{Model: "codeye-gateway/claude-opus-5-5", RelayFile: descriptor}, DefaultOutputTokens},
+		"relay, budget 65536": {Config{Model: "codeye-gateway/claude-opus-5-5", RelayFile: descriptor, OutputTokens: 65536}, 65536},
+		"relay, role 64000":   {Config{Model: "codeye-gateway/claude-opus-5-5", RelayFile: descriptor, Roles: role(RoleSetting{OutputTokens: 64000})}, 64000},
+	} {
+		cfg := c.cfg
+		cfg.Executable, cfg.Timeout = filepath.Join(dir, "opencode"), 10*time.Minute
+		var seen executor.Spec
+		reply := cfg.Review(t.Context(), captureRun(t, &seen), Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)})
+		if reply.Reason != "" || reply.OutputCap != c.want || executor.DeclaredOutputCap(seen.OpenCodeProvider) != c.want {
+			t.Errorf("%s: %s, reply cap %d, declared %d, want %d", name, reply.Reason, reply.OutputCap, executor.DeclaredOutputCap(seen.OpenCodeProvider), c.want)
+		}
+		profile := executor.ManagedProfile(seen.OpenCodeModel, seen.OpenCodeProvider, seen.Timeout)
+		if c.want > 0 && !strings.Contains(profile, `"output":`+strconv.Itoa(c.want)) {
+			t.Errorf("%s: profile %s", name, profile)
+		}
+	}
+}
+
+// TC-449: a call at effort xhigh or max on a Claude model whose role sets
+// no output cap declares HighEffortOutputTokens and gets the time limit of
+// that cap; an explicit cap or time limit, another effort and a model that
+// is not a Claude model keep what they had.
+func TestHighEffortDefaultsTheCapAndTheTimeout(t *testing.T) {
+	descriptor := filepath.Join(t.TempDir(), "relay.json")
+	role := func(r RoleSetting) map[string]RoleSetting { return map[string]RoleSetting{"investigate": r} }
+	for name, c := range map[string]struct {
+		cfg     Config
+		role    string
+		cap     int
+		timeout time.Duration
+	}{
+		"model-wide xhigh":        {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
+		"role max":                {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "max"})}, "investigate", 64000, 1200 * time.Second},
+		"other role":              {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "max"})}, "verify", 0, 600 * time.Second},
+		"high":                    {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "high"}, "verify", 0, 600 * time.Second},
+		"explicit cap":            {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "xhigh", OutputTokens: 32000})}, "investigate", 32000, 600 * time.Second},
+		"explicit time":           {Config{Model: "anthropic/claude-sonnet-5-5", Roles: role(RoleSetting{Effort: "xhigh", TimeoutSeconds: 900})}, "investigate", 64000, 900 * time.Second},
+		"longer model time":       {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Timeout: 1500 * time.Second}, "verify", 64000, 1500 * time.Second},
+		"role model not claude":   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Roles: role(RoleSetting{Model: "other-model"})}, "investigate", 0, 600 * time.Second},
+		"not claude":              {Config{Model: "openai/gpt-6.2-sol", Effort: "xhigh"}, "verify", 0, 600 * time.Second},
+		"router claude":           {Config{Model: "openrouter/anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
+		"probe":                   {Config{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}, "probe", 64000, 1200 * time.Second},
+		"relay budget":            {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor}, "verify", DefaultOutputTokens, 600 * time.Second},
+		"relay xhigh":             {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh"}, "verify", 64000, 1200 * time.Second},
+		"relay xhigh, budget max": {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, Effort: "xhigh", OutputTokens: 65536}, "verify", 65536, 1229 * time.Second},
+		"relay budget max":        {Config{Model: "codeye-gateway/claude-sonnet-5-5", RelayFile: descriptor, OutputTokens: 65536}, "verify", 65536, 1229 * time.Second},
+		"relay gpt xhigh":         {Config{Model: "codeye-gateway/gpt-6.2-sol", RelayFile: descriptor, Effort: "xhigh"}, "verify", DefaultOutputTokens, 600 * time.Second},
+	} {
+		cfg := c.cfg
+		if cfg.Timeout == 0 {
+			cfg.Timeout = DefaultTimeout
+		}
+		if got, timeout := cfg.RoleLimits(c.role); got != c.cap || timeout != c.timeout {
+			t.Errorf("%s: cap %d, timeout %s; want %d, %s", name, got, timeout, c.cap, c.timeout)
+		}
+	}
+	for cap, want := range map[int]time.Duration{0: 600 * time.Second, 32000: 600 * time.Second, 32001: 601 * time.Second, 48000: 900 * time.Second, 64000: 1200 * time.Second} {
+		if got := CallTimeout(DefaultTimeout, cap); got != want {
+			t.Errorf("CallTimeout(600s, %d) = %s, want %s", cap, got, want)
+		}
+	}
+	if got := CallTimeout(1700*time.Second, 65536); got != 1700*time.Second {
+		t.Errorf("a longer base stays: %s", got)
+	}
+	if got := CallTimeout(time.Second, 200000); got != MaxTimeout {
+		t.Errorf("bounded by MaxTimeout: %s", got)
+	}
+}
+
+// TC-450: a reply the provider stopped at its output cap (OpenCode's
+// finish reason length) stays model_output_incomplete and says so with
+// the cap the call declared; another incomplete finish does not.
+func TestCapStopIsTold(t *testing.T) {
+	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789"}`, 0o600)
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: time.Minute, Effort: "xhigh"}
+	for finish, capped := range map[string]bool{"length": true, "content-filter": false} {
+		run := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful(Version + "\n")
+			}
+			proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
+			return successful(strings.Replace(events(`{"workspace_proof":"`+strings.TrimSpace(string(proof))+`","result":{}}`), `"reason":"stop"`, `"reason":"`+finish+`"`, 1))
+		})
+		reply := cfg.Review(t.Context(), run, Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)})
+		if reply.Reason != "model_output_incomplete" || reply.OutputCapReached != capped || reply.OutputCap != HighEffortOutputTokens || reply.Effort != "xhigh" || reply.Output != nil {
+			t.Fatalf("%s: %+v", finish, reply)
+		}
 	}
 }
 

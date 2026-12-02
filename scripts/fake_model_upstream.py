@@ -59,6 +59,13 @@ verify task ends incomplete. In a triage answer the chosen group cites such
 an ID (problem or harmless; the group is rejected) and the answer adds an
 entry for a group the request did not offer (`triage_group_unknown`).
 
+`--mode capped` answers every request as a model that used its whole output
+cap: the output usage is the request's cap, the text stops halfway, and the
+reply ends with the provider's cap stop (Messages `stop_reason: max_tokens`,
+Responses `status: incomplete` with `incomplete_details.reason:
+max_output_tokens` and a `response.incomplete` stream event). It shows what
+OpenCode and the product make of a call cut at its output cap.
+
 The investigate role also raises a candidate about the first excerpt on a
 path that is not shipped code (the request's `path_class`), beside its candidate
 about shipped code: the product does not send it to verification and the report
@@ -943,6 +950,9 @@ class FakeUpstream:
         cap = int(payload.get("max_tokens" if messages_api else "max_output_tokens") or 1)
         if self.mode == "expensive":
             usage_in, usage_out = input_bytes, cap  # the relay's bounds: input bytes and the output cap
+        elif self.mode == "capped":
+            # The whole cap was written and the answer stops mid-way.
+            usage_in, usage_out, text = max(1, input_bytes // 4), cap, text[:len(text) // 2]
         else:
             usage_in, usage_out = max(1, input_bytes // 4), min(cap, max(1, len(text) // 4))
         model = str(payload.get("model", "")) + "-fake"
@@ -955,16 +965,19 @@ class FakeUpstream:
                 usage_in, written, read = self.cache_usage(payload)
             return 200, {"id": f"msg_fake_{number}", "type": "message", "role": "assistant", "model": model,
                          "content": [{"type": "thinking", "thinking": "", "signature": f"fake-signature-{number}"}, block],
-                         "stop_reason": "tool_use" if call else "end_turn", "stop_sequence": None, "stop_details": None,
+                         "stop_reason": "max_tokens" if self.mode == "capped" else "tool_use" if call else "end_turn",
+                         "stop_sequence": None, "stop_details": None,
                          "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
                                    "cache_creation_input_tokens": written, "cache_read_input_tokens": read,
                                    # the reply carries a thinking block: its share of the billed output
                                    "output_tokens_details": {"thinking_tokens": min(usage_out, max(1, usage_out // 2))}}}
-        return 200, {"id": f"resp_fake_{number}", "object": "response", "status": "completed", "model": model,
-                     "service_tier": "default", "incomplete_details": None,
+        capped = self.mode == "capped"
+        return 200, {"id": f"resp_fake_{number}", "object": "response", "status": "incomplete" if capped else "completed", "model": model,
+                     "service_tier": "default", "incomplete_details": {"reason": "max_output_tokens"} if capped else None,
                      "output": [{"type": "function_call", "id": f"fc_{number}", "call_id": f"call_fake_{number}", "name": call["name"],
                                  "arguments": text, "status": "completed"} if call else
-                                {"type": "message", "id": f"msg_{number}", "role": "assistant", "status": "completed",
+                                {"type": "message", "id": f"msg_{number}", "role": "assistant",
+                                 "status": "incomplete" if capped else "completed",
                                  "content": [{"type": "output_text", "text": text, "annotations": []}]}],
                      "usage": {"input_tokens": usage_in, "output_tokens": usage_out,
                                "total_tokens": usage_in + usage_out,
@@ -1000,7 +1013,8 @@ def sse_events(body: dict) -> bytes:
         {"type": "response.output_text.done", "item_id": message["id"], "output_index": 0, "content_index": 0,
          "text": text, "logprobs": []},
         {"type": "response.output_item.done", "output_index": 0, "item": message},
-        {"type": "response.completed", "response": dict(body, created_at=started["created_at"])},
+        {"type": "response.incomplete" if body["status"] == "incomplete" else "response.completed",
+         "response": dict(body, created_at=started["created_at"])},
     ]
     return _sse(events)
 
@@ -1087,7 +1101,7 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ready-file", required=True, type=Path, help="fresh path; receives {\"port\": N}")
-    parser.add_argument("--mode", choices=("normal", "expensive", "fail", "unauthorized"), default="normal")
+    parser.add_argument("--mode", choices=("normal", "expensive", "fail", "unauthorized", "capped"), default="normal")
     parser.add_argument("--dump", type=Path, help="write every received payload here (dry-run analysis only)")
     parser.add_argument("--echo-text", help="append this operator text to investigate candidate titles")
     parser.add_argument("--leads", nargs="?", const="qualified", choices=("qualified", "project"), default=None, metavar="MODE",
