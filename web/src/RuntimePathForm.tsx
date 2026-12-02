@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Skeleton } from './LoadState';
 import { ApiError, runtimeTools, type Api, type RuntimePaths, type RuntimePathSettings } from './api';
 import { describeError } from './format';
 import { ko } from './locales/ko';
@@ -30,7 +31,7 @@ export function RuntimePathForm({ api, onForbidden }: { api: Api; onForbidden: (
   }, [api, onForbidden, loads]);
 
   if (!settings) {
-    if (!error) return <p role="status">{ko.accounts.admin.loading}</p>;
+    if (!error) return <Skeleton label={ko.accounts.admin.loading} shape="block" />;
     return <><p role="alert">{error}</p><button type="button" onClick={() => setLoads(n => n + 1)}>{t.reload}</button></>;
   }
   if (!settings.editable) return <p>{t.readOnly}</p>;

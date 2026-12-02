@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import type { Comparison, ComparisonEntry, FindingStatus } from './comparison';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
@@ -43,7 +44,7 @@ export function ComparisonSection({ load, reload }: { load: ComparisonLoad; relo
   return (
     <section aria-labelledby="comparison-title" className="comparison">
       <h5 id="comparison-title">{t.title}</h5>
-      {load.state === 'loading' && <p role="status">{t.loading}</p>}
+      {load.state === 'loading' && <Skeleton label={t.loading} shape="block" count={2} />}
       {load.state === 'failed' && (
         <>
           <ErrorNote error={{ ...load.error, message: `${t.loadFailed} ${load.error.message}` }} />

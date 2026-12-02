@@ -80,9 +80,17 @@
   display: none;
 }
 
-.export-mobile-nav[open] > summary > :last-child,
-.report-disclosure[open] > summary > :first-child {
+.export-mobile-nav[open] > summary > :last-child {
   rotate: 180deg;
+}
+
+/* A disclosure's chevron points right while closed and down when open, as everywhere else. */
+.report-disclosure > summary > :first-child {
+  rotate: -90deg;
+}
+
+.report-disclosure[open] > summary > :first-child {
+  rotate: 0deg;
 }
 
 .export-mobile-nav .nav {

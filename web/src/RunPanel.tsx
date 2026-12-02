@@ -38,9 +38,12 @@ type Props = {
   onBaseline?: (baseline: string | null) => void;
   // actionsTarget: the project header's action area; the start buttons go there when it is given.
   actionsTarget?: HTMLElement | null;
+  // runScreen: the panel is a run's own screen; its heading stays for assistive technology only
+  // (the run's own heading leads), the settings still serve the header's start button.
+  runScreen?: boolean;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget = null }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, isAdmin = false, actionsTarget = null, runScreen = false }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -101,7 +104,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
   return <section className="section run-panel" aria-labelledby="run-title">
     {actionsTarget && createPortal(startButtons, actionsTarget)}
     <div className="run-head">
-      <h2 id="run-title">{t.runs.title}</h2>
+      <h2 id="run-title" className={runScreen ? 'visually-hidden' : undefined}>{t.runs.title}</h2>
       {actionsTarget ? null : startButtons}
     </div>
     {!canRun && <p id="run-not-allowed" className="small">{archived

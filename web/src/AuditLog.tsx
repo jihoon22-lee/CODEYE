@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { AUDIT_ACTIONS, UUID, type AuditEvent, type AuditFilter, type AuditPage } from './accounts';
 import { ApiError } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
@@ -135,12 +136,12 @@ export function AuditLog({ load, actors, projectFilter, intro, onForbidden }: Pr
       </div>
       {invalid && <p role="alert" className="error">{invalid}</p>}
     </form>
-    {error && <><ErrorNote error={{ ...error, message: `${s.loadFailed} ${error.message}` }} /><button type="button" onClick={() => setRuns(n => n + 1)}>{s.reload}</button></>}
+    {error && <LoadError error={error} prefix={s.loadFailed} onRetry={() => setRuns(n => n + 1)} retryLabel={s.reload} />}
     <div aria-live="polite" aria-busy={loading}>
-      {loading && items.length === 0 && <p>{s.loading}</p>}
+      {loading && items.length === 0 && <Skeleton label={s.loading} shape="table" live={false} />}
       {loaded && !loading && items.length === 0 && <p>{s.empty}</p>}
     </div>
-    {items.length > 0 && <div className="table"><table>
+    {items.length > 0 && <div className="table stack"><table>
       <caption>{s.caption}</caption>
       <thead><tr>{s.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
       <tbody>{items.map(e => <AuditRow key={e.id} event={e} />)}</tbody>
@@ -169,12 +170,13 @@ function AuditRow({ event: e }: { event: AuditEvent }) {
   const target = e.target_type === null ? s.none
     : `${Object.hasOwn(s.targetTypes, e.target_type) ? s.targetTypes[e.target_type] : shorten(e.target_type, 32)}${e.target_id ? ` ${shorten(e.target_id, 12)}` : ''}`;
   const detail = detailText(e.detail);
+  const [c0, c1, c2, c3, c4, c5] = s.columns;
   return <tr>
-    <td>{formatInstant(e.occurred_at)}</td>
-    <td>{actorText(e)}</td>
-    <td>{actionLabel(e.action)}<br /><code>{shorten(e.action, 60)}</code></td>
-    <td>{target}</td>
-    <td>{e.project_id ? <code>{e.project_id}</code> : s.none}</td>
-    <td className="small">{detail === '' ? s.none : shorten(detail, 300)}{e.request_id && <><br />{s.requestId(e.request_id)}</>}</td>
+    <td data-label={c0}>{formatInstant(e.occurred_at)}</td>
+    <td data-label={c1}>{actorText(e)}</td>
+    <td data-label={c2}>{actionLabel(e.action)}<br /><code>{shorten(e.action, 60)}</code></td>
+    <td data-label={c3}>{target}</td>
+    <td data-label={c4}>{e.project_id ? <code>{e.project_id}</code> : s.none}</td>
+    <td data-label={c5} className="small">{detail === '' ? s.none : shorten(detail, 300)}{e.request_id && <><br />{s.requestId(e.request_id)}</>}</td>
   </tr>;
 }

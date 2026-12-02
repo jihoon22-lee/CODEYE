@@ -606,3 +606,33 @@ describe('cancellation', () => {
     expect(screen.getByRole('list', { name: rp.cancelFlow.label })).toBeTruthy();
   });
 });
+
+describe('loading, empty and failed lists', () => {
+  it('shows a skeleton that reads as the loading sentence, then the cause with its request ID and a retry', async () => {
+    let fail = true;
+    renderApp(backend({ 'GET /api/v1/projects': () => (fail ? apiError(503, 'UNAVAILABLE', 'm', false) : json(200, { items: [PROJECT], next_cursor: null })) }));
+    await flush();
+    const box = document.querySelector('.load-error')!;
+    expect(box.textContent).toContain(t.projects.loadFailed);
+    expect(box.textContent).toContain(t.errors.requestId('req-1'));
+    fail = false;
+    fireEvent.click(within(box as HTMLElement).getByRole('button', { name: t.projects.reload }));
+    await flush();
+    expect(document.querySelector('.load-error')).toBeNull();
+    expect(document.querySelector('ul.projects')!.textContent).toContain('sample');
+  });
+
+  it('marks the list placeholder as decoration with the loading sentence as its text', async () => {
+    renderApp(backend({ 'GET /api/v1/projects': () => new Promise<Response>(() => {}) }));
+    await flush();
+    const sk = document.querySelector('.list-panel .skeleton')!;
+    expect(sk.textContent).toBe(t.projects.loading);
+    expect(sk.querySelector('[aria-hidden="true"] .sk-bar')).not.toBeNull();
+  });
+
+  it('says the list is empty in words', async () => {
+    renderApp(backend({ 'GET /api/v1/projects': () => json(200, { items: [], next_cursor: null }) }));
+    await flush();
+    expect(screen.getByText(t.projects.listEmpty)).toBeTruthy();
+  });
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api, type Project, type ProjectDeletion, type ProjectFilter, type ProjectPage, type Provider, type Setup, type SourceRoot } from './api';
 import { QuickStart } from './QuickStart';
 import { describeError, formatClock, formatInstant, isTerminalRun, roleLabel, runStatusText, shorten, type ErrorText } from './format';
@@ -211,9 +212,9 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
         </label>
         <label className="check"><input type="checkbox" checked={filter.archived === true} onChange={e => setFilter(f => ({ ...f, archived: e.target.checked }))} /> {l.archivedToggle}</label>
       </div>
-      {error && <><ErrorNote error={{ ...error, message: `${p.loadFailed} ${error.message}` }} />{projects.length > 0 && lastOk && <p className="small">{t.stages.listPollError} {t.stages.lastConfirmed(formatClock(lastOk))}</p>}<button type="button" onClick={() => setReloads(n => n + 1)}>{p.reload}</button></>}
+      {error && <LoadError error={error} prefix={p.loadFailed} onRetry={() => setReloads(n => n + 1)} retryLabel={p.reload}>{projects.length > 0 && lastOk && <p className="small">{t.stages.listPollError} {t.stages.lastConfirmed(formatClock(lastOk))}</p>}</LoadError>}
       <div aria-live="polite" aria-busy={loading}>
-        {loading && projects.length === 0 ? <p>{p.loading}</p>
+        {loading && projects.length === 0 ? <Skeleton label={p.loading} live={false} />
           : projects.length === 0 && !error ? <p className="small">{filter.archived && !filter.name ? l.archivedEmpty : filtered ? l.noMatch : p.listEmpty}</p> : null}
       </div>
       <ul className="plain projects">
@@ -279,7 +280,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
         <div className="actions"><button type="button" onClick={() => setOpenReads(n => n + 1)}>{p.reload}</button></div>
         <p><a href={router.href({ view: 'projects' })}>{l.backToList}</a></p>
       </section>
-      : <><Breadcrumbs items={back} /><section className="project-head" role="status"><p>{p.loading}</p></section></>}
+      : <><Breadcrumbs items={back} /><section className="project-head"><Skeleton label={p.loading} shape="block" /></section></>}
   </div>;
 }
 
@@ -368,7 +369,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     </nav>}
     {tab === 'run' && <>
       <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
-        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} actionsTarget={actions}
+        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null} actionsTarget={actions} runScreen={runScreen}
         onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline }, { replace: true }) : undefined} />
       {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />}
     </>}

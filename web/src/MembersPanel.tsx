@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { MEMBER_ROLES, personName, type Member, type MemberRole } from './accounts';
 import { ApiError, type Api, type Project } from './api';
 import { describeError, roleLabel, type ErrorText } from './format';
@@ -58,10 +59,10 @@ function ManagedMembers({ api, project, me, onAccessChange }: Props) {
   return <section className="panel" aria-labelledby="members-title">
     <h2 id="members-title">{s.title}</h2>
     <p><strong>{s.myRole(roleLabel(project.role))}</strong></p>
-    {error && <><ErrorNote error={{ ...error, message: `${s.loadFailed} ${error.message}` }} /><button type="button" onClick={reload}>{s.reload}</button></>}
-    {members === null && !error && <p>{s.loading}</p>}
+    {error && <LoadError error={error} prefix={s.loadFailed} onRetry={reload} retryLabel={s.reload} />}
+    {members === null && !error && <Skeleton label={s.loading} shape="table" />}
     <div aria-live="polite">{notice && <p role="status">{notice}</p>}</div>
-    {members && <div className="table"><table>
+    {members && <div className="table stack"><table>
       <caption>{s.caption}</caption>
       <thead><tr>{s.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
       <tbody>{members.map(m => <MemberRow key={`${m.user_id}:${m.role}`} api={api} projectId={project.id} member={m} self={m.user_id === me} onChanged={changed} />)}</tbody>
@@ -77,10 +78,11 @@ function MemberRow({ api, projectId, member, self, onChanged }: { api: Api; proj
   const s = t.accounts.members;
   const name = memberName(member);
   const label = <>{name}{self && <> {s.you}</>}</>;
-  const status = <td>{member.disabled ? s.disabled : s.active}</td>;
+  const [c0, c1, c2, c3] = s.columns;
+  const status = <td data-label={c2}>{member.disabled ? s.disabled : s.active}</td>;
 
   if (member.role === 'owner') {
-    return <tr><td>{label}</td><td>{roleLabel('owner')}</td>{status}<td className="small">{s.ownerFixedRow}</td></tr>;
+    return <tr><td data-label={c0}>{label}</td><td data-label={c1}>{roleLabel('owner')}</td>{status}<td data-label={c3} className="small">{s.ownerFixedRow}</td></tr>;
   }
 
   function fail(e: unknown) {
@@ -109,15 +111,15 @@ function MemberRow({ api, projectId, member, self, onChanged }: { api: Api; proj
   }
   const busy = step === 'saving' || step === 'removing';
   return <tr>
-    <td>{label}</td>
-    <td>
+    <td data-label={c0}>{label}</td>
+    <td data-label={c1}>
       <label className="visually-hidden" htmlFor={`role-${member.user_id}`}>{s.roleFor(name)}</label>
       <select id={`role-${member.user_id}`} value={role} onChange={e => setRole(e.target.value)} disabled={busy}>
         {MEMBER_ROLES.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
       </select>
     </td>
     {status}
-    <td>
+    <td data-label={c3}>
       {step === 'confirm' || step === 'removing'
         ? <div role="group" aria-label={s.removeFor(name)}>
           <p>{s.removeConfirm(name)}{self && <> {s.removeSelf}</>}</p>

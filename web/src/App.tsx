@@ -176,9 +176,9 @@ function AccountMenu({ session, forced, current, onAccount, onLogout }: { sessio
 }
 
 function ConnectionPanel({ session, controller }: { session: SessionState; controller: SessionController }) {
-  if (session.status === 'checking') return <section className="panel" role="status"><p>{t.session.checking}</p></section>;
+  if (session.status === 'checking') return <section className="panel state-card" role="status"><p>{t.session.checking}</p></section>;
   if (session.status === 'unavailable') {
-    return <section className="panel" aria-labelledby="conn-title">
+    return <section className="panel state-card" aria-labelledby="conn-title">
       <h1 id="conn-title">{t.session.unavailable.title}</h1>
       <p role="alert">{t.session.unavailable.body}</p>
       <p><CopyText text={t.session.unavailable.command} /></p>

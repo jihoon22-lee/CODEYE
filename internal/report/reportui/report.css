@@ -546,7 +546,10 @@
 .review-theme .report-glossary > summary:hover { background: var(--report-blue-soft); }
 .review-theme .report-glossary > summary::-webkit-details-marker,
 .review-theme .report-glossary > summary::before { display: none; }
-.review-theme .report-glossary[open] > summary :is(.report-icon-chevron, .icon-tabler-chevron-down) { rotate: 180deg; }
+/* One disclosure style across the app and the report: the chevron points right while closed and
+   down when open (the export's section menu is a menu and keeps its own arrow). */
+.review-theme details:not(.export-mobile-nav) > summary :is(.report-icon-chevron, .icon-tabler-chevron-down) { rotate: -90deg; }
+.review-theme details:not(.export-mobile-nav)[open] > summary :is(.report-icon-chevron, .icon-tabler-chevron-down) { rotate: 0deg; }
 .review-theme .report-glossary dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; margin: .35rem 0 .65rem; }
 .review-theme .report-glossary dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .05rem .65rem; }
 .review-theme .report-glossary dt { color: var(--report-ink); font-size: inherit; font-weight: 700; }
@@ -632,9 +635,6 @@
   display: none;
 }
 
-.review-theme .report-excerpt[open] > summary .icon-tabler-chevron-down {
-  rotate: 180deg;
-}
 
 .review-theme .report-excerpt-label {
   margin: .3rem 0;

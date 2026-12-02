@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { userLabel, type AdminProvider, type UserView } from './accounts';
 import { AdminUsers } from './AdminUsers';
 import { ApiError, type Api, type ServiceAddress, type ServiceAddressKind, type ServiceSettings } from './api';
@@ -113,8 +114,8 @@ function ServiceSwitches({ api, settings, error, reload, onSaved, onForbidden }:
   const [saveError, setSaveError] = useState<ErrorText | null>(null);
   const [done, setDone] = useState(false);
   const s = t.accounts.admin;
-  if (error) return <><ErrorNote error={{ ...error, message: `${s.settingsLoadFailed} ${error.message}` }} /><button type="button" onClick={reload}>{s.reload}</button></>;
-  if (!settings) return <p>{s.loading}</p>;
+  if (error) return <LoadError error={error} prefix={s.settingsLoadFailed} onRetry={reload} retryLabel={s.reload} />;
+  if (!settings) return <Skeleton label={s.loading} shape="block" />;
   async function change(key: 'others_model_review' | 'others_build_scripts', value: boolean) {
     setBusy(key);
     setSaveError(null);
@@ -190,17 +191,17 @@ function Providers({ api, onForbidden }: { api: Api; onForbidden: () => void }) 
   return <>
     <p className="small">{s.providersIntro}</p>
     <AddProvider api={api} onAdded={reload} onForbidden={onForbidden} />
-    {error && <><ErrorNote error={{ ...error, message: `${s.providersLoadFailed} ${error.message}` }} /><button type="button" onClick={reload}>{s.reload}</button></>}
-    {items === null && !error && <p>{s.loading}</p>}
+    {error && <LoadError error={error} prefix={s.providersLoadFailed} onRetry={reload} retryLabel={s.reload} />}
+    {items === null && !error && <Skeleton label={s.loading} shape="table" />}
     {items?.length === 0 && <p>{s.providersEmpty}</p>}
-    {items && items.length > 0 && <div className="table"><table>
+    {items && items.length > 0 && <div className="table stack"><table>
       <caption>{s.providersCaption}</caption>
       <thead><tr>{s.providerColumns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
       <tbody>{items.map(p => <tr key={p.id}>
-        <td>{Object.hasOwn(s.providerKinds, p.kind) ? s.providerKinds[p.kind] : shorten(p.kind, 32)}</td>
-        <td>{p.host}</td>
-        <td>{p.api_url ?? s.apiDefault}</td>
-        <td><code>{p.id}</code></td>
+        <td data-label={s.providerColumns[0]}>{Object.hasOwn(s.providerKinds, p.kind) ? s.providerKinds[p.kind] : shorten(p.kind, 32)}</td>
+        <td data-label={s.providerColumns[1]}>{p.host}</td>
+        <td data-label={s.providerColumns[2]}>{p.api_url ?? s.apiDefault}</td>
+        <td data-label={s.providerColumns[3]}><code>{p.id}</code></td>
       </tr>)}</tbody>
     </table></div>}
   </>;

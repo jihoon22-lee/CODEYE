@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import type { Api, RunListItem, RunTrigger } from './api';
 import { describeError, formatInstant, isKnownRunStatus, runStatusLabel, shorten, type ErrorText } from './format';
 import { ko } from './locales/ko';
@@ -55,9 +56,9 @@ export function RunHistory({ api, projectId, openRunId, href }: { api: Api; proj
   return <section className="panel run-history" aria-labelledby="run-history-title">
     <h2 id="run-history-title">{t.title}</h2>
     <p className="small">{t.intro}</p>
-    {page.error && <><ErrorNote error={{ ...page.error, message: `${t.loadFailed} ${page.error.message}` }} /><button type="button" onClick={() => setReloads(n => n + 1)}>{t.reload}</button></>}
+    {page.error && <LoadError error={page.error} prefix={t.loadFailed} onRetry={() => setReloads(n => n + 1)} retryLabel={t.reload} />}
     <div aria-live="polite" aria-busy={page.loading}>
-      {page.loading && page.items.length === 0 ? <p>{t.loading}</p> : page.items.length === 0 && !page.error ? <p className="small">{t.empty}</p> : null}
+      {page.loading && page.items.length === 0 ? <Skeleton label={t.loading} live={false} /> : page.items.length === 0 && !page.error ? <p className="small">{t.empty}</p> : null}
     </div>
     <ol className="plain run-history-list">
       {page.items.map(run => <li key={run.id} className="run-history-item" aria-current={run.id === openRunId ? 'true' : undefined}>

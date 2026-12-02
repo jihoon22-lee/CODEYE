@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import type { Api, Setup, SetupTool } from './api';
 import { DoctorView } from './DoctorView';
 import { describeError, formatInstant, type ErrorText } from './format';
 import { CopyText } from './CopyText';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 import { TOOL_GROUPS, groupOfEcosystem, toolGroupNames, toolTexts, type ToolGroup } from './locales/tools-ko';
 
 const t = ko.tools;
@@ -24,8 +24,9 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
     api.getSetup(controller.signal, { languages: true }).then(setSetup, e => { if (!controller.signal.aborted) setError(describeError(e)); });
     return () => controller.abort();
   }, [api, loads]);
-  if (error) return <section className="panel"><ErrorNote error={{ ...error, message: `${t.failed} ${error.message}` }} /><button type="button" onClick={() => setLoads(n => n + 1)}>{t.reload}</button></section>;
-  if (!setup) return <section className="panel" role="status"><p>{t.loading}</p></section>;
+  const head = <section className="page-head" aria-labelledby="tools-title"><h1 id="tools-title">{t.title}</h1><p>{t.intro}</p></section>;
+  if (error) return <>{head}<section className="section"><LoadError error={error} prefix={t.failed} onRetry={() => setLoads(n => n + 1)} retryLabel={t.reload} /></section></>;
+  if (!setup) return <>{head}<section className="section"><Skeleton label={t.loading} shape="table" count={6} /></section></>;
   const openCode = setup.is_admin && onOpenCode && <button type="button" onClick={onOpenCode}>{ko.accounts.admin.tabs.opencode}</button>;
   const runtimePaths = setup.is_admin && onRuntimePaths && <button type="button" onClick={onRuntimePaths}>{ko.accounts.admin.tabs.runtimes}</button>;
   if (setup.tools === null && setup.model === null) return <>{runtimePaths}{openCode}<DoctorView /></>;
@@ -39,7 +40,7 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
       ? t.modelAvailable
       : model?.configured ? t.modelUnavailable : t.modelNone;
   return <>
-    <section className="page-head" aria-labelledby="tools-title"><h1 id="tools-title">{t.title}</h1><p>{t.intro}</p></section>
+    {head}
     <section className="section" aria-labelledby="tools-table">
       <h2 id="tools-table" className="visually-hidden">{t.table}</h2>
       <p className="notice-line">{t.noInstall}</p>

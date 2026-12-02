@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { LoadError, Skeleton } from './LoadState';
 import { RUN_BODY, type Api, type CreateScheduleBody, type Schedule, type ScheduleList } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { newKey } from './idempotency';
@@ -36,8 +37,8 @@ export function SchedulePanel({ api, projectId, archived = false }: { api: Api; 
   return <section className="panel" aria-labelledby="schedules-title">
     <h2 id="schedules-title">{s.title}</h2>
     <p className="small">{s.intro}</p>
-    {error && <><ErrorNote error={{ ...error, message: `${s.loadFailed} ${error.message}` }} /><button type="button" onClick={reload}>{s.reload}</button></>}
-    {list === null && !error && <p>{s.loading}</p>}
+    {error && <LoadError error={error} prefix={s.loadFailed} onRetry={reload} retryLabel={s.reload} />}
+    {list === null && !error && <Skeleton label={s.loading} shape="block" count={2} />}
     {list && (list.items.length === 0
       ? <p>{s.empty}</p>
       : <ul className="plain schedules">{list.items.map(item => <ScheduleItem key={item.id} api={api} projectId={projectId} item={item} canManage={list.can_manage} archived={archived} onChanged={reload} />)}</ul>)}
