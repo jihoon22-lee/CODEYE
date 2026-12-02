@@ -661,6 +661,9 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 		// A local node takes work even when no analyzer is installed:
 		// the tasks of missing tools are recorded as unsupported.
 		"--advertise-without-baseline"}
+	if a.AnalyzerSlots > 0 {
+		args = append(args, "--analyzer-slots", strconv.Itoa(a.AnalyzerSlots))
+	}
 	if enroll {
 		args = append(args, "--enroll-token-file", layout.EnrollToken())
 	}

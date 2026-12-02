@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,10 @@ type Config struct {
 	// ReviewParallel is how many independent review pairs of an attempt
 	// run at once (--review-parallel); 0 means record.DefaultParallel.
 	ReviewParallel int
+	// AnalyzerSlots is how many weight units of read-only analyzer tasks
+	// one attempt runs at once (--analyzer-slots); 0 means
+	// DefaultAnalyzerSlots of the node's CPUs and worker count.
+	AnalyzerSlots int
 	// ReviewRequestBytes and ReviewOutputTokens are the review request
 	// budget (--review-request-bytes, --review-output-tokens); 0 means the
 	// default.
@@ -240,6 +245,22 @@ const storageMeasureEvery = 30 * time.Second
 // probeRetry is the delay between failed capability probes (autoscale).
 const probeRetry = 30 * time.Second
 
+// Analyzer slots of an attempt (--analyzer-slots,
+// docs/EXECUTION.md#분석기-동시-실행). The worker bounds the hello's value by
+// the same maximum.
+const (
+	MaxAnalyzerSlots        = 64
+	maxDefaultAnalyzerSlots = 4
+)
+
+// DefaultAnalyzerSlots shares the node's CPUs among the workers that may run
+// at once (the static count, or the autoscale cap), so busy workers together
+// keep about one analyzer core per CPU: cpus / workers, between 1 and 4.
+// Analyzers that use several cores weigh more than one slot.
+func DefaultAnalyzerSlots(cpus, workers int) int {
+	return min(maxDefaultAnalyzerSlots, max(1, cpus/max(workers, 1)))
+}
+
 // New validates cfg.
 func New(cfg Config) (*Agent, error) {
 	if cfg.StateDir == "" || !filepath.IsAbs(cfg.StateDir) {
@@ -250,6 +271,16 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if cfg.Autoscale && (cfg.MaxWorkers < 1 || cfg.MaxWorkers > maxWorkers) {
 		return nil, &ExitError{ExitUsage, "--max-workers must be 1..16"}
+	}
+	switch {
+	case cfg.AnalyzerSlots == 0:
+		workers := cfg.Workers
+		if cfg.Autoscale {
+			workers = cfg.MaxWorkers
+		}
+		cfg.AnalyzerSlots = DefaultAnalyzerSlots(runtime.NumCPU(), workers)
+	case cfg.AnalyzerSlots < 1 || cfg.AnalyzerSlots > MaxAnalyzerSlots:
+		return nil, &ExitError{ExitUsage, fmt.Sprintf("--analyzer-slots must be between 1 and %d", MaxAnalyzerSlots)}
 	}
 	for id, p := range cfg.SourceRoots {
 		if !domain.ValidID(id) || !filepath.IsAbs(p) {

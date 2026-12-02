@@ -65,6 +65,16 @@ func TestInstanceAgentArgv(t *testing.T) {
 	if strings.Contains(again, "enroll-token") || strings.Contains(again, "artifacts=") {
 		t.Fatal(again)
 	}
+	// agent.analyzer_slots reaches the agent only when set; absent, the agent
+	// derives it (TC-440).
+	if strings.Contains(again, "--analyzer-slots") {
+		t.Fatal(again)
+	}
+	cfg.Agent.AnalyzerSlots = 6
+	if slots := strings.Join(agentArgv(cfg, layout, nil, false), " "); !strings.Contains(slots, "--advertise-without-baseline --analyzer-slots 6") {
+		t.Fatal(slots)
+	}
+	cfg.Agent.AnalyzerSlots = 0
 	// The worker keeps the installation credential path when tokens are disabled.
 	off := false
 	cfg.GitHub.Enabled = &off

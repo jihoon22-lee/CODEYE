@@ -33,6 +33,9 @@ func TestRunNodeDispatchAndUsage(t *testing.T) {
 		// The review pairs run 1..16 at once.
 		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--review-parallel", "0"},
 		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--review-parallel", "17"},
+		// An attempt's analyzer slots are 1..64 (0, the default, derives them).
+		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--analyzer-slots", "-1"},
+		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--analyzer-slots", "65"},
 	}
 	for _, args := range cases {
 		var stderr bytes.Buffer
