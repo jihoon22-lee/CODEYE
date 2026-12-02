@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -448,4 +449,116 @@ func relayEnv(t *testing.T, s executor.Spec) string {
 	t.Helper()
 	p := s.OpenCodeProvider
 	return executor.ManagedProfile(s.OpenCodeModel, p, s.Timeout)
+}
+
+// TC-451: the declared output cap reaches the wire with the real OpenCode
+// binary. Explicit opt-in, never a paid call: the same environment as
+// TestLiveEffortReachesTheUpstream (scripts/fake_model_upstream.py --dump;
+// optionally a --test-upstream relay started with --max-output-tokens
+// 65536 and its ledger). Each case sends one investigate call and reads the
+// request the fake upstream received: max_tokens (Messages) or
+// max_output_tokens (Responses) is the declared cap, above 32000 too; a
+// call at xhigh on a Claude model with no cap sends 64000; through the
+// relay the reservation's output cap is the declared one, not clamped.
+func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
+	upstream, dump, bin := os.Getenv("CODEYE_TEST_EFFORT_UPSTREAM"), os.Getenv("CODEYE_TEST_EFFORT_DUMP"), os.Getenv("CODEYE_TEST_OPENCODE_BIN")
+	if upstream == "" || dump == "" || bin == "" {
+		t.Skip("output cap transport against the fake upstream not requested (CODEYE_TEST_EFFORT_UPSTREAM, CODEYE_TEST_EFFORT_DUMP, CODEYE_TEST_OPENCODE_BIN)")
+	}
+	dir := t.TempDir()
+	latest := func(t *testing.T) map[string]any {
+		t.Helper()
+		entries, err := os.ReadDir(dump)
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("no dump: %v", err)
+		}
+		var names []string
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".json") {
+				names = append(names, e.Name())
+			}
+		}
+		raw, err := os.ReadFile(filepath.Join(dump, names[len(names)-1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			t.Fatal(err)
+		}
+		return payload
+	}
+	sent := func(p map[string]any) any {
+		for _, k := range []string{"max_tokens", "max_output_tokens", "max_completion_tokens"} {
+			if v, ok := p[k]; ok {
+				return v
+			}
+		}
+		return nil
+	}
+	type target struct{ model, credential, relay string }
+	targets := map[string]target{
+		"anthropic": {"anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, ""},
+		"openai":    {"openai/gpt-6.2-sol", `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, ""},
+	}
+	relay := os.Getenv("CODEYE_TEST_REVIEW_RELAY")
+	if relay != "" {
+		desc, err := readRelay(relay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets["relay"] = target{"codeye-gateway/" + desc.Model, "", relay}
+	}
+	lastReserve := func(t *testing.T) map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(os.Getenv("CODEYE_TEST_REVIEW_LEDGER"))
+		if err != nil {
+			t.Fatalf("relay ledger (CODEYE_TEST_REVIEW_LEDGER): %v", err)
+		}
+		var last map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			var rec map[string]any
+			if json.Unmarshal([]byte(line), &rec) == nil && rec["type"] == "reserve" {
+				last = rec
+			}
+		}
+		return last
+	}
+	for name, tg := range targets {
+		for _, c := range []struct {
+			setting RoleSetting
+			want    int
+		}{
+			{RoleSetting{OutputTokens: 16384}, 16384},
+			{RoleSetting{OutputTokens: 32000}, 32000},
+			{RoleSetting{OutputTokens: 48000}, 48000},
+			{RoleSetting{OutputTokens: 64000}, 64000},
+			{RoleSetting{Effort: "xhigh"}, 64000},
+		} {
+			if c.setting.Effort != "" && !ClaudeModel(tg.model) {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s/%d/%s", name, c.setting.OutputTokens, c.setting.Effort), func(t *testing.T) {
+				cfg := Config{Executable: bin, Model: tg.model, Timeout: 2 * time.Minute, RelayFile: tg.relay,
+					Roles: map[string]RoleSetting{"investigate": c.setting}}
+				if tg.credential != "" {
+					cfg.CredentialFile = writeCredential(t, dir, tg.credential, 0o600)
+				}
+				q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "investigate", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
+				reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+				if reply.Reason != "" && reply.Reason != "model_output_invalid" {
+					t.Fatalf("%s (cleanup %s)", reply.Reason, reply.Cleanup)
+				}
+				if got := sent(latest(t)); got != float64(c.want) || reply.OutputCap != c.want {
+					t.Fatalf("sent output cap %v, declared %d, want %d", got, reply.OutputCap, c.want)
+				}
+				if tg.relay != "" {
+					if r := lastReserve(t); r["output_cap"] != float64(c.want) {
+						t.Fatalf("relay reserved output cap %v (requested %v), want %d", r["output_cap"], r["output_cap_requested"], c.want)
+					}
+				}
+				t.Logf("%s: declared %d, sent %v", name, reply.OutputCap, sent(latest(t)))
+			})
+		}
+	}
 }
