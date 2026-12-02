@@ -14,7 +14,7 @@ type sarifDoc struct {
 	Runs    []struct {
 		Tool struct {
 			Driver struct {
-				Name          string `json:"name"`
+				Name          string                `json:"name"`
 				Rules         []struct{ ID string } `json:"rules"`
 				Notifications []struct{ ID string } `json:"notifications"`
 			} `json:"driver"`

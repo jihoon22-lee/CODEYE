@@ -138,7 +138,9 @@ func TestFixRequestIssueRendersHostileTextInert(t *testing.T) {
 			i := findingIndex(r, "review_interpret_1")
 			set(&r.Findings[i], hostile)
 			out := fixRequestOf(t, r, r.Findings[i].ID, FixRequestInput{Target: FixRequestGitHubIssue, Marker: marker, Link: link})
-			t.Run(name, func(t *testing.T) { assertInertIssue(t, out, marker, link, "https://ghes.example.test/octo/billing/blob/"+commit+"/") })
+			t.Run(name, func(t *testing.T) {
+				assertInertIssue(t, out, marker, link, "https://ghes.example.test/octo/billing/blob/"+commit+"/")
+			})
 			if name == "impact" {
 				clip := fixRequestOf(t, r, r.Findings[i].ID, FixRequestInput{})
 				if !strings.Contains(clip.Body, strings.Join(strings.Fields(hostile), " ")) {
