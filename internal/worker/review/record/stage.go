@@ -176,7 +176,11 @@ type Call struct {
 	// Effort is the reasoning effort the call sent (domain.ModelEfforts);
 	// absent when it sent none, which is also how records written before
 	// the setting existed read.
-	Effort        string   `json:"effort,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	// OutputCap is the output cap a call the provider stopped at that cap
+	// declared (its outcome is model_output_incomplete); absent on every
+	// other call and when the call declared no cap.
+	OutputCap     int      `json:"output_cap,omitempty"`
 	Version       string   `json:"opencode_version"`
 	PackID        string   `json:"pack_id"`
 	PackVersion   string   `json:"pack_version"`
@@ -328,6 +332,16 @@ func ClaimsExecution(s string) bool { return executionClaim.MatchString(s) }
 // ValidCallEffort reports whether a call record's effort is one of
 // domain.ModelEfforts or empty (no effort sent).
 func ValidCallEffort(s string) bool { return s == "" || domain.ValidModelEffort(s) }
+
+// MaxCallOutputCap is the largest output cap a call declares
+// (opencode.MaxOutputTokens).
+const MaxCallOutputCap = 65536
+
+// ValidCallOutputCap reports whether a call record's output cap is absent
+// (0) or, on a call that ended model_output_incomplete, 1..MaxCallOutputCap.
+func ValidCallOutputCap(outputCap int, outcome string) bool {
+	return outputCap == 0 || (outcome == "model_output_incomplete" && outputCap > 0 && outputCap <= MaxCallOutputCap)
+}
 
 // ModelText bounds one review model text field (JSON-encoded size, credentials,
 // execution claims).
@@ -1013,6 +1027,9 @@ func checkCalls(r Record) error {
 		}
 		if !ValidCallEffort(c.Effort) {
 			return invalid("model effort")
+		}
+		if !ValidCallOutputCap(c.OutputCap, c.Outcome) {
+			return invalid("model output cap")
 		}
 		if (ok || c.Version != "") && !version.MatchString(c.Version) {
 			return invalid("model client version")

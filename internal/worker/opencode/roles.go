@@ -48,11 +48,78 @@ func SettingRole(role string) bool { return role != "probe" && ReviewRole(role) 
 // The call runs without it.
 const LimSettingNotApplied = "model_setting_not_applied"
 
-// MaxRoleOutputTokens is the largest output cap a role may set: OpenCode
-// 1.19.6 sends min(declared output limit, 32000) for every model (its
-// OUTPUT_TOKEN_MAX, which the managed environment does not raise), so a
-// larger setting would be declared, priced and recorded but never sent.
-const MaxRoleOutputTokens = 32000
+// MaxRoleOutputTokens is the largest output cap a role may set: the review
+// budget's largest output (MaxOutputTokens), which is also the evaluation
+// relay's largest --max-output-tokens. OpenCode sends at most 32000 output
+// tokens on its own; a declared cap above that is carried by setting its
+// maximum for the call (executor.OutputTokenMaxEnv), so the configured,
+// sent, reserved and priced caps stay one value.
+const MaxRoleOutputTokens = MaxOutputTokens
+
+// HighEffortOutputTokens is the output cap of a call at effort xhigh or max
+// on a Claude model whose role sets none: the max_tokens Anthropic
+// recommends for those efforts. Measured 2026-12-03 (claude-sonnet-5-5,
+// real API): investigate calls at xhigh stopped at the 32000 cap with
+// 31,000-32,000 tokens of thinking; whether 64000 suffices on project-sized
+// inputs is not measured.
+const HighEffortOutputTokens = 64000
+
+// LimOutputCapReached marks records with a call the provider stopped at its
+// output cap: OpenCode's finish reason length, which its SDK packages give
+// for max_tokens and max_output_tokens and, rarer, for the Anthropic stop
+// model_context_window_exceeded. The call still ends
+// model_output_incomplete; its record names the cap the call declared
+// (output_cap) next to its effort.
+const LimOutputCapReached = "model_output_cap_reached"
+
+// HighEffort reports an effort whose thinking needs more than OpenCode's
+// default output cap: xhigh and max.
+func HighEffort(effort string) bool { return effort == "xhigh" || effort == "max" }
+
+// ClaudeModel reports a PROVIDER/MODEL whose model name (its last path
+// segment) is a Claude model.
+func ClaudeModel(model string) bool {
+	_, name, _ := strings.Cut(model, "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.HasPrefix(strings.ToLower(name), "claude-")
+}
+
+// HighEffortKind reports a provider kind whose Claude models get
+// HighEffortOutputTokens at effort xhigh or max when their role sets no
+// cap: the evaluation relay, or a CODEYE key file of the anthropic provider
+// that OpenCode's Anthropic package sends (not openai_compatible). Those are
+// the kinds known to carry the effort to the Claude model itself
+// (executor.EffortOption). The kind is the one the call uses, not the
+// provider's name: an operator's OpenCode configuration (native, whose
+// limit.output and model id are the operator's) and an OpenAI-compatible
+// endpoint (a router) get no default, whatever they are called. The key
+// file is read here as each call reads it; an unreadable one is no default
+// (the call then fails on its credential anyway).
+func (cfg Config) HighEffortKind() bool {
+	switch {
+	case cfg.RelayFile != "":
+		return true
+	case cfg.ConfigFile != "" || cfg.CredentialFile == "" || cfg.Provider() != "anthropic":
+		return false
+	}
+	p, err := ReadCredential(cfg.CredentialFile, cfg.Provider())
+	return err == nil && !p.OpenAICompatible && p.Native == nil
+}
+
+// CallTimeout is the time limit of a call whose role sets none: base, or,
+// for a declared output cap above OpenCode's default, the default limit
+// scaled with the cap (1200 s for 64000 tokens, where an answer of 64000
+// tokens takes about 8 minutes at the measured 136 tokens a second),
+// whichever is longer, at most MaxTimeout.
+func CallTimeout(base time.Duration, outputCap int) time.Duration {
+	if base <= 0 || outputCap <= executor.OpenCodeOutputTokenMax {
+		return base
+	}
+	seconds := (int(DefaultTimeout/time.Second)*outputCap + executor.OpenCodeOutputTokenMax - 1) / executor.OpenCodeOutputTokenMax
+	return min(max(base, time.Duration(seconds)*time.Second), MaxTimeout)
+}
 
 // ReasonSettingsInvalid is the reason configuration surfaces (codeye up and
 // start, codeye model probe, GET /admin/opencode) give for effort or role
@@ -102,7 +169,7 @@ func ValidRoleSettings(effort string, roles map[string]RoleSetting) error {
 		case r.Model != "" && !executor.ValidOpenCodeModel(r.Model) && (strings.Contains(r.Model, "/") || !executor.ValidOpenCodeModel("p/"+r.Model)):
 			return bad("model", "must be PROVIDER/MODEL or a model name (no spaces)")
 		case r.OutputTokens != 0 && (r.OutputTokens < MinOutputTokens || r.OutputTokens > MaxRoleOutputTokens):
-			return bad("output_tokens", "must be between %d and %d (OpenCode sends at most %d output tokens)", MinOutputTokens, MaxRoleOutputTokens, MaxRoleOutputTokens)
+			return bad("output_tokens", "must be between %d and %d", MinOutputTokens, MaxRoleOutputTokens)
 		case r.TimeoutSeconds < 0 || time.Duration(r.TimeoutSeconds)*time.Second > MaxTimeout:
 			return bad("timeout_seconds", "must be 1..%d (0 = the model's)", int(MaxTimeout/time.Second))
 		case r.Explore != nil && !ExploreRole(role):
@@ -218,11 +285,15 @@ func (cfg Config) ValidSettings() error {
 
 // forRole is cfg for one call of role: the role's model, time limit and,
 // through the relay, output cap. It also returns the effort to send and
-// the output cap a provider entry declares (0: none).
+// the output cap a provider entry declares (0: none). A call at effort
+// xhigh or max on a Claude model whose role sets no output cap gets
+// HighEffortOutputTokens (through the relay, unless the review budget's
+// output is larger already); a call whose role sets no time limit gets
+// CallTimeout of the cap it declares.
 func (cfg Config) forRole(role string) (Config, string, int) {
 	r, ok := cfg.Roles[role]
 	if !ok || !SettingRole(role) {
-		return cfg, cfg.Effort, 0
+		r = RoleSetting{}
 	}
 	effort := cfg.Effort
 	if r.Effort != "" {
@@ -231,19 +302,46 @@ func (cfg Config) forRole(role string) (Config, string, int) {
 	if r.Model != "" {
 		cfg.Model = RoleModel(cfg.Model, r.Model)
 	}
+	if !SettingRole(role) {
+		// The live probe keeps its cap and time limit: its answer is one
+		// small object, and its wait is what codeye up and start announce.
+		return cfg, effort, 0
+	}
+	outputCap := r.OutputTokens
+	if outputCap == 0 && HighEffort(effort) && ClaudeModel(cfg.Model) && cfg.HighEffortKind() {
+		if output, _ := cfg.relayLimits(); cfg.RelayFile == "" || output < HighEffortOutputTokens {
+			outputCap = HighEffortOutputTokens
+		}
+	}
+	declared := outputCap
+	if cfg.RelayFile != "" {
+		if outputCap > 0 {
+			cfg.OutputTokens = outputCap
+		}
+		declared, _ = cfg.relayLimits()
+	}
 	if r.TimeoutSeconds > 0 {
 		cfg.Timeout = time.Duration(r.TimeoutSeconds) * time.Second
+	} else {
+		cfg.Timeout = CallTimeout(cfg.Timeout, declared)
 	}
-	if r.OutputTokens > 0 && cfg.RelayFile != "" {
-		cfg.OutputTokens = r.OutputTokens
+	return cfg, effort, outputCap
+}
+
+// RoleLimits are the output cap a call of role declares (0: none, the
+// provider's own) and its time limit, as forRole sets them.
+func (cfg Config) RoleLimits(role string) (outputCap int, timeout time.Duration) {
+	c, _, outputCap := cfg.forRole(role)
+	if c.RelayFile != "" {
+		outputCap, _ = c.relayLimits()
 	}
-	return cfg, effort, r.OutputTokens
+	return outputCap, c.Timeout
 }
 
 // applySettings writes the call's effort and output cap into p when its kind
 // can carry them and reports what was written; notApplied is a setting
 // that could not be.
-func (cfg Config) applySettings(p *executor.ModelProvider, effort string, outputCap int) (sent string, notApplied bool) {
+func (cfg Config) applySettings(p *executor.ModelProvider, effort string, outputCap int, exploring bool) (sent string, notApplied bool) {
 	if p == nil {
 		return "", effort != "" || outputCap > 0
 	}
@@ -251,6 +349,13 @@ func (cfg Config) applySettings(p *executor.ModelProvider, effort string, output
 		withCap := cfg
 		withCap.OutputTokens = outputCap
 		p.OutputTokens, p.ContextTokens = withCap.relayLimits()
+		if exploring {
+			// As on the relay's Messages front (provider): OpenCode compacts
+			// the conversation once a turn's usage reaches the declared
+			// context less the output cap, so an exploring call declares the
+			// exploration budget besides the request.
+			p.ContextTokens += cfg.ExploreBudget.Resolved().Bytes + frontOverheadTokens
+		}
 	}
 	if effort == "" {
 		return "", false

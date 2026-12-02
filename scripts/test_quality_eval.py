@@ -770,8 +770,14 @@ class AgentBudgetTests(unittest.TestCase):
         self.assertEqual((quality_eval.DEFAULT_REQUEST_BYTES, quality_eval.DEFAULT_OUTPUT_TOKENS),
                          (const("DefaultRequestBytes"), const("DefaultOutputTokens")))
         roles = (SCRIPTS.parent / "internal/worker/opencode/roles.go").read_text(encoding="utf-8")
-        self.assertEqual(quality_eval.ROLE_OUTPUT_TOKENS_RANGE[1],
-                         int(re.search(r"const MaxRoleOutputTokens = (\d+)", roles).group(1)))
+        # A role's cap goes as far as the request budget's output (MaxRoleOutputTokens = MaxOutputTokens).
+        self.assertIn("const MaxRoleOutputTokens = MaxOutputTokens", roles)
+        self.assertEqual(quality_eval.ROLE_OUTPUT_TOKENS_RANGE, quality_eval.OUTPUT_TOKENS_RANGE)
+        self.assertEqual(quality_eval.HIGH_EFFORT_OUTPUT_TOKENS,
+                         int(re.search(r"const HighEffortOutputTokens = (\d+)", roles).group(1)))
+        executor = (SCRIPTS.parent / "internal/worker/executor/opencode.go").read_text(encoding="utf-8")
+        self.assertEqual(quality_eval.OPENCODE_OUTPUT_TOKEN_MAX,
+                         int(re.search(r"const OpenCodeOutputTokenMax = (\d+)", executor).group(1)))
         self.assertIn(f"DefaultTimeout = {quality_eval.MODEL_DEFAULT_TIMEOUT} * time.Second", go)
 
     def test_omitted_is_none_and_given_is_validated(self):
@@ -846,6 +852,13 @@ class AgentBudgetTests(unittest.TestCase):
         self.assertNotIn("role_efforts", base)
         low = quality_eval.estimate(plan, budget={"model_roles": {"investigate": {"effort": "low"}}})
         self.assertEqual(low["per_call_microusd"], base["per_call_microusd"])
+        # TC-449: a role that sends xhigh or max runs with at least the high-effort cap, so a small
+        # request budget output does not bound its assumption; one that only inherits the ledger's
+        # effort sends none and keeps the budget's cap.
+        small = quality_eval.estimate(plan, budget={"review_output_tokens": 4096, "model_roles": {"investigate": {"effort": "xhigh"}}},
+                                      effort="xhigh")
+        self.assertEqual(small["per_call_microusd"]["investigate"], int(tokens + quality_eval.EFFORT_OUTPUT_TOKENS["xhigh"] * prices[1]))
+        self.assertEqual(small["per_call_microusd"]["verify"], int(tokens + 4096 * prices[1]))
 
     def test_role_settings_are_validated_and_reach_the_agent(self):
         def args(**kw):
@@ -950,7 +963,9 @@ class RelaySettingsTests(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=budget) as raised:
                 self.check(budget)
             self.assertIn("gpt-6.2-sol", str(raised.exception))
-        self.check({"model_effort": "max"}, {**self.RELAY, "model": "claude-opus-5-5"})
+        # A Claude model's max effort runs with the high-effort cap and its time limit (TC-449).
+        self.check({"model_effort": "max"}, {**self.RELAY, "model": "claude-opus-5-5", "max_output_tokens": 65536,
+                                             "upstream_deadline_s": 1200.0})
         quality_eval.check_relay_efforts({"model_effort": "high"}, "codeye-gateway/gpt-6.2-sol")
         with self.assertRaises(SystemExit):
             quality_eval.check_relay_efforts({"model_effort": "xhigh"}, "codeye-gateway/gpt-6.2-sol")
@@ -980,11 +995,43 @@ class RelaySettingsTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.check({"review_output_tokens": 20000})
         self.check({"model_roles": {"investigate": {"output_tokens": 24000}}}, {**self.RELAY, "max_output_tokens": 32768})
-        # The role cap stops where OpenCode stops sending.
+        # The role cap goes as far as the request budget's output (TC-448).
         args = argparse.Namespace(review_request_bytes=None, review_output_tokens=None, model_effort=None,
-                                  model_roles='{"verify":{"output_tokens":32001}}')
+                                  model_roles='{"verify":{"output_tokens":65536}}')
+        self.assertEqual(quality_eval.agent_budget(args), {"model_roles": {"verify": {"output_tokens": 65536}}})
+        args.model_roles = '{"verify":{"output_tokens":65537}}'
         with self.assertRaises(SystemExit):
             quality_eval.agent_budget(args)
+
+    def test_roles_run_with_the_caps_and_time_limits_the_agent_gives_them(self):
+        # TC-449: role_limits mirrors opencode Config.RoleLimits: an xhigh or max call on a Claude
+        # model with no output cap gets 64000 (unless the request budget's output is larger) and
+        # the time limit of its cap; a gpt relay, an explicit cap and an explicit timeout keep theirs.
+        limits = quality_eval.role_limits({"model_roles": {"investigate": {"effort": "xhigh"}}}, None, "codeye-gateway/claude-sonnet-5-5")
+        self.assertEqual((limits["investigate"], limits["verify"]), ((64000, 1200), (16384, 600)))
+        limits = quality_eval.role_limits({"model_effort": "max", "model_roles": {"verify": {"output_tokens": 32000}}}, 900, "claude-sonnet-5-5")
+        self.assertEqual((limits["investigate"], limits["verify"]), ((64000, 1200), (32000, 900)))
+        limits = quality_eval.role_limits({"model_effort": "xhigh", "review_output_tokens": 65536}, None, "claude-sonnet-5-5")
+        self.assertEqual(limits["triage"], (65536, 1229))
+        self.assertEqual(quality_eval.role_limits({"review_output_tokens": 65536}, 1500, None)["triage"], (65536, 1500))
+        self.assertEqual(quality_eval.role_limits({"model_effort": "xhigh"}, None, "gpt-6.2-sol")["triage"], (16384, 600))
+        self.assertEqual(quality_eval.role_limits({"model_roles": {"investigate": {"effort": "xhigh", "timeout_seconds": 700}}},
+                                                  None, "claude-sonnet-5-5")["investigate"], (64000, 700))
+        self.assertEqual([quality_eval.call_timeout(600, c) for c in (0, 32000, 32001, 48000, 64000)], [600, 600, 601, 900, 1200])
+        # A relay sized for the default cap refuses an xhigh role; roles whose limits differ are told
+        # the one model-wide timeout that covers them.
+        claude = {**self.RELAY, "model": "claude-sonnet-5-5"}
+        with self.assertRaises(SystemExit) as raised:
+            self.check({"model_roles": {"investigate": {"effort": "xhigh"}}}, claude)
+        self.assertIn("investigate output cap 64000 exceeds", str(raised.exception))
+        self.assertIn("--model-timeout 1200", str(raised.exception))
+        wide = {**claude, "max_output_tokens": 65536, "upstream_deadline_s": 1200.0}
+        self.check({"model_roles": {"investigate": {"effort": "xhigh"}}}, wide, timeout_s=1200)
+        # The largest reservation is at the high-effort cap.
+        self.assertEqual(quality_eval.largest_reservation({"model_effort": "xhigh"}, wide, (5, 10)),
+                         quality_eval.largest_reservation({"model_roles": {"verify": {"output_tokens": 64000}}}, wide, (5, 10)))
+        self.assertEqual(quality_eval.largest_reservation({"model_effort": "xhigh"}, {}, (5, 10), model="claude-sonnet-5-5"),
+                         quality_eval.largest_reservation({"model_effort": "xhigh"}, {"model": "claude-sonnet-5-5"}, (5, 10)))
 
     def test_a_refused_effort_makes_the_variant_invalid(self):
         records = [{"type": "rejected", "code": "invalid_reasoning_effort", "effort": "xhigh"}]
@@ -1464,6 +1511,33 @@ class ExplorationRunnerTests(unittest.TestCase):
                 self.assertIn(word, refusal[0])
             self.assertIn("records no arm", quality_eval.arm_refusal(arm(base), [Path(tmp) / "none"])[0])
 
+    def test_an_effort_switch_carries_the_cap_and_time_limit_it_gives(self):
+        # TC-449: on a Claude relay an xhigh or max effort switch raises the cap its roles send
+        # (64,000) and their time limit while agent_budget, a fixed item, stays the same; the arm
+        # records those per-role limits as derived from the switches, and score shows them.
+        model = "codeye-gateway/claude-sonnet-5-5"
+        base = {"review_output_tokens": 16384}
+        effort = {**base, "model_roles": {"investigate": {"effort": "xhigh"}}}
+        self.assertEqual(quality_eval.arm_split(base)[0], quality_eval.arm_split(effort)[0])
+        before, after = (quality_eval.arm_role_limits(b, None, model) for b in (base, effort))
+        self.assertEqual(before["investigate"], {"output_tokens": 16384, "timeout_seconds": 600})
+        self.assertEqual(after["investigate"], {"output_tokens": 64000, "timeout_seconds": 1200})
+        self.assertEqual(after["verify"], before["verify"])
+        self.assertEqual(quality_eval.arm_role_limits({"model_effort": "max"}, 1500, model)["triage"],
+                         {"output_tokens": 64000, "timeout_seconds": 1500})
+        text = quality_score.role_limits_text(after)
+        self.assertIn("64000/1200s: investigate", text)
+        self.assertIn("16384/600s: contract", text)
+        self.assertEqual(quality_score.role_limits_text(None), "-")
+        args = mock.Mock(model=model, dry_run=False, review_max_calls=99, no_repo_code_grant=False,
+                         toolchain_path=None, go="/usr/bin/true")
+        with mock.patch.object(quality_eval, "checkout_state", return_value={"commit": "c"}):
+            arm = quality_eval.arm_of_run(args, effort, [], {"tree_digest": "p"}, mock.Mock(digest="d"), None, None,
+                                          "low", {"model": "claude-sonnet-5-5"}, {"sha256": "s", "allow_model_echo": False},
+                                          {}, [], [])
+        self.assertEqual(arm["role_limits"], after)
+        self.assertNotIn("role_limits", arm["fixed"])
+
 
 class FrontRunTests(unittest.TestCase):
     """One relay front for every arm, admission of exploring variants, requests per ledger,
@@ -1594,6 +1668,12 @@ class FrontRunTests(unittest.TestCase):
         self.assertEqual(doc["usd"]["admission"], doc["estimate"]["admission"]["ledger_microusd"] / 1e6)
         with mock.patch("sys.stdout", new_callable=io.StringIO), self.assertRaises(SystemExit):
             quality_eval.main(argv + ["--effort", "low"])
+        # The per-role cap and time limit the agent will use, as the run's arm records them.
+        self.assertEqual(doc["role_limits"]["investigate"], {"output_tokens": 16384, "timeout_seconds": 600})
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            quality_eval.main(argv + ["--model-effort", "xhigh"])
+        self.assertEqual(json.loads(out.getvalue())["role_limits"]["investigate"],
+                         {"output_tokens": 64000, "timeout_seconds": 1200})
 
 
 class CaptureListTests(unittest.TestCase):
@@ -1757,6 +1837,10 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((item["repeats"], item["auto_location_hit_agreement"], item["fingerprint_jaccard_mean"]), (2, 0.5, 0.0))
         result = {"batches": [m, m], "comparison": {"independent": False, "not_independent_because": ["rep"]}}
         self.assertIn("independent comparison: False", quality_score.render_table(result))
+        self.assertIn("| role output cap / timeout (from the switches) | - | - |", quality_score.render_table(result))
+        limited = {**m, "role_limits": {"investigate": {"output_tokens": 64000, "timeout_seconds": 1200}}}
+        self.assertIn("| 64000/1200s: investigate | - |",
+                      quality_score.render_table({**result, "batches": [limited, m]}))
 
 
 class RealReportTests(unittest.TestCase):

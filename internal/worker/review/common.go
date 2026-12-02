@@ -52,6 +52,16 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 	return result(domain.TaskFailed, reply.Reason)
 }
 
+// outputCapReached is the output cap a call record names: the cap the call
+// declared when the provider stopped it there, 0 otherwise (also when the
+// call declared none).
+func outputCapReached(reply opencode.Reply) int {
+	if !reply.CapStopped() {
+		return 0
+	}
+	return reply.OutputCap
+}
+
 // noteVersion adds opencode_version_untested when reply came through an
 // OpenCode release other than the tested one, and model_setting_not_applied
 // when the call could not carry its effort or output cap.
@@ -61,6 +71,9 @@ func noteVersion(lims []string, reply opencode.Reply) []string {
 	}
 	if reply.SettingNotApplied {
 		lims = addLim(lims, opencode.LimSettingNotApplied)
+	}
+	if reply.CapStopped() {
+		lims = addLim(lims, opencode.LimOutputCapReached)
 	}
 	return lims
 }

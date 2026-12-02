@@ -42,6 +42,9 @@ type modelProbeResult struct {
 	// Explore lists the roles whose calls explore (the probe itself never
 	// explores; docs/REVIEW.md#모델-직접-읽기).
 	Explore []string `json:"explore,omitempty"`
+	// HighEffortKind: the provider kind gives Claude models the default
+	// output cap at effort xhigh or max (opencode.Config.HighEffortKind).
+	HighEffortKind bool `json:"-"`
 }
 
 // exploringRoles are the roles of cfg whose calls explore, in plan order.
@@ -58,7 +61,8 @@ func exploringRoles(cfg opencode.Config) []string {
 // probeModel makes one live request with a synthetic input (2 + 3) and
 // checks the answer. It is the same call a review task makes.
 func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
-	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Roles: cfg.Roles, Explore: exploringRoles(cfg)}
+	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Roles: cfg.Roles, Explore: exploringRoles(cfg),
+		HighEffortKind: cfg.HighEffortKind()}
 	dir, err := os.MkdirTemp("", "codeye-model-probe-")
 	if err != nil {
 		r.Stage, r.Reason, r.Cleanup = probeStageConfig, "workspace_unreachable", executor.CleanupNotStarted
@@ -138,7 +142,7 @@ func (r modelProbeResult) text() string {
 		version += " (not a tested release: " + opencode.TestedVersionList() + "; results are marked opencode_version_untested)"
 	}
 	fmt.Fprintf(&b, "model probe: provider %s, model %s, OpenCode %s\n", r.Provider, r.Model, version)
-	if settings := roleSettingsText(r.Model, r.Effort, r.Roles, r.Explore); settings != "" {
+	if settings := roleSettingsText(r.Model, r.Effort, r.Roles, r.Explore, r.HighEffortKind); settings != "" {
 		fmt.Fprintf(&b, "model settings: %s\n", settings)
 	}
 	if r.Verified {
@@ -242,10 +246,18 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 
 // roleSettingsText is the effort and role settings in one line, "" without
 // any (docs/REVIEW.md#역할별-모델-설정).
-func roleSettingsText(model, effort string, roles map[string]opencode.RoleSetting, exploring []string) string {
+// highKind is whether the provider kind gives Claude models the default
+// output cap at effort xhigh or max (opencode.Config.HighEffortKind).
+func roleSettingsText(model, effort string, roles map[string]opencode.RoleSetting, exploring []string, highKind bool) string {
 	var parts []string
 	if effort != "" {
 		parts = append(parts, "effort "+effort)
+		switch {
+		case opencode.HighEffort(effort) && highKind && opencode.ClaudeModel(model):
+			parts[len(parts)-1] += fmt.Sprintf(" (a role without output_tokens: output %d tokens, timeout scaled with it)", opencode.HighEffortOutputTokens)
+		case opencode.HighEffort(effort) && opencode.ClaudeModel(model):
+			parts[len(parts)-1] += fmt.Sprintf(" (set output_tokens: %d is recommended for it, and this provider gets no default)", opencode.HighEffortOutputTokens)
+		}
 	}
 	if len(exploring) > 0 {
 		parts = append(parts, "exploration "+strings.Join(exploring, ", "))
@@ -264,8 +276,24 @@ func roleSettingsText(model, effort string, roles map[string]opencode.RoleSettin
 		if r.Effort != "" {
 			fields = append(fields, "effort "+r.Effort)
 		}
-		if r.OutputTokens > 0 {
+		roleEffort := effort
+		if r.Effort != "" {
+			roleEffort = r.Effort
+		}
+		roleModel := model
+		if r.Model != "" {
+			roleModel = opencode.RoleModel(model, r.Model)
+		}
+		high := opencode.HighEffort(roleEffort) && opencode.ClaudeModel(roleModel)
+		switch {
+		case r.OutputTokens > 0 && high && r.OutputTokens < opencode.HighEffortOutputTokens:
+			fields = append(fields, fmt.Sprintf("output %d tokens (below the %d recommended for effort %s: calls may stop at the cap)", r.OutputTokens, opencode.HighEffortOutputTokens, roleEffort))
+		case r.OutputTokens > 0:
 			fields = append(fields, fmt.Sprintf("output %d tokens", r.OutputTokens))
+		case high && r.Effort != "" && highKind:
+			fields = append(fields, fmt.Sprintf("output %d tokens (default for effort %s)", opencode.HighEffortOutputTokens, roleEffort))
+		case high && r.Effort != "":
+			fields = append(fields, fmt.Sprintf("no output_tokens (%d is recommended for effort %s, and this provider gets no default)", opencode.HighEffortOutputTokens, roleEffort))
 		}
 		if r.TimeoutSeconds > 0 {
 			fields = append(fields, fmt.Sprintf("timeout %ds", r.TimeoutSeconds))

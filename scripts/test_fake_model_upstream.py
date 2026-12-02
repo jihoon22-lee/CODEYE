@@ -252,6 +252,18 @@ class MessagesShapeTest(unittest.TestCase):
         fake.mode = "fail"
         status, error = self.post(port, "/v1/messages", messages)
         self.assertEqual((status, error["type"], error["error"]["type"]), (500, "error", "api_error"))
+        # TC-450: capped answers as a model that used its whole output cap: the provider's cap stop,
+        # the cap as output usage and half the text (OpenCode reads it as finish reason length).
+        fake.mode = "capped"
+        status, b = self.post(port, "/v1/messages", messages)
+        self.assertEqual((status, b["stop_reason"], b["usage"]["output_tokens"]), (200, "max_tokens", 64))
+        self.assertLess(len(b["content"][1]["text"]), len(a["output"][0]["content"][0]["text"]))
+        status, c = self.post(port, "/v1/responses", responses)
+        self.assertEqual((status, c["status"], c["incomplete_details"], c["output"][0]["status"], c["usage"]["output_tokens"]),
+                         (200, "incomplete", {"reason": "max_output_tokens"}, "incomplete", responses["max_output_tokens"]))
+        events = f.sse_events(c).decode()
+        self.assertIn("event: response.incomplete", events)
+        self.assertNotIn("event: response.completed", events)
 
     def test_messages_stream_carries_the_same_answer(self):
         # OpenCode's Anthropic provider asks for a stream; the double answers

@@ -164,10 +164,16 @@ type Reply struct {
 	Model             string
 	Effort            string
 	SettingNotApplied bool
-	Version           string
-	RequestDigest     string
-	Cleanup           executor.Cleanup
-	Reason            string
+	// OutputCap is the output cap the call declared (0: none declared, the
+	// provider's own). OutputCapReached: the provider stopped the answer at
+	// its output cap (finish reason length); Reason is then
+	// model_output_incomplete (LimOutputCapReached).
+	OutputCap        int
+	OutputCapReached bool
+	Version          string
+	RequestDigest    string
+	Cleanup          executor.Cleanup
+	Reason           string
 	// Exploration is what the tools of an exploring call did; nil for a
 	// call that did not explore. It is set for a failed call too: every
 	// range served was sent to the model.
@@ -384,7 +390,8 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		if reply.Cleanup != executor.CleanupUncertain {
 			if err := os.RemoveAll(dir); err != nil {
 				reply.Cleanup = executor.CleanupUncertain
-				reply.Reason = "recovery_required"
+				// The cap stop is no longer the outcome it explained.
+				reply.Reason, reply.OutputCapReached = "recovery_required", false
 			}
 		}
 	}()
@@ -419,7 +426,8 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 			return
 		}
 	}
-	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap)
+	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap, exploring)
+	reply.OutputCap = executor.DeclaredOutputCap(provider)
 	if provider != nil {
 		spec.OpenCodeProvider = provider
 		spec.Redact = []string{provider.APIKey}
@@ -518,7 +526,29 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.proofMismatch = true
 		reply.Reason = "workspace_unreachable"
 	}
+	if reply.Reason == LimOutputCapReached {
+		reply.OutputCapReached = true
+		reply.Reason = "model_output_incomplete"
+	}
 	return
+}
+
+// CapStopped reports whether the call ended model_output_incomplete because
+// the provider stopped it at its output cap: the mark belongs to that outcome
+// only, whatever else later changed the reason.
+func (r Reply) CapStopped() bool {
+	return r.OutputCapReached && r.Reason == "model_output_incomplete"
+}
+
+// finishIncomplete is the reason of a reply step that ended other than
+// with stop (or, exploring, tool-calls): LimOutputCapReached for the
+// provider's output cap (OpenCode's finish reason length; Review records
+// model_output_incomplete with it), model_output_incomplete otherwise.
+func finishIncomplete(reason string) string {
+	if reason == "length" {
+		return LimOutputCapReached
+	}
+	return "model_output_incomplete"
 }
 
 // Prompt is the exact message text sent to the model for q. Instructions and
@@ -639,7 +669,7 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 			// OpenCode can emit private reasoning separately from the final text.
 		case "step_finish":
 			if event.Part.Reason != "stop" {
-				return nil, nil, "model_output_incomplete"
+				return nil, nil, finishIncomplete(event.Part.Reason)
 			}
 			finish, usage = true, event.Part.Tokens
 		default:
@@ -774,7 +804,7 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, strin
 				done = true
 			case "tool-calls":
 			default:
-				return nil, nil, turns, "model_output_incomplete"
+				return nil, nil, turns, finishIncomplete(event.Part.Reason)
 			}
 		default:
 			return nil, nil, turns, "model_output_invalid"

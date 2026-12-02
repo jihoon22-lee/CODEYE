@@ -632,7 +632,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 		}
 		reply := s.h.Caller.Review(s.ctx, s.runner, q)
 		s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
-		call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version, PackDigest: s.pack.Digest,
+		call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, OutputCap: outputCapReached(reply), Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version, PackDigest: s.pack.Digest,
 			PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size, Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
 		// The ranges this task's reads served are sent lines of the task:
 		// a verdict may cite them (also in a later call of the task).

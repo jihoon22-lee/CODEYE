@@ -90,3 +90,42 @@ func TestReviewCallsCarryTheEffortSent(t *testing.T) {
 		t.Fatalf("markdown lacks the effort: %s", md.String())
 	}
 }
+
+// TC-450: the output cap of a call stopped at that cap reaches the report's
+// call list and its Markdown and HTML; the validator takes it only on such
+// a call, and no other call carries the field.
+func TestReviewCallsCarryTheCapReached(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	if bytes.Contains(must(json.Marshal(r)), []byte(`"output_cap"`)) {
+		t.Fatal("the stored report already has an output cap")
+	}
+	c := &r.Coverage.ReviewCalls[0]
+	c.OutputCap, c.Effort = 64000, "xhigh"
+	if err := ValidateReport(r); err == nil || !strings.Contains(err.Error(), "output cap") {
+		t.Fatalf("a cap on a call that did not stop there validated: %v", err)
+	}
+	c.Outcome = "model_output_incomplete"
+	if err := ValidateReport(r); err != nil {
+		t.Fatal(err)
+	}
+	md := RenderMarkdown(r, "sha256:"+strings.Repeat("0", 64), Korean)
+	html, err := RenderHTML(r, "sha256:"+strings.Repeat("0", 64), Korean)
+	if err != nil || !bytes.Contains(md, []byte("출력 상한 `64000` 소진")) || !bytes.Contains(html, []byte("출력 상한 <code>64000</code> 소진")) {
+		t.Fatalf("render %v", err)
+	}
+	states, base := exampleStages(t)
+	call := &states["review.investigate"].reviewResult.Record.Calls[0]
+	call.OutputCap = 64000
+	composed, _, _ := compose(states, base)
+	raw := must(json.Marshal(composed.Coverage.ReviewCalls))
+	if bytes.Count(raw, []byte(`"output_cap":64000`)) != 1 {
+		t.Fatalf("output caps: %s", raw)
+	}
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
+}

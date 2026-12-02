@@ -385,7 +385,7 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		settings["provider"] = map[string]any{provider: block}
 	}
 	data, _ := json.Marshal(settings)
-	return map[string]string{
+	env := map[string]string{
 		"OPENCODE_CONFIG_CONTENT": string(data), "DO_NOT_TRACK": "1",
 		"OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
 		"OPENCODE_DISABLE_LSP_DOWNLOAD": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1",
@@ -397,6 +397,42 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		// port instead of registry.npmjs.org or an internal mirror.
 		"npm_config_registry": OpenCodeNpmRegistry,
 	}
+	// OpenCode sends min(declared output limit, its maximum): set the
+	// maximum to the declared cap only when the cap is above OpenCode's
+	// default, so every other call's environment is what it was.
+	if cap := DeclaredOutputCap(p); cap > OpenCodeOutputTokenMax {
+		env[OutputTokenMaxEnv] = strconv.Itoa(cap)
+	}
+	return env
+}
+
+// OpenCodeOutputTokenMax is the largest output cap OpenCode 1.19.6 sends
+// unless OutputTokenMaxEnv raises it: a request carries min(the model's
+// declared limit.output, this), and this when the model declares none
+// (measured against scripts/fake_model_upstream.py, docs/REVIEW.md#역할별-모델-설정).
+const OpenCodeOutputTokenMax = 32000
+
+// OutputTokenMaxEnv is OpenCode's variable for that maximum (its runtime
+// flag outputTokenMax, a positive integer). Set, it replaces 32000 in the
+// same rule: a call that declares no limit would then send it, so the
+// managed environment sets it only to a declared cap above 32000.
+const OutputTokenMaxEnv = "OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"
+
+// DeclaredOutputCap is the output limit the managed profile declares for
+// the call through p: the relay's profile limit, or the call's own cap; 0
+// when the profile declares none (a native model's own limit is the
+// operator's and is not counted).
+func DeclaredOutputCap(p *ModelProvider) int {
+	switch {
+	case p == nil:
+		return 0
+	case p.relay != nil:
+		if p.relay.ContextTokens > 0 {
+			return p.relay.OutputTokens
+		}
+		return 0
+	}
+	return p.OutputTokens
 }
 
 // ManagedProfile is the OPENCODE_CONFIG_CONTENT a managed call of model

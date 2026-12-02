@@ -231,3 +231,41 @@ func TestExploreProfileOffersOnlyPlatformTools(t *testing.T) {
 		t.Fatal("refused a valid endpoint")
 	}
 }
+
+// TC-448: OpenCode sends min(declared output limit, its maximum), 32000
+// unless OutputTokenMaxEnv sets it. The managed environment sets it to the
+// declared cap only when that cap is above 32000; every other environment,
+// a native model's own limit included, is the one the pins above hold.
+func TestOutputTokenMaxOnlyAboveDefault(t *testing.T) {
+	relay := func(output int) *ModelProvider {
+		return RelayProvider(&LocalModelRelay{BaseURL: "http://127.0.0.1:4567/v1", Token: strings.Repeat("t", 32), Model: "claude-opus-5-5",
+			OutputTokens: output, ContextTokens: 1 << 20})
+	}
+	key := func(output int) *ModelProvider {
+		return &ModelProvider{ID: "anthropic", APIKey: "k", OutputTokens: output, ContextTokens: 1 << 20}
+	}
+	native := &ModelProvider{ID: "corp", APIKey: "k", Native: &NativeModel{Package: "@ai-sdk/anthropic", Limit: map[string]int{"context": 200000, "output": 64000}}}
+	for name, c := range map[string]struct {
+		model string
+		p     *ModelProvider
+		want  string
+	}{
+		"no provider":    {"opencode/big-pickle", nil, ""},
+		"key, none":      {"anthropic/claude-opus-5-5", key(0), ""},
+		"key, 32000":     {"anthropic/claude-opus-5-5", key(32000), ""},
+		"key, 32001":     {"anthropic/claude-opus-5-5", key(32001), "32001"},
+		"key, 64000":     {"anthropic/claude-opus-5-5", key(64000), "64000"},
+		"relay, 16384":   {"codeye-gateway/claude-opus-5-5", relay(16384), ""},
+		"relay, 65536":   {"codeye-gateway/claude-opus-5-5", relay(65536), "65536"},
+		"front, 48000":   {"codeye-gateway/claude-opus-5-5", RelayFrontProvider(relay(48000).relay), "48000"},
+		"native's limit": {"corp/m", native, ""},
+	} {
+		env := managedOpenCodeEnv(c.model, c.p, 10*time.Minute, nil)
+		if got, set := env[OutputTokenMaxEnv]; got != c.want || set != (c.want != "") {
+			t.Errorf("%s: %s=%q (set %v), want %q", name, OutputTokenMaxEnv, got, set, c.want)
+		}
+	}
+	if OutputTokenMaxEnv != "OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX" || OpenCodeOutputTokenMax != 32000 {
+		t.Fatal("OpenCode 1.19.6's output maximum and its variable")
+	}
+}

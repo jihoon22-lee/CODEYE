@@ -210,4 +210,41 @@ func TestLiveExploration(t *testing.T) {
 			t.Fatal("the read AGENTS.md text never reached the model")
 		}
 	})
+	// OpenCode compacts a conversation once a turn's usage reaches the
+	// declared context less the output cap. A key-file call that declares a
+	// cap (here the xhigh default, 64,000) at the smallest request budget
+	// declares the exploration budget besides the request, so turns that
+	// write their whole cap do not start a summary. Run with the fake in
+	// --mode expensive (usage: the input bytes and the output cap) and
+	// CODEYE_TEST_EXPLORE_MODE=expensive, this subtest alone (-run
+	// 'TestLiveExploration/conversation').
+	t.Run("conversation kept at the high-effort cap", func(t *testing.T) {
+		if os.Getenv("CODEYE_TEST_EXPLORE_MODE") != "expensive" {
+			t.Skip("needs the fake upstream in --mode expensive")
+		}
+		var steps []step
+		for i := range 4 {
+			steps = append(steps, read("svc/b/charge.go", 1+i, 6+i))
+		}
+		setPlan("served", steps...)
+		clearDump()
+		s := exploreStage(t, j)
+		s.explorer = s.newExploreSource()
+		cfg := opencode.Config{Executable: bin, Model: "anthropic/claude-sonnet-5-5", CredentialFile: cred("anthropic"), Timeout: 2 * time.Minute,
+			Explore: true, RequestBytes: opencode.MinRequestBytes, Effort: "xhigh"}
+		q := opencode.Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: record.StageInvestigate, Instructions: "Return candidates.",
+			Input: input, Explore: s.explorer}
+		r := cfg.Review(t.Context(), &executor.Executor{}, q)
+		if r.Reason != "" || r.OutputCap != opencode.HighEffortOutputTokens || r.Exploration == nil || r.Exploration.Turns != 5 {
+			t.Fatalf("%+v %+v", r, r.Exploration)
+		}
+		// A summary request is one that offers no tools.
+		for _, p := range dumped(t) {
+			if _, ok := p["messages"]; ok {
+				if _, tools := p["tools"]; !tools {
+					t.Fatal("OpenCode compacted the conversation")
+				}
+			}
+		}
+	})
 }

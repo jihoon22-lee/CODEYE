@@ -92,12 +92,18 @@ DEFAULTS = {"margin": 1.5, "repair_rate": 0.1, "reserve_usd": "1.00", "request_r
 # Output tokens one call is assumed to write, per relay reasoning effort (the ledger's `effort`).
 # Output includes reasoning tokens. low is the measured basis of CONSTANTS and DEFAULTS; the others
 # are planning assumptions, not measurements: usage recorded in --history stays as measured at the
-# effort that history ran at. A call never exceeds the agent's --review-output-tokens.
+# effort that history ran at. A call never exceeds its role's output cap (role_limits: the role's
+# output_tokens, else --review-output-tokens, raised to HIGH_EFFORT_OUTPUT_TOKENS for xhigh or max).
 EFFORT_OUTPUT_TOKENS = {"low": DEFAULTS["output_tokens_upper"], "medium": 1500, "high": 4000, "xhigh": 8000,
                         "max": 12000}
 MODEL_TIMEOUT_RANGE = (1, 1800)  # seconds; codeye agent --model-timeout accepts 1s..30m
 MODEL_DEFAULT_TIMEOUT = 600  # seconds; opencode.DefaultTimeout, the call limit when none is given
 DEFAULT_OUTPUT_TOKENS = 16384  # opencode.DefaultOutputTokens, the output cap when none is given
+# opencode.HighEffortOutputTokens: the output cap of a call at effort xhigh or max on a Claude model
+# whose role sets none; executor.OpenCodeOutputTokenMax: above it a call's default time limit grows
+# with its cap (opencode.CallTimeout). test_quality_eval fails when those constants change.
+HIGH_EFFORT_OUTPUT_TOKENS = 64000
+OPENCODE_OUTPUT_TOKEN_MAX = 32000
 
 
 def now():
@@ -660,11 +666,12 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
     prices: the ledger's (input, output) worst-case microUSD per token.
     effort: the relay's reasoning effort (the ledger's). Reasoning counts as output, so a cost that
     comes from constants or history input sizes assumes EFFORT_OUTPUT_TOKENS[effort] output tokens per
-    call (never above the agent's output budget); low keeps the measured numbers. Usage recorded in
+    call (never above the role's output cap, role_limits); low keeps the measured numbers. Usage recorded in
     history stays as measured, so history from a lower effort understates a higher-effort run.
     The agents' --model-effort and --model-roles (in budget as model_effort and model_roles) set
     each role's effort, effort the default of a role that names none, and a role's output_tokens
-    caps its assumption like --review-output-tokens.
+    caps its assumption like --review-output-tokens; a role that sends xhigh or max with no
+    output_tokens is capped at HIGH_EFFORT_OUTPUT_TOKENS or more, as role_limits gives it.
     front: the per-kind token rates of the Claude model (front_rates) when a role explores
     (exploring_roles). An exploring role's call is then priced as a whole conversation
     (explore_estimate) in both figures, and upper and expected also count requests (turns): the
@@ -683,6 +690,11 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
 
     def out_assumed(r):
         cap = (role_settings.get(r) or {}).get("output_tokens") or (budget or {}).get("review_output_tokens", float("inf"))
+        sent = (role_settings.get(r) or {}).get("effort") or (budget or {}).get("model_effort")
+        if not (role_settings.get(r) or {}).get("output_tokens") and sent in ("xhigh", "max"):
+            # Only a Claude relay takes these efforts (check_relay_efforts), and a call that sends
+            # one runs with at least HIGH_EFFORT_OUTPUT_TOKENS (role_limits).
+            cap = max(cap, HIGH_EFFORT_OUTPUT_TOKENS)
         return min(EFFORT_OUTPUT_TOKENS[role_effort(r)], cap)
 
     def constant(r):
@@ -1113,8 +1125,9 @@ def help_flags(binary):
 # internal/worker/opencode/client.go; test_quality_eval fails when those constants change.
 REQUEST_BYTES_RANGE = (40000, 1 << 20)
 OUTPUT_TOKENS_RANGE = (1536, 65536)
-# A role's output cap (opencode.MaxRoleOutputTokens): OpenCode sends at most 32000 output tokens.
-ROLE_OUTPUT_TOKENS_RANGE = (1536, 32000)
+# A role's output cap (opencode.MaxRoleOutputTokens, the review budget's largest output): above
+# 32000 the product raises OpenCode's maximum for that call, so the cap is what the request carries.
+ROLE_OUTPUT_TOKENS_RANGE = (1536, 65536)
 DEFAULT_REQUEST_BYTES = 262144  # opencode.DefaultRequestBytes
 # Read-only exploration (docs/REVIEW.md#모델-직접-읽기): the roles whose calls may read the snapshot
 # themselves and explore.Budget's (default, low, high) per field (internal/worker/explore/explore.go;
@@ -1274,7 +1287,8 @@ def arm_of_run(args, budget, plan, pack, corpus, build_root, timeout_s, effort, 
     """The arm a review batch is (manifest `arm`): the settings it holds fixed (model, pack and the
     commit it was built from, corpus and selection, ceilings, relay limits, the relay's front,
     script and token rates, the upstream kind (fake or real), the default effort, analyzers,
-    answer blocking) and the registered switches it sets (arm_split)."""
+    answer blocking), the registered switches it sets (arm_split) and the per-role output cap and
+    time limit those give (arm_role_limits)."""
     from eval_harness import file_sha256
     fixed_budget, arm_switches = arm_split(budget)
     analyzers = canonical(sorted((k, file_sha256(v)) for k, v in {**tools, "go": args.go}.items()) + list(switches)
@@ -1293,7 +1307,10 @@ def arm_of_run(args, budget, plan, pack, corpus, build_root, timeout_s, effort, 
                       "analyzers": hashlib.sha256(analyzers.encode()).hexdigest(),
                       "repo_code_grant": not args.no_repo_code_grant, "toolchain_path": args.toolchain_path,
                       "answer_list": [forbidden["sha256"], forbidden["allow_model_echo"]]},
-            "switches": arm_switches}
+            "switches": arm_switches,
+            # Derived from the switches and the fixed settings, not compared: the cap each role's
+            # calls send and their time limit.
+            "role_limits": arm_role_limits(budget, timeout_s, relay_info.get("model") or args.model)}
 
 
 def arm_refusal(arm, others):
@@ -1469,15 +1486,46 @@ def check_relay_efforts(budget, model):
                          f"({', '.join(gateway.efforts_of(name))}); every call would be refused")
 
 
-def role_limits(budget, timeout_s):
-    """{role: (output cap, timeout seconds)} each review role's calls run with: the role's setting,
-    else the model-wide one, else the product default."""
+def call_timeout(base, cap):
+    """opencode.CallTimeout in seconds: a call whose role sets no time limit runs with base, or,
+    for an output cap above OpenCode's 32000, 600 s scaled with the cap, whichever is longer (at
+    most 1800)."""
+    if cap <= OPENCODE_OUTPUT_TOKEN_MAX:
+        return base
+    scaled = -(-MODEL_DEFAULT_TIMEOUT * cap // OPENCODE_OUTPUT_TOKEN_MAX)
+    return min(max(base, scaled), MODEL_TIMEOUT_RANGE[1])
+
+
+def role_limits(budget, timeout_s, model=None):
+    """{role: (output cap, timeout seconds)} each review role's relay calls run with, as the agent
+    sets them (opencode Config.RoleLimits): the role's output cap, else for a call at effort xhigh
+    or max on a Claude model (model: the relay's, PROVIDER/MODEL or bare) HIGH_EFFORT_OUTPUT_TOKENS
+    when the request budget's output is smaller, else the request budget's output; the role's time
+    limit, else call_timeout of the model-wide one and that cap. The runner's calls always go
+    through the evaluation relay, a provider kind the agent gives the default
+    (opencode Config.HighEffortKind), so only the model decides here."""
     budget = budget or {}
     roles = budget.get("model_roles") or {}
     cap = budget.get("review_output_tokens") or DEFAULT_OUTPUT_TOKENS
     timeout = timeout_s or MODEL_DEFAULT_TIMEOUT
-    return {r: ((roles.get(r) or {}).get("output_tokens") or cap, (roles.get(r) or {}).get("timeout_seconds") or timeout)
-            for r in PACK_ROLES}
+    claude = (model_name(model) or "").startswith("claude-")
+    out = {}
+    for r in PACK_ROLES:
+        setting = roles.get(r) or {}
+        effort = setting.get("effort") or budget.get("model_effort")
+        role_cap = setting.get("output_tokens") or (
+            max(cap, HIGH_EFFORT_OUTPUT_TOKENS) if claude and effort in ("xhigh", "max") else cap)
+        out[r] = (role_cap, setting.get("timeout_seconds") or call_timeout(timeout, role_cap))
+    return out
+
+
+def arm_role_limits(budget, timeout_s, model=None):
+    """{role: {"output_tokens", "timeout_seconds"}} each review role's calls run with (role_limits):
+    the cap the agent actually sends and the call's time limit. Derived from the arm's switches and
+    fixed settings, so an arm records it beside them (manifest `arm.role_limits`) without it being a
+    fixed item: an xhigh or max effort switch on a Claude relay carries the 64,000 default cap and
+    its longer time limit with it."""
+    return {r: {"output_tokens": c, "timeout_seconds": t} for r, (c, t) in role_limits(budget, timeout_s, model).items()}
 
 
 def check_relay_settings(budget, relay, timeout_s):
@@ -1516,27 +1564,37 @@ def check_relay_settings(budget, relay, timeout_s):
             problems.append(f"calls on the Messages front need --max-input-bytes {need} (the request budget with "
                             f"OpenCode's messages, the exploration bytes and the front's room); the relay has "
                             f"{relay.get('max_input_bytes')}")
-    for role, (cap, timeout) in sorted(role_limits(budget, timeout_s).items()):
+    limits = role_limits(budget, timeout_s, relay.get("model"))
+    for role, (cap, timeout) in sorted(limits.items()):
         if cap > relay["max_output_tokens"]:
             problems.append(f"{role} output cap {cap} exceeds the relay's --max-output-tokens {relay['max_output_tokens']}")
         if timeout != relay["upstream_deadline_s"]:
             problems.append(f"{role} timeout {timeout}s differs from the relay's --upstream-deadline "
                             f"{relay['upstream_deadline_s']:g}s")
+    timeouts = {t for _, t in limits.values()}
+    if len(timeouts) > 1:
+        # An output cap above 32000 (an xhigh or max role's default included) lengthens that
+        # role's default time limit, so the roles no longer share one: one model-wide limit
+        # covers them all.
+        problems.append(f"the roles' time limits differ ({', '.join(f'{t}s' for t in sorted(timeouts))}): give "
+                        f"--model-timeout {max(timeouts)} (or the same timeout_seconds to every role) and the relay "
+                        f"--upstream-deadline {max(timeouts)}")
     if problems:
         raise SystemExit("the relay cannot serve these settings as configured: " + "; ".join(problems))
 
 
-def largest_reservation(budget, relay, prices, rates=None):
+def largest_reservation(budget, relay, prices, rates=None, model=None):
     """The largest reservation one request of this run makes at the relay (model_budget_relay
     reservation_for): the request budget's input with OpenCode's messages, at most the relay's
-    input limit, and the largest output cap of a role, at most the relay's. With exploring calls
-    (rates: front_rates) a turn on the Messages front may reach the relay's input limit (else the
-    limit those calls need) with the most messages a conversation holds (front_reservation)."""
+    input limit, and the largest output cap of a role (role_limits; model: the relay model when
+    relay does not name it), at most the relay's. With exploring calls (rates: front_rates) a turn
+    on the Messages front may reach the relay's input limit (else the limit those calls need) with
+    the most messages a conversation holds (front_reservation)."""
     import model_budget_relay as gateway
     request_bytes = (budget or {}).get("review_request_bytes") or DEFAULT_REQUEST_BYTES
     input_bytes = min(relay.get("max_input_bytes") or gateway.DEFAULT_MAX_INPUT_BYTES,
                       request_bytes + gateway.OPENCODE_MESSAGE_BYTES)
-    cap = min(max(c for c, _ in role_limits(budget, None).values()),
+    cap = min(max(c for c, _ in role_limits(budget, None, relay.get("model") or model).values()),
               relay.get("max_output_tokens") or gateway.DEFAULT_MAX_OUTPUT_TOKENS)
     largest = gateway.reservation_for(input_bytes, gateway.MAX_MESSAGES, cap, tuple(prices))[1]
     if rates:
@@ -2301,6 +2359,7 @@ def main(argv=None):
                        slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front)
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
+               "role_limits": arm_role_limits(budget, model_timeout(args), model),
                "usd": {"expected": est["expected"]["ledger_microusd"] / 1e6, "upper": est["upper"]["ledger_microusd"] / 1e6}}
         if "admission" in est:
             out["usd"]["admission"] = est["admission"]["ledger_microusd"] / 1e6
@@ -2312,7 +2371,7 @@ def main(argv=None):
                                                          "max_requests", "halted")}
             # plan sees no relay file: its reservation uses the relay's default limits.
             out["refusal"] = budget_gate(est, report, parse_usd(args.reserve_usd), args.request_reserve,
-                                         largest=largest_reservation(budget, {}, prices, front))
+                                         largest=largest_reservation(budget, {}, prices, front, model=model))
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 1 if out.get("refusal") else 0
     if args.command == "run":
