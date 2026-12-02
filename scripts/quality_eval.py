@@ -421,6 +421,32 @@ def ledger_delta(records):
     return out
 
 
+# The stop reason, and the invalid reason of the variant that showed it, when a role the batch
+# turned direct reading on for reached the relay without the platform tools (exploration_gap).
+EXPLORATION_NOT_OFFERED = "exploration_not_offered"
+
+
+def exploration_gap(requests, explorers):
+    """{role: {"requests": N, "without_tools": M}} of the exploring roles (explorers) whose requests
+    reached the relay without declaring the platform tools ({} when every one declared them).
+
+    Every request of an exploring role declares the tools when the agent explores: each turn of an
+    exploring call is a Messages front request with its tool definitions, whether or not the model
+    then calls one. A request of such a role without them means the agent never offered the tools:
+    the variant measured the arm without direct reading. A conversation that declared the tools and
+    ended after its first turn (the model chose not to read) is a valid exploring call."""
+    out = {}
+    for q in requests:
+        role = q.get("role")
+        if role not in explorers:
+            continue
+        entry = out.setdefault(role, {"requests": 0, "without_tools": 0})
+        entry["requests"] += 1
+        if not exploring_turn(q):
+            entry["without_tools"] += 1
+    return {r: e for r, e in sorted(out.items()) if e["without_tools"]}
+
+
 def exploring_turn(q):
     """Whether a ledger request (ledger_delta) is a turn of an exploring call: a Messages front turn
     that declared the platform tools. Every call goes to the front when the relay declares it, so
@@ -450,6 +476,9 @@ def history_profile(dirs, budget=None):
         manifest = json.loads((Path(d) / "manifest.json").read_text())
         if (manifest.get("pack") or {}).get("id") != pack_id:
             continue
+        if manifest.get("stopped") == EXPLORATION_NOT_OFFERED:
+            raise SystemExit(f"--history {d}: that batch stopped because an exploring role's requests carried no "
+                             "tools (exploration_not_offered); fix the agent and run it again")
         if manifest.get("dry_run") and (manifest.get("agent_budget") or None) != (budget or None):
             raise SystemExit(f"--history {d}: the capture ran with agent_budget {manifest.get('agent_budget')}, "
                              f"this run with {budget}; run the capture with the same agent settings")
@@ -927,8 +956,10 @@ def summarize_report(report, records):
            "llm_exposed_files": report["coverage"].get("llm_exposed_files"),
            "tool_processed_files": report["coverage"].get("tool_processed_files"),
            "tasks": tasks, "gaps": gaps, "tools": tools,
-           "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
-                                                   "opencode_version")} for c in calls],
+           # The effort a call sent is in the row only when the call sent one (as in the report).
+           "review_calls": [{**{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
+                                                      "opencode_version")}, **({"effort": c["effort"]} if c.get("effort") else {})}
+                            for c in calls],
            "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
            "exploration": exploration(report)}
@@ -1799,7 +1830,19 @@ def run_batch(args):
     write_json(batch / "judgments-template.json", quality_score.judgment_template(batch, corpus))
     print(json.dumps({"batch": str(batch), "rows": len(rows), "counts": manifest["counts"], "stopped": stopped},
                      ensure_ascii=False))
+    if stopped == EXPLORATION_NOT_OFFERED:
+        raise SystemExit(exploration_stop_message(budget, rows))
     return batch
+
+
+def exploration_stop_message(budget, rows):
+    """Why a batch stopped with exploration_not_offered, from its rows."""
+    gaps = next((r["exploration_not_offered"] for r in rows if r.get("exploration_not_offered")), {})
+    return ("stopped: direct reading is on for " + ", ".join(exploring_roles(budget)) + " but "
+            + ", ".join(f"{role} sent {g['without_tools']} of {g['requests']} requests without the platform tools"
+                        for role, g in gaps.items())
+            + "; the agent did not offer them, so this batch is not the exploring arm "
+            f"(that variant is invalid: {EXPLORATION_NOT_OFFERED}, the rest not_run)")
 
 
 def execute(cluster, corpus, plan, batch, args, review, source, concurrency, keep_review_artifacts, tree_digest):
@@ -1812,7 +1855,9 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
     ledger = args.ledger if review else None
     reserve = parse_usd(args.reserve_usd) if review else 0
     est_next = None
+    explorers = ()
     if review:
+        explorers = exploring_roles(agent_budget(args))
         # Each variant is gated on its own upper: a variant bounded by its captured plan may
         # need far fewer (or more) calls than the first one in the queue.
         report_now = ledger_report(ledger)
@@ -1914,6 +1959,13 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                 if set(delta["refused"]) & set(BUDGET_REFUSALS):
                     stopped = stopped or "relay_refused_budget"
                 row["invalid"] = review_invalid(row["invalid"], delta, row.get("review_outcome"))
+                gap = exploration_gap(delta["requests"], explorers)
+                if gap:
+                    # Direct reading was turned on and the agent did not offer the tools: the batch
+                    # would measure another arm. Stop before the next variant spends anything.
+                    row["exploration_not_offered"] = gap
+                    row["invalid"] = row["invalid"] or EXPLORATION_NOT_OFFERED
+                    stopped = stopped or EXPLORATION_NOT_OFFERED
             if info["planted"]:
                 row["planted_leak_blocked"] = any(info["planted"] in b["matches"]
                                                   for b in (row.get("ledger") or {}).get("blocked", []))
