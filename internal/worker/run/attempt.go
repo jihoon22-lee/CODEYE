@@ -385,7 +385,29 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	schedule := review.NewSchedule(keys)
 	taskContext = review.WithSchedule(taskContext, schedule)
 	start, end := schedule.Region()
+	slots := w.analyzerSlots()
 	for i := 0; i < len(tasks); i++ {
+		if j := sharedSpan(tasks, i); slots > 1 && j-i > 1 && (j <= start || i >= end) {
+			// Read-only analyzers share the attempt's analyzer slots
+			// (slots.go); everything else keeps its plan position.
+			span := tasks[i:j]
+			weights := make([]int, len(span))
+			for k, t := range span {
+				weights[k] = t.spec.Slots
+			}
+			job := ajob
+			runShared(slots, weights, func(int) bool {
+				return a.ctx.Err() == nil && !a.stopNew.Load()
+			}, func(k int) bool {
+				w.runTask(taskContext, a, handler, job, span[k])
+				return changedWorkspace(span[k].result.Limitations)
+			})
+			for _, t := range span {
+				collectTestEvidence(&ajob, t)
+			}
+			i = j - 1
+			continue
+		}
 		if i == start && end > start {
 			job := ajob
 			schedule.Run(taskContext, w.reviewParallel(a), func(k int) bool {
@@ -456,6 +478,13 @@ func (w *worker) reviewParallel(a *attempt) int {
 		return 1
 	}
 	return n
+}
+
+// analyzerSlots is how many weight units of read-only analyzer tasks of an
+// attempt run at once: the agent's setting, 1 (one task at a time) when the
+// hello has none.
+func (w *worker) analyzerSlots() int {
+	return min(max(w.hello.AnalyzerSlots, 1), MaxAnalyzerSlots)
 }
 
 // decideOutcome derives the attempt outcome from structured task states.
@@ -561,8 +590,10 @@ func (w *worker) restoreWorkspace(a *attempt) []string {
 	if a.guard == nil || a.ctx.Err() != nil {
 		return nil
 	}
-	// Review pairs that run concurrently end at different times; one
-	// restore runs at a time on the shared copy.
+	// Review pairs and read-only analyzers that run concurrently end at
+	// different times; one restore runs at a time on the shared copy. A
+	// read-only task leaves nothing to restore, so the restore after it
+	// changes nothing a sibling still reads (slots.go).
 	a.restoreMu.Lock()
 	defer a.restoreMu.Unlock()
 	res, err := a.guard.Restore(a.ctx)

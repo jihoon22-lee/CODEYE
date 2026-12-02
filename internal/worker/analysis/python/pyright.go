@@ -71,7 +71,7 @@ const (
 
 // PyrightDescriptor is pyright's pack identity: a node script.
 func PyrightDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: PyrightID, Name: PyrightName, Ecosystem: Ecosystem, Required: false, Tool: PyrightTool, VersionArgs: []string{"--version"},
+	return pack.Descriptor{ID: PyrightID, Slots: 1, Name: PyrightName, Ecosystem: Ecosystem, Required: false, Tool: PyrightTool, VersionArgs: []string{"--version"},
 		ParseVersion: ParsePyrightVersion, Toolchains: []string{"node"}, Interpreter: "node"}
 }
 

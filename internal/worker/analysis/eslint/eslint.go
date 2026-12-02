@@ -78,7 +78,7 @@ const (
 )
 
 func descriptor(id, name string, required bool) pack.Descriptor {
-	return pack.Descriptor{ID: id, Name: name, Ecosystem: jsts.Ecosystem, Required: required, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion,
+	return pack.Descriptor{ID: id, Slots: 1, Name: name, Ecosystem: jsts.Ecosystem, Required: required, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion,
 		Toolchains: []string{"node"}, Interpreter: "node"}
 }
 

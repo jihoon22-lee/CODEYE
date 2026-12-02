@@ -58,7 +58,9 @@ const (
 // CheckDescriptor is cargo check's pack identity: the baseline (required)
 // Rust analyzer. cargo is the rustc front door of every Rust project, so it is
 // the tool a Rust node can be expected to have; clippy is a rustup component
-// that may be missing.
+// that may be missing. The Rust analyzers run alone (Slots 0): cargo may
+// write Cargo.lock into the workspace, runs build scripts and proc macros
+// when granted, and builds with every core.
 func CheckDescriptor() pack.Descriptor {
 	return pack.Descriptor{ID: CheckAnalyzerID, Name: CheckName, Ecosystem: "rust", Required: true, Tool: CheckTool, VersionArgs: []string{"--version"}, ParseVersion: ParseCargoVersion}
 }

@@ -73,7 +73,7 @@ func GCCAnalyzerVersionTested(version string) bool {
 }
 
 func GCCAnalyzerDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: GCCAnalyzerID, Name: GCCAnalyzerName, Tool: GCCAnalyzerTool, Ecosystem: Ecosystem,
+	return pack.Descriptor{ID: GCCAnalyzerID, Slots: 1, Name: GCCAnalyzerName, Tool: GCCAnalyzerTool, Ecosystem: Ecosystem,
 		VersionArgs: []string{"--version"}, ParseVersion: ParseGCCAnalyzerVersion}
 }
 

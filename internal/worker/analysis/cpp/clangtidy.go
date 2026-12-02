@@ -120,7 +120,7 @@ func ClangTidyArgs(cdbDir string, files []string) []string {
 
 // ClangTidyDescriptor is clang-tidy's pack identity.
 func ClangTidyDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: ClangTidyID, Name: ClangTidyName, Ecosystem: Ecosystem, Required: false, Tool: ClangTidyTool,
+	return pack.Descriptor{ID: ClangTidyID, Slots: 1, Name: ClangTidyName, Ecosystem: Ecosystem, Required: false, Tool: ClangTidyTool,
 		VersionArgs: []string{"--version"}, ParseVersion: ParseClangTidyVersion}
 }
 

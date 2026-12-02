@@ -56,7 +56,7 @@ const (
 
 // BanditDescriptor is bandit's pack identity (extra depth, not required).
 func BanditDescriptor() pack.Descriptor {
-	return pack.Descriptor{ID: BanditID, Name: BanditName, Ecosystem: Ecosystem, Required: false, Tool: BanditTool, VersionArgs: []string{"--version"}, ParseVersion: ParseBanditVersion}
+	return pack.Descriptor{ID: BanditID, Slots: 1, Name: BanditName, Ecosystem: Ecosystem, Required: false, Tool: BanditTool, VersionArgs: []string{"--version"}, ParseVersion: ParseBanditVersion}
 }
 
 // BanditPlan is bandit's tool-independent planner.

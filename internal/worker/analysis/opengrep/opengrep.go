@@ -99,7 +99,10 @@ func ParseVersion(stdout []byte) (string, bool) {
 func VersionTested(v string) bool { return pack.SeriesTested(v, TestedSeries) }
 
 // Descriptor is Opengrep's pack identity: an extra-depth analyzer of the
-// languages the rule pack covers (ecosystem any).
+// languages the rule pack covers (ecosystem any). It runs alone (Slots 0):
+// a rule that exceeds RuleTimeoutSeconds on a file is dropped, so its
+// findings would depend on the CPU time other analyzers leave it, and it
+// keeps Jobs threads busy.
 func Descriptor() pack.Descriptor {
 	return pack.Descriptor{ID: AnalyzerID, Name: Name, Ecosystem: "any", Required: false, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion}
 }

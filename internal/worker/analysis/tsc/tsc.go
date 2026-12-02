@@ -90,7 +90,7 @@ var Selection = []string{"--noEmit", "--incremental false", "--composite false",
 
 // Descriptor is tsc's pack identity: extra depth, run by node.
 func Descriptor() pack.Descriptor {
-	return pack.Descriptor{ID: AnalyzerID, Name: Name, Ecosystem: jsts.Ecosystem, Required: false, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion,
+	return pack.Descriptor{ID: AnalyzerID, Slots: 1, Name: Name, Ecosystem: jsts.Ecosystem, Required: false, Tool: Tool, VersionArgs: []string{"--version"}, ParseVersion: ParseVersion,
 		Toolchains: []string{"node"}, Interpreter: "node"}
 }
 

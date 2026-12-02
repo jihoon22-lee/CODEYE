@@ -36,7 +36,7 @@ func parseVersion(body []byte) (string, bool) {
 }
 
 func Descriptor() pack.Descriptor {
-	return pack.Descriptor{ID: "go.errcheck", Name: Name, Tool: Name, Ecosystem: "go", VersionArgs: []string{"-version"}, ParseVersion: parseVersion}
+	return pack.Descriptor{ID: "go.errcheck", Slots: 2, Name: Name, Tool: Name, Ecosystem: "go", VersionArgs: []string{"-version"}, ParseVersion: parseVersion}
 }
 
 func Plan(ctx context.Context, job analysis.Job) ([]pack.Task, error) {

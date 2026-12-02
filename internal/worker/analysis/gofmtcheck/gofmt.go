@@ -69,7 +69,7 @@ func versionValue(v string) string {
 }
 
 func Descriptor() pack.Descriptor {
-	return pack.Descriptor{ID: AnalyzerID, Name: Name, Tool: "go", Ecosystem: "go", ParseVersion: func(out []byte) (string, bool) {
+	return pack.Descriptor{ID: AnalyzerID, Slots: 1, Name: Name, Tool: "go", Ecosystem: "go", ParseVersion: func(out []byte) (string, bool) {
 		version, _, ok := govet.ParseGoVersion(out)
 		return version, ok
 	}}
