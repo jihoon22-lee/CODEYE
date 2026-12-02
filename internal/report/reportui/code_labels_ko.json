@@ -38,7 +38,7 @@
     "callers_outside_review_context": "읽기·요청 크기 한도 때문에 일부 호출자 발췌를 모델 입력에 싣지 못함 (미검토)",
     "cancelled": "취소되어 끝나지 않음 (결과 없음, 0건 통과 아님)",
     "cancelled_before_start": "프로세스를 만들기 전에 취소됨 (취소, 미실행)",
-    "candidate_not_shipped": "시험·예제·벤치마크·생성물·외부 코드 경로의 줄만 인용한 조사 후보는 배포 코드의 결함이 아니므로 검증 요청에 보내지 않고 발견에서 뺐다(개수만 센다).",
+    "candidate_not_shipped": "시험·예제·벤치마크·생성물·외부 코드 경로의 줄만 인용한 조사 후보는 배포 코드의 결함이 아니므로 검증 요청에 보내지 않고 발견에서 뺌 (개수만 셈)",
     "cap_lints_warn": "clippy를 lint 수준 상한 warn으로 실행해 저장소가 deny로 둔 lint도 경고로 보고함 (분석 조건)",
     "cargo_failed": "cargo가 오류 없이 설명되지 않는 실패로 끝남",
     "cargo_manifest_missing": "Rust 소스는 있으나 Cargo.toml이 없어 cargo로 분석할 수 없음 (정적 분석 공백, 0건 통과 아님)",

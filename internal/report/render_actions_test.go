@@ -186,7 +186,7 @@ func TestActionOpeningNeverReadsMissingWorkAsNothingToDo(t *testing.T) {
 		want, deny []string
 	}{
 		"accepted review without a finding to act on": {accepted,
-			[]string{Korean.Label("review.reading_none"), Korean.Label("actions.none_not_a_proof"), "모델에 보냈다"}, []string{Korean.Label("actions.not_assessed")}},
+			[]string{Korean.Label("review.reading_none"), Korean.Label("actions.none_not_a_proof"), "모델에 보냈습니다"}, []string{Korean.Label("actions.not_assessed")}},
 		"review not performed": {pull,
 			[]string{Korean.Label("actions.not_assessed"), Korean.Label("opening.model.not_performed")}, []string{Korean.Label("review.reading_none")}},
 		"failed run": {failed,
