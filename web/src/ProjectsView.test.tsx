@@ -236,7 +236,8 @@ describe('project registration', () => {
     await flush();
     const post = calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(post.body).toEqual({ local_path: '/srv/team/service' });
-    // The new project's screen opens in place of the form.
+    // The new project's screen opens in place of the form and says it was registered.
+    expect(screen.getByText(t.projects.created)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: /team\/service|팀 저장소 루트/ })).toBeTruthy();
   });
 

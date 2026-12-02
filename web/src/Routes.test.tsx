@@ -148,6 +148,13 @@ describe('each screen shows only its own content', () => {
     expect(screen.getByRole('heading', { name: t.schedules.title })).toBeTruthy();
     // The start of an analysis is the project's primary action and sits in its header.
     expect(within(document.querySelector('.project-head')! as HTMLElement).getByRole('button', { name: t.runs.start })).toBeTruthy();
+    // On another tab the header's action leads back to the analysis tab and its start button.
+    click(t.accounts.tabs.members);
+    await flush();
+    click(t.projects.toStart);
+    await flush();
+    expect(window.location.hash).toBe('#/projects/p1');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t.runs.start }));
   });
 
   it('shows a run without the tabs or the schedules; the breadcrumb leads back to the project and its run history', async () => {

@@ -90,6 +90,8 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
   const [nameInput, setNameInput] = useState('');
   const [filter, setFilter] = useState<ProjectFilter>({});
   const [deleted, setDeleted] = useState<ProjectDeletion | null>(null);
+  // The project just registered with the full form: its screen says so once.
+  const [registered, setRegistered] = useState<string | null>(null);
   const latest = useRef<Project[]>([]);
   const poller = useRef<Poller<ProjectPage> | null>(null);
   const firstCursor = useRef(false);
@@ -196,9 +198,9 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
   const p = t.projects;
   const l = t.projectList;
   useEffect(() => { if (selected === null) document.title = t.pageTitle(p.title); }, [selected, p.title]);
-  const open = (id: string) => { setDeleted(null); navigate({ view: 'project', projectId: id, tab: 'run' }); };
+  const open = (id: string) => { setDeleted(null); setRegistered(null); navigate({ view: 'project', projectId: id, tab: 'run' }); };
   // Every user starts with the one-field start; the projects are listed under it.
-  const created = (project: Project) => { commit([project, ...latest.current.filter(x => x.id !== project.id)]); open(project.id); };
+  const created = (project: Project) => { commit([project, ...latest.current.filter(x => x.id !== project.id)]); open(project.id); setRegistered(project.id); };
   const filtered = (filter.name ?? '') !== '' || filter.archived === true;
   const list = <section className="section list-panel" aria-labelledby="list-title">
     <h2 id="list-title">{filter.archived ? l.archivedTitle : p.listTitle}</h2>
@@ -264,7 +266,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
   return <div className="project-screen">
     {selected ? <ProjectDetail key={selected.id} api={api} userId={userId} isAdmin={isAdmin} project={selected} idempotency={idempotency} onRunChange={wake}
       source={describeSource(selected, roots.items, providers.items)} setup={setup} route={route} router={router} navigate={navigate}
-      onChanged={changed} onDeleted={removed} claimReportLanding={claimReportLanding} />
+      onChanged={changed} onDeleted={removed} claimReportLanding={claimReportLanding} registered={registered === selected.id} />
       : missing ? <section className="project-head" aria-labelledby="detail-title">
         <Breadcrumbs items={back} />
         <h1 id="detail-title" data-screen-heading={screenHeading}>{l.notFound}</h1>
@@ -289,10 +291,10 @@ export function Breadcrumbs({ items }: { items: { label: string; href?: string }
   </nav>;
 }
 
-function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onRunChange, setup, route, router, navigate, onChanged, onDeleted, claimReportLanding }: {
+function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onRunChange, setup, route, router, navigate, onChanged, onDeleted, claimReportLanding, registered = false }: {
   api: Api; userId: string; isAdmin: boolean; project: Project; idempotency: Idempotency; source: string; onRunChange: () => void; setup: Setup | null;
   route: ProjectRoute; router: Pick<Router, 'href'>; navigate: Props['navigate'];
-  onChanged: (project: Project) => void; onDeleted: (d: ProjectDeletion) => void; claimReportLanding?: (runId: string) => boolean;
+  onChanged: (project: Project) => void; onDeleted: (d: ProjectDeletion) => void; claimReportLanding?: (runId: string) => boolean; registered?: boolean;
 }) {
   // The run shown: the one the address names, else the project's latest.
   const openRun = route.runId ?? project.last_run?.id ?? null;
@@ -308,6 +310,13 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
   const runScreen = route.runId !== null;
   // The header holds the project's primary action; the run panel puts its start buttons there.
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  // From another tab the header's action leads to the analysis tab and its start button.
+  const [toStart, setToStart] = useState(0);
+  useEffect(() => {
+    if (toStart === 0 || tab !== 'run') return;
+    actions?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, [toStart, tab, actions]);
+  const canStart = project.can_run && project.archived_at == null;
   // A layout effect, so that the open run's passive effect (which sets "분석 중 42% · name") runs after it.
   useLayoutEffect(() => { document.title = t.pageTitle(title); }, [title]);
   // Gaps a reader must know stay in view; "not read yet" is a detail.
@@ -331,8 +340,11 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
           <h1 id="detail-title" data-screen-heading={`project:${project.id}`}>{title}{project.archived_at && <> <span className="badge">{t.projectList.archivedBadge}</span></>}</h1>
           <p className="small">{source} · {t.accounts.members.myRoleLabel} {roleLabel(project.role)}</p>
         </div>
-        <div className="actions project-actions" ref={setActions} />
+        <div className="actions project-actions" ref={setActions}>
+          {tab !== 'run' && canStart && <button type="button" className="primary" onClick={() => { go('run'); setToStart(n => n + 1); }}>{p.toStart}</button>}
+        </div>
       </div>
+      {registered && <p role="status">{p.created}</p>}
       {project.archived_at && <p className="notice">{t.projectManage.archived(formatInstant(project.archived_at))}</p>}
       {loud.length > 0 && <div className="notice"><h2 className="visually-hidden">{p.gaps}</h2><ul className="plain">{loud.map(gap => <li key={gap}>{gapText(gap)}</li>)}</ul></div>}
       {tab === 'run' && project.last_run && openRun !== project.last_run.id && <div className="actions">

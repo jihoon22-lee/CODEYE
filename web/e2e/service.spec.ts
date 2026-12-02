@@ -75,6 +75,9 @@ test('two people on one codeye up service', async ({ browser }) => {
     await shot(admin, 'admin-settings');
 
     await bob.reload();
+    // The start form lives on the project list only; bob is on his run's screen.
+    await bob.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트·분석', exact: true }).click();
+    await expect(bob.locator('#start-target')).toBeVisible();
     await expect(bob.locator('#start-unavailable [data-unavailable="build_scripts"]')).toHaveCount(0);
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_STATE!);
     await bob.locator('#start-submit').click();

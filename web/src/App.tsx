@@ -159,7 +159,7 @@ function AccountMenu({ session, forced, current, onAccount, onLogout }: { sessio
   return <div className="account" role="group" aria-label={m.label} ref={box}
     onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); toggle.current?.focus(); } }}
     onBlur={e => { if (open && e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-    <button type="button" ref={toggle} className="account-toggle" aria-expanded={open} aria-controls={panelId} aria-label={`${m.label}: ${name}`}
+    <button type="button" ref={toggle} className="account-toggle" aria-expanded={open} aria-controls={panelId} aria-label={m.toggle(name)}
       aria-current={current === 'account' ? 'page' : undefined} onClick={() => setOpen(o => !o)}>
       <span className="avatar" aria-hidden="true">{[...name][0]?.toUpperCase() ?? '?'}</span>
       <span className="account-name">{name}</span>
