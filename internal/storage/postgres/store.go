@@ -27,6 +27,9 @@ type Store struct {
 	kdfMu   sync.Mutex
 	kdf     chan struct{}
 	kdfWait time.Duration
+
+	// languages remembers the languages decoded from immutable reports (ProjectLanguages).
+	languages languageCache
 }
 
 // Open requires an explicit URL and never applies migrations.

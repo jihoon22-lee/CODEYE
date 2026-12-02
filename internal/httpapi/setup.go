@@ -311,13 +311,15 @@ func (s *Server) getSetup(q *request) {
 		}
 	}
 	if languages {
-		langs, err := s.store.ProjectLanguages(ctx, q.session.UserID)
-		if err != nil {
-			s.storeError(q, err)
+		// The languages only order the tools screen: without them it groups by
+		// language alone, so a failed lookup leaves the field out instead of
+		// failing the answer.
+		if langs, err := s.store.ProjectLanguages(ctx, q.session.UserID); err == nil {
+			writeJSON(q.w, http.StatusOK, setupWithLanguages{v, langs})
 			return
+		} else if ctx.Err() == nil {
+			s.log.Warn("project languages not read", "error_class", errorClass(err))
 		}
-		writeJSON(q.w, http.StatusOK, setupWithLanguages{v, langs})
-		return
 	}
 	writeJSON(q.w, http.StatusOK, v)
 }
