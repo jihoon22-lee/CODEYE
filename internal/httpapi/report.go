@@ -13,7 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
-// GET /runs/{id}/report?revision=N&format=json|markdown|html&include_code=true|false&detail=summary|full
+// GET /runs/{id}/report?revision=N&format=json|markdown|html|sarif&include_code=true|false&detail=summary|full
 //
 // The stored report is canonical JSON with code (tool messages). The default
 // export is code-free; include_code=true returns the full evidence to the same
@@ -43,8 +43,8 @@ func (s *Server) getReport(q *request) {
 	if format == "" {
 		format = report.FormatJSON
 	}
-	if format != report.FormatJSON && format != report.FormatMarkdown && format != report.FormatHTML {
-		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "format must be json, markdown or html", false)
+	if format != report.FormatJSON && format != report.FormatMarkdown && format != report.FormatHTML && format != report.FormatSARIF {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "format must be json, markdown, html or sarif", false)
 		return
 	}
 	includeCode := false
@@ -90,7 +90,9 @@ func (s *Server) getReport(q *request) {
 	if !includeCode {
 		name += "-nocode"
 	}
-	if detail == report.DetailFull {
+	// detail changes only Markdown and HTML; JSON and SARIF are always
+	// complete, so their file name does not carry it.
+	if detail == report.DetailFull && (format == report.FormatMarkdown || format == report.FormatHTML) {
 		name += "-full"
 	}
 	switch format {
@@ -103,6 +105,9 @@ func (s *Server) getReport(q *request) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", report.HTMLContentSecurityPolicy)
 		h.Set("Content-Disposition", `attachment; filename="`+name+`.html"`)
+	case report.FormatSARIF:
+		h.Set("Content-Type", "application/sarif+json; charset=utf-8")
+		h.Set("Content-Disposition", `attachment; filename="`+name+`.sarif"`)
 	}
 	h.Set("ETag", `"`+report.Digest(out.Body)+`"`)
 	q.w.WriteHeader(http.StatusOK)
@@ -124,7 +129,7 @@ type RenderedReport struct {
 }
 
 // RenderReport validates the stored report rec and renders it in format
-// (report.FormatJSON, FormatMarkdown or FormatHTML), with or without the
+// (report.FormatJSON, FormatMarkdown, FormatHTML or FormatSARIF), with or without the
 // code evidence, at the given detail level. It is the one path both the API
 // and the operator CLI export through: the stored bytes are checked against
 // their recorded digest and the schema before anything is projected, and
@@ -148,6 +153,10 @@ func RenderReport(rec postgres.ReportRecord, format string, includeCode bool, de
 		body = report.RenderMarkdownAt(doc, digest, report.Korean, detail)
 	case report.FormatHTML:
 		if body, err = report.RenderHTMLAt(doc, digest, report.Korean, detail); err != nil {
+			return RenderedReport{}, ErrReportInvalid
+		}
+	case report.FormatSARIF:
+		if body, err = report.RenderSARIF(doc, digest, report.Korean); err != nil {
 			return RenderedReport{}, ErrReportInvalid
 		}
 	default:

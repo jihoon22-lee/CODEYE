@@ -284,8 +284,8 @@ export const reportKo = {
   include: '코드 포함',
   exportFull: (format: string) => `${format} 전체`,
   // Format names as they are written, not shouted: JSON and HTML are acronyms, Markdown is a name.
-  exportFormats: { json: 'JSON', markdown: 'Markdown', html: 'HTML' } as Record<string, string>,
-  exportNote: 'Markdown과 HTML의 "전체"는 모든 행을 담습니다. JSON은 언제나 전체입니다. "코드 포함"을 고르지 않으면 코드 발췌와 함께 검토 설명 및 도구 메시지가 생략됩니다.',
+  exportFormats: { json: 'JSON', markdown: 'Markdown', html: 'HTML', sarif: 'SARIF' } as Record<string, string>,
+  exportNote: 'Markdown과 HTML의 "전체"는 모든 행을 담습니다. JSON과 SARIF는 언제나 전체입니다. SARIF는 코드 검사 도구와 SARIF 보기 도구가 읽는 형식입니다. "코드 포함"을 고르지 않으면 코드 발췌와 함께 검토 설명 및 도구 메시지가 생략됩니다.',
   state: '상태',
   task: '작업',
   reason: '사유',

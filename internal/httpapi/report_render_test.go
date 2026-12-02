@@ -33,7 +33,7 @@ func TestRenderReportValidatesAndRenders(t *testing.T) {
 	}
 	rec := postgres.ReportRecord{Revision: 1, Body: body, BodySHA256: domain.Digest(body)}
 	var digest string
-	for _, format := range []string{report.FormatJSON, report.FormatMarkdown, report.FormatHTML} {
+	for _, format := range []string{report.FormatJSON, report.FormatMarkdown, report.FormatHTML, report.FormatSARIF} {
 		out, err := RenderReport(rec, format, false, report.DetailSummary)
 		if err != nil || len(out.Body) == 0 || out.Digest == "" {
 			t.Fatalf("%s: %v", format, err)

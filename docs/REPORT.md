@@ -28,9 +28,31 @@
 
 **builder 버전을 올리면.** 버전은 `input_digest`에 들어가므로 같은 사실이라도 새 builder의 입력은 다른 digest가 된다. 게시 루프는 이미 보고서가 있는 attempt를 다시 빌드하지 않는다. 따라서 게시된 리비전은 바뀌지 않고, 새 builder는 그 뒤에 게시되는 보고서에만 적용된다. 재시도로 새 attempt가 생기면 그 attempt의 보고서가 다음 리비전이 된다. 비교는 리비전마다 저장된 `builder.version`을 읽어 처리 방식을 고른다([발견 식별](#발견-식별-fp2)).
 
-### 세 형식
+### 내보내기 형식
 
-JSON·Markdown·자체 포함 HTML은 같은 리비전의 같은 projection에서 만든다. Markdown과 HTML은 요청 시점에 저장본에서 렌더링하며 run에서 다시 빌드하지 않는다. 두 형식은 기본이 요약 보기이고 `detail=full`이면 모든 행을 싣는다([내보내기 상세도](#내보내기-상세도)). 모든 형식이 같은 `summary`와 같은 projection JSON digest를 보여준다. 경로·헤더는 [API](API.md)에 있다. PDF는 후속 선택 항목이다.
+JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projection에서 만든다. Markdown·HTML·SARIF는 요청 시점에 저장본에서 렌더링하며 run에서 다시 빌드하지 않는다. Markdown과 HTML은 기본이 요약 보기이고 `detail=full`이면 모든 행을 싣는다([내보내기 상세도](#내보내기-상세도)). JSON과 SARIF는 언제나 전체다. 모든 형식이 같은 `summary`와 같은 projection JSON digest를 보여준다. 경로·헤더는 [API](API.md)에 있다. PDF는 후속 선택 항목이다.
+
+### SARIF 내보내기
+
+`format=sarif`는 코드 검사 도구와 SARIF 보기 도구가 읽는 SARIF 2.1.0 로그 하나다([`sarif.go`](../internal/report/sarif.go), 결정 [A94](DECISIONS.md#보고서)). 예시는 [`report.sarif`](../examples/report.sarif)(코드 포함)와 [`report-nocode.sarif`](../examples/report-nocode.sarif)(코드 미포함)이고, 둘 다 [`examples/report.json`](../examples/report.json)의 현재 출력이다.
+
+| SARIF | 값 |
+|---|---|
+| `runs` | run 하나. `tool.driver`는 `CODEYE`(버전은 보고서 생성기 버전)이고 규칙은 모두 driver에 있다. 분석기마다 run을 나누지 않는다. |
+| `rules[].id` | 도구 진단은 `<분석기>/<규칙>`(예: `go.staticcheck/SA4006`, 첫 관찰의 도구와 규칙), AI 코드 검토 발견은 `codeye.review/<category>`, 관찰이 없는 도구 발견은 `codeye.tool/<category>`. projection과 실행이 바뀌어도 같다. |
+| `results[]` | 발견 하나가 결과 하나다. 결과 수는 `summary.total_findings`와 같다. `message`는 projection의 제목(코드 미포함은 고정 형식 제목)이다. |
+| `level` | `critical`·`high` → `error`, `medium` → `warning`, `low`·`info` → `note`. `kind`가 `fail`이 아니면 SARIF 규칙대로 `none`이다. |
+| `kind` | `refuted` → `pass`(검토해 성립하지 않음). 검증하지 않았거나(`unreviewed`) 판단을 보류한(`inconclusive`) AI 코드 검토 후보 → `review`(사람 확인 필요). 도구 진단과 `supported`·`reproduced` 발견 → `fail`. |
+| `suppressions` | 게시 시점 사람 판정이 숨김 판정(`accepted_risk`, `false_positive`, `suppressed`, `fixed_by_user`)인 발견에만 `kind: external`, `status: accepted`. 모델의 반증은 억제가 아니다. |
+| `locations`, `relatedLocations` | 경로는 스냅샷 상대 경로를 세그먼트마다 퍼센트 인코딩한 URI이고 `uriBaseId: SRCROOT`다. 줄 범위가 없거나 올바르지 않으면 `region`을 두지 않는다(파일 전체). 근거·반대 근거 위치와 도구가 준 보조 위치를 `relatedLocations`에 `role`과 함께 싣는다. 보고서에 흐름 기록이 없으므로 `codeFlows`는 없다. |
+| `partialFingerprints` | 코드 포함 내보내기에만 `codeyeFindingFingerprint/v1`에 저장된 식별(`fp2:…`, 이전 생성기의 식별은 저장된 그대로)을 싣는다. 코드 미포함 내보내기는 [같은 이유](#코드-미포함-내보내기)로 싣지 않는다. |
+| `properties` | 결과마다 `findingId`, `origin`(`tool_diagnostic` 또는 `ai_code_review`), `validation`, `severity`, `category`, `disposition`, 관찰 ID. 출처는 `fingerprint_basis.producer`, 없으면(코드 미포함, 이전 생성기) 발견 ID(`review_…`)로 정한다. run에는 보고서 ID·리비전·상태·품질 판정·projection digest·`summary`·한계 코드를 싣는다. |
+| `invocations[0]` | `executionSuccessful`은 보고서 상태가 `completed`일 때만 참이다. 성공하지 않은 task(실패·시간 초과·미지원·정책 제외 등), 성공하지 않은 분석기 행, 수행하지 않았거나 일부만 수행한 AI 검토를 `toolExecutionNotifications`로 싣는다. descriptor ID는 사유 코드(없으면 `task_<상태>`)이고 필수 task의 실패는 `error`, 선택 task의 정책 제외는 `note`, 나머지는 `warning`이다. |
+| `versionControlProvenance` | Git 소스이면 등록한 저장소 주소와 고정 커밋. 로컬·NFS 폴더는 없다. |
+
+코드 미포함 SARIF는 코드 미포함 JSON과 같은 projection이라 도구 원문·모델 서술·심볼·식별·설정 digest가 없다. 발췌(`snippet`)는 어느 쪽에도 싣지 않는다. [SARIF 2.1.0 schema](../schemas/third_party/sarif-schema-2.1.0.json)는 OASIS 공식 파일을 바꾸지 않고 [고지](../schemas/third_party/sarif-schema-2.1.0.NOTICE.txt)와 함께 두었고, `scripts/validate_bundle.py`가 두 예시를 이 schema로 검증한다(빌드·시험 중 내려받지 않는다).
+
+**알려진 한계.** GitHub code scanning에 실제로 올려 보지 않았다. GitHub 문서는 결과의 `kind`와 `suppressions` 처리를 적지 않으며, 결과를 맞추는 데 `partialFingerprints`의 `primaryLocationLineHash`만 쓴다고 적는다. CODEYE는 소스 원문이 없어 그 값을 만들지 않으므로 API로 올리면 GitHub가 실행마다 같은 결과를 다른 경고로 볼 수 있다. 위치가 없는 결과는 GitHub에 표시되지 않는다.
 
 ## 보고서 구성
 

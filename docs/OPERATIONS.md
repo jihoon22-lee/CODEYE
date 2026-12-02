@@ -295,7 +295,7 @@ JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executabl
 ```text
 codeye run list [--project PROJECT_ID] [--limit 20] [--format text|json]   # 최신 실행부터, 최대 1000개
 codeye run status RUN_ID [--format text|json]
-codeye run report RUN_ID [--format markdown|html|json] [--output FILE] [--revision N] [--detail summary|full] [--include-code]
+codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--revision N] [--detail summary|full] [--include-code]
 ```
 
 - `list`는 실행 ID·상태·프로젝트·생성 시각·최신 보고서 판본과 품질 판정을 보인다. `--format json`은 `{"items":[…]}`다.
