@@ -2,9 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
 // GET /setup?include=project_languages names the languages of the latest
@@ -52,5 +57,47 @@ func TestSetupProjectLanguagesFollowAccess(t *testing.T) {
 	}
 	if got := languages(owner); len(got) != 0 {
 		t.Fatalf("languages of an archived project: %v", got)
+	}
+}
+
+// languagesDown fails the language lookup only, as a database error would.
+type languagesDown struct{ *postgres.Store }
+
+func (languagesDown) ProjectLanguages(context.Context, string) ([]string, error) {
+	return nil, errors.New("database unavailable")
+}
+
+// A failed language lookup leaves the field out (the tools screen then shows
+// every group in the fixed order) and never fails the setup answer.
+func TestSetupWithoutLanguagesWhenTheLookupFails(t *testing.T) {
+	e := newEnv(t)
+	u := e.newUser()
+	srv, hs := e.extraServer(StreamConfig{}, languagesDown{Store: e.store})
+	defer func() { srv.StopStreams(); hs.Close() }()
+	get := func(path string) map[string]any {
+		t.Helper()
+		req, err := http.NewRequest("GET", hs.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = strings.TrimPrefix(hs.URL, "http://")
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: u.cookie})
+		res, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var body map[string]any
+		if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&body) != nil {
+			t.Fatalf("%s: status %d", path, res.StatusCode)
+		}
+		return body
+	}
+	with, without := get("/api/v1/setup?include=project_languages"), get("/api/v1/setup")
+	if _, ok := with["project_languages"]; ok {
+		t.Fatalf("project_languages after a failed lookup: %v", with["project_languages"])
+	}
+	if len(with) != len(without) {
+		t.Fatalf("the answer lost more than the languages: %d fields, %d without the parameter", len(with), len(without))
 	}
 }
