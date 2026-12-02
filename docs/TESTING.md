@@ -135,6 +135,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-73 | 전역·프로젝트·pool·노드 자원 상한 | 공정 배정과 대기 사유 | REQ-016,018,019,020 |
 | TC-74 | agent 강제 종료·재시작, controller 재시작 | 명령 중복 적용 방지 | REQ-021,022 |
 | TC-75 | lease 만료 후 늦은 complete | 409, 정리 확인 후 예약 해제 | REQ-022,035 |
+| TC-440 | 분석기 슬롯 설정: 기본값(CPU ÷ 워커 수, 1~4, `TestAnalyzerSlotsDefaultAndBounds`), `--analyzer-slots` -1·65(`TestRunNodeDispatchAndUsage`), `agent.analyzer_slots` -1·65(`TestParseDefaultsAndStrictness`), 설정의 값이 에이전트 argv로 감(`TestInstanceAgentArgv`) | 범위 밖은 사용 오류·설정 오류다. 값을 적지 않으면 argv에 없고 에이전트가 정한다. 12 CPU·4 워커는 3, 1 워커는 4다 | REQ-018,020; NFR-009 |
+| TC-441 | 순차와 슬롯 실행의 동일성(`TestAnalyzerSlotsGiveTheSequentialReport`): 실제 워커에서 혼자 실행하는 task, 실패·시간 초과·미지원을 품은 공유 구간, 혼자 실행하는 task, 두 번째 구간을 슬롯 1과 4로 실행 | 보고서(식별자·시각·두 manifest의 digest 제외)가 바이트 단위로 같고 task 상태·사유가 같다. 슬롯 4에서 task가 실제로 겹치고 끝난 순서가 계획 순서와 다르며 실행 중 슬롯 합이 4를 넘지 않는다. 혼자 실행하는 task는 계획 위치에서 끝난다 | REQ-012,013,018; NFR-009 |
+| TC-442 | 공유 구간의 경계(`TestRunSharedBoundsTheWeight`, `TestSharedSpanStopsAtATaskThatRunsAlone`, `TestAnalyzerSlotsRestoreTheWorkspaceAfterTheSpan`, `TestAnalyzerSlotsCancelStopsTheSpan`, `TestAnalyzerSlotsLeaseLossStopsTheSpan`) | 시작은 계획 순서이고 슬롯 합은 상한을 넘지 않는다(슬롯이 큰 task는 혼자). 구간 안에서 작업 사본에 쓴 task가 있으면 구간 뒤에 한 번 되돌리고 구간의 task 모두에 한계가 붙으며 뒤 task는 남은 파일을 보지 않는다. 취소·lease 상실은 실행 중 task의 process group이 모두 비었음을 확인하고 `cancelled`·`lease_lost`로 끝나며 대기 task를 시작하지 않는다 | REQ-018,022; NFR-009 |
+| TC-443 | 실제 도구의 측정(`TestAnalyzerSlotsTimingOnRealTools`, `CODEYE_TEST_SLOTS_SOURCE`·`CODEYE_TEST_SLOTS_TOOLS`를 줄 때만): 같은 소스를 순차와 슬롯 실행으로 반복 | 모든 보고서가 첫 순차 보고서와 같고 걸린 시간과 task별 실행 구간을 기록한다. 값은 [실행](EXECUTION.md#분석기-동시-실행)의 측정에 있다 | REQ-018; NFR-009 |
 | TC-246 | `recovery_required` run의 정리 확인: 다른 상태의 run, 본문 없음·`false`·`{}`·다른 필드, 실행 권한 없는 사용자, 운영자 CLI(`--confirm-cleanup` 없음·있음), 확인 두 번, 웹 확인 상자 | 확인 없이는 400(본문 없음 415)·CLI 종료 코드 2이고 아무것도 바뀌지 않는다. 확인하면 한 트랜잭션에서 attempt `released`·`confirmed`, 예약 해제, run `failed`(사유 `operator_confirmed`), 감사 `run.recovery_confirmed`(사용자 또는 `operator_cli`)다. 신선한 노드가 snapshot을 가지면 같은 run, 아니면 새 run이 202로 대기열에 들어가고 운영자 경로의 재시도는 요청자 대신(`system`)이다. 두 번째 확인은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 웹은 상자를 체크해야 단추가 켜진다(`TestConfirmRecoveryReleasesAndRequeues`, pull request run이 고정값·댓글 선택을 그대로 갖고 다시 들어가는 `TestRecoveredPullRequestRunKeepsItsPin`, DB URL·설정이 없으면 아무것도 만들지 않고 종료 코드 2인 `TestRunRecoverWithoutDatabaseCreatesNothing`, `TestRecoverRunNeedsTheStatedConfirmation`, `isolation_test.go`의 `runs.recover`, `web/src/StartScreen.test.tsx`) | REQ-021,022; NFR-003 |
 | TC-247 | 고정 snapshot 재시도: snapshot을 가진 노드가 stale·철회됨, 노드가 `snapshot_unavailable`로 끝냄 | stale·철회 노드의 위치는 보유로 세지 않아 새 run이 된다. `snapshot_unavailable`은 그 노드의 위치 기록을 지운다(`TestConfirmRecoveryReleasesAndRequeues`, `TestSnapshotUnavailableDropsTheLocation`) | REQ-003,035 |
 | TC-250 | 한 호스트의 노드 신원 여럿: go 있는 노드, go 없이 다른 기준 분석기만 있는 노드, 도구 없는 노드, root·Git host가 다른 노드, 아무도 못 하는 run | run은 root·Git host·analysis 능력이 맞는 노드만 받는다. go 없는 노드의 Go 작업은 `unsupported`(`tool_not_configured`)이고 run은 `completed`가 아니다. 도구 없는 노드는 root를 맡아도 능력을 알리지 않는다. 못 하는 run은 `no_capable_node`로 대기하다 능력 있는 노드가 등록되면 시작한다(`scripts/multinode_smoke.py` S1, 실제 go vet) | REQ-002,018,019 |
@@ -708,7 +712,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189,191 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~395 |
-| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24 |
+| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |

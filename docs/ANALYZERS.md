@@ -211,7 +211,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 - 실행은 argv 배열, cwd, 명시 환경변수, 제한시간, 출력 상한으로 정한다. 사용자 값과 셸 문자열을 이어 붙이지 않는다. 환경은 상속하지 않는다. 공통값은 `PATH`(해석한 도구 또는 interpreter 디렉터리 하나), `LANG=C.UTF-8`, Windows의 `SystemRoot`이고, executor가 실행별 `HOME`·임시 디렉터리를 더한다.
 - 원본 사용자 경로와 스냅샷에서 실행하지 않는다. cwd는 attempt 작업 사본(또는 scratch의 빈 디렉터리)이고 스냅샷 디렉터리와 운영자 캐시는 보호 경로다. 캐시·설정·보고서 파일은 task scratch `analyzers/<key>/`(go vet은 `go-vet/<key>/`)에 둔다.
 - 실행 전에 도구가 읽는 manifest 파일(`go.mod`, `Cargo.toml` 등)을 manifest SHA-256과 대조한다. 실행 뒤 작업 사본이 manifest와 다르면 `workspace_drift`로 실패하고 그 파일의 관찰은 위치를 연결하지 않는다.
-- 한 attempt의 작업은 작업 사본 하나를 차례로 쓴다. 워커는 작업이 끝날 때마다 사본을 스냅샷 내용으로 되돌린다. 바뀐 manifest 파일(크기·수정 시각·권한, Linux에서는 inode·ctime이 다르면 내용 hash로 확인)은 스냅샷에서 다시 쓰고, manifest에 없는 파일·디렉터리는 지운다. manifest에 없는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`, 분석기가 소스로 보지 않는 이름)은 남기고 그 안을 읽지 않는다. 준비한 의존성이 그곳에 있다. 그 작업의 결과에는 `workspace_restored_after_task`·`workspace_leftovers_removed`가 남고, 되돌리지 못하면 `workspace_restore_failed`가 남는다. 그래서 한 작업이 남긴 파일(build script가 고쳐 쓴 소스, 생성물)이 뒤 작업의 `workspace_drift`가 되지 않는다. 자기 실행 중에 사본을 바꾼 작업은 여전히 `workspace_drift`로 실패한다.
+- 한 attempt의 작업은 작업 사본 하나를 함께 쓴다. 혼자 실행하는 작업은 차례로 쓰고, 읽기 전용 분석기는 함께 읽는다([동시 실행 등급](#동시-실행-등급)). 워커는 혼자 실행한 작업이 끝날 때마다, 읽기 전용 분석기가 이어진 구간은 구간이 끝난 뒤 사본을 스냅샷 내용으로 되돌린다. 바뀐 manifest 파일(크기·수정 시각·권한, Linux에서는 inode·ctime이 다르면 내용 hash로 확인)은 스냅샷에서 다시 쓰고, manifest에 없는 파일·디렉터리는 지운다. manifest에 없는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`, 분석기가 소스로 보지 않는 이름)은 남기고 그 안을 읽지 않는다. 준비한 의존성이 그곳에 있다. 그 작업의 결과에는 `workspace_restored_after_task`·`workspace_leftovers_removed`가 남고, 되돌리지 못하면 `workspace_restore_failed`가 남는다. 그래서 한 작업이 남긴 파일(build script가 고쳐 쓴 소스, 생성물)이 뒤 작업의 `workspace_drift`가 되지 않는다. 자기 실행 중에 사본을 바꾼 작업은 여전히 `workspace_drift`로 실패한다.
 - 저장소에서 온 위치 인자는 옵션으로 읽히지 않게 한다. `--` 뒤에 두거나, `./` 접두를 붙이거나, 절대 경로로 바꾸거나, scratch 목록 파일로만 넘긴다.
 - 작업 사본 절대 경로는 executor 마스킹으로 기록 stream과 명령에서 `[REDACTED]`가 된다. 구조화 산출물에는 노드 절대 경로와 환경변수 값을 넣지 않는다. result manifest에는 실행 파일 base name만 남는다.
 - 도구의 백그라운드 자식(데몬, telemetry, 언어 서버)은 팩마다 측정하고 끈다. executor는 setsid로 프로세스 그룹을 벗어난 자손을 추적하지 않으므로 정리 확인이 자손 전체를 보장하지 않는다.
@@ -297,6 +297,7 @@ type Descriptor struct {
     ParseVersion func(stdout []byte) (string, bool)
     Toolchains   []string // 필요한 공유 toolchain, 정렬·중복 없음, go와 자기 도구 이름 제외
     Interpreter  string   // Toolchains 중 도구 스크립트를 실행하는 것("node") 또는 ""
+    Slots        int      // 함께 실행할 때 차지하는 분석기 슬롯(0~8). 0은 혼자 실행
 }
 
 type Analyzer interface {
@@ -308,6 +309,26 @@ type Analyzer interface {
 
 - `Plan`은 도구 없이 결정적이어야 한다. 도구가 없는 노드도 같은 작업을 계획해 공백을 보인다. 생태계의 모듈이 범위에 없으면 계획하지 않는다. `pack.Task`는 `TaskSpec`, 모듈 디렉터리, 도구 범위 인자, `FilesInScope`(셀 수 없으면 nil), `RepositoryCode`를 갖는다.
 - `Run`은 envelope를 `obsdoc.ArtifactPath(scratch, key)` = `<scratch>/analyzers/<key>/observations.json`에 `pack.WriteEnvelope`로 쓴다. 이 함수는 문서를 정렬·검증하고 파일을 배타 생성한다. go vet만 자기 v0.1 문서를 자기 경로에 쓴다.
+
+### 동시 실행 등급
+
+`Descriptor.Slots`는 분석기 task 하나가 attempt의 분석기 슬롯([실행](EXECUTION.md#분석기-동시-실행))을 몇 개 차지하는지다. 1 이상이면 그 분석기는 작업 사본과 스냅샷을 읽기만 하고 자기 task scratch에만 쓰며 다른 task의 결과를 읽지 않는다는 선언이다. 0이면 계획 위치에서 혼자 실행한다. composite가 계획할 때 이 값을 task에 옮기고, 저장소 코드를 실행하는 task(`RepositoryCode`)는 분석기 등급과 관계없이 0이다. 값은 대략 도구가 바쁘게 쓰는 코어 수다. 메모리는 세지 않는다.
+
+| 분석기 | Slots | 근거 |
+|---|---|---|
+| go vet, Staticcheck, errcheck | 2 | `go list`·타입 검사가 여러 코어를 쓴다. 빌드 캐시·GOPATH는 task scratch, 모듈 캐시는 보호 경로다 |
+| gofmt | 1 | 파일 목록을 읽기만 한다 |
+| cppcheck, clang-tidy, GCC 파일 디스크립터 검사 | 1 | compile DB 생성(혼자 실행하는 앞선 task)의 결과를 읽는다. 출력은 scratch 또는 `/dev/null`이다. GCC는 번역 단위를 하나씩 실행한다 |
+| ruff, mypy, pyright, bandit, Import Linter | 1 | 캐시는 끄거나(`--no-cache`) task scratch에 둔다. mypy의 가상환경 shim도 task scratch다 |
+| ESLint(문법·타입), tsc, dependency-cruiser | 1 | tsc는 `--noEmit`·incremental·composite 끔으로 아무것도 쓰지 않는다. dependency-cruiser는 `--no-cache`다 |
+| PMD | 1 | `--threads 1`, `--no-cache` |
+| SpotBugs | 2 | javac가 task scratch에 컴파일한 뒤 두 번째 JVM이 분석한다 |
+| lizard, jscpd, gitleaks | 1 | jscpd 캐시는 task scratch, gitleaks 보고는 stdout이다 |
+| cargo check, clippy, rustdoc | 0 | 저장소 코드(build script·proc macro)를 실행할 수 있고, 생성한 `Cargo.lock`을 모듈에 두며, 빌드가 모든 코어를 쓴다 |
+| Opengrep | 0 | 규칙 하나가 파일 하나에서 규칙별 제한시간을 넘으면 그 규칙을 버리므로 다른 도구와 CPU를 나누면 발견이 달라질 수 있다. 자체 worker 4개를 쓴다 |
+| 팩 공백 task | 1 | 프로세스를 시작하지 않는다 |
+
+새 분석기는 0으로 시작한다. 실행 중 작업 사본에 아무것도 쓰지 않는다는 것을 확인한 뒤에만 1 이상으로 바꾼다. 실제 도구로 순차와 함께 실행한 보고서가 같은지 재는 시험이 있다(TC-443).
 
 ### Composite
 

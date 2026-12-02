@@ -70,7 +70,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 1. 워커는 DB를 직접 수정하지 않는다. API가 권한·lease epoch·상태를 검사한다.
 2. run은 프로젝트 설정 revision과 소스 snapshot을 참조한다. 소스 확보 전 snapshot은 null이다.
 3. 한 attempt는 한 노드에 고정한다. 한 run의 task를 여러 노드에 나누지 않는다. 서로 다른 run은 병렬로 분산한다.
-4. 워커 내부의 병렬 도구도 attempt 자원 예산을 따른다. 한 attempt 안의 모델 요청은 검토 쌍의 병렬도(`review_parallel`)까지 함께 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). 노드·endpoint 전체에 걸친 모델 semaphore는 설계 계약(미구현)이다.
+4. 워커 내부의 병렬 도구도 attempt 자원 예산을 따른다. 한 attempt 안의 모델 요청은 검토 쌍의 병렬도(`review_parallel`)까지 함께 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). 읽기 전용 분석기는 attempt의 분석기 슬롯(`analyzer_slots`)까지 함께 실행하고, 쓰는 작업은 계획 위치에서 혼자 실행한다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)). 노드·endpoint 전체에 걸친 모델 semaphore는 설계 계약(미구현)이다.
 5. 최소 워커가 0이어도 관리 서버·에이전트는 살아 있고, 새 요청이 오면 워커를 다시 만든다.
 6. 증거용 입력 snapshot과 도구가 수정할 수 있는 workspace를 분리한다. snapshot 경로를 분석 프로세스의 쓰기 대상으로 주지 않는다.
 7. 네트워크 분할에서 exactly-once 실행을 주장하지 않는다. fencing으로 오래된 결과의 게시를 막는다.
