@@ -1,6 +1,8 @@
 package review
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -127,5 +129,76 @@ func TestExploredExcerptsKeepThePathClass(t *testing.T) {
 				t.Errorf("%s (%s): not shipped %v", p, id, !notShipped)
 			}
 		}
+	}
+}
+
+// Through the real tool server: a manifest symlink is refused, and a file or
+// directory replaced by a link out of the snapshot after the manifest is
+// never followed: the read fails as the platform's own read does (the call
+// ends, explore.ErrSourceFailed) and nothing of the target is served.
+func TestExploreLinksDoNotEscape(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside.go")
+	if err := os.WriteFile(outside, []byte("package outside\nconst Escaped = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, replaced := range []string{"svc/b/charge.go", "svc/b"} {
+		j := exploreJob(t)
+		target := outside
+		if replaced == "svc/b" {
+			target = filepath.Dir(outside)
+		}
+		x := exploreStage(t, j).newExploreSource()
+		var cause error
+		srv, err := explore.Start(x, explore.Budget{}, func(c error) { cause = c })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, isErr := callExploreTool(t, srv, "codeye_read_source", map[string]any{"path": "link.go", "start_line": 1, "end_line": 1}); !isErr || text != "refused: "+explore.RefuseSymlink {
+			t.Fatalf("manifest link: %q", text)
+		}
+		p := filepath.Join(j.Snapshot.SnapshotDir, replaced)
+		if err := os.Chmod(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, p); err != nil {
+			t.Fatal(err)
+		}
+		if replaced == "svc/b" {
+			if err := os.WriteFile(filepath.Join(filepath.Dir(outside), "charge.go"), []byte("package outside\nconst Escaped = 2\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		text, _ := callExploreTool(t, srv, "codeye_read_source", map[string]any{"path": "svc/b/charge.go", "start_line": 1, "end_line": 2})
+		search, _ := callExploreTool(t, srv, "codeye_search_source", map[string]any{"text": "Escaped"})
+		log := srv.Close()
+		if strings.Contains(text+search, "Escaped") || !log.SourceFailed || cause != explore.ErrSourceFailed || len(log.Served) != 0 {
+			t.Fatalf("%s replaced: read %q search %q, log %+v", replaced, text, search, log)
+		}
+	}
+}
+
+// A file the secrets scanner withheld is refused by path before any read,
+// is not listed and shows no line in a search.
+func TestExploreSecretsScannerWithheld(t *testing.T) {
+	j := exploreJob(t)
+	s := exploreStage(t, j)
+	s.screen.withheld["gateway.go"] = true
+	x := s.newExploreSource()
+	srv, err := explore.Start(x, explore.Budget{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	read, _ := callExploreTool(t, srv, "codeye_read_source", map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 3})
+	list, _ := callExploreTool(t, srv, "codeye_list_files", map[string]any{})
+	search, _ := callExploreTool(t, srv, "codeye_search_source", map[string]any{"text": "package"})
+	if read != "refused: "+explore.RefuseWithheld || strings.Contains(list, "gateway.go") || strings.Contains(search, "gateway.go") || !strings.Contains(search, "path: ") {
+		t.Fatalf("read %q\nlist %q\nsearch %q", read, list, search)
 	}
 }

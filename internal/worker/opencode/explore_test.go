@@ -291,3 +291,18 @@ func TestToolServerClosesWhenTheRunPanics(t *testing.T) {
 		t.Fatal("the endpoint still answers after the call")
 	}
 }
+
+// With the switch on (only for the provider kinds whose tool calls were
+// verified: a key file of openai or anthropic), a call that does not
+// explore hands the executor exactly what a call with the switch off does.
+func TestSwitchOnWithoutExplorationUnchanged(t *testing.T) {
+	configs := switchOffConfigs(t)
+	for _, name := range []string{"credential", "no-endpoint"} {
+		cfg := configs[name]
+		off := callDigest(t, cfg, "documents")
+		cfg.Explore = true
+		if got := callDigest(t, cfg, "documents"); got != off {
+			t.Errorf("%s: %s, switch off %s", name, got, off)
+		}
+	}
+}
