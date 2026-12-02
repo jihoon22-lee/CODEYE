@@ -426,7 +426,7 @@ func normalizedReport(t *testing.T, r slotsRun) []byte {
 			}
 			// Offsets into a raw stream: gitleaks prints its findings in an
 			// order that changes between any two runs, sequential ones too.
-			if key == "byte_start" || key == "byte_end" || key == "record_index" {
+			if key == "byte_start" || key == "byte_end" || key == "record_index" || key == "stream_index" {
 				return "<offset>"
 			}
 		}
