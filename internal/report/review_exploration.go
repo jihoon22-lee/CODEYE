@@ -128,9 +128,14 @@ func exploration(recs []*record.Record) *Exploration {
 var explorationRoles = []string{record.StageInvestigate, record.StageVerify}
 
 // searchedPaths are the files a record's search calls sent matching lines
-// of, which count in the exposure next to the record's evidence.
+// of, which count in the exposure next to the record's evidence; a reduced
+// record names the files of the searches it could not store in its
+// SearchShown.
 func searchedPaths(rec *record.Record) []string {
 	var out []string
+	for _, s := range rec.SearchShown {
+		out = append(out, s.Path)
+	}
 	for _, c := range rec.Calls {
 		for _, x := range c.ToolCalls {
 			if x.Refusal == "" {

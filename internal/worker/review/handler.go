@@ -762,10 +762,11 @@ func expectStage(j analysis.Job, stage string) record.Expect {
 }
 
 // persistRecord writes r. A record that fails its checks only because of
-// its tool calls is not lost: it is written in a reduced form, first
-// without the tool calls that fail the checks, then without any tool call,
-// keeping every served range in its evidence (the exposure record), and
-// reduced reports it.
+// its tool calls is not lost: it is written in a reduced form
+// (reduceExploration), first with the failing calls stripped of their
+// free-form arguments or left out, then without any tool call; every
+// served range stays in its evidence and every file a search showed stays
+// named, and reduced reports it.
 func persistRecord(j analysis.Job, r record.Record) (art analysis.ArtifactFile, reduced bool, err error) {
 	e := expectRecord(j, recordName(r))
 	b, err := record.Marshal(r, e)
@@ -792,10 +793,18 @@ func hasToolCalls(r record.Record) bool {
 }
 
 // reduceExploration is r with the tool calls that fail the record's checks
-// left out (all: every tool call), each call's digest recomputed, and
-// record.LimExplorationReduced added. The explored evidence is kept.
+// reduced, each call's digest recomputed and record.LimExplorationReduced
+// added. A failing call is kept stripped of its free-form arguments
+// (strippedToolCall) when that passes; a call that still fails, or every
+// call when all is set, is left out, and the files and lines a left-out
+// search showed go to the record's SearchShown. The explored evidence is
+// kept, so what the model was shown stays recorded.
 func reduceExploration(r record.Record, all bool) record.Record {
 	catalog := catalogOf(r.Evidence)
+	shown := map[string]map[int]bool{}
+	for _, s := range r.SearchShown {
+		noteShown(shown, s.Path, s.Lines)
+	}
 	r.Calls = slices.Clone(r.Calls)
 	for i, c := range r.Calls {
 		if len(c.ToolCalls) == 0 {
@@ -803,15 +812,77 @@ func reduceExploration(r record.Record, all bool) record.Record {
 		}
 		var kept []record.ToolCall
 		for _, t := range c.ToolCalls {
-			if !all && len(kept) < record.MaxToolCalls && record.CheckToolCalls([]record.ToolCall{t}, catalog) == nil {
-				kept = append(kept, t)
+			if !all && len(kept) < record.MaxToolCalls {
+				if record.CheckToolCalls([]record.ToolCall{t}, catalog) == nil {
+					kept = append(kept, t)
+					continue
+				}
+				if x := strippedToolCall(t); record.CheckToolCalls([]record.ToolCall{x}, catalog) == nil {
+					kept = append(kept, x)
+					continue
+				}
+			}
+			for k, p := range t.HitPaths {
+				var lines []int
+				if k < len(t.HitLines) {
+					lines = t.HitLines[k]
+				}
+				noteShown(shown, p, lines)
 			}
 		}
 		c.ToolCalls, c.ToolDigest, c.Turns = kept, record.ToolDigest(kept), max(c.Turns, 1)
 		r.Calls[i] = c
 	}
+	r.SearchShown = shownList(shown)
 	r.Limitations = addLim(slices.Clone(r.Limitations), record.LimExplorationReduced)
 	return r
+}
+
+// strippedToolCall is t without what a record may fail to hold of a tool
+// call's arguments: a search's query, a search's or listing's path prefix,
+// an unknown tool's path and an out-of-range argument length. What the
+// call served (its counts, hit files and lines, flags) is kept.
+func strippedToolCall(t record.ToolCall) record.ToolCall {
+	t.Query = ""
+	if t.Tool != record.ToolRead {
+		t.Path = ""
+	}
+	if t.ArgumentBytes < 0 || t.ArgumentBytes > record.MaxArgumentBytes {
+		t.ArgumentBytes = 0
+	}
+	return t
+}
+
+// noteShown adds a file a search showed, with its lines (nil: unknown).
+func noteShown(shown map[string]map[int]bool, p string, lines []int) {
+	if !record.RecordablePath(p) {
+		// A path no record may hold is not kept anywhere.
+		return
+	}
+	if shown[p] == nil {
+		shown[p] = map[int]bool{}
+	}
+	for _, l := range lines {
+		if l > 0 {
+			shown[p][l] = true
+		}
+	}
+}
+
+func shownList(shown map[string]map[int]bool) []record.ShownLines {
+	if len(shown) == 0 {
+		return nil
+	}
+	var out []record.ShownLines
+	for _, p := range sortedKeys(shown) {
+		var lines []int
+		for l := range shown[p] {
+			lines = append(lines, l)
+		}
+		slices.Sort(lines)
+		out = append(out, record.ShownLines{Path: p, Lines: lines})
+	}
+	return out
 }
 
 func digestOf(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }

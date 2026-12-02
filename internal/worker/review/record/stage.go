@@ -244,8 +244,13 @@ type Record struct {
 	LeadLimit    int           `json:"lead_limit,omitempty"`
 	Leads        []Lead        `json:"leads,omitempty"`
 	LeadFollowup *LeadFollowup `json:"lead_followup,omitempty"`
-	Limitations  []string      `json:"limitations"`
-	Calls        []Call        `json:"calls"`
+	// SearchShown names the files, with their line numbers where known,
+	// that searches showed the model when their tool calls could not be
+	// stored (LimExplorationReduced): what the model was shown stays
+	// recorded.
+	SearchShown []ShownLines `json:"search_shown,omitempty"`
+	Limitations []string     `json:"limitations"`
+	Calls       []Call       `json:"calls"`
 }
 
 // Accepted reports whether the record carries an accepted stage result.

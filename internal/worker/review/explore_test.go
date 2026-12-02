@@ -368,8 +368,8 @@ func TestLeadsReplacedOnlyByToolCalls(t *testing.T) {
 }
 
 // A record whose tool calls fail the record's checks is still stored, in
-// its reduced form: the failing calls are left out, the digest is of the
-// calls kept, every served range stays in the evidence and the record says
+// its reduced form: the failing calls are kept without their free-form
+// arguments (or left out), the digest is of the calls kept, every served range stays in the evidence and the record says
 // it was reduced. Accepted and failed records alike.
 func TestUnrecordableToolCallsReduceTheRecord(t *testing.T) {
 	for _, unserved := range []bool{false, true} {
@@ -380,7 +380,8 @@ func TestUnrecordableToolCallsReduceTheRecord(t *testing.T) {
 			t.Fatalf("unserved %v: %s %s %v", unserved, inv.Outcome, inv.FailureReason, inv.Limitations)
 		}
 		for _, c := range inv.Calls {
-			if len(c.ToolCalls) != 0 && (len(c.ToolCalls) != 2 || c.ToolDigest != record.ToolDigest(c.ToolCalls)) {
+			// The failing search is kept without its query.
+			if len(c.ToolCalls) != 0 && (len(c.ToolCalls) != 3 || c.ToolCalls[2].Query != "" || c.ToolDigest != record.ToolDigest(c.ToolCalls)) {
 				t.Fatalf("calls %+v", c)
 			}
 		}

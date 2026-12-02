@@ -79,3 +79,30 @@ func TestRecordWithoutExploration(t *testing.T) {
 		t.Fatal("digest of no calls")
 	}
 }
+
+// The files a reduced record keeps from the searches it could not store:
+// only with the reduction's limitation, recordable, sorted, once each.
+func TestSearchShownChecks(t *testing.T) {
+	r := Record{Stage: StageInvestigate, Limitations: []string{LimExplorationReduced}, SearchShown: []ShownLines{{Path: "a.go", Lines: []int{1, 5}}, {Path: "b.go"}}}
+	if err := checkExploration(r, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(r *Record){
+		"no limitation":  func(r *Record) { r.Limitations = nil },
+		"unsorted":       func(r *Record) { r.SearchShown[0].Path = "c.go" },
+		"repeated line":  func(r *Record) { r.SearchShown[0].Lines = []int{5, 5} },
+		"empty lines":    func(r *Record) { r.SearchShown[1].Lines = []int{} },
+		"invalid path":   func(r *Record) { r.SearchShown[1].Path = "/b.go" },
+		"not exploring":  func(r *Record) { r.Stage = StageDocuments },
+		"empty, not nil": func(r *Record) { r.SearchShown = []ShownLines{} },
+		"line below one": func(r *Record) { r.SearchShown[0].Lines = []int{0} },
+	} {
+		x := r
+		x.SearchShown = append([]ShownLines(nil), r.SearchShown...)
+		x.SearchShown[0].Lines = append([]int(nil), r.SearchShown[0].Lines...)
+		edit(&x)
+		if checkExploration(x, nil) == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}

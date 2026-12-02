@@ -143,3 +143,16 @@ func TestExposureCountsEveryExploringRecord(t *testing.T) {
 		}
 	}
 }
+
+// A reduced record's searches that could not be stored still count in the
+// exposure: the files its SearchShown names join the searched files.
+func TestSearchShownCountsAsSearched(t *testing.T) {
+	rec := exploringRecords()[1]
+	rec.SearchShown = []record.ShownLines{{Path: "src/c.go", Lines: []int{3}}, {Path: "src/d.go"}}
+	got := searchedPaths(rec)
+	for _, p := range []string{"src/b.go", "src/c.go", "src/d.go"} {
+		if !strings.Contains(strings.Join(got, ","), p) {
+			t.Fatalf("searched paths %v lack %s", got, p)
+		}
+	}
+}

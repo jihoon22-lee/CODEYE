@@ -45,6 +45,7 @@
         "leads": {"type":"array","minItems":1,"maxItems":3,"description":"Schema 0.9 investigate record: the leads the output named, each naming one of its candidates, with the platform's resolution from the snapshot (docs/REVIEW.md#단서-후속-조사); absent when it named none.","items":{"$ref":"#/$defs/lead"}},
         "lead_followup": {"$ref":"#/$defs/lead_followup"},
         "verifications": {"type":"array","minItems":1,"maxItems":20,"items":{"allOf":[{"$ref":"#/$defs/verification"},{"properties":{"candidate_id":{"$ref":"#/$defs/candidate_id"}}}]}},
+        "search_shown": {"type":"array","minItems":1,"maxItems":11520,"description":"도구 호출을 기록에 담지 못해 줄인 직접 읽기 기록(limitations의 exploration_record_reduced)에서, 빠진 검색이 모델에 보여 준 파일과 그 줄 번호(알 때). 경로 오름차순으로 한 번씩.","items":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"$ref":"#/$defs/path"},"lines":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}}}}},
         "limitations": {"$ref":"#/$defs/codes"},
         "calls": {"type":"array","maxItems":3,"items":{"$ref":"#/$defs/call"}}
       },

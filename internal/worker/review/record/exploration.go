@@ -81,6 +81,17 @@ const (
 	MaxArgumentBytes = 1 << 20
 )
 
+// ShownLines is one file a search showed the model, with the matching
+// lines it showed (absent when the search's record did not keep them).
+type ShownLines struct {
+	Path  string `json:"path"`
+	Lines []int  `json:"lines,omitempty"`
+}
+
+// MaxSearchShown bounds a record's SearchShown: every search of its calls
+// could name MaxSearchHits files.
+const MaxSearchShown = RoleMaxCalls * MaxToolCalls * MaxSearchHits
+
 // RecordablePath reports a path a tool call record may name: a snapshot
 // evidence path that does not look like a credential. The tool server
 // stores no other path.
@@ -184,11 +195,39 @@ func checkExploration(r Record, catalog map[string]Excerpt) error {
 			}
 		}
 	}
+	if err := checkSearchShown(r); err != nil {
+		return err
+	}
+	any = any || len(r.SearchShown) > 0
 	switch {
 	case any && !ExploringStage(r.Stage):
 		return invalid("exploration on a stage that does not explore")
 	case explored > MaxExploredEvidence:
 		return invalid("explored evidence")
+	}
+	return nil
+}
+
+// checkSearchShown validates the search hits of a reduced record: only
+// with LimExplorationReduced, recordable paths in ascending order, each
+// once, with ascending line numbers.
+func checkSearchShown(r Record) error {
+	if r.SearchShown == nil {
+		return nil
+	}
+	bad := invalid("search_shown")
+	if len(r.SearchShown) == 0 || len(r.SearchShown) > MaxSearchShown || !slices.Contains(r.Limitations, LimExplorationReduced) {
+		return bad
+	}
+	for i, s := range r.SearchShown {
+		if !RecordablePath(s.Path) || (i > 0 && r.SearchShown[i-1].Path >= s.Path) || (s.Lines != nil && len(s.Lines) == 0) {
+			return bad
+		}
+		for k, l := range s.Lines {
+			if l < 1 || (k > 0 && s.Lines[k-1] >= l) {
+				return bad
+			}
+		}
 	}
 	return nil
 }
