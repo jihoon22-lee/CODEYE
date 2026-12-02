@@ -178,11 +178,14 @@ CONVERSATION_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")  # used with fullmatch onl
 # Usage keys the per-kind rates price. Any other key that counts something
 # (a non-zero number), a service tier other than standard, a fast speed or a
 # regional inference multiplier is a charge the ledger cannot price: the turn
-# is charged at least its reservation and the relay halts.
+# is charged at least its reservation and the relay halts. The labels and
+# their values are the ones the fast mode, data residency and service tier
+# pages name (platform.claude.com/docs, read 2026-12-02): usage.speed
+# "fast"/"standard", usage.inference_geo "global"/"us" ("us" is 1.1x).
 PRICED_USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 PRICED_CACHE_CREATION = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 STANDARD_USAGE_LABELS = {"service_tier": (None, "standard"), "speed": (None, "standard"),
-                         "inference_geo": (None, "global", "not_available")}
+                         "inference_geo": (None, "global")}
 FRONT_PATH = "/v1/messages"
 FRONT_ACCEPT = ("*/*", "application/json", "text/event-stream")
 # Stop reasons that deliver a turn on the front: a tool call is a turn.

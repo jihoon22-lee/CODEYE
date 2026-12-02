@@ -621,8 +621,7 @@ class UsageBoundsTests(unittest.TestCase):
         base = {"input_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
         fine = [base, dict(base, service_tier="standard"), dict(base, service_tier=None, inference_geo="global"),
                 dict(base, cache_creation={"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 0}),
-                dict(base, server_tool_use={"web_search_requests": 0, "web_fetch_requests": 0}),
-                dict(base, inference_geo="not_available")]
+                dict(base, server_tool_use={"web_search_requests": 0, "web_fetch_requests": 0})]
         for usage in fine:
             with self.subTest(usage=usage):
                 self.assertEqual(g.evaluate_front(200, self.stream(usage), self.prepared(), SONNET)["status"], "ok")

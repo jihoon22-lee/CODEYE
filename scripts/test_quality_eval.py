@@ -1282,6 +1282,11 @@ class FrontRunTests(unittest.TestCase):
             self.assertEqual(quality_eval.comparison_refusal([a]), [])
             loose = batch("loose", arm(), None)
             self.assertIn("not a checked arm", quality_eval.comparison_refusal([a, loose])[0])
+            # Batches that name no comparison (a pack or build comparison, earlier batches) are
+            # scored as before unless --arms asks for the arm check.
+            older = batch("older", arm(pack_digest="other"), None)
+            self.assertEqual(quality_eval.comparison_refusal([loose, older]), [])
+            self.assertIn("not a checked arm", quality_eval.comparison_refusal([loose, older], arms=True)[0])
             other = batch("other", arm(), {"name": "other", "checked": True})
             self.assertIn("different comparisons", quality_eval.comparison_refusal([a, other])[-1])
             mixed = batch("mixed", arm(), {"name": "effort-explore", "checked": True},

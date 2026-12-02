@@ -1269,14 +1269,15 @@ def register_comparison(results_root, name, batch):
     write_json(path, doc)
 
 
-def comparison_refusal(batches):
-    """Why `score` refuses these batches as one result (empty when it may score them): two or more
-    review batches are compared, so they must be the checked arms of one declared comparison
-    (`run --comparison NAME`), using one relay front each. A single batch, or tools batches, are
-    scored as before."""
+def comparison_refusal(batches, arms=False):
+    """Why `score` refuses these batches as one result (empty when it may score them). When any of
+    two or more review batches names a comparison, or --arms is given, they are arms: they must
+    be the checked arms of one declared comparison (`run --comparison NAME`), each using one relay
+    front. Review batches that name no comparison (a pack revision or build comparison, or
+    batches from before comparisons were declared) and tools batches are scored as before."""
     docs = [(b, json.loads((Path(b) / "manifest.json").read_text())) for b in batches]
     review = [(b, d) for b, d in docs if d.get("condition") == "review"]
-    if len(review) < 2:
+    if len(review) < 2 or not (arms or any((d.get("comparison") or {}).get("name") for _, d in review)):
         return []
     reasons = []
     names = {(d.get("comparison") or {}).get("name") for _, d in review}
@@ -2117,8 +2118,8 @@ def main(argv=None):
     s.add_argument("--output", type=Path)
     s.add_argument("--line-slack", type=int, default=2)
     s.add_argument("--arms", action="store_true", help="the batches are arms of one comparison: refused unless "
-                   "every one records an arm and they differ only in the registered switches. Two or more review "
-                   "batches are always checked so: they must be checked arms of one `run --comparison`")
+                   "every one records an arm and they differ only in the registered switches. Review batches of a "
+                   "declared comparison (`run --comparison`) are always checked so, and must be its checked arms")
     a = sub.add_parser("allow-text", help="tool messages and instruction envelopes that may reach the model")
     a.add_argument("--tools-batch", type=Path, action="append", default=[])
     a.add_argument("--request-dump", type=Path, action="append", default=[],
@@ -2217,7 +2218,7 @@ def main(argv=None):
             refusal = arm_refusal(doc["arm"], rest)
             if refusal:
                 raise SystemExit("--arms: " + "; ".join(refusal))
-        refusal = comparison_refusal(args.batches)
+        refusal = comparison_refusal(args.batches, args.arms)
         if refusal:
             raise SystemExit("score refused: " + "; ".join(refusal))
         result = quality_score.score(args.batches, args.judgments, corpus_of(args), line_slack=args.line_slack)
