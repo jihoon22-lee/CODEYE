@@ -1849,5 +1849,62 @@ class EffortAndDeadlineTests(unittest.TestCase):
         self.assertEqual(report["effort"], "high")
 
 
+class ChatFrontWireTests(unittest.TestCase):
+    """The chat completions front is what every call that does not explore
+    uses. What its upstream receives (method, path, headers and body bytes)
+    is pinned by digests computed with the relay before the Messages front
+    existed, so adding that front changes nothing on this path."""
+
+    WANT = {
+        ("openai", False): "7a30fb4385dde8ff77b8f7371827a2525374477da2595b37c55cc86b3fcc58c5",
+        ("openai", True): "7a30fb4385dde8ff77b8f7371827a2525374477da2595b37c55cc86b3fcc58c5",
+        ("anthropic", False): "ec66a7e30914dc2458962b573c01bc3569d356c0e8710508f60a91fc1382cab5",
+        ("anthropic", True): "ec66a7e30914dc2458962b573c01bc3569d356c0e8710508f60a91fc1382cab5",
+    }
+
+    def test_upstream_requests_are_byte_identical(self):
+        import hashlib
+        for kind, model, fake_class in (("openai", MODEL, FakeOpenAI), ("anthropic", CLAUDE, FakeAnthropic)):
+            for stream in (False, True):
+                with self.subTest(kind=kind, stream=stream):
+                    tmp = tempfile.TemporaryDirectory(prefix="relay-wire-")
+                    self.addCleanup(tmp.cleanup)
+                    fake = fake_class()
+                    self.addCleanup(fake.close)
+                    sent = []
+
+                    def factory(timeout, fake=fake, sent=sent):
+                        connection = http.client.HTTPConnection("127.0.0.1", fake.port, timeout=timeout)
+                        original = connection.request
+
+                        def request(method, path, body=None, headers=None):
+                            sent.append((method, path, sorted((headers or {}).items()), body))
+                            return original(method, path, body=body, headers=headers)
+                        connection.request = request
+                        return connection
+                    ledger = g.Ledger(os.path.join(tmp.name, "l.jsonl"), cap_microusd=5_000_000,
+                                      upstream_kind=g.upstream_of(model), model=model)
+                    self.addCleanup(ledger.close)
+                    upstream = (g.AnthropicUpstream if kind == "anthropic" else g.OpenAIUpstream)(CANARY_KEY, _connection_factory=factory)
+                    gateway = g.Gateway(model=model, ledger=ledger, token="tok-123", upstream=upstream, log=lambda e: None)
+                    server = g.start_server(gateway)
+                    threading.Thread(target=server.serve_forever, daemon=True).start()
+                    self.addCleanup(server.server_close)
+                    self.addCleanup(server.shutdown)
+                    body = {"model": model, "stream": stream, "max_tokens": 4096, "reasoning_effort": "medium",
+                            "messages": [{"role": "system", "content": "Be brief."},
+                                         {"role": "user", "content": [{"type": "text", "text": "Role: investigate"},
+                                                                      {"type": "text", "text": "say h\u00e9llo"}]},
+                                         {"role": "assistant", "content": "earlier"},
+                                         {"role": "user", "content": "again"}],
+                            "tools": [{"type": "function", "function": {"name": "read"}}], "temperature": 0}
+                    status, _, reply = http_call(gateway.port, "POST", "/v1/chat/completions", body,
+                                                 {"Authorization": "Bearer tok-123"})
+                    self.assertEqual(status, 200, reply)
+                    self.assertEqual(len(sent), 1)
+                    digest = hashlib.sha256(repr(sent[0]).encode()).hexdigest()
+                    self.assertEqual(digest, self.WANT[(kind, stream)], sent[0])
+
+
 if __name__ == "__main__":
     unittest.main()
