@@ -390,7 +390,7 @@ button.linklike:hover:not(:disabled) { background: transparent; text-decoration-
 .run-estimate-note { margin: var(--s1) 0 0; color: var(--text-muted); }
 .cancel-flow { margin: var(--s3) 0 0; padding: 0; display: grid; gap: var(--s2); }
 .cancel-step { list-style: none; border-left: 4px solid var(--neutral-line); padding: var(--s1) var(--s3); background: var(--surface); }
-.cancel-step.cs-current { border-left-color: var(--accent); background: var(--accent-soft); }
+.cancel-step.cs-current { border-left-color: var(--info-line); background: var(--info-soft); }
 .cancel-step.cs-done { border-left-color: var(--ok-line); }
 .cancel-step p { margin: var(--s1) 0 0; }
 .recover p { margin: 0 0 var(--s2); max-width: 62rem; }
@@ -402,7 +402,7 @@ ol.stages { margin: 0; padding: 0; border: 1px solid var(--border); border-radiu
 li.stage { list-style: none; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--border); border-left: 4px solid var(--neutral-line); background: var(--surface); }
 li.stage:last-child { border-bottom: 0; }
 li.stage.st-succeeded { border-left-color: var(--ok-line); }
-li.stage.st-running { border-left-color: var(--accent); background: var(--accent-soft); }
+li.stage.st-running { border-left-color: var(--info-line); background: var(--info-soft); }
 li.stage.st-partial, li.stage.st-unknown { border-left-color: var(--warn-line); }
 li.stage.st-failed { border-left-color: var(--bad); }
 .stage-toggle { text-align: left; border: 0; background: transparent; padding: 2px 4px; min-height: 32px; font-size: var(--fs-md); justify-content: flex-start; gap: var(--s3); }
@@ -410,7 +410,7 @@ li.stage.st-failed { border-left-color: var(--bad); }
 .stage-toggle strong { min-width: 6.5em; }
 .stage-toggle span { font-size: var(--fs-sm); font-weight: 600; }
 li.stage.st-succeeded .stage-toggle span { color: var(--ok); }
-li.stage.st-running .stage-toggle span { color: var(--accent); }
+li.stage.st-running .stage-toggle span { color: var(--info); }
 li.stage.st-partial .stage-toggle span, li.stage.st-unknown .stage-toggle span { color: var(--warn); }
 li.stage.st-failed .stage-toggle span { color: var(--bad); }
 li.stage.st-waiting .stage-toggle span, li.stage.st-skipped .stage-toggle span, li.stage.st-plan_pending .stage-toggle span, li.stage.st-cancelled .stage-toggle span { color: var(--text-muted); }
