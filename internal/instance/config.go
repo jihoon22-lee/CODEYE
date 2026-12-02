@@ -14,12 +14,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -346,24 +348,63 @@ func LoadForStateDir(path string, knownTools []string, defaultStateDir string) (
 		}
 		path = abs
 	}
-	// The path is not echoed: --config is operator input.
+	// Every error names the file: the operator may have several (--config,
+	// the default path, a restored copy). A --config value that is not a
+	// plain path of an existing file is not repeated (see PathForMessage).
+	shown := PathForMessage(path)
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, errors.New("cannot read the configuration file (--config, default $XDG_CONFIG_HOME/codeye/config.json)")
+		return nil, fmt.Errorf("cannot read the configuration file %s (--config, default $XDG_CONFIG_HOME/codeye/config.json)", shown)
 	}
 	if !st.Mode().IsRegular() || st.Size() > maxConfigBytes {
-		return nil, errors.New("the configuration must be a regular file of at most 1 MiB")
+		return nil, fmt.Errorf("%s: the configuration must be a regular file of at most 1 MiB", shown)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, errors.New("cannot read the configuration file")
+		return nil, fmt.Errorf("cannot read the configuration file %s", shown)
 	}
 	cfg, err := parseConfig(raw, knownTools, defaultStateDir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", shown, err)
 	}
 	cfg.filePath = filepath.Clean(path)
 	return cfg, nil
+}
+
+// notAPathShown replaces a --config value that must not be echoed.
+const notAPathShown = "(the --config value, not shown: it is not an existing configuration file)"
+
+// PathForMessage is path as an error message may show it. A --config value
+// is operator input and may be a connection URL with a password, so it is
+// shown only when it is a plain path (no "://" and no "@") of a file that
+// exists, or the default configuration path.
+func PathForMessage(path string) string {
+	if def, err := DefaultPath(); err == nil && filepath.Clean(path) == def {
+		return def
+	}
+	if strings.Contains(path, "://") || strings.Contains(path, "@") {
+		return notAPathShown
+	}
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return notAPathShown
+	}
+	return path
+}
+
+// withoutUserinfo is an origin as written without a "user:password@" part.
+func withoutUserinfo(origin string) string {
+	rest, prefix := origin, ""
+	if i := strings.Index(origin, "://"); i >= 0 {
+		prefix, rest = origin[:i+3], origin[i+3:]
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	if j := strings.LastIndex(rest[:end], "@"); j >= 0 {
+		rest = rest[j+1:]
+	}
+	return prefix + rest
 }
 
 // FilePath is the source of a loaded service configuration.
@@ -379,7 +420,7 @@ func parseConfig(raw []byte, knownTools []string, defaultStateDir string) (*Conf
 	dec.DisallowUnknownFields()
 	var c Config
 	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err))
+		return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err, raw))
 	}
 	if dec.More() {
 		return nil, errors.New("config is not valid: trailing data")
@@ -393,19 +434,91 @@ func parseConfig(raw []byte, knownTools []string, defaultStateDir string) (*Conf
 	return &c, nil
 }
 
-// jsonProblem describes a decode error without echoing configuration values.
-func jsonProblem(err error) string {
+// jsonProblem describes a decode error without echoing configuration values,
+// and says on which line of raw it is when the decoder knows (a syntax error)
+// or the text shows it (the line of an unknown field's name).
+func jsonProblem(err error, raw []byte) string {
 	var syntax *json.SyntaxError
 	var typ *json.UnmarshalTypeError
 	switch {
 	case errors.As(err, &syntax):
-		return fmt.Sprintf("JSON syntax error at byte %d", syntax.Offset)
+		line, col := lineColumn(raw, syntax.Offset)
+		return fmt.Sprintf("JSON syntax error at line %d, column %d", line, col)
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		line, _ := lineColumn(raw, int64(len(raw)))
+		return fmt.Sprintf("the file ends before the JSON document is complete (line %d)", line)
 	case errors.As(err, &typ):
-		return fmt.Sprintf("field %q has the wrong type", typ.Field)
+		line, _ := lineColumn(raw, typ.Offset)
+		return fmt.Sprintf("field %q has the wrong type (near line %d)", typ.Field, line)
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		return "unknown field " + strings.TrimPrefix(err.Error(), "json: unknown field ")
+		name := strings.TrimPrefix(err.Error(), "json: unknown field ")
+		msg := "unknown field " + name
+		if unq, uerr := strconv.Unquote(name); uerr == nil {
+			// The line is given only when the name is the key of exactly one
+			// member in the whole file; otherwise it could point elsewhere.
+			if at := keyOffsets(raw, unq); len(at) == 1 {
+				line, _ := lineColumn(raw, at[0])
+				msg += fmt.Sprintf(" (line %d)", line)
+			}
+		}
+		return msg
 	}
 	return "JSON decode error"
+}
+
+// keyOffsets lists the offsets just after the text of every object key of raw
+// that equals name. It reads tokens, so a string value, or the same text in
+// another place, is told apart from a key.
+func keyOffsets(raw []byte, name string) []int64 {
+	type frame struct{ object, wantKey bool }
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var stack []frame
+	var found []int64
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return found
+		}
+		if d, ok := tok.(json.Delim); ok {
+			if d == '{' || d == '[' {
+				stack = append(stack, frame{object: d == '{', wantKey: d == '{'})
+				continue
+			}
+			stack = stack[:len(stack)-1]
+			if n := len(stack); n > 0 && stack[n-1].object {
+				stack[n-1].wantKey = true
+			}
+			continue
+		}
+		n := len(stack)
+		if n == 0 || !stack[n-1].object {
+			continue
+		}
+		if stack[n-1].wantKey {
+			if s, ok := tok.(string); ok && s == name {
+				found = append(found, dec.InputOffset())
+			}
+			stack[n-1].wantKey = false
+		} else {
+			stack[n-1].wantKey = true
+		}
+	}
+}
+
+// lineColumn is the 1-based line and column (counted in characters) of the
+// byte before offset: the decoder reports the offset after the byte it
+// rejected.
+func lineColumn(raw []byte, offset int64) (line, col int) {
+	if offset > int64(len(raw)) {
+		offset = int64(len(raw))
+	}
+	if offset < 1 {
+		return 1, 1
+	}
+	head := raw[:offset]
+	line = 1 + bytes.Count(head[:len(head)-1], []byte{'\n'})
+	start := bytes.LastIndexByte(head[:len(head)-1], '\n') + 1
+	return line, utf8.RuneCount(head[start:])
 }
 
 func absClean(p string) bool {
@@ -457,7 +570,7 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		canon, _, err := hostaddr.ParseOrigin(o, scheme)
 		if err != nil {
-			return fmt.Errorf("public_origins: %q must be %s://HOST[:PORT] without a path", o, scheme)
+			return fmt.Errorf("public_origins: %q must be %s://HOST[:PORT] without a path", withoutUserinfo(o), scheme)
 		}
 		c.PublicOrigins[i] = canon
 	}
@@ -649,7 +762,10 @@ func (c *Config) validate(knownTools []string) error {
 		hosts[h], c.GitHosts[i] = true, h
 	}
 	if err := c.GitHub.validate(hosts); err != nil {
-		return errors.New("github.token_env must map configured git_hosts to environment variable names")
+		if errors.Is(err, errTokenInEnvName) {
+			return err
+		}
+		return errors.New("github.token_env must map configured git_hosts to environment variable names and github.token_file to absolute, clean file paths")
 	}
 	if c.Stop.DrainTimeoutSeconds == 0 {
 		c.Stop.DrainTimeoutSeconds = DefaultDrainSeconds

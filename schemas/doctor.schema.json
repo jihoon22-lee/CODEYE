@@ -783,6 +783,169 @@
               }
             }
           ]
+        },
+        "github": {
+          "description": "Platform GitHub credential state per Git host, from the installation's credential file and the configured token file (never the token). stored_unchecked: an earlier start stored the credential and the latest start was given no token (kept, not checked). Absent when no host has a token source or a stored credential.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "host",
+              "state",
+              "source"
+            ],
+            "properties": {
+              "host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "configured",
+                  "stored_unchecked",
+                  "missing",
+                  "unreadable"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1
+              },
+              "token_file": {
+                "type": "string",
+                "minLength": 1,
+                "description": "State of the configured token file: ok, or why it cannot be used. Absent without a token_file setting."
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "configured"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "reason": false
+                  }
+                },
+                "else": {
+                  "required": [
+                    "reason"
+                  ],
+                  "properties": {
+                    "reason": true
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "tls": {
+          "description": "End date of the certificate file the service serves with (tls_cert); for a chain file, of the certificate that expires first. Absent without a certificate file. The service loads the file at start, so a renewed file needs a restart.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "state"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "enum": [
+                "valid",
+                "expiring",
+                "expired",
+                "unreadable"
+              ]
+            },
+            "not_after": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+            },
+            "days_remaining": {
+              "type": "integer"
+            },
+            "reason": {
+              "enum": [
+                "file_missing",
+                "file_unreadable",
+                "no_certificate",
+                "certificate_invalid"
+              ]
+            },
+            "subject": {
+              "type": "string",
+              "minLength": 1
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "chain_length": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "const": "unreadable"
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              },
+              "then": {
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": true,
+                  "not_after": false,
+                  "days_remaining": false,
+                  "subject": false,
+                  "position": false,
+                  "chain_length": false
+                }
+              },
+              "else": {
+                "required": [
+                  "not_after",
+                  "days_remaining",
+                  "subject",
+                  "position",
+                  "chain_length"
+                ],
+                "properties": {
+                  "reason": false,
+                  "not_after": true,
+                  "days_remaining": true,
+                  "subject": true,
+                  "position": true,
+                  "chain_length": true
+                }
+              }
+            }
+          ]
         }
       }
     },

@@ -81,17 +81,29 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	// Do not echo rejected arguments: they may contain credentials.
 	flags.SetOutput(io.Discard)
 	format := flags.String("format", "text", "")
-	work := flags.String("work-dir", ".codeye/work", "")
+	work := flags.String("work-dir", "", "")
 	timeout := flags.Duration("timeout", 5*time.Second, "")
 	config := flags.String("config", "", "")
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (*format != "json" && *format != "text") || *timeout <= 0 || *timeout > time.Minute || *work == "" {
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (*format != "json" && *format != "text") || *timeout <= 0 || *timeout > time.Minute {
 		fmt.Fprintln(stderr, "invalid doctor options; use codeye --help")
 		return 2
 	}
 	opts := doctor.Options{WorkDir: *work, DatabaseURL: os.Getenv("CODEYE_DATABASE_URL"), Timeout: *timeout}
-	if *config != "" {
-		// --config adds the service's operations section.
-		cfg, err := instance.Load(*config, knownTools())
+	configPath := *config
+	if configPath == "" && opts.DatabaseURL == "" {
+		// Like up and status, the default configuration is used when there
+		// is one; a machine without an installation is still checked. A
+		// database URL in the environment names the database to check, as for
+		// the operator commands, so the installation's own is left alone.
+		if p, err := instance.DefaultPath(); err == nil {
+			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+				configPath = p
+			}
+		}
+	}
+	if configPath != "" {
+		// A configuration adds the service's operations section.
+		cfg, err := instance.Load(configPath, knownTools())
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
@@ -104,6 +116,27 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 				opts.DatabaseURL = os.Getenv("CODEYE_DATABASE_URL")
 			}
 		}
+	}
+	if opts.WorkDir == "" {
+		// The disk probe writes into a directory of its own that is removed
+		// again: inside the state directory when there is one (its disk is the
+		// one the service uses), else the system's temporary directory.
+		parent := ""
+		if opts.Instance != nil {
+			if st, err := os.Stat(opts.Instance.StateDir); err == nil && st.IsDir() {
+				parent = opts.Instance.StateDir
+			}
+		}
+		dir, err := os.MkdirTemp(parent, ".codeye-doctor-")
+		if err != nil && parent != "" {
+			dir, err = os.MkdirTemp("", "codeye-doctor-")
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "cannot create a temporary work directory; pass --work-dir DIR")
+			return 1
+		}
+		defer os.RemoveAll(dir)
+		opts.WorkDir = dir
 	}
 	report := doctor.Collect(ctx, opts, doctor.NativeRunner{})
 	if err := report.Write(out, *format); err != nil {

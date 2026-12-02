@@ -27,6 +27,12 @@ type procReport struct {
 	Before string `json:"state_before"`
 	Action string `json:"action"`
 	After  string `json:"state_after"`
+	// Version and Executable identify the build the running process was
+	// started from (status only); BinaryChanged says it differs from the
+	// codeye binary running this command.
+	Version       string `json:"version,omitempty"`
+	Executable    string `json:"executable,omitempty"`
+	BinaryChanged bool   `json:"binary_changed,omitempty"`
 }
 
 type attemptReport struct {

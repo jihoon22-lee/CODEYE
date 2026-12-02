@@ -246,7 +246,7 @@ func TestModelResolutionOrder(t *testing.T) {
 	if err := os.Chmod(layout.ModelSecret(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ResolveModel(c, layout, ModelEnv{Home: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "OpenCode not found") {
+	if _, err = ResolveModel(c, layout, ModelEnv{Home: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "OpenCode not found") || !strings.Contains(err.Error(), "https://opencode.ai/install") || !strings.Contains(err.Error(), "agent.model.opencode") {
 		t.Fatalf("no opencode: %v", err)
 	}
 }

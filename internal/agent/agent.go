@@ -94,6 +94,12 @@ type Config struct {
 	// jobs for any source root the controller approves arrive with the
 	// root's path, and any Git host the controller approves is fetched.
 	ControllerSources bool
+	// ControllerRecord (--controller-record, with --controller-sources) is the
+	// process record of the controller `codeye up` started on this machine. A
+	// node identity registered under another controller address is kept only
+	// when the new address is the origin that record names; any other change
+	// of address is refused.
+	ControllerRecord string
 
 	// ProtectedDirs (--protected-dir): a local project folder that contains
 	// or lies inside one of these is refused before acquisition, however

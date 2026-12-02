@@ -54,6 +54,10 @@ func isolatedStore(t *testing.T) (*pgxpool.Pool, string) {
 		t.Fatal(err)
 	}
 	prev := openStore
+	// The operator commands open the store of CODEYE_DATABASE_URL only when it
+	// is set (otherwise the service's database); openStore is bound to the
+	// isolated schema either way.
+	t.Setenv("CODEYE_DATABASE_URL", url)
 	openStore = func(ctx context.Context) (*postgres.Store, error) {
 		pool, err := pgxpool.NewWithConfig(ctx, cfg)
 		if err != nil {

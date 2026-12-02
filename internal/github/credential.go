@@ -14,6 +14,9 @@ type Credential struct {
 	Source string `json:"source"`
 	// Login is the token's account; "" when GitHub could not be asked.
 	Login string `json:"login,omitempty"`
+	// Unchecked marks a credential an earlier start stored that the latest
+	// start kept because it was given no token: it was not checked again.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 // ValidToken reports a single-line printable token of a sane length.

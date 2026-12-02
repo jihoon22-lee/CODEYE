@@ -193,6 +193,24 @@
       "controller": "not_recorded",
       "agent": "not_recorded",
       "issues": []
+    },
+    "github": [
+      {
+        "host": "github.com",
+        "state": "stored_unchecked",
+        "reason": "no_token_last_start",
+        "source": "file /home/user/.config/codeye/github-token",
+        "token_file": "token_file_missing"
+      }
+    ],
+    "tls": {
+      "path": "/home/user/.config/codeye/tls/cert.pem",
+      "state": "valid",
+      "not_after": "2027-02-14T09:30:00Z",
+      "days_remaining": 75,
+      "subject": "CN=codeye.example",
+      "position": 1,
+      "chain_length": 1
     }
   },
   "offline": {

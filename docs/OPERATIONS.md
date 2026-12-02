@@ -56,10 +56,10 @@ codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--auto
 
 `codeye up`은 처음 실행할 때 관리자를 자동 생성한다. [링크로 로그인하거나 본인 이메일에 관리자 권한 부여하기](GUIDE.md#첫-관리자-로그인)
 
-운영자 CLI는 `CODEYE_DATABASE_URL`로 DB에 직접 접근하며 감사 기록에는 행위자 `operator_cli`로 남는다. 사용자는 `--id USER_ID` 또는 `--username NAME` 중 하나로 가리킨다.
+운영자 CLI는 DB에 직접 접근하며 감사 기록에는 행위자 `operator_cli`로 남는다. 사용자는 `--id USER_ID` 또는 `--username NAME` 중 하나로 가리킨다. 대상 DB는 이렇게 정한다. `--config PATH`를 주거나 `CODEYE_DATABASE_URL`이 없으면 서비스 설치의 DB(`--config`의 기본값은 `up`·`status`와 같은 설정 파일 경로)를 쓰고, 별도로 띄운 controller처럼 `CODEYE_DATABASE_URL`을 주고 `--config`가 없으면 그 URL을 쓴다. 관리형 PostgreSQL이 떠 있지 않으면 DB를 새로 띄우지 않고 `the service's database is not running`과 `codeye start`를 안내하며 종료 코드 1로 끝난다. 이 선택은 `user`, `login-link`, `source-root`, `provider add`, `node token`·`node list`·`node revoke`, `pool`, `scheduler`에 같다. `login-link`는 서비스 DB를 쓸 때 `--output`·`--origin`의 기본값이 `start`와 같은 로그인 링크 파일과 서비스 주소다.
 
 ```text
-codeye user create --username admin --admin --name "운영 담당"   # 비밀번호를 터미널에서 두 번 입력
+codeye user create --username admin --admin --name "운영 담당"   # 비밀번호를 터미널에서 두 번 입력. 서비스가 떠 있는 설치라면 --config PATH를 줄 수 있다
 codeye user create --username dana --password-file ./dana.pw     # 파일은 group·other 접근 불가(0600·0400)
 codeye user passwd --username dana [--must-change]                # 새 비밀번호, 그 사용자의 모든 세션 폐기
 codeye user list                                                  # {"items":[…]}. hash는 출력하지 않는다
@@ -85,10 +85,10 @@ codeye serve --listen 0.0.0.0:8443 --tls-cert /etc/codeye/tls/cert.pem --tls-key
 - `--tls-cert`는 PEM 인증서 체인, `--tls-key`는 그 개인키다. 키 파일 mode가 group·other에 열려 있으면(예: 0640) 시작하지 않는다. 인증서·키를 읽지 못한 오류 문구는 파일 내용을 담지 않는다.
 - `--public-origin`은 사용자가 브라우저에 입력하는 `https://HOST[:PORT]`다. 여러 번 줄 수 있고 첫 값이 알려 줄 주소다. path·query·사용자 정보는 받지 않는다. 이 머신의 이름과 주소는 따로 주지 않아도 받는다([받는 주소](#받는-주소)). 인증서의 이름이 브라우저가 연 host와 맞아야 경고 없이 연결한다.
 - TLS 1.2 이상, HTTP/1.1이다. 세션 cookie는 `__Host-codeye_session`(Secure)이고 HSTS(`max-age=31536000`)를 보낸다. 같은 포트로 평문 HTTP 요청을 보내면 API를 주지 않는다.
-- 인증서 갱신은 재시작으로 반영한다.
+- 인증서 갱신은 재시작으로 반영한다. 서비스는 시작할 때 인증서 파일을 읽는다. `codeye status`(JSON의 `tls`)와 `codeye doctor --config`(`operations.tls`)는 설정한 `tls_cert` 파일에서 가장 먼저 만료되는 인증서(체인 파일이면 중간·루트 인증서 포함)의 만료일(`not_after`)과 남은 날(`days_remaining`)을 보이고, 어느 인증서인지(`subject`, 파일 안의 `position`/`chain_length`)를 말한다. 상태는 `valid`, 14일 미만이면 `expiring`(텍스트에 `WARNING`), 지났으면 `expired`, 파일이 없거나 인증서가 없으면 `unreadable`이다. 개인키나 내용은 출력하지 않는다. `status`는 파일을 읽으므로 갱신한 파일의 날짜를 보이지만 실행 중인 서비스는 재시작 전까지 이전 인증서를 쓴다. 절차와 `tailscale cert` 예는 [안내서](GUIDE.md#인증서-파일로-tls-제공하기와-갱신)에 있다.
 - Host 검사는 노드 경로에도 적용되므로 노드 에이전트도 `--controller https://HOST[:PORT]`(public origin)로 접속한다. 에이전트가 사설 CA나 자체 서명 인증서를 신뢰하게 하는 설정은 시험하지 않았다.
 - TLS를 앞단 reverse proxy에서 종료하는 배포는 지원하지 않는다. 서버가 forwarded 헤더를 읽지 않아 접속 주소별 로그인 제한과 Origin·Host 검사가 맞지 않는다.
-- `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다. 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다. 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
+- `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다. 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다. 기존 설치의 `listen`을 loopback이 아닌 주소로 바꾸면 이 로컬 에이전트의 controller 주소가 `127.0.0.1:<포트 + 1>`로 달라진다. 이 에이전트(`--controller-sources`)는 저장된 노드 신원(`node.json`)의 controller가 loopback 주소이고 새 주소도 loopback이면서, 새 주소가 controller 프로세스 기록(`run/controller.json`의 `origin`, 에이전트에 `--controller-record`로 넘긴다)이 적은 주소와 같을 때만 같은 노드로 인정해 주소만 갱신한다. 두 번째 노드를 등록하지 않으며 `local_listen`을 고정할 필요가 없다. 기록이 없거나 다른 주소거나 임의의 loopback 포트이면(그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않도록) 그리고 loopback이 아닌 주소와 로컬이 아닌 에이전트도 이전처럼 `node.json belongs to a different --controller`로 거부한다. 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
 - **평문 HTTP.** 믿을 수 있는 LAN에서는 `--plain-http`(설정 `plain_http: true`)로 TLS 없이 받는다. `0.0.0.0`·`[::]`에도 `--public-origin`이 필요 없다. 시작할 때 `plain HTTP on ADDR … sign-in cookies and passwords travel unencrypted on this network` 한 줄을 출력한다. 세션 cookie는 `codeye_session`이고 Secure가 아니며 HSTS를 보내지 않는다.
 - `codeye login-link --origin`은 `https://HOST[:PORT]`와 평문 HTTP의 `http://HOST[:PORT]`(loopback이 아닌 host)도 받는다.
 
@@ -131,7 +131,7 @@ toolchain path /usr/bin:/bin: cmake, make, cc, c++, ar found; ninja missing
 ## codeye doctor
 
 ```text
-codeye doctor [--format text|json] [--work-dir .codeye/work] [--timeout 5s] [--config PATH]
+codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PATH]
 ```
 
 호스트·도구·디스크·DB를 검사한다. 실제 모델 요청은 하지 않는다. 모델 연결은 `codeye model probe`(실제 추론을 요청하므로 비용이 들 수 있다)로 확인한다. [schema](../schemas/doctor.schema.json)와 [합성 예시](../examples/doctor.json)가 있다. 예시는 현재 머신의 실측 결과가 아니다.
@@ -150,12 +150,12 @@ codeye doctor [--format text|json] [--work-dir .codeye/work] [--timeout 5s] [--c
 - 모델 연결과 프로세스 제어는 doctor가 확인하지 않는다. 항목으로 두지 않는다.
 - **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구가 쓸 수 없음이다. `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다. 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태 표시만 하고 종료 코드를 바꾸지 않는다. 이 값은 분석 run 상태와 무관하다.
 - `--timeout`은 probe별 제한이며 기본 5초, 최대 1분이다. 여러 probe를 순서대로 실행하므로 전체 시간 제한은 아니다.
-- 작업 디스크 probe는 `--work-dir`를 만들고 임시 파일 쓰기, sync, 읽기, 삭제를 확인한다. 분석 대상 프로젝트 경로를 지정하지 않는다. 같은 경로의 기존 파일을 덮어쓰지 않는다.
+- 작업 디스크 probe는 작업 디렉터리를 만들고 임시 파일 쓰기, sync, 읽기, 삭제를 확인한다. `--work-dir`를 생략하면 설정이 있을 때 `state_dir` 안(그 디스크가 서비스가 쓰는 디스크다), 없으면 시스템 임시 디렉터리에 `.codeye-doctor-*` 디렉터리를 만들고 끝나면 지운다. 현재 디렉터리에는 아무것도 만들지 않는다. `--work-dir DIR`를 주면 그 디렉터리를 쓰고 남긴다. 분석 대상 프로젝트 경로를 지정하지 않는다. 같은 경로의 기존 파일을 덮어쓰지 않는다.
 - 도구는 찾은 실행 파일을 argv로 호출한다(`psql`만 PATH). 임시 cwd/home, 제한된 환경, 출력 상한을 쓰고 계정 credential을 상속하지 않는다. 실행 파일 자체는 운영자가 신뢰하는 설치여야 한다. 이는 OS 샌드박스가 아니다.
 - 원시 stdout/stderr, 실행 경로, DSN, 비밀번호를 결과에 넣지 않는다. 버전은 숫자 부분만 기록하고 실패는 고정 reason으로 표시한다. timeout은 종료를 확정하지 않고 `recovery_required`다. probe의 process group 중지는 실행기의 취소 계약을 대체하지 않는다.
 - **DB 검사.** `CODEYE_DATABASE_URL`에 명시한 PostgreSQL URL만 검사한다. argv에 URL을 넣는 옵션은 없다. URL에는 host·user·database가 필요하고 `sslmode`, `sslrootcert`만 허용한다. 기본 TLS는 verify-full이며 `sslmode=disable`은 `127.0.0.1`/`::1`만 허용한다. 인증정보는 psql 자식 환경에만 전달하고 사용자 psqlrc, PGSERVICE, 기존 PGPASS, 운영 DB 환경을 상속하지 않는다. `psql -X -w`로 비대화형 읽기 쿼리 `SELECT current_setting('server_version')`만 수행한다. psql이 없으면 명확히 실패한다. TCP 포트가 열렸다는 이유로 DB 정상이라고 표시하지 않는다. DB 생성과 migration은 하지 않는다.
 
-**`--config` 운영 점검.** 서비스 설정 파일 경로를 주면 선택 필드 `operations`가 붙는다. `--config`가 없으면 출력에 이 필드가 없다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
+**`--config` 운영 점검.** 서비스 설정 파일이 있으면 선택 필드 `operations`가 붙는다. `--config`를 생략하면 `up`·`status`와 같은 기본 설정 경로를 쓰며 그 파일이 없으면(설치 전의 머신) `operations` 없이 머신만 점검한다. `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 기본 설정을 읽지 않고 그 URL의 DB를 점검한다(운영자 명령과 같은 규칙). 명시한 `--config`나 있는 기본 설정이 읽히지 않거나 잘못되면 파일 이름과 줄을 말하고 종료 코드 2다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
 
 - `storage[]`: 다섯 영역마다 `status`(`within_limit`·`over_limit`·`no_limit`·`unmeasured`), `bytes`, `limit_bytes`, `filesystem_available_bytes`(statfs, Linux 외 null), `incomplete`, `enforcement`(`claim_refusal_node_heartbeat`·`claim_refusal_database_accounting`).
 - `backup`: `backup_dir`의 가장 최근 완성 세트(manifest 형식이 맞는 것). `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트 검증(hash)은 하지 않는다. 검증은 restore가 한다.
@@ -183,7 +183,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `offline` | false | true면 [오프라인 모드](#오프라인-모드). `codeye up --offline`이 이 값을 저장한다 |
 | `ca_bundle` | 빈 값 | 시스템 CA와 사내 CA를 합친 PEM 파일의 절대 경로([사내 CA](#사내-ca)) |
 | `git_hosts` | `["github.com"]`(필드가 없을 때, 오프라인이면 `[]`) | 서로 다른 DNS 호스트 이름(선택 포트) 0~16개, 소문자로 바꾼다. `up`·`start`가 호스트마다 provider를 등록하고(`github.com`은 `github`, 그 밖은 `ghes`) 찾은 git과 함께 에이전트에 `--git`·`--git-host`로 넘긴다. 빈 목록이면 Git 주소를 받지 않는다. 오프라인에서는 여기에 명시한 사내 호스트만 사용한다 |
-| `github.enabled`, `github.token_env` | `true`, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
+| `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | `agent.name` | `local` | 100자 이하 |
 | `agent.max_workers` | min(4, 논리 CPU 수/2), 최소 1 | 1~16. 에이전트는 `--autoscale --max-workers N`으로 시작하고, `up`·`start`가 `default` 풀의 최대 워커 수를 같은 값으로 둔다 |
 | `agent.toolchain_path` | `/usr/bin:/bin`(Linux) | 절대 경로 목록. 워커 `PATH`이며, 저장소 코드 실행 허가를 받은 작업(Rust build script, C/C++ compile DB 생성)이 cmake·make·ninja·`cc`·`ar` 같은 시스템 build 도구를 여기서 찾는다 |
@@ -214,6 +214,8 @@ codeye stop   [--config PATH] [--format text|json]
 codeye status [--config PATH] [--format text|json]
 ```
 
+시작 순서: `up`·`start`는 PostgreSQL 프로그램 찾기와 DB 단계를 가장 먼저 한다. DB를 쓸 수 없으면 도구 탐지나 모델 요청 없이 바로 실패한다. 그다음 도구를 찾고 모델을 정한다. 모델 연결 확인이 필요하면(마지막 확인과 설정이 다를 때) 요청을 보내기 전에 모델과 최대 소요 시간, `--no-probe`로 건너뛸 수 있다는 안내를 한 줄 출력한다. `codeye start`(systemd unit)의 확인은 60초로 제한한다. 단계마다 시간 예산이 따로 있어(DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분) 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다. 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력하며 결과를 기록하지 않는다(다음 `codeye up`이 다시 확인한다). 호출 자체가 실패한 확인은 `failed`로 기록된다. `codeye model probe`는 서비스 설정의 모델을 확인하면 그 결과를 같은 곳에 기록하므로 다시 확인하면 `up`과 설정 화면의 상태가 갱신된다.
+
 `codeye --help`는 자주 쓰는 명령(서비스 띄우기와 분석, 다른 머신에 열기, open·status·stop·tools·doctor)을 먼저 보이고, 그다음 운영(백업·복원, 정리, 사용자 서비스, 실행 복구, 모델 확인), 따로 띄운 controller와 노드의 관리 명령 순으로 묶는다. `codeye COMMAND --help`(또는 `-h`)는 그 명령의 사용법만 보이고 0으로 끝난다(`codeye user --help`는 user 명령 모두).
 
 ### 상태 디렉터리
@@ -222,7 +224,7 @@ codeye status [--config PATH] [--format text|json]
 
 | 경로 | 내용 |
 |---|---|
-| `run/controller.json`, `run/agent.json` | pid, 프로세스 시작 시각(`/proc/PID/stat` starttime), 실행 파일, 기록 시각 |
+| `run/controller.json`, `run/agent.json` | pid, 프로세스 시작 시각(`/proc/PID/stat` starttime), 실행 파일, 빌드(`version`), 인수, 기록 시각 |
 | `run/enroll-token` | 일회용 등록 토큰. 등록·heartbeat 확인 직후, 그리고 실패한 start의 끝에 지운다 |
 | `admin.json` | 관리자 사용자 ID(`up`·`start`·`open`이 로그인시키는 사용자) |
 | `login-link` | 일회용 로그인 링크(`codeye start`가 쓴다) |
@@ -245,7 +247,7 @@ codeye status [--config PATH] [--format text|json]
 서비스 lock(`instance.lock`)을 잡는다. 관리형 모드면 PostgreSQL을 띄운다([관리형 PostgreSQL](#관리형-postgresql)). 상태를 검사한다([일관성](#프로세스-상태-일관성)). 기록 없는 프로세스가 에이전트 lock이나 설정에 적은 `listen` 포트를 쥐고 있으면 거부한다. `listen`을 적지 않았고 기본 포트를 다른 프로그램이 쓰면 7340까지 다음 빈 포트를 쓴다. 기록의 프로세스가 끝났거나 pid가 다른 프로세스로 재사용됐으면 기록만 지운다(신호 없음). 그 뒤 순서는 다음과 같다. controller와 에이전트 중 이미 실행 중인 것은 그대로 쓴다. 둘 다 실행 중이고 에이전트 argv가 설정과 같으면 아무것도 띄우지 않고 종료 코드 0이다.
 
 1. schema가 이 바이너리의 migration(`codeye version --json`의 `migrations`)과 같은지 확인한다. external 모드에서 뒤처진 schema는 `run "codeye migrate" explicitly` 오류로 끝난다. 관리형 모드에서 이전 버전이면 migration을 적용한다. 이미 적용된 migration이 있으면 먼저 `pg_dump --format=custom`으로 `<백업 디렉터리>/codeye-pre-migrate-<UTC>/database.dump`(0600)를 쓴다. dump가 실패하면 schema를 바꾸지 않는다. 바이너리보다 새 schema나 적용 이력 불일치는 거부한다.
-2. 관리자 사용자를 준비한다. 설정의 source root를 label로 등록하고 `quota.artifacts_bytes`를 적용한다. 승인된 Git 호스트의 `github.token_env`를 읽어 토큰을 확인하고 플랫폼 인증정보 파일을 교체한다.
+2. 관리자 사용자를 준비한다. 설정의 source root를 label로 등록하고 `quota.artifacts_bytes`를 적용한다. 승인된 Git 호스트의 `github.token_env`(변수) 또는 `github.token_file`(파일)을 읽어 토큰을 확인하고 플랫폼 인증정보 파일을 교체한다. 이번 시작에 토큰이 없으면(변수가 비었거나 파일이 없거나 읽을 수 없음) 이전 시작이 저장한 그 호스트의 인증정보를 지우지 않고 그 사실을 출력한다(`status`·`doctor`에는 `stored_unchecked`). 없애려면 호스트의 `token_env`·`token_file`을 설정에서 지우거나 `github.enabled: false`로 두고 다시 시작한다. 변수만 비우는 것으로는 없어지지 않는다. 거부된 토큰, 설정에서 빠진 호스트, `github.enabled: false`는 저장된 인증정보도 지운다.
 3. 등록이 필요한지 정한다. 처음 시작했거나, 노드가 철회됐거나, DB가 노드를 모르거나(복원 뒤), source root 집합이 바뀌었으면 다시 등록한다. 다시 등록하기 전에 에이전트 journal에 끝나지 않은 작업이 없는지 확인한다. 이전 노드는 철회하고, 이전 `agent/`는 `agent.retired-<ns>`로 이름만 바꾼다(삭제하지 않는다). 등록 토큰은 10분짜리 일회용이며 0600 파일로만 전달한다.
 4. `codeye serve --session-ttl 168h --state-dir <state_dir>`을 setsid로 띄운다(설정의 수신 필드가 있으면 `--tls-cert`·`--tls-key` 또는 `--plain-http`, 설정한 주소마다 `--public-origin`, `--local-listen`도 준다. 브라우저 세션 7일, 경로로 등록·`GET /setup`·플랫폼 GitHub 인증정보·데이터 폴더 검사에 상태 디렉터리를 쓴다). 환경은 PATH·HOME·LANG·TZ와 `CODEYE_DATABASE_URL`뿐이다. `/api/v1/ready`를 30초까지 기다린다. 기록에 listen 주소와 argv를 남긴다. 실행 중인 controller의 기록 argv가 설정에서 만든 argv와 다르면(예: `public_origins`를 바꿈) controller만 SIGTERM으로 멈추고(45초) 다시 띄운다. 에이전트는 그대로 두고 다시 붙는다.
 5. `codeye agent`를 띄운다. 에이전트에는 PATH·LANG과 HOME·XDG 설정·데이터 디렉터리를 전달한다. 워커는 분석별 임시 HOME을 쓰며 DB 인증정보를 받지 않는다. 에이전트는 `--model-instance-config`의 서비스 설정에서 새 분석의 모델을 읽는다. 프로젝트 분석 선택과 배정의 관리자 정책을 따르며 상태·백업 폴더와 겹치는 소스는 거부한다. 노드 heartbeat를 최대 120초 기다린다. 이미 실행 중인 에이전트의 시작 인자가 바뀌면 drain하고, `stop.drain_timeout_seconds` 내에 끝났을 때 다시 띄운다. 시간이 지나면 에이전트가 진행 중인 작업을 끝낸 뒤 종료한다.
@@ -263,6 +265,7 @@ codeye status [--config PATH] [--format text|json]
 4. start와 같다. 이미 실행 중이면 바뀐 것만 반영한다.
 5. PATH가 있으면 그 root·상대 경로의 프로젝트를, Git 주소면 같은 provider와 저장소(대소문자·끝의 `/`·`.git` 무시)의 프로젝트를 찾고 없으면 등록한다(이름은 폴더·저장소 이름, 분석 선택은 소스 종류의 기본값). 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을, 아니면(끝났거나 취소 중이거나 `recovery_required`) 새 run(`deep-review`, `latest_at_acquire`, 전체 범위)을 쓴다. 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
 6. 일회용 로그인 링크(10분)를 발급해 출력한다. PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. `--no-open`이 없으면 브라우저로 연다: `$BROWSER`, WSL(`WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`)이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 중 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. 열지 못해도 실패가 아니다.
+   로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어(소스 파일 확장자, 숨김·`vendor`·`node_modules`·`testdata` 폴더 제외)를 읽어, 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. 폴더 읽기는 항목 20만 개와 3초로 제한한다. Git 주소를 줬을 때는 폴더가 없어 보이지 않는다. 도구는 설치하거나 내려받지 않는다. 도구 표는 `codeye tools`와 같다.
 
 `codeye open`은 controller가 실행 중일 때 6단계만 한다.
 
@@ -281,6 +284,23 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 ### status
 
 프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
+
+JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
+
+### 실행 보기
+
+서비스 머신의 운영자는 브라우저 없이 실행과 보고서를 본다. 설치의 DB는 다른 운영자 명령과 같은 규칙으로 고른다(`--config`의 기본값은 `up`·`status`와 같은 설정 파일, `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 그 URL). 관리형 DB가 떠 있지 않으면 새로 띄우지 않고 `codeye start`를 안내한다. 운영자는 모든 프로젝트의 실행을 본다. 삭제한 프로젝트의 실행은 보이지 않는다.
+
+```text
+codeye run list [--project PROJECT_ID] [--limit 20] [--format text|json]   # 최신 실행부터, 최대 1000개
+codeye run status RUN_ID [--format text|json]
+codeye run report RUN_ID [--format markdown|html|json] [--output FILE] [--revision N] [--detail summary|full] [--include-code]
+```
+
+- `list`는 실행 ID·상태·프로젝트·생성 시각·최신 보고서 판본과 품질 판정을 보인다. `--format json`은 `{"items":[…]}`다.
+- `status`의 텍스트는 상태, 끝난 작업 수, 대기 사유, 보고서를 요약하고 `--format json`은 API의 `GET /runs/{id}`와 같은 문서다.
+- `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다. 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다. 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다. `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다. 내보내기는 끝까지 전달한 뒤(표준 출력으로 썼거나 파일을 만들었을 때) 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. 검증·렌더링에 실패했거나 `--output` 파일이 이미 있어 거부한 요청은 기록하지 않는다. 파일을 쓴 뒤 기록에 실패하면 그 사실을 알리고 종료 코드 1이다(API의 내보내기는 본문을 보내기 전에 기록한다). `--revision`을 생략하면 최신 판본이다.
+- 종료 코드: 0 성공, 1 읽기 실패(없는 실행·프로젝트, 게시된 보고서 없음, 검증 실패, DB 사용 불가), 2 사용법 오류.
 
 ### 프로세스 상태 일관성
 
@@ -336,29 +356,27 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
 
 1. 머신의 OS와 CPU에 맞는 새 묶음과 SHA-256 검증 파일을 받아 기존 배포판과 다른 디렉터리에 푼다. 묶음의 `INSTALL.md`에 따라 압축 파일과 내용물을 확인한다. 이전 배포판의 실행 파일과 웹 파일은 복구에 쓸 수 있게 보관한다.
-2. 아래 경로를 자신의 설치에 맞게 지정한다. 이전 배포판으로 버전과 상태를 확인하고 서비스를 정지한다. 종료 코드 0과 `stopped` 또는 `not_running` 결과를 확인한 뒤 백업한다. `recovery_required`나 `failed`가 나오면 문제를 먼저 해결한다. `backup`이 출력한 백업 세트 경로를 기록하고 설정 파일도 접근이 제한된 곳에 별도로 보관한다. [장애 대응](#장애-대응-runbook) · [백업과 복원](#백업과-복원)
+2. 경로를 자신의 설치에 맞게 지정하고 이전 배포판으로 상태를 확인한 뒤 백업한다. 정지(`stop`)는 선택이다. 정지한 뒤 백업하면 실행 중이던 run이 `recovery_required`로 남지 않는다. 정지하면 종료 코드 0과 `stopped` 또는 `not_running`을 확인하고, `recovery_required`나 `failed`면 문제를 먼저 해결한다. `backup`이 출력한 백업 세트 경로를 기록하고 설정 파일도 접근이 제한된 곳에 별도로 보관한다. [장애 대응](#장애-대응-runbook) · [백업과 복원](#백업과-복원)
 
    ```sh
    old=/절대/경로/이전-배포판
    new=/절대/경로/새-배포판
    config=/절대/경로/config.json
-   "$old/codeye" version --json
-   "$new/codeye" version --json
    "$old/codeye" status --config "$config" --format json
-   "$old/codeye" stop --config "$config" --format json &&
-     "$old/codeye" backup --config "$config"
+   "$old/codeye" stop --config "$config" --format json   # 선택
+   "$old/codeye" backup --config "$config"
    ```
 
-3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 호스트별 `github.token_env` 변수를 전달한다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다. 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
+3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
 4. 관리형 PostgreSQL은 기존 cluster의 주 버전과 맞는 서버 프로그램을 계속 쓴다. CODEYE의 DB schema가 뒤처졌으면 새 `up` 또는 `start`가 dump를 만든 뒤 schema를 갱신한다. 두 배포판의 migration 번호가 같고 DB의 적용 이력이 일치하면 그대로 시작한다. external 모드에서 schema 갱신이 필요하면 정상 백업을 확인한 뒤 같은 `CODEYE_DATABASE_URL`로 `"$new/codeye" migrate`를 먼저 실행한다. [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql)
-5. 새 배포판으로 기존 설정을 열고 상태를 확인한다. 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다.
+5. 새 배포판으로 기존 설정을 열고 상태를 확인한다. 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다. 정지하지 않은 서비스에서 `up`·`start`를 실행해도 된다. 실행 중인 controller·에이전트의 실행 파일 경로나 빌드(`status`의 `version`·`binary`)가 새 실행 파일과 다르면 에이전트는 진행 중인 작업을 끝낸 뒤(최대 `stop.drain_timeout_seconds`) 새 실행 파일로 다시 시작하고 controller도 새로 시작한다. 구성이 바뀐 경우와 같은 경로다.
 
    ```sh
    "$new/codeye" up --config "$config" --no-open &&
      "$new/codeye" status --config "$config" --format json
    ```
 
-   systemd 사용자 unit으로 운영하면 `systemctl --user stop codeye`로 정지하고 `status`로 확인한 뒤 백업한다. unit에는 실행 파일 절대 경로가 저장된다. 새 배포판을 시작할 때 `"$new/codeye" service install --config "$config"`로 기존 unit을 갱신하고 `systemctl --user start codeye`를 실행한다. 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다. [사용자 서비스](#사용자-서비스)
+   systemd 사용자 unit으로 운영하면 unit에 실행 파일 절대 경로가 저장된다. `"$new/codeye" service install --config "$config"`가 기존 unit을 새 경로로 갱신하며 이전 unit이 다른 실행 파일을 가리켰으면 경고한다. 그다음 `systemctl --user restart codeye`를 실행한다. 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다. [사용자 서비스](#사용자-서비스)
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB는 이전 바이너리가 읽지 못할 수 있다. 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)

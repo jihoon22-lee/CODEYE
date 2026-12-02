@@ -125,7 +125,7 @@ func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	code := 0
 	switch {
 	case artifactDir != "":
-		code = withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
+		code = withEnvStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
 			return cleanArtifacts(ctx, s, artifactDir, olderThan, apply, &rep, stderr)
 		})
 		if code == 0 && agentState != "" {

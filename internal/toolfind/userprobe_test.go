@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -110,5 +111,21 @@ func TestNpmRegistryProbeRunsIsolated(t *testing.T) {
 	}
 	if got := npmRegistry(context.Background(), node, npm, "", home); got != "" {
 		t.Errorf("without a probe directory = %q", got)
+	}
+}
+
+// TC-370: the probes of the user's go and npm configuration run after the
+// service database is known, and never receive its URL.
+func TestProbeEnvsDropTheDatabaseURL(t *testing.T) {
+	environ := []string{"PATH=/usr/bin", "CODEYE_DATABASE_URL=postgres://u:secret@127.0.0.1:1/codeye", "HOME=/home/u"}
+	for name, got := range map[string][]string{"go": goProbeEnv(environ, t.TempDir()), "npm": npmProbeEnv(environ, "/home/u", t.TempDir())} {
+		for _, kv := range got {
+			if strings.HasPrefix(kv, "CODEYE_DATABASE_URL=") || strings.Contains(kv, "secret") {
+				t.Errorf("%s probe environment holds the database URL: %s", name, kv)
+			}
+		}
+		if !slices.Contains(got, "PATH=/usr/bin") {
+			t.Errorf("%s probe environment lost PATH: %v", name, got)
+		}
 	}
 }

@@ -584,49 +584,57 @@ func (s *Store) GetRunView(ctx context.Context, actor, id string) (RunView, erro
 		if err != nil {
 			return RunView{}, err
 		}
-		v := RunView{Run: r}
-		var scheduleID *string
-		var scheduledFor *time.Time
-		var webhook bool
-		if err = tx.QueryRow(ctx, `SELECT schedule_id::text,scheduled_for,EXISTS(SELECT 1 FROM github_webhook_deliveries WHERE run_id=$1)
-			FROM runs WHERE id=$1`, id).Scan(&scheduleID, &scheduledFor, &webhook); err != nil {
-			return v, err
-		}
-		if scheduleID != nil && scheduledFor != nil {
-			v.Origin = &RunOrigin{ScheduleID: *scheduleID, ScheduledFor: scheduledFor.UTC()}
-		} else if webhook {
-			v.Origin = &RunOrigin{Webhook: true}
-		}
-		err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('succeeded','failed','timed_out','cancelled','unsupported','skipped_policy','budget_exhausted')),count(*)
-			FROM tasks WHERE run_id=$1`, id).Scan(&v.CompletedTasks, &v.TotalTasks)
-		if err != nil {
-			return v, err
-		}
-		var rep ReportSummary
-		err = tx.QueryRow(ctx, "SELECT id::text,revision,status,quality_verdict,body_sha256,octet_length(body),created_at FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", id).
-			Scan(&rep.ID, &rep.Revision, &rep.Status, &rep.QualityVerdict, &rep.BodySHA256, &rep.SizeBytes, &rep.CreatedAt)
-		switch {
-		case err == nil:
-			rep.CreatedAt = rep.CreatedAt.UTC()
-			v.LatestReport = &rep
-		case err != pgx.ErrNoRows:
-			return v, err
-		}
-		stages, err := loadRunStages(ctx, tx, []string{id})
-		if err != nil {
-			return v, err
-		}
-		v.Stages = stages[id]
-		if err = tx.QueryRow(ctx, "SELECT max(content_removed_at) FROM artifacts WHERE run_id=$1", id).Scan(&v.RawEvidenceRemovedAt); err != nil {
-			return v, err
-		}
-		if v.PullRequest, err = loadRunPullRequest(ctx, tx, id); err != nil {
-			return v, err
-		}
-		if r.Status != domain.RunQueued {
-			return v, nil
-		}
-		v.WaitingReason, err = waitingReason(ctx, tx, id)
-		return v, err
+		return buildRunView(ctx, tx, r)
 	})
+}
+
+// buildRunView adds the task counts, report, stages and origin to the run r,
+// which the caller has already authorized for reading.
+func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
+	id := r.ID
+	var err error
+	v := RunView{Run: r}
+	var scheduleID *string
+	var scheduledFor *time.Time
+	var webhook bool
+	if err = tx.QueryRow(ctx, `SELECT schedule_id::text,scheduled_for,EXISTS(SELECT 1 FROM github_webhook_deliveries WHERE run_id=$1)
+		FROM runs WHERE id=$1`, id).Scan(&scheduleID, &scheduledFor, &webhook); err != nil {
+		return v, err
+	}
+	if scheduleID != nil && scheduledFor != nil {
+		v.Origin = &RunOrigin{ScheduleID: *scheduleID, ScheduledFor: scheduledFor.UTC()}
+	} else if webhook {
+		v.Origin = &RunOrigin{Webhook: true}
+	}
+	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('succeeded','failed','timed_out','cancelled','unsupported','skipped_policy','budget_exhausted')),count(*)
+		FROM tasks WHERE run_id=$1`, id).Scan(&v.CompletedTasks, &v.TotalTasks)
+	if err != nil {
+		return v, err
+	}
+	var rep ReportSummary
+	err = tx.QueryRow(ctx, "SELECT id::text,revision,status,quality_verdict,body_sha256,octet_length(body),created_at FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", id).
+		Scan(&rep.ID, &rep.Revision, &rep.Status, &rep.QualityVerdict, &rep.BodySHA256, &rep.SizeBytes, &rep.CreatedAt)
+	switch {
+	case err == nil:
+		rep.CreatedAt = rep.CreatedAt.UTC()
+		v.LatestReport = &rep
+	case err != pgx.ErrNoRows:
+		return v, err
+	}
+	stages, err := loadRunStages(ctx, tx, []string{id})
+	if err != nil {
+		return v, err
+	}
+	v.Stages = stages[id]
+	if err = tx.QueryRow(ctx, "SELECT max(content_removed_at) FROM artifacts WHERE run_id=$1", id).Scan(&v.RawEvidenceRemovedAt); err != nil {
+		return v, err
+	}
+	if v.PullRequest, err = loadRunPullRequest(ctx, tx, id); err != nil {
+		return v, err
+	}
+	if r.Status != domain.RunQueued {
+		return v, nil
+	}
+	v.WaitingReason, err = waitingReason(ctx, tx, id)
+	return v, err
 }

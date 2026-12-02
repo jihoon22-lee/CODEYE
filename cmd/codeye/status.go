@@ -27,8 +27,17 @@ type areaStatus struct {
 	Basis string `json:"basis"`
 }
 
+// binaryReport is the codeye binary running the status command.
+type binaryReport struct {
+	Version    string `json:"version"`
+	Executable string `json:"executable,omitempty"`
+}
+
 type statusReport struct {
-	State      string         `json:"state"`
+	State string `json:"state"`
+	// Binary is this command's own build; a process whose build differs is
+	// flagged and is replaced by the next codeye up or start.
+	Binary     binaryReport   `json:"binary"`
 	Processes  []procReport   `json:"processes"`
 	Issues     []string       `json:"issues"`
 	Controller map[string]any `json:"controller"`
@@ -38,6 +47,13 @@ type statusReport struct {
 	Database map[string]any  `json:"database"`
 	InFlight []attemptReport `json:"in_flight"`
 	Storage  []areaStatus    `json:"storage"`
+	// GitHub is each Git host's platform credential state (never the token);
+	// absent when no host has a token source or a stored credential.
+	GitHub []instance.GitHubCredentialState `json:"github,omitempty"`
+	// TLS is the end date of the served certificate file (tls_cert); absent
+	// without one. The running service keeps the certificate it loaded at
+	// start, so a renewed file needs a restart.
+	TLS *instance.CertificateStatus `json:"tls,omitempty"`
 }
 
 func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -62,10 +78,16 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	state := layout.Inspect(probedListen(cfg), probe)
 	rep.Issues = append(rep.Issues, state.Issues...)
+	build := buildID()
+	rep.Binary.Version = build
+	exe, _ := instanceExecutable()
+	rep.Binary.Executable = exe
 	for _, p := range state.Processes {
 		pr := procReport{Role: p.Role, Before: p.State, After: p.State, Action: "none"}
 		if p.Record != nil {
 			pr.PID = p.Record.PID
+			pr.Version, pr.Executable = p.Record.Version, p.Record.Executable
+			pr.BinaryChanged = p.State == instance.ProcRunning && (p.Record.Version != build || p.Record.Executable != exe)
 		}
 		rep.Processes = append(rep.Processes, pr)
 	}
@@ -138,6 +160,8 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		rep.Issues = append(rep.Issues, "database_unavailable")
 	}
 	healthy = healthy && heartbeatFresh
+	rep.GitHub = instance.GitHubCredentialStates(cfg)
+	rep.TLS = instance.CertificateExpiry(cfg, time.Now())
 	l := quota.Layout{AgentStateDir: layout.AgentDir(), GoModCache: cfg.Agent.GoModCache, DependencyCache: cfg.Agent.DependencyCache(layout), LogDir: layout.LogDir()}
 	for _, area := range quota.NodeAreas {
 		as := areaStatus{Area: area, Limit: cfg.Quota.Limit(area), Basis: "node_heartbeat"}
@@ -170,8 +194,16 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		printJSON(out, rep)
 	} else {
 		fmt.Fprintln(out, "state:", rep.State)
+		fmt.Fprintf(out, "binary %s %s\n", rep.Binary.Version, rep.Binary.Executable)
 		for _, p := range rep.Processes {
-			fmt.Fprintf(out, "%-10s %-12s pid=%d\n", p.Role, p.After, p.PID)
+			fmt.Fprintf(out, "%-10s %-12s pid=%d", p.Role, p.After, p.PID)
+			if p.Executable != "" {
+				fmt.Fprintf(out, " version=%s binary=%s", versionText(p.Version), p.Executable)
+			}
+			if p.BinaryChanged {
+				fmt.Fprint(out, " (differs from this codeye; codeye up restarts it)")
+			}
+			fmt.Fprintln(out)
 		}
 		fmt.Fprintf(out, "controller %s ready=%v database=%v\n", cfg.Origin(), ready, store != nil)
 		if cfg.Managed() {
@@ -187,6 +219,23 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 				used = strconv.FormatInt(*s.Bytes, 10)
 			}
 			fmt.Fprintf(out, "storage %-10s %s bytes limit=%d exceeded=%v (%s)\n", s.Area, used, s.Limit, s.Exceeded, s.Basis)
+		}
+		if rep.TLS != nil {
+			prefix := "tls "
+			if rep.TLS.State != instance.CertValid {
+				prefix = "tls WARNING: "
+			}
+			fmt.Fprintln(out, prefix+rep.TLS.Text())
+		}
+		for _, g := range rep.GitHub {
+			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
+			if g.Reason != "" {
+				line += " " + g.Reason
+			}
+			if g.TokenFile != "" {
+				line += " token_file=" + g.TokenFile
+			}
+			fmt.Fprintln(out, line)
 		}
 		for _, i := range rep.Issues {
 			fmt.Fprintln(out, "issue:", i)

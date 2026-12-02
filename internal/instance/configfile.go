@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -46,18 +47,24 @@ func parseDocument(raw []byte) (*document, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	tok, err := dec.Token()
 	if d, ok := tok.(json.Delim); err != nil || !ok || d != '{' {
+		if err != nil {
+			return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err, raw))
+		}
 		return nil, errors.New("config is not a JSON object")
 	}
 	doc := &document{values: map[string]json.RawMessage{}}
 	for dec.More() {
 		tok, err := dec.Token()
 		key, ok := tok.(string)
-		if err != nil || !ok {
+		if err != nil {
+			return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err, raw))
+		}
+		if !ok {
 			return nil, errors.New("config is not a JSON object")
 		}
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
-			return nil, errors.New("config is not valid JSON")
+			return nil, fmt.Errorf("config is not valid: %s", jsonProblem(err, raw))
 		}
 		if _, dup := doc.values[key]; !dup {
 			doc.keys = append(doc.keys, key)
@@ -187,7 +194,13 @@ type ServeEdit struct {
 // replaces the file atomically (0600). The returned configuration is the
 // validated new one.
 func EditFile(path string, knownTools []string, e ConfigEdit) (*Config, error) {
-	return EditFileChecked(path, knownTools, e, nil)
+	cfg, err := EditFileChecked(path, knownTools, e, nil)
+	if err != nil {
+		// The file is named for the operator at the command line; the web
+		// path (EditFileChecked) keeps server paths out of its answers.
+		return nil, fmt.Errorf("%s: %w", PathForMessage(path), err)
+	}
+	return cfg, nil
 }
 
 // EditFileChecked also validates the candidate against the running installation

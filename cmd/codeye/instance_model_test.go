@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
@@ -280,5 +281,95 @@ func TestServiceRelayRunsReviewPairsOneAtATime(t *testing.T) {
 	}
 	if !worker.servesOneAtATime(first) {
 		t.Fatal("an attempt the caller does not hold counts as parallel")
+	}
+}
+
+// TC-370: the check request is announced before it is sent (with its longest
+// duration and how to skip it), and a check cut short by the caller's
+// deadline leaves the model configured and the check recorded as not
+// verified, as any other failed check.
+func TestSetupInstanceModelAnnouncesAndBoundsProbe(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("shell script stands in for OpenCode")
+	}
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	exe := filepath.Join(home, ".opencode", "bin", "opencode")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo " + opencode.Version + "; exit 0; fi\nexec sleep 30\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(base, "state")
+	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"},"source_roots":[{"label":"w","path":"/srv/src"}]}`), knownTools())
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := instance.Layout{Root: state}
+	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{Home: home} }
+	t.Cleanup(func() { instanceModelEnv = instance.SystemModelEnv })
+	t.Setenv("OPENAI_API_KEY", "sk-test-bound-0123456789")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("OPENCODE_API_KEY", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	started := time.Now()
+	m := setupInstanceModel(ctx, cfg, layout, false, &out)
+	if m == nil || time.Since(started) > 20*time.Second {
+		t.Fatalf("model %v after %s\n%s", m, time.Since(started), out.String())
+	}
+	text := out.String()
+	for _, want := range []string{"sending one check request", "--no-probe", "FAILED"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Index(text, "sending one check request") > strings.Index(text, "FAILED") {
+		t.Fatalf("announcement after the result:\n%s", text)
+	}
+	if status := instance.ModelProbeResult(layout, m); status != "failed" {
+		t.Fatalf("recorded status %q, want failed (not verified)", status)
+	}
+}
+
+// TC-370: a missing database stops `up` before tool detection and the model
+// step: no key is stored, no model request is made and nothing about the
+// model is printed.
+func TestBringUpChecksDatabaseBeforeModel(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("shell script stands in for OpenCode")
+	}
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	exe := filepath.Join(home, ".opencode", "bin", "opencode")
+	calls := filepath.Join(base, "calls")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho x >> "+calls+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(base, "state")
+	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"},"source_roots":[{"label":"w","path":"/srv/src"}]}`), knownTools())
+	if err != nil {
+		t.Fatal(err)
+	}
+	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{Home: home} }
+	t.Cleanup(func() { instanceModelEnv = instance.SystemModelEnv })
+	t.Setenv("CODEYE_DATABASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "sk-test-order-0123456789")
+	var out, errb bytes.Buffer
+	up, code := bringUp(context.Background(), cfg, instance.Layout{Root: state}, bringUpOptions{}, &out, &errb)
+	if up != nil || code == 0 || !strings.Contains(errb.String(), "CODEYE_DATABASE_URL") {
+		t.Fatalf("code %d\n%s", code, errb.String())
+	}
+	if _, err := os.Stat(calls); !os.IsNotExist(err) || strings.Contains(out.String(), "model") {
+		t.Fatalf("the model step ran before the database check (%v):\n%s", err, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(state, "secrets")); !os.IsNotExist(err) {
+		t.Fatalf("a key was stored before the database check: %v", err)
 	}
 }

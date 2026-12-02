@@ -136,6 +136,30 @@ func catalog() []entry {
 	}
 }
 
+// AnalyzerInfo is the static identity of one analyzer of this build, for
+// callers that list what a missing tool costs (codeye up).
+type AnalyzerInfo struct {
+	ID, Name string
+	// Ecosystem is a language ecosystem (cpp, go, java, javascript, python,
+	// rust) or "any".
+	Ecosystem string
+	// Tool is the tool name (the agent flag; "go" is the Go toolchain) and
+	// Toolchains the shared toolchains it also needs (for example node).
+	Tool       string
+	Toolchains []string
+	Required   bool
+}
+
+// Analyzers lists the analyzers of this build in plan order.
+func Analyzers() []AnalyzerInfo {
+	var out []AnalyzerInfo
+	for _, e := range catalog() {
+		d := e.desc
+		out = append(out, AnalyzerInfo{ID: d.ID, Name: d.Name, Ecosystem: d.Ecosystem, Tool: d.Tool, Toolchains: slices.Clone(d.Toolchains), Required: d.Required})
+	}
+	return out
+}
+
 // ToolFlags are the agent flag names (--<tool>) of this build's analyzer
 // tools, sorted; "go" is the separate --go toolchain flag and the shared
 // toolchains are ToolchainFlags.

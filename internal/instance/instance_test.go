@@ -311,3 +311,108 @@ func TestInspectFindsStaleAndUnrecordedProcesses(t *testing.T) {
 		t.Skip()
 	}
 }
+
+// TC-377: a decode error says where it is without echoing values: the
+// line and column of a syntax error, the line of an unknown field, the line
+// near a value of the wrong type, the end of an unfinished file.
+func TestConfigDecodeErrorsSayWhere(t *testing.T) {
+	for _, c := range []struct {
+		name, raw, want string
+	}{
+		{"missing comma", "{\n  \"schema_version\": \"0.1\"\n  \"listen\": \"127.0.0.1:7331\"\n}", "JSON syntax error at line 3, column 3"},
+		{"unknown field", "{\n  \"schema_version\": \"0.1\",\n\n  \"lisen\": \"x\"\n}", `unknown field "lisen" (line 4)`},
+		{"wrong type", "{\n  \"schema_version\": \"0.1\",\n  \"offline\": \"yes\"\n}", `field "offline" has the wrong type (near line 3)`},
+		{"unfinished", "{\n  \"schema_version\": \"0.1\",\n", "the file ends before the JSON document is complete (line 2)"},
+		{"trailing comma", "{\"schema_version\": \"0.1\",}", "JSON syntax error at line 1, column 26"},
+	} {
+		_, err := Parse([]byte(c.raw), nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+		if err != nil && strings.Contains(err.Error(), "127.0.0.1") {
+			t.Errorf("%s: a value is echoed: %v", c.name, err)
+		}
+	}
+}
+
+// TC-377: Load names the file in every error.
+func TestLoadNamesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "none.json")
+	if _, err := Load(missing, nil); err == nil || strings.Contains(err.Error(), missing) || !strings.Contains(err.Error(), "not shown") {
+		t.Errorf("missing explicit path: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	def, _ := DefaultPath()
+	if _, err := Load(def, nil); err == nil || !strings.Contains(err.Error(), def) {
+		t.Errorf("missing default path: %v", err)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("{\"schema_version\": \"9\"}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(bad, nil); err == nil || !strings.HasPrefix(err.Error(), bad+": config is not valid: schema_version") {
+		t.Errorf("invalid: %v", err)
+	}
+	if _, err := EditFile(bad, nil, ConfigEdit{}); err == nil || !strings.Contains(err.Error(), bad) {
+		t.Errorf("edit: %v", err)
+	}
+}
+
+// TC-377: a --config value is shown only as a plain path of an existing file
+// or the default path; a public origin's user and password never are.
+func TestConfigValuesAreNotEchoed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	file := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	def, _ := DefaultPath()
+	for path, shown := range map[string]bool{file: true, def: true, filepath.Join(dir, "none.json"): false, "postgres://u:pw@h/db": false, filepath.Join(dir, "a@b.json"): false, "secret": false} {
+		got := PathForMessage(path)
+		if (got == path) != shown || (!shown && (strings.Contains(got, "pw") || strings.Contains(got, "secret"))) {
+			t.Errorf("%q shown as %q", path, got)
+		}
+	}
+	for _, o := range []string{"https://user:hunter2@codeye.example:7443/path", "user:hunter2@codeye.example:7443/x"} {
+		raw := `{"schema_version":"0.1","state_dir":` + q(filepath.Join(dir, "s")) + `,"listen":"0.0.0.0:7443","tls_cert":` + q(filepath.Join(dir, "c.pem")) + `,"tls_key":` + q(filepath.Join(dir, "k.pem")) + `,"public_origins":["` + o + `"]}`
+		_, err := Parse([]byte(raw), nil)
+		if err == nil || !strings.Contains(err.Error(), "public_origins") || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "user:") {
+			t.Errorf("%s: %v", o, err)
+		}
+	}
+	if got := withoutUserinfo("https://u:p@h:1/x@y"); got != "https://h:1/x@y" {
+		t.Errorf("%s", got)
+	}
+}
+
+// TC-377: the line of an unknown field comes from the file's tokens: a string
+// value of the same text does not count, and when the name is a key in more
+// than one place no line is given rather than a wrong one. Columns count
+// characters.
+func TestConfigErrorPositionsAreExact(t *testing.T) {
+	state := `"state_dir":` + q(filepath.Join(t.TempDir(), "s")) + ``
+	parse := func(body string) string {
+		_, err := Parse([]byte("{\n"+body+"\n}"), nil)
+		if err == nil {
+			t.Fatal("accepted")
+		}
+		return err.Error()
+	}
+	// "lisen" is a value on line 2 and the unknown key on line 4.
+	got := parse(`"schema_version":"0.1","backup_dir":"lisen",` + "\n" + state + `,` + "\n" + `"lisen":"x"`)
+	if !strings.Contains(got, `unknown field "lisen" (line 4)`) {
+		t.Errorf("a value of the same text confused the line: %s", got)
+	}
+	// The same unknown key twice: no line.
+	got = parse(`"schema_version":"0.1",` + "\n" + `"agent":{"zzz":1},` + "\n" + `"zzz":2,` + state)
+	if !strings.Contains(got, `unknown field "zzz"`) || strings.Contains(got, "(line") {
+		t.Errorf("an ambiguous key got a line: %s", got)
+	}
+	// Columns count characters, not bytes.
+	got = parse(`"schema_version":"0.1",` + "\n" + `"é한":"x" "y":1`)
+	if !strings.Contains(got, "line 3, column 10") {
+		t.Errorf("columns: %s", got)
+	}
+}

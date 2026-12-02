@@ -696,6 +696,10 @@ def managed(base, root, env, directory, source):
         status = json.loads(cli("status", "--format", "json").stdout)
         assert status["state"] == "running" and status["database"]["postgres"] == "running", status
         assert status["database"]["port"] >= 55432, status
+        # TC-371: the administration commands reach the service's own database without CODEYE_DATABASE_URL.
+        bare = {k: v for k, v in menv.items() if k != "CODEYE_DATABASE_URL"}
+        listed = subprocess.run([binary, "user", "list", "--config", str(config)], cwd=home, env=bare, capture_output=True, text=True, timeout=60)
+        assert listed.returncode == 0 and json.loads(listed.stdout)["items"], listed.stdout + listed.stderr
         # A separate link for the API checks: the up link stays unused for the browser.
         link, _ = link_of(cli("open", "--no-open").stdout)
         session = Session(state, origin, link)
@@ -722,6 +726,8 @@ def managed(base, root, env, directory, source):
         stopped = json.loads(cli("stop", "--format", "json").stdout)
         assert stopped["outcome"] == "stopped" and stopped["database"] == "stopped", stopped
         assert not postgres_processes(), "정지 뒤 PostgreSQL이 남음"
+        down = subprocess.run([binary, "user", "list", "--config", str(config)], cwd=home, env=bare, capture_output=True, text=True, timeout=60)
+        assert down.returncode == 1 and "the service's database is not running" in down.stderr and not postgres_processes(), down.stderr
         reused = cli("up", "--no-open").stdout
         assert "initialized" not in reused and "created the administrator user" not in reused and "PostgreSQL" in reused, reused
         link, origin = link_of(reused)

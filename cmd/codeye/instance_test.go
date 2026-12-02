@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestInstanceAgentArgv(t *testing.T) {
 	argv := agentArgv(cfg, layout, []sourceRootMapping{{SourceRoot: cfg.SourceRoots[0], ID: "root-1"}}, true)
 	got := strings.Join(argv, " ")
 	want := "agent --controller http://127.0.0.1:7331 --state-dir /srv/codeye/state/agent --name local --autoscale --max-workers 3 --toolchain-path /usr/bin:/bin --advertise-without-baseline" +
-		" --enroll-token-file /srv/codeye/state/run/enroll-token --source-root root-1=/srv/src --project-analysis-policy --controller-sources --protected-dir /srv/codeye/state --protected-dir /srv/codeye/state-backups --git /usr/bin/git --git-host github.com" +
+		" --enroll-token-file /srv/codeye/state/run/enroll-token --source-root root-1=/srv/src --project-analysis-policy --controller-sources --controller-record /srv/codeye/state/run/controller.json --protected-dir /srv/codeye/state --protected-dir /srv/codeye/state-backups --git /usr/bin/git --git-host github.com" +
 		" --git-credential-file /srv/codeye/state/secrets/github-platform.json --go /usr/local/go/bin/go --dependency-fetch --dependency-cache-dir /srv/codeye/state/cache/deps --staticcheck /opt/sc --opencode /opt/opencode --model provider/model-a --model-relay-file /srv/relay.json --review-max-calls 50" +
 		" --storage-quota logs=100 --storage-quota workspace=200 --storage-log-dir /srv/codeye/state/logs"
 	if got != want {
@@ -94,5 +95,44 @@ func TestInstanceAgentArgvDependencies(t *testing.T) {
 		if !strings.Contains(got, " --go /usr/local/go/bin/go"+tc.want) || (tc.want == "" && strings.Contains(got, "--dependency")) {
 			t.Fatalf("argv %s\nwant ...%s", got, tc.want)
 		}
+	}
+}
+
+// TC-374: moving listen off loopback moves the local agent's loopback
+// controller address (the controller gets its loopback listener on the next
+// port), and the agent argv carries --controller-sources, the flag that lets
+// the agent keep its node identity across that change.
+func TestLocalAgentControllerAddressFollowsListen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths")
+	}
+	state := filepath.Join(t.TempDir(), "state")
+	argv := func(extra string) []string {
+		cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"}`+extra+`}`), knownTools())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agentArgv(cfg, instance.Layout{Root: state}, nil, false)
+	}
+	controllerOf := func(args []string) string {
+		for i, a := range args {
+			if a == "--controller" {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	loopback, public := argv(``), argv(`,"listen":"0.0.0.0:7331","plain_http":true`)
+	if got := controllerOf(loopback); got != "http://127.0.0.1:7331" {
+		t.Fatalf("loopback listen: %s", got)
+	}
+	if got := controllerOf(public); got != "http://127.0.0.1:7332" {
+		t.Fatalf("public listen: %s", got)
+	}
+	if !slices.Contains(public, "--controller-sources") {
+		t.Fatalf("the local agent lacks --controller-sources: %v", public)
+	}
+	if got := controllerOf(argv(`,"listen":"0.0.0.0:7331","plain_http":true,"local_listen":"127.0.0.1:7331"`)); got != "http://127.0.0.1:7331" {
+		t.Fatalf("pinned local_listen: %s", got)
 	}
 }

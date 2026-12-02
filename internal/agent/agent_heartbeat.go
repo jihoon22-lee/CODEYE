@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"os"
 	"runtime"
 	"sort"
@@ -15,12 +18,58 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
+// loopbackURL reports whether raw names this machine: localhost or a
+// loopback address.
+func loopbackURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
+}
+
+// recordedOrigin is the "origin" of the controller's process record at path
+// ("" when there is none).
+func recordedOrigin(path string) string {
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var rec struct {
+		Origin string `json:"origin"`
+	}
+	if json.Unmarshal(raw, &rec) != nil {
+		return ""
+	}
+	return normalizeURL(rec.Origin)
+}
+
 func (ag *Agent) loadOrEnroll(ctx context.Context) error {
 	id, err := loadIdentity(ag.cfg.StateDir)
 	if err == nil {
 		if normalizeURL(id.Controller) != normalizeURL(ag.cfg.ControllerURL) {
-			// Never present a node secret to a different controller.
-			return &ExitError{ExitUsage, "node.json belongs to a different --controller"}
+			// Never present a node secret to a different controller. The one
+			// exception is the agent on the controller's own machine, whose
+			// loopback address moves with the controller's listen settings:
+			// it follows only the address its controller's record names, never
+			// an arbitrary loopback port another program may listen on.
+			if !ag.cfg.ControllerSources || !loopbackURL(id.Controller) || !loopbackURL(ag.cfg.ControllerURL) ||
+				recordedOrigin(ag.cfg.ControllerRecord) != normalizeURL(ag.cfg.ControllerURL) {
+				return &ExitError{ExitUsage, "node.json belongs to a different --controller"}
+			}
+			ag.log("info", "controller_address_changed", "from", normalizeURL(id.Controller), "to", normalizeURL(ag.cfg.ControllerURL))
+			id.Controller = normalizeURL(ag.cfg.ControllerURL)
+			if err := saveIdentity(ag.cfg.StateDir, id); err != nil {
+				return &ExitError{ExitRuntime, "cannot store node identity"}
+			}
 		}
 		ag.ident = id
 		ag.client.SetCredentials(id.NodeID, id.NodeSecret)

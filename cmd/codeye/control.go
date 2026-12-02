@@ -60,12 +60,16 @@ func runControl(ctx context.Context, args []string, out, stderr io.Writer) (code
 	case "login-link":
 		cmd = loginLink
 	case "serve":
-		cmd = serve
+		return serve(ctx, args, out, stderr), true
 	case "user", "source-root", "provider":
 		fmt.Fprintln(stderr, "missing subcommand; use codeye --help")
 		return 2, true
 	default:
 		return 0, false
+	}
+	ctx, args, ok = withConfigArg(ctx, args, stderr)
+	if !ok {
+		return 2, true
 	}
 	return cmd(ctx, args, out, stderr), true
 }
@@ -89,7 +93,28 @@ func parseSet(name string, args []string, stderr io.Writer, define func(*flag.Fl
 	return fs, true
 }
 
+// withStore runs fn with the database the operator commands act on: the
+// service's (--config, or the default configuration when no database URL is
+// set) or the one of CODEYE_DATABASE_URL. A stopped managed database is not
+// started here.
 func withStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
+	if useServiceDatabase(ctx) {
+		opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		store, stop, code := serviceStore(opCtx, configPathOf(ctx), false, stderr)
+		if store == nil {
+			return code
+		}
+		defer stop()
+		return fn(opCtx, store)
+	}
+	return withEnvStore(ctx, stderr, fn)
+}
+
+// withEnvStore runs fn with the database of CODEYE_DATABASE_URL only, for the
+// commands that name their own data (cleanup --artifact-dir) and must never
+// be pointed at an installation's database by a default.
+func withEnvStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
 	opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	store, err := openStore(opCtx)
@@ -273,13 +298,31 @@ func writeLoginLink(ctx context.Context, s *postgres.Store, user, origin, path s
 
 func loginLink(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var user, output, origin string
-	if !parse("login-link", args, stderr, func(fs *flag.FlagSet) {
+	fs, ok := parseSet("login-link", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&user, "user", "", "")
 		fs.StringVar(&output, "output", filepath.Join(".codeye", "login-link"), "")
 		fs.StringVar(&origin, "origin", "http://127.0.0.1:7331", "")
-	}) || user == "" || output == "" {
+	})
+	if !ok || user == "" || output == "" {
 		fmt.Fprintln(stderr, "--user is required")
 		return 2
+	}
+	if useServiceDatabase(ctx) {
+		// Against the service's installation the link goes where start puts
+		// its own, and points at the address the service answers on.
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if path, err := instanceConfigPath(configPathOf(ctx)); err == nil {
+			if cfg, err := instance.Load(path, knownTools()); err == nil {
+				layout := completeConfig(cfg)
+				if !given["output"] {
+					output = layout.LoginLink()
+				}
+				if !given["origin"] {
+					origin = cfg.ServiceOrigin()
+				}
+			}
+		}
 	}
 	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
 		if err := writeLoginLink(ctx, s, user, origin, output, out); err != nil {

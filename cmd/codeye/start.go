@@ -42,7 +42,7 @@ func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	defer unlock()
-	up, code := bringUp(ctx, cfg, layout, bringUpOptions{}, out, stderr)
+	up, code := bringUp(ctx, cfg, layout, bringUpOptions{probeTimeout: startProbeTimeout}, out, stderr)
 	if up == nil {
 		return code
 	}
@@ -60,12 +60,26 @@ func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
 	return 0
 }
 
+// startProbeTimeout bounds the model connection check of `codeye start`, which
+// the service unit runs under a start timeout of its own (unitStartTimeoutSeconds).
+const startProbeTimeout = 60 * time.Second
+
+// stepBudget bounds each of the database step and the steps after the model
+// check (tests shorten it).
+var stepBudget = 10 * time.Minute
+
+// openInstanceDatabase is instanceDatabase (tests replace it).
+var openInstanceDatabase = instanceDatabase
+
 // bringUpOptions are the inputs of bringUp beyond the configuration.
 type bringUpOptions struct {
 	// postgresBinDir is `codeye up --postgres-bin-dir`.
 	postgresBinDir string
 	// noProbe is `codeye up --no-probe`: the model connection is not tried.
 	noProbe bool
+	// probeTimeout bounds the model connection check when positive; a check
+	// cut short is recorded as not verified and the service still starts.
+	probeTimeout time.Duration
 }
 
 // running is a started or reused service installation.
@@ -80,6 +94,32 @@ type running struct {
 	already bool
 }
 
+// restartReason says why the running process of rec must be replaced, or ""
+// when it is current: its argv no longer matches the configuration, or it was
+// started from another codeye binary (another path, or another build at the
+// same path, as after an upgrade that did not stop the service first). A
+// record without a build identity comes from an older build.
+func restartReason(rec *instance.Record, args []string, exe, build string) string {
+	if rec == nil {
+		return ""
+	}
+	if rec.Executable != exe || rec.Version != build {
+		return fmt.Sprintf("the codeye binary changed (running %s from %s, now %s from %s)", versionText(rec.Version), rec.Executable, build, exe)
+	}
+	if rec.Args != nil && !slices.Equal(rec.Args, args) {
+		return "its configuration changed"
+	}
+	return ""
+}
+
+// versionText is a recorded build identity, or "an older build".
+func versionText(v string) string {
+	if v == "" {
+		return "an older build"
+	}
+	return v
+}
+
 // bringUp is the shared core of `codeye start` and `codeye up`; the caller
 // holds the service lock. It starts the database (managed mode), brings the
 // schema up to date (managed mode migrates by itself), registers the service's
@@ -89,13 +129,13 @@ type running struct {
 // failure everything this call started is stopped again and the exit code is
 // returned with a nil result.
 func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, o bringUpOptions, out, stderr io.Writer) (*running, int) {
-	// Detected tools and the model complete the configuration before the
-	// agent argv is built and compared with a running agent's.
-	applyDetectedTools(ctx, cfg, out)
-	model := setupInstanceModel(ctx, cfg, layout, o.noProbe, out)
-	opCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	db, err := instanceDatabase(opCtx, cfg, layout, dbOptions{start: true, flagBinDir: o.postgresBinDir, notices: out})
+	// The database is the prerequisite that most often is missing, so it is
+	// found first, before anything that takes time. Each step has a budget of
+	// its own: the model check below may take as long as the provider takes
+	// and must not use up the time of the steps after it.
+	dbCtx, dbCancel := context.WithTimeout(ctx, stepBudget)
+	db, err := openInstanceDatabase(dbCtx, cfg, layout, dbOptions{start: true, flagBinDir: o.postgresBinDir, notices: out})
+	dbCancel()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, 1
@@ -105,6 +145,13 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 			_ = db.stop(context.Background())
 		}
 	}
+	// Detected tools and the model complete the configuration before the
+	// agent argv is built and compared with a running agent's. A failed or
+	// slow check never fails the start (the model is reported not verified).
+	applyDetectedTools(ctx, cfg, out)
+	model := setupInstanceModelBound(ctx, cfg, layout, o.noProbe, o.probeTimeout, out)
+	opCtx, cancel := context.WithTimeout(ctx, stepBudget)
+	defer cancel()
 	state := layout.Inspect(probedListen(cfg), true)
 	ctrlUp, agentUp := state.Running(instance.RoleController), state.Running(instance.RoleAgent)
 	if !ctrlUp && !cfg.ListenExplicit() && !addrFree(cfg.Listen) {
@@ -201,8 +248,9 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 		}
 	}
 	desired := agentArgv(cfg, layout, roots, false)
-	if agentUp && agentRec.Args != nil && !slices.Equal(agentRec.Args, desired) {
-		fmt.Fprintf(out, "restarting the agent: its configuration changed (running work finishes first, up to %ds)\n", cfg.Stop.DrainTimeoutSeconds)
+	build := buildID()
+	if why := restartReason(agentRec, desired, exe, build); agentUp && why != "" {
+		fmt.Fprintf(out, "restarting the agent: %s (running work finishes first, up to %ds)\n", why, cfg.Stop.DrainTimeoutSeconds)
 		if err := agentRec.Drain(); err != nil && !errors.Is(err, instance.ErrProcessGone) {
 			return fail("cannot ask the agent to drain:", signalAction(err, "drain_requested"))
 		}
@@ -231,8 +279,8 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	if cfg.CABundle != "" {
 		ctrlArgs = append(ctrlArgs, "--ca-bundle", cfg.CABundle)
 	}
-	if ctrlUp && ctrlRec.Args != nil && !slices.Equal(ctrlRec.Args, ctrlArgs) {
-		fmt.Fprintln(out, "restarting the controller: its configuration changed")
+	if why := restartReason(ctrlRec, ctrlArgs, exe, build); ctrlUp && why != "" {
+		fmt.Fprintf(out, "restarting the controller: %s\n", why)
 		if err := ctrlRec.Terminate(); err != nil && !errors.Is(err, instance.ErrProcessGone) {
 			return fail("cannot stop the controller:", signalAction(err, "terminate_requested"))
 		}
@@ -290,7 +338,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 			}
 			return rollback(err.Error())
 		}
-		rec.Listen, rec.Args = ctrlListen, ctrlArgs
+		rec.Listen, rec.Args, rec.Version, rec.Origin = ctrlListen, ctrlArgs, build, cfg.Origin()
 		started = append(started, &rec)
 		if err := layout.WriteRecord(rec); err != nil {
 			return rollback("cannot record the controller process")
@@ -319,7 +367,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 			}
 			return rollback(err.Error())
 		}
-		arec.Args = desired
+		arec.Args, arec.Version = desired, build
 		started = append(started, &arec)
 		if err := layout.WriteRecord(arec); err != nil {
 			return rollback("cannot record the agent process")
@@ -624,7 +672,7 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 	// build scripts run, for folders and Git alike. The agent runs on the
 	// controller's machine: folders and Git hosts the administrator adds in
 	// the web are served without restarting it.
-	args = append(args, "--project-analysis-policy", "--controller-sources")
+	args = append(args, "--project-analysis-policy", "--controller-sources", "--controller-record", filepath.Join(layout.RunDir(), instance.RoleController+".json"))
 	// A project folder must not hold CODEYE's own data, however it was
 	// registered.
 	args = append(args, "--protected-dir", layout.Root, "--protected-dir", backupDirOf(cfg))

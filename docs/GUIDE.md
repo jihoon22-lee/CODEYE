@@ -74,6 +74,16 @@ tailnet_ip=$(tailscale ip -4) && test -n "$tailnet_ip" &&
 
 기본 수신으로 돌아가려면 설정 파일에서 `listen`·`tls_cert`·`tls_key`·`public_origins`·`plain_http`를 지우고 `codeye up`으로 반영한다.
 
+### 인증서 파일로 TLS 제공하기와 갱신
+
+`--tls-cert`·`--tls-key`에는 어떤 방법으로 얻은 PEM 인증서 체인과 개인키든 쓸 수 있다. 개인키 파일은 서비스 계정만 읽게 한다(0600). 관리자 권한 없이 얻으려면 tailnet 이름의 인증서를 `tailscale cert`로 받는 방법이 있다. 인증서의 이름은 `--public-origin`의 host와 맞아야 한다.
+
+```sh
+codeye up --listen 0.0.0.0:7443 --tls-cert ~/certs/codeye.pem --tls-key ~/certs/codeye.key --public-origin https://main.tail1234.ts.net:7443
+```
+
+서비스는 시작할 때 인증서 파일을 읽어 그 인증서를 만료까지 쓴다. `codeye status`와 `codeye doctor --config`가 파일의 만료일과 남은 날을 보이고, 14일 미만이면 `WARNING`을 붙이며 이미 지났으면 `EXPIRED`로 보인다. 갱신하려면 같은 경로의 파일을 새 인증서로 바꾸고(새 파일을 같은 이름으로 옮겨 놓는다) 서비스를 다시 시작한다(`codeye stop` 뒤 `codeye up`, systemd 사용자 서비스는 `systemctl --user restart codeye`). 재시작 전에는 `status`가 새 파일의 날짜를 보이지만 실행 중인 서비스는 이전 인증서를 제공한다. 진행 중인 작업은 `stop`이 기다려 마친다. [TLS 수신](OPERATIONS.md#tls-수신)
+
 ### 사용자 더하기
 
 **관리 > 서비스**의 주소를 공유한다. 다른 사람은 **회원가입**에서 이메일과 비밀번호를 입력해 바로 로그인한다. 이메일의 대소문자와 앞뒤 공백은 무시하며 확인 메일은 보내지 않는다. 기존 사용자 이름으로 로그인하거나, 관리자가 만든 일회용 링크를 쓸 수도 있다. [계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
@@ -308,7 +318,7 @@ Linux의 systemd 사용자 서비스에서 실행한다. `codeye service install
 |---|---|
 | PostgreSQL 프로그램을 찾지 못함 | 설정한 `database.postgres_bin_dir`에 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`가 모두 있는지 확인한다. 기존 관리형 DB에는 해당 DB를 만든 PostgreSQL 주 버전이 필요하다. [관리형 PostgreSQL](OPERATIONS.md#관리형-postgresql) |
 | 외부 DB 연결 또는 schema 오류 | `CODEYE_DATABASE_URL`과 연결에 영향을 주는 `PG*` 변수를 확인한다. DB가 이 실행 파일보다 새 schema라면 그 schema에 맞는 배포판을 사용한다. [외부 PostgreSQL](OPERATIONS.md#외부-postgresql) |
-| 웹 화면 없음(`web UI not built`) | 배포된 실행 파일과 함께 제공된 `web/dist`가 있는지 확인한다. 다른 위치를 쓴다면 `web_dir`를 설정한다. |
+| 웹 화면 없음(`web UI not found` 또는 `web UI not built`) | 릴리스에서는 압축을 푼 `web` 폴더를 `codeye` 실행 파일 옆에 둔다(`web/dist/index.html`). 소스 저장소에서는 `cd web && npm ci && npm run build`를 실행한다. 다른 위치를 쓴다면 `web_dir`를 설정한다. |
 | 기본 포트 또는 지정한 포트 사용 중 | 기본 포트가 사용 중이면 `up`이 선택한 주소를 터미널에서 확인한다. 직접 지정한 `listen`의 포트가 사용 중이면 설정을 바꾸거나 그 프로그램을 중지한다. [받는 주소](OPERATIONS.md#받는-주소) |
 | 로그인 링크가 만료됐거나 이미 사용됨 | `codeye open`으로 새 링크를 받는다. |
 | 소스 확보 실패 | 비공개 저장소는 플랫폼 GitHub 계정의 읽기 권한을, 폴더는 서비스 계정의 접근 권한을 확인한다. 상태·백업 디렉터리 안이거나 이를 포함하는 경로는 거부된다. |

@@ -83,11 +83,47 @@ func serviceUnit(exe, config, path string, stop time.Duration) string {
 		"Environment=LANG=C.UTF-8\n" +
 		"ExecStart=" + quote(exe) + " start --config " + quote(config) + "\n" +
 		"ExecStop=" + quote(exe) + " stop --config " + quote(config) + "\n" +
-		"TimeoutStartSec=300\n" +
+		"TimeoutStartSec=" + strconv.Itoa(unitStartTimeoutSeconds) + "\n" +
 		"TimeoutStopSec=" + strconv.Itoa(int(stop/time.Second)) + "\n" +
 		"\n" +
 		"[Install]\n" +
 		"WantedBy=default.target\n"
+}
+
+// unitStartTimeoutSeconds is the unit's TimeoutStartSec. The model connection
+// check of `codeye start` is bounded far below it (startProbeTimeout).
+const unitStartTimeoutSeconds = 300
+
+// unitExecutable is the program the unit's ExecStart runs ("" when the text
+// has none); it undoes the quoting serviceUnit applies.
+func unitExecutable(unit string) string {
+	for _, line := range strings.Split(unit, "\n") {
+		rest, ok := strings.CutPrefix(line, "ExecStart=")
+		if !ok {
+			continue
+		}
+		if !strings.HasPrefix(rest, `"`) {
+			exe, _, _ := strings.Cut(rest, " ")
+			return exe
+		}
+		var b strings.Builder
+		for i := 1; i < len(rest); i++ {
+			switch c := rest[i]; {
+			case c == '"':
+				return b.String()
+			case c == '\\' && i+1 < len(rest):
+				i++
+				b.WriteByte(rest[i])
+			case (c == '%' || c == '$') && i+1 < len(rest) && rest[i+1] == c:
+				i++
+				b.WriteByte(c)
+			default:
+				b.WriteByte(c)
+			}
+		}
+		return ""
+	}
+	return ""
 }
 
 // userUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config).
@@ -165,6 +201,12 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		fmt.Fprintln(stderr, file, "exists and was not written by codeye; not replaced")
 		return 1
 	}
+	if existing, err := os.ReadFile(file); err == nil {
+		if old := unitExecutable(string(existing)); old != "" && old != exe {
+			fmt.Fprintf(out, "warning: the installed unit %s ran %s; this codeye is %s and the unit now runs it.\n", file, old, exe)
+			fmt.Fprintln(out, "         A running service keeps its old binary until codeye up --config", config, "or a restart of the unit.")
+		}
+	}
 	tmp := file + ".tmp"
 	if err := os.WriteFile(tmp, []byte(unit), 0o644); err != nil {
 		fmt.Fprintln(stderr, "cannot write", file)
@@ -197,7 +239,7 @@ func systemctl(ctx context.Context, out io.Writer, args ...string) bool {
 	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, bin, append([]string{"--user"}, args...)...)
-	cmd.Env = os.Environ()
+	cmd.Env = environWithoutDatabase()
 	if os.Getenv("XDG_RUNTIME_DIR") == "" {
 		dir := "/run/user/" + strconv.Itoa(os.Getuid())
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {

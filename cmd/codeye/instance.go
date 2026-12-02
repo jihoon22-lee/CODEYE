@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
@@ -162,6 +163,39 @@ func defaultWebDir() string {
 		}
 	}
 	return ""
+}
+
+// webMissingHint says what to do when no built web app was found next to the
+// executable. A source checkout (web/package.json beside or above the binary)
+// is told to build it; a release layout is told to keep the unpacked web
+// folder next to the binary.
+func webMissingHint() string {
+	exe, err := instanceExecutable()
+	if err == nil {
+		dir := filepath.Dir(exe)
+		for _, c := range []string{dir, filepath.Dir(dir)} {
+			if st, err := os.Stat(filepath.Join(c, "web", "package.json")); err == nil && st.Mode().IsRegular() {
+				return "web UI not built - run `cd web && npm ci && npm run build` (or set web_dir)"
+			}
+		}
+	}
+	return "web UI not found - keep the web folder of the release next to the codeye binary (web/dist/index.html), or set web_dir"
+}
+
+// environWithoutDatabase is this process's environment without the service
+// database's URL (it holds the managed database's password) and the PG*
+// variables: for the helper programs `codeye` starts that have nothing to do
+// with the database (the desktop browser, systemctl).
+func environWithoutDatabase() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if key == "CODEYE_DATABASE_URL" || strings.HasPrefix(strings.ToUpper(key), "PG") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
 }
 
 // childEnv copies only the named variables of this process.
