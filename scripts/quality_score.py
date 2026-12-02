@@ -480,6 +480,8 @@ def batch_metrics(manifest, rows, reports, judgments, corpus, slack=2, batch_dir
             "wall_s_median": round(statistics.median(walls), 1) if walls else None,
             "wall_s_max": max(walls) if walls else None,
             "dry_run_upstream": bool(manifest.get("dry_run"))}
+    if manifest.get("condition") == "review":
+        cost["spend"] = arm_spend(rows, (manifest.get("model") or {}).get("effort") or "low")
 
     def breakdown(field):
         out = {}
@@ -603,6 +605,45 @@ def evidence_validity(batch, rows, reports, corpus):
             "evidence_items": evidence, "claims": claims, "failures": failures, "input_mismatches": mismatches}
 
 
+TOKEN_KINDS = ("input", "cache_write", "cache_read", "output")
+
+
+def arm_spend(rows, default_effort="low"):
+    """What one arm (a review batch) spent, from its rows' ledger slices and records
+    (docs/EVALUATION.md#비교-실행): product review calls, ledger requests, the turns and calls of
+    exploring calls on the Messages front, the tool calls those calls recorded, tokens by kind
+    (input, cache_write, cache_read, output), charged microUSD, the requests charged their whole
+    reservation (no usage to settle by) and requests by effort (a request that names none ran at
+    the ledger's default)."""
+    tokens = dict.fromkeys(TOKEN_KINDS, 0)
+    efforts, conversations = Counter(), set()
+    requests = turns = charged = full = 0
+    for row in rows:
+        ledger = row.get("ledger") or {}
+        for q in ledger.get("requests", []):
+            requests += 1
+            charged += q.get("charged_microusd") or 0
+            efforts[str(q.get("effort") or default_effort)] += 1
+            if "conversation" in q:
+                turns += 1
+                conversations.add(q["conversation"])
+            u = q.get("usage") or {}
+            if isinstance(u.get("prompt_tokens"), int):
+                write, read = u.get("cache_creation_tokens") or 0, u.get("cached_tokens") or 0
+                for kind, value in zip(TOKEN_KINDS, (u["prompt_tokens"] - write - read, write, read,
+                                                     u.get("completion_tokens") or 0)):
+                    tokens[kind] += value
+            else:
+                full += 1
+    exploring = [c for row in rows for c in row.get("exploring_calls") or []]
+    return {"calls": sum(row.get("calls") or 0 for row in rows), "requests": requests,
+            "front_calls": len(conversations), "front_turns": turns,
+            "exploring_calls": len(exploring), "exploring_turns": sum(c["turns"] for c in exploring),
+            "tool_calls": sum(c["tool_calls"] for c in exploring), "tokens": tokens,
+            "charged_microusd": charged, "requests_without_usage": full,
+            "requests_by_effort": dict(sorted(efforts.items()))}
+
+
 def score(batches, judgment_files, corpus, line_slack=2):
     judgments, conflicts, judges = load_judgments(judgment_files)
     out = {"judges": judges, "judgment_conflicts": conflicts, "batches": []}
@@ -665,6 +706,13 @@ def render_table(result):
             ("review outcome counts (reported variants, excluded included)", lambda b: ", ".join(f"{k} {v}" for k, v in sorted(b["structural"]["review_outcomes"].items()))),
             ("reproduced without execution", lambda b: str(b["structural"]["unsupported_assertions_structural"]["reproduced_without_execution"])),
             ("review calls / ledger requests", lambda b: f"{b['cost_time']['review_calls']} / {b['cost_time']['ledger_requests']}"),
+            ("exploring calls / turns / tool calls", lambda b: "-" if "spend" not in b["cost_time"] else
+             f"{b['cost_time']['spend']['exploring_calls']} / {b['cost_time']['spend']['exploring_turns']} / "
+             f"{b['cost_time']['spend']['tool_calls']}"),
+            ("tokens input / cache write / cache read / output", lambda b: "-" if "spend" not in b["cost_time"] else
+             " / ".join(str(b["cost_time"]["spend"]["tokens"][k]) for k in TOKEN_KINDS)),
+            ("requests by effort", lambda b: "-" if "spend" not in b["cost_time"] else
+             ", ".join(f"{k} {v}" for k, v in b["cost_time"]["spend"]["requests_by_effort"].items()) or "-"),
             ("lead follow-ups: leads asked / resolved, tasks run / accepted, calls, new lines",
              lambda b: f"{b['lead_followups']['leads_asked']} / {b['lead_followups']['leads_resolved']}, "
                        f"{b['lead_followups']['tasks_run']} / {b['lead_followups']['tasks_accepted']}, "
