@@ -5,12 +5,16 @@ scripts/test_postgres.py --instance 가 임시 PostgreSQL 안에서 실행한다
 (`model_budget_relay.py --messages-front --test-upstream`) 뒤의 가짜 upstream
 (`fake_model_upstream.py --tools explore --dump`)이다. 모델 키도 유료 호출도 없다.
 
-1. 에이전트에 `--model-explore`를 주고 작은 Go 프로젝트를 분석한다. 가짜 upstream이 받은 요청 중
-   플랫폼 도구(`codeye_read_source` 등)를 선언한 것이 있고, relay 장부에 도구를 선언한 Messages 회차와
-   둘째 회차 이상(도구 왕복)이 있으며, 게시된 보고서의 AI 코드 검토 절(`code_review.exploration`)과
-   Markdown 내보내기가 읽기 요청·제공을 0보다 크게 센다.
-2. 같은 설정에서 `--model-explore`만 빼고 다시 분석한다. 어떤 요청도 도구를 선언하지 않고, 장부의
-   모든 회차가 도구 없는 첫 회차이며, 보고서에 `exploration`이 없다.
+1. 에이전트 플래그 경로: `codeye agent --opencode … --model … --model-relay-file … --model-explore`로 작은 Go
+   프로젝트를 분석한다. 가짜 upstream이 플랫폼 도구(`codeye_read_source` 등)만 선언한 요청을 받고, relay
+   장부에 도구를 선언한 Messages 회차와 둘째 회차 이상(도구 왕복)이 있으며, 조사와 검증의 모든 요청이 도구를
+   선언하고, 게시된 보고서의 AI 코드 검토 절(`code_review.exploration`)과 Markdown 내보내기가 읽기
+   요청·제공을 0보다 크게 센다.
+2. 서비스 설정 경로: 서비스가 에이전트를 띄우는 대로 `--model-instance-config` 하나만 주고, 설정 파일의
+   `agent.model`이 relay·`explore: true`·`roles.verify.explore: false`를 정한다(워커가 시도마다 읽음).
+   1과 같은 확인에 더해 검증 요청이 있고 모두 도구를 선언하지 않으며, 보고서의 직접 읽기 역할은 조사뿐이다.
+3. 1에서 `--model-explore`만 뺀다. 어떤 요청도 도구를 선언하지 않고, 장부의 모든 회차가 첫 회차이며,
+   보고서에 `exploration`이 없다.
 
 실제 OpenCode가 필요하다(CODEYE_TEST_OPENCODE_BIN, PATH의 opencode, ~/.opencode/bin/opencode 순서).
 없으면 이유를 밝힌 SKIP 줄을 출력하고 이 시험만 건너뛴다(통과로 세지 않는다). relay가 장부를 fcntl로
@@ -33,8 +37,9 @@ PLATFORM_TOOLS = {"codeye_list_files", "codeye_read_source", "codeye_search_sour
 
 FILES = {
     "go.mod": "module example.test/ledger\n\ngo 1.22\n",
-    "README.md": "# ledger\n\nKeeps a running balance of account entries.\n",
-    "ledger.go": (
+    # The fake upstream reads the first listed file: a code file, so its candidate goes to verify.
+    "docs/readme.md": "# ledger\n\nKeeps a running balance of account entries.\n",
+    "balance.go": (
         "package ledger\n\n"
         "// Entry is one posting to an account.\n"
         "type Entry struct {\n\tAccount string\n\tCents   int64\n}\n\n"
@@ -94,9 +99,24 @@ def _markdown(cluster, run_id):
         return response.read().decode()
 
 
-def _analyse(base, binary, env, source, opencode, go, explore):
-    """One analysis of the project through a fresh fake upstream and relay; returns (report, markdown, dumped tool sets, ledger)."""
-    work = base / ("explore-on" if explore else "explore-off")
+def service_config(work, opencode, relay_ready):
+    """The service configuration of the instance run: agent.model with the relay, direct reading on
+    and verify's switched off (docs/REVIEW.md#모델-직접-읽기). No state_dir: the agent reads it as
+    the parent of its own state directory, as a service's agents do."""
+    path = work / "config.json"
+    path.write_text(json.dumps({"schema_version": "0.1", "database": {"mode": "external"}, "agent": {"model": {
+        "opencode": opencode, "name": "codeye-gateway/" + MODEL, "relay_file": str(relay_ready), "explore": True,
+        "roles": {"verify": {"explore": False}}}}}))
+    path.chmod(0o600)
+    return path
+
+
+def _analyse(base, binary, env, source, opencode, go, mode, plan="explore"):
+    """One analysis of the project through a fresh fake upstream and relay; returns (report, markdown,
+    dumped tool sets, ledger). mode: "flags" (codeye agent --model… --model-explore), "service"
+    (--model-instance-config, the way the service starts its agents) or "off" (flags without
+    --model-explore)."""
+    work = base / mode
     work.mkdir(mode=0o700)
     dump = work / "dump"
     dump.mkdir()
@@ -105,7 +125,7 @@ def _analyse(base, binary, env, source, opencode, go, explore):
     try:
         fake_ready = work / "fake.json"
         procs.append(subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent / "fake_model_upstream.py"),
-                                       "--ready-file", str(fake_ready), "--tools", "explore", "--dump", str(dump)],
+                                       "--ready-file", str(fake_ready), "--tools", plan, "--dump", str(dump)],
                                       env=key_free, stdout=subprocess.DEVNULL, stderr=(work / "fake.log").open("wb")))
         port = _ready(fake_ready, procs, "fake upstream")["port"]
         relay_ready, ledger = work / "relay.json", work / "ledger.jsonl"
@@ -116,8 +136,11 @@ def _analyse(base, binary, env, source, opencode, go, explore):
         _ready(relay_ready, procs, "relay")
 
         def agent_args(root_id):
+            if mode == "service":
+                return ["--model-source-root", root_id, "--go", go,
+                        "--model-instance-config", str(service_config(work, opencode, relay_ready))]
             return ["--model-source-root", root_id, "--go", go, "--opencode", opencode, "--model", "codeye-gateway/" + MODEL,
-                    "--model-relay-file", str(relay_ready), *(["--model-explore"] if explore else [])]
+                    "--model-relay-file", str(relay_ready), *(["--model-explore"] if mode == "flags" else [])]
 
         with Cluster(work, binary, env, source, agent_args=agent_args, agents=1, max_workers=2,
                      label="exploration smoke", agent_path=env["PATH"]) as cluster:
@@ -147,6 +170,28 @@ def _analyse(base, binary, env, source, opencode, go, explore):
                 p.wait(timeout=5)
 
 
+def _reserves(ledger, role=None):
+    return [r for r in ledger if r.get("type") == "reserve" and (role is None or r.get("role_hint") == role)]
+
+
+def _explored(report, markdown, dumped, ledger, label):
+    """The checks of a run with direct reading on; returns (tool requests, tool turns, report counts)."""
+    offered = [names for names in dumped if names]
+    assert offered and all(names <= PLATFORM_TOOLS for names in offered), f"{label}: 도구를 선언한 요청 없음 또는 플랫폼 밖 도구 {dumped}"
+    reserves = _reserves(ledger)
+    turns = [r for r in reserves if r.get("api") == "messages" and r.get("tools")]
+    assert turns and any((r.get("turn") or 0) >= 2 for r in turns), f"{label}: 장부에 도구를 선언한 회차나 도구 왕복이 없음"
+    assert all(r.get("api") == "messages" for r in reserves), f"{label}: Messages 앞단을 지나지 않은 요청"
+    investigate = _reserves(ledger, "investigate")
+    assert investigate and all(r.get("tools") for r in investigate), f"{label}: 도구 없이 보낸 조사 요청이 있음"
+    block = (report.get("code_review") or {}).get("exploration") or {}
+    counts = block.get("run") or {}
+    assert counts.get("reads_requested", 0) > 0 and counts.get("reads_served", 0) > 0, f"{label}: 보고서 읽기 수 {counts}"
+    assert any(r.get("role") == "investigate" for r in block.get("roles", [])), f"{label}: 조사 역할의 읽기가 없음"
+    assert "직접 읽기 호출" in markdown, f"{label}: Markdown 보고서에 직접 읽기 줄이 없음"
+    return offered, turns, counts, block
+
+
 def run(base, root, env, probe_env):
     opencode = opencode_binary()
     if opencode is None:
@@ -165,34 +210,35 @@ def run(base, root, env, probe_env):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     results = {}
-    for explore in (True, False):
-        name = "exploration_" + ("on" if explore else "off")
+    for mode in ("flags", "service", "off"):
+        name = "exploration_" + mode
         subprocess.run(["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-c", f"CREATE DATABASE {name}"],
                        env=probe_env, capture_output=True, check=True, timeout=10)
         db_env = dict(env, CODEYE_DATABASE_URL=env["CODEYE_DATABASE_URL"].replace("/postgres?", f"/{name}?"))
         subprocess.run([str(binary), "migrate"], cwd=directory, env=db_env, check=True, capture_output=True, timeout=120)
-        results[explore] = _analyse(directory, binary, db_env, source, opencode, go, explore)
+        results[mode] = _analyse(directory, binary, db_env, source, opencode, go, mode)
 
-    report, markdown, dumped, ledger = results[True]
-    offered = [names for names in dumped if names]
-    assert offered and all(names <= PLATFORM_TOOLS for names in offered), f"직접 읽기: 도구를 선언한 요청 없음 또는 플랫폼 밖 도구 {dumped}"
-    reserves = [r for r in ledger if r.get("type") == "reserve"]
-    turns = [r for r in reserves if r.get("api") == "messages" and r.get("tools")]
-    assert turns and any((r.get("turn") or 0) >= 2 for r in turns), "직접 읽기: 장부에 도구를 선언한 회차나 도구 왕복이 없음"
-    assert all(r.get("api") == "messages" for r in reserves), "직접 읽기: Messages 앞단을 지나지 않은 요청"
-    block = (report.get("code_review") or {}).get("exploration") or {}
-    counts = block.get("run") or {}
-    assert counts.get("reads_requested", 0) > 0 and counts.get("reads_served", 0) > 0, f"직접 읽기: 보고서 읽기 수 {counts}"
-    assert any(r.get("role") == "investigate" for r in block.get("roles", [])), "직접 읽기: 조사 역할의 읽기가 없음"
-    assert "직접 읽기 호출" in markdown, "직접 읽기: Markdown 보고서에 직접 읽기 줄이 없음"
+    offered, turns, counts, _ = _explored(*results["flags"], "직접 읽기 켬(에이전트 플래그)")
+    verify_flags = _reserves(results["flags"][3], "verify")
+    assert verify_flags and all(r.get("tools") for r in verify_flags), "직접 읽기 켬(에이전트 플래그): 검증 요청이 없거나 도구 없이 보냄"
 
-    report_off, markdown_off, dumped_off, ledger_off = results[False]
+    # The service path: agent.model.explore on, roles.verify.explore off.
+    s_offered, s_turns, s_counts, s_block = _explored(*results["service"], "직접 읽기 켬(서비스 설정)")
+    verify_service = _reserves(results["service"][3], "verify")
+    assert verify_service, "직접 읽기 켬(서비스 설정): 검증 요청이 없어 역할별 끔을 확인할 수 없음 " + str(
+        [(t["key"], t["status"], t.get("reason")) for t in results["service"][0]["tasks"] if t["key"].startswith("review.verify")])
+    assert not any(r.get("tools") for r in verify_service), "직접 읽기 켬(서비스 설정): verify.explore가 꺼졌는데 검증 요청이 도구를 선언함"
+    assert {r.get("role") for r in s_block.get("roles", [])} == {"investigate"}, "직접 읽기 켬(서비스 설정): 검증 역할의 직접 읽기가 보고서에 있음"
+
+    report_off, markdown_off, dumped_off, ledger_off = results["off"]
     assert dumped_off and not any(dumped_off), "직접 읽기 끔: 도구를 선언한 요청이 있음"
-    reserves_off = [r for r in ledger_off if r.get("type") == "reserve"]
+    reserves_off = _reserves(ledger_off)
     assert reserves_off and not any(r.get("tools") for r in reserves_off), "직접 읽기 끔: 장부에 도구를 선언한 회차가 있음"
     assert all((r.get("turn") or 1) == 1 for r in reserves_off), "직접 읽기 끔: 도구 왕복 회차가 있음"
     assert "exploration" not in (report_off.get("code_review") or {}), "직접 읽기 끔: 보고서에 직접 읽기 수가 있음"
     assert "직접 읽기 호출" not in markdown_off, "직접 읽기 끔: Markdown 보고서에 직접 읽기 줄이 있음"
-    print(f"PASS(TC-437): 직접 읽기 켬 — 도구 선언 요청 {len(offered)}개, 도구 회차 {len(turns)}개, "
-          f"읽기 요청 {counts['reads_requested']}·제공 {counts['reads_served']}; 끔 — 요청 {len(dumped_off)}개 모두 도구 없음", flush=True)
+    print(f"PASS(TC-437): 에이전트 플래그 — 도구 선언 요청 {len(offered)}개, 도구 회차 {len(turns)}개(검증 {len(verify_flags)}개 포함), "
+          f"읽기 요청 {counts['reads_requested']}·제공 {counts['reads_served']}; 서비스 설정 — 도구 회차 {len(s_turns)}개, "
+          f"읽기 요청 {s_counts['reads_requested']}·제공 {s_counts['reads_served']}, 검증 요청 {len(verify_service)}개 모두 도구 없음; "
+          f"끔 — 요청 {len(dumped_off)}개 모두 도구 없음", flush=True)
     return True

@@ -76,6 +76,8 @@ def main():
             # --smokes-only: skip the Go suite to rerun only the selected smokes; the
             # final line then does not claim the storage integration tests ran.
             go_suite = "--smokes-only" not in sys.argv[1:]
+            # Smokes that printed a SKIP line; the final line names them (a skip is not a failure).
+            skipped = []
             if go_suite:
                 # Cumulative deadline for each package's race-enabled test binary.
                 # The review package takes 10 to 14 minutes on a CI runner; 25
@@ -131,10 +133,12 @@ def main():
                 # Read-only exploration through the built agent and worker (TC-437); without a
                 # real OpenCode it prints a SKIP line and does not count as passed.
                 import exploration_smoke
-                exploration_smoke.run(base, ROOT, env, probe_env)
+                if not exploration_smoke.run(base, ROOT, env, probe_env):
+                    skipped.append("TC-437 건너뜀: OpenCode 없음")
             elif "--exploration" in sys.argv[1:]:
                 import exploration_smoke
-                exploration_smoke.run(base, ROOT, env, probe_env)
+                if not exploration_smoke.run(base, ROOT, env, probe_env):
+                    skipped.append("TC-437 건너뜀: OpenCode 없음")
             if "--web-service" in sys.argv[1:]:
                 import web_service_smoke
                 web_service_smoke.run(base, ROOT, env)
@@ -144,10 +148,11 @@ def main():
             if "--pilot" in sys.argv[1:]:
                 import regression_pilot
                 regression_pilot.run(base, ROOT, env)
+            tail = f" ({'; '.join(skipped)})" if skipped else ""
             if go_suite:
-                print("PASS: Native PostgreSQL migration·저장 통합·인증/query·CLI 재적용·JSON schema·비밀값 미노출")
+                print("PASS: Native PostgreSQL migration·저장 통합·인증/query·CLI 재적용·JSON schema·비밀값 미노출" + tail)
             else:
-                print("PASS(--smokes-only): migration·CLI·JSON schema·선택한 smoke. Go 저장 통합 시험은 실행하지 않음")
+                print("PASS(--smokes-only): migration·CLI·JSON schema·선택한 smoke. Go 저장 통합 시험은 실행하지 않음" + tail)
 
 
 if __name__ == "__main__":
