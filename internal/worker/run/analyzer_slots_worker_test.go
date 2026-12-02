@@ -5,6 +5,8 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -131,11 +133,25 @@ type slotOutcome struct {
 	manifest analysis.ResultManifest
 	report   []byte
 	kinds    []string
+	// logs are the codes of the worker's log messages.
+	logs []string
 }
 
 func runSlotPlan(t *testing.T, tasks []slotTask, slots int) slotOutcome {
 	t.Helper()
 	e := newEnv(t)
+	// A task may leave a directory it cannot delete (a failed restore):
+	// give the test's directories back before they are removed.
+	t.Cleanup(func() {
+		for _, root := range []string{e.state, e.data, e.scratch} {
+			_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+				if err == nil && d.IsDir() {
+					_ = os.Chmod(p, 0o700)
+				}
+				return nil
+			})
+		}
+	})
 	h := &slotHandler{tasks: tasks}
 	fa, in, done, _ := startWorker(t, h)
 	defer func() {
@@ -164,6 +180,13 @@ func runSlotPlan(t *testing.T, tasks []slotTask, slots int) slotOutcome {
 	}
 	out := slotOutcome{h: h, complete: waitComplete(t, fa)}
 	out.kinds = fa.kinds()
+	fa.mu.Lock()
+	for _, m := range fa.msgs {
+		if l, ok := m.(*workerproto.Log); ok {
+			out.logs = append(out.logs, l.Code)
+		}
+	}
+	fa.mu.Unlock()
 	if out.complete.ResultManifestClientArtifact == nil {
 		t.Fatalf("complete %+v", out.complete)
 	}
@@ -248,8 +271,9 @@ func taskKeys(m analysis.ResultManifest) []string {
 
 // A task of a span that writes into the workspace (a wrong declaration)
 // never reaches a task after the span: the copy is restored once the span
-// ended, every task of the span carries the restore's limitation, and the
-// alone task after it sees no leftover.
+// ended, every task of the span carries workspace_changed_in_shared_span
+// (not the single-task codes: which task wrote is unknown), the worker logs
+// the change, and the alone task after it sees no leftover.
 func TestAnalyzerSlotsRestoreTheWorkspaceAfterTheSpan(t *testing.T) {
 	tasks := []slotTask{
 		{spec: analysis.TaskSpec{Key: "s.writer", Stage: domain.StageStaticAnalysis, Slots: 1}, script: "sleep 0.2", write: "leftover.txt", timeout: time.Minute},
@@ -261,13 +285,45 @@ func TestAnalyzerSlotsRestoreTheWorkspaceAfterTheSpan(t *testing.T) {
 		t.Fatal("span did not run together")
 	}
 	for _, task := range r.manifest.Tasks {
-		has := slices.Contains(task.Limitations, LimWorkspaceLeftovers)
-		if has != strings.HasPrefix(task.Key, "s.") {
+		has := slices.Contains(task.Limitations, LimWorkspaceChangedInSpan)
+		if has != strings.HasPrefix(task.Key, "s.") || slices.Contains(task.Limitations, LimWorkspaceLeftovers) || slices.Contains(task.Limitations, LimWorkspaceRestoreError) {
 			t.Fatalf("%s limitations %v", task.Key, task.Limitations)
 		}
 	}
 	if rows := taskRows(r.manifest); rows["z.after"] != "succeeded/" {
 		t.Fatalf("after the span: %v", rows)
+	}
+	if !slices.Contains(r.logs, "shared_span_changed_workspace") || slices.Contains(r.logs, "shared_span_restore_failed") {
+		t.Fatalf("logs %v", r.logs)
+	}
+}
+
+// A restore after a span that fails (a directory a task left that cannot be
+// removed) is a restore failure, not a change: every task of the span
+// carries workspace_restore_failed as a task run alone would, the worker
+// logs the failure and not a change, and the task after the span sees the
+// copy as it was left (and the restore after it fails as well, as in a
+// sequential run).
+func TestAnalyzerSlotsReportAFailedRestoreAfterTheSpan(t *testing.T) {
+	tasks := []slotTask{
+		{spec: analysis.TaskSpec{Key: "s.writer", Stage: domain.StageStaticAnalysis, Slots: 1}, script: "mkdir -p stuck/sub && chmod 500 stuck && sleep 0.2", timeout: time.Minute},
+		{spec: analysis.TaskSpec{Key: "s.reader", Stage: domain.StageStaticAnalysis, Slots: 1}, script: "sleep 0.2", timeout: time.Minute},
+		{spec: analysis.TaskSpec{Key: "z.after", Required: true, Stage: domain.StageStaticAnalysis}, script: "test -d stuck/sub", timeout: time.Minute},
+	}
+	r := runSlotPlan(t, tasks, 2)
+	if !r.h.together {
+		t.Fatal("span did not run together")
+	}
+	for _, task := range r.manifest.Tasks {
+		if !slices.Contains(task.Limitations, LimWorkspaceRestoreError) || slices.Contains(task.Limitations, LimWorkspaceChangedInSpan) {
+			t.Fatalf("%s limitations %v", task.Key, task.Limitations)
+		}
+	}
+	if rows := taskRows(r.manifest); rows["z.after"] != "succeeded/" {
+		t.Fatalf("after the span: %v", rows)
+	}
+	if !slices.Contains(r.logs, "shared_span_restore_failed") || slices.Contains(r.logs, "shared_span_changed_workspace") {
+		t.Fatalf("logs %v", r.logs)
 	}
 }
 

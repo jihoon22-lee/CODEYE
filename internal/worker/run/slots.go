@@ -1,6 +1,7 @@
 package run
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
@@ -26,8 +27,8 @@ import (
 // The workspace restore that follows every task alone runs once when the
 // span has ended: a restore while siblings run would remove or rewrite what
 // a running tool reads. A read-only task leaves nothing to restore; if the
-// span left a change anyway, every task of the span that ran carries the
-// restore's limitation, because no one of them can be named.
+// span left a change anyway, every task of the span that ran carries
+// workspace_changed_in_shared_span, because no one of them can be named.
 
 // MaxAnalyzerSlots bounds the hello's analyzer_slots.
 const MaxAnalyzerSlots = 64
@@ -78,13 +79,25 @@ func runShared(slots int, weights []int, admit func(k int) bool, run func(k int)
 
 // restoreAfterSpan restores the workspace once the span's tasks have all
 // ended and adds what it found to every task of the span that ran (their
-// manifest entries are written when the attempt ends).
+// manifest entries are written when the attempt ends). A change is
+// LimWorkspaceChangedInSpan: some task of the span changed the copy, which
+// one is unknown. A failed restore is LimWorkspaceRestoreError as after a
+// task run alone: the copy stays as it is and the drift check of every later
+// task sees what is left.
 func (w *worker) restoreAfterSpan(a *attempt, span []*taskRun) {
-	lims := w.restoreWorkspace(a)
+	r := w.restoreWorkspace(a)
+	var lims []string
+	if r.changed() {
+		lims = append(lims, LimWorkspaceChangedInSpan)
+		w.log("warn", "shared_span_changed_workspace", fmt.Sprintf("a task of a shared span of read-only analyzers changed the workspace copy: %d manifest files restored, %d unlisted entries removed", r.restored, r.removed))
+	}
+	if r.failed {
+		lims = append(lims, LimWorkspaceRestoreError)
+		w.log("error", "shared_span_restore_failed", "the workspace copy could not be restored after a shared span of read-only analyzers; later tasks check it for drift")
+	}
 	if len(lims) == 0 {
 		return
 	}
-	w.log("warn", "shared_span_changed_workspace", "a read-only analyzer task changed the workspace copy")
 	for _, t := range span {
 		if !t.started {
 			continue

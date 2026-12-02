@@ -600,6 +600,7 @@
     "wall_clock_timeout": "실행 제한시간을 넘겨 프로세스 트리를 종료함 (제한시간 초과)",
     "workflow_evidence_unavailable": "선택한 HTTP 경로의 구현 근거를 다시 확인하지 못함 (미확인)",
     "workflow_selection_invalid": "문서와 연결할 HTTP 경로 선택 중 확인되지 않은 항목을 제외함 (참고)",
+    "workspace_changed_in_shared_span": "함께 실행한 읽기 전용 분석기 중 하나가 작업 사본을 바꿔 구간 뒤에 되돌림, 이 작업이 바꿨는지는 가리지 못함 (참고)",
     "workspace_drift": "실행 중 작업 사본이 스냅샷 manifest와 달라져 그 결과를 신뢰하지 않음 (실패)",
     "workspace_inheritance_not_resolved": "Rust 버전이 workspace에서 상속돼 실제 요구 버전을 읽지 못함 (미확인)",
     "workspace_leftovers_removed": "작업이 사본에 남긴 파일·디렉터리를 지워 스냅샷 상태로 되돌림 (참고)",

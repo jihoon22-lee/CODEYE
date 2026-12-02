@@ -568,7 +568,7 @@ func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Ha
 	runner := &journalRunner{w: w, a: a, task: t.spec.Key, taskID: t.taskID}
 	res := safeRun(ctx, h, job, t.spec, runner)
 	if restore {
-		res.Limitations = append(res.Limitations, w.restoreWorkspace(a)...)
+		res.Limitations = append(res.Limitations, w.restoreWorkspace(a).limitations()...)
 	}
 	t.result = res
 	status, reason := w.verifyTaskResult(a, t.spec.Key, res)
@@ -582,21 +582,47 @@ func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Ha
 
 // Limitations of the task after which the workspace was restored: it left
 // changed or missing manifest files, or unlisted files outside data
-// directories, or the restore itself failed.
+// directories, or the restore itself failed. After a shared span the change
+// cannot be traced to one task: every task of the span that ran carries
+// LimWorkspaceChangedInSpan instead of the first two (slots.go).
 const (
-	LimWorkspaceRestored     = "workspace_restored_after_task"
-	LimWorkspaceLeftovers    = "workspace_leftovers_removed"
-	LimWorkspaceRestoreError = "workspace_restore_failed"
+	LimWorkspaceRestored      = "workspace_restored_after_task"
+	LimWorkspaceLeftovers     = "workspace_leftovers_removed"
+	LimWorkspaceRestoreError  = "workspace_restore_failed"
+	LimWorkspaceChangedInSpan = "workspace_changed_in_shared_span"
 )
+
+// workspaceRestore is what one restore of the attempt workspace found.
+type workspaceRestore struct {
+	restored, removed int
+	failed            bool
+}
+
+func (r workspaceRestore) changed() bool { return r.restored > 0 || r.removed > 0 }
+
+// limitations are the limitations of the one task after which r ran.
+func (r workspaceRestore) limitations() []string {
+	var lims []string
+	if r.restored > 0 {
+		lims = append(lims, LimWorkspaceRestored)
+	}
+	if r.removed > 0 {
+		lims = append(lims, LimWorkspaceLeftovers)
+	}
+	if r.failed {
+		lims = append(lims, LimWorkspaceRestoreError)
+	}
+	return lims
+}
 
 // restoreWorkspace puts the attempt workspace back to the snapshot after a
 // task, so what one task's tools or build scripts changed or left behind
-// never reaches the next task (source.WorkspaceGuard). It returns the
-// limitations of the task that ran. A failed restore leaves the copy as it
-// is; every later task's own drift check still sees the difference.
-func (w *worker) restoreWorkspace(a *attempt) []string {
+// never reaches the next task (source.WorkspaceGuard). A failed restore
+// leaves the copy as it is; every later task's own drift check still sees
+// the difference.
+func (w *worker) restoreWorkspace(a *attempt) workspaceRestore {
 	if a.guard == nil || a.ctx.Err() != nil {
-		return nil
+		return workspaceRestore{}
 	}
 	// Review pairs and read-only analyzers that run concurrently end at
 	// different times; one restore runs at a time on the shared copy. A
@@ -605,17 +631,7 @@ func (w *worker) restoreWorkspace(a *attempt) []string {
 	a.restoreMu.Lock()
 	defer a.restoreMu.Unlock()
 	res, err := a.guard.Restore(a.ctx)
-	var lims []string
-	if len(res.Restored) > 0 {
-		lims = append(lims, LimWorkspaceRestored)
-	}
-	if len(res.Removed) > 0 {
-		lims = append(lims, LimWorkspaceLeftovers)
-	}
-	if err != nil && a.ctx.Err() == nil {
-		lims = append(lims, LimWorkspaceRestoreError)
-	}
-	return lims
+	return workspaceRestore{restored: len(res.Restored), removed: len(res.Removed), failed: err != nil && a.ctx.Err() == nil}
 }
 
 // verifyTaskResult never lets a handler claim success the recorded
