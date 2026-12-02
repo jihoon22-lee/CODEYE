@@ -77,6 +77,10 @@ func TestGoVetUnchangedInComposite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The composite adds the descriptor's sharing class to each task.
+	for i := range want {
+		want[i].Slots = govet.Descriptor().Slots
+	}
 	var vet, other []analysis.TaskSpec
 	for _, p := range plan {
 		if anyTask(p.Key) {
