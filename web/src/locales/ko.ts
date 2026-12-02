@@ -16,7 +16,7 @@ export const ko = {
     body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
     reload: '페이지 다시 불러오기',
   },
-  nav: { label: '주 메뉴', projects: '프로젝트·분석', doctor: '도구', breadcrumb: '현재 위치' },
+  nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---
   runtimePaths: {
@@ -52,8 +52,8 @@ export const ko = {
     command: '다시 찾기',
     model: '모델',
     modelNone: '모델이 설정되지 않아 정적 분석만 합니다.',
-    modelAvailable: '모델 검토를 사용할 수 있습니다.',
-    modelUnavailable: '현재 모델 검토를 사용할 수 없습니다.',
+    modelAvailable: 'AI 검토를 사용할 수 있습니다.',
+    modelUnavailable: '현재 AI 검토를 사용할 수 없습니다.',
     modelSet: (id: string, probe: string) => `${id} (${probe})`,
     probes: { verified: '연결 확인됨', failed: '마지막 연결 확인이 실패함', not_probed: '아직 연결을 확인하지 않음' } as Record<string, string>,
     git: 'Git',
@@ -76,7 +76,7 @@ export const ko = {
     field: '폴더 경로 또는 Git 주소',
     archivedMatch: (name: string) => `이 소스는 보관된 프로젝트 ‘${name}’입니다. 보관된 프로젝트는 새 분석을 받지 않습니다.`,
     openArchived: '그 프로젝트 열기',
-    unarchiveLink: '보관 풀기(프로젝트 관리)',
+    unarchiveLink: '보관 풀기(설정)',
     placeholder: '/home/me/project 또는 https://github.com/owner/repo',
     help: 'Git 저장소 주소나, 서비스 계정이 읽을 수 있는 서버 폴더의 절대 경로를 붙여넣으세요. …/tree/브랜치 형식의 주소는 그 브랜치를, …/pull/번호는 그 pull request를 분석합니다.',
     // Shown when the user may read no folder on the server and types a path (and with the
@@ -103,7 +103,7 @@ export const ko = {
       local_path: '서버 폴더 경로',
       pull_requests: 'pull request 분석',
       github_token: 'GitHub token 연결',
-      model_review: '모델 검토',
+      model_review: 'AI 검토',
       build_scripts: '저장소의 빌드 스크립트 실행',
       fetch_dependencies: '의존성 받기',
     } as Record<string, string>,
@@ -135,50 +135,52 @@ export const ko = {
   // --- "더 나은 결과를 얻으려면": derived from the report's gaps ---
   improve: {
     title: '더 나은 결과를 얻으려면',
-    tool: (name: string, how: string) => `${name}: ${how}`,
-    toolGeneric: (name: string) => `${name}: 이 도구를 설치하고 codeye up을 다시 실행한 뒤 다시 시도하세요.`,
-    toolchain: (task: string) => `${task}: 필요한 언어 toolchain을 설치하고 codeye up을 다시 실행한 뒤 다시 시도하세요.`,
-    after: '설치한 뒤 터미널에서 codeye up을 다시 실행하고 "다시 시도"를 누르세요.',
+    tool: (name: string, how: string) => `${name}: 서버 운영자가 이 도구를 설치하면 다음 분석부터 씁니다. 설치 방법: ${how}`,
+    toolGeneric: (name: string) => `${name}: 서버 운영자가 이 도구를 설치하고 서비스를 다시 시작하면 다음 분석부터 씁니다.`,
+    toolchain: (task: string) => `${task}: 서버 운영자가 필요한 언어 toolchain을 설치하고 서비스를 다시 시작하면 다음 분석부터 씁니다.`,
+    after: '서버 운영자가 설치하고 서비스를 다시 시작한 뒤 "다시 시도"를 누르세요.',
     model: '관리 화면의 OpenCode 연결에서 모델을 설정하고 연결을 확인한 뒤 다시 분석하세요.',
     modelOperator: '서비스 노드의 OpenCode와 모델 설정을 확인한 뒤 다시 분석하세요.',
     budget: '모델 호출 상한 때문에 조사하지 못한 소스가 있습니다. 일반 검토의 상한을 넘겨 조사하려면 노드의 agent.model.review_max_calls를 높이고 실행 설정에서 확장 코드 검토를 선택하세요.',
     // From the ledger: the calls this run used and the ceiling that admits every refused slot
     // (each slot one investigate and one verify call, without format repair).
     budgetCalls: (used: number, slots: number, needed: number) =>
-      `모델 호출 상한 때문에 주요 파일의 slot ${slots}개를 검토하지 못했습니다. 이번 실행은 호출 ${used}회를 썼고, 남은 slot을 모두 검토하려면 상한이 ${needed}회 이상이어야 합니다(형식 복구가 없을 때). 설정의 agent.model.review_max_calls를 ${needed} 이상으로 올리고 codeye up을 다시 실행한 뒤 다시 시도하세요.`,
+      `모델 호출 상한 때문에 주요 파일의 slot ${slots}개를 검토하지 못했습니다. 이번 실행은 호출 ${used}회를 썼고, 남은 slot을 모두 검토하려면 상한이 ${needed}회 이상이어야 합니다(형식 복구가 없을 때). 서버 운영자가 설정의 agent.model.review_max_calls를 ${needed} 이상으로 올리고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
     budgetCallsMax: (used: number, slots: number, needed: number, ceiling = 207) =>
       `이번 실행은 모델을 ${used}회 호출했고, 주요 파일의 후속 조사 ${slots}개가 남았습니다. 남은 조사에는 약 ${needed}회가 필요하며 현재 방식의 상한은 ${ceiling}회입니다. 실행 설정과 보고서에서 남은 범위를 확인할 수 있습니다.`,
     notPlanned: (n: number) => `slot 상한(96개) 밖이라 계획하지 않은 주요 파일 ${n}개는 호출 상한을 올려도 검토되지 않습니다.`,
     buildScripts: (tasks: string) => `이 프로젝트에서 "저장소의 빌드 스크립트 실행"을 켜면 ${tasks}도 실행합니다.`,
     buildScriptsCrates: (tasks: string) => `이 프로젝트에서 "저장소의 빌드 스크립트 실행"을 켜면 분석 전에 Rust crate를 받아 두고 ${tasks}도 실행합니다.`,
     buildScriptsAction: '켜고 다시 시도',
-    sendSource: '이 프로젝트에서 "소스를 모델에 보냄"을 켜면 모델 검토를 합니다.',
+    sendSource: '이 프로젝트에서 "소스를 모델에 보냄"을 켜면 AI 검토를 합니다.',
     sendSourceAction: '켜고 다시 시도',
     operatorGrant: (tasks: string) => `${tasks}는 저장소 코드를 실행해야 합니다. 노드 운영자가 이 소스에 저장소 코드 실행을 허가해야 실행합니다.`,
     buildScriptsNotOffered: (tasks: string) => `${tasks}는 저장소 코드를 실행해야 합니다. 관리자가 다른 사용자의 저장소 빌드 스크립트 실행을 허용하지 않아 실행하지 않았습니다. 필요하면 관리자에게 요청하세요.`,
-    modelNotOffered: '관리자가 다른 사용자의 모델 검토를 허용하지 않아 모델 검토를 하지 않았습니다. 필요하면 관리자에게 요청하세요.',
+    modelNotOffered: '관리자가 다른 사용자의 AI 검토를 허용하지 않아 AI 검토를 하지 않았습니다. 필요하면 관리자에게 요청하세요.',
     fetchDependencies: (tasks: string) => `${tasks}는 프로젝트가 쓰는 외부 라이브러리를 찾지 못했습니다. 이 프로젝트에서 "의존성 받기"를 켜면 분석 전에 라이브러리를 받아 둡니다.`,
     fetchDependenciesAction: '의존성 받기 켜고 다시 시도',
-    dependencySwitch: (tasks: string) => `${tasks}는 프로젝트가 쓰는 외부 라이브러리를 찾지 못했습니다. 이 프로젝트의 "의존성 받기"는 켜져 있지만 이 컴퓨터의 설정에서 꺼져 있습니다. 설정의 agent.dependencies.enabled를 true로 바꾸고 codeye up을 다시 실행한 뒤 다시 시도하세요.`,
+    dependencySwitch: (tasks: string) => `${tasks}는 프로젝트가 쓰는 외부 라이브러리를 찾지 못했습니다. 이 프로젝트의 "의존성 받기"는 켜져 있지만 이 컴퓨터의 설정에서 꺼져 있습니다. 서버 운영자가 설정의 agent.dependencies.enabled를 true로 바꾸고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
     dependencyOperator: (tasks: string) => `${tasks}는 프로젝트가 쓰는 외부 라이브러리를 찾지 못했습니다. 노드 운영자가 에이전트를 --dependency-fetch로 시작해야 분석 전에 의존성을 받습니다.`,
     packageManager: (name: string) => name === 'go'
-      ? 'go: 의존성을 받을 go toolchain이 없습니다. go를 설치하고 codeye up을 다시 실행한 뒤 다시 시도하세요.'
+      ? 'go: 의존성을 받을 go toolchain이 없습니다. 서버 운영자가 go를 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.'
       : name === 'cargo'
-        ? 'cargo: crate를 받을 Rust toolchain이 없습니다. rustup으로 stable toolchain을 설치하고 codeye up을 다시 실행한 뒤 다시 시도하세요.'
+        ? 'cargo: crate를 받을 Rust toolchain이 없습니다. 서버 운영자가 rustup으로 stable toolchain을 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.'
         : name === 'node'
-          ? 'node: JS/TS 패키지 관리자를 실행할 Node.js가 없습니다. Node.js를 설치하고 codeye up을 다시 실행한 뒤 다시 시도하세요.'
-          : `${name}: 이 프로젝트의 의존성을 받을 패키지 관리자가 없습니다. 설치하고 codeye up을 다시 실행한 뒤 다시 시도하세요.`,
-    registry: '의존성 저장소(Go 모듈 proxy, crates.io, npm 레지스트리, Python 패키지 index 등)에 연결하지 못해 의존성을 받지 못했습니다. 네트워크와 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url을 확인하고 codeye up을 다시 실행한 뒤 다시 시도하세요.',
-    offlineRegistry: '오프라인 모드라 공개 저장소에서 의존성을 받지 않았고, 사내 미러가 설정되지 않았거나 노드의 캐시에 없었습니다. 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url에 사내 미러 주소를 적거나(Go는 agent.go_mod_cache에 모듈을 미리 받아 둘 수 있습니다) codeye up을 다시 실행한 뒤 다시 시도하세요.',
+          ? 'node: JS/TS 패키지 관리자를 실행할 Node.js가 없습니다. 서버 운영자가 Node.js를 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.'
+          : `${name}: 이 프로젝트의 의존성을 받을 패키지 관리자가 없습니다. 서버 운영자가 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
+    registry: '의존성 저장소(Go 모듈 proxy, crates.io, npm 레지스트리, Python 패키지 index 등)에 연결하지 못해 의존성을 받지 못했습니다. 서버 운영자가 네트워크와 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url을 확인하고 서비스를 다시 시작한 뒤 다시 시도하세요.',
+    offlineRegistry: '오프라인 모드라 공개 저장소에서 의존성을 받지 않았고, 사내 미러가 설정되지 않았거나 노드의 캐시에 없었습니다. 서버 운영자가 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url에 사내 미러 주소를 적거나(Go는 agent.go_mod_cache에 모듈을 미리 받아 둘 수 있습니다) 서비스를 다시 시작한 뒤 다시 시도하세요.',
     // A user who is not the administrator cannot install tools or run codeye up: the same remedies,
     // as something to ask the person who runs the service.
     askAdminTools: (names: string) => `이 서비스에 ${names}이(가) 없어 그 분석을 하지 못했습니다. 필요하면 이 서비스의 관리자에게 설치를 요청하세요.`,
-    askAdminModel: '모델 검토가 필요하면 관리자에게 관리 화면의 OpenCode 연결에서 모델을 설정해 달라고 요청하세요.',
+    askAdminModel: 'AI 검토가 필요하면 관리자에게 관리 화면의 OpenCode 연결에서 모델을 설정해 달라고 요청하세요.',
     askAdmin: (text: string) => `이 서비스의 관리자가 할 일입니다. 필요하면 다음을 전달하세요: ${text}`,
     sending: '바꾸는 중…',
     needsManager: '프로젝트 관리자만 바꿀 수 있습니다.',
     command: 'codeye up',
-    commandLabel: '터미널에서 다시 실행',
+    // Admin-only, folded: the command the server operator runs to restart the service.
+    commandTitle: '서버 운영자: 서비스 다시 시작 명령',
+    commandLabel: '터미널에서 실행',
   },
 
   // --- doctor viewer (alternate view) ---
@@ -225,7 +227,7 @@ export const ko = {
   // --- projects ---
   projects: {
     title: '프로젝트',
-    intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 코드 검토 결과를 보고서로 보여 줍니다.',
+    intro: '폴더나 Git 저장소를 넣으면 CODEYE가 문서·환경·소스를 직접 살펴보고 정적 분석과 AI 코드 검토 결과를 보고서로 보여 줍니다.',
     listTitle: '프로젝트 목록',
     // A run named by when it was requested, in the viewer's time zone; the year only when it is not this year's.
     runCrumb: (at: Date, now: Date) => {
@@ -335,7 +337,7 @@ export const ko = {
     backToLatest: '최근 실행으로',
   },
   projectManage: {
-    title: '프로젝트 관리',
+    title: '설정',
     renameTitle: '이름 바꾸기',
     renameLabel: '프로젝트 이름',
     renameSave: '이름 저장',
@@ -350,7 +352,7 @@ export const ko = {
     unarchive: '보관 풀기',
     unarchiving: '푸는 중…',
     archivedNoRun: '보관된 프로젝트는 새 분석을 시작할 수 없습니다.',
-    archivedUnarchiveHint: '프로젝트 관리 탭에서 보관을 풀 수 있습니다.',
+    archivedUnarchiveHint: '설정 탭에서 보관을 풀 수 있습니다.',
     archivedAskManager: '보관은 프로젝트 소유자나 관리 담당(manager)이 풀 수 있습니다.',
     deleteTitle: '프로젝트 삭제',
     deleteExplain: '삭제하면 되돌릴 수 없습니다. 다음이 모두 지워집니다.',
@@ -551,13 +553,13 @@ export const ko = {
   stages: {
     title: '세부 단계',
     names: {
-      source: '소스 사본 준비',
-      environment: '환경 확인',
-      documents: '문서 읽기',
+      source: '소스 준비',
+      environment: '환경',
+      documents: '문서',
       build: '빌드',
       test: '기존 테스트 실행',
-      static_analysis: '분석기 실행',
-      code_review: '모델 검토',
+      static_analysis: '정적 분석',
+      code_review: 'AI 코드 검토',
       report: '보고서 작성',
     } as Record<string, string>,
     unknownName: (raw: string) => `알 수 없는 단계 (${raw})`,
@@ -596,8 +598,12 @@ export const ko = {
       registry_unreachable: '네트워크를 확인하세요',
       model_not_configured: '안내서의 "모델 설정"을 확인하세요',
       model_auth_failed: 'codeye model probe로 확인하세요',
+      source_unstable: '폴더가 바뀌지 않는 동안 다시 분석하세요',
+      lease_lost: '다시 분석하세요',
+      artifact_upload_failed: '서버 저장 공간을 확인하고 다시 분석하세요',
     } as Record<string, string>,
     reasonLabel: (label: string) => `사유: ${label}`,
+    unknownReason: (raw: string) => `이 화면이 모르는 사유 (${raw})`,
     finishedOfPlanned: (finished: number, planned: number) => `${finished}/${planned} 종료`,
     finishedOnly: (finished: number) => `${finished}건 종료 (계획 수 미확정)`,
     succeededCount: (n: number) => `성공 ${n}건`,
@@ -659,18 +665,18 @@ export const ko = {
     } as Record<string, string>,
     notComparableUnknown: (raw: string) => `비교하지 않음 (${raw})`,
     differences: '두 실행의 차이',
-    noDifferences: '소스 위치·프로필·범위·도구 버전·규칙 문맥과 결과·모델 검토가 같습니다.',
+    noDifferences: '소스 위치·프로필·범위·도구 버전·규칙 문맥과 결과·AI 검토가 같습니다.',
     differenceKeys: {
       source_variant: '소스 위치',
       source_revision: '소스 리비전',
       profile: '프로필',
       scope: '분석 범위',
       builder_version: '보고서 생성기 버전',
-      ai_review: '모델 검토',
+      ai_review: 'AI 검토',
     } as Record<string, string>,
     toolFields: { version: '버전', rule_context: '규칙 문맥', severity_table: '기본 심각도 표', result: '결과', processed_files: '처리 파일 수' } as Record<string, string>,
     toolKey: (tool: string, field: string) => `도구 ${tool} ${field}`,
-    reviewKey: (role: string) => `모델 검토 ${role} (모델·지침)`,
+    reviewKey: (role: string) => `AI 검토 ${role} (모델·지침)`,
     none: '없음',
     change: (baseline: string, current: string) => `${baseline} → ${current}`,
     counts: '비교 결과(식별 단위)',
@@ -690,8 +696,8 @@ export const ko = {
       rules_changed: '도구 버전이 달라 같은 규칙으로 검사했는지 알 수 없습니다.',
       rules_unknown: '도구 버전을 확인할 수 없습니다.',
       location_not_inspected: '도구가 이 파일을 실제로 분석했다는 기록이 없습니다.',
-      model_review_not_performed: '모델 검토를 수행하지 않았습니다.',
-      model_review_partial: '모델 검토를 일부만 수행했습니다.',
+      model_review_not_performed: 'AI 검토를 수행하지 않았습니다.',
+      model_review_partial: 'AI 검토를 일부만 수행했습니다.',
       model_absence_not_observation: '모델이 다시 지적하지 않은 것은 해결 확인이 아닙니다.',
       rule_context_unknown: '규칙 문맥(규칙 묶음·선택·저장소 설정·소스 안 억제 처리)을 확인할 수 없습니다.',
       rule_context_changed: '규칙 묶음·선택·저장소 설정·소스 안 억제 처리가 달라 같은 규칙으로 검사했는지 알 수 없습니다.',
@@ -831,7 +837,7 @@ export const ko = {
     runNotAllowed: (role: string) => `🔒 내 역할(${role})로는 분석을 요청하거나 취소할 수 없습니다. 소유자·관리 담당·실행 담당만 할 수 있습니다.`,
     cancelNotAllowed: '🔒 내 역할로는 취소를 요청할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있습니다.',
     forbiddenReload: '권한이 바뀌었을 수 있어 프로젝트 정보를 다시 불러옵니다.',
-    tabs: { label: '프로젝트 화면', run: '분석·예약', runs: '실행', members: '구성원', audit: '감사 기록', manage: '프로젝트 관리' },
+    tabs: { label: '프로젝트 화면', run: '분석', runs: '실행 기록', members: '구성원', audit: '감사 기록', manage: '설정' },
 
     members: {
       title: '구성원',
@@ -879,7 +885,7 @@ export const ko = {
       noProjectAccess: 'ⓘ 관리자 권한으로는 프로젝트를 볼 수 없습니다. 프로젝트를 보려면 그 프로젝트의 구성원으로 추가되어야 합니다.',
       tabs: { label: '관리 화면', runtimes: '언어 도구 경로', service: '서비스', opencode: 'OpenCode 연결', users: '사용자', roots: '폴더', providers: 'Git 공급자', audit: '감사 기록' },
       opencode: {
-        intro: '모델 검토에 사용할 OpenCode를 연결합니다.',
+        intro: 'AI 검토에 사용할 OpenCode를 연결합니다.',
         defaults: '서버의 절대 경로나 ~/로 시작하는 경로를 입력하세요. ~/는 CODEYE 서비스 계정의 홈입니다.',
         defaultsEmpty: '비운 항목은 설치의 기본값을 씁니다.',
         fields: {
@@ -932,7 +938,7 @@ export const ko = {
       addressKinds: { configured: '설정한 주소', lan: 'LAN', vpn: 'VPN', name: '이 머신 이름', this_machine: '이 컴퓨터에서만' },
       switches: '다른 사용자가 쓸 수 있는 기능',
       switchesNote: '관리자가 시작한 분석은 이 스위치와 상관없이 쓸 수 있습니다. 바꾸면 다음 분석부터 적용됩니다.',
-      othersModelReview: '다른 사용자도 모델 검토 사용',
+      othersModelReview: '다른 사용자도 AI 검토 사용',
       othersModelReviewHelp: '끄면 관리자가 아닌 사용자가 시작한 분석은 정적 분석만 하고, 보고서와 시작 화면에 그 이유를 표시합니다.',
       othersBuildScripts: '다른 사용자의 저장소 빌드 스크립트 실행 허용',
       othersBuildScriptsHelp: '켜면 관리자가 아닌 사용자가 시작한 분석도 빌드 스크립트·cargo check처럼 저장소 코드를 실행하는 분석기를 이 서버에서 실행할 수 있습니다.',

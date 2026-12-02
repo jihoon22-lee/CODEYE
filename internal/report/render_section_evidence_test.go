@@ -28,8 +28,8 @@ func TestSectionEvidenceUsesContextualCitations(t *testing.T) {
 					key, label, next string
 					evidence         []SectionEvidence
 				}{
-					{SectionEnvironment, "환경 분석", "문서 분석", r.Environment.Evidence},
-					{SectionDocuments, "문서 분석", "정적 분석", r.Documents.Evidence},
+					{SectionEnvironment, "환경", "문서", r.Environment.Evidence},
+					{SectionDocuments, "문서", "정적 분석", r.Documents.Evidence},
 				} {
 					first := `<section id="` + section.key + `" data-section="`
 					_, html, ok := strings.Cut(string(page), first)

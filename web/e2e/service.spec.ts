@@ -76,7 +76,7 @@ test('two people on one codeye up service', async ({ browser }) => {
 
     await bob.reload();
     // The start form lives on the project list only; bob is on his run's screen.
-    await bob.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트·분석', exact: true }).click();
+    await bob.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트', exact: true }).click();
     await expect(bob.locator('#start-target')).toBeVisible();
     await expect(bob.locator('#start-unavailable [data-unavailable="build_scripts"]')).toHaveCount(0);
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_STATE!);
@@ -86,7 +86,7 @@ test('two people on one codeye up service', async ({ browser }) => {
     await expect(bob.getByText('계정 codeye-platform')).toBeVisible();
     await expect(bob.locator('#menu-github')).toHaveCount(0);
 
-    await bob.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트·분석', exact: true }).click();
+    await bob.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트', exact: true }).click();
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_PRIVATE_PR!);
     const enqueued = bob.waitForResponse(r => r.request().method() === 'POST' && /\/projects\/[^/]+\/runs$/.test(new URL(r.url()).pathname));
     await bob.locator('#start-submit').click();

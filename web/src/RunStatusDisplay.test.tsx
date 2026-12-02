@@ -233,14 +233,14 @@ describe('why it did not finish', () => {
     await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 },
       [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'static_analysis', state: 'failed', reasons: ['tool_not_configured'] })]));
     expect(sentence()).toContain('분석이 실패했습니다.');
-    expect(sentence()).toContain('분석기 실행 단계');
+    expect(sentence()).toContain('정적 분석 단계');
     expect(sentence()).toContain('도구 메뉴에서 설치 방법을 확인하세요');
     // The headline sits directly under the status badge.
     expect(document.querySelector('.run-status')!.nextElementSibling!.className).toBe('run-now');
     // The link opens the stage list and moves focus to it.
     fireEvent.click(screen.getByRole('button', { name: rp.headline.toStages }));
     expect(document.activeElement?.tagName).toBe('H4');
-    expect(screen.getByRole('button', { name: /분석기 실행/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /정적 분석/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: t.runs.retry })).toBeTruthy();
   });
 
@@ -248,7 +248,7 @@ describe('why it did not finish', () => {
     await open(() => live({ status: 'partial', report: { revision: 1, status: 'partial', sha256: 'a'.repeat(64), url: 'x' }, finished_at: minutesAgo(1), duration_seconds: 60 },
       [stage({ key: 'static_analysis', state: 'succeeded' }), stage({ key: 'code_review', state: 'partial', counts: { timed_out: 2 }, reasons: ['model_not_configured'] })]));
     expect(sentence()).toContain('일부만 끝났습니다.');
-    expect(sentence()).toContain('끝나지 못한 곳: 모델 검토 단계.');
+    expect(sentence()).toContain('끝나지 못한 곳: AI 코드 검토 단계.');
     expect(sentence()).toContain('시간 초과 2건.');
     expect(sentence()).toContain(rp.headline.reportKept);
     // The report request failed (the mock has no report): the link says so, not "still loading".
@@ -263,7 +263,7 @@ describe('why it did not finish', () => {
     cleanup();
     // A run that ended before it had a source: the attempt's reason sits on the source stage.
     await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 5, snapshot_id: null }, [stage({ key: 'source', state: 'failed', reasons: ['source_auth_required'] })]));
-    expect(sentence()).toContain('소스 사본 준비 단계');
+    expect(sentence()).toContain('소스 준비 단계');
     expect(sentence()).toContain('플랫폼 GitHub 계정에 읽기 권한을 부여하세요');
   });
 
@@ -321,7 +321,7 @@ describe('cancel as a flow', () => {
     view = live({ status: 'cancelled', version: 8, finished_at: minutesAgo(0), duration_seconds: 700 }, [stage({ key: 'static_analysis', state: 'cancelled' })]);
     await advance(5000);
     expect(document.querySelector('.cancel-flow')).toBeNull();
-    expect(sentence()).toBe('분석이 취소되었습니다. 멈춘 곳: 분석기 실행 단계.');
+    expect(sentence()).toBe('분석이 취소되었습니다. 멈춘 곳: 정적 분석 단계.');
     expect(announced()).toBe(sentence());
   });
 
@@ -484,7 +484,7 @@ describe('a run that is not being worked on does not look as if it were', () => 
     expect(screenText()).toContain('마지막 진행 기록 ');
     expect(document.querySelector('progress')).toBeNull();
     expect(screenText()).not.toContain('60%');
-    const stageRow = screen.getByRole('button', { name: /모델 검토/ });
+    const stageRow = screen.getByRole('button', { name: /AI 코드 검토/ });
     expect(stageRow.textContent).toContain(rp.recovery.unconfirmedStage);
     expect(stageRow.textContent).not.toContain('진행 중');
     const before = document.querySelector('.run-now')!.textContent;
@@ -495,7 +495,7 @@ describe('a run that is not being worked on does not look as if it were', () => 
   it('cancelling: no estimate bar and the running stage reads as being stopped', async () => {
     await open(() => live({ status: 'cancelling', version: 7 }, [stage({ key: 'static_analysis', state: 'running', planned: 5, finished: 1 })]));
     expect(document.querySelector('progress')).toBeNull();
-    expect(screen.getByRole('button', { name: /분석기 실행/ }).textContent).toContain(rp.recovery.stoppingStage);
+    expect(screen.getByRole('button', { name: /정적 분석/ }).textContent).toContain(rp.recovery.stoppingStage);
   });
 
   it('an acknowledged cancel is not called quiet before a view as new as the acknowledgement has come back', async () => {
@@ -629,7 +629,7 @@ describe('a partial run whose stages were only skipped', () => {
   it('names the skipped stage and its reason instead of saying nothing', async () => {
     await open(() => live({ status: 'partial', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'documents', state: 'skipped', reasons: ['no_documents'] })]));
     expect(sentence()).toContain('일부만 끝났습니다.');
-    expect(sentence()).toContain('제외된 곳: 문서 읽기 단계.');
+    expect(sentence()).toContain('제외된 곳: 문서 단계.');
     expect(sentence()).toContain(rp.headline.reportNone);
   });
 });

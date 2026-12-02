@@ -127,6 +127,9 @@ export function improvementHints(gaps: Gap[], setup: Setup | null, project: Proj
 // run codeye up again). A user who is not the administrator gets them as a request to that person.
 const HOST_SIDE = /^(tool:|toolchain:|budget$|dependency_registry$|dependency_offline$|fetch_dependencies$)/;
 
+// hostSideHint reports whether only the server operator can act on the hint with that key.
+export const hostSideHint = (key: string): boolean => HOST_SIDE.test(key);
+
 function forMember(hints: Hint[]): Hint[] {
   const tools = hints.filter(h => h.key.startsWith('tool:')).map(h => h.key.slice('tool:'.length));
   const out: Hint[] = [];

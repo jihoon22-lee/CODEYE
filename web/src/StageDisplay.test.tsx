@@ -37,12 +37,12 @@ describe('project list activity', () => {
     ]));
     await flush();
     const orders = row('orders').textContent!;
-    expect(orders).toContain('◉ 분석 중 · ◉ 분석기 실행 중 · ◉ 모델 검토 중');
+    expect(orders).toContain('◉ 분석 중 · ◉ 정적 분석 중 · ◉ AI 코드 검토 중');
     expect(orders).toContain(t.stages.otherActive(2));
-    expect(orders).not.toContain('소스 사본 준비');
+    expect(orders).not.toContain('소스 준비');
     const billing = row('billing').textContent!;
     expect(billing).toContain('◷ 대기 중 · 아직 시작하지 않음');
-    expect(billing).not.toContain('소스 사본 준비');
+    expect(billing).not.toContain('소스 준비');
     expect(row('empty').textContent).toContain('아직 분석하지 않음');
     expect(row('legacy').textContent).toContain('✓ 완료 · 세부 단계 미기록');
   });
@@ -52,7 +52,7 @@ describe('project list activity', () => {
       { last_report: { run_id: 'run0', revision: 3, published_at: '2026-11-17T00:00:00Z' } }))]));
     await flush();
     const li = row('converter');
-    expect(li.textContent).toContain('△ 일부만 완료 · 모델 검토 △ 일부 수행');
+    expect(li.textContent).toContain('△ 일부만 완료 · AI 코드 검토 △ 일부 수행');
     const link = within(li).getByRole('link');
     // The run the list names, opened in the app (the run screen reads that run's report).
     expect(link.getAttribute('href')).toBe('#/projects/p1/runs/run0');
@@ -89,9 +89,9 @@ describe('project list activity', () => {
     }));
     await flush();
     const first = formatClock(new Date());
-    expect(row('orders').textContent).toContain('◉ 분석기 실행 중');
+    expect(row('orders').textContent).toContain('◉ 정적 분석 중');
     await advance(5000);
-    expect(row('orders').textContent).toContain('◉ 분석기 실행 중');
+    expect(row('orders').textContent).toContain('◉ 정적 분석 중');
     expect(screen.getByRole('alert').textContent).toContain(t.projects.loadFailed);
     expect(screen.getByText(new RegExp(`마지막 확인 ${first}`))).toBeTruthy();
     await advance(10_000);
@@ -161,7 +161,7 @@ describe('run detail stages', () => {
     ])));
     const text = document.body.textContent!;
     expect(text).not.toContain('해당 작업 없음');
-    expect(text).not.toContain('환경 확인');
+    expect(Array.from(document.querySelectorAll('.stage-toggle strong')).map(e => e.textContent)).not.toContain('환경');
     expect(text).toContain('사유: 스냅샷 범위에 문서가 없어 문서 검토를 생략함');
     expect(text).toContain(t.stages.reasonLabel(t.stages.reasonLabels.model_source_not_approved!));
     expect(text).toContain('실패 1건 · 시간 초과 1건');
@@ -170,7 +170,7 @@ describe('run detail stages', () => {
     expect(text).toContain('✓ 성공');
     // The stages follow the fixed order (read from the stage buttons, not from running text).
     const names = Array.from(document.querySelectorAll('.stage-toggle strong')).map(e => e.textContent);
-    expect(names).toEqual(['소스 사본 준비', '문서 읽기', '분석기 실행', '모델 검토', '보고서 작성']);
+    expect(names).toEqual(['소스 준비', '문서', '정적 분석', 'AI 코드 검토', '보고서 작성']);
     expect(text).toContain(rp.details.lastRecord);
     expect(text).toContain(rp.details.checkedAt);
   });
@@ -180,7 +180,7 @@ describe('run detail stages', () => {
       stage('static_analysis', 'running', { planned: 3, finished: 1, succeeded: 1, started_at: '2026-11-18T03:00:30Z' }),
       stage('code_review', 'waiting'),
     ])));
-    const button = screen.getByRole('button', { name: /분석기 실행/ });
+    const button = screen.getByRole('button', { name: /정적 분석/ });
     expect(button.tagName).toBe('BUTTON');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(document.getElementById(button.getAttribute('aria-controls')!)!.hidden).toBe(true);
@@ -188,7 +188,7 @@ describe('run detail stages', () => {
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('1/3 종료')).toBeTruthy();
     expect(screen.getByText('성공 1건')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /모델 검토/ }));
+    fireEvent.click(screen.getByRole('button', { name: /AI 코드 검토/ }));
     expect(screen.getByText('0건 종료 (계획 수 미확정)')).toBeTruthy();
     expect(screen.getByText('시작 기록 없음')).toBeTruthy();
     expect(screen.queryByText(/0\/\d+ 종료/)).toBeNull();
@@ -206,7 +206,7 @@ describe('run detail stages', () => {
 
   it('shows an unknown stage, state and detail safely', async () => {
     await open(runView({ status: 'running' }, progress([stage('static_analysis', 'levitating'), stage('mystery', 'succeeded')])));
-    expect(screen.getByRole('button', { name: /분석기 실행/ }).textContent).toContain('? 알 수 없는 상태 (levitating)');
+    expect(screen.getByRole('button', { name: /정적 분석/ }).textContent).toContain('? 알 수 없는 상태 (levitating)');
     expect(screen.getByRole('button', { name: /알 수 없는 단계 \(mystery\)/ })).toBeTruthy();
     cleanup();
     await open(runView({ status: 'running' }, progress([], { detail: 'sideways' })));
@@ -228,7 +228,7 @@ describe('run detail stages', () => {
     fail = true;
     await advance(5000);
     expect(screen.getByRole('alert').textContent).toContain(t.runs.pollError);
-    expect(screen.getByRole('button', { name: /분석기 실행/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /정적 분석/ })).toBeTruthy();
     expect(screen.getByText(new RegExp(`마지막 확인 ${confirmed}`))).toBeTruthy();
   });
 });

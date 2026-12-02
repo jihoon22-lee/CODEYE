@@ -9,7 +9,7 @@ test('saved report navigation follows scroll and fragment links under CSP', asyn
   const css = ['tokens.css', 'tabler.css', 'report.css', 'export.css'].map(name => readFileSync(new URL(name, assets), 'utf8')).join('\n');
   const script = readFileSync(new URL('export-navigation.js', assets), 'utf8');
   const hash = createHash('sha256').update(script).digest('base64');
-  const sections = { overview: '종합', documents: '문서 분석', code_review: '코드 분석', appendix: '부록' };
+  const sections = { overview: '종합', documents: '문서', code_review: 'AI 코드 검토', appendix: '부록' };
   const links = Object.entries(sections).map(([key, name]) => `<li><a href="#${key}" class="nav-link">${name}</a></li>`).join('');
   const file = info.outputPath('report.html');
   mkdirSync(dirname(file), { recursive: true });
@@ -169,8 +169,8 @@ test('saved report focuses one mobile finding while retaining its list, links an
     </div></section>`;
   await page.setViewportSize({width:390,height:844});
   await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>
-    <article class="report-export review-theme"><nav class="report-rail"><a href="#code_review">코드 분석</a></nav>
-    <main class="report-main"><section class="export-section" id="code_review"><h2>코드 분석</h2>
+    <article class="report-export review-theme"><nav class="report-rail"><a href="#code_review">AI 코드 검토</a></nav>
+    <main class="report-main"><section class="export-section" id="code_review"><h2>AI 코드 검토</h2>
     ${finding('finding-one', '첫 번째 결과')}${finding('finding-two', '두 번째 결과')}</section></main></article>`);
   const first = page.locator('#finding-one');
   const second = page.locator('#finding-two');
@@ -527,8 +527,9 @@ test('published report exposes the same counts, evidence and revision in the bro
       }
     }
   }
-  for (const format of ['json','markdown','html']) {
-    const ref = await report.getByRole('link', {name:format.toUpperCase(),exact:true}).getAttribute('href');
+  // The link names are the labels the report screen shows (locales/report-ko.ts exportFormats).
+  for (const [format, label] of [['json','JSON'],['markdown','Markdown'],['html','HTML']]) {
+    const ref = await report.getByRole('link', {name:label,exact:true}).getAttribute('href');
     const target = new URL(ref!, page.url());
     expect(target.origin).toBe(new URL(page.url()).origin);
     expect(target.searchParams.get('revision')).toBe(String(doc.revision));

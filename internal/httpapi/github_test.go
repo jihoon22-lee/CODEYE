@@ -119,7 +119,7 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 	}
 	// The preview before a report: no report yet, nothing posted.
 	pv := e.do("GET", "/api/v1/runs/"+r.body["id"].(string)+"/pull-request-comment", nil, u.o()).want(t, 200, "")
-	if body := pv.body["body"].(string); !strings.Contains(body, "아직 보고서가 없다") || pv.body["current_head_sha"] != head || pv.body["head_moved"] != false || pv.body["report_revision"] != nil {
+	if body := pv.body["body"].(string); !strings.Contains(body, "아직 보고서가 없습니다") || pv.body["current_head_sha"] != head || pv.body["head_moved"] != false || pv.body["report_revision"] != nil {
 		t.Fatalf("preview %s", pv.raw)
 	}
 	// A branch run has no pull-request block and no preview.

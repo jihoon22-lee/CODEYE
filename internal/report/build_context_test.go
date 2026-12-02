@@ -62,7 +62,7 @@ func TestCompileDBTaskLimitationsReachTheReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean))
-	for _, want := range []string{`C/C\+\+ compile DB를 만들지 못했다`, "노드 도구 경로에 cmake가 없어"} {
+	for _, want := range []string{`C/C\+\+ compile DB를 만들지 못함`, "노드 도구 경로에 cmake가 없어"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown misses %q", want)
 		}

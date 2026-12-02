@@ -911,3 +911,8 @@ tr:has(.report-row-toggle[open]) + .report-row-detail {
   outline: 2px solid var(--report-blue);
   outline-offset: .2rem;
 }
+
+/* Section names in the rail and the export's section menu break only between words (Korean text
+   otherwise breaks between any two syllables); a single word longer than the line still wraps. */
+.review-theme .report-rail .nav-link > span,
+.review-theme .export-mobile-nav .nav-link > span { word-break: keep-all; overflow-wrap: break-word; }

@@ -110,7 +110,7 @@ func TestExplorationRendering(t *testing.T) {
 		}
 	}
 	all := strings.Join(text, "\n")
-	for _, want := range []string{"모델 직접 읽기", "읽기 요청 4개 중 3개를 보냈고 1개를 거부했다", "요청으로 읽은 줄 14줄, 파일 1개", "스냅샷에 없는 파일", "실행 범위 밖"} {
+	for _, want := range []string{"모델 직접 읽기", "읽기 요청 4개 중 3개를 보냈고 1개를 거부했습니다", "요청으로 읽은 줄 14줄, 파일 1개", "스냅샷에 없는 파일", "실행 범위 밖"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("rendering lacks %q:\n%s", want, all)
 		}

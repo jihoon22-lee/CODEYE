@@ -47,7 +47,7 @@
       "finished": 1,
       "succeeded": 0,
       "counts": {"failed": 1},
-      "reasons": ["tool_failed"],
+      "reasons": ["staticcheck_failed"],
       "started_at": "2026-11-18T03:00:09Z",
       "finished_at": null
     },

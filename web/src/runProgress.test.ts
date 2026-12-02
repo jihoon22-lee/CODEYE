@@ -189,7 +189,7 @@ describe('failure headline', () => {
     ]));
     expect(h.stageKey).toBe('static_analysis');
     expect(h.text).toContain('분석이 실패했습니다.');
-    expect(h.text).toContain('분석기 실행 단계');
+    expect(h.text).toContain('정적 분석 단계');
     expect(h.text).toContain('도구 메뉴에서 설치 방법을 확인하세요');
     expect(h.text).not.toContain('tool_not_configured');
   });
@@ -199,7 +199,7 @@ describe('failure headline', () => {
     const withReport = failureHeadline(ended('partial', stages, { report: { revision: 1 } }));
     expect(withReport.stageKey).toBe('code_review');
     expect(withReport.text).toContain('일부만 끝났습니다.');
-    expect(withReport.text).toContain('끝나지 못한 곳: 모델 검토 단계.');
+    expect(withReport.text).toContain('끝나지 못한 곳: AI 코드 검토 단계.');
     expect(withReport.text).toContain('시간 초과 2건.');
     expect(withReport.text).toContain(r.headline.reportKept);
     expect(failureHeadline(ended('partial', stages)).text).toContain(r.headline.reportNone);

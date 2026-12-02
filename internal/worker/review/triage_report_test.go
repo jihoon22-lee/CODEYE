@@ -413,7 +413,7 @@ func TestDiagnosticsLeftUntriagedByTheCeiling(t *testing.T) {
 		}
 	}
 	md := string(report.RenderMarkdownAt(run.report, "", report.Korean, report.DetailSummary))
-	if !strings.Contains(md, triageHeadline(d)) || !strings.Contains(md, "깨끗하다는 뜻이 아니다") {
+	if !strings.Contains(md, triageHeadline(d)) || !strings.Contains(md, "깨끗하다는 뜻이 아닙니다") {
 		t.Fatal("markdown does not say the diagnostics were not triaged")
 	}
 }

@@ -552,7 +552,7 @@ def pull_request(root, env, directory, fixture):
         assert s["review"].get("sent_to_model") is None, s["review"]
         assert s["observations"]["changed_lines"] >= 1 and s["observations"]["elsewhere"] >= 1, s
         md = session.request("GET", f"runs/{run1}/report?format=markdown&include_code=false&detail=summary", raw=True)[0].decode()
-        assert "pull request \\#7" in md and "같은 깊이로 검토하지 않았을 수 있다" in md, md[:2000]
+        assert "pull request \\#7" in md and "같은 깊이로 검토하지 않았을 수 있습니다" in md, md[:2000]
         comment_state(session, run1, "posted")
         comments = fake.comment_list("acme/widget", 7)
         assert len(comments) == 1 and head1 in comments[0]["body"] and "parse.go" in comments[0]["body"], comments

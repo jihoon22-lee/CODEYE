@@ -100,7 +100,7 @@ func TestPullRequestSectionClassifiesTheChanges(t *testing.T) {
 		t.Fatalf("%s is not a current pull-request report (%v); rerun with CODEYE_UPDATE_EXAMPLES=1", example, err)
 	}
 	md := string(RenderMarkdownAt(r, "d", Korean, DetailSummary))
-	for _, want := range []string{`pull request \#7`, "2222222", "변경 부분", "같은 깊이로 검토하지 않았을 수 있다", "파일 1개의 변경 줄을 주지 않아"} {
+	for _, want := range []string{`pull request \#7`, "2222222", "변경 부분", "같은 깊이로 검토하지 않았을 수 있습니다", "파일 1개의 변경 줄을 주지 않아"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("summary lacks %q", want)
 		}

@@ -14,8 +14,9 @@ export function countsText(counts: Record<string, number>): string {
     .map(([k, n]) => s.count(Object.hasOwn(s.countLabels, k) ? s.countLabels[k]! : shorten(k, 40), n))
     .join(' · ');
 }
-// A reason code in words from the shared catalog with the hint of where to act, else the code itself.
-export const reasonText = (code: string): string => s.reasonLabel(reasonWithHint(code) ?? shorten(code, 80));
+// A reason code in words from the shared catalog with the hint of where to act. A code this
+// screen does not know (a newer server) reads as an unknown reason, never as a bare code.
+export const reasonText = (code: string): string => s.reasonLabel(reasonWithHint(code) ?? s.unknownReason(shorten(code, 80)));
 export const progressText = (st: StageView): string =>
   st.planned === null ? s.finishedOnly(st.finished) : s.finishedOfPlanned(st.finished, st.planned);
 
