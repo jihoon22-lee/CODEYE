@@ -426,7 +426,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 			return
 		}
 	}
-	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap)
+	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap, exploring)
 	reply.OutputCap = executor.DeclaredOutputCap(provider)
 	if provider != nil {
 		spec.OpenCodeProvider = provider

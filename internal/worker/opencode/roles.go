@@ -341,7 +341,7 @@ func (cfg Config) RoleLimits(role string) (outputCap int, timeout time.Duration)
 // applySettings writes the call's effort and output cap into p when its kind
 // can carry them and reports what was written; notApplied is a setting
 // that could not be.
-func (cfg Config) applySettings(p *executor.ModelProvider, effort string, outputCap int) (sent string, notApplied bool) {
+func (cfg Config) applySettings(p *executor.ModelProvider, effort string, outputCap int, exploring bool) (sent string, notApplied bool) {
 	if p == nil {
 		return "", effort != "" || outputCap > 0
 	}
@@ -349,6 +349,13 @@ func (cfg Config) applySettings(p *executor.ModelProvider, effort string, output
 		withCap := cfg
 		withCap.OutputTokens = outputCap
 		p.OutputTokens, p.ContextTokens = withCap.relayLimits()
+		if exploring {
+			// As on the relay's Messages front (provider): OpenCode compacts
+			// the conversation once a turn's usage reaches the declared
+			// context less the output cap, so an exploring call declares the
+			// exploration budget besides the request.
+			p.ContextTokens += cfg.ExploreBudget.Resolved().Bytes + frontOverheadTokens
+		}
 	}
 	if effort == "" {
 		return "", false

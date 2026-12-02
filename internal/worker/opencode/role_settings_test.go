@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -617,5 +618,31 @@ func TestLiveCapStopIsTold(t *testing.T) {
 			}
 			t.Logf("%s: %s at the declared cap %d (effort %q)", name, reply.Reason, reply.OutputCap, reply.Effort)
 		})
+	}
+}
+
+// A key-file call that declares an output cap declares a context of the
+// request, OpenCode's own messages and the cap; exploring, it also holds the
+// exploration budget, as the relay's Messages front does, so OpenCode does
+// not compact the conversation (its threshold is the context less the cap).
+func TestExploringCallDeclaresTheExplorationRoom(t *testing.T) {
+	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789"}`, 0o600)
+	cfg := Config{Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, RequestBytes: MinRequestBytes, ExploreBudget: explore.Budget{Bytes: 64 << 10}}
+	for exploring, want := range map[bool]int{false: MinRequestBytes + relayOverheadTokens + HighEffortOutputTokens,
+		true: MinRequestBytes + relayOverheadTokens + HighEffortOutputTokens + 64<<10 + frontOverheadTokens} {
+		p, why := cfg.provider(exploring)
+		if why != "" {
+			t.Fatal(why)
+		}
+		cfg.applySettings(p, "xhigh", HighEffortOutputTokens, exploring)
+		if p.OutputTokens != HighEffortOutputTokens || p.ContextTokens != want {
+			t.Errorf("exploring %v: output %d context %d, want %d", exploring, p.OutputTokens, p.ContextTokens, want)
+		}
+	}
+	// No cap declared: nothing is, exploring or not.
+	p, _ := cfg.provider(true)
+	cfg.applySettings(p, "", 0, true)
+	if p.OutputTokens != 0 || p.ContextTokens != 0 {
+		t.Errorf("no cap: output %d context %d", p.OutputTokens, p.ContextTokens)
 	}
 }
