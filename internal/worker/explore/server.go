@@ -220,8 +220,8 @@ const (
 		"The evidence ID covers exactly lines <first>-<last>. One read returns at most %d lines or %d bytes and also stops at the end of the file " +
 		"or of this request's byte budget, so <last> can be below end_line; the lines after it were not returned. " +
 		"A read whose start_line alone is longer than one read allows is refused with line_too_long; one whose start_line alone is longer than " +
-		"the bytes left is refused with exploration_budget_exhausted and the bytes left. Neither spends bytes, and that line will not be served " +
-		"later, but a read starting at another line may still be. "
+		"the bytes left is refused with line_exceeds_remaining_budget and the bytes left. Neither spends bytes or ends the budget, and that line " +
+		"will not be served later, but a read starting at another line may still be. "
 	searchText = "Find the lines that contain text exactly (case-sensitive substring, no patterns) in the files of the review snapshot a read can return, " +
 		"in path order. Output: for each file with matches a line \"path: <path>\", then each match as \"  line <n>: <text>\" " +
 		"(a line longer than %d bytes is shortened and ends in \"…\"). One search shows at most %d matching lines and reads at most %d files or %d MiB. " +
@@ -233,7 +233,7 @@ const (
 	// refusalText and budgetText end every tool text.
 	refusalText = "A refused call returns \"refused: <code>\", sometimes with a detail in parentheses, and nothing of the file; " +
 		"the code (such as not_in_snapshot, secret_withheld, generated_file, outside_scope, outside_change, not_project_source, file_too_large, " +
-		"line_too_long, unreadable, invalid_arguments) says why the file or argument cannot be served, not what the file contains. "
+		"line_too_long, line_exceeds_remaining_budget, unreadable, invalid_arguments) says why the file or argument cannot be served, not what the file contains. "
 	budgetText = "Every call, served or refused, counts against this request's exploration budget; once it is spent, every tool returns a fixed message asking for the final answer."
 	// Argument texts.
 	pathText   = "File path relative to the snapshot root, as " + executor.ToolServer + "_" + ToolList + " and " + executor.ToolServer + "_" + ToolSearch + " print it."
@@ -468,7 +468,7 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 	case first+1 > s.budget.ReadBytes:
 		return fmt.Sprintf("line %d is %d bytes; one read serves at most %d bytes", start, first, s.budget.ReadBytes), "", RefuseLineTooLong, nil
 	case first+1 > remain:
-		return fmt.Sprintf("line %d is %d bytes; %d bytes of this request's budget are left", start, first, remain), "", RefuseBudget, nil
+		return fmt.Sprintf("line %d is %d bytes; %d bytes of this request's budget are left", start, first, remain), "", RefuseLineOverBudget, nil
 	}
 	limit := min(s.budget.ReadBytes, remain)
 	var body strings.Builder

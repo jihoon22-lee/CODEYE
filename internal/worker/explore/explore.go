@@ -33,19 +33,20 @@ const (
 // manifest; invalid arguments (an unknown tool, a malformed path, a range
 // outside the file, an empty or unsafe query); and the spent budget.
 const (
-	RefuseNotInSnapshot = record.ToolNotInSnapshot
-	RefuseExcluded      = record.ToolExcluded
-	RefuseSymlink       = record.ToolSymlink
-	RefuseWithheld      = record.ToolWithheld
-	RefuseOutsideScope  = record.ToolOutsideScope
-	RefuseOutsideChange = record.ToolOutsideChange
-	RefuseGenerated     = record.ToolGenerated
-	RefuseTooLarge      = record.ToolTooLarge
-	RefuseUnreadable    = record.ToolUnreadable
-	RefuseInvalid       = record.ToolInvalid
-	RefuseBudget        = record.ToolBudget
-	RefuseLineTooLong   = record.ToolLineTooLong
-	RefuseNotProject    = record.ToolNotProjectSource
+	RefuseNotInSnapshot  = record.ToolNotInSnapshot
+	RefuseExcluded       = record.ToolExcluded
+	RefuseSymlink        = record.ToolSymlink
+	RefuseWithheld       = record.ToolWithheld
+	RefuseOutsideScope   = record.ToolOutsideScope
+	RefuseOutsideChange  = record.ToolOutsideChange
+	RefuseGenerated      = record.ToolGenerated
+	RefuseTooLarge       = record.ToolTooLarge
+	RefuseUnreadable     = record.ToolUnreadable
+	RefuseInvalid        = record.ToolInvalid
+	RefuseBudget         = record.ToolBudget
+	RefuseLineTooLong    = record.ToolLineTooLong
+	RefuseLineOverBudget = record.ToolLineOverBudget
+	RefuseNotProject     = record.ToolNotProjectSource
 )
 
 // BudgetMessage is the fixed tool result once the budget is spent.

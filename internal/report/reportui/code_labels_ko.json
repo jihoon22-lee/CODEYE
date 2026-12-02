@@ -155,7 +155,7 @@
     "execution_unsupported": "이 노드의 실행기가 필요한 격리·정리를 지원하지 않아 실행하지 않음 (미지원)",
     "execution_write_failed": "도구 실행 기록(stdout·stderr)을 저장하지 못해 작업을 실패로 처리함 (실패)",
     "exploration_budget_exceeded": "직접 읽기 호출이 도구 호출 상한과 유예를 넘겨 플랫폼이 그 모델 호출을 끝냄 (직접 읽기 상한, 결과 없음)",
-    "exploration_record_reduced": "기록 검사를 통과하지 못한 도구 호출을 빼고 기록을 저장함. 보낸 범위는 모두 남김 (기록 축소, 참고)",
+    "exploration_record_reduced": "기록 검사를 통과하지 못한 도구 호출의 자유 형식 인자를 지우거나 그 호출을 빼고 기록을 저장함. 보낸 범위와 검색이 보여 준 파일은 모두 남김 (기록 축소, 참고)",
     "exploration_source_failed": "직접 읽기 도구가 스냅샷 파일을 읽지 못해(내용이 기록과 다름 등) 모델 호출을 끝내고 검토 입력을 만들지 못한 작업처럼 실패로 처리함 (실패)",
     "exploration_unavailable": "모델이 플랫폼의 직접 읽기 도구를 받지 못해 직접 읽기 호출의 결과를 쓰지 않음 (미실행)",
     "exit_status_mismatch": "종료 코드, 로그 요약, 결과 레코드 수가 서로 맞지 않아 결과를 신뢰하지 않음 (실패)",

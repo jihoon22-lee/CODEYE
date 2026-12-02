@@ -46,6 +46,10 @@ const (
 	// ToolLineTooLong: the first line asked for is longer than one read
 	// serves; the budget is not spent.
 	ToolLineTooLong = "line_too_long"
+	// ToolLineOverBudget: the first line asked for fits one read but is
+	// longer than the bytes the call's budget has left; the budget is not
+	// spent and other reads may still be served.
+	ToolLineOverBudget = "line_exceeds_remaining_budget"
 	// ToolNotProjectSource: a file below a build-output or installed
 	// dependency directory (build, dist, target, coverage, htmlcov,
 	// site-packages, venv, __pycache__, node_modules), which is not the
@@ -55,7 +59,8 @@ const (
 
 // ToolRefusals lists every refusal code.
 var ToolRefusals = []string{ToolNotInSnapshot, ToolExcluded, ToolSymlink, ToolWithheld, ToolOutsideScope, ToolOutsideChange,
-	ToolGenerated, ToolTooLarge, ToolUnreadable, ToolInvalid, ToolBudget, ToolLineTooLong, ToolNotProjectSource}
+	ToolGenerated, ToolTooLarge, ToolUnreadable, ToolInvalid, ToolBudget, ToolLineTooLong, ToolNotProjectSource,
+	ToolLineOverBudget}
 
 // LimExplorationReduced marks a record whose tool calls could not be
 // stored whole: the calls that fail the record's checks were left out and

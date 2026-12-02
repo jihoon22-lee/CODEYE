@@ -401,7 +401,7 @@
         "query":{"type":"string","minLength":1,"maxLength":200},"evidence_id":{"$ref":"#/$defs/id"},
         "hits":{"type":"integer","minimum":1,"maximum":40},"hit_paths":{"type":"array","minItems":1,"maxItems":40,"items":{"$ref":"#/$defs/path"}},
         "hit_lines":{"type":"array","minItems":1,"maxItems":40,"items":{"type":"array","minItems":1,"maxItems":40,"items":{"type":"integer","minimum":1}},"description":"검색이 보여 준 일치 줄 번호. hit_paths의 같은 자리 파일의 줄을 오름차순으로 적고 모두 합하면 hits다."},
-        "refusal":{"enum":["not_in_snapshot","excluded_from_snapshot","symlink","secret_withheld","outside_scope","outside_change","generated_file","file_too_large","unreadable","invalid_arguments","exploration_budget_exhausted","line_too_long","not_project_source"]},
+        "refusal":{"enum":["not_in_snapshot","excluded_from_snapshot","symlink","secret_withheld","outside_scope","outside_change","generated_file","file_too_large","unreadable","invalid_arguments","exploration_budget_exhausted","line_too_long","not_project_source","line_exceeds_remaining_budget"]},
         "bytes":{"type":"integer","minimum":0},"truncated":{"const":true},
         "scan_limited":{"const":true,"description":"검색이 훑는 파일 수나 바이트 한도에 닿아 접두어 아래 파일을 다 찾지 못했다."},
         "argument_bytes":{"type":"integer","minimum":1,"maximum":1048576,"description":"기록할 수 없는 인자(증거 경로가 아니거나 비밀정보처럼 보이거나 너무 긴 경로·검색어)를 거부할 때 그 값 대신 남기는 바이트 길이."}
