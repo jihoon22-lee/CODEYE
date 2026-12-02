@@ -390,7 +390,8 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		if reply.Cleanup != executor.CleanupUncertain {
 			if err := os.RemoveAll(dir); err != nil {
 				reply.Cleanup = executor.CleanupUncertain
-				reply.Reason = "recovery_required"
+				// The cap stop is no longer the outcome it explained.
+				reply.Reason, reply.OutputCapReached = "recovery_required", false
 			}
 		}
 	}()
@@ -530,6 +531,13 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Reason = "model_output_incomplete"
 	}
 	return
+}
+
+// CapStopped reports whether the call ended model_output_incomplete because
+// the provider stopped it at its output cap: the mark belongs to that outcome
+// only, whatever else later changed the reason.
+func (r Reply) CapStopped() bool {
+	return r.OutputCapReached && r.Reason == "model_output_incomplete"
 }
 
 // finishIncomplete is the reason of a reply step that ended other than

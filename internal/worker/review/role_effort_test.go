@@ -66,6 +66,8 @@ func TestCallEffortValidation(t *testing.T) {
 type capCaller struct {
 	inner Caller
 	role  string
+	// cleanupFailed: the call's process cleanup failed after the cap stop.
+	cleanupFailed bool
 }
 
 func (c capCaller) Exploration(scratch, role string) (bool, explore.Budget) {
@@ -76,8 +78,12 @@ func (c capCaller) Review(ctx context.Context, runner executor.Runner, q opencod
 	if q.Role != c.role {
 		return c.inner.Review(ctx, runner, q)
 	}
-	return opencode.Reply{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Version: opencode.Version, RequestDigest: domain.Digest([]byte(q.Instructions)),
+	reply := opencode.Reply{Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", Version: opencode.Version, RequestDigest: domain.Digest([]byte(q.Instructions)),
 		Cleanup: executor.CleanupConfirmed, Reason: "model_output_incomplete", OutputCap: opencode.HighEffortOutputTokens, OutputCapReached: true}
+	if c.cleanupFailed {
+		reply.Cleanup, reply.Reason = executor.CleanupUncertain, "recovery_required"
+	}
+	return reply
 }
 
 // TC-450: a call the provider stopped at its output cap fails its stage as
@@ -93,6 +99,19 @@ func TestCapStopIsRecorded(t *testing.T) {
 	investigate := readRecord(t, j, "investigate")
 	if len(investigate.Calls) != 1 || investigate.Calls[0].OutputCap != opencode.HighEffortOutputTokens || investigate.Calls[0].Effort != "xhigh" ||
 		investigate.Calls[0].Outcome != "model_output_incomplete" || !slices.Contains(investigate.Limitations, opencode.LimOutputCapReached) {
+		t.Fatalf("investigate calls %+v limitations %v", investigate.Calls, investigate.Limitations)
+	}
+	// A cap stop whose cleanup then failed ends recovery_required: the mark
+	// belongs to model_output_incomplete only, so the record stays valid and
+	// names no cap.
+	j = modulesJob(t, nil)
+	_, res = runRole(t, j, vetStub{}, capCaller{inner: &scriptedCaller{script: validScript(t)}, role: "investigate", cleanupFailed: true}, "1.27.4")
+	if res["review.investigate"].Reason != "recovery_required" {
+		t.Fatalf("investigate %+v", res["review.investigate"])
+	}
+	investigate = readRecord(t, j, "investigate")
+	if len(investigate.Calls) != 1 || investigate.Calls[0].OutputCap != 0 || investigate.Calls[0].Outcome != "recovery_required" ||
+		slices.Contains(investigate.Limitations, opencode.LimOutputCapReached) {
 		t.Fatalf("investigate calls %+v limitations %v", investigate.Calls, investigate.Limitations)
 	}
 	for outputCap, outcome := range map[int]string{0: "accepted", 64000: "model_output_incomplete", 65536: "model_output_incomplete"} {

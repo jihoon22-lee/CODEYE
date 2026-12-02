@@ -56,7 +56,7 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 // declared when the provider stopped it there, 0 otherwise (also when the
 // call declared none).
 func outputCapReached(reply opencode.Reply) int {
-	if !reply.OutputCapReached {
+	if !reply.CapStopped() {
 		return 0
 	}
 	return reply.OutputCap
@@ -72,7 +72,7 @@ func noteVersion(lims []string, reply opencode.Reply) []string {
 	if reply.SettingNotApplied {
 		lims = addLim(lims, opencode.LimSettingNotApplied)
 	}
-	if reply.OutputCapReached {
+	if reply.CapStopped() {
 		lims = addLim(lims, opencode.LimOutputCapReached)
 	}
 	return lims

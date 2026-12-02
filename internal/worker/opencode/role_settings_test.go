@@ -319,9 +319,14 @@ func TestCapStopIsTold(t *testing.T) {
 			return successful(strings.Replace(events(`{"workspace_proof":"`+strings.TrimSpace(string(proof))+`","result":{}}`), `"reason":"stop"`, `"reason":"`+finish+`"`, 1))
 		})
 		reply := cfg.Review(t.Context(), run, Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)})
-		if reply.Reason != "model_output_incomplete" || reply.OutputCapReached != capped || reply.OutputCap != HighEffortOutputTokens || reply.Effort != "xhigh" || reply.Output != nil {
+		if reply.Reason != "model_output_incomplete" || reply.OutputCapReached != capped || reply.CapStopped() != capped || reply.OutputCap != HighEffortOutputTokens || reply.Effort != "xhigh" || reply.Output != nil {
 			t.Fatalf("%s: %+v", finish, reply)
 		}
+	}
+	// The mark belongs to model_output_incomplete: a cleanup failure after
+	// the stop (recovery_required) is not a cap stop.
+	if (Reply{Reason: "recovery_required", OutputCapReached: true}).CapStopped() {
+		t.Fatal("a recovery_required call counted as a cap stop")
 	}
 }
 
