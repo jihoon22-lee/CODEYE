@@ -155,6 +155,15 @@ describe('each screen shows only its own content', () => {
     await flush();
     expect(window.location.hash).toBe('#/projects/p1');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: t.runs.start }));
+    // That request moves focus once: opening the analysis tab later from the tabs leaves focus on the tab.
+    click(t.accounts.tabs.members);
+    await flush();
+    const runTab = screen.getByRole('button', { name: t.accounts.tabs.run });
+    runTab.focus();
+    fireEvent.click(runTab);
+    await flush();
+    expect(window.location.hash).toBe('#/projects/p1');
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.runs.start }));
   });
 
   it('shows a run without the tabs or the schedules; the breadcrumb leads back to the project and its run history', async () => {

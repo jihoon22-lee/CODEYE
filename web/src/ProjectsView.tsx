@@ -319,6 +319,8 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
   useEffect(() => {
     if (toStart === 0 || tab !== 'run') return;
     actions?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    // One request moves focus once: a later visit to the tab leaves focus alone.
+    setToStart(0);
   }, [toStart, tab, actions]);
   const canStart = project.can_run && project.archived_at == null;
   // A layout effect, so that the open run's passive effect (which sets "분석 중 42% · name") runs after it.
@@ -345,7 +347,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
           <p className="small">{source} · {t.accounts.members.myRoleLabel} {roleLabel(project.role)}</p>
         </div>
         <div className="actions project-actions" ref={setActions}>
-          {tab !== 'run' && canStart && <button type="button" className="primary" onClick={() => { go('run'); setToStart(n => n + 1); }}>{p.toStart}</button>}
+          {tab !== 'run' && canStart && <button type="button" className="primary" onClick={() => { go('run'); setToStart(1); }}>{p.toStart}</button>}
         </div>
       </div>
       {registered && <p role="status">{p.created}</p>}
