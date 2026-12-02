@@ -25,7 +25,7 @@ func withEntries(j *analysis.Job, paths ...string) {
 // (not_project_source, the generatedDirs and node_modules of
 // reviewDataPath); vendored code, test data, hidden and underscore
 // directories are open on purpose (wider than the review's selection of
-// code to send, docs/REVIEW.md#관문).
+// code to send, docs/REVIEW.md#읽기-전용-탐색).
 func TestExploreNotProjectSource(t *testing.T) {
 	j := exploreJob(t)
 	withEntries(&j, "dist/app.js", "svc/build/gen.py", "target/classes/A.java", "web/node_modules/x/i.js", "py/venv/lib/site.py",
