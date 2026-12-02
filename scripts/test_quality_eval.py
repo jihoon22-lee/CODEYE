@@ -512,6 +512,61 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         (self.out / "Q01-before.json").write_text(json.dumps({"coverage": {"review_calls": [{"task_key": "review.leads.s001"}]}}))
         self.assertIn("unexpected model calls", self.check(self.rows())[0][0])
 
+    def test_exploring_runs_pin_the_exploration_digest_and_need_tools_on_every_exploring_request(self):
+        from bundle_checks.review import pack_selection
+        explored = pack_selection(("go",), exploration=True)[1]
+        self.assertNotEqual(explored["investigate"]["digest"], self.digests["investigate"])
+        self.assertIn("exploration.md", explored["investigate"]["files"])
+        self.write_pilot()
+        rows = self.rows()
+        rows[0]["review_calls"] = [{"role": "investigate", "pack_sha256": explored["investigate"]["digest"]},
+                                   {"role": "documents", "pack_sha256": self.digests["documents"]}]
+        ledger = self.out / "ledger.jsonl"
+
+        def write_ledger(*tools):
+            lines = [{"type": "header", "upstream": "test-loopback"}]
+            for i, n in enumerate(tools):
+                lines.append({"type": "reserve", "id": str(i), "role_hint": "investigate", "api": "messages",
+                              "conversation": f"c{i}", "turn": 1, "tools": n})
+            lines.append({"type": "reserve", "id": "d", "role_hint": "documents", "api": "messages", "conversation": "d", "turn": 1})
+            ledger.write_text("".join(json.dumps(x) + "\n" for x in lines))
+
+        write_ledger(3, 3)
+
+        def check(explorers):
+            self.check(rows, ledger=ledger)  # writes the pilot report
+            return self.rp.check_coverage(rows, self.out, SCRIPTS.parent, 99, ledger, explorers=explorers)
+        failures, pilot = check(("investigate", "verify"))
+        self.assertEqual(failures, [])
+        self.assertEqual(pilot["exploring_turns"], 2)
+        # The same digest without exploration is not the pinned one.
+        self.assertIn("is not the pinned", check(())[0][0])
+        write_ledger(3, 0)
+        self.assertIn("without the platform tools", check(("investigate", "verify"))[0][-1])
+
+    def test_pilot_settings_come_from_the_environment_and_are_validated(self):
+        settings = self.rp.pilot_settings
+        self.assertEqual(settings({}), ({}, None))
+        budget, timeout = settings({"CODEYE_PILOT_MODEL_EXPLORE": "1", "CODEYE_PILOT_MODEL_EXPLORE_BUDGET": '{"tool_calls": 8}',
+                                    "CODEYE_PILOT_MODEL_EFFORT": "high", "CODEYE_PILOT_MODEL_ROLES": '{"verify": {"explore": false}}',
+                                    "CODEYE_PILOT_MODEL_TIMEOUT": "900", "CODEYE_PILOT_REVIEW_OUTPUT_TOKENS": "32000"})
+        self.assertEqual(budget, {"review_output_tokens": 32000, "model_effort": "high", "model_roles": {"verify": {"explore": False}},
+                                  "model_explore": True, "model_explore_budget": {"tool_calls": 8}})
+        self.assertEqual(timeout, 900)
+        import quality_eval as qe
+        args = qe.agent_setting_args(budget, timeout)
+        self.assertEqual(args[:2], ["--model-timeout", "900s"])
+        self.assertIn("--model-explore", args)
+        self.assertEqual(args[args.index("--model-roles") + 1], '{"verify":{"explore":false}}')
+        self.assertEqual(qe.exploring_roles(budget), ("investigate",))
+        for bad in ({"CODEYE_PILOT_MODEL_EXPLORE": "yes"}, {"CODEYE_PILOT_MODEL_TIMEOUT": "0"},
+                    {"CODEYE_PILOT_MODEL_TIMEOUT": "10m"}, {"CODEYE_PILOT_MODEL_EFFORT": "huge"},
+                    {"CODEYE_PILOT_MODEL_EXPLORE_BUDGET": '{"tool_calls": 8}'},
+                    {"CODEYE_PILOT_MODEL_ROLES": '{"documents": {"explore": true}}'},
+                    {"CODEYE_PILOT_REVIEW_OUTPUT_TOKENS": "10"}):
+            with self.assertRaises(SystemExit, msg=bad):
+                settings(bad)
+
 
 class EchoAuditTests(unittest.TestCase):
     def test_exempted_ids_must_come_from_this_variants_model_output(self):

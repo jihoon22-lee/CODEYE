@@ -1527,8 +1527,15 @@ def explore_turns_upper(budget):
 def review_agent_args(args, root_id, budget, timeout_s):
     """The codeye agent options of a review batch: the model, its relay, the call ceiling, the
     optional model call time limit (seconds, passed as a duration) and the operator budget."""
-    out = ["--model-source-root", root_id, "--opencode", args.opencode, "--model", args.model,
-           "--model-relay-file", args.relay_file, "--review-max-calls", str(args.review_max_calls)]
+    return ["--model-source-root", root_id, "--opencode", args.opencode, "--model", args.model,
+            "--model-relay-file", args.relay_file, "--review-max-calls", str(args.review_max_calls),
+            *agent_setting_args(budget, timeout_s)]
+
+
+def agent_setting_args(budget, timeout_s):
+    """The codeye agent options of the review settings (agent_budget, model_timeout), as the agent
+    takes them; shared with the regression run (regression_pilot.py)."""
+    out = []
     if timeout_s is not None:
         out += ["--model-timeout", f"{timeout_s}s"]
     for name, value in (budget or {}).items():

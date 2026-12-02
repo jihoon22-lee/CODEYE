@@ -29,6 +29,48 @@ FIXED_INPUTS = {"modules": "fixtures/modules/input", "caller-closes": "internal/
 DEFAULT_PILOT_COMMIT = "bcfad99"
 
 
+# The review settings a regression run passes to its agents (the same options as `codeye agent`
+# and quality_eval.py run), from the environment of `test_postgres.py --pilot`. Each variable
+# holds the option's value; CODEYE_PILOT_MODEL_EXPLORE is a switch (1 turns it on).
+SETTING_VARIABLES = {
+    "model_explore": "CODEYE_PILOT_MODEL_EXPLORE",
+    "model_explore_budget": "CODEYE_PILOT_MODEL_EXPLORE_BUDGET",
+    "model_effort": "CODEYE_PILOT_MODEL_EFFORT",
+    "model_roles": "CODEYE_PILOT_MODEL_ROLES",
+    "model_timeout": "CODEYE_PILOT_MODEL_TIMEOUT",
+    "review_output_tokens": "CODEYE_PILOT_REVIEW_OUTPUT_TOKENS",
+}
+
+
+def pilot_settings(environ):
+    """(agent_budget, timeout seconds) of the review settings in environ, validated as
+    quality_eval.py validates its run options (agent_budget, model_timeout); ({}, None) without
+    any. A malformed value stops the run before anything starts."""
+    import argparse
+    import quality_eval
+
+    def number(name):
+        text = environ.get(SETTING_VARIABLES[name], "").strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            raise SystemExit(f"{SETTING_VARIABLES[name]} must be an integer, got {text!r}") from None
+
+    switch = environ.get(SETTING_VARIABLES["model_explore"], "").strip()
+    if switch not in ("", "0", "1"):
+        raise SystemExit(f"{SETTING_VARIABLES['model_explore']} must be 1 or 0, got {switch!r}")
+    args = argparse.Namespace(
+        model_explore=switch == "1",
+        model_explore_budget=environ.get(SETTING_VARIABLES["model_explore_budget"]) or None,
+        model_effort=environ.get(SETTING_VARIABLES["model_effort"]) or None,
+        model_roles=environ.get(SETTING_VARIABLES["model_roles"]) or None,
+        model_timeout=number("model_timeout"), review_output_tokens=number("review_output_tokens"),
+        review_request_bytes=None)
+    return quality_eval.agent_budget(args) or {}, quality_eval.model_timeout(args)
+
+
 def pilot_commit(root):
     name = os.environ.get("CODEYE_PILOT_COMMIT") or DEFAULT_PILOT_COMMIT
     return subprocess.check_output(["git", "rev-parse", name + "^{commit}"], cwd=root, text=True).strip()
@@ -186,7 +228,7 @@ def _test_ledger(ledger):
 _UNREAD = ("artifact_rejected", "review_lineage_mismatch", "unrecognized_artifact", "result_manifest", "analysis_artifact_missing")
 
 
-def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None):
+def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=()):
     """The conditions registered before a paid run with slices (docs/EVALUATION.md#회귀-집합-실행).
 
     Small synthetic cases need no model call in a follow-up slot. Their review calls use the pinned
@@ -222,6 +264,10 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None)
     from bundle_checks.review import pack_selection
 
     _, roles = pack_selection(("go",))
+    # An exploring role's calls carry the exploration instructions as one more pack file
+    # (reviewpack.WithExploration), so their pinned digest is that selection's.
+    explored = pack_selection(("go",), exploration=True)[1]
+    roles = {r: explored[r] if r in explorers else v for r, v in roles.items()}
     test = _test_ledger(ledger)
     failures, pilot = [], None
     for row in rows:
@@ -319,10 +365,21 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None)
         elif not isinstance(exposed, int) or exposed < len(exposed_paths):
             failures.append(f"pilot: llm_exposed_files {exposed} below {len(exposed_paths)} distinct files")
     if ledger is not None:
-        bad = [r.get("type") for r in (json.loads(line) for line in Path(ledger).read_text().splitlines() if line.strip())
-               if r.get("type") in ("refused", "blocked")]
+        entries = [json.loads(line) for line in Path(ledger).read_text().splitlines() if line.strip()]
+        bad = [r.get("type") for r in entries if r.get("type") in ("refused", "blocked")]
         if bad:
             failures.append(f"relay ledger: {len(bad)} refused or blocked requests")
+        if explorers:
+            # Direct reading on: every request of an exploring role declares the platform tools
+            # (quality_eval.exploration_gap); one without them means the agents never offered them.
+            import quality_eval
+            requests = quality_eval.ledger_delta(entries)["requests"]
+            gap = quality_eval.exploration_gap(requests, explorers)
+            if gap:
+                failures.append(f"relay ledger: direct reading is on for {', '.join(explorers)} but requests went "
+                                f"without the platform tools {gap}")
+            if pilot is not None:
+                pilot["exploring_turns"] = sum(1 for q in requests if quality_eval.exploring_turn(q))
     return failures, pilot
 
 
@@ -372,6 +429,14 @@ def run(base, root, env, web=True, coverage_check=True):
     git_smoke = not selected or "git" in selected
     if not dataset and not git_smoke:
         raise ValueError("선택한 사례가 없습니다")
+    import quality_eval
+    budget, timeout_s = pilot_settings(os.environ)
+    setting_args = quality_eval.agent_setting_args(budget, timeout_s)
+    explorers = quality_eval.exploring_roles(budget)
+    # What the agents were given, next to the results (check_coverage reads it).
+    (output / "agent-settings.json").write_text(json.dumps(
+        {"agent_budget": budget, "model_timeout_seconds": timeout_s, "exploring_roles": list(explorers),
+         "agent_args": setting_args}, ensure_ascii=False, indent=2) + "\n")
 
     def agent_args(root_id):
         return [
@@ -388,6 +453,8 @@ def run(base, root, env, web=True, coverage_check=True):
             # 파일럿 사본의 Python·JS 모듈은 ruff·eslint가 판정에 필요하다. name=path를 공백으로
             # 구분해 주면 에이전트 플래그 --name path가 된다(예: ruff=/abs/ruff node=/abs/node).
             *[a for spec in os.environ.get("CODEYE_PILOT_TOOLS", "").split() for a in ("--" + spec.partition("=")[0], spec.partition("=")[2])],
+            # 검토 설정(직접 읽기, effort, 역할별 설정, 호출 제한시간, 출력 상한).
+            *setting_args,
         ]
 
     if web:
@@ -528,7 +595,8 @@ def run(base, root, env, web=True, coverage_check=True):
             )
         if coverage_check:
             ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
-            failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"))
+            failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
+                                             explorers=explorers)
             (output / "coverage-check.json").write_text(
                 json.dumps({"failures": failures, "pilot": pilot}, ensure_ascii=False, indent=2) + "\n")
             print("coverage", json.dumps(pilot, ensure_ascii=False), flush=True)
@@ -608,11 +676,17 @@ def dry_run(args, root):
                CODEYE_PILOT_CASES=args.cases, CODEYE_PILOT_LEDGER=str(args.ledger))
     for key in MODEL_KEY_VARIABLES:
         env.pop(key, None)
+    settings = {SETTING_VARIABLES["model_explore"]: "1" if args.model_explore else None,
+                SETTING_VARIABLES["model_explore_budget"]: args.model_explore_budget,
+                SETTING_VARIABLES["model_effort"]: args.model_effort, SETTING_VARIABLES["model_roles"]: args.model_roles,
+                SETTING_VARIABLES["model_timeout"]: args.model_timeout,
+                SETTING_VARIABLES["review_output_tokens"]: args.review_output_tokens}
     for key, value in (("CODEYE_PILOT_GITLEAKS", args.gitleaks), ("CODEYE_PILOT_REVIEW_MAX_CALLS", args.max_calls), ("CODEYE_PILOT_COMMIT", args.pilot_commit),
-                       ("CODEYE_PILOT_TOOLS", " ".join(args.tool or []))):
+                       ("CODEYE_PILOT_TOOLS", " ".join(args.tool or [])), *settings.items()):
         env.pop(key, None)
         if value:
             env[key] = str(value)
+    pilot_settings(env)  # a malformed setting stops before the database and the build
     os.environ.clear()
     os.environ.update(env)
     with tempfile.TemporaryDirectory(prefix="codeye-pilot-dry-") as directory:
@@ -640,6 +714,17 @@ if __name__ == "__main__":
     parser.add_argument("--gitleaks")
     parser.add_argument("--tool", action="append", help="agent tool flag as name=path, e.g. ruff=/abs/ruff (repeatable)")
     parser.add_argument("--max-calls", type=int)
+    # Review settings of the agents (codeye agent's options of the same names; validated as
+    # quality_eval.py run validates them). --pilot takes them as CODEYE_PILOT_* variables.
+    parser.add_argument("--model-explore", action="store_true", help="investigate and verify calls read the snapshot "
+                        "through the platform's tools (needs a --messages-front Claude relay)")
+    parser.add_argument("--model-explore-budget", metavar="JSON", help="exploration budget, a JSON object of "
+                        "tool_calls, bytes, read_lines, read_bytes, grace (0: the default)")
+    parser.add_argument("--model-effort", help="reasoning effort of every review call")
+    parser.add_argument("--model-roles", metavar="JSON", help="per-role settings: effort, output_tokens, "
+                        "timeout_seconds, explore")
+    parser.add_argument("--model-timeout", type=int, metavar="SECONDS", help="model call time limit, 1..1800 seconds")
+    parser.add_argument("--review-output-tokens", type=int, help="output cap of one review call")
     parser.add_argument("--pilot-commit", help="commit of this repository the pilot copies (default bcfad99)")
     parser.add_argument("--build-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--no-coverage-check", action="store_true", help="baseline build without slices")
