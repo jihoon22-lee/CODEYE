@@ -1,24 +1,8 @@
-/* The report palette is local to the report. The rest of the project workspace
-   and archived, flat HTML export keep their own styling. */
+/* The report's layout and its surfaces. Colours come from the shared tokens through the
+   --report-* names (report.css), so the report has the theme of the page it is on: the web
+   app's choice, or the viewer's system setting for a saved HTML file. */
 .review-theme:is(.web-report, .report-export) {
-  --report-canvas: #151a1e;
-  --report-surface: #1d242a;
-  --report-raised: #252f36;
-  --report-ink: #ecf0f2;
-  --report-muted: #acb8c1;
-  --report-line: #3b4852;
-  --report-blue: #8bd2df;
-  --report-blue-soft: #253c46;
-  --report-code: #101519;
-  --report-code-ink: #e5ebef;
-  --report-code-line: #a9bcc5;
-  --report-good: #99d9ae;
-  --report-warn: #edc585;
-  --report-bad: #f5a9a3;
-  --tblr-primary-fg: #152126;
   --tblr-shadow-card: none;
-  --tblr-yellow: var(--report-warn);
-  color-scheme: dark;
   background: var(--report-canvas);
   color: var(--report-ink);
   font-size: .94rem;
@@ -213,8 +197,8 @@
   max-height: 20rem;
 }
 .review-theme .source-line-number { color: var(--report-code-line); }
-.review-theme .report-selected-source .source-line[data-focus='true'] { background: #273e49; color: #fff; box-shadow: inset 3px 0 var(--report-blue); }
-.review-theme .report-selected-source .source-line[data-focus='true'] .source-line-number { font-weight: 750; color: #cae9ee; }
+.review-theme .report-selected-source .source-line[data-focus='true'] { background: var(--cy-code-focus); color: var(--report-code-ink); box-shadow: inset 3px 0 var(--report-blue); }
+.review-theme .report-selected-source .source-line[data-focus='true'] .source-line-number { font-weight: 750; color: var(--report-code-ink); }
 .review-theme .report-selected-source[data-wrap='true'] .source-window > code { min-inline-size: 0; }
 .review-theme .report-selected-source[data-wrap='true'] .source-line { display: grid; grid-template-columns: 5ch minmax(0,1fr); }
 .review-theme .report-selected-source[data-wrap='true'] .source-line-code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -296,22 +280,8 @@
 
 @media print {
   @page { size: A4 portrait; margin: 13mm; }
+  /* White paper: tokens.css prints in the light theme on a white canvas. */
   .review-theme:is(.web-report,.report-export) {
-    --report-canvas: #f7f1e6;
-    --report-surface: #fffdf7;
-    --report-raised: #f2ebdf;
-    --report-ink: #26221c;
-    --report-muted: #514a3c;
-    --report-line: #9c9382;
-    --report-blue: #344b40;
-    --report-blue-soft: #efe7d8;
-    --report-code: #f1ebe0;
-    --report-code-ink: #28241e;
-    --report-code-line: #514a3c;
-    --report-good: #27583b;
-    --report-warn: #6f4c18;
-    --report-bad: #842e28;
-    color-scheme: light;
     background: var(--report-canvas);
     font-size: 9pt;
   }

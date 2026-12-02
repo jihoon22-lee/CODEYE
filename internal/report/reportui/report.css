@@ -1,13 +1,22 @@
 .review-theme {
-  --report-canvas: #f5f7fb;
-  --report-surface: #fff;
-  --report-ink: #18243a;
-  --report-muted: #4e6077;
-  --report-line: #dce4ed;
-  --report-blue: #244fa3;
-  --report-blue-soft: #eaf1fd;
-  --report-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --report-heading-font: "CODEYE Noto Sans KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  /* The report's names for the shared tokens (tokens.css): the same colours as the app, in the
+     theme the page uses. --report-blue is the accent (the name predates the green accent). */
+  --report-canvas: var(--cy-canvas);
+  --report-surface: var(--cy-surface);
+  --report-raised: var(--cy-sunken);
+  --report-ink: var(--cy-ink);
+  --report-muted: var(--cy-ink-muted);
+  --report-line: var(--cy-line);
+  --report-blue: var(--cy-accent);
+  --report-blue-soft: var(--cy-accent-soft);
+  --report-code: var(--cy-code-bg);
+  --report-code-ink: var(--cy-code-ink);
+  --report-code-line: var(--cy-code-muted);
+  --report-good: var(--cy-ok);
+  --report-warn: var(--cy-warn);
+  --report-bad: var(--cy-bad);
+  --report-mono: var(--cy-mono);
+  --report-heading-font: var(--cy-font);
 
   /* The Tabler subset uses these variables from its theme. */
   --tblr-body-color: var(--report-ink);
@@ -24,15 +33,15 @@
   --tblr-border-radius: .5rem;
   --tblr-border-radius-sm: .4rem;
   --tblr-border-radius-lg: .85rem;
-  --tblr-shadow-card: 0 1px 2px #172c4a08;
+  --tblr-shadow-card: none;
   --tblr-shadow-input: none;
-  --tblr-focus-ring: 2px solid var(--report-blue);
+  --tblr-focus-ring: 2px solid var(--cy-focus);
   --tblr-focus-ring-offset: 3px;
   --tblr-primary: var(--report-blue);
-  --tblr-primary-fg: #fff;
+  --tblr-primary-fg: var(--cy-accent-on);
   --tblr-link-hover-color: var(--report-blue);
-  --tblr-yellow: #80501a;
-  --tblr-black: #000;
+  --tblr-yellow: var(--report-warn);
+  --tblr-black: var(--report-ink);
   --tblr-hover-bg: var(--report-blue-soft);
   --tblr-font-weight-medium: 600;
   --tblr-font-weight-semibold: 700;
@@ -40,7 +49,6 @@
   --tblr-body-font-size: .9rem;
 
   container: codeye-report / inline-size;
-  color-scheme: light;
   color: var(--report-ink);
   font-family: var(--report-heading-font);
   font-size: 1rem;
@@ -56,7 +64,7 @@
 }
 
 .review-theme :focus-visible {
-  outline: 2px solid var(--report-blue);
+  outline: 3px solid var(--cy-focus);
   outline-offset: 3px;
 }
 
@@ -90,8 +98,8 @@
   width: 2.15rem;
   height: 2.15rem;
   place-items: center;
-  color: #fff;
-  background: #254e9b;
+  color: var(--cy-accent-on);
+  background: var(--cy-accent);
   border-radius: .6rem;
 }
 
@@ -248,31 +256,31 @@
 .review-theme .source-window > code { display: block; min-inline-size: max-content; white-space: pre; overflow-wrap: normal; }
 .review-theme .source-line { display: block; white-space: pre; }
 .review-theme .source-line-number { display: inline-block; inline-size: 5ch; padding-inline-end: 1ch; text-align: end; user-select: none; }
-.review-theme .report-selected-source .source-line[data-focus='true'] { background: #314a68; color: #fff; }
+.review-theme .report-selected-source .source-line[data-focus='true'] { background: var(--cy-code-focus); color: var(--cy-code-ink); }
 
 .report-group {
-  --report-tone: var(--report-blue);
-  --report-tone-soft: var(--report-blue-soft);
-  --report-tone-line: #c8daf9;
+  --report-tone: var(--cy-accent);
+  --report-tone-soft: var(--cy-accent-soft);
+  --report-tone-line: var(--cy-line);
   margin-block: 1.45rem;
 }
 
 .report-group[data-tone="action"] {
-  --report-tone: #a33041;
-  --report-tone-soft: #fff0f1;
-  --report-tone-line: #f0c5cd;
+  --report-tone: var(--cy-bad);
+  --report-tone-soft: var(--cy-bad-soft);
+  --report-tone-line: var(--cy-bad-edge);
 }
 
 .report-group[data-tone="strength"] {
-  --report-tone: #176049;
-  --report-tone-soft: #e7f5ee;
-  --report-tone-line: #baddcf;
+  --report-tone: var(--cy-ok);
+  --report-tone-soft: var(--cy-ok-soft);
+  --report-tone-line: var(--cy-ok-edge);
 }
 
 .report-group[data-tone="pending"] {
-  --report-tone: #815114;
-  --report-tone-soft: #fff3da;
-  --report-tone-line: #e9d3a1;
+  --report-tone: var(--cy-warn);
+  --report-tone-soft: var(--cy-warn-soft);
+  --report-tone-line: var(--cy-warn-edge);
 }
 
 .report-group-title {
@@ -602,9 +610,9 @@
   --tblr-btn-padding-x: .55rem;
   --tblr-btn-padding-y: .38rem;
   --tblr-btn-font-size: .8rem;
-  --tblr-btn-hover-color: #1b438c;
+  --tblr-btn-hover-color: var(--cy-accent-hover);
   --tblr-btn-hover-bg: var(--report-blue-soft);
-  --tblr-btn-hover-border-color: #c3d5f1;
+  --tblr-btn-hover-border-color: var(--cy-line);
   min-height: 2.15rem;
   text-decoration: none;
   gap: .35rem;
@@ -640,10 +648,10 @@
   margin: .35rem 0 .6rem;
   padding: .85rem 1rem;
   overflow: auto;
-  border: 1px solid #273e5e;
+  border: 1px solid var(--cy-line);
   border-radius: .6rem;
-  color: #e9f1ff;
-  background: #142540;
+  color: var(--cy-code-ink);
+  background: var(--cy-code-bg);
   font-family: var(--report-mono);
   font-size: .81rem;
   line-height: 1.6;

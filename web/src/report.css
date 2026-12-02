@@ -6,7 +6,7 @@
   --surface-2: var(--report-canvas);
   --border: var(--report-line);
   --accent: var(--report-blue);
-  --accent-hover: #1b438c;
+  --accent-hover: var(--cy-accent-hover);
   --accent-soft: var(--report-blue-soft);
   --focus: var(--report-blue);
 }
@@ -55,7 +55,7 @@
   gap: .35rem;
   color: var(--tblr-badge-color);
   background: var(--tblr-fill-tertiary);
-  border-color: #a7c3ed45;
+  border-color: var(--report-line);
   white-space: normal;
 }
 
@@ -147,7 +147,7 @@
 .web-report .btn-ghost-primary {
   --tblr-btn-icon-size: 1.02rem;
   --tblr-btn-hover-color: var(--report-blue);
-  --tblr-btn-hover-border-color: #c3d5f1;
+  --tblr-btn-hover-border-color: var(--report-line);
   --tblr-btn-hover-bg: var(--report-blue-soft);
   color: var(--report-blue);
   background: var(--report-surface);
@@ -184,8 +184,8 @@
   border-top: 1px solid var(--report-line);
 }
 .web-report .report-excerpt pre { margin-bottom: 0; }
-.web-report .source-window { background: #142540; border-radius: .6rem; color: #e9f1ff; max-height: 23rem; }
-.web-report .source-line-number { color: #b3c5e1; }
+.web-report .source-window { background: var(--report-code); border: 1px solid var(--report-line); border-radius: .6rem; color: var(--report-code-ink); max-height: 23rem; }
+.web-report .source-line-number { color: var(--report-code-line); }
 .web-report .report-selected-source .source-window > code { white-space: pre; overflow-wrap: normal; }
 
 .web-report .report-finding { margin-block: .5rem; }
@@ -269,7 +269,7 @@
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: thin;
-    scrollbar-color: #b6c6db transparent;
+    scrollbar-color: var(--cy-line-strong) transparent;
     align-items: start;
     margin: 0;
     padding: .12rem;
@@ -434,7 +434,7 @@
   grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr);
   gap: .5rem;
   padding-block: .55rem;
-  border-bottom: 1px solid var(--border, #dbe4ee);
+  border-bottom: 1px solid var(--border, var(--cy-line));
 }
 
 .inspection-groups dd {
@@ -463,7 +463,7 @@
 .inspection-clone-group {
   padding: .5rem 0 .35rem .7rem;
   margin-block: .55rem;
-  border-inline-start: 2px solid var(--border, #dbe4ee);
+  border-inline-start: 2px solid var(--border, var(--cy-line));
 }
 
 @media (max-width: 480px) {
