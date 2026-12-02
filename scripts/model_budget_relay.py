@@ -184,6 +184,7 @@ PRICED_CACHE_CREATION = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens
 STANDARD_USAGE_LABELS = {"service_tier": (None, "standard"), "speed": (None, "standard"),
                          "inference_geo": (None, "global", "not_available")}
 FRONT_PATH = "/v1/messages"
+FRONT_ACCEPT = ("*/*", "application/json", "text/event-stream")
 # Stop reasons that deliver a turn on the front: a tool call is a turn.
 FRONT_FINISH = ("end_turn", "max_tokens", "tool_use")
 # Token kinds a front turn is settled and reported by (cache_write sums both
@@ -2139,7 +2140,11 @@ class Gateway:
                 self.log({"event": "rejected", "code": refused.code, "turn": prepared["front"]["turn"]})
                 raise RequestRejected(400, refused.code) from None
             outcome = None
-            extra = {"Accept": "text/event-stream" if prepared["stream"] else "application/json"}
+            # The client's Accept when it is one a Messages client sends (the
+            # body's stream field decides the reply's shape either way).
+            accept = next((v for k, v in headers.items() if str(k).lower() == "accept"), None)
+            extra = {"Accept": accept if accept in FRONT_ACCEPT
+                     else "text/event-stream" if prepared["stream"] else "application/json"}
             if prepared["betas"]:
                 extra["anthropic-beta"] = ",".join(prepared["betas"])
             raw = b""

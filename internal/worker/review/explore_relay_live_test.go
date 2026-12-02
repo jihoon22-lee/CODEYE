@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -26,9 +27,9 @@ import (
 // a file this test rewrites before every call, CODEYE_TEST_FRONT_DUMP=DIR)
 // with CODEYE_TEST_OPENCODE_BIN the OpenCode binary and python3 on PATH.
 // The test starts its own relays (scripts/model_budget_relay.py
-// --test-upstream, a fresh test ledger each) in front of the fake, so a
-// ledger holds only the turns of its subtest. Linux and macOS only (the
-// relay locks its ledger with fcntl).
+// --test-upstream --messages-front, a fresh test ledger each) in front of
+// the fake, so a ledger holds only the turns of its subtest. Linux and
+// macOS only (the relay locks its ledger with fcntl).
 func TestLiveExplorationThroughTheRelay(t *testing.T) {
 	fake, plan, dump, bin := os.Getenv("CODEYE_TEST_FRONT_FAKE"), os.Getenv("CODEYE_TEST_FRONT_PLAN"), os.Getenv("CODEYE_TEST_FRONT_DUMP"), os.Getenv("CODEYE_TEST_OPENCODE_BIN")
 	if fake == "" || plan == "" || dump == "" || bin == "" {
@@ -50,7 +51,7 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		dir := t.TempDir()
 		ready, ledger = filepath.Join(dir, "ready.json"), filepath.Join(dir, "ledger.jsonl")
 		args := append([]string{relayScript, "--ready-file", ready, "--ledger", ledger, "--model", model, "--test-upstream", fake,
-			"--effort", "medium"}, extra...)
+			"--messages-front"}, extra...)
 		cmd := exec.Command(python, args...)
 		for _, kv := range os.Environ() {
 			if k, _, _ := strings.Cut(kv, "="); k != "ANTHROPIC_API_KEY" && k != "CLAUDE_API_KEY" && k != "OPENAI_API_KEY" {
@@ -181,6 +182,17 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 			Input: input, Explore: s.explorer}
 		return cfg.Review(t.Context(), &executor.Executor{}, q), s
 	}
+	// plainCall is a review call that does not explore.
+	plainCall := func(cfg opencode.Config) opencode.Reply {
+		t.Helper()
+		cfg.Executable, cfg.Timeout = bin, 2*time.Minute
+		if err := cfg.ValidSettings(); err != nil {
+			t.Fatal(err)
+		}
+		q := opencode.Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: record.StageInvestigate, Instructions: "Return candidates.",
+			Input: input}
+		return cfg.Review(t.Context(), &executor.Executor{}, q)
+	}
 	viaRelay := func(ready string, budget explore.Budget) opencode.Config {
 		return opencode.Config{Model: "codeye-gateway/" + model, RelayFile: ready, ExploreBudget: budget, Roles: roles}
 	}
@@ -195,7 +207,7 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		r, s := call(j, viaRelay(ready, explore.Budget{}))
 		x := r.Exploration
 		if r.Reason != "" || x == nil || len(x.Calls) != 2 || x.Calls[0].EvidenceID == "" || x.Calls[1].Hits == 0 || x.Turns != 3 ||
-			x.Digest != record.ToolDigest(x.Calls) || r.Cleanup != executor.CleanupConfirmed || r.Effort != "medium" {
+			x.Digest != record.ToolDigest(x.Calls) || r.Cleanup != executor.CleanupConfirmed || r.Effort != "" {
 			t.Fatalf("%+v %+v", r, x)
 		}
 		c := newCiter(j.Snapshot.Digest, s.explorer.excerpts(x.Served))
@@ -220,7 +232,7 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		var tokens [4]int64
 		for i, res := range reserves {
 			if res["api"] != "messages" || res["conversation"] != conversation || num(res["turn"]) != int64(i+1) || res["role_hint"] != "investigate" ||
-				res["effort"] != "medium" || num(res["output_cap"]) != 4096 {
+				res["effort"] != nil || res["effort_source"] != "absent" || num(res["output_cap"]) != 4096 {
 				t.Fatalf("reserve %d: %v", i, res)
 			}
 			st := settles[i]
@@ -283,8 +295,9 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		if h := relayedHeaders["anthropic-beta"]; !strings.Contains(h, "thinking-binding-controls-2026-08-01") {
 			t.Fatalf("beta header not forwarded: %v", relayedHeaders)
 		}
-		if cfgEffort := last["output_config"].(map[string]any)["effort"]; cfgEffort != "medium" {
-			t.Fatalf("effort %v", cfgEffort)
+		// The role names no effort, so the request names none.
+		if config, named := last["output_config"]; named {
+			t.Fatalf("output_config %v", config)
 		}
 		t.Logf("tokens input %d, cache write %d, cache read %d, output %d; product usage %+v", tokens[0], tokens[1], tokens[2], tokens[3], r.Usage)
 	})
@@ -300,8 +313,7 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		if err := os.WriteFile(cred, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r, _ := call(j, opencode.Config{Model: "anthropic/" + model, CredentialFile: cred,
-			Roles: map[string]opencode.RoleSetting{"investigate": {OutputTokens: 4096, Effort: "medium"}}})
+		r, _ := call(j, opencode.Config{Model: "anthropic/" + model, CredentialFile: cred, Roles: roles})
 		files := dumped()
 		if r.Reason != "" || len(files) != 3 {
 			t.Fatalf("direct call: %+v, %d requests", r, len(files))
@@ -346,6 +358,56 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		for _, h := range []string{"anthropic-beta", "anthropic-version"} {
 			if relayedHeaders[h] != directHeaders[h] {
 				t.Fatalf("%s: relayed %q direct %q", h, relayedHeaders[h], directHeaders[h])
+			}
+		}
+	})
+
+	t.Run("a call that does not explore goes through the front as a direct Anthropic call", func(t *testing.T) {
+		ready, ledger := startRelay(t)
+		clearDump()
+		setPlan("served")
+		r := plainCall(opencode.Config{Model: "codeye-gateway/" + model, RelayFile: ready, Roles: roles})
+		files := dumped()
+		if r.Reason != "" || r.Effort != "" || r.Exploration != nil || len(files) != 1 {
+			t.Fatalf("relayed call: %+v, %d requests", r, len(files))
+		}
+		relayedBody, relayedHdr := payload(t, files[0]), headers(t, files[0])
+		rs := settled(t, ledger)
+		reserves := ofType(rs, "reserve")
+		if len(reserves) != 1 || reserves[0]["api"] != "messages" || num(reserves[0]["turn"]) != 1 || reserves[0]["effort_source"] != "absent" ||
+			reserves[0]["role_hint"] != "investigate" || ofType(rs, "settle")[0]["status"] != "ok" {
+			t.Fatalf("ledger %v", rs)
+		}
+		clearDump()
+		cred := filepath.Join(t.TempDir(), "model.json")
+		body := `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + fake + `/v1"}`
+		if err := os.WriteFile(cred, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d := plainCall(opencode.Config{Model: "anthropic/" + model, CredentialFile: cred, Roles: roles})
+		files = dumped()
+		if d.Reason != "" || len(files) != 1 {
+			t.Fatalf("direct call: %+v, %d requests", d, len(files))
+		}
+		directBody, directHdr := payload(t, files[0]), headers(t, files[0])
+		if _, named := relayedBody["output_config"]; named {
+			t.Fatalf("relayed output_config %v", relayedBody["output_config"])
+		}
+		// Two calls differ only in their per-call workspace (its paths and
+		// the proof the attachment carries) and in the provider part of the
+		// model ID OpenCode's system prompt names.
+		perCall := regexp.MustCompile(`[0-9a-f]{64}|` + regexp.QuoteMeta(os.TempDir()) + `[^"\\\s]*`)
+		normal := func(p map[string]any) string {
+			b, _ := json.Marshal(p)
+			s := strings.ReplaceAll(string(b), executor.GatewayProvider+"/"+model, "anthropic/"+model)
+			return perCall.ReplaceAllString(s, "<per-call>")
+		}
+		if a, b := normal(relayedBody), normal(directBody); a != b {
+			t.Fatalf("relayed request\n%s\ndirect request\n%s", a, b)
+		}
+		for _, h := range []string{"anthropic-beta", "anthropic-version", "content-type", "accept"} {
+			if relayedHdr[h] != directHdr[h] {
+				t.Fatalf("%s: relayed %q direct %q", h, relayedHdr[h], directHdr[h])
 			}
 		}
 	})

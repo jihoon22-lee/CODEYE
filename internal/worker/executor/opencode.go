@@ -39,13 +39,11 @@ type LocalModelRelay struct {
 	BaseURL string `json:"base_url"`
 	Token   string `json:"token"`
 	Model   string `json:"model"`
-	// ToolRoundTrips is RelayMessagesFront when the relay also serves the
-	// Anthropic Messages API at BaseURL for the tool round trips of an
-	// exploring call (a Claude relay); "" when it serves chat completions
-	// only. Effort is the relay's default effort, which an exploring call
-	// through that front names when its role names none.
+	// ToolRoundTrips is RelayMessagesFront when the relay serves the
+	// Anthropic Messages API at BaseURL (a Claude relay started with
+	// --messages-front): every call through it goes there, as built for a
+	// direct Anthropic call. "" when it serves chat completions only.
 	ToolRoundTrips string `json:"tool_round_trips"`
-	Effort         string `json:"effort"`
 	// OutputTokens and ContextTokens are the limits the profile declares
 	// for the model, set by the adapter from the review budget (never read
 	// from the descriptor).
@@ -202,7 +200,8 @@ func RelayProvider(r *LocalModelRelay) *ModelProvider {
 }
 
 // RelayFrontProvider is the QA relay's Messages front as a model provider:
-// OpenCode's Anthropic package against the relay, for an exploring call.
+// OpenCode's Anthropic package against the relay, for every call through a
+// relay that declares the front.
 func RelayFrontProvider(r *LocalModelRelay) *ModelProvider {
 	return &ModelProvider{ID: GatewayProvider, APIKey: r.Token, BaseURL: r.BaseURL, relay: r, front: true}
 }
@@ -212,15 +211,6 @@ func (p *ModelProvider) Relay() bool { return p != nil && p.relay != nil }
 
 // RelayFront reports whether p is the QA relay's Messages front.
 func (p *ModelProvider) RelayFront() bool { return p.Relay() && p.front }
-
-// RelayEffort is the relay's default effort, "" for a provider that is not
-// the relay or a relay that names none.
-func (p *ModelProvider) RelayEffort() string {
-	if !p.Relay() {
-		return ""
-	}
-	return p.relay.Effort
-}
 
 // MeteredModel reports whether the budget relay accepts this upstream model
 // (scripts/model_budget_relay.py ALLOWED_MODELS: its OpenAI and Anthropic
@@ -246,11 +236,6 @@ func (r *LocalModelRelay) valid(name string) bool {
 	n, err := strconv.Atoi(u.Port())
 	switch r.ToolRoundTrips {
 	case "", RelayMessagesFront:
-	default:
-		return false
-	}
-	switch r.Effort {
-	case "", "low", "medium", "high", "xhigh", "max":
 	default:
 		return false
 	}

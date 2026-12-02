@@ -143,10 +143,10 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 func TestRelayFrontProfile(t *testing.T) {
 	tools := &ToolEndpoint{URL: "http://127.0.0.1:40001/mcp", Token: strings.Repeat("t", 43)}
 	relay := &LocalModelRelay{BaseURL: "http://127.0.0.1:4567/v1", Token: "tok-0123456789abcdef0123456789abcdef", Model: "claude-sonnet-5-5",
-		ToolRoundTrips: RelayMessagesFront, Effort: "low", OutputTokens: 16384, ContextTokens: 400000}
+		ToolRoundTrips: RelayMessagesFront, OutputTokens: 16384, ContextTokens: 400000}
 	front := RelayFrontProvider(relay)
 	front.Effort = "medium"
-	if !ToolCallVerified(front) || ToolCallVerified(RelayProvider(relay)) || EffortOption(front) != "effort" || !front.RelayFront() || front.RelayEffort() != "low" {
+	if !ToolCallVerified(front) || ToolCallVerified(RelayProvider(relay)) || EffortOption(front) != "effort" || !front.RelayFront() {
 		t.Fatal("front provider kind")
 	}
 	if !validOpenCode("codeye-gateway/claude-sonnet-5-5", front) {

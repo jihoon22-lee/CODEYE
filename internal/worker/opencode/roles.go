@@ -151,7 +151,7 @@ func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, k
 	case cfg.RelayFile != "" && !strings.HasPrefix(cfg.Model, executor.GatewayProvider+"/claude-"):
 		return bad("cannot run through the evaluation relay of " + cfg.Model + ": only a Claude relay carries tool round trips (its Messages front)")
 	case cfg.RelayFile != "" && known && !p.RelayFront():
-		return bad("cannot run through this evaluation relay: its descriptor declares no Messages front (tool_round_trips), and its chat completions front carries no tool round trips")
+		return bad("cannot run through this evaluation relay: its descriptor declares no Messages front (tool_round_trips: start the relay with --messages-front), and its chat completions front carries no tool round trips")
 	case cfg.RelayFile != "":
 		return nil
 	case cfg.ConfigFile != "":
