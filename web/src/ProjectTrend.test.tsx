@@ -196,9 +196,12 @@ describe('project trend', () => {
       Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
       render(<ReportPanel api={createApi({ fetch: m.fetch })} runID={run} comparison />);
       // The fold holding the comparison opens by itself; while the comparison is a placeholder
-      // the page does not move to it.
-      await waitFor(() => expect(document.querySelector('#report-comparison .skeleton')).not.toBeNull());
-      expect(m.calls.some(c => c.url.includes(`/runs/${run}/comparison`))).toBe(true);
+      // the page does not move to it. The placeholder shows as soon as the report does, and the
+      // request for the comparison goes out from an effect after that, so wait for both.
+      await waitFor(() => {
+        expect(document.querySelector('#report-comparison .skeleton')).not.toBeNull();
+        expect(m.calls.some(c => c.url.includes(`/runs/${run}/comparison`))).toBe(true);
+      });
       expect(document.activeElement?.id).not.toBe('comparison-title');
       expect(scrolled.some(el => el.id === 'report-comparison')).toBe(false);
       answer();
