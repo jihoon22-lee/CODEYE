@@ -190,7 +190,7 @@ func TestGoBuildCacheReclaimForDependencies(t *testing.T) {
 	}
 }
 
-// TC-591: eviction of a project whose cache file a stray process still
+// TC-597: eviction of a project whose cache file a stray process still
 // holds open never stops the pass: where the open file keeps the cache
 // from being moved or removed (Windows) the cache stays or is left as a
 // retired directory, the others go, and once the file is closed the next

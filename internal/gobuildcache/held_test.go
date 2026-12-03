@@ -146,7 +146,7 @@ func TestUncleanStopWithAFileHeldOpen(t *testing.T) {
 	}
 }
 
-// TC-590: the lock files live outside the caches (so on Windows an open
+// TC-596: the lock files live outside the caches (so on Windows an open
 // lock never keeps a cache from being renamed or removed, TC-562/563);
 // retiring a project whose attempt has ended removes its lock files, and
 // the agent's start prunes those of caches that are gone.
