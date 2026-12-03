@@ -76,18 +76,24 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 	if err != nil {
 		return classify(err)
 	}
-	defer conn.Release()
 	// Removers of artifact files (background deletions, the retention
-	// sweep) hold artifactFilesLock exclusively for one short batch: holding
-	// it shared from before the snapshot until fn returns keeps every listed
-	// content's file in place while it is copied.
+	// sweep, codeye cleanup) hold artifactFilesLock exclusively for one short
+	// batch: holding it shared from before the snapshot until fn returns
+	// keeps every listed content's file in place while it is copied.
 	if err := lockFilesShared(ctx, conn); err != nil {
+		conn.Release()
 		return err
 	}
 	defer func() {
 		unlock, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		_, _ = conn.Exec(unlock, "SELECT pg_advisory_unlock_shared($1)", artifactFilesLock)
+		if err := unlockFilesShared(unlock, conn); err != nil {
+			// The session lock must not go back to the pool with the
+			// connection (every removal would then wait as backup_in_progress):
+			// closing the connection ends the session and its locks.
+			_ = conn.Conn().Close(unlock)
+		}
+		conn.Release()
 	}()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -127,6 +133,20 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 		return classify(err)
 	}
 	return fn(p)
+}
+
+// unlockFilesShared releases the backup's shared artifact-file lock; an
+// error or a lock that was not held means the session state is unknown.
+// A variable so a test can make it fail.
+var unlockFilesShared = func(ctx context.Context, conn *pgxpool.Conn) error {
+	var ok bool
+	if err := conn.QueryRow(ctx, "SELECT pg_advisory_unlock_shared($1)", artifactFilesLock).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("artifact file lock was not held")
+	}
+	return nil
 }
 
 // backupLockWait bounds how long a backup waits for a file removal batch.
