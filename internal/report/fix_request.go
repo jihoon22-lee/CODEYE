@@ -161,6 +161,25 @@ func gitHubTitle(s string) string {
 	return gitHubInert(strings.ReplaceAll(fixOneLine(s), "`", "'"))
 }
 
+// openFence is the fence of the code block a body ends inside, or "". In an
+// issue body only the builder writes a line of backticks alone: stored text
+// outside a block has its backticks escaped, and a block's own text never
+// holds a run as long as its fence (fixFenced).
+func openFence(body string) string {
+	fence := ""
+	for _, line := range strings.Split(body, "\n") {
+		if len(line) < 3 || strings.Trim(line, "`") != "" {
+			continue
+		}
+		if fence == "" {
+			fence = line
+		} else if line == fence {
+			fence = ""
+		}
+	}
+	return fence
+}
+
 func fixRange(path string, start, end int) string {
 	if start == end {
 		return path + ":" + strconv.Itoa(start)
@@ -405,11 +424,24 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		ending := "\n" + in.Marker + "\n"
 		if len(body)+len(ending) > MaxIssueBody {
 			cut := "\n\n" + label("fix.issue_cut") + "\n"
-			n := MaxIssueBody - len(ending) - len(cut)
-			for n > 0 && !utf8.RuneStart(body[n]) {
-				n--
+			room := MaxIssueBody - len(ending) - len(cut)
+			// A code block the cut leaves open is closed so the note and the
+			// marker stay outside it.
+			n, closing := room, ""
+			for {
+				for n > 0 && !utf8.RuneStart(body[n]) {
+					n--
+				}
+				closing = ""
+				if fence := openFence(body[:n]); fence != "" {
+					closing = "\n" + fence
+				}
+				if n+len(closing) <= room || n <= 0 {
+					break
+				}
+				n = room - len(closing)
 			}
-			body = body[:n] + cut
+			body = body[:n] + closing + cut
 		}
 		res.Body = body + ending
 	}

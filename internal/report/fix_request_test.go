@@ -194,4 +194,17 @@ func TestFixRequestAsAGitHubIssue(t *testing.T) {
 	if len(long.Body) > MaxIssueBody || !strings.HasSuffix(long.Body, marker+"\n") || !strings.Contains(long.Body, Korean.Label("fix.issue_cut")) {
 		t.Fatalf("long body %d bytes", len(long.Body))
 	}
+	// Cut inside a stored excerpt: the code block is closed before the note
+	// and the marker, so neither shows as code.
+	r.Findings[i].Recommendation.Summary = "짧은 개선"
+	if len(r.Findings[i].Evidence) == 0 {
+		t.Fatal("the example finding has no evidence")
+	}
+	r.Findings[i].Evidence[0].Excerpt = &sourceexcerpt.Excerpt{StartLine: 1, EndLine: MaxIssueBody / 20,
+		Text: strings.Repeat("return value // ``` 코드\n", MaxIssueBody/20)}
+	fenced := fixRequestOf(t, r, r.Findings[i].ID, FixRequestInput{Target: FixRequestGitHubIssue, Marker: marker})
+	rest := strings.TrimSuffix(fenced.Body, marker+"\n")
+	if len(fenced.Body) > MaxIssueBody || rest == fenced.Body || openFence(rest) != "" || !strings.HasSuffix(rest, Korean.Label("fix.issue_cut")+"\n\n") {
+		t.Fatalf("cut inside a block %d bytes, open fence %q:\n%s", len(fenced.Body), openFence(rest), rest[max(0, len(rest)-300):])
+	}
 }
