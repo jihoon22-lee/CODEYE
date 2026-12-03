@@ -142,5 +142,43 @@
         "check_available_at": null
       }
     ]
-  }
+  },
+  "github_permissions": [
+    {"host": "github.com", "repository": "acme/widget", "checked_at": "2026-12-03T09:00:00Z", "token_kind": "classic", "scopes": ["read:org", "repo"], "account": "octo-platform", "installation": null,
+      "capabilities": [
+        {"name": "read_repository", "state": "granted", "reason": "read_request_succeeded"},
+        {"name": "read_contents", "state": "granted", "reason": "read_request_succeeded"},
+        {"name": "read_pull_requests", "state": "granted", "reason": "read_request_succeeded"},
+        {"name": "write_pull_request_comments", "state": "granted", "reason": "classic_scope"},
+        {"name": "write_issues", "state": "missing", "reason": "issues_disabled"},
+        {"name": "read_collaborator_permission", "state": "granted", "reason": "read_request_succeeded"}
+      ]},
+    {"host": "github.com", "repository": "acme/widget", "checked_at": "2026-12-03T09:01:00Z", "token_kind": "other", "scopes": null, "account": "octo-platform", "installation": null,
+      "capabilities": [
+        {"name": "read_repository", "state": "granted", "reason": "read_request_succeeded"},
+        {"name": "read_contents", "state": "granted", "reason": "read_request_succeeded"},
+        {"name": "read_pull_requests", "state": "missing", "reason": "github_forbidden"},
+        {"name": "write_pull_request_comments", "state": "unknown", "reason": "token_permissions_not_exposed"},
+        {"name": "write_issues", "state": "unknown", "reason": "token_permissions_not_exposed"},
+        {"name": "read_collaborator_permission", "state": "granted", "reason": "read_request_succeeded"}
+      ]},
+    {"host": "git.example.test", "repository": "platform/service", "checked_at": "2026-12-03T09:02:00Z", "token_kind": "app_installation", "scopes": null, "account": null, "installation": {"repository_selection": "selected", "total_count": 3, "includes_repository": false},
+      "capabilities": [
+        {"name": "read_repository", "state": "missing", "reason": "installation_excludes_repository"},
+        {"name": "read_contents", "state": "missing", "reason": "installation_excludes_repository"},
+        {"name": "read_pull_requests", "state": "missing", "reason": "installation_excludes_repository"},
+        {"name": "write_pull_request_comments", "state": "missing", "reason": "installation_excludes_repository"},
+        {"name": "write_issues", "state": "missing", "reason": "installation_excludes_repository"},
+        {"name": "read_collaborator_permission", "state": "missing", "reason": "installation_excludes_repository"}
+      ]},
+    {"host": "github.com", "repository": null, "checked_at": "2026-12-03T09:03:00Z", "token_kind": "classic", "scopes": [], "account": "octo-platform", "installation": null,
+      "capabilities": [
+        {"name": "read_repository", "state": "not_checked", "reason": "repository_not_given"},
+        {"name": "read_contents", "state": "not_checked", "reason": "repository_not_given"},
+        {"name": "read_pull_requests", "state": "not_checked", "reason": "repository_not_given"},
+        {"name": "write_pull_request_comments", "state": "missing", "reason": "classic_scope_missing"},
+        {"name": "write_issues", "state": "missing", "reason": "classic_scope_missing"},
+        {"name": "read_collaborator_permission", "state": "not_checked", "reason": "repository_not_given"}
+      ]}
+  ]
 }

@@ -44,13 +44,43 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
    }
    ```
 
-3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다. `codeye status`와 `codeye doctor --config`는 호스트별 인증정보 상태를 `configured`(저장됨), `missing`(토큰 출처는 있으나 저장된 것이 없음), `unreadable`(저장된 파일이나 토큰 파일을 읽을 수 없음)로 보인다. 값은 보이지 않는다. 관리자는 웹의 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**에서 같은 상태와 사유, 마지막 확인(서비스 시작이나 관리자가 저장된 토큰으로 보낸 `GET /user`의 결과·시각·주체)을 본다. **다시 확인**은 같은 요청을 한 번 더 보내고(호스트마다 1분에 한 번) 인증정보 파일은 바꾸지 않는다. 토큰의 scope·저장소별 권한은 확인하지 않는다. 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다. 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
+3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다. `codeye status`와 `codeye doctor --config`는 호스트별 인증정보 상태를 `configured`(저장됨), `missing`(토큰 출처는 있으나 저장된 것이 없음), `unreadable`(저장된 파일이나 토큰 파일을 읽을 수 없음)로 보인다. 값은 보이지 않는다. 관리자는 웹의 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**에서 같은 상태와 사유, 마지막 확인(서비스 시작이나 관리자가 저장된 토큰으로 보낸 `GET /user`의 결과·시각·주체)을 본다. **다시 확인**은 같은 요청을 한 번 더 보내고(호스트마다 1분에 한 번) 인증정보 파일은 바꾸지 않는다. 토큰의 scope와 저장소별 권한은 같은 화면의 **권한 확인**에서 본다([권한 확인](#권한-확인)). 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다. 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
 
 서비스는 시작 시 호스트별 `GET /user`로 계정을 확인한다. 401로 거부된 토큰은 저장하지 않는다. 인증이 필요한 소스에서 읽기 권한을 확인하지 못하면 `source_auth_required`, 연결에 실패하면 `source_unreachable`이 보고된다. `GH_TOKEN`·`GITHUB_TOKEN`은 설정에 지정한 경우에만 사용하며 `gh` 로그인과 기존 웹 사용자별 토큰은 사용하지 않는다.
 
 토큰은 `<state_dir>/secrets/github-platform.json`(권한 `0600`)에 저장된다. 이 파일은 컨트롤러와 에이전트가 읽는 사본이며 재부팅 뒤의 유일한 사본일 수 있다. 그래서 이번 시작에 토큰이 없으면(변수가 비었거나 `token_file`이 없거나 읽을 수 없거나 group·other가 읽을 수 있음) 이전 시작이 저장한 그 호스트의 항목을 그대로 두고 `no token on this start … keeping the credential stored by an earlier start, not checked now`를 출력한다. 유지한 항목에는 `unchecked` 표지가 붙고 `status`·`doctor`가 `stored_unchecked`(`no_token_last_start`)로 보인다. 토큰 파일이 문제면 저장된 항목이 있어도 `token_file=token_file_mode` 같은 값으로 따로 보인다. 유지한 토큰은 이번에 확인하지 않으므로 폐기됐다면 인증이 필요한 소스에서 `source_auth_required`가 보고된다.
 
 **저장된 인증정보를 없애려면** 설정에서 그 호스트의 `token_env`·`token_file` 항목을 지우거나 `git_hosts`에서 호스트를 빼거나 `github.enabled: false`로 두고 `codeye up`·`start`를 다시 실행한다. 변수만 비우거나 토큰 파일만 지우는 것으로는 없어지지 않는다(저장된 사본이 남는다). 거부된 토큰(401)은 저장하지 않고 저장돼 있던 항목도 지운다. 환경변수의 토큰이 거부되거나 형식이 틀리면 `token_file`로 넘어가지 않고 그 사유로 끝난다. 저장된 파일을 읽을 수 없을 때는 파일을 건드리지 않고 알리기만 한다. `token_file`은 일반 파일이어야 한다(링크·디렉터리·파이프는 거부). `token_env`에는 변수 **이름**만 적는다. 토큰처럼 보이는 값(`ghp_…`, `github_pat_…` 등)이나 64자보다 긴 값은 설정 검증이 값을 되풀이하지 않고 거부한다. 복원했다면 시작 환경에서 다시 공급한다.
+
+## 권한 확인
+
+관리자는 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**의 **권한 확인**에서 호스트와 저장소(`OWNER/REPO`, 비우면 토큰만)를 골라 플랫폼 계정이 그 저장소에서 CODEYE의 기능을 쓸 수 있는지 본다. 실행이나 단추를 누르기 전에 무엇이 막힐지 알기 위한 화면이며, 결과는 실행을 막지 않는다. API는 `GET /api/v1/admin/github-credentials/permissions?host=…&repository=…`이다. [API](API.md#계정과-관리자)
+
+| 권한 | CODEYE가 하는 일 | 없으면 | 주는 곳 |
+| --- | --- | --- | --- |
+| `read_repository` | 저장소 정보 읽기(`GET /repos/{owner}/{repo}`) | 이 저장소를 분석할 수 없다 | 저장소 접근(fine-grained: 저장소 선택과 Metadata) |
+| `read_contents` | 분석할 코드 가져오기 | 코드를 가져와 분석할 수 없다 | classic `repo`(공개 저장소는 scope 없이도), fine-grained Contents: Read |
+| `read_pull_requests` | PR 분석의 PR·변경 파일 읽기 | PR 분석을 요청할 수 없다 | classic `repo`, fine-grained Pull requests: Read |
+| `write_pull_request_comments` | PR 결과 댓글 쓰기·고치기 | PR에 결과 댓글을 남길 수 없다 | classic `repo`(공개 저장소는 `public_repo`), fine-grained Issues 또는 Pull requests: Read and write |
+| `write_issues` | 발견에서 이슈 만들기 | 발견에서 GitHub 이슈를 만들 수 없다 | classic `repo`(공개 저장소는 `public_repo`), fine-grained Issues: Read and write, 저장소의 Issues 켜기 |
+| `read_collaborator_permission` | 웹훅 멘션 작성자의 저장소 권한 조회 | PR 댓글 멘션으로 분석을 요청할 수 없다 | classic `repo`, fine-grained Metadata |
+
+권한마다 상태와 사유가 있다. 상태는 `granted`(가능), `missing`(GitHub가 막는다고 분명히 알려 줌), `unknown`(GitHub가 알려 주지 않아 모름), `not_checked`(확인이 그 전에 멈춤)다. `unknown`과 `not_checked`는 가능으로 보이지 않는다. 사유는 그 상태를 정한 사실이다(예: `classic_scope_missing`, `issues_disabled`, `github_forbidden`, `token_permissions_not_exposed`, `github_rate_limited`). 토큰 종류는 GitHub의 응답으로 정하고 토큰 글자로 추측하지 않는다.
+
+**확인하는 방법.** CODEYE는 **쓰기로 시험하지 않는다**. 시험 댓글·시험 이슈를 만들지 않고 GET 요청만 보낸다.
+
+1. `GET /user`로 계정과 토큰 종류를 본다. 응답에 `X-OAuth-Scopes` 헤더가 있으면 classic 토큰이고 그 값이 scope 목록이다(헤더가 비어 있으면 scope 없음). 401이면 모든 권한이 `missing`(`token_refused`)이다. 403이면 GitHub App 설치 토큰인지 보려고 `GET /installation/repositories`를 읽는다.
+2. 저장소를 주면 `GET /repos/{owner}/{repo}`(비공개 여부, 보관, Issues 켜짐), `GET …/commits?per_page=1`, `GET …/pulls?state=all&per_page=1`, `GET …/issues?state=all&per_page=1`(Issues가 켜져 있을 때), `GET …/collaborators/{계정}/permission`을 차례로 보낸다. 읽기가 성공하면 그 권한은 `granted`, 403·404이면 `missing`이다. 저장소 자체를 읽지 못하면(403·404) 모든 권한이 `missing`이다. 빈 저장소의 commits(409)는 `unknown`(`repository_empty`)이다.
+3. 쓰기 권한은 시험하지 않고 다음 순서로 정한다. 저장된 토큰이 없으면 `missing`(`no_credential`), 보관된 저장소는 `missing`(`repository_archived`), Issues가 꺼진 저장소의 `write_issues`는 `missing`(`issues_disabled`), 이슈 목록 읽기가 거부되면 `write_issues`가 `missing`, PR 목록과 이슈 목록이 모두 거부되면 `write_pull_request_comments`가 `missing`이다. 그 밖에 classic 토큰은 `repo`가 있거나 공개 저장소에 `public_repo`가 있으면 `granted`(`classic_scope`), 아니면 `missing`(`classic_scope_missing`)이다. classic이 아닌 토큰은 `unknown`(`token_permissions_not_exposed`)이다.
+4. 401, rate limit, 연결 실패·시간 초과(확인 전체 20초)를 만나면 남은 요청을 보내지 않고 나머지 권한을 `not_checked`와 그 사유로 둔다.
+
+결과는 저장하지 않는다. 같은 호스트·저장소·토큰의 결과를 controller 프로세스마다 30초 동안 다시 쓰며 화면과 API의 `checked_at`이 GitHub에 물은 시각이다. 토큰과 그 일부는 응답·로그·감사 어디에도 없다. 아무것도 바꾸지 않는 확인이라 감사하지 않는다.
+
+**발견의 이슈 단추.** 이슈를 만들 수 있는 사용자가 발견 카드의 **GitHub 이슈 만들기**를 펼치면 같은 확인(10초 제한, 같은 30초 재사용)으로 `write_issues`를 본다. `missing`이면 단추 대신 이유를 보이고(이슈 쓰기 권한 없음, 저장소의 이슈 꺼짐, 보관된 저장소, 저장소 없음, 토큰 거부), `unknown`·`not_checked`이면 단추를 그대로 두고 확인하지 못했다는 말을 덧붙인다. 그때는 GitHub가 만들 때 판단한다. viewer의 카드는 GitHub에 묻지 않는다.
+
+**GitHub 문서의 사실과 추론.** 다음은 GitHub REST 문서([OAuth app scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps), [fine-grained 토큰에 필요한 권한](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens), [이슈 만들기](https://docs.github.com/en/rest/issues/issues#create-an-issue), [REST 문제 해결](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api), [App 설치](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation))에 적힌 동작이다. `X-OAuth-Scopes`는 토큰이 가진 scope를 나열한다. `repo`는 공개·비공개 저장소의 읽기·쓰기를, `public_repo`는 공개 저장소의 읽기·쓰기를 준다. pull 권한이 있으면 이슈를 만들 수 있고 Issues가 꺼진 저장소는 410이다. fine-grained 토큰의 이슈 만들기는 Issues 쓰기, 댓글 쓰기·고치기는 Issues 또는 Pull requests 쓰기, PR 목록·파일은 Pull requests 읽기, commits는 Contents 읽기, 저장소 정보와 협업자 권한 조회는 Metadata 읽기가 필요하다. `X-Accepted-GitHub-Permissions`는 엔드포인트에 필요한 권한을 알려 줄 뿐 토큰이 가진 권한은 알려 주지 않는다. 권한이 모자란 토큰은 "Resource not accessible by …"로 거부되고, 볼 수 없는 비공개 자원은 404다. `GET /app`과 `GET /repos/{owner}/{repo}/installation`은 App의 JWT가 있어야 하고, 설치의 저장소 목록은 `total_count`·`repositories`·`repository_selection`을 준다. 다음은 추론이다. fine-grained 토큰의 응답에는 `X-OAuth-Scopes`가 없다. 토큰이 자기 fine-grained 권한을 읽는 REST 경로는 찾지 못했다(그래서 `unknown`). 읽기 접근이 있는 classic 토큰 계정은 PR 대화에 댓글을 쓸 수 있다(문서는 댓글 작성자 조건을 적지 않는다). 설치 토큰은 `GET /user`가 403이다. 분석의 Git 가져오기는 commits API와 같은 Contents 읽기로 허용된다. 빈 저장소의 commits는 409다. GHES는 같은 REST 계약을 쓰며 GHES 실기에서 따로 확인하지 않았다.
+
+**한계.** 확인은 그 시점의 사실이다. 권한을 바꾸면 30초 뒤 다시 확인한다. 잠긴 PR 대화, 저장소의 상호작용 제한, 조직의 SSO 승인처럼 요청마다 다른 거부는 미리 알 수 없고 그 기능이 사유를 보인다. fine-grained 토큰과 설치 토큰의 쓰기 권한은 GitHub가 알려 주지 않아 `unknown`이다. CODEYE는 GitHub App 자격증명(App 키·JWT)을 갖지 않으므로 App의 설치 권한 목록(`permissions`)은 읽지 않는다. 설치 토큰을 플랫폼 토큰으로 넣은 경우에만 설치가 덮는 저장소(`all`·`selected`, 확인한 저장소의 포함 여부)를 보인다. 설치 토큰은 1시간 뒤 만료되므로 플랫폼 토큰으로 오래 쓸 수 없다. SARIF는 파일로 내보내기만 하고 code scanning에 올리지 않으므로 그 권한은 확인하지 않는다.
 
 ## pull request 분석
 
@@ -79,7 +109,7 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
 - **본문.** 화면의 수정 요청문과 같은 builder가 만든다. 무엇이 잘못됐는지, 분석한 커밋의 위치 링크, 발생 조건, 인용한 근거, 검증 상태와 출처 구분(도구 진단·AI 코드 검토 후보)과 사람 판정, 고친 뒤 확인할 것, CODEYE의 발견 링크(공개 주소를 설정했고 프로젝트가 보고서 링크 생략을 고르지 않았을 때)를 담는다. 만들기 전에 화면에서 제목과 본문 전체를 미리 본다. "코드 발췌와 서술 포함"은 기본이 꺼짐이고, 그러면 코드 미포함 projection에서 만들어 이슈에는 발견 제목, 위치와 분석한 커밋의 위치 링크, 심각도, 검증 상태와 출처 구분, 사람 판정, 고정 문구, CODEYE의 실행·리비전·스냅샷·발견 ID와 커밋, 발견 링크만 남는다. 발생 조건·주장·근거 설명·발췌·개선 방향 같은 서술과 코드는 켤 때만 실린다. 공개 저장소의 이슈 목록에 결함의 자세한 내용을 사용자가 고르지 않은 채 내보내지 않기 위해서다. 위치 링크는 꺼져 있어도 둔다. 이슈는 그 저장소 안에 있고 이슈를 읽는 사람은 그 줄을 이미 읽을 수 있다. CODEYE의 프로젝트 이름은 어떤 이슈에도 넣지 않는다. 이슈가 이미 그 저장소에 있으므로 필요 없고, 서비스 안의 이름표를 공개 이슈에 내보낼 까닭이 없다.
 - **GitHub에 나가는 글.** 분석한 저장소나 모델에서 온 글은 GitHub Markdown의 특수 문자를 모두 역슬래시로 이스케이프하고 멘션(`@사람`, `@조직/팀`), 이슈·커밋 참조(`#12`, `owner/repo#12`, `GH-12`, 16진수 7자 이상), URL(앞 글자와 상관없이, `x_https://`·`_www.`도)을 보이지 않는 글자(U+2060)로 끊고, 모든 `$` 앞에도 같은 글자를 넣어 수식이 되지 않게 해 글자로만 보인다. CODEYE가 붙이는 실행·스냅샷·발견 ID와 커밋은 끊지 않고 code span에 넣어 그대로 복사할 수 있다. 링크는 CODEYE가 만든 두 가지(분석한 커밋의 위치, 발견 링크)뿐이다. 코드 발췌는 그 안의 가장 긴 backtick보다 긴 fence 안에 둔다. 비밀값은 처음부터 보고서에 없다. 본문은 60,000바이트에서 자르고 제목은 200자에서 자른다.
 - **한 발견에 이슈 하나.** 같은 발견 식별(fp2)의 발견에는 다른 실행에서도 "이슈 #N"이 보이고 다시 만들지 않는다. 두 번 누르거나 시간 초과 뒤 다시 눌러도 이슈는 하나다. 본문 끝의 숨은 표지는 CODEYE가 고른 임의 ID만 담으며, 결과를 모른 채 끝난 뒤의 재시도는 플랫폼 계정이 만든 최근 이슈에서 이 표지를 먼저 찾는다. 이슈를 GitHub에서 지우거나 닫아도 CODEYE의 연결은 남는다.
-- **만들 수 없을 때.** 화면은 이유를 그대로 말한다. 로컬·NFS 폴더 프로젝트와 GitHub API가 없는 호스트, 식별이 없는 이전 보고서의 발견, 플랫폼 인증정보 없음은 단추 대신 이유를 보인다. GitHub가 거절하면 토큰 거부, 이슈 쓰기 권한 없음, 저장소의 이슈 꺼짐, 보관된 저장소, 저장소 없음, rate limit, 연결 실패를 구분한다.
+- **만들 수 없을 때.** 화면은 이유를 그대로 말한다. 로컬·NFS 폴더 프로젝트와 GitHub API가 없는 호스트, 식별이 없는 이전 보고서의 발견, 플랫폼 인증정보 없음은 단추 대신 이유를 보인다. 펼칠 때 [권한 확인](#권한-확인)이 이슈 쓰기 권한이 없다고 분명히 알려 주면(classic scope 없음, 이슈 목록 읽기 거부, 이슈 꺼짐, 보관, 저장소 없음, 토큰 거부) 그것도 단추 대신 이유로 보인다. GitHub가 거절하면 토큰 거부, 이슈 쓰기 권한 없음, 저장소의 이슈 꺼짐, 보관된 저장소, 저장소 없음, rate limit, 연결 실패를 구분한다.
 - **기록.** 만들거나 이전 시도의 이슈를 연결하면 감사 행 `finding_issue.created`(발견 식별, 실행·리비전·발견 ID, 호스트·저장소·이슈 번호, 코드 포함 여부)를 남긴다. 제목과 본문은 감사 행에 넣지 않는다. 프로젝트를 삭제하면 연결도 지워지며 GitHub의 이슈는 남는다.
 
 ## 저장소 웹훅
@@ -109,7 +139,7 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
 
 ## 범위
 
-현재 경로는 저장소 읽기, 브랜치·PR 분석, 댓글, 발견에서 이슈 만들기와 저장소 웹훅이다. 이슈 만들기는 시험용 가짜 GitHub API(GHES의 `/api/v3` 포함)로만 확인했고 실제 GitHub.com·GHES에는 만들어 보지 않았다. CI 결과 수집과 workflow·status check 생성은 제품 범위 밖이다. GHES API와 사설 CA는 로컬 HTTPS 시험 서버에서 확인했다. 실제 GitHub.com·GHES의 웹훅 배달과 실제 GHES 인스턴스는 운영 환경 검증이 남아 있다. [연동 시험](TESTING.md#연동)
+현재 경로는 저장소 읽기, 브랜치·PR 분석, 댓글, 발견에서 이슈 만들기, 플랫폼 인증정보의 권한 확인과 저장소 웹훅이다. 이슈 만들기는 시험용 가짜 GitHub API(GHES의 `/api/v3` 포함)로만 확인했고 실제 GitHub.com·GHES에는 만들어 보지 않았다. 권한 확인도 가짜 GitHub API로만 확인했고 실제 GitHub.com의 응답 헤더(특히 fine-grained 토큰의 `X-OAuth-Scopes` 부재)는 실제 토큰으로 확인하지 않았다. CI 결과 수집과 workflow·status check 생성은 제품 범위 밖이다. GHES API와 사설 CA는 로컬 HTTPS 시험 서버에서 확인했다. 실제 GitHub.com·GHES의 웹훅 배달과 실제 GHES 인스턴스는 운영 환경 검증이 남아 있다. [연동 시험](TESTING.md#연동)
 
 ## 다중 사용자 설치 (설계 계약)
 
