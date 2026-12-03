@@ -494,8 +494,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 권한은 실행 기록과 같다(구성원, viewer 포함). 비구성원은 404다.
 - `limit`은 1..50(기본 20)이고 그 밖·모르는 parameter·반복 parameter는 400이다. cursor는 없다. 응답은 `{project_id, limit, points, more}`이고 `points`는 실행 기록과 같은 최신순, `more`는 더 오래된 run이 있다는 뜻이다.
-- 점은 `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`), 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`, `report`(최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`, 없으면 null), `baseline`(`GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`, 없으면 null), `comparable`, `not_comparable_reason`, `change`(`counts`와 `new_with_reason`, 비교하지 않으면 null)다.
-- `summary`는 게시 시점 집계이며 failed·cancelled 보고서는 null이다. `change.counts`는 같은 쌍의 비교 응답 `counts`와 같다.
+- 점은 `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`), 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`, `report`(최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`, 없으면 null), `baseline`(`GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`과 그 보고서의 `status`(`completed`·`partial`), 없으면 null), `comparable`, `not_comparable_reason`(`no_report`·`report_failed`·`report_cancelled`·`no_baseline`·`fingerprint_scheme_differs`), `change`(비교하지 않으면 null)다.
+- `summary`는 게시 시점 집계이며 failed·cancelled 보고서는 null이다. `change.counts`는 같은 쌍의 비교 응답 `counts`와 같다. `change.new`는 이유가 없는 `new`, `change.new_left_out`은 이유가 있는 `new`의 수이고 합이 `counts.new`다. 해결된 것은 `counts.resolved_observed`다. 한쪽이 `partial`이어도 둘 다 보고서가 있고 fp2이면 비교한다.
 - 본문이 검증에 실패한 리비전이 있으면 비교와 같이 500 `REPORT_INVALID`다.
 
 ### GET /projects/{id}/finding-reviews
