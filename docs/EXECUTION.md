@@ -696,6 +696,7 @@ codeye serve --reconcile-interval 5s
 ### materialize와 다중 controller 안전성
 
 - `codeye serve`의 reconcile 루프(`--reconcile-interval`, 기본 5초, 음수면 끔)가 자동 증감 전에 예약을 평가한다. 한 패스는 예약 100개까지 평가하고, 나머지는 다음 패스로 넘긴다. 프로세스 전역 예약 상태는 없다.
+- controller의 배경 루프(lease sweep, reconcile, 보고서 게시, 웹훅, 프로젝트 삭제, 보존 정리)는 `Serve`가 시작하고 종료 때 취소한 뒤 모두 돌아올 때까지 기다린다([stop](OPERATIONS.md#stop)). 돌아오지 않는 루프는 이름과 함께 깨끗하지 않은 종료로 보고한다.
 - 시각은 DB의 `clock_timestamp()`다. controller 시계가 어긋나도 판단이 바뀌지 않는다.
 - 예약마다 짧은 트랜잭션에서 프로젝트 행, 예약 행 순서로 `FOR UPDATE`(API와 같은 순서)한 뒤 `next_at`을 다시 확인한다. 두 번째 controller는 기다린 뒤 이미 처리된 예약을 본다.
 - occurrence 키 `(schedule_id, scheduled_for)`는 기본 키이고 삽입은 `ON CONFLICT DO NOTHING`이다. run은 `(schedule_id, scheduled_for)`로 occurrence를 참조하며 그 쌍은 유일하다.
