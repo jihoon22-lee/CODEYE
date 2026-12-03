@@ -10,7 +10,9 @@ import (
 // TC-470: which runs the trend compares, and why the others carry a reason instead of numbers.
 func TestTC470TrendReasonOrder(t *testing.T) {
 	done := &Revision{Status: "completed", AIReview: report.AIReviewPerformed, BuilderVersion: report.BuilderVersion}
-	rev := func(status, ai, builder string) *Revision { return &Revision{Status: status, AIReview: ai, BuilderVersion: builder} }
+	rev := func(status, ai, builder string) *Revision {
+		return &Revision{Status: status, AIReview: ai, BuilderVersion: builder}
+	}
 	for _, tc := range []struct {
 		name      string
 		cur, base *Revision

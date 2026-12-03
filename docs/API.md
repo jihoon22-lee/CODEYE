@@ -158,6 +158,7 @@
 | `POST /runs/{id}/retry` | 소유자·manager·runner(+CSRF) | 202 `{id, status, version, url, retry}`+`Location`([다시 시도](#다시-시도)) |
 | `GET /runs/{id}/report`, `GET /runs/{id}/reports` | 구성원 | [보고서 경로](#보고서-경로) |
 | `GET /runs/{id}/comparison` | 구성원 | [비교와 판정 경로](#비교와-판정-경로) |
+| `GET /projects/{id}/trend` | 구성원 | 최근 실행의 추세([프로젝트 추세](#프로젝트-추세)) |
 | `GET /runs/{id}/pull-request-comment` | 구성원 | pull request run의 결과 댓글을 게시하지 않고 렌더링한 미리 보기([pull request run](#pull-request-run)) |
 | `GET/POST /projects/{id}/finding-reviews` | 구성원 / 소유자·manager·runner | [비교와 판정 경로](#비교와-판정-경로) |
 | `GET/POST /projects/{id}/schedules`, `PATCH/DELETE /projects/{id}/schedules/{sid}` | 구성원 / 소유자·manager | [예약](#예약) |
@@ -486,6 +487,16 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 권한은 프로젝트 읽기(viewer 포함)다. 비구성원 404, 게시 보고서가 없는 run 404, 기준 run이 다른 프로젝트이거나 없으면 404, 자기 자신을 기준으로 주면 422다.
 - 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`, `baseline`(`run_id`, `revision`, `report_created_at`, `selection`) 또는 null, 비교 결과(`comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`), 판정 오버레이(`findings`, `summary.at_publication`, `summary.current`), `can_review`, `checked_at`(DB 시각)을 담는다.
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
+
+### 프로젝트 추세
+
+`GET /projects/{id}/trend?limit=N`은 최근 run마다 게시 시점 조치 항목, 걸린 시간, 기본 기준과의 새로 생긴 것·해결된 것을 준다. 뜻과 비교 규칙은 [보고서와 화면](REPORT.md#프로젝트-추세)에 있다. 형식은 OpenAPI `ProjectTrend`와 [`examples/project-trend.json`](../examples/project-trend.json)이다.
+
+- 권한은 실행 기록과 같다(구성원, viewer 포함). 비구성원은 404다.
+- `limit`은 1..50(기본 20)이고 그 밖·모르는 parameter·반복 parameter는 400이다. cursor는 없다. 응답은 `{project_id, limit, points, more}`이고 `points`는 실행 기록과 같은 최신순, `more`는 더 오래된 run이 있다는 뜻이다.
+- 점은 `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`), 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`, `report`(최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`, 없으면 null), `baseline`(`GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`, 없으면 null), `comparable`, `not_comparable_reason`, `change`(`counts`와 `new_with_reason`, 비교하지 않으면 null)다.
+- `summary`는 게시 시점 집계이며 failed·cancelled 보고서는 null이다. `change.counts`는 같은 쌍의 비교 응답 `counts`와 같다.
+- 본문이 검증에 실패한 리비전이 있으면 비교와 같이 500 `REPORT_INVALID`다.
 
 ### GET /projects/{id}/finding-reviews
 
