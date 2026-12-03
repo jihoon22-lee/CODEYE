@@ -100,8 +100,8 @@ func TestCredentialScreenWithholdsTheWholeFileAndSaysSo(t *testing.T) {
 	}
 }
 
-// TC-595: the excerpt screen does not count a URL whose password is only an
-// unambiguous placeholder (A106). Everything else it matched still withholds
+// TC-595: the excerpt screen does not count a URL whose password is exactly
+// a format verb or {} (A106). Everything else it matched still withholds
 // the whole file, and the exception applies only for a controller that reads
 // the omissions edition. Tool notes and paths keep the full screen.
 func TestCredentialScreenExemptsOnlyPlaceholderURLPasswords(t *testing.T) {
@@ -109,8 +109,7 @@ func TestCredentialScreenExemptsOnlyPlaceholderURLPasswords(t *testing.T) {
 	token := "xoxb-" + "123456789012"
 	for i, url := range []string{
 		"postgres://%s:%s@%s/app", "sqlserver://%v:%v@%s", "mysql://%s:%d@%s", "redis://%s:%q@%s",
-		"postgres://%[1]s:%[2]s@%[3]s", "amqp://{}:{}@{}", "postgres://{user}:{password}@{host}",
-		"postgres://{{.User}}:{{.Password}}@%s", "postgres://$USER:$PASSWORD@%s", "postgres://${USER}:${PASSWORD}@%s",
+		"postgres://%[1]s:%[2]s@%[3]s", "amqp://{}:{}@{}", "postgres://app:%s@%s",
 	} {
 		body := sourceWithURL(url)
 		if excerptCredentials([]byte(body)) {
@@ -138,6 +137,13 @@ func TestCredentialScreenExemptsOnlyPlaceholderURLPasswords(t *testing.T) {
 		"masked":                           sourceWithURL("postgres://app:***@%s"),
 		"URL-encoded literal":              sourceWithURL("postgres://app:p%40ss" + "word@%s"),
 		"verb inside a literal":            sourceWithURL("postgres://app:pre%sfix@%s"),
+		"verb then literal":                sourceWithURL("postgres://app:%sabc@%s"),
+		"literal then verb":                sourceWithURL("postgres://app:abc%s@%s"),
+		"escaped percent":                  sourceWithURL("postgres://app:%%s@%s"),
+		"dollar placeholder":               sourceWithURL("postgres://$USER:$PASSWORD@%s"),
+		"dollar brace placeholder":         sourceWithURL("postgres://${USER}:${PASSWORD}@%s"),
+		"brace name placeholder":           sourceWithURL("postgres://{user}:{password}@{host}"),
+		"template placeholder":             sourceWithURL("postgres://{{.User}}:{{.Password}}@%s"),
 		"placeholder user, literal pass":   sourceWithURL("postgres://%s:" + "s3cretpass" + "@%s"),
 		"token user, empty password":       sourceWithURL("https://" + token + ":@%s"),
 		"token user, placeholder password": sourceWithURL("https://" + token + ":%s@%s"),

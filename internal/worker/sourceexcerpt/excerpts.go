@@ -111,16 +111,18 @@ func safeText(b []byte) bool {
 }
 
 // The excerpt screen is moreCredentials with one narrow exception: a URL
-// whose userinfo password is only an unambiguous placeholder (a format verb
-// such as %s or %[2]v, {}, {name}, {{...}}, $NAME, ${NAME}) holds no secret.
-// Word or angle placeholders (PASSWORD, xxx, <password>) are not exempt: they
-// are too close to real weak passwords. Every other pattern, the model input
+// whose userinfo password is exactly one form that cannot be a literal
+// password where it stands (a format verb %s, %v, %d, %q or an indexed one
+// such as %[2]s, or the empty {}) holds no secret. Anything else in the
+// password, a verb with other characters, an escaped %%s, $NAME, ${NAME},
+// {name}, {{...}}, words (PASSWORD, xxx) or <password>, still counts: a
+// real password can take those shapes. Every other pattern, the model input
 // screen (record.Sensitive), tool notes (SafeDiagnosticText) and paths
 // (SafePath) keep moreCredentials as it is.
 var (
 	otherCredentials = regexp.MustCompile(`(?i)(\bgithub_pat_[a-z0-9_]{15,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:xox[baprs]-|glpat-|npm_)[a-z0-9_/-]{12,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{8,}|\b(?:api[_-]?key|password|passwd|secret|token)\s*[:=]\s*["'][^"'\r\n]{8,}["'])`)
 	urlUserinfo      = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s/@:]+:([^\s/@]+)@`)
-	placeholderValue = regexp.MustCompile(`^(?:%(?:\[\d+\])?[svdq]|\{\}|\{[A-Za-z_][A-Za-z0-9_.]*\}|\{\{[^{}]*\}\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+	placeholderValue = regexp.MustCompile(`^(?:%(?:\[\d+\])?[svdq]|\{\})$`)
 )
 
 // excerptCredentials is the excerpt screen's pattern match (see above).
