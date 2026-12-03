@@ -40,10 +40,11 @@ const (
 	InlineReasonOutcomeUnknown = "review_outcome_unknown"
 )
 
-// maxReviewRequests bounds the reviews one attempt creates: a review GitHub
-// refuses (422) is split in halves to find the comment it refuses, and each
-// half that succeeds is a review (and a notification) of its own.
-const maxReviewRequests = 4
+// maxReviewRequests bounds the review requests of one attempt: a review
+// GitHub refuses (422) is split in halves to find the comment it refuses,
+// and each half that succeeds is a review (and a notification) of its own,
+// about log2 of the comments for one refused comment.
+const maxReviewRequests = 10
 
 // staleSending is how old another run's unfinished line comment must be
 // before this run looks for its review (a younger one is being sent now).

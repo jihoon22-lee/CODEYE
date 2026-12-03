@@ -71,6 +71,10 @@ type memStore struct {
 	posted   map[string]bool
 	versions map[string]int64
 	outcomes map[string]postgres.CommentOutcome
+	// The line comments (inline_test.go).
+	inline     memInline
+	failInline bool
+	now        func() time.Time
 }
 
 func (m *memStore) DuePullRequestComments(context.Context, int, time.Duration) ([]postgres.CommentJob, error) {
