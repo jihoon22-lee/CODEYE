@@ -225,7 +225,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--workers N` | 고정 워커 수(기본 1). `--autoscale`과 함께 쓸 수 없다. |
 | `--autoscale`, `--max-workers N` | 워커 0개로 시작해 controller 명령을 따른다. 로컬 상한은 1~16, 기본 2. `--max-workers`는 `--autoscale`에서만 쓴다. |
 | `--analyzer-slots N` | attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수(1~64). 주지 않으면 에이전트가 쓸 수 있는 CPU 수(Go의 `GOMAXPROCS`: 컨테이너의 CPU 할당량과 운영자가 준 `GOMAXPROCS`를 따른다) ÷ 워커 수(고정 모드는 `--workers`, 자동 모드는 `--max-workers`)이고 1~4로 자른다. 1이면 모든 작업을 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `analyzer_slots`로 워커에 간다([분석기 동시 실행](#분석기-동시-실행)). |
-| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. |
+| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류. 실제 상한은 이 값과 `cache` quota의 4분의 1, quota가 없으면 쓸 수 있는 공간의 4분의 1 가운데 작은 값). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. |
 | `--toolchain-path` | 워커 `PATH`(기본 `/usr/bin:/bin`). |
 | `--go`, `--go-mod-cache`, `--<tool>`, `--node`, `--python-both-type-checkers` | 분석 도구와 공유 toolchain 경로. 절대 경로만 받고 PATH를 검색하거나 내려받지 않는다. 지정하지 않은 도구의 작업은 `unsupported`(`tool_not_configured`)로 끝난다([분석기](ANALYZERS.md)). |
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
@@ -465,7 +465,7 @@ claim 응답의 job:
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
 - `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓴다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
-- `project_id`는 배정된 run의 프로젝트다. 노드는 그 프로젝트의 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 고르는 데만 쓰고 워커에 job `project_id`로 넘긴다. 이 필드를 보내는 controller는 결과 manifest의 `tasks[].build_cache`도 받는다. 없는 이전 controller에는 노드가 attempt 하나의 캐시만 쓰고 그 필드를 쓰지 않는다(이전 controller는 결과 manifest를 엄격하게 읽는다). 분석 환경 digest에는 넣지 않는다(A105).
+- `project_id`는 배정된 run의 프로젝트다. 노드는 그 프로젝트의 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 고르는 데만 쓰고 워커에 job `project_id`로 넘긴다. 공간이 없어 그 attempt에 프로젝트 캐시를 주지 않으면 job `go_build_cache_refused`에 이유를 적는다. 의존성 받기가 공간이 모자라면 워커는 에이전트에 `reclaim_cache`(attempt, 필요한 bytes)를 보내고 에이전트는 쓰지 않는 프로젝트 캐시를 지운 bytes로 답한다. 이 필드를 보내는 controller는 결과 manifest의 `tasks[].build_cache`도 받는다. 없는 이전 controller에는 노드가 attempt 하나의 캐시만 쓰고 그 필드를 쓰지 않는다(이전 controller는 결과 manifest를 엄격하게 읽는다). 분석 환경 digest에는 넣지 않는다(A105).
 
 ### 이벤트
 

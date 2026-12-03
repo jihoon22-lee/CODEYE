@@ -4,10 +4,13 @@
 //
 // Layout under the root (<agent state>/cache/go-build by default):
 //
-//	<root>/<project id>/last-used         modified when an attempt of the project starts
+//	<root>/<project id>/last-used         modified when an attempt of the project opens it
 //	<root>/<project id>/<tools key>/go    GOCACHE
 //	<root>/<project id>/<tools key>/staticcheck
+//	<root>/<project id>/<tools key>/lock  shared by the attempts using it, exclusive to trim
+//	<root>/<project id>/<tools key>/discard  empty it before the next use
 //	<root>/.evict-*                       a project cache being removed
+//	<root>/clean-stop                     the agent stopped in order (boot ID)
 //
 // The tools key names the go, Staticcheck and errcheck executables (path,
 // size, modification time), so a tool change starts an empty cache. The
