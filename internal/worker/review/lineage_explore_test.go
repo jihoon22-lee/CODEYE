@@ -48,7 +48,7 @@ func (c *exploringVerifyCaller) Review(ctx context.Context, r executor.Runner, q
 	if c.fail != "" {
 		reply.Output, reply.Reason = nil, c.fail
 	}
-	reply.Exploration =&opencode.Exploration{Turns: 2, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
+	reply.Exploration = &opencode.Exploration{Turns: 2, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
 	return reply
 }
 
