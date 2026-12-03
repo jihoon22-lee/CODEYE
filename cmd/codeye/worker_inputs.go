@@ -305,6 +305,7 @@ var helloFields = map[string]string{
 	"GoExecutable":             "kept; identity in executables",
 	"GoModCache":               "kept as a path; a cache of modules pinned by go.sum, so its content is not hashed (a missing module ends in a gap that is never repeatable)",
 	"GoBuildCacheRoot":         "left out: a cache keyed by every input of the tools, measured to give the same results warm and cold (A105)",
+	"ReclaimCache":             "left out: whether the agent can free build caches for a dependency fetch; the fetch records what it got (A105)",
 	"AnalyzerTools":            "kept; identities in executables",
 	"TestPackageManagers":      "kept; identities in executables",
 	"Tests":                    "kept as paths; the Maven and Gradle homes are download caches, their content is not hashed (a test result that is not passed keeps no basis)",
@@ -330,7 +331,7 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 	// Per-worker values that change nothing in a result (helloFields).
 	h.Header, h.WorkerID, h.DataRoot, h.ScratchRoot, h.LeaseMarginSeconds = workerproto.Header{}, "", "", "", 0
 	// The build cache never changes a result (helloFields).
-	h.GoBuildCacheRoot = ""
+	h.GoBuildCacheRoot, h.ReclaimCache = "", false
 	paths := helloPathsOf(&h)
 	executables := make([]executableIdentity, 0, len(paths))
 	for _, p := range paths {

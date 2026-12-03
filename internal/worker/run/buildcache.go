@@ -112,8 +112,13 @@ func (w *worker) discardFailedBuildCache(res analysis.TaskResult) analysis.TaskR
 
 // reclaimCache asks the agent to remove unused project build caches until
 // bytes of the cache area are free, and answers the bytes freed (0 when
-// the agent cannot).
+// the agent cannot). nil when the agent's hello does not offer it (an
+// older agent): the dependency fetch then narrows or ends
+// cache_quota_exceeded as before.
 func (w *worker) reclaimCache(a *attempt) func(context.Context, int64) int64 {
+	if !w.hello.ReclaimCache {
+		return nil
+	}
 	return func(ctx context.Context, bytes int64) int64 {
 		if bytes <= 0 || ctx.Err() != nil {
 			return 0

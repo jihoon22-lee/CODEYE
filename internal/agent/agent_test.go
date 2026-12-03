@@ -42,6 +42,8 @@ func TestMain(m *testing.M) {
 			os.Exit(run.Main(ctx, run.Config{In: os.Stdin, Out: os.Stdout, Stderr: os.Stderr, Handlers: func(context.Context, *workerproto.Hello, executor.Runner) ([]analysis.Handler, []string, error) {
 				return nil, []string{"go-vet:not_configured"}, nil
 			}}))
+		case "worker-deps":
+			os.Exit(run.Main(ctx, run.Config{In: os.Stdin, Out: os.Stdout, Stderr: os.Stderr, Handlers: depsWorkerHandlers}))
 		case "worker-go":
 			os.Exit(run.Main(ctx, run.Config{In: os.Stdin, Out: os.Stdout, Stderr: os.Stderr, Handlers: goWorkerHandlers}))
 		case "agent-helper":

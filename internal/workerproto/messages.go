@@ -155,6 +155,12 @@ type Hello struct {
 	// of each project between attempts (<root>/<project>/<tools>, A105);
 	// absent: one cache per attempt in its scratch.
 	GoBuildCacheRoot string `json:"go_build_cache_root,omitempty"`
+	// ReclaimCache: the agent answers reclaim_cache (ReclaimCache). A worker
+	// sends it only then: an agent from before the message treats an
+	// unknown message as a protocol error and stops the worker, and the
+	// worker binary at the agent's executable path can be newer than the
+	// running agent after an in-place upgrade.
+	ReclaimCache bool `json:"reclaim_cache,omitempty"`
 	// AnalyzerTools are operator analyzer tool paths by tool name and the
 	// shared toolchain paths under their reserved names (node, docs/ANALYZERS.md
 	// §2.4); absent when none is configured.

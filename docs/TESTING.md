@@ -166,6 +166,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-581 | 거절의 기록(`TestGoBuildCacheRefusedIsRecorded`): 에이전트가 `cache_area_full`로 거절한 job | Go task가 `attempt`·`cold`·`reason: cache_area_full`을 기록하고 프로젝트 캐시는 생기지 않는다 | REQ-018 |
 | TC-582 | 손상된 캐시(`TestGoBuildCacheDiscardedAfterAFailedTask`): 첫 실행 뒤 Go 캐시 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채움 | 다음 실행의 go vet이 실패하고 `warm`·`discarded: true`를 기록한다. 그다음 실행은 `project`·`cold`이고 보고서와 envelope이 첫 실행과 같다 | REQ-018; NFR-010 |
 | TC-583 | 의존성 받기가 빌드 캐시보다 먼저(`deps`의 `TestCacheQuotaReclaimsBuildCachesFirst`): quota 2048에 빌드 캐시 4096으로 영역이 넘침 | 받기가 받을 수 있는 크기만큼 회수를 요청한다. 회수되면 받기가 실행되어 성공하고, 회수할 것이 없으면(쓰는 중) 전처럼 `cache_quota_exceeded`다 | REQ-018,037 |
+| TC-584 | 에이전트를 거친 회수(`agent`의 `TestAgentReclaimsAnUnusedBuildCacheForADependencyFetch`): 실제 에이전트·가짜 controller·워커, quota 4 MiB에 다른 프로젝트의 쓰지 않는 빌드 캐시 6 MiB, 받기만 하는 시험 fetcher | 워커가 `reclaim_cache`를 보내고 에이전트가 그 캐시를 지우며, 워커가 다시 재고 `deps.go`가 성공한다. 에이전트의 처리기를 떼면 시험이 실패한다 | REQ-018,037 |
+| TC-585 | 쓰는 중인 캐시(`TestAgentKeepsABuildCacheInUseForADependencyFetch`): 워커 둘, 그 캐시의 프로젝트 attempt가 실행 중인 동안 다른 attempt의 받기 | 아무것도 지우지 않고 `deps.go`가 `cache_quota_exceeded`로 끝난다. 처리기를 떼면 실패한다 | REQ-018,037 |
+| TC-586 | 이전 에이전트(`worker/run`의 `TestNoReclaimWithoutTheAgentsOffer`): hello에 `reclaim_cache`가 없고 빌드 캐시로 quota를 넘은 받기 | 워커가 `reclaim_cache`를 보내지 않고 `deps.go`가 `cache_quota_exceeded`로 끝나며 attempt가 완료된다. hello 확인을 빼면 실패한다 | REQ-018 |
 | TC-246 | `recovery_required` run의 정리 확인: 다른 상태의 run, 본문 없음·`false`·`{}`·다른 필드, 실행 권한 없는 사용자, 운영자 CLI(`--confirm-cleanup` 없음·있음), 확인 두 번, 웹 확인 상자 | 확인 없이는 400(본문 없음 415)·CLI 종료 코드 2이고 아무것도 바뀌지 않는다. 확인하면 한 트랜잭션에서 attempt `released`·`confirmed`, 예약 해제, run `failed`(사유 `operator_confirmed`), 감사 `run.recovery_confirmed`(사용자 또는 `operator_cli`)다. 신선한 노드가 snapshot을 가지면 같은 run, 아니면 새 run이 202로 대기열에 들어가고 운영자 경로의 재시도는 요청자 대신(`system`)이다. 두 번째 확인은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 웹은 상자를 체크해야 단추가 켜진다(`TestConfirmRecoveryReleasesAndRequeues`, pull request run이 고정값·댓글 선택을 그대로 갖고 다시 들어가는 `TestRecoveredPullRequestRunKeepsItsPin`, DB URL·설정이 없으면 아무것도 만들지 않고 종료 코드 2인 `TestRunRecoverWithoutDatabaseCreatesNothing`, `TestRecoverRunNeedsTheStatedConfirmation`, `isolation_test.go`의 `runs.recover`, `web/src/StartScreen.test.tsx`) | REQ-021,022; NFR-003 |
 | TC-247 | 고정 snapshot 재시도: snapshot을 가진 노드가 stale·철회됨, 노드가 `snapshot_unavailable`로 끝냄 | stale·철회 노드의 위치는 보유로 세지 않아 새 run이 된다. `snapshot_unavailable`은 그 노드의 위치 기록을 지운다(`TestConfirmRecoveryReleasesAndRequeues`, `TestSnapshotUnavailableDropsTheLocation`) | REQ-003,035 |
 | TC-250 | 한 호스트의 노드 신원 여럿: go 있는 노드, go 없이 다른 기준 분석기만 있는 노드, 도구 없는 노드, root·Git host가 다른 노드, 아무도 못 하는 run | run은 root·Git host·analysis 능력이 맞는 노드만 받는다. go 없는 노드의 Go 작업은 `unsupported`(`tool_not_configured`)이고 run은 `completed`가 아니다. 도구 없는 노드는 root를 맡아도 능력을 알리지 않는다. 못 하는 run은 `no_capable_node`로 대기하다 능력 있는 노드가 등록되면 시작한다(`scripts/multinode_smoke.py` S1, 실제 go vet) | REQ-002,018,019 |
@@ -789,7 +792,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189,191 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~395 |
-| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~583 |
+| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~586 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
