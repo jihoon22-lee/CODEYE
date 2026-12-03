@@ -2,7 +2,6 @@ package report
 
 import (
 	"cmp"
-	"encoding/json"
 	"slices"
 )
 
@@ -13,8 +12,8 @@ import (
 // overview.opening; the Markdown, HTML and web renderers read that stored
 // model, so the three outputs show the same items in the same order with the
 // same counts and wording codes. For a revision of an earlier builder the Go
-// renderers call openingOf on the stored data (the same choices they made
-// before the model was stored) and the web keeps its earlier derivation.
+// renderers call earlierOpening on the stored data (the same choices they
+// made before the model was stored) and the web keeps its earlier derivation.
 //
 // The model holds finding IDs, comparison indexes, codes and counts only. No
 // sentence is stored: every renderer words a code from its own message table.
@@ -199,10 +198,29 @@ func reviewScopeOf(c *CodeReviewSection) *OpeningScope {
 	return &s
 }
 
-// reviewReasonCode is the recorded reason of an AI review that decided
-// nothing: the first required task reason the code catalog words, else the
-// review's own reason; "" when neither has a text.
-func reviewReasonCode(review AIReview) string {
+// storedReviewReason is the recorded reason of an AI review that decided
+// nothing, chosen from the structured record only: the first required task
+// reason, else the review's own reason; "" when neither is recorded. It does
+// not ask which codes have a label, so the stored choice does not depend on
+// the label catalog of the release that built the report; a renderer without
+// a label for the code shows the code itself.
+func storedReviewReason(review AIReview) string {
+	for _, task := range review.RequiredTasks {
+		if task.Reason != nil && *task.Reason != "" {
+			return *task.Reason
+		}
+	}
+	if review.Reason != nil {
+		return *review.Reason
+	}
+	return ""
+}
+
+// wordedReviewReason is the choice the renderers made before the opening was
+// stored: the first required task reason the code catalog words, else the
+// review's own reason when it is worded. Only revisions of an earlier builder
+// use it, so they render as they did.
+func wordedReviewReason(review AIReview) string {
 	known := func(c string) bool {
 		_, ok := Korean.CodeLabel(c)
 		return ok
@@ -228,11 +246,20 @@ func ids(findings []Finding) []string {
 
 func countNote(code string, n int) OpeningNote { return OpeningNote{Code: code, Count: &n} }
 
-// openingOf decides the opening of a report with sections from its stored
-// data. It is pure and does not depend on the export projection's text: it
-// reads validations, dispositions, paths, evidence locations, the review
-// state, the overview's attention and the summary's priorities.
-func openingOf(r Report) *OverviewOpening {
+// openingOf decides the opening the builder stores, from the report's data.
+// It is pure and does not depend on the export projection's text or on the
+// label catalog: it reads validations, dispositions, paths, evidence
+// locations, the review state, the overview's attention and the summary's
+// priorities. Only the builder (and tests) call it; reading a stored report
+// checks the stored model's structure and never recomputes it, so a later
+// release that changes these rules still opens every stored revision.
+func openingOf(r Report) *OverviewOpening { return decideOpening(r, storedReviewReason) }
+
+// earlierOpening is the opening of a revision of an earlier builder, decided
+// at render time the way the renderers decided it before it was stored.
+func earlierOpening(r Report) *OverviewOpening { return decideOpening(r, wordedReviewReason) }
+
+func decideOpening(r Report, reviewReason func(AIReview) string) *OverviewOpening {
 	o := &OverviewOpening{Notes: []OpeningNote{}, Actions: []string{}, Notices: []Attention{}, Mismatches: mismatchIndexes(r),
 		Candidates: []string{}, Secondary: []string{}, Coverage: []OpeningNote{}, RemainingAttention: []Attention{}, RemainingPriorities: []string{}}
 	ai := r.Coverage.AIReview
@@ -258,7 +285,7 @@ func openingOf(r Report) *OverviewOpening {
 		if note := modelNote(ai.Status); note != "" {
 			o.Notes = append(o.Notes, OpeningNote{Code: note})
 		}
-		if reason := reviewReasonCode(ai); reason != "" && ai.Status != AIReviewNotRequested {
+		if reason := reviewReason(ai); reason != "" && ai.Status != AIReviewNotRequested {
 			o.Notes = append(o.Notes, OpeningNote{Code: OpeningReviewReason, Reason: reason})
 		}
 	case r.CodeReview != nil && hasCodeReviewEvidence(r.CodeReview):
@@ -352,19 +379,21 @@ func openingOf(r Report) *OverviewOpening {
 }
 
 // opening is the model the renderers read: the stored one, or for a revision
-// of an earlier builder the one openingOf decides from the stored data.
+// of an earlier builder the one decided at render time as before.
 func (r Report) opening() *OverviewOpening {
 	if r.Overview != nil && r.Overview.Opening != nil {
 		return r.Overview.Opening
 	}
-	return openingOf(r)
+	return earlierOpening(r)
 }
 
-// validateOpening checks the stored opening: none before OpeningSince, one
-// from it; codes from the closed lists, existing and distinct finding IDs,
-// comparison indexes in range. A report with code (the stored projection)
-// must hold exactly what openingOf decides; a code-free export keeps the
-// stored model although its titles are withheld.
+// validateOpening checks the structure of the stored opening: none before
+// OpeningSince, one from it; codes from the closed lists; existing and
+// distinct finding IDs whose stored validation fits their list; comparison
+// indexes in range and not matched; notices and further attention taken from
+// the overview; counts that agree with the lists they count. It does not
+// recompute the model: a stored revision stays readable whatever later
+// releases change in the rules or the label catalog.
 func validateOpening(r Report) error {
 	if r.Overview == nil {
 		return nil
@@ -400,27 +429,39 @@ func validateOpening(r Report) error {
 			return invalidf("overview.opening coverage %q is invalid", n.Code)
 		}
 	}
-	findings := map[string]bool{}
+	findings := map[string]Finding{}
 	for _, f := range r.Findings {
-		findings[f.ID] = true
+		findings[f.ID] = f
 	}
+	confirmed := func(f Finding) bool { return f.Validation == ValidationSupported || f.Validation == ValidationReproduced }
+	pending := func(f Finding) bool { return f.Validation == ValidationInconclusive || f.Validation == ValidationUnreviewed }
 	seen := map[string]bool{}
-	for _, list := range [][]string{o.Actions, o.Candidates, o.Secondary, o.RemainingPriorities} {
-		for _, id := range list {
-			if !findings[id] || seen[id] {
+	for _, list := range []struct {
+		ids  []string
+		fits func(Finding) bool
+	}{
+		{o.Actions, confirmed}, {o.Candidates, pending},
+		{o.Secondary, func(f Finding) bool { return confirmed(f) || pending(f) }}, {o.RemainingPriorities, nil},
+	} {
+		for _, id := range list.ids {
+			f, ok := findings[id]
+			if !ok || seen[id] {
 				return invalidf("overview.opening lists finding %q that is unknown or listed twice", id)
+			}
+			if list.fits != nil && !list.fits(f) {
+				return invalidf("overview.opening lists finding %q whose validation does not fit its list", id)
 			}
 			seen[id] = true
 		}
 	}
-	comparisons := 0
+	var comparisons []DocComparison
 	if r.Documents != nil {
-		comparisons = len(r.Documents.Comparisons)
+		comparisons = r.Documents.Comparisons
 	}
 	shownComparison := map[int]bool{}
 	for _, i := range o.Mismatches {
-		if i < 0 || i >= comparisons || shownComparison[i] {
-			return invalidf("overview.opening mismatch %d is out of range", i)
+		if i < 0 || i >= len(comparisons) || shownComparison[i] || comparisons[i].Status != "mismatch" && comparisons[i].Status != "partial" {
+			return invalidf("overview.opening mismatch %d is out of range or matched", i)
 		}
 		shownComparison[i] = true
 	}
@@ -431,9 +472,11 @@ func validateOpening(r Report) error {
 			}
 		}
 	}
-	if r.Export.IncludeCode {
-		if want := openingOf(r); !openingEqual(*want, *o) {
-			return invalidf("overview.opening differs from the report data")
+	// A count note counts a stored list.
+	for _, n := range o.Notes {
+		if want, ok := map[string]int{OpeningOthersCandidates: len(o.Candidates), OpeningOthersSecondary: len(o.Secondary),
+			OpeningOthersMismatch: len(o.Mismatches)}[n.Code]; ok && n.count() != want {
+			return invalidf("overview.opening note %q does not count its list", n.Code)
 		}
 	}
 	return nil
@@ -449,14 +492,6 @@ func statusOfModelNote(code string) string {
 		return AIReviewPartial
 	}
 	return ""
-}
-
-func openingEqual(a, b OverviewOpening) bool {
-	key := func(o OverviewOpening) string {
-		b, _ := json.Marshal(o)
-		return string(b)
-	}
-	return key(a) == key(b)
 }
 
 // openingSecondaryActions counts the supported or reproduced findings among

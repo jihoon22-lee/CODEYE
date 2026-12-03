@@ -353,8 +353,8 @@ OPENING_NOTICES = {"secrets_detected", "environment_mismatch", "document_conflic
 def check_opening(report: dict) -> None:
     """Builder 29 stores the overview's opening (docs/REPORT.md#조치-항목-우선-배치): IDs of findings that exist,
     each listed once; comparison indexes in range; notices and further attention taken from the overview; the
-    lead says actions exactly when there are cards. Earlier builders store none. The Go validator also checks
-    that a report with code holds what the builder decides (openingOf)."""
+    lead says actions exactly when there are cards. Earlier builders store none. Like the Go validator this checks
+    structure only: a stored revision is never compared with what today's builder would decide (A100)."""
     overview = report.get("overview")
     builder = int(report.get("builder", {}).get("version", "0"))
     if overview is None:
