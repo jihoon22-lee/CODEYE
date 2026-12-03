@@ -64,6 +64,10 @@ type Occurrence struct {
 	MissedFrom   *time.Time
 	DecidedAt    *time.Time
 	RunID        *string
+	// RunStatus is the status of the occurrence's run; BasisRunID is set when
+	// that run ended skipped because its inputs were unchanged (A97).
+	RunStatus  *string
+	BasisRunID *string
 }
 
 // Schedule is a live schedule as shown to project members.
@@ -74,8 +78,12 @@ type Schedule struct {
 	Enabled                bool
 	Run                    json.RawMessage // canonical run request
 	Version                int64
-	NextAt                 *time.Time
-	CreatedAt, UpdatedAt   time.Time
+	// SkipUnchanged is the schedule's own choice (nil: the service default);
+	// SkipsUnchanged is the choice in effect now.
+	SkipUnchanged        *bool
+	SkipsUnchanged       bool
+	NextAt               *time.Time
+	CreatedAt, UpdatedAt time.Time
 	// LastOccurrence is the latest decided occurrence (with its run when it
 	// was enqueued); Pending is the occurrence waiting under coalesce_latest.
 	LastOccurrence, Pending *Occurrence
@@ -88,13 +96,19 @@ type ScheduleInput struct {
 	Overlap, Misfire string
 	Enabled          *bool
 	Run              json.RawMessage
+	// SkipUnchanged: nil follows the service default (A97).
+	SkipUnchanged *bool
 }
 
 // SchedulePatch changes selected fields; nil keeps the current value.
+// SetSkipUnchanged changes SkipUnchanged, where nil returns the schedule to
+// the service default.
 type SchedulePatch struct {
 	Cron, Timezone, Overlap, Misfire *string
 	Enabled                          *bool
 	Run                              json.RawMessage
+	SetSkipUnchanged                 bool
+	SkipUnchanged                    *bool
 }
 
 // normalized is a validated schedule definition.
@@ -105,8 +119,11 @@ type normalized struct {
 	Misfire  string          `json:"misfire"`
 	Enabled  bool            `json:"enabled"`
 	Run      json.RawMessage `json:"run"`
-	spec     schedule.Spec
-	loc      *time.Location
+	// SkipUnchanged is omitted when unset, so the idempotency digest of a
+	// schedule created without it is the one it had before the field.
+	SkipUnchanged *bool `json:"skip_unchanged,omitempty"`
+	spec          schedule.Spec
+	loc           *time.Location
 }
 
 // validate parses the cron expression and zone, checks the policies and the
@@ -163,7 +180,7 @@ func (s *Store) CreateSchedule(ctx context.Context, actor, project, key string, 
 	if !validIDs(actor, project) || strings.TrimSpace(key) == "" || len(key) > 200 {
 		return Schedule{}, domain.ErrInvalid
 	}
-	n := normalized{Cron: strings.TrimSpace(in.Cron), Timezone: in.Timezone, Overlap: in.Overlap, Misfire: in.Misfire, Enabled: true, Run: in.Run}
+	n := normalized{Cron: strings.TrimSpace(in.Cron), Timezone: in.Timezone, Overlap: in.Overlap, Misfire: in.Misfire, Enabled: true, Run: in.Run, SkipUnchanged: in.SkipUnchanged}
 	if n.Overlap == "" {
 		n.Overlap = schedule.OverlapCoalesceLatest
 	}
@@ -217,8 +234,8 @@ func (s *Store) CreateSchedule(ctx context.Context, actor, project, key string, 
 			return Schedule{}, err
 		}
 		id := domain.NewID()
-		if _, err := tx.Exec(ctx, `INSERT INTO schedules(id,project_id,created_by,actor_id,idempotency_key,request_digest,cron,timezone,run_request,overlap,misfire,enabled,next_at)
-			VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8::text::jsonb,$9,$10,$11,$12)`, id, project, actor, key, digest, n.Cron, n.Timezone, string(n.Run), n.Overlap, n.Misfire, n.Enabled, n.next(now)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO schedules(id,project_id,created_by,actor_id,idempotency_key,request_digest,cron,timezone,run_request,overlap,misfire,enabled,next_at,skip_unchanged)
+			VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8::text::jsonb,$9,$10,$11,$12,$13)`, id, project, actor, key, digest, n.Cron, n.Timezone, string(n.Run), n.Overlap, n.Misfire, n.Enabled, n.next(now), n.SkipUnchanged); err != nil {
 			return Schedule{}, err
 		}
 		e := userAudit(ctx, actor, AuditScheduleCreated).target("schedule", id).in(project).
@@ -231,7 +248,9 @@ func (s *Store) CreateSchedule(ctx context.Context, actor, project, key string, 
 }
 
 const scheduleColumns = `s.id::text,s.project_id::text,s.actor_id::text,s.cron,s.timezone,s.overlap,s.misfire,s.enabled,s.run_request,s.version,s.next_at,s.created_at,s.updated_at,
-	lo.scheduled_for,lo.state,lo.reason,lo.missed_from,lo.decided_at,lr.id::text,po.scheduled_for,po.missed_from`
+	lo.scheduled_for,lo.state,lo.reason,lo.missed_from,lo.decided_at,lr.id::text,po.scheduled_for,po.missed_from,
+	s.skip_unchanged,COALESCE(s.skip_unchanged,(SELECT ss.schedule_skip_unchanged FROM service_settings ss WHERE ss.id=1),true),lr.status,
+	(SELECT la.inputs_basis_run_id::text FROM attempts la WHERE la.run_id=lr.id AND la.inputs_decision='skip' AND lr.status='skipped' LIMIT 1)`
 
 // scheduleFrom adds each schedule's latest decided occurrence (with its run)
 // and its pending occurrence.
@@ -250,9 +269,11 @@ func scanSchedule(row pgx.Row) (Schedule, error) {
 		lastState, lastReason *string
 		lastRun               *string
 		pendingAt, pendMissed *time.Time
+		lastStatus, lastBasis *string
 	)
 	if err := row.Scan(&sc.ID, &sc.ProjectID, &sc.ActorID, &sc.Cron, &sc.Timezone, &sc.Overlap, &sc.Misfire, &sc.Enabled, &raw, &sc.Version, &sc.NextAt, &sc.CreatedAt, &sc.UpdatedAt,
-		&lastAt, &lastState, &lastReason, &lastMissed, &lastDecided, &lastRun, &pendingAt, &pendMissed); err != nil {
+		&lastAt, &lastState, &lastReason, &lastMissed, &lastDecided, &lastRun, &pendingAt, &pendMissed,
+		&sc.SkipUnchanged, &sc.SkipsUnchanged, &lastStatus, &lastBasis); err != nil {
 		return sc, err
 	}
 	canonical, err := domain.CanonicalJSON(raw)
@@ -261,7 +282,8 @@ func scanSchedule(row pgx.Row) (Schedule, error) {
 	}
 	sc.Run, sc.NextAt, sc.CreatedAt, sc.UpdatedAt = canonical, utc(sc.NextAt), sc.CreatedAt.UTC(), sc.UpdatedAt.UTC()
 	if lastAt != nil && lastState != nil {
-		sc.LastOccurrence = &Occurrence{ScheduledFor: lastAt.UTC(), State: *lastState, Reason: lastReason, MissedFrom: utc(lastMissed), DecidedAt: utc(lastDecided), RunID: lastRun}
+		sc.LastOccurrence = &Occurrence{ScheduledFor: lastAt.UTC(), State: *lastState, Reason: lastReason, MissedFrom: utc(lastMissed), DecidedAt: utc(lastDecided), RunID: lastRun,
+			RunStatus: lastStatus, BasisRunID: lastBasis}
 	}
 	if pendingAt != nil {
 		sc.Pending = &Occurrence{ScheduledFor: pendingAt.UTC(), State: OccurrencePending, MissedFrom: utc(pendMissed)}
@@ -315,8 +337,8 @@ func lockSchedule(ctx context.Context, tx pgx.Tx, project, id string) (normalize
 	var n normalized
 	var raw []byte
 	var version int64
-	err := tx.QueryRow(ctx, "SELECT cron,timezone,overlap,misfire,enabled,run_request,version FROM schedules WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL FOR UPDATE", id, project).
-		Scan(&n.Cron, &n.Timezone, &n.Overlap, &n.Misfire, &n.Enabled, &raw, &version)
+	err := tx.QueryRow(ctx, "SELECT cron,timezone,overlap,misfire,enabled,run_request,version,skip_unchanged FROM schedules WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL FOR UPDATE", id, project).
+		Scan(&n.Cron, &n.Timezone, &n.Overlap, &n.Misfire, &n.Enabled, &raw, &version, &n.SkipUnchanged)
 	n.Run = raw
 	return n, version, err
 }
@@ -364,6 +386,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, actor, project, id string, e
 		if p.Run != nil {
 			n.Run = p.Run
 		}
+		if p.SetSkipUnchanged {
+			n.SkipUnchanged = p.SkipUnchanged
+		}
 		now, err := dbNow(ctx, tx)
 		if err != nil {
 			return Schedule{}, err
@@ -385,17 +410,17 @@ func (s *Store) UpdateSchedule(ctx context.Context, actor, project, id string, e
 			}
 		}
 		next := "next_at"
-		args := []any{id, n.Cron, n.Timezone, n.Overlap, n.Misfire, n.Enabled, string(n.Run), actor}
+		args := []any{id, n.Cron, n.Timezone, n.Overlap, n.Misfire, n.Enabled, string(n.Run), actor, n.SkipUnchanged}
 		if restart || !n.Enabled {
-			next = "$9"
+			next = "$10"
 			args = append(args, n.next(now))
 		}
-		if _, err := tx.Exec(ctx, `UPDATE schedules SET cron=$2,timezone=$3,overlap=$4,misfire=$5,enabled=$6,run_request=$7::text::jsonb,actor_id=$8,next_at=`+next+`,
+		if _, err := tx.Exec(ctx, `UPDATE schedules SET cron=$2,timezone=$3,overlap=$4,misfire=$5,enabled=$6,run_request=$7::text::jsonb,actor_id=$8,skip_unchanged=$9,next_at=`+next+`,
 			version=version+1,updated_at=clock_timestamp() WHERE id=$1`, args...); err != nil {
 			return Schedule{}, err
 		}
 		var fields []string
-		for name, set := range map[string]bool{"cron": p.Cron != nil, "timezone": p.Timezone != nil, "overlap": p.Overlap != nil, "misfire": p.Misfire != nil, "enabled": p.Enabled != nil, "run": p.Run != nil} {
+		for name, set := range map[string]bool{"cron": p.Cron != nil, "timezone": p.Timezone != nil, "overlap": p.Overlap != nil, "misfire": p.Misfire != nil, "enabled": p.Enabled != nil, "run": p.Run != nil, "skip_unchanged": p.SetSkipUnchanged} {
 			if set {
 				fields = append(fields, name)
 			}

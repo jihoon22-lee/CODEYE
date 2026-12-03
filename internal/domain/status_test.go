@@ -3,7 +3,7 @@ package domain
 import "testing"
 
 var allRun = []RunStatus{RunQueued, RunPreparing, RunRunning, RunFinalizing, RunCancelRequested,
-	RunCancelling, RunRecoveryRequired, RunCompleted, RunPartial, RunFailed, RunCancelled}
+	RunCancelling, RunRecoveryRequired, RunCompleted, RunPartial, RunFailed, RunCancelled, RunSkipped}
 
 var allTask = []TaskStatus{TaskQueued, TaskBlocked, TaskRunning, TaskSucceeded, TaskFailed,
 	TaskTimedOut, TaskCancelled, TaskUnsupported, TaskSkippedPolicy, TaskBudgetExhausted}
@@ -31,7 +31,7 @@ func TestStatusValid(t *testing.T) {
 }
 
 func TestStatusTerminal(t *testing.T) {
-	runTerminal := map[RunStatus]bool{RunCompleted: true, RunPartial: true, RunFailed: true, RunCancelled: true}
+	runTerminal := map[RunStatus]bool{RunCompleted: true, RunPartial: true, RunFailed: true, RunCancelled: true, RunSkipped: true}
 	for _, s := range allRun {
 		if s.Terminal() != runTerminal[s] {
 			t.Errorf("run %q Terminal()=%v", s, s.Terminal())
@@ -73,6 +73,7 @@ func TestRunTransitions(t *testing.T) {
 		{RunCancelling, RunRecoveryRequired},
 		{RunRecoveryRequired, RunQueued}, // explicit guarded retry
 		{RunRecoveryRequired, RunFailed},
+		{RunPreparing, RunSkipped}, // inputs unchanged, before a snapshot is fixed
 	}
 	allow := map[[2]RunStatus]bool{}
 	for _, c := range allowed {

@@ -196,7 +196,7 @@ func (c Completion) valid() bool {
 		return false
 	}
 	switch c.Outcome {
-	case "succeeded", "partial", "failed", "cancelled":
+	case "succeeded", "partial", "failed", "cancelled", "skipped":
 	default:
 		return false
 	}
@@ -283,6 +283,22 @@ func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completi
 			}
 			next = domain.RunFinalizing
 		}
+		var basis *string
+		if c.Outcome == "skipped" {
+			// Only the attempt the controller told to skip (inputs_identified)
+			// may end so, before any snapshot is fixed (A97).
+			if c.ResultManifestID != nil || r.SnapshotID != nil {
+				return r, domain.ErrInvalid
+			}
+			var decision *string
+			if err = tx.QueryRow(ctx, "SELECT inputs_decision,inputs_basis_run_id::text FROM attempts WHERE id=$1", a.ID).Scan(&decision, &basis); err != nil {
+				return r, err
+			}
+			if decision == nil || *decision != "skip" {
+				return r, domain.ErrInvalid
+			}
+			next = domain.RunSkipped
+		}
 		if c.Outcome == "cancelled" || r.Status == domain.RunCancelRequested || r.Status == domain.RunCancelling {
 			if r.Status != domain.RunCancelRequested && r.Status != domain.RunCancelling {
 				return r, domain.ErrInvalid
@@ -324,6 +340,9 @@ func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completi
 		}
 		if c.ResultManifestID != nil {
 			payload["result_manifest_id"] = *c.ResultManifestID
+		}
+		if next == domain.RunSkipped && basis != nil {
+			payload["basis_run_id"] = *basis
 		}
 		// Confirmed cleanup of a failed/cancelled run settles its open tasks; uncertain
 		// cleanup leaves them untouched until ConfirmCleanup.

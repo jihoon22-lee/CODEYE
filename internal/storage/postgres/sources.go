@@ -576,6 +576,18 @@ type RunView struct {
 	// PullRequest is the pin and comment row of a pull-request run; nil
 	// for every other run.
 	PullRequest *RunPullRequest
+	// Skip is set for a skipped run: why, and the run whose report still
+	// stands (A97).
+	Skip *RunSkip
+}
+
+// RunSkip explains a skipped run. BasisRunID is the schedule's previous run
+// with the same analysis inputs; BasisReportRevision is its newest report
+// revision now, nil once that run or report is gone (retention, deletion).
+type RunSkip struct {
+	Reason              string
+	BasisRunID          string
+	BasisReportRevision *int
 }
 
 // GetRunView returns the run and its task counts for an actor who may read it.
@@ -636,6 +648,11 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 	}
 	if v.PullRequest, err = loadRunPullRequest(ctx, tx, id); err != nil {
 		return v, err
+	}
+	if r.Status == domain.RunSkipped {
+		if v.Skip, err = loadRunSkip(ctx, tx, id); err != nil {
+			return v, err
+		}
 	}
 	if r.Status != domain.RunQueued {
 		return v, nil

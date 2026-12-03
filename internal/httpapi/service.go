@@ -140,9 +140,13 @@ func (s *Server) adminAddProvider(q *request) {
 
 // settingsView is GET/PUT /admin/settings.
 type settingsView struct {
-	OthersModelReview  bool      `json:"others_model_review"`
-	OthersBuildScripts bool      `json:"others_build_scripts"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	OthersModelReview  bool `json:"others_model_review"`
+	OthersBuildScripts bool `json:"others_build_scripts"`
+	// ScheduleSkipUnchanged and ScheduleSkipMaxAgeHours are the default of
+	// the scheduled-run skip and the oldest report it may stand on (A97).
+	ScheduleSkipUnchanged   bool      `json:"schedule_skip_unchanged"`
+	ScheduleSkipMaxAgeHours int       `json:"schedule_skip_max_age_hours"`
+	UpdatedAt               time.Time `json:"updated_at"`
 	// ServiceOrigin is the address to share (null: loopback only).
 	ServiceOrigin *string `json:"service_origin"`
 	// ServiceAddresses are all the addresses the service answers on, for
@@ -151,7 +155,8 @@ type settingsView struct {
 }
 
 func (s *Server) settingsViewOf(st postgres.ServiceSettings) settingsView {
-	return settingsView{OthersModelReview: st.OthersModelReview, OthersBuildScripts: st.OthersBuildScripts, UpdatedAt: st.UpdatedAt, ServiceOrigin: optString(s.Origin()), ServiceAddresses: s.Addresses()}
+	return settingsView{OthersModelReview: st.OthersModelReview, OthersBuildScripts: st.OthersBuildScripts,
+		ScheduleSkipUnchanged: st.ScheduleSkipUnchanged, ScheduleSkipMaxAgeHours: st.ScheduleSkipMaxAgeHours, UpdatedAt: st.UpdatedAt, ServiceOrigin: optString(s.Origin()), ServiceAddresses: s.Addresses()}
 }
 
 func (s *Server) adminGetSettings(q *request) {
@@ -165,8 +170,9 @@ func (s *Server) adminGetSettings(q *request) {
 	writeJSON(q.w, http.StatusOK, s.settingsViewOf(st))
 }
 
-// PUT /admin/settings {others_model_review?, others_build_scripts?}. The
-// administrators' own projects are not affected by either switch.
+// PUT /admin/settings {others_model_review?, others_build_scripts?,
+// schedule_skip_unchanged?, schedule_skip_max_age_hours?}. The
+// administrators' own projects are not affected by the first two switches.
 func (s *Server) adminPutSettings(q *request) {
 	body, ok := q.readBody()
 	if !ok {
@@ -175,14 +181,18 @@ func (s *Server) adminPutSettings(q *request) {
 	var in struct {
 		OthersModelReview  *bool `json:"others_model_review"`
 		OthersBuildScripts *bool `json:"others_build_scripts"`
+		SkipUnchanged      *bool `json:"schedule_skip_unchanged"`
+		SkipMaxAgeHours    *int  `json:"schedule_skip_max_age_hours"`
 	}
-	if domain.DecodeStrict(body, &in) != nil || (in.OthersModelReview == nil && in.OthersBuildScripts == nil) {
-		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", `body must be {"others_model_review"?: boolean, "others_build_scripts"?: boolean} with at least one member`, false)
+	if domain.DecodeStrict(body, &in) != nil || (in.OthersModelReview == nil && in.OthersBuildScripts == nil && in.SkipUnchanged == nil && in.SkipMaxAgeHours == nil) ||
+		(in.SkipMaxAgeHours != nil && (*in.SkipMaxAgeHours < 1 || *in.SkipMaxAgeHours > postgres.MaxScheduleSkipMaxAgeHours)) {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", `body must be {"others_model_review"?: boolean, "others_build_scripts"?: boolean, "schedule_skip_unchanged"?: boolean, "schedule_skip_max_age_hours"?: 1..8760} with at least one member`, false)
 		return
 	}
 	ctx, cancel := q.ctx()
 	defer cancel()
-	st, err := s.store.SetServiceSettings(ctx, q.principal(), postgres.ServiceSettingsPatch{OthersModelReview: in.OthersModelReview, OthersBuildScripts: in.OthersBuildScripts})
+	st, err := s.store.SetServiceSettings(ctx, q.principal(), postgres.ServiceSettingsPatch{OthersModelReview: in.OthersModelReview, OthersBuildScripts: in.OthersBuildScripts,
+		ScheduleSkipUnchanged: in.SkipUnchanged, ScheduleSkipMaxAgeHours: in.SkipMaxAgeHours})
 	if err != nil {
 		s.storeError(q, err)
 		return

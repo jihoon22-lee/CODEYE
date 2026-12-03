@@ -95,6 +95,7 @@ var auditDetailKeys = map[string]bool{
 	"link_issued_by": true, "link_purpose": true, "pull_request": true,
 	"artifacts_removed": true, "bytes_removed": true, "older_than_days": true,
 	"everyone": true, "others_model_review": true, "others_build_scripts": true, "login": true,
+	"schedule_skip_unchanged": true, "schedule_skip_max_age_hours": true,
 	"previous_name": true, "runs": true, "repository": true, "issue_number": true,
 }
 

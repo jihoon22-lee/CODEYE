@@ -144,6 +144,22 @@ type runView struct {
 	RawEvidenceRemovedAt *time.Time `json:"raw_evidence_removed_at"`
 	// PullRequest is set for a pull-request run only.
 	PullRequest *pullRequestView `json:"pull_request,omitempty"`
+	// Skip is set for a skipped run only: the reason and the run whose
+	// report still stands (A97).
+	Skip *runSkipView `json:"skip,omitempty"`
+}
+
+// runSkipView explains a skipped run. BasisReport is the basis run's newest
+// report revision now, null once that run or report is gone.
+type runSkipView struct {
+	Reason      string         `json:"reason"`
+	BasisRunID  string         `json:"basis_run_id"`
+	BasisReport *basisRevision `json:"basis_report"`
+}
+
+type basisRevision struct {
+	Revision int    `json:"revision"`
+	URL      string `json:"url"`
 }
 
 // runReportView points at the newest published report revision. Its quality
@@ -178,6 +194,13 @@ func runViewOf(v postgres.RunView) runView {
 		Progress:             progressView{Stage: string(v.Status), CompletedTasks: v.CompletedTasks, LastEventAt: v.Stages.LastEventAt, CheckedAt: v.Stages.CheckedAt},
 		RawEvidenceRemovedAt: v.RawEvidenceRemovedAt,
 		PullRequest:          pullRequestViewOf(v.PullRequest)}
+	if k := v.Skip; k != nil {
+		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}
+		if k.BasisReportRevision != nil {
+			out.Skip.BasisReport = &basisRevision{Revision: *k.BasisReportRevision,
+				URL: apiPrefix + "/runs/" + k.BasisRunID + "/report?revision=" + strconv.Itoa(*k.BasisReportRevision)}
+		}
+	}
 	if o := v.Origin; o != nil {
 		if o.Webhook {
 			out.Trigger = triggerView{Kind: postgres.TriggerWebhook}
