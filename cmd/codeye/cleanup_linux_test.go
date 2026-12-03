@@ -5,13 +5,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
+	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"golang.org/x/sys/unix"
 )
@@ -142,5 +146,58 @@ func TestCleanupKeepsWhatAwaitsTheOperator(t *testing.T) {
 	}
 	if _, err := os.Stat(dirs[1]); err != nil {
 		t.Fatalf("without a journal the working copy was removed: %s", out.String())
+	}
+}
+
+// TC-248: cleanup --apply removes the queued artifact files (retention_files)
+// under the file lock; a file it cannot remove stays queued (not lost with
+// its rows already marked) and a later cleanup --apply removes it.
+func TestCleanupRetriesQueuedArtifactFiles(t *testing.T) {
+	pool, _ := isolatedStore(t)
+	ctx := context.Background()
+	store, err := openStore(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	dir := t.TempDir()
+	body := []byte("raw output whose rows were marked removed")
+	sum := sha256.Sum256(body)
+	sha := hex.EncodeToString(sum[:])
+	file := filepath.Join(dir, filepath.FromSlash(artifactstore.Key(sha)))
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO retention_files(sha256,size_bytes) VALUES($1,$2)", sha, len(body)); err != nil {
+		t.Fatal(err)
+	}
+	queued := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM retention_files").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// The file's directory is read-only: removal fails, the file stays queued.
+	if err := os.Chmod(filepath.Dir(file), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(file), 0o700) })
+	var rep cleanupReport
+	if code := cleanArtifacts(ctx, store, dir, 30*24*time.Hour, true, &rep, io.Discard); code != 1 || rep.Artifacts.FailedFiles != 1 || queued() != 1 {
+		t.Fatalf("failing removal: code %d %+v queued %d", code, rep.Artifacts, queued())
+	}
+	if err := os.Chmod(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rep = cleanupReport{}
+	if code := cleanArtifacts(ctx, store, dir, 30*24*time.Hour, true, &rep, io.Discard); code != 0 || rep.Artifacts.DeletedFiles != 1 || queued() != 0 {
+		t.Fatalf("later cleanup: code %d %+v queued %d", code, rep.Artifacts, queued())
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("the queued file is still there: %v", err)
 	}
 }

@@ -164,22 +164,3 @@ func TestRemoverAndFinalizeSerialize(t *testing.T) {
 	}
 	g.invariant("finalize after the remover")
 }
-
-// TC-509: codeye cleanup removes through the same lock: a referenced content
-// stays, an unreferenced one goes.
-func TestRemoveUnreferencedContent(t *testing.T) {
-	f := newFilesFixture(t)
-	f.put()
-	removed, err := f.e.s.RemoveUnreferencedContent(f.e.ctx, f.sha, int64(len(f.body)), f.store.Remove)
-	if err != nil || !removed || f.present() {
-		t.Fatalf("unreferenced %v %v present %v", removed, err, f.present())
-	}
-	f.put()
-	if err := f.upload(domain.NewID(), f.present); err != nil {
-		t.Fatal(err)
-	}
-	removed, err = f.e.s.RemoveUnreferencedContent(f.e.ctx, f.sha, int64(len(f.body)), f.store.Remove)
-	if err != nil || removed || !f.present() {
-		t.Fatalf("referenced %v %v present %v", removed, err, f.present())
-	}
-}

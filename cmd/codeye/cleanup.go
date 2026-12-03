@@ -57,6 +57,9 @@ type artifactCleanup struct {
 	DeletedFiles  int              `json:"deleted_files"`
 	KeptFiles     int              `json:"kept_files"`
 	FailedFiles   int              `json:"failed_files"`
+	// BusyReason: the artifact-file lock stayed held (backup_in_progress or
+	// artifact_files_busy); the files not reached stay queued.
+	BusyReason string `json:"busy_reason,omitempty"`
 	Sample        []artifactSample `json:"sample"`
 }
 
@@ -217,35 +220,40 @@ func cleanArtifacts(ctx context.Context, s *postgres.Store, dir string, olderTha
 		return 0
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		fmt.Fprintln(stderr, "the artifact directory cannot be read; the rows are marked removed and their files are left in place")
-		rep.Notes = append(rep.Notes, "artifact directory unreadable: files not deleted")
+		fmt.Fprintln(stderr, "the artifact directory cannot be read; the rows are marked removed and their files stay queued")
+		rep.Notes = append(rep.Notes, "artifact directory unreadable: files not deleted; they stay queued for the next cleanup --apply or apply sweep")
 		return 1
 	}
-	// Each file goes under the exclusive artifact-file lock, across the check
-	// that no present row references it and the removal: an upload of the
-	// same bytes either is recorded first (the file stays) or finds its file
-	// gone and is sent again.
+	// The freed contents (and any left queued by an earlier run or sweep) are
+	// removed from the queue (retention_files) under the exclusive
+	// artifact-file lock, across the check that no present row references
+	// each and its removal: an upload of the same bytes either is recorded
+	// first (the file stays) or finds its file gone and is sent again. A file
+	// that cannot be removed, or is not reached because the lock stays held,
+	// stays queued for the next cleanup --apply or apply sweep.
 	remove := func(sha string) error {
 		return os.Remove(filepath.Join(dir, filepath.FromSlash(artifactstore.Key(sha))))
 	}
-	for _, b := range plan.FreedBlobs {
-		var gone bool
-		removed, err := s.RemoveUnreferencedContent(ctx, b.SHA256, b.Size, func(sha string) error {
-			err := remove(sha)
-			gone = errors.Is(err, os.ErrNotExist)
-			return err
-		})
-		switch {
-		case err != nil:
-			a.FailedFiles++
-		case removed && !gone:
-			a.DeletedFiles++
-		default:
-			a.KeptFiles++
+	for {
+		r, err := s.ReclaimRetentionFiles(ctx, remove, 200)
+		if err != nil {
+			fmt.Fprintln(stderr, "cannot remove the queued artifact files:", err)
+			rep.Notes = append(rep.Notes, "queued artifact files not removed: they stay queued")
+			return 1
+		}
+		a.DeletedFiles += int(r.Removed)
+		a.KeptFiles += int(r.Kept)
+		a.FailedFiles += int(r.Failed)
+		if r.Blocked {
+			a.BusyReason = r.BlockedBy
+			break
+		}
+		if !r.More || r.Removed+r.Kept == 0 {
+			break
 		}
 	}
-	if a.FailedFiles > 0 {
-		rep.Notes = append(rep.Notes, "some artifact files could not be deleted; their rows are marked removed and the next cleanup does not retry them")
+	if a.FailedFiles > 0 || a.BusyReason != "" {
+		rep.Notes = append(rep.Notes, "some artifact files were not deleted; they stay queued and the next cleanup --apply or apply sweep removes them")
 		return 1
 	}
 	return 0

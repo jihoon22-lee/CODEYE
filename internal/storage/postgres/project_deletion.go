@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"regexp"
 	"time"
@@ -587,27 +586,6 @@ func tryFilesLock(ctx context.Context, tx pgx.Tx) (string, error) {
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-}
-
-// RemoveUnreferencedContent removes one content's file (codeye cleanup)
-// under the exclusive artifact-file lock, unless a present row references it
-// or it is empty. It answers removed or kept; ErrUnavailable when the lock
-// stays held (a backup or uploads); a *removeError-wrapped error when the
-// file stays.
-func (s *Store) RemoveUnreferencedContent(ctx context.Context, sha string, size int64, remove FileRemover) (bool, error) {
-	if !hashPattern.MatchString(sha) || size < 0 || remove == nil {
-		return false, domain.ErrInvalid
-	}
-	return transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
-		busy, err := tryFilesLock(ctx, tx)
-		if err != nil {
-			return false, err
-		}
-		if busy != "" {
-			return false, fmt.Errorf("artifact files are busy (%s): %w", busy, domain.ErrUnavailable)
-		}
-		return removeContent(ctx, tx, sha, size, remove)
-	})
 }
 
 // contentPresentTx reports whether a present row references the content.
