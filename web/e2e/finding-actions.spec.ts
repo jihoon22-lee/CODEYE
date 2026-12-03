@@ -32,6 +32,10 @@ test('a finding opens from its link, copies its fix request and is judged from i
   await expect(value(actions, '현재 프로젝트 판정')).toHaveText('열림');
 
   // The link is this page's address of the finding; the fix request is built from the report.
+  // The local finding has no GitHub repository, so its issue fold says so instead of a button.
+  await actions.locator('details.finding-issue > summary').click();
+  await expect(actions.getByText(/GitHub 저장소가 아니어서/)).toBeVisible();
+  await expect(actions.getByRole('button', { name: /GitHub 이슈 만들기/ })).toHaveCount(0);
   await actions.getByRole('button', { name: /^발견 링크 복사:/ }).click();
   await expect(actions.getByText('발견 링크를 복사했습니다.', { exact: true })).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -39,7 +43,8 @@ test('a finding opens from its link, copies its fix request and is judged from i
   await actions.getByRole('button', { name: /^수정 요청문 복사:/ }).click();
   await expect(actions.getByText(/수정 요청문을 복사했습니다/)).toBeVisible();
   const request = await page.evaluate(() => navigator.clipboard.readText());
-  for (const line of [`- 발견 ID: ${id}`, `- 링크: ${link}`, `리비전 ${revision}`, '- 출처 구분: 도구 진단: 정적 분석 도구가 보고한 진단', '## 고친 뒤 확인할 것'])
+  // The server builds it; its link is on the service's public address when one is set.
+  for (const line of [`- 발견 ID: ${id}`, '- 링크: ', `/#/projects/${project}/runs/${run}/findings/`, `리비전 ${revision}`, '- 출처 구분: 도구 진단: 정적 분석 도구가 보고한 진단', '## 고친 뒤 확인할 것'])
     expect(request).toContain(line);
 
   // A false positive with no reason written: the card shows both judgements and stays in view.
