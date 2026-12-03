@@ -184,8 +184,8 @@ func (s *Server) sweepArtifacts(ctx context.Context, c RetentionConfig) postgres
 	return res
 }
 
-// sweepView is one sweep for status, doctor and the admin view.
-type sweepView struct {
+// SweepView is one sweep for status, doctor and the admin view.
+type SweepView struct {
 	Scope            string           `json:"scope"`
 	NodeID           *string          `json:"node_id"`
 	NodeName         *string          `json:"node_name"`
@@ -205,12 +205,12 @@ type sweepView struct {
 }
 
 // ViewSweep is the JSON form of a sweep (also used by `codeye status`).
-func ViewSweep(r postgres.SweepRecord) sweepView {
+func ViewSweep(r postgres.SweepRecord) SweepView {
 	d := r.Detail
 	if d == nil {
 		d = map[string]int64{}
 	}
-	return sweepView{Scope: r.Scope, NodeID: r.NodeID, NodeName: r.NodeName, Mode: r.Mode, OlderThanSeconds: int64(r.OlderThan / time.Second),
+	return SweepView{Scope: r.Scope, NodeID: r.NodeID, NodeName: r.NodeName, Mode: r.Mode, OlderThanSeconds: int64(r.OlderThan / time.Second),
 		StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Outcome: r.Outcome, Reason: r.Reason, Candidates: r.Candidates, CandidateBytes: r.CandidateBytes,
 		Removed: r.Removed, RemovedBytes: r.RemovedBytes, Failed: r.Failed, More: r.More, Detail: d}
 }
@@ -223,8 +223,8 @@ type RetentionView struct {
 	Mode             string      `json:"mode,omitempty"`
 	EverySeconds     int64       `json:"every_seconds,omitempty"`
 	OlderThanSeconds int64       `json:"older_than_seconds,omitempty"`
-	Controller       *sweepView  `json:"controller"`
-	Nodes            []sweepView `json:"nodes"`
+	Controller       *SweepView  `json:"controller"`
+	Nodes            []SweepView `json:"nodes"`
 	FilesQueued      int64       `json:"files_queued"`
 	FilesFailed      int64       `json:"files_failed"`
 	DeletionsRunning int64       `json:"deletions_running"`
@@ -233,7 +233,7 @@ type RetentionView struct {
 
 // ViewRetention is the JSON form of the overview.
 func ViewRetention(o postgres.RetentionOverview) RetentionView {
-	v := RetentionView{Nodes: []sweepView{}, FilesQueued: o.FilesQueued, FilesFailed: o.FilesFailed, DeletionsRunning: o.DeletionsRunning, DeletionsFailed: o.DeletionsFailed}
+	v := RetentionView{Nodes: []SweepView{}, FilesQueued: o.FilesQueued, FilesFailed: o.FilesFailed, DeletionsRunning: o.DeletionsRunning, DeletionsFailed: o.DeletionsFailed}
 	if o.Controller != nil {
 		c := ViewSweep(*o.Controller)
 		v.Controller = &c

@@ -263,4 +263,3 @@ func TestArchivedProjectConfirmsRecoveryWithoutRequeue(t *testing.T) {
 		t.Fatalf("runs %d after a refused requeue", n)
 	}
 }
-

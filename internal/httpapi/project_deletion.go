@@ -20,17 +20,20 @@ type deletionView struct {
 	State string `json:"state"`
 	Phase string `json:"phase"`
 	// Step and Steps: the table being deleted in phase deleting_rows.
-	Step         int    `json:"step"`
-	Steps        int    `json:"steps"`
-	RunsTotal    int64  `json:"runs_total"`
-	RowsDeleted  int64  `json:"rows_deleted"`
-	FilesTotal   int64  `json:"files_total"`
-	FilesRemoved int64  `json:"files_removed"`
-	FilesKept    int64  `json:"files_kept"`
-	FilesFailed  int64  `json:"files_failed"`
-	Retries      int    `json:"retries"`
+	Step         int     `json:"step"`
+	Steps        int     `json:"steps"`
+	RunsTotal    int64   `json:"runs_total"`
+	RowsDeleted  int64   `json:"rows_deleted"`
+	FilesTotal   int64   `json:"files_total"`
+	FilesRemoved int64   `json:"files_removed"`
+	FilesKept    int64   `json:"files_kept"`
+	FilesFailed  int64   `json:"files_failed"`
+	Retries      int     `json:"retries"`
 	Waiting      *string `json:"waiting_reason"`
 	Failure      *string `json:"failure_reason"`
+	// ConflictTable names the table whose new row made the row phase start
+	// again (failure rows_keep_appearing names the writer that kept adding).
+	ConflictTable *string `json:"conflict_table"`
 	// BlockingRuns wait for a recovery confirmation (waiting_reason
 	// run_recovery_required).
 	BlockingRuns []string   `json:"blocking_runs"`
@@ -46,7 +49,7 @@ func viewDeletion(d postgres.ProjectDeletion) deletionView {
 	return deletionView{ProjectID: d.ProjectID, ProjectName: d.ProjectName, RequestedAt: d.RequestedAt, State: d.State, Phase: d.Phase,
 		Step: d.Step, Steps: d.Steps, RunsTotal: d.RunsTotal, RowsDeleted: d.RowsDeleted, FilesTotal: d.FilesTotal, FilesRemoved: d.FilesRemoved,
 		FilesKept: d.FilesKept, FilesFailed: d.FilesFailed, Retries: d.Retries, Waiting: d.WaitingReason, Failure: d.FailureReason,
-		BlockingRuns: runs, UpdatedAt: d.UpdatedAt, FinishedAt: d.FinishedAt}
+		ConflictTable: d.ConflictTable, BlockingRuns: runs, UpdatedAt: d.UpdatedAt, FinishedAt: d.FinishedAt}
 }
 
 // deleteProject is DELETE /projects/{id} (owner only). It marks the project

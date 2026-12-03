@@ -213,11 +213,11 @@ func isoCases() map[string]isoCase {
 		"projects.update": {need: managerRole, ok: 200, ids: isoProject, body: func(w *isoWorld) any { return map[string]string{"name": w.name("renamed")} }},
 		"projects.archive": {need: managerRole, ok: 200, ids: func(w *isoWorld) []string { return w.sideProject() },
 			body: func(*isoWorld) any { return map[string]bool{"archived": true} }},
-		"projects.delete": {need: ownerRole, ok: 202, ids: func(w *isoWorld) []string { return w.sideProject() }},
+		"projects.delete":         {need: ownerRole, ok: 202, ids: func(w *isoWorld) []string { return w.sideProject() }},
 		"project_deletions.list":  {need: signedIn, ok: 200},
 		"project_deletions.get":   {need: deletionReader, ok: 200, ids: func(w *isoWorld) []string { return w.deletedProject(false) }},
 		"project_deletions.retry": {need: deletionReader, ok: 200, ids: func(w *isoWorld) []string { return w.deletedProject(true) }},
-		"runs.list":       {need: viewerRole, ok: 200, ids: isoProject},
+		"runs.list":               {need: viewerRole, ok: 200, ids: isoProject},
 		"projects.analysis.put": {need: managerRole, ok: 200, ids: isoProject, body: func(*isoWorld) any {
 			return map[string]bool{"send_source_to_model": true, "run_build_scripts": true}
 		}},

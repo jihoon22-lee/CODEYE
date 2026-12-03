@@ -30,6 +30,10 @@ type Operations struct {
 	// TLS is the end date of the served certificate file (tls_cert); absent
 	// without one.
 	TLS *instance.CertificateStatus `json:"tls,omitempty"`
+	// Retention is the configured periodic retention with its defaults
+	// (doctor does not open the database: the sweeps' results are in
+	// codeye status and the administrator's service tab).
+	Retention instance.Retention `json:"retention"`
 }
 
 // AreaStatus is one storage area. Bytes is measured by walking the area's
@@ -105,6 +109,7 @@ func operations(cfg *instance.Config, now time.Time) *Operations {
 		ops.Storage = append(ops.Storage, a)
 	}
 	ops.Backup = backupStatus(cfg.BackupDir, now)
+	ops.Retention = cfg.Retention.Effective()
 	// Like codeye status: probe the agent lock (an agent without a record) only
 	// while no start/stop/backup/restore holds the service lock.
 	probe, busy := false, false
@@ -208,6 +213,9 @@ func (o *Operations) write(w io.Writer) error {
 		latest = *o.Backup.Latest
 	}
 	if _, err := fmt.Fprintf(w, "backup  %-24s latest=%s age_seconds=%s\n", o.Backup.Status, latest, num(o.Backup.AgeSeconds)); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "retention mode=%s every=%dh older_than=%dd (results: codeye status)\n", o.Retention.Mode, o.Retention.EveryHours, o.Retention.OlderThanDays); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "processes %-22s controller=%s agent=%s issues=%s\n", o.Processes.Status, o.Processes.Controller, o.Processes.Agent, strings.Join(o.Processes.Issues, ",")); err != nil {

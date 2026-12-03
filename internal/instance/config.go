@@ -58,8 +58,11 @@ type Config struct {
 	SourceRoots   []SourceRoot `json:"source_roots"`
 	Agent         Agent        `json:"agent"`
 	Quota         Quota        `json:"quota"`
-	BackupDir     string       `json:"backup_dir,omitempty"`
-	Stop          Stop         `json:"stop"`
+	// Retention is the periodic retention of the controller's raw artifact
+	// contents and the local agent's snapshot copies and workspaces.
+	Retention Retention `json:"retention"`
+	BackupDir string    `json:"backup_dir,omitempty"`
+	Stop      Stop      `json:"stop"`
 	// GitHosts are the HTTPS Git hosts projects may be fetched from (public
 	// repositories, no credentials). Absent means ["github.com"], or none in
 	// offline mode; [] turns Git sources off.
@@ -295,6 +298,55 @@ func (q Quota) Limit(area string) int64 {
 }
 
 // Stop bounds `codeye stop`.
+// Retention configures the periodic retention sweeps
+// (docs/OPERATIONS.md#보존-정리): mode off, report (count what apply would
+// remove and remove nothing; the default) or apply, the period in hours and
+// the age in days. Absent fields take the defaults (report, 24, 30).
+type Retention struct {
+	Mode          string `json:"mode,omitempty"`
+	EveryHours    int    `json:"every_hours,omitempty"`
+	OlderThanDays int    `json:"older_than_days,omitempty"`
+}
+
+// Retention defaults.
+const (
+	DefaultRetentionMode          = "report"
+	DefaultRetentionEveryHours    = 24
+	DefaultRetentionOlderThanDays = 30
+)
+
+// Effective is the retention with its defaults filled in.
+func (r Retention) Effective() Retention {
+	if r.Mode == "" {
+		r.Mode = DefaultRetentionMode
+	}
+	if r.EveryHours == 0 {
+		r.EveryHours = DefaultRetentionEveryHours
+	}
+	if r.OlderThanDays == 0 {
+		r.OlderThanDays = DefaultRetentionOlderThanDays
+	}
+	return r
+}
+
+// Args are the --retention-* flags for `codeye serve` and the agent; none
+// when every value is the default, so a configuration without a retention
+// section starts the same command lines as before.
+func (r Retention) Args() []string {
+	e, d := r.Effective(), Retention{}.Effective()
+	var out []string
+	if e.Mode != d.Mode {
+		out = append(out, "--retention-mode", e.Mode)
+	}
+	if e.EveryHours != d.EveryHours {
+		out = append(out, "--retention-every", fmt.Sprintf("%dh", e.EveryHours))
+	}
+	if e.OlderThanDays != d.OlderThanDays {
+		out = append(out, "--retention-older-than", fmt.Sprintf("%dh", 24*e.OlderThanDays))
+	}
+	return out
+}
+
 type Stop struct {
 	// DrainTimeoutSeconds: how long running work may finish after the drain
 	// request before it is cancelled (default 300).
@@ -757,6 +809,10 @@ func (c *Config) validate(knownTools []string) error {
 		if v < 0 {
 			return errors.New("quota values must be 0 (no limit) or positive byte counts")
 		}
+	}
+	if r := c.Retention; (r.Mode != "" && r.Mode != "off" && r.Mode != "report" && r.Mode != "apply") ||
+		r.EveryHours < 0 || r.EveryHours > 720 || r.OlderThanDays < 0 || r.OlderThanDays > 36500 {
+		return errors.New("retention.mode must be off, report or apply; retention.every_hours 1..720; retention.older_than_days 1..36500")
 	}
 	if c.BackupDir != "" && !absClean(c.BackupDir) {
 		return errors.New("backup_dir must be an absolute, clean path")

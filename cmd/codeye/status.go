@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
@@ -54,6 +55,10 @@ type statusReport struct {
 	// without one. The running service keeps the certificate it loaded at
 	// start, so a renewed file needs a restart.
 	TLS *instance.CertificateStatus `json:"tls,omitempty"`
+	// Retention is the configured retention and the latest controller and
+	// node sweeps with the project deletions in progress or failed (absent
+	// without the database).
+	Retention *httpapi.RetentionView `json:"retention,omitempty"`
 }
 
 func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -156,6 +161,12 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if u, err := store.ArtifactUsage(qctx); err == nil {
 			artifacts = &u
 		}
+		if o, err := store.RetentionOverview(qctx); err == nil {
+			v := httpapi.ViewRetention(o)
+			r := cfg.Retention.Effective()
+			v.Mode, v.EverySeconds, v.OlderThanSeconds = r.Mode, int64(r.EveryHours)*3600, int64(r.OlderThanDays)*86400
+			rep.Retention = &v
+		}
 	} else {
 		rep.Issues = append(rep.Issues, "database_unavailable")
 	}
@@ -220,6 +231,9 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 			}
 			fmt.Fprintf(out, "storage %-10s %s bytes limit=%d exceeded=%v (%s)\n", s.Area, used, s.Limit, s.Exceeded, s.Basis)
 		}
+		if r := rep.Retention; r != nil {
+			writeRetentionText(out, *r)
+		}
 		if rep.TLS != nil {
 			prefix := "tls "
 			if rep.TLS.State != instance.CertValid {
@@ -245,4 +259,39 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// writeRetentionText prints the retention lines of `codeye status`.
+func writeRetentionText(out io.Writer, r httpapi.RetentionView) {
+	fmt.Fprintf(out, "retention mode=%s every=%dh older_than=%dd\n", r.Mode, r.EverySeconds/3600, r.OlderThanSeconds/86400)
+	sweep := func(label string, s *httpapi.SweepView) {
+		if s == nil {
+			fmt.Fprintf(out, "retention %s: no sweep yet\n", label)
+			return
+		}
+		outcome := "running"
+		if s.Outcome != nil {
+			outcome = *s.Outcome
+		}
+		if s.Reason != nil {
+			outcome += " (" + *s.Reason + ")"
+		}
+		fmt.Fprintf(out, "retention %s: %s %s at %s, candidates=%d (%d bytes) removed=%d (%d bytes) failed=%d more=%v\n", label, s.Mode, outcome,
+			s.StartedAt.Format(time.RFC3339), s.Candidates, s.CandidateBytes, s.Removed, s.RemovedBytes, s.Failed, s.More)
+	}
+	sweep("controller", r.Controller)
+	for i := range r.Nodes {
+		n := r.Nodes[i]
+		name := "node"
+		if n.NodeName != nil {
+			name = "node " + *n.NodeName
+		}
+		sweep(name, &n)
+	}
+	if r.FilesQueued+r.FilesFailed > 0 {
+		fmt.Fprintf(out, "retention files waiting=%d failing=%d\n", r.FilesQueued, r.FilesFailed)
+	}
+	if r.DeletionsRunning+r.DeletionsFailed > 0 {
+		fmt.Fprintf(out, "project deletions running=%d failed=%d\n", r.DeletionsRunning, r.DeletionsFailed)
+	}
 }

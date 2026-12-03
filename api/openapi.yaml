@@ -481,23 +481,71 @@ paths:
       operationId: deleteProject
       x-codeye-status: implemented
       description: >-
-        프로젝트를 영구 삭제한다(소유자만, manager는 403, 비구성원은 404). 끝나지 않은 run(queued, preparing, running, finalizing,
-        cancel_requested, cancelling, recovery_required)이 있으면 409 PROJECT_HAS_ACTIVE_RUNS다. 한 트랜잭션에서 run, 시도, 작업,
-        이벤트, 산출물 행, 근거, 보고서, 사람 판정, 예약과 occurrence, 구성원, pull request 기록, webhook 수신 기록, 스냅샷 행,
-        프로젝트 설정 revision을 지운다. 커밋 뒤 다른 프로젝트가 참조하지 않는 산출물 파일과 프로젝트의 webhook 설정 파일을 지운다.
-        표마다 정해진 수씩 나눠 지운다. 요청 제한시간 안에 끝나지 않으면 rollback하고 409 PROJECT_TOO_LARGE_TO_DELETE(재시도해도
-        같으므로 retryable false)이며 아무것도 지우지 않는다. 파일 정리는 요청과 떨어진 자체 제한시간으로 돌고, 지우지 못한 파일은
-        artifact_files_left로 세며 파일마다 sha256을 서비스 로그에 남긴다.
-        감사 기록은 지우지 않고 project.deleted 행(name, runs)을 더한다. 노드에 남은 스냅샷 사본과 작업 공간은 보존 정리(codeye cleanup)가 지운다.
+        프로젝트 삭제를 요청한다(소유자만, manager는 403, 비구성원은 404). 기다리는 run이 사람의 정리 확인(recovery_required)을
+        기다리면 409 PROJECT_HAS_ACTIVE_RUNS다(run 화면에서 먼저 확인한다). 받아들이면 프로젝트는 그 순간 목록·읽기·새 run에서
+        사라지고(이름은 바로 다시 쓸 수 있다), 대기 run은 취소되며 실행 중인 run에는 취소를 요청하고, webhook 설정 파일을 지운다.
+        행과 산출물 파일은 controller의 백그라운드 작업이 짧은 트랜잭션으로 나눠 지운다(GET /project-deletions/{project_id}).
+        감사 기록에는 project.deletion_requested(name, runs)를 남기고, 모두 지운 뒤 project.deleted(행위자 system, 요청한 사용자)를
+        더한다. 같은 요청을 다시 보내면 같은 삭제를 202로 돌려준다(소유자와 요청한 사람만, 그 밖에는 404).
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       responses:
-        '200':
-          description: 삭제 완료
+        '202':
+          description: 삭제를 받아들임(진행 상태)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectDeletion'}
         '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/project-deletions:
+    get:
+      operationId: listProjectDeletions
+      x-codeye-status: implemented
+      description: >-
+        사용자가 소유했거나 삭제를 요청한 프로젝트의 삭제(관리자는 모두). 진행 중·실패한 삭제와 30일 안에 끝난 삭제를 최신순으로 100개까지.
+      responses:
+        '200':
+          description: 삭제 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ProjectDeletion'}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/project-deletions/{project_id}:
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getProjectDeletion
+      x-codeye-status: implemented
+      description: 삭제 하나의 진행(소유자, 요청한 사람, 관리자. 그 밖에는 404).
+      responses:
+        '200':
+          description: 삭제
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDeletion'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/project-deletions/{project_id}/retry:
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: retryProjectDeletion
+      x-codeye-status: implemented
+      description: >-
+        실패한 삭제(state failed)를 멈춘 단계부터 다시 시작한다. 지우지 못한 파일도 다시 시도한다. 그 밖의 상태는 409 CONFLICT다.
+        project.deletion_retried(failure) 감사 행을 남긴다.
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      responses:
+        '200':
+          description: 다시 시작한 삭제
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDeletion'}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/projects/{project_id}/archived:
     parameters:
@@ -1733,6 +1781,20 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AuditPage'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/retention:
+    get:
+      operationId: getRetention
+      x-codeye-status: implemented
+      description: >-
+        관리자 전용 보존 정리 상태. 이 controller의 설정(mode, 주기, 기준), 가장 최근의 controller 정리와 노드마다 가장 최근의 정리,
+        지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수. mode report는 지울 것을 세기만 한다.
+      responses:
+        '200':
+          description: 보존 정리 상태
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RetentionStatus'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/pools/{pool_id}:
     parameters:
       - {name: pool_id, in: path, required: true, schema: {type: string}}
@@ -2175,6 +2237,81 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/nodes/{node_id}/snapshot-releases:
+    parameters:
+      - {name: node_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: releaseNodeSnapshots
+      x-codeye-status: implemented
+      security: [{NodeBearer: []}]
+      description: >-
+        노드의 보존 정리가 지우려는 snapshot 사본(manifest digest, 최대 200)을 묻는다. 끝나지 않은 run이 쓰는 사본은 남기고,
+        나머지는 이 노드가 가진 위치(snapshot_locations)에서 같은 트랜잭션으로 지운 뒤 released로 돌려준다. 그 뒤 같은 snapshot의
+        다시 시도는 소스를 새로 받는다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [manifest_digests]
+              properties:
+                manifest_digests: {type: array, maxItems: 200, items: {type: string, pattern: '^[0-9a-f]{64}$'}}
+      responses:
+        '200':
+          description: 지워도 되는 digest
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [released]
+                properties:
+                  released: {type: array, items: {type: string}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/nodes/{node_id}/retention-sweeps:
+    parameters:
+      - {name: node_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: recordNodeRetentionSweep
+      x-codeye-status: implemented
+      security: [{NodeBearer: []}]
+      description: 노드가 끝낸 보존 정리 한 번의 결과(디렉터리 수와 바이트, 종류별 수)를 남긴다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, older_than_seconds, started_at, finished_at, outcome, candidates, candidate_bytes, removed, removed_bytes, failed, more, detail]
+              properties:
+                mode: {enum: [report, apply]}
+                older_than_seconds: {type: integer, minimum: 3600}
+                started_at: {type: string, format: date-time}
+                finished_at: {type: string, format: date-time}
+                outcome: {enum: [succeeded, partial, failed]}
+                reason: {type: string, pattern: '^[a-z][a-z_]{0,63}$'}
+                candidates: {type: integer, minimum: 0}
+                candidate_bytes: {type: integer, minimum: 0}
+                removed: {type: integer, minimum: 0}
+                removed_bytes: {type: integer, minimum: 0}
+                failed: {type: integer, minimum: 0}
+                more: {type: boolean}
+                detail: {type: object, maxProperties: 16, additionalProperties: {type: integer, minimum: 0}}
+      responses:
+        '202':
+          description: 기록함
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [recorded]
+                properties:
+                  recorded: {const: true}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/providers/{provider_id}/webhook:
     parameters:
       - {name: provider_id, in: path, required: true, schema: {type: string}}
@@ -2219,7 +2356,7 @@ components:
         인증·권한·검증·충돌·일시 오류. code와 retryable을 확인한다. 사용자 경로 code:
         INVALID_REQUEST(400), UNAUTHENTICATED(401), FORBIDDEN/HOST_REJECTED/ORIGIN_REJECTED/CSRF_REJECTED/
         PASSWORD_CHANGE_REQUIRED/PASSWORD_INCORRECT(403), NOT_FOUND(404), METHOD_NOT_ALLOWED(405),
-        CONFLICT/EMAIL_TAKEN/RESET_NOT_APPLICABLE/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/PROJECT_TOO_LARGE_TO_DELETE(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
+        CONFLICT/EMAIL_TAKEN/RESET_NOT_APPLICABLE/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
         VALIDATION_FAILED/SOURCE_UNSUPPORTED/ATTACHMENTS_UNSUPPORTED/ISSUE_UNAVAILABLE(422), FINDING_NOT_FOUND(404), GITHUB_UNAVAILABLE(502, retryable), GITHUB_RATE_LIMITED(503, retryable), RATE_LIMITED(429, retryable, Retry-After),
         INTERNAL/REPORT_INVALID(500), UNAVAILABLE(503, retryable). HOST_REJECTED의 message는 쓴 주소, 받는 주소와
         그 주소를 더하는 명령을 한국어로 말하고 details에 host·accepted_origins·add_command가 있다(브라우저가 연 화면이면 같은
@@ -2409,16 +2546,68 @@ components:
     ProjectDeletion:
       type: object
       additionalProperties: false
-      required: [id, name, runs, artifact_files_removed, artifact_files_left]
+      required: [project_id, project_name, requested_at, state, phase, step, steps, runs_total, rows_deleted, files_total, files_removed, files_kept,
+        files_failed, retries, waiting_reason, failure_reason, conflict_table, blocking_runs, updated_at, finished_at]
       properties:
-        id: {type: string}
-        name: {type: string}
-        runs: {type: integer, minimum: 0, description: 함께 지운 run 수}
-        artifact_files_removed: {type: integer, minimum: 0, description: 지운 산출물 파일 수(다른 프로젝트가 참조하지 않는 내용)}
-        artifact_files_left:
-          type: integer
-          minimum: 0
-          description: 지우지 못한 산출물 파일 수. 행은 이미 지워졌으므로 파일만 남는다(서비스 로그에 기록).
+        project_id: {type: string}
+        project_name: {type: string}
+        requested_at: {type: string, format: date-time}
+        state: {enum: [running, failed, completed]}
+        phase: {enum: [cancelling_runs, collecting_files, deleting_rows, removing_files, finishing, done]}
+        step: {type: integer, minimum: 0, description: deleting_rows에서 지우는 표의 순번}
+        steps: {type: integer, minimum: 1, description: deleting_rows의 표 수}
+        runs_total: {type: integer, minimum: 0, description: 요청할 때의 run 수}
+        rows_deleted: {type: integer, minimum: 0}
+        files_total: {type: integer, minimum: 0, description: 다른 행이 참조하지 않을 수 있는 산출물 내용 수(모을 때)}
+        files_removed: {type: integer, minimum: 0}
+        files_kept: {type: integer, minimum: 0, description: 다른 프로젝트가 같은 내용을 가지거나 빈 내용이라 남긴 수}
+        files_failed: {type: integer, minimum: 0}
+        retries: {type: integer, minimum: 0}
+        waiting_reason: {type: [string, 'null'], enum: [run_recovery_required, runs_finishing, backup_in_progress, null]}
+        failure_reason: {type: [string, 'null'], enum: [artifact_files_not_removed, rows_keep_appearing, storage_error, artifact_store_unavailable, null]}
+        conflict_table: {type: [string, 'null'], description: 지우는 동안 새 행이 생겨 행 단계를 처음부터 다시 하게 한 표(rows_keep_appearing이면 계속 행을 더한 곳)}
+        blocking_runs: {type: array, items: {type: string}, description: 사람의 정리 확인을 기다리는 run(최대 20)}
+        updated_at: {type: string, format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+    RetentionSweep:
+      type: object
+      additionalProperties: false
+      required: [scope, node_id, node_name, mode, older_than_seconds, started_at, finished_at, outcome, reason, candidates, candidate_bytes, removed,
+        removed_bytes, failed, more, detail]
+      properties:
+        scope: {enum: [controller, node]}
+        node_id: {type: [string, 'null']}
+        node_name: {type: [string, 'null']}
+        mode: {enum: [report, apply]}
+        older_than_seconds: {type: integer, minimum: 3600}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+        outcome: {type: [string, 'null'], enum: [succeeded, partial, failed, interrupted, null]}
+        reason: {type: [string, 'null']}
+        candidates: {type: integer, minimum: 0, description: 기준보다 오래된 대상(controller는 산출물 행, 노드는 디렉터리)}
+        candidate_bytes: {type: integer, minimum: 0}
+        removed: {type: integer, minimum: 0, description: 지운 파일(controller) 또는 디렉터리(노드)}
+        removed_bytes: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        more: {type: boolean, description: 한 번의 상한에 닿아 남은 것이 있다}
+        detail: {type: object, additionalProperties: {type: integer, minimum: 0}}
+    RetentionStatus:
+      type: object
+      additionalProperties: false
+      required: [controller, nodes, files_queued, files_failed, deletions_running, deletions_failed]
+      properties:
+        mode: {enum: [off, report, apply]}
+        every_seconds: {type: integer, minimum: 3600}
+        older_than_seconds: {type: integer, minimum: 3600}
+        controller:
+          oneOf:
+            - {$ref: '#/components/schemas/RetentionSweep'}
+            - {type: 'null'}
+        nodes: {type: array, items: {$ref: '#/components/schemas/RetentionSweep'}}
+        files_queued: {type: integer, minimum: 0}
+        files_failed: {type: integer, minimum: 0}
+        deletions_running: {type: integer, minimum: 0}
+        deletions_failed: {type: integer, minimum: 0}
     RunListItem:
       type: object
       additionalProperties: false
@@ -2645,6 +2834,8 @@ components:
         - project.archived
         - project.unarchived
         - project.deleted
+        - project.deletion_requested
+        - project.deletion_retried
         - run.requested
         - run.cancel_requested
         - run.recovery_confirmed

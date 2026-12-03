@@ -279,6 +279,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	if cfg.CABundle != "" {
 		ctrlArgs = append(ctrlArgs, "--ca-bundle", cfg.CABundle)
 	}
+	ctrlArgs = append(ctrlArgs, cfg.Retention.Args()...)
 	if why := restartReason(ctrlRec, ctrlArgs, exe, build); ctrlUp && why != "" {
 		fmt.Fprintf(out, "restarting the controller: %s\n", why)
 		if err := ctrlRec.Terminate(); err != nil && !errors.Is(err, instance.ErrProcessGone) {
@@ -769,7 +770,7 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 	if len(limits) > 0 {
 		args = append(args, "--storage-log-dir", layout.LogDir())
 	}
-	return args
+	return append(args, cfg.Retention.Args()...)
 }
 
 // waitGone polls until r's process is no longer running or d passes.
