@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
@@ -401,5 +403,106 @@ func TestReportVerifyArguments(t *testing.T) {
 		if code, out, stderr := cli(t, args...); code != verifyUsage || out != "" || stderr == "" {
 			t.Errorf("%v: code %d out %q err %q", args, code, out, stderr)
 		}
+	}
+}
+
+// storeMigratedThrough is isolatedStore with only migrations 1 to n applied,
+// as a release that shipped migration n left the database: each file of
+// migrations/sql runs as it is and is recorded in the history table with its
+// checksum, and nothing later exists.
+func storeMigratedThrough(t *testing.T, n int) *pgxpool.Pool {
+	t.Helper()
+	pool, _ := isolatedStoreWith(t, func(ctx context.Context, conn *pgx.Conn) error {
+		ms, err := migrations.Embedded()
+		if err != nil {
+			return err
+		}
+		if _, err := conn.Exec(ctx, `CREATE TABLE `+migrations.HistoryTable+` (
+			version    integer     PRIMARY KEY CHECK (version >= 1),
+			name       text        NOT NULL,
+			checksum   text        NOT NULL CHECK (checksum ~ '^[0-9a-f]{64}$'),
+			applied_at timestamptz NOT NULL DEFAULT clock_timestamp())`); err != nil {
+			return err
+		}
+		for _, m := range ms[:n] {
+			sql, err := os.ReadFile(fmt.Sprintf("../../migrations/sql/%04d_%s.sql", m.Version, m.Name))
+			if err != nil {
+				return err
+			}
+			if _, err := conn.PgConn().Exec(ctx, string(sql)).ReadAll(); err != nil {
+				return fmt.Errorf("%04d: %w", m.Version, err)
+			}
+			if _, err := conn.Exec(ctx, "INSERT INTO "+migrations.HistoryTable+" (version, name, checksum) VALUES ($1, $2, $3)", m.Version, m.Name, m.Checksum); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return pool
+}
+
+// storeOldRevision inserts one stored revision with the reports columns every
+// schema since migration 5 has. The rows it refers to (project, run, attempt)
+// are not built at that schema: the foreign keys of the test's own reports
+// table are dropped instead; the digest check and immutability stay.
+func storeOldRevision(t *testing.T, pool *pgxpool.Pool, builder string, body []byte) string {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := pool.Query(ctx, "SELECT conname FROM pg_constraint WHERE conrelid = 'reports'::regclass AND contype = 'f'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(names) == 0 {
+		t.Fatalf("foreign keys of reports: %v %v", names, err)
+	}
+	for _, name := range names {
+		if _, err := pool.Exec(ctx, "ALTER TABLE reports DROP CONSTRAINT "+pgx.Identifier{name}.Sanitize()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := domain.NewID()
+	if _, err := pool.Exec(ctx, `INSERT INTO reports(id,project_id,run_id,revision,attempt_id,lease_epoch,input_digest,schema_version,builder_version,status,quality_verdict,body,body_sha256)
+		VALUES($1,$2,$3,1,$4,1,$5,'0.1',$6,'partial','inconclusive',$7,$8)`,
+		id, domain.NewID(), domain.NewID(), domain.NewID(), domain.Digest([]byte(id)), builder, body, domain.Digest(body)); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// TC-611: verify with this binary reads a database whose schema an earlier
+// release left: migrations applied only up to 5 (the reports table) holding a
+// builder-28 revision, and up to 16 (the migrations of release v0.1.3, whose
+// builder was 19) holding that release's builder-19 revision. The schema is
+// outdated, nothing is migrated, and the revision opens. Below 5 there is no
+// reports table, which is a refusal (exit 1).
+func TestReportVerifyOnAnEarlierSchema(t *testing.T) {
+	latest, err := migrations.LatestVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		through int
+		builder string
+	}{{postgres.StoredReportsSince, "28"}, {16, "19"}} {
+		pool := storeMigratedThrough(t, c.through)
+		id := storeOldRevision(t, pool, c.builder, pinnedBody(t, c.builder, "report.json"))
+		code, out, stderr := cli(t, "report", "verify", "--format", "json")
+		var res verifyResult
+		if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyAllOpened || res.Outcome != "all_opened" ||
+			res.Schema != (verifySchema{Applied: c.through, Latest: latest, State: "outdated"}) || res.Verified != 1 || res.Opened != 1 ||
+			res.LastReportID == nil || *res.LastReportID != id || len(res.Builders) != 1 || res.Builders[0].BuilderVersion != c.builder {
+			t.Fatalf("schema through %d: %d %s %s", c.through, code, out, stderr)
+		}
+		var applied int
+		if err := pool.QueryRow(context.Background(), "SELECT max(version) FROM "+migrations.HistoryTable).Scan(&applied); err != nil || applied != c.through {
+			t.Fatalf("verify migrated the database to %d (%v)", applied, err)
+		}
+	}
+	storeMigratedThrough(t, postgres.StoredReportsSince-1)
+	code, out, _ := cli(t, "report", "verify", "--format", "json")
+	var res verifyResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 1 || res.Outcome != "refused" || res.RefusedBecause != "schema_without_reports" {
+		t.Fatalf("schema without reports: %d %s", code, out)
 	}
 }

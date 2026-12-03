@@ -45,6 +45,12 @@ func (s *syncBuffer) String() string {
 // CODEYE_TEST_DATABASE_URL the calling test skips (NOT executed).
 func isolatedStore(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
+	return isolatedStoreWith(t, migrations.Apply)
+}
+
+// isolatedStoreWith is isolatedStore with the schema built by migrate.
+func isolatedStoreWith(t *testing.T, migrate func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, string) {
+	t.Helper()
 	url := os.Getenv("CODEYE_TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("CODEYE_TEST_DATABASE_URL not set: CLI database test NOT executed")
@@ -61,7 +67,7 @@ func isolatedStore(t *testing.T) (*pgxpool.Pool, string) {
 	if _, err := conn.Exec(ctx, "SET search_path TO "+schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.Apply(ctx, conn); err != nil {
+	if err := migrate(ctx, conn); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := pgxpool.ParseConfig(url)
