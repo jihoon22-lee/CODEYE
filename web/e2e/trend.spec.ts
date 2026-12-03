@@ -66,7 +66,7 @@ test('the trend tab draws the runs, links them to their comparison and fits a ph
   await links.nth(at).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/projects/${project}/runs/${second}/compare/${first}/comparison$`));
-  const heading = page.getByRole('heading', { name: '이전 실행과 비교' });
+  const heading = page.getByRole('heading', { name: '이전 실행과 비교', exact: true });
   await expect(heading).toBeFocused({ timeout: 20_000 });
   await expect(heading).toBeInViewport();
   await expect.poll(() => sideways(page)).toBeLessThanOrEqual(1);

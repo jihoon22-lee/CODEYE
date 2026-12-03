@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import example from '../../examples/project-trend.json';
+import sectioned from '../../examples/report.json';
+import comparisonExample from '../../examples/comparison.json';
+import { ReportPanel } from './ReportPanel';
 import { ApiError, createApi, type Api } from './api';
 import { ProjectTrend, pointLabel } from './ProjectTrend';
 import { formatRoute, parseRoute } from './router';
@@ -22,6 +25,11 @@ const withTrend = (doc: unknown) => {
   return { api: createApi({ fetch: m.fetch }), calls: m.calls };
 };
 const copy = () => structuredClone(example) as typeof example & Record<string, any>;
+// A flat published report (no sections), the shape of older generators.
+const flat = () => {
+  const { sections: _, ...doc } = structuredClone(sectioned) as typeof sectioned & { sections?: unknown };
+  return { ...doc, demo: false } as typeof sectioned;
+};
 const show = (api: Api) => render(<ProjectTrend api={api} projectId="p" href={href} compareHref={compareHref} />);
 
 describe('project trend', () => {
@@ -105,6 +113,35 @@ describe('project trend', () => {
       expect(formatRoute(route)).toBe(hash);
     }
     expect(parseRoute('#/projects/p/runs/r/comparison/x')).not.toHaveProperty('comparison');
+  });
+
+  it('opens a published report at its comparison, focused through the comparison read', async () => {
+    const scroll = Element.prototype.scrollIntoView;
+    onTestFinished(() => { Element.prototype.scrollIntoView = scroll; });
+    for (const doc of [{ ...structuredClone(sectioned), demo: false }, flat()]) {
+      const run = doc.run_id;
+      const comparison = { ...structuredClone(comparisonExample), run_id: run, revision: doc.revision };
+      let answer: () => void = () => {};
+      const read = new Promise<void>(resolve => { answer = resolve; });
+      const m = mockFetch(async call => {
+        if (!call.url.includes('/comparison')) return json(200, doc);
+        await read;
+        return json(200, comparison);
+      });
+      const scrolled: Element[] = [];
+      Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+      render(<ReportPanel api={createApi({ fetch: m.fetch })} runID={run} comparison />);
+      // The fold holding the comparison opens by itself and its heading takes the focus while it loads.
+      await waitFor(() => expect(document.activeElement?.id).toBe('comparison-title'));
+      expect(scrolled.some(el => el.id === 'report-comparison')).toBe(true);
+      expect(m.calls.some(c => c.url.includes(`/runs/${run}/comparison`))).toBe(true);
+      answer();
+      await waitFor(() => expect(document.getElementById('report-comparison')!.querySelector('[aria-busy="true"], .skeleton')).toBeNull());
+      // Read, not failed: no retry button in the section.
+      expect(within(document.getElementById('report-comparison')!).queryByRole('button')).toBeNull();
+      expect(document.activeElement?.id).toBe('comparison-title');
+      cleanup();
+    }
   });
 
   it('moves the focus to the comparison heading when the address asks for it, and only then', () => {
