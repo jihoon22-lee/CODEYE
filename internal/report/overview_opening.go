@@ -433,8 +433,12 @@ func validateOpening(r Report) error {
 	for _, f := range r.Findings {
 		findings[f.ID] = f
 	}
-	confirmed := func(f Finding) bool { return f.Validation == ValidationSupported || f.Validation == ValidationReproduced }
-	pending := func(f Finding) bool { return f.Validation == ValidationInconclusive || f.Validation == ValidationUnreviewed }
+	confirmed := func(f Finding) bool {
+		return f.Validation == ValidationSupported || f.Validation == ValidationReproduced
+	}
+	pending := func(f Finding) bool {
+		return f.Validation == ValidationInconclusive || f.Validation == ValidationUnreviewed
+	}
 	seen := map[string]bool{}
 	for _, list := range []struct {
 		ids  []string
