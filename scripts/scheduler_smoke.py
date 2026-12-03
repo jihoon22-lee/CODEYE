@@ -3,7 +3,8 @@
 실제 `codeye serve`(controller·autoscaler)와 `-tags codeye_fixture`로 빌드한 `codeye agent --autoscale`,
 그 agent가 시작하는 실제 worker 프로세스를 사용한다. fixture handler는 시험용이며 분석 결과가 아니다.
 시나리오: TC-71 0→2→0, TC-72 busy3→max1 drain, TC-73 pool·project 예산 대기 사유,
-TC-74 agent SIGKILL·재시작과 controller 재시작에서 시작 명령 중복 없음, TC-75 lease 만료 뒤 늦은 complete 409.
+TC-74 agent SIGKILL·재시작과 controller 재시작에서 시작 명령 중복 없음, TC-75 lease 만료 뒤 늦은 complete 409,
+TC-490 소스·도구·설정이 같은 두 번째 예약 실행의 생략과 그 다시 시도의 분석.
 """
 from contextlib import ExitStack
 import json
@@ -267,6 +268,56 @@ def run(base, root, env):
         assert {"lease_lost", "complete_rejected"} <= codes, codes
         assert count(f"SELECT count(*) FROM attempts WHERE run_id='{stale}'") == 1
         log("TC-75 late complete 409 after lease expiry, run failed after confirmed cleanup: ok")
+
+        # --- TC-490: 입력이 같은 두 번째 예약 실행은 분석하지 않고 skipped로 끝난다 -----------------------
+        # 실제 serve의 reconcile이 매분 예약을 run으로 만들고, 실제 워커가 소스 확보 뒤 입력 digest를
+        # 보고하며, controller가 직전 예약 run의 키와 비교해 정한다(docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
+        (source / projects_dirs[2] / "codeye-fixture-mode").write_text("succeed\n")
+        target = projects[2]
+        schedule = session.request("POST", f"projects/{target}/schedules", {
+            "cron": "* * * * *", "timezone": "UTC",
+            "run": {"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}},
+            {"Idempotency-Key": "scheduler-smoke-skip"})
+        assert schedule["skip_unchanged"] is None and schedule["skips_unchanged"] is True, schedule
+
+        def scheduled_runs():
+            return scalar(f"SELECT coalesce(string_agg(id::text, ',' ORDER BY created_at), '') FROM runs WHERE schedule_id='{schedule['id']}'")
+
+        def final(run_id):
+            view = status(run_id)
+            return view if view["status"] in ("completed", "partial", "failed", "cancelled", "skipped") else None
+
+        first = wait_for("첫 예약 run", lambda: scheduled_runs() or None, children, timeout=90)
+        analysed = wait_for("첫 예약 run 분석", lambda: final(first), children, timeout=90)
+        assert analysed["status"] in ("completed", "partial") and analysed["snapshot_id"] and analysed.get("report"), analysed
+        assert scalar(f"SELECT inputs_decision FROM attempts WHERE run_id='{first}'") == "analyse"
+        second = wait_for("두 번째 예약 run", lambda: (scheduled_runs().split(",") + [None])[1], children, timeout=90)
+        skipped = wait_for("두 번째 예약 run 종료", lambda: final(second), children, timeout=90)
+        if skipped["status"] != "skipped":
+            gaps = scalar(f"SELECT coalesce(string_agg(status || ':' || coalesce(reason, ''), ' '), '') FROM tasks WHERE run_id='{first}' AND status<>'succeeded'")
+            raise AssertionError(f"입력이 같은 예약 run이 분석됨: {skipped['status']}; 기준 run의 비성공 task: {gaps}")
+        assert skipped["snapshot_id"] is None and skipped.get("report") is None and skipped["finished_at"], skipped
+        assert skipped["skip"]["reason"] == "inputs_unchanged" and skipped["skip"]["basis_run_id"] == first, skipped
+        assert skipped["skip"]["basis_report"]["revision"] == analysed["report"]["revision"], skipped
+        assert count(f"SELECT count(*) FROM tasks WHERE run_id='{second}'") == 0
+        assert count(f"SELECT count(*) FROM reports WHERE run_id='{second}'") == 0
+        assert scalar(f"SELECT status || ':' || cleanup_state FROM attempts WHERE run_id='{second}'") == "released:confirmed"
+        listed = [s for s in session.request("GET", f"projects/{target}/schedules")["items"] if s["id"] == schedule["id"]][0]
+        assert listed["last_occurrence"]["state"] == "enqueued", listed
+        history = session.request("GET", f"projects/{target}/runs")["items"]
+        row = [r for r in history if r["id"] == second][0]
+        assert row["status"] == "skipped" and row["basis_run_id"] == first and not row["has_report"], row
+        trend = session.request("GET", f"projects/{target}/trend")["points"]
+        assert second not in {p["run_id"] for p in trend} and first in {p["run_id"] for p in trend}, trend
+        # 예약을 끄고, 생략된 run을 다시 시도하면 같은 입력이어도 새 수동 run이 분석한다.
+        off = session.request("PATCH", f"projects/{target}/schedules/{schedule['id']}", {"enabled": False},
+                              {"If-Match": f'"{schedule["version"]}"'})
+        assert off["enabled"] is False, off
+        retried = session.request("POST", f"runs/{second}/retry")
+        assert retried["retry"] == "new_run" and retried["id"] != second, retried
+        forced = wait_for("다시 시도한 run 분석", lambda: final(retried["id"]), children, timeout=90)
+        assert forced["status"] in ("completed", "partial") and forced["snapshot_id"] and forced["trigger"]["kind"] == "manual", forced
+        log("TC-490 unchanged scheduled run skipped with its basis; its retry analysed: ok")
 
         # 정상 종료: agent는 SIGINT로 워커 정리 후 0으로 끝나야 한다.
         agent.send_signal(signal.SIGINT)

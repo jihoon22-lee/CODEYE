@@ -268,7 +268,7 @@ func (s *Server) retryRun(q *request) {
 		if errors.Is(err, postgres.ErrProjectArchived) {
 			s.storeError(q, err)
 		} else if errors.Is(err, domain.ErrConflict) {
-			writeError(q.w, q.r, http.StatusConflict, "RUN_NOT_FINISHED", "only a finished run can run again (failed, cancelled, partial or completed)", false)
+			writeError(q.w, q.r, http.StatusConflict, "RUN_NOT_FINISHED", "only a finished run can run again (failed, cancelled, partial, completed or skipped)", false)
 		} else {
 			s.storeError(q, err)
 		}
