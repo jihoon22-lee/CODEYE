@@ -522,6 +522,14 @@ ul.attention > li { display: flex; flex-wrap: wrap; justify-content: space-betwe
 .finding-request-preview > summary { color: var(--accent); font-size: var(--fs-sm); font-weight: 600; }
 .finding-request-preview pre { max-height: 20rem; overflow: auto; margin: var(--s2) 0 0; padding: var(--s2) var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .finding-review-more > summary { color: var(--accent); font-size: var(--fs-sm); font-weight: 600; }
+/* the GitHub issue of a finding: its number, the reason none can be made, or the exact text to send */
+.finding-issue > summary { color: var(--accent); font-size: var(--fs-sm); font-weight: 600; }
+.finding-issue-body { display: grid; gap: var(--s2); margin-top: var(--s2); min-width: 0; }
+.finding-issue-body p { margin: 0; }
+.finding-issue-link a { font-weight: 600; overflow-wrap: anywhere; }
+.finding-issue-choice { display: inline-flex; gap: var(--s1); align-items: center; font-size: var(--fs-sm); }
+.finding-issue-preview { display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.finding-issue-preview pre { max-height: 20rem; overflow: auto; margin: 0; padding: var(--s2) var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 /* the finding a link opened: outlined, with its label in words (not colour only) */
 .report-finding[data-linked], .report-workbench-detail[data-linked] { outline: 3px solid var(--focus); outline-offset: 2px; scroll-margin-top: 5rem; }
 .finding-linked-badge { background: var(--info-soft); color: var(--info); border-color: var(--info-line); }

@@ -117,6 +117,7 @@
 | 예약 생성 | `Idempotency-Key` 필수 | 같은 키와 같은 정규화 정의는 같은 예약, 다른 정의는 409 `IDEMPOTENCY_CONFLICT` |
 | 예약 변경·삭제 | `If-Match: "N"` 필수 | N은 예약 version(`ETag`). 불일치 409 `CONFLICT`, 헤더 없음·형식 오류 400 |
 | 판정 기록 | `Idempotency-Key` 필수, 그리고 `If-Match: "N"`(현재 판정 version) 또는 `If-None-Match: *`(첫 판정) 중 하나만 | 같은 키·같은 요청 재전송은 같은 행 200, 다른 요청은 409 `IDEMPOTENCY_CONFLICT`, version 불일치 409 `CONFLICT`, 전제 조건 헤더 없음 400 |
+| 발견의 GitHub 이슈 만들기 | `Idempotency-Key` 필수 | 이슈는 프로젝트·발견 식별(fp2)마다 하나다. 키와 상관없이 이미 있으면 그 이슈와 200, 다른 요청이 만드는 중이면 409 `ISSUE_IN_PROGRESS`. 결과를 모른 채 끝난 시도 뒤의 재시도는 이슈 표지를 먼저 찾는다([발견의 수정 요청문과 GitHub 이슈](#발견의-수정-요청문과-github-이슈)). |
 | 노드 요청 | 경로별 | claim의 `Idempotency-Key`, attempt 이벤트의 `client_event_id`, 산출물의 `client_artifact_id`([노드 API 요약](#노드-api-요약)) |
 
 `If-Match`는 `"N"`(강한 ETag)과 따옴표 없는 N을 모두 받는다. 웹 앱은 응답을 잃은 뒤 다시 보낼 때 같은 키를 다시 쓴다.
@@ -421,11 +422,12 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | query | 값 | 기본 |
 |---|---|---|
 | `revision` | 1 이상 정수 | 최신 리비전 |
-| `format` | `json`, `markdown`, `html` | `json` |
+| `format` | `json`, `markdown`, `html`, `sarif` | `json` |
 | `include_code` | `true`, `false` | `false`(코드 미포함) |
 | `detail` | `summary`, `full` | `summary`(요약 보기) |
 
-- `detail`은 Markdown·HTML의 상세도다([내보내기 상세도](REPORT.md#내보내기-상세도)). `summary`는 긴 목록을 묶어 대표 항목을 보여 준다. `full`은 개별 진단·발견·작업의 전체 행을 싣는다. JSON은 언제나 전체이므로 `detail`이 바뀌어도 같은 바이트다. 다른 값은 400이다.
+- `detail`은 Markdown·HTML의 상세도다([내보내기 상세도](REPORT.md#내보내기-상세도)). `summary`는 긴 목록을 묶어 대표 항목을 보여 준다. `full`은 개별 진단·발견·작업의 전체 행을 싣는다. JSON과 SARIF는 언제나 전체이므로 `detail`이 바뀌어도 같은 바이트다. 다른 값은 400이다.
+- `sarif`는 SARIF 2.1.0 로그다([SARIF 내보내기](REPORT.md#sarif-내보내기)). 권한·감사(`report.exported`, 형식 `sarif`)·코드 포함 여부 규칙은 다른 형식과 같다.
 - 다른 query parameter는 400이다. 프로젝트 구성원이 아니면 404이고, 권한은 요청마다 확인한다.
 - 성공한 요청마다 본문을 보내기 전에 `report.exported` 감사 행(형식, 코드 포함 여부, run·revision)을 쓰고, 쓰지 못하면 503이다. 웹 화면의 보고서 조회도 이 경로(JSON, 코드 포함)를 쓰므로 볼 때마다 행이 남는다([결정](DECISIONS.md) A35).
 - 저장된 본문을 엄격하게 다시 해석·검증하고 저장된 SHA-256과 대조한다. 실패하면 500 `REPORT_INVALID`이며 본문을 보내지 않는다.
@@ -437,8 +439,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `X-CODEYE-Report-SHA256` | 요청한 projection의 JSON 문서 SHA-256. Markdown·HTML 본문에도 같은 digest가 찍혀 JSON 내보내기와 대조할 수 있다. |
 | `X-CODEYE-Include-Code` | `true` 또는 `false` |
 | `ETag` | 실제로 보낸 응답 바이트의 SHA-256 |
-| `Content-Type` | `application/json`, `text/markdown`, `text/html`(모두 `charset=utf-8`) |
-| `Content-Disposition` | Markdown·HTML은 첨부 파일 `codeye-report-<run>-r<N>[-nocode][-full].md|.html` |
+| `Content-Type` | `application/json`, `text/markdown`, `text/html`, `application/sarif+json`(모두 `charset=utf-8`) |
+| `Content-Disposition` | Markdown·HTML은 첨부 파일 `codeye-report-<run>-r<N>[-nocode][-full].md|.html`, SARIF는 `codeye-report-<run>-r<N>[-nocode].sarif` |
 | `Content-Security-Policy` | HTML은 외부 자산을 차단하고 절 목차 스크립트의 SHA-256 해시를 허용하는 보고서 전용 정책 |
 
 `include_code=true`는 게시된 발췌, 도구 메시지, 검토 문구를 반환한다. 조회 시에는 스냅샷이나 Git에서 소스 파일을 다시 읽지 않는다.
@@ -497,6 +499,20 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 권한은 소유자·manager·runner다. viewer 403, 비구성원 404.
 - 사유 없음, 2000자 초과, 과거 만료, `open`에 만료·경로 지정, 그 리비전 본문에 같은 fingerprint의 발견이 없음은 422 `VALIDATION_FAILED`다.
 - 새 version이면 201, 같은 키·같은 요청의 재전송이면 기존 행과 200이다. 둘 다 `ETag: "<version>"`을 준다. 헤더 규칙은 [멱등성과 동시 변경](#멱등성과-동시-변경)에 있다.
+
+### 발견의 수정 요청문과 GitHub 이슈
+
+발견 하나의 수정 요청문과 GitHub 이슈 본문은 서버의 한 builder([`fix_request.go`](../internal/report/fix_request.go))가 저장 보고서의 구조화 필드와 고정 문구로만 만든다. 화면의 "수정 요청문 복사"와 이슈 본문이 같은 글이고, 이슈 본문은 [GitHub에 쓰는 규칙](REPORT.md#발견-카드의-동작)을 더 따른다. 결정은 [A94](DECISIONS.md#보고서)다. 발견 ID가 그 리비전에 없으면 404 `FINDING_NOT_FOUND`다.
+
+| 경로 | 권한 | 결과 |
+|---|---|---|
+| `GET /runs/{id}/findings/{fid}/fix-request[?revision=N&current=D]` | 프로젝트 읽기 | `{run_id, revision, finding_id, format:"markdown", title, body}`. `current`는 화면이 읽은 비교의 현재 판정(판정 값 중 하나)이며 판정 줄에만 쓰인다. 감사 행은 없다. |
+| `GET /runs/{id}/findings/{fid}/issue[?revision=N&include_code=B]` | 프로젝트 읽기 | `{issue, can_create, unavailable_reason, preview}`. 같은 발견 식별에 만든 이슈가 있으면 어느 실행에서 만들었든 `issue`(번호·주소·저장소·만든 사람·시각·만든 실행과 발견)다. 없으면 만들 수 있는지와 이유, 만들 이슈의 제목·본문(`include_code` projection)을 준다. |
+| `POST /runs/{id}/findings/{fid}/issue` `{revision, include_code}` | 소유자·manager·runner(viewer 403) | 201 새로 만듦(`created`) 또는 이전 시도의 이슈를 찾아 연결함(`adopted`), 200 이미 있음(`existing`). `Idempotency-Key` 필수. 성공하면 `finding_issue.created` 감사 행. |
+
+**만들 수 없는 이유**(`unavailable_reason`, 그리고 POST 422 `ISSUE_UNAVAILABLE`의 `details.reason`): `issue_not_github_repository`(로컬·NFS 폴더, GitHub API가 없는 호스트), `issue_no_fingerprint`(fp2 식별이 없는 이전 생성기 발견), `github_token_missing`(그 호스트의 플랫폼 인증정보 없음), `issue_role_required`(viewer, GET만), 그리고 GitHub가 답한 `github_unauthorized`(토큰 거부), `issue_write_forbidden`(플랫폼 계정에 이슈 쓰기 권한 없음, 403), `issues_disabled`(저장소의 이슈가 꺼짐: 저장소 정보의 `has_issues=false` 또는 만들기의 410), `repository_archived`, `repository_not_found`, `repository_moved`(저장소 주소가 redirect로 답함: 이름이 바뀌었거나 옮겨짐. redirect는 따라가지 않는다), `issue_rejected`(GitHub가 이슈 자체를 거절함: 검증 실패, 너무 큰 본문 등 그 밖의 4xx). 이 이유들은 다시 보내도 같은 답이라 다시 시도할 수 없다고 답한다. rate limit은 503 `GITHUB_RATE_LIMITED`(`Retry-After`), 연결 실패·시간 초과·알 수 없는 응답은 502 `GITHUB_UNAVAILABLE`이고 둘 다 다시 시도할 수 있다. 다른 요청이 만드는 중이거나, 결과를 모르는 시도 뒤 GitHub가 만들기를 끝낼 시간(45초) 안이면 409 `ISSUE_IN_PROGRESS`다. 만든 이슈의 `include_code`는 실제로 보낸 시도의 선택이다.
+
+**한 번만 만들기.** 이슈 연결은 `finding_issues`의 프로젝트·fingerprint 행 하나다. 요청은 먼저 이 행을 3분 동안 잡고(`creating`), GitHub 호출을 트랜잭션 밖에서 하고, 만든 이슈의 번호·주소와 감사 행을 한 트랜잭션에 적는다(`created`). 본문 끝의 숨은 표지 `<!-- codeye:finding-issue id=<행 ID> -->`는 그 행의 임의 ID만 담는다. GitHub가 분명히 거절하면 행을 지운다. 단, 이어받은 행은 앞선 시도가 이슈를 만들었을 수 있으므로 어떤 경우에도 지우지 않는다. GitHub에 보내기 전의 일시 실패(연결 실패, rate limit, 플랫폼 계정 이름을 읽지 못함)는 행을 남기고 잡은 시간을 바로 끝낸다. 만들기를 보낸 뒤 결과를 모르면 45초(`findingissue.Settle`) 더 잡아 두어 GitHub가 저장을 끝낼 때까지 다음 요청이 409를 받는다. 다음 요청은 그 행을 이어받아 플랫폼 계정이 그 저장소에 만든 최근 이슈 300개에서 표지를 찾고(작성자가 플랫폼 계정이고 pull request가 아닌 것만), 있으면 새로 만들지 않고 연결한다. 이어받은 행은 앞선 시도가 보낸 실행·리비전·발견·저장소·코드 포함 여부를 그대로 두므로, 연결한 이슈의 기록과 감사 행은 GitHub에 실제로 있는 이슈를 말한다(재시도에서 코드 포함을 바꿔도 마찬가지다). 표지를 찾지 못했을 때만 행을 새 요청의 값으로 바꾼 뒤 만든다. 표지 검색은 검색 색인이 아니라 이슈 목록(`creator=<플랫폼 계정>`)으로 하므로 방금 만든 이슈도 보인다. 브라우저가 응답을 기다리지 않고 떠나도 만들기와 기록은 끝까지 진행한다.
 
 ## 구성원
 

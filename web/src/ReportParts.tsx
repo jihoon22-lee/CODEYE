@@ -478,7 +478,7 @@ export function ReportExports({ report }: { report: AnalysisReport }) {
           <input type="checkbox" checked={includeCode} onChange={(e) => setIncludeCode(e.target.checked)} /> {t.include}
         </label>
         <div className="actions">
-          {['json', 'markdown', 'html'].map((format) => (
+          {['json', 'markdown', 'html', 'sarif'].map((format) => (
             <a key={format} className="btn btn-sm btn-ghost-primary report-card-action" download href={reportURL(report.runID, format, includeCode, report.revision)}>
               {t.exportFormats[format]}
             </a>

@@ -71,7 +71,7 @@ export const AUDIT_ACTIONS = [
   'user.created', 'user.disabled', 'user.admin_granted', 'user.admin_revoked',
   'source_root.added', 'source_root.granted', 'source_root.grant_revoked', 'provider.added',
   'project.registered', 'project.revised', 'project.member_set', 'project.member_removed',
-  'run.requested', 'run.cancel_requested', 'report.exported', 'finding_review.recorded',
+  'run.requested', 'run.cancel_requested', 'report.exported', 'finding_review.recorded', 'finding_issue.created',
   'schedule.created', 'schedule.updated', 'schedule.deleted',
   'node.enrollment_token_created', 'node.enrollment_token_revoked', 'node.enrolled', 'node.revoked',
   'pool.policy_set', 'scheduler.limits_set', 'scheduler.artifact_quota_set', 'attempt.stale_rejected',

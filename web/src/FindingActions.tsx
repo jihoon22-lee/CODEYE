@@ -1,10 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError, type Api } from './api';
 import type { AnalysisReport, Finding } from './analysisReport';
 import { copyText } from './clipboard';
 import type { Comparison, FindingStatus } from './comparison';
-import { fixRequestText } from './fixRequest';
-import { ReviewError, dispositionText, useFindingReview } from './HistoryView';
-import { findingActionsKo as t } from './locales/finding-actions-ko';
+import type { FindingIssueState } from './findingIssue';
+import { describeError, formatInstant, type ErrorText } from './format';
+import { ErrorNote, ReviewError, dispositionText, useFindingReview } from './HistoryView';
+import { newKey } from './idempotency';
+import { findingActionsKo as t, findingIssueKo as fi } from './locales/finding-actions-ko';
 import { ko } from './locales/ko';
 import type { ReportHistory } from './ReportParts';
 
@@ -55,18 +58,24 @@ export function useLinkedFinding(id: string): boolean {
 const CHOICES = ['false_positive', 'accepted_risk', 'fixed_by_user', 'open'] as const;
 
 // The actions on one finding, where the reader reads it: this revision's judgement next to the
-// project's current one, the quick judgement, the finding's link and the fix request. The
-// judgement goes through the review API; the report's counts are never recomputed here.
+// project's current one, the quick judgement, the finding's link, the fix request and the GitHub
+// issue. The judgement goes through the review API; the report's counts are never recomputed
+// here. The fix request and the issue text are built by the server (one builder for both).
 export function FindingActions({ f }: { f: Finding }) {
   const context = useContext(FindingActionsContext);
   const [copied, setCopied] = useState<{ what: 'link' | 'request'; ok: boolean } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const preview = useRef<HTMLPreElement>(null);
+  const request = useFixRequest(context, f);
+  const read = request.read;
   useEffect(() => {
     if (copied?.ok !== true) return;
     const id = setTimeout(() => setCopied(null), 4000);
     return () => clearTimeout(id);
   }, [copied]);
+  useEffect(() => {
+    if (previewOpen) void read();
+  }, [previewOpen, read]);
   if (!context) return null;
   const { report, history, href } = context;
   const load = history?.load;
@@ -74,11 +83,12 @@ export function FindingActions({ f }: { f: Finding }) {
   const status = comparison?.findings.find(s => s.findingID === f.id);
   const title = f.displayTitle ?? f.title;
   const link = href?.(f.id);
-  // Built when asked for (copied or previewed), not for every card of a long report.
-  const request = () => fixRequestText({ report, finding: f, link, current: status?.current ?? null });
 
   // Without a clipboard the text stays on screen to select: the opened preview, or the link itself.
-  async function copy(what: 'link' | 'request', text: string) {
+  async function copy(what: 'link' | 'request') {
+    setCopied(null);
+    const text = what === 'link' ? link : await read();
+    if (text === undefined || text === null) return;
     const ok = await copyText(text);
     if (!ok && what === 'request') {
       setPreviewOpen(true);
@@ -107,18 +117,175 @@ export function FindingActions({ f }: { f: Finding }) {
       {status && status.current !== f.disposition && <p className="small" role="note">{t.differs}</p>}
       {comparison && status && history && <QuickJudgement f={f} title={title} comparison={comparison} status={status} history={history} onJudged={context.onJudged} />}
       <div className="finding-action-buttons" role="group" aria-label={t.share}>
-        {link && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyLinkLabel(title)} onClick={() => void copy('link', link)}>{t.copyLink}</button>}
-        <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} onClick={() => void copy('request', request())}>{t.copyRequest}</button>
+        {link && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyLinkLabel(title)} onClick={() => void copy('link')}>{t.copyLink}</button>}
+        {/* Read as the pointer or the focus reaches the button, so the click usually writes the
+            clipboard without waiting (a browser may refuse a write long after the click). */}
+        {history && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} aria-busy={request.state.loading}
+          onPointerEnter={() => void read()} onFocus={() => void read()} onClick={() => void copy('request')}>{t.copyRequest}</button>}
       </div>
-      <p role="status" className="small">{copied?.ok ? (copied.what === 'link' ? t.linkCopied : t.requestCopied) : ''}</p>
+      <p role="status" className="small">{copied?.ok ? (copied.what === 'link' ? t.linkCopied : t.requestCopied) : request.state.loading ? t.requestLoading : ''}</p>
       {copied?.ok === false && <p role="alert" className="error">
         {copied.what === 'request' ? t.copyFailed : <>{t.linkCopyFailed} <code className="finding-link-text">{link}</code></>}
       </p>}
-      <details className="finding-request-preview" open={previewOpen} onToggle={e => setPreviewOpen(e.currentTarget.open)}>
+      {request.state.error && <ErrorNote error={{ ...request.state.error, message: `${t.requestFailed} ${request.state.error.message}` }} />}
+      {history && <details className="finding-request-preview" open={previewOpen} onToggle={e => setPreviewOpen(e.currentTarget.open)}>
         <summary>{t.requestPreview}</summary>
-        {previewOpen && <pre ref={preview} tabIndex={0} aria-label={t.requestPreview}>{request()}</pre>}
-      </details>
+        {previewOpen && request.state.text !== undefined && <pre ref={preview} tabIndex={0} aria-label={t.requestPreview}>{request.state.text}</pre>}
+      </details>}
+      {history && <FindingIssueBlock api={history.api} runID={report.runID} revision={report.revision} findingID={f.id} title={title} />}
     </div>
+  );
+}
+
+type FixRequestState = { current: string | null; text?: string; loading: boolean; error?: ErrorText };
+
+// The fix request of the finding as the server builds it: read when first asked for (copied or
+// previewed), kept for the current judgement it names and read again when that changes.
+function useFixRequest(context: FindingActionsValue | null, f: Finding) {
+  const load = context?.history?.load;
+  const current = load?.state === 'ready' ? load.value.findings.find(s => s.findingID === f.id)?.current ?? null : null;
+  const api = context?.history?.api;
+  const runID = context?.report.runID;
+  const revision = context?.report.revision;
+  const [stored, setStored] = useState<FixRequestState>({ current, loading: false });
+  const state: FixRequestState = stored.current === current ? stored : { current, loading: false };
+  const inflight = useRef<{ current: string | null; text: Promise<string | null> } | null>(null);
+  const known = state.text;
+  const read = useCallback(async (): Promise<string | null> => {
+    if (!api || !runID || revision === undefined) return null;
+    if (known !== undefined) return known;
+    if (inflight.current?.current === current) return inflight.current.text;
+    setStored({ current, loading: true });
+    const text = api.getFixRequest(runID, f.id, revision, current).then(
+      value => { setStored({ current, text: value.body, loading: false }); return value.body; },
+      (err: unknown) => { setStored({ current, loading: false, error: describeError(err) }); return null; },
+    ).finally(() => { if (inflight.current?.text === text) inflight.current = null; });
+    inflight.current = { current, text };
+    return text;
+  }, [api, runID, revision, f.id, current, known]);
+  return { state, read };
+}
+
+type IssueLoad =
+  | { state: 'loading' }
+  | { state: 'failed'; error: ErrorText }
+  | { state: 'ready'; value: FindingIssueState };
+
+// The GitHub issue of the finding's identity: its number once made (from any run), else the
+// reason none can be made, else the exact title and body to send, the code choice (off by
+// default) and the one button that sends them. A retry after an unknown outcome resends the same
+// Idempotency-Key, and the server also finds an issue a lost attempt made, so it is never made twice.
+function FindingIssueBlock({ api, runID, revision, findingID, title }: { api: Api; runID: string; revision: number; findingID: string; title: string }) {
+  const [includeCode, setIncludeCode] = useState(false);
+  const [load, setLoad] = useState<IssueLoad>({ state: 'loading' });
+  const [reads, setReads] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<{ text: ErrorText; unknownOutcome: boolean } | null>(null);
+  const [done, setDone] = useState('');
+  const key = useRef<{ includeCode: boolean; key: string } | null>(null);
+  // Read when the fold is first opened, like the fix request: opening or searching a card asks
+  // the server nothing.
+  const [opened, setOpened] = useState(false);
+  const id = useId();
+  useEffect(() => {
+    if (!opened) return;
+    const controller = new AbortController();
+    // A new code choice keeps the form on screen while its preview is read.
+    setLoad(l => l.state === 'ready' && l.value.can_create ? l : { state: 'loading' });
+    api.getFindingIssue(runID, findingID, revision, includeCode, controller.signal).then(
+      value => setLoad({ state: 'ready', value }),
+      (err: unknown) => { if (!controller.signal.aborted) setLoad({ state: 'failed', error: describeError(err) }); },
+    );
+    return () => controller.abort();
+  }, [api, runID, findingID, revision, includeCode, reads, opened]);
+
+  async function create() {
+    if (pending) return;
+    if (key.current?.includeCode !== includeCode) key.current = { includeCode, key: newKey() };
+    setPending(true);
+    setError(null);
+    setDone('');
+    try {
+      const result = await api.createFindingIssue(runID, findingID, revision, includeCode, key.current.key);
+      key.current = null;
+      const n = result.issue.number;
+      setDone(result.existing ? fi.already(n) : result.adopted ? fi.adopted(n) : fi.created(n));
+      setLoad({ state: 'ready', value: { issue: result.issue, can_create: false, unavailable_reason: null, preview: null } });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422 && err.code === 'ISSUE_UNAVAILABLE') {
+        // A definite refusal: nothing was made; the reason replaces the button.
+        key.current = null;
+        setLoad({ state: 'ready', value: { issue: null, can_create: false, unavailable_reason: err.reason ?? 'unavailable', preview: null } });
+        return;
+      }
+      if (err instanceof ApiError && err.status === 409 && err.code === 'ISSUE_IN_PROGRESS') {
+        setError({ text: { message: fi.inProgress, detail: null, requestId: err.requestId }, unknownOutcome: false });
+        return;
+      }
+      // A lost answer or a GitHub failure: the next press resends the same key.
+      const unknown = !(err instanceof ApiError) || err.kind === 'network' || err.retryable;
+      if (!unknown) key.current = null;
+      setError({ text: describeError(err), unknownOutcome: unknown });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  let body: ReactNode;
+  if (load.state === 'loading') body = <p className="small">{fi.loading}</p>;
+  else if (load.state === 'failed') body = <div className="finding-action-buttons">
+    <span className="small">{fi.loadFailed} {load.error.message}</span>
+    <button type="button" className="btn btn-sm" onClick={() => setReads(n => n + 1)}>{fi.retry}</button>
+  </div>;
+  else if (load.value.issue) {
+    const issue = load.value.issue;
+    body = <>
+      <p className="finding-issue-link">
+        <a href={issue.url} target="_blank" rel="noopener noreferrer" aria-label={fi.existingLabel(issue.number, issue.repository)}>{fi.existing(issue.number)}</a>
+        {' '}<span className="small">{issue.repository}</span>
+      </p>
+      <p className="small">{fi.createdBy(issue.created_by, formatInstant(issue.created_at))}{issue.run_id !== runID || issue.finding_id !== findingID ? ` ${fi.otherRun}` : ''} {fi.sentWithCode(issue.include_code)}</p>
+    </>;
+  } else if (!load.value.can_create || !load.value.preview) {
+    const reason = load.value.unavailable_reason;
+    body = <p className="small">{reason && Object.hasOwn(fi.reasons, reason) ? fi.reasons[reason] : fi.unavailable}</p>;
+  } else {
+    const p = load.value.preview;
+    const stale = p.include_code !== includeCode;
+    body = <>
+      <p className="small">{fi.target(p.repository)} {fi.account}</p>
+      <label className="finding-issue-choice">
+        <input type="checkbox" checked={includeCode} disabled={pending} onChange={e => setIncludeCode(e.target.checked)} aria-describedby={id + '-code'} />
+        {' '}{fi.includeCode}
+      </label>
+      <p className="small" id={id + '-code'}>{fi.includeCodeHint}</p>
+      <section className="finding-issue-preview" aria-label={fi.previewLabel} aria-busy={stale}>
+        {stale ? <p className="small">{fi.previewLoading}</p> : <>
+          <p className="small"><strong>{fi.previewTitle}</strong> {p.title}</p>
+          <pre tabIndex={0} aria-label={`${fi.previewLabel}: ${fi.previewBody}`}>{p.body}</pre>
+        </>}
+      </section>
+      <div className="finding-action-buttons">
+        <button type="button" className="btn btn-sm primary" aria-label={fi.createLabel(title)} disabled={pending || stale} aria-busy={pending} onClick={() => void create()}>
+          {pending ? fi.creating : fi.create}
+        </button>
+      </div>
+    </>;
+  }
+
+  const made = load.state === 'ready' ? load.value.issue : null;
+  return (
+    <details className="finding-issue" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
+      <summary>{fi.fold}{made && <> · {fi.existing(made.number)}</>}</summary>
+      <div className="finding-issue-body">
+        {opened && body}
+        {error && <>
+          <ErrorNote error={error.text} />
+          {error.unknownOutcome && <p className="small">{fi.retryNote}</p>}
+        </>}
+        <p role="status" className="small">{done}</p>
+      </div>
+    </details>
   );
 }
 

@@ -1,0 +1,1037 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "CODEYE",
+          "version": "28",
+          "rules": [
+            {
+              "id": "codeye.review/api_contract",
+              "name": "api_contract",
+              "shortDescription": {
+                "text": "AI 코드 검토 발견 분류: api_contract"
+              },
+              "properties": {
+                "category": "api_contract",
+                "origin": "ai_code_review"
+              }
+            },
+            {
+              "id": "codeye.review/error_handling",
+              "name": "error_handling",
+              "shortDescription": {
+                "text": "AI 코드 검토 발견 분류: error_handling"
+              },
+              "properties": {
+                "category": "error_handling",
+                "origin": "ai_code_review"
+              }
+            },
+            {
+              "id": "go.staticcheck/SA4006",
+              "name": "SA4006",
+              "properties": {
+                "analyzer": "go.staticcheck",
+                "origin": "tool_diagnostic"
+              }
+            },
+            {
+              "id": "go.staticcheck/SA6005",
+              "name": "SA6005",
+              "properties": {
+                "analyzer": "go.staticcheck",
+                "origin": "tool_diagnostic"
+              }
+            },
+            {
+              "id": "any.gitleaks/generic-api-key",
+              "name": "generic-api-key",
+              "properties": {
+                "analyzer": "any.gitleaks",
+                "origin": "tool_diagnostic"
+              }
+            }
+          ],
+          "notifications": [
+            {
+              "id": "registry_unreachable",
+              "shortDescription": {
+                "text": "의존성 저장소(registry·proxy)에 연결하지 못함 (Go 의존성 프록시 설정 확인, 실패)"
+              }
+            },
+            {
+              "id": "no_dependencies",
+              "shortDescription": {
+                "text": "받을 외부 의존성이 없음 (할 일 없음, 실패 아님)"
+              }
+            },
+            {
+              "id": "toolchain_unavailable",
+              "shortDescription": {
+                "text": "노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행, 0건 통과 아님)"
+              }
+            },
+            {
+              "id": "toolchain_not_configured",
+              "shortDescription": {
+                "text": "이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 (미지원, 0건 통과 아님)"
+              }
+            },
+            {
+              "id": "no_review_scope",
+              "shortDescription": {
+                "text": "이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              }
+            },
+            {
+              "id": "no_leads",
+              "shortDescription": {
+                "text": "조사 요청이 단서를 받았지만 조사가 단서를 남기지 않아 단서 후속 조사를 실행하지 않음 (미실행)"
+              }
+            },
+            {
+              "id": "tool_configuration_error",
+              "shortDescription": {
+                "text": "tool_configuration_error"
+              }
+            },
+            {
+              "id": "tool_not_run",
+              "shortDescription": {
+                "text": "필요한 도구 실행 중 수행되지 않은 것이 있어 결과를 만들지 못함"
+              }
+            },
+            {
+              "id": "tool_execution_error",
+              "shortDescription": {
+                "text": "tool_execution_error"
+              }
+            }
+          ],
+          "properties": {
+            "builder": "codeye-report"
+          }
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "descriptor": {
+                "id": "registry_unreachable",
+                "index": 0
+              },
+              "level": "warning",
+              "message": {
+                "text": "deps.go.m01: ✕ 실패 — 의존성 저장소(registry·proxy)에 연결하지 못함 (Go 의존성 프록시 설정 확인, 실패)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "deps.go.m01",
+                "taskStatus": "failed"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_dependencies",
+                "index": 1
+              },
+              "level": "note",
+              "message": {
+                "text": "deps.go.m02: – 정책 제외 — 받을 외부 의존성이 없음 (할 일 없음, 실패 아님)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "deps.go.m02",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "toolchain_unavailable",
+                "index": 2
+              },
+              "level": "error",
+              "message": {
+                "text": "go-vet.m02: ✕ 실패 — 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행, 0건 통과 아님)"
+              },
+              "properties": {
+                "requiredForVerdict": true,
+                "taskKey": "go-vet.m02",
+                "taskStatus": "failed"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "toolchain_not_configured",
+                "index": 3
+              },
+              "level": "warning",
+              "message": {
+                "text": "jscpd: – 실행 안 함(미지원) — 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 (미지원, 0건 통과 아님)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "jscpd",
+                "taskStatus": "unsupported"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.contract: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.contract",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s001: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s001",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s002: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s002",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s003: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s003",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s004: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s004",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s005: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s005",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s006: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s006",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.investigate.s007: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.investigate.s007",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_leads",
+                "index": 5
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads: – 정책 제외 — 조사 요청이 단서를 받았지만 조사가 단서를 남기지 않아 단서 후속 조사를 실행하지 않음 (미실행)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s001: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s001",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s002: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s002",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s003: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s003",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s004: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s004",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s005: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s005",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s006: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s006",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.leads.s007: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.leads.s007",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.triage.t002: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.triage.t002",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s001: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s001",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s002: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s002",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s003: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s003",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s004: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s004",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s005: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s005",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s006: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s006",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.s007: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.s007",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "no_review_scope",
+                "index": 4
+              },
+              "level": "note",
+              "message": {
+                "text": "review.verify.t002: – 정책 제외 — 이 단계에서 검토할 대상이 선택되지 않음 (미검토)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "review.verify.t002",
+                "taskStatus": "skipped_policy"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "toolchain_unavailable",
+                "index": 2
+              },
+              "level": "warning",
+              "message": {
+                "text": "staticcheck.m02: ✕ 실패 — 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행, 0건 통과 아님)"
+              },
+              "properties": {
+                "requiredForVerdict": false,
+                "taskKey": "staticcheck.m02",
+                "taskStatus": "failed"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "tool_configuration_error",
+                "index": 6
+              },
+              "level": "warning",
+              "message": {
+                "text": "go.vet (go-vet.m02): configuration_error"
+              },
+              "properties": {
+                "analyzer": "go.vet",
+                "exitClass": "configuration_error",
+                "taskKey": "go-vet.m02"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "tool_not_run",
+                "index": 7
+              },
+              "level": "warning",
+              "message": {
+                "text": "any.jscpd (jscpd): not_run"
+              },
+              "properties": {
+                "analyzer": "any.jscpd",
+                "exitClass": "not_run",
+                "taskKey": "jscpd"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "tool_execution_error",
+                "index": 8
+              },
+              "level": "warning",
+              "message": {
+                "text": "go.staticcheck (staticcheck.m02): execution_error"
+              },
+              "properties": {
+                "analyzer": "go.staticcheck",
+                "exitClass": "execution_error",
+                "taskKey": "staticcheck.m02"
+              }
+            }
+          ],
+          "properties": {
+            "reportStatus": "partial"
+          }
+        }
+      ],
+      "automationDetails": {
+        "id": "codeye/deep-review/"
+      },
+      "originalUriBaseIds": {
+        "SRCROOT": {
+          "description": {
+            "text": "분석한 스냅샷의 루트"
+          }
+        }
+      },
+      "language": "ko",
+      "results": [
+        {
+          "ruleId": "codeye.review/api_contract",
+          "ruleIndex": 0,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Forward가 결제 호출에도 재시도를 적용할 수 있음"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 16
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "README.md",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 9
+                }
+              }
+            }
+          ],
+          "relatedLocations": [
+            {
+              "id": 1,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 16
+                }
+              },
+              "message": {
+                "text": "고정 스냅샷의 code 발췌 위치"
+              },
+              "properties": {
+                "evidenceId": "ev_fefbd0c501bd533cc8f2743e",
+                "evidenceKind": "code",
+                "role": "counterevidence"
+              }
+            },
+            {
+              "id": 2,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "README.md",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 9
+                }
+              },
+              "message": {
+                "text": "고정 스냅샷의 document 발췌 위치"
+              },
+              "properties": {
+                "evidenceId": "ev_db01a731b6e8e8a2d717118c",
+                "evidenceKind": "document",
+                "role": "evidence"
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "codeyeFindingFingerprint/v1": "fp2:8be471feb69a1e3b95a9b20b109614eae379b6fd23f5024074a5b2064f0ee44c"
+          },
+          "properties": {
+            "category": "api_contract",
+            "disposition": "open",
+            "findingId": "review_investigate_1",
+            "origin": "ai_code_review",
+            "severity": "medium",
+            "tags": [
+              "ai_code_review",
+              "api_contract",
+              "validation:refuted"
+            ],
+            "validation": "refuted"
+          }
+        },
+        {
+          "ruleId": "codeye.review/error_handling",
+          "ruleIndex": 1,
+          "kind": "fail",
+          "level": "note",
+          "message": {
+            "text": "재시도 반복에서 앞선 시도의 오류를 덮어씀"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 3,
+                  "endLine": 16
+                }
+              }
+            }
+          ],
+          "relatedLocations": [
+            {
+              "id": 1,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 3,
+                  "endLine": 16
+                }
+              },
+              "message": {
+                "text": "고정 스냅샷의 code 발췌 위치"
+              },
+              "properties": {
+                "evidenceId": "ev_5eaa486d238691eb5b4ba5c1",
+                "evidenceKind": "code",
+                "role": "evidence"
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "codeyeFindingFingerprint/v1": "fp2:b92cdef063f9dd9e386f043e7f9fb25fec85a801b975953f2746105b91759751"
+          },
+          "properties": {
+            "category": "error_handling",
+            "disposition": "open",
+            "findingId": "review_interpret_1",
+            "observationIds": [
+              "obs_26c8b6f61cb6312d0fb3"
+            ],
+            "origin": "ai_code_review",
+            "severity": "low",
+            "tags": [
+              "ai_code_review",
+              "error_handling",
+              "validation:supported"
+            ],
+            "validation": "supported"
+          }
+        },
+        {
+          "ruleId": "go.staticcheck/SA4006",
+          "ruleIndex": 2,
+          "kind": "fail",
+          "level": "note",
+          "message": {
+            "text": "go.staticcheck SA4006: this value of err is overwritten before the previous attempt's error is logged (synthetic example)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 13,
+                  "endLine": 13
+                }
+              }
+            }
+          ],
+          "relatedLocations": [
+            {
+              "id": 1,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 13,
+                  "endLine": 13
+                }
+              },
+              "message": {
+                "text": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+              },
+              "properties": {
+                "evidenceId": "ev_e67a73d834b3bddb35e6_code",
+                "evidenceKind": "code",
+                "role": "evidence"
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "codeyeFindingFingerprint/v1": "fp2:02a6f3434d22c8bb1dd98a39eb18abcffc5356419db7c8a6273d3f2f7f46adb9"
+          },
+          "properties": {
+            "category": "correctness",
+            "disposition": "open",
+            "findingId": "fnd_e67a73d834b3bddb35e6",
+            "observationIds": [
+              "obs_26c8b6f61cb6312d0fb3"
+            ],
+            "origin": "tool_diagnostic",
+            "severity": "low",
+            "tags": [
+              "tool_diagnostic",
+              "correctness",
+              "validation:unreviewed"
+            ],
+            "validation": "unreviewed"
+          }
+        },
+        {
+          "ruleId": "go.staticcheck/SA6005",
+          "ruleIndex": 3,
+          "kind": "fail",
+          "level": "note",
+          "message": {
+            "text": "go.staticcheck SA6005: should use strings.EqualFold instead (synthetic example)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "svc/a/normalize.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 8
+                }
+              }
+            }
+          ],
+          "relatedLocations": [
+            {
+              "id": 1,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "svc/a/normalize.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 8
+                }
+              },
+              "message": {
+                "text": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+              },
+              "properties": {
+                "evidenceId": "ev_4bc80f2ae454c254fb78_code",
+                "evidenceKind": "code",
+                "role": "evidence"
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "codeyeFindingFingerprint/v1": "fp2:cc4795a3cedf8a1bdd4f19b7eee423e734c0b2742072c6c29a9a2e3991cba28b"
+          },
+          "properties": {
+            "category": "performance",
+            "disposition": "open",
+            "findingId": "fnd_4bc80f2ae454c254fb78",
+            "observationIds": [
+              "obs_ce1cfe93957ba57dbc4e"
+            ],
+            "origin": "tool_diagnostic",
+            "severity": "low",
+            "tags": [
+              "tool_diagnostic",
+              "performance",
+              "validation:unreviewed"
+            ],
+            "validation": "unreviewed"
+          }
+        },
+        {
+          "ruleId": "any.gitleaks/generic-api-key",
+          "ruleIndex": 4,
+          "kind": "fail",
+          "level": "note",
+          "message": {
+            "text": "any.gitleaks generic-api-key: secret detected by gitleaks rule generic-api-key (value withheld)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "svc/b/charge.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 6,
+                  "endLine": 6
+                }
+              }
+            }
+          ],
+          "relatedLocations": [
+            {
+              "id": 1,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "svc/b/charge.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 6,
+                  "endLine": 6
+                }
+              },
+              "message": {
+                "text": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+              },
+              "properties": {
+                "evidenceId": "ev_ad49092ef174f1d0949c_code",
+                "evidenceKind": "code",
+                "role": "evidence"
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "codeyeFindingFingerprint/v1": "fp2:ff7dd6a5c7453f3ee9fadd5069fd331f4fd10b5b59e148903f804af52952e416"
+          },
+          "properties": {
+            "category": "security",
+            "disposition": "open",
+            "findingId": "fnd_ad49092ef174f1d0949c",
+            "observationIds": [
+              "obs_5d7b53aeeecc5810853b"
+            ],
+            "origin": "tool_diagnostic",
+            "severity": "low",
+            "tags": [
+              "tool_diagnostic",
+              "security",
+              "validation:unreviewed"
+            ],
+            "validation": "unreviewed"
+          }
+        }
+      ],
+      "properties": {
+        "codeye": {
+          "aiReview": "performed",
+          "builder": "codeye-report/28",
+          "includeCode": true,
+          "limitations": [
+            "caller_expansion_go_only",
+            "caller_expansion_package_functions_only",
+            "diagnostics_interpreted",
+            "document_excerpt_only",
+            "files_outside_review_context",
+            "no_callers_found",
+            "no_candidates_to_verify",
+            "required_task_not_succeeded",
+            "review_evidence_excerpt_missing",
+            "secret_files_withheld",
+            "tools_outside_interpret_input"
+          ],
+          "profile": "deep-review",
+          "qualityVerdict": "attention_required",
+          "reportId": "0195f3a0-0000-7000-8000-000000000504",
+          "reportSha256": "a4870f61288f3ea7fbb1eca085f5b6d7ecb86530d38d5fd06452d426474b81e0",
+          "revision": 1,
+          "runId": "0195f3a0-0000-7000-8000-000000000501",
+          "snapshotId": "0195f3a0-0000-7000-8000-000000000503",
+          "status": "partial",
+          "summary": {
+            "total_findings": 5,
+            "actionable_findings": 1,
+            "pending_candidates": 3,
+            "refuted_findings": 1,
+            "raw_observations": 4,
+            "unresolved_observations": 0,
+            "priorities": [
+              "review_interpret_1",
+              "fnd_e67a73d834b3bddb35e6",
+              "fnd_4bc80f2ae454c254fb78",
+              "fnd_ad49092ef174f1d0949c"
+            ],
+            "metric_observations": 1
+          }
+        }
+      }
+    }
+  ]
+}

@@ -28,6 +28,7 @@ from bundle_checks.report import check_analyzer, check_analyzer_observations, ch
 from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_contracts, check_opengrep_pack, check_python_pack, check_rust_pack, check_staticcheck_pack_contracts, check_structure_pack_contracts
 from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, stage_vocabulary
+from bundle_checks.sarif import check_sarif_examples
 from bundle_checks.docs import check_code_doc_refs, check_doc_names, check_holdout_corpus, check_project_defect_corpus, check_markdown_anchors, check_mode_names, check_stage_labels, heading_anchors
 
 
@@ -195,6 +196,7 @@ def main() -> None:
     bad = copy.deepcopy(pull_request)
     bad["pull_request"]["items"][0]["scope"] = "elsewhere"
     expect_invalid("pull-request item outside the changes", validators["report.schema.json"].validate, bad)
+    print(f"PASS: SARIF export examples against the vendored SARIF 2.1.0 schema ({check_sarif_examples()} negative cases)")
     published = json_file(ROOT / "examples/report-go-vet.json")
     validators["report.schema.json"].validate(published)
     check_report(published, ROOT / "fixtures/go-vet")

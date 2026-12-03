@@ -1,7 +1,7 @@
 package report
 
 import (
-	"net/url"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -309,10 +309,23 @@ func (v secView) citeEvidence(kind, path string, start, end int, excerpt *source
 	return s
 }
 
-// snapshotBrowserURL derives only a link to the stored Git snapshot. URLs in
-// model content are never used as navigation targets.
+// snapshotBrowserURL derives only a link to the stored Git snapshot, in an
+// export with code. URLs in model content are never used as navigation
+// targets.
 func snapshotBrowserURL(r Report, path string, start, end int) string {
-	if !r.Export.IncludeCode || r.Project == nil || r.Inputs.SourceKind != string(domain.SourceGit) || r.Inputs.CommitSHA == nil ||
+	if !r.Export.IncludeCode {
+		return ""
+	}
+	return commitBrowserURL(r, path, start, end)
+}
+
+// commitBrowserURL is the repository's page of a line range at the analysed
+// commit: https://{host}/{owner}/{repo}/blob/{commit}/{path}#L{start}-L{end}.
+// Every path segment is percent-encoded except unreserved characters, so the
+// address holds nothing Markdown, GitHub's autolinker or a mention could act
+// on. "" when the report is not of a Git commit of its project.
+func commitBrowserURL(r Report, path string, start, end int) string {
+	if r.Project == nil || r.Inputs.SourceKind != string(domain.SourceGit) || r.Inputs.CommitSHA == nil ||
 		!domain.ValidObjectID(*r.Inputs.CommitSHA) || domain.ValidateEvidencePath(path) != nil || start < 1 || end < start {
 		return ""
 	}
@@ -324,12 +337,30 @@ func snapshotBrowserURL(r Report, path string, start, end int) string {
 	if pr := r.PullRequest; pr != nil && pr.HeadRepository != "" && !strings.EqualFold(pr.HeadRepository, repo) {
 		return ""
 	}
-	segments := strings.Split(path, "/")
-	for i, segment := range segments {
-		segments[i] = url.PathEscape(segment)
+	escape := func(p string) string {
+		segments := strings.Split(p, "/")
+		for i, segment := range segments {
+			segments[i] = strictPathSegment(segment)
+		}
+		return strings.Join(segments, "/")
 	}
-	return "https://" + host + "/" + repo + "/blob/" + *r.Inputs.CommitSHA + "/" + strings.Join(segments, "/") +
+	return "https://" + host + "/" + escape(repo) + "/blob/" + *r.Inputs.CommitSHA + "/" + escape(path) +
 		"#L" + strconv.Itoa(start) + "-L" + strconv.Itoa(end)
+}
+
+// strictPathSegment percent-encodes every byte of a path segment but the
+// unreserved characters A-Z a-z 0-9 - . _ ~ (RFC 3986).
+func strictPathSegment(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 func sourceRange(path string, start, end int) string {

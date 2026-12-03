@@ -1,5 +1,5 @@
 // Strings of the actions on one finding card (FindingActions.tsx): the judgement, the link to the
-// finding and the fix request copied from it (fixRequest.ts). The disposition names are the
+// finding, the fix request the server builds and the GitHub issue. The disposition names are the
 // review names of ko.history.dispositions.
 export const findingActionsKo = {
   group: (title: string) => `발견 처리: ${title}`,
@@ -35,6 +35,8 @@ export const findingActionsKo = {
   copyRequestLabel: (title: string) => `수정 요청문 복사: ${title}`,
   requestCopied: '수정 요청문을 복사했습니다. 코딩 도우미나 이슈에 붙여 넣으세요.',
   copyFailed: '자동으로 복사하지 못했습니다. 아래에 펼친 글을 선택해 복사하세요.',
+  requestLoading: '수정 요청문을 만드는 중입니다…',
+  requestFailed: '수정 요청문을 가져오지 못했습니다.',
   requestPreview: '수정 요청문 미리 보기',
   // the finding the address names
   notInRevision: (revision: number, id: string) => `이 보고서(리비전 ${revision})에는 링크한 발견(${id})이 없습니다. 다른 실행이나 리비전의 발견이거나 잘못된 링크입니다.`,
@@ -43,46 +45,46 @@ export const findingActionsKo = {
   noReport: '이 실행에는 게시된 보고서가 없어 링크한 발견을 열 수 없습니다.',
 };
 
-// The fix request: noun labels, then the report's own stored text unchanged.
-export const fixRequestKo = {
-  heading: (title: string) => `# 수정 요청: ${title}`,
-  intro: 'CODEYE 분석 보고서의 발견 하나를 옮긴 글입니다. 보고서에 적힌 내용만 담았습니다.',
-  source: '## 출처',
-  project: '프로젝트',
-  report: '보고서',
-  reportValue: (runID: string, revision: number) => `실행 ${runID} · 리비전 ${revision}`,
-  finding: '발견 ID',
-  link: '링크',
-  snapshot: '고정 입력(스냅샷)',
-  commit: '커밋',
-  where: '## 위치',
-  status: '## 검증 상태',
-  validation: '검증',
-  origin: '출처 구분',
-  origins: {
-    tool: '도구 진단: 정적 분석 도구가 보고한 진단',
-    model: 'AI 코드 검토 후보: 모델이 코드를 읽고 낸 후보',
-    unknown: '보고서에 출처 구분이 기록되지 않음',
+// The GitHub issue of a finding (docs/GITHUB.md#발견에서-이슈-만들기). Every reason the server may
+// give has its own sentence; an unknown one falls back to unavailable.
+export const findingIssueKo = {
+  fold: 'GitHub 이슈',
+  loading: 'GitHub 이슈 상태를 확인하는 중입니다…',
+  loadFailed: 'GitHub 이슈 상태를 확인하지 못했습니다.',
+  retry: '다시 확인',
+  existing: (n: number) => `이슈 #${n}`,
+  existingLabel: (n: number, repository: string) => `GitHub 이슈 #${n} 열기 (${repository}, 새 창)`,
+  createdBy: (who: string, when: string) => who ? `${who}님이 ${when}에 만들었습니다.` : `${when}에 만들었습니다.`,
+  otherRun: '이 발견과 같은 식별의 발견에서 만든 이슈입니다.',
+  sentWithCode: (withCode: boolean) => withCode ? '코드 발췌와 서술을 포함해 보냈습니다.' : '코드 발췌와 서술 없이 보냈습니다.',
+  target: (repository: string) => `만들 곳: ${repository}`,
+  account: '이슈는 서비스의 플랫폼 GitHub 계정으로 만들어집니다.',
+  includeCode: '코드 발췌와 서술 포함',
+  includeCodeHint: '끄면 위치·검증 상태·심각도와 고정 문구만 보냅니다. 저장소를 볼 수 있는 모든 사람이 이슈를 읽을 수 있습니다.',
+  previewLabel: '만들 이슈 미리 보기',
+  previewTitle: '제목',
+  previewBody: '본문',
+  previewLoading: '미리 보기를 만드는 중입니다…',
+  create: '이 내용으로 GitHub 이슈 만들기',
+  createLabel: (title: string) => `이 내용으로 GitHub 이슈 만들기: ${title}`,
+  creating: '이슈를 만드는 중입니다…',
+  created: (n: number) => `GitHub 이슈 #${n}을 만들었습니다.`,
+  adopted: (n: number) => `앞선 시도에서 만든 GitHub 이슈 #${n}을 찾아 연결했습니다.`,
+  already: (n: number) => `이미 GitHub 이슈 #${n}이 있습니다.`,
+  inProgress: '이 발견의 이슈를 만드는 중이거나, 앞선 시도의 결과를 GitHub에서 확인할 때까지 기다리는 중입니다. 1분쯤 뒤 다시 누르세요. 이슈를 두 번 만들지 않습니다.',
+  retryNote: '결과를 확인하지 못했습니다. 다시 눌러도 이슈를 두 번 만들지 않습니다.',
+  reasons: {
+    issue_not_github_repository: '이 프로젝트는 GitHub 저장소가 아니어서(로컬·NFS 폴더 또는 GitHub API가 없는 호스트) 이슈를 만들 수 없습니다.',
+    issue_no_fingerprint: '이 발견에는 이전 실행과 잇는 식별이 없어 이슈를 만들 수 없습니다. 새 실행의 보고서에서 만드세요.',
+    github_token_missing: '서비스에 이 GitHub 호스트의 플랫폼 인증정보가 없습니다. 운영자에게 연결 설정을 요청하세요.',
+    issue_role_required: '이슈는 프로젝트 소유자·manager·runner만 만들 수 있습니다.',
+    github_unauthorized: 'GitHub가 플랫폼 인증정보를 거부했습니다. 운영자에게 연결 설정을 확인해 달라고 요청하세요.',
+    issue_write_forbidden: '플랫폼 GitHub 계정에 이 저장소의 이슈 쓰기 권한이 없습니다. 운영자에게 권한을 요청하세요.',
+    issues_disabled: '이 저장소는 GitHub 이슈가 꺼져 있습니다.',
+    repository_archived: '이 저장소는 보관(archived)되어 이슈를 만들 수 없습니다.',
+    repository_not_found: '플랫폼 GitHub 계정으로 이 저장소를 찾을 수 없습니다.',
+    repository_moved: '이 저장소의 이름이 바뀌었거나 다른 곳으로 옮겨졌습니다. 프로젝트의 저장소 주소를 새 주소로 고친 뒤 새 실행에서 만드세요.',
+    issue_rejected: 'GitHub가 이 이슈를 받지 않았습니다(내용 검증 실패나 크기 제한). 다시 보내도 같은 결과입니다.',
   } as Record<string, string>,
-  validationMeaning: {
-    unreviewed: '아직 검증하지 않음',
-    inconclusive: '검증했지만 판단을 보류함',
-    supported: '검증에서 인용한 코드로 근거를 확인함(실행으로 재현하지는 않음)',
-    reproduced: '실행으로 재현함',
-    refuted: '검증에서 반증됨(고칠 필요가 없을 수 있음)',
-  } as Record<string, string>,
-  severity: '심각도',
-  disposition: '사람 판정',
-  dispositionValue: (atPublication: string, current: string | null) => current === null ? `게시 시점 ${atPublication}` : `게시 시점 ${atPublication} · 현재 ${current}`,
-  confidence: '검증 상태는 보고서에 기록된 구조화된 값입니다. 모델의 확신은 측정한 정확도가 아닙니다.',
-  problem: '## 문제',
-  impact: '영향',
-  conditions: '## 발생 조건',
-  evidence: '## 보고서가 인용한 근거',
-  claim: { observed: '관찰', inferred: '추론' } as Record<string, string>,
-  claimOther: '주장',
-  counter: '반대 근거',
-  limits: '## 판단 범위(기록된 한계)',
-  recommendation: '## 개선 방향',
-  verification: '## 고친 뒤 확인할 것',
+  unavailable: '지금은 이 발견의 GitHub 이슈를 만들 수 없습니다.',
 };

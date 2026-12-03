@@ -318,6 +318,60 @@ func (c *Client) CreateComment(ctx context.Context, repository string, number in
 	return out, err
 }
 
+// RepositoryInfo is the part of GET /repos/{o}/{r} CODEYE reads.
+type RepositoryInfo struct {
+	FullName  string `json:"full_name"`
+	HasIssues bool   `json:"has_issues"`
+	Archived  bool   `json:"archived"`
+}
+
+// Repository reads a repository's metadata.
+func (c *Client) Repository(ctx context.Context, repository string) (RepositoryInfo, error) {
+	var out RepositoryInfo
+	_, err := c.do(ctx, http.MethodGet, repoPath(repository), nil, &out)
+	return out, err
+}
+
+// Issue is a repository issue. PullRequest is set when the issues listing
+// returned a pull request.
+type Issue struct {
+	Number      int64           `json:"number"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	HTMLURL     string          `json:"html_url"`
+	User        *User           `json:"user"`
+	PullRequest json.RawMessage `json:"pull_request,omitempty"`
+}
+
+// CreateIssue opens an issue. GitHub answers 410 when the repository has
+// issues turned off and 403 when the account may not create issues there.
+func (c *Client) CreateIssue(ctx context.Context, repository, title, body string) (Issue, error) {
+	var out Issue
+	_, err := c.do(ctx, http.MethodPost, repoPath(repository)+"/issues", map[string]string{"title": title, "body": body}, &out)
+	return out, err
+}
+
+// IssuesBy lists the issues (newest first, any state) creator opened in
+// the repository, at most pages pages of 100. Pull requests are left out.
+func (c *Client) IssuesBy(ctx context.Context, repository, creator string, pages int) ([]Issue, error) {
+	var out []Issue
+	next := repoPath(repository) + "/issues?creator=" + url.QueryEscape(creator) + "&state=all&sort=created&direction=desc&per_page=100"
+	for page := 0; next != "" && page < pages; page++ {
+		var batch []Issue
+		h, err := c.do(ctx, http.MethodGet, next, nil, &batch)
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range batch {
+			if len(i.PullRequest) == 0 {
+				out = append(out, i)
+			}
+		}
+		next = nextLink(h)
+	}
+	return out, nil
+}
+
 // UpdateComment replaces the body of a conversation comment.
 func (c *Client) UpdateComment(ctx context.Context, repository string, id int64, body string) (Comment, error) {
 	var out Comment

@@ -169,8 +169,8 @@ func runReport(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}) {
 		return 2
 	}
-	if format != report.FormatJSON && format != report.FormatMarkdown && format != report.FormatHTML {
-		fmt.Fprintln(stderr, "--format must be markdown, html or json")
+	if format != report.FormatJSON && format != report.FormatMarkdown && format != report.FormatHTML && format != report.FormatSARIF {
+		fmt.Fprintln(stderr, "--format must be markdown, html, json or sarif")
 		return 2
 	}
 	if !report.ValidDetail(detail) || revision < 0 || revision > 1_000_000 {

@@ -41,7 +41,7 @@ func TestOpenAPIImplementedOperationsMatchRoutes(t *testing.T) {
 	}
 	routed := map[string]bool{}
 	for _, rt := range srv.routes {
-		routed[rt.method+" "+apiPrefix+"/"+strings.Join(rt.parts, "/")] = true
+		routed[rt.method+" "+apiPrefix+"/"+strings.ReplaceAll(strings.Join(rt.parts, "/"), "{finding}", "{id}")] = true
 	}
 	var missing, extra []string
 	for k := range routed {

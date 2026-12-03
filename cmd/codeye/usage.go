@@ -42,7 +42,7 @@ var usageGroups = []usageGroup{
 		{"service", "codeye service install|uninstall|print [--config PATH] [--name codeye]", "A systemd user unit running codeye start/stop (Linux)."},
 		{"run list", "codeye run list [--project PROJECT_ID] [--limit 20] [--format text|json] [--config PATH]", "List the newest runs of every project (id, status, project, report)."},
 		{"run status", "codeye run status RUN_ID [--format text|json] [--config PATH]", "Show one run: status, finished tasks, waiting reason, report."},
-		{"run report", "codeye run report RUN_ID [--format markdown|html|json] [--output FILE] [--revision N] [--detail summary|full] [--include-code] [--config PATH]",
+		{"run report", "codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--revision N] [--detail summary|full] [--include-code] [--config PATH]",
 			"Export a run's published report, validated like the API's export (default: Markdown to standard output; FILE is created 0600 and never replaced)."},
 		{"run recover", "codeye run recover --id RUN_ID --confirm-cleanup [--config PATH]", "Finish a recovery_required run after you checked that none of its processes is left on the node."},
 		{"model probe", "codeye model probe [--config PATH] [--timeout 600s] [--json]", "Ask the configured review model one small question."},

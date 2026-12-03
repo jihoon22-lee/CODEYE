@@ -1,6 +1,7 @@
 import { parseAnalysisReport, reportURL } from './analysisReport';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
+import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
   parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
@@ -437,6 +438,15 @@ export function createApi(options: ApiOptions = {}) {
         body,
         headers: { 'Idempotency-Key': idempotencyKey, ...(version === null ? { 'If-None-Match': '*' } : { 'If-Match': `"${version}"` }) },
       }, parseFindingReview),
+    // The fix request of one finding, built by the server from the stored report.
+    getFixRequest: (runId: string, findingId: string, revision: number, current: string | null, signal?: AbortSignal) =>
+      json({ method: 'GET', path: fixRequestURL(runId, findingId, revision, current), signal }, parseFixRequest),
+    // The GitHub issue of a finding's identity, or why none can be made, with the text it would have.
+    getFindingIssue: (runId: string, findingId: string, revision: number, includeCode: boolean, signal?: AbortSignal) =>
+      json({ method: 'GET', path: findingIssueURL(runId, findingId, revision, includeCode), signal }, parseFindingIssueState),
+    // One issue per finding identity: the same key is resent until a definitive answer.
+    createFindingIssue: (runId: string, findingId: string, revision: number, includeCode: boolean, idempotencyKey: string) =>
+      json({ method: 'POST', path: findingIssueURL(runId, findingId), body: { revision, include_code: includeCode }, headers: { 'Idempotency-Key': idempotencyKey } }, parseFindingIssueCreated),
     deleteSchedule: (projectId: string, id: string, version: number) =>
       json({ method: 'DELETE', path: `${schedules(projectId)}/${encodeURIComponent(id)}`, headers: { 'If-Match': `"${version}"` } }, () => undefined),
   };

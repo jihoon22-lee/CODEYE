@@ -58,6 +58,7 @@ const (
 	AuditRecoveryConfirmed     = "run.recovery_confirmed"
 	AuditReportExported        = "report.exported"
 	AuditFindingReviewRecorded = "finding_review.recorded"
+	AuditFindingIssueCreated   = "finding_issue.created"
 	AuditScheduleCreated       = "schedule.created"
 	AuditScheduleUpdated       = "schedule.updated"
 	AuditScheduleDeleted       = "schedule.deleted"
@@ -91,7 +92,7 @@ var auditDetailKeys = map[string]bool{
 	"link_issued_by": true, "link_purpose": true, "pull_request": true,
 	"artifacts_removed": true, "bytes_removed": true, "older_than_days": true,
 	"everyone": true, "others_model_review": true, "others_build_scripts": true, "login": true,
-	"previous_name": true, "runs": true,
+	"previous_name": true, "runs": true, "repository": true, "issue_number": true,
 }
 
 const maxAuditString = 200
@@ -310,7 +311,7 @@ var auditActions = map[string]bool{
 	AuditAdminRevoked: true, AuditSourceRootAdded: true, AuditSourceRootGranted: true, AuditSourceRootRevoked: true,
 	AuditProviderAdded: true, AuditProjectRegistered: true, AuditProjectRevised: true, AuditMemberSet: true,
 	AuditMemberRemoved: true, AuditRunRequested: true, AuditRunCancelRequested: true, AuditReportExported: true,
-	AuditFindingReviewRecorded: true, AuditScheduleCreated: true, AuditScheduleUpdated: true, AuditScheduleDeleted: true,
+	AuditFindingReviewRecorded: true, AuditFindingIssueCreated: true, AuditScheduleCreated: true, AuditScheduleUpdated: true, AuditScheduleDeleted: true,
 	AuditEnrollTokenCreated: true, AuditEnrollTokenRevoked: true, AuditNodeEnrolled: true, AuditNodeRevoked: true,
 	AuditPoolPolicySet: true, AuditSchedulerLimitsSet: true, AuditArtifactQuotaSet: true, AuditStaleRejected: true,
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,

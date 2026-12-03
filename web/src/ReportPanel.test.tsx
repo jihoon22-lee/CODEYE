@@ -94,6 +94,9 @@ describe('published report', () => {
     // The summary view by default; the full one asks for detail=full.
     expect(link.getAttribute('href')).not.toContain('detail=');
     expect(screen.getByRole('link', { name: 'HTML 전체' }).getAttribute('href')).toContain('format=html&include_code=true&revision=2&detail=full');
+    // SARIF follows the same code choice and is always complete.
+    expect(screen.getByRole('link', { name: 'SARIF' }).getAttribute('href')).toContain('format=sarif&include_code=true&revision=2');
+    expect(screen.queryByRole('link', { name: 'SARIF 전체' })).toBeNull();
   });
   it('rejects another run, malformed counts, and demonstration records', () => {
     expect(() => parseAnalysisReport(doc(), 'other')).toThrow();

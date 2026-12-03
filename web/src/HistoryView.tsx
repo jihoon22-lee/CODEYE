@@ -22,7 +22,7 @@ export const dispositionText = (d: string) => pick(t.dispositions, d, t.disposit
 const reasonText = (reason: string) => pick(t.reasons, reason, (raw) => raw);
 const short = (id: string) => shorten(id, 8);
 
-function ErrorNote({ error }: { error: ErrorText }) {
+export function ErrorNote({ error }: { error: ErrorText }) {
   return (
     <p role="alert" className="error">
       {error.message}

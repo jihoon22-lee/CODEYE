@@ -18,7 +18,7 @@ const (
 )
 
 // Formats lists the supported export formats.
-var Formats = []string{FormatJSON, FormatMarkdown, FormatHTML}
+var Formats = []string{FormatJSON, FormatMarkdown, FormatHTML, FormatSARIF}
 
 // view is the shared, already-translated model of both text formats.
 type view struct {

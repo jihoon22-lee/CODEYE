@@ -1,6 +1,7 @@
 // Package githubtest is a fake GitHub REST API for tests: pull requests
 // with paginated changed files and patches, conversation comments (list,
-// create, update), the token's user, and injected 401/403/404/429 answers.
+// create, update), repositories with issues (read, list by creator, create),
+// the token's user, and injected 401/403/404/429 answers.
 // It records every request so tests can assert, for example, that a dry run
 // never posted a comment.
 package githubtest
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // File is a changed file of a fake pull request; Patch nil means GitHub
@@ -46,6 +48,25 @@ type Comment struct {
 	Author string
 }
 
+// Repository is a fake repository for issues. IssuesOff answers an issue
+// creation with 410 as GitHub does; ReadOnly logins get 403.
+type Repository struct {
+	IssuesOff bool
+	ReadOnly  map[string]bool
+	// CreateDelay holds the answer to an issue creation after the issue is
+	// stored (a timeout whose outcome the client cannot know).
+	CreateDelay time.Duration
+}
+
+// Issue is a stored issue (or, with PullRequest, a pull request as the
+// issues listing returns it).
+type Issue struct {
+	Number      int64
+	Title, Body string
+	Author      string
+	PullRequest bool
+}
+
 // Request is one recorded request.
 type Request struct {
 	Method, Path string
@@ -74,17 +95,22 @@ type Server struct {
 	FailPrefix string
 	FailStatus int
 	FailBody   string
+	// FailMethod limits the failure to one method ("" for every method).
+	FailMethod string
 
 	mu       sync.Mutex
 	pulls    map[string]*PullRequest // "owner/repo#n"
 	comments map[string][]*Comment   // "owner/repo#n"
+	repos    map[string]*Repository  // "owner/repo"
+	issues   map[string][]*Issue     // "owner/repo", oldest first
 	nextID   int64
 	requests []Request
 }
 
 // New starts a fake API.
 func New(token, login string) *Server {
-	s := &Server{Token: token, Login: login, pulls: map[string]*PullRequest{}, comments: map[string][]*Comment{}, nextID: 1000}
+	s := &Server{Token: token, Login: login, pulls: map[string]*PullRequest{}, comments: map[string][]*Comment{},
+		repos: map[string]*Repository{}, issues: map[string][]*Issue{}, nextID: 1000}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -124,6 +150,36 @@ func (s *Server) Comments(repo string, n int) []Comment {
 	var out []Comment
 	for _, c := range s.comments[key(repo, n)] {
 		out = append(out, *c)
+	}
+	return out
+}
+
+// AddRepository registers repo (OWNER/REPO) for issues.
+func (s *Server) AddRepository(repo string, r Repository) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := r
+	s.repos[strings.ToLower(repo)] = &c
+}
+
+// AddIssue stores an issue (or a pull request) written by author and
+// returns its number.
+func (s *Server) AddIssue(repo string, in Issue) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := strings.ToLower(repo)
+	in.Number = int64(len(s.issues[k]) + 1)
+	s.issues[k] = append(s.issues[k], &in)
+	return in.Number
+}
+
+// Issues returns a copy of a repository's issues, oldest first.
+func (s *Server) Issues(repo string) []Issue {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Issue
+	for _, i := range s.issues[strings.ToLower(repo)] {
+		out = append(out, *i)
 	}
 	return out
 }
@@ -185,7 +241,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, Authorized: authorized, Login: login})
 	s.mu.Unlock()
-	if s.FailPrefix != "" && strings.HasPrefix(r.URL.Path, s.FailPrefix) {
+	if s.FailPrefix != "" && strings.HasPrefix(r.URL.Path, s.FailPrefix) && (s.FailMethod == "" || s.FailMethod == r.Method) {
 		if s.FailStatus == http.StatusTooManyRequests || strings.Contains(s.FailBody, "rate limit") {
 			w.Header().Set("X-RateLimit-Remaining", "0")
 			w.Header().Set("Retry-After", "60")
@@ -205,6 +261,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"login": login, "id": 42})
+	case len(parts) == 3 && parts[0] == "repos" && r.Method == http.MethodGet:
+		s.serveRepository(w, parts[1]+"/"+parts[2])
+	case len(parts) == 4 && parts[0] == "repos" && parts[3] == "issues":
+		s.serveIssues(w, r, parts[1]+"/"+parts[2], login)
 	case len(parts) >= 5 && parts[0] == "repos" && parts[3] == "pulls":
 		s.servePull(w, r, parts[1]+"/"+parts[2], parts[4:], login)
 	case len(parts) == 6 && parts[0] == "repos" && parts[3] == "issues" && parts[5] == "comments":
@@ -358,4 +418,96 @@ func (s *Server) updateComment(w http.ResponseWriter, r *http.Request, repo stri
 		}
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+}
+
+func (s *Server) repository(repo string) *Repository {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repos[strings.ToLower(repo)]
+}
+
+func (s *Server) serveRepository(w http.ResponseWriter, repo string) {
+	rp := s.repository(repo)
+	if rp == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"full_name": repo, "has_issues": !rp.IssuesOff, "private": false})
+}
+
+func (s *Server) issueJSON(repo string, i *Issue) map[string]any {
+	out := map[string]any{"number": i.Number, "title": i.Title, "body": i.Body,
+		"html_url": fmt.Sprintf("https://code.example.test/%s/issues/%d", repo, i.Number), "user": map[string]any{"login": i.Author, "id": 7}}
+	if i.PullRequest {
+		out["pull_request"] = map[string]any{"url": "x"}
+	}
+	return out
+}
+
+// serveIssues lists a repository's issues newest first (filtered by
+// creator, paginated) or creates one.
+func (s *Server) serveIssues(w http.ResponseWriter, r *http.Request, repo, login string) {
+	rp := s.repository(repo)
+	if rp == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	k := strings.ToLower(repo)
+	switch r.Method {
+	case http.MethodGet:
+		creator := r.URL.Query().Get("creator")
+		s.mu.Lock()
+		var all []*Issue
+		for j := len(s.issues[k]) - 1; j >= 0; j-- {
+			if i := s.issues[k][j]; creator == "" || strings.EqualFold(i.Author, creator) {
+				all = append(all, i)
+			}
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		page = max(page, 1)
+		size := s.perPage(r)
+		from := (page - 1) * size
+		to := min(from+size, len(all))
+		out := []map[string]any{}
+		for j := from; j < to; j++ {
+			out = append(out, s.issueJSON(repo, all[j]))
+		}
+		s.mu.Unlock()
+		if to < len(all) {
+			w.Header().Set("Link", fmt.Sprintf(`<%s%s?creator=%s&state=all&per_page=%d&page=%d>; rel="next"`, s.URL, r.URL.Path, creator, size, page+1))
+		}
+		writeJSON(w, http.StatusOK, out)
+	case http.MethodPost:
+		if login == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Requires authentication"})
+			return
+		}
+		if rp.IssuesOff {
+			writeJSON(w, http.StatusGone, map[string]string{"message": "Issues are disabled for this repo"})
+			return
+		}
+		if rp.ReadOnly[login] {
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
+			return
+		}
+		var in struct {
+			Title string `json:"title"`
+			Body  string `json:"body"`
+		}
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Title == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+			return
+		}
+		s.mu.Lock()
+		i := &Issue{Number: int64(len(s.issues[k]) + 1), Title: in.Title, Body: in.Body, Author: login}
+		s.issues[k] = append(s.issues[k], i)
+		out := s.issueJSON(repo, i)
+		s.mu.Unlock()
+		if rp.CreateDelay > 0 {
+			time.Sleep(rp.CreateDelay)
+		}
+		writeJSON(w, http.StatusCreated, out)
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+	}
 }
