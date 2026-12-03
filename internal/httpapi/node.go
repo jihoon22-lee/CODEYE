@@ -426,6 +426,16 @@ func (s *Server) sweepLoop(ctx context.Context) {
 		} else if n > 0 {
 			s.log.Info("lease sweep", "expired_attempts", n)
 		}
+		// A queued run pinned to a snapshot no registered node holds can
+		// never be claimed: it fails with snapshot_unavailable instead.
+		sctx, cancel = context.WithTimeout(ctx, storeTimeout)
+		n, err = s.store.FailUnheldPinnedRuns(sctx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("pinned run sweep failed", "error_class", errorClass(err))
+		} else if n > 0 {
+			s.log.Info("pinned run sweep", "failed_runs", n)
+		}
 	}
 }
 

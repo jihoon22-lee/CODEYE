@@ -144,6 +144,7 @@ type Store interface {
 	CompleteAttempt(ctx context.Context, node string, o postgres.Ownership, c postgres.Completion) (postgres.Run, error)
 	ConfirmCleanupNode(ctx context.Context, node string, o postgres.Ownership) (postgres.Run, error)
 	SweepExpiredAttempts(ctx context.Context) (int, error)
+	FailUnheldPinnedRuns(ctx context.Context) (int, error)
 	// Autoscaler.
 	ReconcilePools(ctx context.Context) ([]postgres.PoolReconcile, error)
 	NodesEnrolled(ctx context.Context) (bool, error)

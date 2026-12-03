@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 // Periodic retention (docs/OPERATIONS.md#보존-정리, decision A98). The
@@ -382,6 +383,14 @@ func (s *Store) ReleaseNodeSnapshots(ctx context.Context, node string, digests [
 		return []string{}, nil
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) ([]string, error) {
+		// The node's location rows are locked first: a retry on the same
+		// snapshot reads them FOR KEY SHARE, so it either committed its
+		// queued run before the check below (the copy is kept) or waits and
+		// finds the rows gone (it becomes a new run).
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM snapshot_locations WHERE node_id=$1 AND snapshot_id IN (SELECT id FROM snapshots WHERE manifest_digest=ANY($2))
+			ORDER BY snapshot_id FOR UPDATE`, node, digests); err != nil {
+			return nil, err
+		}
 		rows, err := tx.Query(ctx, `SELECT DISTINCT s.manifest_digest FROM snapshots s JOIN runs r ON r.snapshot_id=s.id
 			WHERE s.manifest_digest=ANY($1) AND r.status IN `+nonTerminalRuns, digests)
 		if err != nil {
@@ -407,6 +416,65 @@ func (s *Store) ReleaseNodeSnapshots(ctx context.Context, node string, digests [
 		_, err = tx.Exec(ctx, `DELETE FROM snapshot_locations WHERE node_id=$1 AND snapshot_id IN (SELECT id FROM snapshots WHERE manifest_digest=ANY($2))`, node, released)
 		return released, err
 	})
+}
+
+// FailUnheldPinnedRuns ends queued runs pinned to a snapshot that no
+// registered node holds any more (every location was released, reported
+// unavailable or belongs to a revoked node): no node could ever claim them,
+// so instead of waiting forever they fail with snapshot_unavailable and their
+// retry is a new run that acquires the source again. A node that only went
+// silent still holds its copy and is waited for. At most 100 runs per call.
+func (s *Store) FailUnheldPinnedRuns(ctx context.Context) (int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT r.id::text FROM runs r WHERE r.status='queued' AND r.snapshot_id IS NOT NULL
+		AND NOT EXISTS(SELECT 1 FROM snapshot_locations l JOIN nodes n ON n.id=l.node_id WHERE l.snapshot_id=r.snapshot_id AND n.revoked_at IS NULL)
+		ORDER BY r.created_at,r.id LIMIT 100`)
+	if err != nil {
+		return 0, classify(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, classify(err)
+	}
+	failed := 0
+	for _, id := range ids {
+		done, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+			project, err := runProject(ctx, tx, id)
+			if err != nil {
+				return false, err
+			}
+			// Lock order: project, then run (as every writer).
+			if _, err := tx.Exec(ctx, "SELECT 1 FROM projects WHERE id=$1 FOR SHARE", project); err != nil {
+				return false, err
+			}
+			r, err := lockRun(ctx, tx, id)
+			if err != nil {
+				return false, err
+			}
+			var held bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM snapshot_locations l JOIN nodes n ON n.id=l.node_id WHERE l.snapshot_id=$1 AND n.revoked_at IS NULL)`,
+				r.SnapshotID).Scan(&held); err != nil {
+				return false, err
+			}
+			if r.Status != domain.RunQueued || r.SnapshotID == nil || held {
+				return false, nil
+			}
+			if _, err := tx.Exec(ctx, "UPDATE tasks SET status=$2,version=version+1,reason=$3,finished_at=clock_timestamp() WHERE run_id=$1 AND status IN ('queued','blocked')",
+				r.ID, string(domain.TaskSkippedPolicy), nodeproto.ReasonSnapshotUnavailable); err != nil {
+				return false, err
+			}
+			return true, transitionRun(ctx, tx, &r, domain.RunFailed, "run.failed", map[string]any{"status": domain.RunFailed, "reason": nodeproto.ReasonSnapshotUnavailable})
+		})
+		if err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				continue
+			}
+			return failed, err
+		}
+		if done {
+			failed++
+		}
+	}
+	return failed, nil
 }
 
 // RetentionOverview is what status, doctor and the admin view show.

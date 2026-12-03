@@ -399,13 +399,25 @@ func pinnedRetryable(ctx context.Context, tx pgx.Tx, r Run, located bool) (bool,
 	if r.SnapshotID == nil || (r.Status != domain.RunFailed && r.Status != domain.RunCancelled) {
 		return false, nil
 	}
-	var unsafe, held bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM attempts WHERE run_id=$1 AND (status!='released' OR cleanup_state!='confirmed')),
-		EXISTS(SELECT 1 FROM snapshot_locations l JOIN nodes n ON n.id=l.node_id WHERE l.snapshot_id=$2 AND n.revoked_at IS NULL
-			AND n.last_heartbeat_at>clock_timestamp()-$3*interval '1 millisecond')`, r.ID, *r.SnapshotID, NodeStaleAfter.Milliseconds()).Scan(&unsafe, &held); err != nil {
+	var unsafe bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM attempts WHERE run_id=$1 AND (status!='released' OR cleanup_state!='confirmed'))", r.ID).Scan(&unsafe); err != nil {
 		return false, err
 	}
-	return !unsafe && (held || !located), nil
+	// The location rows are read FOR KEY SHARE: a node's snapshot release
+	// (ReleaseNodeSnapshots) locks them FOR UPDATE before it checks which runs
+	// still need the snapshot, so either the release sees this run queued and
+	// keeps the copy, or this read waits for the release and finds the rows
+	// gone (the retry is then a new run that acquires the source again).
+	rows, err := tx.Query(ctx, `SELECT l.node_id::text FROM snapshot_locations l JOIN nodes n ON n.id=l.node_id WHERE l.snapshot_id=$1 AND n.revoked_at IS NULL
+		AND n.last_heartbeat_at>clock_timestamp()-$2*interval '1 millisecond' FOR KEY SHARE OF l`, *r.SnapshotID, NodeStaleAfter.Milliseconds())
+	if err != nil {
+		return false, err
+	}
+	holders, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	return !unsafe && (len(holders) > 0 || !located), nil
 }
 
 // requeuePinned queues the locked run r again on its fixed snapshot.
