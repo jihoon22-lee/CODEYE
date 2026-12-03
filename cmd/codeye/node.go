@@ -343,13 +343,18 @@ func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
 	model := &instanceModelCaller{}
 	tools := &workerRuntimePaths{caller: model}
 	return workerrun.Main(ctx, workerrun.Config{In: in, Out: out, Stderr: stderr,
-		PrepareAttempt:  model.prepareAttempt,
-		SerialModel:     model.servesOneAtATime,
-		RefreshHandlers: tools.refresh,
+		PrepareAttempt:     model.prepareAttempt,
+		SerialModel:        model.servesOneAtATime,
+		RefreshHandlers:    tools.refresh,
+		AttemptEnvironment: tools.attemptEnvironment,
 		Handlers: func(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
 			tools.hello, tools.current = h, helloPaths(h)
 			model.settings, model.static, model.offline, model.caBundle = h.ModelSettings, workerModel(h), h.Offline, h.CABundle
-			return workerHandlersWithCaller(ctx, h, runner, model)
+			hs, codes, versions, err := workerHandlersFacts(ctx, h, runner, model)
+			if err == nil {
+				tools.setFacts(h, versions, codes)
+			}
+			return hs, codes, err
 		}})
 }
 
@@ -401,20 +406,28 @@ func workerHandlers(ctx context.Context, h *workerproto.Hello, runner executor.R
 }
 
 func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller review.Caller) ([]analysis.Handler, []string, error) {
+	hs, codes, _, err := workerHandlersFacts(ctx, h, runner, caller)
+	return hs, codes, err
+}
+
+// workerHandlersFacts is workerHandlersWithCaller plus the startup probe
+// versions of the usable analyzers and toolchains (the tool facts of the
+// analysis input key, A97).
+func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller review.Caller) ([]analysis.Handler, []string, map[string]string, error) {
 	if h.ReviewMaxCalls != 0 && !review.ValidMaxCalls(h.ReviewMaxCalls) {
-		return nil, nil, errors.New("review call ceiling out of range")
+		return nil, nil, nil, errors.New("review call ceiling out of range")
 	}
 	if h.ReviewParallel != 0 && !review.ValidParallel(h.ReviewParallel) {
-		return nil, nil, errors.New("review parallelism out of range")
+		return nil, nil, nil, errors.New("review parallelism out of range")
 	}
 	if !review.ValidRequestBytes(h.ReviewRequestBytes) || !review.ValidOutputTokens(h.ReviewOutputTokens) {
-		return nil, nil, errors.New("review request budget out of range")
+		return nil, nil, nil, errors.New("review request budget out of range")
 	}
 	cfg := builtin.Config{GoExecutable: h.GoExecutable, GoModCache: h.GoModCache, Tools: h.AnalyzerTools, ProbeDir: h.ScratchRoot, ToolPath: h.ToolPath, JavaClasspathCatalog: h.JavaClasspathCatalog}
 	var depCfg deps.Config
 	if d := h.Dependencies; d != nil {
 		if !filepath.IsAbs(d.CacheRoot) {
-			return nil, nil, errors.New("dependency cache root must be absolute")
+			return nil, nil, nil, errors.New("dependency cache root must be absolute")
 		}
 		cfg.DependencyCacheRoot = d.CacheRoot
 		depCfg = deps.Config{CacheRoot: d.CacheRoot, AgentStateDir: d.AgentStateDir, GoExecutable: h.GoExecutable, GoModCache: h.GoModCache, GoProxy: d.GoProxy,
@@ -432,7 +445,7 @@ func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner 
 		cfg.DependencyPython = depCfg.Python
 	}
 	cfg.AdvertiseWithoutBaseline = h.AdvertiseWithoutBaseline
-	hs, missing := builtin.Handlers(ctx, cfg, runner)
+	hs, missing, versions := builtin.HandlersWithVersions(ctx, cfg, runner)
 	// Fetched dependencies are only worth fetching for an analyzer that
 	// reads them: cargo check for crates, tsc or type-aware ESLint for
 	// node_modules, mypy or pyright for Python packages.
@@ -453,18 +466,18 @@ func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner 
 			generated, err := cpp.WrapGeneration(reviewed, cpp.GenerationHandlerConfig{Generate: cpp.GenerateConfig{ToolPath: h.ToolPath},
 				Consumer: !unusable[cpp.CppcheckName] || !unusable[cpp.ClangTidyName] || !unusable[cpp.GCCAnalyzerName]})
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			// Dependency tasks run after discovery and before the analyzers;
 			// review plans only through the static handler and never sees them.
 			fetched, err := deps.Wrap(generated, depCfg, deps.Fetchers()...)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			observer := discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg), Toolchains: builtin.ToolchainProbes(cfg)}
 			wrapped, err := discovery.Wrap(fetched, discovery.Config{Observer: observer})
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			hs[i] = wrapped
 			testCfg := depCfg
@@ -475,11 +488,11 @@ func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner 
 			testCfg.RustConsumer = true
 			testDeps, err := deps.Wrap(generated, testCfg, deps.Fetchers()...)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			testBase, err := discovery.Wrap(testDeps, discovery.Config{Observer: observer})
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			testNpm, testPython := h.TestPackageManagers["npm"], h.TestPackageManagers["python"]
 			if testNpm == "" {
@@ -504,5 +517,5 @@ func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner 
 	for _, m := range missing {
 		codes = append(codes, m.Name+":"+m.Reason)
 	}
-	return hs, codes, nil
+	return hs, codes, versions, nil
 }

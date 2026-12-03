@@ -306,6 +306,14 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if reason := w.acquire(a); reason != "" {
 		return nodeproto.OutcomeFailed, reason, nil
 	}
+	if w.identifyInputs(a) {
+		// Nothing that could change the result changed since the schedule's
+		// previous run: no snapshot is fixed, so the fresh copy is not kept.
+		if job.Snapshot == nil && a.snapshot.Root != "" {
+			_ = source.Remove(a.snapshot.Root)
+		}
+		return nodeproto.OutcomeSkipped, nodeproto.ReasonInputsUnchanged, nil
+	}
 	manifestArtifact, err := w.upload(a, a.snapshot.ManifestPath, nodeproto.RoleSourceManifest, "application/vnd.codeye.source-manifest+json")
 	if err != nil {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonArtifactUploadFailed, nil

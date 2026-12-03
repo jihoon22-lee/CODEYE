@@ -5,6 +5,7 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -40,6 +41,12 @@ type Config struct {
 	SerialModel func(scratch string) bool
 	// RefreshHandlers selects local toolchains once before acquiring the source.
 	RefreshHandlers func(context.Context, executor.Runner) (*analysis.Registry, error)
+	// AttemptEnvironment returns the node's facts of the attempt prepared in
+	// scratch that can change an analysis result (the worker build, tool
+	// versions and identities, the effective model and review settings) as
+	// JSON. It is called after RefreshHandlers and PrepareAttempt. Nil, or
+	// an error, reports no inputs: the run then always analyses (A97).
+	AttemptEnvironment func(scratch string) (json.RawMessage, error)
 	// Runner executes processes; default is a zero executor.Executor.
 	Runner executor.Runner
 	// HelloTimeout bounds the wait for hello (default 30s).
