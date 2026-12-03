@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
+import { githubCredentialsKo } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
-import { SESSION, apiError, json, type Call } from './test-utils';
+import { SESSION, apiError, json, rateLimited, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
@@ -22,6 +23,11 @@ const ROOT = { id: 'r0000000-0000-4000-8000-000000000001', label: 'team-root', c
 const SETTINGS = { others_model_review: true, others_build_scripts: false, updated_at: '2026-11-20T00:00:00Z', service_origin: 'http://codeye.lan:7331',
   service_addresses: [{ origin: 'http://127.0.0.1:7331', kind: 'this_machine' }, { origin: 'http://main:7331', kind: 'name' },
     { origin: 'http://codeye.lan:7331', kind: 'lan' }, { origin: 'http://100.108.34.23:7331', kind: 'vpn' }] };
+const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecked', reason: 'no_token_last_start', token_file: 'token_file_mode',
+  source: 'file /home/svc/.config/codeye/github-token', account: 'octo', can_check: true, check_available_at: null,
+  last_check: { result: 'valid', checked_at: '2026-12-01T09:00:00Z', checked_by: 'start', checked_by_user_id: null, checked_by_username: null } };
+const CREDENTIALS = { managed: true, check_interval_seconds: 60, items: [CREDENTIAL,
+  { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', account: null, can_check: false, check_available_at: null, last_check: null }] };
 type Over = Record<string, (c: Call) => Response | undefined>;
 async function openAdmin(over: Over = {}) {
   const app = renderApp(backend({
@@ -33,6 +39,7 @@ async function openAdmin(over: Over = {}) {
     'GET /api/v1/admin/providers': () => json(200, { items: [{ id: 'gh', kind: 'github', host: 'github.com', api_url: null }] }),
     'GET /api/v1/audit': () => json(200, { items: [], next_cursor: null }),
     'GET /api/v1/admin/settings': () => json(200, SETTINGS),
+    'GET /api/v1/admin/github-credentials': () => json(200, CREDENTIALS),
     ...over,
   }));
   await flush();
@@ -167,6 +174,58 @@ describe('admin users', () => {
     const table = screen.getByRole('table', { name: a.providersCaption });
     expect(table.textContent).toContain('github.com');
     expect(within(table).queryByRole('button')).toBeNull();
+  });
+});
+
+// TC-481
+describe('platform GitHub credentials', () => {
+  const g = githubCredentialsKo;
+  const row = (host: string) => within(screen.getByRole('table', { name: g.caption })).getAllByRole('row').find(r => r.textContent?.includes(host))!;
+
+  it('shows each host\'s state, reason, token file problem and last check from the codes', async () => {
+    await openAdmin();
+    adminTab(a.tabs.providers);
+    await flush();
+    const gh = row('github.com');
+    expect(gh.textContent).toContain(g.states.stored_unchecked);
+    expect(gh.textContent).toContain(g.reasons.no_token_last_start);
+    expect(gh.textContent).toContain(g.tokenFile(g.reasons.token_file_mode!));
+    expect(gh.textContent).toContain(`${g.results.valid} (${g.account('octo')})`);
+    expect(gh.textContent).toContain(g.checkedBy.start);
+    const ghes = row('git.example.test');
+    expect(ghes.textContent).toContain(g.states.missing);
+    expect(ghes.textContent).toContain(g.reasons.not_stored_yet);
+    expect(ghes.textContent).toContain(g.never);
+    expect(ghes.textContent).toContain(g.notApproved);
+    expect(within(ghes).queryByRole('button')).toBeNull();
+  });
+
+  it('re-checks a host, shows the new result, and says when to wait', async () => {
+    const answers = [
+      json(200, { ...CREDENTIAL, state: 'configured', reason: null, token_file: 'ok', account: null,
+        last_check: { result: 'token_refused', checked_at: '2026-12-03T10:00:00Z', checked_by: 'administrator', checked_by_user_id: SESSION.user_id, checked_by_username: 'dana' } }),
+      rateLimited(42),
+    ];
+    let n = 0;
+    const { calls } = await openAdmin({ 'POST /api/v1/admin/github-credentials/check': () => answers[n++]! });
+    adminTab(a.tabs.providers);
+    await flush();
+    fireEvent.click(within(row('github.com')).getByRole('button', { name: g.checkFor('github.com') }));
+    await flush();
+    expect(calls.find(c => c.url === '/api/v1/admin/github-credentials/check')!.body).toEqual({ host: 'github.com' });
+    expect(row('github.com').textContent).toContain(g.results.token_refused);
+    expect(row('github.com').textContent).toContain(g.checkedBy.administrator('dana'));
+    expect(row('github.com').textContent).toContain(g.states.configured);
+    fireEvent.click(within(row('github.com')).getByRole('button', { name: g.checkFor('github.com') }));
+    await flush();
+    expect(row('github.com').textContent).toContain(g.checkWait(42));
+  });
+
+  it('says so when the controller does not manage the installation', async () => {
+    await openAdmin({ 'GET /api/v1/admin/github-credentials': () => json(200, { managed: false, check_interval_seconds: 60, items: [] }) });
+    adminTab(a.tabs.providers);
+    await flush();
+    expect(screen.getByText(g.unmanaged)).toBeTruthy();
   });
 });
 

@@ -6,6 +6,7 @@ import { ApiError, type Api, type ServiceAddress, type ServiceAddressKind, type 
 import { CopyText } from './CopyText';
 import { AuditLog, type ActorOption } from './AuditLog';
 import { describeError, shorten, type ErrorText } from './format';
+import { GitHubCredentials } from './GitHubCredentials';
 import { ko as t } from './locales/ko';
 import { RuntimePathForm } from './RuntimePathForm';
 import { OpenCodeSettings } from './OpenCodeSettings';
@@ -191,6 +192,7 @@ function Providers({ api, onForbidden }: { api: Api; onForbidden: () => void }) 
   return <>
     <p className="small">{s.providersIntro}</p>
     <AddProvider api={api} onAdded={reload} onForbidden={onForbidden} />
+    <GitHubCredentials api={api} onForbidden={onForbidden} />
     {error && <LoadError error={error} prefix={s.providersLoadFailed} onRetry={reload} retryLabel={s.reload} />}
     {items === null && !error && <Skeleton label={s.loading} shape="table" />}
     {items?.length === 0 && <p>{s.providersEmpty}</p>}

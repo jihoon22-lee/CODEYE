@@ -10,8 +10,34 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/github"
+	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
+
+// TC-481: a start records only the checks it sent (GET /user): a valid
+// token with its account, a refused token, or a GitHub error with a token
+// in hand; no token, a kept credential, a token of an invalid form or
+// GitHub disabled record nothing.
+func TestStartCheckResult(t *testing.T) {
+	for _, c := range []struct {
+		in   httpapi.SetupGitHub
+		want string
+		ok   bool
+	}{
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Token: true, Account: "octo"}, "valid", true},
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Reason: "token_refused"}, "token_refused", true},
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Token: true, Reason: "github_unavailable"}, "github_unavailable", true},
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Reason: "github_unavailable"}, "", false},
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Token: true, Account: "octo", Reason: "token_env_empty"}, "", false},
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Reason: "token_invalid"}, "", false},
+		{httpapi.SetupGitHub{Enabled: true, Host: "github.com", Reason: "no_token"}, "", false},
+		{httpapi.SetupGitHub{Enabled: false, Host: "github.com", Reason: "disabled"}, "", false},
+	} {
+		if got, ok := startCheckResult(c.in); got != c.want || ok != c.ok {
+			t.Errorf("%+v: %q %v, want %q %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
 
 // TC-372: the platform token reaches a service that has no shell variables
 // through github.token_file. A start that is given no token keeps the

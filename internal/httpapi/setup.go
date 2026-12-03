@@ -31,6 +31,9 @@ type Instance struct {
 	StateDir     string
 	OpenCode     OpenCodeConnection
 	RuntimePaths RuntimePathManager
+	// GitHubCredentials reads the platform GitHub credential states of the
+	// installation (nil on a controller started by hand).
+	GitHubCredentials GitHubCredentialSource
 	// GitHubAPI is the GitHub REST API base; "" is github.APIBase() (tests
 	// point it at a fake).
 	GitHubAPI string

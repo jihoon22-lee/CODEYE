@@ -2,6 +2,7 @@ import { parseAnalysisReport, reportURL } from './analysisReport';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
+import { parseGitHubCredential, parseGitHubCredentials } from './githubCredentials';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
   parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
@@ -397,6 +398,9 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'PUT', path: `/api/v1/admin/source-roots/${encodeURIComponent(rootId)}/everyone`, body: { everyone } }, () => undefined),
     listAdminProviders: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/providers', signal }, parseAdminProviders),
     addProvider: (host: string) => json({ method: 'POST', path: '/api/v1/admin/providers', body: { host } }, parseAdminProvider),
+    listGitHubCredentials: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/github-credentials', signal }, parseGitHubCredentials),
+    // Sends the start's check (GET /user with the stored token) once more; at most once a minute per host.
+    checkGitHubCredential: (host: string) => json({ method: 'POST', path: '/api/v1/admin/github-credentials/check', body: { host } }, parseGitHubCredential),
     getSettings: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/settings', signal }, parseSettings),
     putSettings: (patch: Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts'>>) =>
       json({ method: 'PUT', path: '/api/v1/admin/settings', body: patch }, parseSettings),

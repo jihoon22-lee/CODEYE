@@ -279,6 +279,10 @@ func isoCases() map[string]isoCase {
 			return []string{w.f.root.ID, u}
 		}},
 		"admin.providers.list": {need: adminRole, ok: 200},
+		// This world's controller manages no installation: the list says so,
+		// and a re-check is refused before anything is sent or written.
+		"admin.github_credentials.list":  {need: adminRole, ok: 200},
+		"admin.github_credentials.check": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
 		"audit.list":           {need: adminRole, ok: 200},
 		// Each actor stores a token of its own (the fake GitHub knows whose).
 		"admin.source_roots.create": {need: adminRole, ok: 201, body: func(w *isoWorld) any {

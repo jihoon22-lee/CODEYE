@@ -484,6 +484,7 @@ func serveOn(ctx, startCtx context.Context, store *postgres.Store, c serveConfig
 		if c.instanceConfig != "" {
 			cfg.Instance.RuntimePaths = managedRuntimePaths{path: c.instanceConfig, layout: instance.Layout{Root: c.stateDir}}
 			cfg.Instance.OpenCode = newManagedOpenCode(c.instanceConfig, c.stateDir, c.offline, c.caBundle)
+			cfg.Instance.GitHubCredentials = managedGitHubCredentials{path: c.instanceConfig, stateDir: c.stateDir}
 		}
 	}
 	srv, err := httpapi.New(cfg, store)

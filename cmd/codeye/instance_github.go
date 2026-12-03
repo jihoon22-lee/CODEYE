@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
@@ -23,10 +25,58 @@ import (
 // was supplied and refused, a host that is no longer configured and
 // github.enabled=false still remove the stored credential.
 func configurePlatformGitHub(ctx context.Context, s *postgres.Store, cfg *instance.Config, layout instance.Layout, out io.Writer) ([]httpapi.SetupGitHub, error) {
-	return writePlatformGitHub(ctx, cfg, layout, out, func(ctx context.Context, host string) (string, error) {
+	connections, err := writePlatformGitHub(ctx, cfg, layout, out, func(ctx context.Context, host string) (string, error) {
 		provider, err := s.ProviderForHost(ctx, host)
 		return provider.APIURL, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	// The web's administrator screen shows when each token was last checked:
+	// record this start's checks. A failed record only loses that time.
+	for _, c := range connections {
+		if result, ok := startCheckResult(c); ok {
+			if err := s.RecordGitHubCheck(ctx, postgres.OperatorPrincipal(), c.Host, result, c.Account); err != nil {
+				fmt.Fprintf(out, "github: %s: the check result was not recorded for the web (%v)\n", c.Host, err)
+			}
+		}
+	}
+	return connections, nil
+}
+
+// startCheckResult is the outcome of this start's GET /user for a host, and
+// false when the start sent none (no token supplied, a kept credential,
+// GitHub disabled, a token of an invalid form).
+func startCheckResult(c httpapi.SetupGitHub) (string, bool) {
+	switch {
+	case !c.Enabled:
+		return "", false
+	case c.Reason == "" && c.Account != "":
+		return "valid", true
+	case c.Reason == "token_refused":
+		return "token_refused", true
+	case c.Token && strings.HasPrefix(c.Reason, "github_"):
+		return c.Reason, true
+	}
+	return "", false
+}
+
+// managedGitHubCredentials gives the web the states codeye status shows,
+// read from the installation's configuration and state directory on each
+// request (codeye up may change them while the controller runs).
+type managedGitHubCredentials struct {
+	path, stateDir string
+}
+
+func (m managedGitHubCredentials) States() ([]instance.GitHubCredentialState, error) {
+	cfg, err := instance.LoadForStateDir(m.path, knownTools(), m.stateDir)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.StateDir != m.stateDir {
+		return nil, errors.New("installation directory changed")
+	}
+	return instance.GitHubCredentialStates(cfg), nil
 }
 
 // writePlatformGitHub is configurePlatformGitHub with the provider's API

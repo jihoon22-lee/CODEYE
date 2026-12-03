@@ -1506,6 +1506,59 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminProvider'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/github-credentials:
+    get:
+      operationId: adminListGitHubCredentials
+      x-codeye-status: implemented
+      description: >-
+        설치의 플랫폼 GitHub 인증정보 상태. 토큰 출처를 설정했거나 저장된 인증정보가 있는 호스트마다 codeye status와 같은 상태와
+        사유, 마지막 확인 결과와 시각, 확인한 주체(서비스 시작 또는 관리자)를 준다. 설치를 관리하지 않는 controller(손으로 띄운
+        codeye serve)는 managed false와 빈 목록이다. 토큰은 주지 않는다.
+      responses:
+        '200':
+          description: 호스트별 인증정보
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [managed, check_interval_seconds, items]
+                properties:
+                  managed: {type: boolean}
+                  check_interval_seconds: {type: integer, minimum: 1}
+                  items: {type: array, items: {$ref: '#/components/schemas/GitHubCredential'}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/github-credentials/check:
+    post:
+      operationId: adminCheckGitHubCredential
+      x-codeye-status: implemented
+      description: >-
+        서비스 시작이 하는 확인을 한 번 더 한다: 저장된 토큰으로 GET /user를 보낸다. 다른 요청은 보내지 않고 인증정보 파일도 바꾸지
+        않는다(거부된 토큰도 지우지 않는다. 지우거나 바꾸는 것은 다음 codeye up). 호스트마다 마지막 시도(시작의 확인 포함)에서
+        1분 안에는 429 RATE_LIMITED와 Retry-After다. 설정이나 저장된 항목이 없는 호스트 404, 저장된 토큰이 없으면 409,
+        설치를 관리하지 않는 controller도 409. 감사 action github.credential_checked(detail host, status, login).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host]
+              properties:
+                host: {type: string, minLength: 1, maxLength: 253}
+      responses:
+        '200':
+          description: 새 last_check를 담은 그 호스트의 항목
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitHubCredential'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/runtime-paths:
     get:
       operationId: adminGetRuntimePaths
@@ -2735,6 +2788,45 @@ components:
         kind: {enum: [github, ghes]}
         host: {type: string}
         api_url: {type: [string, 'null']}
+    GitHubCredential:
+      description: >-
+        한 Git 호스트의 플랫폼 GitHub 인증정보. state·reason·token_file·source는 codeye status·doctor의 github 항목과 같은
+        구조화 값이다(docs/GITHUB.md#플랫폼-github-계정). last_check는 서비스 시작이나 관리자의 다시 확인이 저장된 토큰으로 보낸
+        GET /user의 결과다. 토큰과 그 일부는 어디에도 없다.
+      type: object
+      additionalProperties: false
+      required: [host, kind, state, reason, token_file, source, account, last_check, can_check, check_available_at]
+      properties:
+        host: {type: string}
+        kind: {description: '승인된 provider의 종류. 승인되지 않은 호스트는 null', enum: [github, ghes, null]}
+        state: {enum: [configured, stored_unchecked, missing, unreadable]}
+        reason:
+          description: >-
+            configured가 아닐 때의 사유. no_token_last_start(이번 시작에 토큰이 없어 이전 항목을 확인 없이 유지),
+            not_stored_yet, credential_file_unreadable, token_file_missing, token_file_empty, token_file_mode, token_file_unreadable.
+          type: [string, 'null']
+        token_file: {description: "token_file 설정의 상태: ok 또는 쓸 수 없는 사유. 설정이 없으면 null", type: [string, 'null']}
+        source: {description: '토큰 출처: env NAME, file PATH(둘 다면 or로 잇는다) 또는 stored', type: string}
+        account: {description: '마지막 확인이 valid일 때 GitHub가 알려 준 계정', type: [string, 'null']}
+        last_check:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [result, checked_at, checked_by, checked_by_user_id, checked_by_username]
+              properties:
+                result:
+                  description: >-
+                    valid, token_refused(401), github_forbidden, github_rate_limited, github_unavailable, github_response_invalid,
+                    github_not_found, no_credential
+                  type: string
+                  pattern: '^[a-z_]{1,64}$'
+                checked_at: {type: string, format: date-time}
+                checked_by: {enum: [start, administrator]}
+                checked_by_user_id: {type: [string, 'null']}
+                checked_by_username: {type: [string, 'null']}
+        can_check: {description: '저장된 토큰이 있어 다시 확인할 수 있다(configured·stored_unchecked)', type: boolean}
+        check_available_at: {description: '다음 다시 확인을 받는 시각. null이면 지금', type: [string, 'null'], format: date-time}
     RuntimePaths:
       type: object
       additionalProperties: false
