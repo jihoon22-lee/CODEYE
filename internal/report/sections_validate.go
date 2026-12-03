@@ -257,10 +257,12 @@ func validateSections(r Report) error {
 			return invalidf("gap %s/%s is invalid", g.Section, g.Code)
 		}
 	}
-	if want := overviewOf(r); !reflect.DeepEqual(want, *r.Overview) {
+	stored := *r.Overview
+	stored.Opening = nil
+	if want := overviewOf(r); !reflect.DeepEqual(want, stored) {
 		return invalidf("overview differs from the sections")
 	}
-	return nil
+	return validateOpening(r)
 }
 
 func validStage(st SectionStage) error {

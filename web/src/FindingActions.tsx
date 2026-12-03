@@ -132,7 +132,7 @@ export function FindingActions({ f }: { f: Finding }) {
         <summary>{t.requestPreview}</summary>
         {previewOpen && request.state.text !== undefined && <pre ref={preview} tabIndex={0} aria-label={t.requestPreview}>{request.state.text}</pre>}
       </details>}
-      {history && <FindingIssueBlock api={history.api} runID={report.runID} revision={report.revision} findingID={f.id} title={title} />}
+      {history && <FindingIssueBlock api={history.api} runID={report.runID} revision={report.revision} findingID={f.id} title={title} onCreated={history.reload} />}
     </div>
   );
 }
@@ -175,7 +175,8 @@ type IssueLoad =
 // reason none can be made, else the exact title and body to send, the code choice (off by
 // default) and the one button that sends them. A retry after an unknown outcome resends the same
 // Idempotency-Key, and the server also finds an issue a lost attempt made, so it is never made twice.
-function FindingIssueBlock({ api, runID, revision, findingID, title }: { api: Api; runID: string; revision: number; findingID: string; title: string }) {
+// onCreated re-reads the comparison once, so the report's collapsed rows show the new issue number.
+function FindingIssueBlock({ api, runID, revision, findingID, title, onCreated }: { api: Api; runID: string; revision: number; findingID: string; title: string; onCreated?: () => void }) {
   const [includeCode, setIncludeCode] = useState(false);
   const [load, setLoad] = useState<IssueLoad>({ state: 'loading' });
   const [reads, setReads] = useState(0);
@@ -211,6 +212,7 @@ function FindingIssueBlock({ api, runID, revision, findingID, title }: { api: Ap
       const n = result.issue.number;
       setDone(result.existing ? fi.already(n) : result.adopted ? fi.adopted(n) : fi.created(n));
       setLoad({ state: 'ready', value: { issue: result.issue, can_create: false, unavailable_reason: null, preview: null } });
+      onCreated?.();
     } catch (err) {
       if (err instanceof ApiError && err.status === 422 && err.code === 'ISSUE_UNAVAILABLE') {
         // A definite refusal: nothing was made; the reason replaces the button.

@@ -506,9 +506,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "f406a7ebca6eb4a9fbd84799c8e671e484628a5acb43f1471fd2def5e60045da",
+    "input_digest": "c0081b570bbae6fe7d73a0470e13d83cd7ade570f24dd7ea6b7f8d378148a8b2",
     "result_manifest_artifact_id": null,
-    "version": "28"
+    "version": "29"
   },
   "code_review": {
     "accepted_calls": 22,
@@ -5060,7 +5060,7 @@
   "id": "0195f3a0-0000-7000-8000-000000000704",
   "inputs": {
     "commit_sha": null,
-    "description": "승인된 로컬 경로를 복사해 고정한 snapshot이다(안정 복사 best effort).",
+    "description": "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort).",
     "manifest_sha256": "22d1b9e3af626ed1380a0a5502e8ab3793d98308932434fa65f21d9c12ee059a",
     "profile": "deep-review",
     "snapshot_id": "0195f3a0-0000-7000-8000-000000000703",
@@ -5106,6 +5106,57 @@
         "section": "gaps"
       }
     ],
+    "opening": {
+      "actions": [],
+      "candidates": [
+        "review_investigate_1",
+        "review_s005_investigate_1",
+        "review_s006_investigate_1",
+        "review_s001_investigate_1",
+        "review_s002_investigate_1",
+        "review_s007_investigate_1",
+        "review_s003_investigate_1",
+        "review_s008_investigate_1",
+        "review_s004_investigate_1",
+        "review_s009_investigate_1"
+      ],
+      "coverage": [
+        {
+          "code": "analysis_gaps",
+          "count": 9
+        }
+      ],
+      "lead": "none_found",
+      "mismatches": [],
+      "notes": [
+        {
+          "code": "review_scope",
+          "scope": {
+            "primary": 39,
+            "primary_sent": 39,
+            "secondary": 0,
+            "secondary_sent": 0
+          }
+        },
+        {
+          "code": "none_not_a_proof"
+        },
+        {
+          "code": "others_candidates",
+          "count": 10
+        }
+      ],
+      "notices": [],
+      "remaining_attention": [
+        {
+          "code": "pending_candidates",
+          "count": 10,
+          "section": "code_review"
+        }
+      ],
+      "remaining_priorities": [],
+      "secondary": []
+    },
     "sections": [
       {
         "counts": {

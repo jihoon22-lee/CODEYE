@@ -13,10 +13,10 @@ import (
 // Analysis summaries and additional evidence can change between revisions
 // that still compare the same findings by fp2 and rule context.
 func TestEarlierBuilderBaselinesAgainstCurrentBuilder(t *testing.T) {
-	if report.BuilderVersion != "28" {
+	if report.BuilderVersion != "29" {
 		t.Fatalf("builder version %s: revisit this test", report.BuilderVersion)
 	}
-	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27"} {
+	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28"} {
 		t.Run(version, func(t *testing.T) { checkHistoricalBaseline(t, version) })
 	}
 }
@@ -30,7 +30,10 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 	old.Report.Builder.Version = version
 	cur := old
 	cur.Report.Builder.Version = report.BuilderVersion
-	cur.Report.Overview = &report.Overview{Sections: []report.OverviewSection{}, Attention: []report.Attention{}}
+	cur.Report.Overview = &report.Overview{Sections: []report.OverviewSection{}, Attention: []report.Attention{},
+		Opening: &report.OverviewOpening{Lead: report.OpeningLeadNotAssessed, Notes: []report.OpeningNote{{Code: report.OpeningNotAssessed}}, Actions: []string{},
+			Notices: []report.Attention{}, Mismatches: []int{}, Candidates: []string{}, Secondary: []string{}, Coverage: []report.OpeningNote{},
+			RemainingAttention: []report.Attention{}, RemainingPriorities: []string{}}}
 	cur.Report.StaticAnalysis = &report.StaticAnalysisSection{Languages: []report.StaticLanguage{}}
 	cur.Report.PullRequest = &report.PullRequestSection{Number: 7, Items: []report.PullRequestItem{}}
 	cur.Report.Documents = &report.DocumentsSection{Comparisons: []report.DocComparison{{Status: "match", Statement: "same behavior", Followup: true}}}
@@ -46,6 +49,9 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 	cur.Report.Findings = slices.Clone(old.Report.Findings)
 	cur.Report.Findings[0].Evidence = []report.Evidence{{Kind: "code", Excerpt: &sourceexcerpt.Excerpt{StartLine: 5, EndLine: 5, Text: "return nil"}},
 		{Kind: "code", ExcerptOmitted: report.ReasonExcerptNotStored}}
+	// Builder 29 words its own sentences in the polite style.
+	cur.Report.Findings[0].Impact = "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed)."
+	cur.Report.Findings[0].Verification = []string{"같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."}
 	want, got := Compare(old, base), Compare(cur, base)
 	var extra []Difference
 	builderChanged := false

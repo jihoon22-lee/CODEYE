@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import type { AnalysisReport, Finding, Observation } from './analysisReport';
-import type { DiagnosticTriage, Sections } from './parseReportSections';
+import type { DiagnosticTriage, OpeningNote, Sections } from './parseReportSections';
 import { Citations, FindingSourceLink, PinnedSourceLink, ReportPath, ReportPreview, explainReason, label, sourceLocation } from './ReportParts';
 import { ReportIcon } from './ReportLayout';
 import { inlineComparisonCode } from './ProjectOverview';
-import { type ActionPlan, COVERAGE_ATTENTION, DIAGNOSTIC_PLACES, MISMATCH_SHOWN, NOTICE_ATTENTION } from './reportActions';
-import { findingHypothesisNotShipped, findingNotShipped, overviewFacts, regularStaticLanguages, ruleGroups, severityOf, type RuleGroup } from './reportGroups';
+import { type ActionPlan, DIAGNOSTIC_PLACES, MISMATCH_SHOWN } from './reportActions';
+import { findingHypothesisNotShipped, findingNotShipped, regularStaticLanguages, ruleGroups, severityOf, type RuleGroup } from './reportGroups';
+import { codeText } from './locales/codeLabels';
 import { reportKo as t, diagnosticDescription } from './locales/report-ko';
 import { reportActionsKo as a } from './locales/report-actions-ko';
 import { reasonWithHint } from './reasonHints';
@@ -228,60 +229,80 @@ function DiagnosticRows({ rows, triage, report, openFinding }: {
   })}</div>;
 }
 
+// openingLead words the lead of the opening; the count is the cards shown.
+function openingLead(plan: ActionPlan): string {
+  switch (plan.opening.lead) {
+    case 'actions': return plan.actions.length > 0 ? a.lead(plan.actions.length) : a.allJudged(plan.judged);
+    case 'none_found': return t.codeReading.none;
+    case 'no_review_evidence': return t.codeReading.noEvidence;
+    case 'not_assessed': return a.notAssessed;
+  }
+  return plan.opening.lead;
+}
+
+// openingNoteText words one note or coverage item of the opening, as the
+// exports do (internal/report/render_actions.go openingNoteText).
+function openingNoteText(n: OpeningNote, plan: ActionPlan): string | null {
+  switch (n.code) {
+    case 'actions_partial': return a.leadPartial;
+    case 'model_not_requested': return a.openingModel.not_requested;
+    case 'model_not_performed': return a.openingModel.not_performed;
+    // A revision of an earlier builder keeps the screen's earlier sentence.
+    case 'model_partial': return plan.stored ? a.openingModel.partial : a.modelPartial;
+    // A stored reason reads as the exports read it; the earlier screen added
+    // what to do about it.
+    case 'review_reason': return n.reason ? (plan.stored ? codeText(n.reason) : reasonWithHint(n.reason)) ?? n.reason : null;
+    // The earlier screen named the primary files only.
+    case 'review_scope': return n.scope ? t.sections.summary.reviewScope(n.scope.primary, n.scope.primarySent) +
+      (plan.stored && n.scope.secondary > 0 ? ' ' + t.sections.summary.reviewScopeSecondary(n.scope.secondary, n.scope.secondarySent) : '') : null;
+    case 'none_partial': return a.nonePartial;
+    case 'none_not_a_proof': return a.noneNotAProof;
+    case 'not_assessed': return a.notAssessed;
+    // The lists below may be shorter than stored when a person has judged
+    // some of their findings since publication.
+    case 'others_candidates': return plan.candidates.length > 0 ? a.othersCandidates(plan.candidates.length) : null;
+    case 'others_secondary': return plan.secondary.length > 0 ? a.othersSecondary(plan.secondary.length) : null;
+    case 'others_mismatch': return a.othersMismatch(plan.mismatches.length);
+    case 'notices_only': return a.noticesOnly;
+  }
+  // The coverage line's overview attention codes.
+  return (t.sections.attentionText[n.code] ?? (() => n.code))(n.count ?? 0);
+}
+
 // The line under the verdict that says what was not analysed.
-export function ReportCoverageNote({ report, sections, openCoverage }: { report: AnalysisReport; sections: Sections; openCoverage: () => void }) {
-  const s = t.sections;
-  const sentences = sections.attention.filter(x => COVERAGE_ATTENTION.has(x.code))
-    .map(x => (s.attentionText[x.code] ?? (() => x.code))(x.count));
-  const noModel = report.aiReview !== 'performed' && !sections.attention.some(x => x.code === 'model_review_not_performed');
-  if (noModel) sentences.push(report.aiReview === 'partial' ? a.modelPartial : report.aiReview === 'not_requested' ? t.reading.reviewNotRequested : a.modelNotPerformed);
+export function ReportCoverageNote({ plan, openCoverage }: { plan: ActionPlan; openCoverage: () => void }) {
+  const sentences = plan.opening.coverage.map(n => openingNoteText(n, plan)).filter((x): x is string => !!x);
   if (sentences.length === 0) return null;
-  return <p className="report-coverage-note" role="note">
+  return <p className="report-coverage-note" role="note" data-opening={plan.stored ? 'stored' : 'derived'}>
     <strong>{a.coverageLead}</strong> {sentences.join(' ')}{' '}
     <button type="button" className="report-plain-action" onClick={openCoverage}>{a.coverageLink}</button>
   </p>;
 }
 
 // ReportActions is the opening of the overview: what to fix and why, then the
-// documents that disagree with the code, then what still needs checking.
+// documents that disagree with the code, then what still needs checking. It
+// shows the opening the builder stored (plan.stored) or, for a revision of an
+// earlier builder, the one derived here; data-opening says which.
 export function ReportActions({ report, sections, plan, openFinding, openComparison, openSection, sectionKeys }: {
   report: AnalysisReport; sections: Sections; plan: ActionPlan; sectionKeys: readonly string[];
   openFinding: (id: string) => void; openComparison: (index: number) => void; openSection: (key: string) => void;
 }) {
   const included = report.includesCode !== false;
-  const { actions, candidates, secondary, mismatches, assessed } = plan;
-  const facts = overviewFacts(report, sections);
+  const { actions, candidates, secondary, mismatches } = plan;
+  const lead = openingLead(plan);
   const paragraphs: string[] = [];
-  let lead: string;
-  if (actions.length > 0) {
-    lead = a.lead(actions.length);
-    if (report.aiReview === 'partial') paragraphs.push(a.leadPartial);
-  } else if (!assessed) {
-    lead = a.notAssessed;
-    paragraphs.push(report.aiReview === 'not_requested' ? t.reading.reviewNotRequested : report.aiReview !== 'performed' ? a.modelNotPerformed : '');
-    const reason = report.aiReviewReasons.map(reasonWithHint).find(Boolean);
-    if (reason && report.aiReview !== 'not_requested') paragraphs.push(reason);
-  } else if (sections.codeReview.findings.length > 0 || sections.codeReview.strengths.length > 0 || sections.codeReview.roles.some(role =>
-    (role.result === 'accepted' && role.key === 'review.investigate') ||
-    ((role.result === 'accepted' || role.result === 'accepted_incomplete') && role.key === 'review.verify')) ||
-    sections.codeReview.ledger?.modules.some(module => module.completed > 0)) {
-    lead = t.codeReading.none;
-    if (facts.scope) paragraphs.push(t.sections.summary.reviewScope(facts.scope.primary, facts.scope.primarySent));
-    if (report.aiReview === 'partial') paragraphs.push(a.nonePartial);
-    paragraphs.push(a.noneNotAProof);
-  } else {
-    lead = t.codeReading.noEvidence;
-    paragraphs.push(a.notAssessed);
+  let codeFree = !included;
+  for (const n of plan.opening.notes) {
+    if (n.code === 'notices_only' && codeFree) {
+      paragraphs.push(a.leadCodeFree);
+      codeFree = false;
+    }
+    const text = openingNoteText(n, plan);
+    if (text) paragraphs.push(text);
   }
-  if (actions.length === 0) {
-    if (candidates.length > 0) paragraphs.push(a.othersCandidates(candidates.length));
-    if (secondary.length > 0) paragraphs.push(a.othersSecondary(secondary.length));
-    if (mismatches.length > 0) paragraphs.push(a.othersMismatch(mismatches.length));
-  }
-  if (!included) paragraphs.push(a.leadCodeFree);
-  const notices = sections.attention.filter(x => NOTICE_ATTENTION.has(x.code));
-  if (!actions.length && notices.length) paragraphs.push(a.noticesOnly);
-  return <section className="report-actions" aria-labelledby="report-actions-heading">
+  if (codeFree) paragraphs.push(a.leadCodeFree);
+  const notices = plan.opening.notices;
+  return <section className="report-actions" aria-labelledby="report-actions-heading" data-opening={plan.stored ? 'stored' : 'derived'}>
     <div className="report-group" data-tone="action">
       <header className="report-group-title">
         <span className="report-group-mark"><ReportIcon name="alert" /></span>

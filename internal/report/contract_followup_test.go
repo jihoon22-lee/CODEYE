@@ -195,7 +195,7 @@ func TestContractFollowupCodeFreeUsesStoredStatusAndLocation(t *testing.T) {
 	withAcceptedContractRole(t, &full)
 	row := &full.Documents.Comparisons[0]
 	row.Followup = true
-	overview := overviewOf(full)
+	overview := currentOverview(full)
 	full.Overview = &overview
 	for _, include := range []bool{true, false} {
 		r := Project(full, include)
@@ -251,7 +251,7 @@ func TestAdditionalUnknownObservationRendersWithoutChangingVerdict(t *testing.T)
 	}
 	row := &full.Documents.Comparisons[0]
 	row.Reason = "이전 조사에서는 공개 진입점까지 확인하지 못했습니다."
-	priorOverview, priorVerdict := overviewOf(full), reportVerdict(full)
+	priorOverview, priorVerdict := currentOverview(full), reportVerdict(full)
 	prior := SectionEvidence{Path: "src/routes.go", Kind: "code", BlobSHA256: domain.Digest([]byte("routes")), StartLine: 1, EndLine: 7}
 	extra := prior
 	extra.StartLine, extra.EndLine = 20, 20
@@ -262,7 +262,7 @@ func TestAdditionalUnknownObservationRendersWithoutChangingVerdict(t *testing.T)
 	row.CodeEvidenceIDs = []string{prior.ID}
 	refs := []string{prior.ID, extra.ID}
 	row.AdditionalObservation = &AdditionalCodeObservation{Reason: "유효한 항목에서 콜백을 호출하지만 공개 진입점과의 연결은 미확인입니다.", CodeEvidenceIDs: refs}
-	overview := overviewOf(full)
+	overview := currentOverview(full)
 	full.Overview = &overview
 	full.QualityVerdict = reportVerdict(full)
 	originalCount := contractDifferences(full.Documents)

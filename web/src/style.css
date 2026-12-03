@@ -543,6 +543,9 @@ ul.attention > li { display: flex; flex-wrap: wrap; justify-content: space-betwe
 /* the finding a link opened: outlined, with its label in words (not colour only) */
 .report-finding[data-linked], .report-workbench-detail[data-linked] { outline: 3px solid var(--focus); outline-offset: 2px; scroll-margin-top: 5rem; }
 .finding-linked-badge { background: var(--info-soft); color: var(--info); border-color: var(--info-line); }
+.finding-issue-badge { color: var(--info); text-decoration: none; }
+.finding-issue-badge:hover, .finding-issue-badge:focus-visible { text-decoration: underline; }
+.report-workbench-table th .finding-issue-badge { margin-inline-start: .35rem; }
 
 /* --- accounts, members, administration --- */
 /* the account menu: a button and a small panel under it (not a modal; nothing is trapped) */

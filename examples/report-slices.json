@@ -479,9 +479,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "69d6b83e99a661565862027dc29f45c40559ee2461cc39ca421c7bfac058af8d",
+    "input_digest": "92869bd4d50dfc6836880cc1a3d0ad442501f4643e048b906e6a7fd92260d294",
     "result_manifest_artifact_id": null,
-    "version": "28"
+    "version": "29"
   },
   "code_review": {
     "accepted_calls": 14,
@@ -4891,7 +4891,7 @@
   "id": "0195f3a0-0000-7000-8000-000000000604",
   "inputs": {
     "commit_sha": null,
-    "description": "승인된 로컬 경로를 복사해 고정한 snapshot이다(안정 복사 best effort).",
+    "description": "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort).",
     "manifest_sha256": "22d1b9e3af626ed1380a0a5502e8ab3793d98308932434fa65f21d9c12ee059a",
     "profile": "deep-review",
     "snapshot_id": "0195f3a0-0000-7000-8000-000000000603",
@@ -4936,6 +4936,53 @@
         "section": "gaps"
       }
     ],
+    "opening": {
+      "actions": [],
+      "candidates": [
+        "review_investigate_1",
+        "review_s005_investigate_1",
+        "review_s001_investigate_1",
+        "review_s002_investigate_1",
+        "review_s003_investigate_1",
+        "review_s004_investigate_1"
+      ],
+      "coverage": [
+        {
+          "code": "analysis_gaps",
+          "count": 9
+        }
+      ],
+      "lead": "none_found",
+      "mismatches": [],
+      "notes": [
+        {
+          "code": "review_scope",
+          "scope": {
+            "primary": 39,
+            "primary_sent": 39,
+            "secondary": 0,
+            "secondary_sent": 0
+          }
+        },
+        {
+          "code": "none_not_a_proof"
+        },
+        {
+          "code": "others_candidates",
+          "count": 6
+        }
+      ],
+      "notices": [],
+      "remaining_attention": [
+        {
+          "code": "pending_candidates",
+          "count": 6,
+          "section": "code_review"
+        }
+      ],
+      "remaining_priorities": [],
+      "secondary": []
+    },
     "sections": [
       {
         "counts": {

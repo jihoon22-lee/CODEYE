@@ -341,6 +341,8 @@ def check_comparison_contracts(published: dict) -> None:
             elif m != "none":
                 ensure(f["current_disposition"] == "open", "Unapplied review changed the current disposition")
             ensure(m != "expired" or r["expired"], "Expired match on an unexpired review")
+            # A finding's issue is kept on its fp2 identity; a finding without one has none.
+            ensure("issue" not in f or f["fingerprint"] is not None, "Issue on a finding without an identity")
         for key in ("at_publication", "current"):
             field = "publication_disposition" if key == "at_publication" else "current_disposition"
             n = sum(f[field] in hidden for f in doc["findings"])
@@ -391,6 +393,10 @@ def check_comparison_contracts(published: dict) -> None:
     bad = copy.deepcopy(comparison)
     bad["findings"][0]["publication_disposition"] = "ignored"
     reject("unknown disposition", check_comparison, bad)
+    bad = copy.deepcopy(comparison)
+    i = next(i for i, f in enumerate(bad["findings"]) if "issue" in f)
+    bad["findings"][i]["issue"]["url"] = "javascript:alert(1)"
+    reject("issue address that is not https", check_comparison, bad)
     analyzer = comparison["entries"][resolved]["analyzer"]
     unrelated = copy.deepcopy(comparison)
     unrelated["differences"].append({"key": "tool:" + analyzer + ":version", "baseline": "go1.27.4", "current": "go1.27.4,go1.28.0"})

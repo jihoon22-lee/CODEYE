@@ -130,6 +130,8 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 		t.Fatal("old builder claimed a new artifact decoder")
 	}
 	r.Builder.Version = BuilderVersion
+	overview := currentOverview(r)
+	r.Overview = &overview
 	if err := ValidateReport(r); err != nil {
 		t.Fatalf("current builder cannot read workflow artifact: %v", err)
 	}

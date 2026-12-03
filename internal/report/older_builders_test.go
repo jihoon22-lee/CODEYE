@@ -11,6 +11,17 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
+// currentOverview is the overview a builder of r's version stores after a
+// test edited the sections: with the opening from OpeningSince on.
+func currentOverview(r Report) Overview {
+	o := overviewOf(r)
+	if builderAtLeast(r.Builder.Version, OpeningSince) {
+		r.Overview = &o
+		o.Opening = openingOf(r)
+	}
+	return o
+}
+
 // fileOnlyLedgerForTest turns a current report into one an older builder
 // wrote: the ledger of its version and, before CitedLinesSince, the review
 // artifacts under the decoders of the earlier record schemas.
@@ -51,7 +62,7 @@ func fileOnlyLedgerForTest(r *Report) {
 		}
 		ledger.Status = ledgerStatus(*ledger, r.Tasks)
 	}
-	overview := overviewOf(*r)
+	overview := currentOverview(*r)
 	r.Overview = &overview
 }
 
