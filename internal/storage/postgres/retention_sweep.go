@@ -103,7 +103,7 @@ const sweepFollowUp = time.Minute
 // another controller's sweep is open or none is due. A sweep left open for
 // sweepStale is closed as interrupted.
 func (s *Store) BeginControllerSweep(ctx context.Context, mode string, olderThan, every time.Duration) (string, bool, error) {
-	if (mode != RetentionReport && mode != RetentionApply) || olderThan < MinRetentionAge || every <= 0 {
+	if (mode != RetentionReport && mode != RetentionApply) || olderThan < MinRetentionAge || olderThan > MaxRetentionAge || every <= 0 || every > nodeproto.MaxRetentionEvery {
 		return "", false, domain.ErrInvalid
 	}
 	type result struct {
@@ -164,7 +164,7 @@ const sweepCandidates = `SELECT c.id,c.size FROM (` + retentionCandidates + `) A
 // removal and writes one storage.retention_applied audit row (actor
 // system), in one transaction.
 func (s *Store) SweepArtifacts(ctx context.Context, mode string, olderThan time.Duration, limit int) (SweepBatch, error) {
-	if (mode != RetentionReport && mode != RetentionApply) || olderThan < MinRetentionAge || limit < 1 {
+	if (mode != RetentionReport && mode != RetentionApply) || olderThan < MinRetentionAge || olderThan > MaxRetentionAge || limit < 1 {
 		return SweepBatch{}, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (SweepBatch, error) {
@@ -348,7 +348,7 @@ type NodeSweep struct {
 
 // RecordNodeSweep stores one finished sweep of the node's data.
 func (s *Store) RecordNodeSweep(ctx context.Context, node string, in NodeSweep) error {
-	if !validIDs(node) || (in.Mode != RetentionReport && in.Mode != RetentionApply) || in.OlderThan < MinRetentionAge || !in.Result.valid() ||
+	if !validIDs(node) || (in.Mode != RetentionReport && in.Mode != RetentionApply) || in.OlderThan < MinRetentionAge || in.OlderThan > MaxRetentionAge || !in.Result.valid() ||
 		in.StartedAt.IsZero() || in.FinishedAt.Before(in.StartedAt) {
 		return domain.ErrInvalid
 	}

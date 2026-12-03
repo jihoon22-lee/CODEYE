@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 // RetentionRoles are the artifact roles retention may remove: the tools'
@@ -16,6 +17,9 @@ var RetentionRoles = []string{"stdout", "stderr", "raw_output", "other"}
 // MinRetentionAge is the smallest age retention accepts, so that an artifact
 // of work that is still being reported is never a candidate.
 const MinRetentionAge = time.Hour
+
+// MaxRetentionAge is the largest (nodeproto.MaxRetentionAge).
+const MaxRetentionAge = nodeproto.MaxRetentionAge
 
 // RetentionArtifact is one artifact row whose content retention removes.
 type RetentionArtifact struct {

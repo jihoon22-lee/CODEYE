@@ -104,8 +104,8 @@ func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		return 2
 	}
 	olderThan, err := parseAge(age)
-	if err != nil || olderThan < postgres.MinRetentionAge {
-		fmt.Fprintln(stderr, "--older-than must be days (30d) or a duration of at least 1h")
+	if err != nil || olderThan < postgres.MinRetentionAge || olderThan > postgres.MaxRetentionAge {
+		fmt.Fprintln(stderr, "--older-than must be days (1d..36500d) or a duration of 1h..876000h")
 		return 2
 	}
 	if config != "" && artifactDir != "" {
@@ -267,13 +267,13 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 		return 1
 	}
 	cutoff := time.Now().Add(-olderThan)
-	entries, err := retention.ScanAgent(stateDir, cutoff, active)
+	entries, err := retention.ScanAgent(stateDir, cutoff, active, nil)
 	if err != nil {
 		fmt.Fprintln(stderr, "cannot read the agent data directory")
 		return 1
 	}
 	if retiredOf != "" {
-		retired, err := retention.ScanRetired(retiredOf, cutoff)
+		retired, err := retention.ScanRetired(retiredOf, cutoff, nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "cannot read the state directory")
 			return 1

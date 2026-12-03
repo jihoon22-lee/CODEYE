@@ -587,6 +587,15 @@ const (
 	RetentionApply  = "apply"
 )
 
+// Upper bounds of the retention settings (the same as the instance
+// configuration's every_hours 720 and older_than_days 36500): a larger age
+// would put the cutoff before the dates PostgreSQL can hold and a larger
+// period never comes; both are refused where they are read.
+const (
+	MaxRetentionEvery = 720 * time.Hour
+	MaxRetentionAge   = 36500 * 24 * time.Hour
+)
+
 // Outcomes of a node sweep.
 const (
 	SweepSucceeded = "succeeded"

@@ -36,10 +36,37 @@ type Entry struct {
 	Incomplete bool `json:"incomplete,omitempty"`
 }
 
+// Budget bounds a scan: it stops after Until or after Files directory
+// entries have been looked at, and Cut tells that it stopped early (what was
+// found so far is returned; the rest waits for the next scan). A nil Budget
+// is unbounded (codeye cleanup, which an operator runs and watches).
+type Budget struct {
+	Until time.Time
+	Files int
+	Cut   bool
+}
+
+// spend counts one looked-at entry and reports whether the scan may go on.
+func (b *Budget) spend() bool {
+	if b == nil {
+		return true
+	}
+	if b.Cut {
+		return false
+	}
+	b.Files--
+	if b.Files < 0 || (!b.Until.IsZero() && time.Now().After(b.Until)) {
+		b.Cut = true
+		return false
+	}
+	return true
+}
+
 // ScanAgent lists the snapshot and workspace directories under an agent
 // state directory older than cutoff. A workspace whose attempt is still
-// open in the journal (active, by attempt ID) is never listed.
-func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool) ([]Entry, error) {
+// open in the journal (active, by attempt ID) is never listed. b bounds the
+// scan (nil: unbounded).
+func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool, b *Budget) ([]Entry, error) {
 	data := filepath.Join(stateDir, "data")
 	items, err := os.ReadDir(data)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -50,6 +77,9 @@ func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool) ([]Ent
 	}
 	var out []Entry
 	for _, it := range items {
+		if !b.spend() {
+			break
+		}
 		name := it.Name()
 		var kind string
 		switch {
@@ -66,7 +96,7 @@ func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool) ([]Ent
 		if it.Type()&fs.ModeSymlink != 0 || !it.IsDir() {
 			continue
 		}
-		if e, ok := old(filepath.Join(data, name), kind, cutoff); ok {
+		if e, ok := old(filepath.Join(data, name), kind, cutoff, b); ok {
 			out = append(out, e)
 		}
 	}
@@ -74,8 +104,8 @@ func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool) ([]Ent
 }
 
 // ScanRetired lists the retired agent directories next to agentDir
-// (<agentDir>.retired-*) older than cutoff.
-func ScanRetired(agentDir string, cutoff time.Time) ([]Entry, error) {
+// (<agentDir>.retired-*) older than cutoff, within b (nil: unbounded).
+func ScanRetired(agentDir string, cutoff time.Time, b *Budget) ([]Entry, error) {
 	parent, base := filepath.Dir(agentDir), filepath.Base(agentDir)
 	items, err := os.ReadDir(parent)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -89,14 +119,17 @@ func ScanRetired(agentDir string, cutoff time.Time) ([]Entry, error) {
 		if !strings.HasPrefix(it.Name(), base+".retired-") || it.Type()&fs.ModeSymlink != 0 || !it.IsDir() {
 			continue
 		}
-		if e, ok := old(filepath.Join(parent, it.Name()), KindRetiredAgent, cutoff); ok {
+		if !b.spend() {
+			break
+		}
+		if e, ok := old(filepath.Join(parent, it.Name()), KindRetiredAgent, cutoff, b); ok {
 			out = append(out, e)
 		}
 	}
 	return out, nil
 }
 
-func old(dir, kind string, cutoff time.Time) (Entry, bool) {
+func old(dir, kind string, cutoff time.Time, b *Budget) (Entry, bool) {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return Entry{}, false
@@ -104,6 +137,10 @@ func old(dir, kind string, cutoff time.Time) (Entry, bool) {
 	newest := info.ModTime()
 	if children, err := os.ReadDir(dir); err == nil {
 		for _, c := range children {
+			if !b.spend() {
+				// Not fully looked at: not known to be old.
+				return Entry{}, false
+			}
 			if ci, err := c.Info(); err == nil && ci.ModTime().After(newest) {
 				newest = ci.ModTime()
 			}
@@ -112,15 +149,20 @@ func old(dir, kind string, cutoff time.Time) (Entry, bool) {
 	if !newest.Before(cutoff) {
 		return Entry{}, false
 	}
-	bytes, incomplete := measure(dir)
+	bytes, incomplete := measure(dir, b)
 	return Entry{Kind: kind, Path: dir, ModTime: newest.UTC(), Bytes: bytes, Incomplete: incomplete}, true
 }
 
-// measure sums regular file sizes without following links.
-func measure(dir string) (int64, bool) {
+// measure sums regular file sizes without following links, within b (a cut
+// leaves the sum incomplete).
+func measure(dir string, b *Budget) (int64, bool) {
 	var total int64
 	incomplete := false
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if !b.spend() {
+			incomplete = true
+			return filepath.SkipAll
+		}
 		if err != nil {
 			incomplete = true
 			return nil

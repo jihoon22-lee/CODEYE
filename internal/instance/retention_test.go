@@ -30,7 +30,7 @@ func TestRetentionConfig(t *testing.T) {
 	if args := c.Retention.Args(); !slices.Equal(args, []string{"--retention-mode", "apply", "--retention-every", "6h", "--retention-older-than", "336h"}) {
 		t.Fatalf("args %v", args)
 	}
-	for _, bad := range []string{`{"mode": "always"}`, `{"every_hours": 721}`, `{"every_hours": -1}`, `{"older_than_days": 36501}`, `{"keep": 1}`} {
+	for _, bad := range []string{`{"mode": "always"}`, `{"every_hours": 721}`, `{"every_hours": -1}`, `{"older_than_days": 36501}`, `{"older_than_days": 99999999999999999999}`, `{"every_hours": 9223372036854775807}`, `{"keep": 1}`} {
 		if _, err := Parse([]byte(base+`, "retention": `+bad+`}`), nil); err == nil {
 			t.Errorf("%s accepted", bad)
 		} else if strings.Contains(err.Error(), "always") {

@@ -44,24 +44,30 @@ func TestParseAge(t *testing.T) {
 			t.Errorf("%s: %v %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"0d", "-1d", "xd", "", "1y"} {
+	for _, bad := range []string{"0d", "-1d", "xd", "", "1y", "36501d", "99999999999999999999d", "9999999999999h"} {
 		if _, err := parseAge(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
 }
 
-// The operator CLI refuses a recovery without the explicit confirmation and
-// cleanup refuses ages under an hour, before touching any database.
+// The operator CLI refuses a recovery without the explicit confirmation,
+// cleanup refuses ages under an hour or over 36500 days and serve refuses a
+// retention period or age out of range (a huge age would put the cutoff
+// before the dates PostgreSQL holds), before touching any database.
 func TestOperationsUsageErrors(t *testing.T) {
 	ctx := context.Background()
 	cases := map[string][]string{
-		"no confirm": {"run", "recover", "--id", "8f3c3a3e-6d65-4c1b-9bb5-0d4f7a1e2b3c"},
-		"no id":      {"run", "recover", "--confirm-cleanup"},
-		"bad id":     {"run", "recover", "--id", "x", "--confirm-cleanup"},
-		"short age":  {"cleanup", "--agent-state-dir", t.TempDir(), "--older-than", "10m"},
-		"two homes":  {"cleanup", "--config", "/c.json", "--artifact-dir", "/a"},
-		"service":    {"service"},
+		"no confirm":  {"run", "recover", "--id", "8f3c3a3e-6d65-4c1b-9bb5-0d4f7a1e2b3c"},
+		"no id":       {"run", "recover", "--confirm-cleanup"},
+		"bad id":      {"run", "recover", "--id", "x", "--confirm-cleanup"},
+		"short age":   {"cleanup", "--agent-state-dir", t.TempDir(), "--older-than", "10m"},
+		"two homes":   {"cleanup", "--config", "/c.json", "--artifact-dir", "/a"},
+		"huge age":    {"cleanup", "--agent-state-dir", t.TempDir(), "--older-than", "876001h"},
+		"serve age":   {"serve", "--retention-older-than", "2562047h"},
+		"serve over":  {"serve", "--retention-older-than", "9999999999999h"},
+		"serve every": {"serve", "--retention-every", "721h"},
+		"service":     {"service"},
 	}
 	for name, args := range cases {
 		var out, errb bytes.Buffer

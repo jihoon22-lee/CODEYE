@@ -127,6 +127,12 @@ func TestNodeRetentionSweep(t *testing.T) {
 	if _, err := New(Config{ControllerURL: "http://127.0.0.1:1", StateDir: t.TempDir(), RetentionOlderThan: time.Minute}); err == nil {
 		t.Fatal("an age under an hour was accepted")
 	}
+	if _, err := New(Config{ControllerURL: "http://127.0.0.1:1", StateDir: t.TempDir(), RetentionOlderThan: nodeproto.MaxRetentionAge + time.Hour}); err == nil {
+		t.Fatal("an age over 36500 days was accepted")
+	}
+	if _, err := New(Config{ControllerURL: "http://127.0.0.1:1", StateDir: t.TempDir(), RetentionEvery: nodeproto.MaxRetentionEvery + time.Hour}); err == nil {
+		t.Fatal("a period over 720h was accepted")
+	}
 }
 
 // TC-507 (node part): a working copy whose attempt finished without a
@@ -184,5 +190,31 @@ func TestSweepKeepsTheWorkspaceAwaitingTheOperator(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(data, "ws-"+confirmed)); err == nil {
 		t.Fatal("the confirmed working copy was kept")
+	}
+}
+
+// TC-507 (node part): a sweep whose scan reaches its bound reports that it
+// was cut short (more, detail scan_cut_short) instead of presenting partial
+// counts as the whole.
+func TestSweepReportsAScanCutShort(t *testing.T) {
+	saved := retentionScanFiles
+	t.Cleanup(func() { retentionScanFiles = saved })
+	retentionScanFiles = 2
+	h := newHarness(t, "succeed")
+	data := filepath.Join(h.state, "data")
+	for _, d := range []string{"acquire-a", "acquire-b", "acquire-c"} {
+		oldDir(t, filepath.Join(data, d))
+	}
+	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
+	cfg.RetentionMode, cfg.RetentionFirst = RetentionReport, 100*time.Millisecond
+	startAgent(t, cfg)
+	rep := waitSweep(t, h.fc)
+	if !rep.More || rep.Detail["scan_cut_short"] != 1 || rep.Removed != 0 {
+		t.Fatalf("sweep %+v", rep)
+	}
+	for _, d := range []string{"acquire-a", "acquire-b", "acquire-c"} {
+		if _, err := os.Stat(filepath.Join(data, d)); err != nil {
+			t.Fatalf("report mode removed %s", d)
+		}
 	}
 }

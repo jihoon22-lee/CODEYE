@@ -42,6 +42,13 @@ const (
 	retentionMaxRemove        = 64
 )
 
+// The scan of one sweep looks at no more than this many directory entries
+// and for no longer than this (variables so a test can make them small).
+var (
+	retentionScanBudget = time.Minute
+	retentionScanFiles  = 200000
+)
+
 // retentionLoop sweeps once a minute after start, then every period (a
 // minute after a sweep that stopped at its bound), until ctx ends.
 func (ag *Agent) retentionLoop(ctx context.Context) {
@@ -133,15 +140,23 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 		defer resume()
 	}
 	cutoff := time.Now().Add(-age)
-	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, ag.openAttempts())
+	// The scan is bounded too (a node with millions of old files must not
+	// pause its claims or walk for long): what it did not reach waits.
+	budget := &retention.Budget{Until: time.Now().Add(retentionScanBudget), Files: retentionScanFiles}
+	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, ag.openAttempts(), budget)
 	if err == nil {
 		var retired []retention.Entry
-		retired, err = retention.ScanRetired(ag.cfg.StateDir, cutoff)
+		retired, err = retention.ScanRetired(ag.cfg.StateDir, cutoff, budget)
 		entries = append(entries, retired...)
 	}
 	if err != nil {
 		rep.Outcome, rep.Reason = nodeproto.SweepFailed, "node_data_unreadable"
 		return finish()
+	}
+	if budget.Cut {
+		// Recorded so the report says the counts cover only part of the data.
+		rep.More = true
+		rep.Detail["scan_cut_short"] = 1
 	}
 	retention.Sort(entries)
 	// Snapshot copies: the digest the agent knows each by (none for a copy

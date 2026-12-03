@@ -19,6 +19,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -418,8 +419,9 @@ func serve(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}) {
 		return 2
 	}
-	if c.retention.Mode != "off" && c.retention.Mode != "report" && c.retention.Mode != "apply" || c.retention.Every < time.Hour || c.retention.OlderThan < time.Hour {
-		fmt.Fprintln(stderr, "--retention-mode must be off, report or apply; --retention-every and --retention-older-than at least 1h")
+	if c.retention.Mode != "off" && c.retention.Mode != "report" && c.retention.Mode != "apply" || c.retention.Every < time.Hour || c.retention.OlderThan < time.Hour ||
+		c.retention.Every > nodeproto.MaxRetentionEvery || c.retention.OlderThan > nodeproto.MaxRetentionAge {
+		fmt.Fprintln(stderr, "--retention-mode must be off, report or apply; --retention-every 1h..720h; --retention-older-than 1h..876000h (36500 days)")
 		return 2
 	}
 	addr, err := httpapi.ParseListen(listen)

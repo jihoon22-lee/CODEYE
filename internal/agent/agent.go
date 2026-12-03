@@ -415,8 +415,9 @@ func New(cfg Config) (*Agent, error) {
 		cfg.RetentionOlderThan = DefaultRetentionOlderThan
 	}
 	if (cfg.RetentionMode != RetentionOff && cfg.RetentionMode != RetentionReport && cfg.RetentionMode != RetentionApply) ||
-		cfg.RetentionEvery < time.Minute || cfg.RetentionOlderThan < time.Hour {
-		return nil, &ExitError{ExitUsage, "--retention-mode must be off, report or apply, --retention-every at least 1m and --retention-older-than at least 1h"}
+		cfg.RetentionEvery < time.Minute || cfg.RetentionOlderThan < time.Hour ||
+		cfg.RetentionEvery > nodeproto.MaxRetentionEvery || cfg.RetentionOlderThan > nodeproto.MaxRetentionAge {
+		return nil, &ExitError{ExitUsage, "--retention-mode must be off, report or apply, --retention-every 1m..720h and --retention-older-than 1h..876000h (36500 days)"}
 	}
 	if cfg.ToolPath == "" {
 		cfg.ToolPath = "/usr/bin:/bin"

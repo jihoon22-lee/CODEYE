@@ -48,8 +48,9 @@ func (c RetentionConfig) withDefaults() (RetentionConfig, error) {
 	if c.Check == 0 {
 		c.Check = defaultRetentionCheck
 	}
-	if !postgres.ValidRetentionMode(c.Mode) || c.Every < time.Hour || c.OlderThan < postgres.MinRetentionAge {
-		return c, fmt.Errorf("retention: mode must be off, report or apply, the period at least 1h and the age at least 1h")
+	if !postgres.ValidRetentionMode(c.Mode) || c.Every < time.Hour || c.Every > nodeproto.MaxRetentionEvery ||
+		c.OlderThan < postgres.MinRetentionAge || c.OlderThan > nodeproto.MaxRetentionAge {
+		return c, fmt.Errorf("retention: mode must be off, report or apply, the period 1h..720h and the age 1h..36500 days")
 	}
 	return c, nil
 }
@@ -105,7 +106,8 @@ func (s *Server) controllerSweep(ctx context.Context) {
 }
 
 // sweepArtifacts is the work of one controller sweep: count (report) or
-// mark (apply) the old raw artifact contents, then remove queued files.
+// mark (apply) the old raw artifact contents, then (apply only) remove the
+// queued files.
 func (s *Server) sweepArtifacts(ctx context.Context, c RetentionConfig) postgres.SweepResult {
 	res := postgres.SweepResult{Outcome: postgres.SweepSucceeded, Detail: map[string]int64{}}
 	fail := func(reason string, err error) postgres.SweepResult {
@@ -148,8 +150,12 @@ func (s *Server) sweepArtifacts(ctx context.Context, c RetentionConfig) postgres
 			}
 		}
 	}
-	// Queued files are removed in either mode: they were marked by an
-	// earlier apply sweep and their rows no longer count.
+	// Report removes nothing, also not a queue an earlier apply sweep left:
+	// it stays queued (files_queued in the retention view) until apply runs
+	// again or codeye cleanup removes it.
+	if c.Mode != postgres.RetentionApply {
+		return res
+	}
 	remove := s.removeArtifact()
 	if remove == nil {
 		res.Outcome, res.Reason = postgres.SweepPartial, "artifact_store_unavailable"
@@ -290,6 +296,11 @@ func (s *Server) releaseSnapshots(q *request) {
 func (s *Server) recordNodeSweep(q *request) {
 	var in nodeproto.RetentionSweepReport
 	if !q.decode(&in) {
+		return
+	}
+	// Seconds beyond the largest age would overflow the duration below.
+	if in.OlderThanSeconds < 0 || in.OlderThanSeconds > int64(nodeproto.MaxRetentionAge/time.Second) {
+		invalid(q, "the sweep report failed validation")
 		return
 	}
 	ctx, cancel := q.ctx()
