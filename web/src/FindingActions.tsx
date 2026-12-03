@@ -118,8 +118,10 @@ export function FindingActions({ f }: { f: Finding }) {
       {comparison && status && history && <QuickJudgement f={f} title={title} comparison={comparison} status={status} history={history} onJudged={context.onJudged} />}
       <div className="finding-action-buttons" role="group" aria-label={t.share}>
         {link && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyLinkLabel(title)} onClick={() => void copy('link')}>{t.copyLink}</button>}
+        {/* Read as the pointer or the focus reaches the button, so the click usually writes the
+            clipboard without waiting (a browser may refuse a write long after the click). */}
         {history && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} aria-busy={request.state.loading}
-          onClick={() => void copy('request')}>{t.copyRequest}</button>}
+          onPointerEnter={() => void read()} onFocus={() => void read()} onClick={() => void copy('request')}>{t.copyRequest}</button>}
       </div>
       <p role="status" className="small">{copied?.ok ? (copied.what === 'link' ? t.linkCopied : t.requestCopied) : request.state.loading ? t.requestLoading : ''}</p>
       {copied?.ok === false && <p role="alert" className="error">

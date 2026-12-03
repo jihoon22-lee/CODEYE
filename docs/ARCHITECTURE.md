@@ -62,7 +62,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | 기존 테스트 | 테스트 진입점·실행·구조화 케이스·소스 위치 | [worker/testexec](../internal/worker/testexec) |
 | 진행 단계 | 저장 기록에서 단계 상태 계산 | [progress](../internal/progress) |
 | 발견 비교·사람 판정 | fingerprint, run 비교, 판정 | [history](../internal/history) |
-| 보고서 | 구조화 결과에서 웹·Markdown·HTML·JSON | [reportsvc](../internal/reportsvc), [report](../internal/report), [web/src](../web/src) |
+| 보고서 | 구조화 결과에서 웹·Markdown·HTML·JSON·SARIF, 발견의 수정 요청문과 GitHub 이슈 | [reportsvc](../internal/reportsvc), [report](../internal/report), [web/src](../web/src) |
 | GitHub 연동 | 플랫폼 계정, PR 조회, 저장소 웹훅·결과 댓글 | [github](../internal/github), [httpapi](../internal/httpapi) |
 
 ## 불변조건
@@ -102,7 +102,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | `with-tests`에서 구현, Linux 전용 loopback 필요 |
 | finalize | 결과 manifest, 산출물 확정, 프로세스 정리 확인 | 정리 미확인은 `recovery_required` | 구현 |
 | synthesize | 발견 집계와 범위·한계 | 검증한 근거를 사용 | 구현 |
-| report | 구조화 보고서와 JSON·Markdown·HTML 내보내기 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
+| report | 구조화 보고서와 JSON·Markdown·HTML·SARIF 내보내기, 발견의 수정 요청문·이슈 본문 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
 
 `deep-review`는 계획을 확정한 뒤 탐색(`env.discover`, `docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, 모델 검토 순으로 작업을 실행한다. `with-tests`는 기존 테스트 작업(`test.*`)을 추가한다. 모델 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
