@@ -560,7 +560,7 @@ def main() -> None:
     bad["checks"][-1]["id"] = "host"
     expect_invalid("missing doctor capability", validators["doctor.schema.json"].validate, bad)
     check_doctor_operations(validators["doctor.schema.json"], json_file(ROOT / "examples/doctor.json"))
-    verify_example = json_file(ROOT / "examples/report-verify.json")
+    verify_example = json_file(ROOT / "examples/stored-report-verify.json")
     validators["report-verify.schema.json"].validate(verify_example)
     bad = copy.deepcopy(verify_example)
     bad["builders"][3]["failures"][0]["reason"] = "invalid: status, verdict or builder is invalid"
