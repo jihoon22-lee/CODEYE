@@ -2515,7 +2515,7 @@ components:
         actor_username: {type: [string, 'null']}
         actor_node_id: {type: [string, 'null'], format: uuid}
         action: {$ref: '#/components/schemas/AuditAction'}
-        target_type: {type: [string, 'null'], enum: [user, session, project, run, report, finding_review, schedule, source_root, provider, node, enrollment_token, pool, scheduler, attempt, service, null]}
+        target_type: {type: [string, 'null'], enum: [user, session, project, run, report, finding_review, finding_issue, schedule, source_root, provider, node, enrollment_token, pool, scheduler, attempt, service, null]}
         target_id: {type: [string, 'null']}
         project_id: {type: [string, 'null'], format: uuid}
         request_id: {type: [string, 'null'], pattern: '^req_[0-9a-f]{24}$', description: 그 요청의 X-Request-ID. CLI·시스템 기록은 null}

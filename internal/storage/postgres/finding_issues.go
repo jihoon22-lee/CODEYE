@@ -14,15 +14,17 @@ import (
 // (migration 0018): state "creating" while a request holds it, "created"
 // with its number and address after.
 type FindingIssue struct {
-	ID            string
-	ProjectID     string
-	Fingerprint   string
-	State         string
-	Host          string
-	Repository    string
-	Number        *int64
-	URL           *string
-	ActorID       string
+	ID          string
+	ProjectID   string
+	Fingerprint string
+	State       string
+	Host        string
+	Repository  string
+	Number      *int64
+	URL         *string
+	ActorID     string
+	// ActorUsername is the creator's display name or user name; "" for
+	// an account with neither (the e-mail address is not shown).
 	ActorUsername string
 	RunID         string
 	Revision      int
@@ -42,7 +44,7 @@ const (
 var ErrIssueInProgress = errors.New("the issue of this finding is being created")
 
 const issueColumns = `i.id::text,i.project_id::text,i.fingerprint,i.state,i.host,i.repository,i.issue_number,i.issue_url,
-	i.actor_id::text,u.username,i.run_id::text,i.report_revision,i.finding_id,i.include_code,i.claimed_at,i.created_at`
+	i.actor_id::text,COALESCE(NULLIF(u.display_name,''),u.username,''),i.run_id::text,i.report_revision,i.finding_id,i.include_code,i.claimed_at,i.created_at`
 
 const issueFrom = ` FROM finding_issues i JOIN users u ON u.id=i.actor_id `
 

@@ -396,7 +396,7 @@ func TestRouteIsolationAndAuditTable(t *testing.T) {
 			// Node and webhook routes never take a user session.
 			ids := []string{}
 			for _, part := range rt.parts {
-				if part == "{id}" {
+				if part == "{id}" || part == "{finding}" {
 					ids = append(ids, domain.NewID())
 				}
 			}
@@ -535,7 +535,7 @@ func TestRouteGatesForEveryRoute(t *testing.T) {
 		}
 		ids := []string{}
 		for _, part := range rt.parts {
-			if part == "{id}" {
+			if part == "{id}" || part == "{finding}" {
 				ids = append(ids, domain.NewID())
 			}
 		}
@@ -583,7 +583,7 @@ func TestRouteGatesForEveryRoute(t *testing.T) {
 func isoPath(rt route, ids []string) string {
 	parts := slices.Clone(rt.parts)
 	for i, part := range parts {
-		if part == "{id}" {
+		if part == "{id}" || part == "{finding}" {
 			if len(ids) == 0 {
 				return "/api/v1/missing-ids"
 			}

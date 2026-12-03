@@ -391,7 +391,25 @@ func TestReportAPIFormatsAndACL(t *testing.T) {
 	if html.header.Get("Content-Security-Policy") != report.HTMLContentSecurityPolicy || !strings.Contains(html.header.Get("Content-Disposition"), "attachment") || !strings.Contains(string(html.raw), html.header.Get("X-CODEYE-Report-SHA256")) {
 		t.Fatalf("html headers %v", html.header)
 	}
-	for _, response := range []resp{md, html} {
+	// SARIF: the code-free projection by default (no excerpt, no identity),
+	// its own media type and file name, audited like every export.
+	sarif := e.do("GET", base+"?format=sarif", nil, u).want(t, 200, "")
+	if !strings.HasPrefix(sarif.header.Get("Content-Type"), "application/sarif+json") || !strings.Contains(sarif.header.Get("Content-Disposition"), "-nocode.sarif") ||
+		strings.Contains(string(sarif.raw), a.message) || strings.Contains(string(sarif.raw), "partialFingerprints") || sarif.body["version"] != "2.1.0" {
+		t.Fatalf("sarif %v %s", sarif.header, sarif.raw)
+	}
+	if again := e.do("GET", base+"?format=sarif&detail=full", nil, u).want(t, 200, ""); string(again.raw) != string(sarif.raw) {
+		t.Fatal("detail changed the SARIF export")
+	}
+	var sarifAudits int
+	_ = e.pool.QueryRow(context.Background(), "SELECT count(*) FROM audit_events WHERE action='report.exported' AND detail->>'format'='sarif'").Scan(&sarifAudits)
+	if sarifAudits != 2 {
+		t.Fatalf("%d SARIF export audit rows", sarifAudits)
+	}
+	if withCode := e.do("GET", base+"?format=sarif&include_code=true", nil, u).want(t, 200, ""); !strings.Contains(string(withCode.raw), "codeyeFindingFingerprint/v1") {
+		t.Fatal("the SARIF export with code has no finding identity")
+	}
+	for _, response := range []resp{md, html, sarif} {
 		if response.header.Get("ETag") != `"`+domain.Digest(response.raw)+`"` {
 			t.Fatal("ETag must identify the rendered representation")
 		}
@@ -414,7 +432,7 @@ func TestReportAPIFormatsAndACL(t *testing.T) {
 	}
 	e.do("GET", base+"?revision=2", nil, u).want(t, 404, "NOT_FOUND")
 	list := e.do("GET", "/api/v1/runs/"+a.runID+"/reports", nil, u).want(t, 200, "")
-	if list.body["latest_revision"] != float64(1) || len(list.body["formats"].([]any)) != 3 || list.body["default_include_code"] != false {
+	if list.body["latest_revision"] != float64(1) || len(list.body["formats"].([]any)) != 4 || list.body["default_include_code"] != false {
 		t.Fatalf("list %s", list.raw)
 	}
 	// Non-member: 404 for report and list (existence hidden); viewer: allowed.

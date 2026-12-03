@@ -103,7 +103,7 @@ func TestFindingIssuesOverHTTP(t *testing.T) {
 	e.do("POST", base(findings[0])+"/issue", map[string]any{"revision": 1, "include_code": false}, u.o()).want(t, 400, "INVALID_REQUEST") // no Idempotency-Key
 	created := post(findings[0], 201, "")
 	issue := created.body["issue"].(map[string]any)
-	if created.body["created"] != true || issue["number"] != float64(1) || issue["repository"] != "acme/widget" || issue["created_by"] == "" {
+	if created.body["created"] != true || issue["number"] != float64(1) || issue["repository"] != "acme/widget" || issue["created_by"] == nil {
 		t.Fatalf("created %s", created.raw)
 	}
 	issues := fake.Issues("acme/widget")
@@ -149,5 +149,13 @@ func TestFindingIssuesOverHTTP(t *testing.T) {
 	// The credential never reaches a response or the log.
 	if strings.Contains(e.logs.String(), testGitHubToken) {
 		t.Fatal("the token is in the log")
+	}
+	// Deleting the project removes its issue links; the audit row stays.
+	e.do("DELETE", "/api/v1/projects/"+a.f.projectID, nil, u.o()).want(t, 200, "")
+	var links, audits int
+	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM finding_issues").Scan(&links)
+	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action=$1", postgres.AuditFindingIssueCreated).Scan(&audits)
+	if links != 0 || audits != 1 {
+		t.Fatalf("after deletion: %d issue links, %d audit rows", links, audits)
 	}
 }

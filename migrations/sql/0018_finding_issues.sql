@@ -73,3 +73,10 @@ ALTER TABLE audit_events ADD CONSTRAINT audit_events_action_check CHECK (action 
     'storage.retention_applied',
     'service.settings_set', 'account.github_token_set', 'account.github_token_removed',
     'attempt.stale_rejected'));
+
+-- 감사 대상 종류(0014 목록에 finding_issue를 더한다): finding_issue.created의 대상은 finding_issues 행이다.
+ALTER TABLE audit_events DROP CONSTRAINT audit_events_target_type_check;
+
+ALTER TABLE audit_events ADD CONSTRAINT audit_events_target_type_check CHECK (target_type IS NULL OR target_type IN (
+    'user', 'session', 'project', 'run', 'report', 'finding_review', 'finding_issue', 'schedule', 'source_root',
+    'provider', 'node', 'enrollment_token', 'pool', 'scheduler', 'attempt', 'service'));

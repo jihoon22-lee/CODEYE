@@ -49,10 +49,12 @@ const auditNodeProtocol = "node_protocol"
 
 type route struct {
 	method string
-	parts  []string // "{id}" segments must be canonical UUIDs
-	name   string
-	auth   bool
-	body   bool
+	// parts: "{id}" segments must be canonical UUIDs, "{finding}" segments
+	// report finding IDs (findingIDPattern).
+	parts []string
+	name  string
+	auth  bool
+	body  bool
 	// admin requires an enabled administrator (403 FORBIDDEN otherwise).
 	admin bool
 	// pending lets a session whose user must change the password through
@@ -119,9 +121,9 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "runs/{id}/reports", "runs.reports", true, false, (*Server).listReports),
 		r("GET", "runs/{id}/comparison", "runs.comparison", true, false, (*Server).getComparison),
 		r("GET", "runs/{id}/pull-request-comment", "runs.pull_request_comment", true, false, (*Server).previewPullRequestComment),
-		r("GET", "runs/{id}/findings/{id}/fix-request", "runs.finding_fix_request", true, false, (*Server).getFixRequest),
-		r("GET", "runs/{id}/findings/{id}/issue", "runs.finding_issue", true, false, (*Server).getFindingIssue),
-		r("POST", "runs/{id}/findings/{id}/issue", "runs.finding_issue.create", true, true, (*Server).createFindingIssue).audits(postgres.AuditFindingIssueCreated),
+		r("GET", "runs/{id}/findings/{finding}/fix-request", "runs.finding_fix_request", true, false, (*Server).getFixRequest),
+		r("GET", "runs/{id}/findings/{finding}/issue", "runs.finding_issue", true, false, (*Server).getFindingIssue),
+		r("POST", "runs/{id}/findings/{finding}/issue", "runs.finding_issue.create", true, true, (*Server).createFindingIssue).audits(postgres.AuditFindingIssueCreated),
 		r("GET", "projects/{id}/finding-reviews", "finding_reviews.list", true, false, (*Server).listFindingReviews),
 		r("POST", "projects/{id}/finding-reviews", "finding_reviews.create", true, true, (*Server).setFindingReview).audits(postgres.AuditFindingReviewRecorded),
 		r("GET", "admin/users", "admin.users.list", true, false, (*Server).adminListUsers).admins(),
@@ -153,7 +155,7 @@ func (rt route) match(segs []string) ([]string, bool) {
 	}
 	var params []string
 	for i, p := range rt.parts {
-		if p == "{id}" {
+		if p == "{id}" || p == "{finding}" {
 			params = append(params, segs[i])
 			continue
 		}
@@ -162,6 +164,28 @@ func (rt route) match(segs []string) ([]string, bool) {
 		}
 	}
 	return params, true
+}
+
+// validParams checks each path parameter by its kind: a UUID for "{id}", a
+// report finding ID for "{finding}".
+func (rt route) validParams(params []string) bool {
+	i := 0
+	for _, p := range rt.parts {
+		switch p {
+		case "{id}":
+			if !domain.ValidID(params[i]) {
+				return false
+			}
+		case "{finding}":
+			if !findingIDPattern.MatchString(params[i]) {
+				return false
+			}
+		default:
+			continue
+		}
+		i++
+	}
+	return true
 }
 
 func unsafeMethod(m string) bool {
@@ -185,11 +209,9 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) string {
 			allowed = append(allowed, rt.method)
 			continue
 		}
-		for _, p := range params {
-			if !domain.ValidID(p) {
-				writeError(w, r, http.StatusNotFound, "NOT_FOUND", "not found", false)
-				return rt.name
-			}
+		if !rt.validParams(params) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "not found", false)
+			return rt.name
 		}
 		r = r.WithContext(s.inst.gitSourceContext(r.Context()))
 		s.dispatch(rt, &request{w: w, r: r, params: params, route: rt.name})
