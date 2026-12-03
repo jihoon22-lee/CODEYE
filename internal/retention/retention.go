@@ -23,7 +23,29 @@ const (
 	KindRetiredAgent = "retired_agent"
 )
 
-// Entry is one directory retention removes.
+// Why an old directory is kept (Entry.Kept). The rule: a directory the
+// scan cannot prove finished with a confirmed cleanup is kept and counted,
+// never removed by age alone.
+const (
+	// KeptInUse: an attempt that has not finished works in it.
+	KeptInUse = "in_use"
+	// KeptAwaitingOperator: an attempt finished without a confirmed cleanup
+	// (its run waits for the operator, who looks at this directory).
+	KeptAwaitingOperator = "awaiting_operator"
+	// KeptUnknown: the journal does not know the attempt (the journal is
+	// missing, or an older agent's compaction dropped the record).
+	KeptUnknown = "unknown"
+	// KeptUnreadable: the directory or the journal that decides it cannot be
+	// read, so its age or its attempts are not known.
+	KeptUnreadable = "unreadable"
+)
+
+// KeptKey is the sweep report's detail key for a kept entry of kind
+// (e.g. workspace_kept_unknown).
+func KeptKey(kind, reason string) string { return kind + "_kept_" + reason }
+
+// Entry is one old directory: removed by retention unless Kept says why it
+// stays.
 type Entry struct {
 	Kind string `json:"kind"`
 	// Path is absolute.
@@ -36,6 +58,20 @@ type Entry struct {
 	// Incomplete: some entries could not be read (or, within a budget, were
 	// not reached) while measuring.
 	Incomplete bool `json:"incomplete,omitempty"`
+	// Kept is why the entry stays (Kept* constants); empty: it may go.
+	Kept string `json:"kept,omitempty"`
+}
+
+// Split separates the entries that may go from those kept.
+func Split(entries []Entry) (removable, kept []Entry) {
+	for _, e := range entries {
+		if e.Kept != "" {
+			kept = append(kept, e)
+		} else {
+			removable = append(removable, e)
+		}
+	}
+	return removable, kept
 }
 
 // Budget bounds a scan and the measuring after it: they stop after Until or
@@ -66,11 +102,13 @@ func (b *Budget) spend() bool {
 }
 
 // ScanAgent lists the snapshot and workspace directories under an agent
-// state directory older than cutoff, unmeasured (see Measure). A workspace
-// whose attempt is still open in the journal (active, by attempt ID) is
-// never listed. b bounds the scan (nil: unbounded); a directory whose
-// children it did not all look at is not listed (not known to be old).
-func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool, b *Budget) ([]Entry, error) {
+// state directory older than cutoff, unmeasured (see Measure). workspace
+// answers, for the attempt ID of a ws-<id> directory, why it stays (a Kept*
+// reason) or "" when its attempt finished with a confirmed cleanup; such an
+// entry is listed with Kept set so it is counted, and never removed. b
+// bounds the scan (nil: unbounded); a directory whose children it did not
+// all look at is not listed (not known to be old).
+func ScanAgent(stateDir string, cutoff time.Time, workspace func(attemptID string) string, b *Budget) ([]Entry, error) {
 	data := filepath.Join(stateDir, "data")
 	items, err := os.ReadDir(data)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -91,26 +129,29 @@ func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool, b *Bud
 			kind = KindSnapshot
 		case strings.HasPrefix(name, "ws-"):
 			kind = KindWorkspace
-			if active[strings.TrimPrefix(name, "ws-")] {
-				continue
-			}
 		default:
 			continue
 		}
 		if it.Type()&fs.ModeSymlink != 0 || !it.IsDir() {
 			continue
 		}
-		if e, ok := old(filepath.Join(data, name), kind, cutoff, b); ok {
-			out = append(out, e)
+		e, ok := old(filepath.Join(data, name), kind, cutoff, b)
+		if !ok {
+			continue
 		}
+		if kind == KindWorkspace && e.Kept == "" {
+			e.Kept = workspace(strings.TrimPrefix(name, "ws-"))
+		}
+		out = append(out, e)
 	}
 	return out, nil
 }
 
 // ScanRetired lists the retired agent directories next to agentDir
 // (<agentDir>.retired-*) older than cutoff, unmeasured, within b (nil:
-// unbounded).
-func ScanRetired(agentDir string, cutoff time.Time, b *Budget) ([]Entry, error) {
+// unbounded). retired answers why a retired directory stays (its journal
+// shows an attempt awaiting the operator, or cannot tell) or "".
+func ScanRetired(agentDir string, cutoff time.Time, retired func(dir string) string, b *Budget) ([]Entry, error) {
 	parent, base := filepath.Dir(agentDir), filepath.Base(agentDir)
 	items, err := os.ReadDir(parent)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -127,28 +168,38 @@ func ScanRetired(agentDir string, cutoff time.Time, b *Budget) ([]Entry, error) 
 		if !b.spend() {
 			break
 		}
-		if e, ok := old(filepath.Join(parent, it.Name()), KindRetiredAgent, cutoff, b); ok {
-			out = append(out, e)
+		e, ok := old(filepath.Join(parent, it.Name()), KindRetiredAgent, cutoff, b)
+		if !ok {
+			continue
 		}
+		if e.Kept == "" {
+			e.Kept = retired(e.Path)
+		}
+		out = append(out, e)
 	}
 	return out, nil
 }
 
+// old reports whether dir is older than cutoff (its own and its direct
+// children's modification times). A directory whose children cannot be
+// read is listed as kept (KeptUnreadable): its age is not known.
 func old(dir, kind string, cutoff time.Time, b *Budget) (Entry, bool) {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return Entry{}, false
 	}
 	newest := info.ModTime()
-	if children, err := os.ReadDir(dir); err == nil {
-		for _, c := range children {
-			if !b.spend() {
-				// Not fully looked at: not known to be old.
-				return Entry{}, false
-			}
-			if ci, err := c.Info(); err == nil && ci.ModTime().After(newest) {
-				newest = ci.ModTime()
-			}
+	children, err := os.ReadDir(dir)
+	if err != nil {
+		return Entry{Kind: kind, Path: dir, ModTime: newest.UTC(), Incomplete: true, Kept: KeptUnreadable}, true
+	}
+	for _, c := range children {
+		if !b.spend() {
+			// Not fully looked at: not known to be old.
+			return Entry{}, false
+		}
+		if ci, err := c.Info(); err == nil && ci.ModTime().After(newest) {
+			newest = ci.ModTime()
 		}
 	}
 	if !newest.Before(cutoff) {
@@ -197,6 +248,9 @@ func measure(dir string, b *Budget) (int64, bool) {
 // directories of the source, so write permission is restored on the
 // directories (never followed through links) before a second attempt.
 func Remove(e Entry) error {
+	if e.Kept != "" {
+		return errors.New("retention: a kept entry is not removed")
+	}
 	if err := os.RemoveAll(e.Path); err == nil {
 		return nil
 	}

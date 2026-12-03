@@ -11,16 +11,40 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/agent"
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"golang.org/x/sys/unix"
 )
 
+// journalOf writes the records of finished attempts (id: cleanup state)
+// into the agent journal of state.
+func journalOf(t *testing.T, state string, attempts map[string]string) {
+	t.Helper()
+	j, err := agent.OpenJournal(filepath.Join(state, "journal.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	for id, cleanup := range attempts {
+		for _, r := range []agent.Record{{Kind: agent.RecAttemptAssigned, AttemptID: id, WorkerID: domain.NewID(), RunID: domain.NewID(), Epoch: 1},
+			{Kind: agent.RecAttemptDone, AttemptID: id, Outcome: "failed", CleanupState: cleanup}} {
+			if err := j.Append(r); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // TC-248: while an agent holds its state lock, a running attempt may work
 // inside an old snapshot copy, so cleanup keeps every snapshot copy (and
-// says so) but still removes a finished workspace.
+// says so) but still removes a workspace the journal shows confirmed. A
+// workspace the journal does not know is kept and listed with its reason.
 func TestCleanupKeepsSnapshotsWhileTheAgentRuns(t *testing.T) {
 	state := t.TempDir()
 	old := time.Now().Add(-48 * time.Hour)
-	for _, name := range []string{"acquire-1", "ws-done"} {
+	done := domain.NewID()
+	journalOf(t, state, map[string]string{done: "confirmed"})
+	for _, name := range []string{"acquire-1", "ws-" + done, "ws-" + domain.NewID()} {
 		dir := filepath.Join(state, "data", name)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -45,13 +69,78 @@ func TestCleanupKeepsSnapshotsWhileTheAgentRuns(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.NodeData.Entries) != 1 || rep.NodeData.Entries[0].Kind != "workspace" || len(rep.Notes) == 0 {
+	if len(rep.NodeData.Entries) != 1 || rep.NodeData.Entries[0].Kind != "workspace" || len(rep.Notes) == 0 ||
+		len(rep.NodeData.Kept) != 1 || rep.NodeData.Kept[0].Kept != "unknown" {
 		t.Fatalf("report %s", out.String())
 	}
 	if _, err := os.Stat(filepath.Join(state, "data", "acquire-1")); err != nil {
 		t.Fatal("a snapshot copy was removed while the agent runs")
 	}
-	if _, err := os.Stat(filepath.Join(state, "data", "ws-done")); !os.IsNotExist(err) {
+	if _, err := os.Stat(rep.NodeData.Kept[0].Path); err != nil {
+		t.Fatal("the unknown workspace was removed")
+	}
+	if _, err := os.Stat(filepath.Join(state, "data", "ws-"+done)); !os.IsNotExist(err) {
 		t.Fatal("the finished workspace was kept")
+	}
+}
+
+// TC-248: cleanup --apply removes nothing it cannot show finished and
+// confirmed. With an attempt awaiting the operator, its working copy and
+// the snapshot copies (where a first attempt worked) stay; without a
+// journal every working copy stays. All are listed as kept with their
+// reason. (Retired directories are scanned only for a service
+// configuration; their rule is tested with the agent's sweep.)
+func TestCleanupKeepsWhatAwaitsTheOperator(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, "agent")
+	old := time.Now().Add(-48 * time.Hour)
+	waiting := domain.NewID()
+	mk := func(dir string) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(state)
+	journalOf(t, state, map[string]string{waiting: "uncertain"})
+	dirs := []string{filepath.Join(state, "data", "acquire-1"), filepath.Join(state, "data", "ws-"+waiting)}
+	for _, d := range dirs {
+		mk(d)
+	}
+	for _, d := range dirs {
+		if err := os.Chtimes(d, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"cleanup", "--agent-state-dir", state, "--older-than", "1d", "--apply", "--format", "json"}, &out, &errb); code != 0 {
+		t.Fatalf("apply %d %s", code, errb.String())
+	}
+	var rep cleanupReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.NodeData.Entries) != 0 || len(rep.NodeData.Kept) != 2 {
+		t.Fatalf("report %s", out.String())
+	}
+	for _, e := range rep.NodeData.Kept {
+		if e.Kept != "awaiting_operator" {
+			t.Fatalf("report %s", out.String())
+		}
+	}
+	for _, d := range dirs {
+		if _, err := os.Stat(d); err != nil {
+			t.Fatalf("%s was removed", d)
+		}
+	}
+	// Without a journal every working copy is kept (unknown).
+	if err := os.Remove(filepath.Join(state, "journal.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run(context.Background(), []string{"cleanup", "--agent-state-dir", state, "--older-than", "1d", "--apply", "--format", "json"}, &out, &errb); code != 0 {
+		t.Fatalf("apply %d %s", code, errb.String())
+	}
+	if _, err := os.Stat(dirs[1]); err != nil {
+		t.Fatalf("without a journal the working copy was removed: %s", out.String())
 	}
 }

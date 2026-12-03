@@ -68,6 +68,8 @@ type artifactSample struct {
 
 type nodeDataCleanup struct {
 	Entries []retention.Entry `json:"entries"`
+	// Kept are old directories that stay, each with its reason (kept).
+	Kept    []retention.Entry `json:"kept"`
 	Bytes   int64             `json:"bytes"`
 	Removed int               `json:"removed"`
 	Failed  int               `json:"failed"`
@@ -250,30 +252,28 @@ func cleanArtifacts(ctx context.Context, s *postgres.Store, dir string, olderTha
 }
 
 // cleanNode plans (or applies) the node part for one agent state
-// directory. Workspaces of attempts still open in the journal are kept.
+// directory. Only working copies the journal shows finished with a
+// confirmed cleanup go; the others (unfinished, awaiting the operator,
+// unknown to the journal or with no journal) are listed as kept.
 func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, rep *cleanupReport, stderr io.Writer) int {
-	active := map[string]bool{}
 	j, err := agent.ReadJournal(filepath.Join(stateDir, "journal.jsonl"))
 	switch {
-	case err == nil:
-		for id, at := range j.Attempts {
-			if at.KeepsWorkspace() {
-				active[id] = true
-			}
-		}
-	case !errors.Is(err, os.ErrNotExist):
+	case errors.Is(err, os.ErrNotExist):
+		j = nil
+		rep.Notes = append(rep.Notes, "the agent has no journal: its working copies are kept (unknown)")
+	case err != nil:
 		fmt.Fprintln(stderr, "the agent journal cannot be read; node data was not checked")
 		rep.Notes = append(rep.Notes, "agent journal unreadable: node data not checked")
 		return 1
 	}
 	cutoff := time.Now().Add(-olderThan)
-	entries, err := retention.ScanAgent(stateDir, cutoff, active, nil)
+	entries, err := retention.ScanAgent(stateDir, cutoff, agent.WorkspaceRule(j, nil), nil)
 	if err != nil {
 		fmt.Fprintln(stderr, "cannot read the agent data directory")
 		return 1
 	}
 	if retiredOf != "" {
-		retired, err := retention.ScanRetired(retiredOf, cutoff, nil)
+		retired, err := retention.ScanRetired(retiredOf, cutoff, agent.RetiredRule, nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "cannot read the state directory")
 			return 1
@@ -295,11 +295,25 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 		}
 		entries = kept
 	}
+	// The snapshot copy an attempt awaiting the operator worked in is not
+	// named in the journal: while one awaits, snapshot copies stay.
+	if agent.AwaitingOperator(j) {
+		for i, e := range entries {
+			if e.Kind == retention.KindSnapshot && e.Kept == "" {
+				entries[i].Kept = retention.KeptAwaitingOperator
+			}
+		}
+	}
 	retention.Measure(entries, nil)
+	entries, keptEntries := retention.Split(entries)
 	retention.Sort(entries)
-	n := &nodeDataCleanup{Entries: entries}
+	retention.Sort(keptEntries)
+	n := &nodeDataCleanup{Entries: entries, Kept: keptEntries}
 	if n.Entries == nil {
 		n.Entries = []retention.Entry{}
+	}
+	if n.Kept == nil {
+		n.Kept = []retention.Entry{}
 	}
 	for _, e := range entries {
 		n.Bytes += e.Bytes
@@ -343,6 +357,12 @@ func writeCleanupText(out io.Writer, r cleanupReport) {
 		fmt.Fprintf(out, "  node data: %s %d directories (%d bytes)\n", verb, len(n.Entries), n.Bytes)
 		for _, e := range n.Entries {
 			fmt.Fprintf(out, "    %-13s %s (%s, %d bytes)\n", e.Kind, e.Path, e.ModTime.Format("2006-01-02"), e.Bytes)
+		}
+		if len(n.Kept) > 0 {
+			fmt.Fprintf(out, "  node data kept although old: %d directories (remove them by hand once checked)\n", len(n.Kept))
+			for _, e := range n.Kept {
+				fmt.Fprintf(out, "    %-13s %s (%s, %d bytes, kept: %s)\n", e.Kind, e.Path, e.ModTime.Format("2006-01-02"), e.Bytes, e.Kept)
+			}
 		}
 	}
 	if r.AuditRows != nil {

@@ -336,14 +336,19 @@ func (j *Journal) Compact() error {
 		if a.Done {
 			// A finished attempt whose cleanup was not confirmed stays in the
 			// journal so its working copy keeps being protected (KeepsWorkspace).
+			// One whose cleanup was confirmed stays while its working copy
+			// (<state>/data/ws-<id>) is there: retention removes only copies
+			// the journal shows confirmed and keeps those it does not know.
+			state := a.CleanupState
 			if a.KeepsWorkspace() {
-				state := a.CleanupState
 				if a.Uncertain || state == "" {
 					state = "uncertain"
 				}
-				recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch},
-					Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
+				continue
 			}
+			recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch},
+				Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
 			continue
 		}
 		recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})

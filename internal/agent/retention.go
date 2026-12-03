@@ -18,8 +18,13 @@ import (
 // default); apply removes them. Every sweep is reported to the controller,
 // which keeps the result (retention_sweeps).
 //
-// What a sweep never removes: the workspace of an attempt the journal has
-// not closed or closed without a confirmed cleanup; a snapshot copy while
+// What a sweep never removes (counted in the report's detail as
+// <kind>_kept_<reason>): a working copy whose attempt the journal does not
+// show finished with a confirmed cleanup (unfinished, awaiting the
+// operator, or unknown to the journal); a snapshot copy without a digest
+// while an attempt awaits the operator; a retired agent directory whose
+// journal does not show every attempt confirmed; a directory that cannot be
+// read. Also never removed: a snapshot copy while
 // any attempt runs on this agent (its copy is not named anywhere a sweep
 // could check, so all are kept: detail snapshots_kept_busy); a snapshot copy
 // the controller says an unfinished run still needs (snapshots_kept_needed).
@@ -110,28 +115,25 @@ func (ag *Agent) pauseClaims(ctx context.Context) (busy bool, resume func()) {
 	}
 }
 
-// openAttempts are the attempts whose workspace must stay: those the
-// journal has not closed or closed without a confirmed cleanup (their run
-// waits for the operator), and those a worker holds.
-func (ag *Agent) openAttempts() map[string]bool {
-	open := map[string]bool{}
-	if ag.journal != nil {
-		ag.journal.With(func(j *Journal) {
-			for id, a := range j.Attempts {
-				if a.KeepsWorkspace() {
-					open[id] = true
-				}
-			}
-		})
-	}
+// workspaceRule says why a working copy stays (WorkspaceRule over the
+// journal and the attempts a worker holds) and whether an attempt awaits
+// the operator (AwaitingOperator).
+func (ag *Agent) workspaceRule() (rule func(string) string, awaiting bool) {
+	inUse := map[string]bool{}
 	ag.mu.Lock()
 	for _, w := range ag.workers {
 		if w.att != nil {
-			open[w.att.lease.AttemptID] = true
+			inUse[w.att.lease.AttemptID] = true
 		}
 	}
 	ag.mu.Unlock()
-	return open
+	if ag.journal == nil {
+		return WorkspaceRule(nil, inUse), false
+	}
+	ag.journal.With(func(j *Journal) {
+		rule, awaiting = WorkspaceRule(j, inUse), AwaitingOperator(j)
+	})
+	return rule, awaiting
 }
 
 // sweepNodeData runs one sweep and answers its report.
@@ -153,20 +155,35 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 	// The scan is bounded too (a node with millions of old files must not
 	// pause its claims or walk for long): what it did not reach waits.
 	budget := &retention.Budget{Until: time.Now().Add(retentionScanBudget), Files: retentionScanFiles}
-	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, ag.openAttempts(), budget)
+	rule, awaiting := ag.workspaceRule()
+	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, rule, budget)
 	if err == nil {
 		var retired []retention.Entry
-		retired, err = retention.ScanRetired(ag.cfg.StateDir, cutoff, budget)
+		retired, err = retention.ScanRetired(ag.cfg.StateDir, cutoff, RetiredRule, budget)
 		entries = append(entries, retired...)
 	}
 	if err != nil {
 		rep.Outcome, rep.Reason = nodeproto.SweepFailed, "node_data_unreadable"
 		return finish()
 	}
-	retention.Sort(entries)
 	// Snapshot copies: the digest the agent knows each by (none for a copy
 	// whose acquisition never finished; nothing can be pinned to it).
 	digestOf := ag.cache.byRoot()
+	// A copy without a digest may be the one an attempt awaiting the
+	// operator worked in (a first attempt works in acquire-*/workspace and
+	// the journal does not name it): kept while any attempt awaits.
+	if awaiting {
+		for i, e := range entries {
+			if e.Kind == retention.KindSnapshot && e.Kept == "" && digestOf[e.Path] == "" {
+				entries[i].Kept = retention.KeptAwaitingOperator
+			}
+		}
+	}
+	entries, kept := retention.Split(entries)
+	for _, e := range kept {
+		rep.Detail[retention.KeptKey(e.Kind, e.Kept)]++
+	}
+	retention.Sort(entries)
 	var keep []retention.Entry
 	var snapshots []retention.Entry
 	for _, e := range entries {

@@ -304,7 +304,7 @@ func (r SweepResult) valid() bool {
 	if r.Reason != "" && !sweepReasonForm.MatchString(r.Reason) {
 		return false
 	}
-	if len(r.Detail) > 16 {
+	if len(r.Detail) > 32 {
 		return false
 	}
 	for k, v := range r.Detail {

@@ -46,6 +46,30 @@ func cacheSnapshot(t *testing.T, state, digest, root string) {
 	}
 }
 
+// writeJournal appends recs to the journal in state (creating both).
+func writeJournal(t *testing.T, state string, recs ...Record) {
+	t.Helper()
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j, err := OpenJournal(filepath.Join(state, "journal.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	for _, r := range recs {
+		if err := j.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// finished are the records of an attempt that finished with cleanup state.
+func finished(id, state string) []Record {
+	return []Record{{Kind: RecAttemptAssigned, AttemptID: id, WorkerID: domain.NewID(), RunID: domain.NewID(), Epoch: 1},
+		{Kind: RecAttemptDone, AttemptID: id, Outcome: "failed", CleanupState: state}}
+}
+
 func waitSweep(t *testing.T, fc *fakeController) nodeproto.RetentionSweepReport {
 	t.Helper()
 	select {
@@ -68,7 +92,9 @@ func TestNodeRetentionSweep(t *testing.T) {
 			h := newHarness(t, "succeed")
 			data := filepath.Join(h.state, "data")
 			released, needed, orphan := filepath.Join(data, "acquire-released"), filepath.Join(data, "acquire-needed"), filepath.Join(data, "acquire-orphan")
-			ws := filepath.Join(data, "ws-"+domain.NewID())
+			wsID := domain.NewID()
+			ws := filepath.Join(data, "ws-"+wsID)
+			writeJournal(t, h.state, finished(wsID, "confirmed")...)
 			fresh := filepath.Join(data, "ws-"+domain.NewID())
 			retired := h.state + ".retired-20300101"
 			for _, d := range []string{released, needed, orphan, ws, retired} {
@@ -137,27 +163,25 @@ func TestNodeRetentionSweep(t *testing.T) {
 
 // TC-507 (node part): a working copy whose attempt finished without a
 // confirmed cleanup (its run waits for the operator) is never removed, also
-// after the journal was compacted; one whose cleanup was confirmed goes.
-func TestSweepKeepsTheWorkspaceAwaitingTheOperator(t *testing.T) {
+// after the journal was compacted; one whose cleanup was confirmed goes and
+// stays recorded by compaction while its copy is there. While an attempt
+// awaits the operator, a snapshot copy without a digest (where a first
+// attempt worked) is kept too. A working copy the journal does not know is
+// kept. A retired agent directory whose journal shows an attempt awaiting
+// the operator, or that has no journal but holds copies, is kept; one whose
+// journal shows every attempt confirmed goes. Every kept one is counted.
+func TestSweepKeepsWhatItCannotProveConfirmed(t *testing.T) {
 	h := newHarness(t, "succeed")
 	data := filepath.Join(h.state, "data")
-	waiting, confirmed := domain.NewID(), domain.NewID()
-	if err := os.MkdirAll(h.state, 0o700); err != nil {
-		t.Fatal(err)
+	waiting, confirmed, unknown := domain.NewID(), domain.NewID(), domain.NewID()
+	for _, id := range []string{waiting, confirmed, unknown} {
+		oldDir(t, filepath.Join(data, "ws-"+id))
 	}
+	oldDir(t, filepath.Join(data, "acquire-undigested"))
+	writeJournal(t, h.state, append(finished(waiting, "uncertain"), finished(confirmed, "confirmed")...)...)
 	j, err := OpenJournal(filepath.Join(h.state, "journal.jsonl"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, r := range []Record{
-		{Kind: RecAttemptAssigned, AttemptID: waiting, WorkerID: domain.NewID(), RunID: domain.NewID(), Epoch: 1},
-		{Kind: RecAttemptDone, AttemptID: waiting, Outcome: "failed", CleanupState: "uncertain"},
-		{Kind: RecAttemptAssigned, AttemptID: confirmed, WorkerID: domain.NewID(), RunID: domain.NewID(), Epoch: 1},
-		{Kind: RecAttemptDone, AttemptID: confirmed, Outcome: "failed", CleanupState: "confirmed"},
-	} {
-		if err := j.Append(r); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := j.Compact(); err != nil {
 		t.Fatal(err)
@@ -172,24 +196,47 @@ func TestSweepKeepsTheWorkspaceAwaitingTheOperator(t *testing.T) {
 	if a := read.Attempts[waiting]; a == nil || !a.KeepsWorkspace() {
 		t.Fatalf("compaction dropped the attempt awaiting the operator: %+v", a)
 	}
-	if a := read.Attempts[confirmed]; a != nil {
-		t.Fatalf("compaction kept a confirmed attempt: %+v", a)
+	if a := read.Attempts[confirmed]; a == nil || a.KeepsWorkspace() {
+		t.Fatalf("compaction dropped the confirmed attempt whose copy is there: %+v", a)
 	}
-	for _, id := range []string{waiting, confirmed} {
-		oldDir(t, filepath.Join(data, "ws-"+id))
+
+	// Retired directories: one awaiting the operator, one confirmed, one
+	// without a journal but with a working copy, one without either.
+	retiredWaiting, retiredDone := h.state+".retired-1", h.state+".retired-2"
+	retiredBare, retiredEmpty := h.state+".retired-3", h.state+".retired-4"
+	rw, rd := domain.NewID(), domain.NewID()
+	writeJournal(t, retiredWaiting, finished(rw, "uncertain")...)
+	writeJournal(t, retiredDone, finished(rd, "confirmed")...)
+	oldDir(t, filepath.Join(retiredWaiting, "data", "ws-"+rw))
+	oldDir(t, filepath.Join(retiredDone, "data", "ws-"+rd))
+	oldDir(t, filepath.Join(retiredBare, "data", "ws-"+domain.NewID()))
+	oldDir(t, retiredEmpty)
+	for _, d := range []string{retiredWaiting, retiredDone, retiredBare} {
+		old := time.Now().Add(-40 * 24 * time.Hour)
+		for _, p := range []string{filepath.Join(d, "journal.jsonl"), filepath.Join(d, "data"), d} {
+			_ = os.Chtimes(p, old, old)
+		}
 	}
+
 	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
 	cfg.RetentionMode, cfg.RetentionFirst = RetentionApply, 100*time.Millisecond
 	startAgent(t, cfg)
 	rep := waitSweep(t, h.fc)
-	if rep.Removed != 1 {
+	if rep.Removed != 3 || rep.Detail["workspace_kept_awaiting_operator"] != 1 || rep.Detail["workspace_kept_unknown"] != 1 ||
+		rep.Detail["snapshot_kept_awaiting_operator"] != 1 || rep.Detail["retired_agent_kept_awaiting_operator"] != 1 ||
+		rep.Detail["retired_agent_kept_unknown"] != 1 {
 		t.Fatalf("sweep %+v", rep)
 	}
-	if _, err := os.Stat(filepath.Join(data, "ws-"+waiting)); err != nil {
-		t.Fatalf("the working copy awaiting the operator was removed: %v", err)
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	for _, p := range []string{filepath.Join(data, "ws-"+waiting), filepath.Join(data, "ws-"+unknown), filepath.Join(data, "acquire-undigested"), retiredWaiting, retiredBare} {
+		if !exists(p) {
+			t.Fatalf("%s was removed", p)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(data, "ws-"+confirmed)); err == nil {
-		t.Fatal("the confirmed working copy was kept")
+	for _, p := range []string{filepath.Join(data, "ws-"+confirmed), retiredDone, retiredEmpty} {
+		if exists(p) {
+			t.Fatalf("%s was kept", p)
+		}
 	}
 }
 
