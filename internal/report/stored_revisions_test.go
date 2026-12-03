@@ -1,17 +1,21 @@
 package report
 
 import (
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	gobuild "go/build"
+	"go/format"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,36 +34,52 @@ import (
 // release renders for them, so a later release shows them the same way.
 var builder31Outputs = map[string]map[string]string{
 	"report.json": {
-		"markdown-summary": "6623259fa999ed7155193dc445da3630f2b05f67582a4ad6dba17bf721c49252",
-		"html-summary":     "2cd5bd20b3114908c17e36f133065227da22e49c6e572decf985bb1fd8b6ba00",
-		"markdown-full":    "949614f95892e76ae42f36643f05c25117172cf19d47170df57984de9538d707",
-		"html-full":        "d6cc89d980ac63ac2a8c2d60f67ddf87f816df28e860730ece63dbe625a9edde",
-		"json-code":        "4109d8fdc79ba3862c279e239e776f47e249449d270d46554de94953ad9330eb",
-		"json-code-free":   "550785605954ec34a55fc45676e89209dfea41db9bd4e8098c0d5c788b86c93d",
+		"markdown-summary":           "6623259fa999ed7155193dc445da3630f2b05f67582a4ad6dba17bf721c49252",
+		"html-summary":               "2cd5bd20b3114908c17e36f133065227da22e49c6e572decf985bb1fd8b6ba00",
+		"markdown-full":              "949614f95892e76ae42f36643f05c25117172cf19d47170df57984de9538d707",
+		"html-full":                  "d6cc89d980ac63ac2a8c2d60f67ddf87f816df28e860730ece63dbe625a9edde",
+		"json-code":                  "4109d8fdc79ba3862c279e239e776f47e249449d270d46554de94953ad9330eb",
+		"json-code-free":             "550785605954ec34a55fc45676e89209dfea41db9bd4e8098c0d5c788b86c93d",
+		"markdown-summary-code-free": "c045c80e4a0df4eaee9e15b377988f07155c3420fae4853bdb9421414af445e9",
+		"html-summary-code-free":     "7e01dd9a17393760b4620c0a99ef26d8ba41277e7c0feecdeec18d837470392e",
+		"markdown-full-code-free":    "46884767bbd7ec70875e85f464087b20264c4fbc445376fce0f62da425d12d15",
+		"html-full-code-free":        "4d6abd4d425e641806d7555457188dd3df6ddbf49f33369aef10cf7727de10f2",
 	},
 	"report-slices.json": {
-		"markdown-summary": "18078227fe2c8ff73e419b038832bdcf8d5c4bf538bf36911518c3bde8941ee2",
-		"html-summary":     "0cbbbd8872684dcb3f1714c266c8e120eb2f2b86e8c6458fe4c647027ab99b5a",
-		"markdown-full":    "754402897bb42902ae5701d3cd72eefa6ffdc06178a2407abe88d7782a029131",
-		"html-full":        "d48296e69021a97d66888965bdafcce2ffdd6e5dd7bc5dcdaf07691f9cac1afd",
-		"json-code":        "ed6fe1b718869c95dcbe9393b073c3bcd0b5a566aed995a1b9f81ba0ed67cc22",
-		"json-code-free":   "a50cfad400f7515f825bccb3d843ddca6b4321c53fb8fae379a34ac1240af24f",
+		"markdown-summary":           "18078227fe2c8ff73e419b038832bdcf8d5c4bf538bf36911518c3bde8941ee2",
+		"html-summary":               "0cbbbd8872684dcb3f1714c266c8e120eb2f2b86e8c6458fe4c647027ab99b5a",
+		"markdown-full":              "754402897bb42902ae5701d3cd72eefa6ffdc06178a2407abe88d7782a029131",
+		"html-full":                  "d48296e69021a97d66888965bdafcce2ffdd6e5dd7bc5dcdaf07691f9cac1afd",
+		"json-code":                  "ed6fe1b718869c95dcbe9393b073c3bcd0b5a566aed995a1b9f81ba0ed67cc22",
+		"json-code-free":             "a50cfad400f7515f825bccb3d843ddca6b4321c53fb8fae379a34ac1240af24f",
+		"markdown-summary-code-free": "62cb92fb91f3928fe531a9cf3574dd8ed7a9f349fa9083c74b86451f737f192d",
+		"html-summary-code-free":     "fc93a9aa38125f7de85ce0ceaf4506d223f9c881a05c86bd3ca13fa05ae9fd0a",
+		"markdown-full-code-free":    "9adaae0acbc2af164906b29a8a3ace199416db3ce6aaafbf9248b4f266d89327",
+		"html-full-code-free":        "2c9de75b6c8e507ac8dd2e2979114a5b61288b557de8cf0eade622af7b725d97",
 	},
 	"report-shipped-focus.json": {
-		"markdown-summary": "10e21cdba56673ba5765aa3f823e907b61438d5b2a430ce8e324d54d6d2c6398",
-		"html-summary":     "c82e91dce66d1d9a8223fcae7a7dfb06244c4b84ce4da0fc985fde9cab6935f7",
-		"markdown-full":    "bb2fede54ecb7e22690812c774943905da374b784b844e77995a4671c7622205",
-		"html-full":        "1b8e4963efd094a2986a85778954b302065963df1069e351bfe1cefd7a5c556f",
-		"json-code":        "0bf0cb9950000e7e92a491c93092254a9c283652eab83bff42f6ab5eca90b212",
-		"json-code-free":   "bb9e9ec8db52919ffd18f642ec439e948d85d469fc3d9418ab31fe0db00b6dbe",
+		"markdown-summary":           "10e21cdba56673ba5765aa3f823e907b61438d5b2a430ce8e324d54d6d2c6398",
+		"html-summary":               "c82e91dce66d1d9a8223fcae7a7dfb06244c4b84ce4da0fc985fde9cab6935f7",
+		"markdown-full":              "bb2fede54ecb7e22690812c774943905da374b784b844e77995a4671c7622205",
+		"html-full":                  "1b8e4963efd094a2986a85778954b302065963df1069e351bfe1cefd7a5c556f",
+		"json-code":                  "0bf0cb9950000e7e92a491c93092254a9c283652eab83bff42f6ab5eca90b212",
+		"json-code-free":             "bb9e9ec8db52919ffd18f642ec439e948d85d469fc3d9418ab31fe0db00b6dbe",
+		"markdown-summary-code-free": "756432151d9f45690f0ea7c11b78ee8e8e517a6566f0b5cd0a2486fb16cd2d96",
+		"html-summary-code-free":     "c203047492a02a484b5276312e6cf9bf2010270edd8e27e673f73fc9c492919b",
+		"markdown-full-code-free":    "c87987f6dadb06194ac3018a7f1d3fa2ad9b7514fa84c0e5daffb19019246943",
+		"html-full-code-free":        "679c4e5d09dde8b9882ad519f8ff9104f5cbbc3864f18ea5aee9a5cec706d649",
 	},
 	"report-pull-request.json": {
-		"markdown-summary": "a0014fad41cee68a821edfb16a64e6ba110bcbb749d84be2525cca4c90e2b5a0",
-		"html-summary":     "797cece2e5be88e84bcc7aa1fcaacc353865b1d2bb6c02026870743e21c6e32c",
-		"markdown-full":    "0e581ef9399d2a239cd6f8fcb772fdb0c5cfa5a94ebfe4422505245cf68d435f",
-		"html-full":        "55f04454489a8fdb444808df766f6847a32e58d984892de40c625ed695e3dc8b",
-		"json-code":        "1abdfe650afa1557a9ec09740a4f9ccb5db89f279d36d9a296e51b835312c4bd",
-		"json-code-free":   "5a2af4ce7622dd23175957654d2d6a4cadc84abd33ebbb3e0e118dc7b83848af",
+		"markdown-summary":           "a0014fad41cee68a821edfb16a64e6ba110bcbb749d84be2525cca4c90e2b5a0",
+		"html-summary":               "797cece2e5be88e84bcc7aa1fcaacc353865b1d2bb6c02026870743e21c6e32c",
+		"markdown-full":              "0e581ef9399d2a239cd6f8fcb772fdb0c5cfa5a94ebfe4422505245cf68d435f",
+		"html-full":                  "55f04454489a8fdb444808df766f6847a32e58d984892de40c625ed695e3dc8b",
+		"json-code":                  "1abdfe650afa1557a9ec09740a4f9ccb5db89f279d36d9a296e51b835312c4bd",
+		"json-code-free":             "5a2af4ce7622dd23175957654d2d6a4cadc84abd33ebbb3e0e118dc7b83848af",
+		"markdown-summary-code-free": "4b146f313d2dd1ec3b276e20665dbf2be8f93b91b6420d446d43e9488eb6b4f8",
+		"html-summary-code-free":     "4a0cfd6a5df922514cc4e71a412ff59191758e5d91ceed1f82b59d93ea307444",
+		"markdown-full-code-free":    "071501cbbc4c586b5056286abb7c28b95246880429f768767f9b5d5a455586a3",
+		"html-full-code-free":        "f182b1f6f3f43a1a41b2ec2a9743ae0b61bf5e19b4f5d7377b76e920b3c23f18",
 	},
 }
 
@@ -102,31 +122,43 @@ func storedRevisions(t *testing.T) []storedRevision {
 // renders them the same way.
 var builder19Outputs = map[string]map[string]string{
 	"report.json": {
-		"markdown-summary": "b0ba59ede8b152ddba3d7761e381e597d815e7620819c36d5329bdc3d2b7b0e8",
-		"html-summary":     "6000e4304f7cfe2a920d906708f8c1ce98d17fe8737931f5ab85b645cfa03f4e",
-		"markdown-full":    "ec272f83adc00f571143a846f1006e564780b15e1bfcad00ef72623a8bf843cb",
-		"html-full":        "ce52f7e31bcb59c931323bcbedd0e50c8c92918976b05e14637898e48b68fa8a",
-		"json-code":        "9bd575d2345f8c91af6a00afed3a23b938b3cb93a240d60d11431ff1dd84ed33",
-		"json-code-free":   "b6656fbfe05a7598e4c791e9951a5f122258d1f3f04d59d5291e8fd97410d5ed",
+		"markdown-summary":           "b0ba59ede8b152ddba3d7761e381e597d815e7620819c36d5329bdc3d2b7b0e8",
+		"html-summary":               "6000e4304f7cfe2a920d906708f8c1ce98d17fe8737931f5ab85b645cfa03f4e",
+		"markdown-full":              "ec272f83adc00f571143a846f1006e564780b15e1bfcad00ef72623a8bf843cb",
+		"html-full":                  "ce52f7e31bcb59c931323bcbedd0e50c8c92918976b05e14637898e48b68fa8a",
+		"json-code":                  "9bd575d2345f8c91af6a00afed3a23b938b3cb93a240d60d11431ff1dd84ed33",
+		"json-code-free":             "b6656fbfe05a7598e4c791e9951a5f122258d1f3f04d59d5291e8fd97410d5ed",
+		"markdown-summary-code-free": "147a466fcefeef75a019350a4d4eb39dce0a6098edb8f5e9623f554f284916a9",
+		"html-summary-code-free":     "496a65c94019dbd1a84296a64fe4de0227ff886f4914f98e8628e72d8229ca63",
+		"markdown-full-code-free":    "77a396a4fd4cfe312519b5807c5611b3b43ce9c6e7f99f72b4c9512380dffcbc",
+		"html-full-code-free":        "db5972ad8c639ba64ad167bf4586f74bf97353c4628bcb3dcd320b3f3247350c",
 	},
 }
 
 var builder23Outputs = map[string]map[string]string{
 	"report.json": {
-		"markdown-summary": "7d0361a4621c5e5780315b235db96fddc5a55128300b3021b4abe511334aeca6",
-		"html-summary":     "49934abad9adf2777eaf0cbaee196a035dcd853702e0d266b352d127fbf4bb2e",
-		"markdown-full":    "347d37b2813eac56eb3e452418ccb6434c6018df392060b42eacbd414ac912df",
-		"html-full":        "867b016b66f53d49a3d28d85bafd660bdf4def00bc2845629983445b5fa19246",
-		"json-code":        "d36b224fdb46a0cd2b3a81afa82d2f65441bdf57d15f410e717975a55ecc73aa",
-		"json-code-free":   "7b741a6266a035515b40b1d989469fa5714f4b9616ff7fdaaa89c5d81b87cfbc",
+		"markdown-summary":           "7d0361a4621c5e5780315b235db96fddc5a55128300b3021b4abe511334aeca6",
+		"html-summary":               "49934abad9adf2777eaf0cbaee196a035dcd853702e0d266b352d127fbf4bb2e",
+		"markdown-full":              "347d37b2813eac56eb3e452418ccb6434c6018df392060b42eacbd414ac912df",
+		"html-full":                  "867b016b66f53d49a3d28d85bafd660bdf4def00bc2845629983445b5fa19246",
+		"json-code":                  "d36b224fdb46a0cd2b3a81afa82d2f65441bdf57d15f410e717975a55ecc73aa",
+		"json-code-free":             "7b741a6266a035515b40b1d989469fa5714f4b9616ff7fdaaa89c5d81b87cfbc",
+		"markdown-summary-code-free": "57db8ce3bb2deb51712cf44c7a208c06df422ed71f6a9ef5c74be68ae05903de",
+		"html-summary-code-free":     "8bdf1d7e15733f82ce69faa7b4b8fcd40214f48e31552e04c27c9e5e6219d71c",
+		"markdown-full-code-free":    "19912eb8a6af253ccdcd8bbc421b5442b9c6c1339d273f7302e0d6e2d7aa5195",
+		"html-full-code-free":        "4d33cf1deccd6b94da6df26aa90264946663e380bfb951e6b3dbca31dc33adc3",
 	},
 	"report-slices.json": {
-		"markdown-summary": "a8d888d32ced9c03244c1dc30e7f46770a0c488b52391071819073fc7bcaed2d",
-		"html-summary":     "96a76d3d3c0c73e1b51ac849a8fc917ac89046a8c7bf1436bf458dcece3a0f8c",
-		"markdown-full":    "ca83a6bbc8c5f464cf778c2208030d11588ea269d1957c0468276b20fbcbd745",
-		"html-full":        "bf04a0fdd79f8ddc57d15792c9f69bebb3461d7e0f3dd5c2590a06af59aa3f37",
-		"json-code":        "024643d4642697061809ba749d55221658fbf9a378f4ae3a3bf497834cf3362e",
-		"json-code-free":   "4fbfec3c8990e7779578eb75969f3a4fb37b1fb0b77e7009374cb334d06683b8",
+		"markdown-summary":           "a8d888d32ced9c03244c1dc30e7f46770a0c488b52391071819073fc7bcaed2d",
+		"html-summary":               "96a76d3d3c0c73e1b51ac849a8fc917ac89046a8c7bf1436bf458dcece3a0f8c",
+		"markdown-full":              "ca83a6bbc8c5f464cf778c2208030d11588ea269d1957c0468276b20fbcbd745",
+		"html-full":                  "bf04a0fdd79f8ddc57d15792c9f69bebb3461d7e0f3dd5c2590a06af59aa3f37",
+		"json-code":                  "024643d4642697061809ba749d55221658fbf9a378f4ae3a3bf497834cf3362e",
+		"json-code-free":             "4fbfec3c8990e7779578eb75969f3a4fb37b1fb0b77e7009374cb334d06683b8",
+		"markdown-summary-code-free": "bae6223e575823d8cc730a515830d0afcd3514291fbf8017a3c8087dcfed6991",
+		"html-summary-code-free":     "fb823c3c853800da16cac2b9b178d0b63a751d654776ddd9e1d13cbc3fb15ac4",
+		"markdown-full-code-free":    "e5190449432271770470d77b85fc0db9f5fc2729c898e1899c430a12a8eaa092",
+		"html-full-code-free":        "65c5706f29ef111d0ac1159b306e922b61420900e860ac75867b69f666901f64",
 	},
 }
 
@@ -191,35 +223,55 @@ func storedBody(t *testing.T, path string) []byte {
 // of the outputs.
 func readOutputs(t *testing.T, body []byte) (map[string]string, error) {
 	t.Helper()
+	return readOutputsWith(t, body, record.Sensitive)
+}
+
+// readOutputsWith is readOutputs with the secret patterns the code-free
+// projection withholds by (the one rule the output path applies, Project).
+// The outputs are the API's: Markdown and HTML at both detail levels and
+// JSON, with and without code.
+func readOutputsWith(t *testing.T, body []byte, sensitive func([]byte) bool) (map[string]string, error) {
+	t.Helper()
 	r, err := Unmarshal(body)
 	if err != nil {
 		return nil, err
 	}
+	return renderOutputs(r, sensitive)
+}
+
+// renderOutputs are the SHA-256 digests of the outputs of a stored revision.
+func renderOutputs(r Report, sensitive func([]byte) bool) (map[string]string, error) {
 	sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 	digest := strings.Repeat("0", 64)
 	got := map[string]string{}
-	for _, detail := range []string{DetailSummary, DetailFull} {
-		got["markdown-"+detail] = sum(RenderMarkdownAt(r, digest, Korean, detail))
-		h, err := RenderHTMLAt(r, digest, Korean, detail)
+	for include, suffix := range map[bool]string{true: "", false: "-code-free"} {
+		p := project(r, include, sensitive)
+		for _, detail := range []string{DetailSummary, DetailFull} {
+			got["markdown-"+detail+suffix] = sum(RenderMarkdownAt(p, digest, Korean, detail))
+			h, err := RenderHTMLAt(p, digest, Korean, detail)
+			if err != nil {
+				return nil, err
+			}
+			got["html-"+detail+suffix] = sum(h)
+		}
+		b, err := MarshalStored(p)
 		if err != nil {
 			return nil, err
 		}
-		got["html-"+detail] = sum(h)
-	}
-	for include, key := range map[bool]string{true: "json-code", false: "json-code-free"} {
-		b, err := MarshalStored(Project(r, include))
-		if err != nil {
-			return nil, err
+		if include {
+			got["json-code"] = sum(b)
+		} else {
+			got["json-code-free"] = sum(b)
 		}
-		got[key] = sum(b)
 	}
 	return got, nil
 }
 
 // changedRules are rule changes a later release could make. Each must make
 // build-time validation of a revision that carries the derived value fail
-// (the check still exists where it belongs), and none may change whether or
-// how a stored revision opens.
+// (the check still exists where it belongs). None may change whether a
+// stored revision opens, and none may change what it renders, except the
+// ones mayWithhold names.
 func changedRules() map[string]func(*rules) {
 	return map[string]func(*rules){
 		"summary counts one more finding": func(x *rules) {
@@ -335,10 +387,19 @@ func changedRules() map[string]func(*rules) {
 	}
 }
 
-// TC-601, TC-602: a pinned stored revision (builders 19, 23, 28 to 31) opens and renders
-// byte for byte whatever a later release changes in the rules the builder
-// derived its values with, while build-time validation still fails on the
-// changed rule wherever a pinned revision carries the derived value.
+// mayWithhold are the changed rules the output path applies at output time:
+// under them a code-free export may withhold more (TestCodeFreeProjectionOnlyWithholds),
+// so its outputs are not compared byte for byte.
+var mayWithhold = map[string]bool{"secret patterns match everything": true}
+
+// TC-601, TC-602: for each changed rule, build-time validation fails on a
+// pinned revision that carries the value the rule decides (so the check is
+// still made, at build time). Every pinned revision (builders 19, 23, 28 to
+// 31) renders, with the changed rule in force where the output path applies
+// one, byte for byte as pinned, code-free outputs under mayWithhold rules
+// apart. That the read path and the renderers apply no other rule is shown
+// by the call graph tests, not here: read-time validation takes no rules, so
+// it passes under every changed rule by construction.
 func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 	revisions := storedRevisions(t)
 	for _, rev := range revisions {
@@ -387,14 +448,32 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			x := currentRules()
 			change(x)
+			withheld := 0
+			for _, rev := range revisions {
+				got, err := readOutputsWith(t, rev.body, x.sensitive)
+				if err != nil {
+					t.Fatalf("%s does not render: %v", rev.name, err)
+				}
+				for key, want := range rev.outputs {
+					if mayWithhold[name] && strings.HasSuffix(key, "-code-free") {
+						if got[key] != want {
+							withheld++
+						}
+						continue
+					}
+					if got[key] != want {
+						t.Errorf("%s %s: the output changed under the changed rule", rev.name, key)
+					}
+				}
+			}
+			if mayWithhold[name] && withheld == 0 {
+				t.Error("no code-free output depends on this rule; drop it from mayWithhold")
+			}
 			failed := []string{}
 			for _, rev := range all {
 				r, err := Unmarshal(rev.body)
 				if err != nil {
 					t.Fatalf("%s does not open: %v", rev.name, err)
-				}
-				if err := validateReport(r, nil); err != nil {
-					t.Fatalf("%s: read-time validation fails: %v", rev.name, err)
 				}
 				if validateReport(r, x) != nil {
 					failed = append(failed, rev.name)
@@ -405,6 +484,75 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 			}
 			t.Logf("build-time validation fails for %s", strings.Join(failed, ", "))
 		})
+	}
+}
+
+// TC-602: the code-free projection is the one rule the output path applies
+// today (renderPolicies). Whatever the secret patterns are, it only withholds
+// a requirement constraint an earlier builder showed in the export with code
+// (never alters or adds one), keeps every constraint the patterns do not
+// flag, changes nothing else, and its result still opens.
+func TestCodeFreeProjectionOnlyWithholds(t *testing.T) {
+	never := func([]byte) bool { return false }
+	always := func([]byte) bool { return true }
+	constraints := 0
+	for _, rev := range storedRevisions(t) {
+		r, err := Unmarshal(rev.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Environment == nil || !r.Export.IncludeCode {
+			continue
+		}
+		strip := func(p Report) []byte {
+			c := *p.Environment
+			c.Requirements = slices.Clone(c.Requirements)
+			for i := range c.Requirements {
+				c.Requirements[i].Constraint = nil
+			}
+			p.Environment = &c
+			b, err := MarshalStored(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		var rest []byte
+		for name, sensitive := range map[string]func([]byte) bool{"today": record.Sensitive, "never": never, "always": always} {
+			p := project(r, false, sensitive)
+			if err := ValidateStored(p); err != nil {
+				t.Fatalf("%s %s: the code-free projection does not open: %v", rev.name, name, err)
+			}
+			if b := strip(p); rest == nil {
+				rest = b
+			} else if !bytes.Equal(rest, b) {
+				t.Errorf("%s %s: the secret patterns change more than constraints", rev.name, name)
+			}
+			for i, q := range r.Environment.Requirements {
+				got := p.Environment.Requirements[i].Constraint
+				if q.Constraint == nil {
+					if got != nil {
+						t.Errorf("%s %s: requirement %d gained a constraint", rev.name, name, i)
+					}
+					continue
+				}
+				constraints++
+				pattern := requirementConstraintPattern.MatchString(*q.Constraint)
+				switch {
+				case got != nil && *got != *q.Constraint:
+					t.Errorf("%s %s: requirement %d constraint altered", rev.name, name, i)
+				case got != nil && !pattern:
+					t.Errorf("%s %s: requirement %d keeps a constraint that is not version text", rev.name, name, i)
+				case name == "always" && got != nil:
+					t.Errorf("%s: requirement %d keeps a constraint every pattern flags", rev.name, i)
+				case name == "never" && pattern && got == nil:
+					t.Errorf("%s: requirement %d withholds a constraint no pattern flags", rev.name, i)
+				}
+			}
+		}
+	}
+	if constraints == 0 {
+		t.Fatal("no pinned revision with code carries a requirement constraint")
 	}
 }
 
@@ -431,22 +579,13 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 // What it does not see: a value stored in an interface-typed field or
 // returned as a non-error interface; a call through a func-typed field or
 // variable other than *rules whose assignment is not in reached code; init
-// functions. Project and the renderers are not roots: they run after the
-// read-time validation and may apply today's rules to what they show (the
-// code-free projection withholds a requirement constraint today's secret
-// patterns flag, docs/DECISIONS.md A107 4), which changes output, never
-// whether a revision opens.
+// functions. The output path is walked the same way by
+// TestRenderPathAppliesOnlyDeclaredRules, and the rules of other packages
+// both paths depend on are pinned by TestOutsideRulesOfStoredRevisionsArePinned.
 func TestReadPathDoesNotReachRuleHelpers(t *testing.T) {
-	forbidden := map[string]bool{}
-	for _, name := range strings.Fields(`PathClass LegacyPathClass Sensitive ProseText ClaimsExecution SafePath SafeDiagnosticText SourceKind
-		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
-		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
-		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules SafeExcerptText`) {
-		forbidden[name] = true
-	}
+	forbidden := ruleHelpers()
 	g := loadCallGraph(t)
-	read := g.reach(t, "OpenStored", "ValidateStored", "Decode", "Unmarshal", "MarshalStored")
+	read := g.reach(t, readRoots...)
 	for fn, via := range read {
 		if forbidden[fn.name] {
 			t.Errorf("reading reaches %s: %s", fn, chain(read, fn, via))
@@ -469,13 +608,170 @@ func TestReadPathDoesNotReachRuleHelpers(t *testing.T) {
 	}
 }
 
+// ruleHelpers are the rules a builder derives stored values with: the
+// read path reaches none of them, and the output path only those
+// renderPolicies names.
+func ruleHelpers() map[string]bool {
+	forbidden := map[string]bool{}
+	for _, name := range strings.Fields(`PathClass LegacyPathClass Sensitive ProseText ClaimsExecution SafePath SafeDiagnosticText SourceKind
+		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
+		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
+		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
+		validAdditionalObservation currentRules SafeExcerptText`) {
+		forbidden[name] = true
+	}
+	return forbidden
+}
+
+// readRoots open a stored revision; renderRoots turn an opened one into what
+// a reader sees: the renderers, the JSON projection, SARIF, the fix request
+// and the pull-request review comment.
+var (
+	readRoots   = []string{"OpenStored", "ValidateStored", "Decode", "Unmarshal", "MarshalStored"}
+	renderRoots = []string{"RenderMarkdownAt", "RenderHTMLAt", "RenderMarkdown", "RenderHTML", "RenderSARIF", "Project",
+		"BuildFixRequest", "ActionItems", "BuildReviewComment"}
+)
+
+// renderPolicies are the rule helpers the output path may reach, each with
+// the one declaration allowed to reach it (docs/DECISIONS.md A107 4):
+//   - Sensitive, from Project: an output-time policy. The code-free
+//     projection withholds a requirement constraint today's secret patterns
+//     flag, so a later release may withhold more in an old revision's
+//     code-free export, never show more (TestCodeFreeProjectionOnlyWithholds).
+//   - decideOpening, from earlierOpening: the fallback for a revision of a
+//     builder before OpeningSince, which stored no opening. A change to it
+//     changes the pinned outputs of builders 19, 23 and 28.
+var renderPolicies = map[string]string{"Sensitive": "Project", "decideOpening": "earlierOpening"}
+
+// TC-601, TC-602: the output path, walked like the read path from
+// renderRoots, reaches no rule helper but those renderPolicies names, and
+// those only from the declaration named there. A rule an earlier builder
+// applied at output time is a copy in this package (secondaryPath,
+// legacyThirdPartyPath), so it cannot move with the rule the builder uses
+// today. DefaultSecondary is the builder's secondary-path rule.
+func TestRenderPathAppliesOnlyDeclaredRules(t *testing.T) {
+	forbidden := ruleHelpers()
+	forbidden["DefaultSecondary"] = true
+	forbidden["ThirdPartyDirectory"] = true
+	g := loadCallGraph(t)
+	out := g.reach(t, renderRoots...)
+	seen := map[string]bool{}
+	for n := range out {
+		ast.Inspect(n.body, func(node ast.Node) bool {
+			id, ok := node.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			obj := n.info.Uses[id]
+			if fn, ok := obj.(*types.Func); ok {
+				obj = fn.Origin()
+			}
+			m := g.nodes[obj]
+			if m == nil || !forbidden[m.name] {
+				return true
+			}
+			if renderPolicies[m.name] == n.name {
+				seen[m.name] = true
+			} else {
+				t.Errorf("the output path reaches %s from %s: %s", m, n, chain(out, n, out[n]))
+			}
+			return true
+		})
+	}
+	for name := range renderPolicies {
+		if !seen[name] {
+			t.Errorf("the output path no longer reaches %s; drop it from renderPolicies and docs/DECISIONS.md A107", name)
+		}
+	}
+	if len(out) < 300 {
+		t.Fatalf("the output path reaches only %d declarations", len(out))
+	}
+}
+
+// pinnedOutsideRules are SHA-256 digests, by CODEYE package, of the source of
+// every declaration outside this package the read path and the output path
+// reach (renderPolicies apart), with the values of the constants they use.
+// They are rules this package does not own: domain.ValidateEvidencePath,
+// obsdoc.SafeText, the identifier formats of record, envdoc, resultdoc and
+// faildoc, gograph's validation and graph walks, domain.RepositoryHost. A
+// change that would refuse or show differently a value an earlier builder
+// stored must keep the old behaviour for revisions of that builder (gate it
+// on the builder version) or copy the old rule here; then pin the new digest
+// (docs/DECISIONS.md A107 6).
+var pinnedOutsideRules = map[string]string{
+	"domain":                    "7f301f5552949577cb34fed00e037521ec1209cd091ff3434a1a08f1e0a59c73",
+	"progress":                  "46433e4eea307be9ff120c9abb8e1fe9e915d06755baa1449e1165c3d41c491c",
+	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
+	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",
+	"worker/discovery/envdoc":   "96d574c869d65d7e25c81c8ada42d4ed989433e1158427d4e5d07b599fa132bd",
+	"worker/review/record":      "deb9bb01dd3918c0076a08ce4f00690a4b9d3b48373b56a3165cac25a766e6e0",
+	"worker/testexec/faildoc":   "bc07a68a2c8f65630e1d0e4d2f6209c2ade6e95862a029f8888cef8509710df2",
+	"worker/testexec/resultdoc": "537edeba4e26c34230ca58c29e80d2692aad92189c3710144104b6622bdb38d7",
+}
+
+// TC-601: a change to a rule of another package that reading or rendering a
+// stored revision depends on is seen here, not by a reader of an old revision.
+func TestOutsideRulesOfStoredRevisionsArePinned(t *testing.T) {
+	g := loadCallGraph(t)
+	for name := range renderPolicies {
+		g.stop[name] = true
+	}
+	out := g.reach(t, append(slices.Clone(readRoots), renderRoots...)...)
+	var nodes []*graphNode
+	for n := range out {
+		if n.pkg != modulePath+"/internal/report" {
+			nodes = append(nodes, n)
+		}
+	}
+	slices.SortFunc(nodes, func(a, b *graphNode) int { return strings.Compare(a.label, b.label) })
+	src := map[string]*bytes.Buffer{}
+	for _, n := range nodes {
+		pkg := strings.TrimPrefix(n.pkg, modulePath+"/internal/")
+		if src[pkg] == nil {
+			src[pkg] = &bytes.Buffer{}
+		}
+		b := src[pkg]
+		fmt.Fprintf(b, "%s\n", n.label)
+		if err := format.Node(b, g.fset, n.body); err != nil {
+			t.Fatal(err)
+		}
+		consts := map[string]string{}
+		ast.Inspect(n.body, func(node ast.Node) bool {
+			if id, ok := node.(*ast.Ident); ok {
+				if c, ok := n.info.Uses[id].(*types.Const); ok && c.Pkg() != nil && strings.HasPrefix(c.Pkg().Path(), modulePath+"/") {
+					consts[c.Pkg().Path()+"."+c.Name()] = c.Val().ExactString()
+				}
+			}
+			return true
+		})
+		for _, k := range slices.Sorted(maps.Keys(consts)) {
+			fmt.Fprintf(b, "\n%s = %s", k, consts[k])
+		}
+		b.WriteString("\n")
+	}
+	for _, name := range []string{"domain", "worker/analysis/obsdoc"} {
+		if src[name] == nil {
+			t.Errorf("nothing of %s is reached", name)
+		}
+	}
+	for pkg, b := range src {
+		s := sha256.Sum256(b.Bytes())
+		if got := hex.EncodeToString(s[:]); pinnedOutsideRules[pkg] != got {
+			t.Errorf("%s changed (sha256 %s, pinned %s): keep what an earlier builder stored readable and shown as before, then pin it", pkg, got, pinnedOutsideRules[pkg])
+		}
+	}
+	if len(src) != len(pinnedOutsideRules) {
+		t.Errorf("%d packages reached, %d pinned", len(src), len(pinnedOutsideRules))
+	}
+}
+
 const modulePath = "github.com/jihoon22-lee/CODEYE"
 
 // graphNode is a function, method or package-level variable declaration.
 type graphNode struct {
-	name, label string
-	body        ast.Node
-	info        *types.Info
+	name, label, pkg string
+	body             ast.Node
+	info             *types.Info
 }
 
 func (n *graphNode) String() string { return n.label }
@@ -486,13 +782,14 @@ type callGraph struct {
 	pkgs    map[string]*types.Package
 	nodes   map[types.Object]*graphNode
 	methods map[string][]*types.Func // CODEYE methods by name
+	stop    map[string]bool          // declarations the walk does not enter
 }
 
 func loadCallGraph(t *testing.T) *callGraph {
 	t.Helper()
 	fset := token.NewFileSet()
 	g := &callGraph{fset: fset, std: importer.ForCompiler(fset, "source", nil), pkgs: map[string]*types.Package{},
-		nodes: map[types.Object]*graphNode{}, methods: map[string][]*types.Func{}}
+		nodes: map[types.Object]*graphNode{}, methods: map[string][]*types.Func{}, stop: map[string]bool{}}
 	if _, err := g.Import(modulePath + "/internal/report"); err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +836,7 @@ func (g *callGraph) Import(path string) (*types.Package, error) {
 			switch decl := decl.(type) {
 			case *ast.FuncDecl:
 				fn := info.Defs[decl.Name].(*types.Func)
-				g.nodes[fn] = &graphNode{name: fn.Name(), label: fn.FullName(), body: decl, info: info}
+				g.nodes[fn] = &graphNode{name: fn.Name(), label: fn.FullName(), pkg: path, body: decl, info: info}
 				if decl.Recv != nil {
 					g.methods[fn.Name()] = append(g.methods[fn.Name()], fn)
 				}
@@ -548,7 +845,7 @@ func (g *callGraph) Import(path string) (*types.Package, error) {
 					if vs, ok := spec.(*ast.ValueSpec); ok {
 						for _, id := range vs.Names {
 							if v, ok := info.Defs[id].(*types.Var); ok {
-								g.nodes[v] = &graphNode{name: v.Name(), label: path + "." + v.Name(), body: vs, info: info}
+								g.nodes[v] = &graphNode{name: v.Name(), label: path + "." + v.Name(), pkg: path, body: vs, info: info}
 							}
 						}
 					}
@@ -576,7 +873,7 @@ func (g *callGraph) reach(t *testing.T, roots ...string) map[*graphNode]*graphNo
 			obj = fn.Origin()
 		}
 		n := g.nodes[obj]
-		if n == nil {
+		if n == nil || g.stop[n.name] {
 			return
 		}
 		if _, ok := reached[n]; !ok {
@@ -772,6 +1069,14 @@ func TestStoredRevisionsKeepStructuralChecks(t *testing.T) {
 				}
 			}
 			t.Fatal("no tool finding")
+		},
+		"triaged count contradicts the groups": func(m map[string]any) {
+			d := m["code_review"].(map[string]any)["diagnostic_triage"].(map[string]any)
+			d["triaged"], d["interpreted"] = d["triaged"].(float64)+1, float64(0)
+		},
+		"triage counts more than the diagnostics": func(m map[string]any) {
+			d := m["code_review"].(map[string]any)["diagnostic_triage"].(map[string]any)
+			d["diagnostics"] = d["triaged"].(float64) + d["interpreted"].(float64) - 1
 		},
 		"excerpt with a control character": func(m map[string]any) {
 			for _, f := range m["findings"].([]any) {

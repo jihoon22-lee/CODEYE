@@ -51,6 +51,12 @@ func ValidateBuilt(r Report) error { return validateReport(r, currentRules()) }
 // reader of stored reports uses it through Unmarshal.
 func ValidateStored(r Report) error { return validateReport(r, nil) }
 
+// relatedNoteBytes bounds the text of a related diagnostic note, as the
+// analyzer document bounds it. Reading checks it too, so a later builder that
+// lowers it must keep this bound for revisions of earlier builders
+// (docs/DECISIONS.md A107 6).
+const relatedNoteBytes = 8192
+
 // validateReport checks r; x are the rules of build-time validation (nil for
 // a stored revision).
 func validateReport(r Report, x *rules) error {
@@ -253,7 +259,7 @@ func validateReport(r Report, x *rules) error {
 		for _, related := range o.Related {
 			loc := related.Location
 			if !obsdoc.ValidRelatedKind(related.Kind) || (loc != nil) != (related.LocationState == obsdoc.LocationResolved) ||
-				related.RawMessage != nil && (!r.Export.IncludeCode || !obsdoc.SafeText(*related.RawMessage, 8192) || !x.diagnosticText(*related.RawMessage)) {
+				related.RawMessage != nil && (!r.Export.IncludeCode || !obsdoc.SafeText(*related.RawMessage, relatedNoteBytes) || !x.diagnosticText(*related.RawMessage)) {
 				return invalidf("invalid related diagnostic note")
 			}
 			if loc != nil && (loc.SnapshotID != r.Inputs.SnapshotID || domain.ValidateEvidencePath(loc.Path) != nil ||
@@ -600,7 +606,16 @@ func validateRuleContext(c *RuleContext, includeCode bool) error {
 // free text of findings and every model statement of the sections that is
 // not a fixed builder template, so neither code nor tool/model text reaches
 // the code-free export.
-func Project(r Report, includeCode bool) Report {
+//
+// The projection depends on the stored bytes and on one rule of today: a
+// requirement constraint that today's secret patterns flag is withheld
+// (keepConstraint). That is an output-time policy and only ever withholds a
+// constraint the stored revision holds; it never adds or changes one
+// (docs/DECISIONS.md A107 4).
+func Project(r Report, includeCode bool) Report { return project(r, includeCode, record.Sensitive) }
+
+// project is Project with the secret patterns the projection withholds by.
+func project(r Report, includeCode bool, sensitive func([]byte) bool) Report {
 	if includeCode {
 		return r
 	}
@@ -713,7 +728,7 @@ func Project(r Report, includeCode bool) Report {
 		}
 		out.Findings[i] = g
 	}
-	projectSections(&out, r)
+	projectSections(&out, r, sensitive)
 	return out
 }
 

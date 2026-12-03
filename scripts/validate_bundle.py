@@ -583,6 +583,15 @@ def main() -> None:
     bad = copy.deepcopy(verify_example)
     del bad["builders"][0]["policy"]
     expect_invalid("report verify builder without its policy pass", validators["report-verify.schema.json"].validate, bad)
+    stopped = copy.deepcopy(verify_example)
+    stopped["stopped_at"] = stopped["builders"][3]["failures"][0]["report_id"]
+    stopped["builders"][3]["failures"][0]["reason"] = "render_timeout"
+    stopped["builders"][3]["reasons"] = {"render_timeout": 1}
+    stopped["complete"] = False
+    validators["report-verify.schema.json"].validate(stopped)
+    bad = copy.deepcopy(stopped)
+    bad["complete"] = True
+    expect_invalid("report verify stopped at a revision but complete", validators["report-verify.schema.json"].validate, bad)
     role_calls = copy.deepcopy(published)
     role_calls["coverage"]["review_calls"] = [
         {key: call[key] for key in ("role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")}

@@ -391,6 +391,73 @@ func TestOpenStoredReasons(t *testing.T) {
 	}
 }
 
+// TC-614: a revision whose check does not finish within --revision-timeout
+// fails with render_timeout, and the walk stops there instead of hanging:
+// exit 1, complete false, stopped_at and last_report_id name it, and
+// resuming after it reads the rest.
+func TestReportVerifyStopsAtARevisionThatDoesNotRender(t *testing.T) {
+	pool, _ := isolatedStore(t)
+	_, reports, corrupt, foreign, policy := seedStoredReports(t, pool)
+	ids := []string{corrupt, foreign, policy}
+	for _, r := range reports {
+		ids = append(ids, r.id)
+	}
+	slices.Sort(ids)
+	stuck := ids[2]
+	release, finished := make(chan struct{}), make(chan struct{})
+	check := checkRevision
+	checkRevision = func(rec postgres.ReportRecord) (string, string, []string) {
+		if rec.ID == stuck {
+			defer close(finished)
+			<-release
+		}
+		return check(rec)
+	}
+	t.Cleanup(func() { checkRevision = check })
+
+	start := time.Now()
+	code, out, stderr := cli(t, "report", "verify", "--format", "json", "--revision-timeout", "300ms")
+	elapsed := time.Since(start)
+	close(release)
+	<-finished
+	var res verifyResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatal(err)
+	}
+	checkVerifySchema(t, []byte(out))
+	if code != verifyFailures || res.Outcome != "failures" || res.Verified != 3 || res.Complete || res.StoppedAt == nil || *res.StoppedAt != stuck ||
+		res.LastReportID == nil || *res.LastReportID != stuck || !strings.Contains(stderr, "--after "+stuck) || elapsed > time.Minute {
+		t.Fatalf("exit %d after %s: %s %s", code, elapsed, out, stderr)
+	}
+	timedOut := 0
+	for _, b := range res.Builders {
+		for _, f := range b.Failures {
+			if f.Reason == reasonRenderTimeout {
+				if f.ReportID != stuck || f.Format != "" || b.Reasons[reasonRenderTimeout] != 1 {
+					t.Errorf("failure %+v of builder %+v", f, b)
+				}
+				timedOut++
+			}
+		}
+	}
+	if timedOut != 1 {
+		t.Fatalf("render_timeout failures: %d", timedOut)
+	}
+	var text strings.Builder
+	printVerify(&text, res)
+	if !strings.Contains(text.String(), "stopped report "+stuck) || !strings.Contains(text.String(), "continue with --after "+stuck) ||
+		!strings.Contains(text.String(), reasonRenderTimeout+" 1") {
+		t.Fatalf("text: %q", text.String())
+	}
+
+	checkRevision = check
+	_, out, _ = cli(t, "report", "verify", "--after", stuck, "--format", "json")
+	var rest verifyResult
+	if err := json.Unmarshal([]byte(out), &rest); err != nil || rest.Verified != len(ids)-3 || !rest.Complete || rest.StoppedAt != nil {
+		t.Fatalf("rest: %s", out)
+	}
+}
+
 // TC-610: usage errors exit 2 before any database is opened.
 func TestReportVerifyArguments(t *testing.T) {
 	t.Setenv("CODEYE_DATABASE_URL", "")
@@ -398,7 +465,7 @@ func TestReportVerifyArguments(t *testing.T) {
 	for _, args := range [][]string{
 		{"report"}, {"report", "export"}, {"report", "verify", "--format", "xml"}, {"report", "verify", "--project", "x"},
 		{"report", "verify", "--after", "x"}, {"report", "verify", "--limit", "-1"}, {"report", "verify", "--failures", "1001"},
-		{"report", "verify", "--timeout", "0s"}, {"report", "verify", "extra"},
+		{"report", "verify", "--timeout", "0s"}, {"report", "verify", "--revision-timeout", "0s"}, {"report", "verify", "extra"},
 	} {
 		if code, out, stderr := cli(t, args...); code != verifyUsage || out != "" || stderr == "" {
 			t.Errorf("%v: code %d out %q err %q", args, code, out, stderr)

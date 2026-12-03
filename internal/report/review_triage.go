@@ -377,7 +377,13 @@ func validateDiagnosticTriage(r Report, x *rules) error {
 			interp++
 		}
 	}
-	if d.Diagnostics < 0 || d.Triaged < 0 || d.Interpreted < 0 || x.built() && (d.Diagnostics != len(eligible) || d.Triaged != triaged || d.Interpreted != interp) {
+	// Triaged counts the revision's own groups: every builder that stored a
+	// triage let a group name only diagnostics it counted, once. Which
+	// observations are diagnostics and which an interpretation carries are
+	// rules of the builder, so Diagnostics and Interpreted are recomputed at
+	// build time only; read-time checks what holds for any rule.
+	if d.Triaged != len(seen) || d.Interpreted < 0 || d.Triaged+d.Interpreted > d.Diagnostics || d.Diagnostics > len(known) ||
+		x.built() && (d.Diagnostics != len(eligible) || d.Triaged != triaged || d.Interpreted != interp) {
 		return invalidf("diagnostic triage counts do not follow from the observations")
 	}
 	for _, l := range d.Limitations {

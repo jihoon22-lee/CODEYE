@@ -18,8 +18,10 @@ import (
 // is repository text and is withheld like a tool message.
 var requirementConstraintPattern = regexp.MustCompile(`^[0-9A-Za-z.*^~<>=!, |+_-]{1,64}$`)
 
-func keepConstraint(s string) bool {
-	return requirementConstraintPattern.MatchString(s) && !record.Sensitive([]byte(s))
+// keepConstraint reports a requirement constraint the code-free projection
+// keeps: version-constraint text that the given secret patterns do not flag.
+func keepConstraint(s string, sensitive func([]byte) bool) bool {
+	return requirementConstraintPattern.MatchString(s) && !sensitive([]byte(s))
 }
 
 // sectionsExpected reports whether a revision of this builder version must
@@ -560,13 +562,13 @@ func validateDocumentationGaps(d *DocumentsSection, includeCode bool, x *rules) 
 // statement becomes the omission label (as finding prose does) and a
 // requirement constraint that is not version-constraint text is withheld.
 // Paths, lines, codes, counts and blob hashes stay, as in findings.
-func projectSections(out *Report, r Report) {
+func projectSections(out *Report, r Report, sensitive func([]byte) bool) {
 	if e := r.Environment; e != nil {
 		c := *e
 		c.Evidence = projectSectionEvidence(e.Evidence)
 		c.Requirements = make([]EnvRequirement, len(e.Requirements))
 		for i, q := range e.Requirements {
-			if q.Constraint != nil && !keepConstraint(*q.Constraint) {
+			if q.Constraint != nil && !keepConstraint(*q.Constraint, sensitive) {
 				q.Constraint = nil
 			}
 			c.Requirements[i] = q

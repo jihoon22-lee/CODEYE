@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/progress"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // exampleReport reads examples/report.json (the builder's output for
@@ -227,7 +228,7 @@ func TestCodeFreeSections(t *testing.T) {
 		t.Fatal("code-free projection lost section structure")
 	}
 	for _, q := range p.Environment.Requirements {
-		if q.Constraint == nil || !keepConstraint(*q.Constraint) {
+		if q.Constraint == nil || !keepConstraint(*q.Constraint, record.Sensitive) {
 			t.Fatalf("version constraint %+v withheld", q)
 		}
 	}

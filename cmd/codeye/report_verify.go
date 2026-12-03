@@ -29,6 +29,11 @@ const (
 	defaultVerifyFailures = 20
 	maxVerifyFailures     = 1000
 	defaultVerifyTimeout  = 2 * time.Hour
+	// defaultRevisionTimeout bounds the exports and the policy pass of one
+	// revision. Rendering is linear in the body (docs/OPERATIONS.md#저장-보고서-확인:
+	// a 100 MB body takes seconds), so a revision that needs minutes is a
+	// renderer fault, not a large report.
+	defaultRevisionTimeout = 5 * time.Minute
 )
 
 // Exit codes of codeye report verify: the operator CLI's 0, 1 and 2. A
@@ -48,10 +53,13 @@ const (
 	reasonInvalid        = report.StoredInvalid
 	reasonRenderFailed   = "render_failed"
 	reasonRenderPanic    = "render_panic"
+	reasonRenderTimeout  = "render_timeout"
 )
 
-// verifyExports are the exports the API serves for a stored revision; every
-// one is rendered in memory and discarded.
+// verifyExports are the exports the API serves for a stored revision. They
+// are rendered one at a time, each from the stored bytes as the API does, and
+// each is dropped before the next: a revision holds its body, one decoded
+// report (and its projection) and one rendered export in memory at a time.
 var verifyExports = []struct {
 	format, detail string
 	includeCode    bool
@@ -70,6 +78,7 @@ type verifyFailure struct {
 	Revision int    `json:"revision"`
 	Reason   string `json:"reason"`
 	// Format is the export that failed (render_failed, render_panic).
+	// render_timeout names none: the exports run in order and the walk stops.
 	Format string `json:"format,omitempty"`
 }
 
@@ -130,6 +139,9 @@ type verifyResult struct {
 	LastReportID   *string         `json:"last_report_id"`
 	Builders       []verifyBuilder `json:"builders"`
 	RefusedBecause string          `json:"refused_because,omitempty"`
+	// StoppedAt is the revision that did not render within --revision-timeout
+	// (reason render_timeout); the walk ended there.
+	StoppedAt *string `json:"stopped_at,omitempty"`
 }
 
 // reportCommand handles `codeye report verify`; args follow the word "report".
@@ -144,7 +156,7 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 	}
 	var project, after, format string
 	limit, failures := 0, defaultVerifyFailures
-	timeout := defaultVerifyTimeout
+	timeout, revisionTimeout := defaultVerifyTimeout, defaultRevisionTimeout
 	strict := false
 	if !parse("report verify", rest, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&project, "project", "", "")
@@ -153,6 +165,7 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 		fs.IntVar(&failures, "failures", defaultVerifyFailures, "")
 		fs.StringVar(&format, "format", "text", "")
 		fs.DurationVar(&timeout, "timeout", defaultVerifyTimeout, "")
+		fs.DurationVar(&revisionTimeout, "revision-timeout", defaultRevisionTimeout, "")
 		fs.BoolVar(&strict, "strict-policy", false, "")
 	}) {
 		return verifyUsage
@@ -164,12 +177,13 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 	case project != "" && !domain.ValidID(project), after != "" && !domain.ValidID(after):
 		fmt.Fprintln(stderr, "--project must be a project ID and --after a report ID")
 		return verifyUsage
-	case limit < 0 || failures < 0 || failures > maxVerifyFailures || timeout <= 0:
-		fmt.Fprintf(stderr, "--limit must be 0 (all) or more, --failures 0..%d and --timeout positive\n", maxVerifyFailures)
+	case limit < 0 || failures < 0 || failures > maxVerifyFailures || timeout <= 0 || revisionTimeout <= 0:
+		fmt.Fprintf(stderr, "--limit must be 0 (all) or more, --failures 0..%d, --timeout and --revision-timeout positive\n", maxVerifyFailures)
 		return verifyUsage
 	}
 	return withStoreFor(ctx, timeout, stderr, func(ctx context.Context, s *postgres.Store) int {
-		res, code := verifyStoredReports(ctx, s, project, after, limit, failures, strict)
+		res, code := verifyStoredReports(ctx, s, verifyOptions{project: project, after: after, limit: limit, failures: failures,
+			strict: strict, revisionTimeout: revisionTimeout})
 		if format == "json" {
 			_ = printJSON(out, res)
 		} else {
@@ -178,13 +192,25 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 		if res.Outcome == "database_error" {
 			fmt.Fprintln(stderr, "reading the stored reports failed; the counts cover the revisions read before")
 		}
+		if res.StoppedAt != nil {
+			fmt.Fprintf(stderr, "report %s did not render within --revision-timeout %s; the walk stopped there (resume with --after %s)\n",
+				*res.StoppedAt, revisionTimeout, *res.StoppedAt)
+		}
 		return code
 	})
 }
 
+type verifyOptions struct {
+	project, after  string
+	limit, failures int
+	strict          bool
+	revisionTimeout time.Duration
+}
+
 // verifyStoredReports walks the stored revisions in ID order and opens each.
-func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after string, limit, failures int, strict bool) (verifyResult, int) {
-	res := verifyResult{SchemaVersion: "0.1", ReportBuilder: report.BuilderVersion, ReportSchema: report.SchemaVersion, Builders: []verifyBuilder{}, StrictPolicy: strict}
+func verifyStoredReports(ctx context.Context, s *postgres.Store, o verifyOptions) (verifyResult, int) {
+	project, after, limit, failures := o.project, o.after, o.limit, o.failures
+	res := verifyResult{SchemaVersion: "0.1", ReportBuilder: report.BuilderVersion, ReportSchema: report.SchemaVersion, Builders: []verifyBuilder{}, StrictPolicy: o.strict}
 	if project != "" {
 		res.ProjectID = &project
 	}
@@ -212,6 +238,7 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 	}
 	builders := map[string]*verifyBuilder{}
 	cursor := after
+walk:
 	for {
 		page := verifyBatch
 		if limit > 0 {
@@ -247,10 +274,11 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 			}
 			b.Count++
 			res.Verified++
-			if reason, format := openStored(rec); reason == "" {
+			reason, format, codes := checkWithin(rec, o.revisionTimeout)
+			if reason == "" {
 				b.Opened++
 				res.Opened++
-				if codes := contentPolicy(rec); len(codes) > 0 {
+				if len(codes) > 0 {
 					res.PolicyRefused++
 					b.Policy.Refused++
 					for _, c := range codes {
@@ -274,6 +302,13 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 			}
 			id := ref.ID
 			res.LastReportID, cursor = &id, ref.ID
+			if reason == reasonRenderTimeout {
+				// The render that did not finish cannot be interrupted; the walk
+				// stops so that no other revision runs beside it, and the process
+				// ends when the result is printed.
+				res.StoppedAt = &id
+				break walk
+			}
 		}
 		if len(refs) < page {
 			res.Complete = true
@@ -286,10 +321,45 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 		return res, verifyFailures
 	}
 	res.Outcome = "all_opened"
-	if strict && res.PolicyRefused > 0 {
+	if o.strict && res.PolicyRefused > 0 {
 		return res, verifyFailures
 	}
 	return res, verifyAllOpened
+}
+
+// checkRevision opens a revision in every export and, if it opens, runs
+// today's content policy over it. It is a variable so that a test can make a
+// revision take longer than the bound.
+var checkRevision = func(rec postgres.ReportRecord) (reason, format string, codes []string) {
+	if reason, format = openStored(rec); reason != "" {
+		return reason, format, nil
+	}
+	return "", "", contentPolicy(rec)
+}
+
+// checkWithin is checkRevision within bound: past it the revision fails with
+// render_timeout and the caller stops the walk. Rendering takes no context,
+// so the unfinished check is left to the end of the process, which follows
+// at once; nothing else runs beside it.
+func checkWithin(rec postgres.ReportRecord, bound time.Duration) (reason, format string, codes []string) {
+	type result struct {
+		reason, format string
+		codes          []string
+	}
+	done := make(chan result, 1)
+	go func() {
+		var r result
+		r.reason, r.format, r.codes = checkRevision(rec)
+		done <- r
+	}()
+	t := time.NewTimer(bound)
+	defer t.Stop()
+	select {
+	case r := <-done:
+		return r.reason, r.format, r.codes
+	case <-t.C:
+		return reasonRenderTimeout, "", nil
+	}
 }
 
 // contentPolicy is today's build-time content policy over a revision that
@@ -383,7 +453,7 @@ func printVerify(out io.Writer, res verifyResult) {
 	fmt.Fprintln(w, "BUILDER\tREVISIONS\tOPENED\tFAILED\tREASONS")
 	for _, b := range res.Builders {
 		reasons := ""
-		for _, r := range []string{reasonDigestMismatch, reasonNotAReport, reasonInvalid, reasonRenderFailed, reasonRenderPanic} {
+		for _, r := range []string{reasonDigestMismatch, reasonNotAReport, reasonInvalid, reasonRenderFailed, reasonRenderPanic, reasonRenderTimeout} {
 			if n := b.Reasons[r]; n > 0 {
 				if reasons != "" {
 					reasons += ", "
@@ -441,6 +511,9 @@ func printVerify(out io.Writer, res verifyResult) {
 		}
 	}
 	fmt.Fprintln(out)
+	if res.StoppedAt != nil {
+		fmt.Fprintf(out, "stopped report %s did not render within --revision-timeout\n", *res.StoppedAt)
+	}
 	if !res.Complete && res.LastReportID != nil {
 		fmt.Fprintf(out, "not every revision was read; continue with --after %s\n", *res.LastReportID)
 	}

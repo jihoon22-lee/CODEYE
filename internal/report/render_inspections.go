@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
@@ -708,9 +707,24 @@ func (v secView) cloneParts(results []Observation, detail bool) []secPart {
 	return parts
 }
 
+// legacyThirdParty reports a measurement an earlier builder kept although it
+// lies under a third-party directory. The directory names are a copy of the
+// analyzers' rule as those builders applied it, not a call to it: what a
+// stored revision shows must not move when the analyzers' rule does
+// (docs/DECISIONS.md A107).
 func legacyThirdParty(o Observation) bool {
-	return o.Location != nil && anypack.ThirdPartyDirectory(o.Location.Path) ||
-		o.Metric != nil && o.Metric.Counterpart != nil && anypack.ThirdPartyDirectory(o.Metric.Counterpart.Path)
+	return o.Location != nil && legacyThirdPartyPath(o.Location.Path) ||
+		o.Metric != nil && o.Metric.Counterpart != nil && legacyThirdPartyPath(o.Metric.Counterpart.Path)
+}
+
+func legacyThirdPartyPath(p string) bool {
+	for _, segment := range strings.Split(path.Dir(p), "/") {
+		switch strings.ToLower(segment) {
+		case "third-party", "third_party", "thirdparty":
+			return true
+		}
+	}
+	return false
 }
 
 func (v secView) measurementTable(rows []Observation, detail bool) *secTable {

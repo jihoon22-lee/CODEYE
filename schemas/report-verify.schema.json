@@ -118,6 +118,11 @@
       ],
       "format": "uuid"
     },
+    "stopped_at": {
+      "description": "The revision that did not render within --revision-timeout (reason render_timeout); the walk stopped there and complete is false.",
+      "type": "string",
+      "format": "uuid"
+    },
     "refused_because": {
       "enum": [
         "schema_unreadable",
@@ -317,6 +322,23 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": [
+          "stopped_at"
+        ]
+      },
+      "then": {
+        "properties": {
+          "outcome": {
+            "const": "failures"
+          },
+          "complete": {
+            "const": false
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -326,7 +348,8 @@
         "not_a_report",
         "invalid",
         "render_failed",
-        "render_panic"
+        "render_panic",
+        "render_timeout"
       ]
     },
     "policy_code": {
