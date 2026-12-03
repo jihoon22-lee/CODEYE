@@ -221,7 +221,11 @@ func cmdStop(ctx context.Context, args []string, out, stderr io.Writer) int {
 			pctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			if err := db.stop(pctx); err != nil {
 				rep.Database = "stop_failed"
-				rep.Notes = append(rep.Notes, "PostgreSQL did not stop: "+err.Error())
+				if errors.Is(err, instance.ErrPostmasterRemains) {
+					rep.Notes = append(rep.Notes, "PostgreSQL shutdown is not confirmed: "+err.Error()+"; it was not signalled further, check `codeye status` and stop it again")
+				} else {
+					rep.Notes = append(rep.Notes, "PostgreSQL did not stop: "+err.Error())
+				}
 				pgFailed = true
 			} else {
 				rep.Database = "stopped"

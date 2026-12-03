@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 )
 
 // Managed PostgreSQL (database.mode "managed"): CODEYE initializes and runs
@@ -359,13 +361,80 @@ func (c Cluster) Start(ctx context.Context) (int, error) {
 	return port, nil
 }
 
+// ErrPostmasterRemains: pg_ctl reported the server stopped, but the
+// postmaster it was running (same pid and start time) still exists after the
+// wait, so the shutdown is not confirmed. Nothing was signalled beyond what
+// pg_ctl did.
+var ErrPostmasterRemains = errors.New("pg_ctl stop returned but the postmaster process still exists")
+
+// postmasterExitWait bounds how long Stop waits for the postmaster process to
+// disappear after pg_ctl returned; a variable so tests can shorten it.
+var postmasterExitWait = 10 * time.Second
+
+// postmasterPoll is the interval of that wait.
+const postmasterPoll = 50 * time.Millisecond
+
+// postmasterProcess is the identity of the running postmaster.
+type postmasterProcess struct {
+	pid   int
+	start uint64
+}
+
+// postmaster reads the postmaster's pid from postmaster.pid (line 1) and its
+// process identity. ok is false when no live process can be identified (no
+// pid file, no such process, identity unsupported on this platform); then
+// there is nothing to confirm beyond pg_ctl's own answer.
+func (c Cluster) postmaster() (postmasterProcess, bool) {
+	raw, err := os.ReadFile(filepath.Join(c.Layout.PostgresData(), "postmaster.pid"))
+	if err != nil {
+		return postmasterProcess{}, false
+	}
+	first, _, _ := strings.Cut(string(raw), "\n")
+	pid, err := strconv.Atoi(strings.TrimSpace(first))
+	if err != nil || pid <= 1 {
+		return postmasterProcess{}, false
+	}
+	id, err := procid.Read(pid)
+	if err != nil || id.Zombie {
+		return postmasterProcess{}, false
+	}
+	return postmasterProcess{pid: pid, start: id.StartTime}, true
+}
+
+// waitGone waits until no process with the postmaster's identity exists. A
+// pid now owned by another process (other start time) counts as gone and is
+// never touched; an identity that cannot be read is not confirmation.
+func (p postmasterProcess) waitGone(ctx context.Context, d time.Duration) error {
+	deadline := time.Now().Add(d)
+	for {
+		st, err := procid.Check(p.pid, p.start)
+		if err != nil {
+			return fmt.Errorf("cannot confirm that the postmaster (pid %d) exited: %v", p.pid, err)
+		}
+		if st != procid.Same {
+			return nil
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("%w (pid %d, waited %s)", ErrPostmasterRemains, p.pid, d)
+		}
+		time.Sleep(postmasterPoll)
+	}
+}
+
 // Stop shuts the server down (fast mode: sessions are disconnected,
-// transactions rolled back, the data is consistent).
+// transactions rolled back, the data is consistent). pg_ctl -w returns once
+// postmaster.pid is gone, which the postmaster removes shortly before it
+// exits, so Stop also waits for the postmaster process itself (bounded) and
+// returns an error wrapping ErrPostmasterRemains when it is still there.
 func (c Cluster) Stop(ctx context.Context) error {
+	pm, tracked := c.postmaster()
 	if out, _, err := runPG(ctx, c.program("pg_ctl"), []string{"stop", "-D", c.Layout.PostgresData(), "-m", "fast", "-w", "-t", "90", "-s"}, 2*time.Minute); err != nil {
 		return fmt.Errorf("pg_ctl stop failed: %v%s", err, tail(out))
 	}
-	return nil
+	if !tracked {
+		return nil
+	}
+	return pm.waitGone(ctx, postmasterExitWait)
 }
 
 // choosePort keeps the port of codeye.conf when it is free, else takes the
