@@ -2,5 +2,6 @@
   "send_source_to_model": true,
   "run_build_scripts": false,
   "comment_on_pull_request": true,
-  "omit_comment_report_link": true
+  "omit_comment_report_link": true,
+  "inline_comment_limit": 5
 }

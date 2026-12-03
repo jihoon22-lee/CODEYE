@@ -120,8 +120,17 @@ func fixFenced(text string) []string {
 // "$", which keeps GitHub from rendering math ($...$, $$...$$) where a
 // backslash escape, an entity or a joiner after the "$" does not (checked
 // with GitHub's Markdown rendering API, gfm with a repository context, on
-// 2026-12-03). The text reads the same.
+// 2026-12-03). The text reads the same. Bidirectional controls and
+// zero-width characters of the input are removed first (they can make the
+// text read differently from what it holds, and could hide a run the breakers
+// look for), so the only invisible characters left are these word joiners.
 func gitHubInert(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if invisibleControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 	s = strings.ReplaceAll(s, "$", "\u2060$")
 	s = strings.ReplaceAll(s, "@", "@\u2060")
 	s = strings.ReplaceAll(s, "#", "#\u2060")
@@ -137,6 +146,20 @@ func gitHubInert(s string) string {
 		}
 		return b.String()
 	})
+}
+
+// invisibleControl reports the bidirectional controls (U+202A–U+202E
+// embeddings and overrides, U+2066–U+2069 isolates, U+200E/U+200F and U+061C
+// marks) and the zero-width and invisible format characters (U+200B–U+200D,
+// U+2060–U+2064, U+FEFF, U+180E) removed from text GitHub shows.
+func invisibleControl(r rune) bool {
+	switch {
+	case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069, r == 0x200E, r == 0x200F, r == 0x061C:
+		return true
+	case r >= 0x200B && r <= 0x200D, r >= 0x2060 && r <= 0x2064, r == 0xFEFF, r == 0x180E:
+		return true
+	}
+	return false
 }
 
 // fixMarkdownSpecial are the ASCII characters with a meaning in GitHub

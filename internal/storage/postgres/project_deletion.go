@@ -127,6 +127,7 @@ const (
 var deletionSteps = []deletionStep{
 	{table: "finding_reviews", where: "project_id=$1"},
 	{table: "finding_issues", where: "project_id=$1"},
+	{table: "pull_request_inline_comments", where: "project_id=$1"},
 	{table: "pull_request_comments", where: "project_id=$1"},
 	{table: "github_webhook_deliveries", where: "project_id=$1"},
 	{table: "evidence", where: "project_id=$1"},

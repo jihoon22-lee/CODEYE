@@ -17,6 +17,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
 // Limits of a rendered comment.
@@ -42,6 +43,11 @@ type Input struct {
 	Report *report.Report
 	// CurrentHead is the pull request's head now, "" when unknown.
 	CurrentHead string
+	// Inline is what the run's line comments came to (nil: not known, as in
+	// a preview, which never states counts before anything is posted).
+	Inline *postgres.InlineOutcome
+	// OnLines are the finding IDs that have a line comment on the changes.
+	OnLines map[string]bool
 }
 
 // ProjectMarker is the hidden line that identifies the CODEYE comment of a
@@ -137,7 +143,15 @@ func Render(in Input) string {
 					break
 				}
 				shownF++
-				fmt.Fprintf(&b, "%d. **[%s] %s** — %s\n", i+1, severity(f.f.Severity), oneLine(f.f.Title), place(f.path, f.line))
+				fmt.Fprintf(&b, "%d. **[%s] %s** — %s", i+1, severity(f.f.Severity), oneLine(f.f.Title), place(f.path, f.line))
+				if in.OnLines[f.f.ID] {
+					b.WriteString(" · " + msg("on_lines"))
+				}
+				if link := FindingLink(in.PublicOrigin, in.ProjectID, in.RunID, f.f.ID); link != "" {
+					// The service's own address, never stored text.
+					b.WriteString(" · [" + msg("finding_link") + "](" + link + ")")
+				}
+				b.WriteString("\n")
 				if impact := oneLine(f.f.Impact); impact != "" {
 					b.WriteString("   " + impact + "\n")
 				}
@@ -163,6 +177,9 @@ func Render(in Input) string {
 			fmt.Fprintf(&b, msg("rest")+"\n\n", inF-shownF, inO-shownO, s.Findings.PreExisting(), s.Observations.PreExisting())
 		}
 	}
+	if line := inlineLine(in.Inline); line != "" {
+		b.WriteString(line + "\n\n")
+	}
 	if gaps := gapLines(r); len(gaps) > 0 {
 		b.WriteString("#### " + msg("gaps") + "\n\n")
 		for _, g := range gaps {
@@ -178,6 +195,66 @@ func Render(in Input) string {
 		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
 	}
 	return finish(&b, footer)
+}
+
+// inlineLine says what the line comments came to, "" when there is nothing
+// to say (turned off, no action item, not tried yet).
+func inlineLine(o *postgres.InlineOutcome) string {
+	if o == nil {
+		return ""
+	}
+	var parts []string
+	switch o.State {
+	case postgres.InlineOutcomePosted, postgres.InlineOutcomePartial, postgres.InlineOutcomeFailed:
+		if n := o.Posted + o.Already; n > 0 {
+			parts = append(parts, fmt.Sprintf(msg("inline_posted"), n, o.Posted, o.Already))
+			if o.Already > 0 {
+				parts = append(parts, msg("inline_already"))
+			}
+		}
+		if o.Reason != "" && o.NotPosted > 0 {
+			parts = append(parts, fmt.Sprintf(msg("inline_failed"), o.NotPosted, inlineReason(o.Reason)))
+		}
+	case postgres.InlineOutcomePending:
+		// The result comment is posted while the line comments wait for a
+		// later attempt, which updates this line.
+		if n := o.Posted + o.Already; n > 0 {
+			parts = append(parts, fmt.Sprintf(msg("inline_posted"), n, o.Posted, o.Already))
+		}
+		parts = append(parts, fmt.Sprintf(msg("inline_pending"), inlineReason(o.Reason)))
+	case postgres.InlineOutcomeSkipped:
+		parts = append(parts, fmt.Sprintf(msg("inline_skipped"), inlineReason(o.Reason)))
+		if n := o.Posted + o.Already; n > 0 {
+			parts = append(parts, fmt.Sprintf(msg("inline_posted"), n, o.Posted, o.Already))
+		}
+	case postgres.InlineOutcomeNothing:
+		if o.Outside == 0 {
+			return ""
+		}
+	default:
+		return ""
+	}
+	var rest []string
+	if o.Outside > 0 {
+		rest = append(rest, fmt.Sprintf(msg("inline_outside"), o.Outside))
+	}
+	if o.OverLimit > 0 {
+		rest = append(rest, fmt.Sprintf(msg("inline_over_limit"), o.Limit, o.OverLimit))
+	}
+	if len(rest) > 0 {
+		parts = append(parts, fmt.Sprintf(msg("inline_rest"), strings.Join(rest, ", ")))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "- " + strings.Join(parts, " ")
+}
+
+func inlineReason(reason string) string {
+	if t, ok := inlineReasons[reason]; ok {
+		return t
+	}
+	return code(reason)
 }
 
 // ConfiguredOrigin uses the same first, canonical public address as the service.
