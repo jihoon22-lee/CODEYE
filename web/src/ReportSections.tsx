@@ -467,7 +467,10 @@ function pick(findings: Finding[], ids: string[]) {
 
 // Project reports use tabs. Archived reports without project metadata use
 // the same reading order in native disclosures.
-export function SectionedReport({ report, sections, history, links }: { report: AnalysisReport; sections: Sections; history?: ReportHistory; links?: FindingLinks }) {
+// The overview's comparison opens by itself when the address asks for it (a trend link).
+const COMPARISON_REVEAL = { id: 'comparison' };
+
+export function SectionedReport({ report, sections, history, links, comparison = false }: { report: AnalysisReport; sections: Sections; history?: ReportHistory; links?: FindingLinks; comparison?: boolean }) {
   // Sections the overview points at start open; the rest stay collapsed.
   const [open, setOpen] = useState<Set<string>>(() => new Set(sections.attention.map((a) => a.section)));
   const tabbed = Boolean(report.project);
@@ -1022,7 +1025,7 @@ export function SectionedReport({ report, sections, history, links }: { report: 
               })}
             />
           </div>}</More>
-          {history && <More title={ko.history.title}>{() => <ComparisonSection load={history.load} reload={history.reload} />}</More>}
+          {history && <More title={ko.history.title} reveal={comparison ? COMPARISON_REVEAL : undefined}>{() => <ComparisonSection load={history.load} reload={history.reload} land={comparison} />}</More>}
         </>}
       </section>
       {ORDER.map((key) => block(key, bodies[key]))}

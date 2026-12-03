@@ -365,7 +365,10 @@ ol.run-history-list { display: grid; gap: 0; border-top: 1px solid var(--border)
 .run-history-facts dt::after { content: ':'; }
 .run-history-facts dd { margin: 0; }
 /* project trend: one SVG of three panels sharing the runs; each run is a link over its column */
-.trend-chart { display: block; width: 100%; max-width: 960px; height: auto; margin: var(--s2) 0; font-family: var(--font); }
+/* the chart keeps its own size (every run a column of at least 32px, a touch target) and scrolls
+   inside its box on a narrow screen; the page itself never scrolls sideways */
+.trend-chart-box { max-width: 100%; overflow-x: auto; margin: var(--s2) 0; }
+.trend-chart { display: block; font-family: var(--font); }
 .trend-chart .trend-hit { fill: transparent; stroke: transparent; stroke-width: 3; }
 .trend-chart .trend-point:hover .trend-hit { fill: color-mix(in srgb, var(--surface-2) 70%, transparent); }
 .trend-chart .trend-point:focus { outline: none; }

@@ -86,9 +86,10 @@ export type RunListItem = {
 export type RunListPage = { items: RunListItem[]; next_cursor: string | null };
 // GET /projects/{id}/trend (docs/REPORT.md#프로젝트-추세). Every number is the server's: the
 // summary is the revision's at publication, the change the comparison's entry counts against the
-// run's default baseline; null means withheld (with the reason) or not known, never zero.
+// run's default baseline; null means withheld (with the reason) or not known, never zero. A partial
+// run or baseline is compared: new counts only what the baseline could have seen, new_left_out the rest.
 export type TrendSummary = { total_findings: number; actionable_findings: number; pending_candidates: number; refuted_findings: number; hidden_findings: number };
-export type TrendChange = { counts: Record<'new' | 'persisting' | 'changed' | 'absent_unverified' | 'resolved_observed', number>; new_with_reason: number };
+export type TrendChange = { counts: Record<'new' | 'persisting' | 'changed' | 'absent_unverified' | 'resolved_observed', number>; new: number; new_left_out: number };
 export type TrendPoint = {
   run_id: string;
   status: string;
@@ -100,7 +101,7 @@ export type TrendPoint = {
   finished_at: string | null;
   duration_seconds: number | null;
   report: { revision: number; status: string; quality_verdict: string; published_at: string; ai_review: string; summary: TrendSummary | null } | null;
-  baseline: { run_id: string; revision: number } | null;
+  baseline: { run_id: string; revision: number; status: string } | null;
   comparable: boolean;
   not_comparable_reason: string | null;
   change: TrendChange | null;
@@ -788,15 +789,16 @@ function parseTrendPoint(v: unknown): TrendPoint {
   let baseline: TrendPoint['baseline'] = null;
   if (o.baseline != null) {
     const b = rec(o.baseline);
-    baseline = { run_id: str(b.run_id), revision: int(b.revision, 1) };
+    baseline = { run_id: str(b.run_id), revision: int(b.revision, 1), status: str(b.status) };
   }
   let change: TrendChange | null = null;
   if (o.change != null) {
     const c = rec(o.change);
     const raw = rec(c.counts);
     const counts = Object.fromEntries(TREND_STATES.map(s => [s, int(raw[s])])) as TrendChange['counts'];
-    change = { counts, new_with_reason: int(c.new_with_reason) };
-    if (change.new_with_reason > counts.new) throw new TypeError('trend change');
+    change = { counts, new: int(c.new), new_left_out: int(c.new_left_out) };
+    // The counted and the left-out new entries are the comparison's new entries.
+    if (change.new + change.new_left_out !== counts.new) throw new TypeError('trend change');
   }
   const comparable = bool(o.comparable);
   const reason = nullableStr(o.not_comparable_reason);

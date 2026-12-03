@@ -23,7 +23,8 @@ const ProjectTrend = lazy(() => import('./ProjectTrend').then(m => ({ default: m
 // What the address says about the project screen (router.ts): the open project, its tab, the run
 // shown and the comparison base of that run's report.
 // finding: the report finding the address opens the run's report at (a run route only).
-export type ProjectRoute = { projectId: string | null; tab: ProjectTab; runId: string | null; baseline: string | null; finding?: string | null };
+// comparison: the run's report opens at its comparison with the baseline (the trend's links).
+export type ProjectRoute = { projectId: string | null; tab: ProjectTab; runId: string | null; baseline: string | null; finding?: string | null; comparison?: boolean };
 
 type Props = {
   api: Api; userId: string; isAdmin?: boolean; idempotency: Idempotency; route: ProjectRoute; router: Pick<Router, 'href'>;
@@ -386,14 +387,15 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     {tab === 'run' && <>
       <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
         claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
-        finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null}
+        finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null} comparisonRunId={route.runId && route.comparison ? route.runId : null}
         findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: runId === route.runId ? route.baseline : null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
         onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline, ...(route.finding ? { finding: route.finding } : {}) }, { replace: true }) : undefined} />
       {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />}
     </>}
     {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}
     {tab === 'trend' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>
-      <ProjectTrend api={api} projectId={project.id} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />
+      <ProjectTrend api={api} projectId={project.id} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })}
+        compareHref={(runId, baseline) => router.href({ view: 'run', projectId: project.id, runId, baseline, comparison: true })} />
     </Suspense>}
     {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
     {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}

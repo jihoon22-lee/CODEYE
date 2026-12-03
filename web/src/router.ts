@@ -7,6 +7,7 @@ import { readDeepLink } from './deepLink';
 //   #/projects/<id>[/runs|/trend|/members|/audit|/manage] a project and one of its tabs (default: analysis)
 //   #/projects/<id>/runs/<run>[/compare/<run>]   one run and its report (optionally against a chosen base)
 //   …/runs/<run>[/compare/<run>]/findings/<finding>  the same report opened at one finding
+//   …/runs/<run>[/compare/<run>]/comparison           the same report opened at its comparison
 //   #/tools  #/doctor  #/account  #/admin[/<tab>]
 //
 // The link `codeye up` prints (#project=ID&run=ID, after the one-time #launch=…) still opens its
@@ -21,7 +22,7 @@ export type AdminRouteTab = (typeof ADMIN_TABS)[number];
 export type Route =
   | { view: 'projects' }
   | { view: 'project'; projectId: string; tab: ProjectTab }
-  | { view: 'run'; projectId: string; runId: string; baseline: string | null; finding?: string }
+  | { view: 'run'; projectId: string; runId: string; baseline: string | null; finding?: string; comparison?: true }
   | { view: 'tools' }
   | { view: 'doctor' }
   | { view: 'account' }
@@ -61,6 +62,7 @@ export function parseRoute(hash: string): Route {
         const baseline = compared ? rest[1]! : null;
         const [kind, finding] = compared ? rest.slice(2) : rest;
         const run: Route = { view: 'run', projectId: id, runId, baseline };
+        if (kind === 'comparison' && finding === undefined) return { ...run, comparison: true };
         return kind === 'findings' && finding !== undefined && FINDING_ID.test(finding) ? { ...run, finding } : run;
       }
       return { view: 'project', projectId: id, tab: isTab(PROJECT_TABS, sub) ? sub : 'run' };
@@ -73,7 +75,7 @@ export function formatRoute(route: Route): string {
   switch (route.view) {
     case 'projects': return '#/projects';
     case 'project': return `#/projects/${e(route.projectId)}${route.tab === 'run' ? '' : `/${route.tab}`}`;
-    case 'run': return `#/projects/${e(route.projectId)}/runs/${e(route.runId)}${route.baseline ? `/compare/${e(route.baseline)}` : ''}${route.finding ? `/findings/${e(route.finding)}` : ''}`;
+    case 'run': return `#/projects/${e(route.projectId)}/runs/${e(route.runId)}${route.baseline ? `/compare/${e(route.baseline)}` : ''}${route.finding ? `/findings/${e(route.finding)}` : route.comparison ? '/comparison' : ''}`;
     case 'admin': return route.tab === 'users' ? '#/admin' : `#/admin/${route.tab}`;
     default: return `#/${route.view}`;
   }

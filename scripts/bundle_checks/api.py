@@ -577,7 +577,8 @@ def check_project_lifecycle_contracts() -> None:
 def check_trend_contracts() -> None:
     """Project trend (docs/REPORT.md#프로젝트-추세): the example fits OpenAPI; the reason enum is
     the Go list in check order; a point carries numbers only when the rule lets it compare; a
-    failed or cancelled report never shows counts; the points are newest first and their times
+    failed or cancelled report never shows counts; a partial run or baseline is compared with the
+    counted and left-out new entries adding up; the points are newest first and their times
     agree with the run history's rules."""
     api = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]
     trend_go = (ROOT / "internal/history/trend.go").read_text(encoding="utf-8")
@@ -605,12 +606,16 @@ def check_trend_contracts() -> None:
             if report is not None:
                 ensure((report["summary"] is None) == (report["status"] in ("failed", "cancelled")), "A failed or cancelled report shows no counts; others do: " + p["run_id"])
             if p["comparable"]:
-                ensure(report["status"] == "completed" and p["baseline"] is not None, "Only a completed run with a baseline is compared: " + p["run_id"])
-                counts = p["change"]["counts"]
-                ensure(p["change"]["new_with_reason"] <= counts["new"], "More new entries with a reason than new entries: " + p["run_id"])
-                if p["baseline"]["run_id"] in ids:
-                    base = doc["points"][ids.index(p["baseline"]["run_id"])]
-                    ensure(base["report"] is not None and base["report"]["status"] == "completed", "Compared with a baseline that is not completed: " + p["run_id"])
+                ensure(report["status"] in ("completed", "partial") and p["baseline"] is not None, "Only a completed or partial run with a baseline is compared: " + p["run_id"])
+                change, counts = p["change"], p["change"]["counts"]
+                ensure(change["new"] + change["new_left_out"] == counts["new"], "Counted and left-out new entries are the comparison's new entries: " + p["run_id"])
+            if p["baseline"] is not None and p["baseline"]["run_id"] in ids:
+                base = doc["points"][ids.index(p["baseline"]["run_id"])]
+                ensure(base["report"] is not None and base["report"]["status"] == p["baseline"]["status"], "The baseline status is its report's: " + p["run_id"])
+            if reason in ("no_baseline",):
+                ensure(p["baseline"] is None, "no_baseline with a baseline: " + p["run_id"])
+            if report is not None and report["status"] in ("completed", "partial") and p["baseline"] is not None:
+                ensure(reason in (None, "fingerprint_scheme_differs"), "A published run with a baseline is compared unless the schemes differ: " + p["run_id"])
             if p["baseline"] is not None and p["baseline"]["run_id"] in ids:
                 ensure(ids.index(p["baseline"]["run_id"]) > ids.index(p["run_id"]), "A baseline is an earlier run: " + p["run_id"])
             terminal = p["status"] in TERMINAL_RUN_STATUSES
@@ -628,13 +633,15 @@ def check_trend_contracts() -> None:
         ("points oldest first", lambda d: d["points"].reverse()),
         ("failed run with counts", lambda d: d["points"][5]["report"].update(summary={"total_findings": 0, "actionable_findings": 0, "pending_candidates": 0, "refuted_findings": 0, "hidden_findings": 0})),
         ("partial run without counts", lambda d: d["points"][4]["report"].update(summary=None)),
-        ("partial run compared", lambda d: d["points"][4].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new_with_reason": 0})),
-        ("compared with a partial baseline", lambda d: d["points"][2].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new_with_reason": 0})),
-        ("numbers with a reason", lambda d: d["points"][1].update(not_comparable_reason="baseline_partial")),
+        ("compared without a baseline", lambda d: d["points"][4].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new": 0, "new_left_out": 0})),
+        ("partial baseline withheld", lambda d: d["points"][2].update(comparable=False, not_comparable_reason="no_baseline", change=None)),
+        ("numbers with a reason", lambda d: d["points"][1].update(not_comparable_reason="no_baseline")),
+        ("baseline status that is not its report's", lambda d: d["points"][2]["baseline"].update(status="completed")),
+        ("failed run compared", lambda d: d["points"][5].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new": 0, "new_left_out": 0})),
         ("reason outside the list", lambda d: d["points"][2].update(not_comparable_reason="looks_better")),
         ("no report but a reason other than no_report", lambda d: d["points"][0].update(not_comparable_reason="report_failed")),
-        ("more new with a reason than new", lambda d: d["points"][1]["change"].update(new_with_reason=3)),
-        ("baseline that is a later run", lambda d: d["points"][2].update(baseline={"run_id": d["points"][1]["run_id"], "revision": 1})),
+        ("counted new that disagrees with the comparison", lambda d: d["points"][1]["change"].update(new=2)),
+        ("baseline that is a later run", lambda d: d["points"][2].update(baseline={"run_id": d["points"][1]["run_id"], "revision": 1, "status": "completed"})),
         ("duration that disagrees with the times", lambda d: d["points"][1].update(duration_seconds=1)),
         ("point with model text", lambda d: d["points"][1].update(title="코드가 좋아졌습니다")),
     ):

@@ -4,71 +4,80 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import example from '../../examples/project-trend.json';
 import { ApiError, createApi, type Api } from './api';
 import { ProjectTrend, pointLabel } from './ProjectTrend';
+import { formatRoute, parseRoute } from './router';
+import { ComparisonSection } from './HistoryView';
 import { json, mockFetch } from './test-utils';
 import { trendKo as t } from './locales/trend-ko';
 
-// TC-473: the trend tab draws only the server's numbers, says why a run has none, and offers the
-// same values as a table and as keyboard-reachable links (docs/REPORT.md#프로젝트-추세).
+// TC-473: the trend tab draws only the server's numbers, says what a partial comparison left
+// out and why a run has none, and offers the same values as a table and as keyboard-reachable
+// links that open the run at its comparison (docs/REPORT.md#프로젝트-추세).
 
 afterEach(cleanup);
 
 const href = (run: string) => `#/projects/p/runs/${run}`;
+const compareHref = (run: string, base: string) => `#/projects/p/runs/${run}/compare/${base}/comparison`;
 const withTrend = (doc: unknown) => {
   const m = mockFetch(() => json(200, doc));
   return { api: createApi({ fetch: m.fetch }), calls: m.calls };
 };
 const copy = () => structuredClone(example) as typeof example & Record<string, any>;
+const show = (api: Api) => render(<ProjectTrend api={api} projectId="p" href={href} compareHref={compareHref} />);
 
 describe('project trend', () => {
-  it('reads the example: links per run, withheld numbers with their reason, never a zero for a failed run', async () => {
+  it('reads the example: counted numbers, what was left out, reasons, never a zero for a failed run', async () => {
     const { api, calls } = withTrend(example);
-    render(<ProjectTrend api={api} projectId="p" href={href} />);
+    show(api);
     const table = await screen.findByRole('table');
     expect(calls[0]!.url).toBe('/api/v1/projects/p/trend?limit=20');
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(6);
-    // The compared run: its counts and the new entries the baseline could not have seen.
-    expect(rows[1]!.textContent).toContain('4');
-    expect(rows[1]!.textContent).toContain(t.newWithReason(1));
-    // The failed run: its status and reason, no count.
+    const cells = (row: number) => within(rows[row]!).getAllByRole('cell').map(c => c.textContent);
+    // A completed pair: counted new (1 of 2), resolved 3, and the left-out entries in words.
+    expect(cells(1).slice(1, 4)).toEqual(['4', '1', '3']);
+    expect(rows[1]!.textContent).toContain(t.newLeftOut(1));
+    expect(rows[1]!.textContent).toContain(t.unverified(1));
+    // Compared with a partial baseline: numbers, and the partial side named.
+    expect(cells(2).slice(2, 4)).toEqual(['1', '1']);
+    expect(rows[2]!.textContent).toContain(t.partialBaseline);
+    expect(rows[2]!.textContent).toContain(t.newLeftOut(2));
+    // The failed run: its reason, no count; the runs without a baseline say so.
     expect(rows[5]!.textContent).toContain(t.reasons.report_failed);
-    expect(rows[5]!.textContent).not.toMatch(/조치 항목 0/);
-    // The partial run: its action items marked partial, new/resolved withheld with the reason.
-    expect(rows[4]!.textContent).toContain('7');
-    expect(rows[4]!.textContent).toContain(t.reasons.report_partial);
-    expect(rows[2]!.textContent).toContain(t.reasons.baseline_partial);
-    // Every chart point is a link to its run with a label that carries the numbers.
+    expect(rows[4]!.textContent).toContain(t.reasons.no_baseline);
+    // Every chart point is a link: a compared run opens at its comparison, the others at the run.
     const chart = screen.getByRole('group', { name: t.chartLabel });
     const links = within(chart).getAllByRole('link');
-    expect(links.map(a => a.getAttribute('href'))).toEqual([...example.points].reverse().map(p => href(p.run_id)));
-    const failed = example.points[5]!;
-    expect(links[0]!.getAttribute('aria-label')).toBe(pointLabel(failed as never));
+    const oldestFirst = [...example.points].reverse();
+    expect(links.map(a => a.getAttribute('href'))).toEqual(oldestFirst.map(p => (p.change && p.baseline ? compareHref(p.run_id, p.baseline.run_id) : href(p.run_id))));
+    expect(links[0]!.getAttribute('aria-label')).toBe(pointLabel(oldestFirst[0] as never));
     expect(links[0]!.getAttribute('aria-label')).not.toContain('조치 항목');
-    expect(links[4]!.getAttribute('aria-label')).toContain('새로 생긴 것 2개 · 해결된 것 3개');
+    const compared = links[4]!.getAttribute('aria-label')!;
+    expect(compared).toContain('새로 생긴 것 1개 · 해결된 것 3개');
+    expect(compared).toContain(t.newLeftOut(1));
+    expect(links[3]!.getAttribute('aria-label')).toContain(t.partialBaseline);
+    // The table's comparison link goes to the same place as the point.
+    expect(within(rows[1]!).getByRole('link', { name: /비교 보기/ }).getAttribute('href')).toBe(links[4]!.getAttribute('href'));
     expect(screen.queryByText(t.noneCompared)).toBeNull();
   });
 
   it('says when there is nothing, one run, or nothing compared yet', async () => {
-    const empty = withTrend({ ...copy(), points: [] });
-    render(<ProjectTrend api={empty.api} projectId="p" href={href} />);
+    show(withTrend({ ...copy(), points: [] }).api);
     expect(await screen.findByText(t.empty)).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     cleanup();
-    const one = withTrend({ ...copy(), points: [copy().points[4]] });
-    render(<ProjectTrend api={one.api} projectId="p" href={href} />);
+    show(withTrend({ ...copy(), points: [copy().points[4]] }).api);
     expect(await screen.findByText(t.oneRun)).toBeTruthy();
     cleanup();
     const doc = copy();
     doc.points = doc.points.filter(p => !p.comparable);
-    const none = withTrend(doc);
-    render(<ProjectTrend api={none.api} projectId="p" href={href} />);
+    show(withTrend(doc).api);
     expect(await screen.findByText(t.noneCompared)).toBeTruthy();
     expect(screen.getAllByRole('row')).toHaveLength(doc.points.length + 1);
   });
 
   it('asks for more runs only when the server has more', async () => {
     const m = mockFetch(() => json(200, { ...copy(), more: true }));
-    render(<ProjectTrend api={createApi({ fetch: m.fetch })} projectId="p" href={href} />);
+    show(createApi({ fetch: m.fetch }));
     fireEvent.click(await screen.findByRole('button', { name: t.showMore }));
     await screen.findByRole('table');
     expect(m.calls.map(c => c.url)).toContain('/api/v1/projects/p/trend?limit=50');
@@ -77,15 +86,32 @@ describe('project trend', () => {
   it('refuses a trend whose numbers and reasons disagree instead of guessing', async () => {
     for (const edit of [
       (d: any) => { d.points[5].report.summary = { total_findings: 0, actionable_findings: 0, pending_candidates: 0, refuted_findings: 0, hidden_findings: 0 }; },
-      (d: any) => { d.points[1].not_comparable_reason = 'baseline_partial'; },
-      (d: any) => { d.points[2].change = { counts: { new: 0, persisting: 0, changed: 0, absent_unverified: 0, resolved_observed: 0 }, new_with_reason: 0 }; },
+      (d: any) => { d.points[1].not_comparable_reason = 'no_baseline'; },
+      (d: any) => { d.points[1].change.new = 2; },
+      (d: any) => { d.points[4].change = { counts: { new: 0, persisting: 0, changed: 0, absent_unverified: 0, resolved_observed: 0 }, new: 0, new_left_out: 0 }; },
       (d: any) => { d.points[0].not_comparable_reason = 'no_baseline'; },
     ]) {
       const doc = copy();
       edit(doc);
-      const api: Api = withTrend(doc).api;
-      const error = await api.getProjectTrend('p', 20).then(() => null, (e: unknown) => e);
+      const error = await withTrend(doc).api.getProjectTrend('p', 20).then(() => null, (e: unknown) => e);
       expect(error instanceof ApiError && error.kind === 'invalid_response').toBe(true);
     }
+  });
+
+  it('gives the comparison its own address, with or without a chosen baseline', () => {
+    for (const hash of ['#/projects/p/runs/r/compare/b/comparison', '#/projects/p/runs/r/comparison']) {
+      const route = parseRoute(hash);
+      expect(route).toMatchObject({ view: 'run', runId: 'r', comparison: true });
+      expect(formatRoute(route)).toBe(hash);
+    }
+    expect(parseRoute('#/projects/p/runs/r/comparison/x')).not.toHaveProperty('comparison');
+  });
+
+  it('moves the focus to the comparison heading when the address asks for it, and only then', () => {
+    render(<ComparisonSection load={{ state: 'loading' }} reload={() => {}} land />);
+    expect(document.activeElement?.id).toBe('comparison-title');
+    cleanup();
+    render(<ComparisonSection load={{ state: 'loading' }} reload={() => {}} />);
+    expect(document.activeElement?.id).not.toBe('comparison-title');
   });
 });
