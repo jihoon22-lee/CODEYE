@@ -288,6 +288,18 @@ func TestReviewLineageRejected(t *testing.T) {
 				}
 			}
 		}, "review.verify"},
+		// An upstream entry relabelled as a read the verifier made is not the
+		// entry: the worker records a read of exactly an upstream excerpt as
+		// that entry, so this record was altered. TC-541
+		"verify relabels upstream evidence as a read": {func(s map[string]*taskState, _ *Report) {
+			ev := s["review.verify"].reviewResult.Record.Evidence
+			for i := range ev {
+				if ev[i].Origin == "context" {
+					ev[i].Origin = record.OriginExplored
+					return
+				}
+			}
+		}, "review.verify"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -299,6 +311,18 @@ func TestReviewLineageRejected(t *testing.T) {
 			}
 			if ai.Status == AIReviewPerformed {
 				t.Fatalf("performed with a rejected stage: %+v", ai)
+			}
+			// The set-aside record still accounts for its calls (TC-542).
+			if rec := states[c.key].reviewResult; rec != nil && rec.Record != nil {
+				n := 0
+				for _, call := range r.Coverage.ReviewCalls {
+					if call.TaskKey == c.key {
+						n++
+					}
+				}
+				if n != len(rec.Record.Calls) || r.Coverage.LLMExposedFiles != nil {
+					t.Fatalf("%d calls of %s listed, record has %d; exposure %v", n, c.key, len(rec.Record.Calls), r.Coverage.LLMExposedFiles)
+				}
 			}
 			for _, f := range r.Findings {
 				if f.Validation != "unreviewed" && c.key == "review.verify" {

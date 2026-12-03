@@ -2008,19 +2008,20 @@ class ProjectCorpusTests(unittest.TestCase):
 
     def test_a_spent_split_is_labelled_and_a_fresh_digest_starts_a_fresh_registry(self):
         spent = quality_eval.Corpus("project-defects", "spent")
-        holdout = quality_eval.Corpus("project-defects", "holdout")
         self.assertEqual(quality_eval.spent_labels(spent), [quality_eval.SPENT_LABEL])
         self.assertEqual(quality_eval.spent_labels(PROJECT), [])
-        self.assertEqual(quality_eval.spent_labels(holdout), [])
-        self.assertNotEqual(spent.digest, holdout.digest)
+        # every case of both spent seals is in the labelled split, the ones spent last included
+        for ids in PROJECT.module["SPENT_SEALS"].values():
+            self.assertTrue(set(ids) <= set(spent.by_id))
+        fresh = "c" * 64  # the digest a newly sealed holdout split would have
         pack = {"pack_id": PACK_ID, "condition": "review", "first_run_at": "t", "dry_run": False}
         with tempfile.TemporaryDirectory() as root:
-            # a real run of an earlier build on the spent split is on record; the holdout digest has no history
+            # a real run of an earlier build on the spent split is on record; a fresh holdout digest has no history
             quality_eval.register(root, dict(pack, pack_digest="a" * 64, corpus_digest=spent.digest))
             entries = quality_eval.registry_entries(root)
             self.assertEqual(quality_eval.holdout_labels(entries, PACK_ID, "b" * 64, spent.digest),
                              ([quality_eval.HOLDOUT_LABEL], ["a" * 64]))
-            self.assertEqual(quality_eval.holdout_labels(entries, PACK_ID, "b" * 64, holdout.digest), ([], []))
+            self.assertEqual(quality_eval.holdout_labels(entries, PACK_ID, "b" * 64, fresh), ([], []))
 
     def test_the_sealed_split_has_a_fixed_shape_and_the_spent_digest_is_reproducible(self):
         m = PROJECT.module
@@ -2036,17 +2037,68 @@ class ProjectCorpusTests(unittest.TestCase):
                      ("cpp", "seeded", "input_to_sink_security"),
                      ("rust", "real_fix", "api_contract"), ("rust", "seeded", "error_handling"), ("rust", "seeded", "concurrency")]]
         self.assertEqual(m["holdout_composition"](cases), [])
-        self.assertEqual(m["holdout_composition"]([]), [])
         broken = [dict(c) for c in cases]
         broken[1]["category"] = "concurrency"  # repeats a category inside one language and tips the category counts
         self.assertTrue(any("repeat a category" in e for e in m["holdout_composition"](broken)))
         self.assertTrue(any("need 9" in e for e in m["holdout_composition"](cases[:-1])))
+        self.assertTrue(any("need 18" in e for e in m["holdout_composition"](cases[:-1])))
         few = [dict(c, needs_cross_file=i < 13) for i, c in enumerate(cases)]
         self.assertTrue(any("second file" in e for e in m["holdout_composition"](few)))
-        # the earlier holdout's cases keep the digest they were sealed with (docs/EVALUATION.md seal table)
-        self.assertEqual(m["split_digest"]("spent", "holdout"),
-                         "d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f")
-        self.assertNotEqual(m["split_digest"]("spent"), m["split_digest"]("spent", "holdout"))
+        # a non-empty holdout is held to the whole shape however small it is
+        self.assertTrue(any("need 18" in e for e in m["holdout_composition"](cases[:1])))
+        # each spent seal's cases keep the digest they were sealed with (docs/EVALUATION.md seal table)
+        for seal in m["SPENT_SEALS"]:
+            self.assertEqual(m["split_digest"]("spent", "holdout", seal), seal)
+            self.assertNotEqual(m["split_digest"]("spent", None, seal), seal)
+        self.assertEqual(m["split_digest"]("spent", None, "d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f"),
+                         "47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb")
+        with self.assertRaises(ValueError):
+            m["split_digest"]("spent", "holdout")  # the whole spent split holds more than one seal
+        with self.assertRaises(ValueError):
+            m["split_digest"]("spent", "holdout", "e" * 64)
+
+    def test_an_empty_holdout_split_is_valid_but_never_runs_or_gives_a_digest(self):
+        m = PROJECT.module
+        everything = m["load_cases"]()
+        self.assertEqual([c for c in everything if c["split"] == "holdout"], [])
+        errors, counts = m["validate"](everything)
+        self.assertEqual(errors, [])
+        self.assertNotIn("holdout", counts["by_split"])
+        self.assertEqual(m["holdout_composition"]([]), [])
+        # one case put back in holdout is held to the whole sealed shape and leaves its spent seal incomplete
+        moved = json.loads(json.dumps(everything))
+        next(c for c in moved if c["split"] == "spent")["split"] = "holdout"
+        errors, _ = m["validate"](moved)
+        self.assertTrue(any("need 18" in e for e in errors), errors)
+        self.assertTrue(any("not in the spent split" in e for e in errors), errors)
+        with self.assertRaises(ValueError):
+            m["split_digest"]("holdout")
+        with self.assertRaisesRegex(SystemExit, "split holdout has no case"):
+            quality_eval.Corpus("project-defects", "holdout")
+        import subprocess
+        corpus = Path(m["__file__"])
+        for argv in (["digest", "--split", "holdout"], ["validate", "--split", "holdout"]):
+            out = subprocess.run([sys.executable, "-I", str(corpus), *argv], capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(out.returncode, 0, argv)
+            self.assertIn("has no case", out.stderr, argv)
+            self.assertEqual(out.stdout, "", argv)
+
+    def test_every_spent_case_belongs_to_exactly_one_recorded_seal(self):
+        m = PROJECT.module
+        spent = m["load_cases"]("spent")
+        seals = m["SPENT_SEALS"]
+        self.assertEqual(m["spent_seal_errors"](spent), [])
+        self.assertEqual(sum(len(ids) for ids in seals.values()), len(spent))
+        first, second = list(seals)[:2]
+        missing = {first: seals[first][1:], second: seals[second]}
+        self.assertTrue(any("under no recorded seal" in e for e in m["spent_seal_errors"](spent, missing)))
+        twice = {first: seals[first], second: seals[second] + seals[first][:1]}
+        self.assertTrue(any("under two seals" in e for e in m["spent_seal_errors"](spent, twice)))
+        extra = {first: seals[first] + ("PD-GO-99",), second: seals[second]}
+        self.assertTrue(any("not in the spent split" in e for e in m["spent_seal_errors"](spent, extra)))
+        changed = json.loads(json.dumps(spent))
+        changed[0]["category"] = "concurrency" if changed[0]["category"] != "concurrency" else "api_contract"
+        self.assertTrue(any("no longer give that digest" in e for e in m["spent_seal_errors"](changed)))
 
     def test_forbidden_list_loads_in_the_relay(self):
         import model_budget_relay as gateway
