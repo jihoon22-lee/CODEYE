@@ -961,7 +961,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         <h5 id="report-overview" className="visually-hidden">{s.overview}</h5>
         {(!tabbed || active === 'overview') && <>
           <ReadingGuide />
-          <ReportCoverageNote report={report} sections={sections} openCoverage={() => {
+          <ReportCoverageNote plan={plan} openCoverage={() => {
             const table = document.getElementById('report-coverage');
             table?.scrollIntoView?.({ block: 'start' });
             table?.focus({ preventScroll: true });

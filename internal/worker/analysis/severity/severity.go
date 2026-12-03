@@ -207,17 +207,28 @@ func TableFor(tables []Table, analyzer, rulePack, rulePackVersion string) (Table
 // keeps them (Reasons).
 const (
 	reasonPrefix   = "기본 심각도: 규칙 계열 '"
-	reasonSuffix   = "'에 정한 등급이다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았다. 도구가 표시한 원문 등급은 관찰에 그대로 남는다."
-	ReasonUnknown  = "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았다."
-	ReasonMismatch = "기본 심각도 low: 이 진단을 만든 규칙 팩 버전에 맞는 심각도 표가 없다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았다."
+	reasonSuffix   = "'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다."
+	ReasonUnknown  = "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았습니다."
+	ReasonMismatch = "기본 심각도 low: 이 진단을 만든 규칙 팩 버전에 맞는 심각도 표가 없습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았습니다."
 )
 
 // cappedSuffix ends the reason of a severity a table rule's Cap held below
 // the family's.
-const cappedSuffix = "'에 속하지만, 이 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없어 분석기 규칙 팩의 심각도 표가 계열보다 낮게 정한 등급이다. 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았다. 도구가 표시한 원문 등급은 관찰에 그대로 남는다."
+const cappedSuffix = "'에 속하지만, 이 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없어 분석기 규칙 팩의 심각도 표가 계열보다 낮게 정한 등급입니다. 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다."
 
 // loweredSuffix ends the reason of a severity the path rule lowered.
-const loweredSuffix = "'에 정한 등급을, 이 위치가 시험·예제·벤치마크·생성물·외부 코드 경로여서 경로 규칙(" + PathRule + ")에 따라 낮춘 것이다. 분석기 규칙 팩의 심각도 표와 파일 경로만으로 정했고 이 위치의 영향은 검토하지 않았다. 도구가 표시한 원문 등급은 관찰에 그대로 남는다."
+const loweredSuffix = "'에 정한 등급을, 이 위치가 시험·예제·벤치마크·생성물·외부 코드 경로여서 경로 규칙(" + PathRule + ")에 따라 낮춘 것입니다. 분석기 규칙 팩의 심각도 표와 파일 경로만으로 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다."
+
+// The same sentences in the plain style that report builders before 29
+// stored. A stored revision keeps them; LegacyReasons lists them so a
+// code-free export of such a revision keeps them too.
+const (
+	legacyReasonSuffix   = "'에 정한 등급이다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았다. 도구가 표시한 원문 등급은 관찰에 그대로 남는다."
+	legacyReasonUnknown  = "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았다."
+	legacyReasonMismatch = "기본 심각도 low: 이 진단을 만든 규칙 팩 버전에 맞는 심각도 표가 없다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았다."
+	legacyCappedSuffix   = "'에 속하지만, 이 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없어 분석기 규칙 팩의 심각도 표가 계열보다 낮게 정한 등급이다. 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았다. 도구가 표시한 원문 등급은 관찰에 그대로 남는다."
+	legacyLoweredSuffix  = "'에 정한 등급을, 이 위치가 시험·예제·벤치마크·생성물·외부 코드 경로여서 경로 규칙(" + PathRule + ")에 따라 낮춘 것이다. 분석기 규칙 팩의 심각도 표와 파일 경로만으로 정했고 이 위치의 영향은 검토하지 않았다. 도구가 표시한 원문 등급은 관찰에 그대로 남는다."
+)
 
 // Reason is the fixed sentence that explains r.
 func Reason(r Result) string {
@@ -238,14 +249,24 @@ func Reason(r Result) string {
 
 // Reasons is every sentence Reason can return.
 func Reasons() []string {
-	out := []string{ReasonUnknown, ReasonMismatch}
+	return reasons(reasonSuffix, ReasonUnknown, ReasonMismatch, cappedSuffix, loweredSuffix)
+}
+
+// LegacyReasons is every sentence Reason returned for report builders before
+// 29 (the plain style).
+func LegacyReasons() []string {
+	return reasons(legacyReasonSuffix, legacyReasonUnknown, legacyReasonMismatch, legacyCappedSuffix, legacyLoweredSuffix)
+}
+
+func reasons(suffix, unknown, mismatch, capped, lowered string) []string {
+	out := []string{unknown, mismatch}
 	for _, f := range families {
-		out = append(out, reasonPrefix+f.Label+reasonSuffix)
+		out = append(out, reasonPrefix+f.Label+suffix)
 		if f.Severity != Info {
-			out = append(out, reasonPrefix+f.Label+cappedSuffix)
+			out = append(out, reasonPrefix+f.Label+capped)
 		}
 		if Rank(f.Lowered) < Rank(f.Severity) {
-			out = append(out, reasonPrefix+f.Label+loweredSuffix)
+			out = append(out, reasonPrefix+f.Label+lowered)
 		}
 	}
 	return out

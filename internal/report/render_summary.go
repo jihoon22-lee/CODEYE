@@ -333,27 +333,11 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 // reviewScopeLine says how many code and test files of the primary paths the
 // model was sent. It is empty when the ledger lists no module.
 func reviewScopeLine(l Locale, c *CodeReviewSection) string {
-	x := c.Ledger
-	if x == nil || len(x.Modules) == 0 {
+	s := reviewScopeOf(c)
+	if s == nil {
 		return ""
 	}
-	var primary, primarySent, secondary, secondarySent int
-	for _, m := range x.Modules {
-		sec := m.FilesSecondary
-		secSent := m.FilesSecondarySent
-		if m.Class == "" && secondaryDir(moduleDir(m.ModuleID)) {
-			sec, secSent = m.FilesEligible, m.FilesSentToModel
-		}
-		primary += m.FilesEligible - sec
-		primarySent += m.FilesSentToModel - secSent
-		secondary += sec
-		secondarySent += secSent
-	}
-	s := tf(l, "summary.review_scope", primary, primarySent)
-	if secondary > 0 {
-		s += " " + tf(l, "summary.review_scope_secondary", secondary, secondarySent)
-	}
-	return s
+	return scopeLine(l, *s)
 }
 
 // summarySentences say in words what the run found and covered, from the

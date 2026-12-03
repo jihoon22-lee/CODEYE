@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "28"
+	BuilderVersion             = "29"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -46,6 +46,11 @@ const (
 	// text is absent (excerpt_omitted), and that writes the platform IDs a
 	// model put in a finding's prose as what they refer to.
 	ExcerptOmittedSince = 28
+	// OpeningSince is the first builder that stores the overview's opening
+	// (overview.opening, openingOf) for the Markdown, HTML and web renderers
+	// to share, and that writes its own sentences in the findings and the
+	// snapshot description in the polite style of the rest of the report.
+	OpeningSince = 29
 )
 
 // Why a located code or document evidence of a finding has no excerpt

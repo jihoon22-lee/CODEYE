@@ -363,6 +363,12 @@ func TestEarlierRevisionTreatsLaterMarkersAsModelText(t *testing.T) {
 				cr.LeadFollowups = nil
 				old.CodeReview = &cr
 			}
+			// Nor an overview opening.
+			if old.Overview != nil {
+				overview := *old.Overview
+				overview.Opening = nil
+				old.Overview = &overview
+			}
 			old.Findings = slices.Clone(old.Findings)
 			for i, f := range old.Findings {
 				// Nor excerpt_omitted.

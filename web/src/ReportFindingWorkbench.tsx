@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Finding } from './analysisReport';
 import { label } from './format';
-import { ReportPath } from './ReportParts';
+import { IssueBadge, ReportPath } from './ReportParts';
+import type { FindingStatus } from './comparison';
 import { reportKo as t } from './locales/report-ko';
 import { secondaryReviewFinding } from './reportGroups';
 import { useLinkedFinding } from './FindingActions';
@@ -21,8 +22,10 @@ function FindingLocation({ finding, full = false }: { finding: Finding; full?: b
   </code>;
 }
 
-export function ReportFindingWorkbench({ findings, reveal, detail }: {
+export function ReportFindingWorkbench({ findings, reveal, detail, issueOf }: {
   findings: Finding[]; reveal?: { id: string }; detail: (finding: Finding) => ReactNode;
+  // The GitHub issue made for a finding's identity, shown on its row.
+  issueOf?: (finding: Finding) => FindingStatus['issue'] | undefined;
 }) {
   const [chosen, setChosen] = useState<string>();
   const [dismissed, setDismissed] = useState<typeof reveal>();
@@ -46,7 +49,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail }: {
         <tbody>{findings.map(finding => {
           const active = selectedID === finding.id;
           return <tr key={finding.id} data-active={active} onClick={event => {
-            if ((event.target as HTMLElement).closest('button')) return;
+            if ((event.target as HTMLElement).closest('button, a')) return;
             event.currentTarget.querySelector('button')?.click();
           }}>
             <th scope="row"><button type="button" className="report-finding-select" data-finding-id={finding.id}
@@ -57,7 +60,8 @@ export function ReportFindingWorkbench({ findings, reveal, detail }: {
                 const current = event.currentTarget.closest('tr');
                 const next = event.key === 'ArrowDown' ? current?.nextElementSibling : current?.previousElementSibling;
                 if (next) { event.preventDefault(); next.querySelector('button')?.focus(); }
-              }}>{finding.displayTitle ?? finding.title}{secondaryReviewFinding(finding) && <small>{t.reading.secondary}</small>}</button></th>
+              }}>{finding.displayTitle ?? finding.title}{secondaryReviewFinding(finding) && <small>{t.reading.secondary}</small>}</button>
+              <IssueBadge issue={issueOf?.(finding)} /></th>
             <td className="report-workbench-location"><FindingLocation finding={finding} /></td>
             <td className="report-workbench-status"><span className="report-status-badge" data-tone={finding.validation === 'supported' || finding.validation === 'reproduced' ? 'ready' : 'attention'}>{label(t.validation, finding.validation)}</span></td>
             <td className="report-workbench-severity">{label(t.severity, finding.severity)}</td>

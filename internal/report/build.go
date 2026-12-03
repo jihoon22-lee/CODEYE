@@ -492,6 +492,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// when the run sent the model a request: a run without a model (whose
 	// records hold calls with no request) says so instead of "0 of N sent".
 	r.PullRequest = pullRequestSection(&r, in.PullRequest, index.entries, sentPaths(states, reviewRecordKeys(states), true), modelRequested(r.Coverage.ReviewCalls))
+	// The opening reads the finished report, so it comes last; the three
+	// renderers show this stored model.
+	if r.Overview != nil {
+		r.Overview.Opening = openingOf(r)
+	}
 	if err := ValidateReport(r); err != nil {
 		return Report{}, err
 	}
@@ -568,7 +573,7 @@ func sourceKind(consistency string) string {
 
 func sourceDescription(consistency string) string {
 	if consistency == "git_commit" {
-		return "Git 커밋으로 고정한 snapshot이다."
+		return "Git 커밋으로 고정한 스냅샷입니다."
 	}
-	return "승인된 로컬 경로를 복사해 고정한 snapshot이다(안정 복사 best effort)."
+	return "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort)."
 }

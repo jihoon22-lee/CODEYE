@@ -73,8 +73,20 @@ func exampleFile(t *testing.T, path string) Report {
 	return r
 }
 
+// reopened is a report a test edited after the builder stored its opening:
+// the opening the builder would store for the edited data.
+func reopened(r Report) Report {
+	if r.Overview != nil && r.Overview.Opening != nil {
+		overview := *r.Overview
+		r.Overview = &overview
+		r.Overview.Opening = openingOf(r)
+	}
+	return r
+}
+
 func renderBoth(t *testing.T, r Report, detail string) (md, html string) {
 	t.Helper()
+	r = reopened(r)
 	digest := strings.Repeat("0", 64)
 	h, err := RenderHTMLAt(r, digest, Korean, detail)
 	if err != nil {
@@ -258,7 +270,7 @@ func TestDocumentMismatchCards(t *testing.T) {
 	for len(r.Documents.Comparisons) < 12 {
 		r.Documents.Comparisons = append(r.Documents.Comparisons, r.Documents.Comparisons[len(r.Documents.Comparisons)-1])
 	}
-	opening := withInsights(newSecView(r, strings.Repeat("0", 64), Korean)).Actions
+	opening := withInsights(newSecView(reopened(r), strings.Repeat("0", 64), Korean)).Actions
 	total := 0
 	for _, c := range r.Documents.Comparisons {
 		if c.Status == "mismatch" || c.Status == "partial" {
@@ -422,7 +434,7 @@ func TestActionCardConditionRows(t *testing.T) {
 					r.Findings[i].Conditions = tc.Conditions
 				}
 			}
-			card := newSummaryView(r, "", Korean).Actions.Cards[0]
+			card := newSummaryView(reopened(r), "", Korean).Actions.Cards[0]
 			var rows []actionRow
 			for _, row := range card.Before {
 				if row.Label == Korean.Label("opening.condition.assumed") || row.Label == Korean.Label("opening.condition.verified") {
@@ -475,7 +487,7 @@ func TestNoticesWithoutCardsExplainWhatToCheck(t *testing.T) {
 	r.Overview.Attention = []Attention{{Section: "absent", Code: "secrets_detected", Count: 1}}
 	for _, status := range []string{AIReviewNotPerformed, AIReviewPerformed} {
 		r.Coverage.AIReview.Status = status
-		a := newSummaryView(r, "", Korean).Actions
+		a := newSummaryView(reopened(r), "", Korean).Actions
 		if len(a.Notices) != 1 || a.Notices[0].Link != "" || !strings.Contains(a.Lead+" "+strings.Join(a.Paras, " "), "아래 항목") || strings.Contains(a.Lead+" "+strings.Join(a.Paras, " "), "목록이 비어") {
 			t.Error(status, a.Lead, a.Paras)
 		}
@@ -487,7 +499,7 @@ func TestFoldKeepsAttentionAndRefutedPriority(t *testing.T) {
 	id := "review_investigate_1"
 	r.Summary.Priorities = []string{id}
 	r.Overview.Attention = []Attention{{Section: SectionStaticAnalysis, Code: "actionable_findings", Count: 1}, {Section: SectionCodeReview, Code: "actionable_findings", Count: 1}, {Section: SectionStaticAnalysis, Code: "pending_candidates", Count: 3}}
-	v := newSummaryView(r, "", Korean)
+	v := newSummaryView(reopened(r), "", Korean)
 	for _, part := range v.OverviewDetail {
 		if part.Heading == Korean.Label("overview.remaining") {
 			if len(part.List) != 3 || part.List[0].Link != SectionStaticAnalysis || part.List[1].Text != attentionText(Korean, "pending_candidates", 3) || part.List[2].Link != id {

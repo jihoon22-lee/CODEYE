@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CODEYE",
-          "version": "28",
+          "version": "29",
           "rules": [
             {
               "id": "codeye.review/api_contract",
@@ -823,7 +823,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
               },
               "properties": {
                 "evidenceId": "ev_e67a73d834b3bddb35e6_code",
@@ -885,7 +885,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
               },
               "properties": {
                 "evidenceId": "ev_4bc80f2ae454c254fb78_code",
@@ -947,7 +947,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
               },
               "properties": {
                 "evidenceId": "ev_ad49092ef174f1d0949c_code",
@@ -977,7 +977,7 @@
       "properties": {
         "codeye": {
           "aiReview": "performed",
-          "builder": "codeye-report/28",
+          "builder": "codeye-report/29",
           "includeCode": false,
           "limitations": [
             "caller_expansion_go_only",
@@ -995,7 +995,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "91a1b491e35ab14a5efa5b3fa16eaeee7f7d7db19f79e45d160383c55ffd4ba5",
+          "reportSha256": "c0e306d4eaf8949c3e29e9a91e171b920ca03d45892d74abef345a9a666e6651",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",

@@ -1,0 +1,52 @@
+{
+  "report-pull-request.json": {
+    "actions": [],
+    "candidates": [],
+    "secondary": [],
+    "mismatches": [],
+    "lead": "이번 분석에서는 코드에서 조치할 항목을 판단하지 못했습니다.",
+    "notes": [
+      "이 실행에서 사용할 수 있는 AI 검토 결과를 확보하지 못했습니다.",
+      "이 실행에는 AI 검토 작업이 계획되지 않음 (미실행)"
+    ],
+    "coverage": "AI 검토를 수행하지 않았거나 그 결과를 검증하지 못했습니다. 분석하지 못했거나 일부만 분석한 범위가 8건 있습니다.",
+    "notices": []
+  },
+  "report-slices.json": {
+    "actions": [],
+    "candidates": [
+      "review_investigate_1",
+      "review_s005_investigate_1",
+      "review_s001_investigate_1",
+      "review_s002_investigate_1",
+      "review_s003_investigate_1",
+      "review_s004_investigate_1"
+    ],
+    "secondary": [],
+    "mismatches": [],
+    "lead": "검토한 주요 코드 경로에서 근거로 지지하거나 재현한 조치 항목을 찾지 못했습니다.",
+    "notes": [
+      "주요 경로의 코드·테스트 파일 39개 중 39개를 모델에 보냈습니다(보낸 범위이며 검증한 범위가 아닙니다).",
+      "결함이 없다는 뜻이 아닙니다. 위 범위에서 근거로 지지하거나 재현한 항목을 찾지 못했다는 뜻입니다.",
+      "추가 확인이 필요한 후보 6건이 아래에 있습니다."
+    ],
+    "coverage": "분석하지 못했거나 일부만 분석한 범위가 9건 있습니다.",
+    "notices": []
+  },
+  "report.json": {
+    "actions": [
+      "review_interpret_1"
+    ],
+    "candidates": [],
+    "secondary": [],
+    "mismatches": [],
+    "lead": "코드를 읽어 근거를 확인했거나 실행으로 재현한 항목 1건입니다. 심각도가 높은 순서로 나열합니다.",
+    "notes": [],
+    "coverage": "판정에 필요한 분석 작업 1개가 성공하지 않았습니다. 검토 대상 코드·테스트 파일 1개를 모델에 보내지 못했습니다. 분석하지 못했거나 일부만 분석한 범위가 7건 있습니다.",
+    "notices": [
+      "비밀정보로 보이는 값이 1곳에서 탐지됐습니다.",
+      "모듈이 선언한 도구 요구와 노드 관측이 1건 어긋납니다.",
+      "문서 안내끼리 충돌하는 곳이 1건 있습니다(모델 해석)."
+    ]
+  }
+}

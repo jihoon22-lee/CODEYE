@@ -665,8 +665,13 @@ var safeTemplates = map[string]bool{
 }
 
 func init() {
-	// The default-severity reasons are fixed sentences of the tables.
-	for _, s := range severity.Reasons() {
+	// The default-severity reasons are fixed sentences of the tables. Earlier
+	// builders wrote these and the finding templates in the plain style; their
+	// revisions keep them in a code-free export too.
+	for _, s := range append(severity.Reasons(), severity.LegacyReasons()...) {
+		safeTemplates[s] = true
+	}
+	for _, s := range legacyTemplates {
 		safeTemplates[s] = true
 	}
 }

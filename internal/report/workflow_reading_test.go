@@ -66,7 +66,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 			a.Decoder = strPtr((WorkflowReadingDecoder{}).Key().String())
 		}
 	}
-	overview := overviewOf(r)
+	overview := currentOverview(r)
 	r.Overview = &overview
 	if err := ValidateReport(r); err != nil {
 		t.Fatal(err)

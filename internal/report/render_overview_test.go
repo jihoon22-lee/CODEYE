@@ -125,7 +125,7 @@ func TestProjectDecisionShowsOneGroundedPriority(t *testing.T) {
 	c.Reason = "재시도 대상에는 일시 실패 이외의 오류도 포함된다."
 	r.Documents.Comparisons = []DocComparison{c}
 	for _, include := range []bool{true, false} {
-		p := Project(r, include)
+		p := Project(reopened(r), include)
 		md := string(RenderMarkdownAt(p, "0", Korean, DetailSummary))
 		h, err := RenderHTMLAt(p, "0", Korean, DetailSummary)
 		if err != nil {
@@ -399,7 +399,7 @@ func TestProjectOpeningLeadsWithProductEvidenceWhenComparisonsAreUnknown(t *test
 	review.Strengths = append([]record.Strength{{
 		Title: "시험 준비", Benefit: "시험용 보고서를 생성한다.", Scope: ".", EvidenceIDs: []string{"qa"},
 	}}, review.Strengths...)
-	overview := overviewOf(r)
+	overview := currentOverview(r)
 	r.Overview = &overview
 
 	for _, include := range []bool{true, false} {

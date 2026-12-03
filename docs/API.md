@@ -482,6 +482,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `findings[].lead_refinement` | 생성기 26부터. 단서 후속 조사가 고친 조사 후보의 발견에만 있다: `task_key`(`review.leads`·`review.leads.sNNN`), `candidate_id`(고치기 전 조사 후보), `lead`(고친 근거가 된 단서), `original_title`(원래 후보의 제목, 코드 미포함 응답은 생략 문구). [단서 후속 조사](REPORT.md#단서-후속-조사) |
 | `code_review.diagnostic_triage` | 생성기 22부터 분류 slot이 계획된 실행의 도구 진단 분류. `diagnostics`(대상 진단 수), `triaged`(분류한 진단 수), `interpreted`(해석 후보가 다룬 진단 수)는 보고서의 관찰에서 센 값이고 나머지는 분류하지 않은 진단이다. `groups[]`는 묶음마다 `classification`(`problem`·`harmless`·`unclear`), `bucket`(`attention`·`refuted`·`harmless`), `observation_ids`, 모델의 `reason`(코드 미포함 응답은 생략 문구), 인용 위치 `locations`, 문제 묶음의 `finding_id`를 준다. [도구 진단 분류](REPORT.md#도구-진단-분류) |
 | `coverage.tools[].severity_table` | 생성기 22부터 그 도구 finding의 심각도를 정한 기본 심각도 표(`<규칙 팩>/<표 버전>`, 생성기 23부터 배포 코드가 아닌 경로를 낮추는 경로 규칙이 `+paths.1`처럼 붙는다). 표가 없으면 생략하고 finding은 `low`다. [기본 심각도](ANALYZERS.md#기본-심각도) |
+| `overview.opening` | 생성기 29부터 필수. 종합 첫머리의 화면용 모델이다. `lead`(`actions`·`none_found`·`no_review_evidence`·`not_assessed`), `notes[]`(`code`와 필요할 때 `count`·`reason`·`scope`), 조치 발견 ID `actions`, 알림 코드 `notices`, 비교 불일치 색인 `mismatches`, 조사 후보 ID `candidates`, 보조 발견 ID `secondary`, 범위 주의 코드 `coverage`, 남은 항목 `remaining_attention`·`remaining_priorities`를 담는다. 문장은 담지 않으며 Markdown·HTML·웹이 같은 모델을 그린다. 이전 리비전에는 없고 화면이 이전처럼 정한다. [조치 항목 우선 배치](REPORT.md#조치-항목-우선-배치) |
 | `documents.quality`, `documents.comparisons`, `code_review.strengths` | 수락된 모델 해석과 근거 ID. 문서 비교의 `code_evidence_ids`를 따라가면 근거가 코드인지 테스트인지 구별할 수 있다. |
 | `documents.documentation_gaps` | 공개 CLI 선언의 `source`와 이름을 검색한 안내 문서 `searched`를 함께 제공한다. 코드 미포함 응답은 `symbol`과 `default`를 생략하고 선언 위치와 검색 범위를 보존한다. |
 | `documents.evidence[].directive_path`, `package_reference` | Python docstring을 가리킨 원래 문서, 또는 사용 예제와 연결된 로컬 npm 패키지의 manifest와 진입 파일. |
@@ -503,6 +504,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 권한은 프로젝트 읽기(viewer 포함)다. 비구성원 404, 게시 보고서가 없는 run 404, 기준 run이 다른 프로젝트이거나 없으면 404, 자기 자신을 기준으로 주면 422다.
 - 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`, `baseline`(`run_id`, `revision`, `report_created_at`, `selection`) 또는 null, 비교 결과(`comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`), 판정 오버레이(`findings`, `summary.at_publication`, `summary.current`), `can_review`, `checked_at`(DB 시각)을 담는다.
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
+- 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다. 값은 만든 상태(`created`)의 `finding_issues` 행에서 한 번의 조회로 읽으며 GitHub를 호출하지 않는다. 식별이 없는 발견에는 붙지 않는다. 웹은 이 값으로 접힌 발견 카드와 결과 행에 "이슈 #N" 링크를 보이고 카드마다 따로 요청하지 않는다.
 
 ### 프로젝트 추세
 
