@@ -1612,7 +1612,7 @@ paths:
         않는다.
       parameters:
         - {name: host, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 253}}
-        - {name: repository, in: query, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9-]{0,99}/[A-Za-z0-9._-]{1,100}$'}}
+        - {name: repository, in: query, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9._-]{1,100}$'}}
       responses:
         '200':
           description: 권한별 상태
@@ -3133,9 +3133,9 @@ components:
         github_not_found, github_rate_limited, github_unavailable, github_response_invalid, github_body_too_large]
     GitHubTokenKind:
       description: >-
-        GitHub의 응답으로 정한 토큰 종류. 토큰 글자로 정하지 않는다. classic(X-OAuth-Scopes 헤더가 옴), app_installation(GET /user가
-        거부되고 설치의 저장소 목록을 읽음), other(그 밖의 토큰. fine-grained 토큰이 여기 든다), none(저장된 토큰 없음, 익명),
-        unknown(확인이 그 전에 멈춤).
+        GitHub의 응답으로 정한 토큰 종류. 토큰 글자로 정하지 않는다. classic(X-OAuth-Scopes 헤더가 scope를 하나 이상 나열함),
+        app_installation(GET /user가 거부되고 설치의 저장소 목록을 읽음), other(그 밖의 토큰. fine-grained 토큰과 헤더가 비어 있는
+        토큰이 여기 든다), none(저장된 토큰 없음, 익명), unknown(확인이 그 전에 멈춤).
       enum: [none, classic, app_installation, other, unknown]
     GitHubPermissionCheck:
       description: >-
@@ -3146,14 +3146,14 @@ components:
       required: [host, repository, checked_at, token_kind, scopes, account, installation, capabilities]
       properties:
         host: {type: string}
-        repository: {type: [string, 'null'], pattern: '^[A-Za-z0-9][A-Za-z0-9-]{0,99}/[A-Za-z0-9._-]{1,100}$'}
+        repository: {type: [string, 'null'], pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9._-]{1,100}$'}
         checked_at: {type: string, format: date-time}
         token_kind: {$ref: '#/components/schemas/GitHubTokenKind'}
         scopes:
           description: classic 토큰의 scope(GitHub의 X-OAuth-Scopes). 다른 종류는 null
           oneOf:
             - {type: 'null'}
-            - {type: array, items: {type: string, pattern: '^[a-z0-9_:]{1,64}$'}}
+            - {type: array, minItems: 1, items: {type: string, pattern: '^[a-z0-9_:]{1,64}$'}}
         account: {description: GET /user가 알려 준 계정, type: [string, 'null']}
         installation:
           description: app_installation 토큰이 읽은 설치의 저장소 범위. 다른 종류는 null

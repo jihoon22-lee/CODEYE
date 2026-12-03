@@ -95,11 +95,26 @@ func TestCheckPermissions(t *testing.T) {
 			},
 		},
 		{
-			name: "classic token without scopes", token: token, repo: "o/r", kind: TokenClassic,
-			setup: func(f *permFake) { f.scopes = scopes("") },
+			name: "classic token without a repository scope", token: token, repo: "o/r", kind: TokenClassic,
+			setup: func(f *permFake) { f.scopes = scopes("read:org") },
 			want: map[string]string{
 				CapReadRepository: "granted/read_request_succeeded", CapWritePullRequestComments: "missing/classic_scope_missing",
 				CapWriteIssues: "missing/classic_scope_missing",
+			},
+		},
+		{
+			// An empty header is not documented as "no scopes": nothing is missing for it.
+			name: "empty scopes header", token: token, repo: "o/r", kind: TokenOther,
+			setup: func(f *permFake) { f.scopes = scopes("") },
+			want: map[string]string{
+				CapWriteIssues: "unknown/token_permissions_not_exposed", CapWritePullRequestComments: "unknown/token_permissions_not_exposed",
+			},
+		},
+		{
+			name: "token refused during the check", token: token, repo: "o/r", kind: TokenClassic,
+			setup: func(f *permFake) { f.scopes = scopes("repo"); f.status["/repos/o/r/pulls"] = http.StatusUnauthorized },
+			want: map[string]string{
+				CapReadContents: "granted/read_request_succeeded", CapReadPullRequests: "missing/token_refused", CapWriteIssues: "missing/token_refused",
 			},
 		},
 		{
@@ -113,8 +128,8 @@ func TestCheckPermissions(t *testing.T) {
 			want:  map[string]string{CapWriteIssues: "granted/classic_scope", CapWritePullRequestComments: "granted/classic_scope"},
 		},
 		{
-			name: "classic without scopes and no repository", token: token, kind: TokenClassic,
-			setup: func(f *permFake) { f.scopes = scopes("") },
+			name: "classic without a repository scope and no repository", token: token, kind: TokenClassic,
+			setup: func(f *permFake) { f.scopes = scopes("read:org") },
 			want: map[string]string{
 				CapReadRepository: "not_checked/repository_not_given", CapWriteIssues: "missing/classic_scope_missing",
 				CapWritePullRequestComments: "missing/classic_scope_missing",
@@ -235,7 +250,11 @@ func TestCheckPermissions(t *testing.T) {
 				f.status["/user"] = http.StatusForbidden
 				f.body["/installation/repositories"] = `{"total_count":1,"repository_selection":"selected","repositories":[{"full_name":"o/other"}]}`
 			},
-			want: map[string]string{CapReadRepository: "missing/installation_excludes_repository", CapWriteIssues: "missing/installation_excludes_repository"},
+			// Reads are still asked (a public repository may be readable); writes are missing.
+			want: map[string]string{
+				CapReadRepository: "granted/read_request_succeeded", CapWriteIssues: "missing/installation_excludes_repository",
+				CapWritePullRequestComments: "missing/installation_excludes_repository",
+			},
 		},
 	}
 	for _, tc := range cases {
@@ -284,7 +303,7 @@ func TestCheckPermissions(t *testing.T) {
 // installation listing that names the repository says so.
 func TestCheckPermissionsDetails(t *testing.T) {
 	f := newPermFake()
-	f.scopes = scopes("workflow, repo,repo")
+	f.scopes = scopes("workflow, repo,repo, Bad Scope,<b>")
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	got := New(srv.URL, "ghp_permissionchecktokenvalue000000").CheckPermissions(context.Background(), "o/r")

@@ -10,7 +10,7 @@ import { ErrorNote } from './RunPanel';
 // reasons. Only granted is shown as possible; unknown and not checked say so. A missing capability
 // says what the user loses and where it is granted. The check never blocks anything.
 
-const repositoryForm = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}\/[A-Za-z0-9._-]{1,100}$/;
+const repositoryForm = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/;
 
 const label = (table: Record<string, string>, raw: string, unknown: (raw: string) => string) =>
   Object.hasOwn(table, raw) ? table[raw]! : unknown(shorten(raw, 64));
@@ -74,7 +74,7 @@ function PermissionResult({ result }: { result: GitHubPermissionCheck }) {
     <p className="small">
       {p.tokenKind(label(p.tokenKinds, result.token_kind, x => x))}
       {result.account && <> · {p.account(result.account)}</>}
-      {result.scopes && <> · {result.scopes.length === 0 ? p.noScopes : p.scopes(result.scopes.join(', '))}</>}
+      {result.scopes && result.scopes.length > 0 && <> · {p.scopes(result.scopes.join(', '))}</>}
     </p>
     {inst && <p className="small">
       {inst.repository_selection === 'all' ? p.installation.all : inst.repository_selection === 'selected' ? p.installation.selected(inst.total_count) : p.installation.unknown}

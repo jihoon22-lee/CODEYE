@@ -398,10 +398,10 @@ describe('GitHub permission check', () => {
 
   it('shows a classic token\'s scopes and an installation\'s coverage', async () => {
     const answers = [
-      { ...CHECK, repository: null, token_kind: 'classic', scopes: [],
+      { ...CHECK, repository: null, token_kind: 'classic', scopes: ['read:org', 'workflow'],
         capabilities: CHECK.capabilities.map(c => c.name.startsWith('write_') ? cap(c.name, 'missing', 'classic_scope_missing') : cap(c.name, 'not_checked', 'repository_not_given')) },
       { ...CHECK, token_kind: 'app_installation', account: null, installation: { repository_selection: 'selected', total_count: 2, includes_repository: false },
-        capabilities: CHECK.capabilities.map(c => cap(c.name, 'missing', 'installation_excludes_repository')) },
+        capabilities: CHECK.capabilities.map(c => c.name.startsWith('write_') ? cap(c.name, 'missing', 'installation_excludes_repository') : cap(c.name, 'granted', 'read_request_succeeded')) },
     ];
     let n = 0;
     await openAdmin({ 'GET /api/v1/admin/github-credentials/permissions': () => json(200, answers[n++]) });
@@ -409,7 +409,7 @@ describe('GitHub permission check', () => {
     await flush();
     fireEvent.click(within(form()).getByRole('button', { name: p.submit }));
     await flush();
-    expect(form().textContent).toContain(p.noScopes);
+    expect(form().textContent).toContain(p.scopes('read:org, workflow'));
     expect(screen.getByRole('table', { name: p.caption(`github.com ${p.tokenOnly}`) })).toBeTruthy();
     expect(capRow('write_issues').textContent).toContain(p.reasons.classic_scope_missing);
     fireEvent.change(within(form()).getByLabelText(p.repository), { target: { value: 'acme/widget' } });
@@ -417,7 +417,7 @@ describe('GitHub permission check', () => {
     await flush();
     expect(form().textContent).toContain(p.installation.selected(2));
     expect(form().textContent).toContain(p.installation.excludes);
-    expect(capRow('read_repository').textContent).toContain(p.reasons.installation_excludes_repository);
+    expect(capRow('write_issues').textContent).toContain(p.reasons.installation_excludes_repository);
   });
 
   it('refuses a malformed repository without asking and shows a failed check', async () => {

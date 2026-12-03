@@ -40,8 +40,10 @@ var (
 // permissionCacheSize bounds the kept results.
 const permissionCacheSize = 256
 
-// repositoryForm is OWNER/REPO as GitHub names repositories.
-var repositoryForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,99}/[A-Za-z0-9._-]{1,100}$`)
+// repositoryForm is OWNER/REPO as GitHub names repositories; the owner
+// takes the account login form (github.ValidLogin: Enterprise Server and
+// managed users add '_' and '.').
+var repositoryForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9._-]{1,100}$`)
 
 type permissionResult struct {
 	check     github.PermissionCheck
@@ -102,7 +104,25 @@ func (c *permissionCache) get(ctx context.Context, key string, check func() gith
 	e.check = check()
 	e.checkedAt = time.Now().UTC()
 	close(e.done)
+	// A check cut short (a timeout, a network failure) serves the requests
+	// that waited for it but not the next ones: they ask GitHub again.
+	if cutShort(e.check) {
+		c.mu.Lock()
+		if c.entries[key] == e {
+			delete(c.entries, key)
+		}
+		c.mu.Unlock()
+	}
 	return e.check, e.checkedAt
+}
+
+func cutShort(check github.PermissionCheck) bool {
+	for _, c := range check.Capabilities {
+		if c.Reason == github.KindUnavailable {
+			return true
+		}
+	}
+	return false
 }
 
 type permissionView struct {

@@ -97,6 +97,14 @@ func TestFindingIssuePermissionHook(t *testing.T) {
 	if r, _ = read(); r.body["unavailable_reason"] != "repository_not_found" {
 		t.Fatalf("gone %s", r.raw)
 	}
+	moveTo("o/issuesoff")
+	if r, perm = read(); r.body["can_create"] != false || r.body["unavailable_reason"] != "issues_disabled" || perm["reason"] != "issues_disabled" {
+		t.Fatalf("issues off %s", r.raw)
+	}
+	moveTo("o/archived")
+	if r, perm = read(); r.body["can_create"] != false || r.body["unavailable_reason"] != "repository_archived" || perm["reason"] != "repository_archived" {
+		t.Fatalf("archived %s", r.raw)
+	}
 	// GitHub cannot be reached: the button stays.
 	moveTo("o/closed")
 	if r, perm = read(); r.body["can_create"] != true || perm["state"] != "not_checked" || perm["reason"] != "github_unavailable" {

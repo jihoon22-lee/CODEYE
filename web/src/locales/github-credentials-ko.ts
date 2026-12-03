@@ -79,7 +79,6 @@ export const githubPermissionsKo = {
   } as Record<string, string>,
   tokenKind: (kind: string) => `토큰 종류: ${kind}`,
   scopes: (list: string) => `scope: ${list}`,
-  noScopes: 'scope: 없음',
   installation: {
     all: '설치 범위: 모든 저장소',
     selected: (n: number) => `설치 범위: 고른 저장소 ${n}개`,

@@ -171,7 +171,7 @@
         {"name": "write_issues", "state": "missing", "reason": "installation_excludes_repository"},
         {"name": "read_collaborator_permission", "state": "missing", "reason": "installation_excludes_repository"}
       ]},
-    {"host": "github.com", "repository": null, "checked_at": "2026-12-03T09:03:00Z", "token_kind": "classic", "scopes": [], "account": "octo-platform", "installation": null,
+    {"host": "github.com", "repository": null, "checked_at": "2026-12-03T09:03:00Z", "token_kind": "classic", "scopes": ["read:org"], "account": "octo-platform", "installation": null,
       "capabilities": [
         {"name": "read_repository", "state": "not_checked", "reason": "repository_not_given"},
         {"name": "read_contents", "state": "not_checked", "reason": "repository_not_given"},

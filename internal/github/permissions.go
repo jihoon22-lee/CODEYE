@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -71,8 +72,9 @@ const (
 
 // Token kinds. The kind comes from GitHub's answers, never from the token
 // text: a classic token (or OAuth token) is answered with an
-// X-OAuth-Scopes header; an installation token is refused GET /user and
-// lists its repositories; any other token is "other".
+// X-OAuth-Scopes header that lists its scopes; an installation token is
+// refused GET /user and lists its repositories; any other token (a
+// fine-grained one, or a classic one GitHub lists no scope for) is "other".
 const (
 	TokenNone            = "none"
 	TokenClassic         = "classic"
@@ -119,6 +121,9 @@ func (p PermissionCheck) Capability(name string) Capability {
 	}
 	return Capability{Name: name, State: StateNotChecked, Reason: ReasonRepositoryNotGiven}
 }
+
+// scopeForm bounds a scope name GitHub lists (repo, read:org, admin:repo_hook).
+var scopeForm = regexp.MustCompile(`^[a-z0-9_:]{1,64}$`)
 
 // maxInstallationPages bounds the installation's repository listing.
 const maxInstallationPages = 10
@@ -191,19 +196,20 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 			}
 			out.Account = u.Login
 			out.TokenKind = TokenOther
-			// A present but empty header is a classic token without scopes;
-			// an absent one says nothing about the token's permissions.
-			if values, ok := h[http.CanonicalHeaderKey("X-OAuth-Scopes")]; ok {
-				out.TokenKind = TokenClassic
-				out.Scopes = []string{}
-				for _, v := range values {
-					for _, s := range strings.Split(v, ",") {
-						if s = strings.TrimSpace(s); s != "" && !slices.Contains(out.Scopes, s) {
-							out.Scopes = append(out.Scopes, s)
-						}
+			// A classic token is one GitHub lists scopes for. An absent or
+			// empty header says nothing documented about the token, so its
+			// writes stay unknown rather than missing.
+			var scopes []string
+			for _, v := range h.Values("X-OAuth-Scopes") {
+				for _, s := range strings.Split(v, ",") {
+					if s = strings.TrimSpace(s); scopeForm.MatchString(s) && !slices.Contains(scopes, s) {
+						scopes = append(scopes, s)
 					}
 				}
-				slices.Sort(out.Scopes)
+			}
+			if len(scopes) > 0 {
+				slices.Sort(scopes)
+				out.TokenKind, out.Scopes = TokenClassic, scopes
 			}
 		case KindOf(err) == KindUnauthorized:
 			rest(StateMissing, ReasonTokenRefused)
@@ -215,9 +221,12 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 			if ierr == nil {
 				out.TokenKind = TokenAppInstallation
 				out.Installation = &inst
+				// Outside the installation the token writes nothing there; a
+				// public repository may still be readable, which the reads
+				// below ask GitHub.
 				if inst.IncludesRepository != nil && !*inst.IncludesRepository {
-					rest(StateMissing, ReasonInstallationExcludes)
-					return finish()
+					set(CapWritePullRequestComments, StateMissing, ReasonInstallationExcludes)
+					set(CapWriteIssues, StateMissing, ReasonInstallationExcludes)
 				}
 			} else if stops(ierr) {
 				rest(StateNotChecked, KindOf(ierr))
@@ -251,10 +260,13 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 		HasIssues bool `json:"has_issues"`
 	}
 	if _, err := c.do(ctx, http.MethodGet, path, nil, &repo); err != nil {
-		if refused(err) {
+		switch {
+		case KindOf(err) == KindUnauthorized:
+			rest(StateMissing, ReasonTokenRefused)
+		case refused(err):
 			// A repository the token cannot see cannot be read or written.
 			rest(StateMissing, KindOf(err))
-		} else {
+		default:
 			rest(StateNotChecked, KindOf(err))
 		}
 		return finish()
@@ -272,6 +284,10 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 			set(name, StateUnknown, ReasonRepositoryEmpty)
 		case refused(err):
 			set(name, StateMissing, KindOf(err))
+		case KindOf(err) == KindUnauthorized:
+			// The token was refused during the check (revoked meanwhile).
+			rest(StateMissing, ReasonTokenRefused)
+			return false, err
 		case stops(err):
 			rest(StateNotChecked, KindOf(err))
 			return false, err
@@ -292,7 +308,11 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 	var issuesErr error
 	if repo.HasIssues {
 		_, issuesErr = c.do(ctx, http.MethodGet, path+"/issues?state=all&per_page=1", nil, nil)
-		if stops(issuesErr) {
+		switch {
+		case issuesErr != nil && KindOf(issuesErr) == KindUnauthorized:
+			rest(StateMissing, ReasonTokenRefused)
+			return finish()
+		case stops(issuesErr):
 			rest(StateNotChecked, KindOf(issuesErr))
 			return finish()
 		}

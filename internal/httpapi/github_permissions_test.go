@@ -29,7 +29,8 @@ const (
 // token, 401 for the refused one); repositories are o/<name>, where the
 // name picks an answer: "limited" rate-limits the pull listing, "closed"
 // ends the connection, "slow" answers after a delay, "noissues" refuses
-// the issue listing, "gone" is not found.
+// the issue listing, "gone" is not found, "issuesoff" has Issues turned
+// off, "archived" is archived and "empty" has no commits.
 type permGitHub struct {
 	mu        sync.Mutex
 	requests  []string
@@ -63,7 +64,7 @@ func (f *permGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case permClassicRepo:
 			w.Header().Set("X-OAuth-Scopes", "repo, read:org")
 		case permClassicNone:
-			w.Header().Set("X-OAuth-Scopes", "")
+			w.Header().Set("X-OAuth-Scopes", "read:org")
 		case permInstallation:
 			answer(http.StatusForbidden, map[string]string{"message": "Resource not accessible by integration"})
 			return
@@ -102,10 +103,13 @@ func (f *permGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case name == "noissues" && len(parts) == 4 && parts[3] == "issues":
 		answer(http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
 		return
+	case name == "empty" && len(parts) == 4 && parts[3] == "commits":
+		answer(http.StatusConflict, map[string]string{"message": "Git Repository is empty."})
+		return
 	}
 	switch {
 	case len(parts) == 3:
-		answer(http.StatusOK, map[string]any{"full_name": "o/" + name, "private": true, "archived": false, "has_issues": true})
+		answer(http.StatusOK, map[string]any{"full_name": "o/" + name, "private": true, "archived": name == "archived", "has_issues": name != "issuesoff"})
 	case len(parts) == 6 && parts[5] == "permission":
 		answer(http.StatusOK, map[string]any{"permission": "write"})
 	default:
@@ -210,7 +214,15 @@ func TestGitHubPermissionsOverHTTP(t *testing.T) {
 		t.Fatalf("repository %s", r.raw)
 	}
 
-	// A classic token without scopes writes nowhere.
+	// Repository settings decide writes; an empty repository leaves the code read unknown.
+	expect(check("host=github.com&repository=o/issuesoff", 200, ""), github.TokenClassic, map[string]string{"write_issues": "missing/issues_disabled",
+		"write_pull_request_comments": "granted/classic_scope"})
+	expect(check("host=github.com&repository=o/archived", 200, ""), github.TokenClassic, map[string]string{"write_issues": "missing/repository_archived",
+		"write_pull_request_comments": "missing/repository_archived", "read_contents": "granted/read_request_succeeded"})
+	expect(check("host=github.com&repository=o/empty", 200, ""), github.TokenClassic, map[string]string{"read_contents": "unknown/repository_empty",
+		"write_issues": "granted/classic_scope"})
+
+	// A classic token without a repository scope writes nowhere.
 	writeGitHubCredential(t, state, github.Host, permClassicNone, "octo")
 	expect(check("host=github.com", 200, ""), github.TokenClassic, map[string]string{"write_issues": "missing/classic_scope_missing"})
 	expect(check("host=github.com&repository=o/r", 200, ""), github.TokenClassic, map[string]string{"read_repository": "granted/read_request_succeeded",
@@ -237,7 +249,8 @@ func TestGitHubPermissionsOverHTTP(t *testing.T) {
 	}
 	expect(check("host=github.com&repository=o/noissues", 200, ""), github.TokenAppInstallation, map[string]string{"write_issues": "missing/github_forbidden"})
 	r = check("host=github.com&repository=o/other", 200, "")
-	expect(r, github.TokenAppInstallation, map[string]string{"read_repository": "missing/installation_excludes_repository", "write_issues": "missing/installation_excludes_repository"})
+	expect(r, github.TokenAppInstallation, map[string]string{"read_repository": "granted/read_request_succeeded", "write_issues": "missing/installation_excludes_repository",
+		"write_pull_request_comments": "missing/installation_excludes_repository"})
 	if inst, _ := r.body["installation"].(map[string]any); inst["includes_repository"] != false {
 		t.Fatalf("excluded %s", r.raw)
 	}
@@ -250,6 +263,14 @@ func TestGitHubPermissionsOverHTTP(t *testing.T) {
 		"read_pull_requests": "not_checked/github_rate_limited", "write_issues": "not_checked/github_rate_limited"})
 	expect(check("host=github.com&repository=o/closed", 200, ""), github.TokenClassic, map[string]string{"read_repository": "not_checked/github_unavailable",
 		"write_issues": "not_checked/github_unavailable"})
+	// A check cut short is not kept: the next one asks GitHub again.
+	before, _ = fake.count()
+	check("host=github.com&repository=o/closed", 200, "")
+	if after, _ := fake.count(); after == before {
+		t.Fatal("a check cut short was reused")
+	}
+	// Owners of managed users and Enterprise Server may hold '_' and '.'.
+	check("host=github.com&repository=team_a.b/r", 200, "")
 	saved := permissionTimeout
 	permissionTimeout = time.Second
 	t.Cleanup(func() { permissionTimeout = saved })

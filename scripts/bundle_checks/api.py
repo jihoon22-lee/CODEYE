@@ -508,7 +508,7 @@ def check_account_contracts() -> None:
         for perm in doc["github_permissions"]:
             permission.validate(perm)
             ensure([c["name"] for c in perm["capabilities"]] == capability_names, "Permission check lists every capability once, in order")
-            ensure((perm["token_kind"] == "classic") == (perm["scopes"] is not None), "Only a classic token has scopes")
+            ensure((perm["token_kind"] == "classic") == bool(perm["scopes"]), "A classic token is one GitHub lists scopes for; only it has scopes")
             ensure((perm["token_kind"] == "app_installation") == (perm["installation"] is not None), "Only an installation token has an installation")
             for c in perm["capabilities"]:
                 # granted needs evidence: a read GitHub answered, or a classic token's scope for a write.
@@ -549,6 +549,7 @@ def check_account_contracts() -> None:
         ("fine-grained write granted by a scope", lambda d: d["github_permissions"][1]["capabilities"][4].update(state="granted", reason="classic_scope")),
         ("permission check missing a capability", lambda d: d["github_permissions"][0]["capabilities"].pop()),
         ("scopes of a token that is not classic", lambda d: d["github_permissions"][1].update(scopes=["repo"])),
+        ("classic token with an empty scope list", lambda d: d["github_permissions"][3].update(scopes=[])),
     ):
         bad = copy.deepcopy(example)
         edit(bad)
