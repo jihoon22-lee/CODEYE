@@ -70,6 +70,7 @@ type Publication struct {
 
 const pendingReportsSQL = `SELECT r.id::text FROM runs r
 	JOIN attempts a ON a.run_id=r.id AND a.epoch=r.lease_epoch
+	JOIN projects pj ON pj.id=r.project_id AND pj.deleted_at IS NULL
 	WHERE a.status='released' AND a.cleanup_state='confirmed' AND r.snapshot_id IS NOT NULL
 	  AND NOT EXISTS (SELECT 1 FROM report_rejections x WHERE x.attempt_id=a.id)
 	  AND NOT EXISTS (SELECT 1 FROM reports p WHERE p.attempt_id=a.id)
@@ -79,7 +80,7 @@ const pendingReportsSQL = `SELECT r.id::text FROM runs r
 	ORDER BY r.created_at, r.id LIMIT $1`
 
 // PendingReports lists runs whose current attempt has no published or
-// rejected report yet. It performs no ACL check (controller service).
+// rejected report yet (not of a project being deleted: its rows are going). It performs no ACL check (controller service).
 func (s *Store) PendingReports(ctx context.Context, limit int) ([]string, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, domain.ErrInvalid

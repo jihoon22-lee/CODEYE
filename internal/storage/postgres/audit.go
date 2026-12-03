@@ -56,6 +56,10 @@ const (
 	AuditProjectArchived       = "project.archived"
 	AuditProjectUnarchived     = "project.unarchived"
 	AuditProjectDeleted        = "project.deleted"
+	// AuditProjectDeletionRequested and AuditProjectDeletionRetried: a
+	// background deletion was asked for, or a failed one run again.
+	AuditProjectDeletionRequested = "project.deletion_requested"
+	AuditProjectDeletionRetried   = "project.deletion_retried"
 	AuditRunRequested          = "run.requested"
 	AuditRunCancelRequested    = "run.cancel_requested"
 	AuditRecoveryConfirmed     = "run.recovery_confirmed"
@@ -96,6 +100,7 @@ var auditDetailKeys = map[string]bool{
 	"artifacts_removed": true, "bytes_removed": true, "older_than_days": true,
 	"everyone": true, "others_model_review": true, "others_build_scripts": true, "login": true,
 	"previous_name": true, "runs": true, "repository": true, "issue_number": true,
+	"reason": true, "removed_files": true,
 }
 
 const maxAuditString = 200

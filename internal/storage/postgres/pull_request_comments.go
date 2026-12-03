@@ -79,7 +79,8 @@ func (s *Store) DuePullRequestComments(ctx context.Context, limit int, lease tim
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) ([]CommentJob, error) {
 		rows, err := tx.Query(ctx, `UPDATE pull_request_comments c SET attempts=c.attempts+1,next_attempt_at=clock_timestamp()+$2*interval '1 millisecond',updated_at=clock_timestamp()
-			FROM runs r WHERE r.id=c.run_id AND c.run_id IN (SELECT run_id FROM pull_request_comments WHERE state='pending' AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+			FROM runs r WHERE r.id=c.run_id AND c.run_id IN (SELECT q.run_id FROM pull_request_comments q JOIN projects pj ON pj.id=q.project_id AND pj.deleted_at IS NULL
+				WHERE q.state='pending' AND q.next_attempt_at<=clock_timestamp() ORDER BY q.next_attempt_at LIMIT $1 FOR UPDATE OF q SKIP LOCKED)
 			RETURNING c.run_id::text,c.project_id::text,r.pull_request,r.created_at,c.attempts,c.report_revision`, limit, lease.Milliseconds())
 		if err != nil {
 			return nil, err

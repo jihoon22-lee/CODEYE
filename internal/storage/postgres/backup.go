@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/migrations"
 )
@@ -75,6 +77,18 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 		return classify(err)
 	}
 	defer conn.Release()
+	// Removers of artifact files (background deletions, the retention
+	// sweep) hold artifactFilesLock exclusively for one short batch: holding
+	// it shared from before the snapshot until fn returns keeps every listed
+	// content's file in place while it is copied.
+	if err := lockFilesShared(ctx, conn); err != nil {
+		return err
+	}
+	defer func() {
+		unlock, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlock, "SELECT pg_advisory_unlock_shared($1)", artifactFilesLock)
+	}()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return classify(err)
@@ -113,6 +127,32 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 		return classify(err)
 	}
 	return fn(p)
+}
+
+// backupLockWait bounds how long a backup waits for a file removal batch.
+const backupLockWait = 2 * time.Minute
+
+// lockFilesShared takes artifactFilesLock shared on conn, waiting while a
+// remover's batch holds it (at most backupLockWait).
+func lockFilesShared(ctx context.Context, conn *pgxpool.Conn) error {
+	deadline := time.Now().Add(backupLockWait)
+	for {
+		var ok bool
+		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock_shared($1)", artifactFilesLock).Scan(&ok); err != nil {
+			return classify(err)
+		}
+		if ok {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: artifact files are being removed; try the backup again", domain.ErrUnavailable)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // SchemaEmpty reports whether the connection's current schema holds no

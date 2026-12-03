@@ -36,6 +36,7 @@ func (s *Store) MaterializeSchedules(ctx context.Context) ([]ScheduleDecision, e
 // uses the database clock.
 func (s *Store) materializeSchedules(ctx context.Context, at *time.Time) ([]ScheduleDecision, error) {
 	rows, err := s.pool.Query(ctx, `SELECT s.id::text,s.project_id::text FROM schedules s
+		JOIN projects p ON p.id=s.project_id AND p.deleted_at IS NULL
 		WHERE s.deleted_at IS NULL AND ((s.next_at IS NOT NULL AND s.next_at<=COALESCE($1::timestamptz,clock_timestamp()))
 			OR EXISTS(SELECT 1 FROM schedule_occurrences o WHERE o.schedule_id=s.id AND o.state='pending'))
 		ORDER BY s.next_at NULLS LAST,s.id LIMIT $2`, at, materializeBatch)
