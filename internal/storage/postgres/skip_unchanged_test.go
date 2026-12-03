@@ -335,6 +335,18 @@ func TestTC492UntrustworthyBasisAnalyses(t *testing.T) {
 		t.Fatalf("basis too old: %s", got)
 	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+	// A basis whose stored body no longer matches its digest (TC-612): the
+	// body is not read, and the run analyses.
+	sqlExec(t, e.s, "ALTER TABLE reports DROP CONSTRAINT reports_body_digest")
+	sqlExec(t, e.s, "ALTER TABLE reports DISABLE TRIGGER reports_immutable")
+	sqlExec(t, e.s, `UPDATE reports SET body = body || '\x20'::bytea WHERE run_id=$1`, run)
+	sqlExec(t, e.s, "ALTER TABLE reports ENABLE TRIGGER reports_immutable")
+	sqlExec(t, e.s, "ALTER TABLE reports ADD CONSTRAINT reports_body_digest CHECK (body_sha256 = encode(sha256(body), 'hex')) NOT VALID")
+	o, run = e.fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" || e.why(run) != "basis_report_not_repeatable:report_unreadable" {
+		t.Fatalf("basis with an altered body: %s (%s)", got, e.why(run))
+	}
+	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 	// A basis that failed (no report at all) or is still running.
 	o, run = e.fire()
 	e.inputs(o, sourceA, envA)

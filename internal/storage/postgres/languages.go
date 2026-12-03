@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/report"
 )
 
 // MaxLanguageProjects bounds ProjectLanguages: it looks at the latest report of
@@ -109,7 +110,13 @@ func (s *Store) ProjectLanguages(ctx context.Context, actor string) ([]string, e
 		}
 		read := func(r reportRef) ([]byte, error) {
 			var body []byte
-			err := tx.QueryRow(ctx, "SELECT body FROM reports WHERE run_id=$1 AND revision=$2", r.RunID, r.Revision).Scan(&body)
+			var digest string
+			err := tx.QueryRow(ctx, "SELECT body,body_sha256 FROM reports WHERE run_id=$1 AND revision=$2", r.RunID, r.Revision).Scan(&body, &digest)
+			if err == nil && report.CheckStoredDigest(body, digest) != nil {
+				// A body that no longer matches its digest adds no language,
+				// as one that does not decode.
+				return nil, nil
+			}
 			return body, err
 		}
 		return languagesOf(refs, read, &s.languages)

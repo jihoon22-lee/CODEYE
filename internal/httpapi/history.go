@@ -61,9 +61,9 @@ func onlyQuery(q *request, allowed ...string) bool {
 }
 
 func (s *Server) side(q *request, c postgres.ComparisonSide) (history.Side, bool) {
-	r, err := report.Unmarshal(c.Body)
-	if err != nil || domain.Digest(c.Body) != c.BodySHA256 {
-		s.log.Error("stored report failed validation", "run_id", c.RunID, "revision", c.Revision)
+	r, err := report.OpenStored(c.Body, c.BodySHA256)
+	if err != nil {
+		s.log.Error("stored report failed validation", "run_id", c.RunID, "revision", c.Revision, "reason", report.OpenStoredReason(err))
 		writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the stored report failed validation", false)
 		return history.Side{}, false
 	}
@@ -236,8 +236,8 @@ func (s *Server) setFindingReview(q *request) {
 		t := in.ExpiresAt.UTC()
 		in.ExpiresAt = &t
 	}
-	verify := func(stored []byte) error {
-		r, err := report.Unmarshal(stored)
+	verify := func(stored []byte, digest string) error {
+		r, err := report.OpenStored(stored, digest)
 		if err != nil {
 			return err
 		}

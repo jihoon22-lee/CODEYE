@@ -135,8 +135,8 @@ type RenderedReport struct {
 // their recorded digest and the schema before anything is projected, and
 // Markdown and HTML are rendered from those bytes, never rebuilt from the run.
 func RenderReport(rec postgres.ReportRecord, format string, includeCode bool, detail string) (RenderedReport, error) {
-	stored, err := report.Unmarshal(rec.Body)
-	if err != nil || domain.Digest(rec.Body) != rec.BodySHA256 {
+	stored, err := report.OpenStored(rec.Body, rec.BodySHA256)
+	if err != nil {
 		return RenderedReport{}, ErrReportInvalid
 	}
 	doc := report.Project(stored, includeCode)

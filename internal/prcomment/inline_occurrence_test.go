@@ -225,7 +225,7 @@ func TestResultCommentIsNotDelayedByLineComments(t *testing.T) {
 	body := exampleReport(t)
 	for attempt := 1; attempt <= MaxAttempts; attempt++ {
 		m.versions[runA] = 100
-		m.sources[runA] = postgres.CommentPreview{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: body, InlineLimit: 10}
+		m.sources[runA] = storedSource(postgres.CommentPreview{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: body, InlineLimit: 10})
 		m.due = append(m.due, postgres.CommentJob{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, Attempts: attempt, ReportRevision: 1})
 		if _, err := p.Run(context.Background()); err != nil {
 			t.Fatal(err)
@@ -304,7 +304,7 @@ func TestLineCommentsWindowLeavesTimeForTheResultComment(t *testing.T) {
 	p := inlinePoster(fake, m)
 	p.InlineWindow = 300 * time.Millisecond
 	m.versions[runA] = 100
-	m.sources[runA] = postgres.CommentPreview{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: exampleReport(t), InlineLimit: 10}
+	m.sources[runA] = storedSource(postgres.CommentPreview{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: exampleReport(t), InlineLimit: 10})
 	m.due = append(m.due, postgres.CommentJob{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, Attempts: 1, ReportRevision: 1})
 	start := time.Now()
 	if _, err := p.Run(context.Background()); err != nil {

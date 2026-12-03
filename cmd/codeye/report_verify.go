@@ -40,9 +40,9 @@ const (
 
 // Reasons a stored revision does not open (closed list, docs/API.md).
 const (
-	reasonDigestMismatch = "digest_mismatch"
+	reasonDigestMismatch = report.StoredDigestMismatch
 	reasonNotAReport     = "not_a_report"
-	reasonInvalid        = "invalid"
+	reasonInvalid        = report.StoredInvalid
 	reasonRenderFailed   = "render_failed"
 	reasonRenderPanic    = "render_panic"
 )
@@ -299,16 +299,17 @@ func renderStored(rec postgres.ReportRecord, format string, includeCode bool, de
 	if _, err := httpapi.RenderReport(rec, format, includeCode, detail); err == nil {
 		return ""
 	}
-	if domain.Digest(rec.Body) != rec.BodySHA256 {
+	_, err := report.OpenStored(rec.Body, rec.BodySHA256)
+	switch {
+	case err == nil:
+		return reasonRenderFailed
+	case report.OpenStoredReason(err) == report.StoredDigestMismatch:
 		return reasonDigestMismatch
 	}
 	if _, err := report.Decode(rec.Body); err != nil {
 		return reasonNotAReport
 	}
-	if _, err := report.Unmarshal(rec.Body); err != nil {
-		return reasonInvalid
-	}
-	return reasonRenderFailed
+	return reasonInvalid
 }
 
 // printVerify is the text form: one row per builder version, the failed

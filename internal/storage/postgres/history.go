@@ -100,7 +100,8 @@ func canReview(ctx context.Context, tx pgx.Tx, actor, project string) (bool, err
 // ReviewRequest sets a fingerprint's disposition. Expected is the current
 // version (If-Match) or 0 when no review may exist yet (If-None-Match: *).
 // Verify is called with the immutable body of the named report revision and
-// must confirm that FindingID exists there with Fingerprint.
+// the digest stored with it (report.OpenStored checks one against the other)
+// and must confirm that FindingID exists there with Fingerprint.
 type ReviewRequest struct {
 	Fingerprint, Disposition, Reason string
 	PathPrefix                       *string
@@ -110,7 +111,7 @@ type ReviewRequest struct {
 	FindingID                        string
 	Expected                         int64
 	Key, Digest                      string
-	Verify                           func(body []byte) error
+	Verify                           func(body []byte, digest string) error
 }
 
 func (in ReviewRequest) valid() bool {
@@ -161,10 +162,11 @@ func (s *Store) SetFindingReview(ctx context.Context, actor, project string, in 
 			return out{rec: rec}, nil
 		}
 		var body []byte
-		if err = tx.QueryRow(ctx, "SELECT body FROM reports WHERE project_id=$1 AND run_id=$2 AND revision=$3", project, in.RunID, in.ReportRevision).Scan(&body); err != nil {
+		var bodySHA256 string
+		if err = tx.QueryRow(ctx, "SELECT body,body_sha256 FROM reports WHERE project_id=$1 AND run_id=$2 AND revision=$3", project, in.RunID, in.ReportRevision).Scan(&body, &bodySHA256); err != nil {
 			return out{}, err
 		}
-		if err = in.Verify(body); err != nil {
+		if err = in.Verify(body, bodySHA256); err != nil {
 			return out{}, domain.ErrInvalid
 		}
 		if in.ExpiresAt != nil {

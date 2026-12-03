@@ -181,7 +181,7 @@ func TestFindingReviews(t *testing.T) {
 	p := e.project.ID
 	f := reportFinding("f1", "a.go", 5)
 	run := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
-	verify := func(body []byte) error {
+	verify := func(body []byte, _ string) error {
 		var r report.Report
 		if json.Unmarshal(body, &r) != nil {
 			return domain.ErrInvalid
@@ -240,7 +240,7 @@ func TestFindingReviews(t *testing.T) {
 	}
 	bad = req("accepted_risk", "k3", 1)
 	bad.FindingID = "not-in-report"
-	bad.Verify = func([]byte) error { return domain.ErrInvalid }
+	bad.Verify = func([]byte, string) error { return domain.ErrInvalid }
 	if _, _, err := e.s.SetFindingReview(e.ctx, e.user, p, bad); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("unknown finding %v", err)
 	}

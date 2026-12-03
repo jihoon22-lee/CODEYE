@@ -110,11 +110,11 @@ func Body(r report.Report, findingID, link string, includeCode bool, marker stri
 		Target: report.FixRequestGitHubIssue, Marker: marker}, report.Korean)
 }
 
-// Verify is the claim's check that the stored revision has the finding with
-// the fingerprint.
-func Verify(findingID, fingerprint string) func([]byte) error {
-	return func(stored []byte) error {
-		r, err := report.Unmarshal(stored)
+// Verify is the claim's check that the stored revision, which must match the
+// digest stored with it, has the finding with the fingerprint.
+func Verify(findingID, fingerprint string) func([]byte, string) error {
+	return func(stored []byte, digest string) error {
+		r, err := report.OpenStored(stored, digest)
 		if err != nil {
 			return err
 		}
