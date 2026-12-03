@@ -1,7 +1,7 @@
 {
  "schema": "codeye-project-defect-case",
  "id": "PD-GO-07",
- "split": "holdout",
+ "split": "spent",
  "language": "go",
  "kind": "seeded",
  "category": "data_integrity",

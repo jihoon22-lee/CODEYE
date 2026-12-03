@@ -2,8 +2,11 @@
 
 하위 명령:
   validate [--split S]                         메타데이터·패치·라벨 구조 검사(네트워크·도구 불필요)
-  digest [--split S]                           분할 digest(holdout 봉인용). 메타데이터와 패치만으로 계산
-  digest --split spent --as-split holdout      소진된 분할을 봉인 당시의 분할 이름으로 계산한 이력 digest
+  digest [--split S]                           분할 digest(holdout 봉인용). 메타데이터와 패치만으로 계산.
+                                               사례가 없는 분할은 digest가 없다(실패)
+  digest --split spent --seal D [--as-split holdout]
+                                               소진된 분할에서 봉인 D로 쓰인 사례만의 digest. --as-split holdout이면
+                                               봉인 당시의 분할 이름으로 계산해 D와 같아야 한다
   materialize <id> <before|after> <dest> --cache DIR   분석 입력 트리만 쓰고 트리 digest 출력(네트워크 필요)
   verify [--split S] [--case ID] --cache DIR [--run-checks ...]
                                                pin 해석·패치 적용·트리 digest·범위 줄 수·앵커·누설 검사,
@@ -57,12 +60,23 @@ NON_PRIMARY = re.compile(
     r"_test\.(c|cc|cpp)|_unittest\.(c|cc|cpp)|\.test-d\.ts|\.d\.ts)$", re.IGNORECASE)
 MIN_SCOPE_LINES, MAX_SCOPE_LINES = 1500, 6000
 FIRST_LINES = 50  # 양성 위치는 파일의 첫 50줄 밖에 있어야 한다
-MIN_SPLIT = {"dev": 10, "holdout": 18, "spent": 8}
-# 봉인 분할의 구성(README의 보류 분할 선정 규칙): 언어마다 3개, 종류 9/9, 범주마다 2~3개, 다른 파일이 필요한 사례 14개 이상.
+# holdout은 최소 수가 아니라 비었거나(봉인한 분할이 없음) 아래 구성을 모두 만족해야 한다.
+MIN_SPLIT = {"dev": 10, "spent": 8}
+# 봉인 분할의 구성(README의 보류 분할 선정 규칙): 18개, 언어마다 3개, 종류 9/9, 범주마다 2~3개, 다른 파일이 필요한 사례 14개 이상.
+HOLDOUT_SIZE = 18
 HOLDOUT_PER_LANGUAGE = 3
 HOLDOUT_KINDS = {"real_fix": 9, "seeded": 9}
 HOLDOUT_CATEGORY_RANGE = (2, 3)
 HOLDOUT_MIN_CROSS_FILE = 14
+# spent 분할의 사례가 쓰인 봉인. 키는 그 사례들이 holdout 분할이었을 때의 봉인 digest이고 값은 사례 ID다.
+# spent의 모든 사례는 정확히 한 봉인에 속하고, 각 묶음을 holdout 이름으로 계산하면 키와 같아야 한다(validate).
+SPENT_SEALS = {
+    "d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f": (
+        "PD-CC-02", "PD-CC-03", "PD-GO-03", "PD-GO-04", "PD-JS-03", "PD-JV-02", "PD-PY-03", "PD-PY-04", "PD-RS-03"),
+    "60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac": (
+        "PD-CC-04", "PD-CC-05", "PD-CC-06", "PD-GO-05", "PD-GO-06", "PD-GO-07", "PD-JS-04", "PD-JS-05", "PD-JS-06",
+        "PD-JV-04", "PD-JV-05", "PD-JV-06", "PD-PY-05", "PD-PY-06", "PD-PY-07", "PD-RS-04", "PD-RS-05", "PD-RS-06"),
+}
 NGRAM = 5
 REQUIRED_CASE = ("schema", "id", "split", "language", "kind", "category", "family", "needs_cross_file", "repo", "scope",
                  "before", "after", "trees", "label", "verification")
@@ -362,12 +376,22 @@ def corpus_digest(cases):
     return digest.hexdigest()
 
 
-def split_digest(split, as_split=None):
-    """Digest of one split. as_split renames the cases' split field before hashing: the spent split
-    reproduces the digest it was sealed with under its earlier name."""
+def split_digest(split, as_split=None, seal=None):
+    """Digest of one split. seal keeps only the spent cases recorded under that seal (SPENT_SEALS);
+    as_split renames the cases' split field before hashing, so a spent group reproduces the digest it
+    was sealed with under its earlier name. A split without cases has no digest (ValueError): an
+    empty holdout must not print a value that looks like a seal."""
     cases = load_cases(split)
+    if seal is not None:
+        if split != SPENT_SPLIT or seal not in SPENT_SEALS:
+            raise ValueError(f"no spent seal {seal} (SPENT_SEALS)")
+        cases = [c for c in cases if c["id"] in SPENT_SEALS[seal]]
+    elif as_split:
+        raise ValueError("--as-split needs --seal: the spent split holds the cases of more than one seal")
     if as_split:
         cases = [{**c, "split": as_split} for c in cases]
+    if not cases:
+        raise ValueError(f"split {split} has no case" + (f" under seal {seal}" if seal else ""))
     return corpus_digest(cases)
 
 
@@ -781,7 +805,7 @@ def validate(cases, partial=False):
         if len(splits) > 1:
             errors.append(f"project {url} appears in both splits")
     if not partial:
-        for s in SPLITS:
+        for s in MIN_SPLIT:
             if counts["by_split"].get(s, 0) < MIN_SPLIT[s]:
                 errors.append(f"split {s}: {counts['by_split'].get(s, 0)} cases, need at least {MIN_SPLIT[s]}")
         missing = [l for l in LANGUAGES if not counts["by_language"].get(l)]
@@ -795,19 +819,23 @@ def validate(cases, partial=False):
             errors.append(f"kinds should be about half each: {kinds}")
         if cases and counts["needs_cross_file"] * 2 <= len(cases):
             errors.append("most cases should need a second file (needs_cross_file)")
-        for s in SPLITS:
+        for s in MIN_SPLIT:
             langs = {c["language"] for c in cases if c.get("split") == s}
             if len(langs) < 4:
                 errors.append(f"split {s} covers only {sorted(langs)}")
         errors += holdout_composition([c for c in cases if c.get("split") == "holdout"])
+        errors += spent_seal_errors([c for c in cases if c.get("split") == SPENT_SPLIT])
     return errors, counts
 
 
 def holdout_composition(cases):
-    """The sealed split's fixed shape (README, 보류 분할 선정 규칙). Empty when the split has no case."""
+    """The sealed split's fixed shape (README, 보류 분할 선정 규칙). A holdout split with no case is the
+    declared state between a spent seal and the next one; any case at all must meet the whole shape."""
     if not cases:
         return []
     errors = []
+    if len(cases) != HOLDOUT_SIZE:
+        errors.append(f"holdout: {len(cases)} cases, need {HOLDOUT_SIZE} (or none until a new split is sealed)")
     for language in LANGUAGES:
         n = sum(c.get("language") == language for c in cases)
         if n != HOLDOUT_PER_LANGUAGE:
@@ -827,6 +855,29 @@ def holdout_composition(cases):
     cross = sum(bool(c.get("needs_cross_file")) for c in cases)
     if cross < HOLDOUT_MIN_CROSS_FILE:
         errors.append(f"holdout: {cross} cases need a second file, at least {HOLDOUT_MIN_CROSS_FILE}")
+    return errors
+
+
+def spent_seal_errors(cases, seals=None):
+    """Every spent case belongs to exactly one recorded seal, every recorded case is in the spent split,
+    and each seal's cases under the holdout name still give the digest they were sealed with."""
+    seals = SPENT_SEALS if seals is None else seals
+    errors = []
+    owner = {}
+    for seal, ids in seals.items():
+        for case_id in ids:
+            if case_id in owner:
+                errors.append(f"spent: {case_id} is recorded under two seals")
+            owner[case_id] = seal
+    present = {c["id"] for c in cases}
+    for case_id in sorted(present - owner.keys()):
+        errors.append(f"spent: {case_id} is under no recorded seal (SPENT_SEALS)")
+    for case_id in sorted(owner.keys() - present):
+        errors.append(f"spent: {case_id} is recorded under seal {owner[case_id][:12]} but not in the spent split")
+    for seal, ids in seals.items():
+        group = [{**c, "split": "holdout"} for c in cases if c["id"] in ids]
+        if group and corpus_digest(group) != seal:
+            errors.append(f"spent: the cases of seal {seal[:12]} no longer give that digest under the holdout name")
     return errors
 
 
@@ -1109,7 +1160,8 @@ def main():
     v.add_argument("--split", choices=SPLITS)
     d = sub.add_parser("digest", help="split digest (offline)")
     d.add_argument("--split", choices=SPLITS)
-    d.add_argument("--as-split", choices=SPLITS, help="hash the split's cases under this split name (spent history)")
+    d.add_argument("--seal", help="spent split: only the cases used under this sealed digest (SPENT_SEALS)")
+    d.add_argument("--as-split", choices=SPLITS, help="with --seal: hash the cases under this split name (the name they were sealed under)")
     m = sub.add_parser("materialize", help="write one variant's analysis input (network or a filled cache)")
     m.add_argument("case_id")
     m.add_argument("variant", choices=VARIANTS)
@@ -1130,6 +1182,9 @@ def main():
     f.add_argument("--allow-text", action="append", default=[], type=Path)
     f.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if getattr(args, "split", None) and not load_cases(args.split):
+        # An empty split (no sealed holdout until new cases are sealed) is never treated as a passing set.
+        raise SystemExit(f"split {args.split} has no case")
     if args.command == "validate":
         cases = load_cases(args.split)
         errors, counts = validate(cases, partial=bool(args.split))
@@ -1140,7 +1195,12 @@ def main():
             raise SystemExit(1)
         print(f"PASS: {len(cases)} cases valid (offline: metadata, patches, label locations)")
     elif args.command == "digest":
-        print(split_digest(args.split, args.as_split) if args.split else corpus_digest(load_cases()))
+        if (args.seal or args.as_split) and not args.split:
+            raise SystemExit("--seal and --as-split need --split spent")
+        try:
+            print(split_digest(args.split, args.as_split, args.seal) if args.split else corpus_digest(load_cases()))
+        except ValueError as error:
+            raise SystemExit(str(error))
     elif args.command == "materialize":
         print(materialize(args.dest, find_case(load_cases(), args.case_id), args.variant, args.cache))
     elif args.command == "verify":
