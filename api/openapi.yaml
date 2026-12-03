@@ -873,7 +873,10 @@ paths:
         이후 판정이 바뀌어도 그대로), 비교 화면과 같은 기본 기준과 그 기준과의 비교 수를 준다. partial인 쪽이 있어도 비교하며, 새로 생긴 것은
         기준이 같은 조건으로 볼 수 있던 것만 세고 나머지는 new_left_out, 해결을 확인하지 못한 사라짐은 counts.absent_unverified로 따로 준다.
         비교하지 않은 점은 not_comparable_reason과 change=null이다. failed·cancelled 보고서의 summary는 null이다(0건으로 읽히지 않게).
-        report 본문에서 얻은 값은 revision마다 서버 안에 보관하므로 같은 창의 다음 요청은 행만 읽는다.
+        report 본문에서 얻은 값은 revision마다 서버 안에 보관하므로 같은 창의 다음 요청은 행만 읽는다. 한 run의 보고서를 읽을 수
+        없으면(검증 실패, 창을 읽은 뒤 삭제·보존 기한 정리) 그 점이 report_unreadable, 그 run을 기준으로 둔 점이 baseline_unreadable이고
+        나머지 점은 그대로다. 요청의 제한시간(30초)에 닿으면 계산한 점을 돌려주고 나머지는 not_computed_yet, partial=true다. 계산한 값은
+        보관하므로 다시 요청하면 이어서 계산한다. 비구성원의 404만 프로젝트 전체의 실패다.
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
       responses:
@@ -3263,9 +3266,11 @@ components:
         hidden_findings: {type: integer, minimum: 0}
     TrendNotComparableReason:
       description: >-
-        추세 점이 새로 생긴 것·해결된 것을 보이지 않는 이유. 위에서부터 처음 맞는 것(history.TrendReason). no_report(게시 보고서 없음),
-        report_failed·report_cancelled, no_baseline, fingerprint_scheme_differs. partial 실행이나 partial 기준은 비교한다(change의 빠진 수).
-      enum: [no_report, report_failed, report_cancelled, no_baseline, fingerprint_scheme_differs]
+        추세 점이 새로 생긴 것·해결된 것을 보이지 않는 이유. 위에서부터 처음 맞는 것(history.TrendReasons). no_report(게시 보고서 없음),
+        not_computed_yet(요청의 제한시간 전에 계산하지 못함, 다시 요청하면 이어서 계산), report_unreadable(이 run의 보고서를 더는 읽을 수
+        없음), report_failed·report_cancelled, no_baseline, fingerprint_scheme_differs, baseline_unreadable(기준의 보고서를 더는 읽을 수
+        없음). partial 실행이나 partial 기준은 비교한다(change의 빠진 수).
+      enum: [no_report, not_computed_yet, report_unreadable, report_failed, report_cancelled, no_baseline, fingerprint_scheme_differs, baseline_unreadable]
     TrendPoint:
       type: object
       additionalProperties: false
@@ -3281,6 +3286,7 @@ components:
         finished_at: {type: [string, 'null'], format: date-time}
         duration_seconds: {type: [integer, 'null'], minimum: 0, description: 실행 기록의 duration_seconds와 같다}
         report:
+          description: 게시된 최신 revision. 게시 보고서가 없거나(no_report), 읽을 수 없거나(report_unreadable), 제한시간 전에 읽지 못했으면(not_computed_yet) null.
           oneOf:
             - type: 'null'
             - type: object
@@ -3298,7 +3304,7 @@ components:
                     - type: 'null'
                     - {$ref: '#/components/schemas/ComparisonCounts'}
         baseline:
-          description: 이 run의 기본 비교 기준(GET /runs/{id}/comparison의 기본값과 같다). 보고서가 없거나 기준이 없으면 null.
+          description: 이 run의 기본 비교 기준(GET /runs/{id}/comparison의 기본값과 같다). report가 null이거나 기준이 없으면 null.
           oneOf:
             - type: 'null'
             - type: object
@@ -3336,12 +3342,13 @@ components:
     ProjectTrend:
       type: object
       additionalProperties: false
-      required: [project_id, limit, points, more]
+      required: [project_id, limit, points, more, partial]
       properties:
         project_id: {type: string}
         limit: {type: integer, minimum: 1, maximum: 50}
         points: {type: array, description: 최신순, items: {$ref: '#/components/schemas/TrendPoint'}}
         more: {type: boolean, description: 더 오래된 run이 있다}
+        partial: {type: boolean, description: 제한시간 전에 모든 점을 계산하지 못했다. 그 점은 not_computed_yet이고 다시 요청하면 이어서 계산한다}
     RunComparison:
       type: object
       additionalProperties: false

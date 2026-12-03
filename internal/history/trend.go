@@ -11,17 +11,23 @@ import (
 // value comes from a stored revision or from Compare; a point that cannot be compared carries
 // the reason instead of a number.
 
-// Reasons a trend point shows no new/resolved numbers, in the order they are checked.
+// Reasons a trend point shows no new/resolved numbers, in the order they are checked. TrendReason
+// decides the ones that follow from the rows; the trend handler adds the ones that come from
+// reading a body: not computed before the request's deadline, a report or baseline that can no
+// longer be read (deleted or purged meanwhile, or failing validation).
 const (
-	TrendNoReport        = "no_report"                  // the run has no published report
-	TrendReportFailed    = "report_failed"              // the run's report is failed
-	TrendReportCancelled = "report_cancelled"           // the run's report is cancelled
-	TrendNoBaseline      = "no_baseline"                // no earlier run with the same source variant, profile, scope and pull request has a completed or partial fp2 report
-	TrendSchemeDiffers   = "fingerprint_scheme_differs" // one side predates fp2 fingerprints
+	TrendNoReport           = "no_report"                  // the run has no published report
+	TrendNotComputed        = "not_computed_yet"           // the request's deadline came before this point was computed
+	TrendReportUnreadable   = "report_unreadable"          // the run's report can no longer be read
+	TrendReportFailed       = "report_failed"              // the run's report is failed
+	TrendReportCancelled    = "report_cancelled"           // the run's report is cancelled
+	TrendNoBaseline         = "no_baseline"                // no earlier run with the same source variant, profile, scope and pull request has a completed or partial fp2 report
+	TrendSchemeDiffers      = "fingerprint_scheme_differs" // one side predates fp2 fingerprints
+	TrendBaselineUnreadable = "baseline_unreadable"        // the baseline's report can no longer be read
 )
 
-// TrendReasons lists the reasons in the order TrendReason checks them.
-var TrendReasons = []string{TrendNoReport, TrendReportFailed, TrendReportCancelled, TrendNoBaseline, TrendSchemeDiffers}
+// TrendReasons lists the reasons in the order they are checked.
+var TrendReasons = []string{TrendNoReport, TrendNotComputed, TrendReportUnreadable, TrendReportFailed, TrendReportCancelled, TrendNoBaseline, TrendSchemeDiffers, TrendBaselineUnreadable}
 
 // Revision is what the trend reads of one published revision: its report status and AI review
 // status, the builder version that decides the fingerprint scheme, and the summary counts at

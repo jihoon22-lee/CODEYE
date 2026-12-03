@@ -2,6 +2,7 @@
   "project_id": "6f1c2a0e-9b7d-4c3e-8a51-2d4f6b8c0e11",
   "limit": 20,
   "more": false,
+  "partial": false,
   "points": [
     {
       "run_id": "0d9e8f7a-6b5c-4d3e-8f21-a0b1c2d3e4f6",
@@ -184,6 +185,55 @@
       "baseline": null,
       "comparable": false,
       "not_comparable_reason": "report_failed",
+      "change": null
+    },
+    {
+      "run_id": "6f7a8b9c-0d1e-4f2a-8b3c-5d6e7f809a1b",
+      "status": "completed",
+      "pull_request": 12,
+      "profile": "deep-review",
+      "scope": "full",
+      "created_at": "2026-11-28T15:00:00Z",
+      "started_at": "2026-11-28T15:00:02Z",
+      "finished_at": "2026-11-28T15:20:02Z",
+      "duration_seconds": 1200,
+      "report": {
+        "revision": 1,
+        "status": "completed",
+        "quality_verdict": "attention_required",
+        "published_at": "2026-11-28T15:20:02Z",
+        "ai_review": "performed",
+        "summary": {
+          "total_findings": 12,
+          "actionable_findings": 4,
+          "pending_candidates": 2,
+          "refuted_findings": 1,
+          "hidden_findings": 0
+        }
+      },
+      "baseline": {
+        "run_id": "7a8b9c0d-1e2f-4a3b-8c4d-6e7f809a1b2c",
+        "revision": 1,
+        "status": "completed"
+      },
+      "comparable": false,
+      "not_comparable_reason": "baseline_unreadable",
+      "change": null
+    },
+    {
+      "run_id": "7a8b9c0d-1e2f-4a3b-8c4d-6e7f809a1b2c",
+      "status": "completed",
+      "pull_request": 12,
+      "profile": "deep-review",
+      "scope": "full",
+      "created_at": "2026-11-28T09:00:00Z",
+      "started_at": "2026-11-28T09:00:02Z",
+      "finished_at": "2026-11-28T09:18:02Z",
+      "duration_seconds": 1080,
+      "report": null,
+      "baseline": null,
+      "comparable": false,
+      "not_comparable_reason": "report_unreadable",
       "change": null
     }
   ]

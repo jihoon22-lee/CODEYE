@@ -24,6 +24,12 @@ import (
 // a new key and a human disposition does not change publish-time numbers. A cold request reads
 // each needed body once, one at a time, and keeps what it derived as it goes, so a project with
 // hundreds of runs costs at most 2×limit body reads once and rows only afterwards.
+//
+// One run's trouble stays that run's point: a body that fails validation or a revision deleted
+// or purged since the window was read gives that point (and the points comparing with it) a
+// reason, and is not kept, so a repaired body is read again. A request that reaches its deadline
+// answers the points it computed, marks the rest not_computed_yet and says partial; what it
+// derived is kept, so the next request continues.
 
 const (
 	trendDefaultLimit = 20
@@ -33,10 +39,13 @@ const (
 	trendTimeout = 30 * time.Second
 )
 
-// bounded is a map that forgets its oldest entries beyond max.
+// bounded is a map that forgets its oldest entries beyond max (trendCacheEntries when 0). The
+// keys sit in a ring: once full, an insert overwrites the oldest key in place.
 type bounded[V any] struct {
+	max  int
 	m    map[string]V
-	keys []string
+	ring []string
+	next int
 }
 
 func (b *bounded[V]) get(k string) (V, bool) {
@@ -51,19 +60,27 @@ func (b *bounded[V]) put(k string, v V) {
 	if _, ok := b.m[k]; ok {
 		return
 	}
-	if len(b.keys) >= trendCacheEntries {
-		delete(b.m, b.keys[0])
-		b.keys = append(b.keys[:0:0], b.keys[1:]...)
+	max := b.max
+	if max <= 0 {
+		max = trendCacheEntries
+	}
+	if len(b.ring) < max {
+		b.ring = append(b.ring, k)
+	} else {
+		delete(b.m, b.ring[b.next])
+		b.ring[b.next] = k
+		b.next = (b.next + 1) % max
 	}
 	b.m[k] = v
-	b.keys = append(b.keys, k)
 }
 
-// trendCache holds the per-revision facts and per-pair comparison results of the trend.
+// trendCache holds the per-revision facts and per-pair comparison results of the trend, and the
+// request deadline (trendTimeout when 0).
 type trendCache struct {
 	mu        sync.Mutex
 	revisions bounded[history.Revision]
 	pairs     bounded[history.Change]
+	timeout   time.Duration
 }
 
 func revisionKey(run string, revision int) string { return run + "/" + strconv.Itoa(revision) }
@@ -128,17 +145,24 @@ type trendPoint struct {
 	Change              *history.Change `json:"change"`
 }
 
-// errTrendBody is a stored body that failed validation.
-var errTrendBody = errors.New("stored report failed validation")
+var (
+	// errTrendUnreadable is a revision this request cannot read: its body failed validation, or
+	// it was deleted or purged since the window was read. It is that point's reason.
+	errTrendUnreadable = errors.New("the report revision cannot be read")
+	// errTrendLater is a body the request's deadline came before.
+	errTrendLater = errors.New("the trend request ran out of time")
+)
 
 // trendReader loads the bodies one request needs, each at most once. A parsed body is kept only
-// while a pair still to be compared needs it.
+// while a pair still to be compared needs it; a revision that could not be read is remembered for
+// this request only.
 type trendReader struct {
 	s              *Server
 	ctx            context.Context
 	actor, project string
 	sides          map[string]history.Side
 	uses           map[string]int
+	failed         map[string]error
 }
 
 func (r *trendReader) side(run string, revision int) (history.Side, error) {
@@ -146,14 +170,29 @@ func (r *trendReader) side(run string, revision int) (history.Side, error) {
 	if s, ok := r.sides[k]; ok {
 		return s, nil
 	}
+	if err, ok := r.failed[k]; ok {
+		return history.Side{}, err
+	}
+	if r.ctx.Err() != nil {
+		return history.Side{}, errTrendLater
+	}
 	c, err := r.s.store.LoadTrendSide(r.ctx, r.actor, r.project, run, revision)
-	if err != nil {
+	switch {
+	case err == nil:
+	case r.ctx.Err() != nil:
+		return history.Side{}, errTrendLater
+	case errors.Is(err, postgres.ErrTrendSideUnreadable):
+		r.s.log.Warn("trend report revision no longer readable", "run_id", run, "revision", revision, "error", err)
+		r.failed[k] = errTrendUnreadable
+		return history.Side{}, errTrendUnreadable
+	default:
 		return history.Side{}, err
 	}
 	rep, err := report.Unmarshal(c.Body)
 	if err != nil || domain.Digest(c.Body) != c.BodySHA256 {
 		r.s.log.Error("stored report failed validation", "run_id", c.RunID, "revision", c.Revision)
-		return history.Side{}, errTrendBody
+		r.failed[k] = errTrendUnreadable
+		return history.Side{}, errTrendUnreadable
 	}
 	s := history.Side{RunID: c.RunID, Revision: c.Revision, CreatedAt: c.CreatedAt, Profile: c.Profile, Scope: c.Scope, Source: c.Source, Report: rep}
 	r.s.trend.putRevision(k, history.RevisionOf(rep))
@@ -206,23 +245,23 @@ func (s *Server) getProjectTrend(q *request) {
 	project := q.params[0]
 	// One deadline for the whole request; what it derived before a timeout stays cached, so the
 	// next request continues from there.
-	ctx, cancel := context.WithTimeout(q.r.Context(), trendTimeout)
+	timeout := s.trend.timeout
+	if timeout <= 0 {
+		timeout = trendTimeout
+	}
+	ctx, cancel := context.WithTimeout(q.r.Context(), timeout)
 	defer cancel()
 	w, err := s.store.LoadTrendWindow(ctx, q.session.UserID, project, limit)
 	if err != nil {
 		s.storeError(q, err)
 		return
 	}
-	points, err := s.trendPoints(ctx, q.session.UserID, project, w.Runs)
-	if errors.Is(err, errTrendBody) {
-		writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the stored report failed validation", false)
-		return
-	}
+	points, partial, err := s.trendPoints(ctx, q.session.UserID, project, w.Runs)
 	if err != nil {
 		s.storeError(q, err)
 		return
 	}
-	writeJSON(q.w, http.StatusOK, map[string]any{"project_id": project, "limit": limit, "points": points, "more": w.More})
+	writeJSON(q.w, http.StatusOK, map[string]any{"project_id": project, "limit": limit, "points": points, "more": w.More, "partial": partial})
 }
 
 // pairWanted reports whether the point of run compares its revision with its baseline, decided
@@ -243,8 +282,10 @@ func pairKey(run postgres.TrendRun) string {
 	return revisionKey(run.Report.RunID, run.Report.Revision) + "|" + revisionKey(run.Baseline.RunID, run.Baseline.Revision)
 }
 
-func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []postgres.TrendRun) ([]trendPoint, error) {
-	r := &trendReader{s: s, ctx: ctx, actor: actor, project: project, sides: map[string]history.Side{}, uses: map[string]int{}}
+// trendPoints builds the points of the window, newest first. partial: the deadline came before
+// some point was computed (those carry not_computed_yet). An error is the request's, not one run's.
+func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []postgres.TrendRun) (points []trendPoint, partial bool, err error) {
+	r := &trendReader{s: s, ctx: ctx, actor: actor, project: project, sides: map[string]history.Side{}, uses: map[string]int{}, failed: map[string]error{}}
 	// Bodies a pair still to compare needs stay parsed until that pair is done.
 	for _, run := range runs {
 		if pairWanted(run) {
@@ -254,7 +295,18 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 			}
 		}
 	}
-	points := make([]trendPoint, 0, len(runs))
+	points = make([]trendPoint, 0, len(runs))
+	// A body read's failure as this point's reason, or the request's error.
+	reasonOf := func(err error) (string, error) {
+		switch {
+		case errors.Is(err, errTrendLater):
+			partial = true
+			return history.TrendNotComputed, nil
+		case errors.Is(err, errTrendUnreadable):
+			return history.TrendReportUnreadable, nil
+		}
+		return "", err
+	}
 	// Oldest first, so that a run's body is still kept when the next run compares with it.
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
@@ -269,7 +321,13 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 		}
 		cur, err := r.revision(run.Report)
 		if err != nil {
-			return nil, err
+			reason, err := reasonOf(err)
+			if err != nil {
+				return nil, false, err
+			}
+			p.NotComparableReason = &reason
+			points = append(points, p)
+			continue
 		}
 		if cur != nil {
 			p.Report = &trendReport{Revision: run.Report.Revision, Status: run.Report.Status, QualityVerdict: run.Report.QualityVerdict, PublishedAt: run.Report.CreatedAt, AIReview: cur.AIReview}
@@ -283,13 +341,22 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 		}
 		reason := history.TrendReason(cur, rowRevision(run.Baseline))
 		if reason == "" {
-			ch, err := s.trendChange(r, run)
-			if err != nil {
-				return nil, err
-			}
-			if ch == nil {
+			ch, baseSide, err := s.trendChange(r, run)
+			switch {
+			case err != nil:
+				if reason, err = reasonOf(err); err != nil {
+					return nil, false, err
+				}
+				switch {
+				case reason == history.TrendReportUnreadable && baseSide:
+					reason = history.TrendBaselineUnreadable
+				case reason == history.TrendReportUnreadable:
+					// The run's own body is gone or invalid now: no report to show.
+					p.Report, p.Baseline = nil, nil
+				}
+			case ch == nil:
 				reason = history.TrendSchemeDiffers
-			} else {
+			default:
 				p.Comparable, p.Change = true, ch
 			}
 		}
@@ -302,33 +369,33 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 	for i, j := 0, len(points)-1; i < j; i, j = i+1, j-1 {
 		points[i], points[j] = points[j], points[i]
 	}
-	return points, nil
+	return points, partial, nil
 }
 
 // trendChange is the comparison of a run's revision with its baseline (nil: Compare found the
-// pair not comparable), from the cache or computed once.
-func (s *Server) trendChange(r *trendReader, run postgres.TrendRun) (*history.Change, error) {
+// pair not comparable), from the cache or computed once. baseSide: err is the baseline's.
+func (s *Server) trendChange(r *trendReader, run postgres.TrendRun) (_ *history.Change, baseSide bool, _ error) {
 	k := pairKey(run)
 	if ch, ok := s.trend.pair(k); ok {
 		if ch.Counts == nil {
-			return nil, nil
+			return nil, false, nil
 		}
-		return &ch, nil
+		return &ch, false, nil
 	}
 	cur, err := r.side(run.Report.RunID, run.Report.Revision)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	base, err := r.side(run.Baseline.RunID, run.Baseline.Revision)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	ch, ok := history.ChangeOf(cur, base)
 	r.done(revisionKey(run.Report.RunID, run.Report.Revision))
 	r.done(revisionKey(run.Baseline.RunID, run.Baseline.Revision))
 	s.trend.putPair(k, ch)
 	if !ok {
-		return nil, nil
+		return nil, false, nil
 	}
-	return &ch, nil
+	return &ch, false, nil
 }

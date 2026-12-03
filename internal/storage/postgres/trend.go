@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +16,12 @@ import (
 
 // MaxTrendRuns bounds one trend window.
 const MaxTrendRuns = 50
+
+// ErrTrendSideUnreadable is a revision of the window that can no longer be read as a comparison
+// side: deleted or purged since the window was read, or its run's request or project revision
+// no longer parses. It concerns that one revision; the caller's membership was checked. It
+// wraps ErrNotFound, so a caller that only tests the class still matches.
+var ErrTrendSideUnreadable = fmt.Errorf("%w: the report revision can no longer be read", domain.ErrNotFound)
 
 // TrendRevision is a published revision as its reports row says.
 type TrendRevision struct {
@@ -105,8 +113,10 @@ func (s *Store) LoadTrendWindow(ctx context.Context, actor, project string, limi
 }
 
 // LoadTrendSide reads one published revision of a run of the project with the run facts a
-// comparison needs, for an actor who may read the project. A run of another project, or a
-// revision that does not exist, is ErrNotFound.
+// comparison needs, for an actor who may read the project (else ErrNotFound, as for the
+// window). A run of another project, a revision that does not exist (any more) and a run whose
+// request or project revision does not parse are ErrTrendSideUnreadable: one point's problem,
+// not the project's.
 func (s *Store) LoadTrendSide(ctx context.Context, actor, project, run string, revision int) (ComparisonSide, error) {
 	if !validIDs(actor, project, run) || revision < 1 {
 		return ComparisonSide{}, domain.ErrInvalid
@@ -120,8 +130,12 @@ func (s *Store) LoadTrendSide(ctx context.Context, actor, project, run string, r
 			return ComparisonSide{}, err
 		}
 		if !same {
-			return ComparisonSide{}, domain.ErrNotFound
+			return ComparisonSide{}, ErrTrendSideUnreadable
 		}
-		return loadSide(ctx, tx, run, revision)
+		c, err := loadSide(ctx, tx, run, revision)
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, domain.ErrInvalid) {
+			return ComparisonSide{}, fmt.Errorf("%w: %w", ErrTrendSideUnreadable, err)
+		}
+		return c, err
 	})
 }

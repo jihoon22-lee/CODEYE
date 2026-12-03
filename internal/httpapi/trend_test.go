@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
 // The project trend over real HTTP and PostgreSQL with the real report builder and publisher.
@@ -16,6 +18,7 @@ type trendDoc struct {
 	ProjectID string `json:"project_id"`
 	Limit     int    `json:"limit"`
 	More      bool   `json:"more"`
+	Partial   bool   `json:"partial"`
 	Points    []struct {
 		RunID           string  `json:"run_id"`
 		Status          string  `json:"status"`
@@ -85,7 +88,7 @@ func TestTC472ProjectTrendOverHTTP(t *testing.T) {
 	queued := e.createRun(owner, fx.projectID)
 
 	d, raw := e.trend(viewer, fx.projectID, "")
-	if len(d.Points) != 5 || d.More {
+	if len(d.Points) != 5 || d.More || d.Partial {
 		t.Fatalf("points %s", raw)
 	}
 	order := []string{queued, again.runID, failed.runID, fixed.runID, base.runID}
@@ -160,5 +163,17 @@ func TestTC472ProjectTrendOverHTTP(t *testing.T) {
 	}
 	if d, _ := e.trend(owner, fx.projectID, "?limit=2"); len(d.Points) != 2 || !d.More || d.Limit != 2 || d.Points[1].RunID != again.runID {
 		t.Fatalf("window %+v", d)
+	}
+	// A revision that is not there (any more) is that side's problem; a non-member's is the
+	// project's (handler: trend_cache_test.go).
+	ctx := context.Background()
+	if _, err := e.store.LoadTrendSide(ctx, owner.id, fx.projectID, fixed.runID, 2); !errors.Is(err, postgres.ErrTrendSideUnreadable) {
+		t.Fatalf("missing revision: %v", err)
+	}
+	if _, err := e.store.LoadTrendSide(ctx, stranger.id, fx.projectID, fixed.runID, 1); !errors.Is(err, domain.ErrNotFound) || errors.Is(err, postgres.ErrTrendSideUnreadable) {
+		t.Fatalf("non-member: %v", err)
+	}
+	if _, err := e.store.LoadTrendSide(ctx, owner.id, fx.projectID, fixed.runID, 1); err != nil {
+		t.Fatalf("readable side: %v", err)
 	}
 }

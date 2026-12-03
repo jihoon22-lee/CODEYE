@@ -2,6 +2,7 @@ package history
 
 import (
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/report"
@@ -34,7 +35,8 @@ func TestTC470TrendReasonOrder(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	if len(TrendReasons) != 5 {
+	// The rows decide five reasons; the handler adds the three that come from reading a body.
+	if len(TrendReasons) != 8 || !slices.Contains(TrendReasons, TrendReportUnreadable) || !slices.Contains(TrendReasons, TrendBaselineUnreadable) || !slices.Contains(TrendReasons, TrendNotComputed) {
 		t.Fatalf("reasons %v", TrendReasons)
 	}
 }
