@@ -84,6 +84,28 @@ export type RunListItem = {
   report_revision: number | null;
 };
 export type RunListPage = { items: RunListItem[]; next_cursor: string | null };
+// GET /projects/{id}/trend (docs/REPORT.md#프로젝트-추세). Every number is the server's: the
+// summary is the revision's at publication, the change the comparison's entry counts against the
+// run's default baseline; null means withheld (with the reason) or not known, never zero.
+export type TrendSummary = { total_findings: number; actionable_findings: number; pending_candidates: number; refuted_findings: number; hidden_findings: number };
+export type TrendChange = { counts: Record<'new' | 'persisting' | 'changed' | 'absent_unverified' | 'resolved_observed', number>; new_with_reason: number };
+export type TrendPoint = {
+  run_id: string;
+  status: string;
+  pull_request: number | null;
+  profile: string;
+  scope: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_seconds: number | null;
+  report: { revision: number; status: string; quality_verdict: string; published_at: string; ai_review: string; summary: TrendSummary | null } | null;
+  baseline: { run_id: string; revision: number } | null;
+  comparable: boolean;
+  not_comparable_reason: string | null;
+  change: TrendChange | null;
+};
+export type ProjectTrend = { project_id: string; limit: number; points: TrendPoint[]; more: boolean };
 // DELETE /projects/{id}: what was removed; artifact_files_left counts files the server could not delete.
 export type ProjectDeletion = { id: string; name: string; runs: number; artifact_files_removed: number; artifact_files_left: number };
 export type SourceRoot = { id: string; label: string };
@@ -399,6 +421,8 @@ export function createApi(options: ApiOptions = {}) {
     deleteProject: (id: string) => json({ method: 'DELETE', path: project(id) }, parseDeletion),
     listProjectRuns: (id: string, cursor: string | null, signal?: AbortSignal) =>
       json({ method: 'GET', path: `${project(id)}/runs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, signal }, parseRunListPage),
+    getProjectTrend: (id: string, limit: number, signal?: AbortSignal) =>
+      json({ method: 'GET', path: `${project(id)}/trend?limit=${limit}`, signal }, parseProjectTrend),
     // 201 a new project; 200 the existing project of the same folder or repository (open_existing).
     createProject: (body: CreateProjectBody) => json({ method: 'POST', path: '/api/v1/projects', body }, parseProject),
     setProjectAnalysis: (projectId: string, choices: ProjectChoices) =>
@@ -743,6 +767,61 @@ function parseRunListItem(v: unknown): RunListItem {
 function parseRunListPage(v: unknown): RunListPage {
   const o = rec(v);
   return { items: list(parseRunListItem)(o.items), next_cursor: nullableStr(o.next_cursor) };
+}
+const TREND_STATES = ['new', 'persisting', 'changed', 'absent_unverified', 'resolved_observed'] as const;
+function parseTrendPoint(v: unknown): TrendPoint {
+  const o = rec(v);
+  const n = (x: unknown) => (x == null ? null : int(x, 0));
+  let report: TrendPoint['report'] = null;
+  if (o.report != null) {
+    const r = rec(o.report);
+    let summary: TrendSummary | null = null;
+    if (r.summary != null) {
+      const s = rec(r.summary);
+      summary = { total_findings: int(s.total_findings), actionable_findings: int(s.actionable_findings), pending_candidates: int(s.pending_candidates),
+        refuted_findings: int(s.refuted_findings), hidden_findings: int(s.hidden_findings) };
+    }
+    report = { revision: int(r.revision, 1), status: str(r.status), quality_verdict: str(r.quality_verdict), published_at: date(r.published_at), ai_review: str(r.ai_review), summary };
+    // A failed or cancelled report shows no counts; a published completed or partial one does.
+    if ((summary === null) !== (report.status === 'failed' || report.status === 'cancelled')) throw new TypeError('trend summary');
+  }
+  let baseline: TrendPoint['baseline'] = null;
+  if (o.baseline != null) {
+    const b = rec(o.baseline);
+    baseline = { run_id: str(b.run_id), revision: int(b.revision, 1) };
+  }
+  let change: TrendChange | null = null;
+  if (o.change != null) {
+    const c = rec(o.change);
+    const raw = rec(c.counts);
+    const counts = Object.fromEntries(TREND_STATES.map(s => [s, int(raw[s])])) as TrendChange['counts'];
+    change = { counts, new_with_reason: int(c.new_with_reason) };
+    if (change.new_with_reason > counts.new) throw new TypeError('trend change');
+  }
+  const comparable = bool(o.comparable);
+  const reason = nullableStr(o.not_comparable_reason);
+  // Numbers only for a compared point, and a reason exactly when there are none.
+  if (comparable !== (change !== null) || comparable === (reason !== null) || (report === null) !== (reason === 'no_report')) throw new TypeError('trend point');
+  return {
+    run_id: str(o.run_id),
+    status: str(o.status),
+    pull_request: n(o.pull_request),
+    profile: str(o.profile),
+    scope: str(o.scope),
+    created_at: date(o.created_at),
+    started_at: nullableDate(o.started_at),
+    finished_at: nullableDate(o.finished_at),
+    duration_seconds: n(o.duration_seconds),
+    report,
+    baseline,
+    comparable,
+    not_comparable_reason: reason,
+    change,
+  };
+}
+function parseProjectTrend(v: unknown): ProjectTrend {
+  const o = rec(v);
+  return { project_id: str(o.project_id), limit: int(o.limit, 1), points: list(parseTrendPoint)(o.points), more: bool(o.more) };
 }
 function parseProjectPage(v: unknown): ProjectPage {
   const o = rec(v);

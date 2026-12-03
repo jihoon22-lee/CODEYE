@@ -4,7 +4,7 @@ import { readDeepLink } from './deepLink';
 // index.html, so the fragment carries the screen and needs no server change.
 //
 //   #/projects                                   the project list
-//   #/projects/<id>[/runs|/members|/audit|/manage] a project and one of its tabs (default: analysis)
+//   #/projects/<id>[/runs|/trend|/members|/audit|/manage] a project and one of its tabs (default: analysis)
 //   #/projects/<id>/runs/<run>[/compare/<run>]   one run and its report (optionally against a chosen base)
 //   …/runs/<run>[/compare/<run>]/findings/<finding>  the same report opened at one finding
 //   #/tools  #/doctor  #/account  #/admin[/<tab>]
@@ -13,7 +13,7 @@ import { readDeepLink } from './deepLink';
 // run: it is read here and replaced by the canonical route once the session controller has taken
 // the launch token out of the address (a fragment that still holds launch= is left to it).
 
-export const PROJECT_TABS = ['run', 'runs', 'members', 'audit', 'manage'] as const;
+export const PROJECT_TABS = ['run', 'runs', 'trend', 'members', 'audit', 'manage'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 export const ADMIN_TABS = ['users', 'service', 'runtimes', 'opencode', 'providers', 'audit'] as const;
 export type AdminRouteTab = (typeof ADMIN_TABS)[number];
