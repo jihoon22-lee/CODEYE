@@ -8,6 +8,7 @@ import { createApi } from './api';
 import { parseAnalysisReport } from './analysisReport';
 import { parseComparison, type Comparison } from './comparison';
 import { ReportDocument, ReportPanel } from './ReportPanel';
+import { ReportFindingWorkbench } from './ReportFindingWorkbench';
 import type { ComparisonLoad } from './HistoryView';
 import { apiError, json, mockFetch, type Call } from './test-utils';
 import { findingIssueKo as fi } from './locales/finding-actions-ko';
@@ -531,6 +532,22 @@ describe('the issue number on a collapsed finding', () => {
     // Only the finding with an issue carries one; nothing was asked of the server.
     expect(screen.getAllByRole('link', { name: /이 발견으로 만든 GitHub 이슈/ })).toHaveLength(1);
     expect(m.calls).toHaveLength(0);
+    // Following the link leaves the card closed.
+    fireEvent.click(link);
+    expect(closed.open).toBe(false);
+  });
+
+  it('shows the issue on the row of the result list, and following it does not select the row', () => {
+    const f = parseAnalysisReport(reportDoc(), RUN).findings[index(open.finding_id)];
+    const issue = { number: 42, url: 'https://github.com/acme/widget/issues/42' };
+    render(<ReportFindingWorkbench findings={[f]} detail={() => null} issueOf={x => x.id === f.id ? issue : undefined} />);
+    const row = screen.getByRole('button', { name: title(index(open.finding_id)) }).closest('tr')!;
+    const link = within(row).getByRole('link', { name: fi.rowLabel(42) });
+    expect(link.getAttribute('href')).toBe(issue.url);
+    fireEvent.click(link);
+    expect(row.getAttribute('data-active')).toBe('false');
+    fireEvent.click(row.querySelector('td')!);
+    expect(row.getAttribute('data-active')).toBe('true');
   });
 
   it('keeps an issue address that is not https off the card', () => {
