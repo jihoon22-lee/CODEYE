@@ -12,6 +12,7 @@ import (
 )
 
 // TC-21: two agents race for one run; exactly one lease, epoch, reservation.
+// The job names the run's project (the node keys its Go build cache by it).
 func TestTC21ConcurrentClaimSingleOwner(t *testing.T) {
 	e := newNodeEnv(t)
 	a, b := e.enroll("a", e.root.ID), e.enroll("b", e.root.ID)
@@ -54,7 +55,7 @@ func TestTC21ConcurrentClaimSingleOwner(t *testing.T) {
 		t.Fatal("no claim succeeded")
 	}
 	lease := winner.res.Response.Lease
-	if lease.RunID != r.ID || lease.LeaseEpoch != 1 || winner.res.Response.Job.Profile != "deep-review" || winner.res.Response.Job.Source.SourceRootID != e.root.ID || winner.res.Response.Job.Snapshot != nil {
+	if lease.RunID != r.ID || lease.LeaseEpoch != 1 || winner.res.Response.Job.Profile != "deep-review" || winner.res.Response.Job.Source.SourceRootID != e.root.ID || winner.res.Response.Job.Snapshot != nil || r.ProjectID == "" || winner.res.Response.Job.ProjectID != r.ProjectID {
 		t.Fatalf("lease %+v job %+v", lease, winner.res.Response.Job)
 	}
 	if e.count("SELECT count(*) FROM attempts WHERE run_id=$1", r.ID) != 1 ||
