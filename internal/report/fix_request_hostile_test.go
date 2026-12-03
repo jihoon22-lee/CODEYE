@@ -48,7 +48,11 @@ func assertInertIssue(t *testing.T, out FixRequest, marker string, allowedLinks 
 }
 
 func inertProblem(out FixRequest, marker string, allowedLinks ...string) string {
-	unescaped := regexp.MustCompile("(^|[^\\\\])(\\\\\\\\)*[\\[\\]<>`*_~|&!$]")
+	unescaped := regexp.MustCompile("(^|[^\\\\])(\\\\\\\\)*[\\[\\]<>`*_~|&!]")
+	// Math: a "$" without a word joiner right before it, escaped or not (a
+	// backslash does not stop GitHub's math rendering; a joiner before every
+	// "$" does), so an un-joined $...$ or $$...$$ pair is caught.
+	math := regexp.MustCompile(`(^|[^\x{2060}])\$`)
 	activeAt := regexp.MustCompile("@[^\u2060]")
 	activeHash := regexp.MustCompile("#[^\u2060 #]")
 	scheme := regexp.MustCompile(`(?i)(https?|mailto)\\?:[^\x{2060}]|www\\?\.[^\x{2060}]|www[^\x{2060}\\]`)
@@ -77,7 +81,7 @@ func inertProblem(out FixRequest, marker string, allowedLinks ...string) string 
 		line = regexp.MustCompile("(^|[^\\\\])`[A-Za-z0-9_.:-]+`").ReplaceAllString(line, "${1}ID")
 		heading := regexp.MustCompile(`^#{1,2} `).FindString(line)
 		rest := line[len(heading):]
-		for name, re := range map[string]*regexp.Regexp{"markdown": unescaped, "mention": activeAt, "reference": activeHash, "url": scheme, "commit": hexRun} {
+		for name, re := range map[string]*regexp.Regexp{"markdown": unescaped, "math": math, "mention": activeAt, "reference": activeHash, "url": scheme, "commit": hexRun} {
 			if m := re.FindString(rest); m != "" {
 				return name + " " + m + " is active in line " + line
 			}
@@ -90,7 +94,7 @@ func inertProblem(out FixRequest, marker string, allowedLinks ...string) string 
 		return "HTML comments in the body"
 	}
 	title := strings.TrimPrefix(out.Title, "[CODEYE] ")
-	for name, re := range map[string]*regexp.Regexp{"mention": activeAt, "reference": activeHash, "commit": hexRun, "code": regexp.MustCompile("`")} {
+	for name, re := range map[string]*regexp.Regexp{"mention": activeAt, "reference": activeHash, "commit": hexRun, "math": math, "code": regexp.MustCompile("`")} {
 		if m := re.FindString(title); m != "" {
 			return "title " + name + " " + m + " is active: " + out.Title
 		}
@@ -105,12 +109,12 @@ func inertProblem(out FixRequest, marker string, allowedLinks ...string) string 
 func TestInertIssueCheckCatchesActiveMarkdown(t *testing.T) {
 	marker := "<!-- m -->"
 	for _, body := range []string{"- a: [x](y)", "- a: ![p](y)", "- a: <b>", "- a: @octocat", "- a: #12", "- a: \\\\[x]", "- a: https://e.example", "- a: deadbeefcafe", "```\nx",
-		"- a: x\\_https\\:\\/\\/e", "- a: 1http\\:\\/\\/e", "- a: \\_www\\.e", "- a: $x$", "- a: `x y`", "- LINK https://ok.example/a then @octocat"} {
+		"- a: x\\_https\\:\\/\\/e", "- a: 1http\\:\\/\\/e", "- a: \\_www\\.e", "- a: $x$", "- a: \\$x\\$", "- a: ⁠$x$", "- a: $$y$$", "- a: `x y`", "- LINK https://ok.example/a then @octocat"} {
 		if inertProblem(FixRequest{Title: "[CODEYE] t", Body: body + "\n" + marker + "\n"}, marker, "https://ok.example/") == "" {
 			t.Errorf("not caught: %q", body)
 		}
 	}
-	if p := inertProblem(FixRequest{Title: "[CODEYE] t", Body: "- a: \\[x\\](y) @\u2060o #\u20601\n" + marker + "\n"}, marker); p != "" {
+	if p := inertProblem(FixRequest{Title: "[CODEYE] t", Body: "- a: \\[x\\](y) @\u2060o #\u20601 \u2060$x\u2060$ \u2060$\u2060$y\u2060$\u2060$\n" + marker + "\n"}, marker); p != "" {
 		t.Errorf("escaped text flagged: %s", p)
 	}
 }

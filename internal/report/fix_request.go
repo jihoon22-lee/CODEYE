@@ -116,8 +116,13 @@ func fixFenced(text string) []string {
 // does not stop it): a word joiner (U+2060) follows "@" (user, team and
 // e-mail mentions), "#" (issue references, also owner/repo#N), "GH-", the
 // "scheme:" of a URL and "www", and splits every run of seven or more hex
-// digits (commit references) every six digits. The text reads the same.
+// digits (commit references) every six digits; a word joiner precedes every
+// "$", which keeps GitHub from rendering math ($...$, $$...$$) where a
+// backslash escape, an entity or a joiner after the "$" does not (checked
+// with GitHub's Markdown rendering API, gfm with a repository context, on
+// 2026-12-03). The text reads the same.
 func gitHubInert(s string) string {
+	s = strings.ReplaceAll(s, "$", "\u2060$")
 	s = strings.ReplaceAll(s, "@", "@\u2060")
 	s = strings.ReplaceAll(s, "#", "#\u2060")
 	s = fixGHRef.ReplaceAllString(s, "${1}-\u2060$2")
@@ -136,9 +141,10 @@ func gitHubInert(s string) string {
 
 // fixMarkdownSpecial are the ASCII characters with a meaning in GitHub
 // Flavored Markdown (emphasis, links and images, code, HTML and entities,
-// tables, headings, lists, block quotes, setext underlines, strikethrough,
-// math).
-const fixMarkdownSpecial = "\\`*_{}[]()#+-.!|<>~&=:\"$"
+// tables, headings, lists, block quotes, setext underlines, strikethrough).
+// "$" (math) is left unescaped: gitHubInert puts a word joiner before it,
+// the form GitHub's renderer was seen to leave as text.
+const fixMarkdownSpecial = "\\`*_{}[]()#+-.!|<>~&=:\""
 
 // gitHubPlain renders untrusted text (stored from the analysed repository or
 // a model) as plain text in a GitHub issue: every Markdown-significant ASCII
