@@ -23,6 +23,8 @@ func runOperations(ctx context.Context, args []string, out, stderr io.Writer) (c
 	case len(args) >= 1 && args[0] == "run":
 		fmt.Fprintln(stderr, "missing run subcommand; use codeye --help")
 		return 2, true
+	case len(args) >= 1 && args[0] == "report":
+		return reportCommand(ctx, args[1:], out, stderr), true
 	case len(args) >= 1 && args[0] == "cleanup":
 		return cleanupCommand(ctx, args[1:], out, stderr), true
 	case len(args) >= 1 && args[0] == "service":

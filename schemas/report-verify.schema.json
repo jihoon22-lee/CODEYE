@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeye.invalid/schemas/report-verify.schema.json",
+  "title": "CODEYE stored report verification (codeye report verify --format json)",
+  "description": "IDs, versions, counts and reason codes only; never report content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "outcome",
+    "schema",
+    "report_builder",
+    "report_schema",
+    "project_id",
+    "after",
+    "verified",
+    "opened",
+    "failed",
+    "gone",
+    "complete",
+    "last_report_id",
+    "builders"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "outcome": {
+      "enum": [
+        "all_opened",
+        "failures",
+        "refused",
+        "database_error"
+      ]
+    },
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "applied",
+        "latest",
+        "state"
+      ],
+      "properties": {
+        "applied": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latest": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "state": {
+          "enum": [
+            "",
+            "current",
+            "outdated",
+            "newer",
+            "inconsistent"
+          ]
+        }
+      }
+    },
+    "report_builder": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "report_schema": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "project_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "after": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "verified": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "opened": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "gone": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "last_report_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "refused_because": {
+      "enum": [
+        "schema_unreadable",
+        "schema_newer",
+        "schema_inconsistent",
+        "schema_without_reports"
+      ]
+    },
+    "builders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "builder_version",
+          "count",
+          "opened",
+          "failed",
+          "reasons",
+          "failures",
+          "failures_truncated"
+        ],
+        "properties": {
+          "builder_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "opened": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reasons": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/reason"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "failures": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "report_id",
+                "run_id",
+                "revision",
+                "reason"
+              ],
+              "properties": {
+                "report_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "run_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "reason": {
+                  "$ref": "#/$defs/reason"
+                },
+                "format": {
+                  "enum": [
+                    "json",
+                    "markdown",
+                    "html",
+                    "sarif"
+                  ]
+                }
+              }
+            }
+          },
+          "failures_truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "refused"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "refused_because"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "refused_because"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "all_opened"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "failed": {
+            "const": 0
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "reason": {
+      "enum": [
+        "digest_mismatch",
+        "not_a_report",
+        "invalid",
+        "render_failed",
+        "render_panic"
+      ]
+    }
+  }
+}

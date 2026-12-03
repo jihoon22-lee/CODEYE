@@ -1,0 +1,75 @@
+{
+  "schema_version": "0.1",
+  "outcome": "failures",
+  "schema": {
+    "applied": 21,
+    "latest": 22,
+    "state": "outdated"
+  },
+  "report_builder": "31",
+  "report_schema": "0.1",
+  "project_id": null,
+  "after": null,
+  "verified": 14,
+  "opened": 12,
+  "failed": 2,
+  "gone": 0,
+  "complete": true,
+  "last_report_id": "0195f3a0-0000-7000-8000-0000000000e4",
+  "builders": [
+    {
+      "builder_version": "28",
+      "count": 3,
+      "opened": 3,
+      "failed": 0,
+      "reasons": {},
+      "failures": [],
+      "failures_truncated": false
+    },
+    {
+      "builder_version": "29",
+      "count": 3,
+      "opened": 3,
+      "failed": 0,
+      "reasons": {},
+      "failures": [],
+      "failures_truncated": false
+    },
+    {
+      "builder_version": "30",
+      "count": 4,
+      "opened": 3,
+      "failed": 1,
+      "reasons": {
+        "not_a_report": 1
+      },
+      "failures": [
+        {
+          "report_id": "0195f3a0-0000-7000-8000-0000000000e2",
+          "run_id": "0195f3a0-0000-7000-8000-0000000000a1",
+          "revision": 14,
+          "reason": "not_a_report"
+        }
+      ],
+      "failures_truncated": false
+    },
+    {
+      "builder_version": "31",
+      "count": 4,
+      "opened": 3,
+      "failed": 1,
+      "reasons": {
+        "invalid": 1
+      },
+      "failures": [
+        {
+          "report_id": "0195f3a0-0000-7000-8000-0000000000e1",
+          "run_id": "0195f3a0-0000-7000-8000-0000000000a1",
+          "revision": 13,
+          "reason": "invalid"
+        }
+      ],
+      "failures_truncated": false
+    }
+  ]
+}

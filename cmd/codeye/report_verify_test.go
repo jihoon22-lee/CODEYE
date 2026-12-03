@@ -1,0 +1,342 @@
+package main
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
+	"github.com/jihoon22-lee/CODEYE/migrations"
+)
+
+// pinnedBody is a stored revision of the report package's pinned examples,
+// as the database holds it (demo false).
+func pinnedBody(t *testing.T, builder, name string) []byte {
+	t.Helper()
+	f, err := os.Open("../../internal/report/testdata/builder" + builder + "/" + name + ".gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["demo"] = false
+	if raw, err = json.Marshal(m); err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+type seededReport struct {
+	id, builder string
+}
+
+// seedStoredReports stores the pinned revisions of builders 28 to 31 as
+// revisions of one run, plus a revision whose body is a valid JSON document
+// with a stored digest that fails read-time validation (an unknown status)
+// and one that is not a report at all. The run and its attempt come from the
+// store API; the rows are inserted directly because the publisher allows one
+// report per attempt, and the table's own checks (digest, immutability)
+// still apply.
+func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, reports []seededReport, corrupt, foreign string) {
+	t.Helper()
+	ctx := context.Background()
+	s, err := openStore(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	user, err := s.CreateUserNamed(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := s.AddSourceRoot(ctx, "work", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.GrantSourceRoot(ctx, root.ID, user); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.RegisterProject(ctx, user, postgres.ProjectRegistration{Source: domain.Source{Kind: domain.SourceLocal, SourceRootID: root.ID, RelativePath: "."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, secret, worker := domain.NewID(), domain.NewID(), domain.NewID()
+	if _, err := s.IssueEnrollmentToken(ctx, "default", []string{root.ID}, domain.Digest([]byte(token)), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	node, err := s.EnrollNode(ctx, postgres.Enrollment{TokenSHA256: domain.Digest([]byte(token)), SecretSHA256: domain.Digest([]byte(secret)), Name: "n1", OS: "linux", Arch: "amd64", Protocol: "0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.NodeHeartbeat(ctx, node.ID, nodeproto.NodeHeartbeatRequest{ProtocolVersion: "0.1",
+		Capabilities:    []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(root.ID)},
+		Capacity:        nodeproto.Capacity{CPUCores: 8, MemoryAvailableBytes: 16 << 30, DiskAvailableBytes: 100 << 30},
+		ObservedWorkers: []nodeproto.ObservedWorker{{ID: worker, State: "idle"}}, CleanupReports: []nodeproto.CleanupReport{}}); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := s.ClaimAttempt(ctx, node.ID, worker, domain.NewID())
+	if err != nil || claim.Response == nil {
+		t.Fatalf("no claim: %v", err)
+	}
+	revision := 0
+	insert := func(builder string, body []byte) string {
+		t.Helper()
+		revision++
+		id := domain.NewID()
+		if _, err := pool.Exec(ctx, `INSERT INTO reports(id,project_id,run_id,revision,attempt_id,lease_epoch,input_digest,schema_version,builder_version,status,quality_verdict,body,body_sha256)
+			VALUES($1,$2,$3,$4,$5,$6,$7,'0.1',$8,'partial','inconclusive',$9,$10)`,
+			id, p.ID, run.ID, revision, claim.Response.Lease.AttemptID, claim.Response.Lease.LeaseEpoch, domain.Digest([]byte(id)), builder, body, domain.Digest(body)); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for _, builder := range []string{"28", "29", "30", "31"} {
+		for _, name := range []string{"report.json", "report-slices.json", "report-pull-request.json"} {
+			reports = append(reports, seededReport{insert(builder, pinnedBody(t, builder, name)), builder})
+		}
+	}
+	var m map[string]any
+	if err := json.Unmarshal(pinnedBody(t, "31", "report.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["status"] = "done"
+	bad, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupt = insert("31", bad)
+	foreign = insert("30", []byte(`{"not":"a report"}`))
+	return p.ID, reports, corrupt, foreign
+}
+
+// checkVerifySchema compares the output's fields with
+// schemas/report-verify.schema.json (scripts/validate_bundle.py validates the
+// example against it): every required field is there and no other appears.
+func checkVerifySchema(t *testing.T, out []byte) {
+	t.Helper()
+	raw, err := os.ReadFile("../../schemas/report-verify.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type object struct {
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+		Items      *object                    `json:"items"`
+	}
+	var schema object
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	var builders object
+	if err := json.Unmarshal(schema.Properties["builders"], &builders); err != nil {
+		t.Fatal(err)
+	}
+	same := func(what string, s object, doc map[string]json.RawMessage) {
+		for _, k := range s.Required {
+			if _, ok := doc[k]; !ok {
+				t.Errorf("%s lacks %s", what, k)
+			}
+		}
+		for k := range doc {
+			if _, ok := s.Properties[k]; !ok {
+				t.Errorf("%s has %s, which the schema does not", what, k)
+			}
+		}
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	same("output", schema, doc)
+	var items []map[string]json.RawMessage
+	if err := json.Unmarshal(doc["builders"], &items); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range items {
+		same("builder", *builders.Items, b)
+	}
+}
+
+func auditRows(t *testing.T, pool *pgxpool.Pool) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM audit_events").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TC-604..TC-608: codeye report verify opens every stored revision of
+// builders 28 to 31 through the API's read path, reports the corrupted ones
+// with a reason code and exits 1, writes nothing, resumes after an ID and
+// prints no report content.
+func TestReportVerify(t *testing.T) {
+	pool, _ := isolatedStore(t)
+	project, reports, corrupt, foreign := seedStoredReports(t, pool)
+	before := auditRows(t, pool)
+
+	code, out, stderr := cli(t, "report", "verify", "--format", "json")
+	if code != verifyFailures {
+		t.Fatalf("exit %d, want %d: %s %s", code, verifyFailures, out, stderr)
+	}
+	var res verifyResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatal(err)
+	}
+	checkVerifySchema(t, []byte(out))
+	if res.Outcome != "failures" || res.Verified != 14 || res.Opened != 12 || res.Failed != 2 || !res.Complete || res.Schema.State != "current" ||
+		res.ReportBuilder != "31" || len(res.Builders) != 4 {
+		t.Fatalf("result %+v", res)
+	}
+	want := map[string][3]int{"28": {3, 3, 0}, "29": {3, 3, 0}, "30": {4, 3, 1}, "31": {4, 3, 1}}
+	for _, b := range res.Builders {
+		if w := want[b.BuilderVersion]; [3]int{b.Count, b.Opened, b.Failed} != w {
+			t.Errorf("builder %s: %+v", b.BuilderVersion, b)
+		}
+	}
+	failures := map[string]string{}
+	for _, b := range res.Builders {
+		for _, f := range b.Failures {
+			failures[f.ReportID] = f.Reason
+		}
+	}
+	if failures[corrupt] != reasonInvalid || failures[foreign] != reasonNotAReport || len(failures) != 2 {
+		t.Fatalf("failures %v", failures)
+	}
+	// Nothing of the reports themselves reaches the output.
+	for _, secret := range []string{"\"findings\"", "review_investigate", "impact", "excerpt"} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("the output carries report content (%s)", secret)
+		}
+	}
+	if got := auditRows(t, pool); got != before {
+		t.Fatalf("verify wrote %d audit rows", got-before)
+	}
+
+	// The text form names the failed revisions and their reasons.
+	code, out, _ = cli(t, "report", "verify", "--project", project)
+	if code != verifyFailures || !strings.Contains(out, corrupt) || !strings.Contains(out, "invalid") || !strings.Contains(out, "not_a_report") ||
+		!strings.Contains(out, "verified 14, opened 12, failed 2") {
+		t.Fatalf("text: %d %q", code, out)
+	}
+
+	// Resumable: a limited walk names where it stopped, and continuing from
+	// there reads the rest exactly once.
+	ids := []string{corrupt, foreign}
+	for _, r := range reports {
+		ids = append(ids, r.id)
+	}
+	slices.Sort(ids)
+	code, out, _ = cli(t, "report", "verify", "--limit", "5", "--format", "json")
+	var first verifyResult
+	if err := json.Unmarshal([]byte(out), &first); err != nil || first.Verified != 5 || first.Complete || first.LastReportID == nil || *first.LastReportID != ids[4] {
+		t.Fatalf("first page: %d %s", code, out)
+	}
+	_, out, _ = cli(t, "report", "verify", "--after", *first.LastReportID, "--format", "json")
+	var rest verifyResult
+	if err := json.Unmarshal([]byte(out), &rest); err != nil || rest.Verified != 9 || !rest.Complete || first.Failed+rest.Failed != 2 {
+		t.Fatalf("rest: %s", out)
+	}
+
+	// Only the intact revisions: exit 0.
+	_, out, _ = cli(t, "report", "verify", "--project", domain.NewID(), "--format", "json")
+	var none verifyResult
+	if err := json.Unmarshal([]byte(out), &none); err != nil || none.Verified != 0 || none.Outcome != "all_opened" {
+		t.Fatalf("unknown project: %s", out)
+	}
+	if got := auditRows(t, pool); got != before {
+		t.Fatalf("verify wrote %d audit rows", got-before)
+	}
+}
+
+// TC-609: verify reads a database whose last migrations are not applied yet
+// (the stored reports need only the reports table) and refuses one migrated
+// by a later release or with a history this binary does not know.
+func TestReportVerifySchemaStates(t *testing.T) {
+	pool, _ := isolatedStore(t)
+	ctx := context.Background()
+	latest, err := migrations.LatestVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Outdated: the history ends before this binary's last migration.
+	if _, err := pool.Exec(ctx, "DELETE FROM "+migrations.HistoryTable+" WHERE version=$1", latest); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := cli(t, "report", "verify", "--format", "json")
+	var res verifyResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyAllOpened || res.Schema.State != "outdated" || res.Schema.Applied != latest-1 || res.Outcome != "all_opened" {
+		t.Fatalf("outdated: %d %s %s", code, out, stderr)
+	}
+	code, out, _ = cli(t, "report", "verify")
+	if code != verifyAllOpened || !strings.Contains(out, "migrations are not applied yet") {
+		t.Fatalf("outdated text: %d %q", code, out)
+	}
+	// Newer: a migration this binary does not have.
+	if _, err := pool.Exec(ctx, "INSERT INTO "+migrations.HistoryTable+" SELECT version+2, name||'-later', checksum, applied_at FROM "+migrations.HistoryTable+" WHERE version=$1", latest-1); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = cli(t, "report", "verify", "--format", "json")
+	res = verifyResult{}
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyRefused || res.Outcome != "refused" || res.RefusedBecause == "" {
+		t.Fatalf("newer: %d %s", code, out)
+	}
+	code, out, _ = cli(t, "report", "verify")
+	if code != verifyRefused || !strings.Contains(out, "refused") {
+		t.Fatalf("newer text: %d %q", code, out)
+	}
+}
+
+// TC-608: bytes that no longer match their recorded digest are reported as
+// such (the table's CHECK keeps them from being stored, so this is checked on
+// the record), before decoding.
+func TestOpenStoredReasons(t *testing.T) {
+	body := pinnedBody(t, "29", "report.json")
+	rec := postgres.ReportRecord{ID: domain.NewID(), RunID: domain.NewID(), Revision: 1, Body: body, BodySHA256: domain.Digest(body)}
+	if reason, _ := openStored(rec); reason != "" {
+		t.Fatalf("intact revision: %s", reason)
+	}
+	rec.BodySHA256 = domain.Digest([]byte("other"))
+	if reason, _ := openStored(rec); reason != reasonDigestMismatch {
+		t.Fatalf("changed bytes: %s", reason)
+	}
+}
+
+// TC-610: usage errors exit 2 before any database is opened.
+func TestReportVerifyArguments(t *testing.T) {
+	t.Setenv("CODEYE_DATABASE_URL", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, args := range [][]string{
+		{"report"}, {"report", "export"}, {"report", "verify", "--format", "xml"}, {"report", "verify", "--project", "x"},
+		{"report", "verify", "--after", "x"}, {"report", "verify", "--limit", "-1"}, {"report", "verify", "--failures", "1001"},
+		{"report", "verify", "--timeout", "0s"}, {"report", "verify", "extra"},
+	} {
+		if code, out, stderr := cli(t, args...); code != verifyUsage || out != "" || stderr == "" {
+			t.Errorf("%v: code %d out %q err %q", args, code, out, stderr)
+		}
+	}
+}

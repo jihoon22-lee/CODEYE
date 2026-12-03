@@ -505,14 +505,25 @@ func encodeCanonical(r Report) ([]byte, error) {
 // stored revision (ValidateStored). The caller compares the bytes with their
 // recorded digest.
 func Unmarshal(b []byte) (Report, error) {
+	r, err := Decode(b)
+	if err != nil {
+		return Report{}, err
+	}
+	return r, ValidateStored(r)
+}
+
+// Decode strictly decodes stored report bytes (one JSON document of the
+// report's fields, nothing unknown) without validating them. Readers use
+// Unmarshal; codeye report verify uses Decode to tell an undecodable body
+// from an invalid one.
+func Decode(b []byte) (Report, error) {
 	var r Report
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil || !json.Valid(b) {
 		return Report{}, invalidf("stored report is not a report document")
 	}
-	r = r.withoutLaterMarkers()
-	return r, ValidateStored(r)
+	return r.withoutLaterMarkers(), nil
 }
 
 // withoutLaterMarkers returns r with the limitation codes a later builder

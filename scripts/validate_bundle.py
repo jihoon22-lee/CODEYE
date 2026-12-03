@@ -560,6 +560,20 @@ def main() -> None:
     bad["checks"][-1]["id"] = "host"
     expect_invalid("missing doctor capability", validators["doctor.schema.json"].validate, bad)
     check_doctor_operations(validators["doctor.schema.json"], json_file(ROOT / "examples/doctor.json"))
+    verify_example = json_file(ROOT / "examples/report-verify.json")
+    validators["report-verify.schema.json"].validate(verify_example)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][3]["failures"][0]["reason"] = "invalid: status, verdict or builder is invalid"
+    expect_invalid("report verify failure with a message instead of a reason code", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][3]["failures"][0]["title"] = "finding title"
+    expect_invalid("report verify failure carrying report content", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["outcome"] = "all_opened"
+    expect_invalid("report verify all opened with failures", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["outcome"] = "refused"
+    expect_invalid("report verify refusal without its reason", validators["report-verify.schema.json"].validate, bad)
     role_calls = copy.deepcopy(published)
     role_calls["coverage"]["review_calls"] = [
         {key: call[key] for key in ("role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")}
