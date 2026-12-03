@@ -175,9 +175,9 @@ type jobProcessIDs struct {
 }
 
 // othersActive reports whether the job holds a process other than the main
-// one. The main process handle becomes signalled before the job's accounting
-// stops counting that process, so ActiveProcesses alone can still include the
-// process that has just exited. Membership is therefore read as a PID list
+// one. Right after the main process handle is signalled, ActiveProcesses has
+// been seen to still count that process (a plain exit was reported as a
+// leftover), so the count alone is not used. Membership is read as a PID list
 // and the main PID is ignored (this struct keeps the main handle open, so
 // the number cannot have been reused). A descendant that outlives the main
 // process is always listed under its own PID.
@@ -199,7 +199,7 @@ func (p *winProc) othersActive() (bool, error) {
 	if list.assigned > list.listed {
 		return true, nil
 	}
-	for _, id := range list.ids[:list.listed] {
+	for _, id := range list.ids[:min(int(list.listed), len(list.ids))] {
 		if int(id) != p.pid {
 			return true, nil
 		}
