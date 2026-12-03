@@ -56,18 +56,31 @@ func TestStoredBodyAlteredUnderneathIsNotRead(t *testing.T) {
 	e.do("GET", "/api/v1/runs/"+a.runID+"/comparison", nil, owner.o()).want(t, 200, "")
 
 	alterStoredBody(t, e.pool, a.runID)
-	for _, path := range []string{"/api/v1/runs/" + a.runID + "/report", "/api/v1/runs/" + a.runID + "/report?format=markdown", fix,
-		"/api/v1/runs/" + a.runID + "/comparison"} {
+	// Each refusal leaves its own digest_mismatch line in the log, except the
+	// report export, whose log line carries no reason.
+	logged := func(what string, before int) {
+		t.Helper()
+		if !strings.Contains(e.logs.String()[before:], `"reason":"digest_mismatch"`) {
+			t.Fatalf("%s: no digest_mismatch in the log", what)
+		}
+	}
+	for _, path := range []string{"/api/v1/runs/" + a.runID + "/report", "/api/v1/runs/" + a.runID + "/report?format=markdown"} {
 		e.do("GET", path, nil, owner.o()).want(t, 500, "REPORT_INVALID")
 	}
+	for _, path := range []string{fix, "/api/v1/runs/" + a.runID + "/comparison"} {
+		before := len(e.logs.String())
+		e.do("GET", path, nil, owner.o()).want(t, 500, "REPORT_INVALID")
+		logged(path, before)
+	}
+	before := len(e.logs.String())
 	if _, raw := e.trend(owner, a.f.projectID, ""); !strings.Contains(string(raw), `"report_unreadable"`) {
 		t.Fatalf("the trend read the altered body: %s", raw)
 	}
+	logged("trend", before)
 	review := map[string]any{"fingerprint": finding["fingerprint"], "disposition": "false_positive", "reason": "테스트 환경 전용 코드다",
 		"run_id": a.runID, "revision": 1, "finding_id": finding["id"]}
+	before = len(e.logs.String())
 	e.do("POST", "/api/v1/projects/"+a.f.projectID+"/finding-reviews", review,
 		opts{cookie: owner.cookie, csrf: owner.csrf, idem: "altered", ifNoneMatch: "*"}).want(t, 422, "VALIDATION_FAILED")
-	if logs := e.logs.String(); !strings.Contains(logs, `"reason":"digest_mismatch"`) {
-		t.Fatalf("no digest_mismatch in the log: %s", logs)
-	}
+	logged("finding review", before)
 }

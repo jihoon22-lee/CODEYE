@@ -239,6 +239,9 @@ func (s *Server) setFindingReview(q *request) {
 	verify := func(stored []byte, digest string) error {
 		r, err := report.OpenStored(stored, digest)
 		if err != nil {
+			// The request is refused as naming no such finding; the log says
+			// the revision itself did not open.
+			s.log.Error("stored report failed validation", "run_id", in.RunID, "revision", in.Revision, "reason", report.OpenStoredReason(err))
 			return err
 		}
 		for _, f := range r.Findings {

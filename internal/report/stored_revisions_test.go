@@ -335,7 +335,7 @@ func changedRules() map[string]func(*rules) {
 	}
 }
 
-// TC-601, TC-602: a stored revision of builders 28 to 31 opens and renders
+// TC-601, TC-602: a pinned stored revision (builders 19, 23, 28 to 31) opens and renders
 // byte for byte whatever a later release changes in the rules the builder
 // derived its values with, while build-time validation still fails on the
 // changed rule wherever a pinned revision carries the derived value.
@@ -414,20 +414,28 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 // another CODEYE package — would make reading depend on it unnoticed. So the
 // read path is walked as a static call graph over the type-checked source of
 // this package and of every CODEYE package it imports, transitively, from
-// ValidateStored, Decode, Unmarshal and MarshalStored. An edge is any use of
-// a function or method (a call or a function value) and any use of a
-// package-level variable (its initializer is walked). A call through an
+// OpenStored, ValidateStored, Decode, Unmarshal and MarshalStored. An edge is
+// any use of a function or method (a call or a function value) and any use
+// of a package-level variable (its initializer is walked). A call through an
 // interface method follows every CODEYE method of that name whose type
 // implements the interface. Methods the standard library calls implicitly
 // (encoding/json, encoding, fmt, sort, errors) are followed for every CODEYE
 // type the reached code hands to an interface (a parameter of interface type,
 // a conversion, an assignment), for every error type it handles, and for
-// every type nested in their fields. A value stored in an interface-typed
-// field or returned as a non-error interface is not followed; the reached
-// code hands report values to the standard library only by those calls. Fields of *rules are variables, not declarations: they are the seam
-// the changed-rule test swaps, and the walk stops there. No declaration the
-// walk reaches may be a rule helper; the build path, walked the same way from
-// ValidateBuilt, reaches them, so the walk is not vacuous.
+// every type nested in their fields. Fields of *rules are variables, not
+// declarations: they are the seam the changed-rule test swaps, and the walk
+// stops there. No declaration the walk reaches may be a rule helper; the
+// build path, walked the same way from ValidateBuilt, reaches them all, so
+// the walk is not vacuous.
+//
+// What it does not see: a value stored in an interface-typed field or
+// returned as a non-error interface; a call through a func-typed field or
+// variable other than *rules whose assignment is not in reached code; init
+// functions. Project and the renderers are not roots: they run after the
+// read-time validation and may apply today's rules to what they show (the
+// code-free projection withholds a requirement constraint today's secret
+// patterns flag, docs/DECISIONS.md A107 4), which changes output, never
+// whether a revision opens.
 func TestReadPathDoesNotReachRuleHelpers(t *testing.T) {
 	forbidden := map[string]bool{}
 	for _, name := range strings.Fields(`PathClass LegacyPathClass Sensitive ProseText ClaimsExecution SafePath SafeDiagnosticText SourceKind
@@ -438,7 +446,7 @@ func TestReadPathDoesNotReachRuleHelpers(t *testing.T) {
 		forbidden[name] = true
 	}
 	g := loadCallGraph(t)
-	read := g.reach(t, "ValidateStored", "Decode", "Unmarshal", "MarshalStored")
+	read := g.reach(t, "OpenStored", "ValidateStored", "Decode", "Unmarshal", "MarshalStored")
 	for fn, via := range read {
 		if forbidden[fn.name] {
 			t.Errorf("reading reaches %s: %s", fn, chain(read, fn, via))

@@ -52,8 +52,9 @@ func OpenStoredReason(err error) string {
 // Content policy codes: what today's build-time content policy would refuse
 // in a stored revision (closed list, docs/OPERATIONS.md#저장-보고서-확인).
 const (
-	// PolicySecretInText: model prose or a quoted value (a documentation
-	// default, a requirement constraint) matches today's secret patterns.
+	// PolicySecretInText: model prose or a documentation gap's quoted
+	// default matches today's secret patterns. (A requirement constraint is
+	// screened only for the code-free projection, which a stored body is not.)
 	PolicySecretInText = "secret_in_text"
 	// PolicyCredentialInToolNote: a tool note fails the credential screen.
 	PolicyCredentialInToolNote = "credential_in_tool_note"

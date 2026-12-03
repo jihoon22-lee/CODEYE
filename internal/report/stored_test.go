@@ -38,54 +38,102 @@ func TestOpenStoredChecksTheDigestFirst(t *testing.T) {
 
 // TC-612: no reader can forget the digest. Outside this package no code
 // decodes a stored body with Unmarshal (OpenStored does it after the digest
-// check), and every SQL text that reads the body column of reports also
-// reads body_sha256 to check it against.
+// check), and every SQL text of cmd and internal that reads the body column
+// of reports (FROM or JOIN reports) also reads body_sha256 to check it
+// against. A query text is a string literal or a concatenation of literals
+// and string constants of its package (such as reportColumns); a query built
+// another way is not seen.
 func TestStoredBodiesAreReadThroughTheDigest(t *testing.T) {
-	selectsBody := regexp.MustCompile(`(?is)\bselect\b.*\bfrom\s+reports\b`)
-	bodyColumn := regexp.MustCompile(`(?i)(^|[\s,.(])body\s*(,|$|\s+from\b)`)
+	table := regexp.MustCompile(`(?i)\b(from|join)\s+reports\b`)
+	bodyColumn := regexp.MustCompile(`(?i)(^|[\s,.(])body\s*(,|$|\s+(from|join)\b)`)
+	own := filepath.Join("..", "..", "internal", "report")
 	checked := 0
+	check := func(path, s string) {
+		loc := table.FindStringIndex(s)
+		if loc == nil || !strings.Contains(strings.ToLower(s[:loc[0]]), "select") {
+			return
+		}
+		checked++
+		if columns := s[:loc[0]]; bodyColumn.MatchString(columns) && !strings.Contains(columns, "body_sha256") {
+			t.Errorf("%s reads reports.body without body_sha256: %s", path, s)
+		}
+	}
 	for _, root := range []string{filepath.Join("..", "..", "cmd"), filepath.Join("..", "..", "internal")} {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		err := filepath.WalkDir(root, func(dir string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return err
+			}
+			pkgs, err := parser.ParseDir(token.NewFileSet(), dir, func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
 			if err != nil {
 				return err
 			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
-			if err != nil {
-				return err
-			}
-			own := filepath.Dir(path) == "."
-			ast.Inspect(file, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.SelectorExpr:
-					if id, ok := n.X.(*ast.Ident); ok && id.Name == "report" && n.Sel.Name == "Unmarshal" && !own {
-						t.Errorf("%s decodes a stored body with report.Unmarshal; use report.OpenStored", path)
-					}
-				case *ast.BasicLit:
-					if n.Kind != token.STRING {
-						return true
-					}
-					s, err := strconv.Unquote(n.Value)
-					if err != nil || !selectsBody.MatchString(s) {
-						return true
-					}
-					checked++
-					columns := s[:strings.Index(strings.ToLower(s), "from reports")]
-					if bodyColumn.MatchString(columns) && !strings.Contains(columns, "body_sha256") {
-						t.Errorf("%s reads reports.body without body_sha256: %s", path, s)
+			for _, pkg := range pkgs {
+				// The package's string constants, for concatenated queries.
+				consts := map[string]string{}
+				for _, file := range pkg.Files {
+					for _, decl := range file.Decls {
+						if g, ok := decl.(*ast.GenDecl); ok && g.Tok == token.CONST {
+							for _, spec := range g.Specs {
+								vs := spec.(*ast.ValueSpec)
+								for i, id := range vs.Names {
+									if i < len(vs.Values) {
+										if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+											consts[id.Name], _ = strconv.Unquote(lit.Value)
+										}
+									}
+								}
+							}
+						}
 					}
 				}
-				return true
-			})
+				var text func(e ast.Expr) string
+				text = func(e ast.Expr) string {
+					switch e := e.(type) {
+					case *ast.BasicLit:
+						if e.Kind == token.STRING {
+							s, _ := strconv.Unquote(e.Value)
+							return s
+						}
+					case *ast.Ident:
+						return consts[e.Name]
+					case *ast.BinaryExpr:
+						if e.Op == token.ADD {
+							return text(e.X) + text(e.Y)
+						}
+					case *ast.ParenExpr:
+						return text(e.X)
+					}
+					return " ? "
+				}
+				for name, file := range pkg.Files {
+					ast.Inspect(file, func(n ast.Node) bool {
+						switch n := n.(type) {
+						case *ast.SelectorExpr:
+							if id, ok := n.X.(*ast.Ident); ok && id.Name == "report" && n.Sel.Name == "Unmarshal" {
+								if dir != own {
+									t.Errorf("%s decodes a stored body with report.Unmarshal; use report.OpenStored", name)
+								}
+							}
+						case *ast.BinaryExpr:
+							if n.Op == token.ADD {
+								check(name, text(n))
+								return false
+							}
+						case *ast.BasicLit:
+							check(name, text(n))
+						}
+						return true
+					})
+				}
+			}
 			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if checked < 5 {
+	// GetReport, the comparison's JOIN and the readers with literal queries.
+	if checked < 8 {
 		t.Fatalf("found only %d queries of the reports table", checked)
 	}
 }
