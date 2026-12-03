@@ -726,3 +726,50 @@ func TestServeLoopMaterializesSchedule(t *testing.T) {
 		t.Fatalf("run.queued row %+v", got[0])
 	}
 }
+
+// TC-493 over HTTP: a schedule's own skip choice (true, false, or null for
+// the service default), the effective value in the list, and the
+// administrator's service default and maximum basis age.
+func TestTC493ScheduleSkipChoiceOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	f := e.nodeFixture()
+	m := f.user
+	path := "/api/v1/projects/" + f.projectID + "/schedules"
+	run := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	plain := e.do("POST", path, map[string]any{"cron": "@daily", "timezone": "UTC", "run": run}, opts{cookie: m.cookie, csrf: m.csrf, idem: "plain"}).want(t, 201, "")
+	if v, ok := plain.body["skip_unchanged"]; !ok || v != nil || plain.body["skips_unchanged"] != true {
+		t.Fatalf("default choice %s", plain.raw)
+	}
+	off := e.do("POST", path, map[string]any{"cron": "@daily", "timezone": "UTC", "skip_unchanged": false, "run": run}, opts{cookie: m.cookie, csrf: m.csrf, idem: "off"}).want(t, 201, "")
+	if off.body["skip_unchanged"] != false || off.body["skips_unchanged"] != false {
+		t.Fatalf("own choice %s", off.raw)
+	}
+	e.do("POST", path, map[string]any{"cron": "@daily", "timezone": "UTC", "skip_unchanged": "no", "run": run}, opts{cookie: m.cookie, csrf: m.csrf, idem: "bad"}).want(t, 400, "INVALID_REQUEST")
+	one := path + "/" + off.body["id"].(string)
+	back := e.do("PATCH", one, map[string]any{"skip_unchanged": nil}, opts{cookie: m.cookie, csrf: m.csrf, ifMatch: `"1"`}).want(t, 200, "")
+	if v, ok := back.body["skip_unchanged"]; !ok || v != nil || back.body["skips_unchanged"] != true || back.header.Get("ETag") != `"2"` {
+		t.Fatalf("back to the default %s", back.raw)
+	}
+	e.do("PATCH", one, map[string]any{"skip_unchanged": 1}, opts{cookie: m.cookie, csrf: m.csrf, ifMatch: `"2"`}).want(t, 400, "INVALID_REQUEST")
+
+	admin := e.login(e.newAdminAccount("admin"))
+	got := e.do("GET", "/api/v1/admin/settings", nil, admin.o()).want(t, 200, "")
+	if got.body["schedule_skip_unchanged"] != true || got.body["schedule_skip_max_age_hours"] != float64(168) {
+		t.Fatalf("defaults %s", got.raw)
+	}
+	for _, hours := range []int{0, 8761} {
+		e.do("PUT", "/api/v1/admin/settings", map[string]any{"schedule_skip_max_age_hours": hours}, admin.o()).want(t, 400, "INVALID_REQUEST")
+	}
+	set := e.do("PUT", "/api/v1/admin/settings", map[string]any{"schedule_skip_unchanged": false, "schedule_skip_max_age_hours": 24}, admin.o()).want(t, 200, "")
+	if set.body["schedule_skip_unchanged"] != false || set.body["schedule_skip_max_age_hours"] != float64(24) {
+		t.Fatalf("set %s", set.raw)
+	}
+	list := e.do("GET", path, nil, m.o()).want(t, 200, "")
+	for _, it := range list.body["items"].([]any) {
+		s := it.(map[string]any)
+		if s["skips_unchanged"] != false {
+			t.Fatalf("service default off, schedule %s still skips: %s", s["id"], list.raw)
+		}
+	}
+	e.do("PUT", "/api/v1/admin/settings", map[string]any{"schedule_skip_unchanged": true}, m.o()).want(t, 403, "FORBIDDEN")
+}
