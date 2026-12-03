@@ -524,7 +524,9 @@ func (s *Server) ServeLocal(ctx context.Context, ln net.Listener) error {
 }
 
 // Serve runs the HTTP server on ln until ctx is done, then shuts down
-// gracefully (in-flight requests get up to 10 seconds).
+// gracefully (in-flight requests get up to 10 seconds). It then cancels the
+// background loops and waits for them (loopStopWait); loops that did not
+// return are logged and returned as *UncleanShutdownError.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	ln, err := s.guardListener(ln)
 	if err != nil {
@@ -535,24 +537,39 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { errc <- srv.Serve(ln) }()
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	defer stopSweep()
+	loops := newLoopSet()
 	if s.sweepEvery > 0 {
-		go s.sweepLoop(sweepCtx)
+		loops.start("lease_sweep", func() { s.sweepLoop(sweepCtx) })
 	}
 	if s.scaleEvery > 0 {
-		go s.scaleLoop(sweepCtx)
+		loops.start("scale", func() { s.scaleLoop(sweepCtx) })
 	}
 	if s.publisher != nil && s.publishEvery > 0 {
-		go s.publishLoop(sweepCtx)
+		loops.start("publish", func() { s.publishLoop(sweepCtx) })
 	}
 	if s.inst != nil && s.inst.StateDir != "" {
-		go s.webhookLoop(sweepCtx)
+		loops.start("webhook", func() { s.webhookLoop(sweepCtx) })
 	}
 	if s.deletionEvery > 0 {
-		go s.deletionLoop(sweepCtx)
+		loops.start("project_deletion", func() { s.deletionLoop(sweepCtx) })
 	}
 	if s.retention.Mode != postgres.RetentionOff && s.retention.Check > 0 {
-		go s.retentionLoop(sweepCtx)
+		loops.start("retention", func() { s.retentionLoop(sweepCtx) })
 	}
+	err = s.serveUntilStopped(ctx, srv, errc)
+	// New requests are no longer accepted; stop the loops and wait for them
+	// so nothing of the controller still uses the store when Serve returns.
+	stopSweep()
+	if still := loops.wait(loopStopWait); len(still) > 0 {
+		s.log.Error("shutdown not clean: background loops still running", "loops", still, "wait", loopStopWait.String())
+		err = errors.Join(err, &UncleanShutdownError{Loops: still})
+	}
+	return err
+}
+
+// serveUntilStopped waits for the HTTP server to fail or ctx to end, then
+// shuts the server down.
+func (s *Server) serveUntilStopped(ctx context.Context, srv *http.Server, errc chan error) error {
 	select {
 	case err := <-errc:
 		return err

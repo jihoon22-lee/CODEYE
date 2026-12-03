@@ -539,11 +539,17 @@ func serveOn(ctx, startCtx context.Context, store *postgres.Store, c serveConfig
 			fmt.Fprintln(stderr, "cannot listen on the local address:", strings.TrimSpace(err.Error()))
 			return 1
 		}
+		// The local listener ends with ctx or when Serve returns, and is
+		// waited for before the store closes.
+		localCtx, stopLocal := context.WithCancel(ctx)
+		localDone := make(chan struct{})
 		go func() {
-			if err := srv.ServeLocal(ctx, lln); err != nil {
+			defer close(localDone)
+			if err := srv.ServeLocal(localCtx, lln); err != nil {
 				fmt.Fprintln(stderr, "local listener stopped:", err)
 			}
 		}()
+		defer func() { stopLocal(); <-localDone }()
 	}
 	origin := "http://" + c.addr.String()
 	if o := srv.Origin(); o != "" {

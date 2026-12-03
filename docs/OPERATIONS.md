@@ -288,6 +288,8 @@ codeye status [--config PATH] [--format text|json]
 4. 관리형 모드에서 에이전트와 controller가 모두 멈췄으면 `pg_ctl stop -m fast`로 PostgreSQL을 멈춘다. 하나라도 남았으면 PostgreSQL도 남긴다. `pg_ctl stop -w`는 `postmaster.pid`가 사라지면 돌아오지만 postmaster 프로세스는 그 직후에야 끝날 수 있다. 그래서 멈추기 전에 `postmaster.pid`의 PID와 그 프로세스의 시작 시각을 읽어 두고, `pg_ctl`이 성공한 뒤 같은 PID·시작 시각의 프로세스가 사라질 때까지 최대 10초 기다린다. PID를 다른 프로세스가 얻었으면(시작 시각이 다름) 사라진 것으로 보고 그 프로세스에는 신호를 보내지 않는다. 기한 안에 사라지지 않으면 추가 신호 없이 `stop_failed`로 알리고 `notes`에 확인하지 못했다고 적는다. JSON의 `database`는 `stopped`·`not_running`·`left_running`·`stop_failed`, external이면 `external`이다. 멈추지 않았거나 멈춘 것을 확인하지 못하면 결과는 `failed`다.
 5. 결과는 `stopped`, `not_running`, `recovery_required`, `failed` 중 하나다. 다음이면 `recovery_required`다: 에이전트가 `cancel_timeout_seconds` 뒤에도 실행 중(이때 controller는 남겨 정리 보고를 받을 수 있게 한다), journal 판정 `uncertain`, 이 노드의 attempt가 DB에서 아직 `leased`·`recovery_required`. controller가 멈추지 않으면 `failed`다. 종료 코드 0은 `stopped`·`not_running`일 때뿐이다.
 
+controller는 SIGTERM을 받으면 HTTP 수신을 먼저 멈추고(진행 중 요청은 최대 10초), 이어 백그라운드 루프(lease sweep, 예약 evaluation과 자동 증감, 보고서 게시와 PR 댓글, 웹훅 처리, 프로젝트 삭제, 보존 정리)를 취소하고 모두 돌아올 때까지 기다린 뒤에야 DB 연결을 닫고 종료한다. 루프의 한 걸음은 이미 있는 제한(`storeTimeout` 15초)을 따르고, 취소 뒤 20초 안에 돌아오지 않는 루프는 이름과 함께 `shutdown not clean` 로그로 남고 `server stopped:` 오류와 종료 코드 1이 된다. 노드의 작업(1~2단계)에는 영향이 없다.
+
 JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`), `in_flight_at_stop`, `attempts_after_stop`, `agent_cleanup`, `database`, `notes`를 담는다. DB가 없으면 진행 중 작업을 읽지 못했다고 `notes`에 적는다.
 
 ### status
