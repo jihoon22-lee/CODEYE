@@ -397,6 +397,33 @@ func TestCreateOnAnEnterpriseServer(t *testing.T) {
 }
 
 // The code-free choice builds the body from the code-free projection.
+// Bidirectional controls and zero-width characters in stored text never
+// reach the issue GitHub receives; the mention stays broken by CODEYE's own
+// joiner, the only invisible character left.
+func TestCreateDropsInvisibleControls(t *testing.T) {
+	w := newWorld(t, githubtest.Repository{})
+	f := &w.req.Report.Findings[1]
+	f.Title = "제목 a\u202Eb\u2067c\u200Bd\uFEFFe @alice"
+	f.Impact = "영향 x\u202Dy\u200Cz"
+	if _, err := Create(context.Background(), w.store, w.req); err != nil {
+		t.Fatal(err)
+	}
+	is := w.fake.Issues(repo)[0]
+	for _, text := range []string{is.Title, is.Body} {
+		for _, c := range text {
+			if c == '\u202E' || c == '\u202D' || c == '\u2067' || c == '\u200B' || c == '\u200C' || c == '\uFEFF' {
+				t.Fatalf("U+%04X reached GitHub:\n%q", c, text)
+			}
+		}
+		if !strings.Contains(text, "abcde") || !strings.Contains(text, "@\u2060alice") {
+			t.Fatalf("visible text or breaker lost:\n%q", text)
+		}
+	}
+	if !strings.Contains(is.Body, "xyz") {
+		t.Fatalf("impact lost:\n%q", is.Body)
+	}
+}
+
 func TestCreateWithoutCode(t *testing.T) {
 	w := newWorld(t, githubtest.Repository{})
 	w.req.Claim.IncludeCode = false

@@ -25,6 +25,39 @@ var messages = map[string]string{
 	"report_link":     "자세한 내용은 [CODEYE 보고서](%s)에 있습니다.",
 	"omitted":         "댓글에서 생략한 발견은 %d건입니다.",
 	"cut":             "(길이 제한으로 줄였습니다.)",
+	"finding_link":    "보고서에서 보기",
+	"on_lines":        "변경 줄에 댓글",
+	// The line comments (inline.go) and what the result comment says of them.
+	"review_body":       "CODEYE의 AI 코드 검토가 변경 줄에 조치 항목 %d건의 댓글을 남겼습니다. 전체 결과는 이 pull request의 CODEYE 분석 결과 댓글과 보고서에 있습니다.",
+	"review_footer":     "자동 검토가 남긴 댓글입니다. 모델의 발견은 사람이 확인해야 합니다.",
+	"inline_posted":     "변경 줄 댓글: 조치 항목 %d건에 변경 줄 댓글이 있습니다(이번 분석 %d건, 이전 분석 %d건).",
+	"inline_already":    "한 발견에는 pull request마다 댓글을 한 번만 답니다. 이전 분석에서 단 댓글은 줄이 옮겨져도 다시 달지 않으므로 이전 커밋의 줄에 있을 수 있습니다.",
+	"inline_failed":     "조치 항목 %d건은 변경 줄 댓글을 남기지 못했습니다(%s).",
+	"inline_skipped":    "변경 줄 댓글을 남기지 않았습니다(%s).",
+	"inline_pending":    "변경 줄 댓글은 아직 남기는 중입니다(%s). 다음 시도가 이 줄을 고칩니다.",
+	"inline_rest":       "%s은(는) 이 댓글과 보고서에서 확인합니다.",
+	"inline_outside":    "변경 줄 밖이거나 위치를 정할 수 없는 조치 항목 %d건",
+	"inline_over_limit": "한 번에 남기는 상한 %d건을 넘은 %d건",
+}
+
+// inlineReasons are the line-comment reasons in words; any other is shown
+// as its code.
+var inlineReasons = map[string]string{
+	InlineReasonHeadMoved:              "분석 뒤 pull request의 head가 바뀌어 변경 줄의 위치를 맞출 수 없음",
+	InlineReasonReviewForbidden:        "플랫폼 GitHub 계정에 pull request 검토를 쓸 권한이 없음",
+	InlineReasonReviewRejected:         "GitHub가 그 줄의 댓글을 받지 않음",
+	InlineReasonOutcomeUnknown:         "GitHub의 응답을 받지 못해 게시 여부를 모름. 다음 분석이 먼저 확인함",
+	InlineReasonSentElsewhere:          "같은 pull request의 다른 분석이 같은 발견의 줄 댓글을 보내는 중",
+	InlineReasonCommentUnavailable:     "보고서에서 이 발견의 줄 댓글 글을 만들 수 없음",
+	"classic_scope_missing":            "플랫폼 토큰에 저장소 쓰기 scope가 없음",
+	"repository_archived":              "보관된 저장소",
+	"installation_excludes_repository": "GitHub App 설치에 이 저장소가 없음",
+	"github_unauthorized":              "GitHub가 플랫폼 인증정보를 거부함",
+	"github_forbidden":                 "GitHub가 요청을 거부함",
+	"github_not_found":                 "pull request를 찾을 수 없음",
+	"github_rate_limited":              "GitHub API 사용 한도 초과",
+	"github_unavailable":               "GitHub에 연결하지 못함",
+	ReasonStore:                        "CODEYE 데이터베이스를 쓸 수 없음",
 }
 
 var severities = map[string]string{

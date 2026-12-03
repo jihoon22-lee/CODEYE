@@ -5,7 +5,7 @@ import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
 import { CHOICE_AVAILABILITY, choiceLocked, choicesFor, parseTarget, quickBody, unavailableReason } from './quickStart';
 import { ErrorNote } from './RunPanel';
-import { pullRequestRunBody } from './pullRequest';
+import { INLINE_DEFAULT_LIMIT, pullRequestRunBody } from './pullRequest';
 
 // projectHref: the address of a project screen (its management tab with manage), for the links
 // to an archived project the input matched.
@@ -22,6 +22,8 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
   const [branch, setBranch] = useState<string | null>(null); // null: follow the address
   const [touched, setTouched] = useState<Partial<AnalysisChoices>>({});
   const [linkChoice, setLinkChoice] = useState<'project' | 'include' | 'omit'>('project');
+  // The line comments of the result comment: the project's choice, on (the default limit) or off.
+  const [inlineChoice, setInlineChoice] = useState<'project' | 'on' | 'off'>('project');
   const [comment, setComment] = useState<boolean | null>(null); // null: the project's remembered choice
   const [withTests, setWithTests] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,11 +72,18 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
           setError(t.pullRequest.linkPermission);
           return;
         }
+        const inlineLimit = inlineChoice === 'off' ? 0 : INLINE_DEFAULT_LIMIT;
+        const changeInline = inlineChoice !== 'project' && (!saved || (saved.inline_comment_limit ?? INLINE_DEFAULT_LIMIT) !== inlineLimit);
+        if (changeInline && (!project.can_manage || !saved)) {
+          setError(t.pullRequest.inlinePermission);
+          return;
+        }
         const changeComment = comment !== null && (saved?.comment_on_pull_request ?? false) !== comment;
-        if (project.can_manage && saved && (changeLink || changeComment)) {
+        if (project.can_manage && saved && (changeLink || changeComment || changeInline)) {
           await api.setProjectAnalysis(project.id, { ...saved,
             ...(comment !== null ? { comment_on_pull_request: comment } : {}),
             ...(changeLink ? { omit_comment_report_link: omitLink } : {}),
+            ...(changeInline ? { inline_comment_limit: inlineLimit } : {}),
           });
         }
         const body = pullRequestRunBody(target.pullRequest, comment, runBody.profile);
@@ -96,6 +105,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
       setTouched({});
       setComment(null);
       setLinkChoice('project');
+      setInlineChoice('project');
       setWithTests(false);
       onStarted(project, runId);
     } catch (e) {
@@ -166,6 +176,13 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
           <option value="omit">{t.pullRequest.linkOmit}</option>
         </select>
         <small className="small">{t.pullRequest.linkHelp}</small>
+        <label htmlFor={`${uid}-inline`}>{t.pullRequest.inlineLabel}</label>
+        <select id={`${uid}-inline`} value={inlineChoice} aria-describedby={`${uid}-inline-help`} onChange={e => setInlineChoice(e.target.value as typeof inlineChoice)}>
+          <option value="project">{t.pullRequest.inlineProject}</option>
+          <option value="on">{t.pullRequest.inlineOn}</option>
+          <option value="off">{t.pullRequest.inlineOff}</option>
+        </select>
+        <small id={`${uid}-inline-help`} className="small">{t.pullRequest.inlineHelp}</small>
         <small id={`${uid}-comment-help`} className="small">{t.pullRequest.commentHelp}</small>
       </div>}
     </details>

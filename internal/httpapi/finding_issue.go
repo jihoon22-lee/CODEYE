@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -72,7 +71,7 @@ func (s *Server) findingLink(q *request, project, run, finding string, forIssue 
 		}
 		origin = scheme + "://" + q.r.Host
 	}
-	return origin + "/#/projects/" + project + "/runs/" + run + "/findings/" + url.PathEscape(finding)
+	return prcomment.FindingLink(origin, project, run, finding)
 }
 
 func revisionQuery(q *request) (int, bool) {

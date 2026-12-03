@@ -208,7 +208,7 @@ func TestProjectCommentLinkChoice(t *testing.T) {
 	}{{"", false}, {`,"omit_comment_report_link":true`, true}} {
 		raw := []byte(`{"send_source_to_model":false,"run_build_scripts":false` + tc.extra + `}`)
 		c, err := ParseAnalysisChoices(raw)
-		if err != nil || c.Stored()["omit_comment_report_link"] != tc.omit || AnalysisChoicesOf(raw, SourceGit).Stored()["omit_comment_report_link"] != tc.omit {
+		if err != nil || (c.Stored()["omit_comment_report_link"] == true) != tc.omit || (AnalysisChoicesOf(raw, SourceGit).Stored()["omit_comment_report_link"] == true) != tc.omit {
 			t.Errorf("choice %s: %v", tc.extra, err)
 		}
 	}
