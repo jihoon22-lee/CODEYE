@@ -167,7 +167,8 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 
 - `CREATE_SUSPENDED`로 만들고 → 전용 Job Object(`KILL_ON_JOB_CLOSE`, `DIE_ON_UNHANDLED_EXCEPTION`, `BREAKAWAY_OK` 없음)에 할당하고 → 단 하나의 주 스레드를 suspend count 1에서 resume한다. 그래서 Job 밖에서 자식이 생기는 race가 없다.
 - Job 생성·할당·resume 중 하나라도 실패하면 suspended 프로세스를 종료하고 `unsupported`로 보고한다. Job 밖에서 실행하지 않는다.
-- timeout·취소는 graceful 단계 없이 `TerminateJobObject` 후 `ActiveProcesses == 0`과 주 프로세스 종료를 기다린다. 주 프로세스가 끝난 뒤 Job에 남은 프로세스도 종료한다. Job handle을 닫으면 남은 프로세스는 OS가 종료한다.
+- timeout·취소는 graceful 단계 없이 `TerminateJobObject` 후 주 프로세스 외의 Job 구성원이 없음과 주 프로세스 종료를 기다린다. 주 프로세스가 끝난 뒤 Job에 남은 프로세스도 종료한다. Job handle을 닫으면 남은 프로세스는 OS가 종료한다.
+- 주 프로세스 handle이 신호 상태가 된 직후에도 Job의 `ActiveProcesses`가 그 프로세스를 잠시 세고 있을 수 있다. 그래서 "남은 프로세스"는 `JobObjectBasicProcessIdList`에서 주 PID를 뺀 구성원으로 판단하고, 자손이 살아 있으면 목록에 자기 PID로 남는다.
 - Windows graceful 종료(CTRL_BREAK 등)는 없다.
 - PowerShell 종료만 확인하고 손자 빌드 프로세스가 끝났다고 처리하지 않는다. OS 접근 권한 격리는 Job Object만으로 제공되지 않는다.
 

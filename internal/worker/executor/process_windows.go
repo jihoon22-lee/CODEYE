@@ -166,13 +166,48 @@ func (p *winProc) accounting() (jobAccounting, error) {
 	return info, err
 }
 
-func (p *winProc) leftover() (bool, error) {
+// jobProcessIDs mirrors JOBOBJECT_BASIC_PROCESS_ID_LIST with room for a few
+// entries; members beyond that are still counted by assigned.
+type jobProcessIDs struct {
+	assigned uint32
+	listed   uint32
+	ids      [8]uintptr
+}
+
+// othersActive reports whether the job holds a process other than the main
+// one. The main process handle becomes signalled before the job's accounting
+// stops counting that process, so ActiveProcesses alone can still include the
+// process that has just exited. Membership is therefore read as a PID list
+// and the main PID is ignored (this struct keeps the main handle open, so
+// the number cannot have been reused). A descendant that outlives the main
+// process is always listed under its own PID.
+func (p *winProc) othersActive() (bool, error) {
 	info, err := p.accounting()
 	if err != nil {
 		return false, err
 	}
-	return info.ActiveProcesses > 0, nil
+	if info.ActiveProcesses == 0 {
+		return false, nil
+	}
+	var list jobProcessIDs
+	err = windows.QueryInformationJobObject(p.job, windows.JobObjectBasicProcessIdList,
+		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
+	// ERROR_MORE_DATA still fills the buffer; the surplus members are not main.
+	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+		return false, err
+	}
+	if list.assigned > list.listed {
+		return true, nil
+	}
+	for _, id := range list.ids[:list.listed] {
+		if int(id) != p.pid {
+			return true, nil
+		}
+	}
+	return false, nil
 }
+
+func (p *winProc) leftover() (bool, error) { return p.othersActive() }
 
 // terminate has no graceful phase: Windows has no portable SIGTERM for
 // console tools, so the whole job is terminated at once.
@@ -182,11 +217,11 @@ func (p *winProc) terminate(_, killWait time.Duration) stopReport {
 	}
 	deadline := time.Now().Add(killWait)
 	for {
-		info, err := p.accounting()
+		others, err := p.othersActive()
 		if err != nil {
 			return stopReport{note: "job_query_failed"}
 		}
-		if info.ActiveProcesses == 0 && p.mainExited() {
+		if !others && p.mainExited() {
 			return stopReport{confirmed: true}
 		}
 		if time.Now().After(deadline) {
@@ -197,11 +232,11 @@ func (p *winProc) terminate(_, killWait time.Duration) stopReport {
 }
 
 func (p *winProc) afterReap() (bool, string) {
-	info, err := p.accounting()
+	others, err := p.othersActive()
 	if err != nil {
 		return false, "job_query_failed"
 	}
-	if info.ActiveProcesses != 0 {
+	if others {
 		return false, "job_processes_remain"
 	}
 	return true, ""
