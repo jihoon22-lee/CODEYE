@@ -30,7 +30,8 @@ var messages = map[string]string{
 	// The line comments (inline.go) and what the result comment says of them.
 	"review_body":       "CODEYE의 AI 코드 검토가 변경 줄에 조치 항목 %d건의 댓글을 남겼습니다. 전체 결과는 이 pull request의 CODEYE 분석 결과 댓글과 보고서에 있습니다.",
 	"review_footer":     "자동 검토가 남긴 댓글입니다. 모델의 발견은 사람이 확인해야 합니다.",
-	"inline_posted":     "변경 줄 댓글: 조치 항목 %d건이 변경 줄에 댓글로 있습니다(이번 분석 %d건, 이전 분석 %d건).",
+	"inline_posted":     "변경 줄 댓글: 조치 항목 %d건에 변경 줄 댓글이 있습니다(이번 분석 %d건, 이전 분석 %d건).",
+	"inline_already":    "한 발견에는 pull request마다 댓글을 한 번만 답니다. 이전 분석에서 단 댓글은 줄이 옮겨져도 다시 달지 않으므로 이전 커밋의 줄에 있을 수 있습니다.",
 	"inline_failed":     "조치 항목 %d건은 변경 줄 댓글을 남기지 못했습니다(%s).",
 	"inline_skipped":    "변경 줄 댓글을 남기지 않았습니다(%s).",
 	"inline_rest":       "%s은(는) 이 댓글과 보고서에서 확인합니다.",

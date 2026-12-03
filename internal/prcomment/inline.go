@@ -21,8 +21,9 @@ import (
 // one notification). Their positions come from the pull request's patches,
 // never guessed: a finding whose location is not on a hunk stays in the
 // result comment. Each comment is recorded before the review is sent, so a
-// retry never sends it twice, and a later run does not repeat a finding
-// already commented at the same path and lines.
+// retry never sends it twice, and a finding (its fingerprint) is commented
+// once per pull request: a later run does not comment it again when its
+// lines moved, nor when it disappeared and came back.
 
 // Reasons of the line comments besides the GitHub error kinds.
 const (
@@ -46,9 +47,16 @@ const (
 // about log2 of the comments for one refused comment.
 const maxReviewRequests = 10
 
-// staleSending is how old another run's unfinished line comment must be
-// before this run looks for its review (a younger one is being sent now).
-const staleSending = 10 * time.Minute
+// settleSending is how old a line comment still marked as being sent must be
+// before a poster that finds no review holding it may forget it (and so send
+// the finding again). A younger one may belong to a review whose request is
+// still in flight or that GitHub is still making: the attempt that sent it is
+// bounded by the 2-minute context of a posting pass (each request at most 30
+// seconds, a lease of 2 minutes), its last database write by 15 seconds, and
+// GitHub ends a request it takes more than 10 seconds to process. Five
+// minutes after the claim nothing of that attempt is in flight any more. The
+// age is measured by the database clock (DropStaleInlineComments).
+const settleSending = 5 * time.Minute
 
 // InlineMarker is the hidden line of one line comment: CODEYE's random row
 // ID, never the finding's fingerprint.
@@ -168,20 +176,17 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 			return storeTrouble(res, len(placed), last)
 		}
 	}
-	// A finding's place is its own path and range: a hunk that grows around
-	// it changes the commented lines, not the place.
-	type key struct {
-		fp, path   string
-		start, end int
-	}
-	known := map[key]postgres.InlineComment{}
+	// A finding is commented once per pull request: its fingerprint is the
+	// key, wherever its lines are now.
+	known := map[string]postgres.InlineComment{}
 	for _, row := range rows {
-		known[key{row.Fingerprint, row.Path, row.LocationStart, row.LocationEnd}] = row
+		known[row.Fingerprint] = row
 	}
 	var todo []inlineItem
-	seen := map[key]bool{}
+	seen := map[string]bool{}
+	unsettled := 0
 	for _, it := range placed {
-		k := key{it.f.Fingerprint, it.path, it.locStart, it.locEnd}
+		k := it.f.Fingerprint
 		if seen[k] {
 			continue
 		}
@@ -191,15 +196,30 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 		case !ok:
 			todo = append(todo, it)
 		case row.State != postgres.InlinePosted:
-			// Another run is sending it now: not on the lines until GitHub
-			// says so, and not sent twice.
+			// Being sent (by this run's earlier attempt or another run) and
+			// no review holds it yet: not on the lines until GitHub says so,
+			// and not sent twice.
 			res.outcome.NotPosted++
+			if row.RunID == j.RunID {
+				unsettled++
+			}
 		case row.RunID == j.RunID:
 			res.onLines[it.f.ID] = true
 			res.outcome.Posted++
 		default:
 			res.onLines[it.f.ID] = true
 			res.outcome.Already++
+		}
+	}
+	if unsettled > 0 {
+		// This run's earlier attempt may still have its review in flight:
+		// wait for it (a later attempt looks for it again) rather than plan
+		// around it. On the last attempt the others are still sent.
+		res.outcome.Reason = InlineReasonOutcomeUnknown
+		if !last {
+			res.retry = true
+			res.outcome.State = postgres.InlineOutcomePending
+			return res
 		}
 	}
 	// The limit is per run: what an earlier attempt of this run posted
@@ -221,16 +241,16 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	if err != nil {
 		return storeTrouble(res, len(placed), last)
 	}
-	byKey := map[key]postgres.InlineComment{}
+	byKey := map[string]postgres.InlineComment{}
 	for _, row := range claimed {
-		byKey[key{row.Fingerprint, row.Path, row.LocationStart, row.LocationEnd}] = row
+		byKey[row.Fingerprint] = row
 	}
 	origin := commentOrigin(p.PublicOrigin, src)
 	var drafts []draft
 	for _, it := range todo {
-		row, ok := byKey[key{it.f.Fingerprint, it.path, it.locStart, it.locEnd}]
+		row, ok := byKey[it.f.Fingerprint]
 		if !ok {
-			// Another run claimed the same place meanwhile: it sends it.
+			// Another run claimed the same finding meanwhile: it sends it.
 			res.outcome.NotPosted++
 			continue
 		}
@@ -446,14 +466,16 @@ func (p *Poster) recordReview(ctx context.Context, c *github.Client, j postgres.
 	}
 }
 
-// adopt settles the sending rows an earlier attempt left: this run's, and
-// other runs' older than staleSending. A review of the platform account
-// whose body has the batch marker posted them; rows no review holds are
-// dropped. It reports whether anything changed.
+// adopt settles the sending rows of the pull request (this run's and other
+// runs'), always before anything is planned or sent: a review of the platform
+// account whose body has the batch marker posted them; of the rows no review
+// holds, only those older than settleSending are dropped (their attempt is
+// over), the younger ones stay so that nobody sends them again while their
+// review may still be on its way. It reports whether anything was looked at.
 func (p *Poster) adopt(ctx context.Context, c *github.Client, login string, j postgres.CommentJob, rows []postgres.InlineComment) (bool, error) {
 	pending := map[string]bool{}
 	for _, row := range rows {
-		if row.State == postgres.InlineSending && (row.RunID == j.RunID || p.now().Sub(row.UpdatedAt) > staleSending) {
+		if row.State == postgres.InlineSending {
 			pending[row.ID] = true
 		}
 	}
@@ -504,7 +526,11 @@ func (p *Poster) adopt(ctx context.Context, c *github.Client, login string, j po
 	for id := range pending {
 		gone = append(gone, id)
 	}
-	return true, p.Store.DropInlineComments(ctx, gone)
+	if len(gone) == 0 {
+		return true, nil
+	}
+	_, err = p.Store.DropStaleInlineComments(ctx, gone, settleSending)
+	return true, err
 }
 
 // forbiddenReason explains a refused review with the read-only permission

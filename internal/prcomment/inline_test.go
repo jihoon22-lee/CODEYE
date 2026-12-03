@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,8 +26,10 @@ import (
 // from repeating them, and every failure recorded without claiming a post.
 
 // memInline are the line-comment rows of the in-memory store (one pull
-// request), with the same unique place as the table.
+// request), unique per fingerprint like the table; mu lets two posters share
+// them.
 type memInline struct {
+	mu   sync.Mutex
 	rows []postgres.InlineComment
 }
 
@@ -34,16 +37,20 @@ func (m *memStore) PullRequestInlineComments(context.Context, string) ([]postgre
 	if m.failInline {
 		return nil, fmt.Errorf("database down")
 	}
+	m.inline.mu.Lock()
+	defer m.inline.mu.Unlock()
 	return append([]postgres.InlineComment(nil), m.inline.rows...), nil
 }
 
 func (m *memStore) ClaimInlineComments(_ context.Context, run, commit string, claims []postgres.InlineClaim) (string, []postgres.InlineComment, error) {
+	m.inline.mu.Lock()
+	defer m.inline.mu.Unlock()
 	batch := domain.NewID()
 	var out []postgres.InlineComment
 	for _, c := range claims {
 		dup := false
 		for _, r := range m.inline.rows {
-			if r.Fingerprint == c.Fingerprint && r.Path == c.Path && r.LocationStart == c.LocationStart && r.LocationEnd == c.LocationEnd {
+			if r.Fingerprint == c.Fingerprint {
 				dup = true
 			}
 		}
@@ -60,6 +67,8 @@ func (m *memStore) ClaimInlineComments(_ context.Context, run, commit string, cl
 }
 
 func (m *memStore) FinishInlineComments(_ context.Context, review int64, posted map[string]postgres.InlinePostedComment) error {
+	m.inline.mu.Lock()
+	defer m.inline.mu.Unlock()
 	for i := range m.inline.rows {
 		r := &m.inline.rows[i]
 		if c, ok := posted[r.ID]; ok && r.State == postgres.InlineSending {
@@ -73,19 +82,44 @@ func (m *memStore) FinishInlineComments(_ context.Context, review int64, posted 
 	return nil
 }
 
-func (m *memStore) DropInlineComments(_ context.Context, ids []string) error {
+func (m *memStore) DropInlineComments(ctx context.Context, ids []string) error {
+	_, err := m.drop(ids, 0)
+	return err
+}
+
+func (m *memStore) DropStaleInlineComments(_ context.Context, ids []string, olderThan time.Duration) (int, error) {
+	if olderThan <= 0 {
+		return 0, fmt.Errorf("no age")
+	}
+	return m.drop(ids, olderThan)
+}
+
+// drop deletes the named sending rows, only those older than olderThan by
+// the store's clock when it is set.
+func (m *memStore) drop(ids []string, olderThan time.Duration) (int, error) {
+	m.inline.mu.Lock()
+	defer m.inline.mu.Unlock()
 	gone := map[string]bool{}
 	for _, id := range ids {
 		gone[id] = true
 	}
 	var keep []postgres.InlineComment
 	for _, r := range m.inline.rows {
-		if !(gone[r.ID] && r.State == postgres.InlineSending) {
-			keep = append(keep, r)
+		if gone[r.ID] && r.State == postgres.InlineSending && (olderThan == 0 || m.clock().Sub(r.UpdatedAt) > olderThan) {
+			continue
 		}
+		keep = append(keep, r)
 	}
+	n := len(m.inline.rows) - len(keep)
 	m.inline.rows = keep
-	return nil
+	return n, nil
+}
+
+// rowsNow copies the rows under the lock (another poster may be writing).
+func (m *memStore) rowsNow() []postgres.InlineComment {
+	m.inline.mu.Lock()
+	defer m.inline.mu.Unlock()
+	return append([]postgres.InlineComment(nil), m.inline.rows...)
 }
 
 func (m *memStore) clock() time.Time {
@@ -97,7 +131,7 @@ func (m *memStore) clock() time.Time {
 
 func (m *memStore) postedRows() []postgres.InlineComment {
 	var out []postgres.InlineComment
-	for _, r := range m.inline.rows {
+	for _, r := range m.rowsNow() {
 		if r.State == postgres.InlinePosted {
 			out = append(out, r)
 		}
@@ -333,9 +367,11 @@ func TestLineCommentWithoutPublicAddress(t *testing.T) {
 	}
 }
 
-// The same run twice, a later run on the same head, and a later run on a
-// new head: a finding already commented at the same place is never sent
-// again; a moved one is; a fixed one is not; another account's reply stays.
+// The same run twice, a later run on the same head, and later runs on new
+// heads: a finding (its fingerprint) is commented once per pull request, so
+// one already commented is never sent again, neither where it was, nor when
+// its lines moved, nor when it disappeared and came back; a new finding is;
+// another account's reply stays.
 func TestLineCommentsAreNotRepeated(t *testing.T) {
 	fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}, {22, 24}}})
 	m := newMem()
@@ -360,22 +396,41 @@ func TestLineCommentsAreNotRepeated(t *testing.T) {
 	if res.outcome.Posted != 0 || res.outcome.Already != 3 || len(fake.Reviews("acme/widget", 7)) != 2 || !res.onLines[stay.ID] {
 		t.Fatalf("same head %+v", res.outcome)
 	}
-	// A push: one finding stays where it was, one moved, one was fixed.
+	// A push: one finding stays where it was, one moved to another hunk, one
+	// was fixed, and one is new.
 	fake.SetHead("acme/widget", 7, headB)
 	moved := move
-	moved.Locations = []report.Location{{Path: "svc/a.go", StartLine: 23, EndLine: 23}}
+	moved.Locations = []report.Location{{Path: "svc/a.go", StartLine: 23, EndLine: 24}}
+	fresh := finding(4, "high", "svc/a.go", 22, 22)
 	runC := "cccccccc-0000-4000-8000-000000000003"
-	res = p.inline(ctx, c, "codeye-bot", job(runC, headB, 1), source(runC, 10), &report.Report{Findings: []report.Finding{stay, moved}}, headB, false)
+	res = p.inline(ctx, c, "codeye-bot", job(runC, headB, 1), source(runC, 10), &report.Report{Findings: []report.Finding{stay, moved, fresh}}, headB, false)
 	reviews := fake.Reviews("acme/widget", 7)
-	if res.outcome.Posted != 1 || res.outcome.Already != 1 || len(reviews) != 3 {
+	if res.outcome.Posted != 1 || res.outcome.Already != 2 || len(reviews) != 3 || !res.onLines[moved.ID] || res.outcome.State != postgres.InlineOutcomePosted {
 		t.Fatalf("new head %+v %d reviews", res.outcome, len(reviews))
 	}
 	last := reviews[2]
-	if last.CommitID != headB || len(last.Comments) != 1 || last.Comments[0].Line != 23 {
+	if last.CommitID != headB || len(last.Comments) != 1 || last.Comments[0].Line != 22 {
 		t.Fatalf("new head review %+v", last)
 	}
 	if reviews[1].Author != "alice" || reviews[1].Body != "thanks" {
 		t.Fatal("another account's review changed")
+	}
+	// The record keeps where the moved finding was commented.
+	for _, row := range m.rowsNow() {
+		if row.Fingerprint == move.Fingerprint && (row.Path != "svc/a.go" || row.LocationStart != 3 || row.Line != 3 || row.CommitSHA != headA) {
+			t.Fatalf("moved finding's row %+v", row)
+		}
+	}
+	// Another push: the fixed finding came back, in another file.
+	back := fixed
+	back.Locations = []report.Location{{Path: "svc/b.go", StartLine: 1, EndLine: 1}}
+	runD := "dddddddd-0000-4000-8000-000000000005"
+	fake.AddPullRequest("acme/widget", githubtest.PullRequest{Number: 7, Title: "Fix", State: "open", BaseRef: "main", BaseSHA: base, HeadRef: "fix", HeadSHA: headA,
+		Files:       []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}, {Filename: "svc/b.go", Status: "added", Patch: patchOf("@@ -0,0 +1,2 @@", "+p", "+q")}},
+		Commentable: map[string][][2]int{"svc/a.go": {{1, 5}, {22, 24}}, "svc/b.go": {{1, 2}}}})
+	res = p.inline(ctx, c, "codeye-bot", job(runD, headA, 1), source(runD, 10), &report.Report{Findings: []report.Finding{back, fresh}}, headA, false)
+	if res.outcome.Posted != 0 || res.outcome.Already != 2 || len(fake.Reviews("acme/widget", 7)) != 3 {
+		t.Fatalf("came back %+v", res.outcome)
 	}
 	for _, rq := range fake.Requests() {
 		if rq.Method == http.MethodDelete || rq.Method == http.MethodPut || (rq.Method == http.MethodPatch && strings.Contains(rq.Path, "/pulls/")) {
@@ -522,6 +577,115 @@ func TestLineCommentsUnknownOutcomeIsAdopted(t *testing.T) {
 				t.Fatal("adopted row has no comment ID")
 			}
 		})
+	}
+}
+
+// reviewRequests counts the review creations GitHub received.
+func reviewRequests(fake *githubtest.Server) int {
+	n := 0
+	for _, rq := range fake.Requests() {
+		if rq.Method == http.MethodPost && strings.HasSuffix(rq.Path, "/pulls/7/reviews") {
+			n++
+		}
+	}
+	return n
+}
+
+// Two posters on the same run while GitHub is still making the first one's
+// review (the second took the comment after the first's lease ran out, or the
+// first's client gave up): the second looks for the review by its marker
+// before anything else, finds none yet, and neither drops the first's rows
+// nor sends the findings again; it asks for a later attempt, which finds the
+// review. Exactly one review is made.
+func TestLineCommentsTwoPostersOneReview(t *testing.T) {
+	for _, mode := range []string{"first still waiting", "first gave up"} {
+		t.Run(mode, func(t *testing.T) {
+			fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}}})
+			fake.SetReviewSlow(1500 * time.Millisecond)
+			m := newMem()
+			r := &report.Report{Findings: []report.Finding{finding(1, "high", "svc/a.go", 2, 2), finding(2, "low", "svc/a.go", 3, 3)}}
+			first, second := inlinePoster(fake, m), inlinePoster(fake, m)
+			slow := github.New(fake.URL, token)
+			if mode == "first gave up" {
+				slow.HTTP = &http.Client{Timeout: 300 * time.Millisecond}
+			}
+			done := make(chan *inlineResult, 1)
+			go func() {
+				done <- first.inline(context.Background(), slow, "codeye-bot", job(runA, headA, 1), source(runA, 10), r, headA, false)
+			}()
+			if mode == "first gave up" {
+				res := <-done
+				if !res.retry || res.outcome.Reason != InlineReasonOutcomeUnknown || res.outcome.Posted != 0 {
+					t.Fatalf("first %+v", res.outcome)
+				}
+			} else {
+				for deadline := time.Now().Add(5 * time.Second); reviewRequests(fake) == 0; time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the first review never reached GitHub")
+					}
+				}
+			}
+			// GitHub is still making the first review.
+			res := second.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 2), source(runA, 10), r, headA, false)
+			if !res.retry || res.outcome.State != postgres.InlineOutcomePending || res.outcome.Reason != InlineReasonOutcomeUnknown || res.outcome.Posted != 0 || res.outcome.NotPosted != 2 {
+				t.Fatalf("second %+v", res.outcome)
+			}
+			if rows := m.rowsNow(); len(rows) != 2 || reviewRequests(fake) != 1 {
+				t.Fatalf("the second dropped or sent: rows %+v, %d review requests", rows, reviewRequests(fake))
+			}
+			if mode == "first still waiting" {
+				if res := <-done; res.outcome.Posted != 2 || res.outcome.State != postgres.InlineOutcomePosted {
+					t.Fatalf("first %+v", res.outcome)
+				}
+			} else {
+				for deadline := time.Now().Add(5 * time.Second); len(fake.Reviews("acme/widget", 7)) == 0; time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("GitHub never made the review")
+					}
+				}
+			}
+			res = second.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 3), source(runA, 10), r, headA, false)
+			if res.retry || res.outcome.Posted != 2 || res.outcome.State != postgres.InlineOutcomePosted || len(m.postedRows()) != 2 {
+				t.Fatalf("later attempt %+v", res.outcome)
+			}
+			if n := len(fake.Reviews("acme/widget", 7)); n != 1 || reviewRequests(fake) != 1 {
+				t.Fatalf("%d reviews, %d review requests", n, reviewRequests(fake))
+			}
+		})
+	}
+}
+
+// A row still being sent that no review holds: younger than settleSending it
+// stays (the attempt waits, and on its last attempt reports the outcome as
+// unknown without sending it); older, its attempt is over, so it is dropped
+// and the finding sent.
+func TestLineCommentsSettleBeforeSendingAgain(t *testing.T) {
+	fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}}})
+	m := newMem()
+	f := finding(1, "high", "svc/a.go", 2, 2)
+	r := &report.Report{Findings: []report.Finding{f}}
+	claim := func(at time.Time) {
+		m.now = func() time.Time { return at }
+		if _, _, err := m.ClaimInlineComments(context.Background(), runA, headA, []postgres.InlineClaim{{Fingerprint: f.Fingerprint, Path: "svc/a.go", LocationStart: 2, LocationEnd: 2, StartLine: 2, Line: 2}}); err != nil {
+			t.Fatal(err)
+		}
+		m.now = nil
+	}
+	p := inlinePoster(fake, m)
+	claim(time.Now().Add(-settleSending + time.Minute))
+	res := p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 2), source(runA, 10), r, headA, false)
+	if !res.retry || res.outcome.Reason != InlineReasonOutcomeUnknown || len(m.rowsNow()) != 1 || reviewRequests(fake) != 0 {
+		t.Fatalf("young %+v", res.outcome)
+	}
+	res = p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, MaxAttempts), source(runA, 10), r, headA, true)
+	if res.retry || res.outcome.State != postgres.InlineOutcomeFailed || res.outcome.Reason != InlineReasonOutcomeUnknown || res.outcome.NotPosted != 1 || len(m.rowsNow()) != 1 || reviewRequests(fake) != 0 {
+		t.Fatalf("young, last attempt %+v", res.outcome)
+	}
+	m.inline.rows = nil
+	claim(time.Now().Add(-settleSending - time.Minute))
+	res = p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 2), source(runA, 10), r, headA, false)
+	if res.retry || res.outcome.Posted != 1 || len(m.postedRows()) != 1 || reviewRequests(fake) != 1 {
+		t.Fatalf("stale %+v", res.outcome)
 	}
 }
 

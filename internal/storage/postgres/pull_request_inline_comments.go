@@ -112,9 +112,10 @@ func (s *Store) PullRequestInlineComments(ctx context.Context, runID string) ([]
 }
 
 // ClaimInlineComments records the line comments runID is about to send on
-// commit as one batch (state sending). A claim whose finding already has a
-// row at the same place (its own path and range) is skipped; the rows inserted are
-// returned, in the order of claims.
+// commit as one batch (state sending). A claim whose finding (fingerprint)
+// already has a row on the pull request is skipped, wherever that row's
+// lines are: a finding is commented once per pull request. The rows inserted
+// are returned, in the order of claims.
 func (s *Store) ClaimInlineComments(ctx context.Context, runID, commit string, claims []InlineClaim) (string, []InlineComment, error) {
 	if !validIDs(runID) || !domain.ValidObjectID(commit) {
 		return "", nil, domain.ErrInvalid
@@ -131,7 +132,7 @@ func (s *Store) ClaimInlineComments(ctx context.Context, runID, commit string, c
 		for _, c := range claims {
 			r, err := tx.Query(ctx, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,commit_sha,path,location_start,location_end,start_line,line,state,batch_id)
 				SELECT $2,c.project_id,c.run_id,c.repository,c.number,$3,$4,$5,$6,$7,$8,$9,'sending',$10 FROM pull_request_comments c WHERE c.run_id=$1
-				ON CONFLICT (project_id,repository,number,fingerprint,path,location_start,location_end) DO NOTHING
+				ON CONFLICT (project_id,repository,number,fingerprint) DO NOTHING
 				RETURNING `+inlineColumns, runID, domain.NewID(), c.Fingerprint, commit, c.Path, c.LocationStart, c.LocationEnd, c.StartLine, c.Line, batch)
 			if err != nil {
 				return nil, err
@@ -179,8 +180,9 @@ func (s *Store) FinishInlineComments(ctx context.Context, review int64, posted m
 	return err
 }
 
-// DropInlineComments forgets the named sending rows: GitHub made no review
-// of them, or none was found after an unknown outcome.
+// DropInlineComments forgets the named sending rows of the attempt that
+// claimed them: GitHub answered that it made no review of them, or they were
+// never sent.
 func (s *Store) DropInlineComments(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -190,6 +192,26 @@ func (s *Store) DropInlineComments(ctx context.Context, ids []string) error {
 	}
 	_, err := s.pool.Exec(ctx, `DELETE FROM pull_request_inline_comments WHERE id=ANY($1::uuid[]) AND state='sending'`, ids)
 	return err
+}
+
+// DropStaleInlineComments forgets those of the named sending rows that no
+// review was found for and that were last written more than olderThan ago
+// by the database clock (so the clocks of the posting hosts do not matter):
+// the attempt that sent them is over. A younger row stays, its review may
+// still be on its way. It returns how many rows were dropped.
+func (s *Store) DropStaleInlineComments(ctx context.Context, ids []string, olderThan time.Duration) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	if !validIDs(ids...) || olderThan <= 0 {
+		return 0, domain.ErrInvalid
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM pull_request_inline_comments WHERE id=ANY($1::uuid[]) AND state='sending'
+		AND updated_at < clock_timestamp() - make_interval(secs => $2)`, ids, olderThan.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // recordInlineOutcome writes the line-comment outcome of a posting attempt

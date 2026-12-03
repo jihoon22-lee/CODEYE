@@ -23,6 +23,7 @@ type Store interface {
 	ClaimInlineComments(ctx context.Context, runID, commit string, claims []postgres.InlineClaim) (string, []postgres.InlineComment, error)
 	FinishInlineComments(ctx context.Context, review int64, posted map[string]postgres.InlinePostedComment) error
 	DropInlineComments(ctx context.Context, ids []string) error
+	DropStaleInlineComments(ctx context.Context, ids []string, olderThan time.Duration) (int, error)
 }
 
 // Retry policy of a comment that could not be posted for a passing reason

@@ -208,6 +208,9 @@ func inlineLine(o *postgres.InlineOutcome) string {
 	case postgres.InlineOutcomePosted, postgres.InlineOutcomePartial, postgres.InlineOutcomeFailed:
 		if n := o.Posted + o.Already; n > 0 {
 			parts = append(parts, fmt.Sprintf(msg("inline_posted"), n, o.Posted, o.Already))
+			if o.Already > 0 {
+				parts = append(parts, msg("inline_already"))
+			}
 		}
 		if o.Reason != "" && o.NotPosted > 0 {
 			parts = append(parts, fmt.Sprintf(msg("inline_failed"), o.NotPosted, inlineReason(o.Reason)))

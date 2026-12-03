@@ -126,6 +126,9 @@ type Server struct {
 	// whose outcome the client cannot know). SetReviewFault sets both.
 	reviewLoseAnswer bool
 	reviewDelay      time.Duration
+	// reviewSlow is how long GitHub takes to make a review before it is
+	// stored; it is made even if the client went away meanwhile.
+	reviewSlow time.Duration
 
 	mu       sync.Mutex
 	pulls    map[string]*PullRequest // "owner/repo#n"
@@ -190,6 +193,15 @@ func (s *Server) SetReviewFault(lose bool, delay time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reviewLoseAnswer, s.reviewDelay = lose, delay
+}
+
+// SetReviewSlow makes GitHub take d to make each review: the review is
+// stored only after d, whether or not the client still waits, as a request
+// still in flight when another poster looks for it.
+func (s *Server) SetReviewSlow(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reviewSlow = d
 }
 
 // Reviews returns a copy of a pull request's reviews, oldest first.

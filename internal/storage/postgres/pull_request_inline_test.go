@@ -14,8 +14,10 @@ import (
 )
 
 // The line-comment rows of a pull request: a claim is skipped for a finding
-// already at the same place (any run, any state), finishing records the
-// review and comment, dropping removes only rows still being sent, the
+// (fingerprint) that already has a row on the pull request (any run, any
+// state, any place), finishing records the review and comment, dropping
+// removes only rows still being sent and, for another attempt, only those
+// older than the bound by the database clock, the
 // outcome is stored on the comment row and read back by the run view, the
 // project's limit reaches the poster, and no token text is ever stored.
 func TestPullRequestInlineComments(t *testing.T) {
@@ -45,21 +47,47 @@ func TestPullRequestInlineComments(t *testing.T) {
 	if err != nil || len(rows) != 2 || rows[0].State != InlineSending || rows[0].BatchID != batch || rows[0].RunID != runA.ID {
 		t.Fatalf("claim %+v %v", rows, err)
 	}
-	// Another run (or a retry) at the same places gets nothing, even where
-	// the commented lines differ (a wider hunk); a moved finding is a new
-	// place.
+	// Another run (or a retry) gets nothing for the same findings, whether
+	// the commented lines differ (a wider hunk) or the finding moved to other
+	// lines or another file; only a new finding is claimed.
 	wider := claims[0]
 	wider.StartLine, wider.Line = 1, 9
-	_, again, err := s.ClaimInlineComments(ctx, runB.ID, head, append(claims, wider, InlineClaim{Fingerprint: fp(1), Path: "a.go", LocationStart: 7, LocationEnd: 7, StartLine: 7, Line: 7}))
-	if err != nil || len(again) != 1 || again[0].StartLine != 7 || again[0].LocationStart != 7 {
+	_, again, err := s.ClaimInlineComments(ctx, runB.ID, head, append(claims, wider, InlineClaim{Fingerprint: fp(1), Path: "a.go", LocationStart: 7, LocationEnd: 7, StartLine: 7, Line: 7},
+		InlineClaim{Fingerprint: fp(2), Path: "b.go", LocationStart: 5, LocationEnd: 5, StartLine: 5, Line: 5}, InlineClaim{Fingerprint: fp(3), Path: "a.go", LocationStart: 7, LocationEnd: 7, StartLine: 7, Line: 7}))
+	if err != nil || len(again) != 1 || again[0].Fingerprint != fp(3) || again[0].LocationStart != 7 || again[0].RunID != runB.ID {
 		t.Fatalf("second claim %+v %v", again, err)
+	}
+	// Another attempt may drop a sending row only once it is older than the
+	// bound: a fresh one stays (its review may still be on its way).
+	if n, err := s.DropStaleInlineComments(ctx, []string{again[0].ID, rows[0].ID}, 5*time.Minute); err != nil || n != 0 {
+		t.Fatalf("fresh row dropped: %d %v", n, err)
+	}
+	if _, err := s.DropStaleInlineComments(ctx, []string{again[0].ID}, 0); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("no bound: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE pull_request_inline_comments SET updated_at=clock_timestamp()-interval '6 minutes' WHERE id=$1`, again[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DropStaleInlineComments(ctx, []string{again[0].ID}, 5*time.Minute); err != nil || n != 1 {
+		t.Fatalf("stale row kept: %d %v", n, err)
+	}
+	_, again, err = s.ClaimInlineComments(ctx, runB.ID, head, []InlineClaim{{Fingerprint: fp(3), Path: "a.go", LocationStart: 7, LocationEnd: 7, StartLine: 7, Line: 7}})
+	if err != nil || len(again) != 1 {
+		t.Fatalf("claim after the stale row went %+v %v", again, err)
 	}
 	if err := s.FinishInlineComments(ctx, 501, map[string]InlinePostedComment{rows[0].ID: {CommentID: 9001, CommentURL: "https://github.com/acme/widget/pull/7#discussion_r9001"}, rows[1].ID: {}}); err != nil {
 		t.Fatal(err)
 	}
-	// Dropping touches only rows still being sent.
+	// Dropping touches only rows still being sent, of any age for the
+	// attempt that sent them; a posted row is never dropped.
 	if err := s.DropInlineComments(ctx, []string{rows[0].ID, again[0].ID}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE pull_request_inline_comments SET updated_at=clock_timestamp()-interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DropStaleInlineComments(ctx, []string{rows[0].ID, rows[1].ID}, 5*time.Minute); err != nil || n != 0 {
+		t.Fatalf("posted rows dropped: %d %v", n, err)
 	}
 	all, err := s.PullRequestInlineComments(ctx, runB.ID)
 	if err != nil || len(all) != 2 {
