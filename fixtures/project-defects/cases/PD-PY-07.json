@@ -1,7 +1,7 @@
 {
  "schema": "codeye-project-defect-case",
  "id": "PD-PY-07",
- "split": "holdout",
+ "split": "spent",
  "language": "python",
  "kind": "seeded",
  "category": "error_handling",
