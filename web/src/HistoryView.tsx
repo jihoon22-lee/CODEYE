@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import type { Comparison, ComparisonEntry, FindingStatus } from './comparison';
@@ -40,10 +40,22 @@ function differenceKey(key: string): string {
   return key;
 }
 
-export function ComparisonSection({ load, reload }: { load: ComparisonLoad; reload: () => void }) {
+// land: the address opened the report at its comparison (a trend link). Once the comparison has
+// been read (or failed to be), so the page does not settle on a placeholder that then grows, the
+// section scrolls into view and its heading takes the focus; only that once, never on a reload.
+export function ComparisonSection({ load, reload, land = false }: { load: ComparisonLoad; reload: () => void; land?: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const landed = useRef(false);
+  const settled = load.state !== 'loading';
+  useEffect(() => {
+    if (!land || !settled || landed.current || !heading.current) return;
+    landed.current = true;
+    heading.current.focus({ preventScroll: true });
+    heading.current.closest('section')?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  }, [land, settled]);
   return (
-    <section aria-labelledby="comparison-title" className="comparison">
-      <h5 id="comparison-title">{t.title}</h5>
+    <section aria-labelledby="comparison-title" className="comparison" id="report-comparison">
+      <h5 id="comparison-title" ref={heading} tabIndex={land ? -1 : undefined}>{t.title}</h5>
       {load.state === 'loading' && <Skeleton label={t.loading} shape="block" count={2} />}
       {load.state === 'failed' && (
         <>

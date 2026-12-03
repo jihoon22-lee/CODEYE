@@ -574,6 +574,102 @@ def check_project_lifecycle_contracts() -> None:
     print(f"PASS: project lifecycle contracts (examples/project-lifecycle.json; {negatives} negative cases)")
 
 
+def check_trend_contracts() -> None:
+    """Project trend (docs/REPORT.md#프로젝트-추세): the example fits OpenAPI; the reason enum is
+    the Go list in check order; a point carries numbers only when the rule lets it compare; a
+    failed or cancelled report never shows counts; a partial run or baseline is compared with the
+    counted and left-out new entries adding up; a report that cannot be read is that point's
+    reason (and its comparing point's), never the trend's failure; an answer cut by the deadline
+    says partial exactly when some point is not computed; the points are newest first and their
+    times agree with the run history's rules."""
+    api = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]
+    trend_go = (ROOT / "internal/history/trend.go").read_text(encoding="utf-8")
+    consts = dict(re.findall(r"\b(Trend\w+)\s*=\s*\"([a-z_0-9]+)\"", trend_go))
+    order = [consts[n] for n in re.findall(r"\bTrend\w+\b", re.search(r"TrendReasons = \[\]string\{([^}]*)\}", trend_go).group(1))]
+    ensure(api["TrendNotComparableReason"]["enum"] == order == list(consts.values()), "Trend reason enum mismatch: OpenAPI/history (check order)")
+    ensure(api["TrendPoint"]["properties"]["change"]["oneOf"][1]["properties"]["counts"]["required"] == api["ComparisonState"]["enum"],
+           "Trend change counts are not the comparison states")
+    validator = api_validator("ProjectTrend")
+    example = json_file(ROOT / "examples/project-trend.json")
+
+    def instant(value: str):
+        from datetime import datetime
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    def check(doc: dict) -> None:
+        validator.validate(doc)
+        ensure(len(doc["points"]) <= doc["limit"], "More points than the limit")
+        ensure(doc["partial"] == any(p["not_comparable_reason"] == "not_computed_yet" for p in doc["points"]),
+               "partial exactly when some point is not computed yet")
+        ids = [p["run_id"] for p in doc["points"]]
+        for p in doc["points"]:
+            reason, report = p["not_comparable_reason"], p["report"]
+            ensure(p["comparable"] == (reason is None) == (p["change"] is not None), "comparable, reason and change disagree: " + p["run_id"])
+            ensure(report is not None or reason in ("no_report", "report_unreadable", "not_computed_yet"), "No report without saying why: " + p["run_id"])
+            ensure(report is None or reason not in ("no_report", "report_unreadable"), "A report on a point that says it has none: " + p["run_id"])
+            if reason == "baseline_unreadable":
+                ensure(p["baseline"] is not None, "baseline_unreadable without a baseline: " + p["run_id"])
+            ensure(p["baseline"] is None or report is not None, "A baseline without a report: " + p["run_id"])
+            if report is not None:
+                ensure((report["summary"] is None) == (report["status"] in ("failed", "cancelled")), "A failed or cancelled report shows no counts; others do: " + p["run_id"])
+            if p["comparable"]:
+                ensure(report["status"] in ("completed", "partial") and p["baseline"] is not None, "Only a completed or partial run with a baseline is compared: " + p["run_id"])
+                change, counts = p["change"], p["change"]["counts"]
+                ensure(change["new"] + change["new_left_out"] == counts["new"], "Counted and left-out new entries are the comparison's new entries: " + p["run_id"])
+            if p["baseline"] is not None and p["baseline"]["run_id"] in ids:
+                base = doc["points"][ids.index(p["baseline"]["run_id"])]
+                if base["report"] is None:
+                    ensure(base["not_comparable_reason"] in ("report_unreadable", "not_computed_yet"), "A baseline without a report: " + p["run_id"])
+                    ensure(base["not_comparable_reason"] != "report_unreadable" or reason in ("baseline_unreadable", "not_computed_yet"),
+                           "A point compared with an unreadable report: " + p["run_id"])
+                else:
+                    ensure(base["report"]["status"] == p["baseline"]["status"], "The baseline status is its report's: " + p["run_id"])
+            if reason in ("no_baseline",):
+                ensure(p["baseline"] is None, "no_baseline with a baseline: " + p["run_id"])
+            if report is not None and report["status"] in ("completed", "partial") and p["baseline"] is not None:
+                ensure(reason in (None, "fingerprint_scheme_differs", "baseline_unreadable", "not_computed_yet"),
+                       "A published run with a baseline is compared unless the schemes differ, the baseline cannot be read or time ran out: " + p["run_id"])
+            if p["baseline"] is not None and p["baseline"]["run_id"] in ids:
+                ensure(ids.index(p["baseline"]["run_id"]) > ids.index(p["run_id"]), "A baseline is an earlier run: " + p["run_id"])
+            terminal = p["status"] in TERMINAL_RUN_STATUSES
+            ensure((p["finished_at"] is not None) == terminal, "finished_at is set exactly for a finished run: " + p["run_id"])
+            both = p["started_at"] is not None and p["finished_at"] is not None
+            ensure((p["duration_seconds"] is not None) == both, "duration only when start and finish are known: " + p["run_id"])
+            if both:
+                ensure(p["duration_seconds"] == int((instant(p["finished_at"]) - instant(p["started_at"])).total_seconds()), "duration is finished_at - started_at: " + p["run_id"])
+        keys = [(instant(p["created_at"]), p["run_id"]) for p in doc["points"]]
+        ensure(keys == sorted(keys, reverse=True), "Trend points are newest first")
+
+    check(example)
+    negatives = 0
+    for name, edit in (
+        ("points oldest first", lambda d: d["points"].reverse()),
+        ("failed run with counts", lambda d: d["points"][5]["report"].update(summary={"total_findings": 0, "actionable_findings": 0, "pending_candidates": 0, "refuted_findings": 0, "hidden_findings": 0})),
+        ("partial run without counts", lambda d: d["points"][4]["report"].update(summary=None)),
+        ("compared without a baseline", lambda d: d["points"][4].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new": 0, "new_left_out": 0})),
+        ("partial baseline withheld", lambda d: d["points"][2].update(comparable=False, not_comparable_reason="no_baseline", change=None)),
+        ("numbers with a reason", lambda d: d["points"][1].update(not_comparable_reason="no_baseline")),
+        ("baseline status that is not its report's", lambda d: d["points"][2]["baseline"].update(status="completed")),
+        ("failed run compared", lambda d: d["points"][5].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new": 0, "new_left_out": 0})),
+        ("reason outside the list", lambda d: d["points"][2].update(not_comparable_reason="looks_better")),
+        ("no report but a reason other than no_report", lambda d: d["points"][0].update(not_comparable_reason="report_failed")),
+        ("counted new that disagrees with the comparison", lambda d: d["points"][1]["change"].update(new=2)),
+        ("baseline that is a later run", lambda d: d["points"][2].update(baseline={"run_id": d["points"][1]["run_id"], "revision": 1, "status": "completed"})),
+        ("duration that disagrees with the times", lambda d: d["points"][1].update(duration_seconds=1)),
+        ("point with model text", lambda d: d["points"][1].update(title="코드가 좋아졌습니다")),
+        ("unreadable report with its counts", lambda d: d["points"][7].update(report=copy.deepcopy(d["points"][6]["report"]))),
+        ("compared with an unreadable report", lambda d: d["points"][6].update(comparable=True, not_comparable_reason=None, change=copy.deepcopy(d["points"][1]["change"]))),
+        ("baseline_unreadable without a baseline", lambda d: d["points"][4].update(not_comparable_reason="baseline_unreadable")),
+        ("not computed but not partial", lambda d: d["points"][6].update(not_comparable_reason="not_computed_yet")),
+        ("partial with every point computed", lambda d: d.update(partial=True)),
+    ):
+        bad = copy.deepcopy(example)
+        edit(bad)
+        expect_invalid(name, check, bad)
+        negatives += 1
+    print(f"PASS: project trend contracts (examples/project-trend.json; {negatives} negative cases)")
+
+
 def check_shared_service_contracts() -> None:
     """Shared platform source access and per-user analysis options."""
     example = json_file(ROOT / "examples/shared-service.json")

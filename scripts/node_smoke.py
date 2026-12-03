@@ -198,6 +198,27 @@ def comparison_history(session, project_id, first_run, first_report, go_source, 
     return third
 
 
+def project_trend(session, cli, user, directory, root, env, origin, project_id, first, third):
+    """REQ-040, TC-472/TC-473 over the three go vet runs of the comparison history: the trend API
+    counts the new misuse and the fix on the partial reports, and the browser draws the same."""
+    import browser_smoke
+    import validate_bundle
+    doc = session.request("GET", f"projects/{project_id}/trend")
+    validate_bundle.api_validator("ProjectTrend").validate(doc)
+    points = {p["run_id"]: p for p in doc["points"]}
+    second = points[third]["baseline"]["run_id"]
+    assert points[second]["baseline"]["run_id"] == first and points[first]["baseline"] is None, doc
+    assert points[first]["not_comparable_reason"] == "no_baseline" and points[first]["change"] is None, points[first]
+    for run, new, resolved in ((second, 1, 0), (third, 0, 1)):
+        p = points[run]
+        assert p["comparable"] and p["report"]["status"] == p["baseline"]["status"] == "partial", p
+        assert (p["change"]["new"], p["change"]["counts"]["resolved_observed"], p["change"]["new_left_out"]) == (new, resolved, 0), p["change"]
+    link = directory / "trend-login"
+    cli("login-link", "--user", user, "--output", link, "--origin", origin)
+    browser_smoke.project_trend(root, env, origin, link, project_id, [first, second, third])
+    print("PASS: 추세 API와 브라우저 추세 탭(일부 완료 비교의 새로 생긴 것·해결된 것, 비교로 가는 점, 표, 휴대폰 폭)")
+
+
 def finding_card_actions(session, cli, user, directory, root, env, origin, project_id, run_id):
     """TC-436 in a real browser: a finding of the last go vet report opens from its link, is
     judged a false positive from its card with no reason written and reopened with one. The
@@ -641,6 +662,7 @@ def run(base, root, env, *, browser=False):
         third = comparison_history(session, go_project["id"], actual, full, go_source, original, lambda run: wait_for(
             "Go vet 보고서 게시", lambda: published_report(session, run), children, timeout=140))
         if browser:
+            project_trend(session, cli, user, directory, root, env, origin, go_project["id"], actual, third)
             finding_card_actions(session, cli, user, directory, root, env, origin, go_project["id"], third)
         print("PASS: 자동 증감 제품 워커·실제 Go vet·printf 관찰·산출물 무결성·원본 보존")
         secrets_pack(session, cli, services, children, directory, binary, origin, user, node_env, sql_env, scalar)

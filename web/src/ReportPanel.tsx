@@ -16,14 +16,15 @@ import { findingPlacement } from './reportGroups';
 
 export type { ReportHistory } from './ReportParts';
 
-export function ReportDocument({ report, history, links }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks }) {
+// comparison: open the report at its comparison with the baseline (a trend link).
+export function ReportDocument({ report, history, links, comparison = false }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks; comparison?: boolean }) {
   return <ReportSourceContext value={report.sourceBase}>
-    {report.sections ? <SectionedReport report={report} sections={report.sections} history={history} links={links} /> : <FlatReport report={report} history={history} links={links} />}
+    {report.sections ? <SectionedReport report={report} sections={report.sections} history={history} links={links} comparison={comparison} /> : <FlatReport report={report} history={history} links={links} comparison={comparison} />}
   </ReportSourceContext>;
 }
 
 // Revisions published before the analysis sections keep this flat layout.
-function FlatReport({ report, history, links }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks }) {
+function FlatReport({ report, history, links, comparison = false }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks; comparison?: boolean }) {
   const findingList = useRef<HTMLDivElement>(null);
   const [finding, setFinding] = useState<{ id: string }>();
   useLayoutEffect(() => {
@@ -71,7 +72,7 @@ function FlatReport({ report, history, links }: { report: AnalysisReport; histor
           <div className="card report-card"><div className="card-body"><TextList values={report.limitations.map(explainReason)} /></div></div>
         </ReportGroup>
       )}
-      {history && <ComparisonSection load={history.load} reload={history.reload} />}
+      {history && <ComparisonSection load={history.load} reload={history.reload} land={comparison} />}
       <details className="report-section" id="report-inputs">
         <summary>{t.reading.provenance}</summary>
         <ReportIdentity report={report} />
@@ -103,9 +104,9 @@ function FlatReport({ report, history, links }: { report: AnalysisReport; histor
 // The report of a finished run opens by itself; extra renders above it (the improvement hints).
 // baseline: the run the address names as the comparison base (null: the server's default).
 // finding: the finding the address names; findingHref: the address of a finding of this run.
-export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null, finding = null, findingHref }: {
+export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null, finding = null, findingHref, comparison = false }: {
   api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; claimReportLanding?: (runId: string) => boolean; baseline?: string | null;
-  finding?: string | null; findingHref?: (findingId: string) => string;
+  finding?: string | null; findingHref?: (findingId: string) => string; comparison?: boolean;
 }) {
   const [requested, setRequested] = useState(1);
   const [report, setReport] = useState<AnalysisReport | null>(null);
@@ -114,8 +115,8 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
   const [loads, setLoads] = useState(0);
   const reload = useCallback(() => setLoads((n) => n + 1), []);
   const revision = report?.revision;
-  // A finding link lands on the finding, not on the report's heading.
-  const landing = finding ? undefined : claimReportLanding;
+  // A finding link lands on the finding and a trend link on the comparison, not on the report's heading.
+  const landing = finding || comparison ? undefined : claimReportLanding;
   const attachReport = useCallback((container: HTMLDivElement | null) => {
     if (!landing || !container) return;
     const reveal = () => {
@@ -162,7 +163,7 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
   if (report) return <>
     {placement === 'missing' && <p role="alert" className="notice">{fa.notInRevision(report.revision, finding!)}</p>}
     {placement === 'unlisted' && <p role="alert" className="notice">{fa.notShown(finding!)}</p>}
-    <div ref={attachReport}><ReportDocument report={report} history={{ load, api, reload }} links={{ focus: placement === 'shown' ? finding : null, href: findingHref }} /></div>
+    <div ref={attachReport}><ReportDocument report={report} history={{ load, api, reload }} links={{ focus: placement === 'shown' ? finding : null, href: findingHref }} comparison={comparison} /></div>
     {extra?.(report)}
   </>;
   // The same loading and failure shapes as every other screen (LoadState.tsx).

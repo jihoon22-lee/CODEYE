@@ -106,6 +106,7 @@ func (s *Server) apiRoutes() []route {
 		r("DELETE", "projects/{id}/members/{id}", "members.delete", true, false, (*Server).deleteMember).audits(postgres.AuditMemberRemoved),
 		r("GET", "projects/{id}/audit", "projects.audit", true, false, (*Server).projectAudit),
 		r("GET", "projects/{id}/runs", "runs.list", true, false, (*Server).listProjectRuns),
+		r("GET", "projects/{id}/trend", "projects.trend", true, false, (*Server).getProjectTrend),
 		r("POST", "projects/{id}/runs", "runs.create", true, true, (*Server).createRun).audits(postgres.AuditRunRequested),
 		r("GET", "projects/{id}/schedules", "schedules.list", true, false, (*Server).listSchedules),
 		r("POST", "projects/{id}/schedules", "schedules.create", true, true, (*Server).createSchedule).audits(postgres.AuditScheduleCreated),
