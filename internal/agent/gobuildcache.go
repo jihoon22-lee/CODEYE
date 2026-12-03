@@ -8,6 +8,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/gobuildcache"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 )
 
 // The project Go build caches (A105, docs/ANALYZERS.md#go-빌드-캐시): the
@@ -19,8 +20,9 @@ import (
 //
 // Removal, least recently used project first:
 //   - all project caches together over --go-build-cache-max-bytes;
-//   - the node's cache area at or over quota.cache_bytes (a node over its
-//     cache limit takes no claims, so the build cache must not keep it there);
+//   - the node's cache area at nine tenths of quota.cache_bytes, or the
+//     caches over their share of it or of the free disk space (below);
+//   - a dependency fetch short of room in the cache area;
 //   - the retention sweep: a cache unused for the retention age is counted,
 //     and removed in apply mode (retention.go).
 
@@ -38,7 +40,6 @@ func (ag *Agent) goBuildCacheRoot() string {
 // goBuildCacheLoop trims the caches a minute after start, then every
 // goBuildCacheEvery, until ctx ends.
 func (ag *Agent) goBuildCacheLoop(ctx context.Context) {
-	gobuildcache.RemoveLeftovers(ag.cfg.GoBuildCacheDir())
 	wait := time.Minute
 	for {
 		select {
@@ -77,35 +78,110 @@ func (ag *Agent) retireGoBuildCache(p gobuildcache.Project) (string, bool) {
 	return dir, true
 }
 
-// goBuildCacheAreaHeadroom is the share (1/n) of the cache area quota the
-// build cache trim keeps free.
-const goBuildCacheAreaHeadroom = 10
+// The build cache is the lowest-priority tenant of the node's cache
+// storage area (dependency fetches and the module cache come first):
+//   - with a cache area quota its cap is the smaller of
+//     --go-build-cache-max-bytes and a quarter of the quota, and the area
+//     itself is kept under nine tenths of the quota;
+//   - without one its cap is the smaller of --go-build-cache-max-bytes and
+//     a quarter of the space the caches could use (theirs plus the free
+//     space of the state directory's filesystem);
+//   - an attempt does not get the project cache while the area is at nine
+//     tenths of its quota, or, without a quota, while the free space is
+//     under goBuildCacheFreeFloor (goBuildCacheRefusal);
+//   - a dependency fetch short of room asks the agent to remove unused
+//     project caches before it gives up (reclaimGoBuildCaches).
+const (
+	goBuildCacheQuotaShare   = 4
+	goBuildCacheFreeShare    = 4
+	goBuildCacheAreaHeadroom = 10
+	goBuildCacheFreeFloor    = 2 << 30
+)
 
-// trimGoBuildCaches removes the least recently used project caches no
-// attempt uses while a limit is exceeded, and answers how many it removed.
-func (ag *Agent) trimGoBuildCaches(ctx context.Context) int {
-	root := ag.cfg.GoBuildCacheDir()
-	projects, err := gobuildcache.Projects(root)
-	if err != nil || len(projects) == 0 {
-		return 0
+// diskFree is the free space of dir's filesystem available to the agent;
+// 0 when unknown.
+var diskFree = func(dir string) int64 {
+	_, disk := hostCapacity(dir)
+	return disk
+}
+
+// goBuildCacheCap is the size the project caches together may have now,
+// given their total size.
+func (ag *Agent) goBuildCacheCap(total int64) int64 {
+	limit := ag.cfg.GoBuildCacheMaxBytes
+	if q := ag.cfg.StorageQuota[quota.Cache]; q > 0 {
+		return min(limit, q/goBuildCacheQuotaShare)
 	}
-	total := gobuildcache.Size(root)
-	areaLimit := ag.cfg.StorageQuota[quota.Cache]
-	var area int64
-	if areaLimit > 0 {
-		layout := quota.Layout{AgentStateDir: ag.cfg.StateDir, GoModCache: ag.cfg.GoModCache, DependencyCache: ag.cfg.DependencyCacheDir}
-		if u, err := quota.Measure(layout, quota.Cache); err == nil {
-			area = u.Bytes
+	if free := diskFree(ag.cfg.StateDir); free > 0 {
+		return min(limit, (total+free)/goBuildCacheFreeShare)
+	}
+	return limit
+}
+
+// cacheAreaBytes measures the node's cache storage area (every reader of
+// the quota measures the same layout).
+func (ag *Agent) cacheAreaBytes() (int64, bool) {
+	layout := quota.Layout{AgentStateDir: ag.cfg.StateDir, GoModCache: ag.cfg.GoModCache, DependencyCache: ag.cfg.DependencyCacheDir}
+	u, err := quota.Measure(layout, quota.Cache)
+	if err != nil {
+		return 0, false
+	}
+	return u.Bytes, true
+}
+
+// goBuildCacheRefusal is why the next attempt may not use its project's
+// build cache ("" when it may). The cache area is measured at most every
+// storageMeasureEvery.
+func (ag *Agent) goBuildCacheRefusal() string {
+	if !ag.cfg.GoBuildCache {
+		return ""
+	}
+	if q := ag.cfg.StorageQuota[quota.Cache]; q > 0 {
+		ag.cacheAreaMu.Lock()
+		defer ag.cacheAreaMu.Unlock()
+		if ag.cacheAreaAt.IsZero() || time.Since(ag.cacheAreaAt) >= storageMeasureEvery {
+			if n, ok := ag.cacheAreaBytes(); ok {
+				ag.cacheAreaUsed, ag.cacheAreaAt = n, time.Now()
+			}
+		}
+		if ag.cacheAreaUsed >= q-q/goBuildCacheAreaHeadroom {
+			return analysis.BuildCacheAreaFull
+		}
+		return ""
+	}
+	if free := diskFree(ag.cfg.StateDir); free > 0 && free < goBuildCacheFreeFloor {
+		return analysis.BuildCacheDiskLow
+	}
+	return ""
+}
+
+// removeGoBuildCacheLeftovers deletes retired directories an interrupted
+// removal left, logging each it cannot remove once.
+func (ag *Agent) removeGoBuildCacheLeftovers() {
+	for _, name := range gobuildcache.RemoveLeftovers(ag.cfg.GoBuildCacheDir()) {
+		ag.cacheAreaMu.Lock()
+		seen := ag.leftoversLogged[name]
+		if ag.leftoversLogged == nil {
+			ag.leftoversLogged = map[string]bool{}
+		}
+		ag.leftoversLogged[name] = true
+		ag.cacheAreaMu.Unlock()
+		if !seen {
+			ag.log("warn", "go_build_cache_leftover_not_removed", "dir", name)
 		}
 	}
-	// The build cache keeps a tenth of the cache area free: dependency
-	// fetches budget their downloads by the room left in the area, and a
-	// node whose area reaches its quota takes no claims.
-	areaHigh := areaLimit - areaLimit/goBuildCacheAreaHeadroom
-	over := func() bool { return total > ag.cfg.GoBuildCacheMaxBytes || (areaLimit > 0 && area >= areaHigh) }
+}
+
+// evictGoBuildCaches removes the least recently used project caches no
+// attempt uses while more() holds, and answers how many and how many bytes.
+func (ag *Agent) evictGoBuildCaches(ctx context.Context, more func(freed int64) bool) (int, int64) {
+	projects, err := gobuildcache.Projects(ag.cfg.GoBuildCacheDir())
+	if err != nil {
+		return 0, 0
+	}
 	removed, freed := 0, int64(0)
 	for _, p := range projects {
-		if !over() || ctx.Err() != nil {
+		if !more(freed) || ctx.Err() != nil {
 			break
 		}
 		dir, ok := ag.retireGoBuildCache(p)
@@ -117,13 +193,65 @@ func (ag *Agent) trimGoBuildCaches(ctx context.Context) int {
 			ag.log("warn", "go_build_cache_not_removed")
 			continue
 		}
-		total, area, freed = total-size, area-size, freed+size
+		freed += size
 		removed++
 	}
+	return removed, freed
+}
+
+// trimGoBuildCaches removes the least recently used project caches no
+// attempt uses while a limit is exceeded, and answers how many it removed.
+func (ag *Agent) trimGoBuildCaches(ctx context.Context) int {
+	ag.removeGoBuildCacheLeftovers()
+	total := gobuildcache.Total(ag.cfg.GoBuildCacheDir())
+	limit := ag.goBuildCacheCap(total)
+	areaLimit := ag.cfg.StorageQuota[quota.Cache]
+	var area int64
+	if areaLimit > 0 {
+		area, _ = ag.cacheAreaBytes()
+	}
+	areaHigh := areaLimit - areaLimit/goBuildCacheAreaHeadroom
+	removed, freed := ag.evictGoBuildCaches(ctx, func(freed int64) bool {
+		return total-freed > limit || (areaLimit > 0 && area-freed >= areaHigh)
+	})
 	if removed > 0 {
 		ag.log("info", "go_build_cache_trimmed", "projects", strconv.Itoa(removed), "bytes", strconv.FormatInt(freed, 10))
 	}
 	return removed
+}
+
+// reclaimGoBuildCaches removes unused project caches until at least bytes
+// are freed (a dependency fetch short of room in the cache area), and
+// answers the bytes freed.
+func (ag *Agent) reclaimGoBuildCaches(ctx context.Context, bytes int64) int64 {
+	removed, freed := ag.evictGoBuildCaches(ctx, func(freed int64) bool { return freed < bytes })
+	if removed > 0 {
+		ag.log("info", "go_build_cache_reclaimed", "projects", strconv.Itoa(removed), "bytes", strconv.FormatInt(freed, 10))
+		ag.cacheAreaMu.Lock()
+		ag.cacheAreaAt = time.Time{}
+		ag.cacheAreaMu.Unlock()
+	}
+	return freed
+}
+
+// discardGoBuildCachesAfterUncleanStop runs before the agent takes work:
+// after an unclean stop (no orderly-stop mark of this boot) every project
+// cache is removed (gobuildcache.DiscardAfterUncleanStop).
+func (ag *Agent) discardGoBuildCachesAfterUncleanStop() {
+	removed, failed := gobuildcache.DiscardAfterUncleanStop(ag.cfg.GoBuildCacheDir(), gobuildcache.BootID())
+	if removed > 0 {
+		ag.log("info", "go_build_cache_discarded_after_unclean_stop", "projects", strconv.Itoa(removed))
+	}
+	if len(failed) > 0 {
+		ag.log("warn", "go_build_cache_not_removed", "count", strconv.Itoa(len(failed)))
+	}
+}
+
+// markGoBuildCacheCleanStop records the orderly stop for the next start.
+func (ag *Agent) markGoBuildCacheCleanStop() {
+	if err := gobuildcache.MarkCleanStop(ag.cfg.GoBuildCacheDir(), gobuildcache.BootID()); err != nil {
+		ag.log("warn", "go_build_cache_stop_unrecorded")
+	}
 }
 
 // sweepGoBuildCaches adds the project caches unused since cutoff to a

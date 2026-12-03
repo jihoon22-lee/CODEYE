@@ -412,6 +412,46 @@ func TestCacheQuotaRefusesTheFetch(t *testing.T) {
 	}
 }
 
+// TC-583: project Go build caches give way to dependencies. With the cache
+// area over its quota because of build caches, a fetch asks for the room
+// first: when the node removes unused caches the fetch runs and succeeds;
+// when nothing can be removed (the caches are in use) it ends
+// cache_quota_exceeded as before. The request is for the room the
+// download may need.
+func TestCacheQuotaReclaimsBuildCachesFirst(t *testing.T) {
+	for name, removes := range map[string]bool{"reclaimed": true, "in use": false} {
+		t.Run(name, func(t *testing.T) {
+			job, _ := jobOf(t, map[string]string{"go.mod": goMod, "go.sum": goSum, "main.go": "package main\n"})
+			state := t.TempDir()
+			build := filepath.Join(state, "cache", "go-build", "11111111-1111-4111-8111-111111111111")
+			writeTree(t, build, map[string]string{"tools-x/go/ab/ab01-d": strings.Repeat("x", 4096)})
+			var asked int64
+			job.ReclaimCache = func(_ context.Context, bytes int64) int64 {
+				asked = bytes
+				if !removes {
+					return 0
+				}
+				if err := os.RemoveAll(build); err != nil {
+					t.Fatal(err)
+				}
+				return 4096
+			}
+			h := handler(t, Config{CacheRoot: filepath.Join(state, "cache", "deps"), AgentStateDir: state, CacheQuotaBytes: 2048})
+			r := &fakeRunner{fn: goScript(func(context.Context, executor.Spec) executor.Result { return exited(0, downloadJSON, "") })}
+			res := h.Run(context.Background(), job, analysis.TaskSpec{Key: "deps.go"}, r)
+			if asked <= 2048 {
+				t.Fatalf("asked for %d", asked)
+			}
+			if removes && res.Status != domain.TaskSucceeded {
+				t.Fatalf("after reclaiming: %+v", res)
+			}
+			if !removes && (res.Status != domain.TaskBudgetExhausted || res.Reason != depdoc.ReasonCacheQuotaExceeded) {
+				t.Fatalf("nothing reclaimed: %+v", res)
+			}
+		})
+	}
+}
+
 func TestNoGoConfigured(t *testing.T) {
 	job, _ := jobOf(t, map[string]string{"go.mod": goMod, "main.go": "package main\n"})
 	inner := innerHandler{}

@@ -68,10 +68,17 @@ type Job struct {
 	// takes its changed files first (docs/REVIEW.md#검토-우선순위). nil for
 	// every other run.
 	PullRequest *domain.PullRequestJob
-	// GoBuildCache is the attempt's Go build and Staticcheck cache (A105),
-	// prepared by the worker before any task runs. nil: each Go analyzer
-	// task uses empty caches in its own scratch.
-	GoBuildCache *BuildCache
+	// GoBuildCache is the attempt's Go build and Staticcheck cache (A105)
+	// when it is fixed in advance; otherwise GoBuildCacheSource opens it
+	// when a Go analyzer task first asks. Neither: each Go analyzer task
+	// uses empty caches in its own scratch.
+	GoBuildCache       *BuildCache
+	GoBuildCacheSource *BuildCacheSource
+	// ReclaimCache asks the node to free at least bytes of its cache
+	// storage area by removing project build caches no attempt uses, and
+	// answers the bytes freed (dependency fetches call it before giving up
+	// for the quota). nil: nothing can be reclaimed.
+	ReclaimCache func(ctx context.Context, bytes int64) int64
 	// RecordBuildCache: the result manifest may carry tasks[].build_cache
 	// (the controller sent the project, so it reads the field).
 	RecordBuildCache bool
@@ -81,19 +88,33 @@ type Job struct {
 // task of job, or ok=false when the job has no shared cache (the task then
 // uses empty directories in its scratch).
 func (j Job) GoCacheDirs() (gocache, staticcheck string, ok bool) {
-	if j.GoBuildCache == nil || j.GoBuildCache.Dir == "" {
+	c := j.SharedBuildCache()
+	if c == nil || c.Dir == "" {
 		return "", "", false
 	}
-	return filepath.Join(j.GoBuildCache.Dir, "go"), filepath.Join(j.GoBuildCache.Dir, "staticcheck"), true
+	return filepath.Join(c.Dir, "go"), filepath.Join(c.Dir, "staticcheck"), true
+}
+
+// SharedBuildCache is the job's shared Go build cache, opening it on first
+// use; nil without one.
+func (j Job) SharedBuildCache() *BuildCache {
+	if j.GoBuildCache != nil {
+		return j.GoBuildCache
+	}
+	if j.GoBuildCacheSource != nil {
+		return j.GoBuildCacheSource.Get()
+	}
+	return nil
 }
 
 // BuildCacheRecord is the task result's build cache record of job: nil
 // unless the job has a shared cache and the manifest may carry it.
 func (j Job) BuildCacheRecord() *BuildCache {
-	if !j.RecordBuildCache || j.GoBuildCache == nil {
+	shared := j.SharedBuildCache()
+	if !j.RecordBuildCache || shared == nil {
 		return nil
 	}
-	c := *j.GoBuildCache
+	c := *shared
 	return &c
 }
 

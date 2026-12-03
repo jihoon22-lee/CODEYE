@@ -138,6 +138,14 @@ func TestResultManifestValidate(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"build_cache":{"bytes_before":42,"scope":"project","state":"warm"}`) || strings.Contains(string(raw), "/srv/state") {
 		t.Fatalf("build cache record %s %v", raw, err)
 	}
+	withCache.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheCold, Reason: BuildCacheDiskLow}
+	if raw, err = withCache.MarshalCanonical(); err != nil || !strings.Contains(string(raw), `"build_cache":{"bytes_before":0,"reason":"disk_space_low","scope":"attempt","state":"cold"}`) {
+		t.Fatalf("refused cache record %s %v", raw, err)
+	}
+	withCache.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheWarm, BytesBefore: 7, Discarded: true}
+	if raw, err = withCache.MarshalCanonical(); err != nil || !strings.Contains(string(raw), `"discarded":true`) {
+		t.Fatalf("discarded cache record %s %v", raw, err)
+	}
 	if strings.Contains(func() string { b, _ := validManifest().MarshalCanonical(); return string(b) }(), "build_cache") {
 		t.Fatal("a task without a cache record carries the field")
 	}
@@ -169,6 +177,15 @@ func TestResultManifestValidate(t *testing.T) {
 		},
 		"warm attempt cache": func(m *ResultManifest) {
 			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheWarm}
+		},
+		"reason on a project cache": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheCold, Reason: BuildCacheAreaFull}
+		},
+		"unknown cache reason": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheCold, Reason: "full"}
+		},
+		"discarded attempt cache": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheCold, Discarded: true}
 		},
 		"negative cache size": func(m *ResultManifest) {
 			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheWarm, BytesBefore: -1}

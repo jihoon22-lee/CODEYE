@@ -119,6 +119,10 @@ func (r agentRun) comparable(t *testing.T, key string) []byte {
 // vet reports them in one order: two independent packages report in the
 // order they finish, cold or warm (the stream digest and offsets in the
 // envelope then differ between any two runs).
+//
+// TC-576: a project cache found at start without an orderly-stop mark (a
+// crash) is removed before the first claim, and an orderly stop leaves the
+// mark.
 func TestAgentSecondClaimOfAProjectUsesItsBuildCache(t *testing.T) {
 	goExe := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(goExe); err != nil {
@@ -148,7 +152,16 @@ func TestAgentSecondClaimOfAProjectUsesItsBuildCache(t *testing.T) {
 	logs := &lockedBuf{}
 	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-go")
 	cfg.Log, cfg.GoExecutable, cfg.GoBuildCache = logs, goExe, true
-	ag, _, _ := startAgent(t, cfg)
+	setDiskFree(t, 1<<40) // the free space of the test's temporary directory does not matter
+	// A cache an earlier, crashed agent left.
+	stale := filepath.Join(cfg.GoBuildCacheDir(), project, "tools-000000000000000000000000", "go", "ab", "ab01-a")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, make([]byte, 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ag, cancel, done := startAgent(t, cfg)
 	var runs []agentRun
 	for i := range 3 {
 		c := waitFor(t, h.fc.completeCh, 5*time.Minute, "complete")
@@ -190,5 +203,44 @@ func TestAgentSecondClaimOfAProjectUsesItsBuildCache(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Join(ag.cfg.GoBuildCacheDir(), project)); err != nil || len(entries) < 2 {
 		t.Fatalf("project cache on the node %v %v", entries, err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatal("the cache found after an unclean stop was kept")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	done <- nil // for cleanup
+	if _, err := os.Stat(filepath.Join(ag.cfg.GoBuildCacheDir(), "clean-stop")); err != nil {
+		t.Fatalf("orderly stop not recorded: %v", err)
+	}
+}
+
+// TC-577: a retired directory that cannot be removed (a directory without
+// write permission) is reported once and does not count towards the
+// limit, so it causes no eviction.
+func TestGoBuildCacheLeftoverIsNoReasonToEvict(t *testing.T) {
+	logs := &lockedBuf{}
+	ag := cacheAgent(t, 1000, false, Config{GoBuildCacheMaxBytes: 5000, Log: logs})
+	ag.cfg.Log = logs
+	stuck := filepath.Join(ag.cfg.GoBuildCacheDir(), ".evict-"+cacheProjectOld+"-1", "sub")
+	if err := os.MkdirAll(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stuck, "big"), make([]byte, 50000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) })
+	for range 2 {
+		if n := ag.trimGoBuildCaches(context.Background()); n != 0 {
+			t.Fatalf("evicted %d because of a leftover", n)
+		}
+	}
+	if c := strings.Count(logs.String(), "go_build_cache_leftover_not_removed"); c != 1 {
+		t.Fatalf("leftover reported %d times\n%s", c, logs.String())
 	}
 }

@@ -1,6 +1,7 @@
 package gobuildcache
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,24 +22,38 @@ func exe(t *testing.T, dir, name string) string {
 	return p
 }
 
-// TC-560: the first attempt of a project prepares an empty cache (cold), a
-// later one finds it with its contents (warm); the project is marked used.
+// TC-560: the first attempt of a project prepares an empty cache (cold); a
+// later one that finds the directory without any index entry is cold too;
+// one that finds an entry is warm with the contents' size; the project is
+// marked used.
 func TestPrepareColdThenWarm(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "go-build")
 	key := ToolsKey(exe(t, t.TempDir(), "go"))
-	p, err := Prepare(root, projectA, key)
+	p, err := Prepare(context.Background(), root, projectA, key)
 	if err != nil || p.Warm || p.BytesBefore != 0 || p.Dir != filepath.Join(root, projectA, key) {
 		t.Fatalf("first prepare %+v %v", p, err)
 	}
+	p.Release()
 	for _, d := range []string{"go", "staticcheck"} {
 		if st, err := os.Stat(filepath.Join(p.Dir, d)); err != nil || !st.IsDir() {
 			t.Fatalf("%s not created: %v", d, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(p.Dir, "go", "entry"), make([]byte, 1000), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.Dir, "go", "README"), make([]byte, 10), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	q, err := Prepare(root, projectA, key)
+	if e, err := Prepare(context.Background(), root, projectA, key); err != nil || e.Warm {
+		t.Fatalf("prepare without entries %+v %v", e, err)
+	} else {
+		e.Release()
+	}
+	if err := os.MkdirAll(filepath.Join(p.Dir, "go", "ab"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.Dir, "go", "ab", "ab01-a"), make([]byte, 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	q, err := Prepare(context.Background(), root, projectA, key)
 	if err != nil || !q.Warm || q.BytesBefore < 1000 || q.Dir != p.Dir {
 		t.Fatalf("second prepare %+v %v", q, err)
 	}
@@ -54,13 +69,13 @@ func TestPrepareColdThenWarm(t *testing.T) {
 func TestPrepareTrimsEntriesThePreviousAttemptDidNotUse(t *testing.T) {
 	root := t.TempDir()
 	key := ToolsKey("")
-	p, err := Prepare(root, projectA, key)
+	p, err := Prepare(context.Background(), root, projectA, key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.Release()
 	// Another attempt of the project starts and holds the cache.
-	held, err := Prepare(root, projectA, key)
+	held, err := Prepare(context.Background(), root, projectA, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +102,7 @@ func TestPrepareTrimsEntriesThePreviousAttemptDidNotUse(t *testing.T) {
 	used := write("go/ab/ab02-d", prev.Add(-30*time.Minute))
 	own := write("go/trim.txt", stale)
 	// While it holds the cache nothing goes.
-	q, err := Prepare(root, projectA, key)
+	q, err := Prepare(context.Background(), root, projectA, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +116,7 @@ func TestPrepareTrimsEntriesThePreviousAttemptDidNotUse(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(p.Dir, usedFile), prev, prev); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Prepare(root, projectA, key)
+	r, err := Prepare(context.Background(), root, projectA, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +145,7 @@ func TestPrepareRefusesInvalidLocation(t *testing.T) {
 		{root, projectA, "../x"},
 		{root, projectA, keyDirPrefix + "a/b"},
 	} {
-		if _, err := Prepare(c.root, c.project, c.key); err == nil {
+		if _, err := Prepare(context.Background(), c.root, c.project, c.key); err == nil {
 			t.Fatalf("accepted %+v", c)
 		}
 	}
@@ -156,7 +171,7 @@ func TestToolsKeyFollowsToolsAndStaleKeysGo(t *testing.T) {
 		t.Fatal("a changed staticcheck kept the key")
 	}
 	root := t.TempDir()
-	p1, err := Prepare(root, projectA, k1)
+	p1, err := Prepare(context.Background(), root, projectA, k1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,15 +179,15 @@ func TestToolsKeyFollowsToolsAndStaleKeysGo(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(p1.Dir, usedFile), stale, stale); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Prepare(root, projectA, k2); err != nil {
+	if _, err := Prepare(context.Background(), root, projectA, k2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p1.Dir); !os.IsNotExist(err) {
 		t.Fatalf("stale tools directory kept: %v", err)
 	}
 	// A recently used directory of other tools stays.
-	p3, _ := Prepare(root, projectA, k1)
-	if _, err := Prepare(root, projectA, k2); err != nil {
+	p3, _ := Prepare(context.Background(), root, projectA, k1)
+	if _, err := Prepare(context.Background(), root, projectA, k2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p3.Dir); err != nil {
@@ -186,7 +201,7 @@ func TestProjectsOrderRetireRemove(t *testing.T) {
 	root := t.TempDir()
 	key := ToolsKey("")
 	for _, id := range []string{projectA, projectB} {
-		if _, err := Prepare(root, id, key); err != nil {
+		if _, err := Prepare(context.Background(), root, id, key); err != nil {
 			t.Fatal(err)
 		}
 	}

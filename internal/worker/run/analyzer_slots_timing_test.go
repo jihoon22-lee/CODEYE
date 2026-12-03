@@ -50,7 +50,7 @@ func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache 
 
 // runCache is the Go build cache of a run: the hello's root and the job's
 // project (empty: none sent).
-type runCache struct{ root, project string }
+type runCache struct{ root, project, refused string }
 
 // runWith is runWithSlots with the Go build cache of cache.
 func runWith(t *testing.T, src string, tools map[string]string, goModCache string, slots int, repoCode bool, cache runCache) slotsRun {
@@ -107,7 +107,7 @@ func runWith(t *testing.T, src string, tools map[string]string, goModCache strin
 	}
 	job := localJob(e)
 	job.AllowRepositoryCode = repoCode
-	job.ProjectID = cache.project
+	job.ProjectID, job.GoBuildCacheRefused = cache.project, cache.refused
 	began := time.Now()
 	if err := fa.conn.Send(job); err != nil {
 		t.Fatal(err)

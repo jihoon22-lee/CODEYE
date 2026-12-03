@@ -234,14 +234,32 @@ func Masker(workspaceRoots []string, goroot, goexe, modcache, scratch, snapshotR
 }
 
 // buildCacheForms are the job's shared build cache directory as given and
-// resolved; nil without one.
+// resolved, each also with the other path separator (Windows tools print
+// paths with / as well as \); nil without one.
 func buildCacheForms(job analysis.Job) []string {
-	if job.GoBuildCache == nil || job.GoBuildCache.Dir == "" {
+	c := job.SharedBuildCache()
+	if c == nil || c.Dir == "" {
 		return nil
 	}
-	forms := []string{job.GoBuildCache.Dir}
-	if r, err := filepath.EvalSymlinks(job.GoBuildCache.Dir); err == nil && r != job.GoBuildCache.Dir {
-		forms = append(forms, r)
+	return separatorForms(c.Dir)
+}
+
+// separatorForms are dir, its symlink-resolved form, and both with each
+// path separator.
+func separatorForms(dir string) []string {
+	base := []string{dir}
+	if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+		base = append(base, r)
+	}
+	var forms []string
+	seen := map[string]bool{}
+	for _, b := range base {
+		for _, f := range []string{b, strings.ReplaceAll(b, "\\", "/"), strings.ReplaceAll(b, "/", "\\")} {
+			if !seen[f] {
+				seen[f] = true
+				forms = append(forms, f)
+			}
+		}
 	}
 	return forms
 }

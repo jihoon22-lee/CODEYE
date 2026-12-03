@@ -99,7 +99,7 @@ func TestCleanupGoBuildCaches(t *testing.T) {
 	key := gobuildcache.ToolsKey("")
 	oldID, newID := domain.NewID(), domain.NewID()
 	for _, id := range []string{oldID, newID} {
-		if _, err := gobuildcache.Prepare(root, id, key); err != nil {
+		if _, err := gobuildcache.Prepare(context.Background(), root, id, key); err != nil {
 			t.Fatal(err)
 		}
 	}

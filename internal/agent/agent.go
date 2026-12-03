@@ -251,6 +251,13 @@ type Agent struct {
 	// storageMeasureEvery (heartbeat path).
 	quotaExceeded []string
 	quotaChecked  time.Time
+	// cacheAreaMu guards the cache area measurement the build cache
+	// refusal reuses and the retired build cache directories logged as not
+	// removable.
+	cacheAreaMu     sync.Mutex
+	cacheAreaUsed   int64
+	cacheAreaAt     time.Time
+	leftoversLogged map[string]bool
 
 	// sweeping: an apply sweep removes snapshot copies; no claim starts.
 	sweeping bool
@@ -609,6 +616,9 @@ func (ag *Agent) Run(ctx context.Context) error {
 	if ag.cfg.RetentionMode != RetentionOff {
 		go ag.retentionLoop(ag.ctx)
 	}
+	// Before any work: after an unclean stop no project build cache is
+	// trusted.
+	ag.discardGoBuildCachesAfterUncleanStop()
 	if ag.cfg.GoBuildCache {
 		go ag.goBuildCacheLoop(ag.ctx)
 	}
@@ -627,11 +637,11 @@ func (ag *Agent) Run(ctx context.Context) error {
 		ag.retryProbe(ctx)
 		if ag.drained() {
 			ag.log("info", "agent_drained")
-			return ag.shutdown()
+			return ag.stopInOrder()
 		}
 		select {
 		case <-ctx.Done():
-			return ag.shutdown()
+			return ag.stopInOrder()
 		case <-drain:
 			drain = nil
 			ag.beginDrain()
@@ -651,6 +661,17 @@ func (ag *Agent) Run(ctx context.Context) error {
 	ag.log("error", "node_revoked")
 	_ = ag.shutdown()
 	return &ExitError{ExitRevoked, "node revoked"}
+}
+
+// stopInOrder shuts the agent down and, when every attempt's cleanup was
+// confirmed, records the orderly stop the next start reads (the build
+// caches are then trusted).
+func (ag *Agent) stopInOrder() error {
+	err := ag.shutdown()
+	if err == nil {
+		ag.markGoBuildCacheCleanStop()
+	}
+	return err
 }
 
 var errStateLocked = errors.New("state dir locked")

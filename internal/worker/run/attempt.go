@@ -350,9 +350,10 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		ajob.SourceDir = filepath.Join(job.Source.ApprovedRoot, filepath.FromSlash(job.Source.RelativePath))
 	}
 	var releaseBuildCache func()
-	ajob.GoBuildCache, releaseBuildCache = w.goBuildCache(a)
+	ajob.GoBuildCacheSource, releaseBuildCache = w.goBuildCache(a)
 	defer releaseBuildCache()
 	ajob.RecordBuildCache = domain.ValidID(job.ProjectID)
+	ajob.ReclaimCache = w.reclaimCache(a)
 	taskContext := review.WithAttemptSourceIndex(a.ctx, ajob)
 	specs, err := safePlan(taskContext, handler, ajob)
 	if err != nil || len(specs) == 0 {
@@ -582,7 +583,7 @@ func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Ha
 	}
 	t.started = true
 	runner := &journalRunner{w: w, a: a, task: t.spec.Key, taskID: t.taskID}
-	res := safeRun(ctx, h, job, t.spec, runner)
+	res := w.discardFailedBuildCache(safeRun(ctx, h, job, t.spec, runner))
 	if restore {
 		res.Limitations = append(res.Limitations, w.restoreWorkspace(a).limitations()...)
 	}

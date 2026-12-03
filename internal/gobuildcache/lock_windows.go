@@ -13,6 +13,7 @@ import (
 type fileLock struct {
 	f         *os.File
 	exclusive bool
+	shared    bool
 }
 
 func openLock(p string) (*fileLock, error) {
@@ -23,26 +24,31 @@ func openLock(p string) (*fileLock, error) {
 	return &fileLock{f: f}, nil
 }
 
-func (l *fileLock) lock(flags uint32) error {
+func (l *fileLock) lock(flags uint32) bool {
 	var ol windows.Overlapped
-	return windows.LockFileEx(windows.Handle(l.f.Fd()), flags, 0, 1, 0, &ol)
+	return windows.LockFileEx(windows.Handle(l.f.Fd()), flags|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ol) == nil
 }
 
 func (l *fileLock) tryExclusive() bool {
-	l.exclusive = l.lock(windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY) == nil
+	l.exclusive = l.lock(windows.LOCKFILE_EXCLUSIVE_LOCK)
 	return l.exclusive
 }
 
-// shared waits for a shared lock, giving up an exclusive one first.
-func (l *fileLock) shared() error {
+// tryShared takes a shared lock without waiting, giving up an exclusive
+// one first.
+func (l *fileLock) tryShared() bool {
+	if l.shared {
+		return true
+	}
 	if l.exclusive {
 		var ol windows.Overlapped
-		if err := windows.UnlockFileEx(windows.Handle(l.f.Fd()), 0, 1, 0, &ol); err != nil {
-			return err
+		if windows.UnlockFileEx(windows.Handle(l.f.Fd()), 0, 1, 0, &ol) != nil {
+			return false
 		}
 		l.exclusive = false
 	}
-	return l.lock(0)
+	l.shared = l.lock(0)
+	return l.shared
 }
 
 func (l *fileLock) release() { _ = l.f.Close() }

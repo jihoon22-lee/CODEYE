@@ -229,6 +229,8 @@ func (ag *Agent) readWorker(w *workerProc) {
 			default:
 				ag.log("info", "worker_log", "worker_id", w.id, "worker_code", v.Code)
 			}
+		case *workerproto.ReclaimCache:
+			go ag.replyReclaim(w, v)
 		case *workerproto.Idle:
 			ag.mu.Lock()
 			if w.att == nil && w.state == nodeproto.WorkerBusy {
@@ -253,6 +255,17 @@ func (ag *Agent) readWorker(w *workerProc) {
 		ag.log("warn", "worker_protocol_error", "worker_id", w.id)
 		_ = w.stdin.Close()
 	}
+}
+
+// replyReclaim answers a worker's request to free cache area room for its
+// current attempt by removing unused project build caches.
+func (ag *Agent) replyReclaim(w *workerProc, v *workerproto.ReclaimCache) {
+	att := ag.currentAttempt(w)
+	if att == nil || att.lease.AttemptID != v.AttemptID || att.lease.LeaseEpoch != v.Epoch || v.Bytes <= 0 {
+		_ = w.conn.ReplyError(v.ID, workerproto.ErrInvalid)
+		return
+	}
+	_ = w.conn.ReplyOK(v.ID, workerproto.ReclaimResult{Freed: ag.reclaimGoBuildCaches(ag.ctx, v.Bytes)})
 }
 
 // replyJournal fsyncs a record for the worker's current attempt and replies.

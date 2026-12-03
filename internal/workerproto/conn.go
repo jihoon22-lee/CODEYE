@@ -198,6 +198,8 @@ func typeOf(m any) string {
 		return TypeIdle
 	case *Log:
 		return TypeLog
+	case *ReclaimCache:
+		return TypeReclaimCache
 	}
 	return ""
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -72,26 +73,77 @@ const (
 	BuildCacheWarm    = "warm"
 )
 
+// Why an attempt of a project used a cache of its own (BuildCache.Reason).
+const (
+	// BuildCacheAreaFull: the node's cache storage area is near its quota.
+	BuildCacheAreaFull = "cache_area_full"
+	// BuildCacheDiskLow: no quota, and the free space is under the floor.
+	BuildCacheDiskLow = "disk_space_low"
+	// BuildCacheLockUnavailable: the project cache's shared lock could not
+	// be held.
+	BuildCacheLockUnavailable = "lock_unavailable"
+	// BuildCacheDiscardPending: the project cache is to be emptied while
+	// another attempt still uses it.
+	BuildCacheDiscardPending = "discard_pending"
+	// BuildCacheUnavailable: the project cache could not be prepared.
+	BuildCacheUnavailable = "unavailable"
+)
+
+var buildCacheReasons = map[string]bool{BuildCacheAreaFull: true, BuildCacheDiskLow: true, BuildCacheLockUnavailable: true, BuildCacheDiscardPending: true, BuildCacheUnavailable: true}
+
 // BuildCache describes the Go build and Staticcheck cache of one attempt.
-// It is decided once per attempt, before any task runs, so every Go task of
-// the attempt carries the same record whatever order the tasks ran in.
+// It is decided once per attempt, when the first Go analyzer task asks for
+// it, so every Go task of the attempt carries the same record whatever
+// order the tasks ran in, and an attempt without a Go task leaves the
+// project cache alone.
 type BuildCache struct {
 	// Dir holds go/ (GOCACHE) and staticcheck/ (STATICCHECK_CACHE). A node
 	// path: never written to the manifest.
 	Dir string `json:"-"`
 	// Scope is BuildCacheAttempt or BuildCacheProject.
 	Scope string `json:"scope"`
-	// State is BuildCacheWarm when an earlier attempt of the project on
-	// this node left the cache (same tools), else BuildCacheCold.
+	// State is BuildCacheWarm when, after the entries the previous attempt
+	// did not use were removed, the project cache still held at least one
+	// entry an earlier attempt of the project on this node left with the
+	// same tools; else BuildCacheCold. Whether the tools read an entry is
+	// not recorded.
 	State string `json:"state"`
-	// BytesBefore is the cache size when the attempt began.
+	// BytesBefore is the size of the cache contents when the attempt began.
 	BytesBefore int64 `json:"bytes_before"`
+	// Reason (scope attempt only) is why an attempt that could have used
+	// the project cache used its own: one of the BuildCache* reasons.
+	Reason string `json:"reason,omitempty"`
+	// Discarded (scope project only): a Go task of this attempt failed with
+	// the project cache, so it is emptied before its next use.
+	Discarded bool `json:"discarded,omitempty"`
 }
 
 // Valid reports whether the recorded values are known.
 func (c BuildCache) Valid() bool {
 	return (c.Scope == BuildCacheAttempt || c.Scope == BuildCacheProject) && (c.State == BuildCacheCold || c.State == BuildCacheWarm) &&
-		c.BytesBefore >= 0 && (c.Scope == BuildCacheProject || (c.State == BuildCacheCold && c.BytesBefore == 0))
+		c.BytesBefore >= 0 && (c.Scope == BuildCacheProject || (c.State == BuildCacheCold && c.BytesBefore == 0)) &&
+		(c.Reason == "" || c.Scope == BuildCacheAttempt && buildCacheReasons[c.Reason]) && (!c.Discarded || c.Scope == BuildCacheProject)
+}
+
+// BuildCacheSource gives the attempt's shared cache to the Go analyzer
+// tasks: the first Get opens it (the worker prepares the project cache
+// then), later ones return the same record.
+type BuildCacheSource struct {
+	once sync.Once
+	open func() *BuildCache
+	c    *BuildCache
+}
+
+// NewBuildCacheSource returns a source that opens the cache with open.
+func NewBuildCacheSource(open func() *BuildCache) *BuildCacheSource {
+	return &BuildCacheSource{open: open}
+}
+
+// Get opens the cache on first use; nil means none (each task then uses
+// empty caches in its own scratch).
+func (s *BuildCacheSource) Get() *BuildCache {
+	s.once.Do(func() { s.c = s.open() })
+	return s.c
 }
 
 type ManifestExecution struct {

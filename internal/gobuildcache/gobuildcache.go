@@ -22,6 +22,7 @@
 package gobuildcache
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -79,27 +80,49 @@ func ToolsKey(executables ...string) string {
 type Prepared struct {
 	// Dir holds go/ and staticcheck/.
 	Dir string
-	// Warm: the directory was left by an earlier attempt of the project.
+	// Warm: after the unused entries were removed the cache still holds at
+	// least one entry (a Go or Staticcheck index file, *-a) an earlier
+	// attempt of the project left with the same tools. Whether a given
+	// entry will be read is not knowable here.
 	Warm bool
-	// BytesBefore is its size before this attempt.
+	// BytesBefore is the size of go/ and staticcheck/ before this attempt.
 	BytesBefore int64
+	// Discarded: a failed Go task asked for the cache to be discarded
+	// (MarkDiscard) and this Prepare emptied it.
+	Discarded bool
 	// Release ends the attempt's use (never nil). Until then no other
 	// Prepare of the directory removes entries.
 	Release func()
 }
+
+// Errors of Prepare that make the attempt use a cache of its own.
+var (
+	// ErrLockUnavailable: the shared lock could not be held (unsupported,
+	// the lock file cannot be opened, or another Prepare held the cache
+	// exclusively for longer than the wait).
+	ErrLockUnavailable = errors.New("build cache lock unavailable")
+	// ErrDiscardPending: the cache is to be discarded but another attempt
+	// still uses it.
+	ErrDiscardPending = errors.New("build cache discard pending")
+)
+
+// lockWait bounds the wait for the shared lock while another Prepare
+// trims or discards the cache.
+var lockWait = 2 * time.Minute
 
 // Prepare returns the project's cache for tools key key under root,
 // creating it, and marks the project used now. Tools key directories of the
 // project unused for a week are removed. An invalid project ID, key or root
 // is an error: the caller then keeps one cache per attempt.
 //
-// The attempt holds a shared lock on the directory until Release. Entries
-// the previous attempt did not use are removed only under the exclusive
-// lock, so never while another attempt of the project runs: its go command
-// may have looked an entry up and not yet handed its file to the compiler.
-// Without a lock (unsupported, or the lock file cannot be opened) nothing is
-// removed.
-func Prepare(root, projectID, key string) (Prepared, error) {
+// The attempt holds a shared lock on the directory until Release; without
+// it Prepare fails (ErrLockUnavailable) and the attempt keeps its own
+// cache. Entries the previous attempt did not use are removed, and a cache
+// marked for discarding is emptied, only under the exclusive lock, so never
+// while another attempt of the project runs: its go command may have
+// looked an entry up and not yet handed its file to the compiler. The wait
+// for the shared lock ends with ctx or after lockWait.
+func Prepare(ctx context.Context, root, projectID, key string) (Prepared, error) {
 	if !filepath.IsAbs(root) || !domain.ValidID(projectID) || !strings.HasPrefix(key, keyDirPrefix) || strings.ContainsAny(key, `/\`) {
 		return Prepared{}, errors.New("invalid build cache location")
 	}
@@ -112,32 +135,50 @@ func Prepare(root, projectID, key string) (Prepared, error) {
 	}
 	now := time.Now()
 	dir := filepath.Join(project, key)
-	p := Prepared{Dir: dir, Release: func() {}}
+	p := Prepared{Dir: dir}
+	existed := false
 	if st, err := os.Lstat(dir); err == nil {
 		if !st.IsDir() {
 			return Prepared{}, errors.New("build cache directory is not a directory")
 		}
-		p.Warm = true
+		existed = true
 	}
-	for _, d := range []string{"go", "staticcheck"} {
+	for _, d := range cacheDirs {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			return Prepared{}, err
 		}
 	}
-	if l, err := openLock(filepath.Join(dir, lockFile)); err == nil {
-		if l.tryExclusive() && p.Warm {
+	l, err := openLock(filepath.Join(dir, lockFile))
+	if err != nil {
+		return Prepared{}, ErrLockUnavailable
+	}
+	discard := discardRequested(dir)
+	if l.tryExclusive() {
+		switch {
+		case discard:
+			if err := empty(dir); err != nil {
+				l.release()
+				return Prepared{}, err
+			}
+			p.Discarded = true
+		case existed:
 			if prev := lastUsed(dir); !prev.IsZero() {
 				trimUnused(dir, prev.Add(-entryUseGrace))
 			}
 		}
-		if err := l.shared(); err != nil {
-			l.release()
-		} else {
-			p.Release = l.release
-		}
+	} else if discard {
+		l.release()
+		return Prepared{}, ErrDiscardPending
 	}
-	if p.Warm {
-		p.BytesBefore = Size(dir)
+	if err := waitShared(ctx, l); err != nil {
+		l.release()
+		return Prepared{}, ErrLockUnavailable
+	}
+	p.Release = l.release
+	for _, d := range cacheDirs {
+		n, entries := contents(filepath.Join(dir, d))
+		p.BytesBefore += n
+		p.Warm = p.Warm || entries
 	}
 	fail := func(err error) (Prepared, error) {
 		p.Release()
@@ -151,6 +192,85 @@ func Prepare(root, projectID, key string) (Prepared, error) {
 	}
 	removeStaleKeys(project, key, now)
 	return p, nil
+}
+
+// cacheDirs are the GOCACHE and STATICCHECK_CACHE under a tools key
+// directory.
+var cacheDirs = []string{"go", "staticcheck"}
+
+// waitShared takes l's shared lock, waiting while another Prepare holds it
+// exclusively, until ctx ends or lockWait passes.
+func waitShared(ctx context.Context, l *fileLock) error {
+	deadline := time.Now().Add(lockWait)
+	for {
+		if l.tryShared() {
+			return nil
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return ErrLockUnavailable
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// contents is the size of the files under dir and whether one of them is a
+// cache index entry (*-a).
+func contents(dir string) (int64, bool) {
+	var n int64
+	entries := false
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), "-a") {
+			entries = true
+		}
+		if info, err := d.Info(); err == nil {
+			n += info.Size()
+		}
+		return nil
+	})
+	return n, entries
+}
+
+// discardFile marks a tools key directory whose entries are to be removed
+// before the next use.
+const discardFile = "discard"
+
+func discardRequested(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, discardFile))
+	return err == nil
+}
+
+// empty removes the cache contents of a tools key directory and its discard
+// mark.
+func empty(dir string) error {
+	for _, d := range cacheDirs {
+		if err := os.RemoveAll(filepath.Join(dir, d)); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			return err
+		}
+	}
+	return os.Remove(filepath.Join(dir, discardFile))
+}
+
+// MarkDiscard asks that the cache dir (a tools key directory a Prepare
+// under root returned) be emptied by the next Prepare that holds it alone:
+// a Go task that used it failed, and an entry may be damaged (the caches
+// check only the size of an output file, so a file a host crash left
+// zero-filled would be read by every later run). It writes only the mark.
+func MarkDiscard(root, dir string) error {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(dir))
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if err != nil || len(parts) != 2 || !domain.ValidID(parts[0]) || !strings.HasPrefix(parts[1], keyDirPrefix) {
+		return errors.New("not a build cache directory of this root")
+	}
+	return os.WriteFile(filepath.Join(dir, discardFile), nil, 0o600)
 }
 
 func touch(p string, t time.Time) error {
@@ -294,15 +414,77 @@ func Remove(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-// RemoveLeftovers deletes retired directories an interrupted removal left.
-func RemoveLeftovers(root string) {
+// RemoveLeftovers deletes retired directories an interrupted removal left
+// and answers the names it could not remove.
+func RemoveLeftovers(root string) []string {
 	items, err := os.ReadDir(root)
 	if err != nil {
-		return
+		return nil
 	}
+	var failed []string
 	for _, it := range items {
 		if strings.HasPrefix(it.Name(), evictPrefix) {
-			_ = os.RemoveAll(filepath.Join(root, it.Name()))
+			if err := os.RemoveAll(filepath.Join(root, it.Name())); err != nil {
+				failed = append(failed, it.Name())
+			}
 		}
 	}
+	return failed
+}
+
+// Total is the size of the project caches under root; retired directories
+// are not counted (they are no longer caches).
+func Total(root string) int64 {
+	projects, _ := Projects(root)
+	var n int64
+	for _, p := range projects {
+		n += Size(p.Path)
+	}
+	return n
+}
+
+// cleanStopFile records an orderly stop of the agent and the boot it
+// happened in.
+const cleanStopFile = "clean-stop"
+
+// MarkCleanStop records that the agent stopped in order during boot bootID
+// ("" where the system has no boot identity).
+func MarkCleanStop(root, bootID string) error {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(root, cleanStopFile), []byte(bootID+"\n"), 0o600)
+}
+
+// DiscardAfterUncleanStop runs when the agent starts, before any attempt:
+// unless the last stop was orderly and in the current boot, it removes
+// every project cache. The caches do not sync their files, so after a host
+// crash an entry can have the right size and wrong (zero) contents, which
+// every later run would read. A missing mark (a killed agent, a first
+// start) counts as unclean. The mark is removed, so a crash of this run
+// leaves none. It answers how many project caches it removed and the
+// names of those it could not remove.
+func DiscardAfterUncleanStop(root, bootID string) (int, []string) {
+	mark := filepath.Join(root, cleanStopFile)
+	b, err := os.ReadFile(mark)
+	clean := err == nil && strings.TrimSpace(string(b)) == bootID
+	_ = os.Remove(mark)
+	failed := RemoveLeftovers(root)
+	if clean {
+		return 0, failed
+	}
+	projects, _ := Projects(root)
+	removed := 0
+	for _, p := range projects {
+		dir, err := Retire(root, p)
+		if err == nil {
+			err = Remove(dir)
+		}
+		if err != nil {
+			failed = append(failed, p.ID)
+			continue
+		}
+		removed++
+	}
+	return removed, failed
 }

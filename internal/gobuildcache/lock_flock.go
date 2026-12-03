@@ -24,7 +24,10 @@ func (l *fileLock) tryExclusive() bool {
 	return syscall.Flock(int(l.f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
 }
 
-// shared waits for a shared lock, converting an exclusive one.
-func (l *fileLock) shared() error { return syscall.Flock(int(l.f.Fd()), syscall.LOCK_SH) }
+// tryShared takes a shared lock without waiting, converting an exclusive
+// one.
+func (l *fileLock) tryShared() bool {
+	return syscall.Flock(int(l.f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil
+}
 
 func (l *fileLock) release() { _ = l.f.Close() }

@@ -176,6 +176,7 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	job.SourceExcerptEditions = j.SourceExcerptEditions
 	if domain.ValidID(j.ProjectID) {
 		job.ProjectID = j.ProjectID
+		job.GoBuildCacheRefused = ag.goBuildCacheRefusal()
 	}
 	// The node's own upper bound: the operator's per-root grants, or
 	// everything under the project policy.
