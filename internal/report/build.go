@@ -167,6 +167,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	obsSeen := map[string]bool{}
 	findSeen := map[string]bool{}
 	var snippets, documentSnippets map[sourceexcerpt.Key][]sourceexcerpt.Excerpt
+	var omittedExcerpts map[sourceexcerpt.Key]string
 	var legacyExcerpts, excerptsRefused bool
 	var goGraphs []gograph.Document
 	graphTasks := map[string]bool{}
@@ -252,6 +253,10 @@ func Build(in Input, reg *Registry) (Report, error) {
 							}
 							key := item.Key()
 							windows[key] = append(windows[key], item.Excerpt)
+						}
+						omittedExcerpts = make(map[sourceexcerpt.Key]string, len(doc.Omitted))
+						for _, o := range doc.Omitted {
+							omittedExcerpts[o.Key()] = o.Reason
 						}
 						decoderOf[art.ID] = sourceexcerpt.MediaType + ";schema_version=" + doc.SchemaVersion
 					}
@@ -491,7 +496,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	composeSections(&r, in, states, keys, rm != nil, oversized)
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
-	attachExcerpts(&r, snippets, documentSnippets, legacyExcerpts)
+	attachExcerpts(&r, snippets, documentSnippets, omittedExcerpts, legacyExcerpts)
 	// The pull-request section counts changed files sent to the model only
 	// when the run sent the model a request: a run without a model (whose
 	// records hold calls with no request) says so instead of "0 of N sent".

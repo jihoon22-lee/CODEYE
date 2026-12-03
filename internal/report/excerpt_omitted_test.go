@@ -48,7 +48,7 @@ func TestAttachExcerptsStatesWhyCitedTextIsMissing(t *testing.T) {
 		CodeReview: &CodeReviewSection{FindingIDs: []string{"review_investigate_1"}}, Documents: &DocumentsSection{}, Environment: &EnvironmentSection{},
 	}
 	r.Secrets = &SecretsSection{Detections: []SecretDetection{{Path: &secret}}}
-	attachExcerpts(&r, snippets, nil, false)
+	attachExcerpts(&r, snippets, nil, nil, false)
 
 	model := r.Findings[1].Evidence
 	if model[0].Excerpt == nil || model[0].ExcerptOmitted != "" {
@@ -86,7 +86,7 @@ func TestAttachExcerptsSpendsTheBudgetOnModelFindingsFirst(t *testing.T) {
 	r := Report{Export: Export{IncludeCode: true},
 		Findings:   []Finding{{ID: "fnd_lint", Evidence: tool}, {ID: "review_investigate_1", Evidence: model}},
 		CodeReview: &CodeReviewSection{FindingIDs: []string{"review_investigate_1"}}, Documents: &DocumentsSection{}, Environment: &EnvironmentSection{}, Secrets: &SecretsSection{}}
-	attachExcerpts(&r, snippets, nil, false)
+	attachExcerpts(&r, snippets, nil, nil, false)
 	for _, e := range r.Findings[1].Evidence {
 		if e.Excerpt == nil {
 			t.Errorf("model evidence %s lost its excerpt to the tool findings (%q)", e.ID, e.ExcerptOmitted)
@@ -243,7 +243,7 @@ func TestAttachExcerptsNamesTheBudgetForADocumentWindow(t *testing.T) {
 		Findings:   []Finding{{ID: "review_investigate_1", Evidence: append(tool, evidence)}},
 		CodeReview: &CodeReviewSection{FindingIDs: []string{"review_investigate_1"}}, Documents: &DocumentsSection{}, Environment: &EnvironmentSection{},
 		Secrets: &SecretsSection{}}
-	attachExcerpts(&r, snippets, map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {doc}}, false)
+	attachExcerpts(&r, snippets, map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {doc}}, nil, false)
 	got := r.Findings[0].Evidence[len(tool)]
 	if got.Excerpt != nil || got.ExcerptOmitted != ReasonExcerptReportBudget {
 		t.Fatalf("document evidence: excerpt %v, reason %q, want %s", got.Excerpt, got.ExcerptOmitted, ReasonExcerptReportBudget)

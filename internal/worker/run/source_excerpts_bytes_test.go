@@ -13,12 +13,12 @@ import (
 // bulkySnapshot serves model ranges of nearly the 1,800-byte window cap.
 type bulkySnapshot struct{ fakeSnapshot }
 
-func (bulkySnapshot) Range(_ source.Entry, start, _ int) (sourceexcerpt.Excerpt, bool) {
+func (bulkySnapshot) Range(_ source.Entry, start, _ int) (sourceexcerpt.Excerpt, string) {
 	var lines []string
 	for range 20 {
 		lines = append(lines, strings.Repeat("z", 84))
 	}
-	return sourceexcerpt.Excerpt{StartLine: start, EndLine: start + 19, Text: strings.Join(lines, "\n")}, true
+	return sourceexcerpt.Excerpt{StartLine: start, EndLine: start + 19, Text: strings.Join(lines, "\n")}, ""
 }
 
 // TC-452: 250 near-cap finding citations would fill the 384 KiB byte cap on
@@ -62,7 +62,7 @@ func TestSourceExcerptsByteFloorsKeepEveryClass(t *testing.T) {
 	}
 	g.diagnostics = [][]excerptRequest{diags}
 
-	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true)
+	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true, false)
 	body, err := sourceexcerpt.Encode(doc)
 	if err != nil || len(body) > sourceexcerpt.MaxBytes {
 		t.Fatalf("bundle of %d bytes, %v", len(body), err)
@@ -106,7 +106,7 @@ func TestSourceExcerptsRetryWindowsTheBudgetRefused(t *testing.T) {
 	rec.Candidates = []record.Candidate{{CandidateText: record.CandidateText{ID: "investigate_1", Evidence: cited}}}
 	g.addRecord(rec, false)
 	first := excerptGroups{findings: g.findings, ends: g.ends}
-	doc := first.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true)
+	doc := first.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true, false)
 	body, _ := sourceexcerpt.Encode(doc)
 	// With no other class, the findings use the floors too: the bundle ends
 	// within one window of the byte cap.
@@ -124,7 +124,7 @@ func TestSourceExcerptsStayNarrowForAnOlderController(t *testing.T) {
 		files[spec] = source.Entry{Path: spec, SHA256: "sha-" + spec, Kind: "file"}
 		g.addRecord(syntheticReview(spec, 60, 0), false)
 	}
-	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, false)
+	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, false, false)
 	if len(doc.Items) != sourceexcerpt.NarrowMaxItems || doc.SchemaVersion != sourceexcerpt.Version {
 		t.Fatalf("%d windows as %s, want %d as %s", len(doc.Items), doc.SchemaVersion, sourceexcerpt.NarrowMaxItems, sourceexcerpt.Version)
 	}
