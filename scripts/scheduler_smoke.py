@@ -4,7 +4,9 @@
 그 agent가 시작하는 실제 worker 프로세스를 사용한다. fixture handler는 시험용이며 분석 결과가 아니다.
 시나리오: TC-71 0→2→0, TC-72 busy3→max1 drain, TC-73 pool·project 예산 대기 사유,
 TC-74 agent SIGKILL·재시작과 controller 재시작에서 시작 명령 중복 없음, TC-75 lease 만료 뒤 늦은 complete 409,
-TC-490 소스·도구·설정이 같은 두 번째 예약 실행의 생략과 그 다시 시도의 분석.
+TC-490 소스·도구·설정이 같은 두 번째 예약 실행의 생략과 그 다시 시도의 분석,
+TC-505·506 controller 보존 정리(기본 report는 세기만, apply로 다시 시작하면 오래된 원시 산출물을 지움),
+TC-500·501 실행 중인 run이 있는 프로젝트의 백그라운드 삭제가 controller 재시작을 넘어 끝남.
 """
 from contextlib import ExitStack
 import json
@@ -13,7 +15,7 @@ import signal
 import socket
 import subprocess
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 from node_smoke import Session, wait_for
@@ -335,6 +337,72 @@ def run(base, root, env):
         assert forced["status"] in ("completed", "partial") and forced["snapshot_id"] and forced["trigger"]["kind"] == "manual", forced
         assert forced["inputs_reason"] == "not_scheduled", forced
         log("TC-490 unchanged scheduled run skipped with its basis; its retry analysed: ok")
+
+        # --- TC-505·506: controller 보존 정리 --------------------------------------------------------------
+        # 기본(report)으로 띄운 controller는 시작하며 한 번 세기만 했다. 관리자 화면의 경로가 그 결과를 보인다.
+        cli("user", "admin", "--id", user, "--set")
+        view = session.request("GET", "admin/retention")
+        assert view["mode"] == "report" and view["controller"] and view["controller"]["mode"] == "report", view
+        assert view["controller"]["removed"] == 0 and view["controller"]["outcome"] == "succeeded", view
+        assert count("SELECT count(*) FROM artifacts WHERE content_removed_at IS NOT NULL") == 0, "report 정리가 지움"
+        # 하루가 지난 것처럼 정리 기록과 산출물을 옮기고 apply로 다시 시작하면, 시작하며 오래된 원시 산출물을 지운다.
+        controller.send_signal(signal.SIGINT)
+        assert controller.wait(timeout=35) == 0
+        children.remove(controller)
+        scalar("BEGIN; SET LOCAL session_replication_role=replica; "
+               "UPDATE artifacts SET created_at=created_at-interval '40 days'; "
+               "UPDATE retention_sweeps SET started_at=started_at-interval '2 days', finished_at=finished_at-interval '2 days'; COMMIT")
+        raw = count("SELECT count(*) FROM artifacts a JOIN runs r ON r.id=a.run_id WHERE a.role IN ('stdout','stderr','raw_output','other')"
+                    " AND r.status IN ('completed','partial','failed','cancelled','skipped')")
+        serve_argv += ["--retention-mode", "apply", "--retention-older-than", "720h"]
+        controller = spawn(serve_argv, env, directory / "controller3.log")
+        children.append(controller)
+        wait_for("controller 재시작(apply)", ready, children)
+        sweep = wait_for("apply 정리", lambda: (lambda v: v["controller"] if v["controller"] and v["controller"]["mode"] == "apply"
+                                                  and v["controller"]["finished_at"] else None)(session.request("GET", "admin/retention")), children)
+        marked = count("SELECT count(*) FROM artifacts WHERE content_removed_at IS NOT NULL")
+        assert sweep["outcome"] == "succeeded" and sweep["failed"] == 0 and sweep["detail"].get("marked_rows", 0) == marked, sweep
+        assert count("SELECT count(*) FROM retention_files") == 0, "지울 차례의 파일이 남음"
+        assert count("SELECT count(*) FROM audit_events WHERE action='storage.retention_applied' AND actor_kind='system'") >= (1 if marked else 0)
+        assert status(first)["report"]["revision"] == analysed["report"]["revision"], "보존 정리가 보고서를 지움"
+        log(f"TC-505/506 retention: report counted, apply marked {marked} of {raw} raw rows and removed {sweep['removed']} files: ok")
+
+        # --- TC-500·501: 실행 중인 run이 있는 프로젝트의 백그라운드 삭제가 controller 재시작을 넘어 끝난다 ----
+        (source / projects_dirs[2] / "codeye-fixture-mode").write_text("sleep\n")
+        busy = session.enqueue(target)
+        wait_status(busy, "running", children)
+        agent.send_signal(signal.SIGSTOP)
+        deletion = session.request("DELETE", f"projects/{target}")
+        assert deletion["state"] == "running" and deletion["project_id"] == target, deletion
+        try:
+            session.request("GET", f"projects/{target}")
+            hidden = False
+        except HTTPError as error:
+            hidden = error.code == 404
+        assert hidden, "삭제를 요청한 프로젝트가 404가 아님"
+        time.sleep(3)
+        waiting = session.request("GET", f"project-deletions/{target}")
+        assert waiting["state"] == "running" and waiting["phase"] == "cancelling_runs" and waiting["rows_deleted"] == 0, waiting
+        assert count(f"SELECT count(*) FROM runs WHERE project_id='{target}'") > 0
+        controller.send_signal(signal.SIGINT)
+        assert controller.wait(timeout=35) == 0
+        children.remove(controller)
+        controller = spawn(serve_argv, env, directory / "controller4.log")
+        children.append(controller)
+        wait_for("controller 재시작(삭제 중)", ready, children)
+        agent.send_signal(signal.SIGCONT)
+        done = wait_for("백그라운드 삭제 완료", lambda: (lambda d: d if d["state"] != "running" else None)(
+            session.request("GET", f"project-deletions/{target}")), children, timeout=120)
+        assert done["state"] == "completed" and done["phase"] == "done" and done["finished_at"], done
+        assert done["files_failed"] == 0 and done["files_removed"] + done["files_kept"] <= done["files_total"], done
+        left = scalar("SELECT coalesce(string_agg(c.relname, ','), '') FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid "
+                      "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE a.attname='project_id' AND c.relkind='r' AND n.nspname=current_schema() "
+                      "AND c.relname NOT IN ('audit_events','project_deletions','project_deletion_files')")
+        for table in filter(None, left.split(",")):
+            assert count(f"SELECT count(*) FROM {table} WHERE project_id='{target}'") == 0, table
+        assert count(f"SELECT count(*) FROM runs WHERE id='{busy}'") == 0
+        assert count(f"SELECT count(*) FROM audit_events WHERE action='project.deleted' AND project_id='{target}'") == 1
+        log("TC-500/501 deletion with a running run across a controller restart: ok")
 
         # 정상 종료: agent는 SIGINT로 워커 정리 후 0으로 끝나야 한다.
         agent.send_signal(signal.SIGINT)
