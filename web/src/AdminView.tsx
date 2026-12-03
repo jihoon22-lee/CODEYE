@@ -11,6 +11,7 @@ import { ko as t } from './locales/ko';
 import { RuntimePathForm } from './RuntimePathForm';
 import { OpenCodeSettings } from './OpenCodeSettings';
 import { ErrorNote } from './RunPanel';
+import { RetentionPanel } from './RetentionPanel';
 import type { SessionController } from './session';
 
 // The administrator area: accounts, the service (the address to share and its switches), the approved Git hosts and the server-wide
@@ -98,6 +99,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
       {tab === 'service' && current?.service_origin && current.service_addresses.length > 1 && <ServiceAddresses addresses={current.service_addresses} />}
       {tab === 'users' && <AdminUsers api={api} me={me} users={users} onChanged={reloadUsers} onForbidden={forbidden} />}
       {tab === 'service' && <ServiceSwitches api={api} settings={current} error={settings.error} loading={settings.loading} reload={settings.reload} onSaved={settings.set} onForbidden={forbidden} />}
+      {tab === 'service' && <RetentionPanel api={api} onForbidden={forbidden} />}
       {tab === 'runtimes' && <RuntimePathForm api={api} onForbidden={forbidden} />}
       {tab === 'opencode' && <OpenCodeSettings api={api} onForbidden={forbidden} />}
       {tab === 'providers' && <Providers api={api} onForbidden={forbidden} />}

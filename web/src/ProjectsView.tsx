@@ -1,3 +1,4 @@
+import { ProjectDeletions } from './ProjectDeletions';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api, type Project, type ProjectDeletion, type ProjectFilter, type ProjectPage, type Provider, type Setup, type SourceRoot } from './api';
@@ -195,7 +196,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
     wake();
   }, [commit, wake, filter]);
   const removed = useCallback((d: ProjectDeletion) => {
-    commit(latest.current.filter(p => p.id !== d.id));
+    commit(latest.current.filter(p => p.id !== d.project_id));
     setOpened(null);
     setDeleted(d);
     navigate({ view: 'projects' }, { replace: true });
@@ -261,10 +262,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
       <h1 id="projects-title">{p.title}</h1>
       <p>{p.intro}</p>
     </section>
-    {deleted && <div role="status" className="notice">
-      <p>{l.deleted(deleted.name)}</p>
-      {deleted.artifact_files_left > 0 && <p className="small">{l.deletedFilesLeft(deleted.artifact_files_left)}</p>}
-    </div>}
+    <ProjectDeletions api={api} requested={deleted} />
     {create}
     {list}
   </>;

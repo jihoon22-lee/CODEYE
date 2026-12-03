@@ -56,10 +56,6 @@ const (
 	AuditProjectArchived       = "project.archived"
 	AuditProjectUnarchived     = "project.unarchived"
 	AuditProjectDeleted        = "project.deleted"
-	// AuditProjectDeletionRequested and AuditProjectDeletionRetried: a
-	// background deletion was asked for, or a failed one run again.
-	AuditProjectDeletionRequested = "project.deletion_requested"
-	AuditProjectDeletionRetried   = "project.deletion_retried"
 	AuditRunRequested          = "run.requested"
 	AuditRunCancelRequested    = "run.cancel_requested"
 	AuditRecoveryConfirmed     = "run.recovery_confirmed"
@@ -78,6 +74,13 @@ const (
 	AuditArtifactQuotaSet      = "scheduler.artifact_quota_set"
 	AuditRetentionApplied      = "storage.retention_applied"
 	AuditStaleRejected         = "attempt.stale_rejected"
+)
+
+// Background project deletion (AuditProjectDeletionRequested when it is
+// asked for, AuditProjectDeletionRetried when a failed one runs again).
+const (
+	AuditProjectDeletionRequested = "project.deletion_requested"
+	AuditProjectDeletionRetried   = "project.deletion_retried"
 )
 
 // auditDetailKeys are the only members an audit detail may carry. Every
@@ -326,6 +329,7 @@ var auditActions = map[string]bool{
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
 	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
 	AuditProjectUnarchived: true, AuditProjectDeleted: true, AuditLoginEmailSet: true, AuditUserEnabled: true, AuditGitHubChecked: true,
+	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true,
 }
 
 // AuditActions lists the closed action vocabulary.

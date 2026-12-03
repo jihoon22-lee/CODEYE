@@ -35,6 +35,12 @@ const RUNS = {
   next_cursor: null,
 };
 
+const DELETION = {
+  project_id: 'p1', project_name: 'sample', requested_at: '2026-12-01T00:00:00Z', state: 'running', phase: 'cancelling_runs', step: 0, steps: 23,
+  runs_total: 3, rows_deleted: 0, files_total: 0, files_removed: 0, files_kept: 0, files_failed: 0, retries: 0,
+  waiting_reason: null, failure_reason: null, conflict_table: null, blocking_runs: [], updated_at: '2026-12-01T00:00:00Z', finished_at: null,
+};
+
 describe('addresses for every screen', () => {
   it('records screens and tabs in the address; Back and Forward return to them', async () => {
     renderApp(backend({ 'GET /api/v1/projects/p1/runs': () => json(200, RUNS) }));
@@ -440,7 +446,7 @@ describe('project management', () => {
   it('deletes only after the exact name is typed, then returns to the list and says what happened', async () => {
     const { calls } = renderApp(backend({
       'GET /api/v1/projects': () => json(200, { items: [{ ...PROJECT, can_delete: true }], next_cursor: null }),
-      'DELETE /api/v1/projects/p1': () => json(200, { id: 'p1', name: 'sample', runs: 3, artifact_files_removed: 4, artifact_files_left: 0 }),
+      'DELETE /api/v1/projects/p1': () => json(202, DELETION),
     }), { hash: '#/projects/p1/manage' });
     await flush();
     for (const item of t.projectManage.deleteItems) expect(screen.getByText(item)).toBeTruthy();
@@ -454,7 +460,25 @@ describe('project management', () => {
     await flush();
     expect(calls.some(c => c.method === 'DELETE' && c.url === '/api/v1/projects/p1')).toBe(true);
     expect(window.location.hash).toBe('#/projects');
-    expect(screen.getByRole('status').textContent).toContain(t.projectList.deleted('sample'));
+    expect(screen.getByRole('status').textContent).toContain(t.projectDeletion.requested('sample'));
+    expect(screen.getByText(t.projectDeletion.states.running)).toBeTruthy();
+  });
+
+  it('shows a failed deletion with its reason and starts it again on request', async () => {
+    const failed = { ...DELETION, state: 'failed', phase: 'removing_files', files_total: 4, files_removed: 3, files_failed: 1, failure_reason: 'artifact_files_not_removed' };
+    let state: Record<string, unknown> = failed;
+    const { calls } = renderApp(backend({
+      'GET /api/v1/project-deletions': () => json(200, { items: [state] }),
+      'POST /api/v1/project-deletions/p1/retry': () => { state = { ...failed, state: 'running', failure_reason: null, files_failed: 0, retries: 1 }; return json(200, state); },
+    }), { hash: '#/projects' });
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain(t.projectDeletion.failures.artifact_files_not_removed);
+    expect(screen.getByText(t.projectDeletion.files(3, 0, 1, 4))).toBeTruthy();
+    click(t.projectDeletion.retry);
+    await flush();
+    expect(calls.some(c => c.method === 'POST' && c.url === '/api/v1/project-deletions/p1/retry')).toBe(true);
+    expect(screen.getByText(t.projectDeletion.states.running)).toBeTruthy();
+    expect(screen.queryByText(t.projectDeletion.retry)).toBeNull();
   });
 
   it('explains a refused deletion while a run is still going, and hides deletion from a manager', async () => {

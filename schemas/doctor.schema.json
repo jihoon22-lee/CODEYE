@@ -852,6 +852,35 @@
             ]
           }
         },
+        "retention": {
+          "description": "Periodic retention as configured (retention, with its defaults): report counts what is older than the age and removes nothing; apply removes it; off runs no sweep. The sweeps' results are in codeye status and the administrator's service tab.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "every_hours",
+            "older_than_days"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "off",
+                "report",
+                "apply"
+              ]
+            },
+            "every_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 720
+            },
+            "older_than_days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            }
+          }
+        },
         "tls": {
           "description": "End date of the certificate file the service serves with (tls_cert); for a chain file, of the certificate that expires first. Absent without a certificate file. The service loads the file at start, so a renewed file needs a restart.",
           "type": "object",

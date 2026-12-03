@@ -114,6 +114,7 @@ function DeleteControl({ api, project, onDeleted, onForbidden }: Common & { onDe
     <ul>{t.deleteItems.map(item => <li key={item}>{item}</li>)}</ul>
     <p className="small">{t.deleteKept}</p>
     <p className="small">{t.deleteActive}</p>
+    <p className="small">{t.deleteBackground}</p>
     <label className="field">{t.deleteConfirmLabel(project.name)}
       <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
     </label>
