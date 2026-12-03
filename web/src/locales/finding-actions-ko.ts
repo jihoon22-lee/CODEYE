@@ -87,4 +87,15 @@ export const findingIssueKo = {
     issue_rejected: 'GitHub가 이 이슈를 받지 않았습니다(내용 검증 실패나 크기 제한). 다시 보내도 같은 결과입니다.',
   } as Record<string, string>,
   unavailable: '지금은 이 발견의 GitHub 이슈를 만들 수 없습니다.',
+  // The permission check before the button (docs/GITHUB.md#권한-확인): the fact GitHub reported, and
+  // what to do; unknown and not checked keep the button with a note.
+  permissionFact: {
+    classic_scope_missing: '플랫폼 토큰에 repo(공개 저장소는 public_repo) scope가 없습니다.',
+    github_forbidden: 'GitHub가 플랫폼 토큰의 이슈 읽기를 거부했습니다(fine-grained 토큰이면 Issues 권한이 없습니다).',
+    installation_excludes_repository: 'GitHub App 설치에 이 저장소가 들어 있지 않습니다.',
+  } as Record<string, string>,
+  permissionWhere: '관리자는 관리 > Git 공급자 > 권한 확인에서 이 저장소를 확인하고, 플랫폼 토큰에 이슈 쓰기 권한(classic 토큰의 repo, fine-grained 토큰의 Issues: Read and write)을 줄 수 있습니다.',
+  permissionUnknown: 'GitHub가 플랫폼 토큰의 이슈 쓰기 권한을 알려 주지 않아 미리 확인하지 못했습니다. 만들 때 GitHub가 거부하면 그 이유를 보입니다.',
+  permissionNotChecked: '플랫폼 토큰의 이슈 쓰기 권한을 확인하지 못했습니다(GitHub 연결·요청 한도). 만들 때 GitHub가 판단합니다.',
+  permissionCheckedAt: (when: string) => `권한 확인: ${when}`,
 };

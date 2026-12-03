@@ -18,11 +18,16 @@ export type FindingIssue = {
 
 export type FindingIssuePreview = { title: string; body: string; include_code: boolean; repository: string; host: string };
 
+// The write_issues permission check behind the button (docs/GITHUB.md#권한-확인). state and reason are
+// open strings; only missing takes the button away, and that is the server's decision (can_create).
+export type FindingIssuePermission = { state: string; reason: string; token_kind: string; checked_at: string };
+
 export type FindingIssueState = {
   issue: FindingIssue | null;
   can_create: boolean;
   unavailable_reason: string | null; // open string: an unknown reason is shown with a generic text
   preview: FindingIssuePreview | null;
+  github_permission?: FindingIssuePermission | null;
 };
 
 export type FindingIssueCreated = { issue: FindingIssue; created: boolean; adopted: boolean; existing: boolean };
@@ -84,6 +89,11 @@ function parseIssue(v: unknown): FindingIssue {
   };
 }
 
+function parsePermission(v: unknown): FindingIssuePermission {
+  const o = rec(v);
+  return { state: str(o.state), reason: str(o.reason), token_kind: str(o.token_kind), checked_at: str(o.checked_at) };
+}
+
 export function parseFindingIssueState(v: unknown): FindingIssueState {
   const o = rec(v);
   let preview: FindingIssuePreview | null = null;
@@ -96,6 +106,7 @@ export function parseFindingIssueState(v: unknown): FindingIssueState {
     can_create: bool(o.can_create),
     unavailable_reason: o.unavailable_reason === null || o.unavailable_reason === undefined ? null : str(o.unavailable_reason),
     preview,
+    github_permission: o.github_permission === null || o.github_permission === undefined ? null : parsePermission(o.github_permission),
   };
 }
 

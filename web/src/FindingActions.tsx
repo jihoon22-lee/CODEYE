@@ -248,12 +248,25 @@ function FindingIssueBlock({ api, runID, revision, findingID, title }: { api: Ap
     </>;
   } else if (!load.value.can_create || !load.value.preview) {
     const reason = load.value.unavailable_reason;
-    body = <p className="small">{reason && Object.hasOwn(fi.reasons, reason) ? fi.reasons[reason] : fi.unavailable}</p>;
+    const permission = load.value.github_permission;
+    // A permission GitHub reported missing: the fact, and where it is granted.
+    const missing = permission?.state === 'missing' ? permission : null;
+    body = <>
+      <p className="small">{reason && Object.hasOwn(fi.reasons, reason) ? fi.reasons[reason] : fi.unavailable}</p>
+      {missing && <p className="small" data-permission-reason={missing.reason}>
+        {Object.hasOwn(fi.permissionFact, missing.reason) ? `${fi.permissionFact[missing.reason]} ` : ''}
+        {reason === 'issue_write_forbidden' ? `${fi.permissionWhere} ` : ''}
+        {fi.permissionCheckedAt(formatInstant(missing.checked_at))}
+      </p>}
+    </>;
   } else {
     const p = load.value.preview;
     const stale = p.include_code !== includeCode;
+    const permission = load.value.github_permission;
     body = <>
       <p className="small">{fi.target(p.repository)} {fi.account}</p>
+      {permission?.state === 'unknown' && <p className="small" role="note">{fi.permissionUnknown}</p>}
+      {permission?.state === 'not_checked' && <p className="small" role="note">{fi.permissionNotChecked}</p>}
       <label className="finding-issue-choice">
         <input type="checkbox" checked={includeCode} disabled={pending} onChange={e => setIncludeCode(e.target.checked)} aria-describedby={id + '-code'} />
         {' '}{fi.includeCode}
