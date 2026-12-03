@@ -249,6 +249,13 @@ func isoCases() map[string]isoCase {
 		"admin.users.create":    {need: adminRole, ok: 201, body: func(w *isoWorld) any { return map[string]string{"username": w.name("a")} }},
 		"admin.users.disable":   {need: adminRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.namedUser()} }},
 		"admin.users.set_admin": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.namedUser()} }, body: func(*isoWorld) any { return map[string]bool{"is_admin": true} }},
+		"admin.users.enable": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string {
+			u := w.namedUser()
+			if err := w.e.store.DisableUser(context.Background(), u); err != nil {
+				w.e.t.Fatal(err)
+			}
+			return []string{u}
+		}},
 		"admin.users.reset_password": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string {
 			return []string{w.e.account(w.name("r"), "a long enough passphrase", false)}
 		}},

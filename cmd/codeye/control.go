@@ -45,6 +45,8 @@ func runControl(ctx context.Context, args []string, out, stderr io.Writer) (code
 		cmd = userCreate
 	case "user disable":
 		cmd = userDisable
+	case "user enable":
+		cmd = userEnable
 	case "user passwd":
 		cmd = userPasswd
 	case "user list":

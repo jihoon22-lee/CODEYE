@@ -122,6 +122,19 @@ func TestUserAccountCommands(t *testing.T) {
 	if code, _, _ := cli(t, "user", "disable", "--id", bob, "--username", "bob"); code != 2 {
 		t.Fatal("both --id and --username accepted")
 	}
+	// TC-482: the operator enables the disabled administrator again; a second enable changes nothing.
+	if code, out, errOut := cli(t, "user", "enable", "--username", "admin.one"); code != 0 || !strings.Contains(out, "user enabled") {
+		t.Fatalf("enable: %d %s %s", code, out, errOut)
+	}
+	if code, out, _ := cli(t, "user", "enable", "--username", "admin.one"); code != 0 || !strings.Contains(out, "already enabled") {
+		t.Fatalf("enable again: %d %s", code, out)
+	}
+	if code, _, _ := cli(t, "user", "enable", "--username", "nobody.here"); code != 1 {
+		t.Fatal("unknown user enabled")
+	}
+	if code, _, errOut := cli(t, "user", "disable", "--username", "admin.one"); code != 0 {
+		t.Fatal(errOut)
+	}
 
 	code, out, _ = cli(t, "user", "list")
 	var list struct {
@@ -139,7 +152,7 @@ func TestUserAccountCommands(t *testing.T) {
 	// Every change is audited as the operator.
 	var rows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_kind='operator_cli' AND action IN
-		('user.created','auth.password_set','user.admin_granted','user.disabled')`).Scan(&rows); err != nil || rows != 6 {
+		('user.created','auth.password_set','user.admin_granted','user.disabled','user.enabled')`).Scan(&rows); err != nil || rows != 8 {
 		t.Fatalf("operator audit rows %d %v", rows, err)
 	}
 	var leaked int

@@ -67,15 +67,15 @@ export type AuditFilter = { since?: string; until?: string; actor?: string; acti
 // The closed action list of api/openapi.yaml AuditAction, in its order.
 export const AUDIT_ACTIONS = [
   'auth.login_succeeded', 'auth.login_failed', 'auth.login_throttled', 'auth.logout', 'auth.password_changed',
-  'auth.password_change_failed', 'auth.password_set', 'auth.password_reset', 'auth.login_link_issued',
-  'user.created', 'user.disabled', 'user.admin_granted', 'user.admin_revoked',
+  'auth.password_change_failed', 'auth.password_set', 'auth.password_reset', 'auth.login_link_issued', 'auth.login_email_set',
+  'user.created', 'user.disabled', 'user.enabled', 'user.admin_granted', 'user.admin_revoked',
   'source_root.added', 'source_root.granted', 'source_root.grant_revoked', 'provider.added',
   'project.registered', 'project.revised', 'project.member_set', 'project.member_removed',
   'run.requested', 'run.cancel_requested', 'report.exported', 'finding_review.recorded', 'finding_issue.created',
   'schedule.created', 'schedule.updated', 'schedule.deleted',
   'node.enrollment_token_created', 'node.enrollment_token_revoked', 'node.enrolled', 'node.revoked',
   'pool.policy_set', 'scheduler.limits_set', 'scheduler.artifact_quota_set', 'attempt.stale_rejected',
-  'source_root.everyone_set', 'service.settings_set', 'account.github_token_set', 'account.github_token_removed',
+  'source_root.everyone_set', 'service.settings_set', 'account.github_token_set', 'account.github_token_removed', 'github.credential_checked',
   'project.renamed', 'project.archived', 'project.unarchived', 'project.deleted',
 ] as const;
 

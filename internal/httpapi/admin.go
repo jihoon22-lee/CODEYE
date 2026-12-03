@@ -149,6 +149,19 @@ func (s *Server) adminDisableUser(q *request) {
 	writeJSON(q.w, http.StatusOK, viewUser(u))
 }
 
+// POST /admin/users/{id}/enable: a disabled user may sign in again (its old
+// sessions and links stay ended). Already enabled: 200 without a change.
+func (s *Server) adminEnableUser(q *request) {
+	ctx, cancel := q.ctx()
+	defer cancel()
+	u, err := s.store.EnableAccount(ctx, q.principal(), q.params[0])
+	if err != nil {
+		s.storeError(q, err)
+		return
+	}
+	writeJSON(q.w, http.StatusOK, viewUser(u))
+}
+
 func (s *Server) lastAdminError(q *request, err error) {
 	if errors.Is(err, domain.ErrConflict) {
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the last enabled administrator must stay an enabled administrator (or the user is disabled)", false)

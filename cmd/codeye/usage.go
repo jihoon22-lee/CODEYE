@@ -54,6 +54,7 @@ var usageGroups = []usageGroup{
 		{"user passwd", "codeye user passwd (--id USER_ID | --username NAME) [--password-file PATH] [--must-change] [--config PATH]", ""},
 		{"user list", "codeye user list [--config PATH]", ""},
 		{"user disable", "codeye user disable (--id USER_ID | --username NAME) [--config PATH]", ""},
+		{"user enable", "codeye user enable (--id USER_ID | --username NAME) [--config PATH]", ""},
 		{"user admin", "codeye user admin (--id USER_ID | --username NAME) (--set | --unset) [--config PATH]", ""},
 		{"source-root add", "codeye source-root add --label LABEL --path ABSOLUTE_DIR [--config PATH]", ""},
 		{"source-root grant", "codeye source-root grant --root ROOT_ID --user USER_ID [--config PATH]", ""},

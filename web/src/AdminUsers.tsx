@@ -8,7 +8,7 @@ import { copyText } from './clipboard';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 
-// Users: list, create, disable, admin role, password reset. A created or reset user's one-time
+// Users: list, create, disable and enable again, admin role, password reset. A created or reset user's one-time
 // login link is shown once, in this component's memory only: never stored, never a clickable link
 // (opening it here would sign this browser in as that user), and gone once dismissed.
 
@@ -123,7 +123,7 @@ function CreateUser({ api, onCreated, onForbidden }: { api: Api; onCreated: (r: 
   </form>;
 }
 
-type Step = 'idle' | 'confirm-disable' | 'confirm-reset' | 'sending';
+type Step = 'idle' | 'confirm-disable' | 'confirm-reset' | 'confirm-enable' | 'sending';
 
 function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: Api; user: UserView; self: boolean; onChanged: () => void; onForbidden: () => void; onIssued: (r: UserWithLink) => void }) {
   const [step, setStep] = useState<Step>('idle');
@@ -131,12 +131,13 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
   const s = t.accounts.admin;
   const name = userLabel(user);
 
-  async function send(action: 'disable' | 'admin' | 'reset') {
+  async function send(action: 'disable' | 'enable' | 'admin' | 'reset') {
     setStep('sending');
     setError(null);
     try {
       const issued = action === 'reset' ? await api.resetPassword(user.id) : null;
       if (action === 'disable') await api.disableUser(user.id);
+      else if (action === 'enable') await api.enableUser(user.id);
       else if (action === 'admin') await api.setUserAdmin(user.id, !user.is_admin);
       setStep('idle');
       // onIssued re-reads the list itself.
@@ -167,7 +168,8 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
     <td role="cell" data-label={c1}>{badges.map(b => <span key={b} className="badge role-badge">{b}</span>)}</td>
     <td role="cell" data-label={c2}>{user.last_login_at ? formatInstant(user.last_login_at) : s.neverLoggedIn}</td>
     <td role="cell" data-label={c3}>
-      {user.disabled ? null : step === 'confirm-disable' || step === 'confirm-reset'
+      {user.disabled ? <EnableAction name={name} admin={user.is_admin} step={step} setStep={setStep} onEnable={() => void send('enable')} />
+        : step === 'confirm-disable' || step === 'confirm-reset'
         ? <div role="group" aria-label={step === 'confirm-disable' ? s.disable : s.reset}>
           <p>{step === 'confirm-disable' ? <>{s.disableConfirm(name)}{self && <> {s.disableSelf}</>}</> : s.resetConfirm(name)}</p>
           <button type="button" className="danger" onClick={() => void send(step === 'confirm-disable' ? 'disable' : 'reset')}>
@@ -184,4 +186,17 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
       {error && <ErrorNote error={error} />}
     </td>
   </tr>;
+}
+
+// A disabled user's row offers one action: let the user sign in again, after a confirmation that says what comes back.
+function EnableAction({ name, admin, step, setStep, onEnable }: { name: string; admin: boolean; step: Step; setStep: (s: Step) => void; onEnable: () => void }) {
+  const s = t.accounts.admin;
+  if (step === 'confirm-enable') return <div role="group" aria-label={s.enable}>
+    <p>{s.enableConfirm(name, admin)}</p>
+    <button type="button" className="primary" onClick={onEnable}>{s.enableYes}</button>
+    <button type="button" onClick={() => setStep('idle')}>{s.enableNo}</button>
+  </div>;
+  return <div className="actions" role="group" aria-label={s.actionsFor(name)}>
+    <button type="button" onClick={() => setStep('confirm-enable')} disabled={step === 'sending'} aria-label={s.rowAction(name, s.enable)}>{s.enable}</button>
+  </div>;
 }

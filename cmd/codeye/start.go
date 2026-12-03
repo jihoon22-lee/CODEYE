@@ -516,7 +516,7 @@ func adminUser(ctx context.Context, s *postgres.Store, layout instance.Layout, o
 			return "", fmt.Errorf("cannot read the administrator user: %w", err)
 		}
 		if !active {
-			return "", errors.New("the administrator user in admin.json does not exist in this database or is disabled; restore the matching backup or use a fresh state_dir")
+			return "", fmt.Errorf("the administrator user in admin.json does not exist in this database or is disabled; if it was disabled, another administrator can enable it again in the web user list, or the operator with codeye user enable --id %s; otherwise restore the matching backup or use a fresh state_dir", id.UserID)
 		}
 		return id.UserID, ensureAdmin(ctx, s, id.UserID)
 	}

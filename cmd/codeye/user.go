@@ -183,6 +183,31 @@ func userDisable(ctx context.Context, args []string, out, stderr io.Writer) int 
 	})
 }
 
+// userEnable lets a disabled user sign in again (the API's
+// POST /admin/users/{id}/enable as the operator).
+func userEnable(ctx context.Context, args []string, out, stderr io.Writer) int {
+	var id, username string
+	if !parse("user enable", args, stderr, func(fs *flag.FlagSet) { userFlags(fs, &id, &username) }) || !oneUser(id, username, stderr) {
+		return 2
+	}
+	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
+		u, ok := findUser(ctx, s, id, username, stderr)
+		if !ok {
+			return 1
+		}
+		if u.DisabledAt == nil {
+			fmt.Fprintln(out, "user is already enabled; nothing changed")
+			return 0
+		}
+		if _, err := s.EnableAccount(ctx, postgres.OperatorPrincipal(), u.ID); err != nil {
+			fmt.Fprintln(stderr, "cannot enable user:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "user enabled; it signs in with its password or a new login link (old sessions and links stay ended)")
+		return 0
+	})
+}
+
 func userAdmin(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var id, username string
 	var set, unset bool

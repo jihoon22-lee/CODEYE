@@ -168,9 +168,11 @@ func (s *Store) CreateAccount(ctx context.Context, by Principal, in NewAccount) 
 	})
 }
 
-// DisableAccount permanently disables a user and revokes its sessions. The
-// last enabled administrator cannot be disabled (ErrConflict). Disabling an
-// already disabled user changes nothing and is not audited again.
+// DisableAccount disables a user, revokes its sessions and ends its unused
+// login links. The last enabled administrator cannot be disabled
+// (ErrConflict). Disabling an already disabled user changes nothing and is
+// not audited again. Memberships, owned projects and the administrator role
+// stay on the row; EnableAccount lets the user sign in again.
 func (s *Store) DisableAccount(ctx context.Context, by Principal, id string) (User, error) {
 	if !validIDs(id) {
 		return User{}, domain.ErrInvalid
@@ -196,11 +198,53 @@ func (s *Store) DisableAccount(ctx context.Context, by Principal, id string) (Us
 		if err != nil {
 			return User{}, err
 		}
+		// A link issued before the disable must not sign in after a later enable.
+		if err := retireLaunchTokens(ctx, tx, id); err != nil {
+			return User{}, err
+		}
 		if disabled == nil {
 			e := principalAudit(by, AuditUserDisabled).target("user", id).with(map[string]any{"sessions_revoked": tag.RowsAffected()})
 			if err := writeAudit(ctx, tx, e); err != nil {
 				return User{}, err
 			}
+		}
+		return readUser(ctx, tx, id)
+	})
+}
+
+// EnableAccount lets a disabled user sign in again. Its old sessions stay
+// revoked and no earlier login link works (both ended when it was
+// disabled, and unused links are ended here once more); the user signs in
+// with its password or a new link. Memberships, owned projects and the
+// administrator role kept on the row apply again. by must be the operator
+// or an enabled administrator (a disabled administrator is ErrForbidden).
+// Enabling an enabled user changes nothing and is not audited; an unknown
+// user is ErrNotFound.
+func (s *Store) EnableAccount(ctx context.Context, by Principal, id string) (User, error) {
+	if !validIDs(id) {
+		return User{}, domain.ErrInvalid
+	}
+	return transaction(ctx, s, func(tx pgx.Tx) (User, error) {
+		if err := requireAdmin(ctx, tx, by); err != nil {
+			return User{}, err
+		}
+		var disabled *time.Time
+		var admin bool
+		if err := tx.QueryRow(ctx, "SELECT disabled_at,is_admin FROM users WHERE id=$1 FOR UPDATE", id).Scan(&disabled, &admin); err != nil {
+			return User{}, err
+		}
+		if disabled == nil {
+			return readUser(ctx, tx, id)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", id); err != nil {
+			return User{}, err
+		}
+		if err := retireLaunchTokens(ctx, tx, id); err != nil {
+			return User{}, err
+		}
+		e := principalAudit(by, AuditUserEnabled).target("user", id).with(map[string]any{"is_admin": admin})
+		if err := writeAudit(ctx, tx, e); err != nil {
+			return User{}, err
 		}
 		return readUser(ctx, tx, id)
 	})

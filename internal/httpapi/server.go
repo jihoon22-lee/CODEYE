@@ -50,6 +50,7 @@ type Store interface {
 	ListUsers(ctx context.Context, by postgres.Principal, cursor string, limit int) (postgres.UserPage, error)
 	CreateAccount(ctx context.Context, by postgres.Principal, in postgres.NewAccount) (postgres.User, error)
 	DisableAccount(ctx context.Context, by postgres.Principal, id string) (postgres.User, error)
+	EnableAccount(ctx context.Context, by postgres.Principal, id string) (postgres.User, error)
 	SetAdmin(ctx context.Context, by postgres.Principal, id string, admin bool) (postgres.User, error)
 	ResetPassword(ctx context.Context, by postgres.Principal, id, tokenSHA256 string, ttl time.Duration) (postgres.User, error)
 	ListSourceRootAccess(ctx context.Context, by postgres.Principal) ([]postgres.SourceRootAccess, error)

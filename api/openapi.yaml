@@ -1244,7 +1244,9 @@ paths:
       x-codeye-status: implemented
       description: >-
         사용자를 비활성화하고 모든 세션을 같은 트랜잭션에서 폐기한다(열린 이벤트 스트림은 closed(unauthenticated)).
-        마지막 활성 관리자는 409. 이미 비활성이면 변경 없이 200. 되돌리는 경로는 없다. 감사 action user.disabled.
+        쓰지 않은 로그인 링크도 끝낸다. 마지막 활성 관리자는 409. 이미 비활성이면 변경 없이 200.
+        구성원·소유 프로젝트·관리자 역할은 그대로 남고 POST /admin/users/{user_id}/enable로 다시 사용하게 한다.
+        감사 action user.disabled.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       responses:
@@ -1254,6 +1256,26 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/UserView'}
         '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/users/{user_id}/enable:
+    parameters:
+      - {name: user_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: adminEnableUser
+      x-codeye-status: implemented
+      description: >-
+        비활성 사용자를 다시 사용하게 한다. 비활성화 때 끝난 세션과 로그인 링크는 살아나지 않으며 사용자는 자기
+        비밀번호나 새 로그인 링크로 로그인한다. 구성원·소유 프로젝트·관리자 역할은 비활성 동안 남아 있던 그대로 다시
+        적용된다. 이미 활성이면 변경 없이 200, 없는 사용자 404. 감사 action user.enabled(detail is_admin).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      responses:
+        '200':
+          description: 다시 사용하게 된 사용자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserView'}
+        '404': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/users/{user_id}/admin:
     parameters:
@@ -2494,8 +2516,10 @@ components:
         - auth.password_set
         - auth.password_reset
         - auth.login_link_issued
+        - auth.login_email_set
         - user.created
         - user.disabled
+        - user.enabled
         - user.admin_granted
         - user.admin_revoked
         - source_root.added
@@ -2532,6 +2556,7 @@ components:
         - service.settings_set
         - account.github_token_set
         - account.github_token_removed
+        - github.credential_checked
     AuditEvent:
       type: object
       additionalProperties: false

@@ -865,10 +865,11 @@ func TestSchema0002GuardsAndUpgradeFromInitialSchema(t *testing.T) {
 	execState(t, ctx, c, SQLStateImmutable, "UPDATE auth_sessions SET expires_at = expires_at + interval '1 day' WHERE id = $1", sess)
 	mustExec(t, ctx, c, "UPDATE auth_sessions SET revoked_at = clock_timestamp() WHERE id = $1", sess)
 	execState(t, ctx, c, SQLStateFixedReference, "UPDATE auth_sessions SET revoked_at = NULL WHERE id = $1", sess)
-	// User: disable is permanent; identity immutable.
+	// User: a disable can be undone (enable) but not re-dated; identity immutable.
 	mustExec(t, ctx, c, "UPDATE users SET display_name = 'Alice' WHERE id = $1", user)
 	mustExec(t, ctx, c, "UPDATE users SET disabled_at = clock_timestamp() WHERE id = $1", user)
-	execState(t, ctx, c, SQLStateFixedReference, "UPDATE users SET disabled_at = NULL WHERE id = $1", user)
+	execState(t, ctx, c, SQLStateFixedReference, "UPDATE users SET disabled_at = disabled_at - interval '1 day' WHERE id = $1", user)
+	mustExec(t, ctx, c, "UPDATE users SET disabled_at = NULL WHERE id = $1", user)
 	execState(t, ctx, c, SQLStateImmutable, "UPDATE users SET created_at = created_at - interval '1 day' WHERE id = $1", user)
 	execState(t, ctx, c, "23514", "UPDATE users SET display_name = '  ' WHERE id = $1", user)
 	// Source roots and providers are immutable registrations.
