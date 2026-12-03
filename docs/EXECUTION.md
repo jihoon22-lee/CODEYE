@@ -382,7 +382,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 - `uncertain`으로 보고된 attempt는 agent가 다시 검사하지 않는다. 서버 예약은 사람이 정리를 확인할 때까지 잡혀 있다([lease와 만료](#lease와-만료)).
 - claim이 commit된 뒤 `attempt_assigned` 기록 전에 agent가 죽으면 agent는 그 lease를 모른다. lease는 만료 뒤 `recovery_required`로 남고 정리 보고는 오지 않는다(이때 실행된 프로세스는 없다).
 - 소스 확보의 git 하위 프로세스는 개별 journal하지 않는다. 확보 도중 agent가 죽으면 intent가 열린 채 남아 uncertain이 된다.
-- 노드 간 snapshot 전송은 없다. 오래된 snapshot·작업 사본은 에이전트의 주기적 보존 정리를 `apply`로 켰을 때(기본값이 아니다. 기본 `report`는 세기만 한다)나 운영자의 `codeye cleanup --agent-state-dir --apply`가 지운다. 주기적 정리는 snapshot 사본을 지우기 전에 `POST /nodes/{id}/snapshot-releases`로 묻고, controller는 끝나지 않은 run이 쓰지 않는 사본만 해제하며 그 노드의 위치 기록을 같은 트랜잭션에서 지운다. 해제와 고정 snapshot 재시도는 같은 위치 행의 잠금으로 서로를 기다리므로 해제된 사본에 고정된 재시도는 생기지 않는다. 어떤 살아 있는 노드도 갖지 않은 snapshot에 묶여 대기하는 run은 controller의 주기 점검이 `snapshot_unavailable`로 끝낸다. `apply` 정리 동안 에이전트는 새 작업을 받지 않는다([운영](OPERATIONS.md#보존-정리)).
+- 노드 간 snapshot 전송은 없다. 오래된 snapshot·작업 사본은 에이전트의 주기적 보존 정리를 `apply`로 켰을 때(기본값이 아니다. 기본 `report`는 세기만 한다)나 운영자의 `codeye cleanup --agent-state-dir --apply`가 지운다. 주기적 정리는 snapshot 사본을 지우기 전에 `POST /nodes/{id}/snapshot-releases`로 묻고, controller는 끝나지 않은 run이 쓰지 않는 사본만 해제하며 그 노드의 위치 기록을 같은 트랜잭션에서 지운다. 해제와 고정 snapshot 재시도는 같은 위치 행의 잠금으로 서로를 기다리므로 해제된 사본에 고정된 재시도는 생기지 않는다. 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller의 주기 점검이 `snapshot_unavailable`로 끝내고, run 화면의 소스 단계가 그 사유로 실패를 보인다. 응답이 끊긴 노드의 위치 기록은 그대로 두므로 그 run은 노드를 기다린다. `apply` 정리 동안 에이전트는 새 작업을 받지 않는다([운영](OPERATIONS.md#보존-정리)).
 
 ## 노드 프로토콜
 

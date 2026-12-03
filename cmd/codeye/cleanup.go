@@ -47,20 +47,20 @@ type cleanupReport struct {
 }
 
 type artifactCleanup struct {
-	Cutoff        time.Time        `json:"cutoff"`
-	Rows          int              `json:"rows"`
-	Runs          int              `json:"runs"`
-	RowBytes      int64            `json:"row_bytes"`
-	ByRole        map[string]int   `json:"by_role"`
-	FreedContents int              `json:"freed_contents"`
-	FreedBytes    int64            `json:"freed_bytes"`
-	DeletedFiles  int              `json:"deleted_files"`
-	KeptFiles     int              `json:"kept_files"`
-	FailedFiles   int              `json:"failed_files"`
+	Cutoff        time.Time      `json:"cutoff"`
+	Rows          int            `json:"rows"`
+	Runs          int            `json:"runs"`
+	RowBytes      int64          `json:"row_bytes"`
+	ByRole        map[string]int `json:"by_role"`
+	FreedContents int            `json:"freed_contents"`
+	FreedBytes    int64          `json:"freed_bytes"`
+	DeletedFiles  int            `json:"deleted_files"`
+	KeptFiles     int            `json:"kept_files"`
+	FailedFiles   int            `json:"failed_files"`
 	// BusyReason: the artifact-file lock stayed held (backup_in_progress or
 	// artifact_files_busy); the files not reached stay queued.
-	BusyReason string `json:"busy_reason,omitempty"`
-	Sample        []artifactSample `json:"sample"`
+	BusyReason string           `json:"busy_reason,omitempty"`
+	Sample     []artifactSample `json:"sample"`
 }
 
 type artifactSample struct {
