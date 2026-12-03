@@ -37,6 +37,7 @@ $$;
 --          목록) → deleting_rows(표마다 정해진 수씩) → removing_files(내용 파일) → finishing(프로젝트 행과 감사) → done
 --   state: running, failed(failure_reason과 함께, 다시 시도로 running), completed(finished_at과 함께, 바뀌지 않음)
 --   waiting_reason: running인 동안 멈춘 이유(run_recovery_required, runs_finishing, backup_in_progress)
+--   conflict_table: 단계가 지난 뒤 새 행이 생겨 행 단계를 처음부터 다시 하게 한 표(외래키 제약에서 읽은 이름, 행 내용은 없다)
 --   unit_errors: 연속으로 실패한 단위 수. 정해진 수에 닿으면 failed(storage_error)로 보인다.
 
 CREATE TABLE project_deletions (
@@ -61,6 +62,7 @@ CREATE TABLE project_deletions (
     unit_errors    integer     NOT NULL DEFAULT 0 CHECK (unit_errors >= 0),
     waiting_reason text        NULL CHECK (waiting_reason IS NULL OR waiting_reason ~ '^[a-z][a-z_]{0,63}$'),
     failure_reason text        NULL CHECK (failure_reason IS NULL OR failure_reason ~ '^[a-z][a-z_]{0,63}$'),
+    conflict_table text        NULL CHECK (conflict_table IS NULL OR conflict_table ~ '^[a-z][a-z_]{0,62}$'),
     updated_at     timestamptz NOT NULL DEFAULT clock_timestamp(),
     finished_at    timestamptz NULL,
     CONSTRAINT project_deletions_failed_reason CHECK ((state = 'failed') = (failure_reason IS NOT NULL)),

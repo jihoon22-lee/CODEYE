@@ -1,0 +1,128 @@
+package agent
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+)
+
+// oldDir makes dir (with one file) and dates both 40 days back.
+func oldDir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(dir, "f")
+	if err := os.WriteFile(f, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-40 * 24 * time.Hour)
+	for _, p := range []string{f, dir} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// cacheSnapshot records root as the copy of digest in the agent's cache.
+func cacheSnapshot(t *testing.T, state, digest, root string) {
+	t.Helper()
+	b, _ := json.Marshal(snapshotEntry{ManifestDigest: digest, Root: root, CreatedAt: time.Now().UTC()})
+	f, err := os.OpenFile(filepath.Join(state, "snapshots.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitSweep(t *testing.T, fc *fakeController) nodeproto.RetentionSweepReport {
+	t.Helper()
+	select {
+	case rep := <-fc.sweepCh:
+		return rep
+	case <-time.After(20 * time.Second):
+		t.Fatal("no retention sweep reported")
+	}
+	return nodeproto.RetentionSweepReport{}
+}
+
+// TC-507 (node part): the default report mode counts old snapshot copies,
+// workspaces and retired agent directories and removes nothing; apply
+// removes them except a snapshot copy the controller says a run still
+// needs, forgets the removed copies in the snapshot cache, and reports the
+// counts.
+func TestNodeRetentionSweep(t *testing.T) {
+	for _, mode := range []string{RetentionReport, RetentionApply} {
+		t.Run(mode, func(t *testing.T) {
+			h := newHarness(t, "succeed")
+			data := filepath.Join(h.state, "data")
+			released, needed, orphan := filepath.Join(data, "acquire-released"), filepath.Join(data, "acquire-needed"), filepath.Join(data, "acquire-orphan")
+			ws := filepath.Join(data, "ws-"+domain.NewID())
+			fresh := filepath.Join(data, "ws-"+domain.NewID())
+			retired := h.state + ".retired-20300101"
+			for _, d := range []string{released, needed, orphan, ws, retired} {
+				oldDir(t, d)
+			}
+			if err := os.MkdirAll(fresh, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			dReleased, dNeeded := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			cacheSnapshot(t, h.state, dReleased, released)
+			cacheSnapshot(t, h.state, dNeeded, needed)
+			h.fc.keepSnapshots[dNeeded] = true
+
+			cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
+			cfg.RetentionMode, cfg.RetentionFirst = mode, 100*time.Millisecond
+			startAgent(t, cfg)
+			rep := waitSweep(t, h.fc)
+			exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+			if rep.Mode != mode || rep.Outcome != nodeproto.SweepSucceeded || rep.OlderThanSeconds != int64(DefaultRetentionOlderThan/time.Second) {
+				t.Fatalf("report %+v", rep)
+			}
+			if !exists(fresh) {
+				t.Fatal("a recent workspace was removed")
+			}
+			if mode == RetentionReport {
+				if rep.Candidates != 5 || rep.Removed != 0 || len(h.fc.released) != 0 {
+					t.Fatalf("report mode %+v released %v", rep, h.fc.released)
+				}
+				for _, d := range []string{released, needed, orphan, ws, retired} {
+					if !exists(d) {
+						t.Fatalf("report mode removed %s", d)
+					}
+				}
+				return
+			}
+			if rep.Candidates != 4 || rep.Removed != 4 || rep.Detail["snapshots_kept_needed"] != 1 || rep.RemovedBytes != 40 {
+				t.Fatalf("apply %+v", rep)
+			}
+			for _, d := range []string{released, orphan, ws, retired} {
+				if exists(d) {
+					t.Fatalf("%s not removed", d)
+				}
+			}
+			if !exists(needed) {
+				t.Fatal("the snapshot copy a run needs was removed")
+			}
+			c, err := openSnapshotCache(filepath.Join(h.state, "snapshots.jsonl"))
+			if err != nil || c.get(dReleased) != "" || c.get(dNeeded) != needed {
+				t.Fatalf("cache after the sweep: %v %q %q", err, c.get(dReleased), c.get(dNeeded))
+			}
+		})
+	}
+	if _, err := New(Config{ControllerURL: "http://127.0.0.1:1", StateDir: t.TempDir(), RetentionMode: "sometimes"}); err == nil {
+		t.Fatal("an unknown retention mode was accepted")
+	}
+	if _, err := New(Config{ControllerURL: "http://127.0.0.1:1", StateDir: t.TempDir(), RetentionOlderThan: time.Minute}); err == nil {
+		t.Fatal("an age under an hour was accepted")
+	}
+}

@@ -209,6 +209,19 @@ func (c *Client) Cleanup(ctx context.Context, attemptID string, req nodeproto.Cl
 	return out, err
 }
 
+// ReleaseSnapshots asks which snapshot copies no unfinished run needs.
+func (c *Client) ReleaseSnapshots(ctx context.Context, req nodeproto.SnapshotReleaseRequest) (nodeproto.SnapshotReleaseResponse, error) {
+	var out nodeproto.SnapshotReleaseResponse
+	_, err := c.postJSON(ctx, "/nodes/"+c.nodeID+"/snapshot-releases", nil, req, &out, http.StatusOK)
+	return out, err
+}
+
+// RetentionSweep reports one sweep of this node's data.
+func (c *Client) RetentionSweep(ctx context.Context, rep nodeproto.RetentionSweepReport) error {
+	_, err := c.postJSON(ctx, "/nodes/"+c.nodeID+"/retention-sweeps", nil, rep, nil, http.StatusAccepted)
+	return err
+}
+
 // retry runs fn with backoff until success, a permanent error, or ctx end.
 // Only idempotent requests are retried.
 func retry(ctx context.Context, attempts int, fn func() error) error {

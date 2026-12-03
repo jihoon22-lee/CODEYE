@@ -98,7 +98,10 @@ func (s *Server) apiRoutes() []route {
 		r("POST", "projects", "projects.create", true, true, (*Server).createProject).audits(postgres.AuditProjectRegistered),
 		r("GET", "projects/{id}", "projects.get", true, false, (*Server).getProject),
 		r("PATCH", "projects/{id}", "projects.update", true, true, (*Server).renameProject).audits(postgres.AuditProjectRenamed),
-		r("DELETE", "projects/{id}", "projects.delete", true, false, (*Server).deleteProject).audits(postgres.AuditProjectDeleted),
+		r("DELETE", "projects/{id}", "projects.delete", true, false, (*Server).deleteProject).audits(postgres.AuditProjectDeletionRequested),
+		r("GET", "project-deletions", "project_deletions.list", true, false, (*Server).listProjectDeletions),
+		r("GET", "project-deletions/{id}", "project_deletions.get", true, false, (*Server).getProjectDeletion),
+		r("POST", "project-deletions/{id}/retry", "project_deletions.retry", true, false, (*Server).retryProjectDeletion).audits(postgres.AuditProjectDeletionRetried),
 		r("PUT", "projects/{id}/archived", "projects.archive", true, true, (*Server).archiveProject).audits(postgres.AuditProjectArchived, postgres.AuditProjectUnarchived),
 		r("PUT", "projects/{id}/analysis", "projects.analysis.put", true, true, (*Server).putProjectAnalysis).audits(postgres.AuditProjectRevised),
 		r("GET", "projects/{id}/members", "members.list", true, false, (*Server).listMembers),
@@ -151,6 +154,7 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "admin/settings", "admin.settings.get", true, false, (*Server).adminGetSettings).admins(),
 		r("PUT", "admin/settings", "admin.settings.put", true, true, (*Server).adminPutSettings).admins().audits(postgres.AuditServiceSettingsSet),
 		r("GET", "audit", "audit.list", true, false, (*Server).listAudit).admins(),
+		r("GET", "admin/retention", "admin.retention.get", true, false, (*Server).adminRetention).admins(),
 	}, s.nodeRoutes()...)
 }
 
@@ -345,9 +349,7 @@ func (s *Server) storeError(q *request, err error) {
 	case errors.Is(err, postgres.ErrProjectArchived):
 		writeError(q.w, q.r, http.StatusConflict, "PROJECT_ARCHIVED", "the project is archived and takes no new run or schedule; unarchive it first", false)
 	case errors.Is(err, postgres.ErrProjectBusy):
-		writeError(q.w, q.r, http.StatusConflict, "PROJECT_HAS_ACTIVE_RUNS", "the project has a run that has not finished; cancel it or wait until it ends", false)
-	case errors.Is(err, postgres.ErrProjectTooLarge):
-		writeError(q.w, q.r, http.StatusConflict, "PROJECT_TOO_LARGE_TO_DELETE", "the project is too large to delete in one request; nothing was deleted", false)
+		writeError(q.w, q.r, http.StatusConflict, "PROJECT_HAS_ACTIVE_RUNS", "the project has a run that awaits a recovery confirmation; confirm it on the run page first", false)
 	case errors.Is(err, domain.ErrConflict):
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the request conflicts with the current state", false)
 	case errors.Is(err, domain.ErrUnsupported):

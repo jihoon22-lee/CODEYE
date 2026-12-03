@@ -192,6 +192,14 @@ type Config struct {
 	StorageQuota map[string]int64
 	// StorageLogDir locates the "logs" area (the service log directory).
 	StorageLogDir string
+	// RetentionMode (off, report or apply; empty is report), RetentionEvery
+	// and RetentionOlderThan configure the periodic sweep of this node's
+	// snapshot copies and workspaces (retention.go). RetentionFirst delays
+	// the first sweep (tests; zero is a minute).
+	RetentionMode      string
+	RetentionEvery     time.Duration
+	RetentionOlderThan time.Duration
+	RetentionFirst     time.Duration
 
 	// Timing overrides (tests); zero uses the controller's values.
 	HeartbeatInterval time.Duration
@@ -237,6 +245,9 @@ type Agent struct {
 	// storageMeasureEvery (heartbeat path).
 	quotaExceeded []string
 	quotaChecked  time.Time
+
+	// sweeping: an apply sweep removes snapshot copies; no claim starts.
+	sweeping bool
 }
 
 // storageMeasureEvery bounds how often the node storage areas are walked.
@@ -393,6 +404,19 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if cfg.StorageQuota[quota.Logs] > 0 && (cfg.StorageLogDir == "" || !filepath.IsAbs(cfg.StorageLogDir)) {
 		return nil, &ExitError{ExitUsage, "a logs quota needs an absolute --storage-log-dir"}
+	}
+	if cfg.RetentionMode == "" {
+		cfg.RetentionMode = RetentionReport
+	}
+	if cfg.RetentionEvery == 0 {
+		cfg.RetentionEvery = DefaultRetentionEvery
+	}
+	if cfg.RetentionOlderThan == 0 {
+		cfg.RetentionOlderThan = DefaultRetentionOlderThan
+	}
+	if (cfg.RetentionMode != RetentionOff && cfg.RetentionMode != RetentionReport && cfg.RetentionMode != RetentionApply) ||
+		cfg.RetentionEvery < time.Minute || cfg.RetentionOlderThan < time.Hour {
+		return nil, &ExitError{ExitUsage, "--retention-mode must be off, report or apply, --retention-every at least 1m and --retention-older-than at least 1h"}
 	}
 	if cfg.ToolPath == "" {
 		cfg.ToolPath = "/usr/bin:/bin"
@@ -562,6 +586,9 @@ func (ag *Agent) Run(ctx context.Context) error {
 		ag.probe(ctx)
 	}
 
+	if ag.cfg.RetentionMode != RetentionOff {
+		go ag.retentionLoop(ag.ctx)
+	}
 	revoked := false
 	if err := ag.heartbeat(ctx); IsUnauthenticated(err) {
 		revoked = true

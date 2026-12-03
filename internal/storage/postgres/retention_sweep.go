@@ -120,7 +120,7 @@ func (s *Store) BeginControllerSweep(ctx context.Context, mode string, olderThan
 		var due bool
 		err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM retention_sweeps WHERE scope='controller' AND finished_at IS NULL)
 			AND COALESCE((SELECT (w.started_at<clock_timestamp()-$1*interval '1 millisecond')
-				OR (w.more AND w.finished_at<clock_timestamp()-$2*interval '1 millisecond')
+				OR (w.more AND w.mode='apply' AND w.finished_at<clock_timestamp()-$2*interval '1 millisecond')
 				FROM retention_sweeps w WHERE w.scope='controller' ORDER BY w.started_at DESC LIMIT 1), true)`,
 			every.Milliseconds(), sweepFollowUp.Milliseconds()).Scan(&due)
 		if err != nil || !due {

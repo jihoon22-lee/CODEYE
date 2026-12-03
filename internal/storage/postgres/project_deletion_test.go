@@ -554,3 +554,132 @@ func TestProjectDeletionReleasesArtifactQuota(t *testing.T) {
 		t.Fatalf("usage after the deletion %d, want %d", got, before)
 	}
 }
+
+// rowsNamingProject counts the rows of every table with a project_id column
+// (read from the catalog, so a table added later is checked too) that name
+// p, leaving out the records that outlive a project on purpose (audit rows
+// and the deletion's own rows). Rows below a project (events of its runs,
+// attempts...) cannot outlive their parents: foreign keys hold them.
+func (e *nodeEnv) rowsNamingProject(p string) map[string]int {
+	e.t.Helper()
+	rows, err := e.s.pool.Query(e.ctx, `SELECT table_name FROM information_schema.columns WHERE table_schema=current_schema() AND column_name='project_id'
+		AND table_name NOT IN ('audit_events','project_deletions','project_deletion_files') ORDER BY table_name`)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(tables) < 10 {
+		e.t.Fatalf("catalog %v %v", tables, err)
+	}
+	out := map[string]int{}
+	for _, table := range tables {
+		if n := e.count("SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()+" WHERE project_id=$1", p); n != 0 {
+			out[table] = n
+		}
+	}
+	if n := e.count("SELECT count(*) FROM projects WHERE id=$1", p); n != 0 {
+		out["projects"] = n
+	}
+	return out
+}
+
+// TC-504: writers meeting a deletion. After the mark a webhook delivery, a
+// run request, a human review, a member change and the schedule
+// materializer add nothing; a row that slipped in behind the row phase (a
+// writer that passed its check before the mark) sends the deletion back to
+// the first row step with the table named, and the deletion still ends
+// finished with no row naming the project.
+func TestProjectDeletionWritersAddNothing(t *testing.T) {
+	e := newHistoryEnv(t)
+	p := e.project.ID
+	run := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte {
+		return reportBody(t, run, "3", "succeeded", []string{"a.go"}, reportFinding("f1", "a.go", 5))
+	})
+	sc := e.schedule("0 9 * * *", "UTC", "skip", "")
+	due := ts("2030-01-02T09:00:00Z")
+	e.setNext(sc.ID, due)
+	delivery := func() WebhookDelivery {
+		return WebhookDelivery{ProjectID: p, DeliveryID: domain.NewID(), Digest: strings.Repeat("a", 64), Event: "pull_request", ActorID: e.user,
+			RepositoryID: 1, Repository: "acme/widget", Host: "github.com", PullNumber: 7, HeadSHA: strings.Repeat("2", 40), RequestID: "req_000000000000000000000000"}
+	}
+	if err := e.s.StoreWebhookDelivery(e.ctx, delivery()); err != nil {
+		t.Fatalf("delivery before the mark: %v", err)
+	}
+	defer func(n int) { deleteBatchSize = n }(deleteBatchSize)
+	deleteBatchSize = 2
+	if _, _, err := e.s.RequestProjectDeletion(e.ctx, e.user, p); err != nil {
+		t.Fatal(err)
+	}
+	files := newFileLog()
+	writers := func(phase string) {
+		t.Helper()
+		if err := e.s.StoreWebhookDelivery(e.ctx, delivery()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s: delivery %v", phase, err)
+		}
+		if _, err := e.s.ClaimWebhookDelivery(e.ctx); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s: a delivery of the project was claimed: %v", phase, err)
+		}
+		if _, err := e.s.Enqueue(e.ctx, e.user, p, "late-"+phase, json.RawMessage(deepReview)); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s: enqueue %v", phase, err)
+		}
+		if _, _, err := e.s.RetryRun(e.ctx, e.user, run); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s: retry %v", phase, err)
+		}
+		if _, err := e.s.PutMember(e.ctx, e.user, p, e.newUser(), domain.RoleViewer); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s: member %v", phase, err)
+		}
+		e.materializeAt(due.Add(time.Hour))
+		if n := e.count("SELECT count(*) FROM schedule_occurrences WHERE schedule_id=$1", sc.ID); n != 0 {
+			t.Fatalf("%s: %d occurrences", phase, n)
+		}
+		if ids, err := e.s.PendingReports(e.ctx, 10); err != nil || len(ids) != 0 {
+			t.Fatalf("%s: pending reports %v %v", phase, ids, err)
+		}
+	}
+	writers("marked")
+	// Between batches of the row phase.
+	for i := 0; i < 50; i++ {
+		u, err := e.s.AdvanceProjectDeletion(e.ctx, files.remove)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.Phase == DeletionPhaseRows {
+			break
+		}
+	}
+	if u, err := e.s.AdvanceProjectDeletion(e.ctx, files.remove); err != nil || u.Phase != DeletionPhaseRows {
+		t.Fatalf("not in the row phase %+v %v", u, err)
+	}
+	writers("rows")
+	// Run to the finishing phase, then let a row in behind it (as a writer
+	// that passed its check just before the mark would).
+	for i := 0; i < 500; i++ {
+		d, err := e.s.ProjectDeletionOf(e.ctx, e.user, p, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Phase == DeletionPhaseFinishing {
+			break
+		}
+		if _, err := e.s.AdvanceProjectDeletion(e.ctx, files.remove); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writers("finishing")
+	sqlExec(t, e.s, `INSERT INTO github_webhook_deliveries(project_id,delivery_id,digest,event,actor_id,repository_id,repository,source_host,pull_number,head_sha,comment_id,commenter,commenter_id,request_id,status)
+		VALUES($1,$2,$3,'pull_request',$4,1,'acme/widget','github.com',7,$5,0,'',0,'req_000000000000000000000000','pending')`, p, domain.NewID(), strings.Repeat("a", 64), e.user, strings.Repeat("2", 40))
+	u, err := e.s.AdvanceProjectDeletion(e.ctx, files.remove)
+	if err != nil || u.Phase != DeletionPhaseRows || u.Finished {
+		t.Fatalf("finishing over a new row %+v %v", u, err)
+	}
+	d, err := e.s.ProjectDeletionOf(e.ctx, e.user, p, false)
+	if err != nil || d.ConflictTable == nil || *d.ConflictTable != "github_webhook_deliveries" || d.Step != 0 {
+		t.Fatalf("restart %+v %v", d, err)
+	}
+	if d := e.purge(p, files); d.State != DeletionCompleted {
+		t.Fatalf("deletion %+v", d)
+	}
+	if left := e.rowsNamingProject(p); len(left) != 0 {
+		t.Fatalf("rows naming the deleted project: %v", left)
+	}
+}

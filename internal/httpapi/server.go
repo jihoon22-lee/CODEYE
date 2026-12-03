@@ -80,8 +80,21 @@ type Store interface {
 	// Project rename, archive and delete; the run list of a project.
 	RenameProject(ctx context.Context, actor, id, name string) error
 	SetProjectArchived(ctx context.Context, actor, id string, archived bool) (bool, error)
-	DeleteProject(ctx context.Context, actor, id string) (postgres.ProjectDeletion, error)
 	ContentPresent(ctx context.Context, sha string) (bool, error)
+	// Background project deletion (decision A98).
+	RequestProjectDeletion(ctx context.Context, actor, id string) (postgres.ProjectDeletion, bool, error)
+	AdvanceProjectDeletion(ctx context.Context, remove postgres.FileRemover) (postgres.DeletionUnit, error)
+	ProjectDeletions(ctx context.Context, actor string, all bool) ([]postgres.ProjectDeletion, error)
+	ProjectDeletionOf(ctx context.Context, actor, project string, all bool) (postgres.ProjectDeletion, error)
+	RetryProjectDeletion(ctx context.Context, actor, project string, all bool) (postgres.ProjectDeletion, error)
+	// Periodic retention (decision A98).
+	BeginControllerSweep(ctx context.Context, mode string, olderThan, every time.Duration) (string, bool, error)
+	SweepArtifacts(ctx context.Context, mode string, olderThan time.Duration, limit int) (postgres.SweepBatch, error)
+	ReclaimRetentionFiles(ctx context.Context, remove postgres.FileRemover, limit int) (postgres.ReclaimResult, error)
+	FinishSweep(ctx context.Context, id string, r postgres.SweepResult) error
+	RecordNodeSweep(ctx context.Context, node string, in postgres.NodeSweep) error
+	ReleaseNodeSnapshots(ctx context.Context, node string, digests []string) ([]string, error)
+	RetentionOverview(ctx context.Context) (postgres.RetentionOverview, error)
 	ListProjectRuns(ctx context.Context, actor, project, cursor string, limit int) (postgres.RunHistoryPage, error)
 	// The project trend: the newest runs with their newest revision and default baseline, and
 	// one stored revision at a time.
@@ -201,6 +214,13 @@ type Config struct {
 	// Stream configures GET /runs/{id}/events (SSE); zero fields take
 	// the defaults of StreamConfig.
 	Stream StreamConfig
+	// DeletionInterval is how often Serve advances background project
+	// deletions when nothing kicks it (default 2s; negative disables, for
+	// tests that drive AdvanceProjectDeletion directly).
+	DeletionInterval time.Duration
+	// Retention is the controller's periodic retention (zero fields take
+	// the defaults of RetentionConfig).
+	Retention RetentionConfig
 	// Instance is the installation's state directory (`codeye serve
 	// --state-dir`, always set by `codeye up`): GET /setup reads the model,
 	// Git and the detected tools from it, the platform GitHub credentials live in
@@ -262,6 +282,13 @@ type Server struct {
 	publishKick  chan struct{}
 
 	stream StreamConfig
+
+	// deletionEvery and deletionKick drive the background deletion loop;
+	// retention is the controller's periodic retention.
+	deletionEvery time.Duration
+	deletionKick  chan struct{}
+	retention     RetentionConfig
+
 	// inst is Config.Instance (nil without a state directory).
 	inst *Instance
 	// streams counts open event streams in total and per session user (a
@@ -402,6 +429,17 @@ func New(cfg Config, store Store) (*Server, error) {
 	if s.publishEvery == 0 {
 		s.publishEvery = 2 * time.Second
 	}
+	s.deletionEvery = cfg.DeletionInterval
+	if s.deletionEvery == 0 {
+		s.deletionEvery = 2 * time.Second
+	}
+	if s.deletionEvery > 0 {
+		s.deletionKick = make(chan struct{}, 1)
+	}
+	var err error
+	if s.retention, err = cfg.Retention.withDefaults(); err != nil {
+		return nil, err
+	}
 	if s.artifacts != nil {
 		s.publisher = &reportsvc.Publisher{Store: store, Artifacts: s.artifacts, Registry: report.DefaultRegistry(), Log: s.log}
 		s.publishKick = make(chan struct{}, 1)
@@ -505,6 +543,12 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 	if s.inst != nil && s.inst.StateDir != "" {
 		go s.webhookLoop(sweepCtx)
+	}
+	if s.deletionEvery > 0 {
+		go s.deletionLoop(sweepCtx)
+	}
+	if s.retention.Mode != postgres.RetentionOff && s.retention.Check > 0 {
+		go s.retentionLoop(sweepCtx)
 	}
 	select {
 	case err := <-errc:

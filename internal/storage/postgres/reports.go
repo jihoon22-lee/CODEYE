@@ -260,6 +260,9 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 		created bool
 	}
 	res, err := transaction(ctx, s, func(tx pgx.Tx) (out, error) {
+		if err := liveRunProject(ctx, tx, in.RunID); err != nil {
+			return out{}, err
+		}
 		r, a, err := lockAttempt(ctx, tx, in.AttemptID)
 		if err != nil {
 			return out{}, err
@@ -329,6 +332,20 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 	return res.rec, res.created, err
 }
 
+// liveRunProject locks the project of run FOR SHARE when it is not being
+// deleted, and answers ErrNotFound otherwise. A deletion request locks the
+// project row FOR UPDATE, so a writer that passes here commits before the
+// mark and its rows are deleted with the project's; a writer after the mark
+// adds nothing (decision A98).
+func liveRunProject(ctx context.Context, tx pgx.Tx, run string) error {
+	var ok int
+	err := tx.QueryRow(ctx, "SELECT 1 FROM runs r JOIN projects p ON p.id=r.project_id WHERE r.id=$1 AND p.deleted_at IS NULL FOR SHARE OF p", run).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
 // RejectPublication records a deterministic refusal for the current attempt.
 // A finalizing run cannot otherwise end, so it becomes failed with an event;
 // failed/cancelled runs are unchanged. Stale callers get ErrStaleAttempt.
@@ -337,6 +354,13 @@ func (s *Store) RejectPublication(ctx context.Context, runID, attemptID string, 
 		return domain.ErrInvalid
 	}
 	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+		// A project being deleted takes no rejection either: the publisher
+		// skips stale work.
+		if err := liveRunProject(ctx, tx, runID); errors.Is(err, domain.ErrNotFound) {
+			return false, domain.ErrStaleAttempt
+		} else if err != nil {
+			return false, err
+		}
 		r, a, err := lockAttempt(ctx, tx, attemptID)
 		if err != nil {
 			return false, err

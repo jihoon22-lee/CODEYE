@@ -100,7 +100,7 @@ var auditDetailKeys = map[string]bool{
 	"artifacts_removed": true, "bytes_removed": true, "older_than_days": true,
 	"everyone": true, "others_model_review": true, "others_build_scripts": true, "login": true,
 	"previous_name": true, "runs": true, "repository": true, "issue_number": true,
-	"reason": true, "removed_files": true,
+	"failure": true,
 }
 
 const maxAuditString = 200

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -80,6 +81,9 @@ type ProjectDeletion struct {
 	Retries       int
 	WaitingReason *string
 	FailureReason *string
+	// ConflictTable names the table whose new row last sent the deletion
+	// back to the first row step (nil: none).
+	ConflictTable *string
 	UpdatedAt     time.Time
 	FinishedAt    *time.Time
 	// BlockingRuns are runs that wait for a person's recovery confirmation
@@ -88,12 +92,12 @@ type ProjectDeletion struct {
 }
 
 const deletionColumns = `project_id::text,project_name,owner_id::text,requested_by::text,requested_at,state,phase,step,runs_total,rows_deleted,
-	files_total,files_removed,files_kept,files_failed,retries,waiting_reason,failure_reason,updated_at,finished_at`
+	files_total,files_removed,files_kept,files_failed,retries,waiting_reason,failure_reason,conflict_table,updated_at,finished_at`
 
 func readDeletion(row pgx.Row) (ProjectDeletion, error) {
 	var d ProjectDeletion
 	err := row.Scan(&d.ProjectID, &d.ProjectName, &d.OwnerID, &d.RequestedBy, &d.RequestedAt, &d.State, &d.Phase, &d.Step, &d.RunsTotal, &d.RowsDeleted,
-		&d.FilesTotal, &d.FilesRemoved, &d.FilesKept, &d.FilesFailed, &d.Retries, &d.WaitingReason, &d.FailureReason, &d.UpdatedAt, &d.FinishedAt)
+		&d.FilesTotal, &d.FilesRemoved, &d.FilesKept, &d.FilesFailed, &d.Retries, &d.WaitingReason, &d.FailureReason, &d.ConflictTable, &d.UpdatedAt, &d.FinishedAt)
 	d.Steps = len(deletionSteps)
 	d.RequestedAt, d.UpdatedAt = d.RequestedAt.UTC(), d.UpdatedAt.UTC()
 	if d.FinishedAt != nil {
@@ -412,21 +416,10 @@ func advance(ctx context.Context, tx pgx.Tx, d ProjectDeletion, remove FileRemov
 			return d, err
 		}
 		n, err := st.run(ctx, sp, d.ProjectID)
-		var pgerr *pgconn.PgError
-		if err != nil && errors.As(err, &pgerr) && pgerr.Code == "23503" {
-			// A row appeared after its table's step (a report published or a
-			// delivery stored just before the mark): start the steps again.
+		if pgerr := foreignKeyViolation(err); pgerr != nil {
+			// A row appeared after its table's step: start the steps again.
 			_ = sp.Rollback(ctx)
-			var restarts int
-			if err := tx.QueryRow(ctx, "UPDATE project_deletions SET restarts=restarts+1 WHERE project_id=$1 RETURNING restarts", d.ProjectID).Scan(&restarts); err != nil {
-				return d, err
-			}
-			if restarts > deletionMaxRestarts {
-				d.State, d.FailureReason = DeletionFailed, reasonp(DeletionFailRowsAppear)
-				return d, nil
-			}
-			d.Step = 0
-			return d, nil
+			return restartRows(ctx, tx, d, pgerr)
 		}
 		if err != nil {
 			_ = sp.Rollback(ctx)
@@ -453,8 +446,21 @@ func advance(ctx context.Context, tx pgx.Tx, d ProjectDeletion, remove FileRemov
 		}
 		// projects.current_revision and project_revisions.project_id
 		// reference each other.
-		tag, err := tx.Exec(ctx, "WITH gone AS (DELETE FROM project_revisions WHERE project_id=$1) DELETE FROM projects WHERE id=$1", d.ProjectID)
+		sp, err := tx.Begin(ctx)
 		if err != nil {
+			return d, err
+		}
+		tag, err := sp.Exec(ctx, "WITH gone AS (DELETE FROM project_revisions WHERE project_id=$1) DELETE FROM projects WHERE id=$1", d.ProjectID)
+		if pgerr := foreignKeyViolation(err); pgerr != nil {
+			// A writer added a row after the row phase: go back to it.
+			_ = sp.Rollback(ctx)
+			return restartRows(ctx, tx, d, pgerr)
+		}
+		if err != nil {
+			_ = sp.Rollback(ctx)
+			return d, err
+		}
+		if err := sp.Commit(ctx); err != nil {
 			return d, err
 		}
 		d.RowsDeleted += tag.RowsAffected()
@@ -475,6 +481,45 @@ func advance(ctx context.Context, tx pgx.Tx, d ProjectDeletion, remove FileRemov
 	}
 	return d, nil
 }
+
+// foreignKeyViolation is err when it is a foreign key violation (23503).
+func foreignKeyViolation(err error) *pgconn.PgError {
+	var pgerr *pgconn.PgError
+	if err != nil && errors.As(err, &pgerr) && pgerr.Code == "23503" {
+		return pgerr
+	}
+	return nil
+}
+
+// restartRows sends the deletion back to the first row step after a row
+// that references the project appeared behind it (a writer that passed its
+// check before the mark). It records the referencing table, read from the
+// violated constraint (never row contents). Past deletionMaxRestarts the
+// deletion fails as rows_keep_appearing and stays retryable.
+func restartRows(ctx context.Context, tx pgx.Tx, d ProjectDeletion, pgerr *pgconn.PgError) (ProjectDeletion, error) {
+	var table *string
+	if pgerr.ConstraintName != "" {
+		var name string
+		err := tx.QueryRow(ctx, `SELECT c.relname FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid
+			WHERE k.conname=$1 AND k.connamespace=(SELECT oid FROM pg_namespace WHERE nspname=current_schema()) LIMIT 1`, pgerr.ConstraintName).Scan(&name)
+		if err == nil && deletionTableName.MatchString(name) {
+			table = &name
+		}
+	}
+	var restarts int
+	if err := tx.QueryRow(ctx, "UPDATE project_deletions SET restarts=restarts+1,conflict_table=$2 WHERE project_id=$1 RETURNING restarts", d.ProjectID, table).Scan(&restarts); err != nil {
+		return d, err
+	}
+	d.ConflictTable = table
+	if restarts > deletionMaxRestarts {
+		d.State, d.FailureReason = DeletionFailed, reasonp(DeletionFailRowsAppear)
+		return d, nil
+	}
+	d.Phase, d.Step = DeletionPhaseRows, 0
+	return d, nil
+}
+
+var deletionTableName = regexp.MustCompile(`^[a-z][a-z_]{0,62}$`)
 
 // artifactFilesLock is the PostgreSQL advisory lock between removing
 // artifact files (deletions, retention) and a backup: a backup holds it
@@ -664,7 +709,7 @@ func (s *Store) RetryProjectDeletion(ctx context.Context, actor, project string,
 			files_failed=0,retries=retries+1,updated_at=clock_timestamp() WHERE project_id=$1`, project); err != nil {
 			return d, err
 		}
-		e := userAudit(ctx, actor, AuditProjectDeletionRetried).target("project", project).in(project).with(map[string]any{"reason": reason})
+		e := userAudit(ctx, actor, AuditProjectDeletionRetried).target("project", project).in(project).with(map[string]any{"failure": reason})
 		if err := writeAudit(ctx, tx, e); err != nil {
 			return d, err
 		}

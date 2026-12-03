@@ -78,6 +78,8 @@ type snapshotEntry struct {
 	ManifestDigest string    `json:"manifest_digest"`
 	Root           string    `json:"root"`
 	CreatedAt      time.Time `json:"created_at"`
+	// Removed: retention removed the copy (forget); the digest has none.
+	Removed bool `json:"removed,omitempty"`
 }
 
 func openSnapshotCache(path string) (*snapshotCache, error) {
@@ -93,7 +95,11 @@ func openSnapshotCache(path string) (*snapshotCache, error) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		var e snapshotEntry
-		if json.Unmarshal(sc.Bytes(), &e) == nil && len(e.ManifestDigest) == 64 && filepath.IsAbs(e.Root) {
+		switch {
+		case json.Unmarshal(sc.Bytes(), &e) != nil || len(e.ManifestDigest) != 64:
+		case e.Removed:
+			delete(c.entries, e.ManifestDigest)
+		case filepath.IsAbs(e.Root):
 			c.entries[e.ManifestDigest] = e.Root
 		}
 	}

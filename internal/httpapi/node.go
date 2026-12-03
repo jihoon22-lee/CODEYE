@@ -39,6 +39,8 @@ func (s *Server) nodeRoutes() []route {
 		r("PUT", "attempts/{id}/artifacts/{id}", "attempts.artifact", nodeAuth, false, (*Server).putArtifact),
 		r("POST", "attempts/{id}/complete", "attempts.complete", nodeAuth, true, (*Server).completeAttempt),
 		r("POST", "attempts/{id}/cleanup", "attempts.cleanup", nodeAuth, true, (*Server).cleanupAttempt),
+		r("POST", "nodes/{id}/snapshot-releases", "nodes.snapshot_releases", nodeAuth, true, (*Server).releaseSnapshots),
+		r("POST", "nodes/{id}/retention-sweeps", "nodes.retention_sweeps", nodeAuth, true, (*Server).recordNodeSweep),
 	}
 }
 

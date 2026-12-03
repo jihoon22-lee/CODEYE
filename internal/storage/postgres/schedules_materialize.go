@@ -98,6 +98,11 @@ func materializeOne(ctx context.Context, tx pgx.Tx, id, project string, at *time
 	if err := tx.QueryRow(ctx, "SELECT deleted_at IS NOT NULL,archived_at IS NOT NULL FROM projects WHERE id=$1 FOR UPDATE", project).Scan(&m.projectDeleted, &m.projectArchived); err != nil {
 		return nil, err
 	}
+	if m.projectDeleted {
+		// Being deleted: its schedules and occurrences are going; no row is
+		// added (decision A98).
+		return nil, nil
+	}
 	var n normalized
 	var next *time.Time
 	var raw []byte

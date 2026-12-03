@@ -530,3 +530,54 @@ func ValidCapability(c string) bool {
 	}
 	return false
 }
+
+// Node data retention (docs/OPERATIONS.md#보존-정리, decision A98). Before
+// it removes snapshot copies an agent asks which of them no unfinished run
+// needs (POST nodes/{id}/snapshot-releases); the controller forgets that the
+// node holds the released ones in the same transaction. After each sweep the
+// agent reports what it found and removed (POST nodes/{id}/retention-sweeps).
+
+// MaxSnapshotRelease bounds one release request.
+const MaxSnapshotRelease = 200
+
+// SnapshotReleaseRequest names snapshot copies by manifest digest.
+type SnapshotReleaseRequest struct {
+	ManifestDigests []string `json:"manifest_digests"`
+}
+
+// SnapshotReleaseResponse lists the digests the agent may remove.
+type SnapshotReleaseResponse struct {
+	Released []string `json:"released"`
+}
+
+// Retention modes of a node sweep.
+const (
+	RetentionReport = "report"
+	RetentionApply  = "apply"
+)
+
+// Outcomes of a node sweep.
+const (
+	SweepSucceeded = "succeeded"
+	SweepPartial   = "partial"
+	SweepFailed    = "failed"
+)
+
+// RetentionSweepReport is one finished sweep of a node's data. Counts are
+// directories (candidates, removed, failed) and bytes; Detail counts by kind
+// (snapshot, workspace, retired_agent) and why entries were kept.
+type RetentionSweepReport struct {
+	Mode             string           `json:"mode"`
+	OlderThanSeconds int64            `json:"older_than_seconds"`
+	StartedAt        time.Time        `json:"started_at"`
+	FinishedAt       time.Time        `json:"finished_at"`
+	Outcome          string           `json:"outcome"`
+	Reason           string           `json:"reason,omitempty"`
+	Candidates       int64            `json:"candidates"`
+	CandidateBytes   int64            `json:"candidate_bytes"`
+	Removed          int64            `json:"removed"`
+	RemovedBytes     int64            `json:"removed_bytes"`
+	Failed           int64            `json:"failed"`
+	More             bool             `json:"more"`
+	Detail           map[string]int64 `json:"detail"`
+}
