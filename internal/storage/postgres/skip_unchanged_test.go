@@ -375,6 +375,10 @@ func TestTC494SkipDecisionIsRecordedOnce(t *testing.T) {
 	if _, err := e.event(e.n, o, nodeproto.EventInputsIdentified, nodeproto.InputsIdentifiedPayload{SourceDigest: "x", EnvironmentDigest: envA}); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("a malformed digest: %v", err)
 	}
+	// The stored key and decision cannot be rewritten, not even by SQL.
+	if _, err := e.s.pool.Exec(e.ctx, "UPDATE attempts SET inputs_decision='analyse',inputs_basis_run_id=NULL WHERE id=$1", o.AttemptID); err == nil {
+		t.Fatal("the decision was rewritten")
+	}
 	if _, err := e.s.Cancel(e.ctx, e.user, run); err != nil {
 		t.Fatal(err)
 	}

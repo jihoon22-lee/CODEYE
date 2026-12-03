@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RunView } from './api';
 import { isTerminalRun } from './format';
 import { runProgressKo as r } from './locales/run-progress-ko';
+import { formatRoute } from './router';
 import { cancelFlow, failureHeadline, formatRecordTime, formatSpan, needsExplanation, quietNotice, serverNowMs, statusSentence, timingText, visibleStages } from './runProgress';
 
 // The browser's clock, re-read every few seconds while a run is still changing. A finished run
@@ -79,6 +80,11 @@ export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, 
       {visibleStages(run).length > 0 && <button type="button" className="linklike" onClick={onShowStages}>{k.toStages}</button>}
       {hasReport && <button type="button" className="linklike" onClick={() => setGaps(openReportGaps())}>{k.toGaps}</button>}
       {gaps !== 'opened' && <span className="small" role="status"> {gaps === 'failed' ? k.gapsFailed : k.gapsLoading}</span>}
+    </p>}
+    {run.skip && <p className="run-links">
+      {run.skip.basis_report_revision !== null
+        ? <a href={formatRoute({ view: 'run', projectId: run.project_id, runId: run.skip.basis_run_id, baseline: null })}>{r.skippedBasis(run.skip.basis_report_revision)}</a>
+        : <span className="small">{r.skippedBasisGone}</span>}
     </p>}
     {timing !== null && <p className="run-timing small">{timing}</p>}
     {quiet !== null && <div className="notice run-quiet">

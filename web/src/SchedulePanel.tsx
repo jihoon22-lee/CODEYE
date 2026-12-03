@@ -3,6 +3,7 @@ import { LoadError, Skeleton } from './LoadState';
 import { RUN_BODY, type Api, type CreateScheduleBody, type Schedule, type ScheduleList } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { newKey } from './idempotency';
+import { formatRoute } from './router';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 import { retryable } from './useRunPolling';
@@ -68,13 +69,16 @@ function ScheduleItem({ api, projectId, item, canManage, archived, onChanged }: 
   }
   return <li>
     <p><code>{item.cron}</code> · {item.timezone} · {archived && item.enabled ? s.pausedByArchive : item.enabled ? s.enabled : s.disabled}</p>
-    <p className="small">{label(s.overlapLabels, item.overlap)} · {label(s.misfireLabels, item.misfire)}</p>
+    <p className="small">{label(s.overlapLabels, item.overlap)} · {label(s.misfireLabels, item.misfire)}
+      {item.skips_unchanged !== undefined && <> · {item.skips_unchanged ? s.skipsOn(item.skip_unchanged != null) : s.skipsOff(item.skip_unchanged != null)}</>}</p>
     <p className="small">{archived ? s.archivedNoNext : item.next_run_at ? s.next(formatInstant(item.next_run_at)) : s.nextNone}</p>
     {last && <p className="small">
       {s.last(formatInstant(last.scheduled_for), label(s.states, last.state))}
       {last.reason && <> ({label(s.reasons, last.reason)})</>}
       {last.missed_from && <> {s.missedFrom(formatInstant(last.missed_from))}</>}
     </p>}
+    {last?.run_status === 'skipped' && <p className="small">{s.lastSkipped}
+      {last.basis_run_id && <> <a href={formatRoute({ view: 'run', projectId, runId: last.basis_run_id, baseline: null })}>{s.openBasis}</a></>}</p>}
     {item.pending_occurrence && <p className="small">{s.pending(formatInstant(item.pending_occurrence.scheduled_for))}</p>}
     {canManage && (step === 'idle'
       ? <button type="button" onClick={() => setStep('confirm')}>{s.delete}</button>
@@ -92,6 +96,8 @@ function ScheduleForm({ api, projectId, onCreated }: { api: Api; projectId: stri
   const [timezone, setTimezone] = useState(browserZone);
   const [overlap, setOverlap] = useState('coalesce_latest');
   const [misfire, setMisfire] = useState('latest_once');
+  // '' leaves the choice to the service default; 'true' and 'false' are the schedule's own.
+  const [skipChoice, setSkipChoice] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ErrorText | null>(null);
   const [done, setDone] = useState(false);
@@ -105,7 +111,7 @@ function ScheduleForm({ api, projectId, onCreated }: { api: Api; projectId: stri
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (pending) return;
-    const body: CreateScheduleBody = { cron: cron.trim(), timezone: timezone.trim(), overlap, misfire, run: RUN_BODY };
+    const body: CreateScheduleBody = { cron: cron.trim(), timezone: timezone.trim(), overlap, misfire, ...(skipChoice === '' ? {} : { skip_unchanged: skipChoice === 'true' }), run: RUN_BODY };
     const text = JSON.stringify(body);
     if (key.current?.body !== text) key.current = { body: text, key: newKey() };
     setPending(true);
@@ -136,6 +142,10 @@ function ScheduleForm({ api, projectId, onCreated }: { api: Api; projectId: stri
     <label>{s.misfire}<select value={misfire} onChange={e => setMisfire(e.target.value)}>
       {Object.entries(s.misfireLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select></label>
+    <label>{s.skipChoice}<select value={skipChoice} onChange={e => setSkipChoice(e.target.value)} aria-describedby={`${projectId}-skip-hint`}>
+      {Object.entries(s.skipChoiceLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    </select></label>
+    <p id={`${projectId}-skip-hint`} className="small">{s.skipChoiceHint}</p>
     <button type="submit" className="primary" disabled={pending} aria-busy={pending}>{pending ? s.creating : s.create}</button>
     {error && <><ErrorNote error={error} />{unknownOutcome && <p className="small">{s.retryNote}</p>}</>}
     {done && <p role="status">{s.created}</p>}

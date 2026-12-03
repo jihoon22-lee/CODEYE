@@ -158,8 +158,9 @@ type StatusProps = {
   onRunTime?: (runId: string, requestedAt: string) => void;
 };
 
-// Finished runs that a retry can improve: a failure, a partial result, a cancellation.
-const RETRYABLE = new Set(['failed', 'partial', 'cancelled']);
+// Finished runs that a retry can improve: a failure, a partial result, a cancellation. A skipped
+// run's retry is a new manual run that analyses even though the inputs are the same.
+const RETRYABLE = new Set(['failed', 'partial', 'cancelled', 'skipped']);
 
 // A run of another project (an edited address) is not shown as this project's: once the
 // server's answer names another project, the reading part unmounts (its polling stops) and only
