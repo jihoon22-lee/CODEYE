@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 // A node's snapshot release against a retry on the same snapshot
@@ -151,6 +153,19 @@ func TestUnheldPinnedRunFails(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM tasks WHERE run_id=$1 AND status IN ('queued','blocked')", r.ID); n != 0 {
 		t.Fatalf("open tasks %d", n)
+	}
+	// The run's view says why: snapshot_unavailable, never an earlier
+	// attempt's reason.
+	v, err := e.s.GetRunView(e.ctx, e.user, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reasons []string
+	for _, s := range v.Stages.Stages {
+		reasons = append(reasons, s.Reasons...)
+	}
+	if !slices.Contains(reasons, nodeproto.ReasonSnapshotUnavailable) || len(slices.Compact(slices.Sorted(slices.Values(reasons)))) != 1 {
+		t.Fatalf("stage reasons %v, want only %s", reasons, nodeproto.ReasonSnapshotUnavailable)
 	}
 	if _, how, err := e.s.RetryRun(e.ctx, e.user, r.ID); err != nil || how != RetryNewRun {
 		t.Fatalf("retry of the failed run %v %v", how, err)
