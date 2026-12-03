@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { Skeleton } from './LoadState';
+import { LoadError, Skeleton } from './LoadState';
 import { userLabel, type CreateUserBody, type UserView, type UserWithLink } from './accounts';
 import type { UsersState } from './AdminView';
 import { ApiError, type Api } from './api';
@@ -28,11 +28,11 @@ export function AdminUsers({ api, me, users, onChanged, onForbidden }: Props) {
     {issued && <OneTimeLink key={issued.link.url} issued={issued} onClose={() => setIssued(null)} />}
     <CreateUser api={api} onCreated={show} onForbidden={onForbidden} />
     <h3>{s.tabs.users}</h3>
-    {users.error && <><ErrorNote error={{ ...users.error, message: `${s.usersLoadFailed} ${users.error.message}` }} /><button type="button" onClick={onChanged}>{s.reload}</button></>}
+    {users.error && <LoadError error={users.error} prefix={s.usersLoadFailed} onRetry={onChanged} retryLabel={s.reload} />}
     {users.loading && users.items.length === 0 && <Skeleton label={s.loading} shape="table" />}
     {!users.loading && !users.error && users.items.length === 0 && <p>{s.usersEmpty}</p>}
     {users.truncated && <p className="small">{s.usersTruncated}</p>}
-    {users.items.length > 0 && <div className="table stack"><table role="table">
+    {users.items.length > 0 && <div className="table stack" aria-busy={users.loading}><table role="table">
       <caption>{s.usersCaption}</caption>
       <thead role="rowgroup"><tr role="row">{s.userColumns.map(c => <th key={c} scope="col" role="columnheader">{c}</th>)}</tr></thead>
       <tbody role="rowgroup">{users.items.map(u => <UserRow key={`${u.id}:${u.is_admin}:${u.disabled}`} api={api} user={u} self={u.id === me} onChanged={onChanged} onForbidden={onForbidden} onIssued={show} />)}</tbody>

@@ -28,7 +28,7 @@ const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecke
   last_check: { result: 'valid', checked_at: '2026-12-01T09:00:00Z', checked_by: 'start', checked_by_user_id: null, checked_by_username: null } };
 const CREDENTIALS = { managed: true, check_interval_seconds: 60, items: [CREDENTIAL,
   { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', account: null, can_check: false, check_available_at: null, last_check: null }] };
-type Over = Record<string, (c: Call) => Response | undefined>;
+type Over = Record<string, (c: Call) => Response | Promise<Response> | undefined>;
 async function openAdmin(over: Over = {}) {
   const app = renderApp(backend({
     'GET /api/v1/session': () => json(200, ADMIN),
@@ -202,6 +202,80 @@ describe('admin users', () => {
     fireEvent.click(within(userRow(/Link only/)).getByRole('button', { name: a.enableYes }));
     await flush();
     expect(calls.find(c => c.method === 'POST' && c.url.endsWith('/enable'))!.body).toEqual({ reset_password: false });
+  });
+
+  it('re-reads the user list when the tab is opened again, keeping the shown rows and starting one read at a time', async () => {
+    let signedUp = false;
+    const FINN = user({ id: 'f0000000-0000-4000-8000-000000000003', username: null, email: 'finn@example.test', display_name: null, is_admin: false });
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: signedUp ? [DANA, ERIN, FINN] : [DANA, ERIN], next_cursor: null }),
+    });
+    const reads = () => calls.filter(c => c.method === 'GET' && c.url.startsWith('/api/v1/admin/users')).length;
+    expect(reads()).toBe(1);
+    expect(screen.getByRole('table', { name: a.usersCaption }).textContent).not.toContain('finn@example.test');
+    // Someone signs up while the admin screen stays open.
+    signedUp = true;
+    adminTab(a.tabs.providers);
+    await flush();
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+    expect(userRow(/finn@example\.test/)).toBeTruthy();
+    // Opening the tab that is already open reads nothing.
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+  });
+
+  it('does not start a second read while one is in flight, and keeps the rows visible and busy meanwhile', async () => {
+    let first = true;
+    let unblock: () => void = () => {};
+    const gate = new Promise<void>(resolve => { unblock = resolve; });
+    const FINN = user({ id: 'f0000000-0000-4000-8000-000000000003', username: null, email: 'finn@example.test', display_name: null, is_admin: false });
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => {
+        if (first) { first = false; return json(200, { items: [DANA, ERIN], next_cursor: null }); }
+        return gate.then(() => json(200, { items: [DANA, ERIN, FINN], next_cursor: null }));
+      },
+    });
+    const reads = () => calls.filter(c => c.method === 'GET' && c.url.startsWith('/api/v1/admin/users')).length;
+    const box = () => screen.getByRole('table', { name: a.usersCaption }).parentElement!;
+    adminTab(a.tabs.providers);
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+    // The shown rows stay, marked busy, with no empty state or skeleton in between.
+    expect(box().getAttribute('aria-busy')).toBe('true');
+    expect(userRow(/Erin/)).toBeTruthy();
+    expect(screen.queryByText(a.usersEmpty)).toBeNull();
+    // Opening the tab again while that read runs starts no other.
+    adminTab(a.tabs.providers);
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+    unblock();
+    await flush();
+    expect(box().getAttribute('aria-busy')).toBe('false');
+    expect(userRow(/finn@example\.test/)).toBeTruthy();
+  });
+
+  it('re-reads the service switches when the service tab is opened again', async () => {
+    let changed = false;
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, others_build_scripts: changed }),
+    });
+    const reads = () => calls.filter(c => c.method === 'GET' && c.url === '/api/v1/admin/settings').length;
+    adminTab(a.tabs.service);
+    await flush();
+    const before = reads();
+    expect((document.getElementById('switch-others-build-scripts') as HTMLInputElement).checked).toBe(false);
+    // Another administrator turns the switch on meanwhile.
+    changed = true;
+    adminTab(a.tabs.users);
+    adminTab(a.tabs.service);
+    await flush();
+    expect(reads()).toBe(before + 1);
+    expect((document.getElementById('switch-others-build-scripts') as HTMLInputElement).checked).toBe(true);
   });
 
   it('lists providers read-only', async () => {

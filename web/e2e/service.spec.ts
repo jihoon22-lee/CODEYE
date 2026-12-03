@@ -104,9 +104,8 @@ test('two people on one codeye up service', async ({ browser }) => {
     await shot(admin, 'admin-github-credentials');
 
     // TC-482: disabling bob ends his session; enabled again with the password reset turned off (it is on by
-    // default), he signs in with his earlier password. The admin screen read its user list when it opened,
-    // before bob registered, and switching tabs does not re-read it: reload to list him.
-    await admin.reload();
+    // default), he signs in with his earlier password. The admin screen opened before bob registered; opening
+    // the users tab re-reads the list, so he is there without reloading the page.
     await adminTab(admin, '사용자');
     const bobRow = admin.getByRole('row').filter({ hasText: 'bob@example.test' });
     await bobRow.getByRole('button', { name: /비활성화$/ }).click();
