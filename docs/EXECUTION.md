@@ -382,7 +382,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 - `uncertain`으로 보고된 attempt는 agent가 다시 검사하지 않는다. 서버 예약은 사람이 정리를 확인할 때까지 잡혀 있다([lease와 만료](#lease와-만료)).
 - claim이 commit된 뒤 `attempt_assigned` 기록 전에 agent가 죽으면 agent는 그 lease를 모른다. lease는 만료 뒤 `recovery_required`로 남고 정리 보고는 오지 않는다(이때 실행된 프로세스는 없다).
 - 소스 확보의 git 하위 프로세스는 개별 journal하지 않는다. 확보 도중 agent가 죽으면 intent가 열린 채 남아 uncertain이 된다.
-- 자동 snapshot cache GC와 노드 간 snapshot 전송은 없다. 오래된 snapshot·작업 사본은 운영자가 `codeye cleanup --agent-state-dir`로 지운다([운영](OPERATIONS.md#보존-정리)).
+- 노드 간 snapshot 전송은 없다. 오래된 snapshot·작업 사본은 에이전트의 주기적 보존 정리(기본 `report`는 세기만 한다)나 운영자의 `codeye cleanup --agent-state-dir`이 지운다. 주기적 정리는 snapshot 사본을 지우기 전에 `POST /nodes/{id}/snapshot-releases`로 묻고, controller는 끝나지 않은 run이 쓰지 않는 사본만 해제하며 그 노드의 위치 기록을 같은 트랜잭션에서 지운다. 그래서 해제된 사본에 고정된 재시도는 생기지 않는다. `apply` 정리 동안 에이전트는 새 작업을 받지 않는다([운영](OPERATIONS.md#보존-정리)).
 
 ## 노드 프로토콜
 
@@ -398,6 +398,8 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 | `PUT /api/v1/attempts/{attempt_id}/artifacts/{client_artifact_id}` | Bearer | 산출물 업로드 |
 | `POST /api/v1/attempts/{attempt_id}/complete` | Bearer | attempt 완료 |
 | `POST /api/v1/attempts/{attempt_id}/cleanup` | Bearer | 정리 확인(`confirmed`만) |
+| `POST /api/v1/nodes/{node_id}/snapshot-releases` | Bearer | 보존 정리가 지우려는 snapshot 사본의 해제 |
+| `POST /api/v1/nodes/{node_id}/retention-sweeps` | Bearer | 노드 보존 정리 결과 기록 |
 
 헤더: `Idempotency-Key`, `X-CODEYE-Worker-ID`, `X-CODEYE-Lease-Epoch`, `X-CODEYE-Artifact-Role`, `X-Content-SHA256`. 노드 오류 코드: `NODE_UNAUTHENTICATED`(401), `STALE_ATTEMPT`(409), `INTEGRITY_MISMATCH`(422), `PROTOCOL_UNSUPPORTED`(422). 공통 오류 형식은 [API](API.md)에 있다.
 

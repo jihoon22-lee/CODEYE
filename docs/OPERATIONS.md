@@ -165,6 +165,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - `storage[]`: 다섯 영역마다 `status`(`within_limit`·`over_limit`·`no_limit`·`unmeasured`), `bytes`, `limit_bytes`, `filesystem_available_bytes`(statfs, Linux 외 null), `incomplete`, `enforcement`(`claim_refusal_node_heartbeat`·`claim_refusal_database_accounting`).
 - `backup`: `backup_dir`의 가장 최근 완성 세트(manifest 형식이 맞는 것). `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트 검증(hash)은 하지 않는다. 검증은 restore가 한다.
 - `processes`: [프로세스 상태 일관성](#프로세스-상태-일관성) 검사. `status`는 `consistent`·`inconsistent`·`unsupported`, 역할별 상태, `issues`다. start·stop이 진행 중이면 `operation_in_progress`이고 에이전트 lock은 확인하지 않는다.
+- `retention`: 설정한 주기적 [보존 정리](#보존-정리)의 `mode`·`every_hours`·`older_than_days`(기본값을 채운 값). doctor는 DB를 열지 않으므로 정리 결과는 `codeye status`와 관리자 화면에서 본다.
 
 schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasured`면 `bytes`가 null, `consistent`면 문제 없음 등)은 `if/then`으로 묶었다. 웹의 Ajv strict 검증기도 이 schema로 생성한다.
 
@@ -201,6 +202,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `agent.auto_detect` | true | `false`이면 도구를 탐색하지 않고 위 명시 설정만 쓴다 |
 | `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | `opencode`, `config_file`(OpenCode JSON/JSONC), `credential_file`(CODEYE 키 파일 또는 OpenCode `auth.json`)은 절대 경로다. `name`으로 모델을 지정한다. `relay_file`은 설정·인증 파일의 대안이다. `timeout_seconds`는 호출당 1~1800초(기본 600), `review_max_calls`는 attempt당 15~2,013회(기본 99)다. `review_parallel`은 attempt 안에서 함께 실행할 검토 쌍 수 1~16(기본 4)이고 에이전트의 `--review-parallel`로 간다. 호출 수와 비용은 같고 같은 비용을 더 짧은 시간에 쓴다. 공급자 사용량 제한(HTTP 429)에 걸리면 낮춘다. `relay_file`을 쓰면 1로 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). `review_request_bytes`는 요청당 40,000~1,048,576바이트(기본 262,144), `review_output_tokens`는 호출당 출력 1,536~65,536 토큰(기본 16,384)이고 에이전트의 `--review-request-bytes`·`--review-output-tokens`로 간다. `effort`는 검토 호출의 추론 effort 기본값, `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`이고 `--model-effort`·`--model-roles`로 간다. Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이고, 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 비용을 낮추려면 이 둘과 호출 상한을 줄인다([안내서](GUIDE.md#모델-검토-설정), [요청 크기](REVIEW.md#요청-크기)). 일반 분석은 최대 207회, 확장 분석은 그보다 높은 설정값까지 쓸 수 있다. 도구 진단 분류는 같은 상한 안에서 호출을 더 쓴다. 모듈 slice가 먼저 받고, slice가 상한에 다 들어가지 않을 때만 분류에 정해진 몫(남은 호출 16회마다 한 쌍, 최소 한 쌍)을 남긴다([호출 비용](REVIEW.md#호출-비용)). 단서 후속 조사도 같은 상한을 쓰고 가장 먼저 빠진다. 뒤에 오는 검증·계약 후속 검토·slice·분류의 호출이 남을 때만 실행된다([단서 후속 조사](REVIEW.md#후속-조사-계획과-호출-상한)). [모델 설정](GUIDE.md#모델-설정) · [검토 설정 해석](REVIEW.md#모델-설정) |
 | `quota.*_bytes` | 0(상한 없음) | `snapshot`·`workspace`·`cache`·`logs`·`artifacts`, 음수 거부 |
+| `retention.mode`, `retention.every_hours`, `retention.older_than_days` | `report`, 24, 30 | 주기적 [보존 정리](#보존-정리). mode는 `off`·`report`(세기만 한다)·`apply`(지운다), 주기 1~720시간, 기준 1~36500일(0이나 빈 값은 기본값). controller와 `up`·`start`가 띄운 에이전트가 같은 값을 쓴다. 기본값이면 명령줄에 아무것도 더하지 않는다 |
 | `backup_dir` | 빈 값(백업은 `<state_dir>-backups`에 만든다) | 절대 경로. `state_dir` 안이거나 `state_dir`를 포함하면 거부 |
 | `stop.drain_timeout_seconds` | 300 | 1~86400 |
 | `stop.cancel_timeout_seconds` | 90 | 45~3600 |
@@ -291,7 +293,7 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 
 프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
 
-JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
+JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
 ### 실행 보기
 
@@ -404,7 +406,7 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
 - **거절 지점.** `ClaimAttempt` 트랜잭션 안에서 판정한다. 노드가 보고한 영역이 하나라도 있으면 그 노드는 새 claim을 받지 않는다(204). `artifact_quota_bytes`가 있고 확정 산출물 합이 그 이상이면 어떤 노드도 새 claim을 받지 않는다. 대기 중인 run의 `progress.waiting_reason`은 `storage_quota_exceeded`다. 기존 검사(`request_unavailable`부터 `project_limit`까지) 뒤의 순서는 `pool_paused` → 전역 상한 `capacity_full` → 산출물 상한 또는 "여유 있는 호환 노드가 모두 저장 상한"이면 `storage_quota_exceeded` → 그 밖의 여유 부족 `capacity_full`이다.
 - **보호.** 실행 중인 attempt는 중단하지 않는다. 그래서 그 attempt의 업로드로 상한을 넘을 수 있다. 확정된 산출물과 보고서는 지우지 않는다.
 - **받은 의존성.** `cache/deps`는 run이 끝나도 남아 다음 run이 다시 받지 않게 한다. 자동으로 지우지 않는다. 공간이 필요하면 에이전트를 멈춘 뒤 그 디렉터리를 지운다. 파일은 쓰기 가능하게 받으므로 일반 삭제로 지워진다. 다음 run은 처음부터 다시 받는다.
-- **정리.** 상한에 닿아도 자동으로 지우지 않는다. 공간은 운영자가 [보존 정리](#보존-정리)(`codeye cleanup`, 기본 dry run)로 비운다. 참조 없는 임시 업로드(DB 기록 전에 실패한 업로드 파일) 정리는 없다.
+- **정리.** 상한에 닿았다고 따로 지우지 않는다. 공간은 [보존 정리](#보존-정리)(주기적 정리를 `apply`로 켜거나 `codeye cleanup --apply`)로 비운다. 참조 없는 임시 업로드(DB 기록 전에 실패한 업로드 파일) 정리는 없다.
 - **측정과 적용의 구분.** `status`는 영역별 `basis`(`node_heartbeat`·`database_accounting`)를 보여 준다. `doctor`는 디렉터리를 지금 직접 재므로 적용 값과 다를 수 있다. 특히 artifacts의 디렉터리 크기와 DB 집계는 다르다.
 - 상한 조정: 설정을 바꾸고 `codeye stop`·`codeye start`. 운영자 CLI `codeye scheduler set --artifact-quota-bytes N`(0이면 제거)도 있다.
 
@@ -500,11 +502,25 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 
 ## 보존 정리
 
+오래된 원시 산출물과 노드의 사본을 지우는 정리다. 두 가지 길이 있고 대상 규칙은 같다. controller와 노드 에이전트가 주기적으로 돌리는 정리와 운영자가 한 번 실행하는 `codeye cleanup`이다.
+
+### 주기적 정리
+
+설정 파일의 `retention`(위 [서비스 설정 파일](#서비스-설정-파일))이 정한다. 따로 띄운 controller는 `codeye serve --retention-mode report|apply|off --retention-every 24h --retention-older-than 720h`, 노드 에이전트는 `codeye agent`의 같은 플래그다.
+
+- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 아무것도 지우지 않는다. 그래서 이 기능이 들어간 배포판으로 올려도 지워지는 것은 없다. 지우려면 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작한다. `off`는 정리를 돌리지 않는다.
+- **controller.** 1분마다 할 차례인지 DB에서 확인한다(직전 정리가 `every`보다 오래됐거나, `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때. advisory lock으로 한 번에 하나). 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다. 대상은 `codeye cleanup`과 같고, 게시를 기다리는 run(마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run)의 내용은 뺀다. `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣은 뒤, 같은 정리에서 200개씩 파일을 지운다. 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
+- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다(`apply`에서 남은 것이 있으면 1분 뒤 다시). 대상은 `codeye cleanup --agent-state-dir`와 같다. `apply`의 정리 동안은 새 작업을 받지 않는다. 실행 중인 attempt가 있으면 snapshot 사본은 남기고(`snapshots_kept_busy`), 작업 사본은 journal에서 끝나지 않은 attempt의 것을 남긴다. snapshot 사본은 지우기 전에 controller에 묻는다(`POST /nodes/{id}/snapshot-releases`). 끝나지 않은 run이 쓰는 사본은 남기고(`snapshots_kept_needed`), 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지우므로, 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다. controller에 닿지 못하면 snapshot 사본은 남기고 `partial`(`controller_unreachable`)이다. 한 번에 64개 디렉터리, 30초까지다. 결과는 `POST /nodes/{id}/retention-sweeps`로 보낸다.
+- **보이는 것.** 정리마다 `retention_sweeps` 행이 남는다(방식, 기준, 대상 수와 바이트, 지운 수와 바이트, 실패 수, 남은 것이 있는지, 종류별 수). 결과는 `succeeded`·`partial`·`failed`·`interrupted`이고, 다 하지 못했으면 사유(`storage_error`, `artifact_store_unavailable`, `backup_in_progress`, `artifact_files_not_removed`, `controller_stopped`, `controller_unreachable`, `node_data_unreadable`, `node_data_not_removed`)가 있다. `codeye status`(text·JSON의 `retention`), 관리자 화면의 서비스 탭, `GET /api/v1/admin/retention`이 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수를 보인다. `codeye doctor`는 DB를 열지 않으므로 설정만 보인다. 1시간 넘게 끝나지 않은 controller 정리는 다음 정리가 `interrupted`(`controller_stopped`)로 닫는다.
+- **백업과 겹칠 때.** 백업은 스냅샷을 잡기 전에 산출물 파일 공유 잠금을 잡고 복사가 끝날 때까지 쥔다. 파일을 지우는 쪽(이 정리와 프로젝트 삭제)은 배치마다 그 잠금을 배타로 시도하고, 백업 중이면 지우지 않고 `backup_in_progress`로 다음 차례를 기다린다. 그래서 백업 세트는 DB가 가리키는 파일을 모두 담는다. 파일을 지우는 중에 백업을 시작하면 백업이 최대 2분 기다리고, 그래도 잡지 못하면 "artifact files are being removed; try the backup again"으로 거부한다.
+
+### codeye cleanup
+
 ```text
 codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--older-than 30d] [--apply] [--format text|json]
 ```
 
-기본은 dry run이다. 지울 것을 그대로 보여 주고 아무것도 바꾸지 않는다. `--apply`가 있을 때만 지운다. `--older-than`은 `30d` 같은 일 수나 Go duration(`36h`)이며 1시간보다 짧을 수 없다. 자동·예약 정리는 없다.
+기본은 dry run이다. 지울 것을 그대로 보여 주고 아무것도 바꾸지 않는다. `--apply`가 있을 때만 지운다. `--older-than`은 `30d` 같은 일 수나 Go duration(`36h`)이며 1시간보다 짧을 수 없다.
 
 | 어디서 | 대상 |
 |---|---|
@@ -512,10 +528,12 @@ codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--o
 | controller 호스트 | `--artifact-dir DIR`와 `CODEYE_DATABASE_URL` |
 | 노드 | `--agent-state-dir DIR`. DB가 필요 없다 |
 
-- **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 적은 뒤(한 번만, migration 0013), 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. 감사 `storage.retention_applied`(행위자 `operator_cli`)가 개수·바이트·기준 일수를 남긴다.
-- **노드 데이터.** 기준보다 오래된 snapshot 사본(`data/acquire-*`)과 작업 사본(`data/ws-*`), 은퇴한 에이전트 디렉터리. journal에서 끝나지 않은 attempt의 작업 사본은 지우지 않는다. 에이전트가 실행 중이면(state lock) snapshot 사본은 남긴다. 실행 중인 attempt가 그 안에서 일할 수 있기 때문이다. symlink는 따라가지 않는다. 고정 snapshot 재시도가 지운 사본을 찾으면 `snapshot_unavailable`로 끝나고 다음 재시도는 소스를 다시 받는다. 입력이 같아 생략된 예약 실행은 확보한 사본을 그 자리에서 지운다. 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`와 그 오류가 남고 이 정리가 회수한다.
-- **남기는 것.** 보고서(저장된 바이트로 그대로 열린다), 관찰(`observations`), `source_manifest`·`result_manifest`, run·이벤트·사람 판정, 감사 행(append-only라 정리 대상이 아니다).
-- **삭제한 프로젝트.** 프로젝트 삭제([API](API.md#프로젝트-관리))는 DB 행과 controller의 산출물 파일, 웹훅 설정 파일을 그 자리에서 지운다. 노드의 snapshot 사본과 작업 사본은 프로젝트를 알지 못하는 디렉터리라 삭제가 건드리지 않고, 기준 시각이 지나면 위의 노드 데이터 정리가 다른 사본과 똑같이 지운다. 정리는 자동으로 돌지 않으므로 그전까지는 디스크에 남는다. 삭제한 프로젝트의 run을 다시 시도할 길은 없으므로 남은 사본을 다시 쓰는 일도 없다. controller의 산출물 파일 가운데 삭제가 지우지 못한 것은 행이 없어 이 정리도 찾지 못한다. 서비스 로그의 `project deleted; an artifact file was not removed` 줄에 파일마다 `sha256`과 `file`(산출물 디렉터리 아래 `sha256/<앞 두 글자>/<sha256>`)이 있으니, 같은 내용을 다시 쓰는 프로젝트가 없는지(`artifacts` 표에 그 `sha256` 행이 없는지) 확인한 뒤 그 파일을 지운다.
+### 대상과 남기는 것
+
+- **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 적은 뒤(한 번만, migration 0013), 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. `codeye cleanup`의 감사 `storage.retention_applied`는 행위자 `operator_cli`다.
+- **노드 데이터.** 기준보다 오래된 snapshot 사본(`data/acquire-*`)과 작업 사본(`data/ws-*`), 은퇴한 에이전트 디렉터리. journal에서 끝나지 않은 attempt의 작업 사본은 지우지 않는다. `codeye cleanup`은 에이전트가 실행 중이면(state lock) snapshot 사본을 남긴다. 실행 중인 attempt가 그 안에서 일할 수 있기 때문이다. symlink는 따라가지 않는다. `codeye cleanup`이 지운 사본을 고정 snapshot 재시도가 찾으면 `snapshot_unavailable`로 끝나고 다음 재시도는 소스를 다시 받는다(주기적 정리는 위처럼 먼저 묻는다). 입력이 같아 생략된 예약 실행은 확보한 사본을 그 자리에서 지운다. 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`와 그 오류가 남고 이 정리가 회수한다.
+- **남기는 것.** 보고서(저장된 바이트로 그대로 열린다, 최신 게시 보고서도 같다), 관찰(`observations`), `source_manifest`·`result_manifest`(비교 기준과 같은 snapshot의 다시 실행이 쓴다), run·이벤트·사람 판정, 감사 행(append-only라 정리 대상이 아니다), 서비스 로그, 받은 의존성(`cache/deps`).
+- **삭제한 프로젝트.** 프로젝트 삭제([API](API.md#프로젝트-관리))는 DB 행과 controller의 산출물 파일을 백그라운드 작업으로 지운다. 지우지 못한 파일은 삭제 작업에 남아(`project_deletion_files`) 그 삭제가 `failed`(`artifact_files_not_removed`)로 보이고, 권한을 고친 뒤 다시 시도하면 다시 지운다. 노드의 snapshot 사본과 작업 사본은 프로젝트를 알지 못하는 디렉터리라 삭제가 건드리지 않는다. 삭제한 프로젝트의 run은 다시 시도할 길이 없으므로, 기준 시각이 지나면 노드의 주기적 정리(`apply`)나 `codeye cleanup`이 다른 사본과 똑같이 지운다. `report`에서는 그전까지 디스크에 남고 정리 결과의 대상 수에 보인다.
 - **보이는 것.** 지운 run의 `GET /runs/{id}`에 `raw_evidence_removed_at`이 생기고 실행 화면이 "원시 증거가 삭제됨"을 보인다. 백업은 지운 내용을 담지 않고 "내용 없는 행"으로 센다. 산출물 상한은 지운 내용을 세지 않는다.
 
 ## 사용자 서비스
