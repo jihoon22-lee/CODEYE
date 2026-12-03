@@ -38,6 +38,9 @@ export type FindingStatus = {
   current: string;
   match: string;
   review: ReviewOverlay | null;
+  // The GitHub issue made for the finding's identity (any run); null when none
+  // is made yet. Only an https address is kept.
+  issue: { number: number; url: string } | null;
 };
 export type DispositionCounts = { total: number; actionable: number; pending: number; refuted: number; hidden: number };
 export type Comparison = {
@@ -200,12 +203,22 @@ export function parseComparison(value: unknown, expectedRun: string, expectedRev
         current: str(f.current_disposition),
         match: str(f.review_match),
         review: review(f.review),
+        issue: issueLink(f.issue),
       };
     }),
     summary: { atPublication: dispositionCounts(summary.at_publication), current: dispositionCounts(summary.current) },
     canReview: bool(c.can_review),
     checkedAt: date(c.checked_at),
   };
+}
+
+// A malformed issue is left out rather than refusing the comparison: it only
+// adds a link to a row.
+function issueLink(v: unknown): FindingStatus['issue'] {
+  if (typeof v !== 'object' || v === null) return null;
+  const { number, url } = v as Record<string, unknown>;
+  return typeof number === 'number' && Number.isSafeInteger(number) && number >= 1 && typeof url === 'string' && url.startsWith('https://')
+    ? { number, url } : null;
 }
 
 export function parseFindingReview(value: unknown): FindingReview {

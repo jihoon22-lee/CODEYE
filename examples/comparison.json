@@ -258,7 +258,11 @@
       "publication_disposition": "open",
       "current_disposition": "open",
       "review_match": "none",
-      "review": null
+      "review": null,
+      "issue": {
+        "number": 42,
+        "url": "https://github.com/acme/widget/issues/42"
+      }
     },
     {
       "finding_id": "fnd_c9f7a387b2e2be99e3d9",

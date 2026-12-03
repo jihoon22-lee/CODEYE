@@ -146,6 +146,25 @@ func TestFindingIssuesOverHTTP(t *testing.T) {
 	if r := post(findings[2], 409, "ISSUE_IN_PROGRESS"); r.body["error"].(map[string]any)["retryable"] != true || len(fake.Issues("acme/widget")) != 1 {
 		t.Fatalf("in progress %s", r.raw)
 	}
+	// The comparison the report page reads once carries each finding's
+	// created issue; a claim still creating one shows none.
+	issueOf := func(c resp, id string) map[string]any {
+		for _, x := range c.body["findings"].([]any) {
+			if f := x.(map[string]any); f["finding_id"] == id {
+				issue, _ := f["issue"].(map[string]any)
+				return issue
+			}
+		}
+		t.Fatalf("comparison lacks %s", id)
+		return nil
+	}
+	cmp := e.do("GET", "/api/v1/runs/"+a.runID+"/comparison", nil, u.o()).want(t, 200, "")
+	if got := issueOf(cmp, findings[0]["id"].(string)); got == nil || got["number"] != float64(1) || !strings.HasPrefix(got["url"].(string), "https://") {
+		t.Fatalf("comparison issue %s", cmp.raw)
+	}
+	if issueOf(cmp, findings[1]["id"].(string)) != nil || issueOf(cmp, findings[2]["id"].(string)) != nil {
+		t.Fatalf("comparison shows an issue that was not created %s", cmp.raw)
+	}
 	_ = e.store.ReleaseFindingIssue(ctx, held.Issue.ID, true, 0)
 
 	// A viewer reads the issue and may not make one.

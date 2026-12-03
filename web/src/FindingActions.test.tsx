@@ -517,3 +517,42 @@ describe('the GitHub issue of a finding card', () => {
     expect(await within(fold).findByText('이슈는 프로젝트 소유자·manager·runner만 만들 수 있습니다.')).toBeTruthy();
   });
 });
+
+describe('the issue number on a collapsed finding', () => {
+  it('shows the issue the comparison already carries on the closed card, without a request per card', () => {
+    const m = mockFetch(() => json(500, {}));
+    show(ready(parseComparison(example, RUN)), m.fetch);
+    const closed = screen.getByText(title(index(open.finding_id))).closest('details')!;
+    expect(closed.open).toBe(false);
+    const link = within(closed.querySelector('summary')!).getByRole('link', { name: fi.rowLabel(42) });
+    expect(link.textContent).toBe(fi.existing(42));
+    expect(link.getAttribute('href')).toBe('https://github.com/acme/widget/issues/42');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    // Only the finding with an issue carries one; nothing was asked of the server.
+    expect(screen.getAllByRole('link', { name: /이 발견으로 만든 GitHub 이슈/ })).toHaveLength(1);
+    expect(m.calls).toHaveLength(0);
+  });
+
+  it('keeps an issue address that is not https off the card', () => {
+    const doc = clone(example);
+    (doc.findings[index(open.finding_id)] as Record<string, unknown>).issue = { number: 5, url: 'javascript:alert(1)' };
+    show(ready(parseComparison(doc, RUN)));
+    expect(screen.queryByRole('link', { name: /이 발견으로 만든 GitHub 이슈/ })).toBeNull();
+  });
+
+  it('re-reads the comparison once after an issue is made so the collapsed rows show it', async () => {
+    const other = example.findings.find(f => f.current_disposition === 'open' && f.finding_id !== open.finding_id)!;
+    const made = { number: 7, url: 'https://github.com/acme/widget/issues/7', host: 'github.com', repository: 'acme/widget', created_by: 'dana',
+      created_at: '2026-12-01T09:00:00Z', run_id: RUN, revision: example.revision, finding_id: other.finding_id, include_code: false };
+    const state = { run_id: RUN, revision: example.revision, finding_id: other.finding_id, issue: null, can_create: true, unavailable_reason: null,
+      preview: { title: '[CODEYE] 발견', body: '본문', include_code: false, repository: 'acme/widget', host: 'github.com' } };
+    const m = mockFetch(call => !call.url.includes('/issue') ? json(500, {})
+      : call.method === 'POST' ? json(201, { issue: made, created: true, adopted: false, existing: false }) : json(200, state));
+    const reload = show(ready(parseComparison(example, RUN)), m.fetch);
+    const fold = actions(card(index(other.finding_id))).querySelector<HTMLDetailsElement>('details.finding-issue')!;
+    fireEvent.click(fold.querySelector('summary')!);
+    fireEvent.click(await within(fold).findByRole('button', { name: /^이 내용으로 GitHub 이슈 만들기:/ }));
+    await within(fold).findByRole('link', { name: /GitHub 이슈 #7 열기/ });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
