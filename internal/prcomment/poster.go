@@ -19,6 +19,11 @@ type Store interface {
 	PullRequestCommentSource(ctx context.Context, runID string, revision int) (postgres.CommentPreview, error)
 	NewerPullRequestCommentPosted(ctx context.Context, runID string) (bool, error)
 	FinishPullRequestComment(ctx context.Context, runID string, o postgres.CommentOutcome) error
+	PullRequestInlineComments(ctx context.Context, runID string) ([]postgres.InlineComment, error)
+	ClaimInlineComments(ctx context.Context, runID, commit string, claims []postgres.InlineClaim) (string, []postgres.InlineComment, error)
+	FinishInlineComments(ctx context.Context, review int64, posted map[string]postgres.InlinePostedComment) error
+	DropInlineComments(ctx context.Context, ids []string) error
+	DropStaleInlineComments(ctx context.Context, ids []string, olderThan time.Duration) (int, error)
 }
 
 // Retry policy of a comment that could not be posted for a passing reason
@@ -50,6 +55,8 @@ type Poster struct {
 	GitHub func(context.Context, string) (*github.Client, string)
 	Log    *slog.Logger
 	Now    func() time.Time
+	// InlineWindow overrides the line comments' time per job (tests).
+	InlineWindow time.Duration
 }
 
 func (p *Poster) now() time.Time {
@@ -132,7 +139,14 @@ func (p *Poster) post(ctx context.Context, c *github.Client, login *string, j po
 			return postgres.CommentOutcome{State: postgres.CommentSuperseded, Reason: ReasonNewerRun}
 		}
 	}
-	body := Render(Input{PublicOrigin: commentOrigin(p.PublicOrigin, src), ProjectID: j.ProjectID, RunID: j.RunID, Version: j.Version, Pin: pin, Report: &r, CurrentHead: info.Head.SHA})
+	// The line comments go first: the result comment says what they came to.
+	// They never keep the result comment from being posted on this attempt:
+	// one that is to be repeated (a rate limit, an outcome not known yet) is
+	// shown as pending, and the row stays pending so a later attempt tries the
+	// line comments again and updates the result comment.
+	in := p.inline(ctx, c, *login, j, src, &r, info.Head.SHA, j.Attempts >= MaxAttempts)
+	body := Render(Input{PublicOrigin: commentOrigin(p.PublicOrigin, src), ProjectID: j.ProjectID, RunID: j.RunID, Version: j.Version, Pin: pin, Report: &r, CurrentHead: info.Head.SHA,
+		Inline: &in.outcome, OnLines: in.onLines})
 	var posted github.Comment
 	switch {
 	case mine != nil && mine.Body == body:
@@ -143,9 +157,21 @@ func (p *Poster) post(ctx context.Context, c *github.Client, login *string, j po
 		posted, err = c.CreateComment(ctx, pin.Repository, pin.Number, body)
 	}
 	if err != nil {
-		return p.gitHubFailure(j, err)
+		o := p.gitHubFailure(j, err)
+		o.Inline = &in.outcome
+		return o
 	}
-	return postgres.CommentOutcome{State: postgres.CommentPosted, CommentID: posted.ID, CommentURL: posted.HTMLURL}
+	if in.retry {
+		// The result comment is up; only the line comments wait.
+		if o := p.retry(j, ""); o.State == postgres.CommentPending {
+			if at := p.now().Add(in.after); in.after > 0 && at.After(o.RetryAt) {
+				o.RetryAt = at
+			}
+			o.CommentID, o.CommentURL, o.Inline = posted.ID, posted.HTMLURL, &in.outcome
+			return o
+		}
+	}
+	return postgres.CommentOutcome{State: postgres.CommentPosted, CommentID: posted.ID, CommentURL: posted.HTMLURL, Inline: &in.outcome}
 }
 
 // ownComment is the project's CODEYE comment written by login: the

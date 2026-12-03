@@ -101,6 +101,23 @@ type pullRequestCommentState struct {
 	Reason        *string    `json:"reason"`
 	URL           *string    `json:"url"`
 	UpdatedAt     *time.Time `json:"updated_at"`
+	// Inline is what the run's line comments came to; nil before a posting
+	// attempt reached them (docs/GITHUB.md#변경-줄-댓글).
+	Inline *inlineCommentState `json:"inline"`
+}
+
+// inlineCommentState: state is off, nothing, posted, partial, skipped,
+// failed or pending; the counts are findings (action items).
+type inlineCommentState struct {
+	State     string  `json:"state"`
+	Limit     int     `json:"limit"`
+	Posted    int     `json:"posted"`
+	Already   int     `json:"already_posted"`
+	Outside   int     `json:"outside_changes"`
+	OverLimit int     `json:"over_limit"`
+	NotPosted int     `json:"not_posted"`
+	Reason    *string `json:"reason"`
+	ReviewURL *string `json:"review_url"`
 }
 
 func pullRequestViewOf(p *postgres.RunPullRequest) *pullRequestView {
@@ -120,6 +137,18 @@ func pullRequestViewOf(p *postgres.RunPullRequest) *pullRequestView {
 		if c.State == postgres.CommentPending {
 			next := c.NextAttemptAt
 			v.Comment.NextAttemptAt = &next
+		}
+		if in := c.Inline; in != nil {
+			st := &inlineCommentState{State: in.State, Limit: in.Limit, Posted: in.Posted, Already: in.Already, Outside: in.Outside, OverLimit: in.OverLimit, NotPosted: in.NotPosted}
+			if in.Reason != "" {
+				r := in.Reason
+				st.Reason = &r
+			}
+			if in.ReviewURL != "" {
+				u := in.ReviewURL
+				st.ReviewURL = &u
+			}
+			v.Comment.Inline = st
 		}
 	}
 	return v

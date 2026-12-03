@@ -27,6 +27,35 @@ type AnalysisChoices struct {
 	CommentOnPullRequest bool `json:"comment_on_pull_request,omitempty"`
 	// OmitCommentReportLink keeps the public service address out of PR comments.
 	OmitCommentReportLink bool `json:"omit_comment_report_link,omitempty"`
+	// InlineCommentLimit is how many findings a pull-request run that posts
+	// its result comment may also comment on the changed lines, in one review
+	// (docs/GITHUB.md#변경-줄-댓글); 0 turns the line comments off. Absent means
+	// DefaultInlineCommentLimit; it is written only when it differs, so the
+	// choices of every other project keep their bytes.
+	InlineCommentLimit *int `json:"inline_comment_limit,omitempty"`
+}
+
+// Line comments of a pull-request run: the default and the largest limit.
+const (
+	DefaultInlineCommentLimit = 10
+	MaxInlineCommentLimit     = 50
+)
+
+// InlineLimit is the effective line-comment limit (0: off).
+func (c AnalysisChoices) InlineLimit() int {
+	if c.InlineCommentLimit == nil {
+		return DefaultInlineCommentLimit
+	}
+	return min(max(*c.InlineCommentLimit, 0), MaxInlineCommentLimit)
+}
+
+// inlineLimitOf keeps a decoded limit only when it is not the default.
+func inlineLimitOf(n *int) *int {
+	if n == nil || *n == DefaultInlineCommentLimit {
+		return nil
+	}
+	v := *n
+	return &v
 }
 
 // UnmarshalJSON decodes a choices object leniently (the node job and older
@@ -39,12 +68,13 @@ func (c *AnalysisChoices) UnmarshalJSON(raw []byte) error {
 		FetchDependencies     *bool `json:"fetch_dependencies"`
 		CommentOnPullRequest  bool  `json:"comment_on_pull_request"`
 		OmitCommentReportLink bool  `json:"omit_comment_report_link"`
+		InlineCommentLimit    *int  `json:"inline_comment_limit"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return err
 	}
 	*c = AnalysisChoices{SendSourceToModel: in.SendSourceToModel, RunBuildScripts: in.RunBuildScripts, FetchDependencies: in.FetchDependencies == nil || *in.FetchDependencies,
-		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest}
+		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest, InlineCommentLimit: inlineLimitOf(in.InlineCommentLimit)}
 	return nil
 }
 
@@ -52,8 +82,8 @@ func (c *AnalysisChoices) UnmarshalJSON(raw []byte) error {
 // added after the first two is stored only when it differs from its
 // default, so a reader that knows only the first two still decodes the
 // object.
-func (c AnalysisChoices) Stored() map[string]bool {
-	m := map[string]bool{"send_source_to_model": c.SendSourceToModel, "run_build_scripts": c.RunBuildScripts}
+func (c AnalysisChoices) Stored() map[string]any {
+	m := map[string]any{"send_source_to_model": c.SendSourceToModel, "run_build_scripts": c.RunBuildScripts}
 	if !c.FetchDependencies {
 		m["fetch_dependencies"] = false
 	}
@@ -62,6 +92,9 @@ func (c AnalysisChoices) Stored() map[string]bool {
 	}
 	if c.OmitCommentReportLink {
 		m["omit_comment_report_link"] = true
+	}
+	if n := inlineLimitOf(c.InlineCommentLimit); n != nil {
+		m["inline_comment_limit"] = *n
 	}
 	return m
 }
@@ -77,7 +110,8 @@ func DefaultAnalysisChoices(kind SourceKind) AnalysisChoices {
 // ParseAnalysisChoices strictly decodes an "analysis" object;
 // send_source_to_model and run_build_scripts are required,
 // fetch_dependencies is optional (absent = on), comment_on_pull_request is
-// optional (absent = off).
+// optional (absent = off), inline_comment_limit is optional (absent = the
+// default, 0 to MaxInlineCommentLimit).
 func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 	var in struct {
 		SendSourceToModel     *bool `json:"send_source_to_model"`
@@ -85,6 +119,7 @@ func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 		FetchDependencies     *bool `json:"fetch_dependencies"`
 		CommentOnPullRequest  *bool `json:"comment_on_pull_request"`
 		OmitCommentReportLink bool  `json:"omit_comment_report_link"`
+		InlineCommentLimit    *int  `json:"inline_comment_limit"`
 	}
 	if err := DecodeStrict(raw, &in); err != nil {
 		return AnalysisChoices{}, err
@@ -92,8 +127,12 @@ func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 	if in.SendSourceToModel == nil || in.RunBuildScripts == nil {
 		return AnalysisChoices{}, invalidf("analysis needs send_source_to_model and run_build_scripts")
 	}
+	if n := in.InlineCommentLimit; n != nil && (*n < 0 || *n > MaxInlineCommentLimit) {
+		return AnalysisChoices{}, invalidf("analysis.inline_comment_limit must be between 0 and 50")
+	}
 	return AnalysisChoices{SendSourceToModel: *in.SendSourceToModel, RunBuildScripts: *in.RunBuildScripts, FetchDependencies: in.FetchDependencies == nil || *in.FetchDependencies,
-		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest != nil && *in.CommentOnPullRequest}, nil
+		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest != nil && *in.CommentOnPullRequest,
+		InlineCommentLimit: inlineLimitOf(in.InlineCommentLimit)}, nil
 }
 
 // AnalysisChoicesOf reads the stored "analysis" object of a project

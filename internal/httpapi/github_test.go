@@ -147,6 +147,23 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 		if c["requested"] != want {
 			t.Fatalf("comment choice %v: %v", want, c)
 		}
+		if inline, ok := c["inline"]; !ok || inline != nil {
+			t.Fatalf("line comments before any attempt: %v", c)
+		}
+	}
+	// The line-comment limit is one project choice beside the comment: absent
+	// is the default 10, 0 turns it off, more than 50 is refused.
+	e.do("PUT", "/api/v1/projects/"+p+"/analysis", map[string]any{"send_source_to_model": true, "run_build_scripts": false, "comment_on_pull_request": true, "inline_comment_limit": 51}, u.o()).want(t, 422, "VALIDATION_FAILED")
+	e.do("PUT", "/api/v1/projects/"+p+"/analysis", map[string]any{"send_source_to_model": true, "run_build_scripts": false, "comment_on_pull_request": true, "inline_comment_limit": 0}, u.o()).want(t, 200, "")
+	if a := e.do("GET", "/api/v1/projects/"+p, nil, u.o()).want(t, 200, "").body["analysis"].(map[string]any); a["inline_comment_limit"] != float64(0) {
+		t.Fatalf("analysis %v", a)
+	}
+	if src, err := e.store.PullRequestCommentSource(ctx, r.body["id"].(string), 0); err != nil || src.InlineLimit != 0 {
+		t.Fatalf("delivery line-comment limit: %d %v", src.InlineLimit, err)
+	}
+	e.do("PUT", "/api/v1/projects/"+p+"/analysis", map[string]any{"send_source_to_model": true, "run_build_scripts": false, "comment_on_pull_request": true}, u.o()).want(t, 200, "")
+	if a := e.do("GET", "/api/v1/projects/"+p, nil, u.o()).want(t, 200, "").body["analysis"].(map[string]any); a["inline_comment_limit"] != nil {
+		t.Fatalf("default limit stored: %v", a)
 	}
 	if fake.Writes() != 0 {
 		t.Fatalf("%d GitHub writes before any report", fake.Writes())
