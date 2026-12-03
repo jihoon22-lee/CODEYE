@@ -270,32 +270,101 @@ func validateSections(r Report, x *rules) error {
 			return invalidf("overview.opening differs from the opening rules")
 		}
 	}
-	if err := validateOverviewShape(*r.Overview); err != nil {
+	if err := validateOverviewShape(r, *r.Overview); err != nil {
 		return err
 	}
 	return validateOpening(r)
 }
 
 // validateOverviewShape is what a stored overview must hold for the
-// renderers: section keys, count names and attention items as codes (every
-// one overviewOf emits is a constant code, so no revision that passed the
-// earlier equality check fails here). Which sections, attention items and
-// counts it lists is the rule of the builder that wrote it (overviewOf,
-// checked at build time).
-func validateOverviewShape(o Overview) error {
-	for _, s := range o.Sections {
-		if !codePattern.MatchString(s.Key) {
-			return invalidf("overview section is invalid")
+// renderers, whatever rules derived it: section keys, count names and
+// attention items as codes; one line per present section, in no other, with
+// the state its stage stored; no negative count; and every count that only
+// counts a stored list equal to that list's length (each has been a plain
+// length since the sections began, builder 5). Attention points at a line of
+// the overview with a positive count, once per code, and the attention items
+// that count a list agree with it. Which counts and attention items a line
+// carries, and every count that classifies findings, files or diagnostics,
+// is the rule of the builder that wrote it (overviewOf, checked at build
+// time): a missing count is not an error here.
+func validateOverviewShape(r Report, o Overview) error {
+	type line struct {
+		stage *SectionStage
+		lists map[string]int
+	}
+	present := map[string]line{SectionGaps: {lists: map[string]int{"gaps": len(r.Gaps)}}}
+	if e := r.Environment; e != nil {
+		present[SectionEnvironment] = line{&e.Stage, map[string]int{"requirements": len(e.Requirements), "notes": len(e.Notes), "dependencies": len(e.Dependencies)}}
+	}
+	if d := r.Documents; d != nil {
+		read := 0
+		for _, item := range d.Items {
+			if item.Status == envdoc.DocSelected {
+				read++
+			}
 		}
-		for k := range s.Counts {
-			if !codePattern.MatchString(k) {
+		present[SectionDocuments] = line{&d.Stage, map[string]int{"documents": len(d.Items), "read": read, "not_read": len(d.Items) - read,
+			"contracts": len(d.Contracts), "conflicts": len(d.Conflicts), "questions": len(d.Questions), "instruction_notes": len(d.InstructionNotes)}}
+	}
+	if s := r.StaticAnalysis; s != nil {
+		tools, observations := 0, 0
+		for _, l := range s.Languages {
+			for _, t := range l.Tools {
+				tools++
+				observations += len(t.ObservationIDs)
+			}
+		}
+		present[SectionStaticAnalysis] = line{&s.Stage, map[string]int{"tools": tools, "observations": observations}}
+	}
+	if m := r.Metrics; m != nil {
+		observations := 0
+		for _, g := range m.Metrics {
+			observations += len(g.ObservationIDs)
+		}
+		present[SectionMetrics] = line{&m.Stage, map[string]int{"tools": len(m.TaskKeys), "metrics": len(m.Metrics), "observations": observations}}
+	}
+	if s := r.Secrets; s != nil {
+		files := map[string]bool{}
+		for _, d := range s.Detections {
+			if d.Path != nil {
+				files[*d.Path] = true
+			}
+		}
+		present[SectionSecrets] = line{&s.Stage, map[string]int{"tools": len(s.TaskKeys), "detections": len(s.Detections), "files": len(files)}}
+	}
+	if cr := r.CodeReview; cr != nil {
+		present[SectionCodeReview] = line{&cr.Stage, map[string]int{"calls": cr.Calls}}
+	}
+	seen := map[string]bool{}
+	for _, s := range o.Sections {
+		want, ok := present[s.Key]
+		if !codePattern.MatchString(s.Key) || seen[s.Key] || !ok {
+			return invalidf("overview section %q is not a section of the report or is listed twice", s.Key)
+		}
+		seen[s.Key] = true
+		if (s.State == nil) != (want.stage == nil) || s.State != nil && *s.State != want.stage.State {
+			return invalidf("overview section %s state differs from its stage", s.Key)
+		}
+		for k, n := range s.Counts {
+			if !codePattern.MatchString(k) || n < 0 {
 				return invalidf("overview section %s count is invalid", s.Key)
+			}
+			if length, ok := want.lists[k]; ok && n != length {
+				return invalidf("overview section %s count %s does not count its list", s.Key, k)
 			}
 		}
 	}
+	listed := map[string]int{"secrets_detected": present[SectionSecrets].lists["detections"], "analysis_gaps": len(r.Gaps),
+		"document_conflicts": present[SectionDocuments].lists["conflicts"]}
+	codes := map[[2]string]bool{}
 	for _, a := range o.Attention {
-		if !codePattern.MatchString(a.Section) || !codePattern.MatchString(a.Code) {
+		key := [2]string{a.Section, a.Code}
+		if !codePattern.MatchString(a.Section) || !codePattern.MatchString(a.Code) || !seen[a.Section] || a.Count <= 0 || codes[key] {
 			return invalidf("overview attention is invalid")
+		}
+		codes[key] = true
+		if n, ok := listed[a.Code]; ok && a.Count != n {
+			return invalidf("overview attention %s does not count its list", a.Code)
 		}
 	}
 	return nil

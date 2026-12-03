@@ -718,6 +718,25 @@ func TestStoredRevisionsKeepStructuralChecks(t *testing.T) {
 			s["priorities"] = append(s["priorities"].([]any), "missing_finding")
 		},
 		"unknown status": func(m map[string]any) { m["status"] = "done" },
+		"overview count contradicts its list": func(m map[string]any) {
+			for _, s := range m["overview"].(map[string]any)["sections"].([]any) {
+				if line := s.(map[string]any); line["key"] == SectionGaps {
+					line["counts"].(map[string]any)["gaps"] = float64(len(m["gaps"].([]any)) + 1)
+				}
+			}
+		},
+		"overview lists a section twice": func(m map[string]any) {
+			o := m["overview"].(map[string]any)
+			o["sections"] = append(o["sections"].([]any), o["sections"].([]any)[0])
+		},
+		"overview attention points at no line": func(m map[string]any) {
+			o := m["overview"].(map[string]any)
+			o["attention"] = append(o["attention"].([]any), map[string]any{"section": "pull_request", "code": "actionable_findings", "count": float64(1)})
+		},
+		"overview attention counts nothing": func(m map[string]any) {
+			o := m["overview"].(map[string]any)
+			o["attention"] = append(o["attention"].([]any), map[string]any{"section": SectionGaps, "code": "noted", "count": float64(0)})
+		},
 		"clean verdict on a partial report": func(m map[string]any) {
 			m["status"], m["quality_verdict"] = StatusPartial, VerdictNoActionable
 		},
