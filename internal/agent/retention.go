@@ -94,13 +94,14 @@ func (ag *Agent) pauseClaims(ctx context.Context) (busy bool, resume func()) {
 }
 
 // openAttempts are the attempts whose workspace must stay: those the
-// journal has not closed and those a worker holds.
+// journal has not closed or closed without a confirmed cleanup (their run
+// waits for the operator), and those a worker holds.
 func (ag *Agent) openAttempts() map[string]bool {
 	open := map[string]bool{}
 	if ag.journal != nil {
 		ag.journal.With(func(j *Journal) {
 			for id, a := range j.Attempts {
-				if !a.Done {
+				if a.KeepsWorkspace() {
 					open[id] = true
 				}
 			}

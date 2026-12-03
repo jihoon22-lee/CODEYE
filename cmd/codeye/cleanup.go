@@ -257,7 +257,7 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 	switch {
 	case err == nil:
 		for id, at := range j.Attempts {
-			if !at.Done {
+			if at.KeepsWorkspace() {
 				active[id] = true
 			}
 		}

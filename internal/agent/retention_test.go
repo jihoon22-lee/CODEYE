@@ -128,3 +128,61 @@ func TestNodeRetentionSweep(t *testing.T) {
 		t.Fatal("an age under an hour was accepted")
 	}
 }
+
+// TC-507 (node part): a working copy whose attempt finished without a
+// confirmed cleanup (its run waits for the operator) is never removed, also
+// after the journal was compacted; one whose cleanup was confirmed goes.
+func TestSweepKeepsTheWorkspaceAwaitingTheOperator(t *testing.T) {
+	h := newHarness(t, "succeed")
+	data := filepath.Join(h.state, "data")
+	waiting, confirmed := domain.NewID(), domain.NewID()
+	if err := os.MkdirAll(h.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j, err := OpenJournal(filepath.Join(h.state, "journal.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Record{
+		{Kind: RecAttemptAssigned, AttemptID: waiting, WorkerID: domain.NewID(), RunID: domain.NewID(), Epoch: 1},
+		{Kind: RecAttemptDone, AttemptID: waiting, Outcome: "failed", CleanupState: "uncertain"},
+		{Kind: RecAttemptAssigned, AttemptID: confirmed, WorkerID: domain.NewID(), RunID: domain.NewID(), Epoch: 1},
+		{Kind: RecAttemptDone, AttemptID: confirmed, Outcome: "failed", CleanupState: "confirmed"},
+	} {
+		if err := j.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.Compact(); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Close(); err != nil {
+		t.Fatal(err)
+	}
+	read, err := ReadJournal(filepath.Join(h.state, "journal.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := read.Attempts[waiting]; a == nil || !a.KeepsWorkspace() {
+		t.Fatalf("compaction dropped the attempt awaiting the operator: %+v", a)
+	}
+	if a := read.Attempts[confirmed]; a != nil {
+		t.Fatalf("compaction kept a confirmed attempt: %+v", a)
+	}
+	for _, id := range []string{waiting, confirmed} {
+		oldDir(t, filepath.Join(data, "ws-"+id))
+	}
+	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
+	cfg.RetentionMode, cfg.RetentionFirst = RetentionApply, 100*time.Millisecond
+	startAgent(t, cfg)
+	rep := waitSweep(t, h.fc)
+	if rep.Removed != 1 {
+		t.Fatalf("sweep %+v", rep)
+	}
+	if _, err := os.Stat(filepath.Join(data, "ws-"+waiting)); err != nil {
+		t.Fatalf("the working copy awaiting the operator was removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "ws-"+confirmed)); err == nil {
+		t.Fatal("the confirmed working copy was kept")
+	}
+}

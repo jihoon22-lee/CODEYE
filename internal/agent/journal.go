@@ -92,6 +92,15 @@ type JAttempt struct {
 	Uncertain bool
 }
 
+// KeepsWorkspace reports whether the attempt's working copy must stay: it
+// has not finished, or it finished without a confirmed cleanup (its run
+// waits for an operator to check that none of its processes is left, and
+// the working copy is part of what they look at). Retention and codeye
+// cleanup never remove such a copy; the operator removes it by hand.
+func (a *JAttempt) KeepsWorkspace() bool {
+	return !a.Done || a.Uncertain || a.CleanupState != "confirmed"
+}
+
 // Report is a pending cleanup report.
 type Report struct {
 	AttemptID, WorkerID string
@@ -325,6 +334,16 @@ func (j *Journal) Compact() error {
 	}
 	for _, a := range j.Attempts {
 		if a.Done {
+			// A finished attempt whose cleanup was not confirmed stays in the
+			// journal so its working copy keeps being protected (KeepsWorkspace).
+			if a.KeepsWorkspace() {
+				state := a.CleanupState
+				if a.Uncertain || state == "" {
+					state = "uncertain"
+				}
+				recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch},
+					Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			}
 			continue
 		}
 		recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})
