@@ -38,13 +38,17 @@ const lifecycleTypes = `('attempt.leased','run.retried','run.status','snapshot.f
 // lease or retry, including the plan-fixing running event's sequence), its
 // published report, completion and rejection reasons, and all logical tasks
 // with their weight and creation event (plan revision). The current attempt is the one whose epoch is the run's
-// lease_epoch; earlier attempts' reports and reasons are history.
+// lease_epoch; earlier attempts' reports and reasons are history. Separately, the reason of a run.failed event after
+// the latest lease or retry: the controller failed the run while it waited in the queue (actor_revoked,
+// snapshot_unavailable), and that, not an earlier attempt's reason, is why it ended.
 const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.created_at,
 	(SELECT e.created_at FROM events e WHERE e.run_id=x.id AND e.sequence=x.event_sequence),
 	(SELECT max(l.created_at) FROM events l WHERE l.run_id=x.id AND l.type='attempt.leased'),
 	cur.leased_at,cur.snapshot_at,cur.running_at,cur.running_seq,cur.finalizing_at,
 	(SELECT max(rp.created_at) FROM reports rp WHERE rp.run_id=x.id AND rp.lease_epoch=x.lease_epoch),
 	(SELECT a.completion_reason FROM attempts a WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
+	(SELECT f.payload->>'reason' FROM events f WHERE f.run_id=x.id AND f.type='run.failed' AND f.sequence>COALESCE(bound.seq,0)
+		ORDER BY f.sequence DESC LIMIT 1),
 	(SELECT j.reason FROM report_rejections j JOIN attempts a ON a.id=j.attempt_id WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
 	COALESCE((SELECT json_agg(json_build_object('stage',t.stage,'status',t.status,'reason',t.reason,'started_at',t.started_at,'finished_at',t.finished_at,
 			'weight',t.weight,'created_sequence',t.created_sequence,
@@ -107,11 +111,12 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 			in                           progress.Run
 			rs                           RunStages
 			lastEvent, lastLease, report *time.Time
-			attemptReason, reject        *string
+			attemptReason, queueFailure  *string
+			reject                       *string
 			tasks                        []byte
 		)
 		if err := rows.Scan(&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
-			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &reject, &tasks, &rs.CheckedAt); err != nil {
+			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueFailure, &reject, &tasks, &rs.CheckedAt); err != nil {
 			return nil, err
 		}
 		var stored []stageTaskRow
@@ -120,7 +125,7 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 		}
 		in.Status = rs.Status
 		in.LeasedAt, in.SnapshotAt, in.RunningAt, in.FinalizingAt, in.ReportAt = utc(in.LeasedAt), utc(in.SnapshotAt), utc(in.RunningAt), utc(in.FinalizingAt), utc(report)
-		in.AttemptReason, in.ReportRejection = deref(attemptReason), deref(reject)
+		in.AttemptReason, in.QueueFailure, in.ReportRejection = deref(attemptReason), deref(queueFailure), deref(reject)
 		for _, t := range stored {
 			in.Tasks = append(in.Tasks, progress.Task{Stage: domain.Stage(deref(t.Stage)), Status: domain.TaskStatus(t.Status), Reason: deref(t.Reason),
 				StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt)})

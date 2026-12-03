@@ -11,8 +11,10 @@ import (
 
 // TC-248 (controller part): retention lists only raw roles of finished runs
 // older than the age; a content shared with a newer present row is not
-// freed; applying marks the rows once, writes one audit row, keeps reports,
-// and backup and the artifact quota stop counting the removed contents.
+// freed; applying marks the rows once, queues the freed contents for their
+// files (a file that cannot be removed stays queued for a later pass),
+// writes one audit row, keeps reports, and backup and the artifact quota
+// stop counting the removed contents.
 func TestRetentionMarksOldRawArtifactsOfFinishedRuns(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
@@ -73,6 +75,28 @@ func TestRetentionMarksOldRawArtifactsOfFinishedRuns(t *testing.T) {
 	}
 	if usageAfter != usageBefore-10 { // the old stdout (10 bytes in the test upload) is no longer counted
 		t.Fatalf("usage %d -> %d", usageBefore, usageAfter)
+	}
+	// The freed content is queued for its file (retention_files) in the same
+	// transaction: a file that cannot be removed now stays queued and a later
+	// pass (codeye cleanup --apply or an apply sweep) removes it.
+	freed := domain.Digest([]byte("old stdout"))
+	if e.count("SELECT count(*) FROM retention_files WHERE sha256='"+freed+"'") != 1 || e.count("SELECT count(*) FROM retention_files") != 1 {
+		t.Fatal("the freed content was not queued")
+	}
+	files := newFileLog()
+	files.fail[freed] = true
+	if r, err := e.s.ReclaimRetentionFiles(e.ctx, files.remove, 10); err != nil || r.Failed != 1 {
+		t.Fatalf("failing removal %+v %v", r, err)
+	}
+	if e.count("SELECT count(*) FROM retention_files WHERE failed_at IS NOT NULL") != 1 {
+		t.Fatal("the file that failed left the queue")
+	}
+	files.fail[freed] = false
+	if r, err := e.s.ReclaimRetentionFiles(e.ctx, files.remove, 10); err != nil || r.Removed != 1 || files.removed[freed] != 1 {
+		t.Fatalf("later removal %+v %v", r, err)
+	}
+	if e.count("SELECT count(*) FROM retention_files") != 0 {
+		t.Fatal("the removed file stayed queued")
 	}
 	present, err := e.s.ContentPresent(e.ctx, shared)
 	if err != nil || !present {

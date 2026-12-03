@@ -1,0 +1,49 @@
+{
+  "retention": {
+    "mode": "report",
+    "every_seconds": 86400,
+    "older_than_seconds": 2592000,
+    "controller": {
+      "scope": "controller",
+      "node_id": null,
+      "node_name": null,
+      "mode": "report",
+      "older_than_seconds": 2592000,
+      "started_at": "2026-11-30T03:00:00Z",
+      "finished_at": "2026-11-30T03:00:02Z",
+      "outcome": "succeeded",
+      "reason": null,
+      "candidates": 1840,
+      "candidate_bytes": 734003200,
+      "removed": 0,
+      "removed_bytes": 0,
+      "failed": 0,
+      "more": false,
+      "detail": {}
+    },
+    "nodes": [
+      {
+        "scope": "node",
+        "node_id": "01969cc2-a4dc-7b69-bc31-0a784675c9e1",
+        "node_name": "build-1",
+        "mode": "apply",
+        "older_than_seconds": 2592000,
+        "started_at": "2026-11-30T03:10:00Z",
+        "finished_at": "2026-11-30T03:10:09Z",
+        "outcome": "partial",
+        "reason": "controller_unreachable",
+        "candidates": 11,
+        "candidate_bytes": 2684354560,
+        "removed": 11,
+        "removed_bytes": 2684354560,
+        "failed": 0,
+        "more": true,
+        "detail": {"workspace": 9, "retired_agent": 2, "snapshots_kept_unconfirmed": 3, "workspace_kept_awaiting_operator": 1, "workspace_kept_unknown": 2, "scan_cut_short": 1}
+      }
+    ],
+    "files_queued": 0,
+    "files_failed": 0,
+    "deletions_running": 1,
+    "deletions_failed": 1
+  }
+}

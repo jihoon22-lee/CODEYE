@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 // RetentionRoles are the artifact roles retention may remove: the tools'
@@ -16,6 +17,9 @@ var RetentionRoles = []string{"stdout", "stderr", "raw_output", "other"}
 // MinRetentionAge is the smallest age retention accepts, so that an artifact
 // of work that is still being reported is never a candidate.
 const MinRetentionAge = time.Hour
+
+// MaxRetentionAge is the largest (nodeproto.MaxRetentionAge).
+const MaxRetentionAge = nodeproto.MaxRetentionAge
 
 // RetentionArtifact is one artifact row whose content retention removes.
 type RetentionArtifact struct {
@@ -58,11 +62,13 @@ func (s *Store) PlanRetention(ctx context.Context, olderThan time.Duration) (Ret
 }
 
 // ApplyRetention marks the planned rows' contents removed
-// (artifacts.content_removed_at) and writes one storage.retention_applied
-// audit row (operator CLI), in one transaction. It returns the plan; the
-// caller deletes FreedBlobs from the artifact store after the commit, checking
-// ContentPresent first. Reports keep working: they are read from their
-// stored bytes, never from these artifacts.
+// (artifacts.content_removed_at), queues FreedBlobs for file removal
+// (retention_files, as the periodic sweep does) and writes one
+// storage.retention_applied audit row (operator CLI), in one transaction.
+// It returns the plan; the caller removes the queued files after the commit
+// (ReclaimRetentionFiles). A file not removed then stays queued, so a later
+// codeye cleanup --apply or an apply sweep removes it. Reports keep working:
+// they are read from their stored bytes, never from these artifacts.
 func (s *Store) ApplyRetention(ctx context.Context, olderThan time.Duration) (RetentionPlan, error) {
 	if olderThan < MinRetentionAge {
 		return RetentionPlan{}, domain.ErrInvalid
@@ -78,6 +84,11 @@ func (s *Store) ApplyRetention(ctx context.Context, olderThan time.Duration) (Re
 		}
 		if _, err := tx.Exec(ctx, "UPDATE artifacts SET content_removed_at=clock_timestamp() WHERE id=ANY($1::uuid[])", ids); err != nil {
 			return p, err
+		}
+		for _, b := range p.FreedBlobs {
+			if _, err := tx.Exec(ctx, "INSERT INTO retention_files(sha256,size_bytes) VALUES($1,$2) ON CONFLICT DO NOTHING", b.SHA256, b.Size); err != nil {
+				return p, err
+			}
 		}
 		e := principalAudit(OperatorPrincipal(), AuditRetentionApplied).with(map[string]any{
 			"artifacts_removed": len(p.Artifacts), "bytes_removed": p.FreedBytes, "older_than_days": int64(olderThan / (24 * time.Hour))})

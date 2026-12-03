@@ -19,6 +19,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -382,6 +383,7 @@ type serveConfig struct {
 	offline        bool
 	gitHosts       []string
 	caBundle       string
+	retention      httpapi.RetentionConfig
 }
 
 func serve(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -411,7 +413,15 @@ func serve(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return nil
 		})
 		fs.StringVar(&c.caBundle, "ca-bundle", "", "")
+		fs.StringVar(&c.retention.Mode, "retention-mode", httpapi.DefaultRetentionMode, "")
+		fs.DurationVar(&c.retention.Every, "retention-every", httpapi.DefaultRetentionEvery, "")
+		fs.DurationVar(&c.retention.OlderThan, "retention-older-than", httpapi.DefaultRetentionOlderThan, "")
 	}) {
+		return 2
+	}
+	if c.retention.Mode != "off" && c.retention.Mode != "report" && c.retention.Mode != "apply" || c.retention.Every < time.Hour || c.retention.OlderThan < time.Hour ||
+		c.retention.Every > nodeproto.MaxRetentionEvery || c.retention.OlderThan > nodeproto.MaxRetentionAge {
+		fmt.Fprintln(stderr, "--retention-mode must be off, report or apply; --retention-every 1h..720h; --retention-older-than 1h..876000h (36500 days)")
 		return 2
 	}
 	addr, err := httpapi.ParseListen(listen)
@@ -502,6 +512,7 @@ func serveOn(ctx, startCtx context.Context, store *postgres.Store, c serveConfig
 	cfg := httpapi.Config{Listen: c.addr, WebDir: c.webDir, Logger: logger, ArtifactDir: c.artifactDir, ReconcileInterval: c.reconcile,
 		TLSCertFile: c.tlsCert, TLSKeyFile: c.tlsKey, PublicOrigins: c.publicOrigins, PlainHTTP: c.plainHTTP, LocalListen: c.local}
 	cfg.SessionTTL = c.sessionTTL
+	cfg.Retention = c.retention
 	if c.stateDir != "" || c.offline {
 		cfg.Instance = &httpapi.Instance{StateDir: c.stateDir, Offline: c.offline, GitHosts: c.gitHosts, CABundle: c.caBundle}
 		if c.instanceConfig != "" {

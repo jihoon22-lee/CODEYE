@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/migrations"
 )
@@ -74,7 +76,25 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 	if err != nil {
 		return classify(err)
 	}
-	defer conn.Release()
+	// Removers of artifact files (background deletions, the retention
+	// sweep, codeye cleanup) hold artifactFilesLock exclusively for one short
+	// batch: holding it shared from before the snapshot until fn returns
+	// keeps every listed content's file in place while it is copied.
+	if err := lockFilesShared(ctx, conn); err != nil {
+		conn.Release()
+		return err
+	}
+	defer func() {
+		unlock, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := unlockFilesShared(unlock, conn); err != nil {
+			// The session lock must not go back to the pool with the
+			// connection (every removal would then wait as backup_in_progress):
+			// closing the connection ends the session and its locks.
+			_ = conn.Conn().Close(unlock)
+		}
+		conn.Release()
+	}()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return classify(err)
@@ -113,6 +133,52 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 		return classify(err)
 	}
 	return fn(p)
+}
+
+// unlockFilesShared releases the backup's shared artifact-file lock; an
+// error or a lock that was not held means the session state is unknown.
+// A variable so a test can make it fail.
+var unlockFilesShared = func(ctx context.Context, conn *pgxpool.Conn) error {
+	var files, marker bool
+	if err := conn.QueryRow(ctx, "SELECT pg_advisory_unlock_shared($1),pg_advisory_unlock_shared($2)", artifactFilesLock, backupMarkerLock).Scan(&files, &marker); err != nil {
+		return err
+	}
+	if !files || !marker {
+		return errors.New("artifact file lock was not held")
+	}
+	return nil
+}
+
+// backupLockWait bounds how long a backup waits for a file removal batch.
+const backupLockWait = 2 * time.Minute
+
+// lockFilesShared takes artifactFilesLock shared on conn, waiting while a
+// remover's batch holds it (at most backupLockWait).
+func lockFilesShared(ctx context.Context, conn *pgxpool.Conn) error {
+	deadline := time.Now().Add(backupLockWait)
+	for {
+		var ok bool
+		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock_shared($1)", artifactFilesLock).Scan(&ok); err != nil {
+			return classify(err)
+		}
+		if ok {
+			// The marker tells removers that waiting on the file lock is a
+			// backup (nobody takes it exclusively, so this never waits).
+			if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock_shared($1)", backupMarkerLock); err != nil {
+				_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock_shared($1)", artifactFilesLock)
+				return classify(err)
+			}
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: artifact files are being removed; try the backup again", domain.ErrUnavailable)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // SchemaEmpty reports whether the connection's current schema holds no

@@ -157,6 +157,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// cache and logs; areas at their limit refuse new claims for this node.
 	fs.Var(&storageQuota, "storage-quota", "")
 	storageLogDir := fs.String("storage-log-dir", "", "")
+	// Periodic retention of this node's data (docs/OPERATIONS.md#보존-정리).
+	retentionMode := fs.String("retention-mode", agent.RetentionReport, "")
+	retentionEvery := fs.Duration("retention-every", agent.DefaultRetentionEvery, "")
+	retentionOlderThan := fs.Duration("retention-older-than", agent.DefaultRetentionOlderThan, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *controller == "" || *stateDir == "" {
 		fmt.Fprintln(stderr, "invalid agent options; use codeye --help")
 		return agent.ExitUsage
@@ -257,6 +261,9 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
+		RetentionMode:             *retentionMode,
+		RetentionEvery:            *retentionEvery,
+		RetentionOlderThan:        *retentionOlderThan,
 		Log:                       stderr,
 	}
 	cfg.ModelConfigFile = *modelConfig

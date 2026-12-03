@@ -50,6 +50,11 @@ type fakeController struct {
 	completeCh    chan nodeproto.CompleteRequest
 	reportCh      chan nodeproto.CleanupReport
 	eventCh       chan string
+	// keepSnapshots are digests the release answer keeps; sweepCh receives
+	// the node's retention sweep reports.
+	keepSnapshots map[string]bool
+	released      []string
+	sweepCh       chan nodeproto.RetentionSweepReport
 }
 
 type fakeAttempt struct {
@@ -68,7 +73,7 @@ type fakeArtifact struct {
 }
 
 func newFakeController(t *testing.T) *fakeController {
-	f := &fakeController{t: t, token: strings.Repeat("t", 43), workers: map[string]string{}, claimKeys: map[string]*nodeproto.ClaimResponse{}, attempts: map[string]*fakeAttempt{}, completeCh: make(chan nodeproto.CompleteRequest, 16), reportCh: make(chan nodeproto.CleanupReport, 16), eventCh: make(chan string, 256)}
+	f := &fakeController{t: t, token: strings.Repeat("t", 43), workers: map[string]string{}, claimKeys: map[string]*nodeproto.ClaimResponse{}, attempts: map[string]*fakeAttempt{}, completeCh: make(chan nodeproto.CompleteRequest, 16), reportCh: make(chan nodeproto.CleanupReport, 16), eventCh: make(chan string, 256), keepSnapshots: map[string]bool{}, sweepCh: make(chan nodeproto.RetentionSweepReport, 16)}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -166,6 +171,34 @@ func (f *fakeController) serve(w http.ResponseWriter, r *http.Request) {
 		f.artifact(w, r, parts[1], parts[3])
 	case len(parts) == 3 && parts[0] == "attempts" && parts[2] == "complete":
 		f.complete(w, r, parts[1])
+	case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "snapshot-releases":
+		var req nodeproto.SnapshotReleaseRequest
+		if strict(r, &req) != nil || len(req.ManifestDigests) > nodeproto.MaxSnapshotRelease {
+			fail(w, 400, "INVALID")
+			return
+		}
+		f.mu.Lock()
+		out := nodeproto.SnapshotReleaseResponse{Released: []string{}}
+		for _, d := range req.ManifestDigests {
+			if !f.keepSnapshots[d] {
+				out.Released = append(out.Released, d)
+				f.released = append(f.released, d)
+			}
+		}
+		f.mu.Unlock()
+		ok(w, 200, out)
+	case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "retention-sweeps":
+		var req nodeproto.RetentionSweepReport
+		if err := strict(r, &req); err != nil {
+			f.t.Errorf("sweep body: %v", err)
+			fail(w, 400, "INVALID")
+			return
+		}
+		select {
+		case f.sweepCh <- req:
+		default:
+		}
+		ok(w, 202, map[string]bool{"recorded": true})
 	default:
 		fail(w, 404, "NOT_FOUND")
 	}

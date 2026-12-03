@@ -111,8 +111,26 @@ export type TrendPoint = {
 };
 // partial: the server's deadline came before some points were computed (not_computed_yet); asking again continues.
 export type ProjectTrend = { project_id: string; limit: number; points: TrendPoint[]; more: boolean; partial: boolean };
-// DELETE /projects/{id}: what was removed; artifact_files_left counts files the server could not delete.
-export type ProjectDeletion = { id: string; name: string; runs: number; artifact_files_removed: number; artifact_files_left: number };
+// DELETE /projects/{id} and GET /project-deletions: a project deletion the server carries out in the background.
+// state running | failed | completed (open strings); the counts come from the server's job row.
+export type ProjectDeletion = {
+  project_id: string; project_name: string; requested_at: string; state: string; phase: string; step: number; steps: number;
+  runs_total: number; rows_deleted: number; files_total: number; files_removed: number; files_kept: number; files_failed: number;
+  retries: number; waiting_reason: string | null; failure_reason: string | null; conflict_table: string | null;
+  blocking_runs: string[]; updated_at: string; finished_at: string | null;
+};
+// GET /admin/retention: one periodic retention sweep (the controller's or a node's).
+export type RetentionSweep = {
+  scope: string; node_id: string | null; node_name: string | null; mode: string; older_than_seconds: number;
+  started_at: string; finished_at: string | null; outcome: string | null; reason: string | null;
+  candidates: number; candidate_bytes: number; removed: number; removed_bytes: number; failed: number; more: boolean;
+  detail: Record<string, number>;
+};
+export type RetentionStatus = {
+  mode: string | null; every_seconds: number | null; older_than_seconds: number | null;
+  controller: RetentionSweep | null; nodes: RetentionSweep[];
+  files_queued: number; files_failed: number; deletions_running: number; deletions_failed: number;
+};
 export type SourceRoot = { id: string; label: string };
 export type Provider = { id: string; kind: string; host: string }; // kind: github | ghes
 export type { SessionInfo } from './accounts';
@@ -442,7 +460,11 @@ export function createApi(options: ApiOptions = {}) {
     getProject: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: project(id), signal }, parseProject),
     renameProject: (id: string, name: string) => json({ method: 'PATCH', path: project(id), body: { name } }, parseProject),
     setProjectArchived: (id: string, archived: boolean) => json({ method: 'PUT', path: `${project(id)}/archived`, body: { archived } }, parseProject),
+    // 202: the deletion has started; the rows and files go in the background.
     deleteProject: (id: string) => json({ method: 'DELETE', path: project(id) }, parseDeletion),
+    listProjectDeletions: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/project-deletions', signal }, items(parseDeletion)),
+    retryProjectDeletion: (id: string) => json({ method: 'POST', path: `/api/v1/project-deletions/${encodeURIComponent(id)}/retry` }, parseDeletion),
+    getRetention: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/retention', signal }, parseRetention),
     listProjectRuns: (id: string, cursor: string | null, signal?: AbortSignal) =>
       json({ method: 'GET', path: `${project(id)}/runs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, signal }, parseRunListPage),
     getProjectTrend: (id: string, limit: number, signal?: AbortSignal) =>
@@ -771,7 +793,31 @@ function parseLastRun(v: unknown): { id: string; status: string } {
 }
 function parseDeletion(v: unknown): ProjectDeletion {
   const o = rec(v);
-  return { id: str(o.id), name: typeof o.name === 'string' ? o.name : '', runs: int(o.runs, 0), artifact_files_removed: int(o.artifact_files_removed, 0), artifact_files_left: int(o.artifact_files_left, 0) };
+  return {
+    project_id: str(o.project_id), project_name: typeof o.project_name === 'string' ? o.project_name : '', requested_at: date(o.requested_at),
+    state: str(o.state), phase: str(o.phase), step: int(o.step), steps: int(o.steps, 1),
+    runs_total: int(o.runs_total), rows_deleted: int(o.rows_deleted), files_total: int(o.files_total), files_removed: int(o.files_removed),
+    files_kept: int(o.files_kept), files_failed: int(o.files_failed), retries: int(o.retries),
+    waiting_reason: nullableStr(o.waiting_reason), failure_reason: nullableStr(o.failure_reason), conflict_table: nullableStr(o.conflict_table),
+    blocking_runs: o.blocking_runs == null ? [] : list(str)(o.blocking_runs), updated_at: date(o.updated_at), finished_at: nullableDate(o.finished_at),
+  };
+}
+function parseSweep(v: unknown): RetentionSweep {
+  const o = rec(v);
+  return {
+    scope: str(o.scope), node_id: nullableStr(o.node_id), node_name: nullableStr(o.node_name), mode: str(o.mode), older_than_seconds: int(o.older_than_seconds),
+    started_at: date(o.started_at), finished_at: nullableDate(o.finished_at), outcome: nullableStr(o.outcome), reason: nullableStr(o.reason),
+    candidates: int(o.candidates), candidate_bytes: int(o.candidate_bytes), removed: int(o.removed), removed_bytes: int(o.removed_bytes),
+    failed: int(o.failed), more: o.more === true, detail: counts(o.detail),
+  };
+}
+function parseRetention(v: unknown): RetentionStatus {
+  const o = rec(v);
+  return {
+    mode: nullableStr(o.mode), every_seconds: nullableInt(o.every_seconds), older_than_seconds: nullableInt(o.older_than_seconds),
+    controller: o.controller == null ? null : parseSweep(o.controller), nodes: o.nodes == null ? [] : list(parseSweep)(o.nodes),
+    files_queued: int(o.files_queued), files_failed: int(o.files_failed), deletions_running: int(o.deletions_running), deletions_failed: int(o.deletions_failed),
+  };
 }
 function parseRunListItem(v: unknown): RunListItem {
   const o = rec(v);

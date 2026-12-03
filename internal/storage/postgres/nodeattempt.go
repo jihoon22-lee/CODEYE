@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
@@ -217,7 +218,16 @@ func fixSnapshotNode(ctx context.Context, tx pgx.Tx, r *Run, a attempt, node str
 type ArtifactUpload struct {
 	ClientArtifactID, Role, MediaType, SHA256, StorageKey string
 	SizeBytes                                             int64
+	// Present reports whether the uploaded file is still in the artifact
+	// store. FinalizeArtifact calls it holding the shared artifact-file lock,
+	// so no remover can delete the file between the check and the new row.
+	Present func() bool
 }
+
+// ErrArtifactContentGone is an upload whose file a remover deleted before
+// its row was written (another project's deletion or retention removed the
+// same content). Nothing is recorded; the node uploads the bytes again.
+var ErrArtifactContentGone = fmt.Errorf("artifact content was removed before it was recorded; upload it again: %w", domain.ErrUnavailable)
 
 var mediaTypePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$`)
 
@@ -273,6 +283,14 @@ func (s *Store) FinalizeArtifact(ctx context.Context, node string, o Ownership, 
 		}
 		if err = activeLease(ctx, tx, r, a, o); err != nil {
 			return out, err
+		}
+		// The file must still be there when the row appears: a remover holds
+		// this lock exclusively across its own check and delete.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared($1)", artifactFilesLock); err != nil {
+			return out, err
+		}
+		if in.Present != nil && !in.Present() {
+			return out, ErrArtifactContentGone
 		}
 		out.ArtifactID = domain.NewID()
 		_, err = tx.Exec(ctx, `INSERT INTO artifacts(id,project_id,run_id,sha256,size_bytes,finalized,attempt_id,client_artifact_id,role,media_type,storage_key)

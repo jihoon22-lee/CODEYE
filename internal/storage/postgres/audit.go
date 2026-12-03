@@ -76,6 +76,13 @@ const (
 	AuditStaleRejected         = "attempt.stale_rejected"
 )
 
+// Background project deletion (AuditProjectDeletionRequested when it is
+// asked for, AuditProjectDeletionRetried when a failed one runs again).
+const (
+	AuditProjectDeletionRequested = "project.deletion_requested"
+	AuditProjectDeletionRetried   = "project.deletion_retried"
+)
+
 // auditDetailKeys are the only members an audit detail may carry. Every
 // value is a short string, a number, a boolean, null or a list of short
 // strings. None of these names a password, token, secret, source text,
@@ -97,6 +104,7 @@ var auditDetailKeys = map[string]bool{
 	"everyone": true, "others_model_review": true, "others_build_scripts": true, "login": true,
 	"schedule_skip_unchanged": true, "schedule_skip_max_age_hours": true,
 	"previous_name": true, "runs": true, "repository": true, "issue_number": true,
+	"failure": true,
 }
 
 const maxAuditString = 200
@@ -321,6 +329,7 @@ var auditActions = map[string]bool{
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
 	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
 	AuditProjectUnarchived: true, AuditProjectDeleted: true, AuditLoginEmailSet: true, AuditUserEnabled: true, AuditGitHubChecked: true,
+	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true,
 }
 
 // AuditActions lists the closed action vocabulary.

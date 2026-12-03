@@ -203,6 +203,11 @@
         "token_file": "token_file_missing"
       }
     ],
+    "retention": {
+      "mode": "report",
+      "every_hours": 24,
+      "older_than_days": 30
+    },
     "tls": {
       "path": "/home/user/.config/codeye/tls/cert.pem",
       "state": "valid",

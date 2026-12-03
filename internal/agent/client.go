@@ -195,6 +195,21 @@ func (c *Client) PutArtifact(ctx context.Context, attemptID, clientID, workerID 
 	return out, err
 }
 
+// uploadArtifact sends the bytes and retries transient answers, each time
+// with the whole body again: a retryable 503 can mean the controller's copy
+// was removed before it was recorded (another project's deletion or a
+// retention sweep removed the same content), so nothing on the controller is
+// assumed to hold the bytes already.
+func uploadArtifact(ctx context.Context, c *Client, attemptID, clientID, workerID string, epoch int64, role, media, sha string, body []byte) (nodeproto.ArtifactResponse, error) {
+	var resp nodeproto.ArtifactResponse
+	err := retry(ctx, 6, func() error {
+		var e error
+		resp, e = c.PutArtifact(ctx, attemptID, clientID, workerID, epoch, role, media, sha, body)
+		return e
+	})
+	return resp, err
+}
+
 // Complete ends the attempt.
 func (c *Client) Complete(ctx context.Context, attemptID string, req nodeproto.CompleteRequest) (nodeproto.RunAck, error) {
 	var out nodeproto.RunAck
@@ -207,6 +222,19 @@ func (c *Client) Cleanup(ctx context.Context, attemptID string, req nodeproto.Cl
 	var out nodeproto.RunAck
 	_, err := c.postJSON(ctx, "/attempts/"+attemptID+"/cleanup", nil, req, &out, http.StatusAccepted)
 	return out, err
+}
+
+// ReleaseSnapshots asks which snapshot copies no unfinished run needs.
+func (c *Client) ReleaseSnapshots(ctx context.Context, req nodeproto.SnapshotReleaseRequest) (nodeproto.SnapshotReleaseResponse, error) {
+	var out nodeproto.SnapshotReleaseResponse
+	_, err := c.postJSON(ctx, "/nodes/"+c.nodeID+"/snapshot-releases", nil, req, &out, http.StatusOK)
+	return out, err
+}
+
+// RetentionSweep reports one sweep of this node's data.
+func (c *Client) RetentionSweep(ctx context.Context, rep nodeproto.RetentionSweepReport) error {
+	_, err := c.postJSON(ctx, "/nodes/"+c.nodeID+"/retention-sweeps", nil, rep, nil, http.StatusAccepted)
+	return err
 }
 
 // retry runs fn with backoff until success, a permanent error, or ctx end.

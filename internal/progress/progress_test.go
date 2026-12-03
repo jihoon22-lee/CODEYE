@@ -267,6 +267,13 @@ func TestSourceAndReportFailureReasonsAndTimes(t *testing.T) {
 	if got := keys(v); got != "source=waiting,environment=plan_pending,documents=plan_pending,static_analysis=waiting,code_review=plan_pending,report=waiting" {
 		t.Fatal(got)
 	}
+	// The controller failed that queued run before any attempt took it (its
+	// pinned snapshot is held by no node): the source stage fails with the
+	// controller's reason, although a snapshot is recorded for the run.
+	v = Compute(Run{Status: domain.RunFailed, SnapshotFixed: true, AttemptReason: "handler_error", QueueFailure: "snapshot_unavailable"})
+	if s := find(t, v, KeySource); s.State != Failed || !reflect.DeepEqual(s.Reasons, []string{"snapshot_unavailable"}) || s.StartedAt != nil {
+		t.Fatalf("source of a run failed in the queue %+v", s)
+	}
 }
 
 func TestStageTimes(t *testing.T) {

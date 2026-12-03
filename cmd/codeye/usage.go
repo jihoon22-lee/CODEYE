@@ -61,7 +61,8 @@ var usageGroups = []usageGroup{
 		{"provider add", "codeye provider add --kind github|ghes --host HOST [--api-url https://HOST/api/v3] [--config PATH]", ""},
 		{"login-link", "codeye login-link --user USER_ID [--output .codeye/login-link] [--origin http://127.0.0.1:7331 | https://HOST[:PORT]] [--config PATH]", ""},
 		{"serve", "codeye serve [--listen 127.0.0.1:7331] [--web-dir web/dist] [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] [--user USER_ID [--login-link-file .codeye/login-link]] [--session-ttl 12h (at most 168h)] [--state-dir DIR] [--local-listen 127.0.0.1:PORT]\n" +
-			"             [--tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT] ... | --plain-http [--public-origin http://HOST:PORT ...]]",
+			"             [--tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT] ... | --plain-http [--public-origin http://HOST:PORT ...]]\n" +
+			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]",
 			"The controller API, node protocol, pool autoscaler and schedules. A non-loopback --listen needs TLS or --plain-http; it answers on this machine's own names and addresses and on each --public-origin."},
 		{"node token create", "codeye node token create --pool NAME [--source-root ID[,ID...]] [--output .codeye/enroll-token] [--ttl 10m] [--config PATH]", ""},
 		{"node token revoke", "codeye node token revoke --id TOKEN_ID [--config PATH]", ""},
@@ -82,6 +83,7 @@ var usageGroups = []usageGroup{
 			"             [--test-go-run REGEXP] [--test-go-race] [--test-maven-repository DIR] [--test-gradle-home DIR]\n" +
 			"             [--lizard /abs/lizard] [--jscpd /abs/jscpd/run-jscpd.js] [--gitleaks /abs/gitleaks] [--opengrep /abs/opengrep]\n" +
 			"             [--repo-code-source-root ID ...] [--project-analysis-policy] [--storage-quota AREA=BYTES ...] [--storage-log-dir DIR]\n" +
+			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]\n" +
 			"             [--opencode /abs/opencode --model PROVIDER/MODEL [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]] [--model-source-root ID ...] [--review-max-calls 15..2013]\n" +
 			"             [--review-parallel 1..16] [--review-request-bytes 40000..1048576] [--review-output-tokens 1536..65536]\n" +
 			"             [--model-effort minimal|low|medium|high|xhigh|max] [--model-roles JSON]\n" +

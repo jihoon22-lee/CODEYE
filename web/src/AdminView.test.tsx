@@ -29,6 +29,16 @@ const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecke
   last_check: { result: 'valid', checked_at: '2026-12-01T09:00:00Z', checked_by: 'start', checked_by_user_id: null, checked_by_username: null } };
 const CREDENTIALS = { managed: true, check_interval_seconds: 60, items: [CREDENTIAL,
   { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', account: null, can_check: false, check_available_at: null, last_check: null }] };
+const RETENTION = {
+  mode: 'report', every_seconds: 86400, older_than_seconds: 2592000,
+  controller: { scope: 'controller', node_id: null, node_name: null, mode: 'report', older_than_seconds: 2592000, started_at: '2026-11-30T03:00:00Z',
+    finished_at: '2026-11-30T03:00:02Z', outcome: 'succeeded', reason: null, candidates: 1840, candidate_bytes: 734003200, removed: 0, removed_bytes: 0,
+    failed: 0, more: false, detail: {} },
+  nodes: [{ scope: 'node', node_id: 'n1', node_name: 'build-1', mode: 'apply', older_than_seconds: 2592000, started_at: '2026-11-30T03:10:00Z',
+    finished_at: '2026-11-30T03:10:09Z', outcome: 'partial', reason: 'controller_unreachable', candidates: 11, candidate_bytes: 2684354560, removed: 11,
+    removed_bytes: 2684354560, failed: 0, more: true, detail: { workspace: 9, snapshots_kept_unconfirmed: 3, workspace_kept_unknown: 2, retired_agent_kept_awaiting_operator: 1 } }],
+  files_queued: 2, files_failed: 1, deletions_running: 1, deletions_failed: 0,
+};
 type Over = Record<string, (c: Call) => Response | Promise<Response> | undefined>;
 async function openAdmin(over: Over = {}) {
   const app = renderApp(backend({
@@ -41,6 +51,7 @@ async function openAdmin(over: Over = {}) {
     'GET /api/v1/audit': () => json(200, { items: [], next_cursor: null }),
     'GET /api/v1/admin/settings': () => json(200, SETTINGS),
     'GET /api/v1/admin/github-credentials': () => json(200, CREDENTIALS),
+    'GET /api/v1/admin/retention': () => json(200, RETENTION),
     ...over,
   }));
   await flush();
@@ -593,5 +604,41 @@ describe('admin runtime paths', () => {
     await flush();
     expect(screen.getByText(t.runtimePaths.readOnly)).toBeTruthy();
     expect(screen.queryByRole('button', { name: t.runtimePaths.save })).toBeNull();
+  });
+});
+
+describe('admin retention', () => {
+  it('shows the retention settings, the latest controller and node sweeps and what waits, from the server\'s numbers', async () => {
+    const { calls } = await openAdmin();
+    expect(calls.some(c => c.url === '/api/v1/admin/retention')).toBe(false);
+    adminTab(a.tabs.service);
+    await flush();
+    const r = t.retention;
+    const panel = screen.getByRole('region', { name: r.title });
+    expect(panel.textContent).toContain(r.settings(r.modes.report, 24, 30));
+    expect(panel.textContent).toContain(r.reportHint);
+    expect(panel.textContent).toContain(r.counts('report', 1840, '700 MiB', 0, '0 B', 0));
+    expect(panel.textContent).toContain(r.node('build-1'));
+    expect(panel.textContent).toContain(r.counts('apply', 11, '2.5 GiB', 11, '2.5 GiB', 0));
+    expect(panel.textContent).toContain(r.reasons.controller_unreachable);
+    expect(panel.textContent).toContain(r.more);
+    // Old directories kept because they cannot be shown confirmed are counted (not snapshots_kept_*).
+    expect(panel.textContent).toContain(r.keptOld(3));
+    expect(panel.textContent).toContain(r.files(2, 1));
+    expect(panel.textContent).toContain(r.deletions(1, 0));
+  });
+
+  it('says when the retention state cannot be read and reads it again on request', async () => {
+    let fail = true;
+    const { calls } = await openAdmin({ 'GET /api/v1/admin/retention': () => (fail ? apiError(500, 'INTERNAL') : json(200, { ...RETENTION, controller: null, nodes: [] })) });
+    adminTab(a.tabs.service);
+    await flush();
+    expect(screen.getAllByRole('alert').some(x => x.textContent!.includes(t.retention.loadFailed))).toBe(true);
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: t.retention.reload }));
+    await flush();
+    expect(calls.filter(c => c.url === '/api/v1/admin/retention')).toHaveLength(2);
+    expect(screen.getByText(t.retention.never)).toBeTruthy();
+    expect(screen.getByText(t.retention.noNodes)).toBeTruthy();
   });
 });

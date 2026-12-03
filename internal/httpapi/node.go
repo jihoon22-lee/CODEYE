@@ -39,6 +39,8 @@ func (s *Server) nodeRoutes() []route {
 		r("PUT", "attempts/{id}/artifacts/{id}", "attempts.artifact", nodeAuth, false, (*Server).putArtifact),
 		r("POST", "attempts/{id}/complete", "attempts.complete", nodeAuth, true, (*Server).completeAttempt),
 		r("POST", "attempts/{id}/cleanup", "attempts.cleanup", nodeAuth, true, (*Server).cleanupAttempt),
+		r("POST", "nodes/{id}/snapshot-releases", "nodes.snapshot_releases", nodeAuth, true, (*Server).releaseSnapshots),
+		r("POST", "nodes/{id}/retention-sweeps", "nodes.retention_sweeps", nodeAuth, true, (*Server).recordNodeSweep),
 	}
 }
 
@@ -347,7 +349,14 @@ func (s *Server) putArtifact(q *request) {
 	}
 	ctx, cancel = q.ctx()
 	defer cancel()
-	out, err := s.store.FinalizeArtifact(ctx, q.node.ID, o, postgres.ArtifactUpload{ClientArtifactID: client, Role: role, MediaType: strings.ToLower(mt), SHA256: sha, StorageKey: key, SizeBytes: size})
+	present := func() bool { return s.artifacts.Present(sha, size) }
+	out, err := s.store.FinalizeArtifact(ctx, q.node.ID, o, postgres.ArtifactUpload{ClientArtifactID: client, Role: role, MediaType: strings.ToLower(mt), SHA256: sha, StorageKey: key, SizeBytes: size, Present: present})
+	if errors.Is(err, postgres.ErrArtifactContentGone) {
+		// Another project's deletion or retention removed the same content
+		// between the write and the row: nothing is recorded, send it again.
+		writeError(q.w, q.r, http.StatusServiceUnavailable, "UNAVAILABLE", "the stored bytes were removed before they were recorded; upload the artifact again", true)
+		return
+	}
 	if err != nil {
 		s.nodeError(q, err)
 		return
@@ -416,6 +425,16 @@ func (s *Server) sweepLoop(ctx context.Context) {
 			s.log.Warn("lease sweep failed", "error_class", errorClass(err))
 		} else if n > 0 {
 			s.log.Info("lease sweep", "expired_attempts", n)
+		}
+		// A queued run pinned to a snapshot no registered node holds can
+		// never be claimed: it fails with snapshot_unavailable instead.
+		sctx, cancel = context.WithTimeout(ctx, storeTimeout)
+		n, err = s.store.FailUnheldPinnedRuns(sctx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("pinned run sweep failed", "error_class", errorClass(err))
+		} else if n > 0 {
+			s.log.Info("pinned run sweep", "failed_runs", n)
 		}
 	}
 }

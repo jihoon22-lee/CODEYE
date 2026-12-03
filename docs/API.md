@@ -102,7 +102,7 @@
 | 403 | `FORBIDDEN`(구성원이지만 역할 부족, 관리자 아님), `HOST_REJECTED`, `ORIGIN_REJECTED`, `CSRF_REJECTED`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_INCORRECT` |
 | 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. |
 | 405 | `METHOD_NOT_ALLOWED` |
-| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(끝나지 않은 run이 있는 프로젝트의 삭제), `PROJECT_TOO_LARGE_TO_DELETE`(한 요청 안에 끝나지 않는 삭제, 아무것도 지우지 않음), `EMAIL_TAKEN`(다른 계정의 이메일), `RESET_NOT_APPLICABLE`(링크 전용 사용자를 재설정과 함께 되살림) |
+| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(정리 확인을 기다리는 run이 있는 프로젝트의 삭제), `EMAIL_TAKEN`(다른 계정의 이메일), `RESET_NOT_APPLICABLE`(링크 전용 사용자를 재설정과 함께 되살림) |
 | 411 | `LENGTH_REQUIRED`(노드 산출물 업로드) |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
@@ -151,7 +151,8 @@
 | `GET /providers` | 세션 | `{id, kind(github·ghes), host}` |
 | `POST /projects`, `GET /projects`, `GET /projects/{id}` | 세션(+CSRF) | 등록 201+`Location`(`open_existing`이고 같은 폴더·저장소면 200과 그 프로젝트), 허가된 목록·상세. 항목마다 호출자의 `role`(`owner`·`manager`·`runner`·`viewer`), `can_run`, `can_manage`, `can_delete`, `archived_at`, `analysis` |
 | `PATCH /projects/{id}`, `PUT /projects/{id}/archived` | 소유자·manager(+CSRF) | 이름 바꾸기, 보관과 보관 풀기. 200과 프로젝트([프로젝트 관리](#프로젝트-관리)) |
-| `DELETE /projects/{id}` | 소유자(+CSRF) | 영구 삭제. 200 `ProjectDeletion`([프로젝트 관리](#프로젝트-관리)) |
+| `DELETE /projects/{id}` | 소유자(+CSRF) | 영구 삭제 요청. 202 `ProjectDeletion`, 지우는 일은 백그라운드([프로젝트 관리](#프로젝트-관리)) |
+| `GET /project-deletions`, `GET /project-deletions/{id}`, `POST /project-deletions/{id}/retry` | 소유자·삭제를 요청한 사람·관리자(+CSRF) | 삭제 진행과 실패한 삭제의 다시 시도([프로젝트 관리](#프로젝트-관리)) |
 | `GET /projects/{id}/runs` | 구성원 | 실행 기록, 최신순([프로젝트 관리](#프로젝트-관리)) |
 | `PUT /projects/{id}/analysis` | 소유자·manager(+CSRF) | 분석 선택을 바꾼 새 설정 revision. 200과 프로젝트([프로젝트 등록](#프로젝트-등록)) |
 | `GET /setup` | 세션 | 이 사용자에게 맞춘 첫 화면 정보([설치 정보](#설치-정보)) |
@@ -194,14 +195,21 @@
 | `GET /projects/{id}/runs` | 구성원 | — | `{items, next_cursor}`. 실행 기록, 최신순 |
 | `PATCH /projects/{id}` | 소유자·manager | `{name}` | 200과 프로젝트. 같은 이름이면 바꾸지 않는다 |
 | `PUT /projects/{id}/archived` | 소유자·manager | `{archived: true\|false}` | 200과 프로젝트. 이미 그 상태면 바꾸지 않는다 |
-| `DELETE /projects/{id}` | 소유자 | — | 200 `{id, name, runs, artifact_files_removed, artifact_files_left}` |
+| `DELETE /projects/{id}` | 소유자 | — | 202 `ProjectDeletion` |
+| `GET /project-deletions` | 세션 | — | `{items}`. 호출자가 소유했거나 요청한 삭제(관리자는 모두) 중 진행 중·실패한 것과 30일 안에 끝난 것, 최신순 100개 |
+| `GET /project-deletions/{id}` | 소유자·요청한 사람·관리자 | — | `ProjectDeletion`. 그 밖에는 404 |
+| `POST /project-deletions/{id}/retry` | 소유자·요청한 사람·관리자 | — | 200 `ProjectDeletion`. `failed`만 받고 그 밖은 409 `CONFLICT` |
 
 - 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
 - **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다. 입력이 같아 생략된 `skipped` run에만 `basis_run_id`(보고서가 그대로 유효한 run)가 있고, 그 run은 스냅샷·보고서가 없다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
 - **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다. 보관한 프로젝트는 기본 목록(`archived=false`)에서 빠지고 `?archived=true`에 나온다. 새 run(직접 요청, 다시 시도, pull request run, GitHub 웹훅)은 409 `PROJECT_ARCHIVED`이고, 웹훅 배달은 재시도하지 않는 `project_archived`로 기록된다. 예약 occurrence는 run을 만들지 않고 `skipped`(`project_archived`)로 남는다. 예약을 새로 만들거나 꺼진 예약을 켜는 요청도 409 `PROJECT_ARCHIVED`다(끄기·삭제·다른 변경은 받는다). 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다. 같은 `Idempotency-Key`로 보관 전에 만든 run을 다시 물으면 그 run을 준다. 보관 전에 받은 run은 취소하지 않고 끝까지 진행한다. 실행·보고서·비교·구성원·감사 기록 읽기와 사람 판정은 그대로다. 감사는 `project.archived`, `project.unarchived`다.
 - **이름 바꾸기**: 감사 `project.renamed`(detail `name`, `previous_name`). 설정 revision은 바뀌지 않는다.
-- **삭제**: 영구적이고 되돌릴 수 없다. 끝나지 않은 run(`queued`부터 `cancelling`, `recovery_required` 포함)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이며 아무것도 지우지 않는다. 한 트랜잭션에서 프로젝트의 모든 행(설정 revision, 구성원, run, attempt, task, 이벤트, 스냅샷 기록, 산출물 기록, 보고서, 판정, 예약, pull request 댓글 기록, 웹훅 배달 기록, 노드 명령·예약 기록)을 표마다 정해진 수씩 나눠 지운다. 요청 제한시간 안에 끝나지 않으면 rollback하고 409 `PROJECT_TOO_LARGE_TO_DELETE`(다시 요청해도 같으므로 `retryable=false`)이며 아무것도 지우지 않는다. 그런 프로젝트는 보관해 목록에서 치운다. 커밋 뒤 다른 프로젝트가 참조하지 않는 산출물 파일을 controller 저장소에서 지우고, 프로젝트의 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다. 파일 정리는 요청과 떨어진 자체 제한시간(2분)으로 돌아 브라우저를 닫아도 멈추지 않는다. 지우지 못한 파일은 `artifact_files_left`로 세고, 파일마다 SHA-256과 저장 위치를 서비스 로그에 남긴다(행이 없어 다른 방법으로는 찾을 수 없다, [운영](OPERATIONS.md#보존-정리)). 서비스 감사 기록에는 `project.deleted`(누가, 언제, detail `name`, `runs`)가 남고 그 프로젝트의 이전 감사 행도 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 공간은 기존 보존 기간 정리(`codeye cleanup`)가 회수한다([운영](OPERATIONS.md)). 분석한 원본 폴더와 저장소는 건드리지 않는다.
-- 삭제 뒤 그 프로젝트와 run의 모든 경로는 404다.
+- **삭제**: 영구적이고 되돌릴 수 없다. 요청은 정리 확인을 기다리는 run(`recovery_required`)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바꾸지 않는다(그 run의 정리를 먼저 확인한다). 받아들이면 한 트랜잭션에서 프로젝트에 삭제 표시(`deleted_at`)를 하고, 삭제 작업 행(`project_deletions`)을 만들고, 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾸고(이벤트 payload `reason: project_deleted`), 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다. 응답은 202 `ProjectDeletion`이다. 그 순간부터 프로젝트는 목록·읽기·새 run·예약 회차·웹훅·보고서 게시·pull request 댓글에서 사라지고(모두 404 또는 건너뜀), 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다. 이름은 바로 다시 쓸 수 있다. 같은 요청을 다시 보내면 같은 삭제를 202로 돌려준다.
+- **보존 정리의 `detail`**: 키는 `^[a-z][a-z_]{0,39}$`, 32개까지, 값은 0 이상의 수다. controller 정리는 `raw_rows`(기준보다 오래된 원시 산출물 행), `marked_rows`·`queued_contents`(`apply`가 표시한 행과 지울 차례에 넣은 내용), `files_kept`(다른 행이 다시 참조하거나 빈 내용이라 남긴 파일)다. 노드 정리는 대상 종류별 수(`snapshot`, `workspace`, `retired_agent`), 남긴 이유(`snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`. 이유는 `in_use`(끝나지 않은 attempt), `awaiting_operator`(정리 확인 없이 끝난 attempt), `unknown`(journal이 모르는 attempt, journal 없음), `unreadable`(읽을 수 없는 디렉터리나 journal)), 디렉터리 훑기가 상한에 닿았음(`scan_cut_short`, `more`와 함께)이다. 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
+- **백그라운드 삭제**: controller가 삭제 작업을 짧은 트랜잭션 단위로 진행한다(`FOR UPDATE SKIP LOCKED`라 controller가 둘이어도 한 작업은 한 곳에서만 돈다. 재시작하면 DB에 남은 단계부터 잇는다). 단계(`phase`)는 `cancelling_runs`(run이 모두 끝나기를 기다림. 노드가 취소를 확인하면 넘어가고, 정리 확인을 기다리는 run이 생기면 `waiting_reason: run_recovery_required`와 `blocking_runs`로 멈춰 운영자의 `codeye run recover`를 기다린다), `collecting_files`(다른 행이 참조하지 않을 수 있는 산출물 내용을 모음), `deleting_rows`(표마다 한 번에 5,000행씩, `step`/`steps`가 지금 표), `removing_files`(다른 프로젝트가 같은 내용을 쓰면 남기고(`files_kept`) 나머지 파일을 지움. 산출물 파일 잠금이 2초 안에 풀리지 않으면 지우지 않고 기다린다. 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정 같은 다른 작업이면 `artifact_files_busy`다), `finishing`(설정 revision과 프로젝트 행을 지우고 감사 `project.deleted`(행위자 `system`, detail `name`, `runs`)를 남김), `done`이다. `state`는 `running`·`failed`·`completed`이고, 행과 파일이 모두 사라진 뒤에만 `completed`다.
+- **실패와 다시 시도**: 지우지 못한 파일이 남으면 `failed`(`artifact_files_not_removed`), 지우는 동안 새 행이 계속 생겨 행 단계를 10번 다시 시작하면 `rows_keep_appearing`(`conflict_table`이 마지막에 행을 더한 표), DB 오류가 5번 이어지면 `storage_error`, 산출물 저장소가 없으면 `artifact_store_unavailable`이다. 실패한 삭제는 `POST /project-deletions/{id}/retry`가 멈춘 단계부터 다시 시작한다(감사 `project.deletion_retried`, detail `failure`). 실패한 동안에도 프로젝트는 숨겨진 채다. 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
+- 삭제 중에 프로젝트를 가리키는 행을 만드는 쓰기(새 run, 구성원, 판정, 예약 회차, 웹훅 배달, 보고서 게시, 댓글)는 같은 트랜잭션에서 프로젝트 행을 잠그고 삭제 표시를 확인한다. 그래도 새 행이 마지막 단계와 겹치면 외래 키 위반을 받은 단계가 행 단계를 처음부터 다시 한다. 서비스 감사 기록의 그 프로젝트 행은 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 사본은 노드의 [보존 정리](OPERATIONS.md#보존-정리)가 회수한다. 분석한 원본 폴더와 저장소는 건드리지 않는다. 이유는 [결정 기록](DECISIONS.md)의 A98이다.
+- 삭제를 요청한 뒤 그 프로젝트와 run의 모든 경로는 404다. 노드 경로는 run이 끝날 때까지 그대로 받는다.
 
 ## 실행 요청과 취소
 
@@ -579,6 +587,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin}` |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
+| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 아래와 같다 |
 
 - 로그인 링크(`login_link.url`, `expires_at`)는 응답에 한 번만 나온다. 관리자는 링크를 사용자에게 안전한 경로로 전달하고, 사용자는 링크로 로그인한 뒤 `POST /session/password`로 비밀번호를 정한다. 그 전에는 다른 경로가 403 `PASSWORD_CHANGE_REQUIRED`다.
 - source root와 provider는 웹(위 경로)이나 운영자 CLI(`codeye source-root add`, `codeye provider add`)로 더한다. 웹에서 더한 root는 `codeye up`이 띄운 에이전트(능력 `source:controller`)가 배정에서 경로를 받아 바로 읽는다. 따로 띄운 노드는 자기 등록에 든 root만 읽는다.
@@ -596,9 +605,11 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. |
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
 | `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`, `run_advance`. 응답에 run 이벤트 순번과 version이 있다. |
-| `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. |
+| `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. 확정 직전에 파일이 제거됐으면 503 `UNAVAILABLE`(`retryable: true`)이고 같은 바이트를 다시 보낸다. |
 | `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. |
 | `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인 |
+| `POST /nodes/{id}/snapshot-releases` | 보존 정리가 지우려는 snapshot 사본의 manifest digest(최대 200)를 묻는다. 끝나지 않은 run이 쓰는 것은 남기고, 나머지는 그 노드의 위치 기록을 같은 트랜잭션에서 지운 뒤 `released`로 돌려준다 |
+| `POST /nodes/{id}/retention-sweeps` | 노드가 끝낸 보존 정리 한 번의 결과(방식, 기준, 대상·지운 디렉터리 수와 바이트, 결과와 사유)를 남긴다. 202 |
 
 - 인증 실패와 철회된 노드는 401 `NODE_UNAUTHENTICATED`다. 경로의 node ID가 인증한 노드와 다르거나 다른 노드의 attempt면 404다. 다른 worker·이전 epoch·만료·종료된 attempt는 409 `STALE_ATTEMPT`다.
 - 워커에게 node secret을 주지 않고 에이전트가 중계한다.

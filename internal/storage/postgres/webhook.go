@@ -36,6 +36,12 @@ func (s *Store) StoreWebhookDelivery(ctx context.Context, d WebhookDelivery) err
 		return domain.ErrInvalid
 	}
 	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+		// A project being deleted takes no delivery: the share lock waits for
+		// (or blocks) a deletion request, which locks the row FOR UPDATE.
+		var live int
+		if err := tx.QueryRow(ctx, "SELECT 1 FROM projects WHERE id=$1 AND deleted_at IS NULL FOR SHARE", d.ProjectID).Scan(&live); err != nil {
+			return false, err
+		}
 		var event, digest string
 		err := tx.QueryRow(ctx, `INSERT INTO github_webhook_deliveries(project_id,delivery_id,digest,event,actor_id,repository_id,repository,source_host,
 			pull_number,head_sha,comment_id,commenter,commenter_id,request_id,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
@@ -69,7 +75,7 @@ func (s *Store) ClaimWebhookDelivery(ctx context.Context) (WebhookDelivery, erro
 	}
 	var d WebhookDelivery
 	err = s.pool.QueryRow(ctx, `WITH candidate AS (SELECT project_id,delivery_id FROM github_webhook_deliveries
-		WHERE status='pending' AND attempts < $1 AND next_at <= clock_timestamp() ORDER BY next_at,project_id,delivery_id LIMIT 1 FOR UPDATE SKIP LOCKED)
+		WHERE status='pending' AND project_id IN (SELECT id FROM projects WHERE deleted_at IS NULL) AND attempts < $1 AND next_at <= clock_timestamp() ORDER BY next_at,project_id,delivery_id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		UPDATE github_webhook_deliveries w SET attempts=w.attempts+1,next_at=clock_timestamp()+interval '1 minute' FROM candidate c
 		WHERE w.project_id=c.project_id AND w.delivery_id=c.delivery_id
 		RETURNING w.project_id::text,w.delivery_id::text,w.digest,w.event,w.actor_id::text,w.repository_id,w.repository,w.source_host,

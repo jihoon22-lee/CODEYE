@@ -101,14 +101,17 @@ test('real session, project registration, durable request and cancellation', asy
   await page.getByLabel('보관된 프로젝트', { exact: true }).check();
   await expect(list.getByText('browser-renamed', { exact: true })).toBeVisible();
 
-  // Deletion asks for the exact name, then the project and its runs are gone.
+  // Deletion asks for the exact name; the project goes at once and the server removes its rows in the
+  // background, the list showing the deletion until it is complete.
   await page.goto(`/#/projects/${projectId}/manage`);
   const remove = page.getByRole('button', { name: '영구 삭제', exact: true });
   await expect(remove).toBeDisabled();
   await page.getByLabel(/프로젝트 이름 ‘browser-renamed’/).fill('browser-renamed');
   await remove.click();
-  await expect(page.getByText('‘browser-renamed’ 프로젝트를 삭제했습니다.')).toBeVisible();
+  await expect(page.getByText('‘browser-renamed’ 프로젝트 삭제를 시작했습니다.', { exact: false })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#/projects');
+  const deletions = page.getByRole('region', { name: '프로젝트 삭제', exact: true });
+  await expect(deletions.getByText('삭제 완료', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect((await page.request.get(`/api/v1/runs/${run.id}`)).status()).toBe(404);
   await page.goto(`/#/projects/${projectId}`);
   await expect(page.getByText('이 프로젝트를 찾을 수 없습니다. 삭제되었거나 볼 권한이 없습니다.')).toBeVisible();

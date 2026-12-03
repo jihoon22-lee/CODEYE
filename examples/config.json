@@ -26,6 +26,11 @@
     "logs_bytes": 1073741824,
     "artifacts_bytes": 21474836480
   },
+  "retention": {
+    "mode": "report",
+    "every_hours": 24,
+    "older_than_days": 30
+  },
   "backup_dir": "/home/user/codeye-backups",
   "stop": {
     "drain_timeout_seconds": 300,

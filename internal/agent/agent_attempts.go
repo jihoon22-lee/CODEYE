@@ -94,7 +94,7 @@ func (ag *Agent) watch(ctx context.Context, w *workerProc, att *activeAttempt) {
 func (ag *Agent) claimIdle() {
 	ag.mu.Lock()
 	defer ag.mu.Unlock()
-	if ag.shutting {
+	if ag.shutting || ag.sweeping {
 		return
 	}
 	for _, w := range ag.workers {

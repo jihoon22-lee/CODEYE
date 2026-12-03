@@ -382,7 +382,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 - `uncertain`으로 보고된 attempt는 agent가 다시 검사하지 않는다. 서버 예약은 사람이 정리를 확인할 때까지 잡혀 있다([lease와 만료](#lease와-만료)).
 - claim이 commit된 뒤 `attempt_assigned` 기록 전에 agent가 죽으면 agent는 그 lease를 모른다. lease는 만료 뒤 `recovery_required`로 남고 정리 보고는 오지 않는다(이때 실행된 프로세스는 없다).
 - 소스 확보의 git 하위 프로세스는 개별 journal하지 않는다. 확보 도중 agent가 죽으면 intent가 열린 채 남아 uncertain이 된다.
-- 자동 snapshot cache GC와 노드 간 snapshot 전송은 없다. 오래된 snapshot·작업 사본은 운영자가 `codeye cleanup --agent-state-dir`로 지운다([운영](OPERATIONS.md#보존-정리)).
+- 노드 간 snapshot 전송은 없다. 오래된 snapshot·작업 사본은 에이전트의 주기적 보존 정리를 `apply`로 켰을 때(기본값이 아니다. 기본 `report`는 세기만 한다)나 운영자의 `codeye cleanup --agent-state-dir --apply`가 지운다. 주기적 정리는 snapshot 사본을 지우기 전에 `POST /nodes/{id}/snapshot-releases`로 묻고, controller는 끝나지 않은 run이 쓰지 않는 사본만 해제하며 그 노드의 위치 기록을 같은 트랜잭션에서 지운다. 해제와 고정 snapshot 재시도는 같은 위치 행의 잠금으로 서로를 기다리므로 해제된 사본에 고정된 재시도는 생기지 않는다. 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller의 주기 점검이 `snapshot_unavailable`로 끝내고, run 화면의 소스 단계가 그 사유로 실패를 보인다. 응답이 끊긴 노드의 위치 기록은 그대로 두므로 그 run은 노드를 기다린다. `apply` 정리 동안 에이전트는 새 작업을 받지 않는다([운영](OPERATIONS.md#보존-정리)).
 
 ## 노드 프로토콜
 
@@ -398,6 +398,8 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 | `PUT /api/v1/attempts/{attempt_id}/artifacts/{client_artifact_id}` | Bearer | 산출물 업로드 |
 | `POST /api/v1/attempts/{attempt_id}/complete` | Bearer | attempt 완료 |
 | `POST /api/v1/attempts/{attempt_id}/cleanup` | Bearer | 정리 확인(`confirmed`만) |
+| `POST /api/v1/nodes/{node_id}/snapshot-releases` | Bearer | 보존 정리가 지우려는 snapshot 사본의 해제 |
+| `POST /api/v1/nodes/{node_id}/retention-sweeps` | Bearer | 노드 보존 정리 결과 기록 |
 
 헤더: `Idempotency-Key`, `X-CODEYE-Worker-ID`, `X-CODEYE-Lease-Epoch`, `X-CODEYE-Artifact-Role`, `X-Content-SHA256`. 노드 오류 코드: `NODE_UNAUTHENTICATED`(401), `STALE_ATTEMPT`(409), `INTEGRITY_MISMATCH`(422), `PROTOCOL_UNSUPPORTED`(422). 공통 오류 형식은 [API](API.md)에 있다.
 
@@ -479,6 +481,7 @@ claim 응답의 job:
 - bytes는 `<artifact-dir>/sha256/<aa>/<sha256>`에 저장한다. hash·크기가 다르면 잔여 파일을 남기지 않는다. 같은 크기의 변조 파일을 신뢰하지 않고 교체한다.
 - 같은 client artifact ID 재전송은 같은 응답이다. 내용이 바뀌면 409다. lease가 만료된 뒤에는 새 업로드를 거부하고 기존 업로드의 재전송만 허용한다.
 - 업로드가 중단되면 재전송한다. finalize 전에는 공개하지 않는다.
+- 행을 확정하는 트랜잭션은 산출물 파일 잠금을 공유로 잡고 파일이 그대로 있는지 확인한다. 파일을 쓴 뒤 확정하기 전에 파일 제거(프로젝트 삭제·보존 정리·`codeye cleanup`)가 같은 내용을 지웠으면 행을 적지 않고 503 `UNAVAILABLE`(`retryable: true`)로 답한다. 에이전트는 같은 바이트를 처음부터 다시 올린다([운영](OPERATIONS.md#보존-정리), A98).
 - artifact 파일은 DB 기록 전에 저장되므로 기록 실패 시 참조 없는 파일이 남을 수 있다(GC 없음). Windows에서는 디렉터리 fsync를 하지 않는다.
 
 ### 완료와 정리

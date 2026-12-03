@@ -587,8 +587,22 @@ def check_project_lifecycle_contracts() -> None:
         ensure(project.get("can_delete", False) == (project["role"] == "owner"), "Only the owner can delete")
         ensure(project["archived_at"] is not None, "An archived project carries its archive time")
         deletion = doc["deletion"]
-        deletion_validator.validate(deletion)
-        ensure(deletion["id"] == project["id"] and deletion["name"] == project["name"], "Deletion answers the deleted project")
+        ensure(deletion["project_id"] == project["id"] and deletion["project_name"] == project["name"], "Deletion answers the deleted project")
+        ensure(deletion["state"] == "running", "DELETE answers a deletion that has just started")
+        for d in [deletion] + doc["deletions"]["items"]:
+            deletion_validator.validate(d)
+            # A deletion is finished only when every row and file is gone
+            # (A98): completed is phase done with a finish time, and nothing
+            # else has one; only a failed deletion names a failure.
+            done = d["state"] == "completed"
+            ensure(done == (d["phase"] == "done") == (d["finished_at"] is not None), "completed is phase done with finished_at: " + d["project_id"])
+            ensure((d["state"] == "failed") == (d["failure_reason"] is not None), "a failure reason exactly for a failed deletion: " + d["project_id"])
+            ensure(d["waiting_reason"] is None or d["state"] == "running", "only a running deletion waits: " + d["project_id"])
+            ensure(bool(d["blocking_runs"]) == (d["waiting_reason"] == "run_recovery_required"), "blocking runs exactly while waiting for a recovery: " + d["project_id"])
+            ensure(d["files_removed"] + d["files_kept"] + d["files_failed"] <= d["files_total"], "file counts within the total: " + d["project_id"])
+            ensure(not done or d["files_failed"] == 0, "a completed deletion left no file: " + d["project_id"])
+            ensure(d["step"] <= d["steps"], "step within the steps: " + d["project_id"])
+        ensure(set(doc["deletions"]) == {"items"}, "Deletion list is {items}")
 
     check(example)
     negatives = 0
@@ -602,14 +616,73 @@ def check_project_lifecycle_contracts() -> None:
         ("report flag without a revision", lambda d: d["run_list"]["items"][0].update(has_report=True)),
         ("run row with a node path", lambda d: d["run_list"]["items"][0].update(workspace="/var/lib/codeye/data/ws-1")),
         ("manager that can delete", lambda d: d["archived_project"].update(role="manager")),
-        ("deletion with a negative count", lambda d: d["deletion"].update(artifact_files_left=-1)),
-        ("deletion of another project", lambda d: d["deletion"].update(id="01969cc2-a4dc-7b69-bc31-0a784675c999")),
+        ("deletion with a negative count", lambda d: d["deletion"].update(files_failed=-1)),
+        ("deletion of another project", lambda d: d["deletion"].update(project_id="01969cc2-a4dc-7b69-bc31-0a784675c999")),
+        ("completed deletion that left files", lambda d: d["deletions"]["items"][0].update(files_failed=2, files_removed=53)),
+        ("finished deletion still running", lambda d: d["deletion"].update(finished_at="2026-11-30T09:00:12Z")),
+        ("failed deletion without a reason", lambda d: d["deletions"]["items"][1].update(failure_reason=None)),
+        ("deletion waiting on a recovery without the runs", lambda d: d["deletions"]["items"][2].update(blocking_runs=[])),
+        ("deletion phase outside the vocabulary", lambda d: d["deletion"].update(phase="vacuuming")),
     ):
         bad = copy.deepcopy(example)
         edit(bad)
         expect_invalid(name, check, bad)
         negatives += 1
     print(f"PASS: project lifecycle contracts (examples/project-lifecycle.json; {negatives} negative cases)")
+
+
+def check_retention_contracts() -> None:
+    """Periodic retention (docs/OPERATIONS.md#보존-정리): the admin view fits
+    RetentionStatus, a report sweep removed nothing, a finished sweep has an
+    outcome, a sweep that did not fully succeed names its reason, and node
+    sweeps name their node."""
+    example = json_file(ROOT / "examples/retention.json")
+    validator = api_validator("RetentionStatus")
+    # The detail keys and their limit are the store's (SweepResult.valid).
+    sweep_go = (ROOT / "internal/storage/postgres/retention_sweep.go").read_text(encoding="utf-8")
+    detail = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["RetentionSweep"]["properties"]["detail"]
+    key = re.search(r"sweepDetailKey = regexp.MustCompile\(`([^`]+)`\)", sweep_go).group(1)
+    limit = int(re.search(r"len\(r.Detail\) > (\d+)", sweep_go).group(1))
+    ensure(detail["propertyNames"]["pattern"] == key and detail["maxProperties"] == limit, "RetentionSweep.detail key rule mismatch: OpenAPI/store")
+    retention_go = (ROOT / "internal/retention/retention.go").read_text(encoding="utf-8")
+    for reason in re.findall(r'\bKept\w+\s*=\s*"([a-z_]+)"', retention_go):
+        ensure(reason in detail["description"], f"kept reason {reason} not documented in RetentionSweep.detail")
+
+    def check(doc: dict) -> None:
+        view = doc["retention"]
+        validator.validate(view)
+        sweeps = ([view["controller"]] if view["controller"] is not None else []) + view["nodes"]
+        ensure(view["controller"] is None or view["controller"]["scope"] == "controller", "the controller sweep is scope controller")
+        for sweep in sweeps:
+            node = sweep["scope"] == "node"
+            ensure(node == (sweep in view["nodes"]), "node sweeps are listed under nodes")
+            ensure(node == (sweep["node_id"] is not None) == (sweep["node_name"] is not None), "a node sweep names its node")
+            ensure((sweep["finished_at"] is None) == (sweep["outcome"] is None), "an outcome exactly for a finished sweep")
+            ensure(sweep["mode"] == "apply" or (sweep["removed"] == 0 and sweep["removed_bytes"] == 0 and sweep["failed"] == 0),
+                   "a report sweep removes nothing")
+            ensure((sweep["outcome"] in (None, "succeeded")) == (sweep["reason"] is None), "a reason exactly when a sweep did not fully succeed")
+        ids = [s["node_id"] for s in view["nodes"]]
+        ensure(len(ids) == len(set(ids)), "one latest sweep per node")
+
+    check(example)
+    negatives = 0
+    for name, edit in (
+        ("report sweep that removed", lambda d: d["retention"]["controller"].update(removed=3)),
+        ("node sweep without its node", lambda d: d["retention"]["nodes"][0].update(node_id=None)),
+        ("partial sweep without a reason", lambda d: d["retention"]["nodes"][0].update(reason=None)),
+        ("finished sweep without an outcome", lambda d: d["retention"]["controller"].update(outcome=None)),
+        ("mode outside the vocabulary", lambda d: d["retention"].update(mode="always")),
+        ("age under an hour", lambda d: d["retention"]["controller"].update(older_than_seconds=60)),
+        ("negative queued files", lambda d: d["retention"].update(files_queued=-1)),
+        ("age over 36500 days", lambda d: d["retention"]["controller"].update(older_than_seconds=3153600001)),
+        ("detail key outside the rule", lambda d: d["retention"]["nodes"][0]["detail"].update({"Kept-Unknown": 1})),
+        ("too many detail keys", lambda d: d["retention"]["nodes"][0]["detail"].update({f"key_{chr(97 + i // 26)}{chr(97 + i % 26)}": 1 for i in range(30)})),
+    ):
+        bad = copy.deepcopy(example)
+        edit(bad)
+        expect_invalid(name, check, bad)
+        negatives += 1
+    print(f"PASS: retention contracts (examples/retention.json; {negatives} negative cases)")
 
 
 def check_trend_contracts() -> None:
