@@ -17,10 +17,12 @@ import (
 // exploringVerifyCaller is scriptedCaller with model direct reading on for
 // the verify role only: before the first verify answer, its tools read
 // read() (path and lines) through the request's source, as an exploring
-// model would.
+// model would. With fail, that call then ends with the reason fail and no
+// answer, as a call ended past the exploration budget.
 type exploringVerifyCaller struct {
 	scriptedCaller
 	read   func() (string, int, int)
+	fail   string
 	served []explore.Served
 }
 
@@ -43,7 +45,10 @@ func (c *exploringVerifyCaller) Review(ctx context.Context, r executor.Runner, q
 	log := srv.Close()
 	c.served = log.Served
 	reply := c.scriptedCaller.Review(ctx, r, q)
-	reply.Exploration = &opencode.Exploration{Turns: 2, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
+	if c.fail != "" {
+		reply.Output, reply.Reason = nil, c.fail
+	}
+	reply.Exploration =&opencode.Exploration{Turns: 2, Calls: log.Calls, Served: log.Served, Digest: explore.Digest(log.Calls)}
 	return reply
 }
 
@@ -123,6 +128,77 @@ func TestExploringVerifyReadsAnUpstreamUnit(t *testing.T) {
 	x := r.CodeReview.Exploration
 	if x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool { return c.Role == record.StageVerify && c.ReadsServed == 1 }) {
 		t.Fatalf("exploration %+v", x)
+	}
+	if err := report.ValidateReport(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+		t.Fatalf("code-free export: %v", err)
+	}
+}
+
+// The verify call that read the upstream unit ends without an answer (past
+// its exploration budget). The failed record keeps the read as the
+// upstream entry, so the report keeps the record's lineage and lists the
+// call with its outcome and its read. TC-540
+func TestFailedExploringVerifyKeepsItsCallInTheReport(t *testing.T) {
+	var unit record.Excerpt
+	tree, script := strengthOfALongUnit(t, &unit, func(int, verifyInput) opencode.Reply {
+		return opencode.Reply{Reason: "model_unavailable"}
+	})
+	j := treeJob(t, tree)
+	caller := &exploringVerifyCaller{scriptedCaller: scriptedCaller{script: script}, read: func() (string, int, int) { return unit.Path, unit.Start, unit.End },
+		fail: opencode.ReasonExplorationBudget}
+	r, res := reportAt(t, &j, secretsStub{}, caller, Budget{}, &exampleIDs{n: 0x906})
+	if s := res["review.verify"]; s.Status != domain.TaskFailed || s.Reason != opencode.ReasonExplorationBudget {
+		t.Fatalf("verify %+v", s)
+	}
+	for _, l := range r.Limitations {
+		if strings.HasPrefix(l, report.LimReviewLineage) {
+			t.Fatalf("report set aside the failed verify record: %v", r.Limitations)
+		}
+	}
+	v := readRecord(t, j, record.StageVerify)
+	if v.Accepted() || len(v.Calls) != 1 || !slices.ContainsFunc(v.Evidence, func(e record.Excerpt) bool { return e.ID == unit.ID && e.Origin == unit.Origin }) {
+		t.Fatalf("failed verify record %s %+v", v.Outcome, v.Calls)
+	}
+	if !slices.ContainsFunc(r.Coverage.ReviewCalls, func(c report.ReviewCall) bool {
+		return c.TaskKey == "review.verify" && c.Outcome == opencode.ReasonExplorationBudget && c.ToolCalls == 1 && c.RequestDigest != ""
+	}) {
+		t.Fatalf("the failed verify call is not listed: %+v", r.Coverage.ReviewCalls)
+	}
+	if x := r.CodeReview.Exploration; x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool { return c.Role == record.StageVerify && c.ReadsServed == 1 }) {
+		t.Fatalf("exploration %+v", x)
+	}
+	if err := report.ValidateReport(r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A read of exactly the lines of a cited range of the investigation (the
+// strength's range, whose unit verify did not resend) is not recorded as
+// that range: the record could not hold it beside the excerpt it lies in.
+// It stays explored and the lineage check fails the task as before; the
+// failed record is still written with its call and the read. A102 4, TC-541
+func TestExploringVerifyReadOfAnUpstreamCitedRangeStaysRefused(t *testing.T) {
+	var unit record.Excerpt
+	tree, script := strengthOfALongUnit(t, &unit, func(_ int, in verifyInput) opencode.Reply {
+		return answerAll(in, func(c record.Candidate) []string { return []string{c.Evidence[0]} })
+	})
+	j := treeJob(t, tree)
+	caller := &exploringVerifyCaller{scriptedCaller: scriptedCaller{script: script}, read: func() (string, int, int) { return unit.Path, 5, 13 }}
+	_, res := reportAt(t, &j, secretsStub{}, caller, Budget{}, &exampleIDs{n: 0x907})
+	if s := res["review.verify"]; s.Status != domain.TaskFailed || s.Reason != reasonLineageMismatch {
+		t.Fatalf("verify %+v", s)
+	}
+	strength := record.ExcerptID(j.Snapshot.Digest, unit.Path, unit.SHA256, 5, 13)
+	if len(caller.served) != 1 || caller.served[0].EvidenceID != strength {
+		t.Fatalf("the read served %+v, want the strength's range", caller.served)
+	}
+	v := readRecord(t, j, record.StageVerify)
+	if v.Accepted() || len(v.Calls) != 1 || len(v.Calls[0].ToolCalls) != 1 ||
+		!slices.ContainsFunc(v.Evidence, func(e record.Excerpt) bool { return e.ID == strength && e.Origin == record.OriginExplored }) {
+		t.Fatalf("failed verify record %s %+v %+v", v.Outcome, v.Calls, v.Evidence)
 	}
 }
 
