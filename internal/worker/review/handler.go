@@ -271,6 +271,11 @@ type roleStage struct {
 	explorer    *exploreSource
 	exploreText string
 	explored    []record.Excerpt
+	// carried are the excerpts of the upstream records a verify record
+	// must carry unchanged (record.CarriesUpstreamEvidence), by ID: a
+	// served range with one of their IDs is recorded as that entry
+	// (noteExploration). Nil for every other task.
+	carried map[string][]record.Excerpt
 }
 
 // exploreRequest is the request's source for the tools: nil (no

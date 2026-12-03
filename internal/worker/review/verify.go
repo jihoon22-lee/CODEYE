@@ -270,6 +270,26 @@ func (s *roleStage) verify() analysis.TaskResult {
 		return *r
 	}
 	s.noteUpstream(upstream...)
+	// priors are the records whose evidence this record must carry
+	// unchanged (record.CarriesUpstreamEvidence, checked before the record
+	// is written); a read that serves exactly one of their excerpts is
+	// recorded as that entry (noteExploration).
+	var priors []record.Record
+	if uInv.State == record.UpstreamAccepted {
+		priors = append(priors, invRec)
+	}
+	if followed {
+		priors = append(priors, leadsRec)
+	}
+	if uInt.State == record.UpstreamAccepted {
+		priors = append(priors, intRec)
+	}
+	s.carried = map[string][]record.Excerpt{}
+	for _, p := range priors {
+		for _, e := range p.Evidence {
+			s.carried[e.ID] = append(s.carried[e.ID], e)
+		}
+	}
 	var candidates []record.Candidate
 	var context []record.Excerpt
 	seen := map[string]bool{}
@@ -817,16 +837,6 @@ func (s *roleStage) verify() analysis.TaskResult {
 			}
 		}
 		s.rec.Verifications[n] = v
-	}
-	var priors []record.Record
-	if uInv.State == record.UpstreamAccepted {
-		priors = append(priors, invRec)
-	}
-	if followed {
-		priors = append(priors, leadsRec)
-	}
-	if uInt.State == record.UpstreamAccepted {
-		priors = append(priors, intRec)
 	}
 	if !record.CarriesUpstreamEvidence(s.rec, priors...) {
 		// The report would set this record aside; fail it here instead.

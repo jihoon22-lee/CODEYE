@@ -36,6 +36,10 @@ type taskState struct {
 	reviewResult *ReviewResult
 	// The final contract record decoded, but its comparison was not applicable.
 	contractLineageRejected bool
+	// lineageRejected: a decoded review record the report set aside for its
+	// lineage (review_lineage_mismatch). Its content is not used; its calls,
+	// request bytes and exploration still count (composeReviews).
+	lineageRejected bool
 	// decodedSHA is the SHA-256 of each accepted artifact by media type; an
 	// role record binds its upstream inputs to these digests.
 	decodedSHA map[string]string

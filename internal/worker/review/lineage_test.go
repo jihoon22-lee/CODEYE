@@ -26,7 +26,7 @@ import (
 
 // reportAt runs every planned task at budget b and builds the report; j
 // is pinned to the example snapshot.
-func reportAt(t *testing.T, j *analysis.Job, static analysis.Handler, caller *scriptedCaller, b Budget, ids *exampleIDs) (report.Report, map[string]analysis.TaskResult) {
+func reportAt(t *testing.T, j *analysis.Job, static analysis.Handler, caller Caller, b Budget, ids *exampleIDs) (report.Report, map[string]analysis.TaskResult) {
 	t.Helper()
 	pinExampleSnapshot(t, j)
 	h, err := discovery.Wrap(Handler{Static: static, Caller: caller, MaxCalls: record.DefaultMaxCalls, Budget: b}, discovery.Config{Observer: exampleObserver{t: t}})
