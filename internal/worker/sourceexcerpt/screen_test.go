@@ -13,21 +13,63 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// connectionSource is a Go file the model input screen (record.Sensitive)
-// lets through whole, with one line the stricter excerpt screen matches: a
-// connection string built from format verbs (user:password@ shape).
-func connectionSource() string {
+// sourceWithURL is a Go file the model input screen (record.Sensitive) lets
+// through whole, with one connection URL at line 15.
+func sourceWithURL(url string) string {
 	var b strings.Builder
 	b.WriteString("package db\n\nimport \"fmt\"\n\n")
 	for i := range 10 {
 		fmt.Fprintf(&b, "func step%d() int { return %d }\n", i, i)
 	}
-	// Line 15.
-	b.WriteString("func dsn(user, pass, host string) string { return fmt.Sprintf(\"postgres://%s:%s@%s/app\", user, pass, host) }\n")
+	b.WriteString("func dsn(user, pass, host string) string { return fmt.Sprintf(\"" + url + "\", user, pass, host) }\n")
 	for i := range 10 {
 		fmt.Fprintf(&b, "func after%d() int { return %d }\n", i, i)
 	}
 	return b.String()
+}
+
+type screenFiles struct {
+	t    *testing.T
+	dir  string
+	root *os.Root
+}
+
+func newScreenFiles(t *testing.T) screenFiles {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return screenFiles{t, dir, root}
+}
+
+func (f screenFiles) write(name, content string) source.Entry {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(content), 0600); err != nil {
+		f.t.Fatal(err)
+	}
+	n := int64(len(content))
+	return source.Entry{Path: name, Kind: "file", Size: &n, SHA256: domain.Digest([]byte(content))}
+}
+
+// withheldWhole reports whether no line of the file gives any window and
+// every window asked names the credential screen.
+func (f screenFiles) withheldWhole(entry source.Entry, body string, placeholders bool) bool {
+	lines := strings.Count(body, "\n")
+	for line := 1; line <= lines; line++ {
+		end := min(line+5, lines)
+		if x, why := ReadWhy(f.root, entry, line, placeholders); why != OmitCredentialScreen || x.Text != "" {
+			return false
+		}
+		if x, why := ReadRangeWhy(f.root, entry, line, end, placeholders); why != OmitCredentialScreen || x.Text != "" {
+			return false
+		}
+		if _, ok := ReadDocumentRangeWith(f.root, entry, line, end, placeholders); ok {
+			return false
+		}
+	}
+	return true
 }
 
 // TC-590: a file the excerpt credential screen matches anywhere ships no
@@ -36,50 +78,85 @@ func connectionSource() string {
 // The model input screen is narrower, so the model may have read and cited
 // such a file. A file that only fails to read names no screen.
 func TestCredentialScreenWithholdsTheWholeFileAndSaysSo(t *testing.T) {
-	body := connectionSource()
+	f := newScreenFiles(t)
+	body := sourceWithURL("postgres://app:" + "hunter2secret" + "@%s/app")
 	if record.Sensitive([]byte(body)) {
 		t.Fatal("fixture must pass the model input screen")
 	}
-	if safeText([]byte(body)) {
-		t.Fatal("fixture must match the excerpt credential screen")
-	}
-	dir := t.TempDir()
-	write := func(name, content string) source.Entry {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
-		n := int64(len(content))
-		return source.Entry{Path: name, Kind: "file", Size: &n, SHA256: domain.Digest([]byte(content))}
-	}
-	entry := write("db.go", body)
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	lines := strings.Count(body, "\n")
-	for line := 1; line <= lines; line++ {
-		if x, why := ReadWhy(root, entry, line); why != OmitCredentialScreen || x.Text != "" {
-			t.Fatalf("diagnostic window at line %d: %q, text %q", line, why, x.Text)
-		}
-		if x, why := ReadRangeWhy(root, entry, line, min(line+5, lines)); why != OmitCredentialScreen || x.Text != "" {
-			t.Fatalf("citation from line %d: %q, text %q", line, why, x.Text)
-		}
-		if x, ok := ReadDocumentRange(root, entry, line, min(line+5, lines)); ok || x.Text != "" && ok {
-			t.Fatalf("document window from line %d stored", line)
+	entry := f.write("db.go", body)
+	for _, placeholders := range []bool{false, true} {
+		if !f.withheldWhole(entry, body, placeholders) {
+			t.Fatalf("a file with a literal URL password gave a window (placeholders=%v)", placeholders)
 		}
 	}
-	// A changed file is unreadable, not screened.
 	changed := entry
 	changed.SHA256 = strings.Repeat("0", 64)
-	if _, why := ReadRangeWhy(root, changed, 1, 3); why != WindowUnreadable {
+	if _, why := ReadRangeWhy(f.root, changed, 1, 3, true); why != WindowUnreadable {
 		t.Fatalf("a changed file: %q", why)
 	}
-	// A file the screen does not match keeps its windows.
-	clean := write("clean.go", strings.Replace(body, "postgres://%s:%s@%s/app", "%s/%s/app", 1))
-	if x, why := ReadRangeWhy(root, clean, 12, 20); why != "" || x.StartLine != 12 {
+	clean := f.write("clean.go", sourceWithURL("%s/%s/app"))
+	if x, why := ReadRangeWhy(f.root, clean, 12, 20, false); why != "" || x.StartLine != 12 {
 		t.Fatalf("a clean file: %q", why)
+	}
+}
+
+// TC-595: the excerpt screen does not count a URL whose password is only an
+// unambiguous placeholder (A106). Everything else it matched still withholds
+// the whole file, and the exception applies only for a controller that reads
+// the omissions edition. Tool notes and paths keep the full screen.
+func TestCredentialScreenExemptsOnlyPlaceholderURLPasswords(t *testing.T) {
+	f := newScreenFiles(t)
+	token := "xoxb-" + "123456789012"
+	for i, url := range []string{
+		"postgres://%s:%s@%s/app", "sqlserver://%v:%v@%s", "mysql://%s:%d@%s", "redis://%s:%q@%s",
+		"postgres://%[1]s:%[2]s@%[3]s", "amqp://{}:{}@{}", "postgres://{user}:{password}@{host}",
+		"postgres://{{.User}}:{{.Password}}@%s", "postgres://$USER:$PASSWORD@%s", "postgres://${USER}:${PASSWORD}@%s",
+	} {
+		body := sourceWithURL(url)
+		if excerptCredentials([]byte(body)) {
+			t.Errorf("placeholder form %d still matches", i)
+		}
+		entry := f.write(fmt.Sprintf("exempt%d.go", i), body)
+		if x, why := ReadRangeWhy(f.root, entry, 12, 20, true); why != "" || x.EndLine < 15 {
+			t.Errorf("placeholder form %d: %q", i, why)
+		}
+		// An earlier controller refuses such a window, so without the
+		// exception the file stays withheld.
+		if !f.withheldWhole(entry, body, false) {
+			t.Errorf("placeholder form %d gave a window for an earlier controller", i)
+		}
+		if SafeDiagnosticText(url) {
+			t.Errorf("placeholder form %d passes the tool note screen", i)
+		}
+	}
+	for name, text := range map[string]string{
+		"literal password":                 sourceWithURL("postgres://app:" + "s3cretpass" + "@%s"),
+		"word placeholder PASSWORD":        sourceWithURL("postgres://app:PASSWORD@%s"),
+		"word placeholder xxx":             sourceWithURL("postgres://app:xxx@%s"),
+		"word placeholder changeme":        sourceWithURL("postgres://app:changeme@%s"),
+		"angle placeholder":                sourceWithURL("postgres://app:<password>@%s"),
+		"masked":                           sourceWithURL("postgres://app:***@%s"),
+		"URL-encoded literal":              sourceWithURL("postgres://app:p%40ss" + "word@%s"),
+		"verb inside a literal":            sourceWithURL("postgres://app:pre%sfix@%s"),
+		"placeholder user, literal pass":   sourceWithURL("postgres://%s:" + "s3cretpass" + "@%s"),
+		"token user, empty password":       sourceWithURL("https://" + token + ":@%s"),
+		"token user, placeholder password": sourceWithURL("https://" + token + ":%s@%s"),
+		"placeholder and literal URL":      sourceWithURL("postgres://%s:%s@%s") + "var other = \"postgres://app:" + "s3cretpass" + "@db\"\n",
+		"fine-grained token":               "package x\nvar t = \"github_pat_" + strings.Repeat("a", 20) + "\"\n",
+		"access key ID":                    "package x\nvar k = \"AKIA" + strings.Repeat("A", 16) + "\"\n",
+		"gitlab token":                     "package x\nvar k = \"glpat-" + strings.Repeat("a", 20) + "\"\n",
+		"npm token":                        "package x\nvar k = \"npm_" + strings.Repeat("a", 20) + "\"\n",
+		"JWT":                              "package x\nvar k = \"eyJ" + "abc.def." + strings.Repeat("g", 10) + "\"\n",
+		"assignment":                       "package x\nvar token = \"" + "abcdefghij" + "\"\n",
+		"assignment with a brace value":    "package x\nvar password = \"{password}\"\n",
+	} {
+		entry := f.write("withheld.go", text)
+		if !f.withheldWhole(entry, text, true) {
+			t.Errorf("%s: a window was given", name)
+		}
+	}
+	if !SafePath("db/postgres.go") || SafePath(".env") {
+		t.Error("the path screen changed")
 	}
 }
 

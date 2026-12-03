@@ -88,7 +88,7 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 
 	wide := slices.Contains(a.job.SourceExcerptEditions, sourceexcerpt.WideVersion)
 	omissions := slices.Contains(a.job.SourceExcerptEditions, sourceexcerpt.OmittedVersion)
-	doc := g.collect(a.job.Attempt.RunID, a.job.Attempt.ID, a.snapshot.Digest, files, withheld, snapshotReader{root}, func() bool { return a.ctx.Err() != nil }, wide, omissions)
+	doc := g.collect(a.job.Attempt.RunID, a.job.Attempt.ID, a.snapshot.Digest, files, withheld, snapshotReader{root, omissions}, func() bool { return a.ctx.Err() != nil }, wide, omissions)
 	if len(doc.Items)+len(doc.Omitted) == 0 || a.ctx.Err() != nil {
 		return
 	}
@@ -167,18 +167,25 @@ type excerptReader interface {
 	Diagnostic(entry source.Entry, anchor int) (sourceexcerpt.Excerpt, bool)
 }
 
-type snapshotReader struct{ root *os.Root }
+// snapshotReader reads a run's snapshot. placeholders is whether the
+// controller reads sourceexcerpt.OmittedVersion, whose bundle check accepts
+// the excerpt screen's placeholder exception (sourceexcerpt.ReadWhy).
+type snapshotReader struct {
+	root         *os.Root
+	placeholders bool
+}
 
 func (r snapshotReader) Range(e source.Entry, start, end int) (sourceexcerpt.Excerpt, string) {
-	return sourceexcerpt.ReadRangeWhy(r.root, e, start, end)
+	return sourceexcerpt.ReadRangeWhy(r.root, e, start, end, r.placeholders)
 }
 
 func (r snapshotReader) DocumentRange(e source.Entry, start, end int) (sourceexcerpt.Excerpt, bool) {
-	return sourceexcerpt.ReadDocumentRange(r.root, e, start, end)
+	return sourceexcerpt.ReadDocumentRangeWith(r.root, e, start, end, r.placeholders)
 }
 
 func (r snapshotReader) Diagnostic(e source.Entry, anchor int) (sourceexcerpt.Excerpt, bool) {
-	return sourceexcerpt.Read(r.root, e, anchor)
+	x, why := sourceexcerpt.ReadWhy(r.root, e, anchor, r.placeholders)
+	return x, why == ""
 }
 
 // Byte floors of the excerpt bundle (sourceexcerpt.MaxBytes in all): what

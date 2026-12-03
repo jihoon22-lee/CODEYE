@@ -110,13 +110,44 @@ func safeText(b []byte) bool {
 	return utf8.Valid(b) && !bytes.ContainsRune(b, 0) && !record.Sensitive(b) && !moreCredentials.Match(b)
 }
 
+// The excerpt screen is moreCredentials with one narrow exception: a URL
+// whose userinfo password is only an unambiguous placeholder (a format verb
+// such as %s or %[2]v, {}, {name}, {{...}}, $NAME, ${NAME}) holds no secret.
+// Word or angle placeholders (PASSWORD, xxx, <password>) are not exempt: they
+// are too close to real weak passwords. Every other pattern, the model input
+// screen (record.Sensitive), tool notes (SafeDiagnosticText) and paths
+// (SafePath) keep moreCredentials as it is.
+var (
+	otherCredentials = regexp.MustCompile(`(?i)(\bgithub_pat_[a-z0-9_]{15,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:xox[baprs]-|glpat-|npm_)[a-z0-9_/-]{12,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{8,}|\b(?:api[_-]?key|password|passwd|secret|token)\s*[:=]\s*["'][^"'\r\n]{8,}["'])`)
+	urlUserinfo      = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s/@:]+:([^\s/@]+)@`)
+	placeholderValue = regexp.MustCompile(`^(?:%(?:\[\d+\])?[svdq]|\{\}|\{[A-Za-z_][A-Za-z0-9_.]*\}|\{\{[^{}]*\}\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+)
+
+// excerptCredentials is the excerpt screen's pattern match (see above).
+func excerptCredentials(b []byte) bool {
+	if otherCredentials.Match(b) {
+		return true
+	}
+	for _, m := range urlUserinfo.FindAllSubmatch(b, -1) {
+		if !placeholderValue.Match(m[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// excerptText is safeText with the excerpt screen's placeholder exception.
+func excerptText(b []byte) bool {
+	return utf8.Valid(b) && !bytes.ContainsRune(b, 0) && !record.Sensitive(b) && !excerptCredentials(b)
+}
+
 // SafeDiagnosticText applies the code excerpt credential screen to tool notes.
 func SafeDiagnosticText(text string) bool { return safeText([]byte(text)) }
 
 func (e Excerpt) validText(anchor, maxBytes int) bool {
 	return e.StartLine >= 1 && anchor >= e.StartLine && anchor <= e.EndLine &&
 		e.EndLine-e.StartLine == strings.Count(e.Text, "\n") &&
-		strings.TrimSpace(e.Text) != "" && record.JSONLen(e.Text) <= maxBytes && safeText([]byte(e.Text)) &&
+		strings.TrimSpace(e.Text) != "" && record.JSONLen(e.Text) <= maxBytes && excerptText([]byte(e.Text)) &&
 		strings.IndexFunc(e.Text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) < 0
 }
 
@@ -266,19 +297,22 @@ func Check(body []byte, run, attempt, snapshot string, lookup func(string) (stri
 // Read binds every line to bytes from the fixed snapshot, withholds a whole
 // file on a credential match, and never truncates the highlighted line.
 func Read(root *os.Root, entry source.Entry, anchor int) (Excerpt, bool) {
-	e, why := ReadWhy(root, entry, anchor)
+	e, why := ReadWhy(root, entry, anchor, true)
 	return e, why == ""
 }
 
 // ReadWhy is Read with the reason for no window: "" when there is one,
 // OmitCredentialScreen when the credential screen withholds the file (or
-// its path), otherwise WindowUnreadable.
-func ReadWhy(root *os.Root, entry source.Entry, anchor int) (Excerpt, string) {
+// its path), otherwise WindowUnreadable. placeholders applies the excerpt
+// screen's placeholder exception to the whole-file check; a worker sets it
+// only for a controller that reads OmittedVersion, whose Check accepts such
+// windows (an earlier controller refuses the whole bundle otherwise).
+func ReadWhy(root *os.Root, entry source.Entry, anchor int, placeholders bool) (Excerpt, string) {
 	if anchor < 1 || anchor > maxFile+1 {
 		return Excerpt{}, WindowUnreadable
 	}
 	start := max(anchor-3, 1)
-	lines, why := readLines(root, entry, start, anchor+5)
+	lines, why := readLines(root, entry, start, anchor+5, placeholders)
 	if why != "" {
 		return Excerpt{}, why
 	}
@@ -311,16 +345,16 @@ const WindowUnreadable = "unreadable"
 
 // ReadRange captures a contiguous, whole-line prefix of a model citation.
 func ReadRange(root *os.Root, entry source.Entry, start, end int) (Excerpt, bool) {
-	e, why := ReadRangeWhy(root, entry, start, end)
+	e, why := ReadRangeWhy(root, entry, start, end, true)
 	return e, why == ""
 }
 
 // ReadRangeWhy is ReadRange with the reason for no window (ReadWhy).
-func ReadRangeWhy(root *os.Root, entry source.Entry, start, end int) (Excerpt, string) {
+func ReadRangeWhy(root *os.Root, entry source.Entry, start, end int, placeholders bool) (Excerpt, string) {
 	if start < 1 || start > maxFile+1 || end < start {
 		return Excerpt{}, WindowUnreadable
 	}
-	lines, why := readLines(root, entry, start, min(end, start+ModelLines-1))
+	lines, why := readLines(root, entry, start, min(end, start+ModelLines-1), placeholders)
 	if why != "" {
 		return Excerpt{}, why
 	}
@@ -341,19 +375,24 @@ func ReadRangeWhy(root *os.Root, entry source.Entry, start, end int) (Excerpt, s
 // ReadDocumentRange retains an approved document citation in full. It can
 // omit an invalid window without changing other stored excerpts.
 func ReadDocumentRange(root *os.Root, entry source.Entry, start, end int) (Excerpt, bool) {
+	return ReadDocumentRangeWith(root, entry, start, end, true)
+}
+
+// ReadDocumentRangeWith is ReadDocumentRange with placeholders (ReadWhy).
+func ReadDocumentRangeWith(root *os.Root, entry source.Entry, start, end int, placeholders bool) (Excerpt, bool) {
 	if start < 1 || start > maxFile+1 || end < start || end-start >= DocumentLines {
 		return Excerpt{}, false
 	}
-	lines, why := readLines(root, entry, start, end)
+	lines, why := readLines(root, entry, start, end, placeholders)
 	e := Excerpt{StartLine: start, EndLine: end, Text: strings.Join(lines, "\n")}
 	return e, why == "" && len(lines) == end-start+1 && e.ValidDocumentCitation(start, end)
 }
 
 // readLines returns lines start..end of a verified snapshot file, or why
 // there are none: OmitCredentialScreen for a credential path or a file the
-// credential screen (safeText) matches anywhere, which is withheld whole,
-// otherwise WindowUnreadable.
-func readLines(root *os.Root, entry source.Entry, start, end int) ([]string, string) {
+// credential screen matches anywhere, which is withheld whole (safeText, or
+// excerptText with placeholders), otherwise WindowUnreadable.
+func readLines(root *os.Root, entry source.Entry, start, end int, placeholders bool) ([]string, string) {
 	if entry.Kind != "file" || entry.ExcludedReason != "" || entry.Size == nil || *entry.Size > maxFile {
 		return nil, WindowUnreadable
 	}
@@ -377,7 +416,7 @@ func readLines(root *os.Root, entry source.Entry, start, end int) ([]string, str
 		!utf8.Valid(b) || bytes.ContainsRune(b, 0) {
 		return nil, WindowUnreadable
 	}
-	if !safeText(b) {
+	if placeholders && !excerptText(b) || !placeholders && !safeText(b) {
 		return nil, OmitCredentialScreen
 	}
 	lines := make([]string, 0, end-start+1)
