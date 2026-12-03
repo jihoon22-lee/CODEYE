@@ -102,7 +102,7 @@
 | 403 | `FORBIDDEN`(구성원이지만 역할 부족, 관리자 아님), `HOST_REJECTED`, `ORIGIN_REJECTED`, `CSRF_REJECTED`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_INCORRECT` |
 | 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. |
 | 405 | `METHOD_NOT_ALLOWED` |
-| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(끝나지 않은 run이 있는 프로젝트의 삭제), `PROJECT_TOO_LARGE_TO_DELETE`(한 요청 안에 끝나지 않는 삭제, 아무것도 지우지 않음) |
+| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(끝나지 않은 run이 있는 프로젝트의 삭제), `PROJECT_TOO_LARGE_TO_DELETE`(한 요청 안에 끝나지 않는 삭제, 아무것도 지우지 않음), `EMAIL_TAKEN`(다른 계정의 이메일), `RESET_NOT_APPLICABLE`(링크 전용 사용자를 재설정과 함께 되살림) |
 | 411 | `LENGTH_REQUIRED`(노드 산출물 업로드) |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
@@ -557,7 +557,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/users` | — | `{items: UserView[], next_cursor}`. hash·salt는 없다 |
 | `POST /admin/users` | `{username, display_name?, is_admin?}` | 201 `{user, login_link}`. 비밀번호 없는 계정(`must_change_password: true`)과 일회용 로그인 링크. 쓰인 이름 409 |
 | `POST /admin/users/{id}/disable` | — | 200 `UserView`. 모든 세션과 쓰지 않은 로그인 링크 폐기. 마지막 활성 관리자 409. 이미 비활성이면 변경 없이 200 |
-| `POST /admin/users/{id}/enable` | — | 200 `UserView`. 비활성 사용자를 다시 사용하게 한다. 이전 세션과 로그인 링크는 살아나지 않고, 구성원 자격·소유 프로젝트·관리자 역할이 다시 적용된다. 이미 활성이면 변경 없이 200, 없는 사용자 404. 감사 `user.enabled` |
+| `POST /admin/users/{id}/enable` | `{reset_password}`(필수 boolean) | 200 `{user, login_link}`. 비활성 사용자를 다시 사용하게 한다. 이전 세션과 로그인 링크는 살아나지 않고, 구성원 자격·소유 프로젝트·관리자 역할이 다시 적용된다. `reset_password: false`면 이전 비밀번호가 다시 통하고 `login_link`는 null이다. `true`면 같은 트랜잭션에서 비밀번호 재설정(`POST /admin/users/{id}/password-reset`과 같은 링크·만료·감사)을 해 `login_link`를 준다. 링크 전용 사용자에게 `true`는 409 `RESET_NOT_APPLICABLE`이고 사용자는 비활성으로 남는다. 이미 활성이면 `false`는 변경 없이 200, `true`는 재설정이다. 없는 사용자 404. 감사 `user.enabled`(되살렸을 때), `auth.password_reset`(재설정했을 때) |
 | `PUT /admin/users/{id}/admin` | `{is_admin}` | 200 `UserView`. 마지막 활성 관리자 해제·비활성 사용자 지정 409 |
 | `POST /admin/users/{id}/password-reset` | — | 200 `{user, login_link}`. 비밀번호 삭제, 모든 세션과 이전 로그인 링크 폐기, 새 로그인 링크. 자기 자신과 로그인 링크 전용 사용자는 각각 409, 비활성 사용자는 404. 링크로 시작한 세션은 비밀번호 변경에 묶이고 그 세션의 감사 행에 `link_issued_by`가 붙는다 |
 | `GET /admin/source-roots` | — | `{items: AdminSourceRoot[]}`: `{id, label, path, everyone, created_at, grants: [{user_id, username, granted_at}]}`. 서버 경로는 관리자에게만 보인다 |

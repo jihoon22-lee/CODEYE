@@ -65,7 +65,8 @@ codeye user passwd --username dana [--must-change]                # 새 비밀�
 codeye user list                                                  # {"items":[…]}. hash는 출력하지 않는다
 codeye user admin --username dana --set | --unset
 codeye user disable --username dana                               # 모든 세션과 쓰지 않은 링크 폐기
-codeye user enable --username dana                                # 다시 사용(이전 세션·링크는 살아나지 않음)
+codeye user enable --username dana                                # 다시 사용(이전 세션·링크는 살아나지 않음, 이전 비밀번호는 통함)
+codeye user enable --username dana --reset-password               # 다시 사용과 비밀번호 재설정을 한 번에(링크는 login-link처럼 파일로)
 codeye user passwd --id USER_ID --email owner@example.test        # 링크 전용 계정(첫 관리자)에 이메일·비밀번호 지정, 한 번만
 codeye user create [--name NAME]                                  # 사용자 이름 없는 로그인 링크 전용 사용자
 ```

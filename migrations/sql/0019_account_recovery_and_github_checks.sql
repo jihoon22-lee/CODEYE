@@ -51,6 +51,10 @@ CREATE INDEX github_credential_checks_checked_by_idx ON github_credential_checks
 -- auth.login_email_set: 링크로만 로그인하던 사용자가 자기 이메일과 비밀번호를 정했다(detail sessions_revoked).
 -- user.enabled: 관리자나 운영자 CLI가 비활성 사용자를 다시 사용하게 했다.
 -- github.credential_checked: 관리자가 플랫폼 GitHub 인증정보를 다시 확인했다(detail host, status, login).
+--
+-- 제약을 NOT VALID로 더하고 VALIDATE CONSTRAINT로 따로 검사하지 않는다. 대기 중인
+-- 마이그레이션은 모두 한 트랜잭션에서 실행되고, DROP CONSTRAINT가 잡은 ACCESS
+-- EXCLUSIVE 잠금은 커밋까지 남으므로 나누어도 잠금 시간이 줄지 않는다.
 
 ALTER TABLE audit_events DROP CONSTRAINT audit_events_action_check;
 
