@@ -223,7 +223,9 @@ func cleanArtifacts(ctx context.Context, s *postgres.Store, dir string, olderTha
 	// that no present row references it and the removal: an upload of the
 	// same bytes either is recorded first (the file stays) or finds its file
 	// gone and is sent again.
-	remove := func(sha string) error { return os.Remove(filepath.Join(dir, filepath.FromSlash(artifactstore.Key(sha)))) }
+	remove := func(sha string) error {
+		return os.Remove(filepath.Join(dir, filepath.FromSlash(artifactstore.Key(sha))))
+	}
 	for _, b := range plan.FreedBlobs {
 		var gone bool
 		removed, err := s.RemoveUnreferencedContent(ctx, b.SHA256, b.Size, func(sha string) error {
