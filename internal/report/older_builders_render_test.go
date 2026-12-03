@@ -87,7 +87,7 @@ func TestEarlierBuilderRevisionsRenderAsBefore(t *testing.T) {
 		if r.Builder.Version != "28" || r.Overview == nil || r.Overview.Opening != nil {
 			t.Fatalf("%s is not a builder-28 revision without an opening", name)
 		}
-		if err := ValidateReport(r); err != nil {
+		if err := ValidateBuilt(r); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		digest := strings.Repeat("0", 64)

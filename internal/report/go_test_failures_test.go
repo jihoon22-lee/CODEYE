@@ -136,7 +136,7 @@ func TestReportBindsNamedGoTestFailuresToAcceptedExecution(t *testing.T) {
 		t.Fatal("code-free projection changed original evidence")
 	}
 	r.Builder.Version = "17"
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("a previous builder accepted new Go test failure evidence")
 	}
 }

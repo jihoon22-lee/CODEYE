@@ -65,7 +65,7 @@ func TestMetricEvidenceExcerptsAppearOnlyInCodeDetail(t *testing.T) {
 		}
 	}
 	attachExcerpts(&r, windows, nil, nil, false)
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range r.Observations {
@@ -74,7 +74,7 @@ func TestMetricEvidenceExcerptsAppearOnlyInCodeDetail(t *testing.T) {
 		}
 	}
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range free.Observations {

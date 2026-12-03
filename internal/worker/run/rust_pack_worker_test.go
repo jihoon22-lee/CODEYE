@@ -138,7 +138,7 @@ func runRustPack(t *testing.T, files map[string]string, tools map[string]string,
 	if out.report, err = report.Build(reportInput(t, fa, out.manifest, *out.complete.ResultManifestClientArtifact), report.DefaultRegistry()); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(out.report); err != nil {
+	if err := report.ValidateBuilt(out.report); err != nil {
 		t.Fatal(err)
 	}
 	for id, body := range fa.artifacts {

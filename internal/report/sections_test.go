@@ -126,7 +126,7 @@ func TestExampleSectionsPartition(t *testing.T) {
 	}
 }
 
-// ValidateReport rejects a section that drops, duplicates or moves an
+// ValidateBuilt rejects a section that drops, duplicates or moves an
 // observation or finding, or counts that no longer add up.
 func TestSectionsPartitionRejected(t *testing.T) {
 	base := exampleReport(t)
@@ -174,7 +174,7 @@ func TestSectionsPartitionRejected(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := clone(t, base)
 			edit(&r)
-			if err := ValidateReport(r); err == nil {
+			if err := ValidateBuilt(r); err == nil {
 				t.Fatal("accepted")
 			}
 		})
@@ -197,7 +197,7 @@ func TestCodeFreeSections(t *testing.T) {
 	planted.Documents.Questions[0].Question = codeLike + " " + secretLike
 	planted.Documents.Comparisons[0].Reason = pendingLocation + "에서 구현 여부를 확인할 수 있다."
 	p := Project(planted, false)
-	if err := ValidateReport(p); err != nil {
+	if err := ValidateBuilt(p); err != nil {
 		t.Fatal(err)
 	}
 	b, err := Marshal(p)
@@ -242,7 +242,7 @@ func TestCodeFreeSections(t *testing.T) {
 		t.Run("code-free "+name, func(t *testing.T) {
 			bad := clone(t, p)
 			edit(&bad)
-			if err := ValidateReport(bad); err == nil {
+			if err := ValidateBuilt(bad); err == nil {
 				t.Fatal("code-free report with model text accepted")
 			}
 		})
@@ -250,7 +250,7 @@ func TestCodeFreeSections(t *testing.T) {
 	// The full export never holds secret-like model text either.
 	bad := clone(t, full)
 	bad.Documents.Contracts[0].Statement = secretLike
-	if err := ValidateReport(bad); err == nil {
+	if err := ValidateBuilt(bad); err == nil {
 		t.Fatal("secret-like contract text accepted")
 	}
 }

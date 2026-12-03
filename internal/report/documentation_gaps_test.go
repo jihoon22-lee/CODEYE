@@ -61,7 +61,7 @@ func main() {
 func TestDocumentationGapPublishesInCodeIncludedAndLocationOnlyExports(t *testing.T) {
 	f := documentationReportFixture(t, "Instructions for printing a summary.\nMore examples below.\n")
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	gaps := r.Documents.DocumentationGaps
@@ -84,7 +84,7 @@ func TestDocumentationGapPublishesInCodeIncludedAndLocationOnlyExports(t *testin
 		}
 	}
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	jsonOut, err := Marshal(free)

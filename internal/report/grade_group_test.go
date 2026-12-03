@@ -25,7 +25,7 @@ func TestToolFindingTakesTheHigherGradeOfItsDiagnostics(t *testing.T) {
 			parse["observations"] = parse["observations"].(float64) + 1
 		}
 		r := build(t, analyzerFixture(t, nil, taskSpec{key: "cppcheck", status: "succeeded", required: true, doc: doc}).in, DefaultRegistry())
-		if err := ValidateReport(r); err != nil {
+		if err := ValidateBuilt(r); err != nil {
 			t.Fatal(err)
 		}
 		var got []string

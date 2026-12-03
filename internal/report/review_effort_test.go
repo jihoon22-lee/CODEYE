@@ -20,7 +20,7 @@ func TestReportsAndRecordsWithoutEffortStillRead(t *testing.T) {
 			t.Fatalf("%s is not an older report", path)
 		}
 		r := storedExample(t, path)
-		if err := ValidateReport(r); err != nil {
+		if err := ValidateBuilt(r); err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
 		md := RenderMarkdown(r, "sha256:"+strings.Repeat("0", 64), Korean)
@@ -47,11 +47,11 @@ func TestReportsAndRecordsWithoutEffortStillRead(t *testing.T) {
 func TestReportValidatorChecksTheEffort(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
 	r.Coverage.ReviewCalls[0].Effort = "high"
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	r.Coverage.ReviewCalls[0].Effort = "extreme"
-	if err := ValidateReport(r); err == nil || !strings.Contains(err.Error(), "effort") {
+	if err := ValidateBuilt(r); err == nil || !strings.Contains(err.Error(), "effort") {
 		t.Fatalf("an unknown effort validated: %v", err)
 	}
 }
@@ -101,11 +101,11 @@ func TestReviewCallsCarryTheCapReached(t *testing.T) {
 	}
 	c := &r.Coverage.ReviewCalls[0]
 	c.OutputCap, c.Effort = 64000, "xhigh"
-	if err := ValidateReport(r); err == nil || !strings.Contains(err.Error(), "output cap") {
+	if err := ValidateBuilt(r); err == nil || !strings.Contains(err.Error(), "output cap") {
 		t.Fatalf("a cap on a call that did not stop there validated: %v", err)
 	}
 	c.Outcome = "model_output_incomplete"
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	md := RenderMarkdown(r, "sha256:"+strings.Repeat("0", 64), Korean)

@@ -275,7 +275,7 @@ func (c sectionContext) diagnosticTriage() *DiagnosticTriage {
 // repeats its task, every group names diagnostics of the report once and a
 // finding of its slot, its bucket follows from its classification and
 // finding, and the counts follow from the observations and findings.
-func validateDiagnosticTriage(r Report) error {
+func validateDiagnosticTriage(r Report, x *rules) error {
 	n, _ := strconv.Atoi(r.Builder.Version)
 	tasks := map[string]Task{}
 	planned := false
@@ -319,9 +319,18 @@ func validateDiagnosticTriage(r Report) error {
 	for i := range r.Findings {
 		findings[r.Findings[i].ID] = &r.Findings[i]
 	}
+	// Which diagnostics a triage may take is a rule of the builder
+	// (diagnosticIDs, checked at build time); a stored group names
+	// observations of its revision.
+	known := map[string]bool{}
+	for _, o := range r.Observations {
+		known[o.ID] = true
+	}
 	eligible := map[string]bool{}
-	for _, id := range diagnosticIDs(r) {
-		eligible[id] = true
+	if x.built() {
+		for _, id := range x.triageEligible(r) {
+			eligible[id] = true
+		}
 	}
 	free := !r.Export.IncludeCode
 	seen := map[string]bool{}
@@ -332,7 +341,7 @@ func validateDiagnosticTriage(r Report) error {
 			return invalidf("diagnostic triage group %s is invalid", g.GroupID)
 		}
 		for _, id := range g.ObservationIDs {
-			if !eligible[id] || seen[id] {
+			if !known[id] || x.built() && !eligible[id] || seen[id] {
 				return invalidf("diagnostic triage group %s names an unknown or repeated diagnostic", g.GroupID)
 			}
 			seen[id] = true
@@ -345,11 +354,11 @@ func validateDiagnosticTriage(r Report) error {
 				return invalidf("diagnostic triage group %s names a finding of another slot", g.GroupID)
 			}
 		}
-		if g.Bucket != triageBucket(g.Classification, f) {
+		if !slices.Contains([]string{TriageAttention, TriageHarmless, TriageRefuted}, g.Bucket) || x.built() && g.Bucket != x.triageBucket(g.Classification, f) {
 			return invalidf("diagnostic triage group %s bucket does not follow", g.GroupID)
 		}
 		if (g.Reason == nil) != (g.Classification == record.TriageProblem) ||
-			(g.Reason != nil && (*g.Reason == "" || (free && *g.Reason != textOmitted) || record.Sensitive([]byte(*g.Reason)))) {
+			(g.Reason != nil && (*g.Reason == "" || (free && *g.Reason != textOmitted) || x.secret(*g.Reason))) {
 			return invalidf("diagnostic triage group %s reason does not follow the export mode", g.GroupID)
 		}
 		for _, l := range g.Locations {
@@ -368,7 +377,7 @@ func validateDiagnosticTriage(r Report) error {
 			interp++
 		}
 	}
-	if d.Diagnostics != len(eligible) || d.Triaged != triaged || d.Interpreted != interp {
+	if d.Diagnostics < 0 || d.Triaged < 0 || d.Interpreted < 0 || x.built() && (d.Diagnostics != len(eligible) || d.Triaged != triaged || d.Interpreted != interp) {
 		return invalidf("diagnostic triage counts do not follow from the observations")
 	}
 	for _, l := range d.Limitations {

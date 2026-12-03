@@ -53,7 +53,7 @@ func TestOpengrepRulesHaveKoreanDescriptions(t *testing.T) {
 func TestOpengrepFlowStepsSurviveReportProjection(t *testing.T) {
 	f := analyzerFixture(t, nil, taskSpec{key: "opengrep", status: "succeeded", doc: readExample(t, "opengrep")})
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.Observations) != 10 || len(r.Findings) != 8 {
@@ -114,7 +114,7 @@ func TestOpengrepFlowStepsSurviveReportProjection(t *testing.T) {
 		t.Fatal("the diagnostics list lost the rule description")
 	}
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	for _, finding := range free.Findings {

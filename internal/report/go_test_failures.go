@@ -210,7 +210,7 @@ func (in Input) decodeGoTestFailureEvidence(manifest source.Manifest, rm analysi
 	return out
 }
 
-func validateGoTestFailureEvidence(r Report) error {
+func validateGoTestFailureEvidence(r Report, x *rules) error {
 	sidecars := map[string]int{}
 	streams := map[string]Artifact{}
 	for _, a := range r.Artifacts {
@@ -247,7 +247,7 @@ func validateGoTestFailureEvidence(r Report) error {
 		seen := map[GoTestFailure]bool{}
 		for _, row := range e.GoTestFailures {
 			if r.Export.IncludeCode && (!faildoc.TestName(row.Name) || seen[row]) || !r.Export.IncludeCode && row.Name != "" ||
-				!sourceexcerpt.SafePath(row.Path) || !strings.HasSuffix(row.Path, "_test.go") || row.Line < 1 ||
+				!x.excerptPath(row.Path) || !strings.HasSuffix(row.Path, "_test.go") || row.Line < 1 ||
 				e.Cwd != "." && !strings.HasPrefix(row.Path, e.Cwd+"/") {
 				return invalidf("invalid Go test failure evidence location or name")
 			}

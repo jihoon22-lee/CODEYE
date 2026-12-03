@@ -131,7 +131,7 @@ func runWith(t *testing.T, src string, tools map[string]string, goModCache strin
 	if out.report, err = report.Build(reportInput(t, fa, out.manifest, *complete.ResultManifestClientArtifact), report.DefaultRegistry()); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(out.report); err != nil {
+	if err := report.ValidateBuilt(out.report); err != nil {
 		t.Fatal(err)
 	}
 	out.envelopes, out.stdout = map[string][]byte{}, map[string][]byte{}

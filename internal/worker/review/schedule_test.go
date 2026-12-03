@@ -293,7 +293,7 @@ func (f *pairsFixture) run(t *testing.T, ctx context.Context, parallel int, seed
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := report.ValidateReport(r); err != nil {
+		if err := report.ValidateBuilt(r); err != nil {
 			t.Fatal(err)
 		}
 		if out.report, err = report.Marshal(r); err != nil {

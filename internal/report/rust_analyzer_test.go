@@ -68,7 +68,7 @@ func TestAnalyzerDecoderRustPack(t *testing.T) {
 	if r.Coverage.ToolProcessedFiles == nil || *r.Coverage.ToolProcessedFiles != 3 {
 		t.Fatalf("processed union %v", r.Coverage.ToolProcessedFiles)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	b, err := Marshal(Project(r, false))

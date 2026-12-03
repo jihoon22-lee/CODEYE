@@ -114,7 +114,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 	r := exampleReport(t)
 	r.Builder.Version = "13"
 	fileOnlyLedgerForTest(&r)
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatalf("legacy document record invalid: %v", err)
 	}
 	i := slices.IndexFunc(r.Artifacts, func(a Artifact) bool {
@@ -126,13 +126,13 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 	name := d.Key().String()
 	oldDecoder := r.Artifacts[i].Decoder
 	r.Artifacts[i].Decoder = &name
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("old builder claimed a new artifact decoder")
 	}
 	r.Builder.Version = BuilderVersion
 	overview := currentOverview(r)
 	r.Overview = &overview
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatalf("current builder cannot read workflow artifact: %v", err)
 	}
 	docCall := slices.IndexFunc(r.Coverage.ReviewCalls, func(c ReviewCall) bool { return c.TaskKey == "review.documents" })
@@ -143,7 +143,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 	supplement.Purpose = record.WorkflowSelectionPurpose
 	r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, supplement)
 	countAddedCallForTest(&r)
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatalf("current builder cannot read workflow call: %v", err)
 	}
 	const label = "HTTP 경로 보충 선택"
@@ -155,7 +155,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 	}
 	r.Artifacts[i].Decoder = oldDecoder
 	r.Builder.Version = "13"
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("old builder claimed a new purpose for a call")
 	}
 }

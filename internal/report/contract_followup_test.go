@@ -221,7 +221,7 @@ func TestContractFollowupCodeFreeUsesStoredStatusAndLocation(t *testing.T) {
 		}
 	}
 	full.Coverage.AIReview.OptionalTasks = nil
-	if err := ValidateReport(full); err == nil {
+	if err := ValidateBuilt(full); err == nil {
 		t.Fatal("followup without an accepted optional role validated")
 	}
 }
@@ -346,7 +346,7 @@ func TestAdditionalUnknownObservationRendersWithoutChangingVerdict(t *testing.T)
 		}
 	})
 	row.AdditionalObservation.CodeEvidenceIDs = slices.Clone(row.CodeEvidenceIDs)
-	if err := ValidateReport(full); err == nil {
+	if err := ValidateBuilt(full); err == nil {
 		t.Fatal("additional observation with only the original lines validated")
 	}
 }

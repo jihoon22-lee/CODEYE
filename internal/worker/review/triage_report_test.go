@@ -194,10 +194,10 @@ func runTriageReport(t *testing.T, script map[string]func(int, opencode.Request)
 			t.Fatalf("limitation %s in %v", l, r.Limitations)
 		}
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+	if err := report.ValidateBuilt(report.Project(r, false)); err != nil {
 		t.Fatalf("code-free export: %v", err)
 	}
 	return triageRun{j: j, plan: plan, results: results, report: r, caller: caller}

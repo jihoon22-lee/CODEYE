@@ -93,7 +93,7 @@ func ValidationClass(f Finding) int {
 }
 
 // summaryClass is ValidationClass with reproduced and supported as one
-// class: ValidateReport recomputes the stored summary, and the summaries of
+// class: ValidateBuilt recomputes the stored summary, and the summaries of
 // earlier builders ranked the two together by severity. The other classes
 // keep the order those summaries had (a triage problem exists only from
 // builder 22).

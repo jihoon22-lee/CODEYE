@@ -31,9 +31,29 @@ var (
 // writes them). Raw tool messages are data and are not scanned.
 var ForbiddenClaims = []string{"AI 검토 완료", "검토를 완료", "문제 없음", "문제가 없", "결함 없음", "안전합니다", "안전함", "no issues found", "review completed"}
 
-// ValidateReport checks referential integrity, counts and the status/verdict
-// rules. Build calls it; the publisher calls it again on stored bytes.
-func ValidateReport(r Report) error {
+// ValidateBuilt is build-time validation: everything ValidateStored checks
+// and, in addition, that every value the builder derived by a rule of this
+// release (the summary, the verdict, the test status, the overview and its
+// opening, path classes, the shipped-code markers, metric groups, triage
+// counts, the ledger status) equals today's derivation and that text and
+// excerpts pass today's policy (secret patterns, execution claims, credential
+// file names, excerpt windows, document scopes). Build, Marshal and the tests
+// call it. A stored revision is never checked this way: a later release that
+// changed one of those rules would make it unreadable (docs/DECISIONS.md A107).
+func ValidateBuilt(r Report) error { return validateReport(r, currentRules()) }
+
+// ValidateStored is read-time validation of a stored revision: the shape of
+// the document, the closed code lists and version gates of the builder that
+// wrote it, references that resolve, ranges, the export-mode rules and the
+// counts that count the revision's own lists. It recomputes nothing with a
+// rule of this release, so a revision that passed ValidateBuilt when it was
+// published opens with every later release (docs/DECISIONS.md A107). Every
+// reader of stored reports uses it through Unmarshal.
+func ValidateStored(r Report) error { return validateReport(r, nil) }
+
+// validateReport checks r; x are the rules of build-time validation (nil for
+// a stored revision).
+func validateReport(r Report, x *rules) error {
 	r = r.withoutLaterMarkers()
 	if r.SchemaVersion != SchemaVersion || r.Demo || !domain.ValidID(r.ID) || !domain.ValidID(r.RunID) || r.Revision < 1 {
 		return invalidf("report header is invalid")
@@ -72,7 +92,7 @@ func ValidateReport(r Report) error {
 	if err := validIncompleteVerify(r); err != nil {
 		return err
 	}
-	if want := ComputeSummary(r.Findings, r.Observations); !reflect.DeepEqual(want, r.Summary) {
+	if x.built() && !reflect.DeepEqual(x.summary(r.Findings, r.Observations), r.Summary) {
 		return invalidf("summary counts differ from findings/observations")
 	}
 	if err := validPullRequestSection(r); err != nil {
@@ -92,7 +112,11 @@ func ValidateReport(r Report) error {
 	if r.Status == StatusCompleted && (requiredMissing || r.Coverage.AIReview.Status != AIReviewPerformed) {
 		return invalidf("completed report with incomplete required work or AI review")
 	}
-	if r.QualityVerdict != reportVerdict(r) {
+	// A clean verdict needs a completed report (the database checks it too).
+	if r.QualityVerdict == VerdictNoActionable && r.Status != StatusCompleted {
+		return invalidf("clean verdict on a report that is not completed")
+	}
+	if x.built() && r.QualityVerdict != x.verdict(r) {
 		return invalidf("quality verdict does not follow the rules")
 	}
 	arts := map[string]bool{}
@@ -174,15 +198,15 @@ func ValidateReport(r Report) error {
 		if r.Status == StatusCompleted && r.Coverage.TestStatus != TestPassed {
 			return invalidf("completed with-tests report without verified test results")
 		}
-		if slices.ContainsFunc(r.Tasks, func(t Task) bool { return testTaskKey(t.Key) }) &&
-			r.Coverage.TestStatus != overallTestStatus(r.Tasks, testExecutions(r.Executions)) {
+		if x.built() && slices.ContainsFunc(r.Tasks, func(t Task) bool { return testTaskKey(t.Key) }) &&
+			r.Coverage.TestStatus != x.testStatus(r.Tasks, testExecutions(r.Executions)) {
 			return invalidf("test status differs from accepted task and execution records")
 		}
 	}
 	if err := validateTestCases(r); err != nil {
 		return err
 	}
-	if err := validateGoTestFailureEvidence(r); err != nil {
+	if err := validateGoTestFailureEvidence(r, x); err != nil {
 		return err
 	}
 	if err := validateGoGraphs(r); err != nil {
@@ -203,32 +227,40 @@ func ValidateReport(r Report) error {
 		if o.EvidenceState == EvidenceVerified && o.Location == nil {
 			return invalidf("verified observation without location")
 		}
-		wantClass := ""
-		if o.Location != nil && version >= PathSeveritySince {
-			// Builder 23 recorded the class of the earlier, guessing rule.
-			wantClass = record.LegacyPathClass(o.Location.Path)
-			if version >= ShippedFocusSince {
-				wantClass = record.PathClass(o.Location.Path)
-			}
-		}
-		if o.PathClass != wantClass {
+		// A class only on a located observation of a builder that records
+		// it, and a code; which class a path gets (and which classes exist)
+		// is the rule of the builder that wrote the revision.
+		if o.PathClass != "" && (o.Location == nil || version < PathSeveritySince || !codePattern.MatchString(o.PathClass)) {
 			return invalidf("observation %s path class differs from its location", o.ID)
 		}
-		if len(o.Related) > 64 || len(o.Related) > 0 && (version < AnalysisEvidenceSince || o.Metric != nil || !carriesRelated(o.Tool)) {
+		if x.built() {
+			wantClass := ""
+			if o.Location != nil && version >= PathSeveritySince {
+				// Builder 23 recorded the class of the earlier, guessing rule.
+				wantClass = x.legacyPathClass(o.Location.Path)
+				if version >= ShippedFocusSince {
+					wantClass = x.pathClass(o.Location.Path)
+				}
+			}
+			if o.PathClass != wantClass {
+				return invalidf("observation %s path class differs from its location", o.ID)
+			}
+		}
+		if len(o.Related) > 64 || len(o.Related) > 0 && (version < AnalysisEvidenceSince || o.Metric != nil || x.built() && !x.carriesRelated(o.Tool)) {
 			return invalidf("invalid related diagnostic locations")
 		}
 		next := o.RawRef.ByteStart
 		for _, related := range o.Related {
 			loc := related.Location
 			if !obsdoc.ValidRelatedKind(related.Kind) || (loc != nil) != (related.LocationState == obsdoc.LocationResolved) ||
-				related.RawMessage != nil && (!r.Export.IncludeCode || !obsdoc.SafeText(*related.RawMessage, 8192) || !sourceexcerpt.SafeDiagnosticText(*related.RawMessage)) {
+				related.RawMessage != nil && (!r.Export.IncludeCode || !obsdoc.SafeText(*related.RawMessage, 8192) || !x.diagnosticText(*related.RawMessage)) {
 				return invalidf("invalid related diagnostic note")
 			}
 			if loc != nil && (loc.SnapshotID != r.Inputs.SnapshotID || domain.ValidateEvidencePath(loc.Path) != nil ||
 				loc.StartLine < 1 || loc.EndLine < loc.StartLine || loc.ColumnUnit != "byte" || !hex64.MatchString(loc.BlobSHA256)) {
 				return invalidf("invalid related diagnostic location")
 			}
-			if ex := related.Excerpt; ex != nil && (!r.Export.IncludeCode || loc == nil || !sourceexcerpt.SafePath(loc.Path) || !ex.ValidDiagnostic(loc.StartLine)) {
+			if ex := related.Excerpt; ex != nil && (!r.Export.IncludeCode || loc == nil || !x.excerptPath(loc.Path) || !x.diagnostic(*ex, loc.StartLine)) {
 				return invalidf("invalid related diagnostic excerpt")
 			}
 			if ref := related.RawRef; ref != nil {
@@ -257,7 +289,7 @@ func ValidateReport(r Report) error {
 				excerpt *sourceexcerpt.Excerpt
 			}{{o.Location, m.Excerpt}, {m.Counterpart, m.CounterpartExcerpt}} {
 				if item.excerpt != nil && (!r.Export.IncludeCode || o.EvidenceState != EvidenceVerified || item.loc == nil ||
-					!sourceexcerpt.SafePath(item.loc.Path) || !item.excerpt.ValidDiagnostic(item.loc.StartLine)) {
+					!x.excerptPath(item.loc.Path) || !x.diagnostic(*item.excerpt, item.loc.StartLine)) {
 					return invalidf("observation %s metric excerpt is invalid", o.ID)
 				}
 			}
@@ -286,10 +318,10 @@ func ValidateReport(r Report) error {
 			if e.Excerpt == nil {
 				continue
 			}
-			if !r.Export.IncludeCode || e.Location == nil || !sourceexcerpt.SafePath(e.Location.Path) ||
+			if !r.Export.IncludeCode || e.Location == nil || !x.excerptPath(e.Location.Path) ||
 				(e.Kind != "code" && e.Kind != "document") ||
-				(model && !validReportCitation(*e.Excerpt, e.Location.StartLine, e.Location.EndLine, e.Kind, r.Builder.Version)) ||
-				(!model && !e.Excerpt.ValidDiagnostic(e.Location.StartLine)) {
+				(model && !x.citation(*e.Excerpt, e.Location.StartLine, e.Location.EndLine, e.Kind, r.Builder.Version)) ||
+				(!model && !x.diagnostic(*e.Excerpt, e.Location.StartLine)) {
 				return invalidf("finding %s excerpt is invalid", f.ID)
 			}
 		}
@@ -320,14 +352,14 @@ func ValidateReport(r Report) error {
 			return invalidf("limitations and notes must be codes")
 		}
 	}
-	if r.Coverage.AIReview.Status != AIReviewPerformed {
+	if x.built() && r.Coverage.AIReview.Status != AIReviewPerformed {
 		for _, s := range []string{r.Inputs.Description} {
-			if containsForbidden(s) {
+			if x.forbiddenClaim(s) {
 				return invalidf("forbidden completion claim")
 			}
 		}
 	}
-	return validateSections(r)
+	return validateSections(r, x)
 }
 
 // validateExcerptOmitted checks the reason a finding evidence states for a
@@ -440,11 +472,26 @@ func containsForbidden(s string) bool {
 	return false
 }
 
-// Marshal returns the canonical JSON of a validated report.
+// Marshal returns the canonical JSON of a report that passes build-time
+// validation: what the publisher stores.
 func Marshal(r Report) ([]byte, error) {
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		return nil, err
 	}
+	return encodeCanonical(r)
+}
+
+// MarshalStored returns the canonical JSON of a projection of a stored
+// revision (the code-free export) after read-time validation. The code-free
+// rules stay part of it: they check today's projection.
+func MarshalStored(r Report) ([]byte, error) {
+	if err := ValidateStored(r); err != nil {
+		return nil, err
+	}
+	return encodeCanonical(r)
+}
+
+func encodeCanonical(r Report) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -454,7 +501,9 @@ func Marshal(r Report) ([]byte, error) {
 	return domain.CanonicalJSON(bytes.TrimSpace(buf.Bytes()))
 }
 
-// Unmarshal strictly decodes and validates stored report bytes.
+// Unmarshal strictly decodes stored report bytes and validates them as a
+// stored revision (ValidateStored). The caller compares the bytes with their
+// recorded digest.
 func Unmarshal(b []byte) (Report, error) {
 	var r Report
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -463,7 +512,7 @@ func Unmarshal(b []byte) (Report, error) {
 		return Report{}, invalidf("stored report is not a report document")
 	}
 	r = r.withoutLaterMarkers()
-	return r, ValidateReport(r)
+	return r, ValidateStored(r)
 }
 
 // withoutLaterMarkers returns r with the limitation codes a later builder

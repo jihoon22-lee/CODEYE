@@ -9,7 +9,7 @@ import (
 // unreviewed high tool finding comes after a supported medium and after a
 // triage problem not yet confirmed. Reproduced and supported stay one class
 // ordered by severity, as the stored summaries of earlier builders are
-// (ValidateReport recomputes them).
+// (ValidateBuilt recomputes them).
 func TestSummaryPrioritiesRankValidationBeforeSeverity(t *testing.T) {
 	var fs []Finding
 	for i := range 4 {

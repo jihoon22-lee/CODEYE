@@ -791,7 +791,7 @@ func checkReportExample(t *testing.T, r report.Report, plan []analysis.TaskSpec,
 		if err != nil {
 			t.Fatalf("include_code=%v: %v", include, err)
 		}
-		if err := report.ValidateReport(back); err != nil {
+		if err := report.ValidateBuilt(back); err != nil {
 			t.Fatalf("include_code=%v: %v", include, err)
 		}
 	}

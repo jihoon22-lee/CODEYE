@@ -72,7 +72,7 @@ func TestLedgerSums(t *testing.T) {
 	}
 	// The code-free projection keeps the ledger unchanged and validates.
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := json.Marshal(r.CodeReview.Ledger)
@@ -194,7 +194,7 @@ func TestLedgerValidation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := clone(t, base)
 			edit(&r)
-			if err := ValidateReport(r); err == nil {
+			if err := ValidateBuilt(r); err == nil {
 				t.Fatal("accepted")
 			}
 		})
@@ -206,11 +206,11 @@ func TestLedgerValidation(t *testing.T) {
 	for i := range old.Coverage.ReviewCalls {
 		old.Coverage.ReviewCalls[i].TaskKey = ""
 	}
-	if err := ValidateReport(old); err != nil {
+	if err := ValidateBuilt(old); err != nil {
 		t.Fatalf("builder-5 report: %v", err)
 	}
 	old.Coverage.ReviewCalls[0].TaskKey = "review.environment"
-	if err := ValidateReport(old); err == nil {
+	if err := ValidateBuilt(old); err == nil {
 		t.Fatal("builder-5 report with a call task_key accepted")
 	}
 }
@@ -228,12 +228,12 @@ func TestLedgerCountsOnlySentCalls(t *testing.T) {
 		}
 	}
 	r.CodeReview.Ledger.CallsUsed = &sent
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatalf("unsent calls counted: %v", err)
 	}
 	fewer := sent - 1
 	r.CodeReview.Ledger.CallsUsed = &fewer
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("fewer calls than the sent ones accepted")
 	}
 }

@@ -86,7 +86,7 @@ func TestBuilder30RevisionsRenderAsBefore(t *testing.T) {
 		if r.Builder.Version != "30" {
 			t.Fatalf("%s is not a builder-30 revision", name)
 		}
-		if err := ValidateReport(r); err != nil {
+		if err := ValidateBuilt(r); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		digest := strings.Repeat("0", 64)

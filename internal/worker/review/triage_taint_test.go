@@ -171,10 +171,10 @@ func TestOpengrepDiagnosticTriage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+	if err := report.ValidateBuilt(report.Project(r, false)); err != nil {
 		t.Fatalf("code-free export: %v", err)
 	}
 	rows := 0

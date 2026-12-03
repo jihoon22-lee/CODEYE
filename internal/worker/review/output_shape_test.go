@@ -384,7 +384,7 @@ func TestReportPublishesVerdictsOfAnIncompleteVerify(t *testing.T) {
 	// An older builder could not have published it.
 	old := r
 	old.Builder.Version = fmt.Sprint(report.VerifyIncompleteSince - 1)
-	if err := report.ValidateReport(old); err == nil || !strings.Contains(err.Error(), report.ResultAcceptedIncomplete) {
+	if err := report.ValidateBuilt(old); err == nil || !strings.Contains(err.Error(), report.ResultAcceptedIncomplete) {
 		t.Fatalf("an older builder's accepted_incomplete: %v", err)
 	}
 }

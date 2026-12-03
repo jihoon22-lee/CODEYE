@@ -46,7 +46,7 @@ func TestCompileDBTaskLimitationsReachTheReport(t *testing.T) {
 	if r.Status != baseline.Status || r.QualityVerdict != baseline.QualityVerdict || len(subjectGaps(r, "compile-db")) != 0 || len(r.Gaps) != len(baseline.Gaps) {
 		t.Fatalf("a succeeded generation changed the report: %s/%s gaps %+v", r.Status, r.QualityVerdict, r.Gaps)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +58,7 @@ func TestCompileDBTaskLimitationsReachTheReport(t *testing.T) {
 	if len(g) != 1 || g[0].Code != GapCompileDBNotGenerated || *g[0].Subject != "compile-db" || *g[0].Detail != reason || g[0].Section != SectionStaticAnalysis || !slices.Contains(r.Limitations, "cmake_not_found") {
 		t.Fatalf("gaps %+v limitations %v", r.Gaps, r.Limitations)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean))

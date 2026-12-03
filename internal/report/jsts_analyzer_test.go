@@ -36,7 +36,7 @@ func TestAnalyzerDecoderJSTS(t *testing.T) {
 	sol.doc["module"].(map[string]any)["dir"] = "."
 	f := analyzerFixture(t, nil, es, tc, sol)
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Summary.RawObservations != 5+1+1 || r.Summary.TotalFindings != 7 || r.Summary.ActionableFindings != 0 {
@@ -96,7 +96,7 @@ func TestESLintPromiseRejectionGuidance(t *testing.T) {
 	id := record["id"].(string)
 
 	r := build(t, analyzerFixture(t, nil, es).in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Summary.ActionableFindings != 0 {

@@ -58,7 +58,7 @@ func TestValidateExcerptScreenReasons(t *testing.T) {
 			r.Findings = slices.Clone(base.Findings)
 			r.Findings[fi].Evidence = slices.Clone(base.Findings[fi].Evidence)
 			r.Findings[fi].Evidence[ei].ExcerptOmitted = reason
-			if err := ValidateReport(r); (err == nil) != valid {
+			if err := ValidateBuilt(r); (err == nil) != valid {
 				t.Errorf("%s in builder %s: valid=%v, err=%v", reason, builder, valid, err)
 			}
 		}

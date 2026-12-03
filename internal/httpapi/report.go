@@ -142,7 +142,7 @@ func RenderReport(rec postgres.ReportRecord, format string, includeCode bool, de
 	doc := report.Project(stored, includeCode)
 	body := rec.Body
 	if !includeCode {
-		if body, err = report.Marshal(doc); err != nil {
+		if body, err = report.MarshalStored(doc); err != nil {
 			return RenderedReport{}, ErrReportInvalid
 		}
 	}

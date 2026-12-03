@@ -67,7 +67,7 @@ func TestWithTestsReportRequiresAcceptedExecution(t *testing.T) {
 				t.Fatal("a run with incomplete tests received a completed report")
 			}
 			projected := Project(r, false)
-			if err := ValidateReport(projected); err != nil {
+			if err := ValidateBuilt(projected); err != nil {
 				t.Fatal(err)
 			}
 			digest := strings.Repeat("0", 64)

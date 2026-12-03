@@ -124,7 +124,7 @@ func TestHypothesisAboutNonShippedPathsIsNoActionItem(t *testing.T) {
 				t.Fatal("a hypothesis is not a candidate that was not sent to verification")
 			}
 			for _, view := range []report.Report{r, report.Project(r, false)} {
-				if err := report.ValidateReport(view); err != nil {
+				if err := report.ValidateBuilt(view); err != nil {
 					t.Fatalf("code-free %v: %v", !view.Export.IncludeCode, err)
 				}
 			}
@@ -204,7 +204,7 @@ func TestHypothesisAboutShippedCodeIsAnActionItem(t *testing.T) {
 				t.Fatalf("the model's sentence became the marker: %v", f.Limitations)
 			}
 			for _, view := range []report.Report{r, report.Project(r, false)} {
-				if err := report.ValidateReport(view); err != nil {
+				if err := report.ValidateBuilt(view); err != nil {
 					t.Fatalf("code-free %v: %v", !view.Export.IncludeCode, err)
 				}
 			}
@@ -286,7 +286,7 @@ func TestInterpretReordersObservationsAndTheRecordsStayValid(t *testing.T) {
 			t.Fatalf("limitation %s", l)
 		}
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	d := r.CodeReview.DiagnosticTriage
@@ -326,7 +326,7 @@ func TestForgedHypothesisMarkerIsRejected(t *testing.T) {
 			f.Limitations = append(slices.Clone(f.Limitations), record.LimHypothesisNotShipped)
 		}),
 	} {
-		if err := report.ValidateReport(bad); err == nil {
+		if err := report.ValidateBuilt(bad); err == nil {
 			t.Fatalf("%s was accepted", name)
 		}
 	}
@@ -334,7 +334,7 @@ func TestForgedHypothesisMarkerIsRejected(t *testing.T) {
 	section := *marked.report.CodeReview
 	section.HypothesesNotShipped++
 	counted.CodeReview = &section
-	if err := report.ValidateReport(counted); err == nil {
+	if err := report.ValidateBuilt(counted); err == nil {
 		t.Fatal("a wrong count was accepted")
 	}
 }
@@ -380,7 +380,7 @@ func TestEarlierRevisionTreatsLaterMarkersAsModelText(t *testing.T) {
 					old.Findings[i].Limitations = append(slices.Clone(f.Limitations), c.marker)
 				}
 			}
-			if err := report.ValidateReport(old); err != nil {
+			if err := report.ValidateBuilt(old); err != nil {
 				t.Fatalf("the revision became invalid: %v", err)
 			}
 			raw, err := report.Marshal(old)

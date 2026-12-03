@@ -118,7 +118,7 @@ func TestValidateExcerptOmitted(t *testing.T) {
 		t.Fatal("the example has no model finding with a missing excerpt")
 	}
 	ei := slices.IndexFunc(base.Findings[fi].Evidence, func(e Evidence) bool { return e.ExcerptOmitted != "" })
-	if err := ValidateReport(base); err != nil {
+	if err := ValidateBuilt(base); err != nil {
 		t.Fatal(err)
 	}
 	mutate := func(edit func(r *Report, e *Evidence)) Report {
@@ -149,7 +149,7 @@ func TestValidateExcerptOmitted(t *testing.T) {
 		}, true},
 		"secret withheld reason": {func(r *Report, e *Evidence) { e.ExcerptOmitted = ReasonExcerptSecretWithheld }, true},
 	} {
-		err := ValidateReport(mutate(c.edit))
+		err := ValidateBuilt(mutate(c.edit))
 		if (err == nil) != c.valid {
 			t.Errorf("%s: valid=%v, err=%v", name, c.valid, err)
 		}
@@ -163,7 +163,7 @@ func TestValidateExcerptOmitted(t *testing.T) {
 			wide.Artifacts[i].Decoder = &d
 		}
 	}
-	if err := ValidateReport(wide); err != nil {
+	if err := ValidateBuilt(wide); err != nil {
 		t.Fatalf("a report from a wide bundle is invalid: %v", err)
 	}
 	// The code-free projection drops the reasons with the excerpts.
@@ -175,7 +175,7 @@ func TestValidateExcerptOmitted(t *testing.T) {
 			}
 		}
 	}
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 }

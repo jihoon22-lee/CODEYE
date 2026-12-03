@@ -68,7 +68,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 	}
 	overview := currentOverview(r)
 	r.Overview = &overview
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	// A later investigation record carries the same reading: with cited
@@ -88,14 +88,14 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 				a.Decoder = strPtr(decoder.String())
 			}
 		}
-		if err := ValidateReport(later); err != nil {
+		if err := ValidateBuilt(later); err != nil {
 			t.Fatalf("builder %d, %s: %v", since, decoder, err)
 		}
 	}
 	testPath := "archive/routes_test.go:19-33"
 	for _, include := range []bool{false, true} {
 		projection := Project(r, include)
-		if err := ValidateReport(projection); err != nil {
+		if err := ValidateBuilt(projection); err != nil {
 			t.Fatal(err)
 		}
 		for _, detail := range []string{DetailSummary, DetailFull} {
@@ -140,7 +140,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			modify(&bad)
-			if err := ValidateReport(bad); err == nil {
+			if err := ValidateBuilt(bad); err == nil {
 				t.Fatal("invalid related evidence was accepted")
 			}
 		})

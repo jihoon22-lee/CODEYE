@@ -129,10 +129,10 @@ func TestExploringVerifyReadsAnUpstreamUnit(t *testing.T) {
 	if x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool { return c.Role == record.StageVerify && c.ReadsServed == 1 }) {
 		t.Fatalf("exploration %+v", x)
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+	if err := report.ValidateBuilt(report.Project(r, false)); err != nil {
 		t.Fatalf("code-free export: %v", err)
 	}
 }
@@ -170,7 +170,7 @@ func TestFailedExploringVerifyKeepsItsCallInTheReport(t *testing.T) {
 	if x := r.CodeReview.Exploration; x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool { return c.Role == record.StageVerify && c.ReadsServed == 1 }) {
 		t.Fatalf("exploration %+v", x)
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -254,10 +254,10 @@ func TestReportCountsTheCallsOfASetAsideVerify(t *testing.T) {
 	if b := r.CodeReview.RequestBytes; b == nil || *b < least {
 		t.Fatalf("request bytes %v, want at least %d", b, least)
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+	if err := report.ValidateBuilt(report.Project(r, false)); err != nil {
 		t.Fatalf("code-free export: %v", err)
 	}
 }

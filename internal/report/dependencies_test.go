@@ -116,7 +116,7 @@ func TestDependencyRecordsInTheEnvironmentSection(t *testing.T) {
 	if len(g) != 1 || *g[0].Subject != "deps.go.m01" || *g[0].Detail != unreachable || g[0].Section != SectionEnvironment {
 		t.Fatalf("gaps %+v", r.Gaps)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatalf("report does not validate: %v", err)
 	}
 	md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean))

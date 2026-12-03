@@ -17,7 +17,7 @@ import (
 func TestToolFindingOnATestPathIsLowered(t *testing.T) {
 	f := analyzerFixture(t, nil, goVet(t), staticcheckTask(t))
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	classes := map[string]string{}
@@ -96,12 +96,12 @@ func TestToolFindingOnATestPathIsLowered(t *testing.T) {
 			break
 		}
 	}
-	if err := ValidateReport(bad); err == nil || !strings.Contains(err.Error(), "path class") {
+	if err := ValidateBuilt(bad); err == nil || !strings.Contains(err.Error(), "path class") {
 		t.Fatalf("wrong class accepted: %v", err)
 	}
 	old := clone(t, r)
 	old.Builder.Version = "22"
-	if err := ValidateReport(old); err == nil || !strings.Contains(err.Error(), "path class") {
+	if err := ValidateBuilt(old); err == nil || !strings.Contains(err.Error(), "path class") {
 		t.Fatalf("class in a builder 22 report accepted: %v", err)
 	}
 }

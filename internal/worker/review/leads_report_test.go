@@ -55,10 +55,10 @@ func TestLeadFollowupReachesTheReport(t *testing.T) {
 			t.Fatalf("limitation %s in %v", lim, r.Limitations)
 		}
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+	if err := report.ValidateBuilt(report.Project(r, false)); err != nil {
 		t.Fatalf("code-free export: %v", err)
 	}
 
@@ -202,7 +202,7 @@ func TestLeadFollowupReachesTheReport(t *testing.T) {
 		bad := r
 		bad.Findings = slices.Clone(r.Findings)
 		forge(&bad)
-		if err := report.ValidateReport(bad); err == nil {
+		if err := report.ValidateBuilt(bad); err == nil {
 			t.Fatalf("%s: forged lineage accepted", name)
 		}
 	}
@@ -318,7 +318,7 @@ func TestContestedCandidateGoesToVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if lf := r.CodeReview.LeadFollowups; lf == nil || lf.Dispositions[record.DispositionContested] != accepted {
@@ -709,7 +709,7 @@ func TestLeadRefinementKeepsItsCitationsAndRestsOnNewCode(t *testing.T) {
 			if slices.ContainsFunc(r.Findings, func(f report.Finding) bool { return f.LeadRefinement != nil }) != (c.want == "") {
 				t.Fatalf("refined findings in the report: %v", slices.ContainsFunc(r.Findings, func(f report.Finding) bool { return f.LeadRefinement != nil }))
 			}
-			if err := report.ValidateReport(r); err != nil {
+			if err := report.ValidateBuilt(r); err != nil {
 				t.Fatal(err)
 			}
 		})

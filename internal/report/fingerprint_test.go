@@ -191,7 +191,7 @@ func TestBuildStampsPublicationDisposition(t *testing.T) {
 			if r.Summary.HiddenFindings != hidden || r.Summary.TotalFindings != plain.Summary.TotalFindings || r.Summary.PendingCandidates != plain.Summary.PendingCandidates {
 				t.Fatalf("summary %+v vs %+v", r.Summary, plain.Summary)
 			}
-			if err := ValidateReport(r); err != nil {
+			if err := ValidateBuilt(r); err != nil {
 				t.Fatal(err)
 			}
 			body, err := Marshal(Project(r, false))

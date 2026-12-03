@@ -8,7 +8,7 @@ import (
 func TestGCCAnalyzerPathEvidenceSurvivesReportProjection(t *testing.T) {
 	f := analyzerFixture(t, nil, taskSpec{key: "gcc-analyzer", status: "succeeded", doc: readExample(t, "gcc-analyzer")})
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.Observations) != 1 || r.Summary.ActionableFindings != 0 || len(r.Findings) != 1 ||
@@ -29,7 +29,7 @@ func TestGCCAnalyzerPathEvidenceSurvivesReportProjection(t *testing.T) {
 		t.Fatalf("render lost GCC path notes: %v", err)
 	}
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	close = free.Observations[0].Related[4]
