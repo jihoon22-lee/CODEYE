@@ -1692,7 +1692,9 @@ paths:
       description: >-
         스위치를 바꾼다(적어도 하나). others_model_review(기본 true)는 관리자가 아닌 사용자가 시작한 run에 모델 검토를,
         others_build_scripts(기본 false)는 그 run의 저장소 빌드 스크립트 실행을 허용한다. 관리자가 시작한 run은 영향이 없다.
-        다음 배정부터 적용된다. 바뀐 값이 있을 때만 감사 action service.settings_set을 남긴다.
+        다음 배정부터 적용된다. schedule_skip_unchanged(기본 true)는 생략 설정을 고르지 않은 예약의 기본값이고
+        schedule_skip_max_age_hours(기본 168, 1..8760)는 생략의 기준이 될 수 있는 보고서의 최대 나이다(A97).
+        바뀐 값이 있을 때만 감사 action service.settings_set을 남긴다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       requestBody:
@@ -1706,6 +1708,8 @@ paths:
               properties:
                 others_model_review: {type: boolean}
                 others_build_scripts: {type: boolean}
+                schedule_skip_unchanged: {type: boolean}
+                schedule_skip_max_age_hours: {type: integer, minimum: 1, maximum: 8760}
       responses:
         '200':
           description: 바뀐 뒤의 설정
@@ -1995,6 +1999,10 @@ paths:
         snapshot_fixed는 이 attempt가 먼저 올린 source_manifest artifact(sha256 = manifest_digest)를 요구하며
         같은 트랜잭션에서 snapshot과 snapshot_locations(이 노드)를 기록한다. 고정 입력 재시도에서는 저장된 snapshot과
         같아야 한다. task_created는 run 안의 key로 기존 task를 재사용한다. run_advance의 expected_version은 선택이다.
+        inputs_identified는 소스 확보 뒤 snapshot_fixed 전에 attempt마다 한 번 보내는 분석 입력(소스 내용 digest와 분석 환경 digest)이다.
+        controller가 run 요청·프로젝트 설정 revision·보고서 생성기 버전을 더한 입력 키를 attempt에 기록하고 같은 트랜잭션에서
+        inputs_decision(analyse 또는 skip)을 정한다. skip이면 basis_run_id가 그 보고서가 그대로 유효한 run이며 워커는
+        outcome skipped로 끝낸다. 같은 attempt의 다른 inputs_identified는 409, preparing이 아닌 run은 422다(A97).
       requestBody:
         required: true
         content:
@@ -2007,7 +2015,7 @@ paths:
                 worker_id: {type: string, format: uuid}
                 lease_epoch: {type: integer, minimum: 1}
                 client_event_id: {type: string, format: uuid}
-                kind: {enum: [snapshot_fixed, task_created, task_status, run_advance]}
+                kind: {enum: [snapshot_fixed, task_created, task_status, run_advance, inputs_identified]}
                 payload:
                   oneOf:
                     - type: object
@@ -2051,6 +2059,12 @@ paths:
                       properties:
                         status: {enum: [running, finalizing]}
                         expected_version: {type: integer, minimum: 1}
+                    - type: object
+                      additionalProperties: false
+                      required: [source_digest, environment_digest]
+                      properties:
+                        source_digest: {type: string, pattern: '^[0-9a-f]{64}$', description: 확보 시각을 뺀 소스 manifest의 SHA-256}
+                        environment_digest: {type: string, pattern: '^[0-9a-f]{64}$', description: 워커 빌드·도구 버전과 정체·모델 설정·job의 분석 선택의 SHA-256}
       responses:
         '200':
           description: 서버 sequence와 run version
@@ -2065,6 +2079,8 @@ paths:
                   snapshot_id: {type: string}
                   task_id: {type: string}
                   version: {type: integer, minimum: 1, description: task version}
+                  inputs_decision: {enum: [analyse, skip], description: inputs_identified의 결정}
+                  basis_run_id: {type: string, description: inputs_decision이 skip일 때 보고서가 그대로 유효한 run}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
@@ -2128,7 +2144,7 @@ paths:
               properties:
                 worker_id: {type: string, format: uuid}
                 lease_epoch: {type: integer, minimum: 1}
-                outcome: {enum: [succeeded, partial, failed, cancelled]}
+                outcome: {enum: [succeeded, partial, failed, cancelled, skipped], description: skipped는 inputs_identified의 답이 skip이었던 attempt만 보낼 수 있고 run은 skipped가 된다}
                 cleanup_state: {enum: [confirmed, uncertain]}
                 result_manifest_id: {type: [string, 'null'], description: succeeded/partial이면 이 attempt의 finalized result_manifest artifact가 필수}
                 reason: {type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,63}$'}
@@ -2438,6 +2454,7 @@ components:
         quality_verdict: {enum: [attention_required, no_actionable_findings, inconclusive, null], description: 게시된 최신 보고서의 품질 판정. 보고서가 없으면 null.}
         has_report: {type: boolean}
         report_revision: {type: [integer, 'null'], minimum: 1}
+        basis_run_id: {type: string, description: skipped run에만 있다. 같은 입력의 보고서가 그대로 유효한 예약의 이전 run}
     TaskStage:
       description: >-
         task가 계획 시 기록하는 표시 단계(docs/ARCHITECTURE.md#표시-단계와-task-단계). domain.Stage와 migration 0006 CHECK와 같다.
@@ -2697,7 +2714,8 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/AuditEvent'}, description: 최신순(id 내림차순)}
         next_cursor: {type: [string, 'null'], description: 다음 페이지의 cursor(이 페이지 마지막 id). 마지막 페이지는 null}
     RunStatus:
-      enum: [queued, preparing, running, finalizing, cancel_requested, cancelling, recovery_required, completed, partial, failed, cancelled]
+      description: skipped는 입력이 예약의 이전 run과 같아 분석하지 않고 끝난 예약 run이다(스냅샷·task·보고서 없음, A97).
+      enum: [queued, preparing, running, finalizing, cancel_requested, cancelling, recovery_required, completed, partial, failed, cancelled, skipped]
     Setup:
       type: object
       additionalProperties: false
@@ -2912,10 +2930,12 @@ components:
     ServiceSettings:
       type: object
       additionalProperties: false
-      required: [others_model_review, others_build_scripts, updated_at, service_origin, service_addresses]
+      required: [others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses]
       properties:
         others_model_review: {type: boolean, description: '"다른 사용자도 모델 검토 사용"(기본 true)'}
         others_build_scripts: {type: boolean, description: '"다른 사용자의 저장소 빌드 스크립트 실행 허용"(기본 false)'}
+        schedule_skip_unchanged: {type: boolean, description: 생략 설정을 고르지 않은 예약이 입력이 같을 때 분석을 생략하는지(기본 true)}
+        schedule_skip_max_age_hours: {type: integer, minimum: 1, maximum: 8760, description: 생략의 기준이 될 수 있는 이전 보고서의 최대 나이(시간, 기본 168)}
         updated_at: {type: string, format: date-time}
         service_origin: {type: [string, 'null'], description: '다른 사람에게 알려 줄 주소(설정한 첫 public origin, 없으면 이 머신의 LAN·VPN 주소). loopback에서만 들으면 null'}
         service_addresses:
@@ -3098,6 +3118,7 @@ components:
         misfire: {$ref: '#/components/schemas/ScheduleMisfire'}
         enabled: {type: boolean, default: true}
         run: {$ref: '#/components/schemas/ScheduleRun'}
+        skip_unchanged: {type: [boolean, 'null'], description: 입력이 예약의 이전 run과 같으면 분석을 생략할지. 생략·null은 서비스 기본값(A97)}
     SchedulePatch:
       type: object
       additionalProperties: false
@@ -3109,10 +3130,11 @@ components:
         misfire: {$ref: '#/components/schemas/ScheduleMisfire'}
         enabled: {type: boolean}
         run: {$ref: '#/components/schemas/ScheduleRun'}
+        skip_unchanged: {type: [boolean, 'null'], description: true·false로 고르거나 null로 서비스 기본값에 되돌린다}
     ScheduleOccurrence:
       type: object
       additionalProperties: false
-      required: [scheduled_for, state, reason, missed_from, decided_at, run_id]
+      required: [scheduled_for, state, reason, missed_from, decided_at, run_id, run_status, basis_run_id]
       properties:
         scheduled_for: {type: string, format: date-time}
         state: {enum: [enqueued, skipped, coalesced, cancelled]}
@@ -3124,10 +3146,12 @@ components:
         missed_from: {type: [string, 'null'], format: date-time, description: latest_once가 실행하지 않은 이전 occurrence 구간의 시작}
         decided_at: {type: string, format: date-time}
         run_id: {type: [string, 'null'], description: enqueued일 때 만든 run}
+        run_status: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/RunStatus'}], description: 그 run의 지금 상태. run이 없으면 null}
+        basis_run_id: {type: [string, 'null'], description: run이 skipped이면 보고서가 그대로 유효한 이전 run, 아니면 null}
     Schedule:
       type: object
       additionalProperties: false
-      required: [id, project_id, cron, timezone, overlap, misfire, enabled, run, version, next_run_at, created_at, updated_at, last_occurrence, pending_occurrence]
+      required: [id, project_id, cron, timezone, overlap, misfire, enabled, run, version, skip_unchanged, skips_unchanged, next_run_at, created_at, updated_at, last_occurrence, pending_occurrence]
       properties:
         id: {type: string}
         project_id: {type: string}
@@ -3138,6 +3162,8 @@ components:
         enabled: {type: boolean}
         run: {$ref: '#/components/schemas/ScheduleRun'}
         version: {type: integer, minimum: 1}
+        skip_unchanged: {type: [boolean, 'null'], description: 예약이 고른 생략 설정. null이면 서비스 기본값을 따른다}
+        skips_unchanged: {type: boolean, description: 지금 적용되는 생략 설정(예약의 선택, 없으면 서비스 기본값)}
         next_run_at: {type: [string, 'null'], format: date-time, description: 아직 평가하지 않은 다음 occurrence(UTC). 비활성이면 null.}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -3173,11 +3199,27 @@ components:
         trigger: {$ref: '#/components/schemas/RunTrigger'}
         created_at: {type: string, format: date-time, description: 요청 시각. 실행 기록의 created_at과 같다.}
         started_at: {type: [string, 'null'], format: date-time, description: 노드가 마지막 시도를 맡은 시각(그 시도의 lease). 실행 기록의 started_at과 같고, 맡기 전에는 null이다.}
-        finished_at: {type: [string, 'null'], format: date-time, description: 종료 상태(completed, partial, failed, cancelled)인 run의 마지막 기록 시각이며 그 전에는 null이다.}
+        finished_at: {type: [string, 'null'], format: date-time, description: 종료 상태(completed, partial, failed, cancelled, skipped)인 run의 마지막 기록 시각이며 그 전에는 null이다.}
         duration_seconds: {type: [integer, 'null'], minimum: 0, description: 'started_at과 finished_at이 모두 있을 때만 그 차이(초). 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다.'}
         snapshot_id: {type: [string, 'null']}
         quality_verdict: {enum: [attention_required, no_actionable_findings, inconclusive, null]}
         pull_request: {$ref: '#/components/schemas/RunPullRequest', description: pull request run에만 있다}
+        skip:
+          type: object
+          additionalProperties: false
+          description: skipped run에만 있다. 입력이 예약의 이전 run과 같아 분석하지 않았고 그 run의 보고서가 그대로 유효하다(A97).
+          required: [reason, basis_run_id, basis_report]
+          properties:
+            reason: {const: inputs_unchanged}
+            basis_run_id: {type: string}
+            basis_report:
+              type: [object, 'null']
+              description: 기준 run의 지금 최신 게시 리비전. 보존 정리나 삭제로 없어졌으면 null
+              additionalProperties: false
+              required: [revision, url]
+              properties:
+                revision: {type: integer, minimum: 1}
+                url: {type: string}
         report:
           type: [object, 'null']
           required: [revision, status, sha256, url]

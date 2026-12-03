@@ -172,6 +172,9 @@ type runListItem struct {
 	QualityVerdict  *string `json:"quality_verdict"`
 	HasReport       bool    `json:"has_report"`
 	ReportRevision  *int    `json:"report_revision"`
+	// BasisRunID is set for a skipped run only: the run whose report still
+	// stands for the same inputs (A97).
+	BasisRunID *string `json:"basis_run_id,omitempty"`
 }
 
 // listProjectRuns is GET /projects/{id}/runs (anyone who may read the project).
@@ -203,7 +206,7 @@ func (s *Server) listProjectRuns(q *request) {
 	for _, r := range page.Items {
 		it := runListItem{ID: r.ID, Status: string(r.Status), Trigger: triggerView{Kind: postgres.TriggerManual}, CreatedAt: r.CreatedAt,
 			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, SourceRevision: r.SourceRevision, QualityVerdict: r.QualityVerdict,
-			HasReport: r.ReportRevision != nil, ReportRevision: r.ReportRevision}
+			HasReport: r.ReportRevision != nil, ReportRevision: r.ReportRevision, BasisRunID: r.BasisRunID}
 		if o := r.Origin; o != nil {
 			if o.Webhook {
 				it.Trigger = triggerView{Kind: postgres.TriggerWebhook}

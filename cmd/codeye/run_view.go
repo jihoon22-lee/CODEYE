@@ -84,7 +84,7 @@ func runList(ctx context.Context, args []string, out, stderr io.Writer) int {
 			items := make([]map[string]any, 0, len(runs))
 			for _, r := range runs {
 				items = append(items, map[string]any{"id": r.ID, "project_id": r.ProjectID, "project_name": r.ProjectName, "status": string(r.Status),
-					"created_at": r.CreatedAt, "report_revision": r.ReportRevision, "quality_verdict": r.QualityVerdict})
+					"created_at": r.CreatedAt, "report_revision": r.ReportRevision, "quality_verdict": r.QualityVerdict, "basis_run_id": r.BasisRunID})
 			}
 			_ = printJSON(out, map[string]any{"items": items})
 			return 0
@@ -99,6 +99,9 @@ func runList(ctx context.Context, args []string, out, stderr io.Writer) int {
 			rep := "-"
 			if r.ReportRevision != nil {
 				rep = fmt.Sprintf("r%d %s", *r.ReportRevision, *r.QualityVerdict)
+			} else if r.BasisRunID != nil {
+				// A skipped run: the earlier run's report stands.
+				rep = "same as " + *r.BasisRunID
 			}
 			fmt.Fprintf(w, "%s\t%s\t%s (%s)\t%s\t%s\n", r.ID, r.Status, r.ProjectName, r.ProjectID, r.CreatedAt.Format("2006-01-02 15:04:05Z"), rep)
 		}
@@ -129,27 +132,46 @@ func runStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 			_ = printJSON(out, httpapi.RunDocument(v))
 			return 0
 		}
-		fmt.Fprintf(out, "run      %s\nproject  %s (%s)\nstatus   %s\ncreated  %s\n", v.ID, project, v.ProjectID, v.Status, v.CreatedAt.Format("2006-01-02 15:04:05Z"))
-		if v.TotalTasks > 0 {
-			fmt.Fprintf(out, "tasks    %d of %d finished\n", v.CompletedTasks, v.TotalTasks)
-		}
-		if v.WaitingReason != nil {
-			fmt.Fprintf(out, "waiting  %s\n", *v.WaitingReason)
-		}
-		switch o := v.Origin; {
-		case o == nil:
-		case o.Webhook:
-			fmt.Fprintln(out, "trigger  webhook")
-		default:
-			fmt.Fprintf(out, "trigger  schedule %s\n", o.ScheduleID)
-		}
-		if r := v.LatestReport; r != nil {
-			fmt.Fprintf(out, "report   revision %d, %s, quality %s (codeye run report %s --format markdown)\n", r.Revision, r.Status, r.QualityVerdict, v.ID)
-		} else {
-			fmt.Fprintln(out, "report   none yet")
-		}
+		printRunStatus(out, v, project)
 		return 0
 	})
+}
+
+// printRunStatus is the text form of codeye run status.
+func printRunStatus(out io.Writer, v postgres.RunView, project string) {
+	fmt.Fprintf(out, "run      %s\nproject  %s (%s)\nstatus   %s\ncreated  %s\n", v.ID, project, v.ProjectID, v.Status, v.CreatedAt.Format("2006-01-02 15:04:05Z"))
+	if v.TotalTasks > 0 {
+		fmt.Fprintf(out, "tasks    %d of %d finished\n", v.CompletedTasks, v.TotalTasks)
+	}
+	if v.WaitingReason != nil {
+		fmt.Fprintf(out, "waiting  %s\n", *v.WaitingReason)
+	}
+	switch o := v.Origin; {
+	case o == nil:
+	case o.Webhook:
+		fmt.Fprintln(out, "trigger  webhook")
+	default:
+		fmt.Fprintf(out, "trigger  schedule %s\n", o.ScheduleID)
+	}
+	switch k := v.Skip; {
+	case v.LatestReport != nil:
+		r := v.LatestReport
+		fmt.Fprintf(out, "report   revision %d, %s, quality %s (codeye run report %s --format markdown)\n", r.Revision, r.Status, r.QualityVerdict, v.ID)
+	case k != nil:
+		// Skipped: nothing that could change the result changed since
+		// the basis run, whose report stands.
+		fmt.Fprintf(out, "skipped  %s; run %s", k.Reason, k.BasisRunID)
+		if k.BasisReportRevision != nil {
+			fmt.Fprintf(out, " report revision %d stands (codeye run report %s --format markdown)\n", *k.BasisReportRevision, k.BasisRunID)
+		} else {
+			fmt.Fprintln(out, " has no report any more")
+		}
+		fmt.Fprintln(out, "report   none (skipped)")
+	case v.Status.Terminal():
+		fmt.Fprintln(out, "report   none")
+	default:
+		fmt.Fprintln(out, "report   none yet")
+	}
 }
 
 func runReport(ctx context.Context, args []string, out, stderr io.Writer) int {

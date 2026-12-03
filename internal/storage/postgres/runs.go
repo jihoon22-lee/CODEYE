@@ -455,7 +455,9 @@ func (s *Store) RetryRun(ctx context.Context, actor, id string) (Run, string, er
 			return result{run: r}, err
 		}
 		switch r.Status {
-		case domain.RunFailed, domain.RunCancelled, domain.RunPartial, domain.RunCompleted:
+		// A skipped run has no snapshot: its retry is a new run that always
+		// analyses (the user's way to force one, A97).
+		case domain.RunFailed, domain.RunCancelled, domain.RunPartial, domain.RunCompleted, domain.RunSkipped:
 		default:
 			return result{run: r}, domain.ErrConflict
 		}

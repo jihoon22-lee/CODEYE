@@ -140,17 +140,22 @@ def check_schedule_contracts() -> None:
         for item in doc["items"]:
             schedule_validator.validate(item)
             ensure(item["enabled"] or item["next_run_at"] is None, "Disabled schedule with a next occurrence")
+            ensure(item["skip_unchanged"] is None or item["skips_unchanged"] == item["skip_unchanged"], "A schedule's own skip choice is the one in effect")
             last = item["last_occurrence"]
             if last is not None:
                 ensure((last["state"] == "enqueued") == (last["run_id"] is not None) == (last["reason"] is None), "Occurrence run/reason mismatch")
+                ensure((last["run_id"] is None) == (last["run_status"] is None), "Occurrence run status without a run")
+                ensure((last["basis_run_id"] is not None) == (last["run_status"] == "skipped"), "A basis run exactly for a skipped run")
                 ensure(last["missed_from"] is None or last["missed_from"] < last["scheduled_for"], "missed_from must precede the occurrence")
                 ensure(item["next_run_at"] is None or item["next_run_at"] > last["scheduled_for"], "Next occurrence is not after the last one")
         ensure(len({i["id"] for i in doc["items"]}) == len(doc["items"]), "Duplicate schedule")
 
     def check_progress(doc: dict) -> None:
         run_validator.validate(doc)
-        final = doc["status"] in ("completed", "partial", "failed", "cancelled")
+        final = doc["status"] in TERMINAL_RUN_STATUSES
         ensure(final == (doc["finished_at"] is not None), "finished_at must be set exactly for a final run")
+        ensure(("skip" in doc) == (doc["status"] == "skipped"), "skip exactly for a skipped run")
+        ensure(doc["status"] != "skipped" or (doc["snapshot_id"] is None and doc.get("report") is None), "A skipped run has no snapshot or report")
         ensure(doc["started_at"] is None or doc["started_at"] >= doc["created_at"], "Run started before it was requested")
         both = doc["started_at"] is not None and doc["finished_at"] is not None
         from datetime import datetime
@@ -522,7 +527,7 @@ def check_account_contracts() -> None:
           f"examples/accounts.json; {negatives} negative cases)")
 
 
-TERMINAL_RUN_STATUSES = ("completed", "partial", "failed", "cancelled")
+TERMINAL_RUN_STATUSES = ("completed", "partial", "failed", "cancelled", "skipped")
 
 
 def check_project_lifecycle_contracts() -> None:
@@ -550,6 +555,11 @@ def check_project_lifecycle_contracts() -> None:
                 ensure(item["duration_seconds"] == int((instant(item["finished_at"]) - instant(item["started_at"])).total_seconds()),
                        "duration is finished_at - started_at: " + item["id"])
             ensure(item["has_report"] == (item["report_revision"] is not None), "has_report follows report_revision: " + item["id"])
+            # A skipped run analysed nothing: no snapshot, no report, and it
+            # names the run whose report stands (A97).
+            skipped = item["status"] == "skipped"
+            ensure(("basis_run_id" in item) == skipped, "basis_run_id exactly for a skipped run: " + item["id"])
+            ensure(not skipped or (item["source_revision"] is None and not item["has_report"]), "a skipped run has no snapshot or report: " + item["id"])
             ensure(item["has_report"] or item["quality_verdict"] is None, "a verdict comes only from a published report: " + item["id"])
         keys = [(instant(i["created_at"]), i["id"]) for i in runs["items"]]
         ensure(keys == sorted(keys, reverse=True), "Run list is newest first")

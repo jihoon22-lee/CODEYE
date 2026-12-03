@@ -219,6 +219,8 @@
   "settings": {
     "others_model_review": true,
     "others_build_scripts": true,
+    "schedule_skip_unchanged": true,
+    "schedule_skip_max_age_hours": 168,
     "updated_at": "2026-11-20T00:50:51.451605Z",
     "service_origin": "http://codeye.lan:7331",
     "service_addresses": [

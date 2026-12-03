@@ -153,6 +153,32 @@ func TestTC490UnchangedScheduledRunIsSkipped(t *testing.T) {
 		t.Fatalf("third fire compares with the analysed run: %s", got)
 	}
 	e.skipped(o3)
+
+	// The run history lists the skipped runs with their basis and end; the
+	// trend leaves them out (they analysed nothing).
+	page, err := e.s.ListProjectRuns(e.ctx, e.user, e.project.ID, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 3 || page.Items[1].ID != run2 || page.Items[1].Status != domain.RunSkipped || page.Items[1].BasisRunID == nil ||
+		*page.Items[1].BasisRunID != run1 || page.Items[1].FinishedAt == nil || page.Items[1].ReportRevision != nil || page.Items[2].BasisRunID != nil {
+		t.Fatalf("history: %+v", page.Items)
+	}
+	w, err := e.s.LoadTrendWindow(e.ctx, e.user, e.project.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Runs) != 1 || w.Runs[0].ID != run1 {
+		t.Fatalf("trend: %+v", w.Runs)
+	}
+	// Retrying a skipped run forces a new run, which is not a scheduled one.
+	forced, how, err := e.s.RetryRun(e.ctx, e.user, run2)
+	if err != nil || how != RetryNewRun || forced.ID == run2 {
+		t.Fatalf("retry: %v %s %v", forced.ID, how, err)
+	}
+	if n := e.count("SELECT count(*) FROM runs WHERE id=$1 AND schedule_id IS NULL", forced.ID); n != 1 {
+		t.Fatal("the forced run is a manual run")
+	}
 	// The skipped run cannot move again, by the store or by SQL.
 	if _, err := e.s.pool.Exec(e.ctx, "UPDATE runs SET status='queued' WHERE id=$1", run2); err == nil {
 		t.Fatal("a skipped run is terminal in the database")
