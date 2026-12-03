@@ -341,7 +341,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 			StdoutLimit: h.cfg.StdoutLimit, StderrLimit: h.cfg.StderrLimit, Redact: redact,
 		}
 	}
-	in.Mask = WithBuildCache(job, masker(roots, h.goroot, h.resolvedGo, modcache, job.Scratch, job.Snapshot.Root))
+	in.Mask = masker(roots, h.goroot, h.resolvedGo, modcache, job.Scratch, job.Snapshot.Root)
 
 	var executions []analysis.Execution
 	run := func(name string, args ...string) (*executor.Result, bool) {

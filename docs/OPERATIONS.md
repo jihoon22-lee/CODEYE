@@ -398,7 +398,7 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
 |---|---|---|
 | `snapshot` | `agent/data/acquire-*`(그 안의 `workspace` 제외) | 에이전트가 직접 잰다. heartbeat `storage_quota_exceeded` |
 | `workspace` | `agent/data/acquire-*/workspace`, `agent/data/ws-*` | 같음 |
-| `cache` | `agent/workers`(워커 home·scratch), `agent/cache`(프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) `agent/cache/go-build` 포함), 받은 의존성(`state_dir/cache/deps` 또는 `agent.dependencies.cache_dir`), `agent.go_mod_cache`. 겹치는 디렉터리는 한 번만 센다 | 같음. 의존성 받기는 시작할 때 이 영역을 재고 남은 공간만큼만 받는다. 이 영역이 상한 이상이면 에이전트가 쓰지 않는 프로젝트 Go 빌드 캐시를 오래된 순으로 지운다 |
+| `cache` | `agent/workers`(워커 home·scratch), `agent/cache`(프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) `agent/cache/go-build` 포함), 받은 의존성(`state_dir/cache/deps` 또는 `agent.dependencies.cache_dir`), `agent.go_mod_cache`. 겹치는 디렉터리는 한 번만 센다 | 같음. 의존성 받기는 시작할 때 이 영역을 재고 남은 공간만큼만 받는다. 이 영역이 상한의 90% 이상이면 에이전트가 쓰지 않는 프로젝트 Go 빌드 캐시를 오래된 순으로 지운다. 빌드 캐시도 이 영역에 들므로 의존성 받기에 남는 공간을 줄일 수 있다. 남은 10%는 그 몫이고, 5분 주기 사이에 영역이 차면 의존성 받기가 `cache_quota_exceeded`로 생략된 것이 기록에 남는다 |
 | `logs` | `state_dir/logs` | 같음(`--storage-log-dir`) |
 | `artifacts` | controller 산출물 | DB 집계. `artifacts`에서 sha256마다 한 번 센 크기 합 |
 

@@ -77,6 +77,10 @@ func (ag *Agent) retireGoBuildCache(p gobuildcache.Project) (string, bool) {
 	return dir, true
 }
 
+// goBuildCacheAreaHeadroom is the share (1/n) of the cache area quota the
+// build cache trim keeps free.
+const goBuildCacheAreaHeadroom = 10
+
 // trimGoBuildCaches removes the least recently used project caches no
 // attempt uses while a limit is exceeded, and answers how many it removed.
 func (ag *Agent) trimGoBuildCaches(ctx context.Context) int {
@@ -94,7 +98,11 @@ func (ag *Agent) trimGoBuildCaches(ctx context.Context) int {
 			area = u.Bytes
 		}
 	}
-	over := func() bool { return total > ag.cfg.GoBuildCacheMaxBytes || (areaLimit > 0 && area >= areaLimit) }
+	// The build cache keeps a tenth of the cache area free: dependency
+	// fetches budget their downloads by the room left in the area, and a
+	// node whose area reaches its quota takes no claims.
+	areaHigh := areaLimit - areaLimit/goBuildCacheAreaHeadroom
+	over := func() bool { return total > ag.cfg.GoBuildCacheMaxBytes || (areaLimit > 0 && area >= areaHigh) }
 	removed, freed := 0, int64(0)
 	for _, p := range projects {
 		if !over() || ctx.Err() != nil {

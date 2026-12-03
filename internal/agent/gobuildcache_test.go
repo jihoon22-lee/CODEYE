@@ -81,15 +81,21 @@ func TestGoBuildCacheTrimLeastRecentlyUsedNotInUse(t *testing.T) {
 	}
 }
 
-// TC-567: the node's cache area at its quota also makes the agent remove
-// project caches (a node over its cache quota takes no claims).
+// TC-567: the node's cache area within a tenth of its quota also makes the
+// agent remove project caches (dependency fetches budget by the room left
+// in the area, and a node over its cache quota takes no claims); with more
+// room it removes none.
 func TestGoBuildCacheTrimForTheCacheQuota(t *testing.T) {
-	ag := cacheAgent(t, 4000, false, Config{GoBuildCacheMaxBytes: 1 << 30, StorageQuota: map[string]int64{quota.Cache: 9000}})
+	ag := cacheAgent(t, 30000, false, Config{GoBuildCacheMaxBytes: 1 << 30, StorageQuota: map[string]int64{quota.Cache: 95000}})
 	if n := ag.trimGoBuildCaches(context.Background()); n != 1 {
 		t.Fatalf("removed %d", n)
 	}
 	if got := cachedProjects(t, ag); len(got) != 2 || got[0] != cacheProjectOld {
 		t.Fatalf("left %v", got)
+	}
+	ag = cacheAgent(t, 30000, false, Config{GoBuildCacheMaxBytes: 1 << 30, StorageQuota: map[string]int64{quota.Cache: 120000}})
+	if n := ag.trimGoBuildCaches(context.Background()); n != 0 {
+		t.Fatalf("removed %d with room in the area", n)
 	}
 }
 

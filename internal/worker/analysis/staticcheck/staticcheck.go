@@ -279,7 +279,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		roots = append(roots, r)
 	}
 	in.WorkspaceRoots = roots
-	mask := govet.WithBuildCache(job, govet.Masker(roots, goh.GoRoot(), goh.ResolvedGo(), modcache, job.Scratch, job.Snapshot.Root))
+	mask := govet.Masker(roots, goh.GoRoot(), goh.ResolvedGo(), modcache, job.Scratch, job.Snapshot.Root)
 	toolPaths := []string{a.resolved, a.cfg.Executable}
 	in.Mask = func(s string) string {
 		for _, p := range toolPaths {

@@ -253,22 +253,6 @@ func buildCacheForms(job analysis.Job) []string {
 // the node's state directory, outside scratch.
 func BuildCacheRedact(job analysis.Job) []string { return redactForms(buildCacheForms(job)) }
 
-// WithBuildCache returns mask that also replaces the job's shared Go build
-// cache directory (Job.GoBuildCache, A105) with $GOBUILDCACHE: a project
-// cache lies outside scratch, so the scratch placeholder does not cover it.
-func WithBuildCache(job analysis.Job, mask func(string) string) func(string) string {
-	forms := buildCacheForms(job)
-	if len(forms) == 0 {
-		return mask
-	}
-	return func(s string) string {
-		for _, f := range forms {
-			s = strings.ReplaceAll(s, f, "$GOBUILDCACHE")
-		}
-		return mask(s)
-	}
-}
-
 // StripWorkspace maps a tool path to a snapshot-relative path.
 func StripWorkspace(p, moduleDir string, roots []string, allowRelative bool) (string, bool) {
 	return stripWorkspace(p, moduleDir, roots, runtime.GOOS == "windows", allowRelative)
