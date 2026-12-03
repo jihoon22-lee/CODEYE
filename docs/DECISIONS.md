@@ -750,6 +750,16 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 8. **생성기 버전.** 같은 입력이 다른 보고서가 되므로(`internal/report/types.go`의 규칙) 생성기를 30으로 올렸다. 읽을 때의 검증은 바뀌지 않아 저장된 리비전은 그대로 읽힌다. 생성기 29의 예시 세 개(`testdata/builder29`)는 Markdown·HTML(두 상세 수준)과 코드 포함·미포함 JSON이 이전과 바이트 단위로 같음을 시험이 확인한다. 이 경우가 없는 입력의 보고서는 버전·digest 말고는 같다.
 
 [검토](REVIEW.md#인용과-기록) · [보고서](REPORT.md#ai-검토-상태) · [시험](TESTING.md)
+**A103 — 쓰인 봉인 분할도 `spent`로 옮기고, 새 사례를 봉인하기 전에는 holdout 분할이 비어 있다.** (기록 2026-12-03) REQ-027, NFR-010과 TC-283·318에 대해 다음을 확정한다. A66의 4(봉인 digest)와 6(구성 검사)을 바꾼다. 제품 동작은 바뀌지 않는다. 평가 자료와 도구만 바뀐다.
+
+1. **이동.** A101의 비교에 쓴 `holdout` 분할 18개를 A66과 같이 `spent`로 옮겼다. 사례 파일에서는 `split` 값만 바꿨고 ID·내용·라벨은 그대로다. 이름을 바꾸지 않은 이유는 A66 2와 같다(ID는 의미를 유지하고, 새 사례는 언어마다 이어지는 번호를 쓴다).
+2. **소진된 봉인의 기록.** `spent`에 두 봉인의 사례가 섞이므로 분할 전체를 봉인 당시의 이름으로 계산해도 어느 봉인도 다시 나오지 않는다. 어느 사례가 어느 봉인에 쓰였는지를 `corpus.py`의 `SPENT_SEALS`(봉인 digest → 사례 ID)에 두고, `digest --split spent --seal D --as-split holdout`이 봉인 D의 사례만 계산한다. 분할 전체에 `--as-split`만 주면 거부한다. `validate`는 `spent`의 모든 사례가 정확히 한 봉인에 속하고 기록한 사례가 모두 `spent`에 있으며 각 봉인의 사례가 그 digest를 다시 내는지 확인한다. 봉인 표에는 봉인마다 `spent` 이름의 같은 사례 digest와 `spent` 전체의 현재 digest를 함께 적어, 이전에 `--split spent`로 기록한 batch(아홉 사례 때의 `47b81621…`)도 어느 집합의 결과인지 찾을 수 있다. 사례 파일에 봉인 표시 필드를 더하는 안은 사례 digest가 바뀌어 봉인을 다시 낼 수 없으므로 택하지 않았다.
+3. **빈 holdout.** 새 사례를 봉인할 때까지 `holdout`은 비어 있고 이는 유효한 상태다. `validate`는 holdout에 최소 수를 두지 않는 대신 사례가 하나라도 있으면 18개 구성 전체(`holdout_composition`, 18개 수 포함)를 요구하므로 앞으로 채울 분할의 검사는 약해지지 않는다. 사례가 없는 분할에는 digest가 없다. `digest`·`validate`·`verify`·`forbidden`에 빈 분할을 주면 실패하고, runner는 `--split holdout`을 사례가 없다며 시작하지 않는다(빈 집합을 실행·채점해 통과로 보이지 않게 한다).
+4. **봉인 검사는 선언한 상태를 확인한다.** `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 `None`이면 holdout에 사례가 없어야 하고 평가 문서의 현재 holdout 행이 "없음"이어야 한다. 값이 있으면 이전과 같이 digest가 봉인과 같아야 하고 "없음" 행이 남아 있으면 실패한다. 봉인 없이 사례가 생기거나 봉인이 있는데 분할이 비면 어느 쪽이든 실패한다.
+5. **표지와 등록부.** 옮긴 사례의 batch는 `spent` 분할의 batch로 `split_seal_spent` 표지를 받는다. A101의 비교 batch는 옮기기 전에 봉인 분할의 첫 실행으로 기록됐으므로 표지가 없고, 다시 채점할 때는 `--split spent`를 준다. 등록부는 corpus digest를 키로 하므로 새로 봉인하는 분할은 새 digest로 처음부터 시작한다.
+6. **남은 일.** 다음 독립 비교 전에 선정 규칙을 먼저 고정하고 새 사례 18개로 holdout을 봉인한다([로드맵](ROADMAP.md#서비스-수준-개선)).
+
+[평가](EVALUATION.md#보류-집합과-봉인) · [fixtures README](../fixtures/project-defects/README.md#분할의-상태) · [시험](TESTING.md)
 
 ## 보고서
 
