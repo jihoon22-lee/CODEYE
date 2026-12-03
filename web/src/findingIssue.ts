@@ -13,6 +13,7 @@ export type FindingIssue = {
   run_id: string;
   revision: number;
   finding_id: string;
+  include_code: boolean; // what the attempt that made the issue sent
 };
 
 export type FindingIssuePreview = { title: string; body: string; include_code: boolean; repository: string; host: string };
@@ -79,6 +80,7 @@ function parseIssue(v: unknown): FindingIssue {
   return {
     number: int(o.number), url: httpsURL(o.url), host: str(o.host), repository: str(o.repository), created_by: text(o.created_by),
     created_at: str(o.created_at), run_id: str(o.run_id), revision: int(o.revision), finding_id: str(o.finding_id),
+    include_code: bool(o.include_code),
   };
 }
 

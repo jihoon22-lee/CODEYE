@@ -385,7 +385,7 @@ describe('the quick judgement around its request', () => {
 describe('the GitHub issue of a finding card', () => {
   const issue = (n: number, extra: Record<string, unknown> = {}) => ({
     number: n, url: `https://github.com/acme/widget/issues/${n}`, host: 'github.com', repository: 'acme/widget', created_by: 'dana',
-    created_at: '2026-12-01T09:00:00Z', run_id: RUN, revision: example.revision, finding_id: open.finding_id, ...extra,
+    created_at: '2026-12-01T09:00:00Z', run_id: RUN, revision: example.revision, finding_id: open.finding_id, include_code: true, ...extra,
   });
   const state = (over: Record<string, unknown>) => ({ run_id: RUN, revision: example.revision, finding_id: open.finding_id, issue: null, can_create: false, unavailable_reason: null, preview: null, ...over });
   const preview = (includeCode: boolean) => ({ title: '[CODEYE] 발견', body: includeCode ? '코드 포함 본문' : '코드 없는 본문', include_code: includeCode, repository: 'acme/widget', host: 'github.com' });
@@ -406,7 +406,7 @@ describe('the GitHub issue of a finding card', () => {
     expect(link.getAttribute('href')).toBe('https://github.com/acme/widget/issues/3');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(fold.querySelector('summary')!.textContent).toBe('GitHub 이슈 · 이슈 #3');
-    expect(within(fold).getByText(/dana님이 .*에 만들었습니다\. 이 발견과 같은 식별의 발견에서 만든 이슈입니다\./)).toBeTruthy();
+    expect(within(fold).getByText(/dana님이 .*에 만들었습니다\. 이 발견과 같은 식별의 발견에서 만든 이슈입니다\. 코드 발췌와 서술을 포함해 보냈습니다\./)).toBeTruthy();
     expect(within(fold).queryByRole('button', { name: /GitHub 이슈 만들기/ })).toBeNull();
   });
 
@@ -453,7 +453,7 @@ describe('the GitHub issue of a finding card', () => {
     expect(within(fold).getByRole('alert')).toBeTruthy();
     reply = apiError(409, 'ISSUE_IN_PROGRESS', 'm', true);
     fireEvent.click(create);
-    expect(await within(fold).findByText(/다른 요청이 이 발견의 이슈를 만드는 중입니다/)).toBeTruthy();
+    expect(await within(fold).findByText(/이슈를 만드는 중이거나, 앞선 시도의 결과를 GitHub에서 확인할 때까지 기다리는 중입니다/)).toBeTruthy();
     reply = apiError(422, 'ISSUE_UNAVAILABLE', 'm', false, { reason: 'issues_disabled' });
     fireEvent.click(create);
     expect(await within(fold).findByText('이 저장소는 GitHub 이슈가 꺼져 있습니다.')).toBeTruthy();
@@ -461,6 +461,18 @@ describe('the GitHub issue of a finding card', () => {
     const keys = m.calls.filter(c => c.method === 'POST').map(c => c.headers['idempotency-key']);
     expect(keys).toHaveLength(3);
     expect(new Set(keys).size).toBe(1);
+  });
+
+  it('says when GitHub will refuse a retry too (a moved repository, a rejected issue)', async () => {
+    for (const [reason, text] of [['repository_moved', /이름이 바뀌었거나 다른 곳으로 옮겨졌습니다/], ['issue_rejected', /다시 보내도 같은 결과입니다/]] as const) {
+      const m = server(call => !call.url.includes('/issue') ? undefined : call.method === 'POST' ? apiError(422, 'ISSUE_UNAVAILABLE', 'm', false, { reason }) : creatable(call));
+      const fold = await issueBlock(m);
+      fireEvent.click(await within(fold).findByRole('button', { name: /^이 내용으로 GitHub 이슈 만들기:/ }));
+      expect(await within(fold).findByText(text)).toBeTruthy();
+      expect(within(fold).queryByRole('button')).toBeNull();
+      expect(within(fold).queryByText(/다시 눌러도/)).toBeNull();
+      cleanup();
+    }
   });
 
   it('names a refusal reason it does not know with a general sentence', async () => {

@@ -794,7 +794,8 @@ paths:
         필요하다. 이슈는 프로젝트·발견 식별마다 하나다. 이미 있으면 200과 그 이슈(existing), 새로 만들었으면 201(created), 결과를 모르던 이전
         시도가 만든 이슈를 표지로 찾았으면 201(adopted)이다. 다른 요청이 만드는 중이면 409 ISSUE_IN_PROGRESS(retryable)다. 만들 수 없으면
         422 ISSUE_UNAVAILABLE과 details.reason(issue_not_github_repository, issue_no_fingerprint, github_token_missing,
-        github_unauthorized, issue_write_forbidden, issues_disabled, repository_archived, repository_not_found), rate limit은 503
+        github_unauthorized, issue_write_forbidden, issues_disabled, repository_archived, repository_not_found, repository_moved,
+        issue_rejected), rate limit은 503
         GITHUB_RATE_LIMITED(retryable, Retry-After), 연결 실패·알 수 없는 응답은 502 GITHUB_UNAVAILABLE(retryable; 다시 보내도 이슈를
         두 번 만들지 않는다)이다. 성공하면 finding_issue.created 감사 행을 쓴다(docs/GITHUB.md#발견에서-이슈-만들기).
       parameters:
@@ -2083,17 +2084,18 @@ components:
     FindingIssue:
       type: object
       additionalProperties: false
-      required: [number, url, host, repository, created_by, created_at, run_id, revision, finding_id]
+      required: [number, url, host, repository, created_by, created_at, run_id, revision, finding_id, include_code]
       properties:
         number: {type: integer, minimum: 1}
         url: {type: string}
         host: {type: string}
         repository: {type: string}
-        created_by: {type: string, description: 이슈를 만든 CODEYE 사용자 이름}
+        created_by: {type: string, description: 이슈를 만든 CODEYE 사용자의 표시 이름이나 사용자 이름(둘 다 없으면 빈 문자열)}
         created_at: {type: string, format: date-time}
         run_id: {type: string, description: 이슈를 만든 발견의 실행}
         revision: {type: integer, minimum: 1}
         finding_id: {type: string}
+        include_code: {type: boolean, description: 이슈를 코드 발췌·서술과 함께 보냈는지(실제로 보낸 시도의 선택)}
     FindingIssueState:
       type: object
       additionalProperties: false

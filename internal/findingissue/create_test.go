@@ -18,12 +18,15 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
-// memStore keeps the claim rules of postgres.ClaimFindingIssue in memory:
-// one row per fingerprint, a live claim makes others wait, a lapsed one is
-// taken over (Resumed), a refusal removes the row.
+// memStore keeps the claim rules of the postgres store in memory, on a
+// clock the test moves: one row per fingerprint, a live (or settling) claim
+// makes others wait, a lapsed one is taken over (Resumed) with the fields of
+// the attempt that held it, a rebind records the new request, and a release
+// drops the row or lets it lapse after a settle time.
 type memStore struct {
-	mu   sync.Mutex
-	rows map[string]*memRow // fingerprint
+	mu    sync.Mutex
+	rows  map[string]*memRow // fingerprint
+	clock time.Time
 }
 
 type memRow struct {
@@ -31,7 +34,15 @@ type memRow struct {
 	until time.Time
 }
 
-func newMemStore() *memStore { return &memStore{rows: map[string]*memRow{}} }
+func newMemStore() *memStore {
+	return &memStore{rows: map[string]*memRow{}, clock: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)}
+}
+
+func (m *memStore) advance(d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.clock = m.clock.Add(d)
+}
 
 func (m *memStore) ClaimFindingIssue(_ context.Context, actor, project string, in postgres.IssueClaimRequest) (postgres.IssueClaim, error) {
 	m.mu.Lock()
@@ -40,16 +51,29 @@ func (m *memStore) ClaimFindingIssue(_ context.Context, actor, project string, i
 		if row.issue.State == postgres.IssueCreated {
 			return postgres.IssueClaim{Issue: row.issue, Done: true}, nil
 		}
-		if time.Now().Before(row.until) {
+		if m.clock.Before(row.until) {
 			return postgres.IssueClaim{}, postgres.ErrIssueInProgress
 		}
-		row.until = time.Now().Add(in.Lease)
+		// Taken over as it is: the row keeps what the earlier attempt sent.
+		row.until = m.clock.Add(in.Lease)
 		return postgres.IssueClaim{Issue: row.issue, Resumed: true}, nil
 	}
 	row := &memRow{issue: postgres.FindingIssue{ID: domain.NewID(), ProjectID: project, Fingerprint: in.Fingerprint, State: postgres.IssueCreating,
-		Host: in.Host, Repository: in.Repository, ActorID: actor, RunID: in.RunID, Revision: in.Revision, FindingID: in.FindingID, IncludeCode: in.IncludeCode}, until: time.Now().Add(in.Lease)}
+		Host: in.Host, Repository: in.Repository, ActorID: actor, RunID: in.RunID, Revision: in.Revision, FindingID: in.FindingID, IncludeCode: in.IncludeCode}, until: m.clock.Add(in.Lease)}
 	m.rows[in.Fingerprint] = row
 	return postgres.IssueClaim{Issue: row.issue}, nil
+}
+
+func (m *memStore) RebindFindingIssue(_ context.Context, actor, project, id string, in postgres.IssueClaimRequest) (postgres.FindingIssue, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.rows[in.Fingerprint]
+	if !ok || row.issue.ID != id || row.issue.ProjectID != project || row.issue.State != postgres.IssueCreating || !m.clock.Before(row.until) {
+		return postgres.FindingIssue{}, domain.ErrConflict
+	}
+	i := &row.issue
+	i.Host, i.Repository, i.ActorID, i.RunID, i.Revision, i.FindingID, i.IncludeCode = in.Host, in.Repository, actor, in.RunID, in.Revision, in.FindingID, in.IncludeCode
+	return row.issue, nil
 }
 
 func (m *memStore) FinishFindingIssue(_ context.Context, _ string, id string, number int64, url string) (postgres.FindingIssue, error) {
@@ -64,15 +88,15 @@ func (m *memStore) FinishFindingIssue(_ context.Context, _ string, id string, nu
 	return postgres.FindingIssue{}, domain.ErrConflict
 }
 
-func (m *memStore) ReleaseFindingIssue(_ context.Context, id string, refused bool) error {
+func (m *memStore) ReleaseFindingIssue(_ context.Context, id string, drop bool, settle time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for fp, row := range m.rows {
 		if row.issue.ID == id && row.issue.State == postgres.IssueCreating {
-			if refused {
+			if drop {
 				delete(m.rows, fp)
 			} else {
-				row.until = time.Now()
+				row.until = m.clock.Add(settle)
 			}
 		}
 	}
@@ -176,10 +200,15 @@ func TestCreateAfterATimeoutFindsTheIssue(t *testing.T) {
 		t.Fatalf("timeout: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond) // the fake stores the issue before it answers
+	// At once, the claim is still settling: in progress, nothing sent.
+	w.req.Client.HTTP = nil
+	if _, err := Create(context.Background(), w.store, w.req); !errors.Is(err, postgres.ErrIssueInProgress) || w.posts() != 1 {
+		t.Fatalf("immediate retry: %v (%d posts)", err, w.posts())
+	}
+	w.store.advance(Settle)
 	// Another account's issue with the same marker is not taken.
 	w.fake.AddIssue(repo, githubtest.Issue{Title: "copy", Body: w.fake.Issues(repo)[0].Body, Author: "mallory"})
 	w.fake.AddIssue(repo, githubtest.Issue{Title: "pr", Body: w.fake.Issues(repo)[0].Body, Author: "codeye-bot", PullRequest: true})
-	w.req.Client.HTTP = nil
 	out, err := Create(context.Background(), w.store, w.req)
 	if err != nil || !out.Adopted || *out.Issue.Number != 1 {
 		t.Fatalf("retry: %+v %v", out, err)
@@ -219,12 +248,139 @@ func TestCreateSaysWhyGitHubRefused(t *testing.T) {
 	if _, err := Create(context.Background(), w.store, w.req); err == nil || err.Error() != ReasonNoToken {
 		t.Fatalf("no token: %v", err)
 	}
-	// The rate limit is retryable and frees the finding.
+	// The rate limit is retryable; the next request goes on at once.
 	w = newWorld(t, githubtest.Repository{})
 	w.fake.FailPrefix, w.fake.FailStatus = "/repos/"+repo+"/issues", http.StatusTooManyRequests
 	var r *Refusal
-	if _, err := Create(context.Background(), w.store, w.req); !errors.As(err, &r) || r.Reason != ReasonRateLimited || !r.Retryable || len(w.store.rows) != 0 {
+	if _, err := Create(context.Background(), w.store, w.req); !errors.As(err, &r) || r.Reason != ReasonRateLimited || !r.Retryable {
 		t.Fatalf("rate limit: %v", err)
+	}
+	w.fake.FailPrefix = ""
+	if out, err := Create(context.Background(), w.store, w.req); err != nil || !out.Created || len(w.fake.Issues(repo)) != 1 {
+		t.Fatalf("after the rate limit: %+v %v (%d issues)", out, err, len(w.fake.Issues(repo)))
+	}
+}
+
+// A definite answer GitHub would give again is not called retryable: the
+// issue itself refused (validation, size) and a renamed or moved repository
+// (redirects are not followed). Nothing exists, so the finding is free.
+func TestCreateNamesTerminalRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		prefix, method string
+		status         int
+		body           string
+		reason         string
+		posted         bool
+	}{
+		"validation":      {"/repos/" + repo + "/issues", http.MethodPost, http.StatusUnprocessableEntity, "Validation Failed", ReasonRejected, true},
+		"body too long":   {"/repos/" + repo + "/issues", http.MethodPost, http.StatusUnprocessableEntity, "body is too long", ReasonRejected, true},
+		"too large":       {"/repos/" + repo + "/issues", http.MethodPost, http.StatusRequestEntityTooLarge, "", ReasonRejected, true},
+		"renamed":         {"/repos/" + repo, http.MethodGet, http.StatusMovedPermanently, "Moved Permanently", ReasonMoved, false},
+		"moved temporary": {"/repos/" + repo + "/issues", http.MethodPost, http.StatusTemporaryRedirect, "", ReasonMoved, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, githubtest.Repository{})
+			w.fake.FailPrefix, w.fake.FailMethod, w.fake.FailStatus, w.fake.FailBody = c.prefix, c.method, c.status, c.body
+			_, err := Create(context.Background(), w.store, w.req)
+			var r *Refusal
+			if !errors.As(err, &r) || r.Reason != c.reason || r.Retryable {
+				t.Fatalf("%v", err)
+			}
+			if (w.posts() == 1) != c.posted || len(w.store.rows) != 0 || len(w.fake.Issues(repo)) != 0 {
+				t.Fatalf("%d posts, %d rows, %d issues", w.posts(), len(w.store.rows), len(w.fake.Issues(repo)))
+			}
+		})
+	}
+}
+
+// timeOut makes the world's next creation time out after GitHub stored the
+// issue (the outcome is unknown to the service).
+func (w *world) timeOut(t *testing.T) {
+	t.Helper()
+	w.fake.AddRepository(repo, githubtest.Repository{CreateDelay: 400 * time.Millisecond})
+	w.req.Client.HTTP = &http.Client{Timeout: 150 * time.Millisecond}
+	var r *Refusal
+	if _, err := Create(context.Background(), w.store, w.req); !errors.As(err, &r) || r.Reason != ReasonUnavailable {
+		t.Fatalf("timeout: %v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	w.req.Client.HTTP = nil
+	w.fake.AddRepository(repo, githubtest.Repository{})
+}
+
+// The first attempt sent the issue with code and timed out; the user then
+// unticks the code choice and retries. The retry adopts the issue GitHub
+// has, and the record says what that issue holds (with code), not the
+// retry's choice.
+func TestCreateRetryRecordsWhatWasSent(t *testing.T) {
+	w := newWorld(t, githubtest.Repository{})
+	w.timeOut(t)
+	w.store.advance(Settle)
+	first := w.req.Claim
+	w.req.Claim.IncludeCode, w.req.Claim.Key = false, "k2"
+	out, err := Create(context.Background(), w.store, w.req)
+	if err != nil || !out.Adopted || !out.Issue.IncludeCode || out.Issue.RunID != first.RunID || out.Issue.FindingID != first.FindingID || w.posts() != 1 {
+		t.Fatalf("retry: %+v %v (%d posts)", out, err, w.posts())
+	}
+}
+
+// When the earlier attempt made nothing (GitHub failed before storing), the
+// retry finds no marker, records its own choice and sends that.
+func TestCreateRetryAfterNothingWasMadeSendsItsOwnChoice(t *testing.T) {
+	w := newWorld(t, githubtest.Repository{})
+	w.fake.FailPrefix, w.fake.FailMethod, w.fake.FailStatus = "/repos/"+repo+"/issues", http.MethodPost, http.StatusBadGateway
+	var r *Refusal
+	if _, err := Create(context.Background(), w.store, w.req); !errors.As(err, &r) || r.Reason != ReasonUnavailable || !r.Retryable {
+		t.Fatalf("first: %v", err)
+	}
+	w.fake.FailPrefix = ""
+	w.store.advance(Settle)
+	w.req.Claim.IncludeCode = false
+	out, err := Create(context.Background(), w.store, w.req)
+	if err != nil || !out.Created || out.Issue.IncludeCode {
+		t.Fatalf("retry: %+v %v", out, err)
+	}
+	body := w.fake.Issues(repo)[0].Body
+	for _, e := range w.report.Findings[1].Evidence {
+		if e.Excerpt != nil && strings.Contains(body, strings.TrimSpace(e.Excerpt.Text)) {
+			t.Fatal("the code-free retry sent an excerpt")
+		}
+	}
+}
+
+// The platform login is not recorded, and asking GitHub for it fails on the
+// resumed claim: the row (and its marker) stays, so the third attempt finds
+// the first attempt's issue instead of creating a second.
+func TestCreateKeepsTheMarkerWhenTheLoginCannotBeRead(t *testing.T) {
+	w := newWorld(t, githubtest.Repository{})
+	w.req.Login = ""
+	w.timeOut(t)
+	w.store.advance(Settle)
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		w.fake.FailPrefix, w.fake.FailMethod, w.fake.FailStatus = "/user", "", status
+		var r *Refusal
+		if _, err := Create(context.Background(), w.store, w.req); !errors.As(err, &r) || !r.Retryable || len(w.store.rows) != 1 {
+			t.Fatalf("login %d: %v, %d rows", status, err, len(w.store.rows))
+		}
+	}
+	w.fake.FailPrefix = ""
+	out, err := Create(context.Background(), w.store, w.req)
+	if err != nil || !out.Adopted || w.posts() != 1 || len(w.fake.Issues(repo)) != 1 {
+		t.Fatalf("third: %+v %v (%d posts)", out, err, w.posts())
+	}
+}
+
+// A definite refusal on a resumed claim keeps the row: an earlier attempt
+// may have made the issue.
+func TestCreateNeverDropsAResumedClaim(t *testing.T) {
+	w := newWorld(t, githubtest.Repository{})
+	w.timeOut(t)
+	w.store.advance(Settle)
+	w.fake.AddRepository(repo, githubtest.Repository{ReadOnly: map[string]bool{"codeye-bot": true}})
+	w.fake.FailPrefix, w.fake.FailMethod, w.fake.FailStatus = "/repos/"+repo+"/issues", http.MethodGet, http.StatusForbidden
+	var r *Refusal
+	if _, err := Create(context.Background(), w.store, w.req); !errors.As(err, &r) || r.Reason != ReasonForbidden || len(w.store.rows) != 1 {
+		t.Fatalf("resumed refusal: %v, %d rows", err, len(w.store.rows))
 	}
 }
 

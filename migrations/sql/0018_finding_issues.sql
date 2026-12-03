@@ -12,8 +12,10 @@
 -- 만들기는 두 단계다. 먼저 이 행을 state='creating'으로 잡고(claimed_until까지 다른 요청은 기다린다), 트랜잭션
 -- 밖에서 GitHub에 이슈를 만든 뒤 state='created'와 번호·주소를 적는다. 이슈 본문 끝의 숨은 표지에는 이 행의
 -- id만 들어간다(fingerprint나 그 hash는 공개 저장소에서 추측 확인 수단이 되므로 넣지 않는다). 결과를 알 수 없는
--- 실패(시간 초과, 연결 끊김) 뒤의 재시도는 같은 id로 플랫폼 계정이 만든 이슈에서 표지를 먼저 찾는다. GitHub가
--- 분명히 거절하면(권한 없음, 이슈 꺼짐) 잡은 행을 지운다.
+-- 실패(시간 초과, 연결 끊김) 뒤의 재시도는 같은 id로 플랫폼 계정이 만든 이슈에서 표지를 먼저 찾는다. 이어받은 행은
+-- 앞선 시도가 보낸 실행·리비전·발견·저장소·코드 포함 여부를 그대로 두고, 표지를 찾지 못했을 때만 새 요청의 값으로
+-- 바꾼 뒤 만든다. 그래서 행과 감사 행은 실제로 보낸 것을 말한다. GitHub가 분명히 거절하고 이 행의 어떤 시도도
+-- 이슈를 만들었을 수 없을 때만(이어받지 않은 행) 잡은 행을 지운다.
 --
 -- 이슈 연결은 감사 기록이 아니라 현재 상태다. 만든 사실은 감사 행 finding_issue.created가 남긴다.
 
@@ -33,10 +35,9 @@ CREATE TABLE finding_issues (
     finding_id       text        NOT NULL CHECK (char_length(finding_id) BETWEEN 1 AND 200),
     include_code     boolean     NOT NULL,
     idempotency_key  text        NOT NULL CHECK (char_length(idempotency_key) BETWEEN 1 AND 255),
-    -- 만드는 중인 요청이 이 시각까지 행을 잡는다. 지나면 다음 요청이 표지를 찾은 뒤 이어서 만든다.
+    -- 만드는 중인 요청이 이 시각까지 행을 잡는다. 결과를 모르는 실패 뒤에도 잠시(GitHub가 만들기를 끝낼 시간)
+    -- 잡아 둔다. 지나면 다음 요청이 이 행을 이어받아 표지를 먼저 찾는다.
     claimed_until    timestamptz NULL,
-    -- 이전 시도가 GitHub에 만들기를 보냈는지(결과를 모름). 참이면 다음 시도는 먼저 표지를 찾는다.
-    attempted        boolean     NOT NULL DEFAULT false,
     claimed_at       timestamptz NOT NULL DEFAULT clock_timestamp(),
     created_at       timestamptz NULL,
     UNIQUE (project_id, fingerprint),

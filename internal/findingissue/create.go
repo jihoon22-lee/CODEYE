@@ -22,6 +22,12 @@ import (
 // waiting: longer than the GitHub calls of one creation (30 seconds each).
 const Lease = 3 * time.Minute
 
+// Settle is how long the claim stays held after a creation whose outcome is
+// unknown (a timeout or a lost answer): GitHub may still be storing the
+// issue, and a marker lookup made sooner could miss it and create a second
+// one. Requests in that time are told the creation is in progress.
+const Settle = 45 * time.Second
+
 // lookupPages bounds the search for an earlier attempt's issue: the newest
 // 300 issues the platform account opened in the repository.
 const lookupPages = 3
@@ -37,6 +43,8 @@ const (
 	ReasonIssuesDisabled = "issues_disabled"             // the repository has issues turned off
 	ReasonArchived       = "repository_archived"         // the repository is archived (read-only)
 	ReasonNotFound       = "repository_not_found"        // the repository is gone or not visible to the account
+	ReasonMoved          = "repository_moved"            // GitHub answers with a redirect: the repository was renamed or moved
+	ReasonRejected       = "issue_rejected"              // GitHub refused the issue itself (validation, size); a retry fails the same way
 	ReasonRateLimited    = "github_rate_limited"
 	// ReasonRole: viewers read the issue of a finding but do not make one.
 	ReasonRole = "issue_role_required"
@@ -60,7 +68,8 @@ func (r *Refusal) Error() string { return r.Reason }
 type Store interface {
 	ClaimFindingIssue(ctx context.Context, actor, project string, in postgres.IssueClaimRequest) (postgres.IssueClaim, error)
 	FinishFindingIssue(ctx context.Context, actor, id string, number int64, url string) (postgres.FindingIssue, error)
-	ReleaseFindingIssue(ctx context.Context, id string, refused bool) error
+	RebindFindingIssue(ctx context.Context, actor, project, id string, in postgres.IssueClaimRequest) (postgres.FindingIssue, error)
+	ReleaseFindingIssue(ctx context.Context, id string, drop bool, settle time.Duration) error
 }
 
 // Request is one creation.
@@ -135,69 +144,85 @@ func Create(ctx context.Context, store Store, req Request) (Outcome, error) {
 	}
 	held := claim.Issue
 	marker := Marker(held.ID)
-	// release ends the claim when no issue is recorded: a refusal frees the
-	// finding, an unknown outcome lets the claim lapse now (the next request
-	// looks for the marker first).
-	release := func(refused bool) {
+	// release ends the claim when no issue is recorded. drop removes the row,
+	// which also forgets its marker: only for a claim no attempt of which can
+	// have created an issue (never a resumed one). Otherwise the claim lapses
+	// after settle and the next request looks for the marker first.
+	release := func(drop bool, settle time.Duration) {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		_ = store.ReleaseFindingIssue(rctx, held.ID, refused)
+		_ = store.ReleaseFindingIssue(rctx, held.ID, drop && !claim.Resumed, settle)
+	}
+	// stop answers a GitHub error met before this attempt sent the creation:
+	// a definite refusal frees the finding, a passing one (unavailable, rate
+	// limit) keeps the row for the next try.
+	stop := func(r *Refusal) (Outcome, error) {
+		release(!r.Retryable, 0)
+		return Outcome{}, r
 	}
 	login := req.Login
 	if login == "" {
 		u, err := req.Client.User(ctx)
 		if err != nil {
-			release(true)
-			return Outcome{}, refusal(err, false)
+			return stop(refusal(err, false))
 		}
 		login = u.Login
 	}
-	repo := req.Claim.Repository
+	repo := held.Repository
 	if claim.Resumed {
+		// The row still says what the earlier attempt sent: look for its
+		// issue in the repository it went to.
 		issues, err := req.Client.IssuesBy(ctx, repo, login, lookupPages)
 		if err != nil {
-			// Without the lookup a creation could duplicate an issue an
-			// earlier attempt made: keep the claim for the next try.
-			release(false)
-			return Outcome{}, refusal(err, true)
+			return stop(refusal(err, false))
 		}
 		for _, i := range issues {
 			if i.User != nil && strings.EqualFold(i.User.Login, login) && strings.Contains(i.Body, marker) && i.Number > 0 {
 				return finish(ctx, store, req.Actor, held.ID, i, release, true)
 			}
 		}
+		// None: this request's creation replaces the earlier attempt, and the
+		// row says so before anything is sent.
+		if held, err = store.RebindFindingIssue(ctx, req.Actor, req.Project, held.ID, req.Claim); err != nil {
+			release(false, 0)
+			return Outcome{}, err
+		}
+		repo = held.Repository
 	}
 	info, err := req.Client.Repository(ctx, repo)
 	if err != nil {
-		release(true)
-		return Outcome{}, refusal(err, false)
+		return stop(refusal(err, false))
 	}
 	switch {
 	case !info.HasIssues:
-		release(true)
-		return Outcome{}, &Refusal{Reason: ReasonIssuesDisabled}
+		return stop(&Refusal{Reason: ReasonIssuesDisabled})
 	case info.Archived:
-		release(true)
-		return Outcome{}, &Refusal{Reason: ReasonArchived}
+		return stop(&Refusal{Reason: ReasonArchived})
 	}
-	content, err := Body(req.Report, req.Claim.FindingID, req.Link, req.Claim.IncludeCode, marker)
+	content, err := Body(req.Report, held.FindingID, req.Link, held.IncludeCode, marker)
 	if err != nil {
-		release(true)
+		release(true, 0)
 		return Outcome{}, err
 	}
 	created, err := req.Client.CreateIssue(ctx, repo, content.Title, content.Body)
 	if err != nil {
 		r := refusal(err, true)
-		// GitHub's own refusal created nothing; anything else may have.
-		release(r.Reason != ReasonUnavailable)
-		return Outcome{}, r
+		if r.Reason == ReasonUnavailable {
+			// The issue may exist or be on its way: hold the finding while
+			// GitHub settles, then look for the marker.
+			release(false, Settle)
+			return Outcome{}, r
+		}
+		// GitHub answered and made nothing.
+		return stop(r)
 	}
 	return finish(ctx, store, req.Actor, held.ID, created, release, false)
 }
 
-func finish(ctx context.Context, store Store, actor, id string, i github.Issue, release func(bool), adopted bool) (Outcome, error) {
+func finish(ctx context.Context, store Store, actor, id string, i github.Issue, release func(bool, time.Duration), adopted bool) (Outcome, error) {
 	if i.Number < 1 || !strings.HasPrefix(i.HTMLURL, "https://") {
-		release(false)
+		// Something was answered for a creation that may have happened.
+		release(false, Settle)
 		return Outcome{}, &Refusal{Reason: ReasonUnavailable, Retryable: true}
 	}
 	// The issue exists now: record it even if the caller went away.
@@ -205,24 +230,32 @@ func finish(ctx context.Context, store Store, actor, id string, i github.Issue, 
 	defer cancel()
 	rec, err := store.FinishFindingIssue(fctx, actor, id, i.Number, i.HTMLURL)
 	if err != nil {
-		release(false)
+		// The issue exists: the next request finds it by its marker.
+		release(false, 0)
 		return Outcome{}, err
 	}
 	return Outcome{Issue: rec, Created: !adopted, Adopted: adopted}, nil
 }
 
 // refusal maps a GitHub error. sent says whether the failed call was the
-// creation itself (a 410 there means issues are off).
+// creation itself (a 410 there means issues are off). Only a failure whose
+// cause can pass (no answer, a server error, an answer that cannot be read,
+// the rate limit) is retryable; every other answer GitHub gives is a
+// definite refusal that a retry would meet again.
 func refusal(err error, sent bool) *Refusal {
 	var e *github.Error
 	errors.As(err, &e)
+	status := 0
+	if e != nil {
+		status = e.Status
+	}
 	switch github.KindOf(err) {
 	case github.KindUnauthorized:
 		return &Refusal{Reason: ReasonUnauthorized}
 	case github.KindForbidden:
 		return &Refusal{Reason: ReasonForbidden}
 	case github.KindNotFound:
-		if e != nil && e.Status == 410 && sent {
+		if status == 410 && sent {
 			return &Refusal{Reason: ReasonIssuesDisabled}
 		}
 		return &Refusal{Reason: ReasonNotFound}
@@ -232,6 +265,15 @@ func refusal(err error, sent bool) *Refusal {
 			r.RetryAfter = e.RetryAfter
 		}
 		return r
+	case github.KindTooLarge:
+		return &Refusal{Reason: ReasonRejected}
+	}
+	switch {
+	case status >= 300 && status <= 399:
+		// Redirects are not followed (a renamed repository answers 301).
+		return &Refusal{Reason: ReasonMoved}
+	case status >= 400 && status <= 499:
+		return &Refusal{Reason: ReasonRejected}
 	}
 	return &Refusal{Reason: ReasonUnavailable, Retryable: true}
 }

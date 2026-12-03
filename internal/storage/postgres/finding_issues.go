@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ const (
 )
 
 // ErrIssueInProgress: another request holds the finding's issue creation.
-var ErrIssueInProgress = errors.New("the issue of this finding is being created")
+var ErrIssueInProgress = fmt.Errorf("%w: the issue of this finding is being created", domain.ErrConflict)
 
 const issueColumns = `i.id::text,i.project_id::text,i.fingerprint,i.state,i.host,i.repository,i.issue_number,i.issue_url,
 	i.actor_id::text,COALESCE(NULLIF(u.display_name,''),u.username,''),i.run_id::text,i.report_revision,i.finding_id,i.include_code,i.claimed_at,i.created_at`
@@ -117,8 +118,10 @@ func (in IssueClaimRequest) valid() bool {
 
 // IssueClaim is the outcome of a claim: the existing created issue (Done),
 // or the held row whose ID is the issue marker. Resumed is true when an
-// earlier claim of the same row lapsed: that request may have created the
-// issue, so the caller looks for its marker before creating another.
+// earlier claim of the same row lapsed: that attempt may have created the
+// issue, so the row keeps what that attempt sent (run, revision, finding,
+// repository, code choice, actor) and the caller looks for its marker before
+// it rebinds the row to its own request (RebindFindingIssue) and creates.
 type IssueClaim struct {
 	Issue   FindingIssue
 	Done    bool
@@ -128,7 +131,8 @@ type IssueClaim struct {
 // ClaimFindingIssue holds the finding's issue creation for actor (owner,
 // manager or runner; viewers ErrForbidden, non-members ErrNotFound). A
 // fingerprint with a created issue returns it (Done); one held by a live
-// claim is ErrIssueInProgress; a lapsed claim is taken over (Resumed). A
+// claim (or settling after an unknown outcome) is ErrIssueInProgress; a
+// lapsed claim is taken over (Resumed) without changing what it records. A
 // finding that is not in the named revision is ErrInvalid.
 func (s *Store) ClaimFindingIssue(ctx context.Context, actor, project string, in IssueClaimRequest) (IssueClaim, error) {
 	if !validIDs(actor, project) || !in.valid() {
@@ -157,20 +161,14 @@ func (s *Store) ClaimFindingIssue(ctx context.Context, actor, project string, in
 				return IssueClaim{}, ErrIssueInProgress
 			}
 		}
-		var body []byte
-		if err := tx.QueryRow(ctx, "SELECT body FROM reports WHERE project_id=$1 AND run_id=$2 AND revision=$3", project, in.RunID, in.Revision).Scan(&body); err != nil {
+		if err := verifyIssueRevision(ctx, tx, project, in); err != nil {
 			return IssueClaim{}, err
-		}
-		if err := in.Verify(body); err != nil {
-			return IssueClaim{}, domain.ErrInvalid
 		}
 		lease := in.Lease.Seconds()
 		var id string
 		if found {
 			id = prior.ID
-			_, err = tx.Exec(ctx, `UPDATE finding_issues SET host=$2,repository=$3,actor_id=$4,run_id=$5,report_revision=$6,finding_id=$7,include_code=$8,
-				idempotency_key=$9,claimed_until=clock_timestamp()+make_interval(secs => $10),claimed_at=clock_timestamp() WHERE id=$1`,
-				id, in.Host, in.Repository, actor, in.RunID, in.Revision, in.FindingID, in.IncludeCode, in.Key, lease)
+			_, err = tx.Exec(ctx, `UPDATE finding_issues SET claimed_until=clock_timestamp()+make_interval(secs => $2),claimed_at=clock_timestamp() WHERE id=$1`, id, lease)
 		} else {
 			id = domain.NewID()
 			_, err = tx.Exec(ctx, `INSERT INTO finding_issues(id,project_id,fingerprint,state,host,repository,actor_id,run_id,report_revision,finding_id,include_code,idempotency_key,claimed_until)
@@ -182,6 +180,48 @@ func (s *Store) ClaimFindingIssue(ctx context.Context, actor, project string, in
 		}
 		held, err := scanIssue(tx.QueryRow(ctx, "SELECT "+issueColumns+issueFrom+"WHERE i.id=$1", id))
 		return IssueClaim{Issue: held, Resumed: found}, err
+	})
+}
+
+// verifyIssueRevision checks that the named revision of the project has the
+// finding with the request's fingerprint.
+func verifyIssueRevision(ctx context.Context, tx pgx.Tx, project string, in IssueClaimRequest) error {
+	var body []byte
+	if err := tx.QueryRow(ctx, "SELECT body FROM reports WHERE project_id=$1 AND run_id=$2 AND revision=$3", project, in.RunID, in.Revision).Scan(&body); err != nil {
+		return err
+	}
+	if in.Verify(body) != nil {
+		return domain.ErrInvalid
+	}
+	return nil
+}
+
+// RebindFindingIssue makes a resumed claim record this request (actor, run,
+// revision, finding, repository, code choice) once the caller has found no
+// issue of the earlier attempt, before it creates one: the row then says
+// what the new creation sends. Only a held claim of the project can be
+// rebound (ErrConflict otherwise).
+func (s *Store) RebindFindingIssue(ctx context.Context, actor, project, id string, in IssueClaimRequest) (FindingIssue, error) {
+	if !validIDs(actor, project, id) || !in.valid() {
+		return FindingIssue{}, domain.ErrInvalid
+	}
+	return transaction(ctx, s, func(tx pgx.Tx) (FindingIssue, error) {
+		if err := requireProject(ctx, tx, actor, project, false, true); err != nil {
+			return FindingIssue{}, err
+		}
+		if err := verifyIssueRevision(ctx, tx, project, in); err != nil {
+			return FindingIssue{}, err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE finding_issues SET host=$3,repository=$4,actor_id=$5,run_id=$6,report_revision=$7,finding_id=$8,include_code=$9,idempotency_key=$10
+			WHERE id=$1 AND project_id=$2 AND fingerprint=$11 AND state='creating' AND claimed_until > clock_timestamp()`,
+			id, project, in.Host, in.Repository, actor, in.RunID, in.Revision, in.FindingID, in.IncludeCode, in.Key, in.Fingerprint)
+		if err != nil {
+			return FindingIssue{}, err
+		}
+		if tag.RowsAffected() != 1 {
+			return FindingIssue{}, domain.ErrConflict
+		}
+		return scanIssue(tx.QueryRow(ctx, "SELECT "+issueColumns+issueFrom+"WHERE i.id=$1", id))
 	})
 }
 
@@ -213,20 +253,21 @@ func (s *Store) FinishFindingIssue(ctx context.Context, actor, id string, number
 	})
 }
 
-// ReleaseFindingIssue ends a held claim that did not create an issue. When
-// GitHub refused the creation the row goes (the next request starts over);
-// when the outcome is unknown the claim lapses now and stays, so the next
-// request looks for the marker first.
-func (s *Store) ReleaseFindingIssue(ctx context.Context, id string, refused bool) error {
-	if !validIDs(id) {
+// ReleaseFindingIssue ends a held claim that recorded no issue. drop removes
+// the row (the caller knows no attempt of it can have created an issue);
+// otherwise the row stays and the claim lapses after settle, so a request
+// that comes sooner is told the creation is in progress and a later one
+// looks for the marker first.
+func (s *Store) ReleaseFindingIssue(ctx context.Context, id string, drop bool, settle time.Duration) error {
+	if !validIDs(id) || settle < 0 {
 		return domain.ErrInvalid
 	}
 	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
 		var err error
-		if refused {
+		if drop {
 			_, err = tx.Exec(ctx, "DELETE FROM finding_issues WHERE id=$1 AND state='creating'", id)
 		} else {
-			_, err = tx.Exec(ctx, "UPDATE finding_issues SET claimed_until=clock_timestamp() WHERE id=$1 AND state='creating'", id)
+			_, err = tx.Exec(ctx, "UPDATE finding_issues SET claimed_until=clock_timestamp()+make_interval(secs => $2) WHERE id=$1 AND state='creating'", id, settle.Seconds())
 		}
 		return true, err
 	})

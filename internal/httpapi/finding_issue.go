@@ -163,13 +163,15 @@ type findingIssueView struct {
 	RunID      string     `json:"run_id"`
 	Revision   int        `json:"revision"`
 	FindingID  string     `json:"finding_id"`
+	// IncludeCode says whether the issue was sent with code excerpts and prose.
+	IncludeCode bool `json:"include_code"`
 }
 
 func issueViewOf(i postgres.FindingIssue) *findingIssueView {
 	if i.Number == nil || i.URL == nil {
 		return nil
 	}
-	return &findingIssueView{*i.Number, *i.URL, i.Host, i.Repository, i.ActorUsername, i.CreatedAt, i.RunID, i.Revision, i.FindingID}
+	return &findingIssueView{*i.Number, *i.URL, i.Host, i.Repository, i.ActorUsername, i.CreatedAt, i.RunID, i.Revision, i.FindingID, i.IncludeCode}
 }
 
 func includeCodeQuery(q *request) (bool, bool) {

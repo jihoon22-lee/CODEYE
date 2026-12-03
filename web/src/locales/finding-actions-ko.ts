@@ -56,6 +56,7 @@ export const findingIssueKo = {
   existingLabel: (n: number, repository: string) => `GitHub 이슈 #${n} 열기 (${repository}, 새 창)`,
   createdBy: (who: string, when: string) => who ? `${who}님이 ${when}에 만들었습니다.` : `${when}에 만들었습니다.`,
   otherRun: '이 발견과 같은 식별의 발견에서 만든 이슈입니다.',
+  sentWithCode: (withCode: boolean) => withCode ? '코드 발췌와 서술을 포함해 보냈습니다.' : '코드 발췌와 서술 없이 보냈습니다.',
   target: (repository: string) => `만들 곳: ${repository}`,
   account: '이슈는 서비스의 플랫폼 GitHub 계정으로 만들어집니다.',
   includeCode: '코드 발췌와 서술 포함',
@@ -70,7 +71,7 @@ export const findingIssueKo = {
   created: (n: number) => `GitHub 이슈 #${n}을 만들었습니다.`,
   adopted: (n: number) => `앞선 시도에서 만든 GitHub 이슈 #${n}을 찾아 연결했습니다.`,
   already: (n: number) => `이미 GitHub 이슈 #${n}이 있습니다.`,
-  inProgress: '다른 요청이 이 발견의 이슈를 만드는 중입니다. 잠시 뒤 다시 확인하세요.',
+  inProgress: '이 발견의 이슈를 만드는 중이거나, 앞선 시도의 결과를 GitHub에서 확인할 때까지 기다리는 중입니다. 1분쯤 뒤 다시 누르세요. 이슈를 두 번 만들지 않습니다.',
   retryNote: '결과를 확인하지 못했습니다. 다시 눌러도 이슈를 두 번 만들지 않습니다.',
   reasons: {
     issue_not_github_repository: '이 프로젝트는 GitHub 저장소가 아니어서(로컬·NFS 폴더 또는 GitHub API가 없는 호스트) 이슈를 만들 수 없습니다.',
@@ -82,6 +83,8 @@ export const findingIssueKo = {
     issues_disabled: '이 저장소는 GitHub 이슈가 꺼져 있습니다.',
     repository_archived: '이 저장소는 보관(archived)되어 이슈를 만들 수 없습니다.',
     repository_not_found: '플랫폼 GitHub 계정으로 이 저장소를 찾을 수 없습니다.',
+    repository_moved: '이 저장소의 이름이 바뀌었거나 다른 곳으로 옮겨졌습니다. 프로젝트의 저장소 주소를 새 주소로 고친 뒤 새 실행에서 만드세요.',
+    issue_rejected: 'GitHub가 이 이슈를 받지 않았습니다(내용 검증 실패나 크기 제한). 다시 보내도 같은 결과입니다.',
   } as Record<string, string>,
   unavailable: '지금은 이 발견의 GitHub 이슈를 만들 수 없습니다.',
 };

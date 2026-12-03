@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/findingissue"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/github/githubtest"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
@@ -132,6 +133,20 @@ func TestFindingIssuesOverHTTP(t *testing.T) {
 	if r := post(findings[1], 422, "ISSUE_UNAVAILABLE"); r.body["error"].(map[string]any)["details"].(map[string]any)["reason"] != "issue_write_forbidden" {
 		t.Fatalf("read only %s", r.raw)
 	}
+
+	// Another request holds the finding (or its unknown outcome is settling):
+	// 409, retryable, nothing sent.
+	fake.AddRepository("acme/widget", githubtest.Repository{})
+	held, err := e.store.ClaimFindingIssue(ctx, u.id, a.f.projectID, postgres.IssueClaimRequest{Fingerprint: findings[2]["fingerprint"].(string), RunID: a.runID, Revision: 1,
+		FindingID: findings[2]["id"].(string), Host: "github.com", Repository: "acme/widget", Key: "held", Lease: findingissue.Lease,
+		Verify: findingissue.Verify(findings[2]["id"].(string), findings[2]["fingerprint"].(string))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := post(findings[2], 409, "ISSUE_IN_PROGRESS"); r.body["error"].(map[string]any)["retryable"] != true || len(fake.Issues("acme/widget")) != 1 {
+		t.Fatalf("in progress %s", r.raw)
+	}
+	_ = e.store.ReleaseFindingIssue(ctx, held.Issue.ID, true, 0)
 
 	// A viewer reads the issue and may not make one.
 	viewer := e.newUser()

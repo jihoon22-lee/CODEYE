@@ -95,6 +95,8 @@ type Server struct {
 	FailPrefix string
 	FailStatus int
 	FailBody   string
+	// FailMethod limits the failure to one method ("" for every method).
+	FailMethod string
 
 	mu       sync.Mutex
 	pulls    map[string]*PullRequest // "owner/repo#n"
@@ -239,7 +241,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, Authorized: authorized, Login: login})
 	s.mu.Unlock()
-	if s.FailPrefix != "" && strings.HasPrefix(r.URL.Path, s.FailPrefix) {
+	if s.FailPrefix != "" && strings.HasPrefix(r.URL.Path, s.FailPrefix) && (s.FailMethod == "" || s.FailMethod == r.Method) {
 		if s.FailStatus == http.StatusTooManyRequests || strings.Contains(s.FailBody, "rate limit") {
 			w.Header().Set("X-RateLimit-Remaining", "0")
 			w.Header().Set("Retry-After", "60")

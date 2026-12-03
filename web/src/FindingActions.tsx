@@ -244,7 +244,7 @@ function FindingIssueBlock({ api, runID, revision, findingID, title }: { api: Ap
         <a href={issue.url} target="_blank" rel="noopener noreferrer" aria-label={fi.existingLabel(issue.number, issue.repository)}>{fi.existing(issue.number)}</a>
         {' '}<span className="small">{issue.repository}</span>
       </p>
-      <p className="small">{fi.createdBy(issue.created_by, formatInstant(issue.created_at))}{issue.run_id !== runID || issue.finding_id !== findingID ? ` ${fi.otherRun}` : ''}</p>
+      <p className="small">{fi.createdBy(issue.created_by, formatInstant(issue.created_at))}{issue.run_id !== runID || issue.finding_id !== findingID ? ` ${fi.otherRun}` : ''} {fi.sentWithCode(issue.include_code)}</p>
     </>;
   } else if (!load.value.can_create || !load.value.preview) {
     const reason = load.value.unavailable_reason;
