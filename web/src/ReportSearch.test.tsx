@@ -153,8 +153,8 @@ describe('published report search', () => {
     report.findings.push({ ...original, id: 'second-finding', title: '다른 진단' });
     const comparison = parseComparison(comparisonExample, comparisonExample.run_id);
     comparison.findings = [
-      { findingID: original.id, fingerprint: null, state: null, publication: 'open', current: 'false_positive', match: 'none', review: null },
-      { findingID: 'second-finding', fingerprint: null, state: null, publication: 'open', current: 'suppressed', match: 'none', review: null },
+      { findingID: original.id, fingerprint: null, state: null, publication: 'open', current: 'false_positive', match: 'none', review: null, issue: null },
+      { findingID: 'second-finding', fingerprint: null, state: null, publication: 'open', current: 'suppressed', match: 'none', review: null, issue: null },
     ];
     comparison.differences = [{ key: 'HistoryOnlyMarker', baseline: 'secret', current: null }];
     const m = mockFetch(() => json(500, {}));

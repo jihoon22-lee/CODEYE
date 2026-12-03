@@ -67,6 +67,27 @@ func latestReviews(ctx context.Context, tx pgx.Tx, project string) ([]FindingRev
 	return pgx.CollectRows(rows, scanReview)
 }
 
+// createdIssues returns the created finding issues of the project by
+// fingerprint, as FindingIssueOf reads one: the issue of a finding identity,
+// whichever run made it.
+func createdIssues(ctx context.Context, tx pgx.Tx, project string) (map[string]IssueRef, error) {
+	rows, err := tx.Query(ctx, "SELECT fingerprint,issue_number,issue_url FROM finding_issues WHERE project_id=$1 AND state='created'", project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]IssueRef{}
+	for rows.Next() {
+		var fp string
+		var ref IssueRef
+		if err := rows.Scan(&fp, &ref.Number, &ref.URL); err != nil {
+			return nil, err
+		}
+		out[fp] = ref
+	}
+	return out, rows.Err()
+}
+
 // canReview reports whether actor may set dispositions (owner, manager or
 // runner). The caller already checked read access.
 func canReview(ctx context.Context, tx pgx.Tx, actor, project string) (bool, error) {
@@ -255,8 +276,18 @@ type ComparisonData struct {
 	Baseline  *ComparisonSide
 	Selection string
 	Reviews   []FindingReview
+	// Issues are the project's created finding issues by fingerprint
+	// (finding_issues in state created); a claim still creating one is not
+	// listed.
+	Issues    map[string]IssueRef
 	Now       time.Time
 	CanReview bool
+}
+
+// IssueRef is the number and address of a created finding issue.
+type IssueRef struct {
+	Number int64
+	URL    string
 }
 
 // BaselineRef names a baseline revision.
@@ -380,6 +411,9 @@ func (s *Store) LoadComparison(ctx context.Context, actor, runID string, revisio
 			return d, err
 		}
 		if d.CanReview, err = canReview(ctx, tx, actor, r.ProjectID); err != nil {
+			return d, err
+		}
+		if d.Issues, err = createdIssues(ctx, tx, r.ProjectID); err != nil {
 			return d, err
 		}
 		err = tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&d.Now)

@@ -37,16 +37,16 @@ var goVetCategory = map[string]string{
 // Fixed template texts of tool-derived findings. They contain no code and no
 // tool text, so the code-free export keeps them verbatim (see safeText).
 const (
-	textSeverityReason   = "정책 go-vet-v1: go vet은 심각도를 제공하지 않으며 영향을 검토하지 않았다. 검토 전 기본값 low이다."
-	textSeverityUnmapped = "정책 go-vet-v1: 분류표에 없는 analyzer라 정확성 범주로 두었다. go vet은 심각도를 제공하지 않으며 영향을 검토하지 않았다. 검토 전 기본값 low이다."
-	textCondition        = "go vet이 이 snapshot 위치에 진단을 보고했다."
-	textImpact           = "도구가 보고한 진단이다. 실제 영향은 검토하지 않았다(validation=unreviewed)."
-	textRecommendation   = "도구 메시지와 해당 snapshot 코드를 확인한다."
-	textVerification     = "수정 뒤 이 보고서의 실행 기록과 같은 argv로 go vet을 다시 실행해 진단이 사라지는지 확인한다."
-	textLimitManual      = "사람이나 AI가 검토하지 않은 도구 진단이다."
-	textLimitStaticOnly  = "정적 도구 관찰만 포함하며 실행으로 재현하지 않았다."
-	textEvidenceTool     = "go vet stdout의 원시 진단(JSON pointer로 위치 지정)."
-	textEvidenceCode     = "진단 위치. 경로와 blob hash를 snapshot manifest와 대조했다. 줄 범위는 노드가 manifest hash와 같은 snapshot 파일로 확인했다."
+	textSeverityReason   = "정책 go-vet-v1: go vet은 심각도를 제공하지 않으며 영향은 검토하지 않았습니다. 검토 전 기본값은 low입니다."
+	textSeverityUnmapped = "정책 go-vet-v1: 분류표에 없는 go vet 분석기라 정확성 범주로 두었습니다. go vet은 심각도를 제공하지 않으며 영향은 검토하지 않았습니다. 검토 전 기본값은 low입니다."
+	textCondition        = "go vet이 이 스냅샷 위치에 진단을 보고했습니다."
+	textImpact           = "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed)."
+	textRecommendation   = "도구 메시지와 해당 스냅샷 코드를 확인합니다."
+	textVerification     = "수정 뒤 이 보고서의 실행 기록과 같은 argv로 go vet을 다시 실행해 진단이 사라지는지 확인합니다."
+	textLimitManual      = "사람이나 AI가 검토하지 않은 도구 진단입니다."
+	textLimitStaticOnly  = "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+	textEvidenceTool     = "go vet 표준 출력의 원시 진단입니다. 위치는 JSON pointer로 지정합니다."
+	textEvidenceCode     = "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
 	textOmitted          = "원문 생략(코드 미포함 내보내기)."
 )
 

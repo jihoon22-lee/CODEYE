@@ -22,17 +22,17 @@ import (
 // envelope (docs/ANALYZERS.md). They name no tool and hold no code, so the code-free
 // export keeps them verbatim (safeTemplates).
 const (
-	textToolSeverityReason = "분석 도구 진단의 심각도는 검토 전 기본값 low이다. 도구가 표시한 원문 등급은 관찰에 그대로 남기며 영향을 검토하지 않았다."
-	textToolCondition      = "정적 분석 도구가 이 snapshot 위치에 진단을 보고했다."
-	textToolVerification   = "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인한다."
-	textToolEvidence       = "도구 출력 stream의 원시 진단(레코드 순번과 byte 범위로 위치 지정)."
-	textRejectImpact       = "문자열·숫자·일반 객체처럼 Error가 아닌 값을 Promise의 거부 사유로 쓰면, 오류 처리부가 Error의 메시지와 스택을 기대할 때 실패 원인을 추적하기 어려울 수 있다."
-	textRejectAction       = "근거에 표시된 거부 호출의 인자와 호출부의 오류 처리 계약을 확인한다. 호출부가 원래 값을 읽는다면 그 동작을 보존하면서 Error 객체를 전달할 수 있는지 검토한다. 이미 받은 Error 객체는 메시지와 스택을 보존하도록 그대로 전달한다."
-	textFormatImpact       = "현재 파일의 서식이 기록된 gofmt 버전의 출력과 다르다."
-	textFormatAction       = "해당 파일에 gofmt를 적용한 뒤 변경된 서식을 검토한다."
-	textFormatVerification = "같은 버전의 gofmt -l로 해당 파일을 다시 검사해 출력이 없는지 확인한다."
-	textFormatScope        = "파일 전체의 비교 결과이며 표시 위치는 파일 첫 줄이다."
-	textRejectVerification = "해당 실패 경로를 실행해 기존 오류 처리 계약과 사용자 안내 문구가 유지되고 오류 처리부가 메시지와 스택을 얻는지 확인한다."
+	textToolSeverityReason = "분석 도구 진단의 심각도는 검토 전 기본값인 low입니다. 도구가 표시한 원문 등급은 관찰에 그대로 남기며 영향은 검토하지 않았습니다."
+	textToolCondition      = "정적 분석 도구가 이 스냅샷 위치에 진단을 보고했습니다."
+	textToolVerification   = "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+	textToolEvidence       = "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다."
+	textRejectImpact       = "문자열·숫자·일반 객체처럼 Error가 아닌 값을 Promise의 거부 사유로 쓰면, 오류 처리부가 Error의 메시지와 스택을 기대할 때 실패 원인을 추적하기 어려울 수 있습니다."
+	textRejectAction       = "근거에 표시된 거부 호출의 인자와 호출부의 오류 처리 계약을 확인합니다. 호출부가 원래 값을 읽는다면 그 동작을 보존하면서 Error 객체를 전달할 수 있는지 검토합니다. 이미 받은 Error 객체는 메시지와 스택을 보존하도록 그대로 전달합니다."
+	textFormatImpact       = "현재 파일의 서식이 기록된 gofmt 버전의 출력과 다릅니다."
+	textFormatAction       = "해당 파일에 gofmt를 적용한 뒤 변경된 서식을 검토합니다."
+	textFormatVerification = "같은 버전의 gofmt -l로 해당 파일을 다시 검사해 출력이 없는지 확인합니다."
+	textFormatScope        = "파일 전체의 비교 결과이며 표시 위치는 파일 첫 줄입니다."
+	textRejectVerification = "해당 실패 경로를 실행해 기존 오류 처리 계약과 사용자 안내 문구가 유지되고 오류 처리부가 메시지와 스택을 얻는지 확인합니다."
 )
 
 // carriesRelated reports whether the analyzer's observations keep their

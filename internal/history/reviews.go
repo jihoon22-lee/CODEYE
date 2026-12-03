@@ -64,6 +64,28 @@ type FindingView struct {
 	CurrentDisposition     string      `json:"current_disposition"`
 	ReviewMatch            string      `json:"review_match"`
 	Review                 *ReviewView `json:"review"`
+	// Issue is the GitHub issue a project member made for the finding's
+	// identity (any run), so a report list can show it without a request
+	// per finding; absent when there is none (SetIssues).
+	Issue *IssueLink `json:"issue,omitempty"`
+}
+
+// IssueLink is the number and address of a finding's created issue.
+type IssueLink struct {
+	Number int64  `json:"number"`
+	URL    string `json:"url"`
+}
+
+// SetIssues attaches the created issue of each finding's fingerprint. A
+// finding without an fp2 identity has no issue.
+func (o *Overlay) SetIssues(issues map[string]IssueLink) {
+	for i := range o.Findings {
+		if fp := o.Findings[i].Fingerprint; fp != nil {
+			if link, ok := issues[*fp]; ok {
+				o.Findings[i].Issue = &link
+			}
+		}
+	}
 }
 
 // Counts are the summary counts of one revision under one disposition view.

@@ -54,6 +54,8 @@ export const findingIssueKo = {
   retry: '다시 확인',
   existing: (n: number) => `이슈 #${n}`,
   existingLabel: (n: number, repository: string) => `GitHub 이슈 #${n} 열기 (${repository}, 새 창)`,
+  // The link on a collapsed finding row (the comparison does not name the repository).
+  rowLabel: (n: number) => `이 발견으로 만든 GitHub 이슈 #${n} 열기 (새 창)`,
   createdBy: (who: string, when: string) => who ? `${who}님이 ${when}에 만들었습니다.` : `${when}에 만들었습니다.`,
   otherRun: '이 발견과 같은 식별의 발견에서 만든 이슈입니다.',
   sentWithCode: (withCode: boolean) => withCode ? '코드 발췌와 서술을 포함해 보냈습니다.' : '코드 발췌와 서술 없이 보냈습니다.',

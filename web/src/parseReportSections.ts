@@ -207,7 +207,82 @@ export type Sections = {
     hypothesesNotShipped: number;
   };
   gaps: { section: string; code: string; subject: string | null; detail: string | null }[];
+  // The overview's opening the report builder stored (overview.opening, builder
+  // 29); null for a revision of an earlier builder, which the screen derives
+  // as before (reportActions.ts derivedOpening).
+  opening: Opening | null;
 };
+
+// One coded sentence of the opening with its numbers. Codes are open strings:
+// an unknown one reaches the screen as its code.
+export type OpeningNote = {
+  code: string;
+  count: number | null;
+  reason: string | null;
+  scope: { primary: number; primarySent: number; secondary: number; secondarySent: number } | null;
+};
+
+// The opening as IDs, comparison indexes, codes and counts
+// (docs/REPORT.md#조치-항목-우선-배치). It holds no sentence.
+export type Opening = {
+  lead: string;
+  notes: OpeningNote[];
+  actions: string[];
+  notices: Sections['attention'];
+  mismatches: number[];
+  candidates: string[];
+  secondary: string[];
+  coverage: OpeningNote[];
+  remainingAttention: Sections['attention'];
+  remainingPriorities: string[];
+};
+
+function openingNote(v: unknown): OpeningNote {
+  const x = object(v);
+  const scope = x.scope == null ? null : object(x.scope);
+  return {
+    code: str(x.code),
+    count: x.count == null ? null : count(x.count),
+    reason: nullable(x.reason),
+    scope: scope && { primary: count(scope.primary), primarySent: count(scope.primary_sent), secondary: count(scope.secondary), secondarySent: count(scope.secondary_sent) },
+  };
+}
+
+function attentionItem(v: unknown) {
+  const x = object(v);
+  return { section: str(x.section), code: str(x.code), count: count(x.count) };
+}
+
+function parseOpening(v: unknown): Opening | null {
+  if (v == null) return null;
+  const o = object(v);
+  return {
+    lead: str(o.lead),
+    notes: array(o.notes, openingNote),
+    actions: array(o.actions, str),
+    notices: array(o.notices, attentionItem),
+    mismatches: array(o.mismatches, count),
+    candidates: array(o.candidates, str),
+    secondary: array(o.secondary, str),
+    coverage: array(o.coverage, openingNote),
+    remainingAttention: array(o.remaining_attention, attentionItem),
+    remainingPriorities: array(o.remaining_priorities, str),
+  };
+}
+
+// The opening names findings of this report, each once, and comparisons that
+// exist; builder 29 stores one. A revision of an earlier builder is never read
+// as having one (parseSections leaves it out).
+function checkOpening(opening: Opening | null, builder: number, findingIDs: string[], comparisons: number) {
+  if (opening === null) {
+    if (builder >= 29) invalid();
+    return;
+  }
+  const listed = [...opening.actions, ...opening.candidates, ...opening.secondary, ...opening.remainingPriorities];
+  if (new Set(listed).size !== listed.length || listed.some((id) => !findingIDs.includes(id))) invalid();
+  if (new Set(opening.mismatches).size !== opening.mismatches.length || opening.mismatches.some((i) => i >= comparisons)) invalid();
+  if ((opening.lead === 'actions') !== (opening.actions.length > 0)) invalid();
+}
 
 export type LedgerModule = {
   id: string;
@@ -855,7 +930,11 @@ export function parseSections(
       const x = object(v);
       return { section: str(x.section), code: str(x.code), subject: nullable(x.subject), detail: nullable(x.detail) };
     }),
+    // Only builder 29 and later store the opening the screen shows; the server
+    // refuses one in an earlier revision, and the screen never reads it there.
+    opening: Number(str(object(r.builder).version)) >= 29 ? parseOpening(ov.opening) : null,
   };
+  checkOpening(out.opening, Number(str(object(r.builder).version)), findingIDs, out.documents.comparisons.length);
   // Partition: each observation in exactly one of the static, metrics and
   // secrets sections; each finding in exactly one of static and code review.
   const placed = [

@@ -115,6 +115,11 @@ func (s *Server) getComparison(q *request) {
 		reviews[r.Fingerprint] = reviewOf(r)
 	}
 	v.Overlay = history.ApplyReviews(&v.Comparison, cur, reviews, d.Now)
+	issues := make(map[string]history.IssueLink, len(d.Issues))
+	for fp, ref := range d.Issues {
+		issues[fp] = history.IssueLink{Number: ref.Number, URL: ref.URL}
+	}
+	v.Overlay.SetIssues(issues)
 	writeJSON(q.w, http.StatusOK, v)
 }
 

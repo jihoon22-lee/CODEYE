@@ -54,6 +54,14 @@ function scenario(): AnalysisReport {
   sections.documents.comparisons.push(
     { ...first, status: 'partial', statement: '재시도 사이에 지연을 둔다.', reason: '지연 없이 곧바로 다시 호출한다.' },
     { ...first, status: 'mismatch', statement: '마지막 오류를 호출자에게 돌려준다.', scope: 'svc/a', reason: '`Forward`는 마지막이 아닌 첫 오류를 돌려준다.' });
+  return asEarlierBuilder(report);
+}
+
+// asEarlierBuilder drops the stored opening of a parsed report a test edited:
+// the screen then decides the opening from the edited report, as it does for a
+// revision of a builder before 29.
+function asEarlierBuilder(report: AnalysisReport): AnalysisReport {
+  report.sections!.opening = null;
   return report;
 }
 
@@ -192,7 +200,7 @@ describe('action-first overview', () => {
     expect(within(missing).getByText(a.notAssessed)).toBeTruthy();
     expect(within(missing).queryByText(t.codeReading.none)).toBeNull();
     cleanup();
-    const stopped = parsed('report-slices.json');
+    const stopped = asEarlierBuilder(parsed('report-slices.json'));
     stopped.status = 'failed';
     const failed = overviewOf(stopped).overview;
     expect(within(failed).getByText(a.notAssessed)).toBeTruthy();
@@ -217,7 +225,7 @@ describe('action-first overview', () => {
     expect(plan.actions.map(f => f.id)).toEqual(['review_interpret_1', 'review_second', 'review_third']);
     expect(plan.secondary.map(f => f.id)).toEqual(['review_fixture']);
     expect(plan.candidates.map(f => f.id).sort()).toEqual(['review_pending'].sort());
-    expect(plan.assessed).toBe(true);
+    expect(plan.opening.lead).toBe('actions');
     expect(plan.mismatches.map(m => m.comparison.status)).toEqual(['mismatch', 'partial']);
   });
   it('lists the confirmed secondary findings before an unconfirmed more severe one', () => {
@@ -330,7 +338,7 @@ describe('action-first overview', () => {
   });
 
   it('says a partial review that found nothing may have missed what it did not read', () => {
-    const report = parsed('report-slices.json');
+    const report = asEarlierBuilder(parsed('report-slices.json'));
     report.aiReview = 'partial';
     const { overview } = overviewOf(report);
     expect(within(overview).getByText(a.nonePartial)).toBeTruthy();
@@ -414,7 +422,7 @@ it('uses the published badges in the reading guide and localizes the rejected re
 });
 
 it('keeps section attention and opens the refuted priority from the coverage fold', () => {
-  const report=parsed('report.json');
+  const report=asEarlierBuilder(parsed('report.json'));
   const f=report.findings.find(x=>x.validation==='refuted')!;
   report.priorities=[f.id];
   report.sections!.attention=[
@@ -436,7 +444,7 @@ it('keeps section attention and opens the refuted priority from the coverage fol
 });
 
 it.each(['not_performed','performed'])('explains notices without code actions (%s) and leaves missing destinations as text', status=>{
-  const report=parsed('report.json');report.findings=[];report.aiReview=status;
+  const report=asEarlierBuilder(parsed('report.json'));report.findings=[];report.aiReview=status;
   report.sections!.attention=[{code:'secrets_detected',section:'missing',count:1}];
   const {overview}=overviewOf(report);
   const list=overview.querySelector('.report-ranked-actions')!;

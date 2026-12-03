@@ -3,10 +3,11 @@ import type { Api } from './api';
 import type { AnalysisReport, Evidence, Finding } from './analysisReport';
 import { formatInstant, label, runStatusLabel } from './format';
 import type { Citation, Excerpt, RelatedWorkflow } from './parseReportSections';
+import type { FindingStatus } from './comparison';
 import { reportURL, sourceEvidenceURL } from './analysisReport';
 import { FindingHistory, HIDDEN, dispositionText, findingBadge, type ComparisonLoad } from './HistoryView';
+import { findingActionsKo, findingIssueKo } from './locales/finding-actions-ko';
 import { FindingActions, useLinkedFinding } from './FindingActions';
-import { findingActionsKo } from './locales/finding-actions-ko';
 import { ko } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
 import { reportKo as t } from './locales/report-ko';
@@ -220,7 +221,15 @@ export function TextList({ values }: { values: string[] }) {
 // A finding a reader can scan: the title, severity and validation as words, and where; once
 // opened, the impact and the fix first, then the conditions and how to check, with the claims
 // and evidence behind their own disclosure.
-export function FindingCard({ f, badge, history, showCategory, detailGroup }: { f: Finding; badge?: string | null; history?: ReactNode; showCategory?: boolean; detailGroup?: string }) {
+// IssueBadge links a collapsed finding to the GitHub issue made for its
+// identity (from the comparison the page already read; no request per row).
+export function IssueBadge({ issue }: { issue?: FindingStatus['issue'] }) {
+  if (!issue) return null;
+  return <a className="badge pill finding-issue-badge" href={issue.url} target="_blank" rel="noopener noreferrer"
+    aria-label={findingIssueKo.rowLabel(issue.number)} onClick={e => e.stopPropagation()}>{findingIssueKo.existing(issue.number)}</a>;
+}
+
+export function FindingCard({ f, badge, history, showCategory, detailGroup, issue }: { f: Finding; badge?: string | null; history?: ReactNode; showCategory?: boolean; detailGroup?: string; issue?: FindingStatus['issue'] }) {
   const known = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? key : 'unknown';
   const location = f.locations[0];
   const linked = useLinkedFinding(f.id);
@@ -230,6 +239,7 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup }: { 
         <summary>
           <strong>{f.displayTitle ?? f.title}</strong>
           {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
+          <IssueBadge issue={issue} />
           {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)} · {label(t.severity, f.severity)}
             {secondaryReviewFinding(f) && <small className="report-item-category">{t.reading.secondary}</small>}</span>
             <span className="report-index-location">{location ? <code>{location}</code> : '—'}</span></> : <span>
@@ -369,8 +379,9 @@ export function FindingList({ findings, history, empty, reveal, groupByCategory 
         // Before the comparison is read, the badge is this revision's own judgement.
         const badge = (f: Finding) => comparison ? findingBadge(statuses.get(f.id)) : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));
         const card = (f: Finding) => <FindingCard key={f.id} f={f} badge={badge(f)} detailGroup={groupByCategory ? undefined : detailGroup}
-          history={historyFor(f)} />;
+          history={historyFor(f)} issue={statuses.get(f.id)?.issue} />;
         if (inspect) return <ReportFindingWorkbench key={category} findings={items} reveal={revealedID ? reveal : undefined}
+          issueOf={f => statuses.get(f.id)?.issue}
           detail={f => <FindingDetails key={f.id} f={f} history={historyFor(f)} />} />;
         if (!groupByCategory) return <div className="table report-detail-index report-finding-index" key={category}><table>
           <thead><tr><th scope="col">{t.reading.detailItem}</th><th scope="col">{t.sections.col.status}</th><th scope="col">{t.sections.col.location}</th></tr></thead>
