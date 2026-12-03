@@ -39,7 +39,11 @@ func TestVerifiedGroupTermination(t *testing.T) {
 	if m, _ := GroupMembers(pid); len(m) < 2 {
 		t.Fatalf("expected grandchild in group, got %v", m)
 	}
-	go func() { _ = cmd.Wait() }() // reap the leader so it does not linger as zombie
+	// Reap the leader so it does not linger as a zombie. The helper's cleanup
+	// waits on the same command, so this wait must have returned before it runs.
+	reaped := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(reaped) }()
+	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL); <-reaped })
 	empty, err := TerminateVerifiedGroup(pid, id.StartTime, time.Second, 5*time.Second)
 	if err != nil || !empty {
 		t.Fatalf("empty=%v err=%v", empty, err)
