@@ -105,6 +105,25 @@ type Snapshot struct {
 	Manifest                                              Manifest
 }
 
+// ContentDigest identifies what an acquisition holds, unlike Snapshot.Digest:
+// the SHA-256 of the canonical JSON of the manifest without its two
+// acquisition times (requested_at, source_fixed_at). Two acquisitions of the
+// same commit, or of a folder whose files (paths, kinds, sizes, modes,
+// contents, exclusions) and limitations did not change, have the same
+// content digest. It is the source half of the analysis input key (A97).
+func ContentDigest(m Manifest) (string, error) {
+	m.RequestedAt, m.FixedAt = time.Time{}, time.Time{}
+	encoded, err := json.Marshal(m)
+	if err != nil {
+		return "", err
+	}
+	canonical, err := domain.CanonicalJSON(encoded)
+	if err != nil {
+		return "", err
+	}
+	return domain.Digest(canonical), nil
+}
+
 const maxManifestBytes = 16 << 20
 
 func within(root, path string) bool {

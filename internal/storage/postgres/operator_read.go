@@ -21,6 +21,9 @@ type OperatorRun struct {
 	// nil without one.
 	ReportRevision *int
 	QualityVerdict *string
+	// BasisRunID is set for a skipped run: the run whose report still
+	// stands for the same inputs (A97).
+	BasisRunID *string
 }
 
 // OperatorRuns lists runs of live projects, newest first: those of project
@@ -40,7 +43,8 @@ func (s *Store) OperatorRuns(ctx context.Context, project string, limit int) ([]
 			}
 		}
 		rows, err := tx.Query(ctx, `SELECT r.id::text,r.project_id::text,r.actor_id::text,r.project_revision,r.snapshot_id::text,r.status,r.version,r.event_sequence,r.lease_epoch,r.created_at,
-				p.name,lr.revision,lr.quality_verdict
+				p.name,lr.revision,lr.quality_verdict,
+				CASE WHEN r.status='skipped' THEN (SELECT a.inputs_basis_run_id::text FROM attempts a WHERE a.run_id=r.id AND a.inputs_decision='skip' ORDER BY a.number DESC LIMIT 1) END
 			FROM runs r
 			JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL
 			LEFT JOIN LATERAL (SELECT revision,quality_verdict FROM reports WHERE run_id=r.id ORDER BY revision DESC LIMIT 1) lr ON true
@@ -52,7 +56,7 @@ func (s *Store) OperatorRuns(ctx context.Context, project string, limit int) ([]
 		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperatorRun, error) {
 			var o OperatorRun
 			err := row.Scan(&o.ID, &o.ProjectID, &o.ActorID, &o.ProjectRevision, &o.SnapshotID, &o.Status, &o.Version, &o.EventSequence, &o.LeaseEpoch, &o.CreatedAt,
-				&o.ProjectName, &o.ReportRevision, &o.QualityVerdict)
+				&o.ProjectName, &o.ReportRevision, &o.QualityVerdict, &o.BasisRunID)
 			o.CreatedAt = o.CreatedAt.UTC()
 			return o, err
 		})

@@ -144,6 +144,25 @@ type runView struct {
 	RawEvidenceRemovedAt *time.Time `json:"raw_evidence_removed_at"`
 	// PullRequest is set for a pull-request run only.
 	PullRequest *pullRequestView `json:"pull_request,omitempty"`
+	// Skip is set for a skipped run only: the reason and the run whose
+	// report still stands (A97).
+	Skip *runSkipView `json:"skip,omitempty"`
+	// InputsReason is why the run analysed instead of skipping as unchanged
+	// (A97): a code, null when it skipped or has not decided yet.
+	InputsReason *string `json:"inputs_reason"`
+}
+
+// runSkipView explains a skipped run. BasisReport is the basis run's newest
+// report revision now, null once that run or report is gone.
+type runSkipView struct {
+	Reason      string         `json:"reason"`
+	BasisRunID  string         `json:"basis_run_id"`
+	BasisReport *basisRevision `json:"basis_report"`
+}
+
+type basisRevision struct {
+	Revision int    `json:"revision"`
+	URL      string `json:"url"`
 }
 
 // runReportView points at the newest published report revision. Its quality
@@ -177,7 +196,15 @@ func runViewOf(v postgres.RunView) runView {
 		Trigger:              triggerView{Kind: postgres.TriggerManual},
 		Progress:             progressView{Stage: string(v.Status), CompletedTasks: v.CompletedTasks, LastEventAt: v.Stages.LastEventAt, CheckedAt: v.Stages.CheckedAt},
 		RawEvidenceRemovedAt: v.RawEvidenceRemovedAt,
-		PullRequest:          pullRequestViewOf(v.PullRequest)}
+		PullRequest:          pullRequestViewOf(v.PullRequest),
+		InputsReason:         v.InputsReason}
+	if k := v.Skip; k != nil {
+		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}
+		if k.BasisReportRevision != nil {
+			out.Skip.BasisReport = &basisRevision{Revision: *k.BasisReportRevision,
+				URL: apiPrefix + "/runs/" + k.BasisRunID + "/report?revision=" + strconv.Itoa(*k.BasisReportRevision)}
+		}
+	}
 	if o := v.Origin; o != nil {
 		if o.Webhook {
 			out.Trigger = triggerView{Kind: postgres.TriggerWebhook}
@@ -245,7 +272,7 @@ func (s *Server) retryRun(q *request) {
 		if errors.Is(err, postgres.ErrProjectArchived) {
 			s.storeError(q, err)
 		} else if errors.Is(err, domain.ErrConflict) {
-			writeError(q.w, q.r, http.StatusConflict, "RUN_NOT_FINISHED", "only a finished run can run again (failed, cancelled, partial or completed)", false)
+			writeError(q.w, q.r, http.StatusConflict, "RUN_NOT_FINISHED", "only a finished run can run again (failed, cancelled, partial, completed or skipped)", false)
 		} else {
 			s.storeError(q, err)
 		}

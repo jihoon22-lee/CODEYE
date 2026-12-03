@@ -159,15 +159,16 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 | 현재 | 허용된 다음 상태 |
 |---|---|
 | `queued` | `preparing`, `failed`, `cancelled`, `cancel_requested` |
-| `preparing` | `running`, `failed`, `cancel_requested`, `recovery_required` |
+| `preparing` | `running`, `failed`, `skipped`, `cancel_requested`, `recovery_required` |
 | `running` | `finalizing`, `failed`, `cancel_requested`, `recovery_required` |
 | `finalizing` | `completed`, `partial`, `failed`, `cancel_requested`, `recovery_required` |
 | `cancel_requested` | `cancelling`, `recovery_required` |
 | `cancelling` | `cancelled`, `recovery_required` |
 | `recovery_required` | `queued`(명시적 재시도 서비스만), `failed` |
-| `completed`·`partial`·`failed`·`cancelled` | 없음(종료) |
+| `completed`·`partial`·`failed`·`cancelled`·`skipped` | 없음(종료) |
 
 - `queued` → `cancelled`는 해제되지 않은 attempt가 없을 때만 바로 간다. 그 외 활성 상태의 취소는 `cancel_requested`를 거친다. `recovery_required`인 run의 취소는 409다.
+- `skipped`는 스냅샷이 없는 `preparing`에서만 간다. 예약 실행의 입력이 그 예약의 직전 분석과 같다고 controller가 정한 run이며 snapshot·task·보고서가 없다. 완료가 아니고 분석으로 세지 않는다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)).
 - `completed`·`partial`은 `finalizing`에서만 간다. 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 `completed`나 `partial`을 정한다([보고서](REPORT.md)).
 - `completed`는 요청한 필수 작업이 성공하고 산출물이 게시된 상태다. `partial`은 읽을 수 있는 결과가 있으나 필수 작업 일부가 수행되지 않은 상태다. `failed`는 입력 확보 실패 등으로 의미 있는 결과가 없는 상태다. 탐색만 성공하고 정적 분석이 모두 실패한 실행도 탐색 사실이 남으므로 `partial`이다.
 - 선택 작업의 실패도 보고서에 드러낸다.
@@ -530,8 +531,8 @@ task key와 단계의 대응:
 
 | 단계 | 상태 |
 |---|---|
-| `source` | `queued`이면 `waiting`. snapshot이 고정되면 `succeeded`. snapshot 없이 `cancelled`로 끝나면 `cancelled`, 다른 종료 상태로 끝나면 `failed`. 그 밖(확보 중, snapshot 없이 취소·복구 진행 중)은 `running`. |
-| `report` | `queued`·`preparing`·`running`이면 `waiting`, `finalizing`이면 `running`. 현재 attempt의 보고서 리비전이 게시되면 `succeeded`. 취소·복구 진행 중이면 finalizing에 도달했을 때 `running`, 아니면 `waiting`. 게시 없이 `cancelled`면 `cancelled`, 다른 종료면 `failed`(게시 거부 사유를 붙인다). |
+| `source` | `queued`이면 `waiting`. snapshot이 고정되거나 입력이 같아 `skipped`로 끝나면 `succeeded`. snapshot 없이 `cancelled`로 끝나면 `cancelled`, 다른 종료 상태로 끝나면 `failed`. 그 밖(확보 중, snapshot 없이 취소·복구 진행 중)은 `running`. |
+| `report` | `queued`·`preparing`·`running`이면 `waiting`, `finalizing`이면 `running`. 현재 attempt의 보고서 리비전이 게시되면 `succeeded`. 취소·복구 진행 중이면 finalizing에 도달했을 때 `running`, 아니면 `waiting`. 게시 없이 `cancelled`면 `cancelled`, `skipped`면 `skipped`(사유 `inputs_unchanged`, 다른 단계도 같다), 다른 종료면 `failed`(게시 거부 사유를 붙인다). |
 
 ### 검토 대상이 없는 역할
 

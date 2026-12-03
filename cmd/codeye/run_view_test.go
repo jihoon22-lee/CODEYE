@@ -148,3 +148,35 @@ func TestRunListStatusReport(t *testing.T) {
 		t.Fatalf("report of an unfinished run: %d %q %q", code, out, stderr)
 	}
 }
+
+// TC-496: codeye run status explains a skipped run and names the run whose
+// report stands (A97).
+func TestRunStatusShowsSkippedRun(t *testing.T) {
+	rev := 2
+	basis := domain.NewID()
+	v := postgres.RunView{Run: postgres.Run{ID: domain.NewID(), ProjectID: domain.NewID(), Status: domain.RunSkipped},
+		Origin: &postgres.RunOrigin{ScheduleID: domain.NewID()},
+		Skip:   &postgres.RunSkip{Reason: "inputs_unchanged", BasisRunID: basis, BasisReportRevision: &rev}}
+	var out bytes.Buffer
+	printRunStatus(&out, v, "demo")
+	for _, want := range []string{"status   skipped", "skipped  inputs_unchanged; run " + basis + " report revision 2 stands", "report   none (skipped)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in\n%s", want, out.String())
+		}
+	}
+	v.Skip.BasisReportRevision = nil
+	out.Reset()
+	printRunStatus(&out, v, "demo")
+	if !strings.Contains(out.String(), "has no report any more") {
+		t.Fatalf("basis gone:\n%s", out.String())
+	}
+	// A scheduled run that analysed says why it did not skip.
+	why := "basis_report_not_repeatable:limitation:analysis_artifact_missing"
+	analysed := postgres.RunView{Run: postgres.Run{ID: domain.NewID(), ProjectID: domain.NewID(), Status: domain.RunPartial},
+		Origin: &postgres.RunOrigin{ScheduleID: domain.NewID()}, InputsReason: &why}
+	out.Reset()
+	printRunStatus(&out, analysed, "demo")
+	if !strings.Contains(out.String(), "inputs   analysed, not skipped: "+why) {
+		t.Fatalf("analysed reason:\n%s", out.String())
+	}
+}

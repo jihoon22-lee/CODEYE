@@ -43,7 +43,7 @@ type RetentionPlan struct {
 const retentionCandidates = `SELECT a.id::text,a.run_id::text,a.role,a.sha256,a.storage_key,a.size_bytes,a.created_at
 	FROM artifacts a JOIN runs r ON r.id=a.run_id
 	WHERE a.finalized AND a.storage_key IS NOT NULL AND a.content_removed_at IS NULL AND a.role=ANY($1)
-	AND a.created_at<$2 AND r.status IN ('completed','partial','failed','cancelled')
+	AND a.created_at<$2 AND r.status IN ('completed','partial','failed','cancelled','skipped')
 	ORDER BY a.created_at,a.id`
 
 // PlanRetention lists what ApplyRetention would remove for olderThan

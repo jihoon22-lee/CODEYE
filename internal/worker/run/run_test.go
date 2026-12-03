@@ -64,7 +64,10 @@ type fakeAgent struct {
 	mu   sync.Mutex
 	msgs []any
 	// staleOn: reply stale_attempt to the first event of this kind.
-	staleOn   string
+	staleOn string
+	// inputs answers inputs_identified: "skip", "analyse" or "invalid" (a
+	// controller that predates the event).
+	inputs    string
 	started   chan *workerproto.ProcessStarted
 	complete  chan *workerproto.Complete
 	ready     chan *workerproto.Ready
@@ -76,12 +79,18 @@ type fakeAgent struct {
 
 func startWorker(t *testing.T, h analysis.Handler) (*fakeAgent, io.WriteCloser, chan int, *syncWriter) {
 	t.Helper()
+	return startWorkerWith(t, h, nil)
+}
+
+// startWorkerWith starts a worker whose Config.AttemptEnvironment is env.
+func startWorkerWith(t *testing.T, h analysis.Handler, env func(string) (json.RawMessage, error)) (*fakeAgent, io.WriteCloser, chan int, *syncWriter) {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	done := make(chan int, 1)
 	transcript := &syncWriter{b: &strings.Builder{}}
 	go func() {
-		code := Main(context.Background(), Config{In: inR, Out: outW, Handlers: func(context.Context, *workerproto.Hello, executor.Runner) ([]analysis.Handler, []string, error) {
+		code := Main(context.Background(), Config{In: inR, Out: outW, AttemptEnvironment: env, Handlers: func(context.Context, *workerproto.Hello, executor.Runner) ([]analysis.Handler, []string, error) {
 			if h == nil {
 				return nil, nil, nil
 			}
@@ -139,6 +148,17 @@ func (fa *fakeAgent) loop() {
 			var resp nodeproto.EventResponse
 			resp.Sequence = 1
 			switch v.Kind {
+			case nodeproto.EventInputsIdentified:
+				if fa.inputs == "invalid" {
+					_ = fa.conn.ReplyError(v.ID, workerproto.ErrInvalid)
+					continue
+				}
+				d := fa.inputs
+				resp.InputsDecision = &d
+				if d == nodeproto.InputsSkip {
+					basis := domain.NewID()
+					resp.BasisRunID = &basis
+				}
 			case nodeproto.EventSnapshotFixed:
 				id := domain.NewID()
 				resp.SnapshotID = &id

@@ -15,6 +15,9 @@ const (
 	RunPartial          RunStatus = "partial"
 	RunFailed           RunStatus = "failed"
 	RunCancelled        RunStatus = "cancelled"
+	// RunSkipped: a scheduled run whose analysis inputs equal those of its
+	// schedule's previous run, so it ended without analysing (A97).
+	RunSkipped RunStatus = "skipped"
 )
 
 // Valid reports whether s is a known run status.
@@ -26,7 +29,7 @@ func (s RunStatus) Valid() bool {
 // Terminal reports whether s is a final state that can no longer change.
 func (s RunStatus) Terminal() bool {
 	switch s {
-	case RunCompleted, RunPartial, RunFailed, RunCancelled:
+	case RunCompleted, RunPartial, RunFailed, RunCancelled, RunSkipped:
 		return true
 	}
 	return false
@@ -37,11 +40,13 @@ func (s RunStatus) Terminal() bool {
 //   - queued/preparing -> failed covers pre-acquire failures (no snapshot yet).
 //   - queued -> cancelled is a shortcut valid only when the service has
 //     confirmed no execution child exists; the guard is the caller's duty.
+//   - preparing -> skipped only before a snapshot is fixed, when the
+//     controller decided that the inputs are unchanged (A97).
 //   - recovery_required -> queued is an explicit, guarded service retry; it is
 //     never an automatic requeue.
 var runTransitions = map[RunStatus][]RunStatus{
 	RunQueued:           {RunPreparing, RunFailed, RunCancelled, RunCancelRequested},
-	RunPreparing:        {RunRunning, RunFailed, RunCancelRequested, RunRecoveryRequired},
+	RunPreparing:        {RunRunning, RunFailed, RunCancelRequested, RunRecoveryRequired, RunSkipped},
 	RunRunning:          {RunFinalizing, RunFailed, RunCancelRequested, RunRecoveryRequired},
 	RunFinalizing:       {RunCompleted, RunPartial, RunFailed, RunCancelRequested, RunRecoveryRequired},
 	RunCancelRequested:  {RunCancelling, RunRecoveryRequired},
@@ -51,6 +56,7 @@ var runTransitions = map[RunStatus][]RunStatus{
 	RunPartial:          nil,
 	RunFailed:           nil,
 	RunCancelled:        nil,
+	RunSkipped:          nil,
 }
 
 // CanTransitionRun reports whether a run may move from one state to another.

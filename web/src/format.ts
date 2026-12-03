@@ -1,7 +1,8 @@
 import { ApiError } from './api';
 import { ko as t } from './locales/ko';
 
-export const TERMINAL_RUN = new Set(['completed', 'partial', 'failed', 'cancelled']);
+// skipped: a scheduled run whose inputs equal its schedule's previous analysis; it is final, not completed.
+export const TERMINAL_RUN = new Set(['completed', 'partial', 'failed', 'cancelled', 'skipped']);
 const CANCELLABLE_RUN = new Set(['queued', 'preparing', 'running', 'finalizing']);
 
 export const isKnownRunStatus = (status: string) => Object.hasOwn(t.runs.statusLabels, status);

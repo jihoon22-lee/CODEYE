@@ -106,6 +106,16 @@ func (s *Store) RecordAttemptEvent(ctx context.Context, node string, o Ownership
 				return out, err
 			}
 			out.SnapshotID = &id
+		case nodeproto.EventInputsIdentified:
+			var p nodeproto.InputsIdentifiedPayload
+			if domain.DecodeStrict(ev.Payload, &p) != nil {
+				return out, domain.ErrInvalid
+			}
+			decision, basis, err := recordInputs(ctx, tx, &r, a, p)
+			if err != nil {
+				return out, err
+			}
+			out.InputsDecision, out.BasisRunID = &decision, basis
 		case nodeproto.EventTaskCreated:
 			var p nodeproto.TaskCreatedPayload
 			if domain.DecodeStrict(ev.Payload, &p) != nil || !nodeproto.ValidTaskKey(p.Key) || (p.Stage != nil && !domain.Stage(*p.Stage).Valid()) || (p.Weight != nil && !validWeight(*p.Weight)) {

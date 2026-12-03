@@ -27,7 +27,8 @@
         "completed",
         "partial",
         "failed",
-        "cancelled"
+        "cancelled",
+        "skipped"
       ]
     },
     "task_status": {

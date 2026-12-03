@@ -14,6 +14,8 @@
         "scope": {"kind": "full"}
       },
       "version": 1,
+      "skip_unchanged": null,
+      "skips_unchanged": true,
       "next_run_at": "2026-11-19T03:00:00Z",
       "created_at": "2026-11-10T08:30:00Z",
       "updated_at": "2026-11-10T08:30:00Z",
@@ -23,7 +25,10 @@
         "reason": null,
         "missed_from": null,
         "decided_at": "2026-11-18T03:00:01Z",
-        "run_id": "7b3e9c14-2f6a-4d8b-9e01-5c4a3f2d1e60"
+        "run_id": "7b3e9c14-2f6a-4d8b-9e01-5c4a3f2d1e60",
+        "run_status": "running",
+        "basis_run_id": null,
+        "inputs_reason": "inputs_changed:source"
       },
       "pending_occurrence": null
     },
@@ -41,6 +46,8 @@
         "scope": {"kind": "full"}
       },
       "version": 3,
+      "skip_unchanged": false,
+      "skips_unchanged": false,
       "next_run_at": null,
       "created_at": "2026-11-01T01:00:00Z",
       "updated_at": "2026-11-17T09:00:00Z",
@@ -50,7 +57,42 @@
         "reason": "overlap_active",
         "missed_from": null,
         "decided_at": "2026-11-17T07:30:02Z",
-        "run_id": null
+        "run_id": null,
+        "run_status": null,
+        "basis_run_id": null,
+        "inputs_reason": null
+      },
+      "pending_occurrence": null
+    },
+    {
+      "id": "6c8e0a2b-4d6f-4a1c-9e3b-5d7f9a1c3e57",
+      "project_id": "a2c4e6f8-1b3d-4f5a-8c7e-9d0b2a4c6e81",
+      "cron": "@daily",
+      "timezone": "UTC",
+      "overlap": "coalesce_latest",
+      "misfire": "latest_once",
+      "enabled": true,
+      "run": {
+        "profile": "deep-review",
+        "source_policy": "latest_at_acquire",
+        "scope": {"kind": "full"}
+      },
+      "version": 2,
+      "skip_unchanged": true,
+      "skips_unchanged": true,
+      "next_run_at": "2026-11-19T00:00:00Z",
+      "created_at": "2026-11-12T00:10:00Z",
+      "updated_at": "2026-11-12T00:12:00Z",
+      "last_occurrence": {
+        "scheduled_for": "2026-11-18T00:00:00Z",
+        "state": "enqueued",
+        "reason": null,
+        "missed_from": null,
+        "decided_at": "2026-11-18T00:00:01Z",
+        "run_id": "9d1f3b5a-7c9e-4b2d-8f4a-6c8e0a2b4d71",
+        "run_status": "skipped",
+        "basis_run_id": "5a1c3e7f-9b2d-4e6a-8c0f-1d3b5a7c9e24",
+        "inputs_reason": null
       },
       "pending_occurrence": null
     }

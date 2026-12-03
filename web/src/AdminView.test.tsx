@@ -20,7 +20,8 @@ const ERIN = user({ id: '6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2', username: 'erin'
 const LINK = 'https://codeye.example/#launch=ONE-TIME-LINK-SECRET-0000000000000000000';
 const ROOT = { id: 'r0000000-0000-4000-8000-000000000001', label: 'team-root', created_at: '2026-11-01T00:00:00Z', grants: [{ user_id: SESSION.user_id, username: 'dana', granted_at: '2026-11-02T00:00:00Z' }] };
 
-const SETTINGS = { others_model_review: true, others_build_scripts: false, updated_at: '2026-11-20T00:00:00Z', service_origin: 'http://codeye.lan:7331',
+const SETTINGS = { others_model_review: true, others_build_scripts: false, schedule_skip_unchanged: true, schedule_skip_max_age_hours: 168,
+  updated_at: '2026-11-20T00:00:00Z', service_origin: 'http://codeye.lan:7331',
   service_addresses: [{ origin: 'http://127.0.0.1:7331', kind: 'this_machine' }, { origin: 'http://main:7331', kind: 'name' },
     { origin: 'http://codeye.lan:7331', kind: 'lan' }, { origin: 'http://100.108.34.23:7331', kind: 'vpn' }] };
 const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecked', reason: 'no_token_last_start', token_file: 'token_file_mode',
@@ -360,6 +361,43 @@ describe('shared service', () => {
     expect(calls.find(c => c.method === 'PUT' && c.url === '/api/v1/admin/settings')!.body).toEqual({ others_build_scripts: true });
     expect((document.getElementById('switch-others-build-scripts') as HTMLInputElement).checked).toBe(true);
     expect(screen.getAllByRole('status').some(x => x.textContent === a.changed)).toBe(true);
+  });
+
+  it('changes skipping unchanged scheduled runs and the basis report\'s maximum age', async () => {
+    const { calls } = await openAdmin({ 'PUT /api/v1/admin/settings': c => json(200, { ...SETTINGS, ...(c.body as object) }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const skip = screen.getByLabelText(a.scheduleSkipUnchanged) as HTMLInputElement;
+    expect(skip.checked).toBe(true);
+    fireEvent.click(skip);
+    await flush();
+    const puts = () => calls.filter(c => c.method === 'PUT' && c.url === '/api/v1/admin/settings').map(c => c.body);
+    expect(puts()).toEqual([{ schedule_skip_unchanged: false }]);
+    expect((screen.getByLabelText(a.scheduleSkipUnchanged) as HTMLInputElement).checked).toBe(false);
+    const age = screen.getByLabelText(a.scheduleSkipMaxAge) as HTMLInputElement;
+    expect(age.value).toBe('168');
+    for (const bad of ['0', '8761', '1.5', 'week']) {
+      fireEvent.change(age, { target: { value: bad } });
+      fireEvent.click(screen.getByRole('button', { name: a.scheduleSkipMaxAgeSave }));
+      await flush();
+      expect(screen.getByRole('alert').textContent).toBe(a.scheduleSkipMaxAgeInvalid);
+    }
+    expect(puts()).toHaveLength(1);
+    fireEvent.change(age, { target: { value: '24' } });
+    fireEvent.click(screen.getByRole('button', { name: a.scheduleSkipMaxAgeSave }));
+    await flush();
+    expect(puts()[1]).toEqual({ schedule_skip_max_age_hours: 24 });
+    expect((screen.getByLabelText(a.scheduleSkipMaxAge) as HTMLInputElement).value).toBe('24');
+    expect(screen.queryByText(a.scheduleSkipMaxAgeInvalid)).toBeNull();
+  });
+
+  it('shows no skip settings to a server that predates them', async () => {
+    const { schedule_skip_unchanged: _, schedule_skip_max_age_hours: __, ...older } = SETTINGS;
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, older) });
+    adminTab(a.tabs.service);
+    await flush();
+    expect(screen.queryByLabelText(a.scheduleSkipUnchanged)).toBeNull();
+    expect(screen.queryByLabelText(a.scheduleSkipMaxAge)).toBeNull();
   });
 
   it('lists every address the service answers on, grouped by network', async () => {

@@ -306,6 +306,18 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if reason := w.acquire(a); reason != "" {
 		return nodeproto.OutcomeFailed, reason, nil
 	}
+	if w.identifyInputs(a) {
+		// Nothing that could change the result changed since the schedule's
+		// previous run: no snapshot is fixed, so the fresh copy is not kept.
+		if job.Snapshot == nil && a.snapshot.Root != "" {
+			// A copy left behind takes space but changes no result; the
+			// node's retention cleanup (codeye cleanup) reclaims it. Say so.
+			if err := source.Remove(a.snapshot.Root); err != nil {
+				w.log("warn", "skipped_snapshot_not_removed", err.Error())
+			}
+		}
+		return nodeproto.OutcomeSkipped, nodeproto.ReasonInputsUnchanged, nil
+	}
 	manifestArtifact, err := w.upload(a, a.snapshot.ManifestPath, nodeproto.RoleSourceManifest, "application/vnd.codeye.source-manifest+json")
 	if err != nil {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonArtifactUploadFailed, nil

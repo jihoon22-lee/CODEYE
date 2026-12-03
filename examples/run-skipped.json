@@ -1,0 +1,120 @@
+{
+  "id": "9d1f3b5a-7c9e-4b2d-8f4a-6c8e0a2b4d71",
+  "project_id": "a2c4e6f8-1b3d-4f5a-8c7e-9d0b2a4c6e81",
+  "status": "skipped",
+  "version": 5,
+  "event_sequence": 6,
+  "trigger": {
+    "kind": "schedule",
+    "schedule_id": "6c8e0a2b-4d6f-4a1c-9e3b-5d7f9a1c3e57",
+    "scheduled_for": "2026-11-18T00:00:00Z"
+  },
+  "created_at": "2026-11-18T00:00:01Z",
+  "started_at": "2026-11-18T00:00:02Z",
+  "finished_at": "2026-11-18T00:00:09Z",
+  "duration_seconds": 7,
+  "snapshot_id": null,
+  "quality_verdict": null,
+  "inputs_reason": null,
+  "skip": {
+    "reason": "inputs_unchanged",
+    "basis_run_id": "5a1c3e7f-9b2d-4e6a-8c0f-1d3b5a7c9e24",
+    "basis_report": {
+      "revision": 1,
+      "url": "/api/v1/runs/5a1c3e7f-9b2d-4e6a-8c0f-1d3b5a7c9e24/report"
+    }
+  },
+  "progress": {
+    "stage": "skipped",
+    "plan_revision": null,
+    "completed_tasks": 0,
+    "total_tasks": null,
+    "estimated_percent": null,
+    "planned_weight": null,
+    "finished_weight": null,
+    "weight_basis": null,
+    "plan_changes": [],
+    "waiting_reason": null,
+    "detail": "recorded",
+    "stages": [
+      {
+        "key": "source",
+        "state": "succeeded",
+        "planned": null,
+        "finished": 0,
+        "succeeded": 0,
+        "counts": {},
+        "reasons": [],
+        "started_at": "2026-11-18T00:00:02Z",
+        "finished_at": null
+      },
+      {
+        "key": "environment",
+        "state": "skipped",
+        "planned": null,
+        "finished": 0,
+        "succeeded": 0,
+        "counts": {},
+        "reasons": [
+          "inputs_unchanged"
+        ],
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "key": "documents",
+        "state": "skipped",
+        "planned": null,
+        "finished": 0,
+        "succeeded": 0,
+        "counts": {},
+        "reasons": [
+          "inputs_unchanged"
+        ],
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "key": "static_analysis",
+        "state": "skipped",
+        "planned": null,
+        "finished": 0,
+        "succeeded": 0,
+        "counts": {},
+        "reasons": [
+          "inputs_unchanged"
+        ],
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "key": "code_review",
+        "state": "skipped",
+        "planned": null,
+        "finished": 0,
+        "succeeded": 0,
+        "counts": {},
+        "reasons": [
+          "inputs_unchanged"
+        ],
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "key": "report",
+        "state": "skipped",
+        "planned": null,
+        "finished": 0,
+        "succeeded": 0,
+        "counts": {},
+        "reasons": [
+          "inputs_unchanged"
+        ],
+        "started_at": null,
+        "finished_at": null
+      }
+    ],
+    "last_event_at": "2026-11-18T00:00:09Z",
+    "checked_at": "2026-11-18T00:05:00Z"
+  }
+}

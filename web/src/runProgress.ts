@@ -168,6 +168,7 @@ export function statusSentence(run: RunView): string {
   if (status === 'cancel_requested') return r.cancelRequested;
   if (status === 'cancelling') return r.cancelling;
   if (needsExplanation(status)) return failureHeadline(run).text;
+  if (status === 'skipped') return r.skipped;
   if (isTerminalRun(status)) return run.reportRevision === undefined ? r.completed : r.completedReport;
   if (status === 'preparing' || status === 'running' || status === 'finalizing') return workingSentence(run);
   return r.unknownStatus;

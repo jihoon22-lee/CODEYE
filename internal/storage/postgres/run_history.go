@@ -27,7 +27,7 @@ type RunHistoryItem struct {
 	// between them. nil before any lease.
 	StartedAt *time.Time
 	// FinishedAt is the time of the run's last event once it is terminal
-	// (completed, partial, failed, cancelled); nil otherwise.
+	// (completed, partial, failed, cancelled, skipped); nil otherwise.
 	FinishedAt *time.Time
 	// SourceRevision is the fixed snapshot's digest (a Git commit or the
 	// folder manifest's SHA-256); nil until the source is fixed.
@@ -36,6 +36,9 @@ type RunHistoryItem struct {
 	// nil without a report.
 	ReportRevision *int
 	QualityVerdict *string
+	// BasisRunID is set for a skipped run: the schedule's previous run whose
+	// report still stands for these inputs (A97).
+	BasisRunID *string
 }
 
 // RunHistoryPage is one keyset page of runs, newest first.
@@ -49,7 +52,7 @@ type runCursor struct {
 	ID        string    `json:"id"`
 }
 
-const terminalRuns = `('completed','partial','failed','cancelled')`
+const terminalRuns = `('completed','partial','failed','cancelled','skipped')`
 
 // runHistorySQL reads one page of a project's runs with one statement; each
 // lateral is an indexed per-run lookup.
@@ -58,7 +61,8 @@ const runHistorySQL = `SELECT r.id::text,r.status,r.created_at,r.schedule_id::te
 	COALESCE((r.pull_request->>'number')::int,0),
 	(SELECT max(e.created_at) FROM events e WHERE e.run_id=r.id AND e.type='attempt.leased'),
 	CASE WHEN r.status IN ` + terminalRuns + ` THEN (SELECT e.created_at FROM events e WHERE e.run_id=r.id AND e.sequence=r.event_sequence) END,
-	s.digest,rp.revision,rp.quality_verdict
+	s.digest,rp.revision,rp.quality_verdict,
+	CASE WHEN r.status='skipped' THEN (SELECT a.inputs_basis_run_id::text FROM attempts a WHERE a.run_id=r.id AND a.inputs_decision='skip' ORDER BY a.number DESC LIMIT 1) END
 	FROM runs r
 	LEFT JOIN snapshots s ON s.id=r.snapshot_id
 	LEFT JOIN LATERAL (SELECT revision,quality_verdict FROM reports WHERE run_id=r.id ORDER BY revision DESC LIMIT 1) rp ON true
@@ -103,7 +107,7 @@ func (s *Store) ListProjectRuns(ctx context.Context, actor, project, cursor stri
 				webhook      bool
 			)
 			if err := rows.Scan(&it.ID, &it.Status, &it.CreatedAt, &scheduleID, &scheduledFor, &webhook, &it.PullRequest,
-				&it.StartedAt, &it.FinishedAt, &it.SourceRevision, &it.ReportRevision, &it.QualityVerdict); err != nil {
+				&it.StartedAt, &it.FinishedAt, &it.SourceRevision, &it.ReportRevision, &it.QualityVerdict, &it.BasisRunID); err != nil {
 				return RunHistoryPage{}, err
 			}
 			if len(page.Items) == limit {

@@ -176,21 +176,38 @@ type ServiceSettings struct {
 	// administrator may run their build scripts as the service account
 	// (default false).
 	OthersBuildScripts bool
-	UpdatedAt          time.Time
+	// ScheduleSkipUnchanged is the default of every schedule that does not
+	// choose: a scheduled run whose inputs equal its schedule's previous run
+	// ends skipped instead of analysing (default true, A97).
+	ScheduleSkipUnchanged bool
+	// ScheduleSkipMaxAgeHours: a previous run whose report is older than
+	// this is never a basis, so a schedule still analyses at least this
+	// often (default 168, 1..8760).
+	ScheduleSkipMaxAgeHours int
+	UpdatedAt               time.Time
 }
+
+// Bounds of ServiceSettings.ScheduleSkipMaxAgeHours.
+const (
+	DefaultScheduleSkipMaxAgeHours = 168
+	MaxScheduleSkipMaxAgeHours     = 8760
+)
 
 // ServiceSettingsPatch changes the given switches (nil keeps a value).
 type ServiceSettingsPatch struct {
 	OthersModelReview, OthersBuildScripts *bool
+	ScheduleSkipUnchanged                 *bool
+	ScheduleSkipMaxAgeHours               *int
 }
 
 func readServiceSettings(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }) (ServiceSettings, error) {
 	var st ServiceSettings
-	err := q.QueryRow(ctx, "SELECT others_model_review,others_build_scripts,updated_at FROM service_settings WHERE id=1").Scan(&st.OthersModelReview, &st.OthersBuildScripts, &st.UpdatedAt)
+	err := q.QueryRow(ctx, "SELECT others_model_review,others_build_scripts,schedule_skip_unchanged,schedule_skip_max_age_hours,updated_at FROM service_settings WHERE id=1").
+		Scan(&st.OthersModelReview, &st.OthersBuildScripts, &st.ScheduleSkipUnchanged, &st.ScheduleSkipMaxAgeHours, &st.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ServiceSettings{OthersModelReview: true}, nil
+		return ServiceSettings{OthersModelReview: true, ScheduleSkipUnchanged: true, ScheduleSkipMaxAgeHours: DefaultScheduleSkipMaxAgeHours}, nil
 	}
 	st.UpdatedAt = st.UpdatedAt.UTC()
 	return st, err
@@ -224,6 +241,19 @@ func (s *Store) SetServiceSettings(ctx context.Context, by Principal, p ServiceS
 			next.OthersBuildScripts = *p.OthersBuildScripts
 			detail["others_build_scripts"] = next.OthersBuildScripts
 		}
+		if p.ScheduleSkipUnchanged != nil && *p.ScheduleSkipUnchanged != cur.ScheduleSkipUnchanged {
+			next.ScheduleSkipUnchanged = *p.ScheduleSkipUnchanged
+			detail["schedule_skip_unchanged"] = next.ScheduleSkipUnchanged
+		}
+		if h := p.ScheduleSkipMaxAgeHours; h != nil {
+			if *h < 1 || *h > MaxScheduleSkipMaxAgeHours {
+				return cur, domain.ErrInvalid
+			}
+			if *h != cur.ScheduleSkipMaxAgeHours {
+				next.ScheduleSkipMaxAgeHours = *h
+				detail["schedule_skip_max_age_hours"] = next.ScheduleSkipMaxAgeHours
+			}
+		}
 		if len(detail) == 0 {
 			return cur, nil
 		}
@@ -231,9 +261,12 @@ func (s *Store) SetServiceSettings(ctx context.Context, by Principal, p ServiceS
 		if !by.operator {
 			updater = by.user
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO service_settings(id,others_model_review,others_build_scripts,updated_at,updated_by) VALUES(1,$1,$2,clock_timestamp(),$3)
-			ON CONFLICT(id) DO UPDATE SET others_model_review=excluded.others_model_review,others_build_scripts=excluded.others_build_scripts,updated_at=excluded.updated_at,updated_by=excluded.updated_by
-			RETURNING updated_at`, next.OthersModelReview, next.OthersBuildScripts, updater).Scan(&next.UpdatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO service_settings(id,others_model_review,others_build_scripts,schedule_skip_unchanged,schedule_skip_max_age_hours,updated_at,updated_by)
+			VALUES(1,$1,$2,$3,$4,clock_timestamp(),$5)
+			ON CONFLICT(id) DO UPDATE SET others_model_review=excluded.others_model_review,others_build_scripts=excluded.others_build_scripts,
+				schedule_skip_unchanged=excluded.schedule_skip_unchanged,schedule_skip_max_age_hours=excluded.schedule_skip_max_age_hours,
+				updated_at=excluded.updated_at,updated_by=excluded.updated_by
+			RETURNING updated_at`, next.OthersModelReview, next.OthersBuildScripts, next.ScheduleSkipUnchanged, next.ScheduleSkipMaxAgeHours, updater).Scan(&next.UpdatedAt); err != nil {
 			return cur, err
 		}
 		next.UpdatedAt = next.UpdatedAt.UTC()
