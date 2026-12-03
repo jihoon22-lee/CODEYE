@@ -1,11 +1,13 @@
 package prcomment
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,9 +23,10 @@ import (
 // one notification). Their positions come from the pull request's patches,
 // never guessed: a finding whose location is not on a hunk stays in the
 // result comment. Each comment is recorded before the review is sent, so a
-// retry never sends it twice, and a finding (its fingerprint) is commented
-// once per pull request: a later run does not comment it again when its
-// lines moved, nor when it disappeared and came back.
+// retry never sends it twice, and an occurrence of a finding (its
+// fingerprint and ordinal) is commented once per pull request: a later run
+// does not comment it again when its lines moved, nor when it disappeared and
+// came back.
 
 // Reasons of the line comments besides the GitHub error kinds.
 const (
@@ -39,6 +42,12 @@ const (
 	// InlineReasonOutcomeUnknown: the last attempt ended without knowing
 	// whether GitHub made the review; a later attempt or run looks for it.
 	InlineReasonOutcomeUnknown = "review_outcome_unknown"
+	// InlineReasonSentElsewhere: another run of the pull request is sending
+	// the same occurrence now (it is not sent twice).
+	InlineReasonSentElsewhere = "being_sent_elsewhere"
+	// InlineReasonCommentUnavailable: the comment of the finding could not be
+	// built from the report.
+	InlineReasonCommentUnavailable = "comment_unavailable"
 )
 
 // maxReviewRequests bounds the review requests of one attempt: a review
@@ -90,18 +99,24 @@ type inlineItem struct {
 	// request); start and line the commented lines inside one hunk.
 	locStart, locEnd int
 	start, line      int
+	// ordinal is the occurrence of the fingerprint this item is claimed as.
+	ordinal int
 }
 
 // inlineResult is what the line comments of one attempt came to.
 type inlineResult struct {
 	outcome postgres.InlineOutcome
-	// onLines are the finding IDs with a line comment on the pull request
-	// (by this run or an earlier one, where their lines were then).
+	// onLines are the finding IDs with a line comment on the pull request:
+	// matched to a posted row (by this run or an earlier one, where its lines
+	// were then) or posted now.
 	onLines map[string]bool
 	// retry: the attempt should be repeated later (a rate limit, GitHub
 	// unreachable, an outcome not known yet); after is GitHub's wait.
 	retry bool
 	after time.Duration
+	// elsewhere and unavailable count the not-posted items another run is
+	// sending and those whose comment could not be built.
+	elsewhere, unavailable int
 }
 
 func (res *inlineResult) stop(state, reason string) *inlineResult {
@@ -111,7 +126,10 @@ func (res *inlineResult) stop(state, reason string) *inlineResult {
 
 // inline sends the run's line comments (or finds those an earlier attempt
 // sent). last says this is the comment's last attempt: a passing failure
-// then ends the line comments instead of asking for a retry.
+// then ends the line comments instead of asking for a retry. Every action
+// item lands in exactly one count of the outcome (posted, already posted,
+// outside the changes, over the limit, not posted), except when line
+// comments are off.
 func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j postgres.CommentJob, src postgres.CommentPreview, r *report.Report, head string, last bool) *inlineResult {
 	res := &inlineResult{outcome: postgres.InlineOutcome{Limit: src.InlineLimit}, onLines: map[string]bool{}}
 	if src.InlineLimit <= 0 {
@@ -170,47 +188,43 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 			return storeTrouble(res, len(items), last)
 		}
 	}
-	// A finding is commented once per pull request: its fingerprint is the
-	// key, wherever its lines are now (on this diff or not any more).
-	known := map[string]postgres.InlineComment{}
-	for _, row := range rows {
-		known[row.Fingerprint] = row
-	}
+
+	// An occurrence is commented once per pull request. A fingerprint is a
+	// group key, so the items of one fingerprint are paired with its rows
+	// (same file and nearest lines first): a paired item was commented
+	// already, wherever its lines are now; an item beyond the rows is a new
+	// occurrence and gets the next ordinal.
+	matched, nextOrdinal := matchOccurrences(items, rows)
 	var todo []inlineItem
-	seen := map[string]bool{}
 	unsettled := 0
-	for _, f := range items {
-		identified := f.FingerprintBasis != nil && fingerprintForm.MatchString(f.Fingerprint)
-		if identified && seen[f.Fingerprint] {
-			continue
-		}
-		seen[f.Fingerprint] = identified
-		row, commented := known[f.Fingerprint]
-		commented = commented && identified
+	for i, f := range items {
+		row, commented := matched[i]
 		switch {
 		case commented && row.State == postgres.InlinePosted && row.RunID == j.RunID:
 			res.onLines[f.ID] = true
 			res.outcome.Posted++
-			continue
 		case commented && row.State == postgres.InlinePosted:
 			res.onLines[f.ID] = true
 			res.outcome.Already++
-			continue
-		}
-		it, ok := placeOnDiff(f, hunks)
-		switch {
-		case !ok:
-			res.outcome.Outside++
-		case !commented:
-			todo = append(todo, it)
-		default:
+		case commented:
 			// Being sent (by this run's earlier attempt or another run) and
 			// no review holds it yet: not on the lines until GitHub says so,
 			// and not sent twice.
 			res.outcome.NotPosted++
 			if row.RunID == j.RunID {
 				unsettled++
+			} else {
+				res.elsewhere++
 			}
+		default:
+			it, ok := placeOnDiff(f, hunks)
+			if !ok {
+				res.outcome.Outside++
+				continue
+			}
+			nextOrdinal[f.Fingerprint]++
+			it.ordinal = nextOrdinal[f.Fingerprint]
+			todo = append(todo, it)
 		}
 	}
 	if len(todo)+res.outcome.Posted+res.outcome.Already+res.outcome.NotPosted == 0 {
@@ -223,6 +237,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 		res.outcome.Reason = InlineReasonOutcomeUnknown
 		if !last {
 			res.retry = true
+			res.outcome.NotPosted += len(todo)
 			res.outcome.State = postgres.InlineOutcomePending
 			return res
 		}
@@ -240,7 +255,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 
 	claims := make([]postgres.InlineClaim, len(todo))
 	for i, it := range todo {
-		claims[i] = postgres.InlineClaim{Fingerprint: it.f.Fingerprint, Path: it.path, LocationStart: it.locStart, LocationEnd: it.locEnd, StartLine: it.start, Line: it.line}
+		claims[i] = postgres.InlineClaim{Fingerprint: it.f.Fingerprint, Ordinal: it.ordinal, Path: it.path, LocationStart: it.locStart, LocationEnd: it.locEnd, StartLine: it.start, Line: it.line}
 	}
 	// The claim and the sending end within sendWindow of the claim whoever
 	// called (settleSending, the age a sending row needs before another
@@ -251,24 +266,30 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	if err != nil {
 		return storeTrouble(res, len(todo), last)
 	}
-	byKey := map[string]postgres.InlineComment{}
+	type occurrence struct {
+		fp      string
+		ordinal int
+	}
+	byKey := map[occurrence]postgres.InlineComment{}
 	for _, row := range claimed {
-		byKey[row.Fingerprint] = row
+		byKey[occurrence{row.Fingerprint, row.Ordinal}] = row
 	}
 	origin := commentOrigin(p.PublicOrigin, src)
 	var drafts []draft
 	for _, it := range todo {
-		row, ok := byKey[it.f.Fingerprint]
+		row, ok := byKey[occurrence{it.f.Fingerprint, it.ordinal}]
 		if !ok {
-			// Another run claimed the same finding meanwhile: it sends it.
+			// Another run claimed the same occurrence meanwhile: it sends it.
 			res.outcome.NotPosted++
+			res.elsewhere++
 			continue
 		}
 		body, err := report.BuildReviewComment(report.ReviewCommentInput{Report: *r, FindingID: it.f.ID, Link: FindingLink(origin, j.ProjectID, j.RunID, it.f.ID),
 			Marker: InlineMarker(row.ID)}, report.Korean)
 		if err != nil {
-			_ = p.Store.DropInlineComments(ctx, []string{row.ID})
+			_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), []string{row.ID})
 			res.outcome.NotPosted++
+			res.unavailable++
 			continue
 		}
 		d := draft{rowID: row.ID, findingID: it.f.ID, c: github.ReviewCommentDraft{Path: it.path, Body: body, Line: it.line, Side: github.SideRight}}
@@ -285,36 +306,132 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	return res.finish()
 }
 
-// finish names the outcome from the counts.
+// matchOccurrences pairs, fingerprint by fingerprint, the identified action
+// items with the rows recorded on the pull request: the pairs closest in
+// place first (same file and overlapping lines, then same file and nearest
+// lines, then another file), so the item that was actually commented keeps
+// its row when an occurrence was added or moved. It returns the row of each
+// paired item (by index) and, per fingerprint, the highest ordinal in use.
+func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (map[int]postgres.InlineComment, map[string]int) {
+	byFP := map[string][]postgres.InlineComment{}
+	highest := map[string]int{}
+	for _, row := range rows {
+		byFP[row.Fingerprint] = append(byFP[row.Fingerprint], row)
+		highest[row.Fingerprint] = max(highest[row.Fingerprint], row.Ordinal)
+	}
+	groups := map[string][]int{}
+	var order []string
+	for i, f := range items {
+		if !identified(f) {
+			continue
+		}
+		if _, ok := groups[f.Fingerprint]; !ok {
+			order = append(order, f.Fingerprint)
+		}
+		groups[f.Fingerprint] = append(groups[f.Fingerprint], i)
+	}
+	matched := map[int]postgres.InlineComment{}
+	for _, fp := range order {
+		recorded := byFP[fp]
+		if len(recorded) == 0 {
+			continue
+		}
+		type pair struct{ item, row, cost int }
+		var pairs []pair
+		for _, i := range groups[fp] {
+			for k, row := range recorded {
+				pairs = append(pairs, pair{i, k, placeDistance(items[i], row)})
+			}
+		}
+		slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.cost, b.cost) })
+		usedItem, usedRow := map[int]bool{}, map[int]bool{}
+		for _, pr := range pairs {
+			if usedItem[pr.item] || usedRow[pr.row] {
+				continue
+			}
+			usedItem[pr.item], usedRow[pr.row] = true, true
+			matched[pr.item] = recorded[pr.row]
+		}
+	}
+	return matched, highest
+}
+
+// placeDistance is how far an item's first ranged location is from where a
+// row recorded its finding: 0 for overlapping lines of the same file, the gap
+// in lines for the same file, and more than any gap for another file or an
+// item without a ranged location.
+func placeDistance(f report.Finding, row postgres.InlineComment) int {
+	const elsewhere = 1 << 30
+	for _, loc := range f.Locations {
+		if loc.StartLine < 1 || loc.EndLine < loc.StartLine {
+			continue
+		}
+		if loc.Path != row.Path {
+			return elsewhere
+		}
+		switch {
+		case loc.EndLine < row.LocationStart:
+			return row.LocationStart - loc.EndLine
+		case loc.StartLine > row.LocationEnd:
+			return loc.StartLine - row.LocationEnd
+		}
+		return 0
+	}
+	return elsewhere + 1
+}
+
+// identified reports a finding with an fp2 identity: without one a later run
+// could not tell it was commented.
+func identified(f report.Finding) bool {
+	return f.FingerprintBasis != nil && fingerprintForm.MatchString(f.Fingerprint)
+}
+
+// finish names the outcome from the counts. The reason is the attempt's when
+// it has one, else why items were not posted: their comment could not be
+// built, or another run is sending them. Another run sending them is not a
+// failure: alone it is "skipped", with comments of this pull request
+// "partial".
 func (res *inlineResult) finish() *inlineResult {
+	o := &res.outcome
+	if o.Reason == "" {
+		switch {
+		case res.unavailable > 0:
+			o.Reason = InlineReasonCommentUnavailable
+		case res.elsewhere > 0:
+			o.Reason = InlineReasonSentElsewhere
+		}
+	}
 	switch {
-	case res.outcome.NotPosted > 0 && res.outcome.Posted+res.outcome.Already > 0:
-		res.outcome.State = postgres.InlineOutcomePartial
-	case res.outcome.NotPosted > 0:
-		res.outcome.State = postgres.InlineOutcomeFailed
+	case o.NotPosted == 0:
+		o.State = postgres.InlineOutcomePosted
+	case o.NotPosted == res.elsewhere && o.Posted+o.Already == 0:
+		o.State = postgres.InlineOutcomeSkipped
+	case o.Posted+o.Already > 0:
+		o.State = postgres.InlineOutcomePartial
 	default:
-		res.outcome.State = postgres.InlineOutcomePosted
+		o.State = postgres.InlineOutcomeFailed
 	}
 	return res
 }
 
 // storeTrouble ends an attempt the database failed before anything was
-// sent: n placed findings were not commented.
+// sent: n findings were not commented.
 func storeTrouble(res *inlineResult, n int, last bool) *inlineResult {
+	res.outcome.NotPosted += n
 	if !last {
 		res.retry = true
 		return res.stop(postgres.InlineOutcomePending, ReasonStore)
 	}
-	res.outcome.NotPosted += n
 	return res.stop(postgres.InlineOutcomeFailed, ReasonStore)
 }
 
 // placeOnDiff maps a finding's first ranged location onto one hunk of its file:
 // the lines of the range inside the first hunk it overlaps. ok is false when
-// the file has no patch or the range touches no hunk.
+// the finding has no fp2 identity, the file has no patch or the range touches
+// no hunk. Paths are matched exactly: a report's locations are paths of the
+// repository snapshot, as GitHub's file names are.
 func placeOnDiff(f report.Finding, hunks map[string][][2]int) (inlineItem, bool) {
-	if f.FingerprintBasis == nil || !fingerprintForm.MatchString(f.Fingerprint) {
-		// Without an fp2 identity a later run could not tell it was commented.
+	if !identified(f) {
 		return inlineItem{}, false
 	}
 	for _, loc := range f.Locations {
@@ -340,13 +457,26 @@ type draft struct {
 	c                github.ReviewCommentDraft
 }
 
+// sendPart is a part of the drafts sent as one review; pair names the split
+// it came from (-1 for the whole batch).
+type sendPart struct {
+	ds   []draft
+	pair int
+}
+
 // send creates the review of drafts. A 422 splits the batch to find the
-// comment GitHub refuses (at most maxReviewRequests reviews); a refusal of
-// the review itself ends it; an unknown outcome keeps the rows for the next
-// attempt, which looks for the review first.
+// comment GitHub refuses (at most maxReviewRequests reviews, halves in the
+// order they were made); a refusal of the review itself ends it; an unknown
+// outcome (no answer, a server error, a 2xx that cannot be read) keeps the
+// rows for the next attempt, which looks for the review first. A 422 that
+// says the endpoint is limited, or both halves of a split refused with no
+// comment singled out and no review made yet, is a rate limit: GitHub is
+// refusing the endpoint, not a line, so splitting stops (on the last attempt
+// the split goes on, there being no later one).
 func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJob, batch string, drafts []draft, res *inlineResult, last bool) {
-	queue := [][]draft{drafts}
-	requests := 0
+	queue := []sendPart{{ds: drafts, pair: -1}}
+	requests, made, pairs := 0, 0, 0
+	refusedHalves := map[int]int{}
 	drop := func(ds []draft) {
 		ids := make([]string, len(ds))
 		for i, d := range ds {
@@ -355,24 +485,25 @@ func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJ
 		_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), ids)
 	}
 	// stop ends the attempt: the parts not sent yet are dropped (GitHub has
-	// none of them) and counted with part as not posted, unless the attempt
-	// is to be repeated.
+	// none of them) and counted with part as not posted; keepPart keeps
+	// part's rows (GitHub may have made its review).
 	stop := func(part []draft, keepPart bool, state, reason string, retry bool) {
 		left := len(part)
 		for _, q := range queue {
-			drop(q)
-			left += len(q)
+			drop(q.ds)
+			left += len(q.ds)
 		}
+		queue = nil
 		if !keepPart {
 			drop(part)
 		}
 		res.outcome.Reason = reason
+		res.outcome.NotPosted += left
 		if retry {
 			res.retry = true
 			res.outcome.State = postgres.InlineOutcomePending
 			return
 		}
-		res.outcome.NotPosted += left
 		res.outcome.State = state
 		if state == postgres.InlineOutcomeFailed && res.outcome.Posted+res.outcome.Already > 0 {
 			res.outcome.State = postgres.InlineOutcomePartial
@@ -381,24 +512,25 @@ func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJ
 	for len(queue) > 0 {
 		part := queue[0]
 		queue = queue[1:]
-		if len(part) == 0 {
+		if len(part.ds) == 0 {
 			continue
 		}
 		if requests == maxReviewRequests {
-			drop(part)
-			res.outcome.NotPosted += len(part)
+			drop(part.ds)
+			res.outcome.NotPosted += len(part.ds)
 			res.outcome.Reason = InlineReasonReviewRejected
 			continue
 		}
 		requests++
-		comments := make([]github.ReviewCommentDraft, len(part))
-		for i, d := range part {
+		comments := make([]github.ReviewCommentDraft, len(part.ds))
+		for i, d := range part.ds {
 			comments[i] = d.c
 		}
 		rv, err := c.CreateReview(ctx, j.Pin.Repository, j.Pin.Number, github.ReviewRequest{CommitID: j.Pin.HeadSHA, Event: github.ReviewEventComment,
-			Body: reviewBody(len(part), batch), Comments: comments})
+			Body: reviewBody(len(part.ds), batch), Comments: comments})
 		if err == nil && rv.ID > 0 {
-			p.recordReview(ctx, c, j, rv, part, res)
+			made++
+			p.recordReview(ctx, c, j, rv, part.ds, res)
 			continue
 		}
 		var e *github.Error
@@ -409,23 +541,35 @@ func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJ
 		}
 		kind := github.KindOf(err)
 		switch {
-		case err == nil || kind == github.KindUnavailable || (kind == github.KindInvalid && (status == 0 || status >= 500)):
-			// No answer, a server error or an answer that cannot be read: the
-			// review may exist. Its rows stay; the next attempt (or a later
-			// run) looks for the batch's review before sending anything.
-			stop(part, true, postgres.InlineOutcomeFailed, InlineReasonOutcomeUnknown, !last)
+		case err == nil || kind == github.KindUnavailable || (kind == github.KindInvalid && (status == 0 || status >= 500 || (status >= 200 && status <= 299))):
+			// No answer, a server error, or a 2xx CODEYE cannot read (no
+			// usable review ID): the review may exist. Its rows stay; the next
+			// attempt (or a later run) looks for the batch's review before
+			// sending anything.
+			stop(part.ds, true, postgres.InlineOutcomeFailed, InlineReasonOutcomeUnknown, !last)
 			return
-		case status == 422 || kind == github.KindTooLarge:
+		case kind != github.KindRateLimited && (status == 422 || kind == github.KindTooLarge):
 			// GitHub refused a comment of the review (a line not in its diff):
 			// halves are sent on their own to keep the others.
-			if len(part) == 1 {
-				drop(part)
+			if len(part.ds) == 1 {
+				drop(part.ds)
 				res.outcome.NotPosted++
 				res.outcome.Reason = InlineReasonReviewRejected
 				continue
 			}
-			half := len(part) / 2
-			queue = append([][]draft{part[:half], part[half:]}, queue...)
+			if part.pair >= 0 {
+				refusedHalves[part.pair]++
+				if refusedHalves[part.pair] == 2 && made == 0 && !last {
+					// Both halves refused, nothing singled out, nothing made:
+					// the endpoint, not a line, is refused.
+					res.after = time.Minute
+					stop(part.ds, false, postgres.InlineOutcomeFailed, github.KindRateLimited, true)
+					return
+				}
+			}
+			half := len(part.ds) / 2
+			queue = append(queue, sendPart{ds: part.ds[:half], pair: pairs}, sendPart{ds: part.ds[half:], pair: pairs})
+			pairs++
 		default:
 			// GitHub answered and made nothing: a refused token, a missing
 			// permission, a vanished pull request, a rate limit.
@@ -437,7 +581,7 @@ func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJ
 			if retry && e != nil {
 				res.after = e.RetryAfter
 			}
-			stop(part, false, postgres.InlineOutcomeFailed, reason, retry)
+			stop(part.ds, false, postgres.InlineOutcomeFailed, reason, retry)
 			return
 		}
 	}

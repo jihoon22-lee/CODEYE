@@ -1,8 +1,10 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,8 +40,13 @@ var fingerprintForm = regexp.MustCompile(`^fp2:[0-9a-f]{64}$`)
 type InlineComment struct {
 	ID, RunID   string
 	Fingerprint string
-	CommitSHA   string
-	Path        string
+	// Ordinal tells apart the occurrences of one fingerprint on the pull
+	// request (a fingerprint is a group key: two diagnostics with the same
+	// rule and message in one file share one): 1, 2, … in the order they
+	// were first commented.
+	Ordinal   int
+	CommitSHA string
+	Path      string
 	// LocationStart and LocationEnd are the finding's own range (its
 	// identity on the pull request); StartLine and Line the commented lines.
 	LocationStart, LocationEnd int
@@ -56,7 +63,9 @@ type InlineComment struct {
 // InlineClaim is a line comment a run is about to send: the finding's
 // own range and the lines the comment goes on.
 type InlineClaim struct {
-	Fingerprint, Path          string
+	Fingerprint, Path string
+	// Ordinal is the occurrence of the fingerprint the claim is for.
+	Ordinal                    int
 	LocationStart, LocationEnd int
 	StartLine, Line            int
 }
@@ -81,14 +90,14 @@ type InlineOutcome struct {
 	ReviewURL string
 }
 
-const inlineColumns = "id::text,run_id::text,fingerprint,commit_sha,path,location_start,location_end,start_line,line,state,batch_id::text,review_id,comment_id,comment_url,updated_at"
+const inlineColumns = "id::text,run_id::text,fingerprint,ordinal,commit_sha,path,location_start,location_end,start_line,line,state,batch_id::text,review_id,comment_id,comment_url,updated_at"
 
 func scanInline(rows pgx.Rows) ([]InlineComment, error) {
 	defer rows.Close()
 	var out []InlineComment
 	for rows.Next() {
 		var c InlineComment
-		if err := rows.Scan(&c.ID, &c.RunID, &c.Fingerprint, &c.CommitSHA, &c.Path, &c.LocationStart, &c.LocationEnd, &c.StartLine, &c.Line, &c.State, &c.BatchID, &c.ReviewID, &c.CommentID, &c.CommentURL, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.RunID, &c.Fingerprint, &c.Ordinal, &c.CommitSHA, &c.Path, &c.LocationStart, &c.LocationEnd, &c.StartLine, &c.Line, &c.State, &c.BatchID, &c.ReviewID, &c.CommentID, &c.CommentURL, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		c.UpdatedAt = c.UpdatedAt.UTC()
@@ -112,28 +121,34 @@ func (s *Store) PullRequestInlineComments(ctx context.Context, runID string) ([]
 }
 
 // ClaimInlineComments records the line comments runID is about to send on
-// commit as one batch (state sending). A claim whose finding (fingerprint)
-// already has a row on the pull request is skipped, wherever that row's
-// lines are: a finding is commented once per pull request. The rows inserted
-// are returned, in the order of claims.
+// commit as one batch (state sending). A claim whose occurrence (fingerprint
+// and ordinal) already has a row on the pull request is skipped, wherever
+// that row's lines are: an occurrence is commented once per pull request.
+// The claims are inserted in the order of their key, so two runs claiming
+// overlapping occurrences wait for each other instead of deadlocking. The
+// rows inserted are returned in that order.
 func (s *Store) ClaimInlineComments(ctx context.Context, runID, commit string, claims []InlineClaim) (string, []InlineComment, error) {
 	if !validIDs(runID) || !domain.ValidObjectID(commit) {
 		return "", nil, domain.ErrInvalid
 	}
 	for _, c := range claims {
-		if !fingerprintForm.MatchString(c.Fingerprint) || c.Path == "" || len(c.Path) > 4096 || c.LocationStart < 1 || c.LocationEnd < c.LocationStart ||
+		if !fingerprintForm.MatchString(c.Fingerprint) || c.Ordinal < 1 || c.Path == "" || len(c.Path) > 4096 || c.LocationStart < 1 || c.LocationEnd < c.LocationStart ||
 			c.StartLine < c.LocationStart || c.Line < c.StartLine || c.Line > c.LocationEnd {
 			return "", nil, domain.ErrInvalid
 		}
 	}
+	sorted := slices.Clone(claims)
+	slices.SortFunc(sorted, func(a, b InlineClaim) int {
+		return cmp.Or(strings.Compare(a.Fingerprint, b.Fingerprint), cmp.Compare(a.Ordinal, b.Ordinal))
+	})
 	batch := domain.NewID()
 	rows, err := transaction(ctx, s, func(tx pgx.Tx) ([]InlineComment, error) {
 		var out []InlineComment
-		for _, c := range claims {
-			r, err := tx.Query(ctx, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,commit_sha,path,location_start,location_end,start_line,line,state,batch_id)
-				SELECT $2,c.project_id,c.run_id,c.repository,c.number,$3,$4,$5,$6,$7,$8,$9,'sending',$10 FROM pull_request_comments c WHERE c.run_id=$1
-				ON CONFLICT (project_id,repository,number,fingerprint) DO NOTHING
-				RETURNING `+inlineColumns, runID, domain.NewID(), c.Fingerprint, commit, c.Path, c.LocationStart, c.LocationEnd, c.StartLine, c.Line, batch)
+		for _, c := range sorted {
+			r, err := tx.Query(ctx, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,ordinal,commit_sha,path,location_start,location_end,start_line,line,state,batch_id)
+				SELECT $2,c.project_id,c.run_id,c.repository,c.number,$3,$11,$4,$5,$6,$7,$8,$9,'sending',$10 FROM pull_request_comments c WHERE c.run_id=$1
+				ON CONFLICT (project_id,repository,number,fingerprint,ordinal) DO NOTHING
+				RETURNING `+inlineColumns, runID, domain.NewID(), c.Fingerprint, commit, c.Path, c.LocationStart, c.LocationEnd, c.StartLine, c.Line, batch, c.Ordinal)
 			if err != nil {
 				return nil, err
 			}

@@ -4,11 +4,13 @@
 -- 기존 행은 바꾸지 않는다.
 
 -- ---------------------------------------------------------------------------
--- pull_request_inline_comments: 프로젝트·pull request·발견 식별(fp2)마다 줄 댓글 하나
+-- pull_request_inline_comments: 프로젝트·pull request·발견 식별(fp2)의 occurrence마다 줄 댓글 하나
 -- ---------------------------------------------------------------------------
 -- 결과 댓글을 게시하는 controller가 줄 댓글을 review 하나로 보내기 전에 이 행을 state='sending'으로 잡고, GitHub가
 -- review를 만들었다고 답하면 'posted'와 review·댓글 ID를 적는다. 한 발견은 pull request마다 한 번만 댓글을 단다
--- (unique): 뒤의 커밋에서 줄이나 경로가 옮겨져도, 사라졌다가 다시 나타나도 다시 쓰지 않는다. 발견 자신의 위치(경로·줄
+-- (unique): 뒤의 커밋에서 줄이나 경로가 옮겨져도, 사라졌다가 다시 나타나도 다시 쓰지 않는다. fingerprint는 묶음 열쇠라
+-- (한 파일의 같은 규칙·메시지 진단 둘은 같은 fingerprint) ordinal(1, 2, …)로 같은 fingerprint의 occurrence를 가른다.
+-- 보고서에 같은 fingerprint의 조치 항목이 이미 적힌 행보다 많으면 넘는 것이 새 occurrence다. 발견 자신의 위치(경로·줄
 -- 범위)와 댓글이 실제로 붙은 줄(hunk 안으로 줄인 범위)은 기록으로 남긴다. review 본문의 숨은 표지에는 batch_id만,
 -- 댓글마다의 표지에는 이 행의 id만 들어간다(fingerprint는 공개 저장소에서 추측 확인 수단이 되므로 넣지 않는다).
 -- 결과를 알 수 없는 실패(시간 초과, 연결 끊김) 뒤의 시도는 플랫폼 계정이 쓴 review에서 batch 표지를 먼저 찾아
@@ -25,6 +27,8 @@ CREATE TABLE pull_request_inline_comments (
     repository  text        NOT NULL CHECK (char_length(repository) BETWEEN 3 AND 512),
     number      integer     NOT NULL CHECK (number > 0),
     fingerprint text        NOT NULL CHECK (fingerprint ~ '^fp2:[0-9a-f]{64}$'),
+    -- 같은 fingerprint의 몇 번째 occurrence인지(처음 댓글을 단 순서).
+    ordinal     integer     NOT NULL CHECK (ordinal >= 1),
     -- review의 commit_id로 보낸 head와 댓글의 head 쪽 위치.
     commit_sha  text        NOT NULL CHECK (commit_sha ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'),
     path        text        NOT NULL CHECK (char_length(path) BETWEEN 1 AND 4096),
@@ -40,7 +44,7 @@ CREATE TABLE pull_request_inline_comments (
     comment_url text        NULL CHECK (comment_url IS NULL OR (char_length(comment_url) <= 2048 AND comment_url ~ '^https://')),
     created_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
-    UNIQUE (project_id, repository, number, fingerprint),
+    UNIQUE (project_id, repository, number, fingerprint, ordinal),
     FOREIGN KEY (project_id, run_id) REFERENCES runs (project_id, id) ON DELETE RESTRICT,
     CHECK (state = 'sending' OR review_id IS NOT NULL)
 );

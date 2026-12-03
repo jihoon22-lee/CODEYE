@@ -26,7 +26,7 @@ import (
 // from repeating them, and every failure recorded without claiming a post.
 
 // memInline are the line-comment rows of the in-memory store (one pull
-// request), unique per fingerprint like the table; mu lets two posters share
+// request), unique per fingerprint and ordinal like the table; mu lets two posters share
 // them.
 type memInline struct {
 	mu   sync.Mutex
@@ -50,14 +50,17 @@ func (m *memStore) ClaimInlineComments(_ context.Context, run, commit string, cl
 	for _, c := range claims {
 		dup := false
 		for _, r := range m.inline.rows {
-			if r.Fingerprint == c.Fingerprint {
+			if r.Fingerprint == c.Fingerprint && r.Ordinal == c.Ordinal {
 				dup = true
 			}
 		}
 		if dup {
 			continue
 		}
-		row := postgres.InlineComment{ID: domain.NewID(), RunID: run, Fingerprint: c.Fingerprint, CommitSHA: commit, Path: c.Path, LocationStart: c.LocationStart, LocationEnd: c.LocationEnd,
+		if c.Ordinal < 1 {
+			return "", nil, fmt.Errorf("no ordinal")
+		}
+		row := postgres.InlineComment{ID: domain.NewID(), RunID: run, Fingerprint: c.Fingerprint, Ordinal: c.Ordinal, CommitSHA: commit, Path: c.Path, LocationStart: c.LocationStart, LocationEnd: c.LocationEnd,
 			StartLine: c.StartLine, Line: c.Line,
 			State: postgres.InlineSending, BatchID: batch, UpdatedAt: m.clock()}
 		m.inline.rows = append(m.inline.rows, row)
@@ -480,12 +483,13 @@ func TestLineCommentBeingSentElsewhere(t *testing.T) {
 	m := newMem()
 	m.now = time.Now
 	f := finding(1, "high", "svc/a.go", 2, 2)
-	if _, _, err := m.ClaimInlineComments(context.Background(), runB, headA, []postgres.InlineClaim{{Fingerprint: f.Fingerprint, Path: "svc/a.go", LocationStart: 2, LocationEnd: 2, StartLine: 2, Line: 2}}); err != nil {
+	if _, _, err := m.ClaimInlineComments(context.Background(), runB, headA, []postgres.InlineClaim{{Ordinal: 1, Fingerprint: f.Fingerprint, Path: "svc/a.go", LocationStart: 2, LocationEnd: 2, StartLine: 2, Line: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	p := inlinePoster(fake, m)
 	res := p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 1), source(runA, 10), &report.Report{Findings: []report.Finding{f}}, headA, false)
-	if res.onLines[f.ID] || res.outcome.Posted+res.outcome.Already != 0 || res.outcome.NotPosted != 1 || len(fake.Reviews("acme/widget", 7)) != 0 {
+	if res.onLines[f.ID] || res.outcome.Posted+res.outcome.Already != 0 || res.outcome.NotPosted != 1 || len(fake.Reviews("acme/widget", 7)) != 0 ||
+		res.outcome.State != postgres.InlineOutcomeSkipped || res.outcome.Reason != InlineReasonSentElsewhere {
 		t.Fatalf("%+v", res.outcome)
 	}
 }
@@ -677,7 +681,7 @@ func TestLineCommentsSettleBeforeSendingAgain(t *testing.T) {
 	r := &report.Report{Findings: []report.Finding{f}}
 	claim := func(at time.Time) {
 		m.now = func() time.Time { return at }
-		if _, _, err := m.ClaimInlineComments(context.Background(), runA, headA, []postgres.InlineClaim{{Fingerprint: f.Fingerprint, Path: "svc/a.go", LocationStart: 2, LocationEnd: 2, StartLine: 2, Line: 2}}); err != nil {
+		if _, _, err := m.ClaimInlineComments(context.Background(), runA, headA, []postgres.InlineClaim{{Ordinal: 1, Fingerprint: f.Fingerprint, Path: "svc/a.go", LocationStart: 2, LocationEnd: 2, StartLine: 2, Line: 2}}); err != nil {
 			t.Fatal(err)
 		}
 		m.now = nil

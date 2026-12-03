@@ -137,7 +137,7 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, repo strin
 	}
 	s.reviews[key(repo, n)] = append(s.reviews[key(repo, n)], rv)
 	out := s.reviewJSON(repo, n, rv)
-	lose, delay := s.reviewLoseAnswer, s.reviewDelay
+	lose, delay, raw := s.reviewLoseAnswer, s.reviewDelay, s.reviewRaw
 	s.mu.Unlock()
 	if delay > 0 {
 		select {
@@ -148,6 +148,12 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, repo strin
 	}
 	if lose {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"message": "Server Error"})
+		return
+	}
+	if raw != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

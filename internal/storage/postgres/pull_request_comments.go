@@ -152,7 +152,10 @@ func (s *Store) FinishPullRequestComment(ctx context.Context, runID string, o Co
 		if o.RetryAt.IsZero() {
 			return domain.ErrInvalid
 		}
-		q, args = "UPDATE pull_request_comments SET next_attempt_at=$2,reason=$3,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", []any{runID, o.RetryAt, reason}
+		// A pending row may already have its comment on the pull request (only
+		// the line comments wait): its ID and address are kept.
+		q, args = "UPDATE pull_request_comments SET next_attempt_at=$2,reason=$3,comment_id=COALESCE($4,comment_id),comment_url=COALESCE($5,comment_url),updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'",
+			[]any{runID, o.RetryAt, reason, id, url}
 	case CommentPosted:
 		if id == nil {
 			return domain.ErrInvalid

@@ -198,7 +198,7 @@ func Render(in Input) string {
 }
 
 // inlineLine says what the line comments came to, "" when there is nothing
-// to say (turned off, no action item, not known yet).
+// to say (turned off, no action item, not tried yet).
 func inlineLine(o *postgres.InlineOutcome) string {
 	if o == nil {
 		return ""
@@ -215,8 +215,18 @@ func inlineLine(o *postgres.InlineOutcome) string {
 		if o.Reason != "" && o.NotPosted > 0 {
 			parts = append(parts, fmt.Sprintf(msg("inline_failed"), o.NotPosted, inlineReason(o.Reason)))
 		}
+	case postgres.InlineOutcomePending:
+		// The result comment is posted while the line comments wait for a
+		// later attempt, which updates this line.
+		if n := o.Posted + o.Already; n > 0 {
+			parts = append(parts, fmt.Sprintf(msg("inline_posted"), n, o.Posted, o.Already))
+		}
+		parts = append(parts, fmt.Sprintf(msg("inline_pending"), inlineReason(o.Reason)))
 	case postgres.InlineOutcomeSkipped:
 		parts = append(parts, fmt.Sprintf(msg("inline_skipped"), inlineReason(o.Reason)))
+		if n := o.Posted + o.Already; n > 0 {
+			parts = append(parts, fmt.Sprintf(msg("inline_posted"), n, o.Posted, o.Already))
+		}
 	case postgres.InlineOutcomeNothing:
 		if o.Outside == 0 {
 			return ""

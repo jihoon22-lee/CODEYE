@@ -129,6 +129,9 @@ type Server struct {
 	// reviewHold, when set, keeps each review from being made until it is
 	// closed; the review is made even if the client went away meanwhile.
 	reviewHold chan struct{}
+	// reviewRaw, when set, is the 200 answer's body after a review is
+	// stored (an answer the client cannot read).
+	reviewRaw []byte
 
 	mu       sync.Mutex
 	pulls    map[string]*PullRequest // "owner/repo#n"
@@ -193,6 +196,14 @@ func (s *Server) SetReviewFault(lose bool, delay time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reviewLoseAnswer, s.reviewDelay = lose, delay
+}
+
+// SetReviewAnswer makes GitHub answer each review it stores with 200 and
+// body as it is (nil restores the review's JSON).
+func (s *Server) SetReviewAnswer(body []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reviewRaw = body
 }
 
 // HoldReviews keeps GitHub making the reviews it is asked for until release
