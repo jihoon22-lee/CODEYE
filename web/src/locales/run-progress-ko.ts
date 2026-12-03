@@ -31,6 +31,9 @@ export const runProgressKo = {
   cancelling: '실행 중인 도구를 멈추고, 남은 프로세스가 없는지 확인하고 있습니다.',
   completed: '분석이 끝났습니다.',
   completedReport: '분석이 끝났습니다. 보고서를 볼 수 있습니다.',
+  skipped: '분석하지 않았습니다. 소스·도구·설정이 이 예약의 직전 분석과 같아서 그 보고서가 이 소스의 결과입니다.',
+  skippedBasis: (revision: number) => `같은 입력의 보고서(리비전 ${revision}) 열기`,
+  skippedBasisGone: '그 실행의 보고서는 더 이상 없습니다. 새로 분석하려면 다시 시도를 누르세요.',
   unknownStatus: '이 화면이 알지 못하는 상태입니다. 성공이나 완료로 보지 않습니다.',
   loading: '실행 상태를 불러오는 중입니다.',
 

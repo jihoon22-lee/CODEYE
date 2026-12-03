@@ -268,7 +268,16 @@ func buildGoFmt(_ context.Context, cfg Config, _ executor.Runner, goh *govet.Han
 // analyzer is usable or Config.AdvertiseWithoutBaseline is set) and the
 // analyzers that are not usable.
 func Handlers(ctx context.Context, cfg Config, runner executor.Runner) ([]analysis.Handler, []Unavailable) {
-	h, missing, err := Composite(ctx, cfg, runner)
+	hs, missing, _ := HandlersWithVersions(ctx, cfg, runner)
+	return hs, missing
+}
+
+// HandlersWithVersions is Handlers plus the version every usable analyzer
+// (by analyzer name) and shared toolchain (by tool name) reported to its
+// startup probe: the tool facts of the analysis input key (A97). An
+// unusable tool is in the missing list instead.
+func HandlersWithVersions(ctx context.Context, cfg Config, runner executor.Runner) ([]analysis.Handler, []Unavailable, map[string]string) {
+	h, missing, versions, err := composeVersions(ctx, cfg, runner, catalog())
 	var out []analysis.Handler
 	if err == nil && h != nil {
 		out = append(out, h)
@@ -278,9 +287,9 @@ func Handlers(ctx context.Context, cfg Config, runner executor.Runner) ([]analys
 	// test build's fixture handler takes the capability in that case.
 	// Production builds have no fixture handler.
 	if fixtures := fixtureHandlers(); len(fixtures) > 0 && (len(out) == 0 || noBaseline(missing)) {
-		return fixtures, missing
+		return fixtures, missing, versions
 	}
-	return out, missing
+	return out, missing, versions
 }
 
 // noBaseline reports whether every required analyzer is among the unusable ones.
@@ -327,6 +336,12 @@ func goHandler(cfg Config) *govet.Handler {
 }
 
 func compose(ctx context.Context, cfg Config, runner executor.Runner, entries []entry) (*pack.Composite, []Unavailable, error) {
+	c, missing, _, err := composeVersions(ctx, cfg, runner, entries)
+	return c, missing, err
+}
+
+func composeVersions(ctx context.Context, cfg Config, runner executor.Runner, entries []entry) (*pack.Composite, []Unavailable, map[string]string, error) {
+	versions := map[string]string{}
 	goh := goHandler(cfg)
 	// Shared toolchains are validated once, before any analyzer is built.
 	states, missing := validateToolchains(ctx, cfg, runner)
@@ -347,13 +362,14 @@ func compose(ctx context.Context, cfg Config, runner executor.Runner, entries []
 			missing = append(missing, *b.missing)
 		}
 		if b.analyzer != nil {
+			versions[e.desc.Name] = b.version
 			members = append(members, b.analyzer)
 			baseline = baseline || e.desc.Required
 			continue
 		}
 		stub, err := pack.NotConfigured(e.desc, e.plan, b.stub)
 		if err != nil {
-			return nil, missing, err
+			return nil, missing, versions, err
 		}
 		members = append(members, stub)
 	}
@@ -368,10 +384,15 @@ func compose(ctx context.Context, cfg Config, runner executor.Runner, entries []
 		missing = append(missing, Unavailable{Name: tool, Reason: "unknown_tool"})
 	}
 	if !baseline && !cfg.AdvertiseWithoutBaseline {
-		return nil, missing, ErrNoBaseline
+		return nil, missing, versions, ErrNoBaseline
+	}
+	for name, st := range states {
+		if st.ok {
+			versions[name] = st.handle.Version
+		}
 	}
 	c, err := pack.NewComposite(members...)
-	return c, missing, err
+	return c, missing, versions, err
 }
 
 // Probes are the env.discover version probes of this build's analyzer

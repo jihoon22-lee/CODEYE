@@ -83,6 +83,8 @@ export type RunListItem = {
   quality_verdict: string | null;
   has_report: boolean;
   report_revision: number | null;
+  // A skipped run only: the run whose report stands for the same inputs (docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
+  basis_run_id?: string;
 };
 export type RunListPage = { items: RunListItem[]; next_cursor: string | null };
 // GET /projects/{id}/trend (docs/REPORT.md#프로젝트-추세). Every number is the server's: the
@@ -161,6 +163,9 @@ export type RunProgress = {
 };
 // Why the run exists. kind is an open string; schedule runs name their occurrence.
 export type RunTrigger = { kind: string; schedule_id?: string; scheduled_for?: string };
+// Why a run ended skipped: its inputs equal the basis run's, whose newest report (null when it is
+// gone) stands. A skipped run analysed nothing and has no report of its own.
+export type RunSkip = { reason: string; basis_run_id: string; basis_report_revision: number | null };
 export type RunView = {
   id: string;
   project_id: string;
@@ -183,6 +188,7 @@ export type RunView = {
   raw_evidence_removed_at?: string | null;
   // A pull-request run's pinned pull request and comment state.
   pull_request?: RunPullRequest;
+  skip?: RunSkip;
 };
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
@@ -230,7 +236,10 @@ export type SetupGitHub = { enabled: boolean; host: string; token: boolean; acco
 export type ServiceAddressKind = 'configured' | 'this_machine' | 'name' | 'lan' | 'vpn';
 export type ServiceAddress = { origin: string; kind: ServiceAddressKind };
 // GET/PUT /admin/settings: the two service switches, the address to share and every address the service answers on.
-export type ServiceSettings = { others_model_review: boolean; others_build_scripts: boolean; updated_at: string; service_origin: string | null; service_addresses: ServiceAddress[] };
+// schedule_skip_*: skipping a scheduled run whose inputs did not change, and the basis report's maximum age (absent on an older server).
+export type ServiceSettings = { others_model_review: boolean; others_build_scripts: boolean; schedule_skip_unchanged?: boolean; schedule_skip_max_age_hours?: number;
+  updated_at: string; service_origin: string | null; service_addresses: ServiceAddress[] };
+export type ServiceSettingsPatch = Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts' | 'schedule_skip_unchanged' | 'schedule_skip_max_age_hours'>>;
 export const runtimeTools = ['python', 'java', 'go', 'cargo', 'node'] as const;
 export type RuntimeTool = typeof runtimeTools[number];
 export type RuntimePaths = Partial<Record<RuntimeTool, string>>;
@@ -245,7 +254,9 @@ export type OpenCodeSettings = OpenCodeSettingsInput & {
 export type AddSourceRootBody = { path: string; label?: string; everyone?: boolean };
 
 // ---- schedules (members list; managers create and delete) ----
-export type ScheduleOccurrence = { scheduled_for: string; state: string; reason: string | null; missed_from: string | null; decided_at: string; run_id: string | null };
+// run_status is the occurrence's run now; a skipped run names the run whose report stands (basis_run_id).
+export type ScheduleOccurrence = { scheduled_for: string; state: string; reason: string | null; missed_from: string | null; decided_at: string; run_id: string | null;
+  run_status?: string | null; basis_run_id?: string | null; inputs_reason?: string | null };
 export type Schedule = {
   id: string;
   project_id: string;
@@ -260,9 +271,12 @@ export type Schedule = {
   updated_at: string;
   last_occurrence: ScheduleOccurrence | null;
   pending_occurrence: { scheduled_for: string; missed_from: string | null } | null;
+  // The schedule's own choice (null: the service default) and the value in effect.
+  skip_unchanged?: boolean | null;
+  skips_unchanged?: boolean;
 };
 export type ScheduleList = { items: Schedule[]; can_manage: boolean };
-export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; run: typeof RUN_BODY };
+export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY };
 
 // The subset of EventSource the run stream uses; injectable for tests.
 export type EventSourceLike = {
@@ -402,7 +416,7 @@ export function createApi(options: ApiOptions = {}) {
     // Sends the start's check (GET /user with the stored token) once more; at most once a minute per host.
     checkGitHubCredential: (host: string) => json({ method: 'POST', path: '/api/v1/admin/github-credentials/check', body: { host } }, parseGitHubCredential),
     getSettings: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/settings', signal }, parseSettings),
-    putSettings: (patch: Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts'>>) =>
+    putSettings: (patch: ServiceSettingsPatch) =>
       json({ method: 'PUT', path: '/api/v1/admin/settings', body: patch }, parseSettings),
     getRuntimePaths: (signal?: AbortSignal) =>
       json({ method: 'GET', path: '/api/v1/admin/runtime-paths', signal }, parseRuntimePaths),
@@ -658,7 +672,10 @@ function parseSetupGitHub(v: unknown): SetupGitHub {
 }
 function parseSettings(v: unknown): ServiceSettings {
   const o = rec(v);
-  return { others_model_review: bool(o.others_model_review), others_build_scripts: bool(o.others_build_scripts), updated_at: date(o.updated_at), service_origin: nullableStr(o.service_origin),
+  return { others_model_review: bool(o.others_model_review), others_build_scripts: bool(o.others_build_scripts),
+    ...(o.schedule_skip_unchanged === undefined ? {} : { schedule_skip_unchanged: bool(o.schedule_skip_unchanged) }),
+    ...(o.schedule_skip_max_age_hours === undefined ? {} : { schedule_skip_max_age_hours: int(o.schedule_skip_max_age_hours, 1) }),
+    updated_at: date(o.updated_at), service_origin: nullableStr(o.service_origin),
     service_addresses: list(parseServiceAddress)(o.service_addresses ?? []) };
 }
 function parseRuntimePaths(v: unknown): RuntimePathSettings {
@@ -772,6 +789,7 @@ function parseRunListItem(v: unknown): RunListItem {
     quality_verdict: nullableStr(o.quality_verdict),
     has_report: bool(o.has_report),
     report_revision: n(o.report_revision),
+    ...(o.basis_run_id == null ? {} : { basis_run_id: str(o.basis_run_id) }),
   };
 }
 function parseRunListPage(v: unknown): RunListPage {
@@ -889,6 +907,7 @@ export function parseRun(v: unknown): RunView {
     ...(o.report == null ? {} : {reportRevision:int(rec(o.report).revision, 1)}),
     ...(o.raw_evidence_removed_at == null ? {} : { raw_evidence_removed_at: date(o.raw_evidence_removed_at) }),
     ...(o.pull_request == null ? {} : { pull_request: parseRunPullRequest(o.pull_request) }),
+    ...(o.skip == null ? {} : { skip: parseRunSkip(o.skip) }),
     progress: {
       stage: typeof p.stage === 'string' ? p.stage : '',
       plan_revision: nullableInt(p.plan_revision, 1),
@@ -904,9 +923,16 @@ export function parseRun(v: unknown): RunView {
     },
   };
 }
+function parseRunSkip(v: unknown): RunSkip {
+  const o = rec(v);
+  return { reason: str(o.reason), basis_run_id: str(o.basis_run_id), basis_report_revision: o.basis_report == null ? null : int(rec(o.basis_report).revision, 1) };
+}
 function parseOccurrence(v: unknown): ScheduleOccurrence {
   const o = rec(v);
-  return { scheduled_for: date(o.scheduled_for), state: str(o.state), reason: nullableStr(o.reason), missed_from: nullableDate(o.missed_from), decided_at: date(o.decided_at), run_id: nullableStr(o.run_id) };
+  return { scheduled_for: date(o.scheduled_for), state: str(o.state), reason: nullableStr(o.reason), missed_from: nullableDate(o.missed_from), decided_at: date(o.decided_at), run_id: nullableStr(o.run_id),
+    ...(o.run_status === undefined ? {} : { run_status: nullableStr(o.run_status) }),
+    ...(o.basis_run_id === undefined ? {} : { basis_run_id: nullableStr(o.basis_run_id) }),
+    ...(o.inputs_reason === undefined ? {} : { inputs_reason: nullableStr(o.inputs_reason) }) };
 }
 function bool(v: unknown): boolean {
   if (typeof v !== 'boolean') throw new TypeError('boolean');
@@ -933,6 +959,8 @@ function parseSchedule(v: unknown): Schedule {
     updated_at: date(o.updated_at),
     last_occurrence: o.last_occurrence == null ? null : parseOccurrence(o.last_occurrence),
     pending_occurrence: pending,
+    ...(o.skip_unchanged === undefined ? {} : { skip_unchanged: o.skip_unchanged === null ? null : bool(o.skip_unchanged) }),
+    ...(o.skips_unchanged === undefined ? {} : { skips_unchanged: bool(o.skips_unchanged) }),
   };
 }
 function parseScheduleList(v: unknown): ScheduleList {

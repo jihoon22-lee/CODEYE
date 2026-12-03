@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
@@ -17,6 +18,15 @@ type workerRuntimePaths struct {
 	hello   *workerproto.Hello
 	current map[string]string
 	caller  review.Caller
+	// facts are the tool facts of the registry in use (attemptEnvironment).
+	facts *toolFacts
+}
+
+// setFacts records the tool facts of a newly built registry.
+func (s *workerRuntimePaths) setFacts(h *workerproto.Hello, versions map[string]string, unavailable []string) {
+	codes := slices.Clone(unavailable)
+	slices.Sort(codes)
+	s.facts = &toolFacts{hello: *h, versions: versions, unavailable: codes}
 }
 
 func helloPaths(h *workerproto.Hello) map[string]string {
@@ -104,13 +114,14 @@ func (s *workerRuntimePaths) refresh(ctx context.Context, runner executor.Runner
 		return nil, nil
 	}
 	next := applyWorkerPaths(h, paths, cfg)
-	handlers, _, err := workerHandlersWithCaller(ctx, &next, runner, s.caller)
+	handlers, codes, versions, err := workerHandlersFacts(ctx, &next, runner, s.caller)
 	if err != nil {
 		return nil, err
 	}
 	registry, err := analysis.NewRegistry(handlers...)
 	if err == nil {
 		s.current = paths
+		s.setFacts(&next, versions, codes)
 	}
 	return registry, err
 }

@@ -34,6 +34,10 @@ const (
 	Partial     State = "partial"
 )
 
+// ReasonInputsUnchanged is the stage reason of a skipped run's stages after
+// the source (the run's attempt reason, nodeproto.ReasonInputsUnchanged).
+const ReasonInputsUnchanged = "inputs_unchanged"
+
 // States lists every state value (API enum cross-checks).
 var States = []State{PlanPending, NoTasks, Waiting, Running, Succeeded, Skipped, Failed, Cancelled, Partial}
 
@@ -180,6 +184,16 @@ func Compute(r Run) View {
 		byStage[t.Stage] = append(byStage[t.Stage], t)
 	}
 	stages := []Stage{source(r)}
+	if r.Status == domain.RunSkipped {
+		// The source was acquired and found unchanged: no stage after it ran
+		// (A97). Build and test are shown only when planned, so never here.
+		for _, key := range domain.TaskStages {
+			if key != domain.StageBuild && key != domain.StageTest {
+				stages = append(stages, withReason(Stage{Key: string(key), State: Skipped, Counts: map[string]int{}, Reasons: []string{}}, ReasonInputsUnchanged))
+			}
+		}
+		return View{Detail: Recorded, Stages: append(stages, report(r)), Plan: plan}
+	}
 	for _, key := range domain.TaskStages {
 		tasks := byStage[key]
 		if len(tasks) == 0 && (key == domain.StageBuild || key == domain.StageTest) {
@@ -268,6 +282,9 @@ func source(r Run) Stage {
 		return s
 	case r.SnapshotFixed:
 		s.State, s.StartedAt, s.FinishedAt = Succeeded, r.LeasedAt, r.SnapshotAt
+	case r.Status == domain.RunSkipped:
+		// Acquired, then compared; no snapshot is fixed.
+		s.State, s.StartedAt = Succeeded, r.LeasedAt
 	case r.Status == domain.RunCancelled:
 		s.State, s.StartedAt = Cancelled, r.LeasedAt
 		s = withReason(s, r.AttemptReason)
@@ -305,6 +322,10 @@ func report(r Run) Stage {
 	case r.Status == domain.RunCancelled:
 		s.State = Cancelled
 		s = withReason(s, r.ReportRejection)
+	case r.Status == domain.RunSkipped:
+		// The basis run's report still stands; this run publishes none.
+		s.State = Skipped
+		s = withReason(s, ReasonInputsUnchanged)
 	default:
 		s.State = Failed
 		s = withReason(s, r.ReportRejection)

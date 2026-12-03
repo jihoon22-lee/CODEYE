@@ -300,7 +300,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 
 1. intent `source_acquire_started`.
 2. 소스 확보, 또는 고정 snapshot이면 `Load`+`CloneWorkspace`. 고정 snapshot은 다시 가져오지 않는다. 보유하지 않으면 `snapshot_unavailable`이다.
-3. intent done → `source_manifest` artifact → `snapshot_fixed` 이벤트.
+3. intent done → `inputs_identified` 이벤트(소스 내용과 분석 환경의 digest) → `source_manifest` artifact → `snapshot_fixed` 이벤트. controller가 생략(`skip`)이라고 답하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
 4. `Plan` → `task_created` × n → `run_advance running`.
 5. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
 6. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
@@ -333,7 +333,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 
 ### attempt 결과
 
-- outcome은 구조화 상태로만 정한다. 사용자 취소는 `cancelled`, lease 상실·agent 종료는 `failed`(reason `lease_lost`·`agent_shutdown`)다. 필수 task가 모두 성공하면 `succeeded`, 일부만 읽을 수 있는 결과가 있으면 `partial`, 그 외는 `failed`다.
+- outcome은 구조화 상태로만 정한다. 사용자 취소는 `cancelled`, lease 상실·agent 종료는 `failed`(reason `lease_lost`·`agent_shutdown`)다. 필수 task가 모두 성공하면 `succeeded`, 일부만 읽을 수 있는 결과가 있으면 `partial`, 그 외는 `failed`다. controller가 입력이 같다고 답한 attempt만 `skipped`(reason `inputs_unchanged`)로 끝난다.
 - result manifest는 `analysis.ResultManifest`로 만든다. `Validate`와 canonical JSON을 거치고, 노드 절대 경로는 workspace 상대 경로나 `[REDACTED]`로 바꾼다.
 - cleanup은 실행·확보·intent 중 하나라도 불확실하면 `uncertain`이다. agent journal에 열린 intent가 있으면 워커가 `confirmed`라고 보고해도 `uncertain`으로 덮어쓴다.
 - 모듈 한도로 테스트 대상을 모두 계획하지 못한 실행은 `test.<생태계>.omitted`에 경로를 남긴다. 이 목록은 저장소 코드 실행 허가와 무관하게 기록한다. 실행을 확인한 테스트가 없으면 `not_run`, 실행한 테스트가 모두 통과해도 누락된 모듈이 있으면 `partial`이다. 실패한 테스트가 있으면 `failed`가 우선한다.
@@ -394,7 +394,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 | `POST /api/v1/nodes/{node_id}/heartbeat` | Bearer | 관측·능력·정리 보고, 명령 수신 |
 | `POST /api/v1/nodes/{node_id}/claims` | Bearer | attempt 배정(`Idempotency-Key` 필수). 200 또는 204(배정할 것 없음) |
 | `POST /api/v1/attempts/{attempt_id}/heartbeat` | Bearer | lease 갱신, `cancel_requested` 수신 |
-| `POST /api/v1/attempts/{attempt_id}/events` | Bearer | `snapshot_fixed`, `task_created`, `task_status`, `run_advance` |
+| `POST /api/v1/attempts/{attempt_id}/events` | Bearer | `inputs_identified`, `snapshot_fixed`, `task_created`, `task_status`, `run_advance` |
 | `PUT /api/v1/attempts/{attempt_id}/artifacts/{client_artifact_id}` | Bearer | 산출물 업로드 |
 | `POST /api/v1/attempts/{attempt_id}/complete` | Bearer | attempt 완료 |
 | `POST /api/v1/attempts/{attempt_id}/cleanup` | Bearer | 정리 확인(`confirmed`만) |
@@ -465,6 +465,7 @@ claim 응답의 job:
 
 ### 이벤트
 
+- `inputs_identified`(`source_digest`, `environment_digest`, 64자리 hex)는 `preparing` run의 attempt마다 한 번이다. 응답의 `inputs_decision`(`analyse`·`skip`)과 `basis_run_id`가 결정이다. 같은 `client_event_id`의 재전송은 같은 결정을 받고, 다른 본문의 두 번째 보고는 409다. 이 이벤트를 모르는 이전 controller는 요청을 거절하며 워커는 그때 분석한다.
 - `snapshot_fixed`는 같은 attempt가 먼저 PUT한 `source_manifest` artifact(sha256 = `manifest_digest`)를 요구한다. kind·consistency 조합은 `local`/`stable_copy_best_effort`(source SHA null) 또는 `git`/`git_commit`(source SHA 40·64자리 hex)이다.
 - `task_created`는 run 안의 key가 같으면 기존 task와 현재 version을 돌려준다. 선택 `stage`·`weight`의 기록 규칙은 [아키텍처](ARCHITECTURE.md)에 있다.
 - `task_status`는 task의 `expected_version`을 요구한다. 오래된 version은 409다.
@@ -483,6 +484,7 @@ claim 응답의 job:
 ### 완료와 정리
 
 - `succeeded`·`partial`은 이 attempt의 finalized `result_manifest` artifact가 필요하다. 같은 본문 재전송은 같은 202다.
+- `skipped`는 controller가 이 attempt에 `skip`으로 답했고 스냅샷·manifest가 없어야 받는다. run은 `preparing`에서 `skipped`로 끝나고 snapshot·task·보고서를 만들지 않는다. 그 사이 취소가 요청됐으면 run은 `cancelled`다.
 - 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다.
 - 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 종료 상태를 정한다.
 - 정리 확인 방법: `process_group_empty`, `job_object_closed`, `no_process_started`.
@@ -680,7 +682,7 @@ codeye serve --reconcile-interval 5s
 | `skip` | `skipped(overlap_active)` |
 | `queue` | 모두 넣는다. 종료되지 않은 예약 run이 10개면 `skipped(queue_full)` |
 
-"끝나지 않음"은 같은 예약이 만든 run 중 종료 상태(`completed`, `partial`, `failed`, `cancelled`)가 아닌 것이 있다는 뜻이다. 예약마다 `pending`은 최대 하나다(부분 유일 색인).
+"끝나지 않음"은 같은 예약이 만든 run 중 종료 상태(`completed`, `partial`, `failed`, `cancelled`, `skipped`)가 아닌 것이 있다는 뜻이다. 예약마다 `pending`은 최대 하나다(부분 유일 색인).
 
 ### 놓친 예약
 
@@ -698,6 +700,18 @@ codeye serve --reconcile-interval 5s
 - 멱등성 키는 `schedule <id> <unix 초>`다.
 - 예약을 삭제(소프트 삭제)하면 대기 occurrence는 `cancelled(schedule_deleted)`가 된다.
 - `run.queued` 이벤트와 `GET /runs/{id}`의 `trigger`가 출처(`manual` 또는 `schedule`+`schedule_id`+`scheduled_for`)를 보여 준다.
+
+### 입력이 같은 예약 실행의 생략
+
+예약 실행의 소스·도구·설정이 그 예약의 직전 분석과 같으면 분석하지 않고 `skipped`로 끝낸다. 직전 분석의 보고서가 그대로 이 입력의 보고서다. 결정 기록은 A97이다. 코드: [`skip_unchanged.go`](../internal/storage/postgres/skip_unchanged.go), [`inputs.go`](../internal/worker/run/inputs.go), [`worker_inputs.go`](../cmd/codeye/worker_inputs.go).
+
+- **언제 정하나.** 브랜치 SHA·소스 내용·도구는 워커가 소스를 확보해야 안다. 그래서 occurrence는 지금처럼 `enqueued`이고 run도 대기열을 거친다. 워커가 소스를 확보한 뒤, 스냅샷을 고정하기 전에 `inputs_identified`를 보내면 controller가 run 잠금과 lease 확인 아래에서 한 번 정한다. 결정은 attempt 행(`inputs_*` 열, 한 번 쓰면 바꿀 수 없음)과 이벤트 응답에 저장되어 응답을 잃거나 서비스가 다시 시작해도 같은 답이 돌아온다.
+- **비교 키.** `inputs_digest`는 다음의 SHA-256이다. 워커가 보낸 소스 내용 digest(스냅샷 manifest에서 시각을 뺀 canonical JSON, 파일 경로·크기·내용 hash·Git SHA), 워커가 보낸 분석 환경 digest, run 요청 본문의 digest(profile·`source_policy`·scope), 프로젝트 설정 리비전, 보고서 생성기 버전과 보고서 schema 버전. 분석 환경 digest는 다음을 담는다. 워커 실행 파일의 SHA-256(워커가 시작할 때 실행 중인 이미지 `/proc/self/exe`에서 한 번 계산한다. 분석기 해석기·검토 지침·opengrep 규칙 같은 내장 규칙·보고서 입력이 들어 있다). hello 전체에서 워커별 필드만 비운 것(설정된 도구 경로, 시작 때 확인한 분석기·도구 체인 버전과 쓸 수 없는 분석기, 시험·의존성·모델 설정), 도구 실행 파일의 실제 경로·크기·수정 시각, Java classpath 목록 파일과 CA 묶음 파일의 내용 SHA-256. 이 attempt에 정한 모델 설정 전체(`opencode.Config`)와 그 실행 파일 정체, 인증정보 파일의 경로 정보(모델과 역할 모델마다 `provider`·`base_url`·`openai_compatible`, `api_key`는 넣지 않고 있는지만), relay 파일이 가리키는 상위 모델과 도구 왕복 수, native 설정 파일은 그 digest. 그리고 job 전체에서 attempt마다 다른 필드(header, attempt, 자원 예약, 고정 스냅샷, run version, 보호 폴더 목록)만 비운 것(profile, scope, 모델 검토·저장소 코드·의존성 받기 허용과 서비스가 빼 둔 것, 소스 위치, PR, 발췌 판)이다. hello·job·모델 설정 구조체의 새 필드는 넣을지 뺄지를 표에 정하지 않으면 시험(`TestHelloFieldsDecided`, `TestModelConfigFieldsDecided`, `TestJobFieldsDecided`)이 실패한다. 워커 ID·data root·scratch 경로·lease 여유 같은 워커별 값은 넣지 않는다. 경로로만 넣고 내용을 hash하지 않는 것은 내려받기 캐시다. Go 모듈 캐시(`go.sum`이 고정한 모듈의 캐시), Maven 저장소와 Gradle home, 의존성 캐시 root가 그렇다. 캐시에 없던 것은 반복되지 않는 빈칸(실패 task, `dependency_unavailable`, 통과하지 않은 시험)으로 끝나 기준이 되지 않는다. 도구 검색 경로(`tool_path`)도 경로 목록으로만 넣는다. 거기서 찾는 실행 파일은 Rust 링커 하나다. 대상 저장소 안의 도구 설정은 소스 내용 digest에 들어 있다. 사람의 판정은 넣지 않는다. 판정은 보고서를 다시 만들지 않고 화면에서 바로 적용되기 때문이다.
+- **기준 run.** 같은 예약이 만든 run 중 이 run보다 앞서 만들어졌고 생략되지 않은 가장 최근 run 하나다. 더 앞을 찾지 않으므로 사이에 실패나 바뀐 입력이 있으면 반드시 분석한다. 기준은 다음을 모두 만족해야 한다. `completed`이거나 `partial`이면서 그 빈칸이 모두 같은 입력으로 다시 나올 이유다. 다시 나올 이유는 [`internal/skipbasis`](../internal/skipbasis/skipbasis.go)의 허용 목록에 이름으로 적은 사유뿐이고, 목록에 없는 사유는 모두 다시 분석한다. 허용 목록은 노드에 도구가 없다는 일곱 사유(`javac_unavailable`, `java_release_unavailable`, `toolchain_unavailable`, `tool_unavailable`, `gcc_analyzer_unavailable`, `linker_unavailable`, `test_tool_unavailable`, 도구 구성이 키에 있다), 도구·설정이 정하지 않은 것과 저장소 구조에서 나오는 사유, 의존성 받기를 허용하지 않아 건너뛴 사유, 검토 정책 사유, 보고서에 코드 발췌가 없다는 `controller_holds_no_snapshot_bytes`(발췌는 같은 도구 진단과 수락된 검토 기록에서 나오므로 같은 입력이면 같다. 발췌 업로드를 잃어도 빠지는 것은 보이는 발췌뿐이고 결과는 같다. 진단이 없는 보고서에는 늘 붙는다), 그리고 원인이 저장소에 있는 `go_module_unavailable`(`go.mod`를 읽을 수 없거나 replace가 모듈 밖을 가리킴, 네트워크를 쓰지 않는다)과 `java_classes_unavailable`(javac가 성공했지만 class가 없음)이다. 목록에 적어 둔 거부 사유는 응답 시간 상한 밖의 후보(`leads_not_admitted`, `leads_slot_not_run`), `dependency_failed`, `execution_unsupported`, 모델 응답의 `policy_blocked`, `opencode_version_unsupported`, `model_endpoint_not_configured`, 모듈 사용 가능 여부에 달린 `go_packages_unavailable`, `dependency_unavailable`, `registry_unreachable`, `model_credential_unavailable`, 검토 결과를 잃거나 거절한 사유 등이다. 시간 초과·예산·요청 한도·모델 출력·상한·탐색 예산·lease·quota·비정상 종료 사유는 이름으로 적지 않아도 거부된다. `TestSkipBasisClassifiesEveryCode`는 코드가 내보내는 사유를 모두 찾아 허용·거부 어느 쪽에도 없는 사유가 있으면 실패한다. 빈칸은 두 곳에서 본다. 성공하지 않은 task는 모두 `unsupported`·`skipped_policy`이면서 사유가 허용 목록에 있어야 하고, 실패·시간 초과·취소 task가 있으면 분석한다. task가 모두 성공해도 보고서가 `partial`일 수 있으므로 최신 보고서 본문도 본다. 한계(`limitations`)는 모두 허용 목록에 있어야 하고, AI 검토 항목은 `accepted`·`not_planned`이거나 허용된 task 사유로 끝난 것이어야 하며(`result_missing`·`result_rejected`·불완전한 수락은 분석), 시험 상태는 `passed`나 `not_run`이어야 한다(그 밖의 값은 분석). 검토 기록 계보 불일치, 받지 못한 필수 artifact, 확인하지 못한 시험 실행도 한계로 나타나 분석한다. 최신 보고서가 있고 그 생성기 버전이 지금과 같다. 그 보고서가 `schedule_skip_max_age_hours`(기본 168시간)보다 오래되지 않았다. 그 보고서를 만든 attempt의 `inputs_digest`가 이 run의 키와 같다. 입력을 기록하기 전에 분석한 run은 키가 없으므로 같지 않다.
+- **생략하지 않는 run.** 수동 실행(웹의 "새로 분석", CLI), 다시 시도, PR·webhook 실행, 두 번째 이후 attempt, 고정 스냅샷으로 다시 실행하는 run은 묻지 않고 분석한다. 생략된 run을 다시 시도하면 새 수동 run이 생겨 분석한다(강제 실행 경로). 워커가 사실 하나라도 구하지 못하면(환경 확인 실패, digest 계산 실패) 이벤트를 보내지 않고 분석한다. 모르는 것은 바뀐 것으로 본다.
+- **켜고 끄기.** 서비스 설정 `schedule_skip_unchanged`(기본 켬)와 `schedule_skip_max_age_hours`(1..8760, 기본 168)는 관리자가 바꾼다. 예약마다 `skip_unchanged`(`true`·`false`·`null`)를 두며 `null`이면 서비스 설정을 따른다. 예약 응답의 `skips_unchanged`가 지금 적용되는 값이다.
+- **기록과 표시.** 생략된 run은 `skipped` 종료 상태이고 snapshot·task·보고서가 없다. 완료로 세지 않고 이전 보고서를 복사하지 않는다. run 이벤트 `inputs.identified`(결정, 기준 또는 분석 이유)와 `attempt.finished`(`basis_run_id`)가 남는다. 실행 화면은 `skip`(사유, 기준 run, 그 최신 보고서 리비전)을 보이고, 실행 기록은 `basis_run_id`를 싣고, 예약 목록의 마지막 occurrence는 `run_status`와 `basis_run_id`를 싣는다. 추세는 생략된 run을 점으로 그리지 않는다. `codeye run list|status`는 기준 run과 그 보고서를 말한다. 생략하지 않고 분석한 run은 그 이유의 코드를 attempt의 `inputs_reason`에 남긴다. 내용이 아니라 코드만 담는다. `not_scheduled`, `not_first_acquisition`, `switched_off`, `basis_missing`, `basis_not_finished:<상태>`, `basis_no_report`, `basis_builder_differs`, `basis_too_old`, `basis_key_missing`, `inputs_changed:<부분>`(digest가 다른 부분을 `source`·`environment`·`request`·`settings`로, 저장된 부분이 모두 같으면 `other`), `basis_task_not_repeatable:<task 상태>:<사유>`, `basis_report_not_repeatable:<보고서 쪽 이유>`(`limitation:<코드>`, `ai_review:<결과>`, `tests_<상태>` 등), 그리고 결정 없이 스냅샷을 고정한 run의 `inputs_unknown`. 실행 화면 API의 `inputs_reason`, 예약 목록 마지막 occurrence의 `inputs_reason`, `codeye run status`(예약 run의 `inputs   analysed, not skipped: <코드>`)가 이를 보여 예약이 왜 계속 분석하는지 알 수 있다.
+- **한계.** 실행 파일의 같은 크기·같은 수정 시각 교체는 알아차리지 못한다(도구 버전은 시작 때 확인한 값이다). 도구 경로와 수정 시각이 키에 있으므로 연이은 예약 실행이 도구를 따로 설치한 다른 노드에 배정되면 보통 생략하지 않는다. `dependency_unavailable`(go vet·staticcheck가 의존성을 받지 않아 패키지를 읽지 못함)은 실패 task로 끝난다. 그래서 의존성 받기 없이 분석하는 Go 프로젝트처럼 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다. 허용 목록은 좁게 시작했으므로 다시 나오는 사유인데도 목록에 없어 생략하지 않는 경우가 있다. 이는 분석을 한 번 더 하는 쪽의 어긋남이다. 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다. 기본 최대 나이 7일이 이 차이를 한정한다. 모델 검토는 같은 입력에서도 결과가 달라질 수 있으며, 생략은 같은 입력의 검토를 되풀이하지 않는다는 선택이다. 생략한 run은 확보한 스냅샷 사본을 그 자리에서 지우고, 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`를 남긴 채 노드 보존 정리가 회수한다.
 
 ### 예약 데이터
 

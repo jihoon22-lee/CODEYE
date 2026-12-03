@@ -72,6 +72,8 @@ func TestLifecycleStates(t *testing.T) {
 			"source=failed,environment=plan_pending,documents=plan_pending,static_analysis=plan_pending,code_review=plan_pending,report=failed"},
 		{"cancelled before the snapshot", Run{Status: domain.RunCancelled, LeasedAt: at(1)},
 			"source=cancelled,environment=plan_pending,documents=plan_pending,static_analysis=plan_pending,code_review=plan_pending,report=cancelled"},
+		{"skipped: inputs unchanged", Run{Status: domain.RunSkipped, LeasedAt: at(1), AttemptReason: "inputs_unchanged"},
+			"source=succeeded,environment=skipped,documents=skipped,static_analysis=skipped,code_review=skipped,report=skipped"},
 		{"cancel requested while acquiring", Run{Status: domain.RunCancelRequested, LeasedAt: at(1)},
 			"source=running,environment=plan_pending,documents=plan_pending,static_analysis=plan_pending,code_review=plan_pending,report=waiting"},
 		{"build and test appear when planned", Run{Status: domain.RunRunning, SnapshotFixed: true, RunningAt: at(3), Tasks: []Task{task(domain.StageBuild, domain.TaskSucceeded, ""), task(domain.StageTest, domain.TaskRunning, "")}},

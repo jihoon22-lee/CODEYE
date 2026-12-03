@@ -1,0 +1,105 @@
+package run
+
+import (
+	"encoding/json"
+	"errors"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
+)
+
+// Analysis inputs (A97, docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
+// After acquiring the source and before fixing the snapshot the worker
+// reports two digests: what the source holds and everything on this node
+// that can change the result. The controller decides whether the run
+// analyses; a scheduled run whose inputs equal its schedule's previous run
+// ends skipped without a snapshot, task or report.
+
+// jobFields says, for every field of workerproto.Job, how the environment
+// digest treats it: "kept" is hashed as the job carries it, anything else
+// is why the value is left out. A field added to the job fails
+// TestJobFieldsDecided until it is listed here.
+var jobFields = map[string]string{
+	"AllowModelReview":       "kept",
+	"AllowRepositoryCode":    "kept",
+	"AllowDependencyFetch":   "kept",
+	"ModelReviewWithheld":    "kept",
+	"RepositoryCodeWithheld": "kept",
+	"Header":                 "per-message envelope",
+	"Attempt":                "per attempt",
+	"Profile":                "kept",
+	"Scope":                  "kept",
+	"Resources":              "the claim's reservation, not a result",
+	"Source":                 "kept, except its protected directories (a guard that refuses a folder, not a result)",
+	"Snapshot":               "a pinned rerun is never skipped",
+	"RunVersion":             "per claim",
+	"PullRequest":            "kept",
+	"SourceExcerptEditions":  "kept",
+}
+
+// jobInputs is the job without its per-attempt and per-claim fields
+// (jobFields).
+func jobInputs(job *workerproto.Job) workerproto.Job {
+	j := *job
+	j.Header, j.Attempt, j.Resources, j.Snapshot, j.RunVersion = workerproto.Header{}, workerproto.AttemptRef{}, nil, nil, 0
+	j.Source.ProtectedDirs = nil
+	if len(j.Scope) == 0 {
+		j.Scope = json.RawMessage("null")
+	}
+	return j
+}
+
+// environmentDigest is the SHA-256 of the canonical JSON of the node's
+// facts (env, from Config.AttemptEnvironment) and the job's choices.
+func environmentDigest(env json.RawMessage, job *workerproto.Job) (string, error) {
+	if len(env) == 0 {
+		return "", errors.New("no environment facts")
+	}
+	doc := struct {
+		Version int             `json:"version"`
+		Node    json.RawMessage `json:"node"`
+		Job     workerproto.Job `json:"job"`
+	}{Version: 2, Node: env, Job: jobInputs(job)}
+	encoded, err := json.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	canonical, err := domain.CanonicalJSON(encoded)
+	if err != nil {
+		return "", err
+	}
+	return domain.Digest(canonical), nil
+}
+
+// identifyInputs reports the attempt's inputs and returns whether the
+// controller decided to skip. Any missing fact (no environment hook, an
+// error computing a digest) sends nothing, and any failed request (a
+// controller that predates the event answers invalid) analyses: a run is
+// never skipped on missing information. A lost lease cancels the attempt in
+// request, so the next step fails as usual.
+func (w *worker) identifyInputs(a *attempt) bool {
+	if w.cfg.AttemptEnvironment == nil {
+		return false
+	}
+	src, err := source.ContentDigest(a.snapshot.Manifest)
+	if err != nil {
+		return false
+	}
+	env, err := w.cfg.AttemptEnvironment(a.scratch)
+	if err != nil {
+		w.log("warn", "inputs_unidentified", "")
+		return false
+	}
+	digest, err := environmentDigest(env, a.job)
+	if err != nil {
+		w.log("warn", "inputs_unidentified", "")
+		return false
+	}
+	resp, err := w.event(a, nodeproto.EventInputsIdentified, nodeproto.InputsIdentifiedPayload{SourceDigest: src, EnvironmentDigest: digest}, "")
+	if err != nil {
+		return false
+	}
+	return resp.InputsDecision != nil && *resp.InputsDecision == nodeproto.InputsSkip
+}

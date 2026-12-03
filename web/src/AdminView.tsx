@@ -145,7 +145,7 @@ function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onFor
   const s = t.accounts.admin;
   if (error) return <LoadError error={error} prefix={s.settingsLoadFailed} onRetry={reload} retryLabel={s.reload} />;
   if (!settings) return <Skeleton label={s.loading} shape="block" />;
-  async function change(key: 'others_model_review' | 'others_build_scripts', value: boolean) {
+  async function change(key: SwitchKey | 'schedule_skip_max_age_hours', value: boolean | number) {
     setBusy(key);
     setSaveError(null);
     setDone(false);
@@ -159,8 +159,8 @@ function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onFor
       setBusy(null);
     }
   }
-  const box = (key: 'others_model_review' | 'others_build_scripts', label: string, help: string) => <div className="field">
-    <label className="inline"><input type="checkbox" id={`switch-${key.replaceAll('_', '-')}`} checked={settings[key]} disabled={busy !== null} aria-describedby={`switch-${key}-help`}
+  const box = (key: SwitchKey, label: string, help: string) => <div className="field">
+    <label className="inline"><input type="checkbox" id={`switch-${key.replaceAll('_', '-')}`} checked={settings[key] === true} disabled={busy !== null} aria-describedby={`switch-${key}-help`}
       onChange={e => void change(key, e.target.checked)} /> {label}{busy === key ? ` ${s.settingsSaving}` : ''}</label>
     <small id={`switch-${key}-help`} className="small">{help}</small>
   </div>;
@@ -169,9 +169,37 @@ function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onFor
     <p className="small">{s.switchesNote}</p>
     {box('others_model_review', s.othersModelReview, s.othersModelReviewHelp)}
     {box('others_build_scripts', s.othersBuildScripts, s.othersBuildScriptsHelp)}
+    {settings.schedule_skip_unchanged !== undefined && <>
+      <h3>{s.scheduleSkip}</h3>
+      {box('schedule_skip_unchanged', s.scheduleSkipUnchanged, s.scheduleSkipUnchangedHelp)}
+      {settings.schedule_skip_max_age_hours !== undefined &&
+        <MaxAge key={settings.schedule_skip_max_age_hours} hours={settings.schedule_skip_max_age_hours} busy={busy !== null} saving={busy === 'schedule_skip_max_age_hours'} onSave={h => void change('schedule_skip_max_age_hours', h)} />}
+    </>}
     <div aria-live="polite">{done && <p role="status">{s.changed}</p>}</div>
     {saveError && <ErrorNote error={saveError} />}
   </div>;
+}
+
+type SwitchKey = 'others_model_review' | 'others_build_scripts' | 'schedule_skip_unchanged';
+
+// The basis report's maximum age for skipping an unchanged scheduled run, in whole hours.
+function MaxAge({ hours, busy, saving, onSave }: { hours: number; busy: boolean; saving: boolean; onSave: (hours: number) => void }) {
+  const [value, setValue] = useState(String(hours));
+  const [invalid, setInvalid] = useState(false);
+  const s = t.accounts.admin;
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const n = Number(value.trim());
+    if (!/^[0-9]+$/.test(value.trim()) || n < 1 || n > 8760) { setInvalid(true); return; }
+    setInvalid(false);
+    onSave(n);
+  }
+  return <form className="field" onSubmit={submit}>
+    <label>{s.scheduleSkipMaxAge}<input inputMode="numeric" value={value} onChange={e => setValue(e.target.value)} aria-invalid={invalid} aria-describedby="schedule-skip-max-age-help" /></label>
+    <small id="schedule-skip-max-age-help" className="small">{s.scheduleSkipMaxAgeHelp}</small>
+    {invalid && <p role="alert" className="error">{s.scheduleSkipMaxAgeInvalid}</p>}
+    <button type="submit" disabled={busy} aria-busy={saving}>{saving ? s.settingsSaving : s.scheduleSkipMaxAgeSave}</button>
+  </form>;
 }
 
 function AddProvider({ api, onAdded, onForbidden }: { api: Api; onAdded: () => void; onForbidden: () => void }) {

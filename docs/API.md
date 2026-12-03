@@ -197,7 +197,7 @@
 | `DELETE /projects/{id}` | 소유자 | — | 200 `{id, name, runs, artifact_files_removed, artifact_files_left}` |
 
 - 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
-- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다. 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
+- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다. 입력이 같아 생략된 `skipped` run에만 `basis_run_id`(보고서가 그대로 유효한 run)가 있고, 그 run은 스냅샷·보고서가 없다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
 - **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다. 보관한 프로젝트는 기본 목록(`archived=false`)에서 빠지고 `?archived=true`에 나온다. 새 run(직접 요청, 다시 시도, pull request run, GitHub 웹훅)은 409 `PROJECT_ARCHIVED`이고, 웹훅 배달은 재시도하지 않는 `project_archived`로 기록된다. 예약 occurrence는 run을 만들지 않고 `skipped`(`project_archived`)로 남는다. 예약을 새로 만들거나 꺼진 예약을 켜는 요청도 409 `PROJECT_ARCHIVED`다(끄기·삭제·다른 변경은 받는다). 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다. 같은 `Idempotency-Key`로 보관 전에 만든 run을 다시 물으면 그 run을 준다. 보관 전에 받은 run은 취소하지 않고 끝까지 진행한다. 실행·보고서·비교·구성원·감사 기록 읽기와 사람 판정은 그대로다. 감사는 `project.archived`, `project.unarchived`다.
 - **이름 바꾸기**: 감사 `project.renamed`(detail `name`, `previous_name`). 설정 revision은 바뀌지 않는다.
 - **삭제**: 영구적이고 되돌릴 수 없다. 끝나지 않은 run(`queued`부터 `cancelling`, `recovery_required` 포함)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이며 아무것도 지우지 않는다. 한 트랜잭션에서 프로젝트의 모든 행(설정 revision, 구성원, run, attempt, task, 이벤트, 스냅샷 기록, 산출물 기록, 보고서, 판정, 예약, pull request 댓글 기록, 웹훅 배달 기록, 노드 명령·예약 기록)을 표마다 정해진 수씩 나눠 지운다. 요청 제한시간 안에 끝나지 않으면 rollback하고 409 `PROJECT_TOO_LARGE_TO_DELETE`(다시 요청해도 같으므로 `retryable=false`)이며 아무것도 지우지 않는다. 그런 프로젝트는 보관해 목록에서 치운다. 커밋 뒤 다른 프로젝트가 참조하지 않는 산출물 파일을 controller 저장소에서 지우고, 프로젝트의 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다. 파일 정리는 요청과 떨어진 자체 제한시간(2분)으로 돌아 브라우저를 닫아도 멈추지 않는다. 지우지 못한 파일은 `artifact_files_left`로 세고, 파일마다 SHA-256과 저장 위치를 서비스 로그에 남긴다(행이 없어 다른 방법으로는 찾을 수 없다, [운영](OPERATIONS.md#보존-정리)). 서비스 감사 기록에는 `project.deleted`(누가, 언제, detail `name`, `runs`)가 남고 그 프로젝트의 이전 감사 행도 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 공간은 기존 보존 기간 정리(`codeye cleanup`)가 회수한다([운영](OPERATIONS.md)). 분석한 원본 폴더와 저장소는 건드리지 않는다.
@@ -224,7 +224,7 @@
 
 ### 다시 시도
 
-`POST /runs/{id}/retry`는 끝난 run(`failed`·`cancelled`·`partial`·`completed`)을 다시 실행한다.
+`POST /runs/{id}/retry`는 끝난 run(`failed`·`cancelled`·`partial`·`completed`·`skipped`)을 다시 실행한다. 생략된 run의 다시 시도는 늘 새 수동 run이고 입력이 같아도 분석한다.
 
 - `retry: "same_run"`: `failed`·`cancelled` run의 스냅샷을 철회되지 않고 heartbeat가 신선한 노드가 갖고 있고, 모든 attempt의 정리가 확인됐고, 그 뒤 프로젝트 설정이 바뀌지 않았으면 그 run 자체를 같은 스냅샷으로 다시 큐에 넣는다. 응답의 `id`는 같은 run이다.
 - `retry: "new_run"`: 그 밖에는 저장된 같은 요청으로 새 run을 만든다. 소스를 다시 확보한다(소스 확보 실패, 도구를 설치하거나 분석 선택을 바꾼 뒤의 부분 완료). 같은 run version에 대한 반복 요청은 같은 새 run을 준다. 응답과 `Location`은 새 run이다.
@@ -270,7 +270,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 
 ## 실행 조회와 진행
 
-`GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다.
+`GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다. 입력이 같아 생략된 run은 [`examples/run-skipped.json`](../examples/run-skipped.json)이다.
 
 | 필드 | 규칙 |
 |---|---|
@@ -279,6 +279,8 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 | `trigger` | 직접 요청 `{kind:"manual"}`, 예약 `{kind:"schedule", schedule_id, scheduled_for}`, GitHub 웹훅 `{kind:"github_webhook"}` |
 | `created_at`, `started_at`, `finished_at`, `duration_seconds` | 실행 기록의 같은 이름 필드와 같은 값이다. 요청 시각, 노드가 마지막 시도를 맡은 시각(그 전에는 null), 종료 상태인 run의 마지막 기록 시각(그 전에는 null), 둘 다 있을 때의 차이(초). 화면은 진행 중인 run의 경과 시간을 이 시각과 `progress.checked_at`(서버 시계)으로 계산한다. 대기 중인 run이 기다린 시간은 `progress.last_event_at`부터 센다(다시 대기열에 들어간 run은 그 이벤트가 대기 시작이다). |
 | `snapshot_id` | 고정된 snapshot이 없으면 null |
+| `inputs_reason` | 입력이 같은 예약 실행의 생략에서 이 run이 생략하지 않고 분석한 이유의 코드(예: `inputs_changed:source`, `basis_report_not_repeatable:limitation:analysis_artifact_missing`, `not_scheduled`, `inputs_unknown`). 생략했거나 아직 정하지 않았으면 null이다. 코드 목록은 [실행](EXECUTION.md#입력이-같은-예약-실행의-생략)에 있다. |
+| `skip` | `skipped` run에만 있다. `{reason: "inputs_unchanged", basis_run_id, basis_report}`이고 `basis_report`는 기준 run의 최신 리비전 `{revision, url}`(지워졌으면 null)이다. 생략된 run은 `completed`가 아니며 보고서를 복사하지 않는다([실행](EXECUTION.md#입력이-같은-예약-실행의-생략)). |
 | `quality_verdict`, `report` | 최신 게시 리비전의 판정과 `{revision, status, sha256, url}`. 판정은 저장된 보고서에서만 읽으며 run 상태로 추측하지 않는다. |
 | `progress.stage` | run 상태와 같다. 활성 분석 역할을 뜻하지 않는다. 세부 단계는 `progress.stages`다. |
 | `progress.completed_tasks`, `total_tasks` | 종료 task 수(성공·실패·제외 포함)와 등록된 task 수. task가 등록되기 전에는 `total_tasks`가 null이다. |
@@ -407,7 +409,7 @@ data: {"run_id":"…"}
 | `PATCH /projects/{id}/schedules/{sid}` | 소유자·manager | `If-Match: "N"` 필수, 바꿀 필드 1개 이상 | 200, 새 `ETag`. 불일치 409 `CONFLICT` |
 | `DELETE /projects/{id}/schedules/{sid}` | 소유자·manager | `If-Match: "N"` 필수 | 204. 소프트 삭제이며 대기 occurrence는 `cancelled`(`schedule_deleted`) |
 
-- 본문은 `cron`, `timezone`, 선택 `overlap`(기본 `coalesce_latest`), 선택 `misfire`(기본 `latest_once`), 선택 `enabled`, `run`이다. `run`은 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)이다. 정책을 생략하면 기본값이고 빈 문자열은 오류다.
+- 본문은 `cron`, `timezone`, 선택 `overlap`(기본 `coalesce_latest`), 선택 `misfire`(기본 `latest_once`), 선택 `enabled`, 선택 `skip_unchanged`(`true`·`false`, 생략·`null`이면 서비스 설정을 따름), `run`이다. PATCH의 `skip_unchanged: null`은 서비스 설정을 따르게 되돌린다. `run`은 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)이다. 정책을 생략하면 기본값이고 빈 문자열은 오류다.
 - cron·시간대·정책 오류와 9년 안에 한 번도 발생하지 않는 표현은 422 `VALIDATION_FAILED`다. 프로젝트당 살아 있는 예약이 50개를 넘으면 409다.
 - 첫 occurrence는 생성 시각 이후이며 과거를 소급 실행하지 않는다. 예약을 다시 켜거나 cron·시간대를 바꾸면 그 시각 이후부터 다시 센다.
 - 예약 수정은 API만 있고 웹 화면은 등록·삭제만 제공한다.
@@ -416,7 +418,7 @@ data: {"run_id":"…"}
 
 cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_latest`·`skip`·`queue`), 놓친 예약 정책(`latest_once`·`skip`), occurrence 생성과 다중 controller 안전성, occurrence 상태·사유는 [실행](EXECUTION.md)에 있다. API에서 보이는 결과는 다음과 같다.
 
-- 목록의 `next_run_at`, `last_occurrence`(`scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`), `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다.
+- 목록의 `next_run_at`, `last_occurrence`(`scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`, `inputs_reason`), `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다. `run_status`는 그 occurrence가 만든 run의 지금 상태이고, run이 입력이 같아 생략됐으면 `skipped`와 보고서가 그대로 유효한 `basis_run_id`다. 분석했으면 `inputs_reason`이 생략하지 않은 이유의 코드다. 예약의 `skip_unchanged`는 예약 자체의 선택(`null`이면 없음), `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
 - 예약이 만든 run은 `GET /runs/{id}`의 `trigger`가 `{kind:"schedule", schedule_id, scheduled_for}`이고 `run.queued` 이벤트도 같은 출처를 싣는다.
 - occurrence마다 예약의 actor 권한을 다시 검사하므로, 권한을 잃은 actor의 예약은 run을 만들지 않고 `skipped` occurrence로 남는다.
 
@@ -499,6 +501,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 `GET /projects/{id}/trend?limit=N`은 최근 run마다 게시 시점 조치 항목, 걸린 시간, 기본 기준과의 새로 생긴 것·해결된 것을 준다. 뜻과 비교 규칙은 [보고서와 화면](REPORT.md#프로젝트-추세)에 있다. 형식은 OpenAPI `ProjectTrend`와 [`examples/project-trend.json`](../examples/project-trend.json)이다.
 
 - 권한은 실행 기록과 같다(구성원, viewer 포함). 비구성원은 404다.
+- 입력이 같아 생략된 `skipped` run은 점이 아니다. 분석하지 않았으므로 그릴 값이 없고, 기준 run의 점이 그 입력의 결과다. 실행 기록에는 남는다.
 - `limit`은 1..50(기본 20)이고 그 밖·모르는 parameter·반복 parameter는 400이다. cursor는 없다. 응답은 `{project_id, limit, points, more, partial}`이고 `points`는 실행 기록과 같은 최신순, `more`는 더 오래된 run이 있다는 뜻이다.
 - 점은 `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`), 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`, `report`(최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`, 없으면 null), `baseline`(`GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`과 그 보고서의 `status`(`completed`·`partial`), 없으면 null), `comparable`, `not_comparable_reason`(`no_report`·`not_computed_yet`·`report_unreadable`·`report_failed`·`report_cancelled`·`no_baseline`·`fingerprint_scheme_differs`·`baseline_unreadable`), `change`(비교하지 않으면 null)다.
 - `summary`는 게시 시점 집계이며 failed·cancelled 보고서는 null이다. `change.counts`는 같은 쌍의 비교 응답 `counts`와 같다. `change.new`는 이유가 없는 `new`, `change.new_left_out`은 이유가 있는 `new`의 수이고 합이 `counts.new`다. 해결된 것은 `counts.resolved_observed`다. 한쪽이 `partial`이어도 둘 다 보고서가 있고 fp2이면 비교한다.
@@ -573,8 +576,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/opencode` | — | 관리자가 저장한 경로와 모델, 수정 가능 여부, 현재 선택된 모델과 연결 확인 결과. 설정 파일에 추론 effort와 역할별 설정이 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 모델 직접 읽기를 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 함께 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)). 그 설정이 규칙을 어기면(다른 provider의 역할 모델 등) `reason: model_settings_invalid`와 어긴 설정·규칙을 적은 `settings_error`를 싣는다. 인증 파일 내용은 전달하지 않는다. |
 | `PUT /admin/opencode` | `{executable, config_file, credential_file, model}` | 관리형 서비스의 로컬 OpenCode 설정을 교체한다. 경로는 절대 경로 또는 서비스 계정의 `~/`로 입력한다. 빈 값은 설치 기본값을 쓴다. 저장은 모델을 호출하지 않으며 새 분석부터 적용된다. 설정 파일의 effort, 역할별 설정, 탐색 설정은 바꾸지 않고 그대로 둔다. |
 | `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 응답의 `probe`와 `reason`으로 결과를 확인한다. [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
-| `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, updated_at, service_origin}` |
-| `PUT /admin/settings` | `{others_model_review?, others_build_scripts?}`(하나 이상) | 200 `ServiceSettings`. 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
+| `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin}` |
+| `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
 
 - 로그인 링크(`login_link.url`, `expires_at`)는 응답에 한 번만 나온다. 관리자는 링크를 사용자에게 안전한 경로로 전달하고, 사용자는 링크로 로그인한 뒤 `POST /session/password`로 비밀번호를 정한다. 그 전에는 다른 경로가 403 `PASSWORD_CHANGE_REQUIRED`다.

@@ -24,6 +24,12 @@ type occurrenceView struct {
 	MissedFrom   *time.Time `json:"missed_from"`
 	DecidedAt    *time.Time `json:"decided_at"`
 	RunID        *string    `json:"run_id"`
+	// RunStatus is the run's status (null without a run); BasisRunID is the
+	// run whose report still stands when the run ended skipped (A97).
+	RunStatus  *string `json:"run_status"`
+	BasisRunID *string `json:"basis_run_id"`
+	// InputsReason is why that run analysed instead of skipping (A97).
+	InputsReason *string `json:"inputs_reason"`
 }
 
 type pendingView struct {
@@ -32,15 +38,19 @@ type pendingView struct {
 }
 
 type scheduleView struct {
-	ID             string          `json:"id"`
-	ProjectID      string          `json:"project_id"`
-	Cron           string          `json:"cron"`
-	Timezone       string          `json:"timezone"`
-	Overlap        string          `json:"overlap"`
-	Misfire        string          `json:"misfire"`
-	Enabled        bool            `json:"enabled"`
-	Run            json.RawMessage `json:"run"`
-	Version        int64           `json:"version"`
+	ID        string          `json:"id"`
+	ProjectID string          `json:"project_id"`
+	Cron      string          `json:"cron"`
+	Timezone  string          `json:"timezone"`
+	Overlap   string          `json:"overlap"`
+	Misfire   string          `json:"misfire"`
+	Enabled   bool            `json:"enabled"`
+	Run       json.RawMessage `json:"run"`
+	Version   int64           `json:"version"`
+	// SkipUnchanged is the schedule's choice (null: the service default) and
+	// SkipsUnchanged the choice in effect.
+	SkipUnchanged  *bool           `json:"skip_unchanged"`
+	SkipsUnchanged bool            `json:"skips_unchanged"`
 	NextRunAt      *time.Time      `json:"next_run_at"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
@@ -50,9 +60,10 @@ type scheduleView struct {
 
 func scheduleViewOf(s postgres.Schedule) scheduleView {
 	v := scheduleView{ID: s.ID, ProjectID: s.ProjectID, Cron: s.Cron, Timezone: s.Timezone, Overlap: s.Overlap, Misfire: s.Misfire, Enabled: s.Enabled,
-		Run: s.Run, Version: s.Version, NextRunAt: s.NextAt, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt}
+		Run: s.Run, Version: s.Version, SkipUnchanged: s.SkipUnchanged, SkipsUnchanged: s.SkipsUnchanged, NextRunAt: s.NextAt, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt}
 	if o := s.LastOccurrence; o != nil {
-		v.LastOccurrence = &occurrenceView{ScheduledFor: o.ScheduledFor, State: o.State, Reason: o.Reason, MissedFrom: o.MissedFrom, DecidedAt: o.DecidedAt, RunID: o.RunID}
+		v.LastOccurrence = &occurrenceView{ScheduledFor: o.ScheduledFor, State: o.State, Reason: o.Reason, MissedFrom: o.MissedFrom, DecidedAt: o.DecidedAt, RunID: o.RunID,
+			RunStatus: o.RunStatus, BasisRunID: o.BasisRunID, InputsReason: o.InputsReason}
 	}
 	if p := s.Pending; p != nil {
 		v.Pending = &pendingView{ScheduledFor: p.ScheduledFor, MissedFrom: p.MissedFrom}
@@ -115,12 +126,14 @@ func (s *Server) createSchedule(q *request) {
 		Misfire  *string         `json:"misfire"`
 		Enabled  *bool           `json:"enabled"`
 		Run      json.RawMessage `json:"run"`
+		// SkipUnchanged: omitted or null follows the service default.
+		SkipUnchanged *bool `json:"skip_unchanged"`
 	}
 	if domain.DecodeStrict(body, &in) != nil || in.Run == nil || string(in.Run) == "null" {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "body must be a schedule object with cron, timezone and run", false)
 		return
 	}
-	input := postgres.ScheduleInput{Cron: in.Cron, Timezone: in.Timezone, Enabled: in.Enabled, Run: in.Run}
+	input := postgres.ScheduleInput{Cron: in.Cron, Timezone: in.Timezone, Enabled: in.Enabled, Run: in.Run, SkipUnchanged: in.SkipUnchanged}
 	// An omitted policy takes the default; an explicit empty one is invalid.
 	if in.Overlap != nil {
 		input.Overlap = *in.Overlap
@@ -163,16 +176,30 @@ func (s *Server) updateSchedule(q *request) {
 		Misfire  *string         `json:"misfire"`
 		Enabled  *bool           `json:"enabled"`
 		Run      json.RawMessage `json:"run"`
+		// SkipUnchanged is true, false or null (back to the service
+		// default); omitted keeps it.
+		SkipUnchanged json.RawMessage `json:"skip_unchanged"`
 	}
 	if domain.DecodeStrict(body, &in) != nil || string(in.Run) == "null" ||
-		(in.Cron == nil && in.Timezone == nil && in.Overlap == nil && in.Misfire == nil && in.Enabled == nil && in.Run == nil) {
+		(in.Cron == nil && in.Timezone == nil && in.Overlap == nil && in.Misfire == nil && in.Enabled == nil && in.Run == nil && in.SkipUnchanged == nil) {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "body must change at least one schedule field", false)
 		return
 	}
+	patch := postgres.SchedulePatch{Cron: in.Cron, Timezone: in.Timezone, Overlap: in.Overlap, Misfire: in.Misfire, Enabled: in.Enabled, Run: in.Run}
+	if in.SkipUnchanged != nil {
+		patch.SetSkipUnchanged = true
+		if string(in.SkipUnchanged) != "null" {
+			var v bool
+			if json.Unmarshal(in.SkipUnchanged, &v) != nil {
+				writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "skip_unchanged must be true, false or null", false)
+				return
+			}
+			patch.SkipUnchanged = &v
+		}
+	}
 	ctx, cancel := q.ctx()
 	defer cancel()
-	sc, err := s.store.UpdateSchedule(ctx, q.session.UserID, q.params[0], q.params[1], expected,
-		postgres.SchedulePatch{Cron: in.Cron, Timezone: in.Timezone, Overlap: in.Overlap, Misfire: in.Misfire, Enabled: in.Enabled, Run: in.Run})
+	sc, err := s.store.UpdateSchedule(ctx, q.session.UserID, q.params[0], q.params[1], expected, patch)
 	if err != nil {
 		s.scheduleError(q, err)
 		return

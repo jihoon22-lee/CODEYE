@@ -64,11 +64,12 @@ var trendSQL = `SELECT r.id::text,r.status,r.created_at,COALESCE((r.pull_request
 	FROM runs r
 	LEFT JOIN LATERAL (SELECT revision,status,quality_verdict,builder_version,created_at FROM reports WHERE run_id=r.id ORDER BY revision DESC LIMIT 1) rp ON true
 	LEFT JOIN LATERAL (` + defaultBaselineSQL("r.id") + `) bl(run_id,revision,status,builder_version) ON rp.revision IS NOT NULL
-	WHERE r.project_id=$1
+	WHERE r.project_id=$1 AND r.status<>'skipped'
 	ORDER BY r.created_at DESC,r.id DESC LIMIT $2`
 
 // LoadTrendWindow returns the project's newest limit runs (1..MaxTrendRuns) for an actor who
-// may read the project (non-members ErrNotFound), the same rows the run history lists.
+// may read the project (non-members ErrNotFound): the run history's rows without the skipped
+// runs, which analysed nothing (A97).
 func (s *Store) LoadTrendWindow(ctx context.Context, actor, project string, limit int) (TrendWindow, error) {
 	if !validIDs(actor, project) || limit < 1 || limit > MaxTrendRuns {
 		return TrendWindow{}, domain.ErrInvalid

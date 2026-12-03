@@ -297,6 +297,28 @@ const (
 	EventTaskCreated   = "task_created"
 	EventTaskStatus    = "task_status"
 	EventRunAdvance    = "run_advance"
+	// EventInputsIdentified reports the analysis inputs of an attempt after
+	// source acquisition and before snapshot_fixed (InputsIdentifiedPayload).
+	// A controller that predates it answers 4xx; the worker then analyses.
+	EventInputsIdentified = "inputs_identified"
+)
+
+// InputsIdentifiedPayload is the worker's half of the analysis input key
+// (docs/EXECUTION.md#입력이-같은-예약-실행의-생략): SourceDigest is the
+// content digest of the acquired source (source.ContentDigest; no
+// acquisition time), EnvironmentDigest the digest of everything on the node
+// that can change the result (worker build, analyzer and toolchain versions,
+// effective model and review settings, the job's analysis selections). Both
+// are lowercase SHA-256 hex. Paths and credentials never travel.
+type InputsIdentifiedPayload struct {
+	SourceDigest      string `json:"source_digest"`
+	EnvironmentDigest string `json:"environment_digest"`
+}
+
+// Input decisions of inputs_identified.
+const (
+	InputsAnalyse = "analyse"
+	InputsSkip    = "skip"
 )
 
 // EventRequest is POST /api/v1/attempts/{attempt_id}/events. Payload is one
@@ -363,6 +385,11 @@ type EventResponse struct {
 	SnapshotID *string `json:"snapshot_id,omitempty"`
 	TaskID     *string `json:"task_id,omitempty"`
 	Version    *int64  `json:"version,omitempty"`
+	// InputsDecision (inputs_identified) is analyse or skip; on skip
+	// BasisRunID is the run whose report still stands and the worker ends
+	// the attempt with OutcomeSkipped.
+	InputsDecision *string `json:"inputs_decision,omitempty"`
+	BasisRunID     *string `json:"basis_run_id,omitempty"`
 }
 
 // --- artifacts -------------------------------------------------------------
@@ -404,6 +431,9 @@ const (
 	OutcomePartial   = "partial"
 	OutcomeFailed    = "failed"
 	OutcomeCancelled = "cancelled"
+	// OutcomeSkipped ends an attempt whose inputs_identified answer was skip
+	// (reason inputs_unchanged); the run becomes skipped.
+	OutcomeSkipped = "skipped"
 )
 
 // CompleteRequest is POST /api/v1/attempts/{attempt_id}/complete.
@@ -471,6 +501,7 @@ const (
 	ReasonAnalysisUnsupported     = "analysis_unsupported"
 	ReasonLeaseLost               = "lease_lost"
 	ReasonCancelled               = "cancelled"
+	ReasonInputsUnchanged         = "inputs_unchanged"
 	ReasonHandlerError            = "handler_error"
 	ReasonArtifactUploadFailed    = "artifact_upload_failed"
 	ReasonDependencyFailed        = "dependency_failed"

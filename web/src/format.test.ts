@@ -5,13 +5,14 @@ import { ko } from './locales/ko';
 
 describe('run status helpers', () => {
   it('labels every documented status and treats anything else as unknown', () => {
-    for (const s of ['queued', 'preparing', 'running', 'finalizing', 'cancel_requested', 'cancelling', 'recovery_required', 'completed', 'partial', 'failed', 'cancelled']) {
+    for (const s of ['queued', 'preparing', 'running', 'finalizing', 'cancel_requested', 'cancelling', 'recovery_required', 'completed', 'partial', 'failed', 'cancelled', 'skipped']) {
       expect(runStatusLabel(s)).not.toBe(ko.runs.statusUnknown);
     }
     for (const s of ['', 'success', 'done', 'COMPLETED', 'toString', '__proto__']) expect(runStatusLabel(s)).toBe(ko.runs.statusUnknown);
   });
   it('terminal and cancellable sets never include unknown statuses', () => {
-    expect(['completed', 'partial', 'failed', 'cancelled'].every(isTerminalRun)).toBe(true);
+    expect(['completed', 'partial', 'failed', 'cancelled', 'skipped'].every(isTerminalRun)).toBe(true);
+    expect(canCancelRun('skipped')).toBe(false);
     expect(isTerminalRun('success')).toBe(false);
     expect(canCancelRun('success')).toBe(false);
     expect(canCancelRun('recovery_required')).toBe(false);

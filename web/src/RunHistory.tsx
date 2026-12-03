@@ -72,7 +72,8 @@ export function RunHistory({ api, projectId, openRunId, href }: { api: Api; proj
           <div><dt>{c.trigger}</dt><dd>{triggerText(run)}</dd></div>
           <div><dt>{c.duration}</dt><dd>{run.duration_seconds === null ? t.notYet : t.duration(run.duration_seconds)}</dd></div>
           <div><dt>{c.verdict}</dt><dd>{run.has_report ? verdictText(run.quality_verdict) : t.noReport}</dd></div>
-          <div><dt>{c.source}</dt><dd>{run.source_revision === null ? t.notYet : <code title={run.source_revision}>{run.source_revision.slice(0, 12)}</code>}</dd></div>
+          <div><dt>{c.source}</dt><dd>{run.source_revision === null ? (run.status === 'skipped' ? t.notAnalysed : t.notYet) : <code title={run.source_revision}>{run.source_revision.slice(0, 12)}</code>}</dd></div>
+          {run.basis_run_id && <div><dt>{t.basis}</dt><dd><a href={href(run.basis_run_id)}>{t.openBasis}</a></dd></div>}
         </dl>
       </li>)}
     </ol>
