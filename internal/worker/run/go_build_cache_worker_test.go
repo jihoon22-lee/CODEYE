@@ -104,11 +104,14 @@ func TestGoBuildCacheAttemptScope(t *testing.T) {
 // The comparison of cold and warm caches on real tools (not run in CI):
 // the source directory CODEYE_TEST_GOCACHE_SOURCE with the tools of
 // CODEYE_TEST_SLOTS_TOOLS and the module cache CODEYE_TEST_SLOTS_GOMODCACHE
-// is analysed CODEYE_TEST_SLOTS_REPEAT times (default 1) as today (no
-// project: one cache per attempt) and twice with the project cache (cold,
-// then warm); then the same after the edits of CODEYE_TEST_GOCACHE_CHANGE
-// (a JSON list of [file, old, new]) with the warm cache. Every report and
-// envelope must equal today's run of the same source; walls are logged.
+// is analysed CODEYE_TEST_SLOTS_REPEAT times (default 1) with empty caches
+// per task (the behaviour before the shared cache), with one cache for the
+// attempt (no project), and twice with the project cache (cold, then
+// warm); then, after the edits of CODEYE_TEST_GOCACHE_CHANGE (a JSON list
+// of [file, old, new]), with empty caches per task and with the warm
+// project cache. Every report and envelope must equal the per-task run of
+// the same source; walls are logged. CODEYE_TEST_SLOTS sets the analyzer
+// slots (default 1).
 func TestGoBuildCacheOnRealTools(t *testing.T) {
 	src := os.Getenv("CODEYE_TEST_GOCACHE_SOURCE")
 	if src == "" {
@@ -160,14 +163,15 @@ func TestGoBuildCacheOnRealTools(t *testing.T) {
 	}
 	for i := range repeat {
 		cache := runCache{root: filepath.Join(t.TempDir(), "go-build"), project: "55555555-5555-4555-8555-555555555555"}
-		today := runWith(t, src, tools, modcache, slots, false, runCache{})
+		today := perTask(func() slotsRun { return runWith(t, src, tools, modcache, slots, false, runCache{}) })
 		t.Logf("repetition %d today wall %.1fs", i+1, today.wall.Seconds())
 		logTasks(t, today)
 		logSpans(t, today)
+		check("attempt cache", today, runWith(t, src, tools, modcache, slots, false, runCache{}))
 		check("project cold", today, runWith(t, src, tools, modcache, slots, false, cache))
 		check("project warm", today, runWith(t, src, tools, modcache, slots, false, cache))
 		if len(changes) > 0 {
-			todayChanged := runWith(t, changed, tools, modcache, slots, false, runCache{})
+			todayChanged := perTask(func() slotsRun { return runWith(t, changed, tools, modcache, slots, false, runCache{}) })
 			t.Logf("repetition %d today (changed source) wall %.1fs", i+1, todayChanged.wall.Seconds())
 			if a, b := normalizedReport(t, today), normalizedReport(t, todayChanged); string(a) == string(b) {
 				t.Errorf("the change did not change the report")
@@ -175,6 +179,13 @@ func TestGoBuildCacheOnRealTools(t *testing.T) {
 			check("project warm, changed source", todayChanged, runWith(t, changed, tools, modcache, slots, false, cache))
 		}
 	}
+}
+
+// perTask runs run with empty caches per Go analyzer task.
+func perTask(run func() slotsRun) slotsRun {
+	perTaskGoBuildCaches = true
+	defer func() { perTaskGoBuildCaches = false }()
+	return run()
 }
 
 func describeCaches(r slotsRun) string {

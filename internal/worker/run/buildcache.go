@@ -9,6 +9,11 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 )
 
+// perTaskGoBuildCaches makes every Go analyzer task use empty caches in its
+// own scratch, as before the shared cache. Only the real-tool comparison
+// test sets it, to compare the shared cache with that behaviour.
+var perTaskGoBuildCaches = false
+
 // goBuildCache prepares the attempt's Go build and Staticcheck cache
 // (A105, docs/ANALYZERS.md#go-빌드-캐시) once, before any task runs, so the
 // Go analyzers of the attempt share it and every Go task records the same
@@ -22,6 +27,9 @@ import (
 // project cache that cannot be prepared is logged, and the tasks record the
 // attempt scope they used instead.
 func (w *worker) goBuildCache(a *attempt) *analysis.BuildCache {
+	if perTaskGoBuildCaches {
+		return nil
+	}
 	if root := w.hello.GoBuildCacheRoot; root != "" && domain.ValidID(a.job.ProjectID) {
 		tools := w.hello.AnalyzerTools
 		key := gobuildcache.ToolsKey(w.hello.GoExecutable, tools["staticcheck"], tools["errcheck"])
