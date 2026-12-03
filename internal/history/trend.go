@@ -8,29 +8,24 @@ import (
 
 // Project trend (docs/REPORT.md#프로젝트-추세): for each run, the action items of its newest
 // published revision and how that revision compares with the run's default baseline. Every
-// value comes from a stored revision or from Compare; a point that the rule below does not
-// let compare carries the reason instead of a number.
+// value comes from a stored revision or from Compare; a point that cannot be compared carries
+// the reason instead of a number.
 
 // Reasons a trend point shows no new/resolved numbers, in the order they are checked.
 const (
-	TrendNoReport                   = "no_report"                     // the run has no published report
-	TrendReportFailed               = "report_failed"                 // the run's report is failed
-	TrendReportCancelled            = "report_cancelled"              // the run's report is cancelled
-	TrendAIReviewIncomplete         = "ai_review_incomplete"          // the run's report is partial and its AI review was not (fully) performed
-	TrendReportPartial              = "report_partial"                // the run's report is partial for another reason
-	TrendNoBaseline                 = "no_baseline"                   // no earlier run with the same source variant, profile, scope and pull request has a completed or partial fp2 report
-	TrendBaselineAIReviewIncomplete = "baseline_ai_review_incomplete" // the baseline is partial and its AI review was not (fully) performed
-	TrendBaselinePartial            = "baseline_partial"              // the baseline is partial for another reason
-	TrendSchemeDiffers              = "fingerprint_scheme_differs"    // one side predates fp2 fingerprints
+	TrendNoReport        = "no_report"                  // the run has no published report
+	TrendReportFailed    = "report_failed"              // the run's report is failed
+	TrendReportCancelled = "report_cancelled"           // the run's report is cancelled
+	TrendNoBaseline      = "no_baseline"                // no earlier run with the same source variant, profile, scope and pull request has a completed or partial fp2 report
+	TrendSchemeDiffers   = "fingerprint_scheme_differs" // one side predates fp2 fingerprints
 )
 
 // TrendReasons lists the reasons in the order TrendReason checks them.
-var TrendReasons = []string{TrendNoReport, TrendReportFailed, TrendReportCancelled, TrendAIReviewIncomplete, TrendReportPartial,
-	TrendNoBaseline, TrendBaselineAIReviewIncomplete, TrendBaselinePartial, TrendSchemeDiffers}
+var TrendReasons = []string{TrendNoReport, TrendReportFailed, TrendReportCancelled, TrendNoBaseline, TrendSchemeDiffers}
 
-// Revision is what the trend reads of one published revision: the report status and AI
-// review status that decide comparability, the builder version that decides the fingerprint
-// scheme, and the summary counts at publication (the dispositions stamped in the revision).
+// Revision is what the trend reads of one published revision: its report status and AI review
+// status, the builder version that decides the fingerprint scheme, and the summary counts at
+// publication (the dispositions stamped in the revision).
 type Revision struct {
 	Status         string
 	AIReview       string
@@ -50,10 +45,10 @@ func fp2Version(v string) bool {
 }
 
 // TrendReason decides whether the trend shows new/resolved numbers for a run: "" when it
-// does, else the first reason that applies. cur is the run's newest revision (nil: no
-// report), base its default baseline's revision (nil: none). Only two completed revisions
-// are compared: a partial revision is shown with its action items, but its new and resolved
-// numbers are withheld (the comparison screen still lists every entry with its own reason).
+// does, else the first reason that applies. cur is the run's newest revision (nil: no report),
+// base its default baseline's revision (nil: none; only Status and BuilderVersion are read).
+// A partial run or baseline is compared: what one side could not observe is left out of the
+// counts entry by entry (Change), and the point says how much was left out.
 func TrendReason(cur, base *Revision) string {
 	switch {
 	case cur == nil:
@@ -62,29 +57,25 @@ func TrendReason(cur, base *Revision) string {
 		return TrendReportFailed
 	case cur.Status == "cancelled":
 		return TrendReportCancelled
-	case cur.Status != "completed" && cur.AIReview != report.AIReviewPerformed:
-		return TrendAIReviewIncomplete
-	case cur.Status != "completed":
-		return TrendReportPartial
 	case base == nil:
 		return TrendNoBaseline
-	case base.Status != "completed" && base.AIReview != report.AIReviewPerformed:
-		return TrendBaselineAIReviewIncomplete
-	case base.Status != "completed":
-		return TrendBaselinePartial
 	case !fp2Version(cur.BuilderVersion) || !fp2Version(base.BuilderVersion):
 		return TrendSchemeDiffers
 	}
 	return ""
 }
 
-// Change is the comparison of one trend point with its baseline: the entry counts by
-// comparison state (the same numbers the comparison screen shows for this pair) and how many
-// of the new entries carry a reason, that is, the baseline could not have observed them under
-// the same conditions (another tool version, a check that did not run there, …).
+// Change is the comparison of one trend point with its baseline. Counts are the entry counts
+// by comparison state, the numbers the comparison screen shows for this pair. The trend counts
+// only what the comparison itself marks as observed on both sides: New is the new entries
+// without a reason (the baseline could have seen them under the same conditions) and
+// NewLeftOut those with one (another tool version, a check or AI review that did not run
+// there, a partial baseline, …); resolved is Counts["resolved_observed"] and the vanished
+// entries whose resolution was not verified are Counts["absent_unverified"].
 type Change struct {
-	Counts        map[string]int `json:"counts"`
-	NewWithReason int            `json:"new_with_reason"`
+	Counts     map[string]int `json:"counts"`
+	New        int            `json:"new"`
+	NewLeftOut int            `json:"new_left_out"`
 }
 
 // ChangeOf compares cur with base. ok is false when Compare finds the pair not comparable.
@@ -95,8 +86,13 @@ func ChangeOf(cur, base Side) (Change, bool) {
 	}
 	ch := Change{Counts: c.Counts}
 	for _, e := range c.Entries {
-		if e.State == StateNew && e.Reason != nil {
-			ch.NewWithReason++
+		if e.State != StateNew {
+			continue
+		}
+		if e.Reason != nil {
+			ch.NewLeftOut++
+		} else {
+			ch.New++
 		}
 	}
 	return ch, true

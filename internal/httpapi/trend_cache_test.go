@@ -45,14 +45,14 @@ func TestTC472TrendComparedPointComesFromTheKeptComparison(t *testing.T) {
 	rev := history.Revision{Status: "completed", AIReview: report.AIReviewPerformed, BuilderVersion: report.BuilderVersion, Summary: history.Counts{Total: 5, Actionable: 2}}
 	s.trend.putRevision(revisionKey("a", 1), rev)
 	s.trend.putRevision(revisionKey("b", 1), rev)
-	kept := history.Change{Counts: map[string]int{"new": 1, "persisting": 3, "changed": 0, "absent_unverified": 1, "resolved_observed": 2}, NewWithReason: 1}
+	kept := history.Change{Counts: map[string]int{"new": 2, "persisting": 3, "changed": 0, "absent_unverified": 1, "resolved_observed": 2}, New: 1, NewLeftOut: 1}
 	s.trend.putPair(pairKey(runs[0]), kept)
 	points, err := s.trendPoints(context.Background(), "actor", "project", runs)
 	if err != nil || len(points) != 2 || f.sides != 0 {
 		t.Fatalf("points %+v err %v body reads %d", points, err, f.sides)
 	}
 	b, a := points[0], points[1]
-	if !b.Comparable || b.NotComparableReason != nil || b.Change == nil || !maps.Equal(b.Change.Counts, kept.Counts) || b.Change.NewWithReason != 1 ||
+	if !b.Comparable || b.NotComparableReason != nil || b.Change == nil || !maps.Equal(b.Change.Counts, kept.Counts) || b.Change.New != 1 || b.Change.NewLeftOut != 1 ||
 		b.Report.Summary == nil || b.Report.Summary.Actionable != 2 || b.Baseline == nil || b.Baseline.RunID != "a" {
 		t.Fatalf("compared point %+v", b)
 	}

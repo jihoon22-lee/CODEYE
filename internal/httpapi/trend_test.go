@@ -35,6 +35,7 @@ type trendDoc struct {
 		Baseline *struct {
 			RunID    string `json:"run_id"`
 			Revision int    `json:"revision"`
+			Status   string `json:"status"`
 		} `json:"baseline"`
 		Comparable          bool            `json:"comparable"`
 		NotComparableReason *string         `json:"not_comparable_reason"`
@@ -53,8 +54,9 @@ func (e *env) trend(u user, project, query string) (trendDoc, []byte) {
 }
 
 // TC-472: the trend lists the runs newest first with the run history's facts, publish-time
-// counts and the default comparison's baseline; failed, unpublished and partial runs carry a
-// reason and never a zero; permissions are the run history's.
+// counts, the default comparison's baseline and that comparison's counts (partial runs
+// included); failed and unpublished runs carry a reason and never a zero; permissions are the
+// run history's.
 func TestTC472ProjectTrendOverHTTP(t *testing.T) {
 	e := newEnv(t)
 	fx := e.nodeFixture()
@@ -76,49 +78,74 @@ func TestTC472ProjectTrendOverHTTP(t *testing.T) {
 	e.publishRun(fixed)
 	failed := e.drive(&fx, driveOpts{taskStatus: "failed", edit: toolFailed})
 	e.publishRun(failed)
+	// The printf diagnostic comes back: new, and the baseline (fixed; a failed report is never a
+	// default baseline) inspected that file with the same go vet.
+	again := e.drive(&fx, driveOpts{taskStatus: "succeeded"})
+	e.publishRun(again)
 	queued := e.createRun(owner, fx.projectID)
 
 	d, raw := e.trend(viewer, fx.projectID, "")
-	if len(d.Points) != 4 || d.More {
+	if len(d.Points) != 5 || d.More {
 		t.Fatalf("points %s", raw)
 	}
-	order := []string{queued, failed.runID, fixed.runID, base.runID}
+	order := []string{queued, again.runID, failed.runID, fixed.runID, base.runID}
 	for i, p := range d.Points {
 		if p.RunID != order[i] || p.Profile != "deep-review" || p.Scope != "full" || p.PullRequest != nil {
 			t.Fatalf("point %d %s", i, raw)
 		}
-		if p.Comparable || p.NotComparableReason == nil || string(p.Change) != "null" {
-			t.Fatalf("a harness run (no AI review) was compared: %s", raw)
-		}
 	}
 	// The queued run: no report, no numbers, no duration.
-	if q := d.Points[0]; q.Report != nil || q.Baseline != nil || *q.NotComparableReason != "no_report" || q.DurationSeconds != nil || q.Status != "queued" {
+	if q := d.Points[0]; q.Report != nil || q.Baseline != nil || *q.NotComparableReason != "no_report" || q.DurationSeconds != nil || q.Status != "queued" || q.Comparable {
 		t.Fatalf("queued %s", raw)
 	}
-	// The failed run: its status, no summary (never zero findings).
-	if f := d.Points[1]; f.Report == nil || f.Report.Status != "failed" || f.Report.Summary != nil || *f.NotComparableReason != "report_failed" || f.DurationSeconds == nil {
+	// The failed run: its status, no summary (never zero findings), no comparison.
+	if f := d.Points[2]; f.Report == nil || f.Report.Status != "failed" || f.Report.Summary != nil || *f.NotComparableReason != "report_failed" || f.DurationSeconds == nil || f.Comparable {
 		t.Fatalf("failed %s", raw)
 	}
-	// The published partial runs: the summary at publication, the comparison's default
-	// baseline, and the reason for withholding new/resolved.
-	runs := map[string]attemptRun{base.runID: base, fixed.runID: fixed}
-	for _, p := range d.Points[2:] {
-		c := e.comparison(owner, "/api/v1/runs/"+p.RunID+"/comparison")
-		if p.Report == nil || p.Report.Status != "partial" || p.Report.AIReview != "not_performed" || *p.NotComparableReason != "ai_review_incomplete" {
+	// The published partial runs (the harness plans no AI review): the summary at publication,
+	// the comparison's default baseline and, against it, the comparison's own counts.
+	type change struct {
+		Counts     map[string]int `json:"counts"`
+		New        int            `json:"new"`
+		NewLeftOut int            `json:"new_left_out"`
+	}
+	changes := map[string]change{}
+	for _, p := range []int{1, 3, 4} {
+		pt := d.Points[p]
+		c := e.comparison(owner, "/api/v1/runs/"+pt.RunID+"/comparison")
+		if pt.Report == nil || pt.Report.Status != "partial" || pt.Report.AIReview != "not_performed" {
 			t.Fatalf("partial %s", raw)
 		}
-		if !maps.Equal(p.Report.Summary, c.Summary.AtPublication) {
-			t.Fatalf("summary %v, comparison at publication %v", p.Report.Summary, c.Summary.AtPublication)
+		if !maps.Equal(pt.Report.Summary, c.Summary.AtPublication) {
+			t.Fatalf("summary %v, comparison at publication %v", pt.Report.Summary, c.Summary.AtPublication)
 		}
-		if (p.Baseline == nil) != (c.Baseline == nil) || (p.Baseline != nil && (p.Baseline.RunID != c.Baseline.RunID || p.Baseline.Revision != c.Baseline.Revision)) {
-			t.Fatalf("baseline of %s: trend %+v comparison %+v", runs[p.RunID].runID, p.Baseline, c.Baseline)
+		if (pt.Baseline == nil) != (c.Baseline == nil) || (pt.Baseline != nil && (pt.Baseline.RunID != c.Baseline.RunID || pt.Baseline.Revision != c.Baseline.Revision || pt.Baseline.Status != "partial")) {
+			t.Fatalf("baseline of %s: trend %+v comparison %+v", pt.RunID, pt.Baseline, c.Baseline)
 		}
-		if p.DurationSeconds == nil || p.StartedAt == nil || p.FinishedAt == nil {
+		if pt.DurationSeconds == nil || pt.StartedAt == nil || pt.FinishedAt == nil {
 			t.Fatalf("duration %s", raw)
 		}
+		if pt.Baseline == nil {
+			if pt.Comparable || *pt.NotComparableReason != "no_baseline" || string(pt.Change) != "null" {
+				t.Fatalf("first run %s", raw)
+			}
+			continue
+		}
+		var ch change
+		if err := json.Unmarshal(pt.Change, &ch); err != nil || !pt.Comparable || pt.NotComparableReason != nil || !maps.Equal(ch.Counts, c.Counts) || ch.New+ch.NewLeftOut != c.Counts["new"] {
+			t.Fatalf("change of %s: %s, comparison %v", pt.RunID, pt.Change, c.Counts)
+		}
+		changes[pt.RunID] = ch
 	}
-	if d.Points[2].Baseline == nil || d.Points[2].Baseline.RunID != base.runID || d.Points[3].Baseline != nil {
+	if d.Points[3].Baseline.RunID != base.runID || d.Points[1].Baseline.RunID != fixed.runID || d.Points[4].Baseline != nil {
 		t.Fatalf("baselines %s", raw)
+	}
+	// Real numbers: fixed resolved the printf diagnostic; again brought it back as new.
+	if ch := changes[fixed.runID]; ch.Counts["resolved_observed"] != 1 || ch.Counts["persisting"] != 4 || ch.New != 0 || ch.NewLeftOut != 0 || ch.Counts["absent_unverified"] != 0 {
+		t.Fatalf("fixed %+v", ch)
+	}
+	if ch := changes[again.runID]; ch.New != 1 || ch.NewLeftOut != 0 || ch.Counts["resolved_observed"] != 0 || ch.Counts["persisting"] != 4 {
+		t.Fatalf("again %+v", ch)
 	}
 
 	// A disposition recorded after publication does not rewrite the trend (publish-time
@@ -128,10 +155,10 @@ func TestTC472ProjectTrendOverHTTP(t *testing.T) {
 	e.do("POST", "/api/v1/projects/"+fx.projectID+"/finding-reviews", map[string]any{"fingerprint": f0["fingerprint"], "disposition": "false_positive",
 		"reason": "추세 시험", "run_id": fixed.runID, "revision": 1, "finding_id": f0["id"]},
 		opts{cookie: owner.cookie, csrf: owner.csrf, idem: domain.NewID(), ifNoneMatch: "*"}).want(t, 201, "")
-	if _, again := e.trend(viewer, fx.projectID, ""); string(again) != string(raw) {
-		t.Fatalf("trend changed after a disposition:\n%s\n%s", raw, again)
+	if _, later := e.trend(viewer, fx.projectID, ""); string(later) != string(raw) {
+		t.Fatalf("trend changed after a disposition:\n%s\n%s", raw, later)
 	}
-	if d, _ := e.trend(owner, fx.projectID, "?limit=2"); len(d.Points) != 2 || !d.More || d.Limit != 2 || d.Points[1].RunID != failed.runID {
+	if d, _ := e.trend(owner, fx.projectID, "?limit=2"); len(d.Points) != 2 || !d.More || d.Limit != 2 || d.Points[1].RunID != again.runID {
 		t.Fatalf("window %+v", d)
 	}
 }

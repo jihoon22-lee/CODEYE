@@ -106,6 +106,9 @@ type trendReport struct {
 type trendBaseline struct {
 	RunID    string `json:"run_id"`
 	Revision int    `json:"revision"`
+	// Status is the baseline report's (completed or partial): a partial baseline is compared,
+	// and the point says so.
+	Status string `json:"status"`
 }
 
 type trendPoint struct {
@@ -222,10 +225,18 @@ func (s *Server) getProjectTrend(q *request) {
 	writeJSON(q.w, http.StatusOK, map[string]any{"project_id": project, "limit": limit, "points": points, "more": w.More})
 }
 
-// pairWanted reports whether the point of run compares two completed revisions (the only pairs
-// the trend compares; TrendReason decides with the rows' statuses first).
+// pairWanted reports whether the point of run compares its revision with its baseline, decided
+// from the rows alone.
 func pairWanted(run postgres.TrendRun) bool {
-	return run.Report != nil && run.Baseline != nil && run.Report.Status == "completed" && run.Baseline.Status == "completed"
+	return run.Report != nil && run.Baseline != nil && history.TrendReason(rowRevision(run.Report), rowRevision(run.Baseline)) == ""
+}
+
+// rowRevision is what the reports row says of a revision (no summary, no AI review status).
+func rowRevision(r *postgres.TrendRevision) *history.Revision {
+	if r == nil {
+		return nil
+	}
+	return &history.Revision{Status: r.Status, BuilderVersion: r.BuilderVersion}
 }
 
 func pairKey(run postgres.TrendRun) string {
@@ -268,15 +279,9 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 			}
 		}
 		if run.Baseline != nil {
-			p.Baseline = &trendBaseline{RunID: run.Baseline.RunID, Revision: run.Baseline.Revision}
+			p.Baseline = &trendBaseline{RunID: run.Baseline.RunID, Revision: run.Baseline.Revision, Status: run.Baseline.Status}
 		}
-		var base *history.Revision
-		if cur != nil && run.Report.Status == "completed" {
-			if base, err = r.revision(run.Baseline); err != nil {
-				return nil, err
-			}
-		}
-		reason := history.TrendReason(cur, base)
+		reason := history.TrendReason(cur, rowRevision(run.Baseline))
 		if reason == "" {
 			ch, err := s.trendChange(r, run)
 			if err != nil {
