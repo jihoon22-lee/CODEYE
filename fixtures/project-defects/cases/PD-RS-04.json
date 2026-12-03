@@ -1,7 +1,7 @@
 {
  "schema": "codeye-project-defect-case",
  "id": "PD-RS-04",
- "split": "holdout",
+ "split": "spent",
  "language": "rust",
  "kind": "real_fix",
  "category": "input_to_sink_security",

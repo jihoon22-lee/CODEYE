@@ -141,6 +141,10 @@ class Corpus:
             if split not in self.module["SPLITS"]:
                 raise SystemExit("--corpus project-defects needs --split " + "|".join(self.module["SPLITS"]))
             self.cases = self.module["load_cases"](split)
+            if not self.cases:
+                # No sealed holdout between a spent seal and the next one: never plan, run or score zero cases.
+                raise SystemExit(f"project-defects split {split} has no case; a holdout split exists only after new "
+                                 "cases are sealed (docs/EVALUATION.md#보류-집합과-봉인)")
         else:
             if split not in (None, "holdout"):
                 raise SystemExit("the quality-holdout corpus has only the holdout split")

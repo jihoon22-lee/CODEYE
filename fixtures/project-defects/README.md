@@ -8,7 +8,7 @@
 
 - 검토 지침(`prompts/`)을 작성하는 사람은 이 디렉터리를 읽지 않는다. 사례와 라벨을 다른 문서에 요약해 옮기지도 않는다.
 - 사례 작성자는 검토 지침과 과거 모델 결과를 읽지 않고 사례를 만들었다.
-- `holdout` 분할은 봉인한다. 봉인 digest는 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표와 `scripts/bundle_checks/docs.py`에 있다. `dev` 분할은 runner와 입력 개선을 조정하는 데 쓴다. `spent` 분할은 평가에 한 번 쓰여 봉인이 소진된 이전 holdout 사례이고 독립 평가에 쓰지 않는다.
+- `holdout` 분할은 봉인한다. 봉인 digest는 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표와 `scripts/bundle_checks/docs.py`에 있다. 지금은 봉인한 `holdout` 분할이 없다(사례 0개). 다음 독립 비교 전에 아래 선정 규칙으로 새 사례를 골라 봉인한다. `dev` 분할은 runner와 입력 개선을 조정하는 데 쓴다. `spent` 분할은 평가에 한 번씩 쓰여 봉인이 소진된 이전 holdout 사례들이고 독립 평가에 쓰지 않는다.
 - 분할은 저장소와 결함 계열(`family`)이 겹치지 않는다. `validate`가 검사한다.
 
 ## 두 가지 사례
@@ -54,8 +54,8 @@
 | 분할 | 상태 |
 |---|---|
 | `dev` | runner와 입력을 조정하는 데 쓴다. 독립 평가가 아니다 |
-| `holdout` | 봉인한다. 평가에 한 번 쓰기 전에는 아무도 사례 내용을 바꾸지 않고, 지침 작성자는 읽지 않는다 |
-| `spent` | 이전 `holdout` 사례 아홉 개. 한 번 평가에 쓰여 봉인이 소진됐다. 독립 평가에 쓰지 않는다 |
+| `holdout` | 봉인한다. 평가에 한 번 쓰기 전에는 아무도 사례 내용을 바꾸지 않고, 지침 작성자는 읽지 않는다. 지금은 비어 있다. 비어 있는 동안 `digest --split holdout`과 runner의 `--split holdout`은 실패하고, 사례가 하나라도 있으면 `validate`가 아래 구성 전체를 요구한다 |
+| `spent` | 이전 `holdout` 분할 둘의 사례 27개(2026-11-26에 소진된 아홉 개, 2026-12-03에 소진된 18개). 각 분할은 평가에 한 번 쓰여 봉인이 소진됐다. 독립 평가에 쓰지 않는다. 어느 사례가 어느 봉인에 쓰였는지는 `corpus.py`의 `SPENT_SEALS`에 있다 |
 
 ### 구성과 균형
 
@@ -113,7 +113,9 @@
 
 ### 봉인
 
-모든 사례의 `verify`(가능하면 `--run-checks`)가 통과하면 `digest --split holdout`을 계산해 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표와 `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`에 기록한다. 기준 빌드는 봉인 시점의 `main` 커밋이다. 봉인한 뒤 사례를 고치면 새 digest로 다시 봉인하고 이전 값을 소진된 이력으로 남긴다.
+모든 사례의 `verify`(가능하면 `--run-checks`)가 통과하면 `digest --split holdout`을 계산해 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표(현재 holdout 행의 "없음"을 digest로 바꾼다)와 `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`에, 기준 빌드(봉인 시점의 `main` 커밋)를 `PROJECT_HOLDOUT_BASELINE`에 기록한다. 봉인한 뒤 사례를 고치면 새 digest로 다시 봉인하고 이전 값을 소진된 이력으로 남긴다.
+
+봉인 분할을 평가에 한 번 쓰면 사례를 `spent`로 옮긴다. 사례 파일에서는 `split` 값만 바꾸고 ID와 내용은 그대로 둔다. `corpus.py`의 `SPENT_SEALS`에 그 봉인 digest와 사례 ID를 더하고, 평가 문서의 봉인 표에 소진 날짜·결과 링크와 `spent` 이름의 같은 사례 digest, 새 `spent` 전체 digest를 적으며, `scripts/bundle_checks/docs.py`의 `PROJECT_SPENT_SEALS`·`PROJECT_SPENT_DIGEST`를 맞추고 `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`을 비운다.
 
 ### 규칙 변경 기록
 
@@ -144,7 +146,7 @@
 
 ### 구성 집계
 
-봉인 시점(2026-11-26)의 `holdout` 분할이다. 집계만 적고 사례 내용은 이 디렉터리 밖에 옮기지 않는다.
+2026-11-26에 봉인한 `holdout` 분할(사례 18개)이다. 이 분할은 2026-12-03에 평가 한 번에 쓰여 지금은 `spent` 분할에 있다. 다음 holdout 분할도 같은 구성으로 고른다. 집계만 적고 사례 내용은 이 디렉터리 밖에 옮기지 않는다.
 
 | 언어 | 실제 수정(`real_fix`) | 심은 사례(`seeded`) |
 |---|---|---|
@@ -174,8 +176,9 @@
 
 ```bash
 python3 -I fixtures/project-defects/corpus.py validate            # 오프라인: 메타데이터·패치·라벨 위치·분할 규칙
-python3 -I fixtures/project-defects/corpus.py digest --split holdout   # 오프라인: 봉인 digest
-python3 -I fixtures/project-defects/corpus.py digest --split spent --as-split holdout   # 소진된 분할을 봉인 당시의 이름으로 계산한 이력 값
+python3 -I fixtures/project-defects/corpus.py digest --split holdout   # 오프라인: 봉인 digest(사례가 없으면 실패)
+python3 -I fixtures/project-defects/corpus.py digest --split spent     # 오프라인: 소진된 사례 전체의 digest
+python3 -I fixtures/project-defects/corpus.py digest --split spent --seal D --as-split holdout   # 봉인 D로 쓰인 사례를 봉인 당시의 이름으로 계산한 이력 값(D와 같다)
 python3 -I fixtures/project-defects/corpus.py materialize PD-GO-01 before DEST --cache CACHE
 python3 -I fixtures/project-defects/corpus.py verify --cache CACHE [--split S] [--case ID] \
   [--run-checks --go /abs/go --python /abs/python3 ...] [--network]
