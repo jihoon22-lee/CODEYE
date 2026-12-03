@@ -46,11 +46,11 @@ type InlineComment struct {
 	StartLine                  int
 	Line                       int
 	State                      string
-	BatchID     string
-	ReviewID    *int64
-	CommentID   *int64
-	CommentURL  *string
-	UpdatedAt   time.Time
+	BatchID                    string
+	ReviewID                   *int64
+	CommentID                  *int64
+	CommentURL                 *string
+	UpdatedAt                  time.Time
 }
 
 // InlineClaim is a line comment a run is about to send: the finding's
