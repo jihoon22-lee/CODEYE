@@ -186,24 +186,49 @@ func userDisable(ctx context.Context, args []string, out, stderr io.Writer) int 
 // userEnable lets a disabled user sign in again (the API's
 // POST /admin/users/{id}/enable as the operator).
 func userEnable(ctx context.Context, args []string, out, stderr io.Writer) int {
-	var id, username string
-	if !parse("user enable", args, stderr, func(fs *flag.FlagSet) { userFlags(fs, &id, &username) }) || !oneUser(id, username, stderr) {
+	var id, username, output, origin string
+	var reset bool
+	fs, ok := parseSet("user enable", args, stderr, func(fs *flag.FlagSet) {
+		userFlags(fs, &id, &username)
+		fs.BoolVar(&reset, "reset-password", false, "")
+		linkFlags(fs, &output, &origin)
+	})
+	if !ok || !oneUser(id, username, stderr) {
 		return 2
 	}
+	serviceLinkTarget(ctx, fs, &output, &origin)
 	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
 		u, ok := findUser(ctx, s, id, username, stderr)
 		if !ok {
 			return 1
 		}
+		if reset {
+			// One transaction enables the user, clears its password and issues
+			// the reset link: the earlier password never works again.
+			err := writeLink(origin, output, out, func(tokenSHA256 string) error {
+				_, err := s.EnableAccount(ctx, postgres.OperatorPrincipal(), u.ID, &postgres.ResetLink{TokenSHA256: tokenSHA256, TTL: launchTTL})
+				return err
+			})
+			switch {
+			case errors.Is(err, postgres.ErrResetNeedsUsername):
+				fmt.Fprintln(stderr, "the user signs in with login links only and has no password to reset; run without --reset-password")
+				return 1
+			case err != nil:
+				fmt.Fprintln(stderr, "cannot enable user:", err)
+				return 1
+			}
+			fmt.Fprintln(out, "user enabled with its password cleared; it signs in once with that link and sets a new password")
+			return 0
+		}
 		if u.DisabledAt == nil {
 			fmt.Fprintln(out, "user is already enabled; nothing changed")
 			return 0
 		}
-		if _, err := s.EnableAccount(ctx, postgres.OperatorPrincipal(), u.ID); err != nil {
+		if _, err := s.EnableAccount(ctx, postgres.OperatorPrincipal(), u.ID, nil); err != nil {
 			fmt.Fprintln(stderr, "cannot enable user:", err)
 			return 1
 		}
-		fmt.Fprintln(out, "user enabled; it signs in with its password or a new login link (old sessions and links stay ended)")
+		fmt.Fprintln(out, "user enabled; its earlier password works again (old sessions and links stay ended); use --reset-password to make it choose a new one")
 		return 0
 	})
 }

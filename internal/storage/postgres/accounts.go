@@ -212,17 +212,33 @@ func (s *Store) DisableAccount(ctx context.Context, by Principal, id string) (Us
 	})
 }
 
+// ResetLink is the single-use login link of a password reset: the SHA-256
+// of its token and its lifetime.
+type ResetLink struct {
+	TokenSHA256 string
+	TTL         time.Duration
+}
+
 // EnableAccount lets a disabled user sign in again. Its old sessions stay
 // revoked and no earlier login link works (both ended when it was
-// disabled, and unused links are ended here once more); the user signs in
-// with its password or a new link. Memberships, owned projects and the
-// administrator role kept on the row apply again. by must be the operator
-// or an enabled administrator (a disabled administrator is ErrForbidden).
-// Enabling an enabled user changes nothing and is not audited; an unknown
-// user is ErrNotFound.
-func (s *Store) EnableAccount(ctx context.Context, by Principal, id string) (User, error) {
-	if !validIDs(id) {
+// disabled, and unused links are ended here once more). Memberships, owned
+// projects and the administrator role kept on the row apply again. by must
+// be the operator or an enabled administrator (a disabled administrator is
+// ErrForbidden). An unknown user is ErrNotFound.
+//
+// Without reset the user signs in with its earlier password or a new link.
+// With reset, the same transaction also does ResetPassword (password
+// cleared, must change, the reset recorded on the user, a single-use link
+// issued), so the earlier password never works again, not even for a
+// moment; a user without a login identifier is then ErrResetNeedsUsername
+// and stays disabled. Enabling an enabled user changes nothing and is not
+// audited; with reset it is a plain reset.
+func (s *Store) EnableAccount(ctx context.Context, by Principal, id string, reset *ResetLink) (User, error) {
+	if !validIDs(id) || (reset != nil && !validResetLink(*reset)) {
 		return User{}, domain.ErrInvalid
+	}
+	if reset != nil && !by.operator && by.user == id {
+		return User{}, ErrSelfReset
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (User, error) {
 		if err := requireAdmin(ctx, tx, by); err != nil {
@@ -230,21 +246,30 @@ func (s *Store) EnableAccount(ctx context.Context, by Principal, id string) (Use
 		}
 		var disabled *time.Time
 		var admin bool
-		if err := tx.QueryRow(ctx, "SELECT disabled_at,is_admin FROM users WHERE id=$1 FOR UPDATE", id).Scan(&disabled, &admin); err != nil {
+		var identifier *string
+		if err := tx.QueryRow(ctx, "SELECT disabled_at,is_admin,coalesce(username,email) FROM users WHERE id=$1 FOR UPDATE", id).Scan(&disabled, &admin, &identifier); err != nil {
 			return User{}, err
 		}
-		if disabled == nil {
-			return readUser(ctx, tx, id)
+		if reset != nil && identifier == nil {
+			return User{}, ErrResetNeedsUsername
 		}
-		if _, err := tx.Exec(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", id); err != nil {
-			return User{}, err
+		if disabled != nil {
+			if _, err := tx.Exec(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", id); err != nil {
+				return User{}, err
+			}
+			e := principalAudit(by, AuditUserEnabled).target("user", id).with(map[string]any{"is_admin": admin})
+			if err := writeAudit(ctx, tx, e); err != nil {
+				return User{}, err
+			}
 		}
-		if err := retireLaunchTokens(ctx, tx, id); err != nil {
-			return User{}, err
-		}
-		e := principalAudit(by, AuditUserEnabled).target("user", id).with(map[string]any{"is_admin": admin})
-		if err := writeAudit(ctx, tx, e); err != nil {
-			return User{}, err
+		if reset != nil {
+			if err := resetInTx(ctx, tx, by, id, *reset); err != nil {
+				return User{}, err
+			}
+		} else if disabled != nil {
+			if err := retireLaunchTokens(ctx, tx, id); err != nil {
+				return User{}, err
+			}
 		}
 		return readUser(ctx, tx, id)
 	})
@@ -341,7 +366,8 @@ var (
 // whoever signs in with it is attributed. A user without a login identifier is
 // ErrResetNeedsUsername; an administrator's own reset is ErrSelfReset.
 func (s *Store) ResetPassword(ctx context.Context, by Principal, id, tokenSHA256 string, ttl time.Duration) (User, error) {
-	if !validIDs(id) || !hexDigest.MatchString(tokenSHA256) || ttl < time.Second || ttl > maxLaunchTTL {
+	link := ResetLink{TokenSHA256: tokenSHA256, TTL: ttl}
+	if !validIDs(id) || !validResetLink(link) {
 		return User{}, domain.ErrInvalid
 	}
 	if !by.operator && by.user == id {
@@ -362,32 +388,42 @@ func (s *Store) ResetPassword(ctx context.Context, by Principal, id, tokenSHA256
 		if identifier == nil {
 			return User{}, ErrResetNeedsUsername
 		}
-		if err := storeHash(ctx, tx, id, nil, true); err != nil {
-			return User{}, err
-		}
-		// The user is shown an administrator's reset (the operator holds the
-		// database and is not a party the notice guards against).
-		if !by.operator {
-			if _, err := tx.Exec(ctx, "UPDATE users SET password_reset_at=clock_timestamp(),password_reset_by=$2 WHERE id=$1", id, by.user); err != nil {
-				return User{}, err
-			}
-		}
-		tag, err := tx.Exec(ctx, "UPDATE auth_sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL", id)
-		if err != nil {
-			return User{}, err
-		}
-		if err := retireLaunchTokens(ctx, tx, id); err != nil {
-			return User{}, err
-		}
-		if err := insertLaunchToken(ctx, tx, id, tokenSHA256, ttl, by, linkPasswordReset); err != nil {
-			return User{}, err
-		}
-		e := principalAudit(by, AuditPasswordReset).target("user", id).with(map[string]any{"method": "login_link", "sessions_revoked": tag.RowsAffected()})
-		if err := writeAudit(ctx, tx, e); err != nil {
+		if err := resetInTx(ctx, tx, by, id, link); err != nil {
 			return User{}, err
 		}
 		return readUser(ctx, tx, id)
 	})
+}
+
+func validResetLink(l ResetLink) bool {
+	return hexDigest.MatchString(l.TokenSHA256) && l.TTL >= time.Second && l.TTL <= maxLaunchTTL
+}
+
+// resetInTx is the reset of ResetPassword and EnableAccount on the user's
+// row locked by the caller, which has checked the identifier.
+func resetInTx(ctx context.Context, tx pgx.Tx, by Principal, id string, link ResetLink) error {
+	if err := storeHash(ctx, tx, id, nil, true); err != nil {
+		return err
+	}
+	// The user is shown an administrator's reset (the operator holds the
+	// database and is not a party the notice guards against).
+	if !by.operator {
+		if _, err := tx.Exec(ctx, "UPDATE users SET password_reset_at=clock_timestamp(),password_reset_by=$2 WHERE id=$1", id, by.user); err != nil {
+			return err
+		}
+	}
+	tag, err := tx.Exec(ctx, "UPDATE auth_sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL", id)
+	if err != nil {
+		return err
+	}
+	if err := retireLaunchTokens(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := insertLaunchToken(ctx, tx, id, link.TokenSHA256, link.TTL, by, linkPasswordReset); err != nil {
+		return err
+	}
+	e := principalAudit(by, AuditPasswordReset).target("user", id).with(map[string]any{"method": "login_link", "sessions_revoked": tag.RowsAffected()})
+	return writeAudit(ctx, tx, e)
 }
 
 // UserPage is one keyset page of users, by username then id.

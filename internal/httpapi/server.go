@@ -51,7 +51,7 @@ type Store interface {
 	ListUsers(ctx context.Context, by postgres.Principal, cursor string, limit int) (postgres.UserPage, error)
 	CreateAccount(ctx context.Context, by postgres.Principal, in postgres.NewAccount) (postgres.User, error)
 	DisableAccount(ctx context.Context, by postgres.Principal, id string) (postgres.User, error)
-	EnableAccount(ctx context.Context, by postgres.Principal, id string) (postgres.User, error)
+	EnableAccount(ctx context.Context, by postgres.Principal, id string, reset *postgres.ResetLink) (postgres.User, error)
 	GitHubChecks(ctx context.Context, by postgres.Principal) (map[string]postgres.GitHubCheck, error)
 	ReserveGitHubCheck(ctx context.Context, by postgres.Principal, host string, interval time.Duration) error
 	RecordGitHubCheck(ctx context.Context, by postgres.Principal, host, result, login string) error

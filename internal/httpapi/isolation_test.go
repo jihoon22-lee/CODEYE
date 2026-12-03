@@ -265,7 +265,7 @@ func isoCases() map[string]isoCase {
 				w.e.t.Fatal(err)
 			}
 			return []string{u}
-		}},
+		}, body: func(*isoWorld) any { return map[string]bool{"reset_password": true} }},
 		"admin.users.reset_password": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string {
 			return []string{w.e.account(w.name("r"), "a long enough passphrase", false)}
 		}},

@@ -131,7 +131,7 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "admin/users", "admin.users.list", true, false, (*Server).adminListUsers).admins(),
 		r("POST", "admin/users", "admin.users.create", true, true, (*Server).adminCreateUser).admins().audits(postgres.AuditUserCreated),
 		r("POST", "admin/users/{id}/disable", "admin.users.disable", true, false, (*Server).adminDisableUser).admins().audits(postgres.AuditUserDisabled),
-		r("POST", "admin/users/{id}/enable", "admin.users.enable", true, false, (*Server).adminEnableUser).admins().audits(postgres.AuditUserEnabled),
+		r("POST", "admin/users/{id}/enable", "admin.users.enable", true, true, (*Server).adminEnableUser).admins().audits(postgres.AuditUserEnabled, postgres.AuditPasswordReset),
 		r("PUT", "admin/users/{id}/admin", "admin.users.set_admin", true, true, (*Server).adminSetAdmin).admins().audits(postgres.AuditAdminGranted, postgres.AuditAdminRevoked),
 		r("POST", "admin/users/{id}/password-reset", "admin.users.reset_password", true, false, (*Server).adminResetPassword).admins().audits(postgres.AuditPasswordReset),
 		r("GET", "admin/source-roots", "admin.source_roots.list", true, false, (*Server).adminListSourceRoots).admins(),

@@ -256,8 +256,8 @@ func (s *Store) ExchangeLaunchTokenFrom(ctx context.Context, client, tokenSHA256
 			return Session{}, err
 		}
 		var enabled bool
-		var username *string
-		if err := tx.QueryRow(ctx, "SELECT disabled_at IS NULL,username FROM users WHERE id=$1 FOR SHARE", user).Scan(&enabled, &username); err != nil {
+		var identifier *string
+		if err := tx.QueryRow(ctx, "SELECT disabled_at IS NULL,coalesce(username,email) FROM users WHERE id=$1 FOR SHARE", user).Scan(&enabled, &identifier); err != nil {
 			return Session{}, err
 		}
 		if !enabled {
@@ -273,7 +273,7 @@ func (s *Store) ExchangeLaunchTokenFrom(ctx context.Context, client, tokenSHA256
 		}
 		// A session from an account-creation or reset link can only set the
 		// password until it has (whatever the account flag says later).
-		required := username != nil && purpose != linkLogin
+		required := identifier != nil && purpose != linkLogin
 		sess, err := insertSession(ctx, tx, user, sessionTokenSHA256, ttl, issuer, required)
 		if err != nil {
 			return Session{}, err

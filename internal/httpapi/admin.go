@@ -149,17 +149,50 @@ func (s *Server) adminDisableUser(q *request) {
 	writeJSON(q.w, http.StatusOK, viewUser(u))
 }
 
-// POST /admin/users/{id}/enable: a disabled user may sign in again (its old
-// sessions and links stay ended). Already enabled: 200 without a change.
+// POST /admin/users/{id}/enable {reset_password}: a disabled user may sign
+// in again (its old sessions and links stay ended). With reset_password the
+// same transaction also resets the password and the answer carries the
+// reset's single-use login link, so the earlier password never works again;
+// a login-link-only user has no password to reset (409 RESET_NOT_APPLICABLE,
+// the user stays disabled). Without it the earlier password works again.
+// Already enabled: 200 without a change (with reset_password, a reset).
 func (s *Server) adminEnableUser(q *request) {
+	body, ok := q.readBody()
+	if !ok {
+		return
+	}
+	var in struct {
+		ResetPassword *bool `json:"reset_password"`
+	}
+	if domain.DecodeStrict(body, &in) != nil || in.ResetPassword == nil {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", `body must be {"reset_password": boolean}`, false)
+		return
+	}
+	var reset *postgres.ResetLink
+	token := ""
+	if *in.ResetPassword {
+		token = NewToken()
+		reset = &postgres.ResetLink{TokenSHA256: TokenHash(token), TTL: launchTTL}
+	}
 	ctx, cancel := q.ctx()
 	defer cancel()
-	u, err := s.store.EnableAccount(ctx, q.principal(), q.params[0])
-	if err != nil {
+	u, err := s.store.EnableAccount(ctx, q.principal(), q.params[0], reset)
+	switch {
+	case errors.Is(err, postgres.ErrResetNeedsUsername):
+		writeError(q.w, q.r, http.StatusConflict, "RESET_NOT_APPLICABLE", "the user signs in with login links only and has no password to reset; enable without reset_password", false)
+		return
+	case errors.Is(err, postgres.ErrSelfReset):
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "administrators change their own password with POST /session/password", false)
+		return
+	case err != nil:
 		s.storeError(q, err)
 		return
 	}
-	writeJSON(q.w, http.StatusOK, viewUser(u))
+	out := map[string]any{"user": viewUser(u), "login_link": nil}
+	if reset != nil {
+		out["login_link"] = s.loginLink(q, token)
+	}
+	writeJSON(q.w, http.StatusOK, out)
 }
 
 func (s *Server) lastAdminError(q *request, err error) {

@@ -151,6 +151,32 @@ func TestUserAccountCommands(t *testing.T) {
 	if code, _, errOut := cli(t, "user", "disable", "--username", "admin.one"); code != 0 {
 		t.Fatal(errOut)
 	}
+	// With --reset-password the same step clears the password and writes a reset link.
+	linkFile := filepath.Join(dir, "reset-link")
+	if code, out, errOut := cli(t, "user", "enable", "--username", "admin.one", "--reset-password", "--output", linkFile); code != 0 || !strings.Contains(out, "password cleared") || strings.Contains(out, "#launch=") {
+		t.Fatalf("enable with reset: %d %s %s", code, out, errOut)
+	}
+	if link, err := os.ReadFile(linkFile); err != nil || !strings.Contains(string(link), "/#launch=") {
+		t.Fatalf("reset link file %q %v", link, err)
+	}
+	var enabled, cleared, mustChange bool
+	if err := pool.QueryRow(ctx, "SELECT disabled_at IS NULL,password_hash IS NULL,must_change_password FROM users WHERE username='admin.one'").Scan(&enabled, &cleared, &mustChange); err != nil || !enabled || !cleared || !mustChange {
+		t.Fatalf("after enable with reset: %v %v %v %v", enabled, cleared, mustChange, err)
+	}
+	if code, _, errOut := cli(t, "user", "disable", "--username", "admin.one"); code != 0 {
+		t.Fatal(errOut)
+	}
+	// A login-link-only user has no password to reset and stays disabled.
+	_, another, _ := cli(t, "user", "create")
+	if code, _, errOut := cli(t, "user", "disable", "--id", idOf(t, another)); code != 0 {
+		t.Fatal(errOut)
+	}
+	if code, _, errOut := cli(t, "user", "enable", "--id", idOf(t, another), "--reset-password", "--output", linkFile+"2"); code != 1 || !strings.Contains(errOut, "no password to reset") {
+		t.Fatalf("link-only reset: %d %s", code, errOut)
+	}
+	if _, err := os.Stat(linkFile + "2"); !os.IsNotExist(err) {
+		t.Fatalf("link written for a refused reset: %v", err)
+	}
 
 	code, out, _ = cli(t, "user", "list")
 	var list struct {
@@ -161,14 +187,14 @@ func TestUserAccountCommands(t *testing.T) {
 			Disabled bool    `json:"disabled"`
 		} `json:"items"`
 	}
-	if code != 0 || json.Unmarshal([]byte(out), &list) != nil || len(list.Items) != 3 || strings.Contains(out, "hash") {
+	if code != 0 || json.Unmarshal([]byte(out), &list) != nil || len(list.Items) != 4 || strings.Contains(out, "hash") {
 		t.Fatalf("list %d %s", code, out)
 	}
 
 	// Every change is audited as the operator.
 	var rows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_kind='operator_cli' AND action IN
-		('user.created','auth.password_set','user.admin_granted','user.disabled','user.enabled')`).Scan(&rows); err != nil || rows != 8 {
+		('user.created','auth.password_set','user.admin_granted','user.disabled','user.enabled')`).Scan(&rows); err != nil || rows != 12 {
 		t.Fatalf("operator audit rows %d %v", rows, err)
 	}
 	var leaked int
