@@ -85,6 +85,20 @@ func TestJobBreakawayDenied(t *testing.T) {
 	t.Logf("job peak memory bytes = %d", res.Resources.PeakMemoryBytes)
 }
 
+// A process that simply exits must never be reported as a leftover: the job
+// can still list the exited main process for a moment after its handle is
+// signalled.
+func TestPlainExitNeverReportsLeftover(t *testing.T) {
+	ws := newWorkspace(t)
+	for i := 0; i < 100; i++ {
+		res := run(t, helperSpec(t, ws, "exit", "7"))
+		requireClean(t, res, StatusExited)
+		if res.LeftoverKilled {
+			t.Fatalf("run %d: plain exit reported a leftover", i)
+		}
+	}
+}
+
 func TestBatchScriptRejected(t *testing.T) {
 	ws := newWorkspace(t)
 	f := filepath.Join(ws, "tool.CMD")
