@@ -286,6 +286,18 @@ func TestReviewLineageRejected(t *testing.T) {
 				}
 			}
 		}, "review.verify"},
+		// An upstream entry relabelled as a read the verifier made is not the
+		// entry: the worker records a read of exactly an upstream excerpt as
+		// that entry, so this record was altered. TC-541
+		"verify relabels upstream evidence as a read": {func(s map[string]*taskState, _ *Report) {
+			ev := s["review.verify"].reviewResult.Record.Evidence
+			for i := range ev {
+				if ev[i].Origin == "context" {
+					ev[i].Origin = record.OriginExplored
+					return
+				}
+			}
+		}, "review.verify"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

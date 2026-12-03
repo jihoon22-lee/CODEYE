@@ -211,6 +211,13 @@ func (s *roleStage) screenedSource(e source.Entry) (string, string, error) {
 // turns, tool calls and digest, and every served range as explored
 // evidence (also for a failed call: those lines were sent). The served
 // excerpts join what the task's citations accept.
+//
+// An evidence ID is bound to the path, blob and lines, so a read can serve
+// exactly an excerpt an upstream record holds (a long unit of a file no
+// candidate cites, which the verify request did not resend). A verify
+// record keeps that upstream entry as it was (carriedVariant): the lines
+// are the same, the tool call still names the read, and the record carries
+// the upstream evidence unchanged (record.CarriesUpstreamEvidence).
 func (s *roleStage) noteExploration(call *record.Call, reply opencode.Reply) {
 	x := reply.Exploration
 	if x == nil || s.explorer == nil {
@@ -223,6 +230,25 @@ func (s *roleStage) noteExploration(call *record.Call, reply opencode.Reply) {
 		}
 		text := e
 		text.Text = ""
+		if up, ok := s.carriedVariant(text); ok {
+			text = up
+		}
 		s.rec.Evidence = withCited(s.rec.Evidence, []record.Excerpt{text})
 	}
+}
+
+// carriedVariant is the upstream entry a served range is recorded as: the
+// first variant of its ID among the carried records whose path, blob and
+// lines are the served range's. A cited range is not one: the record keeps
+// a cited range only beside an excerpt it lies in (record checkCitedRanges),
+// which a read of exactly those lines does not give, so the served range
+// stays explored and the lineage check decides.
+func (s *roleStage) carriedVariant(e record.Excerpt) (record.Excerpt, bool) {
+	for _, up := range s.carried[e.ID] {
+		if up.Origin != record.OriginCited && up.Path == e.Path && up.SHA256 == e.SHA256 && up.Start == e.Start && up.End == e.End {
+			up.Text = ""
+			return up, true
+		}
+	}
+	return record.Excerpt{}, false
 }
