@@ -176,6 +176,10 @@ func (w *worker) manifestForTask(a *attempt, t *taskRun, status domain.TaskStatu
 	if status == domain.TaskUnsupported && reason == res.Reason {
 		mt.OmittedModules = res.OmittedModules
 	}
+	if res.BuildCache != nil && res.BuildCache.Valid() {
+		c := *res.BuildCache
+		mt.BuildCache = &c
+	}
 	if reason != "" {
 		r := reason
 		mt.Reason = &r

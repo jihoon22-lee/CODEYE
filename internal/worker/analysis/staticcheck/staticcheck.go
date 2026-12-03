@@ -279,7 +279,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		roots = append(roots, r)
 	}
 	in.WorkspaceRoots = roots
-	mask := govet.Masker(roots, goh.GoRoot(), goh.ResolvedGo(), modcache, job.Scratch, job.Snapshot.Root)
+	mask := govet.WithBuildCache(job, govet.Masker(roots, goh.GoRoot(), goh.ResolvedGo(), modcache, job.Scratch, job.Snapshot.Root))
 	toolPaths := []string{a.resolved, a.cfg.Executable}
 	in.Mask = func(s string) string {
 		for _, p := range toolPaths {
@@ -294,7 +294,11 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if prepared {
 		protected = append(protected, modcache)
 	}
-	env := a.env(dirs["gocache"], dirs["gopath"], modcache, dirs["cache"])
+	gocache, sccache, shared := job.GoCacheDirs()
+	if !shared {
+		gocache, sccache = dirs["gocache"], dirs["cache"]
+	}
+	env := a.env(gocache, dirs["gopath"], modcache, sccache)
 	if err := govet.DisableTelemetry(env, filepath.Join(taskDir, "config")); err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 	}
@@ -371,6 +375,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	}
 	res := write(doc)
 	res.Executions = in.Executions
+	if shared && len(in.Executions) > 0 {
+		res.BuildCache = job.BuildCacheRecord()
+	}
 	return res
 }
 

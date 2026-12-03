@@ -228,6 +228,9 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 		rep.CandidateBytes += e.Bytes
 		rep.Detail[e.Kind]++
 	}
+	// Project Go build caches unused for the age (claims are paused in
+	// apply mode, so the projects in use stay the same meanwhile).
+	ag.sweepGoBuildCaches(&rep, cutoff, mode == RetentionApply)
 	if mode != RetentionApply {
 		return finish()
 	}

@@ -165,6 +165,25 @@ type Agent struct {
 	// --dependency-fetch and its options, docs/ARCHITECTURE.md#의존성-준비).
 	// Absent means on with the defaults; each project can still turn it off.
 	Dependencies *Dependencies `json:"dependencies,omitempty"`
+	// GoBuildCache keeps each project's Go build cache between analyses
+	// (codeye agent --go-build-cache, docs/ANALYZERS.md#go-빌드-캐시).
+	// Absent means on with the default limit.
+	GoBuildCache *GoBuildCache `json:"go_build_cache,omitempty"`
+}
+
+// GoBuildCache are the local agent's Go build cache options.
+type GoBuildCache struct {
+	// Enabled keeps one cache per attempt instead when false.
+	Enabled *bool `json:"enabled,omitempty"`
+	// MaxBytes bounds all projects' caches together (default 10 GiB; the
+	// least recently used project's cache goes first). The cache counts in
+	// the cache area (quota.cache_bytes) too.
+	MaxBytes int64 `json:"max_bytes,omitempty"`
+}
+
+// GoBuildCacheEnabled reports whether the local agent keeps project caches.
+func (a Agent) GoBuildCacheEnabled() bool {
+	return a.GoBuildCache == nil || a.GoBuildCache.Enabled == nil || *a.GoBuildCache.Enabled
 }
 
 // Dependencies are the local agent's dependency fetch options. Zero values
@@ -694,6 +713,9 @@ func (c *Config) validate(knownTools []string) error {
 	}
 	if a.AnalyzerSlots < 0 || a.AnalyzerSlots > maxAnalyzerSlotsConfig {
 		return errors.New("agent.analyzer_slots must be 1..64 (0 or absent: CPUs shared among max_workers)")
+	}
+	if a.GoBuildCache != nil && a.GoBuildCache.MaxBytes < 0 {
+		return errors.New("agent.go_build_cache.max_bytes must not be negative (0 or absent: the default)")
 	}
 	if a.Name != "" && (strings.TrimSpace(a.Name) != a.Name || utf8.RuneCountInString(a.Name) > 100) {
 		return errors.New("agent.name must be at most 100 characters without surrounding spaces")

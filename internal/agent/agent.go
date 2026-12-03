@@ -134,6 +134,12 @@ type Config struct {
 	GoExecutable      string
 	Tests             *workerproto.TestSettings
 	GoModCache        string
+	// GoBuildCache (--go-build-cache) keeps each project's Go build and
+	// Staticcheck cache under <state>/cache/go-build between attempts
+	// (A105); off, each attempt keeps one cache in its scratch.
+	// GoBuildCacheMaxBytes bounds all of them (0: DefaultGoBuildCacheMaxBytes).
+	GoBuildCache         bool
+	GoBuildCacheMaxBytes int64
 	// DependencyFetch (--dependency-fetch) is the operator's switch for the
 	// dependency tasks; a job fetches only when its project's
 	// fetch_dependencies choice is on too. The other Dependency fields are its
@@ -272,6 +278,13 @@ func DefaultAnalyzerSlots(cpus, workers int) int {
 	return min(maxDefaultAnalyzerSlots, max(1, cpus/max(workers, 1)))
 }
 
+// DefaultGoBuildCacheMaxBytes bounds the project Go build caches of a node
+// together when --go-build-cache-max-bytes is not given.
+const DefaultGoBuildCacheMaxBytes int64 = 10 << 30
+
+// GoBuildCacheDir is where the agent keeps the project Go build caches.
+func (c Config) GoBuildCacheDir() string { return filepath.Join(c.StateDir, "cache", "go-build") }
+
 // New validates cfg.
 func New(cfg Config) (*Agent, error) {
 	if cfg.StateDir == "" || !filepath.IsAbs(cfg.StateDir) {
@@ -294,6 +307,12 @@ func New(cfg Config) (*Agent, error) {
 		cfg.AnalyzerSlots = DefaultAnalyzerSlots(runtime.GOMAXPROCS(0), workers)
 	case cfg.AnalyzerSlots < 1 || cfg.AnalyzerSlots > MaxAnalyzerSlots:
 		return nil, &ExitError{ExitUsage, fmt.Sprintf("--analyzer-slots must be between 1 and %d", MaxAnalyzerSlots)}
+	}
+	if cfg.GoBuildCacheMaxBytes < 0 {
+		return nil, &ExitError{ExitUsage, "--go-build-cache-max-bytes must not be negative"}
+	}
+	if cfg.GoBuildCacheMaxBytes == 0 {
+		cfg.GoBuildCacheMaxBytes = DefaultGoBuildCacheMaxBytes
 	}
 	for id, p := range cfg.SourceRoots {
 		if !domain.ValidID(id) || !filepath.IsAbs(p) {
@@ -589,6 +608,9 @@ func (ag *Agent) Run(ctx context.Context) error {
 
 	if ag.cfg.RetentionMode != RetentionOff {
 		go ag.retentionLoop(ag.ctx)
+	}
+	if ag.cfg.GoBuildCache {
+		go ag.goBuildCacheLoop(ag.ctx)
 	}
 	revoked := false
 	if err := ag.heartbeat(ctx); IsUnauthenticated(err) {

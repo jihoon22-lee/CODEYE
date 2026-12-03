@@ -150,6 +150,10 @@ type Hello struct {
 	GitExecutable string `json:"git_executable"`
 	GoExecutable  string `json:"go_executable"`
 	GoModCache    string `json:"go_mod_cache"`
+	// GoBuildCacheRoot keeps the Go analyzers' build and Staticcheck caches
+	// of each project between attempts (<root>/<project>/<tools>, A105);
+	// absent: one cache per attempt in its scratch.
+	GoBuildCacheRoot string `json:"go_build_cache_root,omitempty"`
 	// AnalyzerTools are operator analyzer tool paths by tool name and the
 	// shared toolchain paths under their reserved names (node, docs/ANALYZERS.md
 	// §2.4); absent when none is configured.
@@ -299,6 +303,9 @@ type Job struct {
 	// SourceExcerptEditions are the excerpt editions the controller reads
 	// (nodeproto.Job); absent when the controller did not say.
 	SourceExcerptEditions []string `json:"source_excerpt_editions,omitempty"`
+	// ProjectID names the node's Go build cache of the project
+	// (nodeproto.Job, A105); absent from older controllers.
+	ProjectID string `json:"project_id,omitempty"`
 }
 
 // ReplyError carries a stable code only.

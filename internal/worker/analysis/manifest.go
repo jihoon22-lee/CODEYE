@@ -52,6 +52,46 @@ type ManifestTask struct {
 	Limitations []string            `json:"limitations"`
 
 	OmittedModules []string `json:"omitted_modules,omitempty"`
+
+	// BuildCache is the Go build cache a Go analyzer task read and wrote
+	// (A105). Absent for every other task, and for every task of a job
+	// from a controller that does not send the project (it would refuse
+	// the field).
+	BuildCache *BuildCache `json:"build_cache,omitempty"`
+}
+
+// Build cache scopes and states (BuildCache).
+const (
+	// BuildCacheAttempt: one cache in the attempt scratch shared by the Go
+	// analyzers of the attempt and removed with it.
+	BuildCacheAttempt = "attempt"
+	// BuildCacheProject: the node's cache of the project, kept between
+	// attempts.
+	BuildCacheProject = "project"
+	BuildCacheCold    = "cold"
+	BuildCacheWarm    = "warm"
+)
+
+// BuildCache describes the Go build and Staticcheck cache of one attempt.
+// It is decided once per attempt, before any task runs, so every Go task of
+// the attempt carries the same record whatever order the tasks ran in.
+type BuildCache struct {
+	// Dir holds go/ (GOCACHE) and staticcheck/ (STATICCHECK_CACHE). A node
+	// path: never written to the manifest.
+	Dir string `json:"-"`
+	// Scope is BuildCacheAttempt or BuildCacheProject.
+	Scope string `json:"scope"`
+	// State is BuildCacheWarm when an earlier attempt of the project on
+	// this node left the cache (same tools), else BuildCacheCold.
+	State string `json:"state"`
+	// BytesBefore is the cache size when the attempt began.
+	BytesBefore int64 `json:"bytes_before"`
+}
+
+// Valid reports whether the recorded values are known.
+func (c BuildCache) Valid() bool {
+	return (c.Scope == BuildCacheAttempt || c.Scope == BuildCacheProject) && (c.State == BuildCacheCold || c.State == BuildCacheWarm) &&
+		c.BytesBefore >= 0 && (c.Scope == BuildCacheProject || (c.State == BuildCacheCold && c.BytesBefore == 0))
 }
 
 type ManifestExecution struct {
@@ -218,6 +258,9 @@ func (m ResultManifest) Validate() error {
 					return invalidf("task %s omitted module path", t.Key)
 				}
 			}
+		}
+		if t.BuildCache != nil && !t.BuildCache.Valid() {
+			return invalidf("task %s build cache record is invalid", t.Key)
 		}
 		for _, e := range t.Executions {
 			if e.Name != "unreported" && !ValidTaskKey(e.Name) {

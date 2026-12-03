@@ -37,6 +37,7 @@ var jobFields = map[string]string{
 	"RunVersion":             "per claim",
 	"PullRequest":            "kept",
 	"SourceExcerptEditions":  "kept",
+	"ProjectID":              "names the node's build cache of the project, not a result (A105)",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields
@@ -45,6 +46,7 @@ func jobInputs(job *workerproto.Job) workerproto.Job {
 	j := *job
 	j.Header, j.Attempt, j.Resources, j.Snapshot, j.RunVersion = workerproto.Header{}, workerproto.AttemptRef{}, nil, nil, 0
 	j.Source.ProtectedDirs = nil
+	j.ProjectID = ""
 	if len(j.Scope) == 0 {
 		j.Scope = json.RawMessage("null")
 	}

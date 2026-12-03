@@ -45,6 +45,16 @@ type slotsRun struct {
 // carries slots.
 func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache string, slots int, repoCode bool) slotsRun {
 	t.Helper()
+	return runWith(t, src, tools, goModCache, slots, repoCode, runCache{})
+}
+
+// runCache is the Go build cache of a run: the hello's root and the job's
+// project (empty: none sent).
+type runCache struct{ root, project string }
+
+// runWith is runWithSlots with the Go build cache of cache.
+func runWith(t *testing.T, src string, tools map[string]string, goModCache string, slots int, repoCode bool, cache runCache) slotsRun {
+	t.Helper()
 	goExe := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(goExe); err != nil {
 		t.Skip("go toolchain not found at GOROOT/bin")
@@ -87,7 +97,7 @@ func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache 
 			}
 		}
 	}()
-	if err := fa.conn.Send(&workerproto.Hello{Protocol: workerproto.Protocol, WorkerID: domain.NewID(), DataRoot: e.data, ScratchRoot: e.scratch, AnalyzerSlots: slots}); err != nil {
+	if err := fa.conn.Send(&workerproto.Hello{Protocol: workerproto.Protocol, WorkerID: domain.NewID(), DataRoot: e.data, ScratchRoot: e.scratch, AnalyzerSlots: slots, GoExecutable: goExe, AnalyzerTools: tools, GoBuildCacheRoot: cache.root}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -97,6 +107,7 @@ func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache 
 	}
 	job := localJob(e)
 	job.AllowRepositoryCode = repoCode
+	job.ProjectID = cache.project
 	began := time.Now()
 	if err := fa.conn.Send(job); err != nil {
 		t.Fatal(err)

@@ -665,6 +665,11 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 	if a.AnalyzerSlots > 0 {
 		args = append(args, "--analyzer-slots", strconv.Itoa(a.AnalyzerSlots))
 	}
+	if !a.GoBuildCacheEnabled() {
+		args = append(args, "--go-build-cache=false")
+	} else if a.GoBuildCache != nil && a.GoBuildCache.MaxBytes > 0 {
+		args = append(args, "--go-build-cache-max-bytes", strconv.FormatInt(a.GoBuildCache.MaxBytes, 10))
+	}
 	if enroll {
 		args = append(args, "--enroll-token-file", layout.EnrollToken())
 	}

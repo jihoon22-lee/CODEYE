@@ -68,6 +68,33 @@ type Job struct {
 	// takes its changed files first (docs/REVIEW.md#검토-우선순위). nil for
 	// every other run.
 	PullRequest *domain.PullRequestJob
+	// GoBuildCache is the attempt's Go build and Staticcheck cache (A105),
+	// prepared by the worker before any task runs. nil: each Go analyzer
+	// task uses empty caches in its own scratch.
+	GoBuildCache *BuildCache
+	// RecordBuildCache: the result manifest may carry tasks[].build_cache
+	// (the controller sent the project, so it reads the field).
+	RecordBuildCache bool
+}
+
+// GoCacheDirs returns the GOCACHE and STATICCHECK_CACHE of a Go analyzer
+// task of job, or ok=false when the job has no shared cache (the task then
+// uses empty directories in its scratch).
+func (j Job) GoCacheDirs() (gocache, staticcheck string, ok bool) {
+	if j.GoBuildCache == nil || j.GoBuildCache.Dir == "" {
+		return "", "", false
+	}
+	return filepath.Join(j.GoBuildCache.Dir, "go"), filepath.Join(j.GoBuildCache.Dir, "staticcheck"), true
+}
+
+// BuildCacheRecord is the task result's build cache record of job: nil
+// unless the job has a shared cache and the manifest may carry it.
+func (j Job) BuildCacheRecord() *BuildCache {
+	if !j.RecordBuildCache || j.GoBuildCache == nil {
+		return nil
+	}
+	c := *j.GoBuildCache
+	return &c
 }
 
 // TaskSpec is one planned task.
@@ -115,6 +142,10 @@ type TaskResult struct {
 
 	// OmittedModules lists the dependency or test module paths left outside the plan.
 	OmittedModules []string
+
+	// BuildCache is set by a Go analyzer task that ran with the job's
+	// shared cache (Job.BuildCacheRecord); the manifest records it.
+	BuildCache *BuildCache
 }
 
 // Handler plans and runs the tasks of one capability.

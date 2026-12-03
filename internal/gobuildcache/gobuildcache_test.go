@@ -1,0 +1,162 @@
+package gobuildcache
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+const (
+	projectA = "11111111-1111-4111-8111-111111111111"
+	projectB = "22222222-2222-4222-8222-222222222222"
+)
+
+func exe(t *testing.T, dir, name string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(name), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TC-560: the first attempt of a project prepares an empty cache (cold), a
+// later one finds it with its contents (warm); the project is marked used.
+func TestPrepareColdThenWarm(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "go-build")
+	key := ToolsKey(exe(t, t.TempDir(), "go"))
+	p, err := Prepare(root, projectA, key)
+	if err != nil || p.Warm || p.BytesBefore != 0 || p.Dir != filepath.Join(root, projectA, key) {
+		t.Fatalf("first prepare %+v %v", p, err)
+	}
+	for _, d := range []string{"go", "staticcheck"} {
+		if st, err := os.Stat(filepath.Join(p.Dir, d)); err != nil || !st.IsDir() {
+			t.Fatalf("%s not created: %v", d, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(p.Dir, "go", "entry"), make([]byte, 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	q, err := Prepare(root, projectA, key)
+	if err != nil || !q.Warm || q.BytesBefore < 1000 || q.Dir != p.Dir {
+		t.Fatalf("second prepare %+v %v", q, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, projectA, usedFile)); err != nil {
+		t.Fatalf("project not marked used: %v", err)
+	}
+}
+
+// TC-561: only a valid project ID and tools key under an absolute root are
+// accepted (no path from a job can leave the root).
+func TestPrepareRefusesInvalidLocation(t *testing.T) {
+	root := t.TempDir()
+	key := ToolsKey("")
+	for _, c := range []struct{ root, project, key string }{
+		{"relative", projectA, key},
+		{root, "../" + projectA, key},
+		{root, "not-a-uuid", key},
+		{root, projectA, "../x"},
+		{root, projectA, keyDirPrefix + "a/b"},
+	} {
+		if _, err := Prepare(c.root, c.project, c.key); err == nil {
+			t.Fatalf("accepted %+v", c)
+		}
+	}
+}
+
+// TC-562: a changed tool (size or modification time) names another cache
+// directory; a project's directory of replaced tools unused for a week is
+// removed when the project is prepared again.
+func TestToolsKeyFollowsToolsAndStaleKeysGo(t *testing.T) {
+	dir := t.TempDir()
+	goExe := exe(t, dir, "go")
+	sc := exe(t, dir, "staticcheck")
+	k1 := ToolsKey(goExe, sc, "")
+	if k1 != ToolsKey(goExe, sc, "") {
+		t.Fatal("key not stable")
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(sc, old, old); err != nil {
+		t.Fatal(err)
+	}
+	k2 := ToolsKey(goExe, sc, "")
+	if k1 == k2 {
+		t.Fatal("a changed staticcheck kept the key")
+	}
+	root := t.TempDir()
+	p1, err := Prepare(root, projectA, k1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := time.Now().Add(-8 * 24 * time.Hour)
+	if err := os.Chtimes(filepath.Join(p1.Dir, usedFile), stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(root, projectA, k2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p1.Dir); !os.IsNotExist(err) {
+		t.Fatalf("stale tools directory kept: %v", err)
+	}
+	// A recently used directory of other tools stays.
+	p3, _ := Prepare(root, projectA, k1)
+	if _, err := Prepare(root, projectA, k2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p3.Dir); err != nil {
+		t.Fatalf("recent tools directory removed: %v", err)
+	}
+}
+
+// TC-563: projects are listed least recently used first; a retired cache
+// leaves the root at once and Remove deletes only retired directories.
+func TestProjectsOrderRetireRemove(t *testing.T) {
+	root := t.TempDir()
+	key := ToolsKey("")
+	for _, id := range []string{projectA, projectB} {
+		if _, err := Prepare(root, id, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(root, projectB, usedFile), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "not-a-project"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := Projects(root)
+	if err != nil || len(ps) != 2 || ps[0].ID != projectB || ps[1].ID != projectA {
+		t.Fatalf("projects %+v %v", ps, err)
+	}
+	if err := Remove(ps[0].Path); err == nil {
+		t.Fatal("a live project cache was removed without retiring it")
+	}
+	dir, err := Retire(root, ps[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps, _ := Projects(root); len(ps) != 1 || ps[0].ID != projectA {
+		t.Fatalf("after retire %+v", ps)
+	}
+	if err := Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("retired cache not removed")
+	}
+	// An interrupted removal is finished at the next start.
+	ps, _ = Projects(root)
+	left, err := Retire(root, ps[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	RemoveLeftovers(root)
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatal("leftover not removed")
+	}
+	if _, err := Retire(root, Project{ID: projectA, Path: filepath.Join(t.TempDir(), projectA)}); err == nil {
+		t.Fatal("retired a directory outside the root")
+	}
+}

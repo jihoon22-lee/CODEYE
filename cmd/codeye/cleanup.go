@@ -302,6 +302,17 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 			rep.Notes = append(rep.Notes, "the agent is running (or its lock cannot be checked): snapshot copies are kept; stop the agent to remove them")
 		}
 		entries = kept
+		// Only the running agent knows which projects' attempts use their Go
+		// build caches; its own sweep removes the old ones.
+		if old, _ := retention.ScanGoBuildCaches(filepath.Join(stateDir, "cache", "go-build"), cutoff); len(old) > 0 {
+			rep.Notes = append(rep.Notes, "the agent is running (or its lock cannot be checked): project Go build caches are kept; the agent's retention sweep or a stopped agent removes them")
+		}
+	} else {
+		old, err := retention.ScanGoBuildCaches(filepath.Join(stateDir, "cache", "go-build"), cutoff)
+		if err != nil {
+			rep.Notes = append(rep.Notes, "the Go build cache directory cannot be read: its project caches were not checked")
+		}
+		entries = append(entries, old...)
 	}
 	// The snapshot copy an attempt awaiting the operator worked in is not
 	// named in the journal: while one awaits, snapshot copies stay.

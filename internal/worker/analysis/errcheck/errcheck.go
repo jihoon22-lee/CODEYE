@@ -100,9 +100,12 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if modFlag == "-mod=vendor" {
 		doc.Limitations = append(doc.Limitations, "vendor_directory_used")
 	}
-	cache, err := run.Mkdir("gocache")
-	if err != nil {
-		return pack.Failed("scratch_unavailable")
+	cache, _, shared := job.GoCacheDirs()
+	if !shared {
+		var err error
+		if cache, err = run.Mkdir("gocache"); err != nil {
+			return pack.Failed("scratch_unavailable")
+		}
 	}
 	gopath, err := run.Mkdir("gopath")
 	if err != nil {
@@ -181,7 +184,11 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	doc.Executions = anypack.ExecutionsOf(run.Executions)
 	doc.Parse.OK = !outcome.Failed()
 	outcome.Apply(&doc, doc.Parse.Records > 0)
-	return run.Finish(doc)
+	res := run.Finish(doc)
+	if shared && len(results) > 0 {
+		res.BuildCache = job.BuildCacheRecord()
+	}
+	return res
 }
 
 // The loader uses the same toolchain, package patterns, working directory, cache and build flags.

@@ -324,7 +324,11 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	if prepared {
 		protected = append(protected, modcache)
 	}
-	env := h.env(dirs["gocache"], dirs["gopath"], modcache)
+	gocache, _, shared := job.GoCacheDirs()
+	if !shared {
+		gocache = dirs["gocache"]
+	}
+	env := h.env(gocache, dirs["gopath"], modcache)
 	if err := DisableTelemetry(env, filepath.Join(taskDir, "config")); err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 	}
@@ -337,7 +341,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 			StdoutLimit: h.cfg.StdoutLimit, StderrLimit: h.cfg.StderrLimit, Redact: redact,
 		}
 	}
-	in.Mask = masker(roots, h.goroot, h.resolvedGo, modcache, job.Scratch, job.Snapshot.Root)
+	in.Mask = WithBuildCache(job, masker(roots, h.goroot, h.resolvedGo, modcache, job.Scratch, job.Snapshot.Root))
 
 	var executions []analysis.Execution
 	run := func(name string, args ...string) (*executor.Result, bool) {
@@ -403,6 +407,9 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	}
 	doc := assemble(in)
 	result := analysis.TaskResult{Status: doc.Outcome.TaskStatus, Executions: executions, Limitations: doc.Limitations}
+	if shared && len(executions) > 0 {
+		result.BuildCache = job.BuildCacheRecord()
+	}
 	if doc.Outcome.Reason != nil {
 		result.Reason = *doc.Outcome.Reason
 	}

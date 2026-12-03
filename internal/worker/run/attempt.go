@@ -349,6 +349,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if job.Source.Kind == "local" && job.Source.ApprovedRoot != "" {
 		ajob.SourceDir = filepath.Join(job.Source.ApprovedRoot, filepath.FromSlash(job.Source.RelativePath))
 	}
+	ajob.GoBuildCache, ajob.RecordBuildCache = w.goBuildCache(a), domain.ValidID(job.ProjectID)
 	taskContext := review.WithAttemptSourceIndex(a.ctx, ajob)
 	specs, err := safePlan(taskContext, handler, ajob)
 	if err != nil || len(specs) == 0 {

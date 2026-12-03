@@ -1,0 +1,186 @@
+//go:build linux
+
+package run
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+)
+
+// goBuildCacheModule is a small Go module with go vet findings in two
+// packages, one importing the other.
+func goBuildCacheModule(t *testing.T) string {
+	t.Helper()
+	src := t.TempDir()
+	for rel, body := range map[string]string{
+		"go.mod":         "module example.test/cache\n\ngo 1.22\n",
+		"lib/lib.go":     "package lib\n\nimport \"fmt\"\n\n// P prints.\nfunc P(s string) { fmt.Printf(\"%d\\n\", s) }\n",
+		"cmd/app/app.go": "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.test/cache/lib\"\n)\n\nfunc main() {\n\tlib.P(\"x\")\n\tfmt.Println(\"%d\", 1)\n}\n",
+	} {
+		p := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return src
+}
+
+// buildCacheRecords are the build cache records of the run's tasks by key.
+func buildCacheRecords(r slotsRun) map[string]*analysis.BuildCache {
+	out := map[string]*analysis.BuildCache{}
+	for _, task := range r.manifest.Tasks {
+		if task.BuildCache != nil {
+			out[task.Key] = task.BuildCache
+		}
+	}
+	return out
+}
+
+// TC-564: a second analysis of the same project on one node starts with the
+// cache the first left (warm, its size recorded) and stores the same
+// observations and report as the first (cold) one; both record the cache
+// in the result manifest.
+func TestGoBuildCacheSecondRunIsWarmWithTheSameResult(t *testing.T) {
+	src := goBuildCacheModule(t)
+	cache := runCache{root: filepath.Join(t.TempDir(), "go-build"), project: "33333333-3333-4333-8333-333333333333"}
+	first := runWith(t, src, map[string]string{}, "", 1, false, cache)
+	second := runWith(t, src, map[string]string{}, "", 1, false, cache)
+	c1, c2 := buildCacheRecords(first), buildCacheRecords(second)
+	if len(c1) == 0 || c1["go-vet"] == nil {
+		t.Fatalf("first run records no build cache: %v", c1)
+	}
+	if got := *c1["go-vet"]; got.Scope != analysis.BuildCacheProject || got.State != analysis.BuildCacheCold || got.BytesBefore != 0 {
+		t.Fatalf("first run %+v", got)
+	}
+	if got := c2["go-vet"]; got == nil || got.Scope != analysis.BuildCacheProject || got.State != analysis.BuildCacheWarm || got.BytesBefore <= 0 {
+		t.Fatalf("second run %+v", got)
+	}
+	if a, b := normalizedReport(t, first), normalizedReport(t, second); string(a) != string(b) {
+		t.Fatalf("report differs with a warm cache\n%s", firstDifference(a, b))
+	}
+	sameEnvelopes(t, first, second)
+	if n := len(first.envelopes["go-vet"]); n == 0 {
+		t.Fatal("no go vet observations")
+	}
+	if !strings.Contains(string(first.envelopes["go-vet"]), "printf") {
+		t.Fatal("the go vet finding is missing")
+	}
+	// The cache stays on the node under the project after the attempt.
+	if entries, err := os.ReadDir(filepath.Join(cache.root, cache.project)); err != nil || len(entries) < 2 {
+		t.Fatalf("project cache %v %v", entries, err)
+	}
+}
+
+// TC-565: without a project from the controller the tasks share one cache
+// in the attempt scratch and the manifest records nothing (an older
+// controller refuses the field); with the project but the cache switched
+// off they record the attempt scope. The results are the same.
+func TestGoBuildCacheAttemptScope(t *testing.T) {
+	src := goBuildCacheModule(t)
+	none := runWith(t, src, map[string]string{}, "", 1, false, runCache{})
+	if c := buildCacheRecords(none); len(c) != 0 {
+		t.Fatalf("records without a project: %v", c)
+	}
+	off := runWith(t, src, map[string]string{}, "", 1, false, runCache{project: "44444444-4444-4444-8444-444444444444"})
+	got := buildCacheRecords(off)["go-vet"]
+	if got == nil || got.Scope != analysis.BuildCacheAttempt || got.State != analysis.BuildCacheCold || got.BytesBefore != 0 {
+		t.Fatalf("switched off: %+v", got)
+	}
+	if a, b := normalizedReport(t, none), normalizedReport(t, off); string(a) != string(b) {
+		t.Fatalf("report differs\n%s", firstDifference(a, b))
+	}
+	sameEnvelopes(t, none, off)
+}
+
+// The comparison of cold and warm caches on real tools (not run in CI):
+// the source directory CODEYE_TEST_GOCACHE_SOURCE with the tools of
+// CODEYE_TEST_SLOTS_TOOLS and the module cache CODEYE_TEST_SLOTS_GOMODCACHE
+// is analysed CODEYE_TEST_SLOTS_REPEAT times (default 1) as today (no
+// project: one cache per attempt) and twice with the project cache (cold,
+// then warm); then the same after the edits of CODEYE_TEST_GOCACHE_CHANGE
+// (a JSON list of [file, old, new]) with the warm cache. Every report and
+// envelope must equal today's run of the same source; walls are logged.
+func TestGoBuildCacheOnRealTools(t *testing.T) {
+	src := os.Getenv("CODEYE_TEST_GOCACHE_SOURCE")
+	if src == "" {
+		t.Skip("set CODEYE_TEST_GOCACHE_SOURCE to a source directory")
+	}
+	tools := map[string]string{}
+	if s := os.Getenv("CODEYE_TEST_SLOTS_TOOLS"); s != "" {
+		if err := json.Unmarshal([]byte(s), &tools); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slots := 1
+	if n, err := strconv.Atoi(os.Getenv("CODEYE_TEST_SLOTS")); err == nil && n > 0 {
+		slots = n
+	}
+	repeat := 1
+	if n, err := strconv.Atoi(os.Getenv("CODEYE_TEST_SLOTS_REPEAT")); err == nil && n > 0 {
+		repeat = n
+	}
+	modcache := os.Getenv("CODEYE_TEST_SLOTS_GOMODCACHE")
+	var changes [][3]string
+	if s := os.Getenv("CODEYE_TEST_GOCACHE_CHANGE"); s != "" {
+		if err := json.Unmarshal([]byte(s), &changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := t.TempDir()
+	if err := os.CopyFS(changed, os.DirFS(src)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changes {
+		p := filepath.Join(changed, filepath.FromSlash(c[0]))
+		b, err := os.ReadFile(p)
+		if err != nil || !strings.Contains(string(b), c[1]) {
+			t.Fatalf("change anchor %s not found", c[0])
+		}
+		if err := os.WriteFile(p, []byte(strings.Replace(string(b), c[1], c[2], 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name string, want, got slotsRun) {
+		t.Helper()
+		if a, b := normalizedReport(t, want), normalizedReport(t, got); string(a) != string(b) {
+			t.Errorf("%s: report differs from today's\n%s", name, firstDifference(a, b))
+		}
+		sameEnvelopes(t, want, got)
+		t.Logf("%s wall %.1fs cache %v", name, got.wall.Seconds(), describeCaches(got))
+		logSpans(t, got)
+	}
+	for i := range repeat {
+		cache := runCache{root: filepath.Join(t.TempDir(), "go-build"), project: "55555555-5555-4555-8555-555555555555"}
+		today := runWith(t, src, tools, modcache, slots, false, runCache{})
+		t.Logf("repetition %d today wall %.1fs", i+1, today.wall.Seconds())
+		logTasks(t, today)
+		logSpans(t, today)
+		check("project cold", today, runWith(t, src, tools, modcache, slots, false, cache))
+		check("project warm", today, runWith(t, src, tools, modcache, slots, false, cache))
+		if len(changes) > 0 {
+			todayChanged := runWith(t, changed, tools, modcache, slots, false, runCache{})
+			t.Logf("repetition %d today (changed source) wall %.1fs", i+1, todayChanged.wall.Seconds())
+			if a, b := normalizedReport(t, today), normalizedReport(t, todayChanged); string(a) == string(b) {
+				t.Errorf("the change did not change the report")
+			}
+			check("project warm, changed source", todayChanged, runWith(t, changed, tools, modcache, slots, false, cache))
+		}
+	}
+}
+
+func describeCaches(r slotsRun) string {
+	var parts []string
+	for k, c := range buildCacheRecords(r) {
+		parts = append(parts, k+"="+c.Scope+"/"+c.State+"/"+strconv.FormatInt(c.BytesBefore, 10))
+	}
+	return strings.Join(parts, " ")
+}

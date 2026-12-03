@@ -233,6 +233,25 @@ func Masker(workspaceRoots []string, goroot, goexe, modcache, scratch, snapshotR
 	return masker(workspaceRoots, goroot, goexe, modcache, scratch, snapshotRoot)
 }
 
+// WithBuildCache returns mask that also replaces the job's shared Go build
+// cache directory (Job.GoBuildCache, A105) with $GOBUILDCACHE: a project
+// cache lies outside scratch, so the scratch placeholder does not cover it.
+func WithBuildCache(job analysis.Job, mask func(string) string) func(string) string {
+	if job.GoBuildCache == nil || job.GoBuildCache.Dir == "" {
+		return mask
+	}
+	forms := []string{job.GoBuildCache.Dir}
+	if r, err := filepath.EvalSymlinks(job.GoBuildCache.Dir); err == nil && r != job.GoBuildCache.Dir {
+		forms = append(forms, r)
+	}
+	return func(s string) string {
+		for _, f := range forms {
+			s = strings.ReplaceAll(s, f, "$GOBUILDCACHE")
+		}
+		return mask(s)
+	}
+}
+
 // StripWorkspace maps a tool path to a snapshot-relative path.
 func StripWorkspace(p, moduleDir string, roots []string, allowRelative bool) (string, bool) {
 	return stripWorkspace(p, moduleDir, roots, runtime.GOOS == "windows", allowRelative)
