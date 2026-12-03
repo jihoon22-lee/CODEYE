@@ -17,6 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
 	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/gobuildcache"
 	"golang.org/x/sys/unix"
 )
 
@@ -85,6 +86,61 @@ func TestCleanupKeepsSnapshotsWhileTheAgentRuns(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(state, "data", "ws-"+done)); !os.IsNotExist(err) {
 		t.Fatal("the finished workspace was kept")
+	}
+}
+
+// TC-568: cleanup lists the project Go build caches unused for the age and
+// removes them only while the agent is stopped (only the running agent
+// knows which projects' attempts use theirs); a recent one stays.
+func TestCleanupGoBuildCaches(t *testing.T) {
+	state := t.TempDir()
+	journalOf(t, state, map[string]string{})
+	root := filepath.Join(state, "cache", "go-build")
+	key := gobuildcache.ToolsKey("")
+	oldID, newID := domain.NewID(), domain.NewID()
+	for _, id := range []string{oldID, newID} {
+		if _, err := gobuildcache.Prepare(root, id, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(root, oldID, "last-used"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	cleanup := func() cleanupReport {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), []string{"cleanup", "--agent-state-dir", state, "--older-than", "1d", "--apply", "--format", "json"}, &out, &errb); code != 0 {
+			t.Fatalf("apply %d %s", code, errb.String())
+		}
+		var rep cleanupReport
+		if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	lock, err := os.OpenFile(filepath.Join(state, "agent.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if rep := cleanup(); len(rep.NodeData.Entries) != 0 || len(rep.Notes) == 0 {
+		t.Fatalf("while the agent runs: %+v", rep)
+	}
+	if _, err := os.Stat(filepath.Join(root, oldID)); err != nil {
+		t.Fatal("removed while the agent runs")
+	}
+	lock.Close()
+	rep := cleanup()
+	if len(rep.NodeData.Entries) != 1 || rep.NodeData.Entries[0].Kind != "go_build_cache" || rep.NodeData.Removed != 1 {
+		t.Fatalf("stopped agent: %+v", rep.NodeData)
+	}
+	if _, err := os.Stat(filepath.Join(root, oldID)); !os.IsNotExist(err) {
+		t.Fatal("old cache kept")
+	}
+	if _, err := os.Stat(filepath.Join(root, newID)); err != nil {
+		t.Fatal("recent cache removed")
 	}
 }
 

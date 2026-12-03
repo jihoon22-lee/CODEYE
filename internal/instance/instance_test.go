@@ -124,6 +124,8 @@ func TestParseDefaultsAndStrictness(t *testing.T) {
 		"backup in state":         cfg(state, `,"backup_dir":`+q(filepath.Join(state, "b"))),
 		"negative analyzer slots": cfg(state, `,"agent":{"analyzer_slots":-1}`),
 		"high analyzer slots":     cfg(state, `,"agent":{"analyzer_slots":65}`),
+		"negative go build cache": cfg(state, `,"agent":{"go_build_cache":{"max_bytes":-1}}`),
+		"unknown go build cache":  cfg(state, `,"agent":{"go_build_cache":{"dir":"/x"}}`),
 		"git host IP":             cfg(state, `,"git_hosts":["127.0.0.1"]`),
 		"git host URL":            cfg(state, `,"git_hosts":["https://github.com"]`),
 		"git host twice":          cfg(state, `,"git_hosts":["github.com","GitHub.com"]`),

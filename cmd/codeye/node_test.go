@@ -36,6 +36,8 @@ func TestRunNodeDispatchAndUsage(t *testing.T) {
 		// An attempt's analyzer slots are 1..64 (0, the default, derives them).
 		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--analyzer-slots", "-1"},
 		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--analyzer-slots", "65"},
+		// TC-572: the Go build cache limit is not negative.
+		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--go-build-cache-max-bytes", "-1"},
 	}
 	for _, args := range cases {
 		var stderr bytes.Buffer
