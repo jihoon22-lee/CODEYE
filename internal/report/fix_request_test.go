@@ -178,14 +178,17 @@ func TestFixRequestAsAGitHubIssue(t *testing.T) {
 	if clip := fixRequestOf(t, r, r.Findings[i].ID, FixRequestInput{}); !strings.Contains(clip.Body, "@octocat") || strings.Contains(clip.Body, "blob/") {
 		t.Fatalf("clipboard:\n%s", clip.Body)
 	}
-	// Code-free: no excerpt, prose or permalink.
-	free := fixRequestOf(t, Project(r, false), r.Findings[i].ID, FixRequestInput{Target: FixRequestGitHubIssue, Marker: marker})
+	// Code-free (the default): no excerpt or prose, still the title, the
+	// location with its permalink (the issue's readers can read the
+	// repository), severity, verification state and the link back.
+	free := fixRequestOf(t, Project(r, false), r.Findings[i].ID, FixRequestInput{Target: FixRequestGitHubIssue, Marker: marker, Link: "https://codeye.example/#/x"})
 	for _, e := range r.Findings[i].Evidence {
 		if e.Excerpt != nil && strings.Contains(free.Body, e.Excerpt.Text) {
 			t.Fatal("the code-free issue carries an excerpt")
 		}
 	}
-	if strings.Contains(free.Body, "blob/") || strings.Contains(free.Body, "octocat") {
+	if strings.Contains(free.Body, "octocat") || strings.Contains(free.Body, r.Project.Name) || !strings.Contains(free.Body, permalink) ||
+		!strings.Contains(free.Body, "- 링크: https://codeye.example/#/x") || !strings.Contains(free.Body, "- 심각도: ") || !strings.Contains(free.Body, "- 검증: ") {
 		t.Fatalf("code-free issue:\n%s", free.Body)
 	}
 	// A long body is cut below GitHub's limit and keeps its marker.

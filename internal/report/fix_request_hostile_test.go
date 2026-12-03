@@ -1,6 +1,7 @@
 package report
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -23,6 +24,9 @@ var hostileTexts = []string{
 	"#123 and octo/billing#45 and GH-6",
 	"see deadbeefcafe1234 and 0123456789abcdef0123456789abcdef01234567",
 	"www.evil.example and http://evil.example and mailto:x@y.example",
+	"x_https://evil.example 1http://evil.example _www.evil.example a.www.evil.example",
+	"see_GH-12 and x#12 and v1deadbeefcafe",
+	"$x^2$ and $$\\int y$$ and ```math\ny\n```",
 	"&#64;octocat &commat;x &lt;b&gt;",
 	"*bold* _it_ ~~s~~ `code` **x**",
 	"| a | b |\n|---|---|",
@@ -31,9 +35,11 @@ var hostileTexts = []string{
 }
 
 // assertInertIssue checks a rendered issue: outside CODEYE's own fenced
-// excerpts, marker and link lines, no unescaped Markdown link, image, HTML,
-// entity, emphasis or code character, and nothing GitHub would turn into a
-// mention, a reference, a commit link or a URL.
+// excerpts, its marker, its links and its code spans of identifiers, no
+// unescaped Markdown link, image, HTML, entity, emphasis, code or math
+// character, and nothing GitHub would turn into a mention, a reference, a
+// commit link or a URL. An allowed link is removed from its line and the
+// rest of the line is checked.
 func assertInertIssue(t *testing.T, out FixRequest, marker string, allowedLinks ...string) {
 	t.Helper()
 	if problem := inertProblem(out, marker, allowedLinks...); problem != "" {
@@ -42,7 +48,7 @@ func assertInertIssue(t *testing.T, out FixRequest, marker string, allowedLinks 
 }
 
 func inertProblem(out FixRequest, marker string, allowedLinks ...string) string {
-	unescaped := regexp.MustCompile("(^|[^\\\\])(\\\\\\\\)*[\\[\\]<>`*_~|&!]")
+	unescaped := regexp.MustCompile("(^|[^\\\\])(\\\\\\\\)*[\\[\\]<>`*_~|&!$]")
 	activeAt := regexp.MustCompile("@[^\u2060]")
 	activeHash := regexp.MustCompile("#[^\u2060 #]")
 	scheme := regexp.MustCompile(`(?i)(https?|mailto)\\?:[^\x{2060}]|www\\?\.[^\x{2060}]|www[^\x{2060}\\]`)
@@ -63,13 +69,12 @@ func inertProblem(out FixRequest, marker string, allowedLinks ...string) string 
 		if line == marker {
 			continue
 		}
-		allowed := false
 		for _, l := range allowedLinks {
-			allowed = allowed || strings.Contains(line, l)
+			// The whole address that starts with an allowed link.
+			line = regexp.MustCompile(regexp.QuoteMeta(l)+`[^\s]*`).ReplaceAllString(line, "LINK")
 		}
-		if allowed {
-			continue
-		}
+		// CODEYE's identifiers in code spans.
+		line = regexp.MustCompile("(^|[^\\\\])`[A-Za-z0-9_.:-]+`").ReplaceAllString(line, "${1}ID")
 		heading := regexp.MustCompile(`^#{1,2} `).FindString(line)
 		rest := line[len(heading):]
 		for name, re := range map[string]*regexp.Regexp{"markdown": unescaped, "mention": activeAt, "reference": activeHash, "url": scheme, "commit": hexRun} {
@@ -99,8 +104,9 @@ func inertProblem(out FixRequest, marker string, allowedLinks ...string) string 
 // The check itself catches what it is meant to.
 func TestInertIssueCheckCatchesActiveMarkdown(t *testing.T) {
 	marker := "<!-- m -->"
-	for _, body := range []string{"- a: [x](y)", "- a: ![p](y)", "- a: <b>", "- a: @octocat", "- a: #12", "- a: \\\\[x]", "- a: https://e.example", "- a: deadbeefcafe", "```\nx"} {
-		if inertProblem(FixRequest{Title: "[CODEYE] t", Body: body + "\n" + marker + "\n"}, marker) == "" {
+	for _, body := range []string{"- a: [x](y)", "- a: ![p](y)", "- a: <b>", "- a: @octocat", "- a: #12", "- a: \\\\[x]", "- a: https://e.example", "- a: deadbeefcafe", "```\nx",
+		"- a: x\\_https\\:\\/\\/e", "- a: 1http\\:\\/\\/e", "- a: \\_www\\.e", "- a: $x$", "- a: `x y`", "- LINK https://ok.example/a then @octocat"} {
+		if inertProblem(FixRequest{Title: "[CODEYE] t", Body: body + "\n" + marker + "\n"}, marker, "https://ok.example/") == "" {
 			t.Errorf("not caught: %q", body)
 		}
 	}
@@ -165,5 +171,65 @@ func TestFixRequestIssuePathsAndExcerpts(t *testing.T) {
 	assertInertIssue(t, out, marker)
 	if !strings.Contains(out.Body, "`````\n````\n[a](https://evil.example) @octocat\n```\n`````") {
 		t.Fatalf("the excerpt is not fenced past its longest backtick run:\n%s", out.Body)
+	}
+}
+
+// A location path with characters that mean something to Markdown, URLs or
+// GitHub: the permalink is one well-formed address at the configured host,
+// repository and commit, with every path byte but the unreserved ones
+// percent-encoded; the rest of its line is checked like any other.
+func TestFixRequestIssuePermalinkOfAHostilePath(t *testing.T) {
+	marker := "<!-- codeye:finding-issue id=0195f3a0-0000-7000-8000-00000000aaaa -->"
+	for _, includeCode := range []bool{true, false} {
+		r := storedExample(t, "../../examples/report.json")
+		commit := strings.Repeat("c", 40)
+		project := *r.Project
+		project.Source = "https://ghes.example.test/octo/billing"
+		r.Project, r.Inputs.SourceKind, r.Inputs.CommitSHA = &project, "git", &commit
+		i := findingIndex(r, "review_interpret_1")
+		path := "a b/@team #1)/%41?q=`x`/[l](evil.example)/$m$.go"
+		r.Findings[i].Locations = []Location{{SnapshotID: r.Inputs.SnapshotID, Path: path, StartLine: 2, EndLine: 3}}
+		out := fixRequestOf(t, Project(r, includeCode), r.Findings[i].ID, FixRequestInput{Target: FixRequestGitHubIssue, Marker: marker})
+		base := "https://ghes.example.test/octo/billing/blob/" + commit + "/"
+		assertInertIssue(t, out, marker, base)
+		var links []string
+		for _, line := range strings.Split(out.Body, "\n") {
+			if strings.Contains(line, "https://ghes.example.test") {
+				links = append(links, strings.TrimSpace(line))
+			}
+		}
+		if len(links) != 1 {
+			t.Fatalf("include_code=%v: %d permalink lines:\n%s", includeCode, len(links), out.Body)
+		}
+		u, err := url.Parse(links[0])
+		if err != nil || u.Scheme != "https" || u.Host != "ghes.example.test" || u.RawQuery != "" || u.User != nil || u.Fragment != "L2-L3" ||
+			!strings.HasPrefix(u.EscapedPath(), "/octo/billing/blob/"+commit+"/") || u.Path != "/octo/billing/blob/"+commit+"/"+path {
+			t.Fatalf("permalink %q (%v): path %q", links[0], err, u.Path)
+		}
+		if !regexp.MustCompile(`^https://ghes\.example\.test/[A-Za-z0-9._~%/-]+#L2-L3$`).MatchString(links[0]) {
+			t.Fatalf("permalink is not strictly encoded: %s", links[0])
+		}
+	}
+}
+
+// Identifiers CODEYE supplies are whole in code spans, so they can be
+// copied; the clipboard text keeps them plain.
+func TestFixRequestIssueKeepsIdentifiersWhole(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	commit := strings.Repeat("ab", 20)
+	r.Inputs.SourceKind, r.Inputs.CommitSHA = "git", &commit
+	i := findingIndex(r, "review_interpret_1")
+	out := fixRequestOf(t, r, r.Findings[i].ID, FixRequestInput{Target: FixRequestGitHubIssue, Marker: "<!-- m -->"})
+	for _, id := range []string{r.RunID, r.Inputs.SnapshotID, commit, r.Findings[i].ID} {
+		if !strings.Contains(out.Body, "`"+id+"`") {
+			t.Fatalf("%s is not whole in a code span:\n%s", id, out.Body)
+		}
+	}
+	if r.Project != nil && strings.Contains(out.Body, r.Project.Name) {
+		t.Fatalf("the issue names the CODEYE project:\n%s", out.Body)
+	}
+	clip := fixRequestOf(t, r, r.Findings[i].ID, FixRequestInput{})
+	if strings.Contains(clip.Body, "`"+commit+"`") || !strings.Contains(clip.Body, commit) || (r.Project != nil && !strings.Contains(clip.Body, r.Project.Name)) {
+		t.Fatalf("clipboard text:\n%s", clip.Body)
 	}
 }

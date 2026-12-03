@@ -67,9 +67,14 @@ var (
 	fixParagraph = regexp.MustCompile(`\n[^\S\n]*\n\s*`)
 	fixOpener    = regexp.MustCompile("^(#|`{3}|~{3})")
 	fixBackticks = regexp.MustCompile("`+")
-	fixGHRef     = regexp.MustCompile(`(?i)\b(gh)-([0-9])`)
-	fixScheme    = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]{1,30}:|www)(/|\.|[a-z0-9])`)
-	fixHexRun    = regexp.MustCompile(`[0-9A-Fa-f]{7,}`)
+	// No word boundary: "x_https://", "1http://" and "_www." are broken
+	// too (a word joiner inside other text is invisible and harmless).
+	fixGHRef  = regexp.MustCompile(`(?i)(gh)-([0-9])`)
+	fixScheme = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]{1,30}:|www)(/|\.|[a-z0-9])`)
+	// fixIdent is an identifier CODEYE itself supplies (run, snapshot and
+	// finding IDs, the commit): shown whole in a code span of an issue.
+	fixIdent  = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,200}$`)
+	fixHexRun = regexp.MustCompile(`[0-9A-Fa-f]{7,}`)
 )
 
 // fixOneLine is stored text as one line: a stored line break followed by
@@ -131,8 +136,9 @@ func gitHubInert(s string) string {
 
 // fixMarkdownSpecial are the ASCII characters with a meaning in GitHub
 // Flavored Markdown (emphasis, links and images, code, HTML and entities,
-// tables, headings, lists, block quotes, setext underlines, strikethrough).
-const fixMarkdownSpecial = "\\`*_{}[]()#+-.!|<>~&=:\""
+// tables, headings, lists, block quotes, setext underlines, strikethrough,
+// math).
+const fixMarkdownSpecial = "\\`*_{}[]()#+-.!|<>~&=:\"$"
 
 // gitHubPlain renders untrusted text (stored from the analysed repository or
 // a model) as plain text in a GitHub issue: every Markdown-significant ASCII
@@ -250,22 +256,41 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		return []string{"- " + name + ": " + text(value)}
 	}
 
+	// ident is an identifier CODEYE supplies: whole in a code span of an
+	// issue (so it can be copied, and GitHub links nothing in it), as it is
+	// in the clipboard text.
+	ident := func(s string) string {
+		if issue && fixIdent.MatchString(s) {
+			return "`" + s + "`"
+		}
+		return text(s)
+	}
+	identItem := func(name, value string) []string {
+		if strings.TrimSpace(value) == "" {
+			return nil
+		}
+		return []string{"- " + name + ": " + ident(value)}
+	}
+
 	title := fixOneLine(findingDisplayTitle(l, r, *f))
 	out = append(out, fmt.Sprintf(label("fix.heading"), text(title)), label("fix.intro"))
 
 	var source []string
-	if r.Project != nil {
+	// The project's name in CODEYE stays out of an issue: the issue is in the
+	// project's own repository already, and the name is the service's label,
+	// which a public issue tracker does not need.
+	if r.Project != nil && !issue {
 		source = append(source, item(label("fix.project"), r.Project.Name)...)
 	}
-	source = append(source, item(label("fix.report"), fmt.Sprintf(label("fix.report_value"), r.RunID, r.Revision))...)
-	source = append(source, item(label("fix.finding"), f.ID)...)
+	source = append(source, "- "+label("fix.report")+": "+fmt.Sprintf(label("fix.report_value"), ident(r.RunID), r.Revision))
+	source = append(source, identItem(label("fix.finding"), f.ID)...)
 	if in.Link != "" {
 		// The link is the service's own address, never stored text.
 		source = append(source, "- "+label("fix.link")+": "+in.Link)
 	}
-	source = append(source, item(label("fix.snapshot"), r.Inputs.SnapshotID)...)
+	source = append(source, identItem(label("fix.snapshot"), r.Inputs.SnapshotID)...)
 	if r.Inputs.CommitSHA != nil {
-		source = append(source, item(label("fix.commit"), *r.Inputs.CommitSHA)...)
+		source = append(source, identItem(label("fix.commit"), *r.Inputs.CommitSHA)...)
 	}
 	section(label("fix.source"), source)
 
@@ -292,9 +317,10 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		seen[place] = true
 		where = append(where, "- "+place)
 		// A link to the analysed commit; GitHub shows the lines of a permalink
-		// to its own repository in the issue.
+		// to its own repository in the issue. It is there without code too:
+		// the issue is in that repository, and its readers can read the lines.
 		if issue && ranged {
-			if u := snapshotBrowserURL(r, loc.Path, loc.StartLine, loc.EndLine); u != "" {
+			if u := commitBrowserURL(r, loc.Path, loc.StartLine, loc.EndLine); u != "" {
 				where = append(where, "  "+u)
 			}
 		}
