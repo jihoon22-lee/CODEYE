@@ -287,7 +287,7 @@ func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
 	l := v.L
 	c := actionCard{
 		Anchor: "action-" + f.ID, FindingID: f.ID, Title: openingText(v.FindingTitle[f.ID], l.Label("col.finding")),
-		State: lab(l, "validation", f.Validation), ValidationCode: f.Validation,
+		State: validationState(l, v.R, f), ValidationCode: f.Validation,
 		Severity: tf(l, "actions.severity", lab(l, "severity", f.Severity)), SeverityCode: f.Severity, Tone: "ready",
 	}
 	if len(f.Locations) > 0 {
@@ -414,7 +414,7 @@ func (v secView) candidateFold(id, label, note string, findings []Finding, ancho
 	}
 	for _, f := range findings {
 		row := candidateRow{
-			Title: openingText(v.FindingTitle[f.ID], l.Label("col.finding")), State: lab(l, "validation", f.Validation), Tone: "attention",
+			Title: openingText(v.FindingTitle[f.ID], l.Label("col.finding")), State: validationState(l, v.R, f), Tone: "attention",
 			Severity: tf(l, "actions.severity", lab(l, "severity", f.Severity)),
 		}
 		if f.Validation == ValidationSupported || f.Validation == ValidationReproduced {

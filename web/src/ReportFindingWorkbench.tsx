@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Finding } from './analysisReport';
 import { label } from './format';
-import { IssueBadge, ReportPath } from './ReportParts';
+import { CitedTextAbsent, IssueBadge, ReportPath } from './ReportParts';
 import type { FindingStatus } from './comparison';
 import { reportKo as t } from './locales/report-ko';
 import { secondaryReviewFinding } from './reportGroups';
@@ -81,6 +81,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail, issueOf }: {
         <h6 className="report-finding-heading" tabIndex={-1} ref={heading}>{selected.displayTitle ?? selected.title}</h6>
         <div className="report-workbench-meta">
           <span className="report-status-badge" data-tone={selected.validation === 'supported' || selected.validation === 'reproduced' ? 'ready' : 'attention'}>{label(t.validation, selected.validation)}</span>
+          <CitedTextAbsent finding={selected} />
           <span className="report-detail-severity">{label(t.severity, selected.severity)}</span>
           {secondaryReviewFinding(selected) && <span>{t.reading.secondary}</span>}
           {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}

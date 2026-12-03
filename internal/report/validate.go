@@ -344,7 +344,8 @@ func validateExcerptOmitted(r Report, e Evidence) error {
 		return nil
 	case !missing:
 		return invalidf("evidence %s states a reason for an excerpt it does not miss", e.ID)
-	case e.ExcerptOmitted != ReasonExcerptNotStored && e.ExcerptOmitted != ReasonExcerptSecretWithheld && e.ExcerptOmitted != ReasonExcerptReportBudget:
+	case e.ExcerptOmitted != ReasonExcerptNotStored && e.ExcerptOmitted != ReasonExcerptSecretWithheld && e.ExcerptOmitted != ReasonExcerptReportBudget &&
+		(!builderAtLeast(r.Builder.Version, ExcerptScreenSince) || e.ExcerptOmitted != ReasonExcerptCredentialScreen && e.ExcerptOmitted != ReasonExcerptBundleLimit):
 		return invalidf("evidence %s has an unknown excerpt reason", e.ID)
 	}
 	return nil

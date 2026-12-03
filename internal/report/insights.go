@@ -206,7 +206,9 @@ func (c sectionContext) addStrengths(s *CodeReviewSection) {
 
 const MaxReportedStrengths = 12
 
-func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourceexcerpt.Excerpt, legacy bool) {
+// omitted are the finding citations the excerpt bundle lists without a
+// window, with the worker's reason (sourceexcerpt.OmittedVersion).
+func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourceexcerpt.Excerpt, omitted map[sourceexcerpt.Key]string, legacy bool) {
 	budget := 256 << 10
 	overBudget := false
 	get := func(path, sha string, start, end int, model, document bool) *sourceexcerpt.Excerpt {
@@ -269,11 +271,17 @@ func attachExcerpts(r *Report, snippets, documents map[sourceexcerpt.Key][]sourc
 			if e.Excerpt != nil || (e.Kind != "code" && e.Kind != "document") {
 				continue
 			}
+			why := omitted[sourceexcerpt.Key{Path: e.Location.Path, SHA256: e.BlobSHA256, Line: e.Location.StartLine}]
 			switch {
 			case withheld[e.Location.Path]:
 				e.ExcerptOmitted = ReasonExcerptSecretWithheld
 			case overBudget:
 				e.ExcerptOmitted = ReasonExcerptReportBudget
+			case !sourceexcerpt.SafePath(e.Location.Path) || why == sourceexcerpt.OmitCredentialScreen:
+				// The worker never reads a credential path.
+				e.ExcerptOmitted = ReasonExcerptCredentialScreen
+			case why == sourceexcerpt.OmitBundleLimit:
+				e.ExcerptOmitted = ReasonExcerptBundleLimit
 			default:
 				e.ExcerptOmitted = ReasonExcerptNotStored
 			}

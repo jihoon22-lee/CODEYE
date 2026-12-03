@@ -471,7 +471,7 @@ func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secB
 
 func (v secView) findingCard(f Finding) secCard {
 	l := v.L
-	c := secCard{ID: f.ID, Title: f.Title, State: lab(l, "validation", f.Validation), Severity: lab(l, "severity", f.Severity), Tone: "attention"}
+	c := secCard{ID: f.ID, Title: f.Title, State: validationState(l, v.R, f), Severity: lab(l, "severity", f.Severity), Tone: "attention"}
 	if f.Validation == ValidationSupported || f.Validation == ValidationReproduced {
 		c.Tone = "ready"
 	}

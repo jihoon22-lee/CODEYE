@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import sectioned from '../../examples/report.json';
 import { parseAnalysisReport } from './analysisReport';
-import { FindingSourceLink } from './ReportParts';
+import { CitedTextAbsent, FindingSourceLink } from './ReportParts';
+import { reportKo } from './locales/report-ko';
 import { codeLabels } from './locales/codeLabels';
 
 afterEach(cleanup);
@@ -42,8 +43,28 @@ describe('a citation without stored text', () => {
   });
 
   it('names every reason in the shared catalog', () => {
-    for (const code of ['excerpt_not_stored', 'excerpt_secret_withheld', 'excerpt_report_budget', 'review_evidence_excerpt_missing']) {
+    for (const code of ['excerpt_not_stored', 'excerpt_secret_withheld', 'excerpt_report_budget', 'excerpt_credential_screen', 'excerpt_bundle_limit', 'review_evidence_excerpt_missing']) {
       expect(codeLabels.reasons[code]).toBeTruthy();
     }
+  });
+
+  // TC-593 (web): the same note as the Markdown and HTML, from builder 31 on.
+  it('marks a supported finding none of whose citations shows text', () => {
+    const report = example();
+    const finding = report.findings.find(f => f.id === 'review_interpret_1')!;
+    expect(finding.validation).toBe('supported');
+    expect(finding.citedTextAbsent).toBe(true);
+    const { container } = render(<CitedTextAbsent finding={finding} />);
+    expect(container.querySelector('.report-cited-text-absent')?.textContent).toBe(reportKo.reading.citedTextAbsent);
+
+    const older = example(doc => { doc.builder.version = '30'; });
+    expect(older.findings.find(f => f.id === 'review_interpret_1')!.citedTextAbsent).toBeUndefined();
+    const withText = example(doc => {
+      const f = doc.findings.find((f: Doc) => f.id === 'review_interpret_1');
+      const e = f.evidence.find((e: Doc) => e.excerpt_omitted && e.kind === 'code');
+      delete e.excerpt_omitted;
+      e.excerpt = { start_line: e.location.start_line, end_line: e.location.start_line, text: 'x' };
+    });
+    expect(withText.findings.find(f => f.id === 'review_interpret_1')!.citedTextAbsent).toBeUndefined();
   });
 });

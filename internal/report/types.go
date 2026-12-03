@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "30"
+	BuilderVersion             = "31"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -51,6 +51,12 @@ const (
 	// to share, and that writes its own sentences in the findings and the
 	// snapshot description in the polite style of the rest of the report.
 	OpeningSince = 29
+	// ExcerptScreenSince is the first builder that names the credential
+	// screen and the excerpt bundle's caps as the reason a cited range has no
+	// text (ReasonExcerptCredentialScreen, ReasonExcerptBundleLimit), and
+	// whose renderers mark a supported AI review finding none of whose
+	// located code or document evidence shows text (citedTextAbsent).
+	ExcerptScreenSince = 31
 )
 
 // Why a located code or document evidence of a finding has no excerpt
@@ -63,6 +69,14 @@ const (
 	ReasonExcerptSecretWithheld = "excerpt_secret_withheld"
 	// ReasonExcerptReportBudget: the report's excerpt text cap was spent.
 	ReasonExcerptReportBudget = "excerpt_report_budget"
+	// ReasonExcerptCredentialScreen: a credential path, or the cited first
+	// line is text the excerpt credential screen matched
+	// (sourceexcerpt.OmitCredentialScreen). Builder ExcerptScreenSince.
+	ReasonExcerptCredentialScreen = "excerpt_credential_screen"
+	// ReasonExcerptBundleLimit: the worker could read the lines but the
+	// excerpt bundle's byte or window cap left no room
+	// (sourceexcerpt.OmitBundleLimit). Builder ExcerptScreenSince.
+	ReasonExcerptBundleLimit = "excerpt_bundle_limit"
 )
 
 // Report statuses (schemas/report.schema.json).

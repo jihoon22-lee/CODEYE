@@ -40,7 +40,7 @@ var DeniedByDefault = []string{
 	"environment_gaps_outside_input", "environment_notes_omitted", "environment_notes_outside_input",
 	"environment_probe_incomplete", "errcheck_packages_unavailable", "eslint_failed", "eslint_not_run",
 	"eslintignore_unsupported", "evidence_id_dropped", "evidence_id_duplicate", "evidence_id_unknown",
-	"evidence_kind_invalid", "evidence_list_too_long", "excerpt_not_stored", "excerpt_only",
+	"evidence_kind_invalid", "evidence_list_too_long", "excerpt_bundle_limit", "excerpt_credential_screen", "excerpt_not_stored", "excerpt_only",
 	"excerpt_report_budget", "excerpt_secret_withheld", "excluded_links_and_special_files_are_not_analyzed",
 	"execution_claim", "execution_claim_rejected", "execution_rejected", "execution_write_failed",
 	"exit_status_mismatch", "exploration_budget_exceeded", "exploration_record_reduced",

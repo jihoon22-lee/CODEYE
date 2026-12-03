@@ -28,7 +28,11 @@ const (
 	// WideVersion is DocumentVersion with room for more than NarrowMaxItems
 	// windows under the same byte cap. A worker writes it only when a bundle
 	// needs that room, so smaller bundles keep the earlier editions.
-	WideVersion     = "0.4"
+	WideVersion = "0.4"
+	// OmittedVersion is WideVersion plus Document.Omitted: the finding
+	// citations the worker could not store and why. A worker writes it only
+	// when it has such a citation and the controller reads this edition.
+	OmittedVersion  = "0.5"
 	NarrowMaxItems  = 128
 	MaxItems        = 512
 	MaxBytes        = 384 << 10
@@ -55,12 +59,34 @@ type Item struct {
 }
 
 type Document struct {
-	SchemaVersion string `json:"schema_version"`
-	RunID         string `json:"run_id"`
-	AttemptID     string `json:"attempt_id"`
-	Snapshot      string `json:"snapshot_manifest_digest"`
-	Items         []Item `json:"items"`
+	SchemaVersion string     `json:"schema_version"`
+	RunID         string     `json:"run_id"`
+	AttemptID     string     `json:"attempt_id"`
+	Snapshot      string     `json:"snapshot_manifest_digest"`
+	Items         []Item     `json:"items"`
+	Omitted       []Omission `json:"omitted,omitempty"`
 }
+
+// Omission is a finding citation (its path, blob and first line) the bundle
+// holds no window for, with the reason (OmittedVersion only).
+type Omission struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"blob_sha256"`
+	Anchor int    `json:"anchor_line"`
+	Reason string `json:"reason"`
+}
+
+func (o Omission) Key() Key { return Key{o.Path, o.SHA256, o.Anchor} }
+
+// Why a finding citation has no window (Omission.Reason).
+const (
+	// OmitCredentialScreen: the cited first line is part of text the
+	// credential screen matched, so no window may start there.
+	OmitCredentialScreen = "credential_screen"
+	// OmitBundleLimit: the window was readable but the bundle's byte or
+	// window cap left no room for it.
+	OmitBundleLimit = "bundle_limit"
+)
 
 type Key struct {
 	Path   string
@@ -152,7 +178,7 @@ func SafePath(p string) bool {
 
 // ItemCap is the number of windows an edition may hold.
 func ItemCap(version string) int {
-	if version == WideVersion {
+	if version == WideVersion || version == OmittedVersion {
 		return MaxItems
 	}
 	return NarrowMaxItems
@@ -160,7 +186,7 @@ func ItemCap(version string) int {
 
 // ReadableEditions are the editions this build's report builder reads. The
 // controller announces them to workers (nodeproto.Job).
-var ReadableEditions = []string{LegacyVersion, Version, DocumentVersion, WideVersion}
+var ReadableEditions = []string{LegacyVersion, Version, DocumentVersion, WideVersion, OmittedVersion}
 
 // Why a bundle was refused (Check). A refused bundle gives the report no
 // excerpt at all, so the reason is a report limitation of its own.
@@ -194,11 +220,17 @@ func Check(body []byte, run, attempt, snapshot string, lookup func(string) (stri
 		return Document{}, RefusedEdition
 	case doc.RunID != run || doc.AttemptID != attempt || doc.Snapshot != snapshot:
 		return Document{}, RefusedBinding
-	case len(doc.Items) == 0 || len(doc.Items) > ItemCap(doc.SchemaVersion):
+	case doc.SchemaVersion != OmittedVersion && doc.Omitted != nil:
+		// The field is not part of the earlier editions.
+		return Document{}, RefusedSyntax
+	case len(doc.Items)+len(doc.Omitted) == 0 || len(doc.Items) > ItemCap(doc.SchemaVersion) ||
+		len(doc.Omitted) > MaxItems || doc.SchemaVersion != OmittedVersion && len(doc.Items) == 0:
 		return Document{}, RefusedItemCount
 	}
 	legacy := doc.SchemaVersion == LegacyVersion
+	documents := doc.SchemaVersion == DocumentVersion || doc.SchemaVersion == WideVersion || doc.SchemaVersion == OmittedVersion
 	seen := map[WindowKey]bool{}
+	stored := map[Key]bool{}
 	for _, i := range doc.Items {
 		sha, ok := lookup(i.Path)
 		key := i.WindowKey()
@@ -210,27 +242,77 @@ func Check(body []byte, run, attempt, snapshot string, lookup func(string) (stri
 		case "":
 			valid = i.ValidDiagnostic(i.Anchor) || !legacy && i.validModel(i.Anchor, i.EndLine)
 		case DocumentKind:
-			valid = (doc.SchemaVersion == DocumentVersion || doc.SchemaVersion == WideVersion) && i.ValidDocumentCitation(i.Anchor, i.EndLine)
+			valid = documents && i.ValidDocumentCitation(i.Anchor, i.EndLine)
 		}
 		if !ok || sha != i.SHA256 || !SafePath(i.Path) || !valid || seen[key] {
 			return Document{}, RefusedItem
 		}
 		seen[key] = true
+		stored[i.Key()] = true
+	}
+	// An omission names a citation of a snapshot file the bundle has no
+	// window for, once, with a known reason.
+	for _, o := range doc.Omitted {
+		sha, ok := lookup(o.Path)
+		if !ok || sha != o.SHA256 || !SafePath(o.Path) || o.Anchor < 1 || o.Anchor > maxFile+1 || stored[o.Key()] ||
+			o.Reason != OmitCredentialScreen && o.Reason != OmitBundleLimit {
+			return Document{}, RefusedItem
+		}
+		stored[o.Key()] = true
 	}
 	return doc, ""
 }
 
-// Read binds every line to bytes from the fixed snapshot, withholds a whole
-// file on a credential match, and never truncates the highlighted line.
+// Read binds every line to bytes from the fixed snapshot and never truncates
+// the highlighted line. A file the model input screen withholds
+// (record.Sensitive) gives no window; a line the stricter credential screen
+// matches is never part of one, so the window ends before it.
 func Read(root *os.Root, entry source.Entry, anchor int) (Excerpt, bool) {
+	e, why := ReadWhy(root, entry, anchor)
+	return e, why == ""
+}
+
+// ReadWhy is Read with the reason for no window: "" when there is one,
+// OmitCredentialScreen when the anchor line is screened, otherwise
+// WindowUnreadable.
+func ReadWhy(root *os.Root, entry source.Entry, anchor int) (Excerpt, string) {
 	if anchor < 1 || anchor > maxFile+1 {
-		return Excerpt{}, false
+		return Excerpt{}, WindowUnreadable
 	}
 	start := max(anchor-3, 1)
-	lines := readLines(root, entry, start, anchor+5)
+	lines, screened := readLines(root, entry, start, anchor+5)
 	if anchor-start >= len(lines) {
-		return Excerpt{}, false
+		return Excerpt{}, WindowUnreadable
 	}
+	if screened[anchor-start] {
+		return Excerpt{}, OmitCredentialScreen
+	}
+	// Keep only the unscreened lines around the anchor.
+	for i := anchor - start - 1; i >= 0; i-- {
+		if screened[i] {
+			lines, start = lines[i+1:], start+i+1
+			break
+		}
+	}
+	for i := range lines {
+		if screened[len(screened)-len(lines)+i] {
+			lines = lines[:i]
+			break
+		}
+	}
+	e, ok := diagnosticWindow(lines, start, anchor)
+	if !ok {
+		return Excerpt{}, WindowUnreadable
+	}
+	return e, ""
+}
+
+// WindowUnreadable: no window for a reason other than the credential screen
+// (a file that is gone, changed, too large, binary, withheld as a whole or
+// with a credential path, or a line beyond its end or the text cap).
+const WindowUnreadable = "unreadable"
+
+func diagnosticWindow(lines []string, start, anchor int) (Excerpt, bool) {
 	end := start + len(lines) - 1
 	for {
 		e := Excerpt{StartLine: start, EndLine: end, Text: strings.Join(lines, "\n")}
@@ -252,59 +334,92 @@ func Read(root *os.Root, entry source.Entry, anchor int) (Excerpt, bool) {
 
 // ReadRange captures a contiguous, whole-line prefix of a model citation.
 func ReadRange(root *os.Root, entry source.Entry, start, end int) (Excerpt, bool) {
+	e, why := ReadRangeWhy(root, entry, start, end)
+	return e, why == ""
+}
+
+// ReadRangeWhy is ReadRange with the reason for no window (ReadWhy). The
+// prefix ends before the first line the credential screen matched, so a
+// citation whose first line it matched has none.
+func ReadRangeWhy(root *os.Root, entry source.Entry, start, end int) (Excerpt, string) {
 	if start < 1 || start > maxFile+1 || end < start {
-		return Excerpt{}, false
+		return Excerpt{}, WindowUnreadable
 	}
-	lines := readLines(root, entry, start, min(end, start+ModelLines-1))
+	lines, screened := readLines(root, entry, start, min(end, start+ModelLines-1))
+	if len(lines) > 0 && screened[0] {
+		return Excerpt{}, OmitCredentialScreen
+	}
 	var e Excerpt
 	for i := range lines {
 		text := strings.Join(lines[:i+1], "\n")
-		if record.JSONLen(text) > maxText {
+		if screened[i] || record.JSONLen(text) > maxText {
 			break
 		}
 		e = Excerpt{StartLine: start, EndLine: start + i, Text: text}
 	}
-	return e, e.validModel(start, end)
+	if !e.validModel(start, end) {
+		return Excerpt{}, WindowUnreadable
+	}
+	return e, ""
 }
 
 // ReadDocumentRange retains an approved document citation in full. It can
-// omit an invalid window without changing other stored excerpts.
+// omit an invalid window without changing other stored excerpts. A citation
+// with a screened line has no full window (the caller may keep a prefix).
 func ReadDocumentRange(root *os.Root, entry source.Entry, start, end int) (Excerpt, bool) {
 	if start < 1 || start > maxFile+1 || end < start || end-start >= DocumentLines {
 		return Excerpt{}, false
 	}
-	lines := readLines(root, entry, start, end)
+	lines, screened := readLines(root, entry, start, end)
 	e := Excerpt{StartLine: start, EndLine: end, Text: strings.Join(lines, "\n")}
-	return e, len(lines) == end-start+1 && e.ValidDocumentCitation(start, end)
+	return e, len(lines) == end-start+1 && !slices.Contains(screened, true) && e.ValidDocumentCitation(start, end)
 }
 
-func readLines(root *os.Root, entry source.Entry, start, end int) []string {
+// readLines returns lines start..end of a verified snapshot file and, for
+// each, whether it holds part of a match of the credential screen. A file
+// the model input screen withholds (record.Sensitive), a credential path, a
+// binary or a changed file gives none. The stricter patterns of the excerpt
+// screen withhold only the lines they match: the model read the rest of the
+// file, and no stored window holds a matched line (validText checks the
+// window text again).
+func readLines(root *os.Root, entry source.Entry, start, end int) ([]string, []bool) {
 	if entry.Kind != "file" || entry.ExcludedReason != "" || entry.Size == nil ||
 		*entry.Size > maxFile || !SafePath(entry.Path) {
-		return nil
+		return nil, nil
 	}
 	st, err := root.Lstat(entry.Path)
 	if err != nil || !st.Mode().IsRegular() {
-		return nil
+		return nil, nil
 	}
 	f, err := root.Open(entry.Path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if err != nil || int64(len(b)) != *entry.Size || domain.Digest(b) != entry.SHA256 || !safeText(b) {
-		return nil
+	if err != nil || int64(len(b)) != *entry.Size || domain.Digest(b) != entry.SHA256 ||
+		!utf8.Valid(b) || bytes.ContainsRune(b, 0) || record.Sensitive(b) {
+		return nil, nil
+	}
+	matched := map[int]bool{}
+	for _, m := range moreCredentials.FindAllIndex(b, -1) {
+		first := 1 + bytes.Count(b[:m[0]], []byte("\n"))
+		last := 1 + bytes.Count(b[:max(m[1]-1, m[0])], []byte("\n"))
+		for line := first; line <= last; line++ {
+			matched[line] = true
+		}
 	}
 	lines := make([]string, 0, end-start+1)
+	screened := make([]bool, 0, end-start+1)
 	scanner := bufio.NewScanner(bytes.NewReader(b))
 	scanner.Buffer(make([]byte, 4096), maxFile+1)
 	for line := 1; line <= end && scanner.Scan(); line++ {
 		if line >= start {
 			lines = append(lines, scanner.Text())
+			screened = append(screened, matched[line])
 		}
 	}
-	return lines
+	return lines, screened
 }
 
 func Encode(doc Document) ([]byte, error) { return json.Marshal(doc) }

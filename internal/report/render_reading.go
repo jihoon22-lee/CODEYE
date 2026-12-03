@@ -393,6 +393,9 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 		part.Table.RowIDs = append(part.Table.RowIDs, f.ID)
 		part.Table.Rows = append(part.Table.Rows, []secCell{txt(f.Title), txt(lab(l, "validation", f.Validation)), txt(lab(l, "severity", f.Severity)), code(joinOr(locations, "-"))})
 	}
+	for i := range groups {
+		groups[i].States = findingStates(l, v.R, groups[i].Findings)
+	}
 	if p := &groups[0]; len(p.Findings)+len(p.Cards) == 0 {
 		p.Paras = []string{l.Label("review.reading_none")}
 		if !hasCodeReviewEvidence(v.R.CodeReview) {

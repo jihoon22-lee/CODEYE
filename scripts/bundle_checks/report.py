@@ -415,6 +415,8 @@ def check_opening_contracts(validators: dict, base: dict) -> int:
 
 
 EXCERPT_OMITTED = {"excerpt_not_stored", "excerpt_secret_withheld", "excerpt_report_budget"}
+# Reasons builder 31 added (decision A106): the credential screen and the excerpt bundle's caps.
+EXCERPT_OMITTED_SCREEN = {"excerpt_credential_screen", "excerpt_bundle_limit"}
 
 
 def check_excerpt_omitted_contracts(validators: dict, base: dict) -> int:
@@ -437,7 +439,12 @@ def check_excerpt_omitted_contracts(validators: dict, base: dict) -> int:
     del row["excerpt_omitted"]
     expect_invalid("builder 28 cited range without text or reason",
                    lambda r: check_excerpt_omitted(row, r["export"]["include_code"], int(r["builder"]["version"])), report)
-    return 4
+    for reason in sorted(EXCERPT_OMITTED_SCREEN):
+        row["excerpt_omitted"] = reason
+        check_report_schema(report)
+        check_excerpt_omitted(row, True, 31)
+        expect_invalid("builder 30 " + reason, lambda r: check_excerpt_omitted(row, True, 30), report)
+    return 6
 
 
 def check_excerpt_omitted(evidence: dict, include_code: bool | None, builder: int) -> None:
@@ -449,7 +456,8 @@ def check_excerpt_omitted(evidence: dict, include_code: bool | None, builder: in
     if reason is None:
         ensure(not (missing and builder >= 28), "Cited range without text states no reason: " + evidence["id"])
         return
-    ensure(missing and reason in EXCERPT_OMITTED, "Invalid excerpt_omitted: " + evidence["id"])
+    ensure(missing and (reason in EXCERPT_OMITTED or builder >= 31 and reason in EXCERPT_OMITTED_SCREEN),
+           "Invalid excerpt_omitted: " + evidence["id"])
 
 
 def check_held_back_summary_contract() -> int:
