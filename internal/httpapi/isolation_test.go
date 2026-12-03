@@ -172,9 +172,9 @@ func isoCases() map[string]isoCase {
 			}
 			return map[string]string{"launch_token": token}
 		}},
-		"session.get":       {need: signedIn, ok: 200},
-		"session.delete":    {need: signedIn, ok: 204, disposable: freshNamed},
-		"session.password":  {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
+		"session.get":      {need: signedIn, ok: 200},
+		"session.delete":   {need: signedIn, ok: 204, disposable: freshNamed},
+		"session.password": {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
 		// A login-link-only user (like the first administrator) of its own per request.
 		"session.email": {need: signedIn, ok: 200, disposable: func(w *isoWorld) user {
 			id, err := w.e.store.CreateUserNamed(context.Background(), "")
@@ -283,7 +283,7 @@ func isoCases() map[string]isoCase {
 		// and a re-check is refused before anything is sent or written.
 		"admin.github_credentials.list":  {need: adminRole, ok: 200},
 		"admin.github_credentials.check": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
-		"audit.list":           {need: adminRole, ok: 200},
+		"audit.list":                     {need: adminRole, ok: 200},
 		// Each actor stores a token of its own (the fake GitHub knows whose).
 		"admin.source_roots.create": {need: adminRole, ok: 201, body: func(w *isoWorld) any {
 			return map[string]any{"path": w.e.t.TempDir(), "label": w.name("folder"), "everyone": true}
