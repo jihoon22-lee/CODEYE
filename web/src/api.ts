@@ -106,7 +106,8 @@ export type TrendPoint = {
   not_comparable_reason: string | null;
   change: TrendChange | null;
 };
-export type ProjectTrend = { project_id: string; limit: number; points: TrendPoint[]; more: boolean };
+// partial: the server's deadline came before some points were computed (not_computed_yet); asking again continues.
+export type ProjectTrend = { project_id: string; limit: number; points: TrendPoint[]; more: boolean; partial: boolean };
 // DELETE /projects/{id}: what was removed; artifact_files_left counts files the server could not delete.
 export type ProjectDeletion = { id: string; name: string; runs: number; artifact_files_removed: number; artifact_files_left: number };
 export type SourceRoot = { id: string; label: string };
@@ -770,6 +771,7 @@ function parseRunListPage(v: unknown): RunListPage {
   return { items: list(parseRunListItem)(o.items), next_cursor: nullableStr(o.next_cursor) };
 }
 const TREND_STATES = ['new', 'persisting', 'changed', 'absent_unverified', 'resolved_observed'] as const;
+const TREND_WITHOUT_REPORT = ['no_report', 'report_unreadable', 'not_computed_yet'];
 function parseTrendPoint(v: unknown): TrendPoint {
   const o = rec(v);
   const n = (x: unknown) => (x == null ? null : int(x, 0));
@@ -802,8 +804,11 @@ function parseTrendPoint(v: unknown): TrendPoint {
   }
   const comparable = bool(o.comparable);
   const reason = nullableStr(o.not_comparable_reason);
-  // Numbers only for a compared point, and a reason exactly when there are none.
-  if (comparable !== (change !== null) || comparable === (reason !== null) || (report === null) !== (reason === 'no_report')) throw new TypeError('trend point');
+  // Numbers only for a compared point, and a reason exactly when there are none. A point without
+  // a report says why: none published, unreadable, or not computed before the server's deadline.
+  if (comparable !== (change !== null) || comparable === (reason !== null)) throw new TypeError('trend point');
+  if (report === null ? !TREND_WITHOUT_REPORT.includes(reason ?? '') : reason === 'no_report' || reason === 'report_unreadable') throw new TypeError('trend report');
+  if (baseline !== null && report === null) throw new TypeError('trend baseline');
   return {
     run_id: str(o.run_id),
     status: str(o.status),
@@ -823,7 +828,9 @@ function parseTrendPoint(v: unknown): TrendPoint {
 }
 function parseProjectTrend(v: unknown): ProjectTrend {
   const o = rec(v);
-  return { project_id: str(o.project_id), limit: int(o.limit, 1), points: list(parseTrendPoint)(o.points), more: bool(o.more) };
+  const trend = { project_id: str(o.project_id), limit: int(o.limit, 1), points: list(parseTrendPoint)(o.points), more: bool(o.more), partial: bool(o.partial) };
+  if (trend.partial !== trend.points.some(p => p.not_comparable_reason === 'not_computed_yet')) throw new TypeError('trend partial');
+  return trend;
 }
 function parseProjectPage(v: unknown): ProjectPage {
   const o = rec(v);

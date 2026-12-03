@@ -1,7 +1,7 @@
 // The project trend tab (docs/REPORT.md#프로젝트-추세). Labels are nouns; sentences are 합니다체.
 export const trendKo = {
   title: '추세',
-  intro: '최근 실행마다 조치 항목, 직전의 같은 조건 실행과 비교해 새로 생긴 것과 해결된 것, 분석에 걸린 시간을 보입니다. 숫자는 보고서를 게시할 때의 값이라 이후의 판정으로 바뀌지 않습니다.',
+  intro: '최근 실행마다 조치 항목, 직전의 같은 조건 실행과 비교해 새로 생긴 것과 해결된 것, 분석에 걸린 시간을 보입니다. 조치 항목은 게시할 때의 값이라 이후의 판정으로 바뀌지 않습니다. 새로 생긴 것과 해결된 것은 비교 기준이 바뀌면(먼저 요청한 실행이 나중에 게시되거나 기준 실행이 정리되면) 달라질 수 있습니다.',
   partialIntro: '일부만 분석한 실행도 비교합니다. 그때는 양쪽이 모두 살펴본 항목만 세고, 세지 않은 수를 옆에 적습니다.',
   loading: '추세를 불러오는 중…',
   loadFailed: '추세를 불러오지 못했습니다.',
@@ -10,9 +10,22 @@ export const trendKo = {
   oneRun: '실행이 하나뿐입니다. 같은 조건으로 한 번 더 분석하면 무엇이 새로 생기고 해결됐는지 볼 수 있습니다.',
   noneCompared: '새로 생긴 것과 해결된 것을 셀 수 있는 실행이 아직 없습니다. 같은 조건(소스, 분석 종류, 범위)으로 보고서가 있는 실행이 둘 있어야 셉니다.',
   window: (shown: number) => `최근 실행 ${shown}개`,
-  showMore: '최근 50개 보기',
+  showMore: (n: number) => `최근 ${n}개 보기`,
+  olderBeyond: (n: number) => `이보다 오래된 실행도 있습니다. 추세는 최근 ${n}개까지 보입니다.`,
+  partialAnswer: '일부만 계산됐습니다. 다시 불러오면 이어서 계산합니다.',
+  partialReload: '다시 불러오기',
   chartLabel: '실행별 추세 그래프',
   panels: { actionable: '조치 항목', change: '새로 생긴 것 · 해결된 것', duration: '걸린 시간' },
+  // Marks drawn in the chart; the legend below names them.
+  marks: {
+    noNumbers: '✕',
+    notCompared: '–',
+    limited: '*',
+    added: (n: number) => `+${n}`,
+    resolved: (n: number) => `−${n}`,
+  },
+  // The short date under a run's column; the full name is the link's.
+  axisDate: (at: Date) => `${at.getMonth() + 1}/${at.getDate()}`,
   legend: {
     completed: '● 완료한 실행의 조치 항목',
     partial: '△ 일부 완료한 실행의 조치 항목',
@@ -44,6 +57,9 @@ export const trendKo = {
     report_cancelled: '취소한 실행',
     no_baseline: '같은 조건의 이전 실행이 없음',
     fingerprint_scheme_differs: '발견 식별 방식이 다른 이전 보고서',
+    report_unreadable: '보고서를 읽을 수 없음(손상되었거나 정리됨)',
+    baseline_unreadable: '비교 기준의 보고서를 읽을 수 없음(손상되었거나 정리됨)',
+    not_computed_yet: '아직 계산하지 않음(다시 불러오면 이어서 계산)',
   } as Record<string, string>,
   reasonUnknown: (raw: string) => `이 화면이 모르는 이유 (${raw})`,
   point: (parts: string[]) => parts.join(' · '),

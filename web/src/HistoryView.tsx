@@ -40,15 +40,19 @@ function differenceKey(key: string): string {
   return key;
 }
 
-// land: the address opened the report at its comparison (a trend link): the section scrolls into
-// view once and its heading takes the focus.
+// land: the address opened the report at its comparison (a trend link). Once the comparison has
+// been read (or failed to be), so the page does not settle on a placeholder that then grows, the
+// section scrolls into view and its heading takes the focus; only that once, never on a reload.
 export function ComparisonSection({ load, reload, land = false }: { load: ComparisonLoad; reload: () => void; land?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const landed = useRef(false);
+  const settled = load.state !== 'loading';
   useEffect(() => {
-    if (!land || !heading.current) return;
+    if (!land || !settled || landed.current || !heading.current) return;
+    landed.current = true;
     heading.current.focus({ preventScroll: true });
     heading.current.closest('section')?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-  }, [land]);
+  }, [land, settled]);
   return (
     <section aria-labelledby="comparison-title" className="comparison" id="report-comparison">
       <h5 id="comparison-title" ref={heading} tabIndex={land ? -1 : undefined}>{t.title}</h5>

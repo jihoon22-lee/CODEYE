@@ -24,9 +24,11 @@ test('the trend tab draws the runs, links them to their comparison and fits a ph
   await expect(point(first!)).toHaveCount(1);
   await expect(point(second!, first)).toHaveCount(1);
   await expect(point(third!, second)).toHaveCount(1);
-  await expect(point(first!)).toHaveAttribute('aria-label', /같은 조건의 이전 실행이 없음/);
+  // A point's name is its SVG <title> (also its tooltip).
+  await expect(point(first!)).toHaveAccessibleName(/같은 조건의 이전 실행이 없음/);
   for (const [run, base, numbers] of [[second!, first!, '새로 생긴 것 1개 · 해결된 것 0개'], [third!, second!, '새로 생긴 것 0개 · 해결된 것 1개']] as const) {
-    const label = await point(run, base).getAttribute('aria-label');
+    const label = await point(run, base).locator('title').textContent();
+    await expect(point(run, base)).toHaveAccessibleName(label!);
     expect(label).toContain(numbers);
     expect(label).toContain('이 실행은 일부 완료');
     expect(label).toContain('기준 실행은 일부 완료');
