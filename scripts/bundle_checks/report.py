@@ -341,6 +341,77 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
                 ensure("review_evidence_excerpt_missing" in report["limitations"],
                        "Model finding without cited text lacks review_evidence_excerpt_missing")
     check_sections(report, source_root)
+    check_opening(report)
+
+
+OPENING_SINCE = 29
+OPENING_COVERAGE = {"required_tools_not_succeeded", "analysis_gaps", "review_scope_not_sent", "review_primary_not_sent",
+                    "model_review_not_performed", "model_not_requested", "model_not_performed", "model_partial"}
+OPENING_NOTICES = {"secrets_detected", "environment_mismatch", "document_conflicts"}
+
+
+def check_opening(report: dict) -> None:
+    """Builder 29 stores the overview's opening (docs/REPORT.md#조치-항목-우선-배치): IDs of findings that exist,
+    each listed once; comparison indexes in range; notices and further attention taken from the overview; the
+    lead says actions exactly when there are cards. Earlier builders store none. The Go validator also checks
+    that a report with code holds what the builder decides (openingOf)."""
+    overview = report.get("overview")
+    builder = int(report.get("builder", {}).get("version", "0"))
+    if overview is None:
+        return
+    opening = overview.get("opening")
+    if builder < OPENING_SINCE:
+        ensure(opening is None, "Opening in a revision of builder %d" % builder)
+        return
+    ensure(opening is not None, "Builder %d report without an opening" % builder)
+    findings = {f["id"]: f for f in report["findings"]}
+    listed = opening["actions"] + opening["candidates"] + opening["secondary"] + opening["remaining_priorities"]
+    ensure(all(i in findings for i in listed) and len(set(listed)) == len(listed), "Opening lists an unknown finding or one twice")
+    ensure((opening["lead"] == "actions") == bool(opening["actions"]), "Opening lead does not match its cards")
+    ensure(all(findings[i]["validation"] in ("supported", "reproduced") for i in opening["actions"]), "Opening card is not supported or reproduced")
+    ensure(all(findings[i]["validation"] in ("inconclusive", "unreviewed") for i in opening["candidates"]), "Opening candidate is already decided")
+    comparisons = report.get("documents", {}).get("comparisons", [])
+    ensure(len(set(opening["mismatches"])) == len(opening["mismatches"]) and all(0 <= i < len(comparisons) and comparisons[i]["status"] in ("mismatch", "partial")
+           for i in opening["mismatches"]), "Opening mismatch is out of range or matched")
+    ensure(all(a in overview["attention"] and a["code"] in OPENING_NOTICES for a in opening["notices"]), "Opening notice is not an overview notice")
+    ensure(all(a in overview["attention"] for a in opening["remaining_attention"]), "Opening attention is not the overview's")
+    ensure(all(n["code"] in OPENING_COVERAGE for n in opening["coverage"]), "Opening coverage code is unknown")
+    for note in opening["notes"]:
+        ensure(("reason" in note) == (note["code"] == "review_reason") and ("scope" in note) == (note["code"] == "review_scope"),
+               "Opening note carries the wrong argument: " + note["code"])
+
+
+def check_opening_contracts(validators: dict, base: dict) -> int:
+    """The schema and builder halves of overview.opening. Returns the number of negative cases."""
+    check_report_schema = validators["report.schema.json"].validate
+    report = copy.deepcopy(base)
+    opening = report["overview"]["opening"]
+    check_report_schema(report)
+    check_opening(report)
+    cases = 0
+    for name, edit in (
+        ("unknown lead", lambda o: o.update(lead="nothing_to_do")),
+        ("unknown note", lambda o: o["notes"].append({"code": "all_clear"})),
+        ("note with a sentence", lambda o: o["notes"].append({"code": "not_assessed", "text": "확인했습니다."})),
+        ("negative comparison index", lambda o: o["mismatches"].append(-1)),
+    ):
+        bad = copy.deepcopy(report)
+        edit(bad["overview"]["opening"])
+        expect_invalid(name, check_report_schema, bad)
+        cases += 1
+    for name, edit in (
+        ("card of an unknown finding", lambda r: r["overview"]["opening"]["actions"].append("no_such_finding")),
+        ("finding listed twice", lambda r: r["overview"]["opening"]["candidates"].extend(r["overview"]["opening"]["actions"])),
+        ("lead without cards", lambda r: r["overview"]["opening"].update(actions=[])),
+        ("opening in a builder 28 revision", lambda r: r["builder"].update(version="28")),
+        ("builder 29 revision without an opening", lambda r: r["overview"].pop("opening")),
+    ):
+        bad = copy.deepcopy(report)
+        edit(bad)
+        expect_invalid(name, check_opening, bad)
+        cases += 1
+    ensure(opening["lead"] == "actions", "The example opening changed; revisit the negative cases")
+    return cases
 
 
 EXCERPT_OMITTED = {"excerpt_not_stored", "excerpt_secret_withheld", "excerpt_report_budget"}

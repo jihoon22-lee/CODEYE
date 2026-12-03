@@ -292,8 +292,13 @@ export function readingSummary(report: AnalysisReport): ReadingSummaryRow[] {
   const recorded = report.findings.filter(f => !hiddenDispositions.has(f.disposition) &&
     (f.validation === 'supported' || f.validation === 'reproduced'));
   const duplicates = duplicateReadingFindings(recorded, report.observations);
-  const actionable = recorded.filter(f => !duplicates.has(f.id));
-  const secondary = actionable.filter(secondaryReviewFinding).length;
+  // The cards and confirmed secondary items of the stored opening (builder 29),
+  // the same findings the exports count; an earlier revision counts them here.
+  const opening = report.sections?.opening;
+  const confirmed = new Set(recorded.map(f => f.id));
+  const derived = recorded.filter(f => !duplicates.has(f.id));
+  const secondary = opening ? opening.secondary.filter(id => confirmed.has(id)).length : derived.filter(secondaryReviewFinding).length;
+  const actionable = { length: opening ? opening.actions.length + secondary : derived.length };
   const modules = report.sections?.codeReview.ledger?.modules ?? [];
   const eligible = modules.reduce((count, mod) => count + mod.eligible, 0);
   const requested = modules.reduce((count, mod) => count + mod.sent, 0);
