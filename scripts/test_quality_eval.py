@@ -2065,6 +2065,12 @@ class ProjectCorpusTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertNotIn("holdout", counts["by_split"])
         self.assertEqual(m["holdout_composition"]([]), [])
+        # one case put back in holdout is held to the whole sealed shape and leaves its spent seal incomplete
+        moved = json.loads(json.dumps(everything))
+        next(c for c in moved if c["split"] == "spent")["split"] = "holdout"
+        errors, _ = m["validate"](moved)
+        self.assertTrue(any("need 18" in e for e in errors), errors)
+        self.assertTrue(any("not in the spent split" in e for e in errors), errors)
         with self.assertRaises(ValueError):
             m["split_digest"]("holdout")
         with self.assertRaisesRegex(SystemExit, "split holdout has no case"):
@@ -2083,7 +2089,7 @@ class ProjectCorpusTests(unittest.TestCase):
         seals = m["SPENT_SEALS"]
         self.assertEqual(m["spent_seal_errors"](spent), [])
         self.assertEqual(sum(len(ids) for ids in seals.values()), len(spent))
-        first, second = list(seals)
+        first, second = list(seals)[:2]
         missing = {first: seals[first][1:], second: seals[second]}
         self.assertTrue(any("under no recorded seal" in e for e in m["spent_seal_errors"](spent, missing)))
         twice = {first: seals[first], second: seals[second] + seals[first][:1]}

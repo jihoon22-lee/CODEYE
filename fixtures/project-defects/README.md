@@ -113,7 +113,7 @@
 
 ### 봉인
 
-모든 사례의 `verify`(가능하면 `--run-checks`)가 통과하면 `digest --split holdout`을 계산해 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표(현재 holdout 행의 "없음"을 digest로 바꾼다)와 `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`에, 기준 빌드(봉인 시점의 `main` 커밋)를 `PROJECT_HOLDOUT_BASELINE`에 기록한다. 봉인한 뒤 사례를 고치면 새 digest로 다시 봉인하고 이전 값을 소진된 이력으로 남긴다.
+모든 사례의 `verify`(가능하면 `--run-checks`)가 통과하면 `digest --split holdout`을 계산해 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표(현재 holdout 행의 "없음"을 digest로 바꾼다)와 `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`에, 기준 빌드(봉인 시점의 `main` 커밋)를 `PROJECT_HOLDOUT_BASELINE`에 기록한다. 빈 holdout을 확인하는 시험(`scripts/test_quality_eval.py`의 `test_an_empty_holdout_split_is_valid_but_never_runs_or_gives_a_digest`)도 같은 커밋에서 봉인한 분할의 확인으로 바꾼다. 봉인한 뒤 사례를 고치면 새 digest로 다시 봉인하고 이전 값을 소진된 이력으로 남긴다.
 
 봉인 분할을 평가에 한 번 쓰면 사례를 `spent`로 옮긴다. 사례 파일에서는 `split` 값만 바꾸고 ID와 내용은 그대로 둔다. `corpus.py`의 `SPENT_SEALS`에 그 봉인 digest와 사례 ID를 더하고, 평가 문서의 봉인 표에 소진 날짜·결과 링크와 `spent` 이름의 같은 사례 digest, 새 `spent` 전체 digest를 적으며, `scripts/bundle_checks/docs.py`의 `PROJECT_SPENT_SEALS`·`PROJECT_SPENT_DIGEST`를 맞추고 `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`을 비운다.
 
