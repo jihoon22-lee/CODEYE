@@ -151,6 +151,15 @@ describe('project trend', () => {
     for (const hit of chart.querySelectorAll('.trend-hit')) expect(Number(hit.getAttribute('width'))).toBeGreaterThanOrEqual(label.length * 7);
   });
 
+  it('names the baseline run once in the table', async () => {
+    show(withTrend(example).api);
+    const table = await screen.findByRole('table');
+    const compared = example.points.find(p => p.baseline !== null && example.points.some(q => q.run_id === p.baseline!.run_id))!;
+    const link = within(table).getAllByRole('link').find(a => a.getAttribute('href') === href(compared.baseline!.run_id) && a.closest('td'))!;
+    expect(link.textContent).toMatch(/ 실행$/);
+    expect(link.textContent).not.toMatch(/실행 실행/);
+  });
+
   it('refuses a trend whose numbers and reasons disagree instead of guessing', async () => {
     for (const edit of [
       (d: any) => { d.points[5].report.summary = { total_findings: 0, actionable_findings: 0, pending_candidates: 0, refuted_findings: 0, hidden_findings: 0 }; },

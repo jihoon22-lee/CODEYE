@@ -9,6 +9,7 @@ import { parseAnalysisReport } from './analysisReport';
 import { parseComparison, type Comparison } from './comparison';
 import { ReportDocument, ReportPanel } from './ReportPanel';
 import { ReportFindingWorkbench } from './ReportFindingWorkbench';
+import { FindingCard } from './ReportParts';
 import type { ComparisonLoad } from './HistoryView';
 import { apiError, json, mockFetch, type Call } from './test-utils';
 import { findingIssueKo as fi } from './locales/finding-actions-ko';
@@ -548,6 +549,15 @@ describe('the issue number on a collapsed finding', () => {
     expect(row.getAttribute('data-active')).toBe('false');
     fireEvent.click(row.querySelector('td')!);
     expect(row.getAttribute('data-active')).toBe('true');
+  });
+
+  it('keeps the issue in the item cell of an index row, so the state and location stay in their columns', () => {
+    const f = parseAnalysisReport(reportDoc(), RUN).findings[index(open.finding_id)];
+    const { container } = render(<FindingCard f={f} detailGroup="index" issue={{ number: 42, url: 'https://github.com/acme/widget/issues/42' }} />);
+    const cells = [...container.querySelector('summary')!.children];
+    expect(cells.map(c => c.className)).toEqual(['report-index-title', 'report-index-status', 'report-index-location']);
+    expect(within(cells[0] as HTMLElement).getByRole('link', { name: fi.rowLabel(42) })).toBeTruthy();
+    expect(cells[0]!.querySelector('strong')!.textContent).toBe(title(index(open.finding_id)));
   });
 
   it('keeps an issue address that is not https off the card', () => {

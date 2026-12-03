@@ -474,10 +474,12 @@ describe('project management', () => {
     await flush();
     expect(screen.getByRole('alert').textContent).toContain(t.projectDeletion.failures.artifact_files_not_removed);
     expect(screen.getByText(t.projectDeletion.files(3, 0, 1, 4))).toBeTruthy();
+    // The state's colour repeats its word, as the run statuses do.
+    expect(screen.getByText(t.projectDeletion.states.failed).className).toBe('badge tone-bad');
     click(t.projectDeletion.retry);
     await flush();
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/v1/project-deletions/p1/retry')).toBe(true);
-    expect(screen.getByText(t.projectDeletion.states.running)).toBeTruthy();
+    expect(screen.getByText(t.projectDeletion.states.running).className).toBe('badge tone-info');
     expect(screen.queryByText(t.projectDeletion.retry)).toBeNull();
   });
 

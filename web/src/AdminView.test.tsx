@@ -394,6 +394,12 @@ describe('GitHub permission check', () => {
     expect(collab).toContain(p.reasons.github_rate_limited);
     expect(collab).not.toContain(p.capabilities.read_collaborator_permission!.lose);
     expect(form().textContent).toContain(p.tokenKind(p.tokenKinds.other!));
+    // The state's colour repeats its word, as the run statuses do.
+    const tone = (name: string) => capRow(name).querySelector('.badge')!.className;
+    expect(tone('read_repository')).toBe('badge tone-ok');
+    expect(tone('read_pull_requests')).toBe('badge tone-bad');
+    expect(tone('write_issues')).toBe('badge tone-warn');
+    expect(tone('read_collaborator_permission')).toBe('badge tone-neutral');
   });
 
   it('shows a classic token\'s scopes and an installation\'s coverage', async () => {
