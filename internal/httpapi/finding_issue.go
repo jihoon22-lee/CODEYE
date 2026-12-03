@@ -220,7 +220,18 @@ func (s *Server) getFindingIssue(q *request) {
 		s.storeError(q, err)
 		return
 	}
-	out := map[string]any{"run_id": rec.RunID, "revision": rec.Revision, "finding_id": f.ID, "issue": nil, "can_create": false, "unavailable_reason": nil, "preview": nil}
+	out := map[string]any{"run_id": rec.RunID, "revision": rec.Revision, "finding_id": f.ID, "issue": nil, "can_create": false, "unavailable_reason": nil, "preview": nil,
+		"github_permission": nil}
+	var permission github.Capability
+	if view.Issue == nil && t.reason == "" && view.CanCreate {
+		// What GitHub reports about issue writing, before the button is
+		// pressed: only a definite missing permission takes the button away;
+		// unknown and not_checked leave it (GitHub decides on the request).
+		check, at := s.repositoryPermissions(q.r.Context(), t.host, t.repository, t.client, issueCheckTimeout)
+		permission = check.Capability(github.CapWriteIssues)
+		out["github_permission"] = map[string]any{"capability": permission.Name, "state": permission.State, "reason": permission.Reason,
+			"token_kind": check.TokenKind, "checked_at": at.UTC().Format(time.RFC3339)}
+	}
 	switch {
 	case view.Issue != nil:
 		out["issue"] = issueViewOf(*view.Issue)
@@ -228,6 +239,8 @@ func (s *Server) getFindingIssue(q *request) {
 		out["unavailable_reason"] = t.reason
 	case !view.CanCreate:
 		out["unavailable_reason"] = findingissue.ReasonRole
+	case permission.State == github.StateMissing:
+		out["unavailable_reason"] = issueReasonOfPermission(permission.Reason)
 	default:
 		out["can_create"] = true
 		link := ""

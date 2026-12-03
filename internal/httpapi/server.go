@@ -303,6 +303,8 @@ type Server struct {
 
 	// trend holds what the project trend derived from immutable report revisions.
 	trend trendCache
+	// permissions keeps the recent GitHub permission checks of this process.
+	permissions permissionCache
 }
 
 // ParseListen parses an IP:port listen address with a non-zero port. New

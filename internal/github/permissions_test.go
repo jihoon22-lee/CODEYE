@@ -184,7 +184,10 @@ func TestCheckPermissions(t *testing.T) {
 		},
 		{
 			name: "rate limited", token: token, repo: "o/r", kind: TokenClassic,
-			setup: func(f *permFake) { f.scopes = scopes("repo"); f.status["/repos/o/r/pulls"] = http.StatusTooManyRequests },
+			setup: func(f *permFake) {
+				f.scopes = scopes("repo")
+				f.status["/repos/o/r/pulls"] = http.StatusTooManyRequests
+			},
 			want: map[string]string{
 				CapReadContents: "granted/read_request_succeeded", CapReadPullRequests: "not_checked/github_rate_limited",
 				CapWriteIssues: "not_checked/github_rate_limited",
