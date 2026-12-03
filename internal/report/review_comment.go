@@ -1,0 +1,113 @@
+package report
+
+import (
+	"strings"
+)
+
+// The line comment of one finding on a pull request
+// (docs/GITHUB.md#변경-줄-댓글). It is built like the GitHub issue body of
+// the fix request (fix_request.go): the finding's structured fields under
+// fixed labels, every stored sentence made plain GitHub text by gitHubPlain,
+// no excerpt, no evidence and no code, and the only link is CODEYE's own
+// address of the finding.
+
+// maxReviewText bounds each stored sentence of a line comment; the whole
+// comment stays far below GitHub's 65,536 characters.
+const maxReviewText = 400
+
+// ActionItems are the findings the report counts as action items
+// (summary.actionable_findings): a supported or reproduced validation, no
+// hiding disposition, not a hypothesis about code that is not shipped, and a
+// model reading that repeats a tool finding counted once. They come in the
+// order of the overview's action cards: primary paths first, then examples
+// and tests, each most severe first (reproduced before supported at the same
+// severity), the report's order otherwise.
+func ActionItems(r Report) []Finding {
+	primary, secondary := actionableFindings(r)
+	out := append([]Finding(nil), primary...)
+	for _, f := range secondary {
+		if !findingHeldBack(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// ReviewCommentInput names the finding of a line comment.
+type ReviewCommentInput struct {
+	Report    Report
+	FindingID string
+	// Link is the finding's address in CODEYE; "" leaves it out.
+	Link string
+	// Marker is the hidden line that identifies the comment (CODEYE's own
+	// random ID, never the fingerprint).
+	Marker string
+}
+
+// BuildReviewComment is the Markdown body of the finding's line comment.
+func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
+	r := in.Report
+	var f *Finding
+	for i := range r.Findings {
+		if r.Findings[i].ID == in.FindingID {
+			f = &r.Findings[i]
+			break
+		}
+	}
+	if f == nil {
+		return "", ErrFindingNotInReport
+	}
+	text := func(s string) string { return gitHubPlain(fixCut(fixOneLine(s), maxReviewText)) }
+	labelOr := func(key, raw string) string {
+		if v, ok := l.Labels[key]; ok {
+			return v
+		}
+		return text(raw)
+	}
+	origin := "model"
+	if FindingOrigin(*f) == SARIFOriginTool {
+		origin = "tool"
+	}
+	var out []string
+	out = append(out, "**"+text(fixCut(fixOneLine(findingDisplayTitle(l, r, *f)), maxIssueTitle))+"**", "")
+	out = append(out, strings.Join([]string{
+		l.Label("fix.severity") + ": " + labelOr("severity."+f.Severity, f.Severity),
+		l.Label("fix.validation") + ": " + labelOr("validation."+f.Validation, f.Validation) + " (" + labelOr("fix.meaning."+f.Validation, f.Validation) + ")",
+		l.Label("fix.origin") + ": " + l.Label("fix.origin."+origin),
+	}, " · "))
+	var lines []string
+	if s := strings.TrimSpace(f.Impact); s != "" {
+		lines = append(lines, "- "+l.Label("fix.impact")+": "+text(s))
+	}
+	shown := 0
+	for _, c := range f.Conditions {
+		if strings.TrimSpace(c.Statement) == "" {
+			continue
+		}
+		if shown == 2 {
+			break
+		}
+		key := c.Status
+		if key == "" {
+			key = "other"
+		}
+		lines = append(lines, "- "+labelOr("fix.condition."+key, c.Status)+": "+text(c.Statement))
+		shown++
+	}
+	if ps := fixParagraphs(f.Recommendation.Summary, false); len(ps) > 0 {
+		lines = append(lines, "- "+l.Label("review_comment.recommendation")+": "+text(ps[0]))
+	}
+	if len(lines) > 0 {
+		out = append(out, "")
+		out = append(out, lines...)
+	}
+	if in.Link != "" {
+		// The link is the service's own address, never stored text.
+		out = append(out, "", "["+l.Label("review_comment.link")+"]("+in.Link+")")
+	}
+	out = append(out, "", "<sub>"+l.Label("review_comment.footer")+"</sub>")
+	if in.Marker != "" {
+		out = append(out, in.Marker)
+	}
+	return strings.Join(out, "\n") + "\n", nil
+}

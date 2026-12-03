@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"time"
@@ -32,6 +33,9 @@ type PullRequestComment struct {
 	CommentURL       *string
 	ReportRevision   *int
 	UpdatedAt        time.Time
+	// Inline is the outcome of the run's line comments (nil before the
+	// first posting attempt reached them).
+	Inline *InlineOutcome
 }
 
 // CommentJob is one due comment: the run's pin, its publication version
@@ -53,6 +57,8 @@ type CommentOutcome struct {
 	CommentID  int64
 	CommentURL string
 	RetryAt    time.Time
+	// Inline is how the attempt ended the line comments (nil: not reached).
+	Inline *InlineOutcome
 }
 
 var commentReason = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -125,7 +131,7 @@ func (s *Store) NewerPullRequestCommentPosted(ctx context.Context, runID string)
 // FinishPullRequestComment records one posting attempt. Pending with a
 // RetryAt is the next try; posted, superseded and failed end the row.
 func (s *Store) FinishPullRequestComment(ctx context.Context, runID string, o CommentOutcome) error {
-	if !validIDs(runID) || (o.Reason != "" && !commentReason.MatchString(o.Reason)) {
+	if !validIDs(runID) || (o.Reason != "" && !commentReason.MatchString(o.Reason)) || !validInlineOutcome(o.Inline) {
 		return domain.ErrInvalid
 	}
 	var reason, url *string
@@ -139,31 +145,35 @@ func (s *Store) FinishPullRequestComment(ctx context.Context, runID string, o Co
 	if o.CommentID > 0 {
 		id = &o.CommentID
 	}
-	var tag interface{ RowsAffected() int64 }
-	var err error
+	var q string
+	var args []any
 	switch o.State {
 	case CommentPending:
 		if o.RetryAt.IsZero() {
 			return domain.ErrInvalid
 		}
-		tag, err = s.pool.Exec(ctx, "UPDATE pull_request_comments SET next_attempt_at=$2,reason=$3,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", runID, o.RetryAt, reason)
+		q, args = "UPDATE pull_request_comments SET next_attempt_at=$2,reason=$3,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", []any{runID, o.RetryAt, reason}
 	case CommentPosted:
 		if id == nil {
 			return domain.ErrInvalid
 		}
-		tag, err = s.pool.Exec(ctx, "UPDATE pull_request_comments SET state='posted',comment_id=$2,comment_url=$3,reason=NULL,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", runID, id, url)
+		q, args = "UPDATE pull_request_comments SET state='posted',comment_id=$2,comment_url=$3,reason=NULL,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", []any{runID, id, url}
 	case CommentSuperseded, CommentFailed:
-		tag, err = s.pool.Exec(ctx, "UPDATE pull_request_comments SET state=$2,reason=$3,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", runID, o.State, reason)
+		q, args = "UPDATE pull_request_comments SET state=$2,reason=$3,updated_at=clock_timestamp() WHERE run_id=$1 AND state='pending'", []any{runID, o.State, reason}
 	default:
 		return domain.ErrInvalid
 	}
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrConflict
-	}
-	return nil
+	_, err := transaction(ctx, s, func(tx pgx.Tx) (struct{}, error) {
+		tag, err := tx.Exec(ctx, q, args...)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if tag.RowsAffected() == 0 {
+			return struct{}{}, domain.ErrConflict
+		}
+		return struct{}{}, recordInlineOutcome(ctx, tx, runID, o.Inline)
+	})
+	return err
 }
 
 // RunPullRequest is a pull-request run's pin and its comment row (nil
@@ -189,11 +199,29 @@ func loadRunPullRequest(ctx context.Context, tx pgx.Tx, runID string) (*RunPullR
 	}
 	out := &RunPullRequest{Pin: pin}
 	var c PullRequestComment
-	err = tx.QueryRow(ctx, `SELECT run_id::text,project_id::text,state,attempts,next_attempt_at,reason,comment_id,comment_url,report_revision,updated_at FROM pull_request_comments WHERE run_id=$1`, runID).
-		Scan(&c.RunID, &c.ProjectID, &c.State, &c.Attempts, &c.NextAttemptAt, &c.Reason, &c.CommentID, &c.CommentURL, &c.ReportRevision, &c.UpdatedAt)
+	var in InlineOutcome
+	var inState, inReason, inURL *string
+	var inLimit *int
+	err = tx.QueryRow(ctx, `SELECT run_id::text,project_id::text,state,attempts,next_attempt_at,reason,comment_id,comment_url,report_revision,updated_at,
+		inline_state,inline_limit,inline_posted,inline_already,inline_outside,inline_over_limit,inline_not_posted,inline_reason,inline_review_url FROM pull_request_comments WHERE run_id=$1`, runID).
+		Scan(&c.RunID, &c.ProjectID, &c.State, &c.Attempts, &c.NextAttemptAt, &c.Reason, &c.CommentID, &c.CommentURL, &c.ReportRevision, &c.UpdatedAt,
+			&inState, &inLimit, &in.Posted, &in.Already, &in.Outside, &in.OverLimit, &in.NotPosted, &inReason, &inURL)
 	switch {
 	case err == nil:
 		c.NextAttemptAt, c.UpdatedAt = c.NextAttemptAt.UTC(), c.UpdatedAt.UTC()
+		if inState != nil {
+			in.State = *inState
+			if inLimit != nil {
+				in.Limit = *inLimit
+			}
+			if inReason != nil {
+				in.Reason = *inReason
+			}
+			if inURL != nil {
+				in.ReviewURL = *inURL
+			}
+			c.Inline = &in
+		}
 		out.Comment = &c
 	case !errors.Is(err, pgx.ErrNoRows):
 		return nil, err
@@ -206,6 +234,8 @@ func loadRunPullRequest(ctx context.Context, tx pgx.Tx, runID string) (*RunPullR
 // one exists).
 type CommentPreview struct {
 	OmitCommentReportLink bool
+	// InlineLimit is the project's current line-comment limit (0: off).
+	InlineLimit int
 	RunID, ProjectID      string
 	// RequesterID is the user who started the run (whose token reads the
 	// current head).
@@ -257,10 +287,20 @@ func commentPreview(ctx context.Context, tx pgx.Tx, r Run, revision int) (Commen
 		return CommentPreview{}, domain.ErrUnsupported
 	}
 	out := CommentPreview{RunID: r.ID, ProjectID: r.ProjectID, RequesterID: r.ActorID, Pin: pr.Pin, Version: r.CreatedAt.UnixMicro(), Comment: pr.Comment}
-	// The current project choice also applies to previews and queued retries.
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((pr.config->'analysis'->>'omit_comment_report_link')::boolean,false)
-		FROM projects p JOIN project_revisions pr ON pr.project_id=p.id AND pr.revision=p.current_revision WHERE p.id=$1`, r.ProjectID).Scan(&out.OmitCommentReportLink); err != nil {
+	// The current project choices also apply to previews and queued retries.
+	var analysis []byte
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((pr.config->'analysis'->>'omit_comment_report_link')::boolean,false),pr.config->'analysis'
+		FROM projects p JOIN project_revisions pr ON pr.project_id=p.id AND pr.revision=p.current_revision WHERE p.id=$1`, r.ProjectID).Scan(&out.OmitCommentReportLink, &analysis); err != nil {
 		return CommentPreview{}, err
+	}
+	// A stored object that does not decode keeps the default limit: the
+	// line comments follow the result comment, which the run already asked for.
+	out.InlineLimit = domain.DefaultInlineCommentLimit
+	if len(analysis) > 0 {
+		var c domain.AnalysisChoices
+		if json.Unmarshal(analysis, &c) == nil {
+			out.InlineLimit = c.InlineLimit()
+		}
 	}
 	q := "SELECT revision,body FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1"
 	args := []any{r.ID}

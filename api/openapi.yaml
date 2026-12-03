@@ -2548,8 +2548,16 @@ components:
         omit_comment_report_link:
           type: boolean
           default: false
-          description: 공개 주소가 설정되면 기본으로 링크를 포함하며 true이면 이 프로젝트의 댓글과 미리보기에서 생략한다. 링크는 서비스 주소를 공개하며 보고서를 열려면 로그인해야 한다.
-      example: {send_source_to_model: true, run_build_scripts: false, comment_on_pull_request: true, omit_comment_report_link: true}
+          description: 공개 주소가 설정되면 기본으로 링크를 포함하며 true이면 이 프로젝트의 댓글과 미리보기에서 생략한다(결과 댓글의 보고서·발견 링크와 변경 줄 댓글의 발견 링크 모두). 링크는 서비스 주소를 공개하며 보고서를 열려면 로그인해야 한다.
+        inline_comment_limit:
+          type: integer
+          minimum: 0
+          maximum: 50
+          default: 10
+          description: >-
+            결과 댓글을 남기는 pull request run이 변경 줄에 남기는 줄 댓글(한 번의 review)의 최대 발견 수. 0이면 줄 댓글을 남기지 않는다.
+            없으면 10이고 10이 아닐 때만 저장한다. 결과 댓글을 남기지 않는 run은 줄 댓글도 남기지 않는다(docs/GITHUB.md#변경-줄-댓글, 결정 A104).
+      example: {send_source_to_model: true, run_build_scripts: false, comment_on_pull_request: true, omit_comment_report_link: true, inline_comment_limit: 5}
     ProjectCreate:
       type: object
       additionalProperties: false
@@ -3290,12 +3298,12 @@ components:
     PullRequestCommentState:
       type: object
       additionalProperties: false
-      required: [requested, state, attempts, next_attempt_at, reason, url, updated_at]
+      required: [requested, state, attempts, next_attempt_at, reason, url, updated_at, inline]
       description: >-
         결과 댓글 상태. not_requested는 댓글을 요청하지 않은 run, waiting_for_report는 보고서 게시 전, pending은 게시 대기(재시도 포함,
         next_attempt_at), posted는 게시됨(url), superseded는 같은 pull request의 더 늦은 run이 이미 댓글을 썼거나 댓글이 더 새 run의
         것이라 덮지 않음, failed는 끝난 실패(reason: github_forbidden, github_unauthorized, github_not_found, github_token_missing 등)다.
-        게시 실패는 분석 결과를 바꾸지 않는다.
+        게시 실패는 분석 결과를 바꾸지 않는다. inline은 변경 줄 댓글의 결과다.
       properties:
         requested: {type: boolean}
         state: {enum: [not_requested, waiting_for_report, pending, posted, superseded, failed]}
@@ -3304,6 +3312,35 @@ components:
         reason: {type: [string, 'null']}
         url: {type: [string, 'null']}
         updated_at: {type: [string, 'null'], format: date-time}
+        inline:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/PullRequestInlineCommentState'
+    PullRequestInlineCommentState:
+      type: object
+      additionalProperties: false
+      required: [state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url]
+      description: >-
+        변경 줄 댓글(review 하나)의 결과(docs/GITHUB.md#변경-줄-댓글, 결정 A104). 게시 시도가 줄 댓글에 닿기 전이면 상위의 inline이 null이다.
+        off는 프로젝트 설정 0, nothing은 변경 줄에 남길 조치 항목 없음, posted는 남김, partial은 일부만 남김, skipped는 위치를 맞출 수 없어
+        남기지 않음(reason head_moved), failed는 GitHub가 거절하거나 결과를 모름, pending은 다음 시도에서 다시 한다. 수는 조치 항목인 발견의 수다.
+        posted는 이 run이 남긴 것, already_posted는 이전 시도·run이 같은 경로와 줄 범위에 이미 남긴 것이다. outside_changes(변경 줄 밖이거나
+        patch·식별이 없어 위치를 정할 수 없음), over_limit, not_posted는 결과 댓글과 보고서에만 남는다. 게시하지 않은 것을 posted로 세지 않는다.
+      properties:
+        state: {enum: ['off', nothing, posted, partial, skipped, failed, pending]}
+        limit: {type: integer, minimum: 0, maximum: 50}
+        posted: {type: integer, minimum: 0}
+        already_posted: {type: integer, minimum: 0}
+        outside_changes: {type: integer, minimum: 0}
+        over_limit: {type: integer, minimum: 0}
+        not_posted: {type: integer, minimum: 0}
+        reason:
+          type: [string, 'null']
+          description: >-
+            head_moved, review_write_forbidden, review_rejected, review_outcome_unknown, 권한 확인이 알려 준 사유(classic_scope_missing,
+            repository_archived, installation_excludes_repository 등), GitHub 오류 종류(github_unauthorized, github_not_found,
+            github_rate_limited, github_unavailable), database_unavailable
+        review_url: {type: [string, 'null'], description: 이번 시도가 만든 마지막 review의 주소}
     PullRequestCommentPreview:
       type: object
       additionalProperties: false

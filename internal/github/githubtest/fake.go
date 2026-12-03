@@ -1,7 +1,8 @@
 // Package githubtest is a fake GitHub REST API for tests: pull requests
 // with paginated changed files and patches, conversation comments (list,
 // create, update), repositories with issues (read, list by creator, create),
-// the token's user, and injected 401/403/404/429 answers.
+// the token's user, pull-request reviews with line comments (create, list,
+// list a review's comments), and injected 401/403/404/429 answers.
 // It records every request so tests can assert, for example, that a dry run
 // never posted a comment.
 package githubtest
@@ -39,6 +40,28 @@ type PullRequest struct {
 	Files    []File
 	// ChangedFiles overrides the reported count (0: len(Files)).
 	ChangedFiles int
+	// Commentable are the head-side line ranges a review comment may name,
+	// per path, as the test declares them (the fake does not read Patch):
+	// a comment outside them, or a range across two of them, gets 422.
+	Commentable map[string][][2]int
+}
+
+// Review is a stored pull-request review.
+type Review struct {
+	ID       int64
+	Author   string
+	Body     string
+	CommitID string
+	Event    string
+	Comments []ReviewComment
+}
+
+// ReviewComment is a stored line comment of a review.
+type ReviewComment struct {
+	ID              int64
+	Path, Body      string
+	Line, StartLine int
+	Side, StartSide string
 }
 
 // Comment is a stored conversation comment.
@@ -97,12 +120,19 @@ type Server struct {
 	FailBody   string
 	// FailMethod limits the failure to one method ("" for every method).
 	FailMethod string
+	// ReviewLoseAnswer stores a created review and answers 502, as when the
+	// answer is lost (the client cannot know the review exists).
+	ReviewLoseAnswer bool
+	// ReviewDelay holds the answer to a review creation after the review is
+	// stored (a timeout whose outcome the client cannot know).
+	ReviewDelay time.Duration
 
 	mu       sync.Mutex
 	pulls    map[string]*PullRequest // "owner/repo#n"
 	comments map[string][]*Comment   // "owner/repo#n"
 	repos    map[string]*Repository  // "owner/repo"
 	issues   map[string][]*Issue     // "owner/repo", oldest first
+	reviews  map[string][]*Review    // "owner/repo#n", oldest first
 	nextID   int64
 	requests []Request
 }
@@ -110,7 +140,7 @@ type Server struct {
 // New starts a fake API.
 func New(token, login string) *Server {
 	s := &Server{Token: token, Login: login, pulls: map[string]*PullRequest{}, comments: map[string][]*Comment{},
-		repos: map[string]*Repository{}, issues: map[string][]*Issue{}, nextID: 1000}
+		repos: map[string]*Repository{}, issues: map[string][]*Issue{}, reviews: map[string][]*Review{}, nextID: 1000}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -152,6 +182,30 @@ func (s *Server) Comments(repo string, n int) []Comment {
 		out = append(out, *c)
 	}
 	return out
+}
+
+// Reviews returns a copy of a pull request's reviews, oldest first.
+func (s *Server) Reviews(repo string, n int) []Review {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Review
+	for _, r := range s.reviews[key(repo, n)] {
+		c := *r
+		c.Comments = append([]ReviewComment(nil), r.Comments...)
+		out = append(out, c)
+	}
+	return out
+}
+
+// AddReview stores a review written by its Author (someone else's review,
+// or a reply the test wants kept).
+func (s *Server) AddReview(repo string, n int, rv Review) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextID++
+	rv.ID = s.nextID
+	s.reviews[key(repo, n)] = append(s.reviews[key(repo, n)], &rv)
+	return rv.ID
 }
 
 // AddRepository registers repo (OWNER/REPO) for issues.
@@ -266,6 +320,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 4 && parts[0] == "repos" && parts[3] == "issues":
 		s.serveIssues(w, r, parts[1]+"/"+parts[2], login)
 	case len(parts) >= 5 && parts[0] == "repos" && parts[3] == "pulls":
+		if len(parts) >= 6 && parts[5] == "reviews" {
+			n, _ := strconv.Atoi(parts[4])
+			s.serveReviews(w, r, parts[1]+"/"+parts[2], n, parts[6:], login)
+			return
+		}
 		s.servePull(w, r, parts[1]+"/"+parts[2], parts[4:], login)
 	case len(parts) == 6 && parts[0] == "repos" && parts[3] == "issues" && parts[5] == "comments":
 		n, _ := strconv.Atoi(parts[4])
