@@ -1252,6 +1252,7 @@ export const ko = {
       classic_scope_missing: '플랫폼 토큰에 저장소 쓰기 scope 없음',
       repository_archived: '보관된 저장소',
       installation_excludes_repository: 'GitHub App 설치에 이 저장소 없음',
+      github_token_missing: '이 GitHub 호스트의 플랫폼 인증정보가 없음',
       github_unauthorized: 'GitHub가 플랫폼 인증정보를 거부함',
       github_forbidden: 'GitHub가 요청을 거부함',
       github_not_found: 'pull request를 찾을 수 없음',
@@ -1350,6 +1351,7 @@ export const ko = {
     retry: '삭제 다시 시도',
     retrying: '다시 시도하는 중…',
     loadFailed: '삭제 진행 상황을 불러오지 못했습니다.',
+    reload: '다시 불러오기',
   },
   // --- periodic retention (the administrator's service tab) ---
   retention: {

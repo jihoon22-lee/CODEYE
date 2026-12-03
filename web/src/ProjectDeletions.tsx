@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Api, ProjectDeletion } from './api';
 import { describeError, formatInstant, label, type ErrorText } from './format';
 import { ko } from './locales/ko';
+import { LoadError } from './LoadState';
 import { ErrorNote } from './RunPanel';
 
 const t = ko.projectDeletion;
 // While a deletion runs, its progress is read again this often.
 const POLL_MS = 2000;
+// The state's colour repeats its word (the run status tones).
+const STATE_TONES: Record<string, string> = { running: 'tone-info', failed: 'tone-bad', completed: 'tone-ok' };
 
 // The project deletions the server carries out in the background (docs/GUIDE.md): the running and
 // failed ones the user owns or asked for (an administrator sees all), and the one just requested
@@ -43,7 +46,7 @@ export function ProjectDeletions({ api, requested }: { api: Api; requested: Proj
   return <section className="section" aria-labelledby="deletions-title">
     <h2 id="deletions-title">{t.title}</h2>
     {requested && <p role="status">{t.requested(requested.project_name)}</p>}
-    {error && <p className="small">{t.loadFailed} {error.message}</p>}
+    {error && <LoadError error={error} prefix={t.loadFailed} onRetry={reread} retryLabel={t.reload} />}
     <ul className="plain">
       {shown.map(d => <DeletionItem key={d.project_id} api={api} deletion={d} onRetried={reread} />)}
     </ul>
@@ -72,7 +75,7 @@ function DeletionItem({ api, deletion: d, onRetried }: { api: Api; deletion: Pro
   }
   const id = `deletion-${d.project_id}`;
   return <li aria-labelledby={id}>
-    <p><strong id={id}>{d.project_name}</strong> <span className="badge">{label(t.states, d.state)}</span></p>
+    <p><strong id={id}>{d.project_name}</strong> <span className={'badge' + (Object.hasOwn(STATE_TONES, d.state) ? ' ' + STATE_TONES[d.state] : '')}>{label(t.states, d.state)}</span></p>
     <p className="small">{label(t.phases, d.phase)} · {t.runs(d.runs_total)}</p>
     {d.phase === 'deleting_rows' && <p className="small">{t.rows(d.step, d.steps, d.rows_deleted)}</p>}
     {(d.phase === 'removing_files' || d.phase === 'finishing' || d.phase === 'done' || d.files_removed + d.files_kept + d.files_failed > 0) &&

@@ -35,6 +35,7 @@ export function PullRequestPanel({ api, runId, pr, hasReport }: { api: Api; runI
   // line comments are tried again.
   const state = c.state === 'pending' && c.url ? t.commentPostedLinesPending
     : Object.hasOwn(t.commentStates, c.state) ? t.commentStates[c.state] : c.state;
+  // The result comment's reasons are the same GitHub codes as the line comments'.
 
   async function show() {
     setLoading(true);
@@ -56,7 +57,7 @@ export function PullRequestPanel({ api, runId, pr, hasReport }: { api: Api; runI
     </p>
     <p className="small">
       {t.comment}: {state}
-      {c.reason && <> ({c.reason})</>}
+      {c.reason && <> ({Object.hasOwn(t.inlineReasons, c.reason) ? t.inlineReasons[c.reason] : c.reason})</>}
       {c.url && <> · <a href={c.url} target="_blank" rel="noreferrer noopener">{t.openComment}</a></>}
     </p>
     {c.inline && <InlineLine inline={c.inline} />}

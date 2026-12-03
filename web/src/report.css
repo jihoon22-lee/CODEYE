@@ -101,6 +101,7 @@
 .web-report .report-detail-index .finding-card > summary { margin: 0; padding: .4rem 0; }
 .web-report .report-detail-index .finding-card > summary::before { margin: 0; grid-area: auto; }
 .web-report .report-detail-index .finding-card > summary > span { display: block; grid-column: auto; }
+.web-report .report-index-title .badge { margin-inline-start: .35rem; }
 .web-report .report-item-category { display: block; color: var(--report-muted); }
 .web-report .report-reading-groups > .report-reading-group { border: 0; background: transparent; padding: 0; }
 
@@ -316,7 +317,7 @@
   }
   .web-report .report-detail-index tbody td:first-child { display: block; }
   .web-report .report-detail-index tbody td:first-child::before { display: none; }
-  .web-report .report-detail-index .finding-card > summary strong { grid-column: 1 / -1; }
+  .web-report .report-detail-index .finding-card > summary > .report-index-title { grid-column: 1 / -1; }
   .web-report .report-rail .nav-link {
     font-size: clamp(.74rem, 3.35cqi, .86rem);
     min-height: 2.75rem;

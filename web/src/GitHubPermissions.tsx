@@ -89,6 +89,9 @@ function PermissionResult({ result }: { result: GitHubPermissionCheck }) {
   </div>;
 }
 
+// The state's colour repeats its word and mark (the run status tones); an unknown state has none.
+const STATE_TONES: Record<string, string> = { granted: 'tone-ok', missing: 'tone-bad', unknown: 'tone-warn', not_checked: 'tone-neutral' };
+
 function CapabilityRow({ c, labels }: { c: GitHubCapability; labels: readonly string[] }) {
   const known = Object.hasOwn(p.capabilities, c.name) ? p.capabilities[c.name]! : null;
   // What is lost is said when GitHub refuses (missing) or cannot tell (unknown); a check that stopped
@@ -97,7 +100,7 @@ function CapabilityRow({ c, labels }: { c: GitHubCapability; labels: readonly st
   return <tr role="row" data-capability={c.name} data-state={c.state}>
     <td role="cell" data-label={labels[0]}>{known ? known.name : shorten(c.name, 64)}<br /><code className="small">{c.name}</code></td>
     <td role="cell" data-label={labels[1]}>
-      <span className="badge">{label(p.states, c.state, p.stateUnknown)}</span>
+      <span className={'badge' + (Object.hasOwn(STATE_TONES, c.state) ? ' ' + STATE_TONES[c.state] : '')}>{label(p.states, c.state, p.stateUnknown)}</span>
       <p className="small">{label(p.reasons, c.reason, p.reasonUnknown)}</p>
     </td>
     <td role="cell" data-label={labels[2]}>
