@@ -58,6 +58,9 @@ type secPart struct {
 	List     []secItem
 	Workflow *workflowReadingView
 	Findings []Finding
+	// States are the notes beside the validation of Findings, by ID
+	// (findingStates).
+	States map[string]string
 	// Cards are the short finding cards of the summary layout.
 	Cards []secCard
 	Tone  string
@@ -523,7 +526,8 @@ func newSecView(r Report, digest string, l Locale) secView {
 		records.Fold = tf(l, "inspection.all_diagnostics", len(diag))
 		st.Parts = append(st.Parts, records)
 	}
-	st.Parts = append(st.Parts, secPart{Heading: l.Label("inspection.all_analyzer_findings"), Findings: pick(StaticFindingIDs(r)), Empty: l.Label("static.no_findings")})
+	static := pick(StaticFindingIDs(r))
+	st.Parts = append(st.Parts, secPart{Heading: l.Label("inspection.all_analyzer_findings"), Findings: static, States: findingStates(l, r, static), Empty: l.Label("static.no_findings")})
 	v.Sections = append(v.Sections, st)
 
 	// Metrics.
@@ -588,7 +592,8 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if c.LeadFollowups != nil {
 		cb.Parts = append(cb.Parts, leadFollowupParts(l, *c.LeadFollowups)...)
 	}
-	cb.Parts = append(cb.Parts, secPart{Heading: l.Label("review.findings"), Findings: pick(c.FindingIDs), Empty: l.Label("review.no_findings")})
+	reviewed := pick(c.FindingIDs)
+	cb.Parts = append(cb.Parts, secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: l.Label("review.no_findings")})
 	if len(c.Limits) > 0 {
 		lp := secPart{Heading: l.Label("review.limits"), Model: l.Label("model.performed_observations")}
 		for _, x := range c.Limits {
@@ -1048,7 +1053,7 @@ func mdPart(p func(...string), part secPart, l Locale) {
 	}
 	mdWorkflowCitations(p, part.Workflow)
 	for _, f := range part.Findings {
-		mdFinding(p, l, f, "#### ", true)
+		mdFinding(p, l, f, part.States[f.ID], "#### ", true)
 	}
 	mdCitations(p, part.Sources)
 	mdCards(p, part.Cards)
@@ -1338,11 +1343,11 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{template "inspection_detail" (inspectionPair $l .)}}</td></tr>{{end}}{{end}}
 {{end}}</table></div>
 {{end}}{{if .List}}<ul>{{range .List}}<li{{with .ObservationID}} id="{{.}}" data-observation="{{.}}"{{end}}>{{template "item" .}}</li>{{end}}</ul>
-{{end}}{{template "workflow_reading" .Workflow}}{{range .Sources}}{{template "citation" .}}{{end}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
+{{end}}{{template "workflow_reading" .Workflow}}{{range .Sources}}{{template "citation" .}}{{end}}{{$states := .States}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
 <h4>{{.Title}}</h4>
 <ul>
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
-<li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with .LeadRefinement}}
+<li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}
 {{range .Locations}}<li>{{$l.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.condition" .Status}} · {{.Statement}}</li>{{end}}

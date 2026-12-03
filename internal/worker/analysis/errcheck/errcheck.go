@@ -100,9 +100,12 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if modFlag == "-mod=vendor" {
 		doc.Limitations = append(doc.Limitations, "vendor_directory_used")
 	}
-	cache, err := run.Mkdir("gocache")
-	if err != nil {
-		return pack.Failed("scratch_unavailable")
+	cache, _, shared := job.GoCacheDirs()
+	if !shared {
+		var err error
+		if cache, err = run.Mkdir("gocache"); err != nil {
+			return pack.Failed("scratch_unavailable")
+		}
 	}
 	gopath, err := run.Mkdir("gopath")
 	if err != nil {
@@ -122,6 +125,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	spec := run.Spec(a.tool, env, anypack.DefaultTimeout, 8<<20, 1<<20)
 	spec.Dir = filepath.Join(run.Workspace, filepath.FromSlash(module))
 	spec.Redact = append(spec.Redact, govet.RedactForms([]string{a.goTool.GoRoot(), a.goTool.Executable(), modcache})...)
+	spec.Redact = append(spec.Redact, govet.BuildCacheRedact(job)...)
 	var outcome anypack.Outcome
 	var results []*executor.Result
 	// go mod edit reads the manifest without loading packages. Inspect local
@@ -181,7 +185,11 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	doc.Executions = anypack.ExecutionsOf(run.Executions)
 	doc.Parse.OK = !outcome.Failed()
 	outcome.Apply(&doc, doc.Parse.Records > 0)
-	return run.Finish(doc)
+	res := run.Finish(doc)
+	if shared && len(results) > 0 {
+		res.BuildCache = job.BuildCacheRecord()
+	}
+	return res
 }
 
 // The loader uses the same toolchain, package patterns, working directory, cache and build flags.

@@ -55,6 +55,9 @@ type multiFlag []string
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
+// newAgent builds the agent runAgent starts (tests read the configuration).
+var newAgent = agent.New
+
 func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
 	// Do not echo rejected arguments: they may contain credentials.
@@ -110,6 +113,9 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	controllerRecord := fs.String("controller-record", "", "")
 	goExe := fs.String("go", "", "")
 	goModCache := fs.String("go-mod-cache", "", "")
+	// Each project's Go build cache kept between analyses (A105).
+	goBuildCache := fs.Bool("go-build-cache", true, "")
+	goBuildCacheMax := fs.Int64("go-build-cache-max-bytes", 0, "")
 	// Dependency fetching (docs/ARCHITECTURE.md#의존성-준비): the operator's
 	// switch, the shared cache, the Go registry and the budgets.
 	depFetch := fs.Bool("dependency-fetch", false, "")
@@ -171,6 +177,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	if *analyzerSlots < 0 || *analyzerSlots > agent.MaxAnalyzerSlots {
 		fmt.Fprintf(stderr, "invalid --analyzer-slots; expected 1..%d (default: CPUs / workers, at most 4)\n", agent.MaxAnalyzerSlots)
+		return agent.ExitUsage
+	}
+	if *goBuildCacheMax < 0 {
+		fmt.Fprintln(stderr, "invalid --go-build-cache-max-bytes; expected 0 (default limit) or more")
 		return agent.ExitUsage
 	}
 	if !review.ValidParallel(*reviewParallel) {
@@ -264,6 +274,8 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		RetentionMode:             *retentionMode,
 		RetentionEvery:            *retentionEvery,
 		RetentionOlderThan:        *retentionOlderThan,
+		GoBuildCache:              *goBuildCache,
+		GoBuildCacheMaxBytes:      *goBuildCacheMax,
 		Log:                       stderr,
 	}
 	cfg.ModelConfigFile = *modelConfig
@@ -312,7 +324,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	drain, stopDrain := drainSignal()
 	defer stopDrain()
 	cfg.Drain = drain
-	ag, err := agent.New(cfg)
+	ag, err := newAgent(cfg)
 	if err == nil {
 		err = ag.Run(ctx)
 	}

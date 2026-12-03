@@ -3,10 +3,40 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/agent"
 )
+
+// TC-572: the build cache flags reach the agent's configuration: on by
+// default with the agent's limit, off with --go-build-cache=false, and the
+// given limit.
+func TestAgentGoBuildCacheFlags(t *testing.T) {
+	var got []agent.Config
+	defer func(f func(agent.Config) (*agent.Agent, error)) { newAgent = f }(newAgent)
+	newAgent = func(cfg agent.Config) (*agent.Agent, error) {
+		got = append(got, cfg)
+		return nil, errors.New("not started")
+	}
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte(strings.Repeat("t", 43)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--enroll-token-file", token}
+	for _, extra := range [][]string{nil, {"--go-build-cache=false"}, {"--go-build-cache-max-bytes", "12345"}} {
+		runNode(context.Background(), append(append([]string{}, base...), extra...), &bytes.Buffer{}, &bytes.Buffer{})
+	}
+	if len(got) != 3 {
+		t.Fatalf("agent built %d times", len(got))
+	}
+	if !got[0].GoBuildCache || got[0].GoBuildCacheMaxBytes != 0 || got[1].GoBuildCache || !got[2].GoBuildCache || got[2].GoBuildCacheMaxBytes != 12345 {
+		t.Fatalf("configurations %v/%d %v %v/%d", got[0].GoBuildCache, got[0].GoBuildCacheMaxBytes, got[1].GoBuildCache, got[2].GoBuildCache, got[2].GoBuildCacheMaxBytes)
+	}
+}
 
 func TestRunNodeDispatchAndUsage(t *testing.T) {
 	ctx := context.Background()
@@ -36,6 +66,8 @@ func TestRunNodeDispatchAndUsage(t *testing.T) {
 		// An attempt's analyzer slots are 1..64 (0, the default, derives them).
 		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--analyzer-slots", "-1"},
 		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--analyzer-slots", "65"},
+		// TC-572: the Go build cache limit is not negative.
+		{"agent", "--controller", "http://127.0.0.1:1", "--state-dir", t.TempDir(), "--go-build-cache-max-bytes", "-1"},
 	}
 	for _, args := range cases {
 		var stderr bytes.Buffer

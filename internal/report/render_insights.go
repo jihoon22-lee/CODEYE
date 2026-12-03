@@ -288,6 +288,63 @@ func (v secView) citeFindingEvidence(e Evidence) sourceCitation {
 	return s
 }
 
+// citedTextAbsent is a supported AI review finding of a report with code
+// (builder ExcerptScreenSince) none of whose located code or document
+// evidence shows text: the verdict is the verification record's, but the
+// reader cannot see the lines it rests on, so the renderers say so beside it.
+func citedTextAbsent(r Report, f Finding) bool {
+	if !r.Export.IncludeCode || !builderAtLeast(r.Builder.Version, ExcerptScreenSince) ||
+		f.Validation != ValidationSupported || !usesModelExcerpts(&r, f.ID) {
+		return false
+	}
+	located := false
+	for _, e := range f.Evidence {
+		if e.Location == nil || e.Kind != "code" && e.Kind != "document" {
+			continue
+		}
+		if e.Excerpt != nil {
+			return false
+		}
+		located = true
+	}
+	return located
+}
+
+// citedTextNote is the note of citedTextAbsent, or "".
+func citedTextNote(l Locale, r Report, f Finding) string {
+	if citedTextAbsent(r, f) {
+		return l.Label("finding.cited_text_absent")
+	}
+	return ""
+}
+
+// validationState is the finding's validation label with citedTextNote.
+func validationState(l Locale, r Report, f Finding) string {
+	return withNote(lab(l, "validation", f.Validation), citedTextNote(l, r, f))
+}
+
+func withNote(state, note string) string {
+	if note == "" {
+		return state
+	}
+	return state + " · " + note
+}
+
+// findingStates are the citedTextNote of the findings that have one, for a
+// part that lists findings in full (secPart.States).
+func findingStates(l Locale, r Report, findings []Finding) map[string]string {
+	var out map[string]string
+	for _, f := range findings {
+		if note := citedTextNote(l, r, f); note != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[f.ID] = note
+		}
+	}
+	return out
+}
+
 func excerptOmittedText(l Locale, r Report, e Evidence) string {
 	if !r.Export.IncludeCode || e.Excerpt != nil || e.Location == nil || (e.Kind != "code" && e.Kind != "document") {
 		return ""

@@ -156,6 +156,29 @@ func TestDocumentContinuationReachesReport(t *testing.T) {
 		slices.Contains(unread.Limitations, report.LimNoCodeExcerpts) {
 		t.Fatalf("limitations %v do not name the unreadable bundle", unread.Limitations)
 	}
+
+	// TC-592: the omissions edition is read with its windows (new worker,
+	// new controller).
+	b, err = sourceexcerpt.Encode(sourceexcerpt.Document{
+		SchemaVersion: sourceexcerpt.OmittedVersion, RunID: j.RunID, AttemptID: j.AttemptID, Snapshot: j.Snapshot.Digest, Items: items,
+		Omitted: []sourceexcerpt.Omission{{Path: e.Path, SHA256: e.SHA256, Anchor: 1, Reason: sourceexcerpt.OmitBundleLimit}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(artifact, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	omitted, err := report.Build(exampleInput(t, j, h, plan, results, &exampleIDs{n: 2}), report.DefaultRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(omitted.Limitations, func(s string) bool { return strings.HasPrefix(s, report.LimSourceExcerptsUnreadable) }) ||
+		!slices.ContainsFunc(omitted.Documents.Evidence, func(ev report.SectionEvidence) bool { return ev.ID == laterCanonical && ev.Excerpt != nil }) ||
+		!slices.ContainsFunc(omitted.Artifacts, func(a report.Artifact) bool {
+			return a.Decoder != nil && *a.Decoder == sourceexcerpt.MediaType+";schema_version="+sourceexcerpt.OmittedVersion
+		}) {
+		t.Fatalf("the omissions edition was not read: %v", omitted.Limitations)
+	}
 }
 
 func TestDocumentationContinuationUsesSectionStructure(t *testing.T) {

@@ -57,6 +57,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 |---|---|---|
 | `--go /abs/go` | Go toolchain의 `go` | go vet, Staticcheck(`go list`), 같은 경로에 설치된 gofmt, env.discover |
 | `--go-mod-cache DIR` | 운영자가 준비한 오프라인 모듈 캐시(읽기 전용 보호 경로). 없으면 빈 scratch 캐시 | go vet, Staticcheck |
+| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 Go 빌드 캐시를 끄거나 상한을 정한다([Go 빌드 캐시](#go-빌드-캐시)) | go vet, Staticcheck, errcheck |
 | `--node /abs/node` | 공유 node toolchain | pyright, ESLint, tsc, jscpd, env.discover |
 | `--staticcheck /abs/staticcheck` | 실행 파일 | Staticcheck |
 | `--cppcheck /abs/cppcheck`, `--clang-tidy /abs/clang-tidy`, `--gcc /abs/gcc` | 실행 파일(symlink는 해석한 실제 일반 파일을 검사) | cppcheck, clang-tidy, GCC C 파일 디스크립터 검사 |
@@ -706,7 +707,8 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 | `GOTOOLCHAIN=local` | go.mod의 `toolchain`·`go` 줄이 다른 toolchain을 내려받거나 실행하게 하지 못함 |
 | `GOPROXY=off`, `GOSUMDB=off`, `GOVCS=*:off` | 모듈 다운로드·VCS 명령 없음 |
 | `CGO_ENABLED=0` | cgo 끔 |
-| `GOCACHE`, `GOPATH`, `STATICCHECK_CACHE` | task scratch |
+| `GOCACHE`, `STATICCHECK_CACHE` | attempt마다 한 번 정한 [Go 빌드 캐시](#go-빌드-캐시)의 `go`·`staticcheck`. 세 Go 분석기가 함께 쓴다 |
+| `GOPATH` | task scratch |
 | `GOMODCACHE` | 이 attempt의 `deps.go` 기록이 쓸 수 있으면 받기 캐시(보호 경로), 아니면 `--go-mod-cache`(읽기 전용 보호) 또는 빈 scratch 캐시 |
 | `XDG_CONFIG_HOME` | scratch의 `config`. 그 안 `go/telemetry/mode`에 `off`를 쓴다 |
 
@@ -714,6 +716,56 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 - **빌드 문맥은 하나다.** 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔. `GOFLAGS`를 비워 Go 기본값(vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`)을 따른다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다. 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다. 다른 tag·CGO·target 조합은 계획하지 않는다. build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
 - **go.mod 검사.** 실행 전에 go.mod hash를 manifest와 대조한다(다르면 `snapshot_integrity_failed`). `replace` 판정은 `go mod edit -json` 결과로 한다. 마스킹 표지(`[REDACTED]`)가 든 대상과 절대 경로·스냅샷 밖 디렉터리 `replace`는 `skipped_policy`(`replace_outside_snapshot`)로 끝내고 `go list`·분석을 실행하지 않는다. 스냅샷 안 `replace`는 허용한다.
 - 운영자 모듈 캐시의 무결성은 go.sum 대조에 의존하고 `GOSUMDB=off`다. 원시 stderr에는 모듈 캐시나 GOROOT 절대 경로가 남을 수 있으므로 원시 bytes를 렌더링하지 않는다.
+
+### Go 빌드 캐시
+
+go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다. 예전에는 task마다 빈 `GOCACHE`와 `STATICCHECK_CACHE`를 scratch에 만들었으므로 셋이 표준 라이브러리, 의존 모듈, 프로젝트 패키지를 각자 처음부터 컴파일했다. 이제 attempt의 첫 Go 분석기 task가 캐시를 찾을 때 워커가 한 번 정하고 세 도구가 함께 쓴다. Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attempt)는 프로젝트 캐시를 만들지도, 사용 시각을 바꾸지도, 정리하지도 않는다. 결정 기록은 A105다. 코드: [`gobuildcache`](../internal/gobuildcache/gobuildcache.go), [`buildcache.go`](../internal/worker/run/buildcache.go), [`agent/gobuildcache.go`](../internal/agent/gobuildcache.go).
+
+- **범위.** 에이전트 스위치(`--go-build-cache`, 기본 켬)가 켜져 있고 controller가 배정에 프로젝트(`project_id`)를 보내면 노드의 프로젝트 캐시 `<state>/cache/go-build/<project id>/<도구 키>/{go,staticcheck}`를 쓰고 attempt가 끝나도 남긴다. 스위치가 꺼져 있거나 프로젝트를 보내지 않는 controller이면 attempt scratch의 `go-build-cache` 하나를 쓰고 attempt와 함께 지운다. 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 attempt도 attempt 캐시를 쓰고 그 이유를 기록한다. 에이전트가 공간이 없어 거절했거나(`cache_area_full`, `disk_space_low`, 아래 크기 상한), 공유 잠금을 쥐지 못했거나(`lock_unavailable`), 비우기로 표시된 캐시를 다른 attempt가 아직 쓰거나(`discard_pending`), 준비가 실패한 경우(`unavailable`, 워커 로그 `go_build_cache_unavailable`)다. 노드끼리 캐시를 나누지 않는다. 다른 프로젝트의 캐시는 읽지 않는다.
+- **도구 키.** go, Staticcheck, errcheck 실행 파일의 실제 경로·크기·수정 시각의 hash다(A97의 실행 파일 정체와 같은 사실). 도구를 바꾸면 빈 캐시로 시작한다. 두 캐시는 항목마다 입력(파일 내용, toolchain build ID, 플래그, 패키지 디렉터리, Staticcheck는 자기 build ID를 salt로)을 key로 쓰므로 도구 키는 정확성을 위한 것이 아니라 바뀐 도구의 항목이 남지 않게 하는 것이다. 한 주 동안 쓰지 않은 다른 도구 키 디렉터리는 그 프로젝트를 준비할 때 지운다.
+- **결과는 같다.** 캐시는 결과의 입력이 아니다. go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`, cgo로 가져온 C 라이브러리 변경만 예외이고 CGO는 꺼져 있다). Staticcheck 캐시는 Go 캐시를 옮긴 것으로 key가 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다(honnef.co/go/tools v0.8.2 `lintcmd/runner`·`go/loader/hash.go` 확인). 실제 도구로 잰 동일성은 아래 측정에 있다.
+- **동시 사용.** 같은 attempt의 읽기 전용 분석기([분석기 동시 실행](EXECUTION.md#분석기-동시-실행))와 한 노드에서 함께 도는 같은 프로젝트의 두 attempt가 한 캐시를 쓴다. go 명령은 "cache는 go 명령의 동시 호출에 안전하다"고 문서화하고, Staticcheck 캐시는 같은 구현(항목을 임시 파일에 쓰고 rename)이다. 캐시 안의 항목을 지우는 일은 아래 정리뿐이고, 그것은 다른 attempt가 쓰는 동안 하지 않는다.
+- **쓰지 않은 항목 정리.** 패키지 디렉터리가 key에 들어가고 attempt마다 작업 사본 경로(`ws-<attempt>`)가 다르므로 프로젝트 자기 패키지의 항목은 다음 attempt가 읽지 못하고 attempt마다 쌓인다(아래 측정에서 attempt마다 캐시의 약 4분의 1). 두 캐시는 항목을 쓸 때 수정 시각을 한 시간에 한 번 갱신한다. 그래서 프로젝트 캐시를 준비할 때 앞 attempt가 시작하기 1시간 10분 전보다 오래된 항목 파일(`*-a`·`*-d`)을 지운다. 앞 attempt가 쓴 것은 남고 캐시 크기는 attempt 하나가 쓰는 양 근처에 머문다. 정리는 다른 attempt가 캐시를 쓰는 동안 하지 않는다. attempt는 잠금 파일 `<state>/cache/go-build/locks/<project id>.<도구 키>`에 공유 잠금(Linux·macOS·BSD `flock`, Windows `LockFileEx`)을 쥐고 task가 모두 끝나면 놓는다. 잠금 파일을 캐시 디렉터리 밖에 두는 것은 Windows에서 열린 파일이 그 파일을 담은 디렉터리의 이름 바꾸기·지우기를 막기 때문이다. 그래서 쓰는 중인 프로젝트의 오래된 도구 키 디렉터리도 지울 수 있다. 치운 프로젝트의 잠금 파일은 치울 때, 캐시가 없어진 잠금 파일은 에이전트가 시작할 때 지운다. 준비는 배타 잠금을 기다리지 않고 시도해 얻었을 때만 정리한다. go 명령이 항목을 찾은 뒤 그 파일을 컴파일러에 넘기기 전에 다른 attempt가 지우면 도구가 실패할 수 있기 때문이다. 공유 잠금을 쥐지 못하면(잠금이 없는 OS, 잠금 파일을 열 수 없음, 다른 준비의 배타 잠금이 2분 넘게 이어짐, 기다리는 중 attempt 취소) 그 attempt는 잠금 없이 프로젝트 캐시를 쓰지 않고 attempt 캐시로 간다(`lock_unavailable`). 잠금은 파일 설명자에 붙으므로 멈춘 워커는 잠금을 남기지 않는다.
+- **크기 상한과 공간.** 빌드 캐시는 노드 `cache` 영역에서 가장 낮은 순위다. 의존성 받기와 모듈 캐시가 먼저다. 에이전트는 5분마다 프로젝트 캐시의 합을 재서 상한을 넘으면 가장 오래 쓰지 않은 프로젝트 캐시부터 지운다(에이전트 로그 `go_build_cache_trimmed`). 상한은 `--go-build-cache-max-bytes`(기본 10 GiB)와, `quota.cache_bytes`가 있으면 그 4분의 1, 없으면 캐시가 쓸 수 있는 공간(캐시 자신과 상태 디렉터리 파일 시스템의 남은 공간)의 4분의 1 가운데 작은 값이다. 예를 들어 `quota.cache_bytes` 5 GiB이면 1.25 GiB다. 영역 전체가 quota의 90% 이상이어도 지운다. attempt는 영역이 quota의 90% 이상이거나, quota가 없을 때 남은 공간이 2 GiB보다 작으면 프로젝트 캐시를 받지 않고 attempt 캐시를 쓴다(`cache_area_full`, `disk_space_low`. 에이전트가 배정할 때 정하고, 영역은 30초에 한 번까지 잰다). 의존성 받기는 영역의 남은 공간이 받을 수 있는 크기보다 작으면 먼저 에이전트에게 쓰지 않는 프로젝트 캐시를 지워 달라고 하고(워커 요청 `reclaim_cache`, 에이전트 로그 `go_build_cache_reclaimed`), 다시 잰 뒤에야 줄이거나 `cache_quota_exceeded`로 끝난다. 그 attempt가 쥔 캐시와 다른 attempt가 쓰는 캐시는 지우지 않는다. 그래서 빌드 캐시 때문에 의존성 받기가 실패하는 경우는 쓰는 중인 캐시가 공간을 차지한 동안뿐이다. 지우는 캐시는 에이전트 잠금 아래에서 그 프로젝트의 attempt를 쥔 워커가 없음을 확인하고 이름을 바꿔 치운 뒤 지운다. claim도 같은 잠금 아래에서 attempt를 기록하므로 attempt는 치우기 전의 캐시를 보거나 빈 캐시로 시작한다. 지우다 멈춘 디렉터리(`.evict-*`)는 정리 차례마다 다시 지우고, 상한의 합에는 넣지 않는다. 지우지 못한 것은 한 번만 로그에 남긴다(`go_build_cache_leftover_not_removed`). [보존 정리](OPERATIONS.md#보존-정리)는 보존 나이보다 오래 쓰지 않은 프로젝트 캐시를 `go_build_cache`로 세고 `apply`에서 지운다(쓰는 중이면 `go_build_cache_kept_in_use`). `codeye cleanup`은 에이전트가 멈춰 있을 때만 지운다. 어느 프로젝트가 쓰는지는 실행 중인 에이전트만 안다.
+- **손상.** 두 캐시는 파일을 fsync하지 않고, 읽을 때 출력 파일의 크기만 확인한다(Go `cmd/go/internal/cache` `GetFile`, Staticcheck도 같다). 호스트가 갑자기 멈추면(전원, 커널, WSL VM 중단) 크기는 맞고 내용이 0인 파일이 남을 수 있고, 그 항목은 매번 읽히므로 정리로도 지워지지 않는다. 시험에서 Go 캐시의 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채우면 다음 go vet이 `vet_failed`로 끝났다. 그래서 둘을 한다. 에이전트는 정상 종료(모든 attempt의 정리가 확인된 종료)에 `<state>/cache/go-build/clean-stop`에 부팅 ID(Linux `/proc/sys/kernel/random/boot_id`)를 적고, 시작할 때 일을 받기 전에 이 표시가 없거나 부팅 ID가 다르면 모든 프로젝트 캐시를 지운다(에이전트 로그 `go_build_cache_discarded_after_unclean_stop`). 표시는 읽은 뒤 지우므로 이번 실행이 멈추면 다음 시작이 다시 지운다. 부팅 ID가 없는 Windows와 다른 OS에서는 표시만 본다. 그리고 프로젝트 캐시를 쓴 Go 분석기 task가 `failed`로 끝나면 워커가 그 도구 키 디렉터리에 비우기 표시를 남기고 task 기록에 `discarded: true`를 적는다. 다음 준비가 배타 잠금을 얻으면 내용을 비우고 `cold`로 시작한다. 어느 쪽도 빌드 캐시 root 밖은 건드리지 않는다. 빌드할 수 없는 프로젝트(타입 오류로 go vet이 실패)는 그래서 매번 cold로 분석한다.
+- **기록.** 결과 manifest의 Go 분석기 task에 `build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before`, attempt 범위의 이유 `reason`, 비우기를 요청한 task의 `discarded`)를 남긴다. 첫 Go task가 찾을 때 한 번 정하므로 그 attempt의 Go task는 실행 순서와 관계없이 같은 값이다(`discarded`만 실패한 task에 붙는다). `warm`은 쓰지 않은 항목을 정리한 뒤에도 같은 도구로 앞 attempt가 남긴 항목(색인 파일 `*-a`)이 하나 이상 있었다는 뜻이다. 도구가 그 항목을 실제로 읽었는지는 기록하지 않는다. 비운 캐시와 항목이 없는 캐시는 `cold`다. `bytes_before`는 정리 뒤 `go`·`staticcheck` 내용의 크기다. 프로젝트를 보내지 않는 controller는 이 필드를 모르므로(결과 manifest를 엄격하게 읽는다) 그때는 남기지 않는다. 보고서는 이 값을 쓰지 않는다. 결과가 같기 때문이다. 실행 비교와 시간 해석에 쓴다.
+- **입력 key.** 캐시 위치와 상태는 [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 분석 환경 digest에 들어가지 않는다(hello `go_build_cache_root`, job `project_id`·`go_build_cache_refused`는 뺀다). 도구 버전 변화는 실행 파일 정체와 시작 때 확인한 버전으로 이미 key에 있다.
+- **가림.** 캐시 경로는 노드 상태 디렉터리 아래에 있으므로 세 도구 모두 실행 명세의 `Redact`에 넣어 저장 stream에서 가린다(캐시를 만들 수 없을 때 go 명령이 경로를 출력한다). 실행기가 캡처한 stream을 가린 뒤 분석기가 읽으므로 도구 오류 문장에도 경로 대신 `[REDACTED]`가 남는다. Windows의 도구는 경로를 `/`로도 찍으므로 경로를 두 구분자 형태로 모두 가린다.
+- **Windows.** 같은 코드로 동작한다. 잠금은 `LockFileEx`이고 기다리지 않는 시도(`LOCKFILE_FAIL_IMMEDIATELY`)를 100ms마다 되풀이한다. 배타에서 공유로 바꿀 때는 놓고 다시 쥔다. 부팅 ID가 없으므로 정상 종료 표시만으로 시작 때 캐시를 남길지 정한다. Windows에서는 다른 프로세스(남은 도구, 백신·색인기)가 연 파일을 지우거나 그 파일이 든 디렉터리의 이름을 바꿀 수 없으므로 동작마다 다음과 같이 한다. 어느 경우도 준비나 attempt를 실패시키지 않는다.
+  - 쓰지 않은 항목 정리: 열린 항목은 건너뛰고 다음 준비가 다시 지운다.
+  - 오래된 도구 키 디렉터리: 지우지 못하면 남기고 다음 준비가 다시 지운다.
+  - 비우기 표시: 비우지 못하면 그 attempt는 attempt 캐시를 쓰고(`discard_pending`) 표시는 남아 다음 준비가 다시 비운다.
+  - 비정상 종료 뒤 시작: 이름을 바꾸지 못한 프로젝트 캐시는 그 도구 키 디렉터리마다 비우기 표시를 남겨 내용을 그대로 쓰지 않게 하고 로그(`go_build_cache_discarded_after_unclean_stop`의 실패 목록)에 남긴다.
+  - 상한·회수·보존 정리로 프로젝트 캐시 치우기: 이름을 바꾸지 못하면 그대로 두고 다음 차례에 다시 고른다. 이름을 바꾼 뒤 지우지 못한 `.evict-*`는 차례마다 다시 지우고 한 번만 로그에 남긴다.
+  - 정상 종료 표시: 열어 둔 채로 두지 않는 작은 파일이라 차이가 없다.
+
+  CI의 Windows 작업은 `go test ./...`로 이 동작들(열린 파일이 있는 정리·비우기·비정상 종료 뒤 처리·치우기, 캐시 밖의 잠금 파일, 잠금 대기)을 실제 Windows 파일 시스템에서 시험한다(`gobuildcache`·`agent` 패키지의 단위 시험, TC-587~591 포함). 열린 파일이 지우기를 막지 않는 Linux 등에서는 같은 시험이 바로 지워지는 쪽을 확인한다. 실제 Windows 노드에서 분석을 실행하지는 않았다.
+
+**저장소가 캐시를 해칠 수 있는가.** 세 도구는 고정 환경으로 실행한다(`GOENV=off`, `GOFLAGS=`, `GOWORK=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0`, `GOCACHE`·`STATICCHECK_CACHE`는 워커가 정함). 저장소 파일은 캐시 위치를 바꾸지 못한다. `go.mod`에는 그런 지시가 없고, `go.env`·`GOFLAGS`는 읽지 않으며(`-toolexec`·`-trimpath` 같은 플래그도 들어오지 않는다), `staticcheck.conf`에는 캐시 설정이 없다. go vet은 `//go:generate`를 실행하지 않고(`go generate`만 실행한다), CGO가 꺼져 C 컴파일러를 부르지 않는다. `go.work`는 `GOWORK=off`로 무시한다. `vendor/`의 패키지는 내용이 key에 들어간다. 그래서 분석하는 코드가 캐시에 넣을 수 있는 것은 같은 입력에 대한 도구 자신의 출력뿐이고, 그 항목은 같은 입력이 다시 올 때만 읽힌다. 남는 경로는 같은 OS 계정이다. 저장소 코드를 실행하는 task(기존 테스트, 허가된 빌드 스크립트)에는 이 캐시를 주지 않지만, 그 코드는 에이전트와 같은 계정으로 실행되므로 상태 디렉터리의 다른 파일(운영자 모듈 캐시, 받기 캐시, journal)처럼 이 캐시 파일도 고칠 수 있다. Go 캐시의 색인은 서명되지 않으므로 그렇게 심은 항목은 그 캐시를 쓰는 다음 분석이 믿는다. 프로젝트별 배치는 분석 도구끼리의 경계일 뿐이다. 분석 도구만으로는 다른 프로젝트의 캐시에 닿지 못하지만, 노드가 실행하는 저장소 코드(테스트·빌드 task)는 에이전트 계정으로 `<state>/cache/go-build/` 아래 어느 프로젝트의 캐시든 고칠 수 있다. 이것은 공유 의존성 캐시와 같은 경계이고 보안 경계가 아니다. 지금은 더 막지 않는다. [보안](SECURITY.md)에 적었다.
+
+**측정(2026-12-03~04, 12 논리 CPU WSL2, 다른 에이전트의 시험이 함께 돌던 머신, load average 9~28).** go1.27.4, Staticcheck 2026.2.2(0.8.2), errcheck v1.30.0. CODEYE가 주는 환경과 argv 그대로(위 표, `go list -e -json=…`, `go vet -json`, `staticcheck -f json -checks … -tests=true -show-ignored`, `errcheck -mod=readonly`) 세 도구를 차례로 실행하고 `nice -n 10`으로 쟀다. attempt마다 원본을 새 디렉터리에 복사했다. 모듈은 로컬 모듈 캐시를 `GOPROXY=file://…`로 읽어 별도 디렉터리에 채운 것을 `GOPROXY=off`로 읽었다. 표본은 이 저장소의 두 시점(`fixtures` 제외: Go 파일 1,143개와 285개)과 작은 합성 모듈(패키지 둘)이다. 구성마다 세 번씩 재서 중앙값과 [최소..최대]를 적는다. 벽시계 초 / CPU 초.
+
+| 표본 | 지금(도구마다 빈 캐시) | attempt 안에서 공유 | 같은 스냅샷의 앞 attempt가 남긴 캐시 | 작은 변경 뒤 |
+|---|---|---|---|---|
+| 이 저장소 현재 | 87.8 [85.4..88.2] / 676 | 45.3 [41.9..45.9] / 324 | 31.5 [27.8..35.5] / 221 | 29.0 [28.5..32.0] / 221 |
+| 이 저장소 이전 시점 | 43.2 [40.3..46.1] / 331 | 19.8 [18.3..20.6] / 151 | 7.3 [6.7..8.3] / 57 | 7.2 [7.2..7.4] / 57 |
+| 합성 모듈 | 11.3 [11.1..22.3] / 44 | 4.6 [4.6..5.1] / 18 | 0.37 [0.37..0.41] / 0.8 | 0.37 [0.36..0.38] / 0.8 |
+
+현재 표본의 도구별 중앙값은 지금 go vet 19.7·Staticcheck 37.8·errcheck 30.1초, 공유 20.3·22.1·1.8초, 남긴 캐시 9.4·20.5·1.7초다. 남긴 캐시에서도 현재 표본이 이전 시점만큼 줄지 않는 것은 패키지 디렉터리가 key에 들어가 프로젝트 자기 패키지(여기서는 대부분의 시간)를 attempt마다 다시 컴파일하기 때문이다. 표준 라이브러리와 의존 모듈만 맞는다. 이전 시점 표본의 도구별 중앙값은 지금 go vet 12.7·Staticcheck 17.1·errcheck 13.3초, 공유 12.9·6.3·0.5초, 남긴 캐시 2.5·4.2·0.5초다. 작은 변경은 패키지 하나의 함수에 Staticcheck가 잡는 대입을 넣고 많이 쓰이는 함수 하나에 `Deprecated:` 주석을 단 것이다(다른 패키지의 호출부에 SA1019가 새로 나온다). 합성 모듈의 변경은 printf 인자를 고치고 함수 하나를 deprecated로 둔 것이다. 캐시 크기는 이전 시점 표본에서 첫 attempt 뒤 Go 225 MB·Staticcheck 19 MB였고 attempt마다 66 MB·16 MB가 늘었다. 현재 표본은 첫 attempt 뒤 417 MB·60 MB, attempt마다 241 MB·57 MB가 늘었다(위 "쓰지 않은 항목 정리"가 이것을 지운다).
+
+**동일성.** 모든 구성의 모든 명령에 대해 종료 코드·stdout·stderr를 작업 사본 경로만 가린 채 같은 소스의 지금 동작과 비교했다. 표본 셋의 세 번씩, 작은 변경 뒤(변경 전 캐시를 쓴 실행을 변경한 소스의 지금 동작과 비교)를 포함해 모두 같았다. 타입 오류 패키지를 둔 합성 모듈도 같았다(빈 모듈 캐시는 아래). 쓰지 않은 항목 정리도 같은 방식으로 확인했다. 이전 시점 표본에서 캐시를 채우고 모든 수정 시각을 두 시간 앞으로 옮긴 뒤 같은 스냅샷을 분석하고, 다시 두 시간 옮겨 정리 규칙을 적용하면 캐시가 290 MB·36 MB에서 225 MB·20 MB로 줄었고, 그 캐시로 변경한 소스를 분석한 시간(6.8초)과 결과는 정리하지 않은 캐시와 같았다(두 번). CODEYE 수준에서는 실제 워커가 같은 프로젝트를 두 번 분석해 둘째가 `warm`이고 보고서와 관측 envelope이 첫째와 같음을, 에이전트를 거쳐 같은 프로젝트의 claim 둘로도 CI에서 시험한다(TC-564, go vet). 그 시험에서 서로 import하지 않는 두 패키지에 발견이 있으면 go vet이 패키지를 끝나는 순서대로 출력해, 캐시 없는 두 실행 사이에서도 stdout 순서와 envelope의 stream digest·byte 위치가 달랐다(관측의 id·위치·문장은 같다). 캐시와 관계없는 기존 비결정성이므로 시험은 발견이 있는 패키지가 다른 패키지를 import하는 모듈을 쓴다.
+
+**CODEYE 수준의 확인.** `TestGoBuildCacheOnRealTools`로 실제 워커와 Go 분석기 셋(그리고 gofmt)을 돌려, task마다 빈 캐시(바꾸기 전 동작), attempt 캐시, 프로젝트 캐시 cold, warm, 그리고 변경한 소스의 task별 빈 캐시와 warm을 한 번씩 비교했다. 정규화한 보고서와 관측 envelope(두 순차 실행 사이에서도 달라지는 값만 뺀 [동일성 확인](EXECUTION.md#분석기-동시-실행)의 비교)이 모두 같은 소스의 task별 빈 캐시 실행과 같았다. attempt 전체 벽시계 시간은 이전 시점 표본(슬롯 1)이 46.2초에서 attempt 캐시 24.0초, cold 22.0초, warm 9.3초, 변경 뒤 warm 9.4초(변경한 소스의 빈 캐시 47.3초)였고, 현재 표본(슬롯 3)이 87.4초에서 48.7초, 46.9초, 35.2초, 37.9초(빈 캐시 89.8초)였다. 각 한 번이므로 위 표의 반복 측정과 함께 읽는다. 두 번 쟀다. 처음은 공간 순위·손상 처리·잠금 보강 전, 다음은 그 뒤(첫 Go task가 캐시를 열고, 잠금을 쥐고, 쓰지 않은 항목을 정리하는 지금 코드)다. 둘 다 같은 머신이고 attempt 전체 벽시계 초다.
+
+| 실행 | 표본 | 슬롯 | load average | task별 빈 캐시 | attempt 캐시 | 프로젝트 cold | 프로젝트 warm | 변경 뒤 warm(그 소스의 빈 캐시) |
+|---|---|---|---|---|---|---|---|---|
+| 보강 전 | 이 저장소 이전 시점(285 Go 파일) | 1 | 5~17 | 46.2 | 24.0 | 22.0 | 9.3 | 9.4 (47.3) |
+| 보강 전 | 이 저장소 현재(1,143 Go 파일) | 3 | 5~17 | 87.4 | 48.7 | 46.9 | 35.2 | 37.9 (89.8) |
+| 보강 뒤 | 이 저장소 현재(병합 뒤 1,162 Go 파일) | 3 | 시작 1.8, 끝 12.9 | 80.8 | 46.2 | 44.4 | 34.1 (캐시 493 MB) | 재지 않음 |
+
+모든 실행에서 보고서와 envelope이 같은 소스의 task별 빈 캐시 실행과 같았다.
+
+**빈 모듈 캐시에서 본 기존 비결정성.** 의존 모듈이 없는 표본(빈 `GOMODCACHE`)에서는 비교가 같지 않았다. 원인은 캐시가 아니라 줄 순서다. go 명령은 없는 모듈마다 `go: downloading …` 줄과 `module lookup disabled` 오류를 동시에 찍는다. 빈 캐시 네 번과 warm 한 번을 stream별로 비교하면 `go list`의 stdout은 다섯 가지, stderr는 두 가지, `go vet`의 stderr는 두 가지였지만 줄을 정렬하면 모두 하나였다. Staticcheck와 errcheck 자체의 stdout·stderr는 다섯 번 모두 byte 단위로 같았다(두 도구의 task도 `go list`를 먼저 실행하므로 명령 묶음 비교는 다르게 나온다). go vet 관측 문서의 `stderr_failures`가 줄의 byte 위치를 담으므로 의존성을 읽지 못하는 Go 프로젝트는 캐시와 관계없이 지금도 실행마다 envelope이 조금 다를 것으로 코드에서 추론하지만, CODEYE 수준에서 두 번 실행해 확인하지는 않았다. 그런 task는 `dependency_unavailable`로 실패하고 예약 생략의 기준이 되지 않는다.
 
 ### go vet
 

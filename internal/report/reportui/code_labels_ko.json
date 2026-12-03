@@ -148,6 +148,8 @@
     "eslint_failed": "eslint가 비정상 종료함 (crash·설정 오류, 실패)",
     "eslint_not_run": "eslint 실행이 수행되지 않아 결과를 만들지 못함 (미실행, 0건 통과 아님)",
     "eslintignore_unsupported": "저장소의 .eslintignore는 ESLint 10이 읽지 않아 적용되지 않음 (범위 공백, 결함 아님)",
+    "excerpt_bundle_limit": "인용한 줄은 읽을 수 있었으나 이 실행의 발췌 묶음 상한(창 수·바이트)에 자리가 없어 위치만 보임 (원문 없음)",
+    "excerpt_credential_screen": "인용한 파일이 자격증명 경로이거나 발췌의 자격증명 검사에 걸려 그 파일의 원문을 싣지 않음 — 고정 커밋에서 직접 확인 (원문 없음)",
     "excerpt_not_stored": "인용한 줄의 원문을 이 실행의 발췌 묶음에 저장하지 못해 위치만 보임 (원문 없음)",
     "excerpt_only": "검토는 선택된 코드 발췌 범위에 한정됨 (부분 검토)",
     "excerpt_report_budget": "보고서의 발췌 원문 상한을 다 써서 이 인용의 원문을 싣지 않음 (원문 없음)",

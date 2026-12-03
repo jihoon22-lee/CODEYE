@@ -315,7 +315,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 		roots = append(roots, r)
 	}
 	in.WorkspaceRoots, in.Windows = roots, runtime.GOOS == "windows"
-	redact := redactForms(roots)
+	redact := append(redactForms(roots), BuildCacheRedact(job)...)
 	// GOROOT is not a protected root: the executor refuses executables inside one.
 	protected := []string{job.Snapshot.SnapshotDir}
 	if h.modcache != "" {
@@ -324,7 +324,11 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	if prepared {
 		protected = append(protected, modcache)
 	}
-	env := h.env(dirs["gocache"], dirs["gopath"], modcache)
+	gocache, _, shared := job.GoCacheDirs()
+	if !shared {
+		gocache = dirs["gocache"]
+	}
+	env := h.env(gocache, dirs["gopath"], modcache)
 	if err := DisableTelemetry(env, filepath.Join(taskDir, "config")); err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 	}
@@ -403,6 +407,9 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	}
 	doc := assemble(in)
 	result := analysis.TaskResult{Status: doc.Outcome.TaskStatus, Executions: executions, Limitations: doc.Limitations}
+	if shared && len(executions) > 0 {
+		result.BuildCache = job.BuildCacheRecord()
+	}
 	if doc.Outcome.Reason != nil {
 		result.Reason = *doc.Outcome.Reason
 	}

@@ -33,6 +33,7 @@ const (
 	TypeComplete       = "complete"
 	TypeIdle           = "idle"
 	TypeLog            = "log"
+	TypeReclaimCache   = "reclaim_cache"
 )
 
 // Reply error codes.
@@ -150,6 +151,16 @@ type Hello struct {
 	GitExecutable string `json:"git_executable"`
 	GoExecutable  string `json:"go_executable"`
 	GoModCache    string `json:"go_mod_cache"`
+	// GoBuildCacheRoot keeps the Go analyzers' build and Staticcheck caches
+	// of each project between attempts (<root>/<project>/<tools>, A105);
+	// absent: one cache per attempt in its scratch.
+	GoBuildCacheRoot string `json:"go_build_cache_root,omitempty"`
+	// ReclaimCache: the agent answers reclaim_cache (ReclaimCache). A worker
+	// sends it only then: an agent from before the message treats an
+	// unknown message as a protocol error and stops the worker, and the
+	// worker binary at the agent's executable path can be newer than the
+	// running agent after an in-place upgrade.
+	ReclaimCache bool `json:"reclaim_cache,omitempty"`
 	// AnalyzerTools are operator analyzer tool paths by tool name and the
 	// shared toolchain paths under their reserved names (node, docs/ANALYZERS.md
 	// §2.4); absent when none is configured.
@@ -299,6 +310,14 @@ type Job struct {
 	// SourceExcerptEditions are the excerpt editions the controller reads
 	// (nodeproto.Job); absent when the controller did not say.
 	SourceExcerptEditions []string `json:"source_excerpt_editions,omitempty"`
+	// ProjectID names the node's Go build cache of the project
+	// (nodeproto.Job, A105); absent from older controllers.
+	ProjectID string `json:"project_id,omitempty"`
+	// GoBuildCacheRefused, when set, is why the agent does not let this
+	// attempt use the project's Go build cache (analysis.BuildCacheAreaFull
+	// or BuildCacheDiskLow): its Go analyzers share a cache of the attempt
+	// and the manifest records the reason.
+	GoBuildCacheRefused string `json:"go_build_cache_refused,omitempty"`
 }
 
 // ReplyError carries a stable code only.
@@ -426,6 +445,21 @@ type Idle struct {
 	Header
 }
 
+// ReclaimCache asks the agent to free at least Bytes of the node's cache
+// storage area by removing project Go build caches no attempt uses (a
+// dependency fetch short of room). The reply's result is ReclaimResult.
+type ReclaimCache struct {
+	Header
+	AttemptID string `json:"attempt_id"`
+	Epoch     int64  `json:"epoch"`
+	Bytes     int64  `json:"bytes"`
+}
+
+// ReclaimResult is the bytes the agent freed.
+type ReclaimResult struct {
+	Freed int64 `json:"freed"`
+}
+
 // Log is a bounded diagnostic line without secrets.
 type Log struct {
 	Header
@@ -467,6 +501,8 @@ func newByType(t string) any {
 		return &Idle{}
 	case TypeLog:
 		return &Log{}
+	case TypeReclaimCache:
+		return &ReclaimCache{}
 	}
 	return nil
 }
@@ -503,6 +539,8 @@ func header(m any) *Header {
 	case *Idle:
 		return &v.Header
 	case *Log:
+		return &v.Header
+	case *ReclaimCache:
 		return &v.Header
 	}
 	return nil

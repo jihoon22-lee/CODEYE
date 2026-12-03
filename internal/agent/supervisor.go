@@ -150,7 +150,7 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	w.conn = workerproto.NewConn(stdout, stdin)
 	w.conn.Transcript = ag.cfg.Transcript
 	w.conn.Start()
-	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, ReviewMaxCalls: ag.cfg.ReviewMaxCalls, ReviewParallel: ag.cfg.ReviewParallel, AnalyzerSlots: ag.cfg.AnalyzerSlots, ReviewRequestBytes: ag.cfg.ReviewRequestBytes, ReviewOutputTokens: ag.cfg.ReviewOutputTokens, ModelName: ag.cfg.ModelName, ModelRelayFile: ag.cfg.ModelRelayFile, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
+	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, ReviewMaxCalls: ag.cfg.ReviewMaxCalls, ReviewParallel: ag.cfg.ReviewParallel, AnalyzerSlots: ag.cfg.AnalyzerSlots, ReviewRequestBytes: ag.cfg.ReviewRequestBytes, ReviewOutputTokens: ag.cfg.ReviewOutputTokens, ModelName: ag.cfg.ModelName, ModelRelayFile: ag.cfg.ModelRelayFile, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, GoBuildCacheRoot: ag.goBuildCacheRoot(), ReclaimCache: ag.cfg.GoBuildCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
 	setModelRoles(hello, ag.cfg)
 	hello.ModelConfigFile, hello.ModelSettings = ag.cfg.ModelConfigFile, ag.cfg.ModelSettings
 	hello.AdvertiseWithoutBaseline = ag.cfg.AdvertiseWithoutBaseline
@@ -229,6 +229,8 @@ func (ag *Agent) readWorker(w *workerProc) {
 			default:
 				ag.log("info", "worker_log", "worker_id", w.id, "worker_code", v.Code)
 			}
+		case *workerproto.ReclaimCache:
+			go ag.replyReclaim(w, v)
 		case *workerproto.Idle:
 			ag.mu.Lock()
 			if w.att == nil && w.state == nodeproto.WorkerBusy {
@@ -253,6 +255,17 @@ func (ag *Agent) readWorker(w *workerProc) {
 		ag.log("warn", "worker_protocol_error", "worker_id", w.id)
 		_ = w.stdin.Close()
 	}
+}
+
+// replyReclaim answers a worker's request to free cache area room for its
+// current attempt by removing unused project build caches.
+func (ag *Agent) replyReclaim(w *workerProc, v *workerproto.ReclaimCache) {
+	att := ag.currentAttempt(w)
+	if att == nil || att.lease.AttemptID != v.AttemptID || att.lease.LeaseEpoch != v.Epoch || v.Bytes <= 0 {
+		_ = w.conn.ReplyError(v.ID, workerproto.ErrInvalid)
+		return
+	}
+	_ = w.conn.ReplyOK(v.ID, workerproto.ReclaimResult{Freed: ag.reclaimGoBuildCaches(ag.ctx, v.Bytes)})
 }
 
 // replyJournal fsyncs a record for the worker's current attempt and replies.

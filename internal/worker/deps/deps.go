@@ -518,6 +518,13 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p planned, runner e
 		if h.cfg.CacheQuotaBytes > 0 {
 			usage, ok := h.cacheArea()
 			room := h.cfg.CacheQuotaBytes - usage
+			// Project Go build caches no attempt uses give way to
+			// dependencies (A105): ask for them before narrowing or
+			// refusing the fetch.
+			if ok && room < env.downloadLeft && job.ReclaimCache != nil && job.ReclaimCache(ctx, env.downloadLeft-room) > 0 {
+				usage, ok = h.cacheArea()
+				room = h.cfg.CacheQuotaBytes - usage
+			}
 			if ok && room <= 0 {
 				out = Outcome{Status: domain.TaskBudgetExhausted, State: depdoc.StateSkipped, Reason: depdoc.ReasonCacheQuotaExceeded}
 				break

@@ -223,6 +223,12 @@ export function TextList({ values }: { values: string[] }) {
 // and evidence behind their own disclosure.
 // IssueBadge links a collapsed finding to the GitHub issue made for its
 // identity (from the comparison the page already read; no request per row).
+// CitedTextAbsent sits beside a finding's validation when none of its cited
+// code or document ranges shows text (Finding.citedTextAbsent).
+export function CitedTextAbsent({ finding }: { finding: Finding }) {
+  return finding.citedTextAbsent ? <small className="report-cited-text-absent">{t.reading.citedTextAbsent}</small> : null;
+}
+
 export function IssueBadge({ issue }: { issue?: FindingStatus['issue'] }) {
   if (!issue) return null;
   return <a className="badge pill finding-issue-badge" href={issue.url} target="_blank" rel="noopener noreferrer"
@@ -240,11 +246,12 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup, issu
           <strong>{f.displayTitle ?? f.title}</strong>
           {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
           <IssueBadge issue={issue} />
-          {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)} · {label(t.severity, f.severity)}
+          {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)}{f.citedTextAbsent && <> · {t.reading.citedTextAbsent}</>} · {label(t.severity, f.severity)}
             {secondaryReviewFinding(f) && <small className="report-item-category">{t.reading.secondary}</small>}</span>
             <span className="report-index-location">{location ? <code>{location}</code> : '—'}</span></> : <span>
             <span className={'badge pill sev sev-' + known(t.severity, f.severity)}>{t.severityBadge(label(t.severity, f.severity))}</span>
             <span className={'badge pill val val-' + known(t.validation, f.validation)}>{label(t.validation, f.validation)}</span>
+            <CitedTextAbsent finding={f} />
             {showCategory && <span className="badge pill tone-plain">{label(t.categories, f.category)}</span>}
             {badge && <span className="badge pill tone-plain">{badge}</span>}
             {secondaryReviewFinding(f) && <span className="badge pill tone-plain">{t.reading.secondary}</span>}

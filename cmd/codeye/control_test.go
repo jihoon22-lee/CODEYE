@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,25 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 	"github.com/jihoon22-lee/CODEYE/migrations"
 )
+
+// syncBuffer is a bytes.Buffer safe to write from the goroutines of a
+// running command (serve's background loops log while the test reads).
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
 
 // isolatedStore points openStore at a fresh migrated schema. Without
 // CODEYE_TEST_DATABASE_URL the calling test skips (NOT executed).
@@ -269,7 +289,7 @@ func TestServeRefusesUnsafeStartAndServes(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	var sout, serr bytes.Buffer
+	var sout, serr syncBuffer
 	done := make(chan int, 1)
 	go func() {
 		done <- run(ctx, []string{"serve", "--listen", addr, "--web-dir", "", "--artifact-dir", filepath.Join(t.TempDir(), "artifacts"), "--user", user, "--login-link-file", link}, &sout, &serr)
