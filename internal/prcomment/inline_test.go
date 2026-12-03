@@ -43,14 +43,15 @@ func (m *memStore) ClaimInlineComments(_ context.Context, run, commit string, cl
 	for _, c := range claims {
 		dup := false
 		for _, r := range m.inline.rows {
-			if r.Fingerprint == c.Fingerprint && r.Path == c.Path && r.StartLine == c.StartLine && r.Line == c.Line {
+			if r.Fingerprint == c.Fingerprint && r.Path == c.Path && r.LocationStart == c.LocationStart && r.LocationEnd == c.LocationEnd {
 				dup = true
 			}
 		}
 		if dup {
 			continue
 		}
-		row := postgres.InlineComment{ID: domain.NewID(), RunID: run, Fingerprint: c.Fingerprint, CommitSHA: commit, Path: c.Path, StartLine: c.StartLine, Line: c.Line,
+		row := postgres.InlineComment{ID: domain.NewID(), RunID: run, Fingerprint: c.Fingerprint, CommitSHA: commit, Path: c.Path, LocationStart: c.LocationStart, LocationEnd: c.LocationEnd,
+			StartLine: c.StartLine, Line: c.Line,
 			State: postgres.InlineSending, BatchID: batch, UpdatedAt: m.clock()}
 		m.inline.rows = append(m.inline.rows, row)
 		out = append(out, row)
@@ -277,6 +278,9 @@ func TestLineCommentTextIsInert(t *testing.T) {
 			t.Fatalf("comment carries %q:\n%s", bad, body)
 		}
 	}
+	if strings.Contains(body, "rm ") || strings.Contains(body, "suggestion") {
+		t.Fatalf("code from a block went out:\n%s", body)
+	}
 	for _, d := range []string{"$x", "$$a"} {
 		if strings.Contains(body, d) && !strings.Contains(body, "\u2060"+d) {
 			t.Fatalf("math not broken (%q):\n%s", d, body)
@@ -380,6 +384,48 @@ func TestLineCommentsAreNotRepeated(t *testing.T) {
 	}
 }
 
+// The limit is per run: a second attempt of the same run (the result
+// comment failed) does not post what the first left over the limit.
+func TestLineCommentLimitIsPerRun(t *testing.T) {
+	fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}}})
+	m := newMem()
+	p := inlinePoster(fake, m)
+	r := &report.Report{Findings: []report.Finding{finding(1, "high", "svc/a.go", 2, 2), finding(2, "low", "svc/a.go", 3, 3)}}
+	for attempt := 1; attempt <= 2; attempt++ {
+		res := p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, attempt), source(runA, 1), r, headA, false)
+		if res.outcome.Posted != 1 || res.outcome.OverLimit != 1 || len(fake.Reviews("acme/widget", 7)) != 1 {
+			t.Fatalf("attempt %d: %+v, %d reviews", attempt, res.outcome, len(fake.Reviews("acme/widget", 7)))
+		}
+	}
+	// A hunk grown around a finding that did not move is the same place.
+	wide := finding(3, "low", "svc/a.go", 3, 30)
+	other := "dddddddd-0000-4000-8000-000000000004"
+	p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(other, headA, 1), source(other, 10), &report.Report{Findings: []report.Finding{wide}}, headA, false)
+	fake.AddPullRequest("acme/widget", githubtest.PullRequest{Number: 7, Title: "Fix", State: "open", BaseRef: "main", BaseSHA: base, HeadRef: "fix", HeadSHA: headB,
+		Files: []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: patchOf("@@ -1,4 +1,8 @@", " a", "+b", "+c", " d", " e", " f", " g", " h")}}, Commentable: map[string][][2]int{"svc/a.go": {{1, 8}}}})
+	res := p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runB, headB, 1), source(runB, 10), &report.Report{Findings: []report.Finding{wide}}, headB, false)
+	if res.outcome.Already != 1 || res.outcome.Posted != 0 || len(fake.Reviews("acme/widget", 7)) != 2 {
+		t.Fatalf("grown hunk %+v", res.outcome)
+	}
+}
+
+// Another run still sending a finding: it is neither on the lines nor sent
+// again by this run.
+func TestLineCommentBeingSentElsewhere(t *testing.T) {
+	fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}}})
+	m := newMem()
+	m.now = time.Now
+	f := finding(1, "high", "svc/a.go", 2, 2)
+	if _, _, err := m.ClaimInlineComments(context.Background(), runB, headA, []postgres.InlineClaim{{Fingerprint: f.Fingerprint, Path: "svc/a.go", LocationStart: 2, LocationEnd: 2, StartLine: 2, Line: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	p := inlinePoster(fake, m)
+	res := p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 1), source(runA, 10), &report.Report{Findings: []report.Finding{f}}, headA, false)
+	if res.onLines[f.ID] || res.outcome.Posted+res.outcome.Already != 0 || res.outcome.NotPosted != 1 || len(fake.Reviews("acme/widget", 7)) != 0 {
+		t.Fatalf("%+v", res.outcome)
+	}
+}
+
 // A refused review (403): nothing is recorded as posted, the reason comes
 // from the permission check when it names one, and the rows are dropped.
 func TestLineCommentsForbidden(t *testing.T) {
@@ -455,10 +501,10 @@ func TestLineCommentsUnknownOutcomeIsAdopted(t *testing.T) {
 			fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}}})
 			c := github.New(fake.URL, token)
 			if mode == "timeout" {
-				fake.ReviewDelay = 2 * time.Second
+				fake.SetReviewFault(false, 2*time.Second)
 				c.HTTP = &http.Client{Timeout: 300 * time.Millisecond}
 			} else {
-				fake.ReviewLoseAnswer = true
+				fake.SetReviewFault(true, 0)
 			}
 			m := newMem()
 			p := inlinePoster(fake, m)
@@ -467,10 +513,7 @@ func TestLineCommentsUnknownOutcomeIsAdopted(t *testing.T) {
 			if !res.retry || res.outcome.Reason != InlineReasonOutcomeUnknown || res.outcome.Posted != 0 || len(m.inline.rows) != 2 || len(m.postedRows()) != 0 {
 				t.Fatalf("unknown %+v rows %+v", res.outcome, m.inline.rows)
 			}
-			fake.ReviewDelay, fake.ReviewLoseAnswer = 0, false
-			if mode == "timeout" {
-				time.Sleep(2 * time.Second) // the fake finishes storing it
-			}
+			fake.SetReviewFault(false, 0)
 			res = p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 2), source(runA, 10), r, headA, false)
 			if res.retry || res.outcome.Posted != 2 || res.outcome.State != postgres.InlineOutcomePosted || len(fake.Reviews("acme/widget", 7)) != 1 || len(m.postedRows()) != 2 {
 				t.Fatalf("adopted %+v reviews %d", res.outcome, len(fake.Reviews("acme/widget", 7)))
@@ -562,6 +605,29 @@ func TestPosterPostsLineCommentsThenResult(t *testing.T) {
 		t.Fatalf("result comment:\n%s", cs[0].Body)
 	}
 	t.Logf("result comment:\n%s", cs[0].Body)
+
+	// The result comment fails after the review was made: the next attempt
+	// posts the result comment and no second review.
+	fake4 := inlineFake(t, headA, []githubtest.File{{Filename: "gateway.go", Status: "modified", Patch: patchOf("@@ -1,10 +1,20 @@", strings.Repeat(" l\n", 19)+" l")}},
+		map[string][][2]int{"gateway.go": {{1, 20}}})
+	fake4.FailPrefix, fake4.FailMethod, fake4.FailStatus = "/repos/acme/widget/issues/7/comments", http.MethodPost, 429
+	m4 := newMem()
+	m, p = m4, inlinePoster(fake4, m4)
+	queue(runA, 1, 10)
+	if _, err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if o := m4.outcomes[runA]; o.State != postgres.CommentPending || o.Inline == nil || o.Inline.Posted != 1 || len(fake4.Reviews("acme/widget", 7)) != 1 {
+		t.Fatalf("result comment refused %+v %+v", o, o.Inline)
+	}
+	fake4.FailPrefix = ""
+	queue(runA, 2, 10)
+	if _, err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if o := m4.outcomes[runA]; o.State != postgres.CommentPosted || o.Inline.Posted != 1 || len(fake4.Reviews("acme/widget", 7)) != 1 || len(fake4.Comments("acme/widget", 7)) != 1 {
+		t.Fatalf("after the retry %+v %+v, %d reviews", o, o.Inline, len(fake4.Reviews("acme/widget", 7)))
+	}
 
 	// Turned off for the project: no review, the comment says nothing of it.
 	fake2 := inlineFake(t, headA, nil, nil)

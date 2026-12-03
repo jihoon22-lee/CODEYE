@@ -120,12 +120,12 @@ type Server struct {
 	FailBody   string
 	// FailMethod limits the failure to one method ("" for every method).
 	FailMethod string
-	// ReviewLoseAnswer stores a created review and answers 502, as when the
-	// answer is lost (the client cannot know the review exists).
-	ReviewLoseAnswer bool
-	// ReviewDelay holds the answer to a review creation after the review is
-	// stored (a timeout whose outcome the client cannot know).
-	ReviewDelay time.Duration
+	// reviewLoseAnswer stores a created review and answers 502, as when the
+	// answer is lost (the client cannot know the review exists);
+	// reviewDelay holds the answer after the review is stored (a timeout
+	// whose outcome the client cannot know). SetReviewFault sets both.
+	reviewLoseAnswer bool
+	reviewDelay      time.Duration
 
 	mu       sync.Mutex
 	pulls    map[string]*PullRequest // "owner/repo#n"
@@ -182,6 +182,14 @@ func (s *Server) Comments(repo string, n int) []Comment {
 		out = append(out, *c)
 	}
 	return out
+}
+
+// SetReviewFault makes the next review creations lose their answer (502
+// after the review is stored) or answer only after delay.
+func (s *Server) SetReviewFault(lose bool, delay time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reviewLoseAnswer, s.reviewDelay = lose, delay
 }
 
 // Reviews returns a copy of a pull request's reviews, oldest first.

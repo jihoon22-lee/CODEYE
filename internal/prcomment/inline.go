@@ -70,9 +70,12 @@ func FindingLink(origin, project, run, finding string) string {
 
 // inlineItem is an action item with its place on the diff.
 type inlineItem struct {
-	f           report.Finding
-	path        string
-	start, line int
+	f    report.Finding
+	path string
+	// locStart and locEnd are the finding's own range (its place on the pull
+	// request); start and line the commented lines inside one hunk.
+	locStart, locEnd int
+	start, line      int
 }
 
 // inlineResult is what the line comments of one attempt came to.
@@ -165,36 +168,46 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 			return storeTrouble(res, len(placed), last)
 		}
 	}
+	// A finding's place is its own path and range: a hunk that grows around
+	// it changes the commented lines, not the place.
 	type key struct {
-		fp, path    string
-		start, line int
+		fp, path   string
+		start, end int
 	}
 	known := map[key]postgres.InlineComment{}
 	for _, row := range rows {
-		known[key{row.Fingerprint, row.Path, row.StartLine, row.Line}] = row
+		known[key{row.Fingerprint, row.Path, row.LocationStart, row.LocationEnd}] = row
 	}
 	var todo []inlineItem
 	seen := map[key]bool{}
 	for _, it := range placed {
-		k := key{it.f.Fingerprint, it.path, it.start, it.line}
+		k := key{it.f.Fingerprint, it.path, it.locStart, it.locEnd}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
-		if row, ok := known[k]; ok {
+		row, ok := known[k]
+		switch {
+		case !ok:
+			todo = append(todo, it)
+		case row.State != postgres.InlinePosted:
+			// Another run is sending it now: not on the lines until GitHub
+			// says so, and not sent twice.
+			res.outcome.NotPosted++
+		case row.RunID == j.RunID:
 			res.onLines[it.f.ID] = true
-			if row.RunID == j.RunID && row.State == postgres.InlinePosted {
-				res.outcome.Posted++
-			} else {
-				res.outcome.Already++
-			}
-			continue
+			res.outcome.Posted++
+		default:
+			res.onLines[it.f.ID] = true
+			res.outcome.Already++
 		}
-		todo = append(todo, it)
 	}
-	if len(todo) > src.InlineLimit {
-		res.outcome.OverLimit = len(todo) - src.InlineLimit
-		todo = todo[:src.InlineLimit]
+	// The limit is per run: what an earlier attempt of this run posted
+	// counts against it.
+	budget := max(src.InlineLimit-res.outcome.Posted, 0)
+	if len(todo) > budget {
+		res.outcome.OverLimit = len(todo) - budget
+		todo = todo[:budget]
 	}
 	if len(todo) == 0 {
 		return res.finish()
@@ -202,7 +215,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 
 	claims := make([]postgres.InlineClaim, len(todo))
 	for i, it := range todo {
-		claims[i] = postgres.InlineClaim{Fingerprint: it.f.Fingerprint, Path: it.path, StartLine: it.start, Line: it.line}
+		claims[i] = postgres.InlineClaim{Fingerprint: it.f.Fingerprint, Path: it.path, LocationStart: it.locStart, LocationEnd: it.locEnd, StartLine: it.start, Line: it.line}
 	}
 	batch, claimed, err := p.Store.ClaimInlineComments(ctx, j.RunID, pin.HeadSHA, claims)
 	if err != nil {
@@ -210,16 +223,15 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	}
 	byKey := map[key]postgres.InlineComment{}
 	for _, row := range claimed {
-		byKey[key{row.Fingerprint, row.Path, row.StartLine, row.Line}] = row
+		byKey[key{row.Fingerprint, row.Path, row.LocationStart, row.LocationEnd}] = row
 	}
 	origin := commentOrigin(p.PublicOrigin, src)
 	var drafts []draft
 	for _, it := range todo {
-		row, ok := byKey[key{it.f.Fingerprint, it.path, it.start, it.line}]
+		row, ok := byKey[key{it.f.Fingerprint, it.path, it.locStart, it.locEnd}]
 		if !ok {
-			// Another run claimed the same place meanwhile.
-			res.onLines[it.f.ID] = true
-			res.outcome.Already++
+			// Another run claimed the same place meanwhile: it sends it.
+			res.outcome.NotPosted++
 			continue
 		}
 		body, err := report.BuildReviewComment(report.ReviewCommentInput{Report: *r, FindingID: it.f.ID, Link: FindingLink(origin, j.ProjectID, j.RunID, it.f.ID),
@@ -282,7 +294,7 @@ func placeOnDiff(f report.Finding, hunks map[string][][2]int) (inlineItem, bool)
 		for _, h := range hunks[loc.Path] {
 			start, end := max(loc.StartLine, h[0]), min(loc.EndLine, h[1])
 			if start <= end {
-				return inlineItem{f: f, path: loc.Path, start: start, line: end}, true
+				return inlineItem{f: f, path: loc.Path, locStart: loc.StartLine, locEnd: loc.EndLine, start: start, line: end}, true
 			}
 		}
 		return inlineItem{}, false

@@ -40,9 +40,12 @@ type InlineComment struct {
 	Fingerprint string
 	CommitSHA   string
 	Path        string
-	StartLine   int
-	Line        int
-	State       string
+	// LocationStart and LocationEnd are the finding's own range (its
+	// identity on the pull request); StartLine and Line the commented lines.
+	LocationStart, LocationEnd int
+	StartLine                  int
+	Line                       int
+	State                      string
 	BatchID     string
 	ReviewID    *int64
 	CommentID   *int64
@@ -50,10 +53,12 @@ type InlineComment struct {
 	UpdatedAt   time.Time
 }
 
-// InlineClaim is a line comment a run is about to send.
+// InlineClaim is a line comment a run is about to send: the finding's
+// own range and the lines the comment goes on.
 type InlineClaim struct {
-	Fingerprint, Path string
-	StartLine, Line   int
+	Fingerprint, Path          string
+	LocationStart, LocationEnd int
+	StartLine, Line            int
 }
 
 // InlinePostedComment names the GitHub comment of a claimed row (0 and "" when the
@@ -76,14 +81,14 @@ type InlineOutcome struct {
 	ReviewURL string
 }
 
-const inlineColumns = "id::text,run_id::text,fingerprint,commit_sha,path,start_line,line,state,batch_id::text,review_id,comment_id,comment_url,updated_at"
+const inlineColumns = "id::text,run_id::text,fingerprint,commit_sha,path,location_start,location_end,start_line,line,state,batch_id::text,review_id,comment_id,comment_url,updated_at"
 
 func scanInline(rows pgx.Rows) ([]InlineComment, error) {
 	defer rows.Close()
 	var out []InlineComment
 	for rows.Next() {
 		var c InlineComment
-		if err := rows.Scan(&c.ID, &c.RunID, &c.Fingerprint, &c.CommitSHA, &c.Path, &c.StartLine, &c.Line, &c.State, &c.BatchID, &c.ReviewID, &c.CommentID, &c.CommentURL, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.RunID, &c.Fingerprint, &c.CommitSHA, &c.Path, &c.LocationStart, &c.LocationEnd, &c.StartLine, &c.Line, &c.State, &c.BatchID, &c.ReviewID, &c.CommentID, &c.CommentURL, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		c.UpdatedAt = c.UpdatedAt.UTC()
@@ -108,14 +113,15 @@ func (s *Store) PullRequestInlineComments(ctx context.Context, runID string) ([]
 
 // ClaimInlineComments records the line comments runID is about to send on
 // commit as one batch (state sending). A claim whose finding already has a
-// row at the same path and line range is skipped; the rows inserted are
+// row at the same place (its own path and range) is skipped; the rows inserted are
 // returned, in the order of claims.
 func (s *Store) ClaimInlineComments(ctx context.Context, runID, commit string, claims []InlineClaim) (string, []InlineComment, error) {
 	if !validIDs(runID) || !domain.ValidObjectID(commit) {
 		return "", nil, domain.ErrInvalid
 	}
 	for _, c := range claims {
-		if !fingerprintForm.MatchString(c.Fingerprint) || c.Path == "" || len(c.Path) > 4096 || c.StartLine < 1 || c.Line < c.StartLine {
+		if !fingerprintForm.MatchString(c.Fingerprint) || c.Path == "" || len(c.Path) > 4096 || c.LocationStart < 1 || c.LocationEnd < c.LocationStart ||
+			c.StartLine < c.LocationStart || c.Line < c.StartLine || c.Line > c.LocationEnd {
 			return "", nil, domain.ErrInvalid
 		}
 	}
@@ -123,10 +129,10 @@ func (s *Store) ClaimInlineComments(ctx context.Context, runID, commit string, c
 	rows, err := transaction(ctx, s, func(tx pgx.Tx) ([]InlineComment, error) {
 		var out []InlineComment
 		for _, c := range claims {
-			r, err := tx.Query(ctx, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,commit_sha,path,start_line,line,state,batch_id)
-				SELECT $2,c.project_id,c.run_id,c.repository,c.number,$3,$4,$5,$6,$7,'sending',$8 FROM pull_request_comments c WHERE c.run_id=$1
-				ON CONFLICT (project_id,repository,number,fingerprint,path,start_line,line) DO NOTHING
-				RETURNING `+inlineColumns, runID, domain.NewID(), c.Fingerprint, commit, c.Path, c.StartLine, c.Line, batch)
+			r, err := tx.Query(ctx, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,commit_sha,path,location_start,location_end,start_line,line,state,batch_id)
+				SELECT $2,c.project_id,c.run_id,c.repository,c.number,$3,$4,$5,$6,$7,$8,$9,'sending',$10 FROM pull_request_comments c WHERE c.run_id=$1
+				ON CONFLICT (project_id,repository,number,fingerprint,path,location_start,location_end) DO NOTHING
+				RETURNING `+inlineColumns, runID, domain.NewID(), c.Fingerprint, commit, c.Path, c.LocationStart, c.LocationEnd, c.StartLine, c.Line, batch)
 			if err != nil {
 				return nil, err
 			}

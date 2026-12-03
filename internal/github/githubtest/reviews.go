@@ -131,7 +131,7 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, repo strin
 	}
 	s.reviews[key(repo, n)] = append(s.reviews[key(repo, n)], rv)
 	out := s.reviewJSON(repo, n, rv)
-	lose, delay := s.ReviewLoseAnswer, s.ReviewDelay
+	lose, delay := s.reviewLoseAnswer, s.reviewDelay
 	s.mu.Unlock()
 	if delay > 0 {
 		select {

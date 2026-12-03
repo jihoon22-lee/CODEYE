@@ -105,8 +105,8 @@ func TestProjectDeletionRemovesEverything(t *testing.T) {
 	e.artifact(e.node, o2, "stdout", shared)
 	// Pull-request comment and webhook delivery rows of the project.
 	sqlExec(t, e.s, `INSERT INTO pull_request_comments(run_id,project_id,repository,number,head_sha,state) VALUES($1,$2,'github.com/acme/widget',7,$3,'pending')`, run, p, strings.Repeat("2", 40))
-	sqlExec(t, e.s, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,commit_sha,path,start_line,line,state,batch_id,review_id)
-		VALUES($1,$2,$3,'github.com/acme/widget',7,$4,$5,'a.go',1,1,'posted',$6,5)`, domain.NewID(), p, run, "fp2:"+strings.Repeat("0", 64), strings.Repeat("2", 40), domain.NewID())
+	sqlExec(t, e.s, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,commit_sha,path,location_start,location_end,start_line,line,state,batch_id,review_id)
+		VALUES($1,$2,$3,'github.com/acme/widget',7,$4,$5,'a.go',1,1,1,1,'posted',$6,5)`, domain.NewID(), p, run, "fp2:"+strings.Repeat("0", 64), strings.Repeat("2", 40), domain.NewID())
 	sqlExec(t, e.s, `INSERT INTO github_webhook_deliveries(project_id,delivery_id,digest,event,actor_id,repository_id,repository,source_host,pull_number,head_sha,comment_id,commenter,commenter_id,request_id,status,run_id)
 		VALUES($1,$2,$3,'pull_request',$4,1,'acme/widget','github.com',7,$5,0,'',0,'req_000000000000000000000000','enqueued',$6)`, p, domain.NewID(), strings.Repeat("a", 64), e.user, strings.Repeat("2", 40), run)
 

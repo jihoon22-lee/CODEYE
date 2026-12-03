@@ -40,15 +40,18 @@ func TestPullRequestInlineComments(t *testing.T) {
 		}
 	}
 	fp := func(n int) string { return fmt.Sprintf("fp2:%064x", n) }
-	claims := []InlineClaim{{Fingerprint: fp(1), Path: "a.go", StartLine: 2, Line: 3}, {Fingerprint: fp(2), Path: "a.go", StartLine: 5, Line: 5}}
+	claims := []InlineClaim{{Fingerprint: fp(1), Path: "a.go", LocationStart: 1, LocationEnd: 9, StartLine: 2, Line: 3}, {Fingerprint: fp(2), Path: "a.go", LocationStart: 5, LocationEnd: 5, StartLine: 5, Line: 5}}
 	batch, rows, err := s.ClaimInlineComments(ctx, runA.ID, head, claims)
 	if err != nil || len(rows) != 2 || rows[0].State != InlineSending || rows[0].BatchID != batch || rows[0].RunID != runA.ID {
 		t.Fatalf("claim %+v %v", rows, err)
 	}
-	// Another run (or a retry) at the same places gets nothing; a moved
-	// finding is a new place.
-	_, again, err := s.ClaimInlineComments(ctx, runB.ID, head, append(claims, InlineClaim{Fingerprint: fp(1), Path: "a.go", StartLine: 7, Line: 7}))
-	if err != nil || len(again) != 1 || again[0].StartLine != 7 {
+	// Another run (or a retry) at the same places gets nothing, even where
+	// the commented lines differ (a wider hunk); a moved finding is a new
+	// place.
+	wider := claims[0]
+	wider.StartLine, wider.Line = 1, 9
+	_, again, err := s.ClaimInlineComments(ctx, runB.ID, head, append(claims, wider, InlineClaim{Fingerprint: fp(1), Path: "a.go", LocationStart: 7, LocationEnd: 7, StartLine: 7, Line: 7}))
+	if err != nil || len(again) != 1 || again[0].StartLine != 7 || again[0].LocationStart != 7 {
 		t.Fatalf("second claim %+v %v", again, err)
 	}
 	if err := s.FinishInlineComments(ctx, 501, map[string]InlinePostedComment{rows[0].ID: {CommentID: 9001, CommentURL: "https://github.com/acme/widget/pull/7#discussion_r9001"}, rows[1].ID: {}}); err != nil {
@@ -70,8 +73,11 @@ func TestPullRequestInlineComments(t *testing.T) {
 			t.Fatalf("comment of %+v", r)
 		}
 	}
-	if _, _, err := s.ClaimInlineComments(ctx, runA.ID, head, []InlineClaim{{Fingerprint: "nope", Path: "a.go", StartLine: 1, Line: 1}}); !errors.Is(err, domain.ErrInvalid) {
-		t.Fatalf("bad fingerprint: %v", err)
+	for _, bad := range []InlineClaim{{Fingerprint: "nope", Path: "a.go", LocationStart: 1, LocationEnd: 1, StartLine: 1, Line: 1},
+		{Fingerprint: fp(3), Path: "a.go", LocationStart: 4, LocationEnd: 5, StartLine: 3, Line: 5}} {
+		if _, _, err := s.ClaimInlineComments(ctx, runA.ID, head, []InlineClaim{bad}); !errors.Is(err, domain.ErrInvalid) {
+			t.Fatalf("bad claim %+v: %v", bad, err)
+		}
 	}
 
 	// The outcome rides on the comment row and is shown by the run view.

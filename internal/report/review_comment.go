@@ -1,19 +1,35 @@
 package report
 
 import (
+	"regexp"
 	"strings"
 )
 
 // The line comment of one finding on a pull request
 // (docs/GITHUB.md#변경-줄-댓글). It is built like the GitHub issue body of
 // the fix request (fix_request.go): the finding's structured fields under
-// fixed labels, every stored sentence made plain GitHub text by gitHubPlain,
-// no excerpt, no evidence and no code, and the only link is CODEYE's own
-// address of the finding.
+// fixed labels, every stored sentence one line without code blocks or code
+// spans and made plain GitHub text by gitHubPlain, no excerpt and no
+// evidence, and the only link is CODEYE's own address of the finding.
 
 // maxReviewText bounds each stored sentence of a line comment; the whole
 // comment stays far below GitHub's 65,536 characters.
 const maxReviewText = 400
+
+var (
+	reviewFence = regexp.MustCompile("(?s)(```|~~~).*?(```|~~~|$)")
+	reviewSpan  = regexp.MustCompile("`[^`\n]*`")
+)
+
+// reviewText is stored prose as one plain line of a line comment: code
+// blocks are dropped and code spans become "…" (a pull request is outside
+// the service: the comment carries no code, as the result comment), then
+// the line is cut and made inert.
+func reviewText(s string) string {
+	s = reviewFence.ReplaceAllString(s, " ")
+	s = reviewSpan.ReplaceAllString(s, "…")
+	return gitHubPlain(fixCut(fixOneLine(s), maxReviewText))
+}
 
 // ActionItems are the findings the report counts as action items
 // (summary.actionable_findings): a supported or reproduced validation, no
@@ -57,7 +73,7 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 	if f == nil {
 		return "", ErrFindingNotInReport
 	}
-	text := func(s string) string { return gitHubPlain(fixCut(fixOneLine(s), maxReviewText)) }
+	text := reviewText
 	labelOr := func(key, raw string) string {
 		if v, ok := l.Labels[key]; ok {
 			return v
@@ -69,7 +85,7 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 		origin = "tool"
 	}
 	var out []string
-	out = append(out, "**"+text(fixCut(fixOneLine(findingDisplayTitle(l, r, *f)), maxIssueTitle))+"**", "")
+	out = append(out, "**"+text(fixCut(findingDisplayTitle(l, r, *f), maxIssueTitle))+"**", "")
 	out = append(out, strings.Join([]string{
 		l.Label("fix.severity") + ": " + labelOr("severity."+f.Severity, f.Severity),
 		l.Label("fix.validation") + ": " + labelOr("validation."+f.Validation, f.Validation) + " (" + labelOr("fix.meaning."+f.Validation, f.Validation) + ")",
