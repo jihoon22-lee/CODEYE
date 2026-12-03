@@ -68,11 +68,48 @@ describe('forced password change', () => {
     expect(calls.some(c => c.url === '/api/v1/session/password')).toBe(false);
   });
 
-  it('explains instead of offering a form to a link-only user', async () => {
-    renderApp(backend({ 'GET /api/v1/session': () => json(200, { ...MUST, username: null }) }));
+});
+
+// TC-480: the first administrator signs in with a login link only; it is asked to choose an email and a password.
+describe('login email for a link-only account', () => {
+  const LINK_ONLY = { ...SESSION, username: null, display_name: 'admin', is_admin: true, has_password: false };
+
+  it('prompts the link-only administrator, maps refusals, and then offers the normal password change', async () => {
+    const answers = [apiError(409, 'EMAIL_TAKEN'), apiError(422, 'VALIDATION_FAILED', 'a valid email address is required'), json(200, { ...LINK_ONLY, email: 'admin@example.test', has_password: true })];
+    let n = 0;
+    const { calls } = renderApp(backend({ 'GET /api/v1/session': () => json(200, LINK_ONLY), 'POST /api/v1/session/email': () => answers[n++]! }));
     await flush();
-    expect(screen.getByText(p.linkOnly)).toBeTruthy();
-    expect(screen.queryByLabelText(p.next)).toBeNull();
+    expect(screen.getByText(p.emailPrompt)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: p.emailPromptAction }));
+    expect(screen.getByRole('heading', { name: p.emailTitle })).toBeTruthy();
+    expect(screen.queryByLabelText(p.current)).toBeNull();
+    const save = async (email: string) => {
+      fireEvent.change(screen.getByLabelText(p.emailLabel), { target: { value: email } });
+      fill(p.next, NEW);
+      fill(p.confirm, NEW);
+      fireEvent.click(screen.getByRole('button', { name: p.emailSubmit }));
+      await flush();
+    };
+    await save('');
+    expect(screen.getByRole('alert').textContent).toBe(p.emailEmpty);
+    expect(calls.some(c => c.url === '/api/v1/session/email')).toBe(false);
+    await save(' taken@example.test ');
+    expect(screen.getByRole('alert').textContent).toBe(p.emailTaken);
+    expect(calls.find(c => c.url === '/api/v1/session/email')!.body).toEqual({ email: 'taken@example.test', new_password: NEW });
+    await save('bad');
+    expect(screen.getByRole('alert').textContent).toContain('a valid email address is required');
+    await save('admin@example.test');
+    expect(screen.getByRole('status').textContent).toBe(p.emailDone);
+    expect(screen.getByRole('heading', { name: p.title })).toBeTruthy();
+    expect(screen.getByLabelText(p.current)).toBeTruthy();
+    expect(screen.queryByText(p.emailPrompt)).toBeNull();
+    expect(document.body.innerHTML).not.toContain(NEW);
+  });
+
+  it('does not prompt an account that already has a login identifier', async () => {
+    renderApp(backend({}));
+    await flush();
+    expect(screen.queryByText(p.emailPrompt)).toBeNull();
   });
 });
 

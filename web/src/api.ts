@@ -368,6 +368,9 @@ export function createApi(options: ApiOptions = {}) {
     // current_password is sent only when the user has one (has_password).
     changePassword: (body: { current_password?: string; new_password: string }) =>
       json({ method: 'POST', path: '/api/v1/session/password', body }, parseSession),
+    // A login-link-only user (the first administrator) chooses the email and password it signs in with.
+    setLoginEmail: (email: string, password: string) =>
+      json({ method: 'POST', path: '/api/v1/session/email', body: { email, new_password: password } }, parseSession),
     // ---- project members and project audit (owner and manager) ----
     listMembers: (projectId: string, signal?: AbortSignal) => json({ method: 'GET', path: `${project(projectId)}/members`, signal }, parseMembers),
     addMember: (projectId: string, identifier: string, role: MemberRole) =>

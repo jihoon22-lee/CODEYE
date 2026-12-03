@@ -195,6 +195,15 @@ export function createSessionController(api: Api, env?: Env) {
         return { ok: false, kind: 'error', error };
       }
     },
+    // A login-link-only user gets an email and a password; like a password change, the other sessions and unused links end.
+    async setLoginEmail(email: string, password: string): Promise<CredentialResult> {
+      try {
+        authenticated(await api.setLoginEmail(email, password));
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, kind: 'error', error };
+      }
+    },
     // Re-read the session after a refusal that may mean the role changed (for example a lost admin role).
     refresh(): Promise<void> {
       if (state.status !== 'authenticated') return Promise.resolve();

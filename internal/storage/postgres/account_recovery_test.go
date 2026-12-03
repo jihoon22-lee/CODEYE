@@ -3,9 +3,12 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/account"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
@@ -85,6 +88,97 @@ func TestEnableAccount(t *testing.T) {
 	}
 	if _, err := s.ListUsers(ctx, UserPrincipal(other.ID), "", 10); err != nil {
 		t.Fatalf("re-enabled admin: %v", err)
+	}
+}
+
+// TC-480: a login-link-only user (the first administrator) chooses an email
+// and a password. Registration's rules apply, the other sessions and unused
+// links end, the audit row names no address, the email then signs in, and a
+// new operator link still gives a full session.
+func TestSetLoginEmail(t *testing.T) {
+	s := fastStore(t)
+	ctx := context.Background()
+	admin, err := s.CreateAccount(ctx, OperatorPrincipal(), NewAccount{DisplayName: "admin", IsAdmin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn := func() Session {
+		t.Helper()
+		link := newToken()
+		if err := s.IssueLaunchToken(ctx, admin.ID, link, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		sess, err := s.ExchangeLaunchToken(ctx, link, newToken(), time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess
+	}
+	this, other := signIn(), signIn()
+	unused := newToken()
+	if err := s.IssueLaunchToken(ctx, admin.ID, unused, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	named := newAccount(t, s, OperatorPrincipal(), "someone", false)
+	if _, err := s.RegisterAccount(ctx, Registration{Email: "taken@example.test", Password: testPassword, SessionTokenSHA256: newToken(), TTL: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	set := func(email, password string) (Session, error) {
+		return s.SetLoginEmail(ctx, LoginEmail{SessionID: this.ID, UserID: admin.ID, Email: email, Password: password})
+	}
+	if _, err := set(" Taken@Example.test ", testPassword); !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("taken email: %v", err)
+	}
+	for _, bad := range [][2]string{{"not an address", testPassword}, {"admin@example.test", "short"}, {"admin@example.test", "admin@example.test"}, {"admin@example.test", "admin"}} {
+		if _, err := set(bad[0], bad[1]); !errors.Is(err, domain.ErrInvalid) {
+			t.Fatalf("%q accepted: %v", bad, err)
+		}
+	}
+	// A user with a username cannot take this path.
+	if _, err := s.SetLoginEmail(ctx, LoginEmail{SessionID: this.ID, UserID: named.ID, Email: "x@example.test", Password: testPassword}); !errors.Is(err, ErrHasLoginIdentifier) {
+		t.Fatalf("username user: %v", err)
+	}
+	sess, err := set("Admin@Example.test", testPassword)
+	if err != nil || sess.ID != this.ID || sess.Email == nil || *sess.Email != "admin@example.test" || !sess.HasPassword || sess.MustChangePassword {
+		t.Fatalf("set: %+v %v", sess, err)
+	}
+	if _, err := set("again@example.test", testPassword); !errors.Is(err, ErrHasLoginIdentifier) {
+		t.Fatalf("second set: %v", err)
+	}
+	if _, err := s.SessionByTokenHash(ctx, this.tokenHashForTest(t, s)); err != nil {
+		t.Fatalf("this session ended: %v", err)
+	}
+	if _, err := s.SessionByTokenHash(ctx, other.tokenHashForTest(t, s)); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("other session: %v", err)
+	}
+	if _, err := s.ExchangeLaunchToken(ctx, unused, newToken(), time.Hour); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unused link: %v", err)
+	}
+	if _, err := s.PasswordLogin(ctx, PasswordLogin{Email: "ADMIN@example.test", Password: testPassword, Client: "192.0.2.9", SessionTokenSHA256: newToken(), TTL: time.Hour}); err != nil {
+		t.Fatalf("email login: %v", err)
+	}
+	rows := auditRows(t, s, AuditLoginEmailSet)
+	if len(rows) != 1 || strings.Contains(fmt.Sprint(rows), "example.test") || strings.Contains(fmt.Sprint(rows), testPassword) {
+		t.Fatalf("audit rows %v", rows)
+	}
+	// The operator's link (codeye open) still signs the administrator in, not gated to a password change.
+	if after := signIn(); after.MustChangePassword || !after.IsAdmin {
+		t.Fatalf("link after email: %+v", after)
+	}
+	// The operator CLI path refuses a user that has an identifier and takes a link-only one.
+	h, err := account.Derive(testPassword, s.kdfIterations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetOperatorLoginEmail(ctx, admin.ID, "z@example.test", h); !errors.Is(err, ErrHasLoginIdentifier) {
+		t.Fatalf("operator on user with email: %v", err)
+	}
+	plain, err := s.CreateUserNamed(ctx, "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err := s.SetOperatorLoginEmail(ctx, plain, "plain@example.test", h); err != nil || u.Email == nil || !u.HasPassword {
+		t.Fatalf("operator set: %+v %v", u, err)
 	}
 }
 

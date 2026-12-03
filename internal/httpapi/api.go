@@ -91,6 +91,7 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "session", "session.get", true, false, (*Server).getSession).allowPending(),
 		r("DELETE", "session", "session.delete", true, false, (*Server).deleteSession).allowPending().audits(postgres.AuditLogout),
 		r("POST", "session/password", "session.password", true, true, (*Server).changePassword).allowPending().audits(postgres.AuditPasswordChanged),
+		r("POST", "session/email", "session.email", true, true, (*Server).setLoginEmail).audits(postgres.AuditLoginEmailSet),
 		r("GET", "source-roots", "source_roots.list", true, false, (*Server).listSourceRoots),
 		r("GET", "providers", "providers.list", true, false, (*Server).listProviders),
 		r("GET", "projects", "projects.list", true, false, (*Server).listProjects),

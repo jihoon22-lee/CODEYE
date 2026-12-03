@@ -44,6 +44,7 @@ type Store interface {
 	RegisterAccount(ctx context.Context, in postgres.Registration) (postgres.Session, error)
 	PasswordLogin(ctx context.Context, in postgres.PasswordLogin) (postgres.Session, error)
 	ChangePassword(ctx context.Context, in postgres.PasswordChange) (postgres.Session, error)
+	SetLoginEmail(ctx context.Context, in postgres.LoginEmail) (postgres.Session, error)
 	SessionByTokenHash(ctx context.Context, tokenSHA256 string) (postgres.Session, error)
 	RevokeSession(ctx context.Context, id string) error
 	// Accounts and access (administrators; the store re-checks the role).

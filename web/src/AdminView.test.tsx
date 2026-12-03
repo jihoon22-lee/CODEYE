@@ -140,6 +140,26 @@ describe('admin users', () => {
     expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/disable'))).toHaveLength(1);
   });
 
+  // TC-482
+  it('enables a disabled user only after a confirmation that says what comes back', async () => {
+    let disabled = true;
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, { ...ERIN, is_admin: true, disabled }], next_cursor: null }),
+      'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/enable': () => { disabled = false; return json(200, { ...ERIN, is_admin: true, disabled: false }); },
+    });
+    const row = () => userRow(/Erin/);
+    expect(row().textContent).toContain(a.badgeDisabled);
+    // A disabled row offers only the enable action.
+    expect(within(row()).queryByRole('button', { name: a.rowAction('Erin (erin)', a.disable) })).toBeNull();
+    fireEvent.click(within(row()).getByRole('button', { name: a.rowAction('Erin (erin)', a.enable) }));
+    expect(calls.some(c => c.url.endsWith('/enable'))).toBe(false);
+    expect(within(row()).getByText(a.enableConfirm('Erin (erin)', true))).toBeTruthy();
+    fireEvent.click(within(row()).getByRole('button', { name: a.enableYes }));
+    await flush();
+    expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/enable'))).toHaveLength(1);
+    expect(row().textContent).toContain(a.badgeActive);
+  });
+
   it('lists providers read-only', async () => {
     await openAdmin();
     adminTab(a.tabs.providers);

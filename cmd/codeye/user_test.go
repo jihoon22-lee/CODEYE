@@ -102,6 +102,22 @@ func TestUserAccountCommands(t *testing.T) {
 	if code, _, _ := cli(t, "user", "passwd", "--id", idOf(t, linkOnly)); code != 1 {
 		t.Fatal("password for a user without username")
 	}
+	// TC-480: the operator gives the login-link-only user an email and a password, once.
+	withStdin(t, secret+"\n")
+	if code, out, errOut := cli(t, "user", "passwd", "--id", idOf(t, linkOnly), "--email", "First@Example.test"); code != 0 || !strings.Contains(out, "email and password set") {
+		t.Fatalf("login email: %d %s %s", code, out, errOut)
+	}
+	var email string
+	if err := pool.QueryRow(ctx, "SELECT email FROM users WHERE id=$1", idOf(t, linkOnly)).Scan(&email); err != nil || email != "first@example.test" {
+		t.Fatalf("email %q %v", email, err)
+	}
+	withStdin(t, secret+"\n")
+	if code, _, _ := cli(t, "user", "passwd", "--id", idOf(t, linkOnly), "--email", "again@example.test"); code != 1 {
+		t.Fatal("second email accepted")
+	}
+	if code, _, _ := cli(t, "user", "passwd", "--id", idOf(t, linkOnly), "--email", "a@example.test", "--must-change"); code != 2 {
+		t.Fatal("--email with --must-change accepted")
+	}
 
 	// Administrator role and the last-administrator rule.
 	if code, _, errOut := cli(t, "user", "admin", "--username", "admin.one", "--unset"); code != 1 || !strings.Contains(errOut, "last enabled administrator") {

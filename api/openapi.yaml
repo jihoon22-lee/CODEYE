@@ -226,6 +226,40 @@ paths:
         '429': {$ref: '#/components/responses/Error'}
         '503': {description: 'UNAVAILABLE: DB 또는 KDF 계산 자리 부족(재시도 가능, 시도로 세지 않는다)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/session/email:
+    post:
+      operationId: setLoginEmail
+      x-codeye-status: implemented
+      description: >-
+        로그인 링크 전용 사용자(사용자 이름도 이메일도 없는 계정. codeye up이 만드는 첫 관리자)가 앞으로 로그인할 이메일과
+        비밀번호를 정한다. 규칙은 회원가입과 같다: 이메일의 앞뒤 공백과 대소문자를 정리한 주소가 다른 계정에 없어야 하고(409
+        EMAIL_TAKEN), 비밀번호는 12~256자로 이메일·표시 이름과 같지 않고 한 문자 반복이 아니어야 한다(422). 확인 메일은 보내지
+        않는다. 성공하면 이 사용자의 다른 세션과 쓰지 않은 로그인 링크를 모두 끝내고 이 세션은 유지한다. 이미 사용자 이름이나
+        이메일이 있는 계정은 409 CONFLICT다(이메일은 한 번 정하면 바꿀 수 없다). 운영자 CLI가 새로 발급하는 로그인 링크
+        (codeye open, login-link)는 이후에도 이 계정으로 로그인시킨다. 감사 action auth.login_email_set(주소는 적지 않는다).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, new_password]
+              properties:
+                email: {type: string, minLength: 1, maxLength: 1024}
+                new_password: {type: string, minLength: 1, writeOnly: true}
+      responses:
+        '200':
+          description: 갱신된 현재 세션(email, has_password true)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionView'}
+        '409': {description: 'EMAIL_TAKEN(다른 계정의 주소) 또는 CONFLICT(이미 로그인 식별자가 있는 계정)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {description: 'UNAVAILABLE: DB 또는 KDF 계산 자리 부족(재시도 가능)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/source-roots:
     get:
       operationId: listSourceRoots

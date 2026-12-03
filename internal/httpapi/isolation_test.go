@@ -175,6 +175,16 @@ func isoCases() map[string]isoCase {
 		"session.get":       {need: signedIn, ok: 200},
 		"session.delete":    {need: signedIn, ok: 204, disposable: freshNamed},
 		"session.password":  {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
+		// A login-link-only user (like the first administrator) of its own per request.
+		"session.email": {need: signedIn, ok: 200, disposable: func(w *isoWorld) user {
+			id, err := w.e.store.CreateUserNamed(context.Background(), "")
+			if err != nil {
+				w.e.t.Fatal(err)
+			}
+			return w.e.login(id)
+		}, body: func(w *isoWorld) any {
+			return map[string]string{"email": w.name("first") + "@example.test", "new_password": "a long enough passphrase"}
+		}},
 		"source_roots.list": {need: signedIn, ok: 200},
 		"providers.list":    {need: signedIn, ok: 200},
 		"projects.list":     {need: signedIn, ok: 200},

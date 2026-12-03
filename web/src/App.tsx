@@ -117,6 +117,8 @@ export function App({ api, controller, idempotency, router: given }: Props) {
       </header>
       {signedIn?.logoutFailed && <p role="alert" className="error">{t.session.logoutFailed}</p>}
       {passwordSet && !forced && shown === 'projects' && <p role="status">{t.accounts.password.done}</p>}
+      {signedIn?.isAdmin && linkOnly(signedIn) && shown !== 'account' && <p className="notice" id="login-email-prompt">{t.accounts.password.emailPrompt}{' '}
+        <button type="button" onClick={() => navigate({ view: 'account' })}>{t.accounts.password.emailPromptAction}</button></p>}
       <div id="main" tabIndex={-1}><ErrorBoundary resetKey={`${shown}:${screen}`}>
         {shown === 'doctor' ? <DoctorView />
           : shown === 'tools' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'runtimes' }) : undefined} onOpenCode={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'opencode' }) : undefined} /> : <DoctorView />)
@@ -131,6 +133,9 @@ export function App({ api, controller, idempotency, router: given }: Props) {
     </main>
   </>;
 }
+
+// A login-link-only account has neither a username nor an email (the first administrator `codeye up` creates).
+const linkOnly = (s: { username: string | null; email?: string }) => s.username === null && !s.email;
 
 // Menu entries change the address (router.ts); the address bar is what a user shares.
 function NavButton({ current, view, onSelect, children }: { current: View; view: View; onSelect: () => void; children: string }) {
@@ -170,7 +175,7 @@ function AccountMenu({ session, forced, current, onAccount, onLogout }: { sessio
       <p className="account-who"><strong>{session.displayName ?? session.username ?? session.email ?? m.unnamed(session.userId.slice(0, 8))}</strong>
         {(session.username ?? session.email) && session.displayName ? <> <span className="small">{session.username ?? session.email}</span></> : null}
         {session.isAdmin && <> <span className="badge role-badge">{m.admin}</span></>}</p>
-      <button type="button" className="menu-item" onClick={() => { setOpen(false); onAccount(); }}>{m.account}</button>
+      <button type="button" className="menu-item" onClick={() => { setOpen(false); onAccount(); }}>{linkOnly(session) ? m.accountEmail : m.account}</button>
       <ThemeChoiceField />
       <div className="menu-foot">{logout}</div>
     </div>
