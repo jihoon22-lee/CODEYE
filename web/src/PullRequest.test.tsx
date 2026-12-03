@@ -107,6 +107,19 @@ describe('pull-request addresses', () => {
     expect((screen.getByText(t.pullRequest.openReview) as HTMLAnchorElement).href).toBe(inline.review_url);
   });
 
+  it('shows a result comment that is up while its line comments wait', async () => {
+    const inline = { state: 'pending', limit: 10, posted: 0, already_posted: 0, outside_changes: 0, over_limit: 0, not_posted: 2, reason: 'github_rate_limited', review_url: null };
+    const comment = { ...PR.comment, state: 'pending', url: 'https://github.com/acme/widget/pull/7#issuecomment-88', inline };
+    renderApp(app({ 'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'completed' }), pull_request: { ...PR, comment } }) }));
+    await flush();
+    type(t.quick.field, 'https://github.com/acme/widget/pull/7');
+    fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+    await flush();
+    expect(screen.getByText(t.pullRequest.commentPostedLinesPending, { exact: false })).toBeTruthy();
+    expect((screen.getByText(t.pullRequest.openComment) as HTMLAnchorElement).href).toBe(comment.url);
+    expect(document.querySelector('[data-inline-state="pending"]')!.textContent).toContain(t.pullRequest.inlineReasons.github_rate_limited!);
+  });
+
   it('says nothing of line comments before an attempt reached them, and no counts when off', async () => {
     renderApp(app({ 'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'running' }), pull_request: { ...PR, comment: { ...PR.comment, inline: null } } }) }));
     await flush();

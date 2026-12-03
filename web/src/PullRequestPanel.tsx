@@ -31,7 +31,10 @@ export function PullRequestPanel({ api, runId, pr, hasReport }: { api: Api; runI
   const repo = pr.repository.replace(/^github\.com\//, '');
   const fork = pr.head_repository !== '' && pr.head_repository.toLowerCase() !== repo.toLowerCase();
   const c = pr.comment;
-  const state = Object.hasOwn(t.commentStates, c.state) ? t.commentStates[c.state] : c.state;
+  // A pending row with an address: the result comment is up and only the
+  // line comments are tried again.
+  const state = c.state === 'pending' && c.url ? t.commentPostedLinesPending
+    : Object.hasOwn(t.commentStates, c.state) ? t.commentStates[c.state] : c.state;
 
   async function show() {
     setLoading(true);
