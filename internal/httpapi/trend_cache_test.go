@@ -33,6 +33,7 @@ type trendStore struct {
 	bodies  map[string][]byte // run/revision → body; missing: deleted since the window
 	invalid map[string]bool   // run/revision whose request no longer parses
 	block   map[string]bool   // run/revision whose read waits for the request's deadline
+	blocked chan string       // receives a blocked run/revision once its read is waiting
 	reads   []string          // project:run/revision
 }
 
@@ -54,6 +55,9 @@ func (f *trendStore) LoadTrendSide(ctx context.Context, actor, project, run stri
 	case !member:
 		return postgres.ComparisonSide{}, domain.ErrNotFound
 	case block:
+		if f.blocked != nil {
+			f.blocked <- k
+		}
 		<-ctx.Done()
 		return postgres.ComparisonSide{}, ctx.Err()
 	case !ok:
@@ -258,15 +262,35 @@ func TestTC472TrendDeadlineAnswersWhatWasComputed(t *testing.T) {
 	f := &trendStore{members: map[string]string{"p": "u"}, windows: map[string][]postgres.TrendRun{"p": trendChain("a", "b")},
 		bodies: map[string][]byte{"a/1": body, "b/1": body, "c/1": body}, block: map[string]bool{"c/1": true}}
 	s := newTrendServer(f)
-	// a and b are computed and kept by an earlier request; then c is published, and its read
-	// waits until the deadline passes. Before it only kept values are looked up, so the cut does
-	// not depend on how fast a body parses.
+	// a and b are computed and kept by an earlier request; then c is published. The test, not the
+	// clock, decides when the request's deadline passes: once the read of c is waiting, it expires
+	// the request's context with the deadline's own error. No step depends on machine speed.
 	if code, _ := getTrend(t, s, "u", "p"); code != 200 {
 		t.Fatalf("warm %d", code)
 	}
 	f.windows["p"] = trendChain("a", "b", "c")
-	s.trend.timeout = 50 * time.Millisecond
-	code, raw := getTrend(t, s, "u", "p")
+	f.blocked = make(chan string)
+	expire := make(chan context.CancelCauseFunc, 1)
+	s.trend.deadline = func(parent context.Context) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancelCause(parent)
+		expire <- cancel
+		return ctx, func() { cancel(context.Canceled) }
+	}
+	type answer struct {
+		code int
+		raw  []byte
+	}
+	done := make(chan answer, 1)
+	go func() {
+		code, raw := getTrend(t, s, "u", "p")
+		done <- answer{code, raw}
+	}()
+	if k := <-f.blocked; k != "c/1" {
+		t.Fatalf("blocked on %s", k)
+	}
+	(<-expire)(context.DeadlineExceeded)
+	got := <-done
+	code, raw := got.code, got.raw
 	var d trendAnswer
 	if code != 200 || json.Unmarshal(raw, &d) != nil || !d.Partial || len(d.Points) != 3 {
 		t.Fatalf("deadline: %d %s", code, raw)
@@ -279,9 +303,11 @@ func TestTC472TrendDeadlineAnswersWhatWasComputed(t *testing.T) {
 		t.Fatalf("computed before the deadline %+v %+v", b, a)
 	}
 	// The next request reads c and, to compare with it, b; not a, nor the pair of a and b.
+	// It runs with the handler's own deadline (trendTimeout), not the one the test expired.
 	f.mu.Lock()
 	f.block, f.reads = nil, nil
 	f.mu.Unlock()
+	s.trend.deadline = nil
 	if code, raw = getTrend(t, s, "u", "p"); code != 200 || json.Unmarshal(raw, &d) != nil || d.Partial || !d.Points[0].Comparable {
 		t.Fatalf("continued %d %s", code, raw)
 	}

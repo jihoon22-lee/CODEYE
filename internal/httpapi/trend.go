@@ -75,13 +75,14 @@ func (b *bounded[V]) put(k string, v V) {
 	b.m[k] = v
 }
 
-// trendCache holds the per-revision facts and per-pair comparison results of the trend, and the
-// request deadline (trendTimeout when 0).
+// trendCache holds the per-revision facts and per-pair comparison results of the trend. deadline
+// derives one request's context from the request's (nil: trendTimeout); a test sets it to expire
+// the request at a point it chooses rather than after some wall-clock time.
 type trendCache struct {
 	mu        sync.Mutex
 	revisions bounded[history.Revision]
 	pairs     bounded[history.Change]
-	timeout   time.Duration
+	deadline  func(context.Context) (context.Context, context.CancelFunc)
 }
 
 func revisionKey(run string, revision int) string { return run + "/" + strconv.Itoa(revision) }
@@ -246,11 +247,13 @@ func (s *Server) getProjectTrend(q *request) {
 	project := q.params[0]
 	// One deadline for the whole request; what it derived before a timeout stays cached, so the
 	// next request continues from there.
-	timeout := s.trend.timeout
-	if timeout <= 0 {
-		timeout = trendTimeout
+	deadline := s.trend.deadline
+	if deadline == nil {
+		deadline = func(parent context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(parent, trendTimeout)
+		}
 	}
-	ctx, cancel := context.WithTimeout(q.r.Context(), timeout)
+	ctx, cancel := deadline(q.r.Context())
 	defer cancel()
 	w, err := s.store.LoadTrendWindow(ctx, q.session.UserID, project, limit)
 	if err != nil {
