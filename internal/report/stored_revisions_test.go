@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"go/ast"
+	gobuild "go/build"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io"
-	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +45,14 @@ var builder31Outputs = map[string]map[string]string{
 		"json-code":        "ed6fe1b718869c95dcbe9393b073c3bcd0b5a566aed995a1b9f81ba0ed67cc22",
 		"json-code-free":   "a50cfad400f7515f825bccb3d843ddca6b4321c53fb8fae379a34ac1240af24f",
 	},
+	"report-shipped-focus.json": {
+		"markdown-summary": "10e21cdba56673ba5765aa3f823e907b61438d5b2a430ce8e324d54d6d2c6398",
+		"html-summary":     "c82e91dce66d1d9a8223fcae7a7dfb06244c4b84ce4da0fc985fde9cab6935f7",
+		"markdown-full":    "bb2fede54ecb7e22690812c774943905da374b784b844e77995a4671c7622205",
+		"html-full":        "1b8e4963efd094a2986a85778954b302065963df1069e351bfe1cefd7a5c556f",
+		"json-code":        "0bf0cb9950000e7e92a491c93092254a9c283652eab83bff42f6ab5eca90b212",
+		"json-code-free":   "bb9e9ec8db52919ffd18f642ec439e948d85d469fc3d9418ab31fe0db00b6dbe",
+	},
 	"report-pull-request.json": {
 		"markdown-summary": "a0014fad41cee68a821edfb16a64e6ba110bcbb749d84be2525cca4c90e2b5a0",
 		"html-summary":     "797cece2e5be88e84bcc7aa1fcaacc353865b1d2bb6c02026870743e21c6e32c",
@@ -67,16 +78,56 @@ func storedRevisions(t *testing.T) []storedRevision {
 	for _, set := range []struct {
 		builder string
 		outputs map[string]map[string]string
-	}{{"28", earlierBuilderOutputs}, {"29", builder29Outputs}, {"30", builder30Outputs}, {"31", builder31Outputs}} {
-		for _, name := range []string{"report.json", "report-slices.json", "report-pull-request.json"} {
+	}{{"19", builder19Outputs}, {"23", builder23Outputs}, {"28", earlierBuilderOutputs}, {"29", builder29Outputs}, {"30", builder30Outputs}, {"31", builder31Outputs}} {
+		files, err := filepath.Glob("testdata/builder" + set.builder + "/*.json.gz")
+		if err != nil || len(files) != len(set.outputs) {
+			t.Fatalf("builder %s: %d pinned files for %d pinned outputs (%v)", set.builder, len(files), len(set.outputs), err)
+		}
+		for _, file := range files {
+			name := strings.TrimSuffix(filepath.Base(file), ".gz")
 			want, ok := set.outputs[name]
 			if !ok {
 				t.Fatalf("builder %s %s has no pinned outputs", set.builder, name)
 			}
-			out = append(out, storedRevision{name: "builder" + set.builder + "/" + name, builder: set.builder, body: storedBody(t, "testdata/builder"+set.builder+"/"+name+".gz"), outputs: want})
+			out = append(out, storedRevision{name: "builder" + set.builder + "/" + name, builder: set.builder, body: storedBody(t, file), outputs: want})
 		}
 	}
 	return out
+}
+
+// testdata/builder19 is examples/report.json of release v0.1.3 (builder 19,
+// the release before this one) and testdata/builder23 the examples of the
+// commit that introduced builder 23 (the legacy path-class rule). Their
+// digests are what this release renders for them, pinned so a later release
+// renders them the same way.
+var builder19Outputs = map[string]map[string]string{
+	"report.json": {
+		"markdown-summary": "b0ba59ede8b152ddba3d7761e381e597d815e7620819c36d5329bdc3d2b7b0e8",
+		"html-summary":     "6000e4304f7cfe2a920d906708f8c1ce98d17fe8737931f5ab85b645cfa03f4e",
+		"markdown-full":    "ec272f83adc00f571143a846f1006e564780b15e1bfcad00ef72623a8bf843cb",
+		"html-full":        "ce52f7e31bcb59c931323bcbedd0e50c8c92918976b05e14637898e48b68fa8a",
+		"json-code":        "9bd575d2345f8c91af6a00afed3a23b938b3cb93a240d60d11431ff1dd84ed33",
+		"json-code-free":   "b6656fbfe05a7598e4c791e9951a5f122258d1f3f04d59d5291e8fd97410d5ed",
+	},
+}
+
+var builder23Outputs = map[string]map[string]string{
+	"report.json": {
+		"markdown-summary": "7d0361a4621c5e5780315b235db96fddc5a55128300b3021b4abe511334aeca6",
+		"html-summary":     "49934abad9adf2777eaf0cbaee196a035dcd853702e0d266b352d127fbf4bb2e",
+		"markdown-full":    "347d37b2813eac56eb3e452418ccb6434c6018df392060b42eacbd414ac912df",
+		"html-full":        "867b016b66f53d49a3d28d85bafd660bdf4def00bc2845629983445b5fa19246",
+		"json-code":        "d36b224fdb46a0cd2b3a81afa82d2f65441bdf57d15f410e717975a55ecc73aa",
+		"json-code-free":   "7b741a6266a035515b40b1d989469fa5714f4b9616ff7fdaaa89c5d81b87cfbc",
+	},
+	"report-slices.json": {
+		"markdown-summary": "a8d888d32ced9c03244c1dc30e7f46770a0c488b52391071819073fc7bcaed2d",
+		"html-summary":     "96a76d3d3c0c73e1b51ac849a8fc917ac89046a8c7bf1436bf458dcece3a0f8c",
+		"markdown-full":    "ca83a6bbc8c5f464cf778c2208030d11588ea269d1957c0468276b20fbcbd745",
+		"html-full":        "bf04a0fdd79f8ddc57d15792c9f69bebb3461d7e0f3dd5c2590a06af59aa3f37",
+		"json-code":        "024643d4642697061809ba749d55221658fbf9a378f4ae3a3bf497834cf3362e",
+		"json-code-free":   "4fbfec3c8990e7779578eb75969f3a4fb37b1fb0b77e7009374cb334d06683b8",
+	},
 }
 
 // builtRevisions are revisions this builder publishes for inputs the pinned
@@ -102,6 +153,8 @@ func builtRevisions(t *testing.T) []storedRevision {
 		tests.in.Tasks[i].Stage = string(domain.StageTest)
 	}
 	add("with-tests", build(t, tests.in, DefaultRegistry()))
+	observed, _, _, _, _ := additionalObservationReport(t)
+	add("additional observation", observed)
 	return out
 }
 
@@ -256,6 +309,22 @@ func changedRules() map[string]func(*rules) {
 			x.citationExcerpt = func(sourceexcerpt.Excerpt, int, int, string, string) bool { return false }
 		},
 		"no path is source": func(x *rules) { x.sourceKind = func(string) string { return "" } },
+		"document quality outside its citations": func(x *rules) {
+			x.qualityWithin = func(record.DocumentQuality, map[string]record.Excerpt, int) bool { return false }
+		},
+		"strengths outside their citations": func(x *rules) {
+			x.strengthWithin = func(record.Strength, map[string]record.Excerpt, int) bool { return false }
+		},
+		"contract comparisons outside their citations": func(x *rules) {
+			x.comparisonWithin = func(record.ContractComparison, map[string]record.Excerpt, int) bool { return false }
+		},
+		"additional observations not new": func(x *rules) {
+			x.additionalWithin = func(record.ContractComparison, map[string]record.Excerpt, []record.Excerpt) bool { return false }
+		},
+		"directives may name no file": func(x *rules) { x.directivePath = func(record.Excerpt) bool { return false } },
+		"package references never accepted": func(x *rules) {
+			x.packageReference = func(record.Excerpt, bool) bool { return false }
+		},
 		"document claims never cover their scope": func(x *rules) {
 			x.claimCovers = func([]string, map[string]record.Excerpt, string, string) bool { return false }
 		},
@@ -264,13 +333,6 @@ func changedRules() map[string]func(*rules) {
 			x.forbiddenClaim = func(string) bool { return true }
 		},
 	}
-}
-
-// notCarried names the rules no revision of the test carries a value of, and
-// why: the check exists at build time, and reading cannot depend on it.
-var notCarried = map[string]string{
-	"legacy path classes swapped":                      "the legacy class rule applies to builder 23 revisions only; none is pinned",
-	"instruction packs no longer set candidates aside": "no pinned revision records an instruction pack that sets candidates aside",
 }
 
 // TC-601, TC-602: a stored revision of builders 28 to 31 opens and renders
@@ -339,79 +401,304 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 				}
 			}
 			if len(failed) == 0 {
-				if notCarried[name] == "" {
-					t.Fatal("build-time validation does not depend on this rule for any revision")
-				}
-				t.Skip(notCarried[name])
+				t.Fatal("build-time validation does not depend on this rule for any revision")
 			}
 			t.Logf("build-time validation fails for %s", strings.Join(failed, ", "))
 		})
 	}
 }
 
-// TC-601: the changed-rule test cannot see a validator that calls a rule
-// helper directly instead of through the rules it is given, so the source of
-// the validators is checked for such calls. (ValidWithin, ValidDirectivePath,
-// ValidPackageReference and validAdditionalObservation are record acceptance
-// rules called only under x.built(); they are not in the rules the tests
-// change.)
-func TestValidatorsReachRulesOnlyThroughTheirParameter(t *testing.T) {
-	validators := map[string]bool{}
-	for _, name := range strings.Fields(`validateReport validateExcerptOmitted validateFinding validateRuleContext validateSections validStage
-		validateModelSections validateDocumentationGaps validateInsights validWorkflowCitations validateNotShipped countHypothesesNotShipped
-		validateHypothesisNotShipped validateOverviewShape validateOpening validateDiagnosticTriage validateLedger validateLedgerLines
-		validateLeadFollowups validateLeadRefinements validateExploration validIncompleteVerify validPullRequestSection validateTestCases
-		validateGoTestFailureEvidence validateGoGraphs validBasis`) {
-		validators[name] = true
-	}
+// TC-601: the changed-rule test sees only the rules a validator is given. A
+// read path that reached a rule helper another way — directly, through an
+// unexported wrapper, a function value, a package variable or a helper of
+// another CODEYE package — would make reading depend on it unnoticed. So the
+// read path is walked as a static call graph over the type-checked source of
+// this package and of every CODEYE package it imports, transitively, from
+// ValidateStored, Decode, Unmarshal and MarshalStored. An edge is any use of
+// a function or method (a call or a function value) and any use of a
+// package-level variable (its initializer is walked). A call through an
+// interface method follows every CODEYE method of that name whose type
+// implements the interface. Methods the standard library calls implicitly
+// (encoding/json, encoding, fmt, sort, errors) are followed for every CODEYE
+// type the reached code hands to an interface (a parameter of interface type,
+// a conversion, an assignment), for every error type it handles, and for
+// every type nested in their fields. A value stored in an interface-typed
+// field or returned as a non-error interface is not followed; the reached
+// code hands report values to the standard library only by those calls. Fields of *rules are variables, not declarations: they are the seam
+// the changed-rule test swaps, and the walk stops there. No declaration the
+// walk reaches may be a rule helper; the build path, walked the same way from
+// ValidateBuilt, reaches them, so the walk is not vacuous.
+func TestReadPathDoesNotReachRuleHelpers(t *testing.T) {
 	forbidden := map[string]bool{}
 	for _, name := range strings.Fields(`PathClass LegacyPathClass Sensitive ProseText ClaimsExecution SafePath SafeDiagnosticText SourceKind
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
-		ValidCitation ValidDocumentCitation validReportCitation`) {
+		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
+		validAdditionalObservation currentRules`) {
 		forbidden[name] = true
 	}
+	g := loadCallGraph(t)
+	read := g.reach(t, "ValidateStored", "Decode", "Unmarshal", "MarshalStored")
+	for fn, via := range read {
+		if forbidden[fn.name] {
+			t.Errorf("reading reaches %s: %s", fn, chain(read, fn, via))
+		}
+	}
+	build := g.reach(t, "ValidateBuilt")
+	reached := map[string]bool{}
+	for fn := range build {
+		if forbidden[fn.name] {
+			reached[fn.name] = true
+		}
+	}
+	for name := range forbidden {
+		if !reached[name] {
+			t.Errorf("the build path does not reach %s", name)
+		}
+	}
+	if len(read) < 100 {
+		t.Fatalf("the read path reaches only %d declarations", len(read))
+	}
+}
+
+const modulePath = "github.com/jihoon22-lee/CODEYE"
+
+// graphNode is a function, method or package-level variable declaration.
+type graphNode struct {
+	name, label string
+	body        ast.Node
+	info        *types.Info
+}
+
+func (n *graphNode) String() string { return n.label }
+
+type callGraph struct {
+	fset    *token.FileSet
+	std     types.Importer
+	pkgs    map[string]*types.Package
+	nodes   map[types.Object]*graphNode
+	methods map[string][]*types.Func // CODEYE methods by name
+}
+
+func loadCallGraph(t *testing.T) *callGraph {
+	t.Helper()
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
-	if err != nil {
+	g := &callGraph{fset: fset, std: importer.ForCompiler(fset, "source", nil), pkgs: map[string]*types.Package{},
+		nodes: map[types.Object]*graphNode{}, methods: map[string][]*types.Func{}}
+	if _, err := g.Import(modulePath + "/internal/report"); err != nil {
 		t.Fatal(err)
 	}
-	seen := 0
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Recv != nil || !validators[fn.Name.Name] {
-					continue
+	return g
+}
+
+// Import type-checks a CODEYE package from source and records its
+// declarations; any other package comes from the source importer.
+func (g *callGraph) Import(path string) (*types.Package, error) {
+	if !strings.HasPrefix(path, modulePath+"/") {
+		return g.std.Import(path)
+	}
+	if p := g.pkgs[path]; p != nil {
+		return p, nil
+	}
+	dir := filepath.Join("..", "..", filepath.FromSlash(strings.TrimPrefix(path, modulePath+"/")))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var files []*ast.File
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if ok, err := gobuild.Default.MatchFile(dir, name); err != nil || !ok {
+			continue
+		}
+		f, err := parser.ParseFile(g.fset, filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
+	p, err := (&types.Config{Importer: g}).Check(path, g.fset, files, info)
+	if err != nil {
+		return nil, err
+	}
+	g.pkgs[path] = p
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				fn := info.Defs[decl.Name].(*types.Func)
+				g.nodes[fn] = &graphNode{name: fn.Name(), label: fn.FullName(), body: decl, info: info}
+				if decl.Recv != nil {
+					g.methods[fn.Name()] = append(g.methods[fn.Name()], fn)
 				}
-				seen++
-				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok {
-						return true
-					}
-					name := ""
-					switch f := call.Fun.(type) {
-					case *ast.Ident:
-						name = f.Name
-					case *ast.SelectorExpr:
-						// x.ledgerStatus(...) is the rule passed in.
-						if recv, ok := f.X.(*ast.Ident); ok && (recv.Name == "x" || recv.Name == "rx") {
-							return true
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					if vs, ok := spec.(*ast.ValueSpec); ok {
+						for _, id := range vs.Names {
+							if v, ok := info.Defs[id].(*types.Var); ok {
+								g.nodes[v] = &graphNode{name: v.Name(), label: path + "." + v.Name(), body: vs, info: info}
+							}
 						}
-						name = f.Sel.Name
 					}
-					if forbidden[name] {
-						t.Errorf("%s calls %s directly (%s)", fn.Name.Name, name, fset.Position(call.Pos()))
-					}
-					return true
-				})
+				}
 			}
 		}
 	}
-	if seen != len(validators) {
-		t.Fatalf("found %d of %d validators", seen, len(validators))
+	return p, nil
+}
+
+// implicit are the methods the standard library may call on a value it is
+// handed: encoding/json, encoding, fmt, sort and errors.
+var implicit = strings.Fields("MarshalJSON UnmarshalJSON MarshalText UnmarshalText String Error Format GoString Len Less Swap Unwrap Is As")
+
+var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
+// reach walks from the named report functions and returns each reached
+// declaration with the one it was reached from (nil for a root).
+func (g *callGraph) reach(t *testing.T, roots ...string) map[*graphNode]*graphNode {
+	t.Helper()
+	reached := map[*graphNode]*graphNode{}
+	var queue []*graphNode
+	add := func(obj types.Object, via *graphNode) {
+		if fn, ok := obj.(*types.Func); ok {
+			obj = fn.Origin()
+		}
+		n := g.nodes[obj]
+		if n == nil {
+			return
+		}
+		if _, ok := reached[n]; !ok {
+			reached[n] = via
+			queue = append(queue, n)
+		}
 	}
+	report := g.pkgs[modulePath+"/internal/report"]
+	for _, name := range roots {
+		obj := report.Scope().Lookup(name)
+		if obj == nil {
+			t.Fatalf("no root %s", name)
+		}
+		add(obj, nil)
+	}
+	handled := map[*types.Named]bool{}
+	var handle func(typ types.Type, via *graphNode)
+	handle = func(typ types.Type, via *graphNode) {
+		switch u := typ.(type) {
+		case *types.Pointer:
+			handle(u.Elem(), via)
+		case *types.Slice:
+			handle(u.Elem(), via)
+		case *types.Array:
+			handle(u.Elem(), via)
+		case *types.Map:
+			handle(u.Key(), via)
+			handle(u.Elem(), via)
+		case *types.Alias:
+			handle(types.Unalias(u), via)
+		case *types.Named:
+			if u.Obj().Pkg() == nil || !strings.HasPrefix(u.Obj().Pkg().Path(), modulePath+"/") || handled[u.Origin()] {
+				return
+			}
+			handled[u.Origin()] = true
+			for _, ms := range []*types.MethodSet{types.NewMethodSet(u), types.NewMethodSet(types.NewPointer(u))} {
+				for i := range ms.Len() {
+					if slices.Contains(implicit, ms.At(i).Obj().Name()) {
+						add(ms.At(i).Obj(), via)
+					}
+				}
+			}
+			handle(u.Underlying(), via)
+		case *types.Struct:
+			for i := range u.NumFields() {
+				handle(u.Field(i).Type(), via)
+			}
+		}
+	}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		ast.Inspect(n.body, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.CallExpr:
+				// A value handed to an interface: a parameter of interface
+				// type (json.Marshal, fmt, sort) or a conversion to one.
+				fun := n.info.Types[node.Fun]
+				if fun.IsType() {
+					if types.IsInterface(fun.Type) && len(node.Args) == 1 {
+						handle(n.info.TypeOf(node.Args[0]), n)
+					}
+					break
+				}
+				sig, ok := fun.Type.(*types.Signature)
+				if !ok {
+					break
+				}
+				for i, arg := range node.Args {
+					var param types.Type
+					switch {
+					case sig.Variadic() && i >= sig.Params().Len()-1:
+						param = sig.Params().At(sig.Params().Len() - 1).Type()
+						if node.Ellipsis == token.NoPos {
+							param = param.(*types.Slice).Elem()
+						}
+					case i < sig.Params().Len():
+						param = sig.Params().At(i).Type()
+					}
+					if param != nil && types.IsInterface(param) {
+						handle(n.info.TypeOf(arg), n)
+					}
+				}
+			case *ast.AssignStmt:
+				for i, lhs := range node.Lhs {
+					if i < len(node.Rhs) && len(node.Lhs) == len(node.Rhs) && types.IsInterface(n.info.TypeOf(lhs)) {
+						handle(n.info.TypeOf(node.Rhs[i]), n)
+					}
+				}
+			case ast.Expr:
+				// An error value may leave by a return and be printed or
+				// unwrapped anywhere.
+				if typ := n.info.TypeOf(node); typ != nil && !types.IsInterface(typ) && (types.Implements(typ, errorType) || types.Implements(types.NewPointer(typ), errorType)) {
+					handle(typ, n)
+				}
+			}
+			if id, ok := node.(*ast.Ident); ok {
+				switch obj := n.info.Uses[id].(type) {
+				case *types.Func:
+					add(obj, n)
+					if sig, ok := obj.Type().(*types.Signature); ok && sig.Recv() != nil {
+						if iface, ok := sig.Recv().Type().Underlying().(*types.Interface); ok {
+							for _, m := range g.methods[obj.Name()] {
+								recv := m.Type().(*types.Signature).Recv().Type()
+								if types.Implements(recv, iface) || types.Implements(types.NewPointer(recv), iface) {
+									add(m, n)
+								}
+							}
+						}
+					}
+				case *types.Var:
+					if obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() {
+						add(obj, n)
+					}
+				}
+			}
+			return true
+		})
+	}
+	return reached
+}
+
+func chain(reached map[*graphNode]*graphNode, n, via *graphNode) string {
+	parts := []string{n.String()}
+	for via != nil && len(parts) < 40 {
+		parts = append(parts, via.String())
+		via = reached[via]
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, " -> ")
 }
 
 // TC-603: read-time validation still refuses what a renderer cannot draw or a

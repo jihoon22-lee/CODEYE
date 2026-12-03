@@ -45,6 +45,12 @@ type rules struct {
 	claimCovers          func(ids []string, catalog map[string]record.Excerpt, scope, statement string) bool
 	userGuide            func(doc envdoc.Doc, scope string) bool
 	forbiddenClaim       func(string) bool
+	qualityWithin        func(q record.DocumentQuality, catalog map[string]record.Excerpt, limit int) bool
+	strengthWithin       func(s record.Strength, catalog map[string]record.Excerpt, limit int) bool
+	comparisonWithin     func(c record.ContractComparison, catalog map[string]record.Excerpt, limit int) bool
+	additionalWithin     func(c record.ContractComparison, catalog map[string]record.Excerpt, original []record.Excerpt) bool
+	directivePath        func(record.Excerpt) bool
+	packageReference     func(e record.Excerpt, redacted bool) bool
 }
 
 // currentRules are the rules of this binary, the ones Build applies.
@@ -73,6 +79,12 @@ func currentRules() *rules {
 		claimCovers:          record.DocumentClaimCovers,
 		userGuide:            envdoc.UserGuide,
 		forbiddenClaim:       containsForbidden,
+		qualityWithin:        record.DocumentQuality.ValidWithin,
+		strengthWithin:       record.Strength.ValidWithin,
+		comparisonWithin:     record.ContractComparison.ValidWithin,
+		additionalWithin:     validAdditionalObservation,
+		directivePath:        record.Excerpt.ValidDirectivePath,
+		packageReference:     record.Excerpt.ValidPackageReference,
 	}
 }
 

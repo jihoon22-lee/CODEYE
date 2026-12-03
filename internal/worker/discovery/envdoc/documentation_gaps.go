@@ -34,8 +34,16 @@ func ValidDocumentationSymbol(kind, symbol string) bool {
 	return kind == DocGapOption && optionName.MatchString(symbol) || kind == DocGapEnvironment && environmentName.MatchString(symbol)
 }
 
+// ValidDocumentationDefault accepts a default value a documentation gap may
+// quote: a short plain value that today's secret patterns do not flag.
 func ValidDocumentationDefault(value string) bool {
-	return value == "" || simpleDefault.MatchString(value) && !record.Sensitive([]byte(value))
+	return DocumentationDefaultShape(value) && !record.Sensitive([]byte(value))
+}
+
+// DocumentationDefaultShape is the shape of a quoted default value alone,
+// without the secret patterns of the current release.
+func DocumentationDefaultShape(value string) bool {
+	return value == "" || simpleDefault.MatchString(value)
 }
 
 // Read the user guidance inventory. Agent directives and contribution

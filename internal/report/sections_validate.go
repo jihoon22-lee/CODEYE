@@ -340,7 +340,7 @@ func validateModelSections(r Report, x *rules) error {
 			}
 			// Which files a directive or a package reference may name is a
 			// rule of the builder (source kinds, package guide paths).
-			if x.built() && (!provenance.ValidDirectivePath() || !provenance.ValidPackageReference(free)) {
+			if x.built() && (!x.directivePath(provenance) || !x.packageReference(provenance, free)) {
 				return nil, invalidf("section evidence %s is invalid", e.ID)
 			}
 			if !e.PackageReference.IsZero() && e.ID != record.ExcerptID(r.Inputs.ManifestSHA256, e.Path, e.BlobSHA256, e.StartLine, e.EndLine) {
@@ -381,7 +381,7 @@ func validateModelSections(r Report, x *rules) error {
 		}
 	}
 	for _, q := range e.Requirements {
-		if (q.Constraint == nil && !free) || (q.Constraint != nil && free && !keepConstraint(*q.Constraint)) {
+		if (q.Constraint == nil && !free) || (q.Constraint != nil && free && (!requirementConstraintPattern.MatchString(*q.Constraint) || x.secret(*q.Constraint))) {
 			return invalidf("requirement %s constraint does not follow the export mode", q.ID)
 		}
 	}
@@ -451,7 +451,7 @@ func validateDocumentationGaps(d *DocumentsSection, includeCode bool, x *rules) 
 	}
 	for _, g := range d.DocumentationGaps {
 		if g.Kind != envdoc.DocGapOption && g.Kind != envdoc.DocGapEnvironment ||
-			includeCode && (!envdoc.ValidDocumentationSymbol(g.Kind, g.Symbol) || !envdoc.ValidDocumentationDefault(g.Default)) ||
+			includeCode && (!envdoc.ValidDocumentationSymbol(g.Kind, g.Symbol) || !envdoc.DocumentationDefaultShape(g.Default) || x.secret(g.Default)) ||
 			!includeCode && (g.Symbol != "" || g.Default != "") || !envdoc.ValidPath(g.Scope) ||
 			domain.ValidateEvidencePath(g.Source.Path) != nil || !envdoc.Under(g.Source.Path, g.Scope) ||
 			g.Source.StartLine < 1 || g.Source.EndLine < g.Source.StartLine || g.Source.EndLine-g.Source.StartLine >= 25 ||
@@ -653,7 +653,7 @@ func validateInsights(r Report, x *rules) error {
 		}
 	}
 	for _, q := range docs.Quality {
-		if !resolve(byDoc, q.EvidenceIDs) || x.built() && !q.ValidWithin(byDoc, limit) || !text(q.Statement) {
+		if !resolve(byDoc, q.EvidenceIDs) || x.built() && !x.qualityWithin(q, byDoc, limit) || !text(q.Statement) {
 			return invalidf("document quality is invalid")
 		}
 	}
@@ -662,7 +662,7 @@ func validateInsights(r Report, x *rules) error {
 		d := docs.Contracts[i]
 		comparison := record.ContractComparison{ContractIndex: i + 1, AppliesTo: c.AppliesTo,
 			Status: c.Status, Reason: c.Reason, DocumentEvidenceIDs: c.DocumentEvidenceIDs, CodeEvidenceIDs: c.CodeEvidenceIDs}
-		if !resolve(byDoc, c.DocumentEvidenceIDs, c.CodeEvidenceIDs) || x.built() && !comparison.ValidWithin(byDoc, limit) || !record.ScopeUnder(c.AppliesTo, d.AppliesTo) ||
+		if !resolve(byDoc, c.DocumentEvidenceIDs, c.CodeEvidenceIDs) || x.built() && !x.comparisonWithin(comparison, byDoc, limit) || !record.ScopeUnder(c.AppliesTo, d.AppliesTo) ||
 			!slices.Equal(c.DocumentEvidenceIDs, d.EvidenceIDs) || c.Statement != d.Statement || !text(c.Reason) {
 			return invalidf("document comparison is invalid")
 		}
@@ -680,7 +680,7 @@ func validateInsights(r Report, x *rules) error {
 				original = append(original, byDoc[id])
 			}
 			comparison.Reason, comparison.CodeEvidenceIDs = extra.Reason, extra.CodeEvidenceIDs
-			if !text(extra.Reason) || !resolve(byDoc, extra.CodeEvidenceIDs) || x.built() && !validAdditionalObservation(comparison, byDoc, original) {
+			if !text(extra.Reason) || !resolve(byDoc, extra.CodeEvidenceIDs) || x.built() && !x.additionalWithin(comparison, byDoc, original) {
 				return invalidf("additional document observation is invalid")
 			}
 		}
@@ -692,7 +692,7 @@ func validateInsights(r Report, x *rules) error {
 		}
 	}
 	for _, s := range code.Strengths {
-		if !resolve(byCode, s.EvidenceIDs) || x.built() && !s.ValidWithin(byCode, limit) || !text(s.Title) || !text(s.Benefit) {
+		if !resolve(byCode, s.EvidenceIDs) || x.built() && !x.strengthWithin(s, byCode, limit) || !text(s.Title) || !text(s.Benefit) {
 			return invalidf("strength is invalid")
 		}
 	}

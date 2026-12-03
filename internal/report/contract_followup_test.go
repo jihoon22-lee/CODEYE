@@ -243,28 +243,38 @@ func withAcceptedContractRole(t *testing.T, full *Report) {
 	countAddedCallForTest(full)
 }
 
-func TestAdditionalUnknownObservationRendersWithoutChangingVerdict(t *testing.T) {
-	full := exampleReport(t)
+// additionalObservationReport is the example report with its first contract
+// unresolved and an additional observation citing one more source range.
+func additionalObservationReport(t *testing.T) (full Report, prior, extra SectionEvidence, priorOverview Overview, priorVerdict string) {
+	t.Helper()
+	full = exampleReport(t)
 	withAcceptedContractRole(t, &full)
 	for i := range full.Documents.Comparisons {
 		full.Documents.Comparisons[i].Status = "unknown"
 	}
 	row := &full.Documents.Comparisons[0]
 	row.Reason = "이전 조사에서는 공개 진입점까지 확인하지 못했습니다."
-	priorOverview, priorVerdict := currentOverview(full), reportVerdict(full)
-	prior := SectionEvidence{Path: "src/routes.go", Kind: "code", BlobSHA256: domain.Digest([]byte("routes")), StartLine: 1, EndLine: 7}
-	extra := prior
+	priorOverview, priorVerdict = currentOverview(full), reportVerdict(full)
+	prior = SectionEvidence{Path: "src/routes.go", Kind: "code", BlobSHA256: domain.Digest([]byte("routes")), StartLine: 1, EndLine: 7}
+	extra = prior
 	extra.StartLine, extra.EndLine = 20, 20
 	for _, e := range []*SectionEvidence{&prior, &extra} {
 		e.ID = record.ExcerptID(full.Inputs.ManifestSHA256, e.Path, e.BlobSHA256, e.StartLine, e.EndLine)
 		full.Documents.Evidence = append(full.Documents.Evidence, *e)
 	}
 	row.CodeEvidenceIDs = []string{prior.ID}
-	refs := []string{prior.ID, extra.ID}
-	row.AdditionalObservation = &AdditionalCodeObservation{Reason: "유효한 항목에서 콜백을 호출하지만 공개 진입점과의 연결은 미확인입니다.", CodeEvidenceIDs: refs}
+	row.AdditionalObservation = &AdditionalCodeObservation{Reason: "유효한 항목에서 콜백을 호출하지만 공개 진입점과의 연결은 미확인입니다.",
+		CodeEvidenceIDs: []string{prior.ID, extra.ID}}
 	overview := currentOverview(full)
 	full.Overview = &overview
 	full.QualityVerdict = reportVerdict(full)
+	return full, prior, extra, priorOverview, priorVerdict
+}
+
+func TestAdditionalUnknownObservationRendersWithoutChangingVerdict(t *testing.T) {
+	full, prior, extra, priorOverview, priorVerdict := additionalObservationReport(t)
+	row := &full.Documents.Comparisons[0]
+	refs := []string{prior.ID, extra.ID}
 	originalCount := contractDifferences(full.Documents)
 	for _, include := range []bool{true, false} {
 		r := Project(full, include)
