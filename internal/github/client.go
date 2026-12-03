@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -205,13 +206,22 @@ type User struct {
 	ID    int64  `json:"id"`
 }
 
-// User returns the token's own account (GET /user).
+// loginForm bounds an account login: GitHub's are [A-Za-z0-9-]{1,39};
+// Enterprise Server and managed users add '_' and '.', and nothing here
+// allows spaces, control characters or markup.
+var loginForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+
+// ValidLogin reports whether login has the form of a GitHub account login.
+func ValidLogin(login string) bool { return loginForm.MatchString(login) }
+
+// User returns the token's own account (GET /user). A login of another form
+// is KindInvalid: it is stored, shown and compared, so it is not taken as is.
 func (c *Client) User(ctx context.Context) (User, error) {
 	var u User
 	if _, err := c.do(ctx, http.MethodGet, "/user", nil, &u); err != nil {
 		return User{}, err
 	}
-	if u.Login == "" {
+	if !ValidLogin(u.Login) {
 		return User{}, &Error{Kind: KindInvalid}
 	}
 	return u, nil

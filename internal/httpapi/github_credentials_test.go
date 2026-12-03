@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -26,7 +28,9 @@ func TestGitHubCredentialStatesAndRecheck(t *testing.T) {
 		t.Skip("private file modes")
 	}
 	const secret = "ghp_secretcredentialvalue0123456789"
+	const oddToken = "ghp_oddlogintokenvalue00000000000000"
 	fake := githubtest.New(secret, "octo")
+	fake.Users = map[string]string{oddToken: "octo\u001b[31m"}
 	defer fake.Close()
 	e := newEnv(t)
 	ctx := context.Background()
@@ -124,10 +128,61 @@ func TestGitHubCredentialStatesAndRecheck(t *testing.T) {
 	if creds, err := github.ReadPlatformCredentials(github.PlatformCredentialFile(state)); err != nil || creds[github.Host].Token != "ghp_anotherrevokedtokenvalue0000" {
 		t.Fatalf("credential file changed: %v", err)
 	}
+	// A login that is not an account login is not stored or shown; the
+	// request still answers with a structured result.
+	writeGitHubCredential(t, state, github.Host, oddToken, "octo")
+	rewind()
+	r = call("POST", "/api/v1/admin/github-credentials/check", map[string]string{"host": "github.com"}, admin.o(), 200, "")
+	if check, _ = r.body["last_check"].(map[string]any); check["result"] != github.KindInvalid || r.body["account"] != nil {
+		t.Fatalf("odd login %s", r.raw)
+	}
+	// Without the CSRF token nothing is checked and the interval is not used.
+	writeGitHubCredential(t, state, github.Host, secret, "octo")
+	rewind()
+	before = len(fake.Requests())
+	call("POST", "/api/v1/admin/github-credentials/check", map[string]string{"host": "github.com"}, opts{cookie: admin.cookie}, 403, "CSRF_REJECTED")
+	if len(fake.Requests()) != before {
+		t.Fatal("a request without the CSRF token reached GitHub")
+	}
+	// Two re-checks at once: one is checked, the other is told to wait.
+	statuses := make(chan resp, 2)
+	for range 2 {
+		go func() {
+			req, _ := http.NewRequest("POST", e.hs.URL+"/api/v1/admin/github-credentials/check", strings.NewReader(`{"host":"github.com"}`))
+			req.Host = e.host
+			req.Header.Set("Origin", "http://"+e.host)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(csrfHeader, admin.csrf)
+			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: admin.cookie})
+			res, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				statuses <- resp{}
+				return
+			}
+			raw, _ := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			statuses <- resp{status: res.StatusCode, header: res.Header, raw: raw}
+		}()
+	}
+	got := map[int]resp{}
+	for range 2 {
+		r := <-statuses
+		got[r.status] = r
+		raws = append(raws, string(r.raw))
+	}
+	if _, ok := got[200]; !ok || got[429].header.Get("Retry-After") == "" || !strings.Contains(string(got[429].raw), "RATE_LIMITED") {
+		t.Fatalf("simultaneous re-checks %v", got)
+	}
+
 	var audits int
-	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action='github.credential_checked' AND actor_user_id=$1", admin.id).Scan(&audits); err != nil || audits != 2 {
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action='github.credential_checked' AND actor_user_id=$1", admin.id).Scan(&audits); err != nil || audits != 4 {
 		t.Fatalf("audit rows %d %v", audits, err)
 	}
+	var auditText string
+	if err := e.pool.QueryRow(ctx, "SELECT coalesce(string_agg(detail::text,' '),'') FROM audit_events").Scan(&auditText); err != nil {
+		t.Fatal(err)
+	}
+	raws = append(raws, auditText)
 
 	// Refusals: unknown host, bad body, non-administrator.
 	call("POST", "/api/v1/admin/github-credentials/check", map[string]string{"host": "unknown.example.test"}, admin.o(), 404, "NOT_FOUND")
@@ -137,7 +192,7 @@ func TestGitHubCredentialStatesAndRecheck(t *testing.T) {
 	call("POST", "/api/v1/admin/github-credentials/check", map[string]string{"host": "github.com"}, other.o(), 403, "FORBIDDEN")
 
 	for _, raw := range append(raws, e.logs.String()) {
-		if strings.Contains(raw, "secretcredential") || strings.Contains(raw, "anotherrevoked") {
+		if strings.Contains(raw, "secretcredential") || strings.Contains(raw, "anotherrevoked") || strings.Contains(raw, "oddlogintoken") {
 			t.Fatalf("token in an answer or the log: %s", raw)
 		}
 	}

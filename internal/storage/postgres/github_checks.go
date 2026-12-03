@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/github"
 )
 
 // GitHubCheck is the latest check of one Git host's platform credential
@@ -34,7 +35,7 @@ var checkResultForm = regexp.MustCompile(`^[a-z_]{1,64}$`)
 // (github.credential_checked: host, status, login).
 func (s *Store) RecordGitHubCheck(ctx context.Context, by Principal, host, result, login string) error {
 	host = strings.ToLower(host)
-	if !by.valid() || domain.ValidateHost(host) != nil || !checkResultForm.MatchString(result) || len(login) > 100 {
+	if !by.valid() || domain.ValidateHost(host) != nil || !checkResultForm.MatchString(result) || (login != "" && !github.ValidLogin(login)) {
 		return domain.ErrInvalid
 	}
 	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {

@@ -240,15 +240,18 @@ func (s *Server) adminCheckGitHubCredential(q *request) {
 
 // checkGitHub sends the start's check: GET /user with the stored token of
 // host. The result is valid, token_refused, a github_* kind, or
-// no_credential when no token is stored after all.
+// no_credential when no token is stored after all. The provider's API
+// address must be read (as at start): without it the check is
+// github_unavailable, not a request to another address. A login of another
+// form than an account login is github_response_invalid (Client.User).
 func (s *Server) checkGitHub(ctx context.Context, host string) (result, login string) {
-	apiURL := ""
 	pctx, pcancel := context.WithTimeout(ctx, storeTimeout)
-	if p, err := s.store.ProviderForHost(pctx, host); err == nil {
-		apiURL = p.APIURL
-	}
+	p, err := s.store.ProviderForHost(pctx, host)
 	pcancel()
-	client, _ := s.inst.platform().Client(host, apiURL)
+	if err != nil {
+		return github.KindUnavailable, ""
+	}
+	client, _ := s.inst.platform().Client(host, p.APIURL)
 	if client == nil {
 		return github.KindUnavailable, ""
 	}
