@@ -45,6 +45,8 @@ func runControl(ctx context.Context, args []string, out, stderr io.Writer) (code
 		cmd = userCreate
 	case "user disable":
 		cmd = userDisable
+	case "user enable":
+		cmd = userEnable
 	case "user passwd":
 		cmd = userPasswd
 	case "user list":
@@ -242,11 +244,17 @@ func isLoopbackName(host string) bool {
 // issueLoginURL issues a single-use launch token for user and returns the
 // login URL (origin/#launch=TOKEN).
 func issueLoginURL(ctx context.Context, s *postgres.Store, user, origin string) (string, error) {
+	return loginURL(origin, func(tokenSHA256 string) error { return s.IssueLaunchToken(ctx, user, tokenSHA256, launchTTL) })
+}
+
+// loginURL makes a token, has issue store its hash (a plain login link, or
+// the link of a reset) and returns the login URL (origin/#launch=TOKEN).
+func loginURL(origin string, issue func(tokenSHA256 string) error) (string, error) {
 	if !loginOrigin(origin) {
 		return "", errors.New("origin must be http://127.0.0.1:PORT, http://localhost:PORT, http://[::1]:PORT or the service's public origin (https://HOST[:PORT], or http://HOST[:PORT] for plain HTTP)")
 	}
 	token := httpapi.NewToken()
-	if err := s.IssueLaunchToken(ctx, user, httpapi.TokenHash(token), launchTTL); err != nil {
+	if err := issue(httpapi.TokenHash(token)); err != nil {
 		return "", fmt.Errorf("cannot issue login link: %w", err)
 	}
 	return origin + "/#launch=" + token, nil
@@ -256,6 +264,11 @@ func issueLoginURL(ctx context.Context, s *postgres.Store, user, origin string) 
 // login URL to path with mode 0600 via a same-directory rename, so an existing
 // symlink at path is replaced rather than followed. The token is not printed.
 func writeLoginLink(ctx context.Context, s *postgres.Store, user, origin, path string, out io.Writer) error {
+	return writeLink(origin, path, out, func(tokenSHA256 string) error { return s.IssueLaunchToken(ctx, user, tokenSHA256, launchTTL) })
+}
+
+// writeLink is writeLoginLink for any issue (see loginURL).
+func writeLink(origin, path string, out io.Writer, issue func(tokenSHA256 string) error) error {
 	if !loginOrigin(origin) {
 		return errors.New("origin must be http://127.0.0.1:PORT, http://localhost:PORT, http://[::1]:PORT or the service's public origin (https://HOST[:PORT], or http://HOST[:PORT] for plain HTTP)")
 	}
@@ -276,7 +289,7 @@ func writeLoginLink(ctx context.Context, s *postgres.Store, user, origin, path s
 		_ = tmp.Close()
 		return errors.New("cannot restrict login-link file permissions")
 	}
-	link, err := issueLoginURL(ctx, s, user, origin)
+	link, err := loginURL(origin, issue)
 	if err != nil {
 		_ = tmp.Close()
 		return err
@@ -296,34 +309,46 @@ func writeLoginLink(ctx context.Context, s *postgres.Store, user, origin, path s
 	return nil
 }
 
+// linkFlags are the --output and --origin flags of a command that writes a
+// login link (login-link, user enable --reset-password).
+func linkFlags(fs *flag.FlagSet, output, origin *string) {
+	fs.StringVar(output, "output", filepath.Join(".codeye", "login-link"), "")
+	fs.StringVar(origin, "origin", "http://127.0.0.1:7331", "")
+}
+
+// serviceLinkTarget: against the service's installation a link goes where
+// start puts its own, and points at the address the service answers on,
+// unless --output or --origin was given.
+func serviceLinkTarget(ctx context.Context, fs *flag.FlagSet, output, origin *string) {
+	if !useServiceDatabase(ctx) {
+		return
+	}
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if path, err := instanceConfigPath(configPathOf(ctx)); err == nil {
+		if cfg, err := instance.Load(path, knownTools()); err == nil {
+			layout := completeConfig(cfg)
+			if !given["output"] {
+				*output = layout.LoginLink()
+			}
+			if !given["origin"] {
+				*origin = cfg.ServiceOrigin()
+			}
+		}
+	}
+}
+
 func loginLink(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var user, output, origin string
 	fs, ok := parseSet("login-link", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&user, "user", "", "")
-		fs.StringVar(&output, "output", filepath.Join(".codeye", "login-link"), "")
-		fs.StringVar(&origin, "origin", "http://127.0.0.1:7331", "")
+		linkFlags(fs, &output, &origin)
 	})
 	if !ok || user == "" || output == "" {
 		fmt.Fprintln(stderr, "--user is required")
 		return 2
 	}
-	if useServiceDatabase(ctx) {
-		// Against the service's installation the link goes where start puts
-		// its own, and points at the address the service answers on.
-		given := map[string]bool{}
-		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-		if path, err := instanceConfigPath(configPathOf(ctx)); err == nil {
-			if cfg, err := instance.Load(path, knownTools()); err == nil {
-				layout := completeConfig(cfg)
-				if !given["output"] {
-					output = layout.LoginLink()
-				}
-				if !given["origin"] {
-					origin = cfg.ServiceOrigin()
-				}
-			}
-		}
-	}
+	serviceLinkTarget(ctx, fs, &output, &origin)
 	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
 		if err := writeLoginLink(ctx, s, user, origin, output, out); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -482,6 +507,7 @@ func serveOn(ctx, startCtx context.Context, store *postgres.Store, c serveConfig
 		if c.instanceConfig != "" {
 			cfg.Instance.RuntimePaths = managedRuntimePaths{path: c.instanceConfig, layout: instance.Layout{Root: c.stateDir}}
 			cfg.Instance.OpenCode = newManagedOpenCode(c.instanceConfig, c.stateDir, c.offline, c.caBundle)
+			cfg.Instance.GitHubCredentials = managedGitHubCredentials{path: c.instanceConfig, stateDir: c.stateDir}
 		}
 	}
 	srv, err := httpapi.New(cfg, store)

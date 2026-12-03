@@ -2,9 +2,10 @@ import { parseAnalysisReport, reportURL } from './analysisReport';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
+import { parseGitHubCredential, parseGitHubCredentials } from './githubCredentials';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
-  parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
+  parseEnabledUser, parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
 } from './accounts';
 // Same-origin client for the CODEYE control API (docs/API.md, api/openapi.yaml).
 // Credentials are the HttpOnly session cookie, which the browser attaches itself.
@@ -368,6 +369,9 @@ export function createApi(options: ApiOptions = {}) {
     // current_password is sent only when the user has one (has_password).
     changePassword: (body: { current_password?: string; new_password: string }) =>
       json({ method: 'POST', path: '/api/v1/session/password', body }, parseSession),
+    // A login-link-only user (the first administrator) chooses the email and password it signs in with.
+    setLoginEmail: (email: string, password: string) =>
+      json({ method: 'POST', path: '/api/v1/session/email', body: { email, new_password: password } }, parseSession),
     // ---- project members and project audit (owner and manager) ----
     listMembers: (projectId: string, signal?: AbortSignal) => json({ method: 'GET', path: `${project(projectId)}/members`, signal }, parseMembers),
     addMember: (projectId: string, identifier: string, role: MemberRole) =>
@@ -383,6 +387,7 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'GET', path: `/api/v1/admin/users?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, signal }, parseUserPage),
     createUser: (body: CreateUserBody) => json({ method: 'POST', path: '/api/v1/admin/users', body }, parseUserWithLink),
     disableUser: (id: string) => json({ method: 'POST', path: `${adminUser(id)}/disable` }, parseUser),
+    enableUser: (id: string, resetPassword: boolean) => json({ method: 'POST', path: `${adminUser(id)}/enable`, body: { reset_password: resetPassword } }, parseEnabledUser),
     setUserAdmin: (id: string, isAdmin: boolean) => json({ method: 'PUT', path: `${adminUser(id)}/admin`, body: { is_admin: isAdmin } }, parseUser),
     resetPassword: (id: string) => json({ method: 'POST', path: `${adminUser(id)}/password-reset` }, parseUserWithLink),
     listAdminSourceRoots: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/source-roots', signal }, parseAdminSourceRoots),
@@ -393,6 +398,9 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'PUT', path: `/api/v1/admin/source-roots/${encodeURIComponent(rootId)}/everyone`, body: { everyone } }, () => undefined),
     listAdminProviders: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/providers', signal }, parseAdminProviders),
     addProvider: (host: string) => json({ method: 'POST', path: '/api/v1/admin/providers', body: { host } }, parseAdminProvider),
+    listGitHubCredentials: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/github-credentials', signal }, parseGitHubCredentials),
+    // Sends the start's check (GET /user with the stored token) once more; at most once a minute per host.
+    checkGitHubCredential: (host: string) => json({ method: 'POST', path: '/api/v1/admin/github-credentials/check', body: { host } }, parseGitHubCredential),
     getSettings: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/settings', signal }, parseSettings),
     putSettings: (patch: Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts'>>) =>
       json({ method: 'PUT', path: '/api/v1/admin/settings', body: patch }, parseSettings),

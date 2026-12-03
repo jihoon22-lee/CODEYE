@@ -51,9 +51,10 @@ var usageGroups = []usageGroup{
 	{"Administration of a separately run controller and nodes (CODEYE_DATABASE_URL), or of the service (--config)", []usageEntry{
 		{"migrate", "codeye migrate", ""},
 		{"user create", "codeye user create [--name NAME] [--username NAME [--password-file PATH]] [--admin] [--config PATH]", ""},
-		{"user passwd", "codeye user passwd (--id USER_ID | --username NAME) [--password-file PATH] [--must-change] [--config PATH]", ""},
+		{"user passwd", "codeye user passwd (--id USER_ID | --username NAME) [--password-file PATH] [--must-change | --email ADDRESS] [--config PATH]", "With --email, a user that signs in only with login links (the first administrator) gets this email and the password."},
 		{"user list", "codeye user list [--config PATH]", ""},
 		{"user disable", "codeye user disable (--id USER_ID | --username NAME) [--config PATH]", ""},
+		{"user enable", "codeye user enable (--id USER_ID | --username NAME) [--reset-password [--output PATH] [--origin URL]] [--config PATH]", "Without --reset-password the earlier password works again; with it the same step clears the password and writes a single-use reset link (as login-link does)."},
 		{"user admin", "codeye user admin (--id USER_ID | --username NAME) (--set | --unset) [--config PATH]", ""},
 		{"source-root add", "codeye source-root add --label LABEL --path ABSOLUTE_DIR [--config PATH]", ""},
 		{"source-root grant", "codeye source-root grant --root ROOT_ID --user USER_ID [--config PATH]", ""},

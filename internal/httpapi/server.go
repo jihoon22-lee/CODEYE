@@ -44,12 +44,17 @@ type Store interface {
 	RegisterAccount(ctx context.Context, in postgres.Registration) (postgres.Session, error)
 	PasswordLogin(ctx context.Context, in postgres.PasswordLogin) (postgres.Session, error)
 	ChangePassword(ctx context.Context, in postgres.PasswordChange) (postgres.Session, error)
+	SetLoginEmail(ctx context.Context, in postgres.LoginEmail) (postgres.Session, error)
 	SessionByTokenHash(ctx context.Context, tokenSHA256 string) (postgres.Session, error)
 	RevokeSession(ctx context.Context, id string) error
 	// Accounts and access (administrators; the store re-checks the role).
 	ListUsers(ctx context.Context, by postgres.Principal, cursor string, limit int) (postgres.UserPage, error)
 	CreateAccount(ctx context.Context, by postgres.Principal, in postgres.NewAccount) (postgres.User, error)
 	DisableAccount(ctx context.Context, by postgres.Principal, id string) (postgres.User, error)
+	EnableAccount(ctx context.Context, by postgres.Principal, id string, reset *postgres.ResetLink) (postgres.User, error)
+	GitHubChecks(ctx context.Context, by postgres.Principal) (map[string]postgres.GitHubCheck, error)
+	ReserveGitHubCheck(ctx context.Context, by postgres.Principal, host string, interval time.Duration) error
+	RecordGitHubCheck(ctx context.Context, by postgres.Principal, host, result, login string) error
 	SetAdmin(ctx context.Context, by postgres.Principal, id string, admin bool) (postgres.User, error)
 	ResetPassword(ctx context.Context, by postgres.Principal, id, tokenSHA256 string, ttl time.Duration) (postgres.User, error)
 	ListSourceRootAccess(ctx context.Context, by postgres.Principal) ([]postgres.SourceRootAccess, error)

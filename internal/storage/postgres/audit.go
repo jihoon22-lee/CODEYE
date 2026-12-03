@@ -33,8 +33,10 @@ const (
 	AuditPasswordSet           = "auth.password_set"
 	AuditPasswordReset         = "auth.password_reset"
 	AuditLoginLinkIssued       = "auth.login_link_issued"
+	AuditLoginEmailSet         = "auth.login_email_set"
 	AuditUserCreated           = "user.created"
 	AuditUserDisabled          = "user.disabled"
+	AuditUserEnabled           = "user.enabled"
 	AuditAdminGranted          = "user.admin_granted"
 	AuditAdminRevoked          = "user.admin_revoked"
 	AuditSourceRootAdded       = "source_root.added"
@@ -45,6 +47,7 @@ const (
 	AuditServiceSettingsSet    = "service.settings_set"
 	AuditGitHubTokenSet        = "account.github_token_set"
 	AuditGitHubTokenRemoved    = "account.github_token_removed"
+	AuditGitHubChecked         = "github.credential_checked"
 	AuditProjectRegistered     = "project.registered"
 	AuditProjectRevised        = "project.revised"
 	AuditMemberSet             = "project.member_set"
@@ -316,7 +319,7 @@ var auditActions = map[string]bool{
 	AuditPoolPolicySet: true, AuditSchedulerLimitsSet: true, AuditArtifactQuotaSet: true, AuditStaleRejected: true,
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
 	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
-	AuditProjectUnarchived: true, AuditProjectDeleted: true,
+	AuditProjectUnarchived: true, AuditProjectDeleted: true, AuditLoginEmailSet: true, AuditUserEnabled: true, AuditGitHubChecked: true,
 }
 
 // AuditActions lists the closed action vocabulary.

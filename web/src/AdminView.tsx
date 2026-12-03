@@ -6,6 +6,7 @@ import { ApiError, type Api, type ServiceAddress, type ServiceAddressKind, type 
 import { CopyText } from './CopyText';
 import { AuditLog, type ActorOption } from './AuditLog';
 import { describeError, shorten, type ErrorText } from './format';
+import { GitHubCredentials } from './GitHubCredentials';
 import { ko as t } from './locales/ko';
 import { RuntimePathForm } from './RuntimePathForm';
 import { OpenCodeSettings } from './OpenCodeSettings';
@@ -31,12 +32,15 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
   const [users, setUsers] = useState<UsersState>({ items: [], truncated: false, error: null, loading: true });
   const [loads, setLoads] = useState(0);
   const reloadUsers = useCallback(() => setLoads(n => n + 1), []);
+  // A read of the user list is in flight: opening the tab again does not start another.
+  const usersReading = useRef(false);
   const s = t.accounts.admin;
   // A 403 here means the admin role is gone: re-read the session so the area disappears.
   const forbidden = useCallback(() => { void controller.refresh(); }, [controller]);
 
   useEffect(() => {
     const abort = new AbortController();
+    usersReading.current = true;
     (async () => {
       setUsers(u => ({ ...u, loading: true, error: null }));
       const items: UserView[] = [];
@@ -52,8 +56,8 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
       if (abort.signal.aborted) return;
       setUsers(u => ({ ...u, error: describeError(e), loading: false }));
       if (e instanceof ApiError && e.status === 403) forbidden();
-    });
-    return () => abort.abort();
+    }).finally(() => { if (!abort.signal.aborted) usersReading.current = false; });
+    return () => { abort.abort(); usersReading.current = false; };
   }, [api, loads, forbidden]);
 
   const actors: ActorOption[] = users.items.map(u => ({ id: u.id, label: userLabel(u) }));
@@ -61,6 +65,20 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
   // The settings carry the service addresses and the switches of the service tab.
   const settings = useAdminList<ServiceSettings>(useCallback(signal => api.getSettings(signal).then(x => [x]), [api]), forbidden);
   const current = settings.items?.[0] ?? null;
+
+  // Opening a tab re-reads what it shows, so a person who signed up or a switch another administrator changed
+  // while this screen stayed open appears without reloading the page. The tabs whose component mounts on
+  // opening (runtimes, OpenCode, Git providers, audit) already read on mount; the user list and the settings
+  // live here. The rows shown stay while the re-read runs, and a read in flight is not started twice.
+  const { refresh: refreshSettings } = settings;
+  const opened = useRef(tab);
+  useEffect(() => {
+    if (opened.current === tab) return;
+    opened.current = tab;
+    // The audit tab's actor picker lists the users too.
+    if ((tab === 'users' || tab === 'audit') && !usersReading.current) reloadUsers();
+    if (tab === 'service') refreshSettings();
+  }, [tab, reloadUsers, refreshSettings]);
 
   return <>
     <section className="page-head" aria-labelledby="admin-title">
@@ -79,7 +97,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
       </div>}
       {tab === 'service' && current?.service_origin && current.service_addresses.length > 1 && <ServiceAddresses addresses={current.service_addresses} />}
       {tab === 'users' && <AdminUsers api={api} me={me} users={users} onChanged={reloadUsers} onForbidden={forbidden} />}
-      {tab === 'service' && <ServiceSwitches api={api} settings={current} error={settings.error} reload={settings.reload} onSaved={settings.set} onForbidden={forbidden} />}
+      {tab === 'service' && <ServiceSwitches api={api} settings={current} error={settings.error} loading={settings.loading} reload={settings.reload} onSaved={settings.set} onForbidden={forbidden} />}
       {tab === 'runtimes' && <RuntimePathForm api={api} onForbidden={forbidden} />}
       {tab === 'opencode' && <OpenCodeSettings api={api} onForbidden={forbidden} />}
       {tab === 'providers' && <Providers api={api} onForbidden={forbidden} />}
@@ -88,14 +106,19 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
   </>;
 }
 
+// items stay as they were while a re-read runs (loading); refresh re-reads unless a read is already in flight.
 function useAdminList<T>(load: (signal: AbortSignal) => Promise<T[]>, onForbidden: () => void) {
   const [items, setItems] = useState<T[] | null>(null);
   const [error, setError] = useState<ErrorText | null>(null);
+  const [loading, setLoading] = useState(true);
   const [loads, setLoads] = useState(0);
+  const reading = useRef(false);
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
     const abort = new AbortController();
+    reading.current = true;
+    setLoading(true);
     loadRef.current(abort.signal).then(
       value => { setItems(value); setError(null); },
       e => {
@@ -103,13 +126,19 @@ function useAdminList<T>(load: (signal: AbortSignal) => Promise<T[]>, onForbidde
         setError(describeError(e));
         if (e instanceof ApiError && e.status === 403) onForbidden();
       },
-    );
-    return () => abort.abort();
+    ).finally(() => {
+      if (abort.signal.aborted) return;
+      reading.current = false;
+      setLoading(false);
+    });
+    return () => { abort.abort(); reading.current = false; };
   }, [loads, onForbidden]);
-  return { items, error, reload: useCallback(() => setLoads(n => n + 1), []), set: useCallback((value: T[]) => setItems(value), []) };
+  const reload = useCallback(() => setLoads(n => n + 1), []);
+  const refresh = useCallback(() => { if (!reading.current) setLoads(n => n + 1); }, []);
+  return { items, error, loading, reload, refresh, set: useCallback((value: T[]) => setItems(value), []) };
 }
 
-function ServiceSwitches({ api, settings, error, reload, onSaved, onForbidden }: { api: Api; settings: ServiceSettings | null; error: ErrorText | null; reload: () => void; onSaved: (v: ServiceSettings[]) => void; onForbidden: () => void }) {
+function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onForbidden }: { api: Api; settings: ServiceSettings | null; error: ErrorText | null; loading: boolean; reload: () => void; onSaved: (v: ServiceSettings[]) => void; onForbidden: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<ErrorText | null>(null);
   const [done, setDone] = useState(false);
@@ -135,14 +164,14 @@ function ServiceSwitches({ api, settings, error, reload, onSaved, onForbidden }:
       onChange={e => void change(key, e.target.checked)} /> {label}{busy === key ? ` ${s.settingsSaving}` : ''}</label>
     <small id={`switch-${key}-help`} className="small">{help}</small>
   </div>;
-  return <>
+  return <div aria-busy={loading}>
     <h3>{s.switches}</h3>
     <p className="small">{s.switchesNote}</p>
     {box('others_model_review', s.othersModelReview, s.othersModelReviewHelp)}
     {box('others_build_scripts', s.othersBuildScripts, s.othersBuildScriptsHelp)}
     <div aria-live="polite">{done && <p role="status">{s.changed}</p>}</div>
     {saveError && <ErrorNote error={saveError} />}
-  </>;
+  </div>;
 }
 
 function AddProvider({ api, onAdded, onForbidden }: { api: Api; onAdded: () => void; onForbidden: () => void }) {
@@ -191,6 +220,7 @@ function Providers({ api, onForbidden }: { api: Api; onForbidden: () => void }) 
   return <>
     <p className="small">{s.providersIntro}</p>
     <AddProvider api={api} onAdded={reload} onForbidden={onForbidden} />
+    <GitHubCredentials api={api} onForbidden={onForbidden} />
     {error && <LoadError error={error} prefix={s.providersLoadFailed} onRetry={reload} retryLabel={s.reload} />}
     {items === null && !error && <Skeleton label={s.loading} shape="table" />}
     {items?.length === 0 && <p>{s.providersEmpty}</p>}

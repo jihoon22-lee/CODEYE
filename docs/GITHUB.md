@@ -44,7 +44,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
    }
    ```
 
-3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다. `codeye status`와 `codeye doctor --config`는 호스트별 인증정보 상태를 `configured`(저장됨), `missing`(토큰 출처는 있으나 저장된 것이 없음), `unreadable`(저장된 파일이나 토큰 파일을 읽을 수 없음)로 보인다. 값은 보이지 않는다. 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다. 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
+3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다. `codeye status`와 `codeye doctor --config`는 호스트별 인증정보 상태를 `configured`(저장됨), `missing`(토큰 출처는 있으나 저장된 것이 없음), `unreadable`(저장된 파일이나 토큰 파일을 읽을 수 없음)로 보인다. 값은 보이지 않는다. 관리자는 웹의 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**에서 같은 상태와 사유, 마지막 확인(서비스 시작이나 관리자가 저장된 토큰으로 보낸 `GET /user`의 결과·시각·주체)을 본다. **다시 확인**은 같은 요청을 한 번 더 보내고(호스트마다 1분에 한 번) 인증정보 파일은 바꾸지 않는다. 토큰의 scope·저장소별 권한은 확인하지 않는다. 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다. 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
 
 서비스는 시작 시 호스트별 `GET /user`로 계정을 확인한다. 401로 거부된 토큰은 저장하지 않는다. 인증이 필요한 소스에서 읽기 권한을 확인하지 못하면 `source_auth_required`, 연결에 실패하면 `source_unreachable`이 보고된다. `GH_TOKEN`·`GITHUB_TOKEN`은 설정에 지정한 경우에만 사용하며 `gh` 로그인과 기존 웹 사용자별 토큰은 사용하지 않는다.
 

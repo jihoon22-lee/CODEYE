@@ -39,6 +39,8 @@ export type UserPage = { items: UserView[]; next_cursor: string | null };
 // The one-time login link is answered once; callers keep it in component state only.
 export type LoginLink = { url: string; expires_at: string };
 export type UserWithLink = { user: UserView; login_link: LoginLink };
+// POST /admin/users/{id}/enable: the reset's link when reset_password was chosen.
+export type EnabledUser = { user: UserView; login_link: LoginLink | null };
 export type CreateUserBody = { username: string; display_name?: string; is_admin?: boolean };
 
 export type SourceRootGrant = { user_id: string; username: string | null; granted_at: string };
@@ -67,15 +69,15 @@ export type AuditFilter = { since?: string; until?: string; actor?: string; acti
 // The closed action list of api/openapi.yaml AuditAction, in its order.
 export const AUDIT_ACTIONS = [
   'auth.login_succeeded', 'auth.login_failed', 'auth.login_throttled', 'auth.logout', 'auth.password_changed',
-  'auth.password_change_failed', 'auth.password_set', 'auth.password_reset', 'auth.login_link_issued',
-  'user.created', 'user.disabled', 'user.admin_granted', 'user.admin_revoked',
+  'auth.password_change_failed', 'auth.password_set', 'auth.password_reset', 'auth.login_link_issued', 'auth.login_email_set',
+  'user.created', 'user.disabled', 'user.enabled', 'user.admin_granted', 'user.admin_revoked',
   'source_root.added', 'source_root.granted', 'source_root.grant_revoked', 'provider.added',
   'project.registered', 'project.revised', 'project.member_set', 'project.member_removed',
   'run.requested', 'run.cancel_requested', 'report.exported', 'finding_review.recorded', 'finding_issue.created',
   'schedule.created', 'schedule.updated', 'schedule.deleted',
   'node.enrollment_token_created', 'node.enrollment_token_revoked', 'node.enrolled', 'node.revoked',
   'pool.policy_set', 'scheduler.limits_set', 'scheduler.artifact_quota_set', 'attempt.stale_rejected',
-  'source_root.everyone_set', 'service.settings_set', 'account.github_token_set', 'account.github_token_removed',
+  'source_root.everyone_set', 'service.settings_set', 'account.github_token_set', 'account.github_token_removed', 'github.credential_checked',
   'project.renamed', 'project.archived', 'project.unarchived', 'project.deleted',
 ] as const;
 
@@ -171,6 +173,10 @@ export function parseUser(v: unknown): UserView {
 export function parseUserPage(v: unknown): UserPage {
   const o = rec(v);
   return { items: list(o.items, parseUser), next_cursor: cursor(o.next_cursor) };
+}
+export function parseEnabledUser(v: unknown): EnabledUser {
+  const o = rec(v);
+  return o.login_link === null ? { user: parseUser(o.user), login_link: null } : parseUserWithLink(v);
 }
 export function parseUserWithLink(v: unknown): UserWithLink {
   const o = rec(v);

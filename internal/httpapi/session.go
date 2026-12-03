@@ -208,6 +208,41 @@ func (s *Server) deleteSession(q *request) {
 	q.w.WriteHeader(http.StatusNoContent)
 }
 
+// POST /session/email: {email, new_password}. A login-link-only user (no
+// username, no email; the first administrator `codeye up` creates) chooses
+// the email and password it signs in with from now on. The rules are those
+// of registration; the other sessions and unused login links of the user
+// end, this session stays.
+func (s *Server) setLoginEmail(q *request) {
+	body, ok := q.readBody()
+	if !ok {
+		return
+	}
+	var in struct {
+		Email    *string `json:"email"`
+		Password *string `json:"new_password"`
+	}
+	if domain.DecodeStrict(body, &in) != nil || in.Email == nil || in.Password == nil {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", `body must be {"email": string, "new_password": string}`, false)
+		return
+	}
+	ctx, cancel := q.ctx()
+	defer cancel()
+	sess, err := s.store.SetLoginEmail(ctx, postgres.LoginEmail{SessionID: q.session.ID, UserID: q.session.UserID, Email: *in.Email, Password: *in.Password})
+	switch {
+	case errors.Is(err, postgres.ErrEmailTaken):
+		writeError(q.w, q.r, http.StatusConflict, "EMAIL_TAKEN", "the email address is already registered", false)
+	case errors.Is(err, postgres.ErrHasLoginIdentifier):
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the account already has a login identifier; change the password with POST /session/password", false)
+	case errors.Is(err, domain.ErrInvalid):
+		writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "a valid email address and a password that meets the policy (12 to 256 characters, distinct from the email and display name) are required", false)
+	case err != nil:
+		s.storeError(q, err)
+	default:
+		writeJSON(q.w, http.StatusOK, viewSession(sess, q.cookie))
+	}
+}
+
 // POST /session/password: {current_password?, new_password}. The current
 // password is required when the user has one. The other sessions of the
 // user are revoked; this session stays and its response clears

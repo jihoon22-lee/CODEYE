@@ -183,6 +183,56 @@ func userDisable(ctx context.Context, args []string, out, stderr io.Writer) int 
 	})
 }
 
+// userEnable lets a disabled user sign in again (the API's
+// POST /admin/users/{id}/enable as the operator).
+func userEnable(ctx context.Context, args []string, out, stderr io.Writer) int {
+	var id, username, output, origin string
+	var reset bool
+	fs, ok := parseSet("user enable", args, stderr, func(fs *flag.FlagSet) {
+		userFlags(fs, &id, &username)
+		fs.BoolVar(&reset, "reset-password", false, "")
+		linkFlags(fs, &output, &origin)
+	})
+	if !ok || !oneUser(id, username, stderr) {
+		return 2
+	}
+	serviceLinkTarget(ctx, fs, &output, &origin)
+	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
+		u, ok := findUser(ctx, s, id, username, stderr)
+		if !ok {
+			return 1
+		}
+		if reset {
+			// One transaction enables the user, clears its password and issues
+			// the reset link: the earlier password never works again.
+			err := writeLink(origin, output, out, func(tokenSHA256 string) error {
+				_, err := s.EnableAccount(ctx, postgres.OperatorPrincipal(), u.ID, &postgres.ResetLink{TokenSHA256: tokenSHA256, TTL: launchTTL})
+				return err
+			})
+			switch {
+			case errors.Is(err, postgres.ErrResetNeedsUsername):
+				fmt.Fprintln(stderr, "the user signs in with login links only and has no password to reset; run without --reset-password")
+				return 1
+			case err != nil:
+				fmt.Fprintln(stderr, "cannot enable user:", err)
+				return 1
+			}
+			fmt.Fprintln(out, "user enabled with its password cleared; it signs in once with that link and sets a new password")
+			return 0
+		}
+		if u.DisabledAt == nil {
+			fmt.Fprintln(out, "user is already enabled; nothing changed")
+			return 0
+		}
+		if _, err := s.EnableAccount(ctx, postgres.OperatorPrincipal(), u.ID, nil); err != nil {
+			fmt.Fprintln(stderr, "cannot enable user:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "user enabled; its earlier password works again (old sessions and links stay ended); use --reset-password to make it choose a new one")
+		return 0
+	})
+}
+
 func userAdmin(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var id, username string
 	var set, unset bool
@@ -220,19 +270,27 @@ func userAdmin(ctx context.Context, args []string, out, stderr io.Writer) int {
 }
 
 func userPasswd(ctx context.Context, args []string, out, stderr io.Writer) int {
-	var id, username, pwFile string
+	var id, username, pwFile, email string
 	var mustChange bool
 	if !parse("user passwd", args, stderr, func(fs *flag.FlagSet) {
 		userFlags(fs, &id, &username)
 		fs.StringVar(&pwFile, "password-file", "", "")
 		fs.BoolVar(&mustChange, "must-change", false, "")
+		fs.StringVar(&email, "email", "", "")
 	}) || !oneUser(id, username, stderr) {
+		return 2
+	}
+	if email != "" && mustChange {
+		fmt.Fprintln(stderr, "--email sets the password the user chose; it does not take --must-change")
 		return 2
 	}
 	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
 		u, ok := findUser(ctx, s, id, username, stderr)
 		if !ok {
 			return 1
+		}
+		if email != "" {
+			return userLoginEmail(ctx, s, u, email, pwFile, out, stderr)
 		}
 		identifier := u.Email
 		if u.Username != nil {
@@ -263,6 +321,45 @@ func userPasswd(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(out, "password set; the user's sessions are revoked")
 		return 0
 	})
+}
+
+// userLoginEmail gives a login-link-only user (the first administrator
+// `codeye up` creates) an email and a password to sign in with; login links
+// from codeye open still work for it.
+func userLoginEmail(ctx context.Context, s *postgres.Store, u postgres.User, email, pwFile string, out, stderr io.Writer) int {
+	if u.Username != nil || u.Email != nil || u.DisabledAt != nil {
+		fmt.Fprintln(stderr, "--email is for an enabled user that signs in only with login links (no username or email yet)")
+		return 1
+	}
+	n, err := account.NormalizeEmail(email)
+	if err != nil {
+		fmt.Fprintln(stderr, "--email must be a single address with a DNS domain")
+		return 2
+	}
+	pw, err := readPassword(pwFile, stderr, true)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	display := ""
+	if u.DisplayName != nil {
+		display = *u.DisplayName
+	}
+	h, err := derivePassword(pw, n, display)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if _, err := s.SetOperatorLoginEmail(ctx, u.ID, n, h); err != nil {
+		if errors.Is(err, postgres.ErrEmailTaken) {
+			fmt.Fprintln(stderr, "cannot set the email: another account uses it")
+		} else {
+			fmt.Fprintln(stderr, "cannot set the email:", err)
+		}
+		return 1
+	}
+	fmt.Fprintln(out, "email and password set; the user signs in with them (login links from codeye open still work); its sessions are revoked")
+	return 0
 }
 
 func userList(ctx context.Context, args []string, out, stderr io.Writer) int {

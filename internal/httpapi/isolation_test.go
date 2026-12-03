@@ -172,9 +172,19 @@ func isoCases() map[string]isoCase {
 			}
 			return map[string]string{"launch_token": token}
 		}},
-		"session.get":       {need: signedIn, ok: 200},
-		"session.delete":    {need: signedIn, ok: 204, disposable: freshNamed},
-		"session.password":  {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
+		"session.get":      {need: signedIn, ok: 200},
+		"session.delete":   {need: signedIn, ok: 204, disposable: freshNamed},
+		"session.password": {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
+		// A login-link-only user (like the first administrator) of its own per request.
+		"session.email": {need: signedIn, ok: 200, disposable: func(w *isoWorld) user {
+			id, err := w.e.store.CreateUserNamed(context.Background(), "")
+			if err != nil {
+				w.e.t.Fatal(err)
+			}
+			return w.e.login(id)
+		}, body: func(w *isoWorld) any {
+			return map[string]string{"email": w.name("first") + "@example.test", "new_password": "a long enough passphrase"}
+		}},
 		"source_roots.list": {need: signedIn, ok: 200},
 		"providers.list":    {need: signedIn, ok: 200},
 		"projects.list":     {need: signedIn, ok: 200},
@@ -249,6 +259,13 @@ func isoCases() map[string]isoCase {
 		"admin.users.create":    {need: adminRole, ok: 201, body: func(w *isoWorld) any { return map[string]string{"username": w.name("a")} }},
 		"admin.users.disable":   {need: adminRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.namedUser()} }},
 		"admin.users.set_admin": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.namedUser()} }, body: func(*isoWorld) any { return map[string]bool{"is_admin": true} }},
+		"admin.users.enable": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string {
+			u := w.namedUser()
+			if err := w.e.store.DisableUser(context.Background(), u); err != nil {
+				w.e.t.Fatal(err)
+			}
+			return []string{u}
+		}, body: func(*isoWorld) any { return map[string]bool{"reset_password": true} }},
 		"admin.users.reset_password": {need: adminRole, ok: 200, ids: func(w *isoWorld) []string {
 			return []string{w.e.account(w.name("r"), "a long enough passphrase", false)}
 		}},
@@ -262,7 +279,11 @@ func isoCases() map[string]isoCase {
 			return []string{w.f.root.ID, u}
 		}},
 		"admin.providers.list": {need: adminRole, ok: 200},
-		"audit.list":           {need: adminRole, ok: 200},
+		// This world's controller manages no installation: the list says so,
+		// and a re-check is refused before anything is sent or written.
+		"admin.github_credentials.list":  {need: adminRole, ok: 200},
+		"admin.github_credentials.check": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
+		"audit.list":                     {need: adminRole, ok: 200},
 		// Each actor stores a token of its own (the fake GitHub knows whose).
 		"admin.source_roots.create": {need: adminRole, ok: 201, body: func(w *isoWorld) any {
 			return map[string]any{"path": w.e.t.TempDir(), "label": w.name("folder"), "everyone": true}

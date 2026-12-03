@@ -445,6 +445,7 @@ def check_account_contracts() -> None:
     session, with_link, member, page = (api_validator(n) for n in ("SessionView", "UserWithLink", "Member", "AuditPage"))
     registration = api_validator("Registration")
     role = api_validator("ProjectRole")
+    credential = api_validator("GitHubCredential")
 
     def check(doc: dict) -> None:
         session.validate(doc["session"])
@@ -473,6 +474,12 @@ def check_account_contracts() -> None:
             ensure(set(item["detail"]) <= vocabulary["detail_keys"], "Audit detail key outside the allowlist: " + item["action"])
             ensure((item["actor_kind"] == "user") <= (item["actor_user_id"] is not None), "User actor without a user")
             ensure((item["target_type"] is None) == (item["target_id"] is None), "Audit target pair")
+        creds = doc["github_credentials"]
+        ensure(creds["managed"] is True and creds["check_interval_seconds"] >= 1, "GitHub credential list header")
+        for item in creds["items"]:
+            credential.validate(item)
+            ensure(item["can_check"] == (item["state"] in ("configured", "stored_unchecked")), "Only a stored token can be checked again")
+            ensure((item["state"] == "configured") == (item["reason"] is None), "A GitHub credential state other than configured has a reason")
 
     check(example)
     negatives = 0
@@ -496,6 +503,9 @@ def check_account_contracts() -> None:
         ("viewer that can run", lambda d: d["project_role"].update(role="viewer")),
         ("audit page oldest first", lambda d: d["audit"]["items"].reverse()),
         ("user actor without a user", lambda d: d["audit"]["items"][0].update(actor_user_id=None)),
+        ("GitHub credential with its token", lambda d: d["github_credentials"]["items"][0].update(token="ghp_example")),
+        ("GitHub credential state outside the vocabulary", lambda d: d["github_credentials"]["items"][0].update(state="valid")),
+        ("re-check offered without a stored token", lambda d: d["github_credentials"]["items"][1].update(can_check=True)),
     ):
         bad = copy.deepcopy(example)
         edit(bad)

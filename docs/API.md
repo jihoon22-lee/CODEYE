@@ -53,7 +53,7 @@
   - 비밀번호: 이메일의 앞뒤 공백과 대소문자, 기존 사용자 이름의 대소문자는 무시한다. 없는 사용자·틀린 비밀번호·비활성·비밀번호 없는 사용자는 모두 같은 401 `login identifier or password is incorrect`다. 실패가 한도를 넘으면 429 `RATE_LIMITED`이고 `Retry-After` 헤더와 `details.retry_after_seconds`가 같은 초다. 429 동안은 맞는 비밀번호도 거절한다. 서버의 KDF 계산 자리가 3초 안에 나지 않으면 503 `UNAVAILABLE`이고 시도로 세지 않는다.
 - 응답은 201 [`SessionView`](../api/openapi.yaml)와 세션 cookie다. 이메일로 가입한 계정은 `email`을 포함한다. `password_reset`은 관리자가 한 가장 최근의 비밀번호 재설정(재설정 뒤 30일 동안, 아니면 null)이며 `reset_at`, `reset_by_user_id`, `reset_by_username`을 담는다. 로그인 횟수와 무관하게 30일 동안 나오고 지우는 경로는 없다.
 - cookie는 평문(loopback과 공개 평문 HTTP)에서 `codeye_session`, TLS에서 `__Host-codeye_session`(Secure)이다. HttpOnly, SameSite=Strict, Path=/, 절대 만료 12시간이며 sliding 연장은 없다. 만료는 DB 시각으로 판단한다. TLS 서버는 평문 이름의 cookie를 읽지 않는다.
-- `GET /session`은 같은 형태의 현재 세션을 준다. `DELETE /session`은 세션을 폐기하고 cookie를 지운다(204, CSRF 필요). 사용자 비활성화(`codeye user disable`, `POST /admin/users/{id}/disable`)와 비밀번호 재설정은 그 사용자의 모든 세션을 폐기한다.
+- `GET /session`은 같은 형태의 현재 세션을 준다. `DELETE /session`은 세션을 폐기하고 cookie를 지운다(204, CSRF 필요). 사용자 비활성화(`codeye user disable`, `POST /admin/users/{id}/disable`)와 비밀번호 재설정은 그 사용자의 모든 세션을 폐기한다. 되살리기(`POST /admin/users/{id}/enable`)는 폐기한 세션을 되돌리지 않는다.
 
 ### 비밀번호 변경
 
@@ -61,6 +61,12 @@
 - 새 비밀번호가 규칙(12~256자, 이메일·사용자 이름·표시 이름과 다름, 한 문자 반복 아님)을 어기면 422 `VALIDATION_FAILED`이고 시도로 세지 않는다. 현재 비밀번호가 틀리면 403 `PASSWORD_INCORRECT`이고 로그인 실패 한도에 센다(넘으면 429). 로그인 링크 전용 계정, 확인 뒤 비밀번호가 바뀐 경우는 409다.
 - 성공하면 200 `SessionView`(`must_change_password: false`, `has_password: true`)이고 그 사용자의 다른 세션과 쓰지 않은 로그인 링크는 모두 끝난다. 이 세션과 cookie는 그대로다.
 - `must_change_password`가 true인 세션은 `GET/DELETE /session`과 `POST /session/password`만 쓸 수 있다. 다른 사용자 경로(이벤트 스트림 포함)는 403 `PASSWORD_CHANGE_REQUIRED`다.
+
+### 링크 전용 계정의 이메일
+
+- `POST /session/email` `{email, new_password}`(CSRF 필요). 사용자 이름도 이메일도 없는 로그인 링크 전용 계정(`codeye up`이 만드는 첫 관리자)이 앞으로 로그인할 이메일과 비밀번호를 정한다. 확인 메일은 보내지 않는다.
+- 규칙은 회원가입과 같다. 정규화한 주소가 다른 계정에 있으면 409 `EMAIL_TAKEN`, 주소나 비밀번호 규칙 위반은 422 `VALIDATION_FAILED`, KDF 계산 자리가 나지 않으면 503이다. 이미 사용자 이름이나 이메일이 있는 계정은 409 `CONFLICT`다(이메일은 한 번 정하면 바꿀 수 없다).
+- 성공하면 200 `SessionView`(`email`, `has_password: true`)이고 그 사용자의 다른 세션과 쓰지 않은 로그인 링크는 끝난다. 이 세션은 그대로다. 운영자가 이후 `codeye open`·`login-link`로 발급하는 링크는 계속 이 계정으로 로그인시킨다(A96). 감사 `auth.login_email_set`.
 
 ### CSRF
 
@@ -96,7 +102,7 @@
 | 403 | `FORBIDDEN`(구성원이지만 역할 부족, 관리자 아님), `HOST_REJECTED`, `ORIGIN_REJECTED`, `CSRF_REJECTED`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_INCORRECT` |
 | 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. |
 | 405 | `METHOD_NOT_ALLOWED` |
-| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(끝나지 않은 run이 있는 프로젝트의 삭제), `PROJECT_TOO_LARGE_TO_DELETE`(한 요청 안에 끝나지 않는 삭제, 아무것도 지우지 않음) |
+| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(끝나지 않은 run이 있는 프로젝트의 삭제), `PROJECT_TOO_LARGE_TO_DELETE`(한 요청 안에 끝나지 않는 삭제, 아무것도 지우지 않음), `EMAIL_TAKEN`(다른 계정의 이메일), `RESET_NOT_APPLICABLE`(링크 전용 사용자를 재설정과 함께 되살림) |
 | 411 | `LENGTH_REQUIRED`(노드 산출물 업로드) |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
@@ -550,7 +556,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 |---|---|---|
 | `GET /admin/users` | — | `{items: UserView[], next_cursor}`. hash·salt는 없다 |
 | `POST /admin/users` | `{username, display_name?, is_admin?}` | 201 `{user, login_link}`. 비밀번호 없는 계정(`must_change_password: true`)과 일회용 로그인 링크. 쓰인 이름 409 |
-| `POST /admin/users/{id}/disable` | — | 200 `UserView`. 모든 세션 폐기. 마지막 활성 관리자 409. 이미 비활성이면 변경 없이 200 |
+| `POST /admin/users/{id}/disable` | — | 200 `UserView`. 모든 세션과 쓰지 않은 로그인 링크 폐기. 마지막 활성 관리자 409. 이미 비활성이면 변경 없이 200 |
+| `POST /admin/users/{id}/enable` | `{reset_password}`(필수 boolean) | 200 `{user, login_link}`. 비활성 사용자를 다시 사용하게 한다. 이전 세션과 로그인 링크는 살아나지 않고, 구성원 자격·소유 프로젝트·관리자 역할이 다시 적용된다. `reset_password: false`면 이전 비밀번호가 다시 통하고 `login_link`는 null이다. `true`면 같은 트랜잭션에서 비밀번호 재설정(`POST /admin/users/{id}/password-reset`과 같은 링크·만료·감사)을 해 `login_link`를 준다. 링크 전용 사용자에게 `true`는 409 `RESET_NOT_APPLICABLE`이고 사용자는 비활성으로 남는다. 이미 활성이면 `false`는 변경 없이 200, `true`는 재설정이다. 없는 사용자 404. 감사 `user.enabled`(되살렸을 때), `auth.password_reset`(재설정했을 때) |
 | `PUT /admin/users/{id}/admin` | `{is_admin}` | 200 `UserView`. 마지막 활성 관리자 해제·비활성 사용자 지정 409 |
 | `POST /admin/users/{id}/password-reset` | — | 200 `{user, login_link}`. 비밀번호 삭제, 모든 세션과 이전 로그인 링크 폐기, 새 로그인 링크. 자기 자신과 로그인 링크 전용 사용자는 각각 409, 비활성 사용자는 404. 링크로 시작한 세션은 비밀번호 변경에 묶이고 그 세션의 감사 행에 `link_issued_by`가 붙는다 |
 | `GET /admin/source-roots` | — | `{items: AdminSourceRoot[]}`: `{id, label, path, everyone, created_at, grants: [{user_id, username, granted_at}]}`. 서버 경로는 관리자에게만 보인다 |
@@ -559,6 +566,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `PUT/DELETE /admin/source-roots/{rid}/grants/{uid}` | — | 204. 이미 그 상태면 변경 없이 204 |
 | `GET /admin/providers` | — | `{items: [{id, kind, host, api_url}]}` |
 | `POST /admin/providers` | `{host}` | Git host 승인. 새로 더하면 201, 이미 있으면 200(`AdminProvider`). `github.com`은 `github`, 그 밖은 `ghes`. 형식 오류 422. 감사 `provider.added` |
+| `GET /admin/github-credentials` | — | `{managed, check_interval_seconds, items: GitHubCredential[]}`. 호스트별 플랫폼 GitHub 인증정보의 `codeye status`와 같은 상태(`configured`·`stored_unchecked`·`missing`·`unreadable`)·사유·토큰 파일 상태·출처, 승인된 provider 종류, 마지막 확인(`result`, `checked_at`, `checked_by`: `start`·`administrator`), 다시 확인 가능 여부와 시각. 토큰은 없다. 설치를 관리하지 않는 controller는 `managed: false`와 빈 목록 |
+| `POST /admin/github-credentials/check` | `{host}` | 200 `GitHubCredential`. 서비스 시작과 같은 확인(저장된 토큰으로 `GET /user`)을 한 번 더 한다. 인증정보 파일은 바꾸지 않는다. 호스트마다 마지막 시도에서 1분 안이면 429 `RATE_LIMITED`와 `Retry-After`, 모르는 호스트 404, 저장된 토큰이 없거나 설치를 관리하지 않으면 409. 감사 `github.credential_checked` |
 | `GET /admin/runtime-paths` | — | 관리자에게 로컬 도구의 수동 지정 값(`paths`), 시작 시 찾은 기본값(`automatic_paths`), `auto_detect`와 `editable`을 반환한다. |
 | `PATCH /admin/runtime-paths` | `{"paths":{"java":"/opt/jdk-21","go":""}}` | Python·JDK·Go·Cargo·Node 중 보낸 키만 한 번에 저장한다. 빈 문자열은 수동 지정을 해제한다. 일반 사용자 또는 CSRF 오류는 403, 별도 controller는 409, 알 수 없는 키는 400, 실행 파일 확인 실패는 422와 해당 키를 반환한다. [사용 안내서](GUIDE.md#언어-도구-경로) |
 | `GET /admin/opencode` | — | 관리자가 저장한 경로와 모델, 수정 가능 여부, 현재 선택된 모델과 연결 확인 결과. 설정 파일에 추론 effort와 역할별 설정이 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 모델 직접 읽기를 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 함께 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)). 그 설정이 규칙을 어기면(다른 provider의 역할 모델 등) `reason: model_settings_invalid`와 어긴 설정·규칙을 적은 `settings_error`를 싣는다. 인증 파일 내용은 전달하지 않는다. |
@@ -570,7 +579,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 로그인 링크(`login_link.url`, `expires_at`)는 응답에 한 번만 나온다. 관리자는 링크를 사용자에게 안전한 경로로 전달하고, 사용자는 링크로 로그인한 뒤 `POST /session/password`로 비밀번호를 정한다. 그 전에는 다른 경로가 403 `PASSWORD_CHANGE_REQUIRED`다.
 - source root와 provider는 웹(위 경로)이나 운영자 CLI(`codeye source-root add`, `codeye provider add`)로 더한다. 웹에서 더한 root는 `codeye up`이 띄운 에이전트(능력 `source:controller`)가 배정에서 경로를 받아 바로 읽는다. 따로 띄운 노드는 자기 등록에 든 root만 읽는다.
-- `codeye up`은 첫 관리자와 로그인 링크를 만든다. controller를 따로 띄운 운영자는 `codeye user create --admin`, 비밀번호 직접 지정은 `codeye user passwd`를 쓴다([운영](OPERATIONS.md#계정과-관리자-cli)).
+- `codeye up`은 첫 관리자(링크 전용 계정)와 로그인 링크를 만든다. 그 관리자는 `POST /session/email`로 이메일과 비밀번호를 정한다. controller를 따로 띄운 운영자는 `codeye user create --admin`, 비밀번호 직접 지정은 `codeye user passwd`를 쓴다([운영](OPERATIONS.md#계정과-관리자-cli)).
 - 감사 기록 항목은 `id`(문자열), `occurred_at`, `actor_kind`, `actor_user_id`, `actor_username`, `actor_node_id`, `action`, `target_type`, `target_id`, `project_id`, `request_id`, `detail`이다. action 목록과 detail 규칙은 [보안](SECURITY.md#감사)에 있다.
 
 ## 노드 API 요약

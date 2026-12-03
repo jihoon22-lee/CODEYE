@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
+import { githubCredentialsKo } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
-import { SESSION, apiError, json, type Call } from './test-utils';
+import { SESSION, apiError, json, rateLimited, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
@@ -22,7 +23,12 @@ const ROOT = { id: 'r0000000-0000-4000-8000-000000000001', label: 'team-root', c
 const SETTINGS = { others_model_review: true, others_build_scripts: false, updated_at: '2026-11-20T00:00:00Z', service_origin: 'http://codeye.lan:7331',
   service_addresses: [{ origin: 'http://127.0.0.1:7331', kind: 'this_machine' }, { origin: 'http://main:7331', kind: 'name' },
     { origin: 'http://codeye.lan:7331', kind: 'lan' }, { origin: 'http://100.108.34.23:7331', kind: 'vpn' }] };
-type Over = Record<string, (c: Call) => Response | undefined>;
+const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecked', reason: 'no_token_last_start', token_file: 'token_file_mode',
+  source: 'file /home/svc/.config/codeye/github-token', account: 'octo', can_check: true, check_available_at: null,
+  last_check: { result: 'valid', checked_at: '2026-12-01T09:00:00Z', checked_by: 'start', checked_by_user_id: null, checked_by_username: null } };
+const CREDENTIALS = { managed: true, check_interval_seconds: 60, items: [CREDENTIAL,
+  { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', account: null, can_check: false, check_available_at: null, last_check: null }] };
+type Over = Record<string, (c: Call) => Response | Promise<Response> | undefined>;
 async function openAdmin(over: Over = {}) {
   const app = renderApp(backend({
     'GET /api/v1/session': () => json(200, ADMIN),
@@ -33,6 +39,7 @@ async function openAdmin(over: Over = {}) {
     'GET /api/v1/admin/providers': () => json(200, { items: [{ id: 'gh', kind: 'github', host: 'github.com', api_url: null }] }),
     'GET /api/v1/audit': () => json(200, { items: [], next_cursor: null }),
     'GET /api/v1/admin/settings': () => json(200, SETTINGS),
+    'GET /api/v1/admin/github-credentials': () => json(200, CREDENTIALS),
     ...over,
   }));
   await flush();
@@ -140,6 +147,137 @@ describe('admin users', () => {
     expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/disable'))).toHaveLength(1);
   });
 
+  // TC-482
+  it('enables a disabled user only after a confirmation that says what comes back, resetting the password by default', async () => {
+    let disabled = true;
+    const enabled = { ...ERIN, is_admin: true, disabled: false, has_password: false, must_change_password: true };
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, disabled ? { ...ERIN, is_admin: true, disabled } : enabled], next_cursor: null }),
+      'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/enable': () => { disabled = false; return json(200, { user: enabled, login_link: { url: LINK, expires_at: '2026-11-19T09:10:00Z' } }); },
+    });
+    const row = () => userRow(/Erin/);
+    expect(row().textContent).toContain(a.badgeDisabled);
+    // A disabled row offers only the enable action.
+    expect(within(row()).queryByRole('button', { name: a.rowAction('Erin (erin)', a.disable) })).toBeNull();
+    fireEvent.click(within(row()).getByRole('button', { name: a.rowAction('Erin (erin)', a.enable) }));
+    expect(calls.some(c => c.url.endsWith('/enable'))).toBe(false);
+    expect(within(row()).getByText(a.enableConfirm('Erin (erin)', true))).toBeTruthy();
+    // The reset is on by default and its help says what leaving it off means.
+    const reset = within(row()).getByRole('checkbox', { name: a.enableReset }) as HTMLInputElement;
+    expect(reset.checked).toBe(true);
+    expect(within(row()).getByText(a.enableResetHelp)).toBeTruthy();
+    fireEvent.click(within(row()).getByRole('button', { name: a.enableYes }));
+    await flush();
+    const sent = calls.filter(c => c.method === 'POST' && c.url.endsWith('/enable'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toEqual({ reset_password: true });
+    expect(row().textContent).toContain(a.badgeActive);
+    // The reset's one-time link is shown as a created user's is.
+    const box = screen.getByRole('region', { name: a.linkTitle('Erin (erin)') });
+    expect((within(box).getByLabelText(a.linkLabel) as HTMLInputElement).value).toBe(LINK);
+  });
+
+  it('enables without a reset when the choice is turned off, and keeps the earlier password', async () => {
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, { ...ERIN, disabled: true }], next_cursor: null }),
+      'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/enable': () => json(200, { user: { ...ERIN, disabled: false }, login_link: null }),
+    });
+    fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.rowAction('Erin (erin)', a.enable) }));
+    fireEvent.click(within(userRow(/Erin/)).getByRole('checkbox', { name: a.enableReset }));
+    fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.enableYes }));
+    await flush();
+    expect(calls.find(c => c.method === 'POST' && c.url.endsWith('/enable'))!.body).toEqual({ reset_password: false });
+    expect(screen.queryByRole('region', { name: a.linkTitle('Erin (erin)') })).toBeNull();
+  });
+
+  it('says a login-link-only user has no password to reset and enables it without one', async () => {
+    const linkOnly = user({ id: 'f0000000-0000-4000-8000-000000000009', username: null, display_name: 'Link only', is_admin: false, has_password: false, disabled: true, disabled_at: '2026-11-18T09:00:00Z' });
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, linkOnly], next_cursor: null }),
+      'POST /api/v1/admin/users/f0000000-0000-4000-8000-000000000009/enable': () => json(200, { user: { ...linkOnly, disabled: false, disabled_at: null }, login_link: null }),
+    });
+    fireEvent.click(within(userRow(/Link only/)).getByRole('button', { name: a.rowAction('Link only', a.enable) }));
+    expect(within(userRow(/Link only/)).queryByRole('checkbox')).toBeNull();
+    expect(within(userRow(/Link only/)).getByText(a.enableResetNotApplicable)).toBeTruthy();
+    fireEvent.click(within(userRow(/Link only/)).getByRole('button', { name: a.enableYes }));
+    await flush();
+    expect(calls.find(c => c.method === 'POST' && c.url.endsWith('/enable'))!.body).toEqual({ reset_password: false });
+  });
+
+  it('re-reads the user list when the tab is opened again, keeping the shown rows and starting one read at a time', async () => {
+    let signedUp = false;
+    const FINN = user({ id: 'f0000000-0000-4000-8000-000000000003', username: null, email: 'finn@example.test', display_name: null, is_admin: false });
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: signedUp ? [DANA, ERIN, FINN] : [DANA, ERIN], next_cursor: null }),
+    });
+    const reads = () => calls.filter(c => c.method === 'GET' && c.url.startsWith('/api/v1/admin/users')).length;
+    expect(reads()).toBe(1);
+    expect(screen.getByRole('table', { name: a.usersCaption }).textContent).not.toContain('finn@example.test');
+    // Someone signs up while the admin screen stays open.
+    signedUp = true;
+    adminTab(a.tabs.providers);
+    await flush();
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+    expect(userRow(/finn@example\.test/)).toBeTruthy();
+    // Opening the tab that is already open reads nothing.
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+  });
+
+  it('does not start a second read while one is in flight, and keeps the rows visible and busy meanwhile', async () => {
+    let first = true;
+    let unblock: () => void = () => {};
+    const gate = new Promise<void>(resolve => { unblock = resolve; });
+    const FINN = user({ id: 'f0000000-0000-4000-8000-000000000003', username: null, email: 'finn@example.test', display_name: null, is_admin: false });
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => {
+        if (first) { first = false; return json(200, { items: [DANA, ERIN], next_cursor: null }); }
+        return gate.then(() => json(200, { items: [DANA, ERIN, FINN], next_cursor: null }));
+      },
+    });
+    const reads = () => calls.filter(c => c.method === 'GET' && c.url.startsWith('/api/v1/admin/users')).length;
+    const box = () => screen.getByRole('table', { name: a.usersCaption }).parentElement!;
+    adminTab(a.tabs.providers);
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+    // The shown rows stay, marked busy, with no empty state or skeleton in between.
+    expect(box().getAttribute('aria-busy')).toBe('true');
+    expect(userRow(/Erin/)).toBeTruthy();
+    expect(screen.queryByText(a.usersEmpty)).toBeNull();
+    // Opening the tab again while that read runs starts no other.
+    adminTab(a.tabs.providers);
+    adminTab(a.tabs.users);
+    await flush();
+    expect(reads()).toBe(2);
+    unblock();
+    await flush();
+    expect(box().getAttribute('aria-busy')).toBe('false');
+    expect(userRow(/finn@example\.test/)).toBeTruthy();
+  });
+
+  it('re-reads the service switches when the service tab is opened again', async () => {
+    let changed = false;
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, others_build_scripts: changed }),
+    });
+    const reads = () => calls.filter(c => c.method === 'GET' && c.url === '/api/v1/admin/settings').length;
+    adminTab(a.tabs.service);
+    await flush();
+    const before = reads();
+    expect((document.getElementById('switch-others-build-scripts') as HTMLInputElement).checked).toBe(false);
+    // Another administrator turns the switch on meanwhile.
+    changed = true;
+    adminTab(a.tabs.users);
+    adminTab(a.tabs.service);
+    await flush();
+    expect(reads()).toBe(before + 1);
+    expect((document.getElementById('switch-others-build-scripts') as HTMLInputElement).checked).toBe(true);
+  });
+
   it('lists providers read-only', async () => {
     await openAdmin();
     adminTab(a.tabs.providers);
@@ -147,6 +285,58 @@ describe('admin users', () => {
     const table = screen.getByRole('table', { name: a.providersCaption });
     expect(table.textContent).toContain('github.com');
     expect(within(table).queryByRole('button')).toBeNull();
+  });
+});
+
+// TC-481
+describe('platform GitHub credentials', () => {
+  const g = githubCredentialsKo;
+  const row = (host: string) => within(screen.getByRole('table', { name: g.caption })).getAllByRole('row').find(r => r.textContent?.includes(host))!;
+
+  it('shows each host\'s state, reason, token file problem and last check from the codes', async () => {
+    await openAdmin();
+    adminTab(a.tabs.providers);
+    await flush();
+    const gh = row('github.com');
+    expect(gh.textContent).toContain(g.states.stored_unchecked);
+    expect(gh.textContent).toContain(g.reasons.no_token_last_start);
+    expect(gh.textContent).toContain(g.tokenFile(g.reasons.token_file_mode!));
+    expect(gh.textContent).toContain(`${g.results.valid} (${g.account('octo')})`);
+    expect(gh.textContent).toContain(g.checkedBy.start);
+    const ghes = row('git.example.test');
+    expect(ghes.textContent).toContain(g.states.missing);
+    expect(ghes.textContent).toContain(g.reasons.not_stored_yet);
+    expect(ghes.textContent).toContain(g.never);
+    expect(ghes.textContent).toContain(g.notApproved);
+    expect(within(ghes).queryByRole('button')).toBeNull();
+  });
+
+  it('re-checks a host, shows the new result, and says when to wait', async () => {
+    const answers = [
+      json(200, { ...CREDENTIAL, state: 'configured', reason: null, token_file: 'ok', account: null,
+        last_check: { result: 'token_refused', checked_at: '2026-12-03T10:00:00Z', checked_by: 'administrator', checked_by_user_id: SESSION.user_id, checked_by_username: 'dana' } }),
+      rateLimited(42),
+    ];
+    let n = 0;
+    const { calls } = await openAdmin({ 'POST /api/v1/admin/github-credentials/check': () => answers[n++]! });
+    adminTab(a.tabs.providers);
+    await flush();
+    fireEvent.click(within(row('github.com')).getByRole('button', { name: g.checkFor('github.com') }));
+    await flush();
+    expect(calls.find(c => c.url === '/api/v1/admin/github-credentials/check')!.body).toEqual({ host: 'github.com' });
+    expect(row('github.com').textContent).toContain(g.results.token_refused);
+    expect(row('github.com').textContent).toContain(g.checkedBy.administrator('dana'));
+    expect(row('github.com').textContent).toContain(g.states.configured);
+    fireEvent.click(within(row('github.com')).getByRole('button', { name: g.checkFor('github.com') }));
+    await flush();
+    expect(row('github.com').textContent).toContain(g.checkWait(42));
+  });
+
+  it('says so when the controller does not manage the installation', async () => {
+    await openAdmin({ 'GET /api/v1/admin/github-credentials': () => json(200, { managed: false, check_interval_seconds: 60, items: [] }) });
+    adminTab(a.tabs.providers);
+    await flush();
+    expect(screen.getByText(g.unmanaged)).toBeTruthy();
   });
 });
 
