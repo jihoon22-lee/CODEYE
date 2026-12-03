@@ -172,8 +172,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-587 | 열린 항목의 정리(`gobuildcache`의 `TestTrimSkipsAnEntryHeldOpen`): 쓰지 않은 항목을 다른 프로세스가 연 채로 준비 | 준비는 실패하지 않는다. Windows에서는 그 항목이 남고 Linux 등에서는 지워진다. 닫은 뒤의 준비는 그 항목을 지운다 | REQ-018 |
 | TC-588 | 열린 파일이 있는 비우기(`TestDiscardWithAFileHeldOpen`): 비우기 표시한 캐시의 항목을 연 채로 준비 | 비울 수 있으면 `Discarded`·`cold`이고, Windows에서 비우지 못하면 `ErrDiscardPending`이며 표시가 남는다. 닫은 뒤의 준비는 `cold`이고 항목과 표시가 없다 | REQ-018; NFR-010 |
 | TC-589 | 열린 파일이 있는 비정상 종료 뒤 시작(`TestUncleanStopWithAFileHeldOpen`) | 치우지 못한 캐시는 실패 목록에 오르고 비우기 표시가 남는다(Windows). 어느 OS에서도 닫은 뒤의 준비는 `cold`이고 그 항목을 쓰지 않는다 | REQ-018; NFR-010 |
-| TC-590 | 캐시 밖의 잠금 파일(`TestLocksLiveOutsideTheCaches`): 쥔 캐시, 치운 프로젝트, 캐시가 없어진 잠금 파일과 정상 종료 뒤 시작 | 잠금 파일은 `locks/`에 있고 캐시 디렉터리에는 없다. 치운 프로젝트의 잠금 파일은 지워지고, 시작할 때 캐시가 없는 잠금 파일만 지운다 | REQ-018 |
-| TC-591 | 열린 파일이 있는 프로젝트 치우기(`agent`의 `TestGoBuildCacheEvictionRetriesWhatIsHeldOpen`): 상한 1바이트, 한 프로젝트 캐시의 항목을 연 채로 정리 차례 | 그 차례는 멈추지 않고 다른 프로젝트 캐시는 지워진다. 연 캐시는 Windows에서 남거나 치운 디렉터리로 남는다. 닫은 뒤의 차례가 나머지를 지워 root에는 `locks`만 남는다 | REQ-018,037 |
+| TC-596 | 캐시 밖의 잠금 파일(`TestLocksLiveOutsideTheCaches`): 쥔 캐시, 치운 프로젝트, 캐시가 없어진 잠금 파일과 정상 종료 뒤 시작 | 잠금 파일은 `locks/`에 있고 캐시 디렉터리에는 없다. 치운 프로젝트의 잠금 파일은 지워지고, 시작할 때 캐시가 없는 잠금 파일만 지운다 | REQ-018 |
+| TC-597 | 열린 파일이 있는 프로젝트 치우기(`agent`의 `TestGoBuildCacheEvictionRetriesWhatIsHeldOpen`): 상한 1바이트, 한 프로젝트 캐시의 항목을 연 채로 정리 차례 | 그 차례는 멈추지 않고 다른 프로젝트 캐시는 지워진다. 연 캐시는 Windows에서 남거나 치운 디렉터리로 남는다. 닫은 뒤의 차례가 나머지를 지워 root에는 `locks`만 남는다 | REQ-018,037 |
 | TC-246 | `recovery_required` run의 정리 확인: 다른 상태의 run, 본문 없음·`false`·`{}`·다른 필드, 실행 권한 없는 사용자, 운영자 CLI(`--confirm-cleanup` 없음·있음), 확인 두 번, 웹 확인 상자 | 확인 없이는 400(본문 없음 415)·CLI 종료 코드 2이고 아무것도 바뀌지 않는다. 확인하면 한 트랜잭션에서 attempt `released`·`confirmed`, 예약 해제, run `failed`(사유 `operator_confirmed`), 감사 `run.recovery_confirmed`(사용자 또는 `operator_cli`)다. 신선한 노드가 snapshot을 가지면 같은 run, 아니면 새 run이 202로 대기열에 들어가고 운영자 경로의 재시도는 요청자 대신(`system`)이다. 두 번째 확인은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 웹은 상자를 체크해야 단추가 켜진다(`TestConfirmRecoveryReleasesAndRequeues`, pull request run이 고정값·댓글 선택을 그대로 갖고 다시 들어가는 `TestRecoveredPullRequestRunKeepsItsPin`, DB URL·설정이 없으면 아무것도 만들지 않고 종료 코드 2인 `TestRunRecoverWithoutDatabaseCreatesNothing`, `TestRecoverRunNeedsTheStatedConfirmation`, `isolation_test.go`의 `runs.recover`, `web/src/StartScreen.test.tsx`) | REQ-021,022; NFR-003 |
 | TC-247 | 고정 snapshot 재시도: snapshot을 가진 노드가 stale·철회됨, 노드가 `snapshot_unavailable`로 끝냄 | stale·철회 노드의 위치는 보유로 세지 않아 새 run이 된다. `snapshot_unavailable`은 그 노드의 위치 기록을 지운다(`TestConfirmRecoveryReleasesAndRequeues`, `TestSnapshotUnavailableDropsTheLocation`) | REQ-003,035 |
 | TC-250 | 한 호스트의 노드 신원 여럿: go 있는 노드, go 없이 다른 기준 분석기만 있는 노드, 도구 없는 노드, root·Git host가 다른 노드, 아무도 못 하는 run | run은 root·Git host·analysis 능력이 맞는 노드만 받는다. go 없는 노드의 Go 작업은 `unsupported`(`tool_not_configured`)이고 run은 `completed`가 아니다. 도구 없는 노드는 root를 맡아도 능력을 알리지 않는다. 못 하는 run은 `no_capable_node`로 대기하다 능력 있는 노드가 등록되면 시작한다(`scripts/multinode_smoke.py` S1, 실제 go vet) | REQ-002,018,019 |
@@ -810,7 +810,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189,191 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~395 |
-| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~591 |
+| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~589, TC-596~597 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
