@@ -13,6 +13,19 @@ const (
 	projectB = "22222222-2222-4222-8222-222222222222"
 )
 
+// prepare is Prepare that fails the test on an error and releases the
+// cache when the test ends (on Windows an open lock handle would keep the
+// test's directory from being removed).
+func prepare(t *testing.T, root, projectID, key string) Prepared {
+	t.Helper()
+	p, err := Prepare(context.Background(), root, projectID, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Release)
+	return p
+}
+
 func exe(t *testing.T, dir, name string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
@@ -54,6 +67,9 @@ func TestPrepareColdThenWarm(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, err := Prepare(context.Background(), root, projectA, key)
+	if err == nil {
+		t.Cleanup(q.Release)
+	}
 	if err != nil || !q.Warm || q.BytesBefore < 1000 || q.Dir != p.Dir {
 		t.Fatalf("second prepare %+v %v", q, err)
 	}
@@ -171,25 +187,20 @@ func TestToolsKeyFollowsToolsAndStaleKeysGo(t *testing.T) {
 		t.Fatal("a changed staticcheck kept the key")
 	}
 	root := t.TempDir()
-	p1, err := Prepare(context.Background(), root, projectA, k1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The first attempt still holds its cache: its lock lives outside the
+	// directory, so the directory can go all the same (on Windows too).
+	p1 := prepare(t, root, projectA, k1)
 	stale := time.Now().Add(-8 * 24 * time.Hour)
 	if err := os.Chtimes(filepath.Join(p1.Dir, usedFile), stale, stale); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Prepare(context.Background(), root, projectA, k2); err != nil {
-		t.Fatal(err)
-	}
+	prepare(t, root, projectA, k2)
 	if _, err := os.Stat(p1.Dir); !os.IsNotExist(err) {
 		t.Fatalf("stale tools directory kept: %v", err)
 	}
 	// A recently used directory of other tools stays.
-	p3, _ := Prepare(context.Background(), root, projectA, k1)
-	if _, err := Prepare(context.Background(), root, projectA, k2); err != nil {
-		t.Fatal(err)
-	}
+	p3 := prepare(t, root, projectA, k1)
+	prepare(t, root, projectA, k2)
 	if _, err := os.Stat(p3.Dir); err != nil {
 		t.Fatalf("recent tools directory removed: %v", err)
 	}
@@ -201,9 +212,7 @@ func TestProjectsOrderRetireRemove(t *testing.T) {
 	root := t.TempDir()
 	key := ToolsKey("")
 	for _, id := range []string{projectA, projectB} {
-		if _, err := Prepare(context.Background(), root, id, key); err != nil {
-			t.Fatal(err)
-		}
+		prepare(t, root, id, key).Release()
 	}
 	old := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(filepath.Join(root, projectB, usedFile), old, old); err != nil {

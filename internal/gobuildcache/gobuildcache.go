@@ -7,7 +7,8 @@
 //	<root>/<project id>/last-used         modified when an attempt of the project opens it
 //	<root>/<project id>/<tools key>/go    GOCACHE
 //	<root>/<project id>/<tools key>/staticcheck
-//	<root>/<project id>/<tools key>/lock  shared by the attempts using it, exclusive to trim
+//	<root>/locks/<project id>.<tools key> shared by the attempts using a tools key
+//	                                      directory, exclusive to trim or empty it
 //	<root>/<project id>/<tools key>/discard  empty it before the next use
 //	<root>/.evict-*                       a project cache being removed
 //	<root>/clean-stop                     the agent stopped in order (boot ID)
@@ -42,8 +43,11 @@ import (
 )
 
 const (
-	usedFile     = "last-used"
-	lockFile     = "lock"
+	usedFile = "last-used"
+	// locksDir holds the lock file of every tools key directory, outside
+	// the directories that are renamed and removed: Windows refuses to
+	// rename or remove a directory while a handle to a file in it is open.
+	locksDir     = "locks"
 	evictPrefix  = ".evict-"
 	keyDirPrefix = "tools-"
 	// staleKeyAge: a tools key directory of the project unused this long
@@ -151,7 +155,10 @@ func Prepare(ctx context.Context, root, projectID, key string) (Prepared, error)
 			return Prepared{}, err
 		}
 	}
-	l, err := openLock(filepath.Join(dir, lockFile))
+	if err := os.MkdirAll(filepath.Join(root, locksDir), 0o700); err != nil {
+		return Prepared{}, ErrLockUnavailable
+	}
+	l, err := openLock(lockPath(root, projectID, key))
 	if err != nil {
 		return Prepared{}, ErrLockUnavailable
 	}
@@ -159,9 +166,12 @@ func Prepare(ctx context.Context, root, projectID, key string) (Prepared, error)
 	if l.tryExclusive() {
 		switch {
 		case discard:
+			// A file a stray process still holds cannot be removed on
+			// Windows: the cache stays marked and the next Prepare tries
+			// again.
 			if err := empty(dir); err != nil {
 				l.release()
-				return Prepared{}, err
+				return Prepared{}, ErrDiscardPending
 			}
 			p.Discarded = true
 		case existed:
@@ -183,18 +193,18 @@ func Prepare(ctx context.Context, root, projectID, key string) (Prepared, error)
 		p.BytesBefore += n
 		p.Warm = p.Warm || entries
 	}
-	fail := func(err error) (Prepared, error) {
-		p.Release()
-		return Prepared{}, err
-	}
-	if err := touch(filepath.Join(project, usedFile), now); err != nil {
-		return fail(err)
-	}
-	if err := touch(filepath.Join(dir, usedFile), now); err != nil {
-		return fail(err)
-	}
+	// The marks of use only order eviction and the next trim; a failure to
+	// write one (another process writing it on Windows) does not stop the
+	// attempt.
+	_ = touch(filepath.Join(project, usedFile), now)
+	_ = touch(filepath.Join(dir, usedFile), now)
 	removeStaleKeys(project, key, now)
 	return p, nil
+}
+
+// lockPath is the lock file of a project's tools key directory.
+func lockPath(root, projectID, key string) string {
+	return filepath.Join(root, locksDir, projectID+"."+key)
 }
 
 // cacheDirs are the GOCACHE and STATICCHECK_CACHE under a tools key
@@ -326,7 +336,11 @@ func removeStaleKeys(project, key string, now time.Time) {
 		dir := filepath.Join(project, name)
 		used := lastUsed(dir)
 		if !used.IsZero() && now.Sub(used) > staleKeyAge {
-			_ = os.RemoveAll(dir)
+			// What a stray process holds open stays on Windows; the next
+			// Prepare of the project tries again.
+			if os.RemoveAll(dir) == nil {
+				_ = os.Remove(lockPath(filepath.Dir(project), filepath.Base(project), name))
+			}
 		}
 	}
 }
@@ -403,10 +417,48 @@ func Retire(root string, p Project) (string, error) {
 		return "", errors.New("not a project cache of this root")
 	}
 	dst := filepath.Join(root, evictPrefix+p.ID+"-"+fmt.Sprint(time.Now().UnixNano()))
+	// On Windows the rename fails while a process (a stray tool) holds a
+	// file in the cache open; the caller keeps the cache and tries again
+	// at its next pass.
 	if err := os.Rename(p.Path, dst); err != nil {
 		return "", err
 	}
+	// No attempt of the project holds its locks (the caller checked), so
+	// their files go with the cache.
+	removeLocks(root, p.ID)
 	return dst, nil
+}
+
+// removeLocks removes the lock files of a project's tools key directories.
+func removeLocks(root, projectID string) {
+	items, err := os.ReadDir(filepath.Join(root, locksDir))
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		if strings.HasPrefix(it.Name(), projectID+".") {
+			_ = os.Remove(filepath.Join(root, locksDir, it.Name()))
+		}
+	}
+}
+
+// pruneLocks removes the lock files of projects without a cache (removed
+// by codeye cleanup, or a removal that ended early). Only while no
+// attempt runs: the agent's start.
+func pruneLocks(root string) {
+	items, err := os.ReadDir(filepath.Join(root, locksDir))
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		id, _, ok := strings.Cut(it.Name(), ".")
+		if !ok || !domain.ValidID(id) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, id)); errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(filepath.Join(root, locksDir, it.Name()))
+		}
+	}
 }
 
 // Remove deletes a retired directory.
@@ -473,6 +525,7 @@ func DiscardAfterUncleanStop(root, bootID string) (int, []string) {
 	clean := err == nil && strings.TrimSpace(string(b)) == bootID
 	_ = os.Remove(mark)
 	failed := RemoveLeftovers(root)
+	defer pruneLocks(root)
 	if clean {
 		return 0, failed
 	}
@@ -480,14 +533,32 @@ func DiscardAfterUncleanStop(root, bootID string) (int, []string) {
 	removed := 0
 	for _, p := range projects {
 		dir, err := Retire(root, p)
-		if err == nil {
-			err = Remove(dir)
-		}
 		if err != nil {
+			// The cache could not be moved away (on Windows, a stray
+			// process holds a file in it): it must still not be used as
+			// it is, so each tools key directory is marked to be emptied
+			// before its next use.
+			markAllDiscard(root, p)
 			failed = append(failed, p.ID)
 			continue
+		}
+		if err := Remove(dir); err != nil {
+			failed = append(failed, filepath.Base(dir))
 		}
 		removed++
 	}
 	return removed, failed
+}
+
+// markAllDiscard marks every tools key directory of p for emptying.
+func markAllDiscard(root string, p Project) {
+	items, err := os.ReadDir(p.Path)
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		if it.IsDir() && strings.HasPrefix(it.Name(), keyDirPrefix) {
+			_ = MarkDiscard(root, filepath.Join(p.Path, it.Name()))
+		}
+	}
 }

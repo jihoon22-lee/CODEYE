@@ -31,7 +31,7 @@ func TestPrepareWithoutTheSharedLockFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Release()
-	holder, err := openLock(filepath.Join(p.Dir, lockFile))
+	holder, err := openLock(lockPath(root, projectA, key))
 	if err != nil || !holder.tryExclusive() {
 		t.Fatalf("exclusive lock %v", err)
 	}

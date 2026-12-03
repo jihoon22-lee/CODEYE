@@ -190,6 +190,38 @@ func TestGoBuildCacheReclaimForDependencies(t *testing.T) {
 	}
 }
 
+// TC-591: eviction of a project whose cache file a stray process still
+// holds open never stops the pass: where the open file keeps the cache
+// from being moved or removed (Windows) the cache stays or is left as a
+// retired directory, the others go, and once the file is closed the next
+// pass removes the rest.
+func TestGoBuildCacheEvictionRetriesWhatIsHeldOpen(t *testing.T) {
+	ag := cacheAgent(t, 1000, false, Config{GoBuildCacheMaxBytes: 1})
+	f, err := os.Open(filepath.Join(ag.cfg.GoBuildCacheDir(), cacheProjectOld, gobuildcache.ToolsKey(""), "go", "ab01-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	ag.trimGoBuildCaches(context.Background())
+	if got := cachedProjects(t, ag); len(got) > 1 || len(got) == 1 && got[0] != cacheProjectOld {
+		t.Fatalf("left %v", got)
+	}
+	_ = f.Close()
+	ag.trimGoBuildCaches(context.Background())
+	if got := cachedProjects(t, ag); len(got) != 0 {
+		t.Fatalf("left after the file was closed %v", got)
+	}
+	items, err := os.ReadDir(ag.cfg.GoBuildCacheDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Name() != "locks" {
+			t.Fatalf("left in the cache root: %s", it.Name())
+		}
+	}
+}
+
 // TC-568: the retention sweep counts the project caches unused for the age
 // and removes them only in apply mode, keeping the one in use.
 func TestGoBuildCacheRetentionSweep(t *testing.T) {

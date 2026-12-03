@@ -225,7 +225,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--workers N` | 고정 워커 수(기본 1). `--autoscale`과 함께 쓸 수 없다. |
 | `--autoscale`, `--max-workers N` | 워커 0개로 시작해 controller 명령을 따른다. 로컬 상한은 1~16, 기본 2. `--max-workers`는 `--autoscale`에서만 쓴다. |
 | `--analyzer-slots N` | attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수(1~64). 주지 않으면 에이전트가 쓸 수 있는 CPU 수(Go의 `GOMAXPROCS`: 컨테이너의 CPU 할당량과 운영자가 준 `GOMAXPROCS`를 따른다) ÷ 워커 수(고정 모드는 `--workers`, 자동 모드는 `--max-workers`)이고 1~4로 자른다. 1이면 모든 작업을 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `analyzer_slots`로 워커에 간다([분석기 동시 실행](#분석기-동시-실행)). |
-| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류. 실제 상한은 이 값과 `cache` quota의 4분의 1, quota가 없으면 쓸 수 있는 공간의 4분의 1 가운데 작은 값). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. |
+| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류. 실제 상한은 이 값과 `cache` quota의 4분의 1, quota가 없으면 쓸 수 있는 공간의 4분의 1 가운데 작은 값). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. 잠금과 열린 파일에서 Windows가 다른 점은 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)의 Windows 항목에 있다. |
 | `--toolchain-path` | 워커 `PATH`(기본 `/usr/bin:/bin`). |
 | `--go`, `--go-mod-cache`, `--<tool>`, `--node`, `--python-both-type-checkers` | 분석 도구와 공유 toolchain 경로. 절대 경로만 받고 PATH를 검색하거나 내려받지 않는다. 지정하지 않은 도구의 작업은 `unsupported`(`tool_not_configured`)로 끝난다([분석기](ANALYZERS.md)). |
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
