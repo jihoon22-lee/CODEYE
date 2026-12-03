@@ -572,6 +572,7 @@ func tryFilesLock(ctx context.Context, tx pgx.Tx) (string, error) {
 		if time.Now().After(end) {
 			var backup bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND granted
+				AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
 				AND classid=($1::bigint>>32)::oid AND objid=($1::bigint&4294967295)::oid AND objsubid=1)`, backupMarkerLock).Scan(&backup); err != nil {
 				return "", err
 			}
