@@ -313,7 +313,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 			// A copy left behind takes space but changes no result; the
 			// node's retention cleanup (codeye cleanup) reclaims it. Say so.
 			if err := source.Remove(a.snapshot.Root); err != nil {
-				w.log("warn", "skipped_snapshot_not_removed", "")
+				w.log("warn", "skipped_snapshot_not_removed", err.Error())
 			}
 		}
 		return nodeproto.OutcomeSkipped, nodeproto.ReasonInputsUnchanged, nil

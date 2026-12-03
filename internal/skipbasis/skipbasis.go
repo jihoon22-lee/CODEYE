@@ -290,9 +290,12 @@ func Report(status string, body []byte) (bool, string) {
 			}
 		}
 	}
+	// Only the two test states that say nothing failed or went missing
+	// (report.TestPassed, report.TestNotRun) keep a basis; any other value,
+	// including one a later report builder adds, analyses.
 	switch r.Coverage.TestStatus {
-	case "failed", "partial":
-		return false, "tests_" + r.Coverage.TestStatus
+	case "passed", "not_run":
+		return true, ""
 	}
-	return true, ""
+	return false, "tests_" + r.Coverage.TestStatus
 }
