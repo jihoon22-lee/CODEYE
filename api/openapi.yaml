@@ -1600,6 +1600,29 @@ paths:
                   check_interval_seconds: {type: integer, minimum: 1}
                   items: {type: array, items: {$ref: '#/components/schemas/GitHubCredential'}}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/github-credentials/permissions:
+    get:
+      operationId: adminCheckGitHubPermissions
+      x-codeye-status: implemented
+      description: >-
+        승인된 호스트의 플랫폼 GitHub 인증정보가 repository(OWNER/REPO, 없으면 토큰만)에서 할 수 있는 일을 GitHub에 읽기 요청(GET)만
+        보내 확인한다(docs/GITHUB.md#권한-확인). 쓰기로 시험하지 않는다. 결과는 저장하지 않으며 같은 호스트·저장소·토큰은 30초 동안 같은
+        결과(같은 checked_at)를 준다. 확인 전체는 20초로 제한하고 시간을 넘기거나 rate limit·연결 실패를 만나면 나머지는 not_checked다.
+        승인되지 않은 호스트 404, 잘못된 query 400, 오프라인 정책 등으로 그 호스트의 API를 쓸 수 없으면 409. 아무것도 바꾸지 않으므로 감사하지
+        않는다.
+      parameters:
+        - {name: host, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 253}}
+        - {name: repository, in: query, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9._-]{1,100}$'}}
+      responses:
+        '200':
+          description: 권한별 상태
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitHubPermissionCheck'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/github-credentials/check:
     post:
       operationId: adminCheckGitHubCredential
@@ -2412,7 +2435,7 @@ components:
     FindingIssueState:
       type: object
       additionalProperties: false
-      required: [run_id, revision, finding_id, issue, can_create, unavailable_reason, preview]
+      required: [run_id, revision, finding_id, issue, can_create, unavailable_reason, preview, github_permission]
       properties:
         run_id: {type: string}
         revision: {type: integer, minimum: 1}
@@ -2421,9 +2444,29 @@ components:
           oneOf: [{$ref: '#/components/schemas/FindingIssue'}, {type: 'null'}]
         can_create: {type: boolean}
         unavailable_reason:
+          description: >-
+            이슈를 만들 수 없는 이유. issue_write_forbidden·issues_disabled·repository_archived·repository_not_found·
+            github_unauthorized는 github_permission의 write_issues가 missing일 때만 온다(GitHub가 분명히 알려 준 사실).
           oneOf:
             - {type: 'null'}
-            - enum: [issue_not_github_repository, issue_no_fingerprint, github_token_missing, issue_role_required]
+            - enum: [issue_not_github_repository, issue_no_fingerprint, github_token_missing, issue_role_required, issue_write_forbidden,
+                issues_disabled, repository_archived, repository_not_found, github_unauthorized]
+        github_permission:
+          description: >-
+            이슈가 없고 이 사용자가 만들 수 있을 때 플랫폼 인증정보의 write_issues 권한 확인 결과(docs/GITHUB.md#권한-확인). missing이면
+            can_create가 false이고 unavailable_reason이 그 이유다. unknown·not_checked이면 단추는 그대로이고 GitHub가 만들 때 판단한다.
+            그 밖에는 null(GitHub에 묻지 않음).
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [capability, state, reason, token_kind, checked_at]
+              properties:
+                capability: {const: write_issues}
+                state: {$ref: '#/components/schemas/GitHubCapabilityState'}
+                reason: {$ref: '#/components/schemas/GitHubCapabilityReason'}
+                token_kind: {$ref: '#/components/schemas/GitHubTokenKind'}
+                checked_at: {type: string, format: date-time}
         preview:
           oneOf:
             - {type: 'null'}
@@ -3068,6 +3111,73 @@ components:
                 checked_by_username: {type: [string, 'null']}
         can_check: {description: '저장된 토큰이 있어 다시 확인할 수 있다(configured·stored_unchecked)', type: boolean}
         check_available_at: {description: '다음 다시 확인을 받는 시각. null이면 지금', type: [string, 'null'], format: date-time}
+    GitHubCapabilityName:
+      description: >-
+        CODEYE가 GitHub에서 하는 일. read_repository(GET /repos/{o}/{r}), read_contents(분석의 Git 가져오기, GET …/commits로 확인),
+        read_pull_requests(PR 분석), write_pull_request_comments(PR 결과 댓글), write_issues(발견에서 이슈 만들기),
+        read_collaborator_permission(웹훅 멘션의 작성자 권한 확인).
+      enum: [read_repository, read_contents, read_pull_requests, write_pull_request_comments, write_issues, read_collaborator_permission]
+    GitHubCapabilityState:
+      description: >-
+        granted(GitHub가 읽기 요청을 받아 주었거나 classic 토큰의 scope가 그 일을 허용), missing(GitHub가 읽기를 거부했거나 scope·저장소
+        설정이 그 일을 막음), unknown(GitHub가 토큰의 그 권한을 알려 주지 않음. granted로 보이지 않는다), not_checked(확인이 그 전에 멈춤).
+      enum: [granted, missing, unknown, not_checked]
+    GitHubCapabilityReason:
+      description: >-
+        read_request_succeeded, classic_scope, classic_scope_missing, token_permissions_not_exposed, issues_disabled, repository_archived,
+        repository_empty, no_credential, token_refused, installation_excludes_repository, repository_not_given, account_unknown, 그리고 그 상태를
+        정한 응답의 종류 github_forbidden(403), github_not_found(404), github_rate_limited, github_unavailable(연결 실패·시간 초과·5xx),
+        github_response_invalid.
+      enum: [read_request_succeeded, classic_scope, classic_scope_missing, token_permissions_not_exposed, issues_disabled, repository_archived,
+        repository_empty, no_credential, token_refused, installation_excludes_repository, repository_not_given, account_unknown, github_forbidden,
+        github_not_found, github_rate_limited, github_unavailable, github_response_invalid, github_body_too_large]
+    GitHubTokenKind:
+      description: >-
+        GitHub의 응답으로 정한 토큰 종류. 토큰 글자로 정하지 않는다. classic(X-OAuth-Scopes 헤더가 scope를 하나 이상 나열함),
+        app_installation(GET /user가 거부되고 설치의 저장소 목록을 읽음), other(그 밖의 토큰. fine-grained 토큰과 헤더가 비어 있는
+        토큰이 여기 든다), none(저장된 토큰 없음, 익명), unknown(확인이 그 전에 멈춤).
+      enum: [none, classic, app_installation, other, unknown]
+    GitHubPermissionCheck:
+      description: >-
+        플랫폼 GitHub 인증정보가 한 저장소(또는 저장소 없이 토큰만)에서 할 수 있는 일. GET 요청만 보내 확인하고 저장하지 않는다.
+        같은 호스트·저장소·토큰의 결과는 30초 동안 다시 쓰고 checked_at이 GitHub에 물은 시각이다. 토큰과 그 일부는 없다.
+      type: object
+      additionalProperties: false
+      required: [host, repository, checked_at, token_kind, scopes, account, installation, capabilities]
+      properties:
+        host: {type: string}
+        repository: {type: [string, 'null'], pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9._-]{1,100}$'}
+        checked_at: {type: string, format: date-time}
+        token_kind: {$ref: '#/components/schemas/GitHubTokenKind'}
+        scopes:
+          description: classic 토큰의 scope(GitHub의 X-OAuth-Scopes). 다른 종류는 null
+          oneOf:
+            - {type: 'null'}
+            - {type: array, minItems: 1, items: {type: string, pattern: '^[a-z0-9_:]{1,64}$'}}
+        account: {description: GET /user가 알려 준 계정, type: [string, 'null']}
+        installation:
+          description: app_installation 토큰이 읽은 설치의 저장소 범위. 다른 종류는 null
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [repository_selection, total_count, includes_repository]
+              properties:
+                repository_selection: {enum: [all, selected, '']}
+                total_count: {type: integer, minimum: 0}
+                includes_repository: {description: '확인한 저장소가 목록에 있는가. 저장소가 없거나 목록을 다 읽지 못했으면 null', type: [boolean, 'null']}
+        capabilities:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, state, reason]
+            properties:
+              name: {$ref: '#/components/schemas/GitHubCapabilityName'}
+              state: {$ref: '#/components/schemas/GitHubCapabilityState'}
+              reason: {$ref: '#/components/schemas/GitHubCapabilityReason'}
     RuntimePaths:
       type: object
       additionalProperties: false

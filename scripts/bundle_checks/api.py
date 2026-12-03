@@ -469,6 +469,7 @@ def check_account_contracts() -> None:
     registration = api_validator("Registration")
     role = api_validator("ProjectRole")
     credential = api_validator("GitHubCredential")
+    permission = api_validator("GitHubPermissionCheck")
 
     def check(doc: dict) -> None:
         session.validate(doc["session"])
@@ -503,6 +504,19 @@ def check_account_contracts() -> None:
             credential.validate(item)
             ensure(item["can_check"] == (item["state"] in ("configured", "stored_unchecked")), "Only a stored token can be checked again")
             ensure((item["state"] == "configured") == (item["reason"] is None), "A GitHub credential state other than configured has a reason")
+        capability_names = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["GitHubCapabilityName"]["enum"]
+        for perm in doc["github_permissions"]:
+            permission.validate(perm)
+            ensure([c["name"] for c in perm["capabilities"]] == capability_names, "Permission check lists every capability once, in order")
+            ensure((perm["token_kind"] == "classic") == bool(perm["scopes"]), "A classic token is one GitHub lists scopes for; only it has scopes")
+            ensure((perm["token_kind"] == "app_installation") == (perm["installation"] is not None), "Only an installation token has an installation")
+            for c in perm["capabilities"]:
+                # granted needs evidence: a read GitHub answered, or a classic token's scope for a write.
+                ensure(c["state"] != "granted" or (c["reason"] == "read_request_succeeded" and c["name"].startswith("read_"))
+                       or (c["reason"] == "classic_scope" and perm["token_kind"] == "classic" and c["name"].startswith("write_")),
+                       "A capability is granted without GitHub's evidence")
+                ensure(c["reason"] != "token_permissions_not_exposed" or c["state"] == "unknown", "Permissions GitHub does not expose are unknown")
+                ensure(perm["repository"] is not None or c["state"] != "granted", "Nothing is granted without a repository")
 
     check(example)
     negatives = 0
@@ -529,6 +543,13 @@ def check_account_contracts() -> None:
         ("GitHub credential with its token", lambda d: d["github_credentials"]["items"][0].update(token="ghp_example")),
         ("GitHub credential state outside the vocabulary", lambda d: d["github_credentials"]["items"][0].update(state="valid")),
         ("re-check offered without a stored token", lambda d: d["github_credentials"]["items"][1].update(can_check=True)),
+        ("permission check with its token", lambda d: d["github_permissions"][0].update(token="ghp_example")),
+        ("permission state outside the vocabulary", lambda d: d["github_permissions"][0]["capabilities"][0].update(state="valid")),
+        ("unexposed permission shown as granted", lambda d: d["github_permissions"][1]["capabilities"][4].update(state="granted")),
+        ("fine-grained write granted by a scope", lambda d: d["github_permissions"][1]["capabilities"][4].update(state="granted", reason="classic_scope")),
+        ("permission check missing a capability", lambda d: d["github_permissions"][0]["capabilities"].pop()),
+        ("scopes of a token that is not classic", lambda d: d["github_permissions"][1].update(scopes=["repo"])),
+        ("classic token with an empty scope list", lambda d: d["github_permissions"][3].update(scopes=[])),
     ):
         bad = copy.deepcopy(example)
         edit(bad)

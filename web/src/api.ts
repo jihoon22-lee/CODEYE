@@ -2,7 +2,7 @@ import { parseAnalysisReport, reportURL } from './analysisReport';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
-import { parseGitHubCredential, parseGitHubCredentials } from './githubCredentials';
+import { parseGitHubCredential, parseGitHubCredentials, parseGitHubPermissionCheck } from './githubCredentials';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
   parseEnabledUser, parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
@@ -433,6 +433,12 @@ export function createApi(options: ApiOptions = {}) {
     listGitHubCredentials: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/github-credentials', signal }, parseGitHubCredentials),
     // Sends the start's check (GET /user with the stored token) once more; at most once a minute per host.
     checkGitHubCredential: (host: string) => json({ method: 'POST', path: '/api/v1/admin/github-credentials/check', body: { host } }, parseGitHubCredential),
+    // What the platform credential may do on a repository (read-only requests to GitHub; kept 30 seconds).
+    checkGitHubPermissions: (host: string, repository: string, signal?: AbortSignal) => {
+      const q = new URLSearchParams({ host });
+      if (repository) q.set('repository', repository);
+      return json({ method: 'GET', path: `/api/v1/admin/github-credentials/permissions?${q}`, signal }, parseGitHubPermissionCheck);
+    },
     getSettings: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/settings', signal }, parseSettings),
     putSettings: (patch: ServiceSettingsPatch) =>
       json({ method: 'PUT', path: '/api/v1/admin/settings', body: patch }, parseSettings),

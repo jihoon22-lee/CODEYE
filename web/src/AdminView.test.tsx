@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
-import { githubCredentialsKo } from './locales/github-credentials-ko';
+import { githubCredentialsKo, githubPermissionsKo } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
 import { SESSION, apiError, json, rateLimited, type Call } from './test-utils';
 
@@ -349,6 +349,91 @@ describe('platform GitHub credentials', () => {
     adminTab(a.tabs.providers);
     await flush();
     expect(screen.getByText(g.unmanaged)).toBeTruthy();
+  });
+});
+
+describe('GitHub permission check', () => {
+  const p = githubPermissionsKo;
+  const cap = (name: string, state: string, reason: string) => ({ name, state, reason });
+  const CHECK = {
+    host: 'github.com', repository: 'acme/widget', checked_at: '2026-12-03T09:00:00Z', token_kind: 'other', scopes: null, account: 'octo', installation: null,
+    capabilities: [cap('read_repository', 'granted', 'read_request_succeeded'), cap('read_contents', 'granted', 'read_request_succeeded'),
+      cap('read_pull_requests', 'missing', 'github_forbidden'), cap('write_pull_request_comments', 'unknown', 'token_permissions_not_exposed'),
+      cap('write_issues', 'unknown', 'token_permissions_not_exposed'), cap('read_collaborator_permission', 'not_checked', 'github_rate_limited')],
+  };
+  const capRow = (name: string) => document.querySelector<HTMLTableRowElement>(`tr[data-capability="${name}"]`)!;
+  const form = () => screen.getByRole('region', { name: p.title });
+
+  it('checks a repository and shows each capability, what is lost and where it is granted; unknown is never possible', async () => {
+    const { calls } = await openAdmin({ 'GET /api/v1/admin/github-credentials/permissions': () => json(200, CHECK) });
+    adminTab(a.tabs.providers);
+    await flush();
+    // Only approved hosts are offered (git.example.test is not approved here).
+    const select = within(form()).getByLabelText(p.host) as HTMLSelectElement;
+    expect([...select.options].map(o => o.value)).toEqual(['github.com']);
+    fireEvent.change(within(form()).getByLabelText(p.repository), { target: { value: 'acme/widget' } });
+    fireEvent.click(within(form()).getByRole('button', { name: p.submit }));
+    await flush();
+    expect(calls.find(c => c.url.startsWith('/api/v1/admin/github-credentials/permissions'))!.url)
+      .toBe('/api/v1/admin/github-credentials/permissions?host=github.com&repository=acme%2Fwidget');
+    expect(screen.getByRole('table', { name: p.caption('github.com/acme/widget') })).toBeTruthy();
+    expect(capRow('read_repository').textContent).toContain(p.states.granted);
+    expect(capRow('read_repository').textContent).not.toContain(p.capabilities.read_repository!.lose);
+    const pulls = capRow('read_pull_requests').textContent!;
+    expect(pulls).toContain(p.states.missing);
+    expect(pulls).toContain(p.reasons.github_forbidden);
+    expect(pulls).toContain(p.capabilities.read_pull_requests!.lose);
+    expect(pulls).toContain(p.grantHere(p.capabilities.read_pull_requests!.grant));
+    const issues = capRow('write_issues').textContent!;
+    expect(issues).toContain(p.states.unknown);
+    expect(issues).not.toContain(p.states.granted);
+    expect(issues).toContain(p.notGranted);
+    expect(issues).toContain(p.ifMissing(p.capabilities.write_issues!.lose));
+    const collab = capRow('read_collaborator_permission').textContent!;
+    expect(collab).toContain(p.states.not_checked);
+    expect(collab).toContain(p.reasons.github_rate_limited);
+    expect(collab).not.toContain(p.capabilities.read_collaborator_permission!.lose);
+    expect(form().textContent).toContain(p.tokenKind(p.tokenKinds.other!));
+  });
+
+  it('shows a classic token\'s scopes and an installation\'s coverage', async () => {
+    const answers = [
+      { ...CHECK, repository: null, token_kind: 'classic', scopes: ['read:org', 'workflow'],
+        capabilities: CHECK.capabilities.map(c => c.name.startsWith('write_') ? cap(c.name, 'missing', 'classic_scope_missing') : cap(c.name, 'not_checked', 'repository_not_given')) },
+      { ...CHECK, token_kind: 'app_installation', account: null, installation: { repository_selection: 'selected', total_count: 2, includes_repository: false },
+        capabilities: CHECK.capabilities.map(c => c.name.startsWith('write_') ? cap(c.name, 'missing', 'installation_excludes_repository') : cap(c.name, 'granted', 'read_request_succeeded')) },
+    ];
+    let n = 0;
+    await openAdmin({ 'GET /api/v1/admin/github-credentials/permissions': () => json(200, answers[n++]) });
+    adminTab(a.tabs.providers);
+    await flush();
+    fireEvent.click(within(form()).getByRole('button', { name: p.submit }));
+    await flush();
+    expect(form().textContent).toContain(p.scopes('read:org, workflow'));
+    expect(screen.getByRole('table', { name: p.caption(`github.com ${p.tokenOnly}`) })).toBeTruthy();
+    expect(capRow('write_issues').textContent).toContain(p.reasons.classic_scope_missing);
+    fireEvent.change(within(form()).getByLabelText(p.repository), { target: { value: 'acme/widget' } });
+    fireEvent.click(within(form()).getByRole('button', { name: p.submit }));
+    await flush();
+    expect(form().textContent).toContain(p.installation.selected(2));
+    expect(form().textContent).toContain(p.installation.excludes);
+    expect(capRow('write_issues').textContent).toContain(p.reasons.installation_excludes_repository);
+  });
+
+  it('refuses a malformed repository without asking and shows a failed check', async () => {
+    const { calls } = await openAdmin({ 'GET /api/v1/admin/github-credentials/permissions': () => apiError(404, 'NOT_FOUND', 'this host is not an approved Git provider', false) });
+    adminTab(a.tabs.providers);
+    await flush();
+    fireEvent.change(within(form()).getByLabelText(p.repository), { target: { value: 'not a repository' } });
+    fireEvent.click(within(form()).getByRole('button', { name: p.submit }));
+    await flush();
+    expect(within(form()).getByRole('alert').textContent).toBe(p.repositoryInvalid);
+    expect(calls.some(c => c.url.startsWith('/api/v1/admin/github-credentials/permissions'))).toBe(false);
+    fireEvent.change(within(form()).getByLabelText(p.repository), { target: { value: 'acme/widget' } });
+    fireEvent.click(within(form()).getByRole('button', { name: p.submit }));
+    await flush();
+    expect(form().textContent).toContain(p.failed);
+    expect(document.querySelector('tr[data-capability]')).toBeNull();
   });
 });
 

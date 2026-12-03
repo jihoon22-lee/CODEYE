@@ -68,3 +68,55 @@ export function parseGitHubCredentials(v: unknown): GitHubCredentials {
   if (typeof interval !== 'number' || !Number.isInteger(interval) || interval < 1) throw new TypeError('interval');
   return { managed: bool(o.managed), check_interval_seconds: interval, items: items.map(parseGitHubCredential) };
 }
+
+// What the platform credential may do on a repository as GET /api/v1/admin/github-credentials/permissions
+// reports it (api/openapi.yaml GitHubPermissionCheck). States and reasons are open strings here: an
+// unknown one is shown as it is, never as granted.
+
+export type GitHubCapability = { name: string; state: string; reason: string };
+
+export type GitHubInstallation = { repository_selection: string; total_count: number; includes_repository: boolean | null };
+
+export type GitHubPermissionCheck = {
+  host: string;
+  repository: string | null;
+  checked_at: string;
+  token_kind: string;
+  scopes: string[] | null;
+  account: string | null;
+  installation: GitHubInstallation | null;
+  capabilities: GitHubCapability[];
+};
+
+function text(v: unknown): string {
+  if (typeof v !== 'string') throw new TypeError('string');
+  return v;
+}
+
+export function parseGitHubCapability(v: unknown): GitHubCapability {
+  const o = rec(v);
+  return { name: str(o.name), state: str(o.state), reason: str(o.reason) };
+}
+
+export function parseGitHubPermissionCheck(v: unknown): GitHubPermissionCheck {
+  const o = rec(v);
+  if (!Array.isArray(o.capabilities)) throw new TypeError('array');
+  let scopes: string[] | null = null;
+  if (o.scopes !== null) {
+    if (!Array.isArray(o.scopes)) throw new TypeError('array');
+    scopes = o.scopes.map(str);
+  }
+  let installation: GitHubInstallation | null = null;
+  if (o.installation !== null) {
+    const i = rec(o.installation);
+    const count = i.total_count;
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw new TypeError('count');
+    const includes = i.includes_repository;
+    if (includes !== null && typeof includes !== 'boolean') throw new TypeError('boolean');
+    installation = { repository_selection: text(i.repository_selection), total_count: count, includes_repository: includes };
+  }
+  return {
+    host: str(o.host), repository: nullableStr(o.repository), checked_at: date(o.checked_at), token_kind: str(o.token_kind),
+    scopes, account: nullableStr(o.account), installation, capabilities: o.capabilities.map(parseGitHubCapability),
+  };
+}

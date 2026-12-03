@@ -3,6 +3,7 @@ import { LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import type { GitHubCheck, GitHubCredential, GitHubCredentials as Credentials } from './githubCredentials';
+import { GitHubPermissions } from './GitHubPermissions';
 import { githubCredentialsKo as g } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
@@ -51,6 +52,7 @@ export function GitHubCredentials({ api, onForbidden }: { api: Api; onForbidden:
       <tbody role="rowgroup">{data.items.map(item => <CredentialRow key={item.host} api={api} item={item} onChecked={replace} onForbidden={onForbidden} />)}</tbody>
     </table></div>}
     <p className="small">{g.limits}</p>
+    {data?.managed && <GitHubPermissions api={api} hosts={data.items.filter(i => i.kind !== null).map(i => i.host)} onForbidden={onForbidden} />}
   </section>;
 }
 

@@ -10,6 +10,7 @@ import { parseComparison, type Comparison } from './comparison';
 import { ReportDocument, ReportPanel } from './ReportPanel';
 import type { ComparisonLoad } from './HistoryView';
 import { apiError, json, mockFetch, type Call } from './test-utils';
+import { findingIssueKo as fi } from './locales/finding-actions-ko';
 
 const RUN = example.run_id;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -414,6 +415,33 @@ describe('the GitHub issue of a finding card', () => {
     const fold = await issueBlock(server());
     expect(await within(fold).findByText(/GitHub 저장소가 아니어서/)).toBeTruthy();
     expect(within(fold).queryByRole('button')).toBeNull();
+  });
+
+  it('issue permission: a permission GitHub reports missing replaces the button with the reason, the fact and where to grant it', async () => {
+    const permission = { capability: 'write_issues', state: 'missing', reason: 'classic_scope_missing', token_kind: 'classic', checked_at: '2026-12-03T09:00:00Z' };
+    const fold = await issueBlock(server(call => call.url.includes('/issue')
+      ? json(200, state({ unavailable_reason: 'issue_write_forbidden', github_permission: permission })) : undefined));
+    expect(await within(fold).findByText(fi.reasons.issue_write_forbidden!)).toBeTruthy();
+    const fact = fold.querySelector('[data-permission-reason="classic_scope_missing"]')!;
+    expect(fact.textContent).toContain(fi.permissionFact.classic_scope_missing!);
+    expect(fact.textContent).toContain(fi.permissionWhere);
+    expect(within(fold).queryByRole('button')).toBeNull();
+  });
+
+  it('issue permission: a permission GitHub does not expose keeps the button with a note', async () => {
+    const permission = { capability: 'write_issues', state: 'unknown', reason: 'token_permissions_not_exposed', token_kind: 'other', checked_at: '2026-12-03T09:00:00Z' };
+    const fold = await issueBlock(server(call => call.url.includes('/issue')
+      ? json(200, state({ can_create: true, preview: preview(false), github_permission: permission })) : undefined));
+    expect(await within(fold).findByRole('button', { name: /GitHub 이슈 만들기/ })).toBeTruthy();
+    expect(within(fold).getByRole('note').textContent).toBe(fi.permissionUnknown);
+  });
+
+  it('issue permission: a check that did not finish keeps the button and says so', async () => {
+    const permission = { capability: 'write_issues', state: 'not_checked', reason: 'github_unavailable', token_kind: 'unknown', checked_at: '2026-12-03T09:00:00Z' };
+    const fold = await issueBlock(server(call => call.url.includes('/issue')
+      ? json(200, state({ can_create: true, preview: preview(false), github_permission: permission })) : undefined));
+    expect(await within(fold).findByRole('button', { name: /GitHub 이슈 만들기/ })).toBeTruthy();
+    expect(within(fold).getByRole('note').textContent).toBe(fi.permissionNotChecked);
   });
 
   it('previews the exact text, code off by default, and creates the issue with one key', async () => {
