@@ -432,6 +432,15 @@ func TestLineCommentsAreNotRepeated(t *testing.T) {
 	if res.outcome.Posted != 0 || res.outcome.Already != 2 || len(fake.Reviews("acme/widget", 7)) != 3 {
 		t.Fatalf("came back %+v", res.outcome)
 	}
+	// A commented finding whose lines are no longer in the diff is still one
+	// commented earlier, not one outside the changes.
+	away := stay
+	away.Locations = []report.Location{{Path: "svc/a.go", StartLine: 12, EndLine: 12}}
+	runE := "eeeeeeee-0000-4000-8000-000000000006"
+	res = p.inline(ctx, c, "codeye-bot", job(runE, headA, 1), source(runE, 10), &report.Report{Findings: []report.Finding{away}}, headA, false)
+	if res.outcome.Already != 1 || res.outcome.Outside != 0 || res.outcome.State != postgres.InlineOutcomePosted || !res.onLines[away.ID] || len(fake.Reviews("acme/widget", 7)) != 3 {
+		t.Fatalf("off the diff %+v", res.outcome)
+	}
 	for _, rq := range fake.Requests() {
 		if rq.Method == http.MethodDelete || rq.Method == http.MethodPut || (rq.Method == http.MethodPatch && strings.Contains(rq.Path, "/pulls/")) {
 			t.Fatalf("a review or comment was changed: %+v", rq)
@@ -452,7 +461,7 @@ func TestLineCommentLimitIsPerRun(t *testing.T) {
 			t.Fatalf("attempt %d: %+v, %d reviews", attempt, res.outcome, len(fake.Reviews("acme/widget", 7)))
 		}
 	}
-	// A hunk grown around a finding that did not move is the same place.
+	// A hunk grown around a finding that did not move: the same finding.
 	wide := finding(3, "low", "svc/a.go", 3, 30)
 	other := "dddddddd-0000-4000-8000-000000000004"
 	p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(other, headA, 1), source(other, 10), &report.Report{Findings: []report.Finding{wide}}, headA, false)
@@ -601,7 +610,8 @@ func TestLineCommentsTwoPostersOneReview(t *testing.T) {
 	for _, mode := range []string{"first still waiting", "first gave up"} {
 		t.Run(mode, func(t *testing.T) {
 			fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}}})
-			fake.SetReviewSlow(1500 * time.Millisecond)
+			release := fake.HoldReviews()
+			t.Cleanup(release)
 			m := newMem()
 			r := &report.Report{Findings: []report.Finding{finding(1, "high", "svc/a.go", 2, 2), finding(2, "low", "svc/a.go", 3, 3)}}
 			first, second := inlinePoster(fake, m), inlinePoster(fake, m)
@@ -619,7 +629,7 @@ func TestLineCommentsTwoPostersOneReview(t *testing.T) {
 					t.Fatalf("first %+v", res.outcome)
 				}
 			} else {
-				for deadline := time.Now().Add(5 * time.Second); reviewRequests(fake) == 0; time.Sleep(10 * time.Millisecond) {
+				for deadline := time.Now().Add(10 * time.Second); reviewRequests(fake) == 0; time.Sleep(10 * time.Millisecond) {
 					if time.Now().After(deadline) {
 						t.Fatal("the first review never reached GitHub")
 					}
@@ -633,12 +643,13 @@ func TestLineCommentsTwoPostersOneReview(t *testing.T) {
 			if rows := m.rowsNow(); len(rows) != 2 || reviewRequests(fake) != 1 {
 				t.Fatalf("the second dropped or sent: rows %+v, %d review requests", rows, reviewRequests(fake))
 			}
+			release()
 			if mode == "first still waiting" {
 				if res := <-done; res.outcome.Posted != 2 || res.outcome.State != postgres.InlineOutcomePosted {
 					t.Fatalf("first %+v", res.outcome)
 				}
 			} else {
-				for deadline := time.Now().Add(5 * time.Second); len(fake.Reviews("acme/widget", 7)) == 0; time.Sleep(10 * time.Millisecond) {
+				for deadline := time.Now().Add(10 * time.Second); len(fake.Reviews("acme/widget", 7)) == 0; time.Sleep(10 * time.Millisecond) {
 					if time.Now().After(deadline) {
 						t.Fatal("GitHub never made the review")
 					}

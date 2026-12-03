@@ -123,10 +123,10 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, repo strin
 		rv.Comments = append(rv.Comments, ReviewComment{Path: c.Path, Body: c.Body, Line: c.Line, StartLine: start * boolInt(c.StartLine != nil), Side: c.Side, StartSide: c.StartSide})
 	}
 	s.mu.Lock()
-	slow := s.reviewSlow
+	hold := s.reviewHold
 	s.mu.Unlock()
-	if slow > 0 {
-		time.Sleep(slow)
+	if hold != nil {
+		<-hold
 	}
 	s.mu.Lock()
 	s.nextID++

@@ -47,15 +47,21 @@ const (
 // about log2 of the comments for one refused comment.
 const maxReviewRequests = 10
 
+// sendWindow bounds an attempt's claim and review requests (up to
+// maxReviewRequests reviews of 30 seconds each would otherwise take 5
+// minutes); it equals the comment's lease, as does the posting pass's own
+// context.
+const sendWindow = Lease
+
 // settleSending is how old a line comment still marked as being sent must be
 // before a poster that finds no review holding it may forget it (and so send
 // the finding again). A younger one may belong to a review whose request is
-// still in flight or that GitHub is still making: the attempt that sent it is
-// bounded by the 2-minute context of a posting pass (each request at most 30
-// seconds, a lease of 2 minutes), its last database write by 15 seconds, and
-// GitHub ends a request it takes more than 10 seconds to process. Five
-// minutes after the claim nothing of that attempt is in flight any more. The
-// age is measured by the database clock (DropStaleInlineComments).
+// still in flight or that GitHub is still making: the attempt that claimed it
+// sends nothing later than sendWindow (2 minutes) after the claim, its last
+// database write ends 15 seconds after that, and GitHub ends a request it
+// takes more than 10 seconds to process. Five minutes after the claim
+// nothing of that attempt is in flight any more. The age is measured by the
+// database clock (DropStaleInlineComments).
 const settleSending = 5 * time.Minute
 
 // InlineMarker is the hidden line of one line comment: CODEYE's random row
@@ -89,8 +95,8 @@ type inlineItem struct {
 // inlineResult is what the line comments of one attempt came to.
 type inlineResult struct {
 	outcome postgres.InlineOutcome
-	// onLines are the finding IDs commented on the changed lines now (by
-	// this run or an earlier one at the same place).
+	// onLines are the finding IDs with a line comment on the pull request
+	// (by this run or an earlier one, where their lines were then).
 	onLines map[string]bool
 	// retry: the attempt should be repeated later (a rate limit, GitHub
 	// unreachable, an outcome not known yet); after is GitHub's wait.
@@ -149,35 +155,23 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 			hunks[f.Filename] = h
 		}
 	}
-	var placed []inlineItem
-	for _, f := range items {
-		if it, ok := placeOnDiff(f, hunks); ok {
-			placed = append(placed, it)
-		} else {
-			res.outcome.Outside++
-		}
-	}
-	if len(placed) == 0 {
-		return res.stop(postgres.InlineOutcomeNothing, "")
-	}
-
 	// Earlier attempts: finish what an unknown outcome left before
 	// planning, so nothing is sent twice.
 	rows, err := p.Store.PullRequestInlineComments(ctx, j.RunID)
 	if err != nil {
-		return storeTrouble(res, len(placed), last)
+		return storeTrouble(res, len(items), last)
 	}
 	if adopted, err := p.adopt(ctx, c, login, j, rows); err != nil {
-		res.outcome.NotPosted = len(placed)
+		res.outcome.NotPosted = len(items)
 		return passing(err)
 	} else if adopted {
 		// Rows were posted or dropped: read them again.
 		if rows, err = p.Store.PullRequestInlineComments(ctx, j.RunID); err != nil {
-			return storeTrouble(res, len(placed), last)
+			return storeTrouble(res, len(items), last)
 		}
 	}
 	// A finding is commented once per pull request: its fingerprint is the
-	// key, wherever its lines are now.
+	// key, wherever its lines are now (on this diff or not any more).
 	known := map[string]postgres.InlineComment{}
 	for _, row := range rows {
 		known[row.Fingerprint] = row
@@ -185,17 +179,31 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	var todo []inlineItem
 	seen := map[string]bool{}
 	unsettled := 0
-	for _, it := range placed {
-		k := it.f.Fingerprint
-		if seen[k] {
+	for _, f := range items {
+		identified := f.FingerprintBasis != nil && fingerprintForm.MatchString(f.Fingerprint)
+		if identified && seen[f.Fingerprint] {
 			continue
 		}
-		seen[k] = true
-		row, ok := known[k]
+		seen[f.Fingerprint] = identified
+		row, commented := known[f.Fingerprint]
+		commented = commented && identified
+		switch {
+		case commented && row.State == postgres.InlinePosted && row.RunID == j.RunID:
+			res.onLines[f.ID] = true
+			res.outcome.Posted++
+			continue
+		case commented && row.State == postgres.InlinePosted:
+			res.onLines[f.ID] = true
+			res.outcome.Already++
+			continue
+		}
+		it, ok := placeOnDiff(f, hunks)
 		switch {
 		case !ok:
+			res.outcome.Outside++
+		case !commented:
 			todo = append(todo, it)
-		case row.State != postgres.InlinePosted:
+		default:
 			// Being sent (by this run's earlier attempt or another run) and
 			// no review holds it yet: not on the lines until GitHub says so,
 			// and not sent twice.
@@ -203,13 +211,10 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 			if row.RunID == j.RunID {
 				unsettled++
 			}
-		case row.RunID == j.RunID:
-			res.onLines[it.f.ID] = true
-			res.outcome.Posted++
-		default:
-			res.onLines[it.f.ID] = true
-			res.outcome.Already++
 		}
+	}
+	if len(todo)+res.outcome.Posted+res.outcome.Already+res.outcome.NotPosted == 0 {
+		return res.stop(postgres.InlineOutcomeNothing, "")
 	}
 	if unsettled > 0 {
 		// This run's earlier attempt may still have its review in flight:
@@ -237,9 +242,14 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	for i, it := range todo {
 		claims[i] = postgres.InlineClaim{Fingerprint: it.f.Fingerprint, Path: it.path, LocationStart: it.locStart, LocationEnd: it.locEnd, StartLine: it.start, Line: it.line}
 	}
+	// The claim and the sending end within sendWindow of the claim whoever
+	// called (settleSending, the age a sending row needs before another
+	// attempt may drop it, rests on it).
+	ctx, cancel := context.WithTimeout(ctx, sendWindow)
+	defer cancel()
 	batch, claimed, err := p.Store.ClaimInlineComments(ctx, j.RunID, pin.HeadSHA, claims)
 	if err != nil {
-		return storeTrouble(res, len(placed), last)
+		return storeTrouble(res, len(todo), last)
 	}
 	byKey := map[string]postgres.InlineComment{}
 	for _, row := range claimed {
