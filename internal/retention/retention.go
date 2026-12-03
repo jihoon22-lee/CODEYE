@@ -31,15 +31,18 @@ type Entry struct {
 	// ModTime is the newest modification time of the directory and its
 	// direct children (a workspace written by a recent attempt is recent).
 	ModTime time.Time `json:"modified_at"`
-	Bytes   int64     `json:"bytes"`
-	// Incomplete: some entries could not be read while measuring.
+	// Bytes is set by Measure.
+	Bytes int64 `json:"bytes"`
+	// Incomplete: some entries could not be read (or, within a budget, were
+	// not reached) while measuring.
 	Incomplete bool `json:"incomplete,omitempty"`
 }
 
-// Budget bounds a scan: it stops after Until or after Files directory
-// entries have been looked at, and Cut tells that it stopped early (what was
-// found so far is returned; the rest waits for the next scan). A nil Budget
-// is unbounded (codeye cleanup, which an operator runs and watches).
+// Budget bounds a scan and the measuring after it: they stop after Until or
+// after Files directory entries have been looked at, and Cut tells that they
+// stopped early (what was found so far is returned; the rest waits for the
+// next scan). A nil Budget is unbounded (codeye cleanup, which an operator
+// runs and watches).
 type Budget struct {
 	Until time.Time
 	Files int
@@ -63,9 +66,10 @@ func (b *Budget) spend() bool {
 }
 
 // ScanAgent lists the snapshot and workspace directories under an agent
-// state directory older than cutoff. A workspace whose attempt is still
-// open in the journal (active, by attempt ID) is never listed. b bounds the
-// scan (nil: unbounded).
+// state directory older than cutoff, unmeasured (see Measure). A workspace
+// whose attempt is still open in the journal (active, by attempt ID) is
+// never listed. b bounds the scan (nil: unbounded); a directory whose
+// children it did not all look at is not listed (not known to be old).
 func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool, b *Budget) ([]Entry, error) {
 	data := filepath.Join(stateDir, "data")
 	items, err := os.ReadDir(data)
@@ -104,7 +108,8 @@ func ScanAgent(stateDir string, cutoff time.Time, active map[string]bool, b *Bud
 }
 
 // ScanRetired lists the retired agent directories next to agentDir
-// (<agentDir>.retired-*) older than cutoff, within b (nil: unbounded).
+// (<agentDir>.retired-*) older than cutoff, unmeasured, within b (nil:
+// unbounded).
 func ScanRetired(agentDir string, cutoff time.Time, b *Budget) ([]Entry, error) {
 	parent, base := filepath.Dir(agentDir), filepath.Base(agentDir)
 	items, err := os.ReadDir(parent)
@@ -149,8 +154,17 @@ func old(dir, kind string, cutoff time.Time, b *Budget) (Entry, bool) {
 	if !newest.Before(cutoff) {
 		return Entry{}, false
 	}
-	bytes, incomplete := measure(dir, b)
-	return Entry{Kind: kind, Path: dir, ModTime: newest.UTC(), Bytes: bytes, Incomplete: incomplete}, true
+	return Entry{Kind: kind, Path: dir, ModTime: newest.UTC()}, true
+}
+
+// Measure sets the size of each entry within b (nil: unbounded). Listing
+// costs only the top-level children, so measuring after the listing (and
+// after the caller dropped what it keeps) spends the budget on sizes of what
+// may go; an entry the budget did not reach is marked Incomplete.
+func Measure(entries []Entry, b *Budget) {
+	for i := range entries {
+		entries[i].Bytes, entries[i].Incomplete = measure(entries[i].Path, b)
+	}
 }
 
 // measure sums regular file sizes without following links, within b (a cut

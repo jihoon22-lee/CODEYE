@@ -195,26 +195,55 @@ func TestSweepKeepsTheWorkspaceAwaitingTheOperator(t *testing.T) {
 
 // TC-507 (node part): a sweep whose scan reaches its bound reports that it
 // was cut short (more, detail scan_cut_short) instead of presenting partial
-// counts as the whole.
+// counts as the whole. Report removes nothing; apply removes only what the
+// scan fully looked at. Only an apply sweep that removed something is
+// followed up a minute later; one that was cut short without progress waits
+// the period (claims are not paused every minute for nothing).
 func TestSweepReportsAScanCutShort(t *testing.T) {
 	saved := retentionScanFiles
 	t.Cleanup(func() { retentionScanFiles = saved })
-	retentionScanFiles = 2
-	h := newHarness(t, "succeed")
-	data := filepath.Join(h.state, "data")
-	for _, d := range []string{"acquire-a", "acquire-b", "acquire-c"} {
-		oldDir(t, filepath.Join(data, d))
+	// Each old directory costs two entries to list (itself and its file):
+	// the budget lists the first two and stops at the third.
+	retentionScanFiles = 4
+	for _, mode := range []string{RetentionReport, RetentionApply} {
+		t.Run(mode, func(t *testing.T) {
+			h := newHarness(t, "succeed")
+			data := filepath.Join(h.state, "data")
+			names := []string{"acquire-a", "acquire-b", "acquire-c"}
+			for _, d := range names {
+				oldDir(t, filepath.Join(data, d))
+			}
+			cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
+			cfg.RetentionMode, cfg.RetentionFirst = mode, 100*time.Millisecond
+			startAgent(t, cfg)
+			rep := waitSweep(t, h.fc)
+			if !rep.More || rep.Detail["scan_cut_short"] != 1 || rep.Candidates != 2 {
+				t.Fatalf("sweep %+v", rep)
+			}
+			exists := func(d string) bool { _, err := os.Stat(filepath.Join(data, d)); return err == nil }
+			if mode == RetentionReport {
+				if rep.Removed != 0 || !exists("acquire-a") || !exists("acquire-b") || !exists("acquire-c") {
+					t.Fatalf("report mode removed data: %+v", rep)
+				}
+				return
+			}
+			if rep.Removed != 2 || exists("acquire-a") || exists("acquire-b") || !exists("acquire-c") {
+				t.Fatalf("apply after a cut scan: %+v", rep)
+			}
+		})
 	}
-	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
-	cfg.RetentionMode, cfg.RetentionFirst = RetentionReport, 100*time.Millisecond
-	startAgent(t, cfg)
-	rep := waitSweep(t, h.fc)
-	if !rep.More || rep.Detail["scan_cut_short"] != 1 || rep.Removed != 0 {
-		t.Fatalf("sweep %+v", rep)
-	}
-	for _, d := range []string{"acquire-a", "acquire-b", "acquire-c"} {
-		if _, err := os.Stat(filepath.Join(data, d)); err != nil {
-			t.Fatalf("report mode removed %s", d)
+	day := 24 * time.Hour
+	for _, c := range []struct {
+		rep  nodeproto.RetentionSweepReport
+		want time.Duration
+	}{
+		{nodeproto.RetentionSweepReport{Mode: RetentionApply, More: true, Removed: 2}, retentionFollowUp},
+		{nodeproto.RetentionSweepReport{Mode: RetentionApply, More: true}, day},
+		{nodeproto.RetentionSweepReport{Mode: RetentionReport, More: true}, day},
+		{nodeproto.RetentionSweepReport{Mode: RetentionApply, Removed: 2}, day},
+	} {
+		if got := nextSweep(c.rep, day); got != c.want {
+			t.Errorf("next sweep after %+v: %v, want %v", c.rep, got, c.want)
 		}
 	}
 }

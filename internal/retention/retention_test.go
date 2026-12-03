@@ -62,6 +62,7 @@ func TestScanAndRemoveOldNodeData(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries = append(entries, retired...)
+	Measure(entries, nil)
 	Sort(entries)
 	var got []string
 	for _, e := range entries {
@@ -108,46 +109,52 @@ func TestScanAndRemoveOldNodeData(t *testing.T) {
 }
 
 // TC-507 (node part): a bounded scan stops after its entry budget or its
-// time, says so (Cut), returns what it found until then and never lists a
-// directory it did not fully look at; a generous budget finds everything.
+// time and says so (Cut). Listing a directory costs only its top-level
+// children; one whose children the budget did not all reach is not listed
+// (not known to be old). Measuring spends what is left and marks the
+// entries it did not finish Incomplete. A generous budget finds and
+// measures everything.
 func TestBoundedScanStopsAndSaysSo(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "agent")
 	data := filepath.Join(state, "data")
 	old := time.Now().Add(-40 * 24 * time.Hour)
 	files := map[string]string{}
 	for i := 0; i < 20; i++ {
-		files[filepath.ToSlash(filepath.Join("snapshot", string(rune('a'+i))+".go"))] = "x"
+		files["snapshot/"+string(rune('a'+i))+".go"] = "x"
 	}
 	makeDir(t, filepath.Join(data, "acquire-1"), files, old)
 	makeDir(t, filepath.Join(data, "acquire-2"), files, old)
 	cutoff := time.Now().Add(-30 * 24 * time.Hour)
+	scan := func(b *Budget) []Entry {
+		t.Helper()
+		e, err := ScanAgent(state, cutoff, nil, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		Measure(e, b)
+		return e
+	}
 
 	all := &Budget{Files: 1000}
-	if e, err := ScanAgent(state, cutoff, nil, all); err != nil || len(e) != 2 || all.Cut || e[0].Incomplete {
-		t.Fatalf("generous budget: %v %v cut=%v", e, err, all.Cut)
+	if e := scan(all); len(e) != 2 || all.Cut || e[0].Incomplete || e[1].Incomplete || e[0].Bytes != 20 {
+		t.Fatalf("generous budget: %+v cut=%v", e, all.Cut)
 	}
-	// Enough for the first directory's children but not its whole size.
-	small := &Budget{Files: 5}
-	e, err := ScanAgent(state, cutoff, nil, small)
-	if err != nil || !small.Cut {
-		t.Fatalf("small budget: %v cut=%v", err, small.Cut)
+	// Listing both takes four entries (each directory and its one child);
+	// measuring then stops inside the first.
+	measuring := &Budget{Files: 6}
+	if e := scan(measuring); len(e) != 2 || !measuring.Cut || !e[0].Incomplete || !e[1].Incomplete {
+		t.Fatalf("budget spent while measuring: %+v cut=%v", e, measuring.Cut)
 	}
-	for _, x := range e {
-		if !x.Incomplete {
-			t.Fatalf("an entry measured past the budget is complete: %+v", x)
+	// Three entries reach the second directory but not its child: it is
+	// not listed.
+	listing := &Budget{Files: 3}
+	if e := scan(listing); len(e) != 1 || !listing.Cut || filepath.Base(e[0].Path) != "acquire-1" {
+		t.Fatalf("budget spent while listing: %+v cut=%v", e, listing.Cut)
+	}
+	// A spent budget or a past deadline lists nothing.
+	for _, b := range []*Budget{{Files: 0}, {Files: 1000, Until: time.Now().Add(-time.Second)}} {
+		if e := scan(b); len(e) != 0 || !b.Cut {
+			t.Fatalf("spent budget: %+v cut=%v", e, b.Cut)
 		}
-	}
-	if len(e) > 1 {
-		t.Fatalf("listed %d entries with a budget of 5", len(e))
-	}
-	// A spent budget lists nothing.
-	none := &Budget{Files: 0}
-	if e, err := ScanAgent(state, cutoff, nil, none); err != nil || len(e) != 0 || !none.Cut {
-		t.Fatalf("spent budget: %v %v cut=%v", e, err, none.Cut)
-	}
-	// A past deadline stops the scan the same way.
-	late := &Budget{Files: 1000, Until: time.Now().Add(-time.Second)}
-	if e, err := ScanAgent(state, cutoff, nil, late); err != nil || len(e) != 0 || !late.Cut {
-		t.Fatalf("past deadline: %v %v cut=%v", e, err, late.Cut)
 	}
 }

@@ -19,11 +19,12 @@ import (
 // which keeps the result (retention_sweeps).
 //
 // What a sweep never removes: the workspace of an attempt the journal has
-// not closed; a snapshot copy while any attempt runs on this agent (its
-// copy is not named anywhere a sweep could check, so all are kept: detail
-// snapshots_kept_busy); a snapshot copy the controller says an unfinished
-// run still needs (snapshots_kept_needed). Claims pause while an apply
-// sweep removes snapshot copies, at most retentionBudget.
+// not closed or closed without a confirmed cleanup; a snapshot copy while
+// any attempt runs on this agent (its copy is not named anywhere a sweep
+// could check, so all are kept: detail snapshots_kept_busy); a snapshot copy
+// the controller says an unfinished run still needs (snapshots_kept_needed).
+// Claims pause for an apply sweep: at most the scan bound
+// (retentionScanBudget) plus the removal bound (retentionBudget).
 
 // Retention modes of the agent (--retention-mode).
 const (
@@ -50,7 +51,10 @@ var (
 )
 
 // retentionLoop sweeps once a minute after start, then every period (a
-// minute after a sweep that stopped at its bound), until ctx ends.
+// minute after an apply sweep that removed something and stopped at a
+// bound), until ctx ends. A sweep whose scan was cut short and that removed
+// nothing waits the full period: following it up every minute would pause
+// claims again and again without progress.
 func (ag *Agent) retentionLoop(ctx context.Context) {
 	wait := retentionFirst
 	if ag.cfg.RetentionFirst > 0 {
@@ -64,11 +68,17 @@ func (ag *Agent) retentionLoop(ctx context.Context) {
 		}
 		rep := ag.sweepNodeData(ctx)
 		ag.reportSweep(ctx, rep)
-		wait = ag.cfg.RetentionEvery
-		if rep.More && rep.Mode == RetentionApply {
-			wait = retentionFollowUp
-		}
+		wait = nextSweep(rep, ag.cfg.RetentionEvery)
 	}
+}
+
+// nextSweep is the wait after a sweep: a minute when an apply sweep made
+// progress and stopped at a bound, else the period.
+func nextSweep(rep nodeproto.RetentionSweepReport, every time.Duration) time.Duration {
+	if rep.More && rep.Mode == RetentionApply && rep.Removed > 0 {
+		return retentionFollowUp
+	}
+	return every
 }
 
 // pauseClaims stops new claims and waits for claims in flight; it answers
@@ -153,11 +163,6 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 		rep.Outcome, rep.Reason = nodeproto.SweepFailed, "node_data_unreadable"
 		return finish()
 	}
-	if budget.Cut {
-		// Recorded so the report says the counts cover only part of the data.
-		rep.More = true
-		rep.Detail["scan_cut_short"] = 1
-	}
 	retention.Sort(entries)
 	// Snapshot copies: the digest the agent knows each by (none for a copy
 	// whose acquisition never finished; nothing can be pinned to it).
@@ -193,6 +198,14 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 		snapshots = allowed
 	}
 	candidates := append(keep, snapshots...)
+	// Sizes are measured only for what may go, with what is left of the
+	// scan's budget.
+	retention.Measure(candidates, budget)
+	if budget.Cut {
+		// Recorded so the report says the counts cover only part of the data.
+		rep.More = true
+		rep.Detail["scan_cut_short"] = 1
+	}
 	for _, e := range candidates {
 		rep.Candidates++
 		rep.CandidateBytes += e.Bytes

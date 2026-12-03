@@ -151,8 +151,8 @@ func (s *Server) sweepArtifacts(ctx context.Context, c RetentionConfig) postgres
 		}
 	}
 	// Report removes nothing, also not a queue an earlier apply sweep left:
-	// it stays queued (files_queued in the retention view) until apply runs
-	// again or codeye cleanup removes it.
+	// it stays queued (files_queued in the retention view) until an apply
+	// sweep runs again.
 	if c.Mode != postgres.RetentionApply {
 		return res
 	}

@@ -96,6 +96,19 @@ func TestControllerRetentionSweep(t *testing.T) {
 	bad := rep
 	bad.Mode = "sometimes"
 	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/retention-sweeps", bad, a.sec).want(t, 422, "VALIDATION_FAILED")
+	huge := rep
+	huge.OlderThanSeconds = 1 << 62
+	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/retention-sweeps", huge, a.sec).want(t, 422, "VALIDATION_FAILED")
+	// A sweep whose scan was cut short is recorded as such.
+	cut := rep
+	cut.Mode, cut.Removed, cut.RemovedBytes, cut.More = "report", 0, 0, true
+	cut.Detail = map[string]int64{"snapshot": 2, "scan_cut_short": 1}
+	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/retention-sweeps", cut, a.sec).want(t, 202, "")
+	var n int
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM retention_sweeps WHERE more AND (detail->>'scan_cut_short')::int=1").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d cut-short sweeps recorded: %v", n, err)
+	}
+	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/retention-sweeps", rep, a.sec).want(t, 202, "")
 	v = e.do("GET", "/api/v1/admin/retention", nil, admin.o()).want(t, 200, "")
 	nodes, _ := v.body["nodes"].([]any)
 	if len(nodes) != 1 || nodes[0].(map[string]any)["removed_bytes"] != float64(20) || nodes[0].(map[string]any)["node_id"] != a.node.NodeID {

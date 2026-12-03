@@ -295,6 +295,7 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 		}
 		entries = kept
 	}
+	retention.Measure(entries, nil)
 	retention.Sort(entries)
 	n := &nodeDataCleanup{Entries: entries}
 	if n.Entries == nil {
