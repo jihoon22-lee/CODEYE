@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
 import { ko as t } from './locales/ko';
-import { pullRequestOf } from './pullRequest';
+import { parseRunPullRequest, pullRequestOf } from './pullRequest';
 import { parseTarget } from './quickStart';
 import { PROJECT, apiError, json, runView, type Call } from './test-utils';
 
@@ -79,6 +79,43 @@ describe('pull-request addresses', () => {
     expect((run.body as { pull_request: object }).pull_request).not.toHaveProperty('comment');
     expect(a.calls.some(c => c.method === 'PUT')).toBe(false);
     expect(screen.getByText(t.pullRequest.errors.PULL_REQUEST_NOT_FOUND!, { exact: false })).toBeTruthy();
+  });
+
+  it('remembers the line-comment choice with the comment and leaves it to the project by default', async () => {
+    const a = renderApp(app());
+    await flush();
+    type(t.quick.field, 'https://github.com/acme/widget/pull/7');
+    fireEvent.click(screen.getByLabelText(t.pullRequest.commentBox));
+    expect((screen.getByLabelText(t.pullRequest.inlineLabel) as HTMLSelectElement).value).toBe('project');
+    fireEvent.change(screen.getByLabelText(t.pullRequest.inlineLabel), { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+    await flush();
+    expect(a.calls.find(c => c.method === 'PUT')!.body).toMatchObject({ comment_on_pull_request: true, inline_comment_limit: 0 });
+  });
+
+  it('shows what the line comments came to, with the reason and the review', async () => {
+    const inline = { state: 'partial', limit: 10, posted: 2, already_posted: 1, outside_changes: 3, over_limit: 0, not_posted: 1, reason: 'review_rejected', review_url: 'https://github.com/acme/widget/pull/7#pullrequestreview-5' };
+    renderApp(app({ 'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'completed' }), pull_request: { ...PR, comment: { ...PR.comment, inline } } }) }));
+    await flush();
+    type(t.quick.field, 'https://github.com/acme/widget/pull/7');
+    fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+    await flush();
+    const line = document.querySelector('[data-inline-state="partial"]')!;
+    expect(line.textContent).toContain(t.pullRequest.inlineStates.partial!);
+    expect(line.textContent).toContain(t.pullRequest.inlineCounts(2, 1, 4));
+    expect(line.textContent).toContain(t.pullRequest.inlineReasons.review_rejected!);
+    expect((screen.getByText(t.pullRequest.openReview) as HTMLAnchorElement).href).toBe(inline.review_url);
+  });
+
+  it('says nothing of line comments before an attempt reached them, and no counts when off', async () => {
+    renderApp(app({ 'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'running' }), pull_request: { ...PR, comment: { ...PR.comment, inline: null } } }) }));
+    await flush();
+    type(t.quick.field, 'https://github.com/acme/widget/pull/7');
+    fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+    await flush();
+    expect(document.querySelector('[data-inline-state]')).toBeNull();
+    expect(parseRunPullRequest({ ...PR, comment: { ...PR.comment, inline: { state: 'off', limit: 0, posted: 0, already_posted: 0, outside_changes: 0, over_limit: 0, not_posted: 0, reason: null, review_url: 'javascript:alert(1)' } } }).comment.inline)
+      .toMatchObject({ state: 'off', review_url: null });
   });
 
   it('previews the comment of a reported run without posting', async () => {

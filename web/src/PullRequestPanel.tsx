@@ -2,10 +2,25 @@ import { useState } from 'react';
 import type { Api } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
-import { shortSHA, type CommentPreview, type RunPullRequest } from './pullRequest';
+import { shortSHA, type CommentPreview, type InlineComments, type RunPullRequest } from './pullRequest';
 import { ErrorNote } from './RunPanel';
 
 const t = ko.pullRequest;
+
+// The line comments of the run, as recorded: the state, how many findings went on the changed
+// lines (this run and earlier ones), how many stayed in the result comment, and why.
+function InlineLine({ inline }: { inline: InlineComments }) {
+  const state = Object.hasOwn(t.inlineStates, inline.state) ? t.inlineStates[inline.state] : inline.state;
+  const reason = inline.reason && (Object.hasOwn(t.inlineReasons, inline.reason) ? t.inlineReasons[inline.reason] : inline.reason);
+  const summaryOnly = inline.outside_changes + inline.over_limit + inline.not_posted;
+  const counted = inline.state !== 'off' && inline.state !== 'pending';
+  return <p className="small" data-inline-state={inline.state}>
+    {t.inline}: {state}
+    {counted && <> · {t.inlineCounts(inline.posted, inline.already_posted, summaryOnly)}</>}
+    {reason && <> ({reason})</>}
+    {inline.review_url && <> · <a href={inline.review_url} target="_blank" rel="noreferrer noopener">{t.openReview}</a></>}
+  </p>;
+}
 
 // The pull-request line of a run: which pull request and commits the run analyzes, the state
 // of its result comment, and the preview of that comment (nothing is posted).
@@ -41,6 +56,7 @@ export function PullRequestPanel({ api, runId, pr, hasReport }: { api: Api; runI
       {c.reason && <> ({c.reason})</>}
       {c.url && <> · <a href={c.url} target="_blank" rel="noreferrer noopener">{t.openComment}</a></>}
     </p>
+    {c.inline && <InlineLine inline={c.inline} />}
     {hasReport && <div className="actions">
       <button type="button" onClick={show} disabled={loading} aria-busy={loading}>{t.preview}</button>
     </div>}
