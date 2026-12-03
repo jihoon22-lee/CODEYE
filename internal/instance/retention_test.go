@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 // which add no flag to the controller and agent command lines (an existing
 // configuration starts the same processes as before).
 func TestRetentionConfig(t *testing.T) {
-	base := `{"schema_version": "0.1", "state_dir": "/srv/codeye/state"`
+	base := `{"schema_version": "0.1", "state_dir": ` + q(filepath.Join(t.TempDir(), "state"))
 	c, err := Parse([]byte(base+`}`), nil)
 	if err != nil {
 		t.Fatal(err)

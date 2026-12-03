@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -133,6 +136,20 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	}
 	e.do("GET", "/api/v1/projects/"+p, nil, owner.o()).want(t, 404, "NOT_FOUND")
 	e.do("GET", "/api/v1/runs/"+queued, nil, owner.o()).want(t, 404, "NOT_FOUND")
+	// The paths that would add rows to the project answer not found, never a
+	// server error: members, a GitHub delivery (its configuration is gone).
+	e.do("GET", "/api/v1/projects/"+p+"/members", nil, owner.o()).want(t, 404, "NOT_FOUND")
+	e.do("PUT", "/api/v1/projects/"+p+"/members/"+stranger.id, map[string]string{"role": "viewer"}, owner.o()).want(t, 404, "NOT_FOUND")
+	delivery, err := http.NewRequest("POST", e.hs.URL+"/api/v1/github/webhooks/"+p, strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery.Header.Set("Content-Type", "application/json")
+	if res, err := http.DefaultClient.Do(delivery); err != nil || res.StatusCode != http.StatusNotFound {
+		t.Fatalf("delivery to a project being deleted: %v %v", res, err)
+	} else {
+		_ = res.Body.Close()
+	}
 	var status string
 	if err := e.pool.QueryRow(context.Background(), "SELECT status FROM runs WHERE id=$1", queued).Scan(&status); err != nil || status != "cancelled" {
 		t.Fatalf("queued run %s %v", status, err)
@@ -181,6 +198,11 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 // finished; the project stays hidden and a retry finishes it once the files
 // can go.
 func TestDeletionFailsVisiblyWhileFilesStay(t *testing.T) {
+	// A read-only directory keeps its files only where permissions bind the
+	// owner (not on Windows, not for root).
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions do not stop removal here: NOT executed")
+	}
 	e := newEnv(t)
 	a := e.driveAttempt("succeeded")
 	e.publishRun(a)

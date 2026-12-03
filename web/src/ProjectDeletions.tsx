@@ -32,11 +32,12 @@ export function ProjectDeletions({ api, requested }: { api: Api; requested: Proj
   // The list merges the one just requested (the 202 answer) until the server's list has it.
   const shown = merge(items, requested).filter(d => d.state !== 'completed' || d.project_id === requested?.project_id);
   const running = shown.some(d => d.state === 'running');
+  // Every answer, a failed read included, schedules the next read while a deletion runs.
   useEffect(() => {
     if (!running) return;
     timer.current = setTimeout(reread, POLL_MS);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [running, items, reread]);
+  }, [running, items, error, reread]);
 
   if (shown.length === 0 && error === null) return null;
   return <section className="section" aria-labelledby="deletions-title">
