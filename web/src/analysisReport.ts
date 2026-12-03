@@ -46,6 +46,11 @@ export type Finding = {
   // The candidate a lead follow-up refined, its lead, the follow-up task and
   // the original title (builder 26; the omission text in a code-free export).
   refinement?: { task: string; candidate: string; lead: string; originalTitle: string };
+  // A supported AI review finding of a report with code (builder 31 on) none
+  // of whose located code or document evidence shows text: the verdict is
+  // the verification record's, but the lines it rests on are not visible.
+  // The Go renderers add the same note (citedTextAbsent).
+  citedTextAbsent?: true;
 };
 export type Task = { key: string; status: string; reason: string | null; required?: boolean };
 export type GoTestFailure = { name?: string; path: string; line: number };
@@ -417,11 +422,15 @@ export function parseAnalysisReport(
     }
   }
   const modelFindings = new Set(sections?.codeReview.findings);
+  const builder31 = typeof builderVersion === 'string' && /^(?:3[1-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(builderVersion);
   for (const finding of findings) {
     for (const evidence of finding.evidence) {
       if (evidence.excerpt && (!includesCode || !evidence.lines || (evidence.kind !== 'code' && evidence.kind !== 'document') ||
         !excerptFits(evidence.excerpt, evidence.lines.start, evidence.lines.end, modelFindings.has(finding.id)))) invalid();
     }
+    const cited = finding.evidence.filter(e => e.path !== undefined && (e.kind === 'code' || e.kind === 'document'));
+    if (builder31 && includesCode && finding.validation === 'supported' && modelFindings.has(finding.id) &&
+        cited.length > 0 && cited.every(e => !e.excerpt)) finding.citedTextAbsent = true;
   }
   const head = r.pull_request == null ? null : nullable(object(r.pull_request).head_repository);
   const tasks = array(r.tasks, (v) => {

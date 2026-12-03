@@ -21,8 +21,8 @@ func (fakeSnapshot) lines(start, end int) sourceexcerpt.Excerpt {
 	return sourceexcerpt.Excerpt{StartLine: start, EndLine: end, Text: strings.Join(lines, "\n")}
 }
 
-func (s fakeSnapshot) Range(_ source.Entry, start, end int) (sourceexcerpt.Excerpt, bool) {
-	return s.lines(start, min(end, start+5)), true
+func (s fakeSnapshot) Range(_ source.Entry, start, end int) (sourceexcerpt.Excerpt, string) {
+	return s.lines(start, min(end, start+5)), ""
 }
 
 func (s fakeSnapshot) DocumentRange(_ source.Entry, start, end int) (sourceexcerpt.Excerpt, bool) {
@@ -81,7 +81,7 @@ func TestSourceExcerptsKeepEveryFindingCitationBeforeDiagnostics(t *testing.T) {
 		}
 		g.diagnostics = append(g.diagnostics, group)
 	}
-	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, true)
+	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, true, false)
 
 	stored := map[sourceexcerpt.Key]bool{}
 	for _, item := range doc.Items {
@@ -128,7 +128,7 @@ func TestSourceExcerptsStayNarrowWhenTheyFit(t *testing.T) {
 	files := map[string]source.Entry{"a.go": {Path: "a.go", SHA256: "sha-a.go", Kind: "file"}}
 	g := excerptGroups{ends: map[excerptRequest]int{}}
 	g.addRecord(syntheticReview("a.go", 6, 2), false)
-	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, true)
+	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, true, false)
 	if len(doc.Items) != 8 || doc.SchemaVersion != sourceexcerpt.Version {
 		t.Fatalf("%d windows as %s, want 8 as %s", len(doc.Items), doc.SchemaVersion, sourceexcerpt.Version)
 	}

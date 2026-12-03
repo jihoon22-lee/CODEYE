@@ -139,7 +139,7 @@ def main() -> None:
     document_excerpt_negatives = check_document_excerpt_contracts(validators, report)
     print(f"PASS: complete document excerpt bounds and builder compatibility; {document_excerpt_negatives} negative cases")
     excerpt_omitted_negatives = check_excerpt_omitted_contracts(validators, report)
-    print(f"PASS: cited ranges without text state a reason (builder 28); {excerpt_omitted_negatives} negative cases")
+    print(f"PASS: cited ranges without text state a reason (builder 28, screen and cap reasons from 31); {excerpt_omitted_negatives} negative cases")
     opening_negatives = check_opening_contracts(validators, report)
     print(f"PASS: the overview opening is IDs, indexes, codes and counts (builder 29); {opening_negatives} negative cases")
     lead_builder_negatives = check_lead_builder_contract(validators, report)

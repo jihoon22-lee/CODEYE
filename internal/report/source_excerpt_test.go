@@ -30,7 +30,7 @@ func TestModelReferencesSharingAStartUseTheirOwnCitationEnd(t *testing.T) {
 	r.CodeReview.FindingIDs = []string{"model"}
 	r.Documents.Evidence = []SectionEvidence{{Kind: "code", Path: file, BlobSHA256: sha, StartLine: 1, EndLine: 14}}
 	key := sourceexcerpt.Key{Path: file, SHA256: sha, Line: 1}
-	attachExcerpts(&r, map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {want(24), want(6)}}, nil, false)
+	attachExcerpts(&r, map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {want(24), want(6)}}, nil, nil, false)
 	for _, tc := range []struct {
 		excerpt *sourceexcerpt.Excerpt
 		end     int
@@ -64,7 +64,7 @@ func TestMetricEvidenceExcerptsAppearOnlyInCodeDetail(t *testing.T) {
 			windows[key] = []sourceexcerpt.Excerpt{{StartLine: loc.StartLine, EndLine: loc.StartLine, Text: name}}
 		}
 	}
-	attachExcerpts(&r, windows, nil, false)
+	attachExcerpts(&r, windows, nil, nil, false)
 	if err := ValidateReport(r); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestLongDocumentExcerptPreservesCitedTailOnlyForDocumentEvidence(t *testing
 		{Kind: "code", Path: file, BlobSHA256: sha, StartLine: 1, EndLine: 16},
 	}
 	attachExcerpts(&r, map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {short}},
-		map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {full}}, false)
+		map[sourceexcerpt.Key][]sourceexcerpt.Excerpt{key: {full}}, nil, false)
 	for i, want := range []sourceexcerpt.Excerpt{full, short, short} {
 		got := r.Documents.Evidence[i].Excerpt
 		if got == nil || *got != want {

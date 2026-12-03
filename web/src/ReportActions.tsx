@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AnalysisReport, Finding, Observation } from './analysisReport';
 import type { DiagnosticTriage, OpeningNote, Sections } from './parseReportSections';
-import { Citations, FindingSourceLink, PinnedSourceLink, ReportPath, ReportPreview, explainReason, label, sourceLocation } from './ReportParts';
+import { CitedTextAbsent, Citations, FindingSourceLink, PinnedSourceLink, ReportPath, ReportPreview, explainReason, label, sourceLocation } from './ReportParts';
 import { ReportIcon } from './ReportLayout';
 import { inlineComparisonCode } from './ProjectOverview';
 import { type ActionPlan, DIAGNOSTIC_PLACES, MISMATCH_SHOWN } from './reportActions';
@@ -55,6 +55,7 @@ function ActionCard({ f, included, openFinding }: { f: Finding; included: boolea
         <h6>{f.displayTitle ?? f.title}</h6>
         <p className="report-action-badges">
           <span className="report-status-badge" data-tone={tone(f)}>{label(t.validation, f.validation)}</span>
+          <CitedTextAbsent finding={f} />
           <span className="report-action-severity">{a.severity(label(t.severity, f.severity))}</span>
         </p>
       </header>
@@ -120,6 +121,7 @@ function CandidateList({ title, note, findings, included, openFinding }: {
         <div className="report-action-list-head">
           <strong>{f.displayTitle ?? f.title}</strong>
           <span className="report-status-badge" data-tone={tone(f)}>{label(t.validation, f.validation)}</span>
+          <CitedTextAbsent finding={f} />
           <span className="report-action-severity">{a.severity(label(t.severity, f.severity))}</span>
         </div>
         {f.locations[0] && <ReportPath value={f.locations[0]} />}

@@ -464,7 +464,7 @@ claim 응답의 job:
 - Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
-- `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓴다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
+- `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓰고, 빠진 발견 인용의 이유 목록(`0.5`)은 목록에 그 판이 있을 때만 싣는다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
 - `project_id`는 배정된 run의 프로젝트다. 노드는 그 프로젝트의 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 고르는 데만 쓰고 워커에 job `project_id`로 넘긴다. 공간이 없어 그 attempt에 프로젝트 캐시를 주지 않으면 job `go_build_cache_refused`에 이유를 적는다. 의존성 받기가 공간이 모자라면 워커는 에이전트에 `reclaim_cache`(attempt, 필요한 bytes)를 보내고 에이전트는 쓰지 않는 프로젝트 캐시를 지운 bytes로 답한다. 워커는 hello의 `reclaim_cache: true`를 받았을 때만 보낸다. 워커는 에이전트가 시작할 때 정한 실행 파일 경로에서 시작하므로, 에이전트를 멈추지 않고 그 파일을 새 판으로 바꾸면 이전 에이전트가 새 워커를 띄운다. 이전 에이전트는 모르는 메시지를 protocol 오류로 보고 워커를 멈추므로, 그 hello를 받지 못한 워커는 보내지 않고 예전처럼 받기를 줄이거나 `cache_quota_exceeded`로 끝낸다. hello의 이 필드는 분석 환경 digest에 넣지 않는다. 이 필드를 보내는 controller는 결과 manifest의 `tasks[].build_cache`도 받는다. 없는 이전 controller에는 노드가 attempt 하나의 캐시만 쓰고 그 필드를 쓰지 않는다(이전 controller는 결과 manifest를 엄격하게 읽는다). 분석 환경 digest에는 넣지 않는다(A105).
 
 ### 이벤트

@@ -182,6 +182,7 @@ export const reportKo = {
     noDocumentAssessment: '기록된 문서 대조 항목이 없습니다.',
     openDocumentAnalysis: '문서 절에서 보기',
     secondary: '시험·예제 등 부차 경로',
+    citedTextAbsent: '인용한 원문이 이 보고서에 없음',
     staticStatus: '도구 관찰 · 결함 미확정',
     noFindings: '근거가 부족해 코드의 동작을 판단하지 못했습니다.',
     reviewNotRequested: '이 실행에서는 AI 검토를 요청하지 않았습니다.',

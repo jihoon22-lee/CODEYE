@@ -87,8 +87,9 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 	defer root.Close()
 
 	wide := slices.Contains(a.job.SourceExcerptEditions, sourceexcerpt.WideVersion)
-	doc := g.collect(a.job.Attempt.RunID, a.job.Attempt.ID, a.snapshot.Digest, files, withheld, snapshotReader{root}, func() bool { return a.ctx.Err() != nil }, wide)
-	if len(doc.Items) == 0 || a.ctx.Err() != nil {
+	omissions := slices.Contains(a.job.SourceExcerptEditions, sourceexcerpt.OmittedVersion)
+	doc := g.collect(a.job.Attempt.RunID, a.job.Attempt.ID, a.snapshot.Digest, files, withheld, snapshotReader{root, omissions}, func() bool { return a.ctx.Err() != nil }, wide, omissions)
+	if len(doc.Items)+len(doc.Omitted) == 0 || a.ctx.Err() != nil {
 		return
 	}
 	body, err := sourceexcerpt.Encode(doc)
@@ -160,23 +161,31 @@ func (g excerptGroups) empty() bool {
 
 // excerptReader reads windows of a snapshot file (snapshotReader in a run).
 type excerptReader interface {
-	Range(entry source.Entry, start, end int) (sourceexcerpt.Excerpt, bool)
+	// Range returns "" or why no window (sourceexcerpt.ReadRangeWhy).
+	Range(entry source.Entry, start, end int) (sourceexcerpt.Excerpt, string)
 	DocumentRange(entry source.Entry, start, end int) (sourceexcerpt.Excerpt, bool)
 	Diagnostic(entry source.Entry, anchor int) (sourceexcerpt.Excerpt, bool)
 }
 
-type snapshotReader struct{ root *os.Root }
+// snapshotReader reads a run's snapshot. placeholders is whether the
+// controller reads sourceexcerpt.OmittedVersion, whose bundle check accepts
+// the excerpt screen's placeholder exception (sourceexcerpt.ReadWhy).
+type snapshotReader struct {
+	root         *os.Root
+	placeholders bool
+}
 
-func (r snapshotReader) Range(e source.Entry, start, end int) (sourceexcerpt.Excerpt, bool) {
-	return sourceexcerpt.ReadRange(r.root, e, start, end)
+func (r snapshotReader) Range(e source.Entry, start, end int) (sourceexcerpt.Excerpt, string) {
+	return sourceexcerpt.ReadRangeWhy(r.root, e, start, end, r.placeholders)
 }
 
 func (r snapshotReader) DocumentRange(e source.Entry, start, end int) (sourceexcerpt.Excerpt, bool) {
-	return sourceexcerpt.ReadDocumentRange(r.root, e, start, end)
+	return sourceexcerpt.ReadDocumentRangeWith(r.root, e, start, end, r.placeholders)
 }
 
 func (r snapshotReader) Diagnostic(e source.Entry, anchor int) (sourceexcerpt.Excerpt, bool) {
-	return sourceexcerpt.Read(r.root, e, anchor)
+	x, why := sourceexcerpt.ReadWhy(r.root, e, anchor, r.placeholders)
+	return x, why == ""
 }
 
 // Byte floors of the excerpt bundle (sourceexcerpt.MaxBytes in all): what
@@ -189,6 +198,9 @@ const (
 	excerptFloorWorkflow    = 8 << 10
 	excerptFloorCited       = 32 << 10
 	excerptFloorDiagnostics = 64 << 10
+	// excerptOmissionRoom is held back from the windows for the omissions
+	// list of sourceexcerpt.OmittedVersion: about 50 entries.
+	excerptOmissionRoom = 8 << 10
 )
 
 // collect reads the windows in the order they get room: the citations of
@@ -203,16 +215,25 @@ const (
 // later pass with more room may still take it. wide is whether the
 // controller reads sourceexcerpt.WideVersion (nodeproto.Job): only then may
 // a bundle hold more than sourceexcerpt.NarrowMaxItems windows, and only such
-// a bundle is written as that edition.
-func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]source.Entry, withheld map[string]bool, read excerptReader, stopped func() bool, wide bool) sourceexcerpt.Document {
+// a bundle is written as that edition. omissions is whether it reads
+// sourceexcerpt.OmittedVersion: then a finding citation left without a window
+// for the credential screen or the caps is listed with that reason, and only
+// a bundle with such a list is written as that edition.
+func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]source.Entry, withheld map[string]bool, read excerptReader, stopped func() bool, wide, omissions bool) sourceexcerpt.Document {
 	doc := sourceexcerpt.Document{SchemaVersion: sourceexcerpt.Version, RunID: run,
 		AttemptID: attempt, Snapshot: snapshot, Items: []sourceexcerpt.Item{}}
 	capItems := sourceexcerpt.NarrowMaxItems
-	if wide {
+	if wide || omissions {
 		capItems = sourceexcerpt.MaxItems
 	}
 	budget := newSourceExcerptBudget(doc)
+	if omissions {
+		budget -= excerptOmissionRoom
+	}
 	done := map[excerptRequest]bool{}
+	// Why a finding citation has no window yet: the credential screen, or
+	// the caps when it was readable (both cleared once it is stored).
+	why := map[excerptRequest]string{}
 	windows := map[sourceexcerpt.WindowKey]bool{}
 	documents := false
 	floor := 0
@@ -267,9 +288,12 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 					}
 					if !stored {
 						item.Kind = ""
-						if item.Excerpt, ok = read.Range(entry, req.Line, end); ok {
+						var reason string
+						if item.Excerpt, reason = read.Range(entry, req.Line, end); reason == "" {
 							stored = addItem(item)
 							refused = !stored
+						} else if reason == sourceexcerpt.OmitCredentialScreen {
+							why[req] = reason
 						}
 					}
 				} else if item.Excerpt, ok = read.Diagnostic(entry, req.Line); ok {
@@ -279,6 +303,10 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 				if refused {
 					// Only the budget said no: a later pass may have room.
 					done[req] = false
+					why[req] = sourceexcerpt.OmitBundleLimit
+				}
+				if stored {
+					delete(why, req)
 				}
 				if len(doc.Items) == limit || remaining == 0 {
 					return
@@ -297,13 +325,66 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 	add(g.workflow, capItems, 0)
 	add(g.cited, capItems, 0)
 	add(g.diagnostics, capItems, 0)
+	if omissions {
+		budget += excerptOmissionRoom
+		doc.Omitted = g.omitted(doc.Items, why, done, files, withheld, int(budget))
+	}
 	switch {
+	case len(doc.Omitted) > 0:
+		doc.SchemaVersion = sourceexcerpt.OmittedVersion
 	case len(doc.Items) > sourceexcerpt.NarrowMaxItems:
 		doc.SchemaVersion = sourceexcerpt.WideVersion
 	case documents:
 		doc.SchemaVersion = sourceexcerpt.DocumentVersion
 	}
 	return doc
+}
+
+// omitted lists the finding citations without a window, in the order the
+// windows were requested, as far as the bytes left allow. A citation never
+// reached because the window cap was full has the caps as its reason too.
+func (g excerptGroups) omitted(items []sourceexcerpt.Item, why map[excerptRequest]string, done map[excerptRequest]bool, files map[string]source.Entry, withheld map[string]bool, room int) []sourceexcerpt.Omission {
+	// A window at the same first line (another citation's) serves the
+	// citation in the report, so it is no omission.
+	stored := map[sourceexcerpt.Key]bool{}
+	for _, item := range items {
+		stored[item.Key()] = true
+	}
+	var out []sourceexcerpt.Omission
+	room -= len(`,"omitted":[]`)
+	for i := 0; i < sourceexcerpt.MaxItems; i++ {
+		active := false
+		for _, group := range g.findings {
+			if i >= len(group) {
+				continue
+			}
+			active = true
+			req := group[i]
+			reason, ok := why[req]
+			if !ok && !done[req] {
+				reason, ok = sourceexcerpt.OmitBundleLimit, true
+			}
+			if !ok || stored[req.Key] || withheld[req.Path] || files[req.Path].SHA256 != req.SHA256 {
+				continue
+			}
+			o := sourceexcerpt.Omission{Path: req.Path, SHA256: req.SHA256, Anchor: req.Line, Reason: reason}
+			body, err := json.Marshal(o)
+			need := len(body)
+			if len(out) > 0 {
+				need++
+			}
+			if err != nil || need > room || len(out) == sourceexcerpt.MaxItems || !sourceexcerpt.SafePath(req.Path) {
+				continue
+			}
+			room -= need
+			stored[req.Key] = true
+			out = append(out, o)
+		}
+		if !active {
+			break
+		}
+	}
+	return out
 }
 
 // Keep the bundle within its existing byte cap even when source paths or

@@ -151,7 +151,7 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	}
 	for _, f := range r.Findings {
 		f.Title = v.FindingTitle[f.ID]
-		mdFinding(p, l, f, "### ", false)
+		mdFinding(p, l, f, citedTextNote(l, r, f), "### ", false)
 	}
 	p("## ", mdText(l.Label("observations")))
 	p()
@@ -372,14 +372,14 @@ func mdTasks(p func(...string), r Report, l Locale, h string) {
 }
 
 // mdFinding renders one finding under heading level h.
-func mdFinding(p func(...string), l Locale, f Finding, h string, sectioned bool) {
+func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned bool) {
 	if sectioned {
 		mdReadingAnchor(p, f.ID)
 	}
 	p(h, mdText(f.Title))
 	p()
 	p("- ", mdText(lab(l, "category", f.Category)), " · ", mdText(tf(l, "actions.severity", lab(l, "severity", f.Severity))), " — ", mdText(f.SeverityReason))
-	p("- ", mdText(l.Label("col.validation")), " · ", mdText(lab(l, "validation", f.Validation)), " · ", mdText(l.Label("opening.disposition")), " · ", mdText(lab(l, "disposition", f.Disposition)))
+	p("- ", mdText(l.Label("col.validation")), " · ", mdText(withNote(lab(l, "validation", f.Validation), note)), " · ", mdText(l.Label("opening.disposition")), " · ", mdText(lab(l, "disposition", f.Disposition)))
 	if x := f.LeadRefinement; x != nil {
 		p("- ", mdText(l.Label("finding.lead_refinement")), " · ", mdText(x.OriginalTitle))
 	}
@@ -687,7 +687,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 
 // htmlFuncs are the template functions of both HTML layouts.
 var htmlFuncs = template.FuncMap{
-	"lab": lab, "hasID": slices.Contains[[]string, string],
+	"lab": lab, "hasID": slices.Contains[[]string, string], "citedTextNote": citedTextNote,
 	"inlineCodeParts": inlineCodeParts,
 	"itoa":            strconv.Itoa,
 	"i64":             func(n int64) string { return strconv.FormatInt(n, 10) },
@@ -778,7 +778,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 <h3>{{index $.FindingTitle .ID}}</h3>
 <ul>
 <li>{{lab $.L "category" .Category}} · {{tf $.L "actions.severity" (lab $.L "severity" .Severity)}} — {{.SeverityReason}}</li>
-<li>{{$.L.Label "col.validation"}} · {{lab $.L "validation" .Validation}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with .LeadRefinement}}
+<li>{{$.L.Label "col.validation"}} · {{lab $.L "validation" .Validation}}{{with citedTextNote $.L $.R .}} · {{.}}{{end}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$.L.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}
 {{range .Locations}}<li>{{$.L.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
