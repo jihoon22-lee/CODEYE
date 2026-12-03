@@ -75,6 +75,9 @@ type memStore struct {
 	inline     memInline
 	failInline bool
 	now        func() time.Time
+	// claimHook runs inside ClaimInlineComments (under the lock) before
+	// the claims are inserted, as another run claiming at the same time.
+	claimHook func()
 }
 
 func (m *memStore) DuePullRequestComments(context.Context, int, time.Duration) ([]postgres.CommentJob, error) {

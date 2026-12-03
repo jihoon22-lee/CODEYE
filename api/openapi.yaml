@@ -3322,8 +3322,9 @@ components:
       required: [state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url]
       description: >-
         변경 줄 댓글(review 하나)의 결과(docs/GITHUB.md#변경-줄-댓글, 결정 A104). 게시 시도가 줄 댓글에 닿기 전이면 상위의 inline이 null이다.
-        off는 프로젝트 설정 0, nothing은 변경 줄에 남길 조치 항목 없음, posted는 남김, partial은 일부만 남김, skipped는 위치를 맞출 수 없어
-        남기지 않음(reason head_moved), failed는 GitHub가 거절하거나 결과를 모름, pending은 다음 시도에서 다시 한다. 수는 조치 항목인 발견의 수다.
+        off는 프로젝트 설정 0, nothing은 변경 줄에 남길 조치 항목 없음, posted는 남김, partial은 일부만 남김, skipped는 이 run이 남기지 않음
+        (reason head_moved: 위치를 맞출 수 없음, being_sent_elsewhere: 다른 run이 보내는 중), failed는 GitHub가 거절하거나 결과를 모름, pending은
+        다음 시도에서 다시 한다(결과 댓글은 이미 게시되어 상위 comment.state가 pending이어도 comment.url이 있다). 수는 조치 항목인 발견의 수다.
         posted는 이 run이 남긴 것, already_posted는 이전 run이 이 pull request에 이미 남긴 occurrence다(같은 fingerprint의 조치 항목을 기록된 행과 위치로 짝지어 행 수만큼,
         줄이 옮겨져도 다시 달지 않는다). 다섯 수의 합은 조치 항목 수다(off 제외). pending이면 결과 댓글은 이미 게시되었고(comment.url) 줄 댓글만 다음 시도에서 다시 한다. outside_changes(변경 줄 밖이거나
         patch·식별이 없어 위치를 정할 수 없음), over_limit, not_posted는 결과 댓글과 보고서에만 남는다. 게시하지 않은 것을 posted로 세지 않는다.

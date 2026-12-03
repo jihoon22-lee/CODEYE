@@ -56,6 +56,19 @@ const (
 // about log2 of the comments for one refused comment.
 const maxReviewRequests = 10
 
+// InlineWindow bounds the line comments of one job (reading the files,
+// taking over earlier reviews, claiming and sending): what is left of the
+// posting pass's 2 minutes stays for the result comment. A request cut off
+// by it ends as an unknown outcome, settled by a later attempt.
+const InlineWindow = 45 * time.Second
+
+func (p *Poster) inlineWindow() time.Duration {
+	if p.InlineWindow > 0 {
+		return p.InlineWindow
+	}
+	return InlineWindow
+}
+
 // sendWindow bounds an attempt's claim and review requests (up to
 // maxReviewRequests reviews of 30 seconds each would otherwise take 5
 // minutes); it equals the comment's lease, as does the posting pass's own
@@ -135,6 +148,10 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	if src.InlineLimit <= 0 {
 		return res.stop(postgres.InlineOutcomeOff, "")
 	}
+	// The line comments of one job get at most inlineWindow, so the result
+	// comment that follows keeps the rest of the posting pass.
+	ctx, cancelAll := context.WithTimeout(ctx, p.inlineWindow())
+	defer cancelAll()
 	items := report.ActionItems(*r)
 	if len(items) == 0 {
 		return res.stop(postgres.InlineOutcomeNothing, "")
@@ -274,12 +291,25 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	for _, row := range claimed {
 		byKey[occurrence{row.Fingerprint, row.Ordinal}] = row
 	}
+	// Another run claimed an occurrence of a fingerprint meanwhile: it may
+	// have paired that fingerprint's items differently, so this attempt
+	// sends none of the fingerprint (its own claims of it are released) and a
+	// later attempt pairs them again with the rows as they are then.
+	lost := map[string]bool{}
+	for _, it := range todo {
+		if _, ok := byKey[occurrence{it.f.Fingerprint, it.ordinal}]; !ok {
+			lost[it.f.Fingerprint] = true
+		}
+	}
+	var released []string
 	origin := commentOrigin(p.PublicOrigin, src)
 	var drafts []draft
 	for _, it := range todo {
 		row, ok := byKey[occurrence{it.f.Fingerprint, it.ordinal}]
-		if !ok {
-			// Another run claimed the same occurrence meanwhile: it sends it.
+		if !ok || lost[it.f.Fingerprint] {
+			if ok {
+				released = append(released, row.ID)
+			}
 			res.outcome.NotPosted++
 			res.elsewhere++
 			continue
@@ -297,6 +327,9 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 			d.c.StartLine, d.c.StartSide = it.start, github.SideRight
 		}
 		drafts = append(drafts, d)
+	}
+	if len(released) > 0 {
+		_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), released)
 	}
 	p.send(ctx, c, j, batch, drafts, res, last)
 	if res.outcome.State != "" {

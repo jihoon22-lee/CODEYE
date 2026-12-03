@@ -87,34 +87,47 @@ func TestGitHubTextDropsInvisibleControls(t *testing.T) {
 	}
 }
 
-// A secret detection's finding never carries the secret into a line comment:
-// the report holds no secret value (the secrets adapter prints only the rule,
-// file, lines and entropy, and excerpts of a file with a detection are
-// withheld), and the comment reads none of the fields where text of the
-// analysed files could be (evidence, excerpts, observation messages, claims).
-// Here a secret is planted in all of those anyway.
+// A finding about a secret never carries stored text into a line comment.
+// The report holds no secret value (the secrets adapter prints only the rule,
+// file, lines and entropy, gitleaks/security_test.go; the model never reads a
+// file with a detection, review/screen_test.go), and on top of that a finding
+// of a secrets analyzer, or located in a file with a detection, gets a fixed
+// title and no prose at all. Here a secret is planted in every field anyway.
 func TestReviewCommentOfASecretFinding(t *testing.T) {
 	const secret = "AKIAPLANTEDSECRET0123456789"
 	msg := "generic-api-key: " + secret
-	r := Report{
-		Observations: []Observation{{ID: "obs_1", Tool: "gitleaks", RuleID: "generic-api-key", RawMessage: &msg}},
-		Findings: []Finding{{SchemaVersion: "0.1", ID: "tool_gitleaks_1", Title: "gitleaks generic-api-key: 자격 증명으로 보이는 값", Category: "security",
-			Severity: "high", Validation: ValidationSupported, Disposition: "open", ObservationIDs: []string{"obs_1"},
-			Locations: []Location{{Path: "config/app.env", StartLine: 3, EndLine: 3}},
-			Claims:    []Claim{{Assertion: "the key " + secret + " is committed", Kind: "observation"}},
+	planted := func(id string, obs []string, path string) Finding {
+		return Finding{SchemaVersion: "0.1", ID: id, Title: "자격 증명 " + secret, Category: "security",
+			Severity: "high", Validation: ValidationSupported, Disposition: "open", ObservationIDs: obs,
+			Locations:  []Location{{Path: path, StartLine: 3, EndLine: 3}},
+			Claims:     []Claim{{Assertion: "the key " + secret + " is committed", Kind: "observation"}},
+			Conditions: []Condition{{Statement: "값 " + secret + "이 유효하다", Status: "assumed"}},
 			Evidence: []Evidence{{ID: "ev_1", Kind: "code", Description: "line with " + secret,
 				Excerpt: &sourceexcerpt.Excerpt{StartLine: 3, EndLine: 3, Text: "KEY=" + secret}}},
-			Impact:         "저장소를 읽는 누구나 자격 증명을 쓸 수 있다.",
-			Recommendation: Recommendation{Summary: "값을 폐기하고 비밀 저장소로 옮긴다."}}},
+			Impact:         "누구나 " + secret + "을 쓸 수 있다.",
+			Recommendation: Recommendation{Summary: "값 " + secret + "을 폐기한다."}}
 	}
-	body, err := BuildReviewComment(ReviewCommentInput{Report: r, FindingID: "tool_gitleaks_1", Link: "https://codeye.example/#/x"}, Korean)
-	if err != nil {
-		t.Fatal(err)
+	detected := "config/app.env"
+	r := Report{
+		Observations: []Observation{{ID: "obs_1", TaskKey: "gitleaks", Tool: "gitleaks", RuleID: "generic-api-key", RawMessage: &msg}},
+		Findings:     []Finding{planted("tool_gitleaks_1", []string{"obs_1"}, "other/file.go"), planted("review_model_1", nil, detected), planted("review_model_2", nil, "svc/plain.go")},
+		Secrets:      &SecretsSection{Detections: []SecretDetection{{ObservationID: "obs_1", TaskKey: "gitleaks", RuleID: "generic-api-key", Path: &detected, StartLine: 3, EndLine: 3}}},
 	}
-	if strings.Contains(body, secret) || strings.Contains(body, "AKIA") || strings.Contains(body, "KEY=") {
-		t.Fatalf("the secret reached the comment:\n%s", body)
+	for _, id := range []string{"tool_gitleaks_1", "review_model_1"} {
+		body, err := BuildReviewComment(ReviewCommentInput{Report: r, FindingID: id, Link: "https://codeye.example/#/x"}, Korean)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(body, secret) || strings.Contains(body, "AKIA") || strings.Contains(body, "KEY=") || strings.Contains(body, "폐기") {
+			t.Fatalf("%s: stored text reached the comment:\n%s", id, body)
+		}
+		if !strings.Contains(body, Korean.Label("review_comment.secret_title")) || !strings.Contains(body, Korean.Label("review_comment.secret")) || !strings.Contains(body, "codeye.example") {
+			t.Fatalf("%s: fixed text or link missing:\n%s", id, body)
+		}
 	}
-	if !strings.Contains(body, "generic") || !strings.Contains(body, "폐기") {
-		t.Fatalf("the finding's own fields are missing:\n%s", body)
+	// A finding elsewhere keeps its prose (the planted value shows that the
+	// guard, not the field choice, kept the two above clean).
+	if body, _ := BuildReviewComment(ReviewCommentInput{Report: r, FindingID: "review_model_2"}, Korean); !strings.Contains(body, "폐기") {
+		t.Fatalf("an unrelated finding lost its prose:\n%s", body)
 	}
 }

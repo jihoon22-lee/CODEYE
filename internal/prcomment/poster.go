@@ -55,6 +55,8 @@ type Poster struct {
 	GitHub func(context.Context, string) (*github.Client, string)
 	Log    *slog.Logger
 	Now    func() time.Time
+	// InlineWindow overrides the line comments' time per job (tests).
+	InlineWindow time.Duration
 }
 
 func (p *Poster) now() time.Time {

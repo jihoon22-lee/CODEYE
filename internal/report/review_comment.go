@@ -3,6 +3,8 @@ package report
 import (
 	"regexp"
 	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 )
 
 // The line comment of one finding on a pull request
@@ -60,6 +62,32 @@ type ReviewCommentInput struct {
 	Marker string
 }
 
+// secretRelated reports a finding of a secrets analyzer (one of its
+// observations comes from a secrets task) or one with a location in a file
+// the secrets section names.
+func secretRelated(r Report, f Finding) bool {
+	tasks := map[string]string{}
+	for _, o := range r.Observations {
+		tasks[o.ID] = o.TaskKey
+	}
+	for _, id := range f.ObservationIDs {
+		if obsdoc.IsSecretTask(tasks[id]) {
+			return true
+		}
+	}
+	if r.Secrets == nil {
+		return false
+	}
+	for _, d := range r.Secrets.Detections {
+		for _, loc := range f.Locations {
+			if d.Path != nil && *d.Path == loc.Path {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // BuildReviewComment is the Markdown body of the finding's line comment.
 func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 	r := in.Report
@@ -84,20 +112,32 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 	if FindingOrigin(*f) == SARIFOriginTool {
 		origin = "tool"
 	}
+	// A finding of a secrets analyzer, or one located in a file with a
+	// secret detection, carries no stored text at all: the report holds no
+	// secret value, but a comment on a pull request is no place to depend on
+	// that.
+	secret := secretRelated(r, *f)
+	title := text(fixCut(findingDisplayTitle(l, r, *f), maxIssueTitle))
+	if secret {
+		title = l.Label("review_comment.secret_title")
+	}
 	var out []string
-	out = append(out, "**"+text(fixCut(findingDisplayTitle(l, r, *f), maxIssueTitle))+"**", "")
+	out = append(out, "**"+title+"**", "")
 	out = append(out, strings.Join([]string{
 		l.Label("fix.severity") + ": " + labelOr("severity."+f.Severity, f.Severity),
 		l.Label("fix.validation") + ": " + labelOr("validation."+f.Validation, f.Validation) + " (" + labelOr("fix.meaning."+f.Validation, f.Validation) + ")",
 		l.Label("fix.origin") + ": " + l.Label("fix.origin."+origin),
 	}, " · "))
 	var lines []string
-	if s := strings.TrimSpace(f.Impact); s != "" {
+	if secret {
+		lines = append(lines, "- "+l.Label("review_comment.secret"))
+	}
+	if s := strings.TrimSpace(f.Impact); s != "" && !secret {
 		lines = append(lines, "- "+l.Label("fix.impact")+": "+text(s))
 	}
 	shown := 0
 	for _, c := range f.Conditions {
-		if strings.TrimSpace(c.Statement) == "" {
+		if strings.TrimSpace(c.Statement) == "" || secret {
 			continue
 		}
 		if shown == 2 {
@@ -110,7 +150,7 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 		lines = append(lines, "- "+labelOr("fix.condition."+key, c.Status)+": "+text(c.Statement))
 		shown++
 	}
-	if ps := fixParagraphs(f.Recommendation.Summary, false); len(ps) > 0 {
+	if ps := fixParagraphs(f.Recommendation.Summary, false); len(ps) > 0 && !secret {
 		lines = append(lines, "- "+l.Label("review_comment.recommendation")+": "+text(ps[0]))
 	}
 	if len(lines) > 0 {

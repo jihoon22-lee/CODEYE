@@ -45,6 +45,10 @@ func (m *memStore) PullRequestInlineComments(context.Context, string) ([]postgre
 func (m *memStore) ClaimInlineComments(_ context.Context, run, commit string, claims []postgres.InlineClaim) (string, []postgres.InlineComment, error) {
 	m.inline.mu.Lock()
 	defer m.inline.mu.Unlock()
+	if m.claimHook != nil {
+		m.claimHook()
+		m.claimHook = nil
+	}
 	batch := domain.NewID()
 	var out []postgres.InlineComment
 	for _, c := range claims {

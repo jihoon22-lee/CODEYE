@@ -55,10 +55,10 @@ CREATE INDEX pull_request_inline_comments_run_idx ON pull_request_inline_comment
 -- pull_request_comments: 줄 댓글의 결과
 -- ---------------------------------------------------------------------------
 -- 결과 댓글의 게시 시도가 줄 댓글을 어떻게 끝냈는지. NULL은 줄 댓글을 시도하기 전(또는 이 migration 전의 행)이다.
--- 상태는 off(프로젝트 설정 0), nothing(변경 줄에 남길 조치 항목 없음), posted, partial(일부만 남김), skipped(위치를
--- 정할 수 없어 남기지 않음, 예: head가 바뀜), failed(GitHub가 거절), pending(다음 시도에서 다시)이다. 수는 이번 run이
--- 남긴 발견, 이전 run이 이 pull request에 이미 남긴 발견, 결과 댓글에만 남은 조치 항목(변경 줄 밖, 상한 초과, 남기지
--- 못함)이다. 이 값은 구조화된 결과이며 댓글 본문에서 읽지 않는다.
+-- 상태는 off(프로젝트 설정 0), nothing(변경 줄에 남길 조치 항목 없음), posted, partial(일부만 남김), skipped(이 run이
+-- 남기지 않음: head가 바뀌어 위치를 정할 수 없거나 다른 run이 같은 occurrence를 보내는 중), failed(GitHub가 거절),
+-- pending(다음 시도에서 다시. 결과 댓글은 이미 게시됨)이다. 수는 이번 run이 남긴 발견, 이전 run이 이 pull request에
+-- 이미 남긴 occurrence, 결과 댓글에만 남은 조치 항목(변경 줄 밖, 상한 초과, 남기지 못함)이며 합은 조치 항목 수다. 이 값은 구조화된 결과이며 댓글 본문에서 읽지 않는다.
 
 ALTER TABLE pull_request_comments
     ADD COLUMN inline_state text NULL CHECK (inline_state IS NULL OR inline_state IN ('off', 'nothing', 'posted', 'partial', 'skipped', 'failed', 'pending')),

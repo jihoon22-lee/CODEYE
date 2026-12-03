@@ -48,6 +48,8 @@ func init() {
 		"fix.issue_title":               "[CODEYE] %s",
 		"review_comment.recommendation": "개선 방향",
 		"review_comment.link":           "CODEYE 보고서에서 이 발견 보기",
+		"review_comment.secret_title":   "비밀값 탐지와 관련된 발견",
+		"review_comment.secret":         "비밀값 탐지와 관련된 발견이라 이 댓글에는 제목과 서술을 싣지 않습니다. 보고서에서 확인하세요.",
 		"review_comment.footer":         "CODEYE의 자동 검토(AI 코드 검토)가 남긴 댓글입니다. 검증 상태는 보고서에 기록된 구조화된 값이며 모델의 확신은 측정한 정확도가 아닙니다.",
 		"fix.issue_cut":                 "(GitHub 이슈 본문 길이 제한으로 나머지를 생략했습니다. 전체 글은 CODEYE의 발견 링크에서 볼 수 있습니다.)",
 	} {

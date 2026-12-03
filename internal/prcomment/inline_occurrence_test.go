@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
@@ -260,5 +261,58 @@ func TestLineCommentPathsAreRepositoryPaths(t *testing.T) {
 	res := inlinePoster(fake, m).inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 1), source(runA, 10), r, headA, false)
 	if res.outcome.Outside != 3 || res.outcome.State != postgres.InlineOutcomeNothing || fake.Writes() != 0 {
 		t.Fatalf("%+v", res.outcome)
+	}
+}
+
+// Another run claims the first occurrence of a fingerprint between this
+// run's reading of the rows and its claim (it may have paired the items
+// differently): this attempt sends none of that fingerprint and releases its
+// own claim of it, so no item is commented twice; other fingerprints go on.
+func TestLineCommentsLostOccurrenceReleasesTheFingerprint(t *testing.T) {
+	fake := inlineFake(t, headA, []githubtest.File{{Filename: "svc/a.go", Status: "modified", Patch: twoHunks}}, map[string][][2]int{"svc/a.go": {{1, 5}, {22, 24}}})
+	m := newMem()
+	m.claimHook = func() {
+		m.inline.rows = append(m.inline.rows, postgres.InlineComment{ID: domain.NewID(), RunID: runB, Fingerprint: fp(1), Ordinal: 1, CommitSHA: headA, Path: "svc/a.go",
+			LocationStart: 3, LocationEnd: 3, StartLine: 3, Line: 3, State: postgres.InlineSending, BatchID: domain.NewID(), UpdatedAt: m.clock()})
+	}
+	x, y, other := occurrence("x", 1, "svc/a.go", 2, 2), occurrence("y", 1, "svc/a.go", 3, 3), finding(2, "high", "svc/a.go", 23, 23)
+	res := inlinePoster(fake, m).inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(runA, headA, 1), source(runA, 10),
+		&report.Report{Findings: []report.Finding{x, y, other}}, headA, false)
+	if res.outcome.Posted != 1 || res.outcome.NotPosted != 2 || res.outcome.Reason != InlineReasonSentElsewhere || res.outcome.State != postgres.InlineOutcomePartial || countsOf(res.outcome) != 3 {
+		t.Fatalf("%+v", res.outcome)
+	}
+	rv := fake.Reviews("acme/widget", 7)
+	if len(rv) != 1 || len(rv[0].Comments) != 1 || rv[0].Comments[0].Line != 23 {
+		t.Fatalf("reviews %+v", rv)
+	}
+	for _, row := range m.rowsNow() {
+		if row.Fingerprint == fp(1) && row.RunID == runA {
+			t.Fatalf("this run kept a claim of the lost fingerprint: %+v", row)
+		}
+	}
+}
+
+// The line comments of one job are cut off after the inline window (here a
+// review GitHub never finishes): the result comment is still posted on that
+// attempt, and the review's rows stay for a later attempt to settle.
+func TestLineCommentsWindowLeavesTimeForTheResultComment(t *testing.T) {
+	fake := inlineFake(t, headA, []githubtest.File{{Filename: "gateway.go", Status: "modified", Patch: patchOf("@@ -1,10 +1,20 @@", strings.Repeat(" l\n", 19)+" l")}},
+		map[string][][2]int{"gateway.go": {{1, 20}}})
+	release := fake.HoldReviews()
+	t.Cleanup(release)
+	m := newMem()
+	p := inlinePoster(fake, m)
+	p.InlineWindow = 300 * time.Millisecond
+	m.versions[runA] = 100
+	m.sources[runA] = postgres.CommentPreview{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: exampleReport(t), InlineLimit: 10}
+	m.due = append(m.due, postgres.CommentJob{RunID: runA, ProjectID: project, Pin: pin(headA, true), Version: 100, Attempts: 1, ReportRevision: 1})
+	start := time.Now()
+	if _, err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	o := m.outcomes[runA]
+	if time.Since(start) > 10*time.Second || len(fake.Comments("acme/widget", 7)) != 1 || o.State != postgres.CommentPending || o.CommentID == 0 ||
+		o.Inline.Reason != InlineReasonOutcomeUnknown || len(m.rowsNow()) != 1 {
+		t.Fatalf("after %s: %+v %+v rows %d", time.Since(start), o, o.Inline, len(m.rowsNow()))
 	}
 }
