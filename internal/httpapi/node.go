@@ -349,7 +349,14 @@ func (s *Server) putArtifact(q *request) {
 	}
 	ctx, cancel = q.ctx()
 	defer cancel()
-	out, err := s.store.FinalizeArtifact(ctx, q.node.ID, o, postgres.ArtifactUpload{ClientArtifactID: client, Role: role, MediaType: strings.ToLower(mt), SHA256: sha, StorageKey: key, SizeBytes: size})
+	present := func() bool { return s.artifacts.Present(sha, size) }
+	out, err := s.store.FinalizeArtifact(ctx, q.node.ID, o, postgres.ArtifactUpload{ClientArtifactID: client, Role: role, MediaType: strings.ToLower(mt), SHA256: sha, StorageKey: key, SizeBytes: size, Present: present})
+	if errors.Is(err, postgres.ErrArtifactContentGone) {
+		// Another project's deletion or retention removed the same content
+		// between the write and the row: nothing is recorded, send it again.
+		writeError(q.w, q.r, http.StatusServiceUnavailable, "UNAVAILABLE", "the stored bytes were removed before they were recorded; upload the artifact again", true)
+		return
+	}
 	if err != nil {
 		s.nodeError(q, err)
 		return

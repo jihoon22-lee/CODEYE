@@ -425,12 +425,7 @@ func (ag *Agent) forwardArtifact(w *workerProc, v *workerproto.Artifact) {
 		_ = w.conn.ReplyError(v.ID, workerproto.ErrIntegrityMismatch)
 		return
 	}
-	var resp nodeproto.ArtifactResponse
-	err = retry(ag.ctx, 6, func() error {
-		var e error
-		resp, e = ag.client.PutArtifact(ag.ctx, v.AttemptID, v.ClientArtifactID, w.id, v.Epoch, v.Role, v.MediaType, sha, data)
-		return e
-	})
+	resp, err := uploadArtifact(ag.ctx, ag.client, v.AttemptID, v.ClientArtifactID, w.id, v.Epoch, v.Role, v.MediaType, sha, data)
 	if err != nil {
 		ag.noteStale(att, err)
 		_ = w.conn.ReplyError(v.ID, replyCode(err))

@@ -160,6 +160,16 @@ func (s *Store) Open(key string) (*os.File, error) {
 	return os.Open(filepath.Join(s.dir, filepath.FromSlash(key)))
 }
 
+// Present reports whether the content of sha is stored with size bytes (a
+// cheap check by size, not a re-hash: Put only installs verified bytes).
+func (s *Store) Present(sha string, size int64) bool {
+	if !shaPattern.MatchString(sha) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(s.dir, filepath.FromSlash(Key(sha))))
+	return err == nil && info.Mode().IsRegular() && info.Size() == size
+}
+
 // Remove deletes the stored content of sha. A missing file is not an error
 // (it reports os.ErrNotExist, which callers may treat as already gone).
 // Callers check first that no database row still references the content.

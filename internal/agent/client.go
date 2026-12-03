@@ -195,6 +195,21 @@ func (c *Client) PutArtifact(ctx context.Context, attemptID, clientID, workerID 
 	return out, err
 }
 
+// uploadArtifact sends the bytes and retries transient answers, each time
+// with the whole body again: a retryable 503 can mean the controller's copy
+// was removed before it was recorded (another project's deletion or a
+// retention sweep removed the same content), so nothing on the controller is
+// assumed to hold the bytes already.
+func uploadArtifact(ctx context.Context, c *Client, attemptID, clientID, workerID string, epoch int64, role, media, sha string, body []byte) (nodeproto.ArtifactResponse, error) {
+	var resp nodeproto.ArtifactResponse
+	err := retry(ctx, 6, func() error {
+		var e error
+		resp, e = c.PutArtifact(ctx, attemptID, clientID, workerID, epoch, role, media, sha, body)
+		return e
+	})
+	return resp, err
+}
+
 // Complete ends the attempt.
 func (c *Client) Complete(ctx context.Context, attemptID string, req nodeproto.CompleteRequest) (nodeproto.RunAck, error) {
 	var out nodeproto.RunAck

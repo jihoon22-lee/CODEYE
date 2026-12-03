@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"time"
@@ -521,20 +522,63 @@ func restartRows(ctx context.Context, tx pgx.Tx, d ProjectDeletion, pgerr *pgcon
 
 var deletionTableName = regexp.MustCompile(`^[a-z][a-z_]{0,62}$`)
 
-// artifactFilesLock is the PostgreSQL advisory lock between removing
-// artifact files (deletions, retention) and a backup: a backup holds it
-// shared from before its snapshot until its copies are done, a remover
-// tries it exclusively for one batch and waits for the next unit when a
-// backup holds it. A backup therefore never lists a content whose file a
-// remover deletes before the copy.
+// artifactFilesLock is the PostgreSQL advisory lock that keeps "a present
+// artifact row always has its file" true while content-addressed files are
+// shared between projects:
+//   - a remover (project deletion, retention sweep, codeye cleanup) holds it
+//     exclusively for one short batch, across checking that no present row
+//     references a content and deleting its file;
+//   - FinalizeArtifact holds it shared for its transaction, across checking
+//     that the uploaded file is still there and inserting the row (so a
+//     remover either sees the row or the upload sees the file gone and the
+//     node uploads again);
+//   - a backup holds it shared from before its snapshot until its copies are
+//     done, so it never lists a content whose file is removed before the copy.
 const artifactFilesLock int64 = 0x636f6465796501
 
-// tryFilesLock takes the exclusive artifact-file lock for tx, or reports
-// that a backup holds it.
+// filesLockWait bounds how long a remover waits for the exclusive side. An
+// upload holds the shared side for milliseconds; still busy after this, it is
+// a backup, and the remover leaves the batch for its next unit.
+const filesLockWait = 2 * time.Second
+
+// tryFilesLock takes the exclusive artifact-file lock for tx, retrying for
+// up to filesLockWait, or reports that it stays held (a backup).
 func tryFilesLock(ctx context.Context, tx pgx.Tx) (bool, error) {
-	var ok bool
-	err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", artifactFilesLock).Scan(&ok)
-	return ok, err
+	end := time.Now().Add(filesLockWait)
+	for {
+		var ok bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", artifactFilesLock).Scan(&ok); err != nil || ok {
+			return ok, err
+		}
+		if time.Now().After(end) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+// RemoveUnreferencedContent removes one content's file (codeye cleanup)
+// under the exclusive artifact-file lock, unless a present row references it
+// or it is empty. It answers removed or kept; ErrUnavailable when a backup
+// holds the lock; a *removeError-wrapped error when the file stays.
+func (s *Store) RemoveUnreferencedContent(ctx context.Context, sha string, size int64, remove FileRemover) (bool, error) {
+	if !hashPattern.MatchString(sha) || size < 0 || remove == nil {
+		return false, domain.ErrInvalid
+	}
+	return transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+		ok, err := tryFilesLock(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return false, fmt.Errorf("artifact files are held by a backup: %w", domain.ErrUnavailable)
+		}
+		return removeContent(ctx, tx, sha, size, remove)
+	})
 }
 
 // contentPresentTx reports whether a present row references the content.

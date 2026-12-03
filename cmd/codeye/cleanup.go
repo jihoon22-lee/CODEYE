@@ -219,24 +219,25 @@ func cleanArtifacts(ctx context.Context, s *postgres.Store, dir string, olderTha
 		rep.Notes = append(rep.Notes, "artifact directory unreadable: files not deleted")
 		return 1
 	}
+	// Each file goes under the exclusive artifact-file lock, across the check
+	// that no present row references it and the removal: an upload of the
+	// same bytes either is recorded first (the file stays) or finds its file
+	// gone and is sent again.
+	remove := func(sha string) error { return os.Remove(filepath.Join(dir, filepath.FromSlash(artifactstore.Key(sha)))) }
 	for _, b := range plan.FreedBlobs {
-		present, err := s.ContentPresent(ctx, b.SHA256)
-		if err != nil {
-			a.FailedFiles++
-			continue
-		}
-		if present || b.Size == 0 {
-			a.KeptFiles++
-			continue
-		}
-		err = os.Remove(filepath.Join(dir, filepath.FromSlash(artifactstore.Key(b.SHA256))))
+		var gone bool
+		removed, err := s.RemoveUnreferencedContent(ctx, b.SHA256, b.Size, func(sha string) error {
+			err := remove(sha)
+			gone = errors.Is(err, os.ErrNotExist)
+			return err
+		})
 		switch {
-		case err == nil:
-			a.DeletedFiles++
-		case errors.Is(err, os.ErrNotExist):
-			a.KeptFiles++
-		default:
+		case err != nil:
 			a.FailedFiles++
+		case removed && !gone:
+			a.DeletedFiles++
+		default:
+			a.KeptFiles++
 		}
 	}
 	if a.FailedFiles > 0 {
