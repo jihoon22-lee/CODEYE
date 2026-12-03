@@ -312,6 +312,18 @@ func TestReviewLineageRejected(t *testing.T) {
 			if ai.Status == AIReviewPerformed {
 				t.Fatalf("performed with a rejected stage: %+v", ai)
 			}
+			// The set-aside record still accounts for its calls (TC-542).
+			if rec := states[c.key].reviewResult; rec != nil && rec.Record != nil {
+				n := 0
+				for _, call := range r.Coverage.ReviewCalls {
+					if call.TaskKey == c.key {
+						n++
+					}
+				}
+				if n != len(rec.Record.Calls) || r.Coverage.LLMExposedFiles != nil {
+					t.Fatalf("%d calls of %s listed, record has %d; exposure %v", n, c.key, len(rec.Record.Calls), r.Coverage.LLMExposedFiles)
+				}
+			}
 			for _, f := range r.Findings {
 				if f.Validation != "unreviewed" && c.key == "review.verify" {
 					t.Fatalf("verdict kept from a rejected verify stage: %+v", f)

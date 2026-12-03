@@ -548,7 +548,7 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 		bytes := 0
 		for _, k := range c.keys {
 			st := c.states[k]
-			if !strings.HasPrefix(k, "review.") || (st.rejected && !st.contractLineageRejected) ||
+			if !strings.HasPrefix(k, "review.") || (st.rejected && !st.lineageRejected) ||
 				st.reviewResult == nil || st.reviewResult.Record == nil {
 				continue
 			}

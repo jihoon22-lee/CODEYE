@@ -202,6 +202,64 @@ func TestExploringVerifyReadOfAnUpstreamCitedRangeStaysRefused(t *testing.T) {
 	}
 }
 
+// The report sets the failed verify record of a read of exactly an upstream
+// cited range aside for its lineage (review_lineage_mismatch:review.verify):
+// none of its content reaches the findings, the exposure count stays
+// unknown, but the call that was made is listed under review.verify with
+// the outcome it recorded and its read, the exploration counts it and the
+// request bytes include it. TC-542
+func TestReportCountsTheCallsOfASetAsideVerify(t *testing.T) {
+	var unit record.Excerpt
+	tree, script := strengthOfALongUnit(t, &unit, func(_ int, in verifyInput) opencode.Reply {
+		return answerAll(in, func(c record.Candidate) []string { return []string{c.Evidence[0]} })
+	})
+	j := treeJob(t, tree)
+	caller := &exploringVerifyCaller{scriptedCaller: scriptedCaller{script: script}, read: func() (string, int, int) { return unit.Path, 5, 13 }}
+	r, res := reportAt(t, &j, secretsStub{}, caller, Budget{}, &exampleIDs{n: 0x908})
+	if s := res["review.verify"]; s.Status != domain.TaskFailed || s.Reason != reasonLineageMismatch {
+		t.Fatalf("verify %+v", s)
+	}
+	if !slices.Contains(r.Limitations, report.LimReviewLineage+":review.verify") {
+		t.Fatalf("the verify record was not set aside: %v", r.Limitations)
+	}
+	if r.Coverage.LLMExposedFiles != nil {
+		t.Fatalf("exposure %d with a record set aside", *r.Coverage.LLMExposedFiles)
+	}
+	for _, f := range r.Findings {
+		if strings.HasPrefix(f.ID, "review_") && f.Validation != "unreviewed" {
+			t.Fatalf("a verdict of the set-aside record reached finding %s: %s", f.ID, f.Validation)
+		}
+	}
+	v := readRecord(t, j, record.StageVerify)
+	var listed []report.ReviewCall
+	for _, c := range r.Coverage.ReviewCalls {
+		if c.TaskKey == "review.verify" {
+			listed = append(listed, c)
+		}
+	}
+	if len(listed) != len(v.Calls) || len(listed) != 1 || listed[0].Outcome != v.Calls[0].Outcome || listed[0].RequestDigest != v.Calls[0].RequestDigest ||
+		listed[0].Role != record.StageVerify || listed[0].PackDigest != v.Calls[0].PackDigest || listed[0].ToolCalls != 1 || listed[0].ToolDigest != v.Calls[0].ToolDigest {
+		t.Fatalf("listed verify calls %+v, record %+v", listed, v.Calls)
+	}
+	if x := r.CodeReview.Exploration; x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool { return c.Role == record.StageVerify && c.ReadsServed == 1 && c.LinesRead == 9 }) {
+		t.Fatalf("exploration %+v", x)
+	}
+	inv := readRecord(t, j, record.StageInvestigate)
+	least := v.Calls[0].RequestBytes
+	for _, c := range inv.Calls {
+		least += c.RequestBytes
+	}
+	if b := r.CodeReview.RequestBytes; b == nil || *b < least {
+		t.Fatalf("request bytes %v, want at least %d", b, least)
+	}
+	if err := report.ValidateReport(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := report.ValidateReport(report.Project(r, false)); err != nil {
+		t.Fatalf("code-free export: %v", err)
+	}
+}
+
 // The served range is recorded as an upstream entry only when it is that
 // entry's place: the same path, blob and lines. A cited range is not
 // substituted (a read of exactly its lines is not the excerpt it lies in),

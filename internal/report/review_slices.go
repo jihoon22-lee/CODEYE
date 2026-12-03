@@ -253,6 +253,9 @@ func (c sectionContext) ledger() *ReviewLedger {
 		whole := !isSliceTask(k) && !isTriageTask(k) && !isLeadsSlotTask(k) && k != record.TaskContract
 		switch {
 		case reviewAccepted(st), verifyIncomplete(k, st), k == record.TaskContract && contractCallRecord(st),
+			// A record set aside for its lineage still states the calls it
+			// made and their request sizes (composeReviews lists them).
+			st.lineageRejected && st.reviewResult != nil && st.reviewResult.Record != nil,
 			doc != nil && doc.LineCoverage() && !st.rejected && st.reviewResult != nil && st.reviewResult.Record != nil:
 			for _, call := range st.reviewResult.Record.Calls {
 				if k == record.TaskContract && call.RequestDigest == "" {
