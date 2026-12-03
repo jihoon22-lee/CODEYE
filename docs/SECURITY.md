@@ -79,6 +79,7 @@ Native 실행은 신뢰된 프로젝트를 편리하게 분석하는 기본 실�
 | KDF 동시 계산 | 가입·로그인·비밀번호 변경은 프로세스마다 CPU 수만큼의 계산 자리 중 하나를 잡는다. 3초 안에 자리가 나지 않으면 503 `UNAVAILABLE`(`retryable=true`)이고 실패로 세지도 기록하지도 않는다 |
 | 비밀번호 변경 | `POST /session/password`. 비밀번호가 있으면 현재 비밀번호가 필요하고 틀리면 로그인 실패처럼 센다. 새 비밀번호 규칙을 먼저 검사한다. 성공하면 그 사용자의 다른 세션과 쓰지 않은 로그인 링크를 같은 트랜잭션에서 끝낸다. KDF 계산 뒤 저장 직전에 hash가 바뀌었으면(재설정·다른 변경) 409다 |
 | 비밀번호 변경 필요 | 관리자가 만든 계정과 재설정된 계정은 `must_change_password`다. 계정 생성·재설정 링크로 시작한 세션은 계정 표시와 별개로 그 세션에서 비밀번호를 정할 때까지 묶인다(`auth_sessions.password_required`). 묶인 세션은 세션 조회·로그아웃·비밀번호 변경만 쓸 수 있고 다른 경로는 403 `PASSWORD_CHANGE_REQUIRED`다 |
+| 링크 전용 계정의 이메일 | `POST /session/email`에 `{email, new_password}`. 사용자 이름도 이메일도 없는 계정(`codeye up`이 만드는 첫 관리자)의 세션만 쓴다. 회원가입과 같은 정규화·유일성·비밀번호 규칙과 KDF 계산 자리를 쓰고 확인 메일은 없다. 맞혀야 할 현재 비밀번호가 없어 실패 카운터는 없다. 성공하면 그 사용자의 다른 세션과 쓰지 않은 로그인 링크를 같은 트랜잭션에서 끝내고 `auth.login_email_set`(주소 없이)을 쓴다. 이메일은 한 번 정하면 바꿀 수 없다 |
 | 재설정 | 관리자 재설정은 비밀번호를 지우고 모든 세션과 이전에 발급한 쓰지 않은 로그인 링크를 끝낸 뒤 새 일회용 로그인 링크를 준다. 로그인 링크 전용 사용자는 409를 받으며, 그 계정의 링크는 운영자 CLI가 발급한다. 운영자 CLI의 비밀번호 설정도 세션과 링크를 끝낸다. [결정 기록](DECISIONS.md) |
 | 링크 발급자 | 로그인 링크마다 발급자(관리자 ID, 없으면 운영자 CLI)와 목적(`login`, `account_created`, `password_reset`)을 저장한다. `auth.login_succeeded`의 detail에 `link_issued_by`(관리자 ID 또는 `operator_cli`)와 `link_purpose`를 적는다. 관리자가 발급한 링크로 시작한 세션은 발급자를 세션 행에 지니고, 그 세션의 사용자가 남기는 모든 감사 행 detail에 `link_issued_by`가 붙는다 |
 | 재설정 알림 | 관리자 재설정의 시각과 관리자를 사용자 행에 남긴다. 사용자의 `GET /session`은 재설정 뒤 30일 동안 `password_reset`(`reset_at`, `reset_by_user_id`, `reset_by_username`)을 로그인 횟수와 무관하게 준다. 화면은 "관리자 X가 T에 비밀번호를 초기화했습니다"를 닫기 단추 없이 보인다. 지우는 경로는 없다: 계정을 가진 사람이 지울 수 있으면 계정을 넘겨받은 관리자도 지운다. 권위 있는 기록은 감사 기록이다 |
@@ -94,12 +95,12 @@ Native 실행은 신뢰된 프로젝트를 편리하게 분석하는 기본 실�
 
 ### 계정과 관리자
 
-- 관리자(`is_admin`)는 전역 역할이다. 사용자 목록·생성·비활성화, 관리자 지정·해제, 비밀번호 재설정, source root 허가, provider·감사 기록 조회를 한다. **관리자 역할은 어떤 프로젝트도 열지 않는다.** 관리자도 프로젝트 구성원이 아니면 그 프로젝트·run·보고서·스트림에서 404를 받는다. 프로젝트 감사 기록도 프로젝트 manager의 권한이다.
+- 관리자(`is_admin`)는 전역 역할이다. 사용자 목록·생성·비활성화·되살리기, 관리자 지정·해제, 비밀번호 재설정, source root 허가, provider·감사 기록 조회를 한다. **관리자 역할은 어떤 프로젝트도 열지 않는다.** 관리자도 프로젝트 구성원이 아니면 그 프로젝트·run·보고서·스트림에서 404를 받는다. 프로젝트 감사 기록도 프로젝트 manager의 권한이다.
 - **재설정하는 관리자는 그 계정을 넘겨받을 수 있다.** 재설정 링크를 자기가 쓰고 새 비밀번호를 정하면 그 사용자로서 사용자의 프로젝트를 연다. 이것은 막지 않는다(사용자별 장치 인증 없이는 막을 수 없다). 대신 링크 로그인과 그 세션의 모든 감사 행에 `link_issued_by`가 남고, 사용자는 이후 30일 동안 모든 세션에서 재설정 알림(누가·언제)을 보며 아무도 지울 수 없다. 남는 한계: 넘겨받은 관리자가 로그아웃한 뒤 새 비밀번호로 다시 로그인한 세션은 링크로 시작하지 않아 `link_issued_by`가 붙지 않는다(그 로그인 행 앞의 재설정·링크 로그인 행이 출처다). 30일이 지나면 알림은 사라지고 감사 기록만 남는다.
-- `codeye up`은 서비스 머신에서 첫 관리자를 만들고 일회용 로그인 링크를 발급한다. controller를 직접 띄운 운영자는 `codeye user create --username … --admin`으로 관리자를 만든다. HTTP에는 관리자를 처음 만드는 경로가 없다. 운영자 CLI는 DB에 직접 접근하는 운영자(감사 actor `operator_cli`)다.
+- `codeye up`은 서비스 머신에서 첫 관리자(로그인 링크 전용 계정)를 만들고 일회용 로그인 링크를 발급한다. 그 관리자는 웹 계정 화면이나 `codeye user passwd --id … --email …`으로 자기 이메일과 비밀번호를 정해 이후 그것으로 로그인한다. 그 뒤에도 운영자가 서비스 머신에서 `codeye open`·`login-link`로 새로 발급하는 링크는 그 계정을 비밀번호 없이 로그인시킨다. 비밀번호를 잊었을 때의 복구 경로이며, 상태 디렉터리와 DB를 가진 운영자는 이미 설치의 소유자라 막지 않는다([결정](DECISIONS.md) A96). controller를 직접 띄운 운영자는 `codeye user create --username … --admin`으로 관리자를 만든다. HTTP에는 관리자를 처음 만드는 경로가 없다. 운영자 CLI는 DB에 직접 접근하는 운영자(감사 actor `operator_cli`)다.
 - 마지막 활성 관리자는 비활성화하거나 관리자 역할을 거둘 수 없다. 검사는 활성 관리자 행 전체를 id 순으로 `FOR UPDATE` 잠근 같은 트랜잭션에서 하므로, 두 관리자가 동시에 서로를 내려도 한 명은 남는다.
 - 관리자 경로는 API 계층에서 세션의 관리자 여부를 확인하고, 저장 계층이 같은 트랜잭션에서 다시 확인한다(그 사이 역할을 잃었으면 403).
-- 비활성화는 되돌리는 경로가 없다. 비활성화와 재설정은 세션을 같은 트랜잭션에서 폐기하므로 이후 요청과 열린 이벤트 스트림의 다음 poll이 401·`closed`(`unauthenticated`)가 된다.
+- 비활성화와 재설정은 세션을 같은 트랜잭션에서 폐기하므로 이후 요청과 열린 이벤트 스트림의 다음 poll이 401·`closed`(`unauthenticated`)가 된다. 비활성화는 쓰지 않은 로그인 링크도 끝낸다. 관리자(`POST /admin/users/{id}/enable`)나 운영자(`codeye user enable`)가 비활성 사용자를 되살릴 수 있다. 폐기한 세션과 끝낸 링크는 DB guard로 되돌릴 수 없어 살아나지 않고, 사용자는 자기 비밀번호나 새 링크로 들어온다. 비활성 동안 남아 있던 구성원 자격·소유 프로젝트·관리자 역할은 다시 적용된다. 되살리기는 활성 관리자만 하고(`user.enabled`), 관리자 수를 줄이지 않아 마지막 관리자 규칙과 부딪히지 않는다.
 - `codeye up`·`codeye start`가 로그인시키는 사용자(설정의 사용자)는 관리자다. 그 서비스의 브라우저 세션은 7일이다. 다른 사용자는 이메일로 가입할 수 있다. [결정 기록](DECISIONS.md)
 - 관리자는 서비스 머신에서 실행할 언어 도구를 선택할 수 있다. 버전 확인과 분석에 지정한 프로그램을 서비스 Linux 계정으로 실행하므로 운영자가 관리하는 설치 경로를 사용한다. 감사 기록에는 설정 변경 요청과 관리자만 남긴다.
 - 관리자는 웹에서 Git host를 승인하고(`provider.added`), 두 서비스 스위치를 바꾼다(`service.settings_set`). 모두 감사 행을 남긴다.
@@ -127,7 +128,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 
 ### 플랫폼 GitHub 계정
 
-설치가 지정한 호스트별 토큰은 `<state>/secrets/github-platform.json`(0600)에 저장된다. 기존 사용자별 토큰은 서비스 연결로 가져오지 않는다. Git과 API가 대상 호스트에 맞는 플랫폼 자격증명을 선택하며, 오프라인에서는 설정한 사내 GHES만 대상으로 한다. 프로젝트 권한과 관리자 분석 스위치는 요청한 웹 계정을 기준으로 적용한다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+설치가 지정한 호스트별 토큰은 `<state>/secrets/github-platform.json`(0600)에 저장된다. 관리자는 **관리 > Git 공급자**에서 `codeye status`와 같은 호스트별 상태·사유와 마지막 확인(시작이나 관리자가 저장된 토큰으로 보낸 `GET /user`의 결과·시각)을 보고, 호스트마다 1분에 한 번 다시 확인할 수 있다. 다시 확인은 그 요청 하나만 보내고 파일을 바꾸지 않으며 응답·로그·감사에 토큰이 없다. 기존 사용자별 토큰은 서비스 연결로 가져오지 않는다. Git과 API가 대상 호스트에 맞는 플랫폼 자격증명을 선택하며, 오프라인에서는 설정한 사내 GHES만 대상으로 한다. 프로젝트 권한과 관리자 분석 스위치는 요청한 웹 계정을 기준으로 적용한다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 
 **발견에서 만드는 GitHub 이슈.** 이슈는 플랫폼 GitHub 계정으로 만들며 사용자의 토큰을 받지 않는다. 프로젝트 소유자·manager·runner만 만들고, 만들거나 이전 시도의 이슈를 연결하면 감사 행 `finding_issue.created`(제목·본문 없이 발견 식별·저장소·이슈 번호·코드 포함 여부)를 남긴다. 본문은 보고서 projection(기본 코드 미포함, CODEYE 프로젝트 이름 없음)에서만 만들어 보고서가 내보내지 않는 값(코드 미포함이면 발췌·서술·식별 digest, 언제나 비밀값)은 GitHub로 나가지 않는다. 숨은 표지는 CODEYE가 고른 임의 ID만 담고 fingerprint를 담지 않는다. 분석한 저장소나 모델에서 온 글은 GitHub에서 아무도 부르지 못하고(멘션), 다른 이슈·커밋을 참조하지 못하고, 링크·이미지·HTML·주석·표가 되지 못하게 바꾼다. 멘션·참조·URL(앞 글자와 상관없이)·16진수 연속을 보이지 않는 글자(U+2060)로 끊고 모든 `$` 앞에 같은 글자를 넣어 수식을 막고 GitHub Markdown 특수 문자를 모두 역슬래시로 이스케이프하며, 저장 발췌는 그보다 긴 fence 안에만 둔다. 링크는 CODEYE가 만든 분석 커밋의 위치와 발견 링크뿐이다. 제목은 같은 끊기와 백틱 바꾸기 뒤 200자다([GitHub에 나가는 글](REPORT.md#발견-카드의-동작), 결정 A94). 이 규칙은 적대 문자열 표 시험이 필드 종류마다 확인한다. GitHub의 Markdown 렌더링 API(gfm, 저장소 문맥)로 2026-12-03에 확인: 적대적 입력 표의 모든 항목이 링크·이미지·멘션·이슈/커밋 참조·수식 없이 표시된다. 실제로 만든 이슈의 알림·교차 참조, GHES, code scanning은 확인하지 않았다. [발견에서 이슈 만들기](GITHUB.md#발견에서-이슈-만들기)
 
@@ -230,10 +231,10 @@ action 목록(의미가 같은 이름은 묶음):
 
 | 묶음 | action |
 |---|---|
-| 인증 | `auth.login_succeeded`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`, `auth.password_change_failed`, `auth.password_set`(운영자 CLI), `auth.password_reset`, `auth.password_reset_acknowledged`, `auth.login_link_issued`(운영자 CLI) |
-| 계정 | `user.created`, `user.disabled`, `user.admin_granted`, `user.admin_revoked` |
+| 인증 | `auth.login_succeeded`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`, `auth.password_change_failed`, `auth.password_set`(운영자 CLI), `auth.password_reset`, `auth.password_reset_acknowledged`, `auth.login_link_issued`(운영자 CLI), `auth.login_email_set`(링크 전용 계정이 이메일·비밀번호를 정함. 주소 없음) |
+| 계정 | `user.created`, `user.disabled`, `user.enabled`(되살릴 때의 관리자 역할), `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
-| 서비스·계정 | `service.settings_set`(바뀐 스위치 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음) |
+| 서비스·계정 | `service.settings_set`(바뀐 스위치 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음) |
 | 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deleted`(이름과 지운 run 수) |
 | 실행·결과 | `run.requested`, `run.cancel_requested`, `report.exported`, `finding_review.recorded` |
 | 예약 | `schedule.created`, `schedule.updated`, `schedule.deleted` |
@@ -241,7 +242,7 @@ action 목록(의미가 같은 이름은 묶음):
 | 배치 한도 | `pool.policy_set`, `scheduler.limits_set`, `scheduler.artifact_quota_set` |
 | fencing | `attempt.stale_rejected` |
 
-목록은 migration(0010에서 만들고 0011·0013·0014·0017이 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
+목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019가 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
 
 감사 행을 쓰지 않는 변경: 노드 프로토콜 쓰기(위), 보고서 게시·거부(run 이벤트 `report.published`·`report.rejected`), 노드 heartbeat가 보고한 정리 결과 중 오래된 attempt에 대한 것(응답 본문으로만 알린다), 복원 직후의 세션·토큰·노드 무효화(새 DB에 복원하는 운영자 명령 `codeye restore`의 일부다).
 
@@ -251,6 +252,6 @@ action 목록(의미가 같은 이름은 묶음):
 
 ## 남은 다중 사용자 설계 (미구현)
 
-- reverse proxy 뒤 배포(신뢰할 proxy 목록과 forwarded 헤더 해석), 외부 인증(SSO·OIDC), 2단계 인증, 비활성 계정 복구.
+- reverse proxy 뒤 배포(신뢰할 proxy 목록과 forwarded 헤더 해석), 외부 인증(SSO·OIDC), 2단계 인증, 메일로 하는 비밀번호 복구.
 - API 운영자 권한이 자동으로 OS root 권한을 의미하지 않는다는 운영 분리.
 - 노드는 허용된 pool과 할당된 attempt의 artifact만 접근한다(attempt 소유권은 지금도 집행한다).

@@ -64,13 +64,17 @@ codeye user create --username dana --password-file ./dana.pw     # 파일은 gro
 codeye user passwd --username dana [--must-change]                # 새 비밀번호, 그 사용자의 모든 세션 폐기
 codeye user list                                                  # {"items":[…]}. hash는 출력하지 않는다
 codeye user admin --username dana --set | --unset
-codeye user disable --username dana                               # 모든 세션 폐기, 되돌릴 수 없음
+codeye user disable --username dana                               # 모든 세션과 쓰지 않은 링크 폐기
+codeye user enable --username dana                                # 다시 사용(이전 세션·링크는 살아나지 않음)
+codeye user passwd --id USER_ID --email owner@example.test        # 링크 전용 계정(첫 관리자)에 이메일·비밀번호 지정, 한 번만
 codeye user create [--name NAME]                                  # 사용자 이름 없는 로그인 링크 전용 사용자
 ```
 
 - 비밀번호는 인자·환경변수로 받지 않는다. 터미널이면 입력을 숨기고 두 번 확인한다(Linux). 터미널이 아니면 표준 입력의 첫 줄, 또는 `--password-file`의 첫 줄을 읽는다. 비밀번호 파일은 일반 파일이어야 하고 group·other가 접근할 수 없어야 한다. 출력과 오류 문구에는 비밀번호를 넣지 않는다.
 - `user create --username`은 비밀번호를 요구한다. 비밀번호 없이 사용자 이름만 가진 계정을 만들고 링크를 주려면 관리자 API(`POST /admin/users`)를 쓴다.
 - 마지막 활성 관리자는 `user disable`, `user admin --unset`이 종료 코드 1로 거부한다.
+- `user enable`은 비활성 동안 남아 있던 구성원 자격·소유 프로젝트·관리자 역할을 다시 적용한다. 다른 관리자가 `admin.json`의 첫 관리자를 비활성화하면 `codeye up`이 시작을 거부하므로 웹이나 `user enable --id`로 되살린다.
+- `user passwd --email`은 사용자 이름도 이메일도 없는 계정에만 쓴다. 이후에도 `codeye open`·`login-link`가 발급하는 링크는 그 계정을 로그인시킨다.
 - 관리자 역할은 프로젝트를 열지 않는다. 운영자가 다른 사람의 프로젝트를 봐야 하면 프로젝트 manager가 구성원으로 추가한다.
 - 관리자 API의 사용자 생성·재설정이 주는 로그인 링크는 응답에만 있다. 관리자는 메신저 등 신뢰하는 경로로 사용자에게 전달하고, 10분 안에 쓰이지 않으면 다시 재설정한다.
 

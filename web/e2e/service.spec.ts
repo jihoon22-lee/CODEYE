@@ -92,6 +92,49 @@ test('two people on one codeye up service', async ({ browser }) => {
     await bob.locator('#start-submit').click();
     expect((await enqueued).status()).toBe(202);
     await expect(bob.getByRole('article', { name: '분석 보고서' })).toBeVisible({ timeout: 240_000 });
+
+    // TC-481: the platform credential as codeye status sees it, with the start's check, and a re-check
+    // (at most once a minute per host, so either the new result or the wait).
+    await adminTab(admin, 'Git 공급자');
+    const github = admin.getByRole('table', { name: '호스트별 플랫폼 GitHub 인증정보' }).getByRole('row').filter({ hasText: 'github.com' });
+    await expect(github).toContainText('✓ 저장됨');
+    await expect(github).toContainText('계정 codeye-platform');
+    await github.getByRole('button', { name: 'github.com 다시 확인' }).click();
+    await expect(github.getByText(/github\.com를 다시 확인했습니다|초 뒤에 다시 확인할 수 있습니다/)).toBeVisible();
+    await shot(admin, 'admin-github-credentials');
+
+    // TC-482: disabling bob ends his session; enabled again, he signs in with his password.
+    await adminTab(admin, '사용자');
+    const bobRow = admin.getByRole('row').filter({ hasText: 'bob@example.test' });
+    await bobRow.getByRole('button', { name: /비활성화$/ }).click();
+    await bobRow.getByRole('button', { name: '비활성화하기', exact: true }).click();
+    await expect(bobRow).toContainText('⊘ 비활성');
+    await bobRow.getByRole('button', { name: /다시 사용하게 하기$/ }).click();
+    await bobRow.getByRole('button', { name: '다시 사용하게 하기', exact: true }).click();
+    await expect(bobRow).toContainText('✓ 활성');
+    await bob.reload();
+    await expect(bob.getByRole('heading', { name: '로그인이 필요합니다' })).toBeVisible();
+    await bob.getByLabel('이메일 또는 사용자 이름', { exact: true }).fill('bob@example.test');
+    await bob.getByLabel('비밀번호', { exact: true }).fill('bob-service-password-42');
+    await bob.getByRole('button', { name: '로그인', exact: true }).click();
+    await expect(bob.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
+
+    // TC-480: the link-only first administrator chooses an email and a password and signs in with them.
+    const ownerPassword = 'owner-service-password-42';
+    await admin.locator('#login-email-prompt').getByRole('button').click();
+    await admin.getByLabel('이메일', { exact: true }).fill('owner@example.test');
+    await admin.getByLabel('새 비밀번호', { exact: true }).fill(ownerPassword);
+    await admin.getByLabel('새 비밀번호 확인').fill(ownerPassword);
+    await admin.getByRole('button', { name: '이메일과 비밀번호 저장', exact: true }).click();
+    await expect(admin.getByText(/이메일과 비밀번호를 정했습니다/)).toBeVisible();
+    await expect(admin.locator('#login-email-prompt')).toHaveCount(0);
+    expect(await admin.content()).not.toContain(ownerPassword);
+    await admin.getByRole('button', { name: /^내 계정/ }).click();
+    await admin.getByRole('button', { name: '로그아웃', exact: true }).click();
+    await admin.getByLabel('이메일 또는 사용자 이름', { exact: true }).fill('owner@example.test');
+    await admin.getByLabel('비밀번호', { exact: true }).fill(ownerPassword);
+    await admin.getByRole('button', { name: '로그인', exact: true }).click();
+    await expect(admin.getByRole('group', { name: '내 계정' })).toContainText('★ 관리자');
   } finally {
     await bobContext.close();
     await adminContext.close();
