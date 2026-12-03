@@ -39,6 +39,7 @@ import (
 
 const (
 	usedFile     = "last-used"
+	lockFile     = "lock"
 	evictPrefix  = ".evict-"
 	keyDirPrefix = "tools-"
 	// staleKeyAge: a tools key directory of the project unused this long
@@ -82,12 +83,22 @@ type Prepared struct {
 	Warm bool
 	// BytesBefore is its size before this attempt.
 	BytesBefore int64
+	// Release ends the attempt's use (never nil). Until then no other
+	// Prepare of the directory removes entries.
+	Release func()
 }
 
 // Prepare returns the project's cache for tools key key under root,
 // creating it, and marks the project used now. Tools key directories of the
 // project unused for a week are removed. An invalid project ID, key or root
 // is an error: the caller then keeps one cache per attempt.
+//
+// The attempt holds a shared lock on the directory until Release. Entries
+// the previous attempt did not use are removed only under the exclusive
+// lock, so never while another attempt of the project runs: its go command
+// may have looked an entry up and not yet handed its file to the compiler.
+// Without a lock (unsupported, or the lock file cannot be opened) nothing is
+// removed.
 func Prepare(root, projectID, key string) (Prepared, error) {
 	if !filepath.IsAbs(root) || !domain.ValidID(projectID) || !strings.HasPrefix(key, keyDirPrefix) || strings.ContainsAny(key, `/\`) {
 		return Prepared{}, errors.New("invalid build cache location")
@@ -101,28 +112,42 @@ func Prepare(root, projectID, key string) (Prepared, error) {
 	}
 	now := time.Now()
 	dir := filepath.Join(project, key)
-	var p Prepared
-	p.Dir = dir
+	p := Prepared{Dir: dir, Release: func() {}}
 	if st, err := os.Lstat(dir); err == nil {
 		if !st.IsDir() {
 			return Prepared{}, errors.New("build cache directory is not a directory")
 		}
 		p.Warm = true
-		if prev := lastUsed(dir); !prev.IsZero() {
-			trimUnused(dir, prev.Add(-entryUseGrace))
-		}
-		p.BytesBefore = Size(dir)
-	}
-	if err := touch(filepath.Join(project, usedFile), now); err != nil {
-		return Prepared{}, err
 	}
 	for _, d := range []string{"go", "staticcheck"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			return Prepared{}, err
 		}
 	}
-	if err := touch(filepath.Join(dir, usedFile), now); err != nil {
+	if l, err := openLock(filepath.Join(dir, lockFile)); err == nil {
+		if l.tryExclusive() && p.Warm {
+			if prev := lastUsed(dir); !prev.IsZero() {
+				trimUnused(dir, prev.Add(-entryUseGrace))
+			}
+		}
+		if err := l.shared(); err != nil {
+			l.release()
+		} else {
+			p.Release = l.release
+		}
+	}
+	if p.Warm {
+		p.BytesBefore = Size(dir)
+	}
+	fail := func(err error) (Prepared, error) {
+		p.Release()
 		return Prepared{}, err
+	}
+	if err := touch(filepath.Join(project, usedFile), now); err != nil {
+		return fail(err)
+	}
+	if err := touch(filepath.Join(dir, usedFile), now); err != nil {
+		return fail(err)
 	}
 	removeStaleKeys(project, key, now)
 	return p, nil

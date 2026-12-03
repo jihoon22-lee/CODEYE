@@ -25,10 +25,12 @@ var perTaskGoBuildCaches = false
 // off, an older controller sends no project, or the project cache cannot be
 // prepared) it is one cache in the attempt scratch, removed with it. A
 // project cache that cannot be prepared is logged, and the tasks record the
-// attempt scope they used instead.
-func (w *worker) goBuildCache(a *attempt) *analysis.BuildCache {
+// attempt scope they used instead. release (never nil) ends the attempt's
+// use of a project cache once its tasks have finished.
+func (w *worker) goBuildCache(a *attempt) (cache *analysis.BuildCache, release func()) {
+	release = func() {}
 	if perTaskGoBuildCaches {
-		return nil
+		return nil, release
 	}
 	if root := w.hello.GoBuildCacheRoot; root != "" && domain.ValidID(a.job.ProjectID) {
 		tools := w.hello.AnalyzerTools
@@ -39,7 +41,7 @@ func (w *worker) goBuildCache(a *attempt) *analysis.BuildCache {
 			if p.Warm {
 				state = analysis.BuildCacheWarm
 			}
-			return &analysis.BuildCache{Dir: p.Dir, Scope: analysis.BuildCacheProject, State: state, BytesBefore: p.BytesBefore}
+			return &analysis.BuildCache{Dir: p.Dir, Scope: analysis.BuildCacheProject, State: state, BytesBefore: p.BytesBefore}, p.Release
 		}
 		w.log("warn", "go_build_cache_unavailable", "")
 	}
@@ -47,8 +49,8 @@ func (w *worker) goBuildCache(a *attempt) *analysis.BuildCache {
 	for _, d := range []string{"go", "staticcheck"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			// Each Go task then uses empty caches in its own scratch.
-			return nil
+			return nil, release
 		}
 	}
-	return &analysis.BuildCache{Dir: dir, Scope: analysis.BuildCacheAttempt, State: analysis.BuildCacheCold}
+	return &analysis.BuildCache{Dir: dir, Scope: analysis.BuildCacheAttempt, State: analysis.BuildCacheCold}, release
 }

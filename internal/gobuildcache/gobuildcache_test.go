@@ -49,11 +49,18 @@ func TestPrepareColdThenWarm(t *testing.T) {
 
 // TC-566: preparing the cache again removes the entries the previous
 // attempt did not use (modification time more than the grace before that
-// attempt began) and keeps the ones it used and the caches' own files.
+// attempt began) and keeps the ones it used and the caches' own files;
+// while another attempt of the project holds the cache it removes none.
 func TestPrepareTrimsEntriesThePreviousAttemptDidNotUse(t *testing.T) {
 	root := t.TempDir()
 	key := ToolsKey("")
 	p, err := Prepare(root, projectA, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Release()
+	// Another attempt of the project starts and holds the cache.
+	held, err := Prepare(root, projectA, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,9 +86,26 @@ func TestPrepareTrimsEntriesThePreviousAttemptDidNotUse(t *testing.T) {
 	unusedSC := write("staticcheck/cd/cd01-d", stale)
 	used := write("go/ab/ab02-d", prev.Add(-30*time.Minute))
 	own := write("go/trim.txt", stale)
-	if _, err := Prepare(root, projectA, key); err != nil {
+	// While it holds the cache nothing goes.
+	q, err := Prepare(root, projectA, key)
+	if err != nil {
 		t.Fatal(err)
 	}
+	q.Release()
+	for _, f := range []string{unused, unusedSC, used, own} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("%s removed while the cache is held", f)
+		}
+	}
+	held.Release()
+	if err := os.Chtimes(filepath.Join(p.Dir, usedFile), prev, prev); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Prepare(root, projectA, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Release()
 	for _, f := range []string{unused, unusedSC} {
 		if _, err := os.Stat(f); !os.IsNotExist(err) {
 			t.Fatalf("%s kept", f)

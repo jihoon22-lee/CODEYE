@@ -55,6 +55,9 @@ type multiFlag []string
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
+// newAgent builds the agent runAgent starts (tests read the configuration).
+var newAgent = agent.New
+
 func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
 	// Do not echo rejected arguments: they may contain credentials.
@@ -321,7 +324,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	drain, stopDrain := drainSignal()
 	defer stopDrain()
 	cfg.Drain = drain
-	ag, err := agent.New(cfg)
+	ag, err := newAgent(cfg)
 	if err == nil {
 		err = ag.Run(ctx)
 	}
