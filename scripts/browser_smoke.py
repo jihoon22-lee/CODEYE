@@ -87,3 +87,12 @@ def finding_actions(root, env, origin, login, project_id, run_id, finding_id, re
                        CODEYE_TEST_FINDING_ID=finding_id, CODEYE_TEST_FINDING_REVISION=str(revision))
     subprocess.run(["npm", "run", "test:e2e", "--", "finding-actions.spec.ts"],
                    cwd=root / "web", env=browser_env, check=True, timeout=120)
+
+
+def project_trend(root, env, origin, login, project_id, runs):
+    """TC-473 in a real browser: the trend tab of the project whose three go vet runs the smoke
+    compared; runs are oldest first and the numbers were checked against the trend API."""
+    browser_env = dict(env, CODEYE_TEST_BASE_URL=origin, CODEYE_TEST_TREND_LOGIN=str(login),
+                       CODEYE_TEST_TREND_PROJECT=project_id, CODEYE_TEST_TREND_RUNS=",".join(runs))
+    subprocess.run(["npm", "run", "test:e2e", "--", "trend.spec.ts"],
+                   cwd=root / "web", env=browser_env, check=True, timeout=120)
