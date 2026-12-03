@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CODEYE",
-          "version": "29",
+          "version": "30",
           "rules": [
             {
               "id": "codeye.review/api_contract",
@@ -977,7 +977,7 @@
       "properties": {
         "codeye": {
           "aiReview": "performed",
-          "builder": "codeye-report/29",
+          "builder": "codeye-report/30",
           "includeCode": false,
           "limitations": [
             "caller_expansion_go_only",
@@ -995,7 +995,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "c0e306d4eaf8949c3e29e9a91e171b920ca03d45892d74abef345a9a666e6651",
+          "reportSha256": "edd04793781bc741fe99aad4b01a157a09fdbbe3651a7950c3419baf68f16590",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",

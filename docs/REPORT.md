@@ -10,7 +10,7 @@
 |---|---|
 | `schema_version` | `0.1`. 새 필드는 모두 선택 필드로 추가했다. |
 | `demo` | 제품이 게시한 보고서는 항상 `false`다. [`examples/report.json`](../examples/report.json)은 현재 builder가 실제 worker 파이프라인과 대본 모델 응답으로 만든 합성 예시(`demo: true`)이고, [`examples/report-go-vet.json`](../examples/report-go-vet.json)은 builder 1 시절의 실제 코드 미포함 내보내기다(분석 종류별 절 없음). |
-| `builder.id` / `builder.version` | `codeye-report` / `28`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
+| `builder.id` / `builder.version` | `codeye-report` / `30`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
 | `builder.input_digest` | run·snapshot·attempt 사실, task 행, 결과 manifest, 산출물 행, 게시 시점 판정 집합과 builder ID·버전·스키마 버전을 SHA-256으로 계산한다. 프로젝트 정보가 있으면 프로젝트명·소스 경로·분석 시작 및 종료 시각을 포함한다. PR 실행에는 고정한 PR 정보도 포함한다. 보고서 ID·리비전·보고서 생성 시각은 제외한다. |
 | `export.include_code` | 저장본은 `true`다. 코드 미포함 내보내기는 같은 저장본의 projection이며 `false`다. |
 
@@ -266,6 +266,8 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.
 
 `coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다. 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다. 공급자가 출력 상한에서 멈춘 호출은 선언한 상한을 `output_cap`에 싣고 호출 줄에 "출력 상한 N 소진"을 보이며(상한을 선언하지 않은 호출은 OpenCode가 보낸 값을 확실히 알 수 없어 둘 다 없다), 보고서 한계에 `model_output_cap_reached`가 남는다(검증은 결과가 `model_output_incomplete`인 호출에만 이 필드를 받는다). 웹 화면의 호출 목록은 아직 effort를 보이지 않는다. 보고서 검증은 schema와 같은 effort 값만 받는다. effort를 더할 때 생성기 버전은 그대로였다(26). 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다. 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다. 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다. 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
+
+생성기 30부터 단계 연결 검사로 제외한 검토 기록(`review_lineage_mismatch:<task>`)도 호출은 남긴다. 그 기록의 호출은 그 task의 `task_key`로 기록에 적힌 결과 그대로 `coverage.review_calls`에 오르고, 직접 읽기 수(`code_review.exploration`), 요청 바이트(`code_review.request_bytes`, 장부의 `request_bytes_sent`)와 장부의 호출 수에 든다. 후보·판정·근거는 이전처럼 쓰지 않고, 모델에 보낸 파일 수(`llm_exposed_files`)는 모름(null)으로 남는다. 모델 요청은 했고 비용이 들었으므로 기록에 남은 호출을 보고서에서 빼지 않는다. 그 전 생성기는 이런 기록의 호출을 목록에서 뺐다(계약 대조 task만 남겼다). 저장된 리비전은 그대로 읽히고 그려진다(A102).
 
 생성기 14부터 HTTP 경로 보충 선택을 호출했으면 문서 역할의 호출 내역에 `purpose=workflow_selection`을 표시한다. 상세의 모델 호출 기록과 전체 호출 수에 포함한다. 보충 응답이 실패해도 먼저 수락한 문서 응답을 보존한다.
 

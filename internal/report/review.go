@@ -326,16 +326,23 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			continue
 		}
 		rec := st.reviewResult.Record
+		aside := false
 		if !reviewLineage(rec, states, obs) {
 			st.rejected = true
 			limits.add(LimReviewLineage + ":" + key)
-			// An invalid upstream binding rules out the final comparison.
-			// Its decoded record still accounts for the model requests sent.
+			// The record's content (candidates, verdicts, evidence) is set
+			// aside, but the decoded record still accounts for the model
+			// requests sent: its calls are listed under its task with the
+			// outcome they recorded, and its exploration is counted. An
+			// invalid upstream binding of a role record leaves the exposure
+			// unknown; the contract call's evidence still counts (its
+			// comparison is only not applicable).
+			st.lineageRejected = true
 			if key != record.TaskContract {
-				known = false
-				continue
+				known, aside = false, true
+			} else {
+				st.contractLineageRejected = true
 			}
-			st.contractLineageRejected = true
 		}
 		sent := false
 		for _, c := range rec.Calls {
@@ -348,7 +355,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			sent = sent || c.RequestDigest != ""
 		}
 		listed = append(listed, rec)
-		if sent {
+		if sent && !aside {
 			// The evidence holds the planned excerpts and the ranges reads
 			// served on request; a search sent matching lines of its files.
 			for _, e := range rec.Evidence {
