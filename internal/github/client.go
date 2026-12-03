@@ -153,8 +153,14 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 
 func statusError(resp *http.Response, body []byte) error {
 	e := &Error{Status: resp.StatusCode}
+	lower := bytes.ToLower(body)
+	// GitHub documents a 422 for "the endpoint has been spammed" (content
+	// created too quickly, e.g. reviews and issues); its message, like a
+	// secondary limit's, is taken as a rate limit, not as invalid input.
+	spammed := resp.StatusCode == http.StatusUnprocessableEntity &&
+		(bytes.Contains(lower, []byte("spam")) || bytes.Contains(lower, []byte("abuse")) || bytes.Contains(lower, []byte("rate limit")))
 	limited := resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.StatusCode == http.StatusTooManyRequests ||
-		(resp.StatusCode == http.StatusForbidden && bytes.Contains(bytes.ToLower(body), []byte("rate limit")))
+		(resp.StatusCode == http.StatusForbidden && bytes.Contains(lower, []byte("rate limit"))) || spammed
 	switch {
 	case limited:
 		e.Kind = KindRateLimited

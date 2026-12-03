@@ -85,6 +85,13 @@ func TestCreateReviewErrors(t *testing.T) {
 		{403, `{"message":"Resource not accessible by integration"}`, KindForbidden},
 		{403, `{"message":"API rate limit exceeded"}`, KindRateLimited},
 		{502, `{}`, KindUnavailable},
+		// GitHub's documented "the endpoint has been spammed" 422, and a
+		// secondary limit's message: a rate limit, not a refused line.
+		{422, `{"message":"Validation Failed","errors":["was submitted too quickly"],"documentation_url":"…"} endpoint has been spammed`, KindRateLimited},
+		{422, `{"message":"You have exceeded a secondary rate limit"}`, KindRateLimited},
+		{422, `{"message":"abuse detection mechanism"}`, KindRateLimited},
+		// A 2xx GitHub answered that CODEYE cannot read.
+		{200, `{"id": "not a number"`, KindInvalid},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(c.status)
