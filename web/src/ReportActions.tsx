@@ -247,12 +247,14 @@ function openingNoteText(n: OpeningNote, plan: ActionPlan): string | null {
     case 'actions_partial': return a.leadPartial;
     case 'model_not_requested': return a.openingModel.not_requested;
     case 'model_not_performed': return a.openingModel.not_performed;
-    case 'model_partial': return a.openingModel.partial;
+    // A revision of an earlier builder keeps the screen's earlier sentence.
+    case 'model_partial': return plan.stored ? a.openingModel.partial : a.modelPartial;
     // A stored reason reads as the exports read it; the earlier screen added
     // what to do about it.
     case 'review_reason': return n.reason ? (plan.stored ? codeText(n.reason) : reasonWithHint(n.reason)) ?? n.reason : null;
+    // The earlier screen named the primary files only.
     case 'review_scope': return n.scope ? t.sections.summary.reviewScope(n.scope.primary, n.scope.primarySent) +
-      (n.scope.secondary > 0 ? ' ' + t.sections.summary.reviewScopeSecondary(n.scope.secondary, n.scope.secondarySent) : '') : null;
+      (plan.stored && n.scope.secondary > 0 ? ' ' + t.sections.summary.reviewScopeSecondary(n.scope.secondary, n.scope.secondarySent) : '') : null;
     case 'none_partial': return a.nonePartial;
     case 'none_not_a_proof': return a.noneNotAProof;
     case 'not_assessed': return a.notAssessed;

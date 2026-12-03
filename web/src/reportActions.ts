@@ -39,9 +39,11 @@ export type ActionPlan = {
 const note = (code: string, count: number | null = null): OpeningNote => ({ code, count, reason: null, scope: null });
 
 // derivedOpening is the opening of a revision of a builder before 29, decided
-// from the stored report as the screen did before the builder stored it.
-export function derivedOpening(report: AnalysisReport, sections: Sections): Opening {
-  const visible = (f: Finding) => !PUBLISHED_HIDDEN.has(f.disposition);
+// from the stored report as the screen did before the builder stored it:
+// findings a person's current judgement hides (isDisposed) are left out while
+// deciding, so judging every card decides the opening again.
+export function derivedOpening(report: AnalysisReport, sections: Sections, isDisposed: (f: Finding) => boolean = () => false): Opening {
+  const visible = (f: Finding) => !PUBLISHED_HIDDEN.has(f.disposition) && !isDisposed(f);
   const recorded = report.findings.filter(f => visible(f) && supported(f));
   const duplicates = duplicateReadingFindings(recorded, report.observations);
   const actionable = recorded.filter(f => !duplicates.has(f.id));
@@ -118,11 +120,12 @@ export function derivedOpening(report: AnalysisReport, sections: Sections): Open
 }
 
 // actionPlan is the opening with its findings. isDisposed says whether a
-// person's current judgement hides a finding; such a finding leaves the lists
-// and nothing else is reordered or recounted.
+// person's current judgement hides a finding. A stored opening only loses such
+// findings from its lists; nothing else is reordered or recounted. A revision
+// of an earlier builder decides its opening without them, as before.
 export function actionPlan(report: AnalysisReport, sections: Sections, isDisposed: (f: Finding) => boolean = () => false): ActionPlan {
   const stored = sections.opening !== null;
-  const opening = sections.opening ?? derivedOpening(report, sections);
+  const opening = sections.opening ?? derivedOpening(report, sections, isDisposed);
   const byID = new Map(report.findings.map(f => [f.id, f]));
   const pick = (ids: string[]) => ids.flatMap(id => {
     const f = byID.get(id);
@@ -139,7 +142,7 @@ export function actionPlan(report: AnalysisReport, sections: Sections, isDispose
     }),
     remainingAttention: opening.remainingAttention,
     remainingPriorities: pick(opening.remainingPriorities),
-    judged: opening.actions.length - actions.length,
+    judged: stored ? opening.actions.length - actions.length : 0,
   };
 }
 

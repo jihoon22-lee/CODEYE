@@ -24,6 +24,9 @@ export const reportActionsKo = {
     not_performed: '이 실행에서 사용할 수 있는 AI 검토 결과를 확보하지 못했습니다.',
     partial: '일부 AI 검토 결과만 확보했습니다. 연결된 근거가 있는 항목부터 보여줍니다.',
   },
+  // The coverage line's partial review sentence of a revision of an earlier
+  // builder, as the screen worded it before the builder stored the opening.
+  modelPartial: '일부 AI 검토 결과만 확보했습니다.',
   allJudged: (n: number) => `조치 항목 ${n}건 모두 게시 뒤 사람이 판정을 기록해 이 목록에서 뺐습니다. 판정은 이전 실행과 비교에서 확인합니다.`,
   othersCandidates: (n: number) => `추가 확인이 필요한 후보 ${n}건이 아래에 있습니다.`,
   othersSecondary: (n: number) => `예제·시험 등 부차 경로의 항목 ${n}건이 아래에 있습니다.`,
