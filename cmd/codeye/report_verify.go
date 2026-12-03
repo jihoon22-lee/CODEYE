@@ -30,9 +30,9 @@ const (
 	maxVerifyFailures     = 1000
 	defaultVerifyTimeout  = 2 * time.Hour
 	// defaultRevisionTimeout bounds the exports and the policy pass of one
-	// revision. Rendering is linear in the body (docs/OPERATIONS.md#저장-보고서-확인:
-	// a 100 MB body takes seconds), so a revision that needs minutes is a
-	// renderer fault, not a large report.
+	// revision. A 5 MB finding text renders in tens of milliseconds per export
+	// (docs/OPERATIONS.md#저장-보고서-확인), so minutes mean a renderer fault
+	// or an extreme revision, which the operator can allow with a larger bound.
 	defaultRevisionTimeout = 5 * time.Minute
 )
 

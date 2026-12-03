@@ -487,6 +487,45 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 	}
 }
 
+// TC-603: reading bounds a related diagnostic note at relatedNoteBytes, the
+// analyzer document's bound since related notes exist. A change to it shows
+// here: a note of exactly that many bytes opens, one byte more does not.
+func TestRelatedNoteBoundIsFixed(t *testing.T) {
+	if relatedNoteBytes != 8192 {
+		t.Fatalf("relatedNoteBytes is %d; revisions stored with notes up to 8192 bytes must still open (docs/DECISIONS.md A107 6)", relatedNoteBytes)
+	}
+	for _, rev := range builtRevisions(t) {
+		r, err := Unmarshal(rev.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range r.Observations {
+			for j := range r.Observations[i].Related {
+				if r.Observations[i].Related[j].RawMessage == nil {
+					continue
+				}
+				for n, opens := range map[int]bool{relatedNoteBytes: true, relatedNoteBytes + 1: false} {
+					var m map[string]any
+					if err := json.Unmarshal(rev.body, &m); err != nil {
+						t.Fatal(err)
+					}
+					o := m["observations"].([]any)[i].(map[string]any)
+					o["related_locations"].([]any)[j].(map[string]any)["raw_message"] = strings.Repeat("a", n)
+					b, err := json.Marshal(m)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := Unmarshal(b); (err == nil) != opens {
+						t.Errorf("%s: a related note of %d bytes: %v", rev.name, n, err)
+					}
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("no built revision carries a related note")
+}
+
 // TC-602: the code-free projection is the one rule the output path applies
 // today (renderPolicies). Whatever the secret patterns are, it only withholds
 // a requirement constraint an earlier builder showed in the export with code
