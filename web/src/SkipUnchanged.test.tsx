@@ -10,6 +10,7 @@ import { RunHistory } from './RunHistory';
 import { SchedulePanel } from './SchedulePanel';
 import { statusSentence } from './runProgress';
 import { json, mockFetch, runView, type Handler } from './test-utils';
+import skippedExample from '../../examples/run-skipped.json';
 
 // A scheduled run whose sources, tools and settings equal its schedule's previous analysis ends
 // skipped (docs/EXECUTION.md#입력이-같은-예약-실행의-생략): final but not completed, no report of
@@ -44,6 +45,10 @@ describe('a skipped run', () => {
     expect(run.reportRevision).toBeUndefined();
     expect(statusSentence(run)).toBe(rp.skipped);
     expect(parseRun(skippedView({ ...SKIP, basis_report: null })).skip!.basis_report_revision).toBeNull();
+    const example = parseRun(skippedExample);
+    expect(example.status).toBe('skipped');
+    expect(example.skip!.basis_report_revision).toBe(1);
+    expect(statusSentence(example)).toBe(rp.skipped);
   });
 
   it('opened by address: the badge, the sentence, a link to the report that stands, a retry that analyses, and no polling', async () => {

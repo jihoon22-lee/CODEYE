@@ -270,7 +270,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 
 ## 실행 조회와 진행
 
-`GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다.
+`GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다. 입력이 같아 생략된 run은 [`examples/run-skipped.json`](../examples/run-skipped.json)이다.
 
 | 필드 | 규칙 |
 |---|---|

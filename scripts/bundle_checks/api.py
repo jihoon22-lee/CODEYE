@@ -134,6 +134,7 @@ def check_schedule_contracts() -> None:
     row_validator, control_validator = api_validator("RunEventData"), api_validator("StreamControl")
     listing = json_file(ROOT / "examples/schedules.json")
     run = json_file(ROOT / "examples/run-progress.json")
+    skipped_run = json_file(ROOT / "examples/run-skipped.json")
 
     def check_schedules(doc: dict) -> None:
         ensure(set(doc) == {"items", "can_manage"} and isinstance(doc["can_manage"], bool), "Schedule list shape")
@@ -219,6 +220,17 @@ def check_schedule_contracts() -> None:
     linked = [i for i in listing["items"] if i["id"] == trigger.get("schedule_id")]
     ensure(trigger["kind"] == "schedule" and len(linked) == 1 and linked[0]["last_occurrence"]["run_id"] == run["id"]
            and linked[0]["last_occurrence"]["scheduled_for"] == trigger["scheduled_for"], "Scheduled run is not the schedule's last occurrence")
+    ensure(linked[0]["last_occurrence"]["run_status"] == run["status"], "The occurrence's run status is not the run's")
+    # A scheduled run skipped because its inputs did not change (A97): the
+    # schedule's last occurrence names it and the run whose report stands.
+    check_progress(skipped_run)
+    skip_trigger = skipped_run["trigger"]
+    owner = [i for i in listing["items"] if i["id"] == skip_trigger.get("schedule_id")]
+    ensure(skipped_run["status"] == "skipped" and len(owner) == 1 and owner[0]["last_occurrence"]["run_id"] == skipped_run["id"]
+           and owner[0]["last_occurrence"]["run_status"] == "skipped" and owner[0]["last_occurrence"]["basis_run_id"] == skipped_run["skip"]["basis_run_id"],
+           "Skipped run is not its schedule's last occurrence with the same basis")
+    ensure(skipped_run["skip"]["reason"] == "inputs_unchanged" and skipped_run["progress"]["total_tasks"] is None
+           and all(s["state"] == ("succeeded" if s["key"] == "source" else "skipped") for s in skipped_run["progress"]["stages"]), "Skipped run stages")
 
     negatives = 0
 
@@ -230,6 +242,12 @@ def check_schedule_contracts() -> None:
     bad = copy.deepcopy(run)
     bad["progress"]["plan_revision"] = 3
     reject("plan revision drift", check_progress, bad)
+    bad = copy.deepcopy(run)
+    bad["skip"] = skipped_run["skip"]
+    reject("skip on a run that is not skipped", check_progress, bad)
+    bad = copy.deepcopy(skipped_run)
+    bad["snapshot_id"] = run["snapshot_id"]
+    reject("skipped run with a snapshot", check_progress, bad)
     bad = copy.deepcopy(run)
     bad["finished_at"] = "2026-11-18T03:05:00Z"
     reject("finish time on a running run", check_progress, bad)

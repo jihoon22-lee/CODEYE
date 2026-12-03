@@ -235,7 +235,10 @@ func TestTC492UntrustworthyBasisAnalyses(t *testing.T) {
 		{"timed-out review task", "timed_out", "model_timeout", report.BuilderVersion, "analyse"},
 		{"credential unavailable", "unsupported", "model_credential_unavailable", report.BuilderVersion, "analyse"},
 		{"older builder", "succeeded", "", "1", "analyse"},
+		{"model reply blocked", "skipped_policy", "policy_blocked", report.BuilderVersion, "analyse"},
+		{"module download", "unsupported", "go_module_unavailable", report.BuilderVersion, "analyse"},
 		{"tool not configured", "unsupported", "tool_not_configured", report.BuilderVersion, "skip"},
+		{"no javac on the node", "unsupported", "javac_unavailable", report.BuilderVersion, "skip"},
 	}
 	for _, c := range cases {
 		o, run := e.fire()
@@ -385,5 +388,34 @@ func TestTC494SkipDecisionIsRecordedOnce(t *testing.T) {
 	r, err := e.s.CompleteAttempt(e.ctx, e.n.id, o, Completion{Outcome: nodeproto.OutcomeSkipped, Cleanup: "confirmed", Reason: &reason})
 	if err != nil || r.Status != domain.RunCancelled {
 		t.Fatalf("cancel after the decision: %v %v", r.Status, err)
+	}
+}
+
+// Which gaps of a partial basis repeat with the same inputs.
+func TestRepeatableGap(t *testing.T) {
+	for _, c := range []struct {
+		status domain.TaskStatus
+		reason string
+		want   bool
+	}{
+		{domain.TaskUnsupported, "tool_not_configured", true},
+		{domain.TaskSkippedPolicy, "model_not_configured", true},
+		{domain.TaskSkippedPolicy, "model_source_not_approved", true},
+		{domain.TaskUnsupported, "javac_unavailable", true},
+		{domain.TaskUnsupported, "toolchain_unavailable", true},
+		{domain.TaskUnsupported, "dependency_unavailable", false},
+		{domain.TaskUnsupported, "registry_unreachable", false},
+		{domain.TaskUnsupported, "model_credential_unavailable", false},
+		{domain.TaskSkippedPolicy, "policy_blocked", false},
+		{domain.TaskUnsupported, "opencode_version_unsupported", false},
+		{domain.TaskUnsupported, "", false},
+		{domain.TaskFailed, "tool_not_configured", false},
+		{domain.TaskTimedOut, "wall_clock_timeout", false},
+		{domain.TaskCancelled, "cancelled", false},
+		{domain.TaskBudgetExhausted, "model_budget_exhausted", false},
+	} {
+		if got := repeatableGap(c.status, c.reason); got != c.want {
+			t.Errorf("%s %q: %v, want %v", c.status, c.reason, got, c.want)
+		}
 	}
 }

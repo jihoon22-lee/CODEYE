@@ -192,19 +192,48 @@ func basisComplete(ctx context.Context, tx pgx.Tx, run string) (bool, error) {
 }
 
 // repeatableGap: a task outcome other than success that the same inputs
-// reproduce.
+// reproduce. Unsupported and skipped-by-policy outcomes follow from the
+// source, the node's tools and the settings, which are all in the key,
+// except where something outside them was missing at the time: the codes
+// ending in _unavailable or _unreachable name that (a module download, a
+// registry, a credential, a scratch directory), and transientGaps lists the
+// others. A missing node tool (nodeToolGaps) is in the key through the
+// unavailable analyzers and the executables, so it repeats.
 func repeatableGap(status domain.TaskStatus, reason string) bool {
 	if status != domain.TaskUnsupported && status != domain.TaskSkippedPolicy {
 		return false
 	}
-	if strings.HasSuffix(reason, "_unavailable") || strings.HasSuffix(reason, "_unreachable") {
+	if transientGaps[reason] {
 		return false
 	}
-	switch reason {
-	case "opencode_version_unsupported", "model_endpoint_not_configured":
-		return false
+	if strings.HasSuffix(reason, "_unavailable") || strings.HasSuffix(reason, "_unreachable") {
+		return nodeToolGaps[reason]
 	}
 	return true
+}
+
+// transientGaps are unsupported or policy outcomes that can differ with the
+// same inputs: the model's own reply (a tool call it was not allowed),
+// the model executable's version answer, an endpoint the offline check
+// refused, and an empty reason (nothing says why).
+var transientGaps = map[string]bool{
+	"":                              true,
+	"policy_blocked":                true,
+	"opencode_version_unsupported":  true,
+	"model_endpoint_not_configured": true,
+}
+
+// nodeToolGaps are the _unavailable codes that say the node lacks a tool
+// (or the tool lacks a feature); the tool set and the executables are in
+// the environment digest.
+var nodeToolGaps = map[string]bool{
+	"javac_unavailable":        true,
+	"java_release_unavailable": true,
+	"toolchain_unavailable":    true,
+	"tool_unavailable":         true,
+	"gcc_analyzer_unavailable": true,
+	"linker_unavailable":       true,
+	"test_tool_unavailable":    true,
 }
 
 // loadRunSkip reads why the skipped run ended so (the attempt the controller
