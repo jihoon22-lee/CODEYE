@@ -1318,7 +1318,7 @@ export const ko = {
     intro: '오래된 분석 결과 파일과 노드의 작업 사본·스냅샷 사본을 주기적으로 정리합니다. 최신 보고서, 끝나지 않은 분석, 같은 스냅샷의 다시 실행, 비교 기준이 쓰는 것은 남깁니다.',
     modes: { off: '꺼짐', report: '세기만 함(지우지 않음)', apply: '지움' } as Record<string, string>,
     settings: (mode: string, hours: number, days: number) => `방식: ${mode} · ${hours}시간마다 · ${days}일보다 오래된 것`,
-    reportHint: '지금은 지울 대상을 세기만 합니다. 실제로 지우려면 설정 파일의 retention.mode를 apply로 바꾸고 서비스를 다시 시작하세요.',
+    reportHint: '지금은 지울 대상을 세기만 하고 아무것도 지우지 않습니다. 자동 삭제(retention.mode apply)는 기본으로 꺼져 있으며, 켜면 기준보다 오래된 원시 도구 출력과 노드의 스냅샷·작업 사본을 되돌릴 수 없게 지웁니다. 보고서는 남습니다.',
     controller: '서비스(controller)',
     node: (name: string) => `노드 ${name}`,
     never: '아직 정리한 기록이 없습니다.',

@@ -604,7 +604,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. |
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
 | `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`, `run_advance`. 응답에 run 이벤트 순번과 version이 있다. |
-| `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. |
+| `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. 확정 직전에 파일이 제거됐으면 503 `UNAVAILABLE`(`retryable: true`)이고 같은 바이트를 다시 보낸다. |
 | `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. |
 | `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인 |
 | `POST /nodes/{id}/snapshot-releases` | 보존 정리가 지우려는 snapshot 사본의 manifest digest(최대 200)를 묻는다. 끝나지 않은 run이 쓰는 것은 남기고, 나머지는 그 노드의 위치 기록을 같은 트랜잭션에서 지운 뒤 `released`로 돌려준다 |
