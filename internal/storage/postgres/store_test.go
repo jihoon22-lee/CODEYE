@@ -37,6 +37,9 @@ func testStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	// Names this store's sessions (see pg_stat_activity) so a test can look at
+	// its own sessions only: advisory locks are shared by the whole database.
+	cfg.ConnConfig.RuntimeParams["application_name"] = schema
 	if _, err = conn.Exec(ctx, "SET search_path TO "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}
