@@ -104,11 +104,12 @@ func (x *rules) excerptPath(p string) bool {
 	return x.safePath(p)
 }
 
-// diagnosticText accepts a tool note: well-formed text on read; at build time
-// also the credential screen.
+// diagnosticText accepts a tool note: UTF-8 without NUL on read (the caller
+// also checks its length and control characters with obsdoc.SafeText); at
+// build time also the credential screen.
 func (x *rules) diagnosticText(s string) bool {
 	if x == nil {
-		return wellFormedText(s)
+		return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 	}
 	return x.safeDiagnosticText(s)
 }

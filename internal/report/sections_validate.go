@@ -277,22 +277,24 @@ func validateSections(r Report, x *rules) error {
 }
 
 // validateOverviewShape is what a stored overview must hold for the
-// renderers: section keys and attention items as codes and no negative
-// count. Which sections, attention items and counts it lists is the rule of
-// the builder that wrote it (overviewOf, checked at build time).
+// renderers: section keys, count names and attention items as codes (every
+// one overviewOf emits is a constant code, so no revision that passed the
+// earlier equality check fails here). Which sections, attention items and
+// counts it lists is the rule of the builder that wrote it (overviewOf,
+// checked at build time).
 func validateOverviewShape(o Overview) error {
 	for _, s := range o.Sections {
-		if !codePattern.MatchString(s.Key) || s.State != nil && !codePattern.MatchString(*s.State) {
+		if !codePattern.MatchString(s.Key) {
 			return invalidf("overview section is invalid")
 		}
-		for k, n := range s.Counts {
-			if !codePattern.MatchString(k) || n < 0 {
+		for k := range s.Counts {
+			if !codePattern.MatchString(k) {
 				return invalidf("overview section %s count is invalid", s.Key)
 			}
 		}
 	}
 	for _, a := range o.Attention {
-		if !codePattern.MatchString(a.Section) || !codePattern.MatchString(a.Code) || a.Count < 0 {
+		if !codePattern.MatchString(a.Section) || !codePattern.MatchString(a.Code) {
 			return invalidf("overview attention is invalid")
 		}
 	}

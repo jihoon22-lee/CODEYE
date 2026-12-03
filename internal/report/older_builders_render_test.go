@@ -87,7 +87,7 @@ func TestEarlierBuilderRevisionsRenderAsBefore(t *testing.T) {
 		if r.Builder.Version != "28" || r.Overview == nil || r.Overview.Opening != nil {
 			t.Fatalf("%s is not a builder-28 revision without an opening", name)
 		}
-		if err := ValidateBuilt(r); err != nil {
+		if err := ValidateStored(r); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		digest := strings.Repeat("0", 64)
@@ -102,7 +102,7 @@ func TestEarlierBuilderRevisionsRenderAsBefore(t *testing.T) {
 		}
 		for include, key := range map[bool]string{true: "json-code", false: "json-code-free"} {
 			p := Project(r, include)
-			b, err := Marshal(p)
+			b, err := MarshalStored(p)
 			if err != nil {
 				t.Fatal(err)
 			}

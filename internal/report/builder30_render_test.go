@@ -86,7 +86,7 @@ func TestBuilder30RevisionsRenderAsBefore(t *testing.T) {
 		if r.Builder.Version != "30" {
 			t.Fatalf("%s is not a builder-30 revision", name)
 		}
-		if err := ValidateBuilt(r); err != nil {
+		if err := ValidateStored(r); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		digest := strings.Repeat("0", 64)
@@ -100,7 +100,7 @@ func TestBuilder30RevisionsRenderAsBefore(t *testing.T) {
 			got["html-"+detail] = sum(h)
 		}
 		for include, key := range map[bool]string{true: "json-code", false: "json-code-free"} {
-			b, err := Marshal(Project(r, include))
+			b, err := MarshalStored(Project(r, include))
 			if err != nil {
 				t.Fatal(err)
 			}

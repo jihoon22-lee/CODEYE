@@ -212,6 +212,19 @@ func build(t *testing.T, in Input, reg *Registry) Report {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Whatever the builder publishes opens as a stored revision, with and
+	// without code (the read-time validation is never stricter, A107).
+	body, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := Unmarshal(body)
+	if err != nil {
+		t.Fatalf("a built report does not open as a stored revision: %v", err)
+	}
+	if _, err := MarshalStored(Project(stored, false)); err != nil {
+		t.Fatalf("the code-free export of a built report fails: %v", err)
+	}
 	return r
 }
 

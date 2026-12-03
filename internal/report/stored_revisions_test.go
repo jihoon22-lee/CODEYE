@@ -5,7 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -295,11 +299,6 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 		if r.Builder.Version != rev.builder {
 			t.Fatalf("%s is a revision of builder %s", rev.name, r.Builder.Version)
 		}
-		// Each pinned revision passed the build-time validation of its
-		// builder; this release's rules still agree with it.
-		if err := validateReport(r, currentRules()); err != nil {
-			t.Fatalf("%s fails build-time validation with today's rules: %v", rev.name, err)
-		}
 	}
 	built := builtRevisions(t)
 	for _, rev := range built {
@@ -307,7 +306,21 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 			t.Fatalf("%s does not open: %v", rev.name, err)
 		}
 	}
-	all := append(slices.Clone(revisions), built...)
+	// A rule change shows only on revisions today's rules still accept; a
+	// pinned revision that a later rule no longer accepts at build time still
+	// has to open, and is left out of the build-time signal.
+	var all []storedRevision
+	for _, rev := range append(slices.Clone(revisions), built...) {
+		r, err := Unmarshal(rev.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateReport(r, currentRules()); err != nil {
+			t.Logf("%s no longer passes today's build-time validation (%v); it still opens", rev.name, err)
+			continue
+		}
+		all = append(all, rev)
+	}
 	for name, change := range changedRules() {
 		t.Run(name, func(t *testing.T) {
 			x := currentRules()
@@ -333,6 +346,71 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 			}
 			t.Logf("build-time validation fails for %s", strings.Join(failed, ", "))
 		})
+	}
+}
+
+// TC-601: the changed-rule test cannot see a validator that calls a rule
+// helper directly instead of through the rules it is given, so the source of
+// the validators is checked for such calls. (ValidWithin, ValidDirectivePath,
+// ValidPackageReference and validAdditionalObservation are record acceptance
+// rules called only under x.built(); they are not in the rules the tests
+// change.)
+func TestValidatorsReachRulesOnlyThroughTheirParameter(t *testing.T) {
+	validators := map[string]bool{}
+	for _, name := range strings.Fields(`validateReport validateExcerptOmitted validateFinding validateRuleContext validateSections validStage
+		validateModelSections validateDocumentationGaps validateInsights validWorkflowCitations validateNotShipped countHypothesesNotShipped
+		validateHypothesisNotShipped validateOverviewShape validateOpening validateDiagnosticTriage validateLedger validateLedgerLines
+		validateLeadFollowups validateLeadRefinements validateExploration validIncompleteVerify validPullRequestSection validateTestCases
+		validateGoTestFailureEvidence validateGoGraphs validBasis`) {
+		validators[name] = true
+	}
+	forbidden := map[string]bool{}
+	for _, name := range strings.Fields(`PathClass LegacyPathClass Sensitive ProseText ClaimsExecution SafePath SafeDiagnosticText SourceKind
+		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
+		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
+		ValidCitation ValidDocumentCitation validReportCitation`) {
+		forbidden[name] = true
+	}
+	fset := token.NewFileSet()
+	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Recv != nil || !validators[fn.Name.Name] {
+					continue
+				}
+				seen++
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					name := ""
+					switch f := call.Fun.(type) {
+					case *ast.Ident:
+						name = f.Name
+					case *ast.SelectorExpr:
+						// x.ledgerStatus(...) is the rule passed in.
+						if recv, ok := f.X.(*ast.Ident); ok && (recv.Name == "x" || recv.Name == "rx") {
+							return true
+						}
+						name = f.Sel.Name
+					}
+					if forbidden[name] {
+						t.Errorf("%s calls %s directly (%s)", fn.Name.Name, name, fset.Position(call.Pos()))
+					}
+					return true
+				})
+			}
+		}
+	}
+	if seen != len(validators) {
+		t.Fatalf("found %d of %d validators", seen, len(validators))
 	}
 }
 

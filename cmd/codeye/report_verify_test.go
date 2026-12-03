@@ -283,12 +283,27 @@ func TestReportVerifySchemaStates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Outdated: the history ends before this binary's last migration.
-	if _, err := pool.Exec(ctx, "DELETE FROM "+migrations.HistoryTable+" WHERE version=$1", latest); err != nil {
+	// Newer: the next migration, which this binary does not have, is applied.
+	if _, err := pool.Exec(ctx, "INSERT INTO "+migrations.HistoryTable+" SELECT version+1, name||'-later', checksum, applied_at FROM "+migrations.HistoryTable+" WHERE version=$1", latest); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := cli(t, "report", "verify", "--format", "json")
+	var res verifyResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyRefused || res.Outcome != "refused" || res.RefusedBecause != "schema_newer" ||
+		res.Schema.State != "newer" || res.Verified != 0 {
+		t.Fatalf("newer: %d %s", code, out)
+	}
+	code, out, _ = cli(t, "report", "verify")
+	if code != verifyRefused || !strings.Contains(out, "refused           schema_newer") {
+		t.Fatalf("newer text: %d %q", code, out)
+	}
+	// Outdated: the history ends before this binary's last migration (the
+	// schema itself is the current one; an older schema was not built here).
+	if _, err := pool.Exec(ctx, "DELETE FROM "+migrations.HistoryTable+" WHERE version>=$1", latest); err != nil {
 		t.Fatal(err)
 	}
 	code, out, stderr := cli(t, "report", "verify", "--format", "json")
-	var res verifyResult
+	res = verifyResult{}
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyAllOpened || res.Schema.State != "outdated" || res.Schema.Applied != latest-1 || res.Outcome != "all_opened" {
 		t.Fatalf("outdated: %d %s %s", code, out, stderr)
 	}
@@ -296,18 +311,15 @@ func TestReportVerifySchemaStates(t *testing.T) {
 	if code != verifyAllOpened || !strings.Contains(out, "migrations are not applied yet") {
 		t.Fatalf("outdated text: %d %q", code, out)
 	}
-	// Newer: a migration this binary does not have.
-	if _, err := pool.Exec(ctx, "INSERT INTO "+migrations.HistoryTable+" SELECT version+2, name||'-later', checksum, applied_at FROM "+migrations.HistoryTable+" WHERE version=$1", latest-1); err != nil {
+	// Inconsistent: a recorded migration whose checksum differs from this
+	// binary's.
+	if _, err := pool.Exec(ctx, "UPDATE "+migrations.HistoryTable+" SET checksum=$1 WHERE version=1", strings.Repeat("0", 64)); err != nil {
 		t.Fatal(err)
 	}
 	code, out, _ = cli(t, "report", "verify", "--format", "json")
 	res = verifyResult{}
-	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyRefused || res.Outcome != "refused" || res.RefusedBecause == "" {
-		t.Fatalf("newer: %d %s", code, out)
-	}
-	code, out, _ = cli(t, "report", "verify")
-	if code != verifyRefused || !strings.Contains(out, "refused") {
-		t.Fatalf("newer text: %d %q", code, out)
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyRefused || res.RefusedBecause != "schema_inconsistent" {
+		t.Fatalf("inconsistent: %d %s", code, out)
 	}
 }
 
