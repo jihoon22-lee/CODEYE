@@ -130,6 +130,25 @@ func TestResultManifestValidate(t *testing.T) {
 	if canon, err := domain.CanonicalJSON(raw); err != nil || string(canon) != string(raw) || !strings.Contains(string(raw), `"name":"go.vet"`) {
 		t.Fatalf("manifest JSON = %s", raw)
 	}
+	// TC-571: the build cache record carries scope, state and size, never
+	// the node directory.
+	withCache := validManifest()
+	withCache.Tasks[0].BuildCache = &BuildCache{Dir: "/srv/state/cache/go-build/p/k", Scope: BuildCacheProject, State: BuildCacheWarm, BytesBefore: 42}
+	raw, err = withCache.MarshalCanonical()
+	if err != nil || !strings.Contains(string(raw), `"build_cache":{"bytes_before":42,"scope":"project","state":"warm"}`) || strings.Contains(string(raw), "/srv/state") {
+		t.Fatalf("build cache record %s %v", raw, err)
+	}
+	withCache.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheCold, Reason: BuildCacheDiskLow}
+	if raw, err = withCache.MarshalCanonical(); err != nil || !strings.Contains(string(raw), `"build_cache":{"bytes_before":0,"reason":"disk_space_low","scope":"attempt","state":"cold"}`) {
+		t.Fatalf("refused cache record %s %v", raw, err)
+	}
+	withCache.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheWarm, BytesBefore: 7, Discarded: true}
+	if raw, err = withCache.MarshalCanonical(); err != nil || !strings.Contains(string(raw), `"discarded":true`) {
+		t.Fatalf("discarded cache record %s %v", raw, err)
+	}
+	if strings.Contains(func() string { b, _ := validManifest().MarshalCanonical(); return string(b) }(), "build_cache") {
+		t.Fatal("a task without a cache record carries the field")
+	}
 	mutations := map[string]func(*ResultManifest){
 		"abs dir":          func(m *ResultManifest) { m.Tasks[0].Executions[0].Command.Dir = "/home/u/ws" },
 		"abs argv0":        func(m *ResultManifest) { m.Tasks[0].Executions[0].Command.Argv[0] = "/usr/bin/go" },
@@ -153,6 +172,24 @@ func TestResultManifestValidate(t *testing.T) {
 		"dup key":           func(m *ResultManifest) { m.Tasks = append(m.Tasks, m.Tasks[0]) },
 		"null limitations":  func(m *ResultManifest) { m.Limitations = nil },
 		"bad artifact hash": func(m *ResultManifest) { m.Tasks[0].Artifacts[0].SHA256 = "x" },
+		"unknown cache scope": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: "node", State: BuildCacheCold}
+		},
+		"warm attempt cache": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheWarm}
+		},
+		"reason on a project cache": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheCold, Reason: BuildCacheAreaFull}
+		},
+		"unknown cache reason": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheCold, Reason: "full"}
+		},
+		"discarded attempt cache": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheAttempt, State: BuildCacheCold, Discarded: true}
+		},
+		"negative cache size": func(m *ResultManifest) {
+			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheWarm, BytesBefore: -1}
+		},
 	}
 	for name, mut := range mutations {
 		m := validManifest()

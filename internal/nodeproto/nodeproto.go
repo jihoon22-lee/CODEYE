@@ -267,6 +267,11 @@ type Job struct {
 	// A worker writes the wide edition only when it is listed; absent from
 	// older controllers, which read only the narrow editions.
 	SourceExcerptEditions []string `json:"source_excerpt_editions,omitempty"`
+	// ProjectID names the node's Go build cache of the project (A105). A
+	// controller that sends it also accepts tasks[].build_cache in the
+	// result manifest. Absent from older controllers: the node then keeps
+	// one cache per attempt and records nothing.
+	ProjectID string `json:"project_id,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

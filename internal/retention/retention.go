@@ -1,8 +1,9 @@
 // Package retention finds and removes old node data: the snapshot copies
 // (data/acquire-*) and attempt workspaces (data/ws-*) an agent leaves in its
 // state directory, and the agent directories the service retired on
-// re-enrollment (agent.retired-*). It never touches the journal, the node
-// identity, caches or anything a report is read from. See
+// re-enrollment (agent.retired-*), and lists the project Go build caches
+// no attempt has used since the cutoff. It never touches the journal, the
+// node identity, other caches or anything a report is read from. See
 // docs/OPERATIONS.md#보존-정리.
 package retention
 
@@ -14,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/gobuildcache"
 )
 
 // Kinds of node data entries.
@@ -21,6 +24,8 @@ const (
 	KindSnapshot     = "snapshot"
 	KindWorkspace    = "workspace"
 	KindRetiredAgent = "retired_agent"
+	// KindGoBuildCache is a project's Go build cache (A105).
+	KindGoBuildCache = "go_build_cache"
 )
 
 // Why an old directory is kept (Entry.Kept). The rule: a directory the
@@ -176,6 +181,24 @@ func ScanRetired(agentDir string, cutoff time.Time, retired func(dir string) str
 			e.Kept = retired(e.Path)
 		}
 		out = append(out, e)
+	}
+	return out, nil
+}
+
+// ScanGoBuildCaches lists the project Go build caches under root (the
+// agent's <state>/cache/go-build, A105) whose project last started an
+// attempt before cutoff, unmeasured. Only a caller that knows no attempt of
+// the project runs may remove one (a stopped agent, or the agent itself).
+func ScanGoBuildCaches(root string, cutoff time.Time) ([]Entry, error) {
+	projects, err := gobuildcache.Projects(root)
+	if err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for _, p := range projects {
+		if p.LastUsed.Before(cutoff) {
+			out = append(out, Entry{Kind: KindGoBuildCache, Path: p.Path, ModTime: p.LastUsed.UTC()})
+		}
 	}
 	return out, nil
 }

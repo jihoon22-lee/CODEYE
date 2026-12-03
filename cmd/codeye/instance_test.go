@@ -75,6 +75,21 @@ func TestInstanceAgentArgv(t *testing.T) {
 		t.Fatal(slots)
 	}
 	cfg.Agent.AnalyzerSlots = 0
+	// TC-572: the Go build cache is on by default (no flag); switched off or
+	// given a limit in agent.go_build_cache, the agent gets the flag.
+	if strings.Contains(again, "--go-build-cache") {
+		t.Fatal(again)
+	}
+	noCache := false
+	cfg.Agent.GoBuildCache = &instance.GoBuildCache{Enabled: &noCache}
+	if a := strings.Join(agentArgv(cfg, layout, nil, false), " "); !strings.Contains(a, "--go-build-cache=false") {
+		t.Fatal(a)
+	}
+	cfg.Agent.GoBuildCache = &instance.GoBuildCache{MaxBytes: 1 << 30}
+	if a := strings.Join(agentArgv(cfg, layout, nil, false), " "); !strings.Contains(a, "--go-build-cache-max-bytes 1073741824") || strings.Contains(a, "=false") {
+		t.Fatal(a)
+	}
+	cfg.Agent.GoBuildCache = nil
 	// The worker keeps the installation credential path when tokens are disabled.
 	off := false
 	cfg.GitHub.Enabled = &off

@@ -233,6 +233,44 @@ func Masker(workspaceRoots []string, goroot, goexe, modcache, scratch, snapshotR
 	return masker(workspaceRoots, goroot, goexe, modcache, scratch, snapshotRoot)
 }
 
+// buildCacheForms are the job's shared build cache directory as given and
+// resolved, each also with the other path separator (Windows tools print
+// paths with / as well as \); nil without one.
+func buildCacheForms(job analysis.Job) []string {
+	c := job.SharedBuildCache()
+	if c == nil || c.Dir == "" {
+		return nil
+	}
+	return separatorForms(c.Dir)
+}
+
+// separatorForms are dir, its symlink-resolved form, and both with each
+// path separator.
+func separatorForms(dir string) []string {
+	base := []string{dir}
+	if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+		base = append(base, r)
+	}
+	var forms []string
+	seen := map[string]bool{}
+	for _, b := range base {
+		for _, f := range []string{b, strings.ReplaceAll(b, "\\", "/"), strings.ReplaceAll(b, "/", "\\")} {
+			if !seen[f] {
+				seen[f] = true
+				forms = append(forms, f)
+			}
+		}
+	}
+	return forms
+}
+
+// BuildCacheRedact are the forms of the job's shared build cache directory
+// the executor must redact in every Go analyzer execution that receives
+// the cache: the go command and the loaders print it in error text (a
+// failed cache initialisation, for one), and a project cache lies under
+// the node's state directory, outside scratch.
+func BuildCacheRedact(job analysis.Job) []string { return redactForms(buildCacheForms(job)) }
+
 // StripWorkspace maps a tool path to a snapshot-relative path.
 func StripWorkspace(p, moduleDir string, roots []string, allowRelative bool) (string, bool) {
 	return stripWorkspace(p, moduleDir, roots, runtime.GOOS == "windows", allowRelative)
