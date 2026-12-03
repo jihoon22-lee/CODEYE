@@ -394,7 +394,8 @@ func TestOpenStoredReasons(t *testing.T) {
 // TC-614: a revision whose check does not finish within --revision-timeout
 // fails with render_timeout, and the walk stops there instead of hanging:
 // exit 1, complete false, stopped_at and last_report_id name it, and
-// resuming after it reads the rest.
+// resuming after it reads the rest. The stuck revision is the first in ID
+// order, so no other revision's check (slow under -race) meets the bound.
 func TestReportVerifyStopsAtARevisionThatDoesNotRender(t *testing.T) {
 	pool, _ := isolatedStore(t)
 	_, reports, corrupt, foreign, policy := seedStoredReports(t, pool)
@@ -403,7 +404,7 @@ func TestReportVerifyStopsAtARevisionThatDoesNotRender(t *testing.T) {
 		ids = append(ids, r.id)
 	}
 	slices.Sort(ids)
-	stuck := ids[2]
+	stuck := ids[0]
 	release, finished := make(chan struct{}), make(chan struct{})
 	check := checkRevision
 	checkRevision = func(rec postgres.ReportRecord) (string, string, []string) {
@@ -419,13 +420,17 @@ func TestReportVerifyStopsAtARevisionThatDoesNotRender(t *testing.T) {
 	code, out, stderr := cli(t, "report", "verify", "--format", "json", "--revision-timeout", "300ms")
 	elapsed := time.Since(start)
 	close(release)
-	<-finished
+	select {
+	case <-finished:
+	case <-time.After(time.Minute):
+		t.Fatal("the stuck revision was never checked")
+	}
 	var res verifyResult
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatal(err)
 	}
 	checkVerifySchema(t, []byte(out))
-	if code != verifyFailures || res.Outcome != "failures" || res.Verified != 3 || res.Complete || res.StoppedAt == nil || *res.StoppedAt != stuck ||
+	if code != verifyFailures || res.Outcome != "failures" || res.Verified != 1 || res.Complete || res.StoppedAt == nil || *res.StoppedAt != stuck ||
 		res.LastReportID == nil || *res.LastReportID != stuck || !strings.Contains(stderr, "--after "+stuck) || elapsed > time.Minute {
 		t.Fatalf("exit %d after %s: %s %s", code, elapsed, out, stderr)
 	}
@@ -453,7 +458,7 @@ func TestReportVerifyStopsAtARevisionThatDoesNotRender(t *testing.T) {
 	checkRevision = check
 	_, out, _ = cli(t, "report", "verify", "--after", stuck, "--format", "json")
 	var rest verifyResult
-	if err := json.Unmarshal([]byte(out), &rest); err != nil || rest.Verified != len(ids)-3 || !rest.Complete || rest.StoppedAt != nil {
+	if err := json.Unmarshal([]byte(out), &rest); err != nil || rest.Verified != len(ids)-1 || !rest.Complete || rest.StoppedAt != nil {
 		t.Fatalf("rest: %s", out)
 	}
 }
