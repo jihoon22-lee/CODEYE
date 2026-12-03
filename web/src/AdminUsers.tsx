@@ -131,14 +131,16 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
   const s = t.accounts.admin;
   const name = userLabel(user);
 
-  async function send(action: 'disable' | 'enable' | 'admin' | 'reset') {
+  async function send(action: 'disable' | 'enable' | 'admin' | 'reset', resetOnEnable = false) {
     setStep('sending');
     setError(null);
     try {
-      const issued = action === 'reset' ? await api.resetPassword(user.id) : null;
+      let issued: UserWithLink | null = action === 'reset' ? await api.resetPassword(user.id) : null;
       if (action === 'disable') await api.disableUser(user.id);
-      else if (action === 'enable') await api.enableUser(user.id);
-      else if (action === 'admin') await api.setUserAdmin(user.id, !user.is_admin);
+      else if (action === 'enable') {
+        const enabled = await api.enableUser(user.id, resetOnEnable);
+        if (enabled.login_link) issued = { user: enabled.user, login_link: enabled.login_link };
+      } else if (action === 'admin') await api.setUserAdmin(user.id, !user.is_admin);
       setStep('idle');
       // onIssued re-reads the list itself.
       if (issued) onIssued(issued);
@@ -146,7 +148,9 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
     } catch (e) {
       setStep('idle');
       if (e instanceof ApiError && e.status === 409) {
-        const message = action === 'reset' ? s.selfConflict : action === 'admin' && !user.is_admin ? s.disabledCannotBeAdmin : s.lastAdmin;
+        const message = action === 'reset' ? s.selfConflict
+          : action === 'enable' ? (e.code === 'RESET_NOT_APPLICABLE' ? s.enableResetNotApplicable : describeError(e).message)
+          : action === 'admin' && !user.is_admin ? s.disabledCannotBeAdmin : s.lastAdmin;
         setError({ message, detail: null, requestId: e.requestId });
       } else setError(describeError(e));
       if (e instanceof ApiError && e.status === 403) onForbidden();
@@ -168,7 +172,7 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
     <td role="cell" data-label={c1}>{badges.map(b => <span key={b} className="badge role-badge">{b}</span>)}</td>
     <td role="cell" data-label={c2}>{user.last_login_at ? formatInstant(user.last_login_at) : s.neverLoggedIn}</td>
     <td role="cell" data-label={c3}>
-      {user.disabled ? <EnableAction name={name} admin={user.is_admin} step={step} setStep={setStep} onEnable={() => void send('enable')} />
+      {user.disabled ? <EnableAction name={name} admin={user.is_admin} linkOnly={!user.username && !user.email} step={step} setStep={setStep} onEnable={reset => void send('enable', reset)} />
         : step === 'confirm-disable' || step === 'confirm-reset'
         ? <div role="group" aria-label={step === 'confirm-disable' ? s.disable : s.reset}>
           <p>{step === 'confirm-disable' ? <>{s.disableConfirm(name)}{self && <> {s.disableSelf}</>}</> : s.resetConfirm(name)}</p>
@@ -189,11 +193,20 @@ function UserRow({ api, user, self, onChanged, onForbidden, onIssued }: { api: A
 }
 
 // A disabled user's row offers one action: let the user sign in again, after a confirmation that says what comes back.
-function EnableAction({ name, admin, step, setStep, onEnable }: { name: string; admin: boolean; step: Step; setStep: (s: Step) => void; onEnable: () => void }) {
+// The confirmation's password reset is on by default (the user may have been disabled because the password leaked);
+// a login-link-only user has no password, so the choice is replaced by a sentence.
+function EnableAction({ name, admin, linkOnly, step, setStep, onEnable }: { name: string; admin: boolean; linkOnly: boolean; step: Step; setStep: (s: Step) => void; onEnable: (reset: boolean) => void }) {
   const s = t.accounts.admin;
+  const [reset, setReset] = useState(true);
+  const uid = useId();
   if (step === 'confirm-enable') return <div role="group" aria-label={s.enable}>
     <p>{s.enableConfirm(name, admin)}</p>
-    <button type="button" className="primary" onClick={onEnable}>{s.enableYes}</button>
+    {linkOnly ? <p className="small">{s.enableResetNotApplicable}</p>
+      : <>
+        <label className="inline"><input type="checkbox" checked={reset} onChange={e => setReset(e.target.checked)} aria-describedby={`${uid}-help`} /> {s.enableReset}</label>
+        <p id={`${uid}-help`} className="small">{s.enableResetHelp}</p>
+      </>}
+    <button type="button" className="primary" onClick={() => onEnable(!linkOnly && reset)}>{s.enableYes}</button>
     <button type="button" onClick={() => setStep('idle')}>{s.enableNo}</button>
   </div>;
   return <div className="actions" role="group" aria-label={s.actionsFor(name)}>

@@ -5,7 +5,7 @@ import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingI
 import { parseGitHubCredential, parseGitHubCredentials } from './githubCredentials';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
-  parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
+  parseEnabledUser, parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
 } from './accounts';
 // Same-origin client for the CODEYE control API (docs/API.md, api/openapi.yaml).
 // Credentials are the HttpOnly session cookie, which the browser attaches itself.
@@ -387,7 +387,7 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'GET', path: `/api/v1/admin/users?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, signal }, parseUserPage),
     createUser: (body: CreateUserBody) => json({ method: 'POST', path: '/api/v1/admin/users', body }, parseUserWithLink),
     disableUser: (id: string) => json({ method: 'POST', path: `${adminUser(id)}/disable` }, parseUser),
-    enableUser: (id: string) => json({ method: 'POST', path: `${adminUser(id)}/enable` }, parseUser),
+    enableUser: (id: string, resetPassword: boolean) => json({ method: 'POST', path: `${adminUser(id)}/enable`, body: { reset_password: resetPassword } }, parseEnabledUser),
     setUserAdmin: (id: string, isAdmin: boolean) => json({ method: 'PUT', path: `${adminUser(id)}/admin`, body: { is_admin: isAdmin } }, parseUser),
     resetPassword: (id: string) => json({ method: 'POST', path: `${adminUser(id)}/password-reset` }, parseUserWithLink),
     listAdminSourceRoots: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/source-roots', signal }, parseAdminSourceRoots),

@@ -1298,18 +1298,42 @@ paths:
       operationId: adminEnableUser
       x-codeye-status: implemented
       description: >-
-        비활성 사용자를 다시 사용하게 한다. 비활성화 때 끝난 세션과 로그인 링크는 살아나지 않으며 사용자는 자기
-        비밀번호나 새 로그인 링크로 로그인한다. 구성원·소유 프로젝트·관리자 역할은 비활성 동안 남아 있던 그대로 다시
-        적용된다. 이미 활성이면 변경 없이 200, 없는 사용자 404. 감사 action user.enabled(detail is_admin).
+        비활성 사용자를 다시 사용하게 한다. 비활성화 때 끝난 세션과 로그인 링크는 살아나지 않는다. 구성원·소유
+        프로젝트·관리자 역할은 비활성 동안 남아 있던 그대로 다시 적용된다. reset_password가 false면 이전 비밀번호가
+        다시 통하고 login_link는 null이다. true면 같은 트랜잭션에서 password-reset과 같은 재설정(비밀번호 지우기,
+        변경 강제, 재설정 기록, 일회용 링크)을 해 이전 비밀번호가 통하는 순간이 없고 login_link를 준다. 링크 전용
+        사용자에게 true는 409 RESET_NOT_APPLICABLE이며 사용자는 비활성으로 남는다. 이미 활성이면 false는 변경 없이
+        200, true는 재설정이다. 없는 사용자 404. 감사 action user.enabled(detail is_admin, 되살렸을 때)와
+        auth.password_reset(재설정했을 때).
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reset_password]
+              properties:
+                reset_password: {type: boolean}
       responses:
         '200':
-          description: 다시 사용하게 된 사용자
+          description: 다시 사용하게 된 사용자와, 재설정했으면 그 일회용 링크
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/UserView'}
+              schema:
+                type: object
+                additionalProperties: false
+                required: [user, login_link]
+                properties:
+                  user: {$ref: '#/components/schemas/UserView'}
+                  login_link:
+                    oneOf:
+                      - {$ref: '#/components/schemas/LoginLink'}
+                      - {type: 'null'}
         '404': {$ref: '#/components/responses/Error'}
+        '409': {description: 'RESET_NOT_APPLICABLE: 링크 전용 사용자는 재설정할 비밀번호가 없다(사용자는 비활성으로 남는다)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/users/{user_id}/admin:
     parameters:
@@ -2195,7 +2219,7 @@ components:
         인증·권한·검증·충돌·일시 오류. code와 retryable을 확인한다. 사용자 경로 code:
         INVALID_REQUEST(400), UNAUTHENTICATED(401), FORBIDDEN/HOST_REJECTED/ORIGIN_REJECTED/CSRF_REJECTED/
         PASSWORD_CHANGE_REQUIRED/PASSWORD_INCORRECT(403), NOT_FOUND(404), METHOD_NOT_ALLOWED(405),
-        CONFLICT/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/PROJECT_TOO_LARGE_TO_DELETE(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
+        CONFLICT/EMAIL_TAKEN/RESET_NOT_APPLICABLE/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/PROJECT_TOO_LARGE_TO_DELETE(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
         VALIDATION_FAILED/SOURCE_UNSUPPORTED/ATTACHMENTS_UNSUPPORTED/ISSUE_UNAVAILABLE(422), FINDING_NOT_FOUND(404), GITHUB_UNAVAILABLE(502, retryable), GITHUB_RATE_LIMITED(503, retryable), RATE_LIMITED(429, retryable, Retry-After),
         INTERNAL/REPORT_INVALID(500), UNAVAILABLE(503, retryable). HOST_REJECTED의 message는 쓴 주소, 받는 주소와
         그 주소를 더하는 명령을 한국어로 말하고 details에 host·accepted_origins·add_command가 있다(브라우저가 연 화면이면 같은

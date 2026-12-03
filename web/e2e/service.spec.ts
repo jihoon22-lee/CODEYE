@@ -103,13 +103,17 @@ test('two people on one codeye up service', async ({ browser }) => {
     await expect(github.getByText(/github\.com를 다시 확인했습니다|초 뒤에 다시 확인할 수 있습니다/)).toBeVisible();
     await shot(admin, 'admin-github-credentials');
 
-    // TC-482: disabling bob ends his session; enabled again, he signs in with his password.
+    // TC-482: disabling bob ends his session; enabled again with the password reset turned off (it is on by
+    // default), he signs in with his earlier password.
     await adminTab(admin, '사용자');
     const bobRow = admin.getByRole('row').filter({ hasText: 'bob@example.test' });
     await bobRow.getByRole('button', { name: /비활성화$/ }).click();
     await bobRow.getByRole('button', { name: '비활성화하기', exact: true }).click();
     await expect(bobRow).toContainText('⊘ 비활성');
     await bobRow.getByRole('button', { name: /다시 사용하게 하기$/ }).click();
+    const resetChoice = bobRow.getByRole('checkbox', { name: '비밀번호를 다시 정하게 합니다(권장)' });
+    await expect(resetChoice).toBeChecked();
+    await resetChoice.uncheck();
     await bobRow.getByRole('button', { name: '다시 사용하게 하기', exact: true }).click();
     await expect(bobRow).toContainText('✓ 활성');
     await bob.reload();

@@ -148,11 +148,12 @@ describe('admin users', () => {
   });
 
   // TC-482
-  it('enables a disabled user only after a confirmation that says what comes back', async () => {
+  it('enables a disabled user only after a confirmation that says what comes back, resetting the password by default', async () => {
     let disabled = true;
+    const enabled = { ...ERIN, is_admin: true, disabled: false, has_password: false, must_change_password: true };
     const { calls } = await openAdmin({
-      'GET /api/v1/admin/users': () => json(200, { items: [DANA, { ...ERIN, is_admin: true, disabled }], next_cursor: null }),
-      'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/enable': () => { disabled = false; return json(200, { ...ERIN, is_admin: true, disabled: false }); },
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, disabled ? { ...ERIN, is_admin: true, disabled } : enabled], next_cursor: null }),
+      'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/enable': () => { disabled = false; return json(200, { user: enabled, login_link: { url: LINK, expires_at: '2026-11-19T09:10:00Z' } }); },
     });
     const row = () => userRow(/Erin/);
     expect(row().textContent).toContain(a.badgeDisabled);
@@ -161,10 +162,46 @@ describe('admin users', () => {
     fireEvent.click(within(row()).getByRole('button', { name: a.rowAction('Erin (erin)', a.enable) }));
     expect(calls.some(c => c.url.endsWith('/enable'))).toBe(false);
     expect(within(row()).getByText(a.enableConfirm('Erin (erin)', true))).toBeTruthy();
+    // The reset is on by default and its help says what leaving it off means.
+    const reset = within(row()).getByRole('checkbox', { name: a.enableReset }) as HTMLInputElement;
+    expect(reset.checked).toBe(true);
+    expect(within(row()).getByText(a.enableResetHelp)).toBeTruthy();
     fireEvent.click(within(row()).getByRole('button', { name: a.enableYes }));
     await flush();
-    expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/enable'))).toHaveLength(1);
+    const sent = calls.filter(c => c.method === 'POST' && c.url.endsWith('/enable'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toEqual({ reset_password: true });
     expect(row().textContent).toContain(a.badgeActive);
+    // The reset's one-time link is shown as a created user's is.
+    const box = screen.getByRole('region', { name: a.linkTitle('Erin (erin)') });
+    expect((within(box).getByLabelText(a.linkLabel) as HTMLInputElement).value).toBe(LINK);
+  });
+
+  it('enables without a reset when the choice is turned off, and keeps the earlier password', async () => {
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, { ...ERIN, disabled: true }], next_cursor: null }),
+      'POST /api/v1/admin/users/6c2a9d14-31f8-4be0-8d57-91a3e0c4f7b2/enable': () => json(200, { user: { ...ERIN, disabled: false }, login_link: null }),
+    });
+    fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.rowAction('Erin (erin)', a.enable) }));
+    fireEvent.click(within(userRow(/Erin/)).getByRole('checkbox', { name: a.enableReset }));
+    fireEvent.click(within(userRow(/Erin/)).getByRole('button', { name: a.enableYes }));
+    await flush();
+    expect(calls.find(c => c.method === 'POST' && c.url.endsWith('/enable'))!.body).toEqual({ reset_password: false });
+    expect(screen.queryByRole('region', { name: a.linkTitle('Erin (erin)') })).toBeNull();
+  });
+
+  it('says a login-link-only user has no password to reset and enables it without one', async () => {
+    const linkOnly = user({ id: 'f0000000-0000-4000-8000-000000000009', username: null, display_name: 'Link only', is_admin: false, has_password: false, disabled: true, disabled_at: '2026-11-18T09:00:00Z' });
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/users': () => json(200, { items: [DANA, linkOnly], next_cursor: null }),
+      'POST /api/v1/admin/users/f0000000-0000-4000-8000-000000000009/enable': () => json(200, { user: { ...linkOnly, disabled: false, disabled_at: null }, login_link: null }),
+    });
+    fireEvent.click(within(userRow(/Link only/)).getByRole('button', { name: a.rowAction('Link only', a.enable) }));
+    expect(within(userRow(/Link only/)).queryByRole('checkbox')).toBeNull();
+    expect(within(userRow(/Link only/)).getByText(a.enableResetNotApplicable)).toBeTruthy();
+    fireEvent.click(within(userRow(/Link only/)).getByRole('button', { name: a.enableYes }));
+    await flush();
+    expect(calls.find(c => c.method === 'POST' && c.url.endsWith('/enable'))!.body).toEqual({ reset_password: false });
   });
 
   it('lists providers read-only', async () => {

@@ -39,6 +39,8 @@ export type UserPage = { items: UserView[]; next_cursor: string | null };
 // The one-time login link is answered once; callers keep it in component state only.
 export type LoginLink = { url: string; expires_at: string };
 export type UserWithLink = { user: UserView; login_link: LoginLink };
+// POST /admin/users/{id}/enable: the reset's link when reset_password was chosen.
+export type EnabledUser = { user: UserView; login_link: LoginLink | null };
 export type CreateUserBody = { username: string; display_name?: string; is_admin?: boolean };
 
 export type SourceRootGrant = { user_id: string; username: string | null; granted_at: string };
@@ -171,6 +173,10 @@ export function parseUser(v: unknown): UserView {
 export function parseUserPage(v: unknown): UserPage {
   const o = rec(v);
   return { items: list(o.items, parseUser), next_cursor: cursor(o.next_cursor) };
+}
+export function parseEnabledUser(v: unknown): EnabledUser {
+  const o = rec(v);
+  return o.login_link === null ? { user: parseUser(o.user), login_link: null } : parseUserWithLink(v);
 }
 export function parseUserWithLink(v: unknown): UserWithLink {
   const o = rec(v);
