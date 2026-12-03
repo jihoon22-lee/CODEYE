@@ -1,0 +1,112 @@
+package postgres
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+)
+
+// The line-comment rows of a pull request: a claim is skipped for a finding
+// already at the same place (any run, any state), finishing records the
+// review and comment, dropping removes only rows still being sent, the
+// outcome is stored on the comment row and read back by the run view, the
+// project's limit reaches the poster, and no token text is ever stored.
+func TestPullRequestInlineComments(t *testing.T) {
+	s := testStore(t)
+	ctx, user, _, prov := registered(t, s)
+	p, err := s.RegisterProject(ctx, user, ProjectRegistration{Source: domain.Source{Kind: domain.SourceGit, ProviderID: prov.ID, RepositoryURL: "https://github.com/acme/widget"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("3", 40)
+	runA, err := s.EnqueuePullRequest(ctx, user, p.ID, "i1", json.RawMessage(prBody), testPullRequestPin(head, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runB, err := s.EnqueuePullRequest(ctx, user, p.ID, "i2", json.RawMessage(prBody), testPullRequestPin(head, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{runA.ID, runB.ID} {
+		if _, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) { return true, queuePullRequestComment(ctx, tx, r, 1) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fp := func(n int) string { return fmt.Sprintf("fp2:%064x", n) }
+	claims := []InlineClaim{{Fingerprint: fp(1), Path: "a.go", StartLine: 2, Line: 3}, {Fingerprint: fp(2), Path: "a.go", StartLine: 5, Line: 5}}
+	batch, rows, err := s.ClaimInlineComments(ctx, runA.ID, head, claims)
+	if err != nil || len(rows) != 2 || rows[0].State != InlineSending || rows[0].BatchID != batch || rows[0].RunID != runA.ID {
+		t.Fatalf("claim %+v %v", rows, err)
+	}
+	// Another run (or a retry) at the same places gets nothing; a moved
+	// finding is a new place.
+	_, again, err := s.ClaimInlineComments(ctx, runB.ID, head, append(claims, InlineClaim{Fingerprint: fp(1), Path: "a.go", StartLine: 7, Line: 7}))
+	if err != nil || len(again) != 1 || again[0].StartLine != 7 {
+		t.Fatalf("second claim %+v %v", again, err)
+	}
+	if err := s.FinishInlineComments(ctx, 501, map[string]InlinePostedComment{rows[0].ID: {CommentID: 9001, CommentURL: "https://github.com/acme/widget/pull/7#discussion_r9001"}, rows[1].ID: {}}); err != nil {
+		t.Fatal(err)
+	}
+	// Dropping touches only rows still being sent.
+	if err := s.DropInlineComments(ctx, []string{rows[0].ID, again[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.PullRequestInlineComments(ctx, runB.ID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("rows %+v %v", all, err)
+	}
+	for _, r := range all {
+		if r.State != InlinePosted || *r.ReviewID != 501 {
+			t.Fatalf("row %+v", r)
+		}
+		if r.ID == rows[0].ID && (r.CommentID == nil || *r.CommentID != 9001) || r.ID == rows[1].ID && r.CommentID != nil {
+			t.Fatalf("comment of %+v", r)
+		}
+	}
+	if _, _, err := s.ClaimInlineComments(ctx, runA.ID, head, []InlineClaim{{Fingerprint: "nope", Path: "a.go", StartLine: 1, Line: 1}}); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("bad fingerprint: %v", err)
+	}
+
+	// The outcome rides on the comment row and is shown by the run view.
+	o := &InlineOutcome{State: InlineOutcomePartial, Limit: 10, Posted: 2, Already: 1, Outside: 3, OverLimit: 0, NotPosted: 1, Reason: "review_rejected", ReviewURL: "https://github.com/acme/widget/pull/7#pullrequestreview-501"}
+	if err := s.FinishPullRequestComment(ctx, runA.ID, CommentOutcome{State: CommentPosted, CommentID: 77, Inline: o}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.GetRunView(ctx, user, runA.ID)
+	if err != nil || v.PullRequest.Comment == nil || v.PullRequest.Comment.Inline == nil || *v.PullRequest.Comment.Inline != *o {
+		t.Fatalf("view %+v %v", v.PullRequest.Comment, err)
+	}
+	if v, _ := s.GetRunView(ctx, user, runB.ID); v.PullRequest.Comment.Inline != nil {
+		t.Fatal("an untouched row has an outcome")
+	}
+	if err := s.FinishPullRequestComment(ctx, runB.ID, CommentOutcome{State: CommentPending, RetryAt: time.Now().Add(time.Minute), Inline: &InlineOutcome{State: "bogus"}}); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("bad outcome: %v", err)
+	}
+
+	// The project's limit reaches the poster: default, then off.
+	src, err := s.PullRequestCommentSource(ctx, runA.ID, 0)
+	if err != nil || src.InlineLimit != domain.DefaultInlineCommentLimit {
+		t.Fatalf("limit %d %v", src.InlineLimit, err)
+	}
+	off := 0
+	if _, err := s.SetProjectAnalysis(ctx, user, p.ID, domain.AnalysisChoices{SendSourceToModel: true, CommentOnPullRequest: true, InlineCommentLimit: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if src, _ := s.PullRequestCommentSource(ctx, runA.ID, 0); src.InlineLimit != 0 {
+		t.Fatalf("limit after turning off %d", src.InlineLimit)
+	}
+	var stored string
+	if err := s.pool.QueryRow(ctx, `SELECT string_agg(t::text, ' ') FROM (SELECT row_to_json(i)::text AS t FROM pull_request_inline_comments i UNION ALL SELECT row_to_json(c)::text FROM pull_request_comments c) x`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored, "tok") || strings.Contains(stored, "Bearer") {
+		t.Fatalf("stored rows: %s", stored)
+	}
+}

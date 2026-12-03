@@ -139,7 +139,9 @@ func inlineFake(t *testing.T, head string, files []githubtest.File, commentable 
 }
 
 func inlinePoster(fake *githubtest.Server, m *memStore) *Poster {
-	return &Poster{PublicOrigin: "https://codeye.example", Store: m, GitHub: func(context.Context, string) (*github.Client, string) { return github.New(fake.URL, token), "codeye-bot" }}
+	return &Poster{PublicOrigin: "https://codeye.example", Store: m, GitHub: func(context.Context, string) (*github.Client, string) {
+		return github.New(fake.URL, token), "codeye-bot"
+	}}
 }
 
 func job(run, head string, attempts int) postgres.CommentJob {
@@ -168,10 +170,10 @@ func TestLineCommentsMapOnlyDiffLines(t *testing.T) {
 	noFP := finding(9, "high", "svc/a.go", 2, 2)
 	noFP.FingerprintBasis = nil
 	r := &report.Report{Findings: []report.Finding{
-		finding(1, "high", "svc/a.go", 2, 3),       // added lines: a two-line comment
-		finding(2, "medium", "svc/a.go", 4, 4),     // an unchanged line of the hunk
-		finding(3, "medium", "svc/a.go", 4, 23),    // across both hunks: clamped to 4-5
-		finding(4, "low", "svc/a.go", 10, 12),      // between the hunks
+		finding(1, "high", "svc/a.go", 2, 3),        // added lines: a two-line comment
+		finding(2, "medium", "svc/a.go", 4, 4),      // an unchanged line of the hunk
+		finding(3, "medium", "svc/a.go", 4, 23),     // across both hunks: clamped to 4-5
+		finding(4, "low", "svc/a.go", 10, 12),       // between the hunks
 		finding(5, "low", "svc/renamed.go", 11, 11), // the head path of a rename
 		finding(6, "low", "assets/logo.png", 1, 1),  // no patch
 		finding(7, "low", "svc/gone.go", 1, 1),      // a removed file

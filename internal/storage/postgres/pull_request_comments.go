@@ -235,8 +235,8 @@ func loadRunPullRequest(ctx context.Context, tx pgx.Tx, runID string) (*RunPullR
 type CommentPreview struct {
 	OmitCommentReportLink bool
 	// InlineLimit is the project's current line-comment limit (0: off).
-	InlineLimit int
-	RunID, ProjectID      string
+	InlineLimit      int
+	RunID, ProjectID string
 	// RequesterID is the user who started the run (whose token reads the
 	// current head).
 	RequesterID    string
