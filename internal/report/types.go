@@ -69,8 +69,8 @@ const (
 	ReasonExcerptSecretWithheld = "excerpt_secret_withheld"
 	// ReasonExcerptReportBudget: the report's excerpt text cap was spent.
 	ReasonExcerptReportBudget = "excerpt_report_budget"
-	// ReasonExcerptCredentialScreen: a credential path, or the cited first
-	// line is text the excerpt credential screen matched
+	// ReasonExcerptCredentialScreen: a credential path, or a file the
+	// excerpt credential screen withholds whole
 	// (sourceexcerpt.OmitCredentialScreen). Builder ExcerptScreenSince.
 	ReasonExcerptCredentialScreen = "excerpt_credential_screen"
 	// ReasonExcerptBundleLimit: the worker could read the lines but the

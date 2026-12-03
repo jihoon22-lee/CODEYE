@@ -9,7 +9,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
-// screenedSnapshot is fakeSnapshot whose line 21 the credential screen matched.
+// screenedSnapshot is fakeSnapshot whose citation at line 21 is in a file the
+// credential screen withholds.
 type screenedSnapshot struct{ fakeSnapshot }
 
 func (s screenedSnapshot) Range(e source.Entry, start, end int) (sourceexcerpt.Excerpt, string) {
@@ -26,7 +27,7 @@ func screenedFixture() (map[string]source.Entry, excerptGroups) {
 	return files, g
 }
 
-// TC-591: a finding citation whose first line the credential screen matched
+// TC-591: a finding citation in a file the credential screen withholds
 // is listed with that reason when the controller reads the omissions
 // edition, so the report can say why instead of excerpt_not_stored.
 func TestSourceExcerptsListScreenedFindingCitations(t *testing.T) {

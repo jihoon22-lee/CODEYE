@@ -30,11 +30,12 @@ func connectionSource() string {
 	return b.String()
 }
 
-// TC-590: a cited range of a file the model read whole keeps its text when
-// another line of the file matches the excerpt credential screen. Before
-// A106 every window of such a file was refused, so all its citations in the
-// report were excerpt_not_stored.
-func TestScreenedLineWithholdsOnlyItself(t *testing.T) {
+// TC-590: a file the excerpt credential screen matches anywhere ships no
+// text for any of its lines, and every window asked of it names the screen
+// as the reason (so the report can say why instead of excerpt_not_stored).
+// The model input screen is narrower, so the model may have read and cited
+// such a file. A file that only fails to read names no screen.
+func TestCredentialScreenWithholdsTheWholeFileAndSaysSo(t *testing.T) {
 	body := connectionSource()
 	if record.Sensitive([]byte(body)) {
 		t.Fatal("fixture must pass the model input screen")
@@ -43,68 +44,42 @@ func TestScreenedLineWithholdsOnlyItself(t *testing.T) {
 		t.Fatal("fixture must match the excerpt credential screen")
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "db.go"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
+	write := func(name, content string) source.Entry {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		n := int64(len(content))
+		return source.Entry{Path: name, Kind: "file", Size: &n, SHA256: domain.Digest([]byte(content))}
 	}
-	n := int64(len(body))
-	entry := source.Entry{Path: "db.go", Kind: "file", Size: &n, SHA256: domain.Digest([]byte(body))}
+	entry := write("db.go", body)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
-
-	// A citation before the screened line: whole.
-	if got, ok := ReadRange(root, entry, 5, 10); !ok || got.StartLine != 5 || got.EndLine != 10 {
-		t.Fatalf("citation before the screened line = %+v, %v", got, ok)
+	lines := strings.Count(body, "\n")
+	for line := 1; line <= lines; line++ {
+		if x, why := ReadWhy(root, entry, line); why != OmitCredentialScreen || x.Text != "" {
+			t.Fatalf("diagnostic window at line %d: %q, text %q", line, why, x.Text)
+		}
+		if x, why := ReadRangeWhy(root, entry, line, min(line+5, lines)); why != OmitCredentialScreen || x.Text != "" {
+			t.Fatalf("citation from line %d: %q, text %q", line, why, x.Text)
+		}
+		if x, ok := ReadDocumentRange(root, entry, line, min(line+5, lines)); ok || x.Text != "" && ok {
+			t.Fatalf("document window from line %d stored", line)
+		}
 	}
-	// A citation across it: the prefix up to the line before.
-	if got, ok := ReadRange(root, entry, 12, 20); !ok || got.EndLine != 14 || strings.Contains(got.Text, "postgres://") {
-		t.Fatalf("citation across the screened line = %+v, %v", got, ok)
+	// A changed file is unreadable, not screened.
+	changed := entry
+	changed.SHA256 = strings.Repeat("0", 64)
+	if _, why := ReadRangeWhy(root, changed, 1, 3); why != WindowUnreadable {
+		t.Fatalf("a changed file: %q", why)
 	}
-	// A citation that starts on it: no window, and the reason says why.
-	if _, why := ReadRangeWhy(root, entry, 15, 18); why != OmitCredentialScreen {
-		t.Fatalf("citation starting on the screened line: %q", why)
-	}
-	// A diagnostic next to it: the window stops short of it.
-	if got, ok := Read(root, entry, 16); !ok || got.StartLine != 16 || strings.Contains(got.Text, "postgres://") {
-		t.Fatalf("diagnostic after the screened line = %+v, %v", got, ok)
-	}
-	if got, ok := Read(root, entry, 14); !ok || got.EndLine != 14 {
-		t.Fatalf("diagnostic before the screened line = %+v, %v", got, ok)
-	}
-	if _, why := ReadWhy(root, entry, 15); why != OmitCredentialScreen {
-		t.Fatalf("diagnostic on the screened line: %q", why)
-	}
-	// A full document window may not hold a screened line.
-	if _, ok := ReadDocumentRange(root, entry, 12, 20); ok {
-		t.Fatal("document window held a screened line")
-	}
-}
-
-// A value whose credential name sits on the line before is screened on both
-// lines: the match spans them.
-func TestScreenSpansLinesOfOneMatch(t *testing.T) {
-	body := "package x\n\nvar token =\n\t\"abcdefghij12\"\n\nfunc f() {}\n"
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
-	n := int64(len(body))
-	entry := source.Entry{Path: "x.go", Kind: "file", Size: &n, SHA256: domain.Digest([]byte(body))}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	if _, why := ReadRangeWhy(root, entry, 4, 6); why != OmitCredentialScreen {
-		t.Fatalf("the value line alone: %q", why)
-	}
-	if got, ok := ReadRange(root, entry, 1, 6); !ok || got.EndLine != 2 {
-		t.Fatalf("citation across both lines = %+v, %v", got, ok)
-	}
-	if got, ok := Read(root, entry, 6); !ok || got.StartLine != 5 {
-		t.Fatalf("diagnostic after both lines = %+v, %v", got, ok)
+	// A file the screen does not match keeps its windows.
+	clean := write("clean.go", strings.Replace(body, "postgres://%s:%s@%s/app", "%s/%s/app", 1))
+	if x, why := ReadRangeWhy(root, clean, 12, 20); why != "" || x.StartLine != 12 {
+		t.Fatalf("a clean file: %q", why)
 	}
 }
 

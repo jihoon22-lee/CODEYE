@@ -35,22 +35,13 @@ func TestReadChecksSnapshotAndWithholdsSensitiveFiles(t *testing.T) {
 	if _, ok := Read(root, entry, 4); ok {
 		t.Fatal("snapshot drift returned an excerpt")
 	}
-	// The model input screen withholds a whole file; so does this one.
-	modelSecret := write("model_secret.go", "package secret\n"+strings.Repeat("var a int\n", 12)+"var password = \"abcdefghijklmnop\"\n")
-	if _, ok := Read(root, modelSecret, 1); ok {
-		t.Fatal("a file the model input screen withholds returned an excerpt")
-	}
-	if _, ok := ReadRange(root, modelSecret, 1, 6); ok {
-		t.Fatal("model excerpt returned a file the model input screen withholds")
-	}
-	// The stricter excerpt patterns keep only the matched line out (A106).
 	credential := "example" + "token0987654321"
 	secret := write("secret.go", "package secret\n"+strings.Repeat("var a int\n", 12)+"var token = \""+credential+"\"\n")
-	if got, ok := ReadRange(root, secret, 1, 6); !ok || got.EndLine != 6 || strings.Contains(got.Text, credential) {
-		t.Fatalf("a citation away from the screened line = %+v, %v", got, ok)
+	if _, ok := Read(root, secret, 1); ok {
+		t.Fatal("file containing a credential outside the window returned an excerpt")
 	}
-	if _, why := ReadRangeWhy(root, secret, 14, 14); why != OmitCredentialScreen {
-		t.Fatalf("a citation of the screened line: %q", why)
+	if _, ok := ReadRange(root, secret, 1, 6); ok {
+		t.Fatal("model excerpt returned a file with a credential beyond its citation")
 	}
 	dotenv := write(".env.test", "ABC=xyz\n")
 	if _, ok := Read(root, dotenv, 1); ok {
@@ -203,7 +194,7 @@ func TestReadDocumentCitationPreservesApprovedLineRange(t *testing.T) {
 		{"beyond EOF", string(body), 18},
 		{"beyond line limit", strings.Repeat("line\n", DocumentLines+1), DocumentLines + 1},
 		{"beyond encoded byte limit", strings.Repeat("<", DocumentBytes/6+1) + "\n", 1},
-		{"credential inside citation", "# notes\nvar token = \"" + secret + "\"\n" + string(body), 16},
+		{"credential outside citation", string(body) + "\nvar token = \"" + secret + "\"\n", 16},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := write("invalid.md", tc.body)
