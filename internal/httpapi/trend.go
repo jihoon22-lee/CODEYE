@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -28,6 +29,8 @@ const (
 	trendDefaultLimit = 20
 	// trendCacheEntries bounds each cache; an entry is a few integers.
 	trendCacheEntries = 8192
+	// trendTimeout bounds one request, cold bodies included.
+	trendTimeout = 30 * time.Second
 )
 
 // bounded is a map that forgets its oldest entries beyond max.
@@ -128,11 +131,11 @@ var errTrendBody = errors.New("stored report failed validation")
 // trendReader loads the bodies one request needs, each at most once. A parsed body is kept only
 // while a pair still to be compared needs it.
 type trendReader struct {
-	s       *Server
-	q       *request
-	project string
-	sides   map[string]history.Side
-	uses    map[string]int
+	s              *Server
+	ctx            context.Context
+	actor, project string
+	sides          map[string]history.Side
+	uses           map[string]int
 }
 
 func (r *trendReader) side(run string, revision int) (history.Side, error) {
@@ -140,9 +143,7 @@ func (r *trendReader) side(run string, revision int) (history.Side, error) {
 	if s, ok := r.sides[k]; ok {
 		return s, nil
 	}
-	ctx, cancel := r.q.ctx()
-	defer cancel()
-	c, err := r.s.store.LoadTrendSide(ctx, r.q.session.UserID, r.project, run, revision)
+	c, err := r.s.store.LoadTrendSide(r.ctx, r.actor, r.project, run, revision)
 	if err != nil {
 		return history.Side{}, err
 	}
@@ -200,14 +201,16 @@ func (s *Server) getProjectTrend(q *request) {
 		limit = n
 	}
 	project := q.params[0]
-	ctx, cancel := q.ctx()
+	// One deadline for the whole request; what it derived before a timeout stays cached, so the
+	// next request continues from there.
+	ctx, cancel := context.WithTimeout(q.r.Context(), trendTimeout)
+	defer cancel()
 	w, err := s.store.LoadTrendWindow(ctx, q.session.UserID, project, limit)
-	cancel()
 	if err != nil {
 		s.storeError(q, err)
 		return
 	}
-	points, err := s.trendPoints(q, project, w.Runs)
+	points, err := s.trendPoints(ctx, q.session.UserID, project, w.Runs)
 	if errors.Is(err, errTrendBody) {
 		writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the stored report failed validation", false)
 		return
@@ -229,8 +232,8 @@ func pairKey(run postgres.TrendRun) string {
 	return revisionKey(run.Report.RunID, run.Report.Revision) + "|" + revisionKey(run.Baseline.RunID, run.Baseline.Revision)
 }
 
-func (s *Server) trendPoints(q *request, project string, runs []postgres.TrendRun) ([]trendPoint, error) {
-	r := &trendReader{s: s, q: q, project: project, sides: map[string]history.Side{}, uses: map[string]int{}}
+func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []postgres.TrendRun) ([]trendPoint, error) {
+	r := &trendReader{s: s, ctx: ctx, actor: actor, project: project, sides: map[string]history.Side{}, uses: map[string]int{}}
 	// Bodies a pair still to compare needs stay parsed until that pair is done.
 	for _, run := range runs {
 		if pairWanted(run) {

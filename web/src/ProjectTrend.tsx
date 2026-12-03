@@ -39,7 +39,8 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: (runId: stri
   const step = (W - LEFT - RIGHT) / Math.max(ps.length, 1);
   const x = (i: number) => LEFT + step * (i + 0.5);
   const maxA = Math.max(1, ...ps.map(p => actionable(p) ?? 0));
-  const yA = (v: number) => A.top + A.h - (v / maxA) * A.h;
+  // The top of the panel leaves room for the value written above the highest point.
+  const yA = (v: number) => A.top + A.h - (v / maxA) * (A.h - 16);
   const maxB = Math.max(1, ...ps.flatMap(p => (p.change ? [p.change.counts.new, p.change.counts.resolved_observed] : [])));
   const mid = B.top + B.h / 2;
   const hB = (v: number) => (v / maxB) * (B.h / 2 - 12);
@@ -51,7 +52,7 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: (runId: stri
   return <svg className="trend-chart" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={t.chartLabel}>
     <g aria-hidden="true">
       <text x={LEFT} y={A.top - 8} {...muted} fontWeight={700}>{t.panels.actionable}</text>
-      <text x={LEFT - 6} y={A.top + 4} textAnchor="end" {...muted}>{t.axisMax(maxA)}</text>
+      <text x={LEFT - 6} y={yA(maxA) + 4} textAnchor="end" {...muted}>{t.axisMax(maxA)}</text>
       <text x={LEFT - 6} y={A.top + A.h + 4} textAnchor="end" {...muted}>0</text>
       <line x1={LEFT} x2={W - RIGHT} y1={A.top + A.h} y2={A.top + A.h} stroke="var(--border)" />
       <text x={LEFT} y={B.top - 8} {...muted} fontWeight={700}>{t.panels.change}</text>
@@ -74,7 +75,7 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: (runId: stri
         <title>{pointLabel(p)}</title>
         <rect className="trend-hit" x={cx - step / 2 + 1} y={2} width={Math.max(step - 2, 2)} height={LABELS - 10} rx={4} />
         <g aria-hidden="true">
-          {a === null ? <text x={cx} y={A.top + A.h - 6} textAnchor="middle" fontSize={13} fill="var(--text-muted)">✕</text>
+          {a === null ? <text x={cx} y={A.top + A.h + 16} textAnchor="middle" fontSize={13} fill="var(--text-muted)">✕</text>
             : p.report?.status === 'partial'
               ? <path d={`M${cx},${yA(a) - 6} L${cx + 6},${yA(a) + 5} L${cx - 6},${yA(a) + 5} Z`} fill="var(--surface)" stroke="var(--warn-line)" strokeWidth={2} />
               : <circle cx={cx} cy={yA(a)} r={5} fill="var(--accent)" />}
