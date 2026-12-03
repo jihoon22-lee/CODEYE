@@ -35,8 +35,9 @@ const (
 	trendDefaultLimit = 20
 	// trendCacheEntries bounds each cache; an entry is a few integers.
 	trendCacheEntries = 8192
-	// trendTimeout bounds one request, cold bodies included.
-	trendTimeout = 30 * time.Second
+	// trendTimeout bounds one request, cold bodies included. It stays well below the server's
+	// WriteTimeout (30s, server.go) so that the partial answer still reaches the client.
+	trendTimeout = 20 * time.Second
 )
 
 // bounded is a map that forgets its oldest entries beyond max (trendCacheEntries when 0). The

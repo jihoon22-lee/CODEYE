@@ -51,10 +51,13 @@ function shortList(list: string[]) {
 }
 // More is a disclosure whose rows render only when it is opened, so a long
 // list costs nothing until asked for (keyboard reachable through summary).
-function More({ title, children, reveal }: { title: string; children: () => ReactNode; reveal?: { id: string } }) {
+// children gets whether the fold is open because the address asked for it (reveal), not because
+// the reader opened it again after closing it.
+function More({ title, children, reveal }: { title: string; children: (revealed: boolean) => ReactNode; reveal?: { id: string } }) {
   const [open, setOpen] = useState(false);
   const [closedRequest, setClosedRequest] = useState<{ id: string }>();
-  const shown = open || reveal !== undefined && reveal !== closedRequest;
+  const revealed = reveal !== undefined && reveal !== closedRequest;
+  const shown = open || revealed;
   return (
     <details className="report-more" open={shown} onToggle={e => {
       const isOpen = e.currentTarget.open;
@@ -62,7 +65,7 @@ function More({ title, children, reveal }: { title: string; children: () => Reac
       if (!isOpen) setClosedRequest(reveal);
     }}>
       <summary><ReportIcon name="chevron" />{title}</summary>
-      {shown && children()}
+      {shown && children(revealed)}
     </details>
   );
 }
@@ -1025,7 +1028,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
               })}
             />
           </div>}</More>
-          {history && <More title={ko.history.title} reveal={comparison ? COMPARISON_REVEAL : undefined}>{() => <ComparisonSection load={history.load} reload={history.reload} land={comparison} />}</More>}
+          {history && <More title={ko.history.title} reveal={comparison ? COMPARISON_REVEAL : undefined}>{revealed => <ComparisonSection load={history.load} reload={history.reload} land={comparison && revealed} />}</More>}
         </>}
       </section>
       {ORDER.map((key) => block(key, bodies[key]))}

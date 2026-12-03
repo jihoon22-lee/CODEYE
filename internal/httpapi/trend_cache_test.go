@@ -255,10 +255,16 @@ func TestTC472TrendUnreadableReportIsThatPointsReason(t *testing.T) {
 // kept, so the next request continues from there and completes.
 func TestTC472TrendDeadlineAnswersWhatWasComputed(t *testing.T) {
 	body := exampleBody(t)
-	f := &trendStore{members: map[string]string{"p": "u"}, windows: map[string][]postgres.TrendRun{"p": trendChain("a", "b", "c")},
+	f := &trendStore{members: map[string]string{"p": "u"}, windows: map[string][]postgres.TrendRun{"p": trendChain("a", "b")},
 		bodies: map[string][]byte{"a/1": body, "b/1": body, "c/1": body}, block: map[string]bool{"c/1": true}}
 	s := newTrendServer(f)
-	// The read of c waits until the deadline passes; nothing else waits.
+	// a and b are computed and kept by an earlier request; then c is published, and its read
+	// waits until the deadline passes. Before it only kept values are looked up, so the cut does
+	// not depend on how fast a body parses.
+	if code, _ := getTrend(t, s, "u", "p"); code != 200 {
+		t.Fatalf("warm %d", code)
+	}
+	f.windows["p"] = trendChain("a", "b", "c")
 	s.trend.timeout = 50 * time.Millisecond
 	code, raw := getTrend(t, s, "u", "p")
 	var d trendAnswer

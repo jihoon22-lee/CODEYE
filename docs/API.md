@@ -496,7 +496,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `limit`은 1..50(기본 20)이고 그 밖·모르는 parameter·반복 parameter는 400이다. cursor는 없다. 응답은 `{project_id, limit, points, more, partial}`이고 `points`는 실행 기록과 같은 최신순, `more`는 더 오래된 run이 있다는 뜻이다.
 - 점은 `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`), 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`, `report`(최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`, 없으면 null), `baseline`(`GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`과 그 보고서의 `status`(`completed`·`partial`), 없으면 null), `comparable`, `not_comparable_reason`(`no_report`·`not_computed_yet`·`report_unreadable`·`report_failed`·`report_cancelled`·`no_baseline`·`fingerprint_scheme_differs`·`baseline_unreadable`), `change`(비교하지 않으면 null)다.
 - `summary`는 게시 시점 집계이며 failed·cancelled 보고서는 null이다. `change.counts`는 같은 쌍의 비교 응답 `counts`와 같다. `change.new`는 이유가 없는 `new`, `change.new_left_out`은 이유가 있는 `new`의 수이고 합이 `counts.new`다. 해결된 것은 `counts.resolved_observed`다. 한쪽이 `partial`이어도 둘 다 보고서가 있고 fp2이면 비교한다.
-- 응답에는 `partial`이 있다. 요청 전체의 제한시간(30초) 전에 모든 점을 계산하지 못하면 `true`이고 그 점은 `not_computed_yet`이다. 다시 요청하면 서버가 보관한 값에서 이어 간다.
+- 응답에는 `partial`이 있다. 요청 전체의 제한시간(20초, 서버의 쓰기 제한 30초보다 짧게) 전에 모든 점을 계산하지 못하면 `true`이고 그 점은 `not_computed_yet`이다. 다시 요청하면 서버가 보관한 값에서 이어 간다.
 - 한 run의 보고서를 읽을 수 없으면(본문 검증 실패, 창을 읽은 뒤 삭제·보존 기한 정리, run 요청 해석 실패) 그 점은 `report_unreadable`(`report: null`), 그 run을 기준으로 둔 점은 `baseline_unreadable`이다. 추세 전체를 실패로 답하지 않는다. 비구성원만 404다.
 
 ### GET /projects/{id}/finding-reviews

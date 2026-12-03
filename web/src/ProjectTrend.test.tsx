@@ -25,10 +25,11 @@ const withTrend = (doc: unknown) => {
   return { api: createApi({ fetch: m.fetch }), calls: m.calls };
 };
 const copy = () => structuredClone(example) as typeof example & Record<string, any>;
-// A flat published report (no sections), the shape of older generators.
+// A flat published report (no analysis sections), the shape of older generators.
 const flat = () => {
-  const { sections: _, ...doc } = structuredClone(sectioned) as typeof sectioned & { sections?: unknown };
-  return { ...doc, demo: false } as typeof sectioned;
+  const doc = { ...structuredClone(sectioned), demo: false } as Record<string, unknown>;
+  for (const k of ['overview', 'environment', 'documents', 'static_analysis', 'metrics', 'secrets', 'code_review', 'gaps']) delete doc[k];
+  return doc as typeof sectioned;
 };
 const show = (api: Api) => render(<ProjectTrend api={api} projectId="p" href={href} compareHref={compareHref} />);
 // A chart point's name: its SVG <title> (also its tooltip).
@@ -180,7 +181,8 @@ describe('project trend', () => {
   it('opens a published report at its comparison, landing once the comparison is read', async () => {
     const scroll = Element.prototype.scrollIntoView;
     onTestFinished(() => { Element.prototype.scrollIntoView = scroll; });
-    for (const doc of [{ ...structuredClone(sectioned), demo: false }, flat()]) {
+    const sectionedDoc = { ...structuredClone(sectioned), demo: false };
+    for (const doc of [sectionedDoc, flat()]) {
       const run = doc.run_id;
       const comparison = { ...structuredClone(comparisonExample), run_id: run, revision: doc.revision };
       let answer: () => void = () => {};
@@ -205,6 +207,24 @@ describe('project trend', () => {
       expect(document.querySelector('#report-comparison .skeleton')).toBeNull();
       expect(within(document.getElementById('report-comparison')!).queryByRole('button')).toBeNull();
       expect(scrolled.filter(el => el.id === 'report-comparison')).toHaveLength(1);
+      // In a sectioned report the comparison sits in a fold: closing it and opening it again is
+      // the reader's doing, and does not move the page or the focus.
+      // The sectioned report keeps the comparison in a fold; the flat one shows it directly.
+      const fold = document.getElementById('comparison-title')!.closest('details.report-more');
+      expect(fold === null).toBe(doc !== sectionedDoc);
+      if (fold) {
+        const elsewhere = document.body.appendChild(document.createElement('button'));
+        const summary = fold!.querySelector(':scope > summary')!;
+        fireEvent.click(summary);
+        await waitFor(() => expect(document.getElementById('comparison-title')).toBeNull());
+        elsewhere.focus();
+        fireEvent.click(summary);
+        await waitFor(() => expect(document.getElementById('comparison-title')).not.toBeNull());
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(document.activeElement).toBe(elsewhere);
+        expect(scrolled.filter(el => el.id === 'report-comparison')).toHaveLength(1);
+        elsewhere.remove();
+      }
       cleanup();
     }
   });
