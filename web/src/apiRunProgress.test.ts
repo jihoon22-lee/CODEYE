@@ -49,11 +49,15 @@ describe('run progress contract parsing', () => {
     const list = await createApi({ fetch: m.fetch }).listSchedules('p1');
     expect(m.calls[0]!.url).toBe('/api/v1/projects/p1/schedules');
     expect(list.can_manage).toBe(true);
-    expect(list.items.map(s => [s.overlap, s.misfire, s.enabled, s.next_run_at])).toEqual([
-      ['coalesce_latest', 'latest_once', true, '2026-11-19T03:00:00Z'],
-      ['skip', 'skip', false, null],
+    expect(list.items.map(s => [s.overlap, s.misfire, s.enabled, s.next_run_at, s.skip_unchanged, s.skips_unchanged])).toEqual([
+      ['coalesce_latest', 'latest_once', true, '2026-11-19T03:00:00Z', null, true],
+      ['skip', 'skip', false, null, false, false],
+      ['coalesce_latest', 'latest_once', true, '2026-11-19T00:00:00Z', true, true],
     ]);
-    expect(list.items[1]!.last_occurrence).toMatchObject({ state: 'skipped', reason: 'overlap_active', run_id: null });
+    expect(list.items[0]!.last_occurrence).toMatchObject({ state: 'enqueued', run_status: 'running', basis_run_id: null });
+    expect(list.items[1]!.last_occurrence).toMatchObject({ state: 'skipped', reason: 'overlap_active', run_id: null, run_status: null, basis_run_id: null });
+    // An occurrence whose run was skipped for unchanged inputs stays enqueued; its run says so and names the basis.
+    expect(list.items[2]!.last_occurrence).toMatchObject({ state: 'enqueued', run_id: '9d1f3b5a-7c9e-4b2d-8f4a-6c8e0a2b4d71', run_status: 'skipped', basis_run_id: '5a1c3e7f-9b2d-4e6a-8c0f-1d3b5a7c9e24' });
   });
 
   it('opens the event stream only when an EventSource exists', () => {

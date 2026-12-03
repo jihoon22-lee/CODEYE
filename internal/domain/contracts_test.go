@@ -29,7 +29,12 @@ func TestStateSchemaVocabulary(t *testing.T) {
 			t.Fatalf("schema task status absent in domain: %s", value)
 		}
 	}
-	if len(schema.Properties["run_status"].Enum) != 11 || len(schema.Properties["task_status"].Enum) != 10 {
+	// The schema and the domain name the same statuses: every schema value is
+	// known above, and the domain has no status the schema lacks.
+	if len(schema.Properties["run_status"].Enum) != len(runTransitions) || len(schema.Properties["task_status"].Enum) != len(taskTransitions) {
+		t.Fatal("vocabulary changed; reconcile API/schema/domain contracts")
+	}
+	if len(runTransitions) != 12 || len(taskTransitions) != 10 {
 		t.Fatal("vocabulary changed; reconcile API/schema/domain contracts")
 	}
 }
