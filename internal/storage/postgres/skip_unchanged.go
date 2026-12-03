@@ -25,21 +25,56 @@ import (
 // lease check of RecordAttemptEvent. The answer is stored with the client
 // event, so a replay after a lost reply or a restart gives the same decision.
 
-// Skip decision reasons for an analysed run are not stored: only "skip" has a
-// basis. These are the reasons the decision did not skip, for tests and logs.
+// Why a run analysed instead of skipping. The reason is stored on the
+// attempt (inputs_reason) next to the decision and shown by the run view,
+// the schedule list and `codeye run status`, so an operator can tell why a
+// schedule keeps analysing. Codes, never contents: a changed key names the
+// parts whose digests differ, a basis gap names the task status and reason
+// or the report's limitation code.
 const (
-	inputsNotScheduled          = "not_scheduled"
-	inputsNotFirstAcquire       = "not_first_acquisition"
-	inputsSkipOff               = "skip_off"
-	inputsNoBasis               = "no_basis"
-	inputsBasisNotUsable        = "basis_not_usable"
-	inputsBasisNoReport         = "basis_no_report"
-	inputsBasisOldBuilder       = "basis_builder_differs"
-	inputsBasisTooOld           = "basis_too_old"
-	inputsChanged               = "inputs_changed"
-	inputsBasisIncomplete       = "basis_incomplete"
-	inputsBasisReportIncomplete = "basis_report_incomplete"
+	inputsNotScheduled    = "not_scheduled"
+	inputsNotFirstAcquire = "not_first_acquisition"
+	inputsSwitchedOff     = "switched_off"
+	inputsBasisMissing    = "basis_missing"
+	// inputsBasisNotFinished + ":" + the basis run's status.
+	inputsBasisNotFinished = "basis_not_finished"
+	inputsBasisNoReport    = "basis_no_report"
+	inputsBasisOldBuilder  = "basis_builder_differs"
+	inputsBasisTooOld      = "basis_too_old"
+	inputsBasisKeyMissing  = "basis_key_missing"
+	// inputsChanged + ":" + the differing parts joined by "+" (source,
+	// environment, request, settings; other when none of the stored parts
+	// differs, as after a report schema change).
+	inputsChanged = "inputs_changed"
+	// inputsBasisTaskGap + ":" + task status + ":" + reason.
+	inputsBasisTaskGap = "basis_task_not_repeatable"
+	// inputsBasisReportGap + ":" + skipbasis.Report's reason (for example
+	// limitation:<code>, ai_review:<result>, tests_<status>).
+	inputsBasisReportGap = "basis_report_not_repeatable"
 )
+
+// inputsUnknown is shown for a run that fixed a snapshot without any
+// recorded decision: the worker did not report its inputs (a fact it could
+// not read) or the run started before inputs were recorded.
+const inputsUnknown = "inputs_unknown"
+
+// inputsReasonSQL is why the run aliased run analysed instead of skipping:
+// the reason recorded with its first decision, inputs_unknown when it fixed
+// a snapshot without one, and NULL when it skipped or has not decided yet.
+func inputsReasonSQL(run string) string {
+	return `COALESCE((SELECT ia.inputs_reason FROM attempts ia WHERE ia.run_id=` + run + `.id AND ia.inputs_decision IS NOT NULL ORDER BY ia.number LIMIT 1),
+		CASE WHEN ` + run + `.snapshot_id IS NOT NULL THEN '` + inputsUnknown + `' END)`
+}
+
+// maxInputsReason bounds the stored reason (migration 0020 checks it).
+const maxInputsReason = 200
+
+func boundedReason(why string) string {
+	if len(why) > maxInputsReason {
+		return why[:maxInputsReason]
+	}
+	return why
+}
 
 // inputsKey is the run's analysis input key: the worker's two digests and
 // the controller's facts. The version prefix changes when the key's parts
@@ -70,16 +105,20 @@ func recordInputs(ctx context.Context, tx pgx.Tx, r *Run, a attempt, p nodeproto
 		return "", nil, domain.ErrConflict
 	}
 	key := inputsKey(p, requestDigest, r.ProjectRevision)
-	basis, why, err := skipBasis(ctx, tx, r, a, key)
+	basis, why, err := skipBasis(ctx, tx, r, a, key, p, requestDigest)
 	if err != nil {
 		return "", nil, err
 	}
 	decision := nodeproto.InputsAnalyse
+	var reason *string
 	if basis != nil {
 		decision = nodeproto.InputsSkip
+	} else {
+		why = boundedReason(why)
+		reason = &why
 	}
 	if _, err := tx.Exec(ctx, `UPDATE attempts SET inputs_source_digest=$2,inputs_environment_digest=$3,inputs_digest=$4,inputs_decision=$5,
-		inputs_basis_run_id=$6,inputs_recorded_at=clock_timestamp() WHERE id=$1`, a.ID, p.SourceDigest, p.EnvironmentDigest, key, decision, basis); err != nil {
+		inputs_basis_run_id=$6,inputs_reason=$7,inputs_recorded_at=clock_timestamp() WHERE id=$1`, a.ID, p.SourceDigest, p.EnvironmentDigest, key, decision, basis, reason); err != nil {
 		return "", nil, err
 	}
 	payload := map[string]any{"attempt_id": a.ID, "decision": decision}
@@ -95,7 +134,7 @@ func recordInputs(ctx context.Context, tx pgx.Tx, r *Run, a attempt, p nodeproto
 // nil and the reason this run analyses. The basis is the schedule's most
 // recent earlier run that was not itself skipped; it is never searched
 // further back, so a failed or changed run in between always analyses.
-func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string) (*string, string, error) {
+func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p nodeproto.InputsIdentifiedPayload, requestDigest string) (*string, string, error) {
 	var schedule *string
 	if err := tx.QueryRow(ctx, "SELECT schedule_id::text FROM runs WHERE id=$1", r.ID).Scan(&schedule); err != nil {
 		return nil, "", err
@@ -120,21 +159,21 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string) (*
 		on = *choice
 	}
 	if !on {
-		return nil, inputsSkipOff, nil
+		return nil, inputsSwitchedOff, nil
 	}
 	var basis string
 	var status domain.RunStatus
 	err = tx.QueryRow(ctx, `SELECT id::text,status FROM runs WHERE schedule_id=$1 AND id<>$2 AND status<>'skipped' AND created_at<=$3
 		ORDER BY created_at DESC,id DESC LIMIT 1`, *schedule, r.ID, r.CreatedAt).Scan(&basis, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, inputsNoBasis, nil
+		return nil, inputsBasisMissing, nil
 	}
 	if err != nil {
 		return nil, "", err
 	}
 	if status != domain.RunCompleted && status != domain.RunPartial {
 		// Still running, failed, cancelled or awaiting recovery.
-		return nil, inputsBasisNotUsable, nil
+		return nil, inputsBasisNotFinished + ":" + string(status), nil
 	}
 	var attemptID, builder string
 	var published time.Time
@@ -157,48 +196,70 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string) (*
 	if !fresh {
 		return nil, inputsBasisTooOld, nil
 	}
-	var basisKey *string
-	if err := tx.QueryRow(ctx, "SELECT inputs_digest FROM attempts WHERE id=$1", attemptID).Scan(&basisKey); err != nil {
+	var basisKey, basisSource, basisEnvironment *string
+	var basisRequest string
+	var basisRevision int64
+	if err := tx.QueryRow(ctx, `SELECT a.inputs_digest,a.inputs_source_digest,a.inputs_environment_digest,r.request_digest,r.project_revision
+		FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1`, attemptID).Scan(&basisKey, &basisSource, &basisEnvironment, &basisRequest, &basisRevision); err != nil {
 		return nil, "", err
 	}
-	if basisKey == nil || *basisKey != key {
+	if basisKey == nil {
 		// A basis analysed before inputs were recorded is never equal.
-		return nil, inputsChanged, nil
+		return nil, inputsBasisKeyMissing, nil
 	}
-	if ok, err := basisComplete(ctx, tx, basis); err != nil || !ok {
-		return nil, inputsBasisIncomplete, err
+	if *basisKey != key {
+		var parts []string
+		if *basisSource != p.SourceDigest {
+			parts = append(parts, "source")
+		}
+		if *basisEnvironment != p.EnvironmentDigest {
+			parts = append(parts, "environment")
+		}
+		if basisRequest != requestDigest {
+			parts = append(parts, "request")
+		}
+		if basisRevision != r.ProjectRevision {
+			parts = append(parts, "settings")
+		}
+		if len(parts) == 0 {
+			parts = append(parts, "other")
+		}
+		return nil, inputsChanged + ":" + strings.Join(parts, "+"), nil
+	}
+	if gap, err := basisGap(ctx, tx, basis); err != nil || gap != "" {
+		return nil, inputsBasisTaskGap + ":" + gap, err
 	}
 	// A partial report can be partial with every task succeeded: a review
 	// record refused, a required record missing, an AI review task without
 	// an accepted result, a test result not read. Its own limitations and
 	// AI review items decide.
-	if ok, _ := skipbasis.Report(reportStatus, body); !ok {
-		return nil, inputsBasisReportIncomplete, nil
+	if ok, why := skipbasis.Report(reportStatus, body); !ok {
+		return nil, inputsBasisReportGap + ":" + why, nil
 	}
 	return &basis, "", nil
 }
 
-// basisComplete reports whether every task of the basis run that did not
-// succeed ended for a reason the same inputs give again (skipbasis, an
-// allow-list): a failed, timed-out, cancelled or budget-exhausted task, and
-// any reason not on the list, can turn out differently, so the run
-// analyses again.
-func basisComplete(ctx context.Context, tx pgx.Tx, run string) (bool, error) {
-	rows, err := tx.Query(ctx, "SELECT status,COALESCE(reason,'') FROM tasks WHERE run_id=$1 AND status<>'succeeded'", run)
+// basisGap returns "status:reason" of the first task of the basis run that
+// did not succeed for a reason the same inputs give again (skipbasis, an
+// allow-list), or "" when there is none: a failed, timed-out, cancelled or
+// budget-exhausted task, and any reason not on the list, can turn out
+// differently, so the run analyses again.
+func basisGap(ctx context.Context, tx pgx.Tx, run string) (string, error) {
+	rows, err := tx.Query(ctx, "SELECT status,COALESCE(reason,'') FROM tasks WHERE run_id=$1 AND status<>'succeeded' ORDER BY key", run)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var status, reason string
 		if err := rows.Scan(&status, &reason); err != nil {
-			return false, err
+			return "", err
 		}
 		if !skipbasis.TaskGap(status, reason) {
-			return false, nil
+			return status + ":" + reason, nil
 		}
 	}
-	return true, rows.Err()
+	return "", rows.Err()
 }
 
 // loadRunSkip reads why the skipped run ended so (the attempt the controller

@@ -86,7 +86,8 @@ $$;
 -- 워커가 소스를 확보한 뒤 스냅샷을 고정하기 전에 보낸 두 digest(소스 내용, 분석 환경)와 controller가 더한
 -- 사실(run 요청, 프로젝트 설정 revision, 보고서 생성기 버전)로 만든 입력 키다. attempt마다 한 번 기록하고 바꾸지 않는다.
 -- inputs_decision은 controller가 같은 트랜잭션에서 정한 결과다: analyse(분석한다) 또는 skip(기준 run과 같아 생략).
--- inputs_basis_run_id는 skip일 때 보고서가 그대로 유효한 기준 run이다. 보존 정리나 프로젝트 삭제와 엮이지 않도록
+-- inputs_reason은 analyse일 때 생략하지 않은 이유의 코드다(예: inputs_changed:source, basis_report_not_repeatable:limitation:<code>).
+-- 내용이 아니라 코드만 담는다. inputs_basis_run_id는 skip일 때 보고서가 그대로 유효한 기준 run이다. 보존 정리나 프로젝트 삭제와 엮이지 않도록
 -- 외래키를 두지 않는다(같은 프로젝트의 run이며, 화면은 없어진 기준 run을 견딘다).
 
 ALTER TABLE attempts
@@ -95,13 +96,15 @@ ALTER TABLE attempts
     ADD COLUMN inputs_digest             text NULL CHECK (inputs_digest ~ '^[0-9a-f]{64}$'),
     ADD COLUMN inputs_decision           text NULL CHECK (inputs_decision IN ('analyse', 'skip')),
     ADD COLUMN inputs_basis_run_id       uuid NULL,
+    ADD COLUMN inputs_reason             text NULL CHECK (inputs_reason ~ '^[a-z0-9_.:+-]{1,200}$'),
     ADD COLUMN inputs_recorded_at        timestamptz NULL,
     ADD CONSTRAINT attempts_inputs_complete CHECK (
         (inputs_digest IS NULL) = (inputs_source_digest IS NULL)
         AND (inputs_digest IS NULL) = (inputs_environment_digest IS NULL)
         AND (inputs_digest IS NULL) = (inputs_decision IS NULL)
         AND (inputs_digest IS NULL) = (inputs_recorded_at IS NULL)
-        AND ((inputs_decision = 'skip') = (inputs_basis_run_id IS NOT NULL)));
+        AND ((inputs_decision = 'skip') = (inputs_basis_run_id IS NOT NULL))
+        AND ((inputs_reason IS NOT NULL) = coalesce(inputs_decision = 'analyse', false)));
 
 CREATE FUNCTION codeye_attempts_inputs_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -112,6 +115,7 @@ BEGIN
             OR NEW.inputs_environment_digest IS DISTINCT FROM OLD.inputs_environment_digest
             OR NEW.inputs_decision IS DISTINCT FROM OLD.inputs_decision
             OR NEW.inputs_basis_run_id IS DISTINCT FROM OLD.inputs_basis_run_id
+            OR NEW.inputs_reason IS DISTINCT FROM OLD.inputs_reason
             OR NEW.inputs_recorded_at IS DISTINCT FROM OLD.inputs_recorded_at) THEN
         RAISE EXCEPTION 'attempt inputs are already recorded' USING ERRCODE = 'CY002';
     END IF;

@@ -519,6 +519,23 @@ export const ko = {
     skipsOff: (own: boolean) => `바뀐 것이 없어도 매번 분석${own ? '' : ' (서비스 기본값)'}`,
     lastSkipped: '소스·도구·설정이 직전 분석과 같아 분석하지 않았습니다.',
     openBasis: '그대로 유효한 보고서 열기',
+    // Why the last scheduled run analysed instead of skipping (inputs_reason; the code's part before the first ':').
+    analysedBecause: (why: string) => `건너뛰지 않고 분석한 이유: ${why}`,
+    inputsReasons: {
+      not_scheduled: '예약 실행이 아님',
+      not_first_acquisition: '다시 실행한 시도',
+      switched_off: '건너뛰기를 꺼 둠',
+      basis_missing: '비교할 직전 분석이 없음',
+      basis_not_finished: '직전 실행이 끝나지 않았거나 실패함',
+      basis_no_report: '직전 실행의 보고서가 없음',
+      basis_builder_differs: '보고서 생성기가 바뀜',
+      basis_too_old: '직전 보고서가 최대 나이보다 오래됨',
+      basis_key_missing: '직전 분석에 입력 기록이 없음',
+      inputs_changed: '입력이 바뀜',
+      basis_task_not_repeatable: '직전 분석의 작업이 다시 나오지 않을 수 있는 이유로 끝남',
+      basis_report_not_repeatable: '직전 보고서에 다시 나오지 않을 수 있는 빈칸이 있음',
+      inputs_unknown: '워커가 입력을 보고하지 않음',
+    } as Record<string, string>,
     misfire: 'CODEYE가 꺼져 있는 동안 지난 예약',
     misfireLabels: {
       latest_once: '최신 1건만 실행 (기본)',

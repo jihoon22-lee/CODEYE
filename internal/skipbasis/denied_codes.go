@@ -21,7 +21,7 @@ var DeniedByDefault = []string{
 	"compile_db_generation_partial", "compile_db_generation_unavailable", "compile_db_generator_cmake",
 	"compile_db_not_written", "compile_db_unreadable", "compiler_warnings_ignored", "constraint_not_compared",
 	"contains_nul", "context_cancelled", "context_deadline", "contract_comparison_inconclusive",
-	"contract_comparison_omitted", "contracts_outside_verify_input", "controller_holds_no_snapshot_bytes",
+	"contract_comparison_omitted", "contracts_outside_verify_input",
 	"cppcheck_failed", "cppcheck_not_run", "credential_like_content", "declaration_unreadable",
 	"dependencies_partially_prepared", "dependencies_prepared", "dependency_budget_exhausted",
 	"dependency_cache_full", "dependency_cruiser_failed", "dependency_cruiser_source_unparsed",

@@ -279,6 +279,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 | `trigger` | 직접 요청 `{kind:"manual"}`, 예약 `{kind:"schedule", schedule_id, scheduled_for}`, GitHub 웹훅 `{kind:"github_webhook"}` |
 | `created_at`, `started_at`, `finished_at`, `duration_seconds` | 실행 기록의 같은 이름 필드와 같은 값이다. 요청 시각, 노드가 마지막 시도를 맡은 시각(그 전에는 null), 종료 상태인 run의 마지막 기록 시각(그 전에는 null), 둘 다 있을 때의 차이(초). 화면은 진행 중인 run의 경과 시간을 이 시각과 `progress.checked_at`(서버 시계)으로 계산한다. 대기 중인 run이 기다린 시간은 `progress.last_event_at`부터 센다(다시 대기열에 들어간 run은 그 이벤트가 대기 시작이다). |
 | `snapshot_id` | 고정된 snapshot이 없으면 null |
+| `inputs_reason` | 입력이 같은 예약 실행의 생략에서 이 run이 생략하지 않고 분석한 이유의 코드(예: `inputs_changed:source`, `basis_report_not_repeatable:limitation:analysis_artifact_missing`, `not_scheduled`, `inputs_unknown`). 생략했거나 아직 정하지 않았으면 null이다. 코드 목록은 [실행](EXECUTION.md#입력이-같은-예약-실행의-생략)에 있다. |
 | `skip` | `skipped` run에만 있다. `{reason: "inputs_unchanged", basis_run_id, basis_report}`이고 `basis_report`는 기준 run의 최신 리비전 `{revision, url}`(지워졌으면 null)이다. 생략된 run은 `completed`가 아니며 보고서를 복사하지 않는다([실행](EXECUTION.md#입력이-같은-예약-실행의-생략)). |
 | `quality_verdict`, `report` | 최신 게시 리비전의 판정과 `{revision, status, sha256, url}`. 판정은 저장된 보고서에서만 읽으며 run 상태로 추측하지 않는다. |
 | `progress.stage` | run 상태와 같다. 활성 분석 역할을 뜻하지 않는다. 세부 단계는 `progress.stages`다. |
@@ -417,7 +418,7 @@ data: {"run_id":"…"}
 
 cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_latest`·`skip`·`queue`), 놓친 예약 정책(`latest_once`·`skip`), occurrence 생성과 다중 controller 안전성, occurrence 상태·사유는 [실행](EXECUTION.md)에 있다. API에서 보이는 결과는 다음과 같다.
 
-- 목록의 `next_run_at`, `last_occurrence`(`scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`), `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다. `run_status`는 그 occurrence가 만든 run의 지금 상태이고, run이 입력이 같아 생략됐으면 `skipped`와 보고서가 그대로 유효한 `basis_run_id`다. 예약의 `skip_unchanged`는 예약 자체의 선택(`null`이면 없음), `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
+- 목록의 `next_run_at`, `last_occurrence`(`scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`, `inputs_reason`), `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다. `run_status`는 그 occurrence가 만든 run의 지금 상태이고, run이 입력이 같아 생략됐으면 `skipped`와 보고서가 그대로 유효한 `basis_run_id`다. 분석했으면 `inputs_reason`이 생략하지 않은 이유의 코드다. 예약의 `skip_unchanged`는 예약 자체의 선택(`null`이면 없음), `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
 - 예약이 만든 run은 `GET /runs/{id}`의 `trigger`가 `{kind:"schedule", schedule_id, scheduled_for}`이고 `run.queued` 이벤트도 같은 출처를 싣는다.
 - occurrence마다 예약의 actor 권한을 다시 검사하므로, 권한을 잃은 actor의 예약은 run을 만들지 않고 `skipped` occurrence로 남는다.
 

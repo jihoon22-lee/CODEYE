@@ -5,8 +5,11 @@
 // processes; it performs no analysis and its results are not findings.
 //
 // Mode is the first line of "codeye-fixture-mode" at the snapshot root:
-// succeed (default) | fail | partial | sleep | pause | unsupported; for
-// pause the second line is the number of seconds to work. Linux only
+// succeed (default) | fail | partial | sleep | pause | unsupported |
+// optional; for pause the second line is the number of seconds to work.
+// optional succeeds like succeed with its task not required: the fixture
+// writes no analysis record, so a required task leaves the report partial
+// with analysis_artifact_missing, which is never a skip basis (A97). Linux only
 // (/bin/sh). No network, no user-provided strings reach a shell.
 package fixture
 
@@ -45,7 +48,7 @@ func mode(job analysis.Job) string {
 	}
 	m := strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
 	switch m {
-	case "succeed", "fail", "partial", "sleep", "pause", "unsupported":
+	case "succeed", "fail", "partial", "sleep", "pause", "unsupported", "optional":
 		return m
 	}
 	return "succeed"
@@ -71,7 +74,7 @@ func pauseSeconds(job analysis.Job) int {
 
 func (handler) Plan(_ context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {
 	// The fixture's shell tasks stand in for tool runs (display stage only).
-	tasks := []analysis.TaskSpec{{Key: "fixture.scan", Required: true, Title: "fixture scan", Stage: domain.StageStaticAnalysis}}
+	tasks := []analysis.TaskSpec{{Key: "fixture.scan", Required: mode(job) != "optional", Title: "fixture scan", Stage: domain.StageStaticAnalysis}}
 	if mode(job) == "partial" {
 		tasks = append(tasks, analysis.TaskSpec{Key: "fixture.extra", Required: true, Title: "fixture extra", Stage: domain.StageStaticAnalysis})
 	}

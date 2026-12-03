@@ -272,7 +272,10 @@ def run(base, root, env):
         # --- TC-490: 입력이 같은 두 번째 예약 실행은 분석하지 않고 skipped로 끝난다 -----------------------
         # 실제 serve의 reconcile이 매분 예약을 run으로 만들고, 실제 워커가 소스 확보 뒤 입력 digest를
         # 보고하며, controller가 직전 예약 run의 키와 비교해 정한다(docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
-        (source / projects_dirs[2] / "codeye-fixture-mode").write_text("succeed\n")
+        # optional: the fixture writes no analysis record, so a required fixture task leaves every report partial
+        # with analysis_artifact_missing, which is never a skip basis. An optional task gives the report a real
+        # analysis's repeatable gaps (no model review, no code excerpts).
+        (source / projects_dirs[2] / "codeye-fixture-mode").write_text("optional\n")
         target = projects[2]
         schedule = session.request("POST", f"projects/{target}/schedules", {
             "cron": "* * * * *", "timezone": "UTC",
@@ -291,19 +294,32 @@ def run(base, root, env):
         analysed = wait_for("첫 예약 run 분석", lambda: final(first), children, timeout=90)
         assert analysed["status"] in ("completed", "partial") and analysed["snapshot_id"] and analysed.get("report"), analysed
         assert scalar(f"SELECT inputs_decision FROM attempts WHERE run_id='{first}'") == "analyse"
+        assert analysed["inputs_reason"] == "basis_missing", analysed
         second = wait_for("두 번째 예약 run", lambda: (scheduled_runs().split(",") + [None])[1], children, timeout=90)
         skipped = wait_for("두 번째 예약 run 종료", lambda: final(second), children, timeout=90)
         if skipped["status"] != "skipped":
             gaps = scalar(f"SELECT coalesce(string_agg(status || ':' || coalesce(reason, ''), ' '), '') FROM tasks WHERE run_id='{first}' AND status<>'succeeded'")
-            raise AssertionError(f"입력이 같은 예약 run이 분석됨: {skipped['status']}; 기준 run의 비성공 task: {gaps}")
+            decided = scalar(f"SELECT coalesce(string_agg(payload::text, ' '), '') FROM events WHERE run_id='{second}' AND type='inputs.identified'")
+            digests = scalar("SELECT coalesce(string_agg(run_id::text || ' ' || coalesce(inputs_decision, '-') || ' ' || coalesce(inputs_reason, '-') || ' src=' || "
+                             "coalesce(left(inputs_source_digest, 12), '-') || ' env=' || coalesce(left(inputs_environment_digest, 12), '-') || ' key=' || "
+                             f"coalesce(left(inputs_digest, 12), '-'), '; '), '') FROM attempts WHERE run_id IN ('{first}', '{second}')")
+            body = json.loads(scalar(f"SELECT convert_from(body, 'UTF8') FROM reports WHERE run_id='{first}' ORDER BY revision DESC LIMIT 1") or "{}")
+            coverage = body.get("coverage") or {}
+            review = coverage.get("ai_review") or {}
+            items = [f"{t.get('key')}:{t.get('task_status')}:{t.get('result')}:{t.get('reason')}"
+                     for t in (review.get("required_tasks") or []) + (review.get("optional_tasks") or [])]
+            raise AssertionError(f"입력이 같은 예약 run이 분석됨: {skipped['status']}; 결정: {decided}; attempt: {digests}; "
+                                 f"기준 run의 비성공 task: {gaps}; 기준 보고서 {body.get('status')} 한계 {body.get('limitations')} "
+                                 f"AI 검토 {items} 시험 {coverage.get('test_status')}")
         assert skipped["snapshot_id"] is None and skipped.get("report") is None and skipped["finished_at"], skipped
+        assert skipped["inputs_reason"] is None, skipped
         assert skipped["skip"]["reason"] == "inputs_unchanged" and skipped["skip"]["basis_run_id"] == first, skipped
         assert skipped["skip"]["basis_report"]["revision"] == analysed["report"]["revision"], skipped
         assert count(f"SELECT count(*) FROM tasks WHERE run_id='{second}'") == 0
         assert count(f"SELECT count(*) FROM reports WHERE run_id='{second}'") == 0
         assert scalar(f"SELECT status || ':' || cleanup_state FROM attempts WHERE run_id='{second}'") == "released:confirmed"
         listed = [s for s in session.request("GET", f"projects/{target}/schedules")["items"] if s["id"] == schedule["id"]][0]
-        assert listed["last_occurrence"]["state"] == "enqueued", listed
+        assert listed["last_occurrence"]["state"] == "enqueued" and listed["last_occurrence"]["inputs_reason"] is None, listed
         history = session.request("GET", f"projects/{target}/runs")["items"]
         row = [r for r in history if r["id"] == second][0]
         assert row["status"] == "skipped" and row["basis_run_id"] == first and not row["has_report"], row
@@ -317,6 +333,7 @@ def run(base, root, env):
         assert retried["retry"] == "new_run" and retried["id"] != second, retried
         forced = wait_for("다시 시도한 run 분석", lambda: final(retried["id"]), children, timeout=90)
         assert forced["status"] in ("completed", "partial") and forced["snapshot_id"] and forced["trigger"]["kind"] == "manual", forced
+        assert forced["inputs_reason"] == "not_scheduled", forced
         log("TC-490 unchanged scheduled run skipped with its basis; its retry analysed: ok")
 
         # 정상 종료: agent는 SIGINT로 워커 정리 후 0으로 끝나야 한다.

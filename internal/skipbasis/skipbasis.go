@@ -138,7 +138,12 @@ var Allowed = map[string]Category{
 	"ai_review_partial":           ReportGated,
 	"required_task_not_succeeded": ReportGated,
 
-	"metrics_not_defects":                        Note,
+	"metrics_not_defects": Note,
+	// No code excerpts in the report: the excerpts come from the same tool
+	// diagnostics and accepted review records, so the same inputs give the
+	// same (none); a lost excerpt upload drops only displayed text, never a
+	// finding. Every report without a diagnostic carries it.
+	"controller_holds_no_snapshot_bytes":         Note,
 	"in_source_suppressions_honored":             Note,
 	"function_end_lines_not_recorded":            Note,
 	"data_directories_excluded":                  Note,

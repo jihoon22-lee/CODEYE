@@ -147,6 +147,9 @@ type runView struct {
 	// Skip is set for a skipped run only: the reason and the run whose
 	// report still stands (A97).
 	Skip *runSkipView `json:"skip,omitempty"`
+	// InputsReason is why the run analysed instead of skipping as unchanged
+	// (A97): a code, null when it skipped or has not decided yet.
+	InputsReason *string `json:"inputs_reason"`
 }
 
 // runSkipView explains a skipped run. BasisReport is the basis run's newest
@@ -193,7 +196,8 @@ func runViewOf(v postgres.RunView) runView {
 		Trigger:              triggerView{Kind: postgres.TriggerManual},
 		Progress:             progressView{Stage: string(v.Status), CompletedTasks: v.CompletedTasks, LastEventAt: v.Stages.LastEventAt, CheckedAt: v.Stages.CheckedAt},
 		RawEvidenceRemovedAt: v.RawEvidenceRemovedAt,
-		PullRequest:          pullRequestViewOf(v.PullRequest)}
+		PullRequest:          pullRequestViewOf(v.PullRequest),
+		InputsReason:         v.InputsReason}
 	if k := v.Skip; k != nil {
 		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}
 		if k.BasisReportRevision != nil {

@@ -115,6 +115,22 @@ describe('schedule panel', () => {
     expect(second!.textContent).not.toContain(t.schedules.lastSkipped);
   });
 
+  it('says why the last scheduled run analysed instead of skipping', async () => {
+    const why = 'basis_report_not_repeatable:limitation:analysis_artifact_missing';
+    const analysed = { ...SCHEDULE, last_occurrence: { ...SCHEDULE.last_occurrence, run_status: 'partial', basis_run_id: null, inputs_reason: why } };
+    const off = { ...analysed, id: 'sch2', skip_unchanged: false, skips_unchanged: false };
+    const handler: Handler = () => json(200, { items: [analysed, off], can_manage: false });
+    const api = createApi({ fetch: mockFetch(handler).fetch, eventSource: null });
+    render(<SchedulePanel api={api} projectId="p1" />);
+    await flush();
+    const [first, second] = Array.from(document.querySelectorAll('.schedules > li'));
+    expect(first!.textContent).toContain(t.schedules.analysedBecause(t.schedules.inputsReasons.basis_report_not_repeatable!));
+    expect(first!.textContent).toContain(why);
+    expect(first!.textContent).not.toContain(t.schedules.lastSkipped);
+    // A schedule that never skips does not explain each analysis.
+    expect(second!.textContent).not.toContain(why);
+  });
+
   it('sends the schedule’s own choice only when one is picked', async () => {
     const m = mockFetch(call => call.method === 'POST' ? json(201, SCHEDULE) : json(200, { items: [], can_manage: true }));
     const api = createApi({ fetch: m.fetch, eventSource: null });

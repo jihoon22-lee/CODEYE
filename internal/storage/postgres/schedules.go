@@ -68,6 +68,8 @@ type Occurrence struct {
 	// that run ended skipped because its inputs were unchanged (A97).
 	RunStatus  *string
 	BasisRunID *string
+	// InputsReason is why that run analysed instead of skipping (A97).
+	InputsReason *string
 }
 
 // Schedule is a live schedule as shown to project members.
@@ -247,10 +249,11 @@ func (s *Store) CreateSchedule(ctx context.Context, actor, project, key string, 
 	})
 }
 
-const scheduleColumns = `s.id::text,s.project_id::text,s.actor_id::text,s.cron,s.timezone,s.overlap,s.misfire,s.enabled,s.run_request,s.version,s.next_at,s.created_at,s.updated_at,
+var scheduleColumns = `s.id::text,s.project_id::text,s.actor_id::text,s.cron,s.timezone,s.overlap,s.misfire,s.enabled,s.run_request,s.version,s.next_at,s.created_at,s.updated_at,
 	lo.scheduled_for,lo.state,lo.reason,lo.missed_from,lo.decided_at,lr.id::text,po.scheduled_for,po.missed_from,
 	s.skip_unchanged,COALESCE(s.skip_unchanged,(SELECT ss.schedule_skip_unchanged FROM service_settings ss WHERE ss.id=1),true),lr.status,
-	(SELECT la.inputs_basis_run_id::text FROM attempts la WHERE la.run_id=lr.id AND la.inputs_decision='skip' AND lr.status='skipped' LIMIT 1)`
+	(SELECT la.inputs_basis_run_id::text FROM attempts la WHERE la.run_id=lr.id AND la.inputs_decision='skip' AND lr.status='skipped' LIMIT 1),
+	CASE WHEN lr.id IS NOT NULL THEN ` + inputsReasonSQL("lr") + ` END`
 
 // scheduleFrom adds each schedule's latest decided occurrence (with its run)
 // and its pending occurrence.
@@ -270,10 +273,11 @@ func scanSchedule(row pgx.Row) (Schedule, error) {
 		lastRun               *string
 		pendingAt, pendMissed *time.Time
 		lastStatus, lastBasis *string
+		lastInputs            *string
 	)
 	if err := row.Scan(&sc.ID, &sc.ProjectID, &sc.ActorID, &sc.Cron, &sc.Timezone, &sc.Overlap, &sc.Misfire, &sc.Enabled, &raw, &sc.Version, &sc.NextAt, &sc.CreatedAt, &sc.UpdatedAt,
 		&lastAt, &lastState, &lastReason, &lastMissed, &lastDecided, &lastRun, &pendingAt, &pendMissed,
-		&sc.SkipUnchanged, &sc.SkipsUnchanged, &lastStatus, &lastBasis); err != nil {
+		&sc.SkipUnchanged, &sc.SkipsUnchanged, &lastStatus, &lastBasis, &lastInputs); err != nil {
 		return sc, err
 	}
 	canonical, err := domain.CanonicalJSON(raw)
@@ -283,7 +287,7 @@ func scanSchedule(row pgx.Row) (Schedule, error) {
 	sc.Run, sc.NextAt, sc.CreatedAt, sc.UpdatedAt = canonical, utc(sc.NextAt), sc.CreatedAt.UTC(), sc.UpdatedAt.UTC()
 	if lastAt != nil && lastState != nil {
 		sc.LastOccurrence = &Occurrence{ScheduledFor: lastAt.UTC(), State: *lastState, Reason: lastReason, MissedFrom: utc(lastMissed), DecidedAt: utc(lastDecided), RunID: lastRun,
-			RunStatus: lastStatus, BasisRunID: lastBasis}
+			RunStatus: lastStatus, BasisRunID: lastBasis, InputsReason: lastInputs}
 	}
 	if pendingAt != nil {
 		sc.Pending = &Occurrence{ScheduledFor: pendingAt.UTC(), State: OccurrencePending, MissedFrom: utc(pendMissed)}

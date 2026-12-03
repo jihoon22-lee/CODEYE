@@ -114,6 +114,19 @@ func (e *skipEnv) skipped(o Ownership) Run {
 	return r
 }
 
+// why is the run view's reason the run analysed instead of skipping.
+func (e *skipEnv) why(run string) string {
+	e.t.Helper()
+	v, err := e.s.GetRunView(e.ctx, e.user, run)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if v.InputsReason == nil {
+		return "<none>"
+	}
+	return *v.InputsReason
+}
+
 func decision(r nodeproto.EventResponse) string {
 	if r.InputsDecision == nil {
 		return "<none>"
@@ -215,16 +228,25 @@ func TestTC491ChangedInputsAnalyse(t *testing.T) {
 	e := newSkipEnv(t)
 	o, run := e.fire()
 	e.inputs(o, sourceA, envA)
+	if got := e.why(run); got != "basis_missing" {
+		t.Fatalf("first fire reason: %s", got)
+	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 
 	o, run = e.fire()
 	if got := decision(e.inputs(o, sourceB, envA)); got != "analyse" {
 		t.Fatalf("changed source: %s", got)
 	}
+	if got := e.why(run); got != "inputs_changed:source" {
+		t.Fatalf("changed source reason: %s", got)
+	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 	o, run = e.fire()
 	if got := decision(e.inputs(o, sourceB, envB)); got != "analyse" {
 		t.Fatalf("changed environment: %s", got)
+	}
+	if got := e.why(run); got != "inputs_changed:environment" {
+		t.Fatalf("changed environment reason: %s", got)
 	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 	prev := run
@@ -242,7 +264,16 @@ func TestTC491ChangedInputsAnalyse(t *testing.T) {
 	if got := decision(e.inputs(o, sourceB, envB)); got != "analyse" {
 		t.Fatalf("changed settings: %s", got)
 	}
+	if got := e.why(run); got != "inputs_changed:settings" {
+		t.Fatalf("changed settings reason: %s", got)
+	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+	// The schedule list's last occurrence says the same.
+	list, _, err := e.s.ListSchedules(e.ctx, e.user, e.project.ID)
+	if err != nil || len(list) != 1 || list[0].LastOccurrence == nil || list[0].LastOccurrence.InputsReason == nil ||
+		*list[0].LastOccurrence.InputsReason != "inputs_changed:settings" {
+		t.Fatalf("schedule list reason: %+v %v", list, err)
+	}
 }
 
 // TC-492: never skip on a basis that is not a full, trustworthy result: a
@@ -277,6 +308,14 @@ func TestTC492UntrustworthyBasisAnalyses(t *testing.T) {
 		}
 		if got != c.next {
 			t.Fatalf("%s: %s, want %s", c.name, got, c.next)
+		}
+		// The stored reason names the basis's gap (or its other builder).
+		want := "basis_task_not_repeatable:" + c.status + ":" + c.reason
+		if c.builder != report.BuilderVersion {
+			want = "basis_builder_differs"
+		}
+		if got == "analyse" && e.why(run) != want {
+			t.Fatalf("%s reason: %s, want %s", c.name, e.why(run), want)
 		}
 		if got == "analyse" {
 			e.analyse(o, run, "succeeded", "", report.BuilderVersion)
@@ -334,6 +373,9 @@ func TestTC493SkipSwitchesAndManualRuns(t *testing.T) {
 	if got := decision(e.inputs(owner(e.n, c), sourceA, envA)); got != "analyse" {
 		t.Fatalf("manual run: %s", got)
 	}
+	if got := e.why(c.Lease.RunID); got != "not_scheduled" {
+		t.Fatalf("manual run reason: %s", got)
+	}
 	e.analyse(owner(e.n, c), c.Lease.RunID, "succeeded", "", report.BuilderVersion)
 
 	admin := Principal{operator: true}
@@ -343,6 +385,9 @@ func TestTC493SkipSwitchesAndManualRuns(t *testing.T) {
 	o, run = e.fire()
 	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" {
 		t.Fatalf("service default off: %s", got)
+	}
+	if got := e.why(run); got != "switched_off" {
+		t.Fatalf("service default off reason: %s", got)
 	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 	prev := run
@@ -425,12 +470,12 @@ func TestTC492PartialReportWithSucceededTasksAnalyses(t *testing.T) {
 	partial := func(limitation, review string) string {
 		return `{"status":"partial","limitations":["` + limitation + `"],"coverage":{"test_status":"not_run","ai_review":{"required_tasks":[` + review + `]}}}`
 	}
-	cases := []struct{ name, body string }{
-		{"review record refused (lineage)", partial("review_lineage_mismatch", "")},
-		{"review record rejected", partial("artifact_rejected:review.code", `{"key":"review.code","task_status":"succeeded","result":"result_rejected"}`)},
-		{"required record not decoded", partial("analysis_artifact_missing:analysis.go", "")},
-		{"AI review result missing", partial("ai_review_partial", `{"key":"review.code","task_status":"succeeded","result":"result_missing"}`)},
-		{"test result not passed", partial("test_execution_unverified:test.go", "")},
+	cases := []struct{ name, body, why string }{
+		{"review record refused (lineage)", partial("review_lineage_mismatch", ""), "limitation:review_lineage_mismatch"},
+		{"review record rejected", partial("artifact_rejected:review.code", `{"key":"review.code","task_status":"succeeded","result":"result_rejected"}`), "limitation:artifact_rejected"},
+		{"required record not decoded", partial("analysis_artifact_missing:analysis.go", ""), "limitation:analysis_artifact_missing"},
+		{"AI review result missing", partial("ai_review_partial", `{"key":"review.code","task_status":"succeeded","result":"result_missing"}`), "ai_review:result_missing"},
+		{"test result not passed", partial("test_execution_unverified:test.go", ""), "limitation:test_execution_unverified"},
 	}
 	// The control: the same shape with a repeatable gap is a basis.
 	o, run := e.fire()
@@ -449,6 +494,9 @@ func TestTC492PartialReportWithSucceededTasksAnalyses(t *testing.T) {
 		o, run = e.fire()
 		if got := decision(e.inputs(o, src, envA)); got != "analyse" {
 			t.Fatalf("%s: %s", c.name, got)
+		}
+		if got, want := e.why(run), "basis_report_not_repeatable:"+c.why; got != want {
+			t.Fatalf("%s reason: %s, want %s", c.name, got, want)
 		}
 		e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 		// The next fire compares with that completed run; change the
@@ -478,15 +526,25 @@ func TestTC494NeverSkipBases(t *testing.T) {
 	if got := decision(e.inputs(o2, sourceA, envA)); got != "analyse" {
 		t.Fatalf("running basis: %s", got)
 	}
+	if got := e.why(c.Lease.RunID); got != "basis_not_finished:preparing" {
+		t.Fatalf("running basis reason: %s", got)
+	}
 	e.analyse(o1, run1, "succeeded", "", report.BuilderVersion)
 	e.analyse(o2, c.Lease.RunID, "succeeded", "", report.BuilderVersion)
 
-	// A basis analysed before inputs were recorded has no key.
+	// A basis analysed before inputs were recorded has no key; it fixed a
+	// snapshot without a decision, so its own reason is inputs_unknown.
 	o, run := e.fire()
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+	if got := e.why(run); got != "inputs_unknown" {
+		t.Fatalf("run without inputs reason: %s", got)
+	}
 	o, run = e.fire()
 	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" {
 		t.Fatalf("basis without a key: %s", got)
+	}
+	if got := e.why(run); got != "basis_key_missing" {
+		t.Fatalf("basis without a key reason: %s", got)
 	}
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 

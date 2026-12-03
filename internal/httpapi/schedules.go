@@ -28,6 +28,8 @@ type occurrenceView struct {
 	// run whose report still stands when the run ended skipped (A97).
 	RunStatus  *string `json:"run_status"`
 	BasisRunID *string `json:"basis_run_id"`
+	// InputsReason is why that run analysed instead of skipping (A97).
+	InputsReason *string `json:"inputs_reason"`
 }
 
 type pendingView struct {
@@ -61,7 +63,7 @@ func scheduleViewOf(s postgres.Schedule) scheduleView {
 		Run: s.Run, Version: s.Version, SkipUnchanged: s.SkipUnchanged, SkipsUnchanged: s.SkipsUnchanged, NextRunAt: s.NextAt, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt}
 	if o := s.LastOccurrence; o != nil {
 		v.LastOccurrence = &occurrenceView{ScheduledFor: o.ScheduledFor, State: o.State, Reason: o.Reason, MissedFrom: o.MissedFrom, DecidedAt: o.DecidedAt, RunID: o.RunID,
-			RunStatus: o.RunStatus, BasisRunID: o.BasisRunID}
+			RunStatus: o.RunStatus, BasisRunID: o.BasisRunID, InputsReason: o.InputsReason}
 	}
 	if p := s.Pending; p != nil {
 		v.Pending = &pendingView{ScheduledFor: p.ScheduledFor, MissedFrom: p.MissedFrom}

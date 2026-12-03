@@ -3131,10 +3131,14 @@ components:
         enabled: {type: boolean}
         run: {$ref: '#/components/schemas/ScheduleRun'}
         skip_unchanged: {type: [boolean, 'null'], description: true·false로 고르거나 null로 서비스 기본값에 되돌린다}
+    InputsReason:
+      type: [string, 'null']
+      pattern: '^[a-z0-9_.:+-]{1,200}$'
+      description: '입력이 같은 예약 실행의 생략(A97)에서 이 run이 생략하지 않고 분석한 이유의 코드. 예: inputs_changed:source, basis_report_not_repeatable:limitation:<코드>, basis_task_not_repeatable:<상태>:<사유>, not_scheduled, switched_off, basis_missing, basis_too_old, inputs_unknown. 내용이 아니라 코드만 담는다. 생략했거나 아직 정하지 않았으면 null'
     ScheduleOccurrence:
       type: object
       additionalProperties: false
-      required: [scheduled_for, state, reason, missed_from, decided_at, run_id, run_status, basis_run_id]
+      required: [scheduled_for, state, reason, missed_from, decided_at, run_id, run_status, basis_run_id, inputs_reason]
       properties:
         scheduled_for: {type: string, format: date-time}
         state: {enum: [enqueued, skipped, coalesced, cancelled]}
@@ -3148,6 +3152,7 @@ components:
         run_id: {type: [string, 'null'], description: enqueued일 때 만든 run}
         run_status: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/RunStatus'}], description: 그 run의 지금 상태. run이 없으면 null}
         basis_run_id: {type: [string, 'null'], description: run이 skipped이면 보고서가 그대로 유효한 이전 run, 아니면 null}
+        inputs_reason: {$ref: '#/components/schemas/InputsReason'}
     Schedule:
       type: object
       additionalProperties: false
@@ -3204,6 +3209,7 @@ components:
         snapshot_id: {type: [string, 'null']}
         quality_verdict: {enum: [attention_required, no_actionable_findings, inconclusive, null]}
         pull_request: {$ref: '#/components/schemas/RunPullRequest', description: pull request run에만 있다}
+        inputs_reason: {$ref: '#/components/schemas/InputsReason'}
         skip:
           type: object
           additionalProperties: false

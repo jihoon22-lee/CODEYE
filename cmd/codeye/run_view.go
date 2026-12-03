@@ -152,6 +152,10 @@ func printRunStatus(out io.Writer, v postgres.RunView, project string) {
 		fmt.Fprintln(out, "trigger  webhook")
 	default:
 		fmt.Fprintf(out, "trigger  schedule %s\n", o.ScheduleID)
+		// Why a scheduled run analysed instead of skipping as unchanged.
+		if v.InputsReason != nil {
+			fmt.Fprintf(out, "inputs   analysed, not skipped: %s\n", *v.InputsReason)
+		}
 	}
 	switch k := v.Skip; {
 	case v.LatestReport != nil:

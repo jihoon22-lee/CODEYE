@@ -256,7 +256,7 @@ export type AddSourceRootBody = { path: string; label?: string; everyone?: boole
 // ---- schedules (members list; managers create and delete) ----
 // run_status is the occurrence's run now; a skipped run names the run whose report stands (basis_run_id).
 export type ScheduleOccurrence = { scheduled_for: string; state: string; reason: string | null; missed_from: string | null; decided_at: string; run_id: string | null;
-  run_status?: string | null; basis_run_id?: string | null };
+  run_status?: string | null; basis_run_id?: string | null; inputs_reason?: string | null };
 export type Schedule = {
   id: string;
   project_id: string;
@@ -931,7 +931,8 @@ function parseOccurrence(v: unknown): ScheduleOccurrence {
   const o = rec(v);
   return { scheduled_for: date(o.scheduled_for), state: str(o.state), reason: nullableStr(o.reason), missed_from: nullableDate(o.missed_from), decided_at: date(o.decided_at), run_id: nullableStr(o.run_id),
     ...(o.run_status === undefined ? {} : { run_status: nullableStr(o.run_status) }),
-    ...(o.basis_run_id === undefined ? {} : { basis_run_id: nullableStr(o.basis_run_id) }) };
+    ...(o.basis_run_id === undefined ? {} : { basis_run_id: nullableStr(o.basis_run_id) }),
+    ...(o.inputs_reason === undefined ? {} : { inputs_reason: nullableStr(o.inputs_reason) }) };
 }
 function bool(v: unknown): boolean {
   if (typeof v !== 'boolean') throw new TypeError('boolean');

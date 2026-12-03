@@ -79,6 +79,8 @@ function ScheduleItem({ api, projectId, item, canManage, archived, onChanged }: 
     </p>}
     {last?.run_status === 'skipped' && <p className="small">{s.lastSkipped}
       {last.basis_run_id && <> <a href={formatRoute({ view: 'run', projectId, runId: last.basis_run_id, baseline: null })}>{s.openBasis}</a></>}</p>}
+    {last?.inputs_reason && item.skips_unchanged !== false && <p className="small">
+      {s.analysedBecause(label(s.inputsReasons, last.inputs_reason.split(':')[0]!))} <code>{shorten(last.inputs_reason, 120)}</code></p>}
     {item.pending_occurrence && <p className="small">{s.pending(formatInstant(item.pending_occurrence.scheduled_for))}</p>}
     {canManage && (step === 'idle'
       ? <button type="button" onClick={() => setStep('confirm')}>{s.delete}</button>

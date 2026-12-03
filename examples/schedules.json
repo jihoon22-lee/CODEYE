@@ -27,7 +27,8 @@
         "decided_at": "2026-11-18T03:00:01Z",
         "run_id": "7b3e9c14-2f6a-4d8b-9e01-5c4a3f2d1e60",
         "run_status": "running",
-        "basis_run_id": null
+        "basis_run_id": null,
+        "inputs_reason": "inputs_changed:source"
       },
       "pending_occurrence": null
     },
@@ -58,7 +59,8 @@
         "decided_at": "2026-11-17T07:30:02Z",
         "run_id": null,
         "run_status": null,
-        "basis_run_id": null
+        "basis_run_id": null,
+        "inputs_reason": null
       },
       "pending_occurrence": null
     },
@@ -89,7 +91,8 @@
         "decided_at": "2026-11-18T00:00:01Z",
         "run_id": "9d1f3b5a-7c9e-4b2d-8f4a-6c8e0a2b4d71",
         "run_status": "skipped",
-        "basis_run_id": "5a1c3e7f-9b2d-4e6a-8c0f-1d3b5a7c9e24"
+        "basis_run_id": "5a1c3e7f-9b2d-4e6a-8c0f-1d3b5a7c9e24",
+        "inputs_reason": null
       },
       "pending_occurrence": null
     }

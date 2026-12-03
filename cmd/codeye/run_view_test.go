@@ -170,4 +170,13 @@ func TestRunStatusShowsSkippedRun(t *testing.T) {
 	if !strings.Contains(out.String(), "has no report any more") {
 		t.Fatalf("basis gone:\n%s", out.String())
 	}
+	// A scheduled run that analysed says why it did not skip.
+	why := "basis_report_not_repeatable:limitation:analysis_artifact_missing"
+	analysed := postgres.RunView{Run: postgres.Run{ID: domain.NewID(), ProjectID: domain.NewID(), Status: domain.RunPartial},
+		Origin: &postgres.RunOrigin{ScheduleID: domain.NewID()}, InputsReason: &why}
+	out.Reset()
+	printRunStatus(&out, analysed, "demo")
+	if !strings.Contains(out.String(), "inputs   analysed, not skipped: "+why) {
+		t.Fatalf("analysed reason:\n%s", out.String())
+	}
 }

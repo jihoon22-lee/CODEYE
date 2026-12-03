@@ -579,6 +579,10 @@ type RunView struct {
 	// Skip is set for a skipped run: why, and the run whose report still
 	// stands (A97).
 	Skip *RunSkip
+	// InputsReason is why the run analysed instead of skipping (A97): a
+	// code such as inputs_changed:source or not_scheduled; nil when it
+	// skipped or has not decided yet.
+	InputsReason *string
 }
 
 // RunSkip explains a skipped run. BasisRunID is the schedule's previous run
@@ -653,6 +657,9 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 		if v.Skip, err = loadRunSkip(ctx, tx, id); err != nil {
 			return v, err
 		}
+	}
+	if err = tx.QueryRow(ctx, "SELECT "+inputsReasonSQL("r")+" FROM runs r WHERE r.id=$1", id).Scan(&v.InputsReason); err != nil {
+		return v, err
 	}
 	if r.Status != domain.RunQueued {
 		return v, nil
