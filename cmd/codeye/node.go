@@ -340,6 +340,9 @@ func pythonConsumers(cfg builtin.Config, missing []builtin.Unavailable) bool {
 }
 
 func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
+	// The build hash is of the image this process runs (A97), taken before
+	// anything can replace the file on disk.
+	primeWorkerBuild()
 	model := &instanceModelCaller{}
 	tools := &workerRuntimePaths{caller: model}
 	return workerrun.Main(ctx, workerrun.Config{In: in, Out: out, Stderr: stderr,

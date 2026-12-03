@@ -123,8 +123,7 @@ CREATE TRIGGER attempts_inputs_guard
     BEFORE UPDATE ON attempts
     FOR EACH ROW EXECUTE FUNCTION codeye_attempts_inputs_guard();
 
--- 기준 run을 찾을 때 그 run의 보고서 attempt를 읽는다.
-CREATE INDEX attempts_inputs_digest_idx ON attempts (inputs_digest) WHERE inputs_digest IS NOT NULL;
+-- 기준 run의 키는 그 보고서의 attempt를 기본 키로 읽으므로 따로 색인을 두지 않는다.
 
 -- ---------------------------------------------------------------------------
 -- 예약과 서비스의 생략 설정

@@ -17,23 +17,38 @@ import (
 // analyses; a scheduled run whose inputs equal its schedule's previous run
 // ends skipped without a snapshot, task or report.
 
-// jobInputs are the job's analysis choices that enter the environment
-// digest. The source location is hashed, never sent.
-type jobInputs struct {
-	Profile                string                 `json:"profile"`
-	Scope                  json.RawMessage        `json:"scope"`
-	AllowModelReview       bool                   `json:"allow_model_review"`
-	AllowRepositoryCode    bool                   `json:"allow_repository_code"`
-	AllowDependencyFetch   bool                   `json:"allow_dependency_fetch"`
-	ModelReviewWithheld    bool                   `json:"model_review_withheld"`
-	RepositoryCodeWithheld bool                   `json:"repository_code_withheld"`
-	SourceKind             string                 `json:"source_kind"`
-	SourceRoot             string                 `json:"source_root"`
-	SourcePath             string                 `json:"source_path"`
-	Repository             string                 `json:"repository"`
-	Branch                 string                 `json:"branch"`
-	PullRequest            *domain.PullRequestJob `json:"pull_request"`
-	SourceExcerptEditions  []string               `json:"source_excerpt_editions"`
+// jobFields says, for every field of workerproto.Job, how the environment
+// digest treats it: "kept" is hashed as the job carries it, anything else
+// is why the value is left out. A field added to the job fails
+// TestJobFieldsDecided until it is listed here.
+var jobFields = map[string]string{
+	"AllowModelReview":       "kept",
+	"AllowRepositoryCode":    "kept",
+	"AllowDependencyFetch":   "kept",
+	"ModelReviewWithheld":    "kept",
+	"RepositoryCodeWithheld": "kept",
+	"Header":                 "per-message envelope",
+	"Attempt":                "per attempt",
+	"Profile":                "kept",
+	"Scope":                  "kept",
+	"Resources":              "the claim's reservation, not a result",
+	"Source":                 "kept, except its protected directories (a guard that refuses a folder, not a result)",
+	"Snapshot":               "a pinned rerun is never skipped",
+	"RunVersion":             "per claim",
+	"PullRequest":            "kept",
+	"SourceExcerptEditions":  "kept",
+}
+
+// jobInputs is the job without its per-attempt and per-claim fields
+// (jobFields).
+func jobInputs(job *workerproto.Job) workerproto.Job {
+	j := *job
+	j.Header, j.Attempt, j.Resources, j.Snapshot, j.RunVersion = workerproto.Header{}, workerproto.AttemptRef{}, nil, nil, 0
+	j.Source.ProtectedDirs = nil
+	if len(j.Scope) == 0 {
+		j.Scope = json.RawMessage("null")
+	}
+	return j
 }
 
 // environmentDigest is the SHA-256 of the canonical JSON of the node's
@@ -42,18 +57,11 @@ func environmentDigest(env json.RawMessage, job *workerproto.Job) (string, error
 	if len(env) == 0 {
 		return "", errors.New("no environment facts")
 	}
-	scope := job.Scope
-	if len(scope) == 0 {
-		scope = json.RawMessage("null")
-	}
 	doc := struct {
 		Version int             `json:"version"`
 		Node    json.RawMessage `json:"node"`
-		Job     jobInputs       `json:"job"`
-	}{Version: 1, Node: env, Job: jobInputs{Profile: job.Profile, Scope: scope, AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode,
-		AllowDependencyFetch: job.AllowDependencyFetch, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld,
-		SourceKind: job.Source.Kind, SourceRoot: job.Source.ApprovedRoot, SourcePath: job.Source.RelativePath, Repository: job.Source.RepositoryURL,
-		Branch: job.Source.Branch, PullRequest: job.PullRequest, SourceExcerptEditions: job.SourceExcerptEditions}}
+		Job     workerproto.Job `json:"job"`
+	}{Version: 2, Node: env, Job: jobInputs(job)}
 	encoded, err := json.Marshal(doc)
 	if err != nil {
 		return "", err

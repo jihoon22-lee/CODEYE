@@ -310,7 +310,11 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		// Nothing that could change the result changed since the schedule's
 		// previous run: no snapshot is fixed, so the fresh copy is not kept.
 		if job.Snapshot == nil && a.snapshot.Root != "" {
-			_ = source.Remove(a.snapshot.Root)
+			// A copy left behind takes space but changes no result; the
+			// node's retention cleanup (codeye cleanup) reclaims it. Say so.
+			if err := source.Remove(a.snapshot.Root); err != nil {
+				w.log("warn", "skipped_snapshot_not_removed", "")
+			}
 		}
 		return nodeproto.OutcomeSkipped, nodeproto.ReasonInputsUnchanged, nil
 	}

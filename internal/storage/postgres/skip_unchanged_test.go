@@ -548,3 +548,24 @@ func TestTC494NeverSkipBases(t *testing.T) {
 		t.Fatalf("webhook run: %s", got)
 	}
 }
+
+// A skipped run has no report, so the comparison's default baseline of a
+// later run passes over it to the analysed run before it.
+func TestComparisonBaselinePassesOverSkippedRuns(t *testing.T) {
+	e := newSkipEnv(t)
+	o, first := e.fire()
+	e.inputs(o, sourceA, envA)
+	e.analyse(o, first, "succeeded", "", report.BuilderVersion)
+	o, skipped := e.fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "skip "+first {
+		t.Fatalf("second fire: %s", got)
+	}
+	e.skipped(o)
+	o, third := e.fire()
+	e.inputs(o, sourceB, envA)
+	e.analyse(o, third, "succeeded", "", report.BuilderVersion)
+	ref, err := e.s.DefaultBaseline(e.ctx, e.user, third)
+	if err != nil || ref == nil || ref.RunID != first {
+		t.Fatalf("baseline %+v %v; skipped run %s", ref, err, skipped)
+	}
+}

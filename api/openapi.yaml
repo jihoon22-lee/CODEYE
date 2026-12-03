@@ -381,7 +381,7 @@ paths:
         프로젝트의 실행 기록을 최신순(요청 시각, ID)으로 돌려준다. 프로젝트를 읽을 수 있는 사람(viewer 이상)이 읽고 비구성원은 404다.
         상태는 run 행, 시각은 run의 이벤트, 품질 판정은 게시된 최신 보고서에서 온다. started_at은 노드가 마지막 시도를 맡은 시각(같은
         스냅샷으로 다시 실행한 run은 결과를 만든 시도),
-        finished_at은 종료 상태(completed, partial, failed, cancelled)인 run의 마지막 기록 시각이며 그 전에는 null이다.
+        finished_at은 종료 상태(completed, partial, failed, cancelled, skipped)인 run의 마지막 기록 시각이며 그 전에는 null이다. skipped run에만 basis_run_id가 있다.
       parameters:
         - {name: cursor, in: query, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
