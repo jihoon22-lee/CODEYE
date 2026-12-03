@@ -159,7 +159,7 @@ function TrendTable({ points, href, compareHref }: { points: TrendPoint[]; href:
         </> : <td role="cell" data-label={c.added} colSpan={3}>{t.withheld}: {reasonText(p.not_comparable_reason ?? '')}</td>}
         <td role="cell" data-label={c.duration}>{durationText(p) ?? t.noValue}</td>
         <td role="cell" data-label={c.baseline}>{p.baseline === null ? t.noValue : <>
-          <a href={href({ ...p, run_id: p.baseline.run_id })}>{base ? t.baselineRun(runName(base)) : t.baselineOutside}</a>
+          <a href={href({ ...p, run_id: p.baseline.run_id })}>{base ? runName(base) : t.baselineOutside}</a>
           {p.change && <><br /><a href={compareHref(p)} aria-label={t.openComparisonOf(runName(p.created_at))}>{t.openComparison}</a></>}
         </>}</td>
       </tr>;

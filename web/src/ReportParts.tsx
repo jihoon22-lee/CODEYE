@@ -243,9 +243,15 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup, issu
     <div className="card report-card report-finding" data-linked={linked || undefined}>
       <details data-finding-id={f.id} name={detailGroup} className="finding-card">
         <summary>
-          <strong>{f.displayTitle ?? f.title}</strong>
-          {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
-          <IssueBadge issue={issue} />
+          {/* In an index row the summary is a three-column grid (item, state, location): the
+              badges stay in the item cell so they never push the state and location over. */}
+          {detailGroup ? <span className="report-index-title"><strong>{f.displayTitle ?? f.title}</strong>
+            {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
+            <IssueBadge issue={issue} /></span> : <>
+            <strong>{f.displayTitle ?? f.title}</strong>
+            {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
+            <IssueBadge issue={issue} />
+          </>}
           {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)}{f.citedTextAbsent && <> · {t.reading.citedTextAbsent}</>} · {label(t.severity, f.severity)}
             {secondaryReviewFinding(f) && <small className="report-item-category">{t.reading.secondary}</small>}</span>
             <span className="report-index-location">{location ? <code>{location}</code> : '—'}</span></> : <span>

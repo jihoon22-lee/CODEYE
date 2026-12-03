@@ -47,7 +47,6 @@ export const trendKo = {
   partialBaseline: '기준 실행은 일부 완료',
   newLeftOut: (n: number) => `기준 실행이 같은 조건으로 볼 수 없던 새 항목 ${n}개`,
   unverified: (n: number) => `사라졌지만 해결을 확인하지 못한 것 ${n}개`,
-  baselineRun: (at: string) => `${at} 실행`,
   baselineOutside: '목록 밖의 실행',
   openComparison: '비교 보기',
   openComparisonOf: (run: string) => `${run}의 비교 보기`,

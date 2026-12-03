@@ -508,7 +508,7 @@ test('published report exposes the same counts, evidence and revision in the bro
     const section = report.locator('#report-section-' + key);
     const indexed = section.locator('button.report-finding-select').filter({ hasText: item.title }).first();
     const card = await indexed.count() ? section.locator('.report-workbench-detail') :
-      section.locator('details.finding-card').filter({has: page.locator('summary > strong').getByText(item.title, {exact:true})}).first();
+      section.locator('details.finding-card').filter({has: page.locator('summary > strong, summary > .report-index-title > strong').getByText(item.title, {exact:true})}).first();
     if (await indexed.count()) await indexed.press('Enter');
     else await card.locator('summary').first().click();
     await expect(card.getByText(item.impact, {exact:true}).first()).toBeVisible();
