@@ -45,6 +45,10 @@ const (
 	// belongs to replaced tools and is removed when the project's cache is
 	// prepared. Far beyond any attempt's length.
 	staleKeyAge = 7 * 24 * time.Hour
+	// entryUseGrace: entries whose modification time is this much older
+	// than the previous attempt's start were not used by it (the caches
+	// refresh the time at most hourly; ten minutes of margin).
+	entryUseGrace = time.Hour + 10*time.Minute
 )
 
 // ToolsKey names the executables' identity: their resolved path, size and
@@ -96,9 +100,6 @@ func Prepare(root, projectID, key string) (Prepared, error) {
 		return Prepared{}, errors.New("build cache directory is not a directory")
 	}
 	now := time.Now()
-	if err := touch(filepath.Join(project, usedFile), now); err != nil {
-		return Prepared{}, err
-	}
 	dir := filepath.Join(project, key)
 	var p Prepared
 	p.Dir = dir
@@ -107,7 +108,13 @@ func Prepare(root, projectID, key string) (Prepared, error) {
 			return Prepared{}, errors.New("build cache directory is not a directory")
 		}
 		p.Warm = true
+		if prev := lastUsed(dir); !prev.IsZero() {
+			trimUnused(dir, prev.Add(-entryUseGrace))
+		}
 		p.BytesBefore = Size(dir)
+	}
+	if err := touch(filepath.Join(project, usedFile), now); err != nil {
+		return Prepared{}, err
 	}
 	for _, d := range []string{"go", "staticcheck"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
@@ -126,6 +133,34 @@ func touch(p string, t time.Time) error {
 		return err
 	}
 	return os.Chtimes(p, t, t)
+}
+
+// trimUnused removes the cache entries (files named <hash>-a and <hash>-d
+// in the go and staticcheck caches) last used before cutoff. Both caches set
+// an entry's modification time when it is used, at most once an hour, so
+// with cutoff an hour and more before the previous attempt began, what that
+// attempt used stays. The rest would mostly be the analysed packages' own
+// entries: their keys include the package directory, and every attempt
+// works in a new copy, so they are never read again (measured: about a
+// quarter of the cache per attempt on this repository). A removed entry
+// that some other attempt still wanted is only recomputed: a missing entry
+// is a cache miss for both tools.
+func trimUnused(dir string, cutoff time.Time) {
+	for _, sub := range []string{"go", "staticcheck"} {
+		_ = filepath.WalkDir(filepath.Join(dir, sub), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			name := d.Name()
+			if !strings.HasSuffix(name, "-a") && !strings.HasSuffix(name, "-d") {
+				return nil
+			}
+			if info, err := d.Info(); err == nil && info.ModTime().Before(cutoff) {
+				_ = os.Remove(p)
+			}
+			return nil
+		})
+	}
 }
 
 // removeStaleKeys removes the project's other tools key directories whose

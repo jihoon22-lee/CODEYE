@@ -305,7 +305,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	spec := func(exe string, args ...string) executor.Spec {
 		return executor.Spec{Executable: exe, Args: args, WorkspaceRoot: workspace, Dir: filepath.Join(workspace, filepath.FromSlash(pt.Module)),
 			ProtectedRoots: protected, TempParent: dirs["tmp"], Env: env, Timeout: a.cfg.Timeout,
-			StdoutLimit: a.cfg.StdoutLimit, StderrLimit: a.cfg.StderrLimit, Redact: govet.RedactForms(roots)}
+			StdoutLimit: a.cfg.StdoutLimit, StderrLimit: a.cfg.StderrLimit, Redact: append(govet.RedactForms(roots), govet.BuildCacheRedact(job)...)}
 	}
 	goExe := goh.Executable()
 	steps := []struct {

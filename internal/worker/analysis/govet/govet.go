@@ -315,7 +315,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 		roots = append(roots, r)
 	}
 	in.WorkspaceRoots, in.Windows = roots, runtime.GOOS == "windows"
-	redact := redactForms(roots)
+	redact := append(redactForms(roots), BuildCacheRedact(job)...)
 	// GOROOT is not a protected root: the executor refuses executables inside one.
 	protected := []string{job.Snapshot.SnapshotDir}
 	if h.modcache != "" {

@@ -233,16 +233,33 @@ func Masker(workspaceRoots []string, goroot, goexe, modcache, scratch, snapshotR
 	return masker(workspaceRoots, goroot, goexe, modcache, scratch, snapshotRoot)
 }
 
-// WithBuildCache returns mask that also replaces the job's shared Go build
-// cache directory (Job.GoBuildCache, A105) with $GOBUILDCACHE: a project
-// cache lies outside scratch, so the scratch placeholder does not cover it.
-func WithBuildCache(job analysis.Job, mask func(string) string) func(string) string {
+// buildCacheForms are the job's shared build cache directory as given and
+// resolved; nil without one.
+func buildCacheForms(job analysis.Job) []string {
 	if job.GoBuildCache == nil || job.GoBuildCache.Dir == "" {
-		return mask
+		return nil
 	}
 	forms := []string{job.GoBuildCache.Dir}
 	if r, err := filepath.EvalSymlinks(job.GoBuildCache.Dir); err == nil && r != job.GoBuildCache.Dir {
 		forms = append(forms, r)
+	}
+	return forms
+}
+
+// BuildCacheRedact are the forms of the job's shared build cache directory
+// the executor must redact in every Go analyzer execution that receives
+// the cache: the go command and the loaders print it in error text (a
+// failed cache initialisation, for one), and a project cache lies under
+// the node's state directory, outside scratch.
+func BuildCacheRedact(job analysis.Job) []string { return redactForms(buildCacheForms(job)) }
+
+// WithBuildCache returns mask that also replaces the job's shared Go build
+// cache directory (Job.GoBuildCache, A105) with $GOBUILDCACHE: a project
+// cache lies outside scratch, so the scratch placeholder does not cover it.
+func WithBuildCache(job analysis.Job, mask func(string) string) func(string) string {
+	forms := buildCacheForms(job)
+	if len(forms) == 0 {
+		return mask
 	}
 	return func(s string) string {
 		for _, f := range forms {

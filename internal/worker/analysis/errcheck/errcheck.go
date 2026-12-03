@@ -125,6 +125,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	spec := run.Spec(a.tool, env, anypack.DefaultTimeout, 8<<20, 1<<20)
 	spec.Dir = filepath.Join(run.Workspace, filepath.FromSlash(module))
 	spec.Redact = append(spec.Redact, govet.RedactForms([]string{a.goTool.GoRoot(), a.goTool.Executable(), modcache})...)
+	spec.Redact = append(spec.Redact, govet.BuildCacheRedact(job)...)
 	var outcome anypack.Outcome
 	var results []*executor.Result
 	// go mod edit reads the manifest without loading packages. Inspect local

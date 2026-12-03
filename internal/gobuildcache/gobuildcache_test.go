@@ -47,6 +47,53 @@ func TestPrepareColdThenWarm(t *testing.T) {
 	}
 }
 
+// TC-566: preparing the cache again removes the entries the previous
+// attempt did not use (modification time more than the grace before that
+// attempt began) and keeps the ones it used and the caches' own files.
+func TestPrepareTrimsEntriesThePreviousAttemptDidNotUse(t *testing.T) {
+	root := t.TempDir()
+	key := ToolsKey("")
+	p, err := Prepare(root, projectA, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := time.Now().Add(-3 * time.Hour)
+	if err := os.Chtimes(filepath.Join(p.Dir, usedFile), prev, prev); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel string, mod time.Time) string {
+		f := filepath.Join(p.Dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	stale := prev.Add(-2 * time.Hour)
+	unused := write("go/ab/ab01-a", stale)
+	unusedSC := write("staticcheck/cd/cd01-d", stale)
+	used := write("go/ab/ab02-d", prev.Add(-30*time.Minute))
+	own := write("go/trim.txt", stale)
+	if _, err := Prepare(root, projectA, key); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{unused, unusedSC} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Fatalf("%s kept", f)
+		}
+	}
+	for _, f := range []string{used, own} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("%s removed", f)
+		}
+	}
+}
+
 // TC-561: only a valid project ID and tools key under an absolute root are
 // accepted (no path from a job can leave the root).
 func TestPrepareRefusesInvalidLocation(t *testing.T) {
