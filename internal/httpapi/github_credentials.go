@@ -114,7 +114,11 @@ func (s *Server) githubCredentialItems(ctx context.Context, q *request) (githubC
 		if k, ok := kinds[st.Host]; ok {
 			it.Kind = &k
 		}
-		if c, ok := checks[st.Host]; ok {
+		// A check outlives its token (a host dropped from the configuration, a
+		// start given no token after a refusal, a restored database): a valid
+		// result and its account are shown only while a token is stored; a
+		// refusal stays, since it explains why the token is gone.
+		if c, ok := checks[st.Host]; ok && (it.CanCheck || c.Result != checkValid) {
 			if c.CheckedAt != nil && c.Result != "" {
 				v := &githubCheckView{Result: c.Result, CheckedAt: *c.CheckedAt, CheckedBy: "start", CheckedByUserID: c.CheckedBy, CheckedByUsername: c.CheckedByUsername}
 				if c.CheckedBy != nil {
@@ -202,6 +206,11 @@ func (s *Server) adminCheckGitHubCredential(q *request) {
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "no stored token to check for this host; supply one and run codeye up", false)
 		return
 	}
+	// The reservation, the GitHub request and the record may together take
+	// longer than the server's general deadlines (each is bounded on its own).
+	rc := http.NewResponseController(q.w)
+	_ = rc.SetReadDeadline(time.Now().Add(githubCheckTimeout + 3*storeTimeout))
+	_ = rc.SetWriteDeadline(time.Now().Add(githubCheckTimeout + 3*storeTimeout))
 	ctx, cancel := q.ctx()
 	defer cancel()
 	if err := s.store.ReserveGitHubCheck(ctx, q.principal(), host, githubCheckInterval); err != nil {

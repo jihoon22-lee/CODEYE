@@ -71,6 +71,14 @@ func TestGitHubCredentialStatesAndRecheck(t *testing.T) {
 		t.Fatalf("ghes %v", ghes)
 	}
 	call("POST", "/api/v1/admin/github-credentials/check", map[string]string{"host": "github.com"}, admin.o(), 409, "CONFLICT")
+	// A valid check left from a token no longer stored is not shown as valid.
+	if err := e.store.RecordGitHubCheck(ctx, postgres.OperatorPrincipal(), "github.com", "valid", "octo"); err != nil {
+		t.Fatal(err)
+	}
+	r = call("GET", "/api/v1/admin/github-credentials", nil, admin.o(), 200, "")
+	if gh := item(r, "github.com"); gh["state"] != "missing" || gh["account"] != nil || gh["last_check"] != nil {
+		t.Fatalf("stale valid check shown %v", gh)
+	}
 
 	// The start stored and checked a token.
 	writeGitHubCredential(t, state, github.Host, secret, "octo")

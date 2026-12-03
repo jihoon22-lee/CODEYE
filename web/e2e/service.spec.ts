@@ -117,7 +117,7 @@ test('two people on one codeye up service', async ({ browser }) => {
     await bob.getByLabel('이메일 또는 사용자 이름', { exact: true }).fill('bob@example.test');
     await bob.getByLabel('비밀번호', { exact: true }).fill('bob-service-password-42');
     await bob.getByRole('button', { name: '로그인', exact: true }).click();
-    await expect(bob.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
+    await expect(bob.getByRole('group', { name: '내 계정' })).toContainText('bob@example.test');
 
     // TC-480: the link-only first administrator chooses an email and a password and signs in with them.
     const ownerPassword = 'owner-service-password-42';
