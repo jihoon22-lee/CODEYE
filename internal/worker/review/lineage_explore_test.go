@@ -241,7 +241,9 @@ func TestReportCountsTheCallsOfASetAsideVerify(t *testing.T) {
 		listed[0].Role != record.StageVerify || listed[0].PackDigest != v.Calls[0].PackDigest || listed[0].ToolCalls != 1 || listed[0].ToolDigest != v.Calls[0].ToolDigest {
 		t.Fatalf("listed verify calls %+v, record %+v", listed, v.Calls)
 	}
-	if x := r.CodeReview.Exploration; x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool { return c.Role == record.StageVerify && c.ReadsServed == 1 && c.LinesRead == 9 }) {
+	if x := r.CodeReview.Exploration; x == nil || !slices.ContainsFunc(x.Roles, func(c report.ExplorationCounts) bool {
+		return c.Role == record.StageVerify && c.ReadsServed == 1 && c.LinesRead == 9
+	}) {
 		t.Fatalf("exploration %+v", x)
 	}
 	inv := readRecord(t, j, record.StageInvestigate)
