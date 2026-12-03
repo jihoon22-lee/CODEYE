@@ -41,7 +41,7 @@ const (
 	verifyRefused   = 1
 )
 
-// Reasons a stored revision does not open (closed list, docs/API.md).
+// Reasons a stored revision does not open (closed list, docs/OPERATIONS.md#저장-보고서-확인).
 const (
 	reasonDigestMismatch = report.StoredDigestMismatch
 	reasonNotAReport     = "not_a_report"
