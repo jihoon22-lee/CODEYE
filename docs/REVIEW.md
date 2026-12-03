@@ -447,7 +447,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 ## 모델 직접 읽기
 
-직접 읽기 스위치를 켜면 조사(`investigate`)와 검증(`verify`) 호출이 플랫폼의 읽기 도구 세 가지로 고정 스냅샷을 직접 읽고 찾는다. 끄면(기본) 요청·관리 설정·argv·프롬프트가 이 기능 전과 같다. 도구는 플랫폼이 호출 하나 동안만 여는 로컬 서버가 제공하고, 플랫폼이 경로마다 검토 입력과 같은 관문을 먼저 적용하며 보낸 줄마다 근거 ID를 발급한다. 그래서 A76이 막았던 계약(요청 digest, 인용 ID, 노출 기록, 비밀값 선별)이 도구 호출 단위로 유지된다([A85](DECISIONS.md)). 직접 읽기가 결함 발견을 늘린다는 품질 주장은 하지 않는다. 효과는 평가의 유료 실행에서 잰다. [도구 서버](../internal/worker/explore/server.go) · [스냅샷 관문](../internal/worker/review/explore.go) · [지침](../prompts/review/exploration.md)
+직접 읽기 스위치를 켜면 조사(`investigate`)와 검증(`verify`) 호출이 플랫폼의 읽기 도구 세 가지로 고정 스냅샷을 직접 읽고 찾는다. 끄면(기본) 요청·관리 설정·argv·프롬프트가 이 기능 전과 같다. 도구는 플랫폼이 호출 하나 동안만 여는 로컬 서버가 제공하고, 플랫폼이 경로마다 검토 입력과 같은 관문을 먼저 적용하며 보낸 줄마다 근거 ID를 발급한다. 그래서 A76이 막았던 계약(요청 digest, 인용 ID, 노출 기록, 비밀값 선별)이 도구 호출 단위로 유지된다([A85](DECISIONS.md)). 직접 읽기가 결함 발견을 늘린다는 품질 주장은 하지 않는다. 직접 읽기와 역할별 effort는 기본값에서 모두 꺼져 있다. 봉인한 보류 분할로 한 번 비교했을 때 사전에 정한 규칙으로 역할별 effort도, effort와 직접 읽기도 기본 동작보다 낫다고 보이지 않았다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)). [도구 서버](../internal/worker/explore/server.go) · [스냅샷 관문](../internal/worker/review/explore.go) · [지침](../prompts/review/exploration.md)
 
 ### 설정
 
@@ -930,7 +930,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 ### 역할별 모델 설정
 
-검토 역할마다 추론 effort, 모델, 호출 출력 상한, 호출 제한시간을 따로 정할 수 있다([`roles.go`](../internal/worker/opencode/roles.go)). 아무것도 정하지 않으면 모든 호출이 이 설정이 생기기 전과 같은 요청이다. 관리 설정·argv·프롬프트가 바이트 단위로 같다(`TestProfilesWithoutRoleSettingsUnchanged`, `TestCallWithoutRoleSettingsUnchanged`). 한 커밋에서 기본 동작과 역할별 effort를 나란히 재기 위한 스위치이며, 값을 정하지 않는 한 제품 동작은 바뀌지 않는다.
+검토 역할마다 추론 effort, 모델, 호출 출력 상한, 호출 제한시간을 따로 정할 수 있다([`roles.go`](../internal/worker/opencode/roles.go)). 아무것도 정하지 않으면 모든 호출이 이 설정이 생기기 전과 같은 요청이다. 관리 설정·argv·프롬프트가 바이트 단위로 같다(`TestProfilesWithoutRoleSettingsUnchanged`, `TestCallWithoutRoleSettingsUnchanged`). 한 커밋에서 기본 동작과 역할별 effort를 나란히 재기 위한 스위치이며, 값을 정하지 않는 한 제품 동작은 바뀌지 않는다. 기본값은 정하지 않음(effort를 보내지 않음)이다. 봉인한 보류 분할로 한 번 비교했을 때 사전에 정한 규칙으로 역할별 effort도, effort와 직접 읽기도 기본 동작보다 낫다고 보이지 않았다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)).
 
 ```json
 "agent": {"model": {
