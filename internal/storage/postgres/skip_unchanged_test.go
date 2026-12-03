@@ -1,9 +1,13 @@
 package postgres
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
@@ -52,8 +56,25 @@ func (e *skipEnv) inputs(o Ownership, source, env string) nodeproto.EventRespons
 }
 
 // analyse finishes an analysing attempt: snapshot, one task with the given
-// end, completion and a report of the current builder.
+// end, completion and a report of the current builder whose body says what
+// the builder would: completed, or partial for the review task.
 func (e *skipEnv) analyse(o Ownership, run, taskStatus, reason, builder string) {
+	e.t.Helper()
+	body := `{"run":"` + run + `","status":"completed","limitations":[],"coverage":{"test_status":"not_run","ai_review":{"required_tasks":[]}}}`
+	if taskStatus != "succeeded" {
+		result := "not_succeeded"
+		if taskStatus == "skipped_policy" {
+			result = "skipped"
+		}
+		body = `{"run":"` + run + `","status":"partial","limitations":["ai_review_not_performed","required_task_not_succeeded"],"coverage":{"test_status":"not_run",` +
+			`"ai_review":{"required_tasks":[{"key":"review.code","task_status":"` + taskStatus + `","result":"` + result + `","reason":"` + reason + `"}]}}}`
+	}
+	e.publish(o, run, taskStatus, reason, builder, body)
+}
+
+// publish finishes an analysing attempt like analyse with the given report
+// body; a body with "partial" is a partial report.
+func (e *skipEnv) publish(o Ownership, run, taskStatus, reason, builder, reportBody string) {
 	e.t.Helper()
 	manifest := domain.Digest([]byte("manifest" + run))
 	mid := e.artifact(e.n, o, "source_manifest", manifest)
@@ -66,10 +87,13 @@ func (e *skipEnv) analyse(o Ownership, run, taskStatus, reason, builder string) 
 	e.mustEvent(e.n, o, nodeproto.EventRunAdvance, nodeproto.RunAdvancePayload{Status: "finalizing"})
 	outcome, status := "succeeded", "completed"
 	if taskStatus != "succeeded" {
-		outcome, status = "partial", "partial"
+		outcome = "partial"
+	}
+	if strings.Contains(reportBody, `"status":"partial"`) {
+		status = "partial"
 	}
 	e.complete(e.n, o, outcome)
-	body := []byte(`{"run":"` + run + `"}`)
+	body := []byte(reportBody)
 	if _, _, err := e.s.PublishReport(e.ctx, ReportPublication{ReportID: domain.NewID(), RunID: run, AttemptID: o.AttemptID, Epoch: o.Epoch, InputDigest: domain.Digest(body),
 		Revision: 1, SchemaVersion: report.SchemaVersion, BuilderVersion: builder, Status: status, QualityVerdict: "inconclusive", Body: body, ExpectRunStatus: domain.RunFinalizing,
 		ResultManifestID: e.resultManifest(o)}); err != nil {
@@ -236,7 +260,9 @@ func TestTC492UntrustworthyBasisAnalyses(t *testing.T) {
 		{"credential unavailable", "unsupported", "model_credential_unavailable", report.BuilderVersion, "analyse"},
 		{"older builder", "succeeded", "", "1", "analyse"},
 		{"model reply blocked", "skipped_policy", "policy_blocked", report.BuilderVersion, "analyse"},
-		{"module download", "unsupported", "go_module_unavailable", report.BuilderVersion, "analyse"},
+		{"registry unreachable", "unsupported", "registry_unreachable", report.BuilderVersion, "analyse"},
+		{"call ceiling", "skipped_policy", "leads_slot_not_run", report.BuilderVersion, "analyse"},
+		{"unknown reason", "unsupported", "a_reason_nobody_decided", report.BuilderVersion, "analyse"},
 		{"tool not configured", "unsupported", "tool_not_configured", report.BuilderVersion, "skip"},
 		{"no javac on the node", "unsupported", "javac_unavailable", report.BuilderVersion, "skip"},
 	}
@@ -391,31 +417,134 @@ func TestTC494SkipDecisionIsRecordedOnce(t *testing.T) {
 	}
 }
 
-// Which gaps of a partial basis repeat with the same inputs.
-func TestRepeatableGap(t *testing.T) {
-	for _, c := range []struct {
-		status domain.TaskStatus
-		reason string
-		want   bool
-	}{
-		{domain.TaskUnsupported, "tool_not_configured", true},
-		{domain.TaskSkippedPolicy, "model_not_configured", true},
-		{domain.TaskSkippedPolicy, "model_source_not_approved", true},
-		{domain.TaskUnsupported, "javac_unavailable", true},
-		{domain.TaskUnsupported, "toolchain_unavailable", true},
-		{domain.TaskUnsupported, "dependency_unavailable", false},
-		{domain.TaskUnsupported, "registry_unreachable", false},
-		{domain.TaskUnsupported, "model_credential_unavailable", false},
-		{domain.TaskSkippedPolicy, "policy_blocked", false},
-		{domain.TaskUnsupported, "opencode_version_unsupported", false},
-		{domain.TaskUnsupported, "", false},
-		{domain.TaskFailed, "tool_not_configured", false},
-		{domain.TaskTimedOut, "wall_clock_timeout", false},
-		{domain.TaskCancelled, "cancelled", false},
-		{domain.TaskBudgetExhausted, "model_budget_exhausted", false},
-	} {
-		if got := repeatableGap(c.status, c.reason); got != c.want {
-			t.Errorf("%s %q: %v, want %v", c.status, c.reason, got, c.want)
+// TC-492: a partial report with every task succeeded is partial for a
+// reason the tasks do not show; its own limitations and AI review items
+// decide, and none of these causes keeps it a basis.
+func TestTC492PartialReportWithSucceededTasksAnalyses(t *testing.T) {
+	e := newSkipEnv(t)
+	partial := func(limitation, review string) string {
+		return `{"status":"partial","limitations":["` + limitation + `"],"coverage":{"test_status":"not_run","ai_review":{"required_tasks":[` + review + `]}}}`
+	}
+	cases := []struct{ name, body string }{
+		{"review record refused (lineage)", partial("review_lineage_mismatch", "")},
+		{"review record rejected", partial("artifact_rejected:review.code", `{"key":"review.code","task_status":"succeeded","result":"result_rejected"}`)},
+		{"required record not decoded", partial("analysis_artifact_missing:analysis.go", "")},
+		{"AI review result missing", partial("ai_review_partial", `{"key":"review.code","task_status":"succeeded","result":"result_missing"}`)},
+		{"test result not passed", partial("test_execution_unverified:test.go", "")},
+	}
+	// The control: the same shape with a repeatable gap is a basis.
+	o, run := e.fire()
+	e.inputs(o, sourceA, envA)
+	e.publish(o, run, "succeeded", "", report.BuilderVersion, partial("static_analysis_gap:rust", ""))
+	o, run = e.fire()
+	if got, want := decision(e.inputs(o, sourceA, envA)), "skip "+e.previousRun(run); got != want {
+		t.Fatalf("repeatable partial report: %s, want %s", got, want)
+	}
+	e.skipped(o)
+	src := sourceB
+	for _, c := range cases {
+		o, run := e.fire()
+		e.inputs(o, src, envA)
+		e.publish(o, run, "succeeded", "", report.BuilderVersion, c.body)
+		o, run = e.fire()
+		if got := decision(e.inputs(o, src, envA)); got != "analyse" {
+			t.Fatalf("%s: %s", c.name, got)
 		}
+		e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+		// The next fire compares with that completed run; change the
+		// source so the next case starts from a fresh basis.
+		src = domain.Digest([]byte(src))
+	}
+}
+
+// TC-494 (never skip): a basis that is still running, a basis analysed
+// before inputs were recorded (no key), a basis whose report is gone, a
+// rerun on the fixed snapshot, and a webhook run all analyse.
+func TestTC494NeverSkipBases(t *testing.T) {
+	e := newSkipEnv(t)
+	two := 2
+	if _, err := e.s.SetSchedulerLimits(e.ctx, nil, &two); err != nil {
+		t.Fatal(err)
+	}
+	// A basis that has a key equal to ours but is still running.
+	o1, run1 := e.fire()
+	e.inputs(o1, sourceA, envA)
+	e.idle(e.n)
+	e.fires = e.fires.Add(24 * time.Hour)
+	e.setNext(e.sc.ID, e.fires)
+	e.materializeAt(e.fires)
+	c := e.claimOK(e.n, e.n.workers[1], domain.NewID())
+	o2 := owner(e.n, c)
+	if got := decision(e.inputs(o2, sourceA, envA)); got != "analyse" {
+		t.Fatalf("running basis: %s", got)
+	}
+	e.analyse(o1, run1, "succeeded", "", report.BuilderVersion)
+	e.analyse(o2, c.Lease.RunID, "succeeded", "", report.BuilderVersion)
+
+	// A basis analysed before inputs were recorded has no key.
+	o, run := e.fire()
+	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+	o, run = e.fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" {
+		t.Fatalf("basis without a key: %s", got)
+	}
+	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+
+	// A basis whose report is gone.
+	sqlExec(t, e.s, "ALTER TABLE reports DISABLE TRIGGER reports_immutable")
+	sqlExec(t, e.s, "DELETE FROM reports WHERE run_id=$1", run)
+	sqlExec(t, e.s, "ALTER TABLE reports ENABLE TRIGGER reports_immutable")
+	o, run = e.fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" {
+		t.Fatalf("basis without a report: %s", got)
+	}
+	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
+	basis := run
+
+	// A rerun of a scheduled run on its fixed snapshot: the first attempt
+	// reports other inputs and fails after fixing the snapshot; the retry's
+	// attempt reports inputs equal to the basis and still analyses.
+	o, run = e.fire()
+	e.inputs(o, sourceA, envB)
+	manifest := domain.Digest([]byte("manifest" + run))
+	mid := e.artifact(e.n, o, "source_manifest", manifest)
+	e.mustEvent(e.n, o, nodeproto.EventSnapshotFixed, nodeproto.SnapshotFixedPayload{ManifestDigest: manifest, Kind: "local", Consistency: "stable_copy_best_effort", ManifestArtifactID: mid})
+	if _, err := e.s.CompleteAttempt(e.ctx, e.n.id, o, Completion{Outcome: "failed", Cleanup: "confirmed"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.s.GetRun(e.ctx, e.user, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Retry(e.ctx, e.user, run, got.Version); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(e.n)
+	c = e.claimOK(e.n, e.n.workers[0], domain.NewID())
+	if c.Lease.RunID != run || c.Job.Snapshot == nil {
+		t.Fatalf("not the pinned rerun: %+v", c.Lease)
+	}
+	o = owner(e.n, c)
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" {
+		t.Fatalf("pinned rerun against %s: %s", basis, got)
+	}
+	if _, err := e.s.CompleteAttempt(e.ctx, e.n.id, o, Completion{Outcome: "failed", Cleanup: "confirmed"}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(e.n)
+
+	// A webhook run has no schedule.
+	hook, err := transaction(e.ctx, e.s, func(tx pgx.Tx) (Run, error) {
+		return enqueueTx(e.ctx, tx, e.user, e.project.ID, "hook", json.RawMessage(deepReview), &RunOrigin{Webhook: true}, nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = e.claimOK(e.n, e.n.workers[0], domain.NewID())
+	if c.Lease.RunID != hook.ID {
+		t.Fatalf("claimed %s, want the webhook run", c.Lease.RunID)
+	}
+	if got := decision(e.inputs(owner(e.n, c), sourceA, envA)); got != "analyse" {
+		t.Fatalf("webhook run: %s", got)
 	}
 }

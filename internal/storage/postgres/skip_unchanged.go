@@ -11,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/skipbasis"
 )
 
 // Skipping a scheduled run whose inputs did not change (A97,
@@ -27,16 +28,17 @@ import (
 // Skip decision reasons for an analysed run are not stored: only "skip" has a
 // basis. These are the reasons the decision did not skip, for tests and logs.
 const (
-	inputsNotScheduled    = "not_scheduled"
-	inputsNotFirstAcquire = "not_first_acquisition"
-	inputsSkipOff         = "skip_off"
-	inputsNoBasis         = "no_basis"
-	inputsBasisNotUsable  = "basis_not_usable"
-	inputsBasisNoReport   = "basis_no_report"
-	inputsBasisOldBuilder = "basis_builder_differs"
-	inputsBasisTooOld     = "basis_too_old"
-	inputsChanged         = "inputs_changed"
-	inputsBasisIncomplete = "basis_incomplete"
+	inputsNotScheduled          = "not_scheduled"
+	inputsNotFirstAcquire       = "not_first_acquisition"
+	inputsSkipOff               = "skip_off"
+	inputsNoBasis               = "no_basis"
+	inputsBasisNotUsable        = "basis_not_usable"
+	inputsBasisNoReport         = "basis_no_report"
+	inputsBasisOldBuilder       = "basis_builder_differs"
+	inputsBasisTooOld           = "basis_too_old"
+	inputsChanged               = "inputs_changed"
+	inputsBasisIncomplete       = "basis_incomplete"
+	inputsBasisReportIncomplete = "basis_report_incomplete"
 )
 
 // inputsKey is the run's analysis input key: the worker's two digests and
@@ -136,7 +138,9 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string) (*
 	}
 	var attemptID, builder string
 	var published time.Time
-	err = tx.QueryRow(ctx, "SELECT attempt_id::text,builder_version,created_at FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", basis).Scan(&attemptID, &builder, &published)
+	var body []byte
+	var reportStatus string
+	err = tx.QueryRow(ctx, "SELECT attempt_id::text,builder_version,created_at,status,body FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", basis).Scan(&attemptID, &builder, &published, &reportStatus, &body)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, inputsBasisNoReport, nil
 	}
@@ -164,14 +168,20 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string) (*
 	if ok, err := basisComplete(ctx, tx, basis); err != nil || !ok {
 		return nil, inputsBasisIncomplete, err
 	}
+	// A partial report can be partial with every task succeeded: a review
+	// record refused, a required record missing, an AI review task without
+	// an accepted result, a test result not read. Its own limitations and
+	// AI review items decide.
+	if ok, _ := skipbasis.Report(reportStatus, body); !ok {
+		return nil, inputsBasisReportIncomplete, nil
+	}
 	return &basis, "", nil
 }
 
 // basisComplete reports whether every task of the basis run that did not
-// succeed ended for a reason the same inputs would give again: unsupported
-// or skipped by policy, and not because something was unavailable at the
-// time (a credential, a relay, a module download). A failed, timed-out,
-// cancelled or budget-exhausted task can turn out differently, so the run
+// succeed ended for a reason the same inputs give again (skipbasis, an
+// allow-list): a failed, timed-out, cancelled or budget-exhausted task, and
+// any reason not on the list, can turn out differently, so the run
 // analyses again.
 func basisComplete(ctx context.Context, tx pgx.Tx, run string) (bool, error) {
 	rows, err := tx.Query(ctx, "SELECT status,COALESCE(reason,'') FROM tasks WHERE run_id=$1 AND status<>'succeeded'", run)
@@ -184,56 +194,11 @@ func basisComplete(ctx context.Context, tx pgx.Tx, run string) (bool, error) {
 		if err := rows.Scan(&status, &reason); err != nil {
 			return false, err
 		}
-		if !repeatableGap(domain.TaskStatus(status), reason) {
+		if !skipbasis.TaskGap(status, reason) {
 			return false, nil
 		}
 	}
 	return true, rows.Err()
-}
-
-// repeatableGap: a task outcome other than success that the same inputs
-// reproduce. Unsupported and skipped-by-policy outcomes follow from the
-// source, the node's tools and the settings, which are all in the key,
-// except where something outside them was missing at the time: the codes
-// ending in _unavailable or _unreachable name that (a module download, a
-// registry, a credential, a scratch directory), and transientGaps lists the
-// others. A missing node tool (nodeToolGaps) is in the key through the
-// unavailable analyzers and the executables, so it repeats.
-func repeatableGap(status domain.TaskStatus, reason string) bool {
-	if status != domain.TaskUnsupported && status != domain.TaskSkippedPolicy {
-		return false
-	}
-	if transientGaps[reason] {
-		return false
-	}
-	if strings.HasSuffix(reason, "_unavailable") || strings.HasSuffix(reason, "_unreachable") {
-		return nodeToolGaps[reason]
-	}
-	return true
-}
-
-// transientGaps are unsupported or policy outcomes that can differ with the
-// same inputs: the model's own reply (a tool call it was not allowed),
-// the model executable's version answer, an endpoint the offline check
-// refused, and an empty reason (nothing says why).
-var transientGaps = map[string]bool{
-	"":                              true,
-	"policy_blocked":                true,
-	"opencode_version_unsupported":  true,
-	"model_endpoint_not_configured": true,
-}
-
-// nodeToolGaps are the _unavailable codes that say the node lacks a tool
-// (or the tool lacks a feature); the tool set and the executables are in
-// the environment digest.
-var nodeToolGaps = map[string]bool{
-	"javac_unavailable":        true,
-	"java_release_unavailable": true,
-	"toolchain_unavailable":    true,
-	"tool_unavailable":         true,
-	"gcc_analyzer_unavailable": true,
-	"linker_unavailable":       true,
-	"test_tool_unavailable":    true,
 }
 
 // loadRunSkip reads why the skipped run ended so (the attempt the controller
