@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 	"github.com/jihoon22-lee/CODEYE/migrations"
 )
@@ -50,14 +51,18 @@ type seededReport struct {
 	id, builder string
 }
 
+// policySecret is a value today's secret patterns flag.
+const policySecret = `password = "abcdefghijklmnop"`
+
 // seedStoredReports stores the pinned revisions of builders 28 to 31 as
 // revisions of one run, plus a revision whose body is a valid JSON document
-// with a stored digest that fails read-time validation (an unknown status)
-// and one that is not a report at all. The run and its attempt come from the
+// with a stored digest that fails read-time validation (an unknown status),
+// one that is not a report at all, and one that opens but whose first
+// document contract quotes a value today's secret patterns flag. The run and its attempt come from the
 // store API; the rows are inserted directly because the publisher allows one
 // report per attempt, and the table's own checks (digest, immutability)
 // still apply.
-func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, reports []seededReport, corrupt, foreign string) {
+func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, reports []seededReport, corrupt, foreign, policy string) {
 	t.Helper()
 	ctx := context.Background()
 	s, err := openStore(ctx)
@@ -130,7 +135,19 @@ func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, report
 	}
 	corrupt = insert("31", bad)
 	foreign = insert("30", []byte(`{"not":"a report"}`))
-	return p.ID, reports, corrupt, foreign
+	if err := json.Unmarshal(pinnedBody(t, "31", "report.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	docs := m["documents"].(map[string]any)
+	statement := docs["contracts"].([]any)[0].(map[string]any)["statement"].(string) + " " + policySecret
+	docs["contracts"].([]any)[0].(map[string]any)["statement"] = statement
+	docs["comparisons"].([]any)[0].(map[string]any)["statement"] = statement
+	quoted, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy = insert("31", quoted)
+	return p.ID, reports, corrupt, foreign, policy
 }
 
 // checkVerifySchema compares the output's fields with
@@ -190,13 +207,15 @@ func auditRows(t *testing.T, pool *pgxpool.Pool) int {
 	return n
 }
 
-// TC-604..TC-608: codeye report verify opens every stored revision of
-// builders 28 to 31 through the API's read path, reports the corrupted ones
-// with a reason code and exits 1, writes nothing, resumes after an ID and
+// TC-604..TC-608, TC-613: codeye report verify opens every stored revision
+// of builders 28 to 31 through the API's read path, reports the corrupted
+// ones with a reason code and exits 1, counts the opened revision today's
+// content policy would refuse (by code, never the matched text) without
+// failing it unless --strict-policy, writes nothing, resumes after an ID and
 // prints no report content.
 func TestReportVerify(t *testing.T) {
 	pool, _ := isolatedStore(t)
-	project, reports, corrupt, foreign := seedStoredReports(t, pool)
+	project, reports, corrupt, foreign, policy := seedStoredReports(t, pool)
 	before := auditRows(t, pool)
 
 	code, out, stderr := cli(t, "report", "verify", "--format", "json")
@@ -208,11 +227,11 @@ func TestReportVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkVerifySchema(t, []byte(out))
-	if res.Outcome != "failures" || res.Verified != 14 || res.Opened != 12 || res.Failed != 2 || !res.Complete || res.Schema.State != "current" ||
-		res.ReportBuilder != "31" || len(res.Builders) != 4 {
+	if res.Outcome != "failures" || res.Verified != 15 || res.Opened != 13 || res.Failed != 2 || !res.Complete || res.Schema.State != "current" ||
+		res.ReportBuilder != "31" || len(res.Builders) != 4 || res.PolicyRefused != 1 || res.StrictPolicy {
 		t.Fatalf("result %+v", res)
 	}
-	want := map[string][3]int{"28": {3, 3, 0}, "29": {3, 3, 0}, "30": {4, 3, 1}, "31": {4, 3, 1}}
+	want := map[string][3]int{"28": {3, 3, 0}, "29": {3, 3, 0}, "30": {4, 3, 1}, "31": {5, 4, 1}}
 	for _, b := range res.Builders {
 		if w := want[b.BuilderVersion]; [3]int{b.Count, b.Opened, b.Failed} != w {
 			t.Errorf("builder %s: %+v", b.BuilderVersion, b)
@@ -227,8 +246,21 @@ func TestReportVerify(t *testing.T) {
 	if failures[corrupt] != reasonInvalid || failures[foreign] != reasonNotAReport || len(failures) != 2 {
 		t.Fatalf("failures %v", failures)
 	}
+	for _, b := range res.Builders {
+		p := b.Policy
+		if b.BuilderVersion != "31" {
+			if p.Refused != 0 || len(p.Codes) != 0 || len(p.Revisions) != 0 {
+				t.Errorf("builder %s policy %+v", b.BuilderVersion, p)
+			}
+			continue
+		}
+		if p.Refused != 1 || p.Codes[report.PolicySecretInText] != 1 || len(p.Codes) != 1 || len(p.Revisions) != 1 || p.Revisions[0].ReportID != policy ||
+			!slices.Equal(p.Revisions[0].Codes, []string{report.PolicySecretInText}) || p.RevisionsTruncated {
+			t.Errorf("builder 31 policy %+v", p)
+		}
+	}
 	// Nothing of the reports themselves reaches the output.
-	for _, secret := range []string{"\"findings\"", "review_investigate", "impact", "excerpt"} {
+	for _, secret := range []string{"\"findings\"", "review_investigate", "impact", "excerpt", "abcdefghijklmnop"} {
 		if strings.Contains(out, secret) {
 			t.Fatalf("the output carries report content (%s)", secret)
 		}
@@ -240,13 +272,14 @@ func TestReportVerify(t *testing.T) {
 	// The text form names the failed revisions and their reasons.
 	code, out, _ = cli(t, "report", "verify", "--project", project)
 	if code != verifyFailures || !strings.Contains(out, corrupt) || !strings.Contains(out, "invalid") || !strings.Contains(out, "not_a_report") ||
-		!strings.Contains(out, "verified 14, opened 12, failed 2") {
+		!strings.Contains(out, "verified 15, opened 13, failed 2, refused by today's content policy 1 (informational") ||
+		!strings.Contains(out, "policy  report "+policy) || !strings.Contains(out, report.PolicySecretInText) || strings.Contains(out, "abcdefghijklmnop") {
 		t.Fatalf("text: %d %q", code, out)
 	}
 
 	// Resumable: a limited walk names where it stopped, and continuing from
 	// there reads the rest exactly once.
-	ids := []string{corrupt, foreign}
+	ids := []string{corrupt, foreign, policy}
 	for _, r := range reports {
 		ids = append(ids, r.id)
 	}
@@ -258,8 +291,26 @@ func TestReportVerify(t *testing.T) {
 	}
 	_, out, _ = cli(t, "report", "verify", "--after", *first.LastReportID, "--format", "json")
 	var rest verifyResult
-	if err := json.Unmarshal([]byte(out), &rest); err != nil || rest.Verified != 9 || !rest.Complete || first.Failed+rest.Failed != 2 {
+	if err := json.Unmarshal([]byte(out), &rest); err != nil || rest.Verified != 10 || !rest.Complete || first.Failed+rest.Failed != 2 ||
+		first.PolicyRefused+rest.PolicyRefused != 1 {
 		t.Fatalf("rest: %s", out)
+	}
+
+	// The policy revision alone: it opens, so the walk exits 0, and 1 only
+	// with --strict-policy.
+	only := []string{"report", "verify", "--limit", "1", "--format", "json"}
+	if i := slices.Index(ids, policy); i > 0 {
+		only = append(only, "--after", ids[i-1])
+	}
+	code, out, _ = cli(t, only...)
+	var alone verifyResult
+	if err := json.Unmarshal([]byte(out), &alone); err != nil || code != verifyAllOpened || alone.Outcome != "all_opened" || alone.Verified != 1 || alone.PolicyRefused != 1 {
+		t.Fatalf("policy revision: %d %s", code, out)
+	}
+	code, out, _ = cli(t, append(only, "--strict-policy")...)
+	alone = verifyResult{}
+	if err := json.Unmarshal([]byte(out), &alone); err != nil || code != 1 || alone.Outcome != "all_opened" || !alone.StrictPolicy || alone.PolicyRefused != 1 {
+		t.Fatalf("strict policy: %d %s", code, out)
 	}
 
 	// Only the intact revisions: exit 0.
@@ -289,7 +340,7 @@ func TestReportVerifySchemaStates(t *testing.T) {
 	}
 	code, out, _ := cli(t, "report", "verify", "--format", "json")
 	var res verifyResult
-	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyRefused || res.Outcome != "refused" || res.RefusedBecause != "schema_newer" ||
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 1 || res.Outcome != "refused" || res.RefusedBecause != "schema_newer" ||
 		res.Schema.State != "newer" || res.Verified != 0 {
 		t.Fatalf("newer: %d %s", code, out)
 	}

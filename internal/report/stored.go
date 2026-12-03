@@ -48,3 +48,45 @@ func OpenStoredReason(err error) string {
 	}
 	return StoredInvalid
 }
+
+// Content policy codes: what today's build-time content policy would refuse
+// in a stored revision (closed list, docs/OPERATIONS.md#저장-보고서-확인).
+const (
+	// PolicySecretInText: model prose or a quoted value (a documentation
+	// default, a requirement constraint) matches today's secret patterns.
+	PolicySecretInText = "secret_in_text"
+	// PolicyCredentialInToolNote: a tool note fails the credential screen.
+	PolicyCredentialInToolNote = "credential_in_tool_note"
+	// PolicyCredentialInExcerpt: a shown source excerpt fails the excerpt
+	// credential screen.
+	PolicyCredentialInExcerpt = "credential_in_excerpt"
+	// PolicyCredentialPath: a shown excerpt's path is a conventional
+	// credential file or carries a credential pattern.
+	PolicyCredentialPath = "credential_path"
+)
+
+// PolicyCodes are the content policy codes in a fixed order.
+var PolicyCodes = []string{PolicySecretInText, PolicyCredentialInToolNote, PolicyCredentialInExcerpt, PolicyCredentialPath}
+
+// ContentPolicy runs today's build-time content policy (secret patterns, the
+// credential screen of tool notes and excerpts, credential file names) over
+// a stored revision that opens, and returns the codes of what it would refuse
+// now, in PolicyCodes order. It never fails the revision: reading stays
+// structural (docs/DECISIONS.md A107), and no derived value is recomputed.
+// The codes only; never the matched text, path or excerpt.
+func ContentPolicy(r Report) []string { return contentPolicy(r, currentRules()) }
+
+func contentPolicy(r Report, x *rules) []string {
+	found := map[string]bool{}
+	x.audit = func(code string) { found[code] = true }
+	if validateReport(r, x) != nil {
+		return nil
+	}
+	var out []string
+	for _, code := range PolicyCodes {
+		if found[code] {
+			out = append(out, code)
+		}
+	}
+	return out
+}

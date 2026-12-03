@@ -434,7 +434,7 @@ func TestReadPathDoesNotReachRuleHelpers(t *testing.T) {
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
 		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules`) {
+		validAdditionalObservation currentRules SafeExcerptText`) {
 		forbidden[name] = true
 	}
 	g := loadCallGraph(t)

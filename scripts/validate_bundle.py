@@ -574,6 +574,15 @@ def main() -> None:
     bad = copy.deepcopy(verify_example)
     bad["outcome"] = "refused"
     expect_invalid("report verify refusal without its reason", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][1]["policy"]["revisions"][0]["match"] = "password = \"...\""
+    expect_invalid("report verify policy revision carrying the matched text", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][1]["policy"]["codes"] = {"execution_claim": 1}
+    expect_invalid("report verify policy code outside the closed list", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    del bad["builders"][0]["policy"]
+    expect_invalid("report verify builder without its policy pass", validators["report-verify.schema.json"].validate, bad)
     role_calls = copy.deepcopy(published)
     role_calls["coverage"]["review_calls"] = [
         {key: call[key] for key in ("role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")}

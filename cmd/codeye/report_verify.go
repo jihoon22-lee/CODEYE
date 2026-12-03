@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -30,12 +31,14 @@ const (
 	defaultVerifyTimeout  = 2 * time.Hour
 )
 
-// Exit codes of codeye report verify.
+// Exit codes of codeye report verify: the operator CLI's 0, 1 and 2. A
+// refusal (the database schema is one this binary does not read) is 1 with
+// outcome "refused".
 const (
 	verifyAllOpened = 0
 	verifyFailures  = 1
 	verifyUsage     = 2
-	verifyRefused   = 3
+	verifyRefused   = 1
 )
 
 // Reasons a stored revision does not open (closed list, docs/API.md).
@@ -78,6 +81,26 @@ type verifyBuilder struct {
 	Reasons           map[string]int  `json:"reasons"`
 	Failures          []verifyFailure `json:"failures"`
 	FailuresTruncated bool            `json:"failures_truncated"`
+	Policy            verifyPolicy    `json:"policy"`
+}
+
+// verifyPolicyRevision is a stored revision today's content policy would
+// refuse: its IDs and the codes, never the matched text.
+type verifyPolicyRevision struct {
+	ReportID string   `json:"report_id"`
+	RunID    string   `json:"run_id"`
+	Revision int      `json:"revision"`
+	Codes    []string `json:"codes"`
+}
+
+// verifyPolicy is the content policy pass over the revisions of one builder
+// that open: how many today's build-time content policy would refuse, by
+// code, and the first of them. It never fails a revision.
+type verifyPolicy struct {
+	Refused            int                    `json:"refused"`
+	Codes              map[string]int         `json:"codes"`
+	Revisions          []verifyPolicyRevision `json:"revisions"`
+	RevisionsTruncated bool                   `json:"revisions_truncated"`
 }
 
 type verifySchema struct {
@@ -88,17 +111,21 @@ type verifySchema struct {
 
 // verifyResult is the JSON output (schemas/report-verify.schema.json).
 type verifyResult struct {
-	SchemaVersion  string          `json:"schema_version"`
-	Outcome        string          `json:"outcome"`
-	Schema         verifySchema    `json:"schema"`
-	ReportBuilder  string          `json:"report_builder"`
-	ReportSchema   string          `json:"report_schema"`
-	ProjectID      *string         `json:"project_id"`
-	After          *string         `json:"after"`
-	Verified       int             `json:"verified"`
-	Opened         int             `json:"opened"`
-	Failed         int             `json:"failed"`
-	Gone           int             `json:"gone"`
+	SchemaVersion string       `json:"schema_version"`
+	Outcome       string       `json:"outcome"`
+	Schema        verifySchema `json:"schema"`
+	ReportBuilder string       `json:"report_builder"`
+	ReportSchema  string       `json:"report_schema"`
+	ProjectID     *string      `json:"project_id"`
+	After         *string      `json:"after"`
+	Verified      int          `json:"verified"`
+	Opened        int          `json:"opened"`
+	Failed        int          `json:"failed"`
+	Gone          int          `json:"gone"`
+	// PolicyRefused counts the opened revisions today's content policy would
+	// refuse; StrictPolicy makes them fail the exit code.
+	PolicyRefused  int             `json:"policy_refused"`
+	StrictPolicy   bool            `json:"strict_policy"`
 	Complete       bool            `json:"complete"`
 	LastReportID   *string         `json:"last_report_id"`
 	Builders       []verifyBuilder `json:"builders"`
@@ -118,6 +145,7 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 	var project, after, format string
 	limit, failures := 0, defaultVerifyFailures
 	timeout := defaultVerifyTimeout
+	strict := false
 	if !parse("report verify", rest, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&project, "project", "", "")
 		fs.StringVar(&after, "after", "", "")
@@ -125,6 +153,7 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 		fs.IntVar(&failures, "failures", defaultVerifyFailures, "")
 		fs.StringVar(&format, "format", "text", "")
 		fs.DurationVar(&timeout, "timeout", defaultVerifyTimeout, "")
+		fs.BoolVar(&strict, "strict-policy", false, "")
 	}) {
 		return verifyUsage
 	}
@@ -140,7 +169,7 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 		return verifyUsage
 	}
 	return withStoreFor(ctx, timeout, stderr, func(ctx context.Context, s *postgres.Store) int {
-		res, code := verifyStoredReports(ctx, s, project, after, limit, failures)
+		res, code := verifyStoredReports(ctx, s, project, after, limit, failures, strict)
 		if format == "json" {
 			_ = printJSON(out, res)
 		} else {
@@ -154,8 +183,8 @@ func reportCommand(ctx context.Context, args []string, out, stderr io.Writer) in
 }
 
 // verifyStoredReports walks the stored revisions in ID order and opens each.
-func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after string, limit, failures int) (verifyResult, int) {
-	res := verifyResult{SchemaVersion: "0.1", ReportBuilder: report.BuilderVersion, ReportSchema: report.SchemaVersion, Builders: []verifyBuilder{}}
+func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after string, limit, failures int, strict bool) (verifyResult, int) {
+	res := verifyResult{SchemaVersion: "0.1", ReportBuilder: report.BuilderVersion, ReportSchema: report.SchemaVersion, Builders: []verifyBuilder{}, StrictPolicy: strict}
 	if project != "" {
 		res.ProjectID = &project
 	}
@@ -212,7 +241,8 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 			}
 			b := builders[ref.BuilderVersion]
 			if b == nil {
-				b = &verifyBuilder{BuilderVersion: ref.BuilderVersion, Reasons: map[string]int{}, Failures: []verifyFailure{}}
+				b = &verifyBuilder{BuilderVersion: ref.BuilderVersion, Reasons: map[string]int{}, Failures: []verifyFailure{},
+					Policy: verifyPolicy{Codes: map[string]int{}, Revisions: []verifyPolicyRevision{}}}
 				builders[ref.BuilderVersion] = b
 			}
 			b.Count++
@@ -220,6 +250,18 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 			if reason, format := openStored(rec); reason == "" {
 				b.Opened++
 				res.Opened++
+				if codes := contentPolicy(rec); len(codes) > 0 {
+					res.PolicyRefused++
+					b.Policy.Refused++
+					for _, c := range codes {
+						b.Policy.Codes[c]++
+					}
+					if len(b.Policy.Revisions) < failures {
+						b.Policy.Revisions = append(b.Policy.Revisions, verifyPolicyRevision{ReportID: rec.ID, RunID: rec.RunID, Revision: rec.Revision, Codes: codes})
+					} else {
+						b.Policy.RevisionsTruncated = true
+					}
+				}
 			} else {
 				b.Failed++
 				res.Failed++
@@ -244,7 +286,20 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, project, after 
 		return res, verifyFailures
 	}
 	res.Outcome = "all_opened"
+	if strict && res.PolicyRefused > 0 {
+		return res, verifyFailures
+	}
 	return res, verifyAllOpened
+}
+
+// contentPolicy is today's build-time content policy over a revision that
+// opened (report.ContentPolicy): codes only.
+func contentPolicy(rec postgres.ReportRecord) []string {
+	r, err := report.OpenStored(rec.Body, rec.BodySHA256)
+	if err != nil {
+		return nil
+	}
+	return report.ContentPolicy(r)
 }
 
 func finishVerify(res *verifyResult, builders map[string]*verifyBuilder) {
@@ -354,9 +409,36 @@ func printVerify(out io.Writer, res verifyResult) {
 			fmt.Fprintf(out, "failed  builder %s: more failed revisions than listed (--failures)\n", b.BuilderVersion)
 		}
 	}
+	for _, b := range res.Builders {
+		if b.Policy.Refused == 0 {
+			continue
+		}
+		codes := ""
+		for _, c := range report.PolicyCodes {
+			if n := b.Policy.Codes[c]; n > 0 {
+				if codes != "" {
+					codes += ", "
+				}
+				codes += fmt.Sprintf("%s %d", c, n)
+			}
+		}
+		fmt.Fprintf(out, "policy  builder %s: %d opened revisions today's content policy would refuse (%s)\n", b.BuilderVersion, b.Policy.Refused, codes)
+		for _, p := range b.Policy.Revisions {
+			fmt.Fprintf(out, "policy  report %s  run %s  revision %d  %s\n", p.ReportID, p.RunID, p.Revision, strings.Join(p.Codes, ","))
+		}
+		if b.Policy.RevisionsTruncated {
+			fmt.Fprintf(out, "policy  builder %s: more revisions than listed (--failures)\n", b.BuilderVersion)
+		}
+	}
 	fmt.Fprintf(out, "verified %d, opened %d, failed %d", res.Verified, res.Opened, res.Failed)
 	if res.Gone > 0 {
 		fmt.Fprintf(out, ", purged during the walk %d", res.Gone)
+	}
+	if res.PolicyRefused > 0 {
+		fmt.Fprintf(out, ", refused by today's content policy %d", res.PolicyRefused)
+		if !res.StrictPolicy {
+			fmt.Fprint(out, " (informational; --strict-policy fails on them)")
+		}
 	}
 	fmt.Fprintln(out)
 	if !res.Complete && res.LastReportID != nil {

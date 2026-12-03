@@ -14,6 +14,8 @@
   "opened": 12,
   "failed": 2,
   "gone": 0,
+  "policy_refused": 1,
+  "strict_policy": false,
   "complete": true,
   "last_report_id": "0195f3a0-0000-7000-8000-0000000000e4",
   "builders": [
@@ -24,7 +26,13 @@
       "failed": 0,
       "reasons": {},
       "failures": [],
-      "failures_truncated": false
+      "failures_truncated": false,
+      "policy": {
+        "refused": 0,
+        "codes": {},
+        "revisions": [],
+        "revisions_truncated": false
+      }
     },
     {
       "builder_version": "29",
@@ -33,7 +41,24 @@
       "failed": 0,
       "reasons": {},
       "failures": [],
-      "failures_truncated": false
+      "failures_truncated": false,
+      "policy": {
+        "refused": 1,
+        "codes": {
+          "credential_in_tool_note": 1
+        },
+        "revisions": [
+          {
+            "report_id": "0195f3a0-0000-7000-8000-0000000000d3",
+            "run_id": "0195f3a0-0000-7000-8000-0000000000a0",
+            "revision": 6,
+            "codes": [
+              "credential_in_tool_note"
+            ]
+          }
+        ],
+        "revisions_truncated": false
+      }
     },
     {
       "builder_version": "30",
@@ -51,7 +76,13 @@
           "reason": "not_a_report"
         }
       ],
-      "failures_truncated": false
+      "failures_truncated": false,
+      "policy": {
+        "refused": 0,
+        "codes": {},
+        "revisions": [],
+        "revisions_truncated": false
+      }
     },
     {
       "builder_version": "31",
@@ -69,7 +100,13 @@
           "reason": "invalid"
         }
       ],
-      "failures_truncated": false
+      "failures_truncated": false,
+      "policy": {
+        "refused": 0,
+        "codes": {},
+        "revisions": [],
+        "revisions_truncated": false
+      }
     }
   ]
 }

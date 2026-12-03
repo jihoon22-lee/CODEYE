@@ -51,6 +51,11 @@ type rules struct {
 	additionalWithin     func(c record.ContractComparison, catalog map[string]record.Excerpt, original []record.Excerpt) bool
 	directivePath        func(record.Excerpt) bool
 	packageReference     func(e record.Excerpt, redacted bool) bool
+	excerptScreen        func(text string) bool
+	// audit, when set, makes the rules audit rules: validation runs as on
+	// read and each content policy predicate that fails reports its code
+	// here instead of failing (ContentPolicy).
+	audit func(code string)
 }
 
 // currentRules are the rules of this binary, the ones Build applies.
@@ -85,24 +90,46 @@ func currentRules() *rules {
 		additionalWithin:     validAdditionalObservation,
 		directivePath:        record.Excerpt.ValidDirectivePath,
 		packageReference:     record.Excerpt.ValidPackageReference,
+		excerptScreen:        sourceexcerpt.SafeExcerptText,
 	}
 }
 
 // The methods below are the checks that read a policy predicate. On a nil
 // *rules (a stored revision) each keeps only the part that follows from the
-// stored bytes themselves.
+// stored bytes themselves. On audit rules (ContentPolicy) each answers as on
+// read and reports, through audit, what today's content policy would have
+// refused.
 
 // built reports build-time validation.
-func (x *rules) built() bool { return x != nil }
+func (x *rules) built() bool { return x != nil && x.audit == nil }
+
+// reading reports read-time validation, also when auditing.
+func (x *rules) reading() bool { return x == nil || x.audit != nil }
 
 // secret reports text that today's secret patterns flag (never on read).
-func (x *rules) secret(s string) bool { return x != nil && x.sensitive([]byte(s)) }
+func (x *rules) secret(s string) bool {
+	if x == nil {
+		return false
+	}
+	flagged := x.sensitive([]byte(s))
+	if x.audit != nil {
+		if flagged {
+			x.audit(PolicySecretInText)
+		}
+		return false
+	}
+	return flagged
+}
 
 // prose accepts model prose: non-blank on read; at build time also the
 // length bound of its builder, the secret patterns and the execution claims.
 func (x *rules) prose(s string, limit int) bool {
-	if x == nil {
-		return strings.TrimSpace(s) != ""
+	if x.reading() {
+		ok := strings.TrimSpace(s) != ""
+		if ok && x != nil && x.sensitive([]byte(s)) {
+			x.audit(PolicySecretInText)
+		}
+		return ok
 	}
 	return x.proseText(s, limit)
 }
@@ -110,8 +137,12 @@ func (x *rules) prose(s string, limit int) bool {
 // excerptPath accepts the path of a shown excerpt: a snapshot-relative path
 // on read; at build time also not a conventional credential file.
 func (x *rules) excerptPath(p string) bool {
-	if x == nil {
-		return domain.ValidateEvidencePath(p) == nil
+	if x.reading() {
+		ok := domain.ValidateEvidencePath(p) == nil
+		if ok && x != nil && !x.safePath(p) {
+			x.audit(PolicyCredentialPath)
+		}
+		return ok
 	}
 	return x.safePath(p)
 }
@@ -120,26 +151,40 @@ func (x *rules) excerptPath(p string) bool {
 // also checks its length and control characters with obsdoc.SafeText); at
 // build time also the credential screen.
 func (x *rules) diagnosticText(s string) bool {
-	if x == nil {
-		return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+	if x.reading() {
+		ok := utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+		if ok && x != nil && !x.safeDiagnosticText(s) {
+			x.audit(PolicyCredentialInToolNote)
+		}
+		return ok
 	}
 	return x.safeDiagnosticText(s)
 }
 
 // diagnostic accepts the window of a tool diagnostic.
 func (x *rules) diagnostic(e sourceexcerpt.Excerpt, anchor int) bool {
-	if x == nil {
-		return wellFormedExcerpt(e)
+	if x.reading() {
+		return x.wellFormedShown(e)
 	}
 	return x.diagnosticExcerpt(e, anchor)
 }
 
 // citation accepts the window of a model citation.
 func (x *rules) citation(e sourceexcerpt.Excerpt, start, end int, kind, builder string) bool {
-	if x == nil {
-		return wellFormedExcerpt(e)
+	if x.reading() {
+		return x.wellFormedShown(e)
 	}
 	return x.citationExcerpt(e, start, end, kind, builder)
+}
+
+// wellFormedShown is wellFormedExcerpt; auditing, it also reports a window
+// whose text today's excerpt credential screen withholds.
+func (x *rules) wellFormedShown(e sourceexcerpt.Excerpt) bool {
+	ok := wellFormedExcerpt(e)
+	if ok && x != nil && !x.excerptScreen(e.Text) {
+		x.audit(PolicyCredentialInExcerpt)
+	}
+	return ok
 }
 
 // wellFormedExcerpt is what a renderer relies on in a stored window: lines

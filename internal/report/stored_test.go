@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -86,5 +87,54 @@ func TestStoredBodiesAreReadThroughTheDigest(t *testing.T) {
 	}
 	if checked < 5 {
 		t.Fatalf("found only %d queries of the reports table", checked)
+	}
+}
+
+// TC-613: the content policy audit of a stored revision reports, by code
+// only, what today's content policy would refuse, and changes nothing about
+// opening it. No pinned revision has anything to report under today's
+// policy; with a predicate that refuses everything, each code shows on a
+// revision that carries that kind of content, and the revision still opens.
+func TestContentPolicyAuditsWithoutRefusing(t *testing.T) {
+	revisions := append(storedRevisions(t), builtRevisions(t)...)
+	for _, rev := range revisions {
+		r, err := Unmarshal(rev.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ContentPolicy(r); len(got) != 0 {
+			t.Errorf("%s: %v under today's policy", rev.name, got)
+		}
+	}
+	for code, change := range map[string]func(*rules){
+		PolicySecretInText:         func(x *rules) { x.sensitive = func([]byte) bool { return true } },
+		PolicyCredentialInToolNote: func(x *rules) { x.safeDiagnosticText = func(string) bool { return false } },
+		PolicyCredentialInExcerpt:  func(x *rules) { x.excerptScreen = func(string) bool { return false } },
+		PolicyCredentialPath:       func(x *rules) { x.safePath = func(string) bool { return false } },
+	} {
+		var carried []string
+		for _, rev := range revisions {
+			r, err := Unmarshal(rev.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := currentRules()
+			change(x)
+			got := contentPolicy(r, x)
+			if slices.Contains(got, code) {
+				carried = append(carried, rev.name)
+			}
+			for _, c := range got {
+				if !slices.Contains(PolicyCodes, c) {
+					t.Fatalf("%s: unknown code %s", rev.name, c)
+				}
+			}
+			if ValidateStored(r) != nil {
+				t.Fatalf("%s no longer opens", rev.name)
+			}
+		}
+		if len(carried) == 0 {
+			t.Errorf("%s: no revision reports it", code)
+		}
 	}
 }
