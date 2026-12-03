@@ -120,6 +120,20 @@ describe('pull-request addresses', () => {
     expect(document.querySelector('[data-inline-state="pending"]')!.textContent).toContain(t.pullRequest.inlineReasons.github_rate_limited!);
   });
 
+  it('says in words why the result comment failed, and shows a reason it does not know as it is', async () => {
+    for (const [reason, shown] of [['github_forbidden', t.pullRequest.inlineReasons.github_forbidden!], ['github_token_missing', t.pullRequest.inlineReasons.github_token_missing!], ['something_new', 'something_new']]) {
+      const comment = { ...PR.comment, state: 'failed', url: null, reason, inline: null };
+      renderApp(app({ 'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'completed' }), pull_request: { ...PR, comment } }) }));
+      await flush();
+      type(t.quick.field, 'https://github.com/acme/widget/pull/7');
+      fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+      await flush();
+      const line = screen.getByText(t.pullRequest.commentStates.failed!, { exact: false });
+      expect(line.textContent).toContain(`(${shown})`);
+      cleanup();
+    }
+  });
+
   it('says nothing of line comments before an attempt reached them, and no counts when off', async () => {
     renderApp(app({ 'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'running' }), pull_request: { ...PR, comment: { ...PR.comment, inline: null } } }) }));
     await flush();

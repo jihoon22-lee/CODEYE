@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Api, ProjectDeletion } from './api';
 import { describeError, formatInstant, label, type ErrorText } from './format';
 import { ko } from './locales/ko';
+import { LoadError } from './LoadState';
 import { ErrorNote } from './RunPanel';
 
 const t = ko.projectDeletion;
@@ -45,7 +46,7 @@ export function ProjectDeletions({ api, requested }: { api: Api; requested: Proj
   return <section className="section" aria-labelledby="deletions-title">
     <h2 id="deletions-title">{t.title}</h2>
     {requested && <p role="status">{t.requested(requested.project_name)}</p>}
-    {error && <p className="small">{t.loadFailed} {error.message}</p>}
+    {error && <LoadError error={error} prefix={t.loadFailed} onRetry={reread} retryLabel={t.reload} />}
     <ul className="plain">
       {shown.map(d => <DeletionItem key={d.project_id} api={api} deletion={d} onRetried={reread} />)}
     </ul>

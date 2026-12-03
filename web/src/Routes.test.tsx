@@ -483,6 +483,21 @@ describe('project management', () => {
     expect(screen.queryByText(t.projectDeletion.retry)).toBeNull();
   });
 
+  it('says when the deletions cannot be read and reads them again on request', async () => {
+    let fail = true;
+    const { calls } = renderApp(backend({
+      'GET /api/v1/project-deletions': () => fail ? apiError(503, 'SERVICE_UNAVAILABLE', 'm', true) : json(200, { items: [{ ...DELETION, state: 'failed', failure_reason: 'storage_error' }] }),
+    }), { hash: '#/projects' });
+    await flush();
+    const section = screen.getByRole('region', { name: t.projectDeletion.title });
+    expect(within(section).getByRole('alert').textContent).toContain(t.projectDeletion.loadFailed);
+    fail = false;
+    fireEvent.click(within(section).getByRole('button', { name: t.projectDeletion.reload }));
+    await flush();
+    expect(calls.filter(c => c.url === '/api/v1/project-deletions')).toHaveLength(2);
+    expect(screen.getByText(t.projectDeletion.failures.storage_error)).toBeTruthy();
+  });
+
   it('explains a refused deletion while a run is still going, and hides deletion from a manager', async () => {
     renderApp(backend({
       'GET /api/v1/projects': () => json(200, { items: [{ ...PROJECT, can_delete: true }], next_cursor: null }),
