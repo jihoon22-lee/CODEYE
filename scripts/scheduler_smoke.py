@@ -396,7 +396,7 @@ def run(base, root, env):
         assert done["state"] == "completed" and done["phase"] == "done" and done["finished_at"], done
         assert done["files_failed"] == 0 and done["files_removed"] + done["files_kept"] <= done["files_total"], done
         left = scalar("SELECT coalesce(string_agg(c.relname, ','), '') FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid "
-                      "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE a.attname='project_id' AND c.relkind='r' AND n.nspname=current_schema() "
+                      "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE a.attname='project_id' AND NOT a.attisdropped AND c.relkind='r' AND n.nspname=current_schema() "
                       "AND c.relname NOT IN ('audit_events','project_deletions','project_deletion_files')")
         for table in filter(None, left.split(",")):
             assert count(f"SELECT count(*) FROM {table} WHERE project_id='{target}'") == 0, table
