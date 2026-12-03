@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -107,12 +106,11 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 		t.Fatal("unarchived project not listed")
 	}
 
-	// Delete: owner only, refused while a run can still change.
+	// Delete: owner only; a queued run is cancelled by the request, the
+	// project is hidden at once and the rows and files go in the background.
 	queued := e.createRun(owner, p)
 	e.do("DELETE", "/api/v1/projects/"+p, nil, manager.o()).want(t, 403, "FORBIDDEN")
 	e.do("DELETE", "/api/v1/projects/"+p, nil, stranger.o()).want(t, 404, "NOT_FOUND")
-	e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 409, "PROJECT_HAS_ACTIVE_RUNS")
-	e.do("POST", "/api/v1/runs/"+queued+"/cancel", nil, owner.o()).want(t, 202, "")
 	before := artifactFiles(t, e.artifacts)
 	if len(before) == 0 {
 		t.Fatal("fixture: no artifact file stored")
@@ -125,18 +123,39 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	if err := os.WriteFile(hook, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 200, "")
-	if d.body["name"] != "결제 서비스" || d.body["runs"] != float64(2) || d.body["artifact_files_left"] != float64(0) || d.body["artifact_files_removed"].(float64) < 1 {
+	d := e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 202, "")
+	if d.body["project_name"] != "결제 서비스" || d.body["runs_total"] != float64(2) || d.body["state"] != "running" || d.body["phase"] != "cancelling_runs" {
 		t.Fatalf("deletion %s", d.raw)
+	}
+	// Deliveries stop at once: the webhook configuration goes with the request.
+	if _, err := os.Stat(hook); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("webhook configuration kept: %v", err)
+	}
+	e.do("GET", "/api/v1/projects/"+p, nil, owner.o()).want(t, 404, "NOT_FOUND")
+	e.do("GET", "/api/v1/runs/"+queued, nil, owner.o()).want(t, 404, "NOT_FOUND")
+	var status string
+	if err := e.pool.QueryRow(context.Background(), "SELECT status FROM runs WHERE id=$1", queued).Scan(&status); err != nil || status != "cancelled" {
+		t.Fatalf("queued run %s %v", status, err)
+	}
+	// Asking again answers the same deletion; the list shows it to the owner only.
+	e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 202, "")
+	if items := e.do("GET", "/api/v1/project-deletions", nil, owner.o()).want(t, 200, "").body["items"].([]any); len(items) != 1 {
+		t.Fatalf("owner deletions %v", items)
+	}
+	if items := e.do("GET", "/api/v1/project-deletions", nil, manager.o()).want(t, 200, "").body["items"].([]any); len(items) != 0 {
+		t.Fatalf("manager deletions %v", items)
+	}
+	e.do("GET", "/api/v1/project-deletions/"+p, nil, manager.o()).want(t, 404, "NOT_FOUND")
+	e.do("POST", "/api/v1/project-deletions/"+p+"/retry", nil, owner.o()).want(t, 409, "CONFLICT")
+	done := e.driveDeletion(t, owner, p)
+	if done.body["state"] != "completed" || done.body["files_removed"].(float64) < 1 || done.body["files_failed"] != float64(0) || done.body["finished_at"] == nil {
+		t.Fatalf("finished deletion %s", done.raw)
 	}
 	// Only the empty content stays (it frees nothing and many runs share it, as in retention).
 	after := artifactFiles(t, e.artifacts)
 	delete(after, domain.Digest(nil))
 	if len(after) != 0 {
 		t.Fatalf("artifact files left: %v", after)
-	}
-	if _, err := os.Stat(hook); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("webhook configuration kept: %v", err)
 	}
 	e.do("GET", "/api/v1/projects/"+p, nil, owner.o()).want(t, 404, "NOT_FOUND")
 	e.do("GET", "/api/v1/runs/"+a.runID, nil, owner.o()).want(t, 404, "NOT_FOUND")
@@ -145,7 +164,7 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	if err := e.pool.QueryRow(context.Background(), "SELECT array_agg(action ORDER BY id) FROM audit_events WHERE project_id=$1", p).Scan(&actions); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"project.registered", "project.renamed", "project.archived", "project.unarchived", "project.deleted"}
+	want := []string{"project.registered", "project.renamed", "project.archived", "project.unarchived", "project.deletion_requested", "project.deleted"}
 	for _, x := range want {
 		found := false
 		for _, y := range actions {
@@ -157,11 +176,11 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	}
 }
 
-// TC-363: artifact files that cannot be removed after the rows are gone are
-// counted in the answer and each one's SHA-256 is written to the service log,
-// so an administrator can find and remove it; the cleanup does not depend on
-// the request (it runs on its own context and deadline).
-func TestDeletionLogsArtifactFilesLeftBehind(t *testing.T) {
+// TC-363, TC-503: artifact files that cannot be removed fail the deletion
+// visibly (failed, artifact_files_not_removed, the count) instead of looking
+// finished; the project stays hidden and a retry finishes it once the files
+// can go.
+func TestDeletionFailsVisiblyWhileFilesStay(t *testing.T) {
 	e := newEnv(t)
 	a := e.driveAttempt("succeeded")
 	e.publishRun(a)
@@ -182,14 +201,41 @@ func TestDeletionLogsArtifactFilesLeftBehind(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	}
-	d := e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 200, "")
-	if d.body["artifact_files_left"] != float64(len(files)) || d.body["artifact_files_removed"] != float64(0) {
-		t.Fatalf("deletion %s, want %d files left", d.raw, len(files))
+	e.do("DELETE", "/api/v1/projects/"+p, nil, owner.o()).want(t, 202, "")
+	d := e.driveDeletion(t, owner, p)
+	if d.body["state"] != "failed" || d.body["failure_reason"] != "artifact_files_not_removed" || d.body["files_failed"] != float64(len(files)) {
+		t.Fatalf("deletion %s, want failed with %d files", d.raw, len(files))
 	}
-	logs := e.logs.String()
-	for sha := range files {
-		if !strings.Contains(logs, sha) {
-			t.Fatalf("file %s left behind without a log line", sha)
+	e.do("GET", "/api/v1/projects/"+p, nil, owner.o()).want(t, 404, "NOT_FOUND")
+	for dir := range dirs {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
 		}
 	}
+	if r := e.do("POST", "/api/v1/project-deletions/"+p+"/retry", nil, owner.o()).want(t, 200, ""); r.body["state"] != "running" || r.body["retries"] != float64(1) {
+		t.Fatalf("retry %s", r.raw)
+	}
+	if d := e.driveDeletion(t, owner, p); d.body["state"] != "completed" {
+		t.Fatalf("after retry %s", d.raw)
+	}
+	left := artifactFiles(t, e.artifacts)
+	delete(left, domain.Digest(nil))
+	if len(left) != 0 {
+		t.Fatalf("artifact files left: %v", left)
+	}
+}
+
+// driveDeletion runs the deletion loop's passes until the deletion of p
+// stops changing (completed, failed or waiting) and answers it as u sees it.
+func (e *env) driveDeletion(t *testing.T, u user, p string) resp {
+	t.Helper()
+	var last resp
+	for i := 0; i < 50; i++ {
+		e.srv.deletionPass(context.Background())
+		last = e.do("GET", "/api/v1/project-deletions/"+p, nil, u.o()).want(t, 200, "")
+		if last.body["state"] != "running" || last.body["waiting_reason"] != nil {
+			return last
+		}
+	}
+	return last
 }

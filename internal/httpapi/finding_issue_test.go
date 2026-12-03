@@ -166,7 +166,8 @@ func TestFindingIssuesOverHTTP(t *testing.T) {
 		t.Fatal("the token is in the log")
 	}
 	// Deleting the project removes its issue links; the audit row stays.
-	e.do("DELETE", "/api/v1/projects/"+a.f.projectID, nil, u.o()).want(t, 200, "")
+	e.do("DELETE", "/api/v1/projects/"+a.f.projectID, nil, u.o()).want(t, 202, "")
+	e.driveDeletion(t, u, a.f.projectID)
 	var links, audits int
 	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM finding_issues").Scan(&links)
 	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action=$1", postgres.AuditFindingIssueCreated).Scan(&audits)

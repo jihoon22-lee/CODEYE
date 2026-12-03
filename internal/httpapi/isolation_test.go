@@ -37,6 +37,9 @@ const (
 	ownerRole
 	// adminRole: an enabled administrator.
 	adminRole
+	// deletionReader: the deleted project's owner or an administrator;
+	// everyone else (members too: the project is gone) gets 404.
+	deletionReader
 )
 
 // isoWorld is the fixture: project P owned by owner with viewer, runner and
@@ -145,6 +148,21 @@ func (w *isoWorld) sideProject() []string {
 }
 func isoRun(w *isoWorld) []string { return []string{w.run.runID} }
 
+// deletedProject is a side project whose deletion the owner asked for;
+// failed marks that deletion failed (a retry is then accepted).
+func (w *isoWorld) deletedProject(failed bool) []string {
+	ids := w.sideProject()
+	if _, _, err := w.e.store.RequestProjectDeletion(context.Background(), w.f.user.id, ids[0]); err != nil {
+		w.e.t.Fatal(err)
+	}
+	if failed {
+		if _, err := w.e.pool.Exec(context.Background(), "UPDATE project_deletions SET state='failed',failure_reason='storage_error' WHERE project_id=$1", ids[0]); err != nil {
+			w.e.t.Fatal(err)
+		}
+	}
+	return ids
+}
+
 // isoFinding is the world's run and its first finding.
 func isoFinding(w *isoWorld) []string {
 	if len(w.findings) == 0 {
@@ -195,7 +213,10 @@ func isoCases() map[string]isoCase {
 		"projects.update": {need: managerRole, ok: 200, ids: isoProject, body: func(w *isoWorld) any { return map[string]string{"name": w.name("renamed")} }},
 		"projects.archive": {need: managerRole, ok: 200, ids: func(w *isoWorld) []string { return w.sideProject() },
 			body: func(*isoWorld) any { return map[string]bool{"archived": true} }},
-		"projects.delete": {need: ownerRole, ok: 200, ids: func(w *isoWorld) []string { return w.sideProject() }},
+		"projects.delete": {need: ownerRole, ok: 202, ids: func(w *isoWorld) []string { return w.sideProject() }},
+		"project_deletions.list":  {need: signedIn, ok: 200},
+		"project_deletions.get":   {need: deletionReader, ok: 200, ids: func(w *isoWorld) []string { return w.deletedProject(false) }},
+		"project_deletions.retry": {need: deletionReader, ok: 200, ids: func(w *isoWorld) []string { return w.deletedProject(true) }},
 		"runs.list":       {need: viewerRole, ok: 200, ids: isoProject},
 		"projects.analysis.put": {need: managerRole, ok: 200, ids: isoProject, body: func(*isoWorld) any {
 			return map[string]bool{"send_source_to_model": true, "run_build_scripts": true}
@@ -284,6 +305,7 @@ func isoCases() map[string]isoCase {
 		"admin.github_credentials.list":  {need: adminRole, ok: 200},
 		"admin.github_credentials.check": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
 		"audit.list":                     {need: adminRole, ok: 200},
+		"admin.retention.get":            {need: adminRole, ok: 200},
 		// Each actor stores a token of its own (the fake GitHub knows whose).
 		"admin.source_roots.create": {need: adminRole, ok: 201, body: func(w *isoWorld) any {
 			return map[string]any{"path": w.e.t.TempDir(), "label": w.name("folder"), "everyone": true}
@@ -329,6 +351,11 @@ func (w *isoWorld) expected(c isoCase, actor string) (int, string) {
 			return c.ok, c.code
 		}
 		return 403, "FORBIDDEN"
+	case deletionReader:
+		if actor == "admin" || actor == "owner" {
+			return c.ok, c.code
+		}
+		return 404, "NOT_FOUND"
 	}
 	need := map[access]int{viewerRole: 1, runnerRole: 2, managerRole: 3, ownerRole: 4}[c.need]
 	switch r := w.rank[actor]; {

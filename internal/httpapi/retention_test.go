@@ -1,0 +1,101 @@
+package httpapi
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
+)
+
+// Periodic retention over HTTP and PostgreSQL (docs/OPERATIONS.md#보존-정리,
+// TC-505..TC-508). Skips (NOT executed) without CODEYE_TEST_DATABASE_URL.
+
+// backdate moves every artifact row 40 days back (bypassing the row guards,
+// as the store's retention tests do).
+func (e *env) backdate() {
+	e.t.Helper()
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, q := range []string{"SET LOCAL session_replication_role=replica", "UPDATE artifacts SET created_at=created_at-interval '40 days'"} {
+		if _, err := tx.Exec(ctx, q); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// TC-505, TC-508: the default controller sweep counts and removes nothing;
+// an apply sweep removes old raw output files and keeps the report; the
+// administrator's retention view shows both sweeps and a node's report;
+// the node routes release snapshot copies and record sweeps.
+func TestControllerRetentionSweep(t *testing.T) {
+	e := newEnv(t)
+	a := e.driveAttempt("succeeded")
+	e.publishRun(a)
+	before := artifactFiles(t, e.artifacts)
+	e.backdate()
+	admin := e.login(e.newAdminAccount("keeper"))
+	ctx := context.Background()
+
+	if e.srv.retention.Mode != postgres.RetentionReport {
+		t.Fatalf("default mode %q", e.srv.retention.Mode)
+	}
+	e.srv.controllerSweep(ctx)
+	v := e.do("GET", "/api/v1/admin/retention", nil, admin.o()).want(t, 200, "")
+	c, _ := v.body["controller"].(map[string]any)
+	if v.body["mode"] != "report" || c == nil || c["mode"] != "report" || c["outcome"] != "succeeded" || c["candidates"].(float64) < 1 || c["removed"] != float64(0) {
+		t.Fatalf("report sweep %s", v.raw)
+	}
+	if len(artifactFiles(t, e.artifacts)) != len(before) {
+		t.Fatal("report mode removed files")
+	}
+	// The next sweep is due a period later; apply now.
+	if _, err := e.pool.Exec(ctx, "UPDATE retention_sweeps SET started_at=started_at-interval '2 days'"); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.retention.Mode = postgres.RetentionApply
+	e.srv.controllerSweep(ctx)
+	v = e.do("GET", "/api/v1/admin/retention", nil, admin.o()).want(t, 200, "")
+	c, _ = v.body["controller"].(map[string]any)
+	if c == nil || c["mode"] != "apply" || c["outcome"] != "succeeded" || c["removed"].(float64) < 1 || v.body["files_queued"] != float64(0) {
+		t.Fatalf("apply sweep %s", v.raw)
+	}
+	if len(artifactFiles(t, e.artifacts)) >= len(before) {
+		t.Fatal("apply removed no file")
+	}
+	// The report still opens; the run says its raw evidence went.
+	e.do("GET", "/api/v1/runs/"+a.runID+"/report?format=json", nil, a.f.user.o()).want(t, 200, "")
+	if r := e.do("GET", "/api/v1/runs/"+a.runID, nil, a.f.user.o()).want(t, 200, ""); r.body["raw_evidence_removed_at"] == nil {
+		t.Fatalf("run %s", r.raw)
+	}
+
+	// Node routes: an unknown digest is released; a sweep is recorded and shown.
+	d := strings.Repeat("c", 64)
+	rel := e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/snapshot-releases", nodeproto.SnapshotReleaseRequest{ManifestDigests: []string{d}}, a.sec).want(t, 200, "")
+	if got, _ := rel.body["released"].([]any); len(got) != 1 || got[0] != d {
+		t.Fatalf("release %s", rel.raw)
+	}
+	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/snapshot-releases", nodeproto.SnapshotReleaseRequest{ManifestDigests: []string{"x"}}, a.sec).want(t, 422, "VALIDATION_FAILED")
+	now := time.Now().UTC()
+	rep := nodeproto.RetentionSweepReport{Mode: "apply", OlderThanSeconds: 30 * 86400, StartedAt: now.Add(-time.Second), FinishedAt: now, Outcome: "succeeded",
+		Candidates: 2, CandidateBytes: 20, Removed: 2, RemovedBytes: 20, Detail: map[string]int64{"workspace": 2}}
+	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/retention-sweeps", rep, a.sec).want(t, 202, "")
+	bad := rep
+	bad.Mode = "sometimes"
+	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/retention-sweeps", bad, a.sec).want(t, 422, "VALIDATION_FAILED")
+	v = e.do("GET", "/api/v1/admin/retention", nil, admin.o()).want(t, 200, "")
+	nodes, _ := v.body["nodes"].([]any)
+	if len(nodes) != 1 || nodes[0].(map[string]any)["removed_bytes"] != float64(20) || nodes[0].(map[string]any)["node_id"] != a.node.NodeID {
+		t.Fatalf("node sweeps %s", v.raw)
+	}
+	e.do("GET", "/api/v1/admin/retention", nil, a.f.user.o()).want(t, 403, "FORBIDDEN")
+}
