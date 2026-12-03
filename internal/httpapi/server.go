@@ -78,6 +78,10 @@ type Store interface {
 	DeleteProject(ctx context.Context, actor, id string) (postgres.ProjectDeletion, error)
 	ContentPresent(ctx context.Context, sha string) (bool, error)
 	ListProjectRuns(ctx context.Context, actor, project, cursor string, limit int) (postgres.RunHistoryPage, error)
+	// The project trend: the newest runs with their newest revision and default baseline, and
+	// one stored revision at a time.
+	LoadTrendWindow(ctx context.Context, actor, project string, limit int) (postgres.TrendWindow, error)
+	LoadTrendSide(ctx context.Context, actor, project, run string, revision int) (postgres.ComparisonSide, error)
 	Enqueue(ctx context.Context, actor, project, key string, body json.RawMessage) (postgres.Run, error)
 	EnqueuePullRequest(ctx context.Context, actor, project, key string, body json.RawMessage, pin domain.PullRequest) (postgres.Run, error)
 	StoreWebhookDelivery(ctx context.Context, d postgres.WebhookDelivery) error
@@ -263,6 +267,9 @@ type Server struct {
 	userStreams map[string]int32
 	stopStreams chan struct{}
 	stopOnce    sync.Once
+
+	// trend holds what the project trend derived from immutable report revisions.
+	trend trendCache
 }
 
 // ParseListen parses an IP:port listen address with a non-zero port. New

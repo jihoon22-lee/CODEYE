@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -297,24 +298,34 @@ func loadSide(ctx context.Context, tx pgx.Tx, run string, revision int) (Compari
 	return c, nil
 }
 
-// defaultBaseline is the newest earlier run of the same project with the same
-// source variant (the run's project-revision source: Git repository+branch or
-// root+path), the same profile and scope, the same pull request (or none on
-// both sides: a branch run never compares with a pull-request run), and a
-// completed or partial report written with fp2 fingerprints; its newest such
-// revision. nil when none.
-func defaultBaseline(ctx context.Context, tx pgx.Tx, run string) (*BaselineRef, error) {
-	var ref BaselineRef
-	err := tx.QueryRow(ctx, `SELECT b.id::text, p.revision FROM runs c
+// defaultBaselineSQL selects the default baseline of the run whose ID is the
+// SQL expression cur: the newest earlier run of the same project with the
+// same source variant (the run's project-revision source: Git
+// repository+branch or root+path), the same profile and scope, the same pull
+// request (or none on both sides: a branch run never compares with a
+// pull-request run), and a completed or partial report written with fp2
+// fingerprints; its newest such revision. The columns are run ID, revision,
+// report status and builder version. The comparison and the project trend
+// share this one definition.
+func defaultBaselineSQL(cur string) string {
+	return `SELECT b.id::text, p.revision, p.status, p.builder_version FROM runs c
 		JOIN project_revisions cr ON cr.project_id=c.project_id AND cr.revision=c.project_revision
 		JOIN runs b ON b.project_id=c.project_id AND b.id<>c.id AND (b.created_at, b.id) < (c.created_at, c.id)
 		JOIN project_revisions br ON br.project_id=b.project_id AND br.revision=b.project_revision
 		JOIN reports p ON p.run_id=b.id
-		WHERE c.id=$1 AND br.config->'source' = cr.config->'source'
+		WHERE c.id=` + cur + ` AND br.config->'source' = cr.config->'source'
 		  AND b.request->'profile' = c.request->'profile' AND b.request->'scope' = c.request->'scope'
 		  AND (b.pull_request->'number') IS NOT DISTINCT FROM (c.pull_request->'number')
-		  AND p.status IN ('completed','partial') AND p.builder_version ~ '^[0-9]{1,6}$' AND p.builder_version::int >= $2
-		ORDER BY b.created_at DESC, b.id DESC, p.revision DESC LIMIT 1`, run, FingerprintBuilderSince).Scan(&ref.RunID, &ref.Revision)
+		  AND p.status IN ('completed','partial') AND p.builder_version ~ '^[0-9]{1,6}$' AND p.builder_version::int >= ` + strconv.Itoa(FingerprintBuilderSince) + `
+		ORDER BY b.created_at DESC, b.id DESC, p.revision DESC LIMIT 1`
+}
+
+// defaultBaseline is the default baseline of run (defaultBaselineSQL); nil
+// when none.
+func defaultBaseline(ctx context.Context, tx pgx.Tx, run string) (*BaselineRef, error) {
+	var ref BaselineRef
+	var status, builder string
+	err := tx.QueryRow(ctx, defaultBaselineSQL("$1"), run).Scan(&ref.RunID, &ref.Revision, &status, &builder)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

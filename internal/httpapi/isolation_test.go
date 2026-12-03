@@ -224,6 +224,7 @@ func isoCases() map[string]isoCase {
 		"runs.report":               {need: viewerRole, ok: 200, ids: isoRun, query: "?format=json&include_code=true"},
 		"runs.reports":              {need: viewerRole, ok: 200, ids: isoRun},
 		"runs.comparison":           {need: viewerRole, ok: 200, ids: isoRun},
+		"projects.trend":            {need: viewerRole, ok: 200, ids: isoProject},
 		"runs.pull_request_comment": {need: viewerRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.pullRequestRun()} }},
 		"finding_reviews.list":      {need: viewerRole, ok: 200, ids: isoProject},
 		"runs.finding_fix_request":  {need: viewerRole, ok: 200, ids: isoFinding},
