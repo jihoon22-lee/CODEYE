@@ -141,7 +141,12 @@ func TestValidateExcerptOmitted(t *testing.T) {
 		"reason beside excerpt": {func(r *Report, e *Evidence) {
 			e.Excerpt = &sourceexcerpt.Excerpt{StartLine: e.Location.StartLine, EndLine: e.Location.StartLine, Text: "x"}
 		}, false},
-		"earlier builder, none":  {func(r *Report, e *Evidence) { r.Builder.Version = "27"; e.ExcerptOmitted = "" }, true},
+		"earlier builder, none": {func(r *Report, e *Evidence) {
+			// Builder 27 stored no opening either.
+			overview := *r.Overview
+			overview.Opening = nil
+			r.Overview, r.Builder.Version, e.ExcerptOmitted = &overview, "27", ""
+		}, true},
 		"secret withheld reason": {func(r *Report, e *Evidence) { e.ExcerptOmitted = ReasonExcerptSecretWithheld }, true},
 	} {
 		err := ValidateReport(mutate(c.edit))

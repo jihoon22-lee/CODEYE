@@ -1,0 +1,484 @@
+package report
+
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+)
+
+// The opening of the overview (docs/REPORT.md#조치-항목-우선-배치) as data:
+// what to act on first and in which order, what the empty list means, what
+// was not analysed, and what else to look at. openingOf is the one function
+// that decides it. From builder OpeningSince the builder stores its result in
+// overview.opening; the Markdown, HTML and web renderers read that stored
+// model, so the three outputs show the same items in the same order with the
+// same counts and wording codes. For a revision of an earlier builder the Go
+// renderers call openingOf on the stored data (the same choices they made
+// before the model was stored) and the web keeps its earlier derivation.
+//
+// The model holds finding IDs, comparison indexes, codes and counts only. No
+// sentence is stored: every renderer words a code from its own message table.
+
+// Lead codes: what the action list means.
+const (
+	// OpeningLeadActions: there are action cards (supported or reproduced
+	// findings on primary paths).
+	OpeningLeadActions = "actions"
+	// OpeningLeadNoneFound: an accepted review found nothing to act on.
+	OpeningLeadNoneFound = "none_found"
+	// OpeningLeadNoReviewEvidence: the review was assessed but no accepted
+	// code review result exists.
+	OpeningLeadNoReviewEvidence = "no_review_evidence"
+	// OpeningLeadNotAssessed: no AI review result could decide the list, or
+	// the run failed or was cancelled.
+	OpeningLeadNotAssessed = "not_assessed"
+)
+
+// Note codes: the sentences under the lead, in this order of decision. The
+// model_<status> codes of the AI review state also appear in the coverage
+// line.
+const (
+	OpeningActionsPartial    = "actions_partial"
+	OpeningModelNotRequested = "model_not_requested"
+	OpeningModelNotPerformed = "model_not_performed"
+	OpeningModelPartial      = "model_partial"
+	// OpeningReviewReason carries the recorded reason code of the missing
+	// review (Reason).
+	OpeningReviewReason = "review_reason"
+	// OpeningReviewScope carries how many primary and secondary files the
+	// model was sent (Scope).
+	OpeningReviewScope      = "review_scope"
+	OpeningNonePartial      = "none_partial"
+	OpeningNoneNotAProof    = "none_not_a_proof"
+	OpeningNotAssessed      = "not_assessed"
+	OpeningOthersCandidates = "others_candidates"
+	OpeningOthersSecondary  = "others_secondary"
+	OpeningOthersMismatch   = "others_mismatch"
+	OpeningNoticesOnly      = "notices_only"
+)
+
+var openingLeads = map[string]bool{OpeningLeadActions: true, OpeningLeadNoneFound: true, OpeningLeadNoReviewEvidence: true, OpeningLeadNotAssessed: true}
+
+var openingNotes = map[string]bool{
+	OpeningActionsPartial: true, OpeningModelNotRequested: true, OpeningModelNotPerformed: true, OpeningModelPartial: true,
+	OpeningReviewReason: true, OpeningReviewScope: true, OpeningNonePartial: true, OpeningNoneNotAProof: true, OpeningNotAssessed: true,
+	OpeningOthersCandidates: true, OpeningOthersSecondary: true, OpeningOthersMismatch: true, OpeningNoticesOnly: true,
+}
+
+// modelNote is the note code of an AI review status that is not performed;
+// "" for performed or an unknown status.
+func modelNote(status string) string {
+	switch status {
+	case AIReviewNotRequested:
+		return OpeningModelNotRequested
+	case AIReviewNotPerformed:
+		return OpeningModelNotPerformed
+	case AIReviewPartial:
+		return OpeningModelPartial
+	}
+	return ""
+}
+
+// coverageAttention are the overview's attention codes that say something
+// was not analysed. They go to the coverage line, not to the notices.
+var coverageAttention = map[string]bool{
+	"required_tools_not_succeeded": true, "analysis_gaps": true, "review_scope_not_sent": true,
+	"review_primary_not_sent": true, "model_review_not_performed": true,
+}
+
+// noticeAttention are findings of other sections the opening points at.
+var noticeAttention = map[string]bool{"secrets_detected": true, "environment_mismatch": true, "document_conflicts": true}
+
+// actionableFindings splits the findings with a supported or reproduced
+// validation and no hiding disposition into those on primary paths and those
+// on secondary paths, most severe first. A model sibling of a tool finding
+// counts once. The overview's code count is the length of the first list.
+func actionableFindings(r Report) (primary, secondary []Finding) {
+	var actionable []Finding
+	for _, finding := range r.Findings {
+		if hiddenDisposition[finding.Disposition] || finding.Validation != ValidationSupported && finding.Validation != ValidationReproduced {
+			continue
+		}
+		actionable = append(actionable, finding)
+	}
+	duplicates := duplicateReadingFindings(actionable, r.Observations)
+	for _, finding := range actionable {
+		switch {
+		case duplicates[finding.ID]:
+		case findingSecondary(finding):
+			secondary = append(secondary, finding)
+		default:
+			primary = append(primary, finding)
+		}
+	}
+	order := func(a, b Finding) int {
+		if c := cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)); c != 0 {
+			return c
+		}
+		return cmp.Compare(reproducedRank(b), reproducedRank(a))
+	}
+	slices.SortStableFunc(primary, order)
+	slices.SortStableFunc(secondary, order)
+	return primary, secondary
+}
+
+func reproducedRank(f Finding) int {
+	if f.Validation == ValidationReproduced {
+		return 1
+	}
+	return 0
+}
+
+// pendingCandidates are the model candidates that still need checking, split
+// into those on primary paths and those on secondary paths (examples and
+// tests), each most severe first.
+func pendingCandidates(r Report) (primary, secondary []Finding) {
+	review := r.CodeReview
+	if review == nil {
+		return nil, nil
+	}
+	var pending []Finding
+	for _, f := range r.Findings {
+		if !slices.Contains(review.FindingIDs, f.ID) || hiddenDisposition[f.Disposition] ||
+			f.Validation != ValidationInconclusive && f.Validation != ValidationUnreviewed {
+			continue
+		}
+		pending = append(pending, f)
+	}
+	duplicates := duplicateReadingFindings(pending, r.Observations)
+	for _, f := range pending {
+		switch {
+		case duplicates[f.ID]:
+		case findingSecondary(f):
+			secondary = append(secondary, f)
+		default:
+			primary = append(primary, f)
+		}
+	}
+	order := func(a, b Finding) int { return cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)) }
+	slices.SortStableFunc(primary, order)
+	slices.SortStableFunc(secondary, order)
+	return primary, secondary
+}
+
+// mismatchIndexes are the document comparisons that did not match, as
+// indexes into documents.comparisons: mismatches first, then partial ones.
+func mismatchIndexes(r Report) []int {
+	out := []int{}
+	if r.Documents == nil {
+		return out
+	}
+	for _, status := range []string{"mismatch", "partial"} {
+		for i, c := range r.Documents.Comparisons {
+			if c.Status == status {
+				out = append(out, i)
+			}
+		}
+	}
+	return out
+}
+
+// reviewScopeOf counts the code and test files of the primary and secondary
+// paths the model was sent; nil when the ledger lists no module.
+func reviewScopeOf(c *CodeReviewSection) *OpeningScope {
+	if c == nil || c.Ledger == nil || len(c.Ledger.Modules) == 0 {
+		return nil
+	}
+	var s OpeningScope
+	for _, m := range c.Ledger.Modules {
+		sec := m.FilesSecondary
+		secSent := m.FilesSecondarySent
+		if m.Class == "" && secondaryDir(moduleDir(m.ModuleID)) {
+			sec, secSent = m.FilesEligible, m.FilesSentToModel
+		}
+		s.Primary += m.FilesEligible - sec
+		s.PrimarySent += m.FilesSentToModel - secSent
+		s.Secondary += sec
+		s.SecondarySent += secSent
+	}
+	return &s
+}
+
+// reviewReasonCode is the recorded reason of an AI review that decided
+// nothing: the first required task reason the code catalog words, else the
+// review's own reason; "" when neither has a text.
+func reviewReasonCode(review AIReview) string {
+	known := func(c string) bool {
+		_, ok := Korean.CodeLabel(c)
+		return ok
+	}
+	for _, task := range review.RequiredTasks {
+		if task.Reason != nil && known(*task.Reason) {
+			return *task.Reason
+		}
+	}
+	if review.Reason != nil && known(*review.Reason) {
+		return *review.Reason
+	}
+	return ""
+}
+
+func ids(findings []Finding) []string {
+	out := make([]string, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, f.ID)
+	}
+	return out
+}
+
+func countNote(code string, n int) OpeningNote { return OpeningNote{Code: code, Count: &n} }
+
+// openingOf decides the opening of a report with sections from its stored
+// data. It is pure and does not depend on the export projection's text: it
+// reads validations, dispositions, paths, evidence locations, the review
+// state, the overview's attention and the summary's priorities.
+func openingOf(r Report) *OverviewOpening {
+	o := &OverviewOpening{Notes: []OpeningNote{}, Actions: []string{}, Notices: []Attention{}, Mismatches: mismatchIndexes(r),
+		Candidates: []string{}, Secondary: []string{}, Coverage: []OpeningNote{}, RemainingAttention: []Attention{}, RemainingPriorities: []string{}}
+	ai := r.Coverage.AIReview
+	assessed := (ai.Status == AIReviewPerformed || ai.Status == AIReviewPartial) && r.Status != StatusFailed && r.Status != StatusCancelled
+
+	primary, secondaryActions := actionableFindings(r)
+	pending, secondaryPending := pendingCandidates(r)
+	secondary := append(slices.Clone(secondaryActions), secondaryPending...)
+	// Confirmed findings before unconfirmed ones, most severe first within.
+	slices.SortStableFunc(secondary, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(ValidationClass(a), ValidationClass(b)), cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)))
+	})
+	o.Actions, o.Candidates, o.Secondary = ids(primary), ids(pending), ids(secondary)
+
+	switch {
+	case len(primary) > 0:
+		o.Lead = OpeningLeadActions
+		if ai.Status == AIReviewPartial {
+			o.Notes = append(o.Notes, OpeningNote{Code: OpeningActionsPartial})
+		}
+	case !assessed:
+		o.Lead = OpeningLeadNotAssessed
+		if note := modelNote(ai.Status); note != "" {
+			o.Notes = append(o.Notes, OpeningNote{Code: note})
+		}
+		if reason := reviewReasonCode(ai); reason != "" && ai.Status != AIReviewNotRequested {
+			o.Notes = append(o.Notes, OpeningNote{Code: OpeningReviewReason, Reason: reason})
+		}
+	case r.CodeReview != nil && hasCodeReviewEvidence(r.CodeReview):
+		// A review that accepted results and found nothing to act on, with
+		// what was reviewed.
+		o.Lead = OpeningLeadNoneFound
+		if scope := reviewScopeOf(r.CodeReview); scope != nil {
+			o.Notes = append(o.Notes, OpeningNote{Code: OpeningReviewScope, Scope: scope})
+		}
+		if ai.Status == AIReviewPartial {
+			o.Notes = append(o.Notes, OpeningNote{Code: OpeningNonePartial})
+		}
+		o.Notes = append(o.Notes, OpeningNote{Code: OpeningNoneNotAProof})
+	default:
+		o.Lead = OpeningLeadNoReviewEvidence
+		o.Notes = append(o.Notes, OpeningNote{Code: OpeningNotAssessed})
+	}
+	if len(primary) == 0 {
+		if n := len(pending); n > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningOthersCandidates, n))
+		}
+		if n := len(secondary); n > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningOthersSecondary, n))
+		}
+		if n := len(o.Mismatches); n > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningOthersMismatch, n))
+		}
+	}
+
+	if r.Overview != nil {
+		for _, x := range r.Overview.Attention {
+			switch {
+			case coverageAttention[x.Code]:
+				o.Coverage = append(o.Coverage, countNote(x.Code, x.Count))
+			case noticeAttention[x.Code]:
+				o.Notices = append(o.Notices, x)
+			}
+		}
+		if note := modelNote(ai.Status); note != "" && !slices.ContainsFunc(r.Overview.Attention, func(x Attention) bool {
+			return x.Code == "model_review_not_performed"
+		}) {
+			o.Coverage = append(o.Coverage, OpeningNote{Code: note})
+		}
+	}
+	if len(o.Notices) > 0 && len(primary) == 0 {
+		o.Notes = append(o.Notes, OpeningNote{Code: OpeningNoticesOnly})
+	}
+
+	// What the overview's further-records list still has to show: attention
+	// the opening does not already say and priorities it does not list.
+	cardsIn := map[string]int{}
+	cards := map[string]bool{}
+	for _, f := range primary {
+		cards[f.ID] = true
+	}
+	sectionIDs := map[string][]string{SectionStaticAnalysis: StaticFindingIDs(r)}
+	if r.CodeReview != nil {
+		sectionIDs[SectionCodeReview] = r.CodeReview.FindingIDs
+	}
+	for section, list := range sectionIDs {
+		for _, f := range findingsOf(r, list) {
+			if cards[f.ID] {
+				cardsIn[section]++
+			}
+		}
+	}
+	if r.Overview != nil {
+		for _, a := range r.Overview.Attention {
+			if coverageAttention[a.Code] || noticeAttention[a.Code] || (a.Code == "actionable_findings" && a.Count == cardsIn[a.Section]) || (a.Code == "contract_differences" && a.Count == contractDifferences(r.Documents)) {
+				continue
+			}
+			o.RemainingAttention = append(o.RemainingAttention, a)
+		}
+	}
+	shown := map[string]bool{}
+	for _, group := range [][]Finding{primary, secondaryActions, pending, secondaryPending} {
+		for _, f := range group {
+			shown[f.ID] = true
+		}
+	}
+	byID := make(map[string]Finding, len(r.Findings))
+	for _, f := range r.Findings {
+		byID[f.ID] = f
+	}
+	for _, id := range r.Summary.Priorities {
+		if f, ok := byID[id]; ok && !shown[id] && !hiddenDisposition[f.Disposition] {
+			o.RemainingPriorities = append(o.RemainingPriorities, id)
+		}
+	}
+	return o
+}
+
+// opening is the model the renderers read: the stored one, or for a revision
+// of an earlier builder the one openingOf decides from the stored data.
+func (r Report) opening() *OverviewOpening {
+	if r.Overview != nil && r.Overview.Opening != nil {
+		return r.Overview.Opening
+	}
+	return openingOf(r)
+}
+
+// validateOpening checks the stored opening: none before OpeningSince, one
+// from it; codes from the closed lists, existing and distinct finding IDs,
+// comparison indexes in range. A report with code (the stored projection)
+// must hold exactly what openingOf decides; a code-free export keeps the
+// stored model although its titles are withheld.
+func validateOpening(r Report) error {
+	if r.Overview == nil {
+		return nil
+	}
+	o := r.Overview.Opening
+	if !builderAtLeast(r.Builder.Version, OpeningSince) {
+		if o != nil {
+			return invalidf("overview.opening in a revision of builder %s", r.Builder.Version)
+		}
+		return nil
+	}
+	if o == nil {
+		return invalidf("overview.opening is required from builder %d", OpeningSince)
+	}
+	if !openingLeads[o.Lead] {
+		return invalidf("overview.opening lead %q is unknown", o.Lead)
+	}
+	if (o.Lead == OpeningLeadActions) != (len(o.Actions) > 0) {
+		return invalidf("overview.opening lead does not match its actions")
+	}
+	for _, n := range append(slices.Clone(o.Notes), o.Coverage...) {
+		if n.Count != nil && *n.Count < 1 {
+			return invalidf("overview.opening note %q has no count", n.Code)
+		}
+	}
+	for _, n := range o.Notes {
+		if !openingNotes[n.Code] || (n.Code == OpeningReviewReason) != (n.Reason != "") || (n.Code == OpeningReviewScope) != (n.Scope != nil) {
+			return invalidf("overview.opening note %q is invalid", n.Code)
+		}
+	}
+	for _, n := range o.Coverage {
+		if !coverageAttention[n.Code] && modelNote(statusOfModelNote(n.Code)) != n.Code {
+			return invalidf("overview.opening coverage %q is invalid", n.Code)
+		}
+	}
+	findings := map[string]bool{}
+	for _, f := range r.Findings {
+		findings[f.ID] = true
+	}
+	seen := map[string]bool{}
+	for _, list := range [][]string{o.Actions, o.Candidates, o.Secondary, o.RemainingPriorities} {
+		for _, id := range list {
+			if !findings[id] || seen[id] {
+				return invalidf("overview.opening lists finding %q that is unknown or listed twice", id)
+			}
+			seen[id] = true
+		}
+	}
+	comparisons := 0
+	if r.Documents != nil {
+		comparisons = len(r.Documents.Comparisons)
+	}
+	shownComparison := map[int]bool{}
+	for _, i := range o.Mismatches {
+		if i < 0 || i >= comparisons || shownComparison[i] {
+			return invalidf("overview.opening mismatch %d is out of range", i)
+		}
+		shownComparison[i] = true
+	}
+	for _, list := range [][]Attention{o.Notices, o.RemainingAttention} {
+		for _, a := range list {
+			if !slices.Contains(r.Overview.Attention, a) {
+				return invalidf("overview.opening repeats attention %s/%s that the overview does not have", a.Section, a.Code)
+			}
+		}
+	}
+	if r.Export.IncludeCode {
+		if want := openingOf(r); !openingEqual(*want, *o) {
+			return invalidf("overview.opening differs from the report data")
+		}
+	}
+	return nil
+}
+
+func statusOfModelNote(code string) string {
+	switch code {
+	case OpeningModelNotRequested:
+		return AIReviewNotRequested
+	case OpeningModelNotPerformed:
+		return AIReviewNotPerformed
+	case OpeningModelPartial:
+		return AIReviewPartial
+	}
+	return ""
+}
+
+func openingEqual(a, b OverviewOpening) bool {
+	key := func(o OverviewOpening) string {
+		b, _ := json.Marshal(o)
+		return string(b)
+	}
+	return key(a) == key(b)
+}
+
+// openingSecondaryActions counts the supported or reproduced findings among
+// the opening's secondary-path items (the rest are candidates still to check).
+func openingSecondaryActions(r Report, o *OverviewOpening) int {
+	confirmed := map[string]bool{}
+	for _, f := range r.Findings {
+		confirmed[f.ID] = f.Validation == ValidationSupported || f.Validation == ValidationReproduced
+	}
+	n := 0
+	for _, id := range o.Secondary {
+		if confirmed[id] {
+			n++
+		}
+	}
+	return n
+}
+
+// count is the count of a note (0 when it has none).
+func (n OpeningNote) count() int {
+	if n.Count == nil {
+		return 0
+	}
+	return *n.Count
+}

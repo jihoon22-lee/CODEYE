@@ -537,8 +537,9 @@ func (v secView) ReadingOverview() []overviewReadingRow {
 		return &rows[len(rows)-1]
 	}
 
-	primaryFindings, secondaryFindings := v.actionableFindings()
-	primary, secondary := len(primaryFindings), len(secondaryFindings)
+	// The opening's cards and its confirmed items on secondary paths.
+	opening := v.R.opening()
+	primary, secondary := len(opening.Actions), openingSecondaryActions(v.R, opening)
 	eligible, sent, accepted := 0, 0, 0
 	reviewedLines, totalLines := 0, 0
 	knownAccepted := true

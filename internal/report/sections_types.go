@@ -115,6 +115,55 @@ type SectionEvidence struct {
 type Overview struct {
 	Sections  []OverviewSection `json:"sections"`
 	Attention []Attention       `json:"attention"`
+	// Opening is the action-first opening the renderers show (openingOf,
+	// builder OpeningSince); absent before that builder.
+	Opening *OverviewOpening `json:"opening,omitempty"`
+}
+
+// OverviewOpening is the overview's opening as IDs, indexes, codes and counts
+// (docs/REPORT.md#조치-항목-우선-배치).
+type OverviewOpening struct {
+	// Lead is what the action list means (OpeningLead*).
+	Lead string `json:"lead"`
+	// Notes are the sentences under the lead, in order (Note*).
+	Notes []OpeningNote `json:"notes"`
+	// Actions are the action cards' findings, in card order.
+	Actions []string `json:"actions"`
+	// Notices are the overview attention items of other sections the list
+	// points at after the cards.
+	Notices []Attention `json:"notices"`
+	// Mismatches index documents.comparisons: mismatches first, then partial.
+	Mismatches []int `json:"mismatches"`
+	// Candidates are the primary-path model candidates still to check.
+	Candidates []string `json:"candidates"`
+	// Secondary are the findings and candidates on secondary paths,
+	// confirmed ones first.
+	Secondary []string `json:"secondary"`
+	// Coverage is the line of what was not analysed: overview attention
+	// codes with their counts and the model_<status> code of a review that
+	// was not performed.
+	Coverage []OpeningNote `json:"coverage"`
+	// RemainingAttention and RemainingPriorities are what the overview's
+	// further-records list still shows.
+	RemainingAttention  []Attention `json:"remaining_attention"`
+	RemainingPriorities []string    `json:"remaining_priorities"`
+}
+
+// OpeningNote is one coded sentence of the opening with its numbers.
+type OpeningNote struct {
+	Code   string        `json:"code"`
+	Count  *int          `json:"count,omitempty"`
+	Reason string        `json:"reason,omitempty"`
+	Scope  *OpeningScope `json:"scope,omitempty"`
+}
+
+// OpeningScope is how many code and test files of the primary and secondary
+// paths the model was sent (the ledger's modules).
+type OpeningScope struct {
+	Primary       int `json:"primary"`
+	PrimarySent   int `json:"primary_sent"`
+	Secondary     int `json:"secondary"`
+	SecondarySent int `json:"secondary_sent"`
 }
 
 // OverviewSection is one section line: its state (null for the gap list)

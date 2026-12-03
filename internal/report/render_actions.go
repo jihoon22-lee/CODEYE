@@ -123,78 +123,6 @@ type actionBlock struct {
 // Empty reports an opening with nothing to show; flat layouts never have one.
 func (a actionBlock) Empty() bool { return a.Heading == "" }
 
-// actionableFindings splits the findings with a supported or reproduced
-// validation and no hiding disposition into those on primary paths and those
-// on secondary paths, most severe first. A model sibling of a tool finding
-// counts once. The overview's code count is the length of the first list.
-func (v secView) actionableFindings() (primary, secondary []Finding) {
-	var actionable []Finding
-	for _, finding := range v.R.Findings {
-		if hiddenDisposition[finding.Disposition] || finding.Validation != ValidationSupported && finding.Validation != ValidationReproduced {
-			continue
-		}
-		actionable = append(actionable, finding)
-	}
-	duplicates := duplicateReadingFindings(actionable, v.R.Observations)
-	for _, finding := range actionable {
-		switch {
-		case duplicates[finding.ID]:
-		case findingSecondary(finding):
-			secondary = append(secondary, finding)
-		default:
-			primary = append(primary, finding)
-		}
-	}
-	order := func(a, b Finding) int {
-		if c := cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)); c != 0 {
-			return c
-		}
-		return cmp.Compare(reproducedRank(b), reproducedRank(a))
-	}
-	slices.SortStableFunc(primary, order)
-	slices.SortStableFunc(secondary, order)
-	return primary, secondary
-}
-
-func reproducedRank(f Finding) int {
-	if f.Validation == ValidationReproduced {
-		return 1
-	}
-	return 0
-}
-
-// pendingCandidates are the model candidates that still need checking, split
-// into those on primary paths and those on secondary paths (examples and
-// tests), each most severe first.
-func (v secView) pendingCandidates() (primary, secondary []Finding) {
-	review := v.R.CodeReview
-	if review == nil {
-		return nil, nil
-	}
-	var pending []Finding
-	for _, f := range v.R.Findings {
-		if !slices.Contains(review.FindingIDs, f.ID) || hiddenDisposition[f.Disposition] ||
-			f.Validation != ValidationInconclusive && f.Validation != ValidationUnreviewed {
-			continue
-		}
-		pending = append(pending, f)
-	}
-	duplicates := duplicateReadingFindings(pending, v.R.Observations)
-	for _, f := range pending {
-		switch {
-		case duplicates[f.ID]:
-		case findingSecondary(f):
-			secondary = append(secondary, f)
-		default:
-			primary = append(primary, f)
-		}
-	}
-	order := func(a, b Finding) int { return cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)) }
-	slices.SortStableFunc(primary, order)
-	slices.SortStableFunc(secondary, order)
-	return primary, secondary
-}
-
 // staticSeverities maps each observation of a tool finding to the finding's
 // severity.
 func staticSeverities(r Report, findings map[string]Finding) map[string]string {
@@ -211,17 +139,8 @@ func staticSeverities(r Report, findings map[string]Finding) map[string]string {
 	return sevOf
 }
 
-// coverageAttention are the overview's attention codes that say something
-// was not analysed. They go to the coverage line, not to the notices.
-var coverageAttention = map[string]bool{
-	"required_tools_not_succeeded": true, "analysis_gaps": true, "review_scope_not_sent": true,
-	"review_primary_not_sent": true, "model_review_not_performed": true,
-}
-
-// noticeAttention are findings of other sections the opening points at.
-var noticeAttention = map[string]bool{"secrets_detected": true, "environment_mismatch": true, "document_conflicts": true}
-
-// buildActions reads the opening from the stored report.
+// buildActions shows the stored opening (Report.opening) with the report's
+// cards, folds and words.
 func (v secView) buildActions() actionBlock {
 	l, r := v.L, v.R
 	a := actionBlock{Heading: l.Label("actions.heading")}
@@ -230,70 +149,26 @@ func (v secView) buildActions() actionBlock {
 		findingByID[f.ID] = f
 	}
 	anchors := v.anchorSet()
-	ai := r.Coverage.AIReview
-	assessed := ai.Status == AIReviewPerformed || ai.Status == AIReviewPartial
-	if r.Status == StatusFailed || r.Status == StatusCancelled {
-		assessed = false
-	}
-
-	primary, secondaryActions := v.actionableFindings()
-	for _, f := range primary {
+	o := r.opening()
+	for _, f := range pickFindings(findingByID, o.Actions) {
 		a.Cards = append(a.Cards, v.actionCard(f, anchors))
 	}
-	mismatches := v.mismatchCards(anchors)
-	pending, secondaryPending := v.pendingCandidates()
-	secondary := append(secondaryActions, secondaryPending...)
-	// Confirmed findings before unconfirmed ones, most severe first within.
-	slices.SortStableFunc(secondary, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(ValidationClass(a), ValidationClass(b)), cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)))
-	})
-
-	switch {
-	case len(a.Cards) > 0:
-		a.Lead = tf(l, "actions.lead", len(primary))
-		if ai.Status == AIReviewPartial {
-			a.Paras = append(a.Paras, l.Label("actions.lead_partial"))
+	a.Lead = openingLeadText(l, o)
+	codeFree := !r.Export.IncludeCode
+	for _, n := range o.Notes {
+		if n.Code == OpeningNoticesOnly && codeFree {
+			a.Paras = append(a.Paras, l.Label("actions.lead_code_free"))
+			codeFree = false
 		}
-	case !assessed:
-		a.Lead = l.Label("actions.not_assessed")
-		if text := l.Label("opening.model." + ai.Status); ai.Status != AIReviewPerformed && text != "opening.model."+ai.Status {
+		if text := openingNoteText(l, n); text != "" {
 			a.Paras = append(a.Paras, text)
 		}
-		if reason := noDecisionReason(l, ai); reason != "" && ai.Status != "not_requested" {
-			a.Paras = append(a.Paras, reason)
-		}
-	default:
-		// The existing wording for a review that accepted results and found
-		// nothing to act on, with what was reviewed.
-		if r.CodeReview != nil && hasCodeReviewEvidence(r.CodeReview) {
-			a.Lead = l.Label("review.reading_none")
-			if line := reviewScopeLine(l, r.CodeReview); line != "" {
-				a.Paras = append(a.Paras, line)
-			}
-			if ai.Status == AIReviewPartial {
-				a.Paras = append(a.Paras, l.Label("actions.none_partial"))
-			}
-			a.Paras = append(a.Paras, l.Label("actions.none_not_a_proof"))
-		} else {
-			a.Lead = l.Label("review.reading_no_evidence")
-			a.Paras = append(a.Paras, l.Label("actions.not_assessed"))
-		}
 	}
-	if len(a.Cards) == 0 {
-		if n := len(pending); n > 0 {
-			a.Paras = append(a.Paras, tf(l, "actions.others_candidates", n))
-		}
-		if n := len(secondary); n > 0 {
-			a.Paras = append(a.Paras, tf(l, "actions.others_secondary", n))
-		}
-		if n := len(mismatches); n > 0 {
-			a.Paras = append(a.Paras, tf(l, "actions.others_mismatch", n))
-		}
-	}
-	if !r.Export.IncludeCode {
+	if codeFree {
 		a.Paras = append(a.Paras, l.Label("actions.lead_code_free"))
 	}
 
+	mismatches := v.mismatchCards(o.Mismatches, anchors)
 	if len(mismatches) > 0 {
 		a.MismatchHeading = l.Label("actions.mismatch_heading")
 		a.MismatchLead = tf(l, "actions.mismatch_lead", len(mismatches))
@@ -304,43 +179,85 @@ func (v secView) buildActions() actionBlock {
 		}
 	}
 
-	if r.Overview != nil {
-		var coverage []string
-		for _, x := range r.Overview.Attention {
-			switch {
-			case coverageAttention[x.Code]:
-				coverage = append(coverage, attentionText(l, x.Code, x.Count))
-			case noticeAttention[x.Code]:
-				a.Notices = append(a.Notices, secItem{Text: attentionText(l, x.Code, x.Count), Link: x.Section})
-			}
-		}
-		if text := l.Label("opening.model." + ai.Status); ai.Status != AIReviewPerformed && !slices.ContainsFunc(r.Overview.Attention, func(x Attention) bool {
-			return x.Code == "model_review_not_performed"
-		}) && text != "opening.model."+ai.Status {
-			coverage = append(coverage, text)
-		}
-		if len(coverage) > 0 {
-			a.CoverageLead = l.Label("actions.coverage_lead")
-			a.CoverageLine = strings.Join(coverage, " ")
-			a.CoverageLabel = l.Label("actions.coverage_link")
-		}
+	var coverage []string
+	for _, n := range o.Coverage {
+		coverage = append(coverage, openingNoteText(l, n))
 	}
-	if len(a.Notices) > 0 {
-		if len(a.Cards) == 0 {
-			a.Paras = append(a.Paras, l.Label("actions.notices_only"))
-		}
+	if len(coverage) > 0 {
+		a.CoverageLead = l.Label("actions.coverage_lead")
+		a.CoverageLine = strings.Join(coverage, " ")
+		a.CoverageLabel = l.Label("actions.coverage_link")
+	}
+	for _, x := range o.Notices {
 		// The anchors are section ids; drop a link to a section that is absent.
-		for i := range a.Notices {
-			if !anchors[a.Notices[i].Link] {
-				a.Notices[i].Link = ""
-			}
+		link := x.Section
+		if !anchors[link] {
+			link = ""
 		}
+		a.Notices = append(a.Notices, secItem{Text: attentionText(l, x.Code, x.Count), Link: link})
 	}
 
-	a.Candidates = v.candidateFold("candidates", "actions.candidates", "actions.candidates_note", pending, anchors)
-	a.Secondary = v.candidateFold("secondary-findings", "actions.secondary", "actions.secondary_note", secondary, anchors)
+	a.Candidates = v.candidateFold("candidates", "actions.candidates", "actions.candidates_note", pickFindings(findingByID, o.Candidates), anchors)
+	a.Secondary = v.candidateFold("secondary-findings", "actions.secondary", "actions.secondary_note", pickFindings(findingByID, o.Secondary), anchors)
 	a.Diagnostics = v.diagnosticFold(findingByID)
 	return a
+}
+
+// pickFindings are the findings of ids, in that order.
+func pickFindings(byID map[string]Finding, ids []string) []Finding {
+	out := make([]Finding, 0, len(ids))
+	for _, id := range ids {
+		if f, ok := byID[id]; ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// openingLeadText words the lead of an opening.
+func openingLeadText(l Locale, o *OverviewOpening) string {
+	switch o.Lead {
+	case OpeningLeadActions:
+		return tf(l, "actions.lead", len(o.Actions))
+	case OpeningLeadNoneFound:
+		return l.Label("review.reading_none")
+	case OpeningLeadNoReviewEvidence:
+		return l.Label("review.reading_no_evidence")
+	}
+	return l.Label("actions.not_assessed")
+}
+
+// openingNoteText words one note or coverage item of an opening.
+func openingNoteText(l Locale, n OpeningNote) string {
+	switch n.Code {
+	case OpeningActionsPartial:
+		return l.Label("actions.lead_partial")
+	case OpeningModelNotRequested, OpeningModelNotPerformed, OpeningModelPartial:
+		return l.Label("opening.model." + statusOfModelNote(n.Code))
+	case OpeningReviewReason:
+		return reasonText(l, n.Reason)
+	case OpeningReviewScope:
+		if n.Scope == nil {
+			return ""
+		}
+		return scopeLine(l, *n.Scope)
+	case OpeningNonePartial:
+		return l.Label("actions.none_partial")
+	case OpeningNoneNotAProof:
+		return l.Label("actions.none_not_a_proof")
+	case OpeningNotAssessed:
+		return l.Label("actions.not_assessed")
+	case OpeningOthersCandidates:
+		return tf(l, "actions.others_candidates", n.count())
+	case OpeningOthersSecondary:
+		return tf(l, "actions.others_secondary", n.count())
+	case OpeningOthersMismatch:
+		return tf(l, "actions.others_mismatch", n.count())
+	case OpeningNoticesOnly:
+		return l.Label("actions.notices_only")
+	}
+	// The coverage line's attention codes.
+	return attentionText(l, n.Code, n.count())
 }
 
 // uniqueActionConditions keeps the first wording when two review roles restate
@@ -420,47 +337,55 @@ func (v secView) actionCard(f Finding, anchors map[string]bool) actionCard {
 	return c
 }
 
-// mismatchCards are the document comparisons that did not match, mismatches
-// first. Their text is a model reading of the documents, so every card says so.
-func (v secView) mismatchCards(anchors map[string]bool) []mismatchCard {
+// mismatchCards are the document comparisons of the opening that did not
+// match, in its order. Their text is a model reading of the documents, so
+// every card says so.
+func (v secView) mismatchCards(indexes []int, anchors map[string]bool) []mismatchCard {
 	doc := v.R.Documents
 	if doc == nil {
 		return nil
 	}
 	l := v.L
 	var cards []mismatchCard
-	for _, status := range []string{"mismatch", "partial"} {
-		for i, c := range doc.Comparisons {
-			if c.Status != status {
-				continue
-			}
-			card := mismatchCard{
-				Anchor: "mismatch-" + strconv.Itoa(i+1), Title: openingText(c.Statement, tf(l, "docs.withheld_behavior", i+1)),
-				State: l.Label("decision.comparison." + status), Status: status, Tone: "attention",
-				Interpretation: l.Label("insight.interpretation"),
-			}
-			if status == "partial" {
-				card.Tone = "partial"
-			}
-			if text := openingText(c.Reason, ""); text != "" {
-				card.Rows = append(card.Rows, actionRow{Label: l.Label("actions.observed"), Text: text, Inline: true})
-			}
-			if scope := displayDocumentScope(c.AppliesTo); scope != "" {
-				card.Rows = append(card.Rows, actionRow{Label: l.Label("col.applies_to"), Codes: []string{scope}})
-			}
-			if sources := v.sourceCitations(c.DocumentEvidenceIDs, doc.Evidence); len(sources) > 0 {
-				card.Rows = append(card.Rows, actionRow{Label: l.Label("actions.document_location"), Sources: sources})
-			}
-			if sources := v.sourceCitations(c.CodeEvidenceIDs, doc.Evidence); len(sources) > 0 {
-				card.Rows = append(card.Rows, actionRow{Label: l.Label("actions.code_location"), Sources: sources})
-			}
-			if anchor := comparisonAnchor(i); anchors[anchor] {
-				card.Link, card.LinkLabel = anchor, l.Label("actions.open_comparison")
-			}
-			cards = append(cards, card)
+	for _, i := range indexes {
+		c := doc.Comparisons[i]
+		status := c.Status
+		card := mismatchCard{
+			Anchor: "mismatch-" + strconv.Itoa(i+1), Title: openingText(c.Statement, tf(l, "docs.withheld_behavior", i+1)),
+			State: l.Label("decision.comparison." + status), Status: status, Tone: "attention",
+			Interpretation: l.Label("insight.interpretation"),
 		}
+		if status == "partial" {
+			card.Tone = "partial"
+		}
+		if text := openingText(c.Reason, ""); text != "" {
+			card.Rows = append(card.Rows, actionRow{Label: l.Label("actions.observed"), Text: text, Inline: true})
+		}
+		if scope := displayDocumentScope(c.AppliesTo); scope != "" {
+			card.Rows = append(card.Rows, actionRow{Label: l.Label("col.applies_to"), Codes: []string{scope}})
+		}
+		if sources := v.sourceCitations(c.DocumentEvidenceIDs, doc.Evidence); len(sources) > 0 {
+			card.Rows = append(card.Rows, actionRow{Label: l.Label("actions.document_location"), Sources: sources})
+		}
+		if sources := v.sourceCitations(c.CodeEvidenceIDs, doc.Evidence); len(sources) > 0 {
+			card.Rows = append(card.Rows, actionRow{Label: l.Label("actions.code_location"), Sources: sources})
+		}
+		if anchor := comparisonAnchor(i); anchors[anchor] {
+			card.Link, card.LinkLabel = anchor, l.Label("actions.open_comparison")
+		}
+		cards = append(cards, card)
 	}
 	return cards
+}
+
+// scopeLine says how many code and test files of the primary paths the
+// model was sent.
+func scopeLine(l Locale, s OpeningScope) string {
+	line := tf(l, "summary.review_scope", s.Primary, s.PrimarySent)
+	if s.Secondary > 0 {
+		line += " " + tf(l, "summary.review_scope_secondary", s.Secondary, s.SecondarySent)
+	}
+	return line
 }
 
 func (v secView) candidateFold(id, label, note string, findings []Finding, anchors map[string]bool) candidateFold {
