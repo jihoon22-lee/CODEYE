@@ -2304,7 +2304,7 @@ paths:
               required: [mode, older_than_seconds, started_at, finished_at, outcome, candidates, candidate_bytes, removed, removed_bytes, failed, more, detail]
               properties:
                 mode: {enum: [report, apply]}
-                older_than_seconds: {type: integer, minimum: 3600}
+                older_than_seconds: {type: integer, minimum: 3600, maximum: 3153600000}
                 started_at: {type: string, format: date-time}
                 finished_at: {type: string, format: date-time}
                 outcome: {enum: [succeeded, partial, failed]}
@@ -2315,7 +2315,7 @@ paths:
                 removed_bytes: {type: integer, minimum: 0}
                 failed: {type: integer, minimum: 0}
                 more: {type: boolean}
-                detail: {type: object, maxProperties: 16, additionalProperties: {type: integer, minimum: 0}}
+                detail: {type: object, maxProperties: 32, propertyNames: {pattern: '^[a-z][a-z_]{0,39}$'}, additionalProperties: {type: integer, minimum: 0}, description: RetentionSweep.detail과 같은 키}
       responses:
         '202':
           description: 기록함
@@ -2579,7 +2579,7 @@ components:
         files_kept: {type: integer, minimum: 0, description: 다른 프로젝트가 같은 내용을 가지거나 빈 내용이라 남긴 수}
         files_failed: {type: integer, minimum: 0}
         retries: {type: integer, minimum: 0}
-        waiting_reason: {type: [string, 'null'], enum: [run_recovery_required, runs_finishing, backup_in_progress, null]}
+        waiting_reason: {type: [string, 'null'], enum: [run_recovery_required, runs_finishing, backup_in_progress, artifact_files_busy, null]}
         failure_reason: {type: [string, 'null'], enum: [artifact_files_not_removed, rows_keep_appearing, storage_error, artifact_store_unavailable, null]}
         conflict_table: {type: [string, 'null'], description: 지우는 동안 새 행이 생겨 행 단계를 처음부터 다시 하게 한 표(rows_keep_appearing이면 계속 행을 더한 곳)}
         blocking_runs: {type: array, items: {type: string}, description: 사람의 정리 확인을 기다리는 run(최대 20)}
@@ -2595,7 +2595,7 @@ components:
         node_id: {type: [string, 'null']}
         node_name: {type: [string, 'null']}
         mode: {enum: [report, apply]}
-        older_than_seconds: {type: integer, minimum: 3600}
+        older_than_seconds: {type: integer, minimum: 3600, maximum: 3153600000}
         started_at: {type: string, format: date-time}
         finished_at: {type: [string, 'null'], format: date-time}
         outcome: {type: [string, 'null'], enum: [succeeded, partial, failed, interrupted, null]}
@@ -2606,7 +2606,15 @@ components:
         removed_bytes: {type: integer, minimum: 0}
         failed: {type: integer, minimum: 0}
         more: {type: boolean, description: 한 번의 상한에 닿아 남은 것이 있다}
-        detail: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        detail:
+          type: object
+          maxProperties: 32
+          propertyNames: {pattern: '^[a-z][a-z_]{0,39}$'}
+          additionalProperties: {type: integer, minimum: 0}
+          description: >-
+            종류별 수. controller는 raw_rows·marked_rows·queued_contents·files_kept, 노드는 대상 종류(snapshot·workspace·retired_agent),
+            남긴 이유(snapshots_kept_busy·snapshots_kept_needed·snapshots_kept_unconfirmed와 <종류>_kept_<이유>, 이유는 in_use·awaiting_operator·unknown·unreadable),
+            훑기가 상한에 닿았음(scan_cut_short)이다. 지울 차례를 기다리는 파일 수는 정리가 아니라 RetentionStatus.files_queued다.
     RetentionStatus:
       type: object
       additionalProperties: false

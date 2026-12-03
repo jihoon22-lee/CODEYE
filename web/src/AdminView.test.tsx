@@ -36,7 +36,7 @@ const RETENTION = {
     failed: 0, more: false, detail: {} },
   nodes: [{ scope: 'node', node_id: 'n1', node_name: 'build-1', mode: 'apply', older_than_seconds: 2592000, started_at: '2026-11-30T03:10:00Z',
     finished_at: '2026-11-30T03:10:09Z', outcome: 'partial', reason: 'controller_unreachable', candidates: 11, candidate_bytes: 2684354560, removed: 11,
-    removed_bytes: 2684354560, failed: 0, more: true, detail: { workspace: 9, snapshots_kept_unconfirmed: 3 } }],
+    removed_bytes: 2684354560, failed: 0, more: true, detail: { workspace: 9, snapshots_kept_unconfirmed: 3, workspace_kept_unknown: 2, retired_agent_kept_awaiting_operator: 1 } }],
   files_queued: 2, files_failed: 1, deletions_running: 1, deletions_failed: 0,
 };
 type Over = Record<string, (c: Call) => Response | Promise<Response> | undefined>;
@@ -622,6 +622,8 @@ describe('admin retention', () => {
     expect(panel.textContent).toContain(r.counts('apply', 11, '2.5 GiB', 11, '2.5 GiB', 0));
     expect(panel.textContent).toContain(r.reasons.controller_unreachable);
     expect(panel.textContent).toContain(r.more);
+    // Old directories kept because they cannot be shown confirmed are counted (not snapshots_kept_*).
+    expect(panel.textContent).toContain(r.keptOld(3));
     expect(panel.textContent).toContain(r.files(2, 1));
     expect(panel.textContent).toContain(r.deletions(1, 0));
   });

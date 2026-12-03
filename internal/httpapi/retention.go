@@ -177,7 +177,7 @@ func (s *Server) sweepArtifacts(ctx context.Context, c RetentionConfig) postgres
 		res.Failed += r.Failed
 		res.Detail["files_kept"] += r.Kept
 		if r.Blocked {
-			res.Outcome, res.Reason, res.More = postgres.SweepPartial, "backup_in_progress", true
+			res.Outcome, res.Reason, res.More = postgres.SweepPartial, r.BlockedBy, true
 			return res
 		}
 		if !r.More || r.Removed+r.Kept == 0 {

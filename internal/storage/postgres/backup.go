@@ -139,11 +139,11 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 // error or a lock that was not held means the session state is unknown.
 // A variable so a test can make it fail.
 var unlockFilesShared = func(ctx context.Context, conn *pgxpool.Conn) error {
-	var ok bool
-	if err := conn.QueryRow(ctx, "SELECT pg_advisory_unlock_shared($1)", artifactFilesLock).Scan(&ok); err != nil {
+	var files, marker bool
+	if err := conn.QueryRow(ctx, "SELECT pg_advisory_unlock_shared($1),pg_advisory_unlock_shared($2)", artifactFilesLock, backupMarkerLock).Scan(&files, &marker); err != nil {
 		return err
 	}
-	if !ok {
+	if !files || !marker {
 		return errors.New("artifact file lock was not held")
 	}
 	return nil
@@ -162,6 +162,12 @@ func lockFilesShared(ctx context.Context, conn *pgxpool.Conn) error {
 			return classify(err)
 		}
 		if ok {
+			// The marker tells removers that waiting on the file lock is a
+			// backup (nobody takes it exclusively, so this never waits).
+			if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock_shared($1)", backupMarkerLock); err != nil {
+				_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock_shared($1)", artifactFilesLock)
+				return classify(err)
+			}
 			return nil
 		}
 		if time.Now().After(deadline) {

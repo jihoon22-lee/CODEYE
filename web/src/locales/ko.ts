@@ -1298,6 +1298,7 @@ export const ko = {
       run_recovery_required: '정리 확인을 기다리는 분석이 있어 멈춰 있습니다. 서비스 관리자가 노드에 남은 프로세스가 없는지 확인하고 codeye run recover로 확인하면 이어서 지웁니다.',
       runs_finishing: '진행 중인 분석이 멈추기를 기다리고 있습니다.',
       backup_in_progress: '백업이 끝나기를 기다리고 있습니다.',
+      artifact_files_busy: '결과 파일을 쓰는 다른 작업(업로드 확정 등)이 끝나기를 기다리고 있습니다.',
     } as Record<string, string>,
     failures: {
       artifact_files_not_removed: '결과 파일 일부를 서버에서 지우지 못했습니다. 기록은 모두 지웠습니다. 서비스 관리자가 결과 파일 폴더의 권한을 확인한 뒤 다시 시도하세요.',
@@ -1330,6 +1331,7 @@ export const ko = {
       storage_error: '데이터베이스 오류로 멈췄습니다.',
       artifact_store_unavailable: '결과 파일 폴더를 쓸 수 없습니다.',
       backup_in_progress: '백업이 진행 중이라 파일을 지우지 않았습니다. 다음 정리에서 이어서 합니다.',
+      artifact_files_busy: '결과 파일을 쓰는 다른 작업(업로드 확정 등)이 이어져 파일을 지우지 않았습니다. 다음 정리에서 이어서 합니다.',
       artifact_files_not_removed: '일부 결과 파일을 지우지 못했습니다. 결과 파일 폴더의 권한을 확인하세요.',
       controller_stopped: '서비스가 멈춰 정리가 끝나지 않았습니다.',
       controller_unreachable: '서비스에 연결하지 못해 스냅샷 사본을 남겼습니다.',
@@ -1340,6 +1342,7 @@ export const ko = {
       (mode === 'apply' ? `대상 ${candidates}개(${candidateBytes}) · 지움 ${removed}개(${removedBytes})` : `지울 대상 ${candidates}개(${candidateBytes})`) +
       (failed > 0 ? ` · 지우지 못함 ${failed}개` : ''),
     more: '한 번에 처리할 양을 넘어 남은 것이 있습니다. 다음 정리에서 이어서 합니다.',
+    keptOld: (n: number) => `오래됐지만 정리가 확인된 분석의 것인지 알 수 없어 남긴 폴더 ${n}개(운영자 확인을 기다리는 분석, journal이 모르는 사본, 읽을 수 없는 폴더). 확인한 뒤 손으로 지우세요.`,
     files: (queued: number, failed: number) => `지울 차례를 기다리는 파일 ${queued}개 · 지우지 못한 파일 ${failed}개`,
     deletions: (running: number, failed: number) => `진행 중인 프로젝트 삭제 ${running}건 · 실패한 삭제 ${failed}건`,
     loadFailed: '보존 정리 상태를 불러오지 못했습니다.',

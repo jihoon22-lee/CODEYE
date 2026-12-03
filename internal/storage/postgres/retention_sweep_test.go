@@ -86,7 +86,7 @@ func TestRetentionSweepBoundsAndRespectsReferences(t *testing.T) {
 	files := newFileLog()
 	err = e.s.WithBackupPoint(e.ctx, func(BackupPoint) error {
 		r, err := e.s.ReclaimRetentionFiles(e.ctx, files.remove, 10)
-		if err != nil || !r.Blocked || r.Removed != 0 {
+		if err != nil || !r.Blocked || r.BlockedBy != FilesBusyBackup || r.Removed != 0 {
 			return errors.New("not blocked by the backup")
 		}
 		return nil

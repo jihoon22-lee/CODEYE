@@ -219,14 +219,16 @@ type ReclaimResult struct {
 	// Kept: a present row references the content again, or it is empty.
 	Kept   int64
 	Failed int64
-	// Blocked: a backup holds the artifact file lock; nothing was tried.
-	Blocked bool
-	More    bool
+	// Blocked: the artifact file lock stayed held; nothing was tried.
+	// BlockedBy says by what (FilesBusyBackup or FilesBusyOther).
+	Blocked   bool
+	BlockedBy string
+	More      bool
 }
 
 // ReclaimRetentionFiles removes at most limit queued contents' files, each
 // after checking no present row references it, holding the artifact file
-// lock (a running backup blocks it: Blocked). A file that cannot be removed
+// lock (a running backup or uploads being finalized block it: Blocked). A file that cannot be removed
 // stays queued with failed_at; the next pass tries it again.
 func (s *Store) ReclaimRetentionFiles(ctx context.Context, remove FileRemover, limit int) (ReclaimResult, error) {
 	if remove == nil || limit < 1 {
@@ -245,12 +247,12 @@ func (s *Store) ReclaimRetentionFiles(ctx context.Context, remove FileRemover, l
 		if len(files) > limit {
 			r.More, files = true, files[:limit]
 		}
-		ok, err := tryFilesLock(ctx, tx)
+		busy, err := tryFilesLock(ctx, tx)
 		if err != nil {
 			return r, err
 		}
-		if !ok {
-			r.Blocked = true
+		if busy != "" {
+			r.Blocked, r.BlockedBy = true, busy
 			return r, nil
 		}
 		for _, f := range files {

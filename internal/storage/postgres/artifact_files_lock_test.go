@@ -120,7 +120,8 @@ func TestRemovalAfterFinalizeKeepsTheFile(t *testing.T) {
 
 // TC-509: a remover that runs while a finalize is between its file check
 // and its row cannot take the exclusive side (the finalize holds the shared
-// side), leaves the file and reports itself blocked; the row is recorded and
+// side), leaves the file and reports itself blocked by something other than
+// a backup (artifact_files_busy); the row is recorded and
 // the next remover keeps the file. And a finalize that starts while a
 // remover holds the exclusive side waits for it, then sees the file gone.
 func TestRemoverAndFinalizeSerialize(t *testing.T) {
@@ -136,7 +137,7 @@ func TestRemoverAndFinalizeSerialize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !during.Blocked || during.Removed != 0 {
+	if !during.Blocked || during.BlockedBy != FilesBusyOther || during.Removed != 0 {
 		t.Fatalf("remover during a finalize: %+v", during)
 	}
 	f.invariant("finalize with a remover in its window")

@@ -67,5 +67,12 @@ function Sweep({ sweep: s }: { sweep: RetentionSweep }) {
     <p className="small">{t.counts(s.mode, s.candidates, formatBytes(s.candidate_bytes), s.removed, formatBytes(s.removed_bytes), s.failed)}</p>
     {s.reason && <p className={s.outcome === 'failed' ? 'error' : 'small'}>{label(t.reasons, s.reason)}</p>}
     {s.more && <p className="small">{t.more}</p>}
+    {keptOld(s) > 0 && <p className="small">{t.keptOld(keptOld(s))}</p>}
   </>;
+}
+
+// keptOld counts the old node directories a sweep kept because it could not show their attempt
+// finished with a confirmed cleanup (detail keys <kind>_kept_<reason>).
+function keptOld(s: RetentionSweep): number {
+  return Object.entries(s.detail ?? {}).reduce((n, [k, v]) => (/^(workspace|snapshot|retired_agent)_kept_/.test(k) ? n + v : n), 0);
 }

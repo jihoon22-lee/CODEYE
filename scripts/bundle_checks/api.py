@@ -638,6 +638,15 @@ def check_retention_contracts() -> None:
     sweeps name their node."""
     example = json_file(ROOT / "examples/retention.json")
     validator = api_validator("RetentionStatus")
+    # The detail keys and their limit are the store's (SweepResult.valid).
+    sweep_go = (ROOT / "internal/storage/postgres/retention_sweep.go").read_text(encoding="utf-8")
+    detail = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["RetentionSweep"]["properties"]["detail"]
+    key = re.search(r"sweepDetailKey = regexp.MustCompile\(`([^`]+)`\)", sweep_go).group(1)
+    limit = int(re.search(r"len\(r.Detail\) > (\d+)", sweep_go).group(1))
+    ensure(detail["propertyNames"]["pattern"] == key and detail["maxProperties"] == limit, "RetentionSweep.detail key rule mismatch: OpenAPI/store")
+    retention_go = (ROOT / "internal/retention/retention.go").read_text(encoding="utf-8")
+    for reason in re.findall(r'\bKept\w+\s*=\s*"([a-z_]+)"', retention_go):
+        ensure(reason in detail["description"], f"kept reason {reason} not documented in RetentionSweep.detail")
 
     def check(doc: dict) -> None:
         view = doc["retention"]
@@ -665,6 +674,9 @@ def check_retention_contracts() -> None:
         ("mode outside the vocabulary", lambda d: d["retention"].update(mode="always")),
         ("age under an hour", lambda d: d["retention"]["controller"].update(older_than_seconds=60)),
         ("negative queued files", lambda d: d["retention"].update(files_queued=-1)),
+        ("age over 36500 days", lambda d: d["retention"]["controller"].update(older_than_seconds=3153600001)),
+        ("detail key outside the rule", lambda d: d["retention"]["nodes"][0]["detail"].update({"Kept-Unknown": 1})),
+        ("too many detail keys", lambda d: d["retention"]["nodes"][0]["detail"].update({f"key_{chr(97 + i // 26)}{chr(97 + i % 26)}": 1 for i in range(30)})),
     ):
         bad = copy.deepcopy(example)
         edit(bad)

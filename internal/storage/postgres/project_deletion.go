@@ -45,7 +45,8 @@ const (
 const (
 	DeletionWaitRecovery     = "run_recovery_required"
 	DeletionWaitRuns         = "runs_finishing"
-	DeletionWaitBackup       = "backup_in_progress"
+	DeletionWaitBackup       = FilesBusyBackup
+	DeletionWaitFilesBusy    = FilesBusyOther
 	DeletionFailFiles        = "artifact_files_not_removed"
 	DeletionFailRowsAppear   = "rows_keep_appearing"
 	DeletionFailStorage      = "storage_error"
@@ -541,21 +542,48 @@ const artifactFilesLock int64 = 0x636f6465796501
 // a backup, and the remover leaves the batch for its next unit.
 const filesLockWait = 2 * time.Second
 
+// backupMarkerLock is held shared, at session level, by a backup for as
+// long as it holds artifactFilesLock, so a remover that cannot take the file
+// lock can tell a backup from uploads finalizing (which hold only the file
+// lock, each for one transaction).
+const backupMarkerLock int64 = 0x636f6465796503
+
+// Why a remover did not remove files: the artifact-file lock stayed held,
+// by a backup (FilesBusyBackup) or by something else, normally uploads
+// being finalized (FilesBusyOther). Either way the remover tries again on
+// its next pass.
+const (
+	FilesBusyBackup = "backup_in_progress"
+	FilesBusyOther  = "artifact_files_busy"
+)
+
 // tryFilesLock takes the exclusive artifact-file lock for tx, retrying for
-// up to filesLockWait, or reports that it stays held (a backup).
-func tryFilesLock(ctx context.Context, tx pgx.Tx) (bool, error) {
+// up to filesLockWait. It answers "" when taken, else why it stays held
+// (FilesBusyBackup or FilesBusyOther).
+func tryFilesLock(ctx context.Context, tx pgx.Tx) (string, error) {
 	end := time.Now().Add(filesLockWait)
 	for {
 		var ok bool
-		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", artifactFilesLock).Scan(&ok); err != nil || ok {
-			return ok, err
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", artifactFilesLock).Scan(&ok); err != nil {
+			return "", err
+		}
+		if ok {
+			return "", nil
 		}
 		if time.Now().After(end) {
-			return false, nil
+			var backup bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND granted
+				AND classid=($1::bigint>>32)::oid AND objid=($1::bigint&4294967295)::oid AND objsubid=1)`, backupMarkerLock).Scan(&backup); err != nil {
+				return "", err
+			}
+			if backup {
+				return FilesBusyBackup, nil
+			}
+			return FilesBusyOther, nil
 		}
 		select {
 		case <-ctx.Done():
-			return false, ctx.Err()
+			return "", ctx.Err()
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
@@ -563,19 +591,20 @@ func tryFilesLock(ctx context.Context, tx pgx.Tx) (bool, error) {
 
 // RemoveUnreferencedContent removes one content's file (codeye cleanup)
 // under the exclusive artifact-file lock, unless a present row references it
-// or it is empty. It answers removed or kept; ErrUnavailable when a backup
-// holds the lock; a *removeError-wrapped error when the file stays.
+// or it is empty. It answers removed or kept; ErrUnavailable when the lock
+// stays held (a backup or uploads); a *removeError-wrapped error when the
+// file stays.
 func (s *Store) RemoveUnreferencedContent(ctx context.Context, sha string, size int64, remove FileRemover) (bool, error) {
 	if !hashPattern.MatchString(sha) || size < 0 || remove == nil {
 		return false, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
-		ok, err := tryFilesLock(ctx, tx)
+		busy, err := tryFilesLock(ctx, tx)
 		if err != nil {
 			return false, err
 		}
-		if !ok {
-			return false, fmt.Errorf("artifact files are held by a backup: %w", domain.ErrUnavailable)
+		if busy != "" {
+			return false, fmt.Errorf("artifact files are busy (%s): %w", busy, domain.ErrUnavailable)
 		}
 		return removeContent(ctx, tx, sha, size, remove)
 	})
@@ -622,12 +651,12 @@ func removeDeletionFiles(ctx context.Context, tx pgx.Tx, d ProjectDeletion, remo
 			d.State, d.FailureReason = DeletionFailed, reasonp(DeletionFailNoArtifacts)
 			return d, nil
 		}
-		ok, err := tryFilesLock(ctx, tx)
+		busy, err := tryFilesLock(ctx, tx)
 		if err != nil {
 			return d, err
 		}
-		if !ok {
-			d.WaitingReason = reasonp(DeletionWaitBackup)
+		if busy != "" {
+			d.WaitingReason = reasonp(busy)
 			return d, nil
 		}
 		for _, f := range files {
