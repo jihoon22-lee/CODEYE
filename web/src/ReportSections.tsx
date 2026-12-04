@@ -17,7 +17,7 @@ import { InspectionReading, MeasurementReading, StaticDiagnosticReading, ToolCov
 import { ReportGoDependencies } from './ReportGoDependencies';
 import { ReportCodeStrengths } from './ReportCodeStrengths';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation, type ReportSearchTarget } from './ReportSearch';
-import { FindingActionsContext, useJudgedFinding, type FindingLinks } from './FindingActions';
+import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
 import { projectBehaviors } from './reportBehaviors';
 import {
   acceptedStaticResult,
@@ -549,8 +549,9 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const focus = links?.focus;
   // Again once the current judgements arrive: they may move the finding to the judged fold.
   const judgementsRead = history?.load.state === 'ready';
+  const mayLand = useLandingGate(focus);
   useEffect(() => {
-    if (focus) revealFinding(focus);
+    if (focus && mayLand()) revealFinding(focus);
   }, [focus, report, judgementsRead]); // eslint-disable-line react-hooks/exhaustive-deps
   const { onJudged, announcement } = useJudgedFinding(history, revealFinding);
   const select = (key:string) => {

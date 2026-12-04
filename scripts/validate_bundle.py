@@ -29,7 +29,7 @@ from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_c
 from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
 from bundle_checks.sarif import check_sarif_examples
-from bundle_checks.docs import check_code_doc_refs, check_doc_names, check_holdout_corpus, check_project_defect_corpus, check_markdown_anchors, check_mode_names, check_stage_labels, heading_anchors
+from bundle_checks.docs import check_code_doc_refs, check_doc_ids, check_doc_names, check_holdout_corpus, check_project_defect_corpus, check_markdown_anchors, check_mode_names, check_stage_labels, heading_anchors
 
 
 def main() -> None:
@@ -57,6 +57,7 @@ def main() -> None:
             link_count += 1
     check_doc_names(markdown_files)
     code_refs = check_code_doc_refs()
+    doc_ids = check_doc_ids()
     named = check_stage_labels()
     moded = check_mode_names()
     validators = make_validators()
@@ -667,6 +668,7 @@ def main() -> None:
     ensure(not (ROOT / "docs/02-benchmark.md").exists(), "Standalone comparison document is out of scope")
     print(f"PASS: {code_refs} document references from source, schema and example files")
     print(f"PASS: {named} tracked text files and their paths without stage labels")
+    print(f"PASS: {doc_ids} acceptance-test, requirement and decision ids unique; cited tests exist")
     print(f"PASS: {moded} tracked text files and their paths without run-mode names (outside the history files)")
     print(f"PASS: {link_count} local Markdown file links; {len(validators)} JSON Schemas; 24 example contracts")
     print(f"PASS: example evidence hashes/ranges/counts; DAG; {len(required)} requirements traced; {openapi_refs} OpenAPI references")

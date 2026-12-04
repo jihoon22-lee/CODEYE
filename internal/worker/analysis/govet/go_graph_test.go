@@ -6,10 +6,12 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
@@ -49,6 +51,8 @@ func TestRealGoPackageGraphArtifact(t *testing.T) {
 	}
 	h := newHandler(t, Config{})
 	fx := newFixture(t, "", files, domain.Scope{})
+	// The example records the snapshot digest; pin the acquisition time so it depends on the files only.
+	packtest.PinSnapshotTime(t, &fx.Job, time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC))
 	body, d := readGraph(t, fx, runAll(t, h, fx.Job, &executor.Executor{})["go-vet"])
 	if d.Status != "complete" || d.UnlistedFiles == nil || *d.UnlistedFiles != 0 || d.ParsedFiles != 3 || d.IgnoredFiles != 1 || len(d.Edges) != 2 ||
 		d.Edges[0].From != "example.test/probe/b" || d.Edges[0].To != "example.test/probe/a" ||

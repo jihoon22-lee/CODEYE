@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { sourceEvidenceURL, type AnalysisReport } from './analysisReport';
 import type { Citation } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
@@ -16,6 +16,25 @@ export function ReportIcon({ name }: { name: IconName }) {
   return <span className={`icon report-icon report-icon-${name}`} aria-hidden="true" />;
 }
 
+// The sticky tab bar's height as it is drawn (its tabs wrap, a scrollbar or the open search
+// make it taller), kept in --report-rail-height for the scroll margins that clear the bar.
+// The stylesheet's default holds until the bar has been measured.
+export function useRailHeight(article: RefObject<HTMLElement | null>, rail: RefObject<HTMLElement | null>, present: boolean) {
+  useLayoutEffect(() => {
+    const bar = rail.current, host = article.current;
+    if (!present || !bar || !host) return;
+    const measure = () => {
+      const height = bar.getBoundingClientRect().height;
+      if (height > 0) host.style.setProperty('--report-rail-height', height + 'px');
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [article, rail, present]);
+}
+
 export function ReportLayout({ report, rail, children, className = '', purpose }: {
   report: AnalysisReport; rail?: ReactNode; children: ReactNode; className?: string; purpose?: Citation;
 }) {
@@ -30,10 +49,13 @@ export function ReportLayout({ report, rail, children, className = '', purpose }
     ? Math.round((finishedAt - startedAt) / 1000) : null;
   const purposeLink = purpose && sourceEvidenceURL(report.sourceBase, purpose.path, purpose.line, purpose.end);
   const purposeLocation = purpose && <code>{purpose.path}:{purpose.line}</code>;
+  const article = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  useRailHeight(article, bar, Boolean(rail));
   return (
-    <article className={`report-document review-theme web-report ${className}`} aria-label={t.title}>
+    <article ref={article} className={`report-document review-theme web-report ${className}`} aria-label={t.title}>
       <div className="report-layout">
-        {rail && <aside className="report-rail">
+        {rail && <aside ref={bar} className="report-rail">
           <div className="report-brand"><span className="report-mark"><ReportIcon name="mark" /></span><strong>{t.title}</strong></div>
           {rail}
         </aside>}
