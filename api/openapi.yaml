@@ -2682,7 +2682,7 @@ components:
           additionalProperties: {type: integer, minimum: 0}
           description: >-
             종류별 수. controller는 raw_rows·marked_rows·queued_contents·files_kept, 노드는 대상 종류(snapshot·workspace·retired_agent),
-            남긴 이유(snapshots_kept_busy·snapshots_kept_needed·snapshots_kept_unconfirmed와 <종류>_kept_<이유>, 이유는 in_use·awaiting_operator·unknown·unreadable),
+            남긴 이유(snapshots_kept_busy·snapshots_kept_needed·snapshots_kept_unconfirmed와 <종류>_kept_<이유>, 이유는 in_use·awaiting_operator·unknown·unreadable·grace. grace는 운영자의 복구 확인이 풀었지만 확인 뒤 한 주기가 지나지 않은 것),
             훑기가 상한에 닿았음(scan_cut_short)이다. 운영자의 복구 확인을 기다리는 attempt 수(attempts_awaiting_operator)와 확인된
             attempt 수(attempts_operator_confirmed)는 0이 아닐 때만 있고, 그 확인으로 보호가 끝나 지울 수 있게 된 디렉터리는
             <종류>_operator_confirmed(workspace_·snapshot_·retired_agent_)로 센다. 지울 차례를 기다리는 파일 수는 정리가 아니라 RetentionStatus.files_queued다.
@@ -3773,11 +3773,11 @@ components:
         code:
           type: string
           pattern: '^[a-z][a-z0-9_]{0,63}$'
-          description: 'unverifiable의 사유(process_identity_unsupported, process_table_unreadable, attempt_not_finished, journal_write_failed)나 rejected의 사유(unknown_attempt, node_mismatch, worker_mismatch, epoch_mismatch).'
+          description: 'unverifiable의 사유(process_identity_missing, source_open, journal_torn, nothing_to_check, group_not_checkable, process_identity_unsupported, process_table_unreadable, attempt_not_finished, journal_write_failed. 노드가 스스로 검증하지 못해 닫지 않았다)나 rejected의 사유(unknown_attempt, node_mismatch, worker_mismatch, epoch_mismatch).'
         verification:
           type: string
           pattern: '^[a-z][a-z0-9_]{0,63}$'
-          description: 'acknowledged에서 노드가 확인한 방식: identity_and_group, identity_only(process group을 볼 수 없는 플랫폼), no_identity_recorded, already_confirmed.'
+          description: 'acknowledged에서 확인한 방식: identity_and_group(Linux: worker와 작업의 식별 정보가 사라지고 process group이 비어 있음), identity_windows_job(Windows: 식별 정보만. job object의 후손은 보지 않음), operator_asserted(운영자가 노드에서 손으로 확인했다고 단언함. 노드는 검증하지 않음), already_confirmed.'
         processes_alive: {type: integer, minimum: 0}
     OperatorRecoveryView:
       type: object

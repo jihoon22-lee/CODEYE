@@ -247,9 +247,9 @@
 - 한 트랜잭션에서 attempt를 `released`·`confirmed`로 두고 예약을 풀고 남은 task를 닫고 run을 `failed`로 바꾼다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`). `run.recovery_confirmed` 감사(`detail`: `epoch`, `status`)를 남긴다.
 - 그다음 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
 - `recovery_required`가 아닌 run은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 같은 확인을 두 번 보내면 두 번째가 409다.
-- 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스가 없을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
+- 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없다고 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증할 수 없으면 `unverifiable`(코드)로 보호를 유지하며, 그 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다. 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
 - run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다. 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다. run 화면은 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 같은 규칙이다. 운영자 CLI(`codeye run status`)와 관리자 전용 `GET /admin/retention`(`operator_recoveries_open`, 최근 20개의 `operator_recoveries`)은 늘 노드를 보인다. 확인한 run이 없으면 필드가 없다.
-- 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)). 노드가 메시지를 받을 수 없을 때(은퇴한 에이전트 디렉터리, 철회된 노드)는 `codeye cleanup --close-recovered-attempt ATTEMPT_ID`가 같은 검사를 하고 닫는다([운영](OPERATIONS.md#운영자-복구-확인)).
+- 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)). 노드가 메시지를 받을 수 없을 때(은퇴한 에이전트 디렉터리, 철회된 노드)나 노드가 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다([운영](OPERATIONS.md#운영자-복구-확인)).
 
 ### pull request run
 

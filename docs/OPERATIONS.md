@@ -576,22 +576,23 @@ codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--o
 | 노드 | `--agent-state-dir DIR`. DB가 필요 없다 |
 
 ```text
-codeye cleanup --close-recovered-attempt ATTEMPT_ID [--config PATH]
+codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--config PATH]
 ```
 
-운영자가 이미 확인한 attempt의 노드가 메시지를 받을 수 없을 때(에이전트가 교체되어 이전 상태가 `agent.retired-*`가 되었거나, 노드가 철회되었거나 멈춰 있음) 그 attempt를 가진 에이전트 디렉터리의 journal에 닫는 기록을 직접 남긴다([운영자 복구 확인](#운영자-복구-확인)). 아무것도 지우지 않는다. 다른 옵션과 함께 쓸 수 없다.
+운영자가 이미 확인한 attempt의 노드가 메시지를 받을 수 없을 때(에이전트가 교체되어 이전 상태가 `agent.retired-*`가 되었거나, 노드가 철회되었거나 멈춰 있음) 그 attempt를 가진 에이전트 디렉터리의 journal에 닫는 기록을 직접 남긴다([운영자 복구 확인](#운영자-복구-확인)). 아무것도 지우지 않는다. 노드의 검사와 같은 검사를 하고, 검증할 수 없으면 거부하며 코드와 손으로 볼 것을 말한다. `--operator-checked`는 그것을 손으로 확인했다는 운영자의 단언이다(기록된 프로세스가 살아 있으면 이것으로도 닫히지 않는다). 다른 옵션과 함께 쓸 수 없다.
 
 ### 운영자 복구 확인
 
 정리가 확인되지 않은 채 끝난 attempt(노드 사망·철회·연결 끊김·`uncertain` 보고)의 run은 `recovery_required`로 운영자를 기다린다. 끝까지의 순서는 다음과 같다.
 
 1. **손으로 확인한다.** 그 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다(`ps`, 작업 사본 `<agent>/data/ws-<attempt>` 안에서 일하는 프로세스, 첫 시도라면 `acquire-*/workspace`). 있으면 끝내고 다시 본다. 지울 것은 아직 지우지 않아도 된다. 작업 사본은 살펴볼 자료이고, 확인은 사본을 지우지 않는다.
-2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`(또는 웹의 복구 확인, 프로젝트 실행 권한). run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다.
-3. **노드가 알게 된다.** controller가 그 확인을 attempt를 돌린 노드에 다음 heartbeat 응답으로 알린다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)). 노드는 자기 attempt인지와 journal에 기록된 프로세스가 모두 사라졌는지 스스로 확인한 뒤 journal에 닫는 기록을 남긴다. 오프라인이던 노드는 돌아오면 받는다. `codeye run status RUN_ID`의 `recovery attempt …` 줄이 노드의 답을 보인다. `the node has not acknowledged`(아직 답 없음), `acknowledged`, `recovery_processes_alive`(기록된 프로세스가 아직 살아 있다. 노드는 닫지 않고 1분마다 다시 확인한다. 프로세스를 끝내면 닫힌다), `unverifiable`, `rejected`다.
-4. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니다. 이제 일반 규칙이다. `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 세고, `apply` 방식의 주기적 정리와 `codeye cleanup --apply`는 기준 나이가 지난 뒤 지운다. 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다. 확인 자체는 아무것도 지우지 않는다.
-5. **노드가 메시지를 받을 수 없을 때.** 에이전트가 교체되어 이전 상태 디렉터리가 `agent.retired-*`가 되었거나 노드가 철회·정지되어 돌아오지 않으면 노드는 확인을 받지 못한다(`codeye run status`가 `has not acknowledged`로 남는다). 이때 `codeye cleanup --close-recovered-attempt ATTEMPT_ID`가 그 attempt를 가진 에이전트 디렉터리를 찾아 같은 검사(controller가 기록한 노드·worker·lease epoch가 그 디렉터리의 신원·journal과 같고 기록된 프로세스가 없음)를 한 뒤 journal에 닫는 기록을 남기고 controller에 알린다. 에이전트가 실행 중인 디렉터리는 거부한다. 다른 머신에 있는 노드의 디렉터리는 그 머신에서 `--config` 없이 쓸 수 없다(그 머신의 노드가 돌아오기를 기다리거나 사본을 손으로 지운다).
+2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`(또는 웹의 복구 확인, 프로젝트 실행 권한). run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다. 출력(`node_copies`)과 웹의 결과 문구가 말한다: 그 노드의 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝나고, 보존 정리 기간(`retention.older_than`)이 확인 시각부터 지나야 지울 수 있게 되며, `report` 방식은 아무것도 지우지 않는다.
+3. **노드가 알게 된다.** controller가 그 확인을 attempt를 돌린 노드에 다음 heartbeat 응답으로 알린다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)). 노드는 자기 attempt인지, journal에 기록된 프로세스(작업과 worker)가 모두 사라졌는지, 기록되지 않은 것이 없는지 스스로 확인한 뒤에만 journal에 닫는 기록을 남긴다. 오프라인이던 노드는 돌아오면 받는다. `codeye run status RUN_ID`의 `recovery attempt …` 줄이 노드의 답과 확인 방식을 보인다: 아직 답 없음, `acknowledged (verification …)`(방식과, 완전하지 않으면 보지 않은 것을 말한다), `recovery_processes_alive`(기록된 프로세스가 아직 살아 있다. 노드는 닫지 않고 1분마다 다시 확인한다), `unverifiable`(코드와 함께), `rejected`.
+4. **노드가 스스로 닫지 못한 것(`unverifiable`).** 관리자가 run 화면이나 `codeye status`(operator recoveries)에서 어느 attempt가 어떤 코드(`process_identity_missing`·`source_open`·`journal_torn`·`nothing_to_check`·`group_not_checkable`·`attempt_not_finished` 등)로 멈춰 있는지 본다. 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID`를 실행하면 같은 이유와 손으로 볼 것(예: "check `ps` for processes using <작업 사본 경로>")이 나온다. 손으로 확인한 뒤 `--operator-checked`를 더해 다시 실행하면 journal에 운영자의 단언이 기록되고 controller에는 `operator_asserted`로 보인다. 기록된 프로세스가 살아 있으면 이 단언으로도 닫히지 않는다(프로세스를 끝내거나, 이 attempt의 것이 아니라면 사본을 손으로 지운다). API로 이것을 강제하는 길은 없다.
+5. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니다. 이제 일반 규칙이다. 다만 사본의 나이는 디렉터리의 수정 시각과 확인 시각 가운데 늦은 쪽부터 센다. 확인한 지 한 주기가 지나지 않았으면 `<종류>_kept_grace`로 남고, 지난 뒤 `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 세며(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`), `apply` 방식의 주기적 정리와 `codeye cleanup --apply`가 지운다. 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다. 확인 자체는 아무것도 지우지 않는다.
+6. **노드가 메시지를 받을 수 없을 때.** 에이전트가 교체되어 이전 상태 디렉터리가 `agent.retired-*`가 되었거나 노드가 철회·정지되어 돌아오지 않으면 노드는 확인을 받지 못한다(`codeye run status`가 `has not acknowledged`로 남는다). 4의 명령이 그 attempt를 가진 에이전트 디렉터리를 찾아 같은 검사(controller가 기록한 노드·worker·lease epoch가 그 디렉터리의 신원·journal과 같음)를 하고 journal에 닫는 기록을 남기고 controller에 알린다. 에이전트의 상태 lock을 확인하고 쓰는 동안 쥐므로 에이전트가 실행 중이면 거부하고 그 사이 시작할 수도 없다. 철회된 노드의 은퇴한 디렉터리에 남은 정리 보고(그 노드가 확인받을 수 없는 보고)는 닫은 attempt의 것이면 디렉터리를 붙잡지 않는다. 다른 머신에 있는 노드의 디렉터리는 그 머신에서 `--config`로 설치를 가리켜야 하고, 그럴 수 없으면 그 머신의 노드가 돌아오기를 기다리거나 사본을 손으로 지운다.
 
-한계: 노드의 확인은 journal이 기록한 프로세스만 본다(기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다). 상태 줄의 수는 마지막 정리 시점의 것이다. 이 확인을 구성원도 요청할 수 있으므로 결과(보호가 끝나 나이로 지워질 수 있음)가 운영자의 판단 밖에서 일어날 수 있다. Windows에서는 process group을 볼 수 없어 답의 `verification`이 `identity_only`다.
+한계: 노드의 확인은 journal이 기록한 프로세스만 본다(기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다). 상태 줄의 수는 마지막 정리 시점의 것이다. 이 확인을 구성원도 요청할 수 있으나(run의 해제) 노드가 검증하지 못한 것을 닫는 단언은 노드의 로컬 셸을 가진 운영자만 할 수 있다. Windows에서는 process group을 볼 수 없어 자동으로 닫는 확인의 방식이 `identity_windows_job`(worker와 작업의 식별 정보만 사라졌음. 작업이 속한 job object의 후손은 보지 않음)이고 Linux 값과 다르다.
 
 ### 대상과 남기는 것
 
