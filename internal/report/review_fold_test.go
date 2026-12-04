@@ -20,7 +20,7 @@ func foldFinding(id, category, validation, severity, path string, start, end int
 		Evidence:           []Evidence{{ID: ev, Kind: "code", Location: &loc, BlobSHA256: strings.Repeat("a", 64)}},
 		Locations:          []Location{loc},
 		CounterevidenceIDs: []string{}, ObservationIDs: []string{},
-		Fingerprint:        "fp2:" + domain.Digest([]byte(id)), FingerprintBasis: &b}
+		Fingerprint: "fp2:" + domain.Digest([]byte(id)), FingerprintBasis: &b}
 }
 
 func foldedIDs(fs []Finding) (kept []string, into map[string]string) {
