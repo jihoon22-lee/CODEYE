@@ -72,7 +72,8 @@ func (s *roleStage) reviewSource(e source.Entry) (string, string, error) {
 	if domain.ValidateEvidencePath(e.Path) != nil {
 		return "", record.ScopeReasonUnreadable, nil
 	}
-	if s.secretFiles()[e.Path] {
+	unread := s.screen.unread[e.Path]
+	if s.secretFiles()[e.Path] && !unread {
 		s.rec.Limitations = addLim(s.rec.Limitations, limSecretWithheld)
 		return "", record.ScopeReasonWithheld, nil
 	}
@@ -87,6 +88,12 @@ func (s *roleStage) reviewSource(e source.Entry) (string, string, error) {
 	}
 	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 		return "", record.ScopeReasonUnreadable, nil
+	}
+	if unread {
+		// Text the secrets analyzer did not show it read (A117); a file
+		// that is no text stays unreadable as before.
+		s.rec.Limitations = addLim(s.rec.Limitations, limNotSecretScanned)
+		return "", record.ScopeReasonWithheld, nil
 	}
 	if s.sensitiveBlob(e, b) {
 		return "", record.ScopeReasonWithheld, nil
@@ -138,6 +145,16 @@ func (s *roleStage) sourceLines(e source.Entry, cached map[string][]string) ([]s
 // input of the stage (screen.go): code context, documents, observation
 // windows and verification expansions.
 func (s *roleStage) secretFiles() map[string]bool { return s.screen.withheld }
+
+// withheldLim is the limitation of withholding p: limNotSecretScanned for
+// a file withheld only because the secrets analyzer did not show it read
+// it, else limSecretWithheld.
+func (s *roleStage) withheldLim(p string) string {
+	if s.screen.unread[p] {
+		return limNotSecretScanned
+	}
+	return limSecretWithheld
+}
 
 // excerpt builds a bounded excerpt of up to maxLines lines and maxBytes of
 // JSON-encoded text from line start. total is the file's line count.
@@ -857,12 +874,17 @@ func (s *roleStage) shownMessage(o toolObservation) (string, string) {
 	if !utf8.ValidString(m) || record.Sensitive([]byte(m)) || len(m) > maxShownMessage {
 		return messageOmitted, limMessageOmitted
 	}
-	withheld := o.Location != nil && s.secretFiles()[o.Location.Path]
-	withheld = withheld || slices.ContainsFunc(o.Related, func(r obsdoc.Related) bool {
-		return s.secretFiles()[r.Location.Path]
-	})
-	if withheld {
-		return messageOmitted, limSecretWithheld
+	lim := ""
+	if o.Location != nil && s.secretFiles()[o.Location.Path] {
+		lim = s.withheldLim(o.Location.Path)
+	}
+	for _, r := range o.Related {
+		if lim != limSecretWithheld && s.secretFiles()[r.Location.Path] {
+			lim = s.withheldLim(r.Location.Path)
+		}
+	}
+	if lim != "" {
+		return messageOmitted, lim
 	}
 	return m, ""
 }
@@ -1029,7 +1051,7 @@ func (s *roleStage) documentExcerpts(selected []envdoc.Doc) (documentEvidence, e
 			return documentEvidence{}, errSnapshotIntegrity
 		}
 		if s.secretFiles()[d.Path] {
-			s.rec.Limitations = addLim(s.rec.Limitations, limSecretWithheld)
+			s.rec.Limitations = addLim(s.rec.Limitations, s.withheldLim(d.Path))
 			continue
 		}
 		paths = append(paths, d.Path)
