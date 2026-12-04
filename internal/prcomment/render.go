@@ -280,18 +280,20 @@ func finish(b *strings.Builder, ending string) string {
 }
 
 type findingAt struct {
-	f    report.Finding
-	path string
-	line int
+	f     report.Finding
+	path  string
+	line  int
+	scope string
 }
 
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 // changedItems are the open findings and the diagnostics in the changes:
-// by validation class first (reproduced, supported, a triage problem not
-// yet confirmed, other unconfirmed ones; report.ValidationClass), most
-// severe first within a class, in the order of the section's items
-// otherwise.
+// the findings on the changed (or removed) lines before those elsewhere in a
+// changed file whose lines GitHub did not list, then by validation class
+// (reproduced, supported, a triage problem not yet confirmed, other
+// unconfirmed ones; report.ValidationClass), most severe first within a
+// class, in the order of the section's items otherwise.
 func changedItems(r *report.Report, s *report.PullRequestSection) ([]findingAt, []report.Observation) {
 	findings := map[string]report.Finding{}
 	for _, f := range r.Findings {
@@ -310,7 +312,7 @@ func changedItems(r *report.Report, s *report.PullRequestSection) ([]findingAt, 
 			// diagnostics outside shipped code, is listed in the report, never in
 			// the short list of a comment.
 			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && f.Validation != report.ValidationRefuted && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) {
-				fs = append(fs, findingAt{f: f, path: it.Path, line: it.Line})
+				fs = append(fs, findingAt{f: f, path: it.Path, line: it.Line, scope: it.Scope})
 			}
 		case "observation":
 			if o, ok := observations[it.ID]; ok && o.Location != nil {
@@ -319,6 +321,9 @@ func changedItems(r *report.Report, s *report.PullRequestSection) ([]findingAt, 
 		}
 	}
 	sort.SliceStable(fs, func(i, j int) bool {
+		if li, lj := fs[i].scope == report.ScopeChangedLines, fs[j].scope == report.ScopeChangedLines; li != lj {
+			return li
+		}
 		a, b := fs[i].f, fs[j].f
 		if ca, cb := report.ValidationClass(a), report.ValidationClass(b); ca != cb {
 			return ca < cb

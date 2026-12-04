@@ -103,6 +103,9 @@ type Manifest struct {
 type Snapshot struct {
 	Root, SnapshotDir, WorkspaceDir, ManifestPath, Digest string
 	Manifest                                              Manifest
+	// Change is the change context of a pull request's snapshot
+	// (change.go); nil for every other snapshot.
+	Change *ChangeContext
 }
 
 // ContentDigest identifies what an acquisition holds, unlike Snapshot.Digest:

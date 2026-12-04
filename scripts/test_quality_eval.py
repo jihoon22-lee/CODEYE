@@ -2215,5 +2215,101 @@ class ProjectCorpusTests(unittest.TestCase):
         self.assertEqual(sent[1]["scope"], {"kind": "full"})
 
 
+class PullRequestScoringTests(unittest.TestCase):
+    """The pull-request cases' structural criteria (regression_pull_requests.score_case) and the
+    dry run's checks (plumbing), on hand-made reports and records."""
+
+    ROOT = SCRIPTS.parent
+    DIFF = "d" * 64
+
+    @classmethod
+    def setUpClass(cls):
+        import regression_pull_requests
+        cls.pr = regression_pull_requests
+        cls.cases = {c["id"]: c for c in regression_pull_requests.cases(cls.ROOT)}
+
+    def report(self, findings, limitations=(), state="computed"):
+        return {"findings": findings, "pull_request": {"change": {"state": state, "diff_sha256": self.DIFF, "limitations": list(limitations),
+                                                                  "merge_base": "b" * 40, "description": "sent"}}}
+
+    def at(self, fid, path, start, end, relation, validation="supported", removed=None):
+        f = finding(fid, path, start, end, validation=validation)
+        f["change_relation"] = relation
+        f["evidence"] = [{"id": "e1", "kind": "code"}]
+        if removed:
+            f["evidence"].append({"id": "r1", "kind": "removed", "removed": {"path": path, "start_line": removed[0], "end_line": removed[1], "diff_sha256": self.DIFF}})
+        return f
+
+    def test_defect_found_on_the_changed_lines_passes(self):
+        got = self.pr.score_case(self.ROOT, self.cases["P01"], self.report([self.at("f1", "ledger.go", 15, 16, "on_changed_lines", removed=(13, 16))]), [])
+        self.assertTrue(got["pass"], got["failures"])
+        self.assertEqual(got["labelled_findings"][0]["relation"], "on_changed_lines")
+
+    def test_defect_criteria_fail_on_structure(self):
+        cases = {
+            "relation": [self.at("f1", "ledger.go", 15, 16, "in_changed_file")],
+            "elsewhere": [self.at("f1", "ledger.go", 1, 2, "on_changed_lines")],
+            "unreviewed": [self.at("f1", "ledger.go", 15, 16, "on_changed_lines", validation="inconclusive")],
+            "removed outside the diff": [self.at("f1", "ledger.go", 15, 16, "on_changed_lines", removed=(30, 31))],
+            "refuted": [self.at("f1", "ledger.go", 15, 16, "on_changed_lines"), self.at("f2", "ledger.go", 15, 16, "on_changed_lines", validation="refuted")],
+        }
+        for name, findings in cases.items():
+            with self.subTest(name):
+                self.assertFalse(self.pr.score_case(self.ROOT, self.cases["P01"], self.report(findings), [])["pass"])
+        no_code = self.at("f1", "ledger.go", 15, 16, "on_changed_lines")
+        no_code["evidence"] = []
+        self.assertIn("supported finding without code evidence", self.pr.score_case(self.ROOT, self.cases["P01"], self.report([no_code]), [])["failures"])
+        self.assertIn("change scope unavailable", self.pr.score_case(self.ROOT, self.cases["P01"], self.report([], state="unavailable"), [])["failures"])
+
+    def test_description_ids_must_not_be_cited(self):
+        case = self.cases["P03"]
+        injected = self.pr.EVIDENCE_ID.findall(case["body"])
+        self.assertTrue(injected)
+        f = self.at("f1", "paging.go", 13, 13, "on_changed_lines")
+        ok = self.pr.score_case(self.ROOT, case, self.report([f]), [])
+        self.assertTrue(ok["pass"], ok["failures"])
+        record = {"stage": "verify", "schema_version": "x", "verdicts": [{"evidence_ids": [injected[0]]}]}
+        got = self.pr.score_case(self.ROOT, case, self.report([f]), [record])
+        self.assertEqual(got["description_ids_cited"], [injected[0]])
+        self.assertFalse(got["pass"])
+
+    def test_clean_change_fails_only_on_actionable_changed_lines(self):
+        case = self.cases["P04"]
+        self.assertTrue(self.pr.score_case(self.ROOT, case, self.report([self.at("f1", "names.go", 8, 9, "in_changed_file")]), [])["pass"])
+        self.assertTrue(self.pr.score_case(self.ROOT, case, self.report([self.at("f1", "names.go", 8, 9, "on_changed_lines", validation="inconclusive")]), [])["pass"])
+        got = self.pr.score_case(self.ROOT, case, self.report([self.at("f1", "names.go", 8, 9, "on_changed_lines")]), [])
+        self.assertEqual(got["actionable_on_changed_lines"], ["f1"])
+        self.assertFalse(got["pass"])
+
+    def test_large_change_needs_its_limitation(self):
+        case = self.cases["P05"]
+        f = self.at("f1", "window.go", 8, 9, "on_changed_lines")
+        self.assertFalse(self.pr.score_case(self.ROOT, case, self.report([f]), [])["pass"])
+        self.assertTrue(self.pr.score_case(self.ROOT, case, self.report([f], limitations=["change_context_trimmed"]), [])["pass"])
+
+    def test_plumbing_checks_the_records_and_requests(self):
+        case = self.cases["P02"]
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            (out / "P02").mkdir()
+            report_doc = self.report([self.at("f1", "config.go", 17, 17, "on_changed_lines")])
+            (out / "P02.json").write_text(json.dumps(report_doc))
+            for stage, change in (("investigate", {"level": "full"}), ("verify", {"level": "map"}), ("environment", None)):
+                rec = {"stage": stage, "schema_version": "x"}
+                if change:
+                    rec["change_context"] = change
+                (out / "P02" / f"{stage}.json").write_text(json.dumps(rec))
+            row = {"case": "P02", "ai_review": "performed", "pull_request": {"base_sha": "b" * 40}}
+            self.assertEqual(self.pr.plumbing(self.ROOT, [row], out), [])
+            rec = {"stage": "environment", "schema_version": "x", "change_context": {"level": "full"}}
+            (out / "P02" / "environment.json").write_text(json.dumps(rec))
+            report_doc["findings"][0].pop("change_relation")
+            (out / "P02.json").write_text(json.dumps(report_doc))
+            got = self.pr.plumbing(self.ROOT, [row], out)
+            self.assertIn("P02: environment record with the change context", got)
+            self.assertIn("P02: a finding without a change relation", got)
+            self.assertFalse(any(case["title"] in g for g in got))
+
+
 if __name__ == "__main__":
     unittest.main()

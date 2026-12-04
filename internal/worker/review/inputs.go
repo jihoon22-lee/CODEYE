@@ -180,6 +180,17 @@ func (s *roleStage) withText(list []record.Excerpt) ([]record.Excerpt, error) {
 	cached := map[string][]string{}
 	out := make([]record.Excerpt, 0, len(list))
 	for _, x := range list {
+		if x.Kind == record.KindRemoved {
+			// Removed lines exist at the merge base only: their text is the
+			// change context's (change.go).
+			text, ok := removedText(s.j.Snapshot.Change, s.j.Snapshot.Digest, x)
+			if !ok {
+				return nil, errSnapshotIntegrity
+			}
+			x.Text = text
+			out = append(out, x)
+			continue
+		}
 		e, ok := files[x.Path]
 		if !ok || e.SHA256 != x.SHA256 || x.ID != record.ExcerptID(s.j.Snapshot.Digest, x.Path, x.SHA256, x.Start, x.End) {
 			return nil, errSnapshotIntegrity

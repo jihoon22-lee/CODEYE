@@ -13,10 +13,10 @@ import (
 // Analysis summaries and additional evidence can change between revisions
 // that still compare the same findings by fp2 and rule context.
 func TestEarlierBuilderBaselinesAgainstCurrentBuilder(t *testing.T) {
-	if report.BuilderVersion != "32" {
+	if report.BuilderVersion != "33" {
 		t.Fatalf("builder version %s: revisit this test", report.BuilderVersion)
 	}
-	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31"} {
+	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32"} {
 		t.Run(version, func(t *testing.T) { checkHistoricalBaseline(t, version) })
 	}
 }
@@ -35,7 +35,11 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 			Notices: []report.Attention{}, Mismatches: []int{}, Candidates: []string{}, Secondary: []string{}, Coverage: []report.OpeningNote{},
 			RemainingAttention: []report.Attention{}, RemainingPriorities: []string{}}}
 	cur.Report.StaticAnalysis = &report.StaticAnalysisSection{Languages: []report.StaticLanguage{}}
-	cur.Report.PullRequest = &report.PullRequestSection{Number: 7, Items: []report.PullRequestItem{}}
+	// Builder 33 states the change the review saw and each finding's relation
+	// to it.
+	cur.Report.PullRequest = &report.PullRequestSection{Number: 7, Items: []report.PullRequestItem{},
+		Change: &report.PullRequestChange{State: report.ChangeComputed, MergeBase: "0123456789abcdef0123456789abcdef01234567", FilesChanged: 1,
+			LinesAdded: 2, LinesRemoved: 1, Level: "full", FilesListed: 1, Description: "sent", Limitations: []string{}}}
 	cur.Report.Documents = &report.DocumentsSection{Comparisons: []report.DocComparison{{Status: "match", Statement: "same behavior", Followup: true}}}
 	cur.Report.Gaps = []report.Gap{{Section: report.SectionDocuments, Code: record.LimDocumentScopeItemsOmitted}}
 	cur.Report.CodeReview = &report.CodeReviewSection{
@@ -47,6 +51,7 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 			Dispositions: map[string]int{"kept": 1}},
 	}
 	cur.Report.Findings = slices.Clone(old.Report.Findings)
+	cur.Report.Findings[0].ChangeRelation = report.RelationOnChangedLines
 	cur.Report.Findings[0].Evidence = []report.Evidence{{Kind: "code", Excerpt: &sourceexcerpt.Excerpt{StartLine: 5, EndLine: 5, Text: "return nil"}},
 		{Kind: "code", ExcerptOmitted: report.ReasonExcerptNotStored},
 		// Builder 31 names the credential screen and the bundle caps.

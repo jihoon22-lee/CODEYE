@@ -53,11 +53,31 @@ const ExplorationFile = "exploration.md"
 // {tool_calls}, {bytes}, {read_lines} and {read_bytes} the caller fills
 // with the call's budget.
 func WithExploration(sel Selection) (Selection, string, error) {
-	text, err := files.ReadFile(ExplorationFile)
+	return withFile(sel, ExplorationFile)
+}
+
+// ChangeFile is the instruction appended only to the requests of a
+// pull-request run that carry its change context
+// (docs/REVIEW.md#pr-변경-내용); pack.yaml names it.
+const ChangeFile = "change.md"
+
+// WithChange returns sel with the change instruction among its files (the
+// digest covers it too) and that instruction's text. It composes with
+// WithExploration in either order: the digest is over the sorted file list.
+func WithChange(sel Selection) (Selection, string, error) {
+	return withFile(sel, ChangeFile)
+}
+
+// withFile adds one optional instruction file to a selection.
+func withFile(sel Selection, file string) (Selection, string, error) {
+	text, err := files.ReadFile(file)
 	if err != nil {
 		return Selection{}, "", err
 	}
-	names := append(slices.Clone(sel.Files), ExplorationFile)
+	if slices.Contains(sel.Files, file) {
+		return sel, strings.TrimSpace(string(text)), nil
+	}
+	names := append(slices.Clone(sel.Files), file)
 	sort.Strings(names)
 	h := sha256.New()
 	for _, name := range names {

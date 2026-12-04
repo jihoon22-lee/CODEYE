@@ -116,13 +116,17 @@ class Cluster:
     """
 
     def __init__(self, base, binary, env, source, *, agent_args, agents=1, max_workers=2,
-                 label="evaluation inputs", agent_path=None, web_dir=None, pool_max=None, admin=False):
+                 label="evaluation inputs", agent_path=None, web_dir=None, pool_max=None, admin=False,
+                 name="cluster", user_name="evaluator", agent_env=None):
+        """name is the work directory under base and user_name the runs' user, so a second
+        cluster can follow another on the same database; agent_env adds variables to the
+        agents' PATH and LANG (a test build's Git mirror)."""
         self.base, self.binary, self.env, self.source = base, binary, child_env(env), source
         self.agent_args, self.agents, self.max_workers, self.label = agent_args, agents, max_workers, label
         self.web_dir, self.pool_max = web_dir, pool_max or agents * max_workers
-        self.admin = admin
+        self.admin, self.user_name, self.agent_env = admin, user_name, dict(agent_env or {})
         self.agent_path = agent_path or self.env.get("PATH", "/usr/bin:/bin")
-        self.work = base / "cluster"
+        self.work = base / name
         self.stack = ExitStack()
         self.children = []
 
@@ -145,7 +149,7 @@ class Cluster:
         return self
 
     def _start(self):
-        self.user = json.loads(self.cli("user", "create", "--name", "evaluator", *(["--admin"] if self.admin else [])))["id"]
+        self.user = json.loads(self.cli("user", "create", "--name", self.user_name, *(["--admin"] if self.admin else [])))["id"]
         self.root_id = json.loads(self.cli("source-root", "add", "--label", self.label, "--path", self.source))["id"]
         self.cli("source-root", "grant", "--root", self.root_id, "--user", self.user)
         with socket.socket() as s:
@@ -179,7 +183,7 @@ class Cluster:
                 [self.binary, "agent", "--controller", self.origin, "--state-dir", self.work / name, "--name", name,
                  "--enroll-token-file", token, "--source-root", f"{self.root_id}={self.source}",
                  "--autoscale", "--max-workers", str(self.max_workers), *extra],
-                self.work, {"PATH": self.agent_path, "LANG": "C.UTF-8"}, self.work / (name + ".log"))))
+                self.work, {"PATH": self.agent_path, "LANG": "C.UTF-8", **self.agent_env}, self.work / (name + ".log"))))
         self.cli("pool", "set", "--name", "default", "--min-workers", "0", "--max-workers",
                  str(self.pool_max), "--idle-timeout-seconds", "3",
                  "--scale-up-cooldown-seconds", "0", "--scale-down-cooldown-seconds", "0")

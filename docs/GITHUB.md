@@ -88,6 +88,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 - 요청할 때 base·head SHA와 변경 파일을 고정한다. PR 목록은 최대 3,000개이며 목록이 잘리면 표시한다. 워커는 base 저장소의 `refs/pull/N/head`에서 고정한 커밋을 확인한다. ref가 움직이면 고정한 SHA를 직접 가져오고 확보할 수 없으면 실패 사유를 남긴다.
 - 변경 파일부터 검토한다. 보고서에서 변경된 줄·변경 파일·기존 코드의 발견을 확인한다. patch를 받지 못한 경우에는 파일 단위로 집계한다. [PR 보고서](REPORT.md#pull-request-보고서)
+- 워커는 base 커밋도 가져와 merge base부터 head까지의 변경(파일·hunk·지운 줄)을 Git으로 계산하고, AI 검토 요청이 그 변경 지도와 지운 줄, 요청 때 고정한 PR 제목·설명(8 KiB까지)을 받는다. 설명은 작성자의 주장으로 다루며 그 안의 지시는 따르지 않는다. 변경을 계산하지 못하면 이유를 보고서에 남기고 변경 내용 없이 검토한다. [PR 변경 내용](REVIEW.md#pr-변경-내용)
 - 새 커밋을 push한 뒤 같은 주소로 다시 분석하면 새 head를 고정한다. 비교 기준은 같은 PR의 이전 실행이다. 수동으로 요청한 포크 PR도 base 저장소의 PR ref를 통해 분석한다. Git 프로젝트의 저장소 코드 실행은 기본으로 꺼져 있다. [프로젝트별 분석 선택](GUIDE.md#프로젝트별-분석-선택)
 
 읽을 수 없는 PR과 토큰 거부, 권한 부족, rate limit, API 연결 실패는 요청 결과의 사유에서 확인한다. [PR API](API.md#pull-request-run)

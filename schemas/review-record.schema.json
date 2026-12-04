@@ -46,6 +46,7 @@
         "lead_followup": {"$ref":"#/$defs/lead_followup"},
         "verifications": {"type":"array","minItems":1,"maxItems":20,"items":{"allOf":[{"$ref":"#/$defs/verification"},{"properties":{"candidate_id":{"$ref":"#/$defs/candidate_id"}}}]}},
         "search_shown": {"type":"array","minItems":1,"maxItems":11520,"description":"도구 호출을 기록에 담지 못해 줄인 직접 읽기 기록(limitations의 exploration_record_reduced)에서, 빠진 검색이 모델에 보여 준 파일과 그 줄 번호(알 때). 경로 오름차순으로 한 번씩.","items":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"$ref":"#/$defs/path"},"lines":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}}}}},
+        "change_context": {"$ref":"#/$defs/change_context"},
         "limitations": {"$ref":"#/$defs/codes"},
         "calls": {"type":"array","maxItems":3,"items":{"$ref":"#/$defs/call"}}
       },
@@ -216,17 +217,37 @@
         "export":{"type":"string","pattern":"^[A-Za-z_$][A-Za-z0-9_$]{0,63}$"}
       }
     },
+    "change_context": {
+      "type":"object","additionalProperties":false,"required":["base_sha","head_sha","files","added","removed","files_listed","removed_blocks"],
+      "description":"pull request 실행의 조사·검증·단서 후속 조사 기록이 실은 변경 내용(docs/REVIEW.md#pr-변경-내용). unavailable이면 merge_base·digest·level·description이 없고 수는 0이다. removed_blocks는 evidence의 removed 항목과 같은 집합이다.",
+      "properties": {
+        "base_sha":{"type":"string","pattern":"^([0-9a-f]{40}|[0-9a-f]{64})$"},"head_sha":{"type":"string","pattern":"^([0-9a-f]{40}|[0-9a-f]{64})$"},
+        "merge_base":{"type":"string","pattern":"^([0-9a-f]{40}|[0-9a-f]{64})$"},"digest":{"$ref":"#/$defs/digest"},
+        "unavailable":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,63}$"},
+        "files":{"type":"integer","minimum":0},"added":{"type":"integer","minimum":0},"removed":{"type":"integer","minimum":0},
+        "level":{"enum":["full","map","files","counts","none"]},"files_listed":{"type":"integer","minimum":0},
+        "description":{"enum":["sent","truncated","withheld","none"]},
+        "removed_blocks":{"type":"array","maxItems":4096,"items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line"],
+          "properties":{"path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}},
+        "removed_withheld":{"type":"array","minItems":1,"uniqueItems":true,"description":"요청이 보낸 파일 중 지운 줄을 보내지 않은 이유(limitations에 removed_lines_withheld가 있다). 지운 파일, 스냅샷에 포함되지 않은 head 파일, 비밀정보 분석이 가린 파일, 소스가 아니거나 안전하지 않은 경로, 자격증명 패턴, 높은 엔트로피 값.",
+          "items":{"enum":["file_deleted","not_in_snapshot","secret_file","not_source","credential_pattern","high_entropy"]}}
+      },
+      "if":{"required":["unavailable"]},
+      "then":{"not":{"anyOf":[{"required":["merge_base"]},{"required":["digest"]},{"required":["level"]},{"required":["description"]}]},"properties":{"removed_blocks":{"maxItems":0}}},
+      "else":{"required":["merge_base","digest","level","description"]}
+    },
     "excerpt": {
       "type":"object","additionalProperties":false,"required":["id","path","sha256","start_line","end_line","kind"],
       "properties": {
         "id":{"$ref":"#/$defs/id"}, "path":{"$ref":"#/$defs/path"},
         "sha256":{"$ref":"#/$defs/digest"}, "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},
-        "kind":{"enum":["code","test","document","manifest"]},"origin":{"enum":["context","caller","test","observation","cited","header","declaration","explored"],"description":"explored는 직접 읽기 호출의 읽기 요청에 플랫폼이 보낸 범위다(문서 파일에도 붙는다)."},"symbol":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
+        "kind":{"enum":["code","test","document","manifest","removed"],"description":"removed는 pull request가 지운 merge base의 줄이다(docs/REVIEW.md#pr-변경-내용). path·줄은 merge base 쪽이고 sha256은 diff digest이며 origin은 removed다."},"origin":{"enum":["context","caller","test","observation","cited","header","declaration","explored","removed"],"description":"explored는 직접 읽기 호출의 읽기 요청에 플랫폼이 보낸 범위다(문서 파일에도 붙는다)."},"symbol":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
         "directive_path":{"$ref":"#/$defs/path","description":"Python docstring 또는 rustdoc을 공개 문서에 연결하는 스냅샷 안내 경로."},
         "package_reference":{"$ref":"#/$defs/package_reference","description":"문서의 호출 예제에서 검증한 로컬 npm 패키지와 런타임 진입점."}
       },
       "allOf": [
         {"if":{"properties":{"kind":{"enum":["document","manifest"]}}},"then":{"anyOf":[{"not":{"required":["origin"]}},{"properties":{"kind":{"const":"document"},"origin":{"const":"explored"}}}]}},
+        {"if":{"properties":{"kind":{"const":"removed"}},"required":["kind"]},"then":{"required":["origin"],"properties":{"origin":{"const":"removed"}}},"else":{"not":{"required":["origin"],"properties":{"origin":{"const":"removed"}}}}},
         {"if":{"required":["origin"],"properties":{"origin":{"enum":["caller","test"]}}},"then":{"required":["symbol"]},"else":{"not":{"required":["symbol"]}}},
         {"if":{"required":["directive_path"]},"then":{"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.(py|rs)$"}}}},
         {"if":{"required":["package_reference"]},"then":{"not":{"required":["directive_path"]},"properties":{"kind":{"const":"document"},"path":{"pattern":"\\.[mM]([dD][xX]?|[aA][rR][kK][dD][oO][wW][nN])$"}}}}

@@ -143,7 +143,7 @@ func (s *roleStage) candidateProblems(c record.CandidateText, catalog map[string
 	case c.Mechanism != "":
 		add("mechanism", "item_schema_invalid")
 	}
-	add("evidence_ids", idErrors(c.Evidence, catalog, cite, "code", "test", "document")...)
+	add("evidence_ids", idErrors(c.Evidence, catalog, cite, "code", "test", "document", record.KindRemoved)...)
 	code := false
 	for _, id := range c.Evidence {
 		k := catalog[id].Kind

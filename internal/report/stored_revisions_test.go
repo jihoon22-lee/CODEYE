@@ -83,6 +83,61 @@ var builder31Outputs = map[string]map[string]string{
 	},
 }
 
+// testdata/builder32 holds the examples as builder 32 published them (the
+// examples of the release before the pull-request change scope, and its
+// report of two scopes' findings folded into one).
+// builder32Outputs are what this release renders for them.
+var builder32Outputs = map[string]map[string]string{
+	"report.json": {
+		"markdown-summary":           "6623259fa999ed7155193dc445da3630f2b05f67582a4ad6dba17bf721c49252",
+		"html-summary":               "2cd5bd20b3114908c17e36f133065227da22e49c6e572decf985bb1fd8b6ba00",
+		"markdown-full":              "949614f95892e76ae42f36643f05c25117172cf19d47170df57984de9538d707",
+		"html-full":                  "d6cc89d980ac63ac2a8c2d60f67ddf87f816df28e860730ece63dbe625a9edde",
+		"json-code":                  "f3d0690d26d297d178dbf302ac9e6d7d96381ab7392351d9a0fe3e7b87766f1c",
+		"json-code-free":             "4a376265a0c965e59745987fb8187d669dbf21762c4f2003b0c6962b7a7d1094",
+		"markdown-summary-code-free": "c045c80e4a0df4eaee9e15b377988f07155c3420fae4853bdb9421414af445e9",
+		"html-summary-code-free":     "7e01dd9a17393760b4620c0a99ef26d8ba41277e7c0feecdeec18d837470392e",
+		"markdown-full-code-free":    "46884767bbd7ec70875e85f464087b20264c4fbc445376fce0f62da425d12d15",
+		"html-full-code-free":        "4d6abd4d425e641806d7555457188dd3df6ddbf49f33369aef10cf7727de10f2",
+	},
+	"report-slices.json": {
+		"markdown-summary":           "18078227fe2c8ff73e419b038832bdcf8d5c4bf538bf36911518c3bde8941ee2",
+		"html-summary":               "0cbbbd8872684dcb3f1714c266c8e120eb2f2b86e8c6458fe4c647027ab99b5a",
+		"markdown-full":              "754402897bb42902ae5701d3cd72eefa6ffdc06178a2407abe88d7782a029131",
+		"html-full":                  "d48296e69021a97d66888965bdafcce2ffdd6e5dd7bc5dcdaf07691f9cac1afd",
+		"json-code":                  "ca7c1050798b7a4588298a27a86bf556f3e9740bb7e0c22f4d96fd254be28202",
+		"json-code-free":             "11213a8b85493ffa76d38427925fba35ec1211435514c4434b063bb3c25a6c81",
+		"markdown-summary-code-free": "62cb92fb91f3928fe531a9cf3574dd8ed7a9f349fa9083c74b86451f737f192d",
+		"html-summary-code-free":     "fc93a9aa38125f7de85ce0ceaf4506d223f9c881a05c86bd3ca13fa05ae9fd0a",
+		"markdown-full-code-free":    "9adaae0acbc2af164906b29a8a3ace199416db3ce6aaafbf9248b4f266d89327",
+		"html-full-code-free":        "2c9de75b6c8e507ac8dd2e2979114a5b61288b557de8cf0eade622af7b725d97",
+	},
+	"report-pull-request.json": {
+		"markdown-summary":           "5d5cd3b26269db005485ee76f6bd362007b124e45e90aea8f39bee343d080862",
+		"html-summary":               "2723c4dcdb5db2f156e18096b66505c1b91058adbc213aa50c5f910c779016f0",
+		"markdown-full":              "a4e2818b4f6ba71a516686b28b39665999c65519b35fb35258ead77c10a510f5",
+		"html-full":                  "785e61bf2a7cfcfb1a3d41ab1b97755d0367e67e20a5a6a84be587f43d9672ef",
+		"json-code":                  "bdbe8a072ae03b09007be8f8fc55cb35995ce7eaf432f79298f492884f9c293a",
+		"json-code-free":             "a4a76d11a459d8b0d086a7546b003c2df245d7beb240c5e8993f4e99b9147a54",
+		"markdown-summary-code-free": "9a8824a2db65171ec41526c83504076d52485f97d15e2b5c35e4826f96e1d3ef",
+		"html-summary-code-free":     "91954f7fda64e07069a16715a18556212ae1a5f60e8f467e9eb204afcb68a7b5",
+		"markdown-full-code-free":    "edbabc34ff05f07215f2784677e0a647b8bafc58df4ac1583f28a8ac455104ba",
+		"html-full-code-free":        "9c24bd48ee498173d1c6c5c3e27fb9dccc574db5289cca0a62dddbe2d551cea4",
+	},
+	"report-folded.json": {
+		"markdown-summary":           "e4da6d57f908c222ab8ec305f715fdc5376b398d6a08ef873583ec44c15eb65e",
+		"html-summary":               "e81cb91cf5ac71da400b4f1f60c2d6a24cb9ed0f79835a55067dbf69855409c0",
+		"markdown-full":              "4ba793639b316e4bf2d3c7c5c57cbc214af57803535af4c5e485e1505abd1caf",
+		"html-full":                  "7d9e0644218c6fb759135dcf2ac04d9155ef08ba3fb97edf20caac93bcb658f3",
+		"json-code":                  "585e95f6068f8201c7de9c97ed7c26ab139d82b56da432753baf0165465556be",
+		"json-code-free":             "43c7f1709924715d3d8b181b1814ff8bc4c610c77cf4b4af079db3cc1f214986",
+		"markdown-summary-code-free": "9e7453588e4f39c69c27e18b56ac91edc1802fd20e2208c450ab295a431f21f9",
+		"html-summary-code-free":     "3eb86785a0c0657fb988f275d2cab2742a123263ba68246953cb4830e1c76cbf",
+		"markdown-full-code-free":    "8f698a6ce65dc441d6c7f7c4f4cd9bef6cf1f3d7e1dda2655404c42dd07ce129",
+		"html-full-code-free":        "b953dae5865dcccb7589dae66020abe06028d0c1f3624cd3acfc44fe99ea28b9",
+	},
+}
+
 // storedRevision is a pinned revision as the database holds it: the bytes a
 // reader passes to Unmarshal.
 type storedRevision struct {
@@ -98,7 +153,7 @@ func storedRevisions(t *testing.T) []storedRevision {
 	for _, set := range []struct {
 		builder string
 		outputs map[string]map[string]string
-	}{{"19", builder19Outputs}, {"23", builder23Outputs}, {"28", earlierBuilderOutputs}, {"29", builder29Outputs}, {"30", builder30Outputs}, {"31", builder31Outputs}} {
+	}{{"19", builder19Outputs}, {"23", builder23Outputs}, {"28", earlierBuilderOutputs}, {"29", builder29Outputs}, {"30", builder30Outputs}, {"31", builder31Outputs}, {"32", builder32Outputs}} {
 		files, err := filepath.Glob("testdata/builder" + set.builder + "/*.json.gz")
 		if err != nil || len(files) != len(set.outputs) {
 			t.Fatalf("builder %s: %d pinned files for %d pinned outputs (%v)", set.builder, len(files), len(set.outputs), err)
@@ -190,6 +245,9 @@ func builtRevisions(t *testing.T) []storedRevision {
 	// Two review scopes that reported one defect, folded (the review
 	// worker's TestTwoScopesReportingOneDefectFold).
 	add("folded findings", storedExample(t, "testdata/report-folded.json"))
+	// A pull-request review that cites removed lines (the review worker's
+	// TestPullRequestReportShowsTheChangeScope).
+	add("pull request change", storedExample(t, "testdata/report-pr-change.json"))
 	return out
 }
 
@@ -390,6 +448,15 @@ func changedRules() map[string]func(*rules) {
 		"every finding folds into one": func(x *rules) {
 			x.fold = func(r Report) []Finding { return r.Findings[:min(len(r.Findings), 1)] }
 		},
+		"changed lines relate to the changed file only": func(x *rules) {
+			f := x.changeRelation
+			x.changeRelation = func(scope string) string {
+				if scope == ScopeChangedLines {
+					return RelationInChangedFile
+				}
+				return f(scope)
+			}
+		},
 	}
 }
 
@@ -401,7 +468,7 @@ var mayWithhold = map[string]bool{"secret patterns match everything": true}
 // TC-601, TC-602: for each changed rule, build-time validation fails on a
 // pinned revision that carries the value the rule decides (so the check is
 // still made, at build time). Every pinned revision (builders 19, 23, 28 to
-// 31) renders, with the changed rule in force where the output path applies
+// 32) renders, with the changed rule in force where the output path applies
 // one, byte for byte as pinned, code-free outputs under mayWithhold rules
 // apart. That the read path and the renderers apply no other rule is shown
 // by the call graph tests, not here: read-time validation takes no rules, so
@@ -662,7 +729,7 @@ func ruleHelpers() map[string]bool {
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
 		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings`) {
+		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings changeRelationOf`) {
 		forbidden[name] = true
 	}
 	return forbidden
@@ -749,7 +816,7 @@ var pinnedOutsideRules = map[string]string{
 	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
 	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",
 	"worker/discovery/envdoc":   "96d574c869d65d7e25c81c8ada42d4ed989433e1158427d4e5d07b599fa132bd",
-	"worker/review/record":      "deb9bb01dd3918c0076a08ce4f00690a4b9d3b48373b56a3165cac25a766e6e0",
+	"worker/review/record":      "be3bce2dba3673f4d8471ae0e383751e2bd2b4570493c1b6349aae1365e68ede",
 	"worker/testexec/faildoc":   "bc07a68a2c8f65630e1d0e4d2f6209c2ade6e95862a029f8888cef8509710df2",
 	"worker/testexec/resultdoc": "537edeba4e26c34230ca58c29e80d2692aad92189c3710144104b6622bdb38d7",
 }

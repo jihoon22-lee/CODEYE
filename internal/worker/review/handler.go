@@ -276,6 +276,9 @@ type roleStage struct {
 	// served range with one of their IDs is recorded as that entry
 	// (noteExploration). Nil for every other task.
 	carried map[string][]record.Excerpt
+	// changeText is the change instruction of a task whose requests carry a
+	// pull request's change context (change.go), "" otherwise.
+	changeText string
 }
 
 // exploreRequest is the request's source for the tools: nil (no
@@ -359,12 +362,18 @@ func (s *roleStage) setEvidence(list []record.Excerpt) {
 }
 
 func (s *roleStage) instructions(contract string) string {
+	text := s.pack.Text + "\n" + contract + s.requestRules()
+	if s.changeText != "" {
+		// Appended only to the requests that carry a pull request's change
+		// context (change.go).
+		text += "\n" + s.changeText
+	}
 	if s.exploreText != "" {
 		// Appended only to an exploring task's requests: every other
 		// request carries the same instructions as before exploration.
-		return s.pack.Text + "\n" + contract + s.requestRules() + "\n" + s.exploreText
+		text += "\n" + s.exploreText
 	}
-	return s.pack.Text + "\n" + contract + s.requestRules()
+	return text
 }
 
 // requestRules state the input, citation and prose rules of every role;
@@ -774,6 +783,7 @@ func expectStage(j analysis.Job, stage string) record.Expect {
 // named, and reduced reports it.
 func persistRecord(j analysis.Job, r record.Record) (art analysis.ArtifactFile, reduced bool, err error) {
 	e := expectRecord(j, recordName(r))
+	r = withRemovedBlocks(r)
 	b, err := record.Marshal(r, e)
 	for _, all := range []bool{false, true} {
 		if err == nil || !hasToolCalls(r) {

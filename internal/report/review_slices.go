@@ -193,7 +193,7 @@ func sentPaths(states map[string]*taskState, keys []string, explored bool) map[s
 		rec := st.reviewResult.Record
 		if slices.ContainsFunc(rec.Calls, func(c record.Call) bool { return c.RequestDigest != "" }) {
 			for _, e := range rec.Evidence {
-				if explored || e.Origin != record.OriginExplored {
+				if (explored || e.Origin != record.OriginExplored) && e.Kind != record.KindRemoved {
 					out[e.Path] = true
 				}
 			}
