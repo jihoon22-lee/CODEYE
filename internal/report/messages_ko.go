@@ -199,6 +199,8 @@ var koSectionLabels = map[string]string{
 	"opening.comparison_unknown_reason": "확인하지 못한 이유",
 	"opening.disposition":               "게시 시점 판정",
 	"finding.lead_refinement":           "단서 후속 조사가 고친 후보",
+	"finding.merged":                    "같은 결함으로 합친 다른 검토 범위의 결과",
+	"finding.merged_count":              "%d건",
 	"finding.cited_text_absent":         "인용한 원문이 이 보고서에 없음",
 	"opening.condition.assumed":         "발생 조건(가정)",
 	"opening.condition.verified":        "확인된 발생 조건",

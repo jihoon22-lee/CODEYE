@@ -557,6 +557,13 @@ func (v secView) findingCard(f Finding) secCard {
 	if x := f.LeadRefinement; x != nil {
 		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
 	}
+	if len(f.MergedFindings) > 0 {
+		var ids []string
+		for _, m := range f.MergedFindings {
+			ids = append(ids, m.EvidenceIDs...)
+		}
+		add(&c.Context, "finding.merged", mergedText(l, f), ids)
+	}
 	for _, x := range f.Conditions {
 		add(&c.Context, "opening.condition."+x.Status, x.Statement, x.EvidenceIDs)
 	}

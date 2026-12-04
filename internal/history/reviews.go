@@ -149,10 +149,9 @@ func ApplyReviews(c *Comparison, cur Side, reviews map[string]Review, now time.T
 			e.Review = viewOf(r, now)
 		}
 	}
-	matches := map[string]int{}
-	for _, f := range cur.Report.Findings {
-		matches[f.Fingerprint]++
-	}
+	// Folded findings count as occurrences of their fingerprint, as they did
+	// when the builder stamped the dispositions.
+	matches := report.FingerprintOccurrences(cur.Report.Findings)
 	current := make([]report.Finding, len(cur.Report.Findings))
 	for i, f := range cur.Report.Findings {
 		v := FindingView{FindingID: f.ID, PublicationDisposition: f.Disposition, CurrentDisposition: f.Disposition, ReviewMatch: MatchNone}

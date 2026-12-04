@@ -364,27 +364,45 @@ func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (ma
 		groups[f.Fingerprint] = append(groups[f.Fingerprint], i)
 	}
 	matched := map[int]postgres.InlineComment{}
-	for _, fp := range order {
-		recorded := byFP[fp]
-		if len(recorded) == 0 {
-			continue
-		}
-		type pair struct{ item, row, cost int }
+	usedRow := map[string]bool{}
+	type pair struct{ item, row, cost int }
+	pairUp := func(items []report.Finding, candidates []int, recorded []postgres.InlineComment) {
 		var pairs []pair
-		for _, i := range groups[fp] {
+		for _, i := range candidates {
 			for k, row := range recorded {
 				pairs = append(pairs, pair{i, k, placeDistance(items[i], row)})
 			}
 		}
 		slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.cost, b.cost) })
-		usedItem, usedRow := map[int]bool{}, map[int]bool{}
 		for _, pr := range pairs {
-			if usedItem[pr.item] || usedRow[pr.row] {
+			if _, done := matched[pr.item]; done || usedRow[recorded[pr.row].ID] {
 				continue
 			}
-			usedItem[pr.item], usedRow[pr.row] = true, true
+			usedRow[recorded[pr.row].ID] = true
 			matched[pr.item] = recorded[pr.row]
 		}
+	}
+	for _, fp := range order {
+		pairUp(items, groups[fp], byFP[fp])
+	}
+	// A finding into which the report folded findings of other review
+	// scopes (report.MergedFinding) was commented already when a row of a
+	// folded fingerprint is left over: an earlier run showed the defect
+	// under that finding. Such rows pair after every item of their own
+	// fingerprint, so they never take another item's row.
+	for i, f := range items {
+		if _, done := matched[i]; done || !identified(f) {
+			continue
+		}
+		var recorded []postgres.InlineComment
+		for _, m := range f.MergedFindings {
+			for _, row := range byFP[m.Fingerprint] {
+				if m.Fingerprint != "" && m.Fingerprint != f.Fingerprint && !usedRow[row.ID] {
+					recorded = append(recorded, row)
+				}
+			}
+		}
+		pairUp(items, []int{i}, recorded)
 	}
 	return matched, highest
 }
