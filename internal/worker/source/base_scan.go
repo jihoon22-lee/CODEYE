@@ -38,7 +38,8 @@ const BaseScanVersion = "0.1"
 
 // States of a file's merge-base text (BaseScanEntry.State).
 const (
-	// BaseClean: the secrets analyzer read the file and reported nothing.
+	// BaseClean: the secrets analyzer showed that it read the whole file
+	// (BaseScanRun.Read) and reported nothing in it.
 	BaseClean = "clean"
 	// BaseFlagged: the secrets analyzer reported the file (Findings).
 	BaseFlagged = "flagged"
@@ -57,8 +58,10 @@ const (
 	BaseSizeBudget = "size_budget"
 	// BaseBlobUnavailable: git could not read the file at the merge base.
 	BaseBlobUnavailable = "blob_unavailable"
-	// BaseNotRead: the analyzer does not read the path (its default
-	// allowlist, or the ignore file it reads at the scan root).
+	// BaseNotRead: the analyzer did not read the file: a path it skips (its
+	// default allowlist, or the ignore file it reads at the scan root), or
+	// a file whose reading the scan could not show (one it skipped by its
+	// content, for example).
 	BaseNotRead = "path_not_read"
 	// BaseScanFailed: the analyzer did not run to its end, or its report
 	// could not be read whole.
@@ -132,6 +135,10 @@ type BaseScanRun struct {
 	Analyzer, Version string
 	// Hits are its reports by tree path (slash-separated).
 	Hits []BaseHit
+	// Read are the tree paths the analyzer showed it read whole. A file
+	// it gave no sign of reading is never clean, whatever it did not
+	// report: "no report" is not "read and nothing found".
+	Read []string
 }
 
 // BaseHit is one report of a scan.
@@ -351,15 +358,28 @@ func scanBase(ctx context.Context, runner gitRunner, uncertain func(), c *Change
 			return all(BaseScanFailed)
 		}
 	}
+	shown := map[string]bool{}
+	for _, p := range res.Read {
+		if _, ok := written[p]; !ok {
+			return all(BaseScanFailed)
+		}
+		shown[p] = true
+	}
 	for _, h := range res.Hits {
 		f := &out.Files[written[h.Path]]
 		f.State = BaseFlagged
 		f.Findings = append(f.Findings, BaseFinding{Rule: h.Rule, StartLine: h.StartLine, EndLine: h.EndLine})
 	}
-	for _, i := range written {
+	for p, i := range written {
 		f := &out.Files[i]
-		if f.State == BaseNotScanned {
+		switch {
+		case f.State != BaseNotScanned:
+		case shown[p]:
 			f.State = BaseClean
+		default:
+			// Fail closed: the analyzer may skip a file by rules of its own
+			// (content sniffing, size, allowlists) without saying so.
+			f.Reason = BaseNotRead
 		}
 		slices.SortFunc(f.Findings, func(a, b BaseFinding) int {
 			if a.StartLine != b.StartLine {

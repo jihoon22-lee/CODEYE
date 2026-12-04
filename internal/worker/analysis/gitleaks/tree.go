@@ -1,8 +1,15 @@
 package gitleaks
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"path/filepath"
 	"strings"
 	"time"
@@ -25,12 +32,79 @@ import (
 // .gitleaksignore names head lines, so it is not applied. Like the head
 // scan, no secret value leaves the process; only the rule and the lines
 // are kept.
+//
+// gitleaks skips files by rules of its own without reporting them (a
+// global allowlist path, content it sniffs as binary or an archive, a file
+// it cannot open), so "no finding" alone does not mean a file was read.
+// Each scan therefore appends a line holding a random mark, new for every
+// scan, to the end of every file of the tree, and adds one rule matching
+// only that mark to the configuration. A file counts as read
+// (BaseScanRun.Read) only when its mark is reported on its last line; the
+// mark reports are not findings.
 
 var _ analysis.TreeScanner = (*Analyzer)(nil)
 
 // treeStdoutLimit bounds the report of a tree scan (about 7,000
 // findings); a longer one is not read and the scan does not count.
 const treeStdoutLimit = 1 << 20
+
+// readMarkRule is the rule ID of the read mark.
+const readMarkRule = "codeye-read-mark"
+
+// readMarkConfig is the scan configuration: Config and the read-mark rule.
+func readMarkConfig(mark string) string {
+	return Config + "\n[[rules]]\nid = \"" + readMarkRule + "\"\ndescription = \"CODEYE read mark: shows that a file was read whole\"\nregex = '''" + mark + "'''\n"
+}
+
+// newReadMark is a random mark no file of a repository can hold.
+func newReadMark() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return "codeyereadmark" + hex.EncodeToString(b[:]), nil
+}
+
+// markTree appends the mark on a line of its own to every regular file of
+// tree, and returns the line it is on by tree path.
+func markTree(tree, mark string) (map[string]int, error) {
+	lines := map[string]int{}
+	err := filepath.WalkDir(tree, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return errors.New("not a regular file")
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		add := mark + "\n"
+		n := bytes.Count(data, []byte("\n")) + 1
+		if len(data) > 0 && data[len(data)-1] != '\n' {
+			add, n = "\n"+add, n+1
+		}
+		rel, err := filepath.Rel(tree, p)
+		if err != nil {
+			return err
+		}
+		if err := os.Chmod(p, 0o600); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			return err
+		}
+		_, werr := f.WriteString(add)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		lines[filepath.ToSlash(rel)] = n
+		return werr
+	})
+	return lines, err
+}
 
 // Reads implements analysis.TreeScanner: gitleaks skips a path of its
 // default global allowlist without reading it, and reads the ignore file
@@ -53,10 +127,16 @@ func (a *Analyzer) ScanTree(ctx context.Context, runner executor.Runner, work, t
 	conf, tmp := filepath.Join(work, "conf"), filepath.Join(work, "tmp")
 	ignore := filepath.Join(conf, "ignore")
 	var cfg, tmpl string
-	ok := os.Mkdir(conf, 0o700) == nil && os.Mkdir(ignore, 0o700) == nil && os.Mkdir(tmp, 0o700) == nil
+	mark, err := newReadMark()
+	ok := err == nil && os.Mkdir(conf, 0o700) == nil && os.Mkdir(ignore, 0o700) == nil && os.Mkdir(tmp, 0o700) == nil
 	if ok {
 		cfg, tmpl = filepath.Join(conf, "codeye-gitleaks.toml"), filepath.Join(conf, "report.tmpl")
-		ok = analysis.WriteFileExclusive(cfg, []byte(Config)) == nil && analysis.WriteFileExclusive(tmpl, []byte(Template)) == nil
+		ok = analysis.WriteFileExclusive(cfg, []byte(readMarkConfig(mark))) == nil && analysis.WriteFileExclusive(tmpl, []byte(Template)) == nil
+	}
+	var marks map[string]int
+	if ok {
+		marks, err = markTree(tree, mark)
+		ok = err == nil
 	}
 	if !ok {
 		out.Failed = source.BaseScanFailed
@@ -123,13 +203,27 @@ func (a *Analyzer) ScanTree(ctx context.Context, runner executor.Runner, work, t
 		out.Failed = source.BaseScanFailed
 		return out
 	}
+	read := map[string]bool{}
 	for _, f := range st.Findings {
 		p := filepath.ToSlash(strings.TrimPrefix(f.File, "./"))
 		if domain.ValidateEvidencePath(p) != nil {
 			out.Failed, out.Hits = source.BaseScanFailed, nil
 			return out
 		}
-		out.Hits = append(out.Hits, source.BaseHit{Path: p, Rule: f.Rule, StartLine: f.StartLine, EndLine: f.EndLine})
+		if f.Rule != readMarkRule {
+			out.Hits = append(out.Hits, source.BaseHit{Path: p, Rule: f.Rule, StartLine: f.StartLine, EndLine: f.EndLine})
+			continue
+		}
+		line, ok := marks[p]
+		if !ok {
+			out.Failed, out.Hits = source.BaseScanFailed, nil
+			return out
+		}
+		if f.StartLine == line && f.EndLine == line {
+			// Elsewhere (a file cut short, say) the mark shows nothing.
+			read[p] = true
+		}
 	}
+	out.Read = slices.Sorted(maps.Keys(read))
 	return out
 }

@@ -18,20 +18,38 @@ import (
 
 // Tree scans of the merge-base text (A116) through the real executor. The
 // CI tests use a fake gitleaks (a shell script): it reports every line
-// holding treeMarker as a finding in the CODEYE template, so the argv, the
-// report parsing, the budgets and the process cleanup are those of a real
-// run. The real-tool test needs CODEYE_TEST_GITLEAKS.
+// holding treeMarker as a finding in the CODEYE template, and the read mark
+// of the --config file where it is, so the argv, the report parsing, the
+// budgets and the process cleanup are those of a real run. Like gitleaks it
+// skips, without a word, files it takes for binary (a zip header here) and,
+// here, files over 4 KiB. The real-tool test needs CODEYE_TEST_GITLEAKS.
 
 const treeMarker = "LEAK" + "MARK"
 
-// fakeReport is the fake's scan: one template record per line with the
-// marker, the trailer, exit 3 with findings.
-const fakeReport = `n=0
-for f in $(grep -rl ` + treeMarker + ` . | sort); do
-  f=${f#./}
-  line=$(grep -n ` + treeMarker + ` "$f" | head -n 1 | cut -d: -f1)
-  printf '{"rule":"fake-rule","file":"%s","symlink":"","start_line":%s,"end_line":%s,"start_column":1,"end_column":2,"entropy":3.0000}\n' "$f" "$line" "$line"
+// fakeReport is the fake's scan: for every file it reads, one template
+// record for the first line with the marker and one for the read mark
+// (MARKLINE and MARKFILE, if set, override its line and file), then the
+// trailer, exit 3 with findings.
+const fakeReport = `prev=
+for a in "$@"; do
+  [ "$prev" = --config ] && cfg=$a
+  prev=$a
+done
+mark=$(sed -n "s/^regex = '''\(.*\)'''$/\1/p" "$cfg")
+[ -n "$mark" ] || exit 8
+n=0
+record() {
+  printf '{"rule":"%s","file":"%s","symlink":"","start_line":%s,"end_line":%s,"start_column":1,"end_column":2,"entropy":3.0000}\n' "$1" "$2" "$3" "$3"
   n=$((n+1))
+}
+for f in $(find . -type f | sort); do
+  f=${f#./}
+  [ "$(head -c 2 "$f")" = PK ] && continue
+  [ "$(wc -c < "$f")" -gt 4096 ] && continue
+  line=$(grep -n ` + treeMarker + ` "$f" | head -n 1 | cut -d: -f1)
+  [ -n "$line" ] && record fake-rule "$f" "$line"
+  line=$(grep -n "$mark" "$f" | cut -d: -f1)
+  [ -n "$line" ] && record codeye-read-mark "${MARKFILE:-$f}" "${MARKLINE:-$line}"
 done
 printf '{"codeye_end":true,"findings":%s}\n' "$n"
 [ "$n" -gt 0 ] && exit 3
@@ -101,8 +119,13 @@ func TestTreeScanReadsTheTemplateReport(t *testing.T) {
 	exe := fakeGitleaks(t, "v8.30.1", fakeReport)
 	got, r, tree := scanWith(t, exe, map[string]string{"pkg/a.go": "package pkg\n\nvar k = \"" + treeMarker + "\"\n", "b.go": "package b\n"}, time.Minute)
 	if got.Failed != "" || got.Uncertain || got.Analyzer != Name || got.Version != "8.30.1" ||
-		!slices.Equal(got.Hits, []source.BaseHit{{Path: "pkg/a.go", Rule: "fake-rule", StartLine: 3, EndLine: 3}}) {
+		!slices.Equal(got.Hits, []source.BaseHit{{Path: "pkg/a.go", Rule: "fake-rule", StartLine: 3, EndLine: 3}}) ||
+		!slices.Equal(got.Read, []string{"b.go", "pkg/a.go"}) {
 		t.Fatalf("scan %+v", got)
+	}
+	// The mark is on a line of its own after the text, the text unchanged.
+	if b, err := os.ReadFile(filepath.Join(tree, "b.go")); err != nil || !strings.HasPrefix(string(b), "package b\ncodeyereadmark") || strings.Count(string(b), "\n") != 2 {
+		t.Fatalf("marked file %q %v", b, err)
 	}
 	if len(r.specs) != 2 || !slices.Equal(r.specs[0].Args, []string{"version"}) {
 		t.Fatalf("executions %+v", r.specs)
@@ -115,6 +138,12 @@ func TestTreeScanReadsTheTemplateReport(t *testing.T) {
 		if a == "--config" || a == "--report-template" || a == "--gitleaks-ignore-path" {
 			if strings.HasPrefix(scan.Args[i+1], tree) {
 				t.Fatalf("%s inside the scanned tree", a)
+			}
+		}
+		if a == "--config" {
+			// The head scan's configuration plus the read-mark rule only.
+			if b, err := os.ReadFile(scan.Args[i+1]); err != nil || !strings.HasPrefix(string(b), Config) || strings.Count(string(b), "[[rules]]") != 1 || !strings.Contains(string(b), readMarkRule) {
+				t.Fatalf("configuration %q %v", b, err)
 			}
 		}
 	}
@@ -131,6 +160,33 @@ func TestTreeScanReadsTheTemplateReport(t *testing.T) {
 	for p, want := range map[string]bool{"pkg/a.go": true, ".gitleaksignore": false, "go.sum": false, "node_modules/x/y.js": false, "sub/.gitleaksignore": true} {
 		if a.Reads(p) != want {
 			t.Errorf("Reads(%q) = %v", p, !want)
+		}
+	}
+}
+
+// TC-814: a file gitleaks skips by its own rules (one it takes for binary,
+// an oversized one) is reported by nobody; without its read mark it is not
+// among the files read, so it can never be clean. A mark on another line
+// shows nothing; a mark for a file the tree does not hold discards the
+// scan.
+func TestTreeScanReadsOnlyWhatShowsItsMark(t *testing.T) {
+	exe := fakeGitleaks(t, "v8.30.1", fakeReport)
+	got, _, _ := scanWith(t, exe, map[string]string{"plain.go": "package p\n", "archive.go": "PK\x03\x04 package p\n",
+		"big.go": "package p\n// " + strings.Repeat("a", 5000) + "\n"}, time.Minute)
+	if got.Failed != "" || len(got.Hits) != 0 || !slices.Equal(got.Read, []string{"plain.go"}) {
+		t.Fatalf("skipped files %+v", got)
+	}
+	for name, tc := range map[string]struct {
+		env  string
+		want string
+	}{
+		"mark on another line": {"MARKLINE=1", ""},
+		"mark of another file": {"MARKFILE=elsewhere.go", source.BaseScanFailed},
+	} {
+		exe := fakeGitleaks(t, "v8.30.1", tc.env+"\n"+fakeReport)
+		got, _, _ := scanWith(t, exe, map[string]string{"a.go": "package a\n\nfunc A() {}\n"}, time.Minute)
+		if got.Failed != tc.want || len(got.Read) != 0 || len(got.Hits) != 0 {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
 }
@@ -167,7 +223,7 @@ func TestTreeScanFailuresAreNotScans(t *testing.T) {
 		"path outside a tree": {"v8.30.1", "printf '{\"rule\":\"r\",\"file\":\"../x.go\",\"symlink\":\"\",\"start_line\":1,\"end_line\":1,\"start_column\":1,\"end_column\":2,\"entropy\":3.0000}\\n{\"codeye_end\":true,\"findings\":1}\\n'\nexit 3\n", source.BaseScanFailed},
 	} {
 		got, _, _ := scanWith(t, fakeGitleaks(t, tc.version, tc.scan), map[string]string{"a.go": "package a\n\nvar k = \"" + treeMarker + "\"\n"}, time.Minute)
-		if got.Failed != tc.want || got.Uncertain || len(got.Hits) != 0 {
+		if got.Failed != tc.want || got.Uncertain || len(got.Hits) != 0 || len(got.Read) != 0 {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -176,13 +232,17 @@ func TestTreeScanFailuresAreNotScans(t *testing.T) {
 // TC-804: the real gitleaks finds, in merge-base text, a credential of a
 // format the review's pattern screens do not know (a Sidekiq Enterprise
 // credential, 17 characters, generated here, never committed), reports its
-// rule and line, and no captured stream holds the value.
+// rule and line, and no captured stream holds the value. The files it
+// skips by its own rules (a zip header, paths of its global allowlist)
+// show no read mark; one with a NUL byte it reads.
 func TestRealGitleaksTreeScan(t *testing.T) {
 	exe := testGitleaks(t)
 	token := contribsysValue(rand.New(rand.NewPCG(7, 11)))
 	got, r, _ := scanWith(t, exe, map[string]string{"pkg/client.go": "package pkg\n\nfunc init() {\n\tos.Setenv(\"BUNDLE_GEMS__CONTRIBSYS__COM\", \"" + token + "\")\n}\n",
-		"pkg/plain.go": "package pkg\n\nfunc Plain() {}\n"}, time.Minute)
-	if got.Failed != "" || got.Uncertain || len(got.Hits) != 1 || got.Hits[0].Path != "pkg/client.go" || got.Hits[0].StartLine != 4 || got.Hits[0].Rule != "sidekiq-secret" {
+		"pkg/plain.go": "package pkg\n\nfunc Plain() {}\n", "pkg/zip.go": "PK\x03\x04 package pkg\n", "go.sum": "x v1.0.0 h1:x\n",
+		"node_modules/x/m.js": "module.exports = 1\n", "pkg/nul.go": "package pkg\x00\n"}, time.Minute)
+	if got.Failed != "" || got.Uncertain || len(got.Hits) != 1 || got.Hits[0].Path != "pkg/client.go" || got.Hits[0].StartLine != 4 || got.Hits[0].Rule != "sidekiq-secret" ||
+		!slices.Equal(got.Read, []string{"pkg/client.go", "pkg/nul.go", "pkg/plain.go"}) {
 		t.Fatalf("scan %+v", got)
 	}
 	for _, res := range r.results {

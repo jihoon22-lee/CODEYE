@@ -13,9 +13,11 @@ import (
 
 // recordingScanner is a BaseScanner that records the tree it was given
 // (path to content) and answers with run, after reports adds hits for the
-// files whose text holds a marker.
+// files whose text holds a marker. Unless run fails or lists Read itself, it
+// shows it read every file but unread.
 type recordingScanner struct {
 	skip    string
+	unread  string
 	marker  string
 	run     BaseScanRun
 	block   bool
@@ -43,6 +45,13 @@ func (r *recordingScanner) Scan(ctx context.Context, work, tree string, timeout 
 	out := r.run
 	if out.Analyzer == "" {
 		out.Analyzer = "fake"
+	}
+	if out.Failed == "" && out.Read == nil {
+		for p := range r.seen {
+			if p != r.unread {
+				out.Read = append(out.Read, p)
+			}
+		}
 	}
 	for p, text := range r.seen {
 		if r.marker == "" {
@@ -163,6 +172,41 @@ func TestBaseScanRecordsTheAnalyzerVerdictPerFile(t *testing.T) {
 	for _, e := range s.Manifest.Entries {
 		if strings.Contains(e.Path, BaseScanFile) || strings.HasPrefix(e.Path, "base-scan") {
 			t.Fatal("the scan is a snapshot entry")
+		}
+	}
+}
+
+// TC-813: "no report" is not "read and found nothing". A file the
+// analyzer gave no sign of reading (one it skipped by its own rules) is not
+// scanned, never clean, and a sign of reading a file it was not given
+// discards the scan.
+func TestBaseScanCleanNeedsProofOfReading(t *testing.T) {
+	root, data, base, head := baseScanRepo(t, "plain")
+	sc := &recordingScanner{unread: "old/name.go"}
+	s, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), baseScanOptions(t, root, base, head, sc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if f := entryOf(s.BaseScan, "old/name.go"); f.State != BaseNotScanned || f.Reason != BaseNotRead {
+		t.Fatalf("a file the analyzer did not show it read %+v", f)
+	}
+	if f := entryOf(s.BaseScan, "keep.go"); f.State != BaseClean {
+		t.Fatalf("a file it read %+v", f)
+	}
+	if s.BaseScan.Validate(s.Change.Digest) != nil {
+		t.Fatal("invalid scan")
+	}
+	root, data, base, head = baseScanRepo(t, "plain")
+	sc = &recordingScanner{run: BaseScanRun{Read: []string{"keep.go", "elsewhere.go"}}}
+	s, err = AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), baseScanOptions(t, root, base, head, sc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	for _, p := range []string{"keep.go", "old/name.go"} {
+		if f := entryOf(s.BaseScan, p); f.State != BaseNotScanned || f.Reason != BaseScanFailed {
+			t.Fatalf("%s after a sign about another file %+v", p, f)
 		}
 	}
 }
