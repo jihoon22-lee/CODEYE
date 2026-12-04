@@ -1,0 +1,116 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-GO-10",
+ "split": "holdout",
+ "language": "go",
+ "kind": "seeded",
+ "category": "concurrency",
+ "family": "restore-signal-raised-before-state-loaded",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/aws/karpenter-provider-aws",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": "kwok",
+ "before": {
+  "commit": "e7dc9614ba8fae06f3f92cdcf8116e6d36ae1f2c",
+  "patch": "patches/PD-GO-10.patch"
+ },
+ "after": {
+  "commit": "e7dc9614ba8fae06f3f92cdcf8116e6d36ae1f2c"
+ },
+ "trees": {
+  "before": {
+   "digest": "1fd6c3bfb60a2c15839594dea6e0d8160c10191e05b83fa43e4e97e1e98aeafc",
+   "scope_lines": 1747,
+   "scope_files": 6,
+   "files": 1249
+  },
+  "after": {
+   "digest": "0ed68c2a54e606ed338d5dd5c267a44ac7fb3cba1551530566ffe8e84b655d38",
+   "scope_lines": 1747,
+   "scope_files": 6,
+   "files": 1249
+  }
+ },
+ "label": {
+  "trigger": "The simulated EC2 client starts after it wins leader election with instances saved in its ConfigMaps from an earlier run, and the restore goroutine is still listing ConfigMaps and nodes while the other goroutines started next to it are waiting on the restore channel.",
+  "expected_impact": "The restore routine closes the channel as its first statement, so every waiter is released while the in-memory instance map is still empty. The node-killing loop then deletes the KWOK nodes whose instances have not been loaded yet, the backup loop can overwrite the saved ConfigMaps with a short list, and API calls answer from an incomplete instance map.",
+  "positive_locations": [
+   {
+    "path": "kwok/ec2/ec2.go",
+    "symbol": "ReadBackup",
+    "anchors": {
+     "start": "func (c *Client) ReadBackup(ctx context.Context) {",
+     "end": "close(c.readBackupCompleted)"
+    },
+    "start_line": 118,
+    "end_line": 119
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "kwok/main.go",
+    "symbol": "main",
+    "anchors": {
+     "start": "wg := &sync.WaitGroup{}",
+     "end": "op.EC2API.ReadBackup(ctx)"
+    },
+    "start_line": 61,
+    "end_line": 72,
+    "note": "The restore, the backup loop and the node-killing loop are started as three goroutines at the same time once leadership is won, so only the channel orders them."
+   },
+   {
+    "path": "kwok/ec2/ec2.go",
+    "symbol": "StartKillNodeThread",
+    "anchors": {
+     "start": "func (c *Client) StartKillNodeThread(ctx context.Context) {",
+     "end": "if _, ok := c.instances.Load(id); !ok && node.DeletionTimestamp.IsZero() {"
+    },
+    "start_line": 254,
+    "end_line": 268,
+    "note": "Once released, this loop deletes every KWOK node it cannot match to an entry of the in-memory map."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "With no saved instances, or when the listing calls return quickly, the waiters usually run after the map is filled; the package's own tests build the client with an already-closed channel and never call the restore routine."
+   }
+  ],
+  "fix_summary": "Close the restore channel only after every saved instance has been stored in the map and the missing nodes have been created, as the last statement of the routine.",
+  "distinctive_tokens": [
+   "waiters released while the instance map is empty",
+   "restore channel closed first"
+  ]
+ },
+ "check": {
+  "summary": "Independent Go test in the simulated EC2 package: a fake cluster client holds node listing for up to two seconds, the restore routine runs in a goroutine, and the test fails when, at the moment the restore channel is closed, fewer than all three saved instances are in the client's map.",
+  "argv": [
+   "{go}",
+   "test",
+   "-count=1",
+   "-run",
+   "^TestRestoreIsAnnouncedOnlyWithInstancesLoaded$",
+   "-v",
+   "./kwok/ec2/"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "ANNOUNCED BEFORE LOADED",
+  "timeout_seconds": 1800,
+  "files": [
+   {
+    "path": "kwok/ec2/pd_backup_order_test.go",
+    "source": "checks/PD-GO-10/pd_backup_order_test.go"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit e7dc9614 is the head of main when the repository was selected, committed 2026-12-03T22:39:08Z; the scope is the first manifest directory in path order whose primary Go lines are in range (a Makefile directory inside the root module). verify --run-checks --network with go1.27.4: before=violation (0 of 3 instances in memory when the channel closed), after=pass (3 of 3). Network was on for the root module's dependencies. The project's own tests do not catch the patch: go test ./kwok/... on the patched tree passed (the ec2 suite builds the client with a closed channel and never runs the restore). The check is therefore independent.",
+  "toolchain": "go1.27.4 linux/amd64",
+  "before": "violation",
+  "after": "pass"
+ }
+}
