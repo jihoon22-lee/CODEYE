@@ -228,7 +228,7 @@
 
 - 계획된 분석기 task의 관찰 산출물을 다시 검증해 읽는다. 소스에서 억제된 진단과 구조 지표는 넣지 않는다([분석기](ANALYZERS.md)).
 - 도구 상태는 최대 8개(`tools_outside_interpret_input`), 관찰은 최대 8개다(`observations_outside_interpret_input`). 관찰은 [도구 진단 분류](#계획과-묶음)의 순서(`comparePriority` 하나)로 고른다. 배포 코드의 진단이 시험·예제·벤치마크·생성물·외부 코드 경로의 진단보다 먼저이고, 그 안에서는 진단의 도구 finding 심각도(경로 규칙으로 낮춘 값)가 높은 쪽이 먼저이며, 같으면 경로·줄·ID 순이다(관찰 하나는 진단 하나를 뜻하므로 진단 수 비교는 같다). 위치 없는 관찰은 배포 코드로 세지 않아 위치 있는 배포 코드 관찰 뒤에 온다. 요청의 관찰 순서도 이 순서이므로 줄 창(최대 4개)은 앞 관찰, 곧 배포 코드의 관찰에 먼저 간다. 어느 관찰을 해석이 읽는지는 분류와의 분담을 바꾸지 않는다. 분류가 건너뛰는 진단은 수락된 가설이 단 관찰(`diagnostics_interpreted`)뿐이어서 모든 진단을 한 역할이 한 번만 다루고 하나도 빠지지 않는다. 경로 순으로 고르면 `a_test.go` 같은 시험 파일의 진단이 요청과 줄 창을 채우고 배포 코드의 진단은 분류를 기다리므로 경로는 같은 우선순위 안의 마지막 기준일 뿐이다.
-- 관찰 메시지가 UTF-8이 아니거나, 민감값 패턴에 걸리거나, 600바이트를 넘으면 `(omitted by the platform)`으로 바꾸고 `observation_message_omitted`를 남긴다. 비밀값 선별이 보류한 기본 위치나 관련 위치의 메시지도 생략하고 `secret_files_withheld`를 남긴다. [도구 진단 분류](#도구-진단-분류)도 같은 함수(`shownMessage`)로 메시지를 정한다.
+- 관찰 메시지가 UTF-8이 아니거나, 민감값 패턴에 걸리거나, 600바이트를 넘으면 `(omitted by the platform)`으로 바꾸고 `observation_message_omitted`를 남긴다. 비밀값 선별이 보류한 기본 위치나 관련 위치의 메시지도 생략하고 `secret_files_withheld`(분석기가 읽었다고 보이지 않아 뺀 파일만이면 `files_not_secret_scanned_withheld`)를 남긴다. [도구 진단 분류](#도구-진단-분류)도 같은 함수(`shownMessage`)로 메시지를 정한다.
 - 진단 위치가 지원 언어의 소스 파일이면 위치 10줄 앞부터 21줄, 1,600바이트 이하의 줄 창을 만든다. 창은 최대 4개다(`observation_context_outside_input`). manifest·설정·문서처럼 소스가 아닌 파일에는 창이 없고 관찰만 간다.
 - Cppcheck·clang-tidy·Opengrep의 관찰에 실행 원문의 위치와 스냅샷 위치를 확인한 관련 기록(메모, taint 흐름 단계)이 있으면, 기본 진단 창과 연결한 관련 소스 근거를 요청당 최대 두 곳 더 고른다. 기존 네 창을 공유하고 남는 창이 없으면 뒤쪽 기본 창 하나를 관련 창으로 바꿀 수 있다. 기존 창 밖의 원문을 최대 네 번 다시 읽고, 관련 메모의 종류와 원래 줄, 실제 발췌 ID를 관찰에 연결한다. 메모 원문은 보내지 않으며 범위 밖·선별 보류·위치 미확인·작업 사본 변경 경로는 건너뛴다. 가정과 분기 표시는 분석기가 보고한 정적 단서다.
 
@@ -679,6 +679,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 계획되지 않았거나 미실행(`unsupported`/`not_run`) | 선별 없이 보낸다. 기록과 보고서에 `model_input_not_secret_screened`를 남긴다. 조용히 넘어가지 않는다 |
 | 실행됐지만 쓸 수 없음(실패, 시간 초과, 취소, 부분 파싱, 산출물 누락·무효) | 검토를 건너뛰지 않는다. 지금까지 읽은 결과와 해석되는 실패·부분 envelope의 관찰 경로가 가리키는 파일은 계속 뺀다(`secret_files_withheld`). 나머지는 기본 읽기 필터만 거쳐 보내고 `model_input_not_secret_screened`를 남긴다. 아무것도 읽을 수 없을 때만 빼는 파일이 없다. 보고서는 미선별과 쓸 수 없던 작업·사유를 적는다 |
 | 완전한 파싱으로 성공 | 보고된 파일을 모든 발췌(코드 문맥, 문서, 관찰 창, 검증 확장)에서 뺀다. `secret_files_withheld`를 남긴다 |
+| 완전한 파싱으로 성공하고 읽음 증명이 있음(`target.properties.read_proof=marked_pieces`) | 위와 같이 하고, 작업 범위 안의 비어 있지 않은 manifest 파일 가운데 envelope의 `processed_paths`에 없는 파일(분석기가 읽었다고 보이지 않은 파일, 기본 allowlist 선별에 걸린 파일)도 모든 발췌에서 뺀다. 그런 텍스트 파일을 보내려다 뺐으면 `files_not_secret_scanned_withheld`를 남긴다. 이진·UTF-8이 아닌 파일은 원래 보내지 않으므로 기존 이유(`unreadable`)가 남는다([A117](DECISIONS.md)) |
 
 - 모든 발췌는 같은 읽기 경로(`readLines`)를 지나므로 새 입력 종류도 같은 선별을 받는다.
 - 이와 별도로 민감값 패턴(`record.Sensitive`: 개인 키 블록, `sk-`·`gh?_` 형식 토큰, Authorization 헤더 값, 따옴표로 감싼 api_key·password·client_secret 값)에 걸린 파일은 발췌하지 않는다. 이 패턴은 완전한 비밀 탐지를 보장하지 않는다.
