@@ -907,7 +907,7 @@ python3 -m pip install -r scripts/requirements.txt
 python3 scripts/validate_bundle.py
 ```
 
-문서 링크, JSON schema와 예시, 예시 계획의 DAG, 보고서 수치·근거 범위 참조, 지침 파일 참조, 요구사항 추적표를 검사한다. 보조 검사이며 제품 시험이 아니다.
+문서 링크, JSON schema와 예시, 예시 계획의 DAG, 보고서 수치·근거 범위 참조, 지침 파일 참조, 요구사항 추적표를 검사한다. 시험·요구·결정 번호가 겹치지 않는지, 결정 머리글과 추적표가 인용한 시험이 표에 있는지도 검사한다(`scripts/test_doc_ids.py`가 이 검사의 실패 입력을 시험한다). migration 번호의 중복·결번은 `migrations.Load`가 거부하고 `TestEmbeddedSetIsValid`가 지킨다. 보조 검사이며 제품 시험이 아니다.
 
 ### 통합 시험
 
