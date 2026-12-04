@@ -275,7 +275,7 @@
 
 `POST /github/webhooks/{project_id}`는 `application/json` 본문을 최대 2 MiB 받는다. `X-Hub-Signature-256`으로 원본 바이트의 HMAC을 확인하고, `X-GitHub-Event`와 `X-GitHub-Delivery`를 저장한다. 세션 cookie 대신 서명으로 인증하며 브라우저 Origin은 403이다.
 
-202는 저장된 전달 또는 기존 전달과 같은 재전송을 뜻한다. 같은 ID에 다른 이벤트나 본문은 409, 설정되지 않은 프로젝트는 404, `application/json`이 아닌 본문은 415, 2 MiB 초과는 413, 틀린 서명은 401이다. 본문의 저장소 ID·이름이 설정과 다르면 422 `VALIDATION_FAILED`, 댓글 명령을 받는 설정에서 `issue_comment`가 왔는데 그 호스트의 플랫폼 GitHub 계정이 설정되지 않았으면 503 `UNAVAILABLE`(재시도 가능)이다. 프로젝트·PR·댓글 작성자 권한을 후속 처리에서 확인한 뒤 분석을 요청한다. 처리 정책과 파일 설정은 [저장소 웹훅](GITHUB.md#저장소-웹훅)에 있다.
+202는 저장된 전달 또는 기존 전달과 같은 재전송을 뜻한다. 같은 ID에 다른 이벤트나 본문은 409, 설정되지 않은 프로젝트는 404, `application/json`이 아닌 본문은 415, 2 MiB 초과는 413, 틀린 서명은 401이다. 본문의 저장소 ID·이름이 설정과 다르면 422 `VALIDATION_FAILED`, `X-GitHub-Delivery`가 UUID 글자(대소문자 무관, 소문자로 저장)가 아니거나 없으면 서명 확인 뒤 저장할 때 422 `VALIDATION_FAILED`, 댓글 명령을 받는 설정에서 `issue_comment`가 왔는데 그 호스트의 플랫폼 GitHub 계정이 설정되지 않았으면 503 `UNAVAILABLE`(재시도 가능)이다. 프로젝트·PR·댓글 작성자 권한을 후속 처리에서 확인한 뒤 분석을 요청한다. 처리 정책과 파일 설정은 [저장소 웹훅](GITHUB.md#저장소-웹훅)에 있다.
 
 ### 설치 정보
 

@@ -132,10 +132,15 @@ func TestGitHubWebhookDelivery(t *testing.T) {
 	wrongRepo := pull(1234, head)
 	wrongRepo["repository"] = map[string]any{"id": 1235, "full_name": repo}
 	send("pull_request", domain.NewID(), secret, "", wrongRepo, 422)
+	// The delivery ID is a UUID in any case (stored lowercase); anything else
+	// is refused when it is stored, after the signature check.
+	send("pull_request", "not-a-delivery-id", secret, "", pull(1234, head), 422)
+	send("pull_request", "", secret, "", pull(1234, head), 422)
 	const auto = "pull_request"
 	delivery := domain.NewID()
 	send(auto, delivery, secret, "", pull(1234, head), 202)
 	send(auto, delivery, secret, "", pull(1234, head), 202)
+	send(auto, strings.ToUpper(delivery), secret, "", pull(1234, head), 202)
 	send(auto, delivery, secret, "", pull(1234, base), 409)
 	countRuns := func(want int) {
 		t.Helper()
