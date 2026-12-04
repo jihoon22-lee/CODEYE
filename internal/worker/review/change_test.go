@@ -2,6 +2,8 @@ package review
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -579,5 +581,52 @@ func TestReviewRequestSizeWorstCasePullRequest(t *testing.T) {
 			}
 			t.Logf("investigate change level %s, files listed %d, removed blocks %d, limitations %v", inv.ChangeContext.Level, inv.ChangeContext.FilesListed, len(inv.ChangeContext.RemovedBlocks), inv.Limitations)
 		})
+	}
+}
+
+// Generated tokens of the usual alphabets do not pass the removed-line
+// screen, bare or as a string literal, from 20 characters on: a fixed
+// entropy bar let most 20-character tokens and every hex run under 32
+// characters through. The bounds are the measured miss rates with room for
+// the sample; ordinary identifiers stay sendable (the cases above).
+func TestGeneratedTokensDoNotPassTheRemovedLineScreen(t *testing.T) {
+	const lower, upper, digits = "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"
+	alphabets := map[string]string{
+		"base64": lower + upper + digits + "+/",
+		"base62": lower + upper + digits,
+		"hex":    digits + "abcdef",
+		"base36": lower + digits,
+		"base32": upper + "234567",
+	}
+	bounds := map[int]float64{20: 0.12, 24: 0.05, 32: 0.015, 40: 0.01}
+	rng := rand.New(rand.NewPCG(7, 11))
+	const samples = 4000
+	for name, alphabet := range alphabets {
+		for n, bound := range bounds {
+			for _, form := range []string{"x := call(%s, 1)", "k := \"%s\""} {
+				missed := 0
+				for range samples {
+					token := make([]byte, n)
+					for i := range token {
+						token[i] = alphabet[rng.IntN(len(alphabet))]
+					}
+					if !highEntropy(fmt.Sprintf(form, token)) {
+						missed++
+					}
+				}
+				if rate := float64(missed) / samples; rate > bound {
+					t.Errorf("%s tokens of %d characters as %q: %.1f%% pass the screen, bound %.1f%%", name, n, form, 100*rate, 100*bound)
+				}
+			}
+		}
+	}
+	for _, text := range []string{
+		"id := 5f2c0a9e7b3d1c4a6e8f",
+		"Authorization: Bearer qWnRtYpLkJhGfDsAzXcVbNmMnBv",
+		"otp = JBSWYDPEHPKXQMZTGVNACFLRUO",
+	} {
+		if !highEntropy(text) {
+			t.Errorf("%q passes the screen", text)
+		}
 	}
 }

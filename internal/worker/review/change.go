@@ -199,8 +199,9 @@ var entropyToken = regexp.MustCompile(`[A-Za-z0-9+/=]{20,}`)
 // key pasted into code looks like when it has no known shape.
 var secretAssignment = regexp.MustCompile("(?i)(passw(or)?d|passphrase|secret|token|api[_-]?key|private[_-]?key|credential)[A-Za-z0-9_\\-]*[\"'`]?\\s*(:=|=|:)\\s*[\"'`][^\\s\"'`]{8,}[\"'`]")
 
-// hexToken is a hex run as long as a 128-bit digest or key.
-var hexToken = regexp.MustCompile(`^[0-9A-Fa-f]{32,}$`)
+// hexToken is a hex run of 20 or more characters: a digest, or a key
+// written in hex.
+var hexToken = regexp.MustCompile(`^[0-9A-Fa-f]{20,}$`)
 
 // quotedToken is a whole string literal of 20 or more key characters
 // (separators included, no spaces, dots or colons), the form a pasted key
@@ -208,28 +209,58 @@ var hexToken = regexp.MustCompile(`^[0-9A-Fa-f]{32,}$`)
 var quotedToken = regexp.MustCompile("[\"'`]([A-Za-z0-9+/=_\\-]{20,})[\"'`]")
 
 // highEntropy reports the shape of a generated key or token, which removed
-// text may not carry because no secrets analyzer scanned it: a hex run of
-// 32 or more characters; a run of 20 or more with at least three digits and
-// six letters whose Shannon entropy passes 4 bits a character; or a string
-// literal of 20 or more key characters with digits, upper and lower case
-// letters past the same entropy. Long identifiers (camel case, few digits),
-// import paths and UUIDs stay below it.
+// text may not carry because no secrets analyzer scanned it. A run of 20
+// or more letters, digits and base64 characters is one when it is
+//
+//   - all hex;
+//   - at least three digits and six letters past 3.5 bits of Shannon
+//     entropy a character;
+//   - sixteen or more letters of which between 30% and 70% are upper case,
+//     past mixedCaseEntropy (a generated token mixes the cases evenly, a
+//     camel-case identifier does not);
+//   - sixteen or more upper-case letters and no lower-case one past 3.5
+//     bits (base32).
+//
+// A string literal of 20 or more key characters with digits and both
+// cases past mixedCaseEntropy is one too. The screen fails closed: it also takes
+// some identifiers and paths (many acronyms, several digits), and the
+// removed lines of that file are then not sent. Of 20-character random
+// tokens it misses fewer than one in ten, of 32-character ones fewer than
+// one in a hundred; a token shorter than 20 characters, or one made of
+// lower-case letters only, passes.
 func highEntropy(text string) bool {
 	for _, t := range entropyToken.FindAllString(text, -1) {
 		if hexToken.MatchString(t) {
 			return true
 		}
 		c := classesOf(t)
-		if c.digits >= 3 && c.letters() >= 6 && c.entropy > 4 {
+		switch letters := c.letters(); {
+		case c.digits >= 3 && letters >= 6 && c.entropy > generatedEntropy:
+			return true
+		case letters >= 16 && 10*c.upper >= 3*letters && 10*c.upper <= 7*letters && c.entropy > mixedCaseEntropy(len(t)):
+			return true
+		case c.upper >= 16 && c.lower == 0 && c.entropy > generatedEntropy:
 			return true
 		}
 	}
 	for _, m := range quotedToken.FindAllStringSubmatch(text, -1) {
-		if c := classesOf(m[1]); c.digits > 0 && c.upper > 0 && c.lower > 0 && c.entropy > 4 {
+		if c := classesOf(m[1]); c.digits > 0 && c.upper > 0 && c.lower > 0 && c.entropy > mixedCaseEntropy(len(m[1])) {
 			return true
 		}
 	}
 	return false
+}
+
+// generatedEntropy is the Shannon entropy in bits a character past which a
+// token with the character classes of a key counts as generated.
+const generatedEntropy = 3.5
+
+// mixedCaseEntropy is the entropy a run of n characters with evenly mixed
+// cases must pass: 0.6 bits under the most a run of that length can have,
+// and 4 bits at most. A fixed 4 bits would pass half of the 20-character
+// tokens, whose entropy cannot exceed 4.33.
+func mixedCaseEntropy(n int) float64 {
+	return min(4, math.Log2(float64(n))-0.6)
 }
 
 // tokenClasses counts a token's characters by class, with its Shannon
