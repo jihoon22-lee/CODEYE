@@ -44,6 +44,7 @@ record() {
 }
 for f in $(find . -type f | sort); do
   f=${f#./}
+  [ -r "$f" ] || continue
   [ "$(head -c 2 "$f")" = PK ] && continue
   [ "$(wc -c < "$f")" -gt 4096 ] && continue
   line=$(grep -n ` + treeMarker + ` "$f" | head -n 1 | cut -d: -f1)
@@ -101,13 +102,40 @@ func treeOf(t *testing.T, files map[string]string) (work, tree string) {
 
 func scanWith(t *testing.T, exe string, files map[string]string, timeout time.Duration) (source.BaseScanRun, *resultRunner, string) {
 	t.Helper()
+	return scanLocked(t, exe, files, "", timeout)
+}
+
+// scanLocked is scanWith that makes the tree file locked unreadable just
+// before the scan runs (after the read marks are written), as a file the
+// analyzer cannot open.
+func scanLocked(t *testing.T, exe string, files map[string]string, locked string, timeout time.Duration) (source.BaseScanRun, *resultRunner, string) {
+	t.Helper()
 	a, err := New(Settings{Executable: exe})
 	if err != nil {
 		t.Fatal(err)
 	}
 	work, tree := treeOf(t, files)
 	r := &resultRunner{}
-	return a.ScanTree(context.Background(), r, work, tree, timeout), r, tree
+	var run executor.Runner = r
+	if locked != "" {
+		run = lockingRunner{r, filepath.Join(tree, filepath.FromSlash(locked))}
+	}
+	return a.ScanTree(context.Background(), run, work, tree, timeout), r, tree
+}
+
+// lockingRunner removes every permission of a file before a `dir` run.
+type lockingRunner struct {
+	*resultRunner
+	path string
+}
+
+func (l lockingRunner) Run(ctx context.Context, spec executor.Spec) executor.Result {
+	if len(spec.Args) > 0 && spec.Args[0] == "dir" {
+		if err := os.Chmod(l.path, 0); err != nil {
+			panic(err)
+		}
+	}
+	return l.resultRunner.Run(ctx, spec)
 }
 
 // TC-802: a tree scan runs the head scan's argv with the root "." in the
@@ -165,7 +193,7 @@ func TestTreeScanReadsTheTemplateReport(t *testing.T) {
 }
 
 // TC-814: a file gitleaks skips by its own rules (one it takes for binary,
-// an oversized one) is reported by nobody; without its read mark it is not
+// an oversized one, one it cannot open) is reported by nobody; without its read mark it is not
 // among the files read, so it can never be clean. A mark on another line
 // shows nothing; a mark for a file the tree does not hold discards the
 // scan.
@@ -174,7 +202,13 @@ func TestTreeScanReadsOnlyWhatShowsItsMark(t *testing.T) {
 	got, _, _ := scanWith(t, exe, map[string]string{"plain.go": "package p\n", "archive.go": "PK\x03\x04 package p\n",
 		"big.go": "package p\n// " + strings.Repeat("a", 5000) + "\n"}, time.Minute)
 	if got.Failed != "" || len(got.Hits) != 0 || !slices.Equal(got.Read, []string{"plain.go"}) {
-		t.Fatalf("skipped files %+v", got)
+		t.Errorf("skipped files %+v", got)
+	}
+	if os.Geteuid() != 0 {
+		got, _, _ = scanLocked(t, exe, map[string]string{"plain.go": "package p\n", "locked.go": "package p\n"}, "locked.go", time.Minute)
+		if got.Failed != "" || !slices.Equal(got.Read, []string{"plain.go"}) {
+			t.Fatalf("a file it cannot open %+v", got)
+		}
 	}
 	for name, tc := range map[string]struct {
 		env  string
@@ -243,7 +277,15 @@ func TestRealGitleaksTreeScan(t *testing.T) {
 		"node_modules/x/m.js": "module.exports = 1\n", "pkg/nul.go": "package pkg\x00\n"}, time.Minute)
 	if got.Failed != "" || got.Uncertain || len(got.Hits) != 1 || got.Hits[0].Path != "pkg/client.go" || got.Hits[0].StartLine != 4 || got.Hits[0].Rule != "sidekiq-secret" ||
 		!slices.Equal(got.Read, []string{"pkg/client.go", "pkg/nul.go", "pkg/plain.go"}) {
-		t.Fatalf("scan %+v", got)
+		t.Errorf("scan %+v", got)
+	}
+	// A file it cannot open is never read, whatever else the scan says.
+	if os.Geteuid() != 0 {
+		locked, _, _ := scanLocked(t, exe, map[string]string{"pkg/plain.go": "package pkg\n", "pkg/locked.go": "package pkg\n"}, "pkg/locked.go", time.Minute)
+		// 8.30.1 skips it without a word and exits as for a clean tree.
+		if locked.Failed != "" || !slices.Equal(locked.Read, []string{"pkg/plain.go"}) {
+			t.Fatalf("a file it cannot open: %+v", locked)
+		}
 	}
 	for _, res := range r.results {
 		if strings.Contains(string(res.Stdout.Data)+string(res.Stderr.Data), token) {
