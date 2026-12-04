@@ -44,9 +44,11 @@ import (
 
 var _ analysis.TreeScanner = (*Analyzer)(nil)
 
-// treeStdoutLimit bounds the report of a tree scan (about 7,000
-// findings); a longer one is not read and the scan does not count.
-const treeStdoutLimit = 1 << 20
+// treeStdoutLimit bounds the report of a tree scan: one read-mark record
+// for every file read (at most domain.MaxPullRequestFiles, paths of over
+// 1,000 bytes included) and the findings. A longer one is not read and the
+// scan does not count.
+const treeStdoutLimit = 4 << 20
 
 // readMarkRule is the rule ID of the read mark.
 const readMarkRule = "codeye-read-mark"

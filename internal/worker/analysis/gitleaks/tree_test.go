@@ -253,7 +253,7 @@ func TestTreeScanFailuresAreNotScans(t *testing.T) {
 		"trailer count":       {"v8.30.1", "printf '{\"codeye_end\":true,\"findings\":2}\\n'\nexit 0\n", source.BaseScanFailed},
 		"unparsed line":       {"v8.30.1", "echo not-json\nprintf '{\"codeye_end\":true,\"findings\":0}\\n'\nexit 0\n", source.BaseScanFailed},
 		"unversioned build":   {"version is set by build process", fakeReport, source.BaseScanFailed},
-		"report past budget":  {"v8.30.1", "head -c 2000000 /dev/zero | tr '\\000' a\nexit 0\n", source.BaseSizeBudget},
+		"report past budget":  {"v8.30.1", "head -c 5000000 /dev/zero | tr '\\000' a\nexit 0\n", source.BaseSizeBudget},
 		"path outside a tree": {"v8.30.1", "printf '{\"rule\":\"r\",\"file\":\"../x.go\",\"symlink\":\"\",\"start_line\":1,\"end_line\":1,\"start_column\":1,\"end_column\":2,\"entropy\":3.0000}\\n{\"codeye_end\":true,\"findings\":1}\\n'\nexit 3\n", source.BaseScanFailed},
 	} {
 		got, _, _ := scanWith(t, fakeGitleaks(t, tc.version, tc.scan), map[string]string{"a.go": "package a\n\nvar k = \"" + treeMarker + "\"\n"}, time.Minute)
