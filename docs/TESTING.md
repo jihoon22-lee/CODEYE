@@ -976,7 +976,8 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 ```
 
 - 필요: PATH의 `initdb`·`postgres`·`psql`·`go`, `scripts/requirements.txt`의 Python 패키지(jsonschema 등). `--web`은 위 웹 빌드와 Chromium도 필요하다. 기존 DB 서비스를 쓰지 않고 loopback의 빈 포트에 임시 PostgreSQL을 만들고 끝나면 지운다.
-- 기본 단계: `CODEYE_TEST_DATABASE_URL`을 준 `go test -race -count=1 -timeout=25m ./...`(package마다 25분. review package가 CI runner에서 10~14분 걸린다), CLI 빌드, `codeye migrate` 두 번, `codeye doctor` schema 검증과 credential 비노출 확인.
+- 기본 단계: `CODEYE_TEST_DATABASE_URL`을 준 `go test -race -count=1 -timeout=25m ./...`(package마다 25분. review package가 통째로는 CI runner에서 12~17분 걸린다), CLI 빌드, `codeye migrate` 두 번, `codeye doctor` schema 검증과 credential 비노출 확인. 모르는 선택지는 거부한다(오타로 smoke가 조용히 빠지지 않는다).
+- `--go-shard 이름`: Go race 시험의 한 부분만 실행한다(CI가 부분마다 작업 하나를 쓴다). 오래 걸리는 package(`internal/worker/review` 세 부분, `internal/report` 두 부분)는 `go test -race -list .`가 내놓는 최상위 시험·fuzz·example 이름을 부분마다 걸리는 시간이 비슷하게 나눠(`SLOW_TESTS`의 측정 시간, 없는 이름은 1초로 센다. 시간은 나누는 데만 쓰고 이름이 빠지게 하지 않는다) `-run '^(이름|…)$'`로 고르고, 나머지 package는 모두 `packages` 부분이 실행한다. 새 package는 따로 적지 않아도 `packages`에 들어간다. 이름이 하나도 없는 부분은 실패한다. `--list-go-shards`는 부분마다 package와 시험 이름을 JSON으로 출력한다.
 - `--web`: 실제 `codeye serve`에 대한 브라우저 smoke(Playwright·Chromium).
 - `--nodes`: 서로 다른 노드 신원 두 개의 Linux Native 수용 시험. `CODEYE_TEST_STATICCHECK`·`CODEYE_TEST_NODE`·`CODEYE_TEST_RUFF` 등 도구 변수가 있으면 실제 도구로도 실행하고, 없으면 해당 smoke를 SKIP으로 출력한다.
 - `--scheduler`: 별도 DB에서 실제 controller·autoscaler와 `-tags codeye_fixture`로 빌드한 agent·worker(TC-71~75). fixture handler는 시험용이며 분석 결과가 아니다.
@@ -1000,6 +1001,7 @@ python3 -m unittest discover -s scripts -p test_relay_messages_front.py -v  # re
 python3 -m unittest discover -s scripts -p test_quality_eval.py -v
 python3 -m unittest discover -s scripts -p test_offline_pack.py -v  # 배포팩 재현·검증·웹 외부 주소(TC-240·241)
 python3 -m unittest discover -s scripts -p test_stage_labels.py -v  # 내용·경로의 단계·팩 세대 표시 검사와 허용 목록
+python3 scripts/ci_coverage.py --go                                 # CI의 Linux 작업들이 모든 시험·smoke·검사를 한 번씩 고르는지
 ```
 
 배포팩 전체 경로(TC-245, Linux, 수동):
@@ -1013,14 +1015,19 @@ python3 scripts/offline_smoke.py --pack .codeye/pack/codeye-VERSION-linux-amd64.
 
 ### CI가 실행하는 것
 
-[`.github/workflows/verify.yml`](../.github/workflows/verify.yml)은 PR과 main push에서 네 작업을 실행한다. 모델 credential·모델 호출·배포가 없고 저장소 권한은 read-only다(A13).
+[`.github/workflows/verify.yml`](../.github/workflows/verify.yml)은 PR과 main push에서 아래 작업을 함께 실행한다. 모델 credential·모델 호출·배포가 없고 저장소 권한은 read-only다(A13). 여러 노드 작업을 뺀 Linux 작업은 모두 Go 1.27.4·Python 3.14.4·Node 24.18.0과 `scripts/requirements.txt`, PATH의 PostgreSQL 프로그램을 갖춘다(일부 Go 시험은 PATH의 node·npm·python3가 없으면 skip한다).
 
 | 작업 | 실행 내용 |
 |---|---|
-| Linux / PostgreSQL / contracts (ubuntu-24.04) | Go 1.27.4·Python 3.14.4·Node 24.18.0. 웹 빌드, Playwright Chromium 설치, `gofmt`·`go vet`, `scripts/test_postgres.py --nodes --web --scheduler --instance --web-service`, scripts 단위 시험(배포팩 `test_offline_pack.py`, 표시 검사 `test_stage_labels.py` 포함), `validate_bundle.py`, cleanup fixture 시험, `fixtures/regression/corpus.py --check`, CLI 빌드 |
-| Linux / several nodes on one host (ubuntu-24.04) | `scripts/test_postgres.py --smokes-only --multinode`(TC-250~254). 개발 호스트에서 약 2분이라 Linux 작업의 40분 예산과 나누어 따로 돈다. 러너에는 ruff가 없어 "go 없는 노드"를 `--advertise-without-baseline`으로 띄운다. IPv6 loopback이 없으면 IPv4 loopback(`127.0.0.1`·`127.0.0.2`)으로 바꿔 실행한다. 호스팅 러너에서도 독립 CI 작업으로 실행한다 |
+| Linux / Go race and database tests (`packages`, `review-1`~`review-3`, `report-1`·`report-2`) (ubuntu-24.04) | 부분마다 작업 하나. `scripts/test_postgres.py --go-shard 부분`: 임시 PostgreSQL을 준 Go race 시험의 그 부분, CLI 빌드, `codeye migrate` 두 번, `codeye doctor` schema 검증 |
+| Linux / browser, node and service smokes (ubuntu-24.04) | 웹 빌드, Playwright Chromium 설치, `scripts/test_postgres.py --smokes-only --web --nodes --instance --web-service`(`--nodes`의 브라우저 확인은 `--web`과 같이 돌 때만 실행된다) |
+| Linux / scheduler smoke (ubuntu-24.04) | `scripts/test_postgres.py --smokes-only --scheduler`(TC-71~75) |
+| Linux / formatting, contracts and build (ubuntu-24.04) | 웹 빌드(`test_offline_pack.py`의 화면 검사용), `gofmt`·`go vet`, `scripts/ci_coverage.py --go`(아래), scripts 단위 시험(배포팩 `test_offline_pack.py`, 표시 검사 `test_stage_labels.py`·`test_mode_names.py` 포함), `validate_bundle.py`, cleanup fixture 시험, `fixtures/regression/corpus.py --check`, CLI 빌드 |
+| Linux / several nodes on one host (ubuntu-24.04) | `scripts/test_postgres.py --smokes-only --multinode`(TC-250~254). 개발 호스트에서 약 2분이다. 러너에는 ruff가 없어 "go 없는 노드"를 `--advertise-without-baseline`으로 띄운다. IPv6 loopback이 없으면 IPv4 loopback(`127.0.0.1`·`127.0.0.2`)으로 바꿔 실행한다 |
 | Windows / Go unit tests (windows-2025) | `go test -count=1 ./...`, `go vet`, CLI 빌드만. DB 통합·smoke·실도구 시험은 없다 |
 | Web / tests and build | `npm ci`, `npm test`, `npm run build`, 빌드한 화면의 외부 주소 검사(`offline_pack.py check-web web/dist`) |
+
+Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 그 합이 전체와 같은지 검사한다. workflow를 읽어 matrix 값을 채운 뒤 다음 중 하나라도 어기면 실패한다. Go race 시험의 모든 부분(`go_shard_names`)과 `test_postgres.py`의 모든 smoke(`SMOKES`)를 Linux 작업 하나가 정확히 한 번 고른다. `scripts/test_*.py`와 `fixtures/cleanup/test_*.py`는 unittest 줄 하나가 정확히 한 번 실행한다. `scripts/*_smoke.py`는 `SMOKES`의 모듈이다. `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다. 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다. matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다. CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다. 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 확인할 뿐 고른 시험이 skip되지 않았는지는 확인하지 않는다. skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
 
 CI 러너에는 go vet 말고 분석 도구가 없어 실도구 시험은 skip되고 재생 시험만 돈다. Windows CI의 단위 시험은 Windows 11의 NativeExecutor·DB·전체 플랫폼 수용 시험을 대신하지 않는다.
 
