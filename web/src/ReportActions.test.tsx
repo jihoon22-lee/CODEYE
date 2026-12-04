@@ -369,6 +369,34 @@ describe('a finding a lead follow-up refined', () => {
   });
 });
 
+// TC-638: a finding into which the builder folded another review scope's
+// finding of the same defect (builder 32) shows how many and from which
+// task; the parser refuses a fold on a finding that is no investigation
+// finding, of another task, or in an earlier builder's report.
+describe('a finding that folds another review scope', () => {
+  it('shows the folded findings and refuses a malformed fold', () => {
+    const doc = example('report.json');
+    const merged = [{ id: 'review_s001_investigate_2', task_key: 'review.investigate.s001', severity: 'low', evidence_ids: ['ev_x'], counterevidence_ids: [] }];
+    doc.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = merged;
+    const report = parseAnalysisReport(doc, doc.run_id);
+    expect(report.findings.find(f => f.id === 'review_investigate_1')!.merged).toEqual([{ id: 'review_s001_investigate_2', task: 'review.investigate.s001' }]);
+    render(<FindingCard f={report.findings.find(f => f.id === 'review_investigate_1')!} />);
+    expect(screen.getAllByText(t.merged).length).toBeGreaterThan(0);
+    expect(document.querySelector('[data-merged="review_s001_investigate_2"]')?.textContent).toContain('review.investigate.s001');
+
+    const other = example('report.json');
+    other.findings.find((f: Doc) => f.id === 'review_interpret_1').merged_findings = merged;
+    expect(() => parseAnalysisReport(other, other.run_id)).toThrow();
+    const wrongTask = example('report.json');
+    wrongTask.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = [{ ...merged[0], task_key: 'review.investigate.s002' }];
+    expect(() => parseAnalysisReport(wrongTask, wrongTask.run_id)).toThrow();
+    const older = example('report.json');
+    older.builder.version = '31';
+    older.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = merged;
+    expect(() => parseAnalysisReport(older, older.run_id)).toThrow();
+  });
+});
+
 it('keeps one action group, a reading guide and folded coverage records', () => {
   const doc = example('report.json');
   const report = parseAnalysisReport(doc, doc.run_id);

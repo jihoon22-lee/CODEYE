@@ -296,6 +296,12 @@ function FindingDetails({ f, history }: { f: Finding; history?: ReactNode }) {
             <dd data-candidate={f.refinement.candidate} data-lead={f.refinement.lead} data-task={f.refinement.task}>{f.refinement.originalTitle}</dd>
           </>
         )}
+        {f.merged && (
+          <>
+            <dt>{t.merged}</dt>
+            <dd data-merged={f.merged.map(m => m.id).join(',')}>{t.mergedCount(f.merged.length)} · {[...new Set(f.merged.map(m => m.task))].join(', ')}</dd>
+          </>
+        )}
         <dt>{t.verification}</dt>
         <dd>
           <TextList values={f.verification} />

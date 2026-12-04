@@ -46,6 +46,10 @@ export type Finding = {
   // The candidate a lead follow-up refined, its lead, the follow-up task and
   // the original title (builder 26; the omission text in a code-free export).
   refinement?: { task: string; candidate: string; lead: string; originalTitle: string };
+  // AI review findings of other review scopes the builder folded into this
+  // one as the same defect (builder 32, findings[].merged_findings): their
+  // finding IDs and investigation tasks.
+  merged?: { id: string; task: string }[];
   // A supported AI review finding of a report with code (builder 31 on) none
   // of whose located code or document evidence shows text: the verdict is
   // the verification record's, but the lines it rests on are not visible.
@@ -288,7 +292,22 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown, inclu
     ...(f.fingerprint_basis == null ? {} : { producer: producer(object(f.fingerprint_basis).producer) }),
     observations: array(f.observation_ids ?? [], str),
     ...(f.lead_refinement == null ? {} : { refinement: leadRefinement(f.lead_refinement, str(f.id), builder) }),
+    ...(f.merged_findings == null ? {} : { merged: mergedFindings(f.merged_findings, str(f.id), builder) }),
   };
+}
+
+// mergedFindings reads the findings folded into an investigation finding
+// (builder 32 on), as internal/report validates their structure.
+function mergedFindings(v: unknown, id: string, builder: unknown): NonNullable<Finding['merged']> {
+  const out = array(v, (m) => {
+    const x = object(m);
+    const item = { id: str(x.id), task: str(x.task_key) };
+    const slot = /^review_(?:(s[0-9]{3})_)?investigate_[0-9]+$/.exec(item.id);
+    if (!slot || item.task !== (slot[1] ? 'review.investigate.' + slot[1] : 'review.investigate') || item.id === id) invalid();
+    return item;
+  });
+  if (Number(builder) < 32 || out.length === 0 || !/^review_(s[0-9]{3}_)?investigate_[0-9]+$/.test(id)) invalid();
+  return out;
 }
 
 function producer(v: unknown): 'tool' | 'model' {

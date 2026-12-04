@@ -237,6 +237,8 @@ export const reportKo = {
   inferred: '추론',
   severityReason: '심각도 근거',
   refinement: '단서 후속 조사가 고친 후보',
+  merged: '같은 결함으로 합친 다른 검토 범위의 결과',
+  mergedCount: (n: number) => `${n}건`,
   severityBadge: (label: string) => `심각도 ${label}`,
   evidenceToggle: (n: number) => `근거 ${n}개와 판단 과정`,
   morePlaces: (n: number) => ` 외 ${n}곳`,
