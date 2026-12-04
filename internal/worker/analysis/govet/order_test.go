@@ -105,13 +105,13 @@ func TestOrderVetStdout(t *testing.T) {
 	}
 }
 
-func TestOrderVetStderr(t *testing.T) {
+func TestOrderGoStderr(t *testing.T) {
 	a := "# example.test/p/e\nvet: e/x.go:3:23: undefined: otherUndefined\n"
 	b := "# example.test/p/d\nvet: d/x.go:3:23: undefined: undefinedThing\n\tcontinued\n"
 	pre := "go: warning line\n"
 	want := pre + b + a
 	for _, in := range []string{pre + a + b, pre + b + a} {
-		if got := string(orderVetStderr([]byte(in))); got != want {
+		if got := string(orderGoStderr([]byte(in))); got != want {
 			t.Fatalf("stderr order = %q", got)
 		}
 	}
@@ -123,9 +123,34 @@ func TestOrderVetStderr(t *testing.T) {
 		}
 	}
 	for _, in := range []string{a + strings.TrimSuffix(b, "\n"), "", a, pre} {
-		if got := string(orderVetStderr([]byte(in))); got != in {
+		if got := string(orderGoStderr([]byte(in))); got != in {
 			t.Fatalf("stderr %q was reordered to %q", in, got)
 		}
+	}
+
+	// A module that is missing offline: go: downloading lines and loading
+	// errors without a header, printed as the go command's goroutines finish.
+	d1, d2, d3 := "go: downloading example.test/x1 v1.0.0\n", "go: downloading example.test/x2 v1.0.0\n", "go: downloading example.test/x3 v1.0.0\n"
+	e1, e2 := "a/x.go:3:8: module lookup disabled by GOPROXY=off\n", "b/x.go:3:8: module lookup disabled by GOPROXY=off\n"
+	missing := d1 + d2 + d3 + e1 + e2
+	for _, in := range []string{d3 + d1 + d2 + e1 + e2, d2 + e2 + d3 + e1 + d1, missing} {
+		if got := string(orderGoStderr([]byte(in))); got != missing {
+			t.Fatalf("missing-module stderr %q ordered to %q", in, got)
+		}
+	}
+	// go: downloading lines leave a block wherever they were printed.
+	if got := string(orderGoStderr([]byte(a + d2 + b + d1))); got != d1+d2+b+a {
+		t.Fatalf("downloading lines in blocks: %q", got)
+	}
+	// A preamble with a continuation line keeps its order.
+	cont := "go: inconsistent vendoring in .:\n\texample.test/x1@v1.0.0: is explicitly required\n"
+	if got := string(orderGoStderr([]byte(e2 + cont))); got != e2+cont {
+		t.Fatalf("continued preamble reordered: %q", got)
+	}
+	// Not made stable (documented): another header-less line printed after
+	// a block stays in the block captured before it.
+	if x, y := string(orderGoStderr([]byte(a+b+e1))), string(orderGoStderr([]byte(b+a+e1))); x == y {
+		t.Fatal("a trailing line after the blocks is not expected to be placed structurally")
 	}
 	// A truncated or unfinished stream is stored as captured.
 	for _, s := range []executor.Stream{{Data: []byte(a + b), Truncated: true}, {Data: []byte(a + b), Incomplete: true}} {

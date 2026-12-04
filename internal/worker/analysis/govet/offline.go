@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -100,6 +102,25 @@ func (f OfflineModuleFacts) Digest() (string, error) {
 	return domain.Digest(c), nil
 }
 
+// FactsError says why the offline module facts of a module could not be
+// read. The worker then reports no analysis inputs (the run analyses and is
+// never a skip basis) and logs the code so an operator can see why.
+type FactsError struct {
+	Code   string
+	Module string
+}
+
+func (e *FactsError) Error() string { return e.Code + " (module " + e.Module + ")" }
+
+// Codes of FactsError.
+const (
+	FactsGoSumUnreadable     = "go_sum_unreadable"
+	FactsGoSumDiffers        = "go_sum_differs_from_manifest"
+	FactsGoSumTooManyEntries = "go_sum_too_many_entries"
+	FactsGoSumLineTooLong    = "go_sum_line_too_long"
+	FactsPlanFailed          = "go_module_plan_failed"
+)
+
 // maxGoSumEntries bounds the lines read from one go.sum.
 const maxGoSumEntries = 100000
 
@@ -118,10 +139,10 @@ func ModuleFacts(snapshotDir string, files map[string]source.Entry, moduleDir, c
 	}
 	b, err := readSnapshotFile(snapshotDir, sum.Path)
 	if err != nil {
-		return f, err
+		return f, &FactsError{Code: FactsGoSumUnreadable, Module: moduleDir}
 	}
 	if sha256Hex(b) != sum.SHA256 {
-		return f, errors.New("go.sum differs from the manifest")
+		return f, &FactsError{Code: FactsGoSumDiffers, Module: moduleDir}
 	}
 	f.GoSum = sum.SHA256
 	seen := map[[2]string]bool{}
@@ -138,12 +159,16 @@ func ModuleFacts(snapshotDir string, files map[string]source.Entry, moduleDir, c
 		}
 		seen[k] = true
 		if len(seen) > maxGoSumEntries {
-			return f, errors.New("go.sum has too many entries")
+			return f, &FactsError{Code: FactsGoSumTooManyEntries, Module: moduleDir}
 		}
 		f.Entries = append(f.Entries, cacheEntry(cache, fields[0], fields[1]))
 	}
 	if err := sc.Err(); err != nil {
-		return f, err
+		code := FactsGoSumUnreadable
+		if errors.Is(err, bufio.ErrTooLong) {
+			code = FactsGoSumLineTooLong
+		}
+		return f, &FactsError{Code: code, Module: moduleDir}
 	}
 	slices.SortFunc(f.Entries, func(a, b OfflineModuleEntry) int {
 		if c := strings.Compare(a.Path, b.Path); c != 0 {
@@ -158,25 +183,19 @@ func cacheEntry(cache, modPath, version string) OfflineModuleEntry {
 	e := OfflineModuleEntry{Path: modPath, Version: version, Have: []string{}}
 	bare, goModOnly := strings.CutSuffix(version, "/go.mod")
 	ep, ev := escapeModule(modPath), escapeModule(bare)
-	exists := func(p string) bool {
-		if cache == "" {
-			return false
-		}
-		_, err := os.Stat(p)
-		return err == nil
-	}
+	file := func(p string) bool { return cache != "" && usable(p, false) }
 	if ep == "" || ev == "" {
 		e.Missing = true
 		return e
 	}
 	download := filepath.Join(cache, "cache", "download", filepath.FromSlash(ep), "@v")
 	have := map[string]bool{
-		"dir":     !goModOnly && exists(filepath.Join(cache, filepath.FromSlash(ep)+"@"+ev)),
-		"info":    exists(filepath.Join(download, ev+".info")),
-		"mod":     exists(filepath.Join(download, ev+".mod")),
-		"partial": !goModOnly && exists(filepath.Join(download, ev+".partial")),
-		"zip":     !goModOnly && exists(filepath.Join(download, ev+".zip")),
-		"ziphash": !goModOnly && exists(filepath.Join(download, ev+".ziphash")),
+		"dir":     !goModOnly && cache != "" && usable(filepath.Join(cache, filepath.FromSlash(ep)+"@"+ev), true),
+		"info":    file(filepath.Join(download, ev+".info")),
+		"mod":     file(filepath.Join(download, ev+".mod")),
+		"partial": !goModOnly && cache != "" && exists(filepath.Join(download, ev+".partial")),
+		"zip":     !goModOnly && file(filepath.Join(download, ev+".zip")),
+		"ziphash": !goModOnly && file(filepath.Join(download, ev+".ziphash")),
 	}
 	for _, k := range []string{"dir", "info", "mod", "partial", "zip", "ziphash"} {
 		if have[k] {
@@ -190,6 +209,42 @@ func cacheEntry(cache, modPath, version string) OfflineModuleEntry {
 		e.Missing = !extracted && !have["zip"]
 	}
 	return e
+}
+
+// usable reports whether the go command can read p as a cache file (a
+// regular file it can open and read) or, with dir, as an extracted module
+// (a directory it can open and list). A path that exists but is of the
+// other type, or cannot be opened or read, is not usable: the go command
+// then looks the module up, which GOPROXY=off refuses.
+func usable(p string, dir bool) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	if dir {
+		if !st.IsDir() {
+			return false
+		}
+		_, err = f.Readdirnames(1)
+		return err == nil || errors.Is(err, io.EOF)
+	}
+	if !st.Mode().IsRegular() {
+		return false
+	}
+	var b [1]byte
+	_, err = f.Read(b[:])
+	return err == nil || errors.Is(err, io.EOF)
+}
+
+// exists is the go command's test for a .partial marker: any file there.
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // escapeModule is the module cache's case encoding of a module path or
@@ -218,7 +273,7 @@ func escapeModule(s string) string {
 func AttemptModuleFacts(snap source.Snapshot, scope domain.Scope, cache string) ([]OfflineModuleFacts, error) {
 	planned, err := planTasks(snap.Manifest, scope)
 	if err != nil {
-		return nil, err
+		return nil, &FactsError{Code: FactsPlanFailed, Module: "."}
 	}
 	kept, _ := pack.SplitModules(planned, func(p plannedTask) string { return p.ModuleDir })
 	files := includedFiles(snap.Manifest)
@@ -240,9 +295,10 @@ func AttemptModuleFacts(snap source.Snapshot, scope domain.Scope, cache string) 
 // moduleDir may end unsupported with ReasonModulesNotCached: the job does
 // not fetch dependencies (or the node cannot), the analyzer did not read a
 // prepared dependency cache, the inputs recorded this module's facts, the
-// cache still is in the recorded state, and it lacks a module version the
-// go.sum names. Every other case keeps the failure.
-func (h *Handler) ModulesNotCached(job analysis.Job, moduleDir string, prepared bool) bool {
+// cache still is in the recorded state, and the recorded absences explain
+// the failure (ExplainedByMissing on the go command's output). Every other
+// case keeps the failure.
+func (h *Handler) ModulesNotCached(job analysis.Job, moduleDir string, prepared bool, output ...[]byte) bool {
 	if prepared || job.AllowDependencyFetch && h.cfg.DependencyCacheRoot != "" {
 		return false
 	}
@@ -251,18 +307,74 @@ func (h *Handler) ModulesNotCached(job analysis.Job, moduleDir string, prepared 
 		return false
 	}
 	f, err := ModuleFacts(job.Snapshot.SnapshotDir, includedFiles(job.Snapshot.Manifest), moduleDir, h.modcache)
-	if err != nil || f.MissingModules() == 0 {
+	if err != nil || !f.ExplainedByMissing(output...) {
 		return false
 	}
 	now, err := f.Digest()
 	return err == nil && now == recorded
 }
 
-// ListLookupDisabledOnly reports whether a complete `go list -e -json`
-// result has dependency errors and every go command error in it (package
-// errors and stderr lines) is a disabled lookup: no toolchain, missing
-// module or other dependency error. Analyzers whose own loader does not
-// name the cause (errcheck) read the go list they ran before it.
+// The go command names a module version it has to look up in two forms:
+// "go: downloading <path> <version>" before the lookup, and
+// "<path>@<version>: ..." in an error about it.
+var (
+	downloadingLine = regexp.MustCompile(`(?m)^go: downloading (\S+) (\S+)\r?$`)
+	versionPrefix   = regexp.MustCompile(`([A-Za-z0-9._~+-]+(?:/[A-Za-z0-9._~+-]+)*)@(v[0-9][^\s:"]*):`)
+)
+
+// NamedModules are the module versions the go command named in output as
+// ones it looked up, path and version (without "/go.mod").
+func NamedModules(output ...[]byte) [][2]string {
+	seen := map[[2]string]bool{}
+	var out [][2]string
+	add := func(p, v string) {
+		k := [2]string{p, strings.TrimSuffix(v, "/go.mod")}
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for _, b := range output {
+		for _, m := range downloadingLine.FindAllSubmatch(b, -1) {
+			add(string(m[1]), string(m[2]))
+		}
+		for _, m := range versionPrefix.FindAllSubmatch(b, -1) {
+			add(string(m[1]), string(m[2]))
+		}
+	}
+	return out
+}
+
+// ExplainedByMissing reports whether the go command's output names at least
+// one module version it had to look up and every one it names is a version
+// the facts record as missing (its module line or its go.mod line). A
+// failure that names no version (as when a cache file exists but cannot be
+// read) is not explained, nor is one that names a version the cache holds.
+func (f OfflineModuleFacts) ExplainedByMissing(output ...[]byte) bool {
+	missing := map[[2]string]bool{}
+	for _, e := range f.Entries {
+		if e.Missing {
+			missing[[2]string{e.Path, strings.TrimSuffix(e.Version, "/go.mod")}] = true
+		}
+	}
+	named := NamedModules(output...)
+	if len(named) == 0 {
+		return false
+	}
+	for _, k := range named {
+		if !missing[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// ListLookupDisabledOnly reports whether a complete `go list -json` result
+// (with or without -e: errors are in the package records or on stderr) has
+// dependency errors and every go command error in it is a disabled lookup:
+// no toolchain, missing module or other dependency error. Analyzers whose
+// own loader does not name the cause (errcheck) read the go list they ran
+// before it.
 func ListLookupDisabledOnly(r *executor.Result) bool {
 	if r == nil || !pack.StreamsComplete(r) {
 		return false
@@ -313,4 +425,16 @@ func IsLookupDisabled(s string) bool {
 		}
 	}
 	return false
+}
+
+// Outputs are the stdout and stderr bytes of the results that ran, for
+// ModulesNotCached.
+func Outputs(results ...*executor.Result) [][]byte {
+	var out [][]byte
+	for _, r := range results {
+		if r != nil {
+			out = append(out, r.Stdout.Data, r.Stderr.Data)
+		}
+	}
+	return out
 }

@@ -134,7 +134,14 @@ func (w *worker) identifyInputs(a *attempt) bool {
 	}
 	goModules, goDigests, err := w.goModuleFacts(a)
 	if err != nil {
-		w.log("warn", "inputs_unidentified", "")
+		// The cause code (govet.FactsError) tells the operator why this
+		// project's runs analyse every time.
+		cause := "go_module_facts"
+		var fe *govet.FactsError
+		if errors.As(err, &fe) {
+			cause += ":" + fe.Code + " module " + fe.Module
+		}
+		w.log("warn", "inputs_unidentified", cause)
 		return false
 	}
 	digest, err := environmentDigest(env, a.job, goModules)

@@ -156,14 +156,17 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		}
 	}
 	outcome.Executions(run.Cancelled, results...)
-	if !outcome.Failed() && list != nil && govet.ListLookupDisabledOnly(list) && a.goTool.ModulesNotCached(job, module, prepared) {
-		// errcheck's loader does not name the cause; the go list it ran
-		// before says every error is a module the node's offline cache
-		// lacks (A112, as go vet).
-		outcome.Fail(domain.TaskUnsupported, govet.ReasonModulesNotCached, obsdoc.ExitConfigurationError)
-	}
+	// errcheck could not check the packages: the go list before it failed
+	// (errcheck did not run) or errcheck itself failed.
 	if !outcome.Failed() && (check == nil || !pack.StreamsComplete(check) || pack.ExitCode(check) > 1 || len(check.Stderr.Data) > 0) {
-		outcome.Fail(domain.TaskFailed, "errcheck_packages_unavailable", obsdoc.ExitExecutionError)
+		if list != nil && govet.ListLookupDisabledOnly(list) && a.goTool.ModulesNotCached(job, module, prepared, govet.Outputs(list, check)...) {
+			// errcheck's loader does not name the cause; the go list it ran
+			// before says every error is a module the node's offline cache
+			// lacks, and names only versions recorded as missing (A112).
+			outcome.Fail(domain.TaskUnsupported, govet.ReasonModulesNotCached, obsdoc.ExitConfigurationError)
+		} else {
+			outcome.Fail(domain.TaskFailed, "errcheck_packages_unavailable", obsdoc.ExitExecutionError)
+		}
 	}
 	dirs := govet.ModuleDirs(files)
 	var selected []source.Entry

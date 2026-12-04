@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/skipbasis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
 // A Go module whose go.sum names a module the node's (empty) offline module
@@ -141,6 +143,41 @@ func TestEnvironmentDigestCoversOfflineModules(t *testing.T) {
 	if empty, _ := environmentDigest(env, job, []govet.OfflineModuleFacts{}); empty != none {
 		t.Fatal("no Go module and nil facts differ")
 	}
+}
+
+// TC-732: a go.sum the facts cannot read (a line over the scanner's limit)
+// reports no inputs, so the run analyses and is never a basis, and the
+// worker log names the cause.
+func TestUnreadableGoSumIsLoggedWithItsCause(t *testing.T) {
+	e := newEnv(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.WriteFile(e.src+"/go.mod", []byte("module example.test/m\n\ngo 1.22\n"), 0o600))
+	must(os.WriteFile(e.src+"/go.sum", []byte("example.test/a v1.0.0 h1:"+strings.Repeat("x", 2<<20)+"\n"), 0o600))
+	fa, in, done, _ := startWorkerWith(t, &testHandler{script: "true"}, staticEnvironment)
+	fa.inputs = nodeproto.InputsSkip
+	fa.hello(e)
+	must(fa.conn.Send(localJob(e)))
+	if c := waitComplete(t, fa); c.Outcome != "succeeded" || len(fa.inputsPayloads()) != 0 {
+		t.Fatalf("unreadable go.sum: %+v, inputs %v", c, fa.inputsPayloads())
+	}
+	fa.mu.Lock()
+	logged := ""
+	for _, m := range fa.msgs {
+		if l, ok := m.(*workerproto.Log); ok && l.Code == "inputs_unidentified" {
+			logged = l.Message
+		}
+	}
+	fa.mu.Unlock()
+	if logged != "go_module_facts:"+govet.FactsGoSumLineTooLong+" module ." {
+		t.Fatalf("log %q", logged)
+	}
+	in.Close()
+	<-done
 }
 
 func contains(list []string, s string) bool {

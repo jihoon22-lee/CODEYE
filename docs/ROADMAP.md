@@ -42,7 +42,7 @@
 | 보고서 | 저장 보고서의 남은 규칙 의존: 비교·추세(`ComputeSummary`, fingerprint 규칙)와 PR 댓글(제외 표지)이 지금 코드의 규칙으로 옛 리비전을 읽는다. 생성기 판으로 고정하거나 저장값을 쓰게 하기. 렌더러가 취소를 받지 않아 `codeye report verify`의 시간 상한에 걸린 렌더링은 프로세스가 끝날 때까지 남는다 | 없음 |
 | 보고서 | 발견에서 만든 GitHub 이슈의 실제 표시 확인(멘션·참조·링크가 끊기는지 실제 GitHub의 렌더링으로), SARIF를 GitHub code scanning에 올렸을 때의 경보 대응 확인 | 실제 GitHub 쓰기는 소유자의 허락 |
 | 실행 | Go 빌드 캐시의 남은 부분: 프로젝트마다 작업 사본 경로를 고정해 프로젝트 자신의 패키지도 캐시를 다시 쓰게 하기(지금은 표준 라이브러리와 의존성만 다시 쓴다. 프로젝트별로 실행을 차례로 돌려야 한다), Windows에서 잠금·정리·경로 가림의 실제 확인 | 없음 |
-| 실행 | go vet 저장 stream 순서의 남은 부분: 의존 모듈이 없는 모듈에서 go 명령이 패키지 묶음과 따로 찍는 줄(`go: downloading …`, `module lookup disabled`)의 위치와 `go list`의 stdout·stderr 순서는 실행마다 다를 수 있다([빈 모듈 캐시에서 본 기존 비결정성](ANALYZERS.md#go-빌드-캐시)). 패키지 묶음의 순서는 저장 전에 고정한다 | 없음 |
+| 실행 | go 저장 stream 순서의 남은 부분: 머리줄 묶음 뒤에 go 명령이 찍은 `go: downloading` 아닌 줄의 위치, go vet task의 `go.list` stdout, Staticcheck·errcheck task의 `go list` stream은 실행마다 다를 수 있다([저장하는 순서](ANALYZERS.md#go-vet)). 패키지 묶음, `go: downloading` 줄, 머리줄 앞 줄의 순서는 `go.vet`과 `go.list` stderr에서 저장 전에 고정한다 | 없음 |
 | 실행 | 받기를 끈 노드의 의존성 없음의 남은 부분: Rust(빈 `CARGO_HOME`의 crate 없음)와 tsc·type-aware ESLint(`node_modules` 없음)는 아직 `dependency_unavailable`로 실패해 예약 실행이 생략되지 않는다. 받기를 끈 job에서는 노드 쪽 의존성을 읽지 않아 결과가 소스로 정해지므로, 받기를 끈 판별과 도구별로 오류가 모두 의존성 없음인지의 판별만 더하면 Go(`go_modules_not_cached`, A112)처럼 미지원으로 끝낼 수 있다 | 없음 |
 | 실행 | 저장소 설정 파일(`.codeye.yml`)의 제외 경로·끌 규칙·범위. 권한은 바꾸지 못한다 | 없음(비교 측정은 끝났다) |
 | 설치·운영 | GitHub 권한 확인의 남은 부분: 실제 fine-grained 토큰과 설치 토큰으로 응답 헤더 동작 확인, 프로젝트 소유자용 저장소별 권한 보기. App 설치가 준 권한과 필요한 권한의 대조는 App 인증정보(GitHub 연결(App))가 생긴 뒤에 한다 | 실제 토큰 확인은 소유자의 허락 |

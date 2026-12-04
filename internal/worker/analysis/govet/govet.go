@@ -350,8 +350,11 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 			return nil, false
 		}
 		res := runner.Run(ctx, spec(args...))
-		if name == execVet {
+		switch name {
+		case execVet:
 			orderVetStreams(&res)
+		case execList:
+			orderStderr(&res)
 		}
 		e, err := analysis.WriteExecution(dirs["exec"], name, res)
 		if err != nil {
@@ -396,7 +399,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	}
 
 	in.Drift = workspaceDrift(workspace, files, modules, pt.ModuleDir)
-	in.ModulesNotCached = h.ModulesNotCached(job, pt.ModuleDir, prepared)
+	in.ModulesNotCached = h.ModulesNotCached(job, pt.ModuleDir, prepared, Outputs(in.List, in.Vet)...)
 	snapshotDir := job.Snapshot.SnapshotDir
 	in.Lines = func(rel string) (int, string, bool) {
 		b, err := readSnapshotFile(snapshotDir, rel)
