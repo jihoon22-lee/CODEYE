@@ -257,6 +257,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 
 - controller가 대상 호스트의 플랫폼 GitHub 인증정보(없으면 익명)으로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽어 run에 한 번 고정한다(`runs.pull_request`, 바꾸지 않는다). 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
 - `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면과 `codeye up --comment`는 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시킨다.
+- `analysis.ignore_repository_settings`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않고 보고서 `repository_settings.state`가 `ignored_by_project`다. 끄면(기본) 파일을 적용한다. 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다. 노드 작업에는 켤 때만 같은 이름의 필드로 실린다([저장소 설정](REPORT.md#저장소-설정), A114).
 - 결과 댓글을 남기는 run은 변경 줄 위의 조치 항목을 검토 하나의 줄 댓글로도 남긴다. 상한은 프로젝트 `analysis.inline_comment_limit`(정수 0~50, 없으면 10, 0이면 끔, 10이 아닐 때만 저장)이고 게시·재시도 때의 현재 값을 쓴다. 범위 밖 값은 422 `VALIDATION_FAILED`다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
 - idempotency 비교는 보낸 body로만 한다. 같은 키의 반복은 GitHub에 다시 묻지 않고 같은 run을 준다. 새 push 뒤의 새 분석은 새 키(새 run)다.
 - 거절: 승인된 GitHub API를 사용할 수 없는 프로젝트는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).

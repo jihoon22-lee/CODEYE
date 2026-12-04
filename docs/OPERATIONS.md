@@ -431,6 +431,8 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
 UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pull_request ? 'body';
 ```
 
+**저장소 설정 파일과 이전 배포판.** 보고서 생성기 34부터 워커는 result manifest에 저장소 설정 기록(`repository_settings`)을 늘 싣고, 프로젝트 분석 선택에 `ignore_repository_settings`가 생겼다([A114](DECISIONS.md)). controller를 노드보다 먼저 올린다. 이전 controller는 result manifest를 엄격하게 읽으므로 새 워커의 result manifest를 거절하고, 그 run의 보고서는 DB task 행만으로 만들어진다(`result_manifest_rejected`). controller만 되돌릴 때는 노드도 함께 되돌린다. 이전 controller는 분석 선택도 엄격하게 읽으므로 `ignore_repository_settings: true`를 저장한 프로젝트의 선택 전체를 꺼짐(모두 `false`)으로 읽는다. 되돌리기 전에 그 프로젝트들의 **저장소 설정 파일 적용**을 눌러 스위치를 끄면 필드가 저장되지 않는다. DB 변경은 없다.
+
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB는 이전 바이너리가 읽지 못할 수 있다. 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
 **controller를 먼저 올린다.** 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 새 배포판으로 올리고 노드를 그 뒤에 올린다. controller는 claim 응답의 `job.source_excerpt_editions`로 자기 보고서 생성기가 읽는 표시용 발췌 묶음의 판을 알린다. 워커는 거기에 있는 판만 쓰고, 이 필드가 없는 이전 controller에는 이전 판(창 128개 이하)만 쓴다. 그래서 새 노드가 이전 controller에 붙어도 발췌가 사라지지 않는다. 반대로 controller만 이전 배포판으로 되돌리면 새 판의 묶음은 읽지 못한다. 그런 보고서에는 일반 한계 `controller_holds_no_snapshot_bytes`가 아니라 `source_excerpts_unreadable:<이유>`가 붙는다(`edition_unknown`은 워커가 더 새것이라는 뜻이다). [근거 발췌](REPORT.md#근거-발췌와-문서-대조)

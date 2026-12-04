@@ -305,9 +305,10 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 1. intent `source_acquire_started`.
 2. 소스 확보, 또는 고정 snapshot이면 `Load`+`CloneWorkspace`. 고정 snapshot은 다시 가져오지 않는다. 보유하지 않으면 `snapshot_unavailable`이다. PR 실행은 확보할 때 merge base부터 head까지의 변경을 계산해 스냅샷 옆 `change-context.json`에 두고, 고정 snapshot의 재시도는 그 파일을 읽는다. 계산은 자기 제한시간과 크기 한도를 따로 갖고, 한도에 걸린 Git 단계는 프로세스 그룹 정리를 확인한 뒤 변경 내용 없음(`time_budget`·`history_too_large`)으로 끝나 스냅샷 취득을 실패시키지 않는다. 정리를 확인하지 못하면(Linux가 아닌 OS 포함) 다른 Git 명령처럼 `recovery_required`다([PR 변경 내용](REVIEW.md#pr-변경-내용)).
 3. intent done → `inputs_identified` 이벤트(소스 내용과 분석 환경의 digest) → `source_manifest` artifact → `snapshot_fixed` 이벤트. controller가 생략(`skip`)이라고 답하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
-4. `Plan` → `task_created` × n → `run_advance running`.
-5. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
-6. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
+4. 저장소 설정 파일(`.codeye.yml`, A114)을 읽는다. 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다). 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다. 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 모델 검토의 보기와 보고서 생성기의 분류에 쓰인다. 기록은 result manifest의 `repository_settings`에 남는다. 설정 파일은 소스 내용 digest에, 스위치는 분석 환경 digest의 작업 필드에 들어 생략 판단에 반영된다.
+5. `Plan` → `task_created` × n → `run_advance running`.
+6. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
+7. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
 
 ### 분석기 동시 실행
 

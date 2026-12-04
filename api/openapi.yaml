@@ -2575,6 +2575,12 @@ components:
           description: >-
             결과 댓글을 남기는 pull request run이 변경 줄에 남기는 줄 댓글(한 번의 review)의 최대 발견 수. 0이면 줄 댓글을 남기지 않는다.
             없으면 10이고 10이 아닐 때만 저장한다. 결과 댓글을 남기지 않는 run은 줄 댓글도 남기지 않는다(docs/GITHUB.md#변경-줄-댓글, 결정 A104).
+        ignore_repository_settings:
+          type: boolean
+          default: false
+          description: >-
+            true이면 이 프로젝트의 run이 저장소 루트의 .codeye.yml을 적용하지 않는다(보고서 repository_settings.state가 ignored_by_project).
+            없으면 false(적용)이고 true일 때만 저장한다(docs/REPORT.md#저장소-설정, 결정 A114).
       example: {send_source_to_model: true, run_build_scripts: false, comment_on_pull_request: true, omit_comment_report_link: true, inline_comment_limit: 5}
     ProjectCreate:
       type: object
