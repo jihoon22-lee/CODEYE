@@ -83,6 +83,48 @@ var builder31Outputs = map[string]map[string]string{
 	},
 }
 
+// testdata/builder32 holds the examples as builder 32 published them (the
+// examples of the release before the pull-request change scope).
+// builder32Outputs are what this release renders for them.
+var builder32Outputs = map[string]map[string]string{
+	"report.json": {
+		"markdown-summary":           "6623259fa999ed7155193dc445da3630f2b05f67582a4ad6dba17bf721c49252",
+		"html-summary":               "2cd5bd20b3114908c17e36f133065227da22e49c6e572decf985bb1fd8b6ba00",
+		"markdown-full":              "949614f95892e76ae42f36643f05c25117172cf19d47170df57984de9538d707",
+		"html-full":                  "d6cc89d980ac63ac2a8c2d60f67ddf87f816df28e860730ece63dbe625a9edde",
+		"json-code":                  "f3d0690d26d297d178dbf302ac9e6d7d96381ab7392351d9a0fe3e7b87766f1c",
+		"json-code-free":             "4a376265a0c965e59745987fb8187d669dbf21762c4f2003b0c6962b7a7d1094",
+		"markdown-summary-code-free": "c045c80e4a0df4eaee9e15b377988f07155c3420fae4853bdb9421414af445e9",
+		"html-summary-code-free":     "7e01dd9a17393760b4620c0a99ef26d8ba41277e7c0feecdeec18d837470392e",
+		"markdown-full-code-free":    "46884767bbd7ec70875e85f464087b20264c4fbc445376fce0f62da425d12d15",
+		"html-full-code-free":        "4d6abd4d425e641806d7555457188dd3df6ddbf49f33369aef10cf7727de10f2",
+	},
+	"report-slices.json": {
+		"markdown-summary":           "18078227fe2c8ff73e419b038832bdcf8d5c4bf538bf36911518c3bde8941ee2",
+		"html-summary":               "0cbbbd8872684dcb3f1714c266c8e120eb2f2b86e8c6458fe4c647027ab99b5a",
+		"markdown-full":              "754402897bb42902ae5701d3cd72eefa6ffdc06178a2407abe88d7782a029131",
+		"html-full":                  "d48296e69021a97d66888965bdafcce2ffdd6e5dd7bc5dcdaf07691f9cac1afd",
+		"json-code":                  "ca7c1050798b7a4588298a27a86bf556f3e9740bb7e0c22f4d96fd254be28202",
+		"json-code-free":             "11213a8b85493ffa76d38427925fba35ec1211435514c4434b063bb3c25a6c81",
+		"markdown-summary-code-free": "62cb92fb91f3928fe531a9cf3574dd8ed7a9f349fa9083c74b86451f737f192d",
+		"html-summary-code-free":     "fc93a9aa38125f7de85ce0ceaf4506d223f9c881a05c86bd3ca13fa05ae9fd0a",
+		"markdown-full-code-free":    "9adaae0acbc2af164906b29a8a3ace199416db3ce6aaafbf9248b4f266d89327",
+		"html-full-code-free":        "2c9de75b6c8e507ac8dd2e2979114a5b61288b557de8cf0eade622af7b725d97",
+	},
+	"report-pull-request.json": {
+		"markdown-summary":           "5d5cd3b26269db005485ee76f6bd362007b124e45e90aea8f39bee343d080862",
+		"html-summary":               "2723c4dcdb5db2f156e18096b66505c1b91058adbc213aa50c5f910c779016f0",
+		"markdown-full":              "a4e2818b4f6ba71a516686b28b39665999c65519b35fb35258ead77c10a510f5",
+		"html-full":                  "785e61bf2a7cfcfb1a3d41ab1b97755d0367e67e20a5a6a84be587f43d9672ef",
+		"json-code":                  "bdbe8a072ae03b09007be8f8fc55cb35995ce7eaf432f79298f492884f9c293a",
+		"json-code-free":             "a4a76d11a459d8b0d086a7546b003c2df245d7beb240c5e8993f4e99b9147a54",
+		"markdown-summary-code-free": "9a8824a2db65171ec41526c83504076d52485f97d15e2b5c35e4826f96e1d3ef",
+		"html-summary-code-free":     "91954f7fda64e07069a16715a18556212ae1a5f60e8f467e9eb204afcb68a7b5",
+		"markdown-full-code-free":    "edbabc34ff05f07215f2784677e0a647b8bafc58df4ac1583f28a8ac455104ba",
+		"html-full-code-free":        "9c24bd48ee498173d1c6c5c3e27fb9dccc574db5289cca0a62dddbe2d551cea4",
+	},
+}
+
 // storedRevision is a pinned revision as the database holds it: the bytes a
 // reader passes to Unmarshal.
 type storedRevision struct {
@@ -98,7 +140,7 @@ func storedRevisions(t *testing.T) []storedRevision {
 	for _, set := range []struct {
 		builder string
 		outputs map[string]map[string]string
-	}{{"19", builder19Outputs}, {"23", builder23Outputs}, {"28", earlierBuilderOutputs}, {"29", builder29Outputs}, {"30", builder30Outputs}, {"31", builder31Outputs}} {
+	}{{"19", builder19Outputs}, {"23", builder23Outputs}, {"28", earlierBuilderOutputs}, {"29", builder29Outputs}, {"30", builder30Outputs}, {"31", builder31Outputs}, {"32", builder32Outputs}} {
 		files, err := filepath.Glob("testdata/builder" + set.builder + "/*.json.gz")
 		if err != nil || len(files) != len(set.outputs) {
 			t.Fatalf("builder %s: %d pinned files for %d pinned outputs (%v)", set.builder, len(files), len(set.outputs), err)
