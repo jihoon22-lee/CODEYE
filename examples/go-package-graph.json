@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1",
   "task_key": "go-vet",
-  "snapshot_manifest_digest": "462797c26ec020cf0ce1ebe198aa7a3d9d0cda29107ff6020de0e51310480f47",
+  "snapshot_manifest_digest": "d1485e88b63fe0d103323f1dcedd728ba4f2b29fec5b2038017e24c87f96066d",
   "go_list_sha256": "53432a0951bf44d8ad0c14913e4fe4c1b18023707fce7dddea67939d913184f5",
   "module": "example.test/probe",
   "module_dir": ".",
