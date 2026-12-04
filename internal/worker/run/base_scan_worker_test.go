@@ -179,7 +179,13 @@ func TestWorkerScansThePullRequestBase(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(first.Snapshot.Root, source.BaseScanFile)); err != nil {
 		t.Fatal(err)
 	}
-	// A pinned retry reads the scan its acquisition stored.
+	// A pinned retry reads the scan its acquisition stored. It runs on a
+	// new worker over the same data root: a worker ignores a job until it
+	// has let the previous attempt go, which may be after complete.
+	in.Close()
+	<-done
+	fa, in, done, _ = startWorker(t, h)
+	gitHello(t, fa, e)
 	retry := job()
 	retry.Snapshot = &workerproto.JobSnapshot{ID: domain.NewID(), ManifestDigest: first.Snapshot.Digest, Root: first.Snapshot.Root}
 	if err := fa.conn.Send(retry); err != nil {
