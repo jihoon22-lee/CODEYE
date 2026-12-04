@@ -344,6 +344,20 @@ def option_digests(roles, options):
     return out
 
 
+def row_call(call):
+    """A report's review call as a pilot row keeps it: its role, task, outcome and pack digest,
+    and its purpose when it is a purpose exchange's (the digest check needs all of them)."""
+    out = {k: call.get(k) for k in ("role", "task_key", "outcome", "pack_sha256")}
+    if call.get("purpose"):
+        out["purpose"] = call["purpose"]
+    return out
+
+
+def option_key(call):
+    """The (role, purpose, whole run) of a row's call, the key of option_digests."""
+    return (call["role"], call.get("purpose") or "", call.get("task_key") == "review." + call["role"])
+
+
 def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=(), options=()):
     """The conditions registered before a paid run with slices (docs/EVALUATION.md#회귀-집합-실행).
 
@@ -416,7 +430,7 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                 also = changed.get(call["role"], {}).get("digest") if re.fullmatch(r"P\d\d", label) and call["role"] in ("investigate", "verify", "leads") else None
                 if optional:
                     # With options on only the selections they imply for this exchange.
-                    key = (call["role"], call.get("purpose") or "", call.get("task_key") == "review." + call["role"])
+                    key = option_key(call)
                     allowed = optional.get(key, set()) | (changed_optional.get(key, set()) if also else set())
                     if call["pack_sha256"] not in allowed:
                         failures.append(f"{label}: {call['role']} {key[1] or 'call'} pack digest {call['pack_sha256']} is not "
@@ -720,10 +734,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
                             {k: v for k, v in t.items() if k in ("key", "status", "reason")}
                             for t in report["tasks"]
                         ],
-                        "review_calls": [
-                            {k: c.get(k) for k in ("role", "outcome", "pack_sha256")}
-                            for c in report["coverage"].get("review_calls", [])
-                        ],
+                        "review_calls": [row_call(c) for c in report["coverage"].get("review_calls", [])],
                         "elapsed_s": round(time.monotonic() - start, 1),
                     }
                     print(

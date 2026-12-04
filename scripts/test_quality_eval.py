@@ -582,6 +582,13 @@ class RegressionPilotCoverageTests(unittest.TestCase):
                 if other[0] == "investigate" and other[1] != key[1]:
                     self.assertNotIn(call["pack_sha256"], allowed[other], (key, other))
             self.assertNotEqual(call["pack_sha256"], roles["investigate"]["digest"])
+        # The report's calls as a pilot row keeps them find their selections (role, purpose, task).
+        report = json.loads((SCRIPTS.parent / "examples/options/report.json").read_text())
+        rows = [self.rp.row_call(c) for c in report["coverage"]["review_calls"]]
+        self.assertTrue(any(r.get("purpose") for r in rows))
+        for r in rows:
+            if r["pack_sha256"] and r["role"] in ("investigate",):
+                self.assertIn(r["pack_sha256"], allowed[self.rp.option_key(r)], r)
         # The second defect exchange replaces the role file without the split as well.
         perspectives = next(c for c in example["calls"] if c.get("purpose") == "defect_perspectives")
         self.assertIn(perspectives["pack_sha256"], self.rp.option_digests(roles, ["model_investigation_perspectives"])[
