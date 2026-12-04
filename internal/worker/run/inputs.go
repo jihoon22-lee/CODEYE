@@ -6,6 +6,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -55,16 +56,21 @@ func jobInputs(job *workerproto.Job) workerproto.Job {
 }
 
 // environmentDigest is the SHA-256 of the canonical JSON of the node's
-// facts (env, from Config.AttemptEnvironment) and the job's choices.
-func environmentDigest(env json.RawMessage, job *workerproto.Job) (string, error) {
+// facts (env, from Config.AttemptEnvironment), the job's choices and the
+// offline module facts of the snapshot's Go modules (goModules).
+func environmentDigest(env json.RawMessage, job *workerproto.Job, goModules []govet.OfflineModuleFacts) (string, error) {
 	if len(env) == 0 {
 		return "", errors.New("no environment facts")
 	}
+	if goModules == nil {
+		goModules = []govet.OfflineModuleFacts{}
+	}
 	doc := struct {
-		Version int             `json:"version"`
-		Node    json.RawMessage `json:"node"`
-		Job     workerproto.Job `json:"job"`
-	}{Version: 2, Node: env, Job: jobInputs(job)}
+		Version   int                        `json:"version"`
+		Node      json.RawMessage            `json:"node"`
+		Job       workerproto.Job            `json:"job"`
+		GoModules []govet.OfflineModuleFacts `json:"go_modules"`
+	}{Version: 3, Node: env, Job: jobInputs(job), GoModules: goModules}
 	encoded, err := json.Marshal(doc)
 	if err != nil {
 		return "", err
@@ -74,6 +80,37 @@ func environmentDigest(env json.RawMessage, job *workerproto.Job) (string, error
 		return "", err
 	}
 	return domain.Digest(canonical), nil
+}
+
+// goModuleFacts are the offline module facts of the attempt's Go modules
+// (docs/ANALYZERS.md#받기를-끈-노드의-없는-모듈): which module versions
+// each module's go.sum names the node's operator module cache holds. The
+// Go analyzers compare their module's digest after a run before they call a
+// missing module a property of the node.
+func (w *worker) goModuleFacts(a *attempt) ([]govet.OfflineModuleFacts, map[string]string, error) {
+	var scope domain.Scope
+	if len(a.job.Scope) > 0 {
+		if err := json.Unmarshal(a.job.Scope, &scope); err != nil {
+			return nil, nil, err
+		}
+	}
+	cache := ""
+	if w.hello != nil {
+		cache = w.hello.GoModCache
+	}
+	facts, err := govet.AttemptModuleFacts(a.snapshot, scope, cache)
+	if err != nil {
+		return nil, nil, err
+	}
+	digests := make(map[string]string, len(facts))
+	for _, f := range facts {
+		d, err := f.Digest()
+		if err != nil {
+			return nil, nil, err
+		}
+		digests[f.Module] = d
+	}
+	return facts, digests, nil
 }
 
 // identifyInputs reports the attempt's inputs and returns whether the
@@ -95,7 +132,12 @@ func (w *worker) identifyInputs(a *attempt) bool {
 		w.log("warn", "inputs_unidentified", "")
 		return false
 	}
-	digest, err := environmentDigest(env, a.job)
+	goModules, goDigests, err := w.goModuleFacts(a)
+	if err != nil {
+		w.log("warn", "inputs_unidentified", "")
+		return false
+	}
+	digest, err := environmentDigest(env, a.job, goModules)
 	if err != nil {
 		w.log("warn", "inputs_unidentified", "")
 		return false
@@ -104,5 +146,8 @@ func (w *worker) identifyInputs(a *attempt) bool {
 	if err != nil {
 		return false
 	}
+	// Only facts the controller recorded with the key let an analyzer call a
+	// missing module the node's.
+	a.goModuleFacts = goDigests
 	return resp.InputsDecision != nil && *resp.InputsDecision == nodeproto.InputsSkip
 }

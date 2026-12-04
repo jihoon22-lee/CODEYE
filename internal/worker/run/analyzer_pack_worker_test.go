@@ -115,6 +115,14 @@ func goAndAnyCatalog(t *testing.T, c *pack.Composite) *pack.Composite {
 // catalog(composite) when catalog is not nil.
 func runPackCatalog(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite) packRun {
 	t.Helper()
+	return runPackInputs(t, files, tools, catalog, nil)
+}
+
+// runPackInputs is runPackCatalog on a worker that reports its analysis
+// inputs with the node facts env and is told to analyse (nil env: the
+// worker reports none).
+func runPackInputs(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite, env func(string) (json.RawMessage, error)) packRun {
+	t.Helper()
 	goExe := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(goExe); err != nil {
 		t.Skip("go toolchain not found at GOROOT/bin")
@@ -144,7 +152,10 @@ func runPackCatalog(t *testing.T, files map[string]string, tools map[string]stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	fa, in, done, _ := startWorker(t, h)
+	fa, in, done, _ := startWorkerWith(t, h, env)
+	if env != nil {
+		fa.inputs = nodeproto.InputsAnalyse
+	}
 	defer func() {
 		in.Close()
 		if code := <-done; code != 0 {

@@ -45,8 +45,11 @@ type attempt struct {
 
 	snapshot   source.Snapshot
 	snapshotID string
-	scratch    string
-	workspace  string // attempt workspace to remove after the attempt
+	// goModuleFacts are the offline module facts recorded with the
+	// analysis inputs (identifyInputs); nil when none were recorded.
+	goModuleFacts map[string]string
+	scratch       string
+	workspace     string // attempt workspace to remove after the attempt
 	// guard restores the workspace to the snapshot after every task; nil
 	// when it could not record the clone (tasks then check drift alone).
 	guard     *source.WorkspaceGuard
@@ -345,7 +348,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if len(job.Scope) > 0 {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
-	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, AllowDependencyFetch: job.AllowDependencyFetch, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
+	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, AllowDependencyFetch: job.AllowDependencyFetch, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
 	if job.Source.Kind == "local" && job.Source.ApprovedRoot != "" {
 		ajob.SourceDir = filepath.Join(job.Source.ApprovedRoot, filepath.FromSlash(job.Source.RelativePath))
 	}

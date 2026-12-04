@@ -357,6 +357,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		}
 	}
 	in.Drift = govet.WorkspaceDrift(workspace, files, modules, pt.Module)
+	in.ModulesNotCached = goh.ModulesNotCached(job, pt.Module, prepared)
 	snapshotDir := job.Snapshot.SnapshotDir
 	in.Lines = func(rel string) (int, string, bool) {
 		b, err := govet.ReadSnapshotFile(snapshotDir, rel)

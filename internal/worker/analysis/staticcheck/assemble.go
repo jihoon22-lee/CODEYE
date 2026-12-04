@@ -67,6 +67,8 @@ type assembleInput struct {
 	Cancelled, Integrity               bool
 	ExtraLimitations                   []string
 	WorkspaceRoots                     []string
+	// ModulesNotCached: govet.Handler.ModulesNotCached for this module.
+	ModulesNotCached bool
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -232,6 +234,8 @@ func assemble(in assembleInput) obsdoc.Document {
 	// go list inventory: the packages staticcheck loads for the same patterns
 	// and build context.
 	toolchain, moduleMissing, dependency, noPackages := false, false, false, false
+	// otherDependency: a dependency error that is not only a disabled lookup.
+	otherDependency := false
 	classify := func(text string) string {
 		switch govet.GoErrorKind(text) {
 		case "toolchain":
@@ -242,6 +246,7 @@ func assemble(in assembleInput) obsdoc.Document {
 			return "module_missing"
 		case "dependency":
 			dependency = true
+			otherDependency = otherDependency || !govet.IsLookupDisabled(text)
 			return "dependency"
 		}
 		return ""
@@ -528,6 +533,10 @@ func assemble(in assembleInput) obsdoc.Document {
 		fail(domain.TaskFailed, ReasonToolchain, obsdoc.ExitConfigurationError)
 	case moduleMissing:
 		fail(domain.TaskFailed, ReasonModuleMissing, obsdoc.ExitConfigurationError)
+	case (dependency || doc.Coverage.Units[PackageDependencyUnavailable] > 0) && in.ModulesNotCached && !otherDependency:
+		// The node does not fetch and its module cache lacks a module go.sum
+		// names (A112, as go vet).
+		fail(domain.TaskUnsupported, govet.ReasonModulesNotCached, obsdoc.ExitConfigurationError)
 	case dependency || doc.Coverage.Units[PackageDependencyUnavailable] > 0:
 		fail(domain.TaskFailed, ReasonDependency, obsdoc.ExitConfigurationError)
 	}

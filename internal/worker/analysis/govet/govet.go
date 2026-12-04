@@ -396,6 +396,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	}
 
 	in.Drift = workspaceDrift(workspace, files, modules, pt.ModuleDir)
+	in.ModulesNotCached = h.ModulesNotCached(job, pt.ModuleDir, prepared)
 	snapshotDir := job.Snapshot.SnapshotDir
 	in.Lines = func(rel string) (int, string, bool) {
 		b, err := readSnapshotFile(snapshotDir, rel)

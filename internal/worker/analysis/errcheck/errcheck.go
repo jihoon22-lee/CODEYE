@@ -111,7 +111,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if err != nil {
 		return pack.Failed("scratch_unavailable")
 	}
-	modcache, _, lim := a.goTool.ModuleCache(job, task.Key, Name, module)
+	modcache, prepared, lim := a.goTool.ModuleCache(job, task.Key, Name, module)
 	if modcache == "" {
 		modcache = filepath.Join(gopath, "pkg", "mod")
 	}
@@ -156,6 +156,12 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		}
 	}
 	outcome.Executions(run.Cancelled, results...)
+	if !outcome.Failed() && list != nil && govet.ListLookupDisabledOnly(list) && a.goTool.ModulesNotCached(job, module, prepared) {
+		// errcheck's loader does not name the cause; the go list it ran
+		// before says every error is a module the node's offline cache
+		// lacks (A112, as go vet).
+		outcome.Fail(domain.TaskUnsupported, govet.ReasonModulesNotCached, obsdoc.ExitConfigurationError)
+	}
 	if !outcome.Failed() && (check == nil || !pack.StreamsComplete(check) || pack.ExitCode(check) > 1 || len(check.Stderr.Data) > 0) {
 		outcome.Fail(domain.TaskFailed, "errcheck_packages_unavailable", obsdoc.ExitExecutionError)
 	}
