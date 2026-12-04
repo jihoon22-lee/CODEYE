@@ -83,6 +83,11 @@ func (s *Store) ConfirmRecovery(ctx context.Context, by Principal, runID string)
 		if err = releaseReservation(ctx, tx, a.ID); err != nil {
 			return rec, err
 		}
+		// The node that ran the attempt learns the confirmation from its
+		// heartbeat answer (operator_recovery.go).
+		if err = recordOperatorRecovery(ctx, tx, a); err != nil {
+			return rec, err
+		}
 		closed, err := closeTasks(ctx, tx, r.ID, a.ID, domain.RunFailed)
 		if err != nil {
 			return rec, err

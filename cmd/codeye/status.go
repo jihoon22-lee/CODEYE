@@ -278,6 +278,16 @@ func writeRetentionText(out io.Writer, r httpapi.RetentionView) {
 		}
 		fmt.Fprintf(out, "retention %s: %s %s at %s, candidates=%d (%d bytes) removed=%d (%d bytes) failed=%d more=%v\n", label, s.Mode, outcome,
 			s.StartedAt.Format(time.RFC3339), s.Candidates, s.CandidateBytes, s.Removed, s.RemovedBytes, s.Failed, s.More)
+		// Attempts on a node that wait for the operator keep their working
+		// copies; after the operator's confirmation reached the node the copies
+		// are released and the reason is operator_confirmed (A110).
+		d := s.Detail
+		if d["attempts_awaiting_operator"]+d["attempts_operator_confirmed"] > 0 {
+			fmt.Fprintf(out, "retention %s: attempts awaiting_operator=%d operator_confirmed=%d, released(operator_confirmed) workspace=%d snapshot=%d retired_agent=%d, kept(awaiting_operator) workspace=%d snapshot=%d retired_agent=%d\n", label,
+				d["attempts_awaiting_operator"], d["attempts_operator_confirmed"],
+				d["workspace_operator_confirmed"], d["snapshot_operator_confirmed"], d["retired_agent_operator_confirmed"],
+				d["workspace_kept_awaiting_operator"], d["snapshot_kept_awaiting_operator"], d["retired_agent_kept_awaiting_operator"])
+		}
 	}
 	sweep("controller", r.Controller)
 	for i := range r.Nodes {
@@ -287,6 +297,12 @@ func writeRetentionText(out io.Writer, r httpapi.RetentionView) {
 			name = "node " + *n.NodeName
 		}
 		sweep(name, &n)
+	}
+	if r.OperatorRecoveriesOpen > 0 {
+		fmt.Fprintf(out, "operator recoveries not acknowledged by their node: %d (codeye run status RUN_ID)\n", r.OperatorRecoveriesOpen)
+		for _, o := range r.OperatorRecoveries {
+			fmt.Fprintf(out, "  run %s attempt %s: %s\n", o.RunID, o.AttemptID, recoveryStateText(o.NodeState, o.NodeCode, o.Verification, o.ProcessesAlive))
+		}
 	}
 	if r.FilesQueued+r.FilesFailed > 0 {
 		fmt.Fprintf(out, "retention files waiting=%d failing=%d\n", r.FilesQueued, r.FilesFailed)

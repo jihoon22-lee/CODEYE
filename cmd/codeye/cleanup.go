@@ -15,6 +15,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
 	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/retention"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
@@ -96,9 +97,11 @@ func parseAge(s string) (time.Duration, error) {
 }
 
 func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
-	var config, artifactDir, agentState, age, format string
-	var apply bool
+	var config, artifactDir, agentState, age, format, closeAttempt string
+	var apply, operatorChecked bool
 	if !parse("cleanup", args, stderr, func(fs *flag.FlagSet) {
+		fs.StringVar(&closeAttempt, "close-recovered-attempt", "", "")
+		fs.BoolVar(&operatorChecked, "operator-checked", false, "")
 		fs.StringVar(&config, "config", "", "")
 		fs.StringVar(&artifactDir, "artifact-dir", "", "")
 		fs.StringVar(&agentState, "agent-state-dir", "", "")
@@ -106,6 +109,17 @@ func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		fs.StringVar(&format, "format", "text", "")
 		fs.BoolVar(&apply, "apply", false, "")
 	}) || (format != "text" && format != "json") {
+		return 2
+	}
+	if closeAttempt != "" {
+		if !domain.ValidID(closeAttempt) || artifactDir != "" || agentState != "" || apply || age != "30d" {
+			fmt.Fprintln(stderr, "--close-recovered-attempt takes an attempt ID and only --config and --operator-checked")
+			return 2
+		}
+		return closeRecoveredAttempt(ctx, config, closeAttempt, operatorChecked, out, stderr)
+	}
+	if operatorChecked {
+		fmt.Fprintln(stderr, "--operator-checked belongs to --close-recovered-attempt")
 		return 2
 	}
 	olderThan, err := parseAge(age)
@@ -323,6 +337,10 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 			}
 		}
 	}
+	// What an operator's confirmation of an attempt released stays removable
+	// by age like any other copy; it is marked so that the output says why
+	// it is no longer kept.
+	agent.MarkOperatorReleased(j, entries, nil, cutoff)
 	retention.Measure(entries, nil)
 	entries, keptEntries := retention.Split(entries)
 	retention.Sort(entries)
@@ -375,7 +393,11 @@ func writeCleanupText(out io.Writer, r cleanupReport) {
 	if n := r.NodeData; n != nil {
 		fmt.Fprintf(out, "  node data: %s %d directories (%d bytes)\n", verb, len(n.Entries), n.Bytes)
 		for _, e := range n.Entries {
-			fmt.Fprintf(out, "    %-13s %s (%s, %d bytes)\n", e.Kind, e.Path, e.ModTime.Format("2006-01-02"), e.Bytes)
+			why := ""
+			if e.Released != "" {
+				why = ", released: " + e.Released
+			}
+			fmt.Fprintf(out, "    %-13s %s (%s, %d bytes%s)\n", e.Kind, e.Path, e.ModTime.Format("2006-01-02"), e.Bytes, why)
 		}
 		if len(n.Kept) > 0 {
 			fmt.Fprintf(out, "  node data kept although old: %d directories (remove them by hand once checked)\n", len(n.Kept))

@@ -150,6 +150,44 @@ type runView struct {
 	// InputsReason is why the run analysed instead of skipping as unchanged
 	// (A97): a code, null when it skipped or has not decided yet.
 	InputsReason *string `json:"inputs_reason"`
+	// OperatorRecoveries lists the operator's confirmations of this run's
+	// attempts and what the node that ran each answered (A110). Absent when
+	// no operator confirmed a recovery of the run.
+	OperatorRecoveries []operatorRecoveryView `json:"operator_recoveries,omitempty"`
+}
+
+// operatorRecoveryView is one confirmation: node_state is pending (the node
+// has not answered), acknowledged (its journal no longer protects the
+// attempt's working copy), recovery_processes_alive, unverifiable or rejected
+// (node_code says why). verification says how the node checked its recorded
+// processes. node_id, node_name and lease_epoch name infrastructure, which
+// the run view shows a project member nowhere else, so only an
+// administrator (and the operator CLI) receives them.
+type operatorRecoveryView struct {
+	AttemptID      string     `json:"attempt_id"`
+	RunID          string     `json:"run_id"`
+	NodeID         string     `json:"node_id,omitempty"`
+	NodeName       *string    `json:"node_name,omitempty"`
+	LeaseEpoch     int64      `json:"lease_epoch,omitempty"`
+	ConfirmedAt    time.Time  `json:"confirmed_at"`
+	NodeState      string     `json:"node_state"`
+	NodeCode       *string    `json:"node_code"`
+	Verification   *string    `json:"verification"`
+	ProcessesAlive int        `json:"processes_alive"`
+	AnsweredAt     *time.Time `json:"answered_at"`
+}
+
+func operatorRecoveryViews(in []postgres.OperatorRecovery, admin bool) []operatorRecoveryView {
+	var out []operatorRecoveryView
+	for _, o := range in {
+		v := operatorRecoveryView{AttemptID: o.AttemptID, RunID: o.RunID, ConfirmedAt: o.ConfirmedAt,
+			NodeState: o.NodeState, NodeCode: o.NodeCode, Verification: o.Verification, ProcessesAlive: o.ProcessesAlive, AnsweredAt: o.AnsweredAt}
+		if admin {
+			v.NodeID, v.NodeName, v.LeaseEpoch = o.NodeID, o.NodeName, o.LeaseEpoch
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // runSkipView explains a skipped run. BasisReport is the basis run's newest
@@ -182,22 +220,22 @@ func (s *Server) getRun(q *request) {
 		s.storeError(q, err)
 		return
 	}
-	writeJSON(q.w, http.StatusOK, runViewOf(v))
+	writeJSON(q.w, http.StatusOK, runViewOf(v, q.session.IsAdmin))
 }
 
 // RunDocument is the GET /runs/{id} body of v, for the operator CLI.
-func RunDocument(v postgres.RunView) any { return runViewOf(v) }
+func RunDocument(v postgres.RunView) any { return runViewOf(v, true) }
 
 // runViewOf is the GET /runs/{id} body; the SSE run.view event carries the
 // same document.
-func runViewOf(v postgres.RunView) runView {
+func runViewOf(v postgres.RunView, admin bool) runView {
 	out := runView{ID: v.ID, ProjectID: v.ProjectID, Status: string(v.Status), Version: v.Version, EventSequence: v.EventSequence, SnapshotID: v.SnapshotID,
 		CreatedAt: v.CreatedAt.UTC(), StartedAt: v.StartedAt,
 		Trigger:              triggerView{Kind: postgres.TriggerManual},
 		Progress:             progressView{Stage: string(v.Status), CompletedTasks: v.CompletedTasks, LastEventAt: v.Stages.LastEventAt, CheckedAt: v.Stages.CheckedAt},
 		RawEvidenceRemovedAt: v.RawEvidenceRemovedAt,
 		PullRequest:          pullRequestViewOf(v.PullRequest),
-		InputsReason:         v.InputsReason}
+		InputsReason:         v.InputsReason, OperatorRecoveries: operatorRecoveryViews(v.OperatorRecoveries, admin)}
 	if k := v.Skip; k != nil {
 		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}
 		if k.BasisReportRevision != nil {

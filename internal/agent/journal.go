@@ -27,7 +27,21 @@ const (
 	RecClaimCounter    = "claim_counter"
 	RecCleanupPending  = "cleanup_pending"
 	RecCleanupAcked    = "cleanup_acked"
+	// RecOperatorConfirmed closes a finished attempt whose cleanup was not
+	// confirmed: an operator confirmed the recovery on the controller and the
+	// node found none of the attempt's recorded processes alive. Method is
+	// how it checked (nodeproto.Verified*) and Counter the identities checked.
+	RecOperatorConfirmed = "operator_confirmed"
+	// RecOperatorAcked records that a heartbeat carried the node's
+	// acknowledgement of the operator's confirmation to the controller, so
+	// compaction may drop the closed attempt once its working copy is gone.
+	RecOperatorAcked = "operator_acked"
 )
+
+// CleanupOperatorConfirmed is the journal's cleanup state of an attempt an
+// operator confirmed (distinct from the node's own "confirmed", so a report
+// can tell who confirmed).
+const CleanupOperatorConfirmed = "operator_confirmed"
 
 // Record is one journal line. Fields are kind-specific; empty ones omitted.
 type Record struct {
@@ -90,15 +104,36 @@ type JAttempt struct {
 	Procs map[int]*JProc
 	// Uncertain is set when a process ended with uncertain cleanup.
 	Uncertain bool
+	// OperatorAcked: the controller has the node's acknowledgement of the
+	// operator's confirmation (RecOperatorAcked).
+	OperatorAcked bool
+	// OperatorConfirmedAt is when the operator's confirmation was journaled
+	// (zero for a journal that predates the record's time). Retention measures
+	// the age of what the confirmation released from the later of this and the
+	// directory's own modification time.
+	OperatorConfirmedAt time.Time
+	// TornSeen: a torn journal tail was cut while this attempt awaited the
+	// operator, so records of it may be missing (compaction marks it).
+	TornSeen bool
 }
 
 // KeepsWorkspace reports whether the attempt's working copy must stay: it
 // has not finished, or it finished without a confirmed cleanup (its run
 // waits for an operator to check that none of its processes is left, and
 // the working copy is part of what they look at). Retention and codeye
-// cleanup never remove such a copy; the operator removes it by hand.
+// cleanup never remove such a copy. An attempt an operator confirmed
+// (OperatorConfirmed) no longer keeps it: the protection ends and the
+// copy is removed by the normal rules (age), never by this call.
 func (a *JAttempt) KeepsWorkspace() bool {
+	if a.Done && a.CleanupState == CleanupOperatorConfirmed {
+		return false
+	}
 	return !a.Done || a.Uncertain || a.CleanupState != "confirmed"
+}
+
+// OperatorConfirmed reports whether an operator closed the attempt.
+func (a *JAttempt) OperatorConfirmed() bool {
+	return a.Done && a.CleanupState == CleanupOperatorConfirmed
 }
 
 // Report is a pending cleanup report.
@@ -125,11 +160,20 @@ type Journal struct {
 	ClaimCounters map[string]int64
 	Pending       map[string]*Report
 	Torn          bool
+	// ClosedKeep bounds how long compaction keeps an attempt an operator
+	// closed whose acknowledgement never reached the controller (the agent
+	// sets it to its retention age).
+	ClosedKeep time.Duration
+	// beforeAppend lets a test make a write fail.
+	beforeAppend func(Record) error
 }
+
+// DefaultClosedKeep is ClosedKeep unless the agent sets another.
+const DefaultClosedKeep = 30 * 24 * time.Hour
 
 // OpenJournal opens (creating 0600) and replays path.
 func OpenJournal(path string) (*Journal, error) {
-	j := &Journal{path: path}
+	j := &Journal{path: path, ClosedKeep: DefaultClosedKeep}
 	j.reset()
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -219,6 +263,8 @@ func (j *Journal) apply(r Record) {
 	case RecIntent:
 		a := j.attempt(r.AttemptID)
 		switch r.Intent {
+		case "journal_torn":
+			a.TornSeen = true
 		case "source_acquire_started":
 			a.SourceOpen = true
 		case "source_acquire_done":
@@ -261,6 +307,17 @@ func (j *Journal) apply(r Record) {
 		j.Pending[r.AttemptID] = &Report{AttemptID: r.AttemptID, WorkerID: r.WorkerID, Epoch: r.Epoch, CleanupState: r.CleanupState, Method: r.Method, VerifiedAt: r.VerifiedAt}
 	case RecCleanupAcked:
 		delete(j.Pending, r.AttemptID)
+	case RecOperatorConfirmed:
+		// Only a finished attempt can be closed; a record for an unknown or
+		// unfinished one (a replay of a journal cut off before it) is ignored.
+		if a := j.Attempts[r.AttemptID]; a != nil && a.Done {
+			a.CleanupState = CleanupOperatorConfirmed
+			a.OperatorConfirmedAt = r.At
+		}
+	case RecOperatorAcked:
+		if a := j.Attempts[r.AttemptID]; a != nil && a.OperatorConfirmed() {
+			a.OperatorAcked = true
+		}
 	}
 }
 
@@ -278,6 +335,11 @@ func (j *Journal) Append(r Record) error {
 	defer j.mu.Unlock()
 	if j.f == nil {
 		return errors.New("journal closed")
+	}
+	if j.beforeAppend != nil {
+		if err := j.beforeAppend(r); err != nil {
+			return err
+		}
 	}
 	if _, err := j.f.Write(b); err != nil {
 		return err
@@ -320,7 +382,10 @@ func (j *Journal) Compact() error {
 	// (its exit is the positive evidence reconciliation needs).
 	needed := map[string]bool{}
 	for _, a := range j.Attempts {
-		if !a.Done {
+		// An attempt awaiting the operator keeps its worker's record: the
+		// worker may still be alive, and the check made when the operator
+		// confirms looks at it.
+		if !a.Done || a.KeepsWorkspace() {
 			needed[a.WorkerID] = true
 		}
 	}
@@ -344,26 +409,49 @@ func (j *Journal) Compact() error {
 				if a.Uncertain || state == "" {
 					state = "uncertain"
 				}
+			} else if a.OperatorConfirmed() {
+				// The confirmation is its own record (with its time), after a
+				// Done record that keeps what the attempt's end was.
+				state = "uncertain"
+				if !a.OperatorAcked && now.Sub(a.OperatorConfirmedAt) < j.ClosedKeep {
+					// Its answer has not reached the controller: kept even when the
+					// working copy is gone, so a restart answers the next offer from
+					// the journal (acknowledged) instead of "unknown attempt". After
+					// ClosedKeep it goes (the answer is not coming).
+				} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
+					continue
+				}
 			} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
 				continue
 			}
-			recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch},
-				Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})
+			if a.KeepsWorkspace() {
+				// The process identities stay so that the check made when an
+				// operator confirms the recovery still has what to look at.
+				recs = appendProcRecords(recs, now, a)
+				if a.SourceOpen {
+					recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
+				}
+				if a.TornSeen || j.Torn {
+					// Cutting the torn tail below loses records of every attempt
+					// that awaits the operator; remember that it happened.
+					recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "journal_torn"})
+				}
+			}
+			recs = append(recs, Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			if a.OperatorConfirmed() {
+				recs = append(recs, Record{Kind: RecOperatorConfirmed, At: a.OperatorConfirmedAt, AttemptID: a.ID, WorkerID: a.WorkerID, Epoch: a.Epoch, Method: "compacted"})
+			}
+			if a.OperatorAcked {
+				recs = append(recs, Record{Kind: RecOperatorAcked, At: now, AttemptID: a.ID})
+			}
 			continue
 		}
 		recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})
 		if a.SourceOpen {
 			recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
 		}
-		for ord, p := range a.Procs {
-			recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "task_exec_started", TaskKey: p.TaskKey, Ordinal: ord})
-			if p.Started {
-				recs = append(recs, Record{Kind: RecProcessStarted, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, PID: p.PID, StartTime: p.StartTime, PGID: p.PGID, Containment: p.Containment})
-			}
-			if p.Ended {
-				recs = append(recs, Record{Kind: RecProcessEnded, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, Cleanup: p.Cleanup})
-			}
-		}
+		recs = appendProcRecords(recs, now, a)
 	}
 	for _, p := range j.Pending {
 		recs = append(recs, Record{Kind: RecCleanupPending, At: now, AttemptID: p.AttemptID, WorkerID: p.WorkerID, Epoch: p.Epoch, CleanupState: p.CleanupState, Method: p.Method, VerifiedAt: p.VerifiedAt})
@@ -424,6 +512,20 @@ func (j *Journal) Compact() error {
 	return nil
 }
 
+// appendProcRecords re-emits the task process records of a.
+func appendProcRecords(recs []Record, now time.Time, a *JAttempt) []Record {
+	for ord, p := range a.Procs {
+		recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "task_exec_started", TaskKey: p.TaskKey, Ordinal: ord})
+		if p.Started {
+			recs = append(recs, Record{Kind: RecProcessStarted, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, PID: p.PID, StartTime: p.StartTime, PGID: p.PGID, Containment: p.Containment})
+		}
+		if p.Ended {
+			recs = append(recs, Record{Kind: RecProcessEnded, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, Cleanup: p.Cleanup})
+		}
+	}
+	return recs
+}
+
 func syncDir(dir string) {
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
@@ -433,7 +535,7 @@ func syncDir(dir string) {
 
 // ReadJournal replays path read-only (diagnostics/tests); it never truncates.
 func ReadJournal(path string) (*Journal, error) {
-	j := &Journal{path: path}
+	j := &Journal{path: path, ClosedKeep: DefaultClosedKeep}
 	j.reset()
 	f, err := os.Open(path)
 	if err != nil {

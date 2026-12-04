@@ -492,7 +492,14 @@ type RetentionOverview struct {
 	// Deletions counts project deletions by state (running, failed).
 	DeletionsRunning int64
 	DeletionsFailed  int64
+	// OperatorRecoveries are the operator confirmations a node has not
+	// acknowledged (total, then the newest up to a bound).
+	OperatorRecoveriesOpen  int64
+	OperatorRecoveriesItems []OperatorRecovery
 }
+
+// operatorRecoveriesShown bounds the confirmations the overview lists.
+const operatorRecoveriesShown = 20
 
 // RetentionOverview reads the latest sweeps (an administrator or the
 // operator CLI: the caller checks).
@@ -519,6 +526,19 @@ func (s *Store) RetentionOverview(ctx context.Context) (RetentionOverview, error
 		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM retention_files WHERE failed_at IS NULL),(SELECT count(*) FROM retention_files WHERE failed_at IS NOT NULL),
 			(SELECT count(*) FROM project_deletions WHERE state='running'),(SELECT count(*) FROM project_deletions WHERE state='failed')`).
 			Scan(&o.FilesQueued, &o.FilesFailed, &o.DeletionsRunning, &o.DeletionsFailed)
+		if err != nil {
+			return o, err
+		}
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM attempt_operator_recoveries WHERE node_state<>'acknowledged'").Scan(&o.OperatorRecoveriesOpen); err != nil {
+			return o, err
+		}
+		if o.OperatorRecoveriesOpen > 0 {
+			rows, err := tx.Query(ctx, "SELECT "+operatorRecoveryColumns+operatorRecoveryFrom+" WHERE r.node_state<>'acknowledged' ORDER BY r.confirmed_at DESC,r.attempt_id LIMIT $1", operatorRecoveriesShown)
+			if err != nil {
+				return o, err
+			}
+			o.OperatorRecoveriesItems, err = pgx.CollectRows(rows, scanOperatorRecovery)
+		}
 		return o, err
 	})
 }

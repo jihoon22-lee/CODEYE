@@ -24,7 +24,11 @@ import (
 // operator, or unknown to the journal); a snapshot copy without a digest
 // while an attempt awaits the operator; a retired agent directory whose
 // journal does not show every attempt confirmed; a directory that cannot be
-// read. Also never removed: a snapshot copy while
+// read. An attempt an operator confirmed and the node closed in its journal
+// (operator_confirmed, operator_recovery.go) no longer keeps anything: its
+// working copy, and the undigested snapshot copies while no other attempt
+// awaits, go by the same rules and are counted as released
+// (<kind>_operator_confirmed). Also never removed: a snapshot copy while
 // any attempt runs on this agent (its copy is not named anywhere a sweep
 // could check, so all are kept: detail snapshots_kept_busy); a snapshot copy
 // the controller says an unfinished run still needs (snapshots_kept_needed).
@@ -156,6 +160,16 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 	// pause its claims or walk for long): what it did not reach waits.
 	budget := &retention.Budget{Until: time.Now().Add(retentionScanBudget), Files: retentionScanFiles}
 	rule, awaiting := ag.workspaceRule()
+	var confirmedAttempts, waitingAttempts int
+	if ag.journal != nil {
+		ag.journal.With(func(j *Journal) { confirmedAttempts, waitingAttempts = OperatorConfirmedAttempts(j) })
+	}
+	if waitingAttempts > 0 {
+		rep.Detail["attempts_awaiting_operator"] = int64(waitingAttempts)
+	}
+	if confirmedAttempts > 0 {
+		rep.Detail["attempts_operator_confirmed"] = int64(confirmedAttempts)
+	}
 	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, rule, budget)
 	if err == nil {
 		var retired []retention.Entry
@@ -177,6 +191,15 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 			if e.Kind == retention.KindSnapshot && e.Kept == "" && digestOf[e.Path] == "" {
 				entries[i].Kept = retention.KeptAwaitingOperator
 			}
+		}
+	}
+	// What an operator's confirmation released is counted with its reason.
+	if ag.journal != nil {
+		ag.journal.With(func(j *Journal) { MarkOperatorReleased(j, entries, digestOf, cutoff) })
+	}
+	for _, e := range entries {
+		if e.Kept == "" && e.Released != "" {
+			rep.Detail[retention.ReleasedKey(e.Kind, e.Released)]++
 		}
 	}
 	entries, kept := retention.Split(entries)
