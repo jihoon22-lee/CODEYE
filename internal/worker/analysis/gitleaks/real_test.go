@@ -81,18 +81,23 @@ func TestRealGitleaksFindsWithoutValues(t *testing.T) {
 	if rp := doc.RulePack; rp.RepositoryConfig != obsdoc.RepoConfigHonored || rp.SourceSuppressions != obsdoc.SuppressDisabled || len(rp.ConfigFiles) != 1 || rp.ConfigFiles[0].Path != ".gitleaksignore" {
 		t.Fatalf("rule pack %+v", rp)
 	}
+	// The default allowlist files are no findings; the read check (A117)
+	// screens them under other names: the three holding the value are
+	// flagged and not processed, .gitleaks.toml is read and clean.
 	for _, p := range []string{"go.sum", "package-lock.json", "vendor/modules.txt", ".gitleaks.toml"} {
-		if !Allowlisted(p) || slices.Contains(doc.Coverage.ProcessedPaths, p) {
+		if !Allowlisted(p) || slices.Contains(doc.Coverage.ProcessedPaths, p) != (p == ".gitleaks.toml") {
 			t.Fatalf("%s: allowlist replica or processed paths disagree with gitleaks", p)
 		}
 	}
-	if want := []string{".gitleaksignore", "README.md", "config/settings.yaml", "main.go", "src/allow.py", "src/app.py", "src/ignored.py"}; !slices.Equal(doc.Coverage.ProcessedPaths, want) {
+	if want := []string{".gitleaks.toml", ".gitleaksignore", "README.md", "config/settings.yaml", "main.go", "src/allow.py", "src/app.py", "src/ignored.py"}; !slices.Equal(doc.Coverage.ProcessedPaths, want) {
 		t.Fatalf("processed %v", doc.Coverage.ProcessedPaths)
 	}
-	if doc.Coverage.Units[UnitAllowlisted] != 4 || doc.Coverage.Units[UnitEmpty] != 1 || doc.Coverage.Units[UnitNotText] != 1 || !slices.Contains(doc.Limitations, LimHistoryNotScanned) || !slices.Contains(doc.Limitations, LimIgnoreFileHonored) {
+	if u := doc.Coverage.Units; u[UnitFlaggedAllowlist] != 3 || u[UnitScreenedAllowlist] != 1 || u[UnitAllowlisted] != 0 || u[UnitScannedText] != 7 || u[UnitEmpty] != 1 || u[UnitNotText] != 1 || len(u) != 5 ||
+		!slices.Contains(doc.Limitations, LimHistoryNotScanned) || !slices.Contains(doc.Limitations, LimIgnoreFileHonored) || !slices.Contains(doc.Limitations, LimAllowlistFlagged) ||
+		slices.Contains(doc.Limitations, LimFilesNotShownRead) || slices.Contains(doc.Limitations, LimPiecesRead) || doc.Target.Properties[PropReadProof] != ReadProofMarkedPieces {
 		t.Fatalf("coverage %+v limitations %v", doc.Coverage, doc.Limitations)
 	}
-	scan := rr.specs[len(rr.specs)-1]
+	scan := rr.specs[len(rr.specs)-2]
 	joined := strings.Join(scan.Args, " ")
 	if !strings.HasPrefix(joined, "dir ") || !strings.HasSuffix(joined, " -- .") || slices.Contains(scan.Args, "--follow-symlinks") {
 		t.Fatalf("scan argv %v", scan.Args)
@@ -122,7 +127,7 @@ func TestRealGitleaksScopedRoots(t *testing.T) {
 	anypacktest.AssertAbsent(t, secret, "envelope", raw)
 	anypacktest.AssertTreeAbsent(t, secret, fx.Job.Scratch)
 	anypacktest.AssertResultAbsent(t, secret, res)
-	if res.Status != domain.TaskSucceeded || len(doc.Executions) != 3 || doc.Executions[1].Name != execName(0, 2) || doc.Executions[2].Name != execName(1, 2) {
+	if res.Status != domain.TaskSucceeded || len(doc.Executions) != 4 || doc.Executions[1].Name != execName(0, 2) || doc.Executions[2].Name != execName(1, 2) || doc.Executions[3].Name != execRead {
 		t.Fatalf("%s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Executions)
 	}
 	// The root .gitleaksignore is outside both scan roots: src/ignored.py is

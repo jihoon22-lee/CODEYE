@@ -155,6 +155,21 @@ const (
 // fixed templates without secret material (docs/ANALYZERS.md).
 func (a Analyzer) IsSecrets() bool { return a.Purpose == PurposeSecrets }
 
+// Read proof of a secrets envelope (target.properties, A117): with
+// PropReadProof = ReadProofMarkedPieces, coverage.processed_paths are the
+// files the analyzer showed it read whole (and its screen did not flag),
+// and the review withholds the other non-empty files of the task's scope.
+const (
+	PropReadProof         = "read_proof"
+	ReadProofMarkedPieces = "marked_pieces"
+)
+
+// ReadProven reports a secrets envelope whose processed_paths are shown
+// read (PropReadProof).
+func (d Document) ReadProven() bool {
+	return d.Analyzer.IsSecrets() && d.Target.Properties[PropReadProof] == ReadProofMarkedPieces
+}
+
 // Component is a versioned adapter or parser implementation.
 type Component struct {
 	ID      string `json:"id"`
