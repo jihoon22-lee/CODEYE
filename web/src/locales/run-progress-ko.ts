@@ -133,6 +133,35 @@ export const runProgressKo = {
     note: '확인하기 전에는 다시 실행하지 않습니다. 같은 컴퓨터에서 이전 작업이 계속 돌고 있으면 새 작업과 겹칠 수 있기 때문입니다.',
   },
 
+  // The operator's recovery confirmations of this run (operator_recoveries of GET /runs/{id}) and
+  // what the node that ran each attempt answered. The node appears only when the server sent it
+  // (administrators).
+  operatorRecoveries: {
+    title: '중단 확인과 노드의 답',
+    intro: '사람이 이 실행의 시도가 멈췄다고 확인한 기록입니다. 그 시도를 맡았던 노드가 확인을 받아 남은 프로세스가 없음을 검사하기 전까지는 그 노드의 작업 사본을 지우지 않고 보호합니다.',
+    confirmed: (when: string) => `${when}에 확인`,
+    answered: (when: string) => `노드의 답 ${when}`,
+    attempt: '시도',
+    node: (name: string) => `노드 ${name}`,
+    leaseEpoch: (epoch: number) => `lease epoch ${epoch}`,
+    states: {
+      pending: '노드가 아직 이 확인을 받지 않았습니다. 받을 때까지 작업 사본은 보호됩니다.',
+      acknowledged: '노드가 확인을 받았습니다. 작업 사본의 보호가 끝났고, 확인 시각부터 보존 정리 기간이 지나면 지울 수 있습니다.',
+      unverifiable: '노드가 이 시도를 스스로 검사할 수 없어 작업 사본을 계속 보호합니다. 노드에서 직접 확인한 뒤 운영자가 codeye cleanup --close-recovered-attempt로 닫아야 합니다.',
+      rejected: '노드가 기록과 다르다며 이 확인을 거부했습니다. 작업 사본은 계속 보호됩니다.',
+    } as Record<string, string>,
+    processesAlive: (n: number) => `노드에 이 시도의 기록된 프로세스 ${n}개가 아직 살아 있습니다. 작업 사본은 계속 보호되고 노드가 다시 검사합니다.`,
+    stateUnknown: (raw: string) => `이 화면이 모르는 노드의 답입니다 (${raw}).`,
+    code: (code: string) => `사유 코드 ${code}`,
+    verifications: {
+      identity_and_group: '기록된 모든 프로세스와 그 프로세스 그룹이 비어 있음을 노드가 검사했습니다.',
+      identity_windows_job: '기록된 모든 프로세스가 끝났음을 노드가 검사했습니다. job object 안의 하위 프로세스는 에이전트가 다시 시작한 뒤라 검사하지 못했습니다.',
+      operator_asserted: '노드가 검사하지 못한 것을 운영자가 노드에서 직접 확인했다고 밝혔습니다. 노드가 검증한 것은 아닙니다.',
+      already_confirmed: '노드 자신의 정리 확인이나 앞선 운영자 확인으로 이미 닫혀 있었습니다.',
+    } as Record<string, string>,
+    verificationUnknown: (raw: string) => `검사 방법: ${raw}`,
+  },
+
   // Details disclosure rows.
   details: {
     requestedAt: '요청 시각',

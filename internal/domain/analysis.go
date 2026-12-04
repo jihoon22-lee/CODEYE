@@ -1,6 +1,10 @@
 package domain
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
 
 // AnalysisChoices are a project's own analysis choices (the "analysis" object
 // of the project configuration). A node started with
@@ -118,12 +122,20 @@ func DefaultAnalysisChoices(kind SourceKind) AnalysisChoices {
 	return AnalysisChoices{SendSourceToModel: true, RunBuildScripts: kind != SourceGit, FetchDependencies: true}
 }
 
+// ErrAnalysisMalformed marks an "analysis" input that is not an object of the
+// analysis fields (the API answers it 400, a well-formed object with invalid
+// values 422).
+var ErrAnalysisMalformed = errors.New("analysis is not an object of the analysis fields")
+
 // ParseAnalysisChoices strictly decodes an "analysis" object;
 // send_source_to_model and run_build_scripts are required,
 // fetch_dependencies is optional (absent = on), comment_on_pull_request is
 // optional (absent = off), inline_comment_limit is optional (absent = the
 // default, 0 to MaxInlineCommentLimit), ignore_repository_settings is
-// optional (absent = off).
+// optional (absent = off). An input that is not such an object (not JSON,
+// another type, an unknown field, a value of the wrong type) is
+// ErrAnalysisMalformed as well as ErrInvalid; a well-formed object with a
+// missing or out-of-range value is only ErrInvalid.
 func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 	var in struct {
 		SendSourceToModel     *bool `json:"send_source_to_model"`
@@ -135,7 +147,7 @@ func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
 		IgnoreRepoSettings    bool  `json:"ignore_repository_settings"`
 	}
 	if err := DecodeStrict(raw, &in); err != nil {
-		return AnalysisChoices{}, err
+		return AnalysisChoices{}, fmt.Errorf("%w: %w", ErrAnalysisMalformed, err)
 	}
 	if in.SendSourceToModel == nil || in.RunBuildScripts == nil {
 		return AnalysisChoices{}, invalidf("analysis needs send_source_to_model and run_build_scripts")

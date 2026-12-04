@@ -83,12 +83,24 @@ func parse(name string, args []string, stderr io.Writer, define func(*flag.FlagS
 	return ok
 }
 
+// flagSetDefined, when set (by tests), sees each command's flag set once its
+// flags are defined and before it parses anything: the usage test compares
+// the flags with the command's help.
+var flagSetDefined func(*flag.FlagSet)
+
+func flagsDefined(fs *flag.FlagSet) {
+	if flagSetDefined != nil {
+		flagSetDefined(fs)
+	}
+}
+
 // parseSet is parse that also returns the flag set (fs.Visit lists the flags
 // given explicitly).
 func parseSet(name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) (*flag.FlagSet, bool) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	define(fs)
+	flagsDefined(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		fmt.Fprintf(stderr, "invalid %s options; use codeye --help\n", name)
 		return fs, false

@@ -219,7 +219,7 @@ func offered(c domain.AnalysisChoices, o nodeproto.AnalysisOffer) domain.Analysi
 
 // getSetup answers, for the signed-in user, what this service can do for
 // them: Git hosts, the folders on the server they may analyze by path,
-// their own GitHub connection, whether the model review, build scripts and
+// the platform GitHub accounts, whether the model review, build scripts and
 // dependency fetching are available to their projects (and why not), and
 // the model and tools. Administrators also see tool paths.
 //

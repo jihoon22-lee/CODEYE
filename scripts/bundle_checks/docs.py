@@ -296,6 +296,11 @@ REQ_ROW = re.compile(r"^\|\s*((?:REQ|NFR)-\d+)\s*\|")
 DECISION_TABLE_ROW = re.compile(r"^\|\s*([A-Z]+\d+)\s*\|")
 DECISION_HEADING = re.compile(r"^\*\*([A-Z]+\d+) —")
 TC_CITATION = re.compile(r"TC-[\dTC~·,\s-]*\d")
+# REQ-001, REQ-001,004,005 and REQ-001~003 (a range names every number in it).
+REQ_CITATION = re.compile(r"\b(REQ|NFR)-(\d{3}(?:[,~]\d{3})*)")
+# Documents whose prose may cite tests. The sealed evaluation results are left out: whoever changes
+# the review instructions does not read them (AGENTS.md), so a check must not quote them either.
+PROSE_EXCLUDED = {"EVALUATION-RESULTS.md"}
 
 
 def duplicate_ids(ids) -> list:
@@ -351,6 +356,37 @@ def cited_test_numbers(text: str) -> list:
     return numbers
 
 
+def cited_requirement_ids(text: str) -> list:
+    """Every REQ/NFR id named by `REQ-a`, `REQ-a,b,c` and `REQ-a~b` citations, ranges expanded."""
+    found = []
+    for family, numbers in REQ_CITATION.findall(text):
+        for m in re.finditer(r"(\d{3})(?:~(\d{3}))?", numbers):
+            low = int(m.group(1))
+            found.extend(f"{family}-{n:03d}" for n in range(low, int(m.group(2) or low) + 1))
+    return found
+
+
+def trace_table_requirement_ids(text: str) -> list:
+    """REQ/NFR ids of the first column of the requirement trace table."""
+    found = []
+    for line in trace_table_lines(text):
+        found.extend(cited_requirement_ids(line.split("|")[1]))
+    return found
+
+
+def trace_table_lines(text: str) -> list:
+    """Rows of the requirement trace table (they start with REQ or NFR)."""
+    start = text.find("## 요구사항 추적표")
+    ensure(start >= 0, "docs/TESTING.md has no requirement trace table")
+    end = text.find("\n## ", start + 5)
+    return [line for line in text[start: end if end >= 0 else len(text)].splitlines() if line.startswith(("| REQ", "| NFR"))]
+
+
+def prose_documents() -> dict:
+    """The Markdown documents under docs/ whose test citations are checked, by file name."""
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted((ROOT / "docs").glob("*.md")) if path.name not in PROSE_EXCLUDED}
+
+
 def decision_test_citations(text: str) -> dict:
     """Test numbers each decision cites before its `에 대해` clause (its first line when it has none)."""
     cited = {}
@@ -363,23 +399,21 @@ def decision_test_citations(text: str) -> dict:
 
 def trace_table_test_numbers(text: str) -> list:
     """Test numbers in the third column of the requirement trace table."""
-    start = text.find("## 요구사항 추적표")
-    ensure(start >= 0, "docs/TESTING.md has no requirement trace table")
-    end = text.find("\n## ", start + 5)
     numbers = []
-    for line in text[start: end if end >= 0 else len(text)].splitlines():
-        if line.startswith(("| REQ", "| NFR")):
-            numbers.extend(cited_test_numbers(line.split("|")[3]))
+    for line in trace_table_lines(text):
+        numbers.extend(cited_test_numbers(line.split("|")[3]))
     return numbers
 
 
-def check_doc_ids(testing=None, requirements=None, decisions=None) -> int:
-    """Test, requirement and decision ids are unique, and every test a decision header or the trace table
-    cites exists as a row. Migration numbers are not checked here: migrations.Load rejects duplicate or
-    non-contiguous versions and TestEmbeddedSetIsValid runs it over the embedded set."""
+def check_doc_ids(testing=None, requirements=None, decisions=None, prose=None) -> int:
+    """Test, requirement and decision ids are unique, every requirement has a row of the trace table,
+    and every test a decision header, the trace table or the prose of a document cites exists as a
+    row. Migration numbers are not checked here: migrations.Load rejects duplicate or non-contiguous
+    versions and TestEmbeddedSetIsValid runs it over the embedded set."""
     testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8") if testing is None else testing
     requirements = (ROOT / "docs/REQUIREMENTS.md").read_text(encoding="utf-8") if requirements is None else requirements
     decisions = (ROOT / "docs/DECISIONS.md").read_text(encoding="utf-8") if decisions is None else decisions
+    prose = prose_documents() if prose is None else prose
     tests = test_case_ids(testing)
     ensure(tests, "docs/TESTING.md has no acceptance-test rows")
     ensure(not duplicate_ids(tests), "Duplicate acceptance-test ids in docs/TESTING.md: " + ", ".join(duplicate_ids(tests)))
@@ -395,4 +429,12 @@ def check_doc_ids(testing=None, requirements=None, decisions=None) -> int:
         ensure(not missing, decision + " cites tests that are not rows in docs/TESTING.md: " + ", ".join("TC-" + str(n) for n in missing))
     missing = sorted(set(trace_table_test_numbers(testing)) - known)
     ensure(not missing, "Requirement trace table cites tests that are not rows: " + ", ".join("TC-" + str(n) for n in missing))
+    traced = set(trace_table_requirement_ids(testing))
+    untraced = [one for one in required if one not in traced]
+    ensure(not untraced, "Requirements without a row in the trace table of docs/TESTING.md: " + ", ".join(untraced))
+    unknown = sorted(set(traced) - set(required))
+    ensure(not unknown, "Trace table rows name requirements that docs/REQUIREMENTS.md does not define: " + ", ".join(unknown))
+    for name, text in sorted(prose.items()):
+        missing = sorted(set(cited_test_numbers(text)) - known)
+        ensure(not missing, "docs/" + name + " cites tests that are not rows in docs/TESTING.md: " + ", ".join("TC-" + str(n) for n in missing))
     return len(tests) + len(required) + len(decided)

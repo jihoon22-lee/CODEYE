@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
+	"io"
 	"strings"
 	"testing"
 )
@@ -91,5 +93,97 @@ func TestUsageEntriesMatchTheirLines(t *testing.T) {
 				t.Errorf("entry %q has line %q", e.command, e.line)
 			}
 		}
+	}
+}
+
+// definedFlags is what a command's flag set held when it was about to parse.
+type definedFlags struct{ fs *flag.FlagSet }
+
+// commandFlags runs argv until its flag set is defined and returns that set
+// (nil when the command parses no flag set, as migrate and version). The
+// command stops right there: nothing after the flag definitions runs.
+func commandFlags(argv []string) (got *flag.FlagSet) {
+	flagSetDefined = func(fs *flag.FlagSet) { panic(definedFlags{fs}) }
+	defer func() { flagSetDefined = nil }()
+	defer func() {
+		if r := recover(); r != nil {
+			d, ok := r.(definedFlags)
+			if !ok {
+				panic(r)
+			}
+			got = d.fs
+		}
+	}()
+	run(context.Background(), append(argv, "--usage-test-unknown-flag"), io.Discard, io.Discard)
+	return nil
+}
+
+// Every flag a command defines is in that command's help, so an option
+// cannot be added without appearing in `codeye COMMAND --help`.
+func TestUsageListsEveryDefinedFlag(t *testing.T) {
+	// Commands without a flag set; their help line is their whole syntax.
+	noFlagSet := map[string]bool{"migrate": true, "version": true}
+	// The arguments that reach an entry's flags when they are not its
+	// command words.
+	invocation := map[string][]string{
+		"run status": {"run", "status", "00000000-0000-0000-0000-000000000000"},
+		"run report": {"run", "report", "00000000-0000-0000-0000-000000000000"},
+		"service":    {"service", "print"},
+	}
+	seen := map[string]bool{}
+	for _, g := range usageGroups {
+		for _, e := range g.entries {
+			if seen[e.command] {
+				continue
+			}
+			seen[e.command] = true
+			argv, ok := invocation[e.command]
+			if !ok {
+				for _, w := range strings.Fields(e.command) {
+					if !strings.HasPrefix(w, "-") {
+						argv = append(argv, w)
+					}
+				}
+			}
+			fs := commandFlags(argv)
+			if fs == nil {
+				if !noFlagSet[e.command] {
+					t.Errorf("%q: the command defined no flag set", e.command)
+				}
+				continue
+			}
+			var help bytes.Buffer
+			if !commandUsage(&help, argv) {
+				t.Fatalf("%q: no help", e.command)
+			}
+			text := help.String()
+			fs.VisitAll(func(f *flag.Flag) {
+				if !mentionsFlag(text, "--"+f.Name) {
+					t.Errorf("codeye %s --help does not mention --%s", e.command, f.Name)
+				}
+			})
+		}
+	}
+}
+
+// mentionsFlag reports whether flag is a whole word of text (--go is not
+// found in --go-proxy).
+func mentionsFlag(text, flag string) bool {
+	for i := 0; ; {
+		j := strings.Index(text[i:], flag)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(flag)
+		if end == len(text) || !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789-", rune(text[end])) {
+			return true
+		}
+		i = end
+	}
+}
+
+func TestMentionsFlagMatchesWholeWords(t *testing.T) {
+	if mentionsFlag("[--go-proxy URL]", "--go") || !mentionsFlag("[--go /abs/go] [--go-proxy URL]", "--go") || !mentionsFlag("x --go", "--go") {
+		t.Fatal("mentionsFlag does not match whole flag words")
 	}
 }

@@ -1,7 +1,7 @@
 import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
+import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
 import { hostSideHint, improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
 import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, runStatusLabel, shorten, stageName, type ErrorText } from './format';
@@ -259,6 +259,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         ? <CancelControl api={api} runId={runId} status={status} onAck={applyAck} onForbidden={onRunChange} />
         : <p className="small">{t.accounts.cancelNotAllowed}</p>)}
     </div>
+    {run?.operator_recoveries && run.operator_recoveries.length > 0 && <OperatorRecoveries items={run.operator_recoveries} />}
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
     {finding && run && !foreign && !(terminal && run.reportRevision) && <p role="note" className="notice">{terminal ? fa.noReport : fa.noReportYet}</p>}
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
@@ -378,6 +379,31 @@ function RetryControl({ api, runId, onRetried }: { api: Api; runId: string; onRe
     <button type="button" className="primary" onClick={send} disabled={sending} aria-busy={sending}>{sending ? t.runs.retrying : t.runs.retry}</button>
     {error && <ErrorNote error={error} />}
   </>;
+}
+
+// The operator's recovery confirmations of this run and what the node that ran each attempt
+// answered, as GET /runs/{id} returned them. The node's identity is shown only when the server
+// included it (administrators); nothing here asks for it.
+export function OperatorRecoveries({ items }: { items: OperatorRecovery[] }) {
+  const k = rp.operatorRecoveries;
+  const id = useId();
+  const stateText = (o: OperatorRecovery) => o.node_state === 'recovery_processes_alive' ? k.processesAlive(o.processes_alive)
+    : Object.hasOwn(k.states, o.node_state) ? k.states[o.node_state] : k.stateUnknown(shorten(o.node_state, 40));
+  return <div className="notice" role="note" aria-labelledby={id}>
+    <p id={id}><strong>{k.title}</strong></p>
+    <p className="small">{k.intro}</p>
+    <ul className="plain">{items.map(o => <li key={o.attempt_id} data-node-state={o.node_state}>
+      <p>{stateText(o)}{o.node_code !== null && <span className="small"> {k.code(shorten(o.node_code, 60))}</span>}</p>
+      {o.node_state === 'acknowledged' && o.verification !== null && <p className="small">{Object.hasOwn(k.verifications, o.verification) ? k.verifications[o.verification] : k.verificationUnknown(shorten(o.verification, 60))}</p>}
+      <p className="small">
+        {k.confirmed(formatInstant(o.confirmed_at))}
+        {o.answered_at !== null && <> · {k.answered(formatInstant(o.answered_at))}</>}
+        {' · '}{k.attempt} <code>{o.attempt_id}</code>
+        {o.node_id !== undefined && <span data-node=""> · {k.node(o.node_name ?? o.node_id)}{o.node_name != null && <> (<code>{o.node_id}</code>)</>}</span>}
+        {o.lease_epoch !== undefined && <span data-node=""> · {k.leaseEpoch(o.lease_epoch)}</span>}
+      </p>
+    </li>)}</ul>
+  </div>;
 }
 
 // A recovery_required run: the service could not confirm that the work on the analysis machine

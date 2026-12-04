@@ -242,7 +242,7 @@ func (s *Server) adminResetPassword(q *request) {
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "administrators change their own password with POST /session/password", false)
 		return
 	case errors.Is(err, postgres.ErrResetNeedsUsername):
-		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the user has no username and so no password to reset; the operator issues login links with codeye login-link", false)
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the user has no username and no email (signs in with login links only) and so no password to reset; the operator issues login links with codeye login-link", false)
 		return
 	case err != nil:
 		s.storeError(q, err)

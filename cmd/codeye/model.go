@@ -184,6 +184,7 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	flags.DurationVar(&cfg.Timeout, "timeout", 0, "")
 	flags.StringVar(&configPath, "config", "", "")
 	flags.BoolVar(&asJSON, "json", false, "")
+	flagsDefined(flags)
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		fmt.Fprintln(stderr, "invalid model probe options")
 		return 2

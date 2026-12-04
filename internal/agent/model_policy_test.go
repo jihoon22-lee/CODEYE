@@ -96,8 +96,9 @@ func TestProjectAnalysisPolicyFollowsTheProject(t *testing.T) {
 // The service's offer bounds the project's choices and what only the offer
 // took away is marked as withheld; a node on the controller's machine
 // (ControllerSources) takes a root or Git host the administrator added in
-// the web from the job; a Git fetch reads the own token file of the user
-// who started the run.
+// the web from the job, offline only a Git host the operator listed
+// (--git-host); a node without ControllerSources takes neither. Git fetches
+// use the platform credential (--git-credential-file), never a user's.
 func TestOfferAndControllerSources(t *testing.T) {
 	both := domain.AnalysisChoices{SendSourceToModel: true, RunBuildScripts: true}
 	ag := Agent{cfg: Config{ModelName: "openai/m", ProjectAnalysisPolicy: true, ControllerSources: true}}
