@@ -119,12 +119,12 @@ func TestEnvironmentDigestCoversJobChoices(t *testing.T) {
 	e := newEnv(t)
 	env, _ := staticEnvironment("")
 	base := localJob(e)
-	d0, err := environmentDigest(env, base)
+	d0, err := environmentDigest(env, base, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	other := localJob(e)
-	if d, _ := environmentDigest(env, other); d != d0 {
+	if d, _ := environmentDigest(env, other, nil); d != d0 {
 		t.Fatal("attempt and run identities must not enter the digest")
 	}
 	for name, change := range map[string]func(j *workerproto.Job){
@@ -138,14 +138,14 @@ func TestEnvironmentDigestCoversJobChoices(t *testing.T) {
 	} {
 		j := localJob(e)
 		change(j)
-		if d, _ := environmentDigest(env, j); d == d0 {
+		if d, _ := environmentDigest(env, j, nil); d == d0 {
 			t.Errorf("%s does not change the digest", name)
 		}
 	}
-	if d, _ := environmentDigest(json.RawMessage(`{"worker_build":"other"}`), base); d == d0 {
+	if d, _ := environmentDigest(json.RawMessage(`{"worker_build":"other"}`), base, nil); d == d0 {
 		t.Error("node facts do not change the digest")
 	}
-	if _, err := environmentDigest(nil, base); err == nil {
+	if _, err := environmentDigest(nil, base, nil); err == nil {
 		t.Error("missing node facts must not produce a digest")
 	}
 }

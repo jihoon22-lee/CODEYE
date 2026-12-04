@@ -35,14 +35,14 @@ func TestJobInputsZeroPerAttemptFields(t *testing.T) {
 			Profile: "deep-review", Resources: json.RawMessage(`{"cpu":1}`), RunVersion: version,
 			Source: workerproto.JobSource{Kind: "git", RepositoryURL: "https://git.example/r", Branch: branch, ProtectedDirs: protected}}
 	}
-	a, err := environmentDigest(env, job("a", 1, 3, nil, "main"))
+	a, err := environmentDigest(env, job("a", 1, 3, nil, "main"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := environmentDigest(env, job("b", 2, 9, []string{"/state"}, "main")); b != a {
+	if b, _ := environmentDigest(env, job("b", 2, 9, []string{"/state"}, "main"), nil); b != a {
 		t.Fatal("per-attempt fields entered the digest")
 	}
-	if c, _ := environmentDigest(env, job("a", 1, 3, nil, "release")); c == a {
+	if c, _ := environmentDigest(env, job("a", 1, 3, nil, "release"), nil); c == a {
 		t.Fatal("the branch must enter the digest")
 	}
 }

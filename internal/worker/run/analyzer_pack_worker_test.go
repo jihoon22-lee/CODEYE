@@ -115,6 +115,14 @@ func goAndAnyCatalog(t *testing.T, c *pack.Composite) *pack.Composite {
 // catalog(composite) when catalog is not nil.
 func runPackCatalog(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite) packRun {
 	t.Helper()
+	return runPackInputs(t, files, tools, catalog, nil)
+}
+
+// runPackInputs is runPackCatalog on a worker that reports its analysis
+// inputs with the node facts env and is told to analyse (nil env: the
+// worker reports none).
+func runPackInputs(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite, env func(string) (json.RawMessage, error)) packRun {
+	t.Helper()
 	goExe := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(goExe); err != nil {
 		t.Skip("go toolchain not found at GOROOT/bin")
@@ -144,7 +152,10 @@ func runPackCatalog(t *testing.T, files map[string]string, tools map[string]stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	fa, in, done, _ := startWorker(t, h)
+	fa, in, done, _ := startWorkerWith(t, h, env)
+	if env != nil {
+		fa.inputs = nodeproto.InputsAnalyse
+	}
 	defer func() {
 		in.Close()
 		if code := <-done; code != 0 {
@@ -335,11 +346,14 @@ func TestAnalyzerPackWithRealStaticcheck(t *testing.T) {
 	if !rules["SA1000"] || d.Outcome.ExitClass != obsdoc.ExitSuccessWithFindings || !slices.Equal(d.Coverage.ProcessedPaths, []string{"lib/lib.go", "main.go"}) {
 		t.Fatalf("staticcheck envelope rules %v outcome %+v coverage %+v", rules, d.Outcome, d.Coverage)
 	}
+	// The Go pack has two tool rows: errcheck, which this node does not
+	// configure, is not_probed; staticcheck is observed with its version.
 	at := withoutAnyEcosystemTools(t, analyzerTools(r.envs))
-	if len(at) != 1 || at[0].Status != envdoc.ObsObserved || at[0].Version == nil || at[0].Execution == nil {
+	if len(at) != 2 || at[0].Tool != "errcheck" || at[0].Status != envdoc.ObsNotProbed || at[0].Version != nil || at[0].Execution != nil ||
+		at[1].Tool != "staticcheck" || at[1].Status != envdoc.ObsObserved || at[1].Version == nil || at[1].Execution == nil {
 		t.Fatalf("analyzer tools %+v", at)
 	}
-	t.Logf("staticcheck %s: %d observations, rules %v", *at[0].Version, len(d.Observations), rules)
+	t.Logf("staticcheck %s: %d observations, rules %v", *at[1].Version, len(d.Observations), rules)
 }
 
 // TC-69 (docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백): snapshots without Go through the worker on a

@@ -44,6 +44,10 @@ const (
 	// ReportGated: a report limitation that only summarizes gaps this
 	// package checks one by one (the tasks and the AI review items).
 	ReportGated Category = "report_gated"
+	// OfflineModules: a node that does not fetch dependencies lacks, in its
+	// offline module cache, a module version the source's go.sum names;
+	// which of those versions the cache holds is in the key (A112).
+	OfflineModules Category = "offline_modules"
 	// Note: an informational limitation of a tool's configuration or the
 	// source layout; it does not depend on anything outside the key.
 	Note Category = "note"
@@ -109,6 +113,11 @@ var Allowed = map[string]Category{
 	"go_module_unavailable": SourceShape,
 	// javac succeeded and wrote no class (javapack/run.go).
 	"java_classes_unavailable": SourceShape,
+
+	// The Go analyzers end so only when the job does not fetch, the cache
+	// is in the state recorded with the key, and every go command error is
+	// a disabled lookup (govet.ModulesNotCached).
+	"go_modules_not_cached": OfflineModules,
 
 	"no_dependencies":                  DependencySkip,
 	"no_dependency_consumer":           DependencySkip,
@@ -204,7 +213,7 @@ var Denied = map[string]string{
 	"opencode_version_unsupported":   "the model executable's version answer",
 	"model_endpoint_not_configured":  "an offline endpoint check of the moment",
 	"go_packages_unavailable":        "go list may have loaded fewer packages for want of modules",
-	"dependency_unavailable":         "a module download",
+	"dependency_unavailable":         "a module download, or a missing module the recorded inputs do not explain (go_modules_not_cached is the repeatable case)",
 	"registry_unreachable":           "the network",
 	"model_credential_unavailable":   "a credential file of the moment",
 	"test_execution_unverified":      "a test result that was not read",

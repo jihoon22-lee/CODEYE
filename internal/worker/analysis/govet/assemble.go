@@ -60,6 +60,11 @@ type assembleInput struct {
 	WorkspaceRoots []string
 	// Windows selects drive/backslash/case-insensitive path rules.
 	Windows bool
+	// ModulesNotCached: a missing module is the node's offline module cache
+	// lacking a module go.sum names (Handler.ModulesNotCached); a
+	// dependency failure the go command explains only as a disabled lookup
+	// then ends unsupported with ReasonModulesNotCached.
+	ModulesNotCached bool
 }
 
 func execSummary(name string, r *executor.Result) ExecSummary {
@@ -249,6 +254,9 @@ func assemble(in assembleInput) Document {
 	packages := map[string]*PackageScope{} // by import path
 	var order []*PackageScope
 	listed := map[string]bool{}
+	// otherDependency: a dependency error that is not only a disabled
+	// lookup (missing go.sum entry, a module that fails verification, ...).
+	otherDependency := false
 	if in.List != nil {
 		doc.Executions = append(doc.Executions, execSummary(execList, in.List))
 		stream = parseListStream(in.List.Stdout.Data)
@@ -276,12 +284,14 @@ func assemble(in assembleInput) Document {
 			if p.Error != nil {
 				ps.Errors = append(ps.Errors, mask(p.Error.Err))
 				dependency = dependency || isDependencyError(p.Error.Err)
+				otherDependency = otherDependency || isDependencyError(p.Error.Err) && !IsLookupDisabled(p.Error.Err)
 			}
 			for i, e := range p.DepsErrors {
 				if e == nil {
 					continue
 				}
 				dependency = dependency || isDependencyError(e.Err)
+				otherDependency = otherDependency || isDependencyError(e.Err) && !IsLookupDisabled(e.Err)
 				if i < 20 {
 					ps.Errors = append(ps.Errors, mask(e.Err))
 				}
@@ -393,6 +403,7 @@ func assemble(in assembleInput) Document {
 				moduleMissing = true
 			case isDependencyError(text):
 				depFailure = true
+				otherDependency = otherDependency || !IsLookupDisabled(text)
 			case l.Kind == "typecheck" || l.Package != "":
 				typecheck = true
 			}
@@ -526,6 +537,10 @@ func assemble(in assembleInput) Document {
 		fail(domain.TaskFailed, ReasonToolchain, ExitConfigurationError)
 	case moduleMissing:
 		fail(domain.TaskFailed, ReasonModuleMissing, ExitConfigurationError)
+	case (depFailure || doc.Coverage.Packages[PackageDependencyUnavailable] > 0) && in.ModulesNotCached && !otherDependency:
+		// The node does not fetch and its module cache lacks a module go.sum
+		// names: the same source and cache give the same gap (A112).
+		fail(domain.TaskUnsupported, ReasonModulesNotCached, ExitConfigurationError)
 	case depFailure || doc.Coverage.Packages[PackageDependencyUnavailable] > 0:
 		fail(domain.TaskFailed, ReasonDependency, ExitConfigurationError)
 	}

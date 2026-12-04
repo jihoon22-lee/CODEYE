@@ -669,6 +669,17 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 
 **사유.** `no_binary_distribution`(uv: wheel 없음), `no_matching_distribution`(pip: wheel 없음과 이름 없음을 구분하지 않는다), `dependency_not_found`, `resolution_conflict`, `registry_auth_required`, `hash_mismatch`, `registry_unreachable`, `dynamic_dependencies_not_read`(`dynamic`에 dependencies가 있음, `unsupported`), `lockfile_format_unsupported`(`unsupported`), `pyproject_unreadable`, `too_many_requirements`, `lockfile_export_failed`, `workspace_drift`, `snapshot_integrity_failed`와 공통 사유. 받을 것이 없으면 `no_dependencies`다.
 
+### 받기를 끈 노드의 없는 모듈
+
+의존성을 받지 않는 job(프로젝트의 받기 선택이나 노드 스위치가 꺼졌거나, 노드에 의존성 캐시 root가 없다)에서 go vet·Staticcheck·errcheck는 운영자 모듈 캐시(`--go-mod-cache`, 없으면 빈 캐시)만 읽는다. 거기에 프로젝트가 쓰는 모듈이 없으면 그 상태는 노드의 성질이고 같은 소스·같은 캐시에서 다시 나온다. 그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 지금처럼 `failed`(`dependency_unavailable`)다. 결정 기록은 A112다. 코드: [`offline.go`](../internal/worker/analysis/govet/offline.go).
+
+- **오프라인 모듈 사실.** 워커는 입력을 보고하기 전에 분석기가 계획하는 Go 모듈마다 스냅샷의 `go.sum`(manifest hash와 대조)을 읽고, 줄마다 그 모듈 버전의 캐시 파일(`cache/download/<경로>/@v/<버전>.info`·`.mod`·`.partial`·`.zip`·`.ziphash`, 풀린 `<경로>@<버전>` 디렉터리)이 있는지 적는다. 경로와 버전은 캐시의 대소문자 표기(`!`+소문자)로 바꾼다. 있다는 것은 go 명령이 쓸 수 있다는 뜻이다. 파일은 열어 한 byte를 읽을 수 있는 일반 파일, 디렉터리는 열어 목록을 읽을 수 있는 디렉터리일 때만 있다고 적고(`.partial`은 존재만 본다), 권한이 없거나 종류가 다른 항목은 없는 것으로 적는다. go 명령은 실행하지 않는다. `go.mod`만 고정한 줄(`/go.mod`)은 `.mod`가 없으면, 모듈 줄은 다 풀린 디렉터리(디렉터리와 `.ziphash`가 있고 `.partial`이 없음)도 `.zip`도 없으면 없는 모듈이다. `vendor/modules.txt`가 있는 모듈은 vendor를 읽으므로 비운다. 이 사실 전체가 분석 환경 digest에 들어간다(`go_modules`). 프로젝트가 가리키지 않는 모듈은 넣지 않는다.
+- **조건.** job이 받지 않는다. 받기 캐시 기록을 읽지 않았다. 입력 보고가 이 모듈의 사실을 기록했다. 실행 뒤 다시 계산한 사실이 기록과 같다. 캐시에 없는 모듈이 하나 이상 있다. go 명령의 의존성 오류(go list의 `Error`·`DepsErrors`, stderr, Staticcheck의 `compile` 레코드)가 모두 `module lookup disabled`·`import lookup disabled`다. `missing go.sum entry`·`verifying module`·inconsistent vendoring·go.mod 갱신 필요·toolchain 부족은 실패로 남는다. 그리고 실패가 기록된 없음으로 설명된다. go 명령이 찾으려 한 모듈 버전의 이름(`go: downloading <경로> <버전>`, `<경로>@<버전>:`으로 시작하는 오류)을 하나 이상 대고 그 이름이 모두 없는 것으로 적힌 버전이어야 한다. 캐시 파일이 있지만 읽을 수 없을 때처럼 이름 없이 `module lookup disabled`만 나오면 실패로 남는다. errcheck는 자기 오류가 원인을 말하지 않으므로 앞서 실행한 `go list`로 같은 조건을 보고, errcheck가 검사하지 못했을 때(그 `go list`가 실패해 errcheck를 실행하지 않았거나 errcheck 자체가 실패)만 바꾼다.
+- **사실을 읽지 못할 때.** `go.sum`을 읽지 못하거나 manifest와 다르거나 줄이 너무 길거나 많으면 워커는 입력을 보고하지 않는다. 그 run은 분석하고 생략의 기준이 되지 않으며, 워커 로그 `inputs_unidentified`가 원인 코드(`go_module_facts:go_sum_line_too_long module .` 같은 형태)를 남긴다.
+- **보이는 것.** 분석하지 않았다는 사실은 그대로다. 패키지 상태는 `dependency_unavailable`이고 처리 파일은 모른다(null). 필수 go vet task가 성공하지 않았으므로 보고서는 `partial`(`required_task_not_succeeded`)이고, 환경 절에 `dependencies_not_fetched`(detail `go_modules_not_cached`)가 남는다. 안내는 받기를 켜거나 모듈 캐시를 채우라는 것이다.
+- **받기를 켠 job**은 이 판단을 하지 않는다. 받기 task가 실패하거나 일부만 받은 뒤의 모듈 없음은 `failed`(`dependency_unavailable`)이고 생략의 기준이 되지 않는다.
+- **다른 언어.** cargo(`dependency_unavailable`, 오프라인에서 레지스트리 crate 없음), tsc와 type-aware ESLint(`node_modules` 없음)는 아직 실패로 끝나 생략의 기준이 되지 않는다. 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않으므로(빈 scratch `CARGO_HOME`, 스냅샷에 없는 `node_modules`) 결과가 소스와 도구만으로 정해진다. 같은 판단에는 노드 사실이 필요 없고 도구별로 오류가 모두 의존성 없음인지만 가리면 된다.
+
 ### 의존성 받기의 한계
 
 - 공통: 인증이 필요한 레지스트리·index·proxy는 지원하지 않는다. 받는 주소가 운영자 설정 밖으로 나가지 않는다는 것은 도구 설정에 기대며 OS 수준으로 막지 않는다.
@@ -753,7 +764,7 @@ go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다.
 
 현재 표본의 도구별 중앙값은 지금 go vet 19.7·Staticcheck 37.8·errcheck 30.1초, 공유 20.3·22.1·1.8초, 남긴 캐시 9.4·20.5·1.7초다. 남긴 캐시에서도 현재 표본이 이전 시점만큼 줄지 않는 것은 패키지 디렉터리가 key에 들어가 프로젝트 자기 패키지(여기서는 대부분의 시간)를 attempt마다 다시 컴파일하기 때문이다. 표준 라이브러리와 의존 모듈만 맞는다. 이전 시점 표본의 도구별 중앙값은 지금 go vet 12.7·Staticcheck 17.1·errcheck 13.3초, 공유 12.9·6.3·0.5초, 남긴 캐시 2.5·4.2·0.5초다. 작은 변경은 패키지 하나의 함수에 Staticcheck가 잡는 대입을 넣고 많이 쓰이는 함수 하나에 `Deprecated:` 주석을 단 것이다(다른 패키지의 호출부에 SA1019가 새로 나온다). 합성 모듈의 변경은 printf 인자를 고치고 함수 하나를 deprecated로 둔 것이다. 캐시 크기는 이전 시점 표본에서 첫 attempt 뒤 Go 225 MB·Staticcheck 19 MB였고 attempt마다 66 MB·16 MB가 늘었다. 현재 표본은 첫 attempt 뒤 417 MB·60 MB, attempt마다 241 MB·57 MB가 늘었다(위 "쓰지 않은 항목 정리"가 이것을 지운다).
 
-**동일성.** 모든 구성의 모든 명령에 대해 종료 코드·stdout·stderr를 작업 사본 경로만 가린 채 같은 소스의 지금 동작과 비교했다. 표본 셋의 세 번씩, 작은 변경 뒤(변경 전 캐시를 쓴 실행을 변경한 소스의 지금 동작과 비교)를 포함해 모두 같았다. 타입 오류 패키지를 둔 합성 모듈도 같았다(빈 모듈 캐시는 아래). 쓰지 않은 항목 정리도 같은 방식으로 확인했다. 이전 시점 표본에서 캐시를 채우고 모든 수정 시각을 두 시간 앞으로 옮긴 뒤 같은 스냅샷을 분석하고, 다시 두 시간 옮겨 정리 규칙을 적용하면 캐시가 290 MB·36 MB에서 225 MB·20 MB로 줄었고, 그 캐시로 변경한 소스를 분석한 시간(6.8초)과 결과는 정리하지 않은 캐시와 같았다(두 번). CODEYE 수준에서는 실제 워커가 같은 프로젝트를 두 번 분석해 둘째가 `warm`이고 보고서와 관측 envelope이 첫째와 같음을, 에이전트를 거쳐 같은 프로젝트의 claim 둘로도 CI에서 시험한다(TC-564, go vet). 그 시험에서 서로 import하지 않는 두 패키지에 발견이 있으면 go vet이 패키지를 끝나는 순서대로 출력해, 캐시 없는 두 실행 사이에서도 stdout 순서와 envelope의 stream digest·byte 위치가 달랐다(관측의 id·위치·문장은 같다). 캐시와 관계없는 기존 비결정성이므로 시험은 발견이 있는 패키지가 다른 패키지를 import하는 모듈을 쓴다.
+**동일성.** 모든 구성의 모든 명령에 대해 종료 코드·stdout·stderr를 작업 사본 경로만 가린 채 같은 소스의 지금 동작과 비교했다. 표본 셋의 세 번씩, 작은 변경 뒤(변경 전 캐시를 쓴 실행을 변경한 소스의 지금 동작과 비교)를 포함해 모두 같았다. 타입 오류 패키지를 둔 합성 모듈도 같았다(빈 모듈 캐시는 아래). 쓰지 않은 항목 정리도 같은 방식으로 확인했다. 이전 시점 표본에서 캐시를 채우고 모든 수정 시각을 두 시간 앞으로 옮긴 뒤 같은 스냅샷을 분석하고, 다시 두 시간 옮겨 정리 규칙을 적용하면 캐시가 290 MB·36 MB에서 225 MB·20 MB로 줄었고, 그 캐시로 변경한 소스를 분석한 시간(6.8초)과 결과는 정리하지 않은 캐시와 같았다(두 번). CODEYE 수준에서는 실제 워커가 같은 프로젝트를 두 번 분석해 둘째가 `warm`이고 보고서와 관측 envelope이 첫째와 같음을, 에이전트를 거쳐 같은 프로젝트의 claim 둘로도 CI에서 시험한다(TC-564, go vet). 그 시험을 만들 때 서로 import하지 않는 두 패키지에 발견이 있으면 go vet이 패키지를 끝나는 순서대로 출력해, 캐시 없는 두 실행 사이에서도 stdout 순서와 envelope의 stream digest·byte 위치가 달랐다(관측의 id·위치·문장은 같다). 캐시와 관계없는 비결정성이어서 시험은 발견이 있는 패키지가 다른 패키지를 import하는 모듈을 쓴다. 지금은 워커가 저장 전에 순서를 정한다([go vet](#go-vet)의 저장하는 순서, TC-730).
 
 **CODEYE 수준의 확인.** `TestGoBuildCacheOnRealTools`로 실제 워커와 Go 분석기 셋(그리고 gofmt)을 돌려, task마다 빈 캐시(바꾸기 전 동작), attempt 캐시, 프로젝트 캐시 cold, warm, 그리고 변경한 소스의 task별 빈 캐시와 warm을 한 번씩 비교했다. 정규화한 보고서와 관측 envelope(두 순차 실행 사이에서도 달라지는 값만 뺀 [동일성 확인](EXECUTION.md#분석기-동시-실행)의 비교)이 모두 같은 소스의 task별 빈 캐시 실행과 같았다. attempt 전체 벽시계 시간은 이전 시점 표본(슬롯 1)이 46.2초에서 attempt 캐시 24.0초, cold 22.0초, warm 9.3초, 변경 뒤 warm 9.4초(변경한 소스의 빈 캐시 47.3초)였고, 현재 표본(슬롯 3)이 87.4초에서 48.7초, 46.9초, 35.2초, 37.9초(빈 캐시 89.8초)였다. 각 한 번이므로 위 표의 반복 측정과 함께 읽는다. 두 번 쟀다. 처음은 공간 순위·손상 처리·잠금 보강 전, 다음은 그 뒤(첫 Go task가 캐시를 열고, 잠금을 쥐고, 쓰지 않은 항목을 정리하는 지금 코드)다. 둘 다 같은 머신이고 attempt 전체 벽시계 초다.
 
@@ -765,7 +776,7 @@ go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다.
 
 모든 실행에서 보고서와 envelope이 같은 소스의 task별 빈 캐시 실행과 같았다.
 
-**빈 모듈 캐시에서 본 기존 비결정성.** 의존 모듈이 없는 표본(빈 `GOMODCACHE`)에서는 비교가 같지 않았다. 원인은 캐시가 아니라 줄 순서다. go 명령은 없는 모듈마다 `go: downloading …` 줄과 `module lookup disabled` 오류를 동시에 찍는다. 빈 캐시 네 번과 warm 한 번을 stream별로 비교하면 `go list`의 stdout은 다섯 가지, stderr는 두 가지, `go vet`의 stderr는 두 가지였지만 줄을 정렬하면 모두 하나였다. Staticcheck와 errcheck 자체의 stdout·stderr는 다섯 번 모두 byte 단위로 같았다(두 도구의 task도 `go list`를 먼저 실행하므로 명령 묶음 비교는 다르게 나온다). go vet 관측 문서의 `stderr_failures`가 줄의 byte 위치를 담으므로 의존성을 읽지 못하는 Go 프로젝트는 캐시와 관계없이 지금도 실행마다 envelope이 조금 다를 것으로 코드에서 추론하지만, CODEYE 수준에서 두 번 실행해 확인하지는 않았다. 그런 task는 `dependency_unavailable`로 실패하고 예약 생략의 기준이 되지 않는다.
+**빈 모듈 캐시에서 본 기존 비결정성.** 의존 모듈이 없는 표본(빈 `GOMODCACHE`)에서는 비교가 같지 않았다. 원인은 캐시가 아니라 줄 순서다. go 명령은 없는 모듈마다 `go: downloading …` 줄과 `module lookup disabled` 오류를 동시에 찍는다. 빈 캐시 네 번과 warm 한 번을 stream별로 비교하면 `go list`의 stdout은 다섯 가지, stderr는 두 가지, `go vet`의 stderr는 두 가지였지만 줄을 정렬하면 모두 하나였다. Staticcheck와 errcheck 자체의 stdout·stderr는 다섯 번 모두 byte 단위로 같았다(두 도구의 task도 `go list`를 먼저 실행하므로 명령 묶음 비교는 다르게 나온다). 워커는 이제 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조로 순서를 정한다(아래 [저장하는 순서](#go-vet)). 그 규칙은 `go: downloading` 줄과 머리줄 앞의 줄을 정렬하므로 위의 빈 캐시 stderr 차이는 저장 bytes에서 없어진다(`TestOrderGoStderr`의 순열 사례로 확인, 실제 go를 여러 번 실행한 비교는 하지 않았다). `go.list` stdout과 Staticcheck·errcheck task의 `go list` 실행 stream은 받은 그대로 저장하므로 그쪽 차이는 남는다. 그런 task는 `dependency_unavailable`로 실패하거나, 받기를 끈 노드에서 `go_modules_not_cached`로 끝난다([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)). 예약 생략은 저장 stream이 아니라 입력 digest로 정하므로 이 줄 순서는 생략과 관계없다.
 
 ### go vet
 
@@ -778,7 +789,9 @@ go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다.
 
 앞 단계가 취소·timeout·미지원·거부·정리 불확실로 끝나면 뒤 단계를 실행하지 않는다. scratch는 `<Scratch>/go-vet/<task>/{exec/, observations.json, gocache/, gopath/, tmp/, config/}`다.
 
-출력 사실(go1.27): `go vet -json`은 진단이 있어도 exit 0이므로 진단 유무는 stdout parser가 정한다. stdout은 단위마다 최상위 JSON 객체가 이어 붙고 진단 없는 단위도 `{}`를 낸다. 패키지 출력 순서는 실행마다 다르다. 타입 오류 패키지는 stdout에 아무것도 내지 않고 stderr `vet: <path>:L:C: msg`와 exit 1이다. JSON은 경로의 역슬래시와 `&`·`<`·`>`를 escape하므로 escape 형태까지 마스킹한다.
+출력 사실(go1.27): `go vet -json`은 진단이 있어도 exit 0이므로 진단 유무는 stdout parser가 정한다. stdout은 단위마다 최상위 JSON 객체가 이어 붙고 진단 없는 단위도 `{}`를 낸다. 서로 import하지 않는 패키지는 함께 검사되고 끝난 순서대로 출력되므로 stdout의 객체 순서와 stderr의 `# <패키지>` 묶음 순서는 실행마다 다르다. 타입 오류 패키지는 stdout에 아무것도 내지 않고 stderr `vet: <path>:L:C: msg`와 exit 1이다. JSON은 경로의 역슬래시와 `&`·`<`·`>`를 escape하므로 escape 형태까지 마스킹한다.
+
+**저장하는 순서.** 도구가 끝난 순서가 저장 bytes·digest를 바꾸지 않도록 워커는 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조만 보고 순서를 정한다([`order.go`](../internal/worker/analysis/govet/order.go)). byte를 바꾸거나 더하거나 빼지 않고 줄이나 묶음 단위로만 옮기며, stderr parser가 줄에 주는 뜻(패키지는 `# ` 머리줄만 정하고, tab이나 공백으로 시작하는 줄은 앞 줄의 이어짐)을 바꾸지 않는다. stdout은 최상위 JSON 객체 하나와 그 뒤의 공백이 한 묶음이고, 객체의 key(패키지 key를 정렬해 이은 것), 같으면 묶음의 bytes 순으로 놓는다. 앞쪽 공백은 맨 앞에 남는다. stderr는 세 부분이다. 어디에 있든 `go: downloading <모듈> <버전>` 줄을 모두 맨 앞에 정렬해 놓는다(그 줄은 패키지도 이어짐도 없다). 다음은 첫 머리줄 앞의 줄로, 이어짐 줄이 없으면(모두 패키지 없는 줄) 정렬하고 있으면 받은 순서대로 둔다. 마지막은 `# `로 시작하는 줄(go 명령의 패키지 머리줄)부터 다음 머리줄 앞까지의 묶음으로, bytes 순(머리줄이 앞이다)으로 놓는다. 안정하지 않은 것: 머리줄 묶음 뒤에 go 명령이 찍은 `go: downloading` 아닌 줄은 그 앞에 잡힌 묶음에 붙어 옮겨지므로 위치가 실행마다 다를 수 있고, 묶음 안의 줄 순서는 받은 그대로다. `go.list` stdout과 Staticcheck·errcheck task의 `go list` 실행 stream은 받은 그대로 저장한다. 잘렸거나 끝까지 읽지 못한 stream, 최상위 JSON 객체의 연속으로 끝까지 읽히지 않는 stdout, 줄바꿈으로 끝나지 않는 stderr는 추측하지 않고 받은 그대로 저장한다. 관찰 문서의 `raw_ref`(stdout sha256, 순번, byte 범위)와 `stderr_failures`의 byte 위치는 저장한 bytes를 가리킨다. 그래서 저장 stream은 도구가 쓴 bytes를 모두 담지만 도구가 쓴 순서는 아니다. Staticcheck와 errcheck의 출력은 도구가 정렬해 내므로 같은 입력에서 byte 단위로 같았다(go1.27.4, 패키지 아홉 개 모듈에서 여섯 번씩). 그래서 순서를 고치지 않는다.
 
 성공은 네 실행이 모두 exit 0·정리 확인·잘림 없음, go.mod를 읽음·스냅샷 밖 `replace` 없음, drift 없음, vet stdout을 남김없이 해석, analyzer·타입·의존·toolchain·모듈 오류 없음, `go list` 오류·불완전 패키지 없음, 분석 패키지 1개 이상일 때다. stderr의 `go:` 경고 줄은 기록하지만 그것만으로 실패하지 않는다. 여러 조건에 걸리면 먼저 나오는 사유를 쓴다.
 
@@ -793,7 +806,7 @@ go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다.
 | 7 | 스냅샷 밖 디렉터리 `replace` | skipped_policy / `replace_outside_snapshot` | not_run |
 | 8 | 단계 미실행 | failed / `vet_not_run` | not_run |
 | 9 | workspace drift | failed / `workspace_drift` | execution_error |
-| 10 | toolchain 부족 · 모듈 없음 · 의존 모듈 없음 | failed / `toolchain_unavailable`·`go_module_missing`·`dependency_unavailable` | configuration_error |
+| 10 | toolchain 부족 · 모듈 없음 · 의존 모듈 없음 | failed / `toolchain_unavailable`·`go_module_missing`·`dependency_unavailable`, 받기를 끈 노드의 캐시에 없는 모듈은 unsupported / `go_modules_not_cached`([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)) | configuration_error |
 | 11 | `matched no packages` | unsupported / `no_analyzable_packages` | configuration_error |
 | 12 | 출력 잘림·불완전 | failed / `output_truncated` | execution_error |
 | 13 | JSON 손상·형태 오류 | failed / `output_unparsed` | execution_error |
@@ -801,7 +814,7 @@ go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다.
 | 15 | vet 기타 비정상 exit · list 오류 · analyzer 오류 | failed / `vet_failed`·`package_load_error`·`analyzer_error` | execution_error |
 | 16 | vet exit 0이지만 분석 패키지 0개 | unsupported / `no_analyzable_packages` | configuration_error |
 
-`partial_parse`는 실패했는데 vet stdout을 일부 읽은 경우에만 true다. 오프라인에서 의존 모듈이 없으면 내려받지 않고 `dependency_unavailable`이며 빈 scratch 모듈 캐시에 파일이 생기지 않는다.
+`partial_parse`는 실패했는데 vet stdout을 일부 읽은 경우에만 true다. 오프라인에서 의존 모듈이 없으면 내려받지 않고 `dependency_unavailable`(또는 `go_modules_not_cached`)이며 빈 scratch 모듈 캐시에 모듈 파일이 생기지 않는다(go 명령은 `cache/download/…/@v/<버전>.lock` 잠금 파일만 만든다).
 
 **관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
 
@@ -843,7 +856,7 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 | exit 1, `ignored` 레코드만 | succeeded / `success_without_findings`(관찰은 모두 `suppressed`) |
 | exit 0 + stderr `matched no packages` | unsupported / `no_analyzable_packages` |
 | exit 1 + `compile` 레코드(타입 오류) | failed / `package_errors`, 다른 패키지 관찰 보존, 처리 파일 모름 |
-| 오프라인 의존 누락, toolchain 부족, go.mod 모듈 누락 | failed / `dependency_unavailable`·`toolchain_unavailable`·`go_module_missing`(configuration_error) |
+| 오프라인 의존 누락, toolchain 부족, go.mod 모듈 누락 | failed / `dependency_unavailable`·`toolchain_unavailable`·`go_module_missing`(configuration_error). 받기를 끈 노드의 캐시에 없는 모듈은 unsupported / `go_modules_not_cached`(go vet과 같다) |
 | exit 1 + `err:`만, exit 2, signal | failed / `staticcheck_failed` |
 | exit 0인데 레코드 있음 | failed / `exit_status_mismatch` |
 | stdout 잘림·손상 | failed / `output_truncated`·`output_unparsed` |
@@ -1451,7 +1464,7 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 
 ## 문서 참조와 오류 반환 검사
 
-- **Go errcheck.** go vet과 같은 패키지 패턴·모듈 캐시·오프라인 빌드 환경으로 호출자가 버린 오류의 위치를 찾는다. `go list`의 실제 선택 파일과 진단 줄을 고정 스냅샷에 연결한다. 코드에 명시적으로 처리한 오류나 활성 빌드에서 제외된 파일을 검사 완료로 보고하지 않는다. 패키지는 `-mod=readonly`로 읽는다. 모듈에 `vendor/modules.txt`가 있으면 go vet·Staticcheck(go 명령의 기본)처럼 `-mod=vendor`로 vendor 디렉터리에서 읽고 `vendor_directory_used`를 남긴다. 선택(`rule_pack.selection`)이 실제 플래그다. 이전에는 vendor를 쓰는 모듈에서도 `-mod=readonly`가 오프라인 proxy에 모듈을 물어 `errcheck_packages_unavailable`로 실패했다.
+- **Go errcheck.** go vet과 같은 패키지 패턴·모듈 캐시·오프라인 빌드 환경으로 호출자가 버린 오류의 위치를 찾는다. `go list`의 실제 선택 파일과 진단 줄을 고정 스냅샷에 연결한다. 코드에 명시적으로 처리한 오류나 활성 빌드에서 제외된 파일을 검사 완료로 보고하지 않는다. 패키지는 `-mod=readonly`로 읽는다. 모듈에 `vendor/modules.txt`가 있으면 go vet·Staticcheck(go 명령의 기본)처럼 `-mod=vendor`로 vendor 디렉터리에서 읽고 `vendor_directory_used`를 남긴다. 선택(`rule_pack.selection`)이 실제 플래그다. 이전에는 vendor를 쓰는 모듈에서도 `-mod=readonly`가 오프라인 proxy에 모듈을 물어 `errcheck_packages_unavailable`로 실패했다. 받기를 끈 노드의 캐시에 모듈이 없으면 `go_modules_not_cached`(unsupported)이고 조건은 [받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)과 같다. 그 밖의 패키지 적재 실패는 `errcheck_packages_unavailable`(failed)·`go_packages_unavailable`(unsupported)이다.
 - **Rust rustdoc.** 저장소 코드 실행을 허용한 노드에서 `cargo doc --offline --locked --workspace --no-deps`로 현재 빌드 구성의 문서 참조를 확인한다. rustdoc 진단만 남긴다. 생성한 문서의 crate 진입 파일과 실제 진단 위치를 처리 범위에 기록한다. 나머지 하위 모듈의 문서화 여부는 이 결과로 확정할 수 없다. 두 패키지가 같은 이름의 라이브러리를 문서화해 cargo가 workspace를 거부하면(`document output filename collision`, C API 래퍼 crate가 본 crate의 라이브러리 이름을 쓰는 경우), 각 쌍에서 디렉터리가 더 깊은 패키지를 `--exclude`로 빼고 한 번 더 실행한다(`cargo.doc.packages`). 뺀 패키지는 `target.properties.excluded_packages`, 한계 `doc_colliding_packages_excluded`, 선택의 `--exclude`로 남고 그 패키지는 문서화하지 않는다. [A71](DECISIONS.md)
 
 ## Go 내부 패키지 의존 관계
