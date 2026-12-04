@@ -1,0 +1,147 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-CC-08",
+ "split": "holdout",
+ "language": "cpp",
+ "kind": "real_fix",
+ "category": "api_contract",
+ "family": "enum-result-carries-raw-channel-status",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/google/libhoth",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": "protocol",
+ "before": {
+  "commit": "255b36c5655588d1919f0bea633db661882b0b47"
+ },
+ "after": {
+  "commit": "4e56c5163fb51eeb86cab67e5258249784230b7a"
+ },
+ "fix_diff": "diffs/PD-CC-08.diff",
+ "fix_commit_url": "https://github.com/google/libhoth/commit/4e56c5163fb51eeb86cab67e5258249784230b7a",
+ "trees": {
+  "before": {
+   "digest": "e06385fb1413ef19e2acc92eb1bf3e7f3be9a6c750b7c07b4dd76d188f7aeea2",
+   "scope_lines": 5396,
+   "scope_files": 48,
+   "files": 179
+  },
+  "after": {
+   "digest": "b398a1b6b7a831e9e9ea4e20c533edccc43497fb045a5be8b572438d36c70349",
+   "scope_lines": 5397,
+   "scope_files": 48,
+   "files": 179
+  }
+ },
+ "label": {
+  "trigger": "The device rejects or never answers an erase request while a payload image is being written with erasing enabled, through either the whole-block pass or the remaining-sector pass.",
+  "expected_impact": "The update function is declared to report one of its own small status codes, but on an erase failure it hands back the raw integer from the command channel instead: minus one for a transport problem, or a large offset value plus the device's result code. Callers that switch over the declared codes match none of them, so the command-line tool prints no reason for the failure, and any code that compares against the declared failure codes cannot tell an erase failure apart.",
+  "positive_locations": [
+   {
+    "path": "protocol/payload_update.c",
+    "symbol": "libhoth_payload_update",
+    "anchors": {
+     "start": "const int ret = payload_update_erase(dev, offset, block_erase);",
+     "end": "return ret;"
+    },
+    "start_line": 116,
+    "end_line": 119
+   },
+   {
+    "path": "protocol/payload_update.c",
+    "symbol": "libhoth_payload_update",
+    "anchors": {
+     "start": "const int ret = payload_update_erase(dev, offset, sector_erase);",
+     "end": "return ret;"
+    },
+    "start_line": 126,
+    "end_line": 129
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "protocol/payload_update.h",
+    "symbol": "payload_update_err",
+    "anchors": {
+     "start": "enum payload_update_err {",
+     "end": "PAYLOAD_UPDATE_IMAGE_NOT_SECTOR_ALIGNED,"
+    },
+    "start_line": 52,
+    "end_line": 59,
+    "note": "The declared result codes are small non-negative values, one per stage of the update; none of them describes an erase problem."
+   },
+   {
+    "path": "protocol/host_cmd.c",
+    "symbol": "libhoth_hostcmd_exec",
+    "anchors": {
+     "start": "return HTOOL_ERROR_HOST_COMMAND_START + resp.hdr.result;"
+    },
+    "start_line": 208,
+    "end_line": 208,
+    "note": "The channel reports failures as minus one or as a large base value plus the device's result, which is what the erase helper passes through unchanged."
+   },
+   {
+    "path": "examples/htool_payload_update.c",
+    "symbol": "htool_payload_update",
+    "anchors": {
+     "start": "switch (payload_update_status) {"
+    },
+    "start_line": 73,
+    "end_line": 73,
+    "note": "The tool's caller switches over the declared codes and has an empty default branch, so a value outside them leaves the failure unexplained."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "The raw value is never zero on this path, so callers that only test for success still see a failure; the project's own erase test at the parent commit asserts the raw minus one, so it passes on the old code."
+   }
+  ],
+  "fix_summary": "Add a dedicated erase-failure member to the result enumeration and return it from both erase passes instead of the channel's raw status, logging the offset that failed.",
+  "distinctive_tokens": [
+   "raw channel status escapes the result enumeration",
+   "erase failure has no declared code"
+  ]
+ },
+ "check": {
+  "summary": "Independent C program compiled with the library's payload update, image descriptor, progress, command version and utility units and a small stand-in for the device command channel whose erase requests fail: it runs a whole-block and a sector-sized update with the erase failing as a transport error and as a device result, and fails when the returned status is negative, outside the small range of declared codes, or one of the codes that names another stage.",
+  "setup": [
+   [
+    "{cc}",
+    "-std=gnu11",
+    "-O0",
+    "-I.",
+    "-Iprotocol",
+    "-o",
+    "{home}/erase_status_check",
+    "pd_check/erase_status_check.c",
+    "protocol/payload_update.c",
+    "protocol/payload_info.c",
+    "protocol/progress.c",
+    "protocol/command_version.c",
+    "protocol/util.c"
+   ]
+  ],
+  "argv": [
+   "{home}/erase_status_check"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "STATUS OUT OF CONTRACT",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/erase_status_check.c",
+    "source": "checks/PD-CC-08/pd_check/erase_status_check.c"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks with gcc 15.2.0: before=violation (both erase passes return the raw channel status), after=pass. The device command channel is replaced by a small stand-in in the check file, as the project's own tests do with a mock transport; the project's tests need GoogleTest and gmock, which this node does not have, and its erase test at the parent commit asserts the raw value. Selected under the further fallback criterion of the ninth real_fix slot decision (merged on or after 2026-01-01; merged 2026-01-21).",
+  "toolchain": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "before": "violation",
+  "after": "pass"
+ }
+}
