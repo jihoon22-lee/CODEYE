@@ -160,7 +160,12 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 	if ag.journal != nil {
 		ag.journal.With(func(j *Journal) { confirmedAttempts, waitingAttempts = OperatorConfirmedAttempts(j) })
 	}
-	rep.Detail["attempts_awaiting_operator"], rep.Detail["attempts_operator_confirmed"] = int64(waitingAttempts), int64(confirmedAttempts)
+	if waitingAttempts > 0 {
+		rep.Detail["attempts_awaiting_operator"] = int64(waitingAttempts)
+	}
+	if confirmedAttempts > 0 {
+		rep.Detail["attempts_operator_confirmed"] = int64(confirmedAttempts)
+	}
 	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, rule, budget)
 	if err == nil {
 		var retired []retention.Entry

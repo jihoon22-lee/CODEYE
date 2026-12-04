@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
@@ -51,7 +52,7 @@ func recoveryOf(t *testing.T, r resp) map[string]any {
 	return list[0].(map[string]any)
 }
 
-// TC-698 (controller part): the confirmation reaches the node that ran the
+// TC-695 (controller part): the confirmation reaches the node that ran the
 // attempt, only that node, and is offered until the node answers; the answer
 // is recorded for that node only; an acknowledged confirmation is not offered
 // again; "processes alive" is offered again after a pause. A node that was
@@ -134,7 +135,7 @@ func TestOperatorRecoveryOfferAndAnswer(t *testing.T) {
 	}
 }
 
-// TC-699: who sees what. The node, worker and lease epoch of the
+// TC-698: who sees what. The node, worker and lease epoch of the
 // confirmation name infrastructure: a project member gets the structured
 // node-side state, the code and the times only; an administrator also gets
 // node_id, node_name and lease_epoch (as the operator CLI and the admin
@@ -178,6 +179,19 @@ func TestOperatorRecoveryViewHidesTheNodeFromMembers(t *testing.T) {
 	if listed["node_id"] != n.NodeID || listed["node_state"] != "unverifiable" {
 		t.Fatalf("overview %v", listed)
 	}
+}
+
+// TC-695 (controller): the sweep report an agent sends after a confirmation
+// (attempt counts and the released directories by reason) is accepted by the
+// real controller; its detail keys are limited to 40 characters.
+func TestNodeSweepReportWithOperatorRecoveryDetailIsAccepted(t *testing.T) {
+	e := newEnv(t)
+	n := e.enrollNode()
+	now := time.Now().UTC()
+	rep := nodeproto.RetentionSweepReport{Mode: "report", OlderThanSeconds: 86400, StartedAt: now, FinishedAt: now, Outcome: "succeeded",
+		Detail: map[string]int64{"attempts_awaiting_operator": 1, "attempts_operator_confirmed": 2, "workspace_operator_confirmed": 1,
+			"snapshot_operator_confirmed": 1, "retired_agent_operator_confirmed": 1, "workspace_kept_awaiting_operator": 1}}
+	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/retention-sweeps", rep, nreq{secret: n.NodeSecret}).want(t, 202, "")
 }
 
 // TC-699 (deletion): a project whose attempts have an operator confirmation

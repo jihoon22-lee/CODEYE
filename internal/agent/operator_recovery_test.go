@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"testing"
 	"time"
@@ -86,6 +87,21 @@ func journalOf(t *testing.T, state string) *Journal {
 	return j
 }
 
+// detailKeysAreAccepted checks a sweep report's detail against the limits the
+// controller enforces on it (at most 32 keys of at most 40 lowercase letters
+// and underscores): a report it refused would never show.
+func detailKeysAreAccepted(t *testing.T, rep nodeproto.RetentionSweepReport) {
+	t.Helper()
+	if len(rep.Detail) > 32 {
+		t.Fatalf("detail has %d keys", len(rep.Detail))
+	}
+	for k := range rep.Detail {
+		if !regexp.MustCompile(`^[a-z][a-z_]{0,39}$`).MatchString(k) {
+			t.Fatalf("detail key %q is refused by the controller", k)
+		}
+	}
+}
+
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // TC-690: the happy path through the real agent. An attempt that finished
@@ -106,6 +122,7 @@ func TestOperatorRecoveryEndsProtection(t *testing.T) {
 	ctx := context.Background()
 
 	rep := ag.sweepNodeData(ctx)
+	detailKeysAreAccepted(t, rep)
 	if rep.Removed != 0 || rep.Detail["workspace_kept_awaiting_operator"] != 1 || rep.Detail["snapshot_kept_awaiting_operator"] != 1 || rep.Detail["attempts_awaiting_operator"] != 1 {
 		t.Fatalf("before the confirmation: %+v", rep)
 	}
@@ -135,7 +152,8 @@ func TestOperatorRecoveryEndsProtection(t *testing.T) {
 	// Report mode counts them as removable with the reason and keeps them.
 	ag.cfg.RetentionMode = RetentionReport
 	rep = ag.sweepNodeData(ctx)
-	if rep.Removed != 0 || rep.Candidates != 2 || rep.Detail["workspace_released_operator_confirmed"] != 1 || rep.Detail["snapshot_released_operator_confirmed"] != 1 ||
+	detailKeysAreAccepted(t, rep)
+	if rep.Removed != 0 || rep.Candidates != 2 || rep.Detail["workspace_operator_confirmed"] != 1 || rep.Detail["snapshot_operator_confirmed"] != 1 ||
 		rep.Detail["workspace_kept_awaiting_operator"] != 0 || rep.Detail["attempts_operator_confirmed"] != 1 || rep.Detail["attempts_awaiting_operator"] != 0 {
 		t.Fatalf("report after the confirmation: %+v", rep)
 	}
@@ -290,7 +308,9 @@ func TestOperatorRecoveryRefusesAnUnfinishedAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := ConfirmOperatorRecovery(j, node, nodeproto.OperatorRecovery{AttemptID: id, NodeID: node, WorkerID: worker, LeaseEpoch: 1}, nil)
-	if res.State != nodeproto.RecoveryRejected || res.Code != nodeproto.RecoveryNotFinished || j.Attempts[id].OperatorConfirmed() {
+	// Not final: the lease may have expired while the node still runs it, and
+	// the attempt can end uncertain later, so the controller offers it again.
+	if res.State != nodeproto.RecoveryUnverifiable || res.Code != nodeproto.RecoveryNotFinished || j.Attempts[id].OperatorConfirmed() {
 		t.Fatalf("%+v", res)
 	}
 }
@@ -358,20 +378,44 @@ func TestOperatorRecoveryIsIdempotentAndSurvivesRestart(t *testing.T) {
 	if res := ConfirmOperatorRecovery(j, node, offer, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed || count() != 1 {
 		t.Fatalf("after restart: %+v records %d", res, count())
 	}
-	// Compaction keeps the closed attempt while its working copy is there and
-	// drops it afterwards.
+	// Compaction keeps the closed attempt while its working copy is there.
 	if err := os.MkdirAll(filepath.Join(dir, "data", "ws-"+id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := j.Compact(); err != nil {
+	reopen := func() {
+		t.Helper()
+		if err := j.Compact(); err != nil {
+			t.Fatal(err)
+		}
+		if err := j.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if j, err = OpenJournal(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopen()
+	if a := j.Attempts[id]; a == nil || !a.OperatorConfirmed() || a.KeepsWorkspace() {
+		t.Fatalf("a compacted journal lost the operator confirmation: %+v", a)
+	}
+	// The operator removed the leftovers by hand and the agent restarted
+	// before a heartbeat carried the answer: the attempt is still known, so
+	// the controller's next offer is answered acknowledged, not "unknown".
+	if err := os.RemoveAll(filepath.Join(dir, "data", "ws-"+id)); err != nil {
 		t.Fatal(err)
 	}
-	if a := j.Attempts[id]; a == nil || !a.OperatorConfirmed() {
-		t.Fatalf("compaction dropped the closed attempt while its copy is there: %+v", a)
+	reopen()
+	if res := ConfirmOperatorRecovery(j, node, offer, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed {
+		t.Fatalf("after the copy was removed and the journal compacted: %+v", res)
 	}
-	read := journalOfPath(t, path)
-	if a := read.Attempts[id]; a == nil || !a.OperatorConfirmed() || a.KeepsWorkspace() {
-		t.Fatalf("a compacted journal lost the operator confirmation: %+v", a)
+	// Once a heartbeat carried the answer, the attempt can go.
+	if err := j.Append(Record{Kind: RecOperatorAcked, AttemptID: id}); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	if j.Attempts[id] != nil {
+		t.Fatalf("an acknowledged attempt without a working copy was kept: %+v", j.Attempts[id])
 	}
 }
 
@@ -437,7 +481,7 @@ func TestOperatorRecoveryChecksProcessesAfterCompaction(t *testing.T) {
 	}
 }
 
-// TC-695: a recycled pid is not a process of the attempt. The recorded pid is
+// TC-694: a recycled pid is not a process of the attempt. The recorded pid is
 // alive with another start time (reused), and nothing is left in the group:
 // the attempt closes. A platform that cannot read process identities leaves
 // the attempt protected and says so (unverifiable).
@@ -471,8 +515,19 @@ func TestOperatorRecoveryRecycledPidAndUnsupportedPlatform(t *testing.T) {
 	// has members, so a real recycled pid never has one. The test therefore
 	// points the group at a pgid nobody has.
 	j.With(func(j *Journal) { j.Attempts[reused].Procs[1].PGID = 1 << 22 })
-	if res := ConfirmOperatorRecovery(j, node, offer(reused), nil); res.State != nodeproto.RecoveryAcknowledged {
+	if res := ConfirmOperatorRecovery(j, node, offer(reused), nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityAndGroup {
 		t.Fatalf("recycled pid: %+v", res)
+	}
+	// A recorded process without a process group (a job object) is gone but its
+	// descendants could not be checked: closed, and said so.
+	nogroup := domain.NewID()
+	for _, r := range mk(nogroup, 1<<22, 1, 0) {
+		if err := j.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res := ConfirmOperatorRecovery(j, node, offer(nogroup), nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityOnly {
+		t.Fatalf("no group recorded: %+v", res)
 	}
 	saved := checkProcess
 	checkProcess = func(int, uint64) (procid.Status, error) { return procid.Gone, procid.ErrUnsupported }
@@ -546,7 +601,7 @@ func TestOperatorRecoveryFieldsAreOptional(t *testing.T) {
 	}
 }
 
-// TC-698: a node that was offline when the operator recovered learns it when
+// TC-695: a node that was offline when the operator recovered learns it when
 // it comes back. The offer sits at the controller; the agent starts later,
 // answers once and then no longer carries the answer.
 func TestOperatorRecoveryReachesANodeThatComesBackLater(t *testing.T) {

@@ -285,7 +285,7 @@ func writeRetentionText(out io.Writer, r httpapi.RetentionView) {
 		if d["attempts_awaiting_operator"]+d["attempts_operator_confirmed"] > 0 {
 			fmt.Fprintf(out, "retention %s: attempts awaiting_operator=%d operator_confirmed=%d, released(operator_confirmed) workspace=%d snapshot=%d retired_agent=%d, kept(awaiting_operator) workspace=%d snapshot=%d retired_agent=%d\n", label,
 				d["attempts_awaiting_operator"], d["attempts_operator_confirmed"],
-				d["workspace_released_operator_confirmed"], d["snapshot_released_operator_confirmed"], d["retired_agent_released_operator_confirmed"],
+				d["workspace_operator_confirmed"], d["snapshot_operator_confirmed"], d["retired_agent_operator_confirmed"],
 				d["workspace_kept_awaiting_operator"], d["snapshot_kept_awaiting_operator"], d["retired_agent_kept_awaiting_operator"])
 		}
 	}

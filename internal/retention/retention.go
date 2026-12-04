@@ -53,8 +53,8 @@ const ReleasedOperatorConfirmed = "operator_confirmed"
 
 // ReleasedKey is the sweep report's detail key for the removable entries of
 // kind that an operator's confirmation released (e.g.
-// workspace_released_operator_confirmed).
-func ReleasedKey(kind, reason string) string { return kind + "_released_" + reason }
+// workspace_operator_confirmed). Detail keys are at most 40 characters.
+func ReleasedKey(kind, reason string) string { return kind + "_" + reason }
 
 // KeptKey is the sweep report's detail key for a kept entry of kind
 // (e.g. workspace_kept_unknown).

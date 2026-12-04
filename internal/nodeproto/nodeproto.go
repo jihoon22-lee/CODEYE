@@ -199,8 +199,9 @@ const (
 	RecoveryRejected = "rejected"
 )
 
-// Rejection codes of an operator recovery (OperatorRecoveryResult.Code of
-// state rejected).
+// Codes of an operator recovery answer (OperatorRecoveryResult.Code): the
+// rejection codes of state rejected (final), and RecoveryNotFinished and
+// RecoveryJournalFailed of state unverifiable (offered again).
 const (
 	RecoveryUnknownAttempt = "unknown_attempt"
 	RecoveryNodeMismatch   = "node_mismatch"

@@ -225,6 +225,21 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 	ag.mu.Lock()
 	ag.recoveryAnswers.sent(req.OperatorRecoveryResults)
 	ag.mu.Unlock()
+	// The controller has the acknowledgements: the journal may now forget a
+	// closed attempt whose working copy is gone (compaction).
+	for _, r := range req.OperatorRecoveryResults {
+		if r.State != nodeproto.RecoveryAcknowledged {
+			continue
+		}
+		pending := false
+		ag.journal.With(func(j *Journal) {
+			a := j.Attempts[r.AttemptID]
+			pending = a != nil && a.OperatorConfirmed() && !a.OperatorAcked
+		})
+		if pending {
+			_ = ag.journal.Append(Record{Kind: RecOperatorAcked, AttemptID: r.AttemptID})
+		}
+	}
 	ag.answerOperatorRecoveries(resp.OperatorRecoveries)
 	for _, r := range resp.CleanupResults {
 		code := ""

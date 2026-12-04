@@ -32,6 +32,10 @@ const (
 	// node found none of the attempt's recorded processes alive. Method is
 	// how it checked (nodeproto.Verified*) and Counter the identities checked.
 	RecOperatorConfirmed = "operator_confirmed"
+	// RecOperatorAcked records that a heartbeat carried the node's
+	// acknowledgement of the operator's confirmation to the controller, so
+	// compaction may drop the closed attempt once its working copy is gone.
+	RecOperatorAcked = "operator_acked"
 )
 
 // CleanupOperatorConfirmed is the journal's cleanup state of an attempt an
@@ -100,6 +104,9 @@ type JAttempt struct {
 	Procs map[int]*JProc
 	// Uncertain is set when a process ended with uncertain cleanup.
 	Uncertain bool
+	// OperatorAcked: the controller has the node's acknowledgement of the
+	// operator's confirmation (RecOperatorAcked).
+	OperatorAcked bool
 }
 
 // KeepsWorkspace reports whether the attempt's working copy must stay: it
@@ -287,6 +294,10 @@ func (j *Journal) apply(r Record) {
 		if a := j.Attempts[r.AttemptID]; a != nil && a.Done {
 			a.CleanupState = CleanupOperatorConfirmed
 		}
+	case RecOperatorAcked:
+		if a := j.Attempts[r.AttemptID]; a != nil && a.OperatorConfirmed() {
+			a.OperatorAcked = true
+		}
 	}
 }
 
@@ -370,6 +381,11 @@ func (j *Journal) Compact() error {
 				if a.Uncertain || state == "" {
 					state = "uncertain"
 				}
+			} else if a.OperatorConfirmed() && !a.OperatorAcked {
+				// Closed by an operator's confirmation whose answer has not
+				// reached the controller: kept even when its working copy is
+				// gone, so a restart answers the controller's next offer from
+				// the journal (acknowledged) instead of "unknown attempt".
 			} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
 				continue
 			}
@@ -380,6 +396,9 @@ func (j *Journal) Compact() error {
 				recs = appendProcRecords(recs, now, a)
 			}
 			recs = append(recs, Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			if a.OperatorAcked {
+				recs = append(recs, Record{Kind: RecOperatorAcked, At: now, AttemptID: a.ID})
+			}
 			continue
 		}
 		recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})

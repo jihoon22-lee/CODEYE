@@ -120,39 +120,6 @@ func offerRecoveries(ctx context.Context, tx pgx.Tx, node string) ([]nodeproto.O
 	})
 }
 
-// RunOperatorRecoveries returns the confirmations of a run's attempts, oldest
-// first (the run view shows whether the node has answered).
-func (s *Store) RunOperatorRecoveries(ctx context.Context, runID string) ([]OperatorRecovery, error) {
-	if !validIDs(runID) {
-		return nil, domain.ErrInvalid
-	}
-	rows, err := s.pool.Query(ctx, "SELECT "+operatorRecoveryColumns+operatorRecoveryFrom+" WHERE r.run_id=$1 ORDER BY r.confirmed_at,r.attempt_id", runID)
-	if err != nil {
-		return nil, classify(err)
-	}
-	out, err := pgx.CollectRows(rows, scanOperatorRecovery)
-	return out, classify(err)
-}
-
-// OperatorRecoveriesOpen returns the confirmations whose node has not
-// acknowledged them (pending, processes alive, unverifiable, rejected), newest
-// first and at most limit, with the total.
-func (s *Store) OperatorRecoveriesOpen(ctx context.Context, limit int) ([]OperatorRecovery, int64, error) {
-	if limit < 1 {
-		return nil, 0, domain.ErrInvalid
-	}
-	var total int64
-	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM attempt_operator_recoveries WHERE node_state<>'acknowledged'").Scan(&total); err != nil {
-		return nil, 0, classify(err)
-	}
-	rows, err := s.pool.Query(ctx, "SELECT "+operatorRecoveryColumns+operatorRecoveryFrom+" WHERE r.node_state<>'acknowledged' ORDER BY r.confirmed_at DESC,r.attempt_id LIMIT $1", limit)
-	if err != nil {
-		return nil, 0, classify(err)
-	}
-	out, err := pgx.CollectRows(rows, scanOperatorRecovery)
-	return out, total, classify(err)
-}
-
 // ErrNoOperatorRecovery: no operator confirmed the attempt.
 var ErrNoOperatorRecovery = errors.New("no operator recovery for the attempt")
 

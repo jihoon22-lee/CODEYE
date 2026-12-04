@@ -8,7 +8,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
-// TC-698 (store): ConfirmRecovery writes the confirmation row in the
+// TC-695 (store): ConfirmRecovery writes the confirmation row in the
 // transaction that releases the attempt, with the node, worker and lease
 // epoch that ran it; a heartbeat of that node is offered it with those
 // fencing values; closing it from codeye cleanup records the answer.
@@ -54,7 +54,7 @@ func TestConfirmRecoveryRecordsWhatTheNodeMustLearn(t *testing.T) {
 	if err := e.s.RecordRecoveryClosedByCleanup(e.ctx, domain.NewID()); !errors.Is(err, ErrNoOperatorRecovery) {
 		t.Fatalf("an attempt nobody confirmed: %v", err)
 	}
-	// A bounded list: no more than the protocol allows is offered at once.
+	// An answer the controller cannot use is refused whole.
 	if validRecoveryResult(nodeproto.OperatorRecoveryResult{AttemptID: o.AttemptID, State: nodeproto.RecoveryProcessesAlive}) {
 		t.Fatal("processes alive without a count was accepted")
 	}

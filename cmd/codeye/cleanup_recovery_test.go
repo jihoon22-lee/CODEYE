@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,6 +122,30 @@ func TestCloseRecoveredAttemptInAnAgentDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(retired, "data", "ws-"+attempt)); err != nil {
 		t.Fatal("closing removed the working copy")
+	}
+	// The retired directory is no longer kept: its rule lets it go by age and
+	// codeye cleanup lists it with the reason.
+	if why := agent.RetiredRule(retired); why != "" {
+		t.Fatalf("retired directory still kept: %s", why)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	for _, p := range []string{filepath.Join(retired, "data", "ws-"+attempt), filepath.Join(retired, "data"), filepath.Join(retired, "journal.jsonl"), filepath.Join(retired, "node.json"), retired} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rep cleanupReport
+	if code := cleanNode(agentDir, agentDir, 24*time.Hour, false, &rep, io.Discard); code != 0 {
+		t.Fatalf("cleanNode %d", code)
+	}
+	listed := false
+	for _, e := range rep.NodeData.Entries {
+		if e.Path == retired && e.Kind == "retired_agent" && e.Released == "operator_confirmed" {
+			listed = true
+		}
+	}
+	if !listed || len(rep.NodeData.Kept) != 0 {
+		t.Fatalf("cleanup listing: %+v", rep.NodeData)
 	}
 	// Again: converges.
 	if res, code := closeInDirectory(retired, rec); code != 0 || res.Verification != nodeproto.VerifiedAlreadyConfirmed {
