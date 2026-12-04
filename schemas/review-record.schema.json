@@ -228,7 +228,9 @@
         "level":{"enum":["full","map","files","counts","none"]},"files_listed":{"type":"integer","minimum":0},
         "description":{"enum":["sent","truncated","withheld","none"]},
         "removed_blocks":{"type":"array","maxItems":4096,"items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line"],
-          "properties":{"path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}}
+          "properties":{"path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}},
+        "removed_withheld":{"type":"array","minItems":1,"uniqueItems":true,"description":"요청이 보낸 파일 중 지운 줄을 보내지 않은 이유(limitations에 removed_lines_withheld가 있다). 지운 파일, 스냅샷에 포함되지 않은 head 파일, 비밀정보 분석이 가린 파일, 소스가 아니거나 안전하지 않은 경로, 자격증명 패턴, 높은 엔트로피 값.",
+          "items":{"enum":["file_deleted","not_in_snapshot","secret_file","not_source","credential_pattern","high_entropy"]}}
       },
       "if":{"required":["unavailable"]},
       "then":{"not":{"anyOf":[{"required":["merge_base"]},{"required":["digest"]},{"required":["level"]},{"required":["description"]}]},"properties":{"removed_blocks":{"maxItems":0}}},

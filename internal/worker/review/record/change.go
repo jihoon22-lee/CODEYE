@@ -65,7 +65,36 @@ const (
 	// LimDescriptionWithheld: the pull request's title or description looks
 	// like a credential; the requests carried neither.
 	LimDescriptionWithheld = "pull_request_description_withheld"
+	// LimRemovedPatternScreened: removed lines were sent; the secrets
+	// analyzer scans the head snapshot only, so their text passed the
+	// pattern screens alone (record.Sensitive, the excerpt credential
+	// screen and a high-entropy screen), not a secrets scan.
+	LimRemovedPatternScreened = "removed_lines_pattern_screened"
 )
+
+// Why the removed text of a file was not sent (ChangeRef.RemovedWithheld;
+// the report shows removed_lines_withheld:<reason>).
+const (
+	// RemovedWithheldDeleted: the pull request deletes the file.
+	RemovedWithheldDeleted = "file_deleted"
+	// RemovedWithheldNotInSnapshot: the head file is not an included file
+	// of the snapshot (excluded, a link), so no head-side screen covered it.
+	RemovedWithheldNotInSnapshot = "not_in_snapshot"
+	// RemovedWithheldSecretFile: the secrets analysis withheld the file.
+	RemovedWithheldSecretFile = "secret_file"
+	// RemovedWithheldNotSource: the base path is not source or not a safe
+	// path.
+	RemovedWithheldNotSource = "not_source"
+	// RemovedWithheldCredential: the removed text matches a credential
+	// pattern.
+	RemovedWithheldCredential = "credential_pattern"
+	// RemovedWithheldHighEntropy: the removed text holds a high-entropy
+	// token.
+	RemovedWithheldHighEntropy = "high_entropy"
+)
+
+var removedWithheldReasons = []string{RemovedWithheldDeleted, RemovedWithheldNotInSnapshot, RemovedWithheldSecretFile, RemovedWithheldNotSource,
+	RemovedWithheldCredential, RemovedWithheldHighEntropy}
 
 // Description states of a request (ChangeRef.Description).
 const (
@@ -97,6 +126,10 @@ type ChangeRef struct {
 	// RemovedBlocks are the removed-code blocks the record's evidence
 	// holds (base path and lines), in evidence order.
 	RemovedBlocks []RemovedBlock `json:"removed_blocks"`
+	// RemovedWithheld are why the removed text of files the requests sent
+	// was not sent (RemovedWithheld*), sorted; absent when none was held
+	// back.
+	RemovedWithheld []string `json:"removed_withheld,omitempty"`
 }
 
 // RemovedBlock is one block of removed lines.
@@ -135,6 +168,10 @@ func checkChangeRef(r Record) error {
 	} else if !domain.ValidObjectID(c.MergeBase) || !hex64.MatchString(c.Digest) || ChangeLevelRank(c.Level) < 0 ||
 		!slices.Contains([]string{DescriptionSent, DescriptionTruncated, DescriptionNone, DescriptionWithheld}, c.Description) {
 		return invalid("change context identity")
+	}
+	if len(c.RemovedWithheld) > 0 && (!slices.IsSorted(c.RemovedWithheld) || len(slices.Compact(slices.Clone(c.RemovedWithheld))) != len(c.RemovedWithheld) ||
+		!slices.Contains(r.Limitations, LimRemovedWithheld) || slices.ContainsFunc(c.RemovedWithheld, func(x string) bool { return !slices.Contains(removedWithheldReasons, x) })) {
+		return invalid("withheld removed lines")
 	}
 	blocks := map[RemovedBlock]bool{}
 	for _, b := range c.RemovedBlocks {

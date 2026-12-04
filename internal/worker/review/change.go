@@ -3,12 +3,15 @@ package review
 import (
 	"encoding/json"
 	"errors"
+	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
 )
 
@@ -104,25 +107,32 @@ type changePlan struct {
 	// heads names the head path of each removed-code excerpt.
 	heads map[string]string
 	lims  []string
+	// withheld are why the removed text of focus files was not sent
+	// (record.RemovedWithheld*).
+	withheld []string
 	// listed counts the files the input lists.
 	listed      int
 	description string
 }
 
 // removedOf are the removed-code blocks of one changed file at most
-// record.MaxRemovedBlockLines lines each, or why none may be sent: the
-// file's head content is withheld, its base path is not source, or the
-// removed text looks like a credential (record.Sensitive over all of the
-// file's removed lines, as a live file is screened whole).
-func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]record.Excerpt, bool) {
-	if f.Status == source.ChangeDeleted || !f.HunksKnown {
-		return nil, true
+// record.MaxRemovedBlockLines lines each, or why none may be sent
+// (record.RemovedWithheld*). The secrets analyzer scans the head snapshot
+// only, so removed text is sent only where the head covers it and it
+// passes, as one text, every screen live text passes and one more: the
+// file still exists at head as a snapshot file (not deleted, not
+// excluded), neither its head nor its base path is withheld by the secrets
+// analysis, its base path is source and a safe path, the removed text
+// passes the model input screen (record.Sensitive) and the excerpt
+// credential screen (sourceexcerpt.SafeExcerptText), and it holds no
+// high-entropy token (highEntropy: a secret only the merge base held was
+// never scanned by the secrets analyzer). The change map still counts the
+// lines of a file whose removed text is not sent.
+func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]record.Excerpt, string) {
+	if !f.HunksKnown {
+		return nil, ""
 	}
-	withheld := s.secretFiles()
 	base := f.BasePath()
-	if withheld[f.Path] || withheld[base] || windowKind(base) == "" {
-		return nil, false
-	}
 	var all []string
 	var out []record.Excerpt
 	for _, h := range f.Hunks {
@@ -137,11 +147,63 @@ func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]
 				Start: start, End: h.OldStart + end - 1, Kind: record.KindRemoved, Origin: record.OriginRemoved, Text: strings.Join(h.Removed[k:end], "\n")})
 		}
 	}
-	text := strings.Join(all, "\n")
-	if record.Sensitive([]byte(text)) || !utf8.ValidString(text) {
-		return nil, false
+	if len(out) == 0 {
+		return nil, ""
 	}
-	return out, true
+	withheld := s.secretFiles()
+	text := strings.Join(all, "\n")
+	switch {
+	case f.Status == source.ChangeDeleted:
+		return nil, record.RemovedWithheldDeleted
+	case !s.headFile(f.Path):
+		return nil, record.RemovedWithheldNotInSnapshot
+	case withheld[f.Path] || withheld[base]:
+		return nil, record.RemovedWithheldSecretFile
+	case windowKind(base) == "" || !sourceexcerpt.SafePath(base) || !sourceexcerpt.SafePath(f.Path):
+		return nil, record.RemovedWithheldNotSource
+	case !utf8.ValidString(text) || record.Sensitive([]byte(text)) || !sourceexcerpt.SafeExcerptText(text):
+		return nil, record.RemovedWithheldCredential
+	case highEntropy(text):
+		return nil, record.RemovedWithheldHighEntropy
+	}
+	return out, ""
+}
+
+// headFile reports a file of the head snapshot the analyzers read (an
+// included file entry of the manifest).
+func (s *roleStage) headFile(p string) bool {
+	for _, e := range s.j.Snapshot.Manifest.Entries {
+		if e.Path == p {
+			return e.Kind == "file" && e.ExcludedReason == "" && e.SHA256 != ""
+		}
+	}
+	return false
+}
+
+// entropyToken are the runs a high-entropy screen looks at: letters,
+// digits and the characters of base64, hex and URL-safe encodings.
+var entropyToken = regexp.MustCompile(`[A-Za-z0-9+/=_\-]{20,}`)
+
+// highEntropy reports a token of 20 or more characters whose Shannon
+// entropy passes 3.5 bits a character: the shape of a generated key or
+// token (hex digests included), which removed text may not carry because
+// no secrets analyzer scanned it.
+func highEntropy(text string) bool {
+	for _, t := range entropyToken.FindAllString(text, -1) {
+		counts := map[rune]int{}
+		for _, r := range t {
+			counts[r]++
+		}
+		h := 0.0
+		for _, n := range counts {
+			p := float64(n) / float64(len(t))
+			h -= p * math.Log2(p)
+		}
+		if h > 3.5 {
+			return true
+		}
+	}
+	return false
 }
 
 // removedText returns the text of a removed-code evidence entry from the
@@ -183,7 +245,7 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 		in.FilesNotListed = c.FilesTotal - len(c.Files)
 	}
 	desc := record.DescriptionNone
-	var lims []string
+	var lims, withheldWhy []string
 	if pr := s.j.PullRequest; record.Sensitive([]byte(pr.Title + "\n" + pr.Description)) {
 		// A description that looks like a credential travels in no request,
 		// like a file that does.
@@ -234,9 +296,10 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 	heads := map[string]string{}
 	if level == record.ChangeLevelFull {
 		for _, i := range order[:nFocus] {
-			blocks, ok := s.removedOf(c, c.Files[i])
-			if !ok {
+			blocks, why := s.removedOf(c, c.Files[i])
+			if why != "" {
 				lims = addLim(lims, record.LimRemovedWithheld)
+				withheldWhy = addLim(withheldWhy, why)
 				continue
 			}
 			for _, b := range blocks {
@@ -300,7 +363,11 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 		if lv == record.ChangeLevelCounts {
 			listed = 0
 		}
-		return changePlan{level: lv, input: &x, removed: removed[:nRemoved], heads: heads, lims: lims, listed: listed, description: desc}
+		if nRemoved > 0 {
+			// Removed text passed the pattern screens only (removedOf).
+			lims = addLim(lims, record.LimRemovedPatternScreened)
+		}
+		return changePlan{level: lv, input: &x, removed: removed[:nRemoved], heads: heads, lims: lims, withheld: withheldWhy, listed: listed, description: desc}
 	}
 	start := record.ChangeLevelRank(level)
 	for _, lv := range []string{record.ChangeLevelFull, record.ChangeLevelMap, record.ChangeLevelFiles} {
@@ -414,6 +481,7 @@ func (s *roleStage) recordChange(p changePlan) {
 		}
 	}
 	s.rec.Limitations = addLim(s.rec.Limitations, p.lims...)
+	ref.RemovedWithheld = addLim(ref.RemovedWithheld, p.withheld...)
 	if c := s.changeContext(); c != nil {
 		// What the node could not keep of the diff (too many files, too
 		// large a patch or too many removed lines).

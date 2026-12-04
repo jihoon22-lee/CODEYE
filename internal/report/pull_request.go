@@ -145,7 +145,7 @@ type PullRequestChange struct {
 
 // changeLimitations are the record limitations about the change context.
 var changeLimitations = map[string]bool{record.LimChangeUnavailable: true, record.LimChangeTrimmed: true, record.LimChangeOmitted: true,
-	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true,
+	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true, record.LimRemovedPatternScreened: true,
 	// What the node could not keep of the diff (internal/worker/source).
 	"change_files_truncated": true, "change_hunks_not_computed": true, "change_removed_lines_not_kept": true}
 
@@ -163,6 +163,15 @@ func pullRequestChange(recs []*record.Record) *PullRequestChange {
 			continue
 		}
 		for _, l := range rec.Limitations {
+			if l == record.LimRemovedWithheld && len(ref.RemovedWithheld) > 0 {
+				// The reasons: removed_lines_withheld:<reason>.
+				for _, why := range ref.RemovedWithheld {
+					if x := l + ":" + why; !slices.Contains(c.Limitations, x) {
+						c.Limitations = append(c.Limitations, x)
+					}
+				}
+				continue
+			}
 			if changeLimitations[l] && !slices.Contains(c.Limitations, l) {
 				c.Limitations = append(c.Limitations, l)
 			}

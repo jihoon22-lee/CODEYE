@@ -14,8 +14,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000be2",
       "media_type": "application/vnd.codeye.result-manifest+json",
       "role": "result_manifest",
-      "sha256": "2c51fd0cfba8cbcec16c3afb57c5c37cef8287ea6c4e87e76331aa101e3f82e1",
-      "size_bytes": 22618,
+      "sha256": "59b7982a6e364d0db7bcd2f3cc7144e262262414a173a9ed80f47e9eab12e11c",
+      "size_bytes": 22651,
       "task_key": null
     },
     {
@@ -554,8 +554,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000bbe",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "32aae7fa66f0b1cb81412d24782a6d0ee376c7dd1e49332638be24c73587e2e2",
-      "size_bytes": 3216,
+      "sha256": "1ea1fb689d1dc4f0d06fb5732b61f12ae4c04b23031b2c80179d9cc3caa4e9d3",
+      "size_bytes": 3249,
       "task_key": "review.investigate"
     },
     {
@@ -572,7 +572,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000bc3",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "8244a2cdb6b232b7ee84cc83ad148ee43373d96a9a5acff33bb5ee76d7d8723d",
+      "sha256": "b3f28ae6f0b43674c8ad137ef9fa2b4ff770171c0a4c569c3ef9aafab69d267b",
       "size_bytes": 5772,
       "task_key": "review.verify"
     },
@@ -581,7 +581,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000bc5",
       "media_type": "application/vnd.codeye.review-scope+json",
       "role": "other",
-      "sha256": "1f9ad1269f613f0a80a2cf8bb649173cb5503df5413b399ae0be0c5c6eaf611b",
+      "sha256": "5f3575de2e9c41a3282d2e1163d4c8b9836b1fcc8c4d64651d8dd5e6d0ae086e",
       "size_bytes": 2542,
       "task_key": "review.scope"
     },
@@ -614,7 +614,7 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "b598bffec0b008d9e102443ed39ba0c3139aa27be07fd0e7e985a4147d871935",
+    "input_digest": "bd7afa295aea9aaeacd13656c39b60a625acf46aa94980fe72a103f2f5d94328",
     "result_manifest_artifact_id": null,
     "version": "33"
   },
@@ -788,7 +788,7 @@
           "slices": []
         }
       ],
-      "request_bytes_sent": 105458,
+      "request_bytes_sent": 105491,
       "scope": {
         "key": "review.scope",
         "result": "accepted",
@@ -798,7 +798,7 @@
     },
     "pack_id": "review",
     "pack_version": "2.13.0",
-    "request_bytes": 105458,
+    "request_bytes": 105491,
     "roles": [
       {
         "key": "review.investigate",
@@ -1080,7 +1080,7 @@
         "pack_id": "review",
         "pack_sha256": "c10d3b8fe4b44d802ea823cf2da5b4b49be4fddf01140b1cbafd23f30c2596b1",
         "pack_version": "2.13.0",
-        "request_sha256": "fad3d973a84392ecab43b71818a02ed69c106ea5d4371e052ba968eff6cb8312",
+        "request_sha256": "c26ca315e8744ff884f3e3f26b4e49af2316b6a009a133280ad6656c0187d6d7",
         "role": "investigate",
         "task_key": "review.investigate"
       },
@@ -2982,6 +2982,7 @@
     "files_outside_review_context",
     "no_callers_found",
     "no_candidates_to_verify",
+    "removed_lines_pattern_screened",
     "required_task_not_succeeded",
     "review_evidence_excerpt_missing",
     "secret_files_withheld",
@@ -3337,7 +3338,9 @@
       "files_changed": 4,
       "files_listed": 4,
       "level": "map",
-      "limitations": [],
+      "limitations": [
+        "removed_lines_pattern_screened"
+      ],
       "lines_added": 2,
       "lines_removed": 6,
       "merge_base": "3333333333333333333333333333333333333333",

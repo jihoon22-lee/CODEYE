@@ -363,8 +363,63 @@ func TestRemovedSecretLinesAreWithheld(t *testing.T) {
 		}
 	}
 	inv := readRecord(t, j, "investigate")
-	if !slices.Contains(inv.Limitations, record.LimRemovedWithheld) || len(inv.ChangeContext.RemovedBlocks) != 0 {
+	if !slices.Contains(inv.Limitations, record.LimRemovedWithheld) || len(inv.ChangeContext.RemovedBlocks) != 0 ||
+		!slices.Equal(inv.ChangeContext.RemovedWithheld, []string{record.RemovedWithheldCredential}) || slices.Contains(inv.Limitations, record.LimRemovedPatternScreened) {
 		t.Fatalf("record %+v %v", inv.ChangeContext, inv.Limitations)
+	}
+}
+
+// Removed text no secrets analyzer scanned is held to more than the
+// pattern screens: a high-entropy literal a pull request removes is not
+// sent, nor is anything of a file the pull request deletes; an ordinary
+// removed guard is sent and the record says it passed the pattern screens
+// only.
+func TestRemovedTextBeyondTheHeadScanIsWithheld(t *testing.T) {
+	literal := "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWpr"
+	j := changedModules(t, []string{"\tseed := \"" + literal + "\""}, "")
+	old := &j.Snapshot.Change.Files[2]
+	old.Hunks[0].Removed[2] = "var deployKey = \"" + literal + "\""
+	if err := j.Snapshot.Change.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	f := &scriptedCaller{script: validScript(t)}
+	runRole(t, j, vetStub{obs: gatewayObservation}, f, "1.27.4")
+	for _, q := range f.requests {
+		if strings.Contains(string(q.Input), literal) {
+			t.Fatalf("%s request carries the removed literal", q.Role)
+		}
+	}
+	inv := readRecord(t, j, "investigate")
+	if len(inv.ChangeContext.RemovedBlocks) != 0 || !slices.Equal(inv.ChangeContext.RemovedWithheld, []string{record.RemovedWithheldHighEntropy}) {
+		t.Fatalf("record %+v %v", inv.ChangeContext, inv.Limitations)
+	}
+	// The ordinary guard travels, passed by the pattern screens alone.
+	j = changedModules(t, guard, "")
+	f = &scriptedCaller{script: citingRemoved(t)}
+	runRole(t, j, vetStub{obs: gatewayObservation}, f, "1.27.4")
+	inv = readRecord(t, j, "investigate")
+	if len(inv.ChangeContext.RemovedBlocks) != 1 || len(inv.ChangeContext.RemovedWithheld) != 0 || !slices.Contains(inv.Limitations, record.LimRemovedPatternScreened) {
+		t.Fatalf("guard record %+v %v", inv.ChangeContext, inv.Limitations)
+	}
+	// A deleted file is not sent even when it is a focus file, and its
+	// secret never reaches the plan.
+	gone := changedModules(t, guard, "").Snapshot.Change
+	gone.Files[2].Hunks[0].Removed[2] = "var deployKey = \"" + literal + "\""
+	if err := gone.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	s := &roleStage{j: j}
+	p := s.planChange(gone, record.ChangeLevelFull, []string{"old.go", "gateway.go"}, nil, 64<<10)
+	if strings.Contains(mustJSON(p.input), literal) || !slices.Contains(p.withheld, record.RemovedWithheldDeleted) || len(p.removed) != 1 || p.removed[0].Path != "gateway.go" {
+		t.Fatalf("deleted focus file: withheld %v removed %+v", p.withheld, p.removed)
+	}
+	for _, e := range p.removed {
+		if strings.Contains(e.Text, literal) {
+			t.Fatal("deleted file text planned")
+		}
+	}
+	if !highEntropy("const sum = \"9b74c9897bac770ffc029102a200c5de\"") || highEntropy("if send == nil { return errNoSend }") || highEntropy("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+		t.Fatal("high-entropy screen")
 	}
 }
 
@@ -401,6 +456,9 @@ func TestChangeContextDegradesWithinItsBudget(t *testing.T) {
 	s := &roleStage{j: analysis.Job{PullRequest: &domain.PullRequestJob{Title: "큰 변경", Description: strings.Repeat("설명 ", 2000), ChangeContext: true}}}
 	s.j.Snapshot.Digest = strings.Repeat("6", 64)
 	focus := []string{"pkg/f0007.go", "pkg/f0002.go"}
+	for _, p := range focus {
+		s.j.Snapshot.Manifest.Entries = append(s.j.Snapshot.Manifest.Entries, source.Entry{Path: p, Kind: "file", SHA256: strings.Repeat("7", 64)})
+	}
 	for _, tc := range []struct {
 		budget int
 		level  string

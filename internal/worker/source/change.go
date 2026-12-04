@@ -77,9 +77,9 @@ const (
 )
 
 // DefaultChangeHistoryDepths are the successive --deepen steps used to
-// reach the merge base from the depth-1 head and base (about 1,000 commits
-// on each side in all).
-var DefaultChangeHistoryDepths = []int{32, 160, 832}
+// reach the merge base from the depth-1 head and base, each double the
+// last (about 1,000 commits on each side in all; commits only, no trees).
+var DefaultChangeHistoryDepths = []int{32, 64, 128, 256, 512}
 
 // ChangeContext is the change of a pull request as the node computed it.
 type ChangeContext struct {
@@ -249,30 +249,96 @@ func LoadChangeContext(root, base, head string) *ChangeContext {
 	return &c
 }
 
+// changeLimits are the change context's own budgets, apart from the
+// snapshot's: a deadline that ends well before the acquisition's and the
+// bytes its git steps may add to the repository.
+type changeLimits struct {
+	timeout time.Duration
+	bytes   int64
+}
+
+const (
+	// defaultChangeTimeout bounds the change steps; they never take more
+	// than half of what remains of the acquisition's time either.
+	defaultChangeTimeout = 2 * time.Minute
+	// minChangeTimeout: with less, the change context is not attempted.
+	minChangeTimeout = time.Second
+	// maxChangeHistoryBytes bounds what the change steps may fetch, at most
+	// half of the snapshot's soft fetch limit.
+	maxChangeHistoryBytes = 256 << 20
+	// renameLimit bounds git's rename detection (diff -l).
+	renameLimit = "-l1000"
+	// maxHunksPerFile and maxHunksTotal bound the hunks a context keeps; a
+	// file past them keeps its counts only (ChangeHunksNotComputed).
+	maxHunksPerFile = 1000
+	maxHunksTotal   = 50000
+)
+
+// changeBudget derives the change context's budgets for an acquisition
+// that started at started.
+func changeBudget(started time.Time, o GitOptions, fetchLimit int64) changeLimits {
+	t := defaultChangeTimeout
+	if o.ChangeTimeout > 0 {
+		t = o.ChangeTimeout
+	}
+	t = min(t, (o.Timeout-time.Since(started))/2)
+	n := min(int64(maxChangeHistoryBytes), fetchLimit/2)
+	if o.ChangeHistoryBytes > 0 {
+		n = o.ChangeHistoryBytes
+	}
+	return changeLimits{timeout: t, bytes: n}
+}
+
 // computeChange computes the change context of base..head in the bare
-// repository of an acquisition. run executes git there (its failures that
-// leave cleanup unconfirmed mark the acquisition for recovery, as every
-// other git command of the acquisition does); started and timeout are the
-// acquisition's. A step that cannot be taken ends the context with a
-// reason instead of failing the acquisition.
-func computeChange(ctx context.Context, run func(io.Reader, int64, ...string) ([]byte, error), location, base, head string, depths []int, started time.Time, timeout time.Duration, size func() int64, sizeLimit int64) (*ChangeContext, error) {
-	// A step starts only while half of the acquisition's time remains, so
-	// the change context never takes the time the snapshot needed.
-	timeLeft := func() bool { return time.Since(started) < timeout/2 && ctx.Err() == nil }
-	stop := func(err error, reason string) (*ChangeContext, error) {
+// repository of an acquisition whose snapshot is already extracted. Its git
+// steps run under their own deadline and size budget (runner.runChange):
+// a step stopped by either ends the context as time_budget or
+// history_too_large and the acquisition keeps its snapshot. Only a stop
+// whose process cleanup is unconfirmed, or a stop of the acquisition
+// itself, is ErrRecoveryRequired (uncertain is called), as for every other
+// git command. History is deepened without trees (--filter=tree:0) until
+// the merge base is found; the diff then fetches the objects it needs from
+// the same remote (a promisor). A host that refuses filters serves whole
+// history, which the size budget bounds.
+func computeChange(ctx context.Context, runner gitRunner, uncertain func(), location, base, head string, depths []int, b changeLimits) (*ChangeContext, error) {
+	if b.timeout < minChangeTimeout || ctx.Err() != nil {
+		return unavailableChange(base, head, ChangeTimeBudget), nil
+	}
+	step, cancel := context.WithTimeout(ctx, b.timeout)
+	defer cancel()
+	start := dirSize(runner.repo)
+	over := func() bool { return dirSize(runner.repo)-start > b.bytes }
+	run := func(input io.Reader, max int64, args ...string) ([]byte, error) {
+		out, err := runner.runChange(ctx, step, over, input, max, args...)
 		if errors.Is(err, ErrRecoveryRequired) {
+			uncertain()
+		}
+		return out, err
+	}
+	stop := func(err error, reason string) (*ChangeContext, error) {
+		switch {
+		case errors.Is(err, ErrRecoveryRequired):
 			return nil, err
+		case errors.Is(err, errChangeSize):
+			reason = ChangeHistoryTooLarge
+		case errors.Is(err, errChangeTime):
+			reason = ChangeTimeBudget
 		}
 		return unavailableChange(base, head, reason), nil
 	}
-	if !timeLeft() {
-		return unavailableChange(base, head, ChangeTimeBudget), nil
+	// The remote becomes the repository's promisor, so a filtered fetch is
+	// allowed and the diff can fetch the objects it lacks.
+	for _, kv := range [][2]string{{"core.repositoryformatversion", "1"}, {"extensions.partialClone", "origin"}, {"remote.origin.url", location},
+		{"remote.origin.promisor", "true"}, {"remote.origin.partialclonefilter", "tree:0"}} {
+		if _, err := run(nil, 256, "config", kv[0], kv[1]); err != nil {
+			return stop(err, ChangeDiffFailed)
+		}
 	}
 	fetch := func(args ...string) error {
-		_, err := run(nil, 8192, append([]string{"fetch", "--no-tags", "--no-recurse-submodules"}, args...)...)
+		_, err := run(nil, 8192, append([]string{"fetch", "--no-tags", "--no-recurse-submodules", "--filter=tree:0"}, args...)...)
 		return err
 	}
-	if err := fetch("--depth=1", "--", location, base); err != nil {
+	if err := fetch("--depth=1", "origin", base); err != nil {
 		return stop(err, ChangeBaseUnavailable)
 	}
 	if got, err := run(nil, 256, "rev-parse", "--verify", base+"^{commit}"); err != nil || strings.TrimSpace(string(got)) != base {
@@ -291,28 +357,16 @@ func computeChange(ctx context.Context, run func(io.Reader, int64, ...string) ([
 	}
 	mb, err := mergeBase()
 	for _, depth := range depths {
-		if err == nil || errors.Is(err, ErrRecoveryRequired) {
+		if err == nil || errors.Is(err, ErrRecoveryRequired) || errors.Is(err, errChangeSize) || errors.Is(err, errChangeTime) {
 			break
 		}
-		if !timeLeft() {
-			return unavailableChange(base, head, ChangeTimeBudget), nil
-		}
-		if size() > sizeLimit {
-			return unavailableChange(base, head, ChangeHistoryTooLarge), nil
-		}
-		if ferr := fetch("--deepen="+strconv.Itoa(depth), "--", location, head, base); ferr != nil {
-			if errors.Is(ferr, ErrLimit) && !errors.Is(ferr, ErrRecoveryRequired) {
-				return unavailableChange(base, head, ChangeHistoryTooLarge), nil
-			}
+		if ferr := fetch("--deepen="+strconv.Itoa(depth), "origin", head, base); ferr != nil {
 			return stop(ferr, ChangeMergeBaseNotFound)
 		}
 		mb, err = mergeBase()
 	}
 	if err != nil {
 		return stop(err, ChangeMergeBaseNotFound)
-	}
-	if !timeLeft() {
-		return unavailableChange(base, head, ChangeTimeBudget), nil
 	}
 	c, err := diffChange(run, base, head, mb)
 	if err != nil {
@@ -321,40 +375,40 @@ func computeChange(ctx context.Context, run func(io.Reader, int64, ...string) ([
 	return c, nil
 }
 
-// diffArgs are the options every listing of the diff shares, so the raw
-// listing, the counts and the patch name the same files in the same order.
-// No external diff driver or text conversion runs; the bare repository has
-// no attributes file.
-var diffArgs = []string{"-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--no-abbrev"}
+// diffArgs are the options every listing of the diff shares. No external
+// diff driver or text conversion runs; the bare repository has no
+// attributes file. Rename detection is bounded (renameLimit).
+var diffArgs = []string{"-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", renameLimit, "--no-abbrev", "--full-index"}
 
-// diffChange lists merge-base..head.
+// maxListingBytes bounds the raw listing and counts alone.
+const maxListingBytes = 64 << 20
+
+// diffChange lists merge-base..head with one git diff that writes the raw
+// listing, the counts and the zero-context patch together; when the patch
+// is too large, a second one writes the listing and counts alone and no
+// file has hunks.
 func diffChange(run func(io.Reader, int64, ...string) ([]byte, error), base, head, mb string) (*ChangeContext, error) {
 	c := &ChangeContext{SchemaVersion: ChangeContextVersion, BaseSHA: base, HeadSHA: head, MergeBase: mb, Files: []ChangedFile{}, Limitations: []string{}}
-	raw, err := run(nil, 64<<20, append(append([]string{}, diffArgs...), "--raw", "-z", mb, head)...)
-	if err != nil {
-		return nil, err
-	}
-	files, err := parseRaw(raw)
-	if err != nil {
-		return nil, err
-	}
-	num, err := run(nil, 64<<20, append(append([]string{}, diffArgs...), "--numstat", "-z", mb, head)...)
-	if err != nil {
-		return nil, err
-	}
-	if err = applyNumstat(files, num); err != nil {
-		return nil, err
-	}
-	patch, err := run(nil, maxPatchBytes, append(append([]string{}, diffArgs...), "-U0", mb, head)...)
-	switch {
-	case errors.Is(err, ErrLimit) && !errors.Is(err, ErrRecoveryRequired):
+	out, err := run(nil, maxListingBytes+maxPatchBytes, append(append([]string{}, diffArgs...), "--raw", "--numstat", "-p", "-z", "-U0", mb, head)...)
+	withPatch := true
+	if errors.Is(err, ErrLimit) && !errors.Is(err, ErrRecoveryRequired) {
+		withPatch = false
 		c.Limitations = append(c.Limitations, ChangeHunksNotComputed)
-	case err != nil:
+		out, err = run(nil, maxListingBytes, append(append([]string{}, diffArgs...), "--raw", "--numstat", "-z", mb, head)...)
+	}
+	if err != nil {
 		return nil, err
-	default:
-		if err = applyPatch(files, patch, &c.Limitations); err != nil {
-			return nil, err
-		}
+	}
+	entries, patch, err := parseDiffOutput(out, withPatch)
+	if err != nil {
+		return nil, err
+	}
+	files := make([]ChangedFile, len(entries))
+	for i, e := range entries {
+		files[i] = e.file
+	}
+	if withPatch && applySections(entries, files, parseSections(patch)) {
+		c.Limitations = append(c.Limitations, ChangeHunksNotComputed)
 	}
 	c.FilesTotal = len(files)
 	for _, f := range files {
@@ -366,31 +420,61 @@ func diffChange(run func(io.Reader, int64, ...string) ([]byte, error), base, hea
 		files = files[:MaxChangedFiles]
 		c.Limitations = append(c.Limitations, ChangeFilesTruncated)
 	}
+	if capHunks(files) && !slices.Contains(c.Limitations, ChangeHunksNotComputed) {
+		c.Limitations = append(c.Limitations, ChangeHunksNotComputed)
+	}
 	keepRemoved(files, &c.Limitations)
 	c.Files = files
-	if c.Digest, err = changeDigest(*c); err != nil {
+	if err = fitChangeFile(c); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
 
-// parseRaw reads `git diff --raw -z`: ":<old mode> <new mode> <old oid>
-// <new oid> <status>[score]" NUL path NUL [new path NUL].
-func parseRaw(raw []byte) ([]ChangedFile, error) {
-	fields := bytes.Split(raw, []byte{0})
-	var out []ChangedFile
-	for i := 0; i < len(fields); i++ {
-		head := string(fields[i])
-		if head == "" {
-			continue
+// rawEntry is one file of the raw listing with the object IDs that name
+// its two sides (all zeros for a side that does not exist).
+type rawEntry struct {
+	file         ChangedFile
+	oldID, newID string
+	typeChanged  bool
+}
+
+// zeroID is git's ID of a missing side.
+var zeroID = strings.Repeat("0", 40)
+
+// parseDiffOutput splits `git diff --raw --numstat [-p] -z` output: the raw
+// records (":<old mode> <new mode> <old oid> <new oid> <status>[score]" NUL
+// path NUL [new path NUL]), one numstat record per raw record
+// ("<added>\t<removed>\t<path>" NUL, or "<added>\t<removed>\t" NUL old NUL
+// new NUL; "-" counts are a binary file), and with the patch one more NUL
+// and the patch text.
+func parseDiffOutput(out []byte, withPatch bool) ([]rawEntry, []byte, error) {
+	pos := 0
+	token := func() (string, bool) {
+		if pos >= len(out) {
+			return "", false
 		}
+		end := bytes.IndexByte(out[pos:], 0)
+		if end < 0 {
+			return "", false
+		}
+		t := string(out[pos : pos+end])
+		pos += end + 1
+		return t, true
+	}
+	var entries []rawEntry
+	for pos < len(out) && out[pos] == ':' {
+		head, _ := token()
 		parts := strings.Fields(strings.TrimPrefix(head, ":"))
-		if !strings.HasPrefix(head, ":") || len(parts) != 5 || len(parts[4]) == 0 || i+1 >= len(fields) {
-			return nil, ErrUnavailable
+		if len(parts) != 5 || len(parts[4]) == 0 || !objectID.MatchString(parts[2]) || !objectID.MatchString(parts[3]) {
+			return nil, nil, ErrUnavailable
 		}
-		f := ChangedFile{Hunks: []Hunk{}}
-		first := string(fields[i+1])
-		i++
+		e := rawEntry{file: ChangedFile{Hunks: []Hunk{}}, oldID: parts[2], newID: parts[3]}
+		first, ok := token()
+		if !ok {
+			return nil, nil, ErrUnavailable
+		}
+		f := &e.file
 		switch parts[4][0] {
 		case 'A':
 			f.Status, f.Path = ChangeAdded, first
@@ -399,51 +483,47 @@ func parseRaw(raw []byte) ([]ChangedFile, error) {
 		case 'M', 'T':
 			f.Status, f.Path = ChangeModified, first
 			f.ModeOnly = parts[0] != parts[1] && parts[2] == parts[3]
+			e.typeChanged = parts[4][0] == 'T'
 		case 'R', 'C':
-			if i+1 >= len(fields) {
-				return nil, ErrUnavailable
+			second, ok := token()
+			if !ok {
+				return nil, nil, ErrUnavailable
 			}
-			f.Status, f.PreviousPath, f.Path = ChangeRenamed, first, string(fields[i+1])
+			f.Status, f.PreviousPath, f.Path = ChangeRenamed, first, second
 			if parts[4][0] == 'C' {
 				f.Status = ChangeCopied
 			}
-			i++
 		default:
-			return nil, ErrUnavailable
+			return nil, nil, ErrUnavailable
 		}
 		if !utf8.ValidString(f.Path) || !utf8.ValidString(f.PreviousPath) || domain.ValidateEvidencePath(f.Path) != nil ||
 			(f.PreviousPath != "" && domain.ValidateEvidencePath(f.PreviousPath) != nil) {
-			return nil, ErrUnsupported
+			return nil, nil, ErrUnsupported
 		}
-		// A submodule or link change has no text lines.
-		if strings.HasPrefix(parts[0], "160000") || strings.HasPrefix(parts[1], "160000") || parts[0] == "120000" || parts[1] == "120000" {
-			f.Binary = true
+		// A submodule or link side has no text lines: the file has no hunks.
+		for _, m := range parts[:2] {
+			if strings.HasPrefix(m, "160000") || m == "120000" {
+				f.Binary = true
+			}
 		}
-		out = append(out, f)
+		entries = append(entries, e)
 	}
-	return out, nil
-}
-
-// applyNumstat reads `git diff --numstat -z` in the raw listing's order:
-// "<added>\t<removed>\t<path>" NUL, or for a rename "<added>\t<removed>\t"
-// NUL old NUL new NUL. "-" counts are a binary file.
-func applyNumstat(files []ChangedFile, num []byte) error {
-	fields := bytes.Split(num, []byte{0})
-	k := 0
-	for i := 0; i < len(fields); i++ {
-		rec := string(fields[i])
-		if rec == "" {
-			continue
-		}
+	for i := range entries {
+		rec, ok := token()
 		parts := strings.SplitN(rec, "\t", 3)
-		if len(parts) != 3 || k >= len(files) {
-			return ErrUnavailable
+		if !ok || len(parts) != 3 {
+			return nil, nil, ErrUnavailable
 		}
 		if parts[2] == "" {
-			i += 2 // rename: the two paths follow
+			// A rename: the two paths follow.
+			if _, ok1 := token(); !ok1 {
+				return nil, nil, ErrUnavailable
+			}
+			if _, ok2 := token(); !ok2 {
+				return nil, nil, ErrUnavailable
+			}
 		}
-		f := &files[k]
-		k++
+		f := &entries[i].file
 		if parts[0] == "-" && parts[1] == "-" {
 			f.Binary = true
 			continue
@@ -451,77 +531,208 @@ func applyNumstat(files []ChangedFile, num []byte) error {
 		a, err1 := strconv.Atoi(parts[0])
 		r, err2 := strconv.Atoi(parts[1])
 		if err1 != nil || err2 != nil || a < 0 || r < 0 {
-			return ErrUnavailable
+			return nil, nil, ErrUnavailable
 		}
 		f.Added, f.Removed = a, r
 	}
-	if k != len(files) {
-		return ErrUnavailable
+	if !withPatch || len(entries) == 0 {
+		if pos != len(out) {
+			return nil, nil, ErrUnavailable
+		}
+		return entries, nil, nil
 	}
-	return nil
+	if sep, ok := token(); !ok || sep != "" {
+		return nil, nil, ErrUnavailable
+	}
+	return entries, out[pos:], nil
 }
 
-// applyPatch reads `git diff -U0` in the raw listing's order: every file
-// starts with "diff --git"; hunks start with "@@ -a[,b] +c[,d] @@" and
-// carry "-" lines (removed) and "+" lines (added). Paths in the headers
-// are not read (the raw listing names the files).
-func applyPatch(files []ChangedFile, patch []byte, lims *[]string) error {
-	k := -1
-	var cur *Hunk
+// section is one "diff --git" section of the patch: the object IDs of its
+// index line (none for a pure rename or a mode-only change) and its hunks.
+// Paths in its headers are never read.
+type section struct {
+	oldID, newID string
+	hunks        []Hunk
+	bad          bool
+}
+
+// parseSections reads the zero-context patch into its sections. A line a
+// section cannot hold makes that section bad (its file keeps counts only);
+// it never fails the whole patch.
+func parseSections(patch []byte) []section {
+	var out []section
+	var cur *section
 	inHeader := false
-	lines := bytes.Split(patch, []byte{'\n'})
-	for _, line := range lines {
+	for _, line := range bytes.Split(patch, []byte{'\n'}) {
 		s := string(line)
 		switch {
 		case strings.HasPrefix(s, "diff --git "):
-			k++
-			if k >= len(files) {
-				return ErrUnavailable
-			}
-			files[k].HunksKnown = !files[k].Binary
-			cur, inHeader = nil, true
-		case k < 0:
-			if s != "" {
-				return ErrUnavailable
-			}
+			out = append(out, section{})
+			cur, inHeader = &out[len(out)-1], true
+		case cur == nil:
+			// Nothing precedes the first section.
 		case strings.HasPrefix(s, "@@ "):
 			h, ok := parseHunkHeader(s)
 			if !ok {
-				return ErrUnavailable
+				cur.bad = true
+				continue
 			}
-			files[k].Hunks = append(files[k].Hunks, h)
-			cur, inHeader = &files[k].Hunks[len(files[k].Hunks)-1], false
+			cur.hunks = append(cur.hunks, h)
+			inHeader = false
+		case inHeader && strings.HasPrefix(s, "index "):
+			ids, _, _ := strings.Cut(strings.TrimPrefix(s, "index "), " ")
+			o, n, ok := strings.Cut(ids, "..")
+			if !ok || !objectID.MatchString(o) || !objectID.MatchString(n) {
+				cur.bad = true
+				continue
+			}
+			cur.oldID, cur.newID = o, n
 		case inHeader:
-			// index, mode, rename, ---/+++ and "Binary files" lines.
-		case cur != nil && strings.HasPrefix(s, "-"):
-			cur.Removed = append(cur.Removed, s[1:])
-		case cur != nil && (strings.HasPrefix(s, "+") || strings.HasPrefix(s, `\`)):
-		case s == "":
+			// mode, rename, copy, similarity, ---/+++ and "Binary files" lines.
+		case strings.HasPrefix(s, "-") && len(cur.hunks) > 0:
+			h := &cur.hunks[len(cur.hunks)-1]
+			h.Removed = append(h.Removed, s[1:])
+		case strings.HasPrefix(s, "+") || strings.HasPrefix(s, `\`) || s == "":
 		default:
-			return ErrUnavailable
+			cur.bad = true
 		}
 	}
-	if k != len(files)-1 && !(k == -1 && len(files) == 0) {
-		return ErrUnavailable
+	return out
+}
+
+// applySections gives each file the hunks of the section whose index line
+// names its two objects (in listing order among files with the same pair,
+// which then have the same hunks). A type change is listed once and
+// patched as two sections, a deletion and an addition; its file is a link
+// or submodule side and has no hunks. A file whose section is missing,
+// bad or inconsistent with its counts keeps its counts only; reports
+// whether any did.
+func applySections(entries []rawEntry, files []ChangedFile, sections []section) bool {
+	byIDs := map[[2]string][]int{}
+	for i, e := range entries {
+		byIDs[[2]string{e.oldID, e.newID}] = append(byIDs[[2]string{e.oldID, e.newID}], i)
+		if e.typeChanged {
+			byIDs[[2]string{e.oldID, zeroID}] = append(byIDs[[2]string{e.oldID, zeroID}], i)
+			byIDs[[2]string{zeroID, e.newID}] = append(byIDs[[2]string{zeroID, e.newID}], i)
+		}
 	}
+	got := make([]*section, len(files))
+	bad := make([]bool, len(files))
+	for k := range sections {
+		sec := &sections[k]
+		if sec.oldID == "" {
+			// A pure rename or a mode-only change: no hunks to place.
+			continue
+		}
+		key := [2]string{sec.oldID, sec.newID}
+		q := byIDs[key]
+		if len(q) == 0 {
+			continue
+		}
+		i := q[0]
+		byIDs[key] = q[1:]
+		if entries[i].typeChanged || files[i].Binary {
+			continue
+		}
+		if got[i] != nil || sec.bad {
+			bad[i] = true
+		}
+		got[i] = sec
+	}
+	degraded := false
 	for i := range files {
-		if files[i].Binary {
-			files[i].HunksKnown, files[i].Hunks = false, []Hunk{}
+		f := &files[i]
+		f.Hunks = []Hunk{}
+		if f.Binary {
+			f.HunksKnown = false
 			continue
 		}
-		if !files[i].HunksKnown {
-			// A file with no patch section (none expected) keeps counts only.
+		if got[i] == nil && !bad[i] && f.Added == 0 && f.Removed == 0 {
+			// Nothing changed in the text (a pure rename, a mode change, an
+			// empty file).
+			f.HunksKnown = true
 			continue
 		}
-		for j := range files[i].Hunks {
-			h := &files[i].Hunks[j]
-			if len(h.Removed) != h.OldLines {
-				return ErrUnavailable
+		if got[i] == nil || bad[i] || !consistent(*f, got[i].hunks) {
+			f.HunksKnown = false
+			degraded = true
+			continue
+		}
+		f.Hunks = append([]Hunk{}, got[i].hunks...)
+		for j := range f.Hunks {
+			f.Hunks[j].RemovedKept = f.Hunks[j].OldLines > 0
+		}
+		f.HunksKnown = true
+	}
+	return degraded
+}
+
+// consistent reports hunks whose removed text and line counts agree with
+// the file's counts.
+func consistent(f ChangedFile, hunks []Hunk) bool {
+	added, removed := 0, 0
+	for _, h := range hunks {
+		if len(h.Removed) != h.OldLines {
+			return false
+		}
+		added += h.NewLines
+		removed += h.OldLines
+	}
+	return added == f.Added && removed == f.Removed
+}
+
+// capHunks keeps at most maxHunksPerFile hunks of a file and maxHunksTotal
+// in all; a file past them keeps its counts only. Reports whether any did.
+func capHunks(files []ChangedFile) bool {
+	total, capped := 0, false
+	for i := range files {
+		n := len(files[i].Hunks)
+		if n > maxHunksPerFile || total+n > maxHunksTotal {
+			files[i].Hunks, files[i].HunksKnown, capped = []Hunk{}, false, true
+			continue
+		}
+		total += n
+	}
+	return capped
+}
+
+// fitChangeFile seals c and makes its stored form fit maxChangeFileBytes,
+// the bound LoadChangeContext reads: removed text goes first, then every
+// file's hunks. One bound for writing and reading, so a pinned retry reads
+// what the first attempt used.
+func fitChangeFile(c *ChangeContext) error {
+	for step := 0; ; step++ {
+		if err := c.Seal(); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		if len(raw) <= maxChangeFileBytes {
+			return nil
+		}
+		switch step {
+		case 0:
+			for i := range c.Files {
+				for j := range c.Files[i].Hunks {
+					c.Files[i].Hunks[j].RemovedKept, c.Files[i].Hunks[j].Removed = false, nil
+				}
 			}
-			h.RemovedKept = h.OldLines > 0
+			if !slices.Contains(c.Limitations, ChangeRemovedNotKept) {
+				c.Limitations = append(c.Limitations, ChangeRemovedNotKept)
+			}
+		case 1:
+			for i := range c.Files {
+				c.Files[i].Hunks, c.Files[i].HunksKnown = []Hunk{}, false
+			}
+			if !slices.Contains(c.Limitations, ChangeHunksNotComputed) {
+				c.Limitations = append(c.Limitations, ChangeHunksNotComputed)
+			}
+		default:
+			return ErrLimit
 		}
 	}
-	return nil
 }
 
 func parseHunkHeader(s string) (Hunk, bool) {

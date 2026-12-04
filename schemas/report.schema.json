@@ -417,7 +417,7 @@
             "files_changed": {"type": "integer", "minimum": 0}, "lines_added": {"type": "integer", "minimum": 0}, "lines_removed": {"type": "integer", "minimum": 0},
             "level": {"enum": ["full", "map", "files", "counts", "none"]}, "files_listed": {"type": "integer", "minimum": 0},
             "description": {"enum": ["sent", "truncated", "withheld", "none"]}, "removed_blocks": {"type": "integer", "minimum": 0},
-            "limitations": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}}},
+            "limitations": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$"}}},
           "allOf": [
             {"if": {"properties": {"state": {"const": "computed"}}}, "then": {"required": ["merge_base", "diff_sha256", "level", "description"], "not": {"required": ["unavailable"]}}},
             {"if": {"properties": {"state": {"const": "unavailable"}}}, "then": {"required": ["unavailable"], "not": {"anyOf": [{"required": ["merge_base"]}, {"required": ["diff_sha256"]}, {"required": ["level"]}, {"required": ["description"]}]}}},
