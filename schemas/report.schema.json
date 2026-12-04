@@ -417,7 +417,11 @@
             "files_changed": {"type": "integer", "minimum": 0}, "lines_added": {"type": "integer", "minimum": 0}, "lines_removed": {"type": "integer", "minimum": 0},
             "level": {"enum": ["full", "map", "files", "counts", "none"]}, "files_listed": {"type": "integer", "minimum": 0},
             "description": {"enum": ["sent", "truncated", "withheld", "none"]}, "removed_blocks": {"type": "integer", "minimum": 0},
-            "limitations": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$"}}},
+            "limitations": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$"}},
+            "base_scan": {"type": "object", "additionalProperties": false, "required": ["files", "clean", "flagged", "findings", "not_scanned"], "description": "검토 기록의 change_context.base_scan(A116): 지운 줄을 보낼 수 있던 파일의 merge base 쪽 내용을 노드가 비밀정보 분석기로 검사한 수. 비밀값을 찾은 파일은 head의 발견이 아니라 변경 범위의 제약이며, 앞 20개의 base 경로와 규칙 ID만 적는다(값·줄은 없다). 그런 기록이 없으면 없다.",
+              "properties": {"analyzer": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}, "files": {"type": "integer", "minimum": 0}, "clean": {"type": "integer", "minimum": 0}, "flagged": {"type": "integer", "minimum": 0}, "findings": {"type": "integer", "minimum": 0}, "not_scanned": {"type": "integer", "minimum": 0},
+                "not_scanned_reasons": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["blob_unavailable", "not_recorded", "path_not_read", "scan_failed", "size_budget", "time_budget", "tool_not_configured"]}},
+                "flagged_files": {"type": "array", "minItems": 1, "maxItems": 20, "description": "비밀값을 찾은 파일의 앞 20개: base 경로와 맞은 규칙 ID(값·줄은 없다)", "items": {"type": "object", "additionalProperties": false, "required": ["path", "rules"], "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 4096}, "rules": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}}}}}}}},
           "allOf": [
             {"if": {"properties": {"state": {"const": "computed"}}}, "then": {"required": ["merge_base", "diff_sha256", "level", "description"], "not": {"required": ["unavailable"]}}},
             {"if": {"properties": {"state": {"const": "unavailable"}}}, "then": {"required": ["unavailable"], "not": {"anyOf": [{"required": ["merge_base"]}, {"required": ["diff_sha256"]}, {"required": ["level"]}, {"required": ["description"]}]}}},

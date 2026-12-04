@@ -229,8 +229,12 @@
         "description":{"enum":["sent","truncated","withheld","none"]},
         "removed_blocks":{"type":"array","maxItems":4096,"items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line"],
           "properties":{"path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}},
-        "removed_withheld":{"type":"array","minItems":1,"uniqueItems":true,"description":"요청이 보낸 파일 중 지운 줄을 보내지 않은 이유(limitations에 removed_lines_withheld가 있다). 지운 파일, 스냅샷에 포함되지 않은 head 파일, 비밀정보 분석이 가린 파일, 소스가 아니거나 안전하지 않은 경로, 자격증명 패턴, 높은 엔트로피 값.",
-          "items":{"enum":["file_deleted","not_in_snapshot","secret_file","not_source","credential_pattern","high_entropy"]}}
+        "removed_withheld":{"type":"array","minItems":1,"uniqueItems":true,"description":"요청이 보낸 파일 중 지운 줄을 보내지 않은 이유(limitations에 removed_lines_withheld가 있다). 지운 파일, 스냅샷에 포함되지 않은 head 파일, 비밀정보 분석이 가린 파일, 소스가 아니거나 안전하지 않은 경로, 비밀정보 분석기가 merge base 쪽 내용에서 비밀값을 찾음(base_secret), merge base 쪽 내용을 검사하지 못함(base_not_scanned), 자격증명 패턴, 높은 엔트로피 값.",
+          "items":{"enum":["file_deleted","not_in_snapshot","secret_file","not_source","base_secret","base_not_scanned","credential_pattern","high_entropy"]}},
+        "base_scan":{"type":"object","additionalProperties":false,"required":["files","clean","flagged","findings","not_scanned"],"description":"노드가 비밀정보 분석기로 merge base 쪽 내용을 검사한 결과의 수(A116, docs/REVIEW.md#pr-변경-내용). 지운 줄을 보낼 수 있던 파일(files) = 찾은 것 없음(clean) + 비밀값을 찾음(flagged, 탐지 수 findings) + 검사하지 못함(not_scanned, 이유 not_scanned_reasons). 비밀값을 찾은 파일은 앞 20개의 base 경로와 규칙 ID만 적고(flagged_files), 값·줄은 노드에만 남는다. 검사를 읽지 않는 controller의 작업과 이전 노드의 기록에는 없다.",
+          "properties":{"analyzer":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,63}$"},"files":{"type":"integer","minimum":0},"clean":{"type":"integer","minimum":0},"flagged":{"type":"integer","minimum":0},"findings":{"type":"integer","minimum":0},"not_scanned":{"type":"integer","minimum":0},
+            "not_scanned_reasons":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["blob_unavailable","not_recorded","path_not_read","scan_failed","size_budget","time_budget","tool_not_configured"]}},
+            "flagged_files":{"type":"array","minItems":1,"maxItems":20,"description":"비밀값을 찾은 파일의 앞 20개: base 경로와 맞은 규칙 ID(값·줄은 없다)","items":{"type":"object","additionalProperties":false,"required":["path","rules"],"properties":{"path":{"type":"string","minLength":1,"maxLength":4096},"rules":{"type":"array","minItems":1,"maxItems":8,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}}}}}}}
       },
       "if":{"required":["unavailable"]},
       "then":{"not":{"anyOf":[{"required":["merge_base"]},{"required":["digest"]},{"required":["level"]},{"required":["description"]}]},"properties":{"removed_blocks":{"maxItems":0}}},

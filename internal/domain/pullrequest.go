@@ -258,11 +258,18 @@ type PullRequestJob struct {
 	// it sends false, and the node reviews as before, so its records stay
 	// readable to that controller.
 	ChangeContext bool `json:"change_context,omitempty"`
+	// RemovedScan says the controller also reads review records whose
+	// change context carries the secrets scan of the merge-base text and
+	// its withheld reasons (A116): only then does the node scan it and the
+	// review send the removed lines it cleared. With ChangeContext but not
+	// RemovedScan (a controller that predates the scan) the node sends no
+	// removed line at all and records why in that controller's terms.
+	RemovedScan bool `json:"removed_scan,omitempty"`
 }
 
 // Job is the node view of the pin.
 func (p PullRequest) Job() *PullRequestJob {
-	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated, ChangeContext: true}
+	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated, ChangeContext: true, RemovedScan: true}
 	for _, f := range p.Files {
 		if f.Reviewable() {
 			j.Changed = append(j.Changed, f.Path)

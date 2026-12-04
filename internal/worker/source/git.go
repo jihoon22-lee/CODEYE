@@ -54,6 +54,14 @@ type GitOptions struct {
 	// own time and size budgets (changeBudget; tests).
 	ChangeTimeout      time.Duration
 	ChangeHistoryBytes int64
+	// ScanBase, with BaseSHA, scans the merge-base text of the changed
+	// files with BaseScanner before the repository is removed (base_scan.go);
+	// a nil BaseScanner leaves every file not scanned. BaseScanTimeout and
+	// BaseScanBytes override the scan's own budgets (baseBudget; tests).
+	ScanBase        bool
+	BaseScanner     BaseScanner
+	BaseScanTimeout time.Duration
+	BaseScanBytes   int64
 }
 type capWriter struct {
 	data     []byte
@@ -507,6 +515,14 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 		}
 		if err = writeChangeContext(s.Root, s.Change); err != nil {
 			return Snapshot{}, ErrUnavailable
+		}
+		if options.ScanBase && s.Change.Available() {
+			if s.BaseScan, err = scanBase(ctx, runner, uncertain, s.Change, s.Root, options.BaseScanner, baseBudget(started, options, runner.fetchLimit, limits)); err != nil {
+				return Snapshot{}, err
+			}
+			if err = writeBaseScan(s.Root, s.BaseScan); err != nil {
+				return Snapshot{}, ErrUnavailable
+			}
 		}
 	}
 	if err = Remove(gitDir); err != nil {
