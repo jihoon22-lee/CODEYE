@@ -127,8 +127,8 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 | 상황 | 정책 |
 |---|---|
 | finding을 뜻하는 종료 코드 | 어댑터의 코드 매핑에 따라 succeeded와 observations |
-| parser 오류 | raw 보존, `parser_error`, 0건 주장 금지 |
-| 모델 timeout·429 | 제한된 재시도, 예산이 끝나면 partial |
+| parser 오류 | raw 보존, `output_unparsed`, 0건 주장 금지 |
+| 모델 timeout·429 | 그 검토 task가 `timed_out`(`model_timeout`)·`failed`(`model_rate_limited`)로 끝나고 CODEYE가 다시 보내지 않는다. 보고서는 partial([실패와 task 결과](REVIEW.md#실패와-task-결과)) |
 | 잘못된 JSON·증거 참조 | 형식 복구 요청 후에도 틀리면 격리([검토](REVIEW.md)) |
 | 노드 lease 만료 | fenced, recovery_required. 부작용 가능한 작업은 종료 확인 전 재시도 금지 |
 | Git 댓글 실패 | 보고서를 유지하고 전송 정책에 따라 댓글 큐에서 재시도 |
