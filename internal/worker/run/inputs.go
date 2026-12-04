@@ -40,6 +40,10 @@ var jobFields = map[string]string{
 	"SourceExcerptEditions":  "kept",
 	"ProjectID":              "names the node's build cache of the project, not a result (A105)",
 	"GoBuildCacheRefused":    "whether the node lets the attempt use the project build cache, not a result (A105)",
+
+	// Absent while off, so the digest of every other job stays as it was.
+	"IgnoreRepositorySettings": "kept",
+	"RepositorySettings":       "kept",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields

@@ -192,6 +192,13 @@ var Allowed = map[string]Category{
 	"rust_toolchain_file_ignored":                Note,
 	"single_target_python_version":               Note,
 	"additional_python_versions_ignored":         Note,
+
+	// The repository settings file is part of the source content, its
+	// parser of the worker build and the project's switch of the job, all
+	// in the key (docs/DECISIONS.md A114).
+	"repository_settings_excluded_files": Configuration,
+	"repository_settings_rules_disabled": Configuration,
+	"repository_settings_rejected":       Configuration,
 }
 
 // Denied are codes named on purpose as never repeatable, with the reason.
@@ -218,6 +225,8 @@ var Denied = map[string]string{
 	"cleanup_uncertain":              "a node that did not confirm its cleanup",
 	"result_missing":                 "an AI review task without a record",
 	"result_rejected":                "an AI review task whose record was refused",
+
+	"repository_settings_unavailable": "a pull request base the host may serve next time",
 }
 
 // base is the code without its ":<task or detail>" suffix.

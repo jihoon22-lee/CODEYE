@@ -501,7 +501,7 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 			ProjectRevision: r.ProjectRevision, SnapshotID: r.SnapshotID, RunVersion: r.Version},
 		Job: nodeproto.Job{Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
 			Resources:             nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes},
-			SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: r.ProjectID},
+			SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: r.ProjectID, RepositorySettings: true},
 	}
 	// The service’s analysis offer follows the requesting web account.
 	offer, err := analysisOffer(ctx, tx, r.ActorID)

@@ -251,7 +251,7 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 
 - `internal/build`, `src/dist`, `cmd/target` 같은 소스 패키지와 `credentials`라는 이름의 디렉터리(SDK 패키지 등)는 유지한다.
 - 정책에 걸리지 않는 이름의 비밀 파일은 복사된다. 이 정책이 그것을 막는다고 주장하지 않는다.
-- 생성 헤더·vendored code 같은 예외를 사용자가 추가하는 기능은 설계 계약(미구현)이다. 고정 기본 정책을 자동으로 넓히지 않는다.
+- 생성 코드·vendored code 같은 예외는 저장소 루트의 `.codeye.yml`(`exclude`·`include`·`disable_rules`)로 프로젝트가 더한다. 이 파일은 그 프로젝트의 분석을 좁히기만 하고 위 기본 정책과 비밀정보 검사를 바꾸지 못하며, 효과는 보고서 `repository_settings`에 수로 남는다. PR 실행은 base 커밋의 파일을 쓴다. 프로젝트 관리자는 파일을 무시하게 할 수 있다([사용 안내서](GUIDE.md#저장소-설정-파일codeyeyml), A114). 고정 기본 정책을 자동으로 넓히지 않는다.
 
 ### Git 확보
 

@@ -321,8 +321,14 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 	for _, row := range scopeRows {
 		scope.List = append(scope.List, secItem{Label: row.Label, Text: row.Value})
 	}
+	if s := r.RepositorySettings; s != nil && s.ExcludedFiles > 0 {
+		scope.List = append(scope.List, secItem{Label: l.Label("count.settings_excluded_files"), Text: strconv.Itoa(s.ExcludedFiles), Link: SectionRepositorySettings})
+	}
 	v.OverviewDetail = append(v.OverviewDetail, scope)
 	v.Sections = append(v.Sections, ov)
+	if b, ok := byID[SectionRepositorySettings]; ok {
+		v.Sections = append(v.Sections, b)
+	}
 
 	for _, k := range order {
 		b, ok := byID[k]

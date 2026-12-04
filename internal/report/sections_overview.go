@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
@@ -398,6 +399,16 @@ func overviewOf(r Report) Overview {
 			need("5", SectionCodeReview, "review_scope_not_sent", notSent)
 		}
 		need("6", SectionCodeReview, "pending_candidates", fs.PendingCandidates)
+	}
+	if s := r.RepositorySettings; settingsLine(s) {
+		line(SectionRepositorySettings, nil, map[string]int{"patterns": len(s.Exclude), "excluded_files": s.ExcludedFiles, "rules": len(s.DisableRules),
+			"suppressed_observations": s.SuppressedObservations, "rejected": len(s.Rejected)})
+		need("4", SectionRepositorySettings, "repository_settings_changed", boolCount(s.PullRequestChange == reposettings.ChangeChanged))
+		need("5", SectionRepositorySettings, "repository_settings_excluded_files", s.ExcludedFiles)
+		need("5", SectionRepositorySettings, "repository_settings_suppressed_observations", s.SuppressedObservations)
+		need("5", SectionRepositorySettings, "repository_settings_unavailable", boolCount(s.State == reposettings.StateUnavailable))
+		need("6", SectionRepositorySettings, "repository_settings_file_rejected", boolCount(s.State == reposettings.StateRejected))
+		need("6", SectionRepositorySettings, "repository_settings_entries_rejected", len(s.Rejected))
 	}
 	line(SectionGaps, nil, map[string]int{"gaps": len(r.Gaps)})
 	need("7", SectionGaps, "analysis_gaps", len(r.Gaps))

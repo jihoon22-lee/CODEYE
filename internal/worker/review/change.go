@@ -182,7 +182,7 @@ type changePlan struct {
 // covers the file, the secrets analyzer scanned its merge-base text, and
 // it passes, as one text, every screen live text passes and one more: the
 // file still exists at head as a snapshot file (not deleted, not
-// excluded), neither its head nor its base path is withheld by the secrets
+// excluded by the repository settings or the snapshot), neither its head nor its base path is withheld by the secrets
 // analysis of the head, its base path is source and a safe path, the
 // node's secrets scan of the merge-base text read the file and reported
 // nothing (A116; a file it reported or could not scan is withheld), the
@@ -218,6 +218,10 @@ func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]
 	switch {
 	case f.Status == source.ChangeDeleted:
 		return nil, record.RemovedWithheldDeleted
+	case s.settingsExcluded(f.Path) || s.settingsExcluded(base):
+		// Before not_in_snapshot: the review view marks these files
+		// excluded too, and the reason should name the settings.
+		return nil, record.RemovedWithheldRepositorySettings
 	case !s.headFile(f.Path):
 		return nil, record.RemovedWithheldNotInSnapshot
 	case withheld[f.Path] || withheld[base]:

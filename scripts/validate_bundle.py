@@ -196,6 +196,17 @@ def main() -> None:
            and unusable["coverage"]["ai_review"]["status"] == "performed"
            and not any(t["reason"] == "secret_screen_failed" for t in unusable["tasks"])
            and any(g["code"] == "model_input_not_screened" for g in unusable["gaps"]), "Unusable-screen report skipped review or lost its not-screened state")
+    # A pull-request report built from records made under an applied repository settings file:
+    # the section's sums hold and the excluded document is not reported as read.
+    settings_report = json_file(ROOT / "internal/report/testdata/report-repository-settings.json")
+    validators["report.schema.json"].validate(settings_report)
+    rs = settings_report["repository_settings"]
+    ensure(rs["state"] == "applied" and rs["source"] == "base"
+           and rs["excluded_files"] == sum(x["files"] for x in rs["exclude"]) + rs["include"]["outside_files"] > 0
+           and rs["suppressed_observations"] == sum(x["observations"] for x in rs["exclude"]) + rs["include"]["observations"] + sum(x["observations"] for x in rs["disable_rules"])
+           and any(l.startswith("repository_settings_excluded_files:") for l in settings_report["limitations"])
+           and not any(d["status"] == "selected" and d["path"].startswith("docs/") for d in settings_report["documents"]["items"]),
+           "Repository settings report without its applied section, its sums or its excluded document")
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     pr = pull_request["pull_request"]

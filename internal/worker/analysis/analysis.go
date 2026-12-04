@@ -16,6 +16,7 @@ import (
 	"sort"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -87,6 +88,44 @@ type Job struct {
 	// RecordBuildCache: the result manifest may carry tasks[].build_cache
 	// (the controller sent the project, so it reads the field).
 	RecordBuildCache bool
+	// RepositorySettings is the effect of the repository's settings file
+	// (docs/DECISIONS.md A114) when an entry of it applies; nil otherwise,
+	// and the job is then exactly the job of a run without the file. Scope
+	// is already its effective scope. Analyzers see the whole manifest;
+	// the review reads ReviewView and the report builder classifies the
+	// observations the exclusions and turned-off rules name.
+	RepositorySettings *reposettings.Applied
+}
+
+// WithoutRepositorySettings is the job as the secrets analyzer sees it:
+// the run's requested scope and no settings (A114, 5).
+func (j Job) WithoutRepositorySettings() Job {
+	if j.RepositorySettings == nil {
+		return j
+	}
+	j.Scope, j.RepositorySettings = j.RepositorySettings.Requested, nil
+	return j
+}
+
+// SettingsSuppressed reports whether the repository settings leave out an
+// analyzer observation: one at a path they exclude or of a rule they turn
+// off. A secrets analyzer's observation never is (docs/DECISIONS.md A114).
+func (j Job) SettingsSuppressed(purpose, analyzer, rule, path string) bool {
+	a := j.RepositorySettings
+	if a == nil || purpose == reposettings.PurposeSecrets {
+		return false
+	}
+	return (path != "" && a.Excludes(path)) || a.RuleDisabled(analyzer, rule)
+}
+
+// ReviewView is the job as the model review sees it: the files the
+// settings exclude are excluded in its manifest (reposettings.ViewExcluded),
+// so no role reads them.
+func (j Job) ReviewView() Job {
+	if j.RepositorySettings != nil {
+		j.Snapshot.Manifest = j.RepositorySettings.View(j.Snapshot.Manifest)
+	}
+	return j
 }
 
 // GoCacheDirs returns the GOCACHE and STATICCHECK_CACHE of a Go analyzer

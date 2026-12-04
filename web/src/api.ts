@@ -44,7 +44,8 @@ export type AnalysisChoices = { send_source_to_model: boolean; run_build_scripts
 // A project's stored choices: comment_on_pull_request is the remembered result-comment choice of
 // its pull-request runs (absent: off); inline_comment_limit is how many findings a run that posts
 // its result comment may also comment on the changed lines (absent: 10, 0: off).
-export type ProjectChoices = AnalysisChoices & { comment_on_pull_request?: boolean; omit_comment_report_link?: boolean; inline_comment_limit?: number };
+// ignore_repository_settings: the project does not apply the repository's .codeye.yml (absent: applied).
+export type ProjectChoices = AnalysisChoices & { comment_on_pull_request?: boolean; omit_comment_report_link?: boolean; inline_comment_limit?: number; ignore_repository_settings?: boolean };
 
 export type Project = {
   id: string;
@@ -646,6 +647,7 @@ function parseChoices(v: unknown): ProjectChoices {
   return { send_source_to_model: bool(o.send_source_to_model), run_build_scripts: bool(o.run_build_scripts), fetch_dependencies: o.fetch_dependencies == null ? true : bool(o.fetch_dependencies),
     ...(o.omit_comment_report_link == null ? {} : { omit_comment_report_link: bool(o.omit_comment_report_link) }),
     ...(o.comment_on_pull_request == null ? {} : { comment_on_pull_request: bool(o.comment_on_pull_request) }),
+    ...(o.ignore_repository_settings == null ? {} : { ignore_repository_settings: bool(o.ignore_repository_settings) }),
     ...(typeof o.inline_comment_limit === 'number' && Number.isInteger(o.inline_comment_limit) && o.inline_comment_limit >= 0 ? { inline_comment_limit: o.inline_comment_limit } : {}) };
 }
 function optionalStr(v: unknown): string | null {

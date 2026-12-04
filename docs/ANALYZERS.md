@@ -459,6 +459,7 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 | `metrics` | 구조·중복 측정. 모든 관찰이 `metric`을 갖는다 | lizard, jscpd |
 | `secrets` | 비밀값 위치. 지표 관찰이 없고 문구는 고정 템플릿이다 | gitleaks |
 
+- 저장소 설정 파일(`.codeye.yml`)의 `disable_rules`는 분석기 ID(`go.vet`, `python.ruff` 등 `analyzer.id`)와 그 도구의 규칙 ID로 적는다. `secrets` 분석기의 규칙은 끌 수 없고(`secrets_not_disableable`) 그 작업은 설정의 `include`·`exclude`와 관계없이 요청 범위 전체를 본다. 다른 분석기는 `include`로 좁힌 범위에서 제외 파일까지 그대로 읽고, 보고서 생성기가 제외 경로와 끈 규칙의 관찰을 빼고 센다([저장소 설정](REPORT.md#저장소-설정), A114).
 - 값은 `pack.Descriptor.Purpose`에서 오며 같은 분석기의 모든 envelope(설정되지 않은 도구의 `not_run` envelope 포함)에 같은 값이 들어간다. 그래서 관찰이 없어도 보고서가 그 작업을 지표·비밀정보 절에 놓을 수 있다.
 - 진단 분석기는 필드를 쓰지 않는다. 다른 분석기 envelope의 바이트는 바뀌지 않는다. 이 필드 이전에 쓴 envelope는 진단으로 읽고, 그 안의 지표 관찰은 그대로 지표다.
 - 서술 파일(`examples/analyzer-*.yaml`)의 `purpose`는 envelope 값과 같아야 한다(`validate_bundle`이 확인).

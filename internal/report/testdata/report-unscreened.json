@@ -14,8 +14,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000872",
       "media_type": "application/vnd.codeye.result-manifest+json",
       "role": "result_manifest",
-      "sha256": "431db07adeb9959c279d0aee88047bd0f5cdfcc5dc8d7742c74c3fcc6732aa49",
-      "size_bytes": 74280,
+      "sha256": "a8f903de123cf133e56494d5ae4cc553945bc39284f4e692a66a898d4e13f83b",
+      "size_bytes": 74434,
       "task_key": null
     },
     {
@@ -506,9 +506,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "57ea4b2a76a19da7e6a97a0cab25fa15bffa1e7fd1166eb1ff0df81491f35fc9",
+    "input_digest": "b9ce0bf704b409f7f49dbae822cd13ce3b3d380b41d6b89297dcb9bfb87567ef",
     "result_manifest_artifact_id": null,
-    "version": "33"
+    "version": "34"
   },
   "code_review": {
     "accepted_calls": 22,
@@ -5240,6 +5240,18 @@
     ]
   },
   "quality_verdict": "inconclusive",
+  "repository_settings": {
+    "disable_rules": [],
+    "exclude": [],
+    "excluded_files": 0,
+    "ignored_files": [],
+    "path": ".codeye.yml",
+    "rejected": [],
+    "source": "head",
+    "state": "absent",
+    "suppressed_findings": 0,
+    "suppressed_observations": 0
+  },
   "revision": 1,
   "run_id": "0195f3a0-0000-7000-8000-000000000701",
   "schema_version": "0.1",

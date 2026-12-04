@@ -337,6 +337,10 @@ func validateOverviewShape(r Report, o Overview) error {
 	if cr := r.CodeReview; cr != nil {
 		present[SectionCodeReview] = line{&cr.Stage, map[string]int{"calls": cr.Calls}}
 	}
+	if s := r.RepositorySettings; settingsLine(s) {
+		present[SectionRepositorySettings] = line{lists: map[string]int{"patterns": len(s.Exclude), "rules": len(s.DisableRules), "rejected": len(s.Rejected),
+			"excluded_files": s.ExcludedFiles, "suppressed_observations": s.SuppressedObservations}}
+	}
 	seen := map[string]bool{}
 	for _, s := range o.Sections {
 		want, ok := present[s.Key]

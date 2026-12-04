@@ -7,6 +7,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/progress"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
@@ -15,8 +16,8 @@ import (
 // finished report and the task states. It is read-only towards everything
 // Build decided before it: no limitation, note, count, rejection, status or
 // verdict depends on a section.
-func composeSections(r *Report, in Input, states map[string]*taskState, keys []string, manifest bool, oversized []string) {
-	c := sectionContext{r: r, states: states, keys: keys, manifest: manifest, fixed: len(in.Tasks) > 0, recorded: true}
+func composeSections(r *Report, in Input, states map[string]*taskState, keys []string, manifest bool, oversized []string, settings *reposettings.Applied) {
+	c := sectionContext{r: r, states: states, keys: keys, manifest: manifest, fixed: len(in.Tasks) > 0, recorded: true, settings: settings}
 	for _, t := range in.Tasks {
 		if t.Stage == "" {
 			c.recorded = false
@@ -41,6 +42,8 @@ type sectionContext struct {
 	manifest, fixed bool
 	recorded        bool
 	reviewPlanned   bool
+	// settings is the repository settings' effect on the run (nil: none).
+	settings *reposettings.Applied
 }
 
 func strPtr(s string) *string { return &s }
@@ -197,7 +200,13 @@ func (c sectionContext) documents() *DocumentsSection {
 		d := doc.Documents
 		s.Budget = &DocBudget{TotalBytes: d.Budget.TotalBytes, PerDocumentBytes: d.Budget.PerDocumentBytes, MaxDocuments: d.Budget.MaxDocuments, ReadBytes: d.Budget.ReadBytes}
 		for _, x := range d.Items {
-			s.Items = append(s.Items, DocItem{Path: x.Path, Class: x.Class, AppliesTo: x.AppliesTo, Status: x.Status, Reason: x.Reason, SizeBytes: x.SizeBytes, LineCount: x.LineCount})
+			item := DocItem{Path: x.Path, Class: x.Class, AppliesTo: x.AppliesTo, Status: x.Status, Reason: x.Reason, SizeBytes: x.SizeBytes, LineCount: x.LineCount}
+			// Discovery reads the full scope; the review leaves out what the
+			// repository settings exclude, so such a document was not read.
+			if item.Status == envdoc.DocSelected && c.settings.Excludes(item.Path) {
+				item.Status, item.Reason = envdoc.DocExcluded, strPtr(reposettings.ViewExcluded)
+			}
+			s.Items = append(s.Items, item)
 		}
 		if len(d.DocumentationGaps) != 0 {
 			byPath := make(map[string]int, len(d.Items))

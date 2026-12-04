@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "33"
+	BuilderVersion             = "34"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -163,6 +163,10 @@ type Report struct {
 	// PullRequest is the pull-request block of a pull-request run (builder
 	// 9, pull_request.go); absent for every other run.
 	PullRequest *PullRequestSection `json:"pull_request,omitempty"`
+	// RepositorySettings is what the repository's settings file did to the
+	// run (builder RepositorySettingsSince on, every report;
+	// repository_settings.go).
+	RepositorySettings *RepositorySettings `json:"repository_settings,omitempty"`
 }
 
 // Builder identifies the code and input that produced the report.

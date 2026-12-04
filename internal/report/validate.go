@@ -104,6 +104,9 @@ func validateReport(r Report, x *rules) error {
 	if err := validPullRequestSection(r, x); err != nil {
 		return err
 	}
+	if err := validRepositorySettings(r); err != nil {
+		return err
+	}
 	requiredMissing := false
 	taskKeys := map[string]bool{}
 	for _, t := range r.Tasks {

@@ -16,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gitleaks"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
@@ -30,6 +31,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
@@ -548,6 +550,17 @@ func exampleInput(t *testing.T, j analysis.Job, h analysis.Handler, plan []analy
 	rm := analysis.ResultManifest{SchemaVersion: analysis.ResultManifestSchemaVersion, RunID: j.RunID, AttemptID: j.AttemptID, LeaseEpoch: j.Epoch,
 		Snapshot: analysis.ManifestSnapshot{ID: snapshotID, ManifestDigest: j.Snapshot.Digest}, Handlers: []analysis.ManifestHandler{{Name: info.Name, Version: info.Version, Capability: info.Capability}},
 		Tasks: []analysis.ManifestTask{}, CleanupState: "confirmed", Limitations: []string{}}
+	// The worker records the repository settings of every run; the example
+	// projects have no settings file (a pull request's base has none either).
+	settingsIn := reposettings.Input{Snapshot: j.Snapshot, Requested: j.Scope}
+	if j.PullRequest != nil {
+		settingsIn.PullRequest, settingsIn.BaseSHA = true, j.PullRequest.BaseSHA
+		if settingsIn.Snapshot.BaseSettings == nil {
+			settingsIn.Snapshot.BaseSettings = &source.BaseSettings{SchemaVersion: source.BaseSettingsVersion, BaseSHA: j.PullRequest.BaseSHA, State: source.BaseSettingsAbsent}
+		}
+	}
+	settings, _ := reposettings.Make(settingsIn)
+	rm.RepositorySettings = &settings
 	read := func(p string) []byte {
 		b, err := os.ReadFile(p)
 		if err != nil {

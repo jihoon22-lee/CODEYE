@@ -18,6 +18,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -57,6 +58,10 @@ type attempt struct {
 
 	recMu    sync.Mutex
 	recorded map[string][]executor.Result // task key → runner results
+
+	// settings is the repository settings record of the attempt
+	// (settings.go); it goes into the result manifest.
+	settings reposettings.Record
 
 	manifestClientID string
 }
@@ -349,6 +354,13 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
 	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, AllowDependencyFetch: job.AllowDependencyFetch, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
+	// The repository's settings file narrows the analysis (settings.go);
+	// a run where nothing of it applies keeps the job unchanged.
+	var settings *reposettings.Applied
+	a.settings, settings = w.repositorySettings(a, scope)
+	if settings != nil {
+		ajob.Scope, ajob.RepositorySettings = settings.Effective, settings
+	}
 	if job.Source.Kind == "local" && job.Source.ApprovedRoot != "" {
 		ajob.SourceDir = filepath.Join(job.Source.ApprovedRoot, filepath.FromSlash(job.Source.RelativePath))
 	}
@@ -357,7 +369,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	defer releaseBuildCache()
 	ajob.RecordBuildCache = domain.ValidID(job.ProjectID)
 	ajob.ReclaimCache = w.reclaimCache(a)
-	taskContext := review.WithAttemptSourceIndex(a.ctx, ajob)
+	taskContext := review.WithAttemptSourceIndex(a.ctx, ajob.ReviewView())
 	specs, err := safePlan(taskContext, handler, ajob)
 	if err != nil || len(specs) == 0 {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonHandlerError, nil

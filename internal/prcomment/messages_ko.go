@@ -27,6 +27,10 @@ var messages = map[string]string{
 	"cut":             "(길이 제한으로 줄였습니다.)",
 	"finding_link":    "보고서에서 보기",
 	"on_lines":        "변경 줄에 댓글",
+	// The repository settings file (docs/DECISIONS.md A114).
+	"settings_applied":     "기준 커밋 %s의 저장소 설정 파일(.codeye.yml)을 적용했습니다. 변경 파일 %d개를 분석에서 뺐고(분석하지 않음), 도구 진단 %d건을 보고서에서 뺐습니다.",
+	"settings_unavailable": "기준 커밋 %s의 저장소 설정 파일을 읽지 못해 설정 없이 분석했습니다.",
+	"settings_changed":     "이 pull request는 저장소 설정 파일(.codeye.yml)을 바꿉니다. 이번 분석은 기준 커밋의 설정을 썼고, 바뀐 설정은 병합한 뒤의 분석부터 적용됩니다.",
 	// The line comments (inline.go) and what the result comment says of them.
 	"review_body":       "CODEYE의 AI 코드 검토가 변경 줄에 조치 항목 %d건의 댓글을 남겼습니다. 전체 결과는 이 pull request의 CODEYE 분석 결과 댓글과 보고서에 있습니다.",
 	"review_footer":     "자동 검토가 남긴 댓글입니다. 모델의 발견은 사람이 확인해야 합니다.",

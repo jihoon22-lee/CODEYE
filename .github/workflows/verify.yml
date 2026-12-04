@@ -228,7 +228,10 @@ jobs:
   native-windows:
     name: Windows / Go unit tests
     runs-on: windows-2025
-    timeout-minutes: 10
+    # The step took 8 to 9 minutes on recent runs and one run of main was
+    # cancelled at a 10-minute limit. A job cancelled at its limit is not a
+    # pass, so the limit leaves room for a runner twice as slow.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

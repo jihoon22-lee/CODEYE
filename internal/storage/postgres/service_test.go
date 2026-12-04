@@ -61,7 +61,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability}))
 	resp := e.claimOK(n, n.workers[0], "c1")
 	if resp.Job.Source.RootPath != dir || resp.Job.Offered == nil || !resp.Job.Offered.ModelReview || resp.Job.Offered.BuildScripts ||
-		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) {
+		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) || !resp.Job.RepositorySettings {
 		t.Fatalf("job %+v offer %+v", resp.Job.Source, resp.Job.Offered)
 	}
 	// The administrator's switches change what other users' runs get.

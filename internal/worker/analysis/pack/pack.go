@@ -323,7 +323,7 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 	seen := map[string]bool{}
 	for _, m := range c.members {
 		d := m.Descriptor()
-		tasks, err := m.Plan(ctx, job)
+		tasks, err := m.Plan(ctx, memberJob(d, job))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", d.ID, err)
 		}
@@ -375,6 +375,16 @@ func (c *Composite) gaps(job analysis.Job) []Task {
 			Stage: domain.StageStaticAnalysis, Slots: 1}, Module: ".", Patterns: []string{}, FilesInScope: &n})
 	}
 	return out
+}
+
+// memberJob is the job analyzer d plans and runs: the job itself, except
+// that the secrets analyzer reads the run's requested scope whatever the
+// repository settings file says (docs/DECISIONS.md A114, 5).
+func memberJob(d Descriptor, job analysis.Job) analysis.Job {
+	if d.Purpose == obsdoc.PurposeSecrets {
+		return job.WithoutRepositorySettings()
+	}
+	return job
 }
 
 // Plan implements analysis.Handler.
@@ -431,6 +441,7 @@ func (c *Composite) Run(ctx context.Context, job analysis.Job, task analysis.Tas
 	if !ok {
 		return handlerFailure(ReasonUnknownTask)
 	}
+	job = memberJob(m.Descriptor(), job)
 	tasks, err := m.Plan(ctx, job)
 	if err != nil {
 		return handlerFailure("plan_failed")

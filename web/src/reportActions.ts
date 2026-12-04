@@ -15,8 +15,9 @@ export const MISMATCH_SHOWN = 5;
 export const DIAGNOSTIC_PLACES = 25;
 // Attention codes that say something was not analysed, and those that point at
 // another section's result.
-export const COVERAGE_ATTENTION = new Set(['required_tools_not_succeeded', 'analysis_gaps', 'review_scope_not_sent', 'review_primary_not_sent', 'model_review_not_performed']);
-export const NOTICE_ATTENTION = new Set(['secrets_detected', 'environment_mismatch', 'document_conflicts']);
+export const COVERAGE_ATTENTION = new Set(['required_tools_not_succeeded', 'analysis_gaps', 'review_scope_not_sent', 'review_primary_not_sent', 'model_review_not_performed',
+  'repository_settings_excluded_files', 'repository_settings_suppressed_observations', 'repository_settings_unavailable']);
+export const NOTICE_ATTENTION = new Set(['secrets_detected', 'environment_mismatch', 'document_conflicts', 'repository_settings_changed']);
 
 const bySeverity = (a: Finding, b: Finding) => sevRank(b.severity) - sevRank(a.severity);
 const supported = (f: Finding) => f.validation === 'supported' || f.validation === 'reproduced';

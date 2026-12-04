@@ -200,7 +200,8 @@ var countOrder = map[string][]string{
 	SectionSecrets:        {"tools", "detections", "files"},
 	SectionCodeReview: {"calls", "files_sent_to_model", "files_not_sent_to_model", "primary_modules", "primary_files", "primary_files_sent_to_model",
 		"secondary_files", "secondary_files_not_reached", "diagnostics", "diagnostics_triaged", "diagnostics_not_shipped", "candidates_not_shipped", "hypotheses_not_shipped", "findings", "actionable", "pending", "refuted"},
-	SectionGaps: {"gaps"},
+	SectionGaps:               {"gaps"},
+	SectionRepositorySettings: {"excluded_files", "patterns", "rules", "suppressed_observations", "rejected"},
 }
 
 // dependencyPart is the dependency table: one row per deps.* task with what
@@ -350,6 +351,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 		ov.Parts = append(ov.Parts, listPart(l.Label("overview.remaining"), remaining, ""))
 	}
 	v.Sections = append(v.Sections, ov)
+	// The repository settings file, right after the overview: what it took
+	// out of the run is read before the sections that count without it.
+	if b, ok := settingsBlock(r, l); ok {
+		v.Sections = append(v.Sections, b)
+	}
 
 	// Environment.
 	e := r.Environment

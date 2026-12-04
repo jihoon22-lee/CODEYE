@@ -191,6 +191,10 @@ func (w *worker) manifestForTask(a *attempt, t *taskRun, status domain.TaskStatu
 func (w *worker) writeManifest(a *attempt, h analysis.Handler, tasks []*taskRun, cleanup string) (string, error) {
 	info := h.Info()
 	m := analysis.ResultManifest{SchemaVersion: analysis.ResultManifestSchemaVersion, RunID: a.job.Attempt.RunID, AttemptID: a.job.Attempt.ID, LeaseEpoch: a.job.Attempt.Epoch, Snapshot: analysis.ManifestSnapshot{ID: a.snapshotID, ManifestDigest: a.snapshot.Digest}, Handlers: []analysis.ManifestHandler{{Name: info.Name, Version: info.Version, Capability: info.Capability}}, Tasks: []analysis.ManifestTask{}, CleanupState: cleanup, Limitations: []string{}}
+	if a.settings.State != "" {
+		rec := a.settings
+		m.RepositorySettings = &rec
+	}
 	for _, t := range tasks {
 		mt := t.manifest
 		if !t.started {

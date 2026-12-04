@@ -83,10 +83,13 @@ func modelNote(status string) string {
 var coverageAttention = map[string]bool{
 	"required_tools_not_succeeded": true, "analysis_gaps": true, "review_scope_not_sent": true,
 	"review_primary_not_sent": true, "model_review_not_performed": true,
+	// The repository settings file took files or diagnostics out, or a
+	// pull request's base file could not be read (builder 34).
+	"repository_settings_excluded_files": true, "repository_settings_suppressed_observations": true, "repository_settings_unavailable": true,
 }
 
 // noticeAttention are findings of other sections the opening points at.
-var noticeAttention = map[string]bool{"secrets_detected": true, "environment_mismatch": true, "document_conflicts": true}
+var noticeAttention = map[string]bool{"secrets_detected": true, "environment_mismatch": true, "document_conflicts": true, "repository_settings_changed": true}
 
 // actionableFindings splits the findings with a supported or reproduced
 // validation and no hiding disposition into those on primary paths and those

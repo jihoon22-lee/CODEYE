@@ -105,10 +105,14 @@ const (
 	// not scanned by the secrets analyzer (BaseScanRef.NotScannedReasons
 	// says why).
 	RemovedWithheldBaseNotScanned = "base_not_scanned"
+	// RemovedWithheldRepositorySettings: the repository settings file
+	// excludes the file from the analysis (A114); its merge-base text is
+	// still scanned for secrets.
+	RemovedWithheldRepositorySettings = "repository_settings"
 )
 
 var removedWithheldReasons = []string{RemovedWithheldDeleted, RemovedWithheldNotInSnapshot, RemovedWithheldSecretFile, RemovedWithheldNotSource,
-	RemovedWithheldCredential, RemovedWithheldHighEntropy, RemovedWithheldBaseSecret, RemovedWithheldBaseNotScanned}
+	RemovedWithheldCredential, RemovedWithheldHighEntropy, RemovedWithheldBaseSecret, RemovedWithheldBaseNotScanned, RemovedWithheldRepositorySettings}
 
 // Why the merge-base text of files was not scanned
 // (BaseScanRef.NotScannedReasons; the node's codes,
