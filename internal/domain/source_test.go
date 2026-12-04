@@ -199,6 +199,20 @@ func TestAnalysisChoices(t *testing.T) {
 			t.Errorf("ParseAnalysisChoices(%s) = %v", raw, err)
 		}
 	}
+	// Not an object of the analysis fields (the API's 400) versus a
+	// well-formed object with a missing or out-of-range value (422).
+	for raw, malformed := range map[string]bool{
+		`{"send_source_to_model":true,`: true, `[]`: true, `"x"`: true,
+		`{"send_source_to_model":true,"run_build_scripts":true,"x":1}`: true,
+		`{"send_source_to_model":"yes","run_build_scripts":true}`:      true,
+		`{}`: false, `{"send_source_to_model":true}`: false,
+		`{"send_source_to_model":true,"run_build_scripts":true,"inline_comment_limit":51}`: false,
+	} {
+		_, err := ParseAnalysisChoices([]byte(raw))
+		if !errors.Is(err, ErrInvalid) || errors.Is(err, ErrAnalysisMalformed) != malformed {
+			t.Errorf("ParseAnalysisChoices(%s) = %v, want malformed %v", raw, err, malformed)
+		}
+	}
 }
 
 func TestProjectCommentLinkChoice(t *testing.T) {

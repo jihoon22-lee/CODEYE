@@ -123,6 +123,13 @@ func TestFolderPathsAndSetup(t *testing.T) {
 		t.Fatalf("analysis put %s", on.raw)
 	}
 	e.do("PUT", "/api/v1/projects/"+g.body["id"].(string)+"/analysis", map[string]bool{"run_build_scripts": true}, u.o()).want(t, 422, "VALIDATION_FAILED")
+	// A body that is not an object of the analysis fields is a bad request,
+	// as on every endpoint; only a well-formed object with invalid values is 422.
+	for _, bad := range []string{`{"send_source_to_model":true,`, `[]`, `{"send_source_to_model":"yes","run_build_scripts":true}`, `{"send_source_to_model":true,"run_build_scripts":true,"unknown":1}`} {
+		e.do("PUT", "/api/v1/projects/"+g.body["id"].(string)+"/analysis", bad, u.o()).want(t, 400, "INVALID_REQUEST")
+	}
+	e.do("POST", "/api/v1/projects", map[string]any{"source": gitBody["source"], "analysis": []int{1}}, u.o()).want(t, 400, "INVALID_REQUEST")
+	e.do("POST", "/api/v1/projects", map[string]any{"source": gitBody["source"], "analysis": map[string]bool{"run_build_scripts": true}}, u.o()).want(t, 422, "VALIDATION_FAILED")
 	gitBody["source"].(map[string]any)["repository_url"] = "https://github.com/O/r.git"
 	gitBody["open_existing"] = true
 	if r := e.do("POST", "/api/v1/projects", gitBody, u.o()).want(t, 200, ""); r.body["id"] != g.body["id"] {
