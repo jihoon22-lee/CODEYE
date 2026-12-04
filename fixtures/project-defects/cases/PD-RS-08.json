@@ -1,0 +1,119 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-RS-08",
+ "split": "holdout",
+ "language": "rust",
+ "kind": "seeded",
+ "category": "concurrency",
+ "family": "blocking-wait-rechecks-outside-the-condvar-lock",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/librespot-org/librespot",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": "audio",
+ "before": {
+  "commit": "15e02e86c72d96dd39d548e3749f00abe39ffdde",
+  "patch": "patches/PD-RS-08.patch"
+ },
+ "after": {
+  "commit": "15e02e86c72d96dd39d548e3749f00abe39ffdde"
+ },
+ "trees": {
+  "before": {
+   "digest": "7444949351f04594db99c9f13bd2b8126c7377c3c2f26f1fb46bdbc240f1245c",
+   "scope_lines": 1510,
+   "scope_files": 5,
+   "files": 664
+  },
+  "after": {
+   "digest": "dd18b6e3958d85e9c777f94d8bba5a5a0265d11fdf66e49398e91c53facfc4be",
+   "scope_lines": 1515,
+   "scope_files": 5,
+   "files": 664
+  }
+ },
+ "label": {
+  "trigger": "A player blocks until a range of a streamed track is present, for example when a track begins to play or after a seek, while the download task stores that very range and signals the condition variable at about the same moment.",
+  "expected_impact": "The blocking fetch tests whether the range is present under one acquisition of the download-status mutex, releases it, and only then takes the mutex again to wait on the condition variable. If the receiver records the data and calls notify_all in that gap, nobody is waiting yet, so the waiter sleeps through the whole download timeout and returns a wait-timeout error although the data is already there. Playback stalls and the caller sees a deadline-exceeded failure for a range that finished downloading.",
+  "positive_locations": [
+   {
+    "path": "audio/src/fetch/mod.rs",
+    "symbol": "fetch_blocking",
+    "anchors": {
+     "start": "while !self.range_available(range) {",
+     "end": "return Err(AudioFileError::WaitTimeout.into());"
+    },
+    "start_line": 225,
+    "end_line": 236
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "audio/src/fetch/receive.rs",
+    "symbol": "handle_file_data",
+    "anchors": {
+     "start": "download_status.downloaded.add_range(&received_range);",
+     "end": "self.shared.cond.notify_all();"
+    },
+    "start_line": 373,
+    "end_line": 374,
+    "note": "The download task records each received block and wakes waiters while it holds the same mutex, so a notification only reaches a thread that is already inside the condition wait."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "When the data arrives before the first presence test or after the waiter is inside the condition wait, the call returns normally; only data recorded in the short gap between the test and the wait is missed, and a later block for the same file can still wake the waiter before the timeout."
+   }
+  ],
+  "fix_summary": "Hold one guard of the download-status mutex from the presence test into the condition wait and test the waited-for range on the guard the wait returns, so the receiver cannot record the data and signal in between.",
+  "distinctive_tokens": [
+   "releases it, and only then takes the mutex again",
+   "sleeps through the whole download timeout"
+  ]
+ },
+ "check": {
+  "summary": "Independent test module appended to the receive module of the work copy and run with cargo against the crate: a second thread records the waited-for range and signals the condition variable at the first moment the download status is free after the controller has held it, and the test fails when a blocking fetch ends in the download timeout although the range was recorded (2000 rounds, 250 ms timeout).",
+  "setup": [
+   [
+    "{python}",
+    "pd_check/append_module.py",
+    "pd_check/fetch_wait_check.rs",
+    "audio/src/fetch/receive.rs"
+   ]
+  ],
+  "argv": [
+   "{cargo}",
+   "test",
+   "--locked",
+   "-q",
+   "-p",
+   "librespot-audio",
+   "--lib",
+   "--",
+   "--nocapture"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "WAITER MISSED THE DATA",
+  "timeout_seconds": 3000,
+  "files": [
+   {
+    "path": "pd_check/fetch_wait_check.rs",
+    "source": "checks/PD-RS-08/pd_check/fetch_wait_check.rs"
+   },
+   {
+    "path": "pd_check/append_module.py",
+    "source": "checks/PD-RS-08/pd_check/append_module.py"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 15e02e86 is the head of the default branch when the repository was selected, committed 2026-11-07T10:06:23Z. verify --run-checks --network with rustc/cargo 1.99.1 (linker gcc 15.2.0), crates from crates.io under the check's own cargo home and the python placeholder only to append the check module: before=violation (blocking fetches ended in the download timeout after the range was recorded), after=pass (no timeout in 2000 rounds). Trial runs before recording: the patched code hit the timeout in each of 4 runs and the original in none of 8. The earlier concurrency match in path order (the presence test of a range) reads the status once under its lock and offers no way to loosen it. The crate has no tests of its own, so the project's tests cannot catch the change.",
+  "toolchain": "rustc/cargo 1.99.1, python 3.14.4",
+  "before": "violation",
+  "after": "pass"
+ }
+}

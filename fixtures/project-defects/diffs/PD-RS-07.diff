@@ -1,0 +1,33 @@
+diff --git a/pallets/people-multi/src/lib.rs b/pallets/people-multi/src/lib.rs
+index d25f1fc..84a4629 100644
+--- a/pallets/people-multi/src/lib.rs
++++ b/pallets/people-multi/src/lib.rs
+@@ -972,9 +972,9 @@ pub mod pallet {
+ 			let mut keys = vec![];
+ 			for personal_id in suspensions {
+ 				let mut record = People::<T>::get(personal_id).ok_or(Error::<T>::NotPerson)?;
+-				if let Some(account) = record.account {
+-					AccountToPersonalId::<T>::remove(account);
+-					record.account = None;
++				if let Some(account) = record.account.take() {
++					AccountToPersonalId::<T>::remove(&account);
++					frame_system::Pallet::<T>::dec_sufficients(&account);
+ 				}
+ 				People::<T>::insert(personal_id, &record);
+ 				keys.push(record.key);
+diff --git a/pallets/people-multi/src/types.rs b/pallets/people-multi/src/types.rs
+index 46380ab..c669bad 100644
+--- a/pallets/people-multi/src/types.rs
++++ b/pallets/people-multi/src/types.rs
+@@ -89,6 +89,10 @@ impl<T: Config> ValidateProof for Pallet<T> {
+ pub struct PersonRecord<Member, AccountId> {
+ 	// The key used for the person.
+ 	pub key: Member,
+-	/// An optional privileged account that can send transaction on the behalf of the person.
++	/// An optional privileged account that can send transactions on behalf of the person.
++	///
++	/// Invariant: the account holds one sufficient reference tied to this field. Every write
++	/// that sets the field must `inc_sufficients` on the account and every write that clears
++	/// it must `dec_sufficients`.
+ 	pub account: Option<AccountId>,
+ }

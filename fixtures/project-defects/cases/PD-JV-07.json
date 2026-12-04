@@ -1,0 +1,121 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-JV-07",
+ "split": "holdout",
+ "language": "java",
+ "kind": "seeded",
+ "category": "concurrency",
+ "family": "lazy-holder-initialised-without-its-monitor",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/ulisesbocchio/jasypt-spring-boot",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "2243cb8070943f480a278e216239f79ad957c98c",
+  "patch": "patches/PD-JV-07.patch"
+ },
+ "after": {
+  "commit": "2243cb8070943f480a278e216239f79ad957c98c"
+ },
+ "trees": {
+  "before": {
+   "digest": "034fbdf6075584a1e4a18b6085a15c5c362d238f33591568954fda195b1405f0",
+   "scope_lines": 5877,
+   "scope_files": 83,
+   "files": 117
+  },
+  "after": {
+   "digest": "04ba807ded5955f65f4fc2ac41c905435542e824daf6b9725bb09bc1c98aeb96",
+   "scope_lines": 5877,
+   "scope_files": 83,
+   "files": 117
+  }
+ },
+ "label": {
+  "trigger": "Several threads make their first call at about the same time to an object backed by the lazy holder, for example the first property lookups or decryptions of an application that reads encrypted properties from several threads during startup.",
+  "expected_impact": "The first-use path checks and sets the initialised flag and swaps the instance supplier inside a plain block instead of a synchronized one, so concurrent first callers can all see the flag unset and each run the expensive supplier. Each builds its own encryptor, resolver, filter or detector, the callers end up with different instances, and any side effects of construction such as bean lookups and log lines happen several times.",
+  "positive_locations": [
+   {
+    "path": "jasypt-spring-boot/src/main/java/com/ulisesbocchio/jasyptspringboot/util/Singleton.java",
+    "symbol": "Singleton",
+    "anchors": {
+     "start": "instanceSupplier = () -> {",
+     "end": "initialized = true;"
+    },
+    "start_line": 94,
+    "end_line": 99
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "jasypt-spring-boot/src/main/java/com/ulisesbocchio/jasyptspringboot/encryptor/DefaultLazyEncryptor.java",
+    "symbol": "DefaultLazyEncryptor",
+    "anchors": {
+     "start": "singleton = new Singleton<>(() ->",
+     "end": "return createDefault(e);"
+    },
+    "start_line": 37,
+    "end_line": 47,
+    "note": "The lazy encryptor looks up or builds its encryptor through the holder on first use, and every encrypt and decrypt call goes through it."
+   },
+   {
+    "path": "jasypt-spring-boot/src/main/java/com/ulisesbocchio/jasyptspringboot/resolver/DefaultLazyPropertyResolver.java",
+    "symbol": "DefaultLazyPropertyResolver",
+    "anchors": {
+     "start": "singleton = new Singleton<>(() -> createDefault(propertyDetector, encryptor, environment));"
+    },
+    "start_line": 59,
+    "end_line": 59,
+    "note": "Property resolution builds its resolver through the same holder, so concurrent first property reads reach the unguarded path too."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "A single thread, or first calls that do not overlap, still run the supplier once; the flag is only raced when first calls are concurrent."
+   }
+  ],
+  "fix_summary": "Guard the first-use check, the supplier call and the swap of the instance supplier with the original supplier's monitor again, so only one caller builds the instance and the others wait for it.",
+  "distinctive_tokens": [
+   "concurrent first callers each run the supplier",
+   "plain block instead of a synchronized one"
+  ]
+ },
+ "check": {
+  "summary": "Independent Java program compiled with javac together with the holder class alone: in five rounds, eight threads released by a latch ask a holder with a slow counting supplier for its instance, and the program fails when the supplier ran more than once or the threads received different instances.",
+  "setup": [
+   [
+    "{javac}",
+    "-d",
+    "{home}/classes",
+    "jasypt-spring-boot/src/main/java/com/ulisesbocchio/jasyptspringboot/util/Singleton.java",
+    "pd_check/SingletonCheck.java"
+   ]
+  ],
+  "argv": [
+   "{java}",
+   "-cp",
+   "{home}/classes",
+   "SingletonCheck"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "SUPPLIER RAN MORE THAN ONCE",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/SingletonCheck.java",
+    "source": "checks/PD-JV-07/pd_check/SingletonCheck.java"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 2243cb80 is the head of the default branch when the repository was selected, committed 2026-01-25T21:53:09Z; the repository came from the first seeded list. verify --run-checks with javac/java 21.0.13.1: before=violation (the supplier ran 8 times and 8 distinct instances came back), after=pass (one run, one instance in every round). Earlier concurrency matches in path order are in classes that need Spring or Jasypt jars and cannot be compiled with javac alone, so the first site that the node can check is this one. The project's own tests were not run: they need Maven, Spring and JUnit, which this node does not have.",
+  "toolchain": "openjdk javac/java 21.0.13.1",
+  "before": "violation",
+  "after": "pass"
+ }
+}

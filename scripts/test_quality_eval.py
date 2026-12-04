@@ -2108,31 +2108,41 @@ class ProjectCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m["split_digest"]("spent", "holdout", "e" * 64)
 
-    def test_an_empty_holdout_split_is_valid_but_never_runs_or_gives_a_digest(self):
+    def test_the_sealed_holdout_split_matches_its_seal_and_an_empty_split_never_runs(self):
+        from bundle_checks import docs
         m = PROJECT.module
         everything = m["load_cases"]()
-        self.assertEqual([c for c in everything if c["split"] == "holdout"], [])
+        holdout = [c for c in everything if c["split"] == "holdout"]
         errors, counts = m["validate"](everything)
         self.assertEqual(errors, [])
-        self.assertNotIn("holdout", counts["by_split"])
-        self.assertEqual(m["holdout_composition"]([]), [])
-        # one case put back in holdout is held to the whole sealed shape and leaves its spent seal incomplete
+        self.assertEqual(counts["by_split"]["holdout"], 18)
+        self.assertEqual(m["holdout_composition"](holdout), [])
+        # the split on disk is the one recorded as sealed, with a full baseline commit
+        self.assertEqual(m["split_digest"]("holdout"), docs.PROJECT_HOLDOUT_SEAL)
+        self.assertRegex(docs.PROJECT_HOLDOUT_BASELINE or "", r"^[0-9a-f]{40}$")
+        self.assertEqual(quality_eval.Corpus("project-defects", "holdout").digest, docs.PROJECT_HOLDOUT_SEAL)
+        import subprocess
+        corpus = Path(m["__file__"])
+        out = subprocess.run([sys.executable, "-I", str(corpus), "digest", "--split", "holdout"], capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.split()[-1], docs.PROJECT_HOLDOUT_SEAL)
+        # a sealed split missing one case is held to the whole shape
+        self.assertTrue(any("need 18" in e for e in m["holdout_composition"](holdout[:-1])))
+        # a spent case put back in holdout breaks the shape and leaves its spent seal incomplete
         moved = json.loads(json.dumps(everything))
         next(c for c in moved if c["split"] == "spent")["split"] = "holdout"
         errors, _ = m["validate"](moved)
-        self.assertTrue(any("need 18" in e for e in errors), errors)
+        self.assertTrue(any("19 cases, need 18" in e for e in errors), errors)
         self.assertTrue(any("not in the spent split" in e for e in errors), errors)
-        with self.assertRaises(ValueError):
-            m["split_digest"]("holdout")
-        with self.assertRaisesRegex(SystemExit, "split holdout has no case"):
-            quality_eval.Corpus("project-defects", "holdout")
-        import subprocess
-        corpus = Path(m["__file__"])
-        for argv in (["digest", "--split", "holdout"], ["validate", "--split", "holdout"]):
-            out = subprocess.run([sys.executable, "-I", str(corpus), *argv], capture_output=True, text=True, timeout=120)
-            self.assertNotEqual(out.returncode, 0, argv)
-            self.assertIn("has no case", out.stderr, argv)
-            self.assertEqual(out.stdout, "", argv)
+        # an empty holdout (between a spent seal and the next one) is valid but has no digest and never runs
+        self.assertEqual(m["holdout_composition"]([]), [])
+        with mock.patch.dict(m["split_digest"].__globals__, {"load_cases": lambda split=None: []}):
+            with self.assertRaisesRegex(ValueError, "split holdout has no case"):
+                m["split_digest"]("holdout")
+        with mock.patch("runpy.run_path", return_value={**m, "load_cases": lambda split=None: []}):
+            with self.assertRaisesRegex(SystemExit, "split holdout has no case"):
+                quality_eval.Corpus("project-defects", "holdout")
 
     def test_every_spent_case_belongs_to_exactly_one_recorded_seal(self):
         m = PROJECT.module

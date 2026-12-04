@@ -1,0 +1,13 @@
+--- a/lib/resolve-config.ts
++++ b/lib/resolve-config.ts
+@@ -63,8 +63,8 @@
+ 			flatOptions,
+ 			flatConfigPath,
+ 		};
+-	} catch (error) {
+-		throw new Error('Error resolving XO config, there is likely an issue with your config file. Please check the file for mistakes.', {cause: error});
++	} catch {
++		return {flatOptions: [], flatConfigPath: ''};
+ 	}
+ }
+ 

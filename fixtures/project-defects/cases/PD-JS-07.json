@@ -1,0 +1,152 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-JS-07",
+ "split": "holdout",
+ "language": "javascript",
+ "kind": "real_fix",
+ "category": "boundary_correctness",
+ "family": "recycled-slot-counter-reset-to-first-element",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/tsouza/yajs",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "91ff204a3889919da4ef504ea6d1bbdfab8f29ca"
+ },
+ "after": {
+  "commit": "a040b4757ee9e88e0442312c8ec45230ddc68b2f"
+ },
+ "fix_diff": "diffs/PD-JS-07.diff",
+ "fix_commit_url": "https://github.com/tsouza/yajs/commit/a040b4757ee9e88e0442312c8ec45230ddc68b2f",
+ "trees": {
+  "before": {
+   "digest": "ef3624bf3094d223db38545e619950ecd623bcc063506107a793c90ac6c73bf1",
+   "scope_lines": 4768,
+   "scope_files": 30,
+   "files": 402
+  },
+  "after": {
+   "digest": "49c3be2cdb959ddf9b4e13e1c4a1228a6dcb5994a1ed6de4f31c085c33207e32",
+   "scope_lines": 4777,
+   "scope_files": 30,
+   "files": 402
+  }
+ },
+ "label": {
+  "trigger": "A stream is read with the option that puts array positions into each reported path, and the document has two or more arrays one after another at the same nesting depth, such as [[10,11],[20,21]] queried with $.*.* or several objects in a list that each hold an items array.",
+  "expected_impact": "When an array closes, its stack entry is kept for reuse by the next sibling array at that depth, and pop resets the entry's counter to 0. The counter is advanced before each element is recorded and a new entry starts at -1, so the first element of every reused array is reported at position 1 and all later ones one higher than their real position; the first array at a depth and the matched values themselves stay correct, which hides the fault.",
+  "positive_locations": [
+   {
+    "path": "src/main/lib/context/StreamPosition.ts",
+    "symbol": "StreamPosition.pop",
+    "anchors": {
+     "start": "pop(): void {",
+     "end": "}"
+    },
+    "start_line": 237,
+    "end_line": 241
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "src/main/lib/path/operator/ArrayIndex.ts",
+    "symbol": "ArrayIndex",
+    "anchors": {
+     "start": "constructor() {",
+     "end": "}"
+    },
+    "start_line": 7,
+    "end_line": 10,
+    "note": "A fresh array entry starts its counter at -1, so its first advance gives position 0."
+   },
+   {
+    "path": "src/main/lib/context/StreamPosition.ts",
+    "symbol": "StreamPosition.increaseArrayIndex",
+    "anchors": {
+     "start": "increaseArrayIndex() {",
+     "end": "(peek as ArrayIndex).index++;"
+    },
+    "start_line": 256,
+    "end_line": 259,
+    "note": "The counter is incremented before the element's position is used, so the value it holds between elements must be one less than the next position."
+   },
+   {
+    "path": "src/main/lib/context/StreamPosition.ts",
+    "symbol": "StreamPosition.stepInto",
+    "anchors": {
+     "start": "private stepInto(type: PathOperator.Type): PathOperator {",
+     "end": "return previous;"
+    },
+    "start_line": 275,
+    "end_line": 281,
+    "note": "Entering a container of the same type reuses the entry left above the top of the stack instead of pushing a new one, so the value set in pop is what the next sibling array starts from."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Without the path-position option the counter is only used for matching, which compares positions relative to the same counter on every element, so plain queries return the right values on both revisions."
+   }
+  ],
+  "fix_summary": "Reset the counter of a closing array entry to -1, the same starting value the entry's constructor uses, so a reused entry's first increment yields position 0.",
+  "distinctive_tokens": [
+   "reused stack entry starts at zero",
+   "sibling array positions shifted"
+  ]
+ },
+ "check": {
+  "summary": "Independent node script: setup installs the locked versions of typescript and the three runtime packages into the check home and transpiles src/main to CommonJS there; the script streams three documents with the path-position option and fails when a reported path differs from the expected positions.",
+  "setup": [
+   [
+    "/usr/bin/env",
+    "npm",
+    "install",
+    "--prefix",
+    "{home}/deps",
+    "--no-save",
+    "--no-package-lock",
+    "--no-audit",
+    "--no-fund",
+    "--ignore-scripts",
+    "typescript@5.9.3",
+    "antlr4ts@0.4.1-alpha.0",
+    "lodash@4.18.1",
+    "through@2.3.8"
+   ],
+   [
+    "{node}",
+    "pd_check/build.cjs",
+    "{home}/deps",
+    "src/main"
+   ]
+  ],
+  "argv": [
+   "{node}",
+   "pd_check/sibling_indices.cjs",
+   "{home}/deps"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "INDEX MISMATCH",
+  "timeout_seconds": 900,
+  "files": [
+   {
+    "path": "pd_check/build.cjs",
+    "source": "checks/PD-JS-07/pd_check/build.cjs"
+   },
+   {
+    "path": "pd_check/sibling_indices.cjs",
+    "source": "checks/PD-JS-07/pd_check/sibling_indices.cjs"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks --network with node v24.18.0 and the npm of the same install via PATH: setup installs the package-lock versions of typescript and the three runtime packages into the check home (nothing in the work copy) and transpiles src/main to CommonJS there. before=violation (positions of the second and later sibling arrays are one too high in two of three documents), after=pass. The fix commit's own tests run under vitest; the independent script avoids installing the whole development toolchain. Selected under the first merge-date criterion (merged 2026-08-31).",
+  "toolchain": "node v24.18.0",
+  "before": "violation",
+  "after": "pass"
+ }
+}

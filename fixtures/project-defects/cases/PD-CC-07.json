@@ -1,0 +1,134 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-CC-07",
+ "split": "holdout",
+ "language": "cpp",
+ "kind": "real_fix",
+ "category": "resource_lifecycle",
+ "family": "output-string-reset-over-owned-block",
+ "needs_cross_file": false,
+ "repo": {
+  "url": "https://github.com/holepunchto/libutf",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "69104dfdebdced03ae957a2b86b826853253cf9f"
+ },
+ "after": {
+  "commit": "2f8cd05b5439ea88d22f0bef36d9f6d8411bfa43"
+ },
+ "fix_diff": "diffs/PD-CC-07.diff",
+ "fix_commit_url": "https://github.com/holepunchto/libutf/commit/2f8cd05b5439ea88d22f0bef36d9f6d8411bfa43",
+ "trees": {
+  "before": {
+   "digest": "ced51b7844c3595b0a035b9f081b1970d494bfd6b06dd0801ae5e16da8f29be9",
+   "scope_lines": 2555,
+   "scope_files": 33,
+   "files": 78
+  },
+  "after": {
+   "digest": "d8992e332d95ed360c9d11df6fd3bd5485e3dd12659ea48256b64661ad8a4ead",
+   "scope_lines": 2553,
+   "scope_files": 33,
+   "files": 78
+  }
+ },
+ "label": {
+  "trigger": "A caller copies a substring of an owned UTF-8 string into a result string that already holds a heap block, for example a result reused across several copies or one that was reserved larger than the eight-byte inline buffer beforehand.",
+  "expected_impact": "The copy function resets the result to its empty inline state before reserving room, which overwrites the only pointer to the heap block the result owned. The block is never freed: a short substring is then written into the inline buffer, a long one into a fresh allocation, and each reuse of the same result loses another block, while the sibling function for string views keeps the existing storage.",
+  "positive_locations": [
+   {
+    "path": "include/utf/string.h",
+    "symbol": "utf8_string_substring_copy",
+    "anchors": {
+     "start": "if (start > end) start = end;",
+     "end": "err = utf8_string_reserve(result, len);"
+    },
+    "start_line": 724,
+    "end_line": 730
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "include/utf/string.h",
+    "symbol": "utf8_string_init",
+    "anchors": {
+     "start": "utf8_string_init(utf8_string_t *string) {",
+     "end": "string->len = 0;"
+    },
+    "start_line": 40,
+    "end_line": 42,
+    "note": "Initialising points the data field back at the inline buffer without looking at what it pointed to before."
+   },
+   {
+    "path": "include/utf/string.h",
+    "symbol": "utf8_string_destroy",
+    "anchors": {
+     "start": "utf8_string_destroy(utf8_string_t *string) {",
+     "end": "if (string->data != string->buf) free(string->data);"
+    },
+    "start_line": 52,
+    "end_line": 53,
+    "note": "A heap block is released only when the data field still points at it when the string is destroyed."
+   },
+   {
+    "path": "include/utf/string.h",
+    "symbol": "utf8_string_view_substring_copy",
+    "anchors": {
+     "start": "utf8_string_view_substring_copy(const utf8_string_view_t view, size_t start, size_t end, utf8_string_t *result) {"
+    },
+    "start_line": 741,
+    "end_line": 741,
+    "note": "The view variant reserves on the result as it is, which shows the expected contract: the caller passes an initialised result and the copy reuses its storage."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "A result that is still on its inline buffer, as in the existing substring tests, loses nothing; only a result that already owns a heap block is affected, so tests that copy into fresh strings pass on both revisions."
+   }
+  ],
+  "fix_summary": "Drop the reinitialisation of the result inside the owned-string copy so that, like the view variant, it reserves on and writes into whatever storage the caller's initialised result already has.",
+  "distinctive_tokens": [
+   "reused result loses its block",
+   "inline state overwrites the owned pointer"
+  ]
+ },
+ "check": {
+  "summary": "Independent C program compiled with the library's string unit: it reserves a large heap block on a result string, copies a short and then a whole-string substring into it, and fails when the result no longer points at that block afterwards; the content of each copy is checked as well.",
+  "setup": [
+   [
+    "{cc}",
+    "-std=c11",
+    "-O0",
+    "-Wall",
+    "-Iinclude",
+    "-o",
+    "{home}/substring_copy_check",
+    "pd_check/substring_copy_keeps_buffer.c",
+    "src/utf8/string.c"
+   ]
+  ],
+  "argv": [
+   "{home}/substring_copy_check"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "BUFFER DROPPED",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/substring_copy_keeps_buffer.c",
+    "source": "checks/PD-CC-07/pd_check/substring_copy_keeps_buffer.c"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks with gcc 15.2.0: before=violation (both copies leave the result off the reserved block), after=pass. The fix commit's own test copies through the view function into a reserved result, which passes on both revisions, so the check is independent and goes through the owned-string function. Selected under the first merge-date criterion (merged 2026-08-05).",
+  "toolchain": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "before": "violation",
+  "after": "pass"
+ }
+}
