@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -19,10 +20,51 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
+// ranProcess starts a process in its own group that ends at once and answers
+// its identity as an agent would have journaled it (read before it was
+// reaped); the process is gone when it returns.
+func ranProcess(t *testing.T) (pid int, start uint64, pgid int) {
+	t.Helper()
+	cmd := exec.Command("/bin/sh", "-c", "exit 0")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := procid.Read(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	return cmd.Process.Pid, id.StartTime, id.PGID
+}
+
+// workerRecord journals worker as a process that ran and is gone.
+func workerRecord(t *testing.T, worker string) Record {
+	pid, start, pgid := ranProcess(t)
+	return Record{Kind: RecWorkerStarted, WorkerID: worker, PID: pid, StartTime: start, PGID: pgid}
+}
+
+// taskRecords journal a started task process (ordinal 1) of attempt id whose
+// end was uncertain: pid, start and pgid as recorded.
+func taskRecords(id string, pid int, start uint64, pgid int) []Record {
+	return []Record{
+		{Kind: RecIntent, AttemptID: id, Intent: "task_exec_started", TaskKey: "t", Ordinal: 1},
+		{Kind: RecProcessStarted, AttemptID: id, TaskKey: "t", Ordinal: 1, PID: pid, StartTime: start, PGID: pgid, Containment: string(executor.ContainmentProcessGroup)},
+		{Kind: RecProcessEnded, AttemptID: id, TaskKey: "t", Ordinal: 1, Cleanup: string(executor.CleanupUncertain)},
+	}
+}
+
 // uncertainAttempt are the journal records of an attempt that finished
-// without a confirmed cleanup, on worker with lease epoch.
-func uncertainAttempt(id, worker string, epoch int64, extra ...Record) []Record {
-	recs := []Record{{Kind: RecAttemptAssigned, AttemptID: id, WorkerID: worker, RunID: domain.NewID(), Epoch: epoch}}
+// without a confirmed cleanup, on worker with lease epoch: its worker and
+// the identity of one task process, both gone (the evidence the node
+// verifies), then extra records (they replace the task process when given).
+func uncertainAttempt(t *testing.T, id, worker string, epoch int64, extra ...Record) []Record {
+	t.Helper()
+	recs := []Record{workerRecord(t, worker), {Kind: RecAttemptAssigned, AttemptID: id, WorkerID: worker, RunID: domain.NewID(), Epoch: epoch}}
+	if len(extra) == 0 {
+		pid, start, pgid := ranProcess(t)
+		extra = taskRecords(id, pid, start, pgid)
+	}
 	recs = append(recs, extra...)
 	return append(recs, Record{Kind: RecAttemptDone, AttemptID: id, Outcome: "failed", CleanupState: "uncertain"})
 }
@@ -117,7 +159,7 @@ func TestOperatorRecoveryEndsProtection(t *testing.T) {
 	id, worker := domain.NewID(), domain.NewID()
 	oldDir(t, filepath.Join(data, "ws-"+id))
 	oldDir(t, filepath.Join(data, "acquire-undigested"))
-	writeJournal(t, h.state, uncertainAttempt(id, worker, 3)...)
+	writeJournal(t, h.state, uncertainAttempt(t, id, worker, 3)...)
 	ag := startRecoveryAgent(t, h, RetentionApply)
 	ctx := context.Background()
 
@@ -129,7 +171,7 @@ func TestOperatorRecoveryEndsProtection(t *testing.T) {
 
 	h.fc.offerRecovery(nodeproto.OperatorRecovery{AttemptID: id, WorkerID: worker, LeaseEpoch: 3, ConfirmedAt: time.Now()})
 	ans := h.fc.waitRecoveryAnswer(t, id, nodeproto.RecoveryAcknowledged)
-	if ans.Verification != nodeproto.VerifiedNoIdentity {
+	if ans.Verification != nodeproto.VerifiedIdentityAndGroup {
 		t.Fatalf("answer %+v", ans)
 	}
 	a := journalOf(t, h.state).Attempts[id]
@@ -148,6 +190,21 @@ func TestOperatorRecoveryEndsProtection(t *testing.T) {
 	if last, _ := h.fc.heartbeatState(); len(last.OperatorRecoveryResults) != 0 {
 		t.Fatalf("answers are still sent: %+v", last.OperatorRecoveryResults)
 	}
+
+	// TC-702: the copies are 40 days old, but the confirmation is minutes old:
+	// the age of what it released counts from the later of the two, so even an
+	// apply sweep keeps them (grace) until a full period has passed.
+	rep = ag.sweepNodeData(ctx)
+	detailKeysAreAccepted(t, rep)
+	if rep.Removed != 0 || rep.Detail["workspace_kept_grace"] != 1 || rep.Detail["snapshot_kept_grace"] != 1 || rep.Detail["workspace_operator_confirmed"] != 0 {
+		t.Fatalf("within the period after the confirmation: %+v", rep)
+	}
+	if !exists(filepath.Join(data, "ws-"+id)) {
+		t.Fatal("a copy was removed inside the period after the confirmation")
+	}
+	// A full period later (the period is made short instead of waiting).
+	ag.cfg.RetentionOlderThan = 100 * time.Millisecond
+	time.Sleep(250 * time.Millisecond)
 
 	// Report mode counts them as removable with the reason and keeps them.
 	ag.cfg.RetentionMode = RetentionReport
@@ -191,7 +248,7 @@ func TestOperatorRecoveryWaitsForRecordedProcesses(t *testing.T) {
 			}
 			recs := processRecordsFor(t, id, cmd, name == "group member outlived leader")
 			oldDir(t, filepath.Join(data, "ws-"+id))
-			writeJournal(t, h.state, uncertainAttempt(id, worker, 1, recs...)...)
+			writeJournal(t, h.state, uncertainAttempt(t, id, worker, 1, recs...)...)
 			ag := startRecoveryAgent(t, h, RetentionApply)
 
 			h.fc.offerRecovery(nodeproto.OperatorRecovery{AttemptID: id, WorkerID: worker, LeaseEpoch: 1})
@@ -254,7 +311,7 @@ func TestOperatorRecoveryRejectsWhatTheNodeDidNotRun(t *testing.T) {
 	var recs []Record
 	for _, id := range []string{otherNode, workerCase, epochCase} {
 		oldDir(t, filepath.Join(data, "ws-"+id))
-		recs = append(recs, uncertainAttempt(id, worker, 2)...)
+		recs = append(recs, uncertainAttempt(t, id, worker, 2)...)
 	}
 	writeJournal(t, h.state, recs...)
 	startRecoveryAgent(t, h, RetentionApply)
@@ -307,7 +364,7 @@ func TestOperatorRecoveryRefusesAnUnfinishedAttempt(t *testing.T) {
 	if err := j.Append(Record{Kind: RecAttemptAssigned, AttemptID: id, WorkerID: worker, RunID: domain.NewID(), Epoch: 1}); err != nil {
 		t.Fatal(err)
 	}
-	res := ConfirmOperatorRecovery(j, node, nodeproto.OperatorRecovery{AttemptID: id, NodeID: node, WorkerID: worker, LeaseEpoch: 1}, nil)
+	res := ConfirmOperatorRecovery(j, node, nodeproto.OperatorRecovery{AttemptID: id, NodeID: node, WorkerID: worker, LeaseEpoch: 1}, false, nil)
 	// Not final: the lease may have expired while the node still runs it, and
 	// the attempt can end uncertain later, so the controller offers it again.
 	if res.State != nodeproto.RecoveryUnverifiable || res.Code != nodeproto.RecoveryNotFinished || j.Attempts[id].OperatorConfirmed() {
@@ -329,18 +386,18 @@ func TestOperatorRecoveryIsIdempotentAndSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range append(uncertainAttempt(id, worker, 1), finished(done, "confirmed")...) {
+	for _, r := range append(uncertainAttempt(t, id, worker, 1), finished(done, "confirmed")...) {
 		if err := j.Append(r); err != nil {
 			t.Fatal(err)
 		}
 	}
 	offer := nodeproto.OperatorRecovery{AttemptID: id, NodeID: node, WorkerID: worker, LeaseEpoch: 1}
 	for i := 0; i < 2; i++ {
-		if res := ConfirmOperatorRecovery(j, node, offer, nil); res.State != nodeproto.RecoveryAcknowledged {
+		if res := ConfirmOperatorRecovery(j, node, offer, false, nil); res.State != nodeproto.RecoveryAcknowledged {
 			t.Fatalf("delivery %d: %+v", i, res)
 		}
 	}
-	if res := ConfirmOperatorRecovery(j, node, nodeproto.OperatorRecovery{AttemptID: done, NodeID: node, WorkerID: j.Attempts[done].WorkerID, LeaseEpoch: 1}, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed {
+	if res := ConfirmOperatorRecovery(j, node, nodeproto.OperatorRecovery{AttemptID: done, NodeID: node, WorkerID: j.Attempts[done].WorkerID, LeaseEpoch: 1}, false, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed {
 		t.Fatalf("an attempt the node confirmed itself: %+v", res)
 	}
 	if err := j.Close(); err != nil {
@@ -375,7 +432,7 @@ func TestOperatorRecoveryIsIdempotentAndSurvivesRestart(t *testing.T) {
 	if !j.Attempts[id].OperatorConfirmed() || j.Attempts[id].KeepsWorkspace() {
 		t.Fatalf("the confirmation was lost with the torn tail: %+v", j.Attempts[id])
 	}
-	if res := ConfirmOperatorRecovery(j, node, offer, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed || count() != 1 {
+	if res := ConfirmOperatorRecovery(j, node, offer, false, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed || count() != 1 {
 		t.Fatalf("after restart: %+v records %d", res, count())
 	}
 	// Compaction keeps the closed attempt while its working copy is there.
@@ -406,7 +463,7 @@ func TestOperatorRecoveryIsIdempotentAndSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopen()
-	if res := ConfirmOperatorRecovery(j, node, offer, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed {
+	if res := ConfirmOperatorRecovery(j, node, offer, false, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedAlreadyConfirmed {
 		t.Fatalf("after the copy was removed and the journal compacted: %+v", res)
 	}
 	// Once a heartbeat carried the answer, the attempt can go.
@@ -453,10 +510,16 @@ func TestOperatorRecoveryChecksProcessesAfterCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer j.Close()
-	for _, r := range uncertainAttempt(id, worker, 1, processRecords(t, id, cmd.Process.Pid)...) {
+	for _, r := range uncertainAttempt(t, id, worker, 1, processRecords(t, id, cmd.Process.Pid)...) {
 		if err := j.Append(r); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// The worker was recorded as exited: only an attempt still awaiting the
+	// operator makes compaction keep that record (the check needs it).
+	w := j.Workers[worker]
+	if err := j.Append(Record{Kind: RecWorkerExited, WorkerID: worker, PID: w.PID, StartTime: w.StartTime, Exit: "reconciled"}); err != nil {
+		t.Fatal(err)
 	}
 	if err := j.Compact(); err != nil {
 		t.Fatal(err)
@@ -470,13 +533,13 @@ func TestOperatorRecoveryChecksProcessesAfterCompaction(t *testing.T) {
 	}
 	defer j.Close()
 	offer := nodeproto.OperatorRecovery{AttemptID: id, NodeID: node, WorkerID: worker, LeaseEpoch: 1}
-	res := ConfirmOperatorRecovery(j, node, offer, nil)
+	res := ConfirmOperatorRecovery(j, node, offer, false, nil)
 	if res.State != nodeproto.RecoveryProcessesAlive || res.ProcessesAlive != 1 {
 		t.Fatalf("after compaction: %+v", res)
 	}
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = cmd.Wait()
-	if res := ConfirmOperatorRecovery(j, node, offer, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityAndGroup {
+	if res := ConfirmOperatorRecovery(j, node, offer, false, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityAndGroup {
 		t.Fatalf("after the process ended: %+v", res)
 	}
 }
@@ -497,7 +560,7 @@ func TestOperatorRecoveryRecycledPidAndUnsupportedPlatform(t *testing.T) {
 	cmd := leftover(t, "exec sleep 300")
 	self := cmd.Process.Pid
 	mk := func(id string, pid int, start uint64, pgid int) []Record {
-		return uncertainAttempt(id, domain.NewID(), 1, []Record{
+		return uncertainAttempt(t, id, domain.NewID(), 1, []Record{
 			{Kind: RecIntent, AttemptID: id, Intent: "task_exec_started", TaskKey: "t", Ordinal: 1},
 			{Kind: RecProcessStarted, AttemptID: id, TaskKey: "t", Ordinal: 1, PID: pid, StartTime: start, PGID: pgid, Containment: string(executor.ContainmentProcessGroup)},
 		}...)
@@ -515,7 +578,7 @@ func TestOperatorRecoveryRecycledPidAndUnsupportedPlatform(t *testing.T) {
 	// kernel does not recycle a pid whose group still has members. (The test
 	// process has the sleeper's pid and a live group on purpose: skipping is
 	// what makes it acknowledged.)
-	if res := ConfirmOperatorRecovery(j, node, offer(reused), nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityAndGroup {
+	if res := ConfirmOperatorRecovery(j, node, offer(reused), false, nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityAndGroup {
 		t.Fatalf("recycled pid: %+v", res)
 	}
 	// A recycled pid that was not the group's leader says nothing about the
@@ -526,25 +589,33 @@ func TestOperatorRecoveryRecycledPidAndUnsupportedPlatform(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if res := ConfirmOperatorRecovery(j, node, offer(other), nil); res.State != nodeproto.RecoveryProcessesAlive || res.ProcessesAlive != 1 {
+	if res := ConfirmOperatorRecovery(j, node, offer(other), false, nil); res.State != nodeproto.RecoveryProcessesAlive || res.ProcessesAlive != 1 {
 		t.Fatalf("recycled non-leader pid: %+v", res)
 	}
-	// A recorded process without a process group (a job object) is gone but its
-	// descendants could not be checked: closed, and said so.
+	// A recorded process without a process group (a Windows job object) is gone
+	// but its descendants cannot be listed. On Linux that is not a full
+	// verification: the node keeps protecting and says so. On Windows it is
+	// the distinct label identity_windows_job, never the Linux one.
 	nogroup := domain.NewID()
 	for _, r := range mk(nogroup, 1<<22, 1, 0) {
 		if err := j.Append(r); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if res := ConfirmOperatorRecovery(j, node, offer(nogroup), nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityOnly {
-		t.Fatalf("no group recorded: %+v", res)
+	if res := ConfirmOperatorRecovery(j, node, offer(nogroup), false, nil); res.State != nodeproto.RecoveryUnverifiable || res.Code != nodeproto.RecoveryGroupNotCheckable || j.Attempts[nogroup].OperatorConfirmed() {
+		t.Fatalf("no group recorded on linux: %+v", res)
+	}
+	hostOS = "windows"
+	res := ConfirmOperatorRecovery(j, node, offer(nogroup), false, nil)
+	hostOS = runtime.GOOS
+	if res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityWindowsJob {
+		t.Fatalf("no group recorded on windows: %+v", res)
 	}
 	saved := checkProcess
 	checkProcess = func(int, uint64) (procid.Status, error) { return procid.Gone, procid.ErrUnsupported }
 	defer func() { checkProcess = saved }()
-	res := ConfirmOperatorRecovery(j, node, offer(unsupported), nil)
-	if res.State != nodeproto.RecoveryUnverifiable || res.Code != recoveryIdentityUnsupported || j.Attempts[unsupported].OperatorConfirmed() {
+	res = ConfirmOperatorRecovery(j, node, offer(unsupported), false, nil)
+	if res.State != nodeproto.RecoveryUnverifiable || res.Code != nodeproto.RecoveryIdentityUnsupported || j.Attempts[unsupported].OperatorConfirmed() {
 		t.Fatalf("unsupported platform: %+v", res)
 	}
 }
@@ -559,10 +630,14 @@ func TestOperatorRecoveryReleasesSnapshotCopiesOnlyWhenNoAttemptAwaits(t *testin
 	for _, d := range []string{"ws-" + a, "ws-" + b, "acquire-undigested"} {
 		oldDir(t, filepath.Join(data, d))
 	}
-	writeJournal(t, h.state, append(uncertainAttempt(a, worker, 1), uncertainAttempt(b, worker, 1)...)...)
+	writeJournal(t, h.state, append(uncertainAttempt(t, a, worker, 1), uncertainAttempt(t, b, worker, 1)...)...)
 	ag := startRecoveryAgent(t, h, RetentionApply)
 	h.fc.offerRecovery(nodeproto.OperatorRecovery{AttemptID: a, WorkerID: worker, LeaseEpoch: 1})
 	h.fc.waitRecoveryAnswer(t, a, nodeproto.RecoveryAcknowledged)
+	// A short period stands in for the full one that must pass after the
+	// confirmation (TC-702).
+	ag.cfg.RetentionOlderThan = 100 * time.Millisecond
+	time.Sleep(250 * time.Millisecond)
 	rep := ag.sweepNodeData(context.Background())
 	if rep.Removed != 1 || exists(filepath.Join(data, "ws-"+a)) || !exists(filepath.Join(data, "ws-"+b)) || !exists(filepath.Join(data, "acquire-undigested")) ||
 		rep.Detail["snapshot_kept_awaiting_operator"] != 1 || rep.Detail["workspace_kept_awaiting_operator"] != 1 {
@@ -570,6 +645,7 @@ func TestOperatorRecoveryReleasesSnapshotCopiesOnlyWhenNoAttemptAwaits(t *testin
 	}
 	h.fc.offerRecovery(nodeproto.OperatorRecovery{AttemptID: b, WorkerID: worker, LeaseEpoch: 1})
 	h.fc.waitRecoveryAnswer(t, b, nodeproto.RecoveryAcknowledged)
+	time.Sleep(250 * time.Millisecond)
 	rep = ag.sweepNodeData(context.Background())
 	if rep.Removed != 2 || exists(filepath.Join(data, "ws-"+b)) || exists(filepath.Join(data, "acquire-undigested")) {
 		t.Fatalf("both confirmed: %+v", rep)
@@ -618,7 +694,7 @@ func TestOperatorRecoveryFieldsAreOptional(t *testing.T) {
 func TestOperatorRecoveryReachesANodeThatComesBackLater(t *testing.T) {
 	h := newHarness(t, "succeed")
 	id, worker := domain.NewID(), domain.NewID()
-	writeJournal(t, h.state, uncertainAttempt(id, worker, 1)...)
+	writeJournal(t, h.state, uncertainAttempt(t, id, worker, 1)...)
 	// The offer exists before the agent does; the fake fills in the node ID of
 	// the identity the agent will enroll with.
 	h.fc.offerRecovery(nodeproto.OperatorRecovery{AttemptID: id, WorkerID: worker, LeaseEpoch: 1})

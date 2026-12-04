@@ -226,19 +226,37 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 	ag.recoveryAnswers.sent(req.OperatorRecoveryResults)
 	ag.mu.Unlock()
 	// The controller has the acknowledgements: the journal may now forget a
-	// closed attempt whose working copy is gone (compaction).
+	// closed attempt whose working copy is gone (compaction). A record that
+	// cannot be written is logged and tried again at the next heartbeat.
+	ag.mu.Lock()
+	if ag.ackWrites == nil {
+		ag.ackWrites = map[string]bool{}
+	}
 	for _, r := range req.OperatorRecoveryResults {
-		if r.State != nodeproto.RecoveryAcknowledged {
-			continue
+		if r.State == nodeproto.RecoveryAcknowledged {
+			ag.ackWrites[r.AttemptID] = true
 		}
+	}
+	todo := make([]string, 0, len(ag.ackWrites))
+	for id := range ag.ackWrites {
+		todo = append(todo, id)
+	}
+	ag.mu.Unlock()
+	for _, id := range todo {
 		pending := false
 		ag.journal.With(func(j *Journal) {
-			a := j.Attempts[r.AttemptID]
+			a := j.Attempts[id]
 			pending = a != nil && a.OperatorConfirmed() && !a.OperatorAcked
 		})
 		if pending {
-			_ = ag.journal.Append(Record{Kind: RecOperatorAcked, AttemptID: r.AttemptID})
+			if err := ag.journal.Append(Record{Kind: RecOperatorAcked, AttemptID: id}); err != nil {
+				ag.log("error", "operator_ack_journal_failed", "attempt_id", id, "reply_code", "journal_write_failed")
+				continue
+			}
 		}
+		ag.mu.Lock()
+		delete(ag.ackWrites, id)
+		ag.mu.Unlock()
 	}
 	ag.answerOperatorRecoveries(resp.OperatorRecoveries)
 	for _, r := range resp.CleanupResults {

@@ -301,7 +301,7 @@ func writeRetentionText(out io.Writer, r httpapi.RetentionView) {
 	if r.OperatorRecoveriesOpen > 0 {
 		fmt.Fprintf(out, "operator recoveries not acknowledged by their node: %d (codeye run status RUN_ID)\n", r.OperatorRecoveriesOpen)
 		for _, o := range r.OperatorRecoveries {
-			fmt.Fprintf(out, "  run %s attempt %s: %s\n", o.RunID, o.AttemptID, recoveryStateText(o.NodeState, o.NodeCode, o.ProcessesAlive))
+			fmt.Fprintf(out, "  run %s attempt %s: %s\n", o.RunID, o.AttemptID, recoveryStateText(o.NodeState, o.NodeCode, o.Verification, o.ProcessesAlive))
 		}
 	}
 	if r.FilesQueued+r.FilesFailed > 0 {

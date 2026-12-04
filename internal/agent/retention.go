@@ -195,7 +195,7 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 	}
 	// What an operator's confirmation released is counted with its reason.
 	if ag.journal != nil {
-		ag.journal.With(func(j *Journal) { MarkOperatorReleased(j, entries, digestOf) })
+		ag.journal.With(func(j *Journal) { MarkOperatorReleased(j, entries, digestOf, cutoff) })
 	}
 	for _, e := range entries {
 		if e.Kept == "" && e.Released != "" {

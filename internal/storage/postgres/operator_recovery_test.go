@@ -41,17 +41,17 @@ func TestConfirmRecoveryRecordsWhatTheNodeMustLearn(t *testing.T) {
 	if got := hb(b).OperatorRecoveries; len(got) != 0 {
 		t.Fatalf("offered to another node: %+v", got)
 	}
-	if err := e.s.RecordRecoveryClosedByCleanup(e.ctx, o.AttemptID); err != nil {
+	if err := e.s.RecordRecoveryClosedByCleanup(e.ctx, o.AttemptID, nodeproto.VerifiedOperatorAsserted); err != nil {
 		t.Fatal(err)
 	}
 	rec, _ = e.s.OperatorRecoveryOf(e.ctx, o.AttemptID)
-	if rec.NodeState != nodeproto.RecoveryAcknowledged || rec.Verification == nil || *rec.Verification != nodeproto.VerifiedClosedByCleanup {
+	if rec.NodeState != nodeproto.RecoveryAcknowledged || rec.Verification == nil || *rec.Verification != nodeproto.VerifiedOperatorAsserted {
 		t.Fatalf("%+v", rec)
 	}
 	if got := hb(a).OperatorRecoveries; len(got) != 0 {
 		t.Fatalf("offered after cleanup closed it: %+v", got)
 	}
-	if err := e.s.RecordRecoveryClosedByCleanup(e.ctx, domain.NewID()); !errors.Is(err, ErrNoOperatorRecovery) {
+	if err := e.s.RecordRecoveryClosedByCleanup(e.ctx, domain.NewID(), nodeproto.VerifiedOperatorAsserted); !errors.Is(err, ErrNoOperatorRecovery) {
 		t.Fatalf("an attempt nobody confirmed: %v", err)
 	}
 	// An answer the controller cannot use is refused whole.

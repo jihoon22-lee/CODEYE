@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/retention"
 )
@@ -81,6 +82,11 @@ func RetiredRule(dir string) string {
 			}
 		}
 		for _, p := range j.Pending {
+			// A report the controller can never acknowledge (a revoked node)
+			// does not keep what an operator has closed.
+			if a := j.Attempts[p.AttemptID]; a != nil && a.OperatorConfirmed() {
+				continue
+			}
 			if p.CleanupState != "confirmed" {
 				return retention.KeptAwaitingOperator
 			}
@@ -129,9 +135,29 @@ func OperatorConfirmedAttempts(j *Journal) (confirmed, awaiting int) {
 // snapshot copy that was protected while an attempt awaited the operator
 // (one without a digest in the sweep, every one for codeye cleanup; digestOf
 // nil) once no attempt awaits any more. j is the journal of the agent
-// directory being scanned.
-func MarkOperatorReleased(j *Journal, entries []retention.Entry, digestOf map[string]string) {
+// directory being scanned. The age of what a confirmation released is
+// measured from the later of the directory's own modification time (the scan
+// already required it older than cutoff) and the confirmation's time in the
+// journal: an entry confirmed after cutoff stays, kept with
+// retention.KeptGrace, so a month-old uncertain copy is not removed minutes
+// after the operator confirmed but gets a full period.
+func MarkOperatorReleased(j *Journal, entries []retention.Entry, digestOf map[string]string, cutoff time.Time) {
 	confirmed, awaiting := OperatorConfirmedAttempts(j)
+	var latest time.Time
+	if j != nil {
+		for _, a := range j.Attempts {
+			if a.OperatorConfirmed() && a.OperatorConfirmedAt.After(latest) {
+				latest = a.OperatorConfirmedAt
+			}
+		}
+	}
+	release := func(i int, at time.Time) {
+		if at.After(cutoff) {
+			entries[i].Kept = retention.KeptGrace
+			return
+		}
+		entries[i].Released = retention.ReleasedOperatorConfirmed
+	}
 	for i, e := range entries {
 		if e.Kept != "" {
 			continue
@@ -142,16 +168,22 @@ func MarkOperatorReleased(j *Journal, entries []retention.Entry, digestOf map[st
 				continue
 			}
 			if a := j.Attempts[strings.TrimPrefix(filepath.Base(e.Path), "ws-")]; a != nil && a.OperatorConfirmed() {
-				entries[i].Released = retention.ReleasedOperatorConfirmed
+				release(i, a.OperatorConfirmedAt)
 			}
 		case retention.KindSnapshot:
 			if confirmed > 0 && awaiting == 0 && (digestOf == nil || digestOf[e.Path] == "") {
-				entries[i].Released = retention.ReleasedOperatorConfirmed
+				release(i, latest)
 			}
 		case retention.KindRetiredAgent:
 			if rj, err := ReadJournal(filepath.Join(e.Path, "journal.jsonl")); err == nil {
+				var at time.Time
+				for _, a := range rj.Attempts {
+					if a.OperatorConfirmed() && a.OperatorConfirmedAt.After(at) {
+						at = a.OperatorConfirmedAt
+					}
+				}
 				if c, _ := OperatorConfirmedAttempts(rj); c > 0 {
-					entries[i].Released = retention.ReleasedOperatorConfirmed
+					release(i, at)
 				}
 			}
 		}

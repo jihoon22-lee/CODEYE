@@ -139,23 +139,42 @@ func runStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 }
 
 // recoveryStateText says what the node that ran an attempt answered to the
-// operator's confirmation of its recovery (A110).
-func recoveryStateText(state string, code *string, alive int) string {
-	why := ""
+// operator's confirmation of its recovery (A110), with how it verified.
+func recoveryStateText(state string, code, verification *string, alive int) string {
+	why, how := "", ""
 	if code != nil {
 		why = *code
+	}
+	if verification != nil {
+		how = *verification
 	}
 	switch state {
 	case nodeproto.RecoveryPending:
 		return "the node has not acknowledged the confirmation yet; its working copy stays protected until it does"
 	case nodeproto.RecoveryAcknowledged:
-		return "acknowledged by the node; its working copy is no longer kept (retention removes it by age)"
+		return "acknowledged by the node (verification " + how + "): " + verificationNote(how) + "; its working copy is no longer kept (retention removes it a full period after the confirmation)"
 	case nodeproto.RecoveryProcessesAlive:
 		return fmt.Sprintf("recovery_processes_alive: %d recorded process(es) of the attempt are still alive on the node; its working copy stays protected (the node checks again every minute)", alive)
 	case nodeproto.RecoveryUnverifiable:
-		return "unverifiable (" + why + "): the node cannot tell whether the recorded processes are gone; its working copy stays protected"
+		return "unverifiable (" + why + "): the node cannot verify this attempt on its own and keeps protecting its working copy; check by hand on the node, then codeye cleanup --close-recovered-attempt ATTEMPT_ID --operator-checked"
 	}
 	return "rejected by the node (" + why + "): it did not run this attempt as recorded; its working copy stays protected"
+}
+
+// verificationNote says what the verification of an acknowledgement covered
+// and, when it was less than a full check, what it did not.
+func verificationNote(v string) string {
+	switch v {
+	case nodeproto.VerifiedIdentityAndGroup:
+		return "every recorded process of the attempt and its worker is gone and their process groups are empty"
+	case nodeproto.VerifiedIdentityWindowsJob:
+		return "every recorded process of the attempt and its worker is gone; descendants inside the job object were not checked (it cannot be listed after the agent restarted)"
+	case nodeproto.VerifiedOperatorAsserted:
+		return "an operator asserted on the node that they checked by hand; the node did not verify it"
+	case nodeproto.VerifiedAlreadyConfirmed:
+		return "the attempt was already closed (by the node's own confirmation or an earlier operator confirmation)"
+	}
+	return "verification not described"
 }
 
 // printRunStatus is the text form of codeye run status.
@@ -183,7 +202,7 @@ func printRunStatus(out io.Writer, v postgres.RunView, project string) {
 		if o.NodeName != nil {
 			node = *o.NodeName
 		}
-		fmt.Fprintf(out, "recovery attempt %s on node %s: %s\n", o.AttemptID, node, recoveryStateText(o.NodeState, o.NodeCode, o.ProcessesAlive))
+		fmt.Fprintf(out, "recovery attempt %s on node %s: %s\n", o.AttemptID, node, recoveryStateText(o.NodeState, o.NodeCode, o.Verification, o.ProcessesAlive))
 	}
 	switch k := v.Skip; {
 	case v.LatestReport != nil:

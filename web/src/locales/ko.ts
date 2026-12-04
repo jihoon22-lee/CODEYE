@@ -458,7 +458,7 @@ export const ko = {
     // --- recovery_required: the user confirms the node's cleanup (the wording is in run-progress-ko.ts) ---
     recover: '확인을 기록하고 다시 실행',
     recovering: '확인을 기록하는 중…',
-    recovered: (how: string) => (how === 'not_queued' ? '정리 확인을 기록했습니다. 다시 실행하지는 못했습니다(권한이나 설정을 확인하세요).' : how === 'same_run' ? '정리 확인을 기록하고 같은 입력으로 다시 실행합니다.' : '정리 확인을 기록하고 소스를 다시 받아 새 실행을 시작했습니다.'),
+    recovered: (how: string) => (how === 'not_queued' ? '정리 확인을 기록했습니다. 다시 실행하지는 못했습니다(권한이나 설정을 확인하세요).' : how === 'same_run' ? '정리 확인을 기록하고 같은 입력으로 다시 실행합니다.' : '정리 확인을 기록하고 소스를 다시 받아 새 실행을 시작했습니다.') + ' 그 노드의 작업 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝나며, 보존 정리 기간이 지난 다음에 지울 수 있게 됩니다(report 방식은 지우지 않습니다).',
     // --- retention removed the raw tool output ---
     rawEvidenceRemoved: (at: string) => `원시 증거가 삭제됨 (${at}): 보존 정리가 이 실행의 도구 원시 출력(stdout·stderr 등)을 지웠습니다. 보고서와 근거 위치는 그대로입니다.`,
     // --- event stream, plan revision, trigger ---

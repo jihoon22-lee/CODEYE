@@ -107,6 +107,14 @@ type JAttempt struct {
 	// OperatorAcked: the controller has the node's acknowledgement of the
 	// operator's confirmation (RecOperatorAcked).
 	OperatorAcked bool
+	// OperatorConfirmedAt is when the operator's confirmation was journaled
+	// (zero for a journal that predates the record's time). Retention measures
+	// the age of what the confirmation released from the later of this and the
+	// directory's own modification time.
+	OperatorConfirmedAt time.Time
+	// TornSeen: a torn journal tail was cut while this attempt awaited the
+	// operator, so records of it may be missing (compaction marks it).
+	TornSeen bool
 }
 
 // KeepsWorkspace reports whether the attempt's working copy must stay: it
@@ -152,11 +160,20 @@ type Journal struct {
 	ClaimCounters map[string]int64
 	Pending       map[string]*Report
 	Torn          bool
+	// ClosedKeep bounds how long compaction keeps an attempt an operator
+	// closed whose acknowledgement never reached the controller (the agent
+	// sets it to its retention age).
+	ClosedKeep time.Duration
+	// beforeAppend lets a test make a write fail.
+	beforeAppend func(Record) error
 }
+
+// DefaultClosedKeep is ClosedKeep unless the agent sets another.
+const DefaultClosedKeep = 30 * 24 * time.Hour
 
 // OpenJournal opens (creating 0600) and replays path.
 func OpenJournal(path string) (*Journal, error) {
-	j := &Journal{path: path}
+	j := &Journal{path: path, ClosedKeep: DefaultClosedKeep}
 	j.reset()
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -246,6 +263,8 @@ func (j *Journal) apply(r Record) {
 	case RecIntent:
 		a := j.attempt(r.AttemptID)
 		switch r.Intent {
+		case "journal_torn":
+			a.TornSeen = true
 		case "source_acquire_started":
 			a.SourceOpen = true
 		case "source_acquire_done":
@@ -293,6 +312,7 @@ func (j *Journal) apply(r Record) {
 		// unfinished one (a replay of a journal cut off before it) is ignored.
 		if a := j.Attempts[r.AttemptID]; a != nil && a.Done {
 			a.CleanupState = CleanupOperatorConfirmed
+			a.OperatorConfirmedAt = r.At
 		}
 	case RecOperatorAcked:
 		if a := j.Attempts[r.AttemptID]; a != nil && a.OperatorConfirmed() {
@@ -315,6 +335,11 @@ func (j *Journal) Append(r Record) error {
 	defer j.mu.Unlock()
 	if j.f == nil {
 		return errors.New("journal closed")
+	}
+	if j.beforeAppend != nil {
+		if err := j.beforeAppend(r); err != nil {
+			return err
+		}
 	}
 	if _, err := j.f.Write(b); err != nil {
 		return err
@@ -357,7 +382,10 @@ func (j *Journal) Compact() error {
 	// (its exit is the positive evidence reconciliation needs).
 	needed := map[string]bool{}
 	for _, a := range j.Attempts {
-		if !a.Done {
+		// An attempt awaiting the operator keeps its worker's record: the
+		// worker may still be alive, and the check made when the operator
+		// confirms looks at it.
+		if !a.Done || a.KeepsWorkspace() {
 			needed[a.WorkerID] = true
 		}
 	}
@@ -381,11 +409,18 @@ func (j *Journal) Compact() error {
 				if a.Uncertain || state == "" {
 					state = "uncertain"
 				}
-			} else if a.OperatorConfirmed() && !a.OperatorAcked {
-				// Closed by an operator's confirmation whose answer has not
-				// reached the controller: kept even when its working copy is
-				// gone, so a restart answers the controller's next offer from
-				// the journal (acknowledged) instead of "unknown attempt".
+			} else if a.OperatorConfirmed() {
+				// The confirmation is its own record (with its time), after a
+				// Done record that keeps what the attempt's end was.
+				state = "uncertain"
+				if !a.OperatorAcked && now.Sub(a.OperatorConfirmedAt) < j.ClosedKeep {
+					// Its answer has not reached the controller: kept even when the
+					// working copy is gone, so a restart answers the next offer from
+					// the journal (acknowledged) instead of "unknown attempt". After
+					// ClosedKeep it goes (the answer is not coming).
+				} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
+					continue
+				}
 			} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
 				continue
 			}
@@ -394,8 +429,19 @@ func (j *Journal) Compact() error {
 				// The process identities stay so that the check made when an
 				// operator confirms the recovery still has what to look at.
 				recs = appendProcRecords(recs, now, a)
+				if a.SourceOpen {
+					recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
+				}
+				if a.TornSeen || j.Torn {
+					// Cutting the torn tail below loses records of every attempt
+					// that awaits the operator; remember that it happened.
+					recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "journal_torn"})
+				}
 			}
 			recs = append(recs, Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			if a.OperatorConfirmed() {
+				recs = append(recs, Record{Kind: RecOperatorConfirmed, At: a.OperatorConfirmedAt, AttemptID: a.ID, WorkerID: a.WorkerID, Epoch: a.Epoch, Method: "compacted"})
+			}
 			if a.OperatorAcked {
 				recs = append(recs, Record{Kind: RecOperatorAcked, At: now, AttemptID: a.ID})
 			}
@@ -489,7 +535,7 @@ func syncDir(dir string) {
 
 // ReadJournal replays path read-only (diagnostics/tests); it never truncates.
 func ReadJournal(path string) (*Journal, error) {
-	j := &Journal{path: path}
+	j := &Journal{path: path, ClosedKeep: DefaultClosedKeep}
 	j.reset()
 	f, err := os.Open(path)
 	if err != nil {

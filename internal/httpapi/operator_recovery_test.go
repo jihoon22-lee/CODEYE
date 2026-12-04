@@ -79,7 +79,7 @@ func TestOperatorRecoveryOfferAndAnswer(t *testing.T) {
 	if got := e.nodeHeartbeat(other, domain.NewID()).OperatorRecoveries; len(got) != 0 {
 		t.Fatalf("offered to another node: %+v", got)
 	}
-	e.nodeHeartbeat(other, domain.NewID(), nodeproto.OperatorRecoveryResult{AttemptID: attempt, State: nodeproto.RecoveryAcknowledged, Verification: nodeproto.VerifiedNoIdentity})
+	e.nodeHeartbeat(other, domain.NewID(), nodeproto.OperatorRecoveryResult{AttemptID: attempt, State: nodeproto.RecoveryAcknowledged, Verification: nodeproto.VerifiedIdentityAndGroup})
 	if got := recoveryOf(t, e.do("GET", "/api/v1/runs/"+run, nil, f.user.o()).want(t, 200, "")); got["node_state"] != "pending" {
 		t.Fatalf("another node answered: %v", got)
 	}

@@ -147,13 +147,13 @@ func (s *Store) OperatorRecoveryOf(ctx context.Context, attemptID string) (Opera
 // in the node's journal with codeye cleanup (a node that cannot receive the
 // message: revoked, replaced or stopped). The row must be the one
 // ConfirmRecovery wrote.
-func (s *Store) RecordRecoveryClosedByCleanup(ctx context.Context, attemptID string) error {
-	if !validIDs(attemptID) {
+func (s *Store) RecordRecoveryClosedByCleanup(ctx context.Context, attemptID, verification string) error {
+	if !validIDs(attemptID) || !reasonPattern.MatchString(verification) {
 		return domain.ErrInvalid
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE attempt_operator_recoveries
 		SET node_state='acknowledged',node_code=NULL,verification=$2,processes_alive=0,answered_at=clock_timestamp()
-		WHERE attempt_id=$1 AND node_state<>'acknowledged'`, attemptID, nodeproto.VerifiedClosedByCleanup)
+		WHERE attempt_id=$1 AND node_state<>'acknowledged'`, attemptID, verification)
 	if err != nil {
 		return classify(err)
 	}

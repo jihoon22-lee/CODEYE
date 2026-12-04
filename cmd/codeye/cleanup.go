@@ -98,9 +98,10 @@ func parseAge(s string) (time.Duration, error) {
 
 func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var config, artifactDir, agentState, age, format, closeAttempt string
-	var apply bool
+	var apply, operatorChecked bool
 	if !parse("cleanup", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&closeAttempt, "close-recovered-attempt", "", "")
+		fs.BoolVar(&operatorChecked, "operator-checked", false, "")
 		fs.StringVar(&config, "config", "", "")
 		fs.StringVar(&artifactDir, "artifact-dir", "", "")
 		fs.StringVar(&agentState, "agent-state-dir", "", "")
@@ -112,10 +113,14 @@ func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	}
 	if closeAttempt != "" {
 		if !domain.ValidID(closeAttempt) || artifactDir != "" || agentState != "" || apply || age != "30d" {
-			fmt.Fprintln(stderr, "--close-recovered-attempt takes an attempt ID and only --config and --format")
+			fmt.Fprintln(stderr, "--close-recovered-attempt takes an attempt ID and only --config and --operator-checked")
 			return 2
 		}
-		return closeRecoveredAttempt(ctx, config, closeAttempt, out, stderr)
+		return closeRecoveredAttempt(ctx, config, closeAttempt, operatorChecked, out, stderr)
+	}
+	if operatorChecked {
+		fmt.Fprintln(stderr, "--operator-checked belongs to --close-recovered-attempt")
+		return 2
 	}
 	olderThan, err := parseAge(age)
 	if err != nil || olderThan < postgres.MinRetentionAge || olderThan > postgres.MaxRetentionAge {
@@ -335,7 +340,7 @@ func cleanNode(stateDir, retiredOf string, olderThan time.Duration, apply bool, 
 	// What an operator's confirmation of an attempt released stays removable
 	// by age like any other copy; it is marked so that the output says why
 	// it is no longer kept.
-	agent.MarkOperatorReleased(j, entries, nil)
+	agent.MarkOperatorReleased(j, entries, nil, cutoff)
 	retention.Measure(entries, nil)
 	entries, keptEntries := retention.Split(entries)
 	retention.Sort(entries)

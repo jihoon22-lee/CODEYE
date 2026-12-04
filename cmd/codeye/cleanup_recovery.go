@@ -37,7 +37,7 @@ type closedAttempt struct {
 	ProcessesAlive int    `json:"processes_alive,omitempty"`
 }
 
-func closeRecoveredAttempt(ctx context.Context, config, attemptID string, out, stderr io.Writer) int {
+func closeRecoveredAttempt(ctx context.Context, config, attemptID string, asserted bool, out, stderr io.Writer) int {
 	args := []string{}
 	if config != "" {
 		args = append(args, "--config", config)
@@ -79,12 +79,18 @@ func closeRecoveredAttempt(ctx context.Context, config, attemptID string, out, s
 		fmt.Fprintln(stderr, status)
 		return 1
 	}
-	res, code := closeInDirectory(dir, rec)
+	res, code := closeInDirectory(dir, rec, asserted, func(verification string) error {
+		return store.RecordRecoveryClosedByCleanup(opCtx, attemptID, verification)
+	})
 	res.AttemptID = attemptID
-	if code == 0 {
-		if err := store.RecordRecoveryClosedByCleanup(opCtx, attemptID); err != nil {
-			fmt.Fprintln(stderr, "the journal was closed, but the controller could not be told:", err)
-			code = 1
+	if code != 0 {
+		if res.Code == "controller_not_told" {
+			fmt.Fprintln(stderr, "the journal was closed, but the controller could not be told; run the command again")
+		} else if hint := handHint(res.Code, filepath.Join(dir, "data", "ws-"+attemptID)); hint != "" {
+			fmt.Fprintln(stderr, "not closed:", res.Code+":", hint)
+			if res.State == nodeproto.RecoveryUnverifiable {
+				fmt.Fprintln(stderr, "once you checked that by hand, run the command again with --operator-checked")
+			}
 		}
 	}
 	_ = printJSON(out, res)
@@ -115,34 +121,75 @@ func findAttemptDirectory(agentDir, attemptID string) (string, string) {
 	return "", "no agent directory of this installation records that attempt (its node's data is on another machine, or the journal dropped it)"
 }
 
+// handHint says, for a code the node answered, what the operator has to check
+// by hand before asserting it (--operator-checked). The path is printed on
+// the node's own terminal only; it is not sent to the controller.
+func handHint(code, workspace string) string {
+	switch code {
+	case nodeproto.RecoveryIdentityMissing:
+		return "no process identity was recorded for a task of this attempt; check `ps` for processes using " + workspace + " (and its snapshot copy)"
+	case nodeproto.RecoverySourceOpen:
+		return "the source acquisition of this attempt never finished; check `ps` for a source fetch or copy using " + workspace + " and the snapshot copy under data/acquire-*"
+	case nodeproto.RecoveryJournalTorn:
+		return "the journal was cut, so records of this attempt may be missing; check `ps` for processes using " + workspace
+	case nodeproto.RecoveryNothingToCheck:
+		return "nothing recorded could be checked; check `ps` for processes using " + workspace
+	case nodeproto.RecoveryGroupNotCheckable:
+		return "this platform cannot list a process group; check `ps` for descendants of the attempt's processes and processes using " + workspace
+	case nodeproto.RecoveryIdentityUnsupported, nodeproto.RecoveryProcessTableFailed:
+		return "the process table could not be read here; check `ps` for processes using " + workspace
+	case nodeproto.RecoveryNotFinished:
+		return "this agent directory still shows the attempt as running; stop the agent first"
+	}
+	return ""
+}
+
 // closeInDirectory closes the attempt in the journal of dir with the node's
-// own checks. The directory must not belong to a running agent.
-func closeInDirectory(dir string, rec postgres.OperatorRecovery) (closedAttempt, int) {
+// own checks (asserted: the operator states they checked by hand what the
+// node cannot verify). It holds the agent's state lock for the whole check
+// and write, so an agent cannot start in between (and one that runs refuses
+// it). record tells the controller; the attempt's acknowledgement is journaled
+// after it succeeded.
+func closeInDirectory(dir string, rec postgres.OperatorRecovery, asserted bool, record func(verification string) error) (closedAttempt, int) {
 	res := closedAttempt{Directory: dir}
 	refuse := func(code string) (closedAttempt, int) {
 		res.State, res.Code = nodeproto.RecoveryRejected, code
 		return res, 1
 	}
-	if running, err := instance.AgentStateLocked(dir); running || err != nil {
+	unlock, err := agent.LockStateDir(dir)
+	if err != nil {
 		return refuse("agent_running_or_lock_unreadable")
 	}
+	defer unlock()
 	id, err := agent.ReadNodeID(dir)
 	if err != nil {
 		return refuse("node_identity_unreadable")
 	}
 	path := filepath.Join(dir, "journal.jsonl")
-	if read, err := agent.ReadJournal(path); err != nil || read.Torn {
+	read, err := agent.ReadJournal(path)
+	if err != nil {
 		return refuse("journal_unreadable")
+	}
+	if read.Torn && !asserted {
+		res.State, res.Code = nodeproto.RecoveryUnverifiable, nodeproto.RecoveryJournalTorn
+		return res, 1
 	}
 	j, err := agent.OpenJournal(path)
 	if err != nil {
 		return refuse("journal_unreadable")
 	}
 	defer j.Close()
-	r := agent.ConfirmOperatorRecovery(j, id, nodeproto.OperatorRecovery{AttemptID: rec.AttemptID, NodeID: rec.NodeID, WorkerID: rec.WorkerID, LeaseEpoch: rec.LeaseEpoch}, nil)
+	r := agent.ConfirmOperatorRecovery(j, id, nodeproto.OperatorRecovery{AttemptID: rec.AttemptID, NodeID: rec.NodeID, WorkerID: rec.WorkerID, LeaseEpoch: rec.LeaseEpoch}, asserted, nil)
 	res.State, res.Code, res.Verification, res.ProcessesAlive = r.State, r.Code, r.Verification, r.ProcessesAlive
 	if r.State != nodeproto.RecoveryAcknowledged {
 		return res, 1
+	}
+	if record != nil {
+		if err := record(r.Verification); err != nil {
+			res.Code = "controller_not_told"
+			return res, 1
+		}
+		_ = j.Append(agent.Record{Kind: agent.RecOperatorAcked, AttemptID: rec.AttemptID})
 	}
 	return res, 0
 }

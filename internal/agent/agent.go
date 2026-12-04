@@ -265,6 +265,9 @@ type Agent struct {
 	// recoveryAnswers are the answers to operator recovery confirmations the
 	// controller offered, kept (under mu) until a heartbeat carried them.
 	recoveryAnswers recoveryAnswers
+	// ackWrites are attempts whose acknowledgement reached the controller and
+	// whose operator_acked record is still to be journaled (under mu).
+	ackWrites map[string]bool
 }
 
 // storageMeasureEvery bounds how often the node storage areas are walked.
@@ -595,6 +598,9 @@ func (ag *Agent) Run(ctx context.Context) error {
 	j, err = OpenJournal(filepath.Join(ag.cfg.StateDir, "journal.jsonl"))
 	if err != nil {
 		return &ExitError{ExitRuntime, "cannot open journal"}
+	}
+	if ag.cfg.RetentionOlderThan > 0 {
+		j.ClosedKeep = ag.cfg.RetentionOlderThan
 	}
 	ag.journal = j
 	defer j.Close()

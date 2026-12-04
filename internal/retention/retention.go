@@ -43,6 +43,10 @@ const (
 	// KeptUnreadable: the directory or the journal that decides it cannot be
 	// read, so its age or its attempts are not known.
 	KeptUnreadable = "unreadable"
+	// KeptGrace: an operator's confirmation released it, but the confirmation
+	// is younger than the retention age (decision A110). It goes once a full
+	// period has passed since the confirmation.
+	KeptGrace = "grace"
 )
 
 // ReleasedOperatorConfirmed (Entry.Released): the directory was protected

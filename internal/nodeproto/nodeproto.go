@@ -209,6 +209,17 @@ const (
 	RecoveryEpochMismatch  = "epoch_mismatch"
 	RecoveryNotFinished    = "attempt_not_finished"
 	RecoveryJournalFailed  = "journal_write_failed"
+	// Why the node cannot verify an attempt on its own (state unverifiable):
+	// the journal has a task start without a process identity, a source
+	// acquisition that never finished, a torn tail, nothing recorded that
+	// could be checked, or a process group that cannot be listed.
+	RecoveryIdentityMissing     = "process_identity_missing"
+	RecoverySourceOpen          = "source_open"
+	RecoveryJournalTorn         = "journal_torn"
+	RecoveryNothingToCheck      = "nothing_to_check"
+	RecoveryGroupNotCheckable   = "group_not_checkable"
+	RecoveryIdentityUnsupported = "process_identity_unsupported"
+	RecoveryProcessTableFailed  = "process_table_unreadable"
 )
 
 // How the node checked the attempt's processes before it closed the attempt
@@ -217,17 +228,18 @@ const (
 	// VerifiedIdentityAndGroup: every recorded process identity (pid and
 	// start time) is gone and no process is left in its process group.
 	VerifiedIdentityAndGroup = "identity_and_group"
-	// VerifiedIdentityOnly: identities are gone; this platform cannot list
-	// a process group (Windows), so descendants were not checked.
-	VerifiedIdentityOnly = "identity_only"
-	// VerifiedNoIdentity: the journal records no process of the attempt.
-	VerifiedNoIdentity = "no_identity_recorded"
+	// VerifiedIdentityWindowsJob (Windows): every recorded identity (the
+	// worker's and each task's) is gone. The job object a task ran in belongs
+	// to the agent that started it and cannot be listed afterwards, so its
+	// descendants were not looked at.
+	VerifiedIdentityWindowsJob = "identity_windows_job"
+	// VerifiedOperatorAsserted: the operator stated on the node itself
+	// (codeye cleanup --close-recovered-attempt --operator-checked) that they
+	// checked by hand what the node could not verify.
+	VerifiedOperatorAsserted = "operator_asserted"
 	// VerifiedAlreadyConfirmed: the node's own cleanup confirmation or an
 	// earlier operator confirmation had already closed the attempt.
 	VerifiedAlreadyConfirmed = "already_confirmed"
-	// VerifiedClosedByCleanup: an operator closed it with codeye cleanup
-	// on a node directory that could not receive the message.
-	VerifiedClosedByCleanup = "closed_by_cleanup"
 )
 
 // MaxOperatorRecoveries bounds the offers of one heartbeat response and the
