@@ -5,6 +5,7 @@ package run
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/report"
@@ -81,10 +82,42 @@ func TestTC731MissingModuleOnANodeThatDoesNotFetch(t *testing.T) {
 
 	// The same run without recorded facts: the missing module is not known
 	// to be the node's, so it stays a failure that never counts as a basis.
-	r = runPackInputs(t, missingModuleFiles(), tools, nil, nil)
-	rows = taskRows(r.manifest)
+	failed := runPackInputs(t, missingModuleFiles(), tools, nil, nil)
+	rows = taskRows(failed.manifest)
 	if rows["go-vet"] != "failed/"+govet.ReasonDependency || skipbasis.TaskGap("failed", govet.ReasonDependency) {
 		t.Fatalf("go-vet without recorded facts = %s", rows["go-vet"])
+	}
+	// The summary does not improve: the same attempt outcome, report status,
+	// limitations and findings as the failed run, and every task or subject
+	// with a gap in the failed run still has one in the same section (its
+	// code says unsupported instead of failed: task_unsupported for
+	// task_failed). errcheck's own failure code is no dependency reason, so
+	// its unsupported form adds a dependencies_not_fetched gap rather than
+	// losing one.
+	if r.complete.Outcome != failed.complete.Outcome || r.report.Status != failed.report.Status ||
+		strings.Join(r.report.Limitations, ",") != strings.Join(failed.report.Limitations, ",") || len(r.report.Findings) != len(failed.report.Findings) {
+		t.Fatalf("unsupported run %s/%s %v findings %d, failed run %s/%s %v findings %d",
+			r.complete.Outcome, r.report.Status, r.report.Limitations, len(r.report.Findings),
+			failed.complete.Outcome, failed.report.Status, failed.report.Limitations, len(failed.report.Findings))
+	}
+	gapKey := func(g report.Gap) string {
+		s := ""
+		if g.Subject != nil {
+			s = *g.Subject
+		}
+		if s == "" {
+			return g.Section + "/" + g.Code
+		}
+		return g.Section + "/" + s
+	}
+	kept := map[string]bool{}
+	for _, g := range r.report.Gaps {
+		kept[gapKey(g)] = true
+	}
+	for _, g := range failed.report.Gaps {
+		if !kept[gapKey(g)] {
+			t.Fatalf("gap %s of the failed run is gone", gapKey(g))
+		}
 	}
 }
 

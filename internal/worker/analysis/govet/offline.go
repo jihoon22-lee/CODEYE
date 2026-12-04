@@ -66,11 +66,13 @@ type OfflineModuleEntry struct {
 	// the module's go.mod.
 	Version string `json:"version"`
 	// Have lists the cache files present, of: dir (the extracted module),
-	// info, mod, zip, ziphash.
+	// info, mod, partial, zip, ziphash.
 	Have []string `json:"have"`
 	// Missing: the go command cannot read what this line pins from the
-	// cache (no .mod for a go.mod line; neither the extracted directory nor
-	// the .zip for a module line).
+	// cache. A go.mod line needs the .mod file. A module line needs a
+	// completely extracted directory (the directory and .ziphash, no
+	// .partial; cmd/go/internal/modfetch DownloadDir) or the .zip to
+	// extract.
 	Missing bool `json:"missing"`
 }
 
@@ -172,10 +174,11 @@ func cacheEntry(cache, modPath, version string) OfflineModuleEntry {
 		"dir":     !goModOnly && exists(filepath.Join(cache, filepath.FromSlash(ep)+"@"+ev)),
 		"info":    exists(filepath.Join(download, ev+".info")),
 		"mod":     exists(filepath.Join(download, ev+".mod")),
+		"partial": !goModOnly && exists(filepath.Join(download, ev+".partial")),
 		"zip":     !goModOnly && exists(filepath.Join(download, ev+".zip")),
 		"ziphash": !goModOnly && exists(filepath.Join(download, ev+".ziphash")),
 	}
-	for _, k := range []string{"dir", "info", "mod", "zip", "ziphash"} {
+	for _, k := range []string{"dir", "info", "mod", "partial", "zip", "ziphash"} {
 		if have[k] {
 			e.Have = append(e.Have, k)
 		}
@@ -183,7 +186,8 @@ func cacheEntry(cache, modPath, version string) OfflineModuleEntry {
 	if goModOnly {
 		e.Missing = !have["mod"]
 	} else {
-		e.Missing = !have["dir"] && !have["zip"]
+		extracted := have["dir"] && have["ziphash"] && !have["partial"]
+		e.Missing = !extracted && !have["zip"]
 	}
 	return e
 }

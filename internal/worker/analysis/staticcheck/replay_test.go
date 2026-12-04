@@ -347,3 +347,55 @@ func TestReplayVersionContract(t *testing.T) {
 		t.Fatalf("untested %s/%s tested=%v %v", res.Status, res.Reason, doc.Tool.VersionTested, doc.Limitations)
 	}
 }
+
+// TC-731 on replayed bytes (no staticcheck needed): the same module and
+// the same replayed check end unsupported/go_modules_not_cached only with
+// the offline module facts recorded and every dependency error a disabled
+// lookup. With no recorded facts, or a missing go.sum entry, the task stays
+// failed/dependency_unavailable. A node without a dependency cache root
+// cannot fetch, so a job that asks to fetch is still one that does not.
+func TestReplayModulesNotCached(t *testing.T) {
+	files := map[string]string{
+		"go.mod":  "module example.test/dep\n\ngo 1.22\n\nrequire github.com/google/go-cmp v0.6.0\n",
+		"go.sum":  "github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=\ngithub.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=\n",
+		"main.go": "package main\n\nimport \"github.com/google/go-cmp/cmp\"\n\nfunc main() { _ = cmp.Equal(1, 2) }\n",
+	}
+	lookup := recorded{exit: 1, stdout: []byte(`{"code":"compile","severity":"error","location":{"file":"main.go","line":3,"column":8},"end":{"file":"","line":0,"column":0},"message":"module lookup disabled by GOPROXY=off"}` + "\n")}
+	cases := []struct {
+		name   string
+		check  recorded
+		fetch  bool
+		record bool
+		status domain.TaskStatus
+		reason string
+	}{
+		{"recorded facts", lookup, false, true, domain.TaskUnsupported, govet.ReasonModulesNotCached},
+		{"node cannot fetch", lookup, true, true, domain.TaskUnsupported, govet.ReasonModulesNotCached},
+		{"no recorded facts", lookup, false, false, domain.TaskFailed, ReasonDependency},
+		{"missing go.sum entry", loadCapture(t, "dependency"), false, true, domain.TaskFailed, ReasonDependency},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, fake := replayAnalyzer(t)
+			fx := newFixture(t, "", files, domain.Scope{})
+			fx.Job.AllowDependencyFetch = c.fetch
+			if c.record {
+				f, err := govet.AttemptModuleFacts(fx.Job.Snapshot, domain.Scope{}, "")
+				if err != nil || len(f) != 1 {
+					t.Fatalf("facts %+v %v", f, err)
+				}
+				d, err := f[0].Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				fx.Job.GoModuleFacts = map[string]string{".": d}
+			}
+			r := &replayRunner{real: &executor.Executor{}, fake: fake, version: capturedVersion, check: c.check}
+			res := packtest.RunTask(t, a, fx.Job, "staticcheck", r)
+			doc, _ := readEnvelope(t, fx.Job, res)
+			if res.Status != c.status || res.Reason != c.reason || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || doc.Parse.OK {
+				t.Fatalf("%s/%s %+v", res.Status, res.Reason, doc.Outcome)
+			}
+		})
+	}
+}

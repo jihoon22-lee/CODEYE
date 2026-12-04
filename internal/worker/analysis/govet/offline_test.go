@@ -73,16 +73,38 @@ func TestModuleFacts(t *testing.T) {
 			t.Fatalf("entry %+v", e)
 		}
 	}
-	// The extracted module (or its zip) is what a module line needs.
+	// A module line needs a completely extracted module (the directory and
+	// .ziphash, no .partial) or the zip.
+	download := filepath.Join(cache, "cache", "download", "github.com", "google", "go-cmp", "@v")
 	if err := os.MkdirAll(filepath.Join(cache, "github.com", "google", "go-cmp@v0.6.0"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if f := factsOf(t, fx.Job, cache); f.MissingModules() != 1 {
+		t.Fatalf("a directory without .ziphash is not extracted: %+v", f)
+	}
+	touch(t, filepath.Join(download, "v0.6.0.ziphash"))
+	touch(t, filepath.Join(download, "v0.6.0.partial"))
+	partialDir := factsOf(t, fx.Job, cache)
+	if partialDir.MissingModules() != 1 {
+		t.Fatalf("a .partial extraction is not usable: %+v", partialDir)
+	}
+	if err := os.Remove(filepath.Join(download, "v0.6.0.partial")); err != nil {
+		t.Fatal(err)
+	}
 	full := factsOf(t, fx.Job, cache)
-	if full.MissingModules() != 0 {
+	if full.MissingModules() != 0 || digestOf(t, full) == digestOf(t, partialDir) {
 		t.Fatalf("everything cached: %+v", full)
 	}
-	if again := factsOf(t, fx.Job, cache); digestOf(t, again) != digestOf(t, full) {
-		t.Fatal("facts are not stable")
+	if err := os.RemoveAll(filepath.Join(cache, "github.com", "google", "go-cmp@v0.6.0")); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, filepath.Join(download, "v0.6.0.zip"))
+	zipOnly := factsOf(t, fx.Job, cache)
+	if zipOnly.MissingModules() != 0 {
+		t.Fatalf("the zip alone is usable: %+v", zipOnly)
+	}
+	if again := factsOf(t, fx.Job, cache); digestOf(t, again) != digestOf(t, zipOnly) || digestOf(t, zipOnly) == digestOf(t, full) {
+		t.Fatal("facts are not stable, or miss a change of the cache")
 	}
 
 	// A module with vendor/modules.txt reads the vendor directory.
