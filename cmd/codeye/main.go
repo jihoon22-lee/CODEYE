@@ -84,6 +84,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	work := flags.String("work-dir", "", "")
 	timeout := flags.Duration("timeout", 5*time.Second, "")
 	config := flags.String("config", "", "")
+	flagsDefined(flags)
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (*format != "json" && *format != "text") || *timeout <= 0 || *timeout > time.Minute {
 		fmt.Fprintln(stderr, "invalid doctor options; use codeye --help")
 		return 2

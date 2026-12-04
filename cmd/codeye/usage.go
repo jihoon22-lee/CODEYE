@@ -65,8 +65,9 @@ var usageGroups = []usageGroup{
 		{"login-link", "codeye login-link --user USER_ID [--output .codeye/login-link] [--origin http://127.0.0.1:7331 | https://HOST[:PORT]] [--config PATH]", ""},
 		{"serve", "codeye serve [--listen 127.0.0.1:7331] [--web-dir web/dist] [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] [--user USER_ID [--login-link-file .codeye/login-link]] [--session-ttl 12h (at most 168h)] [--state-dir DIR] [--local-listen 127.0.0.1:PORT]\n" +
 			"             [--tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT] ... | --plain-http [--public-origin http://HOST:PORT ...]]\n" +
-			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]",
-			"The controller API, node protocol, pool autoscaler and schedules. A non-loopback --listen needs TLS or --plain-http; it answers on this machine's own names and addresses and on each --public-origin."},
+			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]\n" +
+			"             [--instance-config /abs/config.json (with --state-dir)] [--offline] [--git-host HOST ...] [--ca-bundle /abs/ca-bundle.pem]",
+			"The controller API, node protocol, pool autoscaler and schedules. A non-loopback --listen needs TLS or --plain-http; it answers on this machine's own names and addresses and on each --public-origin. --instance-config: the service configuration codeye start passes."},
 		{"node token create", "codeye node token create --pool NAME [--source-root ID[,ID...]] [--output .codeye/enroll-token] [--ttl 10m] [--config PATH]", ""},
 		{"node token revoke", "codeye node token revoke --id TOKEN_ID [--config PATH]", ""},
 		{"node list", "codeye node list [--config PATH]", ""},
@@ -85,14 +86,19 @@ var usageGroups = []usageGroup{
 			"             [--java-classpath-catalog /abs/java-classpath.json]\n" +
 			"             [--test-go-run REGEXP] [--test-go-race] [--test-maven-repository DIR] [--test-gradle-home DIR]\n" +
 			"             [--lizard /abs/lizard] [--jscpd /abs/jscpd/run-jscpd.js] [--gitleaks /abs/gitleaks] [--opengrep /abs/opengrep]\n" +
-			"             [--repo-code-source-root ID ...] [--project-analysis-policy] [--storage-quota AREA=BYTES ...] [--storage-log-dir DIR]\n" +
+			"             [--go-build-cache=false] [--go-build-cache-max-bytes N]\n" +
+			"             [--dependency-fetch [--dependency-cache-dir DIR] [--dependency-timeout 10m] [--dependency-total-timeout 20m] [--dependency-max-bytes N]\n" +
+			"              [--go-proxy LIST] [--go-sumdb NAME] [--go-private PATTERNS] [--go-noproxy PATTERNS] [--go-nosumdb PATTERNS]\n" +
+			"              [--npm-registry URL] [--npm /abs/npm-cli.js] [--pnpm /abs/pnpm.cjs] [--yarn /abs/yarn.js] [--python /abs/python3] [--uv /abs/uv] [--pip-index-url URL]]\n" +
+			"             [--repo-code-source-root ID ...] [--project-analysis-policy] [--protected-dir DIR ...] [--storage-quota AREA=BYTES ...] [--storage-log-dir DIR]\n" +
 			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]\n" +
-			"             [--opencode /abs/opencode --model PROVIDER/MODEL [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]] [--model-source-root ID ...] [--review-max-calls 15..2013]\n" +
+			"             [--opencode /abs/opencode --model PROVIDER/MODEL [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]] [--model-instance-config /abs/config.json]\n" +
+			"             [--model-timeout 600s] [--model-source-root ID ...] [--review-max-calls 15..2013]\n" +
 			"             [--review-parallel 1..16] [--review-request-bytes 40000..1048576] [--review-output-tokens 1536..65536]\n" +
 			"             [--model-effort minimal|low|medium|high|xhigh|max] [--model-roles JSON]\n" +
 			"             [--model-explore] [--model-explore-budget JSON]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
-			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust."},
+			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes."},
 	}},
 }
 
