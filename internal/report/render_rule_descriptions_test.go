@@ -15,7 +15,7 @@ func TestRuleDescriptionKeepsStoredFindingsAndGroupsInBothExports(t *testing.T) 
 		o["rule_id"], o["raw_message"] = rule, raw
 	}
 	r := build(t, analyzerFixture(t, nil, taskSpec{key: "spotbugs.m01", status: "succeeded", doc: d}).in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	before, err := Marshal(r)
@@ -29,7 +29,7 @@ func TestRuleDescriptionKeepsStoredFindingsAndGroupsInBothExports(t *testing.T) 
 	}
 	for _, includeCode := range []bool{true, false} {
 		projected := Project(r, includeCode)
-		if err := ValidateReport(projected); err != nil {
+		if err := ValidateBuilt(projected); err != nil {
 			t.Fatal(err)
 		}
 		v := newSummaryView(projected, "", Korean)

@@ -313,7 +313,7 @@ func TestAnalyzerDecoderStaticcheckFindings(t *testing.T) {
 	if r.Coverage.ToolProcessedFiles == nil || *r.Coverage.ToolProcessedFiles != 6 || len(r.Coverage.Tools) != 2 {
 		t.Fatalf("processed %v tools %d", r.Coverage.ToolProcessedFiles, len(r.Coverage.Tools))
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	// Code-free export: no staticcheck message, the generic templates stay.
@@ -394,7 +394,7 @@ func TestAnalyzerDecoderNotConfigured(t *testing.T) {
 	if task == nil || task.Status != "unsupported" || task.RequiredForVerdict {
 		t.Fatalf("task %+v", task)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -472,7 +472,7 @@ func TestModuleGapReportMatchesSchema(t *testing.T) {
 		f.in.Tasks[i].Reason = strPtr("analyzer_module_limit_exceeded")
 	}
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range owners {

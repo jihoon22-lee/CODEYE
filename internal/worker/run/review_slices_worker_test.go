@@ -297,7 +297,7 @@ func TestReviewSlicesThroughTheWorker(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := report.ValidateReport(r); err != nil {
+		if err := report.ValidateBuilt(r); err != nil {
 			t.Fatal(err)
 		}
 		ledger := r.CodeReview.Ledger

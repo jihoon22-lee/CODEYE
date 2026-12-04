@@ -11,7 +11,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/progress"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
 // requirementConstraintPattern is the declared requirement text the
@@ -19,8 +18,10 @@ import (
 // is repository text and is withheld like a tool message.
 var requirementConstraintPattern = regexp.MustCompile(`^[0-9A-Za-z.*^~<>=!, |+_-]{1,64}$`)
 
-func keepConstraint(s string) bool {
-	return requirementConstraintPattern.MatchString(s) && !record.Sensitive([]byte(s))
+// keepConstraint reports a requirement constraint the code-free projection
+// keeps: version-constraint text that the given secret patterns do not flag.
+func keepConstraint(s string, sensitive func([]byte) bool) bool {
+	return requirementConstraintPattern.MatchString(s) && !sensitive([]byte(s))
 }
 
 // sectionsExpected reports whether a revision of this builder version must
@@ -39,19 +40,20 @@ var gapCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 // validateSections enforces the section contract (docs/REPORT.md#분석-종류별-절): presence by
 // builder version, the partition of observations (static analysis, metrics,
 // secrets) and findings (static analysis, code review), counts that add up
-// to the summary, an overview equal to its recomputation, resolvable
-// evidence and the code-free rules for model text.
-func validateSections(r Report) error {
-	if err := validateDiagnosticTriage(r); err != nil {
+// to the summary, resolvable evidence and the code-free rules for model text;
+// at build time (x not nil) also an overview, an opening, metric groups and
+// section counts equal to today's derivation.
+func validateSections(r Report, x *rules) error {
+	if err := validateDiagnosticTriage(r, x); err != nil {
 		return err
 	}
-	if err := validateLedger(r); err != nil {
+	if err := validateLedger(r, x); err != nil {
 		return err
 	}
 	if err := validateLeadFollowups(r); err != nil {
 		return err
 	}
-	if err := validateLeadRefinements(r); err != nil {
+	if err := validateLeadRefinements(r, x); err != nil {
 		return err
 	}
 	if err := validateExploration(r); err != nil {
@@ -63,13 +65,13 @@ func validateSections(r Report) error {
 	if cr := r.CodeReview; cr != nil && (cr.CandidatesNotShipped < 0 || (cr.CandidatesNotShipped > 0 && !builderAtLeast(r.Builder.Version, ShippedFocusSince))) {
 		return invalidf("candidates_not_shipped in a revision of builder %s", r.Builder.Version)
 	}
-	if err := validateNotShipped(r); err != nil {
+	if err := validateNotShipped(r, x); err != nil {
 		return err
 	}
 	if cr := r.CodeReview; cr != nil && (cr.HypothesesNotShipped < 0 || (cr.HypothesesNotShipped > 0 && !builderAtLeast(r.Builder.Version, HypothesisNotShippedSince))) {
 		return invalidf("hypotheses_not_shipped in a revision of builder %s", r.Builder.Version)
 	}
-	if err := validateHypothesisNotShipped(r); err != nil {
+	if err := validateHypothesisNotShipped(r, x); err != nil {
 		return err
 	}
 	if cr := r.CodeReview; cr != nil && builderAtLeast(r.Builder.Version, HypothesisNotShippedSince) {
@@ -111,7 +113,7 @@ func validateSections(r Report) error {
 		}
 	}
 
-	if err := validateDocumentationGaps(r.Documents, r.Export.IncludeCode); err != nil {
+	if err := validateDocumentationGaps(r.Documents, r.Export.IncludeCode, x); err != nil {
 		return err
 	}
 
@@ -180,8 +182,9 @@ func validateSections(r Report) error {
 	}
 	metricTotal := 0
 	for _, g := range r.Metrics.Metrics {
-		// The group is recomputed from its observations: one name and unit,
-		// the sorted unique thresholds and the largest value.
+		// Every member is a metric observation of the group's name and
+		// unit. At build time the group is also recomputed from them: the
+		// sorted unique thresholds and the largest value.
 		max, thresholds := 0, []int{}
 		for _, id := range g.ObservationIDs {
 			if err := place(id, SectionMetrics); err != nil {
@@ -200,7 +203,7 @@ func validateSections(r Report) error {
 			metricTotal++
 		}
 		slices.Sort(thresholds)
-		if len(g.ObservationIDs) == 0 || max != g.MaxValue || !slices.Equal(thresholds, g.Thresholds) {
+		if len(g.ObservationIDs) == 0 || x.built() && (max != g.MaxValue || !slices.Equal(thresholds, g.Thresholds)) {
 			return invalidf("metric group %s does not follow its observations", g.Name)
 		}
 	}
@@ -235,11 +238,13 @@ func validateSections(r Report) error {
 	if len(staticFindings)+len(reviewFindings) != len(r.Findings) {
 		return invalidf("findings outside the static analysis and code review sections")
 	}
-	a, b := ComputeSummary(findingsOf(r, StaticFindingIDs(r)), nil), ComputeSummary(findingsOf(r, r.CodeReview.FindingIDs), nil)
-	s := r.Summary
-	if a.TotalFindings+b.TotalFindings != s.TotalFindings || a.ActionableFindings+b.ActionableFindings != s.ActionableFindings || a.PendingCandidates+b.PendingCandidates != s.PendingCandidates ||
-		a.RefutedFindings+b.RefutedFindings != s.RefutedFindings || a.HiddenFindings+b.HiddenFindings != s.HiddenFindings {
-		return invalidf("section finding counts do not add up to the summary")
+	if x.built() {
+		a, b := x.summary(findingsOf(r, StaticFindingIDs(r)), nil), x.summary(findingsOf(r, r.CodeReview.FindingIDs), nil)
+		s := r.Summary
+		if a.TotalFindings+b.TotalFindings != s.TotalFindings || a.ActionableFindings+b.ActionableFindings != s.ActionableFindings || a.PendingCandidates+b.PendingCandidates != s.PendingCandidates ||
+			a.RefutedFindings+b.RefutedFindings != s.RefutedFindings || a.HiddenFindings+b.HiddenFindings != s.HiddenFindings {
+			return invalidf("section finding counts do not add up to the summary")
+		}
 	}
 	for _, l := range r.CodeReview.Limits {
 		for _, id := range l.ObservationIDs {
@@ -249,7 +254,7 @@ func validateSections(r Report) error {
 		}
 	}
 
-	if err := validateModelSections(r); err != nil {
+	if err := validateModelSections(r, x); err != nil {
 		return err
 	}
 	for _, g := range r.Gaps {
@@ -257,12 +262,114 @@ func validateSections(r Report) error {
 			return invalidf("gap %s/%s is invalid", g.Section, g.Code)
 		}
 	}
-	stored := *r.Overview
-	stored.Opening = nil
-	if want := overviewOf(r); !reflect.DeepEqual(want, stored) {
-		return invalidf("overview differs from the sections")
+	if x.built() {
+		stored := *r.Overview
+		stored.Opening = nil
+		if want := x.overview(r); !reflect.DeepEqual(want, stored) {
+			return invalidf("overview differs from the sections")
+		}
+		if builderAtLeast(r.Builder.Version, OpeningSince) && !reflect.DeepEqual(x.opening(r), r.Overview.Opening) {
+			return invalidf("overview.opening differs from the opening rules")
+		}
+	}
+	if err := validateOverviewShape(r, *r.Overview); err != nil {
+		return err
 	}
 	return validateOpening(r)
+}
+
+// validateOverviewShape is what a stored overview must hold for the
+// renderers, whatever rules derived it: section keys, count names and
+// attention items as codes; one line per present section, in no other, with
+// the state its stage stored; no negative count; and every count that only
+// counts a stored list equal to that list's length (each has been a plain
+// length since the sections began, builder 5). Attention points at a line of
+// the overview with a positive count, once per code, and the attention items
+// that count a list agree with it. Which counts and attention items a line
+// carries, and every count that classifies findings, files or diagnostics,
+// is the rule of the builder that wrote it (overviewOf, checked at build
+// time): a missing count is not an error here.
+func validateOverviewShape(r Report, o Overview) error {
+	type line struct {
+		stage *SectionStage
+		lists map[string]int
+	}
+	present := map[string]line{SectionGaps: {lists: map[string]int{"gaps": len(r.Gaps)}}}
+	if e := r.Environment; e != nil {
+		present[SectionEnvironment] = line{&e.Stage, map[string]int{"requirements": len(e.Requirements), "notes": len(e.Notes), "dependencies": len(e.Dependencies)}}
+	}
+	if d := r.Documents; d != nil {
+		read := 0
+		for _, item := range d.Items {
+			if item.Status == envdoc.DocSelected {
+				read++
+			}
+		}
+		present[SectionDocuments] = line{&d.Stage, map[string]int{"documents": len(d.Items), "read": read, "not_read": len(d.Items) - read,
+			"contracts": len(d.Contracts), "conflicts": len(d.Conflicts), "questions": len(d.Questions), "instruction_notes": len(d.InstructionNotes)}}
+	}
+	if s := r.StaticAnalysis; s != nil {
+		tools, observations := 0, 0
+		for _, l := range s.Languages {
+			for _, t := range l.Tools {
+				tools++
+				observations += len(t.ObservationIDs)
+			}
+		}
+		present[SectionStaticAnalysis] = line{&s.Stage, map[string]int{"tools": tools, "observations": observations}}
+	}
+	if m := r.Metrics; m != nil {
+		observations := 0
+		for _, g := range m.Metrics {
+			observations += len(g.ObservationIDs)
+		}
+		present[SectionMetrics] = line{&m.Stage, map[string]int{"tools": len(m.TaskKeys), "metrics": len(m.Metrics), "observations": observations}}
+	}
+	if s := r.Secrets; s != nil {
+		files := map[string]bool{}
+		for _, d := range s.Detections {
+			if d.Path != nil {
+				files[*d.Path] = true
+			}
+		}
+		present[SectionSecrets] = line{&s.Stage, map[string]int{"tools": len(s.TaskKeys), "detections": len(s.Detections), "files": len(files)}}
+	}
+	if cr := r.CodeReview; cr != nil {
+		present[SectionCodeReview] = line{&cr.Stage, map[string]int{"calls": cr.Calls}}
+	}
+	seen := map[string]bool{}
+	for _, s := range o.Sections {
+		want, ok := present[s.Key]
+		if !codePattern.MatchString(s.Key) || seen[s.Key] || !ok {
+			return invalidf("overview section %q is not a section of the report or is listed twice", s.Key)
+		}
+		seen[s.Key] = true
+		if (s.State == nil) != (want.stage == nil) || s.State != nil && *s.State != want.stage.State {
+			return invalidf("overview section %s state differs from its stage", s.Key)
+		}
+		for k, n := range s.Counts {
+			if !codePattern.MatchString(k) || n < 0 {
+				return invalidf("overview section %s count is invalid", s.Key)
+			}
+			if length, ok := want.lists[k]; ok && n != length {
+				return invalidf("overview section %s count %s does not count its list", s.Key, k)
+			}
+		}
+	}
+	listed := map[string]int{"secrets_detected": present[SectionSecrets].lists["detections"], "analysis_gaps": len(r.Gaps),
+		"document_conflicts": present[SectionDocuments].lists["conflicts"]}
+	codes := map[[2]string]bool{}
+	for _, a := range o.Attention {
+		key := [2]string{a.Section, a.Code}
+		if !codePattern.MatchString(a.Section) || !codePattern.MatchString(a.Code) || !seen[a.Section] || a.Count <= 0 || codes[key] {
+			return invalidf("overview attention is invalid")
+		}
+		codes[key] = true
+		if n, ok := listed[a.Code]; ok && a.Count != n {
+			return invalidf("overview attention %s does not count its list", a.Code)
+		}
+	}
+	return nil
 }
 
 func validStage(st SectionStage) error {
@@ -282,11 +389,12 @@ func validStage(st SectionStage) error {
 // documents and code review sections: a role that was not performed has no
 // output, every cited excerpt resolves in the section and the code-free
 // export holds no model text or repository requirement text.
-func validateModelSections(r Report) error {
+func validateModelSections(r Report, x *rules) error {
 	free := !r.Export.IncludeCode
 	// Model statements come from accepted records, whose text already passed
-	// record.ModelText; a secret-like value is rejected here as well.
-	text := func(s string) bool { return s != "" && (!free || s == textOmitted) && !record.Sensitive([]byte(s)) }
+	// record.ModelText; at build time a secret-like value is rejected here as
+	// well.
+	text := func(s string) bool { return s != "" && (!free || s == textOmitted) && !x.secret(s) }
 	model := func(m ModelInterpretation, outputs int) error {
 		if (m.State != ModelPerformed && m.State != ModelNotPerformed) || (m.Reason == nil) != (m.State == ModelPerformed) || (m.State != ModelPerformed && outputs != 0) {
 			return invalidf("model interpretation of %s is inconsistent", m.TaskKey)
@@ -298,13 +406,18 @@ func validateModelSections(r Report) error {
 		for _, e := range ev {
 			provenance := record.Excerpt{Path: e.Path, Kind: e.Kind, DirectivePath: e.DirectivePath, PackageReference: e.PackageReference}
 			if ids[e.ID] || domain.ValidateEvidencePath(e.Path) != nil || !hex64.MatchString(e.BlobSHA256) || e.StartLine < 1 || e.EndLine < e.StartLine ||
-				!slices.Contains([]string{"code", "test", "document", "manifest"}, e.Kind) || !provenance.ValidDirectivePath() || !provenance.ValidPackageReference(free) {
+				!slices.Contains([]string{"code", "test", "document", "manifest"}, e.Kind) {
+				return nil, invalidf("section evidence %s is invalid", e.ID)
+			}
+			// Which files a directive or a package reference may name is a
+			// rule of the builder (source kinds, package guide paths).
+			if x.built() && (!x.directivePath(provenance) || !x.packageReference(provenance, free)) {
 				return nil, invalidf("section evidence %s is invalid", e.ID)
 			}
 			if !e.PackageReference.IsZero() && e.ID != record.ExcerptID(r.Inputs.ManifestSHA256, e.Path, e.BlobSHA256, e.StartLine, e.EndLine) {
 				return nil, invalidf("section package evidence is not bound to the document citation")
 			}
-			if e.Excerpt != nil && (free || !sourceexcerpt.SafePath(e.Path) || !validReportCitation(*e.Excerpt, e.StartLine, e.EndLine, e.Kind, r.Builder.Version) ||
+			if e.Excerpt != nil && (free || !x.excerptPath(e.Path) || !x.citation(*e.Excerpt, e.StartLine, e.EndLine, e.Kind, r.Builder.Version) ||
 				e.ID != record.ExcerptID(r.Inputs.ManifestSHA256, e.Path, e.BlobSHA256, e.StartLine, e.EndLine)) {
 				return nil, invalidf("section excerpt is invalid")
 			}
@@ -339,7 +452,7 @@ func validateModelSections(r Report) error {
 		}
 	}
 	for _, q := range e.Requirements {
-		if (q.Constraint == nil && !free) || (q.Constraint != nil && free && !keepConstraint(*q.Constraint)) {
+		if (q.Constraint == nil && !free) || (q.Constraint != nil && free && (!requirementConstraintPattern.MatchString(*q.Constraint) || x.secret(*q.Constraint))) {
 			return invalidf("requirement %s constraint does not follow the export mode", q.ID)
 		}
 	}
@@ -385,7 +498,7 @@ func validateModelSections(r Report) error {
 	if _, err := catalog(r.CodeReview.Evidence); err != nil {
 		return err
 	}
-	if err := validateInsights(r); err != nil {
+	if err := validateInsights(r, x); err != nil {
 		return err
 	}
 	for _, l := range r.CodeReview.Limits {
@@ -396,7 +509,7 @@ func validateModelSections(r Report) error {
 	return nil
 }
 
-func validateDocumentationGaps(d *DocumentsSection, includeCode bool) error {
+func validateDocumentationGaps(d *DocumentsSection, includeCode bool, x *rules) error {
 	if len(d.DocumentationGaps) == 0 {
 		return nil
 	}
@@ -409,31 +522,35 @@ func validateDocumentationGaps(d *DocumentsSection, includeCode bool) error {
 	}
 	for _, g := range d.DocumentationGaps {
 		if g.Kind != envdoc.DocGapOption && g.Kind != envdoc.DocGapEnvironment ||
-			includeCode && (!envdoc.ValidDocumentationSymbol(g.Kind, g.Symbol) || !envdoc.ValidDocumentationDefault(g.Default)) ||
+			includeCode && (!envdoc.ValidDocumentationSymbol(g.Kind, g.Symbol) || !envdoc.DocumentationDefaultShape(g.Default) || x.secret(g.Default)) ||
 			!includeCode && (g.Symbol != "" || g.Default != "") || !envdoc.ValidPath(g.Scope) ||
 			domain.ValidateEvidencePath(g.Source.Path) != nil || !envdoc.Under(g.Source.Path, g.Scope) ||
 			g.Source.StartLine < 1 || g.Source.EndLine < g.Source.StartLine || g.Source.EndLine-g.Source.StartLine >= 25 ||
 			len(g.Searched) == 0 || len(g.Searched) > envdoc.MaxGapDocuments {
 			return invalidf("documentation gap provenance")
 		}
-		guideCount := 0
-		for _, item := range d.Items {
-			if !envdoc.UserGuide(envdoc.Doc{AppliesTo: item.AppliesTo, Class: item.Class}, g.Scope) {
-				continue
+		// Which documents are a user guide for the scope is a rule of the
+		// builder; the search list naming read documents is the stored data.
+		if x.built() {
+			guideCount := 0
+			for _, item := range d.Items {
+				if !x.userGuide(envdoc.Doc{AppliesTo: item.AppliesTo, Class: item.Class}, g.Scope) {
+					continue
+				}
+				if item.Status != envdoc.DocSelected || item.LineCount == nil {
+					return invalidf("documentation gap has unread guidance")
+				}
+				guideCount++
 			}
-			if item.Status != envdoc.DocSelected || item.LineCount == nil {
-				return invalidf("documentation gap has unread guidance")
+			if guideCount != len(g.Searched) {
+				return invalidf("documentation gap has incomplete search")
 			}
-			guideCount++
 		}
-		if guideCount != len(g.Searched) {
-			return invalidf("documentation gap has incomplete search")
-		}
-		for i, x := range g.Searched {
-			item := items[x.Path]
-			if (i > 0 && g.Searched[i-1].Path >= x.Path) || item.Status != envdoc.DocSelected ||
-				item.LineCount == nil || x.LineCount != *item.LineCount ||
-				!envdoc.UserGuide(envdoc.Doc{AppliesTo: item.AppliesTo, Class: item.Class}, g.Scope) {
+		for i, s := range g.Searched {
+			item := items[s.Path]
+			if (i > 0 && g.Searched[i-1].Path >= s.Path) || item.Status != envdoc.DocSelected ||
+				item.LineCount == nil || s.LineCount != *item.LineCount ||
+				x.built() && !x.userGuide(envdoc.Doc{AppliesTo: item.AppliesTo, Class: item.Class}, g.Scope) {
 				return invalidf("documentation gap search provenance")
 			}
 		}
@@ -445,13 +562,13 @@ func validateDocumentationGaps(d *DocumentsSection, includeCode bool) error {
 // statement becomes the omission label (as finding prose does) and a
 // requirement constraint that is not version-constraint text is withheld.
 // Paths, lines, codes, counts and blob hashes stay, as in findings.
-func projectSections(out *Report, r Report) {
+func projectSections(out *Report, r Report, sensitive func([]byte) bool) {
 	if e := r.Environment; e != nil {
 		c := *e
 		c.Evidence = projectSectionEvidence(e.Evidence)
 		c.Requirements = make([]EnvRequirement, len(e.Requirements))
 		for i, q := range e.Requirements {
-			if q.Constraint != nil && !keepConstraint(*q.Constraint) {
+			if q.Constraint != nil && !keepConstraint(*q.Constraint, sensitive) {
 				q.Constraint = nil
 			}
 			c.Requirements[i] = q
@@ -549,7 +666,13 @@ func projectSectionEvidence(src []SectionEvidence) []SectionEvidence {
 	return out
 }
 
-func validateInsights(r Report) error {
+// validateInsights checks the document quality, contract comparisons and
+// strengths. On a stored revision: the comparisons pair with the contracts,
+// at most one follow-up and one related workflow, every cited evidence
+// resolves in its section and the text follows the export mode. At build
+// time also the acceptance rules of the records (counts, scopes, citation
+// kinds, prose policy).
+func validateInsights(r Report, x *rules) error {
 	docs := r.Documents
 	code := r.CodeReview
 	catalog := func(entries []SectionEvidence) map[string]record.Excerpt {
@@ -561,19 +684,34 @@ func validateInsights(r Report) error {
 		return out
 	}
 	limit := proseLimit(r.Builder.Version)
-	text := func(s string) bool { return record.ProseText(s, limit) && (r.Export.IncludeCode || s == textOmitted) }
-	if len(docs.Quality) > record.MaxDocumentQuality || len(docs.Comparisons) > record.MaxContractComparisons ||
-		(len(docs.Comparisons) > 0 && len(docs.Contracts) != len(docs.Comparisons)) ||
-		len(code.Strengths) > MaxReportedStrengths {
+	text := func(s string) bool { return x.prose(s, limit) && (r.Export.IncludeCode || s == textOmitted) }
+	if len(docs.Comparisons) > 0 && len(docs.Contracts) != len(docs.Comparisons) {
+		return invalidf("review insight counts are invalid")
+	}
+	if x.built() && (len(docs.Quality) > record.MaxDocumentQuality || len(docs.Comparisons) > record.MaxContractComparisons ||
+		len(code.Strengths) > MaxReportedStrengths) {
 		return invalidf("review insight counts are invalid")
 	}
 	byDoc := catalog(docs.Evidence)
 	byCode := catalog(code.Evidence)
+	resolve := func(cat map[string]record.Excerpt, lists ...[]string) bool {
+		for _, l := range lists {
+			for _, id := range l {
+				if _, ok := cat[id]; !ok {
+					return false
+				}
+			}
+		}
+		return true
+	}
 	claimScope := func(ids []string, scope, statement string) bool {
+		if !x.built() {
+			return true
+		}
 		if !r.Export.IncludeCode {
 			statement = ""
 		}
-		return record.DocumentClaimCovers(ids, byDoc, scope, statement)
+		return x.claimCovers(ids, byDoc, scope, statement)
 	}
 	for _, d := range docs.Contracts {
 		if !claimScope(d.EvidenceIDs, d.AppliesTo, d.Statement) {
@@ -586,61 +724,66 @@ func validateInsights(r Report) error {
 		}
 	}
 	for _, q := range docs.Quality {
-		if !q.ValidWithin(byDoc, limit) || !text(q.Statement) {
+		if !resolve(byDoc, q.EvidenceIDs) || x.built() && !x.qualityWithin(q, byDoc, limit) || !text(q.Statement) {
 			return invalidf("document quality is invalid")
 		}
 	}
 	followups, workflows := 0, 0
-	for i, x := range docs.Comparisons {
+	for i, c := range docs.Comparisons {
 		d := docs.Contracts[i]
-		comparison := record.ContractComparison{ContractIndex: i + 1, AppliesTo: x.AppliesTo,
-			Status: x.Status, Reason: x.Reason, DocumentEvidenceIDs: x.DocumentEvidenceIDs, CodeEvidenceIDs: x.CodeEvidenceIDs}
-		if !comparison.ValidWithin(byDoc, limit) || !record.ScopeUnder(x.AppliesTo, d.AppliesTo) ||
-			!slices.Equal(x.DocumentEvidenceIDs, d.EvidenceIDs) || x.Statement != d.Statement || !text(x.Reason) {
+		comparison := record.ContractComparison{ContractIndex: i + 1, AppliesTo: c.AppliesTo,
+			Status: c.Status, Reason: c.Reason, DocumentEvidenceIDs: c.DocumentEvidenceIDs, CodeEvidenceIDs: c.CodeEvidenceIDs}
+		if !resolve(byDoc, c.DocumentEvidenceIDs, c.CodeEvidenceIDs) || x.built() && !x.comparisonWithin(comparison, byDoc, limit) || !record.ScopeUnder(c.AppliesTo, d.AppliesTo) ||
+			!slices.Equal(c.DocumentEvidenceIDs, d.EvidenceIDs) || c.Statement != d.Statement || !text(c.Reason) {
 			return invalidf("document comparison is invalid")
 		}
-		if x.Followup || x.AdditionalObservation != nil {
+		if c.Followup || c.AdditionalObservation != nil {
 			followups++
 			if followups > 1 || !hasAcceptedContractReview(r) ||
-				(x.Followup && (x.Status == "unknown" || x.AdditionalObservation != nil)) ||
-				(x.AdditionalObservation != nil && x.Status != "unknown") {
+				(c.Followup && (c.Status == "unknown" || c.AdditionalObservation != nil)) ||
+				(c.AdditionalObservation != nil && c.Status != "unknown") {
 				return invalidf("document comparison followup is invalid")
 			}
 		}
-		if extra := x.AdditionalObservation; extra != nil {
+		if extra := c.AdditionalObservation; extra != nil {
 			var original []record.Excerpt
-			for _, id := range x.CodeEvidenceIDs {
+			for _, id := range c.CodeEvidenceIDs {
 				original = append(original, byDoc[id])
 			}
 			comparison.Reason, comparison.CodeEvidenceIDs = extra.Reason, extra.CodeEvidenceIDs
-			if !text(extra.Reason) || !validAdditionalObservation(comparison, byDoc, original) {
+			if !text(extra.Reason) || !resolve(byDoc, extra.CodeEvidenceIDs) || x.built() && !x.additionalWithin(comparison, byDoc, original) {
 				return invalidf("additional document observation is invalid")
 			}
 		}
-		if workflow := x.RelatedWorkflow; workflow != nil {
+		if workflow := c.RelatedWorkflow; workflow != nil {
 			workflows++
-			if workflows > 1 || !hasAcceptedWorkflowReading(r) || !validWorkflowCitations(*workflow, d.AppliesTo, byDoc) {
+			if workflows > 1 || !hasAcceptedWorkflowReading(r) || !validWorkflowCitations(*workflow, d.AppliesTo, byDoc, x) {
 				return invalidf("related workflow evidence is invalid")
 			}
 		}
 	}
-	for _, x := range code.Strengths {
-		if !x.ValidWithin(byCode, limit) || !text(x.Title) || !text(x.Benefit) {
+	for _, s := range code.Strengths {
+		if !resolve(byCode, s.EvidenceIDs) || x.built() && !x.strengthWithin(s, byCode, limit) || !text(s.Title) || !text(s.Benefit) {
 			return invalidf("strength is invalid")
 		}
 	}
 	return nil
 }
 
-func validWorkflowCitations(workflow RelatedWorkflow, scope string, catalog map[string]record.Excerpt) bool {
+// validWorkflowCitations checks the three citations of a related workflow:
+// distinct and in the catalog; at build time also two code places and a test
+// of Go source under the contract's scope.
+func validWorkflowCitations(workflow RelatedWorkflow, scope string, catalog map[string]record.Excerpt, x *rules) bool {
 	ids := workflow.evidenceIDs()
 	if ids[0] == ids[1] || ids[0] == ids[2] || ids[1] == ids[2] {
 		return false
 	}
 	for i, kind := range []string{"code", "code", "test"} {
-		e := catalog[ids[i]]
-		if ids[i] == "" || e.Kind != kind || record.SourceKind(e.Path) != kind ||
-			!strings.HasSuffix(e.Path, ".go") || !record.ScopeUnder(e.Path, scope) {
+		e, ok := catalog[ids[i]]
+		if ids[i] == "" || !ok {
+			return false
+		}
+		if x.built() && (e.Kind != kind || x.sourceKind(e.Path) != kind || !strings.HasSuffix(e.Path, ".go") || !record.ScopeUnder(e.Path, scope)) {
 			return false
 		}
 	}
@@ -671,8 +814,11 @@ var investigateFindingID = regexp.MustCompile(`^review_(s[0-9]{3}_)?investigate_
 // candidate_not_shipped exactly when every code or test place it cites is on
 // a path that is certainly not shipped code (record.PathClass). A forged
 // marker would hide a finding of shipped code from the action items; a
-// missing one would list a test-only candidate as an ordinary finding.
-func validateNotShipped(r Report) error {
+// missing one would list a test-only candidate as an ordinary finding. A
+// stored revision keeps the marker it was built with: on read only an
+// investigation candidate may carry it; whether its places are shipped code
+// (the pack and path rules) is checked at build time.
+func validateNotShipped(r Report, x *rules) error {
 	if !builderAtLeast(r.Builder.Version, ShippedFocusSince) {
 		return nil
 	}
@@ -690,12 +836,15 @@ func validateNotShipped(r Report) error {
 			}
 			continue
 		}
+		if !x.built() {
+			continue
+		}
 		task := "review.investigate"
 		if strings.HasPrefix(f.ID, "review_s") {
 			task += "." + f.ID[len("review_"):len("review_")+4]
 		}
 		version, known := pack[task]
-		if known && !record.PackSetsAside(version) {
+		if known && !x.packSetsAside(version) {
 			if marked {
 				return invalidf("finding %s is marked as not sent to verification by an instruction pack that verifies every candidate", f.ID)
 			}
@@ -707,7 +856,7 @@ func validateNotShipped(r Report) error {
 				continue
 			}
 			cited = true
-			shipped = shipped || record.PathClass(e.Location.Path) == ""
+			shipped = shipped || x.pathClass(e.Location.Path) == ""
 		}
 		// A scope without shipped code sets nothing aside.
 		if want := cited && !shipped && !(r.CodeReview != nil && r.CodeReview.Subject == record.SubjectNonShipped); want != marked && (known || marked) {
@@ -740,10 +889,12 @@ func countHypothesesNotShipped(findings []Finding, ids []string) int {
 // (the first claim's evidence, which is the hypothesis's own; the excerpts a
 // verification adds are not), unless the scope holds no shipped code. A forged
 // marker would hide a hypothesis about shipped code from the action items; a
-// missing one would rank a test-only hypothesis among them.
-func validateHypothesisNotShipped(r Report) error {
+// missing one would rank a test-only hypothesis among them. On read only the
+// marker's place (an interpretation hypothesis) is checked; the path rule at
+// build time.
+func validateHypothesisNotShipped(r Report, x *rules) error {
 	if !builderAtLeast(r.Builder.Version, HypothesisNotShippedSince) {
-		// Not a marker before builder 25 (ValidateReport has taken the string
+		// Not a marker before builder 25 (ValidateBuilt has taken the string
 		// out of such a revision as model text).
 		return nil
 	}
@@ -762,6 +913,9 @@ func validateHypothesisNotShipped(r Report) error {
 			}
 			continue
 		}
+		if !x.built() {
+			continue
+		}
 		c := record.Candidate{Origin: record.StageInterpret, ObservationIDs: f.ObservationIDs}
 		if len(f.Claims) > 0 {
 			c.Evidence = f.Claims[0].EvidenceIDs
@@ -772,7 +926,7 @@ func validateHypothesisNotShipped(r Report) error {
 				catalog[e.ID] = record.Excerpt{ID: e.ID, Path: e.Location.Path, Kind: "code"}
 			}
 		}
-		want := !subjectNonShipped && c.HypothesisNotShipped(func(id string) (string, bool) {
+		want := !subjectNonShipped && x.hypothesisNotShipped(c, func(id string) (string, bool) {
 			p, ok := paths[id]
 			return p, ok
 		}, catalog)

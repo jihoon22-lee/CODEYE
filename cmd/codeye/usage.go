@@ -45,6 +45,8 @@ var usageGroups = []usageGroup{
 		{"run report", "codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--revision N] [--detail summary|full] [--include-code] [--config PATH]",
 			"Export a run's published report, validated like the API's export (default: Markdown to standard output; FILE is created 0600 and never replaced)."},
 		{"run recover", "codeye run recover --id RUN_ID --confirm-cleanup [--config PATH]", "Finish a recovery_required run after you checked that none of its processes is left on the node."},
+		{"report verify", "codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]",
+			"Open every stored report revision with this binary as the API does (read only; before and after an upgrade), and count those today's content policy would refuse. Exit 0 only when all opened (and, with --strict-policy, none would be refused); IDs, versions and codes only."},
 		{"model probe", "codeye model probe [--config PATH] [--timeout 600s] [--json]", "Ask the configured review model one small question."},
 		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model."},
 	}},

@@ -31,7 +31,7 @@ func TestAnalyzerDecoderCppPack(t *testing.T) {
 		taskSpec{key: "cppcheck", status: "succeeded", required: true, doc: read("cppcheck")},
 		taskSpec{key: "clang-tidy", status: "succeeded", required: false, doc: read("clang-tidy")})
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Summary.RawObservations != 4+5 || r.Summary.TotalFindings != 4+5 || r.Summary.ActionableFindings != 0 {
@@ -114,7 +114,7 @@ func TestClangNotesStayWithOneDiagnosticInAllProjections(t *testing.T) {
 		t.Fatalf("render lost the tool notes: %v", err)
 	}
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range free.Observations {
@@ -149,7 +149,7 @@ func TestDuplicateClangRuleRetainsSeparateDiagnosticNotesInExports(t *testing.T)
 	r := build(t, f.in, DefaultRegistry())
 	for _, include := range []bool{true, false} {
 		projected := Project(r, include)
-		if err := ValidateReport(projected); err != nil {
+		if err := ValidateBuilt(projected); err != nil {
 			t.Fatal(err)
 		}
 		for _, level := range []string{DetailSummary, DetailFull} {

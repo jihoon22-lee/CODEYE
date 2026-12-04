@@ -110,7 +110,7 @@ func (p *Poster) post(ctx context.Context, c *github.Client, login *string, j po
 	if src.ReportBody == nil {
 		return postgres.CommentOutcome{State: postgres.CommentFailed, Reason: ReasonNoReport}
 	}
-	r, err := report.Unmarshal(src.ReportBody)
+	r, err := report.OpenStored(src.ReportBody, src.ReportSHA256)
 	if err != nil {
 		return postgres.CommentOutcome{State: postgres.CommentFailed, Reason: ReasonReportBroken}
 	}
@@ -231,7 +231,7 @@ func commentOrigin(origin string, src postgres.CommentPreview) string {
 func Preview(ctx context.Context, c *github.Client, src postgres.CommentPreview, publicOrigin string) (string, string, error) {
 	in := Input{PublicOrigin: commentOrigin(publicOrigin, src), ProjectID: src.ProjectID, RunID: src.RunID, Version: src.Version, Pin: src.Pin}
 	if src.ReportBody != nil {
-		r, err := report.Unmarshal(src.ReportBody)
+		r, err := report.OpenStored(src.ReportBody, src.ReportSHA256)
 		if err != nil {
 			return "", "", err
 		}

@@ -263,7 +263,7 @@ var leadCandidateID = regexp.MustCompile(`^investigate_[1-9][0-9]*$`)
 // and a lead, with the original title as model text (the omission text in a
 // code-free export); and one finding for every refined disposition the
 // lead_followups object counts.
-func validateLeadRefinements(r Report) error {
+func validateLeadRefinements(r Report, rx *rules) error {
 	succeeded := map[string]bool{}
 	for _, t := range r.Tasks {
 		succeeded[t.Key] = t.Status == string(domain.TaskSucceeded)
@@ -282,7 +282,7 @@ func validateLeadRefinements(r Report) error {
 		}
 		if !builderAtLeast(r.Builder.Version, LeadsSince) || !investigateFindingID.MatchString(f.ID) || x.TaskKey != task || !succeeded[task] ||
 			!leadCandidateID.MatchString(x.CandidateID) || !record.ValidLeadID(x.Lead) ||
-			!record.ProseText(x.OriginalTitle, limit) || (x.OriginalTitle == textOmitted) == r.Export.IncludeCode {
+			!rx.prose(x.OriginalTitle, limit) || (x.OriginalTitle == textOmitted) == r.Export.IncludeCode {
 			return invalidf("finding %s: lead_refinement is invalid", f.ID)
 		}
 	}

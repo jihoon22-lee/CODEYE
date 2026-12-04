@@ -507,7 +507,7 @@ func hasAcceptedContractReview(r Report) bool {
 // the scope item and every slice entry repeat their task rows; each module
 // row's files add up to its eligible files; the status and the call count
 // follow from the rows, the task rows and the review calls.
-func validateLedger(r Report) error {
+func validateLedger(r Report, x *rules) error {
 	tasks := map[string]Task{}
 	for _, t := range r.Tasks {
 		tasks[t.Key] = t
@@ -660,10 +660,10 @@ func validateLedger(r Report) error {
 		(primaryRefused > 0 && l.PrimarySlotsBudgetExhausted == 0) {
 		return invalidf("ledger refused primary slots are invalid")
 	}
-	if ledgerStatus(*l, r.Tasks) != l.Status {
+	if x.built() && x.ledgerStatus(*l, r.Tasks) != l.Status {
 		return invalidf("ledger status differs from its rows")
 	}
-	if err := validateLedgerLines(l); err != nil {
+	if err := validateLedgerLines(l, x); err != nil {
 		return err
 	}
 	return nil

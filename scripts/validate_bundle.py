@@ -560,6 +560,38 @@ def main() -> None:
     bad["checks"][-1]["id"] = "host"
     expect_invalid("missing doctor capability", validators["doctor.schema.json"].validate, bad)
     check_doctor_operations(validators["doctor.schema.json"], json_file(ROOT / "examples/doctor.json"))
+    verify_example = json_file(ROOT / "examples/stored-report-verify.json")
+    validators["report-verify.schema.json"].validate(verify_example)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][3]["failures"][0]["reason"] = "invalid: status, verdict or builder is invalid"
+    expect_invalid("report verify failure with a message instead of a reason code", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][3]["failures"][0]["title"] = "finding title"
+    expect_invalid("report verify failure carrying report content", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["outcome"] = "all_opened"
+    expect_invalid("report verify all opened with failures", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["outcome"] = "refused"
+    expect_invalid("report verify refusal without its reason", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][1]["policy"]["revisions"][0]["match"] = "password = \"...\""
+    expect_invalid("report verify policy revision carrying the matched text", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    bad["builders"][1]["policy"]["codes"] = {"execution_claim": 1}
+    expect_invalid("report verify policy code outside the closed list", validators["report-verify.schema.json"].validate, bad)
+    bad = copy.deepcopy(verify_example)
+    del bad["builders"][0]["policy"]
+    expect_invalid("report verify builder without its policy pass", validators["report-verify.schema.json"].validate, bad)
+    stopped = copy.deepcopy(verify_example)
+    stopped["stopped_at"] = stopped["builders"][3]["failures"][0]["report_id"]
+    stopped["builders"][3]["failures"][0]["reason"] = "render_timeout"
+    stopped["builders"][3]["reasons"] = {"render_timeout": 1}
+    stopped["complete"] = False
+    validators["report-verify.schema.json"].validate(stopped)
+    bad = copy.deepcopy(stopped)
+    bad["complete"] = True
+    expect_invalid("report verify stopped at a revision but complete", validators["report-verify.schema.json"].validate, bad)
     role_calls = copy.deepcopy(published)
     role_calls["coverage"]["review_calls"] = [
         {key: call[key] for key in ("role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")}

@@ -105,9 +105,9 @@ type IssueClaimRequest struct {
 	Key                           string
 	// Lease is how long the claim keeps other requests waiting.
 	Lease time.Duration
-	// Verify checks that the named revision's body has the finding with this
-	// fingerprint.
-	Verify func(body []byte) error
+	// Verify checks that the named revision's body, with the digest stored
+	// beside it, has the finding with this fingerprint.
+	Verify func(body []byte, digest string) error
 }
 
 func (in IssueClaimRequest) valid() bool {
@@ -187,10 +187,11 @@ func (s *Store) ClaimFindingIssue(ctx context.Context, actor, project string, in
 // finding with the request's fingerprint.
 func verifyIssueRevision(ctx context.Context, tx pgx.Tx, project string, in IssueClaimRequest) error {
 	var body []byte
-	if err := tx.QueryRow(ctx, "SELECT body FROM reports WHERE project_id=$1 AND run_id=$2 AND revision=$3", project, in.RunID, in.Revision).Scan(&body); err != nil {
+	var digest string
+	if err := tx.QueryRow(ctx, "SELECT body,body_sha256 FROM reports WHERE project_id=$1 AND run_id=$2 AND revision=$3", project, in.RunID, in.Revision).Scan(&body, &digest); err != nil {
 		return err
 	}
-	if in.Verify(body) != nil {
+	if in.Verify(body, digest) != nil {
 		return domain.ErrInvalid
 	}
 	return nil

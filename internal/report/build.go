@@ -506,7 +506,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if r.Overview != nil {
 		r.Overview.Opening = openingOf(r)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		return Report{}, err
 	}
 	return r, nil

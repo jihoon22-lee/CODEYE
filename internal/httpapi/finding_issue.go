@@ -41,9 +41,9 @@ func (s *Server) findingReport(q *request, ctx context.Context, revision int) (p
 		s.storeError(q, err)
 		return rec, report.Report{}, report.Finding{}, false
 	}
-	stored, err := report.Unmarshal(rec.Body)
-	if err != nil || domain.Digest(rec.Body) != rec.BodySHA256 {
-		s.log.Error("stored report failed validation", "report_id", rec.ID)
+	stored, err := report.OpenStored(rec.Body, rec.BodySHA256)
+	if err != nil {
+		s.log.Error("stored report failed validation", "report_id", rec.ID, "reason", report.OpenStoredReason(err))
 		writeError(q.w, q.r, http.StatusInternalServerError, "REPORT_INVALID", "the report failed validation", false)
 		return rec, report.Report{}, report.Finding{}, false
 	}

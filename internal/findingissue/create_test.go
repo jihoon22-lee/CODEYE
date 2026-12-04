@@ -442,3 +442,26 @@ func TestCreateWithoutCode(t *testing.T) {
 		}
 	}
 }
+
+// TC-612: the claim's check reads the stored revision only when it matches
+// the digest stored with it: the same bytes with one more space (still a
+// valid report) are refused as digest_mismatch.
+func TestVerifyRefusesABodyAlteredUnderneath(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/report.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.Replace(string(raw), `"demo": true`, `"demo": false`, 1))
+	stored, err := report.Unmarshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := stored.Findings[1]
+	check := Verify(f.ID, f.Fingerprint)
+	if err := check(raw, domain.Digest(raw)); err != nil {
+		t.Fatalf("the stored revision: %v", err)
+	}
+	if err := check(append(raw, ' '), domain.Digest(raw)); !errors.Is(err, report.ErrDigestMismatch) {
+		t.Fatalf("an altered body: %v", err)
+	}
+}

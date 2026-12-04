@@ -54,7 +54,7 @@ func TestRuleContextAndSuppressedObservations(t *testing.T) {
 	if vet == nil || vet.Key() != GoVetRuleContext().Key() || !vet.Known() {
 		t.Fatalf("go vet rule context %+v", vet)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +62,7 @@ func TestRuleContextAndSuppressedObservations(t *testing.T) {
 	bad := r
 	bad.Findings = slices.Clone(r.Findings)
 	bad.Findings[0].ObservationIDs = append(slices.Clone(bad.Findings[0].ObservationIDs), hidden["id"].(string))
-	if err := ValidateReport(bad); err == nil || !strings.Contains(err.Error(), "suppressed") {
+	if err := ValidateBuilt(bad); err == nil || !strings.Contains(err.Error(), "suppressed") {
 		t.Fatalf("finding from a suppressed observation accepted: %v", err)
 	}
 }
@@ -94,7 +94,7 @@ func TestRuleContextConfigDigest(t *testing.T) {
 	r := build(t, analyzerFixture(t, nil, goVet(t), staticcheckTask(t)).in, DefaultRegistry())
 	row := toolRow(r, "staticcheck")
 	row.RuleContext = rec
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	p := Project(r, false)
@@ -105,7 +105,7 @@ func TestRuleContextConfigDigest(t *testing.T) {
 	if row.RuleContext.ConfigDigest == "" || row.RuleContext.ConfigPaths == nil {
 		t.Fatal("Project changed the full report")
 	}
-	if err := ValidateReport(p); err != nil {
+	if err := ValidateBuilt(p); err != nil {
 		t.Fatal(err)
 	}
 	b, err := Marshal(p)
@@ -120,7 +120,7 @@ func TestRuleContextConfigDigest(t *testing.T) {
 	c := *pc
 	c.ConfigDigest = rec.ConfigDigest
 	toolRow(leak, "staticcheck").RuleContext = &c
-	if err := ValidateReport(leak); err == nil {
+	if err := ValidateBuilt(leak); err == nil {
 		t.Fatal("code-free export with a configuration digest accepted")
 	}
 	// The state follows repository_config.
@@ -138,7 +138,7 @@ func TestRuleContextConfigDigest(t *testing.T) {
 		c := *rec
 		edit(&c)
 		row.RuleContext = &c
-		if err := ValidateReport(r); err == nil {
+		if err := ValidateBuilt(r); err == nil {
 			t.Fatalf("invalid context accepted %+v", c)
 		}
 	}

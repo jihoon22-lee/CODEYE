@@ -64,10 +64,39 @@ const summaryShown = 5
 // summaryMessageRunes cuts a one-line description.
 const summaryMessageRunes = 100
 
-// secondaryPath reports a path below a secondary path segment of the
-// default review priority rule (docs/REVIEW.md#검토-우선순위). The report
-// side is path-only: it does not see generated-file headers.
-func secondaryPath(p string) bool { return record.DefaultSecondary.Match(p) != "" }
+// secondaryPath reports a path below a secondary path segment (the default
+// review priority rule, docs/REVIEW.md#검토-우선순위, whose segments have not
+// changed since the rule was introduced, before builder 19). The report side
+// is path-only: it does not see generated-file headers.
+//
+// The renderers keep their own copy of the segments and the match: a stored
+// revision is drawn from its bytes and from rules fixed for the builders that
+// wrote it, so a later change to record.DefaultSecondary (which the worker
+// uses to choose review scope) does not regroup old revisions. A release
+// that wants a different grouping adds it gated by builder version
+// (docs/DECISIONS.md A107 4).
+func secondaryPath(p string) bool {
+	dirs := strings.Split(strings.ToLower(p), "/")
+	dirs = dirs[:len(dirs)-1]
+	goFile := strings.HasSuffix(strings.ToLower(p), ".go")
+	for i := range dirs {
+		for _, s := range renderSecondarySegments {
+			if goFile && (s == "build" || s == "dist") {
+				continue
+			}
+			parts := strings.Split(s, "/")
+			if i+len(parts) <= len(dirs) && slices.Equal(dirs[i:i+len(parts)], parts) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// renderSecondarySegments are those segments ("build" and "dist" do not
+// apply to Go files).
+var renderSecondarySegments = []string{"fixtures", "testdata", "test-data", "tests/data", "examples", "samples", "demo", "vendor",
+	"third_party", "node_modules", "generated", "gen", "mocks", "__snapshots__", "dist", "build"}
 
 // secondaryDir reports a module or document directory below a secondary
 // path ("." never is).

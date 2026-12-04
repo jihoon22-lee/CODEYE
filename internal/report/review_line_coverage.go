@@ -352,7 +352,7 @@ func (f LedgerFile) hasReason(reason string) bool {
 	return slices.ContainsFunc(f.Remaining, func(r LedgerRange) bool { return r.Reason == reason })
 }
 
-func validateLedgerLines(l *ReviewLedger) error {
+func validateLedgerLines(l *ReviewLedger, x *rules) error {
 	if l.Files == nil {
 		for _, row := range l.Modules {
 			if row.FilesRequested != nil || row.FilesAccepted != nil {
@@ -368,7 +368,7 @@ func validateLedgerLines(l *ReviewLedger) error {
 	prev := ""
 	for _, f := range l.Files {
 		row := rows[f.ModuleID]
-		if row == nil || domain.ValidateEvidencePath(f.Path) != nil || record.SourceKind(f.Path) == "" || f.Path <= prev || f.Remaining == nil ||
+		if row == nil || domain.ValidateEvidencePath(f.Path) != nil || x.built() && x.sourceKind(f.Path) == "" || f.Path <= prev || f.Remaining == nil ||
 			f.ReviewedLines < 0 || f.ReviewedLines > f.SentLines || f.SentLines > f.TotalLines || f.TotalLines > record.MaxSourceBytes ||
 			(f.TotalLines == 0) != (f.Reason != "") ||
 			(f.Reason != "" && !slices.Contains([]string{record.ScopeReasonWithheld, record.ScopeReasonUnreadable, record.ScopeReasonEmpty, record.ScopeReasonTooLarge}, f.Reason)) {

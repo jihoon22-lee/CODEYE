@@ -313,6 +313,35 @@ codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--
 - `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다. 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다. 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다. `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다. 내보내기는 끝까지 전달한 뒤(표준 출력으로 썼거나 파일을 만들었을 때) 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. 검증·렌더링에 실패했거나 `--output` 파일이 이미 있어 거부한 요청은 기록하지 않는다. 파일을 쓴 뒤 기록에 실패하면 그 사실을 알리고 종료 코드 1이다(API의 내보내기는 본문을 보내기 전에 기록한다). `--revision`을 생략하면 최신 판본이다.
 - 종료 코드: 0 성공, 1 읽기 실패(없는 실행·프로젝트, 게시된 보고서 없음, 검증 실패, DB 사용 불가), 2 사용법 오류.
 
+### 저장 보고서 확인
+
+이 실행 파일이 저장된 모든 보고서 리비전을 API처럼 열 수 있는지 확인한다. 업그레이드 앞뒤에 쓴다([배포판 업그레이드](#배포판-업그레이드)). DB는 [실행 보기](#실행-보기)와 같은 규칙으로 고르고 관리형 DB를 새로 띄우지 않는다.
+
+```text
+codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]
+```
+
+- 리비전마다 `codeye run report`·`GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`: 저장 바이트의 SHA-256 대조, 엄격한 해석, [저장 리비전 검증](REPORT.md#생성할-때와-읽을-때의-검증), projection)로 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 메모리에서 만들고 버린다. 저장 본문을 읽는 다른 곳(비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기)도 같은 `report.OpenStored`로 SHA-256을 먼저 대조한 뒤 읽고, 몇 필드만 읽는 건너뛰기 기준과 언어 목록도 대조를 먼저 한다.
+- 읽기만 한다. ID 한 쪽(200개)과 본문 하나마다 읽기 전용 트랜잭션을 쓰고 보통의 읽기 외의 잠금을 잡지 않으므로 서비스가 도는 중에도 된다. 감사 행이나 확인 표시를 쓰지 않는다.
+- **메모리와 시간.** 리비전은 하나씩 확인하고 내보내기 형식은 차례로 하나씩 만든다. 형식마다 API처럼 저장 바이트에서 다시 해석하고 결과는 다음 형식 전에 버린다. 그래서 한 때 메모리에 있는 것은 본문 하나, 해석한 보고서 하나(와 그 projection), 만든 내보내기 하나에 ID 한 쪽과 실패·정책 목록(생성기마다 `--failures`개까지)이다. 본문 크기의 몇 배이고 리비전 수에는 비례하지 않는다. 발견 하나의 영향 문장만 키운 생성기 31 예시(저장 리비전 검증을 통과하는 문서)에서 측정한 값(이 개발 PC, 한 번 실행)은 아래와 같고, 영향 문장 크기에 선형이다. 발견 수를 늘린 측정(2 KiB 영향 문장 발견 100~20,000개)도 해 보았지만 그 입력은 참조와 수를 맞추지 않아 저장 리비전 검증을 통과하지 않았고 렌더러가 늘린 발견의 일부만 그렸으므로 발견 수에 대한 근거로 쓰지 않는다.
+
+  | 영향 문장 | 본문 | Markdown(전체) | HTML(전체) | SARIF | JSON(projection) | 해석·검증 |
+  |---|---|---|---|---|---|---|
+  | 1 KiB | 98 KB | 6.0 ms | 10.0 ms | 0.3 ms | 1.7 ms | 1.0 ms |
+  | 10 KiB | 109 KB | 4.4 ms | 5.6 ms | 0.2 ms | 1.7 ms | 1.1 ms |
+  | 100 KiB | 217 KB | 5.9 ms | 7.4 ms | 0.3 ms | 2.3 ms | 1.6 ms |
+  | 1 MiB | 1.3 MB | 21.5 ms | 10.6 ms | 0.3 ms | 9.4 ms | 7.8 ms |
+  | 4 MiB | 5.1 MB | 61.5 ms | 21.3 ms | 0.3 ms | 40.1 ms | 39.9 ms |
+
+  새 보고서의 크기는 생성 때의 상한(분석기 산출물·발췌·모델 출력의 상한)이 묶는다. 이전 생성기가 쓴 리비전에는 저장 크기의 상한이 따로 없고(PostgreSQL 값 하나의 1 GB가 끝), 그 생성기의 입력 상한이 묶었을 뿐이다. 그래서 리비전 하나의 확인(모든 형식과 내용 정책)에 시간 상한 `--revision-timeout`(기본 5분)을 둔다. 넘으면 그 리비전은 `render_timeout`으로 실패하고 확인은 거기서 멈춘다(`complete: false`, `stopped_at`과 `last_report_id`가 그 ID, 종료 코드 1, 표준 오류에 `--after`로 이어 읽는 안내). 렌더러는 중간에 멈출 수 없으므로 끝나지 않은 확인 옆에서 다른 리비전을 더 읽지 않고, 프로세스는 결과를 쓰고 바로 끝난다. 전체 시간은 `--timeout`(기본 2시간)이 DB 읽기에 건다.
+- 순서는 보고서 ID 순이다. `--limit N`은 N개에서 멈추고 마지막 ID(`last_report_id`)를 알린다. `--after ID`는 그 다음부터 이어 읽는다. `--project`는 한 프로젝트만 본다. 삭제 중인 프로젝트의 리비전도 지워지기 전까지는 확인한다(확인 중에 지워진 것은 `gone`으로 센다).
+- 출력은 ID·버전·수·이유 코드뿐이고 보고서 내용, 소스 발췌, 인증정보, 검증 오류 문장은 넣지 않는다. 텍스트는 생성기 버전마다 리비전·연 수·실패 수·이유를, 이어서 실패한 리비전(보고서·실행 ID, 리비전, 생성기, 이유. 생성기마다 `--failures`개까지)을 보인다. `--format json`은 [`schemas/report-verify.schema.json`](../schemas/report-verify.schema.json)이다([예시](../examples/stored-report-verify.json)). 생성기 버전은 행의 `builder_version`에서 읽으므로 본문이 깨져도 묶인다.
+- 이유 코드: `digest_mismatch`(바이트가 행의 SHA-256과 다름), `not_a_report`(보고서 문서로 해석되지 않음), `invalid`(저장 리비전 검증 실패), `render_failed`(검증은 통과했지만 한 형식의 렌더링이 실패, `format`에 그 형식), `render_panic`(렌더링이 멈춤), `render_timeout`(`--revision-timeout` 안에 확인이 끝나지 않음, 확인도 거기서 멈춤). `invalid`와 `render_*`는 이 실행 파일이 그 리비전을 열지 못한다는 뜻이므로 업그레이드하기 전이면 업그레이드를 멈추고 리비전 ID와 함께 알린다. 업그레이드 전 실행 파일로도 실패하면 저장 자료 자체의 문제다. `digest_mismatch`는 DB 밖에서 바이트가 바뀐 것이므로 백업에서 복원한다.
+- DB schema: 이 명령이 읽는 열은 `reports` 표를 만든 migration 0005의 것뿐이다. 그래서 이 실행 파일의 migration이 아직 적용되지 않은 DB(`outdated`, 업그레이드 전의 운영 DB나 복원한 사본)도 읽고, 텍스트에 그 사실을 적는다. 뒤 릴리스가 migration한 DB(`newer`), 적용 이력이 맞지 않는 DB(`inconsistent`), `reports` 표가 없는 DB는 읽지 않고 이유(`refused_because`)를 알린다.
+- **오늘의 내용 정책.** 열리는 리비전마다 오늘의 생성 시 내용 정책을 한 번 더 돌린다: 비밀값 패턴(`record.Sensitive`)을 모델 문장과 인용한 값(문서 공백의 기본값)에, 자격증명 검사를 도구 메모와 보이는 소스 발췌에, 자격증명 파일 이름 검사를 발췌의 경로에. 규칙으로 정한 값(요약, 종합 블록, 경로 분류 등)은 다시 계산하지 않는다. 생성기 버전마다 오늘의 정책이면 거절됐을 리비전 수(`policy.refused`), 코드별 수, 처음 `--failures`개의 ID와 코드를 싣고, 맞은 글·경로·발췌는 싣지 않는다. 코드: `secret_in_text`(모델 문장이나 문서 공백의 기본값이 비밀값 패턴에 맞음), `credential_in_tool_note`(도구 메모가 자격증명 검사에 걸림), `credential_in_excerpt`(보이는 발췌가 발췌의 자격증명 검사에 걸림), `credential_path`(발췌 경로가 자격증명 파일 이름이거나 자격증명 모양을 담음). 이것은 정보일 뿐이다. 그 리비전은 게시될 때의 정책을 통과했고 지금도 열리며([A107](DECISIONS.md#보고서)), 기본 종료 코드는 바뀌지 않는다. `--strict-policy`를 주면 그런 리비전이 하나라도 있을 때 종료 코드가 1이다.
+- **정책에 걸린 리비전을 어떻게 하나.** 그 리비전은 계속 그 프로젝트의 구성원에게 열린다. 코드 포함 보기·내보내기는 프로젝트 읽기 권한자에게만 열리고, 코드 미포함 내보내기는 모델 문장·발췌·도구 원문을 싣지 않는다([코드 미포함 내보내기](REPORT.md#코드-미포함-내보내기)). 읽을 사람을 줄이려면 프로젝트 구성원을 정리한다(`DELETE /projects/{id}/members/{uid}`). 리비전 하나나 run 하나만 지우는 기능은 없다. 보고서는 고칠 수 없고(`reports_immutable`), 보존 정리도 보고서를 지우지 않는다([보존 정리](#보존-정리)). 저장된 보고서를 지우는 길은 프로젝트 삭제(`DELETE /projects/{id}`, 백그라운드 작업이 그 프로젝트의 보고서까지 지운다)뿐이다. 이전 백업에는 남는다. 실제 비밀값이 원본 저장소에 있었다면 보고서와 별개로 그 값을 회전한다.
+- 종료 코드는 운영 CLI의 셋이다: 0 모든 리비전이 열림(읽은 것이 없어도 0, `--strict-policy`이면 내용 정책에 걸린 리비전도 없음), 1 하나 이상 실패, 읽는 중 DB 오류, schema 때문에 거부(`outcome`이 `refused`이고 이유는 `refused_because`) 또는 `--strict-policy`의 정책 걸림, 2 사용법 오류. DB에 닿지 못해도 1이다.
+
 ### 프로세스 상태 일관성
 
 `start`·`status`·`doctor --config`는 기록, 살아 있는 프로세스, 에이전트 상태 lock(`agent/agent.lock`), listen 주소를 대조한다.
@@ -378,6 +407,12 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
    "$old/codeye" backup --config "$config"
    ```
 
+   백업한 뒤 새 실행 파일이 저장된 보고서를 모두 여는지 업그레이드 전에 확인한다. 읽기만 하므로 운영 중인 DB에 그대로 써도 된다(새 배포판의 migration이 더 있으면 schema는 `outdated`로 나온다). 관리형 DB는 떠 있어야 하므로 서비스를 정지했다면 이전 배포판으로 `start`한 뒤 실행한다. 운영 DB를 건드리고 싶지 않으면 백업 세트를 다른 `state_dir`(외부 DB면 빈 전용 DB)에 복원해 그 사본에 실행한다([복원 실행](#복원-실행)). 종료 코드가 0이 아니면 업그레이드를 멈추고 실패한 리비전 ID와 이유 코드를 알린다. [저장 보고서 확인](#저장-보고서-확인)
+
+   ```sh
+   "$new/codeye" report verify --config "$config"
+   ```
+
 3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
 4. 관리형 PostgreSQL은 기존 cluster의 주 버전과 맞는 서버 프로그램을 계속 쓴다. CODEYE의 DB schema가 뒤처졌으면 새 `up` 또는 `start`가 dump를 만든 뒤 schema를 갱신한다. 두 배포판의 migration 번호가 같고 DB의 적용 이력이 일치하면 그대로 시작한다. external 모드에서 schema 갱신이 필요하면 정상 백업을 확인한 뒤 같은 `CODEYE_DATABASE_URL`로 `"$new/codeye" migrate`를 먼저 실행한다. [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql)
 5. 새 배포판으로 기존 설정을 열고 상태를 확인한다. 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다. 정지하지 않은 서비스에서 `up`·`start`를 실행해도 된다. 실행 중인 controller·에이전트의 실행 파일 경로나 빌드(`status`의 `version`·`binary`)가 새 실행 파일과 다르면 에이전트는 진행 중인 작업을 끝낸 뒤(최대 `stop.drain_timeout_seconds`) 새 실행 파일로 다시 시작하고 controller도 새로 시작한다. 구성이 바뀐 경우와 같은 경로다.
@@ -388,7 +423,7 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
    ```
 
    systemd 사용자 unit으로 운영하면 unit에 실행 파일 절대 경로가 저장된다. `"$new/codeye" service install --config "$config"`가 기존 unit을 새 경로로 갱신하며 이전 unit이 다른 실행 파일을 가리켰으면 경고한다. 그다음 `systemctl --user restart codeye`를 실행한다. 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다. [사용자 서비스](#사용자-서비스)
-6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
+6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB는 이전 바이너리가 읽지 못할 수 있다. 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 

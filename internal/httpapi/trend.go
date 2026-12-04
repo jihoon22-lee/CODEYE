@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/history"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
@@ -190,9 +189,9 @@ func (r *trendReader) side(run string, revision int) (history.Side, error) {
 	default:
 		return history.Side{}, err
 	}
-	rep, err := report.Unmarshal(c.Body)
-	if err != nil || domain.Digest(c.Body) != c.BodySHA256 {
-		r.s.log.Error("stored report failed validation", "run_id", c.RunID, "revision", c.Revision)
+	rep, err := report.OpenStored(c.Body, c.BodySHA256)
+	if err != nil {
+		r.s.log.Error("stored report failed validation", "run_id", c.RunID, "revision", c.Revision, "reason", report.OpenStoredReason(err))
 		r.failed[k] = errTrendUnreadable
 		return history.Side{}, errTrendUnreadable
 	}

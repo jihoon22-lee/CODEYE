@@ -107,7 +107,7 @@ func runAdmission(t *testing.T, tree map[string]string, files []string, diags []
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	var scope record.ScopeDoc

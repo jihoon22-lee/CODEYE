@@ -372,7 +372,7 @@ func TestForgedNotShippedMarkerIsRejected(t *testing.T) {
 			bad.Findings[i].Validation = report.ValidationUnreviewed
 			bad.Findings[i].Limitations = []string{record.LimCandidateNotShipped}
 		}
-		if err := report.ValidateReport(bad); err == nil {
+		if err := report.ValidateBuilt(bad); err == nil {
 			t.Fatalf("a forged marker on finding %s was accepted", f.ID)
 		}
 	}
@@ -450,7 +450,7 @@ func TestScopeWithoutShippedCodeIsTheSubject(t *testing.T) {
 				bad := r
 				bad.Findings = slices.Clone(r.Findings)
 				bad.Findings[i].Validation, bad.Findings[i].Limitations = report.ValidationUnreviewed, []string{record.LimCandidateNotShipped}
-				if err := report.ValidateReport(bad); err == nil {
+				if err := report.ValidateBuilt(bad); err == nil {
 					t.Fatalf("a marker on %s was accepted in a scope without shipped code", f.ID)
 				}
 				break

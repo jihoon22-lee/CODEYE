@@ -444,7 +444,7 @@ func TestRefusedFollowupIsListedAsNotRun(t *testing.T) {
 			t.Fatalf("gap %s for a refused follow-up", g.Code)
 		}
 	}
-	if err := report.ValidateReport(asked); err != nil {
+	if err := report.ValidateBuilt(asked); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := report.Marshal(asked)

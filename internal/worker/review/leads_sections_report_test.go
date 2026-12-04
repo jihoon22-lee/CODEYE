@@ -91,11 +91,11 @@ func requireLeadsRecords(t *testing.T, r report.Report, keys ...string) {
 // requireValidProjections validates the report and both of its exports.
 func requireValidProjections(t *testing.T, r report.Report) {
 	t.Helper()
-	if err := report.ValidateReport(r); err != nil {
+	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	for _, include := range []bool{true, false} {
-		if err := report.ValidateReport(report.Project(r, include)); err != nil {
+		if err := report.ValidateBuilt(report.Project(r, include)); err != nil {
 			t.Fatalf("include_code=%v: %v", include, err)
 		}
 	}

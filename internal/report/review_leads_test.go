@@ -13,7 +13,7 @@ func TestLeadFollowupsValidation(t *testing.T) {
 	if base.CodeReview == nil || base.CodeReview.LeadFollowups == nil {
 		t.Fatal("the slice example has no lead_followups")
 	}
-	if err := ValidateReport(base); err != nil {
+	if err := ValidateBuilt(base); err != nil {
 		t.Fatal(err)
 	}
 	lf := func(r *Report) *LeadFollowups { return r.CodeReview.LeadFollowups }

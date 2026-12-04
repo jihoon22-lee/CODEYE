@@ -86,7 +86,7 @@ func TestMetricsAreNotFindings(t *testing.T) {
 	if gl == nil || gl.RuleContext == nil || gl.RuleContext.RepositoryConfig != "honored" || gl.RuleContext.SourceSuppressions != "disabled" || len(gl.RuleContext.ConfigPaths) != 1 {
 		t.Fatalf("secrets row %+v", gl)
 	}
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -121,7 +121,7 @@ func TestMetricsRendered(t *testing.T) {
 		}
 	}
 	free := Project(r, false)
-	if err := ValidateReport(free); err != nil {
+	if err := ValidateBuilt(free); err != nil {
 		t.Fatal(err)
 	}
 	n := 0
@@ -160,7 +160,7 @@ func TestValidateRejectsMetricFinding(t *testing.T) {
 			break
 		}
 	}
-	if err := ValidateReport(r); err == nil || !strings.Contains(err.Error(), "metric") {
+	if err := ValidateBuilt(r); err == nil || !strings.Contains(err.Error(), "metric") {
 		t.Fatalf("metric finding accepted: %v", err)
 	}
 	r = metricsReport(t)
@@ -170,7 +170,7 @@ func TestValidateRejectsMetricFinding(t *testing.T) {
 			break
 		}
 	}
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("metric under its threshold accepted")
 	}
 }
@@ -196,7 +196,7 @@ func TestSecretSameRuleTwiceInOneFile(t *testing.T) {
 	parse["observations"] = parse["observations"].(float64) + 1
 	f := analyzerFixture(t, nil, taskSpec{key: "gitl" + "eaks", status: "succeeded", doc: doc})
 	r := build(t, f.in, DefaultRegistry())
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	var same []Finding

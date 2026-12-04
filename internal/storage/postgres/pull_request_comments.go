@@ -248,6 +248,8 @@ type CommentPreview struct {
 	Comment        *PullRequestComment
 	ReportRevision int
 	ReportBody     []byte
+	// ReportSHA256 is the digest stored with ReportBody.
+	ReportSHA256 string
 }
 
 // PullRequestCommentPreview loads a pull-request run for an actor who may
@@ -305,13 +307,13 @@ func commentPreview(ctx context.Context, tx pgx.Tx, r Run, revision int) (Commen
 			out.InlineLimit = c.InlineLimit()
 		}
 	}
-	q := "SELECT revision,body FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1"
+	q := "SELECT revision,body,body_sha256 FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1"
 	args := []any{r.ID}
 	if revision > 0 {
-		q = "SELECT revision,body FROM reports WHERE run_id=$1 AND revision=$2"
+		q = "SELECT revision,body,body_sha256 FROM reports WHERE run_id=$1 AND revision=$2"
 		args = append(args, revision)
 	}
-	err = tx.QueryRow(ctx, q, args...).Scan(&out.ReportRevision, &out.ReportBody)
+	err = tx.QueryRow(ctx, q, args...).Scan(&out.ReportRevision, &out.ReportBody, &out.ReportSHA256)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return CommentPreview{}, err
 	}

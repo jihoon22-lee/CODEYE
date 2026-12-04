@@ -768,7 +768,7 @@ func TestPosterPostsLineCommentsThenResult(t *testing.T) {
 	body := exampleReport(t)
 	queue := func(run string, attempts int, limit int) {
 		m.versions[run] = 100
-		m.sources[run] = postgres.CommentPreview{RunID: run, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: body, InlineLimit: limit}
+		m.sources[run] = storedSource(postgres.CommentPreview{RunID: run, ProjectID: project, Pin: pin(headA, true), Version: 100, ReportRevision: 1, ReportBody: body, InlineLimit: limit})
 		m.due = append(m.due, postgres.CommentJob{RunID: run, ProjectID: project, Pin: pin(headA, true), Version: 100, Attempts: attempts, ReportRevision: 1})
 	}
 	queue(runA, 1, 10)

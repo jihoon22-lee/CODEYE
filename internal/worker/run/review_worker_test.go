@@ -445,7 +445,7 @@ func TestReviewThroughTheWorkerAndReport(t *testing.T) {
 			if !hasExcerpt || !hasFullModelExcerpt {
 				t.Fatalf("missing snapshot excerpt or full model citation")
 			}
-			if err := report.ValidateReport(report.Project(r, false)); err != nil {
+			if err := report.ValidateBuilt(report.Project(r, false)); err != nil {
 				t.Fatal(err)
 			}
 			slices.Sort(reviewed)
@@ -454,7 +454,7 @@ func TestReviewThroughTheWorkerAndReport(t *testing.T) {
 			if !slices.Equal(reviewed, tc.findings) || r.Status != report.StatusPartial {
 				t.Fatalf("status %s review findings %v", r.Status, reviewed)
 			}
-			if err := report.ValidateReport(r); err != nil {
+			if err := report.ValidateBuilt(r); err != nil {
 				t.Fatal(err)
 			}
 			md := string(report.RenderMarkdown(r, strings.Repeat("0", 64), report.Korean))

@@ -178,8 +178,8 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p 
 	var attemptID, builder string
 	var published time.Time
 	var body []byte
-	var reportStatus string
-	err = tx.QueryRow(ctx, "SELECT attempt_id::text,builder_version,created_at,status,body FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", basis).Scan(&attemptID, &builder, &published, &reportStatus, &body)
+	var reportStatus, bodySHA256 string
+	err = tx.QueryRow(ctx, "SELECT attempt_id::text,builder_version,created_at,status,body,body_sha256 FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", basis).Scan(&attemptID, &builder, &published, &reportStatus, &body, &bodySHA256)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, inputsBasisNoReport, nil
 	}
@@ -232,7 +232,11 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p 
 	// A partial report can be partial with every task succeeded: a review
 	// record refused, a required record missing, an AI review task without
 	// an accepted result, a test result not read. Its own limitations and
-	// AI review items decide.
+	// AI review items decide. A body that no longer matches its digest is
+	// not read at all, as one that does not decode.
+	if report.CheckStoredDigest(body, bodySHA256) != nil {
+		return nil, inputsBasisReportGap + ":report_unreadable", nil
+	}
 	if ok, why := skipbasis.Report(reportStatus, body); !ok {
 		return nil, inputsBasisReportGap + ":" + why, nil
 	}

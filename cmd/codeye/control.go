@@ -101,8 +101,13 @@ func parseSet(name string, args []string, stderr io.Writer, define func(*flag.Fl
 // set) or the one of CODEYE_DATABASE_URL. A stopped managed database is not
 // started here.
 func withStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
+	return withStoreFor(ctx, 30*time.Second, stderr, fn)
+}
+
+// withStoreFor is withStore with the time the command may take.
+func withStoreFor(ctx context.Context, limit time.Duration, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
 	if useServiceDatabase(ctx) {
-		opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		opCtx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		store, stop, code := serviceStore(opCtx, configPathOf(ctx), false, stderr)
 		if store == nil {
@@ -111,14 +116,18 @@ func withStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *
 		defer stop()
 		return fn(opCtx, store)
 	}
-	return withEnvStore(ctx, stderr, fn)
+	return withEnvStoreFor(ctx, limit, stderr, fn)
 }
 
 // withEnvStore runs fn with the database of CODEYE_DATABASE_URL only, for the
 // commands that name their own data (cleanup --artifact-dir) and must never
 // be pointed at an installation's database by a default.
 func withEnvStore(ctx context.Context, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
-	opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	return withEnvStoreFor(ctx, 30*time.Second, stderr, fn)
+}
+
+func withEnvStoreFor(ctx context.Context, limit time.Duration, stderr io.Writer, fn func(context.Context, *postgres.Store) int) int {
+	opCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	store, err := openStore(opCtx)
 	if err != nil {

@@ -146,6 +146,10 @@ func excerptText(b []byte) bool {
 // SafeDiagnosticText applies the code excerpt credential screen to tool notes.
 func SafeDiagnosticText(text string) bool { return safeText([]byte(text)) }
 
+// SafeExcerptText is the credential screen an excerpt's text passes (the
+// window rules apart), for auditing stored excerpts against today's screen.
+func SafeExcerptText(text string) bool { return excerptText([]byte(text)) }
+
 func (e Excerpt) validText(anchor, maxBytes int) bool {
 	return e.StartLine >= 1 && anchor >= e.StartLine && anchor <= e.EndLine &&
 		e.EndLine-e.StartLine == strings.Count(e.Text, "\n") &&

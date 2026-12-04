@@ -2,7 +2,9 @@ package prcomment
 
 import (
 	"context"
+	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +88,13 @@ func (m *memStore) DuePullRequestComments(context.Context, int, time.Duration) (
 	return d, nil
 }
 
+// storedSource is a comment source as the store reads it: the body with the
+// digest stored beside it.
+func storedSource(c postgres.CommentPreview) postgres.CommentPreview {
+	c.ReportSHA256 = domain.Digest(c.ReportBody)
+	return c
+}
+
 func (m *memStore) PullRequestCommentSource(_ context.Context, run string, _ int) (postgres.CommentPreview, error) {
 	return m.sources[run], nil
 }
@@ -109,7 +118,7 @@ func (m *memStore) FinishPullRequestComment(_ context.Context, run string, o pos
 
 func (m *memStore) queue(t *testing.T, run, head string, version int64, attempts int) {
 	m.versions[run] = version
-	m.sources[run] = postgres.CommentPreview{RunID: run, ProjectID: project, Pin: pin(head, true), Version: version, ReportRevision: 1, ReportBody: prReport(t, head)}
+	m.sources[run] = storedSource(postgres.CommentPreview{RunID: run, ProjectID: project, Pin: pin(head, true), Version: version, ReportRevision: 1, ReportBody: prReport(t, head)})
 	m.due = append(m.due, postgres.CommentJob{RunID: run, ProjectID: project, Pin: pin(head, true), Version: version, Attempts: attempts, ReportRevision: 1})
 }
 
@@ -220,7 +229,7 @@ func TestPosterPostsWithHostPlatformToken(t *testing.T) {
 }
 
 func (m *memStore) preview(t *testing.T, run, head string, version int64) postgres.CommentPreview {
-	return postgres.CommentPreview{RunID: run, ProjectID: project, Pin: pin(head, true), Version: version, ReportRevision: 1, ReportBody: prReport(t, head)}
+	return storedSource(postgres.CommentPreview{RunID: run, ProjectID: project, Pin: pin(head, true), Version: version, ReportRevision: 1, ReportBody: prReport(t, head)})
 }
 
 // A rate limit is retried later (and the analysis is untouched); a refused
@@ -261,6 +270,34 @@ func TestPosterFailuresAreRecorded(t *testing.T) {
 	m.queue(t, runA, headA, 100, 1)
 	if _, _ = p.Run(ctx); m.outcomes[runA].Reason != ReasonNoToken || len(fake.Requests()) != before {
 		t.Fatalf("no token: %+v", m.outcomes[runA])
+	}
+	if fake.Writes() != 0 {
+		t.Fatalf("%d writes", fake.Writes())
+	}
+}
+
+// TC-612: a stored body that no longer matches the digest stored with it
+// (still a valid report) is neither posted nor previewed: the comment fails
+// as for a broken report, without a call to GitHub, and the preview answers
+// an error.
+func TestPosterRefusesABodyAlteredUnderneath(t *testing.T) {
+	fake := githubtest.New(token, "codeye-bot")
+	defer fake.Close()
+	fake.AddPullRequest("acme/widget", githubtest.PullRequest{Number: 7, Title: "Fix", State: "open", BaseRef: "main", BaseSHA: base, HeadRef: "fix", HeadSHA: headA})
+	m := &memStore{sources: map[string]postgres.CommentPreview{}, posted: map[string]bool{}, versions: map[string]int64{}, outcomes: map[string]postgres.CommentOutcome{}}
+	p := &Poster{PublicOrigin: "https://codeye.example", Store: m, GitHub: func(context.Context, string) (*github.Client, string) {
+		return github.New(fake.URL, token), "codeye-bot"
+	}}
+	ctx := context.Background()
+	m.queue(t, runA, headA, 100, 1)
+	src := m.sources[runA]
+	src.ReportBody = append(slices.Clone(src.ReportBody), ' ')
+	m.sources[runA] = src
+	if _, err := p.Run(ctx); err != nil || m.outcomes[runA].State != postgres.CommentFailed || m.outcomes[runA].Reason != ReasonReportBroken {
+		t.Fatalf("altered body: %v %+v", err, m.outcomes[runA])
+	}
+	if _, _, err := Preview(ctx, nil, src, p.PublicOrigin); !errors.Is(err, report.ErrDigestMismatch) {
+		t.Fatalf("preview of an altered body: %v", err)
 	}
 	if fake.Writes() != 0 {
 		t.Fatalf("%d writes", fake.Writes())

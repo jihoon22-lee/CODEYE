@@ -302,7 +302,7 @@ func TestStoredOpeningIsNotDecidedAgainOnRead(t *testing.T) {
 		overview := *base.Overview
 		overview.Opening = &bad
 		base.Overview = &overview
-		if err := ValidateReport(base); err == nil {
+		if err := ValidateBuilt(base); err == nil {
 			t.Errorf("%s validated", name)
 		}
 	}
@@ -329,25 +329,25 @@ func TestEarlierBuilderOpeningIsDecidedAtRender(t *testing.T) {
 	overview.Opening = nil
 	r.Overview = &overview
 	r.Builder.Version = "28"
-	if err := ValidateReport(r); err != nil {
+	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.opening(); !openingEqual(*got, stored) {
 		t.Fatalf("render-time opening %+v, stored %+v", got, stored)
 	}
 	overview.Opening = &stored
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("a builder-28 revision claimed an opening")
 	}
 	// From OpeningSince the opening is required and must be the builder's.
 	r.Builder.Version = BuilderVersion
 	overview.Opening = nil
-	if err := ValidateReport(r); err == nil {
+	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("a current revision without an opening validated")
 	}
 	// A code-free export keeps the stored model.
 	overview.Opening = &stored
-	if err := ValidateReport(Project(r, false)); err != nil {
+	if err := ValidateBuilt(Project(r, false)); err != nil {
 		t.Fatal(err)
 	}
 	if p := Project(r, false); p.Overview.Opening == nil || !openingEqual(*p.Overview.Opening, stored) {
