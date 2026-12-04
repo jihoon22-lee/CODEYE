@@ -71,11 +71,11 @@ describe('repository settings in the report', () => {
     expect([item.status, item.reason]).toEqual(['excluded', 'repository_settings']);
     expect(explainReason('repository_settings')).not.toBe('repository_settings');
   });
-  it('refuses inconsistent or early sections', () => {
+  it('refuses inconsistent sections and does not show one under an earlier builder', () => {
     const doc = withSettings({ ...applied, excluded_files: 6 });
     expect(() => parseAnalysisReport(doc, doc.run_id)).toThrow();
     const early = withSettings(applied, '33');
-    expect(() => parseAnalysisReport(early, early.run_id)).toThrow();
+    expect(parseAnalysisReport(early, early.run_id).repositorySettings).toBeUndefined();
   });
 });
 

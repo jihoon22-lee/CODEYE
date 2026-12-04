@@ -56,4 +56,7 @@ var labelExempt = map[string]string{
 
 // storedExempt are codes in the stored example documents that are not report
 // codes (an environment probe detail, a doctor check).
-var storedExempt = map[string]string{}
+var storedExempt = map[string]string{
+	"secrets_not_disableable": "저장소 설정의 거부 사유로 보고서·화면은 settings_reason 문구로 보임",
+	"unknown_key":             "저장소 설정의 거부 사유로 보고서·화면은 settings_reason 문구로 보임",
+}

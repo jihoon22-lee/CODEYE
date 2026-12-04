@@ -327,12 +327,12 @@ function parseChangeScope(v: unknown, builder: unknown): ChangeScope {
 
 const SETTINGS_STATES = ['applied', 'absent', 'ignored_by_project', 'rejected', 'unavailable', 'not_recorded'];
 
-// parseRepositorySettings reads repository_settings (builder 34 on) as
+// parseRepositorySettings reads repository_settings as
 // internal/report validates it: the per-entry counts add up to the totals.
-function parseRepositorySettings(v: unknown, builder: unknown): RepositorySettings {
+function parseRepositorySettings(v: unknown): RepositorySettings {
   const s = object(v);
   const state = str(s.state);
-  if (!SETTINGS_STATES.includes(state) || Number(builder) < 34 || s.path !== '.codeye.yml') invalid();
+  if (!SETTINGS_STATES.includes(state) || s.path !== '.codeye.yml') invalid();
   const opt = (x: unknown) => x === undefined ? null : str(x);
   const source = opt(s.source);
   const change = opt(s.pull_request_change);
@@ -693,7 +693,8 @@ export function parseAnalysisReport(
     includesCode,
     sourceBase: includesCode && input.source_kind === 'git' ? pinnedSourceBase(project?.source, commit, head) : undefined,
     ...(changeScope ? { changeScope } : {}),
-    ...(r.repository_settings == null ? {} : { repositorySettings: parseRepositorySettings(r.repository_settings, builderVersion) }),
+    // An earlier builder never wrote the section; one relabelled to it is not shown.
+    ...(r.repository_settings == null || Number(builderVersion) < 34 ? {} : { repositorySettings: parseRepositorySettings(r.repository_settings) }),
     published: nullable(r.created_at),
     runID: expectedID,
     revision: count(r.revision),
