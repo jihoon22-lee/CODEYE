@@ -1,0 +1,107 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-RS-09",
+ "split": "holdout",
+ "language": "rust",
+ "kind": "seeded",
+ "category": "api_contract",
+ "family": "empty-store-answers-do-not-add",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/cantino/mcfly",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "6eed8ebd879c257249f1f4e07b8515edb1e9e395",
+  "patch": "patches/PD-RS-09.patch"
+ },
+ "after": {
+  "commit": "6eed8ebd879c257249f1f4e07b8515edb1e9e395"
+ },
+ "trees": {
+  "before": {
+   "digest": "f0a24f7c12de74b4ea3555c563b0738e685b98d5ecbe3c445d981a4979a262cb",
+   "scope_lines": 5749,
+   "scope_files": 25,
+   "files": 53
+  },
+  "after": {
+   "digest": "eca22973172dc75f7c5713ec04f6b463fdb7361f1a3cec52af31795e4f21fea2",
+   "scope_lines": 5749,
+   "scope_files": 25,
+   "files": 53
+  }
+ },
+ "label": {
+  "trigger": "A user installs the tool on a machine whose shell history file is empty, or empties both the history file and the database, so that the database holds no commands when the shell hook reports the next command.",
+  "expected_impact": "When the store has no previous command, the add decision answers no instead of yes. The shell hook only stores a command after a yes, so nothing is ever stored, the store stays empty, and every later command gets the same answer. Search, suggestions and the dump stay empty for good on such a setup.",
+  "positive_locations": [
+   {
+    "path": "src/history/history.rs",
+    "symbol": "should_add",
+    "anchors": {
+     "start": "if last_command.is_none() {",
+     "end": "return false;"
+    },
+    "start_line": 149,
+    "end_line": 150
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "src/main.rs",
+    "symbol": "handle_addition",
+    "anchors": {
+     "start": "let history = History::load(settings.history_format);",
+     "end": "if history.should_add(&settings.command, settings.commands_to_ignore.as_ref()) {"
+    },
+    "start_line": 17,
+    "end_line": 18,
+    "note": "The add subcommand that the shell hook runs stores the command only when this decision says yes; there is no other path that puts a new command into the store."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "On most installs the first run imports a non-empty shell history file, so the store already has a last command and the decision works; only setups that start with no stored command at all are affected."
+   }
+  ],
+  "fix_summary": "Answer yes when the store has no previous command, as the original decision did, so the first command of an empty store is recorded.",
+  "distinctive_tokens": [
+   "store has no previous command",
+   "every later command gets the same answer"
+  ]
+ },
+ "check": {
+  "summary": "Independent integration test placed in the crate's tests directory of the work copy and run with cargo: under the check's fresh home directory it loads the history from an empty shell history file, records two commands the way the add subcommand does, and fails when the most recent stored command is not the second one.",
+  "setup": [],
+  "argv": [
+   "{cargo}",
+   "test",
+   "--locked",
+   "-q",
+   "--test",
+   "pd_first_command",
+   "--",
+   "--nocapture"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "NOTHING RECORDED IN A FRESH HISTORY",
+  "timeout_seconds": 3000,
+  "files": [
+   {
+    "path": "tests/pd_first_command.rs",
+    "source": "checks/PD-RS-09/tests/pd_first_command.rs"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 6eed8ebd is the head of the default branch when the repository was selected, committed 2026-09-01T03:36:03Z. verify --run-checks --network with rustc/cargo 1.99.1 (linker gcc 15.2.0), crates from crates.io under the check's own cargo home: before=violation (neither command was kept and nothing was stored), after=pass (both were kept and the second is the last stored command). Earlier functions in path order were not used: the word-boundary helpers of the command input and the ignore rules are private and judged within their own file, and the loader offers no change of a return or default other than one that fails on every run. The project's own tests (25 unit tests, run with PWD set) pass on the patched tree, so they do not catch the change.",
+  "toolchain": "rustc/cargo 1.99.1",
+  "before": "violation",
+  "after": "pass"
+ }
+}
