@@ -2,8 +2,10 @@ package review
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -58,5 +60,32 @@ func TestRequestsWithoutChangeContextKeepTheirBytes(t *testing.T) {
 		if p.Call >= len(calls) || calls[p.Call].RequestSHA256 != p.RequestSHA256 || calls[p.Call].RequestBytes != p.RequestBytes {
 			t.Errorf("%s call %d: the request changed", p.Example, p.Call)
 		}
+	}
+	// Every call of every example record is pinned, so a record or role
+	// added later cannot escape the check (a slice plan has no calls).
+	pinnedCall := map[string]bool{}
+	for _, p := range pins {
+		pinnedCall[p.Example+"#"+strconv.Itoa(p.Call)] = true
+	}
+	err := filepath.WalkDir(exampleDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".json" {
+			return err
+		}
+		var rec struct {
+			Calls []json.RawMessage `json:"calls"`
+		}
+		if err := json.Unmarshal(mustRead(t, path), &rec); err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(exampleDir, path)
+		for i := range rec.Calls {
+			if !pinnedCall[filepath.ToSlash(rel)+"#"+strconv.Itoa(i)] {
+				t.Errorf("%s call %d is not pinned", filepath.ToSlash(rel), i)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

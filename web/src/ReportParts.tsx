@@ -308,7 +308,9 @@ function FindingDetails({ f, history, merged }: { f: Finding; history?: ReactNod
         {f.changeRelation && (
           <>
             <dt>{t.changeRelation}</dt>
-            <dd data-change-relation={f.changeRelation}>{t.changeRelations[f.changeRelation]}</dd>
+            <dd data-change-relation={f.changeRelation} data-change-relation-from={f.changeRelationFrom}>
+              {t.changeRelations[f.changeRelation]}{f.changeRelationFrom && ` · ${t.changeRelationFrom(f.changeRelationFrom)}`}
+            </dd>
           </>
         )}
         {f.merged && (
@@ -326,6 +328,7 @@ function FindingDetails({ f, history, merged }: { f: Finding; history?: ReactNod
                         <li>{t.mergedImpact} · {m.impact}</li>
                         <li>{t.mergedPlaces} · {m.places.map(p => `${p.path}:${p.start}-${p.end}${p.counter ? ` (${t.mergedCounter})` : ''}`)
                           .filter((p, i, all) => all.indexOf(p) === i).join(', ')}</li>
+                        {m.changeRelation && <li data-change-relation={m.changeRelation}>{t.changeRelation} · {t.changeRelations[m.changeRelation]}</li>}
                         <li>{t.mergedTask} · {m.task} · {label(t.severity, m.severity)}</li>
                         <MergedStatus status={merged?.find(x => x.findingID === m.id)} />
                       </ul>

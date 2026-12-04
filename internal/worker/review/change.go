@@ -61,7 +61,13 @@ type descriptionInput struct {
 
 // Bounds of the change context in one request.
 const (
-	maxChangeHunks       = 32
+	maxChangeHunks = 32
+	// maxRemovedPerRequest bounds the removed blocks a request plans. A
+	// record names the removed blocks its evidence holds: an investigation
+	// sends at most these; a verification and a lead follow-up plan none of
+	// their own (map level or below) and carry only the blocks their
+	// candidates cite, which their investigation sent. So no record passes
+	// record.MaxRemovedBlocks (checked at compile time below).
 	maxRemovedPerRequest = 24
 	maxDescriptionBody   = 2000
 	// The change context's share of the request: a sixth of the code
@@ -69,6 +75,9 @@ const (
 	minChangeBytes = 2 << 10
 	maxChangeBytes = 64 << 10
 )
+
+// A record never names more removed blocks than it may hold.
+var _ [record.MaxRemovedBlocks - maxRemovedPerRequest]struct{}
 
 // changeBudget is the bytes one request gives the change context.
 func (l limits) changeBudget() int { return min(max(l.source/6, minChangeBytes), maxChangeBytes) }
@@ -180,26 +189,44 @@ func (s *roleStage) headFile(p string) bool {
 	return false
 }
 
-// entropyToken are the runs a high-entropy screen looks at: letters,
-// digits and the characters of base64, hex and URL-safe encodings.
-var entropyToken = regexp.MustCompile(`[A-Za-z0-9+/=_\-]{20,}`)
+// entropyToken are the runs a high-entropy screen looks at: letters, digits
+// and the characters of base64. Underscores, hyphens and dots separate
+// runs, so identifiers and paths split into words.
+var entropyToken = regexp.MustCompile(`[A-Za-z0-9+/=]{20,}`)
 
-// highEntropy reports a token of 20 or more characters whose Shannon
-// entropy passes 3.5 bits a character: the shape of a generated key or
-// token (hex digests included), which removed text may not carry because
-// no secrets analyzer scanned it.
+// hexToken is a hex run as long as a 128-bit digest or key.
+var hexToken = regexp.MustCompile(`^[0-9A-Fa-f]{32,}$`)
+
+// highEntropy reports the shape of a generated key or token, which removed
+// text may not carry because no secrets analyzer scanned it: a hex run of
+// 32 or more characters, or a run of 20 or more with at least three digits
+// and six letters whose Shannon entropy passes 4 bits a character. Long
+// identifiers (camel case, few digits) and paths stay below it.
 func highEntropy(text string) bool {
 	for _, t := range entropyToken.FindAllString(text, -1) {
+		if hexToken.MatchString(t) {
+			return true
+		}
+		digits, letters := 0, 0
 		counts := map[rune]int{}
 		for _, r := range t {
 			counts[r]++
+			switch {
+			case r >= '0' && r <= '9':
+				digits++
+			case r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z':
+				letters++
+			}
+		}
+		if digits < 3 || letters < 6 {
+			continue
 		}
 		h := 0.0
 		for _, n := range counts {
 			p := float64(n) / float64(len(t))
 			h -= p * math.Log2(p)
 		}
-		if h > 3.5 {
+		if h > 4 {
 			return true
 		}
 	}

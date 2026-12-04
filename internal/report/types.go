@@ -507,7 +507,14 @@ type Finding struct {
 	// change (builder ChangeScopeSince on, pull-request reports only): on its
 	// changed or removed lines, elsewhere in a file it changes, or outside
 	// it. The platform derives it from the pinned change, never the model.
+	// A finding that took others in (MergedFindings) has the strongest
+	// relation among itself and them: on its changed lines before elsewhere
+	// in a changed file before outside the change.
 	ChangeRelation string `json:"change_relation,omitempty"`
+	// ChangeRelationFrom is the ID of the merged finding whose place gave
+	// ChangeRelation when a merged finding's place is closer to the change
+	// than this finding's own; empty when its own place gave it.
+	ChangeRelationFrom string `json:"change_relation_from,omitempty"`
 }
 
 type Condition struct {

@@ -244,10 +244,10 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 
 builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적는다([PR 변경 내용](REVIEW.md#pr-변경-내용), [A109](DECISIONS.md)). 수락한 검토 기록의 `change_context`에서만 만든다.
 
-- 노드가 diff의 일부를 남기지 못하면(`change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`) 그 코드도 `limitations`에 든다.
+- 노드가 diff의 일부를 남기지 못하면(`change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`) 그 코드도 `limitations`에 든다. 지운 줄을 싣지 않은 파일이 있으면 이유마다 `removed_lines_withheld:<이유>`(`file_deleted`·`not_in_snapshot`·`secret_file`·`not_source`·`credential_pattern`·`high_entropy`)가, 지운 줄을 실었으면 `removed_lines_pattern_screened`가 든다.
 - `state`: `computed`(노드가 merge base부터 계산), `unavailable`(`unavailable`이 이유), `not_recorded`(변경 내용을 계산하지 않는 노드이거나 검토 요청이 없음).
 - `computed`이면 `merge_base`, `diff_sha256`, `files_changed`·`lines_added`·`lines_removed`, 요청이 실은 가장 작은 단계 `level`(`full`·`map`·`files`·`counts`·`none`)과 가장 많이 실은 파일 수 `files_listed`, 제목·설명 상태 `description`(`sent`·`truncated`·`withheld`·`none`), 실은 지운 줄 블록 수 `removed_blocks`. `limitations`는 기록의 변경 내용 제약(정렬)이다.
-- 발견마다 `change_relation`이 있다. `on_changed_lines`(`changed_lines` 범위이거나 PR이 지운 줄을 인용), `in_changed_file`(`changed_file`·`changed_file_other_lines`), `outside_change`(`elsewhere`). 위치에서 플랫폼이 정하며 모델의 서술은 쓰지 않는다. 지운 줄을 인용한 발견은 현재 줄이 바뀌지 않았어도 변경 줄의 발견이고 `items`에 든다. 합친 발견(`merged_findings`)에는 관계를 따로 적지 않는다. 남는 발견의 관계는 남는 발견 자신의 위치로 정한다.
+- 발견마다 `change_relation`이 있다. `on_changed_lines`(`changed_lines` 범위이거나 PR이 지운 줄을 인용), `in_changed_file`(`changed_file`·`changed_file_other_lines`), `outside_change`(`elsewhere`). 위치에서 플랫폼이 정하며 모델의 서술은 쓰지 않는다. 지운 줄을 인용한 발견은 현재 줄이 바뀌지 않았어도 변경 줄의 발견이고 `items`에 든다. 합친 발견(`merged_findings[]`)은 자기 근거 위치로 정한 `change_relation`을 따로 갖는다. 남는 발견의 관계와 PR 절의 범위·위치(`items`)는 자신과 합친 발견 중 변경에 가장 가까운 것(`on_changed_lines` > `in_changed_file` > `outside_change`)이고, 합친 발견이 정했으면 `change_relation_from`이 그 발견 ID다. Markdown·HTML·웹은 관계 뒤에 "합친 결과 ID의 근거 위치에서"를, 합친 결과 펼침에 그 결과의 관계를 보인다.
 - 지운 줄 근거는 `kind: removed`이고 위치·blob·발췌가 없으며 `removed`(merge base 쪽 경로·줄과 diff digest)를 갖는다. 스냅샷 위치(`locations`)에 넣지 않는다. 지운 줄을 인용한 발견은 [합치기](#같은-결함의-검토-결과-합치기)에 참여하지 않는다.
 - 종합 절의 PR 문단 뒤에 변경 범위 문장과 제약이 붙는다. Markdown·HTML·웹은 발견 상세에 변경과의 관계를 보인다. PR 설명 원문은 보고서에 싣지 않는다.
 - 읽을 때는 구조만 본다. 관계가 위치 규칙과 맞는지는 생성할 때만 바꿔 시험하는 규칙(`rules.changeRelation`)으로 확인한다(A107). builder 32 리비전은 `testdata/builder32`의 고정 출력대로 열린다.

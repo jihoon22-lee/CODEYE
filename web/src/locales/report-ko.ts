@@ -240,6 +240,7 @@ export const reportKo = {
   merged: '같은 결함으로 합친 다른 검토 범위의 결과',
   mergedCount: (n: number) => `${n}건`,
   changeRelation: 'PR 변경과의 관계',
+  changeRelationFrom: (id: string) => `합친 결과 ${id}의 근거 위치에서`,
   changeRelations: { on_changed_lines: 'PR이 바꾸거나 지운 줄', in_changed_file: 'PR이 바꾼 파일의 다른 줄', outside_change: 'PR이 바꾸지 않은 파일' },
   removedLines: (path: string, start: number, end: number) => `merge base ${path}:${start}-${end} (PR이 지운 줄)`,
   changeScope: {

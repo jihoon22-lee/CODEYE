@@ -56,8 +56,12 @@ export type Finding = {
   // this finding's evidence; the card shows it in a disclosure of its own.
   merged?: MergedFinding[];
   // Where the finding lies relative to a pull request's change (builder 33,
-  // pull-request reports only): derived by the platform from its locations.
+  // pull-request reports only): derived by the platform from its locations,
+  // the strongest among it and the findings folded into it.
   changeRelation?: 'on_changed_lines' | 'in_changed_file' | 'outside_change';
+  // The folded finding whose place gave changeRelation, when this finding's
+  // own place did not (findings[].change_relation_from).
+  changeRelationFrom?: string;
   // A supported AI review finding of a report with code (builder 31 on) none
   // of whose located code or document evidence shows text: the verdict is
   // the verification record's, but the lines it rests on are not visible.
@@ -74,6 +78,8 @@ export type MergedFinding = {
   // The folded finding's evidence places; counter marks those its verdict
   // cited against it.
   places: { path: string; start: number; end: number; counter: boolean }[];
+  // Its own relation to a pull request's change (builder 33 on).
+  changeRelation?: 'on_changed_lines' | 'in_changed_file' | 'outside_change';
 };
 export type Task = { key: string; status: string; reason: string | null; required?: boolean };
 export type GoTestFailure = { name?: string; path: string; line: number };
@@ -321,7 +327,7 @@ export function withoutLaterMarkers(limitations: string[], builder: unknown): st
 
 function finding(v: unknown, expandedDocuments: boolean, builder: unknown, includesCode = false): Finding {
   const f = object(v);
-  return {
+  return checkRelations({
     id: str(f.id),
     fingerprint: nullable(f.fingerprint),
     disposition: str(f.disposition),
@@ -362,7 +368,23 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown, inclu
     ...(f.lead_refinement == null ? {} : { refinement: leadRefinement(f.lead_refinement, str(f.id), builder) }),
     ...(f.merged_findings == null ? {} : { merged: mergedFindings(f.merged_findings, str(f.id), builder) }),
     ...(f.change_relation == null ? {} : { changeRelation: changeRelation(f.change_relation, builder) }),
-  };
+    ...(f.change_relation_from == null ? {} : { changeRelationFrom: str(f.change_relation_from) }),
+  });
+}
+
+// RELATION_RANK orders relations: the first is the closest to the change.
+const RELATION_RANK = { on_changed_lines: 0, in_changed_file: 1, outside_change: 2 } as const;
+
+// checkRelations checks a finding's relation against its folded findings,
+// as internal/report validates it: each folded finding of a finding with a
+// relation has its own, none closer than the finding's, and the source names
+// one of the same relation.
+function checkRelations<T extends Finding>(f: T): T {
+  const merged = f.merged ?? [];
+  if (merged.some(m => (m.changeRelation == null) !== (f.changeRelation == null) ||
+    (f.changeRelation != null && m.changeRelation != null && RELATION_RANK[m.changeRelation] < RELATION_RANK[f.changeRelation]))) invalid();
+  if (f.changeRelationFrom != null && !merged.some(m => m.id === f.changeRelationFrom && m.changeRelation === f.changeRelation)) invalid();
+  return f;
 }
 
 // mergedFindings reads the findings folded into an investigation finding
@@ -378,7 +400,8 @@ function mergedFindings(v: unknown, id: string, builder: unknown): NonNullable<F
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || (start as number) < 1 || (end as number) < (start as number)) invalid();
       return { path: str(l.path), start: start as number, end: end as number, counter: counter.has(str(item.id)) };
     });
-    const item = { id: str(x.id), task: str(x.task_key), severity: str(x.severity), title: str(x.title), condition: str(x.condition), impact: str(x.impact), places };
+    const item = { id: str(x.id), task: str(x.task_key), severity: str(x.severity), title: str(x.title), condition: str(x.condition), impact: str(x.impact), places,
+      ...(x.change_relation == null ? {} : { changeRelation: changeRelation(x.change_relation, builder) }) };
     const slot = /^review_(?:(s[0-9]{3})_)?investigate_[0-9]+$/.exec(item.id);
     if (!slot || item.task !== (slot[1] ? 'review.investigate.' + slot[1] : 'review.investigate') || item.id === id || places.length === 0 ||
       item.title.trim() === '' || item.condition.trim() === '' || item.impact.trim() === '') invalid();

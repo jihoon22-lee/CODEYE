@@ -201,6 +201,7 @@ var koSectionLabels = map[string]string{
 	"finding.lead_refinement":           "단서 후속 조사가 고친 후보",
 	"finding.merged":                    "같은 결함으로 합친 다른 검토 범위의 결과",
 	"finding.change_relation":           "PR 변경과의 관계",
+	"finding.change_relation_from":      "합친 결과 %s의 근거 위치에서",
 	"change_relation.on_changed_lines":  "PR이 바꾸거나 지운 줄",
 	"change_relation.in_changed_file":   "PR이 바꾼 파일의 다른 줄",
 	"change_relation.outside_change":    "PR이 바꾸지 않은 파일",

@@ -107,6 +107,19 @@ func changeRelationOf(scope string) string {
 	return RelationOutsideChange
 }
 
+// relationRank orders relations: the first is the closest to the change.
+func relationRank(rel string) int {
+	switch rel {
+	case RelationOnChangedLines:
+		return 0
+	case RelationInChangedFile:
+		return 1
+	case RelationOutsideChange:
+		return 2
+	}
+	return 3
+}
+
 // States of PullRequestChange.
 const (
 	// ChangeComputed: the node computed the change from the merge base.
@@ -241,8 +254,23 @@ func validateChangeRelation(r Report, f Finding) error {
 		return invalidf("finding %s has removed evidence before builder %d", f.ID, ChangeScopeSince)
 	}
 	want := since && r.PullRequest != nil
-	if want != (f.ChangeRelation != "") || (want && !slices.Contains([]string{RelationOnChangedLines, RelationInChangedFile, RelationOutsideChange}, f.ChangeRelation)) {
+	if want != (f.ChangeRelation != "") || (want && relationRank(f.ChangeRelation) > 2) {
 		return invalidf("finding %s change relation is invalid", f.ID)
+	}
+	// Each folded finding has its own relation; the finding's is the
+	// strongest of them and its own, and names the folded finding that gave
+	// it when its own place did not.
+	from := f.ChangeRelationFrom == ""
+	for _, m := range f.MergedFindings {
+		if want != (m.ChangeRelation != "") || (want && (relationRank(m.ChangeRelation) > 2 || relationRank(m.ChangeRelation) < relationRank(f.ChangeRelation))) {
+			return invalidf("finding %s: merged finding %s change relation is invalid", f.ID, m.ID)
+		}
+		if m.ID == f.ChangeRelationFrom && m.ChangeRelation == f.ChangeRelation {
+			from = true
+		}
+	}
+	if !from || (!want && f.ChangeRelationFrom != "") {
+		return invalidf("finding %s change relation source is invalid", f.ID)
 	}
 	return nil
 }
@@ -409,7 +437,31 @@ func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[strin
 			best = ScopeChangedLines
 		}
 		if change != nil {
+			// The folded findings keep their own relation; the one that stays
+			// takes the strongest, and its place, naming the folded finding
+			// that gave it.
+			from := ""
+			merged := slices.Clone(f.MergedFindings)
+			for k, m := range merged {
+				mbest, mpath, mline := ScopeElsewhere, "", 0
+				for _, e := range m.Evidence {
+					if e.Location == nil {
+						continue
+					}
+					if sc := idx.scope(e.Location.Path, e.Location.StartLine, e.Location.EndLine); mpath == "" || scopeRank(sc) < scopeRank(mbest) {
+						mbest, mpath, mline = sc, e.Location.Path, e.Location.StartLine
+					}
+				}
+				merged[k].ChangeRelation = changeRelationOf(mbest)
+				if relationRank(changeRelationOf(mbest)) < relationRank(changeRelationOf(best)) {
+					best, path, line, from = mbest, mpath, mline, m.ID
+				}
+			}
+			if merged != nil {
+				r.Findings[i].MergedFindings = merged
+			}
 			r.Findings[i].ChangeRelation = changeRelationOf(best)
+			r.Findings[i].ChangeRelationFrom = from
 		}
 		s.Findings.add(best)
 		if best == ScopeChangedLines || best == ScopeChangedFile {

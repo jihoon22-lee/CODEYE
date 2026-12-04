@@ -55,6 +55,31 @@ describe('pull-request change scope', () => {
     expect(() => parseAnalysisReport(placed, placed.run_id)).toThrow();
   });
 
+  // A folded finding keeps its own relation; the finding that stays has the
+  // strongest and names the folded finding whose place gave it.
+  it('shows the relation a folded finding gave and checks it', () => {
+    function folded(relation: string, from?: string): Doc {
+      const doc = built();
+      const f = doc.findings.find((x: Doc) => x.id === 'review_investigate_1');
+      f.merged_findings = [{ id: 'review_s001_investigate_1', task_key: 'review.investigate.s001', title: '같은 결함', condition: '조건', impact: '영향', severity: 'medium',
+        evidence: [{ id: 'e1', kind: 'code', location: { snapshot_id: doc.inputs.snapshot_id, path: 'gateway.go', start_line: 10, end_line: 11 }, blob_sha256: 'a'.repeat(64) }],
+        counterevidence_ids: [], change_relation: relation }];
+      if (from) f.change_relation_from = from;
+      return doc;
+    }
+    const doc = folded('on_changed_lines', 'review_s001_investigate_1');
+    const f = parseAnalysisReport(doc, doc.run_id).findings.find(x => x.id === 'review_investigate_1')!;
+    expect(f.changeRelationFrom).toBe('review_s001_investigate_1');
+    expect(f.merged?.[0].changeRelation).toBe('on_changed_lines');
+    render(<FindingCard f={f} />);
+    expect(document.querySelector('[data-change-relation-from="review_s001_investigate_1"]')?.textContent)
+      .toBe(`${t.changeRelations.on_changed_lines} · ${t.changeRelationFrom('review_s001_investigate_1')}`);
+    for (const bad of [folded('on_changed_lines', 'review_s009_investigate_1'), folded('in_changed_file', 'review_s001_investigate_1'), folded('')]) {
+      if (bad.findings[1].merged_findings[0].change_relation === '') delete bad.findings[1].merged_findings[0].change_relation;
+      expect(() => parseAnalysisReport(bad, bad.run_id)).toThrow();
+    }
+  });
+
   it('leaves a report of another run as it was', () => {
     const doc = { ...structuredClone(sectioned), demo: false } as Doc;
     const report = parseAnalysisReport(doc, doc.run_id);

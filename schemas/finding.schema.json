@@ -27,7 +27,8 @@
     "lead_refinement": {"type": "object", "additionalProperties": false, "required": ["task_key", "candidate_id", "lead", "original_title"],
       "description": "단서 후속 조사가 고친 조사 후보(생성기 26부터): 후속 조사 task, 고치기 전 조사 후보 ID, 고친 근거가 된 단서, 원래 후보의 제목(모델 서술, 코드 미포함 내보내기에서는 생략 문구). 원래 후보의 글 전체는 후속 조사 기록의 lead_followup.dispositions[].original에 있다.",
       "properties": {"task_key": {"type": "string", "pattern": "^review\\.leads(\\.s[0-9]{3})?$"}, "candidate_id": {"type": "string", "pattern": "^investigate_[1-9][0-9]*$"}, "lead": {"type": "string", "pattern": "^lead_[1-9]$"}, "original_title": {"type": "string", "minLength": 1}}},
-    "change_relation": {"enum": ["on_changed_lines", "in_changed_file", "outside_change"], "description": "pull request 보고서(생성기 33부터)에서 이 발견과 변경의 관계. 플랫폼이 위치로 정한다(docs/REPORT.md#변경-범위). 지운 줄을 인용하면 on_changed_lines다. 다른 보고서에는 없다."},
+    "change_relation": {"enum": ["on_changed_lines", "in_changed_file", "outside_change"], "description": "pull request 보고서(생성기 33부터)에서 이 발견과 변경의 관계. 플랫폼이 위치로 정한다(docs/REPORT.md#변경-범위). 지운 줄을 인용하면 on_changed_lines다. merged_findings가 있으면 이 발견과 합친 발견 중 변경에 가장 가까운 관계(on_changed_lines, in_changed_file, outside_change 순)다. 다른 보고서에는 없다."},
+    "change_relation_from": {"type": "string", "pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$", "description": "change_relation을 이 발견 자신의 위치가 아니라 합친 발견의 근거 위치가 정했을 때 그 합친 발견의 ID(merged_findings의 한 항목, 같은 관계). 자신의 위치가 정했으면 없다."},
     "merged_findings": {"type": "array", "minItems": 1,
       "description": "같은 결함으로 이 발견에 합친 다른 검토 범위의 AI 검토 발견(생성기 32부터, docs/REPORT.md#같은-결함의-검토-결과-합치기). ID 순이다. 각 항목은 그 발견의 제목·조건·영향(모델 서술, 코드 미포함 내보내기에서는 생략 문구), 근거 항목과 위치(발췌 없음), 반대 근거를 따로 싣는다. 이 발견의 evidence·counterevidence_ids·locations에는 섞지 않는다. 코드 미포함 내보내기는 식별과 근거 위치의 기호 이름을 싣지 않는다.",
       "items": {"type": "object", "additionalProperties": false, "required": ["id", "task_key", "title", "condition", "impact", "severity", "evidence", "counterevidence_ids"],
@@ -37,7 +38,8 @@
           "evidence": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["id", "kind", "location", "blob_sha256"],
             "properties": {"id": {"type": "string", "minLength": 1}, "kind": {"enum": ["code", "document"]}, "location": {"$ref": "#/$defs/location"}, "blob_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}},
           "counterevidence_ids": {"$ref": "#/$defs/ids"},
-          "fingerprint": {"type": "string", "pattern": "^fp2:[0-9a-f]{64}$"}, "fingerprint_basis": {"$ref": "#/$defs/fingerprintBasis"}}}},
+          "fingerprint": {"type": "string", "pattern": "^fp2:[0-9a-f]{64}$"}, "fingerprint_basis": {"$ref": "#/$defs/fingerprintBasis"},
+          "change_relation": {"enum": ["on_changed_lines", "in_changed_file", "outside_change"], "description": "pull request 보고서(생성기 33부터)에서 합친 발견 자신의 근거 위치와 변경의 관계."}}}},
     "recommendation": {"type": "object", "additionalProperties": false, "required": ["summary", "tradeoffs"], "properties": {"summary": {"type": "string", "minLength": 1}, "tradeoffs": {"$ref": "#/$defs/strings"}}},
     "verification": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
     "limitations": {"$ref": "#/$defs/strings"}
@@ -47,6 +49,7 @@
     {"if": {"required": ["fingerprint_basis"]}, "then": {"required": ["fingerprint"], "properties": {"fingerprint": {"pattern": "^fp2:[0-9a-f]{64}$"}}}},
     {"if": {"required": ["disposition_version"]}, "then": {"required": ["fingerprint_basis"], "properties": {"disposition": {"not": {"const": "open"}}}}},
     {"if": {"required": ["lead_refinement"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}}}},
+    {"if": {"required": ["change_relation_from"]}, "then": {"required": ["change_relation", "merged_findings"]}},
     {"if": {"required": ["merged_findings"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}, "validation": {"enum": ["supported", "inconclusive"]}}}}
   ],
   "$defs": {
