@@ -1,0 +1,142 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-PY-09",
+ "split": "holdout",
+ "language": "python",
+ "kind": "real_fix",
+ "category": "boundary_correctness",
+ "family": "inclusive-window-used-as-minimum-gap",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/amdw/fixtures",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "b4bcc702870e32b81fa8fa295e91a9dd79a7250b"
+ },
+ "after": {
+  "commit": "6d3d82498c5dd56e8f3670edbf8737c90c92e7d8"
+ },
+ "fix_diff": "diffs/PD-PY-09.diff",
+ "fix_commit_url": "https://github.com/amdw/fixtures/commit/6d3d82498c5dd56e8f3670edbf8737c90c92e7d8",
+ "trees": {
+  "before": {
+   "digest": "cf96b957c51d3e9095470bb9dbc8d62de653ac97b35865d8dc8987d3b74da773",
+   "scope_lines": 2631,
+   "scope_files": 10,
+   "files": 46
+  },
+  "after": {
+   "digest": "b1750de1b299506f8b84fb7af1582837f8fa00ca284f4c002005bb7ec18b89a6",
+   "scope_lines": 2634,
+   "scope_files": 10,
+   "files": 46
+  }
+ },
+ "label": {
+  "trigger": "A team has two candidate match dates whose distance equals the configured minimum gap, for example weekly home dates with the default gap of seven days, or a home and a return fixture between two teams pinned one week apart.",
+  "expected_impact": "The solver groups each team's dates with a window helper whose bound is inclusive and passes the minimum gap itself as the window size, so two dates exactly that many days apart fall into one window and may hold at most one match between them. The enforced minimum becomes one day longer than configured: weekly fixtures cannot be scheduled for the same team in consecutive weeks, and a set of fixed fixtures exactly one gap apart is rejected as infeasible.",
+  "positive_locations": [
+   {
+    "path": "fmodel.py",
+    "symbol": "solve",
+    "anchors": {
+     "start": "for team_vars_by_date in vars_by_team_date.values():",
+     "end": "model.add(cp_model.LinearExpr.Sum(window_vars) <= 1)"
+    },
+    "start_line": 325,
+    "end_line": 329
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "fmodel.py",
+    "symbol": "date_windows",
+    "anchors": {
+     "start": "def date_windows(dates: Collection[date], window_days: int) -> list[frozenset[date]]:",
+     "end": "if (dates[j] - d).days <= window_days:"
+    },
+    "start_line": 171,
+    "end_line": 178,
+    "note": "The helper adds every later date whose distance is less than or equal to the window size, so the window size is the largest distance that still counts as too close."
+   },
+   {
+    "path": "genfixtures.py",
+    "symbol": "_MIN_MATCH_GAP_DAYS",
+    "anchors": {
+     "start": "_MIN_MATCH_GAP_DAYS = 7"
+    },
+    "start_line": 159,
+    "end_line": 159,
+    "note": "The generator configures a minimum gap of seven days for weekly club dates, which is the case the inclusive bound turns into a two-week minimum."
+   },
+   {
+    "path": "fmodel.py",
+    "symbol": "Parameters.min_gap_days",
+    "anchors": {
+     "start": "min_gap_days: int = 7"
+    },
+    "start_line": 135,
+    "end_line": 135,
+    "note": "The parameter is a minimum gap between a team's matches, and the spec loader passes a user value straight into it."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Dates closer than the configured gap are still kept apart on both revisions; only the exact-gap pair changes, so solver runs on dates that never sit exactly one gap apart look correct."
+   }
+  ],
+  "fix_summary": "Pass the configured gap minus one as the window size, so dates exactly the minimum gap apart lie in different windows while anything closer still shares one.",
+  "distinctive_tokens": [
+   "two-week minimum for weekly dates",
+   "exact-gap pair forced apart"
+  ]
+ },
+ "check": {
+  "summary": "The two unit tests added by the fix commit, copied into a small module: two fixed reverse fixtures of one club pair exactly the minimum gap apart must be returned by the solver, and a pair one day closer must still be rejected; the module fails when the first is reported infeasible; setup installs the pinned ortools release (with its dependencies) into the check home with pip.",
+  "setup": [
+   [
+    "{python}",
+    "-m",
+    "pip",
+    "install",
+    "--quiet",
+    "--disable-pip-version-check",
+    "--no-input",
+    "--target",
+    "{home}/deps",
+    "ortools==9.15.6755"
+   ]
+  ],
+  "argv": [
+   "{python}",
+   "-m",
+   "pytest",
+   "-q",
+   "-p",
+   "no:cacheprovider",
+   "min_gap_check_test.py"
+  ],
+  "cwd": ".",
+  "env": {
+   "PYTHONPATH": "{home}/deps"
+  },
+  "failure_signature": "FAILED min_gap_check_test.py",
+  "timeout_seconds": 900,
+  "files": [
+   {
+    "path": "min_gap_check_test.py",
+    "source": "checks/PD-PY-09/min_gap_check_test.py"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks --network with /usr/bin/python3 (3.14.4) and pytest 9.0.2; setup installs ortools 9.15.6755 and its dependencies into the check home with pip from PyPI. before=violation (the exact-gap test fails as infeasible while the one-day-closer test passes), after=pass (both pass). The two tests are the ones the fix commit added to model_test.py, moved into a small module. Selected under the first merge-date criterion (merged 2026-08-24).",
+  "toolchain": "Python 3.14.4 (/usr/bin/python3), pytest 9.0.2, ortools 9.15.6755 via pip",
+  "before": "violation",
+  "after": "pass"
+ }
+}
