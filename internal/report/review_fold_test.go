@@ -197,6 +197,7 @@ func TestFoldedFindingsValidation(t *testing.T) {
 		"counter not evidence":  func(r *Report) { r.Findings[at].MergedFindings[0].CounterevidenceIDs = []string{"ev_missing"} },
 		"no identity with code": func(r *Report) { r.Findings[at].MergedFindings[0].Fingerprint = "" },
 		"empty":                 func(r *Report) { r.Findings[at].MergedFindings = []MergedFinding{} },
+		"on a refuted finding":  func(r *Report) { r.Findings[at].Validation = ValidationRefuted },
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := storedExample(t, "testdata/report-folded.json")

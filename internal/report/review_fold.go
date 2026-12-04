@@ -288,7 +288,8 @@ func validateMergedFindings(r Report, x *rules) error {
 			continue
 		}
 		own := investigateFindingID.FindStringSubmatch(f.ID)
-		if !builderAtLeast(r.Builder.Version, MergedSince) || own == nil || len(f.MergedFindings) == 0 {
+		if !builderAtLeast(r.Builder.Version, MergedSince) || own == nil || len(f.MergedFindings) == 0 ||
+			(f.Validation != ValidationSupported && f.Validation != ValidationInconclusive) {
 			return invalidf("finding %s: merged findings are invalid", f.ID)
 		}
 		evidence := map[string]bool{}

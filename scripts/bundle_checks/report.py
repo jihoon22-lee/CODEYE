@@ -170,6 +170,44 @@ SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 TRIAGE_FINDING_ID = re.compile(r"^review_t[0-9]{3}_")
 
 
+def check_merged_finding_contracts(validators: dict, folded: dict) -> int:
+    """Findings folded into another one (findings[].merged_findings, builder 32,
+    internal/report/testdata/report-folded.json): the report and its folds
+    validate, every merged finding's evidence is in the finding that shows it
+    and no merged ID is listed as a finding; a fold in a builder 31 report, on
+    a finding that is no investigation candidate or not verified, or with a
+    malformed record is invalid. Returns the negative cases run."""
+    check_report_schema = validators["report.schema.json"].validate
+    check_report_schema(folded)
+    check_report(folded, ROOT / "fixtures/modules/slices/input")
+    ids = {f["id"] for f in folded["findings"]}
+    carriers = [f for f in folded["findings"] if f.get("merged_findings")]
+    ensure(carriers, "The folded fixture folds nothing")
+    for f in carriers:
+        evidence = {e["id"] for e in f["evidence"]}
+        for m in f["merged_findings"]:
+            ensure(m["id"] not in ids and set(m["evidence_ids"]) <= evidence and set(m["counterevidence_ids"]) <= set(m["evidence_ids"]),
+                   "A merged finding is listed or cites evidence its finding lacks")
+    carrier = carriers[0]["id"]
+
+    def changed(change) -> dict:
+        out = copy.deepcopy(folded)
+        change(out, next(f for f in out["findings"] if f["id"] == carrier))
+        return out
+
+    cases = {
+        "merged findings in a builder 31 report": changed(lambda r, f: r["builder"].update(version="31")),
+        "merged findings on a refuted finding": changed(lambda r, f: f.update(validation="refuted")),
+        "merged findings on a triage finding": changed(lambda r, f: f.update(id="review_t001_triage_1")),
+        "merged finding of no investigation task": changed(lambda r, f: f["merged_findings"][0].update(task_key="review.verify.s001")),
+        "merged finding without evidence": changed(lambda r, f: f["merged_findings"][0].update(evidence_ids=[])),
+        "empty merged findings": changed(lambda r, f: f.update(merged_findings=[])),
+    }
+    for name, report in cases.items():
+        expect_invalid(name, check_report_schema, report)
+    return len(cases)
+
+
 def marker_in_effect(version: object, since: int) -> bool:
     """Mirror of Report.withoutLaterMarkers: a builder before `since` drops the code from the findings.
     A version that is not an integer is left untouched there, so its markers count."""
