@@ -1820,7 +1820,7 @@ PR이 아닌 요청이 이 브랜치 전과 바이트 단위로 같다는 비용
 | 항목 | 내용 |
 |---|---|
 | 날짜 | 2026-12-04 |
-| 빌드 | 실행한 커밋은 `32544b0c6bf78bbbf3400a6cd6d56b1b57dfa066`(작업 트리 깨끗함, `-tags codeye_fixture` 시험 빌드)이다. 이 커밋은 저장소에 올라가지 않았다. 지운 줄 선별 시험의 입력으로 쓴 공개 문서의 예시 키 모양 문자열 하나를 GitHub의 push 보호가 막아, 올리기 전에 그 문자열을 두 조각으로 이어 쓰도록 고친 같은 커밋 `f1708993287bc1f2651aaa44da702f536278ce64`를 올렸다. 두 커밋의 차이는 시험 파일 `internal/worker/review/change_test.go`의 한 줄뿐이고(실행 때의 문자열 값은 같다) 실행 파일·검토 지침·사례에는 차이가 없다. 실행한 커밋은 올라가지 않았으므로 이 대조를 저장소만으로 다시 확인할 수는 없다 |
+| 빌드 | 실행한 커밋은 `32544b0c6bf78bbbf3400a6cd6d56b1b57dfa066`(작업 트리 깨끗함, `-tags codeye_fixture` 시험 빌드)이다. 이 커밋은 저장소에 없다. 지운 줄 선별 시험의 입력으로 적었던 키 모양의 문자열(공개 문서의 예시와 시험용 값)을 공개 저장소의 이력에 남기지 않으려고, 그 문자열을 지어낸 값으로 바꿔 두 조각으로 이어 쓴 같은 커밋 `683de95ac8e5c2b333b54f282dc0e51f5270a164`를 올렸다. 두 커밋의 차이는 시험 파일 `internal/worker/review/change_test.go`뿐이고 실행 파일·검토 지침·사례에는 차이가 없다. 실행한 커밋이 저장소에 없으므로 이 대조를 저장소만으로 다시 확인할 수는 없다. 실행 뒤에 지운 줄의 생성된 값 선별을 더 엄격하게 고쳤다([A109](DECISIONS.md)의 5). 고친 빌드와 고치기 전 빌드로 다섯 사례를 가짜 모델로 돌려 모델 요청을 비교했고 같았다(10개 대 10개, 한쪽에만 있는 요청 없음). 이 사례들의 지운 줄에는 새 규칙에 걸리는 값이 없다 |
 | 검토 지침 팩 | 2.13.0, 전체 digest `d7dbd89eb20a8516301a0146fa6cf407264495d5a92054ea25cffa3a8d2ed724`. 모든 사례의 investigate·verify 호출이 변경 지침을 붙인 PR용 선택(investigate `c10d3b8fe4b4`, verify `5d6417c01ec0`)이었다 |
 | 모델과 설정 | `claude-sonnet-5-5`, 제품 기본값(effort를 보내지 않음, 직접 읽기 꺼짐). relay 장부의 effort는 `low`다 |
 | 사례 | P01~P05, 사례마다 한 번. 가짜 GitHub API와 로컬 Git mirror 위의 pull request run이다([pull request 사례의 실행 방식](EVALUATION.md#회귀-집합-실행)). 분석기는 gitleaks·go vet·gofmt·errcheck·Staticcheck가 실행됐고 jscpd·lizard·opengrep은 `tool_not_configured`(`unsupported`)였다 |
