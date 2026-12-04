@@ -41,6 +41,17 @@ import (
 // only that mark to the configuration. A file counts as read
 // (BaseScanRun.Read) only when its mark is reported on its last line; the
 // mark reports are not findings.
+//
+// The mark shows that the last piece of a file was read, not that every
+// match in it was seen: gitleaks 8.30.1 reads a file in pieces
+// (sources/file.go: a read of up to 100,000 bytes, then up to 25,000 more
+// bytes until a blank line, common.go readUntilSafeBoundary) and does not
+// report a match across a cut. A file of at most pieceBytes, its mark
+// included, is one piece: the first read takes it whole from the open
+// file (Fragments identifies archives by name, so nothing reads before
+// it). So the acquisition writes no larger file (MaxFileBytes), a larger
+// marked file never counts as read, and a version outside the tested
+// series, whose pieces may differ, is not a scan.
 
 var _ analysis.TreeScanner = (*Analyzer)(nil)
 
@@ -52,6 +63,20 @@ const treeStdoutLimit = 4 << 20
 
 // readMarkRule is the rule ID of the read mark.
 const readMarkRule = "codeye-read-mark"
+
+// pieceBytes is the first read of a file by the tested gitleaks
+// (defaultBufferSize of sources/file.go in 8.30.1).
+const pieceBytes = 100_000
+
+// markLineBytes bounds what markTree appends: a newline, the mark
+// ("codeyereadmark" and 32 hex digits) and its newline.
+const markLineBytes = 1 + 14 + 32 + 1
+
+// treeSeries is the gitleaks series whose pieces pieceBytes describes.
+const treeSeries = "8.30."
+
+// MaxFileBytes implements analysis.TreeScanner.
+func (a *Analyzer) MaxFileBytes() int64 { return pieceBytes - markLineBytes }
 
 // readMarkConfig is the scan configuration: Config and the read-mark rule.
 func readMarkConfig(mark string) string {
@@ -68,7 +93,8 @@ func newReadMark() (string, error) {
 }
 
 // markTree appends the mark on a line of its own to every regular file of
-// tree, and returns the line it is on by tree path.
+// tree, and returns the line it is on by tree path; the line is 0 for a
+// file that the mark makes larger than one piece (never read whole).
 func markTree(tree, mark string) (map[string]int, error) {
 	lines := map[string]int{}
 	err := filepath.WalkDir(tree, func(p string, d fs.DirEntry, err error) error {
@@ -103,6 +129,9 @@ func markTree(tree, mark string) (map[string]int, error) {
 			werr = cerr
 		}
 		lines[filepath.ToSlash(rel)] = n
+		if len(data)+len(add) > pieceBytes {
+			lines[filepath.ToSlash(rel)] = 0
+		}
 		return werr
 	})
 	return lines, err
@@ -182,6 +211,10 @@ func (a *Analyzer) ScanTree(ctx context.Context, runner executor.Runner, work, t
 		return out
 	}
 	out.Version = version
+	if !strings.HasPrefix(version, treeSeries) {
+		out.Failed = source.BaseScanFailed
+		return out
+	}
 	if left() <= 0 {
 		out.Failed = source.BaseTimeBudget
 		return out
@@ -221,7 +254,7 @@ func (a *Analyzer) ScanTree(ctx context.Context, runner executor.Runner, work, t
 			out.Failed, out.Hits = source.BaseScanFailed, nil
 			return out
 		}
-		if f.StartLine == line && f.EndLine == line {
+		if line > 0 && f.StartLine == line && f.EndLine == line {
 			// Elsewhere (a file cut short, say) the mark shows nothing.
 			read[p] = true
 		}

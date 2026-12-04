@@ -30,6 +30,10 @@ import (
 // removed lines. Only an unconfirmed process cleanup is ErrRecoveryRequired,
 // as for every git step.
 
+// removeScanTree removes the scan's work directory (a variable for the
+// tests of a tree that cannot be removed).
+var removeScanTree = Remove
+
 // BaseScanFile is the scan result of a snapshot, beside the change context.
 const BaseScanFile = "change-base-scan.json"
 
@@ -54,7 +58,9 @@ const (
 	// BaseTimeBudget: the scan's own deadline passed.
 	BaseTimeBudget = "time_budget"
 	// BaseSizeBudget: the file, or all files together, passed the scan's
-	// size budget, or reading the base objects passed its fetch budget.
+	// size budget (a file also when the analyzer would not read it as one
+	// piece, BaseScanner.MaxFileBytes), or reading the base objects passed
+	// its fetch budget.
 	BaseSizeBudget = "size_budget"
 	// BaseBlobUnavailable: git could not read the file at the merge base.
 	BaseBlobUnavailable = "blob_unavailable"
@@ -118,6 +124,10 @@ type BaseScanner interface {
 	// Reads reports whether the analyzer reads a file at path p of a tree
 	// it scans.
 	Reads(p string) bool
+	// MaxFileBytes is the largest file the analyzer reads as one piece, so
+	// that no match can fall across a cut; a larger base file is not
+	// written and not scanned (BaseSizeBudget).
+	MaxFileBytes() int64
 	// Scan scans tree (inside work, its own scratch directory) within
 	// timeout.
 	Scan(ctx context.Context, work, tree string, timeout time.Duration) BaseScanRun
@@ -208,7 +218,7 @@ func BaseCandidates(c *ChangeContext) []string {
 // scan stopped by a budget, without a scanner or with a failed analyzer
 // ends with the files not scanned; only an unconfirmed cleanup is
 // ErrRecoveryRequired (uncertain is called).
-func scanBase(ctx context.Context, runner gitRunner, uncertain func(), c *ChangeContext, root string, scanner BaseScanner, b baseLimits) (*BaseScan, error) {
+func scanBase(ctx context.Context, runner gitRunner, uncertain func(), c *ChangeContext, root string, scanner BaseScanner, b baseLimits) (result *BaseScan, failure error) {
 	out := &BaseScan{SchemaVersion: BaseScanVersion, ChangeDigest: c.Digest, Files: []BaseScanEntry{}}
 	paths := BaseCandidates(c)
 	for _, p := range paths {
@@ -292,7 +302,7 @@ func scanBase(ctx context.Context, runner gitRunner, uncertain func(), c *Change
 		case err != nil || size < 0:
 			out.Files[i].Reason = BaseBlobUnavailable
 			continue
-		case size > b.file || total+size > b.text:
+		case size > b.file || size > scanner.MaxFileBytes() || total+size > b.text:
 			out.Files[i].Reason = BaseSizeBudget
 			continue
 		}
@@ -311,10 +321,13 @@ func scanBase(ctx context.Context, runner gitRunner, uncertain func(), c *Change
 	tree := filepath.Join(work, "tree")
 	keep := false
 	defer func() {
-		if !keep {
-			// An unconfirmed cleanup keeps the tree for inspection, as the
-			// acquisition keeps its root.
-			_ = Remove(work)
+		// An unconfirmed cleanup keeps the tree for inspection, as the
+		// acquisition keeps its root (with the bare repository) marked
+		// recovery-required. Otherwise base text must not stay beside the
+		// snapshot unnoticed: a tree that cannot be removed fails the
+		// acquisition, whose own cleanup removes its root.
+		if !keep && removeScanTree(work) != nil && failure == nil {
+			result, failure = nil, ErrUnavailable
 		}
 	}()
 	if os.Mkdir(work, 0700) != nil || os.Mkdir(tree, 0700) != nil {

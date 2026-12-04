@@ -18,6 +18,7 @@ import (
 type recordingScanner struct {
 	skip    string
 	unread  string
+	max     int64
 	marker  string
 	run     BaseScanRun
 	block   bool
@@ -27,6 +28,13 @@ type recordingScanner struct {
 }
 
 func (r *recordingScanner) Reads(p string) bool { return p != r.skip }
+
+func (r *recordingScanner) MaxFileBytes() int64 {
+	if r.max == 0 {
+		return 1 << 30
+	}
+	return r.max
+}
 
 func (r *recordingScanner) Scan(ctx context.Context, work, tree string, timeout time.Duration) BaseScanRun {
 	r.seen, r.workDir, r.timeout = map[string]string{}, work, timeout
@@ -211,6 +219,29 @@ func TestBaseScanCleanNeedsProofOfReading(t *testing.T) {
 	}
 }
 
+// TC-816: a base file larger than the analyzer reads as one piece is not
+// written for it and ends not scanned (size_budget): a match across a cut
+// of its pieces would go unreported while the rest reads clean.
+func TestBaseScanSkipsFilesLargerThanOnePiece(t *testing.T) {
+	root, data, base, head := baseScanRepo(t, "plain")
+	oldName := "package old\n\nconst Name = \"stay\"\nconst Other = 1\n"
+	sc := &recordingScanner{max: int64(len(oldName))}
+	s, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), baseScanOptions(t, root, base, head, sc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if _, ok := sc.seen["keep.go"]; ok || len(sc.seen) != 2 {
+		t.Fatalf("written %v", sc.seen)
+	}
+	if f := entryOf(s.BaseScan, "keep.go"); f.State != BaseNotScanned || f.Reason != BaseSizeBudget {
+		t.Fatalf("a file over one piece %+v", f)
+	}
+	if f := entryOf(s.BaseScan, "old/name.go"); f.State != BaseClean {
+		t.Fatalf("a file of one piece %+v", f)
+	}
+}
+
 // TC-801: without a secrets analyzer, past the scan's own budgets or when
 // the analyzer fails, the acquisition keeps its snapshot and every file
 // is not scanned with the reason; only an unconfirmed cleanup is
@@ -279,6 +310,8 @@ func TestBaseScanNeverFailsTheAcquisition(t *testing.T) {
 type uncertainScanner struct{}
 
 func (uncertainScanner) Reads(string) bool { return true }
+
+func (uncertainScanner) MaxFileBytes() int64 { return 1 << 30 }
 func (uncertainScanner) Scan(context.Context, string, string, time.Duration) BaseScanRun {
 	return BaseScanRun{Uncertain: true, Failed: BaseTimeBudget}
 }
@@ -307,5 +340,22 @@ func TestBaseScanValidation(t *testing.T) {
 		if b.Validate(d) == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// TC-801: base text never stays beside a snapshot unnoticed: a scan tree
+// that cannot be removed fails the acquisition, and its cleanup removes
+// the acquisition's root with the tree.
+func TestBaseScanTreeThatStaysFailsTheAcquisition(t *testing.T) {
+	root, data, base, head := baseScanRepo(t, "plain")
+	removeScanTree = func(string) error { return errors.New("cannot remove") }
+	t.Cleanup(func() { removeScanTree = Remove })
+	sc := &recordingScanner{}
+	_, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), baseScanOptions(t, root, base, head, sc))
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(sc.workDir); !os.IsNotExist(err) {
+		t.Fatalf("the scan tree stayed: %v", err)
 	}
 }

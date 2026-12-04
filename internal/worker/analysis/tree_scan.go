@@ -17,6 +17,9 @@ type TreeScanner interface {
 	// Reads reports whether the analyzer reads a file at path p of a tree
 	// it scans.
 	Reads(p string) bool
+	// MaxFileBytes is the largest file it reads as one piece
+	// (source.BaseScanner).
+	MaxFileBytes() int64
 	// ScanTree scans tree, inside work (a scratch directory it may write),
 	// within timeout.
 	ScanTree(ctx context.Context, runner executor.Runner, work, tree string, timeout time.Duration) source.BaseScanRun

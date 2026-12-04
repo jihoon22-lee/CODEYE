@@ -148,6 +148,8 @@ type treeScanner struct {
 
 func (t treeScanner) Reads(p string) bool { return t.scanner.Reads(p) }
 
+func (t treeScanner) MaxFileBytes() int64 { return t.scanner.MaxFileBytes() }
+
 func (t treeScanner) Scan(ctx context.Context, work, tree string, timeout time.Duration) source.BaseScanRun {
 	t.onStart()
 	return t.scanner.ScanTree(ctx, t.runner, work, tree, timeout)

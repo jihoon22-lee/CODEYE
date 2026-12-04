@@ -46,7 +46,7 @@ for f in $(find . -type f | sort); do
   f=${f#./}
   [ -r "$f" ] || continue
   [ "$(head -c 2 "$f")" = PK ] && continue
-  [ "$(wc -c < "$f")" -gt 4096 ] && continue
+  [ "$(wc -c < "$f")" -gt ${SKIPOVER:-4096} ] && continue
   line=$(grep -n ` + treeMarker + ` "$f" | head -n 1 | cut -d: -f1)
   [ -n "$line" ] && record fake-rule "$f" "$line"
   line=$(grep -n "$mark" "$f" | cut -d: -f1)
@@ -69,6 +69,15 @@ func fakeGitleaks(t *testing.T, version, scan string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// MaxFileBytesOf is the largest base file the analyzer takes.
+func MaxFileBytesOf(t *testing.T) int64 {
+	a, err := New(Settings{Executable: "/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.MaxFileBytes()
 }
 
 // resultRunner records every spec and result of the real executor.
@@ -192,8 +201,8 @@ func TestTreeScanReadsTheTemplateReport(t *testing.T) {
 	}
 }
 
-// TC-814: a file gitleaks skips by its own rules (one it takes for binary,
-// an oversized one, one it cannot open) is reported by nobody; without its read mark it is not
+// TC-814, TC-817: a file gitleaks skips by its own rules (one it takes for
+// binary, an oversized one, one it cannot open) is reported by nobody; without its read mark it is not
 // among the files read, so it can never be clean. A mark on another line
 // shows nothing; a mark for a file the tree does not hold discards the
 // scan.
@@ -209,6 +218,13 @@ func TestTreeScanReadsOnlyWhatShowsItsMark(t *testing.T) {
 		if got.Failed != "" || !slices.Equal(got.Read, []string{"plain.go"}) {
 			t.Fatalf("a file it cannot open %+v", got)
 		}
+	}
+	// A file the mark makes larger than one gitleaks piece is never read
+	// whole, even when its mark is reported.
+	exe = fakeGitleaks(t, "v8.30.1", "SKIPOVER=1000000\n"+fakeReport)
+	got, _, _ = scanWith(t, exe, map[string]string{"one.go": strings.Repeat("a", int(MaxFileBytesOf(t))-1) + "\n", "two.go": strings.Repeat("a", int(MaxFileBytesOf(t))+1) + "\n"}, time.Minute)
+	if got.Failed != "" || !slices.Equal(got.Read, []string{"one.go"}) {
+		t.Errorf("one piece and more %+v", got)
 	}
 	for name, tc := range map[string]struct {
 		env  string
@@ -253,6 +269,7 @@ func TestTreeScanFailuresAreNotScans(t *testing.T) {
 		"trailer count":       {"v8.30.1", "printf '{\"codeye_end\":true,\"findings\":2}\\n'\nexit 0\n", source.BaseScanFailed},
 		"unparsed line":       {"v8.30.1", "echo not-json\nprintf '{\"codeye_end\":true,\"findings\":0}\\n'\nexit 0\n", source.BaseScanFailed},
 		"unversioned build":   {"version is set by build process", fakeReport, source.BaseScanFailed},
+		"untested series":     {"v8.31.0", fakeReport, source.BaseScanFailed},
 		"report past budget":  {"v8.30.1", "head -c 5000000 /dev/zero | tr '\\000' a\nexit 0\n", source.BaseSizeBudget},
 		"path outside a tree": {"v8.30.1", "printf '{\"rule\":\"r\",\"file\":\"../x.go\",\"symlink\":\"\",\"start_line\":1,\"end_line\":1,\"start_column\":1,\"end_column\":2,\"entropy\":3.0000}\\n{\"codeye_end\":true,\"findings\":1}\\n'\nexit 3\n", source.BaseScanFailed},
 	} {
@@ -292,6 +309,64 @@ func TestRealGitleaksTreeScan(t *testing.T) {
 			t.Fatal("a stream holds the value")
 		}
 	}
+}
+
+// TC-815: gitleaks 8.30.1 reads a file in pieces (100,000 bytes, then up
+// to 25,000 more looking for a blank line) and a match across a cut is not
+// reported, while the read mark in the last piece is. A file whose
+// credential crosses the cut must therefore never come back read with no
+// finding: it is either reported or not read.
+func TestRealGitleaksCutFileIsNeverClean(t *testing.T) {
+	exe := testGitleaks(t)
+	token := contribsysValue(rand.New(rand.NewPCG(3, 5)))
+	text := acrossCut(token, 125_000)
+	if len(text) <= 125_000 || !strings.Contains(text[:125_000], token[:8]) || strings.Contains(text[:125_000], token) {
+		t.Fatalf("the value does not cross the cut (%d bytes)", len(text))
+	}
+	got, _, _ := scanWith(t, exe, map[string]string{"pkg/big.go": text, "pkg/plain.go": "package pkg\n"}, time.Minute)
+	if got.Failed != "" || !slices.Contains(got.Read, "pkg/plain.go") {
+		t.Fatalf("scan %+v", got)
+	}
+	if len(got.Hits) == 0 && slices.Contains(got.Read, "pkg/big.go") {
+		t.Fatalf("a credential across the cut ends read and clean: %+v", got)
+	}
+	// The largest file it takes is one piece: a credential on its last
+	// line, with and without the final newline, is found.
+	a, _ := New(Settings{Executable: exe})
+	for _, end := range []string{"\n", ""} {
+		line := "\tos.Setenv(\"BUNDLE_GEMS__CONTRIBSYS__COM\", \"" + token + "\")" + end
+		text := strings.Repeat("// a comment line that is not a secret\n", 2600)
+		text = text[:int(a.MaxFileBytes())-len(line)-1] + "\n" + line
+		if int64(len(text)) != a.MaxFileBytes() {
+			t.Fatalf("%d bytes", len(text))
+		}
+		got, _, _ := scanWith(t, exe, map[string]string{"pkg/max.go": text}, time.Minute)
+		if got.Failed != "" || len(got.Hits) != 1 || !slices.Equal(got.Read, []string{"pkg/max.go"}) {
+			t.Fatalf("the largest file (final newline %q): %+v", end, got)
+		}
+	}
+}
+
+// acrossCut is a Go file of comment lines without a blank line whose
+// credential line holds value so that the byte at cut falls inside it,
+// with more lines after.
+func acrossCut(value string, cut int) string {
+	line := "\tos.Setenv(\"BUNDLE_GEMS__CONTRIBSYS__COM\", \"" + value + "\")\n"
+	start := cut - strings.Index(line, value) - 8
+	var b strings.Builder
+	b.WriteString("package pkg\n\nfunc init() {\n")
+	const filler = "\t// a comment line that is not a secret\n"
+	for start-b.Len() >= 2*len(filler) {
+		b.WriteString(filler)
+	}
+	rest := start - b.Len()
+	b.WriteString("\t//" + strings.Repeat("x", rest-4) + "\n")
+	b.WriteString(line)
+	for range 20 {
+		b.WriteString(filler)
+	}
+	b.WriteString("}\n")
+	return b.String()
 }
 
 // contribsysValue is a made-up value of the Sidekiq Enterprise credential
