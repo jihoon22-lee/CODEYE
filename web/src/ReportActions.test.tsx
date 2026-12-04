@@ -5,6 +5,7 @@ import conditionCases from '../../internal/report/testdata/action_conditions.jso
 import sectioned from '../../examples/report.json';
 import withSlices from '../../examples/report-slices.json';
 import pullRequest from '../../examples/report-pull-request.json';
+import foldedReport from '../../internal/report/testdata/report-folded.json';
 import { parseAnalysisReport, type AnalysisReport, type Finding } from './analysisReport';
 import { ReportDocument } from './ReportPanel';
 import { FindingCard } from './ReportParts';
@@ -365,6 +366,57 @@ describe('a finding a lead follow-up refined', () => {
     older.builder.version = '25';
     delete older.code_review.lead_followups;
     older.findings.find((f: Doc) => f.id === 'review_investigate_1').lead_refinement = lineage;
+    expect(() => parseAnalysisReport(older, older.run_id)).toThrow();
+  });
+});
+
+// TC-638: a finding into which the builder folded another review scope's
+// finding of the same defect (builder 32) shows how many and from which
+// task; the parser refuses a fold on a finding that is no investigation
+// finding, of another task, or in an earlier builder's report.
+describe('a finding that folds another review scope', () => {
+  it('shows the folded findings and refuses a malformed fold', () => {
+    const doc = example('report.json');
+    const location = { snapshot_id: doc.inputs.snapshot_id, path: 'svc/folded_only.go', start_line: 5, end_line: 6 };
+    const merged = [{ id: 'review_s001_investigate_2', task_key: 'review.investigate.s001', title: '합친 결과의 제목', condition: '합친 결과의 조건', impact: '합친 결과의 영향',
+      severity: 'low', evidence: [{ id: 'ev_x', kind: 'code', location, blob_sha256: 'c'.repeat(64) }], counterevidence_ids: [] }];
+    doc.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = merged;
+    const report = parseAnalysisReport(doc, doc.run_id);
+    const shown = report.findings.find(f => f.id === 'review_investigate_1')!;
+    expect(shown.merged).toEqual([{ id: 'review_s001_investigate_2', task: 'review.investigate.s001', severity: 'low', title: '합친 결과의 제목', condition: '합친 결과의 조건',
+      impact: '합친 결과의 영향', places: [{ path: 'svc/folded_only.go', start: 5, end: 6, counter: false }] }]);
+    // The folded finding's evidence is not the shown finding's.
+    expect(shown.evidence.some(e => e.id === 'ev_x')).toBe(false);
+    // A review left on the folded finding's identity is shown in its entry, not applied.
+    const status = [{ findingID: 'review_s001_investigate_2', fingerprint: null, match: 'applied', issue: { number: 7, url: 'https://github.com/acme/widget/issues/7' },
+      review: { version: 1, disposition: 'false_positive', reason: '', pathPrefix: null, expiresAt: null, expired: false, actorID: 'u', createdAt: '2026-12-01T00:00:00Z', runID: 'r', reportRevision: 1, findingID: 'review_s001_investigate_2' } }];
+    render(<FindingCard f={shown} merged={status as never} />);
+    expect(screen.getAllByText(t.merged).length).toBeGreaterThan(0);
+    const disclosure = document.querySelector('[data-merged="review_s001_investigate_2"] details')!;
+    expect(disclosure.hasAttribute('open')).toBe(false);
+    for (const text of ['합친 결과의 제목', '합친 결과의 조건', '합친 결과의 영향', 'svc/folded_only.go:5-6', 'review.investigate.s001', '#7']) expect(disclosure.textContent).toContain(text);
+    expect(disclosure.querySelector('[data-merged-review="false_positive"]')?.textContent).toContain('적용하지 않음');
+    cleanup();
+    // The built report with a fold says in its code review section how many were folded.
+    const built = { ...structuredClone(foldedReport), demo: false, project: { name: 'Billing gateway', source: 'fixtures/modules/slices/input' } } as Doc;
+    const folded = parseAnalysisReport(built, built.run_id);
+    expect(folded.sections!.codeReview.mergedFindings).toBe(1);
+    render(<ReportDocument report={folded} />);
+    fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
+    expect(document.querySelector('[data-merged-total="1"]')?.textContent).toBe(t.mergedTotal(1));
+    const free = example('report.json');
+    free.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = [{ ...merged[0], title: '' }];
+    expect(() => parseAnalysisReport(free, free.run_id)).toThrow();
+
+    const other = example('report.json');
+    other.findings.find((f: Doc) => f.id === 'review_interpret_1').merged_findings = merged;
+    expect(() => parseAnalysisReport(other, other.run_id)).toThrow();
+    const wrongTask = example('report.json');
+    wrongTask.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = [{ ...merged[0], task_key: 'review.investigate.s002' }];
+    expect(() => parseAnalysisReport(wrongTask, wrongTask.run_id)).toThrow();
+    const older = example('report.json');
+    older.builder.version = '31';
+    older.findings.find((f: Doc) => f.id === 'review_investigate_1').merged_findings = merged;
     expect(() => parseAnalysisReport(older, older.run_id)).toThrow();
   });
 });

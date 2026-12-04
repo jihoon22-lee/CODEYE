@@ -849,6 +849,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
     code_review: (
       <>
         <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>
+        {cr.mergedFindings > 0 && <p className="small" data-merged-total={cr.mergedFindings}>{t.mergedTotal(cr.mergedFindings)}</p>}
         <h6>{t.codeReading.results}</h6>
         <FindingList findings={[...reviewFirst, ...reviewRest, ...reviewSecondary]} history={history} empty={hasCodeReview ? t.codeReading.none : t.codeReading.noEvidence} reveal={findingTarget} groupByCategory={false} inspect={tabbed} />
         <ReportCodeStrengths review={cr} includesCode={report.includesCode !== false} id={id} />

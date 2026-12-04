@@ -37,12 +37,17 @@ type Revision struct {
 	AIReview       string
 	BuilderVersion string
 	Summary        Counts
+	// MergedFindings counts the AI review findings folded into others
+	// (report.MergedCount, builder 32 on): from that builder on, two review
+	// scopes' findings of one defect are one action item.
+	MergedFindings int
 }
 
 // RevisionOf reads a stored revision. The counts are the comparison's at_publication counts
 // (report.ComputeSummary over the stored findings), equal to the validated stored summary.
 func RevisionOf(r report.Report) Revision {
-	return Revision{Status: r.Status, AIReview: r.Coverage.AIReview.Status, BuilderVersion: r.Builder.Version, Summary: countsOf(r.Findings, r.Observations)}
+	return Revision{Status: r.Status, AIReview: r.Coverage.AIReview.Status, BuilderVersion: r.Builder.Version, Summary: countsOf(r.Findings, r.Observations),
+		MergedFindings: report.MergedCount(r.Findings)}
 }
 
 func fp2Version(v string) bool {

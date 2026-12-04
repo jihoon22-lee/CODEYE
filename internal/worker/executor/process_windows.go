@@ -166,62 +166,75 @@ func (p *winProc) accounting() (jobAccounting, error) {
 	return info, err
 }
 
-// jobProcessIDs mirrors JOBOBJECT_BASIC_PROCESS_ID_LIST with room for a few
-// entries; members beyond that are still counted by assigned.
+// jobProcessIDs mirrors JOBOBJECT_BASIC_PROCESS_ID_LIST (two DWORDs, then a
+// ULONG_PTR array, which starts at offset 8 on 386, amd64 and arm64) with
+// room for a few entries.
 type jobProcessIDs struct {
 	assigned uint32
 	listed   uint32
 	ids      [8]uintptr
 }
 
-// othersActive reports whether the job holds a process other than the main
-// one. Right after the main process handle is signalled, ActiveProcesses has
-// been seen to still count that process (a plain exit was reported as a
-// leftover), so the count alone is not used. Membership is read as a PID list
-// and the main PID is ignored (this struct keeps the main handle open, so
-// the number cannot have been reused). A descendant that outlives the main
-// process is always listed under its own PID.
-func (p *winProc) othersActive() (bool, error) {
+// readJob reads the Job's membership. The PID list is read only when the
+// accounting still counts an active process.
+func (p *winProc) readJob() (jobReading, error) {
 	info, err := p.accounting()
 	if err != nil {
-		return false, err
-	}
-	if info.ActiveProcesses == 0 {
-		return false, nil
+		return jobReading{}, err
 	}
 	var list jobProcessIDs
+	r := jobReading{active: info.ActiveProcesses, capacity: len(list.ids)}
+	if r.active == 0 {
+		return r, nil
+	}
 	err = windows.QueryInformationJobObject(p.job, windows.JobObjectBasicProcessIdList,
 		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
-	// ERROR_MORE_DATA still fills the buffer; the surplus members are not main.
-	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
-		return false, err
+	// ERROR_MORE_DATA still fills the buffer.
+	r.moreData = errors.Is(err, windows.ERROR_MORE_DATA)
+	if err != nil && !r.moreData {
+		return r, err
 	}
-	if list.assigned > list.listed {
-		return true, nil
-	}
-	for _, id := range list.ids[:min(int(list.listed), len(list.ids))] {
-		if int(id) != p.pid {
-			return true, nil
-		}
-	}
-	return false, nil
+	r.assigned = list.assigned
+	r.ids = append([]uintptr(nil), list.ids[:min(int(list.listed), len(list.ids))]...)
+	return r, nil
 }
 
-func (p *winProc) leftover() (bool, error) { return p.othersActive() }
+// jobState classifies one reading (see classifyJob). Right after the main
+// process handle is signalled the Job has been seen to still count that
+// process, listed under its own PID or not listed at all, so one reading
+// that is not empty does not prove a leftover; callers that decide on it
+// settle first.
+func (p *winProc) jobState() (jobVerdict, error) {
+	r, err := p.readJob()
+	if err != nil {
+		return jobOthers, err
+	}
+	return classifyJob(r, p.pid), nil
+}
+
+// leftover reports a member other than the main process only if the Job is
+// still not empty after up to jobSettle of re-reading; terminate then kills
+// it. A descendant that outlives the main process stays listed under its own
+// PID for the whole settle, so it is still reported.
+func (p *winProc) leftover() (bool, error) {
+	v, err := settleJob(p.jobState, jobSettle, pollInterval)
+	return v != jobEmpty, err
+}
 
 // terminate has no graceful phase: Windows has no portable SIGTERM for
-// console tools, so the whole job is terminated at once.
+// console tools, so the whole job is terminated at once. Cleanup is
+// confirmed only on an empty reading after the main process has exited.
 func (p *winProc) terminate(_, killWait time.Duration) stopReport {
 	if err := windows.TerminateJobObject(p.job, 1); err != nil {
 		return stopReport{note: "terminate_job_failed"}
 	}
 	deadline := time.Now().Add(killWait)
 	for {
-		others, err := p.othersActive()
+		v, err := p.jobState()
 		if err != nil {
 			return stopReport{note: "job_query_failed"}
 		}
-		if !others && p.mainExited() {
+		if v == jobEmpty && p.mainExited() {
 			return stopReport{confirmed: true}
 		}
 		if time.Now().After(deadline) {
@@ -231,12 +244,14 @@ func (p *winProc) terminate(_, killWait time.Duration) stopReport {
 	}
 }
 
+// afterReap confirms an empty Job after the main process was reaped, with
+// the same settle as leftover.
 func (p *winProc) afterReap() (bool, string) {
-	others, err := p.othersActive()
+	v, err := settleJob(p.jobState, jobSettle, pollInterval)
 	if err != nil {
 		return false, "job_query_failed"
 	}
-	if others {
+	if v != jobEmpty {
 		return false, "job_processes_remain"
 	}
 	return true, ""

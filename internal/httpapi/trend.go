@@ -119,6 +119,10 @@ type trendReport struct {
 	// Summary is the revision's counts at publication; null for a failed or cancelled report,
 	// whose counts would read as "nothing found".
 	Summary *history.Counts `json:"summary"`
+	// MergedFindings is the number of AI review findings the revision folded
+	// into others (builder 32 on): its action items count each such defect
+	// once, where an earlier builder listed it once per review scope.
+	MergedFindings int `json:"merged_findings"`
 }
 
 type trendBaseline struct {
@@ -333,7 +337,7 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 			continue
 		}
 		if cur != nil {
-			p.Report = &trendReport{Revision: run.Report.Revision, Status: run.Report.Status, QualityVerdict: run.Report.QualityVerdict, PublishedAt: run.Report.CreatedAt, AIReview: cur.AIReview}
+			p.Report = &trendReport{Revision: run.Report.Revision, Status: run.Report.Status, QualityVerdict: run.Report.QualityVerdict, PublishedAt: run.Report.CreatedAt, AIReview: cur.AIReview, MergedFindings: cur.MergedFindings}
 			if run.Report.Status == "completed" || run.Report.Status == "partial" {
 				counts := cur.Summary
 				p.Report.Summary = &counts

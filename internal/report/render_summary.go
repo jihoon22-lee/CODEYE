@@ -487,6 +487,10 @@ func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secB
 		case c.Ledger != nil && p.Fold == ledgerSummary(l, *c.Ledger):
 			continue
 		case p.Heading == l.Label("review.findings"):
+			if len(p.Paras) > 0 {
+				// How many findings were folded into others.
+				parts = append(parts, secPart{Paras: p.Paras})
+			}
 			continue
 		}
 		parts = append(parts, p)
@@ -556,6 +560,14 @@ func (v secView) findingCard(f Finding) secCard {
 	add(&c.Lines, "opening.severity_reason", f.SeverityReason, nil)
 	if x := f.LeadRefinement; x != nil {
 		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
+	}
+	if len(f.MergedFindings) > 0 {
+		// The folded findings' evidence is theirs, not this finding's: their
+		// places are text in the disclosure, never sources of this card.
+		add(&c.Context, "finding.merged", mergedText(l, f), nil)
+		for _, m := range f.MergedFindings {
+			add(&c.Context, "finding.merged_item", m.Title+" — "+strings.Join(mergedDetails(l, m), " — "), nil)
+		}
 	}
 	for _, x := range f.Conditions {
 		add(&c.Context, "opening.condition."+x.Status, x.Statement, x.EvidenceIDs)
