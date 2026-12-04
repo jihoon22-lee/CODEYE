@@ -1,0 +1,115 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-GO-09",
+ "split": "holdout",
+ "language": "go",
+ "kind": "real_fix",
+ "category": "boundary_correctness",
+ "family": "swap-remove-truncates-one-extra-slot",
+ "needs_cross_file": false,
+ "repo": {
+  "url": "https://github.com/metal3-io/ip-address-manager",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "aeb12ebc1e1e6b8d1cf6f4b15ea79a2f4a12cfb1"
+ },
+ "after": {
+  "commit": "48d2ad1cfc695480e886f2bb43b76a82ae198d54"
+ },
+ "fix_diff": "diffs/PD-GO-09.diff",
+ "fix_commit_url": "https://github.com/metal3-io/ip-address-manager/commit/48d2ad1cfc695480e886f2bb43b76a82ae198d54",
+ "trees": {
+  "before": {
+   "digest": "9aa05ea5b7353c2a2f1b2c55bb3d9fe418c4d14c3f560666ac5eb0eec4ab228b",
+   "scope_lines": 4191,
+   "scope_files": 23,
+   "files": 212
+  },
+  "after": {
+   "digest": "4e97100c9754bddcf34a5a06e238a3d18d1b9b08e9d2e8adca5175dcce1548ee",
+   "scope_lines": 4191,
+   "scope_files": 23,
+   "files": 212
+  }
+ },
+ "label": {
+  "trigger": "An owner reference is removed from a list that holds two or more references, so the helper takes its swap path instead of the empty-list or single-entry returns.",
+  "expected_impact": "The helper moves the last reference into the slot of the one being removed and then recurses on a slice that stops two entries short of the end instead of one. The entry just before the last position is cut off together with the copied tail, so one unrelated owner reference disappears from the result: removing an owner from a list of four leaves two survivors, and removing one of two leaves none.",
+  "positive_locations": [
+   {
+    "path": "ipam/utils.go",
+    "symbol": "deleteOwnerRefFromList",
+    "anchors": {
+     "start": "refListLen := len(refList) - 1",
+     "end": "refList, err = deleteOwnerRefFromList(refList[:refListLen-1], objType, objMeta)"
+    },
+    "start_line": 123,
+    "end_line": 125
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "ipam/utils.go",
+    "symbol": "findOwnerRefFromList",
+    "anchors": {
+     "start": "func findOwnerRefFromList(refList []metav1.OwnerReference, objType metav1.TypeMeta,"
+    },
+    "start_line": 157,
+    "end_line": 157,
+    "note": "The lookup returns one index per match and a not-found error otherwise; the recursion stops on that error, so the slice passed down decides which references survive."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "At this commit the unexported helper has no caller in the package other than its own recursive call and its unit tests, so no controller loses references through it yet; the arithmetic of the slice bound is still wrong for every list of two or more entries."
+   },
+   {
+    "path": "ipam/utils.go",
+    "symbol": "deleteOwnerRefFromList",
+    "anchors": {
+     "start": "if len(refList) == 1 {"
+    },
+    "start_line": 120,
+    "end_line": 120,
+    "note": "The single-entry branch is handled separately and is correct; only the swap path for longer lists drops an extra entry."
+   }
+  ],
+  "fix_summary": "Name the value the index of the last element and recurse on the slice up to that index, so exactly the moved tail entry is dropped and every other reference is kept.",
+  "distinctive_tokens": [
+   "second-to-last owner reference",
+   "removes two references"
+  ]
+ },
+ "check": {
+  "summary": "Independent in-package test: it builds four owner references of one kind and, for each in turn, removes it and fails when the result does not hold exactly the other three.",
+  "argv": [
+   "{go}",
+   "test",
+   "-vet=off",
+   "-count=1",
+   "-run",
+   "^TestOwnerRefRemovalKeepsTheOthers$",
+   "./ipam"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "--- FAIL: TestOwnerRefRemovalKeepsTheOthers",
+  "timeout_seconds": 1500,
+  "files": [
+   {
+    "path": "ipam/owner_ref_removal_check_test.go",
+    "source": "checks/PD-GO-09/ipam/owner_ref_removal_check_test.go"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks --network with go1.27.4: before=violation (removing any of four references also drops a second one, and removing the last leaves two), after=pass. Upstream added no test, so the check is an independent in-package test. Network is needed for the Go module cache. At this commit the helper has no caller besides its own recursion and the package tests; the case keeps it because the selection rules do not require a caller, and the counterevidence says so. Selected under the first merge-date criterion (merged 2026-08-05).",
+  "toolchain": "go1.27.4 linux/amd64",
+  "before": "violation",
+  "after": "pass"
+ }
+}

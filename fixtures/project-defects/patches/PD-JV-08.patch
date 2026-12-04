@@ -1,0 +1,11 @@
+--- a/hertzbeat-collector/hertzbeat-collector-collector/src/main/java/org/apache/hertzbeat/collector/runtime/otel/OtelRuntimeProcessLauncher.java
++++ b/hertzbeat-collector/hertzbeat-collector-collector/src/main/java/org/apache/hertzbeat/collector/runtime/otel/OtelRuntimeProcessLauncher.java
+@@ -55,7 +55,7 @@
+         builder.directory(workingDirectory.toAbsolutePath().normalize().toFile());
+         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toAbsolutePath().normalize().toFile()));
+         builder.redirectError(ProcessBuilder.Redirect.appendTo(logFile.toAbsolutePath().normalize().toFile()));
+-        builder.environment().putAll(environment);
++        environment.forEach(builder.environment()::putIfAbsent);
+         return builder;
+     }
+ }

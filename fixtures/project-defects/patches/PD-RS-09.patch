@@ -1,0 +1,11 @@
+--- a/src/history/history.rs
++++ b/src/history/history.rs
+@@ -147,7 +147,7 @@
+         // window won't replay the last command in the history.
+         let last_command = self.last_command(&None);
+         if last_command.is_none() {
+-            return true;
++            return false;
+         }
+         !command.eq(&last_command.unwrap().cmd)
+     }

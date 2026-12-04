@@ -1,0 +1,123 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-JV-08",
+ "split": "holdout",
+ "language": "java",
+ "kind": "seeded",
+ "category": "data_integrity",
+ "family": "child-env-merge-keeps-inherited-values",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/apache/hertzbeat",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": "hertzbeat-collector/hertzbeat-collector-collector",
+ "before": {
+  "commit": "0e2f7b0984c23de52d430b91b79d40964d126b9d",
+  "patch": "patches/PD-JV-08.patch"
+ },
+ "after": {
+  "commit": "0e2f7b0984c23de52d430b91b79d40964d126b9d"
+ },
+ "trees": {
+  "before": {
+   "digest": "9c3b27042ebd729e5bdb379e093b68c7467f2358b56ef2c659eda14f79a81275",
+   "scope_lines": 4794,
+   "scope_files": 30,
+   "files": 11301
+  },
+  "after": {
+   "digest": "1ada9520aa5bf034db25be10cac9ce79440e61b50886450377d50c89b2018055",
+   "scope_lines": 4794,
+   "scope_files": 30,
+   "files": 11301
+  }
+ },
+ "label": {
+  "trigger": "The collector process itself runs with one of the runtime variables already set in its environment, for example a collector identifier, a health port or an export endpoint left over from a container image or a service unit, and then starts or validates the managed telemetry runtime.",
+  "expected_impact": "The launcher copies the supervisor's map into the child's environment only for keys the child does not already inherit, so an inherited value wins over the value the supervisor computed from its properties. The runtime then reads the stale identifier, port, endpoint or storage directory through its configuration's environment references, reports under the wrong identity or listens where the supervisor's health checks do not look.",
+  "positive_locations": [
+   {
+    "path": "hertzbeat-collector/hertzbeat-collector-collector/src/main/java/org/apache/hertzbeat/collector/runtime/otel/OtelRuntimeProcessLauncher.java",
+    "symbol": "OtelRuntimeProcessLauncher.processBuilder",
+    "anchors": {
+     "start": "environment.forEach(builder.environment()::putIfAbsent);"
+    },
+    "start_line": 58,
+    "end_line": 58
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "hertzbeat-collector/hertzbeat-collector-collector/src/main/java/org/apache/hertzbeat/collector/runtime/otel/OtelRuntimeSupervisor.java",
+    "symbol": "OtelRuntimeSupervisor.environment",
+    "anchors": {
+     "start": "private Map<String, String> environment() {",
+     "end": "environment.put(\"HERTZBEAT_OTEL_HEALTH_PORT\", Integer.toString(properties.getHealthPort()));"
+    },
+    "start_line": 316,
+    "end_line": 323,
+    "note": "The supervisor computes the runtime's identity, endpoint, credentials, health port and storage directory from its own properties and hands them to the launcher."
+   },
+   {
+    "path": "hertzbeat-collector/hertzbeat-collector-collector/src/main/java/org/apache/hertzbeat/collector/runtime/otel/OtelRuntimeConfigRenderer.java",
+    "symbol": "OtelRuntimeConfigRenderer",
+    "anchors": {
+     "start": "endpoint: ${env:HERTZBEAT_OTLP_HTTP_ENDPOINT}"
+    },
+    "start_line": 143,
+    "end_line": 143,
+    "note": "The rendered runtime configuration reads these values back from the child's environment, so whatever value the child inherits is what the runtime uses."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "When the collector's own environment has none of these variables, which is the usual case and the case of the project's launcher test, every value still reaches the child unchanged."
+   }
+  ],
+  "fix_summary": "Copy the supervisor's map over the inherited environment so that every value the launcher is given replaces an inherited value of the same name.",
+  "distinctive_tokens": [
+   "inherited value wins over the computed one",
+   "copied only for keys the child does not inherit"
+  ]
+ },
+ "check": {
+  "summary": "Independent Java program in the launcher's package, compiled with javac together with the launcher class alone and run with two runtime variables already set in its own environment: it builds the runtime process with a map that gives other values for those keys plus one new key, and fails when the child's environment does not carry every value from the map.",
+  "setup": [
+   [
+    "{javac}",
+    "-d",
+    "{home}/classes",
+    "hertzbeat-collector/hertzbeat-collector-collector/src/main/java/org/apache/hertzbeat/collector/runtime/otel/OtelRuntimeProcessLauncher.java",
+    "pd_check/LauncherEnvironmentCheck.java"
+   ]
+  ],
+  "argv": [
+   "{java}",
+   "-cp",
+   "{home}/classes",
+   "org.apache.hertzbeat.collector.runtime.otel.LauncherEnvironmentCheck"
+  ],
+  "cwd": ".",
+  "env": {
+   "HERTZBEAT_COLLECTOR_ID": "from-parent",
+   "HERTZBEAT_OTEL_HEALTH_PORT": "1"
+  },
+  "failure_signature": "INHERITED VALUE KEPT",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/LauncherEnvironmentCheck.java",
+    "source": "checks/PD-JV-08/LauncherEnvironmentCheck.java"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 0e2f7b09 is the head of master when the repository was selected, committed 2026-12-04T15:55:34Z; the repository came from the first seeded list, and the scope is the first manifest directory in path order whose primary Java lines are in range. verify --run-checks with javac/java 21.0.13.1: before=violation (the child keeps from-parent and 1 for the two inherited keys), after=pass. The launcher and the health client are the only classes in scope that compile with javac alone; the health client has no data-integrity site, so this is the first site the node can check. The project's own tests were not run: they need Maven and JUnit, which this node does not have; its launcher test passes a credential variable that the test process does not inherit.",
+  "toolchain": "openjdk javac/java 21.0.13.1",
+  "before": "violation",
+  "after": "pass"
+ }
+}

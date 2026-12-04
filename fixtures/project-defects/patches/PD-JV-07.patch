@@ -1,0 +1,11 @@
+--- a/jasypt-spring-boot/src/main/java/com/ulisesbocchio/jasyptspringboot/util/Singleton.java
++++ b/jasypt-spring-boot/src/main/java/com/ulisesbocchio/jasyptspringboot/util/Singleton.java
+@@ -92,7 +92,7 @@
+      */
+     public Singleton(final Supplier<R> original) {
+         instanceSupplier = () -> {
+-            synchronized (original) {
++            {
+                 if (!initialized) {
+                     final R singletonInstance = original.get();
+                     instanceSupplier = () -> singletonInstance;

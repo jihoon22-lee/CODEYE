@@ -1,0 +1,126 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-JS-09",
+ "split": "holdout",
+ "language": "javascript",
+ "kind": "seeded",
+ "category": "error_handling",
+ "family": "unreadable-lint-config-treated-as-absent",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/xojs/xo",
+  "license": "MIT",
+  "license_file": "license"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "3542585a63837b9328e0213f283baa26beee5b6d",
+  "patch": "patches/PD-JS-09.patch"
+ },
+ "after": {
+  "commit": "3542585a63837b9328e0213f283baa26beee5b6d"
+ },
+ "trees": {
+  "before": {
+   "digest": "2a11533e5d9e90f639bf2e594a447d7e54adfc16133da12da59df90263864ffe",
+   "scope_lines": 2007,
+   "scope_files": 14,
+   "files": 40
+  },
+  "after": {
+   "digest": "8e3f11e72c056a3d6edc97e84a4d61a3b44334ae6c7a00e33f47ab2b1e5589db",
+   "scope_lines": 2007,
+   "scope_files": 14,
+   "files": 40
+  }
+ },
+ "label": {
+  "trigger": "A project's XO config file cannot be loaded, for example because of a syntax mistake, an import that throws, or a circular dependency, and XO is run on the project from the command line or through the API.",
+  "expected_impact": "The config lookup catches the loading failure and hands back an empty list of options, so the linter quietly runs with only the built-in defaults. The project's own rules, ignores and overrides are dropped, files can pass that the project meant to fail, and the command line never prints the message that the config file has a mistake.",
+  "positive_locations": [
+   {
+    "path": "lib/resolve-config.ts",
+    "symbol": "resolveXoConfig",
+    "anchors": {
+     "start": "} catch {",
+     "end": "return {flatOptions: [], flatConfigPath: ''};"
+    },
+    "start_line": 66,
+    "end_line": 67
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "lib/xo.ts",
+    "symbol": "Xo.setXoConfig",
+    "anchors": {
+     "start": "async setXoConfig() {",
+     "end": "...flatOptions,"
+    },
+    "start_line": 587,
+    "end_line": 598,
+    "note": "The options found are appended to the base config without any check, so an empty list is indistinguishable from a project without a config file."
+   },
+   {
+    "path": "cli.ts",
+    "symbol": "isErrorWithExitCode",
+    "anchors": {
+     "start": "} catch (error) {",
+     "end": "process.exit(error.exitCode);"
+    },
+    "start_line": 311,
+    "end_line": 314,
+    "note": "The command line relies on errors from linting reaching this handler to print a message and exit with a failure."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Projects whose config loads normally, or that have no config file at all, behave exactly as before; only a config that fails to load is affected."
+   }
+  ],
+  "fix_summary": "Rethrow a loading failure from the config lookup, wrapped in an error that says the config file likely has a mistake and keeps the original error as its cause.",
+  "distinctive_tokens": [
+   "broken config silently replaced by defaults",
+   "config loading failure swallowed"
+  ]
+ },
+ "check": {
+  "summary": "Independent Node script run against the package compiled with the TypeScript compiler from its development dependencies: it creates a temporary project whose XO config file has a syntax mistake, lints a file through the public API, and fails when the lint finishes instead of rejecting with an error.",
+  "setup": [
+   [
+    "/usr/bin/env",
+    "npm",
+    "install",
+    "--no-package-lock",
+    "--no-audit",
+    "--no-fund",
+    "--ignore-scripts"
+   ],
+   [
+    "{node}",
+    "node_modules/typescript/bin/tsc"
+   ]
+  ],
+  "argv": [
+   "{node}",
+   "pd_check/broken_config_check.mjs"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "BROKEN CONFIG ACCEPTED",
+  "timeout_seconds": 1800,
+  "files": [
+   {
+    "path": "pd_check/broken_config_check.mjs",
+    "source": "checks/PD-JS-09/pd_check/broken_config_check.mjs"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 3542585a is the head of main when the repository was selected, committed 2026-12-01T13:56:44Z. verify --run-checks --network with node v24.18.0: before=violation (the lint finished with 0 errors and 0 warnings), after=pass (the lint rejected with the config error). The repository has no lockfile, so npm install resolves the declared ranges at run time (when verified: typescript 6.0.3, eslint 10.16.0, cosmiconfig 10.0.1); install scripts are skipped. The project's own tests catch the patch: node --test over the built resolve-config, cli and xo tests on the patched tree ran 201 tests with one failure, the CLI test that expects the config error message for a config with a circular dependency, which passes on the unpatched tree. The check does not reuse that test and goes through the API instead of the command line.",
+  "toolchain": "node v24.18.0",
+  "before": "violation",
+  "after": "pass"
+ }
+}

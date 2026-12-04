@@ -1,0 +1,130 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-PY-08",
+ "split": "holdout",
+ "language": "python",
+ "kind": "real_fix",
+ "category": "error_handling",
+ "family": "early-exit-skips-accepted-finding-record",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/escoffier-labs/plating",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "f571949d312577249d44f2bab743cd21060de9fe"
+ },
+ "after": {
+  "commit": "067718c579c852364cbc765902af4a63d3c8ea34"
+ },
+ "fix_diff": "diffs/PD-PY-08.diff",
+ "fix_commit_url": "https://github.com/escoffier-labs/plating/commit/067718c579c852364cbc765902af4a63d3c8ea34",
+ "trees": {
+  "before": {
+   "digest": "3d94d6e7b10e7c9c0411f70fbc81a38c334f011bb3c7b2c9c189128d220f2d34",
+   "scope_lines": 1620,
+   "scope_files": 7,
+   "files": 117
+  },
+  "after": {
+   "digest": "00423fbc5f59e751aa8a29473e9531179cf13704f32b09abc11ecfb07cc7b8e3",
+   "scope_lines": 1625,
+   "scope_files": 7,
+   "files": 117
+  }
+ },
+ "label": {
+  "trigger": "A render is run with a PNG preview and the allow-leaks override, the main SVG scan reports findings that the override accepts, and then rendering the preview frame fails (the svg-term call for the frame exits non-zero) or the rendered frame file cannot be read.",
+  "expected_impact": "The two failure branches of the preview step return straight out of the render command. The main SVG has already been written and kept, but the shared step at the end that stamps the accepted findings into that SVG and prints the override line on stdout is never reached, so a kept image that contains content the scanner flagged carries no marker that the check was bypassed and the run leaves no record of the override.",
+  "positive_locations": [
+   {
+    "path": "src/plating/cli.py",
+    "symbol": "_render",
+    "anchors": {
+     "start": "except RenderError as exc:",
+     "end": "return 2"
+    },
+    "start_line": 243,
+    "end_line": 254
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "src/plating/cli.py",
+    "symbol": "_render",
+    "anchors": {
+     "start": "if allowed_findings:",
+     "end": "return 1 if png_failed else 0"
+    },
+    "start_line": 279,
+    "end_line": 285,
+    "note": "The accepted findings are published only here, after the preview block; any return inside the preview block bypasses it, while the later PNG failure path sets a flag and falls through."
+   },
+   {
+    "path": "src/plating/render.py",
+    "symbol": "render_svg",
+    "anchors": {
+     "start": "def render_svg(cast_path, svg_path, *, width=84, height=30, padding=14,",
+     "end": "raise RenderError(f\"svg-term failed: {result.stderr.strip() or result.stdout.strip()}\")"
+    },
+    "start_line": 27,
+    "end_line": 40,
+    "note": "The frame is rendered by the same external svg-term call as the main SVG, with an extra time argument, and any non-zero exit becomes RenderError, so the frame step can fail after the main SVG succeeded."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "path": "src/plating/cli.py",
+    "symbol": "_render",
+    "anchors": {
+     "start": "except RenderError as exc:",
+     "end": "png_failed = True"
+    },
+    "start_line": 272,
+    "end_line": 275,
+    "note": "A failure of the final PNG screenshot is already handled by recording the failure and continuing, so that path does publish the override; only the earlier frame render and frame read branches return early."
+   },
+   {
+    "note": "Without the allow-leaks flag, or when the main SVG had no finding, there is nothing to publish and the early returns are harmless; the frame read branch should still return its own exit code when no finding was accepted."
+   }
+  ],
+  "fix_summary": "Turn the frame render and frame read failures into a recorded preview failure that falls through to the common publication step whenever findings were accepted, so the kept SVG is stamped once and the command exits with the preview failure code.",
+  "distinctive_tokens": [
+   "unmarked kept image",
+   "override stamp never written"
+  ]
+ },
+ "check": {
+  "summary": "Independent pytest module: with the SVG renderer replaced by a stub, a step output holding a private network address is rendered with a PNG preview and the allow-leaks override; one test makes the preview frame render raise and one makes the frame unreadable, and each fails unless the kept SVG carries exactly one override marker and stdout reports the override.",
+  "argv": [
+   "{python}",
+   "-m",
+   "pytest",
+   "-q",
+   "-p",
+   "no:cacheprovider",
+   "tests/test_frame_failure_keeps_override_record_check.py"
+  ],
+  "cwd": ".",
+  "env": {
+   "PYTHONPATH": "src"
+  },
+  "failure_signature": "FAILED tests/test_frame_failure_keeps_override_record_check.py",
+  "timeout_seconds": 600,
+  "files": [
+   {
+    "path": "tests/test_frame_failure_keeps_override_record_check.py",
+    "source": "checks/PD-PY-08/tests/test_frame_failure_keeps_override_record_check.py"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks with /usr/bin/python3 (3.14.4) and pytest 9.0.2: before=violation (both tests fail: exit code, missing marker and missing stdout line), after=pass. The package has no third-party dependency. The check is independent instead of a copy of the fix commit's tests, because those trigger the scanner with credential-shaped assignment literals that this public repository must not carry; this check triggers it with a private network address. Selected under the first merge-date criterion (merged 2026-08-10).",
+  "toolchain": "Python 3.14.4 (/usr/bin/python3), pytest 9.0.2",
+  "before": "violation",
+  "after": "pass"
+ }
+}

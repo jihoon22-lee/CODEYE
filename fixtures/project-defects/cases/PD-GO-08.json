@@ -1,0 +1,128 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-GO-08",
+ "split": "holdout",
+ "language": "go",
+ "kind": "real_fix",
+ "category": "api_contract",
+ "family": "context-lookup-on-absent-request-scope",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/delivery-much/dm-go",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "b6b02294b6d80ac99910f44aae5b6ef25a0764db"
+ },
+ "after": {
+  "commit": "4c33f88965a6b6703dbf51f929bc4cf533b22fd5"
+ },
+ "fix_diff": "diffs/PD-GO-08.diff",
+ "fix_commit_url": "https://github.com/delivery-much/dm-go/commit/4c33f88965a6b6703dbf51f929bc4cf533b22fd5",
+ "trees": {
+  "before": {
+   "digest": "ba7262892ba98ae1d81d6f827ef1a39f5b6bc90f739eca4037e07086c4840b07",
+   "scope_lines": 2731,
+   "scope_files": 22,
+   "files": 56
+  },
+  "after": {
+   "digest": "b89ac993885a959c27663dd8dd5de6fcbebe83bb4981862146e88c7bb113d424",
+   "scope_lines": 2736,
+   "scope_files": 22,
+   "files": 57
+  }
+ },
+ "label": {
+  "trigger": "Code that has no request at hand calls one of the package-level logging functions (Debug, Infow, Errorf and the rest) with a nil context value after NewLogger has set up the package logger.",
+  "expected_impact": "Every package-level function hands its context straight to the helper that copies request fields onto the logger, and that helper calls Value on the context for each configured field. NewLogger always registers at least the request id field, so the loop runs at least once and a nil context makes the logging call itself panic with a nil interface method call, taking down the goroutine that only wanted to write a log line.",
+  "positive_locations": [
+   {
+    "path": "logger/zap.go",
+    "symbol": "zapLogger.addCTXFields",
+    "anchors": {
+     "start": "zl = &l",
+     "end": "val := ctx.Value(key)"
+    },
+    "start_line": 88,
+    "end_line": 93
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "logger/logger.go",
+    "symbol": "Debug",
+    "anchors": {
+     "start": "func Debug(ctx context.Context, msg string) {",
+     "end": "log.addCTXFields(ctx).Debug(msg)"
+    },
+    "start_line": 90,
+    "end_line": 93,
+    "note": "The exported package functions accept any context and pass it on unchecked; the same shape repeats for every level and variant down to Panicf."
+   },
+   {
+    "path": "logger/zap.go",
+    "symbol": "newZapLogger",
+    "anchors": {
+     "start": "if config.CTXFields == nil {",
+     "end": "config.CTXFields[middlewareLib.RequestIDKey] = requestIDField"
+    },
+    "start_line": 68,
+    "end_line": 72,
+    "note": "Construction always puts the request id key into the field map, so the per-field lookup is never skipped for an empty map."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "path": "logger/otel.go",
+    "symbol": "zapLogger.emitOTel",
+    "anchors": {
+     "start": "func (l *zapLogger) emitOTel(ctx context.Context, level string, msg string, keysAndValues ...any) {",
+     "end": "if l == nil || l.otel == nil {"
+    },
+    "start_line": 38,
+    "end_line": 39,
+    "note": "The OpenTelemetry path returns early when that exporter is switched off, so with it disabled the nil context reaches only the field-copying helper; the guard there is the only change needed."
+   },
+   {
+    "note": "Go convention says callers should pass context.TODO rather than nil; the defect is that this package's exported functions take a context parameter for optional enrichment yet crash instead of logging when none is given."
+   }
+  ],
+  "fix_summary": "Return the copied logger before the field loop when the context argument is nil, so the call logs the message without request fields instead of dereferencing the missing context.",
+  "distinctive_tokens": [
+   "nil interface method call while logging",
+   "request field copy on a missing context"
+  ]
+ },
+ "check": {
+  "summary": "The test added by the fix commit: it builds the package logger with OpenTelemetry export switched off and calls every non-fatal package-level logging function with a nil context; it fails when any call panics.",
+  "argv": [
+   "{go}",
+   "test",
+   "-vet=off",
+   "-count=1",
+   "-run",
+   "^TestPackageFunctionsAcceptNilContext$",
+   "./logger"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "--- FAIL: TestPackageFunctionsAcceptNilContext",
+  "timeout_seconds": 900,
+  "files": [
+   {
+    "path": "logger/nil_context_test.go",
+    "source": "checks/PD-GO-08/logger/nil_context_test.go"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks --network with go1.27.4: before=violation (every call panics inside the field-copying helper and the test is reported as FAIL), after=pass. The check is the test file the fix commit added, copied unchanged; it uses the helper in the existing otel_test.go that switches the OpenTelemetry exporter off. Network is needed so the Go proxy can fill the scratch module cache. Selected under the first merge-date criterion (merged 2026-10-13).",
+  "toolchain": "go1.27.4 linux/amd64",
+  "before": "violation",
+  "after": "pass"
+ }
+}

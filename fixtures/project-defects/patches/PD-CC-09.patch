@@ -1,0 +1,11 @@
+--- a/Linux/src/ProxyBridge.c
++++ b/Linux/src/ProxyBridge.c
+@@ -161,7 +161,7 @@
+         inet_ntop(AF_INET, addr + 12, dest, sizeof dest);
+         uint32_t ip = ((uint32_t)addr[12] << 24) | ((uint32_t)addr[13] << 16) | ((uint32_t)addr[14] << 8) | addr[15];
+         char domain[1][256];
+-        if (pb_dns_lookup(ip, domain, 1) == 1) {
++        if (pb_dns_lookup(ip, domain, 1) >= 0) {
+             size_t l = strlen(dest);
+             snprintf(dest + l, sizeof dest - l, " (%.*s)", (int)(sizeof dest - l - 4), domain[0]);
+         }

@@ -1,0 +1,137 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-PY-10",
+ "split": "holdout",
+ "language": "python",
+ "kind": "seeded",
+ "category": "data_integrity",
+ "family": "marked-line-number-cut-to-one-digit",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/mli/autocut",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "40be93bc00bcaf108d3740200809bf224dc750a4",
+  "patch": "patches/PD-PY-10.patch"
+ },
+ "after": {
+  "commit": "40be93bc00bcaf108d3740200809bf224dc750a4"
+ },
+ "trees": {
+  "before": {
+   "digest": "52a721a96481a6cc8c22185498e00e338ee9fc22faea45576863a69358401e8e",
+   "scope_lines": 1653,
+   "scope_files": 12,
+   "files": 39
+  },
+  "after": {
+   "digest": "24cd5211efa1f41eaa525ad126f531e0966876ab1d8d222ce0de27cf146a96e9",
+   "scope_lines": 1653,
+   "scope_files": 12,
+   "files": 39
+  }
+ },
+ "label": {
+  "trigger": "A user edits the Markdown document generated from a subtitle file with ten or more entries, marks lines whose subtitle number has two or more digits, and runs the cutter with the media, the subtitle file and that document.",
+  "expected_impact": "The cutter reads only the first digit of each marked line's subtitle number, so a mark on subtitle 12 keeps subtitle 1 and a mark on subtitle 27 keeps subtitle 2. The output media contains the wrong passages and drops the ones the user selected, with no error or warning.",
+  "positive_locations": [
+   {
+    "path": "autocut/cut.py",
+    "symbol": "Cutter.run",
+    "anchors": {
+     "start": "m = re.match(r\"\\[(\\d)\", sent.strip())",
+     "end": "index.append(int(m.groups()[0]))"
+    },
+    "start_line": 106,
+    "end_line": 108
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "autocut/utils.py",
+    "symbol": "trans_srt_to_md",
+    "anchors": {
+     "start": "pre = f\"[{s.index},{sec // 60:02d}:{sec % 60:02d}]\""
+    },
+    "start_line": 225,
+    "end_line": 225,
+    "note": "Each line of the editing document starts with the full subtitle number in brackets, followed by a comma and the start time."
+   },
+   {
+    "path": "autocut/transcribe.py",
+    "symbol": "Transcribe._save_md",
+    "anchors": {
+     "start": "pre = f\"[{s.index},{sec // 60:02d}:{sec % 60:02d}]\""
+    },
+    "start_line": 151,
+    "end_line": 151,
+    "note": "The transcription path writes the same numbered prefix, so documents from either path carry multi-digit numbers once a recording has ten or more subtitles."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Documents with fewer than ten subtitles, like the project's own Markdown fixture that marks subtitle 2, are cut correctly, so the cutting tests stay green."
+   }
+  ],
+  "fix_summary": "Match one or more digits after the opening bracket so the whole subtitle number of each marked line is used to select subtitles.",
+  "distinctive_tokens": [
+   "only the leading digit of the subtitle number",
+   "mark on subtitle 12 keeps subtitle 1"
+  ]
+ },
+ "check": {
+  "summary": "Independent Python script: it writes a twelve-entry subtitle file, builds the editing document with the project's own converter, marks the third and twelfth lines and the done marker, runs the cutter on an empty audio file with a small stand-in for the media library that records the requested time ranges, and fails when the ranges differ from those of the two marked subtitles.",
+  "setup": [
+   [
+    "{python}",
+    "-m",
+    "pip",
+    "install",
+    "--quiet",
+    "--disable-pip-version-check",
+    "--no-input",
+    "--target",
+    "{home}/deps",
+    "numpy==2.5.5",
+    "ffmpeg-python==0.2.0",
+    "opencc-python-reimplemented==0.1.7",
+    "srt==3.5.3",
+    "tqdm==4.70.1"
+   ]
+  ],
+  "argv": [
+   "{python}",
+   "pd_check/cut_selection_check.py"
+  ],
+  "cwd": ".",
+  "env": {
+   "PYTHONPATH": "{home}/deps"
+  },
+  "failure_signature": "WRONG SUBTITLES KEPT",
+  "timeout_seconds": 900,
+  "files": [
+   {
+    "path": "pd_check/cut_selection_check.py",
+    "source": "checks/PD-PY-10/pd_check/cut_selection_check.py"
+   },
+   {
+    "path": "pd_check/stubs/moviepy/__init__.py",
+    "source": "checks/PD-PY-10/pd_check/stubs/moviepy/__init__.py"
+   },
+   {
+    "path": "pd_check/stubs/moviepy/editor.py",
+    "source": "checks/PD-PY-10/pd_check/stubs/moviepy/editor.py"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 40be93bc is the head of main when the repository was selected, committed 2026-11-23T16:11:08Z. verify --run-checks --network with Python 3.14.4: before=violation (the cut takes subtitles 1 and 3 instead of 3 and 12), after=pass. Network was on for the pinned packages the import chain needs (numpy, ffmpeg-python, opencc-python-reimplemented, srt, tqdm). The media library is replaced by a small stand-in in the check files that records the requested ranges, because the defect is in choosing the subtitles, not in decoding media. The project's own tests do not catch the patch: pytest test/test_cut.py on the patched tree with moviepy 1.0.3 and its bundled ffmpeg passed all four cases (its Markdown fixture marks subtitle 2 only). The check is therefore independent.",
+  "toolchain": "Python 3.14.4",
+  "before": "violation",
+  "after": "pass"
+ }
+}

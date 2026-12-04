@@ -1,0 +1,113 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-JS-08",
+ "split": "holdout",
+ "language": "javascript",
+ "kind": "real_fix",
+ "category": "input_to_sink_security",
+ "family": "asset-reference-resolved-outside-page-root",
+ "needs_cross_file": false,
+ "repo": {
+  "url": "https://github.com/qapdex-maker/stitch-skills-collection",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "df0539e2b39e756ef2c0b326af9fd510219dc897"
+ },
+ "after": {
+  "commit": "0d4d6c2d93b3cb046f0f59a4c6534677b99f4d52"
+ },
+ "fix_diff": "diffs/PD-JS-08.diff",
+ "fix_commit_url": "https://github.com/qapdex-maker/stitch-skills-collection/commit/0d4d6c2d93b3cb046f0f59a4c6534677b99f4d52",
+ "trees": {
+  "before": {
+   "digest": "111536947e907641cca4b3683e83c80b5724a58942777061d81d96b6fce37058",
+   "scope_lines": 3220,
+   "scope_files": 8,
+   "files": 83
+  },
+  "after": {
+   "digest": "c9088d5558a17ecbcf795ce1115ab3a962da3266e60fef323cbdd21da1d80385",
+   "scope_lines": 3236,
+   "scope_files": 8,
+   "files": 84
+  }
+ },
+ "label": {
+  "trigger": "The HTML post-processing script is run on a page whose src, poster or data attribute, or a CSS url() reference, names a file outside the base directory: a parent-relative reference such as ../private/notes.png or an absolute path to any readable file on the machine.",
+  "expected_impact": "The resolver accepts the reference as given (relative to the working directory or absolute) and the base-directory join of it without checking where the result points, so any readable file that the page names is opened, base64-encoded and written into the page as a data URI. A page produced elsewhere can therefore pull arbitrary local files of the person running the script into an output that is later shared or published.",
+  "positive_locations": [
+   {
+    "path": "plugins/stitch-design/skills/extract-static-html/scripts/post_process.ts",
+    "symbol": "resolveLocalFile",
+    "anchors": {
+     "start": "function resolveLocalFile(localPath: string, baseDir: string): string | null {",
+     "end": "return candidate;"
+    },
+    "start_line": 224,
+    "end_line": 233
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "plugins/stitch-design/skills/extract-static-html/scripts/post_process.ts",
+    "symbol": "inlineImages",
+    "anchors": {
+     "start": "const regex = new RegExp(`${attr}=\"((?!https?:\\\\/\\\\/|data:|\\\\/\\\\/)[^\"]+)\"`, 'g');",
+     "end": "const resolved = resolveLocalFile(localPath, baseDir);"
+    },
+    "start_line": 305,
+    "end_line": 307,
+    "note": "Every attribute value that is not a remote or data URL is taken from the page text and passed to the resolver; the same happens for CSS url() references further down."
+   },
+   {
+    "path": "plugins/stitch-design/skills/extract-static-html/scripts/post_process.ts",
+    "symbol": "readFileAtomic",
+    "anchors": {
+     "start": "const stat = fs.fstatSync(fd);",
+     "end": "const b64 = fs.readFileSync(fd).toString('base64');"
+    },
+    "start_line": 260,
+    "end_line": 265,
+    "note": "Whatever path the resolver returns is read in full (up to the size limit) and embedded, so the resolver is the only place a reference could be limited to the base directory."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Inlining local assets is the purpose of the script, and references inside the base directory must keep working on both revisions; only references that leave that directory are the problem."
+   }
+  ],
+  "fix_summary": "Resolve every candidate to an absolute path and accept it only when it equals the base directory (or the working directory when none is given) or lies below it, returning the resolved path instead of the raw reference.",
+  "distinctive_tokens": [
+   "arbitrary local file embedded as a data URI",
+   "parent-relative asset reference"
+  ]
+ },
+ "check": {
+  "summary": "Independent node script: it writes a page with one image inside a base directory and two references to a file outside it (parent-relative and absolute), runs the post-processing script on the page with node's built-in type stripping, and fails when the outside file's bytes appear in the rewritten page; it stops with a setup error if the inside image was not inlined.",
+  "argv": [
+   "{node}",
+   "pd_check/inline_containment.mjs",
+   "{home}/run"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "OUTSIDE FILE INLINED",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/inline_containment.mjs",
+    "source": "checks/PD-JS-08/pd_check/inline_containment.mjs"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks with node v24.18.0: the .ts script runs directly under node's built-in type stripping and needs no package. before=violation (the outside file's bytes are embedded for both references), after=pass; the image inside the base directory is embedded on both revisions. Upstream added no test. Selected under the first merge-date criterion (merged 2026-07-10).",
+  "toolchain": "node v24.18.0",
+  "before": "violation",
+  "after": "pass"
+ }
+}

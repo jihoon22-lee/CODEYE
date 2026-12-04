@@ -1,0 +1,114 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-CC-09",
+ "split": "holdout",
+ "language": "cpp",
+ "kind": "seeded",
+ "category": "error_handling",
+ "family": "missed-name-lookup-uses-unfilled-buffer",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/InterceptSuite/ProxyBridge",
+  "license": "MIT",
+  "license_file": "LICENSE"
+ },
+ "scope": "Linux/src",
+ "before": {
+  "commit": "2e08a17fb8d3a538b5778d63b20ec03800b14aa4",
+  "patch": "patches/PD-CC-09.patch"
+ },
+ "after": {
+  "commit": "2e08a17fb8d3a538b5778d63b20ec03800b14aa4"
+ },
+ "trees": {
+  "before": {
+   "digest": "e80c91b2b229836abda985632dde2e0f9d7c42557d38572e052dd8ff1e1335e6",
+   "scope_lines": 5877,
+   "scope_files": 19,
+   "files": 440
+  },
+  "after": {
+   "digest": "8986498a034f771b39ab726d645d865945dbf9fd666bef8944567b6b768ef685",
+   "scope_lines": 5877,
+   "scope_files": 19,
+   "files": 440
+  }
+ },
+ "label": {
+  "trigger": "Traffic logging is on and a process connects over IPv4 to an address the engine has never seen in a DNS answer or a hosts file, which is the common case for direct IP connections and for traffic seen before its DNS reply.",
+  "expected_impact": "The connection logger treats every result of the DNS table lookup that is not negative as a hit, but the lookup reports a miss as zero names and leaves the output buffer untouched. The logger then appends whatever is in its uninitialised stack buffer as the domain name, so the log and the user interface show junk or stale bytes in parentheses after the address, and stack contents of the engine leak into a log that other users may read.",
+  "positive_locations": [
+   {
+    "path": "Linux/src/ProxyBridge.c",
+    "symbol": "emit_connection",
+    "anchors": {
+     "start": "char domain[1][256];",
+     "end": "snprintf(dest + l, sizeof dest - l, \" (%.*s)\", (int)(sizeof dest - l - 4), domain[0]);"
+    },
+    "start_line": 163,
+    "end_line": 166
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "Linux/src/pb_dns.c",
+    "symbol": "pb_dns_lookup",
+    "anchors": {
+     "start": "int pb_dns_lookup(uint32_t ip, char out[][256], int max)",
+     "end": "return n;"
+    },
+    "start_line": 211,
+    "end_line": 218,
+    "note": "The lookup returns how many names it copied and writes nothing when the address is unknown, so zero is its miss result."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Addresses that the DNS table knows are logged correctly, and the engine's own unit tests exercise the DNS table and rule parser directly, not the connection logger."
+   }
+  ],
+  "fix_summary": "Append a domain to the logged destination only when the lookup reports that it copied a name, treating a zero result as a miss.",
+  "distinctive_tokens": [
+   "zero-name lookup treated as a hit",
+   "junk appended after the address"
+  ]
+ },
+ "check": {
+  "summary": "Independent C program that includes the engine's core source with small stand-ins for the kernel datapath and relay functions, built with gcc and pattern initialisation of automatic variables so unwritten bytes are deterministic: it loads one name through a hosts file, logs a connection to that address and one to an unknown address, and fails when the unknown address is logged with any name text.",
+  "setup": [
+   [
+    "{cc}",
+    "-std=gnu11",
+    "-O0",
+    "-ftrivial-auto-var-init=pattern",
+    "-o",
+    "{home}/conn_log_check",
+    "pd_check/conn_log_check.c",
+    "Linux/src/pb_dns.c",
+    "Linux/src/pb_rules.c",
+    "Linux/src/pb_proc.c",
+    "-lpthread"
+   ]
+  ],
+  "argv": [
+   "{home}/conn_log_check"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "NAME TEXT FOR UNKNOWN ADDRESS",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/conn_log_check.c",
+    "source": "checks/PD-CC-09/pd_check/conn_log_check.c"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 2e08a17f is the head of master when the repository was selected, committed 2026-12-04T17:27:39Z; the scope is the first manifest directory in path order whose primary lines are in range. verify --run-checks with gcc 15.2.0: before=violation (the unknown address is logged with a parenthesised run of pattern bytes), after=pass. The kernel datapath (libbpf) and the relay are replaced by stand-ins in the check because the logger does not use them for this path. Earlier error-path sites in the same file (the executable-path helper) are judged from that file alone, so this is the first site that needs a second file. The project's own tests do not catch the patch: make test-rules on the patched tree passed the rules, DNS, process and IPC tests, none of which build the connection logger.",
+  "toolchain": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "before": "violation",
+  "after": "pass"
+ }
+}

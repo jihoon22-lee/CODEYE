@@ -1,0 +1,117 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-RS-07",
+ "split": "holdout",
+ "language": "rust",
+ "kind": "real_fix",
+ "category": "resource_lifecycle",
+ "family": "suspension-unlinks-account-without-ref-release",
+ "needs_cross_file": false,
+ "repo": {
+  "url": "https://github.com/paritytech/individuality-community",
+  "license": "Apache-2.0",
+  "license_file": "LICENSE"
+ },
+ "scope": "pallets/people-multi",
+ "before": {
+  "commit": "08618119d9cfbbf2e3e8cb869e054f6d3d25c803"
+ },
+ "after": {
+  "commit": "a370079235d9930dd6bc5e879a473defef71a8df"
+ },
+ "fix_diff": "diffs/PD-RS-07.diff",
+ "fix_commit_url": "https://github.com/paritytech/individuality-community/commit/a370079235d9930dd6bc5e879a473defef71a8df",
+ "trees": {
+  "before": {
+   "digest": "943893adc82e095ff524338dc04c647ece092abec50c1c4088c27eb42a69bb91",
+   "scope_lines": 3966,
+   "scope_files": 7,
+   "files": 662
+  },
+  "after": {
+   "digest": "5bc804da55272a97930d6d61f54e6c75cb57d08804ac03b0303fb1fa294ae0dc",
+   "scope_lines": 3970,
+   "scope_files": 7,
+   "files": 662
+  }
+ },
+ "label": {
+  "trigger": "A person who has linked a privileged account to their personal identity is suspended through the people trait, for example by a pallet that removes members in a removal session.",
+  "expected_impact": "Linking took one sufficient reference on the account in the system pallet, and the suspension path removes the account-to-identity mapping and clears the field on the record without giving that reference back. The account keeps a reference that nothing will ever release, so it can never be reaped, and the count drifts upward each time the account is linked again by someone and suspended.",
+  "positive_locations": [
+   {
+    "path": "pallets/people-multi/src/lib.rs",
+    "symbol": "suspend_personhood",
+    "anchors": {
+     "start": "if let Some(account) = record.account {",
+     "end": "record.account = None;"
+    },
+    "start_line": 975,
+    "end_line": 977
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "pallets/people-multi/src/lib.rs",
+    "symbol": "set_personal_id_account",
+    "anchors": {
+     "start": "frame_system::Pallet::<T>::inc_sufficients(&account);"
+    },
+    "start_line": 597,
+    "end_line": 597,
+    "note": "Linking an account to an identity takes one sufficient reference on it."
+   },
+   {
+    "path": "pallets/people-multi/src/lib.rs",
+    "symbol": "unset_personal_id_account",
+    "anchors": {
+     "start": "let account = record.account.take().ok_or(Error::<T>::InvalidAccount)?;",
+     "end": "frame_system::Pallet::<T>::dec_sufficients(&account);"
+    },
+    "start_line": 611,
+    "end_line": 613,
+    "note": "The explicit unlink path drops the mapping and gives the reference back, which shows the pairing every clearing path is expected to keep."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Suspension still removes the mapping and clears the field, so lookups behave as if the link were gone; only the account's reference count in the system pallet shows the difference, and the pallet's existing suspension tests do not look at it."
+   }
+  ],
+  "fix_summary": "Take the account out of the record and, besides removing the mapping, decrement the account's sufficient references in the suspension path, matching the explicit unlink call; document the one-reference-per-link invariant on the record field.",
+  "distinctive_tokens": [
+   "suspension keeps the sufficient reference",
+   "reference count never returns after suspension"
+  ]
+ },
+ "check": {
+  "summary": "Independent test module that replaces the pallet's own tests in the work copy and runs with cargo against the pallet's mock runtime: two people link accounts, one is suspended in a removal session, and the test fails when the suspended person's account still holds the reference that linking took, while the other account keeps exactly one.",
+  "setup": [],
+  "argv": [
+   "{cargo}",
+   "test",
+   "--locked",
+   "-q",
+   "-p",
+   "indiv-pallet-people",
+   "--lib"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "REFERENCE KEPT AFTER SUSPENSION",
+  "timeout_seconds": 3000,
+  "files": [
+   {
+    "path": "pallets/people-multi/src/tests.rs",
+    "source": "checks/PD-RS-07/pallets/people-multi/src/tests.rs"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "verify --run-checks --network with rustc/cargo 1.99.1 (linker gcc 15.2.0), crates from crates.io under the check's own cargo home: on before the suspended person's account still holds the reference (0 -> 1), on after it returns to 0 while the other linked account keeps one. The check replaces the pallet's test module in the work copy rather than reusing the test the fix commit added. Selected under the first merge-date criterion (merged 2026-08-31).",
+  "toolchain": "rustc/cargo 1.99.1 (linker gcc 15.2.0)",
+  "before": "violation",
+  "after": "pass"
+ }
+}
