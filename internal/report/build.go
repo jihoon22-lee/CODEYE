@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
@@ -68,7 +69,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 		return Report{}, invalidf("source manifest is invalid")
 	}
 	index := &SourceIndex{entries: map[string]string{}}
-	var included, oversized []string
+	var oversized []string
 	for _, e := range manifest.Entries {
 		if e.ExcludedReason == source.ExcludedFileSize {
 			oversized = append(oversized, e.Path)
@@ -77,15 +78,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 			index.entries[e.Path] = e.SHA256
 			index.files++
 		}
-		if e.Kind == "file" && e.ExcludedReason == "" {
-			included = append(included, e.Path)
-		}
 	}
-	var changed []string
-	if in.PullRequest != nil {
-		changed = in.PullRequest.Job().Changed
-	}
-	index.shipped = record.ShippedSourceIn(included, domain.Scope{Kind: in.Run.ScopeKind, Paths: in.Run.ScopePaths}, in.PullRequest != nil, changed)
 	lim := newSet()
 	if len(oversized) > 0 {
 		lim.add(source.ExcludedFileSize + ":" + itoa(len(oversized)))
@@ -101,7 +94,6 @@ func Build(in Input, reg *Registry) (Report, error) {
 		Attempt: Attempt{ID: in.Attempt.ID, Number: in.Attempt.Number, LeaseEpoch: in.Attempt.Epoch, CompletionStatus: in.Attempt.CompletionStatus, CleanupState: in.Attempt.Cleanup, Reason: in.Attempt.Reason},
 		Tasks:   []Task{}, Executions: []Execution{}, Artifacts: []Artifact{}, Observations: []Observation{}, Findings: []Finding{},
 	}
-	r.scopeNonShipped = !index.shipped
 	r.Coverage = Coverage{ScopeMode: in.Run.ScopeKind, InventoryFiles: index.files, TestStatus: TestNotRun, Tools: []ToolCoverage{}}
 	notes.add(NoteInventoryAllLanguages)
 
@@ -125,6 +117,16 @@ func Build(in Input, reg *Registry) (Report, error) {
 	} else {
 		rm = &m
 	}
+	// The settings record of the accepted result manifest: what the review
+	// saw (shipped below) and which diagnostics the report leaves out.
+	settings, applied, settingsOK := settingsOf(in, rm, manifest)
+	if !settingsOK {
+		lim.add(LimResultManifestRejected + ":repository_settings_mismatch")
+		rm = nil
+		settings, applied, _ = settingsOf(in, nil, manifest)
+	}
+	index.shipped = shippedOf(in, manifest, applied)
+	r.scopeNonShipped = !index.shipped
 
 	artifactTask := map[string]string{}
 	if rm != nil {
@@ -282,6 +284,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 					lim.add(LimArtifactRejected + ":" + k)
 					continue
 				}
+				settingsFilter(&c, k, applied, settings)
 				decoderOf[art.ID] = d.Key().String()
 				st.decoded = true
 				if st.decodedSHA == nil {
@@ -332,7 +335,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 						unionComplete = false
 					default:
 						for _, p := range pp {
-							processedUnion[p] = true
+							// A file the settings exclude is not counted as
+							// analysed, whatever the tool read.
+							if !applied.Excludes(p) {
+								processedUnion[p] = true
+							}
 						}
 					}
 				}
@@ -380,6 +387,10 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if known && unionComplete {
 		// Several analyzers read the same files: count each snapshot file once.
 		processed = len(processedUnion)
+	} else if settings.ExcludedFiles > 0 {
+		// The analyzers read the files the settings exclude too; without
+		// their paths the excluded ones cannot be taken out of the sum.
+		known = false
 	}
 	if known {
 		r.Coverage.ToolProcessedFiles = &processed
@@ -493,10 +504,14 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if len(snippets) == 0 && len(documentSnippets) == 0 && !excerptsRefused {
 		lim.add(LimNoCodeExcerpts)
 	}
+	for _, x := range settingsLimitations(settings) {
+		lim.add(x)
+	}
+	r.RepositorySettings = settings
 	r.Limitations = lim.list()
 	// The sections read the finished report and the task states; they never
 	// change a limitation, note, count, status or verdict.
-	composeSections(&r, in, states, keys, rm != nil, oversized)
+	composeSections(&r, in, states, keys, rm != nil, oversized, applied)
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
 	attachExcerpts(&r, snippets, documentSnippets, omittedExcerpts, legacyExcerpts)
@@ -514,6 +529,26 @@ func Build(in Input, reg *Registry) (Report, error) {
 		return Report{}, err
 	}
 	return r, nil
+}
+
+// shippedOf is record.ShippedSourceIn of the run as its review saw it: the
+// included files the repository settings leave in, in the effective scope.
+func shippedOf(in Input, m source.Manifest, applied *reposettings.Applied) bool {
+	scope := domain.Scope{Kind: in.Run.ScopeKind, Paths: in.Run.ScopePaths}
+	if applied != nil {
+		scope = applied.Effective
+	}
+	var included []string
+	for _, e := range m.Entries {
+		if e.Kind == "file" && e.ExcludedReason == "" && !applied.Excludes(e.Path) {
+			included = append(included, e.Path)
+		}
+	}
+	var changed []string
+	if in.PullRequest != nil {
+		changed = in.PullRequest.Job().Changed
+	}
+	return record.ShippedSourceIn(included, scope, in.PullRequest != nil, changed)
 }
 
 func checkInput(in Input) error {

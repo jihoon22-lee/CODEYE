@@ -104,7 +104,7 @@ type priorityInputs struct {
 // adds nothing). Suppressed diagnostics and metrics never count.
 func (s *roleStage) priorityFacts(files map[string]source.Entry) priorityInputs {
 	in := priorityInputs{observations: map[string]int{}, severity: map[string]int{}, line: map[string]int{}, failed: map[string]bool{}}
-	plan, err := s.h.Static.Plan(s.ctx, s.j)
+	plan, err := s.h.Static.Plan(s.ctx, s.fullJob())
 	if err != nil {
 		return in
 	}
@@ -112,7 +112,7 @@ func (s *roleStage) priorityFacts(files map[string]source.Entry) priorityInputs 
 		if !record.AnalyzerTaskKey(t.Key) {
 			continue
 		}
-		sum, _, reason := s.readToolDoc(t.Key, files)
+		sum, _, reason := s.readToolDoc(t.Key)
 		if reason != "" {
 			continue
 		}

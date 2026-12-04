@@ -15,6 +15,8 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -62,6 +64,11 @@ const (
 	// unreported_suppression_rules), so a vanished diagnostic may have been
 	// suppressed, not fixed.
 	ReasonSuppressionsHidden = "source_suppressions_hidden"
+	// The observing side's repository settings file excluded the finding's
+	// file or turned its rule off (docs/DECISIONS.md A114): it was not
+	// analysed, not fixed (on a new entry: the baseline did not analyse it).
+	ReasonExcludedBySettings     = "excluded_by_repository_settings"
+	ReasonRuleDisabledBySettings = "rule_disabled_by_repository_settings"
 )
 
 // Not-comparable reasons of a whole comparison.
@@ -81,6 +88,9 @@ type Side struct {
 	// revision: the source variant (Git repository+branch, or root+path).
 	Source json.RawMessage
 	Report report.Report
+	// settings is the side's settings effect (settingsApplied), set by
+	// Compare.
+	settings *reposettings.Applied
 }
 
 // Occurrence is one finding of an entry, without its text.
@@ -168,6 +178,8 @@ func Compare(cur, base Side) Comparison {
 		return c
 	}
 	c.Comparable = true
+	// Each side's settings are compiled once and match each path once.
+	cur.settings, base.settings = settingsApplied(cur), settingsApplied(base)
 	byFP := map[string]*Entry{}
 	var order []string
 	var add func(f report.Finding, current bool)
@@ -493,6 +505,9 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 	if !bytes.Equal(observed.Source, other.Source) {
 		return ReasonSourceVariant
 	}
+	if r := settingsReason(observed, other, b); r != "" {
+		return r
+	}
 	if !covers(observed.Scope, b.Paths) {
 		return ReasonScopeReduced
 	}
@@ -581,6 +596,62 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 	return ""
 }
 
+// settingsReason is why the observing side's repository settings kept it
+// from seeing basis b: a path it excluded, or a rule it turned off; ""
+// otherwise. A secrets analyzer's finding is never affected: the secrets
+// scan ignores the settings, so its absence on either side is observed.
+func settingsReason(observed, other Side, b report.FingerprintBasis) string {
+	a := observed.settings
+	if a == nil || b.Producer == report.ProducerTool && (secretsAnalyzer(observed.Report, b.Analyzer) || secretsAnalyzer(other.Report, b.Analyzer)) {
+		return ""
+	}
+	for _, p := range b.Paths {
+		if a.Excludes(p) {
+			return ReasonExcludedBySettings
+		}
+	}
+	if b.Producer == report.ProducerTool && a.RuleDisabled(b.Analyzer, b.Rule) {
+		return ReasonRuleDisabledBySettings
+	}
+	return ""
+}
+
+// secretsAnalyzer reports an analyzer whose tasks in r are secrets tasks
+// (the task-key predicate the report and the worker share).
+func secretsAnalyzer(r report.Report, analyzer string) bool {
+	for _, tc := range r.Coverage.Tools {
+		if tc.Analyzer == analyzer && obsdoc.IsSecretTask(tc.TaskKey) {
+			return true
+		}
+	}
+	for _, o := range r.Observations {
+		if o.Tool == analyzer && obsdoc.IsSecretTask(o.TaskKey) {
+			return true
+		}
+	}
+	return false
+}
+
+// settingsApplied rebuilds a side's settings effect from its report
+// section; nil when the side applied none.
+func settingsApplied(s Side) *reposettings.Applied {
+	return report.SettingsEffect(s.Report.RepositorySettings, s.Scope)
+}
+
+// settingsLabel names a side's settings for the differences: the state and
+// the file digest; nil for a report without the section.
+func settingsLabel(s Side) *string {
+	rs := s.Report.RepositorySettings
+	if rs == nil {
+		return nil
+	}
+	label := rs.State
+	if rs.SHA256 != "" {
+		label += " " + rs.SHA256[:12]
+	}
+	return &label
+}
+
 func sourceLabel(raw json.RawMessage) *string {
 	var s domain.Source
 	if len(raw) == 0 || json.Unmarshal(raw, &s) != nil {
@@ -619,6 +690,7 @@ func differences(cur, base Side) []Difference {
 	diff("profile", ptr(base.Profile), ptr(cur.Profile))
 	diff("scope", ptr(scopeLabel(base.Scope)), ptr(scopeLabel(cur.Scope)))
 	diff("builder_version", ptr(base.Report.Builder.Version), ptr(cur.Report.Builder.Version))
+	diff("repository_settings", settingsLabel(base), settingsLabel(cur))
 	analyzers := map[string]bool{}
 	for _, s := range []Side{base, cur} {
 		for _, tc := range s.Report.Coverage.Tools {

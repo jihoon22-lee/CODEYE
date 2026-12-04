@@ -46,10 +46,14 @@ func (w *worker) acquire(a *attempt) string {
 		s, err = source.Load(a.ctx, job.Snapshot.Root, job.Snapshot.ManifestDigest)
 		if err == nil && job.PullRequest != nil && job.PullRequest.ChangeContext {
 			// A pinned retry reviews the change its acquisition computed,
-			// with the scan of its merge-base text (none: not recorded).
+			// with the scan of its merge-base text (none: not recorded), and
+			// applies the base settings it read.
 			s.Change = source.LoadChangeContext(s.Root, job.PullRequest.BaseSHA, job.PullRequest.HeadSHA)
 			if job.PullRequest.RemovedScan && s.Change.Available() {
 				s.BaseScan = source.LoadBaseScan(s.Root, s.Change.Digest)
+			}
+			if job.RepositorySettings {
+				s.BaseSettings = source.LoadBaseSettings(s.Root, job.PullRequest.BaseSHA)
 			}
 		}
 		if err == nil {
@@ -81,7 +85,7 @@ func (w *worker) acquire(a *attempt) string {
 			if pr.ChangeContext {
 				// Only a controller that reads change contexts gets records
 				// with one.
-				opts.BaseSHA = pr.BaseSHA
+				opts.BaseSHA, opts.BaseSettings = pr.BaseSHA, job.RepositorySettings
 				// The merge-base text is scanned with the node's secrets
 				// analyzer before any removed line may be sent (A116).
 				opts.ScanBase = pr.RemovedScan

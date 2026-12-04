@@ -371,6 +371,12 @@ type Job struct {
 	// result manifest. Absent from older controllers: the node then keeps
 	// one cache per attempt and records nothing.
 	ProjectID string `json:"project_id,omitempty"`
+	// RepositorySettings: the controller's report builder reads the result
+	// manifest's repository_settings record (builder 34, A114). Only then
+	// does a node read and apply the repository's settings file and record
+	// it. Absent from older controllers, whose strict result manifest
+	// decoder would refuse the record: the run is analysed as before.
+	RepositorySettings bool `json:"repository_settings,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

@@ -131,9 +131,29 @@ export type ChangeScope = {
   baseScan?: { files: number; clean: number; flagged: number; findings: number; notScanned: number; reasons: string[]; flaggedFiles: { path: string; rules: string[] }[] };
 };
 
+// RepositorySettings is what the repository's .codeye.yml did to the run
+// (repository_settings, builder 34): docs/REPORT.md#저장소-설정.
+export type RepositorySettings = {
+  state: 'applied' | 'absent' | 'ignored_by_project' | 'rejected' | 'unavailable' | 'not_recorded';
+  source: 'head' | 'base' | null;
+  baseSHA: string | null;
+  sha256: string | null;
+  reason: string | null;
+  pullRequestChange: 'changed' | 'unchanged' | 'unknown' | null;
+  exclude: { pattern: string; files: number; observations: number }[];
+  include: { paths: string[]; outsideFiles: number; observations: number } | null;
+  disableRules: { analyzer: string; rule: string; observations: number }[];
+  rejected: { entry: string; analyzer: string | null; index: number; value: string | null; reason: string }[];
+  ignoredFiles: string[];
+  excludedFiles: number;
+  suppressedObservations: number;
+  suppressedFindings: number;
+};
+
 export type AnalysisReport = {
   project?: {name: string; source: string | null; start: string | null; finish: string | null};
   changeScope?: ChangeScope;
+  repositorySettings?: RepositorySettings;
   commit?: string | null;
   sourceBase?: string;
   includesCode?: boolean;
@@ -311,6 +331,39 @@ function parseChangeScope(v: unknown, builder: unknown): ChangeScope {
       reasons: b.not_scanned_reasons == null ? [] : array(b.not_scanned_reasons, str),
       flaggedFiles: b.flagged_files == null ? [] : array(b.flagged_files, (f) => { const o = object(f); return { path: str(o.path), rules: array(o.rules, str) }; }) };
   }
+  return out;
+}
+
+const SETTINGS_STATES = ['applied', 'absent', 'ignored_by_project', 'rejected', 'unavailable', 'not_recorded'];
+
+// parseRepositorySettings reads repository_settings as
+// internal/report validates it: the per-entry counts add up to the totals.
+function parseRepositorySettings(v: unknown): RepositorySettings {
+  const s = object(v);
+  const state = str(s.state);
+  if (!SETTINGS_STATES.includes(state) || s.path !== '.codeye.yml') invalid();
+  const opt = (x: unknown) => x === undefined ? null : str(x);
+  const source = opt(s.source);
+  const change = opt(s.pull_request_change);
+  if ((source !== null && source !== 'head' && source !== 'base') || (change !== null && !['changed', 'unchanged', 'unknown'].includes(change))) invalid();
+  const exclude = array(s.exclude, x => { const o = object(x); return { pattern: str(o.pattern), files: count(o.files), observations: count(o.observations) }; });
+  const include = s.include === undefined ? null : (() => {
+    const o = object(s.include);
+    return { paths: array(o.paths, str), outsideFiles: count(o.outside_files), observations: count(o.observations) };
+  })();
+  const disableRules = array(s.disable_rules, x => { const o = object(x); return { analyzer: str(o.analyzer), rule: str(o.rule), observations: count(o.observations) }; });
+  const rejected = array(s.rejected, x => {
+    const o = object(x);
+    const index = o.index;
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < -1) invalid();
+    return { entry: str(o.entry), analyzer: opt(o.analyzer), index: index as number, value: opt(o.value), reason: str(o.reason) };
+  });
+  const out: RepositorySettings = { state: state as RepositorySettings['state'], source: source as RepositorySettings['source'], baseSHA: opt(s.base_sha), sha256: opt(s.sha256),
+    reason: opt(s.reason), pullRequestChange: change as RepositorySettings['pullRequestChange'], exclude, include, disableRules, rejected, ignoredFiles: array(s.ignored_files, str),
+    excludedFiles: count(s.excluded_files), suppressedObservations: count(s.suppressed_observations), suppressedFindings: count(s.suppressed_findings) };
+  const files = exclude.reduce((n, x) => n + x.files, 0) + (include?.outsideFiles ?? 0);
+  const observations = exclude.reduce((n, x) => n + x.observations, 0) + (include?.observations ?? 0) + disableRules.reduce((n, x) => n + x.observations, 0);
+  if (files !== out.excludedFiles || observations !== out.suppressedObservations) invalid();
   return out;
 }
 
@@ -649,6 +702,8 @@ export function parseAnalysisReport(
     includesCode,
     sourceBase: includesCode && input.source_kind === 'git' ? pinnedSourceBase(project?.source, commit, head) : undefined,
     ...(changeScope ? { changeScope } : {}),
+    // An earlier builder never wrote the section; one relabelled to it is not shown.
+    ...(r.repository_settings == null || Number(builderVersion) < 34 ? {} : { repositorySettings: parseRepositorySettings(r.repository_settings) }),
     published: nullable(r.created_at),
     runID: expectedID,
     revision: count(r.revision),

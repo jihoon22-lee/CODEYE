@@ -305,9 +305,10 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 1. intent `source_acquire_started`.
 2. 소스 확보, 또는 고정 snapshot이면 `Load`+`CloneWorkspace`. 고정 snapshot은 다시 가져오지 않는다. 보유하지 않으면 `snapshot_unavailable`이다. PR 실행은 확보할 때 merge base부터 head까지의 변경을 계산해 스냅샷 옆 `change-context.json`에 두고, 고정 snapshot의 재시도는 그 파일을 읽는다. 계산은 자기 제한시간과 크기 한도를 따로 갖고, 한도에 걸린 Git 단계는 프로세스 그룹 정리를 확인한 뒤 변경 내용 없음(`time_budget`·`history_too_large`)으로 끝나 스냅샷 취득을 실패시키지 않는다. 정리를 확인하지 못하면(Linux가 아닌 OS 포함) 다른 Git 명령처럼 `recovery_required`다([PR 변경 내용](REVIEW.md#pr-변경-내용)). 그 뒤 bare 저장소를 지우기 전에 지운 줄을 보낼 수 있는 파일의 merge base 쪽 내용을 노드의 gitleaks로 검사해 스냅샷 옆 `change-base-scan.json`에 둔다(A116). 이 검사도 자기 제한시간(기본 1분)과 크기 한도를 갖고, 넘거나 gitleaks가 없으면 그 파일의 지운 줄을 보내지 않을 뿐 취득은 끝난다. gitleaks는 실행기로 돌고 취득 intent가 감싸며, 제한시간에 걸린 프로세스의 정리를 확인하지 못하면 취득이 `recovery_required`다.
 3. intent done → `inputs_identified` 이벤트(소스 내용과 분석 환경의 digest) → `source_manifest` artifact → `snapshot_fixed` 이벤트. controller가 생략(`skip`)이라고 답하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
-4. `Plan` → `task_created` × n → `run_advance running`.
-5. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
-6. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
+4. 저장소 설정 파일(`.codeye.yml`, A114)을 읽는다. 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다). 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다. 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 모델 검토의 보기와 보고서 생성기의 분류에 쓰인다. 기록은 result manifest의 `repository_settings`에 남는다. 설정 파일은 소스 내용 digest에, 스위치는 분석 환경 digest의 작업 필드에 들어 생략 판단에 반영된다.
+5. `Plan` → `task_created` × n → `run_advance running`.
+6. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
+7. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
 
 ### 분석기 동시 실행
 
@@ -468,6 +469,7 @@ claim 응답의 job:
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
 - `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓰고, 빠진 발견 인용의 이유 목록(`0.5`)은 목록에 그 판이 있을 때만 싣는다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
+- `repository_settings: true`는 controller의 보고서 생성기가 result manifest의 저장소 설정 기록을 읽는다는 표지다. 에이전트가 워커에 그대로 넘기고, 워커는 이 표지가 있을 때만 저장소 설정 파일(PR이면 기준 커밋의 파일)을 읽어 적용하고 기록한다. 표지가 없는 이전 controller의 run은 설정 파일이 없던 때와 같다. [저장소 설정](REPORT.md#저장소-설정)
 - `project_id`는 배정된 run의 프로젝트다. 노드는 그 프로젝트의 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 고르는 데만 쓰고 워커에 job `project_id`로 넘긴다. 공간이 없어 그 attempt에 프로젝트 캐시를 주지 않으면 job `go_build_cache_refused`에 이유를 적는다. 의존성 받기가 공간이 모자라면 워커는 에이전트에 `reclaim_cache`(attempt, 필요한 bytes)를 보내고 에이전트는 쓰지 않는 프로젝트 캐시를 지운 bytes로 답한다. 워커는 hello의 `reclaim_cache: true`를 받았을 때만 보낸다. 워커는 에이전트가 시작할 때 정한 실행 파일 경로에서 시작하므로, 에이전트를 멈추지 않고 그 파일을 새 판으로 바꾸면 이전 에이전트가 새 워커를 띄운다. 이전 에이전트는 모르는 메시지를 protocol 오류로 보고 워커를 멈추므로, 그 hello를 받지 못한 워커는 보내지 않고 예전처럼 받기를 줄이거나 `cache_quota_exceeded`로 끝낸다. hello의 이 필드는 분석 환경 digest에 넣지 않는다. 이 필드를 보내는 controller는 결과 manifest의 `tasks[].build_cache`도 받는다. 없는 이전 controller에는 노드가 attempt 하나의 캐시만 쓰고 그 필드를 쓰지 않는다(이전 controller는 결과 manifest를 엄격하게 읽는다). 분석 환경 digest에는 넣지 않는다(A105).
 
 ### 이벤트

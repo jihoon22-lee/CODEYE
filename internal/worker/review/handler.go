@@ -112,6 +112,9 @@ func (h Handler) Plan(ctx context.Context, j analysis.Job) ([]analysis.TaskSpec,
 	if err != nil {
 		return nil, err
 	}
+	// The review roles plan over the files the repository settings leave
+	// in (analysis.Job.ReviewView); the analyzers above saw them all.
+	j = j.ReviewView()
 	docs := len(discovery.EligibleDocuments(j.Snapshot.Manifest, j.Scope)) > 0
 	if !docs {
 		docs, err = discovery.HasJavaAPIDocuments(ctx, j.Snapshot, j.Scope, j.PullRequest)
@@ -207,7 +210,9 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 	// Every role, the scope and the slices follow one screen rule: without a
 	// usable secrets result their inputs go through the read filters only and
 	// the records say model_input_not_secret_screened (screen.go).
-	s := &roleStage{h: h, ctx: ctx, j: j, runner: runner, task: t.Key, role: role, screen: screenSecrets(ctx, h.Static, j)}
+	// The roles read the review view; analyzer plans, observations,
+	// discovery records and the secrets screen are those of the full job.
+	s := &roleStage{h: h, ctx: ctx, j: j.ReviewView(), full: &j, runner: runner, task: t.Key, role: role, screen: screenSecrets(ctx, h.Static, j)}
 	if t.Key == record.TaskScope {
 		return s.scopeTask()
 	}
@@ -237,9 +242,12 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 
 // roleStage is one role run of the review.
 type roleStage struct {
-	h      Handler
-	ctx    context.Context
-	j      analysis.Job
+	h   Handler
+	ctx context.Context
+	j   analysis.Job
+	// full is the job as the analyzers ran it when j is its review view
+	// (nil: j itself).
+	full   *analysis.Job
 	runner executor.Runner
 	task   string // the task key (review.investigate.s001 for a slice)
 	role   string
