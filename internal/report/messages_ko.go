@@ -378,6 +378,7 @@ var koSectionLabels = map[string]string{
 	"settings.applied":                                      "저장소의 .codeye.yml(sha256 %s…)을 적용했습니다. 파일 %d개를 분석에서 제외했고, 도구 진단 %d개와 그 진단만으로 된 도구 발견 %d개를 보고서에서 뺐습니다.",
 	"settings.excluded_not_clean":                           "제외한 파일은 분석해서 문제가 없는 것이 아니라 분석하지 않은 것입니다. 이 파일들의 발견이 사라져도 해결로 세지 않습니다.",
 	"settings.ignored":                                      "프로젝트 설정이 저장소 설정 파일을 무시하도록 되어 있어 .codeye.yml(sha256 %s…)을 적용하지 않았습니다.",
+	"settings.ignored_unread":                               "프로젝트 설정이 저장소 설정 파일을 무시하도록 되어 있어 PR 기준 커밋의 .codeye.yml을 읽지도 적용하지도 않았습니다.",
 	"settings.file_rejected":                                "저장소의 .codeye.yml을 받아들이지 않아 아무것도 적용하지 않았습니다: %s.",
 	"settings.unavailable":                                  "PR 기준 커밋의 .codeye.yml을 읽지 못해(%s) 설정 없이 분석했습니다. PR head의 파일은 쓰지 않습니다.",
 	"settings.not_recorded":                                 "이 실행의 워커는 저장소 설정 파일을 읽지 않았습니다. 설정은 적용되지 않았습니다.",

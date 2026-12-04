@@ -16,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -499,7 +500,7 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 	if !bytes.Equal(observed.Source, other.Source) {
 		return ReasonSourceVariant
 	}
-	if r := settingsReason(observed, b); r != "" {
+	if r := settingsReason(observed, other, b); r != "" {
 		return r
 	}
 	if !covers(observed.Scope, b.Paths) {
@@ -591,11 +592,12 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 }
 
 // settingsReason is why the observing side's repository settings kept it
-// from seeing basis b: a path it excluded, or (a tool finding of an
-// analyzer other than the secrets one) a rule it turned off; "" otherwise.
-func settingsReason(observed Side, b report.FingerprintBasis) string {
+// from seeing basis b: a path it excluded, or a rule it turned off; ""
+// otherwise. A secrets analyzer's finding is never affected: the secrets
+// scan ignores the settings, so its absence on either side is observed.
+func settingsReason(observed, other Side, b report.FingerprintBasis) string {
 	a := settingsApplied(observed)
-	if a == nil {
+	if a == nil || b.Producer == report.ProducerTool && (secretsAnalyzer(observed.Report, b.Analyzer) || secretsAnalyzer(other.Report, b.Analyzer)) {
 		return ""
 	}
 	for _, p := range b.Paths {
@@ -607,6 +609,22 @@ func settingsReason(observed Side, b report.FingerprintBasis) string {
 		return ReasonRuleDisabledBySettings
 	}
 	return ""
+}
+
+// secretsAnalyzer reports an analyzer whose tasks in r are secrets tasks
+// (the task-key predicate the report and the worker share).
+func secretsAnalyzer(r report.Report, analyzer string) bool {
+	for _, tc := range r.Coverage.Tools {
+		if tc.Analyzer == analyzer && obsdoc.IsSecretTask(tc.TaskKey) {
+			return true
+		}
+	}
+	for _, o := range r.Observations {
+		if o.Tool == analyzer && obsdoc.IsSecretTask(o.TaskKey) {
+			return true
+		}
+	}
+	return false
 }
 
 // settingsApplied rebuilds a side's settings effect from its report

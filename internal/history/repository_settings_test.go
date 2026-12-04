@@ -65,3 +65,48 @@ func TestRepositorySettingsComparison(t *testing.T) {
 		t.Fatalf("new after the baseline's exclusion: %+v", e)
 	}
 }
+
+// secretsRun is a report whose secrets task scanned the given paths (the
+// secrets scan ignores the repository settings) with findings.
+func secretsRun(run string, processed []string, findings ...report.Finding) Side {
+	s := vetRun(run, "succeeded", "go1.27.4", processed)
+	s.Report.Findings = append([]report.Finding{}, findings...)
+	s.Report.Tasks = append(s.Report.Tasks, report.Task{Key: "gitleaks", Status: "succeeded"})
+	s.Report.Coverage.Tools = append(s.Report.Coverage.Tools, report.ToolCoverage{TaskKey: "gitleaks", Analyzer: "any.gitleaks", ToolVersion: strp("8.30.1"),
+		ExitClass: "success_with_findings", FilesInScope: len(processed), ProcessedFiles: intp(len(processed)), ProcessedPaths: processed,
+		RuleContext: &report.RuleContext{RulePack: "gitleaks", RulePackVersion: "8.30.1", Selection: []string{}, Config: report.ConfigNotRead}})
+	return s
+}
+
+func secretFinding(id, path string) report.Finding {
+	fp, b := report.ToolFingerprint("any.gitleaks", "generic-api-key", path, "", "secret detected by gitleaks rule generic-api-key (value withheld)")
+	return report.Finding{ID: id, Fingerprint: fp, FingerprintBasis: &b, Severity: "low", Validation: "unreviewed", Category: "security", Disposition: "open",
+		Locations: []report.Location{{Path: path, StartLine: 3, EndLine: 3}}}
+}
+
+// TC-773: the repository settings never change how a secrets finding is
+// compared. A key newly committed in an excluded path is new without a
+// reason (and counted as new by the trend); a key removed there is
+// resolved_observed.
+func TestRepositorySettingsNeverHideSecretsChanges(t *testing.T) {
+	paths := []string{"a.go", "config/app.env"}
+	side := func(run string, findings ...report.Finding) Side {
+		s := secretsRun(run, paths, findings...)
+		s.Report.RepositorySettings = applied([]string{"config/"}, report.SettingsRule{Analyzer: "any.gitleaks", Rule: "generic-api-key"})
+		return s
+	}
+	clean, leaked := side("base"), side("cur", secretFinding("s1", "config/app.env"))
+	if e := only(t, Compare(leaked, clean), StateNew); reason(e) != "" {
+		t.Fatalf("new secret in an excluded path: %s %+v", reason(e), e)
+	}
+	if ch, ok := ChangeOf(leaked, clean); !ok || ch.New != 1 || ch.NewLeftOut != 0 {
+		t.Fatalf("trend hides a new secret: %+v", ch)
+	}
+	base, fixed := side("base", secretFinding("s1", "config/app.env")), side("cur")
+	if e := only(t, Compare(fixed, base), StateResolvedObserved); reason(e) != "" {
+		t.Fatalf("removed secret in an excluded path: %+v", e)
+	}
+	if ch, ok := ChangeOf(fixed, base); !ok || ch.Counts[StateResolvedObserved] != 1 || ch.Counts[StateAbsentUnverified] != 0 {
+		t.Fatalf("trend: %+v", ch)
+	}
+}

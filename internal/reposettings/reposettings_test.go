@@ -387,6 +387,11 @@ func TestPullRequestUsesTheBaseSettings(t *testing.T) {
 	if rec, a := Make(Input{Snapshot: head, Requested: full, PullRequest: true, BaseSHA: base}); rec.State != StateUnavailable || rec.Reason != ReasonBaseUnreadable || a != nil || rec.Validate() != nil {
 		t.Fatalf("unreadable base %+v", rec)
 	}
+	// A project that ignores the file is not affected by the base.
+	if rec, a := Make(Input{Snapshot: head, Requested: full, PullRequest: true, BaseSHA: base, Ignore: true}); rec.State != StateIgnored || rec.Reason != "" || a != nil ||
+		rec.Validate() != nil || !Consistent(rec, head.Manifest, true, base) {
+		t.Fatalf("unreadable base of an ignoring project %+v", rec)
+	}
 	// No record (a snapshot of another base): unavailable too.
 	head.BaseSettings = nil
 	if rec, _ := Make(Input{Snapshot: head, Requested: full, PullRequest: true, BaseSHA: base}); rec.State != StateUnavailable || rec.Reason != ReasonBaseNotRecorded {

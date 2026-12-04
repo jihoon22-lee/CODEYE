@@ -48,6 +48,7 @@ describe('repository settings in the report', () => {
       ['absent', {}, t.repositorySettings.absent],
       ['rejected', { reason: 'unsupported_syntax' }, t.repositorySettings.reasons.unsupported_syntax],
       ['ignored_by_project', { sha256: 'e'.repeat(64) }, 'eeeeeeeeeeee'],
+      ['ignored_by_project', { source: 'base', base_sha: 'b'.repeat(40), pull_request_change: 'unknown' }, t.repositorySettings.ignoredUnread],
       ['unavailable', { source: 'base', base_sha: 'b'.repeat(40), pull_request_change: 'unknown', reason: 'base_unavailable' }, t.repositorySettings.reasons.base_unavailable],
     ] as const) {
       const doc = withSettings({ state, path: '.codeye.yml', exclude: [], disable_rules: [], rejected: [], ignored_files: [], excluded_files: 0, suppressed_observations: 0, suppressed_findings: 0, ...extra });

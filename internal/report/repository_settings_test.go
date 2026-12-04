@@ -8,10 +8,74 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// withSettings puts a settings record into the fixture's result manifest.
+// settingsFileDigest is the digest of the fixture's settings file.
+var settingsFileDigest = strings.Repeat("c", 64)
+
+// addSettingsFile puts a root .codeye.yml into the fixture's snapshot
+// manifest and rebinds the digests that name the manifest.
+func addSettingsFile(t *testing.T, f *fixture) {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(f.in.SourceManifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	entry := map[string]any{"path": reposettings.FileName, "kind": "file", "size_bytes": 10, "mode": 420, "sha256": settingsFileDigest, "encoding": "utf-8"}
+	m["entries"] = append([]any{entry}, m["entries"].([]any)...)
+	src := canonical(t, m)
+	digest := domain.Digest(src)
+	f.in.SourceManifest, f.in.Snapshot.ManifestDigest = src, digest
+	for i := range f.in.Artifacts {
+		if f.in.Artifacts[i].Role == "source_manifest" {
+			f.in.Artifacts[i].SHA256, f.in.Artifacts[i].SizeBytes = digest, int64(len(src))
+		}
+	}
+	var rm analysis.ResultManifest
+	if err := json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm); err != nil {
+		t.Fatal(err)
+	}
+	rm.Snapshot.ManifestDigest = digest
+	// Every observations document names the manifest digest.
+	for i, a := range f.in.Artifacts {
+		if a.MediaType != analysis.MediaObservations || f.in.Bodies[a.ID] == nil {
+			continue
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(f.in.Bodies[a.ID], &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["snapshot_manifest_digest"] = digest
+		body := canonical(t, doc)
+		f.in.Bodies[a.ID] = body
+		f.in.Artifacts[i].SHA256, f.in.Artifacts[i].SizeBytes = domain.Digest(body), int64(len(body))
+		for ti := range rm.Tasks {
+			for ai := range rm.Tasks[ti].Artifacts {
+				if rm.Tasks[ti].Artifacts[ai].ArtifactID == a.ID {
+					rm.Tasks[ti].Artifacts[ai].SHA256, rm.Tasks[ti].Artifacts[ai].SizeBytes = domain.Digest(body), int64(len(body))
+				}
+			}
+		}
+		if a.ID == f.docArt {
+			f.doc = doc
+		}
+	}
+	f.setManifest(t, rm)
+}
+
+// withSettings puts a settings record into the fixture's result manifest;
+// a head record of a file adds the file to the snapshot.
 func withSettings(t *testing.T, f *fixture, rec reposettings.Record) {
+	t.Helper()
+	if rec.Source == reposettings.SourceHead && rec.State != reposettings.StateAbsent {
+		addSettingsFile(t, f)
+	}
+	putRecord(t, f, rec)
+}
+
+// putRecord puts a settings record into the result manifest as it is.
+func putRecord(t *testing.T, f *fixture, rec reposettings.Record) {
 	t.Helper()
 	var rm analysis.ResultManifest
 	if err := json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm); err != nil {
@@ -22,7 +86,7 @@ func withSettings(t *testing.T, f *fixture, rec reposettings.Record) {
 }
 
 func settingsRecord(exclude []string, rules []reposettings.Rule, excluded int) reposettings.Record {
-	return reposettings.Record{State: reposettings.StateApplied, Source: reposettings.SourceHead, SHA256: strings.Repeat("c", 64),
+	return reposettings.Record{State: reposettings.StateApplied, Source: reposettings.SourceHead, SHA256: settingsFileDigest,
 		Exclude: exclude, Include: []string{}, DisableRules: rules, Rejected: []reposettings.Rejection{}, IgnoredFiles: []string{}, ExcludedFiles: excluded}
 }
 
@@ -92,6 +156,65 @@ func TestRepositorySettingsRecordMismatch(t *testing.T) {
 	if !has(r.Limitations, LimResultManifestRejected+":repository_settings_mismatch") {
 		t.Fatalf("a base record on a branch run was accepted: %v", r.Limitations)
 	}
+
+	// The record's state and digest must be the snapshot's file.
+	mismatch := func(name string, withFile bool, rec reposettings.Record) {
+		t.Helper()
+		f := newFixture(t, goVet(t))
+		if withFile {
+			addSettingsFile(t, f)
+		}
+		putRecord(t, f, rec)
+		r := build(t, f.in, DefaultRegistry())
+		if !has(r.Limitations, LimResultManifestRejected+":repository_settings_mismatch") || len(r.Observations) != 0 {
+			t.Fatalf("%s was accepted: %v", name, r.Limitations)
+		}
+	}
+	applied := settingsRecord([]string{"**/*_test.go"}, []reposettings.Rule{}, 2)
+	mismatch("an applied record without the file in the snapshot", false, applied)
+	other := applied
+	other.SHA256 = strings.Repeat("e", 64)
+	mismatch("an applied record of another file", true, other)
+	absent := settingsRecord([]string{}, []reposettings.Rule{}, 0)
+	absent.State, absent.SHA256 = reposettings.StateAbsent, ""
+	mismatch("an absent record over a snapshot with the file", true, absent)
+	ignored := absent
+	ignored.State, ignored.SHA256 = reposettings.StateIgnored, settingsFileDigest
+	mismatch("an ignored record without the file", false, ignored)
+
+	// A pull request: the head digest and the change must be the snapshot's.
+	pr := func(rec reposettings.Record, withFile bool) []string {
+		f := newFixture(t, goVet(t))
+		if withFile {
+			addSettingsFile(t, f)
+		}
+		f.in.PullRequest = testPin(domain.PullRequestFile{Path: reposettings.FileName, Status: "added"})
+		putRecord(t, f, rec)
+		r, err := Build(f.in, DefaultRegistry())
+		if err != nil {
+			return []string{err.Error()}
+		}
+		return r.Limitations
+	}
+	base := settingsRecord([]string{}, []reposettings.Rule{}, 0)
+	base.State, base.SHA256 = reposettings.StateAbsent, ""
+	base.Source, base.BaseSHA, base.HeadSHA256, base.PullRequestChange = reposettings.SourceBase, strings.Repeat("1", 40), settingsFileDigest, reposettings.ChangeChanged
+	if l := pr(base, true); has(l, LimResultManifestRejected+":repository_settings_mismatch") || len(l) > 0 && strings.HasPrefix(l[0], "report_input_invalid") {
+		t.Fatalf("a pull request that adds the file was refused: %v", l)
+	}
+	for name, edit := range map[string]func(*reposettings.Record){
+		"another head digest":       func(r *reposettings.Record) { r.HeadSHA256 = strings.Repeat("e", 64) },
+		"the change said unchanged": func(r *reposettings.Record) { r.PullRequestChange = reposettings.ChangeUnchanged },
+	} {
+		rec := base
+		edit(&rec)
+		if l := pr(rec, true); !has(l, LimResultManifestRejected+":repository_settings_mismatch") {
+			t.Fatalf("pull request with %s was accepted: %v", name, l)
+		}
+	}
+	if l := pr(base, false); !has(l, LimResultManifestRejected+":repository_settings_mismatch") {
+		t.Fatalf("a head digest without the file in the snapshot was accepted: %v", l)
+	}
 }
 
 // TC-772: states without an effect filter nothing; a refused file and
@@ -141,5 +264,36 @@ func TestRepositorySettingsStatesAndSecrets(t *testing.T) {
 	settingsFilter(&c, "go-vet", a, s)
 	if len(c.Observations) != 0 || s.Exclude[0].Observations != 1 {
 		t.Fatal("the same diagnostic of another task was not filtered")
+	}
+}
+
+// TC-770: files the settings exclude that an analyzer did list as
+// processed are not counted as analysed in the headline count; the
+// analyzer's own row keeps what the tool read.
+func TestRepositorySettingsLeaveExcludedFilesOutOfTheAnalysedCount(t *testing.T) {
+	plain := build(t, analyzerFixture(t, nil, goVet(t), staticcheckTask(t)).in, DefaultRegistry())
+	f := analyzerFixture(t, nil, goVet(t), staticcheckTask(t))
+	var m source.Manifest
+	if err := json.Unmarshal(f.in.SourceManifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	excluded := reposettings.Build(reposettings.Settings{Exclude: []string{"find/"}}, domain.Scope{Kind: "full"}).CountExcluded(m)
+	withSettings(t, f, settingsRecord([]string{"find/"}, []reposettings.Rule{}, excluded))
+	r := build(t, f.in, DefaultRegistry())
+	if has(r.Limitations, LimResultManifestRejected+":repository_settings_mismatch") || r.RepositorySettings.State != reposettings.StateApplied {
+		t.Fatalf("record refused: %v", r.Limitations)
+	}
+	listed := 0
+	for _, tc := range plain.Coverage.Tools {
+		for _, p := range tc.ProcessedPaths {
+			if strings.HasPrefix(p, "find/") {
+				listed++
+			}
+		}
+	}
+	row := toolRow(r, "staticcheck")
+	if plain.Coverage.ToolProcessedFiles == nil || *plain.Coverage.ToolProcessedFiles != 6 || listed == 0 || r.Coverage.ToolProcessedFiles == nil ||
+		*r.Coverage.ToolProcessedFiles != 4 || row == nil || *row.ProcessedFiles != 3 {
+		t.Fatalf("analysed %v of %v (listed find/ %d), staticcheck row %+v", r.Coverage.ToolProcessedFiles, plain.Coverage.ToolProcessedFiles, listed, row)
 	}
 }

@@ -136,7 +136,8 @@ func (r Record) Validate() error {
 			return errRecord
 		}
 	case StateIgnored:
-		if bad(withFile) || r.Reason != "" || settings {
+		// A pull request whose base was not read has no digest.
+		if bad(withFile) && r.Source != SourceBase || r.Reason != "" || settings {
 			return errRecord
 		}
 	case StateRejected:

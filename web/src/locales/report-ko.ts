@@ -259,6 +259,7 @@ export const reportKo = {
       `저장소의 .codeye.yml(sha256 ${digest}…)을 적용했습니다. 파일 ${files}개를 분석에서 제외했고, 도구 진단 ${observations}개와 그 진단만으로 된 도구 발견 ${findings}개를 보고서에서 뺐습니다.`,
     excludedNotClean: '제외한 파일은 분석해서 문제가 없는 것이 아니라 분석하지 않은 것입니다. 이 파일들의 발견이 사라져도 해결로 세지 않습니다.',
     ignored: (digest: string) => `프로젝트 설정이 저장소 설정 파일을 무시하도록 되어 있어 .codeye.yml(sha256 ${digest}…)을 적용하지 않았습니다. 프로젝트 설정에서 바꿀 수 있습니다.`,
+    ignoredUnread: '프로젝트 설정이 저장소 설정 파일을 무시하도록 되어 있어 PR 기준 커밋의 .codeye.yml을 읽지도 적용하지도 않았습니다. 프로젝트 설정에서 바꿀 수 있습니다.',
     rejected: (reason: string) => `저장소의 .codeye.yml을 받아들이지 않아 아무것도 적용하지 않았습니다: ${reason}.`,
     unavailable: (reason: string) => `PR 기준 커밋의 .codeye.yml을 읽지 못해(${reason}) 설정 없이 분석했습니다. PR head의 파일은 쓰지 않습니다.`,
     notRecorded: '이 실행의 워커는 저장소 설정 파일을 읽지 않았습니다. 설정은 적용되지 않았습니다.',

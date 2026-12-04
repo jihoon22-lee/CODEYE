@@ -110,7 +110,11 @@ func settingsOf(in Input, rm *analysis.ResultManifest, m source.Manifest) (*Repo
 		return s, nil, true
 	}
 	rec := *rm.RepositorySettings
-	if (rec.Source == reposettings.SourceBase) != (in.PullRequest != nil) || in.PullRequest != nil && rec.BaseSHA != in.PullRequest.BaseSHA {
+	baseSHA := ""
+	if in.PullRequest != nil {
+		baseSHA = in.PullRequest.BaseSHA
+	}
+	if !reposettings.Consistent(rec, m, in.PullRequest != nil, baseSHA) {
 		return s, nil, false
 	}
 	s.State, s.Source, s.BaseSHA, s.SHA256, s.Reason, s.HeadSHA256, s.PullRequestChange = rec.State, rec.Source, rec.BaseSHA, rec.SHA256, rec.Reason, rec.HeadSHA256, rec.PullRequestChange

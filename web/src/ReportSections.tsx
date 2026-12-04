@@ -502,7 +502,7 @@ export function RepositorySettingsNote({ settings }: { settings: RepositorySetti
       lines.push(rs.applied(digest, settings.excludedFiles, settings.suppressedObservations, settings.suppressedFindings));
       if (settings.excludedFiles > 0) lines.push(rs.excludedNotClean);
       break;
-    case 'ignored_by_project': lines.push(rs.ignored(digest)); break;
+    case 'ignored_by_project': lines.push(digest ? rs.ignored(digest) : rs.ignoredUnread); break;
     case 'rejected': lines.push(rs.rejected(why(settings.reason))); break;
     case 'unavailable': lines.push(rs.unavailable(why(settings.reason))); break;
     case 'not_recorded': lines.push(rs.notRecorded); break;

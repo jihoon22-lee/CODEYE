@@ -78,7 +78,12 @@ func settingsParas(s *RepositorySettings, l Locale) []string {
 			out = append(out, l.Label("settings.excluded_not_clean"))
 		}
 	case reposettings.StateIgnored:
-		out = append(out, tf(l, "settings.ignored", digest))
+		if digest == "" {
+			// A pull request whose base was not read.
+			out = append(out, l.Label("settings.ignored_unread"))
+		} else {
+			out = append(out, tf(l, "settings.ignored", digest))
+		}
 	case reposettings.StateRejected:
 		out = append(out, tf(l, "settings.file_rejected", lab(l, "settings_reason", s.Reason)))
 	case reposettings.StateUnavailable:

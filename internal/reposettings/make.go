@@ -50,6 +50,11 @@ func Make(in Input) (Record, *Applied) {
 		rec.PullRequestChange = ChangeUnknown
 		switch b.State {
 		case source.BaseSettingsUnavailable:
+			// A project that ignores the file does not depend on the base.
+			if in.Ignore {
+				rec.State = StateIgnored
+				return rec, nil
+			}
 			rec.State, rec.Reason = StateUnavailable, b.Reason
 			return rec, nil
 		case source.BaseSettingsAbsent:
@@ -90,6 +95,44 @@ func Make(in Input) (Record, *Applied) {
 		return rec, nil
 	}
 	return rec, a
+}
+
+// Consistent reports a record that agrees with what the report builder
+// sees itself: the pull-request pin (base runs exactly for a pull request,
+// at its base SHA) and the snapshot manifest's settings file. A head
+// record's state and digest must be the manifest entry's (absent exactly
+// without an entry; applied and ignored only with the entry's digest); a
+// base record's head digest must be the manifest's and its
+// pull_request_change the one the two digests give.
+func Consistent(r Record, m source.Manifest, pullRequest bool, baseSHA string) bool {
+	if (r.Source == SourceBase) != pullRequest || pullRequest && r.BaseSHA != baseSHA {
+		return false
+	}
+	head := headDigest(source.Snapshot{Manifest: m})
+	if !pullRequest {
+		present := slices.ContainsFunc(m.Entries, func(e source.Entry) bool { return e.Path == FileName })
+		switch r.State {
+		case StateAbsent:
+			return !present
+		case StateApplied, StateIgnored:
+			return head != "" && r.SHA256 == head
+		case StateRejected:
+			return present && (r.SHA256 == "" || r.SHA256 == head)
+		}
+		return false
+	}
+	if r.HeadSHA256 != head {
+		return false
+	}
+	switch {
+	case r.SHA256 == "" && r.State != StateAbsent:
+		// Unavailable, ignored without a readable base, or a base entry
+		// that is not a regular file: nothing to compare.
+		return r.PullRequestChange == ChangeUnknown
+	case r.State == StateAbsent:
+		return r.PullRequestChange == changeOf(false, "", head)
+	}
+	return r.PullRequestChange == changeOf(true, r.SHA256, head)
 }
 
 // changeOf is how a pull request changes the file: present at base,
