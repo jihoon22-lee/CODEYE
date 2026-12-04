@@ -635,25 +635,7 @@ func secretsAnalyzer(r report.Report, analyzer string) bool {
 // settingsApplied rebuilds a side's settings effect from its report
 // section; nil when the side applied none.
 func settingsApplied(s Side) *reposettings.Applied {
-	rs := s.Report.RepositorySettings
-	if rs == nil || rs.State != reposettings.StateApplied {
-		return nil
-	}
-	var set reposettings.Settings
-	for _, x := range rs.Exclude {
-		set.Exclude = append(set.Exclude, x.Pattern)
-	}
-	if rs.Include != nil {
-		set.Include = rs.Include.Paths
-	}
-	for _, x := range rs.DisableRules {
-		set.DisableRules = append(set.DisableRules, reposettings.Rule{Analyzer: x.Analyzer, Rule: x.Rule})
-	}
-	a := reposettings.Build(set, s.Scope)
-	if !a.Active() {
-		return nil
-	}
-	return a
+	return report.SettingsEffect(s.Report.RepositorySettings, s.Scope)
 }
 
 // settingsLabel names a side's settings for the differences: the state and

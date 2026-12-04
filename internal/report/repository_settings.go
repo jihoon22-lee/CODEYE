@@ -274,3 +274,27 @@ func validRepositorySettings(r Report) error {
 	}
 	return nil
 }
+
+// SettingsEffect is the effect of an applied settings section on a run of
+// the requested scope, rebuilt from the report alone (comparisons, pull
+// request comments); nil when the section applied nothing.
+func SettingsEffect(s *RepositorySettings, requested domain.Scope) *reposettings.Applied {
+	if s == nil || s.State != reposettings.StateApplied {
+		return nil
+	}
+	var set reposettings.Settings
+	for _, x := range s.Exclude {
+		set.Exclude = append(set.Exclude, x.Pattern)
+	}
+	if s.Include != nil {
+		set.Include = s.Include.Paths
+	}
+	for _, x := range s.DisableRules {
+		set.DisableRules = append(set.DisableRules, reposettings.Rule{Analyzer: x.Analyzer, Rule: x.Rule})
+	}
+	a := reposettings.Build(set, requested)
+	if !a.Active() {
+		return nil
+	}
+	return a
+}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -112,6 +113,9 @@ func Render(in Input) string {
 			b.WriteString("- " + msg("basis_files") + "\n")
 		}
 	}
+	for _, line := range settingsLines(r, p) {
+		b.WriteString("- " + line + "\n")
+	}
 	b.WriteString("\n")
 	shownF, shownO, omitted := 0, 0, 0
 	if s != nil {
@@ -195,6 +199,39 @@ func Render(in Input) string {
 		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
 	}
 	return finish(&b, footer)
+}
+
+// settingsLines say what the repository settings did to the run, from the
+// report's settings section and the pin's changed files: that the base
+// commit's file was applied and how many changed files it left out of the
+// analysis, that the base file could not be read, and that the pull
+// request changes the file. A run the settings did not touch gets none, so
+// its comment is the one it was before settings existed.
+func settingsLines(r *report.Report, p domain.PullRequest) []string {
+	s := r.RepositorySettings
+	if s == nil {
+		return nil
+	}
+	var out []string
+	switch s.State {
+	case reposettings.StateApplied:
+		excluded := 0
+		// A pull-request run analyses the whole repository.
+		if a := report.SettingsEffect(s, domain.Scope{Kind: "full"}); a != nil {
+			for _, f := range p.Files {
+				if f.Status != "removed" && a.Excludes(f.Path) {
+					excluded++
+				}
+			}
+		}
+		out = append(out, fmt.Sprintf(msg("settings_applied"), short(s.BaseSHA), excluded, s.SuppressedObservations))
+	case reposettings.StateUnavailable:
+		out = append(out, fmt.Sprintf(msg("settings_unavailable"), short(s.BaseSHA)))
+	}
+	if s.PullRequestChange == reposettings.ChangeChanged {
+		out = append(out, msg("settings_changed"))
+	}
+	return out
 }
 
 // inlineLine says what the line comments came to, "" when there is nothing

@@ -257,11 +257,13 @@ builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적�
 
 builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 파일(`.codeye.yml`)이 run에 한 일을 적는다([사용 안내서](GUIDE.md#저장소-설정-파일codeyeyml), [A114](DECISIONS.md)). 워커가 result manifest에 남긴 기록에서 만들고, 수는 생성기가 스냅샷 manifest와 관찰에서 다시 센다.
 
-- `state`: `applied`, `absent`(루트에 파일 없음), `ignored_by_project`(프로젝트 스위치, 파일 digest는 남김), `rejected`(파일 전체 거절, `reason`), `unavailable`(PR의 base 파일을 읽지 못함, `reason`), `not_recorded`(설정을 읽지 않는 워커이거나 result manifest를 받지 못함). `source`는 `head`(스냅샷) 또는 `base`(PR, `base_sha`)이고 PR은 `head_sha256`과 `pull_request_change`(`changed`·`unchanged`·`unknown`)를 더한다.
+- `state`: `applied`, `absent`(루트에 파일 없음), `ignored_by_project`(프로젝트 스위치, 파일 digest는 남김. PR 기준 커밋을 읽지 못했으면 `unavailable`이 아니라 digest 없는 이 상태), `rejected`(파일 전체 거절, `reason`), `unavailable`(PR의 base 파일을 읽지 못함, `reason`), `not_recorded`(설정을 읽지 않는 워커이거나 result manifest를 받지 못함). `source`는 `head`(스냅샷) 또는 `base`(PR, `base_sha`)이고 PR은 `head_sha256`과 `pull_request_change`(`changed`·`unchanged`·`unknown`)를 더한다.
 - `exclude[]`는 패턴마다 처음 맞은 파일 수 `files`와 그 파일 위의 도구 진단 수 `observations`, `include`는 경로 목록과 요청 범위에서 밖에 남은 파일 수 `outside_files`와 진단 수, `disable_rules[]`는 규칙마다 뺀 진단 수(제외 파일 위의 것은 제외 쪽에서 센다)다. `excluded_files`·`suppressed_observations`는 그 합이고 `suppressed_findings`는 뺀 진단만으로 된 도구 발견 수다. `rejected[]`는 받아들이지 않은 항목(키·분석기·위치·안전한 값·이유), `ignored_files`는 읽지 않은 같은 이름의 하위 파일이다.
 - 비밀정보 분석기의 관찰은 거르지 않는다. 모델 발견도 거르지 않는다(제외 파일은 검토 입력에 없다).
 - 문서 탐색은 유효 범위 전체를 기록하므로, 설정이 제외한 문서는 문서 절 `items[]`에서 `selected` 대신 `status: excluded`·`reason: repository_settings`로 보인다. 검토는 그 문서를 읽지 않았다.
-- 걸러 낸 관찰은 `observations`·발견·집계·SARIF에 없다. 제외 파일은 `tool_processed_files`에서 빠지거나(처리 경로가 없으면 미상) 한계 `repository_settings_excluded_files:<n>`으로 남는다. 끈 규칙은 `repository_settings_rules_disabled`, 거절은 `repository_settings_rejected`, PR base를 읽지 못함은 `repository_settings_unavailable`이다.
+- 걸러 낸 관찰은 `observations`·발견·집계·SARIF에 없다. 제외 파일은 머리 수 `tool_processed_files`에서 빠지거나(처리 경로가 없으면 미상) 한계 `repository_settings_excluded_files:<n>`으로 남는다. 끈 규칙은 `repository_settings_rules_disabled`, 거절은 `repository_settings_rejected`, PR base를 읽지 못함은 `repository_settings_unavailable`이다.
+- 도구별 행(`coverage.tools[].processed_files`·`processed_paths`)은 도구가 실제로 읽은 파일을 그대로 세므로 제외 파일도 들어 있다. "분석한 파일" 머리 수만 제외 파일을 뺀다. PR 실행에서 제외 파일의 지운 줄은 모델에 보내지 않으며, 지금은 변경 기록의 보류 이유가 `not_in_snapshot`으로 보인다(설정 때문이라는 이유 코드는 따로 없다).
+- 생성기는 기록을 스냅샷 manifest의 `.codeye.yml` 항목(브랜치·로컬 run의 상태와 digest, PR run의 head digest와 `pull_request_change`)과 대조하고 맞지 않으면 결과 manifest를 거절한다. 비교·추세에서 비밀정보 분석기의 발견은 설정의 영향을 받지 않는다(제외 경로에서 새로 생긴 키는 이유 없는 `new`, 사라진 키는 `resolved_observed`).
 - 개요에는 파일이 있었거나 PR이 파일을 바꿀 때 `repository_settings` 줄(제외 파일·패턴·끈 규칙·뺀 진단·거절 항목 수)과 주의 항목이 있다. 제외 파일 수와 뺀 진단 수, base를 읽지 못함은 첫 화면의 범위 문장에, PR이 파일을 바꿈은 알림에 나온다. Markdown·HTML은 종합 바로 뒤에 "저장소 설정" 절을, 웹은 종합 화면에 같은 내용을 보인다.
 - 기록이 스냅샷(제외 파일 수)이나 run(PR 여부·base SHA)과 맞지 않으면 result manifest를 `repository_settings_mismatch`로 거절한다.
 

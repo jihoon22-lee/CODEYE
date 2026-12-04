@@ -711,6 +711,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-776 | 선택의 저장(`domain`의 `TestIgnoreRepositorySettingsChoice`, `agent`의 `TestIgnoreRepositorySettingsReachesTheJob`) | 없으면 꺼짐이고 저장 형태가 이전과 같다. 켬은 엄격한 해석·저장·노드 작업의 해석을 거쳐 남고 문자열은 거부된다 | REQ-051 |
 | TC-777 | 워커를 거친 적용(`worker/run`의 `TestRepositorySettingsThroughTheWorker`): include·exclude·끌 규칙·모르는 키가 있는 로컬 프로젝트, 같은 프로젝트에 스위치 켬 | 분석기의 작업 범위가 include로 좁아지고 결과 manifest에 digest·항목·거부·제외 수가 남는다. 비밀정보 작업은 요청 범위 그대로다. 스위치를 켜면 작업이 그대로이고 기록은 `ignored_by_project`다 | REQ-051 |
 | TC-778 | 설정 아래 기록에서 만든 보고서(`worker/review`의 `TestReportFromRecordsUnderRepositorySettings`): 탐색·분석기·검토 역할(각본 모델)이 include·모듈 파일과 문서의 exclude·끈 규칙이 적용된 작업으로 남긴 기록, 같은 파일을 base에서 읽은 PR 실행 | 계보·산출물·결과 manifest 거부와 검토 결과 거부가 없고 AI 검토 task가 있다. 설정 절은 `applied`이고 PR은 `source: base`·`unchanged`다. 제외 파일의 진단과 끈 규칙의 진단은 비밀정보 탐지를 빼고 남지 않으며 발견도 그 파일을 인용하지 않는다. 제외한 문서는 읽음이 아니라 `excluded`·`repository_settings`로 보인다. 코드 포함·미포함 내보내기가 검증을 통과한다 | REQ-051 |
+| TC-779 | PR 결과 댓글의 저장소 설정(`prcomment`의 `TestCommentStatesTheRepositorySettings`): 설정 없음·없음 상태·무시, 변경 파일을 빼는 적용, PR이 파일을 바꾸거나 더함, 기준 커밋을 읽지 못함 | 설정이 손대지 않은 실행의 댓글은 바이트 그대로다. 적용이면 기준 커밋 설정을 적용했고 변경 파일 몇 개(지운 파일 제외)를 분석에서 뺐으며 도구 진단 몇 건을 뺐다고 적고, PR이 파일을 바꾸면 기준 커밋의 설정을 썼다고, 읽지 못하면 설정 없이 분석했다고 적는다. 설정 파일의 패턴은 댓글에 나오지 않는다 | REQ-051 |
 | TC-500 | 백그라운드 삭제의 전체 흐름(`storage/postgres`의 `TestProjectDeletionRemovesEverything`, `httpapi`의 `TestProjectLifecycleOverHTTP`·`TestRouteIsolationAndAuditTable`, 실제 `serve`·시험용 agent로 실행 중인 run이 있는 프로젝트를 지우며 agent를 멈춘 채 controller를 다시 시작하는 `scripts/scheduler_smoke.py`의 TC-500/501): 대기 run과 시도 중인 run이 있는 프로젝트의 삭제 요청, 같은 요청의 반복, 다른 사람의 반복, 삭제 중의 읽기·목록·새 run, 취소 확인 뒤의 진행, 끝난 뒤의 읽기·다시 시도 | 요청은 202이고 프로젝트가 바로 숨겨지며 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`다. 같은 요청은 같은 삭제, 다른 사람은 404다. run이 끝나기 전에는 행을 지우지 않는다(`runs_finishing`). 끝나면 모든 표에서 그 프로젝트의 행이 없고 `completed`·`done`과 `project.deletion_requested`·`project.deleted` 감사가 남는다. 끝난 삭제의 다시 시도는 409다. 삭제 목록과 진행은 소유자·요청자·관리자에게만 보인다 | REQ-037,045 |
 | TC-501 | 여러 단위에 걸친 삭제와 재개(`TestProjectDeletionInBatchesResumes`): 한 번의 묶음보다 행이 많은 프로젝트를 묶음 크기 2로, 단위 사이에 다른 store(다른 controller)로 바꾸고 두 store가 동시에 진행 | 여섯 단위 뒤에도 `running`이고 남은 행이 있다. 다른 store가 같은 상태에서 잇고, 동시에 진행해도 한 작업은 한 곳에서만 돈다. 끝나면 남은 행이 없고 `project.deleted`는 정확히 하나다 | REQ-045 |
 | TC-502 | 정리 확인을 기다리는 run(`TestProjectDeletionWaitsForRecovery`): 요청 전에 `recovery_required`인 run, 요청 뒤 취소 중에 `recovery_required`가 된 run, 운영자의 정리 확인 | 앞의 것은 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바뀌지 않는다. 뒤의 것은 삭제가 `run_recovery_required`와 `blocking_runs`로 멈추고 행을 지우지 않는다. 확인하면 다시 큐에 넣지 않고 삭제가 이어져 끝난다 | REQ-045 |
@@ -915,7 +916,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732 |
-| REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GUIDE | TC-760~778 |
+| REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~779 |
 | REQ-045,046 | API, OPERATIONS | TC-361, TC-500~510 |
 | REQ-047 | GITHUB, API | TC-520~523 |
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
