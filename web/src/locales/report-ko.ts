@@ -701,6 +701,7 @@ export const reportKo = {
       lineReasons: {
         secret_file_withheld: '비밀값 선별에서 제외',
         source_file_unreadable: '텍스트를 읽을 수 없음',
+        source_file_not_secret_scanned: '비밀정보 분석기가 읽었다고 보이지 않아 제외',
         source_file_too_large: '파일 크기 한도',
         source_file_empty: '빈 파일',
         review_line_input_limit: '줄 길이 한도',

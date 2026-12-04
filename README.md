@@ -40,7 +40,7 @@ sha256sum -c codeye-v0.1.3-linux-amd64.tar.gz.sha256 &&
 
 Java, Go, Python, JavaScript·TypeScript, C/C++, Rust를 분석합니다. Java는 Maven·Gradle 모듈과 JDK 요구 버전을 찾고, PMD로 소스를, SpotBugs로 이번 분석에서 컴파일한 클래스를 검사합니다. [분석기 목록](docs/ANALYZERS.md#분석기-목록)
 
-프로젝트 구성원을 추가해 결과를 공유하거나 정기 분석을 예약할 수 있습니다. GitHub PR은 고정한 커밋을 분석하며, 설정에 따라 댓글 멘션으로 호출하거나 결과를 댓글로 받을 수 있습니다. 보고서는 웹에서 읽거나 HTML·Markdown·JSON으로 내려받습니다. [사용 안내서](docs/GUIDE.md) · [GitHub 연동](docs/GITHUB.md) · [v0.1.3 변경 이력](CHANGELOG.md)
+프로젝트 구성원을 추가해 결과를 공유하거나 정기 분석을 예약할 수 있습니다. GitHub PR은 고정한 커밋과 그 변경 내용을 분석하며, 설정에 따라 댓글 멘션으로 호출하거나 결과 댓글과 변경 줄 댓글을 받을 수 있습니다. 보고서는 웹에서 읽거나 HTML·Markdown·JSON·SARIF로 내려받고, 발견에서 GitHub 이슈를 만들 수 있습니다. [사용 안내서](docs/GUIDE.md) · [GitHub 연동](docs/GITHUB.md) · [v0.1.3 변경 이력](CHANGELOG.md)
 
 ## 빌드와 검증
 
@@ -51,7 +51,7 @@ npm --prefix web run build
 ./bin/codeye doctor --format json
 ```
 
-`doctor`의 종료 코드 1은 미설정·미검증·사용 불가 항목이 있다는 뜻입니다. 시험별 준비물과 CI 범위는 [수용 시험](docs/TESTING.md#시험-실행-방법)에 있습니다.
+`doctor`의 종료 코드 1은 중요한 항목(작업 디스크, 지정한 DB, 기준 분석기, 설정에 적은 도구)이 실패했다는 뜻입니다. 찾지 못한 선택 도구는 상태만 표시합니다([codeye doctor](docs/OPERATIONS.md#codeye-doctor)). 시험별 준비물과 CI 범위는 [수용 시험](docs/TESTING.md#시험-실행-방법)에 있습니다.
 
 ```bash
 go test ./...

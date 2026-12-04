@@ -158,7 +158,7 @@ func (x *exploreSource) Lines(p string) ([]string, string, error) {
 	switch {
 	case err != nil:
 		return nil, "", err
-	case reason == record.ScopeReasonWithheld:
+	case reason == record.ScopeReasonWithheld || reason == record.ScopeReasonNotSecretScanned:
 		code = explore.RefuseWithheld
 	case reason == record.ScopeReasonTooLarge:
 		code = explore.RefuseTooLarge
@@ -201,7 +201,10 @@ func (x *exploreSource) excerpts(served []explore.Served) []record.Excerpt {
 // secrets screen was applied before (pathRefusal), and the tool server
 // reads on its own goroutine while the stage waits for the call.
 func (s *roleStage) screenedSource(e source.Entry) (string, string, error) {
-	if s.secretFiles()[e.Path] {
+	switch {
+	case s.screen.unread[e.Path]:
+		return "", record.ScopeReasonNotSecretScanned, nil
+	case s.secretFiles()[e.Path]:
 		return "", record.ScopeReasonWithheld, nil
 	}
 	return s.reviewSource(e)

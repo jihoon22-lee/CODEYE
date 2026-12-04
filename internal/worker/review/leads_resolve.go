@@ -167,7 +167,7 @@ func (l *leadScan) read(e source.Entry) (string, bool, error) {
 		return "", false, err
 	}
 	switch {
-	case reason == record.ScopeReasonWithheld:
+	case reason == record.ScopeReasonWithheld || reason == record.ScopeReasonNotSecretScanned:
 		l.refused[e.Path] = record.LeadWithheld
 		return "", false, nil
 	case reason == record.ScopeReasonTooLarge:

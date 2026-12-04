@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"maps"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -83,13 +83,21 @@ func readMarkConfig(mark string) string {
 	return Config + "\n[[rules]]\nid = \"" + readMarkRule + "\"\ndescription = \"CODEYE read mark: shows that a file was read whole\"\nregex = '''" + mark + "'''\n"
 }
 
-// newReadMark is a random mark no file of a repository can hold.
+// newReadMark is a random mark no file of a repository can hold: every hex
+// digit twice, in a random order (about 104 bits). Its characters are the
+// same in every mark, so the entropy gitleaks reports with each mark
+// record is too, and the stored report does not change from run to run.
 func newReadMark() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
+	digits := []byte(strings.Repeat("0123456789abcdef", 2))
+	for i := len(digits) - 1; i > 0; i-- {
+		j, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return "", err
+		}
+		k := int(j.Int64())
+		digits[i], digits[k] = digits[k], digits[i]
 	}
-	return "codeyereadmark" + hex.EncodeToString(b[:]), nil
+	return "codeyereadmark" + string(digits), nil
 }
 
 // markTree appends the mark on a line of its own to every regular file of

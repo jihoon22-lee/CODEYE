@@ -100,16 +100,16 @@
 | 400 | `INVALID_REQUEST`: JSON 형식, 알 수 없는 필드, 중복 key, `Idempotency-Key`·`If-Match`·cursor·query 형식 오류, 알 수 없는 query parameter |
 | 401 | `UNAUTHENTICATED`. 노드 경로는 `NODE_UNAUTHENTICATED` |
 | 403 | `FORBIDDEN`(구성원이지만 역할 부족, 관리자 아님), `HOST_REJECTED`, `ORIGIN_REJECTED`, `CSRF_REJECTED`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_INCORRECT` |
-| 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. |
+| 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. `FINDING_NOT_FOUND`(그 리비전에 없는 발견), `NOT_A_PULL_REQUEST_RUN`(pull request run이 아닌 run의 댓글 미리 보기) |
 | 405 | `METHOD_NOT_ALLOWED` |
-| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(정리 확인을 기다리는 run이 있는 프로젝트의 삭제), `EMAIL_TAKEN`(다른 계정의 이메일), `RESET_NOT_APPLICABLE`(링크 전용 사용자를 재설정과 함께 되살림) |
+| 409 | `IDEMPOTENCY_CONFLICT`(같은 키, 다른 요청), `CONFLICT`(version 불일치 등 현재 상태와 충돌), `STALE_ATTEMPT`(노드 fencing), `PROJECT_ARCHIVED`(보관한 프로젝트의 새 run·예약), `PROJECT_HAS_ACTIVE_RUNS`(정리 확인을 기다리는 run이 있는 프로젝트의 삭제), `EMAIL_TAKEN`(다른 계정의 이메일), `RESET_NOT_APPLICABLE`(링크 전용 사용자를 재설정과 함께 되살림), `RUN_NOT_FINISHED`(끝나지 않은 run의 다시 시도), `RUN_NOT_RECOVERY_REQUIRED`(정리 확인을 기다리지 않는 run의 확인), `ISSUE_IN_PROGRESS`(`retryable=true`, 같은 발견의 이슈를 다른 요청이 만드는 중) |
 | 411 | `LENGTH_REQUIRED`(노드 산출물 업로드) |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
-| 429 | `RATE_LIMITED`(`retryable=true`, `Retry-After`, `details.retry_after_seconds`): 로그인과 비밀번호 변경의 실패 한도 |
-| 422 | `VALIDATION_FAILED`(의미 제약), `SOURCE_UNSUPPORTED`(ssh·scp·`git://` 및 오프라인 모드에서 허용되지 않은 Git 호스트의 새 소스 확보), `ATTACHMENTS_UNSUPPORTED`, 폴더 경로의 `FOLDER_NOT_READABLE`·`FOLDER_NOT_FOUND`·`FOLDER_HOLDS_CODEYE_DATA`([프로젝트 등록](#프로젝트-등록)), 노드 `INTEGRITY_MISMATCH`·`PROTOCOL_UNSUPPORTED`, pull request run의 `PULL_REQUEST_UNSUPPORTED`·`PULL_REQUEST_NOT_FOUND`·`GITHUB_TOKEN_REFUSED`·`GITHUB_FORBIDDEN`([pull request run](#pull-request-run)) |
+| 429 | `RATE_LIMITED`(`retryable=true`, `Retry-After`, `details.retry_after_seconds`): 로그인과 비밀번호 변경의 실패 한도, 관리자의 GitHub 인증정보 다시 확인(호스트마다 1분) |
+| 422 | `VALIDATION_FAILED`(의미 제약), `SOURCE_UNSUPPORTED`(ssh·scp·`git://` 및 오프라인 모드에서 허용되지 않은 Git 호스트의 새 소스 확보), `ATTACHMENTS_UNSUPPORTED`, 폴더 경로의 `FOLDER_NOT_READABLE`·`FOLDER_NOT_FOUND`·`FOLDER_HOLDS_CODEYE_DATA`([프로젝트 등록](#프로젝트-등록)), 노드 `INTEGRITY_MISMATCH`·`PROTOCOL_UNSUPPORTED`, pull request run의 `PULL_REQUEST_UNSUPPORTED`·`PULL_REQUEST_NOT_FOUND`·`GITHUB_TOKEN_REFUSED`·`GITHUB_FORBIDDEN`([pull request run](#pull-request-run)), 발견 이슈의 `ISSUE_UNAVAILABLE`(`details.reason`, [발견의 수정 요청문과 GitHub 이슈](#발견의-수정-요청문과-github-이슈)) |
 | 500 | `INTERNAL`, `REPORT_INVALID`(저장된 보고서가 검증에 실패) |
-| 502 | `GITHUB_UNAVAILABLE`(`retryable=true`): pull request를 확인할 GitHub API에 닿지 못함 |
+| 502 | `GITHUB_UNAVAILABLE`(`retryable=true`): pull request 확인이나 발견 이슈 만들기에서 GitHub API에 닿지 못했거나 알 수 없는 응답 |
 | 503 | `UNAVAILABLE`(`retryable=true`). DB 오류 뒤에는 202를 반환하지 않는다. 이벤트 스트림 상한 초과도 503이다. `GITHUB_RATE_LIMITED`(`retryable=true`)는 GitHub API rate limit 소진이다. |
 
 - 프로젝트 구성원이 아니면 403이 아니라 404다(존재 비노출). 관리자도 같다. 구성원의 역할 부족만 403이다. 권한이 철회되면 그 뒤 요청은 404다.
@@ -145,8 +145,10 @@
 |---|---|---|
 | `GET /health` | 없음 | 프로세스 생존. DB readiness와 다르다. |
 | `GET /ready` | 없음 | 200 `{status:"ready", schema_version}` 또는 503 `{status:"not_ready", reason}`. reason: `database_unavailable`, `schema_outdated`, `schema_newer`, `schema_inconsistent`. 읽기 전용이며 migration을 바꾸지 않는다. |
+| `POST /account/register` | Origin | [회원가입](#회원가입) |
 | `POST/GET/DELETE /session` | Origin / 세션 / 세션+CSRF | [세션](#세션) |
 | `POST /session/password` | 세션+CSRF(변경 대기 세션 포함) | [비밀번호 변경](#비밀번호-변경) |
+| `POST /session/email` | 세션+CSRF | [링크 전용 계정의 이메일](#링크-전용-계정의-이메일) |
 | `GET /source-roots` | 세션 | 이 사용자에게 허가된 root의 `{id, label}`만. 서버 경로는 보이지 않는다. |
 | `GET /providers` | 세션 | `{id, kind(github·ghes), host}` |
 | `POST /projects`, `GET /projects`, `GET /projects/{id}` | 세션(+CSRF) | 등록 201+`Location`(`open_existing`이고 같은 폴더·저장소면 200과 그 프로젝트), 허가된 목록·상세. 항목마다 호출자의 `role`(`owner`·`manager`·`runner`·`viewer`), `can_run`, `can_manage`, `can_delete`, `archived_at`, `analysis` |
@@ -156,19 +158,22 @@
 | `GET /projects/{id}/runs` | 구성원 | 실행 기록, 최신순([프로젝트 관리](#프로젝트-관리)) |
 | `PUT /projects/{id}/analysis` | 소유자·manager(+CSRF) | 분석 선택을 바꾼 새 설정 revision. 200과 프로젝트([프로젝트 등록](#프로젝트-등록)) |
 | `GET /setup` | 세션 | 이 사용자에게 맞춘 첫 화면 정보([설치 정보](#설치-정보)) |
-| `GET /projects/{id}/members`, `PUT/DELETE /projects/{id}/members/{uid}` | 소유자·manager | [구성원](#구성원) |
+| `GET/POST /projects/{id}/members`, `PUT/DELETE /projects/{id}/members/{uid}` | 소유자·manager | [구성원](#구성원) |
 | `GET /projects/{id}/audit` | 소유자·manager | 그 프로젝트의 감사 기록([계정과 관리자](#계정과-관리자)) |
 | `/admin/…`, `GET /audit` | 관리자 | [계정과 관리자](#계정과-관리자) |
 | `POST /projects/{id}/runs` | 소유자·manager·runner | 202 `{id, status, version, url}`+`Location` |
 | `GET /runs/{id}`, `GET /runs/{id}/events` | 구성원 | [실행 조회와 진행](#실행-조회와-진행), [실행 이벤트 스트림](#실행-이벤트-스트림) |
-| `POST /runs/{id}/cancel` | 소유자·manager·runner | 상태를 바꿨으면 202, 이미 종료·취소 중이면 200(현재 상태) |
+| `POST /runs/{id}/cancel` | 소유자·manager·runner(+CSRF) | 상태를 바꿨으면 202, 이미 종료·취소 중이면 200(현재 상태). `recovery_required` run과 해제되지 않은 attempt가 남은 `queued` run은 409 `CONFLICT` |
 | `POST /runs/{id}/retry` | 소유자·manager·runner(+CSRF) | 202 `{id, status, version, url, retry}`+`Location`([다시 시도](#다시-시도)) |
+| `POST /runs/{id}/recover` | 소유자·manager·runner(+CSRF) | 202 또는 200([정리 확인](#정리-확인)) |
 | `GET /runs/{id}/report`, `GET /runs/{id}/reports` | 구성원 | [보고서 경로](#보고서-경로) |
 | `GET /runs/{id}/comparison` | 구성원 | [비교와 판정 경로](#비교와-판정-경로) |
 | `GET /projects/{id}/trend` | 구성원 | 최근 실행의 추세([프로젝트 추세](#프로젝트-추세)) |
 | `GET /runs/{id}/pull-request-comment` | 구성원 | pull request run의 결과 댓글을 게시하지 않고 렌더링한 미리 보기([pull request run](#pull-request-run)) |
+| `GET /runs/{id}/findings/{fid}/fix-request`, `GET/POST /runs/{id}/findings/{fid}/issue` | 구성원 / 소유자·manager·runner(+CSRF) | [발견의 수정 요청문과 GitHub 이슈](#발견의-수정-요청문과-github-이슈) |
 | `GET/POST /projects/{id}/finding-reviews` | 구성원 / 소유자·manager·runner | [비교와 판정 경로](#비교와-판정-경로) |
 | `GET/POST /projects/{id}/schedules`, `PATCH/DELETE /projects/{id}/schedules/{sid}` | 구성원 / 소유자·manager | [예약](#예약) |
+| `POST /github/webhooks/{project_id}` | GitHub 서명 | [GitHub 저장소 웹훅](#github-저장소-웹훅) |
 | `/nodes/…`, `/attempts/…` | 노드 Bearer | [노드 API 요약](#노드-api-요약) |
 
 ## 프로젝트 등록
@@ -179,7 +184,7 @@
 - **CODEYE 데이터 폴더**(state 디렉터리가 있는 controller): 프로젝트 폴더가 상태 디렉터리나 백업 디렉터리를 품거나 그 안에 있으면, `local_path`든 root와 상대 경로든 symlink를 푼 뒤 422 `FOLDER_HOLDS_CODEYE_DATA`다. `message`는 문제의 두 폴더를 적고 프로젝트가 든 하위 폴더를 고르라고 안내한다. 노드도 소스를 확보하기 전에 같은 검사를 하고 실패 사유는 `source_holds_codeye_data`다.
 - `open_existing`(기본 `local_path`는 true, `source`는 false)이 true이고, 요청자가 같은 root와 경로 또는 같은 provider와 저장소 주소(대소문자, 끝의 `/`·`.git` 무시)의 프로젝트를 소유하면 200과 그 프로젝트를 준다. 웹의 첫 화면은 둘 다 true로 보낸다. 두 사용자가 같은 소스로 등록하면 각자 자기 프로젝트를 소유한다.
 - **git 소스**: 승인된 provider와 `https://<provider host>/<owner>/<repo>[.git]`. 브랜치는 선택이며 `git check-ref-format`의 부분집합을 만족해야 한다. 비우면 소스를 확보할 때마다 저장소의 기본 브랜치(`git ls-remote --symref … HEAD`)를 쓰고 보고서 입력에 그 브랜치와 커밋을 남긴다. ssh·scp·`git://`는 422 `SOURCE_UNSUPPORTED`다. 등록된 호스트의 플랫폼 GitHub 계정으로 비공개 저장소를 읽는다. 인증 실패는 `source_auth_required`, 연결 실패는 `source_unreachable`이다.
-- **analysis**: `{send_source_to_model, run_build_scripts, fetch_dependencies?}`. 앞의 둘은 있어야 한다(아니면 422 `VALIDATION_FAILED`). 없으면 소스 종류의 기본값이다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `send_source_to_model: true`, `run_build_scripts: false`다. `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다. 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다. `--project-analysis-policy`로 띄운 노드(`codeye up`이 띄운다)는 로컬·Git 모두 이 선택과, 배정의 `offered`(관리자가 아닌 사람이 시작한 run에 관리자 스위치가 허용한 것)를 함께 따른다. 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다. `PUT /projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다.
+- **analysis**: `{send_source_to_model, run_build_scripts, fetch_dependencies?, comment_on_pull_request?, omit_comment_report_link?, inline_comment_limit?, ignore_repository_settings?}`(OpenAPI `AnalysisChoices`). 앞의 둘은 있어야 한다(아니면 422 `VALIDATION_FAILED`). 뒤의 넷은 pull request 댓글과 저장소 설정 파일의 선택이다([pull request run](#pull-request-run)). 없으면 소스 종류의 기본값이다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `send_source_to_model: true`, `run_build_scripts: false`다. `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다. 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다. `--project-analysis-policy`로 띄운 노드(`codeye up`이 띄운다)는 로컬·Git 모두 이 선택과, 배정의 `offered`(관리자가 아닌 사람이 시작한 run에 관리자 스위치가 허용한 것)를 함께 따른다. 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다. `PUT /projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다. 이 요청은 분석 선택 전체를 교체하므로 보내지 않은 선택 필드는 기본값으로 돌아간다.
 - 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"description"?}`이다.
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
@@ -243,7 +248,7 @@
 
 `POST /runs/{id}/recover`는 `recovery_required` run에 대해 "그 attempt의 프로세스가 노드에 남지 않았다"는 사람의 확인을 받는다(A48).
 
-- 본문은 정확히 `{"cleanup_confirmed": true}`다. 본문이 없으면 415, `false`·`{}`·다른 필드는 400 `INVALID_REQUEST`다. 권한은 [다시 시도](#다시-시도)와 같다(프로젝트 실행 권한, viewer는 403).
+- 본문은 정확히 `{"cleanup_confirmed": true}`다. `Content-Type: application/json`이 없으면(본문 없는 요청 포함) 415, 빈 본문·`false`·`{}`·다른 필드는 400 `INVALID_REQUEST`다. 권한은 [다시 시도](#다시-시도)와 같다(프로젝트 실행 권한, viewer는 403).
 - 한 트랜잭션에서 attempt를 `released`·`confirmed`로 두고 예약을 풀고 남은 task를 닫고 run을 `failed`로 바꾼다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`). `run.recovery_confirmed` 감사(`detail`: `epoch`, `status`)를 남긴다.
 - 그다음 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
 - `recovery_required`가 아닌 run은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 같은 확인을 두 번 보내면 두 번째가 409다.
@@ -253,14 +258,15 @@
 
 ### pull request run
 
-github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
+승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
 
 - controller가 대상 호스트의 플랫폼 GitHub 인증정보(없으면 익명)으로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽어 run에 한 번 고정한다(`runs.pull_request`, 바꾸지 않는다). 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
-- `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면과 `codeye up --comment`는 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시킨다.
+- `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시키고, `codeye up --comment`는 기억된 값과 다를 때 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다(다른 선택 필드는 그대로).
+- `analysis.omit_comment_report_link`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 결과 댓글·줄 댓글과 미리 보기에서 서비스 주소로 가는 보고서·발견 링크를 뺀다. 끄면(기본) 공개 주소가 설정된 서비스는 링크를 싣는다.
 - `analysis.ignore_repository_settings`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않고 보고서 `repository_settings.state`가 `ignored_by_project`다. 끄면(기본) 파일을 적용한다. 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다. 노드 작업에는 켤 때만 같은 이름의 필드로 실린다([저장소 설정](REPORT.md#저장소-설정), A114).
 - 결과 댓글을 남기는 run은 변경 줄 위의 조치 항목을 검토 하나의 줄 댓글로도 남긴다. 상한은 프로젝트 `analysis.inline_comment_limit`(정수 0~50, 없으면 10, 0이면 끔, 10이 아닐 때만 저장)이고 게시·재시도 때의 현재 값을 쓴다. 범위 밖 값은 422 `VALIDATION_FAILED`다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
 - idempotency 비교는 보낸 body로만 한다. 같은 키의 반복은 GitHub에 다시 묻지 않고 같은 run을 준다. 새 push 뒤의 새 분석은 새 키(새 run)다.
-- 거절: 승인된 GitHub API를 사용할 수 없는 프로젝트는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
+- 거절: viewer는 GitHub에 묻기 전에 403이다. 승인된 GitHub API를 사용할 수 없는 프로젝트(Git 저장소가 아님, 승인되지 않았거나 오프라인 정책이 막는 호스트)는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
 - `GET /runs/{id}`의 `pull_request`가 고정한 값과 댓글 상태(`comment.state`: `not_requested`·`waiting_for_report`·`pending`·`posted`·`superseded`·`failed`, `reason`, `url`, `attempts`, `next_attempt_at`, `inline`)다. `inline`은 줄 댓글의 결과 `{state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url}`이고(`state`: `off`·`nothing`·`posted`·`partial`·`skipped`·`failed`·`pending`) 게시 시도가 줄 댓글에 닿기 전에는 `null`이다. 수는 조치 항목인 발견의 수이며 `posted`는 GitHub가 만들었다고 답한 것만 센다. `already_posted`는 이전 run이 이 pull request에 이미 줄 댓글을 단 occurrence다(같은 fingerprint의 조치 항목은 기록된 행과 위치로 짝지어 행 수만큼이 이미 단 것이고, 넘는 것만 새로 단다. 줄이 옮겨졌어도 다시 달지 않는다). 다섯 수(`posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted`)의 합은 조치 항목 수다(`off` 제외). `not_posted`에는 사유가 있다. 다른 run이 보내는 중이면 `being_sent_elsewhere`이고 그것뿐이면 상태는 `skipped`다. 글을 만들 수 없으면 `comment_unavailable`이다. 줄 댓글만 다시 해야 할 때 결과 댓글은 이미 게시되어 `comment.state`는 `pending`, `comment.url`은 게시된 댓글이고 `inline.state`는 `pending`이다. pull request run이 아니면 필드가 없다.
 - `GET /runs/{id}/pull-request-comment[?revision=N]`은 게시할(또는 게시한) 댓글 본문을 렌더링해 `{run_id, report_revision, format:"markdown", body, head_sha, current_head_sha, head_moved, comment}`로 준다. GitHub에 쓰지 않고, 현재 head와 결과 댓글은 대상 호스트의 플랫폼 계정으로 확인하고 게시한다. 게시에 필요한 토큰이 없으면 `failed`, `github_token_missing`이 기록된다. pull request run이 아니면 404 `NOT_A_PULL_REQUEST_RUN`이다.
 - 보고서에는 `pull_request` 절이 생긴다([보고서](REPORT.md#pull-request-보고서)). 결과 댓글 게시는 보고서 게시와 별개라 실패해도 run 상태와 보고서를 바꾸지 않는다.
@@ -269,7 +275,7 @@ github.com 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-revie
 
 `POST /github/webhooks/{project_id}`는 `application/json` 본문을 최대 2 MiB 받는다. `X-Hub-Signature-256`으로 원본 바이트의 HMAC을 확인하고, `X-GitHub-Event`와 `X-GitHub-Delivery`를 저장한다. 세션 cookie 대신 서명으로 인증하며 브라우저 Origin은 403이다.
 
-202는 저장된 전달 또는 기존 전달과 같은 재전송을 뜻한다. 같은 ID에 다른 이벤트나 본문은 409, 설정되지 않은 프로젝트는 404, 틀린 서명은 401이다. 프로젝트·PR·댓글 작성자 권한을 후속 처리에서 확인한 뒤 분석을 요청한다. 처리 정책과 파일 설정은 [저장소 웹훅](GITHUB.md#저장소-웹훅)에 있다.
+202는 저장된 전달 또는 기존 전달과 같은 재전송을 뜻한다. 같은 ID에 다른 이벤트나 본문은 409, 설정되지 않은 프로젝트는 404, `application/json`이 아닌 본문은 415, 2 MiB 초과는 413, 틀린 서명은 401이다. 본문의 저장소 ID·이름이 설정과 다르면 422 `VALIDATION_FAILED`, 댓글 명령을 받는 설정에서 `issue_comment`가 왔는데 그 호스트의 플랫폼 GitHub 계정이 설정되지 않았으면 503 `UNAVAILABLE`(재시도 가능)이다. 프로젝트·PR·댓글 작성자 권한을 후속 처리에서 확인한 뒤 분석을 요청한다. 처리 정책과 파일 설정은 [저장소 웹훅](GITHUB.md#저장소-웹훅)에 있다.
 
 ### 설치 정보
 
@@ -593,7 +599,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/opencode` | — | 관리자가 저장한 경로와 모델, 수정 가능 여부, 현재 선택된 모델과 연결 확인 결과. 설정 파일에 추론 effort와 역할별 설정이 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 모델 직접 읽기를 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 함께 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)). 그 설정이 규칙을 어기면(다른 provider의 역할 모델 등) `reason: model_settings_invalid`와 어긴 설정·규칙을 적은 `settings_error`를 싣는다. 인증 파일 내용은 전달하지 않는다. |
 | `PUT /admin/opencode` | `{executable, config_file, credential_file, model}` | 관리형 서비스의 로컬 OpenCode 설정을 교체한다. 경로는 절대 경로 또는 서비스 계정의 `~/`로 입력한다. 빈 값은 설치 기본값을 쓴다. 저장은 모델을 호출하지 않으며 새 분석부터 적용된다. 설정 파일의 effort, 역할별 설정, 탐색 설정은 바꾸지 않고 그대로 둔다. |
 | `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 응답의 `probe`와 `reason`으로 결과를 확인한다. [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
-| `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin}` |
+| `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses}`. `service_addresses`는 이 서비스가 받는 주소 전부(`{origin, kind}`, kind는 `configured`·`this_machine`·`name`·`lan`·`vpn`)다 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
 | `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 아래와 같다 |
@@ -613,9 +619,9 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /nodes/{id}/heartbeat` | 관측한 워커·능력·용량과 `last_command_sequence`를 보고하고 그 cursor 이후 명령을 받는다. |
 | `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. |
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
-| `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`, `run_advance`. 응답에 run 이벤트 순번과 version이 있다. |
+| `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`, `run_advance`, `inputs_identified`(소스 확보 뒤 `snapshot_fixed` 전에 attempt마다 한 번 보내는 분석 입력 digest. 응답의 `inputs_decision`이 `skip`이면 `basis_run_id`가 있고 워커는 결과 `skipped`로 끝낸다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 응답에 run 이벤트 순번과 version이 있다. |
 | `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. 확정 직전에 파일이 제거됐으면 503 `UNAVAILABLE`(`retryable: true`)이고 같은 바이트를 다시 보낸다. |
-| `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. |
+| `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. 결과 `skipped`는 `inputs_identified`의 답이 `skip`이었던 attempt만 보낼 수 있고 run은 `skipped`가 된다. |
 | `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인 |
 | `POST /nodes/{id}/snapshot-releases` | 보존 정리가 지우려는 snapshot 사본의 manifest digest(최대 200)를 묻는다. 끝나지 않은 run이 쓰는 것은 남기고, 나머지는 그 노드의 위치 기록을 같은 트랜잭션에서 지운 뒤 `released`로 돌려준다 |
 | `POST /nodes/{id}/retention-sweeps` | 노드가 끝낸 보존 정리 한 번의 결과(방식, 기준, 대상·지운 디렉터리 수와 바이트, 결과와 사유)를 남긴다. 202 |

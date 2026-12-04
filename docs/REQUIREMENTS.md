@@ -47,14 +47,14 @@ CODEYE 저장소 자체의 자동 테스트(GitHub Actions)는 위 CI 비목표�
 |---|---|
 | 실행 형태 | 상태 디렉터리의 관리형 PostgreSQL(기본) 또는 운영자가 준비한 PostgreSQL, controller(loopback, 또는 다른 머신용 TLS·명시적 평문 HTTP)와 로컬 에이전트. `codeye up`·`open`·`start`·`stop`·`status`(Linux 전용), 한 머신의 여러 워커와 최소·최대 자동 증감, 취소, lease·fencing |
 | 계정 | 이메일·비밀번호 회원가입과 로그인, 기존 사용자 이름·일회용 링크 로그인. 같은 소스를 등록해도 사용자마다 프로젝트·실행·보고서를 소유하고 접근은 프로젝트 ACL로 관리한다 |
-| 입력 | 서비스 Linux 계정이 읽을 수 있는 서버·NFS 폴더, 승인된 HTTPS 호스트의 Git 저장소 브랜치와 GitHub.com/GHES pull request. 저장소 웹훅과 PR 댓글 멘션으로도 분석을 요청한다. 비공개 저장소는 설치에 지정한 플랫폼 GitHub 계정으로 읽는다. 설명 없이 등록하고 문서·환경·모듈을 자동 탐색 |
+| 입력 | 서비스 Linux 계정이 읽을 수 있는 서버·NFS 폴더, 승인된 HTTPS 호스트의 Git 저장소 브랜치와 GitHub.com/GHES pull request. 저장소 웹훅과 PR 댓글 멘션으로도 분석을 요청한다. 비공개 저장소는 설치에 지정한 플랫폼 GitHub 계정으로 읽는다. 설명 없이 등록하고 문서·환경·모듈을 자동 탐색. 저장소 루트의 `.codeye.yml`(선택)로 분석 범위를 좁힌다(REQ-051) |
 | 정적 분석 | Java, Go, Python, JS/TS, C/C++, Rust에서 언어별 검사기를 실행한다. 도구별 검사 목적, 처리 범위와 진단 위치를 확인할 수 있다. [분석기 목록](ANALYZERS.md#분석기-목록) |
 | 기존 테스트 | Linux에서 실행 권한을 받은 작업 사본으로 선택한 기존 테스트를 수행한다. 확인한 개별 케이스와 전체 집계, 실패 위치, 미실행 사유를 제공한다. [언어별 진입점](EXECUTION.md#기존-테스트-실행) |
 | 모델 검토 | 검토 지침 하나(`prompts/review`), 승인된 OpenCode 연결. 모델 없이도 도구 결과 보고서가 나온다 |
 | 보고서 | 종합에서 문서와 구현의 대조, 도구 실행과 진단, 구조·중복 지표, 비밀정보, 코드 검토와 분석 공백의 상세 근거로 이동한다. 웹에서 문서 대조와 발견을 검색하고 같은 리비전을 JSON·Markdown·HTML·SARIF로 내보낸다. 내보내기는 코드 미포함이 기본이다. [보고서](REPORT.md#보고서-패널) |
 | 진행 | 프로젝트별 단계 표시, 완료 수와 가중 진행률, SSE 재접속 |
 | 예약·이력 | 시간대가 있는 예약, 이전 실행과의 비교(absent≠fixed), 사람의 판정(disposition) |
-| 운영 | 저장 영역 상한, 같은 시점 DB·산출물 백업과 새 위치로 복원, `codeye doctor` |
+| 운영 | 저장 영역 상한, 오래된 산출물·사본의 주기적 보존 정리(기본은 세기만), 같은 시점 DB·산출물 백업과 새 위치로 복원, `codeye doctor` |
 | 평가 | 품질 평가 runner와 정답 차단 relay([평가](EVALUATION.md)) |
 
 조직 단위 GitHub App, Windows의 서비스 시작·중지와 관리형 PostgreSQL, 별도 빌드 전용 단계, 모듈 중심 프로필(`focused`), 잔여 시간 추정은 후속 작업이다. 여러 물리 노드와 실제 폐쇄망은 검증이 남아 있다. [로드맵](ROADMAP.md)
@@ -162,12 +162,11 @@ API 권한·프로젝트 소유권·노드 식별·lease는 처음부터 여러 
 | REQ-017 | 가중 진행률은 구현. 잔여 시간 범위는 제공하지 않음 |
 | REQ-018 | 작업·노드·pool·전역 자원 상한, relay의 모델 예산, attempt 안 검토 쌍의 병렬도(`review_parallel`, [호출 상한과 승인](REVIEW.md#호출-상한과-승인)), attempt 안 읽기 전용 분석기의 슬롯(`analyzer_slots`, [분석기 동시 실행](EXECUTION.md#분석기-동시-실행))은 구현. endpoint별 모델 동시 요청 상한(`model_max_inflight`)과 전역 모델 semaphore는 설계 계약(미구현)([실행](EXECUTION.md)) |
 | REQ-019 | 등록·능력 배정은 구현. 한 머신에서 노드 신원 8개로 확인했고 여러 물리 머신은 미검증이다. [다중 노드 시험](EXECUTION.md#여러-노드에서-확인한-것) |
-| REQ-022 | durable queue·lease/fencing·취소·복구·다시 시도(`POST /runs/{id}/retry`)는 구현. `recovery_required` run의 다시 시도는 미구현([API](API.md#다시-시도)) |
+| REQ-022 | durable queue·lease/fencing·취소·복구·다시 시도(`POST /runs/{id}/retry`)는 구현. `recovery_required` run은 다시 시도 대신 사람의 정리 확인(`POST /runs/{id}/recover`) 뒤 같은 run이나 새 run으로 대기열에 들어간다([정리 확인](API.md#정리-확인)). lease partition은 한 호스트의 노드 신원으로만 시험했고 여러 물리 머신은 미검증이다 |
 | REQ-024 | GitHub.com·GHES 플랫폼 계정으로 저장소·PR을 읽고 선택적으로 결과 댓글을 게시한다. 서명된 PR 이벤트와 권한 있는 작성자의 플랫폼 계정 멘션으로 자동 분석을 요청할 수 있다. GitHub App과 실제 웹훅 전달 및 GHES 설치 검증이 남아 있다 |
 | REQ-025 | 플랫폼 계정 권한 설정 안내와 Git 인증·연결 실패 사유를 제공한다. GitHub App의 연결 상태별 진단은 설계 계약이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | REQ-026 | 실행 파일·설정·인증 파일·모델의 웹 지정과 연결 확인은 구현. 역할별 추론 effort·모델·출력 상한·제한시간은 설정 파일에서만 정하고 웹은 읽기 전용으로 보인다(`GET /admin/opencode`). effort는 OpenAI·Anthropic·OpenAI 호환 provider 종류에서만 가짜 upstream으로 전송을 확인했고 실제 API의 수락은 미확인이다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 조사·검증의 모델 직접 읽기 스위치와 예산도 설정 파일에서만 정하고 `GET /admin/opencode`에 읽기 전용으로 실린다(웹 화면은 역할별 설정과 함께 아직 보이지 않는다). 탐색은 OpenAI·Anthropic 키 파일 종류에서만 가짜 upstream으로 확인했다([모델 직접 읽기](REVIEW.md#모델-직접-읽기), A85) |
 | REQ-030 | 외부 다운로드·모델 fallback을 하지 않는 실행 경로, 폐쇄망 배포팩(`scripts/offline_pack.py`), 오프라인 모드(`offline`), 사내 CA(`ca_bundle`), doctor 오프라인 점검은 구현. 사설 CA·로컬 미러·network namespace로 확인했고 실제 폐쇄망·RHEL 8.10은 미실행 |
-| REQ-031 | 코드 포함/미포함 내보내기와 요청마다의 프로젝트 열람 권한 확인은 구현. [보고서 내보내기](REPORT.md#코드-미포함-내보내기) · [다중 사용자 시험](TESTING.md#여러-사용자의-한-서비스) |
 
 ## 분석 프로필
 

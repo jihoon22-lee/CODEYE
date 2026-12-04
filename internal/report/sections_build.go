@@ -503,7 +503,9 @@ func (c sectionContext) screen() string {
 		case rr.Record != nil:
 			lims, decoded = rr.Record.Limitations, decoded || len(rr.Record.Calls) > 0
 		}
-		withheld = withheld || slices.Contains(lims, "secret_files_withheld")
+		// files_not_secret_scanned_withheld: text the secrets analyzer did
+		// not show it read was withheld (A117).
+		withheld = withheld || slices.Contains(lims, "secret_files_withheld") || slices.Contains(lims, "files_not_secret_scanned_withheld")
 		unscreened = unscreened || slices.Contains(lims, "model_input_not_secret_screened")
 	}
 	switch {

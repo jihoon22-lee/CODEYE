@@ -6,6 +6,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -40,11 +41,19 @@ const (
 const (
 	limNotSecretScreened = "model_input_not_secret_screened"
 	limSecretWithheld    = "secret_files_withheld"
+	// limNotSecretScanned: a text file the review would have sent was
+	// withheld because the secrets analyzer did not show it read it (A117).
+	limNotSecretScanned = "files_not_secret_scanned_withheld"
 )
 
+// secretScreen is what the review withholds: withheld holds every file
+// kept from the model, unread the ones among them only because a completed
+// scan that proves its reading (obsdoc.Document.ReadProven) does not list
+// them as processed.
 type secretScreen struct {
 	state    screenState
 	withheld map[string]bool
+	unread   map[string]bool
 }
 
 // descriptorLister is the static composite (pack.Composite): it names the
@@ -53,7 +62,7 @@ type secretScreen struct {
 type descriptorLister interface{ Descriptors() []pack.Descriptor }
 
 func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job) secretScreen {
-	out := secretScreen{withheld: map[string]bool{}}
+	out := secretScreen{withheld: map[string]bool{}, unread: map[string]bool{}}
 	if static == nil {
 		return out
 	}
@@ -78,6 +87,7 @@ func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job)
 	}
 	lookup := func(p string) (string, bool) { s, ok := index[p]; return s, ok }
 	applied, notRun, unusable := false, false, false
+	var proven []obsdoc.Document
 	withhold := func(d obsdoc.Document) {
 		for _, o := range d.Observations {
 			if o.Path != nil {
@@ -114,6 +124,9 @@ func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job)
 		case d.Outcome.TaskStatus == domain.TaskSucceeded && !d.Outcome.PartialParse && d.Parse.OK:
 			applied = true
 			withhold(d)
+			if d.ReadProven() {
+				proven = append(proven, d)
+			}
 		default:
 			// Failed or partial but readable: unscreened, and every file it
 			// did report is withheld all the same.
@@ -123,6 +136,23 @@ func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job)
 	}
 	if applied && !notRun && !unusable {
 		out.state = screenApplied
+	}
+	// A completed scan that proves its reading lists what it read: every
+	// other non-empty file of the scope is text it did not read (a path or
+	// content gitleaks skips, a file too long to cut into pieces, a budget)
+	// and is withheld like a detected one (A117). An envelope without the
+	// proof (an earlier node, a stand-in) withholds its reports only.
+	for _, d := range proven {
+		read := map[string]bool{}
+		for _, p := range d.Coverage.ProcessedPaths {
+			read[p] = true
+		}
+		for _, e := range j.Snapshot.Manifest.Entries {
+			if e.Kind == "file" && e.ExcludedReason == "" && e.SHA256 != "" && e.Size != nil && *e.Size > 0 &&
+				anypack.InScope(e.Path, j.Scope) && !read[e.Path] && !out.withheld[e.Path] {
+				out.withheld[e.Path], out.unread[e.Path] = true, true
+			}
+		}
 	}
 	return out
 }

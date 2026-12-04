@@ -155,7 +155,7 @@ func (s *roleStage) planTriage(docs []toolDoc, interpreted map[string]bool, slot
 				plan.lims = addLim(plan.lims, limDiagnosticsNoLocation)
 				continue
 			case s.secretFiles()[o.Location.Path]:
-				plan.lims = addLim(plan.lims, limSecretWithheld)
+				plan.lims = addLim(plan.lims, s.withheldLim(o.Location.Path))
 				continue
 			}
 			e, ok := files[o.Location.Path]

@@ -8,7 +8,7 @@
 - **설계(미구현)** 표시는 해당 기능이 없어 아직 실행할 수 없는 시험이다. **일부** 표시는 `codeye up`의 한 서비스에서 일부 조건만 실행할 수 있다는 뜻이며 괄호 안에 남은 부분을 적는다.
 - **실모델** 표시는 승인된 모델 연결이 있어야 하는 시험이다. CI는 모델을 호출하지 않는다.
 - 표시가 없다는 것은 다른 문서에서 미구현으로 확인되지 않았다는 뜻일 뿐이며, 자동 시험이 있거나 모든 조건을 실행했다는 보장이 아니다. 실기 검증은 WSL2 호스트에서 했고 Windows는 CI의 Go 단위 시험까지 확인했다. RHEL 8.10 호스트 커널과 여러 물리 머신은 시험하지 않았다.
-- 요구 열은 주된 연결이다. 전체 연결은 [요구사항 추적표](#요구사항-추적표)에 있다.
+- 요구 열이 그 시험의 연결이다. [요구사항 추적표](#요구사항-추적표)는 요구마다 대표 시험을 모은 것이다.
 
 ## 입력·환경
 
@@ -149,8 +149,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-564 | 실제 워커의 두 번째 분석(`TestGoBuildCacheSecondRunIsWarmWithTheSameResult`, go vet): 같은 프로젝트를 같은 root로 두 번. 에이전트를 거친 경로(`agent`의 `TestAgentSecondClaimOfAProjectUsesItsBuildCache`): 가짜 controller가 같은 `project_id`의 job 둘과 `project_id` 없는 job 하나를 주고, 에이전트가 claim·job 변환·워커 hello·업로드를 하며 워커는 go vet·gofmt 구성을 실행한다 | 첫째의 `build_cache`는 `project`·`cold`·0, 둘째는 `project`·`warm`·양수다. 정규화한 보고서(워커 경로)와 관측 envelope이 같고 go vet 발견이 있다. 캐시는 attempt 뒤에 노드에 남는다. 에이전트 경로에서 `project_id` 없는 claim은 `build_cache`를 기록하지 않고 envelope은 같다. 에이전트가 `project_id`를 job에 넘기지 않으면 실패한다 | REQ-012,018; NFR-010 |
 | TC-565 | attempt 범위(`TestGoBuildCacheAttemptScope`): 프로젝트를 보내지 않는 controller, 캐시를 끈 노드 | 앞은 manifest에 `build_cache`가 없고 뒤는 `attempt`·`cold`·0이다. 보고서와 envelope이 같다 | REQ-018 |
 | TC-566 | 쓰지 않은 항목 정리(`TestPrepareTrimsEntriesThePreviousAttemptDidNotUse`): 같은 프로젝트의 다른 attempt가 캐시를 쥔 동안의 준비, 놓은 뒤의 준비 | 쥔 동안에는 아무 항목도 지우지 않는다. 놓은 뒤에는 앞 attempt 시작 1시간 10분 전보다 오래된 `*-a`·`*-d` 항목은 Go·Staticcheck 캐시 모두에서 지우고, 앞 attempt가 쓴 항목과 캐시 자신의 파일(`trim.txt`)은 남긴다 | REQ-018 |
-| TC-567 | 캐시 상한(`agent`의 `TestGoBuildCacheTrimLeastRecentlyUsedNotInUse`, `TestGoBuildCacheTrimForTheCacheQuota`) | 상한을 넘으면 가장 오래 쓰지 않은 캐시부터 상한 아래까지 지우고, 워커가 attempt를 쥔 프로젝트의 캐시는 지우지 않는다. 상한 아래면 지우지 않는다. quota가 있으면 상한은 quota의 4분의 1이다(200000에 30000짜리 셋이면 둘을 지운다). 다른 내용으로 `cache` 영역이 quota의 90% 이상이면 그 아래까지 지우고, 여유가 있으면 지우지 않는다 | REQ-018,037 |
-| TC-568 | 보존 정리와 `codeye cleanup`(`TestGoBuildCacheRetentionSweep`, `TestCleanupGoBuildCaches`) | 정리는 기준보다 오래 쓰지 않은 캐시를 `go_build_cache`로 세고 `apply`에서만 지우며 쓰는 중이면 `go_build_cache_kept_in_use`다. `codeye cleanup`은 에이전트가 실행 중이면 남기고 그렇다고 적으며, 멈춰 있으면 오래된 것만 지운다 | REQ-037,045 |
+| TC-567 | 캐시 상한(`agent`의 `TestGoBuildCacheTrimLeastRecentlyUsedNotInUse`, `TestGoBuildCacheTrimForTheCacheQuota`) | 상한을 넘으면 가장 오래 쓰지 않은 캐시부터 상한 아래까지 지우고, 워커가 attempt를 쥔 프로젝트의 캐시는 지우지 않는다. 상한 아래면 지우지 않는다. quota가 있으면 상한은 quota의 4분의 1이다(200000에 30000짜리 셋이면 둘을 지운다). 다른 내용으로 `cache` 영역이 quota의 90% 이상이면 그 아래까지 지우고, 여유가 있으면 지우지 않는다 | REQ-018 |
+| TC-568 | 보존 정리와 `codeye cleanup`(`TestGoBuildCacheRetentionSweep`, `TestCleanupGoBuildCaches`) | 정리는 기준보다 오래 쓰지 않은 캐시를 `go_build_cache`로 세고 `apply`에서만 지우며 쓰는 중이면 `go_build_cache_kept_in_use`다. `codeye cleanup`은 에이전트가 실행 중이면 남기고 그렇다고 적으며, 멈춰 있으면 오래된 것만 지운다 | REQ-018,046 |
 | TC-569 | hello와 기본값(`TestGoBuildCacheHelloAndDefaults`) | 켜면 hello `go_build_cache_root`가 `<state>/cache/go-build`이고 상한 기본 10 GiB, 끄면 비어 있다. 음수 상한은 사용 오류다 | REQ-018 |
 | TC-570 | 캐시 경로 가림(`govet`·`staticcheck`·`errcheck`의 `TestBuildCachePathIsRedacted`): 만들 수 없는 캐시로 go 명령이 경로를 출력하게 함 | 세 도구 모두 저장한 stream과 산출물에 캐시 경로나 노드 상태 경로가 없고 가린 오류(`build cache at [REDACTED]`)가 남는다. 가림을 빼면 세 시험 모두 실패한다. 가릴 형태(`govet`의 `TestBuildCacheRedactBothSeparators`)는 Windows 경로와 POSIX 경로 모두 `\`와 `/` 두 구분자 형태를 담는다 | NFR-006 |
 | TC-571 | 결과 manifest의 기록(`TestResultManifestValidate`) | `build_cache`는 `bytes_before`·`scope`·`state`와 선택 `reason`·`discarded`만 담고 노드 경로가 없다. 기록이 없는 task에는 필드가 없다. 모르는 범위, `warm`인 attempt 범위, 음수 크기, project 범위의 `reason`, 모르는 `reason`, attempt 범위의 `discarded`는 거부한다 | REQ-018; NFR-010 |
@@ -159,21 +159,21 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-574 | 공유 잠금 없이 쓰지 않음(`gobuildcache`의 `TestPrepareWithoutTheSharedLockFails`): 다른 준비가 배타 잠금을 쥔 동안 취소된 context로, 그리고 짧게 줄인 대기로 준비 | 둘 다 `ErrLockUnavailable`로 끝나고 대기는 제한된다(워커는 attempt 캐시와 `lock_unavailable`을 기록한다). 쥔 쪽이 놓으면 준비된다 | REQ-018 |
 | TC-575 | 실패 뒤 비우기(`TestDiscardEmptiesTheCacheWhenNoAttemptHoldsIt`): root 밖·프로젝트 디렉터리·root 자체에 표시, 표시한 캐시를 다른 attempt가 쥔 동안과 놓은 뒤의 준비 | root 안의 도구 키 디렉터리만 표시된다. 쥔 동안에는 `ErrDiscardPending`이고 항목이 남는다. 놓은 뒤에는 내용을 비우고 `Discarded`, `cold`, 0바이트이며 표시가 지워진다 | REQ-018; NFR-010 |
 | TC-576 | 비정상 종료 뒤의 캐시(`TestDiscardAfterUncleanStop`, 에이전트를 거친 `TestAgentSecondClaimOfAProjectUsesItsBuildCache`): 표시 없음, 같은 부팅의 정상 종료 표시, 다른 부팅, 부팅 ID 없음, 표시 재사용 | 표시가 없거나 부팅이 다르면 모든 프로젝트 캐시를 지우고 root 밖 파일은 남는다. 같은 부팅의 표시면 남기고 표시는 한 번만 쓰인다. 에이전트는 시작 때 남아 있던 캐시를 첫 claim 전에 지우고 정상 종료에 표시를 남긴다 | REQ-018; NFR-010 |
-| TC-577 | 지우지 못한 `.evict-*`(`gobuildcache`의 `TestTotalLeavesRetiredOut`, `agent`의 `TestGoBuildCacheLeftoverIsNoReasonToEvict`): 쓰기 권한 없는 치운 디렉터리 50000바이트, 상한 5000, 프로젝트 캐시 3000 | 합에 들지 않아 두 번의 정리 차례 모두 아무것도 지우지 않고, 지우지 못한 것은 로그에 한 번만 남는다 | REQ-018,037 |
-| TC-578 | 남은 공간과 거절(`TestGoBuildCacheFollowsFreeSpaceAndRefusesWithoutRoom`): quota 없이 남은 공간 100000에 30000짜리 셋, 남은 공간 모름·10 GiB, quota 100000에 영역 95000, 넉넉한 quota, 꺼진 캐시 | 상한 47500으로 둘을 지운다. 남은 공간이 2 GiB보다 작으면 `disk_space_low`, 영역이 90% 이상이면 `cache_area_full`이고, 모름·넉넉함·꺼짐은 거절하지 않는다 | REQ-018,037 |
-| TC-579 | 의존성을 위한 회수(`TestGoBuildCacheReclaimForDependencies`) | 요청한 크기만큼 오래된 순으로 쓰지 않는 캐시를 지우고 지운 크기를 답한다. attempt를 쥔 프로젝트의 캐시는 남고 그것뿐이면 0이다. 하나로 충분하면 하나만 지운다 | REQ-018,037 |
+| TC-577 | 지우지 못한 `.evict-*`(`gobuildcache`의 `TestTotalLeavesRetiredOut`, `agent`의 `TestGoBuildCacheLeftoverIsNoReasonToEvict`): 쓰기 권한 없는 치운 디렉터리 50000바이트, 상한 5000, 프로젝트 캐시 3000 | 합에 들지 않아 두 번의 정리 차례 모두 아무것도 지우지 않고, 지우지 못한 것은 로그에 한 번만 남는다 | REQ-018 |
+| TC-578 | 남은 공간과 거절(`TestGoBuildCacheFollowsFreeSpaceAndRefusesWithoutRoom`): quota 없이 남은 공간 100000에 30000짜리 셋, 남은 공간 모름·10 GiB, quota 100000에 영역 95000, 넉넉한 quota, 꺼진 캐시 | 상한 47500으로 둘을 지운다. 남은 공간이 2 GiB보다 작으면 `disk_space_low`, 영역이 90% 이상이면 `cache_area_full`이고, 모름·넉넉함·꺼짐은 거절하지 않는다 | REQ-018 |
+| TC-579 | 의존성을 위한 회수(`TestGoBuildCacheReclaimForDependencies`) | 요청한 크기만큼 오래된 순으로 쓰지 않는 캐시를 지우고 지운 크기를 답한다. attempt를 쥔 프로젝트의 캐시는 남고 그것뿐이면 0이다. 하나로 충분하면 하나만 지운다 | REQ-018 |
 | TC-580 | Go task가 없는 attempt(`worker/run`의 `TestGoBuildCacheUntouchedWithoutAGoTask`): Go 모듈이 없는 소스 | manifest에 `build_cache`가 없고 프로젝트 캐시 디렉터리가 생기지 않는다 | REQ-018 |
 | TC-581 | 거절의 기록(`TestGoBuildCacheRefusedIsRecorded`): 에이전트가 `cache_area_full`로 거절한 job | Go task가 `attempt`·`cold`·`reason: cache_area_full`을 기록하고 프로젝트 캐시는 생기지 않는다 | REQ-018 |
 | TC-582 | 손상된 캐시(`TestGoBuildCacheDiscardedAfterAFailedTask`): 첫 실행 뒤 Go 캐시 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채움 | 다음 실행의 go vet이 실패하고 `warm`·`discarded: true`를 기록한다. 그다음 실행은 `project`·`cold`이고 보고서와 envelope이 첫 실행과 같다 | REQ-018; NFR-010 |
-| TC-583 | 의존성 받기가 빌드 캐시보다 먼저(`deps`의 `TestCacheQuotaReclaimsBuildCachesFirst`): quota 2048에 빌드 캐시 4096으로 영역이 넘침 | 받기가 받을 수 있는 크기만큼 회수를 요청한다. 회수되면 받기가 실행되어 성공하고, 회수할 것이 없으면(쓰는 중) 전처럼 `cache_quota_exceeded`다 | REQ-018,037 |
-| TC-584 | 에이전트를 거친 회수(`agent`의 `TestAgentReclaimsAnUnusedBuildCacheForADependencyFetch`): 실제 에이전트·가짜 controller·워커, quota 4 MiB에 다른 프로젝트의 쓰지 않는 빌드 캐시 6 MiB, 받기만 하는 시험 fetcher | 워커가 `reclaim_cache`를 보내고 에이전트가 그 캐시를 지우며, 워커가 다시 재고 `deps.go`가 성공한다. 에이전트의 처리기를 떼면 시험이 실패한다 | REQ-018,037 |
-| TC-585 | 쓰는 중인 캐시(`TestAgentKeepsABuildCacheInUseForADependencyFetch`): 워커 둘, 그 캐시의 프로젝트 attempt가 실행 중인 동안 다른 attempt의 받기 | 아무것도 지우지 않고 `deps.go`가 `cache_quota_exceeded`로 끝난다. 처리기를 떼면 실패한다 | REQ-018,037 |
+| TC-583 | 의존성 받기가 빌드 캐시보다 먼저(`deps`의 `TestCacheQuotaReclaimsBuildCachesFirst`): quota 2048에 빌드 캐시 4096으로 영역이 넘침 | 받기가 받을 수 있는 크기만큼 회수를 요청한다. 회수되면 받기가 실행되어 성공하고, 회수할 것이 없으면(쓰는 중) 전처럼 `cache_quota_exceeded`다 | REQ-018 |
+| TC-584 | 에이전트를 거친 회수(`agent`의 `TestAgentReclaimsAnUnusedBuildCacheForADependencyFetch`): 실제 에이전트·가짜 controller·워커, quota 4 MiB에 다른 프로젝트의 쓰지 않는 빌드 캐시 6 MiB, 받기만 하는 시험 fetcher | 워커가 `reclaim_cache`를 보내고 에이전트가 그 캐시를 지우며, 워커가 다시 재고 `deps.go`가 성공한다. 에이전트의 처리기를 떼면 시험이 실패한다 | REQ-018 |
+| TC-585 | 쓰는 중인 캐시(`TestAgentKeepsABuildCacheInUseForADependencyFetch`): 워커 둘, 그 캐시의 프로젝트 attempt가 실행 중인 동안 다른 attempt의 받기 | 아무것도 지우지 않고 `deps.go`가 `cache_quota_exceeded`로 끝난다. 처리기를 떼면 실패한다 | REQ-018 |
 | TC-586 | 이전 에이전트(`worker/run`의 `TestNoReclaimWithoutTheAgentsOffer`): hello에 `reclaim_cache`가 없고 빌드 캐시로 quota를 넘은 받기 | 워커가 `reclaim_cache`를 보내지 않고 `deps.go`가 `cache_quota_exceeded`로 끝나며 attempt가 완료된다. hello 확인을 빼면 실패한다 | REQ-018 |
 | TC-587 | 열린 항목의 정리(`gobuildcache`의 `TestTrimSkipsAnEntryHeldOpen`): 쓰지 않은 항목을 다른 프로세스가 연 채로 준비 | 준비는 실패하지 않는다. Windows에서는 그 항목이 남고 Linux 등에서는 지워진다. 닫은 뒤의 준비는 그 항목을 지운다 | REQ-018 |
 | TC-588 | 열린 파일이 있는 비우기(`TestDiscardWithAFileHeldOpen`): 비우기 표시한 캐시의 항목을 연 채로 준비 | 비울 수 있으면 `Discarded`·`cold`이고, Windows에서 비우지 못하면 `ErrDiscardPending`이며 표시가 남는다. 닫은 뒤의 준비는 `cold`이고 항목과 표시가 없다 | REQ-018; NFR-010 |
 | TC-589 | 열린 파일이 있는 비정상 종료 뒤 시작(`TestUncleanStopWithAFileHeldOpen`) | 치우지 못한 캐시는 실패 목록에 오르고 비우기 표시가 남는다(Windows). 어느 OS에서도 닫은 뒤의 준비는 `cold`이고 그 항목을 쓰지 않는다 | REQ-018; NFR-010 |
 | TC-596 | 캐시 밖의 잠금 파일(`TestLocksLiveOutsideTheCaches`): 쥔 캐시, 치운 프로젝트, 캐시가 없어진 잠금 파일과 정상 종료 뒤 시작 | 잠금 파일은 `locks/`에 있고 캐시 디렉터리에는 없다. 치운 프로젝트의 잠금 파일은 지워지고, 시작할 때 캐시가 없는 잠금 파일만 지운다 | REQ-018 |
-| TC-597 | 열린 파일이 있는 프로젝트 치우기(`agent`의 `TestGoBuildCacheEvictionRetriesWhatIsHeldOpen`): 상한 1바이트, 한 프로젝트 캐시의 항목을 연 채로 정리 차례 | 그 차례는 멈추지 않고 다른 프로젝트 캐시는 지워진다. 연 캐시는 Windows에서 남거나 치운 디렉터리로 남는다. 닫은 뒤의 차례가 나머지를 지워 root에는 `locks`만 남는다 | REQ-018,037 |
+| TC-597 | 열린 파일이 있는 프로젝트 치우기(`agent`의 `TestGoBuildCacheEvictionRetriesWhatIsHeldOpen`): 상한 1바이트, 한 프로젝트 캐시의 항목을 연 채로 정리 차례 | 그 차례는 멈추지 않고 다른 프로젝트 캐시는 지워진다. 연 캐시는 Windows에서 남거나 치운 디렉터리로 남는다. 닫은 뒤의 차례가 나머지를 지워 root에는 `locks`만 남는다 | REQ-018 |
 | TC-246 | `recovery_required` run의 정리 확인: 다른 상태의 run, 본문 없음·`false`·`{}`·다른 필드, 실행 권한 없는 사용자, 운영자 CLI(`--confirm-cleanup` 없음·있음), 확인 두 번, 웹 확인 상자 | 확인 없이는 400(본문 없음 415)·CLI 종료 코드 2이고 아무것도 바뀌지 않는다. 확인하면 한 트랜잭션에서 attempt `released`·`confirmed`, 예약 해제, run `failed`(사유 `operator_confirmed`), 감사 `run.recovery_confirmed`(사용자 또는 `operator_cli`)다. 신선한 노드가 snapshot을 가지면 같은 run, 아니면 새 run이 202로 대기열에 들어가고 운영자 경로의 재시도는 요청자 대신(`system`)이다. 두 번째 확인은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 웹은 상자를 체크해야 단추가 켜진다(`TestConfirmRecoveryReleasesAndRequeues`, pull request run이 고정값·댓글 선택을 그대로 갖고 다시 들어가는 `TestRecoveredPullRequestRunKeepsItsPin`, DB URL·설정이 없으면 아무것도 만들지 않고 종료 코드 2인 `TestRunRecoverWithoutDatabaseCreatesNothing`, `TestRecoverRunNeedsTheStatedConfirmation`, `isolation_test.go`의 `runs.recover`, `web/src/StartScreen.test.tsx`) | REQ-021,022; NFR-003 |
 | TC-247 | 고정 snapshot 재시도: snapshot을 가진 노드가 stale·철회됨, 노드가 `snapshot_unavailable`로 끝냄 | stale·철회 노드의 위치는 보유로 세지 않아 새 run이 된다. `snapshot_unavailable`은 그 노드의 위치 기록을 지운다(`TestConfirmRecoveryReleasesAndRequeues`, `TestSnapshotUnavailableDropsTheLocation`) | REQ-003,035 |
 | TC-250 | 한 호스트의 노드 신원 여럿: go 있는 노드, go 없이 다른 기준 분석기만 있는 노드, 도구 없는 노드, root·Git host가 다른 노드, 아무도 못 하는 run | run은 root·Git host·analysis 능력이 맞는 노드만 받는다. go 없는 노드의 Go 작업은 `unsupported`(`tool_not_configured`)이고 run은 `completed`가 아니다. 도구 없는 노드는 root를 맡아도 능력을 알리지 않는다. 못 하는 run은 `no_capable_node`로 대기하다 능력 있는 노드가 등록되면 시작한다(`scripts/multinode_smoke.py` S1, 실제 go vet) | REQ-002,018,019 |
@@ -320,6 +320,9 @@ Linux의 ESLint 10.15.0과 Node 24.18.0으로 PicoShare의 두 모듈을 세 번
 | TC-129 | 검토 지침 하나(`prompts/review`). 에이전트·워커·서비스 설정에서 검토를 켠 노드, 기본 회귀 집합(`fixtures/regression/`)의 실모델 실행(**실모델**) | 모든 노드가 같은 기본 역할과 같은 조건의 계약 후속 검토를 계획한다. 회귀 실행은 [평가](EVALUATION.md)의 사전 기준으로 판정하고 차단 조건이 없어야 한다. 품질 비교에는 별도 측정이 필요하다. | REQ-010,027; NFR-007,010; TC-100 |
 | TC-267 | 구현 이름과 다른 언어로 쓴 문서 계약과 질문, 깊은 구현·테스트 위치, 비밀값 선별·부차 경로·PR 범위, 위치 생략·허위 ID·중복·미제공 식별자 | 실제 경로·줄·이름을 위치 후보로 제공하며 일반 코드 발췌 공간을 먼저 확보한다. 범위 밖·보류 파일은 고르지 않는다. 유효한 선택만 스냅샷에 묶어 저장하고 후속 읽기에서 범위·줄·해시를 다시 확인한다. 선택이 없거나 잘못됐으면 일반 발견과 대조를 수락하고 기존 기록 형식을 유지한다. 위치 ID는 근거나 코드 노출로 세지 않는다(`TestInvestigateKeepsFindingsWhenProbeIsInvalid`, `TestNavigationFitsAfterExistingExcerpts`, `TestContractProbeRereadsExactLocationsWithinScopeAndChanges`, `TestContractProbeRecordExample`). | REQ-009,010,011,027; NFR-006,008 |
 | TC-268 | 수락된 전체 조사의 미확인 계약, 새 구현과 후속 모듈 발췌, 선언·주석·테스트만 인용, 문서 충돌·digest 불일치·모델 미설정, 첫 응답 오류와 남은 호출 0·1·2회 | 후속 작업을 기존 검토 뒤에 두고 선택과 새 구현 근거가 있을 때만 요청한다. 판정의 계약·범위·문서 근거를 보존하고 실제 호출과 입력을 기록한다. 모듈 기록은 digest가 맞을 때만 다시 읽는다. 문서가 명시한 이름에는 범위 안의 유일한 구현을 찾는다. 잘못된 응답은 남은 예산으로 한 번 수리할 수 있다. 원래 판정은 후속 실패·모델 미실행·미확인에서 유지된다(`TestContractFollowup`으로 시작하는 시험, `validate_bundle.py`). | REQ-010,011,013,018,027; NFR-006,008 |
+| TC-269 | 미확인 문서 계약의 추가 대조 기록 게시: 새 구현 근거, 응답 실패·예산 소진·정책 제외·선행 불일치·테스트만 인용·구버전 기록, 코드 미포함, 390px·1280px | 같은 스냅샷·시도·문서·범위의 수락된 선행 기록에 새 구현 근거가 있을 때만 판정과 이유를 갱신하고 나머지는 원래 판정을 유지한다. 세부 조건은 아래 [보고서·화면](#보고서화면)의 TC-269 설명에 있다 | REQ-010,011,012,013,027,031 |
+| TC-270 | 제품·모노레포·관리 문서만 있는 프로젝트의 문서 탐색과 발췌 한도, 긴 문서·목록·JS/TS 옵션 | 대표 README와 연결된 안내를 우선 고르고 읽은 바이트·발췌 제한·적용 경로를 보존한다. 세부 조건과 시험 이름은 아래 TC-270 설명에 있다 | REQ-004,005,011,027; NFR-006,008 |
+| TC-271 | 여러 모듈의 Go HTTP 서비스에서 문서에 나온 변경·조회 경로 선택과 그 구현·테스트 발췌, 보충 요청 | 선택을 수락한 뒤에만 실제 처리기와 등록부를 보내고 거짓·미선택은 문서 결과를 보존한다. 세부 조건과 시험 이름은 아래 TC-271 설명에 있다 | REQ-005,009,010,011,018,027; NFR-006,008 |
 
 TC-268은 전체 조사 한 번에서 같은 파일 뒤쪽의 서로 다른 구현과 여러 계약에 공통인 구현을 묶는다. 근거 단서가 실제 발췌 ID를 가리키고, 같은 원문을 한 번만 보내며, 일반 발췌 자리와 요청 상한을 유지하는지 확인한다. 보류 파일·범위 밖 파일·주석만의 이름은 계약 단서에서 제외한다. 합성 모델 응답으로 일치·불일치·미확인 계약과 각 인용 위치가 실제 보고서 빌더를 거쳐 별도로 게시되는지 검사한다. 후속 모델 호출을 추가하지 않는다(`TestWholeInvestigationAllocatesEvidenceAcrossContractComparisons`). REQ-009,010,011,013,018,027과 NFR-006,008에 연결한다.
 
@@ -363,7 +366,7 @@ TC-267의 `TestNavigationReachesNestedTestAssertions`는 한 디렉터리에 읽
 
 TC-97의 Python API 문서 시험은 Markdown 지시문이 참조하는 모듈과 공개 메서드, 루트와 `src/` 경로 중복, 코드 블록 속 예제, 비리터럴 표현, 범위 밖 또는 비밀값이 있는 소스를 다룬다. 문서의 예제 원문과 적용 범위를 유지하고 구현 본문·pytest의 동일 입력 기대값을 별도 근거로 보낸다. 인용한 docstring과 겹치는 코드만으로는 구현 대조 판정을 수락하지 않는다. 결과와 근거 출처는 코드 포함·미포함 보고서에서 검증한다.
 
-TC-97의 공개 CLI 문서 검색은 Go, Java, Python, JS/TS, Rust, C/C++의 명시 등록과 정상 안내를 점검한다. 긴 문서 끝에 이름이 있거나 적용 문서가 읽기 한도를 넘거나 소스의 파서와 등록이 모호하면 검색 결과를 내지 않는다. 실제 `docs.discover`가 반환한 선언 위치와 문서 목록을 보고서에서 확인하고 코드 미포함 내보내기는 이름·기본값을 생략한다. REQ-004,005,012,013에 연결한다(`TestDiscoveryFindsExplicitCLIOptionsAndCheckedDefaults`, `TestDiscoveryNeverClaimsIncompleteOrAmbiguousDocumentationGap`, `TestDiscoverySkipsPrivateAndConditionalCLIOptions`, `TestDocumentationGapPublishes`).
+TC-97의 공개 CLI 문서 검색은 Go, Java, Python, JS/TS, Rust, C/C++의 명시 등록과 정상 안내를 점검한다. 긴 문서 끝에 이름이 있거나 적용 문서가 읽기 한도를 넘거나 소스의 파서와 등록이 모호하면 검색 결과를 내지 않는다. 실제 `docs.discover`가 반환한 선언 위치와 문서 목록을 보고서에서 확인하고 코드 미포함 내보내기는 이름·기본값을 생략한다. REQ-004,005,012,013에 연결한다(`TestDiscoveryFindsExplicitCLIOptionsAndCheckedDefaults`, `TestDiscoveryNeverClaimsIncompleteOrAmbiguousDocumentationGap`, `TestDiscoverySkipsPrivateAndConditionalCLIOptions`, `TestDocumentationGapPublishesInCodeIncludedAndLocationOnlyExports`).
 
 TC-268의 Java 문서 대조는 Javadoc을 가진 공개 메서드에서 같은 클래스의 호출을 읽고 오버로드를 구분한다. 전체 조사와 후속 요청에서 맞는 호출·구현 줄을 받으며 보조 메서드만 인용하면 확정 판정을 수락하지 않는다. 상속·수신자·가변 인자로 구현을 확정할 수 없는 예를 함께 검사한다. REQ-005,010,011,027에 연결한다(`TestJavaLocalCallResolutionRespectsReceiverAndOverloads`, `TestJavaDocumentContractReachesSameClassImplementation`).
 
@@ -604,7 +607,7 @@ TC-135에서 1~24줄을 인용한 모델 발췌를 열면 13줄의 입력 처리
 
 TC-134·TC-135에서 종합의 같은 파일과 주제에 속하는 확인된 동작과 후보는 각자의 줄 범위로 이동한다. 후보는 기록된 확인 방법을 보이고 발견을 확정한 상태로 바꾸지 않는다. 같은 호출과 정확히 같은 코드 줄을 인용한 일치 대조에서만 이름 있는 옵션의 조건을 함께 보인다. Git URL과 긴 NFS 경로가 표지에서 빠짐없이 보이며 사본 경로는 나타나지 않는다. 분석 대상 경로, 종합의 상태, 상세 근거의 파일·줄 범위와 발췌 조작은 390px·1280px Chromium에서도 확인한다. 코드 미포함 상태에서는 서술 생략을 밝히고 구조화된 상태와 위치를 유지한다.
 
-TC-134의 웹 보고서 검색은 분리된 한글 자모와 영문 기호·규칙·경로를 찾고, 다른 탭이나 접힌 목록에 있는 원래 대조·발견의 제목에 초점을 둔다. 현재 판정이나 목록 필터에 가려진 발견을 선택하면 그 항목을 펼치고 필터와 판정을 유지한다. 코드 미포함·이전 배치에서도 위치와 규칙을 찾고 숨긴 원문, 도구 원시 메시지, 이전 실행의 비교 자료와 내부 ID는 결과에 나오지 않는다. 검색 결과 없음과 Esc 초점 복귀, 리비전 전환, 390px의 검색 입력과 결과 너비를 확인한다(`ReportSearch.test.tsx`, REQ-012·031, NFR-005).
+TC-134의 웹 보고서 검색은 분리된 한글 자모와 영문 기호·규칙·경로를 찾고, 다른 탭이나 접힌 목록에 있는 원래 대조·발견의 제목에 초점을 둔다. 현재 판정이나 목록 필터에 가려진 발견을 선택하면 그 항목을 펼치고 필터와 판정을 유지한다. 코드 미포함·이전 배치에서도 위치와 규칙을 찾고 숨긴 원문, 도구 원시 메시지, 이전 실행의 비교 자료와 내부 ID는 결과에 나오지 않는다. 검색 결과 없음과 Esc 초점 복귀, 리비전 전환, 390px의 검색 입력과 결과 너비를 확인한다(`ReportSearch.test.tsx`, REQ-012,031, NFR-005).
 
 TC-134의 프로젝트 사용 흐름은 네 개의 미확인 설명 뒤에 저장된 반환식이 있는 다섯 번째 대조를 앞에 표시한다. 일반적인 사용법 제목이 없는 README에서 동작을 설명한 경우도 포함한다. 가져오기만 인용한 항목, 배포 설명, 동률의 저장 순서, 불일치·부분 일치·일치의 우선순위, 우선 판단과 중복을 뺀 뒤 네 건을 선택하는지 확인한다. 짧은 인용이 일부일 때 같은 웹·HTML 카드에서 저장된 발췌를 한 번에 펼치고 범위가 같으면 중복을 생략한다. 다시 렌더링해도 순서가 같으며 저장된 대조와 코드 미포함 집계·위치는 그대로다(`TestProjectBehaviorsRankStoredComparisonsBeforeTakingFour`, `TestProjectBehaviorsRetainDocumentAndConditionalResponse`, `reportBehaviors.test.tsx`).
 
@@ -712,8 +715,8 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-777 | 워커를 거친 적용(`worker/run`의 `TestRepositorySettingsThroughTheWorker`): include·exclude·끌 규칙·모르는 키가 있는 로컬 프로젝트, 같은 프로젝트에 스위치 켬 | 분석기의 작업 범위가 include로 좁아지고 결과 manifest에 digest·항목·거부·제외 수가 남는다. 비밀정보 작업은 요청 범위 그대로다. 스위치를 켜면 작업이 그대로이고 기록은 `ignored_by_project`다 | REQ-051 |
 | TC-778 | 설정 아래 기록에서 만든 보고서(`worker/review`의 `TestReportFromRecordsUnderRepositorySettings`): 탐색·분석기·검토 역할(각본 모델)이 include·모듈 파일과 문서의 exclude·끈 규칙이 적용된 작업으로 남긴 기록, 같은 파일을 base에서 읽은 PR 실행 | 계보·산출물·결과 manifest 거부와 검토 결과 거부가 없고 AI 검토 task가 있다. 설정 절은 `applied`이고 PR은 `source: base`·`unchanged`다. 제외 파일의 진단과 끈 규칙의 진단은 비밀정보 탐지를 빼고 남지 않으며 발견도 그 파일을 인용하지 않는다. 제외한 문서는 읽음이 아니라 `excluded`·`repository_settings`로 보인다. 코드 포함·미포함 내보내기가 검증을 통과한다 | REQ-051 |
 | TC-779 | PR 결과 댓글의 저장소 설정(`prcomment`의 `TestCommentStatesTheRepositorySettings`): 설정 없음·없음 상태·무시, 변경 파일을 빼는 적용, PR이 파일을 바꾸거나 더함, 기준 커밋을 읽지 못함 | 설정이 손대지 않은 실행의 댓글은 바이트 그대로다. 적용이면 기준 커밋 설정을 적용했고 변경 파일 몇 개(지운 파일 제외)를 분석에서 뺐으며 도구 진단 몇 건을 뺐다고 적고, PR이 파일을 바꾸면 기준 커밋의 설정을 썼다고, 읽지 못하면 설정 없이 분석했다고 적는다. 설정 파일의 패턴은 댓글에 나오지 않는다 | REQ-051 |
-| TC-780 | 기준 커밋 설정과 merge base 검사(`source`의 `TestBaseSettingsNeverNarrowTheBaseScan`, 로컬 Git 저장소와 기록하는 가짜 분석기): 기준 커밋의 `.codeye.yml`이 지운 줄이 있는 변경 파일을 뺌 | 취득은 설정을 먼저 읽어 기록하고, 검사는 설정과 관계없이 그 파일의 merge base 쪽 내용을 읽어 찾은 것을 `flagged`로 남긴다. |
-| TC-781 | 설정이 뺀 파일의 지운 줄(`review`의 `TestRemovedLinesOfAFileTheSettingsExclude`): 지운 줄이 있는 변경 파일을 저장소 설정이 뺌 | merge base 검사 대상과 수에는 그 파일이 그대로 있다. 어떤 요청에도 그 지운 줄이 없고, 지운 줄 검사에 이르면 이유는 `not_in_snapshot`이 아니라 `repository_settings`다. 검토 실행에서는 초점 파일이 되지 않아 보류 이유가 남지 않는다. |
+| TC-780 | 기준 커밋 설정과 merge base 검사(`source`의 `TestBaseSettingsNeverNarrowTheBaseScan`, 로컬 Git 저장소와 기록하는 가짜 분석기): 기준 커밋의 `.codeye.yml`이 지운 줄이 있는 변경 파일을 뺌 | 취득은 설정을 먼저 읽어 기록하고, 검사는 설정과 관계없이 그 파일의 merge base 쪽 내용을 읽어 찾은 것을 `flagged`로 남긴다. | REQ-049,051 |
+| TC-781 | 설정이 뺀 파일의 지운 줄(`review`의 `TestRemovedLinesOfAFileTheSettingsExclude`): 지운 줄이 있는 변경 파일을 저장소 설정이 뺌 | merge base 검사 대상과 수에는 그 파일이 그대로 있다. 어떤 요청에도 그 지운 줄이 없고, 지운 줄 검사에 이르면 이유는 `not_in_snapshot`이 아니라 `repository_settings`다. 검토 실행에서는 초점 파일이 되지 않아 보류 이유가 남지 않는다. | REQ-049,051 |
 | TC-500 | 백그라운드 삭제의 전체 흐름(`storage/postgres`의 `TestProjectDeletionRemovesEverything`, `httpapi`의 `TestProjectLifecycleOverHTTP`·`TestRouteIsolationAndAuditTable`, 실제 `serve`·시험용 agent로 실행 중인 run이 있는 프로젝트를 지우며 agent를 멈춘 채 controller를 다시 시작하는 `scripts/scheduler_smoke.py`의 TC-500/501): 대기 run과 시도 중인 run이 있는 프로젝트의 삭제 요청, 같은 요청의 반복, 다른 사람의 반복, 삭제 중의 읽기·목록·새 run, 취소 확인 뒤의 진행, 끝난 뒤의 읽기·다시 시도 | 요청은 202이고 프로젝트가 바로 숨겨지며 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`다. 같은 요청은 같은 삭제, 다른 사람은 404다. run이 끝나기 전에는 행을 지우지 않는다(`runs_finishing`). 끝나면 모든 표에서 그 프로젝트의 행이 없고 `completed`·`done`과 `project.deletion_requested`·`project.deleted` 감사가 남는다. 끝난 삭제의 다시 시도는 409다. 삭제 목록과 진행은 소유자·요청자·관리자에게만 보인다 | REQ-037,045 |
 | TC-501 | 여러 단위에 걸친 삭제와 재개(`TestProjectDeletionInBatchesResumes`): 한 번의 묶음보다 행이 많은 프로젝트를 묶음 크기 2로, 단위 사이에 다른 store(다른 controller)로 바꾸고 두 store가 동시에 진행 | 여섯 단위 뒤에도 `running`이고 남은 행이 있다. 다른 store가 같은 상태에서 잇고, 동시에 진행해도 한 작업은 한 곳에서만 돈다. 끝나면 남은 행이 없고 `project.deleted`는 정확히 하나다 | REQ-045 |
 | TC-502 | 정리 확인을 기다리는 run(`TestProjectDeletionWaitsForRecovery`): 요청 전에 `recovery_required`인 run, 요청 뒤 취소 중에 `recovery_required`가 된 run, 운영자의 정리 확인 | 앞의 것은 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바뀌지 않는다. 뒤의 것은 삭제가 `run_recovery_required`와 `blocking_runs`로 멈추고 행을 지우지 않는다. 확인하면 다시 큐에 넣지 않고 삭제가 이어져 끝난다 | REQ-045 |
@@ -802,6 +805,27 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-818 | 지운 글을 다시 읽음(`review`의 `TestRereadingRemovedTextNeedsTheScanVerdict`) | 검증·단서 후속 조사가 기록의 지운 줄 발췌를 다시 만들 때, 검사가 깨끗한 파일만 글을 돌려준다. 찾음·검사하지 못함·검사 없음이면 거절한다 | REQ-049 |
 | TC-819 | 워커의 연결(`run`의 `TestWorkerScansThePullRequestBase`, 로컬 Git 저장소와 셸을 실행하는 가짜 분석기) | PR 취득이 job handler의 비밀정보 분석기를 워커의 실행기로 한 번 돌리고 정리가 확인된다. 고정 snapshot의 재시도는 저장된 검사를 읽고 다시 검사하지 않는다. 분석기가 없는 handler에서는 파일이 `tool_not_configured`이고 깨끗하지 않다 | REQ-049 |
 | TC-812 | 보통의 지운 줄(`review`의 `TestRemovedTextBeyondTheHeadScanIsWithheld`) | 검사가 깨끗한 파일의 지운 검사는 보내고 기록에 `removed_lines_pattern_screened`·`removed_lines_secret_scanned`와 `clean` 1이 남는다. 검사가 깨끗해도 높은 엔트로피 값과 지운 파일은 보내지 않는다 | REQ-049 |
+| TC-820 | 읽음 검사의 조각(`gitleaks`의 `TestPiecesHoldEveryShortOrSingleLineMatch`): 여러 크기·줄 길이의 글과 모든 시작 자리의 일치, 30,000~72,000바이트 줄이 섞인 무작위 파일, 67,181·67,186바이트 줄 | 조각은 줄 단위이고 99,952바이트 이하이며 시작한 줄에서 끝나거나 32,768바이트 이하인 일치는 그 시작 이하에서 시작하는 마지막 조각에 통째로 든다. 파일을 자르지 못하는 것은 A117 2의 조건(어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작이 u보다 99,952바이트 넘게 뒤)이 참일 때와 정확히 같다. 67,186바이트 줄 뒤에 글이 더 있으면 거절하고 67,181바이트 줄은 자른다 | REQ-008; REQ-015 |
+| TC-821 | allowlist 파일의 선별 이름(`gitleaks`의 `TestScreenNamesLeaveTheAllowlist`): `go.mod`, `go.sum`, lock 파일, vendor·`node_modules`·venv 아래 파일, svg, `.gitleaks.toml`, 축소된 js | 고른 이름은 기본 allowlist에 걸리지 않고 경로 규칙 다섯의 판단이 원래 경로와 같다 | REQ-008; REQ-015 |
+| TC-822 | `.gitleaksignore`의 재현(`gitleaks`의 `TestIgnoredMirrorsTheIgnoreFile`) | 그 파일을 담은 모든 검사 루트의 무시 목록에 지문(`<경로>:<규칙>:<시작 줄>`, 세 필드 항목의 `\`는 `/`)이 있을 때만 읽음 검사의 보고를 버린다 | REQ-008 |
+| TC-823 | 묶음 보고의 엄격한 해석(`gitleaks`의 `TestBatchVerdictReadsTheReportStrictly`): 표지, 조각 사이의 탐지, 표지 줄 안과 표지로 이어진 보고, 주지 않은 경로, 수 불일치, exit 1, `--timeout` 종료 | 표지가 조각 마지막 줄일 때만 읽은 조각이다. 보고는 원래 줄로 바뀌고 시작을 담은 조각만 남긴다. 표지 안 보고는 버리고 이어진 보고는 마지막 글 줄에서 끝난다. 주지 않은 경로·불일치·exit 1은 `read_check_failed`, `--timeout`은 `read_check_time_budget`이며 표지를 믿지 않는다 | REQ-008; NFR-006 |
+| TC-824 | 보통 검사가 놓친 탐지(`gitleaks`의 `TestReadCheckAddsWhatTheScansMissed`, 대역 실행기) | 읽음 검사만 보고한 탐지는 읽음 검사 stdout을 가리키는 관찰로 더해지고 보통 검사가 낸 탐지는 거듭되지 않는다. 보통 검사의 관찰은 그대로이고 사본은 task 뒤에 없다 | REQ-008; REQ-031 |
+| TC-825 | 읽었다고 보이지 않은 파일(`gitleaks`의 `TestFilesNotShownReadAreNotProcessed`) | 표지가 보고되지 않은 텍스트 파일은 처리 파일이 아니고 `not_shown_read`·`files_not_shown_read`가 남으며 task는 성공한다. allowlist 파일은 선별되어 제공자 규칙의 보고가 있으면 발견 없이 `flagged_default_allowlist`이고, `go.sum`의 일반 규칙 보고는 막지 않는다. envelope는 `read_proof=marked_pieces`다 | REQ-008; REQ-031 |
+| TC-826 | 읽음 검사의 시간 예산(`gitleaks`의 `TestReadCheckTimeBudgetLeavesFilesUnread`) | gitleaks가 `--timeout`으로 멈춘 묶음과 뒤 묶음의 파일은 `read_check_time_budget`이고 깨끗하지 않으며, 앞 묶음이 있으면 task는 성공한다. 읽었다고 보인 파일이 하나도 없으면 task는 `failed`(`files_not_shown_read`)다 | REQ-008; NFR-006 |
+| TC-827 | 읽음 검사의 실행 실패(`gitleaks`의 `TestReadCheckExecutionFailuresFailTheTask`): 실행기 제한시간, 취소, 정리 미확인, 잘린 stdout | 보통 검사와 같은 실패(`timed_out`·`cancelled`·`cleanup_uncertain`·`output_truncated`)이고 처리 파일을 주장하지 않는다 | REQ-008; NFR-006 |
+| TC-828 | **실도구**. 조각 경계에 걸친 자격증명을 head에서 찾음(`gitleaks`의 `TestRealGitleaksReadCheckFindsAcrossTheCut`, `CODEYE_TEST_GITLEAKS`, 값과 키 블록은 시험 중에 조각으로 지어냄): 260 KB 파일의 125,000바이트 자리에 걸친 값과 130,000바이트 자리의 값, 125,000바이트와 99,952바이트 자리에 걸친 두 키 블록, 줄바꿈 없는 마지막 줄의 값, zip 머리로 시작하는 텍스트 파일 | 경계에 걸친 값과 키 블록은 보통 검사(`gitleaks.scan`)에 없고 읽음 검사(`gitleaks.read`)의 관찰로만 나온다. 보통 검사가 찾은 값은 관찰 하나로만 남는다. zip 머리 파일은 `not_shown_read`이고 처리 파일이 아니다. envelope·scratch·결과 어디에도 값이 없고 사본이 지워진다 | REQ-008; REQ-015; NFR-007 |
+| TC-829 | 유예를 넘은 읽음 검사(`gitleaks`의 `TestReadCheckPastItsGraceIsAStoppedTask`, `--timeout`에서 멈추지 않는 셸 대역을 실제 실행기로, 읽음 검사의 시계를 멈춰 느린 실행기에서도 예산이 줄지 않음) | 실행기가 프로세스 그룹을 끝내고 비었음을 확인하며 task는 `timed_out`이고 사본은 지워진다 | REQ-008; NFR-006 |
+| TC-830 | 읽지 않은 파일의 검토 입력(`review`의 `TestFilesTheSecretsScanDidNotReadAreWithheld`, 값은 시험 중에 지어냄) | `read_proof`가 있는 성공 envelope가 처리 파일로 적지 않은 파일은 탐지가 없어도 어느 요청에도 없고 기록은 `files_not_secret_scanned_withheld`이며 미선별이 아니다. 같은 검사가 그 파일을 처리 파일로 적으면 보낸다 | REQ-011; REQ-031; NFR-007 |
+| TC-831 | 보고서의 선별 상태(`report`의 `TestFilesNotSecretScannedReadAsWithheld`) | `files_not_secret_scanned_withheld`를 가진 기록은 `secret_files_withheld`처럼 뺀 파일이 있는 상태이고, `model_input_not_secret_screened`가 함께 있으면 미선별이 앞선다 | REQ-031 |
+| TC-832 | 요청 바이트 비교(`scripts/regression_pilot.py --dry-run --dump`과 `--compare-dumps`; P01~P05, Q01 이전, Q04 이후, Q08 이전, `modules`, 그리고 시험 때만 더한 고정 입력 둘: oauth2 같은 모듈 이름의 `go.sum`을 더한 `modules`, 300 KB `package-lock.json`과 150 KB `CHANGELOG.md`를 더한 `modules`; 실제 gitleaks·staticcheck·errcheck, 가짜 모델) | 새로 빠지는 파일이 없는 사례에서 이 결정 전의 빌드(main)와 이 빌드의 요청이 바이트까지 같다. `TestRequestsWithoutChangeContextKeepTheirBytes`도 통과한다 | REQ-011; NFR-008 |
+| TC-833 | 저장소 설정과의 맞물림(`review`의 `TestSettingsExcludedFilesKeepTheirReason`, 값은 시험 중에 지어냄): 설정이 `gateway.go`를 빼고, 읽음 증명이 있는 검사가 그 파일을 읽지 않았거나 읽음 | 어느 요청에도 그 파일과 값이 없고 어느 기록에도 `files_not_secret_scanned_withheld`·`model_input_not_secret_screened`가 없다. 설정이 남긴 읽지 않은 파일은 TC-830처럼 한계를 받는다 | REQ-031; REQ-051 |
+| TC-834 | 경로 규칙을 지키는 선별 이름(`gitleaks`의 `TestScreenNamesKeepTheRulePaths`): `codeye-` 이름이 allowlist에 걸리는 `pnpm-lock.yaml` | `.codeye`를 붙여 `.yaml` 규칙을 잃는 이름을 건너뛰고 확장자를 지킨 `pnpm-lock_yaml.yaml`을 고른다 | REQ-008 |
+| TC-835 | 한 일치의 넓은 범위(`gitleaks`의 `TestReadCheckKeepsTheFullerRangeOfOneMatch`) | 보통 검사가 시작 줄에서 끝나는 것으로, 읽음 검사가 여러 줄로 보고한 같은 일치는 관찰 하나이고 읽음 검사의 넓은 범위다. 범위가 같으면 보통 검사의 관찰이 남는다 | REQ-008 |
+| TC-836 | 읽음 검사 stdout의 순서(`gitleaks`의 `TestReadStdoutIsStoredInOneOrder`): 레코드의 모든 순서, 레코드가 아닌 줄, 트레일러 없음, 잘린 stream | 레코드는 바이트 순, 트레일러는 끝으로 저장되고 바이트 수는 같다. 모양이 다른 stream과 잘린 stream은 그대로다 | REQ-008 |
+| TC-837 | allowlist 선별의 규칙(`gitleaks`의 `TestAllowlistScreenIgnoresGenericRulesOnlyInHashManifests`·`TestHashManifestsAreAllowlistedNames`) | `go.sum`의 일반 규칙 보고는 막지 않고, `vendor/` 아래 Go 파일과 svg의 일반 규칙 보고, lock 파일의 제공자 규칙 보고는 그 파일을 막는다(저장소 `.gitleaksignore` 항목이 있어도). checksum manifest 목록은 기본 allowlist 이름이고 `go.mod`·`vendor/modules.txt`·`gradle.lockfile`·vendor 파일 등은 목록 밖이다 | REQ-008; REQ-031 |
+| TC-838 | **실도구**. lock 파일과 저장 바이트(`gitleaks`의 `TestRealGitleaksLockFilesPassTheScreenAndStoreOneOrder`, `CODEYE_TEST_GITLEAKS`, 값은 시험 중에 지어냄): oauth2 같은 모듈 이름의 `go.sum`, 한 조각을 넘는 `package-lock.json`, 일반 모양 값이 든 `vendor/` 아래 Go 파일, 작은 소스 320개를 두 번 | `go.sum`과 lock 파일은 처리 파일이고 vendor 파일만 발견 없이 걸린다. 두 실행의 읽음 검사 stdout이 같고 표지는 어느 저장물에도 없다 | REQ-008; REQ-015; NFR-007 |
+| TC-839 | 선별 한계와 요청 바이트(`review`의 `TestScreeningLimitationsStayOutOfRequests`) | 비밀값 envelope에 `obsdoc.ScreeningLimitations`가 있어도 빠지는 파일이 없으면 모델 요청이 바이트까지 같고 어느 요청에도 그 코드가 없다 | REQ-011; NFR-008 |
+| TC-840 | 읽지 않은 파일의 이유(`review`의 `TestUnreadFilesHaveTheirOwnReason`) | 분석기가 읽었다고 보이지 않은 파일은 지운 줄 이유 `not_secret_scanned`, 검토 범위·직접 읽기 이유 `source_file_not_secret_scanned`이고, 탐지 파일은 `secret_file`·`secret_file_withheld`다 | REQ-011; REQ-031 |
 
 ## 평가
 
@@ -899,7 +923,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | TC-233 | HTTP: 상태 디렉터리 없는 controller, run 보기·미리 보기, 브랜치 run, 기억·명시 댓글, GitHub 404·429·403·401, 번호 0, 다른 host, 예약, 격리 표의 새 경로 | 정한 코드로 거절하고 미리 보기는 쓰지 않는다. 비구성원은 404다(`TestPullRequestRunsOverHTTP`, 격리 표 `runs.pull_request_comment`) | REQ-024,025 |
 | TC-234 | 저장: 고정 값 한 번 쓰기, job의 pull request, outbox 대기·lease·끝·다시 대기, 새 run 게시 뒤 이전 run | 고정 값은 바뀌지 않고 lease는 한 번에 하나다. 더 늦은 run이 게시했으면 이전 run은 `superseded`다(`TestPullRequestRunPinAndJob`, `TestPullRequestCommentOutbox`) | REQ-024 |
 | TC-235 | 게시: 댓글 하나 유지, push 뒤 갱신, DB와 marker의 더 새 version, 남이 붙인 marker, 실패 종류와 재시도, 본문의 mention·참조·문자 참조·URL·code | 하나만 남고 되돌아가지 않는다. 남의 댓글은 고치지 않는다. 발견 원문에서 살아 있는 mention·참조·링크·코드를 만들지 않는다. 변경 부분에서 댓글에 실을 수 있는 발견 중 표시 상한을 넘긴 수만 “생략한 발견”에 센다. 공개 주소가 설정됐고 프로젝트에서 링크를 허용했을 때만 실행의 보고서 링크를 붙인다(`TestPosterKeepsOneCommentAndNeverGoesBack`, `TestPosterFailuresAreRecorded`, `TestPublicationMarkerRoundTrip`, `TestRenderedTextHasNoLiveMentionOrReference`, `TestRenderedCommentWithNothingInTheChanges`) | REQ-024; NFR-006 |
-| TC-236 | 검토 순서: 변경 파일·같은 폴더·나머지, 삭제 파일, 범위 산출물 label, 검토 역할 끝까지, pull request가 아닌 run의 계획, 보고서 절의 분류와 예시 | 변경 파일이 overview와 첫 slot에 먼저 오고 pull request가 아닌 run은 이전과 같다. 보고서 예시(`examples/report-pull-request.json`)가 schema를 지킨다(`TestPullRequestChangedFilesFirst`, `TestPullRequestRunReviewsChangedFilesFirst`, `TestScopePullRequestLabels`, `TestPullRequestSectionClassifiesTheChanges`, `TestPullRequestSectionCountsSentFilesOnlyWithModelCalls`, `validate_bundle.py`) | REQ-009,012,024 |
+| TC-236 | 검토 순서: 변경 파일·같은 폴더·나머지, 삭제 파일, 범위 산출물 label, 검토 역할 끝까지, pull request가 아닌 run의 계획, 보고서 절의 분류와 예시 | 변경 파일이 overview와 첫 slot에 먼저 오고 pull request가 아닌 run은 이전과 같다. 보고서 예시(`examples/report-pull-request.json`)가 schema를 지킨다(`TestPullRequestChangedFilesFirst`, `TestPullRequestRunReviewsChangedFilesFirst`, `TestPullRequestSectionClassifiesTheChanges`, `TestPullRequestSectionCountsSentFilesOnlyWithModelCalls`, `validate_bundle.py`) | REQ-009,012,024 |
 | TC-372 | 플랫폼 GitHub 토큰: `github.token_file`(서비스 계정만 읽는 파일)과 `token_env`, 변수가 비었거나 파일이 없는·group·other가 읽을 수 있는·비어 있는 파일, 이전 시작이 저장한 인증정보가 있는 재시작, 거부된 토큰·설정에서 빠진 호스트·`github.enabled: false`, `status`·`doctor --config`의 인증정보 상태 | `token_file`은 절대·정리된 경로만 받고 group·other가 읽을 수 있으면 거부하며 `chmod 600 PATH`를 안내한다. 이번 시작에 토큰이 없으면(`token_env_empty`, `token_file_missing`·`unreadable`·`mode`·`empty`) 이전에 저장한 항목을 지우지 않고 유지했다고 출력하며 토큰 값은 어디에도 출력하지 않는다. 설정에서 빠진 호스트와 `github.enabled: false`는 저장된 항목도 지운다. `status`·`doctor`는 호스트별 `configured`·`missing`·`unreadable`과 출처(변수 이름 또는 파일 경로)와 사유만 보인다. doctor schema와 예시가 새 필드를 포함한다 토큰이 이름 자리에 들어간 설정은 값을 되풀이하지 않고 거부한다. 이전에 저장해 확인하지 않은 항목은 `stored_unchecked`로 보이고 토큰 파일 문제는 저장된 항목이 있어도 따로 보인다. 읽을 수 없는 저장 파일은 다시 쓰지 않고 파이프·링크는 막히지 않고 거부한다. (`TestPlatformGitHubKeepsStoredCredentialWithoutToken`, `TestGitHubTokenFile`, `TestGitHubCredentialStates`, `TestOperationsGitHubState`, `TestTokenEnvHoldsNamesNotTokens`, `TestTokenFileRefusesPipesAndLinks`, `TestKeptCredentialIsItsOwnState`, `TestUnreadableStoredCredentialsAreLeftUntouched`) | REQ-024,025; NFR-006 |
 
 ## 여러 사용자의 한 서비스
@@ -911,50 +935,55 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | TC-256 | 다른 머신에 서비스: 비 loopback listen을 TLS(인증서·키·https public origin)로, `--plain-http`로, 둘 다 없이. 평문 public face의 Host·Origin·cookie, 로컬 listener(기본 listen 포트 + 1)의 Host, 로컬에서 만든 세션을 public face에 보냄, 로그인 링크, `0.0.0.0`의 TLS | 둘 다 없으면 시작하지 않는다. 평문은 경고 한 줄과 함께 시작하고 public origin의 Host·Origin만 받으며 cookie는 Secure가 아니다. 로컬 listener는 loopback Host만 받고 그 세션은 public face에서 쓰이지 않는다. 로그인 링크와 "이 서비스 주소"는 public origin이다(`TestServeOtherMachines`, `TestPlainHTTPServiceAndLocalListener`, `TestTLSServerOnWildcardAddress`, `TestListenRules`) | REQ-002; NFR-006 |
 | TC-257 | 플랫폼 GitHub 인증정보와 이전 버전의 사용자별 토큰 파일, API 응답·로그·감사 detail, 권한 모드 | 이전 토큰은 쓰이지 않고 플랫폼 토큰만 서비스 파일(0600)에 있다. 응답·로그·감사 detail에 값이 없다(`TestSharedServiceForOtherUsers`, `scripts/instance_smoke.py`) | REQ-024; NFR-006 |
 | TC-258 | 두 사용자와 runner 구성원이 비공개 PR을 분석·미리 보기, 댓글 게시, 호스트별 인증정보 | 허가된 요청은 같은 플랫폼 계정을 쓰고 댓글은 호스트별 플랫폼 계정으로 게시한다(`TestSharedServiceForOtherUsers`, `TestPosterPostsWithHostPlatformToken`) | REQ-024,025; NFR-006 |
-| TC-259 | Linux 계정이 읽을 수 있는 서버 폴더 등록·재사용, 없는 폴더, CODEYE 데이터 폴더, 노드 배정과 ACL | 별도 폴더 허가 없이 등록하고 기존 경로를 다시 선택해도 같은 프로젝트를 쓴다. 보호 폴더는 거부하고 배정은 프로젝트 실행 권한을 다시 확인한다(`TestFolderPathsAndSetup`, `TestClaimRechecksActorPermission`) | REQ-001~003; NFR-006 |
-| TC-260 | 관리자 스위치 "다른 사용자도 모델 검토 사용"·"다른 사용자의 저장소 빌드 스크립트 실행 허용": 기본값, 바꾸기, 같은 값, 관리자의 run, 다른 사용자의 run(관리자 프로젝트를 구성원이 시작한 경우 포함), `GET /setup` | 기본은 모델 켬·빌드 스크립트 끔이다. offer는 run을 시작한 사용자 기준이며 관리자의 run은 영향이 없다. 스위치가 끈 것만 `model_review_not_offered`·`repository_code_not_offered`로 보고서에 남고 project가 고르지 않은 것은 남지 않는다. setup은 사용자마다 `available`과 이유를 답하고 관리자가 아니면 도구 안내가 없다. 같은 값은 감사 행이 없다(`TestSharedServiceForOtherUsers`, `TestEveryoneRootsOfferAndControllerNode`, `TestOfferControllerSourcesAndRequesterToken`, `quickStart.test.ts`) | REQ-002,004,026 |
+| TC-259 | Linux 계정이 읽을 수 있는 서버 폴더 등록·재사용, 없는 폴더, CODEYE 데이터 폴더, 노드 배정과 ACL | 별도 폴더 허가 없이 등록하고 기존 경로를 다시 선택해도 같은 프로젝트를 쓴다. 보호 폴더는 거부하고 배정은 프로젝트 실행 권한을 다시 확인한다(`TestFolderPathsAndSetup`, `TestClaimRechecksActorPermission`) | REQ-001,002,003; NFR-006 |
+| TC-260 | 관리자 스위치 "다른 사용자도 모델 검토 사용"·"다른 사용자의 저장소 빌드 스크립트 실행 허용": 기본값, 바꾸기, 같은 값, 관리자의 run, 다른 사용자의 run(관리자 프로젝트를 구성원이 시작한 경우 포함), `GET /setup` | 기본은 모델 켬·빌드 스크립트 끔이다. offer는 run을 시작한 사용자 기준이며 관리자의 run은 영향이 없다. 스위치가 끈 것만 `model_review_not_offered`·`repository_code_not_offered`로 보고서에 남고 project가 고르지 않은 것은 남지 않는다. setup은 사용자마다 `available`과 이유를 답하고 관리자가 아니면 도구 안내가 없다. 같은 값은 감사 행이 없다(`TestSharedServiceForOtherUsers`, `TestEveryoneRootsOfferAndControllerNode`, `TestOfferAndControllerSources`, `quickStart.test.ts`) | REQ-002,004,026 |
 | TC-261 | 프로젝트·관리·보고서 API와 PR 댓글 미리 보기 | 관리 API는 관리자만 쓸 수 있다. 프로젝트 권한은 역할에 따라 적용한다. 권한을 통과한 미리 보기는 플랫폼 자격증명을 쓴다(`TestRouteIsolationAndAuditTable`, `TestRouteGatesForEveryRoute`) | REQ-002,031; NFR-006 |
-| TC-262 | `codeye up`이 띄운 노드(`--controller-sources`): 웹에서 더한 root와 Git host, 따로 띄운 노드 | up의 노드는 등록에 없던 root의 경로와 승인 host를 job에서 받고 project 선택을 offer 안에서 따른다. 따로 띄운 노드는 job에서 아무것도 받지 않고 운영자 플래그가 상한이다(`TestOfferControllerSourcesAndRequesterToken`, `TestEveryoneRootsOfferAndControllerNode`, `TestInstanceAgentArgv`, `TestInstanceAgentArgvOffline`) | REQ-002,018,019 |
+| TC-262 | `codeye up`이 띄운 노드(`--controller-sources`): 웹에서 더한 root와 Git host, 따로 띄운 노드 | up의 노드는 등록에 없던 root의 경로와 승인 host를 job에서 받고 project 선택을 offer 안에서 따른다. 따로 띄운 노드는 job에서 아무것도 받지 않고 운영자 플래그가 상한이다(`TestOfferAndControllerSources`, `TestEveryoneRootsOfferAndControllerNode`, `TestInstanceAgentArgv`, `TestInstanceAgentArgvOffline`) | REQ-002,018,019 |
 | TC-263 | 한 웹 서비스의 두 사용자(`scripts/web_service_smoke.py`, Chromium), HTTP와 자체 서명 TLS, 이메일 가입, 서버 폴더와 비공개 PR | 신규 계정이 서비스 계정의 읽을 수 있는 폴더를 분석하고 같은 호스트의 플랫폼 계정으로 비공개 PR을 시작한다. 보호된 폴더는 거부한다 | REQ-002,024; NFR-005,006 |
 | TC-264 | 사람이 실제로 쓰는 주소: `0.0.0.0`의 평문 HTTP를 `--public-origin` 없이, 이 머신의 인터페이스 주소·VPN 주소·호스트 이름·search domain 이름·loopback 주소들·대괄호 IPv6·기본 포트를 뺀 Host, 다른 포트·접두사만 같은 이름·남의 이름, loopback으로만 듣는 서비스에 쓴 호스트 이름·인터페이스 주소·다른 loopback 주소, 다른 받는 주소의 Origin, loopback과 VPN 주소에서 만든 로그인 링크, 받지 않는 Host의 화면과 JSON, 그 안내의 명령 실행 | loopback이 아닌 주소로 들으면 플래그 없이 이 머신의 이름·주소는 모두 받고 나머지는 403이다. loopback으로만 들으면 loopback 이름·듣는 주소·설정한 origin만 받는다. 받는 주소로 로그인과 POST가 되고 다른 받는 주소의 Origin은 `ORIGIN_REJECTED`다. 링크는 관리자가 연 주소를 쓰고 loopback이면 알려 줄 주소다. 403은 쓴 주소(모양이 맞을 때만, HTML escape), 받는 주소, `codeye up --public-origin …`을 말하고 그 명령 뒤 controller만 다시 떠서 그 주소를 받는다. `up`과 관리 화면은 받는 주소를 묶어 보이고 `0.0.0.0`·bridge 주소는 보이지 않는다(`TestHostAcceptance`, `TestHostRejectionTellsWhatWorks`, `TestPlainHTTPServiceAndLocalListener`, `internal/hostaddr`, `TestControllerListenArgs`, `TestEditFileServeAndPublicOrigins`, `scripts/web_service_smoke.py` wildcard) | REQ-001,002; NFR-006 |
 | TC-265 | 명령줄 도움말: `codeye`, `codeye --help`·`-h`·`help`, `codeye up --help`, start·stop·status·open·tools·doctor의 `-h`·`--help`, `codeye user --help`, `codeye user create --help`, 다른 인자·모르는 플래그와 함께 쓴 `--help`, 없는 명령의 `--help` | 모두 0으로 끝난다. 전체 도움말은 자주 쓰는 명령(up, up --listen, open, status, stop, tools, doctor)을 운영 명령과 따로 띄운 controller·노드의 관리 명령보다 먼저 보이고 명령마다 한 줄 설명을 단다. 명령의 도움말은 `Usage:`와 그 명령의 줄만 보인다(`user`는 user 명령 모두). 없는 명령이면 전체 도움말이다. 명령과 플래그는 바뀌지 않는다(`TestCommandHelpExitsZero`, `TestHelpPutsEverydayCommandsFirst`, `TestUsageEntriesMatchTheirLines`) | REQ-001 |
 
 ## 요구사항 추적표
 
-`scripts/validate_bundle.py`는 이 표의 `REQ-001,004,005` 형식(쉼표, 공백 없음)에서 ID를 읽어 요구사항 문서의 모든 REQ·NFR이 연결됐는지 검사한다. 여러 번호는 이 형식으로만 적는다.
+요구사항 문서의 모든 REQ·NFR은 이 표에 행이 있다. 표의 시험은 그 행의 요구 가운데 하나 이상을 자기 요구 열에 적은 시험이다. 여러 번호는 `REQ-001,004,005` 형식(쉼표, 공백 없음)으로만 적는다. `scripts/validate_bundle.py`는 이 문서 전체에서 이 형식의 ID를 읽어 모든 REQ·NFR이 어딘가에 연결됐는지, 이 표가 인용한 시험이 표 행으로 있는지 검사한다. 요구마다 이 표에 행이 있는지와 표의 시험이 그 요구를 적었는지는 검사하지 않는다.
 
 | 요구 | 주요 문서 | 수용 테스트 |
 |---|---|---|
 | REQ-001,004,005 | ARCHITECTURE, REVIEW, REPORT, OPERATIONS | TC-01,05,96,97,265 |
-| REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256~264 |
+| REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354 |
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534 |
-| REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189,191 |
-| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~395 |
-| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~589, TC-596~597 |
+| REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
+| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395 |
+| REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
-| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732 |
-| REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
-| REQ-045,046 | API, OPERATIONS | TC-361, TC-500~510 |
-| REQ-047 | GITHUB, API | TC-520~523 |
-| REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
-| REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
-| REQ-026 | REVIEW | TC-12,34,76,170,171,172,182,183,184,272 |
+| REQ-026 | REVIEW | TC-12,34,76,182,183,184,272 |
 | REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
-| REQ-030 | SECURITY, OPERATIONS | TC-30,170,240~245 |
+| REQ-030 | SECURITY, OPERATIONS | TC-30,240~245 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |
 | REQ-032,033 | REQUIREMENTS | TC-35 |
+| REQ-036,037 | API, REPORT | TC-360~365, TC-410,430,432,433,435,436,594 |
+| REQ-038 | REPORT, API | TC-435,436,461,465,650 |
+| REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
+| REQ-040 | REPORT, API | TC-470~473, TC-644 |
+| REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
+| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732 |
+| REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
+| REQ-047 | GITHUB, API | TC-520~523 |
+| REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
+| REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~689, TC-710~719, TC-800~819 |
+| REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32 |
 | NFR-004,005 | REPORT | TC-26, [UI 성능](#고위험-시나리오) |
-| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171,172 |
-| NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33,172 |
+| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171 |
+| NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33 |
 
 주요 문서 열의 이름은 `docs/` 아래 같은 이름의 `.md` 파일이다. 이 표는 요구별 대표 시험이며, 나머지 연결은 영역별 표의 요구 열에 있다.
 
@@ -994,7 +1023,7 @@ go test ./...
 | `CODEYE_TEST_PG_BIN` | 백업·복원 시험의 `pg_dump` 위치(없으면 PATH) |
 | `CODEYE_TEST_DEPS_NETWORK=1` | 공개 Go proxy와 PyPI에서 실제로 받는 의존성 시험(TC-199, TC-218). 네트워크가 필요하다 |
 | `CODEYE_TEST_PYTHON` | 받은 트리를 읽는 실제 mypy 시험의 interpreter(TC-215) |
-| `CODEYE_TEST_OPENCODE_BIN`, `CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_MODEL`, `CODEYE_TEST_REVIEW_LEDGER`, `CODEYE_TEST_OPENCODE_MODEL` | 실모델 시험(`TestLive*`). 비용이 들며 명시적으로 하나씩 실행한다([모델 검토](REVIEW.md)) |
+| `CODEYE_TEST_OPENCODE_BIN`, `CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_LEDGER`, `CODEYE_TEST_OPENCODE_MODEL` | 실모델 시험(`TestLive*`). 비용이 들며 명시적으로 하나씩 실행한다([모델 검토](REVIEW.md)) |
 
 ### 웹 시험
 
@@ -1004,7 +1033,7 @@ npm --prefix web test        # vitest 단위 시험
 npm --prefix web run build   # tsc 검사와 정적 자산 빌드
 ```
 
-Playwright 종단 시험(`web/e2e/`)은 실제 서버가 필요하므로 단독으로 돌리지 않고 `scripts/test_postgres.py --web`이 실행한다. 빌드된 `web/dist`와 `npx playwright install chromium`(web 디렉터리에서)이 필요하다.
+Playwright 종단 시험(`web/e2e/`)은 실제 서버가 필요하므로 단독으로 돌리지 않고 `scripts/test_postgres.py`의 smoke가 실행한다. `--web`이 `control.spec.ts`·`password.spec.ts`, `--nodes`와 `--web`을 함께 주면 `report.spec.ts`·`finding-actions.spec.ts`·`trend.spec.ts`, `--instance`가 `start.spec.ts`·`up.spec.ts`, `--web-service`가 `service.spec.ts`를 실행한다. 빌드된 `web/dist`와 `npx playwright install chromium`(web 디렉터리에서)이 필요하다.
 
 ### 문서·계약 검사
 
@@ -1013,7 +1042,7 @@ python3 -m pip install -r scripts/requirements.txt
 python3 scripts/validate_bundle.py
 ```
 
-문서 링크, JSON schema와 예시, 예시 계획의 DAG, 보고서 수치·근거 범위 참조, 지침 파일 참조, 요구사항 추적표를 검사한다. 시험·요구·결정 번호가 겹치지 않는지, 결정 머리글과 추적표가 인용한 시험이 표에 있는지도 검사한다(`scripts/test_doc_ids.py`가 이 검사의 실패 입력을 시험한다). migration 번호의 중복·결번은 `migrations.Load`가 거부하고 `TestEmbeddedSetIsValid`가 지킨다. 보조 검사이며 제품 시험이 아니다.
+문서 링크, JSON schema와 예시, 예시 계획의 DAG, 보고서 수치·근거 범위 참조, 지침 파일 참조, 요구사항 연결(모든 REQ·NFR이 이 문서 어딘가에 있는지)을 검사한다. 시험·요구·결정 번호가 겹치지 않는지, 결정 머리글과 추적표가 인용한 시험이 표에 있는지도 검사한다(`scripts/test_doc_ids.py`가 이 검사의 실패 입력을 시험한다). migration 번호의 중복·결번은 `migrations.Load`가 거부하고 `TestEmbeddedSetIsValid`가 지킨다. 보조 검사이며 제품 시험이 아니다.
 
 ### 통합 시험
 
@@ -1061,19 +1090,19 @@ python3 scripts/offline_smoke.py --pack .codeye/pack/codeye-VERSION-linux-amd64.
 
 ### CI가 실행하는 것
 
-[`.github/workflows/verify.yml`](../.github/workflows/verify.yml)은 PR과 main push에서 아래 작업을 함께 실행한다. 모델 credential·모델 호출·배포가 없고 저장소 권한은 read-only다(A13). 여러 노드 작업을 뺀 Linux 작업은 모두 Go 1.27.4·Python 3.14.4·Node 24.18.0과 `scripts/requirements.txt`, PATH의 PostgreSQL 프로그램을 갖춘다(일부 Go 시험은 PATH의 node·npm·python3가 없으면 skip한다).
+[`.github/workflows/verify.yml`](../.github/workflows/verify.yml)은 PR과 main push에서 아래 작업을 함께 실행한다. 모델 credential·모델 호출·배포가 없고 저장소 권한은 read-only다(A13). 여러 노드 작업을 뺀 Linux 작업은 모두 Go 1.27.4·Python 3.14.4·Node 24.18.0과 `scripts/requirements.txt`, PATH의 PostgreSQL 프로그램을 갖춘다(일부 Go 시험은 PATH의 node·npm·python3가 없으면 skip한다). 시간 상한은 작업의 `timeout-minutes`이며, 상한에 걸려 취소된 작업은 통과가 아니다.
 
-| 작업 | 실행 내용 |
-|---|---|
-| Linux / Go race and database tests (`packages`, `review-1`~`review-3`, `report-1`·`report-2`) (ubuntu-24.04) | 부분마다 작업 하나. `scripts/test_postgres.py --go-shard 부분`: 임시 PostgreSQL을 준 Go race 시험의 그 부분, CLI 빌드, `codeye migrate` 두 번, `codeye doctor` schema 검증 |
-| Linux / browser, node and service smokes (ubuntu-24.04) | 웹 빌드, Playwright Chromium 설치, `scripts/test_postgres.py --smokes-only --web --nodes --instance --web-service`(`--nodes`의 브라우저 확인은 `--web`과 같이 돌 때만 실행된다) |
-| Linux / scheduler smoke (ubuntu-24.04) | `scripts/test_postgres.py --smokes-only --scheduler`(TC-71~75) |
-| Linux / formatting, contracts and build (ubuntu-24.04) | 웹 빌드(`test_offline_pack.py`의 화면 검사용), `gofmt`·`go vet`, `scripts/ci_coverage.py --go`(아래), scripts 단위 시험(배포팩 `test_offline_pack.py`, 표시 검사 `test_stage_labels.py`·`test_mode_names.py` 포함), `validate_bundle.py`, cleanup fixture 시험, `fixtures/regression/corpus.py --check`, CLI 빌드 |
-| Linux / several nodes on one host (ubuntu-24.04) | `scripts/test_postgres.py --smokes-only --multinode`(TC-250~254). 개발 호스트에서 약 2분이다. 러너에는 ruff가 없어 "go 없는 노드"를 `--advertise-without-baseline`으로 띄운다. IPv6 loopback이 없으면 IPv4 loopback(`127.0.0.1`·`127.0.0.2`)으로 바꿔 실행한다 |
-| Windows / Go unit tests (windows-2025) | `go test -count=1 ./...`, `go vet`, CLI 빌드만. DB 통합·smoke·실도구 시험은 없다 |
-| Web / tests and build | `npm ci`, `npm test`, `npm run build`, 빌드한 화면의 외부 주소 검사(`offline_pack.py check-web web/dist`) |
+| 작업 | 시간 상한 | 실행 내용 |
+|---|---|---|
+| Linux / Go race and database tests (`packages`, `review-1`~`review-3`, `report-1`·`report-2`) (ubuntu-24.04) | 부분마다 30분 | 부분마다 작업 하나. `scripts/test_postgres.py --go-shard 부분`: 임시 PostgreSQL을 준 Go race 시험의 그 부분, CLI 빌드, `codeye migrate` 두 번, `codeye doctor` schema 검증 |
+| Linux / browser, node and service smokes (ubuntu-24.04) | 35분 | 웹 빌드, Playwright Chromium 설치, `scripts/test_postgres.py --smokes-only --web --nodes --instance --web-service`(`--nodes`의 브라우저 확인은 `--web`과 같이 돌 때만 실행된다) |
+| Linux / scheduler smoke (ubuntu-24.04) | 20분 | `scripts/test_postgres.py --smokes-only --scheduler`(TC-71~75) |
+| Linux / formatting, contracts and build (ubuntu-24.04) | 25분 | 웹 빌드(`test_offline_pack.py`의 화면 검사용), `gofmt`·`go vet`, `scripts/ci_coverage.py --go`(아래), scripts 단위 시험(`test_ci_coverage.py`, 배포팩 `test_offline_pack.py`, 표시 검사 `test_stage_labels.py`·`test_mode_names.py`, 번호 검사 `test_doc_ids.py` 포함), `validate_bundle.py`, cleanup fixture 시험, `fixtures/regression/corpus.py --check`, CLI 빌드 |
+| Linux / several nodes on one host (ubuntu-24.04) | 15분 | `scripts/test_postgres.py --smokes-only --multinode`(TC-250~254). 개발 호스트에서 약 2분이다. 러너에는 ruff가 없어 "go 없는 노드"를 `--advertise-without-baseline`으로 띄운다. IPv6 loopback이 없으면 IPv4 loopback(`127.0.0.1`·`127.0.0.2`)으로 바꿔 실행한다 |
+| Windows / Go unit tests (windows-2025) | 25분 | `go test -count=1 -v ./...`, `go vet`, CLI 빌드만. DB 통합·smoke·실도구 시험은 없다 |
+| Web / tests and build (ubuntu-24.04) | 10분 | `npm ci`, `npm test`, `npm run build`, 빌드한 화면의 외부 주소 검사(`offline_pack.py check-web web/dist`) |
 
-Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 그 합이 전체와 같은지 검사한다. workflow를 읽어 matrix 값을 채운 뒤 다음 중 하나라도 어기면 실패한다. Go race 시험의 모든 부분(`go_shard_names`)과 `test_postgres.py`의 모든 smoke(`SMOKES`)를 Linux 작업 하나가 정확히 한 번 고른다. `scripts/test_*.py`와 `fixtures/cleanup/test_*.py`는 unittest 줄 하나가 정확히 한 번 실행한다. `scripts/*_smoke.py`는 `SMOKES`의 모듈이다. `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다. 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다. matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다. CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다. 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 확인할 뿐 고른 시험이 skip되지 않았는지는 확인하지 않는다. skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
+Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 그 합이 전체와 같은지 검사한다. workflow를 읽어 matrix 값을 채운 뒤 다음 중 하나라도 어기면 실패한다. Go race 시험의 모든 부분(`go_shard_names`)과 `test_postgres.py`의 모든 smoke(`SMOKES`)를 Linux 작업 하나가 정확히 한 번 고른다. `scripts/test_*.py`(실행기인 `test_postgres.py`는 빼고)와 `fixtures/cleanup/test_*.py`는 unittest 줄 하나가 정확히 한 번 실행한다. `scripts/*_smoke.py`는 `SMOKES`의 모듈이다. `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다. 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다. matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다. CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다. 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 확인할 뿐 고른 시험이 skip되지 않았는지는 확인하지 않는다. skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
 
 CI 러너에는 go vet 말고 분석 도구가 없어 실도구 시험은 skip되고 재생 시험만 돈다. Windows CI의 단위 시험은 Windows 11의 NativeExecutor·DB·전체 플랫폼 수용 시험을 대신하지 않는다.
 

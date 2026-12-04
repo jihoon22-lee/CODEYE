@@ -327,6 +327,21 @@ func IgnoreFilesSafe(snapshotDir string, files []source.Entry, roots []string) b
 	return true
 }
 
+// scansEnded reports that every scan root was scanned and each scan exited
+// as a scan does (0 or ExitCodeLeaks, streams whole): only then does the
+// read check run (A117).
+func scansEnded(scans []scan, roots int) bool {
+	if roots == 0 || len(scans) != roots {
+		return false
+	}
+	for _, s := range scans {
+		if c := pack.ExitCode(s.Result); pack.Stoppable(s.Result) || !pack.StreamsComplete(s.Result) || (c != 0 && c != ExitCodeLeaks) {
+			return false
+		}
+	}
+	return true
+}
+
 // Run executes the gitleaks task.
 func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
 	r, failed := anypack.Start(ctx, job, task.Key, Plan)
@@ -373,6 +388,15 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 				}
 			}
 		}
+	}
+	if scansEnded(in.Scans, len(in.Roots)) {
+		var texts []source.Entry
+		for _, f := range files {
+			if f.Size != nil && *f.Size > 0 && in.Text[f.Path] == anypack.TextUTF8 {
+				texts = append(texts, f)
+			}
+		}
+		in.Read = a.runReadCheck(ctx, r, runner, texts, files, in.Roots)
 	}
 	in.Cancelled = r.Cancelled
 	in.Executions = r.Executions

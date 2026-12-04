@@ -60,11 +60,14 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 | `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 Go 빌드 캐시를 끄거나 상한을 정한다([Go 빌드 캐시](#go-빌드-캐시)) | go vet, Staticcheck, errcheck |
 | `--node /abs/node` | 공유 node toolchain | pyright, ESLint, tsc, jscpd, env.discover |
 | `--staticcheck /abs/staticcheck` | 실행 파일 | Staticcheck |
+| `--errcheck /abs/errcheck` | 실행 파일(`go list`는 `--go`를 쓴다) | errcheck |
 | `--cppcheck /abs/cppcheck`, `--clang-tidy /abs/clang-tidy`, `--gcc /abs/gcc` | 실행 파일(symlink는 해석한 실제 일반 파일을 검사) | cppcheck, clang-tidy, GCC C 파일 디스크립터 검사 |
 | `--ruff /abs/ruff` | 단일 바이너리 | ruff |
 | `--mypy /abs/mypy`, `--bandit /abs/bandit` | 운영자 venv의 스크립트. 첫 줄은 절대 경로 `#!` interpreter여야 하고 `#!/usr/bin/env`는 거부 | mypy, bandit |
 | `--pyright /abs/node_modules/pyright/index.js` | JS 진입 스크립트 | pyright |
 | `--python-both-type-checkers` | mypy와 pyright를 둘 다 실행하겠다는 명시 선택 | mypy, pyright |
+| `--import-linter /abs/<venv>/bin/lint-imports`, `--dependency-cruiser /abs/node_modules/dependency-cruiser/bin/dependency-cruiser.mjs` | 모듈 의존 규칙 도구([Python import 계약](#python-import-계약), [JS/TS 모듈 의존 규칙](#jsts-모듈-의존-규칙)). dependency-cruiser는 JS 진입 스크립트이고 `--node`가 있어야 함 | Import Linter, dependency-cruiser |
+| `--java-classpath-catalog PATH` | SpotBugs 정적 컴파일에 쓸 JAR 목록([Java 로컬 클래스패스](#java-로컬-클래스패스)) | SpotBugs |
 | `--advertise-without-baseline` | 기준 분석기가 하나도 쓸 수 없어도 분석 capability를 광고. 기본은 광고하지 않음([광고 규칙](#빌트인-카탈로그와-capability-광고)) | 모든 분석기 |
 | `--eslint /abs/node_modules/eslint/bin/eslint.js` | JS 진입 스크립트. 같은 도구 `node_modules`에 `@eslint/js`·`typescript-eslint`가 있어야 함 | ESLint 기준·type-aware |
 | `--tsc /abs/node_modules/typescript/bin/tsc` | JS 진입 스크립트 | tsc |
@@ -102,7 +105,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 
 로컬 워커가 사용할 Python, JDK, Go, Cargo, Node.js는 관리 화면에서 지정할 수 있다. 실행 파일이나 설치 디렉터리를 저장하면 다음 분석에서 그 도구를 사용한다. 분석기 자체의 실행 파일은 기존 설정 키로 지정한다. [언어 도구 경로](GUIDE.md#언어-도구-경로)
 
-**찾는 대상.** go, git, node, java, OpenCode와 이 빌드의 분석기 도구 전부다(staticcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser), 그리고 의존성을 받는 패키지 관리자 npm, pnpm, yarn, uv, python이다. 결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
+**찾는 대상.** go, git, node, java, OpenCode와 이 빌드의 분석기 도구 전부다(staticcheck, errcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser), 그리고 의존성을 받는 패키지 관리자 npm, pnpm, yarn, uv, python이다. 결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
 
 **찾는 위치.** 순서대로 사용자의 `PATH`, `~/.local/bin`, `~/go/bin`, `/usr/local/go/bin`과 시스템 디렉터리, `~/.opencode/bin`, CODEYE 도구 접두사 `~/.local/share/codeye-tools/{bin,cpp/bin,go/bin}`이다. 모양이 정해진 도구는 다음처럼 찾는다.
 
@@ -143,6 +146,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 | 분석기 | 실행당 제한시간 | stdout 상한 | stderr 상한 |
 |---|---|---|---|
 | go vet, Staticcheck | 15분 | 32 MiB | 4 MiB |
+| errcheck | 15분 | 8 MiB | 1 MiB |
 | gofmt | 작업 전체 2분 | 배치마다 32 KiB | 배치마다 64 KiB |
 | cppcheck, clang-tidy | 30분 | 32 MiB | 32 MiB(cppcheck XML이 stderr로 나옴) |
 | GCC | 단위당 45초, 작업 합계 5분 | 64 KiB | 2 MiB(JSON 진단) |
@@ -156,12 +160,13 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 
 ### 확인한 도구 버전
 
-실제 도구 실행은 Linux x86-64에서만 확인했다. Windows는 단위 시험과 캡처 재생 시험만, macOS는 실행하지 않았다. CI에는 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
+실제 도구 실행은 Linux x86-64에서만 확인했다. Windows는 단위 시험과 캡처 재생 시험만, macOS는 실행하지 않았다. CI에는 Go toolchain에 든 go vet·gofmt 밖의 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
 
 | 도구 | 확인한 버전 | `version_tested=true`인 범위 |
 |---|---|---|
 | go | go1.27.4 | `go1.27` |
 | staticcheck | 2026.2.2 (0.8.2) | `2026.2` |
+| errcheck | v1.30.0 | `v1.30.0`만 |
 | cppcheck | 2.22.0 | `2.22` |
 | clang-tidy | LLVM 23.1.5 | `23.1`(`23.1.5git` 같은 개발 빌드는 미인식) |
 | GCC | Linux GCC 13.4.0, 15.2.0 | `13.4`, `15.2` |
@@ -319,7 +324,7 @@ type Analyzer interface {
 
 | 분석기 | Slots | 근거 |
 |---|---|---|
-| go vet, Staticcheck, errcheck | 2 | `go list`·타입 검사가 여러 코어를 쓴다. 빌드 캐시·GOPATH는 task scratch, 모듈 캐시는 보호 경로다 |
+| go vet, Staticcheck, errcheck | 2 | `go list`·타입 검사가 여러 코어를 쓴다. 빌드 캐시는 세 도구가 함께 쓰는 [Go 빌드 캐시](#go-빌드-캐시)(동시 사용에 안전하고 결과의 입력이 아니다, 캐시를 끄면 attempt scratch의 캐시 하나), GOPATH는 task scratch, 모듈 캐시는 보호 경로다 |
 | gofmt | 1 | 파일 목록을 읽기만 한다 |
 | cppcheck, clang-tidy | 1 | compile DB 생성(혼자 실행하는 앞선 task)의 결과를 읽는다. 출력은 scratch다 |
 | GCC 파일 디스크립터 검사 | 1 | `-S -o /dev/null`, 진단은 `-fdiagnostics-format=json`으로 stderr에 나온다. compile DB에서 가져오는 인자는 허용 목록이라 의존성·임시 파일을 쓰는 `-MD`·`-MMD`·`-MF`·`-save-temps`와 `-o`는 버리거나 거부한다(`compiledb_flags.go`). 번역 단위를 하나씩 실행한다 |
@@ -1548,10 +1553,17 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - 인라인 `gitleaks:allow`는 무시한다(`source_suppressions=disabled`).
 - 실행 전에 범위 루트에 링크가 없는지 걸어서 확인한다. 이번 attempt의 `deps.javascript`가 `installed_dirs`로 적은 실제 디렉터리는 건너뛴다(설치 트리는 스냅샷 파일이 아니고, pnpm 배치는 링크를 쓴다). gitleaks 기본 allowlist가 `node_modules`를 읽지 않는다.
 - **`.gitleaksignore`는 따른다.** gitleaks는 검사 루트의 `.gitleaksignore`를 항상 읽고 끌 수 없으므로 `repository_config=honored`이고 그 파일을 `config_files`에 넣는다. 스냅샷 사본에서 미리 읽어, `:`로 나눈 필드 중 하나라도 `/`·`\`로 시작하거나 `..` 구간·NUL이 있으면 gitleaks를 시작하지 않는다. 결과는 `failed`/`repository_config_rejected`와 `rejected_option_gitleaksignore`이며 항목 값은 기록하지 않는다.
-- 기본 전역 allowlist(이미지·글꼴·문서 확장자, `go.mod`·`go.sum`, `vendor/modules.txt`·일부 vendor 경로, `node_modules`, lock 파일 등)에 걸린 파일은 gitleaks가 읽지 않으므로 `processed_paths`에서 뺀다(`skipped_default_allowlist`).
+- 기본 전역 allowlist(이미지·글꼴·문서 확장자, `go.mod`·`go.sum`, `vendor/modules.txt`·일부 vendor 경로, `node_modules`, lock 파일 등)에 걸린 파일은 보통 검사에서 gitleaks가 읽지 않는다. 그 텍스트 파일은 아래 읽음 검사가 allowlist에 걸리지 않는 이름으로 따로 선별한다. 보고가 없으면 처리 파일(`screened_default_allowlist`), 보고가 있으면 처리 파일이 아니고 모델 입력에서 빠진다(`flagged_default_allowlist`, 한계 `default_allowlist_files_flagged`). 이 보고는 선별에만 쓰고 발견으로 내지 않는다. checksum manifest(`go.sum`, `go.work.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `deno.lock`, `Pipfile.lock`, `poetry.lock`, `verification-metadata.xml`; `HashManifests`)에서는 일반 규칙 `generic-api-key`의 보고를 버린다. 이 규칙이 hash에 맞기 때문이다(`golang.org/x/oauth2 v0.21.0 h1:<hash>`). 나머지 기본 allowlist 파일(`vendor/`·`node_modules/`·virtualenv `lib` 아래 파일, `go.mod`, svg 등)은 모든 규칙으로 선별한다. 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다. allowlist 경로의 텍스트가 아닌 파일은 `skipped_default_allowlist`다.
 - 이진 파일도 검사하지만 UTF-8 텍스트가 아닌 파일은 처리 파일로 주장하지 않는다(`binary_files_not_claimed_processed`). 압축은 풀지 않고(depth 0) 인코딩된 값은 5단계까지 해독한다. git 이력은 검사하지 않는다(`history_not_scanned`).
 - **PR의 merge base 쪽 검사**([A116](DECISIONS.md), [PR 변경 내용](REVIEW.md#pr-변경-내용)). 이 task와 따로, 노드가 PR 소스를 취득하는 중에 지운 줄을 보낼 수 있는 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓰고 같은 gitleaks를 같은 argv·템플릿과 같은 설정에 읽음 표지 규칙 하나를 더한 설정으로 한 번 돌린다(루트 `.`, 설정·템플릿·빈 무시 디렉터리는 트리 밖). gitleaks는 이진으로 보이는 파일 등을 말없이 건너뛰므로, 검사마다 새 난수 표지를 모든 파일 끝에 한 줄로 덧붙이고 그 표지가 그 파일의 마지막 줄로 보고된 파일만 읽은 것으로 본다. 읽은 것으로 보이지 않은 파일은 탐지가 없어도 검사하지 않은 파일(`path_not_read`)이다. 트리에는 `.gitleaksignore`를 쓰지 않고 저장소의 무시 목록도 적용하지 않는다. 기본 allowlist 경로는 읽지 않으므로 검사하지 않은 파일이다. 표지를 더해 한 조각(100,000바이트)을 넘는 base 파일은 쓰지 않고(`size_budget`), 8.30.x가 아닌 gitleaks의 트리 검사는 쓰지 않는다(`scan_failed`). `version`이 시험한 형식이 아니거나, 종료 코드(0은 탐지 없음, 3은 탐지 있음)·템플릿 레코드·트레일러 수가 맞지 않거나, 보고가 4 MiB를 넘거나, 주지 않은 경로를 보고하면 검사가 아니다. 결과는 task 관찰이 아니라 그 파일의 지운 줄을 보낼지에만 쓰인다. 실행은 실행기를 거치고 취득 intent가 감싼다. 시험: CI는 가짜 gitleaks(셸 스크립트)를 실제 실행기로 돌리고(`TestTreeScanReadsTheTemplateReport`·`TestTreeScanReadsOnlyWhatShowsItsMark`·`TestTreeScanFailuresAreNotScans`), 실제 도구 시험은 `CODEYE_TEST_GITLEAKS`가 있을 때 돈다(`TestRealGitleaksTreeScan`).
-- **조각 경계의 한계(head 검사).** gitleaks 8.30.1은 파일을 조각으로 읽는다. 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`). 경계에 걸친 일치는 보고되지 않는다. 그래서 빈 줄 없이 약 100 KB를 넘는 head 파일에서 경계에 걸친 자격증명은 찾지 못하고, 그 파일은 비밀정보로 가려지지 않아 모델 입력이 될 수 있다(실제 도구로 125,000바이트 경계에서 재현). head 검사는 아직 이것을 막지 않는다([다음 작업](ROADMAP.md#서비스-수준-개선)). PR의 merge base 쪽 검사는 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다(A116 2-2).
+- **읽음 증명 검사(head 검사)**([A117](DECISIONS.md)). gitleaks 8.30.1은 파일을 조각으로 읽는다. 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`). 경계에 걸친 일치는 보고되지 않고, 내용으로 이진·압축으로 본 파일과 열지 못한 파일은 말없이 건너뛴다. 그래서 보통 검사가 성공하면 같은 task가 범위의 비어 있지 않은 UTF-8 텍스트 파일을 manifest로 확인한 스냅샷 바이트에서 task scratch의 사본 트리(`analyzers/gitleaks/read/`)로 옮겨 한 번 더 검사한다(실행 `gitleaks.read`, 묶음이 여럿이면 `gitleaks.read.b01`…). 사본은 파일마다 줄 단위로 자른 조각(많아야 99,952바이트)이고 이어지는 조각은 32,767바이트 이상 겹친다(자르는 규칙은 A117 2). 사본은 sync하지 않고 쓴다. 조각마다 끝에 난수 읽음 표지 한 줄을 붙이고(16진 숫자 16개를 두 번씩 섞은 것이라 entropy가 늘 같다), 모든 조각의 표지가 그 조각의 마지막 줄로 보고된 파일만 읽은 것이다. argv는 보통 검사와 같고 `--timeout <초>`를 `--` 앞에 더한다.
+  - **증명되는 범위.** 시작한 줄에서 끝나는 일치(길이와 상관없음)와 길이가 32,768바이트 이하인 일치는 그 일치를 통째로 담은 조각에서 찾는다. CODEYE 설정에서 상한이 있는 여러 줄 규칙은 모두 1,213바이트 이하다. **남는 한계: 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다**(상한 없는 여러 줄 규칙 12개, `large_files_read_in_pieces`). 실제 도구로 125,000바이트 경계에 걸친 값이 보통 검사에서는 빠지고 읽음 검사에서 찾아지는 것을 시험한다(`TestRealGitleaksReadCheckFindsAcrossTheCut`).
+  - **합치기.** 조각의 보고는 원래 경로·줄로 바꾸고, 다음 조각의 첫 줄보다 앞에서 시작한 보고만 쓴다. 기본 allowlist 밖 파일의 보고에는 저장소 `.gitleaksignore`의 지문을 그대로 따른다. 보통 검사의 관찰과 (경로, 규칙, 시작 줄)로 하나씩 짝지어, 짝이 없는 것만 관찰로 더한다. 짝이 있고 읽음 검사의 끝 줄이 더 뒤이면(마지막 줄이 보통 검사의 조각 경계에 걸친 일치) 그 관찰을 읽음 검사의 넓은 범위로 바꾼다. 그 밖의 보통 검사 관찰은 바뀌지 않는다. 읽음 검사 stdout의 레코드는 저장 전에 바이트 순으로 정렬하므로 같은 입력은 같은 stdout을 저장한다(stderr에는 gitleaks의 시각 로그가 있어 실행마다 다르다).
+  - **처리 파일.** `processed_paths`는 읽었다고 보인 파일 가운데 allowlist 선별에 걸리지 않은 것이고, `target.properties`의 `read_proof=marked_pieces`·`piece_overlap_bytes=32768`이 이 의미를 알린다. 읽지 않은 텍스트 파일은 단위로 센다: `not_shown_read`(표지가 보이지 않음), `line_too_long_for_pieces`(긴 줄과 그 뒤 32,768바이트를 한 조각에 담을 수 없음, 대략 줄바꿈 포함 67,185바이트를 넘는 줄 뒤에 글이 더 있음, 정확한 조건은 A117 2), `allowlist_name_unscreenable`, `read_check_time_budget`, `read_check_size_budget`(사본 2 GiB 초과), `read_check_failed`(묶음의 종료 코드·로그·트레일러 불일치나 주지 않은 경로의 보고). 하나라도 있으면 한계 `files_not_shown_read`가 남고 검토는 그 파일을 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)). 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`; `obsdoc.ScreeningLimitations`)는 모델 요청의 도구 한계에 넣지 않는다.
+  - **예산.** 묶음은 조각 바이트 32 MiB, 표지 보고의 예상 크기는 stdout 한도의 1/4 이하이고 모델 입력 경로를 먼저 검사한다. 모든 묶음이 보통 검사 한 번의 제한시간(`Settings.Timeout`)을 나눠 쓰고, 사본을 쓴 뒤에 잰 남은 시간을 gitleaks `--timeout`으로 준다. 사본 크기 한도 2 GiB는 원본 바이트로 세며, 겹침 때문에 실제로 쓰는 바이트는 한 조각을 넘는 파일에서 약 1.5배까지다. gitleaks가 스스로 멈춘 묶음과 그 뒤 묶음의 파일은 `read_check_time_budget`이고 task는 성공한다. 실행기 제한시간(그보다 30초 김)을 넘거나, 취소되거나, 정리를 확인하지 못하거나, stdout이 잘리면 보통 검사와 같은 실패다. 읽음 검사할 파일이 있는데 하나도 읽었다고 보이지 않으면 task는 `failed`(`files_not_shown_read`)다. 사본은 어느 길에서도 envelope를 쓰기 전에 지우고, 지우지 못하면 `failed`(`read_copy_not_removed`)다.
+  - **잰 시간.** 이 저장소(2,764개)에서 보통 검사 3.3초, 읽음 검사 4.6초(gitleaks 3.7초). 22,112개 파일(이 저장소 8벌)에서 보통 검사 28.2초, 읽음 검사 38.2초(gitleaks 30.6초, 사본 쓰기·지우기 약 7.5초).
+  - **실도구 시험.** CI의 packages 부분이 gitleaks 8.30.1을 Go 모듈로 설치해(`go install`, Go checksum database 확인, 판 문자열 확인) `CODEYE_TEST_GITLEAKS`로 실도구 시험을 돌린다.
+  - PR의 merge base 쪽 검사는 바꾸지 않았다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다(A116 2-2, A117 9).
 - 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하는데 큰 파일 경계 동작을 측정하지 않아 보정하지 않는다. 위치는 줄 범위뿐이다.
 
 | 종료/로그 | 결과 |
@@ -1585,8 +1597,10 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ### 선별의 한계
 
-- gitleaks 기본 allowlist에 걸린 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, `node_modules`, 이미지 등)은 검사하지 않으므로 그 안의 비밀값은 탐지되지 않고 모델 입력에서도 빠지지 않는다. 플랫폼의 일반 민감값 마스킹(`record.Sensitive`)만 적용된다.
-- 저장소 `.gitleaksignore`가 숨긴 탐지도 같다. 저장소가 받아들인 값으로 보고 따르며 그 파일은 digest와 함께 규칙 문맥에 남는다.
+- gitleaks 기본 allowlist에 걸린 텍스트 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, svg 등)은 읽음 검사가 다른 이름으로 선별만 한다. 보고가 있으면 모델 입력에서 빼지만 발견으로 내지 않고, 보고서에는 수로만 보인다(경로·규칙 ID는 아직 보이지 않는다). checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다. 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다. `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
+- `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다(검토 기록 한계 `files_not_secret_scanned_withheld`). 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다. 이런 파일에서 탐지된 것은 없으므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`, PR 지운 줄의 이유는 `not_secret_scanned`다. 뺀 파일에서 끌어낸 사실(환경 문서의 요구 문자열 등)은 모델 입력에 남을 수 있다. 읽음 표지가 없는 이전 envelope는 탐지 파일만 뺀다.
+- 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다(위 읽음 증명 검사).
+- 저장소 `.gitleaksignore`가 숨긴 탐지도 같다. 저장소가 받아들인 값으로 보고 따르며 그 파일은 digest와 함께 규칙 문맥에 남는다. 그래서 무시 항목이 숨긴 탐지의 파일은 모델 입력이 될 수 있다(기본 allowlist 파일의 선별에는 무시 항목을 쓰지 않는다).
 - 비밀값 규칙이 모르는 형식(임의 문자열 암호)과 git 이력 안의 지운 비밀값은 선별되지 않는다.
 - pyright 메시지의 문자열 literal 값처럼 다른 분석기의 진단 문구는 이 팩이 가리지 않는다. 탐지된 파일에 위치한 관찰의 문구만 모델 입력에서 뺀다.
 

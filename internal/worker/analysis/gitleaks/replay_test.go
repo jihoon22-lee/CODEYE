@@ -30,6 +30,9 @@ type replayCase struct {
 	files   map[string][]byte
 	scope   domain.Scope
 	before  func(fx anypacktest.Fixture)
+	// read answers the read check's scans (A117); nil shows every piece
+	// read with no report (markAll).
+	read func(t *testing.T, spec executor.Spec) anypacktest.Recorded
 }
 
 type replayed struct {
@@ -61,6 +64,12 @@ func replay(t *testing.T, c replayCase) replayed {
 	r := &anypacktest.Replay{Fake: fake, Mutate: c.mutate, Answer: func(spec executor.Spec) anypacktest.Recorded {
 		if slices.Equal(spec.Args, []string{"version"}) {
 			return anypacktest.Recorded{Stdout: []byte(c.version)}
+		}
+		if isReadScan(spec) {
+			if c.read != nil {
+				return c.read(t, spec)
+			}
+			return markAll(t, spec)
 		}
 		return c.scans[ScanRoot(spec.Args)]
 	}}
@@ -121,7 +130,7 @@ func TestReplayClean(t *testing.T) {
 func TestReplayScopedRoots(t *testing.T) {
 	p := replay(t, replayCase{scope: domain.Scope{Kind: "paths", Paths: []string{"src", "config/"}},
 		scans: map[string]anypacktest.Recorded{"config": anypacktest.LoadCapture(t, "scoped-r01"), "src": anypacktest.LoadCapture(t, "scoped-r02")}})
-	if p.res.Status != domain.TaskSucceeded || len(p.r.Specs) != 3 || ScanRoot(p.r.Specs[1].Args) != "config" || ScanRoot(p.r.Specs[2].Args) != "src" ||
+	if p.res.Status != domain.TaskSucceeded || len(p.r.Specs) != 4 || !isReadScan(p.r.Specs[3]) || ScanRoot(p.r.Specs[1].Args) != "config" || ScanRoot(p.r.Specs[2].Args) != "src" ||
 		!slices.Equal(p.r.Specs[1].Args[len(p.r.Specs[1].Args)-2:], []string{"--", "./config"}) {
 		t.Fatalf("%s/%s specs %d", p.res.Status, p.res.Reason, len(p.r.Specs))
 	}

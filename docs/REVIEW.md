@@ -80,7 +80,7 @@
 - 문서 검토는 README·사용 안내·공개 인터페이스에서 사용자가 확인할 수 있는 동작을 우선 고른다. 하나의 계약이 한 조건과 관찰 가능한 결과를 설명하며, 지원 범위와 예외는 별도로 판정할 수 있을 때 각각 기록한다. 설계에서 읽은 기대에는 구현을 확인할 질문을 연결한다.
 - 조사 역할은 사용자 진입점에서 결정적인 분기를 거쳐 결과가 전달되는 근거를 대조한다. 계약이 함수 자체의 동작으로 한정되면 그 함수의 구현을 대조한다. 확인하지 못한 호출 경로나 결과는 미확인으로 남긴다. 검토에서 읽은 테스트 단언은 해당 조건의 보조 근거다.
 - 하위 역할은 수락된 결과만 받는다. 앞 역할이 생략·실패·사용 불가면 `upstream_<역할>_<상태>` 한계를 남긴다(예: `upstream_documents_skipped`).
-- 모델 전송이 승인되지 않으면 모든 역할이 `skipped_policy`(`model_source_not_approved`)다.
+- 모델 전송이 승인되지 않으면 모든 역할이 `skipped_policy`(`model_source_not_approved`)다. 서비스가 run을 시작한 사람에게 AI 검토를 제공하지 않으면 사유는 `model_review_not_offered`다([실행](EXECUTION.md)).
 
 ### 검토 대상이 없는 역할
 
@@ -89,7 +89,9 @@
 | 사유 코드 | 의미 | 모델 검토 성공으로 셈 |
 |---|---|---|
 | `model_source_not_approved` | 소스의 모델 전송 미승인(정책 제외) | 아니오 |
+| `model_review_not_offered` | 프로젝트는 AI 검토를 골랐지만 서비스가 run을 시작한 사람에게 제공하지 않음 | 아니오 |
 | `no_documents` | 스냅샷 범위에 문서가 없어 문서 역할 생략 | 아니오 |
+| `documents_not_selected` | 문서는 있지만 읽기 범위에서 고른 문서가 없어 문서 역할 생략 | 아니오 |
 | `no_tool_observations` | 해석할 도구 관찰이 없어 진단 해석 생략 | 아니오 |
 | `no_environment_gap` | 모든 선언이 관측과 일치해 환경 해석 생략 | 아니오 |
 | `secret_screen_failed` | 이전 worker만 쓴 사유: 비밀값 분석이 실행됐지만 결과를 쓸 수 없어 검토를 건너뜀. 지금은 미선별로 검토한다(아래 비밀값 선별) | 아니오 |
@@ -99,6 +101,7 @@
 | `no_leads_resolved` | 조사가 남긴 단서를 스냅샷에서 하나도 찾지 못해 단서 후속 조사 생략. 찾지 못한 이유는 단서마다 기록과 보고서의 수에 남는다 | 아니오 |
 | `leads_not_admitted` | 남은 호출 상한이 뒤 작업 전부의 최대 호출을 남기지 못해 단서 후속 조사 생략. 다른 작업은 호출을 잃지 않는다 | 아니오 |
 | `leads_slot_not_run` | 후속 조사가 이을 slot 조사가 호출 상한으로 실행되지 않아 단서 후속 조사 생략. slot 조사 자신은 `review_budget_exhausted`다 | 아니오 |
+| `leads_replaced_by_exploration` | 조사가 [직접 읽기](#모델-직접-읽기)를 했으므로 플랫폼이 찾는 단서 후속 조사 생략 | 아니오 |
 
 필수 여부는 계획 시 정한다. 문서가 없어 생략한 문서 역할을 모델 검토 성공으로 세지 않는다. 필수 모델 작업이 실패했으면 도구 결과가 남아도 검토 전체를 완료로 올리지 않는다. 진행 단계 판정에서 이 생략을 어떻게 셈하는지는 [구조](ARCHITECTURE.md)에 있다.
 
@@ -126,7 +129,7 @@
 - Go 파일은 이 제외 규칙을 받지 않는다(internal/build 같은 Go 패키지가 흔하다). Go 발췌는 vendor·testdata·`.`·`_`로 시작하는 디렉터리를 건너뛴다.
 - 다른 생태계의 파일과 manifest는 그 생태계의 소스가 범위 안에 있을 때만 넣는다(`pack.InScope`). Go 저장소의 package.json·Cargo.toml처럼 build 파일만 있으면 config 발췌가 되지 않는다.
 - 확장자 없는 스크립트와 생성 파일 이름(예: `.min.js`)은 판별하지 않는다.
-- 저장소 설정 파일(`.codeye.yml`)이 제외한 파일은 그 run의 검토가 보는 manifest에서 제외(`repository_settings`)로 표시되어 어느 역할도 읽거나 보내지 않는다. 직접 읽기는 `excluded`로 거절하고 단서 후속 조사의 닫힌 세계는 그 파일을 세계 밖으로 본다. 설정이 뺀 도구 관찰(제외 경로, 끈 규칙)은 해석·분류 요청과 검토 우선순위에 싣지 않는다. 분석기 계획과 관찰 기록의 대조, 탐색 기록의 대조, 비밀값 선별은 전체 manifest로 한다. 검토 지침은 이 사실을 모델에게 말하지 않으며, 설정이 없거나 아무것에도 맞지 않는 run의 요청은 설정이 없던 때와 바이트까지 같다([A114](DECISIONS.md)).
+- 저장소 설정 파일(`.codeye.yml`)이 제외한 파일은 그 run의 검토가 보는 manifest에서 제외(`repository_settings`)로 표시되어 어느 역할도 읽거나 보내지 않는다. 직접 읽기는 `excluded_from_snapshot`으로 거절하고 단서 후속 조사의 닫힌 세계는 그 파일을 세계 밖으로 본다. 설정이 뺀 도구 관찰(제외 경로, 끈 규칙)은 해석·분류 요청과 검토 우선순위에 싣지 않는다. 분석기 계획과 관찰 기록의 대조, 탐색 기록의 대조, 비밀값 선별은 전체 manifest로 한다. 검토 지침은 이 사실을 모델에게 말하지 않으며, 설정이 없거나 아무것에도 맞지 않는 run의 요청은 설정이 없던 때와 바이트까지 같다([A114](DECISIONS.md)).
 
 ### 코드 발췌(investigate)
 
@@ -229,7 +232,7 @@
 
 - 계획된 분석기 task의 관찰 산출물을 다시 검증해 읽는다. 소스에서 억제된 진단과 구조 지표는 넣지 않는다([분석기](ANALYZERS.md)).
 - 도구 상태는 최대 8개(`tools_outside_interpret_input`), 관찰은 최대 8개다(`observations_outside_interpret_input`). 관찰은 [도구 진단 분류](#계획과-묶음)의 순서(`comparePriority` 하나)로 고른다. 배포 코드의 진단이 시험·예제·벤치마크·생성물·외부 코드 경로의 진단보다 먼저이고, 그 안에서는 진단의 도구 finding 심각도(경로 규칙으로 낮춘 값)가 높은 쪽이 먼저이며, 같으면 경로·줄·ID 순이다(관찰 하나는 진단 하나를 뜻하므로 진단 수 비교는 같다). 위치 없는 관찰은 배포 코드로 세지 않아 위치 있는 배포 코드 관찰 뒤에 온다. 요청의 관찰 순서도 이 순서이므로 줄 창(최대 4개)은 앞 관찰, 곧 배포 코드의 관찰에 먼저 간다. 어느 관찰을 해석이 읽는지는 분류와의 분담을 바꾸지 않는다. 분류가 건너뛰는 진단은 수락된 가설이 단 관찰(`diagnostics_interpreted`)뿐이어서 모든 진단을 한 역할이 한 번만 다루고 하나도 빠지지 않는다. 경로 순으로 고르면 `a_test.go` 같은 시험 파일의 진단이 요청과 줄 창을 채우고 배포 코드의 진단은 분류를 기다리므로 경로는 같은 우선순위 안의 마지막 기준일 뿐이다.
-- 관찰 메시지가 UTF-8이 아니거나, 민감값 패턴에 걸리거나, 600바이트를 넘으면 `(omitted by the platform)`으로 바꾸고 `observation_message_omitted`를 남긴다. 비밀값 선별이 보류한 기본 위치나 관련 위치의 메시지도 생략하고 `secret_files_withheld`를 남긴다. [도구 진단 분류](#도구-진단-분류)도 같은 함수(`shownMessage`)로 메시지를 정한다.
+- 관찰 메시지가 UTF-8이 아니거나, 민감값 패턴에 걸리거나, 600바이트를 넘으면 `(omitted by the platform)`으로 바꾸고 `observation_message_omitted`를 남긴다. 비밀값 선별이 보류한 기본 위치나 관련 위치의 메시지도 생략하고 `secret_files_withheld`(분석기가 읽었다고 보이지 않아 뺀 파일만이면 `files_not_secret_scanned_withheld`)를 남긴다. [도구 진단 분류](#도구-진단-분류)도 같은 함수(`shownMessage`)로 메시지를 정한다.
 - 진단 위치가 지원 언어의 소스 파일이면 위치 10줄 앞부터 21줄, 1,600바이트 이하의 줄 창을 만든다. 창은 최대 4개다(`observation_context_outside_input`). manifest·설정·문서처럼 소스가 아닌 파일에는 창이 없고 관찰만 간다.
 - Cppcheck·clang-tidy·Opengrep의 관찰에 실행 원문의 위치와 스냅샷 위치를 확인한 관련 기록(메모, taint 흐름 단계)이 있으면, 기본 진단 창과 연결한 관련 소스 근거를 요청당 최대 두 곳 더 고른다. 기존 네 창을 공유하고 남는 창이 없으면 뒤쪽 기본 창 하나를 관련 창으로 바꿀 수 있다. 기존 창 밖의 원문을 최대 네 번 다시 읽고, 관련 메모의 종류와 원래 줄, 실제 발췌 ID를 관찰에 연결한다. 메모 원문은 보내지 않으며 범위 밖·선별 보류·위치 미확인·작업 사본 변경 경로는 건너뛴다. 가정과 분기 표시는 분석기가 보고한 정적 단서다.
 
@@ -307,7 +310,7 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
 ### 요청에 싣는 것
 
 - `scope.change`: merge base·head, 파일·추가·삭제 수, 파일 목록(상태·이전 경로·수·hunk, 파일당 hunk 32개까지), 빠진 파일 수, 변경 내용의 제약, `description`(제목, 2,000바이트까지의 본문, 잘림). 요청이 코드를 보내는 파일이 목록 앞에 오고 나머지는 경로 순이다.
-- 지운 줄은 `kind: removed`, `origin: removed` 발췌다. 경로와 줄 번호는 merge base 쪽이고, `sha256`은 diff의 digest다. 블록은 40줄까지이고 요청마다 24블록까지, 요청이 코드를 보내는 파일의 것만 싣는다. 지운 줄은 head의 소스 스캔(비밀정보 분석·발췌 검사)을 거치지 않은 글이므로 보수적으로 거른다. 파일의 지운 줄 전체가 다음을 모두 통과해야 보낸다. 그 파일이 지운 파일이 아니고, 저장소 설정 파일이 분석에서 뺀 파일이 아니며(빼면 `repository_settings`), head 스냅샷이 읽는 파일이며(manifest에 포함된 파일), 비밀정보 분석이 가린 파일이 아니고, 소스 경로이며 안전한 경로이고, 노드의 비밀정보 분석기가 그 파일의 merge base 쪽 내용을 읽고 아무것도 찾지 않았으며(찾았으면 `base_secret`, 검사하지 못했으면 이유와 관계없이 `base_not_scanned`. 두 번째 층인 아래 패턴 검사보다 먼저 본다), 올바른 UTF-8이며 `record.Sensitive`와 발췌 자격증명 검사(`sourceexcerpt.SafeExcerptText`)에 걸리지 않고, 비밀 이름(password·secret·token·api key·private key·credential 등)에 공백 없는 8자 이상 문자열을 주는 줄이 없으며, 생성된 키 모양의 값이 없다(밑줄·하이픈·점으로 나뉘지 않은 20자 이상의 글자·숫자·base64 문자 토큰 가운데 전부 16진수인 것, 숫자 3개·글자 6개 이상이고 글자당 엔트로피가 3.5비트를 넘는 것, 글자 16개 이상에 대문자가 30~70%이고 엔트로피가 길이에 맞춘 기준을 넘는 것, 대문자 16개 이상에 소문자가 없고 3.5비트를 넘는 것, 또는 숫자·대문자·소문자가 모두 있고 길이에 맞춘 기준을 넘는 20자 이상의 따옴표 문자열. 길이에 맞춘 기준은 그 길이가 가질 수 있는 최댓값보다 0.6비트 아래이고 4비트를 넘지 않는다. 보내지 않는 쪽으로 틀리는 검사라서 약어가 많은 식별자나 경로도 걸릴 수 있고, 그때는 그 파일의 지운 줄을 보내지 않는다. 보통의 식별자·UUID는 걸리지 않는다. 20자보다 짧은 값과 소문자만으로 된 값은 지나간다). 하나라도 걸리면 그 파일의 지운 줄을 하나도 싣지 않고 기록에 `removed_lines_withheld`와 이유(`change_context.removed_withheld`: `file_deleted`, `not_in_snapshot`, `secret_file`, `not_source`, `base_secret`, `base_not_scanned`, `repository_settings`, `credential_pattern`, `high_entropy`)를 남기며, 보고서의 변경 범위 제약은 `removed_lines_withheld:<이유>`로 적는다. 검사의 수는 기록의 `change_context.base_scan`(분석기, 파일, 찾은 것 없음, 찾음, 탐지, 검사하지 못함과 그 이유, 찾은 파일 앞 20개의 base 경로와 규칙 ID)이다. 지운 줄을 실은 요청의 기록에는 `removed_lines_pattern_screened`(패턴 검사를 거침)와, 기록을 쓸 때 `removed_lines_secret_scanned`(비밀정보 분석기가 merge base 쪽을 검사함)를 남긴다. 뒤의 것은 요청을 다 만든 뒤 더하므로 요청 바이트를 바꾸지 않는다. 이전 노드의 기록처럼 앞의 것만 있으면 패턴 검사만 거친 글이다. 자격증명처럼 보이는 제목·설명도 싣지 않는다(`pull_request_description_withheld`).
+- 지운 줄은 `kind: removed`, `origin: removed` 발췌다. 경로와 줄 번호는 merge base 쪽이고, `sha256`은 diff의 digest다. 블록은 40줄까지이고 요청마다 24블록까지, 요청이 코드를 보내는 파일의 것만 싣는다. 지운 줄은 head의 소스 스캔(비밀정보 분석·발췌 검사)을 거치지 않은 글이므로 보수적으로 거른다. 파일의 지운 줄 전체가 다음을 모두 통과해야 보낸다. 그 파일이 지운 파일이 아니고, 저장소 설정 파일이 분석에서 뺀 파일이 아니며(빼면 `repository_settings`), head 스냅샷이 읽는 파일이며(manifest에 포함된 파일), 비밀정보 분석이 가린 파일이 아니고(탐지했으면 `secret_file`, 분석기가 읽었다고 보이지 않아 뺐으면 `not_secret_scanned`), 소스 경로이며 안전한 경로이고, 노드의 비밀정보 분석기가 그 파일의 merge base 쪽 내용을 읽고 아무것도 찾지 않았으며(찾았으면 `base_secret`, 검사하지 못했으면 이유와 관계없이 `base_not_scanned`. 두 번째 층인 아래 패턴 검사보다 먼저 본다), 올바른 UTF-8이며 `record.Sensitive`와 발췌 자격증명 검사(`sourceexcerpt.SafeExcerptText`)에 걸리지 않고, 비밀 이름(password·secret·token·api key·private key·credential 등)에 공백 없는 8자 이상 문자열을 주는 줄이 없으며, 생성된 키 모양의 값이 없다(밑줄·하이픈·점으로 나뉘지 않은 20자 이상의 글자·숫자·base64 문자 토큰 가운데 전부 16진수인 것, 숫자 3개·글자 6개 이상이고 글자당 엔트로피가 3.5비트를 넘는 것, 글자 16개 이상에 대문자가 30~70%이고 엔트로피가 길이에 맞춘 기준을 넘는 것, 대문자 16개 이상에 소문자가 없고 3.5비트를 넘는 것, 또는 숫자·대문자·소문자가 모두 있고 길이에 맞춘 기준을 넘는 20자 이상의 따옴표 문자열. 길이에 맞춘 기준은 그 길이가 가질 수 있는 최댓값보다 0.6비트 아래이고 4비트를 넘지 않는다. 보내지 않는 쪽으로 틀리는 검사라서 약어가 많은 식별자나 경로도 걸릴 수 있고, 그때는 그 파일의 지운 줄을 보내지 않는다. 보통의 식별자·UUID는 걸리지 않는다. 20자보다 짧은 값과 소문자만으로 된 값은 지나간다). 하나라도 걸리면 그 파일의 지운 줄을 하나도 싣지 않고 기록에 `removed_lines_withheld`와 이유(`change_context.removed_withheld`: `file_deleted`, `not_in_snapshot`, `secret_file`, `not_secret_scanned`, `not_source`, `base_secret`, `base_not_scanned`, `repository_settings`, `credential_pattern`, `high_entropy`)를 남기며, 보고서의 변경 범위 제약은 `removed_lines_withheld:<이유>`로 적는다. 검사의 수는 기록의 `change_context.base_scan`(분석기, 파일, 찾은 것 없음, 찾음, 탐지, 검사하지 못함과 그 이유, 찾은 파일 앞 20개의 base 경로와 규칙 ID)이다. 지운 줄을 실은 요청의 기록에는 `removed_lines_pattern_screened`(패턴 검사를 거침)와, 기록을 쓸 때 `removed_lines_secret_scanned`(비밀정보 분석기가 merge base 쪽을 검사함)를 남긴다. 뒤의 것은 요청을 다 만든 뒤 더하므로 요청 바이트를 바꾸지 않는다. 이전 노드의 기록처럼 앞의 것만 있으면 패턴 검사만 거친 글이다. 자격증명처럼 보이는 제목·설명도 싣지 않는다(`pull_request_description_withheld`).
 - 예산: 변경 내용의 몫은 코드 원문 상한의 1/6(2,048바이트~64 KiB)이다. 넘으면 정해진 순서로 줄인다. 코드를 보내지 않는 파일의 목록을 뒤에서부터, 지운 줄 블록을 뒤에서부터(남는 자리에 파일 목록을 다시), hunk 목록 전체(`files`), 파일 목록 전체(`counts`), 설명 본문을 반씩, 끝으로 변경 내용 전체(`none`, `change_context_omitted`). 줄일 때마다 `change_context_trimmed`를 남긴다. 전체 요청이 넘으면 조사는 `full`→`counts`→`none`, 검증은 모든 후보가 들어가는 가장 큰 단계(`map`→`files`→`counts`→`none`)로 내려간다. 변경 내용 때문에 후보가 검증에서 빠지지 않는다. 같은 입력은 같은 계획이 된다.
 - 변경 지침 `change.md`는 변경 내용을 실은 요청에만 붙고 그 호출의 digest·`pack_files`에 든다(직접 읽기 지침과 같은 방식). 변경 내용이 없는 요청의 지침 텍스트·계약·공통 규칙은 바꾸지 않았다.
 
@@ -444,7 +447,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 ### 후속 조사 계획과 호출 상한
 
 - 조사 task마다 후속 조사 task 하나를 늘 계획한다(전체 조사의 `review.leads`, slot마다 `review.leads.sNNN`). 키는 범위·계획에서만 정해지고 재시도는 같은 키를 다시 계획한다. 같은 조사의 verify가 후속 조사를 기다린다.
-- 호출 없이 끝나는 경우는 모두 `skipped_policy`다. 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 단서를 남기지 않았으면 `no_leads`, 찾은 단서가 없으면 `no_leads_resolved`, 상한이 입장을 허락하지 않으면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`이다. 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`). `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`). 나머지 넷은 읽을 것이 없었으므로 그 목록에서 빠진다. 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다. 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
+- 호출 없이 끝나는 경우는 모두 `skipped_policy`다. 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 단서를 남기지 않았으면 `no_leads`, 찾은 단서가 없으면 `no_leads_resolved`, 상한이 입장을 허락하지 않으면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`이다. 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`). `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`). 나머지 다섯은 읽을 것이 없었으므로 그 목록에서 빠진다. 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다. 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
 - 상한에서 후속 조사가 가장 먼저 빠진다. 자기 호출 두 번 뒤에도 계획 순서에서 뒤에 오는 기존 일 전부의 최악이 남을 때만 입장한다(`leadsCallLimit`). 남겨 두는 호출은 각 task의 호출 상한이다. 자기 verify 3회, 전체 조사에 계약 probe가 있으면 `review.contract` 2회, 줄이 계획된 뒤의 slot마다 조사 3회와 검증 3회, 분류 묶음마다 분류 3회와 검증 3회다. 그래서 뒤 작업이 형식 복구와 재시도를 모두 써도 후속 조사가 그 호출을 가져가지 않는다(`TestLeadFollowupLeavesTheLaterRepairs`).
 - 전체 조사의 후속 조사는 `review.scope`보다 먼저 실행된다. 그래서 줄이 계획될 slot을 `review.scope`와 같은 계산으로 미리 구한다. 입력은 같은 스냅샷, 수락된 조사 기록, 설정한 상한(남은 호출이 아님), 분석기 결과다. 후속 조사 기록은 입력이 아니므로 미리 구한 범위는 저장되는 범위와 `calls_before_slices`만 다르다(`TestOverviewScopeComputedEarlyIsTheScope`). 계산하지 못하면 계획된 slot마다 조사와 검증의 상한을 남긴다. 이 후속 조사는 또 전체 역할 상한 15회 안에서 verify의 3회를 남기므로 `calls_before_slices`와 상한의 최솟값은 바뀌지 않는다.
 - 후속 조사 task의 호출 상한은 2회다(요청 한 번과, 형식 복구 또는 JSON이 아닌 응답의 재시도 한 번).
@@ -680,6 +683,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 계획되지 않았거나 미실행(`unsupported`/`not_run`) | 선별 없이 보낸다. 기록과 보고서에 `model_input_not_secret_screened`를 남긴다. 조용히 넘어가지 않는다 |
 | 실행됐지만 쓸 수 없음(실패, 시간 초과, 취소, 부분 파싱, 산출물 누락·무효) | 검토를 건너뛰지 않는다. 지금까지 읽은 결과와 해석되는 실패·부분 envelope의 관찰 경로가 가리키는 파일은 계속 뺀다(`secret_files_withheld`). 나머지는 기본 읽기 필터만 거쳐 보내고 `model_input_not_secret_screened`를 남긴다. 아무것도 읽을 수 없을 때만 빼는 파일이 없다. 보고서는 미선별과 쓸 수 없던 작업·사유를 적는다 |
 | 완전한 파싱으로 성공 | 보고된 파일을 모든 발췌(코드 문맥, 문서, 관찰 창, 검증 확장)에서 뺀다. `secret_files_withheld`를 남긴다 |
+| 완전한 파싱으로 성공하고 읽음 증명이 있음(`target.properties.read_proof=marked_pieces`) | 위와 같이 하고, 작업 범위 안의 비어 있지 않은 manifest 파일 가운데 envelope의 `processed_paths`에 없는 파일(분석기가 읽었다고 보이지 않은 파일, 기본 allowlist 선별에 걸린 파일)도 모든 발췌에서 뺀다. 그런 텍스트 파일을 보내려다 뺐으면 `files_not_secret_scanned_withheld`를 남긴다. 탐지된 것이 없으므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`(탐지 파일의 `secret_file_withheld`와 다름)다. 이진·UTF-8이 아닌 파일은 원래 보내지 않으므로 기존 이유(`source_file_unreadable`)가 남는다. 읽음 검사의 선별 한계(`large_files_read_in_pieces` 등, `obsdoc.ScreeningLimitations`)는 해석 요청의 도구 한계에 넣지 않으므로, 새로 빠지는 파일이 없으면 요청 바이트는 이 선별 전과 같다. 선별은 저장소 설정을 적용하지 않은 작업으로 읽지만(비밀정보 분석기는 설정과 상관없이 요청 범위 전체를 검사한다, A114) 설정이 뺀 파일은 검토 화면에 없으므로 보내려 하지 않고 이 한계도 남지 않는다. 그 파일의 이유는 설정이다([A117](DECISIONS.md)) |
 
 - 모든 발췌는 같은 읽기 경로(`readLines`)를 지나므로 새 입력 종류도 같은 선별을 받는다.
 - 이와 별도로 민감값 패턴(`record.Sensitive`: 개인 키 블록, `sk-`·`gh?_` 형식 토큰, Authorization 헤더 값, 따옴표로 감싼 api_key·password·client_secret 값)에 걸린 파일은 발췌하지 않는다. 이 패턴은 완전한 비밀 탐지를 보장하지 않는다.
@@ -891,6 +895,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 상황 | task 상태(사유) |
 |---|---|
 | 모델 전송 미승인 | `skipped_policy`(`model_source_not_approved`) |
+| 서비스가 run을 시작한 사람에게 AI 검토를 제공하지 않음 | `skipped_policy`(`model_review_not_offered`) |
 | slice에 보낼 파일이 없음 | `skipped_policy`(`no_review_scope`) |
 | 호출 상한으로 slice 거절 | `budget_exhausted`(`review_budget_exhausted`) |
 | 호출 계수를 쓰거나 읽지 못함 | `failed`(`review_call_count_failed`) |
@@ -904,6 +909,9 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 공급자가 키를 거부(HTTP 401·403) | `failed`(`model_auth_failed`) |
 | 공급자에 그 모델이 없음(HTTP 404) | `failed`(`model_not_found`) |
 | 사용량 제한(HTTP 429) | `failed`(`model_rate_limited`) |
+| 평가 relay 파일을 읽지 못함 | `failed`(`model_relay_unavailable`) |
+| 직접 읽기 설정이 규칙을 어김 | `failed`(`model_settings_invalid`) |
+| 완료 사유가 `stop`이 아니거나 출력이 잘림(출력 상한에서 멈춘 호출 포함) | `failed`(`model_output_incomplete`) |
 | 그 밖의 OpenCode·공급자 오류 | `failed`(`model_unavailable`) |
 | 작업공간 준비 실패·복구되지 않은 확인값 불일치 | `failed`(`workspace_unreachable`) |
 | 예상 밖의 도구 호출·권한 이벤트 | `skipped_policy`(`policy_blocked`) |
@@ -1115,7 +1123,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 ## 시험
 
 - 회귀: `go test -race ./internal/worker/review/... ./internal/worker/run`. 실제 OpenCode와 가짜 upstream으로 `codeye start`의 키 파일 경로 전체(시작, probe, 검토 단계 수락, 키 거부 사유, 시험하지 않은 버전, 키 미노출)를 `python3 scripts/test_postgres.py --smokes-only --instance-model`이 확인한다(비용 없음). 예시와 부정 입력: `python3 scripts/validate_bundle.py`. 일반 CI는 유료 모델을 호출하지 않으며 scripted caller만 쓴다. scripted caller 결과는 플랫폼 검사의 근거이고 지침 품질의 근거가 아니다.
-- 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다. `CODEYE_TEST_OPENCODE_BIN`과 `CODEYE_TEST_REVIEW_RELAY`(필요하면 `CODEYE_TEST_REVIEW_MODEL`, `CODEYE_TEST_REVIEW_LEDGER`, `CODEYE_TEST_OPENCODE_MODEL`)를 주고 `go test -v -count=1 -run '^TestLiveVerifier$' ./internal/worker/review`처럼 하나씩 실행한다. 대상은 `TestLiveOpenCode`(키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`), `TestLiveInFlightCancel`, `TestLiveRelaySlowAnswer`(`internal/worker/opencode`)이다. `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다. 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다. 시험 체계는 [시험](TESTING.md)에 있다.
+- 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다. `CODEYE_TEST_OPENCODE_BIN`과 시험마다 필요한 변수를 주고 `go test -v -count=1 -run '^TestLiveInFlightCancel$' ./internal/worker/opencode`처럼 하나씩 실행한다. 실제 공급자를 부르는 것은 `TestLiveOpenCode`(`CODEYE_TEST_OPENCODE_MODEL`, 키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`)와 `TestLiveInFlightCancel`(`CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_LEDGER`)이다. `internal/worker/opencode`의 `TestLiveEffortReachesTheUpstream`·`TestLiveOutputCapReachesTheUpstream`·`TestLiveCapStopIsTold`와 `internal/worker/review`의 `TestLiveExploration`·`TestLiveExplorationThroughTheRelay`는 `scripts/fake_model_upstream.py`를 상대로 해 비용이 없다(변수는 각 시험의 주석에 있다). `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다. 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다. 시험 체계는 [시험](TESTING.md)에 있다.
 
 ## 한계
 
