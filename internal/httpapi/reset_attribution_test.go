@@ -27,8 +27,8 @@ func TestAdminResetIsAttributedAndShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := e.do("POST", "/api/v1/admin/users/"+linkOnly+"/password-reset", nil, admin.o()).want(t, 409, "CONFLICT")
-	if !strings.Contains(errMessage(r), "no username") {
-		t.Fatalf("no-username reset message %q", errMessage(r))
+	if !strings.Contains(errMessage(r), "no username and no email") {
+		t.Fatalf("reset message of a user without a login identifier %q", errMessage(r))
 	}
 	r = e.do("POST", "/api/v1/admin/users/"+adminID+"/password-reset", nil, admin.o()).want(t, 409, "CONFLICT")
 	if !strings.Contains(errMessage(r), "/session/password") {
