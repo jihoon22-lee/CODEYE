@@ -583,6 +583,10 @@ type RunView struct {
 	// code such as inputs_changed:source or not_scheduled; nil when it
 	// skipped or has not decided yet.
 	InputsReason *string
+	// OperatorRecoveries are the operator confirmations of the run's
+	// attempts and whether the node that ran each has acknowledged them
+	// (A110); empty for a run no operator recovered.
+	OperatorRecoveries []OperatorRecovery
 }
 
 // RunSkip explains a skipped run. BasisRunID is the schedule's previous run
@@ -659,6 +663,9 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 		}
 	}
 	if err = tx.QueryRow(ctx, "SELECT "+inputsReasonSQL("r")+" FROM runs r WHERE r.id=$1", id).Scan(&v.InputsReason); err != nil {
+		return v, err
+	}
+	if v.OperatorRecoveries, err = loadRunRecoveries(ctx, tx, id); err != nil {
 		return v, err
 	}
 	if r.Status != domain.RunQueued {

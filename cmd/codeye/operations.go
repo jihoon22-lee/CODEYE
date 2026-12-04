@@ -90,6 +90,8 @@ func runRecover(ctx context.Context, args []string, out, stderr io.Writer) int {
 		} else {
 			result["not_queued_reason"] = requeueReason(rec.RequeueError)
 		}
+		// What happens to the node's copies of this attempt.
+		result["node_copies"] = "the node learns the confirmation with its next heartbeat; once it verified the attempt's processes are gone its copies are no longer protected and become removable by retention a full period (retention older_than) after this confirmation. mode report removes nothing; check codeye run status"
 		printJSON(out, result)
 		return 0
 	})

@@ -204,6 +204,9 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 		req.WorkerScaling, req.MaxWorkers = nodeproto.ScalingController, ag.cfg.MaxWorkers
 	}
 	req.StorageQuotaExceeded = ag.storageQuotaExceeded()
+	ag.mu.Lock()
+	req.OperatorRecoveryResults = ag.recoveryAnswers.pending()
+	ag.mu.Unlock()
 	hctx, cancel := context.WithTimeout(ctx, ag.heartbeatInterval()*2)
 	defer cancel()
 	resp, err := ag.client.Heartbeat(hctx, req)
@@ -219,6 +222,43 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 		}
 	}
 	ag.mu.Unlock()
+	ag.mu.Lock()
+	ag.recoveryAnswers.sent(req.OperatorRecoveryResults)
+	ag.mu.Unlock()
+	// The controller has the acknowledgements: the journal may now forget a
+	// closed attempt whose working copy is gone (compaction). A record that
+	// cannot be written is logged and tried again at the next heartbeat.
+	ag.mu.Lock()
+	if ag.ackWrites == nil {
+		ag.ackWrites = map[string]bool{}
+	}
+	for _, r := range req.OperatorRecoveryResults {
+		if r.State == nodeproto.RecoveryAcknowledged {
+			ag.ackWrites[r.AttemptID] = true
+		}
+	}
+	todo := make([]string, 0, len(ag.ackWrites))
+	for id := range ag.ackWrites {
+		todo = append(todo, id)
+	}
+	ag.mu.Unlock()
+	for _, id := range todo {
+		pending := false
+		ag.journal.With(func(j *Journal) {
+			a := j.Attempts[id]
+			pending = a != nil && a.OperatorConfirmed() && !a.OperatorAcked
+		})
+		if pending {
+			if err := ag.journal.Append(Record{Kind: RecOperatorAcked, AttemptID: id}); err != nil {
+				ag.log("error", "operator_ack_journal_failed", "attempt_id", id, "reply_code", "journal_write_failed")
+				continue
+			}
+		}
+		ag.mu.Lock()
+		delete(ag.ackWrites, id)
+		ag.mu.Unlock()
+	}
+	ag.answerOperatorRecoveries(resp.OperatorRecoveries)
 	for _, r := range resp.CleanupResults {
 		code := ""
 		if r.Code != nil {
@@ -236,6 +276,24 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 	}
 	ag.kick()
 	return nil
+}
+
+// answerOperatorRecoveries handles the confirmations the controller offered
+// (at most the protocol bound; the rest is offered again) and keeps the
+// answers for the next heartbeat.
+func (ag *Agent) answerOperatorRecoveries(offers []nodeproto.OperatorRecovery) {
+	if len(offers) > nodeproto.MaxOperatorRecoveries {
+		offers = offers[:nodeproto.MaxOperatorRecoveries]
+	}
+	for _, o := range offers {
+		res := ag.applyOperatorRecovery(o)
+		ag.mu.Lock()
+		if ag.recoveryAnswers == nil {
+			ag.recoveryAnswers = recoveryAnswers{}
+		}
+		ag.recoveryAnswers[o.AttemptID] = res
+		ag.mu.Unlock()
+	}
 }
 
 // reportResendWindow bounds how long a confirmed report refused with a

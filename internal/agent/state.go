@@ -35,6 +35,24 @@ func loadIdentity(stateDir string) (*Identity, error) {
 	return &id, nil
 }
 
+// ErrStateLocked: another process (an agent) holds the state directory's lock.
+var ErrStateLocked = errStateLocked
+
+// LockStateDir takes the lock an agent holds for its whole run on its state
+// directory (<dir>/agent.lock). codeye cleanup holds it across checking and
+// writing a journal, so no agent can start in between.
+func LockStateDir(dir string) (func(), error) { return lockStateDir(dir) }
+
+// ReadNodeID returns the node ID an agent state directory was enrolled with
+// (also for a retired directory).
+func ReadNodeID(stateDir string) (string, error) {
+	id, err := loadIdentity(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return id.NodeID, nil
+}
+
 func saveIdentity(stateDir string, id *Identity) error {
 	b, err := json.Marshal(id)
 	if err != nil {

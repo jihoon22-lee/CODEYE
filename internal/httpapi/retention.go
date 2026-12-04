@@ -235,6 +235,12 @@ type RetentionView struct {
 	FilesFailed      int64       `json:"files_failed"`
 	DeletionsRunning int64       `json:"deletions_running"`
 	DeletionsFailed  int64       `json:"deletions_failed"`
+	// OperatorRecoveriesOpen counts the operator's confirmations of
+	// recovery that no node has acknowledged (pending, processes still
+	// alive, unverifiable, rejected); OperatorRecoveries lists the newest
+	// ones (A110). Absent when there is none.
+	OperatorRecoveriesOpen int64                  `json:"operator_recoveries_open,omitempty"`
+	OperatorRecoveries     []operatorRecoveryView `json:"operator_recoveries,omitempty"`
 }
 
 // ViewRetention is the JSON form of the overview.
@@ -247,6 +253,7 @@ func ViewRetention(o postgres.RetentionOverview) RetentionView {
 	for _, n := range o.Nodes {
 		v.Nodes = append(v.Nodes, ViewSweep(n))
 	}
+	v.OperatorRecoveriesOpen, v.OperatorRecoveries = o.OperatorRecoveriesOpen, operatorRecoveryViews(o.OperatorRecoveriesItems, true)
 	return v
 }
 

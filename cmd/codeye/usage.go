@@ -39,6 +39,7 @@ var usageGroups = []usageGroup{
 		{"backup", "codeye backup [--config PATH] [--output DIR] [--format text|json]", "Back up the database and artifacts (default output: <backup_dir>/codeye-<UTC>)."},
 		{"restore", "codeye restore [--config PATH] --from DIR [--format text|json]", "Restore a backup into a new empty database and state_dir."},
 		{"cleanup", "codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--older-than 30d] [--apply] [--format text|json]", "Remove old raw evidence and work copies (a dry run unless --apply)."},
+		{"cleanup --close-recovered-attempt", "codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--config PATH]", "End the protection of a recovered attempt in a stopped or retired agent directory that cannot receive the controller's message (checks its processes first; --operator-checked states you checked by hand what it cannot verify; removes nothing)."},
 		{"service", "codeye service install|uninstall|print [--config PATH] [--name codeye]", "A systemd user unit running codeye start/stop (Linux)."},
 		{"run list", "codeye run list [--project PROJECT_ID] [--limit 20] [--format text|json] [--config PATH]", "List the newest runs of every project (id, status, project, report)."},
 		{"run status", "codeye run status RUN_ID [--format text|json] [--config PATH]", "Show one run: status, finished tasks, waiting reason, report."},
