@@ -389,10 +389,13 @@ func (f *fakeController) attemptHeartbeat(w http.ResponseWriter, r *http.Request
 		fail(w, 409, nodeproto.CodeStaleAttempt)
 		return
 	}
+	// The expiry is read under the same lock that writes it: two heartbeats of
+	// one attempt can be served at once.
 	f.mu.Lock()
-	a.lease.ExpiresAt = time.Now().Add(f.leaseFor)
+	expires := time.Now().Add(f.leaseFor)
+	a.lease.ExpiresAt = expires
 	f.mu.Unlock()
-	ok(w, 200, nodeproto.AttemptHeartbeatResponse{ExpiresAt: a.lease.ExpiresAt})
+	ok(w, 200, nodeproto.AttemptHeartbeatResponse{ExpiresAt: expires})
 }
 
 func (f *fakeController) event(w http.ResponseWriter, r *http.Request, id string) {
