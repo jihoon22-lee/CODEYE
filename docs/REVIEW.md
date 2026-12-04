@@ -680,7 +680,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 계획되지 않았거나 미실행(`unsupported`/`not_run`) | 선별 없이 보낸다. 기록과 보고서에 `model_input_not_secret_screened`를 남긴다. 조용히 넘어가지 않는다 |
 | 실행됐지만 쓸 수 없음(실패, 시간 초과, 취소, 부분 파싱, 산출물 누락·무효) | 검토를 건너뛰지 않는다. 지금까지 읽은 결과와 해석되는 실패·부분 envelope의 관찰 경로가 가리키는 파일은 계속 뺀다(`secret_files_withheld`). 나머지는 기본 읽기 필터만 거쳐 보내고 `model_input_not_secret_screened`를 남긴다. 아무것도 읽을 수 없을 때만 빼는 파일이 없다. 보고서는 미선별과 쓸 수 없던 작업·사유를 적는다 |
 | 완전한 파싱으로 성공 | 보고된 파일을 모든 발췌(코드 문맥, 문서, 관찰 창, 검증 확장)에서 뺀다. `secret_files_withheld`를 남긴다 |
-| 완전한 파싱으로 성공하고 읽음 증명이 있음(`target.properties.read_proof=marked_pieces`) | 위와 같이 하고, 작업 범위 안의 비어 있지 않은 manifest 파일 가운데 envelope의 `processed_paths`에 없는 파일(분석기가 읽었다고 보이지 않은 파일, 기본 allowlist 선별에 걸린 파일)도 모든 발췌에서 뺀다. 그런 텍스트 파일을 보내려다 뺐으면 `files_not_secret_scanned_withheld`를 남긴다. 이진·UTF-8이 아닌 파일은 원래 보내지 않으므로 기존 이유(`unreadable`)가 남는다([A117](DECISIONS.md)) |
+| 완전한 파싱으로 성공하고 읽음 증명이 있음(`target.properties.read_proof=marked_pieces`) | 위와 같이 하고, 작업 범위 안의 비어 있지 않은 manifest 파일 가운데 envelope의 `processed_paths`에 없는 파일(분석기가 읽었다고 보이지 않은 파일, 기본 allowlist 선별에 걸린 파일)도 모든 발췌에서 뺀다. 그런 텍스트 파일을 보내려다 뺐으면 `files_not_secret_scanned_withheld`를 남긴다. 이진·UTF-8이 아닌 파일은 원래 보내지 않으므로 기존 이유(`unreadable`)가 남는다. 선별은 저장소 설정을 적용하지 않은 작업으로 읽지만(비밀정보 분석기는 설정과 상관없이 요청 범위 전체를 검사한다, A114) 설정이 뺀 파일은 검토 화면에 없으므로 보내려 하지 않고 이 한계도 남지 않는다. 그 파일의 이유는 설정이다([A117](DECISIONS.md)) |
 
 - 모든 발췌는 같은 읽기 경로(`readLines`)를 지나므로 새 입력 종류도 같은 선별을 받는다.
 - 이와 별도로 민감값 패턴(`record.Sensitive`: 개인 키 블록, `sk-`·`gh?_` 형식 토큰, Authorization 헤더 값, 따옴표로 감싼 api_key·password·client_secret 값)에 걸린 파일은 발췌하지 않는다. 이 패턴은 완전한 비밀 탐지를 보장하지 않는다.
