@@ -14,6 +14,9 @@ export type Evidence = {
   // text (excerpt_omitted; a revision before builder 28 stated none, so its
   // missing text reads as not stored).
   omitted?: string;
+  // Lines a pull request removed (kind removed, builder 33): merge-base path
+  // and lines; such evidence has no snapshot place.
+  removed?: { path: string; start: number; end: number };
 };
 export type Finding = {
   id: string;
@@ -52,6 +55,13 @@ export type Finding = {
   // omission text in a code-free export) and evidence places. None of it is
   // this finding's evidence; the card shows it in a disclosure of its own.
   merged?: MergedFinding[];
+  // Where the finding lies relative to a pull request's change (builder 33,
+  // pull-request reports only): derived by the platform from its locations,
+  // the strongest among it and the findings folded into it.
+  changeRelation?: 'on_changed_lines' | 'in_changed_file' | 'outside_change';
+  // The folded finding whose place gave changeRelation, when this finding's
+  // own place did not (findings[].change_relation_from).
+  changeRelationFrom?: string;
   // A supported AI review finding of a report with code (builder 31 on) none
   // of whose located code or document evidence shows text: the verdict is
   // the verification record's, but the lines it rests on are not visible.
@@ -68,6 +78,8 @@ export type MergedFinding = {
   // The folded finding's evidence places; counter marks those its verdict
   // cited against it.
   places: { path: string; start: number; end: number; counter: boolean }[];
+  // Its own relation to a pull request's change (builder 33 on).
+  changeRelation?: 'on_changed_lines' | 'in_changed_file' | 'outside_change';
 };
 export type Task = { key: string; status: string; reason: string | null; required?: boolean };
 export type GoTestFailure = { name?: string; path: string; line: number };
@@ -101,8 +113,24 @@ export type Observation = {
   // Structure or duplication measurement (never a finding).
   metric: { name: string; value: number; threshold: number; unit: string; counterpart?: ObservationPlace; excerpt?: Excerpt | null; counterpartExcerpt?: Excerpt | null } | null;
 };
+// ChangeScope is what the AI review of a pull-request run saw of the change
+// (pull_request.change, builder 33): docs/REPORT.md#변경-범위.
+export type ChangeScope = {
+  state: 'computed' | 'unavailable' | 'not_recorded';
+  unavailable?: string;
+  mergeBase?: string;
+  files: number;
+  added: number;
+  removed: number;
+  level?: string;
+  description?: string;
+  removedBlocks: number;
+  limitations: string[];
+};
+
 export type AnalysisReport = {
   project?: {name: string; source: string | null; start: string | null; finish: string | null};
+  changeScope?: ChangeScope;
   commit?: string | null;
   sourceBase?: string;
   includesCode?: boolean;
@@ -239,6 +267,13 @@ function evidence(v: unknown, expandedDocuments: boolean, includesCode: boolean)
   const excerpt = parseExcerpt(e.excerpt, expandedDocuments && kind === 'document' ? lines : undefined);
   const omitted = includesCode && loc && !excerpt && (kind === 'code' || kind === 'document')
     ? (typeof e.excerpt_omitted === 'string' && e.excerpt_omitted ? e.excerpt_omitted : 'excerpt_not_stored') : undefined;
+  let removed: Evidence['removed'];
+  if (kind === 'removed' || e.removed != null) {
+    const x = object(e.removed);
+    const start = count(x.start_line), end = count(x.end_line);
+    if (kind !== 'removed' || loc || start < 1 || end < start) invalid();
+    removed = { path: str(x.path), start, end };
+  }
   return {
     id: str(e.id),
     kind,
@@ -248,7 +283,33 @@ function evidence(v: unknown, expandedDocuments: boolean, includesCode: boolean)
     excerpt,
     artifact: nullable(e.artifact_id) ?? undefined,
     ...(omitted ? { omitted } : {}),
+    ...(removed ? { removed } : {}),
   };
+}
+
+// parseChangeScope reads pull_request.change (builder 33 on) as
+// internal/report validates its shape.
+function parseChangeScope(v: unknown, builder: unknown): ChangeScope {
+  const c = object(v);
+  const state = str(c.state);
+  if ((state !== 'computed' && state !== 'unavailable' && state !== 'not_recorded') || Number(builder) < 33) invalid();
+  const out: ChangeScope = { state: state as ChangeScope['state'], files: count(c.files_changed), added: count(c.lines_added), removed: count(c.lines_removed),
+    removedBlocks: count(c.removed_blocks), limitations: array(c.limitations, str) };
+  if (state === 'computed') {
+    out.mergeBase = str(c.merge_base);
+    out.level = str(c.level);
+    out.description = str(c.description);
+  } else if (state === 'unavailable') {
+    out.unavailable = str(c.unavailable);
+  }
+  return out;
+}
+
+// changeRelation reads a finding's relation to a pull request's change
+// (builder 33 on), as internal/report validates it.
+function changeRelation(v: unknown, builder: unknown): NonNullable<Finding['changeRelation']> {
+  if ((v !== 'on_changed_lines' && v !== 'in_changed_file' && v !== 'outside_change') || Number(builder) < 33) invalid();
+  return v as NonNullable<Finding['changeRelation']>;
 }
 // LATER_MARKERS are the limitation codes the report builder gave a meaning at
 // a later builder: the first builder that writes them. In a revision of an
@@ -266,7 +327,7 @@ export function withoutLaterMarkers(limitations: string[], builder: unknown): st
 
 function finding(v: unknown, expandedDocuments: boolean, builder: unknown, includesCode = false): Finding {
   const f = object(v);
-  return {
+  return checkRelations({
     id: str(f.id),
     fingerprint: nullable(f.fingerprint),
     disposition: str(f.disposition),
@@ -306,7 +367,24 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown, inclu
     observations: array(f.observation_ids ?? [], str),
     ...(f.lead_refinement == null ? {} : { refinement: leadRefinement(f.lead_refinement, str(f.id), builder) }),
     ...(f.merged_findings == null ? {} : { merged: mergedFindings(f.merged_findings, str(f.id), builder) }),
-  };
+    ...(f.change_relation == null ? {} : { changeRelation: changeRelation(f.change_relation, builder) }),
+    ...(f.change_relation_from == null ? {} : { changeRelationFrom: str(f.change_relation_from) }),
+  });
+}
+
+// RELATION_RANK orders relations: the first is the closest to the change.
+const RELATION_RANK = { on_changed_lines: 0, in_changed_file: 1, outside_change: 2 } as const;
+
+// checkRelations checks a finding's relation against its folded findings,
+// as internal/report validates it: each folded finding of a finding with a
+// relation has its own, none closer than the finding's, and the source names
+// one of the same relation.
+function checkRelations<T extends Finding>(f: T): T {
+  const merged = f.merged ?? [];
+  if (merged.some(m => (m.changeRelation == null) !== (f.changeRelation == null) ||
+    (f.changeRelation != null && m.changeRelation != null && RELATION_RANK[m.changeRelation] < RELATION_RANK[f.changeRelation]))) invalid();
+  if (f.changeRelationFrom != null && !merged.some(m => m.id === f.changeRelationFrom && m.changeRelation === f.changeRelation)) invalid();
+  return f;
 }
 
 // mergedFindings reads the findings folded into an investigation finding
@@ -322,7 +400,8 @@ function mergedFindings(v: unknown, id: string, builder: unknown): NonNullable<F
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || (start as number) < 1 || (end as number) < (start as number)) invalid();
       return { path: str(l.path), start: start as number, end: end as number, counter: counter.has(str(item.id)) };
     });
-    const item = { id: str(x.id), task: str(x.task_key), severity: str(x.severity), title: str(x.title), condition: str(x.condition), impact: str(x.impact), places };
+    const item = { id: str(x.id), task: str(x.task_key), severity: str(x.severity), title: str(x.title), condition: str(x.condition), impact: str(x.impact), places,
+      ...(x.change_relation == null ? {} : { changeRelation: changeRelation(x.change_relation, builder) }) };
     const slot = /^review_(?:(s[0-9]{3})_)?investigate_[0-9]+$/.exec(item.id);
     if (!slot || item.task !== (slot[1] ? 'review.investigate.' + slot[1] : 'review.investigate') || item.id === id || places.length === 0 ||
       item.title.trim() === '' || item.condition.trim() === '' || item.impact.trim() === '') invalid();
@@ -474,6 +553,7 @@ export function parseAnalysisReport(
         cited.length > 0 && cited.every(e => !e.excerpt)) finding.citedTextAbsent = true;
   }
   const head = r.pull_request == null ? null : nullable(object(r.pull_request).head_repository);
+  const changeScope = r.pull_request == null || object(r.pull_request).change == null ? undefined : parseChangeScope(object(r.pull_request).change, builderVersion);
   const tasks = array(r.tasks, (v) => {
     const task = object(v);
     return { key: str(task.key), status: str(task.status), reason: nullable(task.reason), required: task.required_for_verdict === true };
@@ -559,6 +639,7 @@ export function parseAnalysisReport(
     commit,
     includesCode,
     sourceBase: includesCode && input.source_kind === 'git' ? pinnedSourceBase(project?.source, commit, head) : undefined,
+    ...(changeScope ? { changeScope } : {}),
     published: nullable(r.created_at),
     runID: expectedID,
     revision: count(r.revision),

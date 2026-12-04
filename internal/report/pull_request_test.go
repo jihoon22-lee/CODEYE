@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,11 +130,77 @@ func TestPullRequestSectionCountsSentFilesOnlyWithModelCalls(t *testing.T) {
 	if !modelRequested(r.Coverage.ReviewCalls) || modelRequested([]ReviewCall{{Role: "investigate", Outcome: "model_not_configured"}}) {
 		t.Fatal("modelRequested does not follow the request digests")
 	}
-	s := pullRequestSection(&r, pin, map[string]string{seen: "x"}, sent, modelRequested(r.Coverage.ReviewCalls))
+	s := pullRequestSection(&r, pin, map[string]string{seen: "x"}, sent, modelRequested(r.Coverage.ReviewCalls), nil)
 	if s.Review.SentToModel == nil || *s.Review.SentToModel != 1 || s.Review.NotSentTotal != 1 || len(s.Review.NotSent) != 1 || s.Review.NotSent[0] != "never/sent.go" {
 		t.Fatalf("review %+v", s.Review)
 	}
-	if s := pullRequestSection(&r, pin, nil, sent, false); s.Review.SentToModel != nil || s.Review.NotSentTotal != 0 || len(s.Review.NotSent) != 0 {
+	if s := pullRequestSection(&r, pin, nil, sent, false, nil); s.Review.SentToModel != nil || s.Review.NotSentTotal != 0 || len(s.Review.NotSent) != 0 {
 		t.Fatalf("no calls: review %+v", s.Review)
+	}
+}
+
+// A folded finding's relation is the strongest among the survivor and the
+// findings it took in: folding compares the lines the findings narrowed
+// their citations to and needs only an overlap, so a folded finding may
+// reach the changed lines the survivor does not. The survivor then takes
+// that relation and that place, naming the folded finding that gave it;
+// each folded finding keeps its own relation. A removed-line citation of
+// the survivor's own keeps the place its own current code.
+func TestChangeRelationOfAFoldedFinding(t *testing.T) {
+	pin := testPin(domain.PullRequestFile{Path: "a.go", Status: "modified", LinesKnown: true, Lines: [][2]int{{10, 12}}})
+	far := MergedFinding{ID: "review_s002_investigate_1", Evidence: []MergedEvidence{{ID: "f", Kind: "code", Location: &Location{Path: "b.go", StartLine: 3, EndLine: 4}}}}
+	near := MergedFinding{ID: "review_s001_investigate_1", Evidence: []MergedEvidence{{ID: "e", Kind: "code", Location: &Location{Path: "a.go", StartLine: 10, EndLine: 22}}}}
+	survivor := Finding{ID: "review_investigate_1", Locations: []Location{{Path: "a.go", StartLine: 20, EndLine: 22}}, MergedFindings: []MergedFinding{near, far}}
+	r := &Report{Findings: []Finding{survivor}, PullRequest: &PullRequestSection{}, Builder: Builder{Version: "33"}}
+	change := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
+	s := pullRequestSection(r, pin, nil, nil, false, change)
+	f := r.Findings[0]
+	if f.ChangeRelation != RelationOnChangedLines || f.ChangeRelationFrom != near.ID || s.Findings.ChangedLines != 1 || len(s.Items) != 1 || s.Items[0].Path != "a.go" || s.Items[0].Line != 10 {
+		t.Fatalf("relation %q from %q items %+v", f.ChangeRelation, f.ChangeRelationFrom, s.Items)
+	}
+	if f.MergedFindings[0].ChangeRelation != RelationOnChangedLines || f.MergedFindings[1].ChangeRelation != RelationOutsideChange || survivor.MergedFindings[0].ChangeRelation != "" {
+		t.Fatalf("merged relations %+v", f.MergedFindings)
+	}
+	if err := validateChangeRelation(*r, f); err != nil {
+		t.Fatal(err)
+	}
+	// The read check: the source must name a folded finding of that
+	// relation, and no folded finding may be closer than the survivor.
+	for _, bad := range []func(*Finding){
+		func(x *Finding) { x.ChangeRelationFrom = far.ID },
+		func(x *Finding) { x.ChangeRelationFrom = "review_s009_investigate_1" },
+		func(x *Finding) { x.ChangeRelation, x.ChangeRelationFrom = RelationInChangedFile, "" },
+		func(x *Finding) {
+			x.MergedFindings = slices.Clone(x.MergedFindings)
+			x.MergedFindings[1].ChangeRelation = ""
+		},
+	} {
+		x := f
+		bad(&x)
+		if validateChangeRelation(*r, x) == nil {
+			t.Fatalf("accepted %+v", x)
+		}
+	}
+	// Its own place, when it is as close, gives the relation.
+	r.Findings[0] = survivor
+	r.Findings[0].Locations = []Location{{Path: "a.go", StartLine: 11, EndLine: 11}}
+	s = pullRequestSection(r, pin, nil, nil, false, change)
+	if f := r.Findings[0]; f.ChangeRelation != RelationOnChangedLines || f.ChangeRelationFrom != "" || s.Items[0].Line != 11 {
+		t.Fatalf("own place: %q from %q items %+v", f.ChangeRelation, f.ChangeRelationFrom, s.Items)
+	}
+	// Without folded findings the survivor's own place decides; a
+	// removed-line citation puts it on the changed lines at its own place.
+	r.Findings[0] = Finding{ID: "review_investigate_1", Locations: []Location{{Path: "a.go", StartLine: 20, EndLine: 22}}}
+	s = pullRequestSection(r, pin, nil, nil, false, change)
+	if r.Findings[0].ChangeRelation != RelationInChangedFile || s.Findings.ChangedFileOtherLines != 1 || len(s.Items) != 0 {
+		t.Fatalf("relation %q section %+v", r.Findings[0].ChangeRelation, s.Findings)
+	}
+	r.Findings[0].Evidence = []Evidence{{ID: "rm", Kind: EvidenceRemoved, Removed: &RemovedLines{Path: "a.go", StartLine: 30, EndLine: 31, DiffSHA256: strings.Repeat("a", 64)}}}
+	s = pullRequestSection(r, pin, nil, nil, false, change)
+	if r.Findings[0].ChangeRelation != RelationOnChangedLines || s.Findings.ChangedLines != 1 || len(s.Items) != 1 || s.Items[0].Path != "a.go" || s.Items[0].Line != 20 {
+		t.Fatalf("relation %q items %+v", r.Findings[0].ChangeRelation, s.Items)
+	}
+	if s := pullRequestSection(r, pin, nil, nil, false, nil); s.Change != nil {
+		t.Fatal("a report without the change scope has a change block")
 	}
 }

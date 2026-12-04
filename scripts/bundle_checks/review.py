@@ -141,23 +141,26 @@ ROLE_LANGUAGES = ("cpp", "go", "java", "javascript", "python", "rust")
 ROLE_EXAMPLE_LANGUAGES = ("go",)
 
 
-def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES, exploration=False) -> tuple[dict, dict]:
+def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES, exploration=False, change=False) -> tuple[dict, dict]:
     """The review instructions: identity, files and per-role digests (sha256
     over pack.yaml and the role's selected files) for the given in-scope
     ecosystems. exploration adds the direct reading instructions to every
     role's files (reviewpack.WithExploration; only investigate and verify
-    calls explore)."""
+    calls explore); change adds the pull-request change instructions
+    (reviewpack.WithChange; only the investigate, lead follow-up and verify
+    calls of a pull-request run that carry its change context)."""
     pack_file = ROOT / "prompts/review/pack.yaml"
     pack = yaml_file(pack_file)
     ensure(pack["id"] == "review" and pack["status"] == "default" and pack["schema_version"] == "0.2", "review pack identity")
     ensure(tuple(pack["roles"]) == PACK_ROLES, "review roles")
+    ensure(pack.get("exploration") == "exploration.md" and pack.get("change") == "change.md", "review optional instructions")
     ensure(tuple(pack["languages"]) == ROLE_LANGUAGES and all(f == f"languages/{eco}.md" for eco, f in pack["languages"].items()), "review language guides")
     for guide in pack["languages"].values():
         ensure(within_root(pack_file.parent / guide).is_file(), "Missing review prompt: " + guide)
     selected = [pack["languages"][eco] for eco in sorted(set(languages)) if eco in pack["languages"]]
     roles = {}
     for role, file in pack["roles"].items():
-        names = sorted({"pack.yaml", pack["core"], file, pack["domains"], *selected, *(["exploration.md"] if exploration else [])})
+        names = sorted({"pack.yaml", pack["core"], file, pack["domains"], *selected, *(["exploration.md"] if exploration else []), *(["change.md"] if change else [])})
         digest = hashlib.sha256()
         for relative in names:
             path = within_root(pack_file.parent / relative)

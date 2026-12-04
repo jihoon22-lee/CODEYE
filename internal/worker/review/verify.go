@@ -101,10 +101,13 @@ func observedTests(excerpts []record.Excerpt, facts []analysis.ObservedTest) []o
 type verifyInput struct {
 	ObservedTests []observedTestCase `json:"observed_test_cases,omitempty"`
 	Scope         struct {
-		Snapshot    string      `json:"snapshot_manifest_digest"`
-		Subject     string      `json:"subject,omitempty"`
-		Excerpts    excerptList `json:"excerpts"`
-		Limitations []string    `json:"limitations"`
+		Snapshot string `json:"snapshot_manifest_digest"`
+		Subject  string `json:"subject,omitempty"`
+		// Change is the pull request's change context (change.go); absent
+		// from every other request.
+		Change      *changeInput `json:"change,omitempty"`
+		Excerpts    excerptList  `json:"excerpts"`
+		Limitations []string     `json:"limitations"`
 	} `json:"scope"`
 	Contracts    []record.Contract       `json:"contracts"`
 	Observations []record.ObservationRef `json:"observations"`
@@ -270,6 +273,13 @@ func (s *roleStage) verify() analysis.TaskResult {
 		return *r
 	}
 	s.noteUpstream(upstream...)
+	chg := s.changeContext()
+	if chg != nil {
+		s.rec.ChangeContext = changeRef(chg)
+		if !chg.Available() {
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimChangeUnavailable)
+		}
+	}
 	// priors are the records whose evidence this record must carry
 	// unchanged (record.CarriesUpstreamEvidence, checked before the record
 	// is written); a read that serves exactly one of their excerpts is
@@ -386,7 +396,8 @@ func (s *roleStage) verify() analysis.TaskResult {
 	// inside an upstream unit that this request does not resend (a long
 	// unit of another file) still travels, and one inside a unit it does
 	// resend travels as a reference to that unit (requestExcerpts).
-	anchors := slices.DeleteFunc(slices.Clone(withText), func(x record.Excerpt) bool { return !cited[x.ID] })
+	// Removed lines are not in the snapshot: they anchor no expansion.
+	anchors := slices.DeleteFunc(slices.Clone(withText), func(x record.Excerpt) bool { return !cited[x.ID] || x.Kind == record.KindRemoved })
 	extra, lims, err := expandWithin(s.ctx, s.j.Snapshot, normalizedScope(s.j.Scope), anchors, plain, s.secretFiles(), changed,
 		expansionCaps{count: s.limit().expansion, bytes: s.limit().expansionBytes})
 	if err != nil {
@@ -404,7 +415,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 	}
 	declared := slices.Clone(anchors)
 	for _, x := range withText {
-		if contested[x.ID] && !cited[x.ID] {
+		if contested[x.ID] && !cited[x.ID] && x.Kind != record.KindRemoved {
 			declared = append(declared, x)
 		}
 	}
@@ -457,100 +468,133 @@ func (s *roleStage) verify() analysis.TaskResult {
 	if len(s.j.TestEvidence) > 0 {
 		contract += " Use an observed test to assess its cited assertion. State the code inference only; CODEYE reports the recorded outcome separately."
 	}
-	instructions := s.instructions(contract)
+	// A pull request's change context travels at the fullest level with
+	// which every candidate still fits, else at the level with which the
+	// most fit (none last): it never costs a candidate its verification.
+	// The removed lines a candidate cites travel as its excerpts.
+	pack := s.pack
+	levels := []string{record.ChangeLevelNone}
+	if chg.Available() {
+		levels = []string{record.ChangeLevelMap, record.ChangeLevelFiles, record.ChangeLevelCounts, record.ChangeLevelNone}
+	}
+	var focus []string
+	for _, e := range withText {
+		if cited[e.ID] && e.Kind != record.KindRemoved && !slices.Contains(focus, e.Path) {
+			focus = append(focus, e.Path)
+		}
+	}
+	limsBefore := slices.Clone(s.rec.Limitations)
 	var sent []record.Excerpt
 	verified := 0
 	fitted := false
 	omitHashes := false
-	for n := len(candidates); n >= 1 && !fitted; n-- {
-		citedBy := map[string]bool{}
-		for _, c := range candidates[:n] {
-			for _, id := range append(slices.Clone(c.Evidence), contestIDs[c.ID]...) {
-				citedBy[id] = true
-			}
+	var plan changePlan
+	for _, level := range levels {
+		s.rec.Limitations = slices.Clone(limsBefore)
+		plan = s.planChange(chg, level, focus, nil, s.limit().changeBudget())
+		if err := s.useChange(pack, plan); err != nil {
+			s.setEvidence(context)
+			return *s.inputUnavailable()
 		}
-		var ordered []record.Excerpt
-		for _, e := range withText {
-			if citedBy[e.ID] {
-				ordered = append(ordered, e)
-			}
-		}
-		keep := len(ordered)
-		citedFiles := map[string]bool{}
-		for _, e := range ordered {
-			citedFiles[e.Path] = true
-		}
-		add := func(e record.Excerpt) {
-			if !citedBy[e.ID] {
-				ordered = append(ordered, e)
-				citedBy[e.ID] = true
-			}
-		}
-		for _, d := range declarations {
-			if slices.ContainsFunc(ordered[:keep], func(x record.Excerpt) bool { return x.Path == d.Path && d.Start <= x.Start && x.End <= d.End }) {
-				add(d)
-			}
-		}
-		for _, e := range extra {
-			add(e)
-		}
-		for _, e := range withText {
-			if citedFiles[e.Path] && e.End-e.Start+1 > record.MaxCitedLines {
-				add(e)
-			}
-		}
-		for _, e := range withText {
-			if e.End-e.Start+1 <= record.MaxCitedLines {
-				add(e)
-			}
-		}
-		ordered = containedRanges(ordered, cited)
-		if len(ordered) > s.limit().verifyExcerpts {
-			ordered = ordered[:max(keep, s.limit().verifyExcerpts)]
-		}
-		for _, variant := range []struct{ withContracts, omitHashes bool }{
-			{true, false}, {false, false}, {true, true}, {false, true},
-		} {
-			x := in
-			x.Contracts = []record.Contract{}
-			var sentCandidates []record.Candidate
-			sentCandidates, x.Observations, _ = requestObservations(candidates[:n], s.rec.Observations)
-			x.Candidates = withContests(sentCandidates, contests)
-			if variant.withContracts {
-				x.Contracts = contracts
-			}
-			build := func(list []record.Excerpt) ([]byte, error) {
-				y := x
-				y.Scope.Excerpts, y.Scope.Limitations = list, s.rec.Limitations
-				y.ObservedTests = observedTests(list, s.j.TestEvidence)
-				if variant.omitHashes {
-					y.Scope.Limitations = addLim(y.Scope.Limitations, limVerifyHashesOmitted)
+		in.Scope.Change = plan.input
+		instructions := s.instructions(contract)
+		sent, verified, fitted, omitHashes = nil, 0, false, false
+		for n := len(candidates); n >= 1 && !fitted; n-- {
+			citedBy := map[string]bool{}
+			for _, c := range candidates[:n] {
+				for _, id := range append(slices.Clone(c.Evidence), contestIDs[c.ID]...) {
+					citedBy[id] = true
 				}
-				return marshalVerifyInput(y, variant.omitHashes)
 			}
-			list, trimmed, err := s.fitExcerpts(instructions, keep, ordered, build)
-			if errors.Is(err, errTooLarge) {
-				continue
+			var ordered []record.Excerpt
+			for _, e := range withText {
+				if citedBy[e.ID] {
+					ordered = append(ordered, e)
+				}
 			}
-			if err != nil {
-				s.setEvidence(context)
-				return s.inputFailure(err)
+			keep := len(ordered)
+			citedFiles := map[string]bool{}
+			for _, e := range ordered {
+				citedFiles[e.Path] = true
 			}
-			// The budget may have cut the unit a cited range lies in.
-			list = containedRanges(list, cited)
-			if trimmed {
-				s.rec.Limitations = addLim(s.rec.Limitations, limInputTrimmed, limCallersOutside)
+			add := func(e record.Excerpt) {
+				if !citedBy[e.ID] {
+					ordered = append(ordered, e)
+					citedBy[e.ID] = true
+				}
 			}
-			if !variant.withContracts && len(contracts) > 0 {
-				s.rec.Limitations = addLim(s.rec.Limitations, limInputTrimmed, "contracts_outside_verify_input")
+			for _, d := range declarations {
+				if slices.ContainsFunc(ordered[:keep], func(x record.Excerpt) bool { return x.Path == d.Path && d.Start <= x.Start && x.End <= d.End }) {
+					add(d)
+				}
 			}
-			if variant.omitHashes {
-				s.rec.Limitations = addLim(s.rec.Limitations, limVerifyHashesOmitted)
+			for _, e := range extra {
+				add(e)
 			}
-			in, sent, verified, fitted = x, list, n, true
-			omitHashes = variant.omitHashes
+			for _, e := range withText {
+				if citedFiles[e.Path] && e.End-e.Start+1 > record.MaxCitedLines {
+					add(e)
+				}
+			}
+			for _, e := range withText {
+				if e.End-e.Start+1 <= record.MaxCitedLines {
+					add(e)
+				}
+			}
+			ordered = containedRanges(ordered, cited)
+			if len(ordered) > s.limit().verifyExcerpts {
+				ordered = ordered[:max(keep, s.limit().verifyExcerpts)]
+			}
+			for _, variant := range []struct{ withContracts, omitHashes bool }{
+				{true, false}, {false, false}, {true, true}, {false, true},
+			} {
+				x := in
+				x.Contracts = []record.Contract{}
+				var sentCandidates []record.Candidate
+				sentCandidates, x.Observations, _ = requestObservations(candidates[:n], s.rec.Observations)
+				x.Candidates = withContests(sentCandidates, contests)
+				if variant.withContracts {
+					x.Contracts = contracts
+				}
+				build := func(list []record.Excerpt) ([]byte, error) {
+					y := x
+					y.Scope.Excerpts, y.Scope.Limitations = list, s.rec.Limitations
+					y.ObservedTests = observedTests(list, s.j.TestEvidence)
+					if variant.omitHashes {
+						y.Scope.Limitations = addLim(y.Scope.Limitations, limVerifyHashesOmitted)
+					}
+					return marshalVerifyInput(y, variant.omitHashes)
+				}
+				list, trimmed, err := s.fitExcerpts(instructions, keep, ordered, build)
+				if errors.Is(err, errTooLarge) {
+					continue
+				}
+				if err != nil {
+					s.setEvidence(context)
+					return s.inputFailure(err)
+				}
+				// The budget may have cut the unit a cited range lies in.
+				list = containedRanges(list, cited)
+				if trimmed {
+					s.rec.Limitations = addLim(s.rec.Limitations, limInputTrimmed, limCallersOutside)
+				}
+				if !variant.withContracts && len(contracts) > 0 {
+					s.rec.Limitations = addLim(s.rec.Limitations, limInputTrimmed, "contracts_outside_verify_input")
+				}
+				if variant.omitHashes {
+					s.rec.Limitations = addLim(s.rec.Limitations, limVerifyHashesOmitted)
+				}
+				in, sent, verified, fitted = x, list, n, true
+				omitHashes = variant.omitHashes
+				break
+			}
+		}
+		if plan.level == record.ChangeLevelNone || (fitted && verified == len(candidates)) {
 			break
 		}
+	}
+	if chg.Available() {
+		s.recordChange(plan)
 	}
 	if !fitted {
 		s.setEvidence(context)
@@ -626,7 +670,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 		if err != nil {
 			return *s.inputUnavailable()
 		}
-		text := instructions
+		text := s.instructions(contract)
 		if repair != nil {
 			text += s.verifyRepairText()
 		}

@@ -97,8 +97,17 @@ func TestFoldTakesOnlyOneDefectOfTwoScopes(t *testing.T) {
 		"judged by a person":          foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 10, 20),
 		"candidate cited a document":  foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 10, 20),
 		"tool finding on those lines": foldFinding("fnd_0001", "error_handling", ValidationSupported, "medium", "a.go", 10, 20),
+		"cites removed lines":         foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 10, 20),
 	}
-	x := distinct["linked observation"]
+	// A finding that cites lines a pull request removed keeps them: it does
+	// not fold, whichever side it would be on.
+	x := distinct["cites removed lines"]
+	x.Evidence = append(slices.Clone(x.Evidence), Evidence{ID: "rm", Kind: EvidenceRemoved, Removed: &RemovedLines{Path: "a.go", StartLine: 15, EndLine: 16, DiffSHA256: strings.Repeat("b", 64)}})
+	distinct["cites removed lines"] = x
+	if got := fold(x, base); len(got) != 2 || got[0].MergedFindings != nil || got[1].MergedFindings != nil {
+		t.Fatalf("a finding citing removed lines folded: %+v", got)
+	}
+	x = distinct["linked observation"]
 	x.ObservationIDs = []string{"obs_1"}
 	distinct["linked observation"] = x
 	x = distinct["lead refinement"]

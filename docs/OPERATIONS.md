@@ -425,6 +425,12 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
    systemd 사용자 unit으로 운영하면 unit에 실행 파일 절대 경로가 저장된다. `"$new/codeye" service install --config "$config"`가 기존 unit을 새 경로로 갱신하며 이전 unit이 다른 실행 파일을 가리켰으면 경고한다. 그다음 `systemctl --user restart codeye`를 실행한다. 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다. [사용자 서비스](#사용자-서비스)
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
+**PR 설명을 고정한 run과 이전 배포판.** 보고서 생성기 33부터 controller는 pull request run을 고정할 때 PR 설명을 run의 고정 기록(`runs.pull_request` JSON)에 `body`(잘렸으면 `body_truncated`)로 함께 저장한다([PR 변경 내용](REVIEW.md#pr-변경-내용)). 이보다 이전 배포판의 controller는 이 기록을 모르는 필드를 거절하는 엄격한 디코더(`domain.ParsePullRequest`)로 읽으므로, 설명이 비어 있지 않은 PR run의 고정 기록을 읽지 못한다. 그 controller에서는 그런 run이 대기 중이면 노드에 배정되지 않고 대기열에 남는다(claim). 작업은 끝났지만 보고서를 아직 게시하지 않은 run은 게시가 `invalid`로 실패한다. 결과 댓글은 게시 대기 목록을 읽는 단계가 오류로 끝나므로 그 run뿐 아니라 같은 때 대기 중인 다른 PR run의 댓글도 게시되지 않는다. run 조회(`GET /runs/{id}`)와 댓글 미리보기처럼 고정 기록을 읽는 요청도 그 run에서 오류로 끝난다. 이미 게시한 보고서 리비전의 내용은 바뀌지 않는다. 설명이 비어 있는 PR run과 PR이 아닌 run은 영향이 없다. 노드에서 계산한 변경 문맥(`change_context`)이 든 검토 기록은 controller가 그 기록을 읽는다고 알린 run에서만 생기므로(`change_context` 표지), 섞인 판 사이에서는 문제가 되지 않는다. DB 변경을 담지 않은 판이라 migration 없이 이전 실행 파일로 되돌릴 수는 있지만, 위 run을 다시 읽어야 하면 되돌리기 전에 대기 중인 PR run을 끝내거나 취소하고, 백업한 뒤 다음처럼 두 필드를 지운다. 지운 run의 설명은 복구되지 않는다(이미 만든 보고서는 그대로다).
+
+```sql
+UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pull_request ? 'body';
+```
+
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB는 이전 바이너리가 읽지 못할 수 있다. 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
 **controller를 먼저 올린다.** 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 새 배포판으로 올리고 노드를 그 뒤에 올린다. controller는 claim 응답의 `job.source_excerpt_editions`로 자기 보고서 생성기가 읽는 표시용 발췌 묶음의 판을 알린다. 워커는 거기에 있는 판만 쓰고, 이 필드가 없는 이전 controller에는 이전 판(창 128개 이하)만 쓴다. 그래서 새 노드가 이전 controller에 붙어도 발췌가 사라지지 않는다. 반대로 controller만 이전 배포판으로 되돌리면 새 판의 묶음은 읽지 못한다. 그런 보고서에는 일반 한계 `controller_holds_no_snapshot_bytes`가 아니라 `source_excerpts_unreadable:<이유>`가 붙는다(`edition_unknown`은 워커가 더 새것이라는 뜻이다). [근거 발췌](REPORT.md#근거-발췌와-문서-대조)

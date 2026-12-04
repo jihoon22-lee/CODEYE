@@ -67,3 +67,29 @@ func TestChangedItemsLeaveOutHypothesesAboutNonShippedPaths(t *testing.T) {
 		t.Fatalf("listed %+v", findings)
 	}
 }
+
+// The findings on the changed (or removed) lines come first: a supported
+// finding in a changed file whose lines GitHub did not list follows an
+// unreviewed one on the changed lines; the class and severity order the
+// rest.
+func TestChangedItemsListTheChangedLinesFirst(t *testing.T) {
+	r := &report.Report{}
+	s := &report.PullRequestSection{}
+	add := func(id, severity, validation, scope string) {
+		r.Findings = append(r.Findings, report.Finding{ID: id, Severity: severity, Validation: validation, Disposition: "open"})
+		s.Items = append(s.Items, report.PullRequestItem{Kind: "finding", ID: id, Scope: scope, Path: "a.go", Line: 1})
+	}
+	add("file_supported", "critical", report.ValidationSupported, report.ScopeChangedFile)
+	add("lines_unreviewed", "low", report.ValidationUnreviewed, report.ScopeChangedLines)
+	add("lines_supported", "medium", report.ValidationSupported, report.ScopeChangedLines)
+	add("file_unreviewed", "high", report.ValidationUnreviewed, report.ScopeChangedFile)
+	findings, _ := changedItems(r, s)
+	var got []string
+	for _, f := range findings {
+		got = append(got, f.f.ID)
+	}
+	want := []string{"lines_supported", "lines_unreviewed", "file_supported", "file_unreviewed"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("listed %v, want %v", got, want)
+	}
+}

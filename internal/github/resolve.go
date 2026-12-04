@@ -69,6 +69,12 @@ func resolveInfo(ctx context.Context, c *Client, host, repository string, number
 	if p.State != "closed" {
 		p.State = "open"
 	}
+	if info.Body != nil {
+		// The description travels to the review as the author's claim
+		// (docs/REVIEW.md#pr-변경-내용); a long one keeps its start.
+		p.Body = clip(*info.Body, domain.MaxPullRequestBody)
+		p.BodyTruncated = p.Body != "" && p.Body != strings.ToValidUTF8(*info.Body, "")
+	}
 	if info.Head.Repo != nil && domain.ValidRepositoryName(info.Head.Repo.FullName) {
 		p.HeadRepository = info.Head.Repo.FullName
 	}

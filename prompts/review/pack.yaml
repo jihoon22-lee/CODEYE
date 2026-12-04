@@ -1,5 +1,5 @@
 id: review
-version: 2.12.0
+version: 2.13.0
 schema_version: '0.2'
 language: ko
 status: default
@@ -16,6 +16,7 @@ roles:
   contract: contract.md
 domains: domains.md
 exploration: exploration.md
+change: change.md
 languages:
   cpp: languages/cpp.md
   go: languages/go.md

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { sourceEvidenceURL, type AnalysisReport, type Finding, type GoTestFailure, type Observation } from './analysisReport';
+import { sourceEvidenceURL, type AnalysisReport, type ChangeScope, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
@@ -473,6 +473,21 @@ function pick(findings: Finding[], ids: string[]) {
 // The overview's comparison opens by itself when the address asks for it (a trend link).
 const COMPARISON_REVEAL = { id: 'comparison' };
 
+// ChangeScopeNote says what the AI review of a pull-request run saw of the
+// change (docs/REPORT.md#변경-범위).
+function ChangeScopeNote({ scope }: { scope: ChangeScope }) {
+  return (
+    <div className="small" data-change-scope={scope.state}>
+      <strong>{t.changeScope.title}</strong>{' '}
+      {scope.state === 'computed'
+        ? t.changeScope.computed(scope.mergeBase!.slice(0, 7), scope.files, scope.added, scope.removed, t.changeScope.levels[scope.level!] ?? scope.level!,
+          t.changeScope.descriptions[scope.description!] ?? scope.description!, scope.removedBlocks)
+        : scope.state === 'unavailable' ? t.changeScope.unavailable(scope.unavailable!) : t.changeScope.notRecorded}
+      {scope.limitations.length > 0 && <> {t.changeScope.limits(scope.limitations.map(explainReason).join('; '))}</>}
+    </div>
+  );
+}
+
 export function SectionedReport({ report, sections, history, links, comparison = false }: { report: AnalysisReport; sections: Sections; history?: ReportHistory; links?: FindingLinks; comparison?: boolean }) {
   // Sections the overview points at start open; the rest stay collapsed.
   const [open, setOpen] = useState<Set<string>>(() => new Set(sections.attention.map((a) => a.section)));
@@ -850,6 +865,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
       <>
         <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>
         {cr.mergedFindings > 0 && <p className="small" data-merged-total={cr.mergedFindings}>{t.mergedTotal(cr.mergedFindings)}</p>}
+        {report.changeScope && <ChangeScopeNote scope={report.changeScope} />}
         <h6>{t.codeReading.results}</h6>
         <FindingList findings={[...reviewFirst, ...reviewRest, ...reviewSecondary]} history={history} empty={hasCodeReview ? t.codeReading.none : t.codeReading.noEvidence} reveal={findingTarget} groupByCategory={false} inspect={tabbed} />
         <ReportCodeStrengths review={cr} includesCode={report.includesCode !== false} id={id} />

@@ -1,11 +1,13 @@
 package report
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // Pull-request focus (docs/REPORT.md#pull-request-보고서, builder 9): a run of a
@@ -73,6 +75,209 @@ type PullRequestSection struct {
 	// Items are the findings and tool diagnostics in the changes (changed
 	// lines, or changed files without line information), findings first.
 	Items []PullRequestItem `json:"items"`
+	// Change is what the AI review saw of the change itself (builder
+	// ChangeScopeSince on; docs/REPORT.md#변경-범위).
+	Change *PullRequestChange `json:"change,omitempty"`
+}
+
+// Relations of a finding to a pull request's change (Finding.ChangeRelation).
+const (
+	// RelationOnChangedLines: on a line the pull request adds or changes, or
+	// citing lines it removed.
+	RelationOnChangedLines = "on_changed_lines"
+	// RelationInChangedFile: in a file the pull request changes, on other
+	// lines or where the changed lines are not known.
+	RelationInChangedFile = "in_changed_file"
+	// RelationOutsideChange: in a file the pull request does not change.
+	RelationOutsideChange = "outside_change"
+)
+
+// EvidenceRemoved is the kind of a finding's removed-code evidence.
+const EvidenceRemoved = "removed"
+
+// changeRelationOf is the relation of a finding in the given scope (the
+// rule Build applies; rules.changeRelation).
+func changeRelationOf(scope string) string {
+	switch scope {
+	case ScopeChangedLines:
+		return RelationOnChangedLines
+	case ScopeChangedFile, ScopeChangedFileOtherLines:
+		return RelationInChangedFile
+	}
+	return RelationOutsideChange
+}
+
+// relationRank orders relations: the first is the closest to the change.
+func relationRank(rel string) int {
+	switch rel {
+	case RelationOnChangedLines:
+		return 0
+	case RelationInChangedFile:
+		return 1
+	case RelationOutsideChange:
+		return 2
+	}
+	return 3
+}
+
+// States of PullRequestChange.
+const (
+	// ChangeComputed: the node computed the change from the merge base.
+	ChangeComputed = "computed"
+	// ChangeUnavailable: the node could not (Unavailable names why); the
+	// review saw no change content.
+	ChangeUnavailable = "unavailable"
+	// ChangeNotRecorded: no accepted review record states a change context
+	// (a node that predates it, or no AI review request).
+	ChangeNotRecorded = "not_recorded"
+)
+
+// PullRequestChange is what the AI review saw of a pull request's change,
+// from the change contexts its accepted review records state.
+type PullRequestChange struct {
+	State       string `json:"state"`
+	Unavailable string `json:"unavailable,omitempty"`
+	// MergeBase and DiffSHA256 identify the diff (state computed).
+	MergeBase    string `json:"merge_base,omitempty"`
+	DiffSHA256   string `json:"diff_sha256,omitempty"`
+	FilesChanged int    `json:"files_changed"`
+	LinesAdded   int    `json:"lines_added"`
+	LinesRemoved int    `json:"lines_removed"`
+	// Level is the least change context a review request carried (full, map,
+	// files, counts or none); FilesListed the most files one listed.
+	Level       string `json:"level,omitempty"`
+	FilesListed int    `json:"files_listed"`
+	// Description is whether the requests carried the title and description
+	// (sent, truncated, withheld or none).
+	Description string `json:"description,omitempty"`
+	// RemovedBlocks counts the blocks of removed lines the requests carried.
+	RemovedBlocks int `json:"removed_blocks"`
+	// Limitations are the records' change limitations, sorted.
+	Limitations []string `json:"limitations"`
+}
+
+// changeLimitations are the record limitations about the change context.
+var changeLimitations = map[string]bool{record.LimChangeUnavailable: true, record.LimChangeTrimmed: true, record.LimChangeOmitted: true,
+	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true, record.LimRemovedPatternScreened: true,
+	// What the node could not keep of the diff (internal/worker/source).
+	"change_files_truncated": true, "change_hunks_not_computed": true, "change_removed_lines_not_kept": true}
+
+// pullRequestChange joins the change contexts of the accepted review
+// records: the least level and the most files any request carried, the
+// description state that says the most, the distinct removed blocks and the
+// change limitations.
+func pullRequestChange(recs []*record.Record) *PullRequestChange {
+	c := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
+	blocks := map[record.RemovedBlock]bool{}
+	descRank := map[string]int{"": 0, record.DescriptionNone: 1, record.DescriptionSent: 2, record.DescriptionTruncated: 3, record.DescriptionWithheld: 4}
+	for _, rec := range recs {
+		ref := rec.ChangeContext
+		if ref == nil {
+			continue
+		}
+		for _, l := range rec.Limitations {
+			if l == record.LimRemovedWithheld && len(ref.RemovedWithheld) > 0 {
+				// The reasons: removed_lines_withheld:<reason>.
+				for _, why := range ref.RemovedWithheld {
+					if x := l + ":" + why; !slices.Contains(c.Limitations, x) {
+						c.Limitations = append(c.Limitations, x)
+					}
+				}
+				continue
+			}
+			if changeLimitations[l] && !slices.Contains(c.Limitations, l) {
+				c.Limitations = append(c.Limitations, l)
+			}
+		}
+		if ref.Unavailable != "" {
+			if c.State != ChangeComputed {
+				c.State, c.Unavailable = ChangeUnavailable, ref.Unavailable
+			}
+			continue
+		}
+		if c.State != ChangeComputed {
+			*c = PullRequestChange{State: ChangeComputed, MergeBase: ref.MergeBase, DiffSHA256: ref.Digest, FilesChanged: ref.Files, LinesAdded: ref.Added, LinesRemoved: ref.Removed,
+				Level: ref.Level, Limitations: c.Limitations}
+		}
+		if record.ChangeLevelRank(ref.Level) > record.ChangeLevelRank(c.Level) {
+			c.Level = ref.Level
+		}
+		c.FilesListed = max(c.FilesListed, ref.FilesListed)
+		if descRank[ref.Description] > descRank[c.Description] {
+			c.Description = ref.Description
+		}
+		for _, b := range ref.RemovedBlocks {
+			blocks[b] = true
+		}
+	}
+	c.RemovedBlocks = len(blocks)
+	sort.Strings(c.Limitations)
+	return c
+}
+
+// validPullRequestChange checks the shape of a stored change block.
+func validPullRequestChange(c PullRequestChange) bool {
+	counts := c.FilesChanged >= 0 && c.LinesAdded >= 0 && c.LinesRemoved >= 0 && c.FilesListed >= 0 && c.RemovedBlocks >= 0 && c.FilesListed <= c.FilesChanged
+	if c.Limitations == nil || !slices.IsSorted(c.Limitations) {
+		return false
+	}
+	for _, l := range c.Limitations {
+		if !codePattern.MatchString(l) {
+			return false
+		}
+	}
+	switch c.State {
+	case ChangeComputed:
+		return counts && domain.ValidObjectID(c.MergeBase) && hex64.MatchString(c.DiffSHA256) && c.Unavailable == "" && record.ChangeLevelRank(c.Level) >= 0 &&
+			slices.Contains([]string{record.DescriptionSent, record.DescriptionTruncated, record.DescriptionNone, record.DescriptionWithheld}, c.Description)
+	case ChangeUnavailable:
+		return codePattern.MatchString(c.Unavailable) && c.MergeBase == "" && c.DiffSHA256 == "" && c.Level == "" && c.Description == "" &&
+			c.FilesChanged == 0 && c.LinesAdded == 0 && c.LinesRemoved == 0 && c.FilesListed == 0 && c.RemovedBlocks == 0
+	case ChangeNotRecorded:
+		return c.Unavailable == "" && c.MergeBase == "" && c.DiffSHA256 == "" && c.Level == "" && c.Description == "" &&
+			c.FilesChanged == 0 && c.LinesAdded == 0 && c.LinesRemoved == 0 && c.FilesListed == 0 && c.RemovedBlocks == 0
+	}
+	return false
+}
+
+// validRemovedLines checks the place of removed-code evidence.
+func validRemovedLines(x RemovedLines) bool {
+	return domain.ValidateEvidencePath(x.Path) == nil && x.StartLine >= 1 && x.EndLine >= x.StartLine && hex64.MatchString(x.DiffSHA256)
+}
+
+// validateChangeRelation checks a finding's relation and removed-code
+// evidence against the report's builder: both from ChangeScopeSince on,
+// the relation exactly on a pull-request report's findings.
+func validateChangeRelation(r Report, f Finding) error {
+	since := builderAtLeast(r.Builder.Version, ChangeScopeSince)
+	if !since && slices.ContainsFunc(f.Evidence, func(e Evidence) bool { return e.Kind == EvidenceRemoved }) {
+		return invalidf("finding %s has removed evidence before builder %d", f.ID, ChangeScopeSince)
+	}
+	want := since && r.PullRequest != nil
+	if want != (f.ChangeRelation != "") || (want && relationRank(f.ChangeRelation) > 2) {
+		return invalidf("finding %s change relation is invalid", f.ID)
+	}
+	// Each folded finding has its own relation; the finding's is the
+	// strongest of them and its own, and names the folded finding that gave
+	// it when its own place did not.
+	from := f.ChangeRelationFrom == ""
+	for _, m := range f.MergedFindings {
+		if want != (m.ChangeRelation != "") || (want && (relationRank(m.ChangeRelation) > 2 || relationRank(m.ChangeRelation) < relationRank(f.ChangeRelation))) {
+			return invalidf("finding %s: merged finding %s change relation is invalid", f.ID, m.ID)
+		}
+		if m.ID == f.ChangeRelationFrom && m.ChangeRelation == f.ChangeRelation {
+			from = true
+		}
+	}
+	if !from || (!want && f.ChangeRelationFrom != "") {
+		return invalidf("finding %s change relation source is invalid", f.ID)
+	}
+	return nil
+}
+
+// citesRemoved reports a finding that cites lines the pull request removed.
+func citesRemoved(f Finding) bool {
+	return slices.ContainsFunc(f.Evidence, func(e Evidence) bool { return e.Kind == EvidenceRemoved })
 }
 
 // PullRequestReview says how much of the pull request the model saw.
@@ -168,7 +373,11 @@ func scopeRank(s string) int {
 // pullRequestSection builds the section of a pull-request run (nil
 // otherwise). sent are the snapshot paths the model review records show as
 // sent, reviewRan whether the run sent the model a request (modelRequested).
-func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[string]string, sent map[string]bool, reviewRan bool) *PullRequestSection {
+//
+// change is what the review records state of the change (pullRequestChange);
+// with it, each finding gets its relation to the change, and a finding that
+// cites lines the pull request removed is on its changed lines.
+func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[string]string, sent map[string]bool, reviewRan bool, change *PullRequestChange) *PullRequestSection {
 	if pin == nil {
 		return nil
 	}
@@ -214,12 +423,45 @@ func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[strin
 		s.Review.NotSentTotal = len(notSent)
 		s.Review.NotSent = append(s.Review.NotSent, notSent[:min(len(notSent), maxNotSentListed)]...)
 	}
-	for _, f := range r.Findings {
+	s.Change = change
+	for i, f := range r.Findings {
 		best, path, line := ScopeElsewhere, "", 0
 		for _, l := range f.Locations {
 			if sc := idx.scope(l.Path, l.StartLine, l.EndLine); path == "" || scopeRank(sc) < scopeRank(best) {
 				best, path, line = sc, l.Path, l.StartLine
 			}
+		}
+		if change != nil && citesRemoved(f) {
+			// Removed lines are changed lines; the place stays the finding's
+			// own current code.
+			best = ScopeChangedLines
+		}
+		if change != nil {
+			// The folded findings keep their own relation; the one that stays
+			// takes the strongest, and its place, naming the folded finding
+			// that gave it.
+			from := ""
+			merged := slices.Clone(f.MergedFindings)
+			for k, m := range merged {
+				mbest, mpath, mline := ScopeElsewhere, "", 0
+				for _, e := range m.Evidence {
+					if e.Location == nil {
+						continue
+					}
+					if sc := idx.scope(e.Location.Path, e.Location.StartLine, e.Location.EndLine); mpath == "" || scopeRank(sc) < scopeRank(mbest) {
+						mbest, mpath, mline = sc, e.Location.Path, e.Location.StartLine
+					}
+				}
+				merged[k].ChangeRelation = changeRelationOf(mbest)
+				if relationRank(changeRelationOf(mbest)) < relationRank(changeRelationOf(best)) {
+					best, path, line, from = mbest, mpath, mline, m.ID
+				}
+			}
+			if merged != nil {
+				r.Findings[i].MergedFindings = merged
+			}
+			r.Findings[i].ChangeRelation = changeRelationOf(best)
+			r.Findings[i].ChangeRelationFrom = from
 		}
 		s.Findings.add(best)
 		if best == ScopeChangedLines || best == ScopeChangedFile {
@@ -243,11 +485,22 @@ func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[strin
 	return s
 }
 
-// validPullRequestSection checks the section's own consistency.
-func validPullRequestSection(r Report) error {
+// validPullRequestSection checks the section's own consistency; at build
+// time also that each finding's relation is the one the rules give its
+// scope.
+func validPullRequestSection(r Report, x *rules) error {
 	s := r.PullRequest
 	if s == nil {
 		return nil
+	}
+	since := builderAtLeast(r.Builder.Version, ChangeScopeSince)
+	if since != (s.Change != nil) || (s.Change != nil && !validPullRequestChange(*s.Change)) {
+		return invalidf("pull_request change is invalid")
+	}
+	if x.built() && since {
+		if err := validChangeRelations(r, x); err != nil {
+			return err
+		}
 	}
 	switch {
 	case s.Number < 1 || !domain.ValidObjectID(s.BaseSHA) || !domain.ValidObjectID(s.HeadSHA) || s.Items == nil || s.Review.NotSent == nil:
@@ -315,7 +568,34 @@ func pullRequestParas(r Report, l Locale) []string {
 		out = append(out, l.Label("pr.basis_files"))
 	}
 	out = append(out, tf(l, "pr.counts", s.Findings.InChanges(), s.Observations.InChanges(), s.Findings.PreExisting(), s.Observations.PreExisting()))
+	out = append(out, changeParas(s.Change, l)...)
 	return append(out, l.Label("pr.depth"))
+}
+
+// changeParas are the sentences of the change scope block: what the review
+// saw of the change, and its limitations. Nothing before ChangeScopeSince.
+func changeParas(c *PullRequestChange, l Locale) []string {
+	if c == nil {
+		return nil
+	}
+	var out []string
+	switch c.State {
+	case ChangeComputed:
+		out = append(out, tf(l, "pr.change_computed", short(c.MergeBase), c.FilesChanged, c.LinesAdded, c.LinesRemoved,
+			lab(l, "pr.level", c.Level), lab(l, "pr.description", c.Description), c.RemovedBlocks))
+	case ChangeUnavailable:
+		out = append(out, tf(l, "pr.change_unavailable", c.Unavailable))
+	default:
+		out = append(out, l.Label("pr.change_not_recorded"))
+	}
+	if len(c.Limitations) > 0 {
+		var names []string
+		for _, code := range c.Limitations {
+			names = append(names, l.Code(code))
+		}
+		out = append(out, tf(l, "pr.change_limits", strings.Join(names, "; ")))
+	}
+	return out
 }
 
 // modelRequested is whether any recorded review call carried a request. A
@@ -328,4 +608,45 @@ func modelRequested(calls []ReviewCall) bool {
 		}
 	}
 	return false
+}
+
+// validChangeRelations checks, at build time, that the findings' relations
+// follow the section: every finding listed in the changes has the relation
+// the rules give its scope, and the relations count as the section's scope
+// counts map.
+func validChangeRelations(r Report, x *rules) error {
+	s := r.PullRequest
+	byID := map[string]string{}
+	got := map[string]int{}
+	for _, f := range r.Findings {
+		byID[f.ID] = f.ChangeRelation
+		got[f.ChangeRelation]++
+	}
+	for _, it := range s.Items {
+		if it.Kind == "finding" && byID[it.ID] != x.changeRelation(it.Scope) {
+			return invalidf("finding %s relation does not follow its scope", it.ID)
+		}
+	}
+	want := map[string]int{}
+	for scope, n := range map[string]int{ScopeChangedLines: s.Findings.ChangedLines, ScopeChangedFile: s.Findings.ChangedFile,
+		ScopeChangedFileOtherLines: s.Findings.ChangedFileOtherLines, ScopeElsewhere: s.Findings.Elsewhere} {
+		want[x.changeRelation(scope)] += n
+	}
+	for _, rel := range []string{RelationOnChangedLines, RelationInChangedFile, RelationOutsideChange} {
+		if got[rel] != want[rel] {
+			return invalidf("finding relations do not count as the pull_request section")
+		}
+	}
+	return nil
+}
+
+// acceptedRecords are the review records the report keeps, in task order.
+func acceptedRecords(states map[string]*taskState) []*record.Record {
+	var out []*record.Record
+	for _, k := range reviewRecordKeys(states) {
+		if st := states[k]; reviewAccepted(st) || verifyIncomplete(k, st) {
+			out = append(out, st.reviewResult.Record)
+		}
+	}
+	return out
 }

@@ -319,10 +319,13 @@ type leadInput struct {
 
 type leadsInput struct {
 	Scope struct {
-		Snapshot    string      `json:"snapshot_manifest_digest"`
-		Subject     string      `json:"subject,omitempty"`
-		Excerpts    excerptList `json:"excerpts"`
-		Limitations []string    `json:"limitations"`
+		Snapshot string `json:"snapshot_manifest_digest"`
+		Subject  string `json:"subject,omitempty"`
+		// Change is the pull request's change totals and description
+		// (change.go); absent from every other request.
+		Change      *changeInput `json:"change,omitempty"`
+		Excerpts    excerptList  `json:"excerpts"`
+		Limitations []string     `json:"limitations"`
 	} `json:"scope"`
 	Leads      []leadInput            `json:"leads"`
 	Candidates []record.CandidateText `json:"candidates"`
@@ -415,6 +418,21 @@ func (s *roleStage) leadsFollowup(inv record.Record, upstream []record.Upstream)
 			resolved = append(resolved, l)
 		}
 	}
+	// A pull request's follow-up carries the change totals and description
+	// (the removed lines its candidates cite travel as their excerpts).
+	var plan changePlan
+	if chg := s.changeContext(); chg != nil {
+		s.rec.ChangeContext = changeRef(chg)
+		if !chg.Available() {
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimChangeUnavailable)
+		} else {
+			plan = s.planChange(chg, record.ChangeLevelCounts, nil, nil, s.limit().changeBudget())
+			if err := s.useChange(s.pack, plan); err != nil {
+				return *s.inputUnavailable()
+			}
+			s.recordChange(plan)
+		}
+	}
 	instructions := s.instructions(leadsContract + s.subjectContract())
 	// The request fits the budget with its first n resolved leads; a lead
 	// that does not fit is not sent (review_input_trimmed).
@@ -431,7 +449,7 @@ func (s *roleStage) leadsFollowup(inv record.Record, upstream []record.Upstream)
 			return *s.inputUnavailable()
 		}
 		in = leadsInput{Candidates: []record.CandidateText{}}
-		in.Scope.Snapshot, in.Scope.Subject, in.Scope.Excerpts = s.j.Snapshot.Digest, s.subject(), withText
+		in.Scope.Snapshot, in.Scope.Subject, in.Scope.Excerpts, in.Scope.Change = s.j.Snapshot.Digest, s.subject(), withText, plan.input
 		in.Scope.Limitations = nonNilList(addLim(nil, s.rec.Limitations...))
 		if n < len(resolved) {
 			in.Scope.Limitations = addLim(in.Scope.Limitations, limInputTrimmed)

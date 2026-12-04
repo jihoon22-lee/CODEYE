@@ -43,6 +43,17 @@ type GitOptions struct {
 	// not serve it the acquisition fails with ErrUnstable.
 	PullRequest int
 	ExpectSHA   string
+	// BaseSHA, with PullRequest, is the pinned base commit: after the
+	// snapshot is extracted the acquisition computes the pull request's
+	// change context (change.go), which never fails the acquisition except
+	// where a git process's cleanup is unconfirmed.
+	BaseSHA string
+	// ChangeHistoryDepths overrides DefaultChangeHistoryDepths (tests).
+	ChangeHistoryDepths []int
+	// ChangeTimeout and ChangeHistoryBytes override the change context's
+	// own time and size budgets (changeBudget; tests).
+	ChangeTimeout      time.Duration
+	ChangeHistoryBytes int64
 }
 type capWriter struct {
 	data     []byte
@@ -91,6 +102,75 @@ func dirSize(dir string) int64 {
 // run executes git. A deadline, cancellation or fetch-size stop is reported as
 // ErrRecoveryRequired (child-process cleanup is not confirmed); a size stop also wraps ErrLimit.
 func (g gitRunner) run(ctx context.Context, input io.Reader, max int64, args ...string) ([]byte, error) {
+	var over func() bool
+	if g.fetchLimit > 0 {
+		over = func() bool { return dirSize(g.repo) > g.fetchLimit }
+	}
+	o := g.exec(ctx, input, max, over, args...)
+	if o.sizeStop {
+		return nil, errors.Join(ErrLimit, ErrRecoveryRequired)
+	}
+	if o.ctxErr != nil || o.waitDelay {
+		return nil, ErrRecoveryRequired
+	}
+	if o.overflow {
+		return nil, ErrLimit
+	}
+	if o.err != nil {
+		return nil, gitFailure(o.stderr)
+	}
+	return o.out, nil
+}
+
+// Stops of a change-context step (computeChange) by its own budget, after
+// its process group was killed and confirmed gone.
+var (
+	errChangeSize = errors.New("change step passed its size budget")
+	errChangeTime = errors.New("change step passed its time budget")
+)
+
+// runChange executes one step of the change context under step (a context
+// with the change context's own deadline, derived from the acquisition's
+// ctx) and its own size budget (over). A stop by either budget ends as
+// errChangeSize or errChangeTime when the stopped process group is
+// confirmed gone (processGroupGone), so the acquisition keeps its snapshot;
+// unconfirmed, or a stop of the acquisition itself (ctx), is
+// ErrRecoveryRequired as for every other git command.
+func (g gitRunner) runChange(ctx, step context.Context, over func() bool, input io.Reader, max int64, args ...string) ([]byte, error) {
+	o := g.exec(step, input, max, over, args...)
+	if o.sizeStop || o.ctxErr != nil || o.waitDelay {
+		if ctx.Err() != nil || o.waitDelay || !processGroupGone(o.pid) {
+			return nil, ErrRecoveryRequired
+		}
+		if o.sizeStop {
+			return nil, errChangeSize
+		}
+		return nil, errChangeTime
+	}
+	if o.overflow {
+		return nil, ErrLimit
+	}
+	if o.err != nil {
+		return nil, gitFailure(o.stderr)
+	}
+	return o.out, nil
+}
+
+// gitOutcome is how one git command ended.
+type gitOutcome struct {
+	out, stderr []byte
+	err         error
+	// overflow: stdout passed max; sizeStop: over stopped the command;
+	// waitDelay: its output pipes stayed open after it exited (a descendant
+	// survived); ctxErr: the command context ended (deadline or
+	// cancellation, the size stop included).
+	overflow, sizeStop, waitDelay bool
+	ctxErr                        error
+	pid                           int
+}
+
+// exec runs git under ctx; over, polled while it runs, stops it.
+func (g gitRunner) exec(ctx context.Context, input io.Reader, max int64, over func() bool, args ...string) (o gitOutcome) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policy := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "core.hooksPath=" + filepath.Join(g.home, "hooks"), "-c", "fetch.recurseSubmodules=false", "-c", "transfer.fsckObjects=true", "-c", "fetch.fsckObjects=true",
@@ -124,9 +204,9 @@ func (g gitRunner) run(ctx context.Context, input io.Reader, max int64, args ...
 	stderr := &capWriter{limit: 8192}
 	cmd.Stdout = out
 	cmd.Stderr = stderr
-	var over atomic.Bool
+	var stopped atomic.Bool
 	done := make(chan struct{})
-	if g.fetchLimit > 0 {
+	if over != nil {
 		go func() {
 			ticker := time.NewTicker(200 * time.Millisecond)
 			defer ticker.Stop()
@@ -135,8 +215,8 @@ func (g gitRunner) run(ctx context.Context, input io.Reader, max int64, args ...
 				case <-done:
 					return
 				case <-ticker.C:
-					if dirSize(g.repo) > g.fetchLimit {
-						over.Store(true)
+					if over() {
+						stopped.Store(true)
 						cancel()
 						return
 					}
@@ -146,19 +226,12 @@ func (g gitRunner) run(ctx context.Context, input io.Reader, max int64, args ...
 	}
 	err := cmd.Run()
 	close(done)
-	if over.Load() {
-		return nil, errors.Join(ErrLimit, ErrRecoveryRequired)
+	if cmd.Process != nil {
+		o.pid = cmd.Process.Pid
 	}
-	if ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay) {
-		return nil, ErrRecoveryRequired
-	}
-	if out.overflow {
-		return nil, ErrLimit
-	}
-	if err != nil {
-		return nil, gitFailure(stderr.data)
-	}
-	return out.data, nil
+	o.err, o.out, o.stderr, o.overflow = err, out.data, stderr.data, out.overflow
+	o.sizeStop, o.ctxErr, o.waitDelay = stopped.Load(), ctx.Err(), errors.Is(err, exec.ErrWaitDelay)
+	return o
 }
 
 // gitFailure classifies a failed git command by its diagnostics (LC_ALL=C,
@@ -231,10 +304,12 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	if options.AllowedLocalRoot != "" && !filepath.IsAbs(options.AllowedLocalRoot) {
 		return Snapshot{}, ErrInvalid
 	}
-	if options.PullRequest < 0 || (options.PullRequest > 0 && (branch != "" || !objectID.MatchString(options.ExpectSHA))) || strings.ContainsAny(options.Token, "\x00\r\n") {
+	if options.PullRequest < 0 || (options.PullRequest > 0 && (branch != "" || !objectID.MatchString(options.ExpectSHA))) || strings.ContainsAny(options.Token, "\x00\r\n") ||
+		(options.BaseSHA != "" && (options.PullRequest == 0 || !objectID.MatchString(options.BaseSHA))) {
 		return Snapshot{}, ErrInvalid
 	}
-	requestedAt := time.Now().UTC()
+	started := time.Now()
+	requestedAt := started.UTC()
 	ctx, cancel := context.WithTimeout(ctx, options.Timeout)
 	defer cancel()
 	location, local, err := gitLocation(repository, options)
@@ -419,6 +494,20 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	}
 	if err = extractObjects(ctx, &s, entries, batch, inputs); err != nil {
 		return Snapshot{}, err
+	}
+	if options.BaseSHA != "" {
+		depths := options.ChangeHistoryDepths
+		if depths == nil {
+			depths = DefaultChangeHistoryDepths
+		}
+		b := changeBudget(started, options, runner.fetchLimit)
+		uncertain := func() { recovering = true }
+		if s.Change, err = computeChange(ctx, runner, uncertain, location, options.BaseSHA, s.Manifest.SourceSHA, depths, b); err != nil {
+			return Snapshot{}, err
+		}
+		if err = writeChangeContext(s.Root, s.Change); err != nil {
+			return Snapshot{}, ErrUnavailable
+		}
 	}
 	if err = Remove(gitDir); err != nil {
 		return Snapshot{}, ErrUnavailable

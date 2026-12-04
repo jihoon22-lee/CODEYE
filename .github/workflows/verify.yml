@@ -16,17 +16,56 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  native-linux:
-    name: Linux / PostgreSQL / contracts
+  # The Linux verification runs as several jobs at once; scripts/ci_coverage.py
+  # (run in the contracts job) fails when their union is not the whole set:
+  # every Go package and test, every smoke, every scripts test and the static
+  # checks. These jobs all set up the same Go, Python and Node, because some Go
+  # tests use node, npm and python3 from PATH and skip without them.
+  linux-go:
+    name: Linux / Go race and database tests (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    # Measured whole on a hosted runner: internal/worker/review 12-17 minutes,
+    # internal/report 6-10 minutes (one test is about two thirds of it), the
+    # other packages together about 3-5 minutes. Each part is expected to take
+    # under 10 minutes with setup and race build; the limit leaves room for a
+    # runner twice as slow, because a job cancelled at its limit is not a pass.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The shard names of scripts/test_postgres.py (go_shard_names).
+        shard: [packages, review-1, review-2, review-3, report-1, report-2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.4'
+      # Node on PATH for Go tests; no npm install here, so no npm cache to save.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.18.0'
+      - name: Prepare test dependencies
+        run: |
+          python -m pip install -r scripts/requirements.txt
+          pg_config --version
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Go race tests of this shard on a throwaway PostgreSQL
+        run: python scripts/test_postgres.py --go-shard ${{ matrix.shard }}
+
+  linux-browser-smokes:
+    name: Linux / browser, node and service smokes
     runs-on: ubuntu-24.04
     # Installing the test browser and its OS packages took 7-8 minutes on the
-    # hosted runner. The browser download is cached by Playwright version, so a
-    # cache hit installs only the OS packages. The integration and race tests
-    # alone take about 31 minutes, so the job runs at 27-37 minutes; with a slow
-    # OS package install (5 minutes) it was cancelled at a 40 minute limit
-    # before the documentation contracts finished. A cancelled job is not a
-    # pass: the limit leaves room for the slow case.
-    timeout-minutes: 60
+    # hosted runner without the download cache and up to 5 minutes with it.
+    # These smokes took about 4 minutes. The limit leaves room for the slow
+    # install on a slow runner.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -73,20 +112,86 @@ jobs:
           python -m pip install -r scripts/requirements.txt
           pg_config --version
           echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      # --nodes runs its browser checks only together with --web.
+      - name: Browser, two-node, instance and web service smokes
+        run: python scripts/test_postgres.py --smokes-only --web --nodes --instance --web-service
+
+  linux-scheduler:
+    name: Linux / scheduler smoke
+    runs-on: ubuntu-24.04
+    # The scheduler smoke waits out real leases and took about 4 minutes.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.4'
+      # Node on PATH for Go tests; no npm install here, so no npm cache to save.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.18.0'
+      - name: Prepare test dependencies
+        run: |
+          python -m pip install -r scripts/requirements.txt
+          pg_config --version
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Autoscaler, drain, restart and lease expiry
+        run: python scripts/test_postgres.py --smokes-only --scheduler
+
+  linux-contracts:
+    name: Linux / formatting, contracts and build
+    runs-on: ubuntu-24.04
+    # The script tests and contracts took 3.5-5 minutes; the coverage check
+    # adds the race build of the two split packages (expected 1-2 minutes).
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.4'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.18.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # scripts/test_offline_pack.py checks the built web app.
+      - name: Build browser fixture assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+      - name: Prepare test dependencies
+        run: |
+          python -m pip install -r scripts/requirements.txt
+          pg_config --version
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
       - name: Check Go formatting and static checks
         run: |
           test -z "$(gofmt -l cmd internal migrations)"
           go vet ./...
-      - name: Native database integration and race tests
-        run: python scripts/test_postgres.py --nodes --web --scheduler --instance --web-service
+      - name: The Linux jobs together run every test and check
+        run: python scripts/ci_coverage.py --go
       - name: Documentation contracts and regression fixture
         run: |
+          python -m unittest discover -s scripts -p test_ci_coverage.py -v
           python -m unittest discover -s scripts -p test_model_budget_relay.py -v
           python -m unittest discover -s scripts -p test_relay_messages_front.py -v
           python -m unittest discover -s scripts -p test_fake_model_upstream.py -v
           python -m unittest discover -s scripts -p test_quality_eval.py -v
           python -m unittest discover -s scripts -p test_offline_pack.py -v
           python -m unittest discover -s scripts -p test_stage_labels.py -v
+          python -m unittest discover -s scripts -p test_mode_names.py -v
           python -m unittest discover -s scripts -p test_doc_ids.py -v
           python scripts/validate_bundle.py
           python -m unittest discover -s fixtures/cleanup -p 'test_*.py' -v
@@ -99,9 +204,8 @@ jobs:
     runs-on: ubuntu-24.04
     # The several-node smoke (scripts/multinode_smoke.py) took about two
     # minutes on the WSL2 development host. It waits out real leases (30 s)
-    # and runs in a job of its own so it does not use the Linux job's
-    # 25-minute budget. Without IPv6 loopback it falls back to 127.0.0.1 and
-    # 127.0.0.2 (both paths pass on the development host).
+    # and runs in a job of its own. Without IPv6 loopback it falls back to
+    # 127.0.0.1 and 127.0.0.2 (both paths pass on the development host).
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

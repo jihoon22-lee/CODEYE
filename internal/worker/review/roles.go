@@ -819,12 +819,20 @@ type investigateScope struct {
 	RustAPIs        []rustAPILink           `json:"rust_api,omitempty"`
 	// LeadLimit is how many leads the output may name; 0 (absent) when
 	// the request offers none (leadsOffered).
-	LeadLimit   int      `json:"lead_limit,omitempty"`
-	Limitations []string `json:"limitations"`
+	LeadLimit int `json:"lead_limit,omitempty"`
+	// Change is the pull request's change context (change.go); absent
+	// from every other request.
+	Change      *changeInput `json:"change,omitempty"`
+	Limitations []string     `json:"limitations"`
+	// removed are the removed-code excerpts the request may send and
+	// removedHeads their files' head paths: withExcerpts sends those of the
+	// files it sends.
+	removed      []record.Excerpt
+	removedHeads map[string]string
 }
 
 func (scope investigateScope) withExcerpts(list []record.Excerpt, links corpusLinks) investigateScope {
-	scope.Excerpts = list
+	scope.Excerpts = withRemoved(list, scope.removed, scope.removedHeads)
 	scope.DirectCalls, scope.MemberTest = nil, nil
 	if !scope.WholeRun {
 		return scope
@@ -979,6 +987,13 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	if len(modules) > 32 {
 		modules = modules[:32]
 	}
+	chg := s.changeContext()
+	if chg != nil {
+		s.rec.ChangeContext = changeRef(chg)
+		if !chg.Available() {
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimChangeUnavailable)
+		}
+	}
 	in := investigateInput{Scope: investigateScope{WholeRun: s.slice == nil, Snapshot: s.j.Snapshot.Digest, Modules: nonNilList(modules), Subject: s.subject(), Limitations: s.rec.Limitations}, Documents: docs, Environment: envh}
 	build := func(list []record.Excerpt) ([]byte, error) {
 		x := in
@@ -994,7 +1009,14 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	maxCandidates := s.limit().candidateLimit(sourceBytes(code))
 	baseContract := fmt.Sprintf(s.investigateContractText(), maxCandidates) + s.subjectContract()
 	instructions := s.instructions(baseContract)
-	sent, trimmed, err := s.fitExcerpts(instructions, 1, code, build)
+	var sent []record.Excerpt
+	var trimmed bool
+	if chg.Available() {
+		sent, trimmed, instructions, err = s.fitWithChange(&in, chg, code, baseContract, build)
+		in.Scope.Limitations = s.rec.Limitations
+	} else {
+		sent, trimmed, err = s.fitExcerpts(instructions, 1, code, build)
+	}
 	// Keep space for multiple implementation paths before sending every
 	// environment note. A truncated handoff is visible in the role record.
 	minimum := min(3, len(code))
@@ -1073,7 +1095,8 @@ func (s *roleStage) investigate() analysis.TaskResult {
 			}
 		}
 	}
-	s.setEvidence(append(append([]record.Excerpt{}, sent...), docEv...))
+	removedSent := removedIn(in.Scope.Excerpts)
+	s.setEvidence(append(append(append([]record.Excerpt{}, sent...), removedSent...), docEv...))
 	javaBindings, err := s.javaAPIBindings(docEv)
 	if err != nil {
 		return s.inputFailure(err)
@@ -1102,7 +1125,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 			return errs
 		}
 		var f outputFaults
-		reply := newCiter(s.j.Snapshot.Digest, sent, docEv, s.explored)
+		reply := newCiter(s.j.Snapshot.Digest, sent, docEv, s.explored, removedSent)
 		var list []record.Candidate
 		// keptAs maps an output candidate's 1-based position to the ID it
 		// was kept with (a lead names its candidate by position).
@@ -1269,7 +1292,7 @@ func (s *roleStage) candidateErrors(c record.CandidateText, catalog map[string]r
 	case c.Mechanism != "":
 		errs = addLim(errs, "item_schema_invalid")
 	}
-	errs = addLim(errs, idErrors(c.Evidence, catalog, 6, "code", "test", "document")...)
+	errs = addLim(errs, idErrors(c.Evidence, catalog, 6, "code", "test", "document", record.KindRemoved)...)
 	code := false
 	for _, id := range c.Evidence {
 		k := catalog[id].Kind

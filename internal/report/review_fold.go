@@ -50,6 +50,10 @@ type MergedFinding struct {
 	CounterevidenceIDs []string          `json:"counterevidence_ids"`
 	Fingerprint        string            `json:"fingerprint,omitempty"`
 	FingerprintBasis   *FingerprintBasis `json:"fingerprint_basis,omitempty"`
+	// ChangeRelation is this folded finding's own relation to a pull
+	// request's change, from its evidence places (builder ChangeScopeSince
+	// on, pull-request reports only; Finding.ChangeRelation).
+	ChangeRelation string `json:"change_relation,omitempty"`
 }
 
 // MergedEvidence is an evidence item of a folded finding: its ID, kind and
@@ -67,11 +71,13 @@ type MergedEvidence struct {
 // finding with a model identity, no linked tool observation and no lead
 // refinement. Interpretations and triage findings are bound to diagnostics
 // and their own tables; refuted and unreviewed findings carry no verdict
-// that two scopes could share.
+// that two scopes could share. A finding that cites lines a pull request
+// removed does not take part (builder ChangeScopeSince): a merged entry's
+// evidence needs a snapshot place, so its removed lines would be lost.
 func foldScope(f Finding) (string, bool) {
 	m := investigateFindingID.FindStringSubmatch(f.ID)
 	if m == nil || len(f.ObservationIDs) != 0 || f.LeadRefinement != nil || f.FingerprintBasis == nil || f.FingerprintBasis.Producer != ProducerModel ||
-		(f.Validation != ValidationSupported && f.Validation != ValidationInconclusive) {
+		(f.Validation != ValidationSupported && f.Validation != ValidationInconclusive) || citesRemoved(f) {
 		return "", false
 	}
 	return strings.TrimSuffix(m[1], "_"), true
@@ -398,7 +404,20 @@ func mergedDetails(l Locale, m MergedFinding) []string {
 	if len(places) > 0 {
 		out = append(out, l.Label("finding.merged_locations")+" · "+strings.Join(places, ", "))
 	}
+	if m.ChangeRelation != "" {
+		out = append(out, l.Label("finding.change_relation")+" · "+lab(l, "change_relation", m.ChangeRelation))
+	}
 	return append(out, l.Label("finding.merged_task")+" · "+m.TaskKey+" · "+lab(l, "severity", m.Severity))
+}
+
+// relationText is a finding's relation to the change, naming the folded
+// finding whose place gave it when its own did not.
+func relationText(l Locale, f Finding) string {
+	out := lab(l, "change_relation", f.ChangeRelation)
+	if f.ChangeRelationFrom != "" {
+		out += " · " + tf(l, "finding.change_relation_from", f.ChangeRelationFrom)
+	}
+	return out
 }
 
 // mergedIDs lists the IDs of the findings folded into f.
