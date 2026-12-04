@@ -74,6 +74,7 @@ paths:
         PR·댓글 명령의 권한·커밋 확인과 분석 요청은 별도 처리한다. 브라우저의 Origin과 세션 인증은 받지 않는다(Origin·Sec-Fetch-Site가
         있으면 403 ORIGIN_REJECTED). webhook 설정 파일이 없거나 유효하지 않은 프로젝트는 404, Content-Type이 application/json이
         아니면 415, 2 MiB를 넘으면 413, 서명이 틀리면 401이다. 본문의 저장소 ID·이름이 설정과 다르면 422 VALIDATION_FAILED,
+        X-GitHub-Delivery가 UUID 글자(대소문자 무관, 소문자로 저장)가 아니거나 없으면 서명 확인 뒤 저장할 때 422 VALIDATION_FAILED,
         댓글 명령을 받는 설정에서 issue_comment가 왔는데 그 호스트의 플랫폼 GitHub 계정이 설정되지 않았으면 503 UNAVAILABLE(retryable)이다.
       parameters:
         - {name: project_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -347,7 +348,8 @@ paths:
         등록 때는 저장소에 접속하지 않으므로 응답의 source_status는 declared_unverified다.
         ssh/scp/git:// URL은 422 SOURCE_UNSUPPORTED, attachment_ids가 있으면 422 ATTACHMENTS_UNSUPPORTED다.
         git source의 branch를 비우면 저장소의 기본 브랜치를 쓴다(이름은 스냅샷에 기록한다).
-        analysis는 프로젝트의 분석 선택이며 없으면 source 종류의 기본값(AnalysisChoices)이다. 프로젝트 선택을 따르는 노드
+        analysis는 프로젝트의 분석 선택이며 없으면 source 종류의 기본값(AnalysisChoices)이다. 분석 선택 필드의 객체가 아니면 400
+        INVALID_REQUEST, 필수 필드가 없거나 값이 범위 밖이면 422 VALIDATION_FAILED다. 프로젝트 선택을 따르는 노드
         (--project-analysis-policy, codeye up이 띄운 노드)는 이 선택과 서비스가 run을 시작한 사용자에게 허용한 범위(Job.offered)를 함께 따르고,
         따로 띄운 노드는 운영자 플래그를 상한으로 둔다.
         source 대신 local_path로 서버의 절대 폴더 경로를 보낼 수 있다. 서비스 Linux 계정이 폴더를 열고 읽을 수 있어야 한다.
@@ -595,7 +597,8 @@ paths:
         프로젝트의 분석 선택(AnalysisChoices) 전체를 바꾼다(owner·manager). 분석 선택은 통째로 교체하므로 보내지 않은 선택 필드는
         기본값으로 돌아간다(fetch_dependencies true, comment_on_pull_request·omit_comment_report_link·ignore_repository_settings false,
         inline_comment_limit 10). 설정의 나머지는 그대로 두고 새 project revision을 만들며 project.revised 감사 기록을 남긴다. 이후 만드는 run과
-        retryRun의 새 run이 새 선택을 따른다. send_source_to_model·run_build_scripts가 모두 있어야 하고 inline_comment_limit은 0..50이다
+        retryRun의 새 run이 새 선택을 따른다. 본문이 JSON이 아니거나 분석 선택 필드의 객체가 아니면(다른 타입, 모르는 필드, 필드 값의 타입이
+        다름) 400 INVALID_REQUEST다. send_source_to_model·run_build_scripts가 모두 있어야 하고 inline_comment_limit은 0..50이다
         (어기면 422 VALIDATION_FAILED).
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
@@ -610,6 +613,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Project'}
+        '400': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/runs/{run_id}:

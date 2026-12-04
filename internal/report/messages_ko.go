@@ -306,12 +306,7 @@ var koSectionLabels = map[string]string{
 	"severity.medium":                   "보통",
 	"severity.low":                      "낮음",
 	"severity.info":                     "정보",
-	"disposition.open":                  "미판정",
-	"disposition.acknowledged":          "인지함",
-	"disposition.accepted_risk":         "위험 수용",
-	"disposition.false_positive":        "오탐",
-	"disposition.fixed_by_user":         "수정 보고",
-	"disposition.suppressed":            "숨김 처리",
+	// disposition.<value> comes from the shared catalog (code_labels.go).
 
 	// Pull-request runs (pull_request.go).
 	"pr.lead":           "pull request #%d (%s, %s → %s)의 head %s를 분석했습니다(base %s).",

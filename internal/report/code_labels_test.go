@@ -374,3 +374,33 @@ func TestCatalogHasNoScreenHintsAndOneRegister(t *testing.T) {
 		}
 	}
 }
+
+// A disposition has one name: the renderers' disposition.<value> labels are
+// the shared catalog's dispositions, which the web's judgement screens import
+// too (web/src/codeLabels.test.ts), and the catalog names every disposition a
+// report may carry.
+func TestDispositionNamesComeFromTheSharedCatalog(t *testing.T) {
+	names := koreanCodeLabels.Dispositions
+	if len(names) != len(dispositions) {
+		t.Fatalf("catalog has %d dispositions, reports allow %d", len(names), len(dispositions))
+	}
+	seen := map[string]bool{}
+	for value := range dispositions {
+		name := names[value]
+		if !hasHangul(name) || strings.TrimSpace(name) != name {
+			t.Errorf("disposition %q has no Korean name: %q", value, name)
+		}
+		if seen[name] {
+			t.Errorf("two dispositions are named %q", name)
+		}
+		seen[name] = true
+		if got := Korean.Label("disposition." + value); got != name {
+			t.Errorf("renderers name %q %q, the catalog %q", value, got, name)
+		}
+	}
+	for key := range Korean.Labels {
+		if value, ok := strings.CutPrefix(key, "disposition."); ok && !dispositions[value] {
+			t.Errorf("label %q names no disposition", key)
+		}
+	}
+}

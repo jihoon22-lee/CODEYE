@@ -100,7 +100,7 @@ describe('the judgement on a finding card', () => {
     const el = actions(card(index(open.finding_id)));
     const group = within(el).getByRole('group', { name: '판정' });
     // An open finding offers no reopen.
-    expect(within(group).getAllByRole('button').map(b => b.textContent)).toEqual(['오탐', '위험 수용', '수정함']);
+    expect(within(group).getAllByRole('button').map(b => b.textContent)).toEqual(['오탐', '위험 수용', '사용자가 수정함']);
     fireEvent.click(within(group).getByRole('button', { name: `오탐: ${title(index(open.finding_id))}` }));
     const form = within(el).getByRole('form', { name: '오탐 판정 기록' });
     expect(document.activeElement).toBe(within(form).getByLabelText('사유(선택)'));
@@ -123,7 +123,7 @@ describe('the judgement on a finding card', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /숨긴 발견/ }));
     const el = actions(card(index(reviewed.finding_id)));
     const group = within(el).getByRole('group', { name: '판정' });
-    expect(within(group).getAllByRole('button').map(b => b.textContent)).toEqual(['위험 수용', '수정함', '다시 열기']);
+    expect(within(group).getAllByRole('button').map(b => b.textContent)).toEqual(['위험 수용', '사용자가 수정함', '다시 열기']);
     fireEvent.click(within(group).getByRole('button', { name: /^다시 열기:/ }));
     const form = within(el).getByRole('form', { name: '다시 열기 판정 기록' });
     fireEvent.change(within(form).getByLabelText('사유(선택)'), { target: { value: '  다시 확인 필요 ' } });
@@ -139,8 +139,8 @@ describe('the judgement on a finding card', () => {
     const m = mockFetch(() => json(500, {}));
     show(ready(parseComparison(doc, RUN)), m.fetch);
     const el = actions(card(index(open.finding_id)));
-    fireEvent.click(within(el).getByRole('button', { name: /^수정함:/ }));
-    fireEvent.keyDown(within(el).getByRole('form', { name: '수정함 판정 기록' }), { key: 'Escape' });
+    fireEvent.click(within(el).getByRole('button', { name: /^사용자가 수정함:/ }));
+    fireEvent.keyDown(within(el).getByRole('form', { name: '사용자가 수정함 판정 기록' }), { key: 'Escape' });
     expect(within(el).queryByRole('form')).toBeNull();
     expect(reviews(m)).toHaveLength(0);
   });
@@ -286,7 +286,7 @@ describe('the quick judgement around its request', () => {
   it('returns the focus to the button that opened the form on Escape and on cancel', () => {
     show(ready(parseComparison(reviewable(), RUN)));
     const el = actions(card(index(open.finding_id)));
-    const opener = within(el).getByRole('button', { name: /^수정함:/ });
+    const opener = within(el).getByRole('button', { name: /^사용자가 수정함:/ });
     expect(opener.getAttribute('aria-pressed')).toBeNull();
     fireEvent.click(opener);
     expect(opener.getAttribute('aria-expanded')).toBe('true');

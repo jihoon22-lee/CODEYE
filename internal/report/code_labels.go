@@ -29,6 +29,10 @@ type codeLabels struct {
 	// Units are the keys of a tool row's coverage counters. A key with no unit
 	// text falls back to its reason text.
 	Units map[string]string `json:"units"`
+	// Dispositions name the human judgements of a finding (open,
+	// acknowledged, ...). The renderers read them as the labels
+	// disposition.<value>; the web's judgement screens read the same names.
+	Dispositions map[string]string `json:"dispositions"`
 }
 
 var koreanCodeLabels = func() codeLabels {
@@ -38,6 +42,12 @@ var koreanCodeLabels = func() codeLabels {
 	}
 	return c
 }()
+
+func init() {
+	for value, name := range koreanCodeLabels.Dispositions {
+		Korean.Labels["disposition."+value] = name
+	}
+}
 
 // CodeLabel is the text of a code ("code" or "code:detail"). ok is false for a
 // code with no text, which is then shown as is.

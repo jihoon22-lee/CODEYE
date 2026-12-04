@@ -172,6 +172,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	retentionMode := fs.String("retention-mode", agent.RetentionReport, "")
 	retentionEvery := fs.Duration("retention-every", agent.DefaultRetentionEvery, "")
 	retentionOlderThan := fs.Duration("retention-older-than", agent.DefaultRetentionOlderThan, "")
+	flagsDefined(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *controller == "" || *stateDir == "" {
 		fmt.Fprintln(stderr, "invalid agent options; use codeye --help")
 		return agent.ExitUsage

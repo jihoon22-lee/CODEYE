@@ -188,6 +188,22 @@ export type RunTrigger = { kind: string; schedule_id?: string; scheduled_for?: s
 // Why a run ended skipped: its inputs equal the basis run's, whose newest report (null when it is
 // gone) stands. A skipped run analysed nothing and has no report of its own.
 export type RunSkip = { reason: string; basis_run_id: string; basis_report_revision: number | null };
+// An operator's confirmation that a recovery_required attempt's processes are gone, and what the
+// node that ran it answered. node_state is pending | acknowledged | recovery_processes_alive |
+// unverifiable | rejected (open string). node_id, node_name and lease_epoch reach administrators
+// only; the screen shows them when the server sent them and never asks for them otherwise.
+export type OperatorRecovery = {
+  attempt_id: string;
+  confirmed_at: string;
+  node_state: string;
+  node_code: string | null;
+  verification: string | null;
+  processes_alive: number;
+  answered_at: string | null;
+  node_id?: string;
+  node_name?: string | null;
+  lease_epoch?: number;
+};
 export type RunView = {
   id: string;
   project_id: string;
@@ -211,6 +227,8 @@ export type RunView = {
   // A pull-request run's pinned pull request and comment state.
   pull_request?: RunPullRequest;
   skip?: RunSkip;
+  // Present only when an operator confirmed the recovery of one of the run's attempts.
+  operator_recoveries?: OperatorRecovery[];
 };
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
@@ -967,6 +985,7 @@ export function parseRun(v: unknown): RunView {
     ...(o.raw_evidence_removed_at == null ? {} : { raw_evidence_removed_at: date(o.raw_evidence_removed_at) }),
     ...(o.pull_request == null ? {} : { pull_request: parseRunPullRequest(o.pull_request) }),
     ...(o.skip == null ? {} : { skip: parseRunSkip(o.skip) }),
+    ...(o.operator_recoveries == null ? {} : { operator_recoveries: list(parseOperatorRecovery)(o.operator_recoveries) }),
     progress: {
       stage: typeof p.stage === 'string' ? p.stage : '',
       plan_revision: nullableInt(p.plan_revision, 1),
@@ -980,6 +999,16 @@ export function parseRun(v: unknown): RunView {
       ...(p.weight_basis === undefined ? {} : { weight_basis: nullableStr(p.weight_basis) }),
       ...(p.plan_changes === undefined ? {} : { plan_changes: list(parsePlanChange)(p.plan_changes) }),
     },
+  };
+}
+function parseOperatorRecovery(v: unknown): OperatorRecovery {
+  const o = rec(v);
+  return {
+    attempt_id: str(o.attempt_id), confirmed_at: date(o.confirmed_at), node_state: str(o.node_state), node_code: nullableStr(o.node_code),
+    verification: nullableStr(o.verification), processes_alive: int(o.processes_alive), answered_at: nullableDate(o.answered_at),
+    ...(o.node_id == null ? {} : { node_id: str(o.node_id) }),
+    ...(o.node_name === undefined ? {} : { node_name: nullableStr(o.node_name) }),
+    ...(o.lease_epoch == null ? {} : { lease_epoch: int(o.lease_epoch, 1) }),
   };
 }
 function parseRunSkip(v: unknown): RunSkip {

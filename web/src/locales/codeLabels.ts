@@ -1,6 +1,7 @@
 import catalog from '../../../internal/report/reportui/code_labels_ko.json';
 
-// The texts of reason, limitation and coverage counter codes. The Go renderers
+// The texts of reason, limitation and coverage counter codes and the names of
+// the human dispositions. The Go renderers
 // embed the same file (internal/report/code_labels.go), so the HTML, the
 // Markdown and this screen read a code the same way.
 export const codeLabels = catalog as {
@@ -8,6 +9,8 @@ export const codeLabels = catalog as {
   model_reasons: Record<string, string>;
   upstream: Record<string, string>;
   units: Record<string, string>;
+  // The names of the human dispositions of a finding (ko.history.dispositions).
+  dispositions: Record<string, string>;
 };
 
 // The text of a reason or limitation code ("code" or "code:detail"), or null

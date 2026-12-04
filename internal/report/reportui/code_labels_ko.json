@@ -1,4 +1,12 @@
 {
+  "dispositions": {
+    "open": "열림",
+    "acknowledged": "확인함",
+    "accepted_risk": "위험 수용",
+    "false_positive": "오탐",
+    "fixed_by_user": "사용자가 수정함",
+    "suppressed": "숨김"
+  },
   "model_reasons": {
     "documentsWithheld": "자격증명과 비슷한 내용이 있는 문서가 입력에서 제외되어 검토할 문서가 남지 않음 (미검토)",
     "not_succeeded": "역할 작업이 성공하지 않음 (실패 또는 미실행)",

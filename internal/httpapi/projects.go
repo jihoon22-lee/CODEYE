@@ -130,7 +130,7 @@ func (s *Server) createProject(q *request) {
 	if in.Analysis != nil && string(in.Analysis) != "null" {
 		choices, err := domain.ParseAnalysisChoices(in.Analysis)
 		if err != nil {
-			writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "analysis needs the booleans send_source_to_model and run_build_scripts (fetch_dependencies, comment_on_pull_request, omit_comment_report_link, ignore_repository_settings and inline_comment_limit 0-50 are optional)", false)
+			analysisError(q, err)
 			return
 		}
 		reg.Analysis = &choices
@@ -279,6 +279,19 @@ func pageLimit(q *request) (int, bool) {
 	return n, true
 }
 
+// analysisError answers analysis choices that did not parse: 400 when the
+// input is not an object of the analysis fields (as every endpoint answers a
+// body of the wrong shape), 422 when a well-formed object misses a required
+// boolean or has a value out of range.
+func analysisError(q *request, err error) {
+	const fields = "the booleans send_source_to_model and run_build_scripts (fetch_dependencies, comment_on_pull_request, omit_comment_report_link, ignore_repository_settings and inline_comment_limit 0-50 are optional)"
+	if errors.Is(err, domain.ErrAnalysisMalformed) {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "analysis must be a JSON object of "+fields, false)
+		return
+	}
+	writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "analysis needs "+fields, false)
+}
+
 // putProjectAnalysis replaces the project's analysis choices (owner or
 // manager) and answers the project.
 func (s *Server) putProjectAnalysis(q *request) {
@@ -288,7 +301,7 @@ func (s *Server) putProjectAnalysis(q *request) {
 	}
 	c, err := domain.ParseAnalysisChoices(raw)
 	if err != nil {
-		writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "analysis needs the booleans send_source_to_model and run_build_scripts (fetch_dependencies, comment_on_pull_request, omit_comment_report_link, ignore_repository_settings and inline_comment_limit 0-50 are optional)", false)
+		analysisError(q, err)
 		return
 	}
 	ctx, cancel := q.ctx()

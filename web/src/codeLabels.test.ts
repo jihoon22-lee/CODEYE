@@ -3,6 +3,7 @@ import goSource from '../../internal/report/code_labels.go?raw';
 import { codeLabels, codeText, unitText } from './locales/codeLabels';
 import { ko } from './locales/ko';
 import { reportKo } from './locales/report-ko';
+import { findingActionsKo } from './locales/finding-actions-ko';
 import { explainReason } from './ReportParts';
 import { reasonText } from './StageView';
 import runProgress from '../../examples/run-progress.json';
@@ -18,6 +19,16 @@ describe('shared code catalog', () => {
     expect(reportKo.reasons).toBe(codeLabels.reasons);
     expect(ko.stages.reasonLabels).toBe(codeLabels.reasons);
     expect(reportKo.sections.modelReasons).toBe(codeLabels.model_reasons);
+  });
+
+  // The Go renderers read disposition.<value> from the same catalog
+  // (internal/report TestDispositionNamesComeFromTheSharedCatalog).
+  it('names each disposition once, on every screen', () => {
+    expect(ko.history.dispositions).toBe(codeLabels.dispositions);
+    expect(Object.keys(codeLabels.dispositions).sort()).toEqual(['accepted_risk', 'acknowledged', 'false_positive', 'fixed_by_user', 'open', 'suppressed']);
+    for (const [value, name] of Object.entries(findingActionsKo.choices)) {
+      if (value !== 'open') expect(name).toBe(codeLabels.dispositions[value]);
+    }
   });
 
   it('is the file the Go renderers embed', () => {

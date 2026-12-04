@@ -967,7 +967,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 작업 하나의 호출 상한(역할 3회, `review.contract` 2회)을 넘는 호출 | `failed`(`review_call_cap_exceeded`), 호출하지 않음 |
 | 앞 역할 미수락 | `skipped_policy`(`dependency_failed`) |
 | 모델 미설정 | `unsupported`(`model_not_configured`) |
-| 오프라인 모드인데 사내 endpoint(`base_url`)가 없는 키·키 없는 공급자 모델 | `unsupported`(`model_endpoint_not_configured`) |
+| 오프라인 모드인데 사내 endpoint(`base_url`)가 없는 키·키 없는 공급자 모델 | `failed`(`model_endpoint_not_configured`). 호출하지 않는다. 같은 설정 문제인 `model_not_configured`와 달리 `unsupported`가 아니다([다음 작업](ROADMAP.md#서비스-수준-개선)) |
 | API 키 파일이 없음·다른 사용자가 읽을 수 있음·공급자 항목 없음 | `unsupported`(`model_credential_unavailable`) |
 | `--version` 응답이 OpenCode 릴리스 형식이 아님 | `unsupported`(`opencode_version_unsupported`) |
 | OpenCode `--version` 확인 제한시간 초과 | `timed_out`(`opencode_version_timeout`) |
