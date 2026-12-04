@@ -3891,7 +3891,7 @@ components:
             persisting·changed·resolved_observed는 null.
           oneOf:
             - type: 'null'
-            - enum: [source_variant_differs, scope_reduced, check_not_run, check_failed, rules_changed, rules_unknown, location_not_inspected, model_review_not_performed, model_review_partial, model_absence_not_observation, rule_context_unknown, rule_context_changed, suppressed_in_source, active_observation_remains, source_suppressions_hidden]
+            - enum: [source_variant_differs, scope_reduced, check_not_run, check_failed, rules_changed, rules_unknown, location_not_inspected, model_review_not_performed, model_review_partial, model_absence_not_observation, rule_context_unknown, rule_context_changed, suppressed_in_source, active_observation_remains, source_suppressions_hidden, excluded_by_repository_settings, rule_disabled_by_repository_settings]
         ambiguous: {type: boolean, description: 한 쪽에 같은 fingerprint의 발견이 여럿이라 하나씩 짝짓지 않았다}
         producer: {enum: [tool, model]}
         analyzer: {type: string}
@@ -4037,7 +4037,7 @@ components:
             - enum: [no_baseline, fingerprint_scheme_differs]
         differences:
           type: array
-          description: 'source_variant, source_revision, profile, scope, builder_version, tool:<analyzer>:version|rule_context|result|processed_files, ai_review, review:<role>(모델 / 지침 digest). rule_context 값은 pack@version [선택] config=<repository_config>[:설정 digest 앞 12자|:unrecorded] suppressions=<mode>[ unreported=<규칙,…>]이고 문맥이 없는 행은 unknown이다. 같은 값은 생략한다.'
+          description: 'source_variant, source_revision, profile, scope, builder_version, repository_settings(상태와 설정 파일 digest 앞 12자), tool:<analyzer>:version|rule_context|result|processed_files, ai_review, review:<role>(모델 / 지침 digest). rule_context 값은 pack@version [선택] config=<repository_config>[:설정 digest 앞 12자|:unrecorded] suppressions=<mode>[ unreported=<규칙,…>]이고 문맥이 없는 행은 unknown이다. 같은 값은 생략한다.'
           items:
             type: object
             additionalProperties: false
