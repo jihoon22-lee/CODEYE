@@ -40,7 +40,8 @@ codeye provider add --kind github|ghes --host HOST [--api-url https://HOST/api/v
 codeye login-link --user USER_ID [--output .codeye/login-link] [--origin http://127.0.0.1:7331 | https://HOST[:PORT]]
 codeye serve [--listen 127.0.0.1:7331] [--web-dir web/dist] [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s]
              [--tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT]... | --plain-http [--public-origin http://HOST[:PORT]]...]
-             [--local-listen 127.0.0.1:PORT] [--state-dir DIR]
+             [--local-listen 127.0.0.1:PORT] [--state-dir DIR] [--session-ttl 12h] [--user USER_ID [--login-link-file .codeye/login-link]]
+             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]
 codeye node token create --pool NAME [--source-root ID[,ID...]] [--output .codeye/enroll-token] [--ttl 10m]
 codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--autoscale --max-workers N] ...
 ```
