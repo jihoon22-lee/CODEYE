@@ -165,6 +165,9 @@
 - `real_fix`의 "변경 줄 80줄 이하"는 범위 안 비시험 소스의 추가 줄과 삭제 줄을 더한 수로 센다(기존 사례의 diff와 같은 셈).
 - `real_fix`의 결함 함수가 그 커밋에서 자기 재귀와 시험 밖의 호출자가 없어도 선정 조건에 호출자 요구가 없으므로 건너뛰지 않고, 반대 근거에 그 사실을 적는다.
 - 결함의 시작 줄이 파일의 첫 50줄 안에 있으면 뒤쪽 줄만 양성 위치로 잡아 조건을 맞추지 않고 건너뛴다(`positive_in_first_50`).
+- 범위 밖의 크레이트 하위 `LICENSE`가 그 크레이트 코드 일부를 다른 라이선스로 선언해도 저장소 안의 서로 다른 선언이므로 건너뛴다(`license`). 위 하위 매니페스트 항목과 같은 이유다.
+- Rust `real_fix`의 80줄 한도는 변경 파일마다 before와 after에서 처음 나오는 `#[cfg(test)]` 줄 앞의 추가·삭제 줄만 센다(기존 보충의 "같은 파일 안 시험 모듈" 항목을 셈으로 옮긴 것). 변경이 두 크레이트에 걸치면 범위는 둘을 모두 담는 가장 깊은 매니페스트 디렉터리다.
+- `seeded` 범주 배정(검색 절차 3)의 "위 표의 순서"는 사례 형태 절의 범주 표 순서(`error_handling`, `resource_lifecycle`, `concurrency`, `boundary_correctness`, `api_contract`, `data_integrity`, `input_to_sink_security`)다. 앞 분할의 배정을 이 규칙으로 다시 계산하면 기록된 아홉 범주와 같고, 질의 표 순서로 계산하면 다르다. 이 분할의 배정 결과: Go `concurrency`, Python `data_integrity`, JS/TS `error_handling`, Java `concurrency`·`data_integrity`·`input_to_sink_security`, C/C++ `error_handling`, Rust `concurrency`·`api_contract`. 이 배정은 `seeded` 저장소를 읽기 전에 기록했다.
 
 #### 2026-12-05 Java `real_fix` 슬롯의 조정자 결정
 
