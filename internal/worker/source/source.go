@@ -106,6 +106,9 @@ type Snapshot struct {
 	// Change is the change context of a pull request's snapshot
 	// (change.go); nil for every other snapshot.
 	Change *ChangeContext
+	// BaseSettings is the repository settings file of a pull request's
+	// base commit (base_settings.go); nil for every other snapshot.
+	BaseSettings *BaseSettings
 }
 
 // ContentDigest identifies what an acquisition holds, unlike Snapshot.Digest:

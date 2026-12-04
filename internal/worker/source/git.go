@@ -508,6 +508,14 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 		if err = writeChangeContext(s.Root, s.Change); err != nil {
 			return Snapshot{}, ErrUnavailable
 		}
+		// The repository settings of the base commit, which the run
+		// applies instead of the head's (base_settings.go).
+		if s.BaseSettings, err = readBaseSettings(ctx, runner, uncertain, options.BaseSHA, s.Change, options.Timeout-time.Since(started)); err != nil {
+			return Snapshot{}, err
+		}
+		if err = writeBaseSettings(s.Root, s.BaseSettings); err != nil {
+			return Snapshot{}, ErrUnavailable
+		}
 	}
 	if err = Remove(gitDir); err != nil {
 		return Snapshot{}, ErrUnavailable
