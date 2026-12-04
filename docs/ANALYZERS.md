@@ -60,11 +60,14 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 | `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 Go 빌드 캐시를 끄거나 상한을 정한다([Go 빌드 캐시](#go-빌드-캐시)) | go vet, Staticcheck, errcheck |
 | `--node /abs/node` | 공유 node toolchain | pyright, ESLint, tsc, jscpd, env.discover |
 | `--staticcheck /abs/staticcheck` | 실행 파일 | Staticcheck |
+| `--errcheck /abs/errcheck` | 실행 파일(`go list`는 `--go`를 쓴다) | errcheck |
 | `--cppcheck /abs/cppcheck`, `--clang-tidy /abs/clang-tidy`, `--gcc /abs/gcc` | 실행 파일(symlink는 해석한 실제 일반 파일을 검사) | cppcheck, clang-tidy, GCC C 파일 디스크립터 검사 |
 | `--ruff /abs/ruff` | 단일 바이너리 | ruff |
 | `--mypy /abs/mypy`, `--bandit /abs/bandit` | 운영자 venv의 스크립트. 첫 줄은 절대 경로 `#!` interpreter여야 하고 `#!/usr/bin/env`는 거부 | mypy, bandit |
 | `--pyright /abs/node_modules/pyright/index.js` | JS 진입 스크립트 | pyright |
 | `--python-both-type-checkers` | mypy와 pyright를 둘 다 실행하겠다는 명시 선택 | mypy, pyright |
+| `--import-linter /abs/<venv>/bin/lint-imports`, `--dependency-cruiser /abs/node_modules/dependency-cruiser/bin/dependency-cruiser.mjs` | 모듈 의존 규칙 도구([Python import 계약](#python-import-계약), [JS/TS 모듈 의존 규칙](#jsts-모듈-의존-규칙)). dependency-cruiser는 JS 진입 스크립트이고 `--node`가 있어야 함 | Import Linter, dependency-cruiser |
+| `--java-classpath-catalog PATH` | SpotBugs 정적 컴파일에 쓸 JAR 목록([Java 로컬 클래스패스](#java-로컬-클래스패스)) | SpotBugs |
 | `--advertise-without-baseline` | 기준 분석기가 하나도 쓸 수 없어도 분석 capability를 광고. 기본은 광고하지 않음([광고 규칙](#빌트인-카탈로그와-capability-광고)) | 모든 분석기 |
 | `--eslint /abs/node_modules/eslint/bin/eslint.js` | JS 진입 스크립트. 같은 도구 `node_modules`에 `@eslint/js`·`typescript-eslint`가 있어야 함 | ESLint 기준·type-aware |
 | `--tsc /abs/node_modules/typescript/bin/tsc` | JS 진입 스크립트 | tsc |
@@ -102,7 +105,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 
 로컬 워커가 사용할 Python, JDK, Go, Cargo, Node.js는 관리 화면에서 지정할 수 있다. 실행 파일이나 설치 디렉터리를 저장하면 다음 분석에서 그 도구를 사용한다. 분석기 자체의 실행 파일은 기존 설정 키로 지정한다. [언어 도구 경로](GUIDE.md#언어-도구-경로)
 
-**찾는 대상.** go, git, node, java, OpenCode와 이 빌드의 분석기 도구 전부다(staticcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser), 그리고 의존성을 받는 패키지 관리자 npm, pnpm, yarn, uv, python이다. 결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
+**찾는 대상.** go, git, node, java, OpenCode와 이 빌드의 분석기 도구 전부다(staticcheck, errcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser), 그리고 의존성을 받는 패키지 관리자 npm, pnpm, yarn, uv, python이다. 결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
 
 **찾는 위치.** 순서대로 사용자의 `PATH`, `~/.local/bin`, `~/go/bin`, `/usr/local/go/bin`과 시스템 디렉터리, `~/.opencode/bin`, CODEYE 도구 접두사 `~/.local/share/codeye-tools/{bin,cpp/bin,go/bin}`이다. 모양이 정해진 도구는 다음처럼 찾는다.
 
@@ -143,6 +146,7 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 | 분석기 | 실행당 제한시간 | stdout 상한 | stderr 상한 |
 |---|---|---|---|
 | go vet, Staticcheck | 15분 | 32 MiB | 4 MiB |
+| errcheck | 15분 | 8 MiB | 1 MiB |
 | gofmt | 작업 전체 2분 | 배치마다 32 KiB | 배치마다 64 KiB |
 | cppcheck, clang-tidy | 30분 | 32 MiB | 32 MiB(cppcheck XML이 stderr로 나옴) |
 | GCC | 단위당 45초, 작업 합계 5분 | 64 KiB | 2 MiB(JSON 진단) |
@@ -156,12 +160,13 @@ go vet의 규칙 팩은 관찰 문서에 들어 있지 않고 보고서 decoder�
 
 ### 확인한 도구 버전
 
-실제 도구 실행은 Linux x86-64에서만 확인했다. Windows는 단위 시험과 캡처 재생 시험만, macOS는 실행하지 않았다. CI에는 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
+실제 도구 실행은 Linux x86-64에서만 확인했다. Windows는 단위 시험과 캡처 재생 시험만, macOS는 실행하지 않았다. CI에는 Go toolchain에 든 go vet·gofmt 밖의 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
 
 | 도구 | 확인한 버전 | `version_tested=true`인 범위 |
 |---|---|---|
 | go | go1.27.4 | `go1.27` |
 | staticcheck | 2026.2.2 (0.8.2) | `2026.2` |
+| errcheck | v1.30.0 | `v1.30.0`만 |
 | cppcheck | 2.22.0 | `2.22` |
 | clang-tidy | LLVM 23.1.5 | `23.1`(`23.1.5git` 같은 개발 빌드는 미인식) |
 | GCC | Linux GCC 13.4.0, 15.2.0 | `13.4`, `15.2` |
@@ -319,7 +324,7 @@ type Analyzer interface {
 
 | 분석기 | Slots | 근거 |
 |---|---|---|
-| go vet, Staticcheck, errcheck | 2 | `go list`·타입 검사가 여러 코어를 쓴다. 빌드 캐시·GOPATH는 task scratch, 모듈 캐시는 보호 경로다 |
+| go vet, Staticcheck, errcheck | 2 | `go list`·타입 검사가 여러 코어를 쓴다. 빌드 캐시는 세 도구가 함께 쓰는 [Go 빌드 캐시](#go-빌드-캐시)(동시 사용에 안전하고 결과의 입력이 아니다, 캐시를 끄면 attempt scratch의 캐시 하나), GOPATH는 task scratch, 모듈 캐시는 보호 경로다 |
 | gofmt | 1 | 파일 목록을 읽기만 한다 |
 | cppcheck, clang-tidy | 1 | compile DB 생성(혼자 실행하는 앞선 task)의 결과를 읽는다. 출력은 scratch다 |
 | GCC 파일 디스크립터 검사 | 1 | `-S -o /dev/null`, 진단은 `-fdiagnostics-format=json`으로 stderr에 나온다. compile DB에서 가져오는 인자는 허용 목록이라 의존성·임시 파일을 쓰는 `-MD`·`-MMD`·`-MF`·`-save-temps`와 `-o`는 버리거나 거부한다(`compiledb_flags.go`). 번역 단위를 하나씩 실행한다 |

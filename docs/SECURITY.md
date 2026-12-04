@@ -104,13 +104,13 @@ Native 실행은 신뢰된 프로젝트를 편리하게 분석하는 기본 실�
 - 비활성화와 재설정은 세션을 같은 트랜잭션에서 폐기하므로 이후 요청과 열린 이벤트 스트림의 다음 poll이 401·`closed`(`unauthenticated`)가 된다. 비활성화는 쓰지 않은 로그인 링크도 끝낸다. 관리자(`POST /admin/users/{id}/enable`)나 운영자(`codeye user enable`)가 비활성 사용자를 되살릴 수 있다. 폐기한 세션과 끝낸 링크는 DB guard로 되돌릴 수 없어 살아나지 않고, 사용자는 자기 비밀번호나 새 링크로 들어온다. 비활성 동안 남아 있던 구성원 자격·소유 프로젝트·관리자 역할은 다시 적용된다. 되살리기는 활성 관리자만 하고(`user.enabled`), 관리자 수를 줄이지 않아 마지막 관리자 규칙과 부딪히지 않는다. 되살리면 비활성 전의 비밀번호가 다시 통하므로, 비밀번호가 새었을 수 있는 계정은 `{"reset_password": true}`(CLI `--reset-password`)로 되살린다. 그러면 되살리기·비밀번호 지우기·변경 강제·재설정 링크 발급이 한 트랜잭션이어서 이전 비밀번호가 통하는 순간이 없다. 감사는 `user.enabled`와 `auth.password_reset`이다. 웹의 확인은 이 선택을 기본으로 켠다. 링크 전용 계정은 재설정할 비밀번호가 없어 409 `RESET_NOT_APPLICABLE`이다.
 - `codeye up`·`codeye start`가 로그인시키는 사용자(설정의 사용자)는 관리자다. 그 서비스의 브라우저 세션은 7일이다. 다른 사용자는 이메일로 가입할 수 있다. [결정 기록](DECISIONS.md)
 - 관리자는 서비스 머신에서 실행할 언어 도구를 선택할 수 있다. 버전 확인과 분석에 지정한 프로그램을 서비스 Linux 계정으로 실행하므로 운영자가 관리하는 설치 경로를 사용한다. 감사 기록에는 설정 변경 요청과 관리자만 남긴다.
-- 관리자는 웹에서 Git host를 승인하고(`provider.added`), 두 서비스 스위치를 바꾼다(`service.settings_set`). 모두 감사 행을 남긴다.
+- 관리자는 웹에서 Git host를 승인하고(`provider.added`), 서비스 설정(다른 사용자용 스위치 둘과 예약 생략 `schedule_skip_unchanged`·`schedule_skip_max_age_hours`)을 바꾼다(`service.settings_set`). 모두 감사 행을 남긴다.
 
 ### 노드와 에이전트
 
 - 등록 토큰은 32바이트 난수이며 DB에는 SHA-256만 저장한다. 수명은 1분~24시간(기본 10분)이고 한 번만 쓸 수 있다. 사용·만료·철회된 토큰은 등록에 쓸 수 없다. 표준 출력에는 토큰을 쓰지 않는다.
 - 노드는 `Authorization: Bearer <node secret>`로 인증한다. 노드 경로는 cookie를 읽지 않고 CSRF를 쓰지 않으며 `Origin` 헤더가 있으면 403이다(브라우저 요청 차단). 사용자 경로는 Bearer를 받지 않는다.
-- 노드는 운영자의 복구 확인을 인증된 heartbeat 응답으로만 받고, 자기 신원·journal의 worker와 lease epoch가 맞고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없을 때만 스스로 받아들인다. 검증하지 못한 것을 닫는 단언(`--operator-checked`)은 노드의 로컬 셸을 가진 운영자만 할 수 있고 API 경로는 없다. 그 경로는 프로세스에 신호를 보내거나 파일을 지우지 않는다(보호를 끝낼 뿐이다). 확인이 노드를 가리키는 값(`node_id`·`node_name`·`lease_epoch`)은 run 화면에서 관리자에게만 보인다(A110).
+- 노드는 운영자의 복구 확인을 인증된 heartbeat 응답으로만 받고, 자기 신원·journal의 worker와 lease epoch가 맞고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없을 때만 스스로 받아들인다. 검증하지 못한 것을 닫는 단언(`--operator-checked`)은 노드의 로컬 셸을 가진 운영자만 할 수 있고 API 경로는 없다. 그 경로는 프로세스에 신호를 보내거나 파일을 지우지 않는다(보호를 끝낼 뿐이다). 확인이 노드를 가리키는 값(`node_id`·`node_name`·`lease_epoch`)은 run API(`GET /runs/{id}`의 `operator_recoveries`)에서 관리자에게만 실리고, 운영자 CLI와 관리자의 보존 개요(`GET /admin/retention`)에는 실린다(A110). 웹 화면은 이 확인 목록을 보이지 않는다.
 - 노드는 자기 attempt만 다룬다. 다른 노드의 attempt는 404, 같은 노드라도 다른 worker·이전 epoch·만료·종료된 lease는 409 `STALE_ATTEMPT`다. lease 시각은 DB 시각이다.
 - 에이전트는 설정에 적힌 source root 안만 읽는다. 에이전트 워커의 환경은 필요한 키만 담고(운영 DB URL, 사용자 SSH agent, 클라우드 토큰은 없다) 에이전트 프로세스에서 상속하지 않는다.
 
@@ -213,7 +213,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 - **저장된 보고서와 내용 정책.** 비밀값 패턴, 도구 메모와 발췌의 자격증명 검사, 자격증명 파일 이름은 보고서를 만들 때 집행한다. 저장된 리비전을 읽을 때는 구조와 저장 바이트의 SHA-256만 확인하므로, 뒤 릴리스가 패턴을 넓혀도 지난 리비전은 그 프로젝트 구성원에게 계속 열린다. 게시할 때의 패턴이 놓친 값이 든 리비전이 그대로 보인다는 것이 그 대가다. 운영자는 `codeye report verify`로 오늘의 정책이면 어떤 리비전이 걸리는지 코드와 ID로만 확인하고(맞은 글은 출력하지 않는다, `--strict-policy`면 종료 코드 1), 볼 사람은 구성원 정리로 줄이며, 지우는 길은 프로젝트 삭제뿐이다([저장 보고서 확인](OPERATIONS.md#저장-보고서-확인), [A107](DECISIONS.md#보고서) 9).
 - **표시.** 원시 증거가 지워진 run은 `raw_evidence_removed_at`과 화면의 "원시 증거가 삭제됨"을 보인다. 보고서는 그대로 열린다.
 - **백업.** 지운 뒤의 백업은 그 내용을 담지 않는다. 이전 백업에는 남아 있으므로 백업 보관 기간은 운영자가 따로 정한다.
-- **남은 제안(미구현).** 영역별 기본값(workspace 1일, snapshot 14일, raw artifact 30일, 보고서·검토 이력 90일)은 운영 예시이며 법적 보존 기준이 아니다([platform.yaml](../examples/platform.yaml)의 `retention_days`도 설계 예시다). pinned run의 별도 승인, 보고서·검토 이력의 삭제, 예약 정리는 없다.
+- **남은 제안(미구현).** 영역별 기본값(workspace 1일, snapshot 14일, raw artifact 30일, 보고서·검토 이력 90일)은 운영 예시이며 법적 보존 기준이 아니다([platform.yaml](../examples/platform.yaml)의 `retention_days`도 설계 예시다). pinned run의 별도 승인, 보고서·검토 이력의 삭제, 영역마다 다른 보존 기간은 없다(주기 정리는 있으나 기준은 한 값이다).
 - 삭제 순서: 신규 접근 중지 → 진행 작업 취소·정리 → 참조 확인 → artifact GC → 감사 요약 유지. 프로젝트 삭제가 이 순서를 따른다. 보존 정리는 끝난 run만 고르고, 커밋 뒤 남은 참조가 없는 파일만 지우며, 실행 중인 attempt가 쓸 수 있는 snapshot 사본을 남긴다. 파일을 지우는 쪽은 백업이 쥔 잠금을 기다린다.
 - 다중 프로젝트 간 cache가 삭제·권한 철회를 우회하지 않게 한다.
 - 외래키 CASCADE로 감사·보고서 증거를 예상치 않게 삭제하지 않도록 명시적 GC 작업을 쓴다. 오류로 생긴 고아 산출물은 격리하고 유예 기간 뒤 수거한다.
@@ -241,15 +241,16 @@ action 목록(의미가 같은 이름은 묶음):
 | 인증 | `auth.login_succeeded`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`, `auth.password_change_failed`, `auth.password_set`(운영자 CLI), `auth.password_reset`(관리자의 재설정. 사용자에게 보이는 재설정 안내는 기간이 지나면 사라지며 따로 감사하지 않음), `auth.login_link_issued`(운영자 CLI), `auth.login_email_set`(링크 전용 계정이 이메일·비밀번호를 정함. 주소 없음) |
 | 계정 | `user.created`, `user.disabled`, `user.enabled`(되살릴 때의 관리자 역할), `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
-| 서비스·계정 | `service.settings_set`(바뀐 스위치 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음) |
-| 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deleted`(이름과 지운 run 수) |
-| 실행·결과 | `run.requested`, `run.cancel_requested`, `report.exported`, `finding_review.recorded` |
+| 서비스·계정 | `service.settings_set`(바뀐 설정 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음) |
+| 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deletion_requested`(삭제 요청. 이름과 run 수), `project.deletion_retried`(실패한 삭제의 다시 시도. 실패 사유), `project.deleted`(백그라운드 작업이 행과 파일을 모두 지운 뒤 요청한 사용자로. 이름과 지운 run 수) |
+| 실행·결과 | `run.requested`, `run.cancel_requested`, `run.recovery_confirmed`(recovery_required attempt의 프로세스가 끝났다는 사람의 확인), `report.exported`, `finding_review.recorded`, `finding_issue.created` |
+| 보존 | `storage.retention_applied`(`codeye cleanup --apply`는 운영자 CLI, 주기 정리의 `apply`는 행위자 종류 `system`. 지운 수·바이트·기준 일수) |
 | 예약 | `schedule.created`, `schedule.updated`, `schedule.deleted` |
 | 노드 | `node.enrollment_token_created`, `node.enrollment_token_revoked`, `node.enrolled`, `node.revoked` |
 | 배치 한도 | `pool.policy_set`, `scheduler.limits_set`, `scheduler.artifact_quota_set` |
 | fencing | `attempt.stale_rejected` |
 
-목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019가 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
+목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019·0021이 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
 
 감사 행을 쓰지 않는 변경: 노드 프로토콜 쓰기(위), 보고서 게시·거부(run 이벤트 `report.published`·`report.rejected`), 노드 heartbeat가 보고한 정리 결과 중 오래된 attempt에 대한 것(응답 본문으로만 알린다), 복원 직후의 세션·토큰·노드 무효화(새 DB에 복원하는 운영자 명령 `codeye restore`의 일부다).
 
