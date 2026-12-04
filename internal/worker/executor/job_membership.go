@@ -7,10 +7,10 @@ import "time"
 // main process are treated as leftovers. Around a process exit the Job can
 // still count a member that its PID list no longer shows, and before the
 // settle rule the list was trusted on the first read. No documented duration
-// exists for that window; 250 ms is longer than one fixed long quantum of a
-// Windows Server scheduler (12 clock ticks of 15.625 ms), so a preempted
-// exit path can finish inside it. A real leftover is reported (and killed) at
-// most this much later than it would be without the settle.
+// exists for that window; 250 ms is chosen to let an exit path that was
+// preempted for a long Windows Server scheduling quantum finish, and the
+// Windows tests log the measured time to empty. A real leftover is reported
+// (and killed) at most this much later than it would be without the settle.
 const jobSettle = 250 * time.Millisecond
 
 // jobReading is one read of a Job's membership: ActiveProcesses from the
