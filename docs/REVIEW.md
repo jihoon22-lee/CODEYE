@@ -80,7 +80,7 @@
 - 문서 검토는 README·사용 안내·공개 인터페이스에서 사용자가 확인할 수 있는 동작을 우선 고른다. 하나의 계약이 한 조건과 관찰 가능한 결과를 설명하며, 지원 범위와 예외는 별도로 판정할 수 있을 때 각각 기록한다. 설계에서 읽은 기대에는 구현을 확인할 질문을 연결한다.
 - 조사 역할은 사용자 진입점에서 결정적인 분기를 거쳐 결과가 전달되는 근거를 대조한다. 계약이 함수 자체의 동작으로 한정되면 그 함수의 구현을 대조한다. 확인하지 못한 호출 경로나 결과는 미확인으로 남긴다. 검토에서 읽은 테스트 단언은 해당 조건의 보조 근거다.
 - 하위 역할은 수락된 결과만 받는다. 앞 역할이 생략·실패·사용 불가면 `upstream_<역할>_<상태>` 한계를 남긴다(예: `upstream_documents_skipped`).
-- 모델 전송이 승인되지 않으면 모든 역할이 `skipped_policy`(`model_source_not_approved`)다.
+- 모델 전송이 승인되지 않으면 모든 역할이 `skipped_policy`(`model_source_not_approved`)다. 서비스가 run을 시작한 사람에게 AI 검토를 제공하지 않으면 사유는 `model_review_not_offered`다([실행](EXECUTION.md)).
 
 ### 검토 대상이 없는 역할
 
@@ -89,7 +89,9 @@
 | 사유 코드 | 의미 | 모델 검토 성공으로 셈 |
 |---|---|---|
 | `model_source_not_approved` | 소스의 모델 전송 미승인(정책 제외) | 아니오 |
+| `model_review_not_offered` | 프로젝트는 AI 검토를 골랐지만 서비스가 run을 시작한 사람에게 제공하지 않음 | 아니오 |
 | `no_documents` | 스냅샷 범위에 문서가 없어 문서 역할 생략 | 아니오 |
+| `documents_not_selected` | 문서는 있지만 읽기 범위에서 고른 문서가 없어 문서 역할 생략 | 아니오 |
 | `no_tool_observations` | 해석할 도구 관찰이 없어 진단 해석 생략 | 아니오 |
 | `no_environment_gap` | 모든 선언이 관측과 일치해 환경 해석 생략 | 아니오 |
 | `secret_screen_failed` | 이전 worker만 쓴 사유: 비밀값 분석이 실행됐지만 결과를 쓸 수 없어 검토를 건너뜀. 지금은 미선별로 검토한다(아래 비밀값 선별) | 아니오 |
@@ -99,6 +101,7 @@
 | `no_leads_resolved` | 조사가 남긴 단서를 스냅샷에서 하나도 찾지 못해 단서 후속 조사 생략. 찾지 못한 이유는 단서마다 기록과 보고서의 수에 남는다 | 아니오 |
 | `leads_not_admitted` | 남은 호출 상한이 뒤 작업 전부의 최대 호출을 남기지 못해 단서 후속 조사 생략. 다른 작업은 호출을 잃지 않는다 | 아니오 |
 | `leads_slot_not_run` | 후속 조사가 이을 slot 조사가 호출 상한으로 실행되지 않아 단서 후속 조사 생략. slot 조사 자신은 `review_budget_exhausted`다 | 아니오 |
+| `leads_replaced_by_exploration` | 조사가 [직접 읽기](#모델-직접-읽기)를 했으므로 플랫폼이 찾는 단서 후속 조사 생략 | 아니오 |
 
 필수 여부는 계획 시 정한다. 문서가 없어 생략한 문서 역할을 모델 검토 성공으로 세지 않는다. 필수 모델 작업이 실패했으면 도구 결과가 남아도 검토 전체를 완료로 올리지 않는다. 진행 단계 판정에서 이 생략을 어떻게 셈하는지는 [구조](ARCHITECTURE.md)에 있다.
 
@@ -126,7 +129,7 @@
 - Go 파일은 이 제외 규칙을 받지 않는다(internal/build 같은 Go 패키지가 흔하다). Go 발췌는 vendor·testdata·`.`·`_`로 시작하는 디렉터리를 건너뛴다.
 - 다른 생태계의 파일과 manifest는 그 생태계의 소스가 범위 안에 있을 때만 넣는다(`pack.InScope`). Go 저장소의 package.json·Cargo.toml처럼 build 파일만 있으면 config 발췌가 되지 않는다.
 - 확장자 없는 스크립트와 생성 파일 이름(예: `.min.js`)은 판별하지 않는다.
-- 저장소 설정 파일(`.codeye.yml`)이 제외한 파일은 그 run의 검토가 보는 manifest에서 제외(`repository_settings`)로 표시되어 어느 역할도 읽거나 보내지 않는다. 직접 읽기는 `excluded`로 거절하고 단서 후속 조사의 닫힌 세계는 그 파일을 세계 밖으로 본다. 설정이 뺀 도구 관찰(제외 경로, 끈 규칙)은 해석·분류 요청과 검토 우선순위에 싣지 않는다. 분석기 계획과 관찰 기록의 대조, 탐색 기록의 대조, 비밀값 선별은 전체 manifest로 한다. 검토 지침은 이 사실을 모델에게 말하지 않으며, 설정이 없거나 아무것에도 맞지 않는 run의 요청은 설정이 없던 때와 바이트까지 같다([A114](DECISIONS.md)).
+- 저장소 설정 파일(`.codeye.yml`)이 제외한 파일은 그 run의 검토가 보는 manifest에서 제외(`repository_settings`)로 표시되어 어느 역할도 읽거나 보내지 않는다. 직접 읽기는 `excluded_from_snapshot`으로 거절하고 단서 후속 조사의 닫힌 세계는 그 파일을 세계 밖으로 본다. 설정이 뺀 도구 관찰(제외 경로, 끈 규칙)은 해석·분류 요청과 검토 우선순위에 싣지 않는다. 분석기 계획과 관찰 기록의 대조, 탐색 기록의 대조, 비밀값 선별은 전체 manifest로 한다. 검토 지침은 이 사실을 모델에게 말하지 않으며, 설정이 없거나 아무것에도 맞지 않는 run의 요청은 설정이 없던 때와 바이트까지 같다([A114](DECISIONS.md)).
 
 ### 코드 발췌(investigate)
 
@@ -444,7 +447,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 ### 후속 조사 계획과 호출 상한
 
 - 조사 task마다 후속 조사 task 하나를 늘 계획한다(전체 조사의 `review.leads`, slot마다 `review.leads.sNNN`). 키는 범위·계획에서만 정해지고 재시도는 같은 키를 다시 계획한다. 같은 조사의 verify가 후속 조사를 기다린다.
-- 호출 없이 끝나는 경우는 모두 `skipped_policy`다. 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 단서를 남기지 않았으면 `no_leads`, 찾은 단서가 없으면 `no_leads_resolved`, 상한이 입장을 허락하지 않으면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`이다. 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`). `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`). 나머지 넷은 읽을 것이 없었으므로 그 목록에서 빠진다. 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다. 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
+- 호출 없이 끝나는 경우는 모두 `skipped_policy`다. 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 단서를 남기지 않았으면 `no_leads`, 찾은 단서가 없으면 `no_leads_resolved`, 상한이 입장을 허락하지 않으면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`이다. 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`). `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`). 나머지 다섯은 읽을 것이 없었으므로 그 목록에서 빠진다. 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다. 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
 - 상한에서 후속 조사가 가장 먼저 빠진다. 자기 호출 두 번 뒤에도 계획 순서에서 뒤에 오는 기존 일 전부의 최악이 남을 때만 입장한다(`leadsCallLimit`). 남겨 두는 호출은 각 task의 호출 상한이다. 자기 verify 3회, 전체 조사에 계약 probe가 있으면 `review.contract` 2회, 줄이 계획된 뒤의 slot마다 조사 3회와 검증 3회, 분류 묶음마다 분류 3회와 검증 3회다. 그래서 뒤 작업이 형식 복구와 재시도를 모두 써도 후속 조사가 그 호출을 가져가지 않는다(`TestLeadFollowupLeavesTheLaterRepairs`).
 - 전체 조사의 후속 조사는 `review.scope`보다 먼저 실행된다. 그래서 줄이 계획될 slot을 `review.scope`와 같은 계산으로 미리 구한다. 입력은 같은 스냅샷, 수락된 조사 기록, 설정한 상한(남은 호출이 아님), 분석기 결과다. 후속 조사 기록은 입력이 아니므로 미리 구한 범위는 저장되는 범위와 `calls_before_slices`만 다르다(`TestOverviewScopeComputedEarlyIsTheScope`). 계산하지 못하면 계획된 slot마다 조사와 검증의 상한을 남긴다. 이 후속 조사는 또 전체 역할 상한 15회 안에서 verify의 3회를 남기므로 `calls_before_slices`와 상한의 최솟값은 바뀌지 않는다.
 - 후속 조사 task의 호출 상한은 2회다(요청 한 번과, 형식 복구 또는 JSON이 아닌 응답의 재시도 한 번).
@@ -891,6 +894,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 상황 | task 상태(사유) |
 |---|---|
 | 모델 전송 미승인 | `skipped_policy`(`model_source_not_approved`) |
+| 서비스가 run을 시작한 사람에게 AI 검토를 제공하지 않음 | `skipped_policy`(`model_review_not_offered`) |
 | slice에 보낼 파일이 없음 | `skipped_policy`(`no_review_scope`) |
 | 호출 상한으로 slice 거절 | `budget_exhausted`(`review_budget_exhausted`) |
 | 호출 계수를 쓰거나 읽지 못함 | `failed`(`review_call_count_failed`) |
@@ -904,6 +908,9 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 공급자가 키를 거부(HTTP 401·403) | `failed`(`model_auth_failed`) |
 | 공급자에 그 모델이 없음(HTTP 404) | `failed`(`model_not_found`) |
 | 사용량 제한(HTTP 429) | `failed`(`model_rate_limited`) |
+| 평가 relay 파일을 읽지 못함 | `failed`(`model_relay_unavailable`) |
+| 직접 읽기 설정이 규칙을 어김 | `failed`(`model_settings_invalid`) |
+| 완료 사유가 `stop`이 아니거나 출력이 잘림(출력 상한에서 멈춘 호출 포함) | `failed`(`model_output_incomplete`) |
 | 그 밖의 OpenCode·공급자 오류 | `failed`(`model_unavailable`) |
 | 작업공간 준비 실패·복구되지 않은 확인값 불일치 | `failed`(`workspace_unreachable`) |
 | 예상 밖의 도구 호출·권한 이벤트 | `skipped_policy`(`policy_blocked`) |
@@ -1115,7 +1122,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 ## 시험
 
 - 회귀: `go test -race ./internal/worker/review/... ./internal/worker/run`. 실제 OpenCode와 가짜 upstream으로 `codeye start`의 키 파일 경로 전체(시작, probe, 검토 단계 수락, 키 거부 사유, 시험하지 않은 버전, 키 미노출)를 `python3 scripts/test_postgres.py --smokes-only --instance-model`이 확인한다(비용 없음). 예시와 부정 입력: `python3 scripts/validate_bundle.py`. 일반 CI는 유료 모델을 호출하지 않으며 scripted caller만 쓴다. scripted caller 결과는 플랫폼 검사의 근거이고 지침 품질의 근거가 아니다.
-- 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다. `CODEYE_TEST_OPENCODE_BIN`과 `CODEYE_TEST_REVIEW_RELAY`(필요하면 `CODEYE_TEST_REVIEW_MODEL`, `CODEYE_TEST_REVIEW_LEDGER`, `CODEYE_TEST_OPENCODE_MODEL`)를 주고 `go test -v -count=1 -run '^TestLiveVerifier$' ./internal/worker/review`처럼 하나씩 실행한다. 대상은 `TestLiveOpenCode`(키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`), `TestLiveInFlightCancel`, `TestLiveRelaySlowAnswer`(`internal/worker/opencode`)이다. `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다. 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다. 시험 체계는 [시험](TESTING.md)에 있다.
+- 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다. `CODEYE_TEST_OPENCODE_BIN`과 시험마다 필요한 변수를 주고 `go test -v -count=1 -run '^TestLiveInFlightCancel$' ./internal/worker/opencode`처럼 하나씩 실행한다. 실제 공급자를 부르는 것은 `TestLiveOpenCode`(`CODEYE_TEST_OPENCODE_MODEL`, 키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`)와 `TestLiveInFlightCancel`(`CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_LEDGER`)이다. `internal/worker/opencode`의 `TestLiveEffortReachesTheUpstream`·`TestLiveOutputCapReachesTheUpstream`·`TestLiveCapStopIsTold`와 `internal/worker/review`의 `TestLiveExploration`·`TestLiveExplorationThroughTheRelay`는 `scripts/fake_model_upstream.py`를 상대로 해 비용이 없다(변수는 각 시험의 주석에 있다). `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다. 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다. 시험 체계는 [시험](TESTING.md)에 있다.
 
 ## 한계
 
