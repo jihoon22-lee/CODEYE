@@ -10,7 +10,7 @@ import { ReportIdentity, FindingList, ReportCalls, ReportCounts, ReportExports, 
 import { ReportGroup, ReportIcon, ReportLayout } from './ReportLayout';
 import { SectionedReport } from './ReportSections';
 import { ReportSearch, focusReportFinding } from './ReportSearch';
-import { FindingActionsContext, useJudgedFinding, type FindingLinks } from './FindingActions';
+import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
 import { findingPlacement } from './reportGroups';
 
@@ -33,8 +33,9 @@ function FlatReport({ report, history, links, comparison = false }: { report: An
   const focus = links?.focus;
   // Again once the current judgements arrive: they may move the finding to another list.
   const judgementsRead = history?.load.state === 'ready';
+  const mayLand = useLandingGate(focus);
   useEffect(() => {
-    if (focus && report.findings.some(f => f.id === focus)) setFinding({ id: focus });
+    if (focus && report.findings.some(f => f.id === focus) && mayLand()) setFinding({ id: focus });
   }, [focus, report, judgementsRead]);
   const { onJudged, announcement } = useJudgedFinding(history, id => setFinding({ id }));
   const rail = <nav aria-label={t.title} className="nav report-tabs">
