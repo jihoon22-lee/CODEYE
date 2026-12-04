@@ -49,7 +49,7 @@ codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--auto
 - `serve --listen`이 loopback이 아니면 `--tls-cert`, `--tls-key`, `--public-origin`이 모두 있거나 `--plain-http`가 있어야 한다. 아니면 종료 코드 2로 시작하지 않는다. 셋 중 일부만 주는 것도 loopback에서 같은 오류다. [TLS 수신](#tls-수신)을 본다.
 - `--local-listen`은 loopback 수신 주소를 하나 더 연다(같은 머신의 에이전트·명령용, 평문 loopback 규칙). `--state-dir`은 플랫폼 GitHub 인증정보·도구 기록·데이터 폴더 검사에 쓰는 상태 디렉터리다. 없으면 플랫폼 인증정보를 읽을 수 없고 `GET /setup`의 모델·도구가 null이다.
 - 로그인 링크와 등록 토큰은 0600 파일에만 쓴다. 표준 출력에는 토큰을 쓰지 않는다. DB에는 SHA-256만 저장한다.
-- 에이전트의 옵션 전체는 `codeye agent --help`에 있다. 풀의 최소·최대와 전역 상한은 `codeye pool set`, `codeye scheduler set`으로 조정한다. 노드 철회는 `codeye node revoke --id NODE_ID`다.
+- 에이전트의 주요 옵션은 `codeye agent --help`에 있다. 의존성 받기(`--dependency-fetch`·`--dependency-*`·`--go-proxy`·`--npm-registry`·`--pip-index-url` 등), Go 빌드 캐시(`--go-build-cache`·`--go-build-cache-max-bytes`), 모델 호출 제한시간(`--model-timeout`), 보호 폴더(`--protected-dir`)는 사용법에 나오지 않는다. `up`·`start`는 이것들을 [서비스 설정 파일](#서비스-설정-파일)과 상태·백업 디렉터리에서 정해 넘긴다. 풀의 최소·최대와 전역 상한은 `codeye pool set`, `codeye scheduler set`으로 조정한다. 노드 철회는 `codeye node revoke --id NODE_ID`다.
 - 한 머신 밖의 노드를 쓰는 배포는 검증하지 않았다([서버·노드 배포](#서버노드-배포)).
 
 ### 계정과 관리자 CLI
@@ -391,7 +391,7 @@ codeye up
 
 ## 배포판 업그레이드
 
-v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다. v0.1.3에서는 **관리 > 언어 도구 경로**에서 수동 지정값과 시작 시 찾은 기본 경로를 확인할 수 있다. [언어 도구 설정](GUIDE.md#언어-도구-경로)
+이 배포판의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16이었으므로 v0.1.3에서 올리면 0017~0023이 적용된다. v0.1.3에서 올리는 운영자가 알아야 할 것은 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
 
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
 
@@ -425,6 +425,44 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
    systemd 사용자 unit으로 운영하면 unit에 실행 파일 절대 경로가 저장된다. `"$new/codeye" service install --config "$config"`가 기존 unit을 새 경로로 갱신하며 이전 unit이 다른 실행 파일을 가리켰으면 경고한다. 그다음 `systemctl --user restart codeye`를 실행한다. 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다. [사용자 서비스](#사용자-서비스)
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
+복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
+
+### v0.1.3에서 올릴 때
+
+v0.1.3(migration 16, 보고서 생성기 19)에서 이 배포판(migration 23, 생성기 34)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+
+- **적용되는 migration.** 다음 일곱 개가 차례로 적용된다. 표·열·제약·트리거를 더하며, 각 파일의 머리말대로 기존 행은 바꾸지 않는다.
+
+  | migration | 담는 것 |
+  |---|---|
+  | `0017_project_lifecycle` | 프로젝트 이름 바꾸기·보관·삭제, 실행 기록 목록 |
+  | `0018_finding_issues` | 발견에서 만든 GitHub 이슈의 연결 |
+  | `0019_account_recovery_and_github_checks` | 링크 전용 계정의 이메일 로그인, 비활성 사용자 다시 켜기, 플랫폼 GitHub 인증정보 확인 기록 |
+  | `0020_skip_unchanged_scheduled_runs` | 입력이 같은 예약 실행의 생략(run 상태 `skipped`) |
+  | `0021_background_delete_and_retention` | 프로젝트의 백그라운드 삭제, 주기적 보존 정리 |
+  | `0022_pull_request_line_comments` | PR 변경 줄 댓글 |
+  | `0023_operator_recoveries` | 운영자의 복구 확인을 노드에 전하는 기록 |
+
+- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다. 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
+- **되돌리기는 백업 복원뿐이다.** v0.1.3 실행 파일은 자기보다 새 schema의 DB에서 시작하지 않는다(`database schema is newer than this codeye binary`). v0.1.3으로 돌아가려면 위 2단계에서 만든 백업 세트를 v0.1.3 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다([복원 실행](#복원-실행)). 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 그 세트에 없으므로 잃는다. 새 보고서만 옮겨 열 수도 없다. v0.1.3은 저장된 보고서를 모르는 필드를 거절하는 해석기로 읽고, 생성기 29부터는 모든 리비전에 `overview.opening`이 있다. 아래 [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)의 조치는 migration 번호가 같은 빌드 사이의 것이라 v0.1.3에는 해당하지 않는다.
+- **저장 보고서 확인을 앞뒤로.** 업그레이드 전에 새 실행 파일로 `report verify`를 실행해(schema `outdated`로 읽는다) v0.1.3이 만든 리비전(생성기 19 이하)을 새 실행 파일이 모두 여는지 보고, 업그레이드 뒤에 다시 실행한다(위 2·6단계).
+- **controller를 먼저, 노드를 그 뒤에.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올리므로 따로 할 일이 없다. 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 올리고 노드를 곧 이어 올린다([에이전트 갱신](#장애-대응-runbook)).
+  - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 이전처럼 분석한다. 그 노드가 맡은 run에는 그 뒤에 더한 노드 쪽 기능이 없다. PR 검토는 변경 내용 없이 하고([PR 변경 내용](REVIEW.md#pr-변경-내용)), 저장소 설정 파일을 읽지 않으며(보고서 `repository_settings`가 `not_recorded`), 입력을 알리지 않으므로 예약 실행을 생략하지 않고, Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없고, 운영자의 복구 확인에 답하지 않는다(보호가 유지된다). 이 조합에서 새 controller가 v0.1.3 노드의 결과로 보고서를 만드는 것은 실제 v0.1.3 노드로 시험하지 않았다(확인하지 않음).
+  - **새 노드와 v0.1.3 controller.** 지원하지 않는다. v0.1.3 controller는 노드 요청 본문을 모르는 필드를 거절하며 읽고, 새 이벤트(`inputs_identified`)와 경로(`snapshot-releases`, `retention-sweeps`)를 모른다. 알려진 것은 입력 보고가 거절되면 워커가 그냥 분석한다는 것, 그리고 controller의 표지가 없으면 노드가 이전 형태로 일한다는 것이다. 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓰고, 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않으며, PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다. 그 밖의 새 결과 필드를 v0.1.3 controller가 받는지는 확인하지 않았다.
+- **노드의 gitleaks.** PR 실행의 AI 코드 검토는 PR이 지운 줄을 함께 받는데, 노드는 그 파일의 merge base 판을 gitleaks로 검사해 깨끗한 파일의 지운 줄만 보낸다. gitleaks가 없는 노드(`--gitleaks` 또는 서비스가 찾은 도구)는 지운 줄을 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)를 남긴다. [분석기](ANALYZERS.md)
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** migration 전의 run에는 입력 기록이 없고(`basis_key_missing`), 워커 실행 파일과 보고서 생성기 판도 비교 키에 들어 있으므로(`inputs_changed:environment`, `basis_builder_differs`) 어느 업그레이드 뒤에도 예약마다 첫 실행은 한 번 분석한다. 그 뒤 입력이 같은 예약 실행은 `skipped`(`inputs_unchanged`)로 끝날 수 있다. 서비스 전체는 관리 > 서비스에서, 예약마다는 `skip_unchanged`로 끈다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+- **기본으로 켜지는 동작.**
+  - 분석할 저장소 루트에 `.codeye.yml`이 있으면 적용한다. 분석을 좁히기만 하고, 프로젝트 설정에서 무시하게 할 수 있다. [저장소 설정 파일](GUIDE.md#저장소-설정-파일codeyeyml)
+  - 결과 댓글을 남기는 PR 실행은 변경 줄 댓글도 남긴다(기본 최대 10개, 프로젝트 설정 **고급 > 변경 줄 댓글**). fine-grained 토큰은 Pull requests: Read and write가 있어야 한다. 없으면 줄 댓글만 실패로 남고 결과 댓글은 게시된다. 관리 > Git 공급자의 **권한 확인**으로 미리 본다. [변경 줄 댓글](GITHUB.md#변경-줄-댓글) · [권한 확인](GITHUB.md#권한-확인)
+  - 보존 정리가 `report` 방식으로 돈다. 대상을 세기만 하고 아무것도 지우지 않는다. [보존 정리](#보존-정리)
+  - 노드가 프로젝트마다 Go 빌드 캐시를 유지한다(10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값까지, `agent.go_build_cache`). [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)
+  - 한 실행 안에서 읽기 전용 분석기가 함께 돈다(`agent.analyzer_slots`). 메모리가 작은 머신은 낮춘다. [분석기 동시 실행](EXECUTION.md#분석기-동시-실행)
+  - 프로젝트 삭제는 백그라운드 작업으로 진행된다. 크기 때문에 거절하던 `PROJECT_TOO_LARGE_TO_DELETE`는 없다.
+
+### 같은 schema의 이전 빌드로 되돌릴 때
+
+migration 번호가 같은 이전 빌드로 실행 파일만 되돌릴 때의 조치다. DB는 그대로 쓰지만 새 빌드가 쓴 기록 일부를 이전 빌드가 읽지 못한다.
+
 **PR 설명을 고정한 run과 이전 배포판.** 보고서 생성기 33부터 controller는 pull request run을 고정할 때 PR 설명을 run의 고정 기록(`runs.pull_request` JSON)에 `body`(잘렸으면 `body_truncated`)로 함께 저장한다([PR 변경 내용](REVIEW.md#pr-변경-내용)). 이보다 이전 배포판의 controller는 이 기록을 모르는 필드를 거절하는 엄격한 디코더(`domain.ParsePullRequest`)로 읽으므로, 설명이 비어 있지 않은 PR run의 고정 기록을 읽지 못한다. 그 controller에서는 그런 run이 대기 중이면 노드에 배정되지 않고 대기열에 남는다(claim). 작업은 끝났지만 보고서를 아직 게시하지 않은 run은 게시가 `invalid`로 실패한다. 결과 댓글은 게시 대기 목록을 읽는 단계가 오류로 끝나므로 그 run뿐 아니라 같은 때 대기 중인 다른 PR run의 댓글도 게시되지 않는다. run 조회(`GET /runs/{id}`)와 댓글 미리보기처럼 고정 기록을 읽는 요청도 그 run에서 오류로 끝난다. 이미 게시한 보고서 리비전의 내용은 바뀌지 않는다. 설명이 비어 있는 PR run과 PR이 아닌 run은 영향이 없다. 노드에서 계산한 변경 문맥(`change_context`)이 든 검토 기록은 controller가 그 기록을 읽는다고 알린 run에서만 생기므로(`change_context` 표지), 섞인 판 사이에서는 문제가 되지 않는다. DB 변경을 담지 않은 판이라 migration 없이 이전 실행 파일로 되돌릴 수는 있지만, 위 run을 다시 읽어야 하면 되돌리기 전에 대기 중인 PR run을 끝내거나 취소하고, 백업한 뒤 다음처럼 두 필드를 지운다. 지운 run의 설명은 복구되지 않는다(이미 만든 보고서는 그대로다).
 
 ```sql
@@ -437,9 +475,7 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 
 **PR이 지운 줄의 merge base 검사와 이전 배포판.** 이 검사(A116)를 하는 controller는 PR 작업에 `removed_scan`을 실어 보내고, 노드는 그때만 검사하고 지운 줄을 보낸다. 그 검토 기록에는 `change_context.base_scan`과 새 이유(`base_secret`·`base_not_scanned`)·제약(`removed_lines_secret_scanned`)이 들 수 있다. 이전 배포판의 controller는 검토 기록을 엄격하게 읽으므로, 되돌린 뒤에는 그런 기록을 가진 run의 보고서를 다시 만들 수 없다(이미 게시한 리비전은 그대로 열린다). 노드만 이전 배포판이면 이전처럼 패턴 검사만 거친 지운 줄을 보내고 새 controller가 그 기록을 읽는다. 마이그레이션은 없다. 지운 줄이 모델에 가려면 노드에 gitleaks가 설정되어 있어야 한다(`--gitleaks`, 또는 서비스가 찾은 도구. [분석기](ANALYZERS.md)). 없으면 PR의 지운 줄은 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)로 남는다.
 
-복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB는 이전 바이너리가 읽지 못할 수 있다. 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
-
-**controller를 먼저 올린다.** 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 새 배포판으로 올리고 노드를 그 뒤에 올린다. controller는 claim 응답의 `job.source_excerpt_editions`로 자기 보고서 생성기가 읽는 표시용 발췌 묶음의 판을 알린다. 워커는 거기에 있는 판만 쓰고, 이 필드가 없는 이전 controller에는 이전 판(창 128개 이하)만 쓴다. 그래서 새 노드가 이전 controller에 붙어도 발췌가 사라지지 않는다. 반대로 controller만 이전 배포판으로 되돌리면 새 판의 묶음은 읽지 못한다. 그런 보고서에는 일반 한계 `controller_holds_no_snapshot_bytes`가 아니라 `source_excerpts_unreadable:<이유>`가 붙는다(`edition_unknown`은 워커가 더 새것이라는 뜻이다). [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
+**표시용 발췌 묶음과 이전 controller.** controller는 claim 응답의 `job.source_excerpt_editions`로 자기 보고서 생성기가 읽는 표시용 발췌 묶음의 판을 알린다. 워커는 거기에 있는 판만 쓰고, 이 필드가 없는 이전 controller에는 이전 판(창 128개 이하)만 쓴다. 그래서 새 노드가 이전 controller에 붙어도 발췌가 사라지지 않는다. 반대로 controller만 이전 배포판으로 되돌리면 새 판의 묶음은 읽지 못한다. 그런 보고서에는 일반 한계 `controller_holds_no_snapshot_bytes`가 아니라 `source_excerpts_unreadable:<이유>`가 붙는다(`edition_unknown`은 워커가 더 새것이라는 뜻이다). [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
 
 ## 저장 영역과 상한
 
