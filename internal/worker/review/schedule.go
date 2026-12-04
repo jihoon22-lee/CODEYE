@@ -367,8 +367,9 @@ func appendCount(j analysis.Job, task string) error {
 // reads the whole count, which is that number when tasks run one after
 // another.
 func (s *roleStage) callsBelow(limit int, count bool) (bool, error) {
+	key := s.counterKey()
 	if l := ledgerOf(s.ctx); l != nil {
-		return l.below(s.ctx, s.j, s.task, limit, count)
+		return l.below(s.ctx, s.j, key, limit, count)
 	}
 	b, err := readBounded(callsPath(s.j), 64<<10)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -377,14 +378,14 @@ func (s *roleStage) callsBelow(limit int, count bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if count && countsByTask(b)[s.task] >= record.TaskMaxCalls(s.task) {
+	if count && countsByTask(b)[key] >= record.TaskMaxCalls(key) {
 		return false, errCallCapExceeded
 	}
 	if bytes.Count(b, []byte("\n")) >= limit {
 		return false, nil
 	}
 	if count {
-		return true, appendCount(s.j, s.task)
+		return true, appendCount(s.j, key)
 	}
 	return true, nil
 }

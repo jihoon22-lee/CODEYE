@@ -41,6 +41,11 @@ type OpenCodeSettings struct {
 	// not changed by this API.
 	Explore       bool            `json:"explore,omitempty"`
 	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
+	// ReviewOptions are the names of the review's comparison options the
+	// configuration file turns on (agent.model.investigation_split and the
+	// others, docs/REVIEW.md#조사-분리와-보충-후보), sorted; shown and not
+	// changed by this API.
+	ReviewOptions []string `json:"review_options,omitempty"`
 }
 
 // OpenCodeConnection is present only on a controller managing its local installation.

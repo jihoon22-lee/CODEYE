@@ -42,6 +42,9 @@ type modelProbeResult struct {
 	// Explore lists the roles whose calls explore (the probe itself never
 	// explores; docs/REVIEW.md#모델-직접-읽기).
 	Explore []string `json:"explore,omitempty"`
+	// ReviewOptions lists the review's comparison options turned on
+	// (docs/REVIEW.md#조사-분리와-보충-후보).
+	ReviewOptions []string `json:"review_options,omitempty"`
 	// HighEffortKind: the provider kind gives Claude models the default
 	// output cap at effort xhigh or max (opencode.Config.HighEffortKind).
 	HighEffortKind bool `json:"-"`
@@ -62,6 +65,7 @@ func exploringRoles(cfg opencode.Config) []string {
 // checks the answer. It is the same call a review task makes.
 func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
 	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Roles: cfg.Roles, Explore: exploringRoles(cfg),
+		ReviewOptions:  cfg.Options.Names(),
 		HighEffortKind: cfg.HighEffortKind()}
 	dir, err := os.MkdirTemp("", "codeye-model-probe-")
 	if err != nil {
@@ -142,7 +146,7 @@ func (r modelProbeResult) text() string {
 		version += " (not a tested release: " + opencode.TestedVersionList() + "; results are marked opencode_version_untested)"
 	}
 	fmt.Fprintf(&b, "model probe: provider %s, model %s, OpenCode %s\n", r.Provider, r.Model, version)
-	if settings := roleSettingsText(r.Model, r.Effort, r.Roles, r.Explore, r.HighEffortKind); settings != "" {
+	if settings := roleSettingsText(r.Model, r.Effort, r.Roles, r.Explore, r.ReviewOptions, r.HighEffortKind); settings != "" {
 		fmt.Fprintf(&b, "model settings: %s\n", settings)
 	}
 	if r.Verified {
@@ -248,7 +252,7 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 // any (docs/REVIEW.md#역할별-모델-설정).
 // highKind is whether the provider kind gives Claude models the default
 // output cap at effort xhigh or max (opencode.Config.HighEffortKind).
-func roleSettingsText(model, effort string, roles map[string]opencode.RoleSetting, exploring []string, highKind bool) string {
+func roleSettingsText(model, effort string, roles map[string]opencode.RoleSetting, exploring, options []string, highKind bool) string {
 	var parts []string
 	if effort != "" {
 		parts = append(parts, "effort "+effort)
@@ -261,6 +265,9 @@ func roleSettingsText(model, effort string, roles map[string]opencode.RoleSettin
 	}
 	if len(exploring) > 0 {
 		parts = append(parts, "exploration "+strings.Join(exploring, ", "))
+	}
+	if len(options) > 0 {
+		parts = append(parts, "review options "+strings.Join(options, ", "))
 	}
 	names := make([]string, 0, len(roles))
 	for role := range roles {

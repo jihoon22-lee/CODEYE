@@ -80,6 +80,11 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// JSON object of agent.model.explore_budget; docs/REVIEW.md#모델-직접-읽기).
 	modelExplore := fs.Bool("model-explore", false, "")
 	modelExploreBudget := fs.String("model-explore-budget", "", "")
+	// The review's comparison options (docs/REVIEW.md#조사-분리와-보충-후보).
+	modelSplit := fs.Bool("model-investigation-split", false, "")
+	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
+	modelMap := fs.Bool("model-repository-map", false, "")
+	modelSupplements := fs.Bool("model-review-supplements", false, "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -268,6 +273,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
 		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore,
+		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements},
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
@@ -388,7 +394,17 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget)}
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions)}
+}
+
+// helloReviewOptions is the hello's review options; a list the supervisor
+// could not have written leaves every option off.
+func helloReviewOptions(names []string) opencode.ReviewOptions {
+	o, err := opencode.ParseReviewOptions(names)
+	if err != nil {
+		return opencode.ReviewOptions{}
+	}
+	return o
 }
 
 // helloExploreBudget is the hello's exploration budget (zero: the defaults).

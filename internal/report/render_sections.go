@@ -598,6 +598,9 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if c.LeadFollowups != nil {
 		cb.Parts = append(cb.Parts, leadFollowupParts(l, *c.LeadFollowups)...)
 	}
+	if c.ReviewOptions != nil {
+		cb.Parts = append(cb.Parts, reviewOptionParts(l, *c.ReviewOptions)...)
+	}
 	reviewed := pick(c.FindingIDs)
 	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: l.Label("review.no_findings")}
 	if c.MergedFindings > 0 {

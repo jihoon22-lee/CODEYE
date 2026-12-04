@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -76,6 +77,9 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 		budget, _ := json.Marshal(m.ExploreBudget)
 		args = append(args, "--model-explore-budget", string(budget))
 	}
+	for _, name := range m.Review.Names() {
+		args = append(args, "--model-"+strings.ReplaceAll(name, "_", "-"))
+	}
 	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
 }
 
@@ -130,6 +134,15 @@ func (c *instanceModelCaller) Review(ctx context.Context, runner executor.Runner
 func (c *instanceModelCaller) Exploration(scratch, role string) (bool, explore.Budget) {
 	return c.selected(scratch).Exploration(scratch, role)
 }
+
+// ReviewOptions answers from the configuration the attempt in scratch
+// selected, as Exploration does; an attempt it did not prepare has every
+// option off.
+func (c *instanceModelCaller) ReviewOptions(scratch string) opencode.ReviewOptions {
+	return c.selected(scratch).ReviewOptions(scratch)
+}
+
+var _ review.OptionsCaller = (*instanceModelCaller)(nil)
 
 // selected is the configuration of the attempt in scratch (zero: no model).
 func (c *instanceModelCaller) selected(scratch string) opencode.Config {
@@ -271,7 +284,7 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))
-	if settings := roleSettingsText(m.ID, m.Effort, m.Roles, exploringRoles(m.Caller()), m.Caller().HighEffortKind()); settings != "" {
+	if settings := roleSettingsText(m.ID, m.Effort, m.Roles, exploringRoles(m.Caller()), m.Review.Names(), m.Caller().HighEffortKind()); settings != "" {
 		fmt.Fprintln(out, "model settings:", settings)
 	}
 	if m.Notice != "" {

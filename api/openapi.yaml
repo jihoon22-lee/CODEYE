@@ -3292,6 +3292,12 @@ components:
               timeout_seconds: {type: integer, minimum: 1, maximum: 1800, description: '그 역할 호출의 제한시간. 없으면 모델의 제한시간이고, 호출의 출력 상한(정한 값이나 높은 effort의 기본 64,000)이 32,000을 넘으면 600초 × 상한 / 32,000과 그중 긴 값(최대 1,800)'}
               explore: {type: boolean, description: '그 역할 호출의 모델 직접 읽기(investigate·verify만). 없으면 agent.model.explore'}
         explore: {type: boolean, description: '설정 파일의 agent.model.explore(조사·검증 호출의 모델 직접 읽기). 끄면 생략. 읽기 전용(docs/REVIEW.md#모델-직접-읽기)'}
+        review_options:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {enum: [investigation_perspectives, investigation_split, repository_map, review_supplements]}
+          description: '설정 파일이 켠 비교 후보 스위치(agent.model.investigation_split 등)의 정렬된 이름. 모두 끄면 생략. 읽기 전용(docs/REVIEW.md#조사-분리와-보충-후보)'
         explore_budget:
           type: object
           additionalProperties: false

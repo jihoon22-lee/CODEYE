@@ -1,0 +1,78 @@
+package record
+
+import "testing"
+
+// TC-859: the option fields of a record are checked for form and agreement:
+// sorted known options, passes only on an accepted whole-run investigation
+// with their option, counts matching the purpose calls, a limitation
+// exactly when a pass ended without its result, a map only on an
+// investigation with the option, and the purpose calls placed after the
+// accepted first exchange, contiguous and bounded.
+func TestOptionFieldsChecked(t *testing.T) {
+	call := func(purpose, outcome string) Call { return Call{Purpose: purpose, Outcome: outcome} }
+	base := func() Record {
+		return Record{Stage: StageInvestigate, Outcome: OutcomeAccepted, ReviewOptions: []string{OptionInvestigationPerspectives, OptionInvestigationSplit},
+			Calls:       []Call{call("", OutcomeAccepted), call(ContractComparisonsPurpose, OutcomeAccepted), call(DefectPerspectivesPurpose, "rejected"), call(DefectPerspectivesPurpose, OutcomeAccepted)},
+			Passes:      []Pass{{Purpose: ContractComparisonsPurpose, State: PassAccepted, Calls: 1}, {Purpose: DefectPerspectivesPurpose, State: PassAccepted, Calls: 2, Returned: 2, Duplicates: 1, Kept: 1}},
+			Limitations: []string{}}
+	}
+	if err := checkOptions(base()); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPurposeCalls(base()); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]func(*Record){
+		"unsorted options":        func(r *Record) { r.ReviewOptions = []string{OptionInvestigationSplit, OptionInvestigationPerspectives} },
+		"unknown option":          func(r *Record) { r.ReviewOptions = []string{"faster"} },
+		"pass without its option": func(r *Record) { r.ReviewOptions = []string{OptionInvestigationSplit} },
+		"passes out of order":     func(r *Record) { r.Passes[0], r.Passes[1] = r.Passes[1], r.Passes[0] },
+		"calls miscounted":        func(r *Record) { r.Passes[1].Calls = 1 },
+		"kept more than returned": func(r *Record) { r.Passes[1].Kept = 2 },
+		"failed pass, no limit": func(r *Record) {
+			r.Passes[0] = Pass{Purpose: ContractComparisonsPurpose, State: PassFailed, Reason: "model_unavailable", Calls: 1}
+			r.Calls[1].Outcome = "model_unavailable"
+		},
+		"quiet pass with a limit": func(r *Record) {
+			r.Passes[0] = Pass{Purpose: ContractComparisonsPurpose, State: PassNotSent, Reason: PassNoContracts}
+			r.Calls = slicesDel(r.Calls, 1)
+			r.Limitations = []string{LimContractComparisonPassUnavailable}
+		},
+		"passes on a slice":        func(r *Record) { r.Slice = &SliceRef{Key: "s001"} },
+		"map without its option":   func(r *Record) { r.RepositoryMap = &RepositoryMap{State: MapNotNeeded} },
+		"trimmed without its code": func(r *Record) { r.SupplementTrimmed = 2 },
+	}
+	for name, edit := range bad {
+		r := base()
+		r.Calls, r.Passes = append([]Call{}, r.Calls...), append([]Pass{}, r.Passes...)
+		edit(&r)
+		if checkOptions(r) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	seq := map[string][]Call{
+		"purpose before the first exchange": {call(ContractComparisonsPurpose, OutcomeAccepted), call("", OutcomeAccepted)},
+		"first exchange not accepted":       {call("", "rejected"), call(ContractComparisonsPurpose, OutcomeAccepted)},
+		"three calls of a purpose":          {call("", OutcomeAccepted), call(DefectPerspectivesPurpose, "rejected"), call(DefectPerspectivesPurpose, "rejected"), call(DefectPerspectivesPurpose, OutcomeAccepted)},
+		"purposes out of order":             {call("", OutcomeAccepted), call(DefectPerspectivesPurpose, OutcomeAccepted), call(ContractComparisonsPurpose, OutcomeAccepted)},
+		"four first-exchange calls":         {call("", "rejected"), call("", "rejected"), call("", "rejected"), call("", OutcomeAccepted), call(ContractComparisonsPurpose, OutcomeAccepted)},
+	}
+	for name, calls := range seq {
+		if checkPurposeCalls(Record{Calls: calls}) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	m := base()
+	m.ReviewOptions = []string{OptionRepositoryMap}
+	m.Passes, m.Calls = nil, []Call{call("", OutcomeAccepted)}
+	m.RepositoryMap = &RepositoryMap{State: MapSent, Files: 3, Symbols: 4, Relations: 1, Bytes: 900}
+	if err := checkOptions(m); err != nil {
+		t.Fatal(err)
+	}
+	m.RepositoryMap = &RepositoryMap{State: MapNoRoom, Files: 3}
+	if checkOptions(m) == nil {
+		t.Fatal("a map not sent with files")
+	}
+}
+
+func slicesDel(c []Call, i int) []Call { return append(append([]Call{}, c[:i]...), c[i+1:]...) }

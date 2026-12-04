@@ -522,7 +522,13 @@ func validateLedger(r Report, x *rules) error {
 		if !record.ValidCallOutputCap(c.OutputCap, c.Outcome) {
 			return invalidf("review call output cap %d is not one of a call stopped at its cap", c.OutputCap)
 		}
-		if c.Purpose != "" {
+		if slices.Contains(record.InvestigationPurposes, c.Purpose) {
+			// A purpose exchange of the whole-run investigation
+			// (docs/REVIEW.md#조사-분리와-보충-후보).
+			if c.Role != record.StageInvestigate || c.TaskKey != "review.investigate" {
+				return invalidf("investigation purpose call outside the whole-run investigation")
+			}
+		} else if c.Purpose != "" {
 			if workflow || n < WorkflowReviewSince || c.Purpose != record.WorkflowSelectionPurpose ||
 				c.Role != record.StageDocuments || c.TaskKey != "review.documents" {
 				return invalidf("HTTP route selection call lacks its document task or builder")

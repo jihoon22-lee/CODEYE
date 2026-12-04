@@ -290,6 +290,12 @@ type roleStage struct {
 	// changeText is the change instruction of a task whose requests carry a
 	// pull request's change context (change.go), "" otherwise.
 	changeText string
+	// opts are the attempt's review options (options.go) and purpose the
+	// purpose of the exchange in progress ("" for a task's own exchange):
+	// a purpose exchange numbers its calls after the task's, counts them
+	// under record.PurposeTask and ends without failing the task.
+	opts    opencode.ReviewOptions
+	purpose string
 }
 
 // exploreRequest is the request's source for the tools: nil (no
@@ -323,6 +329,11 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		return &r
 	}
 	s.pack = sel
+	s.opts = s.reviewOptions()
+	if err := s.attachSupplements(); err != nil {
+		r := result(domain.TaskFailed, "review_instructions_invalid")
+		return &r
+	}
 	if on, budget := s.explores(); on {
 		text, err := s.exploration(budget)
 		if err != nil {
@@ -336,7 +347,8 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 	}
 	s.rec = record.Record{Schema: record.SchemaVersionCitedLines, Pack: record.PackRef{ID: sel.ID, Version: sel.Version}, Snapshot: s.j.Snapshot.Digest,
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: s.role, Outcome: record.OutcomeAccepted, Upstream: upstream,
-		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{}}
+		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{},
+		ReviewOptions: s.optionNames()}
 	if s.slice != nil {
 		s.rec.Slice = &record.SliceRef{Key: s.slice.Key, Modules: append([]string{}, s.slice.Modules...)}
 	}
@@ -501,7 +513,12 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 	instructions := s.instructions(contract)
 	var repair *outputRepair
 	repaired, retried, proofRetried := false, false, false
-	maxCalls := record.TaskMaxCalls(s.task)
+	maxCalls := record.TaskMaxCalls(s.counterKey())
+	// A purpose exchange's calls follow the task's in the record.
+	first := 0
+	if s.purpose != "" {
+		first = len(s.rec.Calls)
+	}
 	// fallback is the latest rejected output whose faults are all of form
 	// (s.repairable after its parse) and fallbackCall its call: once no
 	// further repair can arrive, it is accepted with those faults resolved
@@ -528,6 +545,10 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		if res.Status != domain.TaskCancelled && res.Reason != reasonCallCapExceeded && s.ctx.Err() == nil && degrade(lim) {
 			return nil
 		}
+		if s.purpose != "" && res.Status != domain.TaskCancelled && s.ctx.Err() == nil {
+			// The task stands on its first exchange (options.go).
+			return &res
+		}
 		return s.fail(res)
 	}
 	for attempt := 1; attempt <= maxCalls; attempt++ {
@@ -552,7 +573,8 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 			return end(*r, limRepairNotSent)
 		}
 		reply := s.h.Caller.Review(s.ctx, s.runner, q)
-		call := s.recordCall(reply, size, attempt)
+		call := s.recordCall(reply, size, first+attempt)
+		call.Purpose = s.purpose
 		if reply.Reason != "" && reply.Reason != "model_output_invalid" {
 			call.Outcome = reply.Reason
 			if !record.ValidCode(call.Outcome) {
@@ -662,6 +684,11 @@ func (s *roleStage) reserveCall() *analysis.TaskResult {
 	// slots their held share.
 	if s.slice != nil || s.role == record.StageContract {
 		reserve += s.triageHold()
+	}
+	// A purpose exchange of the whole-run investigation leaves the
+	// interpretation and the verification their worst case.
+	if s.purpose != "" {
+		reserve += record.TaskMaxCalls(record.StageInterpret) + record.TaskMaxCalls(record.StageVerify)
 	}
 	return s.callResult(s.callsBelow(s.h.maxCalls(s.j.Scope)-reserve, true))
 }

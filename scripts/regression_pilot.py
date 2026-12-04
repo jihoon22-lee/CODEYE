@@ -39,7 +39,14 @@ SETTING_VARIABLES = {
     "model_roles": "CODEYE_PILOT_MODEL_ROLES",
     "model_timeout": "CODEYE_PILOT_MODEL_TIMEOUT",
     "review_output_tokens": "CODEYE_PILOT_REVIEW_OUTPUT_TOKENS",
+    # The review comparison candidates (docs/REVIEW.md#조사-분리와-보충-후보), 1 or 0 each.
+    "model_investigation_split": "CODEYE_PILOT_MODEL_INVESTIGATION_SPLIT",
+    "model_investigation_perspectives": "CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES",
+    "model_repository_map": "CODEYE_PILOT_MODEL_REPOSITORY_MAP",
+    "model_review_supplements": "CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS",
 }
+SWITCH_SETTINGS = ("model_explore", "model_investigation_split", "model_investigation_perspectives",
+                   "model_repository_map", "model_review_supplements")
 
 
 def pilot_settings(environ):
@@ -58,11 +65,14 @@ def pilot_settings(environ):
         except ValueError:
             raise SystemExit(f"{SETTING_VARIABLES[name]} must be an integer, got {text!r}") from None
 
-    switch = environ.get(SETTING_VARIABLES["model_explore"], "").strip()
-    if switch not in ("", "0", "1"):
-        raise SystemExit(f"{SETTING_VARIABLES['model_explore']} must be 1 or 0, got {switch!r}")
+    switches = {}
+    for name in SWITCH_SETTINGS:
+        switch = environ.get(SETTING_VARIABLES[name], "").strip()
+        if switch not in ("", "0", "1"):
+            raise SystemExit(f"{SETTING_VARIABLES[name]} must be 1 or 0, got {switch!r}")
+        switches[name] = switch == "1"
     args = argparse.Namespace(
-        model_explore=switch == "1",
+        **switches,
         model_explore_budget=environ.get(SETTING_VARIABLES["model_explore_budget"]) or None,
         model_effort=environ.get(SETTING_VARIABLES["model_effort"]) or None,
         model_roles=environ.get(SETTING_VARIABLES["model_roles"]) or None,
@@ -279,7 +289,38 @@ def _test_ledger(ledger):
 _UNREAD = ("artifact_rejected", "review_lineage_mismatch", "unrecognized_artifact", "result_manifest", "analysis_artifact_missing")
 
 
-def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=()):
+def option_digests(roles, options):
+    """Per role, the digests of its pinned selection with any of the instruction files the
+    review comparison candidates (options: agent option names such as
+    model_investigation_split) attach (docs/REVIEW.md#조사-분리와-보충-후보); with the split or
+    the second defect exchange the investigation's role file may be replaced. Empty without options."""
+    import hashlib
+    from itertools import combinations
+    from bundle_checks.review import option_files
+    from bundle_checks.common import ROOT
+
+    files = option_files()
+    attach = sorted({f for name in options for f in files.get(name.removeprefix("model_"), ())})
+    if not attach:
+        return {}
+    base = ROOT / "prompts/review"
+
+    def digest(names):
+        h = hashlib.sha256()
+        for relative in sorted(names):
+            h.update(relative.encode("utf-8") + b"\0" + (base / relative).read_bytes() + b"\0")
+        return h.hexdigest()
+    out = {}
+    for role, selection in roles.items():
+        bases = [set(selection["files"])]
+        if role == "investigate" and {"model_investigation_split", "model_investigation_perspectives"} & set(options):
+            bases.append(set(selection["files"]) - {"investigate.md"})
+        out[role] = {digest(b | set(extra)) for b in bases for n in range(len(attach) + 1)
+                     for extra in combinations(attach, n)}
+    return out
+
+
+def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=(), options=()):
     """The conditions registered before a paid run with slices (docs/EVALUATION.md#회귀-집합-실행).
 
     Small synthetic cases need no model call in a follow-up slot. Their review calls use the pinned
@@ -320,6 +361,9 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
     explored = pack_selection(("go",), exploration=True)[1]
     roles = {r: explored[r] if r in explorers else v for r, v in roles.items()}
     changed = {r: pack_selection(("go",), exploration=r in explorers, change=True)[1][r] for r in roles}
+    # With review comparison candidates on, a call may also carry their instruction files.
+    optional = option_digests(roles, options)
+    changed_optional = option_digests(changed, options)
     test = _test_ledger(ledger)
     failures, pilot = [], None
     for row in rows:
@@ -346,7 +390,8 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                 # A pull-request case's investigate, verify and lead calls carry the change
                 # instructions with the change context (reviewpack.WithChange).
                 also = changed.get(call["role"], {}).get("digest") if re.fullmatch(r"P\d\d", label) and call["role"] in ("investigate", "verify", "leads") else None
-                if call["pack_sha256"] not in (want, also):
+                if call["pack_sha256"] not in (want, also) and call["pack_sha256"] not in optional.get(call["role"], set()) | (
+                        changed_optional.get(call["role"], set()) if also else set()):
                     failures.append(f"{label}: {call['role']} pack digest {call['pack_sha256']} is not the pinned {want}")
             continue
         report = json.loads((output / "pilot.json").read_bytes())
@@ -686,7 +731,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
     if coverage_check:
         ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
         failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
-                                         explorers=explorers)
+                                         explorers=explorers, options=[k for k in budget or {} if k in quality_eval.REVIEW_OPTION_SWITCHES])
         (output / "coverage-check.json").write_text(
             json.dumps({"failures": failures, "pilot": pilot}, ensure_ascii=False, indent=2) + "\n")
         print("coverage", json.dumps(pilot, ensure_ascii=False), flush=True)
@@ -777,7 +822,7 @@ def dry_run(args, root):
                CODEYE_PILOT_CASES=args.cases, CODEYE_PILOT_LEDGER=str(args.ledger))
     for key in MODEL_KEY_VARIABLES:
         env.pop(key, None)
-    settings = {SETTING_VARIABLES["model_explore"]: "1" if args.model_explore else None,
+    settings = {**{SETTING_VARIABLES[name]: "1" if getattr(args, name) else None for name in SWITCH_SETTINGS},
                 SETTING_VARIABLES["model_explore_budget"]: args.model_explore_budget,
                 SETTING_VARIABLES["model_effort"]: args.model_effort, SETTING_VARIABLES["model_roles"]: args.model_roles,
                 SETTING_VARIABLES["model_timeout"]: args.model_timeout,
@@ -828,6 +873,9 @@ if __name__ == "__main__":
                         "timeout_seconds, explore")
     parser.add_argument("--model-timeout", type=int, metavar="SECONDS", help="model call time limit, 1..1800 seconds")
     parser.add_argument("--review-output-tokens", type=int, help="output cap of one review call")
+    for name in SWITCH_SETTINGS[1:]:
+        parser.add_argument("--" + name.replace("_", "-"), action="store_true",
+                            help="review comparison candidate (docs/REVIEW.md#조사-분리와-보충-후보)")
     parser.add_argument("--run-deadline", type=int, metavar="SECONDS", help="how long the run waits for all its "
                         f"reports, {RUN_DEADLINE_BOUNDS[0]}..{RUN_DEADLINE_BOUNDS[1]} seconds (default {DEFAULT_RUN_DEADLINE}); "
                         "--pilot takes it as " + RUN_DEADLINE_VARIABLE)

@@ -277,6 +277,21 @@ type Model struct {
 	// absent: no call explores, the requests of before these fields.
 	Explore       bool            `json:"explore,omitempty"`
 	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
+	// The review's comparison options (codeye agent
+	// --model-investigation-split, --model-investigation-perspectives,
+	// --model-repository-map, --model-review-supplements;
+	// docs/REVIEW.md#조사-분리와-보충-후보). All absent: every request is the
+	// one before these fields.
+	InvestigationSplit        bool `json:"investigation_split,omitempty"`
+	InvestigationPerspectives bool `json:"investigation_perspectives,omitempty"`
+	RepositoryMap             bool `json:"repository_map,omitempty"`
+	ReviewSupplements         bool `json:"review_supplements,omitempty"`
+}
+
+// ReviewOptions are the model's review comparison options.
+func (m *Model) ReviewOptions() opencode.ReviewOptions {
+	return opencode.ReviewOptions{InvestigationSplit: m.InvestigationSplit, InvestigationPerspectives: m.InvestigationPerspectives,
+		RepositoryMap: m.RepositoryMap, ReviewSupplements: m.ReviewSupplements}
 }
 
 // Quota are storage area limits in bytes (0 = no limit).

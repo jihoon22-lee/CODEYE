@@ -404,6 +404,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 
 	r.Coverage.AIReview = decideAIReview(states)
+	if x := reviewOptionCounts(states); x != nil {
+		r.Coverage.AIReview.ReviewOptions, r.reviewOptions = x.Options, x
+	}
 	if slices.ContainsFunc(append(slices.Clone(r.Coverage.AIReview.RequiredTasks), r.Coverage.AIReview.OptionalTasks...), func(t AIReviewTask) bool {
 		return t.Result == ResultAcceptedIncomplete
 	}) {

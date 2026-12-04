@@ -122,6 +122,8 @@ type Report struct {
 	// exploration counts the exploring calls composeReviews listed; sections
 	// store it as code_review.exploration.
 	exploration *Exploration
+	// reviewOptions counts what the comparison options did (review_options.go).
+	reviewOptions *ReviewOptionCounts
 	// narrowed holds, per AI review finding ID, the code lines its candidate
 	// pointed at with a line range of its own (record.OriginCited), as Build
 	// read them from the review records. Folding compares these lines only
@@ -285,6 +287,9 @@ type AIReview struct {
 	// (environment/interpret, documents without documents). They
 	// are listed with their outcome and reason and never count as performed.
 	OptionalTasks []AIReviewTask `json:"optional_tasks,omitempty"`
+	// ReviewOptions are the comparison options the run's review records
+	// name, sorted (review_options.go); absent when none was on.
+	ReviewOptions []string `json:"review_options,omitempty"`
 }
 
 // AIReviewTask is one required review task key and what was verified for it.

@@ -82,6 +82,10 @@ type Config struct {
 	// --model-explore-budget); off, no call explores.
 	ModelExplore       bool
 	ModelExploreBudget explore.Budget
+	// ModelReviewOptions are the review's comparison options
+	// (--model-investigation-split and the others,
+	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.
+	ModelReviewOptions opencode.ReviewOptions
 	ModelSourceRoots   map[string]bool
 	ControllerURL      string
 	StateDir           string

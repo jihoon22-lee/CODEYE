@@ -137,6 +137,10 @@ type Hello struct {
 	// docs/REVIEW.md#모델-직접-읽기); absent: no call explores.
 	ModelExplore       bool           `json:"model_explore,omitempty"`
 	ModelExploreBudget *ExploreBudget `json:"model_explore_budget,omitempty"`
+	// ModelReviewOptions are the names of the review's comparison options
+	// turned on, sorted (codeye agent --model-investigation-split and the
+	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
+	ModelReviewOptions []string `json:"model_review_options,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers

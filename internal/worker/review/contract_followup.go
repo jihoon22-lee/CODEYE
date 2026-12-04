@@ -322,6 +322,14 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 		name := func(field, id, code string) {
 			issues = append(issues, itemIssue{List: "contract_comparisons", Index: 1, Field: field, ID: id, Error: code})
 		}
+		// With review_supplements a rejection the rules above leave unnamed
+		// names its field and code for the repair; the record counts them.
+		supplement := func(field, code string) {
+			if s.opts.ReviewSupplements {
+				name(field, "", code)
+				s.rec.SupplementRepairItems++
+			}
+		}
 		if errs := s.textErrors(x.Reason); len(errs) > 0 {
 			for _, code := range errs {
 				name("reason", "", code)
@@ -372,16 +380,21 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 			for _, p := range x.ContractComparison.Problems(catalog, s.limit().text) {
 				name(p.Field, "", p.Code)
 			}
+			if len(issues) == 0 {
+				supplement("status", "contract_comparison_invalid")
+			}
 			return []string{"contract_comparison_invalid"}
 		}
 		s.degraded = citeErrs
 		if x.Status == "partial" {
 			a, b := x.PartialSupport.Matching.EvidenceID, x.PartialSupport.Violating.EvidenceID
 			if !runtimeImplementation[a] || !runtimeImplementation[b] || (!validImplementation[a] && !validImplementation[b]) {
+				supplement("partial_support", "contract_partial_support_invalid")
 				return []string{"contract_partial_support_invalid"}
 			}
 		}
 		if x.Status != "unknown" && !slices.ContainsFunc(x.CodeEvidenceIDs, func(id string) bool { return validImplementation[id] }) {
+			supplement("code_evidence_ids", "contract_evidence_not_new")
 			return []string{"contract_evidence_not_new"}
 		}
 		// A report can preserve an unknown judgment with a new observation.
@@ -389,6 +402,7 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 		if x.Status == "unknown" && slices.ContainsFunc(x.CodeEvidenceIDs, func(id string) bool {
 			return record.HasNewContractEvidence(catalog[id], inv.Evidence) && !validImplementation[id]
 		}) {
+			supplement("code_evidence_ids", "contract_evidence_not_new")
 			return []string{"contract_evidence_not_new"}
 		}
 		s.rec.ContractComparisons = proposed.ContractComparisons

@@ -27,6 +27,15 @@ type Caller interface {
 
 var _ Caller = opencode.Config{}
 
+// OptionsCaller is a Caller that may turn on the review's comparison
+// options for an attempt (docs/REVIEW.md#조사-분리와-보충-후보); a Caller
+// without the method runs with every option off.
+type OptionsCaller interface {
+	ReviewOptions(scratch string) opencode.ReviewOptions
+}
+
+var _ OptionsCaller = opencode.Config{}
+
 // Record types live in the I/O-free record package so report decoders can
 // validate artifacts without importing model or process code.
 type (

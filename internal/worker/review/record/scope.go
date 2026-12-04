@@ -414,8 +414,8 @@ func ValidateScope(d ScopeDoc, want Expect) error {
 	// A schema 0.1 artifact came from a worker whose largest ceiling was 207
 	// as well.
 	if !ValidMaxCalls(b.MaxCalls) || (!coverage && b.MaxCalls > LegacyMaxCalls) ||
-		b.WholeRunMaxCalls != WholeRunMaxCalls || b.SliceReserveCalls != reserve || b.Admission != admission ||
-		b.MaxRequestBytes <= 0 || b.CallsBeforeSlices < 0 || b.CallsBeforeSlices > WholeRunMaxCalls {
+		!validWholeRunCalls(b.WholeRunMaxCalls) || b.SliceReserveCalls != reserve || b.Admission != admission ||
+		b.MaxRequestBytes <= 0 || b.CallsBeforeSlices < 0 || b.CallsBeforeSlices > b.WholeRunMaxCalls {
 		return invalid("budget")
 	}
 	l := d.Limits

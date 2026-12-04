@@ -344,6 +344,12 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 {"agent": {"model": {"explore": true, "explore_budget": {"tool_calls": 16}, "roles": {"verify": {"explore": false}}}}}
 ```
 
+`investigation_split`, `investigation_perspectives`, `repository_map`, `review_supplements`는 짝 측정을 위한 비교 후보 스위치다. 조사를 결함 탐색과 문서 대조로 나누고, 관점별 두 번째 결함 탐색을 더하고, 조사 요청의 남는 자리에 저장소 지도를 싣고, 역할별 보충 지침을 붙인다. 모두 기본으로 꺼져 있고, 켜면 호출과 요청 바이트가 늘며(목적 교환마다 전체 조사 호출 최대 2회) 보고서의 AI 코드 검토 절에 "비교 후보 설정"과 그 수가 보인다. 발견이 는다는 근거는 아직 없다. 에이전트를 직접 시작하면 `--model-investigation-split` 같은 인자로 준다. [조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)
+
+```json
+{"agent": {"model": {"investigation_split": true, "repository_map": true}}}
+```
+
 `review_parallel`(1~16, 기본 4)은 모듈 단위 후속 검토와 분류를 몇 쌍까지 함께 실행할지 정한다. 호출 수·비용·보고서 내용은 병렬도와 관계없이 같고, 같은 비용을 더 짧은 시간에 쓴다. 공급자가 사용량 제한(HTTP 429)으로 거절하면 그 검토는 `model_rate_limited`로 실패하고 다시 보내지 않는다. 이 사유가 보이면 `review_parallel`을 낮춘다(1이면 하나씩 실행한다). 함께 실행하는 요청마다 OpenCode 프로세스가 하나씩 떠 메모리를 더 쓴다. [호출 상한과 승인](REVIEW.md#호출-상한과-승인)
 
 ```json

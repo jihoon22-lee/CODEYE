@@ -567,6 +567,23 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         self.rp.require_ledger(("investigate",), {"CODEYE_PILOT_LEDGER": "/l"})
         self.rp.require_ledger((), {})
 
+    def test_option_digests_pin_the_calls_of_the_comparison_candidates(self):
+        from bundle_checks.review import pack_selection
+        _, roles = pack_selection(("go",))
+        self.assertEqual(self.rp.option_digests(roles, []), {})
+        example = json.loads((SCRIPTS.parent / "examples/options/investigate.json").read_text())
+        options = ["model_" + name for name in example["review_options"]]
+        allowed = self.rp.option_digests(roles, options)
+        for call in example["calls"]:
+            self.assertIn(call["pack_sha256"], allowed["investigate"], call.get("purpose"))
+            self.assertNotEqual(call["pack_sha256"], roles["investigate"]["digest"])
+        # The second defect exchange replaces the role file without the split as well.
+        perspectives = next(c for c in example["calls"] if c.get("purpose") == "defect_perspectives")
+        self.assertIn(perspectives["pack_sha256"], self.rp.option_digests(roles, ["model_investigation_perspectives"])["investigate"])
+        # Without the split the defect instruction is not a known selection.
+        self.assertNotIn(example["calls"][0]["pack_sha256"],
+                         self.rp.option_digests(roles, ["model_repository_map"])["investigate"])
+
     def test_pilot_settings_come_from_the_environment_and_are_validated(self):
         settings = self.rp.pilot_settings
         self.assertEqual(settings({}), ({}, None))
@@ -582,7 +599,12 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         self.assertIn("--model-explore", args)
         self.assertEqual(args[args.index("--model-roles") + 1], '{"verify":{"explore":false}}')
         self.assertEqual(qe.exploring_roles(budget), ("investigate",))
+        budget, _ = settings({"CODEYE_PILOT_MODEL_INVESTIGATION_SPLIT": "1", "CODEYE_PILOT_MODEL_REPOSITORY_MAP": "1",
+                              "CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS": "0"})
+        self.assertEqual(budget, {"model_investigation_split": True, "model_repository_map": True})
+        self.assertEqual(qe.agent_setting_args(budget, None), ["--model-investigation-split", "--model-repository-map"])
         for bad in ({"CODEYE_PILOT_MODEL_EXPLORE": "yes"}, {"CODEYE_PILOT_MODEL_TIMEOUT": "0"},
+                    {"CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES": "true"},
                     {"CODEYE_PILOT_MODEL_TIMEOUT": "10m"}, {"CODEYE_PILOT_MODEL_EFFORT": "huge"},
                     {"CODEYE_PILOT_MODEL_EXPLORE_BUDGET": '{"tool_calls": 8}'},
                     {"CODEYE_PILOT_MODEL_ROLES": '{"documents": {"explore": true}}'},
@@ -800,6 +822,35 @@ class AgentBudgetTests(unittest.TestCase):
         small = quality_eval.estimate(plan, history=history, budget={"review_request_bytes": 40000})
         self.assertEqual(small["agent_budget"], {"review_request_bytes": 40000})
         self.assertLess(small["per_call_microusd"]["investigate"], base["per_call_microusd"]["investigate"])
+
+    def test_review_candidates_are_arm_switches_and_add_their_exchanges_to_the_estimate(self):
+        import argparse
+        none = quality_eval.agent_budget(argparse.Namespace())
+        self.assertIsNone(none)
+        args = argparse.Namespace(model_investigation_split=True, model_investigation_perspectives=True,
+                                  model_repository_map=True, model_review_supplements=False)
+        budget = quality_eval.agent_budget(args)
+        self.assertEqual(budget, {"model_investigation_split": True, "model_investigation_perspectives": True,
+                                  "model_repository_map": True})
+        self.assertEqual(quality_eval.agent_setting_args(budget, None),
+                         ["--model-investigation-split", "--model-investigation-perspectives", "--model-repository-map"])
+        self.assertEqual(quality_eval.arm_split(budget), ({}, budget))
+        self.assertEqual(quality_eval.purpose_exchanges(budget), 2)
+        self.assertEqual(quality_eval.purpose_exchanges({"model_repository_map": True}), 0)
+        plan = [({"id": "c1"}, "v1", 1)]
+        base = quality_eval.estimate(plan)
+        for options, passes in (({"model_repository_map": True, "model_review_supplements": True}, 0),
+                                ({"model_investigation_split": True}, 1), (budget, 2)):
+            est = quality_eval.estimate(plan, budget=options)
+            self.assertEqual(est["upper"]["calls"], base["upper"]["calls"] + 2 * passes, msg=options)
+            self.assertAlmostEqual(est["expected"]["calls"], base["expected"]["calls"] + passes, places=1, msg=options)
+            self.assertEqual(est["upper"]["ledger_microusd"] > base["upper"]["ledger_microusd"], passes > 0)
+        # The parsers take each candidate as the agent option of the same name.
+        parsed = quality_eval.main.__globals__["argparse"].ArgumentParser()
+        quality_eval.add_review_options(parsed)
+        self.assertEqual(vars(parsed.parse_args(["--model-review-supplements"])),
+                         {"model_investigation_split": False, "model_investigation_perspectives": False,
+                          "model_repository_map": False, "model_review_supplements": True})
 
     def test_effort_prices_the_estimate_and_low_is_unchanged(self):
         plan = [({"id": "c1"}, "v1", 1)]

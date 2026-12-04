@@ -826,6 +826,18 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-838 | **실도구**. lock 파일과 저장 바이트(`gitleaks`의 `TestRealGitleaksLockFilesPassTheScreenAndStoreOneOrder`, `CODEYE_TEST_GITLEAKS`, 값은 시험 중에 지어냄): oauth2 같은 모듈 이름의 `go.sum`, 한 조각을 넘는 `package-lock.json`, 일반 모양 값이 든 `vendor/` 아래 Go 파일, 작은 소스 320개를 두 번 | `go.sum`과 lock 파일은 처리 파일이고 vendor 파일만 발견 없이 걸린다. 두 실행의 읽음 검사 stdout이 같고 표지는 어느 저장물에도 없다 | REQ-008; REQ-015; NFR-007 |
 | TC-839 | 선별 한계와 요청 바이트(`review`의 `TestScreeningLimitationsStayOutOfRequests`) | 비밀값 envelope에 `obsdoc.ScreeningLimitations`가 있어도 빠지는 파일이 없으면 모델 요청이 바이트까지 같고 어느 요청에도 그 코드가 없다 | REQ-011; NFR-008 |
 | TC-840 | 읽지 않은 파일의 이유(`review`의 `TestUnreadFilesHaveTheirOwnReason`) | 분석기가 읽었다고 보이지 않은 파일은 지운 줄 이유 `not_secret_scanned`, 검토 범위·직접 읽기 이유 `source_file_not_secret_scanned`이고, 탐지 파일은 `secret_file`·`secret_file_withheld`다 | REQ-011; REQ-031 |
+| TC-850 | 기본값의 바이트 동일성(`review`의 `TestRequestsWithoutChangeContextKeepTheirBytes`, 고정 digest 파일 그대로; 회귀 파일럿 `--dry-run --compare-dumps`를 origin/main과) | 네 스위치를 끈 모든 예시 기록의 요청 digest·바이트가 기능 전과 같고, 합성 회귀 집합 전체(PR 사례 포함)의 요청이 main과 같다 | REQ-052; NFR-008 |
+| TC-851 | 조사 분리와 관점 교환(`review`의 `TestSplitAndPerspectivesInOneInvestigation`) | 한 기록에 결함 탐색·문서 대조·관점 교환이 순서대로 attempt 번호를 잇고 목적을 단다. 결함 탐색 지침은 `investigate-defects.md`, 계약은 대조를 묻지 않는다. 세 교환이 같은 발췌를 보내고 위치 후보는 대조 교환에만, `already_reported`는 관점 교환에만 있다 | REQ-052; REQ-009,010 |
+| TC-852 | 목적 교환이 결과 없이 끝남(`TestComparisonPassEndsWithoutItsResult`): 대조 교환의 호출 실패, 계약 없는 문서 기록 | 실패면 task는 결함 탐색 결과로 수락되고 `contract_comparison_pass_unavailable`과 `passes`의 `failed`가 남는다. 계약이 없으면 `not_sent`·`no_contracts`이고 한계가 없다 | REQ-052; REQ-013 |
+| TC-853 | 관점 교환의 복구와 중복(`TestSplitAndPerspectivesInOneInvestigation`) | 형식이 틀린 첫 답은 복구 요청을 받고, 이미 보고한 후보와 같은 줄을 인용한 후보는 verify 전에 빠지며 센다(돌려받음 2, 뺌 1, 넘김 1). 남은 후보는 `investigate_2`로 verify에 간다 | REQ-052; REQ-010 |
+| TC-854 | 목적 교환의 호출 몫(`TestPurposeCallBounds`) | 목적 키의 상한은 2, 첫 교환은 3이다. 전체 역할 합은 스위치에 따라 15·17·19이고 범위 산출물이 그 값을 기록한다 | REQ-052; REQ-026 |
+| TC-855 | 저장소 지도(`TestRepositoryMapTakesTheRoomLeft`, `TestTrimMap`, `TestMapDeclarations`) | 발췌가 범위를 다 싣지 못한 요청에 지도가 남는 자리로 들어가 호출 관계(gateway.go → 부르는 라이브러리 파일)와 싣지 않은 줄의 선언을 보이고, 통째로 실은 파일은 기호를 되풀이하지 않는다. 기록의 바이트가 보낸 지도와 같다. 다듬기는 기호 → 관계 → 파일 순으로 세며 한도 안에 든다. 끄면 요청에 지도도 지침도 없다 | REQ-052; REQ-011 |
+| TC-856 | 스위치의 전달과 분석 입력 키(`codeye`의 `TestReviewOptionsReachTheCallerAndTheInputKey`, `TestReviewOptionAgentArgs`) | 에이전트 인자(Hello)와 서비스 설정 두 길에서 각 스위치가 시도의 caller에 닿고 입력 키를 바꾼다. 끄면 키가 기능 전과 같다. 정렬되지 않은 목록은 아무것도 켜지 않는다 | REQ-052; REQ-012 |
+| TC-857 | 지침 파일(`reviewpack`의 `TestSplitInvestigationKeepsEveryRule`, `TestOptionInstructionsAttachAndDetach`, `TestPerspectivesInstruction`) | `investigate.md`의 모든 문단이 해당하는 쪽 파일에 그대로 있고 결함 찾기 문단은 모두 결함 탐색 파일에 있다. 옵션 파일은 기본 선택에 없고, 붙이고 떼면 선택이 바이트까지 돌아온다 | REQ-052; REQ-027 |
+| TC-858 | 지침 보충(`review`의 `TestSupplementsAttachByRole`) | 해석·verify·분류·대조 요청에만 해당 파일이 붙고 `pack_files`에 남는다. 환경·문서 요청에는 없다 | REQ-052; REQ-027 |
+| TC-859 | 기록 검사(`record`의 `TestOptionFieldsChecked`) | 정렬된 알려진 이름, 수락된 전체 조사에만 있는 `passes`, 호출과 맞는 수, 결과 없이 끝난 교환에만 붙는 한계, 옵션 없는 지도, 순서·몫을 어긴 목적 호출을 거부한다 | REQ-052; NFR-007 |
+| TC-860 | 보고서(`review`의 `TestAllOptionsReachTheReport`, 예시 `examples/options/`) | `coverage.ai_review.review_options`와 코드 분석 절의 수(교환·지도·보충)가 기록과 같고, 목적 호출은 `review.investigate` 아래 보인다. Markdown·HTML에 "비교 후보 설정"이 있다. 생성기는 34다 | REQ-052; REQ-013 |
+| TC-861 | 리허설 도구(`scripts/test_fake_model_upstream.py`, `scripts/test_quality_eval.py`와 그 안의 `RegressionPilotCoverageTests`) | 가짜 upstream이 목적마다 다른 유효한 답(관점 교환은 첫 답 거부 뒤 복구, 중복 후보 하나)을 내고, 평가 runner의 팔이 네 스위치를 설정으로 고르며 호출 추정이 목적마다 2회를 더한다. 파일럿은 같은 이름의 환경변수로 켠다 | REQ-052; REQ-027 |
 
 ## 평가
 
@@ -979,6 +991,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~689, TC-710~719, TC-800~819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
+| REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~861 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32 |
 | NFR-004,005 | REPORT | TC-26, [UI 성능](#고위험-시나리오) |

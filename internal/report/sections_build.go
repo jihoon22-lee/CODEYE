@@ -594,6 +594,7 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 	s.DiagnosticTriage = c.diagnosticTriage()
 	s.LeadFollowups = c.leadFollowups()
 	s.Exploration = c.r.exploration
+	s.ReviewOptions = c.r.reviewOptions
 	s.CandidatesNotShipped = c.candidatesNotShipped(s.FindingIDs)
 	s.MergedFindings = MergedCount(c.r.Findings)
 	s.HypothesesNotShipped = countHypothesesNotShipped(c.r.Findings, s.FindingIDs)

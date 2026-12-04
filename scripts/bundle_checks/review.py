@@ -1141,3 +1141,109 @@ def check_explore_report(validators: dict, report: dict) -> int:
         expect_invalid(name, report_v.validate, broken)
         negatives += 1
     return negatives
+
+
+REVIEW_OPTIONS = ("investigation_perspectives", "investigation_split", "repository_map", "review_supplements")
+PURPOSE_ORDER = ("contract_comparisons", "defect_perspectives")
+
+
+def option_files() -> dict:
+    """The instruction files of each comparison candidate in pack.yaml's options."""
+    pack = yaml_file(ROOT / "prompts/review/pack.yaml")
+    options = pack.get("options") or {}
+    ensure(sorted(options) == list(REVIEW_OPTIONS), "pack.yaml options are the four comparison candidates")
+    out = {}
+    for name, value in options.items():
+        files = sorted(value.values()) if isinstance(value, dict) else [value]
+        for file in files:
+            ensure(isinstance(file, str) and (ROOT / "prompts/review" / file).is_file(), f"pack.yaml option file {file}")
+        out[name] = files
+    return out
+
+
+def check_options_example(validators: dict) -> int:
+    """The example with every comparison candidate on (examples/options/,
+    docs/REVIEW.md#조사-분리와-보충-후보): the record carries the sorted option
+    names, purpose calls after the accepted first exchange in purpose order
+    and at most two each, passes whose call counts match the calls, and the
+    option files in the calls' pack_files; the report shows the same names in
+    coverage and the code review section and counts the passes as the record
+    does. Returns the negative cases run."""
+    record_v, report_v = validators["review-record.schema.json"], validators["report.schema.json"]
+    files = option_files()
+    rec = json.loads((ROOT / "examples/options/investigate.json").read_text(encoding="utf-8"))
+    rep = json.loads((ROOT / "examples/options/report.json").read_text(encoding="utf-8"))
+
+    def check_record(doc: dict) -> None:
+        record_v.validate(doc)
+        names = doc.get("review_options") or []
+        ensure(names == sorted(set(names)) and set(names) <= set(REVIEW_OPTIONS), "review_options sorted known names")
+        purposes = [c.get("purpose", "") for c in doc["calls"]]
+        first = [i for i, p in enumerate(purposes) if not p]
+        ensure(first and max(first) < min([i for i, p in enumerate(purposes) if p] or [len(purposes)]), "purpose call before the first exchange ended")
+        ensure(doc["calls"][max(first)]["outcome"] == "accepted" or not any(purposes), "purpose call after a first exchange that was not accepted")
+        seen = [p for p in purposes if p]
+        ensure(seen == sorted(seen, key=PURPOSE_ORDER.index), "purpose calls out of order")
+        for p in set(seen):
+            ensure(seen.count(p) <= 2, f"more than two {p} calls")
+        ensure([c["attempt"] for c in doc["calls"]] == list(range(1, len(doc["calls"]) + 1)), "attempts continue across the exchanges")
+        for entry in doc.get("passes") or []:
+            ensure(entry["calls"] == seen.count(entry["purpose"]), f"{entry['purpose']} pass calls")
+            if "candidates_returned" in entry:
+                # The rest of the returned candidates failed the usual candidate checks.
+                ensure(entry["candidates_returned"] >= entry.get("duplicates_dropped", 0) + entry.get("candidates_kept", 0),
+                       "perspective candidates add up")
+        if "investigation_split" in names:
+            ensure("investigate-defects.md" in doc["calls"][0]["pack_files"] and "investigate.md" not in doc["calls"][0]["pack_files"],
+                   "the defect exchange uses the defects instruction")
+        if "repository_map" in names and (doc.get("repository_map") or {}).get("state") == "sent":
+            ensure("repository-map.md" in doc["calls"][0]["pack_files"], "a sent map carries its instruction")
+        for c in doc["calls"]:
+            purpose = c.get("purpose")
+            if purpose == "contract_comparisons":
+                ensure("investigate-contracts.md" in c["pack_files"], "the comparison exchange uses the contracts instruction")
+            if purpose == "defect_perspectives":
+                ensure(files["investigation_perspectives"][0] in c["pack_files"], "the second defect exchange uses its instruction")
+
+    def check_report(doc: dict) -> None:
+        report_v.validate(doc)
+        options = doc["coverage"]["ai_review"].get("review_options")
+        section = doc["code_review"].get("review_options") or {}
+        ensure(options == section.get("options") == rec["review_options"], "report review options match the record")
+        purposes = [c for c in doc["coverage"]["review_calls"] if c.get("purpose") in PURPOSE_ORDER]
+        ensure(all(c["role"] == "investigate" and c["task_key"] == "review.investigate" for c in purposes),
+               "purpose calls belong to the whole-run investigation")
+        for entry in section.get("passes") or []:
+            ensure(entry["calls"] == sum(1 for c in purposes if c["purpose"] == entry["purpose"]), f"{entry['purpose']} report calls")
+
+    check_record(rec)
+    check_report(rep)
+    negatives = 0
+
+    def bad(name: str, check, doc: dict, edit) -> None:
+        nonlocal negatives
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, check, broken)
+        negatives += 1
+
+    bad("unknown review option", check_record, rec, lambda d: d.update(review_options=["investigation_split", "wider_scope"]))
+    bad("unsorted review options", check_record, rec, lambda d: d.update(review_options=list(reversed(d["review_options"]))))
+    bad("purpose calls out of order", check_record, rec, lambda d: d["calls"].reverse())
+    bad("pass calls that do not match", check_record, rec, lambda d: d["passes"][0].update(calls=2))
+    bad("unknown pass purpose", check_record, rec, lambda d: d["passes"][0].update(purpose="defect_hunt"))
+    bad("more perspective candidates kept than returned", check_record, rec, lambda d: d["passes"][1].update(candidates_kept=3))
+    bad("three calls of one purpose", check_record, rec,
+        lambda d: d["calls"].append(dict(d["calls"][-1], attempt=len(d["calls"]) + 1)))
+    bad("a map with an unknown state", check_record, rec, lambda d: d["repository_map"].update(state="partial"))
+    bad("report options that differ from coverage", check_report, rep,
+        lambda d: d["code_review"]["review_options"].update(options=["repository_map"]))
+    bad("report purpose call outside the investigation", check_report, rep,
+        lambda d: next(c for c in d["coverage"]["review_calls"] if c.get("purpose") == "defect_perspectives").update(role="verify"))
+    stripped = copy.deepcopy(rep)
+    del stripped["coverage"]["ai_review"]["review_options"]
+    del stripped["code_review"]["review_options"]
+    for c in stripped["coverage"]["review_calls"]:
+        c.pop("purpose", None) if c.get("purpose") in PURPOSE_ORDER else None
+    report_v.validate(stripped)  # every switch off: the report without the fields stays valid
+    return negatives

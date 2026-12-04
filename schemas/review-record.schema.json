@@ -48,7 +48,12 @@
         "search_shown": {"type":"array","minItems":1,"maxItems":11520,"description":"도구 호출을 기록에 담지 못해 줄인 직접 읽기 기록(limitations의 exploration_record_reduced)에서, 빠진 검색이 모델에 보여 준 파일과 그 줄 번호(알 때). 경로 오름차순으로 한 번씩.","items":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"$ref":"#/$defs/path"},"lines":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}}}}},
         "change_context": {"$ref":"#/$defs/change_context"},
         "limitations": {"$ref":"#/$defs/codes"},
-        "calls": {"type":"array","maxItems":3,"items":{"$ref":"#/$defs/call"}}
+        "review_options": {"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["investigation_perspectives","investigation_split","repository_map","review_supplements"]},"description":"The review's comparison options the attempt ran with, sorted; absent when none was on (docs/REVIEW.md#조사-분리와-보충-후보)."},
+        "passes": {"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"#/$defs/pass"},"description":"An accepted whole-run investigation's purpose exchanges in order: the contract comparison of a split investigation, then the second defect exchange by perspectives."},
+        "repository_map": {"$ref":"#/$defs/repository_map"},
+        "supplement_repair_items": {"type":"integer","minimum":1,"description":"Repair items review_supplements named in a contract follow-up's rejected outputs (docs/REVIEW.md#조사-분리와-보충-후보)."},
+        "supplement_trimmed_excerpts": {"type":"integer","minimum":1,"description":"Excerpts the supplementary instructions displaced from an investigation request (limitation review_supplements_trimmed_input)."},
+        "calls": {"type":"array","maxItems":7,"items":{"$ref":"#/$defs/call"}}
       },
       "allOf": [
         {"if": {"properties": {"schema_version": {"enum": ["0.2","0.3","0.4","0.5","0.6"]}}}, "then": {"properties": {"evidence": {"maxItems": 40}, "candidates": {"maxItems": 6}, "verifications": {"maxItems": 6}}}},
@@ -58,6 +63,9 @@
         {"if": {"properties": {"stage": {"not": {"enum": ["leads", "verify"]}}}}, "then": {"properties": {"candidates": {"items": {"properties": {"evidence_ids": {"maxItems": 6}}}}}}},
         {"if": {"required": ["contract_comparisons"]}, "then": {"properties": {"stage": {"enum": ["investigate", "contract"]}, "outcome": {"const": "accepted"}, "schema_version": {"enum": ["0.2", "0.4", "0.6", "0.7", "0.9"]}}}},
         {"if": {"required": ["contract_probe"]}, "then": {"required": ["contract_comparisons"], "properties": {"stage": {"const": "investigate"}, "outcome": {"const": "accepted"}, "schema_version": {"enum": ["0.4","0.6","0.7","0.9"]}, "contract_comparisons":{"contains":{"properties":{"status":{"const":"unknown"}}}}}}},
+        {"if": {"properties": {"stage": {"not": {"const": "investigate"}}}}, "then": {"properties": {"calls": {"maxItems": 3, "items": {"properties": {"purpose": {"const": "workflow_selection"}, "attempt": {"maximum": 3}}}}}}},
+        {"if": {"required": ["passes"]}, "then": {"not": {"required": ["slice"]}, "required": ["review_options"], "properties": {"stage": {"const": "investigate"}, "outcome": {"const": "accepted"}}}, "else": {"properties": {"calls": {"maxItems": 3, "items": {"properties": {"purpose": {"const": "workflow_selection"}, "attempt": {"maximum": 3}}}}}}},
+        {"if": {"required": ["repository_map"]}, "then": {"required": ["review_options"], "properties": {"stage": {"const": "investigate"}, "review_options": {"contains": {"const": "repository_map"}}}}},
         {"if": {"required": ["strengths"]}, "then": {"properties": {"stage": {"const": "investigate"}, "outcome": {"const": "accepted"}}}},
         {"if": {"required": ["document_quality"]}, "then": {"properties": {"stage": {"const": "documents"}, "outcome": {"const": "accepted"}}}},
         {"if":{"properties":{"schema_version":{"const":"0.3"}}},
@@ -67,15 +75,15 @@
          "then":{"oneOf":[{"properties":{"stage":{"const":"contract"}}},{"required":["contract_probe"],"properties":{"stage":{"const":"investigate"},"outcome":{"const":"accepted"},"upstream":{"items":{"properties":{"source":{"enum":["review.environment","review.documents"]}}}}}}]}},
         {"if":{"properties":{"schema_version":{"const":"0.5"}}},
          "then":{"required":["contracts"],"properties":{"stage":{"const":"documents"},"outcome":{"const":"accepted"},"calls":{"$ref":"#/$defs/workflow_calls"}},
-                 "anyOf":[{"required":["workflow_selections"]},{"properties":{"calls":{"contains":{"required":["purpose"]}}}}]},
-         "else":{"anyOf":[{"properties":{"schema_version":{"const":"0.7"}}},{"not":{"required":["workflow_selections"]},"properties":{"calls":{"items":{"not":{"required":["purpose"]}}}}}]}},
+                 "anyOf":[{"required":["workflow_selections"]},{"properties":{"calls":{"contains":{"required":["purpose"],"properties":{"purpose":{"const":"workflow_selection"}}}}}}]},
+         "else":{"anyOf":[{"properties":{"schema_version":{"const":"0.7"}}},{"not":{"required":["workflow_selections"]},"properties":{"calls":{"items":{"not":{"required":["purpose"],"properties":{"purpose":{"const":"workflow_selection"}}}}}}}]}},
         {"if":{"properties":{"schema_version":{"const":"0.6"}}},
          "then":{"required":["workflow_reading"],"properties":{"stage":{"const":"investigate"},"outcome":{"const":"accepted"},
            "upstream":{"contains":{"required":["source","state"],"properties":{"source":{"const":"review.documents"},"state":{"const":"accepted"}}}}}},
          "else":{"anyOf":[{"properties":{"schema_version":{"enum":["0.7","0.9"]}}},{"not":{"required":["workflow_reading"]}}]}},
         {"if":{"required":["schema_version","slice"],"properties":{"schema_version":{"enum":["0.7","0.9"]}}},
          "then":{"properties":{"candidates":{"items":{"properties":{"origin":{"const":"investigate"}}}}}}},
-        {"if":{"required":["schema_version"],"properties":{"schema_version":{"const":"0.7"}},"anyOf":[{"required":["workflow_selections"]},{"required":["calls"],"properties":{"calls":{"contains":{"required":["purpose"]}}}}]},
+        {"if":{"required":["schema_version"],"properties":{"schema_version":{"const":"0.7"}},"anyOf":[{"required":["workflow_selections"]},{"required":["calls"],"properties":{"calls":{"contains":{"required":["purpose"],"properties":{"purpose":{"const":"workflow_selection"}}}}}}]},
          "then":{"required":["contracts"],"properties":{"stage":{"const":"documents"},"outcome":{"const":"accepted"},"calls":{"$ref":"#/$defs/workflow_calls"}}}},
         {"if":{"required":["schema_version","workflow_reading"],"properties":{"schema_version":{"enum":["0.7","0.9"]}}},
          "then":{"properties":{"stage":{"const":"investigate"},"outcome":{"const":"accepted"},
@@ -160,6 +168,37 @@
     "version": {"type":"string","pattern":"^[a-zA-Z0-9_.-]{1,64}$"},
     "code": {"type":"string","pattern":"^[a-z][a-z0-9_]{0,63}$"},
     "codes": {"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/code"}},
+    "pass": {
+      "type":"object","additionalProperties":false,"required":["purpose","state","calls"],
+      "properties": {
+        "purpose":{"enum":["contract_comparisons","defect_perspectives"]},
+        "state":{"enum":["accepted","rejected","failed","not_sent"]},
+        "reason":{"$ref":"#/$defs/code"},
+        "calls":{"type":"integer","minimum":0,"maximum":2},
+        "candidates_returned":{"type":"integer","minimum":1},
+        "duplicates_dropped":{"type":"integer","minimum":1},
+        "candidates_kept":{"type":"integer","minimum":1,"maximum":4}
+      },
+      "allOf": [
+        {"if":{"properties":{"state":{"const":"accepted"}}},"then":{"not":{"required":["reason"]},"properties":{"calls":{"minimum":1}}},"else":{"required":["reason"],"not":{"anyOf":[{"required":["candidates_returned"]},{"required":["duplicates_dropped"]},{"required":["candidates_kept"]}]}}},
+        {"if":{"properties":{"state":{"const":"not_sent"}}},"then":{"properties":{"calls":{"const":0},"reason":{"enum":["no_contracts","call_budget","input_too_large","candidate_limit_reached","input_unavailable"]}}}},
+        {"if":{"properties":{"purpose":{"const":"contract_comparisons"}}},"then":{"not":{"anyOf":[{"required":["candidates_returned"]},{"properties":{"reason":{"const":"candidate_limit_reached"}},"required":["reason"]}]}}}
+      ]
+    },
+    "repository_map": {
+      "type":"object","additionalProperties":false,"required":["state","files","symbols","relations","bytes","hidden_files","trimmed"],
+      "description":"What an investigation request's repository map held; the map itself is not stored (docs/REVIEW.md#저장소-지도).",
+      "properties": {
+        "state":{"enum":["sent","not_needed","no_room","failed"]},
+        "files":{"type":"integer","minimum":0},"symbols":{"type":"integer","minimum":0},"relations":{"type":"integer","minimum":0},
+        "bytes":{"type":"integer","minimum":0,"maximum":32768},"hidden_files":{"type":"integer","minimum":0},
+        "trimmed":{"type":"object","additionalProperties":false,"required":["symbols","relations","files"],"properties":{"symbols":{"type":"integer","minimum":0},"relations":{"type":"integer","minimum":0},"files":{"type":"integer","minimum":0}}},
+        "computation_bounded":{"const":true}
+      },
+      "if":{"properties":{"state":{"const":"sent"}}},
+      "then":{"properties":{"files":{"minimum":1},"bytes":{"minimum":1}}},
+      "else":{"properties":{"files":{"const":0},"symbols":{"const":0},"relations":{"const":0},"bytes":{"const":0}}}
+    },
     "task_key": {"type":"string","pattern":"^[a-z][a-z0-9_.-]{0,63}$"},
     "path": {"type":"string","minLength":1,"maxLength":4096,"pattern":"^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^:\\\\\\u0000-\\u001f\\u007f]+(?<!/)$"},
     "scope_path": {"anyOf":[{"const":"."},{"$ref":"#/$defs/path"}]},
@@ -197,7 +236,7 @@
       }
     },
     "workflow_calls": {
-      "if":{"contains":{"required":["purpose"]}},
+      "if":{"contains":{"required":["purpose"],"properties":{"purpose":{"const":"workflow_selection"}}}},
       "then":{"oneOf":[
         {"minItems":2,"maxItems":2,"prefixItems":[{"$ref":"#/$defs/accepted_primary_document_call"},{"required":["purpose"]}]},
         {"minItems":3,"maxItems":3,"prefixItems":[
@@ -405,10 +444,10 @@
       "type":"object","additionalProperties":false,
       "required":["role","model","opencode_version","pack_id","pack_version","pack_sha256","pack_files","request_sha256","request_bytes","usage","attempt","outcome","output_errors"],
       "properties": {
-        "role":{"$ref":"#/$defs/stage"},"purpose":{"const":"workflow_selection"},"model":{"type":"string","maxLength":160},"effort":{"enum":["minimal","low","medium","high","xhigh","max"],"description":"호출이 보낸 추론 effort. 보내지 않은 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},"output_cap":{"type":"integer","minimum":1,"maximum":65536,"description":"공급자가 출력 상한에서 멈춘 호출(outcome model_output_incomplete, 한계 model_output_cap_reached)이 선언한 출력 상한. 다른 호출과 상한을 선언하지 않은 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},"opencode_version":{"type":"string","maxLength":64},
+        "role":{"$ref":"#/$defs/stage"},"purpose":{"enum":["workflow_selection","contract_comparisons","defect_perspectives"]},"model":{"type":"string","maxLength":160},"effort":{"enum":["minimal","low","medium","high","xhigh","max"],"description":"호출이 보낸 추론 effort. 보내지 않은 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},"output_cap":{"type":"integer","minimum":1,"maximum":65536,"description":"공급자가 출력 상한에서 멈춘 호출(outcome model_output_incomplete, 한계 model_output_cap_reached)이 선언한 출력 상한. 다른 호출과 상한을 선언하지 않은 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},"opencode_version":{"type":"string","maxLength":64},
         "pack_id":{"$ref":"#/$defs/pack_id"},"pack_version":{"$ref":"#/$defs/version"},
         "pack_sha256":{"$ref":"#/$defs/digest"},"pack_files":{"type":"array","minItems":1,"maxItems":24,"uniqueItems":true,"items":{"$ref":"#/$defs/path"}},
-        "request_sha256":{"oneOf":[{"$ref":"#/$defs/digest"},{"const":""}]},"request_bytes":{"type":"integer","minimum":0},"attempt":{"type":"integer","minimum":1,"maximum":3},
+        "request_sha256":{"oneOf":[{"$ref":"#/$defs/digest"},{"const":""}]},"request_bytes":{"type":"integer","minimum":0},"attempt":{"type":"integer","minimum":1,"maximum":7,"description":"Continues across the exchanges of one task: at most 3 without purpose exchanges, up to 7 in a whole-run investigation with two."},
         "outcome":{"$ref":"#/$defs/code"},"output_errors":{"$ref":"#/$defs/codes"},
         "usage":{"type":["object","null"],"additionalProperties":false,"required":["input","output"],"properties":{"input":{"type":"integer","minimum":0},"output":{"type":"integer","minimum":0}}},
         "turns":{"type":"integer","minimum":1,"description":"직접 읽기 호출의 응답 단계 수. 직접 읽지 않은 호출에는 없다(docs/REVIEW.md#모델-직접-읽기)."},
