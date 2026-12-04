@@ -255,6 +255,13 @@ func absorb(s, f Finding) Finding {
 		b := *f.FingerprintBasis
 		m.FingerprintBasis = &b
 	}
+	// Evidence the folded verdict cited against its candidate stays
+	// counterevidence on the finding that shows it.
+	for _, id := range f.CounterevidenceIDs {
+		if !slices.Contains(s.CounterevidenceIDs, id) {
+			s.CounterevidenceIDs = append(slices.Clone(s.CounterevidenceIDs), id)
+		}
+	}
 	// What was folded into f already is in f.Evidence, added above.
 	s.MergedFindings = append(append(slices.Clone(s.MergedFindings), m), f.MergedFindings...)
 	slices.SortFunc(s.MergedFindings, func(a, b MergedFinding) int { return strings.Compare(a.ID, b.ID) })
@@ -317,7 +324,7 @@ func validateMergedFindings(r Report, x *rules) error {
 			}
 		}
 	}
-	if x.built() && len(x.fold(r.Findings)) != len(r.Findings) {
+	if x.built() && builderAtLeast(r.Builder.Version, MergedSince) && len(x.fold(r.Findings)) != len(r.Findings) {
 		return invalidf("findings that state one defect are not folded")
 	}
 	return nil

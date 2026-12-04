@@ -187,6 +187,9 @@ func builtRevisions(t *testing.T) []storedRevision {
 	add("with-tests", build(t, tests.in, DefaultRegistry()))
 	observed, _, _, _, _ := additionalObservationReport(t)
 	add("additional observation", observed)
+	// Two review scopes that reported one defect, folded (the review
+	// worker's TestTwoScopesReportingOneDefectFold).
+	add("folded findings", storedExample(t, "testdata/report-folded.json"))
 	return out
 }
 
@@ -383,6 +386,9 @@ func changedRules() map[string]func(*rules) {
 		"no document is a user guide": func(x *rules) { x.userGuide = func(envdoc.Doc, string) bool { return false } },
 		"every description is a completion claim": func(x *rules) {
 			x.forbiddenClaim = func(string) bool { return true }
+		},
+		"every finding folds into one": func(x *rules) {
+			x.fold = func(f []Finding) []Finding { return f[:min(len(f), 1)] }
 		},
 	}
 }
@@ -656,7 +662,7 @@ func ruleHelpers() map[string]bool {
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
 		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules SafeExcerptText`) {
+		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings`) {
 		forbidden[name] = true
 	}
 	return forbidden

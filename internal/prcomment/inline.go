@@ -364,7 +364,11 @@ func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (ma
 		groups[f.Fingerprint] = append(groups[f.Fingerprint], i)
 	}
 	matched := map[int]postgres.InlineComment{}
-	usedRow := map[string]bool{}
+	type rowKey struct {
+		fp      string
+		ordinal int
+	}
+	usedRow := map[rowKey]bool{}
 	type pair struct{ item, row, cost int }
 	pairUp := func(items []report.Finding, candidates []int, recorded []postgres.InlineComment) {
 		var pairs []pair
@@ -375,10 +379,11 @@ func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (ma
 		}
 		slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.cost, b.cost) })
 		for _, pr := range pairs {
-			if _, done := matched[pr.item]; done || usedRow[recorded[pr.row].ID] {
+			key := rowKey{recorded[pr.row].Fingerprint, recorded[pr.row].Ordinal}
+			if _, done := matched[pr.item]; done || usedRow[key] {
 				continue
 			}
-			usedRow[recorded[pr.row].ID] = true
+			usedRow[key] = true
 			matched[pr.item] = recorded[pr.row]
 		}
 	}
@@ -397,7 +402,7 @@ func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (ma
 		var recorded []postgres.InlineComment
 		for _, m := range f.MergedFindings {
 			for _, row := range byFP[m.Fingerprint] {
-				if m.Fingerprint != "" && m.Fingerprint != f.Fingerprint && !usedRow[row.ID] {
+				if m.Fingerprint != "" && m.Fingerprint != f.Fingerprint && !usedRow[rowKey{row.Fingerprint, row.Ordinal}] {
 					recorded = append(recorded, row)
 				}
 			}

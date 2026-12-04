@@ -1,0 +1,86 @@
+package history
+
+import (
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/report"
+)
+
+// folded is first with second folded into it, as the builder records it.
+func folded(first, second report.Finding) report.Finding {
+	b := *second.FingerprintBasis
+	first.Evidence = append(first.Evidence, report.Evidence{ID: "ev_" + second.ID, Kind: "code", Location: &second.Locations[0]})
+	first.MergedFindings = []report.MergedFinding{{ID: second.ID, TaskKey: "review.investigate.s001", Severity: second.Severity,
+		EvidenceIDs: []string{"ev_" + second.ID}, CounterevidenceIDs: []string{}, Fingerprint: second.Fingerprint, FingerprintBasis: &b}}
+	return first
+}
+
+func reviewed(s Side) Side {
+	s.Report.Coverage.AIReview.Status = report.AIReviewPerformed
+	s.Report.Coverage.ReviewCalls = []report.ReviewCall{{Role: "investigate", Model: "m", PackDigest: "p"}}
+	return s
+}
+
+// TC-635: a fold changes no comparison entry. Whichever of two review
+// scopes' findings of one defect a report shows, both fingerprints are
+// occurrences of it: against a baseline that listed both (a builder 31
+// revision) or showed the other one, both entries persist, nothing is new,
+// resolved or absent, and the occurrence of the folded one names the
+// finding that shows it.
+func TestFoldKeepsComparisonEntries(t *testing.T) {
+	a, b := modelFinding("review_investigate_1", "a.go"), modelFinding("review_s001_investigate_1", "b.go")
+	cases := map[string]struct{ base, cur []report.Finding }{
+		"builder 31 listed both":  {[]report.Finding{a, b}, []report.Finding{folded(a, b)}},
+		"the other one was shown": {[]report.Finding{folded(b, a)}, []report.Finding{folded(a, b)}},
+		"the fold came apart":     {[]report.Finding{folded(a, b)}, []report.Finding{a, b}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			base := reviewed(vetRun("base", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, c.base...))
+			cur := reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, c.cur...))
+			cmp := Compare(cur, base)
+			if len(cmp.Entries) != 2 || cmp.Counts[StatePersisting] != 2 {
+				t.Fatalf("entries %+v counts %v", cmp.Entries, cmp.Counts)
+			}
+			for _, e := range cmp.Entries {
+				if len(e.Current) != 1 || len(e.Baseline) != 1 || e.Ambiguous {
+					t.Fatalf("entry %+v", e)
+				}
+			}
+		})
+	}
+	cur := reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, folded(a, b)))
+	for _, e := range Compare(cur, reviewed(vetRun("base", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, a, b))).Entries {
+		if e.Current[0].FindingID != a.ID || (e.Fingerprint == b.Fingerprint && e.Current[0].Path != "b.go") {
+			t.Fatalf("occurrence %+v of %s", e.Current[0], e.Fingerprint)
+		}
+	}
+}
+
+// TC-636: the current view counts a folded finding's fingerprint as an
+// occurrence, as the builder does when it stamps dispositions, so a review
+// set on one fingerprint is applied only where it names one finding.
+func TestFoldedFingerprintsCountForReviews(t *testing.T) {
+	a, b := modelFinding("review_investigate_1", "a.go"), modelFinding("review_s001_investigate_1", "b.go")
+	// A strong identity (a move key): a review would carry to one finding.
+	strong := *a.FingerprintBasis
+	strong.MoveKey = a.Fingerprint
+	a.FingerprintBasis = &strong
+	review := map[string]Review{a.Fingerprint: {Fingerprint: a.Fingerprint, Version: 1, Disposition: "acknowledged"}}
+	alone := reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, a))
+	c := Compare(alone, reviewed(vetRun("base", "succeeded", "go1.27.4", []string{"a.go", "b.go"})))
+	if o := ApplyReviews(&c, alone, review, time.Now()); o.Findings[0].CurrentDisposition != "acknowledged" {
+		t.Fatalf("the review does not carry to one finding: %+v", o.Findings[0])
+	}
+	b.Fingerprint = a.Fingerprint
+	cur := reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, folded(a, b)))
+	if n := report.FingerprintOccurrences(cur.Report.Findings); n[a.Fingerprint] != 2 {
+		t.Fatalf("occurrences %v", n)
+	}
+	c = Compare(cur, reviewed(vetRun("base", "succeeded", "go1.27.4", []string{"a.go", "b.go"})))
+	o := ApplyReviews(&c, cur, review, time.Now())
+	if o.Findings[0].CurrentDisposition != "open" {
+		t.Fatalf("a review on an ambiguous fingerprint applied: %+v", o.Findings[0])
+	}
+}
