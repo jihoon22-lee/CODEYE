@@ -82,7 +82,7 @@ func TestFixRequestIsStableAndShowsBothJudgements(t *testing.T) {
 	}
 	r.Findings[0].Disposition = "false_positive"
 	text := fixRequestOf(t, r, id, FixRequestInput{Current: "open"}).Body
-	if !strings.Contains(text, "- 사람 판정: 게시 시점 오탐 · 현재 미판정") {
+	if !strings.Contains(text, "- 사람 판정: 게시 시점 오탐 · 현재 열림") {
 		t.Fatalf("judgements:\n%s", text)
 	}
 	if _, err := BuildFixRequest(FixRequestInput{Report: r, FindingID: "nope"}, Korean); err != ErrFindingNotInReport {

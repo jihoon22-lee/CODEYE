@@ -757,14 +757,8 @@ export const ko = {
     producers: { tool: '도구', model: '모델 후보' } as Record<string, string>,
     // human dispositions
     review: '사람 판정',
-    dispositions: {
-      open: '열림',
-      acknowledged: '확인함',
-      accepted_risk: '위험 수용',
-      false_positive: '오탐',
-      fixed_by_user: '사용자가 수정함',
-      suppressed: '숨김',
-    } as Record<string, string>,
+    // The names the Go renderers use too (internal/report/reportui/code_labels_ko.json).
+    dispositions: codeLabels.dispositions,
     dispositionUnknown: (raw: string) => `알 수 없는 판정 (${raw})`,
     judgementChanged: (atPublication: string, current: string) => `게시 시점 ${atPublication} → 현재 ${current}`,
     publicationBadge: (disposition: string) => `게시 시점 판정 ${disposition}`,

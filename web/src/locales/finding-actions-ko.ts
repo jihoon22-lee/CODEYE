@@ -1,6 +1,10 @@
 // Strings of the actions on one finding card (FindingActions.tsx): the judgement, the link to the
 // finding, the fix request the server builds and the GitHub issue. The disposition names are the
-// review names of ko.history.dispositions.
+// shared names of ko.history.dispositions; the open button names the action ("다시 열기").
+import { codeLabels } from './codeLabels';
+
+const names = codeLabels.dispositions;
+
 export const findingActionsKo = {
   group: (title: string) => `발견 처리: ${title}`,
   // judgement
@@ -12,7 +16,7 @@ export const findingActionsKo = {
   currentLoading: '현재 판정을 불러오는 중입니다…',
   currentFailed: '현재 판정을 불러오지 못했습니다. 이 보고서의 게시 시점 판정만 표시합니다.',
   currentMissing: '현재 판정 정보에 이 발견이 없습니다.',
-  choices: { false_positive: '오탐', accepted_risk: '위험 수용', fixed_by_user: '수정함', open: '다시 열기' } as Record<string, string>,
+  choices: { false_positive: names.false_positive, accepted_risk: names.accepted_risk, fixed_by_user: names.fixed_by_user, open: '다시 열기' } as Record<string, string>,
   choiceLabel: (choice: string, title: string) => `${choice}: ${title}`,
   form: (choice: string) => `${choice} 판정 기록`,
   reason: '사유(선택)',
