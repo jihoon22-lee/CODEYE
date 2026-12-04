@@ -223,7 +223,7 @@ func (s *roleStage) withText(list []record.Excerpt) ([]record.Excerpt, error) {
 		if x.Kind == record.KindRemoved {
 			// Removed lines exist at the merge base only: their text is the
 			// change context's (change.go).
-			text, ok := removedText(s.j.Snapshot.Change, s.j.Snapshot.Digest, x)
+			text, ok := removedText(s.j.Snapshot.Change, s.j.Snapshot.BaseScan, s.j.Snapshot.Digest, x)
 			if !ok {
 				return nil, errSnapshotIntegrity
 			}

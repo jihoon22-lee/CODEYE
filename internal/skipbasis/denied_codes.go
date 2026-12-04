@@ -95,7 +95,7 @@ var DeniedByDefault = []string{
 	"python_version_unknown", "read_budget_exhausted", "record_invalid", "record_missing",
 	"record_write_failed", "recovery_required", "reduced_mode_no_build_flags", "references_not_checked",
 	"references_outside_module", "registry_auth_required", "rejected_option_gitleaksignore",
-	"related_locations_truncated", "removed_lines_pattern_screened", "removed_lines_withheld", "replace_outside_snapshot", "repository_code_executed",
+	"related_locations_truncated", "removed_lines_pattern_screened", "removed_lines_secret_scanned", "removed_lines_withheld", "replace_outside_snapshot", "repository_code_executed",
 	"repository_config_not_enumerated", "repository_config_rejected", "repository_eslint_config_not_loaded",
 	"reproduction_claim_rejected", "request_input_sources_only", "required_review_incomplete",
 	"requirement_hashes_not_checked", "requirement_source_omitted", "requirements_outside_input",

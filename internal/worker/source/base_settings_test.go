@@ -139,3 +139,47 @@ func TestPullRequestWithoutBaseSettingsForOlderControllers(t *testing.T) {
 		t.Fatalf("base settings %+v, record file %v, change %v", s.BaseSettings, statErr, s.Change != nil)
 	}
 }
+
+// TC-780: the base commit's settings file never narrows the merge-base
+// secrets scan (A114, A116). It excludes the changed files whose removed
+// lines hold the marker: the acquisition reads the settings first and
+// still scans those files' merge-base text, which the scanner flags.
+func TestBaseSettingsNeverNarrowTheBaseScan(t *testing.T) {
+	marker := "MARK" + "ER-" + strings.Repeat("s", 6)
+	root, data := fixture(t)
+	git(t, root, "init", "-b", "main")
+	put(t, root, SettingsFileName, "version: 1\nexclude:\n  - keep.go\n  - \"**/*.go\"\n")
+	put(t, root, "keep.go", "package p\n\nvar seed = \""+marker+"\"\n\nfunc A() int { return 1 }\n")
+	put(t, root, "lib/other.go", "package lib\n\nconst Other = 1\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-m", "base")
+	base := git(t, root, "rev-parse", "HEAD")
+	git(t, root, "checkout", "-b", "feature")
+	put(t, root, "keep.go", "package p\n\nfunc A() int { return 1 }\n")
+	put(t, root, "lib/other.go", "package lib\n\nconst Other = 2\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-m", "change")
+	head := git(t, root, "rev-parse", "HEAD")
+	git(t, root, "update-ref", "refs/pull/7/head", head)
+	git(t, root, "checkout", "-f", "main")
+	sc := &recordingScanner{marker: marker}
+	o := baseScanOptions(t, root, base, head, sc)
+	o.BaseSettings = true
+	s, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if b := s.BaseSettings; b == nil || b.State != BaseSettingsFound || !strings.Contains(string(b.Content), "keep.go") {
+		t.Fatalf("base settings %+v", b)
+	}
+	if _, ok := sc.seen["keep.go"]; !ok {
+		t.Fatalf("the scan did not read the excluded file: %v", sc.seen)
+	}
+	if f := entryOf(s.BaseScan, "keep.go"); f.State != BaseFlagged {
+		t.Fatalf("keep.go %+v", f)
+	}
+	if f := entryOf(s.BaseScan, "lib/other.go"); f.State != BaseClean {
+		t.Fatalf("lib/other.go %+v", f)
+	}
+}

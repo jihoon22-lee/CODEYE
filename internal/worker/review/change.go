@@ -98,13 +98,65 @@ func (s *roleStage) changeContext() *source.ChangeContext {
 }
 
 // changeRef starts the record's change context.
-func changeRef(c *source.ChangeContext) *record.ChangeRef {
+func (s *roleStage) changeRef(c *source.ChangeContext) *record.ChangeRef {
 	if !c.Available() {
 		return &record.ChangeRef{BaseSHA: c.BaseSHA, HeadSHA: c.HeadSHA, Unavailable: c.Unavailable, RemovedBlocks: []record.RemovedBlock{}}
 	}
-	return &record.ChangeRef{BaseSHA: c.BaseSHA, HeadSHA: c.HeadSHA, MergeBase: c.MergeBase, Digest: c.Digest, Files: c.FilesTotal, Added: c.Added, Removed: c.Removed,
+	ref := &record.ChangeRef{BaseSHA: c.BaseSHA, HeadSHA: c.HeadSHA, MergeBase: c.MergeBase, Digest: c.Digest, Files: c.FilesTotal, Added: c.Added, Removed: c.Removed,
 		Description: record.DescriptionNone, RemovedBlocks: []record.RemovedBlock{}}
+	if s.j.PullRequest.RemovedScan {
+		ref.BaseScan = baseScanRef(c, s.j.Snapshot.BaseScan)
+	}
+	return ref
 }
+
+// baseScanRef counts the scan of the merge-base text of the files whose
+// removed lines the review could send (source.BaseCandidates), by their
+// verdict: a file the scan does not list is not recorded.
+func baseScanRef(c *source.ChangeContext, b *source.BaseScan) *record.BaseScanRef {
+	out := &record.BaseScanRef{}
+	if b != nil {
+		out.Analyzer = b.Analyzer
+	}
+	for _, p := range source.BaseCandidates(c) {
+		out.Files++
+		state, why := b.Verdict(p)
+		switch state {
+		case source.BaseClean:
+			out.Clean++
+		case source.BaseFlagged:
+			out.Flagged++
+			var rules []string
+			for _, f := range b.Files {
+				if f.Path == p {
+					out.Findings += len(f.Findings)
+					for _, x := range f.Findings {
+						if record.ValidRuleID(x.Rule) {
+							rules = addLim(rules, x.Rule)
+						}
+					}
+				}
+			}
+			if len(rules) == 0 {
+				rules = []string{record.UnknownRule}
+			}
+			if len(out.FlaggedFiles) < record.MaxBaseScanFlags {
+				out.FlaggedFiles = append(out.FlaggedFiles, record.BaseScanFlag{Path: p, Rules: rules[:min(len(rules), 8)]})
+			}
+		default:
+			out.NotScanned++
+			out.NotScannedReasons = addLim(out.NotScannedReasons, why)
+		}
+	}
+	slices.Sort(out.NotScannedReasons)
+	return out
+}
+
+// withheldUnrecorded is the reason removedOf gives when the controller
+// predates the merge-base scan: no removed line travels and the record
+// says removed_lines_withheld without a reason that controller would not
+// read.
+const withheldUnrecorded = "-"
 
 // changePlan is the change context of one request at one level.
 type changePlan struct {
@@ -126,17 +178,19 @@ type changePlan struct {
 
 // removedOf are the removed-code blocks of one changed file at most
 // record.MaxRemovedBlockLines lines each, or why none may be sent
-// (record.RemovedWithheld*). The secrets analyzer scans the head snapshot
-// only, so removed text is sent only where the head covers it and it
-// passes, as one text, every screen live text passes and one more: the
+// (record.RemovedWithheld*). Removed text is sent only where the head
+// covers the file, the secrets analyzer scanned its merge-base text, and
+// it passes, as one text, every screen live text passes and one more: the
 // file still exists at head as a snapshot file (not deleted, not
-// excluded), neither its head nor its base path is withheld by the secrets
-// analysis, its base path is source and a safe path, the removed text
-// passes the model input screen (record.Sensitive) and the excerpt
-// credential screen (sourceexcerpt.SafeExcerptText), and it holds no
-// high-entropy token (highEntropy: a secret only the merge base held was
-// never scanned by the secrets analyzer). The change map still counts the
-// lines of a file whose removed text is not sent.
+// excluded by the repository settings or the snapshot), neither its head nor its base path is withheld by the secrets
+// analysis of the head, its base path is source and a safe path, the
+// node's secrets scan of the merge-base text read the file and reported
+// nothing (A116; a file it reported or could not scan is withheld), the
+// removed text passes the model input screen (record.Sensitive) and the
+// excerpt credential screen (sourceexcerpt.SafeExcerptText), and it holds
+// no high-entropy token (highEntropy). The pattern screens stay as a
+// second layer behind the analyzer. The change map still counts the lines
+// of a file whose removed text is not sent.
 func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]record.Excerpt, string) {
 	if !f.HunksKnown {
 		return nil, ""
@@ -164,12 +218,27 @@ func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]
 	switch {
 	case f.Status == source.ChangeDeleted:
 		return nil, record.RemovedWithheldDeleted
+	case s.settingsExcluded(f.Path) || s.settingsExcluded(base):
+		// Before not_in_snapshot: the review view marks these files
+		// excluded too, and the reason should name the settings.
+		return nil, record.RemovedWithheldRepositorySettings
 	case !s.headFile(f.Path):
 		return nil, record.RemovedWithheldNotInSnapshot
 	case withheld[f.Path] || withheld[base]:
 		return nil, record.RemovedWithheldSecretFile
 	case windowKind(base) == "" || !sourceexcerpt.SafePath(base) || !sourceexcerpt.SafePath(f.Path):
 		return nil, record.RemovedWithheldNotSource
+	case !s.j.PullRequest.RemovedScan:
+		return nil, withheldUnrecorded
+	}
+	switch state, _ := s.j.Snapshot.BaseScan.Verdict(base); state {
+	case source.BaseClean:
+	case source.BaseFlagged:
+		return nil, record.RemovedWithheldBaseSecret
+	default:
+		return nil, record.RemovedWithheldBaseNotScanned
+	}
+	switch {
 	case !utf8.ValidString(text) || record.Sensitive([]byte(text)) || !sourceexcerpt.SafeExcerptText(text) || secretAssignment.MatchString(text):
 		return nil, record.RemovedWithheldCredential
 	case highEntropy(text):
@@ -294,9 +363,14 @@ func classesOf(t string) tokenClasses {
 }
 
 // removedText returns the text of a removed-code evidence entry from the
-// change context, false when the entry is not a block of its diff.
-func removedText(c *source.ChangeContext, snapshot string, x record.Excerpt) (string, bool) {
+// change context, false when the entry is not a block of its diff or the
+// secrets scan did not clear the merge-base text of its file (base, nil
+// for a controller that predates the scan: no removed line was sent).
+func removedText(c *source.ChangeContext, base *source.BaseScan, snapshot string, x record.Excerpt) (string, bool) {
 	if !c.Available() || x.SHA256 != c.Digest || x.ID != record.ExcerptID(snapshot, x.Path, x.SHA256, x.Start, x.End) {
+		return "", false
+	}
+	if state, _ := base.Verdict(x.Path); state != source.BaseClean {
 		return "", false
 	}
 	for _, f := range c.Files {
@@ -386,7 +460,9 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 			blocks, why := s.removedOf(c, c.Files[i])
 			if why != "" {
 				lims = addLim(lims, record.LimRemovedWithheld)
-				withheldWhy = addLim(withheldWhy, why)
+				if why != withheldUnrecorded {
+					withheldWhy = addLim(withheldWhy, why)
+				}
 				continue
 			}
 			for _, b := range blocks {
@@ -451,7 +527,9 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 			listed = 0
 		}
 		if nRemoved > 0 {
-			// Removed text passed the pattern screens only (removedOf).
+			// Removed text passed the pattern screens (removedOf). The
+			// record says the secrets analyzer cleared it too when it is
+			// written (withRemovedBlocks), so no request's bytes change.
 			lims = addLim(lims, record.LimRemovedPatternScreened)
 		}
 		return changePlan{level: lv, input: &x, removed: removed[:nRemoved], heads: heads, lims: lims, withheld: withheldWhy, listed: listed, description: desc}
@@ -661,6 +739,14 @@ func withRemovedBlocks(r record.Record) record.Record {
 		if e.Kind == record.KindRemoved {
 			c.RemovedBlocks = append(c.RemovedBlocks, record.RemovedBlock{Path: e.Path, Start: e.Start, End: e.End})
 		}
+	}
+	if len(c.RemovedBlocks) > 0 && c.BaseScan != nil {
+		// Every removed block it holds was sent only after the secrets
+		// analyzer cleared the merge-base text of its file (removedOf,
+		// removedText). Added here, after every request was built: the
+		// limitations a verify or lead follow-up request carries stay what
+		// they were.
+		r.Limitations = addLim(r.Limitations, record.LimRemovedSecretScanned)
 	}
 	r.ChangeContext = &c
 	return r

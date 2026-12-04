@@ -296,6 +296,18 @@ func (c *Composite) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: CompositeName, Version: CompositeVersion, Capability: Capability}
 }
 
+// TreeScanner is the member that scans text outside the snapshot for
+// secrets (analysis.TreeScanner, A116); nil when no such analyzer is
+// configured (its stand-in is not one).
+func (c *Composite) TreeScanner() analysis.TreeScanner {
+	for _, m := range c.members {
+		if s, ok := m.(analysis.TreeScanner); ok && m.Descriptor().Purpose == obsdoc.PurposeSecrets {
+			return s
+		}
+	}
+	return nil
+}
+
 // Descriptors returns the member descriptors in plan order.
 func (c *Composite) Descriptors() []Descriptor {
 	out := make([]Descriptor, len(c.members))

@@ -422,7 +422,7 @@ func (s *roleStage) leadsFollowup(inv record.Record, upstream []record.Upstream)
 	// (the removed lines its candidates cite travel as their excerpts).
 	var plan changePlan
 	if chg := s.changeContext(); chg != nil {
-		s.rec.ChangeContext = changeRef(chg)
+		s.rec.ChangeContext = s.changeRef(chg)
 		if !chg.Available() {
 			s.rec.Limitations = addLim(s.rec.Limitations, record.LimChangeUnavailable)
 		} else {

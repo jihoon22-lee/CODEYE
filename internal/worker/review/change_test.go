@@ -33,7 +33,7 @@ const (
 func changedModules(t *testing.T, removed []string, description string) analysis.Job {
 	t.Helper()
 	j := modulesJob(t, nil)
-	j.PullRequest = &domain.PullRequestJob{Number: 7, BaseSHA: changeBase, HeadSHA: changeHead, Changed: []string{"gateway.go", "svc/b/charge.go"}, Title: "Forward를 단순화한다", Description: description, ChangeContext: true}
+	j.PullRequest = &domain.PullRequestJob{Number: 7, BaseSHA: changeBase, HeadSHA: changeHead, Changed: []string{"gateway.go", "svc/b/charge.go"}, Title: "Forward를 단순화한다", Description: description, ChangeContext: true, RemovedScan: true}
 	c := &source.ChangeContext{SchemaVersion: source.ChangeContextVersion, BaseSHA: changeBase, HeadSHA: changeHead, MergeBase: changeMerge, FilesTotal: 4, Added: 2, Removed: len(removed) + 3,
 		Limitations: []string{}, Files: []source.ChangedFile{
 			{Path: "assets/logo.png", Status: source.ChangeModified, Binary: true, Hunks: []source.Hunk{}},
@@ -46,7 +46,19 @@ func changedModules(t *testing.T, removed []string, description string) analysis
 		t.Fatal(err)
 	}
 	j.Snapshot.Change = c
+	j.Snapshot.BaseScan = clearedBase(c)
 	return j
+}
+
+// clearedBase is the node's scan of c's merge-base text in which the
+// secrets analyzer read every file whose removed lines could be sent and
+// reported nothing.
+func clearedBase(c *source.ChangeContext) *source.BaseScan {
+	b := &source.BaseScan{SchemaVersion: source.BaseScanVersion, ChangeDigest: c.Digest, Analyzer: "gitleaks", Version: "8.30.1", Files: []source.BaseScanEntry{}}
+	for _, p := range source.BaseCandidates(c) {
+		b.Files = append(b.Files, source.BaseScanEntry{Path: p, State: source.BaseClean})
+	}
+	return b
 }
 
 var guard = []string{"\tif send == nil {", "\t\treturn errNoSend", "\t}"}
@@ -371,11 +383,11 @@ func TestRemovedSecretLinesAreWithheld(t *testing.T) {
 	}
 }
 
-// Removed text no secrets analyzer scanned is held to more than the
-// pattern screens: a high-entropy literal a pull request removes is not
-// sent, nor is anything of a file the pull request deletes; an ordinary
-// removed guard is sent and the record says it passed the pattern screens
-// only.
+// The pattern screens stay a second layer behind the merge-base scan: a
+// high-entropy literal a pull request removes is not sent even when the
+// secrets analyzer reported nothing, nor is anything of a file the pull
+// request deletes; an ordinary removed guard is sent and the record says
+// the analyzer scanned its merge-base text.
 func TestRemovedTextBeyondTheHeadScanIsWithheld(t *testing.T) {
 	literal := "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWpr"
 	j := changedModules(t, []string{"\tseed := \"" + literal + "\""}, "")
@@ -395,12 +407,13 @@ func TestRemovedTextBeyondTheHeadScanIsWithheld(t *testing.T) {
 	if len(inv.ChangeContext.RemovedBlocks) != 0 || !slices.Equal(inv.ChangeContext.RemovedWithheld, []string{record.RemovedWithheldHighEntropy}) {
 		t.Fatalf("record %+v %v", inv.ChangeContext, inv.Limitations)
 	}
-	// The ordinary guard travels, passed by the pattern screens alone.
+	// The ordinary guard travels, scanned at the merge base.
 	j = changedModules(t, guard, "")
 	f = &scriptedCaller{script: citingRemoved(t)}
 	runRole(t, j, vetStub{obs: gatewayObservation}, f, "1.27.4")
 	inv = readRecord(t, j, "investigate")
-	if len(inv.ChangeContext.RemovedBlocks) != 1 || len(inv.ChangeContext.RemovedWithheld) != 0 || !slices.Contains(inv.Limitations, record.LimRemovedPatternScreened) {
+	if len(inv.ChangeContext.RemovedBlocks) != 1 || len(inv.ChangeContext.RemovedWithheld) != 0 || !slices.Contains(inv.Limitations, record.LimRemovedSecretScanned) ||
+		!slices.Contains(inv.Limitations, record.LimRemovedPatternScreened) || inv.ChangeContext.BaseScan == nil || inv.ChangeContext.BaseScan.Clean != 1 {
 		t.Fatalf("guard record %+v %v", inv.ChangeContext, inv.Limitations)
 	}
 	// A deleted file is not sent even when it is a focus file, and its
@@ -483,8 +496,9 @@ func TestChangeContextDegradesWithinItsBudget(t *testing.T) {
 	if err := c.Seal(); err != nil {
 		t.Fatal(err)
 	}
-	s := &roleStage{j: analysis.Job{PullRequest: &domain.PullRequestJob{Title: "큰 변경", Description: strings.Repeat("설명 ", 2000), ChangeContext: true}}}
+	s := &roleStage{j: analysis.Job{PullRequest: &domain.PullRequestJob{Title: "큰 변경", Description: strings.Repeat("설명 ", 2000), ChangeContext: true, RemovedScan: true}}}
 	s.j.Snapshot.Digest = strings.Repeat("6", 64)
+	s.j.Snapshot.BaseScan = clearedBase(c)
 	focus := []string{"pkg/f0007.go", "pkg/f0002.go"}
 	for _, p := range focus {
 		s.j.Snapshot.Manifest.Entries = append(s.j.Snapshot.Manifest.Entries, source.Entry{Path: p, Kind: "file", SHA256: strings.Repeat("7", 64)})
@@ -556,7 +570,8 @@ func TestReviewRequestSizeWorstCasePullRequest(t *testing.T) {
 			}
 			j.Snapshot.Change = c
 			j.PullRequest = &domain.PullRequestJob{Number: 9, BaseSHA: changeBase, HeadSHA: changeHead, Changed: changed, Title: strings.Repeat("제목 ", 60),
-				Description: strings.Repeat("설명 <tag> & \"quoted\" ", 600), DescriptionTruncated: true, ChangeContext: true}
+				Description: strings.Repeat("설명 <tag> & \"quoted\" ", 600), DescriptionTruncated: true, ChangeContext: true, RemovedScan: true}
+			j.Snapshot.BaseScan = clearedBase(c)
 			f := &scriptedCaller{script: maxScriptFor(t, b)}
 			plan, res := runRoleWith(t, j, Handler{Static: vetStub{obs: worstCaseObservations}, Caller: f, Budget: b}, "1.27.4")
 			for _, p := range plan {

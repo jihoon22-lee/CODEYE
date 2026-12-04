@@ -43,6 +43,9 @@ func WrapGeneration(inner analysis.Handler, cfg GenerationHandlerConfig) (*Gener
 // Info returns the inner handler identity.
 func (h *GenerationHandler) Info() analysis.HandlerInfo { return h.inner.Info() }
 
+// Unwrap is the wrapped handler.
+func (h *GenerationHandler) Unwrap() analysis.Handler { return h.inner }
+
 func isCppAnalyzerTask(key string) bool {
 	return key == CppcheckName || key == ClangTidyName || key == GCCAnalyzerName
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 func settingsSection(state, change string, exclude ...string) *report.RepositorySettings {
@@ -50,6 +51,21 @@ func TestCommentStatesTheRepositorySettings(t *testing.T) {
 	body := render(applied)
 	if !strings.Contains(body, "변경 파일 2개를 분석에서 뺐고(분석하지 않음), 도구 진단 4건을") || strings.Contains(body, msg("settings_changed")) {
 		t.Fatalf("applied settings:\n%s", body)
+	}
+	// A merge-base scan that withheld removed lines (A116) beside the
+	// settings: the comment keeps the settings line and says nothing more.
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil || r.PullRequest == nil {
+		t.Fatalf("fixture: %v", err)
+	}
+	r.RepositorySettings = applied
+	r.PullRequest.Change = &report.PullRequestChange{State: report.ChangeComputed, Limitations: []string{"removed_lines_withheld:base_secret", "removed_lines_withheld:repository_settings"},
+		BaseScan: &record.BaseScanRef{Analyzer: "gitleaks", Files: 2, Clean: 1, Flagged: 1, Findings: 1, FlaggedFiles: []record.BaseScanFlag{{Path: "gen/a.go", Rules: []string{"fake-rule"}}}}}
+	p := pin(headA, true)
+	p.Files = []domain.PullRequestFile{{Path: "example.go", Status: "modified"}, {Path: "gen/a.go", Status: "modified"}, {Path: "gen/b.go", Status: "added"},
+		{Path: "gen/c.go", Status: "removed"}, {Path: reposettings.FileName, Status: "modified"}}
+	if both := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: p, Report: &r}); both != body {
+		t.Fatalf("a base scan beside the settings changed the comment:\n%s", both)
 	}
 	shown := body[strings.Index(body, "###"):]
 	if strings.Contains(shown, "settingsowner") || strings.Contains(shown, "gen/") {

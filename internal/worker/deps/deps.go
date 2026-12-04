@@ -225,6 +225,9 @@ func Wrap(inner analysis.Handler, cfg Config, fetchers ...Fetcher) (*Handler, er
 // Info returns the inner handler identity.
 func (h *Handler) Info() analysis.HandlerInfo { return h.inner.Info() }
 
+// Unwrap is the wrapped handler.
+func (h *Handler) Unwrap() analysis.Handler { return h.inner }
+
 // Enabled reports whether this job plans dependency tasks.
 func (h *Handler) enabled(job analysis.Job) bool {
 	return job.AllowDependencyFetch && h.cfg.CacheRoot != ""

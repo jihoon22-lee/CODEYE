@@ -80,6 +80,9 @@ func (h Handler) secondary() record.SecondaryRule {
 
 func (h Handler) Info() analysis.HandlerInfo { return h.Static.Info() }
 
+// Unwrap is the static handler.
+func (h Handler) Unwrap() analysis.Handler { return h.Static }
+
 // modelSkipReason is the reason of a review task the job may not send to
 // the model: the service withholding it from the user who started the run,
 // or the source not approved (the project's choice or the node's grant).
