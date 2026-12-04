@@ -9,6 +9,13 @@
   --accent-hover: var(--cy-accent-hover);
   --accent-soft: var(--report-blue-soft);
   --focus: var(--report-blue);
+  /* Where a narrow report's sticky tab bar sits and how tall it is. ReportLayout replaces the
+     height with the measured one; the default covers the bar with its scrollbar. Whatever the
+     page scrolls to (a finding, a section, a comparison) keeps the bar's bottom edge and a gap
+     above it, so the bar never covers the target. */
+  --report-rail-top: .3rem;
+  --report-rail-height: 4.4rem;
+  --report-landing-margin: calc(var(--report-rail-top) + var(--report-rail-height) + .5rem);
 }
 
 .web-report .report-layout {
@@ -263,7 +270,7 @@
     padding: .25rem;
     order: -1;
     position: sticky;
-    top: .3rem;
+    top: var(--report-rail-top);
     z-index: 3;
   }
   .web-report .report-brand { display: none; }
@@ -281,7 +288,7 @@
   .web-report .report-rail .report-search:has(.report-search-toggle[aria-expanded='true']) { grid-column: 1 / -1; }
   .web-report .report-rail:has(.report-search-toggle[aria-expanded='true']) .report-tabs { grid-column: 1 / -1; }
   .web-report .report-main > [role='tabpanel'] { margin: 0; }
-  .web-report :is(.report-tab-content, .report-section, .report-reading-groups [tabindex='-1'], .finding-card summary, .report-test-results, .report-test-results > summary) { scroll-margin-block-start: 4rem; }
+  .web-report :is(.report-tab-content, .report-section, .report-reading-groups [tabindex='-1'], .finding-card summary, .report-test-results, .report-test-results > summary, .report-main > :is(section, details), .model-reading-item .card-title, .report-workbench-detail, .report-workbench-detail .report-finding-heading, .report-finding[data-linked]) { scroll-margin-block-start: var(--report-landing-margin); }
 }
 
 @container codeye-report (max-width: 32rem) {

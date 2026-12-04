@@ -287,3 +287,112 @@ def check_stage_labels(paths=None) -> int:
         ensure(not found, "Stage label in " + relative + ": " + ", ".join(sorted(set(found))))
         count += 1
     return count
+
+
+# 문서의 번호 체계 점검. 두 갈래가 같은 번호를 쓰거나 존재하지 않는 시험을 인용해도 알 수 있도록
+# 시험·요구·결정의 번호를 표 행과 결정 머리글에서 읽는다.
+TC_ROW = re.compile(r"^\|\s*TC-(\d+)\s*\|")
+REQ_ROW = re.compile(r"^\|\s*((?:REQ|NFR)-\d+)\s*\|")
+DECISION_TABLE_ROW = re.compile(r"^\|\s*([A-Z]+\d+)\s*\|")
+DECISION_HEADING = re.compile(r"^\*\*([A-Z]+\d+) —")
+TC_CITATION = re.compile(r"TC-[\dTC~·,\s-]*\d")
+
+
+def duplicate_ids(ids) -> list:
+    """Identifiers that occur more than once, in first-seen order."""
+    seen, repeated = set(), []
+    for one in ids:
+        if one in seen and one not in repeated:
+            repeated.append(one)
+        seen.add(one)
+    return repeated
+
+
+def test_case_ids(text: str) -> list:
+    """`TC-n` of every acceptance-test table row (the requirement trace table's rows start with REQ/NFR)."""
+    return ["TC-" + str(int(m.group(1))) for line in text.splitlines() for m in [TC_ROW.match(line)] if m]
+
+
+def requirement_ids(text: str) -> list:
+    """REQ/NFR ids of the requirement tables, i.e. tables whose header is `ID | 수준 | 요구` or `ID | 요구`.
+    The table of requirements not yet met repeats REQ ids with a status column and is not a definition."""
+    found, defining = [], False
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            defining = False
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if cells[0] == "ID":
+            defining = cells[1:] in (["수준", "요구"], ["요구"])
+            continue
+        m = REQ_ROW.match(line)
+        if m and defining:
+            found.append(m.group(1))
+    return found
+
+
+def decision_ids(text: str) -> list:
+    """Decision ids: rows of the decision tables (D..) and bold headings (A..)."""
+    found = []
+    for line in text.splitlines():
+        m = DECISION_HEADING.match(line) or DECISION_TABLE_ROW.match(line)
+        if m:
+            found.append(m.group(1))
+    return found
+
+
+def cited_test_numbers(text: str) -> list:
+    """Every test number named by `TC-a~b·c,d` style citations, ranges expanded to all members."""
+    numbers = []
+    for citation in TC_CITATION.findall(text):
+        for m in re.finditer(r"(\d+)(?:~(\d+))?", citation):
+            low = int(m.group(1))
+            numbers.extend(range(low, int(m.group(2) or low) + 1))
+    return numbers
+
+
+def decision_test_citations(text: str) -> dict:
+    """Test numbers each decision cites before its `에 대해` clause (its first line when it has none)."""
+    cited = {}
+    for line in text.splitlines():
+        m = DECISION_HEADING.match(line)
+        if m:
+            cited[m.group(1)] = cited_test_numbers(line.split("에 대해")[0])
+    return cited
+
+
+def trace_table_test_numbers(text: str) -> list:
+    """Test numbers in the third column of the requirement trace table."""
+    start = text.find("## 요구사항 추적표")
+    ensure(start >= 0, "docs/TESTING.md has no requirement trace table")
+    end = text.find("\n## ", start + 5)
+    numbers = []
+    for line in text[start: end if end >= 0 else len(text)].splitlines():
+        if line.startswith(("| REQ", "| NFR")):
+            numbers.extend(cited_test_numbers(line.split("|")[3]))
+    return numbers
+
+
+def check_doc_ids(testing=None, requirements=None, decisions=None) -> int:
+    """Test, requirement and decision ids are unique, and every test a decision header or the trace table
+    cites exists as a row. Migration numbers are not checked here: migrations.Load rejects duplicate or
+    non-contiguous versions and TestEmbeddedSetIsValid runs it over the embedded set."""
+    testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8") if testing is None else testing
+    requirements = (ROOT / "docs/REQUIREMENTS.md").read_text(encoding="utf-8") if requirements is None else requirements
+    decisions = (ROOT / "docs/DECISIONS.md").read_text(encoding="utf-8") if decisions is None else decisions
+    tests = test_case_ids(testing)
+    ensure(tests, "docs/TESTING.md has no acceptance-test rows")
+    ensure(not duplicate_ids(tests), "Duplicate acceptance-test ids in docs/TESTING.md: " + ", ".join(duplicate_ids(tests)))
+    required = requirement_ids(requirements)
+    ensure(required, "docs/REQUIREMENTS.md has no requirement rows")
+    ensure(not duplicate_ids(required), "Duplicate requirement ids in docs/REQUIREMENTS.md: " + ", ".join(duplicate_ids(required)))
+    decided = decision_ids(decisions)
+    ensure(decided, "docs/DECISIONS.md has no decision ids")
+    ensure(not duplicate_ids(decided), "Duplicate decision ids in docs/DECISIONS.md: " + ", ".join(duplicate_ids(decided)))
+    known = {int(one[3:]) for one in tests}
+    for decision, numbers in decision_test_citations(decisions).items():
+        missing = sorted(set(numbers) - known)
+        ensure(not missing, decision + " cites tests that are not rows in docs/TESTING.md: " + ", ".join("TC-" + str(n) for n in missing))
+    missing = sorted(set(trace_table_test_numbers(testing)) - known)
+    ensure(not missing, "Requirement trace table cites tests that are not rows: " + ", ".join("TC-" + str(n) for n in missing))
+    return len(tests) + len(required) + len(decided)

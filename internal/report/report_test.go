@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"regexp"
@@ -87,19 +88,27 @@ type taskSpec struct {
 	doc         map[string]any // nil: no observations artifact
 }
 
+// newFixture builds a report input whose identities are fixed in call order, so the example a
+// test regenerates is byte-identical; a test that needs a second, distinct run asks for it
+// explicitly. Reports built from the fixture have the same digests every time.
 func newFixture(t *testing.T, tasks ...taskSpec) *fixture {
 	t.Helper()
-	f := &fixture{runID: domain.NewID(), attempt: domain.NewID(), stdout: map[string]string{}}
+	n := 0
+	ids := func() string {
+		n++
+		return fmt.Sprintf("0195f3a0-0000-7000-8000-%012x", 0x700+n)
+	}
+	f := &fixture{runID: ids(), attempt: ids(), stdout: map[string]string{}}
 	src := sourceManifest(t, readDoc(t), "")
 	digest := domain.Digest(src)
-	snap := domain.NewID()
-	f.in = Input{ReportID: domain.NewID(), Revision: 1, Now: time.Date(2026, 11, 18, 1, 2, 3, 0, time.UTC),
-		Run:            RunFacts{ID: f.runID, ProjectID: domain.NewID(), Profile: "deep-review", ScopeKind: "full"},
+	snap := ids()
+	f.in = Input{ReportID: ids(), Revision: 1, Now: time.Date(2026, 11, 18, 1, 2, 3, 0, time.UTC),
+		Run:            RunFacts{ID: f.runID, ProjectID: ids(), Profile: "deep-review", ScopeKind: "full"},
 		Snapshot:       SnapshotFacts{ID: snap, ManifestDigest: digest, Consistency: "stable_copy_best_effort"},
 		Attempt:        AttemptFacts{ID: f.attempt, Number: 1, Epoch: 1, CompletionStatus: "finalizing", Cleanup: "confirmed"},
 		SourceManifest: src, Bodies: map[string][]byte{}}
 	art := func(role, media string, body []byte, sha string, size int64) ArtifactRef {
-		a := ArtifactRef{ID: domain.NewID(), RunID: f.runID, AttemptID: f.attempt, Role: role, MediaType: media, SHA256: sha, SizeBytes: size}
+		a := ArtifactRef{ID: ids(), RunID: f.runID, AttemptID: f.attempt, Role: role, MediaType: media, SHA256: sha, SizeBytes: size}
 		if body != nil {
 			a.SHA256, a.SizeBytes = domain.Digest(body), int64(len(body))
 			f.in.Bodies[a.ID] = body
@@ -112,7 +121,7 @@ func newFixture(t *testing.T, tasks ...taskSpec) *fixture {
 	rm := analysis.ResultManifest{SchemaVersion: "0.1", RunID: f.runID, AttemptID: f.attempt, LeaseEpoch: 1, Snapshot: analysis.ManifestSnapshot{ID: snap, ManifestDigest: digest},
 		Handlers: []analysis.ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:deep-review"}}, CleanupState: "confirmed", Limitations: []string{}}
 	for _, ts := range tasks {
-		id := domain.NewID()
+		id := ids()
 		if f.taskID == "" {
 			f.taskID = id
 		}

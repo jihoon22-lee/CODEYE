@@ -48,6 +48,31 @@ export function useJudgedFinding(history: ReportHistory | undefined, reveal: (fi
   return { onJudged, announcement };
 }
 
+// What a reader does to move the page by hand.
+const READER_INPUT = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
+
+// Landing on the finding the address names is done again once the comparison is read: its
+// badges and judgements change the page above the finding and may move it to another fold. The
+// returned check says whether to land: always for a finding not yet landed on, and for a repeat
+// only while the reader has not scrolled, pressed a key or touched the page since. Call it before
+// the landing effect so a new address starts unmoved.
+export function useLandingGate(focus: string | null | undefined): () => boolean {
+  const landed = useRef<string | null>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    moved.current = false;
+    if (!focus) return;
+    const note = () => { moved.current = true; };
+    for (const type of READER_INPUT) window.addEventListener(type, note, { capture: true, passive: true });
+    return () => { for (const type of READER_INPUT) window.removeEventListener(type, note, { capture: true }); };
+  }, [focus]);
+  return useCallback(() => {
+    if (landed.current === focus && moved.current) return false;
+    landed.current = focus ?? null;
+    return true;
+  }, [focus]);
+}
+
 // The finding the address names, for its highlight.
 export function useLinkedFinding(id: string): boolean {
   const context = useContext(FindingActionsContext);

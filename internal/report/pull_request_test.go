@@ -82,10 +82,10 @@ func TestPullRequestSectionClassifiesTheChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// examples/report-pull-request.json is a report like this one (its
-	// fixture IDs are random, so CODEYE_UPDATE_EXAMPLES=1 rewrites it and
-	// otherwise it must still be a valid report with the section;
-	// schemas/report.schema.json checks it in scripts/validate_bundle.py).
+	// examples/report-pull-request.json is a report like this one. The fixture's
+	// identities and times are fixed, so CODEYE_UPDATE_EXAMPLES=1 rewrites it
+	// byte-identically; otherwise it must still be a valid report with the
+	// section (schemas/report.schema.json checks it in scripts/validate_bundle.py).
 	const example = "../../examples/report-pull-request.json"
 	if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
 		if err := os.WriteFile(example, append(body, '\n'), 0o644); err != nil {

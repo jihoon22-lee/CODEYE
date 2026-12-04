@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
@@ -261,4 +263,28 @@ func CheckModuleLimit(t *testing.T, a pack.Analyzer, manifest, sourceFile string
 	if unplanned.Status != domain.TaskFailed || !slices.Contains(unplanned.Limitations, pack.ReasonUnknownTask) || len(unplanned.Executions) != 0 {
 		t.Fatal(unplanned)
 	}
+}
+
+// PinSnapshotTime rewrites the acquired manifest with a fixed acquisition time and
+// updates the job's snapshot digest to match. A new acquisition stamps the current
+// time into the manifest (source.Snapshot.Digest is per acquisition by design), so
+// an example that records the digest regenerates identically only with this.
+func PinSnapshotTime(t testing.TB, job *analysis.Job, fixedAt time.Time) {
+	t.Helper()
+	job.Snapshot.Manifest.FixedAt = fixedAt
+	raw, err := json.Marshal(job.Snapshot.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := domain.CanonicalJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(job.Snapshot.ManifestPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(job.Snapshot.ManifestPath, canonical, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job.Snapshot.Digest = domain.Digest(canonical)
 }
