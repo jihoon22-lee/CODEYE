@@ -235,7 +235,16 @@ export function IssueBadge({ issue }: { issue?: FindingStatus['issue'] }) {
     aria-label={findingIssueKo.rowLabel(issue.number)} onClick={e => e.stopPropagation()}>{findingIssueKo.existing(issue.number)}</a>;
 }
 
-export function FindingCard({ f, badge, history, showCategory, detailGroup, issue }: { f: Finding; badge?: string | null; history?: ReactNode; showCategory?: boolean; detailGroup?: string; issue?: FindingStatus['issue'] }) {
+// The review and issue of a folded finding's own identity: shown in its
+// disclosure entry, never applied to the finding that shows it.
+function MergedStatus({ status }: { status?: NonNullable<FindingStatus['merged']>[number] }) {
+  if (!status || (!status.review && !status.issue)) return null;
+  return <li data-merged-review={status.review?.disposition ?? ''}>
+    {status.review && <>{t.mergedReview(dispositionText(status.review.disposition))} </>}<IssueBadge issue={status.issue ?? undefined} />
+  </li>;
+}
+
+export function FindingCard({ f, badge, history, showCategory, detailGroup, issue, merged }: { f: Finding; badge?: string | null; history?: ReactNode; showCategory?: boolean; detailGroup?: string; issue?: FindingStatus['issue']; merged?: FindingStatus['merged'] }) {
   const known = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? key : 'unknown';
   const location = f.locations[0];
   const linked = useLinkedFinding(f.id);
@@ -264,13 +273,13 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup, issu
             {location && <span className="where">{location}{f.locations.length > 1 && t.morePlaces(f.locations.length - 1)}</span>}
           </span>}
         </summary>
-        <FindingDetails f={f} history={history} />
+        <FindingDetails f={f} history={history} merged={merged} />
       </details>
     </div>
   );
 }
 
-function FindingDetails({ f, history }: { f: Finding; history?: ReactNode }) {
+function FindingDetails({ f, history, merged }: { f: Finding; history?: ReactNode; merged?: FindingStatus['merged'] }) {
   const ref = useId();
   const source = f.evidence.find(e => e.kind === 'code' && e.excerpt && e.path && e.lines && !f.counter.includes(e.id));
   return (
@@ -299,7 +308,26 @@ function FindingDetails({ f, history }: { f: Finding; history?: ReactNode }) {
         {f.merged && (
           <>
             <dt>{t.merged}</dt>
-            <dd data-merged={f.merged.map(m => m.id).join(',')}>{t.mergedCount(f.merged.length)} · {[...new Set(f.merged.map(m => m.task))].join(', ')}</dd>
+            <dd data-merged={f.merged.map(m => m.id).join(',')}>
+              <details className="merged-findings">
+                <summary>{t.mergedCount(f.merged.length)}</summary>
+                <ul>
+                  {f.merged.map(m => (
+                    <li key={m.id} data-merged-id={m.id} data-task={m.task}>
+                      <strong>{m.title}</strong>
+                      <ul>
+                        <li>{t.mergedCondition} · {m.condition}</li>
+                        <li>{t.mergedImpact} · {m.impact}</li>
+                        <li>{t.mergedPlaces} · {m.places.map(p => `${p.path}:${p.start}-${p.end}${p.counter ? ` (${t.mergedCounter})` : ''}`)
+                          .filter((p, i, all) => all.indexOf(p) === i).join(', ')}</li>
+                        <li>{t.mergedTask} · {m.task} · {label(t.severity, m.severity)}</li>
+                        <MergedStatus status={merged?.find(x => x.findingID === m.id)} />
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </dd>
           </>
         )}
         <dt>{t.verification}</dt>
@@ -398,10 +426,10 @@ export function FindingList({ findings, history, empty, reveal, groupByCategory 
         // Before the comparison is read, the badge is this revision's own judgement.
         const badge = (f: Finding) => comparison ? findingBadge(statuses.get(f.id)) : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));
         const card = (f: Finding) => <FindingCard key={f.id} f={f} badge={badge(f)} detailGroup={groupByCategory ? undefined : detailGroup}
-          history={historyFor(f)} issue={statuses.get(f.id)?.issue} />;
+          history={historyFor(f)} issue={statuses.get(f.id)?.issue} merged={statuses.get(f.id)?.merged} />;
         if (inspect) return <ReportFindingWorkbench key={category} findings={items} reveal={revealedID ? reveal : undefined}
           issueOf={f => statuses.get(f.id)?.issue}
-          detail={f => <FindingDetails key={f.id} f={f} history={historyFor(f)} />} />;
+          detail={f => <FindingDetails key={f.id} f={f} history={historyFor(f)} merged={statuses.get(f.id)?.merged} />} />;
         if (!groupByCategory) return <div className="table report-detail-index report-finding-index" key={category}><table>
           <thead><tr><th scope="col">{t.reading.detailItem}</th><th scope="col">{t.sections.col.status}</th><th scope="col">{t.sections.col.location}</th></tr></thead>
           <tbody>{items.map(f => <tr key={f.id}><td colSpan={3}>{card(f)}</td></tr>)}</tbody>

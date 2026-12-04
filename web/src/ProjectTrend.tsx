@@ -151,7 +151,8 @@ function TrendTable({ points, href, compareHref }: { points: TrendPoint[]; href:
       return <tr role="row" key={p.run_id}>
         <th scope="row" role="rowheader" data-label={c.run}><a href={href(p)}>{runName(p.created_at)}</a>{extra && <><br /><small>{extra}</small></>}</th>
         <td role="cell" data-label={c.status}>{statusText(p.status)}</td>
-        <td role="cell" data-label={c.actionable}>{a === null ? (p.report ? reasonText(p.not_comparable_reason ?? '') : t.noValue) : <>{a}{p.report?.status === 'partial' && <> <small>({t.pointPartial})</small></>}</>}</td>
+        <td role="cell" data-label={c.actionable}>{a === null ? (p.report ? reasonText(p.not_comparable_reason ?? '') : t.noValue) : <>{a}{p.report?.status === 'partial' && <> <small>({t.pointPartial})</small></>}
+          {(p.report?.merged_findings ?? 0) > 0 && <><br /><small data-merged-findings={p.report!.merged_findings}>{t.merged(p.report!.merged_findings)}</small></>}</>}</td>
         {p.change ? <>
           <td role="cell" data-label={c.added}>{p.change.new}</td>
           <td role="cell" data-label={c.resolved}>{p.change.counts.resolved_observed}</td>
@@ -197,6 +198,7 @@ export function ProjectTrend({ api, projectId, href, compareHref }: {
   return <section className="panel project-trend" aria-labelledby="trend-title" aria-busy={busy}>
     <h2 id="trend-title">{t.title}</h2>
     <p className="small">{t.intro} {t.partialIntro}</p>
+    {points.some(p => (p.report?.merged_findings ?? 0) > 0) && <p className="small" data-merged-intro>{t.mergedIntro}</p>}
     {load.state === 'failed' && <LoadError error={load.error} prefix={t.loadFailed} onRetry={reload} retryLabel={t.reload} />}
     <div aria-live="polite">
       {load.state === 'loading' ? <Skeleton label={t.loading} live={false} shape="block" />

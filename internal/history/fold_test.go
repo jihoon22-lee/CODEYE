@@ -120,6 +120,21 @@ func TestReviewOfAFoldedFindingIsShownNotApplied(t *testing.T) {
 	}
 }
 
+// TC-644: the trend says where the counting changed: a revision that folded
+// findings carries how many, so a drop in action items at the first
+// revision of a folding builder reads as findings counted once, not as
+// defects resolved. The comparison's new and resolved entries are not
+// affected (TC-635).
+func TestTrendCountsTheFoldedFindings(t *testing.T) {
+	a, b := modelFinding("review_investigate_1", "a.go"), modelFinding("review_s001_investigate_1", "b.go")
+	if v := RevisionOf(reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, folded(a, b))).Report); v.MergedFindings != 1 || v.Summary.Total != 1 {
+		t.Fatalf("revision %+v", v)
+	}
+	if v := RevisionOf(reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, a, b)).Report); v.MergedFindings != 0 || v.Summary.Total != 2 {
+		t.Fatalf("revision %+v", v)
+	}
+}
+
 // TC-641: an issue made for a finding stays linked after the finding is
 // folded into another: the finding that shows it links that issue when its
 // own fingerprint has none, both are linked when both have one, and each

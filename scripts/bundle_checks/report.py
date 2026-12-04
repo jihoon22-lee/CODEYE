@@ -173,21 +173,26 @@ TRIAGE_FINDING_ID = re.compile(r"^review_t[0-9]{3}_")
 def check_merged_finding_contracts(validators: dict, folded: dict) -> int:
     """Findings folded into another one (findings[].merged_findings, builder 32,
     internal/report/testdata/report-folded.json): the report and its folds
-    validate, every merged finding's evidence is in the finding that shows it
-    and no merged ID is listed as a finding; a fold in a builder 31 report, on
-    a finding that is no investigation candidate or not verified, or with a
-    malformed record is invalid. Returns the negative cases run."""
+    validate; every merged finding carries its own statement and located
+    evidence in the report's snapshot, its counterevidence among that evidence,
+    and no merged ID is listed as a finding; the code review section counts the
+    folded findings. A fold in a builder 31 report, on a finding that is no
+    investigation candidate or not verified, without its statement or evidence,
+    or with a malformed record is invalid. Returns the negative cases run."""
     check_report_schema = validators["report.schema.json"].validate
     check_report_schema(folded)
     check_report(folded, ROOT / "fixtures/modules/slices/input")
     ids = {f["id"] for f in folded["findings"]}
     carriers = [f for f in folded["findings"] if f.get("merged_findings")]
     ensure(carriers, "The folded fixture folds nothing")
+    snapshot = folded["inputs"]["snapshot_id"]
     for f in carriers:
-        evidence = {e["id"] for e in f["evidence"]}
         for m in f["merged_findings"]:
-            ensure(m["id"] not in ids and set(m["evidence_ids"]) <= evidence and set(m["counterevidence_ids"]) <= set(m["evidence_ids"]),
-                   "A merged finding is listed or cites evidence its finding lacks")
+            evidence = {e["id"] for e in m["evidence"]}
+            ensure(m["id"] not in ids and all(e["location"]["snapshot_id"] == snapshot for e in m["evidence"]) and set(m["counterevidence_ids"]) <= evidence,
+                   "A merged finding is listed, cites evidence outside the snapshot or counterevidence it lacks")
+    ensure(folded["code_review"].get("merged_findings", 0) == sum(len(f["merged_findings"]) for f in carriers),
+           "The code review section does not count the folded findings")
     carrier = carriers[0]["id"]
 
     def changed(change) -> dict:
@@ -197,10 +202,13 @@ def check_merged_finding_contracts(validators: dict, folded: dict) -> int:
 
     cases = {
         "merged findings in a builder 31 report": changed(lambda r, f: r["builder"].update(version="31")),
+        "a merged count in a builder 31 report": changed(lambda r, f: (r["builder"].update(version="31"), f.pop("merged_findings"))),
         "merged findings on a refuted finding": changed(lambda r, f: f.update(validation="refuted")),
         "merged findings on a triage finding": changed(lambda r, f: f.update(id="review_t001_triage_1")),
         "merged finding of no investigation task": changed(lambda r, f: f["merged_findings"][0].update(task_key="review.verify.s001")),
-        "merged finding without evidence": changed(lambda r, f: f["merged_findings"][0].update(evidence_ids=[])),
+        "merged finding without evidence": changed(lambda r, f: f["merged_findings"][0].update(evidence=[])),
+        "merged finding without a title": changed(lambda r, f: f["merged_findings"][0].pop("title")),
+        "merged evidence without a place": changed(lambda r, f: f["merged_findings"][0]["evidence"][0].pop("location")),
         "empty merged findings": changed(lambda r, f: f.update(merged_findings=[])),
     }
     for name, report in cases.items():
