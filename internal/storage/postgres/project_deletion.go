@@ -136,6 +136,7 @@ var deletionSteps = []deletionStep{
 	{table: "task_executions", where: "run_id IN " + deletionRunsOf},
 	{table: "node_commands", where: "attempt_id IN " + deletionAttemptsOf},
 	{table: "capacity_reservations", where: "attempt_id IN " + deletionAttemptsOf},
+	{table: "attempt_operator_recoveries", where: "attempt_id IN " + deletionAttemptsOf},
 	{table: "node_claims", where: "attempt_id IN " + deletionAttemptsOf},
 	{table: "attempt_client_events", where: "attempt_id IN " + deletionAttemptsOf},
 	// Every artifact but the result manifests the attempts still name.

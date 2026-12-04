@@ -156,6 +156,11 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 	// pause its claims or walk for long): what it did not reach waits.
 	budget := &retention.Budget{Until: time.Now().Add(retentionScanBudget), Files: retentionScanFiles}
 	rule, awaiting := ag.workspaceRule()
+	var confirmedAttempts, waitingAttempts int
+	if ag.journal != nil {
+		ag.journal.With(func(j *Journal) { confirmedAttempts, waitingAttempts = OperatorConfirmedAttempts(j) })
+	}
+	rep.Detail["attempts_awaiting_operator"], rep.Detail["attempts_operator_confirmed"] = int64(waitingAttempts), int64(confirmedAttempts)
 	entries, err := retention.ScanAgent(ag.cfg.StateDir, cutoff, rule, budget)
 	if err == nil {
 		var retired []retention.Entry
@@ -177,6 +182,15 @@ func (ag *Agent) sweepNodeData(ctx context.Context) nodeproto.RetentionSweepRepo
 			if e.Kind == retention.KindSnapshot && e.Kept == "" && digestOf[e.Path] == "" {
 				entries[i].Kept = retention.KeptAwaitingOperator
 			}
+		}
+	}
+	// What an operator's confirmation released is counted with its reason.
+	if ag.journal != nil {
+		ag.journal.With(func(j *Journal) { MarkOperatorReleased(j, entries, digestOf) })
+	}
+	for _, e := range entries {
+		if e.Kept == "" && e.Released != "" {
+			rep.Detail[retention.ReleasedKey(e.Kind, e.Released)]++
 		}
 	}
 	entries, kept := retention.Split(entries)

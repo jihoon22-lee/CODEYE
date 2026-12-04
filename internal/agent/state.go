@@ -35,6 +35,16 @@ func loadIdentity(stateDir string) (*Identity, error) {
 	return &id, nil
 }
 
+// ReadNodeID returns the node ID an agent state directory was enrolled with
+// (also for a retired directory).
+func ReadNodeID(stateDir string) (string, error) {
+	id, err := loadIdentity(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return id.NodeID, nil
+}
+
 func saveIdentity(stateDir string, id *Identity) error {
 	b, err := json.Marshal(id)
 	if err != nil {

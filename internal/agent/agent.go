@@ -261,6 +261,10 @@ type Agent struct {
 
 	// sweeping: an apply sweep removes snapshot copies; no claim starts.
 	sweeping bool
+
+	// recoveryAnswers are the answers to operator recovery confirmations the
+	// controller offered, kept (under mu) until a heartbeat carried them.
+	recoveryAnswers recoveryAnswers
 }
 
 // storageMeasureEvery bounds how often the node storage areas are walked.

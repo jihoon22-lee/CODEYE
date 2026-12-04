@@ -278,6 +278,16 @@ func ValidateHeartbeat(in nodeproto.NodeHeartbeatRequest) error {
 			return domain.ErrInvalid
 		}
 	}
+	if len(in.OperatorRecoveryResults) > nodeproto.MaxOperatorRecoveries {
+		return domain.ErrInvalid
+	}
+	answered := map[string]bool{}
+	for _, r := range in.OperatorRecoveryResults {
+		if !validRecoveryResult(r) || answered[r.AttemptID] {
+			return domain.ErrInvalid
+		}
+		answered[r.AttemptID] = true
+	}
 	areas := map[string]bool{}
 	for _, a := range in.StorageQuotaExceeded {
 		if !quota.ValidNodeArea(a) || areas[a] {
@@ -353,6 +363,17 @@ func (s *Store) NodeHeartbeat(ctx context.Context, node string, in nodeproto.Nod
 		if _, err := tx.Exec(ctx, "UPDATE node_commands SET acked_at=clock_timestamp() WHERE node_id=$1 AND sequence<=$2 AND acked_at IS NULL", node, in.LastCommandSequence); err != nil {
 			return out, err
 		}
+		// The node's answers to confirmations offered earlier are recorded
+		// before the next offer is chosen, so an answered one is not offered
+		// again in this response.
+		if err := applyRecoveryResults(ctx, tx, node, in.OperatorRecoveryResults); err != nil {
+			return out, err
+		}
+		offers, err := offerRecoveries(ctx, tx, node)
+		if err != nil {
+			return out, err
+		}
+		out.OperatorRecoveries = offers
 		rows, err := tx.Query(ctx, `SELECT a.id::text,a.worker_id::text FROM attempts a JOIN runs r ON r.id=a.run_id
 			WHERE a.node_id=$1 AND a.status='leased' AND r.status IN ('cancel_requested','cancelling')
 			AND NOT EXISTS(SELECT 1 FROM node_commands c WHERE c.attempt_id=a.id AND c.kind='cancel_attempt')

@@ -135,6 +135,11 @@ type NodeHeartbeatRequest struct {
 	// controller then creates no new attempt on this node. Agents without a
 	// quota omit it, so their heartbeat bytes are unchanged.
 	StorageQuotaExceeded []string `json:"storage_quota_exceeded,omitempty"`
+	// OperatorRecoveryResults (optional) answer OperatorRecoveries the
+	// controller offered in an earlier response (docs/EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길).
+	// An agent sends the field only after a controller offered something,
+	// so an older controller never receives it.
+	OperatorRecoveryResults []OperatorRecoveryResult `json:"operator_recovery_results,omitempty"`
 }
 
 // Worker scaling modes (heartbeat worker_scaling).
@@ -173,11 +178,92 @@ type CleanupResult struct {
 	Code      *string `json:"code"`
 }
 
-// NodeHeartbeatResponse is the 200 body.
+// Node states of an operator recovery confirmation (the
+// OperatorRecoveryResult state, and the controller's record of it).
+const (
+	// RecoveryPending: offered or not yet offered, no answer from the node.
+	RecoveryPending = "pending"
+	// RecoveryAcknowledged: the node wrote the confirmation to its journal;
+	// the attempt no longer keeps its working copy.
+	RecoveryAcknowledged = "acknowledged"
+	// RecoveryProcessesAlive: a process the journal recorded for the attempt
+	// is still alive. The node keeps protecting the attempt and the
+	// controller offers the confirmation again.
+	RecoveryProcessesAlive = "recovery_processes_alive"
+	// RecoveryUnverifiable: the node cannot tell whether the recorded
+	// processes are gone (an unsupported platform, an unreadable process
+	// table). Protection stays; the controller offers it again.
+	RecoveryUnverifiable = "unverifiable"
+	// RecoveryRejected: the node refused it (Code says why); not offered
+	// again.
+	RecoveryRejected = "rejected"
+)
+
+// Rejection codes of an operator recovery (OperatorRecoveryResult.Code of
+// state rejected).
+const (
+	RecoveryUnknownAttempt = "unknown_attempt"
+	RecoveryNodeMismatch   = "node_mismatch"
+	RecoveryWorkerMismatch = "worker_mismatch"
+	RecoveryEpochMismatch  = "epoch_mismatch"
+	RecoveryNotFinished    = "attempt_not_finished"
+	RecoveryJournalFailed  = "journal_write_failed"
+)
+
+// How the node checked the attempt's processes before it closed the attempt
+// (OperatorRecoveryResult.Verification).
+const (
+	// VerifiedIdentityAndGroup: every recorded process identity (pid and
+	// start time) is gone and no process is left in its process group.
+	VerifiedIdentityAndGroup = "identity_and_group"
+	// VerifiedIdentityOnly: identities are gone; this platform cannot list
+	// a process group (Windows), so descendants were not checked.
+	VerifiedIdentityOnly = "identity_only"
+	// VerifiedNoIdentity: the journal records no process of the attempt.
+	VerifiedNoIdentity = "no_identity_recorded"
+	// VerifiedAlreadyConfirmed: the node's own cleanup confirmation or an
+	// earlier operator confirmation had already closed the attempt.
+	VerifiedAlreadyConfirmed = "already_confirmed"
+	// VerifiedClosedByCleanup: an operator closed it with codeye cleanup
+	// on a node directory that could not receive the message.
+	VerifiedClosedByCleanup = "closed_by_cleanup"
+)
+
+// MaxOperatorRecoveries bounds the offers of one heartbeat response and the
+// results of one heartbeat request.
+const MaxOperatorRecoveries = 100
+
+// OperatorRecovery is an operator's confirmation of a recovery_required
+// attempt, offered to the node that ran it until the node answers. The node
+// accepts it only for an attempt it ran: NodeID, WorkerID and LeaseEpoch
+// must equal what its identity and journal record.
+type OperatorRecovery struct {
+	AttemptID   string    `json:"attempt_id"`
+	NodeID      string    `json:"node_id"`
+	WorkerID    string    `json:"worker_id"`
+	LeaseEpoch  int64     `json:"lease_epoch"`
+	ConfirmedAt time.Time `json:"confirmed_at"`
+}
+
+// OperatorRecoveryResult is the node's answer to one OperatorRecovery.
+// ProcessesAlive counts the recorded processes (or members of their
+// process groups) found alive when State is RecoveryProcessesAlive.
+type OperatorRecoveryResult struct {
+	AttemptID      string `json:"attempt_id"`
+	State          string `json:"state"`
+	Code           string `json:"code,omitempty"`
+	Verification   string `json:"verification,omitempty"`
+	ProcessesAlive int    `json:"processes_alive,omitempty"`
+}
+
+// NodeHeartbeatResponse is the 200 body. OperatorRecoveries is absent from
+// older controllers and when nothing awaits the node; an older agent ignores
+// the field.
 type NodeHeartbeatResponse struct {
-	ServerTime     time.Time       `json:"server_time"`
-	Commands       []Command       `json:"commands"`
-	CleanupResults []CleanupResult `json:"cleanup_results"`
+	ServerTime         time.Time          `json:"server_time"`
+	Commands           []Command          `json:"commands"`
+	CleanupResults     []CleanupResult    `json:"cleanup_results"`
+	OperatorRecoveries []OperatorRecovery `json:"operator_recoveries,omitempty"`
 }
 
 // --- claim -----------------------------------------------------------------

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
@@ -137,6 +138,26 @@ func runStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	})
 }
 
+// recoveryStateText says what the node that ran an attempt answered to the
+// operator's confirmation of its recovery (A110).
+func recoveryStateText(state string, code *string, alive int) string {
+	why := ""
+	if code != nil {
+		why = *code
+	}
+	switch state {
+	case nodeproto.RecoveryPending:
+		return "the node has not acknowledged the confirmation yet; its working copy stays protected until it does"
+	case nodeproto.RecoveryAcknowledged:
+		return "acknowledged by the node; its working copy is no longer kept (retention removes it by age)"
+	case nodeproto.RecoveryProcessesAlive:
+		return fmt.Sprintf("recovery_processes_alive: %d recorded process(es) of the attempt are still alive on the node; its working copy stays protected (the node checks again every minute)", alive)
+	case nodeproto.RecoveryUnverifiable:
+		return "unverifiable (" + why + "): the node cannot tell whether the recorded processes are gone; its working copy stays protected"
+	}
+	return "rejected by the node (" + why + "): it did not run this attempt as recorded; its working copy stays protected"
+}
+
 // printRunStatus is the text form of codeye run status.
 func printRunStatus(out io.Writer, v postgres.RunView, project string) {
 	fmt.Fprintf(out, "run      %s\nproject  %s (%s)\nstatus   %s\ncreated  %s\n", v.ID, project, v.ProjectID, v.Status, v.CreatedAt.Format("2006-01-02 15:04:05Z"))
@@ -156,6 +177,13 @@ func printRunStatus(out io.Writer, v postgres.RunView, project string) {
 		if v.InputsReason != nil {
 			fmt.Fprintf(out, "inputs   analysed, not skipped: %s\n", *v.InputsReason)
 		}
+	}
+	for _, o := range v.OperatorRecoveries {
+		node := o.NodeID
+		if o.NodeName != nil {
+			node = *o.NodeName
+		}
+		fmt.Fprintf(out, "recovery attempt %s on node %s: %s\n", o.AttemptID, node, recoveryStateText(o.NodeState, o.NodeCode, o.ProcessesAlive))
 	}
 	switch k := v.Skip; {
 	case v.LatestReport != nil:

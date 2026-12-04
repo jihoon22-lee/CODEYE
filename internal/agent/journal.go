@@ -27,7 +27,17 @@ const (
 	RecClaimCounter    = "claim_counter"
 	RecCleanupPending  = "cleanup_pending"
 	RecCleanupAcked    = "cleanup_acked"
+	// RecOperatorConfirmed closes a finished attempt whose cleanup was not
+	// confirmed: an operator confirmed the recovery on the controller and the
+	// node found none of the attempt's recorded processes alive. Method is
+	// how it checked (nodeproto.Verified*) and Counter the identities checked.
+	RecOperatorConfirmed = "operator_confirmed"
 )
+
+// CleanupOperatorConfirmed is the journal's cleanup state of an attempt an
+// operator confirmed (distinct from the node's own "confirmed", so a report
+// can tell who confirmed).
+const CleanupOperatorConfirmed = "operator_confirmed"
 
 // Record is one journal line. Fields are kind-specific; empty ones omitted.
 type Record struct {
@@ -96,9 +106,19 @@ type JAttempt struct {
 // has not finished, or it finished without a confirmed cleanup (its run
 // waits for an operator to check that none of its processes is left, and
 // the working copy is part of what they look at). Retention and codeye
-// cleanup never remove such a copy; the operator removes it by hand.
+// cleanup never remove such a copy. An attempt an operator confirmed
+// (OperatorConfirmed) no longer keeps it: the protection ends and the
+// copy is removed by the normal rules (age), never by this call.
 func (a *JAttempt) KeepsWorkspace() bool {
+	if a.Done && a.CleanupState == CleanupOperatorConfirmed {
+		return false
+	}
 	return !a.Done || a.Uncertain || a.CleanupState != "confirmed"
+}
+
+// OperatorConfirmed reports whether an operator closed the attempt.
+func (a *JAttempt) OperatorConfirmed() bool {
+	return a.Done && a.CleanupState == CleanupOperatorConfirmed
 }
 
 // Report is a pending cleanup report.
@@ -261,6 +281,12 @@ func (j *Journal) apply(r Record) {
 		j.Pending[r.AttemptID] = &Report{AttemptID: r.AttemptID, WorkerID: r.WorkerID, Epoch: r.Epoch, CleanupState: r.CleanupState, Method: r.Method, VerifiedAt: r.VerifiedAt}
 	case RecCleanupAcked:
 		delete(j.Pending, r.AttemptID)
+	case RecOperatorConfirmed:
+		// Only a finished attempt can be closed; a record for an unknown or
+		// unfinished one (a replay of a journal cut off before it) is ignored.
+		if a := j.Attempts[r.AttemptID]; a != nil && a.Done {
+			a.CleanupState = CleanupOperatorConfirmed
+		}
 	}
 }
 
@@ -347,23 +373,20 @@ func (j *Journal) Compact() error {
 			} else if _, err := os.Lstat(filepath.Join(filepath.Dir(j.path), "data", "ws-"+a.ID)); err != nil {
 				continue
 			}
-			recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch},
-				Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
+			recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})
+			if a.KeepsWorkspace() {
+				// The process identities stay so that the check made when an
+				// operator confirms the recovery still has what to look at.
+				recs = appendProcRecords(recs, now, a)
+			}
+			recs = append(recs, Record{Kind: RecAttemptDone, At: now, AttemptID: a.ID, Outcome: a.Outcome, CleanupState: state})
 			continue
 		}
 		recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})
 		if a.SourceOpen {
 			recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
 		}
-		for ord, p := range a.Procs {
-			recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "task_exec_started", TaskKey: p.TaskKey, Ordinal: ord})
-			if p.Started {
-				recs = append(recs, Record{Kind: RecProcessStarted, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, PID: p.PID, StartTime: p.StartTime, PGID: p.PGID, Containment: p.Containment})
-			}
-			if p.Ended {
-				recs = append(recs, Record{Kind: RecProcessEnded, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, Cleanup: p.Cleanup})
-			}
-		}
+		recs = appendProcRecords(recs, now, a)
 	}
 	for _, p := range j.Pending {
 		recs = append(recs, Record{Kind: RecCleanupPending, At: now, AttemptID: p.AttemptID, WorkerID: p.WorkerID, Epoch: p.Epoch, CleanupState: p.CleanupState, Method: p.Method, VerifiedAt: p.VerifiedAt})
@@ -422,6 +445,20 @@ func (j *Journal) Compact() error {
 	// already turned into reports by reconciliation.
 	j.Torn = false
 	return nil
+}
+
+// appendProcRecords re-emits the task process records of a.
+func appendProcRecords(recs []Record, now time.Time, a *JAttempt) []Record {
+	for ord, p := range a.Procs {
+		recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "task_exec_started", TaskKey: p.TaskKey, Ordinal: ord})
+		if p.Started {
+			recs = append(recs, Record{Kind: RecProcessStarted, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, PID: p.PID, StartTime: p.StartTime, PGID: p.PGID, Containment: p.Containment})
+		}
+		if p.Ended {
+			recs = append(recs, Record{Kind: RecProcessEnded, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, Cleanup: p.Cleanup})
+		}
+	}
+	return recs
 }
 
 func syncDir(dir string) {

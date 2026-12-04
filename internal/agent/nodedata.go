@@ -105,3 +105,55 @@ func RetiredRule(dir string) string {
 	}
 	return ""
 }
+
+// OperatorConfirmedAttempts counts the attempts in j an operator closed
+// (their working copies are still recorded) and the ones still awaiting.
+func OperatorConfirmedAttempts(j *Journal) (confirmed, awaiting int) {
+	if j == nil {
+		return 0, 0
+	}
+	for _, a := range j.Attempts {
+		switch {
+		case a.OperatorConfirmed():
+			confirmed++
+		case a.Done && a.KeepsWorkspace():
+			awaiting++
+		}
+	}
+	return confirmed, awaiting
+}
+
+// MarkOperatorReleased sets Released on the entries that may go only
+// because an operator confirmed an attempt: the working copy of such an
+// attempt, a retired agent directory whose journal shows one, and a
+// snapshot copy that was protected while an attempt awaited the operator
+// (one without a digest in the sweep, every one for codeye cleanup; digestOf
+// nil) once no attempt awaits any more. j is the journal of the agent
+// directory being scanned.
+func MarkOperatorReleased(j *Journal, entries []retention.Entry, digestOf map[string]string) {
+	confirmed, awaiting := OperatorConfirmedAttempts(j)
+	for i, e := range entries {
+		if e.Kept != "" {
+			continue
+		}
+		switch e.Kind {
+		case retention.KindWorkspace:
+			if j == nil {
+				continue
+			}
+			if a := j.Attempts[strings.TrimPrefix(filepath.Base(e.Path), "ws-")]; a != nil && a.OperatorConfirmed() {
+				entries[i].Released = retention.ReleasedOperatorConfirmed
+			}
+		case retention.KindSnapshot:
+			if confirmed > 0 && awaiting == 0 && (digestOf == nil || digestOf[e.Path] == "") {
+				entries[i].Released = retention.ReleasedOperatorConfirmed
+			}
+		case retention.KindRetiredAgent:
+			if rj, err := ReadJournal(filepath.Join(e.Path, "journal.jsonl")); err == nil {
+				if c, _ := OperatorConfirmedAttempts(rj); c > 0 {
+					entries[i].Released = retention.ReleasedOperatorConfirmed
+				}
+			}
+		}
+	}
+}

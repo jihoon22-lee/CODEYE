@@ -45,6 +45,17 @@ const (
 	KeptUnreadable = "unreadable"
 )
 
+// ReleasedOperatorConfirmed (Entry.Released): the directory was protected
+// because an attempt finished without a confirmed cleanup, and an operator
+// has since confirmed that attempt (decision A110). It is removable by the
+// normal rules; the sweep and codeye cleanup say why it is not kept.
+const ReleasedOperatorConfirmed = "operator_confirmed"
+
+// ReleasedKey is the sweep report's detail key for the removable entries of
+// kind that an operator's confirmation released (e.g.
+// workspace_released_operator_confirmed).
+func ReleasedKey(kind, reason string) string { return kind + "_released_" + reason }
+
 // KeptKey is the sweep report's detail key for a kept entry of kind
 // (e.g. workspace_kept_unknown).
 func KeptKey(kind, reason string) string { return kind + "_kept_" + reason }
@@ -65,6 +76,9 @@ type Entry struct {
 	Incomplete bool `json:"incomplete,omitempty"`
 	// Kept is why the entry stays (Kept* constants); empty: it may go.
 	Kept string `json:"kept,omitempty"`
+	// Released (Released* constants) is why an entry that may go is no longer
+	// kept; it does not make the entry go sooner.
+	Released string `json:"released,omitempty"`
 }
 
 // Split separates the entries that may go from those kept.
