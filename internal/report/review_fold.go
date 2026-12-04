@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // Folding duplicate AI review findings (docs/REPORT.md#같은-결함의-검토-결과-합치기,
@@ -16,8 +19,11 @@ import (
 // verified. The builder folds such a pair into one finding. The identity is
 // structural only, never the wording: two verified investigation findings
 // of different scopes with the same category, validation and disposition
-// whose own cited code lines overlap in at least FoldOverlapNumerator /
-// FoldOverlapDenominator of their union.
+// whose narrowed cited lines — the lines each candidate pointed at with a
+// range of its own, not the platform's excerpt windows — overlap in at least
+// FoldOverlapNumerator / FoldOverlapDenominator of their union. A candidate
+// that cited only whole windows of more than one line never folds: a shared
+// window says nothing about which of its lines a defect is on.
 const (
 	FoldOverlapNumerator   = 2
 	FoldOverlapDenominator = 5
@@ -25,19 +31,34 @@ const (
 
 // MergedFinding is an AI review finding folded into another one. ID is the
 // finding ID it would have had and TaskKey the investigation task whose
-// candidate it was. EvidenceIDs are every evidence it carried (its
-// candidate's citations and its verdict's), all present in the finding's
-// Evidence; CounterevidenceIDs are those its verdict cited against it. The
-// fingerprint and its basis identify it for comparison and pull request
-// comments; the code-free export leaves them out like the finding's own.
+// candidate it was. Title, Condition and Impact are its own statement (model
+// text, withheld in the code-free export); Evidence are the evidence items it
+// carried (its candidate's citations and its verdict's) and
+// CounterevidenceIDs those its verdict cited against it. None of it is part
+// of the finding that shows it, whose fields stay what its own verify call
+// established. The fingerprint and its basis identify it for comparison,
+// dispositions, issues and pull request comments; the code-free export leaves
+// them out like the finding's own.
 type MergedFinding struct {
 	ID                 string            `json:"id"`
 	TaskKey            string            `json:"task_key"`
+	Title              string            `json:"title"`
+	Condition          string            `json:"condition"`
+	Impact             string            `json:"impact"`
 	Severity           string            `json:"severity"`
-	EvidenceIDs        []string          `json:"evidence_ids"`
+	Evidence           []MergedEvidence  `json:"evidence"`
 	CounterevidenceIDs []string          `json:"counterevidence_ids"`
 	Fingerprint        string            `json:"fingerprint,omitempty"`
 	FingerprintBasis   *FingerprintBasis `json:"fingerprint_basis,omitempty"`
+}
+
+// MergedEvidence is an evidence item of a folded finding: its ID, kind and
+// snapshot location (no excerpt).
+type MergedEvidence struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	Location   *Location `json:"location,omitempty"`
+	BlobSHA256 string    `json:"blob_sha256,omitempty"`
 }
 
 // foldScope returns the review scope of a finding that may take part in
@@ -66,25 +87,20 @@ func investigateTaskOf(scope string) string {
 
 type lineSpan struct{ start, end int }
 
-// citedLines are the code lines the finding's candidate cited, per path,
-// as sorted disjoint spans. A review finding's first claim carries its
-// candidate's citations (reviewFinding); the verdict's evidence is not part
-// of the identity.
-func citedLines(f Finding) map[string][]lineSpan {
+// narrowedLines are the code lines a candidate pointed at with a line range
+// of its own (record.OriginCited excerpts among its citations), per path, as
+// sorted disjoint spans. Whole windows the platform sent (context, header,
+// declaration, explored) are left out, except a window of one line, which
+// names that line as a range would (record.Narrow keeps a range equal to the
+// window as the window). The verdict's evidence is not part of the identity.
+func narrowedLines(evidence []string, catalog map[string]record.Excerpt) map[string][]lineSpan {
 	out := map[string][]lineSpan{}
-	if len(f.Claims) == 0 {
-		return out
-	}
-	byID := map[string]Evidence{}
-	for _, e := range f.Evidence {
-		byID[e.ID] = e
-	}
-	for _, id := range f.Claims[0].EvidenceIDs {
-		e, ok := byID[id]
-		if !ok || e.Kind != "code" || e.Location == nil || e.Location.StartLine < 1 || e.Location.EndLine < e.Location.StartLine {
+	for _, id := range evidence {
+		e, ok := catalog[id]
+		if !ok || e.Kind != "code" || (e.Origin != record.OriginCited && e.End != e.Start) || e.Start < 1 || e.End < e.Start {
 			continue
 		}
-		out[e.Location.Path] = append(out[e.Location.Path], lineSpan{e.Location.StartLine, e.Location.EndLine})
+		out[e.Path] = append(out[e.Path], lineSpan{e.Start, e.End})
 	}
 	for p, spans := range out {
 		slices.SortFunc(spans, func(a, b lineSpan) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end)) })
@@ -148,17 +164,19 @@ func equalVersion(a, b *int64) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// foldDuplicateFindings folds every foldable finding into the first earlier
-// finding of another scope it matches (sameDefect), in the order of severity
-// (highest first) and then finding ID, so the order the calls ran in never
-// changes which finding stays or its ID. A finding that stays takes at most
-// one finding of each other scope: two candidates of one call were told
-// apart by the model and checked apart by the verifier. Folded findings
-// leave the list and are recorded on the one that stays with their
-// evidence; the stays' own fields (title, verdict, severity, fingerprint)
-// are unchanged. Findings that already carry folded ones are matched the
-// same way, so folding a built report again changes nothing.
-func foldDuplicateFindings(findings []Finding) []Finding {
+// foldDuplicateFindings folds every foldable finding of r into the first
+// earlier finding of another scope it matches (sameDefect over the narrowed
+// lines Build recorded, r.narrowed), in the order of severity (highest
+// first) and then finding ID, so the order the calls ran in never changes
+// which finding stays or its ID. A finding that stays takes at most one
+// finding of each other scope: two candidates of one call were told apart
+// by the model and checked apart by the verifier. Folded findings leave the
+// list and are recorded on the one that stays; its own fields are
+// unchanged. Findings that already carry folded ones are matched the same
+// way, so folding a built report again changes nothing. A report without
+// the narrowed lines (a stored revision) folds nothing.
+func foldDuplicateFindings(r Report) []Finding {
+	findings := r.Findings
 	type entry struct {
 		index  int
 		scope  string
@@ -168,13 +186,11 @@ func foldDuplicateFindings(findings []Finding) []Finding {
 	var order []*entry
 	for i, f := range findings {
 		scope, ok := foldScope(f)
-		if !ok {
+		lines := r.narrowed[f.ID]
+		if !ok || len(lines) == 0 {
 			continue
 		}
-		e := &entry{index: i, scope: scope, lines: citedLines(f), scopes: map[string]bool{scope: true}}
-		if len(e.lines) == 0 {
-			continue
-		}
+		e := &entry{index: i, scope: scope, lines: lines, scopes: map[string]bool{scope: true}}
 		for _, m := range f.MergedFindings {
 			e.scopes[strings.TrimPrefix(strings.TrimPrefix(m.TaskKey, "review.investigate"), ".")] = true
 		}
@@ -227,53 +243,50 @@ func overlapScopes(a, b map[string]bool) bool {
 	return false
 }
 
-// absorb records f on s: its evidence and locations join s's (each once)
-// and f, with whatever was folded into it, becomes a merged finding.
+// absorb records f on s as a merged finding with its own statement,
+// evidence and identity; s's own fields are not touched.
 func absorb(s, f Finding) Finding {
-	s.Evidence = slices.Clone(s.Evidence)
-	s.Locations = slices.Clone(s.Locations)
-	have := map[string]bool{}
-	for _, e := range s.Evidence {
-		have[e.ID] = true
-	}
-	ids := make([]string, 0, len(f.Evidence))
-	for _, e := range f.Evidence {
-		ids = append(ids, e.ID)
-		if have[e.ID] {
-			continue
-		}
-		have[e.ID] = true
-		s.Evidence = append(s.Evidence, e)
-		if e.Location != nil && !slices.Contains(s.Locations, *e.Location) {
-			s.Locations = append(s.Locations, *e.Location)
-		}
-	}
 	scope, _ := foldScope(f)
-	m := MergedFinding{ID: f.ID, TaskKey: investigateTaskOf(scope), Severity: f.Severity, EvidenceIDs: ids,
-		CounterevidenceIDs: append([]string{}, f.CounterevidenceIDs...), Fingerprint: f.Fingerprint}
+	m := MergedFinding{ID: f.ID, TaskKey: investigateTaskOf(scope), Title: f.Title, Impact: f.Impact, Severity: f.Severity,
+		Evidence: make([]MergedEvidence, 0, len(f.Evidence)), CounterevidenceIDs: append([]string{}, f.CounterevidenceIDs...), Fingerprint: f.Fingerprint}
+	if len(f.Conditions) > 0 {
+		m.Condition = f.Conditions[0].Statement
+	}
+	for _, e := range f.Evidence {
+		x := MergedEvidence{ID: e.ID, Kind: e.Kind, BlobSHA256: e.BlobSHA256}
+		if e.Location != nil {
+			l := *e.Location
+			x.Location = &l
+		}
+		m.Evidence = append(m.Evidence, x)
+	}
 	if f.FingerprintBasis != nil {
 		b := *f.FingerprintBasis
 		m.FingerprintBasis = &b
 	}
-	// Evidence the folded verdict cited against its candidate stays
-	// counterevidence on the finding that shows it.
-	for _, id := range f.CounterevidenceIDs {
-		if !slices.Contains(s.CounterevidenceIDs, id) {
-			s.CounterevidenceIDs = append(slices.Clone(s.CounterevidenceIDs), id)
-		}
-	}
-	// What was folded into f already is in f.Evidence, added above.
 	s.MergedFindings = append(append(slices.Clone(s.MergedFindings), m), f.MergedFindings...)
 	slices.SortFunc(s.MergedFindings, func(a, b MergedFinding) int { return strings.Compare(a.ID, b.ID) })
 	return s
 }
 
+// MergedCount is the number of findings folded into others in a report.
+func MergedCount(findings []Finding) int {
+	n := 0
+	for _, f := range findings {
+		n += len(f.MergedFindings)
+	}
+	return n
+}
+
 // validateMergedFindings checks the folded findings a finding records. On
-// read the check is structural: a builder that folds, an investigation
-// finding of another scope of a planned task, its evidence in the finding,
-// each finding ID once in the report, an identity exactly when the export
-// carries code. At build time the fold must also be complete under this
-// release's rule: folding the built findings again changes nothing.
+// read the check is structural: a builder that folds, a verified
+// investigation finding, folded findings of other scopes of planned tasks in
+// ID order and not listed as findings, their statement present (the omission
+// text in a code-free export), their evidence located in the snapshot with
+// counterevidence among it, an identity exactly when the export carries
+// code. At build time the statement must also pass today's text policy and
+// the fold must be complete under this release's rule: folding the built
+// findings again changes nothing.
 func validateMergedFindings(r Report, x *rules) error {
 	ids := map[string]bool{}
 	for _, f := range r.Findings {
@@ -283,6 +296,7 @@ func validateMergedFindings(r Report, x *rules) error {
 	for _, t := range r.Tasks {
 		tasks[t.Key] = true
 	}
+	limit := proseLimit(r.Builder.Version)
 	for _, f := range r.Findings {
 		if f.MergedFindings == nil {
 			continue
@@ -292,25 +306,28 @@ func validateMergedFindings(r Report, x *rules) error {
 			(f.Validation != ValidationSupported && f.Validation != ValidationInconclusive) {
 			return invalidf("finding %s: merged findings are invalid", f.ID)
 		}
-		evidence := map[string]bool{}
-		for _, e := range f.Evidence {
-			evidence[e.ID] = true
-		}
 		scopes := map[string]bool{own[1]: true}
 		for i, m := range f.MergedFindings {
 			mid := investigateFindingID.FindStringSubmatch(m.ID)
 			if mid == nil || ids[m.ID] || (i > 0 && f.MergedFindings[i-1].ID >= m.ID) || scopes[mid[1]] ||
 				m.TaskKey != investigateTaskOf(strings.TrimSuffix(mid[1], "_")) || !tasks[m.TaskKey] || !severities[m.Severity] ||
-				len(m.EvidenceIDs) == 0 || m.CounterevidenceIDs == nil {
+				len(m.Evidence) == 0 || m.CounterevidenceIDs == nil {
 				return invalidf("finding %s: merged finding %s is invalid", f.ID, m.ID)
+			}
+			for _, text := range []string{m.Title, m.Condition, m.Impact} {
+				if (r.Export.IncludeCode && text == textOmitted) || (!r.Export.IncludeCode && !safeTemplates[text]) || !x.prose(text, limit) {
+					return invalidf("finding %s: merged finding %s statement is invalid", f.ID, m.ID)
+				}
 			}
 			ids[m.ID], scopes[mid[1]] = true, true
 			seen := map[string]bool{}
-			for _, id := range m.EvidenceIDs {
-				if seen[id] || !evidence[id] {
-					return invalidf("finding %s: merged finding %s cites evidence the finding lacks", f.ID, m.ID)
+			for _, e := range m.Evidence {
+				if e.ID == "" || seen[e.ID] || (e.Kind != "code" && e.Kind != "document") || e.Location == nil || e.Location.SnapshotID != r.Inputs.SnapshotID ||
+					e.Location.StartLine < 1 || e.Location.EndLine < e.Location.StartLine || domain.ValidateEvidencePath(e.Location.Path) != nil ||
+					(e.Location.Symbol != "" && !r.Export.IncludeCode) || !hex64.MatchString(e.BlobSHA256) {
+					return invalidf("finding %s: merged finding %s evidence is invalid", f.ID, m.ID)
 				}
-				seen[id] = true
+				seen[e.ID] = true
 			}
 			counter := map[string]bool{}
 			for _, id := range m.CounterevidenceIDs {
@@ -325,7 +342,7 @@ func validateMergedFindings(r Report, x *rules) error {
 			}
 		}
 	}
-	if x.built() && builderAtLeast(r.Builder.Version, MergedSince) && len(x.fold(r.Findings)) != len(r.Findings) {
+	if x.built() && builderAtLeast(r.Builder.Version, MergedSince) && len(x.fold(r)) != len(r.Findings) {
 		return invalidf("findings that state one defect are not folded")
 	}
 	return nil
@@ -348,16 +365,34 @@ func FingerprintOccurrences(findings []Finding) map[string]int {
 	return out
 }
 
-// mergedText says how many findings of which review tasks were folded into
-// f, for the renderers.
+// mergedText is the count shown after the label of a finding's folded
+// findings.
 func mergedText(l Locale, f Finding) string {
-	tasks := make([]string, 0, len(f.MergedFindings))
-	for _, m := range f.MergedFindings {
-		if !slices.Contains(tasks, m.TaskKey) {
-			tasks = append(tasks, m.TaskKey)
+	return tf(l, "finding.merged_count", len(f.MergedFindings))
+}
+
+// mergedDetails are the lines of one folded finding in the disclosure under
+// the finding that shows it: its statement, its evidence places and its
+// investigation task. They are not the shown finding's evidence.
+func mergedDetails(l Locale, m MergedFinding) []string {
+	out := []string{l.Label("finding.merged_condition") + " · " + m.Condition, l.Label("finding.merged_impact") + " · " + m.Impact}
+	var places []string
+	for _, e := range m.Evidence {
+		if e.Location == nil {
+			continue
+		}
+		p := sourceRange(e.Location.Path, e.Location.StartLine, e.Location.EndLine)
+		if slices.Contains(m.CounterevidenceIDs, e.ID) {
+			p += " (" + l.Label("finding.merged_counter") + ")"
+		}
+		if !slices.Contains(places, p) {
+			places = append(places, p)
 		}
 	}
-	return tf(l, "finding.merged_count", len(f.MergedFindings)) + " · " + strings.Join(tasks, ", ")
+	if len(places) > 0 {
+		out = append(out, l.Label("finding.merged_locations")+" · "+strings.Join(places, ", "))
+	}
+	return append(out, l.Label("finding.merged_task")+" · "+m.TaskKey+" · "+lab(l, "severity", m.Severity))
 }
 
 // mergedIDs lists the IDs of the findings folded into f.

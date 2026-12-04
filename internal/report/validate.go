@@ -726,7 +726,15 @@ func project(r Report, includeCode bool, sensitive func([]byte) bool) Report {
 		if f.MergedFindings != nil {
 			g.MergedFindings = make([]MergedFinding, len(f.MergedFindings))
 			for j, m := range f.MergedFindings {
-				m.EvidenceIDs, m.CounterevidenceIDs = slices.Clone(m.EvidenceIDs), slices.Clone(m.CounterevidenceIDs)
+				m.Title, m.Condition, m.Impact = textOmitted, safeText(m.Condition), safeText(m.Impact)
+				m.Evidence, m.CounterevidenceIDs = slices.Clone(m.Evidence), slices.Clone(m.CounterevidenceIDs)
+				for k, e := range m.Evidence {
+					if e.Location != nil {
+						l := *e.Location
+						l.Symbol = ""
+						m.Evidence[k].Location = &l
+					}
+				}
 				m.Fingerprint, m.FingerprintBasis = "", nil
 				g.MergedFindings[j] = m
 			}

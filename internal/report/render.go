@@ -385,6 +385,12 @@ func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned
 	}
 	if len(f.MergedFindings) > 0 {
 		p("- ", mdText(l.Label("finding.merged")), " · ", mdText(mergedText(l, f)))
+		for _, m := range f.MergedFindings {
+			p("  - ", mdText(m.Title))
+			for _, line := range mergedDetails(l, m) {
+				p("    - ", mdText(line))
+			}
+		}
 	}
 
 	for _, e := range f.Evidence {
@@ -691,7 +697,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 // htmlFuncs are the template functions of both HTML layouts.
 var htmlFuncs = template.FuncMap{
 	"lab": lab, "hasID": slices.Contains[[]string, string], "citedTextNote": citedTextNote,
-	"mergedText": mergedText, "mergedIDs": mergedIDs,
+	"mergedText": mergedText, "mergedIDs": mergedIDs, "mergedDetails": mergedDetails,
 	"inlineCodeParts": inlineCodeParts,
 	"itoa":            strconv.Itoa,
 	"i64":             func(n int64) string { return strconv.FormatInt(n, 10) },
@@ -784,7 +790,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 <li>{{lab $.L "category" .Category}} · {{tf $.L "actions.severity" (lab $.L "severity" .Severity)}} — {{.SeverityReason}}</li>
 <li>{{$.L.Label "col.validation"}} · {{lab $.L "validation" .Validation}}{{with citedTextNote $.L $.R .}} · {{.}}{{end}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$.L.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}
-<li data-merged="{{mergedIDs .}}">{{$.L.Label "finding.merged"}} · {{mergedText $.L .}}</li>{{end}}
+<li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$.L.Label "finding.merged"}} · {{mergedText $.L .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $.L .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}
 {{range .Locations}}<li>{{$.L.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
 {{$counter := .CounterevidenceIDs}}

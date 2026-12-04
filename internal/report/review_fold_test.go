@@ -1,11 +1,13 @@
 package report
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // foldFinding is a verified investigation finding whose candidate cited one
@@ -15,13 +17,40 @@ func foldFinding(id, category, validation, severity, path string, start, end int
 	loc := Location{SnapshotID: "snap", Path: path, StartLine: start, EndLine: end}
 	b := FingerprintBasis{Scheme: FingerprintScheme, Producer: ProducerModel, Analyzer: AnalyzerReview, Rule: CauseCandidate + ":" + category,
 		Paths: []string{path}, Symbols: []string{}, Context: ContextUnavailable}
-	return Finding{ID: id, Category: category, Validation: validation, Severity: severity, Disposition: "open",
+	return Finding{ID: id, Title: "title of " + id, Category: category, Validation: validation, Severity: severity, Disposition: "open",
+		Impact:             "impact of " + id,
+		Conditions:         []Condition{{Statement: "condition of " + id, Status: "assumed", EvidenceIDs: []string{ev}}},
 		Claims:             []Claim{{Assertion: "t", Kind: "inferred", EvidenceIDs: []string{ev}}},
 		Evidence:           []Evidence{{ID: ev, Kind: "code", Location: &loc, BlobSHA256: strings.Repeat("a", 64)}},
 		Locations:          []Location{loc},
 		CounterevidenceIDs: []string{}, ObservationIDs: []string{},
 		Fingerprint: "fp2:" + domain.Digest([]byte(id)), FingerprintBasis: &b}
 }
+
+// foldReport is a report of the findings whose candidates narrowed their
+// cited code to the lines of their claims' evidence, as Build records them
+// from the review records (record.OriginCited); a finding listed in whole
+// cited only the windows it was sent.
+func foldReport(whole []string, fs ...Finding) Report {
+	r := Report{Findings: fs, narrowed: map[string]map[string][]lineSpan{}}
+	for _, f := range fs {
+		if slices.Contains(whole, f.ID) {
+			continue
+		}
+		catalog := map[string]record.Excerpt{}
+		for _, e := range f.Evidence {
+			if e.Location != nil {
+				catalog[e.ID] = record.Excerpt{ID: e.ID, Path: e.Location.Path, Start: e.Location.StartLine, End: e.Location.EndLine, Kind: e.Kind, Origin: record.OriginCited}
+			}
+		}
+		if lines := narrowedLines(f.Claims[0].EvidenceIDs, catalog); len(lines) > 0 {
+			r.narrowed[f.ID] = lines
+		}
+	}
+	return r
+}
+
+func fold(fs ...Finding) []Finding { return foldDuplicateFindings(foldReport(nil, fs...)) }
 
 func foldedIDs(fs []Finding) (kept []string, into map[string]string) {
 	into = map[string]string{}
@@ -35,7 +64,7 @@ func foldedIDs(fs []Finding) (kept []string, into map[string]string) {
 	return kept, into
 }
 
-// TC-631: findings two scopes wrote about the same cited lines fold, and
+// TC-631: findings two scopes wrote about the same narrowed lines fold, and
 // findings that share a file but are distinct defects do not: other ranges,
 // adjacent ranges, the same range in another category, another validation
 // or disposition, an overlap below two fifths of the union, two candidates
@@ -43,12 +72,12 @@ func foldedIDs(fs []Finding) (kept []string, into map[string]string) {
 // hypothesis or triage finding, a lead-refined candidate.
 func TestFoldTakesOnlyOneDefectOfTwoScopes(t *testing.T) {
 	base := foldFinding("review_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 10, 20)
-	if kept, into := foldedIDs(foldDuplicateFindings([]Finding{base, foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 12, 20)})); len(kept) != 1 || into["review_s001_investigate_1"] != "review_investigate_1" {
+	if kept, into := foldedIDs(fold(base, foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 12, 20))); len(kept) != 1 || into["review_s001_investigate_1"] != "review_investigate_1" {
 		t.Fatalf("one defect of two scopes did not fold: %v %v", kept, into)
 	}
 	// Two fifths of the union is the bound: lines 10-20 and 14-24 share 7
 	// of 15 (folds); 10-20 and 15-25 share 6 of 16 (does not).
-	if kept, _ := foldedIDs(foldDuplicateFindings([]Finding{base, foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 14, 24)})); len(kept) != 1 {
+	if kept, _ := foldedIDs(fold(base, foldFinding("review_s001_investigate_1", "error_handling", ValidationSupported, "medium", "a.go", 14, 24))); len(kept) != 1 {
 		t.Fatal("an overlap of 7 lines in 15 did not fold")
 	}
 	distinct := map[string]Finding{
@@ -80,15 +109,74 @@ func TestFoldTakesOnlyOneDefectOfTwoScopes(t *testing.T) {
 	x.Disposition, x.DispositionVersion = "acknowledged", &v
 	distinct["judged by a person"] = x
 	x = distinct["candidate cited a document"]
+	x.Evidence = []Evidence{x.Evidence[0]}
 	x.Evidence[0].Kind = "document"
 	distinct["candidate cited a document"] = x
 	for name, other := range distinct {
 		t.Run(name, func(t *testing.T) {
-			got := foldDuplicateFindings([]Finding{base, other})
+			got := fold(base, other)
 			if len(got) != 2 || got[0].MergedFindings != nil || got[1].MergedFindings != nil {
 				t.Fatalf("folded: %+v", got)
 			}
 		})
+	}
+}
+
+// TC-639: a shared window is not a shared defect. Two scopes cite the same
+// excerpt window (one evidence location, same category and validation) but
+// narrow it to different lines: they do not fold. A candidate that cited a
+// window whole, without lines of its own, never folds, even with another
+// that cited the same window whole; a stored revision, which keeps no
+// narrowed lines, folds nothing.
+func TestSharedWindowIsNotOneDefect(t *testing.T) {
+	window := Location{SnapshotID: "snap", Path: "a.go", StartLine: 1, EndLine: 80}
+	withLines := func(id string, start, end int) (Finding, map[string][]lineSpan) {
+		f := foldFinding(id, "correctness", ValidationSupported, "medium", "a.go", 1, 80)
+		f.Evidence[0].Location = &window
+		f.Locations = []Location{window}
+		return f, map[string][]lineSpan{"a.go": {{start, end}}}
+	}
+	a, la := withLines("review_investigate_1", 12, 14)
+	b, lb := withLines("review_s001_investigate_1", 60, 63)
+	r := Report{Findings: []Finding{a, b}, narrowed: map[string]map[string][]lineSpan{a.ID: la, b.ID: lb}}
+	if got := foldDuplicateFindings(r); len(got) != 2 {
+		t.Fatalf("one window, different narrowed lines folded: %+v", got)
+	}
+	// The same pair narrowed to one place folds.
+	r.narrowed[b.ID] = map[string][]lineSpan{"a.go": {{12, 15}}}
+	if got := foldDuplicateFindings(r); len(got) != 1 {
+		t.Fatal("one window, the same narrowed lines did not fold")
+	}
+	// Whole windows: no narrowed lines on either side.
+	if got := foldDuplicateFindings(foldReport([]string{a.ID, b.ID}, a, b)); len(got) != 2 {
+		t.Fatal("two whole-window citations folded")
+	}
+	if got := foldDuplicateFindings(foldReport([]string{b.ID}, a, b)); len(got) != 2 {
+		t.Fatal("a whole-window citation folded into a narrowed one")
+	}
+	if got := foldDuplicateFindings(Report{Findings: []Finding{a, b}}); len(got) != 2 {
+		t.Fatal("a report without narrowed lines folded")
+	}
+	// Only cited excerpts count: the same lines sent as context, header,
+	// declaration or explored code are no narrowing.
+	for _, origin := range []string{"context", record.OriginHeader, record.OriginDeclaration, record.OriginExplored, ""} {
+		catalog := map[string]record.Excerpt{"e": {ID: "e", Path: "a.go", Start: 12, End: 14, Kind: "code", Origin: origin}}
+		if got := narrowedLines([]string{"e"}, catalog); len(got) != 0 {
+			t.Errorf("origin %q counted as narrowed: %v", origin, got)
+		}
+	}
+	// A window of one line names that line, as a range would.
+	if got := narrowedLines([]string{"h"}, map[string]record.Excerpt{"h": {ID: "h", Path: "a.go", Start: 1, End: 1, Kind: "code", Origin: record.OriginHeader}}); !slices.Equal(got["a.go"], []lineSpan{{1, 1}}) {
+		t.Fatalf("a one-line window is not its line: %v", got)
+	}
+	catalog := map[string]record.Excerpt{
+		"x": {ID: "x", Path: "a.go", Start: 20, End: 22, Kind: "code", Origin: record.OriginCited},
+		"y": {ID: "y", Path: "a.go", Start: 12, End: 14, Kind: "code", Origin: record.OriginCited},
+		"z": {ID: "z", Path: "a.go", Start: 15, End: 16, Kind: "code", Origin: record.OriginCited},
+		"d": {ID: "d", Path: "README.md", Start: 1, End: 4, Kind: "document", Origin: record.OriginCited},
+	}
+	if got := narrowedLines([]string{"x", "y", "z", "d", "missing"}, catalog); len(got) != 1 || !slices.Equal(got["a.go"], []lineSpan{{12, 16}, {20, 22}}) {
+		t.Fatalf("narrowed lines %v", got)
 	}
 }
 
@@ -104,11 +192,13 @@ func TestFoldIsDeterministic(t *testing.T) {
 	d := foldFinding("review_s001_investigate_5", "correctness", ValidationSupported, "high", "a.go", 10, 19)
 	orders := [][]Finding{{a, b, c, d}, {d, c, b, a}, {b, d, a, c}, {c, a, d, b}}
 	var want []Finding
+	var wantReport Report
 	for i, order := range orders {
-		got := foldDuplicateFindings(order)
+		r := foldReport(nil, order...)
+		got := foldDuplicateFindings(r)
 		slices.SortFunc(got, func(x, y Finding) int { return strings.Compare(x.ID, y.ID) })
 		if i == 0 {
-			want = got
+			want, wantReport = got, r
 			continue
 		}
 		if len(got) != len(want) {
@@ -132,53 +222,65 @@ func TestFoldIsDeterministic(t *testing.T) {
 	if stay.Severity != "high" || stay.Fingerprint != c.Fingerprint || stay.Validation != c.Validation {
 		t.Fatalf("the stay's own fields changed: %+v", stay)
 	}
-	if again := foldDuplicateFindings(want); len(again) != len(want) {
+	wantReport.Findings = want
+	if again := foldDuplicateFindings(wantReport); len(again) != len(want) {
 		t.Fatal("folding twice folds again")
 	}
 }
 
-// TC-633: a folded finding loses nothing. Every evidence item it carried is
-// in the finding that shows it and listed on its record with the evidence
-// its verdict cited against it, which stays counterevidence; its task,
-// severity and identity are recorded. The validation is the one both share,
-// never raised.
+// TC-633: a folded finding loses nothing and lends nothing. Its title,
+// condition, impact, every evidence item it carried with its place, the
+// evidence its verdict cited against it, its task, severity and identity
+// are recorded on its merged entry; the finding that shows it keeps exactly
+// its own evidence, counterevidence, locations, claims and validation, so
+// what is said about that finding (its sources, fix request, locations) is
+// its own verify call's.
 func TestFoldKeepsEverything(t *testing.T) {
 	a := foldFinding("review_investigate_1", "correctness", ValidationInconclusive, "medium", "a.go", 10, 20)
 	b := foldFinding("review_s003_investigate_2", "correctness", ValidationInconclusive, "low", "a.go", 10, 20)
 	b.Evidence[0].ID = "ev_other_window"
 	b.Claims[0].EvidenceIDs = []string{"ev_other_window"}
-	counter := Location{SnapshotID: "snap", Path: "b.go", StartLine: 1, EndLine: 4}
+	counter := Location{SnapshotID: "snap", Path: "b.go", StartLine: 1, EndLine: 4, Symbol: "Close"}
 	b.Evidence = append(b.Evidence, Evidence{ID: "ev_counter", Kind: "code", Location: &counter, BlobSHA256: strings.Repeat("b", 64)})
 	b.CounterevidenceIDs = []string{"ev_counter"}
-	got := foldDuplicateFindings([]Finding{b, a})
+	b.Locations = append(b.Locations, counter)
+	own := a
+	got := fold(b, a)
 	if len(got) != 1 {
 		t.Fatalf("%d findings", len(got))
 	}
 	f := got[0]
 	m := f.MergedFindings[0]
-	if f.ID != "review_investigate_1" || f.Validation != ValidationInconclusive || f.Severity != "medium" ||
-		m.ID != b.ID || m.TaskKey != "review.investigate.s003" || m.Severity != "low" || m.Fingerprint != b.Fingerprint || m.FingerprintBasis == nil ||
-		!slices.Equal(m.EvidenceIDs, []string{"ev_other_window", "ev_counter"}) || !slices.Equal(m.CounterevidenceIDs, []string{"ev_counter"}) {
-		t.Fatalf("folded %+v merged %+v", f, m)
+	if f.ID != "review_investigate_1" || m.ID != b.ID || m.TaskKey != "review.investigate.s003" || m.Severity != "low" ||
+		m.Title != b.Title || m.Condition != b.Conditions[0].Statement || m.Impact != b.Impact ||
+		m.Fingerprint != b.Fingerprint || m.FingerprintBasis == nil || !slices.Equal(m.CounterevidenceIDs, []string{"ev_counter"}) ||
+		len(m.Evidence) != 2 || m.Evidence[0].ID != "ev_other_window" || m.Evidence[1].ID != "ev_counter" || *m.Evidence[1].Location != counter || m.Evidence[1].BlobSHA256 != strings.Repeat("b", 64) {
+		t.Fatalf("merged %+v", m)
 	}
-	ids := []string{}
-	for _, e := range f.Evidence {
-		ids = append(ids, e.ID)
+	f.MergedFindings = nil
+	if !reflect.DeepEqual(f, own) {
+		t.Fatalf("the finding that stays changed: %+v", f)
 	}
-	if !slices.Equal(ids, []string{a.Evidence[0].ID, "ev_other_window", "ev_counter"}) || !slices.Contains(f.CounterevidenceIDs, "ev_counter") ||
-		!slices.Contains(f.Locations, counter) {
-		t.Fatalf("evidence %v counter %v locations %v", ids, f.CounterevidenceIDs, f.Locations)
-	}
-	if n := FingerprintOccurrences(got); n[a.Fingerprint] != 1 || n[b.Fingerprint] != 1 {
+	if n := FingerprintOccurrences(got); n[a.Fingerprint] != 1 || n[b.Fingerprint] != 1 || MergedCount(got) != 1 {
 		t.Fatalf("occurrences %v", n)
+	}
+	// The renderers show the folded finding in a disclosure of its own: its
+	// statement, places and task, none of it as the stay's evidence.
+	lines := strings.Join(mergedDetails(Korean, m), "\n")
+	for _, want := range []string{b.Conditions[0].Statement, b.Impact, "a.go:10-20", "b.go:1-4 (반대 근거)", "review.investigate.s003"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("disclosure lacks %q: %s", want, lines)
+		}
 	}
 }
 
 // TC-634: reading checks a fold's structure only (A107): a merged finding
 // in a builder 31 revision, a merged ID that is also a listed finding, one
-// of the stay's own scope, of a task that was not planned, or evidence the
-// finding lacks is refused; a builder 32 revision whose findings today's
-// rule would still fold opens on read and is refused only at build time.
+// of the stay's own scope, of a task that was not planned, without its
+// statement or its evidence, with evidence outside the snapshot or
+// counterevidence it does not carry, is refused; a builder 32 revision
+// whose findings today's rule would still fold opens on read and is refused
+// only at build time.
 func TestFoldedFindingsValidation(t *testing.T) {
 	r := storedExample(t, "testdata/report-folded.json")
 	if err := ValidateBuilt(r); err != nil {
@@ -189,11 +291,19 @@ func TestFoldedFindingsValidation(t *testing.T) {
 		t.Fatal("the fixture folds nothing")
 	}
 	for name, change := range map[string]func(r *Report){
-		"builder 31":            func(r *Report) { r.Builder.Version = "31" },
-		"listed twice":          func(r *Report) { r.Findings[at].MergedFindings[0].ID = r.Findings[at].ID },
-		"own scope":             func(r *Report) { r.Findings[at].MergedFindings[0].ID = "review_investigate_9" },
-		"task not planned":      func(r *Report) { r.Findings[at].MergedFindings[0].TaskKey = "review.investigate.s999" },
-		"evidence it lacks":     func(r *Report) { r.Findings[at].MergedFindings[0].EvidenceIDs = []string{"ev_missing"} },
+		"builder 31":               func(r *Report) { r.Builder.Version = "31" },
+		"listed twice":             func(r *Report) { r.Findings[at].MergedFindings[0].ID = r.Findings[at].ID },
+		"own scope":                func(r *Report) { r.Findings[at].MergedFindings[0].ID = "review_investigate_9" },
+		"task not planned":         func(r *Report) { r.Findings[at].MergedFindings[0].TaskKey = "review.investigate.s999" },
+		"no title":                 func(r *Report) { r.Findings[at].MergedFindings[0].Title = " " },
+		"no condition":             func(r *Report) { r.Findings[at].MergedFindings[0].Condition = "" },
+		"impact omitted with code": func(r *Report) { r.Findings[at].MergedFindings[0].Impact = textOmitted },
+		"no evidence":              func(r *Report) { r.Findings[at].MergedFindings[0].Evidence = nil },
+		"evidence of another snapshot": func(r *Report) {
+			l := *r.Findings[at].MergedFindings[0].Evidence[0].Location
+			l.SnapshotID = "snap_other"
+			r.Findings[at].MergedFindings[0].Evidence[0].Location = &l
+		},
 		"counter not evidence":  func(r *Report) { r.Findings[at].MergedFindings[0].CounterevidenceIDs = []string{"ev_missing"} },
 		"no identity with code": func(r *Report) { r.Findings[at].MergedFindings[0].Fingerprint = "" },
 		"empty":                 func(r *Report) { r.Findings[at].MergedFindings = []MergedFinding{} },
@@ -210,7 +320,7 @@ func TestFoldedFindingsValidation(t *testing.T) {
 	// Today's rule is applied at build time only: a rule that would fold
 	// more refuses the built report there; reading never applies it.
 	more := currentRules()
-	more.fold = func(f []Finding) []Finding { return f[:len(f)-1] }
+	more.fold = func(r Report) []Finding { return r.Findings[:len(r.Findings)-1] }
 	if err := validateReport(r, more); err == nil || !strings.Contains(err.Error(), "not folded") {
 		t.Fatalf("building accepts a fold today's rule would extend: %v", err)
 	}
@@ -221,5 +331,15 @@ func TestFoldedFindingsValidation(t *testing.T) {
 	old := Report{Builder: Builder{Version: "31"}, Findings: []Finding{}}
 	if err := validateMergedFindings(old, more); err != nil {
 		t.Fatalf("builder 31 held to the fold: %v", err)
+	}
+	// The code-free export keeps the folded findings' structure and none of
+	// their text or identity.
+	free := Project(r, false)
+	m := free.Findings[at].MergedFindings[0]
+	if m.Title != textOmitted || m.Condition != textOmitted || m.Impact != textOmitted || m.Fingerprint != "" || m.FingerprintBasis != nil || len(m.Evidence) == 0 {
+		t.Fatalf("code-free merged finding %+v", m)
+	}
+	if err := ValidateStored(free); err != nil {
+		t.Fatalf("code-free export: %v", err)
 	}
 }

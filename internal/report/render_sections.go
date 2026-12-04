@@ -1349,7 +1349,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
 <li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}
-<li data-merged="{{mergedIDs .}}">{{$l.Label "finding.merged"}} · {{mergedText $l .}}</li>{{end}}
+<li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$l.Label "finding.merged"}} · {{mergedText $l .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $l .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}
 {{range .Locations}}<li>{{$l.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
 {{$counter := .CounterevidenceIDs}}

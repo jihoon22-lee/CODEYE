@@ -116,7 +116,12 @@ type Report struct {
 	scopeNonShipped bool
 	// exploration counts the exploring calls composeReviews listed; sections
 	// store it as code_review.exploration.
-	exploration    *Exploration
+	exploration *Exploration
+	// narrowed holds, per AI review finding ID, the code lines its candidate
+	// pointed at with a line range of its own (record.OriginCited), as Build
+	// read them from the review records. Folding compares these lines only
+	// (foldDuplicateFindings); a stored revision does not carry them.
+	narrowed       map[string]map[string][]lineSpan
 	Project        *ProjectInfo  `json:"project,omitempty"`
 	SchemaVersion  string        `json:"schema_version"`
 	Demo           bool          `json:"demo"`
@@ -489,8 +494,9 @@ type Finding struct {
 	LeadRefinement *LeadRefinement `json:"lead_refinement,omitempty"`
 	// MergedFindings are the AI review findings of other review scopes the
 	// builder folded into this one because their cited code and verdict
-	// match (builder 32 on, foldDuplicateFindings). Their evidence is in
-	// Evidence; their prose stays in the review records.
+	// match (builder 32 on, foldDuplicateFindings). Each carries its own
+	// statement and evidence; this finding's fields stay what its own verify
+	// call established.
 	MergedFindings []MergedFinding `json:"merged_findings,omitempty"`
 }
 

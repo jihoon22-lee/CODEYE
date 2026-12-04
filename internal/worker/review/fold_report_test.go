@@ -10,8 +10,9 @@ import (
 )
 
 // foldScript is the slices example's script with one more whole-run
-// candidate: it cites the first line of a file whose header a module slot
-// is sent too, and the slot's candidate cites that header. The two verify
+// candidate: it narrows a context window to the first line of a file whose
+// one-line header a module slot is sent, and the slot's candidate cites that
+// header, which names the same line. The two verify
 // calls each see one of them and judge both alike, as two scopes do that
 // read the same code.
 func foldScript(t *testing.T) map[string]func(int, opencode.Request) opencode.Reply {
@@ -62,9 +63,21 @@ func TestTwoScopesReportingOneDefectFold(t *testing.T) {
 		m.Severity != f.Severity || !report.ValidFingerprint(m.Fingerprint) || m.FingerprintBasis == nil {
 		t.Fatalf("folded finding %s merged %+v", f.ID, f.MergedFindings)
 	}
-	for _, id := range m.EvidenceIDs {
-		if !slices.ContainsFunc(f.Evidence, func(e report.Evidence) bool { return e.ID == id }) {
-			t.Fatalf("merged evidence %s is not in the finding", id)
+	// The folded finding keeps its own statement and evidence; the finding
+	// that shows it keeps only what its own verify call established.
+	if m.Title != "설정 주소 검증 누락" || m.Condition == "" || m.Impact == "" || len(m.Evidence) == 0 {
+		t.Fatalf("merged finding lost its statement or evidence: %+v", m)
+	}
+	// Both candidates name the same line, so they may share that evidence
+	// item; every item of the merged entry keeps its place.
+	if !slices.ContainsFunc(m.Evidence, func(e report.MergedEvidence) bool {
+		return e.Location != nil && e.Location.Path == "store/bucket.go" && e.Location.StartLine == 1
+	}) {
+		t.Fatalf("the merged entry lacks the line both cited: %+v", m.Evidence)
+	}
+	for _, e := range m.Evidence {
+		if e.Location == nil {
+			t.Fatalf("merged evidence %s has no place", e.ID)
 		}
 	}
 	if err := report.ValidateBuilt(r); err != nil {

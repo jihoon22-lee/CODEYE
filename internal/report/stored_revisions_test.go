@@ -388,7 +388,7 @@ func changedRules() map[string]func(*rules) {
 			x.forbiddenClaim = func(string) bool { return true }
 		},
 		"every finding folds into one": func(x *rules) {
-			x.fold = func(f []Finding) []Finding { return f[:min(len(f), 1)] }
+			x.fold = func(r Report) []Finding { return r.Findings[:min(len(r.Findings), 1)] }
 		},
 	}
 }

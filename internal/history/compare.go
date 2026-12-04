@@ -279,9 +279,10 @@ func Compare(cur, base Side) Comparison {
 func mergedOccurrence(f report.Finding, m report.MergedFinding) report.Finding {
 	g := report.Finding{ID: f.ID, Severity: m.Severity, Validation: f.Validation, Category: f.Category, Disposition: f.Disposition,
 		Fingerprint: m.Fingerprint, FingerprintBasis: m.FingerprintBasis}
-	for _, e := range f.Evidence {
-		if len(m.EvidenceIDs) > 0 && e.ID == m.EvidenceIDs[0] && e.Location != nil {
+	for _, e := range m.Evidence {
+		if e.Location != nil {
 			g.Locations = []report.Location{*e.Location}
+			break
 		}
 	}
 	return g

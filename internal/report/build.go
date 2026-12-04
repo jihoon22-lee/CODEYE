@@ -359,7 +359,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	applyDispositions(&r, in.Reviews, in.Now)
 	// After the dispositions: only findings a person judged alike fold, so
 	// no judgement is hidden in or lost to another finding.
-	r.Findings = foldDuplicateFindings(r.Findings)
+	r.Findings = foldDuplicateFindings(r)
 	sortReport(&r)
 
 	// Coverage: processed files only when every analyzer task produced a known count.

@@ -4455,9 +4455,20 @@
       ],
       "merged_findings": [
         {
+          "condition": "주소가 비어 있는 경우",
           "counterevidence_ids": [],
-          "evidence_ids": [
-            "ev_3448ec67b6cd95a0380b987f"
+          "evidence": [
+            {
+              "blob_sha256": "f379ae2250a7e03a822b9a31c8295450a503447ff3d9bc9b7def5e08789ffa6d",
+              "id": "ev_3448ec67b6cd95a0380b987f",
+              "kind": "code",
+              "location": {
+                "end_line": 1,
+                "path": "store/bucket.go",
+                "snapshot_id": "0195f3a0-0000-7000-8000-000000000b31",
+                "start_line": 1
+              }
+            }
           ],
           "fingerprint": "fp2:01463e8f9a7b7d82e12ef3be73e30e760be80a66c654bade018148d434dd012e",
           "fingerprint_basis": {
@@ -4473,8 +4484,10 @@
             "symbols": []
           },
           "id": "review_s005_investigate_1",
+          "impact": "실패 처리 방식이 모듈 안내와 다를 수 있다.",
           "severity": "medium",
-          "task_key": "review.investigate.s005"
+          "task_key": "review.investigate.s005",
+          "title": "설정 주소 검증 누락"
         }
       ],
       "observation_ids": [],

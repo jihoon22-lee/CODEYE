@@ -558,11 +558,12 @@ func (v secView) findingCard(f Finding) secCard {
 		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
 	}
 	if len(f.MergedFindings) > 0 {
-		var ids []string
+		// The folded findings' evidence is theirs, not this finding's: their
+		// places are text in the disclosure, never sources of this card.
+		add(&c.Context, "finding.merged", mergedText(l, f), nil)
 		for _, m := range f.MergedFindings {
-			ids = append(ids, m.EvidenceIDs...)
+			add(&c.Context, "finding.merged_item", m.Title+" — "+strings.Join(mergedDetails(l, m), " — "), nil)
 		}
-		add(&c.Context, "finding.merged", mergedText(l, f), ids)
 	}
 	for _, x := range f.Conditions {
 		add(&c.Context, "opening.condition."+x.Status, x.Statement, x.EvidenceIDs)

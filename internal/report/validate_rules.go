@@ -52,7 +52,7 @@ type rules struct {
 	directivePath        func(record.Excerpt) bool
 	packageReference     func(e record.Excerpt, redacted bool) bool
 	excerptScreen        func(text string) bool
-	fold                 func([]Finding) []Finding
+	fold                 func(Report) []Finding
 	// audit, when set, makes the rules audit rules: validation runs as on
 	// read and each content policy predicate that fails reports its code
 	// here instead of failing (ContentPolicy).
