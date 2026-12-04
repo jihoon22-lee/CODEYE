@@ -102,7 +102,9 @@ requests in flight at once (`peak_in_flight`).
 With the review comparison candidates on (docs/REVIEW.md#조사-분리와-보충-후보) the
 whole-run investigation is several exchanges, told apart by their output contracts
 (`purpose_of`): the defect exchange answers candidates without comparisons, the
-comparison exchange only the comparisons, and the second defect exchange (its
+comparison exchange first with `contract_comparisons` of the wrong shape (an
+object), which the product rejects, and after the repair with only the
+comparisons, and the second defect exchange (its
 input lists `already_reported`) first answers a candidate that repeats an
 evidence ID, which the product rejects, and after the format repair a candidate
 on the lines already reported (the product drops it as a duplicate) and, when the
@@ -520,6 +522,8 @@ def result_for(role: str, review_input, echo: str | None = None, shape: float = 
         return {"sum": a + b} if isinstance(a, int) and isinstance(b, int) else {}
     if role == "investigate" and purpose == "contract_comparisons":
         data = review_input if isinstance(review_input, dict) else {}
+        if "repair" not in data:
+            return {"contract_comparisons": {}}  # output_schema_invalid: the product asks for a repair
         return {"contract_comparisons": _comparisons(data)}
     if role == "investigate" and purpose == "defect_perspectives":
         data = review_input if isinstance(review_input, dict) else {}

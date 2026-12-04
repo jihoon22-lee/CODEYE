@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -295,6 +294,9 @@ func (l *callLedger) span(per map[string]int, task string) (low, high int) {
 	unit, inUnit := l.unitOf[task]
 	byUnit := make([]int, len(l.caps))
 	for k, n := range per {
+		if record.IsPurposeTask(k) {
+			continue // outside the ceiling (record.IsPurposeTask)
+		}
 		u, ok := l.unitOf[k]
 		if !ok {
 			low += n
@@ -328,6 +330,18 @@ func (l *callLedger) capOf(task string) int {
 		return n
 	}
 	return record.TaskMaxCalls(task)
+}
+
+// ceilingCalls is the number of counted calls the call ceiling bounds:
+// every one but those of the purpose exchanges (record.IsPurposeTask).
+func ceilingCalls(counts []byte) int {
+	n := 0
+	for line := range strings.SplitSeq(string(counts), "\n") {
+		if line != "" && !record.IsPurposeTask(line) {
+			n++
+		}
+	}
+	return n
 }
 
 // countsByTask is the number of counted calls per task key.
@@ -381,7 +395,7 @@ func (s *roleStage) callsBelow(limit int, count bool) (bool, error) {
 	if count && countsByTask(b)[key] >= record.TaskMaxCalls(key) {
 		return false, errCallCapExceeded
 	}
-	if bytes.Count(b, []byte("\n")) >= limit {
+	if ceilingCalls(b) >= limit {
 		return false, nil
 	}
 	if count {

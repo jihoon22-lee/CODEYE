@@ -244,6 +244,10 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 		{"conflicting documentation", 1, "conflict", domain.TaskSkippedPolicy, 0, ""},
 		{"misbound documents", 1, "digest", domain.TaskSkippedPolicy, 0, ""},
 		{"one confirmed condition is not partial", 2, "bad partial", domain.TaskFailed, 2, ""},
+		// TC-869: with review_supplements the record counts the repair
+		// items the sent repair held, not those of the last rejection,
+		// which no request carried.
+		{"supplement repair items counted as sent", 2, "bad partial supplements", domain.TaskFailed, 2, ""},
 		{"template text cannot support a match", 2, "template", domain.TaskFailed, 2, ""},
 		{"test-only Rust cannot support a match", 2, "rust test", domain.TaskFailed, 2, ""},
 	} {
@@ -268,7 +272,7 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 				doc, inv := readRecord(t, j, record.StageDocuments), readRecord(t, j, record.StageInvestigate)
 				doc.Conflicts = nil
 				focusPath := "svc/b/charge.go"
-				if test.mode != "unknown" && test.mode != "bad partial" {
+				if test.mode != "unknown" && test.mode != "bad partial" && test.mode != "bad partial supplements" {
 					focusPath = "gateway.go"
 					inv.Candidates = nil
 					inv.Strengths = nil
@@ -342,7 +346,7 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 							t.Fatalf("repair %+v", in.Repair)
 						}
 						c.CodeEvidenceIDs = []string{c.CodeEvidenceIDs[0] + ":x"}
-					case test.mode == "bad partial":
+					case test.mode == "bad partial", test.mode == "bad partial supplements":
 						c.Status = "partial"
 					case fakePath != "":
 						at := slices.IndexFunc(in.Scope.Excerpts, func(e record.Excerpt) bool { return e.Path == fakePath && e.Start == fakeLine })
@@ -354,7 +358,11 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 					return asJSON(map[string]any{"contract_comparisons": []record.ContractComparison{c}})
 				},
 			}}
-			h := Handler{Static: vetStub{}, Caller: f, MaxCalls: record.WholeRunMaxCalls}
+			var caller Caller = f
+			if test.mode == "bad partial supplements" {
+				caller = optionsCaller{f, opencode.ReviewOptions{ReviewSupplements: true}}
+			}
+			h := Handler{Static: vetStub{}, Caller: caller, MaxCalls: record.WholeRunMaxCalls}
 			res := h.Run(t.Context(), j, analysis.TaskSpec{Key: record.TaskContract}, nil)
 			usedAfter, err := callsUsed(j)
 			if res.Status != test.status || f.calls(record.StageContract) != test.wantCalls || err != nil || usedAfter != usedBefore+test.wantCalls {
@@ -369,6 +377,17 @@ func TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput(t *testing.T) {
 			r := readRecord(t, j, record.StageContract)
 			if r.Schema != record.SchemaVersionCitedLines || len(r.Calls) != test.wantCalls || r.Calls[0].RequestDigest == "" || r.Calls[0].Usage == nil {
 				t.Fatalf("contract record %+v", r)
+			}
+			if test.mode == "bad partial supplements" {
+				var sent int
+				for _, q := range f.requests {
+					if in := decodeAs[contractReviewInput](t, q); in.Repair != nil {
+						sent += len(in.Repair.Items)
+					}
+				}
+				if sent == 0 || r.SupplementRepairItems != sent {
+					t.Fatalf("supplement repair items %d, sent %d", r.SupplementRepairItems, sent)
+				}
 			}
 			if test.wantResult == "" {
 				if r.Accepted() || len(r.ContractComparisons) != 0 {

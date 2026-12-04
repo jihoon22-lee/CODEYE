@@ -70,8 +70,9 @@ class ConcurrentAnswersTest(unittest.TestCase):
 class InvestigationExchangesTest(unittest.TestCase):
     """TC-861: with the comparison candidates on, each whole-run investigation
     exchange gets a distinct valid answer told apart by its output contract;
-    the second defect exchange is rejected once, then repeats a reported
-    candidate and adds a new one."""
+    the comparison exchange is rejected once, then compares; the second defect
+    exchange is rejected once, then repeats a reported candidate and adds a
+    new one."""
 
     INPUT = {"scope": {"whole_run": True, "excerpts": [
         {"id": "ev_" + "a" * 24, "path": "app/main.go", "start_line": 1, "end_line": 3, "kind": "code", "text": "1| a\n2| b\n3| c"},
@@ -101,7 +102,11 @@ class InvestigationExchangesTest(unittest.TestCase):
         self.assertNotIn("contract_comparisons", defects)
         self.assertTrue(defects["candidates"])
         comparisons = f.result_for("investigate", self.INPUT, purpose="contract_comparisons")
-        self.assertEqual(list(comparisons), ["contract_comparisons"])
+        self.assertEqual(comparisons, {"contract_comparisons": {}})  # not a list: rejected, a repair follows
+        repaired = f.result_for("investigate", dict(self.INPUT, repair={"output_errors": ["output_schema_invalid"]}),
+                                purpose="contract_comparisons")
+        self.assertEqual(list(repaired), ["contract_comparisons"])
+        self.assertIsInstance(repaired["contract_comparisons"], list)
         first = f.result_for("investigate", self.INPUT, purpose="defect_perspectives")["candidates"]
         self.assertEqual(len(first), 1)
         ids = first[0]["evidence_ids"]

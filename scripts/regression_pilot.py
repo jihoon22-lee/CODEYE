@@ -290,33 +290,57 @@ _UNREAD = ("artifact_rejected", "review_lineage_mismatch", "unrecognized_artifac
 
 
 def option_digests(roles, options):
-    """Per role, the digests of its pinned selection with any of the instruction files the
-    review comparison candidates (options: agent option names such as
-    model_investigation_split) attach (docs/REVIEW.md#조사-분리와-보충-후보); with the split or
-    the second defect exchange the investigation's role file may be replaced. Empty without options."""
+    """The digests a review call may carry with the review comparison candidates on (options:
+    agent option names such as model_investigation_split; docs/REVIEW.md#조사-분리와-보충-후보),
+    keyed by (role, purpose, whole run): exactly the selections the options imply for that role
+    and exchange. A file the platform always attaches under an option is required (the plain
+    selection is then not accepted); one it attaches only when the request needs it (the
+    repository map, the lead conditions, the contract comparison form of an unsplit whole-run
+    investigation with contracts, the diagnostic cause of a verification of tool candidates) may
+    be there or not. Every investigation selection has exactly one role file. Empty without
+    options."""
     import hashlib
     from itertools import combinations
-    from bundle_checks.review import option_files
     from bundle_checks.common import ROOT
 
-    files = option_files()
-    attach = sorted({f for name in options for f in files.get(name.removeprefix("model_"), ())})
-    if not attach:
+    on = {name.removeprefix("model_") for name in options}
+    if not on:
         return {}
     base = ROOT / "prompts/review"
+    split, perspectives = "investigation_split" in on, "investigation_perspectives" in on
+    mapped, supplements = "repository_map" in on, "review_supplements" in on
 
     def digest(names):
         h = hashlib.sha256()
         for relative in sorted(names):
             h.update(relative.encode("utf-8") + b"\0" + (base / relative).read_bytes() + b"\0")
         return h.hexdigest()
+
+    def selections(files, required=(), optional=()):
+        return {digest(set(files) | set(required) | set(extra)) for n in range(len(optional) + 1)
+                for extra in combinations(optional, n)}
+    sup = (lambda *names: names if supplements else ())
     out = {}
     for role, selection in roles.items():
-        bases = [set(selection["files"])]
-        if role == "investigate" and {"model_investigation_split", "model_investigation_perspectives"} & set(options):
-            bases.append(set(selection["files"]) - {"investigate.md"})
-        out[role] = {digest(b | set(extra)) for b in bases for n in range(len(attach) + 1)
-                     for extra in combinations(attach, n)}
+        files = set(selection["files"])
+        if role == "investigate":
+            bare = files - {"investigate.md"}
+            for whole in (True, False):
+                first = bare | {"investigate-defects.md"} if split and whole else files
+                optional = (("repository-map.md",) if mapped else ()) + sup("leads-conditions.md") + (
+                    sup("contract-comparison.md") if whole and not split else ())
+                out[(role, "", whole)] = selections(first, (), optional)
+            # A purpose exchange has its own role file and none of the first exchange's options.
+            if split:
+                out[(role, "contract_comparisons", True)] = selections(bare | {"investigate-contracts.md"}, sup("contract-comparison.md"))
+            if perspectives:
+                out[(role, "defect_perspectives", True)] = selections(bare | {"investigate-perspectives.md"})
+            continue
+        required, optional = {"interpret": (sup("diagnostic-cause.md"), ()),
+                              "triage": (sup("diagnostic-cause.md", "snapshot-answers.md"), ()),
+                              "verify": (sup("snapshot-answers.md"), sup("diagnostic-cause.md")),
+                              "contract": (sup("contract-comparison.md"), ())}.get(role, ((), ()))
+        out[(role, "", True)] = out[(role, "", False)] = selections(files, required, optional)
     return out
 
 
@@ -390,8 +414,14 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                 # A pull-request case's investigate, verify and lead calls carry the change
                 # instructions with the change context (reviewpack.WithChange).
                 also = changed.get(call["role"], {}).get("digest") if re.fullmatch(r"P\d\d", label) and call["role"] in ("investigate", "verify", "leads") else None
-                if call["pack_sha256"] not in (want, also) and call["pack_sha256"] not in optional.get(call["role"], set()) | (
-                        changed_optional.get(call["role"], set()) if also else set()):
+                if optional:
+                    # With options on only the selections they imply for this exchange.
+                    key = (call["role"], call.get("purpose") or "", call.get("task_key") == "review." + call["role"])
+                    allowed = optional.get(key, set()) | (changed_optional.get(key, set()) if also else set())
+                    if call["pack_sha256"] not in allowed:
+                        failures.append(f"{label}: {call['role']} {key[1] or 'call'} pack digest {call['pack_sha256']} is not "
+                                        f"a selection the review options imply")
+                elif call["pack_sha256"] not in (want, also):
                     failures.append(f"{label}: {call['role']} pack digest {call['pack_sha256']} is not the pinned {want}")
             continue
         report = json.loads((output / "pilot.json").read_bytes())

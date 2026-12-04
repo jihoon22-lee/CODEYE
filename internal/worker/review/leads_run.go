@@ -264,9 +264,7 @@ func (s *roleStage) leadsCallLimit(doc record.ScopeDoc, slot string, inv record.
 	}
 	limit := s.h.maxCalls(s.j.Scope) - reserve
 	if overviewTask {
-		// The whole-run roles' bound grows with the investigation's
-		// purpose exchanges (record.WholeRunCalls).
-		limit = min(limit, record.WholeRunCalls(s.reviewOptions().Names())-record.TaskMaxCalls(record.StageVerify))
+		limit = min(limit, record.WholeRunMaxCalls-record.TaskMaxCalls(record.StageVerify))
 	}
 	return limit
 }

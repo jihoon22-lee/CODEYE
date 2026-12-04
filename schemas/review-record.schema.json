@@ -49,9 +49,10 @@
         "change_context": {"$ref":"#/$defs/change_context"},
         "limitations": {"$ref":"#/$defs/codes"},
         "review_options": {"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["investigation_perspectives","investigation_split","repository_map","review_supplements"]},"description":"The review's comparison options the attempt ran with, sorted; absent when none was on (docs/REVIEW.md#조사-분리와-보충-후보)."},
-        "passes": {"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"#/$defs/pass"},"description":"An accepted whole-run investigation's purpose exchanges in order: the contract comparison of a split investigation, then the second defect exchange by perspectives."},
+        "passes": {"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"#/$defs/pass"},"description":"A whole-run investigation's purpose exchanges in order (an accepted one's, or those a failed or cancelled attempt ran, their accepted calls then result_discarded): the contract comparison of a split investigation, then the second defect exchange by perspectives."},
         "repository_map": {"$ref":"#/$defs/repository_map"},
-        "supplement_repair_items": {"type":"integer","minimum":1,"description":"Repair items review_supplements named in a contract follow-up's rejected outputs (docs/REVIEW.md#조사-분리와-보충-후보)."},
+        "supplement_repair_items": {"type":"integer","minimum":1,"description":"Repair items review_supplements added to a contract follow-up's repair requests, counted in the requests sent (docs/REVIEW.md#조사-분리와-보충-후보)."},
+        "out_of_place_comparisons": {"type":"integer","minimum":1,"description":"Contract comparisons and contract probes a split whole-run investigation's defect answers carried; left out with the limitation contract_comparisons_out_of_place (docs/REVIEW.md#조사-분리와-보충-후보)."},
         "supplement_trimmed_excerpts": {"type":"integer","minimum":1,"description":"Excerpts the supplementary instructions displaced from an investigation request (limitation review_supplements_trimmed_input)."},
         "calls": {"type":"array","maxItems":7,"items":{"$ref":"#/$defs/call"}}
       },
@@ -64,7 +65,7 @@
         {"if": {"required": ["contract_comparisons"]}, "then": {"properties": {"stage": {"enum": ["investigate", "contract"]}, "outcome": {"const": "accepted"}, "schema_version": {"enum": ["0.2", "0.4", "0.6", "0.7", "0.9"]}}}},
         {"if": {"required": ["contract_probe"]}, "then": {"required": ["contract_comparisons"], "properties": {"stage": {"const": "investigate"}, "outcome": {"const": "accepted"}, "schema_version": {"enum": ["0.4","0.6","0.7","0.9"]}, "contract_comparisons":{"contains":{"properties":{"status":{"const":"unknown"}}}}}}},
         {"if": {"properties": {"stage": {"not": {"const": "investigate"}}}}, "then": {"properties": {"calls": {"maxItems": 3, "items": {"properties": {"purpose": {"const": "workflow_selection"}, "attempt": {"maximum": 3}}}}}}},
-        {"if": {"required": ["passes"]}, "then": {"not": {"required": ["slice"]}, "required": ["review_options"], "properties": {"stage": {"const": "investigate"}, "outcome": {"const": "accepted"}}}, "else": {"properties": {"calls": {"maxItems": 3, "items": {"properties": {"purpose": {"const": "workflow_selection"}, "attempt": {"maximum": 3}}}}}}},
+        {"if": {"required": ["passes"]}, "then": {"not": {"required": ["slice"]}, "required": ["review_options"], "properties": {"stage": {"const": "investigate"}, "outcome": {"enum": ["accepted", "failed"]}}}, "else": {"properties": {"calls": {"maxItems": 3, "items": {"properties": {"purpose": {"const": "workflow_selection"}, "attempt": {"maximum": 3}}}}}}},
         {"if": {"required": ["repository_map"]}, "then": {"required": ["review_options"], "properties": {"stage": {"const": "investigate"}, "review_options": {"contains": {"const": "repository_map"}}}}},
         {"if": {"required": ["strengths"]}, "then": {"properties": {"stage": {"const": "investigate"}, "outcome": {"const": "accepted"}}}},
         {"if": {"required": ["document_quality"]}, "then": {"properties": {"stage": {"const": "documents"}, "outcome": {"const": "accepted"}}}},
@@ -177,11 +178,17 @@
         "calls":{"type":"integer","minimum":0,"maximum":2},
         "candidates_returned":{"type":"integer","minimum":1},
         "duplicates_dropped":{"type":"integer","minimum":1},
-        "candidates_kept":{"type":"integer","minimum":1,"maximum":4}
+        "candidates_kept":{"type":"integer","minimum":1,"maximum":4},
+        "dropped":{"type":"array","minItems":1,"maxItems":4,"description":"Each candidate the second defect exchange dropped as a duplicate (A108 line test against an earlier candidate's narrowed lines): its title, its cited code ranges (narrowed: a range of its own) and the earlier candidate it matched; one per duplicates_dropped (docs/REVIEW.md#조사-분리와-보충-후보).",
+          "items":{"type":"object","additionalProperties":false,"required":["title","ranges","matched_candidate_id"],"properties":{
+            "title":{"$ref":"#/$defs/text"},
+            "ranges":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line"],"properties":{"path":{"$ref":"#/$defs/path"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},"narrowed":{"const":true}}}},
+            "matched_candidate_id":{"type":"string","minLength":1}}}}
       },
       "allOf": [
-        {"if":{"properties":{"state":{"const":"accepted"}}},"then":{"not":{"required":["reason"]},"properties":{"calls":{"minimum":1}}},"else":{"required":["reason"],"not":{"anyOf":[{"required":["candidates_returned"]},{"required":["duplicates_dropped"]},{"required":["candidates_kept"]}]}}},
-        {"if":{"properties":{"state":{"const":"not_sent"}}},"then":{"properties":{"calls":{"const":0},"reason":{"enum":["no_contracts","call_budget","input_too_large","candidate_limit_reached","input_unavailable"]}}}},
+        {"if":{"properties":{"state":{"const":"accepted"}}},"then":{"not":{"required":["reason"]},"properties":{"calls":{"minimum":1}}},"else":{"required":["reason"],"not":{"anyOf":[{"required":["candidates_returned"]},{"required":["duplicates_dropped"]},{"required":["candidates_kept"]},{"required":["dropped"]}]}}},
+        {"if":{"required":["duplicates_dropped"]},"then":{"required":["dropped"]},"else":{"not":{"required":["dropped"]}}},
+        {"if":{"properties":{"state":{"const":"not_sent"}}},"then":{"properties":{"calls":{"const":0},"reason":{"enum":["no_contracts","input_too_large","candidate_limit_reached","input_unavailable"]}}}},
         {"if":{"properties":{"purpose":{"const":"contract_comparisons"}}},"then":{"not":{"anyOf":[{"required":["candidates_returned"]},{"properties":{"reason":{"const":"candidate_limit_reached"}},"required":["reason"]}]}}}
       ]
     },

@@ -829,15 +829,23 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-850 | 기본값의 바이트 동일성(`review`의 `TestRequestsWithoutChangeContextKeepTheirBytes`, 고정 digest 파일 그대로; 회귀 파일럿 `--dry-run --compare-dumps`를 origin/main과) | 네 스위치를 끈 모든 예시 기록의 요청 digest·바이트가 기능 전과 같고, 합성 회귀 집합 전체(PR 사례 포함)의 요청이 main과 같다 | REQ-052; NFR-008 |
 | TC-851 | 조사 분리와 관점 교환(`review`의 `TestSplitAndPerspectivesInOneInvestigation`) | 한 기록에 결함 탐색·문서 대조·관점 교환이 순서대로 attempt 번호를 잇고 목적을 단다. 결함 탐색 지침은 `investigate-defects.md`, 계약은 대조를 묻지 않는다. 세 교환이 같은 발췌를 보내고 위치 후보는 대조 교환에만, `already_reported`는 관점 교환에만 있다 | REQ-052; REQ-009,010 |
 | TC-852 | 목적 교환이 결과 없이 끝남(`TestComparisonPassEndsWithoutItsResult`): 대조 교환의 호출 실패, 계약 없는 문서 기록 | 실패면 task는 결함 탐색 결과로 수락되고 `contract_comparison_pass_unavailable`과 `passes`의 `failed`가 남는다. 계약이 없으면 `not_sent`·`no_contracts`이고 한계가 없다 | REQ-052; REQ-013 |
-| TC-853 | 관점 교환의 복구와 중복(`TestSplitAndPerspectivesInOneInvestigation`) | 형식이 틀린 첫 답은 복구 요청을 받고, 이미 보고한 후보와 같은 줄을 인용한 후보는 verify 전에 빠지며 센다(돌려받음 2, 뺌 1, 넘김 1). 남은 후보는 `investigate_2`로 verify에 간다 | REQ-052; REQ-010 |
-| TC-854 | 목적 교환의 호출 몫(`TestPurposeCallBounds`) | 목적 키의 상한은 2, 첫 교환은 3이다. 전체 역할 합은 스위치에 따라 15·17·19이고 범위 산출물이 그 값을 기록한다 | REQ-052; REQ-026 |
-| TC-855 | 저장소 지도(`TestRepositoryMapTakesTheRoomLeft`, `TestTrimMap`, `TestMapDeclarations`) | 발췌가 범위를 다 싣지 못한 요청에 지도가 남는 자리로 들어가 호출 관계(gateway.go → 부르는 라이브러리 파일)와 싣지 않은 줄의 선언을 보이고, 통째로 실은 파일은 기호를 되풀이하지 않는다. 기록의 바이트가 보낸 지도와 같다. 다듬기는 기호 → 관계 → 파일 순으로 세며 한도 안에 든다. 끄면 요청에 지도도 지침도 없다 | REQ-052; REQ-011 |
-| TC-856 | 스위치의 전달과 분석 입력 키(`codeye`의 `TestReviewOptionsReachTheCallerAndTheInputKey`, `TestReviewOptionAgentArgs`) | 에이전트 인자(Hello)와 서비스 설정 두 길에서 각 스위치가 시도의 caller에 닿고 입력 키를 바꾼다. 끄면 키가 기능 전과 같다. 정렬되지 않은 목록은 아무것도 켜지 않는다 | REQ-052; REQ-012 |
-| TC-857 | 지침 파일(`reviewpack`의 `TestSplitInvestigationKeepsEveryRule`, `TestOptionInstructionsAttachAndDetach`, `TestPerspectivesInstruction`) | `investigate.md`의 모든 문단이 해당하는 쪽 파일에 그대로 있고 결함 찾기 문단은 모두 결함 탐색 파일에 있다. 옵션 파일은 기본 선택에 없고, 붙이고 떼면 선택이 바이트까지 돌아온다 | REQ-052; REQ-027 |
+| TC-853 | 관점 교환의 복구와 중복(`TestSplitAndPerspectivesInOneInvestigation`, `TestPerspectivesDuplicateRule`) | 형식이 틀린 첫 답은 복구 요청을 받고, 이미 보고한 후보의 좁힌 줄과 합집합의 5분의 2 이상 겹치는 후보는 verify 전에 빠지며 센다(돌려받음 2, 뺌 1, 넘김 1). 뺀 후보는 `dropped`에 제목·좁힌 범위·겹친 후보 ID로 남고 `already_reported`는 `lines`를 싣는다. 발췌 전체를 인용한 앞 후보는 아무것도 빼지 않고, 옆 줄·5분의 2 미만은 남으며, 다른 원인이라도 겹치면 빠진다. 남은 후보는 `investigate_2`로 verify에 간다 | REQ-052; REQ-010 |
+| TC-854 | 목적 교환의 호출 몫(`TestPurposeCallBounds`) | 목적 키의 상한은 2, 첫 교환은 3이다. 목적 키는 상한 밖으로 구분되고(`IsPurposeTask`), 범위 산출물은 `whole_run_max_calls` 15와 목적 호출을 뺀 `calls_before_slices`를 기록한다 | REQ-052; REQ-026 |
+| TC-855 | 저장소 지도(`TestRepositoryMapTakesTheRoomLeft`, `TestTrimMap`, `TestMapDeclarations`, `TestMapRelationsPerFileAreBounded`) | 발췌가 범위를 다 싣지 못한 요청에 지도가 남는 자리로 들어가 호출 관계(gateway.go → 부르는 라이브러리 파일)와 싣지 않은 줄의 선언을 보이고, 통째로 실은 파일은 기호를 되풀이하지 않는다. 기록의 바이트가 보낸 지도와 같다. 다듬기는 기호 → 관계 → 파일 순으로 세며 한도 안에 든다. 파일당 관계 32개를 넘으면 나머지를 빼고 `computation_bounded`다. 끄면 요청에 지도도 지침도 없다 | REQ-052; REQ-011 |
+| TC-856 | 스위치의 전달과 분석 입력 키(`codeye`의 `TestReviewOptionsReachTheCallerAndTheInputKey`, `TestReviewOptionAgentArgs`) | 에이전트 인자(Hello)와 서비스 설정 두 길에서 각 스위치가 시도의 caller에 닿고 입력 키를 바꾼다. 끄면 키가 기능 전과 같다. 정렬되지 않았거나 반복·알 수 없는 이름의 Hello 목록은 시작 오류다(`checkHelloOptions`) | REQ-052; REQ-012 |
+| TC-857 | 지침 파일(`reviewpack`의 `TestSplitInvestigationKeepsEveryRule`, `TestOptionInstructionsAttachAndDetach`, `TestPerspectivesInstruction`) | `investigate.md`의 모든 문단이 해당하는 쪽 파일에 그대로 있고 결함 찾기 문단은 모두 결함 탐색 파일과 관점 파일에 있다(관점 파일에는 강점·대조 규칙이 없다). 관점 파일은 중복 규칙(5분의 2, `lines`, `files`)을 말한다. 옵션 파일은 기본 선택에 없고, 붙이고 떼면 선택이 바이트까지 돌아온다 | REQ-052; REQ-027 |
 | TC-858 | 지침 보충(`review`의 `TestSupplementsAttachByRole`) | 해석·verify·분류·대조 요청에만 해당 파일이 붙고 `pack_files`에 남는다. 환경·문서 요청에는 없다 | REQ-052; REQ-027 |
-| TC-859 | 기록 검사(`record`의 `TestOptionFieldsChecked`) | 정렬된 알려진 이름, 수락된 전체 조사에만 있는 `passes`, 호출과 맞는 수, 결과 없이 끝난 교환에만 붙는 한계, 옵션 없는 지도, 순서·몫을 어긴 목적 호출을 거부한다 | REQ-052; NFR-007 |
+| TC-859 | 기록 검사(`record`의 `TestOptionFieldsChecked`) | 정렬된 알려진 이름, 전체 조사에만 있는 `passes`, 호출과 맞는 수, 뺀 후보 수와 같은 `dropped`(좁힌 줄, 기록의 후보와 맞는 ID), 결과 없이 끝난 교환에만 붙는 한계, 옵션 없는 지도, 분리 없이 또는 한계 없이 센 `out_of_place_comparisons`, 순서·몫을 어긴 목적 호출을 거부한다 | REQ-052; NFR-007 |
 | TC-860 | 보고서(`review`의 `TestAllOptionsReachTheReport`, 예시 `examples/options/`) | `coverage.ai_review.review_options`와 코드 분석 절의 수(교환·지도·보충)가 기록과 같고, 목적 호출은 `review.investigate` 아래 보인다. Markdown·HTML에 "비교 후보 설정"이 있다. 생성기는 34다 | REQ-052; REQ-013 |
-| TC-861 | 리허설 도구(`scripts/test_fake_model_upstream.py`, `scripts/test_quality_eval.py`와 그 안의 `RegressionPilotCoverageTests`) | 가짜 upstream이 목적마다 다른 유효한 답(관점 교환은 첫 답 거부 뒤 복구, 중복 후보 하나)을 내고, 평가 runner의 팔이 네 스위치를 설정으로 고르며 호출 추정이 목적마다 2회를 더한다. 파일럿은 같은 이름의 환경변수로 켠다 | REQ-052; REQ-027 |
+| TC-861 | 리허설 도구(`scripts/test_fake_model_upstream.py`, `scripts/test_quality_eval.py`와 그 안의 `RegressionPilotCoverageTests`) | 가짜 upstream이 목적마다 다른 유효한 답(대조 교환과 관점 교환은 첫 답 거부 뒤 복구, 관점 교환은 중복 후보 하나)을 내고, 평가 runner의 팔이 네 스위치를 설정으로 고르며 호출 추정이 목적마다 상한 2회·기대 1회를 더한다. 이력의 batch가 이미 돌린 교환은 더하지 않는다. 파일럿은 같은 이름의 환경변수로 켠다 | REQ-052; REQ-027 |
+| TC-862 | 목적 호출은 상한 밖(`review`의 `TestPurposeCallsAreOutsideTheCeiling`, `TestPurposeSwitchesKeepTheDefaultsAdmission`) | 장부가 있든 없든 목적 호출은 상한이 다 차도 자기 몫까지 승인되고 slot의 남은 호출을 줄이지 않는다. slot·단서 후속 조사·분류 slot이 상한에 막히는 사례 셋에서, 상한마다 두 목적 교환(각 2회)을 켠 실행이 전체 조사 밖의 모든 task를 끈 실행과 같은 상태·사유로 끝내고 상한에 센 호출 수가 같다. 상한은 그 범위에서 실제로 묶인다 | REQ-052; REQ-026 |
+| TC-863 | 결함 탐색 답의 대조(`review`의 `TestDefectExchangeComparisonsAreLeftOut`) | 분리한 결함 탐색 답에 대조와 `contract_probe`가 있으면 버리고 센다(`out_of_place_comparisons`, `contract_comparisons_out_of_place`). 답은 수락되고, 다른 이유로 보낸 복구는 그 필드를 이름 댄다 | REQ-052; REQ-013 |
+| TC-864 | 목적 교환 중의 끝(`review`의 `TestCancelDuringAPurposeExchangeKeepsTheRecord`, `record`의 `TestOptionFieldsChecked`) | 목적 교환 중에 취소되면 실패 기록이 남고 수락한 교환과 취소된 교환(`failed`, `cancelled`)을 `passes`에 담으며 수락 호출은 `result_discarded`다. `review_record_failed`가 없다 | REQ-052; NFR-007 |
+| TC-865 | 팔의 증명(`scripts/test_quality_eval.py`의 `test_rows_carry_the_review_options_and_the_ceilings_limits`, `test_option_digests_pin_the_calls_of_the_comparison_candidates`) | 행이 보고서의 스위치·수와 상한·slot 한도가 뺀 것(`review_limits`)을 싣는다. 기록의 스위치가 팔과 다르면 무효(`review_options_mismatch`)다. 스위치를 켠 고정 digest 검사는 역할·목적·전체 조사 여부별 선택만 받고, 늘 붙는 파일이 빠진 선택과 역할 지침이 없는 선택을 거부한다 | REQ-052; REQ-027 |
+| TC-866 | 보충 지침과 출력 계약(`review`의 `TestSupplementsAskOnlyWhatTheContractCarries`) | 보충 지침이 이름 대는 출력 필드는 그 지침이 붙는 모든 요청의 계약에 있다. 대조 형식 지침은 `reason`과 `code_evidence_ids`로 부분 일치를 말한다 | REQ-052; REQ-027 |
+| TC-867 | 지도에 보이지 않는 파일(`review`의 `TestMapLeavesUnshownFilesOut`) | 비밀값 선별이 보류한 파일, 읽었다고 보이지 않은 파일, 민감한 글이 든 파일은 경로·기호·관계 없이 `hidden_files`로만 센다. 저장소 설정이 뺀 파일은 이름도 수도 없다 | REQ-052; REQ-011 |
+| TC-868 | 지도의 민감한 이름(`review`의 `TestMapNamesSkipCredentialShapedNames`) | 시험 중에 조립한 자격증명 모양의 이름은 선언·관계 이름으로 나오지 않고 같은 파일의 다른 이름은 남는다 | REQ-052; NFR-007 |
+| TC-869 | 보충 복구 항목 수(`review`의 `TestContractFollowupPreservesPriorOnBudgetOrInvalidOutput`의 "supplement repair items counted as sent") | `supplement_repair_items`는 실제로 보낸 복구 요청에 들어간 보충 항목 수와 같다 | REQ-052; REQ-013 |
 
 ## 평가
 
@@ -991,7 +999,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~689, TC-710~719, TC-800~819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
-| REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~861 |
+| REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32 |
 | NFR-004,005 | REPORT | TC-26, [UI 성능](#고위험-시나리오) |

@@ -57,11 +57,21 @@ func TestReviewOptionsReachTheCallerAndTheInputKey(t *testing.T) {
 				t.Fatalf("an attempt the caller did not prepare has options %v", got)
 			}
 		}
-		// A list the supervisor could not have written turns nothing on.
-		bad := *base
-		bad.ModelReviewOptions = []string{"repository_map", "investigation_split"}
-		if got := workerModel(&bad).Options; got != (opencode.ReviewOptions{}) {
-			t.Fatalf("an unsorted list turned options on: %+v", got)
+		// A list the supervisor could not have written stops the worker at
+		// its hello: never a run whose switches silently did not take effect.
+		for _, list := range [][]string{{"repository_map", "investigation_split"}, {"repository_map", "repository_map"}, {"wider_scope"}} {
+			bad := *base
+			bad.ModelReviewOptions = list
+			if err := checkHelloOptions(&bad); err == nil {
+				t.Fatalf("the hello list %v was accepted", list)
+			}
+		}
+		for _, list := range [][]string{nil, opencode.OptionNames} {
+			ok := *base
+			ok.ModelReviewOptions = list
+			if err := checkHelloOptions(&ok); err != nil {
+				t.Fatalf("the hello list %v: %v", list, err)
+			}
 		}
 	})
 	t.Run("service configuration", func(t *testing.T) {
@@ -103,7 +113,9 @@ func TestReviewOptionsReachTheCallerAndTheInputKey(t *testing.T) {
 // order of the names, and none when all are off.
 func TestReviewOptionAgentArgs(t *testing.T) {
 	m := &instance.ResolvedModel{OpenCode: "/opt/opencode", ID: "anthropic/claude-sonnet-5-5", Timeout: opencode.DefaultTimeout}
-	if args := resolvedModelArgs(m); slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "investigation") || strings.Contains(a, "map") || strings.Contains(a, "supplements") }) {
+	if args := resolvedModelArgs(m); slices.ContainsFunc(args, func(a string) bool {
+		return strings.Contains(a, "investigation") || strings.Contains(a, "map") || strings.Contains(a, "supplements")
+	}) {
 		t.Fatalf("options off: %v", args)
 	}
 	m.Review = opencode.ReviewOptions{InvestigationSplit: true, InvestigationPerspectives: true, RepositoryMap: true, ReviewSupplements: true}

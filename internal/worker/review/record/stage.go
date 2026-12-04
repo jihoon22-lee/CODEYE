@@ -268,7 +268,11 @@ type Record struct {
 	SupplementTrimmed int            `json:"supplement_trimmed_excerpts,omitempty"`
 	// SupplementRepairItems counts the repair items review_supplements
 	// named in a contract follow-up's rejected outputs.
-	SupplementRepairItems int      `json:"supplement_repair_items,omitempty"`
+	SupplementRepairItems int `json:"supplement_repair_items,omitempty"`
+	// OutOfPlaceComparisons counts the contract comparisons and probe a
+	// split investigation's defect exchange answered although its contract
+	// asks for none: left out, with LimComparisonsOutOfPlace.
+	OutOfPlaceComparisons int      `json:"out_of_place_comparisons,omitempty"`
 	Limitations           []string `json:"limitations"`
 	Calls                 []Call   `json:"calls"`
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -242,9 +243,12 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 
 // roleStage is one role run of the review.
 type roleStage struct {
-	h   Handler
-	ctx context.Context
-	j   analysis.Job
+	// sending, when set, is told each request the exchange sends, just
+	// before the call.
+	sending func()
+	h       Handler
+	ctx     context.Context
+	j       analysis.Job
 	// full is the job as the analyzers ran it when j is its review view
 	// (nil: j itself).
 	full   *analysis.Job
@@ -572,6 +576,9 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		if r := s.reserveCall(); r != nil {
 			return end(*r, limRepairNotSent)
 		}
+		if s.sending != nil {
+			s.sending()
+		}
 		reply := s.h.Caller.Review(s.ctx, s.runner, q)
 		call := s.recordCall(reply, size, first+attempt)
 		call.Purpose = s.purpose
@@ -685,10 +692,10 @@ func (s *roleStage) reserveCall() *analysis.TaskResult {
 	if s.slice != nil || s.role == record.StageContract {
 		reserve += s.triageHold()
 	}
-	// A purpose exchange of the whole-run investigation leaves the
-	// interpretation and the verification their worst case.
+	// A purpose exchange of the whole-run investigation is outside the
+	// ceiling (record.IsPurposeTask): only its own bound applies.
 	if s.purpose != "" {
-		reserve += record.TaskMaxCalls(record.StageInterpret) + record.TaskMaxCalls(record.StageVerify)
+		return s.callResult(s.callsBelow(math.MaxInt, true))
 	}
 	return s.callResult(s.callsBelow(s.h.maxCalls(s.j.Scope)-reserve, true))
 }
@@ -726,6 +733,11 @@ func (s *roleStage) noteExecutionClaim(c record.Call) {
 // in a failed record; model content is quarantined (not kept).
 func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 	r := s.rec
+	if s.purpose != "" {
+		// A purpose exchange ending the stage (cancelled) is recorded as a
+		// pass without its result, so the record accounts for its calls.
+		r.Passes, r.Limitations = endedPass(r, s.purpose, res.Reason)
+	}
 	r.Limitations = s.screenLimitation(r.Limitations)
 	r.Outcome, r.FailureReason = record.OutcomeFailed, res.Reason
 	if !record.ValidCode(r.FailureReason) {

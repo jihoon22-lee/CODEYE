@@ -232,10 +232,11 @@ func (c sectionContext) ledger() *ReviewLedger {
 	}
 	sent := sentPaths(c.states, moduleKeys, false)
 
-	// Calls: those before the slices as the scope artifact counted them (the
-	// attempt's own counter, failed whole-run calls included), else the
-	// whole-run records; then every slice task's record. A task that may have
-	// called without a usable record leaves the count unknown.
+	// Calls: those the ceiling bounds. First those before the slices as the
+	// scope artifact counted them (the attempt's own counter, failed
+	// whole-run calls included), else the whole-run records; then every
+	// slice task's record. A task that may have called without a usable
+	// record leaves the count unknown.
 	calls, callsKnown := 0, true
 	bytes, bytesKnown := 0, true
 	doc := scopeState.scope
@@ -262,7 +263,9 @@ func (c sectionContext) ledger() *ReviewLedger {
 					continue
 				}
 				bytes += call.RequestBytes
-				if (!whole || doc == nil) && call.RequestDigest != "" {
+				// The purpose exchanges' calls are outside the ceiling
+				// (record.IsPurposeTask); the options counts list them.
+				if (!whole || doc == nil) && call.RequestDigest != "" && call.Purpose == "" {
 					calls++
 				}
 			}
@@ -603,10 +606,11 @@ func validateLedger(r Report, x *rules) error {
 		return invalidf("ledger budget is invalid")
 	}
 	// A listed call without a request (model_not_configured and the other
-	// outcomes of a call that was never sent) is not one the ledger counts.
+	// outcomes of a call that was never sent) is not one the ledger counts,
+	// nor is a purpose exchange's call, which the ceiling does not bound.
 	sent := 0
 	for _, c := range r.Coverage.ReviewCalls {
-		if c.RequestDigest != "" {
+		if c.RequestDigest != "" && c.Purpose == "" {
 			sent++
 		}
 	}

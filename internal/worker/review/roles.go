@@ -1166,6 +1166,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	var cite *citer
 	var leads []record.Lead
 	var leadsOmitted bool
+	var outOfPlace int
 	parse := func(raw json.RawMessage) []string {
 		issues = nil
 		var out struct {
@@ -1178,11 +1179,25 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		if errs := decodeOutput(raw, &out, "candidates"); errs != nil {
 			return errs
 		}
-		if split && (len(out.ContractComparisons) > 0 || (len(out.ContractProbe) > 0 && string(out.ContractProbe) != "null")) {
-			// The defect exchange's contract has no comparisons.
-			return []string{"output_schema_invalid"}
-		}
+		// The defect exchange's contract has no comparisons: any it answers
+		// are left out at once, named in a repair sent for another fault,
+		// and counted; they never fail the exchange.
 		var f outputFaults
+		dropped := 0
+		if split {
+			for i := range out.ContractComparisons {
+				f.issues = append(f.issues, itemIssue{List: "contract_comparisons", Index: i + 1, Field: "contract_comparisons", Error: record.ErrComparisonOutOfPlace})
+			}
+			dropped = len(out.ContractComparisons)
+			if len(out.ContractProbe) > 0 && string(out.ContractProbe) != "null" {
+				f.issues = append(f.issues, itemIssue{List: "contract_probe", Index: 1, Field: "contract_probe", Error: record.ErrComparisonOutOfPlace})
+				dropped++
+			}
+			if dropped > 0 {
+				f.reject(record.ErrComparisonOutOfPlace)
+			}
+			out.ContractComparisons, out.ContractProbe = nil, nil
+		}
 		reply := newCiter(s.j.Snapshot.Digest, sent, docEv, s.explored, removedSent)
 		var list []record.Candidate
 		// keptAs maps an output candidate's 1-based position to the ID it
@@ -1243,7 +1258,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		issues = f.issues
 		errs := s.outcome(&f)
 		if len(errs) == 0 {
-			candidates, strengths, comparisons, cite, outputLims = list, supported, kept, reply, f.lims
+			candidates, strengths, comparisons, cite, outputLims, outOfPlace = list, supported, kept, reply, f.lims, dropped
 			strengthsOmitted = len(supported) != len(out.Strengths)
 			leads, leadsOmitted = s.checkLeads(out.Leads, offered, reply, keptAs)
 			probe, probeObservation = selectContractProbe(out.ContractProbe, navigation, comparisons, in)
@@ -1257,6 +1272,10 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		return *r
 	}
 	s.rec.Candidates, s.rec.Strengths, s.rec.ContractComparisons = candidates, strengths, comparisons
+	if outOfPlace > 0 {
+		s.rec.OutOfPlaceComparisons = outOfPlace
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimComparisonsOutOfPlace)
+	}
 	if cite != nil {
 		var ids [][]string
 		for _, c := range candidates {

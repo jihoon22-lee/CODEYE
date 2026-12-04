@@ -10,7 +10,7 @@
   "builder": {
     "id": "codeye-report",
     "version": "34",
-    "input_digest": "aed52c2adbd96f4fdb81f725993c8a123017db60ffe3db608b10aa216426ade1",
+    "input_digest": "572ccfcd4c65b2241d13946d00488ade3b4e01c789f29ddb424004020f8e0f89",
     "result_manifest_artifact_id": null
   },
   "export": {
@@ -88,8 +88,8 @@
         "purpose": "contract_comparisons",
         "model": "fake/scripted",
         "opencode_version": "1.19.5",
-        "pack_sha256": "f8ad94d8cf3a7c9257a5bcd0c96f5548c9f4eb9f9a2e9e3439af54c24e794a61",
-        "request_sha256": "74fa2b296a5aeffcb6be6a5c3a4ef2e847c4778246f7fe67c2a1711ad905d4b3",
+        "pack_sha256": "a0e949696b6546664044700725dcc3cd8f8615c78d8a91b3016bf2f6ebbc7313",
+        "request_sha256": "63776e88f1c8656efceae4672b44b9fef9b45cabb00c0aeb4fae3c88ba07483a",
         "outcome": "accepted",
         "pack_id": "review",
         "pack_version": "2.14.0",
@@ -100,8 +100,8 @@
         "purpose": "defect_perspectives",
         "model": "fake/scripted",
         "opencode_version": "1.19.5",
-        "pack_sha256": "01c7325d42e93817f2cfd1532d30c686556e802bf3c7e90c68b35679f9f49d1c",
-        "request_sha256": "53840e0596b6934fa5b6afd8411dd3553031d032a15e2627c695765b1c832a42",
+        "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
+        "request_sha256": "5281b6ae67846e7646b2c230a0379f8ee4df0f7e37bc5ab26e2c1c22e3e4dead",
         "outcome": "output_rejected",
         "pack_id": "review",
         "pack_version": "2.14.0",
@@ -112,8 +112,8 @@
         "purpose": "defect_perspectives",
         "model": "fake/scripted",
         "opencode_version": "1.19.5",
-        "pack_sha256": "01c7325d42e93817f2cfd1532d30c686556e802bf3c7e90c68b35679f9f49d1c",
-        "request_sha256": "642e47cb75644f1e845edb139cbb2cb96e4c6b1aa462d0eb9f3e90ee4193397e",
+        "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
+        "request_sha256": "8aba84eb1369e6471e98e607046f7a14c79f17ee349b1e252e54a51157912aa0",
         "outcome": "accepted",
         "pack_id": "review",
         "pack_version": "2.14.0",
@@ -135,7 +135,7 @@
         "model": "fake/scripted",
         "opencode_version": "1.19.5",
         "pack_sha256": "6af7cb357150a367265d465aefcdac821ca28afd16d5b01c8b570933137bf4a0",
-        "request_sha256": "7272422cc8ae6f09da4dd1a2a0a14a5ed2613dfced0a5831249661d3b497b95b",
+        "request_sha256": "9f9d764916af47df7125c1c26d87af043ce0adf995f4cccd0588fff8119126be",
         "outcome": "accepted",
         "pack_id": "review",
         "pack_version": "2.14.0",
@@ -5140,7 +5140,7 @@
       "task_key": null,
       "role": "result_manifest",
       "media_type": "application/vnd.codeye.result-manifest+json",
-      "sha256": "d7973da18757e5cad4f72e2d3ba9b717db6184de8c497b60f3c83c3a6f488134",
+      "sha256": "2eefd531627f2dd38be42efda9323d0be783f45228cccb622ca13e1267046311",
       "size_bytes": 76018,
       "decoder": null
     },
@@ -5680,8 +5680,8 @@
       "task_key": "review.investigate",
       "role": "other",
       "media_type": "application/vnd.codeye.review+json",
-      "sha256": "1ba4480b9798bf221e66b025b56bb970da79c2b8f1414e6a68a85841fc1ffbf6",
-      "size_bytes": 6695,
+      "sha256": "c0d4e7f10495505f3ad09b30b84df44971c92c2c9de0bf29731f4d5b1609d8f6",
+      "size_bytes": 7017,
       "decoder": "application/vnd.codeye.review+json;schema_version=0.9"
     },
     {
@@ -5698,8 +5698,8 @@
       "task_key": "review.verify",
       "role": "other",
       "media_type": "application/vnd.codeye.review+json",
-      "sha256": "08a16e657e3d76d978852b69ba170b75f4baf4d5ce834c4e7bea6fa66773a6f2",
-      "size_bytes": 6492,
+      "sha256": "aa9da7d4a778da0677e3bc4db71349911307f126f8a860f0991932680b7a9f77",
+      "size_bytes": 6646,
       "decoder": "application/vnd.codeye.review+json;schema_version=0.7"
     },
     {
@@ -5707,7 +5707,7 @@
       "task_key": "review.scope",
       "role": "other",
       "media_type": "application/vnd.codeye.review-scope+json",
-      "sha256": "7ad155672af7e9ba2775d7121c4af74bd6dfb78ef5249165a9fd67bbcea19c5c",
+      "sha256": "ade1da8819924cfebf4d830939f662dfde8e7605bb0cb13a1240c02c4b60131b",
       "size_bytes": 8222,
       "decoder": "application/vnd.codeye.review-scope+json;schema_version=0.3"
     },
@@ -5716,7 +5716,7 @@
       "task_key": "review.investigate.s001",
       "role": "other",
       "media_type": "application/vnd.codeye.review+json",
-      "sha256": "f1865e38a201c8f59aa6a8f89f29b38c44d11d32a078d292e27908905b6228d3",
+      "sha256": "00dfc270f9bffc018e72c7ddd88a020a6f5114ce1a3ed3bcebd2f4d12ff49848",
       "size_bytes": 3618,
       "decoder": "application/vnd.codeye.review+json;schema_version=0.7"
     },
@@ -5725,7 +5725,7 @@
       "task_key": "review.investigate.s002",
       "role": "other",
       "media_type": "application/vnd.codeye.review+json",
-      "sha256": "769514254af87b9d519796739b8c7855dd3d33f4887566323477a3b7b135330e",
+      "sha256": "9629158d9fb836e3b68464dc4aa95ef5af9b831ae45901e57b2c717170d9c380",
       "size_bytes": 3618,
       "decoder": "application/vnd.codeye.review+json;schema_version=0.7"
     },
@@ -5734,7 +5734,7 @@
       "task_key": "review.investigate.s003",
       "role": "other",
       "media_type": "application/vnd.codeye.review+json",
-      "sha256": "ef3a114512dbde6e725e05d24f7d6d5e971a2ed76c8dfeda2c57a8c7e71bdebd",
+      "sha256": "bff81ea8d5d0eea3eb3bbf3fbc5a2cfd0790f9cae8f1a8cfdd71a61b97f5d58b",
       "size_bytes": 3618,
       "decoder": "application/vnd.codeye.review+json;schema_version=0.7"
     },
@@ -5901,11 +5901,10 @@
       "disposition": "open",
       "conditions": [
         {
-          "statement": "svc/b 결제 호출을 Forward로 감싸는 경우",
+          "statement": "호출이 실패한 뒤 다시 호출되는 경우",
           "status": "assumed",
           "evidence_ids": [
-            "ev_00a54b82fbf2aaac5c13e1d5",
-            "ev_70e1ce7cb297d57dcd1add5c"
+            "ev_942f4f68a86e8e6a9bd9dd61"
           ]
         }
       ],
@@ -5915,13 +5914,7 @@
           "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
           "path": "gateway.go",
           "start_line": 1,
-          "end_line": 21
-        },
-        {
-          "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
-          "path": "README.md",
-          "start_line": 1,
-          "end_line": 9
+          "end_line": 3
         }
       ],
       "claims": [
@@ -5929,51 +5922,36 @@
           "assertion": "Forward가 결제 호출에도 재시도를 적용할 수 있음",
           "kind": "inferred",
           "evidence_ids": [
-            "ev_00a54b82fbf2aaac5c13e1d5",
-            "ev_70e1ce7cb297d57dcd1add5c"
+            "ev_942f4f68a86e8e6a9bd9dd61"
           ]
         },
         {
-          "assertion": "Forward의 반복문이 실패한 호출을 다시 보낸다.",
+          "assertion": "오류 경로에서 상태를 되돌리지 않는다.",
           "kind": "inferred",
           "evidence_ids": [
-            "ev_00a54b82fbf2aaac5c13e1d5",
-            "ev_70e1ce7cb297d57dcd1add5c"
+            "ev_942f4f68a86e8e6a9bd9dd61"
           ]
         },
         {
           "assertion": "실패 처리 방식이 모듈 안내와 다를 수 있다.",
           "kind": "inferred",
           "evidence_ids": [
-            "ev_00a54b82fbf2aaac5c13e1d5"
+            "ev_942f4f68a86e8e6a9bd9dd61"
           ]
         }
       ],
       "evidence": [
         {
-          "id": "ev_00a54b82fbf2aaac5c13e1d5",
+          "id": "ev_942f4f68a86e8e6a9bd9dd61",
           "kind": "code",
           "description": "고정 스냅샷의 code 발췌 위치",
           "location": {
             "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
             "path": "gateway.go",
             "start_line": 1,
-            "end_line": 21
+            "end_line": 3
           },
           "blob_sha256": "0ed85dfef219b740b9c53bada39dc41b1558a80396b435ba2b561943724c7e16",
-          "excerpt_omitted": "excerpt_not_stored"
-        },
-        {
-          "id": "ev_70e1ce7cb297d57dcd1add5c",
-          "kind": "document",
-          "description": "고정 스냅샷의 document 발췌 위치",
-          "location": {
-            "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
-            "path": "README.md",
-            "start_line": 1,
-            "end_line": 9
-          },
-          "blob_sha256": "cb8e4c2940c4429f22db9ad7b760e6b0adc48f82d0129177fe406c8da145bd3d",
           "excerpt_omitted": "excerpt_not_stored"
         }
       ],
@@ -5981,7 +5959,7 @@
       "observation_ids": [],
       "fingerprint": "fp2:6f4177afb6ff7dfb15b25b067e5e973e4977edf4329b9ef5b4170f14cfcf10cb",
       "recommendation": {
-        "summary": "결제 경로에서는 재시도를 끈다.",
+        "summary": "오류 경로에서 상태를 정리한다.",
         "tradeoffs": []
       },
       "verification": [
@@ -7424,7 +7402,7 @@
     ],
     "calls": 15,
     "accepted_calls": 8,
-    "request_bytes": 627278,
+    "request_bytes": 632399,
     "exposed_files": 27,
     "inventory_files": 30,
     "finding_ids": [
@@ -7441,8 +7419,8 @@
       },
       "max_calls": 99,
       "max_request_bytes": 80000,
-      "calls_used": 15,
-      "request_bytes_sent": 627278,
+      "calls_used": 12,
+      "request_bytes_sent": 632399,
       "status": "overview_only",
       "modules": [
         {

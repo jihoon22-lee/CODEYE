@@ -12,8 +12,10 @@ func TestOptionFieldsChecked(t *testing.T) {
 	call := func(purpose, outcome string) Call { return Call{Purpose: purpose, Outcome: outcome} }
 	base := func() Record {
 		return Record{Stage: StageInvestigate, Outcome: OutcomeAccepted, ReviewOptions: []string{OptionInvestigationPerspectives, OptionInvestigationSplit},
-			Calls:       []Call{call("", OutcomeAccepted), call(ContractComparisonsPurpose, OutcomeAccepted), call(DefectPerspectivesPurpose, "rejected"), call(DefectPerspectivesPurpose, OutcomeAccepted)},
-			Passes:      []Pass{{Purpose: ContractComparisonsPurpose, State: PassAccepted, Calls: 1}, {Purpose: DefectPerspectivesPurpose, State: PassAccepted, Calls: 2, Returned: 2, Duplicates: 1, Kept: 1}},
+			Calls: []Call{call("", OutcomeAccepted), call(ContractComparisonsPurpose, OutcomeAccepted), call(DefectPerspectivesPurpose, "rejected"), call(DefectPerspectivesPurpose, OutcomeAccepted)},
+			Passes: []Pass{{Purpose: ContractComparisonsPurpose, State: PassAccepted, Calls: 1}, {Purpose: DefectPerspectivesPurpose, State: PassAccepted, Calls: 2, Returned: 2, Duplicates: 1, Kept: 1,
+				Dropped: []DroppedCandidate{{Title: "same lines", Ranges: []CitedRange{{Path: "a.go", StartLine: 4, EndLine: 6, Narrowed: true}}, Matched: "c1"}}}},
+			Candidates:  []Candidate{{ID: "c1"}},
 			Limitations: []string{}}
 	}
 	if err := checkOptions(base()); err != nil {
@@ -21,6 +23,21 @@ func TestOptionFieldsChecked(t *testing.T) {
 	}
 	if err := checkPurposeCalls(base()); err != nil {
 		t.Fatal(err)
+	}
+	// TC-864: a stage that failed or was cancelled after its passes keeps
+	// them, its accepted calls then result_discarded, with the exchange in
+	// progress as a pass without its result.
+	failed := base()
+	failed.Outcome, failed.Candidates = OutcomeFailed, nil
+	failed.Calls = []Call{call("", OutcomeDiscarded), call(ContractComparisonsPurpose, OutcomeDiscarded), call(DefectPerspectivesPurpose, "cancelled")}
+	failed.Passes = []Pass{failed.Passes[0], {Purpose: DefectPerspectivesPurpose, State: PassFailed, Reason: "cancelled", Calls: 1}}
+	failed.Limitations = []string{PassLimitation(DefectPerspectivesPurpose)}
+	if err := checkOptions(failed); err != nil {
+		t.Fatal(err)
+	}
+	failed.Outcome = OutcomeAccepted
+	if checkOptions(failed) == nil {
+		t.Fatal("an accepted record with discarded calls")
 	}
 	bad := map[string]func(*Record){
 		"unsorted options":        func(r *Record) { r.ReviewOptions = []string{OptionInvestigationSplit, OptionInvestigationPerspectives} },
@@ -41,6 +58,19 @@ func TestOptionFieldsChecked(t *testing.T) {
 		"passes on a slice":        func(r *Record) { r.Slice = &SliceRef{Key: "s001"} },
 		"map without its option":   func(r *Record) { r.RepositoryMap = &RepositoryMap{State: MapNotNeeded} },
 		"trimmed without its code": func(r *Record) { r.SupplementTrimmed = 2 },
+		"duplicate not recorded":   func(r *Record) { r.Passes[1].Dropped = nil },
+		"dropped matches nothing": func(r *Record) {
+			r.Passes[1].Dropped = []DroppedCandidate{{Title: "x", Ranges: r.Passes[1].Dropped[0].Ranges, Matched: "c9"}}
+		},
+		"dropped on a whole window": func(r *Record) {
+			r.Passes[1].Dropped = []DroppedCandidate{{Title: "x", Ranges: []CitedRange{{Path: "a.go", StartLine: 1, EndLine: 40}}, Matched: "c1"}}
+		},
+		"out-of-place, no limit": func(r *Record) { r.OutOfPlaceComparisons = 2 },
+		"out-of-place without split": func(r *Record) {
+			r.ReviewOptions, r.Passes, r.Calls = []string{OptionInvestigationPerspectives}, r.Passes[1:], slicesDel(r.Calls, 1)
+			r.OutOfPlaceComparisons = 1
+			r.Limitations = []string{LimComparisonsOutOfPlace}
+		},
 	}
 	for name, edit := range bad {
 		r := base()

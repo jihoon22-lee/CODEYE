@@ -586,30 +586,30 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 ### 조사 분리
 
 - 전체 조사 task(`review.investigate`) 하나 안의 두 교환이다. slot 조사는 대조를 내지 않으므로 바뀌지 않는다.
-- 결함 탐색 교환은 지금의 전체 조사 입력(같은 코드 선별·순서·크기 규칙, 문서·환경 인계, PR 변경 내용, 단서 제안)을 받고 역할 지침 `investigate.md` 대신 `investigate-defects.md`를 쓴다. 계약은 후보·강점·단서뿐이다. 대조나 `contract_probe`를 내면 형식 오류다.
+- 결함 탐색 교환은 지금의 전체 조사 입력(같은 코드 선별·순서·크기 규칙, 문서·환경 인계, PR 변경 내용, 단서 제안)을 받고 역할 지침 `investigate.md` 대신 `investigate-defects.md`를 쓴다. 계약은 후보·강점·단서뿐이다. 답에 대조나 `contract_probe`가 있으면 플랫폼은 그것만 버리고 답을 받는다(`contract_comparison_out_of_place`, 한계 `contract_comparisons_out_of_place`, 버린 수는 기록의 `out_of_place_comparisons`). 다른 이유로 복구를 보내면 복구 항목이 그 필드 이름을 적는다.
 - 문서 대조 교환은 결함 탐색이 수락되고 수락된 문서 기록에 계약이 있을 때만 보낸다. 결함 탐색과 같은 발췌·문서·환경·변경 내용에 위치 후보를 더해 보내고(단서 제안과 지도는 없다) `investigate-contracts.md`를 쓴다. 계약은 대조와 `contract_probe`뿐이다. 같은 발췌를 보내므로 `review.contract`의 새 구현 근거 검사(`inv.Evidence`)가 분리하지 않을 때와 같은 범위를 본다.
 - 두 파일은 `investigate.md`의 문단을 그대로 나눈다. 시험이 `investigate.md`의 모든 문단이 해당하는 쪽 파일에 있고, 결함 찾기 문단이 모두 결함 탐색 파일에 있음을 고정한다(TC-857). `investigate.md`는 바뀌지 않는다.
 
 ### 관점별 두 번째 결함 탐색
 
-- 첫 교환(분리하면 결함 탐색, 아니면 전체 조사)이 수락된 뒤, 분리하면 문서 대조 뒤에 보내는 교환이다. 같은 발췌·문서·환경·변경 내용에 `already_reported`(첫 교환의 후보마다 순번, 제목, 인용한 코드 줄의 경로와 범위)를 더한다. 지침은 `investigate-perspectives.md`이고 관점은 오류 처리·자원 수명·동시성·경계와 영역 표에서만 온다. 새로 보고할 것이 없으면 빈 목록이 정상 답이다.
+- 첫 교환(분리하면 결함 탐색, 아니면 전체 조사)이 수락된 뒤, 분리하면 문서 대조 뒤에 보내는 교환이다. 같은 발췌·문서·환경·변경 내용에 `already_reported`(첫 교환의 후보마다 순번, 제목, 좁힌 줄 `lines`, 발췌 전체로 인용한 파일 `files`)를 더한다. 지침은 `investigate-perspectives.md`이고 관점은 오류 처리·자원 수명·동시성·경계와 영역 표에서만 온다. 이 파일은 결함 탐색 지침의 결함 찾기 규칙을 그대로 담는다(TC-857). 새로 보고할 것이 없으면 빈 목록이 정상 답이다.
 - 상한은 4와 (16 − 첫 교환의 후보 수) 가운데 작은 값이다. 0이면 보내지 않는다(`candidate_limit_reached`).
-- 플랫폼은 인용한 코드 줄이 이미 보고한 후보의 인용 줄과 같은 파일에서 겹치는 후보를 verify 전에 빼고 센다. 조사 단계의 후보에는 분류가 없어 분류는 보지 않는다. 남은 후보는 `investigate_<n>` 번호를 이어 받고 verify로 간다. verify 요청은 그만큼 커진다.
+- 중복은 보고서의 같은 결함 접기와 같은 줄 기준이다([결정 A108](DECISIONS.md), `record.NarrowedOverlap`). 범위를 따로 단 인용이나 한 줄 발췌로 가리킨 좁힌 줄이 이미 보고한 후보의 좁힌 줄과 같은 파일에서 겹치고 겹친 줄이 두 후보의 좁힌 줄 합집합의 5분의 2 이상이면 verify 전에 뺀다. 발췌 전체 인용은 기준에 들지 않는다. 조사 단계의 후보에는 분류가 없어 A108의 같은 분류 조건은 쓰지 않는다(A118 3). 뺀 후보는 `passes`의 `dropped`에 제목, 인용 범위, 겹친 앞 후보 ID로 남고 보고서가 수를 보인다(TC-853). 좁힌 줄이 겹치지 않는 같은 원인의 후보는 남아 verify와 보고서의 접기가 다룬다. 남은 후보는 `investigate_<n>` 번호를 이어 받고 verify로 간다. verify 요청은 그만큼 커진다.
 - slot 조사에는 하지 않는다(slot마다 2회가 늘어 승인되는 slot이 준다).
 
 ### 목적 교환의 호출과 실패
 
-- 목적 교환(`purpose: contract_comparisons`·`defect_perspectives`)은 task 안에서 attempt 번호를 잇고, 각각 요청과 형식 복구나 재시도 하나로 2회(`record.PurposeMaxCalls`)까지 쓴다. 호출 장부에는 `review.investigate/<purpose>`로 따로 세므로 첫 교환의 3회를 가져가지 않는다. 전체 역할의 호출 합은 15, 17(목적 하나), 19(둘)이고 범위 산출물의 `whole_run_max_calls`가 그 값을 기록한다(TC-854). 후속 조사 입장은 그 합에서 verify 몫을 뺀다.
-- 목적 교환은 뒤의 해석·verify 몫 6회를 남길 수 있을 때만 보낸다. 호출 상한의 최소값 15는 그대로다.
-- 목적 교환이 거부(복구 뒤에도)·호출 실패·호출 몫 없음(`call_budget`)·입력 크기 초과(`input_too_large`)로 끝나면 task는 첫 교환의 결과로 수락되고 한계 `contract_comparison_pass_unavailable`·`defect_perspectives_pass_unavailable`이 남는다. 계약이 없거나(`no_contracts`) 후보 상한에 닿아(`candidate_limit_reached`) 보내지 않은 것은 실패가 아니다. 취소는 task 취소다.
-- 전체 조사 기록의 `passes`는 목적마다 상태(`accepted`·`rejected`·`failed`·`not_sent`), 이유, 호출 수, 관점 교환이면 돌려받은 후보·중복으로 뺀 후보·남긴 후보 수를 담는다. 돌려받은 수에서 나머지 둘을 뺀 것은 첫 교환과 같은 후보 검사(`checkCandidate`)가 뺀 후보이며 `review_candidate_omitted` 한계로 보인다. 기록 검사는 목적 호출이 수락된 첫 교환 뒤에만, 목적마다 연속으로 2회까지, 대조 → 관점 순으로만 오는지와 `passes`의 수가 호출과 맞는지 확인한다(TC-859).
+- 목적 교환(`purpose: contract_comparisons`·`defect_perspectives`)은 task 안에서 attempt 번호를 잇고, 각각 요청과 형식 복구나 재시도 하나로 2회(`record.PurposeMaxCalls`)까지 쓴다. 호출 장부에는 `review.investigate/<purpose>`로 따로 세므로 첫 교환의 3회를 가져가지 않는다(TC-854).
+- 목적 교환의 호출은 호출 상한 밖이다(`record.IsPurposeTask`). 상한은 스위치를 끈 검토가 쓸 호출을 묶고, 목적 교환은 교환마다 자기 몫 2회로만 묶인다. 그래서 같은 상한에서 slot·단서 후속 조사·문서 계약 후속 검토·분류 slot의 승인과 해석·verify의 자리가 스위치를 끈 실행과 같다(TC-862). 범위 산출물의 `calls_before_slices`와 장부의 `calls_used`는 목적 호출을 세지 않고, `whole_run_max_calls`는 15 그대로다. 목적 호출은 코드 분석 절의 교환별 호출 수와 `review_calls`의 `purpose`로 보인다. run의 모델 호출은 상한보다 많아야 4회 많다([결정 A118](DECISIONS.md) 4).
+- 목적 교환이 거부(복구 뒤에도)·호출 실패·입력 크기 초과(`input_too_large`)로 끝나면 task는 첫 교환의 결과로 수락되고 한계 `contract_comparison_pass_unavailable`·`defect_perspectives_pass_unavailable`이 남는다. 계약이 없거나(`no_contracts`) 후보 상한에 닿아(`candidate_limit_reached`) 보내지 않은 것은 실패가 아니다. 취소는 task 취소이고, 목적 교환 중의 취소나 수락한 교환 뒤 지침 팩을 읽지 못한 실패도 기록을 남긴다. 실패 기록은 그때까지의 `passes`(진행 중이던 교환은 `failed`, 취소면 이유 `cancelled`)와 `result_discarded`로 바꾼 수락 호출을 담는다(TC-864).
+- 전체 조사 기록의 `passes`는 목적마다 상태(`accepted`·`rejected`·`failed`·`not_sent`), 이유, 호출 수, 관점 교환이면 돌려받은 후보·중복으로 뺀 후보·남긴 후보 수와 뺀 후보마다의 `dropped`를 담는다. 돌려받은 수에서 나머지 둘을 뺀 것은 첫 교환과 같은 후보 검사(`checkCandidate`)가 뺀 후보이며 `review_candidate_omitted` 한계로 보인다. 기록 검사는 목적 호출이 수락된 첫 교환 뒤에만, 목적마다 연속으로 2회까지, 대조 → 관점 순으로만 오는지와 `passes`의 수가 호출과 맞는지 확인한다(TC-859).
 - 두 교환은 역할 `investigate`의 모델·effort·출력 상한·제한시간·직접 읽기를 함께 쓴다. `leads_replaced_by_exploration`은 첫 교환의 읽기로만 정한다.
 
 ### 저장소 지도
 
 - 플랫폼이 계산한 결정적 목록이다. 검토 코드 묶음(`codeGroupsFor`)의 파일마다 경로, 모듈, 이 요청이 그 파일을 `whole`·`partial`·`absent`로 실었는지, 배포 코드가 아니면 `path_class`를 적는다. 통째로 싣지 않은 배포 코드 파일은 싣지 않은 줄의 최상위 선언(이름·종류·줄)을 적는다. Go는 표준 파서, 그 밖은 줄 첫 열의 선언 머리를 읽는 고정 키워드 표다. 호출 관계는 단서 해석이 쓰는 호출 연결(`sourceCalls.from`)만 쓴다. 그래서 Go의 같은 package 안 파일 사이 호출과 import 관계는 지도에 없다.
-- 보류. 저장소 설정이 뺀 파일은 나오지 않는다. 비밀값 선별이 보류한 파일, 분석기가 읽었다고 보이지 않은 파일, 민감 경로, 읽기 검사를 통과하지 못한 파일은 경로 없이 `hidden_files` 수로만 센다. 이름은 식별자 검사와 민감값 패턴을 거친다. PR run의 지도는 변경 파일만 담는다.
-- 자리. 지도는 발췌·문서·메모·단서 제안을 맞춘 뒤 남은 자리에만 들어가고 아무것도 밀어내지 않는다. 상한은 요청 바이트의 1/16(2~32 KiB)이다. 대상 파일을 모두 통째로 실었으면 싣지 않고(`not_needed`), 1 KiB도 남지 않으면 싣지 않는다(`no_room`). 넘으면 끝 파일의 기호, 끝 관계, 끝 파일 순으로 빼며 센다. 계산 한도는 파일 4,000개, 읽기 64 MiB, 파일당 기호 64개·관계 32개다.
+- 보류. 저장소 설정이 뺀 파일은 검토 view 밖이라 이름도 수도 나오지 않는다. 비밀값 선별이 보류한 파일, 분석기가 읽었다고 보이지 않은 파일, 민감 경로, 읽기 검사(민감값이 든 글 포함)를 통과하지 못한 파일은 경로·기호·관계 없이 `hidden_files` 수로만 센다(TC-867). 기호와 관계의 이름은 식별자 검사와 민감값 패턴을 거친다(TC-868). PR run의 지도는 변경 파일만 담는다.
+- 자리. 지도는 발췌·문서·메모·단서 제안을 맞춘 뒤 남은 자리에만 들어가고 아무것도 밀어내지 않는다. 상한은 요청 바이트의 1/16(2~32 KiB)이다. 대상 파일을 모두 통째로 실었으면 싣지 않고(`not_needed`), 1 KiB도 남지 않으면 싣지 않는다(`no_room`). 넘으면 끝 파일의 기호, 끝 관계, 끝 파일 순으로 빼며 센다. 계산 한도는 파일 4,000개, 읽기 64 MiB, 파일당 기호 64개·관계 32개이고, 한도에 걸려 뺀 것이 있으면 `computation_bounded`다.
 - 싣는 요청은 첫 조사 교환(전체와 slot)이다. 지도를 실은 요청에만 `repository-map.md`가 붙는다. 조사 기록의 `repository_map`은 상태, 파일·기호·관계·바이트, 보이지 않는 파일 수, 다듬기 단계별 수, 계산 한도에 걸렸는지를 담고 지도 자체는 저장하지 않는다(TC-855).
 
 ### 지침 보충
@@ -622,7 +622,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `contract-comparison.md` | 대조를 묻는 요청: 분리한 문서 대조 교환, 분리하지 않은 계약 있는 전체 조사, `review.contract` |
 
 - 붙는 파일은 그 호출의 `pack_files`와 digest에 든다(TC-858). 기존 지침 파일과 계약 문자열은 바뀌지 않는다.
-- `review.contract`의 거부 가운데 지금 항목 없이 복구하던 것(`contract_partial_support_invalid`, `contract_evidence_not_new`, 원인을 찾지 못한 `contract_comparison_invalid`)에 필드와 고정 코드의 복구 항목을 싣고 기록의 `supplement_repair_items`가 센다.
+- `review.contract`의 거부 가운데 지금 항목 없이 복구하던 것(`contract_partial_support_invalid`, `contract_evidence_not_new`, 원인을 찾지 못한 `contract_comparison_invalid`)에 필드와 고정 코드의 복구 항목을 싣고, 기록의 `supplement_repair_items`가 실제로 보낸 복구 요청에 들어간 그 항목을 센다(TC-869).
+- 보충 지침은 붙는 모든 요청의 출력 계약에 있는 필드만 이름 댄다. `contract-comparison.md`는 부분 일치의 두 조건을 이유(`reason`)에 적고 두 근거 줄을 `code_evidence_ids`에 따로 인용하게 한다(`partial_support`는 `review.contract`의 계약에만 있다). 시험이 지침이 이름 대는 필드가 계약에 있음을 고정한다(TC-866).
 - 붙는 지침은 먼저 자리를 받으므로 상한 가까운 요청에서 발췌를 밀어낼 수 있다. 조사 요청에서는 같은 요청을 붙는 파일 없이 맞췄을 때의 발췌 수와 비교해 줄었으면 한계 `review_supplements_trimmed_input`과 `supplement_trimmed_excerpts`를 남긴다(PR 변경 내용을 실은 요청과 verify·분류 요청은 비교하지 않는다).
 
 ### 팩 판
@@ -837,6 +838,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `item_schema_invalid` | 무결성 | 응답 거부. 복구 뒤에도 남으면 역할 실패(verify는 그 후보 격리) |
 | `no_items` | 무결성 | 응답 거부(environment·interpret는 항목이 하나 이상이어야 한다). 복구 뒤 모든 항목을 빼서 비어도 같다 |
 | `too_many_items` | 형식 | 한도를 넘는 항목을 빼고 한계(각 역할의 `*_omitted`) |
+| `contract_comparison_out_of_place` | 형식 | 조사 분리를 켠 결함 탐색 답의 `contract_comparisons` 항목과 `contract_probe`. 응답을 거부하지 않고 그 항목만 버린다(`contract_comparisons_out_of_place`, 버린 수는 기록의 `out_of_place_comparisons`). 복구를 다른 이유로 보내면 그 필드 이름을 복구 항목에 적는다 |
 | `citation_range_outside` | 무결성 | 응답 거부. 복구 뒤에도 남으면 역할 실패(verify는 후보 격리, 대조는 그 대조만 뺌) |
 | `citation_range_missing` | 형식 | 후보·가설은 그 항목을 뺀다(`review_candidate_omitted`·`interpretation_items_omitted`). verify 근거는 같은 후보가 인용한 범위가 그 발췌 안에 있으면 그 범위(`citation_range_from_candidate`), 없으면 보낸 발췌 전체(`citation_range_unspecified`) |
 | `citation_range_invalid` | 형식 | `citation_range_missing`과 같다. 강점은 복구 없이 바로 발췌 전체로, 계약 후속 검토는 보낸 창으로 받는다. 문서·manifest 근거에 붙인 범위는 범위를 지우고 그 근거 ID로 받는다(`citation_range_unspecified`, 문서·환경 역할 포함) |

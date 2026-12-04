@@ -29,10 +29,13 @@ func paragraphs(t *testing.T, name string) []string {
 // shipped-code rule, tracing, candidates, paired variables, strengths, direct
 // calls) and the contract file every comparison and probe rule; investigate.md
 // itself is unchanged, so a request without the option is the one before it.
+// The second defect exchange's file keeps every defect-finding rule as well,
+// strengths aside (its output has none).
 func TestSplitInvestigationKeepsEveryRule(t *testing.T) {
 	whole := paragraphs(t, "investigate.md")
 	defects := paragraphs(t, DefectsFile)
 	contracts := paragraphs(t, ContractsFile)
+	perspectives := paragraphs(t, PerspectivesFile)
 	contains := func(list []string, p string) bool {
 		return slices.ContainsFunc(list, func(x string) bool { return strings.Contains(x, p) })
 	}
@@ -47,6 +50,9 @@ func TestSplitInvestigationKeepsEveryRule(t *testing.T) {
 			if strings.HasPrefix(p, r) && !inDefects {
 				t.Errorf("the defect file lost a defect rule: %.60s", p)
 			}
+			if strings.HasPrefix(p, r) && r != "강점에는 구현이 지키는" && !contains(perspectives, p) {
+				t.Errorf("the perspectives file lost a defect rule: %.60s", p)
+			}
 		}
 		for _, r := range contractRules {
 			if strings.HasPrefix(p, r) && !inContracts {
@@ -55,9 +61,12 @@ func TestSplitInvestigationKeepsEveryRule(t *testing.T) {
 		}
 	}
 	for _, r := range contractRules[:2] {
-		if contains(defects, r) {
-			t.Errorf("the defect file asks for comparisons: %s", r)
+		if contains(defects, r) || contains(perspectives, r) {
+			t.Errorf("a defect file asks for comparisons: %s", r)
 		}
+	}
+	if contains(perspectives, "강점에는 구현이 지키는") {
+		t.Error("the perspectives file asks for strengths its output cannot carry")
 	}
 	for _, f := range []string{DefectsFile, ContractsFile, PerspectivesFile} {
 		sel, err := ForInvestigation(f, []string{"go"})
@@ -121,7 +130,8 @@ func must(b []byte, err error) []byte {
 // four and the domain table only, and says an empty answer is valid.
 func TestPerspectivesInstruction(t *testing.T) {
 	text := string(must(files.ReadFile(PerspectivesFile)))
-	for _, want := range []string{"오류 처리", "자원 수명", "동시성", "경계", "already_reported", "빈 `candidates` 목록이 정상적인 답"} {
+	for _, want := range []string{"오류 처리", "자원 수명", "동시성", "경계", "already_reported", "빈 `candidates` 목록이 정상적인 답",
+		"5분의 2", "`lines`", "`files`", "기준에 들지 않는다"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("perspectives instruction lacks %q", want)
 		}

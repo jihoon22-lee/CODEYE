@@ -102,6 +102,15 @@
       "kind": "document"
     },
     {
+      "id": "ev_942f4f68a86e8e6a9bd9dd61",
+      "path": "gateway.go",
+      "sha256": "0ed85dfef219b740b9c53bada39dc41b1558a80396b435ba2b561943724c7e16",
+      "start_line": 1,
+      "end_line": 3,
+      "kind": "code",
+      "origin": "cited"
+    },
+    {
       "id": "ev_19433b58d256af90814b4b63",
       "path": "lib/lib00.go",
       "sha256": "617510218e5970fa6dfa75178479c2fbaf7db0965d44159e388189e0cc9edcc8",
@@ -138,14 +147,13 @@
     {
       "id": "investigate_1",
       "title": "Forward가 결제 호출에도 재시도를 적용할 수 있음",
-      "condition": "svc/b 결제 호출을 Forward로 감싸는 경우",
-      "impact": "결제가 중복될 수 있다.",
-      "improvement": "결제 경로에서는 재시도를 끈다.",
-      "counterpoint": "Forward를 결제에 쓰는 호출자가 발췌에 없다.",
-      "mechanism": "Forward의 반복문이 실패한 호출을 다시 보낸다.",
+      "condition": "호출이 실패한 뒤 다시 호출되는 경우",
+      "impact": "다음 호출이 이전 상태를 본다.",
+      "improvement": "오류 경로에서 상태를 정리한다.",
+      "counterpoint": "호출자가 상태를 다시 만들 수 있다.",
+      "mechanism": "오류 경로에서 상태를 되돌리지 않는다.",
       "evidence_ids": [
-        "ev_00a54b82fbf2aaac5c13e1d5",
-        "ev_70e1ce7cb297d57dcd1add5c"
+        "ev_942f4f68a86e8e6a9bd9dd61"
       ],
       "origin": "investigate"
     },
@@ -182,7 +190,21 @@
       "calls": 2,
       "candidates_returned": 2,
       "duplicates_dropped": 1,
-      "candidates_kept": 1
+      "candidates_kept": 1,
+      "dropped": [
+        {
+          "title": "같은 줄의 같은 원인",
+          "ranges": [
+            {
+              "path": "gateway.go",
+              "start_line": 1,
+              "end_line": 3,
+              "narrowed": true
+            }
+          ],
+          "matched_candidate_id": "investigate_1"
+        }
+      ]
     }
   ],
   "repository_map": {
@@ -236,7 +258,7 @@
       "opencode_version": "1.19.5",
       "pack_id": "review",
       "pack_version": "2.14.0",
-      "pack_sha256": "f8ad94d8cf3a7c9257a5bcd0c96f5548c9f4eb9f9a2e9e3439af54c24e794a61",
+      "pack_sha256": "a0e949696b6546664044700725dcc3cd8f8615c78d8a91b3016bf2f6ebbc7313",
       "pack_files": [
         "00-core.md",
         "contract-comparison.md",
@@ -245,8 +267,8 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "74fa2b296a5aeffcb6be6a5c3a4ef2e847c4778246f7fe67c2a1711ad905d4b3",
-      "request_bytes": 49712,
+      "request_sha256": "63776e88f1c8656efceae4672b44b9fef9b45cabb00c0aeb4fae3c88ba07483a",
+      "request_bytes": 49776,
       "usage": {
         "input": 36711,
         "output": 50
@@ -262,7 +284,7 @@
       "opencode_version": "1.19.5",
       "pack_id": "review",
       "pack_version": "2.14.0",
-      "pack_sha256": "01c7325d42e93817f2cfd1532d30c686556e802bf3c7e90c68b35679f9f49d1c",
+      "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -270,10 +292,10 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "53840e0596b6934fa5b6afd8411dd3553031d032a15e2627c695765b1c832a42",
-      "request_bytes": 47616,
+      "request_sha256": "5281b6ae67846e7646b2c230a0379f8ee4df0f7e37bc5ab26e2c1c22e3e4dead",
+      "request_bytes": 50048,
       "usage": {
-        "input": 36884,
+        "input": 36879,
         "output": 50
       },
       "attempt": 3,
@@ -289,7 +311,7 @@
       "opencode_version": "1.19.5",
       "pack_id": "review",
       "pack_version": "2.14.0",
-      "pack_sha256": "01c7325d42e93817f2cfd1532d30c686556e802bf3c7e90c68b35679f9f49d1c",
+      "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -297,10 +319,10 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "642e47cb75644f1e845edb139cbb2cb96e4c6b1aa462d0eb9f3e90ee4193397e",
-      "request_bytes": 48077,
+      "request_sha256": "8aba84eb1369e6471e98e607046f7a14c79f17ee349b1e252e54a51157912aa0",
+      "request_bytes": 50509,
       "usage": {
-        "input": 36937,
+        "input": 36932,
         "output": 50
       },
       "attempt": 4,

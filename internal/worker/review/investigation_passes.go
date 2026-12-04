@@ -3,6 +3,7 @@ package review
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -54,12 +55,15 @@ const (
 )
 
 // reportedCandidate is one candidate of the first exchange as the second
-// defect exchange's request lists it: its position, title and the code
-// lines it cites, from the record alone.
+// defect exchange's request lists it, from the record alone: its position,
+// title, the code lines it pointed at with a range of its own (Lines, the
+// lines the duplicate rule compares: record.NarrowedLines) and the code
+// files it cited only by a whole excerpt (Files).
 type reportedCandidate struct {
-	Index     int             `json:"index"`
-	Title     string          `json:"title"`
-	Locations []reportedLines `json:"locations"`
+	Index int             `json:"index"`
+	Title string          `json:"title"`
+	Lines []reportedLines `json:"lines"`
+	Files []string        `json:"files,omitempty"`
 }
 
 type reportedLines struct {
@@ -132,16 +136,13 @@ func (s *roleStage) runPass(purpose string, sel reviewpack.Selection, contract s
 		pass.State = record.PassAccepted
 		return pass, nil
 	case res.Status == domain.TaskCancelled || s.ctx.Err() != nil:
-		if s.rec.Outcome != record.OutcomeFailed {
-			return pass, s.fail(result(domain.TaskCancelled, "cancelled"))
-		}
+		// The exchange ended the stage: every cancelled ending of exchange
+		// goes through fail, which stored the record with this pass
+		// (endedPass).
 		return pass, res
 	case pass.Calls == 0:
 		pass.State, pass.Reason = record.PassNotSent, record.PassInputUnavailable
-		switch res.Reason {
-		case reasonBudgetExhausted, reasonCallCapExceeded:
-			pass.Reason = record.PassCallBudget
-		case reasonInputTooLarge:
+		if res.Reason == reasonInputTooLarge {
 			pass.Reason = record.PassInputTooLarge
 		}
 	case res.Reason == reasonOutputInvalid:
@@ -154,6 +155,26 @@ func (s *roleStage) runPass(purpose string, sel reviewpack.Selection, contract s
 	}
 	s.rec.Limitations = addLim(s.rec.Limitations, record.PassLimitation(purpose))
 	return pass, nil
+}
+
+// endedPass gives the record's passes and limitations with purpose's
+// exchange recorded as ended without its result (reason, a valid code, or
+// "cancelled") when it made calls and is not recorded yet.
+func endedPass(r record.Record, purpose, reason string) ([]record.Pass, []string) {
+	calls := 0
+	for _, c := range r.Calls {
+		if c.Purpose == purpose {
+			calls++
+		}
+	}
+	if calls == 0 || slices.ContainsFunc(r.Passes, func(p record.Pass) bool { return p.Purpose == purpose }) {
+		return r.Passes, r.Limitations
+	}
+	if !record.ValidCode(reason) {
+		reason = "cancelled"
+	}
+	passes := append(slices.Clone(r.Passes), record.Pass{Purpose: purpose, State: record.PassFailed, Reason: reason, Calls: calls})
+	return passes, addLim(slices.Clone(r.Limitations), record.PassLimitation(purpose))
 }
 
 // comparisonPass is the document-contract comparison of a split
@@ -263,38 +284,48 @@ func (s *roleStage) instructionsWith(sel reviewpack.Selection, contract string) 
 }
 
 // reported lists the first exchange's candidates for the second defect
-// exchange: each candidate's title and the code lines it cites.
-func (s *roleStage) reported() []reportedCandidate {
+// exchange and gives each one's narrowed lines, which the duplicate rule
+// compares.
+func (s *roleStage) reported() ([]reportedCandidate, []map[string][]record.LineSpan) {
 	catalog := catalogOf(s.rec.Evidence)
 	out := []reportedCandidate{}
+	var lines []map[string][]record.LineSpan
 	for i, c := range s.rec.Candidates {
-		r := reportedCandidate{Index: i + 1, Title: c.Title, Locations: []reportedLines{}}
-		for _, l := range citedCode(c.Evidence, catalog) {
-			r.Locations = append(r.Locations, l)
+		narrowed := record.NarrowedLines(c.Evidence, catalog)
+		r := reportedCandidate{Index: i + 1, Title: c.Title, Lines: spansOf(narrowed)}
+		for _, id := range c.Evidence {
+			e, ok := catalog[id]
+			if ok && e.Kind == "code" && len(narrowed[e.Path]) == 0 && !slices.Contains(r.Files, e.Path) {
+				r.Files = append(r.Files, e.Path)
+			}
 		}
 		out = append(out, r)
+		lines = append(lines, narrowed)
+	}
+	return out, lines
+}
+
+// spansOf lists narrowed lines by path.
+func spansOf(m map[string][]record.LineSpan) []reportedLines {
+	out := []reportedLines{}
+	for _, path := range slices.Sorted(maps.Keys(m)) {
+		for _, x := range m[path] {
+			out = append(out, reportedLines{Path: path, StartLine: x.Start, EndLine: x.End})
+		}
 	}
 	return out
 }
 
-// citedCode are the code lines a candidate's citations name.
-func citedCode(ids []string, catalog map[string]record.Excerpt) []reportedLines {
-	var out []reportedLines
+// citedRanges are the code lines ids name, narrowed or whole excerpts, as
+// the record's audit of a dropped candidate lists them.
+func citedRanges(ids []string, catalog map[string]record.Excerpt) []record.CitedRange {
+	out := []record.CitedRange{}
 	for _, id := range ids {
-		c, ok := record.ParseCitation(id)
-		if !ok {
-			continue
-		}
-		e, found := catalog[c.ID]
-		if !found || record.SourceKind(e.Path) != "code" {
-			continue
-		}
-		l := reportedLines{Path: e.Path, StartLine: e.Start, EndLine: e.End}
-		if c.Ranged {
-			l.StartLine, l.EndLine = c.Start, c.End
-		}
-		if !slices.Contains(out, l) {
-			out = append(out, l)
+		if e, ok := catalog[id]; ok && e.Kind == "code" {
+			x := record.CitedRange{Path: e.Path, StartLine: e.Start, EndLine: e.End, Narrowed: e.Origin == record.OriginCited}
+			if !slices.Contains(out, x) {
+				out = append(out, x)
+			}
 		}
 	}
 	return out
@@ -313,24 +344,28 @@ func (c *citer) lookup(ids []string) map[string]record.Excerpt {
 	return out
 }
 
-// overlaps reports whether lines share a line with any of reported.
-func overlaps(lines []reportedLines, reported []reportedCandidate) bool {
-	for _, l := range lines {
-		for _, r := range reported {
-			for _, x := range r.Locations {
-				if x.Path == l.Path && x.StartLine <= l.EndLine && l.StartLine <= x.EndLine {
-					return true
-				}
-			}
+// sameAsReported is the first of the first exchange's candidates whose
+// narrowed lines pass the line test with lines (record.NarrowedOverlap), or
+// -1.
+func sameAsReported(lines map[string][]record.LineSpan, reported []map[string][]record.LineSpan) int {
+	if len(lines) == 0 {
+		return -1
+	}
+	for i, r := range reported {
+		if record.NarrowedOverlap(lines, r) {
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
 // perspectivesPass is the second defect exchange: the same excerpts with the
 // first exchange's candidates listed, at most MaxPerspectiveCandidates new
-// ones within record.MaxCandidates; a candidate citing code lines a listed
-// candidate cites is dropped before verification.
+// ones within record.MaxCandidates. A candidate whose narrowed lines pass
+// the line test of A108 with a listed candidate's (record.NarrowedOverlap;
+// a citation of whole excerpts never does) is dropped before verification
+// and recorded in the pass. Candidates have no category before verify, so
+// the rule is the line test alone (docs/DECISIONS.md A118).
 func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 	limit := min(record.MaxPerspectiveCandidates, record.MaxCandidates-len(s.rec.Candidates))
 	if limit <= 0 {
@@ -341,7 +376,7 @@ func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 	if err != nil {
 		return s.fail(result(domain.TaskFailed, "review_instructions_invalid"))
 	}
-	reported := s.reported()
+	reported, reportedLines := s.reported()
 	in := p.in
 	in.Scope.LeadLimit, in.Scope.RepositoryMap, in.NavigationCandidates, in.Repair = 0, nil, nil, nil
 	in.AlreadyReported = reported
@@ -351,7 +386,8 @@ func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 	}
 	contract := fmt.Sprintf(text, limit) + s.subjectContract()
 	var added []record.Candidate
-	var returned, duplicates int
+	var droppedAs []record.DroppedCandidate
+	var returned int
 	var issues []itemIssue
 	var outputLims []string
 	var cite *citer
@@ -366,7 +402,7 @@ func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 		var f outputFaults
 		reply := newCiter(s.j.Snapshot.Digest, p.sent, p.docEv, s.explored, p.removedSent)
 		var list []record.Candidate
-		dropped := 0
+		var dropped []record.DroppedCandidate
 		for i, c := range out.Candidates {
 			var schema []record.FieldProblem
 			if c.ID != "" {
@@ -377,8 +413,9 @@ func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 			if !r.keep {
 				continue
 			}
-			if overlaps(citedCode(r.text.Evidence, reply.lookup(r.text.Evidence)), reported) {
-				dropped++
+			catalog := reply.lookup(r.text.Evidence)
+			if k := sameAsReported(record.NarrowedLines(r.text.Evidence, catalog), reportedLines); k >= 0 {
+				dropped = append(dropped, record.DroppedCandidate{Title: r.text.Title, Ranges: citedRanges(r.text.Evidence, catalog), Matched: s.rec.Candidates[k].ID})
 				continue
 			}
 			if len(list) == limit {
@@ -391,7 +428,7 @@ func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 		issues = f.issues
 		errs := s.outcome(&f)
 		if len(errs) == 0 {
-			added, returned, duplicates, cite, outputLims = list, len(out.Candidates), dropped, reply, f.lims
+			added, returned, droppedAs, cite, outputLims = list, len(out.Candidates), dropped, reply, f.lims
 		}
 		return errs
 	}
@@ -403,7 +440,7 @@ func (s *roleStage) perspectivesPass(p passInput) *analysis.TaskResult {
 		return res
 	}
 	if pass.State == record.PassAccepted {
-		pass.Returned, pass.Duplicates, pass.Kept = returned, duplicates, len(added)
+		pass.Returned, pass.Duplicates, pass.Kept, pass.Dropped = returned, len(droppedAs), len(added), droppedAs
 		s.rec.Candidates = append(s.rec.Candidates, added...)
 		if cite != nil {
 			var ids [][]string

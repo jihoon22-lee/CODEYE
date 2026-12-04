@@ -28,6 +28,10 @@ type ReviewOptionCounts struct {
 	// instruction, the requests whose excerpts it displaced and the repair
 	// items it named.
 	Supplements *SupplementCounts `json:"supplements,omitempty"`
+	// ComparisonsOutOfPlace counts the contract comparisons and contract
+	// probes a split investigation's defect answers carried and the
+	// platform left out (record.Record.OutOfPlaceComparisons).
+	ComparisonsOutOfPlace int `json:"comparisons_out_of_place,omitempty"`
 }
 
 // PassCounts counts one purpose's exchanges.
@@ -108,6 +112,7 @@ func reviewOptionCounts(states map[string]*taskState) *ReviewOptionCounts {
 		sup = &SupplementCounts{Calls: map[string]int{}}
 	}
 	for _, r := range recs {
+		out.ComparisonsOutOfPlace += r.OutOfPlaceComparisons
 		for _, p := range r.Passes {
 			c := passes[p.Purpose]
 			if c == nil {
@@ -213,6 +218,9 @@ func validateReviewOptions(r Report) error {
 			return invalidf("repository map counts")
 		}
 	}
+	if x.ComparisonsOutOfPlace < 0 || (x.ComparisonsOutOfPlace > 0 && !slices.Contains(listed, record.OptionInvestigationSplit)) {
+		return invalidf("out-of-place comparison count")
+	}
 	if s := x.Supplements; s != nil {
 		for k, n := range s.Calls {
 			if !slices.Contains(supplementFiles, k) || n < 1 {
@@ -253,7 +261,11 @@ func reviewOptionParts(l Locale, x ReviewOptionCounts) []secPart {
 			}
 			t.Rows = append(t.Rows, []secCell{txt(lab(l, "call", p.Purpose)), num(p.Sent), num(p.Accepted), num(p.Rejected), num(p.Failed), ns, num(p.Calls), txt(cand)})
 		}
-		out = append(out, secPart{Heading: l.Label("options.passes"), Table: t})
+		paras := []string{l.Label("options.passes_ceiling")}
+		if x.ComparisonsOutOfPlace > 0 {
+			paras = append(paras, tf(l, "options.out_of_place", x.ComparisonsOutOfPlace))
+		}
+		out = append(out, secPart{Heading: l.Label("options.passes"), Table: t, Paras: paras})
 	}
 	if m := x.RepositoryMap; m != nil {
 		var states []string

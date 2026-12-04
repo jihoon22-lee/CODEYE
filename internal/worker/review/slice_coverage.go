@@ -148,7 +148,7 @@ func (s *roleStage) scopeDoc() (record.ScopeDoc, *analysis.TaskResult) {
 	facts := s.priorityFacts(s.entries())
 	doc := record.ScopeDoc{Schema: record.ScopeSchemaVersion, Kind: record.ScopeKind, Pack: record.PackRef{ID: sel.ID, Version: sel.Version}, Snapshot: s.j.Snapshot.Digest,
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Screen: screenOf(s.screen),
-		Budget: record.ScopeBudget{MaxCalls: maxCalls, MaxRequestBytes: s.limit().request, WholeRunMaxCalls: record.WholeRunCalls(s.reviewOptions().Names()), SliceReserveCalls: record.SliceMinCalls,
+		Budget: record.ScopeBudget{MaxCalls: maxCalls, MaxRequestBytes: s.limit().request, WholeRunMaxCalls: record.WholeRunMaxCalls, SliceReserveCalls: record.SliceMinCalls,
 			CallsBeforeSlices: used, Admission: record.AdmissionReserveVerification},
 		// The limits are those of this node's request budget: a slot holds
 		// at most one request of units (slice_run.go reads them back).

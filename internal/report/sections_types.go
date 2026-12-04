@@ -575,7 +575,8 @@ type ReviewLedger struct {
 	MaxRequestBytes *int `json:"max_request_bytes"`
 	// CallsUsed is the calls before the slices (the scope artifact's count
 	// from the attempt counter) plus the calls of the slice records; null
-	// when a review task that may have called left no usable record.
+	// when a review task that may have called left no usable record. The
+	// purpose exchanges' calls are outside the ceiling and not in it.
 	CallsUsed *int `json:"calls_used"`
 	// RequestBytesSent is the sum of the recorded request sizes of every
 	// review record (prompt bytes); null under the same condition.

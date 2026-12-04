@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
@@ -155,5 +157,123 @@ func TestMapDeclarations(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", p, got, c.want)
 		}
+	}
+}
+
+// mapStage is a whole-run investigation stage over tree for computing its
+// repository map, with the secrets screen's withheld and not-shown-read
+// files and the repository settings' exclude list (yaml; "" for none).
+func mapStage(t *testing.T, tree map[string]string, withheld, unread []string, yaml string) *roleStage {
+	t.Helper()
+	j := treeJob(t, tree)
+	if yaml != "" {
+		s, reason := reposettings.Parse([]byte(yaml), reposettings.Catalog{govet.AnalyzerID: ""})
+		if reason != "" || len(s.Rejected) != 0 {
+			t.Fatalf("settings refused: %s %+v", reason, s.Rejected)
+		}
+		s = reposettings.Resolve(s, j.Scope, j.Snapshot.Manifest)
+		a := reposettings.Build(s, j.Scope)
+		j.Scope, j.RepositorySettings = a.Effective, a
+	}
+	screen := secretScreen{state: screenApplied, withheld: map[string]bool{}, unread: map[string]bool{}}
+	for _, p := range withheld {
+		screen.withheld[p] = true
+	}
+	for _, p := range unread {
+		screen.unread[p] = true
+	}
+	view := j.ReviewView()
+	return &roleStage{h: Handler{Static: vetStub{}}, ctx: WithAttemptSourceIndex(t.Context(), view), j: view, full: &j,
+		task: "review.investigate", role: record.StageInvestigate, screen: screen}
+}
+
+// secretShapedName is an identifier the credential detector matches,
+// assembled at run time so no key-shaped literal is in the source.
+func secretShapedName() string { return "gh" + "p_" + strings.Repeat("Tk", 10) }
+
+// TC-867: a file the review may not show gives the map no path, no symbol
+// and no relation. One the secrets screen withholds, one it did not show
+// read and one whose text holds a credential-shaped name are counted
+// (hidden_files); one the repository settings exclude is outside the
+// review's view and is neither named nor counted (A114, A118 5). The files
+// the review may show are mapped with their relations.
+func TestMapLeavesUnshownFilesOut(t *testing.T) {
+	leak := secretShapedName()
+	tree := map[string]string{
+		"go.mod":           "module example.test/m\n\ngo 1.22\n",
+		"app/app.go":       "package app\n\nimport (\n\t\"example.test/m/held\"\n\t\"example.test/m/lib\"\n\t\"example.test/m/skip\"\n\t\"example.test/m/unread\"\n)\n\n// Run adds the parts.\nfunc Run() int {\n\treturn held.Held() + unread.Unread() + skip.Skip() + lib.Shown()\n}\n",
+		"held/held.go":     "package held\n\n// Held is withheld.\nfunc Held() int { return 1 }\n\n// HeldType is withheld.\ntype HeldType struct{}\n",
+		"unread/unread.go": "package unread\n\n// Unread was not shown read.\nfunc Unread() int { return 2 }\n",
+		"skip/skip.go":     "package skip\n\n// Skip is excluded by the settings.\nfunc Skip() int { return 3 }\n",
+		"lib/lib.go":       "package lib\n\n// Shown is mapped.\nfunc Shown() int { return 4 }\n",
+		"token/token.go":   "package token\n\n// " + leak + " has a credential-shaped name.\nfunc " + leak + "() int { return 5 }\n",
+	}
+	s := mapStage(t, tree, []string{"held/held.go"}, []string{"unread/unread.go"}, "version: \"1\"\nexclude:\n  - skip/skip.go\n")
+	m, _, err := s.repositoryMap(nil)
+	if err != nil || m == nil {
+		t.Fatalf("map %v %v", m, err)
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unseen := range []string{"held", "Held", "HeldType", "unread", "Unread", "skip", "Skip", "token", leak} {
+		if strings.Contains(string(b), unseen) {
+			t.Errorf("the map names %q: %s", unseen, b)
+		}
+	}
+	if m.HiddenFiles != 3 {
+		t.Errorf("hidden files %d, want 3", m.HiddenFiles)
+	}
+	if !slices.ContainsFunc(m.Relations, func(r repoMapRelation) bool {
+		return r.From == "app/app.go" && r.To == "lib/lib.go" && r.Symbol == "Shown"
+	}) ||
+		!slices.ContainsFunc(m.Files, func(f repoMapFile) bool { return f.Path == "lib/lib.go" && len(f.Symbols) == 1 }) {
+		t.Errorf("the shown files are not mapped: %s", b)
+	}
+}
+
+// TC-868: the map shows no credential-shaped name of a file the review may
+// show: the declaration reader and the relation filter (mapName) leave it
+// out, and the other names of the file stay.
+func TestMapNamesSkipCredentialShapedNames(t *testing.T) {
+	leak := secretShapedName()
+	if !record.Sensitive([]byte(leak)) {
+		t.Fatal("the assembled name is not credential-shaped")
+	}
+	text := "package lib\n\nfunc " + leak + "() {}\n\ntype " + leak + "Box struct{}\n\nfunc Plain() {}\n"
+	var got []string
+	for _, sym := range declarations("lib/lib.go", text) {
+		got = append(got, sym.Name)
+	}
+	if !slices.Equal(got, []string{"Plain"}) {
+		t.Fatalf("declarations %v", got)
+	}
+	if mapName(leak) || mapName("Box."+leak) || !mapName("Box.Plain") {
+		t.Fatal("relation names")
+	}
+}
+
+// TC-855: a file's relations past mapFileRelation are left out and the
+// computation is recorded as bounded.
+func TestMapRelationsPerFileAreBounded(t *testing.T) {
+	tree := map[string]string{"go.mod": "module example.test/m\n\ngo 1.22\n"}
+	var calls []string
+	for i := range mapFileRelation + 3 {
+		tree[fmt.Sprintf("lib/f%02d.go", i)] = fmt.Sprintf("package lib\n\n// F%02d returns a number.\nfunc F%02d() int { return %d }\n", i, i, i)
+		calls = append(calls, fmt.Sprintf("lib.F%02d()", i))
+	}
+	tree["app/app.go"] = "package app\n\nimport \"example.test/m/lib\"\n\n// Run adds them.\nfunc Run() int {\n\treturn " + strings.Join(calls, " + ") + "\n}\n"
+	m, bounded, err := mapStage(t, tree, nil, nil, "").repositoryMap(nil)
+	if err != nil || m == nil {
+		t.Fatalf("map %v %v", m, err)
+	}
+	if len(m.Relations) != mapFileRelation || !bounded {
+		t.Fatalf("relations %d, bounded %v", len(m.Relations), bounded)
+	}
+	small := map[string]string{"go.mod": tree["go.mod"], "lib/f00.go": tree["lib/f00.go"],
+		"app/app.go": "package app\n\nimport \"example.test/m/lib\"\n\n// Run calls one.\nfunc Run() int { return lib.F00() }\n"}
+	if m, bounded, err := mapStage(t, small, nil, nil, "").repositoryMap(nil); err != nil || bounded || len(m.Relations) != 1 {
+		t.Fatalf("one relation: %+v %v %v", m, bounded, err)
 	}
 }

@@ -45,23 +45,14 @@ func purposeOf(key string) (string, bool) {
 	return p, ok && slices.Contains(InvestigationPurposes, p)
 }
 
-// WholeRunCalls is the most the whole-run roles can call with options on:
-// WholeRunMaxCalls and PurposeMaxCalls for each purpose exchange the
-// options add.
-func WholeRunCalls(options []string) int {
-	n := WholeRunMaxCalls
-	for _, o := range options {
-		if o == OptionInvestigationSplit || o == OptionInvestigationPerspectives {
-			n += PurposeMaxCalls
-		}
-	}
-	return n
-}
-
-// validWholeRunCalls reports a whole_run_max_calls a scope artifact may
-// record: the bound without options or with one or two purpose exchanges.
-func validWholeRunCalls(n int) bool {
-	return n == WholeRunMaxCalls || n == WholeRunMaxCalls+PurposeMaxCalls || n == WholeRunMaxCalls+2*PurposeMaxCalls
+// IsPurposeTask reports a ledger key made by PurposeTask. The call
+// ceiling does not count these calls: the ceiling bounds what the review
+// would call without the options, and each purpose exchange adds at most
+// PurposeMaxCalls on top of it, so turning an option on never takes a call
+// from a slot, a lead, the contract follow-up or a triage slot.
+func IsPurposeTask(key string) bool {
+	_, ok := purposeOf(key)
+	return ok
 }
 
 // Pass states and the reasons a purpose exchange was not sent.
@@ -72,7 +63,6 @@ const (
 	PassNotSent  = "not_sent"
 
 	PassNoContracts      = "no_contracts"
-	PassCallBudget       = "call_budget"
 	PassInputTooLarge    = "input_too_large"
 	PassCandidateLimit   = "candidate_limit_reached"
 	PassInputUnavailable = "input_unavailable"
@@ -88,6 +78,14 @@ const (
 	// a request's excerpts had without them (SupplementTrimmed counts the
 	// excerpts).
 	LimSupplementsTrimmedInput = "review_supplements_trimmed_input"
+	// LimComparisonsOutOfPlace: the split investigation's defect exchange
+	// answered comparisons or a probe its contract does not ask for; they
+	// were left out (OutOfPlaceComparisons counts them) and the exchange
+	// stands. The comparison exchange compares the contracts.
+	LimComparisonsOutOfPlace = "contract_comparisons_out_of_place"
+	// ErrComparisonOutOfPlace is the output error of such an answer: an
+	// item left out at once, asking no repair of its own.
+	ErrComparisonOutOfPlace = "contract_comparison_out_of_place"
 )
 
 // PassLimitation is the limitation of purpose's exchange ending without
@@ -111,6 +109,28 @@ type Pass struct {
 	Returned   int    `json:"candidates_returned,omitempty"`
 	Duplicates int    `json:"duplicates_dropped,omitempty"`
 	Kept       int    `json:"candidates_kept,omitempty"`
+	// Dropped audits each candidate dropped as a duplicate: one entry per
+	// Duplicates.
+	Dropped []DroppedCandidate `json:"dropped,omitempty"`
+}
+
+// DroppedCandidate is a candidate of the second defect exchange the platform
+// dropped as one the first exchange reported: its title, the code lines it
+// cited (Narrowed: a range of its own, the lines the rule compared) and the
+// first exchange's candidate whose narrowed lines it matched. It has no
+// category: candidates get one at verification.
+type DroppedCandidate struct {
+	Title   string       `json:"title"`
+	Ranges  []CitedRange `json:"ranges"`
+	Matched string       `json:"matched_candidate_id"`
+}
+
+// CitedRange is a cited code range.
+type CitedRange struct {
+	Path      string `json:"path"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+	Narrowed  bool   `json:"narrowed,omitempty"`
 }
 
 // Repository map states.
@@ -158,8 +178,10 @@ func checkOptions(r Record) error {
 	}
 	on := func(o string) bool { return slices.Contains(r.ReviewOptions, o) }
 	if r.Passes != nil {
-		if r.Stage != StageInvestigate || r.Slice != nil || !r.Accepted() || len(r.Passes) == 0 {
-			return invalid("passes outside an accepted whole-run investigation")
+		// A failed record keeps the passes the attempt ran before it failed
+		// or was cancelled (with their calls' accepted outputs discarded).
+		if r.Stage != StageInvestigate || r.Slice != nil || (!r.Accepted() && r.Outcome != OutcomeFailed) || len(r.Passes) == 0 {
+			return invalid("passes outside a whole-run investigation")
 		}
 		last := -1
 		for _, p := range r.Passes {
@@ -176,12 +198,27 @@ func checkOptions(r Record) error {
 			for _, c := range r.Calls {
 				if c.Purpose == p.Purpose {
 					calls++
-					accepted = accepted || c.Outcome == OutcomeAccepted
+					accepted = accepted || keptOutput(r, c)
 				}
 			}
 			if p.Calls != calls || p.Returned < 0 || p.Duplicates < 0 || p.Kept < 0 || p.Duplicates+p.Kept > p.Returned ||
-				(p.Purpose != DefectPerspectivesPurpose && p.Returned != 0) {
+				(p.Purpose != DefectPerspectivesPurpose && p.Returned != 0) || len(p.Dropped) != p.Duplicates {
 				return invalid("pass counts")
+			}
+			for _, d := range p.Dropped {
+				if strings.TrimSpace(d.Title) == "" || len(d.Ranges) == 0 || (r.Accepted() && !slices.ContainsFunc(r.Candidates, func(c Candidate) bool { return c.ID == d.Matched })) {
+					return invalid("dropped candidate")
+				}
+				narrowed := false
+				for _, x := range d.Ranges {
+					if x.Path == "" || x.StartLine < 1 || x.EndLine < x.StartLine {
+						return invalid("dropped candidate")
+					}
+					narrowed = narrowed || x.Narrowed || x.StartLine == x.EndLine
+				}
+				if !narrowed {
+					return invalid("dropped candidate without narrowed lines")
+				}
 			}
 			unavailable := slices.Contains(r.Limitations, PassLimitation(p.Purpose))
 			switch p.State {
@@ -195,7 +232,7 @@ func checkOptions(r Record) error {
 				}
 			case PassNotSent:
 				quiet := p.Reason == PassNoContracts || p.Reason == PassCandidateLimit
-				if calls != 0 || p.Returned != 0 || !slices.Contains([]string{PassNoContracts, PassCallBudget, PassInputTooLarge, PassCandidateLimit, PassInputUnavailable}, p.Reason) ||
+				if calls != 0 || p.Returned != 0 || !slices.Contains([]string{PassNoContracts, PassInputTooLarge, PassCandidateLimit, PassInputUnavailable}, p.Reason) ||
 					(p.Reason == PassNoContracts && p.Purpose != ContractComparisonsPurpose) || (p.Reason == PassCandidateLimit && p.Purpose != DefectPerspectivesPurpose) ||
 					quiet == unavailable {
 					return invalid("pass not sent")
@@ -223,6 +260,10 @@ func checkOptions(r Record) error {
 			return invalid("repository map counts")
 		}
 	}
+	if r.OutOfPlaceComparisons < 0 || (r.OutOfPlaceComparisons > 0) != slices.Contains(r.Limitations, LimComparisonsOutOfPlace) ||
+		(r.OutOfPlaceComparisons > 0 && (r.Stage != StageInvestigate || r.Slice != nil || !on(OptionInvestigationSplit))) {
+		return invalid("out-of-place comparisons")
+	}
 	if r.SupplementRepairItems < 0 || (r.SupplementRepairItems > 0 && (r.Stage != StageContract || !on(OptionReviewSupplements))) {
 		return invalid("supplement repair items")
 	}
@@ -231,6 +272,16 @@ func checkOptions(r Record) error {
 		return invalid("supplement trimming")
 	}
 	return nil
+}
+
+// OutcomeDiscarded is the outcome a failed record gives a call whose
+// output had been accepted before the stage failed or was cancelled.
+const OutcomeDiscarded = "result_discarded"
+
+// keptOutput reports a call whose output was accepted: in a failed record,
+// one whose accepted output was discarded.
+func keptOutput(r Record, c Call) bool {
+	return c.Outcome == OutcomeAccepted || (r.Outcome == OutcomeFailed && c.Outcome == OutcomeDiscarded)
 }
 
 // checkPurposeCalls checks the calls of a whole-run investigation that
@@ -243,7 +294,7 @@ func checkPurposeCalls(r Record) error {
 	for primary < len(r.Calls) && r.Calls[primary].Purpose == "" {
 		primary++
 	}
-	if primary > RoleMaxCalls || !slices.ContainsFunc(r.Calls[:primary], func(c Call) bool { return c.Outcome == OutcomeAccepted }) {
+	if primary > RoleMaxCalls || !slices.ContainsFunc(r.Calls[:primary], func(c Call) bool { return keptOutput(r, c) }) {
 		return invalid("investigation call sequence")
 	}
 	last := -1
@@ -257,7 +308,7 @@ func checkPurposeCalls(r Record) error {
 		n, accepted := 0, 0
 		for ; i < len(r.Calls) && r.Calls[i].Purpose == p; i++ {
 			n++
-			if r.Calls[i].Outcome == OutcomeAccepted {
+			if keptOutput(r, r.Calls[i]) {
 				accepted++
 			}
 		}

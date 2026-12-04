@@ -376,6 +376,12 @@ func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
 		RefreshHandlers:    tools.refresh,
 		AttemptEnvironment: tools.attemptEnvironment,
 		Handlers: func(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
+			// A review option list the supervisor could not have written is an
+			// error at start, never "every option off": a run must not pass as
+			// an arm whose switches did not take effect.
+			if err := checkHelloOptions(h); err != nil {
+				return nil, nil, err
+			}
 			tools.hello, tools.current = h, helloPaths(h)
 			model.settings, model.static, model.offline, model.caBundle = h.ModelSettings, workerModel(h), h.Offline, h.CABundle
 			hs, codes, versions, err := workerHandlersFacts(ctx, h, runner, model)
@@ -397,13 +403,19 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions)}
 }
 
-// helloReviewOptions is the hello's review options; a list the supervisor
-// could not have written leaves every option off.
-func helloReviewOptions(names []string) opencode.ReviewOptions {
-	o, err := opencode.ParseReviewOptions(names)
-	if err != nil {
-		return opencode.ReviewOptions{}
+// checkHelloOptions refuses a hello whose review option list does not
+// parse (unsorted, repeated or unknown names).
+func checkHelloOptions(h *workerproto.Hello) error {
+	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
+		return fmt.Errorf("hello model_review_options: %w", err)
 	}
+	return nil
+}
+
+// helloReviewOptions is the hello's review options; runWorker refuses a
+// hello whose list does not parse before anything uses it.
+func helloReviewOptions(names []string) opencode.ReviewOptions {
+	o, _ := opencode.ParseReviewOptions(names)
 	return o
 }
 

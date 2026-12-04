@@ -292,6 +292,7 @@
     "leads_replaced_by_exploration": "조사가 모델 직접 읽기로 코드를 읽어 단서 후속 조사를 실행하지 않음 (직접 읽기로 대체, 미실행)",
     "review_supplements_trimmed_input": "보충 지침이 자리를 차지해 조사 요청의 코드 발췌가 줄어듦 (입력 축소)",
     "defect_perspectives_pass_unavailable": "관점별 두 번째 결함 탐색이 거부·실패하거나 호출 몫·입력 크기 때문에 보내지 못해 첫 결함 탐색 결과로만 수락함 (추가 탐색 미수행)",
+    "contract_comparisons_out_of_place": "조사 분리에서 결함 탐색 답에 실린 문서 대조·계약 확인을 버림 — 대조는 따로 보낸 문서 대조 교환의 결과만 씀 (대조 제외)",
     "contract_comparison_pass_unavailable": "조사 분리의 문서 대조 교환이 거부·실패하거나 호출 몫·입력 크기 때문에 보내지 못해 결함 탐색 결과로만 수락함 (대조 미수행)",
     "leads_slot_not_run": "모델 호출 상한 때문에 해당 구간의 조사와 그 단서의 후속 조사를 실행하지 않음 (미실행)",
     "lfs_object_not_acquired": "Git LFS 포인터 파일이고 실제 객체는 받지 않아 문서로 읽지 않음 (미검토)",

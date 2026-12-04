@@ -1193,6 +1193,15 @@ def check_options_example(validators: dict) -> int:
                 # The rest of the returned candidates failed the usual candidate checks.
                 ensure(entry["candidates_returned"] >= entry.get("duplicates_dropped", 0) + entry.get("candidates_kept", 0),
                        "perspective candidates add up")
+            # Every duplicate dropped is recorded with the narrowed lines it cited and the
+            # earlier candidate it matched.
+            dropped = entry.get("dropped") or []
+            ensure(len(dropped) == entry.get("duplicates_dropped", 0), f"{entry['purpose']} dropped candidates recorded")
+            candidates = {c["id"] for c in doc.get("candidates") or []}
+            for d in dropped:
+                ensure(d["matched_candidate_id"] in candidates, "a dropped candidate matches a candidate of the record")
+                ensure(any(r.get("narrowed") or r["start_line"] == r["end_line"] for r in d["ranges"]),
+                       "a dropped candidate cites narrowed lines")
         if "investigation_split" in names:
             ensure("investigate-defects.md" in doc["calls"][0]["pack_files"] and "investigate.md" not in doc["calls"][0]["pack_files"],
                    "the defect exchange uses the defects instruction")
@@ -1233,6 +1242,11 @@ def check_options_example(validators: dict) -> int:
     bad("pass calls that do not match", check_record, rec, lambda d: d["passes"][0].update(calls=2))
     bad("unknown pass purpose", check_record, rec, lambda d: d["passes"][0].update(purpose="defect_hunt"))
     bad("more perspective candidates kept than returned", check_record, rec, lambda d: d["passes"][1].update(candidates_kept=3))
+    bad("a duplicate dropped without its record", check_record, rec, lambda d: d["passes"][1].pop("dropped"))
+    bad("a dropped candidate matching no candidate", check_record, rec,
+        lambda d: d["passes"][1]["dropped"][0].update(matched_candidate_id="investigate_99"))
+    bad("a dropped candidate on a whole window", check_record, rec,
+        lambda d: d["passes"][1]["dropped"][0].update(ranges=[{"path": "gateway.go", "start_line": 1, "end_line": 40}]))
     bad("three calls of one purpose", check_record, rec,
         lambda d: d["calls"].append(dict(d["calls"][-1], attempt=len(d["calls"]) + 1)))
     bad("a map with an unknown state", check_record, rec, lambda d: d["repository_map"].update(state="partial"))

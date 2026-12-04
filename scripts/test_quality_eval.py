@@ -575,14 +575,42 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         options = ["model_" + name for name in example["review_options"]]
         allowed = self.rp.option_digests(roles, options)
         for call in example["calls"]:
-            self.assertIn(call["pack_sha256"], allowed["investigate"], call.get("purpose"))
+            key = ("investigate", call.get("purpose") or "", True)
+            self.assertIn(call["pack_sha256"], allowed[key], key)
+            # Each exchange's selection is its own: never another exchange's, never the plain one.
+            for other in allowed:
+                if other[0] == "investigate" and other[1] != key[1]:
+                    self.assertNotIn(call["pack_sha256"], allowed[other], (key, other))
             self.assertNotEqual(call["pack_sha256"], roles["investigate"]["digest"])
         # The second defect exchange replaces the role file without the split as well.
         perspectives = next(c for c in example["calls"] if c.get("purpose") == "defect_perspectives")
-        self.assertIn(perspectives["pack_sha256"], self.rp.option_digests(roles, ["model_investigation_perspectives"])["investigate"])
-        # Without the split the defect instruction is not a known selection.
-        self.assertNotIn(example["calls"][0]["pack_sha256"],
-                         self.rp.option_digests(roles, ["model_repository_map"])["investigate"])
+        self.assertIn(perspectives["pack_sha256"], self.rp.option_digests(roles, ["model_investigation_perspectives"])[
+            ("investigate", "defect_perspectives", True)])
+        # Without the split the defect instruction is not a known selection, and the purposes
+        # have none.
+        mapped = self.rp.option_digests(roles, ["model_repository_map"])
+        self.assertNotIn(example["calls"][0]["pack_sha256"], mapped[("investigate", "", True)])
+        self.assertNotIn(("investigate", "contract_comparisons", True), mapped)
+        # An option the platform always attaches makes the plain selection wrong; one attached when
+        # needed (the map) leaves it right.
+        self.assertIn(roles["investigate"]["digest"], mapped[("investigate", "", True)])
+        self.assertIn(roles["verify"]["digest"], mapped[("verify", "", False)])
+        supplied = self.rp.option_digests(roles, ["model_review_supplements"])
+        for role in ("interpret", "triage", "verify", "contract"):
+            self.assertNotIn(roles[role]["digest"], supplied[(role, "", True)], role)
+        self.assertEqual(supplied[("environment", "", True)], {roles["environment"]["digest"]})
+        # A split slot keeps the investigation's role file; the whole run's first exchange may not.
+        split = self.rp.option_digests(roles, ["model_investigation_split"])
+        self.assertEqual(split[("investigate", "", False)], {roles["investigate"]["digest"]})
+        self.assertNotIn(roles["investigate"]["digest"], split[("investigate", "", True)])
+        # A selection with no role file at all is no selection of any exchange.
+        import hashlib
+        h = hashlib.sha256()
+        base = SCRIPTS.parent / "prompts/review"
+        for relative in sorted(set(roles["investigate"]["files"]) - {"investigate.md"}):
+            h.update(relative.encode() + b"\0" + (base / relative).read_bytes() + b"\0")
+        every = self.rp.option_digests(roles, options)
+        self.assertFalse(any(h.hexdigest() in digests for digests in every.values()))
 
     def test_pilot_settings_come_from_the_environment_and_are_validated(self):
         settings = self.rp.pilot_settings
@@ -845,6 +873,16 @@ class AgentBudgetTests(unittest.TestCase):
             self.assertEqual(est["upper"]["calls"], base["upper"]["calls"] + 2 * passes, msg=options)
             self.assertAlmostEqual(est["expected"]["calls"], base["expected"]["calls"] + passes, places=1, msg=options)
             self.assertEqual(est["upper"]["ledger_microusd"] > base["upper"]["ledger_microusd"], passes > 0)
+        # With a real batch's history of the variant the exchanges that batch did not run are added;
+        # a batch that ran them (or the capture, with the same settings) holds them already.
+        history = {"calls_per_variant": {"investigate": 1.0}, "usage_mean": {}, "per_key": {("c1", "v1"): {"investigate": 1}},
+                   "purposes": {("c1", "v1"): 0}, "input_bytes_max": {}, "dirs": ["h"]}
+        seen = quality_eval.estimate(plan, history=history)["expected"]["calls"]
+        self.assertAlmostEqual(quality_eval.estimate(plan, history=history, budget=budget)["expected"]["calls"], seen + 2, places=1)
+        history["purposes"][("c1", "v1")] = 1
+        self.assertAlmostEqual(quality_eval.estimate(plan, history=history, budget=budget)["expected"]["calls"], seen + 1, places=1)
+        history["purposes"][("c1", "v1")] = 2
+        self.assertAlmostEqual(quality_eval.estimate(plan, history=history, budget=budget)["expected"]["calls"], seen, places=1)
         # The parsers take each candidate as the agent option of the same name.
         parsed = quality_eval.main.__globals__["argparse"].ArgumentParser()
         quality_eval.add_review_options(parsed)
@@ -1521,6 +1559,40 @@ class ExplorationRunnerTests(unittest.TestCase):
         out = quality_eval.summarize_report(rep, [{"calls": calls}, {"calls": calls[:1]}])
         self.assertEqual(out["exploring_calls"], [{"role": "investigate", "turns": 4, "tool_calls": 3}])
         self.assertNotIn("exploring_calls", quality_eval.summarize_report(rep, [{"calls": calls[1:]}]))
+
+    def test_rows_carry_the_review_options_and_the_ceilings_limits(self):
+        rep = report([])
+        counts = {"options": ["investigation_split"], "passes": [{"purpose": "contract_comparisons", "sent": 1, "accepted": 1, "calls": 2}]}
+        rep.update({"tasks": [{"key": "review.investigate.s002", "status": "budget_exhausted"}],
+                    "coverage": {"ai_review": {"status": "performed", "review_options": ["investigation_split"]}, "review_calls": [
+                        {"role": "investigate", "task_key": "review.investigate", "outcome": "accepted", "pack_sha256": "d"},
+                        {"role": "investigate", "task_key": "review.investigate", "purpose": "contract_comparisons", "outcome": "accepted", "pack_sha256": "e"}]},
+                    "code_review": {"review_options": counts, "ledger": {
+                        "calls_used": 20, "max_calls": 20, "primary_slots_budget_exhausted": 1,
+                        "modules": [{"files_budget_exhausted": 2, "files_not_planned": 1}, {"files_budget_exhausted": 1, "files_not_planned": 0}],
+                        "files": [{"remaining": [{"start_line": 1, "end_line": 10, "reason": "review_budget_exhausted"},
+                                                 {"start_line": 20, "end_line": 24, "reason": "review_slice_limit"},
+                                                 {"start_line": 30, "end_line": 30, "reason": "not_requested"}]}]}}})
+        row = quality_eval.summarize_report(rep, [])
+        self.assertEqual((row["review_options"], row["review_option_counts"]), (["investigation_split"], counts))
+        self.assertEqual(row["review_limits"], {"calls_used": 20, "max_calls": 20, "tasks_budget_exhausted": 1,
+                                                "primary_slots_budget_exhausted": 1, "files_budget_exhausted": 3,
+                                                "review_slice_limit": 1, "review_slice_limit_lines": 5,
+                                                "review_budget_exhausted_lines": 10})
+        self.assertEqual([c.get("purpose") for c in row["review_calls"]], [None, "contract_comparisons"])
+        # The arm's switches agree with the records', or the variant is not measured.
+        mismatch = quality_eval.review_options_mismatch
+        self.assertIsNone(mismatch(row, {"model_investigation_split": True}))
+        self.assertEqual(mismatch(row, None), "arm none, report ['investigation_split']")
+        self.assertIn("arm ['investigation_perspectives', 'investigation_split']",
+                      mismatch(row, {"model_investigation_split": True, "model_investigation_perspectives": True}))
+        plain = quality_eval.summarize_report({**rep, "coverage": {**rep["coverage"], "ai_review": {"status": "performed"}}}, [])
+        self.assertNotIn("review_options", plain)
+        self.assertIsNotNone(mismatch(plain, {"model_repository_map": True}))
+        self.assertIsNone(mismatch(plain, {}))
+        # A review that sent nothing names no options and is judged by its other reasons.
+        self.assertIsNone(mismatch({**plain, "review_calls": [{"role": "investigate"}]}, {"model_repository_map": True}))
+        self.assertIsNone(quality_eval.summarize_report({**rep, "code_review": {}}, [])["review_limits"])
 
     def test_rows_carry_the_effort_each_review_call_sent(self):
         rep = report([])

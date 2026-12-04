@@ -287,14 +287,20 @@ func (s *roleStage) repositoryMap(sent []record.Excerpt) (*repoMapInput, bool, e
 			return nil, bounded, err
 		}
 		for _, c := range calls {
-			if c.callee.path == e.Path || module[c.callee.path] == "" || hidden[c.callee.path] || !mapName(c.symbol) || perFile[e.Path] >= mapFileRelation {
+			if c.callee.path == e.Path || module[c.callee.path] == "" || hidden[c.callee.path] || !mapName(c.symbol) {
 				continue
 			}
 			r := repoMapRelation{From: e.Path, To: c.callee.path, Symbol: c.symbol}
-			if !slices.Contains(relations, r) {
-				relations = append(relations, r)
-				perFile[e.Path]++
+			if slices.Contains(relations, r) {
+				continue
 			}
+			if perFile[e.Path] >= mapFileRelation {
+				// A file's relations past its bound are left out.
+				bounded = true
+				continue
+			}
+			relations = append(relations, r)
+			perFile[e.Path]++
 		}
 	}
 	for _, r := range relations {

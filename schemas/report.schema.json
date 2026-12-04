@@ -197,7 +197,7 @@
           "required": ["purpose", "sent", "accepted", "rejected", "failed", "not_sent", "calls", "candidates_returned", "duplicates_dropped", "candidates_kept"],
           "properties": {"purpose": {"enum": ["contract_comparisons", "defect_perspectives"]}, "sent": {"type": "integer", "minimum": 0}, "accepted": {"type": "integer", "minimum": 0},
             "rejected": {"type": "integer", "minimum": 0}, "failed": {"type": "integer", "minimum": 0},
-            "not_sent": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}, "propertyNames": {"enum": ["no_contracts", "call_budget", "input_too_large", "candidate_limit_reached", "input_unavailable"]}},
+            "not_sent": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}, "propertyNames": {"enum": ["no_contracts", "input_too_large", "candidate_limit_reached", "input_unavailable"]}},
             "calls": {"type": "integer", "minimum": 0}, "candidates_returned": {"type": "integer", "minimum": 0}, "duplicates_dropped": {"type": "integer", "minimum": 0}, "candidates_kept": {"type": "integer", "minimum": 0}}}},
         "repository_map": {"type": "object", "additionalProperties": false, "required": ["requests", "states", "files", "symbols", "relations", "bytes", "hidden_files", "trimmed", "computation_bounded"],
           "properties": {"requests": {"type": "integer", "minimum": 0}, "states": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}, "propertyNames": {"enum": ["sent", "not_needed", "no_room", "failed"]}},
@@ -206,7 +206,8 @@
             "computation_bounded": {"type": "integer", "minimum": 0}}},
         "supplements": {"type": "object", "additionalProperties": false, "required": ["calls", "trimmed_requests", "trimmed_excerpts", "contract_repair_items"],
           "properties": {"calls": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}, "propertyNames": {"enum": ["contract-comparison.md", "diagnostic-cause.md", "leads-conditions.md", "snapshot-answers.md"]}},
-            "trimmed_requests": {"type": "integer", "minimum": 0}, "trimmed_excerpts": {"type": "integer", "minimum": 0}, "contract_repair_items": {"type": "integer", "minimum": 0}}}
+            "trimmed_requests": {"type": "integer", "minimum": 0}, "trimmed_excerpts": {"type": "integer", "minimum": 0}, "contract_repair_items": {"type": "integer", "minimum": 0}}},
+        "comparisons_out_of_place": {"type": "integer", "minimum": 1, "description": "조사 분리의 결함 탐색 답에 실려 버린 문서 대조·계약 확인 수(기록의 out_of_place_comparisons 합). 0이면 생략한다."}
       }
     },
     "toolCoverage": {

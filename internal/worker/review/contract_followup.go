@@ -304,11 +304,31 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 	s.setEvidence(sent)
 	catalog := catalogOf(s.rec.Evidence)
 	var issues []itemIssue
+	// supplemental are the items review_supplements added to the last
+	// rejection; built counts those the request input holds (fitItems may
+	// trim items), and the record counts them only when that request is
+	// sent (s.sending).
+	supplemental := map[itemIssue]bool{}
+	built := 0
 	input := func(repair *outputRepair) ([]byte, error) {
-		return s.fitItems(repair, issues, instructions, func(r *outputRepair) ([]byte, error) { in.Repair = r; return marshal(in) })
+		return s.fitItems(repair, issues, instructions, func(r *outputRepair) ([]byte, error) {
+			built = 0
+			if r != nil {
+				for _, it := range r.Items {
+					if supplemental[it] {
+						built++
+					}
+				}
+			}
+			in.Repair = r
+			return marshal(in)
+		})
 	}
+	s.sending = func() { s.rec.SupplementRepairItems += built }
+	defer func() { s.sending = nil }()
 	parse := func(raw json.RawMessage) []string {
 		issues = nil
+		clear(supplemental)
 		var out struct {
 			Comparisons []contractModelComparison `json:"contract_comparisons"`
 		}
@@ -327,7 +347,7 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 		supplement := func(field, code string) {
 			if s.opts.ReviewSupplements {
 				name(field, "", code)
-				s.rec.SupplementRepairItems++
+				supplemental[issues[len(issues)-1]] = true
 			}
 		}
 		if errs := s.textErrors(x.Reason); len(errs) > 0 {
