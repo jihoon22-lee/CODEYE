@@ -36,17 +36,17 @@
  },
  "label": {
   "trigger": "A bean is registered in the platform server under a domain that holds a single quote, an angle bracket or another markup character, for instance by a remote JMX client connected through the connector the library starts, or by an application whose resource annotation or self-naming object supplies such a domain, and someone then opens the root page of the web view.",
-  "expected_impact": "The root page puts each domain into the single-quoted href of its link without the character mapping that the other links on the page get, so a quote in a domain closes the attribute early and the rest of the domain is read as new attributes or markup. A domain chosen by whoever can register beans can then add event handlers or script to the page that operators load in their browser.",
+  "expected_impact": "The root page builds each domain's link target from the raw domain, without the character mapping that the links to individual beans get, so a quote in a domain closes the single-quoted href early. The link then leads to a cut-off domain page, and the rest of the domain is read as further attributes of the anchor, for example an event handler attribute that runs in the browser of an operator who uses the page.",
   "positive_locations": [
    {
     "path": "src/main/java/com/j256/simplejmx/web/JmxWebHandler.java",
     "symbol": "listDomains",
     "anchors": {
-     "start": "appendLink(writer, textOnly,",
-     "end": "domainName);"
+     "start": "COMMAND_LIST_BEANS_IN_DOMAIN + '/' + domainName,",
+     "end": "\"beans\", null,"
     },
-    "start_line": 151,
-    "end_line": 153
+    "start_line": 152,
+    "end_line": 152
    }
   ],
   "context_locations": [
@@ -74,10 +74,13 @@
   ],
   "known_counterevidence": [
    {
-    "note": "Domains made only of letters, digits and dots, as in most deployments, render the same with or without the mapping; the page breaks only when a domain holds a quote or markup character."
+    "note": "Domains made only of letters, digits and dots, as in most deployments, render the same with or without the mapping; the link target breaks only when a domain holds a quote or markup character."
+   },
+   {
+    "note": "In both variants the same domain is also written unmapped as the visible link text, and the back links on other pages build their targets from raw names; those writes are the same before and after the change and are not what this label covers."
    }
   ],
-  "fix_summary": "Pass the domain through the handler's markup mapping again before it goes into the link target, as the bean and back links already do.",
+  "fix_summary": "Pass the domain through the handler's markup mapping again before it goes into the link target, as the links to individual beans already do.",
   "distinctive_tokens": [
    "domain closes the single-quoted href",
    "link target without the character mapping"
