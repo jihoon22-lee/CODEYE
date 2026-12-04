@@ -72,6 +72,9 @@ func Tasks() []analysis.TaskSpec {
 // Info returns the inner handler identity.
 func (h *Handler) Info() analysis.HandlerInfo { return h.inner.Info() }
 
+// Unwrap is the wrapped handler.
+func (h *Handler) Unwrap() analysis.Handler { return h.inner }
+
 // Plan prepends the discovery tasks. It reads only the manifest through the
 // inner handler and never repository content, so no document can alter it.
 func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {

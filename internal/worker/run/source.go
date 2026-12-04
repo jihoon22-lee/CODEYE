@@ -1,12 +1,15 @@
 package run
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -42,8 +45,12 @@ func (w *worker) acquire(a *attempt) string {
 		}
 		s, err = source.Load(a.ctx, job.Snapshot.Root, job.Snapshot.ManifestDigest)
 		if err == nil && job.PullRequest != nil && job.PullRequest.ChangeContext {
-			// A pinned retry reviews the change its acquisition computed.
+			// A pinned retry reviews the change its acquisition computed,
+			// with the scan of its merge-base text (none: not recorded).
 			s.Change = source.LoadChangeContext(s.Root, job.PullRequest.BaseSHA, job.PullRequest.HeadSHA)
+			if job.PullRequest.RemovedScan && s.Change.Available() {
+				s.BaseScan = source.LoadBaseScan(s.Root, s.Change.Digest)
+			}
 		}
 		if err == nil {
 			dest := filepath.Join(w.hello.DataRoot, "ws-"+job.Attempt.ID)
@@ -75,6 +82,10 @@ func (w *worker) acquire(a *attempt) string {
 				// Only a controller that reads change contexts gets records
 				// with one.
 				opts.BaseSHA = pr.BaseSHA
+				// The merge-base text is scanned with the node's secrets
+				// analyzer before any removed line may be sent (A116).
+				opts.ScanBase = pr.RemovedScan
+				opts.BaseScanner = w.baseScanner(a)
 			}
 		}
 		s, err = source.AcquireGit(a.ctx, job.Source.RepositoryURL, branch, w.hello.DataRoot, w.limits(), opts)
@@ -105,4 +116,39 @@ func (w *worker) acquire(a *attempt) string {
 		a.workspace = s.WorkspaceDir
 	}
 	return ""
+}
+
+// baseScanner is the secrets analyzer the acquisition scans a pull
+// request's merge-base text with: the node's configured one of the job's
+// analysis handler, run on the executor (not journaled one by one: the
+// acquisition's intent covers it, as it covers the acquisition's other
+// processes). Nil when the handler has none; every file is then not
+// scanned (tool_not_configured).
+func (w *worker) baseScanner(a *attempt) source.BaseScanner {
+	if w.registry == nil {
+		return nil
+	}
+	h, ok := w.registry.Lookup(nodeproto.AnalysisCapability(a.job.Profile))
+	if !ok {
+		return nil
+	}
+	ts := analysis.TreeScannerOf(h)
+	if ts == nil {
+		return nil
+	}
+	return treeScanner{scanner: ts, runner: w.runner, onStart: func() { a.anyProc.Store(true) }}
+}
+
+// treeScanner runs an analysis.TreeScanner for the acquisition.
+type treeScanner struct {
+	scanner analysis.TreeScanner
+	runner  executor.Runner
+	onStart func()
+}
+
+func (t treeScanner) Reads(p string) bool { return t.scanner.Reads(p) }
+
+func (t treeScanner) Scan(ctx context.Context, work, tree string, timeout time.Duration) source.BaseScanRun {
+	t.onStart()
+	return t.scanner.ScanTree(ctx, t.runner, work, tree, timeout)
 }

@@ -1,0 +1,204 @@
+//go:build !windows
+
+package gitleaks
+
+import (
+	"context"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+)
+
+// Tree scans of the merge-base text (A116) through the real executor. The
+// CI tests use a fake gitleaks (a shell script): it reports every line
+// holding treeMarker as a finding in the CODEYE template, so the argv, the
+// report parsing, the budgets and the process cleanup are those of a real
+// run. The real-tool test needs CODEYE_TEST_GITLEAKS.
+
+const treeMarker = "LEAK" + "MARK"
+
+// fakeReport is the fake's scan: one template record per line with the
+// marker, the trailer, exit 3 with findings.
+const fakeReport = `n=0
+for f in $(grep -rl ` + treeMarker + ` . | sort); do
+  f=${f#./}
+  line=$(grep -n ` + treeMarker + ` "$f" | head -n 1 | cut -d: -f1)
+  printf '{"rule":"fake-rule","file":"%s","symlink":"","start_line":%s,"end_line":%s,"start_column":1,"end_column":2,"entropy":3.0000}\n' "$f" "$line" "$line"
+  n=$((n+1))
+done
+printf '{"codeye_end":true,"findings":%s}\n' "$n"
+[ "$n" -gt 0 ] && exit 3
+exit 0
+`
+
+// fakeGitleaks is an executable that answers `version` and runs scan for
+// `dir`.
+func fakeGitleaks(t *testing.T, version, scan string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "gitleaks")
+	// The executor gives a tool its own directory as PATH; the fake's shell
+	// tools live in the system's.
+	body := "#!/bin/sh\nPATH=/usr/bin:/bin\ncase \"$1\" in\nversion) printf '%s\\n' '" + version + "'; exit 0;;\ndir) ;;\n*) exit 9;;\nesac\n" + scan
+	if err := os.WriteFile(p, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// resultRunner records every spec and result of the real executor.
+type resultRunner struct {
+	specs   []executor.Spec
+	results []executor.Result
+}
+
+func (r *resultRunner) Run(ctx context.Context, spec executor.Spec) executor.Result {
+	res := (&executor.Executor{}).Run(ctx, spec)
+	r.specs, r.results = append(r.specs, spec), append(r.results, res)
+	return res
+}
+
+// treeOf writes files into work/tree.
+func treeOf(t *testing.T, files map[string]string) (work, tree string) {
+	t.Helper()
+	work = filepath.Join(t.TempDir(), "base-scan")
+	tree = filepath.Join(work, "tree")
+	for p, text := range files {
+		dest := filepath.Join(tree, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return work, tree
+}
+
+func scanWith(t *testing.T, exe string, files map[string]string, timeout time.Duration) (source.BaseScanRun, *resultRunner, string) {
+	t.Helper()
+	a, err := New(Settings{Executable: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, tree := treeOf(t, files)
+	r := &resultRunner{}
+	return a.ScanTree(context.Background(), r, work, tree, timeout), r, tree
+}
+
+// TC-802: a tree scan runs the head scan's argv with the root "." in the
+// tree (configuration, template and the empty ignore directory outside
+// it), parses the template report into hits by tree path, and skips what
+// gitleaks does not read as text (its default allowlist, the ignore file
+// at the root).
+func TestTreeScanReadsTheTemplateReport(t *testing.T) {
+	exe := fakeGitleaks(t, "v8.30.1", fakeReport)
+	got, r, tree := scanWith(t, exe, map[string]string{"pkg/a.go": "package pkg\n\nvar k = \"" + treeMarker + "\"\n", "b.go": "package b\n"}, time.Minute)
+	if got.Failed != "" || got.Uncertain || got.Analyzer != Name || got.Version != "8.30.1" ||
+		!slices.Equal(got.Hits, []source.BaseHit{{Path: "pkg/a.go", Rule: "fake-rule", StartLine: 3, EndLine: 3}}) {
+		t.Fatalf("scan %+v", got)
+	}
+	if len(r.specs) != 2 || !slices.Equal(r.specs[0].Args, []string{"version"}) {
+		t.Fatalf("executions %+v", r.specs)
+	}
+	scan := r.specs[1]
+	if scan.Dir != tree || scan.Args[0] != "dir" || ScanRoot(scan.Args) != "." || !slices.Contains(scan.Args, "--redact=100") || !slices.Contains(scan.Args, "--ignore-gitleaks-allow") {
+		t.Fatalf("scan argv %v in %s", scan.Args, scan.Dir)
+	}
+	for i, a := range scan.Args {
+		if a == "--config" || a == "--report-template" || a == "--gitleaks-ignore-path" {
+			if strings.HasPrefix(scan.Args[i+1], tree) {
+				t.Fatalf("%s inside the scanned tree", a)
+			}
+		}
+	}
+	for _, res := range r.results {
+		if res.Cleanup != executor.CleanupConfirmed {
+			t.Fatalf("cleanup %s", res.Cleanup)
+		}
+	}
+	// A clean tree exits 0 with no hit.
+	if got, _, _ := scanWith(t, exe, map[string]string{"c.go": "package c\n"}, time.Minute); got.Failed != "" || len(got.Hits) != 0 {
+		t.Fatalf("clean %+v", got)
+	}
+	a, _ := New(Settings{Executable: exe})
+	for p, want := range map[string]bool{"pkg/a.go": true, ".gitleaksignore": false, "go.sum": false, "node_modules/x/y.js": false, "sub/.gitleaksignore": true} {
+		if a.Reads(p) != want {
+			t.Errorf("Reads(%q) = %v", p, !want)
+		}
+	}
+}
+
+// TC-803: a scan past its time budget is stopped, its process group killed
+// and confirmed gone (the result is time_budget, not uncertain), within
+// the budget plus the executor's grace; a report that does not hold
+// together, a failed run or an untested build is scan_failed, an overlong
+// report size_budget. None of them is a scan.
+func TestTreeScanFailuresAreNotScans(t *testing.T) {
+	start := time.Now()
+	got, r, _ := scanWith(t, fakeGitleaks(t, "v8.30.1", "sleep 30 &\nwait\n"), map[string]string{"a.go": "package a\n"}, 2*time.Second)
+	if got.Failed != source.BaseTimeBudget || got.Uncertain || len(got.Hits) != 0 {
+		t.Fatalf("timed out %+v", got)
+	}
+	last := r.results[len(r.results)-1]
+	if last.Status != executor.StatusTimedOut || last.Cleanup != executor.CleanupConfirmed {
+		t.Fatalf("stopped scan %s %s", last.Status, last.Cleanup)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Fatalf("the stop took %v", took)
+	}
+	for name, tc := range map[string]struct {
+		version, scan, want string
+	}{
+		"exit 1":              {"v8.30.1", "exit 1\n", source.BaseScanFailed},
+		"leaks without hits":  {"v8.30.1", "printf '{\"codeye_end\":true,\"findings\":0}\\n'\nexit 3\n", source.BaseScanFailed},
+		"hits without leaks":  {"v8.30.1", strings.Replace(fakeReport, "exit 3", "exit 0", 1), source.BaseScanFailed},
+		"no trailer":          {"v8.30.1", "exit 0\n", source.BaseScanFailed},
+		"trailer count":       {"v8.30.1", "printf '{\"codeye_end\":true,\"findings\":2}\\n'\nexit 0\n", source.BaseScanFailed},
+		"unparsed line":       {"v8.30.1", "echo not-json\nprintf '{\"codeye_end\":true,\"findings\":0}\\n'\nexit 0\n", source.BaseScanFailed},
+		"unversioned build":   {"version is set by build process", fakeReport, source.BaseScanFailed},
+		"report past budget":  {"v8.30.1", "head -c 2000000 /dev/zero | tr '\\000' a\nexit 0\n", source.BaseSizeBudget},
+		"path outside a tree": {"v8.30.1", "printf '{\"rule\":\"r\",\"file\":\"../x.go\",\"symlink\":\"\",\"start_line\":1,\"end_line\":1,\"start_column\":1,\"end_column\":2,\"entropy\":3.0000}\\n{\"codeye_end\":true,\"findings\":1}\\n'\nexit 3\n", source.BaseScanFailed},
+	} {
+		got, _, _ := scanWith(t, fakeGitleaks(t, tc.version, tc.scan), map[string]string{"a.go": "package a\n\nvar k = \"" + treeMarker + "\"\n"}, time.Minute)
+		if got.Failed != tc.want || got.Uncertain || len(got.Hits) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// TC-804: the real gitleaks finds, in merge-base text, a credential of a
+// format the review's pattern screens do not know (a Sidekiq Enterprise
+// credential, 17 characters, generated here, never committed), reports its
+// rule and line, and no captured stream holds the value.
+func TestRealGitleaksTreeScan(t *testing.T) {
+	exe := testGitleaks(t)
+	token := contribsysValue(rand.New(rand.NewPCG(7, 11)))
+	got, r, _ := scanWith(t, exe, map[string]string{"pkg/client.go": "package pkg\n\nfunc init() {\n\tos.Setenv(\"BUNDLE_GEMS__CONTRIBSYS__COM\", \"" + token + "\")\n}\n",
+		"pkg/plain.go": "package pkg\n\nfunc Plain() {}\n"}, time.Minute)
+	if got.Failed != "" || got.Uncertain || len(got.Hits) != 1 || got.Hits[0].Path != "pkg/client.go" || got.Hits[0].StartLine != 4 || got.Hits[0].Rule != "sidekiq-secret" {
+		t.Fatalf("scan %+v", got)
+	}
+	for _, res := range r.results {
+		if strings.Contains(string(res.Stdout.Data)+string(res.Stderr.Data), token) {
+			t.Fatal("a stream holds the value")
+		}
+	}
+}
+
+// contribsysValue is a made-up value of the Sidekiq Enterprise credential
+// shape: two runs of eight hex digits, generated at run time.
+func contribsysValue(r *rand.Rand) string {
+	b := make([]byte, 17)
+	for i := range b {
+		b[i] = "0123456789abcdef"[r.IntN(16)]
+	}
+	b[8] = ':'
+	return string(b)
+}
