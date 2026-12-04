@@ -219,6 +219,8 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	// The repository's settings file narrows the analysis unless the
 	// project ignores it (docs/DECISIONS.md A114, 7); no node bound applies.
 	job.IgnoreRepositorySettings = choices.IgnoreRepositorySettings
+	// Only a controller that reads the record gets one.
+	job.RepositorySettings = j.RepositorySettings
 	// The model and build scripts need the node's bound, the project's
 	// choice and the service's offer. Without a model the review handler
 	// records model_not_configured.

@@ -48,6 +48,10 @@ type GitOptions struct {
 	// change context (change.go), which never fails the acquisition except
 	// where a git process's cleanup is unconfirmed.
 	BaseSHA string
+	// BaseSettings, with BaseSHA, also reads the base commit's repository
+	// settings file (base_settings.go): only for a controller that reads
+	// the settings record.
+	BaseSettings bool
 	// ChangeHistoryDepths overrides DefaultChangeHistoryDepths (tests).
 	ChangeHistoryDepths []int
 	// ChangeTimeout and ChangeHistoryBytes override the change context's
@@ -510,11 +514,13 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 		}
 		// The repository settings of the base commit, which the run
 		// applies instead of the head's (base_settings.go).
-		if s.BaseSettings, err = readBaseSettings(ctx, runner, uncertain, options.BaseSHA, s.Change, options.Timeout-time.Since(started)); err != nil {
-			return Snapshot{}, err
-		}
-		if err = writeBaseSettings(s.Root, s.BaseSettings); err != nil {
-			return Snapshot{}, ErrUnavailable
+		if options.BaseSettings {
+			if s.BaseSettings, err = readBaseSettings(ctx, runner, uncertain, options.BaseSHA, s.Change, options.Timeout-time.Since(started)); err != nil {
+				return Snapshot{}, err
+			}
+			if err = writeBaseSettings(s.Root, s.BaseSettings); err != nil {
+				return Snapshot{}, ErrUnavailable
+			}
 		}
 	}
 	if err = Remove(gitDir); err != nil {

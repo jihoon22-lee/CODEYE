@@ -38,9 +38,12 @@ func (*settingsHandler) Run(context.Context, analysis.Job, analysis.TaskSpec, ex
 // TC-777: through the worker, a local project's .codeye.yml narrows the
 // analyzers' scope to its include, its record (digest, entries, refused
 // entries, excluded count) goes into the result manifest, and the project's
-// switch leaves the job as it was with the record saying so.
+// switch leaves the job as it was with the record saying so. A controller
+// that does not announce it reads the record (an older release) gets the
+// job and the result manifest of a run before the settings file existed.
 func TestRepositorySettingsThroughTheWorker(t *testing.T) {
-	for _, ignore := range []bool{false, true} {
+	for _, tc := range []struct{ ignore, controller bool }{{false, true}, {true, true}, {false, false}} {
+		ignore := tc.ignore
 		e := newEnv(t)
 		for name, body := range map[string]string{
 			"services/api/a.go":     "package api\n",
@@ -60,7 +63,7 @@ func TestRepositorySettingsThroughTheWorker(t *testing.T) {
 		fa, in, done, _ := startWorker(t, h)
 		fa.hello(e)
 		job := localJob(e)
-		job.IgnoreRepositorySettings = ignore
+		job.IgnoreRepositorySettings, job.RepositorySettings = ignore, tc.controller
 		if err := fa.conn.Send(job); err != nil {
 			t.Fatal(err)
 		}
@@ -70,10 +73,20 @@ func TestRepositorySettingsThroughTheWorker(t *testing.T) {
 		}
 		fa.mu.Lock()
 		var m analysis.ResultManifest
-		err := json.Unmarshal(fa.artifacts[*c.ResultManifestClientArtifact], &m)
+		raw := fa.artifacts[*c.ResultManifestClientArtifact]
+		err := json.Unmarshal(raw, &m)
 		fa.mu.Unlock()
 		in.Close()
 		<-done
+		if !tc.controller {
+			h.mu.Lock()
+			j := h.job
+			h.mu.Unlock()
+			if err != nil || m.RepositorySettings != nil || strings.Contains(string(raw), "repository_settings") || j.RepositorySettings != nil || j.Scope.Kind != "full" {
+				t.Fatalf("older controller: manifest %s, job scope %+v", raw, j.Scope)
+			}
+			continue
+		}
 		if err != nil || m.RepositorySettings == nil {
 			t.Fatalf("manifest %+v %v", m, err)
 		}

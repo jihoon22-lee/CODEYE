@@ -38,7 +38,7 @@ func settingsRepo(t *testing.T, baseSettings func(root string)) (root, data, bas
 
 func acquirePull(t *testing.T, root, data, base, head string) Snapshot {
 	t.Helper()
-	s, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), GitOptions{Executable: gitBin(t), AllowedLocalRoot: root, Timeout: time.Minute, PullRequest: 7, ExpectSHA: head, BaseSHA: base})
+	s, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), GitOptions{Executable: gitBin(t), AllowedLocalRoot: root, Timeout: time.Minute, PullRequest: 7, ExpectSHA: head, BaseSHA: base, BaseSettings: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,5 +123,19 @@ func TestPullRequestWithAnUnservedBase(t *testing.T) {
 	s := acquirePull(t, root, data, missing, head)
 	if s.BaseSettings == nil || s.BaseSettings.State != BaseSettingsUnavailable || s.BaseSettings.Reason != BaseSettingsBaseUnavailable {
 		t.Fatalf("%+v", s.BaseSettings)
+	}
+}
+
+// TC-768: for a controller that does not read the settings record the
+// acquisition neither reads the base settings nor keeps a record of them.
+func TestPullRequestWithoutBaseSettingsForOlderControllers(t *testing.T) {
+	root, data, base, head := settingsRepo(t, func(root string) { put(t, root, SettingsFileName, "version: 1\n") })
+	s, err := AcquireGit(context.Background(), fileURL(root), "", data, DefaultLimits(), GitOptions{Executable: gitBin(t), AllowedLocalRoot: root, Timeout: time.Minute, PullRequest: 7, ExpectSHA: head, BaseSHA: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupSnapshot(t, s)
+	if _, statErr := os.Stat(filepath.Join(s.Root, BaseSettingsFile)); s.BaseSettings != nil || !os.IsNotExist(statErr) || s.Change == nil {
+		t.Fatalf("base settings %+v, record file %v, change %v", s.BaseSettings, statErr, s.Change != nil)
 	}
 }

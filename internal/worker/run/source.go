@@ -45,7 +45,9 @@ func (w *worker) acquire(a *attempt) string {
 			// A pinned retry reviews the change its acquisition computed
 			// and applies the base settings it read.
 			s.Change = source.LoadChangeContext(s.Root, job.PullRequest.BaseSHA, job.PullRequest.HeadSHA)
-			s.BaseSettings = source.LoadBaseSettings(s.Root, job.PullRequest.BaseSHA)
+			if job.RepositorySettings {
+				s.BaseSettings = source.LoadBaseSettings(s.Root, job.PullRequest.BaseSHA)
+			}
 		}
 		if err == nil {
 			dest := filepath.Join(w.hello.DataRoot, "ws-"+job.Attempt.ID)
@@ -76,7 +78,7 @@ func (w *worker) acquire(a *attempt) string {
 			if pr.ChangeContext {
 				// Only a controller that reads change contexts gets records
 				// with one.
-				opts.BaseSHA = pr.BaseSHA
+				opts.BaseSHA, opts.BaseSettings = pr.BaseSHA, job.RepositorySettings
 			}
 		}
 		s, err = source.AcquireGit(a.ctx, job.Source.RepositoryURL, branch, w.hello.DataRoot, w.limits(), opts)

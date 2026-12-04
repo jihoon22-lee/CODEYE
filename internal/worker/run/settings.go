@@ -9,9 +9,13 @@ import (
 // repositorySettings reads and applies the repository's settings file of
 // the attempt (docs/DECISIONS.md A114): the snapshot's .codeye.yml, or for
 // a pull request the base commit's that the acquisition kept. requested is
-// the run's scope. The record always goes into the result manifest; the
-// effect is nil when nothing of the file applies.
+// the run's scope. The record goes into the result manifest; the effect is
+// nil when nothing of the file applies. A controller that does not read the
+// record (an older release) gets neither: the run is analysed as before.
 func (w *worker) repositorySettings(a *attempt, requested domain.Scope) (reposettings.Record, *reposettings.Applied) {
+	if !a.job.RepositorySettings {
+		return reposettings.Record{}, nil
+	}
 	in := reposettings.Input{Snapshot: a.snapshot, Requested: requested, Ignore: a.job.IgnoreRepositorySettings, Catalog: analyzerCatalog()}
 	if pr := a.job.PullRequest; pr != nil {
 		in.PullRequest, in.BaseSHA = true, pr.BaseSHA

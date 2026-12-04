@@ -298,6 +298,11 @@ type Job struct {
 	// choice. The worker reads the repository's settings file and applies
 	// none of it (docs/DECISIONS.md A114, 7). Absent means apply.
 	IgnoreRepositorySettings bool `json:"ignore_repository_settings,omitempty"`
+	// RepositorySettings: the controller reads the result manifest's
+	// repository_settings record (nodeproto.Job). Without it the worker
+	// neither reads nor applies the settings file and records nothing,
+	// exactly as before the file existed.
+	RepositorySettings bool `json:"repository_settings,omitempty"`
 
 	Header
 	Attempt   AttemptRef      `json:"attempt"`

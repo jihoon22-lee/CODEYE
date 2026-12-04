@@ -431,7 +431,9 @@ v0.1.1부터 v0.1.3까지 DB 마이그레이션 버전은 16이다. 같은 설�
 UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pull_request ? 'body';
 ```
 
-**저장소 설정 파일과 이전 배포판.** 보고서 생성기 34부터 워커는 result manifest에 저장소 설정 기록(`repository_settings`)을 늘 싣고, 프로젝트 분석 선택에 `ignore_repository_settings`가 생겼다([A114](DECISIONS.md)). controller를 노드보다 먼저 올린다. 이전 controller는 result manifest를 엄격하게 읽으므로 새 워커의 result manifest를 거절하고, 그 run의 보고서는 DB task 행만으로 만들어진다(`result_manifest_rejected`). controller만 되돌릴 때는 노드도 함께 되돌린다. 이전 controller는 분석 선택도 엄격하게 읽으므로 `ignore_repository_settings: true`를 저장한 프로젝트의 선택 전체를 꺼짐(모두 `false`)으로 읽는다. 되돌리기 전에 그 프로젝트들의 **저장소 설정 파일 적용**을 눌러 스위치를 끄면 필드가 저장되지 않는다. DB 변경은 없다.
+**저장소 설정 파일과 이전 배포판.** 보고서 생성기 34부터 프로젝트 분석 선택에 `ignore_repository_settings`가 생겼고, controller는 claim 응답의 `job.repository_settings`로 자기 보고서 생성기가 result manifest의 저장소 설정 기록을 읽는다고 알린다([A114](DECISIONS.md)). 워커는 이 표지가 있는 run에서만 설정 파일(PR이면 기준 커밋의 파일)을 읽어 적용하고 기록을 싣는다. 표지가 없는 이전 controller에 붙은 새 노드는 설정 파일을 읽지 않고 기록도 싣지 않으므로, 그 run은 설정 파일이 없던 때와 똑같이 분석되고 result manifest도 거절되지 않는다. 이전 controller는 분석 선택을 엄격하게 읽으므로 `ignore_repository_settings: true`를 저장한 프로젝트의 선택 전체를 꺼짐(모두 `false`)으로 읽는다. 되돌리기 전에 그 프로젝트들의 **저장소 설정 파일 적용**을 눌러 스위치를 끄면 필드가 저장되지 않는다. DB 변경은 없다.
+
+**생성기 34의 보고서와 되돌린 실행 파일.** 저장된 보고서 리비전은 `report.OpenStored`로만 열리고, 이 경로는 모르는 필드를 거절하는 엄격한 디코더(`report.Decode`)를 쓴다. 생성기 34는 설정 파일이 있든 없든 모든 리비전에 `repository_settings` 절을 쓰므로, 생성기 33 이하의 실행 파일로 되돌리면 생성기 34가 만든 리비전은 하나도 열리지 않는다. 보고서 화면·API·내보내기·비교·추세가 그 리비전에서 `invalid`로 끝나고, `codeye report verify`는 `not_a_report`로 나열한다. 생성기 29의 종합 첫머리(`overview.opening`)처럼 모든 리비전에 새 필드를 더한 이전 판에서도 같았다. 리비전 자체는 바뀌지 않으므로 다시 새 배포판으로 올리면 그대로 열린다. 이전 판에 머물러야 하면 필요한 프로젝트를 다시 분석해 이전 생성기의 리비전을 만든다. 생성기 34의 리비전을 지우지 않는다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB는 이전 바이너리가 읽지 못할 수 있다. 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 

@@ -159,7 +159,8 @@ func TestDependencyProxyCredentialRefused(t *testing.T) {
 
 // TC-776: the project's switch that ignores the repository settings file
 // reaches the job on every node, with or without the project analysis
-// policy; a job without choices applies the file.
+// policy; a job without choices applies the file. The controller's
+// announcement that it reads the settings record reaches the worker as is.
 func TestIgnoreRepositorySettingsReachesTheJob(t *testing.T) {
 	root := domain.NewID()
 	on := domain.AnalysisChoices{SendSourceToModel: true, IgnoreRepositorySettings: true}
@@ -173,8 +174,8 @@ func TestIgnoreRepositorySettingsReachesTheJob(t *testing.T) {
 			}{{&on, true}, {&off, false}, {nil, false}} {
 				a := activeAttempt{}
 				a.job.Source = nodeproto.JobSource{Kind: kind, SourceRootID: root}
-				a.job.Analysis = tc.choices
-				if j := ag.buildJob(&a); j.IgnoreRepositorySettings != tc.want {
+				a.job.Analysis, a.job.RepositorySettings = tc.choices, tc.want
+				if j := ag.buildJob(&a); j.IgnoreRepositorySettings != tc.want || j.RepositorySettings != tc.want {
 					t.Errorf("%s policy=%v choices=%v: ignore %v", kind, policy, tc.choices, j.IgnoreRepositorySettings)
 				}
 			}
