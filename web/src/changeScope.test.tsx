@@ -90,6 +90,26 @@ describe('pull-request change scope', () => {
     expect(document.querySelector('[data-change-scope="computed"]')?.textContent).toContain('(high_entropy)');
   });
 
+  // TC-807: the merge-base secrets scan (A116) shows as counts in the change
+  // scope with why files were not scanned; a report without it shows none.
+  it('shows the merge-base secrets scan as counts', () => {
+    const doc = built();
+    expect(parseAnalysisReport(doc, doc.run_id).changeScope?.baseScan).toEqual({ files: 1, clean: 1, flagged: 0, findings: 0, notScanned: 0, reasons: [] });
+    doc.pull_request.change.base_scan = { analyzer: 'gitleaks', files: 3, clean: 1, flagged: 1, findings: 2, not_scanned: 1, not_scanned_reasons: ['time_budget'] };
+    doc.pull_request.change.limitations = ['removed_lines_withheld:base_not_scanned', 'removed_lines_withheld:base_secret'];
+    const report = parseAnalysisReport(doc, doc.run_id);
+    render(<ReportDocument report={report} />);
+    fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
+    const note = document.querySelector('[data-change-scope="computed"]')?.textContent ?? '';
+    expect(note).toContain(t.changeScope.baseScan(3, 1, 1, 2, 1));
+    expect(note).toContain(t.changeScope.baseNotScanned('time_budget'));
+    expect(note).toContain('(base_secret)');
+    cleanup();
+    delete doc.pull_request.change.base_scan;
+    const without = parseAnalysisReport(doc, doc.run_id);
+    expect(without.changeScope?.baseScan).toBeUndefined();
+  });
+
   it('leaves a report of another run as it was', () => {
     const doc = { ...structuredClone(sectioned), demo: false } as Doc;
     const report = parseAnalysisReport(doc, doc.run_id);

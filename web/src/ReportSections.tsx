@@ -483,6 +483,8 @@ function ChangeScopeNote({ scope }: { scope: ChangeScope }) {
         ? t.changeScope.computed(scope.mergeBase!.slice(0, 7), scope.files, scope.added, scope.removed, t.changeScope.levels[scope.level!] ?? scope.level!,
           t.changeScope.descriptions[scope.description!] ?? scope.description!, scope.removedBlocks)
         : scope.state === 'unavailable' ? t.changeScope.unavailable(scope.unavailable!) : t.changeScope.notRecorded}
+      {scope.baseScan && <> {t.changeScope.baseScan(scope.baseScan.files, scope.baseScan.clean, scope.baseScan.flagged, scope.baseScan.findings, scope.baseScan.notScanned)}</>}
+      {scope.baseScan && scope.baseScan.reasons.length > 0 && <> {t.changeScope.baseNotScanned(scope.baseScan.reasons.join(', '))}</>}
       {scope.limitations.length > 0 && <> {t.changeScope.limits(scope.limitations.map(explainReason).join('; '))}</>}
     </div>
   );

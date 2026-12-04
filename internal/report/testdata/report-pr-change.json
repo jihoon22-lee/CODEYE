@@ -14,8 +14,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000be2",
       "media_type": "application/vnd.codeye.result-manifest+json",
       "role": "result_manifest",
-      "sha256": "59b7982a6e364d0db7bcd2f3cc7144e262262414a173a9ed80f47e9eab12e11c",
-      "size_bytes": 22651,
+      "sha256": "402b775c11fd9bf1e9932e9b670a77d7c194a57f6585e803d70734742b8dcc1e",
+      "size_bytes": 22658,
       "task_key": null
     },
     {
@@ -554,8 +554,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000bbe",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "1ea1fb689d1dc4f0d06fb5732b61f12ae4c04b23031b2c80179d9cc3caa4e9d3",
-      "size_bytes": 3249,
+      "sha256": "f0fde0fc22164f133f495d46492bd35f04d331a6acc3abe73df112b0ab317a1b",
+      "size_bytes": 3377,
       "task_key": "review.investigate"
     },
     {
@@ -572,8 +572,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000bc3",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "b3f28ae6f0b43674c8ad137ef9fa2b4ff770171c0a4c569c3ef9aafab69d267b",
-      "size_bytes": 5772,
+      "sha256": "06ede667a9754c17c10099a7c6714ae838160e9cf96c6b768d6f1325e9b710c2",
+      "size_bytes": 5900,
       "task_key": "review.verify"
     },
     {
@@ -581,7 +581,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000bc5",
       "media_type": "application/vnd.codeye.review-scope+json",
       "role": "other",
-      "sha256": "5f3575de2e9c41a3282d2e1163d4c8b9836b1fcc8c4d64651d8dd5e6d0ae086e",
+      "sha256": "c308ff8d87c0a4c29153f18a98c97b56b5187d1e37b65a96548ec7fb77e8866d",
       "size_bytes": 2542,
       "task_key": "review.scope"
     },
@@ -614,7 +614,7 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "bd7afa295aea9aaeacd13656c39b60a625acf46aa94980fe72a103f2f5d94328",
+    "input_digest": "6295d291d1878c21f0eaa4653b8f4f980215510883890ca1a85b6eb788f04066",
     "result_manifest_artifact_id": null,
     "version": "33"
   },
@@ -2983,6 +2983,7 @@
     "no_callers_found",
     "no_candidates_to_verify",
     "removed_lines_pattern_screened",
+    "removed_lines_secret_scanned",
     "required_task_not_succeeded",
     "review_evidence_excerpt_missing",
     "secret_files_withheld",
@@ -3333,13 +3334,22 @@
     "base_ref": "main",
     "base_sha": "1111111111111111111111111111111111111111",
     "change": {
+      "base_scan": {
+        "analyzer": "gitleaks",
+        "clean": 1,
+        "files": 1,
+        "findings": 0,
+        "flagged": 0,
+        "not_scanned": 0
+      },
       "description": "sent",
       "diff_sha256": "b9b981268848f4b2396db3231aca852f483f46c0a44a3c8e853449052cf031a0",
       "files_changed": 4,
       "files_listed": 4,
       "level": "map",
       "limitations": [
-        "removed_lines_pattern_screened"
+        "removed_lines_pattern_screened",
+        "removed_lines_secret_scanned"
       ],
       "lines_added": 2,
       "lines_removed": 6,

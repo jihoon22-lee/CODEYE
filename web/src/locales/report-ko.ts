@@ -250,6 +250,9 @@ export const reportKo = {
     unavailable: (reason: string) => `노드가 변경 내용을 계산하지 못해(${reason}) AI 검토는 변경 줄과 PR 설명 없이 했습니다.`,
     notRecorded: '검토 기록에 변경 내용이 없습니다(변경 내용을 계산하지 않는 노드이거나 AI 검토 요청이 없음).',
     limits: (text: string) => `변경 내용의 제약: ${text}.`,
+    baseScan: (files: number, clean: number, flagged: number, findings: number, notScanned: number) =>
+      `지운 줄을 보낼 수 있던 파일 ${files}개의 merge base 쪽 내용을 비밀정보 분석기가 검사했습니다: 찾은 것 없음 ${clean}개, 비밀값을 찾은 파일 ${flagged}개(탐지 ${findings}건, 값과 위치는 기록하지 않음, head의 발견이 아님), 검사하지 못한 파일 ${notScanned}개. 비밀값을 찾았거나 검사하지 못한 파일의 지운 줄은 모델에 보내지 않았습니다.`,
+    baseNotScanned: (reasons: string) => `검사하지 못한 이유: ${reasons}.`,
     levels: { full: '변경 지도와 지운 줄', map: '변경 지도(지운 줄 제외)', files: '바뀐 파일 목록', counts: '변경 규모(숫자)만', none: '없음(요청 크기 한도)' } as Record<string, string>,
     descriptions: { sent: '실었음', truncated: '잘라서 실었음', withheld: '자격증명처럼 보여 싣지 않았음', none: '없음' } as Record<string, string>,
   },

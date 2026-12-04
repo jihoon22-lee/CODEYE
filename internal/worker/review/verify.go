@@ -275,7 +275,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 	s.noteUpstream(upstream...)
 	chg := s.changeContext()
 	if chg != nil {
-		s.rec.ChangeContext = changeRef(chg)
+		s.rec.ChangeContext = s.changeRef(chg)
 		if !chg.Available() {
 			s.rec.Limitations = addLim(s.rec.Limitations, record.LimChangeUnavailable)
 		}

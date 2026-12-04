@@ -154,11 +154,15 @@ type PullRequestChange struct {
 	RemovedBlocks int `json:"removed_blocks"`
 	// Limitations are the records' change limitations, sorted.
 	Limitations []string `json:"limitations"`
+	// BaseScan is the secrets scan of the merge-base text the records state
+	// (A116: counts only, the same in every record of the run); absent when
+	// none does (a node or controller that predates it).
+	BaseScan *record.BaseScanRef `json:"base_scan,omitempty"`
 }
 
 // changeLimitations are the record limitations about the change context.
 var changeLimitations = map[string]bool{record.LimChangeUnavailable: true, record.LimChangeTrimmed: true, record.LimChangeOmitted: true,
-	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true, record.LimRemovedPatternScreened: true,
+	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true, record.LimRemovedPatternScreened: true, record.LimRemovedSecretScanned: true,
 	// What the node could not keep of the diff (internal/worker/source).
 	"change_files_truncated": true, "change_hunks_not_computed": true, "change_removed_lines_not_kept": true}
 
@@ -199,6 +203,11 @@ func pullRequestChange(recs []*record.Record) *PullRequestChange {
 			*c = PullRequestChange{State: ChangeComputed, MergeBase: ref.MergeBase, DiffSHA256: ref.Digest, FilesChanged: ref.Files, LinesAdded: ref.Added, LinesRemoved: ref.Removed,
 				Level: ref.Level, Limitations: c.Limitations}
 		}
+		if c.BaseScan == nil && ref.BaseScan != nil {
+			b := *ref.BaseScan
+			b.NotScannedReasons = slices.Clone(b.NotScannedReasons)
+			c.BaseScan = &b
+		}
 		if record.ChangeLevelRank(ref.Level) > record.ChangeLevelRank(c.Level) {
 			c.Level = ref.Level
 		}
@@ -225,6 +234,9 @@ func validPullRequestChange(c PullRequestChange) bool {
 		if !codePattern.MatchString(l) {
 			return false
 		}
+	}
+	if c.BaseScan != nil && (c.State != ChangeComputed || !c.BaseScan.Valid()) {
+		return false
 	}
 	switch c.State {
 	case ChangeComputed:
@@ -587,6 +599,12 @@ func changeParas(c *PullRequestChange, l Locale) []string {
 		out = append(out, tf(l, "pr.change_unavailable", c.Unavailable))
 	default:
 		out = append(out, l.Label("pr.change_not_recorded"))
+	}
+	if b := c.BaseScan; b != nil {
+		out = append(out, tf(l, "pr.change_base_scan", b.Files, b.Clean, b.Flagged, b.Findings, b.NotScanned))
+		if len(b.NotScannedReasons) > 0 {
+			out = append(out, tf(l, "pr.change_base_not_scanned", strings.Join(b.NotScannedReasons, ", ")))
+		}
 	}
 	if len(c.Limitations) > 0 {
 		var names []string

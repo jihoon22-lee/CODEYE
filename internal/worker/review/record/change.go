@@ -65,11 +65,17 @@ const (
 	// LimDescriptionWithheld: the pull request's title or description looks
 	// like a credential; the requests carried neither.
 	LimDescriptionWithheld = "pull_request_description_withheld"
-	// LimRemovedPatternScreened: removed lines were sent; the secrets
-	// analyzer scans the head snapshot only, so their text passed the
-	// pattern screens alone (record.Sensitive, the excerpt credential
-	// screen and a high-entropy screen), not a secrets scan.
+	// LimRemovedPatternScreened: removed lines were sent after the pattern
+	// screens (record.Sensitive, the excerpt credential screen and a
+	// high-entropy screen). Without LimRemovedSecretScanned beside it (a
+	// node that predates the merge-base scan) no secrets analyzer scanned
+	// their text.
 	LimRemovedPatternScreened = "removed_lines_pattern_screened"
+	// LimRemovedSecretScanned: the record holds removed lines, sent after
+	// the secrets analyzer scanned the merge-base text of their files and
+	// reported nothing (A116). Record only: the record adds it when it is
+	// written, so it never reaches a request.
+	LimRemovedSecretScanned = "removed_lines_secret_scanned"
 )
 
 // Why the removed text of a file was not sent (ChangeRef.RemovedWithheld;
@@ -91,10 +97,48 @@ const (
 	// RemovedWithheldHighEntropy: the removed text holds a high-entropy
 	// token.
 	RemovedWithheldHighEntropy = "high_entropy"
+	// RemovedWithheldBaseSecret: the secrets analyzer reported the
+	// merge-base text of the file (A116).
+	RemovedWithheldBaseSecret = "base_secret"
+	// RemovedWithheldBaseNotScanned: the merge-base text of the file was
+	// not scanned by the secrets analyzer (BaseScanRef.NotScannedReasons
+	// says why).
+	RemovedWithheldBaseNotScanned = "base_not_scanned"
 )
 
 var removedWithheldReasons = []string{RemovedWithheldDeleted, RemovedWithheldNotInSnapshot, RemovedWithheldSecretFile, RemovedWithheldNotSource,
-	RemovedWithheldCredential, RemovedWithheldHighEntropy}
+	RemovedWithheldCredential, RemovedWithheldHighEntropy, RemovedWithheldBaseSecret, RemovedWithheldBaseNotScanned}
+
+// Why the merge-base text of files was not scanned
+// (BaseScanRef.NotScannedReasons; the node's codes,
+// internal/worker/source/base_scan.go).
+var baseNotScannedReasons = []string{"blob_unavailable", "not_recorded", "path_not_read", "scan_failed", "size_budget", "time_budget", "tool_not_configured"}
+
+// BaseScanRef is the secrets scan of the merge-base text of the changed
+// files whose removed lines the review could send (A116), as counts: the
+// same for every record of a run, since the node scans once. A file's
+// state is the analyzer's (clean, flagged) or not scanned; the matched
+// text, the rules and the lines stay on the node.
+type BaseScanRef struct {
+	// Analyzer is the analyzer that scanned ("" when none ran).
+	Analyzer   string `json:"analyzer,omitempty"`
+	Files      int    `json:"files"`
+	Clean      int    `json:"clean"`
+	Flagged    int    `json:"flagged"`
+	Findings   int    `json:"findings"`
+	NotScanned int    `json:"not_scanned"`
+	// NotScannedReasons are why files were not scanned, sorted.
+	NotScannedReasons []string `json:"not_scanned_reasons,omitempty"`
+}
+
+// Valid checks a scan summary's counts and codes.
+func (b BaseScanRef) Valid() bool {
+	reasons := slices.IsSorted(b.NotScannedReasons) && len(slices.Compact(slices.Clone(b.NotScannedReasons))) == len(b.NotScannedReasons) &&
+		!slices.ContainsFunc(b.NotScannedReasons, func(x string) bool { return !slices.Contains(baseNotScannedReasons, x) })
+	return b.Files >= 0 && b.Clean >= 0 && b.Flagged >= 0 && b.NotScanned >= 0 && b.Clean+b.Flagged+b.NotScanned == b.Files &&
+		b.Findings >= b.Flagged && (b.Flagged == 0) == (b.Findings == 0) && (b.NotScanned == 0) == (len(b.NotScannedReasons) == 0) && reasons &&
+		(b.Analyzer == "" || code.MatchString(b.Analyzer))
+}
 
 // Description states of a request (ChangeRef.Description).
 const (
@@ -130,6 +174,10 @@ type ChangeRef struct {
 	// was not sent (RemovedWithheld*), sorted; absent when none was held
 	// back.
 	RemovedWithheld []string `json:"removed_withheld,omitempty"`
+	// BaseScan is the secrets scan of the merge-base text (A116); absent
+	// when the node did not scan it (a controller that predates the scan,
+	// a record of a node that predates it, or no change).
+	BaseScan *BaseScanRef `json:"base_scan,omitempty"`
 }
 
 // RemovedBlock is one block of removed lines.
@@ -168,6 +216,12 @@ func checkChangeRef(r Record) error {
 	} else if !domain.ValidObjectID(c.MergeBase) || !hex64.MatchString(c.Digest) || ChangeLevelRank(c.Level) < 0 ||
 		!slices.Contains([]string{DescriptionSent, DescriptionTruncated, DescriptionNone, DescriptionWithheld}, c.Description) {
 		return invalid("change context identity")
+	}
+	if c.BaseScan != nil && (c.Unavailable != "" || !c.BaseScan.Valid()) {
+		return invalid("base scan of the change context")
+	}
+	if slices.Contains(r.Limitations, LimRemovedSecretScanned) && (c.BaseScan == nil || c.BaseScan.Clean == 0 || len(c.RemovedBlocks) == 0) {
+		return invalid("removed lines said scanned without a clean base scan")
 	}
 	if len(c.RemovedWithheld) > 0 && (!slices.IsSorted(c.RemovedWithheld) || len(slices.Compact(slices.Clone(c.RemovedWithheld))) != len(c.RemovedWithheld) ||
 		!slices.Contains(r.Limitations, LimRemovedWithheld) || slices.ContainsFunc(c.RemovedWithheld, func(x string) bool { return !slices.Contains(removedWithheldReasons, x) })) {
