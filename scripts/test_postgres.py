@@ -28,8 +28,11 @@ def temporary_postgres(base):
     password_file.write_text(password)
     password_file.chmod(0o600)
     # OS가 선택한 빈 포트를 사용한다. 경쟁으로 선점되면 실패하며 기존 DB에 연결하지 않는다.
+    # CODEYE_TEST_POSTGRES_PORT는 포트를 정한다(같은 머신의 다른 서비스와 겹치지 않는 범위를
+    # 고를 때). 이미 쓰는 포트면 bind가 실패해 시작하지 않는다.
+    fixed = os.environ.get("CODEYE_TEST_POSTGRES_PORT", "").strip()
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        sock.bind(("127.0.0.1", int(fixed) if fixed else 0))
         port = sock.getsockname()[1]
     env = {key: value for key, value in os.environ.items() if not key.startswith("PG")}
     env["GOTOOLCHAIN"] = "local"

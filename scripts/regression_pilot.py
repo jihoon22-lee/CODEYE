@@ -146,7 +146,9 @@ def audit_reports(output, root):
     materialize = runpy.run_path(str(qa / "corpus.py"))["materialize"]
     schema = make_validators()["report.schema.json"]
     rows = json.loads((output / "summary.json").read_bytes())
-    allowed = {"git", "pilot", *FIXED_INPUTS} | {
+    pull_requests = {c["id"]: c for c in json.loads((qa / "pull_requests.json").read_bytes())}
+    corpus = runpy.run_path(str(qa / "corpus.py"))
+    allowed = {"git", "pilot", *FIXED_INPUTS, *pull_requests} | {
         c["id"] + "-" + v for c in cases for v in ("before", "after")
     }
     seen = set()
@@ -172,6 +174,14 @@ def audit_reports(output, root):
             if label in FIXED_INPUTS:
                 if materialize_fixed_input(root, inputs, label) != row["input"]:
                     raise ValueError("고정 입력 digest 불일치")
+            elif label in pull_requests:
+                # A pull-request case: its head commit is reproducible (corpus.py) and the
+                # snapshot is the head tree.
+                case = pull_requests[label]
+                if corpus["pull_request_repository"](temp / "repo", case)[1] != row["input"]:
+                    raise ValueError("pull request head SHA 불일치")
+                shutil.rmtree(temp / "repo")
+                corpus["write_tree"](inputs, corpus["pull_request_trees"](case)[1])
             elif label in ("git", "pilot"):
                 commit = row["input"]
                 if not isinstance(commit, str) or not re.fullmatch(
@@ -309,6 +319,7 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
     # (reviewpack.WithExploration), so their pinned digest is that selection's.
     explored = pack_selection(("go",), exploration=True)[1]
     roles = {r: explored[r] if r in explorers else v for r, v in roles.items()}
+    changed = {r: pack_selection(("go",), exploration=r in explorers, change=True)[1][r] for r in roles}
     test = _test_ledger(ledger)
     failures, pilot = [], None
     for row in rows:
@@ -332,7 +343,10 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                     failures.append(f"{label}: unexpected model calls {extra_calls}")
             for call in row["review_calls"]:
                 want = roles.get(call["role"], {}).get("digest")
-                if call["pack_sha256"] != want:
+                # A pull-request case's investigate, verify and lead calls carry the change
+                # instructions with the change context (reviewpack.WithChange).
+                also = changed.get(call["role"], {}).get("digest") if re.fullmatch(r"P\d\d", label) and call["role"] in ("investigate", "verify", "leads") else None
+                if call["pack_sha256"] not in (want, also):
                     failures.append(f"{label}: {call['role']} pack digest {call['pack_sha256']} is not the pinned {want}")
             continue
         report = json.loads((output / "pilot.json").read_bytes())
@@ -424,8 +438,12 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
     return failures, pilot
 
 
-def run(base, root, env, web=True, coverage_check=True):
+def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=None):
+    """build_root is the checkout the pull-request cases' test build comes from (default root);
+    dump, a fake upstream's --dump directory, lets a dry run check what the pull-request
+    cases' requests carried (regression_pull_requests.plumbing)."""
     import quality_eval
+    import regression_pull_requests
     budget, timeout_s = pilot_settings(os.environ)
     deadline = run_deadline(os.environ)
     explorers = quality_eval.exploring_roles(budget)
@@ -473,7 +491,11 @@ def run(base, root, env, web=True, coverage_check=True):
         dataset.append(("pilot", rel, commit))
     original_trees = {label: tree_digest(source / rel) for label, rel, _ in dataset}
     git_smoke = not selected or "git" in selected
-    if not dataset and not git_smoke:
+    pull_requests = regression_pull_requests.selected_cases(root, selected)
+    unknown = sorted(set(selected or []) - {label for label, _, _ in dataset} - {c["id"] for c in pull_requests} - {"git", "pilot"})
+    if unknown:
+        raise ValueError(f"알 수 없는 사례 {unknown}")
+    if not dataset and not git_smoke and not pull_requests:
         raise ValueError("선택한 사례가 없습니다")
     setting_args = quality_eval.agent_setting_args(budget, timeout_s)
     if budget or timeout_s is not None:
@@ -488,9 +510,15 @@ def run(base, root, env, web=True, coverage_check=True):
     def agent_args(root_id):
         return [
             *(["--git", shutil.which("git"), "--git-host", "github.com"] if git_smoke else []),
+            "--model-source-root", root_id,
+            *common_args(),
+        ]
+
+    def common_args():
+        # Every agent's arguments but the sources it may send to the model.
+        return [
             "--go", go,
             "--go-mod-cache", subprocess.check_output([go, "env", "GOMODCACHE"], text=True).strip(),
-            "--model-source-root", root_id,
             "--opencode", opencode,
             "--model", "codeye-gateway/" + model,
             "--model-relay-file", relay,
@@ -507,170 +535,189 @@ def run(base, root, env, web=True, coverage_check=True):
     if web:
         subprocess.run(["npm", "run", "build"], cwd=root / "web", check=True)
     # 파일럿의 두 노드는 승인한 고정 사본에만 접근한다. 비용 장부와 키는 source 밖에 있다.
-    with Cluster(base, binary, env, source, agent_args=agent_args, agents=2, max_workers=2,
-                 label="fixed inputs", web_dir=root / "web/dist" if web else None, agent_path=env["PATH"], pool_max=2) as cluster:
-        api, cli, origin, user, children = cluster.api, cluster.cli, cluster.origin, cluster.user, cluster.children
-        root_id = cluster.root_id
-        provider = (
-            json.loads(cli("provider", "add", "--kind", "github", "--host", "github.com"))["id"]
-            if git_smoke
-            else None
-        )
-        outstanding = {}
-        start = time.monotonic()
-        for label, rel, digest in dataset:
-            project = api.request(
-                "POST",
-                "projects",
-                {
-                    "name": label,
-                    "source": {
-                        "kind": "local",
-                        "source_root_id": root_id,
-                        "relative_path": rel,
-                    },
-                },
+    rows = []
+    if dataset or git_smoke:
+        with Cluster(base, binary, env, source, agent_args=agent_args, agents=2, max_workers=2,
+                     label="fixed inputs", web_dir=root / "web/dist" if web else None, agent_path=env["PATH"], pool_max=2) as cluster:
+            api, cli, origin, user, children = cluster.api, cluster.cli, cluster.origin, cluster.user, cluster.children
+            root_id = cluster.root_id
+            provider = (
+                json.loads(cli("provider", "add", "--kind", "github", "--host", "github.com"))["id"]
+                if git_smoke
+                else None
             )
-            run_id = api.enqueue(project["id"])
-            outstanding[run_id] = (label, rel, digest)
-        if git_smoke:
-            git_project = api.request(
-                "POST",
-                "projects",
-                {
-                    "name": "git-acquisition",
-                    "source": {
-                        "kind": "git",
-                        "provider_id": provider,
-                        "repository_url": "https://github.com/jihoon22-lee/CODEYE.git",
-                        "branch": "main",
+            outstanding = {}
+            start = time.monotonic()
+            for label, rel, digest in dataset:
+                project = api.request(
+                    "POST",
+                    "projects",
+                    {
+                        "name": label,
+                        "source": {
+                            "kind": "local",
+                            "source_root_id": root_id,
+                            "relative_path": rel,
+                        },
                     },
-                },
-            )
-            outstanding[api.enqueue(git_project["id"])] = ("git", None, None)
-        rows = []
-        while outstanding:
-            if any(p.poll() is not None for p in children):
-                raise RuntimeError("파일럿 프로세스 종료")
-            elapsed = time.monotonic() - start
-            if elapsed > deadline:
-                # Reports and summary.json of the finished cases are already stored.
-                not_collected = [label for label, _, _ in outstanding.values()]
-                (output / "summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
-                (output / "not-collected.json").write_text(json.dumps(
-                    {"run_deadline_seconds": deadline, "elapsed_seconds": round(elapsed, 1),
-                     "not_collected": not_collected}, ensure_ascii=False, indent=2) + "\n")
-                raise RuntimeError(deadline_failure(deadline, elapsed, not_collected))
-            for run_id, (label, rel, digest) in list(outstanding.items()):
-                run = api.request("GET", "runs/" + run_id)
-                if run["status"] in {"failed", "cancelled", "recovery_required"}:
-                    raise RuntimeError(f"{label} run {run_id} 상태 {run['status']}")
-                if run["status"] not in {"completed", "partial"}:
-                    continue
-                report = api.request(
-                    "GET", f"runs/{run_id}/report?format=json&include_code=true"
                 )
-                if (
-                    report["run_id"] != run_id
-                    or report["inputs"]["snapshot_id"] != run["snapshot_id"]
-                ):
-                    raise RuntimeError("보고서 입력 참조 불일치")
-                dest = output / (label + ".json")
-                dest.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-                keep_review_artifacts(report, cluster.work / "artifacts", output / label)
-                if label == "git":
-                    digest = report["inputs"]["commit_sha"]
-                    if (
-                        not digest
-                        or len(digest) not in (40, 64)
-                        or report["inputs"]["source_kind"] != "git"
-                        or report["coverage"]["ai_review"]["status"] == "performed"
-                        or not any(
-                            t["key"].startswith("review.")
-                            and t["reason"] == "model_source_not_approved"
-                            for t in report["tasks"]
-                        )
-                    ):
-                        raise RuntimeError("Git commit 고정 또는 모델 전송 정책 불일치")
-                elif tree_digest(source / rel) != original_trees[label]:
-                    raise RuntimeError(f"{label} 원본 입력이 변경됐습니다")
-                if label not in ("git", "pilot", *FIXED_INPUTS):
-                    assert (
-                        hashlib.sha256(
-                            (source / rel / "metrics.go").read_bytes()
-                        ).hexdigest()
-                        == digest
+                run_id = api.enqueue(project["id"])
+                outstanding[run_id] = (label, rel, digest)
+            if git_smoke:
+                git_project = api.request(
+                    "POST",
+                    "projects",
+                    {
+                        "name": "git-acquisition",
+                        "source": {
+                            "kind": "git",
+                            "provider_id": provider,
+                            "repository_url": "https://github.com/jihoon22-lee/CODEYE.git",
+                            "branch": "main",
+                        },
+                    },
+                )
+                outstanding[api.enqueue(git_project["id"])] = ("git", None, None)
+            rows = []
+            while outstanding:
+                if any(p.poll() is not None for p in children):
+                    raise RuntimeError("파일럿 프로세스 종료")
+                elapsed = time.monotonic() - start
+                if elapsed > deadline:
+                    # Reports and summary.json of the finished cases are already stored.
+                    not_collected = [label for label, _, _ in outstanding.values()]
+                    (output / "summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+                    (output / "not-collected.json").write_text(json.dumps(
+                        {"run_deadline_seconds": deadline, "elapsed_seconds": round(elapsed, 1),
+                         "not_collected": not_collected}, ensure_ascii=False, indent=2) + "\n")
+                    raise RuntimeError(deadline_failure(deadline, elapsed, not_collected))
+                for run_id, (label, rel, digest) in list(outstanding.items()):
+                    run = api.request("GET", "runs/" + run_id)
+                    if run["status"] in {"failed", "cancelled", "recovery_required"}:
+                        raise RuntimeError(f"{label} run {run_id} 상태 {run['status']}")
+                    if run["status"] not in {"completed", "partial"}:
+                        continue
+                    report = api.request(
+                        "GET", f"runs/{run_id}/report?format=json&include_code=true"
                     )
-                row = {
-                    "case": label,
-                    "input": digest,
-                    "source_tree_sha256": original_trees.get(label),
-                    "run_id": run_id,
-                    "snapshot_id": run["snapshot_id"],
-                    "manifest": report["inputs"]["manifest_sha256"],
-                    "status": run["status"],
-                    "ai_review": report["coverage"]["ai_review"]["status"],
-                    "summary": report["summary"],
-                    "tasks": [
-                        {k: v for k, v in t.items() if k in ("key", "status", "reason")}
-                        for t in report["tasks"]
-                    ],
-                    "review_calls": [
-                        {k: c.get(k) for k in ("role", "outcome", "pack_sha256")}
-                        for c in report["coverage"].get("review_calls", [])
-                    ],
-                    "elapsed_s": round(time.monotonic() - start, 1),
-                }
-                print(
-                    label,
-                    row["status"],
-                    row["ai_review"],
-                    "findings",
-                    row["summary"]["total_findings"],
-                    flush=True,
+                    if (
+                        report["run_id"] != run_id
+                        or report["inputs"]["snapshot_id"] != run["snapshot_id"]
+                    ):
+                        raise RuntimeError("보고서 입력 참조 불일치")
+                    dest = output / (label + ".json")
+                    dest.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+                    keep_review_artifacts(report, cluster.work / "artifacts", output / label)
+                    if label == "git":
+                        digest = report["inputs"]["commit_sha"]
+                        if (
+                            not digest
+                            or len(digest) not in (40, 64)
+                            or report["inputs"]["source_kind"] != "git"
+                            or report["coverage"]["ai_review"]["status"] == "performed"
+                            or not any(
+                                t["key"].startswith("review.")
+                                and t["reason"] == "model_source_not_approved"
+                                for t in report["tasks"]
+                            )
+                        ):
+                            raise RuntimeError("Git commit 고정 또는 모델 전송 정책 불일치")
+                    elif tree_digest(source / rel) != original_trees[label]:
+                        raise RuntimeError(f"{label} 원본 입력이 변경됐습니다")
+                    if label not in ("git", "pilot", *FIXED_INPUTS):
+                        assert (
+                            hashlib.sha256(
+                                (source / rel / "metrics.go").read_bytes()
+                            ).hexdigest()
+                            == digest
+                        )
+                    row = {
+                        "case": label,
+                        "input": digest,
+                        "source_tree_sha256": original_trees.get(label),
+                        "run_id": run_id,
+                        "snapshot_id": run["snapshot_id"],
+                        "manifest": report["inputs"]["manifest_sha256"],
+                        "status": run["status"],
+                        "ai_review": report["coverage"]["ai_review"]["status"],
+                        "summary": report["summary"],
+                        "tasks": [
+                            {k: v for k, v in t.items() if k in ("key", "status", "reason")}
+                            for t in report["tasks"]
+                        ],
+                        "review_calls": [
+                            {k: c.get(k) for k in ("role", "outcome", "pack_sha256")}
+                            for c in report["coverage"].get("review_calls", [])
+                        ],
+                        "elapsed_s": round(time.monotonic() - start, 1),
+                    }
+                    print(
+                        label,
+                        row["status"],
+                        row["ai_review"],
+                        "findings",
+                        row["summary"]["total_findings"],
+                        flush=True,
+                    )
+                    rows.append(row)
+                    del outstanding[run_id]
+                    (output / "summary.json").write_text(
+                        json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+                    )
+                if outstanding:
+                    time.sleep(1)
+            if web:
+                inspected = next(
+                    (row for row in rows if row["summary"]["total_findings"]), rows[0]
                 )
-                rows.append(row)
-                del outstanding[run_id]
-                (output / "summary.json").write_text(
-                    json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
-                )
-            if outstanding:
-                time.sleep(1)
-        if web:
-            inspected = next(
-                (row for row in rows if row["summary"]["total_findings"]), rows[0]
-            )
-            browser_link = work / "browser-launch"
-            cli("login-link", "--user", user, "--output", browser_link, "--origin", origin)
-            from browser_smoke import published_report
+                browser_link = work / "browser-launch"
+                cli("login-link", "--user", user, "--output", browser_link, "--origin", origin)
+                from browser_smoke import published_report
 
-            published_report(
-                root, env, origin, browser_link, inspected["case"], inspected["run_id"]
-            )
-        if coverage_check:
-            ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
-            failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
-                                             explorers=explorers)
-            (output / "coverage-check.json").write_text(
-                json.dumps({"failures": failures, "pilot": pilot}, ensure_ascii=False, indent=2) + "\n")
-            print("coverage", json.dumps(pilot, ensure_ascii=False), flush=True)
-            if failures:
-                raise RuntimeError("모듈 단위 검토 조건 불충족: " + "; ".join(failures))
-        # A dry run whose pilot is partial only for the causes check_coverage
-        # expects of the fake upstream and this host (dry_run_expected).
-        expected_partial = coverage_check and pilot is not None and any(e.startswith("pilot ") for e in pilot["dry_run_expected"])
-        if dataset and not any(
-            row["status"] == "completed" and row["ai_review"] == "performed"
-            for row in rows
-        ):
-            raise RuntimeError("전체 모델 검토를 거친 완료 보고서가 없습니다")
-        for row in rows:
-            if row["case"] == "pilot" and not expected_partial and (
-                row["status"] != "completed" or row["ai_review"] != "performed"
-            ):
-                raise RuntimeError(
-                    "개인 프로젝트 파일럿 검토가 부분 완료됐습니다. 기록된 사유를 확인하세요."
+                published_report(
+                    root, env, origin, browser_link, inspected["case"], inspected["run_id"]
                 )
+    if pull_requests:
+        # The pull-request cases: a test build, a fake GitHub API and a local Git mirror
+        # (scripts/regression_pull_requests.py).
+        fixture = regression_pull_requests.build_fixture(base, build_root or root, env)
+        rows.extend(regression_pull_requests.run(base, root, env, fixture, common_args(), output, pull_requests, deadline))
+        (output / "summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+    if coverage_check:
+        ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
+        failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
+                                         explorers=explorers)
+        (output / "coverage-check.json").write_text(
+            json.dumps({"failures": failures, "pilot": pilot}, ensure_ascii=False, indent=2) + "\n")
+        print("coverage", json.dumps(pilot, ensure_ascii=False), flush=True)
+        if failures:
+            raise RuntimeError("모듈 단위 검토 조건 불충족: " + "; ".join(failures))
+    # A dry run whose pilot is partial only for the causes check_coverage
+    # expects of the fake upstream and this host (dry_run_expected).
+    expected_partial = coverage_check and pilot is not None and any(e.startswith("pilot ") for e in pilot["dry_run_expected"])
+    if dataset and not any(
+        row["status"] == "completed" and row["ai_review"] == "performed"
+        for row in rows
+    ):
+        raise RuntimeError("전체 모델 검토를 거친 완료 보고서가 없습니다")
+    for row in rows:
+        if row["case"] == "pilot" and not expected_partial and (
+            row["status"] != "completed" or row["ai_review"] != "performed"
+        ):
+            raise RuntimeError(
+                "개인 프로젝트 파일럿 검토가 부분 완료됐습니다. 기록된 사유를 확인하세요."
+            )
+    if pull_requests:
+        # Whatever the model answered: the pull requests were pinned and reviewed with their change.
+        broken = regression_pull_requests.plumbing(root, rows, output, dump)
+        # The pre-registered criteria of each case (pull-request-score.json).
+        missed, scores = regression_pull_requests.score(root, rows, output)
+        print("pull requests", json.dumps({k: v["failures"] for k, v in scores.items()}, ensure_ascii=False), flush=True)
+        if broken:
+            raise RuntimeError("pull request 경로 조건 불충족: " + "; ".join(broken))
+        # A dry run's fake answers carry no quality: its criteria are written, not judged.
+        if missed and not _test_ledger(os.environ.get("CODEYE_PILOT_LEDGER")):
+            raise RuntimeError("pull request 사례 사전 기준 불충족: " + "; ".join(missed))
     print(
         f"PASS: 실제 회귀 보고서 {len(rows)}개 게시·조회, 공개 파일럿 기준 {commit[:12]}"
     )
@@ -752,7 +799,7 @@ def dry_run(args, root):
             penv["CODEYE_DATABASE_URL"] = url
             subprocess.run(["go", "build", "-o", str(base / "codeye"), "./cmd/codeye"], cwd=args.build_root, env=penv, check=True)
             subprocess.run([str(base / "codeye"), "migrate"], cwd=base, env=penv, check=True, capture_output=True, timeout=120)
-            run(base, root, penv, web=False, coverage_check=not args.no_coverage_check)
+            run(base, root, penv, web=False, coverage_check=not args.no_coverage_check, build_root=args.build_root, dump=args.dump)
 
 
 if __name__ == "__main__":
@@ -787,6 +834,7 @@ if __name__ == "__main__":
     parser.add_argument("--pilot-commit", help="commit of this repository the pilot copies (default bcfad99)")
     parser.add_argument("--build-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--no-coverage-check", action="store_true", help="baseline build without slices")
+    parser.add_argument("--dump", type=Path, help="the fake upstream's --dump directory: check what the pull-request cases' requests carried")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.audit_results:

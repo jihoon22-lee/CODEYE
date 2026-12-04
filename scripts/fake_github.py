@@ -56,10 +56,11 @@ class FakeGitHub:
             self.logins[token] = login
 
     def add_pull(self, repo: str, number: int, *, base_sha: str, head_sha: str, files: list[dict], head_repo: str | None = None, title: str = "Change",
-                 readers: set[str] | None = None):
-        """readers: the logins that see a private pull request (None: public)."""
+                 readers: set[str] | None = None, body: str | None = None):
+        """readers: the logins that see a private pull request (None: public). body is the
+        description (GitHub sends null for none)."""
         with self.lock:
-            self.pulls[(repo.lower(), number)] = {"number": number, "state": "open", "title": title, "draft": False, "changed_files": len(files),
+            self.pulls[(repo.lower(), number)] = {"number": number, "state": "open", "title": title, "body": body, "draft": False, "changed_files": len(files),
                                                   "base": {"ref": "main", "sha": base_sha, "repo": {"full_name": repo}},
                                                   "head": {"ref": "feature", "sha": head_sha, "repo": {"full_name": head_repo or repo}}, "files": files,
                                                   "readers": None if readers is None else set(readers)}
