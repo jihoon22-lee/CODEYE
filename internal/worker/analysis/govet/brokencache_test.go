@@ -145,6 +145,14 @@ func TestRealVetUnusableCacheEntry(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			c.break_(t)
+			// The cases share one cache: repair it even when this case
+			// stops early, so the next case starts from the intact cache.
+			repaired := false
+			defer func() {
+				if !repaired {
+					c.repair(t)
+				}
+			}()
 			fx := newFixture(t, "", files, domain.Scope{})
 			broken := factsOf(t, fx.Job, cache)
 			gone := false
@@ -175,7 +183,8 @@ func TestRealVetUnusableCacheEntry(t *testing.T) {
 			}
 			t.Logf("%s: %s/%s, go named the module: %v", c.name, res.Status, res.Reason, named)
 			c.repair(t)
-			if repaired := digestOf(t, factsOf(t, fx.Job, cache)); repaired == digestOf(t, broken) || repaired != intact {
+			repaired = true
+			if now := digestOf(t, factsOf(t, fx.Job, cache)); now == digestOf(t, broken) || now != intact {
 				t.Fatal("the repaired cache does not change the recorded facts")
 			}
 		})
