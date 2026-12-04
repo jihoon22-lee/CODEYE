@@ -433,6 +433,14 @@ func (r *Run) Spec(t *Tool, env map[string]string, timeout time.Duration, stdout
 // without starting anything when the context already ended (Cancelled) or
 // a previous stream could not be stored.
 func (r *Run) Exec(ctx context.Context, runner executor.Runner, name string, spec executor.Spec) *executor.Result {
+	return r.ExecOrdered(ctx, runner, name, spec, nil)
+}
+
+// ExecOrdered is Exec with order applied to the result before its streams
+// are stored (a structural reordering of a tool's concurrent output, so
+// the stored bytes do not depend on completion order); nil keeps them as
+// captured.
+func (r *Run) ExecOrdered(ctx context.Context, runner executor.Runner, name string, spec executor.Spec, order func(*executor.Result)) *executor.Result {
 	if r.WriteFailed {
 		return nil
 	}
@@ -441,6 +449,9 @@ func (r *Run) Exec(ctx context.Context, runner executor.Runner, name string, spe
 		return nil
 	}
 	res := runner.Run(ctx, spec)
+	if order != nil {
+		order(&res)
+	}
 	e, err := analysis.WriteExecution(r.ExecDir, name, res)
 	if err != nil {
 		r.WriteFailed = true

@@ -316,11 +316,15 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	records := 0
 	ordinals := map[string]int{}
-	// seen counts the scans' observations by file, rule and lines, so a
-	// read check report of the same match adds nothing.
-	seen := map[string]int{}
-	place := func(file, rule string, start, end int) string {
-		return file + "\x00" + rule + "\x00" + strconv.Itoa(start) + "\x00" + strconv.Itoa(end)
+	// seen holds the scans' observations by file, rule and start line, so a
+	// read check report of the same match adds nothing; ends are their end
+	// lines. A match whose last line crosses a cut of the scans is reported
+	// there ending on its first line: the read check's fuller range replaces
+	// it (A117 4).
+	seen := map[string][]int{}
+	ends := map[int]int{}
+	place := func(file, rule string, start int) string {
+		return file + "\x00" + rule + "\x00" + strconv.Itoa(start)
 	}
 	for _, s := range in.Scans {
 		res := s.Result
@@ -384,7 +388,9 @@ func assemble(in assembleInput) obsdoc.Document {
 				RuleID: f.Rule, Category: "security", RawMessage: msg, Path: pathPtr, Location: loc, LocationState: state, Related: []obsdoc.Related{},
 				RawRef: obsdoc.RawRef{Execution: s.Exec, Stream: "stdout", StreamSHA256: stdoutSHA, RecordIndex: f.Index, ByteStart: f.ByteStart, ByteEnd: f.ByteEnd},
 				Unit:   file})
-			seen[place(file, f.Rule, f.StartLine, f.EndLine)]++
+			k := place(file, f.Rule, f.StartLine)
+			seen[k] = append(seen[k], len(doc.Observations)-1)
+			ends[len(doc.Observations)-1] = f.EndLine
 		}
 		if dropped > 0 {
 			doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: s.Exec, Kind: "result_outside_snapshot", Unit: s.Root,
@@ -426,9 +432,14 @@ func assemble(in assembleInput) obsdoc.Document {
 		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) {
 			continue
 		}
-		if k := place(h.Path, h.Rule, h.StartLine, h.EndLine); seen[k] > 0 {
-			seen[k]--
-			continue
+		replace := -1
+		if k := place(h.Path, h.Rule, h.StartLine); len(seen[k]) > 0 {
+			i := seen[k][0]
+			seen[k] = seen[k][1:]
+			if h.EndLine <= ends[i] {
+				continue
+			}
+			replace = i
 		}
 		msg := Message(h.Rule)
 		pos := h.Path + ":" + strconv.Itoa(h.StartLine) + ":0"
@@ -437,10 +448,15 @@ func assemble(in assembleInput) obsdoc.Document {
 		ord := ordinals[tuple]
 		ordinals[tuple]++
 		pathPtr, loc, state := in.Resolver.Resolve(h.Path, h.StartLine, h.EndLine, 0, 0)
-		doc.Observations = append(doc.Observations, obsdoc.Observation{ID: obsdoc.ObservationID(AnalyzerID, anypack.ModuleDir, h.Path, h.Rule, pos, end, msg, ord),
+		ob := obsdoc.Observation{ID: obsdoc.ObservationID(AnalyzerID, anypack.ModuleDir, h.Path, h.Rule, pos, end, msg, ord),
 			RuleID: h.Rule, Category: "security", RawMessage: msg, Path: pathPtr, Location: loc, LocationState: state, Related: []obsdoc.Related{},
 			RawRef: obsdoc.RawRef{Execution: h.Exec, Stream: "stdout", StreamSHA256: h.StreamSHA256, RecordIndex: h.Index, ByteStart: h.ByteStart, ByteEnd: h.ByteEnd},
-			Unit:   h.Path})
+			Unit:   h.Path}
+		if replace >= 0 {
+			doc.Observations[replace] = ob
+			continue
+		}
+		doc.Observations = append(doc.Observations, ob)
 	}
 	// processed_paths are claimed fail-closed. With the read check (A117)
 	// they are the files it showed read and did not flag; without one

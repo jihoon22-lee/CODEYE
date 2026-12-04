@@ -112,11 +112,10 @@ func markAll(t *testing.T, spec executor.Spec) anypacktest.Recorded {
 // pieceOf is the piece file of snapshot path p (piece k).
 func pieceOf(p string, k int) string { return "p" + strconv.Itoa(k) + "/" + p }
 
-// TC-820: pieces are whole lines of at most one gitleaks piece, each next
-// one starts at least pieceOverlap bytes before the end of the one before,
-// and a match that ends on its first line or is at most pieceOverlap bytes
-// long lies whole in the last piece starting at or before it. A line too
-// long to cut so is refused.
+// TC-820: pieces are whole lines of at most one gitleaks piece, and a match
+// that ends on its first line or is at most pieceOverlap bytes long lies
+// whole in the last piece starting at or before it. A file is refused
+// exactly when some line cannot be held so (linesHeld).
 func TestPiecesHoldEveryShortOrSingleLineMatch(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 11))
 	for round := range 40 {
@@ -148,7 +147,7 @@ func TestPiecesHoldEveryShortOrSingleLineMatch(t *testing.T) {
 				p.line != bytes.Count(data[:p.start], []byte("\n"))+1 {
 				t.Fatalf("round %d: piece %d %+v", round, i, p)
 			}
-			if i > 0 && (p.start <= pieces[i-1].start || p.start > pieces[i-1].end-pieceOverlap) {
+			if i > 0 && (p.start <= pieces[i-1].start || p.start > pieces[i-1].end-pieceOverlap+1) {
 				t.Fatalf("round %d: pieces %+v then %+v", round, pieces[i-1], p)
 			}
 		}
@@ -183,6 +182,64 @@ func TestPiecesHoldEveryShortOrSingleLineMatch(t *testing.T) {
 	if _, ok := splitPieces(append(append([]byte("x\n"), bytes.Repeat([]byte("y"), pieceText+10)...), '\n')); ok {
 		t.Fatal("a line longer than a piece was cut")
 	}
+	// Long lines: refused exactly when a line and what a short match may
+	// reach past its end do not fit one piece. A line of more than 67,185
+	// bytes (its newline included) with more text after it blocks the file.
+	for round := range 300 {
+		var b bytes.Buffer
+		size := 120_000 + r.IntN(300_000)
+		for b.Len() < size {
+			n := r.IntN(200)
+			switch r.IntN(12) {
+			case 0:
+				n = 30_000 + r.IntN(40_000)
+			case 1:
+				n = 60_000 + r.IntN(12_000)
+			}
+			b.WriteString(strings.Repeat("y", n))
+			b.WriteByte('\n')
+		}
+		data := b.Bytes()
+		_, ok := splitPieces(data)
+		if want := linesHeld(data); ok != want {
+			t.Fatalf("round %d: split %v, want %v", round, ok, want)
+		}
+	}
+	long := bytes.Repeat([]byte("z"), pieceText-pieceOverlap+1)
+	head := bytes.Repeat([]byte("a\n"), 20_000)
+	if _, ok := splitPieces(slices.Concat(head, long, []byte("\n"), bytes.Repeat([]byte("b\n"), 20_000))); ok {
+		t.Fatal("a line of 67,186 bytes with text after it was cut")
+	}
+	if _, ok := splitPieces(slices.Concat(head, long[5:], []byte("\n"), bytes.Repeat([]byte("b\n"), 20_000))); !ok {
+		t.Fatal("a line of 67,181 bytes was refused")
+	}
+}
+
+// linesHeld is the condition of A117 3 computed directly: every line
+// [u, v) fits one piece together with the line start at or after
+// v-1+pieceOverlap (or the end of the data), or data is one piece.
+func linesHeld(data []byte) bool {
+	if len(data) <= pieceText {
+		return true
+	}
+	var starts []int
+	for i, c := range data {
+		if c == '\n' && i+1 < len(data) {
+			starts = append(starts, i+1)
+		}
+	}
+	u := 0
+	for _, v := range append(starts, len(data)) {
+		reach := len(data)
+		if i := sort.SearchInts(starts, v-1+pieceOverlap); i < len(starts) {
+			reach = starts[i]
+		}
+		if reach-u > pieceText {
+			return false
+		}
+		u = v
+	}
+	return true
 }
 
 // TC-821: a default allowlist file is copied under the first name the
@@ -354,18 +411,22 @@ func TestReadCheckAddsWhatTheScansMissed(t *testing.T) {
 
 // TC-825: a text file whose mark is not reported is not processed (the
 // review withholds it) and the envelope says so; the task still succeeds.
-// The default allowlist files are screened: a report there flags the file
-// without a finding.
+// The default allowlist files are screened: a provider rule's report there
+// flags the file without a finding; a generic rule's report (hashes of
+// go.sum) does not, nor does the repository's .gitleaksignore clear one.
 func TestFilesNotShownReadAreNotProcessed(t *testing.T) {
 	p := replay(t, replayCase{scans: findings(t), read: func(t *testing.T, spec executor.Spec) anypacktest.Recorded {
 		pieces, _ := readPieces(t, spec)
-		var flag string
+		var flag, generic string
 		for _, pc := range pieces {
-			if strings.HasSuffix(pc.Rel, "/codeye-package-lock.json") {
-				flag = templateRecord("generic-api-key", pc.Rel, 1, 1)
+			switch {
+			case strings.HasSuffix(pc.Rel, "/codeye-package-lock.json"):
+				flag = templateRecord("aws-access-token", pc.Rel, 1, 1)
+			case strings.HasSuffix(pc.Rel, "/go.sum.codeye"):
+				generic = templateRecord("generic-api-key", pc.Rel, 1, 1)
 			}
 		}
-		return readReport(pieces, func(pc readPiece) bool { return pc.Rel != pieceOf("README.md", 0) }, flag)
+		return readReport(pieces, func(pc readPiece) bool { return pc.Rel != pieceOf("README.md", 0) }, flag, generic)
 	}})
 	d := p.doc
 	if p.res.Status != domain.TaskSucceeded || len(d.Observations) != 4 || slices.Contains(d.Coverage.ProcessedPaths, "README.md") || slices.Contains(d.Coverage.ProcessedPaths, "package-lock.json") ||

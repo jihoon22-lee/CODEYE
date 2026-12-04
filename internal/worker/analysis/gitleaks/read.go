@@ -34,15 +34,16 @@ import (
 // as one or more pieces and scanned once more:
 //
 //   - a piece is whole lines of at most pieceText bytes, so with the read
-//     mark of tree.go it is one piece of gitleaks (A116 2-2), and
-//     consecutive pieces overlap by at least pieceOverlap bytes: a match
-//     that ends on the line it starts on, or that is at most pieceOverlap
-//     bytes long, lies whole in the last piece starting at or before it,
-//     and only that piece's report of it is kept;
+//     mark of tree.go it is one piece of gitleaks (A116 2-2), and each next
+//     piece starts late enough that a match that ends on the line it
+//     starts on, or that is at most pieceOverlap bytes long, lies whole in
+//     the last piece starting at or before it (splitPieces); only that
+//     piece's report of it is kept;
 //   - every piece ends with the scan's read mark; a file was read only when
 //     the mark of each of its pieces is reported on that piece's last line;
 //   - a file of gitleaks' default allowlist is copied under a name the
-//     allowlist does not match (screenName) and its reports only screen it.
+//     allowlist does not match (screenName) and its reports only screen it,
+//     by the provider rules only (GenericRules are left out).
 //
 // The reports are mapped back to the snapshot path and lines and join the
 // ordinary scan's observations without duplicates (assemble). The copy is
@@ -73,6 +74,8 @@ var (
 	readCopyBytes int64 = 2 << 30
 	// readGrace is what the executor waits past gitleaks' own --timeout.
 	readGrace = 30 * time.Second
+	// readClock is the read check's clock for its budget.
+	readClock = time.Now
 )
 
 // Units of the files the read check did not show read (coverage.units)
@@ -81,7 +84,7 @@ const (
 	UnitScreenedAllowlist = "screened_default_allowlist"
 	UnitFlaggedAllowlist  = "flagged_default_allowlist"
 	UnitNotShownRead      = "not_shown_read"
-	UnitLineTooLong       = "line_longer_than_piece"
+	UnitLineTooLong       = "line_too_long_for_pieces"
 	UnitNameUnscreenable  = "allowlist_name_unscreenable"
 	UnitReadTimeBudget    = "read_check_time_budget"
 	UnitReadSizeBudget    = "read_check_size_budget"
@@ -119,9 +122,14 @@ const execRead = "gitleaks.read"
 type span struct{ start, end, line int }
 
 // splitPieces cuts data into pieces of whole lines of at most pieceText
-// bytes, each next one starting at the line that holds the byte
-// pieceOverlap before the end of the one before. ok is false when no such
-// cut moves on (a line too long for a piece).
+// bytes. A piece [a, b) takes as many whole lines as fit; the next one
+// starts at the end v of the last line [u, v) from a on for which the first
+// line start at or after v-1+pieceOverlap (or the end of the data) is at
+// most b. So every match starting at s in [a, next) that ends on its own
+// line or is at most pieceOverlap bytes long ends by b, and piece a holds it
+// whole (A117 3). ok is false when some line [u, v) cannot be held so: the
+// first line start at or after v-1+pieceOverlap (or the end of the data)
+// lies more than pieceText bytes after u. Such a file is not read.
 func splitPieces(data []byte) (pieces []span, ok bool) {
 	if len(data) <= pieceText {
 		return []span{{0, len(data), 1}}, true
@@ -140,6 +148,13 @@ func splitPieces(data []byte) (pieces []span, ok bool) {
 		}
 		return -1
 	}
+	// next is the first line start at or after x, or the end of the data.
+	next := func(x int) int {
+		if i := sort.SearchInts(starts, x); i < len(starts) {
+			return starts[i]
+		}
+		return len(data)
+	}
 	line := func(off int) int { return sort.SearchInts(starts, off+1) }
 	for a := 0; ; {
 		if len(data)-a <= pieceText {
@@ -150,9 +165,20 @@ func splitPieces(data []byte) (pieces []span, ok bool) {
 			return nil, false
 		}
 		pieces = append(pieces, span{a, b, line(a)})
-		if a = last(a, b-pieceOverlap); a < 0 {
+		// next(v-1+pieceOverlap) grows with v: take the last line end v
+		// whose bound still fits in [a, b).
+		na := -1
+		for k := sort.SearchInts(starts, a+1); k < len(starts) && starts[k] <= b; k++ {
+			if v := starts[k]; next(v-1+pieceOverlap) <= b {
+				na = v
+			} else {
+				break
+			}
+		}
+		if na < 0 {
 			return nil, false
 		}
+		a = na
 	}
 }
 
@@ -166,6 +192,15 @@ var RulePaths = compile([]string{
 	`(?i)nuget\.config$`,
 	`(?i)(?:^|\/)[^\/]+\.p(?:12|fx)$`,
 })
+
+// GenericRules are the rules of the configuration (the gitleaks 8.30.1
+// default rules, config/gitleaks.toml) that match by keyword and entropy
+// rather than by a provider's token format: generic-api-key is the only
+// one. gitleaks allowlists lock files, go.sum and the like because such
+// rules misfire on their hashes ("golang.org/x/oauth2 v0.21.0 h1:<hash>"
+// has the keyword "auth"), so the screen of a default allowlist file does
+// not use them (A117 5).
+var GenericRules = []string{"generic-api-key"}
 
 // screenName is the name of a default allowlist file p in the piece
 // directory dir: the first candidate the allowlist does not match whose
@@ -389,7 +424,7 @@ func writePieces(snapshotDir, tree, mark string, batch []*readFile, index map[*r
 			markLine := bytes.Count(b.Bytes(), []byte("\n")) + 1
 			b.WriteString(mark + "\n")
 			p := filepath.Join(tree, filepath.FromSlash(rel))
-			if os.MkdirAll(filepath.Dir(p), 0o700) != nil || analysis.WriteFileExclusive(p, b.Bytes()) != nil {
+			if os.MkdirAll(filepath.Dir(p), 0o700) != nil || writeScratch(p, b.Bytes()) != nil {
 				// Two snapshot paths one file system cannot tell apart.
 				f.State = UnitReadFailed
 				break
@@ -408,6 +443,47 @@ func writePieces(snapshotDir, tree, mark string, batch []*readFile, index map[*r
 		}
 	}
 	return refs, split
+}
+
+// writeScratch creates p with data and no sync: the copy is scratch that
+// nothing reads after the scan, so durability buys nothing.
+func writeScratch(p string, data []byte) error {
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// orderReadStdout puts the report records of a read check scan in byte
+// order before the stream is stored: gitleaks prints them as its workers
+// finish, so the same input gave different streams. The rule moves whole
+// record lines and keeps the trailer last; a stream that is not records
+// and one trailer line ending with a newline stays as captured.
+func orderReadStdout(r *executor.Result) {
+	if r == nil || r.Stdout.Truncated || r.Stdout.Incomplete {
+		return
+	}
+	b := r.Stdout.Data
+	if len(b) == 0 || b[len(b)-1] != '\n' {
+		return
+	}
+	lines := bytes.Split(b[:len(b)-1], []byte("\n"))
+	n := len(lines)
+	if !bytes.HasPrefix(lines[n-1], []byte(`{"codeye_end":`)) {
+		return
+	}
+	for _, l := range lines[:n-1] {
+		if !bytes.HasPrefix(l, []byte(`{"rule":`)) {
+			return
+		}
+	}
+	slices.SortFunc(lines[:n-1], bytes.Compare)
+	r.Stdout.Data = append(bytes.Join(lines, []byte("\n")), '\n')
 }
 
 // batchVerdict reads one batch's execution: "" when gitleaks ran to its
@@ -511,14 +587,19 @@ func (a *Analyzer) runReadCheck(ctx context.Context, r *anypack.Run, runner exec
 	readOrder(order)
 	groups := batches(order, a.cfg.StdoutLimit)
 	sets := ignoreSets(r.Job.Snapshot.SnapshotDir, all, roots)
-	deadline := time.Now().Add(a.cfg.Timeout)
+	deadline := readClock().Add(a.cfg.Timeout)
 	env := a.tool.Env(nil)
+	outOfTime := func(i int) bool {
+		if deadline.Sub(readClock()) >= time.Second {
+			return false
+		}
+		for _, b := range groups[i:] {
+			fail(b, UnitReadTimeBudget)
+		}
+		return true
+	}
 	for i, batch := range groups {
-		left := time.Until(deadline)
-		if left < time.Second {
-			for _, b := range groups[i:] {
-				fail(b, UnitReadTimeBudget)
-			}
+		if outOfTime(i) {
 			break
 		}
 		tree := filepath.Join(dir, "b"+pad(i+1))
@@ -530,10 +611,19 @@ func (a *Analyzer) runReadCheck(ctx context.Context, r *anypack.Run, runner exec
 		rc.Split = rc.Split || split
 		name := readExecName(i, len(groups))
 		var res *executor.Result
+		// The budget left is taken after the copy is written, so writing
+		// never runs the scan past the shared limit.
+		if len(refs) > 0 && outOfTime(i) {
+			if os.RemoveAll(tree) != nil {
+				rc.RemoveFailed = true
+			}
+			break
+		}
 		if len(refs) > 0 {
+			left := deadline.Sub(readClock())
 			spec := r.Spec(a.tool, env, left+readGrace, a.cfg.StdoutLimit, a.cfg.StderrLimit, readArgs(cfg, ignore, tmpl, int(left/time.Second))...)
 			spec.WorkspaceRoot, spec.Dir = dir, tree
-			res = r.Exec(ctx, runner, name, spec)
+			res = r.ExecOrdered(ctx, runner, name, spec, orderReadStdout)
 			rc.Results = append(rc.Results, res)
 		}
 		if res != nil && res.Cleanup == executor.CleanupUncertain {
@@ -565,10 +655,17 @@ func (a *Analyzer) runReadCheck(ctx context.Context, r *anypack.Run, runner exec
 			}
 		}
 		for _, h := range hits {
-			if ignored(sets, roots, h.Path, h.Rule, h.StartLine) {
+			f := rc.Files[h.Path]
+			switch {
+			case f.Allowlisted && slices.Contains(GenericRules, h.Rule):
+				// Hashes of lock files and go.sum, not a provider's token.
+				continue
+			case !f.Allowlisted && ignored(sets, roots, h.Path, h.Rule, h.StartLine):
+				// The repository's .gitleaksignore applies to findings as in
+				// the ordinary scans. It never clears a default allowlist
+				// file's screen, which makes no finding (A117 5).
 				continue
 			}
-			f := rc.Files[h.Path]
 			f.Hits = append(f.Hits, h)
 		}
 	}

@@ -28,12 +28,15 @@ exit 0
 // TC-829: a read check scan that does not stop at gitleaks' own budget is
 // stopped by the executor past readGrace: its process group is ended and
 // found empty, the task is timed_out like a scan past its limit (the
-// review then screens nothing, recorded), and the copy is removed.
+// review then screens nothing, recorded), and the copy is removed. The
+// read check's clock stands still, so however slow the runner the scan
+// starts with its whole budget and the executor's limit decides.
 func TestReadCheckPastItsGraceIsAStoppedTask(t *testing.T) {
-	saved := readGrace
-	readGrace = time.Second
-	t.Cleanup(func() { readGrace = saved })
-	a, err := New(Settings{Executable: fakeGitleaks(t, "v8.30.1", hangingRead), Timeout: 2 * time.Second})
+	savedGrace, savedClock := readGrace, readClock
+	start := time.Now()
+	readGrace, readClock = time.Second, func() time.Time { return start }
+	t.Cleanup(func() { readGrace, readClock = savedGrace, savedClock })
+	a, err := New(Settings{Executable: fakeGitleaks(t, "v8.30.1", hangingRead), Timeout: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +44,7 @@ func TestReadCheckPastItsGraceIsAStoppedTask(t *testing.T) {
 	rr := &resultRunner{}
 	started := time.Now()
 	res := packtest.RunTask(t, a, fx.Job, Name, rr)
-	if took := time.Since(started); took > 15*time.Second {
+	if took := time.Since(started); took > 25*time.Second {
 		t.Fatalf("took %s", took)
 	}
 	if res.Status != domain.TaskTimedOut || res.Reason != anypack.ReasonTimeout {
