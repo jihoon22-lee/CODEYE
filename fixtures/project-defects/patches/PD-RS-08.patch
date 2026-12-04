@@ -1,0 +1,32 @@
+--- a/audio/src/fetch/mod.rs
++++ b/audio/src/fetch/mod.rs
+@@ -220,23 +220,18 @@
+         self.fetch(range);
+ 
+         if let Some(ref shared) = self.stream_shared {
+-            let mut download_status = shared
+-                .download_status
+-                .lock()
+-                .expect(DOWNLOAD_STATUS_POISON_MSG);
+             let download_timeout = AudioFetchParams::get().download_timeout;
+ 
+-            while range.length
+-                > download_status
+-                    .downloaded
+-                    .contained_length_from_value(range.start)
+-            {
+-                let (new_download_status, wait_result) = shared
++            while !self.range_available(range) {
++                let download_status = shared
++                    .download_status
++                    .lock()
++                    .expect(DOWNLOAD_STATUS_POISON_MSG);
++                let (download_status, wait_result) = shared
+                     .cond
+                     .wait_timeout(download_status, download_timeout)
+                     .expect(DOWNLOAD_STATUS_POISON_MSG);
+ 
+-                download_status = new_download_status;
+                 if wait_result.timed_out() {
+                     return Err(AudioFileError::WaitTimeout.into());
+                 }
