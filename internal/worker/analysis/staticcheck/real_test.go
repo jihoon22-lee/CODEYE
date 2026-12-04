@@ -307,13 +307,18 @@ func TestRealStaticcheckCancelAndTimeout(t *testing.T) {
 	testStaticcheck(t) // skip before building fixtures (CI has no staticcheck)
 	a := newAnalyzer(t, "")
 	fx := newFixture(t, "", findingFiles(), domain.Scope{})
+	// A context cancelled before Run: Run plans again with it, the plan
+	// returns the context error and nothing is executed or written. The
+	// handler reports a plan failure; the worker records the task of a
+	// cancelled attempt as cancelled whatever the handler returned
+	// (worker/run attempt.go).
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	tasks, _ := a.Plan(context.Background(), fx.Job)
 	res := a.Run(ctx, fx.Job, tasks[0].Spec, &executor.Executor{})
-	doc, _ := readEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskCancelled || doc.Outcome.ExitClass != obsdoc.ExitCancelled {
-		t.Fatalf("cancelled %s %+v", res.Status, doc.Outcome)
+	if res.Status != domain.TaskFailed || res.Reason != analysis.ReasonHandlerError ||
+		!slices.Equal(res.Limitations, []string{"plan_failed"}) || len(res.Executions) != 0 || len(res.Artifacts) != 0 {
+		t.Fatalf("cancelled before run %+v", res)
 	}
 	short, err := New(Config{Executable: a.cfg.Executable, Go: a.cfg.Go, Timeout: time.Millisecond})
 	if err != nil {
@@ -321,7 +326,7 @@ func TestRealStaticcheckCancelAndTimeout(t *testing.T) {
 	}
 	fx2 := newFixture(t, "", findingFiles(), domain.Scope{})
 	res = packtest.RunTask(t, short, fx2.Job, "staticcheck", &executor.Executor{})
-	doc, _ = readEnvelope(t, fx2.Job, res)
+	doc, _ := readEnvelope(t, fx2.Job, res)
 	if res.Status != domain.TaskTimedOut || doc.Outcome.ExitClass != obsdoc.ExitTimeout {
 		t.Fatalf("timeout %s %+v", res.Status, doc.Outcome)
 	}

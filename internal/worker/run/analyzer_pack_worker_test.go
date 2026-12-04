@@ -346,11 +346,14 @@ func TestAnalyzerPackWithRealStaticcheck(t *testing.T) {
 	if !rules["SA1000"] || d.Outcome.ExitClass != obsdoc.ExitSuccessWithFindings || !slices.Equal(d.Coverage.ProcessedPaths, []string{"lib/lib.go", "main.go"}) {
 		t.Fatalf("staticcheck envelope rules %v outcome %+v coverage %+v", rules, d.Outcome, d.Coverage)
 	}
+	// The Go pack has two tool rows: errcheck, which this node does not
+	// configure, is not_probed; staticcheck is observed with its version.
 	at := withoutAnyEcosystemTools(t, analyzerTools(r.envs))
-	if len(at) != 1 || at[0].Status != envdoc.ObsObserved || at[0].Version == nil || at[0].Execution == nil {
+	if len(at) != 2 || at[0].Tool != "errcheck" || at[0].Status != envdoc.ObsNotProbed || at[0].Version != nil || at[0].Execution != nil ||
+		at[1].Tool != "staticcheck" || at[1].Status != envdoc.ObsObserved || at[1].Version == nil || at[1].Execution == nil {
 		t.Fatalf("analyzer tools %+v", at)
 	}
-	t.Logf("staticcheck %s: %d observations, rules %v", *at[0].Version, len(d.Observations), rules)
+	t.Logf("staticcheck %s: %d observations, rules %v", *at[1].Version, len(d.Observations), rules)
 }
 
 // TC-69 (docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백): snapshots without Go through the worker on a
