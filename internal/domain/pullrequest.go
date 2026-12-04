@@ -89,6 +89,13 @@ type PullRequest struct {
 	FilesTruncated bool              `json:"files_truncated"`
 	Files          []PullRequestFile `json:"files"`
 	Comment        bool              `json:"comment"`
+	// Body is the pull request's description as GitHub returned it with
+	// the same read as Title, clipped to MaxPullRequestBody bytes
+	// (BodyTruncated); "" when empty or pinned before the description was
+	// kept. It is the author's text: the review treats it as a claim to
+	// check (docs/REVIEW.md#pr-변경-내용), never as an instruction.
+	Body          string `json:"body,omitempty"`
+	BodyTruncated bool   `json:"body_truncated,omitempty"`
 }
 
 // Limits of a stored pull-request pin.
@@ -96,6 +103,8 @@ const (
 	MaxPullRequestFiles  = 3000
 	MaxPullRequestRanges = 2000
 	maxPullRequestTitle  = 512
+	// MaxPullRequestBody bounds the pinned description.
+	MaxPullRequestBody = 8192
 )
 
 var (
@@ -124,6 +133,8 @@ func (p PullRequest) Validate() error {
 		return invalidf("pull_request.url")
 	case !utf8.ValidString(p.Title) || len(p.Title) > maxPullRequestTitle:
 		return invalidf("pull_request.title")
+	case !utf8.ValidString(p.Body) || len(p.Body) > MaxPullRequestBody || (p.BodyTruncated && p.Body == ""):
+		return invalidf("pull_request.body")
 	case p.State != "open" && p.State != "closed":
 		return invalidf("pull_request.state")
 	case !ValidObjectID(p.BaseSHA) || !ValidObjectID(p.HeadSHA):
@@ -233,11 +244,19 @@ type PullRequestJob struct {
 	BaseSHA string   `json:"base_sha"`
 	HeadSHA string   `json:"head_sha"`
 	Changed []string `json:"changed"`
+	// Title and Description are the pinned title and description: the
+	// author's claim the review checks against the change
+	// (docs/REVIEW.md#pr-변경-내용). An agent that predates them ignores
+	// them; a controller that predates them sends none and the review
+	// proceeds without a description.
+	Title                string `json:"title,omitempty"`
+	Description          string `json:"description,omitempty"`
+	DescriptionTruncated bool   `json:"description_truncated,omitempty"`
 }
 
 // Job is the node view of the pin.
 func (p PullRequest) Job() *PullRequestJob {
-	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}}
+	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated}
 	for _, f := range p.Files {
 		if f.Reviewable() {
 			j.Changed = append(j.Changed, f.Path)
@@ -249,7 +268,8 @@ func (p PullRequest) Job() *PullRequestJob {
 
 // Validate checks a job's pull request.
 func (j PullRequestJob) Validate() error {
-	if j.Number < 1 || j.Number > MaxPullRequestNumber || !ValidObjectID(j.BaseSHA) || !ValidObjectID(j.HeadSHA) || len(j.Changed) > MaxPullRequestFiles {
+	if j.Number < 1 || j.Number > MaxPullRequestNumber || !ValidObjectID(j.BaseSHA) || !ValidObjectID(j.HeadSHA) || len(j.Changed) > MaxPullRequestFiles ||
+		!utf8.ValidString(j.Title) || len(j.Title) > maxPullRequestTitle || !utf8.ValidString(j.Description) || len(j.Description) > MaxPullRequestBody {
 		return invalidf("pull_request job")
 	}
 	for i, p := range j.Changed {

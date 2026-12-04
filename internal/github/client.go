@@ -238,7 +238,9 @@ type PullRequestInfo struct {
 	Number       int    `json:"number"`
 	State        string `json:"state"`
 	Title        string `json:"title"`
-	Draft        bool   `json:"draft"`
+	// Body is the description (null when the author wrote none).
+	Body         *string `json:"body"`
+	Draft        bool    `json:"draft"`
 	ChangedFiles int    `json:"changed_files"`
 	Base         struct {
 		Ref  string `json:"ref"`

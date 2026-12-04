@@ -31,6 +31,7 @@ type File struct {
 type PullRequest struct {
 	Number   int
 	Title    string
+	Body     string // the description ("" is sent as null)
 	State    string
 	BaseRef  string
 	BaseSHA  string
@@ -407,7 +408,11 @@ func (s *Server) servePull(w http.ResponseWriter, r *http.Request, repo string, 
 		if state == "" {
 			state = "open"
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"number": pr.Number, "state": state, "title": pr.Title, "draft": false, "changed_files": count,
+		var body any
+		if pr.Body != "" {
+			body = pr.Body
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"number": pr.Number, "state": state, "title": pr.Title, "body": body, "draft": false, "changed_files": count,
 			"base": map[string]any{"ref": pr.BaseRef, "sha": pr.BaseSHA, "repo": map[string]string{"full_name": repo}},
 			"head": map[string]any{"ref": pr.HeadRef, "sha": pr.HeadSHA, "repo": map[string]string{"full_name": headRepo}}})
 		return

@@ -41,6 +41,10 @@ func (w *worker) acquire(a *attempt) string {
 			break
 		}
 		s, err = source.Load(a.ctx, job.Snapshot.Root, job.Snapshot.ManifestDigest)
+		if err == nil && job.PullRequest != nil {
+			// A pinned retry reviews the change its acquisition computed.
+			s.Change = source.LoadChangeContext(s.Root, job.PullRequest.BaseSHA, job.PullRequest.HeadSHA)
+		}
 		if err == nil {
 			dest := filepath.Join(w.hello.DataRoot, "ws-"+job.Attempt.ID)
 			if err = source.CloneWorkspace(a.ctx, s, dest); err == nil {
@@ -66,7 +70,7 @@ func (w *worker) acquire(a *attempt) string {
 		branch := job.Source.Branch
 		if pr := job.PullRequest; pr != nil {
 			// A pull request names its own head; the project's branch is not fetched.
-			opts.PullRequest, opts.ExpectSHA, branch = pr.Number, pr.HeadSHA, ""
+			opts.PullRequest, opts.ExpectSHA, opts.BaseSHA, branch = pr.Number, pr.HeadSHA, pr.BaseSHA, ""
 		}
 		s, err = source.AcquireGit(a.ctx, job.Source.RepositoryURL, branch, w.hello.DataRoot, w.limits(), opts)
 		reason = sourceReason(err)

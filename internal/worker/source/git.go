@@ -43,6 +43,13 @@ type GitOptions struct {
 	// not serve it the acquisition fails with ErrUnstable.
 	PullRequest int
 	ExpectSHA   string
+	// BaseSHA, with PullRequest, is the pinned base commit: after the
+	// snapshot is extracted the acquisition computes the pull request's
+	// change context (change.go), which never fails the acquisition except
+	// where a git process's cleanup is unconfirmed.
+	BaseSHA string
+	// ChangeHistoryDepths overrides DefaultChangeHistoryDepths (tests).
+	ChangeHistoryDepths []int
 }
 type capWriter struct {
 	data     []byte
@@ -231,10 +238,12 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	if options.AllowedLocalRoot != "" && !filepath.IsAbs(options.AllowedLocalRoot) {
 		return Snapshot{}, ErrInvalid
 	}
-	if options.PullRequest < 0 || (options.PullRequest > 0 && (branch != "" || !objectID.MatchString(options.ExpectSHA))) || strings.ContainsAny(options.Token, "\x00\r\n") {
+	if options.PullRequest < 0 || (options.PullRequest > 0 && (branch != "" || !objectID.MatchString(options.ExpectSHA))) || strings.ContainsAny(options.Token, "\x00\r\n") ||
+		(options.BaseSHA != "" && (options.PullRequest == 0 || !objectID.MatchString(options.BaseSHA))) {
 		return Snapshot{}, ErrInvalid
 	}
-	requestedAt := time.Now().UTC()
+	started := time.Now()
+	requestedAt := started.UTC()
 	ctx, cancel := context.WithTimeout(ctx, options.Timeout)
 	defer cancel()
 	location, local, err := gitLocation(repository, options)
@@ -419,6 +428,21 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	}
 	if err = extractObjects(ctx, &s, entries, batch, inputs); err != nil {
 		return Snapshot{}, err
+	}
+	if options.BaseSHA != "" {
+		// History is fetched only up to half of the size the snapshot may
+		// use; the runner's own limit stays the hard stop.
+		size := func() int64 { return dirSize(gitDir) }
+		depths := options.ChangeHistoryDepths
+		if depths == nil {
+			depths = DefaultChangeHistoryDepths
+		}
+		if s.Change, err = computeChange(ctx, run, location, options.BaseSHA, s.Manifest.SourceSHA, depths, started, options.Timeout, size, runner.fetchLimit/2); err != nil {
+			return Snapshot{}, err
+		}
+		if err = writeChangeContext(s.Root, s.Change); err != nil {
+			return Snapshot{}, ErrUnavailable
+		}
 	}
 	if err = Remove(gitDir); err != nil {
 		return Snapshot{}, ErrUnavailable
