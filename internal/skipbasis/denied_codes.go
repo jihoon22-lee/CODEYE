@@ -87,7 +87,7 @@ var DeniedByDefault = []string{
 	"plugin_version_untested", "pmd_failed", "pmd_processing_errors", "prepared_packages_not_used",
 	"prepared_tree_reused", "preprocessor_configurations_limited", "private_module_not_fetched",
 	"private_modules_seeded", "proc_macro_executed", "processed_files_unverified",
-	"processed_paths_from_input_list", "program_files_outside_snapshot", "pull_request_focus",
+	"processed_paths_from_input_list", "program_files_outside_snapshot", "pull_request_description_withheld", "pull_request_focus",
 	"pyproject_unreadable", "pyright_failed", "python_type_checkers_both_selected",
 	"python_version_above_tool_maximum", "python_version_below_tool_minimum",
 	"python_version_constraint_not_understood", "python_version_declaration_unreadable",

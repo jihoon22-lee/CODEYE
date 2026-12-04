@@ -62,6 +62,9 @@ const (
 	// LimRemovedWithheld: removed lines of a file were not sent because
 	// they look like a credential or the file's content is withheld.
 	LimRemovedWithheld = "removed_lines_withheld"
+	// LimDescriptionWithheld: the pull request's title or description looks
+	// like a credential; the requests carried neither.
+	LimDescriptionWithheld = "pull_request_description_withheld"
 )
 
 // Description states of a request (ChangeRef.Description).
@@ -69,6 +72,7 @@ const (
 	DescriptionSent      = "sent"
 	DescriptionTruncated = "truncated"
 	DescriptionNone      = "none"
+	DescriptionWithheld  = "withheld"
 )
 
 // ChangeRef is the change context of a record.
@@ -129,7 +133,7 @@ func checkChangeRef(r Record) error {
 			return invalid("unavailable change context")
 		}
 	} else if !domain.ValidObjectID(c.MergeBase) || !hex64.MatchString(c.Digest) || ChangeLevelRank(c.Level) < 0 ||
-		(c.Description != DescriptionSent && c.Description != DescriptionTruncated && c.Description != DescriptionNone) {
+		!slices.Contains([]string{DescriptionSent, DescriptionTruncated, DescriptionNone, DescriptionWithheld}, c.Description) {
 		return invalid("change context identity")
 	}
 	blocks := map[RemovedBlock]bool{}

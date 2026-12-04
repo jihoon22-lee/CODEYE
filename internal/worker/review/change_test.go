@@ -343,6 +343,23 @@ func TestRemovedSecretLinesAreWithheld(t *testing.T) {
 	}
 }
 
+// A description that looks like a credential is not sent either; the
+// change map still is.
+func TestCredentialLikeDescriptionIsWithheld(t *testing.T) {
+	j := changedModules(t, guard, "배포 토큰은 ghp_abcdefghijklmnopqrstuvwxyz012345 입니다")
+	f := &scriptedCaller{script: validScript(t)}
+	runRole(t, j, vetStub{obs: gatewayObservation}, f, "1.27.4")
+	for _, q := range f.requests {
+		if strings.Contains(string(q.Input), "ghp_abcdefghijklmnop") || strings.Contains(string(q.Input), "Forward를 단순화한다") {
+			t.Fatalf("%s request carries the description", q.Role)
+		}
+	}
+	inv := readRecord(t, j, "investigate")
+	if inv.ChangeContext.Description != record.DescriptionWithheld || inv.ChangeContext.Level != record.ChangeLevelFull || !slices.Contains(inv.Limitations, record.LimDescriptionWithheld) {
+		t.Fatalf("record %+v %v", inv.ChangeContext, inv.Limitations)
+	}
+}
+
 // A large pull request degrades the change context level by level within
 // the request's share, deterministically.
 func TestChangeContextDegradesWithinItsBudget(t *testing.T) {

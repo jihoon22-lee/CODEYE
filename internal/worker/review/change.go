@@ -183,7 +183,13 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 		in.FilesNotListed = c.FilesTotal - len(c.Files)
 	}
 	desc := record.DescriptionNone
-	if pr := s.j.PullRequest; pr.Title != "" || pr.Description != "" {
+	var lims []string
+	if pr := s.j.PullRequest; record.Sensitive([]byte(pr.Title + "\n" + pr.Description)) {
+		// A description that looks like a credential travels in no request,
+		// like a file that does.
+		desc = record.DescriptionWithheld
+		lims = addLim(lims, record.LimDescriptionWithheld)
+	} else if pr.Title != "" || pr.Description != "" {
 		body, cut := clipUTF8(pr.Description, maxDescriptionBody)
 		in.Description = &descriptionInput{Title: pr.Title, Body: body, Truncated: cut || pr.DescriptionTruncated}
 		desc = record.DescriptionSent
@@ -225,7 +231,6 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 	// Removed code of the focus files, in focus order.
 	// The kept blocks come first so trimming from the end never drops them.
 	removed := slices.Clone(keep)
-	var lims []string
 	heads := map[string]string{}
 	if level == record.ChangeLevelFull {
 		for _, i := range order[:nFocus] {
@@ -316,7 +321,7 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 		if len(keep) > 0 {
 			// The blocks a candidate cites travel or the change context does
 			// not.
-			return changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone, lims: []string{record.LimChangeOmitted}}
+			return changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone, lims: addLim(slices.Clone(lims), record.LimChangeOmitted)}
 		}
 	}
 	if size(record.ChangeLevelCounts, 0, 0) <= budget {
@@ -336,7 +341,7 @@ func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []st
 			}
 		}
 	}
-	return changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone, lims: []string{record.LimChangeOmitted}}
+	return changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone, lims: addLim(slices.Clone(lims), record.LimChangeOmitted)}
 }
 
 // mostFiles is the largest n in [lo, hi] for which fits holds, fits being
