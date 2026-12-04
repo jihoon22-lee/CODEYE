@@ -86,28 +86,51 @@ func TestReadStdoutIsStoredInOneOrder(t *testing.T) {
 }
 
 // TC-837: the screen of a default allowlist file leaves out the generic
-// rules (GenericRules) and the repository's .gitleaksignore: a generic
-// rule's report on go.sum flags nothing, a provider rule's report on a
-// lock file flags it even when an ignore entry names it.
-func TestAllowlistScreenIgnoresGenericRulesAndIgnoreEntries(t *testing.T) {
+// rules (GenericRules) only in checksum manifests (HashManifests), and
+// never uses the repository's .gitleaksignore: a generic rule's report on
+// go.sum flags nothing; one on a vendored source file or an svg flags it;
+// a provider rule's report on a lock file flags it even when an ignore
+// entry names it.
+func TestAllowlistScreenIgnoresGenericRulesOnlyInHashManifests(t *testing.T) {
 	files := map[string][]byte{"main.go": []byte("package main\n"), "go.sum": []byte("example.test/x v1.0.0 h1:abc=\n"),
+		"vendor/github.com/acme/conf/config.go": []byte("package conf\n"), "img/logo.svg": []byte("<svg/>\n"),
 		"package-lock.json": []byte("{}\n"), ".gitleaksignore": []byte("package-lock.json:aws-access-token:1\n")}
 	p := replay(t, replayCase{files: files, scans: map[string]anypacktest.Recorded{".": readReport(nil, nil)}, read: func(t *testing.T, spec executor.Spec) anypacktest.Recorded {
 		pieces, _ := readPieces(t, spec)
 		var extra []string
 		for _, pc := range pieces {
 			switch {
-			case strings.HasSuffix(pc.Rel, "/go.sum.codeye"):
+			case strings.HasSuffix(pc.Rel, "/go.sum.codeye"), strings.HasSuffix(pc.Rel, "/config.go"), strings.HasSuffix(pc.Rel, "/logo.svg.codeye"):
 				extra = append(extra, templateRecord("generic-api-key", pc.Rel, 1, 1))
 			case strings.HasSuffix(pc.Rel, "/codeye-package-lock.json"):
 				extra = append(extra, templateRecord("aws-access-token", pc.Rel, 1, 1))
 			}
 		}
+		if len(extra) != 4 {
+			t.Fatalf("pieces %+v", pieces)
+		}
 		return readReport(pieces, nil, extra...)
 	}})
 	d := p.doc
 	if p.res.Status != domain.TaskSucceeded || len(d.Observations) != 0 || !slices.Contains(d.Coverage.ProcessedPaths, "go.sum") ||
-		slices.Contains(d.Coverage.ProcessedPaths, "package-lock.json") || d.Coverage.Units[UnitFlaggedAllowlist] != 1 {
+		slices.Contains(d.Coverage.ProcessedPaths, "package-lock.json") || slices.Contains(d.Coverage.ProcessedPaths, "vendor/github.com/acme/conf/config.go") ||
+		slices.Contains(d.Coverage.ProcessedPaths, "img/logo.svg") || d.Coverage.Units[UnitFlaggedAllowlist] != 3 {
 		t.Fatalf("%s/%s %+v %+v", p.res.Status, p.res.Reason, d.Coverage, d.Observations)
+	}
+}
+
+// The checksum manifests are default allowlist names, and the default
+// allowlist names that are not checksum manifests are not among them.
+func TestHashManifestsAreAllowlistedNames(t *testing.T) {
+	for _, n := range HashManifests {
+		if !Allowlisted(n) || !Allowlisted("sub/"+n) || !hashManifest("sub/"+n) {
+			t.Fatalf("%s", n)
+		}
+	}
+	for _, p := range []string{"go.mod", "go.work", "vendor/modules.txt", "gradle.lockfile", "vendor/github.com/x/y/z.go", "node_modules/a/index.js",
+		"venv/lib/python3.12/site.py", "img/logo.svg", ".gitleaks.toml", "a-1.0.dist-info/METADATA", "uv.lock", "Cargo.lock"} {
+		if hashManifest(p) {
+			t.Fatalf("%s is taken as a checksum manifest", p)
+		}
 	}
 }

@@ -42,8 +42,9 @@ import (
 //   - every piece ends with the scan's read mark; a file was read only when
 //     the mark of each of its pieces is reported on that piece's last line;
 //   - a file of gitleaks' default allowlist is copied under a name the
-//     allowlist does not match (screenName) and its reports only screen it,
-//     by the provider rules only (GenericRules are left out).
+//     allowlist does not match (screenName) and its reports only screen it;
+//     in a checksum manifest (HashManifests) the generic rules'
+//     (GenericRules) reports are left out.
 //
 // The reports are mapped back to the snapshot path and lines and join the
 // ordinary scan's observations without duplicates (assemble). The copy is
@@ -196,11 +197,24 @@ var RulePaths = compile([]string{
 // GenericRules are the rules of the configuration (the gitleaks 8.30.1
 // default rules, config/gitleaks.toml) that match by keyword and entropy
 // rather than by a provider's token format: generic-api-key is the only
-// one. gitleaks allowlists lock files, go.sum and the like because such
-// rules misfire on their hashes ("golang.org/x/oauth2 v0.21.0 h1:<hash>"
-// has the keyword "auth"), so the screen of a default allowlist file does
-// not use them (A117 5).
+// one. They misfire on the hashes of checksum manifests
+// ("golang.org/x/oauth2 v0.21.0 h1:<hash>" has the keyword "auth"), so the
+// screen of a HashManifests file leaves their reports out (A117 5).
 var GenericRules = []string{"generic-api-key"}
+
+// HashManifests are the file names of the default allowlist
+// (AllowlistPaths) whose files are checksum manifests: lines of package
+// names, versions and hashes. Every other default allowlist file
+// (vendor/, node_modules/, virtualenv lib/, dist-info, go.mod,
+// vendor/modules.txt, gradle.lockfile without checksums, images, ...) is
+// screened with every rule.
+var HashManifests = []string{"deno.lock", "go.sum", "go.work.sum", "npm-shrinkwrap.json", "package-lock.json", "Pipfile.lock",
+	"pnpm-lock.yaml", "poetry.lock", "verification-metadata.xml", "yarn.lock"}
+
+// hashManifest reports a default allowlist file named in HashManifests.
+func hashManifest(p string) bool {
+	return Allowlisted(p) && slices.Contains(HashManifests, path.Base(p))
+}
 
 // screenName is the name of a default allowlist file p in the piece
 // directory dir: the first candidate the allowlist does not match whose
@@ -657,8 +671,8 @@ func (a *Analyzer) runReadCheck(ctx context.Context, r *anypack.Run, runner exec
 		for _, h := range hits {
 			f := rc.Files[h.Path]
 			switch {
-			case f.Allowlisted && slices.Contains(GenericRules, h.Rule):
-				// Hashes of lock files and go.sum, not a provider's token.
+			case f.Allowlisted && hashManifest(h.Path) && slices.Contains(GenericRules, h.Rule):
+				// Hashes of a checksum manifest, not a provider's token.
 				continue
 			case !f.Allowlisted && ignored(sets, roots, h.Path, h.Rule, h.StartLine):
 				// The repository's .gitleaksignore applies to findings as in
