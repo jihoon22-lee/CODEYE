@@ -1,0 +1,11 @@
+--- a/autocut/cut.py
++++ b/autocut/cut.py
+@@ -103,7 +103,7 @@
+             for mark, sent in md.tasks():
+                 if not mark:
+                     continue
+-                m = re.match(r"\[(\d+)", sent.strip())
++                m = re.match(r"\[(\d)", sent.strip())
+                 if m:
+                     index.append(int(m.groups()[0]))
+             subs = [s for s in subs if s.index in index]
