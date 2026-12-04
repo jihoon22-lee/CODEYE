@@ -25,7 +25,7 @@ TESTING = """# 시험
 
 | 요구 | 주요 문서 | 수용 테스트 |
 |---|---|---|
-| REQ-001 | ARCHITECTURE | TC-01,590~591 |
+| REQ-001~002 | ARCHITECTURE | TC-01,590~591 |
 | NFR-001,002 | ARCHITECTURE | TC-590 |
 """
 
@@ -62,8 +62,11 @@ DECISIONS = """## 제품 결정
 """
 
 
-def check(testing=TESTING, requirements=REQUIREMENTS, decisions=DECISIONS):
-    return docs.check_doc_ids(testing, requirements, decisions)
+PROSE = {"GUIDE.md": "안내 문서는 TC-590~591과 TC-01을 인용한다."}
+
+
+def check(testing=TESTING, requirements=REQUIREMENTS, decisions=DECISIONS, prose=PROSE):
+    return docs.check_doc_ids(testing, requirements, decisions, prose)
 
 
 class DocIdTests(unittest.TestCase):
@@ -112,6 +115,41 @@ class DocIdTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             check(testing=TESTING.replace("TC-01,590~591", "TC-01,590~593"))
         self.assertIn("TC-592", str(caught.exception))
+
+    def test_requirement_without_a_trace_row_fails(self):
+        # REQ-002 is still named in a test row's requirement column, which is not a trace row.
+        with self.assertRaises(ValueError) as caught:
+            check(testing=TESTING.replace("| REQ-001~002 |", "| REQ-001 |").replace("| TC-591 | a | b | REQ-001 |", "| TC-591 | a | b | REQ-002 |"))
+        self.assertIn("REQ-002", str(caught.exception))
+
+    def test_nonfunctional_requirement_without_a_trace_row_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            check(testing=TESTING.replace("| NFR-001,002 |", "| NFR-001 |"))
+        self.assertIn("NFR-002", str(caught.exception))
+
+    def test_trace_row_naming_an_undefined_requirement_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            check(testing=TESTING.replace("| REQ-001~002 |", "| REQ-001~003 |"))
+        self.assertIn("REQ-003", str(caught.exception))
+
+    def test_requirement_range_names_every_number(self):
+        self.assertEqual(docs.cited_requirement_ids("REQ-001~003, NFR-002,004 그리고 REQ-010"),
+                         ["REQ-001", "REQ-002", "REQ-003", "NFR-002", "NFR-004", "REQ-010"])
+        self.assertEqual(docs.trace_table_requirement_ids(TESTING), ["REQ-001", "REQ-002", "NFR-001", "NFR-002"])
+
+    def test_prose_citing_a_missing_test_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            check(prose={"GUIDE.md": "자세한 것은 TC-590과 TC-592에 있다."})
+        self.assertIn("GUIDE.md", str(caught.exception))
+        self.assertIn("TC-592", str(caught.exception))
+
+    def test_prose_of_the_testing_document_is_checked_too(self):
+        with self.assertRaises(ValueError) as caught:
+            check(prose={"TESTING.md": TESTING + "\n표 밖의 문장이 TC-600을 인용한다.\n"})
+        self.assertIn("TC-600", str(caught.exception))
+
+    def test_sealed_results_are_not_read_as_prose(self):
+        self.assertNotIn("EVALUATION-RESULTS.md", docs.prose_documents())
 
     def test_citation_forms_expand(self):
         self.assertEqual(docs.cited_test_numbers("TC-560~562·596·597과 TC-5, TC-7"), [560, 561, 562, 596, 597, 5, 7])
