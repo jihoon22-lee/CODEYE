@@ -511,7 +511,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	r.Limitations = lim.list()
 	// The sections read the finished report and the task states; they never
 	// change a limitation, note, count, status or verdict.
-	composeSections(&r, in, states, keys, rm != nil, oversized)
+	composeSections(&r, in, states, keys, rm != nil, oversized, applied)
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
 	attachExcerpts(&r, snippets, documentSnippets, omittedExcerpts, legacyExcerpts)

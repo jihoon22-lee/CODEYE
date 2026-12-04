@@ -157,6 +157,31 @@ func TestDependencyProxyCredentialRefused(t *testing.T) {
 	}
 }
 
+// TC-776: the project's switch that ignores the repository settings file
+// reaches the job on every node, with or without the project analysis
+// policy; a job without choices applies the file.
+func TestIgnoreRepositorySettingsReachesTheJob(t *testing.T) {
+	root := domain.NewID()
+	on := domain.AnalysisChoices{SendSourceToModel: true, IgnoreRepositorySettings: true}
+	off := domain.AnalysisChoices{SendSourceToModel: true}
+	for _, policy := range []bool{true, false} {
+		ag := Agent{cfg: Config{SourceRoots: map[string]string{root: t.TempDir()}, ProjectAnalysisPolicy: policy}}
+		for _, kind := range []string{"local", "git"} {
+			for _, tc := range []struct {
+				choices *domain.AnalysisChoices
+				want    bool
+			}{{&on, true}, {&off, false}, {nil, false}} {
+				a := activeAttempt{}
+				a.job.Source = nodeproto.JobSource{Kind: kind, SourceRootID: root}
+				a.job.Analysis = tc.choices
+				if j := ag.buildJob(&a); j.IgnoreRepositorySettings != tc.want {
+					t.Errorf("%s policy=%v choices=%v: ignore %v", kind, policy, tc.choices, j.IgnoreRepositorySettings)
+				}
+			}
+		}
+	}
+}
+
 // Fetching dependencies needs the operator's switch and the project's
 // choice, on every node; a job without choices keeps the default (on).
 func TestDependencyFetchNeedsSwitchAndChoice(t *testing.T) {

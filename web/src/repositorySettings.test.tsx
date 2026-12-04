@@ -2,11 +2,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import prReport from '../../examples/report-pull-request.json';
+import settingsReport from '../../internal/report/testdata/report-repository-settings.json';
 import { parseAnalysisReport } from './analysisReport';
 import { createApi, type Project } from './api';
 import { ko } from './locales/ko';
 import { reportKo as t } from './locales/report-ko';
 import { ProjectSettings } from './ProjectSettings';
+import { explainReason } from './ReportParts';
 import { RepositorySettingsNote } from './ReportSections';
 import { json, mockFetch, PROJECT } from './test-utils';
 
@@ -54,6 +56,20 @@ describe('repository settings in the report', () => {
       expect(document.querySelector(`[data-settings-state="${state}"]`)?.textContent).toContain(want);
       cleanup();
     }
+  });
+  it('shows the report the builder made from records under applied settings', () => {
+    const doc = { ...structuredClone(settingsReport), demo: false } as Doc;
+    const report = parseAnalysisReport(doc, doc.run_id);
+    const s = report.repositorySettings!;
+    expect([s.state, s.source, s.excludedFiles]).toEqual(['applied', 'base', 2]);
+    render(<RepositorySettingsNote settings={s} />);
+    const text = document.querySelector('[data-settings-state="applied"]')?.textContent ?? '';
+    for (const want of ['docs/', 'svc/b/charge.go', 'any.lizard', 'cyclomatic_complexity', 'notify', t.repositorySettings.excludedNotClean]) {
+      expect(text).toContain(want);
+    }
+    const item = (doc.documents.items as Doc[]).find(x => x.path === 'docs/design.md')!;
+    expect([item.status, item.reason]).toEqual(['excluded', 'repository_settings']);
+    expect(explainReason('repository_settings')).not.toBe('repository_settings');
   });
   it('refuses inconsistent or early sections', () => {
     const doc = withSettings({ ...applied, excluded_files: 6 });

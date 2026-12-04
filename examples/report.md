@@ -262,6 +262,12 @@ AI 검토 발견 일부가 인용한 줄의 원문이 보고서에 없어 위치
 
 </details>
 
+<a id="repository_settings"></a>
+
+## 저장소 설정
+
+저장소 루트에 \.codeye\.yml이 없어 설정 없이 분석했습니다\.
+
 <a id="environment"></a>
 
 ## 환경
@@ -997,7 +1003,7 @@ const MaxRetries = 3
 
 실행 기록 31개\(프로세스 종료 31\)\.
 
-산출물 87개, 합계 87676바이트\.
+산출물 87개, 합계 87830바이트\.
 
 작업·실행·산출물의 전체 목록과 개별 진단은 전체 보기\(detail\=full\)와 JSON 내보내기에 있습니다\.
 
@@ -1042,7 +1048,7 @@ const MaxRetries = 3
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000504` rev `1` |
-| digest | `7efe6c30cfd5` |
+| digest | `0c66ee987f86` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000501` |
@@ -1052,4 +1058,4 @@ const MaxRetries = 3
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `7efe6c30cfd5b52e55cb8fd623ea0c306ff8f9779363c6515d30487bd97dc5ee`
+digest sha256: `0c66ee987f86a1f60b8348de21fdc3bf71b920e3a3e459bb1687e4af5c090c75`

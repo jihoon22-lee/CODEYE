@@ -26,11 +26,11 @@ include:
 disable_rules:
   python.ruff:
     - E501
-  js.eslint:
+  javascript.eslint:
     - "@typescript-eslint/no-explicit-any"
 `
 
-var catalog = Catalog{"python.ruff": "", "js.eslint": "", "go.vet": "", "secrets.gitleaks": PurposeSecrets}
+var catalog = Catalog{"python.ruff": "", "javascript.eslint": "", "go.vet": "", "secrets.gitleaks": PurposeSecrets}
 
 // TC-760: the documented example parses into its four keys.
 func TestParseTheDocumentedExample(t *testing.T) {
@@ -41,7 +41,7 @@ func TestParseTheDocumentedExample(t *testing.T) {
 	if !slices.Equal(s.Exclude, []string{"gen/**", "**/*_test_data.go", "third_party/"}) || !slices.Equal(s.Include, []string{"services/api"}) {
 		t.Fatalf("lists %+v", s)
 	}
-	want := []Rule{{"python.ruff", "E501"}, {"js.eslint", "@typescript-eslint/no-explicit-any"}}
+	want := []Rule{{"python.ruff", "E501"}, {"javascript.eslint", "@typescript-eslint/no-explicit-any"}}
 	if !slices.Equal(s.DisableRules, want) || len(s.Rejected) != 0 {
 		t.Fatalf("rules %+v rejected %+v", s.DisableRules, s.Rejected)
 	}

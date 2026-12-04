@@ -14,8 +14,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000be2",
       "media_type": "application/vnd.codeye.result-manifest+json",
       "role": "result_manifest",
-      "sha256": "59b7982a6e364d0db7bcd2f3cc7144e262262414a173a9ed80f47e9eab12e11c",
-      "size_bytes": 22651,
+      "sha256": "4b03646bc240e0833c3f138a418a0f066a9c0895c469ce07563f1c242dd9a115",
+      "size_bytes": 22893,
       "task_key": null
     },
     {
@@ -614,9 +614,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "bd7afa295aea9aaeacd13656c39b60a625acf46aa94980fe72a103f2f5d94328",
+    "input_digest": "5fbfff8eeeac27880591caf0ae4e9ca11921d999b910420eb492095a91a165fd",
     "result_manifest_artifact_id": null,
-    "version": "33"
+    "version": "34"
   },
   "code_review": {
     "accepted_calls": 6,
@@ -3409,6 +3409,20 @@
     "url": "https://github.com/acme/gateway/pull/7"
   },
   "quality_verdict": "attention_required",
+  "repository_settings": {
+    "base_sha": "1111111111111111111111111111111111111111",
+    "disable_rules": [],
+    "exclude": [],
+    "excluded_files": 0,
+    "ignored_files": [],
+    "path": ".codeye.yml",
+    "pull_request_change": "unchanged",
+    "rejected": [],
+    "source": "base",
+    "state": "absent",
+    "suppressed_findings": 0,
+    "suppressed_observations": 0
+  },
   "revision": 1,
   "run_id": "0195f3a0-0000-7000-8000-000000000671",
   "schema_version": "0.1",

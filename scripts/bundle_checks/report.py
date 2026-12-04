@@ -111,8 +111,10 @@ LEADS_DECODER = "application/vnd.codeye.review+json;schema_version=0.9"
 
 def without_leads(base: dict) -> dict:
     """A copy of a report without its review records on schema 0.9 and its
-    lead follow-up calls, the two that bind it to builder 26."""
+    lead follow-up calls, the two that bind it to builder 26, and without
+    its repository settings section, which binds it to builder 34."""
     report = copy.deepcopy(base)
+    report.pop("repository_settings", None)
     report["artifacts"] = [a for a in report.get("artifacts", []) if a.get("decoder") != LEADS_DECODER]
     if "review_calls" in report.get("coverage", {}):
         report["coverage"]["review_calls"] = [c for c in report["coverage"]["review_calls"] if c["role"] != "leads"]

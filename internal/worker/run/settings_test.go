@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -98,5 +99,24 @@ func TestRepositorySettingsThroughTheWorker(t *testing.T) {
 		if sec := j.WithoutRepositorySettings(); sec.Scope.Kind != "full" || sec.RepositorySettings != nil {
 			t.Fatalf("the secrets job is narrowed: %+v", sec.Scope)
 		}
+	}
+}
+
+// TC-760: the example the guide teaches parses with this build's analyzer
+// catalog without a refused entry.
+func TestTheGuideExampleParsesWithTheCatalog(t *testing.T) {
+	guide, err := os.ReadFile("../../../docs/GUIDE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(guide), "### 저장소 설정 파일(.codeye.yml)")
+	_, block, ok2 := strings.Cut(section, "```yaml\n")
+	example, _, ok3 := strings.Cut(block, "```")
+	if !ok || !ok2 || !ok3 {
+		t.Fatal("the guide has no settings example")
+	}
+	s, reason := reposettings.Parse([]byte(example), analyzerCatalog())
+	if reason != "" || len(s.Rejected) != 0 || len(s.Exclude) == 0 || len(s.Include) == 0 || len(s.DisableRules) == 0 {
+		t.Fatalf("guide example: reason %q settings %+v", reason, s)
 	}
 }
