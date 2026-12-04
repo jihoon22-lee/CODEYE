@@ -21,9 +21,12 @@ jobs:
     runs-on: ubuntu-24.04
     # Installing the test browser and its OS packages took 7-8 minutes on the
     # hosted runner. The browser download is cached by Playwright version, so a
-    # cache hit installs only the OS packages. With the integration and race
-    # tests the job runs at about 22 minutes and reached 25 on a slower runner.
-    timeout-minutes: 40
+    # cache hit installs only the OS packages. The integration and race tests
+    # alone take about 31 minutes, so the job runs at 27-37 minutes; with a slow
+    # OS package install (5 minutes) it was cancelled at a 40 minute limit
+    # before the documentation contracts finished. A cancelled job is not a
+    # pass: the limit leaves room for the slow case.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
