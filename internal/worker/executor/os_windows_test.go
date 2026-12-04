@@ -3,14 +3,19 @@
 package executor
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -38,10 +43,193 @@ func platformHelper(mode string, args []string) bool {
 		}
 		_ = c.Process.Kill()
 		fmt.Print("breakaway_allowed")
+	case "handoff":
+		// The main process starts an intermediate and exits once it is ready;
+		// the intermediate starts a sleeping child only after the main
+		// process has exited, so that member appears during the settle.
+		self, _ := os.Executable()
+		c := exec.Command(self, helperArg, "handoff-child")
+		if err := c.Start(); err != nil || !waitForFile("handoff-ready", 60*time.Second) {
+			os.Exit(3)
+		}
+		fmt.Print("main exiting")
+	case "handoff-child":
+		parent, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(os.Getppid()))
+		if err != nil {
+			os.Exit(3)
+		}
+		writePid("handoff-ready")
+		_, _ = windows.WaitForSingleObject(parent, 60000)
+		self, _ := os.Executable()
+		c := exec.Command(self, helperArg, "sleep")
+		if err := c.Start(); err != nil {
+			os.Exit(3)
+		}
+		_ = os.WriteFile("grandchild.tmp", []byte(strconv.Itoa(c.Process.Pid)), 0o600)
+		_ = os.Rename("grandchild.tmp", "grandchild")
+	case "has-console":
+		if _, err := windows.GetConsoleCP(); err == nil {
+			fmt.Print("console")
+		} else {
+			fmt.Print("none")
+		}
+	case "fresh-console":
+		// Started with DETACHED_PROCESS by the test, so every console tool
+		// this process starts gets a console (and console host) of its own.
+		freshConsoleReport()
 	default:
 		return false
 	}
 	return true
+}
+
+// membershipSummary describes how a Job looked between the moment the main
+// process handle was signalled and the first empty reading.
+type membershipSummary struct {
+	Runs          int            `json:"runs"`
+	NotEmptyFirst int            `json:"not_empty_first"`
+	Shapes        map[string]int `json:"shapes"`
+	OtherImages   map[string]int `json:"other_images"`
+	MaxToEmpty    time.Duration  `json:"max_to_empty"`
+	NeverEmpty    int            `json:"never_empty"`
+	Errors        []string       `json:"errors"`
+}
+
+// observePlainExits starts a helper that only exits, n times, in a Job like
+// Run does, and reads the Job without sleeping from the moment the main
+// handle is signalled until a reading is empty (at most 2 s). Members other
+// than the main process are recorded by image base name only.
+func observePlainExits(n int, pipes bool) membershipSummary {
+	s := membershipSummary{Shapes: map[string]int{}, OtherImages: map[string]int{}}
+	self, err := os.Executable()
+	if err != nil {
+		s.Errors = append(s.Errors, "executable unknown")
+		return s
+	}
+	for range n {
+		cmd := exec.Command(self, helperArg, "exit", "7")
+		var r, w *os.File
+		if pipes {
+			if r, w, err = os.Pipe(); err != nil {
+				s.Errors = append(s.Errors, "pipe failed")
+				return s
+			}
+			cmd.Stdout, cmd.Stderr = w, w
+			go func() { _, _ = io.Copy(io.Discard, r) }()
+		}
+		pp, fail := startContained(cmd)
+		closeAll(w)
+		if fail != nil {
+			closeAll(r)
+			s.Errors = append(s.Errors, "start: "+fail.code)
+			continue
+		}
+		p := pp.(*winProc)
+		s.Runs++
+		<-p.exited()
+		begin := time.Now()
+		seen := map[uintptr]bool{}
+		for first := true; ; first = false {
+			rd, err := p.readJob()
+			if err != nil {
+				s.Errors = append(s.Errors, "read: "+err.Error())
+				break
+			}
+			v := classifyJob(rd, p.pid)
+			if v == jobEmpty {
+				s.MaxToEmpty = max(s.MaxToEmpty, time.Since(begin))
+				break
+			}
+			if first {
+				s.NotEmptyFirst++
+			}
+			mainListed, others := false, 0
+			for _, id := range rd.ids {
+				if int(id) == p.pid {
+					mainListed = true
+					continue
+				}
+				others++
+				if !seen[id] {
+					seen[id] = true
+					s.OtherImages[imageBaseName(uint32(id))]++
+				}
+			}
+			s.Shapes[fmt.Sprintf("%s active=%d assigned=%d listed=%d main_listed=%v others=%d more_data=%v",
+				v, rd.active, rd.assigned, len(rd.ids), mainListed, others, rd.moreData)]++
+			if time.Since(begin) > 2*time.Second {
+				s.NeverEmpty++
+				break
+			}
+		}
+		_ = cmd.Wait()
+		p.release()
+		closeAll(r)
+	}
+	return s
+}
+
+func imageBaseName(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return "(cannot open)"
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return "(no image name)"
+	}
+	return filepath.Base(windows.UTF16ToString(buf[:n]))
+}
+
+func (s membershipSummary) check(t *testing.T, label string) {
+	t.Helper()
+	b, _ := json.Marshal(s)
+	t.Logf("%s: max time to empty %s (settle bound %s): %s", label, s.MaxToEmpty, jobSettle, b)
+	if len(s.Errors) > 0 || s.NeverEmpty > 0 || s.MaxToEmpty > jobSettle {
+		t.Errorf("%s: the Job did not become empty within the settle bound after a plain exit", label)
+	}
+}
+
+type freshConsoleResult struct {
+	OwnConsole   bool              `json:"own_console"`
+	ChildConsole string            `json:"child_console"`
+	Runs         int               `json:"runs"`
+	Leftovers    int               `json:"leftovers"`
+	NotConfirmed []string          `json:"not_confirmed"`
+	Membership   membershipSummary `json:"membership"`
+}
+
+func freshConsoleReport() {
+	var out freshConsoleResult
+	_, err := windows.GetConsoleCP()
+	out.OwnConsole = err == nil
+	self, _ := os.Executable()
+	wd, _ := os.Getwd()
+	tmp, err := os.MkdirTemp("", "codeye-fresh-console-")
+	if err != nil {
+		os.Exit(3)
+	}
+	defer os.RemoveAll(tmp)
+	spec := func(mode string, args ...string) Spec {
+		return Spec{TaskID: "task-1", AttemptEpoch: 1, Executable: self, Args: append([]string{helperArg, mode}, args...),
+			WorkspaceRoot: wd, Dir: wd, TempParent: tmp, Timeout: 60 * time.Second}
+	}
+	var e Executor
+	out.ChildConsole = string(e.Run(context.Background(), spec("has-console")).Stdout.Data)
+	for i := range 30 {
+		res := e.Run(context.Background(), spec("exit", "7"))
+		out.Runs++
+		if res.LeftoverKilled {
+			out.Leftovers++
+		}
+		if res.Status != StatusExited || res.Cleanup != CleanupConfirmed {
+			out.NotConfirmed = append(out.NotConfirmed, fmt.Sprintf("run %d: %s/%s %s", i, res.Status, res.Cleanup, res.CleanupNote))
+		}
+	}
+	out.Membership = observePlainExits(30, true)
+	_ = json.NewEncoder(os.Stdout).Encode(out)
 }
 
 // processAlive reports whether pid is a running instance of this test
@@ -85,17 +273,74 @@ func TestJobBreakawayDenied(t *testing.T) {
 	t.Logf("job peak memory bytes = %d", res.Resources.PeakMemoryBytes)
 }
 
-// A process that simply exits must never be reported as a leftover: the job
-// can still list the exited main process for a moment after its handle is
-// signalled.
+// A process that simply exits must never be reported as a leftover: for a
+// moment after its handle is signalled the Job can still count the exited
+// main process, listed under its PID or not listed at all.
 func TestPlainExitNeverReportsLeftover(t *testing.T) {
 	ws := newWorkspace(t)
-	for i := 0; i < 100; i++ {
-		res := run(t, helperSpec(t, ws, "exit", "7"))
-		requireClean(t, res, StatusExited)
-		if res.LeftoverKilled {
-			t.Fatalf("run %d: plain exit reported a leftover", i)
+	for i := range 150 {
+		var e Executor
+		res := e.Run(context.Background(), helperSpec(t, ws, "exit", "7"))
+		if res.LeftoverKilled || res.Status != StatusExited || res.Cleanup != CleanupConfirmed {
+			t.Fatalf("run %d: status=%s cleanup=%s note=%s leftover=%v", i, res.Status, res.Cleanup, res.CleanupNote, res.LeftoverKilled)
 		}
+	}
+}
+
+// Reads the Job directly in the window after a plain exit, with the helper's
+// output on pipes (as Run does) and on the null device. The logged summary
+// shows which readings occur and how long the Job takes to look empty; a
+// member other than the main process is named by its image base name.
+func TestJobMembershipAfterPlainExit(t *testing.T) {
+	observePlainExits(60, true).check(t, "pipes")
+	observePlainExits(60, false).check(t, "null device")
+}
+
+// The same plain exit when the executor runs without a console, so each tool
+// gets a console host of its own instead of sharing the test runner's.
+func TestPlainExitInFreshConsoleNeverReportsLeftover(t *testing.T) {
+	cmd := exec.Command(helperExe(t), helperArg, "fresh-console")
+	cmd.Dir = newWorkspace(t)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("fresh-console helper: %v", err)
+	}
+	var r freshConsoleResult
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("fresh-console output %q: %v", out, err)
+	}
+	t.Logf("own_console=%v child_console=%s runs=%d leftovers=%d not_confirmed=%v", r.OwnConsole, r.ChildConsole, r.Runs, r.Leftovers, r.NotConfirmed)
+	if r.OwnConsole || r.ChildConsole != "console" {
+		t.Fatalf("the tools did not get a console of their own (executor console=%v, tool=%q)", r.OwnConsole, r.ChildConsole)
+	}
+	if r.Leftovers > 0 || len(r.NotConfirmed) > 0 {
+		t.Errorf("plain exit reported a leftover or unconfirmed cleanup")
+	}
+	r.Membership.check(t, "fresh console")
+}
+
+// A descendant created only after the main process has exited, while the
+// executor is still settling, is still reported as a leftover and killed.
+func TestLeftoverStartedAfterMainExitIsKilled(t *testing.T) {
+	ws := newWorkspace(t)
+	res := run(t, helperSpec(t, ws, "handoff"))
+	requireClean(t, res, StatusExited)
+	if res.ExitCode == nil || *res.ExitCode != 0 || !res.LeftoverKilled {
+		t.Fatalf("exit=%v leftover=%v", derefInt(res.ExitCode), res.LeftoverKilled)
+	}
+	path := filepath.Join(ws, "grandchild")
+	if _, err := os.Stat(path); err != nil {
+		t.Logf("the intermediate was killed before it started its child; it was the leftover")
+		return
+	}
+	assertDead(t, readPidFile(t, path))
+}
+
+func TestJobProcessIDsLayout(t *testing.T) {
+	var l jobProcessIDs
+	if unsafe.Offsetof(l.ids) != 8 || unsafe.Sizeof(l) != 8+8*unsafe.Sizeof(uintptr(0)) {
+		t.Fatalf("ids offset=%d size=%d", unsafe.Offsetof(l.ids), unsafe.Sizeof(l))
 	}
 }
 

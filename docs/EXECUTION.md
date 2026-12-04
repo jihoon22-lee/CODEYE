@@ -168,7 +168,10 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 - `CREATE_SUSPENDED`로 만들고 → 전용 Job Object(`KILL_ON_JOB_CLOSE`, `DIE_ON_UNHANDLED_EXCEPTION`, `BREAKAWAY_OK` 없음)에 할당하고 → 단 하나의 주 스레드를 suspend count 1에서 resume한다. 그래서 Job 밖에서 자식이 생기는 race가 없다.
 - Job 생성·할당·resume 중 하나라도 실패하면 suspended 프로세스를 종료하고 `unsupported`로 보고한다. Job 밖에서 실행하지 않는다.
 - timeout·취소는 graceful 단계 없이 `TerminateJobObject` 후 주 프로세스 외의 Job 구성원이 없음과 주 프로세스 종료를 기다린다. 주 프로세스가 끝난 뒤 Job에 남은 프로세스도 종료한다. Job handle을 닫으면 남은 프로세스는 OS가 종료한다.
-- 주 프로세스 handle이 신호 상태가 된 직후에도 Job의 `ActiveProcesses`가 그 프로세스를 잠시 세고 있을 수 있다. 그래서 "남은 프로세스"는 `JobObjectBasicProcessIdList`에서 주 PID를 뺀 구성원으로 판단하고, 자손이 살아 있으면 목록에 자기 PID로 남는다.
+- 주 프로세스 handle이 신호 상태가 된 직후에도 Job이 그 프로세스를 잠시 세고 있을 수 있다. `ActiveProcesses`와 `NumberOfAssignedProcesses`에는 들어 있는데, `JobObjectBasicProcessIdList` 목록에는 자기 PID로 남아 있기도 하고 빠져 있기도 하다. 문서상 "센 수보다 목록이 짧다"는 버퍼가 작다는 뜻이다. 그런데 주 프로세스 하나만 있던 Job에서 주 프로세스가 끝난 직후 잔류가 보고된 적이 있고, 그 읽기는 버퍼에 자리가 남은 채 센 수가 목록보다 많은 경우밖에 설명할 수 없다(직접 관측이 아니라 추론이며, Windows 시험이 읽기 모양을 기록한다). 그래서 Job을 한 번 읽으면 세 가지 가운데 하나로 판정한다. 셀 프로세스가 없거나 목록에 주 PID만 있고 센 수가 목록 길이를 넘지 않으면 "비었음"이다. 주 PID가 아닌 PID가 목록에 있거나 목록이 버퍼를 넘치면 "다른 구성원 있음"이다. 버퍼에 자리가 있는데 센 수가 목록보다 많으면 "끝나는 중인 구성원"이다.
+- 주 프로세스가 끝나면 Job을 최대 250 ms 동안 20 ms 간격으로 다시 읽는다. 한 번이라도 "비었음"이면 잔류가 없다. 250 ms가 지나도 비지 않았으면 그때 남은 구성원을 잔류로 보고 Job 전체를 종료하고 `LeftoverKilled`를 기록한다. reap 뒤 확인도 같은 250 ms 안에서 다시 읽는다. 250 ms는 문서에 정해진 시간이 아니다. Windows Server의 긴 고정 scheduling quantum 하나(약 190 ms)보다 길게 잡아, 끝나는 중에 선점된 종료 경로가 마칠 수 있게 했다. 그래서 주 프로세스보다 오래 사는 자손은 그 시간 내내 목록에 자기 PID로 남아 여전히 잔류로 잡힌다. 다만 보고와 종료가 최대 250 ms 늦어진다. 그 사이에 스스로 끝난 자손은 남은 것이 아니므로 잔류로 세지 않는다. 주 프로세스가 끝난 뒤 자손이 새로 만든 프로세스도 Job 안에 있으므로 같은 규칙으로 잡힌다.
+- 이미지 이름(예: `conhost.exe`)이나 부모 PID로 구성원을 빼지 않는다. 검토 대상 도구가 그 이름을 쓰면 잔류 판정을 피할 수 있기 때문이다. Windows 8.1 이후 console host는 console driver가 Job 밖에서 만든다는 외부 분석이 있지만, 그것에 기대지 않고 위의 읽기 규칙만 쓴다.
+- timeout·취소·잔류 종료 뒤의 정리 확인은 settle 없이 "비었음" 판정과 주 프로세스 종료를 `KillWait` 안에서 기다린다. "끝나는 중인 구성원"이 남아 있으면 확인하지 않는다.
 - Windows graceful 종료(CTRL_BREAK 등)는 없다.
 - PowerShell 종료만 확인하고 손자 빌드 프로세스가 끝났다고 처리하지 않는다. OS 접근 권한 격리는 Job Object만으로 제공되지 않는다.
 
