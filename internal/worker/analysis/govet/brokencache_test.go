@@ -2,13 +2,14 @@ package govet
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -62,14 +63,20 @@ func fakeModuleCache(t *testing.T) (cache, sum string) {
 	if err := os.WriteFile(filepath.Join(work, "go.mod"), []byte("module example.test/w\n\ngo 1.22\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(newHandler(t, Config{}).cfg.GoExecutable, "mod", "download", "-json", "example.test/dep@v1.0.0")
-	cmd.Dir = work
-	cmd.Env = []string{"PATH=" + filepath.Dir(newHandler(t, Config{}).resolvedGo), "HOME=" + base, "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local", "GOFLAGS=-modcacherw",
-		"GOPROXY=file://" + filepath.ToSlash(filepath.Join(base, "proxy")), "GOSUMDB=off", "GOMODCACHE=" + cache, "GOCACHE=" + filepath.Join(base, "gocache"), "GOPATH=" + filepath.Join(base, "gopath"), "GOTELEMETRY=off"}
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("go mod download: %v", err)
+	tmp := filepath.Join(base, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
 	}
+	goExe := newHandler(t, Config{}).resolvedGo
+	r := (&executor.Executor{}).Run(context.Background(), executor.Spec{Executable: goExe, Args: []string{"mod", "download", "-json", "example.test/dep@v1.0.0"},
+		WorkspaceRoot: work, Dir: work, TempParent: tmp, Timeout: 2 * time.Minute, Env: map[string]string{
+			"PATH": filepath.Dir(goExe), "GOENV": "off", "GOWORK": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-modcacherw",
+			"GOPROXY": "file://" + filepath.ToSlash(filepath.Join(base, "proxy")), "GOSUMDB": "off", "GOMODCACHE": cache,
+			"GOCACHE": filepath.Join(base, "gocache"), "GOPATH": filepath.Join(base, "gopath"), "GOTELEMETRY": "off"}})
+	if r.Status != executor.StatusExited || r.ExitCode == nil || *r.ExitCode != 0 {
+		t.Fatalf("go mod download: %+v\n%s", r, r.Stderr.Data)
+	}
+	out := r.Stdout.Data
 	var d struct{ Sum, GoModSum string }
 	if err := json.Unmarshal(out, &d); err != nil || d.Sum == "" || d.GoModSum == "" {
 		t.Fatalf("go mod download output %s: %v", out, err)
