@@ -116,6 +116,17 @@ func TestTwoScopesReportingOneDefectFold(t *testing.T) {
 	if !strings.Contains(md, label) || !strings.Contains(string(html), label) || !strings.Contains(string(html), `data-merged="review_s005_investigate_1"`) {
 		t.Fatal("the merged finding is not shown")
 	}
+	// The disclosure holds the folded finding's own statement and task, and
+	// the code review section says how many were folded.
+	for _, want := range []string{m.Title, m.Condition, m.Impact, "review.investigate.s005"} {
+		escaped := strings.ReplaceAll(want, ".", "\\.") // Markdown escapes the full stop
+		if !strings.Contains(md, escaped) || !strings.Contains(string(html), want) {
+			t.Fatalf("the disclosure lacks %q", want)
+		}
+	}
+	if r.CodeReview == nil || r.CodeReview.MergedFindings != 1 || !strings.Contains(md, "결과 1건을 한 발견에 합쳤습니다") || !strings.Contains(string(html), "결과 1건을 한 발견에 합쳤습니다") {
+		t.Fatal("the report does not count the folded finding")
+	}
 	if _, err := report.RenderSARIF(r, strings.Repeat("0", 64), report.Korean); err != nil {
 		t.Fatal(err)
 	}

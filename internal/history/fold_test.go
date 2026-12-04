@@ -10,9 +10,9 @@ import (
 // folded is first with second folded into it, as the builder records it.
 func folded(first, second report.Finding) report.Finding {
 	b := *second.FingerprintBasis
-	first.Evidence = append(first.Evidence, report.Evidence{ID: "ev_" + second.ID, Kind: "code", Location: &second.Locations[0]})
-	first.MergedFindings = []report.MergedFinding{{ID: second.ID, TaskKey: "review.investigate.s001", Severity: second.Severity,
-		EvidenceIDs: []string{"ev_" + second.ID}, CounterevidenceIDs: []string{}, Fingerprint: second.Fingerprint, FingerprintBasis: &b}}
+	first.MergedFindings = []report.MergedFinding{{ID: second.ID, TaskKey: "review.investigate.s001", Title: "t", Condition: "c", Impact: "i", Severity: second.Severity,
+		Evidence: []report.MergedEvidence{{ID: "ev_" + second.ID, Kind: "code", Location: &second.Locations[0]}}, CounterevidenceIDs: []string{},
+		Fingerprint: second.Fingerprint, FingerprintBasis: &b}}
 	return first
 }
 
@@ -82,5 +82,60 @@ func TestFoldedFingerprintsCountForReviews(t *testing.T) {
 	o := ApplyReviews(&c, cur, review, time.Now())
 	if o.Findings[0].CurrentDisposition != "open" {
 		t.Fatalf("a review on an ambiguous fingerprint applied: %+v", o.Findings[0])
+	}
+}
+
+// TC-640: a review set on a folded finding's fingerprint is shown on its
+// entry under the finding that shows it and is not applied to that finding;
+// a review on the finding that shows it applies to it alone. The counts are
+// the shown findings' own, so a folded finding a person dismissed earlier
+// neither hides the finding that shows it nor counts twice.
+func TestReviewOfAFoldedFindingIsShownNotApplied(t *testing.T) {
+	a, b := modelFinding("review_investigate_1", "a.go"), modelFinding("review_s001_investigate_1", "b.go")
+	strong := func(f *report.Finding) {
+		x := *f.FingerprintBasis
+		x.MoveKey = f.Fingerprint
+		f.FingerprintBasis = &x
+	}
+	strong(&a)
+	strong(&b)
+	cur := reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, folded(a, b)))
+	base := reviewed(vetRun("base", "succeeded", "go1.27.4", []string{"a.go", "b.go"}))
+	onFolded := map[string]Review{b.Fingerprint: {Fingerprint: b.Fingerprint, Version: 3, Disposition: "false_positive"}}
+	c := Compare(cur, base)
+	o := ApplyReviews(&c, cur, onFolded, time.Now())
+	v := o.Findings[0]
+	if v.CurrentDisposition != "open" || v.ReviewMatch != MatchNone || v.Review != nil || len(v.Merged) != 1 ||
+		v.Merged[0].FindingID != b.ID || v.Merged[0].Review == nil || v.Merged[0].Review.Disposition != "false_positive" || v.Merged[0].ReviewMatch != MatchApplied {
+		t.Fatalf("view %+v merged %+v", v, v.Merged)
+	}
+	if o.Summary.Current != o.Summary.AtPublication || o.Summary.Current.Total != 1 {
+		t.Fatalf("counts %+v", o.Summary)
+	}
+	onShown := map[string]Review{a.Fingerprint: {Fingerprint: a.Fingerprint, Version: 1, Disposition: "false_positive"}}
+	c = Compare(cur, base)
+	o = ApplyReviews(&c, cur, onShown, time.Now())
+	if v := o.Findings[0]; v.CurrentDisposition != "false_positive" || v.Merged[0].Review != nil || v.Merged[0].ReviewMatch != MatchNone {
+		t.Fatalf("view %+v merged %+v", v, v.Merged)
+	}
+}
+
+// TC-641: an issue made for a finding stays linked after the finding is
+// folded into another: the finding that shows it links that issue when its
+// own fingerprint has none, both are linked when both have one, and each
+// folded entry names its own.
+func TestIssueOfAFoldedFindingStaysLinked(t *testing.T) {
+	a, b := modelFinding("review_investigate_1", "a.go"), modelFinding("review_s001_investigate_1", "b.go")
+	cur := reviewed(vetRun("cur", "succeeded", "go1.27.4", []string{"a.go", "b.go"}, folded(a, b)))
+	c := Compare(cur, reviewed(vetRun("base", "succeeded", "go1.27.4", []string{"a.go", "b.go"})))
+	o := ApplyReviews(&c, cur, nil, time.Now())
+	o.SetIssues(map[string]IssueLink{b.Fingerprint: {Number: 7, URL: "https://example.invalid/issues/7"}})
+	if v := o.Findings[0]; v.Issue == nil || v.Issue.Number != 7 || v.Merged[0].Issue == nil || v.Merged[0].Issue.Number != 7 {
+		t.Fatalf("the folded finding's issue is lost: %+v %+v", v.Issue, v.Merged)
+	}
+	o = ApplyReviews(&c, cur, nil, time.Now())
+	o.SetIssues(map[string]IssueLink{a.Fingerprint: {Number: 3, URL: "https://example.invalid/issues/3"}, b.Fingerprint: {Number: 7, URL: "https://example.invalid/issues/7"}})
+	if v := o.Findings[0]; v.Issue == nil || v.Issue.Number != 3 || v.Merged[0].Issue == nil || v.Merged[0].Issue.Number != 7 {
+		t.Fatalf("both issues are not shown: %+v %+v", v.Issue, v.Merged)
 	}
 }

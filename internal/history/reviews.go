@@ -68,6 +68,23 @@ type FindingView struct {
 	// identity (any run), so a report list can show it without a request
 	// per finding; absent when there is none (SetIssues).
 	Issue *IssueLink `json:"issue,omitempty"`
+	// Merged are the findings folded into this one (report.MergedFinding),
+	// each with the review and issue of its own fingerprint. A review of a
+	// folded finding is shown here and never applied to this finding: its
+	// disposition and the counts stay this finding's own.
+	Merged []MergedView `json:"merged,omitempty"`
+}
+
+// MergedView is a folded finding's identity with the latest review and the
+// created issue of its fingerprint. ReviewMatch says how the review would
+// relate to the folded finding were it listed (Effective); it is not in
+// effect on the finding that shows it.
+type MergedView struct {
+	FindingID   string      `json:"finding_id"`
+	Fingerprint *string     `json:"fingerprint"`
+	ReviewMatch string      `json:"review_match"`
+	Review      *ReviewView `json:"review"`
+	Issue       *IssueLink  `json:"issue,omitempty"`
 }
 
 // IssueLink is the number and address of a finding's created issue.
@@ -76,13 +93,29 @@ type IssueLink struct {
 	URL    string `json:"url"`
 }
 
-// SetIssues attaches the created issue of each finding's fingerprint. A
-// finding without an fp2 identity has no issue.
+// SetIssues attaches the created issue of each finding's fingerprint, and
+// of each folded finding's to its entry. A finding whose own fingerprint has
+// no issue shows the first issue of a finding folded into it: the issue was
+// made for the same defect when the report listed that one. A finding
+// without an fp2 identity has no issue of its own.
 func (o *Overlay) SetIssues(issues map[string]IssueLink) {
 	for i := range o.Findings {
-		if fp := o.Findings[i].Fingerprint; fp != nil {
+		v := &o.Findings[i]
+		if fp := v.Fingerprint; fp != nil {
 			if link, ok := issues[*fp]; ok {
-				o.Findings[i].Issue = &link
+				v.Issue = &link
+			}
+		}
+		for j := range v.Merged {
+			m := &v.Merged[j]
+			if m.Fingerprint == nil {
+				continue
+			}
+			if link, ok := issues[*m.Fingerprint]; ok {
+				m.Issue = &link
+				if v.Issue == nil {
+					v.Issue = &link
+				}
 			}
 		}
 	}
@@ -168,6 +201,18 @@ func ApplyReviews(c *Comparison, cur Side, reviews map[string]Review, now time.T
 				v.Review = viewOf(x, now)
 			}
 			v.CurrentDisposition, v.ReviewMatch = Effective(r, f, cur, matches[fp], now)
+		}
+		for _, m := range f.MergedFindings {
+			mv := MergedView{FindingID: m.ID, ReviewMatch: MatchNone}
+			if m.FingerprintBasis != nil && report.ValidFingerprint(m.Fingerprint) {
+				fp := m.Fingerprint
+				mv.Fingerprint = &fp
+				if x, ok := reviews[fp]; ok {
+					mv.Review = viewOf(x, now)
+					_, mv.ReviewMatch = Effective(&x, report.Finding{ID: m.ID, FingerprintBasis: m.FingerprintBasis}, cur, matches[fp], now)
+				}
+			}
+			v.Merged = append(v.Merged, mv)
 		}
 		g := f
 		g.Disposition = v.CurrentDisposition

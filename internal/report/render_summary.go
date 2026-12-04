@@ -487,6 +487,10 @@ func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secB
 		case c.Ledger != nil && p.Fold == ledgerSummary(l, *c.Ledger):
 			continue
 		case p.Heading == l.Label("review.findings"):
+			if len(p.Paras) > 0 {
+				// How many findings were folded into others.
+				parts = append(parts, secPart{Paras: p.Paras})
+			}
 			continue
 		}
 		parts = append(parts, p)

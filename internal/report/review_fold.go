@@ -342,6 +342,12 @@ func validateMergedFindings(r Report, x *rules) error {
 			}
 		}
 	}
+	if r.CodeReview != nil && (r.CodeReview.MergedFindings < 0 || (r.CodeReview.MergedFindings != 0 && !builderAtLeast(r.Builder.Version, MergedSince))) {
+		return invalidf("code_review.merged_findings is invalid")
+	}
+	if x.built() && builderAtLeast(r.Builder.Version, MergedSince) && r.CodeReview != nil && r.CodeReview.MergedFindings != MergedCount(r.Findings) {
+		return invalidf("code_review.merged_findings does not count the folded findings")
+	}
 	if x.built() && builderAtLeast(r.Builder.Version, MergedSince) && len(x.fold(r)) != len(r.Findings) {
 		return invalidf("findings that state one defect are not folded")
 	}

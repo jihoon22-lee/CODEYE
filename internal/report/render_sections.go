@@ -593,7 +593,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 		cb.Parts = append(cb.Parts, leadFollowupParts(l, *c.LeadFollowups)...)
 	}
 	reviewed := pick(c.FindingIDs)
-	cb.Parts = append(cb.Parts, secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: l.Label("review.no_findings")})
+	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: l.Label("review.no_findings")}
+	if c.MergedFindings > 0 {
+		found.Paras = []string{tf(l, "review.merged_count", c.MergedFindings)}
+	}
+	cb.Parts = append(cb.Parts, found)
 	if len(c.Limits) > 0 {
 		lp := secPart{Heading: l.Label("review.limits"), Model: l.Label("model.performed_observations")}
 		for _, x := range c.Limits {
