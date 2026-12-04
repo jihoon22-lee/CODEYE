@@ -113,7 +113,7 @@ var DeniedByDefault = []string{
 	"semantic_conflicts_not_assessed", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"source_bytes_limit_exceeded", "source_entries_limit_exceeded", "source_excerpts_unreadable",
-	"source_file_empty", "source_file_too_large", "source_file_unreadable", "source_files_not_analyzed",
+	"source_file_empty", "source_file_not_secret_scanned", "source_file_too_large", "source_file_unreadable", "source_files_not_analyzed",
 	"source_files_not_compared", "source_grant_revoked", "source_holds_codeye_data",
 	"source_in_excluded_directories", "source_limit_exceeded", "source_suppressed_observations",
 	"source_suppressions_not_disabled", "source_syntax_errors", "source_unavailable", "source_unreachable",

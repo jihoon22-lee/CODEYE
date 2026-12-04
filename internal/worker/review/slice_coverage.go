@@ -202,7 +202,7 @@ func (s *roleStage) scopeDoc() (record.ScopeDoc, *analysis.TaskResult) {
 			}
 			if reason != "" {
 				f.State, f.Reason = record.FileUnreadable, reason
-				if reason == record.ScopeReasonWithheld {
+				if reason == record.ScopeReasonWithheld || reason == record.ScopeReasonNotSecretScanned {
 					f.State = record.FileWithheld
 				}
 				doc.Excluded = append(doc.Excluded, f)

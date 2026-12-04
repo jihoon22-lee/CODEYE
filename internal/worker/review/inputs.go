@@ -133,7 +133,7 @@ func (s *roleStage) reviewSource(e source.Entry) (string, string, error) {
 		// Text the secrets analyzer did not show it read (A117); a file
 		// that is no text stays unreadable as before.
 		s.rec.Limitations = addLim(s.rec.Limitations, limNotSecretScanned)
-		return "", record.ScopeReasonWithheld, nil
+		return "", record.ScopeReasonNotSecretScanned, nil
 	}
 	if s.sensitiveBlob(e, b) {
 		return "", record.ScopeReasonWithheld, nil
@@ -993,7 +993,9 @@ func (s *roleStage) observationWindows(docs []toolDoc) ([]toolInput, []obsInput,
 		}
 		toolLims := []string{}
 		for _, l := range d.doc.Limitations {
-			if record.ValidCode(l) && len(toolLims) < 8 {
+			// The read check's screening codes are not tool diagnostics
+			// for the model (obsdoc.ScreeningLimitations).
+			if record.ValidCode(l) && !obsdoc.ScreeningLimitation(l) && len(toolLims) < 8 {
 				toolLims = append(toolLims, l)
 			}
 		}

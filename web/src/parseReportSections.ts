@@ -566,7 +566,7 @@ const coverageGaps = new Set([
   requestNotAccepted, requestUnconfirmed, 'not_requested', 'review_input_trimmed', 'review_budget_exhausted',
   'review_line_input_limit', 'review_slice_limit', 'source_blank_range',
 ]);
-const unreadableReasons = new Set(['secret_file_withheld', 'source_file_unreadable', 'source_file_too_large', 'source_file_empty']);
+const unreadableReasons = new Set(['secret_file_withheld', 'source_file_not_secret_scanned', 'source_file_unreadable', 'source_file_too_large', 'source_file_empty']);
 
 function validateLedgerFileCoverage(ledger: Ledger) {
   if (ledger.files === null) {

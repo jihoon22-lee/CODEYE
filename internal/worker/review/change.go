@@ -224,8 +224,11 @@ func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]
 		return nil, record.RemovedWithheldRepositorySettings
 	case !s.headFile(f.Path):
 		return nil, record.RemovedWithheldNotInSnapshot
-	case withheld[f.Path] || withheld[base]:
+	case withheld[f.Path] && !s.screen.unread[f.Path] || withheld[base] && !s.screen.unread[base]:
 		return nil, record.RemovedWithheldSecretFile
+	case withheld[f.Path] || withheld[base]:
+		// Not shown read by the secrets analyzer (A117), nothing detected.
+		return nil, record.RemovedWithheldNotSecretScanned
 	case windowKind(base) == "" || !sourceexcerpt.SafePath(base) || !sourceexcerpt.SafePath(f.Path):
 		return nil, record.RemovedWithheldNotSource
 	case !s.j.PullRequest.RemovedScan:

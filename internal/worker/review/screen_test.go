@@ -95,11 +95,15 @@ func (w screenStub) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec
 		doc.Target.Properties[obsdoc.PropReadProof] = obsdoc.ReadProofMarkedPieces
 		doc.Coverage.ProcessedPaths = []string{}
 		for _, e := range j.Snapshot.Manifest.Entries {
-			if e.Kind == "file" && e.ExcludedReason == "" && e.Size != nil && *e.Size > 0 && (e.Path != p || w.mode == "proven-all") {
+			if e.Kind == "file" && e.ExcludedReason == "" && e.Size != nil && *e.Size > 0 && (e.Path != p || w.mode != "proven") {
 				doc.Coverage.ProcessedPaths = append(doc.Coverage.ProcessedPaths, e.Path)
 			}
 		}
 		slices.Sort(doc.Coverage.ProcessedPaths)
+		if w.mode == "proven-all-screening" {
+			// The read check's screening codes (obsdoc.ScreeningLimitations).
+			doc.Limitations = append(doc.Limitations, obsdoc.ScreeningLimitations...)
+		}
 	} else if t.Key == secretsTaskKey && w.mode == "partial" {
 		reason := "scan_incomplete"
 		doc.Outcome = obsdoc.Outcome{TaskStatus: domain.TaskFailed, Reason: &reason, ExitClass: obsdoc.ExitExecutionError, PartialParse: true}
@@ -325,5 +329,47 @@ func TestFilesTheSecretsScanDidNotReadAreWithheld(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TC-839: the read check's screening limitations (large files read in
+// pieces, flagged allowlist files and the like) are facts about the
+// screen, not tool diagnostics: with no file newly withheld the model
+// requests are byte for byte those of an envelope without them.
+func TestScreeningLimitationsStayOutOfRequests(t *testing.T) {
+	requests := func(mode string) []string {
+		j, _ := plantedJob(t)
+		j.Snapshot.Digest, j.RunID, j.AttemptID = exampleSnapshot, exampleRun, exampleAttempt
+		script := validScript(t)
+		script["interpret"] = func(int, opencode.Request) opencode.Reply {
+			return asJSON(map[string]any{"hypotheses": []any{}, "limits": []any{}})
+		}
+		f := &scriptedCaller{script: script}
+		runRole(t, j, screenStub{mode: mode}, f, "1.27.4")
+		var out []string
+		for _, q := range f.requests {
+			out = append(out, q.Instructions+"\x00"+string(q.Input))
+		}
+		return out
+	}
+	plain, screening := requests("proven-all"), requests("proven-all-screening")
+	if len(plain) == 0 || !slices.Equal(plain, screening) {
+		for i := range min(len(plain), len(screening)) {
+			if a, b := plain[i], screening[i]; a != b {
+				k := 0
+				for k < min(len(a), len(b)) && a[k] == b[k] {
+					k++
+				}
+				t.Logf("request %d differs at %d: %q / %q", i, k, a[max(0, k-80):min(len(a), k+120)], b[max(0, k-80):min(len(b), k+120)])
+			}
+		}
+		t.Fatalf("requests differ: %d and %d", len(plain), len(screening))
+	}
+	for _, q := range screening {
+		for _, l := range obsdoc.ScreeningLimitations {
+			if strings.Contains(q, l) {
+				t.Fatalf("a request carries %s", l)
+			}
+		}
 	}
 }
