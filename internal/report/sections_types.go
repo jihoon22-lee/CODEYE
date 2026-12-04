@@ -540,6 +540,11 @@ type CodeReviewSection struct {
 	// did not send and the findings leave out because all their evidence is
 	// on test, example, benchmark, generated or vendored paths (builder 24).
 	CandidatesNotShipped int `json:"candidates_not_shipped,omitempty"`
+	// MergedFindings counts the AI review findings folded into another
+	// finding because two review scopes stated one defect (builder 32,
+	// review_fold.go): the findings' merged_findings entries, which the
+	// finding counts leave out.
+	MergedFindings int `json:"merged_findings,omitempty"`
 	// HypothesesNotShipped counts the model hypotheses about tool
 	// diagnostics that all lie on paths that are not shipped code, which keep
 	// the verdict of their verification but are no action items or pending

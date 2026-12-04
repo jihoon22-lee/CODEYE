@@ -1,0 +1,76 @@
+package executor
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestClassifyJob(t *testing.T) {
+	const mainPID = 4242
+	cases := []struct {
+		name string
+		r    jobReading
+		want jobVerdict
+	}{
+		{"nothing active", jobReading{capacity: 8}, jobEmpty},
+		{"stale count, list empty", jobReading{active: 1, capacity: 8}, jobEmpty},
+		{"exited main still listed", jobReading{active: 1, assigned: 1, ids: []uintptr{mainPID}, capacity: 8}, jobEmpty},
+		// The reading that made a plain exit look like a leftover: the exiting
+		// main process is counted but no longer listed.
+		{"counted but not listed", jobReading{active: 1, assigned: 1, capacity: 8}, jobUnresolved},
+		{"main listed, one more counted", jobReading{active: 2, assigned: 2, ids: []uintptr{mainPID}, capacity: 8}, jobUnresolved},
+		{"descendant listed", jobReading{active: 2, assigned: 2, ids: []uintptr{mainPID, 77}, capacity: 8}, jobOthers},
+		{"only descendant listed", jobReading{active: 1, assigned: 1, ids: []uintptr{77}, capacity: 8}, jobOthers},
+		{"descendant listed, main unlisted", jobReading{active: 2, assigned: 2, ids: []uintptr{77}, capacity: 8}, jobOthers},
+		{"more data", jobReading{active: 9, assigned: 9, ids: []uintptr{mainPID}, capacity: 1, moreData: true}, jobOthers},
+		{"full buffer, more counted", jobReading{active: 3, assigned: 3, ids: []uintptr{mainPID, 77}, capacity: 2}, jobOthers},
+	}
+	for _, c := range cases {
+		if got := classifyJob(c.r, mainPID); got != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// scripted returns the verdicts in order and then repeats the last one.
+func scripted(vs ...jobVerdict) (func() (jobVerdict, error), *int) {
+	n := 0
+	return func() (jobVerdict, error) {
+		v := vs[min(n, len(vs)-1)]
+		n++
+		return v, nil
+	}, &n
+}
+
+func TestSettleJobReturnsOnFirstEmptyReading(t *testing.T) {
+	read, n := scripted(jobUnresolved, jobOthers, jobEmpty, jobOthers)
+	v, err := settleJob(read, 10*time.Second, time.Millisecond)
+	if err != nil || v != jobEmpty || *n != 3 {
+		t.Fatalf("verdict=%s err=%v reads=%d", v, err, *n)
+	}
+}
+
+func TestSettleJobReportsMemberStillPresentAtBound(t *testing.T) {
+	for _, last := range []jobVerdict{jobOthers, jobUnresolved} {
+		read, n := scripted(jobUnresolved, last)
+		begin := time.Now()
+		v, err := settleJob(read, 60*time.Millisecond, 10*time.Millisecond)
+		elapsed := time.Since(begin)
+		if err != nil || v != last {
+			t.Fatalf("verdict=%s err=%v, want %s", v, err, last)
+		}
+		if elapsed < 60*time.Millisecond || elapsed > 2*time.Second || *n < 2 {
+			t.Fatalf("elapsed=%s reads=%d", elapsed, *n)
+		}
+	}
+}
+
+func TestSettleJobStopsOnReadError(t *testing.T) {
+	boom := errors.New("query failed")
+	n := 0
+	v, err := settleJob(func() (jobVerdict, error) { n++; return jobOthers, boom }, 10*time.Second, time.Millisecond)
+	if !errors.Is(err, boom) || v != jobOthers || n != 1 {
+		t.Fatalf("verdict=%s err=%v reads=%d", v, err, n)
+	}
+}

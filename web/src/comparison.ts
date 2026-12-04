@@ -41,6 +41,10 @@ export type FindingStatus = {
   // The GitHub issue made for the finding's identity (any run); null when none
   // is made yet. Only an https address is kept.
   issue: { number: number; url: string } | null;
+  // The findings the report folded into this one (report findings[].merged_findings),
+  // each with the review and issue of its own fingerprint. Such a review is shown
+  // and never applied to this finding.
+  merged?: { findingID: string; fingerprint: string | null; match: string; review: ReviewOverlay | null; issue: { number: number; url: string } | null }[];
 };
 export type DispositionCounts = { total: number; actionable: number; pending: number; refuted: number; hidden: number };
 export type Comparison = {
@@ -204,6 +208,11 @@ export function parseComparison(value: unknown, expectedRun: string, expectedRev
         match: str(f.review_match),
         review: review(f.review),
         issue: issueLink(f.issue),
+        merged: array(f.merged ?? [], (v) => {
+          const m = object(v);
+          return { findingID: str(m.finding_id), fingerprint: m.fingerprint === null ? null : fingerprint(m.fingerprint), match: str(m.review_match),
+            review: review(m.review), issue: issueLink(m.issue) };
+        }),
       };
     }),
     summary: { atPublication: dispositionCounts(summary.at_publication), current: dispositionCounts(summary.current) },

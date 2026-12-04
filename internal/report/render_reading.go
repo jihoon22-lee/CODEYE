@@ -315,6 +315,10 @@ func (v secView) codeReviewReadingOrder(parts []secPart) []secPart {
 	for _, part := range parts {
 		switch part.Heading {
 		case l.Label("review.findings"):
+			if len(part.Paras) > 0 {
+				// How many findings were folded into others.
+				outcomes = append(outcomes, secPart{Paras: part.Paras})
+			}
 			groups := v.reviewFindingParts(part.Findings)
 			for i, group := range groups {
 				if i == 0 || len(group.Cards) > 0 {

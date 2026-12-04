@@ -365,6 +365,9 @@ func validateReport(r Report, x *rules) error {
 			}
 		}
 	}
+	if err := validateMergedFindings(r, x); err != nil {
+		return err
+	}
 	return validateSections(r, x)
 }
 
@@ -720,6 +723,22 @@ func project(r Report, includeCode bool, sensitive func([]byte) bool) Report {
 		// code-free export therefore carries no identity; comparison and
 		// dispositions read it through the project-ACL API.
 		g.Fingerprint, g.FingerprintBasis, g.DispositionVersion = "", nil, nil
+		if f.MergedFindings != nil {
+			g.MergedFindings = make([]MergedFinding, len(f.MergedFindings))
+			for j, m := range f.MergedFindings {
+				m.Title, m.Condition, m.Impact = textOmitted, safeText(m.Condition), safeText(m.Impact)
+				m.Evidence, m.CounterevidenceIDs = slices.Clone(m.Evidence), slices.Clone(m.CounterevidenceIDs)
+				for k, e := range m.Evidence {
+					if e.Location != nil {
+						l := *e.Location
+						l.Symbol = ""
+						m.Evidence[k].Location = &l
+					}
+				}
+				m.Fingerprint, m.FingerprintBasis = "", nil
+				g.MergedFindings[j] = m
+			}
+		}
 		if x := f.LeadRefinement; x != nil {
 			// The original title is model text like the title.
 			copy := *x

@@ -170,7 +170,16 @@ func Compare(cur, base Side) Comparison {
 	c.Comparable = true
 	byFP := map[string]*Entry{}
 	var order []string
-	add := func(f report.Finding, current bool) {
+	var add func(f report.Finding, current bool)
+	add = func(f report.Finding, current bool) {
+		// A finding folded into f (builder 32 on) is still an occurrence of
+		// its own fingerprint: a defect two review scopes reported keeps its
+		// entries whichever of them the report shows.
+		for _, m := range f.MergedFindings {
+			if m.FingerprintBasis != nil && report.ValidFingerprint(m.Fingerprint) {
+				add(mergedOccurrence(f, m), current)
+			}
+		}
 		if f.FingerprintBasis == nil || !report.ValidFingerprint(f.Fingerprint) {
 			if current {
 				c.Unidentified.Current++
@@ -261,6 +270,22 @@ func Compare(cur, base Side) Comparison {
 		c.Entries = append(c.Entries, *e)
 	}
 	return c
+}
+
+// mergedOccurrence is the finding a folded one stands for: the finding that
+// shows it (its ID, validation, category and disposition, which folding
+// requires to be equal), the folded one's severity and identity, and the
+// place of the first evidence it carried.
+func mergedOccurrence(f report.Finding, m report.MergedFinding) report.Finding {
+	g := report.Finding{ID: f.ID, Severity: m.Severity, Validation: f.Validation, Category: f.Category, Disposition: f.Disposition,
+		Fingerprint: m.Fingerprint, FingerprintBasis: m.FingerprintBasis}
+	for _, e := range m.Evidence {
+		if e.Location != nil {
+			g.Locations = []report.Location{*e.Location}
+			break
+		}
+	}
+	return g
 }
 
 func occurrence(f report.Finding) Occurrence {

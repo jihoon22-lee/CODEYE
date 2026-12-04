@@ -357,6 +357,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 	deduplicateManagedJSRejections(&r, states)
 	composeReviews(&r, states, lim)
 	applyDispositions(&r, in.Reviews, in.Now)
+	// After the dispositions: only findings a person judged alike fold, so
+	// no judgement is hidden in or lost to another finding.
+	r.Findings = foldDuplicateFindings(r)
 	sortReport(&r)
 
 	// Coverage: processed files only when every analyzer task produced a known count.

@@ -584,6 +584,7 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 	s.LeadFollowups = c.leadFollowups()
 	s.Exploration = c.r.exploration
 	s.CandidatesNotShipped = c.candidatesNotShipped(s.FindingIDs)
+	s.MergedFindings = MergedCount(c.r.Findings)
 	s.HypothesesNotShipped = countHypothesesNotShipped(c.r.Findings, s.FindingIDs)
 	if c.r.scopeNonShipped {
 		s.Subject = record.SubjectNonShipped
