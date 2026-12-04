@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -50,8 +51,10 @@ const (
 // worldOutside are the reasons a snapshot gives for entries outside the
 // closed world: build outputs and dependency caches, a submodule (another
 // repository, as a dependency is), a link it did not follow (a target
-// inside the snapshot is read under its own path) and a special file.
-var worldOutside = map[string]bool{"generated_or_cache": true, "submodule_not_acquired": true, "link_not_followed": true, "special_file_not_copied": true}
+// inside the snapshot is read under its own path), a special file, and a
+// file the repository settings exclude (the project's own statement that
+// the file is not part of what is reviewed, docs/DECISIONS.md A114).
+var worldOutside = map[string]bool{"generated_or_cache": true, "submodule_not_acquired": true, "link_not_followed": true, "special_file_not_copied": true, reposettings.ViewExcluded: true}
 
 // leadWorld is the closed world of one investigate task.
 type leadWorld struct {

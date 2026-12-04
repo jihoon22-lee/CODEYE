@@ -27,8 +27,6 @@ var jobFields = map[string]string{
 	"AllowDependencyFetch":   "kept",
 	"ModelReviewWithheld":    "kept",
 	"RepositoryCodeWithheld": "kept",
-	// Absent while off, so the digest of every other job stays as it was.
-	"IgnoreRepositorySettings": "kept",
 	"Header":                 "per-message envelope",
 	"Attempt":                "per attempt",
 	"Profile":                "kept",
@@ -41,6 +39,9 @@ var jobFields = map[string]string{
 	"SourceExcerptEditions":  "kept",
 	"ProjectID":              "names the node's build cache of the project, not a result (A105)",
 	"GoBuildCacheRefused":    "whether the node lets the attempt use the project build cache, not a result (A105)",
+
+	// Absent while off, so the digest of every other job stays as it was.
+	"IgnoreRepositorySettings": "kept",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/opengrep"
@@ -57,6 +58,45 @@ func (s *roleStage) entries() map[string]source.Entry {
 		}
 	}
 	return out
+}
+
+// fullJob is the job as the analyzers ran it (roleStage.full).
+func (s *roleStage) fullJob() analysis.Job {
+	if s.full == nil {
+		return s.j
+	}
+	return *s.full
+}
+
+// fullEntries are the readable files of the full manifest: analyzer
+// records cite files the repository settings exclude from the review.
+func (s *roleStage) fullEntries() map[string]source.Entry {
+	if s.full == nil {
+		return s.entries()
+	}
+	out := map[string]source.Entry{}
+	for _, e := range s.full.Snapshot.Manifest.Entries {
+		if e.Kind == "file" && e.ExcludedReason == "" && e.SHA256 != "" && e.Size != nil {
+			out[e.Path] = e
+		}
+	}
+	return out
+}
+
+// settingsExcluded reports whether the repository settings exclude path
+// from the review.
+func (s *roleStage) settingsExcluded(path string) bool {
+	return s.fullJob().RepositorySettings.Excludes(path)
+}
+
+// settingsSuppressed reports whether the repository settings leave an
+// envelope observation out.
+func (s *roleStage) settingsSuppressed(purpose, analyzer, rule string, loc *obsdoc.Location) bool {
+	path := ""
+	if loc != nil {
+		path = loc.Path
+	}
+	return s.fullJob().SettingsSuppressed(purpose, analyzer, rule, path)
 }
 
 // readSource returns a verified snapshot blob that is safe to use as model input.
@@ -220,7 +260,9 @@ func (s *roleStage) discoveryDoc(kind string) (envdoc.Document, record.Upstream)
 		u.State, u.Reason = record.UpstreamUnavailable, reasonRecordMissing
 		return envdoc.Document{}, u
 	}
-	in := discovery.Input{Manifest: s.j.Snapshot.Manifest, Digest: s.j.Snapshot.Digest, Scope: s.j.Scope, RunID: s.j.RunID, AttemptID: s.j.AttemptID}
+	// Discovery ran over the full manifest; its record is checked against it.
+	fj := s.fullJob()
+	in := discovery.Input{Manifest: fj.Snapshot.Manifest, Digest: fj.Snapshot.Digest, Scope: fj.Scope, RunID: fj.RunID, AttemptID: fj.AttemptID}
 	d, err := envdoc.Decode(b, in.Expect(kind))
 	if err != nil {
 		u.State, u.Reason = record.UpstreamUnavailable, reasonRecordInvalid
@@ -287,6 +329,9 @@ func (s *roleStage) documentFacts() (docFacts, string) {
 			if it.Class == envdoc.ClassJavaAPI && !s.javaAPIScope(it.Path) {
 				continue
 			}
+			if s.settingsExcluded(it.Path) {
+				continue
+			}
 			f.selected = append(f.selected, it)
 		}
 	}
@@ -336,7 +381,10 @@ type toolDoc struct {
 
 // readToolDoc reads and validates one analyzer task's observations artifact:
 // the generic envelope at obsdoc.ArtifactPath, else a go vet v0.1 document.
-func (s *roleStage) readToolDoc(key string, files map[string]source.Entry) (toolSummary, []byte, string) {
+// Observations the repository settings leave out (an excluded path or a
+// disabled rule, analysis.Job.SettingsSuppressed) never reach the model.
+func (s *roleStage) readToolDoc(key string) (toolSummary, []byte, string) {
+	files := s.fullEntries()
 	if b, err := readBounded(obsdoc.ArtifactPath(s.j.Scratch, key), obsdoc.MaxBytes); err == nil {
 		lookup := func(p string) (string, bool) { e, ok := files[p]; return e.SHA256, ok }
 		d, err := obsdoc.Decode(b, obsdoc.Expect{TaskKey: key, Snapshot: s.j.Snapshot.Digest, Lookup: lookup})
@@ -357,6 +405,9 @@ func (s *roleStage) readToolDoc(key string, files map[string]source.Entry) (tool
 			// A structure metric is no defect candidate: the envelope's
 			// metrics_not_defects limitation is all the model sees of it.
 			if o.Metric != nil {
+				continue
+			}
+			if s.settingsSuppressed(d.Analyzer.Purpose, d.Analyzer.ID, o.RuleID, o.Location) {
 				continue
 			}
 			to := toolObservation{ID: o.ID, Tool: d.Analyzer.ID, RuleID: o.RuleID, RawMessage: o.RawMessage, LocationState: o.LocationState, Severity: o.RawSeverity}
@@ -392,12 +443,17 @@ func (s *roleStage) readToolDoc(key string, files map[string]source.Entry) (tool
 		RulePack: govet.Severity.RulePack, RulePackVersion: govet.Severity.RulePackVersions[0]}
 	for _, o := range d.Observations {
 		to := toolObservation{ID: o.ID, Tool: o.Tool, RuleID: o.RuleID, RawMessage: o.RawMessage, LocationState: o.LocationState}
+		path := ""
 		if o.Location != nil {
 			e, ok := files[o.Location.Path]
 			if !ok || e.SHA256 != o.Location.BlobSHA256 || o.Location.StartLine < 1 {
 				return toolSummary{}, nil, reasonRecordInvalid
 			}
 			to.Location = &toolLocation{Path: o.Location.Path, StartLine: o.Location.StartLine, EndLine: o.Location.EndLine}
+			path = o.Location.Path
+		}
+		if s.fullJob().SettingsSuppressed("", d.AnalyzerID, o.RuleID, path) {
+			continue
 		}
 		sum.Observations = append(sum.Observations, to)
 	}
@@ -406,11 +462,10 @@ func (s *roleStage) readToolDoc(key string, files map[string]source.Entry) (tool
 
 // toolFacts reads every planned analyzer task's observations artifact.
 func (s *roleStage) toolFacts() ([]toolDoc, int, string) {
-	plan, err := s.h.Static.Plan(s.ctx, s.j)
+	plan, err := s.h.Static.Plan(s.ctx, s.fullJob())
 	if err != nil {
 		return nil, 0, reasonDependency
 	}
-	files := s.entries()
 	var docs []toolDoc
 	total := 0
 	for _, t := range plan {
@@ -418,7 +473,7 @@ func (s *roleStage) toolFacts() ([]toolDoc, int, string) {
 			continue
 		}
 		td := toolDoc{key: t.Key, upstream: record.Upstream{Source: t.Key}}
-		sum, b, reason := s.readToolDoc(t.Key, files)
+		sum, b, reason := s.readToolDoc(t.Key)
 		if reason != "" {
 			td.upstream.State, td.upstream.Reason = record.UpstreamUnavailable, reason
 			docs = append(docs, td)

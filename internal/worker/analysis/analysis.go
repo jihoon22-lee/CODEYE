@@ -102,6 +102,17 @@ func (j Job) WithoutRepositorySettings() Job {
 	return j
 }
 
+// SettingsSuppressed reports whether the repository settings leave out an
+// analyzer observation: one at a path they exclude or of a rule they turn
+// off. A secrets analyzer's observation never is (docs/DECISIONS.md A114).
+func (j Job) SettingsSuppressed(purpose, analyzer, rule, path string) bool {
+	a := j.RepositorySettings
+	if a == nil || purpose == reposettings.PurposeSecrets {
+		return false
+	}
+	return (path != "" && a.Excludes(path)) || a.RuleDisabled(analyzer, rule)
+}
+
 // ReviewView is the job as the model review sees it: the files the
 // settings exclude are excluded in its manifest (reposettings.ViewExcluded),
 // so no role reads them.
