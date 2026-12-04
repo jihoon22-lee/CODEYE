@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import prReport from '../../examples/report-pull-request.json';
+import { parseAnalysisReport } from './analysisReport';
+import { createApi, type Project } from './api';
+import { ko } from './locales/ko';
+import { reportKo as t } from './locales/report-ko';
+import { ProjectSettings } from './ProjectSettings';
+import { RepositorySettingsNote } from './ReportSections';
+import { json, mockFetch, PROJECT } from './test-utils';
+
+afterEach(cleanup);
+
+type Doc = Record<string, any>;
+const applied = {
+  state: 'applied', path: '.codeye.yml', source: 'base', base_sha: 'a'.repeat(40), sha256: 'c'.repeat(64), head_sha256: 'd'.repeat(64), pull_request_change: 'changed',
+  exclude: [{ pattern: 'gen/**', files: 3, observations: 2 }], include: { paths: ['services/api'], outside_files: 4, observations: 1 },
+  disable_rules: [{ analyzer: 'python.ruff', rule: 'E501', observations: 5 }],
+  rejected: [{ entry: 'disable_rules', analyzer: 'secrets.gitleaks', index: 0, value: 'generic-api-key', reason: 'secrets_not_disableable' }],
+  ignored_files: ['sub/.codeye.yml'], excluded_files: 7, suppressed_observations: 8, suppressed_findings: 6,
+};
+const withSettings = (s: unknown, version = '34'): Doc => ({ ...structuredClone(prReport), builder: { ...(prReport as Doc).builder, version }, repository_settings: s });
+
+// TC-774: the report screen states what the settings file did — the file's
+// digest and source, each exclusion, the include, each disabled rule with
+// what it removed, the refused entries with their reasons, the ignored
+// files, that excluded files were not analysed and that a pull request
+// changes the file — and refuses a section whose counts do not add up or
+// that an earlier builder could not have written.
+describe('repository settings in the report', () => {
+  it('parses and shows the applied settings', () => {
+    const doc = withSettings(applied);
+    const report = parseAnalysisReport(doc, doc.run_id);
+    expect(report.repositorySettings?.excludedFiles).toBe(7);
+    render(<RepositorySettingsNote settings={report.repositorySettings!} />);
+    const note = document.querySelector('[data-settings-state="applied"]')!;
+    const text = note.textContent ?? '';
+    for (const want of ['gen/**', 'services/api', 'python.ruff', 'E501', 'sub/.codeye.yml', t.repositorySettings.excludedNotClean, t.repositorySettings.prChanged,
+      t.repositorySettings.reasons.secrets_not_disableable, t.repositorySettings.secretsExempt, 'cccccccccccc']) {
+      expect(text).toContain(want);
+    }
+  });
+  it('names why a file is missing, refused or ignored', () => {
+    for (const [state, extra, want] of [
+      ['absent', {}, t.repositorySettings.absent],
+      ['rejected', { reason: 'unsupported_syntax' }, t.repositorySettings.reasons.unsupported_syntax],
+      ['ignored_by_project', { sha256: 'e'.repeat(64) }, 'eeeeeeeeeeee'],
+      ['unavailable', { source: 'base', base_sha: 'b'.repeat(40), pull_request_change: 'unknown', reason: 'base_unavailable' }, t.repositorySettings.reasons.base_unavailable],
+    ] as const) {
+      const doc = withSettings({ state, path: '.codeye.yml', exclude: [], disable_rules: [], rejected: [], ignored_files: [], excluded_files: 0, suppressed_observations: 0, suppressed_findings: 0, ...extra });
+      const report = parseAnalysisReport(doc, doc.run_id);
+      render(<RepositorySettingsNote settings={report.repositorySettings!} />);
+      expect(document.querySelector(`[data-settings-state="${state}"]`)?.textContent).toContain(want);
+      cleanup();
+    }
+  });
+  it('refuses inconsistent or early sections', () => {
+    const doc = withSettings({ ...applied, excluded_files: 6 });
+    expect(() => parseAnalysisReport(doc, doc.run_id)).toThrow();
+    const early = withSettings(applied, '33');
+    expect(() => parseAnalysisReport(early, early.run_id)).toThrow();
+  });
+});
+
+// TC-775: a manager switches the repository settings off and on for the
+// project; the whole choice set is sent with the switch.
+describe('the ignore switch', () => {
+  it('sends the choices with ignore_repository_settings', async () => {
+    const analysis = { send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true };
+    const m = mockFetch(call => json(200, { ...PROJECT, analysis: { ...analysis, ...(call.body as object) } }));
+    const api = createApi({ fetch: m.fetch });
+    let changed: Project | null = null;
+    const project = { ...PROJECT, analysis, archived_at: null } as unknown as Project;
+    render(<ProjectSettings api={api} project={project} onChanged={p => { changed = p; }} onDeleted={() => {}} onForbidden={() => {}} />);
+    expect(screen.getByRole('status').textContent).toBe(ko.projectManage.repositorySettingsApplied);
+    fireEvent.click(screen.getByRole('button', { name: ko.projectManage.repositorySettingsIgnore }));
+    await screen.findByRole('button', { name: ko.projectManage.repositorySettingsIgnore });
+    await new Promise(r => setTimeout(r, 0));
+    const put = m.calls.find(c => c.method === 'PUT')!;
+    expect(put.url).toContain('/analysis');
+    expect(put.body).toEqual({ ...analysis, ignore_repository_settings: true });
+    expect(changed!.analysis?.ignore_repository_settings).toBe(true);
+  });
+});

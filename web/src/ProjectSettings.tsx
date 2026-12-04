@@ -16,6 +16,7 @@ export function ProjectSettings({ api, project, onChanged, onDeleted, onForbidde
     {project.can_manage ? <>
       <RenameForm api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
       <ArchiveControl api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
+      <RepositorySettingsControl api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
     </> : <p className="small">{t.managerOnly}</p>}
     {project.can_delete ? <DeleteControl api={api} project={project} onDeleted={onDeleted} onForbidden={onForbidden} />
       : <section aria-labelledby="delete-title"><h3 id="delete-title">{t.deleteTitle}</h3><p className="small">{t.ownerOnly}</p></section>}
@@ -91,6 +92,32 @@ function ArchiveControl({ api, project, onChanged, onForbidden }: Common & { onC
     <div className="actions">
       <button type="button" onClick={() => void toggle()} disabled={busy} aria-busy={busy}>
         {archived ? (busy ? t.unarchiving : t.unarchive) : (busy ? t.archiving : t.archive)}
+      </button>
+    </div>
+    {error && <ErrorNote error={error} />}
+  </section>;
+}
+
+// The repository's .codeye.yml is applied unless the project ignores it (docs/GUIDE.md). The file
+// can only narrow its own analysis; the switch turns it off for this project's runs. The choices
+// are sent whole, as the server stores them.
+function RepositorySettingsControl({ api, project, onChanged, onForbidden }: Common & { onChanged: (project: Project) => void }) {
+  const { busy, error, run } = useAction();
+  const choices = project.analysis;
+  if (!choices) return null;
+  const ignored = choices.ignore_repository_settings === true;
+  async function toggle() {
+    if (!choices) return;
+    const next = await run(() => api.setProjectAnalysis(project.id, { ...choices, ignore_repository_settings: !ignored }), onForbidden);
+    if (next) onChanged(next);
+  }
+  return <section aria-labelledby="repository-settings-title">
+    <h3 id="repository-settings-title">{t.repositorySettingsTitle}</h3>
+    <p className="small">{t.repositorySettingsExplain}</p>
+    <p role="status">{ignored ? t.repositorySettingsIgnored : t.repositorySettingsApplied}</p>
+    <div className="actions">
+      <button type="button" onClick={() => void toggle()} disabled={busy} aria-busy={busy}>
+        {busy ? t.repositorySettingsSaving : ignored ? t.repositorySettingsApply : t.repositorySettingsIgnore}
       </button>
     </div>
     {error && <ErrorNote error={error} />}

@@ -339,6 +339,13 @@ export const ko = {
   },
   projectManage: {
     title: '설정',
+    repositorySettingsTitle: '저장소 설정 파일(.codeye.yml)',
+    repositorySettingsExplain: '저장소 루트의 .codeye.yml로 경로를 빼거나 범위를 좁히고 분석기 규칙을 끌 수 있습니다. 이 파일은 자기 분석을 좁히기만 하며 권한·모델·예산·실행 명령은 바꾸지 못하고, 비밀정보 검사는 끌 수 없습니다. 보고서의 "저장소 설정" 절이 적용한 내용과 받아들이지 않은 항목을 보여 줍니다.',
+    repositorySettingsApplied: '지금은 저장소 설정 파일을 적용합니다.',
+    repositorySettingsIgnored: '지금은 이 프로젝트가 저장소 설정 파일을 무시합니다. 파일이 있어도 적용하지 않고 보고서에 무시했다고 적습니다.',
+    repositorySettingsIgnore: '저장소 설정 파일 무시',
+    repositorySettingsApply: '저장소 설정 파일 적용',
+    repositorySettingsSaving: '저장 중…',
     renameTitle: '이름 바꾸기',
     renameLabel: '프로젝트 이름',
     renameSave: '이름 저장',

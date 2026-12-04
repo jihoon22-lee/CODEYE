@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { sourceEvidenceURL, type AnalysisReport, type ChangeScope, type Finding, type GoTestFailure, type Observation } from './analysisReport';
+import { sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
@@ -485,6 +485,59 @@ function ChangeScopeNote({ scope }: { scope: ChangeScope }) {
         : scope.state === 'unavailable' ? t.changeScope.unavailable(scope.unavailable!) : t.changeScope.notRecorded}
       {scope.limitations.length > 0 && <> {t.changeScope.limits(scope.limitations.map(explainReason).join('; '))}</>}
     </div>
+  );
+}
+
+// RepositorySettingsNote says what the repository's .codeye.yml did to the run
+// (repository_settings, builder 34; docs/REPORT.md#저장소-설정). It is shown with
+// the overview because the counts of every other section are taken without
+// what it excluded.
+export function RepositorySettingsNote({ settings }: { settings: RepositorySettings }) {
+  const rs = t.repositorySettings;
+  const digest = (settings.sha256 ?? '').slice(0, 12);
+  const why = (code: string | null) => rs.reasons[code ?? ''] ?? code ?? '';
+  const lines: string[] = [];
+  switch (settings.state) {
+    case 'applied':
+      lines.push(rs.applied(digest, settings.excludedFiles, settings.suppressedObservations, settings.suppressedFindings));
+      if (settings.excludedFiles > 0) lines.push(rs.excludedNotClean);
+      break;
+    case 'ignored_by_project': lines.push(rs.ignored(digest)); break;
+    case 'rejected': lines.push(rs.rejected(why(settings.reason))); break;
+    case 'unavailable': lines.push(rs.unavailable(why(settings.reason))); break;
+    case 'not_recorded': lines.push(rs.notRecorded); break;
+    default: lines.push(rs.absent);
+  }
+  if (settings.source === 'base') {
+    lines.push(rs.fromBase((settings.baseSHA ?? '').slice(0, 12)));
+    if (settings.pullRequestChange === 'changed') lines.push(rs.prChanged);
+    if (settings.pullRequestChange === 'unknown') lines.push(rs.prChangeUnknown);
+  }
+  if (settings.state === 'applied' || settings.state === 'ignored_by_project') lines.push(rs.secretsExempt);
+  return (
+    <section className="report-repository-settings small" aria-labelledby="report-repository-settings" data-settings-state={settings.state}>
+      <h6 id="report-repository-settings">{rs.title}</h6>
+      {lines.map(line => <p key={line}>{line}</p>)}
+      {settings.exclude.length > 0 && <>
+        <p><strong>{rs.exclude}</strong></p>
+        <Table head={[rs.col.pattern, rs.col.files, rs.col.observations]} rows={settings.exclude.map(x => [<code key="p">{x.pattern}</code>, String(x.files), String(x.observations)])} />
+      </>}
+      {settings.include && <p>{rs.include(settings.include.paths.join(', '), settings.include.outsideFiles, settings.include.observations)}</p>}
+      {settings.disableRules.length > 0 && <>
+        <p><strong>{rs.disableRules}</strong></p>
+        <Table head={[rs.col.analyzer, rs.col.rule, rs.col.observations]} rows={settings.disableRules.map(x => [<code key="a">{x.analyzer}</code>, <code key="r">{x.rule}</code>, String(x.observations)])} />
+      </>}
+      {settings.rejected.length > 0 && <>
+        <p><strong>{rs.rejectedEntries}</strong></p>
+        <Table head={[rs.col.entry, rs.col.value, rs.col.reason]} rows={settings.rejected.map(x => [
+          <code key="e">{x.entry + (x.analyzer ? ' · ' + x.analyzer : '') + (x.index >= 0 ? ' #' + (x.index + 1) : '')}</code>,
+          x.value === null ? '-' : <code key="v">{x.value}</code>, why(x.reason)])} />
+      </>}
+      {settings.ignoredFiles.length > 0 && <>
+        <p><strong>{rs.ignoredFiles}</strong></p>
+        <ul>{settings.ignoredFiles.map(p => <li key={p}><code>{p}</code></li>)}</ul>
+      </>}
+    </section>
   );
 }
 
@@ -984,6 +1037,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
             table?.scrollIntoView?.({ block: 'start' });
             table?.focus({ preventScroll: true });
           }} />
+          {report.repositorySettings && <RepositorySettingsNote settings={report.repositorySettings} />}
           <ReportActions report={report} sections={sections} plan={plan} sectionKeys={ORDER} openSection={go}
             openFinding={findingID => navigateSearch({ kind: 'finding', section: 'code_review', id: findingID })}
             openComparison={index => {
