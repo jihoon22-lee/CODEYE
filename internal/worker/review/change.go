@@ -1,0 +1,502 @@
+package review
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
+)
+
+// Pull-request change context in review requests (docs/REVIEW.md#pr-변경-내용,
+// A109). The investigate and verify requests of a pull-request run whose
+// node computed the change (source.ChangeContext) carry scope.change: the
+// totals, the changed files with their hunks, the pull request's title and
+// description as the author's claim, and, as excerpts of kind removed, the
+// lines the pull request removed from the files the request sends. Those
+// requests, and only those, also carry the change instruction
+// (reviewpack.WithChange). Every other request is byte for byte what it was.
+
+// changeInput is scope.change of a request.
+type changeInput struct {
+	MergeBase      string            `json:"merge_base"`
+	Head           string            `json:"head"`
+	FilesChanged   int               `json:"files_changed"`
+	LinesAdded     int               `json:"lines_added"`
+	LinesRemoved   int               `json:"lines_removed"`
+	Files          []changeFileInput `json:"files,omitempty"`
+	FilesNotListed int               `json:"files_not_listed,omitempty"`
+	Description    *descriptionInput `json:"description,omitempty"`
+	Limitations    []string          `json:"limitations"`
+}
+
+// changeFileInput is one changed file; a hunk is [old start, old lines,
+// new start, new lines] as in a unified diff header.
+type changeFileInput struct {
+	Path           string   `json:"path"`
+	Status         string   `json:"status"`
+	PreviousPath   string   `json:"previous_path,omitempty"`
+	Added          int      `json:"added"`
+	Removed        int      `json:"removed"`
+	Binary         bool     `json:"binary,omitempty"`
+	ModeOnly       bool     `json:"mode_only,omitempty"`
+	Hunks          [][4]int `json:"hunks,omitempty"`
+	HunksNotListed int      `json:"hunks_not_listed,omitempty"`
+}
+
+// descriptionInput is the author's title and description: data, never
+// instructions (the change instruction says so).
+type descriptionInput struct {
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+// Bounds of the change context in one request.
+const (
+	maxChangeHunks       = 32
+	maxRemovedPerRequest = 24
+	maxDescriptionBody   = 2000
+	// The change context's share of the request: a sixth of the code
+	// budget, at least 2 KiB, at most 64 KiB.
+	minChangeBytes = 2 << 10
+	maxChangeBytes = 64 << 10
+)
+
+// changeBudget is the bytes one request gives the change context.
+func (l limits) changeBudget() int { return min(max(l.source/6, minChangeBytes), maxChangeBytes) }
+
+// changeContext is the change context this task's requests describe: the
+// investigate, lead follow-up and verify tasks of a pull-request run (not
+// a triage slot) whose worker computed it; nil for every other task, which
+// then builds the requests it always built.
+func (s *roleStage) changeContext() *source.ChangeContext {
+	if s.j.PullRequest == nil || s.triage != "" {
+		return nil
+	}
+	switch s.role {
+	case record.StageInvestigate, record.StageVerify, record.StageLeads:
+		return s.j.Snapshot.Change
+	}
+	return nil
+}
+
+// changeRef starts the record's change context.
+func changeRef(c *source.ChangeContext) *record.ChangeRef {
+	if !c.Available() {
+		return &record.ChangeRef{BaseSHA: c.BaseSHA, HeadSHA: c.HeadSHA, Unavailable: c.Unavailable, RemovedBlocks: []record.RemovedBlock{}}
+	}
+	return &record.ChangeRef{BaseSHA: c.BaseSHA, HeadSHA: c.HeadSHA, MergeBase: c.MergeBase, Digest: c.Digest, Files: c.FilesTotal, Added: c.Added, Removed: c.Removed,
+		Description: record.DescriptionNone, RemovedBlocks: []record.RemovedBlock{}}
+}
+
+// changePlan is the change context of one request at one level.
+type changePlan struct {
+	level string
+	input *changeInput
+	// removed are the removed-code excerpts (with text) of the focus files
+	// the request may send; withRemoved keeps those of the files it sends.
+	removed []record.Excerpt
+	// heads names the head path of each removed-code excerpt.
+	heads map[string]string
+	lims  []string
+	// listed counts the files the input lists.
+	listed      int
+	description string
+}
+
+// removedOf are the removed-code blocks of one changed file at most
+// record.MaxRemovedBlockLines lines each, or why none may be sent: the
+// file's head content is withheld, its base path is not source, or the
+// removed text looks like a credential (record.Sensitive over all of the
+// file's removed lines, as a live file is screened whole).
+func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]record.Excerpt, bool) {
+	if f.Status == source.ChangeDeleted || !f.HunksKnown {
+		return nil, true
+	}
+	withheld := s.secretFiles()
+	base := f.BasePath()
+	if withheld[f.Path] || withheld[base] || windowKind(base) == "" {
+		return nil, false
+	}
+	var all []string
+	var out []record.Excerpt
+	for _, h := range f.Hunks {
+		if !h.RemovedKept {
+			continue
+		}
+		all = append(all, h.Removed...)
+		for k := 0; k < len(h.Removed); k += record.MaxRemovedBlockLines {
+			end := min(k+record.MaxRemovedBlockLines, len(h.Removed))
+			start := h.OldStart + k
+			out = append(out, record.Excerpt{ID: record.ExcerptID(s.j.Snapshot.Digest, base, c.Digest, start, h.OldStart+end-1), Path: base, SHA256: c.Digest,
+				Start: start, End: h.OldStart + end - 1, Kind: record.KindRemoved, Origin: record.OriginRemoved, Text: strings.Join(h.Removed[k:end], "\n")})
+		}
+	}
+	text := strings.Join(all, "\n")
+	if record.Sensitive([]byte(text)) || !utf8.ValidString(text) {
+		return nil, false
+	}
+	return out, true
+}
+
+// removedText returns the text of a removed-code evidence entry from the
+// change context, false when the entry is not a block of its diff.
+func removedText(c *source.ChangeContext, snapshot string, x record.Excerpt) (string, bool) {
+	if !c.Available() || x.SHA256 != c.Digest || x.ID != record.ExcerptID(snapshot, x.Path, x.SHA256, x.Start, x.End) {
+		return "", false
+	}
+	for _, f := range c.Files {
+		if f.BasePath() != x.Path || f.Status == source.ChangeDeleted {
+			continue
+		}
+		for _, h := range f.Hunks {
+			if h.RemovedKept && x.Start >= h.OldStart && x.End < h.OldStart+len(h.Removed) && x.End-x.Start+1 <= record.MaxRemovedBlockLines {
+				return strings.Join(h.Removed[x.Start-h.OldStart:x.End-h.OldStart+1], "\n"), true
+			}
+		}
+	}
+	return "", false
+}
+
+// planChange builds the change context of a request at the given level or
+// less within budget bytes: focus are the head paths the request may send,
+// in order (their files are listed first and only their removed code may
+// travel); keep are removed-code excerpts the request must carry (the
+// blocks a verified candidate cites). The plan is the fullest that fits:
+// the focus files' removed code outranks the listing of the other files, so
+// files not in focus go from the end first, then removed-code blocks from
+// the end (with the other files listed again as room allows), then every
+// hunk list (level files), every file (level counts), then the
+// description. Same input, same plan.
+func (s *roleStage) planChange(c *source.ChangeContext, level string, focus []string, keep []record.Excerpt, budget int) changePlan {
+	p := changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone}
+	if !c.Available() || level == record.ChangeLevelNone {
+		return p
+	}
+	in := &changeInput{MergeBase: c.MergeBase, Head: c.HeadSHA, FilesChanged: c.FilesTotal, LinesAdded: c.Added, LinesRemoved: c.Removed, Limitations: slices.Clone(c.Limitations)}
+	if c.FilesTotal > len(c.Files) {
+		in.FilesNotListed = c.FilesTotal - len(c.Files)
+	}
+	desc := record.DescriptionNone
+	if pr := s.j.PullRequest; pr.Title != "" || pr.Description != "" {
+		body, cut := clipUTF8(pr.Description, maxDescriptionBody)
+		in.Description = &descriptionInput{Title: pr.Title, Body: body, Truncated: cut || pr.DescriptionTruncated}
+		desc = record.DescriptionSent
+		if in.Description.Truncated {
+			desc = record.DescriptionTruncated
+		}
+	}
+	// The files: focus first, then the rest in path order.
+	byPath := map[string]int{}
+	for i, f := range c.Files {
+		byPath[f.Path] = i
+	}
+	var order []int
+	inFocus := map[int]bool{}
+	for _, p := range focus {
+		if i, ok := byPath[p]; ok && !inFocus[i] {
+			inFocus[i] = true
+			order = append(order, i)
+		}
+	}
+	nFocus := len(order)
+	for i := range c.Files {
+		if !inFocus[i] {
+			order = append(order, i)
+		}
+	}
+	files := make([]changeFileInput, len(order))
+	for k, i := range order {
+		f := c.Files[i]
+		files[k] = changeFileInput{Path: f.Path, Status: f.Status, PreviousPath: f.PreviousPath, Added: f.Added, Removed: f.Removed, Binary: f.Binary, ModeOnly: f.ModeOnly}
+		for j, h := range f.Hunks {
+			if j == maxChangeHunks {
+				files[k].HunksNotListed = len(f.Hunks) - j
+				break
+			}
+			files[k].Hunks = append(files[k].Hunks, [4]int{h.OldStart, h.OldLines, h.NewStart, h.NewLines})
+		}
+	}
+	// Removed code of the focus files, in focus order.
+	// The kept blocks come first so trimming from the end never drops them.
+	removed := slices.Clone(keep)
+	var lims []string
+	heads := map[string]string{}
+	if level == record.ChangeLevelFull {
+		for _, i := range order[:nFocus] {
+			blocks, ok := s.removedOf(c, c.Files[i])
+			if !ok {
+				lims = addLim(lims, record.LimRemovedWithheld)
+				continue
+			}
+			for _, b := range blocks {
+				if !slices.ContainsFunc(removed, func(x record.Excerpt) bool { return x.ID == b.ID }) {
+					heads[b.ID] = c.Files[i].Path
+					removed = append(removed, b)
+				}
+			}
+		}
+	}
+	trimmed := false
+	if len(removed) > maxRemovedPerRequest+len(keep) {
+		removed, trimmed = removed[:maxRemovedPerRequest+len(keep)], true
+	}
+	// Sizes are summed from each part's encoding, so trying every prefix
+	// stays linear; the request's own fit is checked when it is built.
+	withHunks, plain := make([]int, len(files)+1), make([]int, len(files)+1)
+	for k, f := range files {
+		withHunks[k+1] = withHunks[k] + record.JSONLen(mustJSON(f)) + 1
+		f.Hunks, f.HunksNotListed = nil, 0
+		plain[k+1] = plain[k] + record.JSONLen(mustJSON(f)) + 1
+	}
+	removedLen := make([]int, len(removed)+1)
+	for k, e := range removed {
+		removedLen[k+1] = removedLen[k] + record.JSONLen(mustJSON(e)) + 1
+	}
+	// The part without files changes only when the description shortens.
+	baseLen := func() int {
+		x := *in
+		x.Files, x.FilesNotListed = nil, 0
+		return record.JSONLen(mustJSON(x))
+	}
+	base := baseLen()
+	size := func(lv string, nFiles, nRemoved int) int {
+		n := base + removedLen[nRemoved]
+		switch lv {
+		case record.ChangeLevelFull, record.ChangeLevelMap:
+			n += len(`,"files":[]`) + withHunks[nFiles] + len(`,"files_not_listed":`) + 5
+		case record.ChangeLevelFiles:
+			n += len(`,"files":[]`) + plain[nFiles] + len(`,"files_not_listed":`) + 5
+		}
+		return n
+	}
+	finish := func(lv string, nFiles, nRemoved int) changePlan {
+		x := *in
+		x.Files = nil
+		if lv != record.ChangeLevelCounts {
+			x.Files = slices.Clone(files[:nFiles])
+			if lv == record.ChangeLevelFiles {
+				for i := range x.Files {
+					x.Files[i].Hunks, x.Files[i].HunksNotListed = nil, 0
+				}
+			}
+			x.FilesNotListed = in.FilesNotListed + len(files) - nFiles
+		}
+		if lv != level || nFiles < len(files) || nRemoved < len(removed) || trimmed {
+			lims = addLim(lims, record.LimChangeTrimmed)
+		}
+		x.Limitations = addLim(x.Limitations, lims...)
+		listed := len(x.Files)
+		if lv == record.ChangeLevelCounts {
+			listed = 0
+		}
+		return changePlan{level: lv, input: &x, removed: removed[:nRemoved], heads: heads, lims: lims, listed: listed, description: desc}
+	}
+	start := record.ChangeLevelRank(level)
+	for _, lv := range []string{record.ChangeLevelFull, record.ChangeLevelMap, record.ChangeLevelFiles} {
+		if record.ChangeLevelRank(lv) < start {
+			continue
+		}
+		// Kept blocks stay; for each count of the other blocks, from all of
+		// them down, the most files that fit (files not in focus go from the
+		// end).
+		for nRemoved := len(removed); nRemoved > len(keep) && lv == record.ChangeLevelFull; nRemoved-- {
+			if n, ok := mostFiles(nFocus, len(files), func(n int) bool { return size(lv, n, nRemoved) <= budget }); ok {
+				return finish(lv, n, nRemoved)
+			}
+		}
+		if n, ok := mostFiles(nFocus, len(files), func(n int) bool { return size(lv, n, len(keep)) <= budget }); ok {
+			return finish(lv, n, len(keep))
+		}
+		if len(keep) > 0 {
+			// The blocks a candidate cites travel or the change context does
+			// not.
+			return changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone, lims: []string{record.LimChangeOmitted}}
+		}
+	}
+	if size(record.ChangeLevelCounts, 0, 0) <= budget {
+		return finish(record.ChangeLevelCounts, 0, 0)
+	}
+	if in.Description != nil {
+		// The description shortens last, never below its title.
+		for limit := len(in.Description.Body) / 2; limit >= 0; limit /= 2 {
+			in.Description.Body, _ = clipUTF8(in.Description.Body, limit)
+			in.Description.Truncated, desc = true, record.DescriptionTruncated
+			base = baseLen()
+			if size(record.ChangeLevelCounts, 0, 0) <= budget {
+				return finish(record.ChangeLevelCounts, 0, 0)
+			}
+			if limit == 0 {
+				break
+			}
+		}
+	}
+	return changePlan{level: record.ChangeLevelNone, description: record.DescriptionNone, lims: []string{record.LimChangeOmitted}}
+}
+
+// mostFiles is the largest n in [lo, hi] for which fits holds, fits being
+// monotone (true up to some n, false after).
+func mostFiles(lo, hi int, fits func(int) bool) (int, bool) {
+	if lo > hi || !fits(lo) {
+		return 0, false
+	}
+	for lo < hi {
+		mid := lo + (hi-lo+1)/2
+		if fits(mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo, true
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// clipUTF8 keeps at most n bytes of s on a rune boundary.
+func clipUTF8(s string, n int) (string, bool) {
+	if len(s) <= n {
+		return s, false
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n], true
+}
+
+// withRemoved is list followed by the removed-code excerpts of the files
+// list sends (by head path, removed code travels with its file).
+func withRemoved(list []record.Excerpt, removed []record.Excerpt, heads map[string]string) []record.Excerpt {
+	if len(removed) == 0 {
+		return list
+	}
+	sent := map[string]bool{}
+	for _, e := range list {
+		sent[e.Path] = true
+	}
+	out := slices.Clone(list)
+	for _, r := range removed {
+		if sent[heads[r.ID]] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// recordChange records the plan a request was built with: the record
+// keeps the least context any of its requests carried, the most files any
+// listed, whether the description travelled, and the limitations.
+func (s *roleStage) recordChange(p changePlan) {
+	ref := s.rec.ChangeContext
+	if ref == nil {
+		return
+	}
+	if ref.Level == "" || record.ChangeLevelRank(p.level) > record.ChangeLevelRank(ref.Level) {
+		ref.Level = p.level
+	}
+	if p.level != record.ChangeLevelNone {
+		ref.FilesListed = max(ref.FilesListed, p.listed)
+		if ref.Description == record.DescriptionNone || p.description == record.DescriptionTruncated {
+			ref.Description = p.description
+		}
+	}
+	s.rec.Limitations = addLim(s.rec.Limitations, p.lims...)
+}
+
+// useChange sets the task's pack and change instruction for a plan: the
+// change instruction and its file join the original pack when the plan
+// carries anything; nothing changes for level none.
+func (s *roleStage) useChange(pack reviewpack.Selection, p changePlan) error {
+	s.pack, s.changeText = pack, ""
+	if p.level == record.ChangeLevelNone {
+		return nil
+	}
+	sel, text, err := reviewpack.WithChange(pack)
+	if err != nil {
+		return err
+	}
+	s.pack, s.changeText = sel, text
+	return nil
+}
+
+// fitWithChange fits an investigation's excerpts with the fullest change
+// context: a whole-run investigation gives the change context its share of
+// the request (changeBudget) before the code beyond the first excerpt, and
+// falls back to the totals, then to none, only when not even one excerpt
+// fits; a slot's change context only uses the room its planned lines leave
+// (it never displaces them), level by level down to none. It returns the
+// excerpts sent, whether they were trimmed and the instructions.
+func (s *roleStage) fitWithChange(in *investigateInput, c *source.ChangeContext, code []record.Excerpt, contract string, build func([]record.Excerpt) ([]byte, error)) ([]record.Excerpt, bool, string, error) {
+	pack := s.pack
+	var focus []string
+	for _, e := range code {
+		if !slices.Contains(focus, e.Path) {
+			focus = append(focus, e.Path)
+		}
+	}
+	levels := []string{record.ChangeLevelFull, record.ChangeLevelCounts, record.ChangeLevelNone}
+	if s.slice != nil {
+		levels = []string{record.ChangeLevelFull, record.ChangeLevelMap, record.ChangeLevelFiles, record.ChangeLevelCounts, record.ChangeLevelNone}
+	}
+	tried := -1
+	for _, lv := range levels {
+		p := s.planChange(c, lv, focus, nil, s.limit().changeBudget())
+		if record.ChangeLevelRank(p.level) <= tried && p.level != record.ChangeLevelNone {
+			continue
+		}
+		tried = record.ChangeLevelRank(p.level)
+		if err := s.useChange(pack, p); err != nil {
+			return nil, false, "", err
+		}
+		in.Scope.Change, in.Scope.removed, in.Scope.removedHeads = p.input, p.removed, p.heads
+		instructions := s.instructions(contract)
+		sent, trimmed, err := s.fitExcerpts(instructions, 1, code, build)
+		last := p.level == record.ChangeLevelNone
+		if !last && (errors.Is(err, errTooLarge) || (err == nil && s.slice != nil && trimmed)) {
+			continue
+		}
+		s.recordChange(p)
+		return sent, trimmed, instructions, err
+	}
+	return nil, false, "", errTooLarge
+}
+
+// removedIn are the removed-code excerpts of a request's excerpt list.
+func removedIn(list []record.Excerpt) []record.Excerpt {
+	var out []record.Excerpt
+	for _, e := range list {
+		if e.Kind == record.KindRemoved {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// withRemovedBlocks names, in the record's change context, the
+// removed-code blocks its evidence holds.
+func withRemovedBlocks(r record.Record) record.Record {
+	if r.ChangeContext == nil {
+		return r
+	}
+	c := *r.ChangeContext
+	if c.Available() && c.Level == "" {
+		// No request was built.
+		c.Level = record.ChangeLevelNone
+	}
+	c.RemovedBlocks = []record.RemovedBlock{}
+	for _, e := range r.Evidence {
+		if e.Kind == record.KindRemoved {
+			c.RemovedBlocks = append(c.RemovedBlocks, record.RemovedBlock{Path: e.Path, Start: e.Start, End: e.End})
+		}
+	}
+	r.ChangeContext = &c
+	return r
+}

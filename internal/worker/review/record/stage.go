@@ -253,8 +253,11 @@ type Record struct {
 	// stored (LimExplorationReduced): what the model was shown stays
 	// recorded.
 	SearchShown []ShownLines `json:"search_shown,omitempty"`
-	Limitations []string     `json:"limitations"`
-	Calls       []Call       `json:"calls"`
+	// ChangeContext is the pull-request change an investigate or verify
+	// request described (change.go); absent for every other record.
+	ChangeContext *ChangeRef `json:"change_context,omitempty"`
+	Limitations   []string   `json:"limitations"`
+	Calls         []Call     `json:"calls"`
 }
 
 // Accepted reports whether the record carries an accepted stage result.
@@ -502,9 +505,16 @@ func Validate(r Record, want Expect) error {
 	if err := checkUpstream(r); err != nil {
 		return err
 	}
+	if err := checkChangeRef(r); err != nil {
+		return err
+	}
 	catalog := map[string]Excerpt{}
 	for _, e := range r.Evidence {
-		if err := checkExcerpt(e, r.Snapshot, want.Lookup, b); err != nil {
+		check := checkExcerpt(e, r.Snapshot, want.Lookup, b)
+		if e.Kind == KindRemoved {
+			check = checkRemovedExcerpt(e, r.Snapshot, r.ChangeContext)
+		}
+		if err := check; err != nil {
 			return err
 		}
 		if _, dup := catalog[e.ID]; dup {
@@ -876,7 +886,7 @@ func checkStageContent(r Record, catalog map[string]Excerpt, observations map[st
 		if (r.Stage == StageLeads || r.Stage == StageVerify) && c.Origin == StageInvestigate {
 			cite = MaxRefinedEvidence
 		}
-		if !candidateTextWithin(c.CandidateText, b) || !refs(c.Evidence, catalog, cite, "code", "test", "document") || !hasKind(c.Evidence, catalog, "code") ||
+		if !candidateTextWithin(c.CandidateText, b) || !refs(c.Evidence, catalog, cite, "code", "test", "document", KindRemoved) || !hasKind(c.Evidence, catalog, "code") ||
 			(b.mechanism > 0 && (c.Origin == StageInvestigate || c.Origin == StageInterpret) && r.Stage == c.Origin && c.Mechanism == "") {
 			return invalid("candidate %s", c.ID)
 		}

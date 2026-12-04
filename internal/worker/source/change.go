@@ -172,6 +172,13 @@ func changeDigest(c ChangeContext) (string, error) {
 	return domain.Digest(canonical), nil
 }
 
+// Seal sets the context's digest (the identity of the diff it holds).
+func (c *ChangeContext) Seal() error {
+	d, err := changeDigest(*c)
+	c.Digest = d
+	return err
+}
+
 // Validate checks a change context's shape and its digest.
 func (c ChangeContext) Validate() error {
 	bad := errors.New("change context is invalid")
