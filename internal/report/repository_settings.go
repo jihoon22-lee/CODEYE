@@ -216,6 +216,19 @@ func settingsLimitations(s *RepositorySettings) []string {
 	return out
 }
 
+// settingsLine reports whether the overview has a settings line: whenever
+// a settings file was there to read or a pull request changes it.
+func settingsLine(s *RepositorySettings) bool {
+	return s != nil && (s.State != reposettings.StateAbsent && s.State != SettingsNotRecorded || s.PullRequestChange == reposettings.ChangeChanged)
+}
+
+func boolCount(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // settingsStates are the section states.
 var settingsStates = []string{reposettings.StateApplied, reposettings.StateAbsent, reposettings.StateIgnored, reposettings.StateRejected, reposettings.StateUnavailable, SettingsNotRecorded}
 

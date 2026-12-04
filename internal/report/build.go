@@ -387,6 +387,10 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if known && unionComplete {
 		// Several analyzers read the same files: count each snapshot file once.
 		processed = len(processedUnion)
+	} else if settings.ExcludedFiles > 0 {
+		// The analyzers read the files the settings exclude too; without
+		// their paths the excluded ones cannot be taken out of the sum.
+		known = false
 	}
 	if known {
 		r.Coverage.ToolProcessedFiles = &processed
