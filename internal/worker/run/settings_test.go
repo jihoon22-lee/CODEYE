@@ -1,0 +1,102 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+)
+
+// settingsHandler records the job the analyzers get.
+type settingsHandler struct {
+	mu  sync.Mutex
+	job analysis.Job
+}
+
+func (*settingsHandler) Info() analysis.HandlerInfo {
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+}
+func (h *settingsHandler) Plan(_ context.Context, j analysis.Job) ([]analysis.TaskSpec, error) {
+	h.mu.Lock()
+	h.job = j
+	h.mu.Unlock()
+	return []analysis.TaskSpec{{Key: "t.one", Required: true}}, nil
+}
+func (*settingsHandler) Run(context.Context, analysis.Job, analysis.TaskSpec, executor.Runner) analysis.TaskResult {
+	return analysis.TaskResult{Status: domain.TaskSucceeded}
+}
+
+// TC-777: through the worker, a local project's .codeye.yml narrows the
+// analyzers' scope to its include, its record (digest, entries, refused
+// entries, excluded count) goes into the result manifest, and the project's
+// switch leaves the job as it was with the record saying so.
+func TestRepositorySettingsThroughTheWorker(t *testing.T) {
+	for _, ignore := range []bool{false, true} {
+		e := newEnv(t)
+		for name, body := range map[string]string{
+			"services/api/a.go":     "package api\n",
+			"services/api/gen/g.go": "package gen\n",
+			"tools/t.go":            "package tools\n",
+			reposettings.FileName:   "version: \"1\"\ninclude:\n  - services/api\nexclude:\n  - \"**/gen/\"\ndisable_rules:\n  go.vet:\n    - printf\nmodel: other\n",
+		} {
+			p := filepath.Join(e.src, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h := &settingsHandler{}
+		fa, in, done, _ := startWorker(t, h)
+		fa.hello(e)
+		job := localJob(e)
+		job.IgnoreRepositorySettings = ignore
+		if err := fa.conn.Send(job); err != nil {
+			t.Fatal(err)
+		}
+		c := waitComplete(t, fa)
+		if c.ResultManifestClientArtifact == nil {
+			t.Fatalf("complete %+v", c)
+		}
+		fa.mu.Lock()
+		var m analysis.ResultManifest
+		err := json.Unmarshal(fa.artifacts[*c.ResultManifestClientArtifact], &m)
+		fa.mu.Unlock()
+		in.Close()
+		<-done
+		if err != nil || m.RepositorySettings == nil {
+			t.Fatalf("manifest %+v %v", m, err)
+		}
+		rec := *m.RepositorySettings
+		h.mu.Lock()
+		j := h.job
+		h.mu.Unlock()
+		if ignore {
+			if rec.State != reposettings.StateIgnored || rec.SHA256 == "" || j.RepositorySettings != nil || j.Scope.Kind != "full" {
+				t.Fatalf("ignored: record %+v, job scope %+v", rec, j.Scope)
+			}
+			continue
+		}
+		if rec.State != reposettings.StateApplied || rec.SHA256 == "" || rec.ExcludedFiles != 3 || len(rec.Rejected) != 1 || rec.Rejected[0].Reason != reposettings.ReasonUnknownKey || rec.Rejected[0].Value != "model" {
+			t.Fatalf("record %+v", rec)
+		}
+		if j.RepositorySettings == nil || j.Scope.Kind != "paths" || !slices.Contains(j.Scope.Paths, "services/api") || slices.Contains(j.Scope.Paths, "tools") {
+			t.Fatalf("analyzer scope %+v", j.Scope)
+		}
+		if !j.RepositorySettings.RuleDisabled("go.vet", "printf") || !j.RepositorySettings.Excludes("services/api/gen/g.go") || j.RepositorySettings.Excludes("services/api/a.go") {
+			t.Fatal("the job's settings do not match the file")
+		}
+		if sec := j.WithoutRepositorySettings(); sec.Scope.Kind != "full" || sec.RepositorySettings != nil {
+			t.Fatalf("the secrets job is narrowed: %+v", sec.Scope)
+		}
+	}
+}
