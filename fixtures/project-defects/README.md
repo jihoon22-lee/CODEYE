@@ -8,7 +8,7 @@
 
 - 검토 지침(`prompts/`)을 작성하는 사람은 이 디렉터리를 읽지 않는다. 사례와 라벨을 다른 문서에 요약해 옮기지도 않는다.
 - 사례 작성자는 검토 지침과 과거 모델 결과를 읽지 않고 사례를 만들었다.
-- `holdout` 분할은 봉인한다. 봉인 digest는 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표와 `scripts/bundle_checks/docs.py`에 있다. 지금은 봉인한 `holdout` 분할이 없다(사례 0개). 다음 독립 비교 전에 아래 선정 규칙으로 새 사례를 골라 봉인한다. `dev` 분할은 runner와 입력 개선을 조정하는 데 쓴다. `spent` 분할은 평가에 한 번씩 쓰여 봉인이 소진된 이전 holdout 사례들이고 독립 평가에 쓰지 않는다.
+- `holdout` 분할은 봉인한다. 봉인 digest는 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표와 `scripts/bundle_checks/docs.py`에 있다. 지금의 `holdout` 분할은 아래 선정 규칙으로 고른 사례 18개이고 2026-12-05에 봉인했다(아직 평가에 쓰지 않았다). `dev` 분할은 runner와 입력 개선을 조정하는 데 쓴다. `spent` 분할은 평가에 한 번씩 쓰여 봉인이 소진된 이전 holdout 사례들이고 독립 평가에 쓰지 않는다.
 - 분할은 저장소와 결함 계열(`family`)이 겹치지 않는다. `validate`가 검사한다.
 
 ## 두 가지 사례
@@ -54,7 +54,7 @@
 | 분할 | 상태 |
 |---|---|
 | `dev` | runner와 입력을 조정하는 데 쓴다. 독립 평가가 아니다 |
-| `holdout` | 봉인한다. 평가에 한 번 쓰기 전에는 아무도 사례 내용을 바꾸지 않고, 지침 작성자는 읽지 않는다. 지금은 비어 있다. 비어 있는 동안 `digest --split holdout`과 runner의 `--split holdout`은 실패하고, 사례가 하나라도 있으면 `validate`가 아래 구성 전체를 요구한다 |
+| `holdout` | 봉인한다. 평가에 한 번 쓰기 전에는 아무도 사례 내용을 바꾸지 않고, 지침 작성자는 읽지 않는다. 지금은 2026-12-05에 봉인한 사례 18개다(아래 구성 집계). 봉인이 소진되어 비어 있는 동안에는 `digest --split holdout`과 runner의 `--split holdout`이 실패하고, 사례가 하나라도 있으면 `validate`가 아래 구성 전체를 요구한다 |
 | `spent` | 이전 `holdout` 분할 둘의 사례 27개(2026-11-26에 소진된 아홉 개, 2026-12-03에 소진된 18개). 각 분할은 평가에 한 번 쓰여 봉인이 소진됐다. 독립 평가에 쓰지 않는다. 어느 사례가 어느 봉인에 쓰였는지는 `corpus.py`의 `SPENT_SEALS`에 있다 |
 
 ### 구성과 균형
@@ -113,7 +113,7 @@
 
 ### 봉인
 
-모든 사례의 `verify`(가능하면 `--run-checks`)가 통과하면 `digest --split holdout`을 계산해 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표(현재 holdout 행의 "없음"을 digest로 바꾼다)와 `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`에, 기준 빌드(봉인 시점의 `main` 커밋)를 `PROJECT_HOLDOUT_BASELINE`에 기록한다. 빈 holdout을 확인하는 시험(`scripts/test_quality_eval.py`의 `test_an_empty_holdout_split_is_valid_but_never_runs_or_gives_a_digest`)도 같은 커밋에서 봉인한 분할의 확인으로 바꾼다. 봉인한 뒤 사례를 고치면 새 digest로 다시 봉인하고 이전 값을 소진된 이력으로 남긴다.
+모든 사례의 `verify`(가능하면 `--run-checks`)가 통과하면 `digest --split holdout`을 계산해 [평가](../../docs/EVALUATION.md#보류-집합과-봉인)의 봉인 표(현재 holdout 행의 "없음"을 digest로 바꾼다)와 `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`에, 기준 빌드(봉인 시점의 `main` 커밋)를 `PROJECT_HOLDOUT_BASELINE`에 기록한다. holdout 상태를 확인하는 시험(`scripts/test_quality_eval.py`의 `test_the_sealed_holdout_split_matches_its_seal_and_an_empty_split_never_runs`)은 봉인한 분할이 기록한 봉인과 같은지와, 빈 분할이 digest 없이 실행을 거절하는지를 함께 본다. 봉인이 소진되어 분할을 비우면 같은 커밋에서 이 시험의 봉인 확인을 빈 상태의 확인으로 바꾼다. 봉인한 뒤 사례를 고치면 새 digest로 다시 봉인하고 이전 값을 소진된 이력으로 남긴다.
 
 봉인 분할을 평가에 한 번 쓰면 사례를 `spent`로 옮긴다. 사례 파일에서는 `split` 값만 바꾸고 ID와 내용은 그대로 둔다. `corpus.py`의 `SPENT_SEALS`에 그 봉인 digest와 사례 ID를 더하고, 평가 문서의 봉인 표에 소진 날짜·결과 링크와 `spent` 이름의 같은 사례 digest, 새 `spent` 전체 digest를 적으며, `scripts/bundle_checks/docs.py`의 `PROJECT_SPENT_SEALS`·`PROJECT_SPENT_DIGEST`를 맞추고 `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`을 비운다.
 
@@ -198,31 +198,34 @@
 
 ### 구성 집계
 
-2026-11-26에 봉인한 `holdout` 분할(사례 18개)이다. 이 분할은 2026-12-03에 평가 한 번에 쓰여 지금은 `spent` 분할에 있다. 다음 holdout 분할도 같은 구성으로 고른다. 집계만 적고 사례 내용은 이 디렉터리 밖에 옮기지 않는다.
+2026-12-05에 봉인한 지금의 `holdout` 분할(사례 18개)이다. 집계만 적고 사례 내용은 이 디렉터리 밖에 옮기지 않는다.
 
 | 언어 | 실제 수정(`real_fix`) | 심은 사례(`seeded`) |
 |---|---|---|
 | Go | 2 | 1 |
 | Python | 2 | 1 |
 | JS/TS | 2 | 1 |
-| Java | 1 | 2 |
-| C/C++ | 1 | 2 |
+| Java | 0 | 3 |
+| C/C++ | 2 | 1 |
 | Rust | 1 | 2 |
 
 | 범주 | 사례 수 |
 |---|---|
 | 오류 처리(`error_handling`) | 3 |
-| 자원 수명(`resource_lifecycle`) | 3 |
+| 자원 수명(`resource_lifecycle`) | 2 |
 | 동시성(`concurrency`) | 3 |
 | 경계·정확성(`boundary_correctness`) | 3 |
-| API 계약(`api_contract`) | 2 |
+| API 계약(`api_contract`) | 3 |
 | 데이터 무결성(`data_integrity`) | 2 |
 | 입력에서 위험한 사용처까지의 보안(`input_to_sink_security`) | 2 |
 
+- Java와 C/C++의 종류 배분이 앞 분할과 다른 이유는 위 두 조정자 결정(2026-12-05)에 있다. 종류마다 아홉 개라는 구성은 같다.
 - 두 번째 파일이 필요한 사례(`needs_cross_file`)는 14개다. 한 파일 안에서 알아볼 수 있는 `real_fix` 네 개가 나머지다.
-- 실제 수정은 모두 병합일이 2026-01-01 이후이고 2차 기준(2025년 이후)을 쓴 사례는 없다. 심은 사례의 고정 커밋도 모두 2026-01-01 이후다.
+- 실제 수정 아홉 개 가운데 여덟 개는 1차 기준(2026-07-01 이후 병합)으로 얻었다. C/C++의 두 번째 실제 수정 하나는 아홉 번째 슬롯 결정의 추가 대체 기준(2026-01-01 이후 병합)으로 얻었다. 심은 사례의 고정 커밋은 모두 2026-01-01 이후다.
 - 사례 18개 모두 `verification.status`가 `verified`이고, 사례 검사가 before 실패·after 통과다. 프로젝트 자체의 시험이 심은 변경을 잡는지는 사례마다 `verification.summary`에 적었다. 실행하지 못한 프로젝트 시험은 그렇게 적었다.
-- PD-JV-06은 2차 절차(의존성 없는 Java 라이브러리로 기운 선택)로 얻었다. PD-JV-05는 1차 목록의 첫 후보이며 화면 조회를 우회하는 작은 대체 클래스를 쓴다.
+- Java 심은 사례 셋 가운데 둘은 1차 목록에서, 하나(`input_to_sink_security`)는 2차 절차(의존성 없는 Java 라이브러리로 기운 선택)로 얻었다.
+
+2026-11-26에 봉인한 앞 분할(사례 18개, 지금은 `spent`)도 종류 배분만 Java 1/2, C/C++ 1/2로 달랐고, 범주는 오류 처리·자원 수명·동시성·경계가 셋, 나머지가 둘이었다.
 
 ## 명령
 
