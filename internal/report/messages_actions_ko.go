@@ -62,6 +62,7 @@ func init() {
 		"evidence_kind.document":       "문서",
 		"evidence_kind.tool":           "도구 진단",
 		"evidence_kind.execution":      "실행 기록",
+		"evidence_kind.removed":        "지운 줄",
 		"coverage.scope":               "선택한 범위",
 		"scope.full":                   "프로젝트 전체", "scope.paths": "선택한 경로", "scope.pr": "PR 변경 범위",
 		"review_status.performed": "수행", "review_status.partial": "일부 수행", "review_status.not_requested": "요청하지 않음", "review_status.not_performed": "수행하지 못함",

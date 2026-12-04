@@ -101,7 +101,7 @@ func validateReport(r Report, x *rules) error {
 	if x.built() && !reflect.DeepEqual(x.summary(r.Findings, r.Observations), r.Summary) {
 		return invalidf("summary counts differ from findings/observations")
 	}
-	if err := validPullRequestSection(r); err != nil {
+	if err := validPullRequestSection(r, x); err != nil {
 		return err
 	}
 	requiredMissing := false
@@ -313,6 +313,9 @@ func validateReport(r Report, x *rules) error {
 		if err := validateFinding(f, r.Inputs.SnapshotID, obs, arts); err != nil {
 			return err
 		}
+		if err := validateChangeRelation(r, f); err != nil {
+			return err
+		}
 		model := usesModelExcerpts(&r, f.ID)
 		for _, e := range f.Evidence {
 			if err := validateExcerptOmitted(r, e); err != nil {
@@ -411,7 +414,15 @@ func validateFinding(f Finding, snapshot string, obs, arts map[string]bool) erro
 			return invalidf("finding %s evidence id is invalid", f.ID)
 		}
 		ev[e.ID] = e.Kind
+		if (e.Removed != nil) != (e.Kind == EvidenceRemoved) {
+			return invalidf("finding %s removed evidence is invalid", f.ID)
+		}
 		switch e.Kind {
+		case EvidenceRemoved:
+			if e.Location != nil || e.BlobSHA256 != "" || e.Excerpt != nil || e.ExcerptOmitted != "" ||
+				!validRemovedLines(*e.Removed) {
+				return invalidf("finding %s removed evidence is invalid", f.ID)
+			}
 		case "code", "document":
 			if e.Location == nil || e.Location.SnapshotID != snapshot || !hex64.MatchString(e.BlobSHA256) || domain.ValidateEvidencePath(e.Location.Path) != nil {
 				return invalidf("finding %s code evidence is invalid", f.ID)

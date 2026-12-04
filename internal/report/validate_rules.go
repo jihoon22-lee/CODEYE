@@ -53,6 +53,7 @@ type rules struct {
 	packageReference     func(e record.Excerpt, redacted bool) bool
 	excerptScreen        func(text string) bool
 	fold                 func(Report) []Finding
+	changeRelation       func(scope string) string
 	// audit, when set, makes the rules audit rules: validation runs as on
 	// read and each content policy predicate that fails reports its code
 	// here instead of failing (ContentPolicy).
@@ -93,6 +94,7 @@ func currentRules() *rules {
 		packageReference:     record.Excerpt.ValidPackageReference,
 		excerptScreen:        sourceexcerpt.SafeExcerptText,
 		fold:                 foldDuplicateFindings,
+		changeRelation:       changeRelationOf,
 	}
 }
 

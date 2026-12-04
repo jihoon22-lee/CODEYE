@@ -1353,13 +1353,14 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
 <li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}
-<li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$l.Label "finding.merged"}} · {{mergedText $l .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $l .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}
+<li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$l.Label "finding.merged"}} · {{mergedText $l .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $l .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}{{with .ChangeRelation}}
+<li data-change-relation="{{.}}">{{$l.Label "finding.change_relation"}} · {{lab $l "change_relation" .}}</li>{{end}}
 {{range .Locations}}<li>{{$l.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
 {{$counter := .CounterevidenceIDs}}
 <li>{{$l.Label "opening.impact"}} · {{.Impact}}</li>
 {{range .Claims}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.claim" .Kind}} · {{.Assertion}}</li>{{end}}
-{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$l.Label "opening.counterevidence"}}{{else}}{{$l.Label "finding.evidence"}}{{end}} · {{lab $l "evidence_kind" .Kind}} · {{.Description}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}{{if .Location}}{{template "citation" (findingCitation $l .)}}{{end}}</li>{{end}}
+{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$l.Label "opening.counterevidence"}}{{else}}{{$l.Label "finding.evidence"}}{{end}} · {{lab $l "evidence_kind" .Kind}} · {{.Description}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}{{with .Removed}}<code>merge base {{.Path}}:{{.StartLine}}-{{.EndLine}}</code>{{end}}{{if .Location}}{{template "citation" (findingCitation $l .)}}{{end}}</li>{{end}}
 {{range .ObservationIDs}}<li><a href="#{{.}}">{{$l.Label "finding.observations"}}</a></li>{{end}}
 <li>{{$l.Label "opening.recommendation"}} · {{.Recommendation.Summary}}</li>
 {{range .Verification}}<li>{{$l.Label "opening.verification"}} · {{.}}</li>{{end}}

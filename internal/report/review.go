@@ -359,7 +359,11 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			// The evidence holds the planned excerpts and the ranges reads
 			// served on request; a search sent matching lines of its files.
 			for _, e := range rec.Evidence {
-				exposed[e.Path] = true
+				// Removed lines travel with their file's current code; the
+				// merge-base path they name is not a snapshot file.
+				if e.Kind != record.KindRemoved {
+					exposed[e.Path] = true
+				}
 			}
 			for _, p := range searchedPaths(rec) {
 				exposed[p] = true
@@ -579,6 +583,12 @@ func reviewFinding(snapshot string, c record.CandidateText, v record.Verificatio
 			}
 			seen[id] = true
 			e := catalog[id]
+			if e.Kind == record.KindRemoved {
+				// Lines the pull request removed: in no snapshot, so no location.
+				f.Evidence = append(f.Evidence, Evidence{ID: id, Kind: EvidenceRemoved, Description: "PR이 지운 줄(merge base)",
+					Removed: &RemovedLines{Path: e.Path, StartLine: e.Start, EndLine: e.End, DiffSHA256: e.SHA256}})
+				continue
+			}
 			loc := Location{SnapshotID: snapshot, Path: e.Path, StartLine: e.Start, EndLine: e.End, Symbol: e.Symbol}
 			f.Locations = append(f.Locations, loc)
 			kind := "code"

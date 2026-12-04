@@ -129,11 +129,11 @@ func TestPullRequestSectionCountsSentFilesOnlyWithModelCalls(t *testing.T) {
 	if !modelRequested(r.Coverage.ReviewCalls) || modelRequested([]ReviewCall{{Role: "investigate", Outcome: "model_not_configured"}}) {
 		t.Fatal("modelRequested does not follow the request digests")
 	}
-	s := pullRequestSection(&r, pin, map[string]string{seen: "x"}, sent, modelRequested(r.Coverage.ReviewCalls))
+	s := pullRequestSection(&r, pin, map[string]string{seen: "x"}, sent, modelRequested(r.Coverage.ReviewCalls), nil)
 	if s.Review.SentToModel == nil || *s.Review.SentToModel != 1 || s.Review.NotSentTotal != 1 || len(s.Review.NotSent) != 1 || s.Review.NotSent[0] != "never/sent.go" {
 		t.Fatalf("review %+v", s.Review)
 	}
-	if s := pullRequestSection(&r, pin, nil, sent, false); s.Review.SentToModel != nil || s.Review.NotSentTotal != 0 || len(s.Review.NotSent) != 0 {
+	if s := pullRequestSection(&r, pin, nil, sent, false, nil); s.Review.SentToModel != nil || s.Review.NotSentTotal != 0 || len(s.Review.NotSent) != 0 {
 		t.Fatalf("no calls: review %+v", s.Review)
 	}
 }

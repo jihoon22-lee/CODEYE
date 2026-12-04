@@ -232,6 +232,9 @@ func builtRevisions(t *testing.T) []storedRevision {
 	// Two review scopes that reported one defect, folded (the review
 	// worker's TestTwoScopesReportingOneDefectFold).
 	add("folded findings", storedExample(t, "testdata/report-folded.json"))
+	// A pull-request review that cites removed lines (the review worker's
+	// TestPullRequestReportShowsTheChangeScope).
+	add("pull request change", storedExample(t, "testdata/report-pr-change.json"))
 	return out
 }
 
@@ -431,6 +434,15 @@ func changedRules() map[string]func(*rules) {
 		},
 		"every finding folds into one": func(x *rules) {
 			x.fold = func(r Report) []Finding { return r.Findings[:min(len(r.Findings), 1)] }
+		},
+		"changed lines relate to the changed file only": func(x *rules) {
+			f := x.changeRelation
+			x.changeRelation = func(scope string) string {
+				if scope == ScopeChangedLines {
+					return RelationInChangedFile
+				}
+				return f(scope)
+			}
 		},
 	}
 }
@@ -704,7 +716,7 @@ func ruleHelpers() map[string]bool {
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
 		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings`) {
+		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings changeRelationOf`) {
 		forbidden[name] = true
 	}
 	return forbidden
@@ -791,7 +803,7 @@ var pinnedOutsideRules = map[string]string{
 	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
 	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",
 	"worker/discovery/envdoc":   "96d574c869d65d7e25c81c8ada42d4ed989433e1158427d4e5d07b599fa132bd",
-	"worker/review/record":      "deb9bb01dd3918c0076a08ce4f00690a4b9d3b48373b56a3165cac25a766e6e0",
+	"worker/review/record":      "be3bce2dba3673f4d8471ae0e383751e2bd2b4570493c1b6349aae1365e68ede",
 	"worker/testexec/faildoc":   "bc07a68a2c8f65630e1d0e4d2f6209c2ade6e95862a029f8888cef8509710df2",
 	"worker/testexec/resultdoc": "537edeba4e26c34230ca58c29e80d2692aad92189c3710144104b6622bdb38d7",
 }

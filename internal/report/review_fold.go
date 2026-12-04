@@ -252,7 +252,14 @@ func absorb(s, f Finding) Finding {
 	if len(f.Conditions) > 0 {
 		m.Condition = f.Conditions[0].Statement
 	}
+	removed := map[string]bool{}
 	for _, e := range f.Evidence {
+		if e.Kind == EvidenceRemoved {
+			// A folded finding keeps its located evidence; the removed lines
+			// it cited stay with the pull request's change.
+			removed[e.ID] = true
+			continue
+		}
 		x := MergedEvidence{ID: e.ID, Kind: e.Kind, BlobSHA256: e.BlobSHA256}
 		if e.Location != nil {
 			l := *e.Location
@@ -260,6 +267,7 @@ func absorb(s, f Finding) Finding {
 		}
 		m.Evidence = append(m.Evidence, x)
 	}
+	m.CounterevidenceIDs = slices.DeleteFunc(m.CounterevidenceIDs, func(id string) bool { return removed[id] })
 	if f.FingerprintBasis != nil {
 		b := *f.FingerprintBasis
 		m.FingerprintBasis = &b

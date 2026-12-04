@@ -62,7 +62,11 @@ func removedExcerpt(list []record.Excerpt) (record.Excerpt, bool) {
 // citingRemoved is validScript whose investigation also cites the removed
 // guard.
 func citingRemoved(t *testing.T) map[string]func(int, opencode.Request) opencode.Reply {
-	script := validScript(t)
+	return citingRemovedOn(t, validScript(t))
+}
+
+// citingRemovedOn is script whose investigation cites the removed guard.
+func citingRemovedOn(t *testing.T, script map[string]func(int, opencode.Request) opencode.Reply) map[string]func(int, opencode.Request) opencode.Reply {
 	script["investigate"] = func(_ int, q opencode.Request) opencode.Reply {
 		in := decodeAs[investigateInput](t, q)
 		gw := excerptID(in.Scope.Excerpts, "gateway.go")

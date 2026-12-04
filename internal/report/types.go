@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "32"
+	BuilderVersion             = "33"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -62,6 +62,11 @@ const (
 	// records the folded ones on it (foldDuplicateFindings,
 	// Finding.MergedFindings).
 	MergedSince = 32
+	// ChangeScopeSince is the first builder that writes, for a pull-request
+	// run, what the review saw of the change (pull_request.change), each
+	// finding's relation to the change (Finding.ChangeRelation) and the
+	// removed lines an AI review finding cites (Evidence.Removed).
+	ChangeScopeSince = 33
 )
 
 // Why a located code or document evidence of a finding has no excerpt
@@ -498,6 +503,11 @@ type Finding struct {
 	// statement and evidence; this finding's fields stay what its own verify
 	// call established.
 	MergedFindings []MergedFinding `json:"merged_findings,omitempty"`
+	// ChangeRelation is where the finding lies relative to a pull request's
+	// change (builder ChangeScopeSince on, pull-request reports only): on its
+	// changed or removed lines, elsewhere in a file it changes, or outside
+	// it. The platform derives it from the pinned change, never the model.
+	ChangeRelation string `json:"change_relation,omitempty"`
 }
 
 type Condition struct {
@@ -536,6 +546,20 @@ type Evidence struct {
 	// ExcerptOmitted is the reason a located code or document evidence has
 	// no excerpt in a report with code (a ReasonExcerpt code).
 	ExcerptOmitted string `json:"excerpt_omitted,omitempty"`
+	// Removed is the place of removed-code evidence (kind removed, builder
+	// ChangeScopeSince on): lines of the merge base a pull request removed,
+	// which are in no snapshot, so the evidence has no location.
+	Removed *RemovedLines `json:"removed,omitempty"`
+}
+
+// RemovedLines are lines of the merge base a pull request removed: the
+// base-side path and lines, and the digest of the diff the node computed
+// them from.
+type RemovedLines struct {
+	Path       string `json:"path"`
+	StartLine  int    `json:"start_line"`
+	EndLine    int    `json:"end_line"`
+	DiffSHA256 string `json:"diff_sha256"`
 }
 
 type Recommendation struct {

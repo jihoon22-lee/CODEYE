@@ -393,6 +393,9 @@ func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned
 		}
 	}
 
+	if f.ChangeRelation != "" {
+		p("- ", mdText(l.Label("finding.change_relation")), " · ", mdText(lab(l, "change_relation", f.ChangeRelation)))
+	}
 	for _, e := range f.Evidence {
 		if e.Excerpt != nil && e.Location != nil {
 			mdCitations(p, []sourceCitation{citeSource(e.Location.Path, e.Location.StartLine, e.Location.EndLine, e.Excerpt)})
@@ -418,6 +421,8 @@ func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned
 				ref = sourceRange(loc.Path, loc.StartLine, loc.EndLine)
 			}
 			ref += " sha256 " + short(e.BlobSHA256)
+		} else if x := e.Removed; x != nil {
+			ref = "merge base " + sourceRange(x.Path, x.StartLine, x.EndLine)
 		} else if e.JSONPointer != nil {
 			ref += " " + *e.JSONPointer
 		}
@@ -790,13 +795,14 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 <li>{{lab $.L "category" .Category}} · {{tf $.L "actions.severity" (lab $.L "severity" .Severity)}} — {{.SeverityReason}}</li>
 <li>{{$.L.Label "col.validation"}} · {{lab $.L "validation" .Validation}}{{with citedTextNote $.L $.R .}} · {{.}}{{end}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$.L.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}
-<li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$.L.Label "finding.merged"}} · {{mergedText $.L .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $.L .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}
+<li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$.L.Label "finding.merged"}} · {{mergedText $.L .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $.L .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}{{with .ChangeRelation}}
+<li data-change-relation="{{.}}">{{$.L.Label "finding.change_relation"}} · {{lab $.L "change_relation" .}}</li>{{end}}
 {{range .Locations}}<li>{{$.L.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
 {{$counter := .CounterevidenceIDs}}
 <li>{{$.L.Label "opening.impact"}} · {{.Impact}}</li>
 {{range .Claims}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.claim" .Kind}} · {{.Assertion}}</li>{{end}}
-{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$.L.Label "opening.counterevidence"}}{{else}}{{$.L.Label "finding.evidence"}}{{end}} · {{lab $.L "evidence_kind" .Kind}} · {{.Description}} {{with .Location}}<code>{{.Path}}:{{.StartLine}}</code>{{end}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}</li>{{end}}
+{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$.L.Label "opening.counterevidence"}}{{else}}{{$.L.Label "finding.evidence"}}{{end}} · {{lab $.L "evidence_kind" .Kind}} · {{.Description}} {{with .Location}}<code>{{.Path}}:{{.StartLine}}</code>{{end}}{{with .Removed}}<code>merge base {{.Path}}:{{.StartLine}}-{{.EndLine}}</code>{{end}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}</li>{{end}}
 {{range .ObservationIDs}}<li><a href="#{{.}}">{{$.L.Label "finding.observations"}}</a></li>{{end}}
 <li>{{$.L.Label "opening.recommendation"}} · {{.Recommendation.Summary}}</li>
 {{range .Verification}}<li>{{$.L.Label "opening.verification"}} · {{.}}</li>{{end}}
