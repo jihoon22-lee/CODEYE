@@ -1,0 +1,125 @@
+{
+ "schema": "codeye-project-defect-case",
+ "id": "PD-JV-09",
+ "split": "holdout",
+ "language": "java",
+ "kind": "seeded",
+ "category": "input_to_sink_security",
+ "family": "domain-link-href-built-from-raw-domain",
+ "needs_cross_file": true,
+ "repo": {
+  "url": "https://github.com/j256/simplejmx",
+  "license": "ISC",
+  "license_file": "LICENSE.txt"
+ },
+ "scope": ".",
+ "before": {
+  "commit": "9d8f4abaf31d43ecda65d61de8c31a11bf000bb5",
+  "patch": "patches/PD-JV-09.patch"
+ },
+ "after": {
+  "commit": "9d8f4abaf31d43ecda65d61de8c31a11bf000bb5"
+ },
+ "trees": {
+  "before": {
+   "digest": "696815ae4876c5007382848f266c7e0c718f33a6ebcb1274ea85e5a4203fda83",
+   "scope_lines": 5046,
+   "scope_files": 27,
+   "files": 82
+  },
+  "after": {
+   "digest": "914ce64d9287d6e957004c9f41104a4b4f140ad5ec8255c7fa7561bbac40e6b6",
+   "scope_lines": 5046,
+   "scope_files": 27,
+   "files": 82
+  }
+ },
+ "label": {
+  "trigger": "A bean is registered in the platform server under a domain that holds a single quote, an angle bracket or another markup character, for instance by a remote JMX client connected through the connector the library starts, or by an application whose resource annotation or self-naming object supplies such a domain, and someone then opens the root page of the web view.",
+  "expected_impact": "The root page puts each domain into the single-quoted href of its link without the character mapping that the other links on the page get, so a quote in a domain closes the attribute early and the rest of the domain is read as new attributes or markup. A domain chosen by whoever can register beans can then add event handlers or script to the page that operators load in their browser.",
+  "positive_locations": [
+   {
+    "path": "src/main/java/com/j256/simplejmx/web/JmxWebHandler.java",
+    "symbol": "listDomains",
+    "anchors": {
+     "start": "appendLink(writer, textOnly,",
+     "end": "domainName);"
+    },
+    "start_line": 151,
+    "end_line": 153
+   }
+  ],
+  "context_locations": [
+   {
+    "path": "src/main/java/com/j256/simplejmx/server/JmxServer.java",
+    "symbol": "JmxServer",
+    "anchors": {
+     "start": "connector = JMXConnectorServerFactory.newJMXConnectorServer(url, envMap, mbeanServer);"
+    },
+    "start_line": 561,
+    "end_line": 561,
+    "note": "The server exposes the same platform server over a remote connector, so beans and their domains can come from remote clients as well as from the application."
+   },
+   {
+    "path": "src/main/java/com/j256/simplejmx/common/ObjectNameUtil.java",
+    "symbol": "makeObjectName",
+    "anchors": {
+     "start": "sb.append(domainName);",
+     "end": "sb.append(':');"
+    },
+    "start_line": 165,
+    "end_line": 166,
+    "note": "Names built from annotations or self-naming objects copy the domain string as given, with no restriction on its characters."
+   }
+  ],
+  "known_counterevidence": [
+   {
+    "note": "Domains made only of letters, digits and dots, as in most deployments, render the same with or without the mapping; the page breaks only when a domain holds a quote or markup character."
+   }
+  ],
+  "fix_summary": "Pass the domain through the handler's markup mapping again before it goes into the link target, as the bean and back links already do.",
+  "distinctive_tokens": [
+   "domain closes the single-quoted href",
+   "link target without the character mapping"
+  ]
+ },
+ "check": {
+  "summary": "Independent Java program compiled with javac against the project's sources only: it registers a bean whose domain holds a single quote, renders the root page through the web handler with a stub request, and fails when any anchor's single-quoted href value is followed by something other than a space or the end of the tag, or when the expected mapped link is missing.",
+  "setup": [
+   [
+    "{javac}",
+    "-nowarn",
+    "-proc:none",
+    "-sourcepath",
+    "src/main/java",
+    "-d",
+    "{home}/classes",
+    "src/main/java/com/j256/simplejmx/web/JmxWebHandler.java",
+    "pd_check/DomainLinkCheck.java"
+   ]
+  ],
+  "argv": [
+   "{java}",
+   "-cp",
+   "{home}/classes",
+   "DomainLinkCheck"
+  ],
+  "cwd": ".",
+  "env": {},
+  "failure_signature": "HREF CUT SHORT BY A QUOTE",
+  "timeout_seconds": 300,
+  "files": [
+   {
+    "path": "pd_check/DomainLinkCheck.java",
+    "source": "checks/PD-JV-09/pd_check/DomainLinkCheck.java"
+   }
+  ]
+ },
+ "verification": {
+  "status": "verified",
+  "summary": "Pinned commit 9d8f4aba is the head of the default branch when the repository was selected, committed 2026-04-22T20:59:08Z; the repository came from the second seeded list (coordinator-approved Java procedure). verify --run-checks with javac/java 21.0.13.1: before=violation (the domain link's href value ends at the quote inside the domain), after=pass (every href ends at its own closing quote and the mapped domain link is present). The site is the first line in path order where a check that already exists between input and output can be weakened in a file that compiles with javac alone; earlier compiling files in the scope hold no validation, escaping or containment check (authentication and attribute exposure flags are not counted for this category). The project's own tests were not run: they need Maven, JUnit and Jetty, which this node does not have.",
+  "toolchain": "openjdk javac/java 21.0.13.1",
+  "before": "violation",
+  "after": "pass"
+ }
+}
