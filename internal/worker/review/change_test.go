@@ -408,6 +408,17 @@ func TestRemovedTextBeyondTheHeadScanIsWithheld(t *testing.T) {
 	if err := gone.Seal(); err != nil {
 		t.Fatal(err)
 	}
+	for text, want := range map[string]bool{
+		"password := \"hunter2hunter2\"":           true,
+		"cfg.APIKey = \"0123abcd\"":                true,
+		"\"client_secret\": \"s3cr3t-value\",":     true,
+		"errBadToken := errors.New(\"bad token\")": false,
+		"token := r.Header.Get(\"Authorization\")": false,
+	} {
+		if secretAssignment.MatchString(text) != want {
+			t.Fatalf("secret assignment screen of %q: want %v", text, want)
+		}
+	}
 	s := &roleStage{j: j}
 	p := s.planChange(gone, record.ChangeLevelFull, []string{"old.go", "gateway.go"}, nil, 64<<10)
 	if strings.Contains(mustJSON(p.input), literal) || !slices.Contains(p.withheld, record.RemovedWithheldDeleted) || len(p.removed) != 1 || p.removed[0].Path != "gateway.go" {
@@ -419,17 +430,20 @@ func TestRemovedTextBeyondTheHeadScanIsWithheld(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]bool{
-		"const sum = \"9b74c9897bac770ffc029102a200c5de\"":          true,
-		"key := \"sk_" + "live_4eC39HqLyjWDarjtT1zdp7dc\"":          true,
-		"auth := \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\"":          true,
-		"if send == nil { return errNoSend }":                       false,
-		"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz":                      false,
-		"func TestEveryChangeShapeKeepsTheContext(t *testing.T) {":  false,
-		"return AbstractSingletonProxyFactoryBean{}":                false,
-		"import \"github.com/jihoon22-lee/CODEYE/internal/report\"": false,
-		"id := \"0195f3a0-0000-7000-8000-000000000be2\"":            false,
-		"name := \"test_case_2024_01_15_regression\"":               false,
-		"func TestHTTP2ServerHandlesIPv6(t *testing.T) {":           false,
+		"const sum = \"9b74c9897bac770ffc029102a200c5de\"":           true,
+		"key := \"sk_" + "live_4eC39HqLyjWDarjtT1zdp7dc\"":           true,
+		"auth := \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\"":           true,
+		"apiKey := \"AIza" + "Sy0NotAKey-Made7UpForScreen-Test4Q9\"": true,
+		"secret = 'wJalr" + "XUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'":   true,
+		"name := \"user_id_2024_Q1_report\"":                         false,
+		"if send == nil { return errNoSend }":                        false,
+		"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz":                       false,
+		"func TestEveryChangeShapeKeepsTheContext(t *testing.T) {":   false,
+		"return AbstractSingletonProxyFactoryBean{}":                 false,
+		"import \"github.com/jihoon22-lee/CODEYE/internal/report\"":  false,
+		"id := \"0195f3a0-0000-7000-8000-000000000be2\"":             false,
+		"name := \"test_case_2024_01_15_regression\"":                false,
+		"func TestHTTP2ServerHandlesIPv6(t *testing.T) {":            false,
 	} {
 		if highEntropy(text) != want {
 			t.Fatalf("high-entropy screen of %q: want %v", text, want)

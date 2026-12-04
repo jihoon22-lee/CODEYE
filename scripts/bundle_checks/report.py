@@ -225,7 +225,11 @@ def check_change_scope_contracts(validators: dict, report: dict, record: dict) -
     relation or change block before builder 33, removed evidence with a
     location, a computed change without its diff, an unavailable one with
     one, and a record whose unavailable change keeps removed blocks are
-    invalid. Returns the negative cases run."""
+    invalid. A withheld reason on the change limitations, a folded finding
+    with its own relation and a survivor naming the folded finding that gave
+    its relation validate; an unknown folded relation, a source without
+    folded findings and an unknown withheld reason do not. Returns the
+    negative cases run."""
     check_report_schema = validators["report.schema.json"].validate
     check_report_schema(report)
     check_report(report, ROOT / "fixtures/modules/input")
@@ -252,7 +256,17 @@ def check_change_scope_contracts(validators: dict, report: dict, record: dict) -
             removed={"path": "gateway.go", "start_line": 1, "end_line": 1, "diff_sha256": "0" * 64})),
         "a computed change without its diff": changed(lambda r, f: r["pull_request"]["change"].pop("diff_sha256")),
         "an unavailable change with a merge base": changed(lambda r, f: r["pull_request"]["change"].update(state="unavailable", unavailable="base_unavailable")),
+        "a relation source without folded findings": changed(lambda r, f: f.update(change_relation_from="review_s001_investigate_1")),
+        "a change limitation with two reasons": changed(lambda r, f: r["pull_request"]["change"].update(limitations=["removed_lines_withheld:a:b"])),
     }
+    withheld = changed(lambda r, f: r["pull_request"]["change"].update(limitations=sorted(r["pull_request"]["change"]["limitations"] + ["removed_lines_withheld:high_entropy"])))
+    check_report_schema(withheld)
+    merged = {"id": "review_s001_investigate_1", "task_key": "review.investigate.s001", "title": "t", "condition": "c", "impact": "i", "severity": "medium",
+              "evidence": [{"id": "e1", "kind": "code", "location": {"snapshot_id": report["inputs"]["snapshot_id"], "path": "gateway.go", "start_line": 10, "end_line": 11},
+                            "blob_sha256": "a" * 64}], "counterevidence_ids": [], "change_relation": "on_changed_lines"}
+    folded = changed(lambda r, f: f.update(merged_findings=[merged], change_relation_from=merged["id"], validation="supported"))
+    check_report_schema(folded)
+    cases["an unknown folded relation"] = changed(lambda r, f: f.update(merged_findings=[{**merged, "change_relation": "near_change"}], validation="supported"))
     for name, doc in cases.items():
         expect_invalid(name, check_report_schema, doc)
     check_record = validators["review-record.schema.json"].validate
@@ -264,9 +278,11 @@ def check_change_scope_contracts(validators: dict, report: dict, record: dict) -
     computed["change_context"] = {"base_sha": sha, "head_sha": "2" * 40, "merge_base": "3" * 40, "digest": "a" * 64, "files": 2, "added": 1, "removed": 3,
                                   "level": "full", "files_listed": 2, "description": "sent", "removed_blocks": [{"path": "gateway.go", "start_line": 11, "end_line": 13}]}
     check_record(computed)
+    check_record({**computed, "change_context": {**computed["change_context"], "removed_withheld": ["file_deleted", "high_entropy"]}})
     record_cases = {
         "an unavailable record change with removed blocks": lambda: {**unavailable, "change_context": {**unavailable["change_context"], "removed_blocks": [{"path": "a.go", "start_line": 1, "end_line": 1}]}},
         "a computed record change without its level": lambda: {**computed, "change_context": {k: v for k, v in computed["change_context"].items() if k != "level"}},
+        "an unknown withheld reason": lambda: {**computed, "change_context": {**computed["change_context"], "removed_withheld": ["looks_odd"]}},
         "removed evidence of another origin": lambda: {**computed, "evidence": computed["evidence"] + [{"id": "ev_" + "0" * 24, "path": "gateway.go", "sha256": "a" * 64,
                                                                                                     "start_line": 11, "end_line": 13, "kind": "removed", "origin": "context"}]},
     }

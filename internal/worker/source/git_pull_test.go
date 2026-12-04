@@ -42,6 +42,10 @@ func TestGitFetchesThePullRequestHead(t *testing.T) {
 	if s.Manifest.SourceSHA != head || s.Manifest.SourceBranch != "" || s.Manifest.SourceRef != "refs/pull/7/head" || find(s, "b.txt").SHA256 == "" {
 		t.Fatalf("sha %s branch %q ref %q entries %v", s.Manifest.SourceSHA, s.Manifest.SourceBranch, s.Manifest.SourceRef, s.Manifest.Entries)
 	}
+	// Without a base no change step runs: no change context, no file.
+	if _, err := os.Stat(filepath.Join(s.Root, ChangeContextFile)); s.Change != nil || !os.IsNotExist(err) {
+		t.Fatalf("change context %+v, file %v", s.Change, err)
+	}
 	// The stored manifest is one the report builder accepts.
 	raw, err := os.ReadFile(s.ManifestPath)
 	if err != nil {

@@ -181,3 +181,38 @@ func TestPullRequestReportShowsTheChangeScope(t *testing.T) {
 	}
 	writeOrCompare(t, r, "../../report/testdata/report-pr-change.json")
 }
+
+// Removed lines the screen withheld reach the report as a reason the
+// change block names (removed_lines_withheld:<reason>), which validates,
+// reads back and renders as the reason's label with its detail.
+func TestWithheldRemovedLinesReachTheReport(t *testing.T) {
+	j := changedModules(t, []string{"\tseed := \"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWpr\""}, "")
+	r := changeReport(t, j, &scriptedCaller{script: exampleScript(t)})
+	c := r.PullRequest.Change
+	if c == nil || c.RemovedBlocks != 0 || !slices.Contains(c.Limitations, "removed_lines_withheld:high_entropy") || slices.Contains(c.Limitations, "removed_lines_withheld") {
+		t.Fatalf("change block %+v", c)
+	}
+	if err := report.ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := report.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := report.Unmarshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := report.ValidateStored(back); err != nil {
+		t.Fatal(err)
+	}
+	label, _ := report.Korean.CodeLabel("removed_lines_withheld")
+	html, err := report.RenderHTMLAt(r, strings.Repeat("0", 64), report.Korean, report.DetailFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := string(report.RenderMarkdownAt(r, strings.Repeat("0", 64), report.Korean, report.DetailFull))
+	if !strings.Contains(string(html), label+" (high_entropy)") || !strings.Contains(md, `(high\_entropy\)`) || strings.Contains(md+string(html), "Zm9vYmFy") {
+		t.Fatal("the report does not name the withheld reason, or shows the removed text")
+	}
+}
