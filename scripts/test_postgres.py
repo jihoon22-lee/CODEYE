@@ -173,25 +173,34 @@ def partition(names, parts, weights=None):
     return [sorted(b) for b in bins]
 
 
-def go_shard_plan(env):
-    """Shard name -> (packages, test names or None for every test) for the whole suite."""
+def go_shard_plan(env, only=None):
+    """Shard name -> (packages, test names or None for every test) for the whole suite.
+
+    With only, the plan holds just that shard (and lists only its own package).
+    """
     packages = go_packages(env)
     missing = sorted(set(SPLIT_PACKAGES) - set(packages))
     if missing:
         raise SystemExit(f"split package not in go list ./...: {', '.join(missing)}")
-    plan = {REST_SHARD: ([p for p in packages if p not in SPLIT_PACKAGES], None)}
+    plan = {}
+    if only in (None, REST_SHARD):
+        plan[REST_SHARD] = ([p for p in packages if p not in SPLIT_PACKAGES], None)
     for package, (prefix, parts) in SPLIT_PACKAGES.items():
-        for part, names in enumerate(partition(go_tests(package, env), parts, SLOW_TESTS), start=1):
-            if not names:
-                raise SystemExit(f"{prefix}-{part}: no tests in this part of {package}")
-            plan[f"{prefix}-{part}"] = ([package], names)
+        names = [f"{prefix}-{part}" for part in range(1, parts + 1)]
+        if only is not None and only not in names:
+            continue
+        for name, tests in zip(names, partition(go_tests(package, env), parts, SLOW_TESTS)):
+            if not tests:
+                raise SystemExit(f"{name}: no tests in this part of {package}")
+            if only in (None, name):
+                plan[name] = ([package], tests)
     return plan
 
 
 def go_shard_command(shard, env):
     if shard not in go_shard_names():
         raise SystemExit(f"unknown --go-shard {shard}; one of {', '.join(go_shard_names())}")
-    packages, names = go_shard_plan(env)[shard]
+    packages, names = go_shard_plan(env, only=shard)[shard]
     if names is None:
         print(f"--go-shard {shard}: {len(packages)} packages, every test", flush=True)
         return GO_TEST + packages

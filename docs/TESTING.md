@@ -985,7 +985,7 @@ python3 scripts/offline_smoke.py --pack .codeye/pack/codeye-VERSION-linux-amd64.
 
 ### CI가 실행하는 것
 
-[`.github/workflows/verify.yml`](../.github/workflows/verify.yml)은 PR과 main push에서 아래 작업을 함께 실행한다. 모델 credential·모델 호출·배포가 없고 저장소 권한은 read-only다(A13). Linux 작업은 모두 Go 1.27.4·Python 3.14.4·Node 24.18.0과 `scripts/requirements.txt`, PATH의 PostgreSQL 프로그램을 갖춘다(일부 Go 시험은 PATH의 node·npm·python3가 없으면 skip한다).
+[`.github/workflows/verify.yml`](../.github/workflows/verify.yml)은 PR과 main push에서 아래 작업을 함께 실행한다. 모델 credential·모델 호출·배포가 없고 저장소 권한은 read-only다(A13). 여러 노드 작업을 뺀 Linux 작업은 모두 Go 1.27.4·Python 3.14.4·Node 24.18.0과 `scripts/requirements.txt`, PATH의 PostgreSQL 프로그램을 갖춘다(일부 Go 시험은 PATH의 node·npm·python3가 없으면 skip한다).
 
 | 작업 | 실행 내용 |
 |---|---|
@@ -997,7 +997,7 @@ python3 scripts/offline_smoke.py --pack .codeye/pack/codeye-VERSION-linux-amd64.
 | Windows / Go unit tests (windows-2025) | `go test -count=1 ./...`, `go vet`, CLI 빌드만. DB 통합·smoke·실도구 시험은 없다 |
 | Web / tests and build | `npm ci`, `npm test`, `npm run build`, 빌드한 화면의 외부 주소 검사(`offline_pack.py check-web web/dist`) |
 
-Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 그 합이 전체와 같은지 검사한다. workflow를 읽어 matrix 값을 채운 뒤 다음 중 하나라도 어기면 실패한다. Go race 시험의 모든 부분(`go_shard_names`)과 `test_postgres.py`의 모든 smoke(`SMOKES`)를 Linux 작업 하나가 정확히 한 번 고른다. `scripts/test_*.py`와 `fixtures/cleanup/test_*.py`는 unittest 줄 하나가 정확히 한 번 실행한다. `scripts/*_smoke.py`는 `SMOKES`의 모듈이다. `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다. 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다. matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없다. CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다. 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 확인할 뿐 고른 시험이 skip되지 않았는지는 확인하지 않는다. skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
+Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 그 합이 전체와 같은지 검사한다. workflow를 읽어 matrix 값을 채운 뒤 다음 중 하나라도 어기면 실패한다. Go race 시험의 모든 부분(`go_shard_names`)과 `test_postgres.py`의 모든 smoke(`SMOKES`)를 Linux 작업 하나가 정확히 한 번 고른다. `scripts/test_*.py`와 `fixtures/cleanup/test_*.py`는 unittest 줄 하나가 정확히 한 번 실행한다. `scripts/*_smoke.py`는 `SMOKES`의 모듈이다. `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다. 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다. matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다. CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다. 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 확인할 뿐 고른 시험이 skip되지 않았는지는 확인하지 않는다. skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
 
 CI 러너에는 go vet 말고 분석 도구가 없어 실도구 시험은 skip되고 재생 시험만 돈다. Windows CI의 단위 시험은 Windows 11의 NativeExecutor·DB·전체 플랫폼 수용 시험을 대신하지 않는다.
 

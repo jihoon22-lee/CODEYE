@@ -134,6 +134,27 @@ class WorkflowCoverageTests(unittest.TestCase):
         step_with(flow["jobs"]["linux-contracts"], "validate_bundle")["continue-on-error"] = True
         self.assertProblem(flow, "has continue-on-error")
 
+    def test_work_that_may_not_run_or_fail_is_not_counted(self):
+        flow = workflow()
+        step = step_with(flow["jobs"]["linux-contracts"], "test_doc_ids.py")
+        step["run"] = step["run"].replace("test_doc_ids.py -v", "test_doc_ids.py -v || true")
+        self.assertProblem(flow, "is not a plain")
+        self.assertProblem(flow, "unittest scripts/test_doc_ids.py is run by no Linux job")
+        flow = workflow()
+        step = step_with(flow["jobs"]["linux-contracts"], "go vet")
+        step["run"] = step["run"].replace("go vet ./...", "go vet ./... || true")
+        self.assertProblem(flow, "command go vet ./... is run by no Linux job")
+        flow = workflow()
+        step = step_with(flow["jobs"]["linux-scheduler"], "test_postgres.py")
+        step["run"] += " || true"
+        self.assertProblem(flow, "unrecognized arguments")
+        flow = workflow()
+        step_with(flow["jobs"]["linux-scheduler"], "test_postgres.py")["if"] = "github.event_name == 'push'"
+        self.assertProblem(flow, "runs counted work under a condition")
+        flow = workflow()
+        flow["jobs"]["linux-browser-smokes"]["if"] = "false"
+        self.assertProblem(flow, "a job condition can leave its tests unrun")
+
     def test_unsupported_matrix_forms(self):
         flow = workflow()
         flow["jobs"]["linux-go"]["strategy"]["matrix"]["exclude"] = [{"shard": "review-1"}]
@@ -180,6 +201,16 @@ class GoShardTests(unittest.TestCase):
         with mock.patch.object(test_postgres, "go_packages", return_value=["example/new"]):
             with self.assertRaises(SystemExit):
                 test_postgres.go_shard_plan({})
+
+    def test_one_shard_plan_matches_the_whole_plan(self):
+        listed = ["example/a", "example/b"] + list(test_postgres.SPLIT_PACKAGES)
+        tests = {p: [f"Test{p[-3:]}{i}" for i in range(9)] + ["TestStoredRevisionsOpenUnderChangedRules"]
+                 for p in test_postgres.SPLIT_PACKAGES}
+        with mock.patch.object(test_postgres, "go_packages", return_value=listed), \
+                mock.patch.object(test_postgres, "go_tests", side_effect=lambda p, env: tests[p]):
+            whole = test_postgres.go_shard_plan({})
+            for shard in test_postgres.go_shard_names():
+                self.assertEqual(test_postgres.go_shard_plan({}, only=shard), {shard: whole[shard]})
 
     def test_part_without_tests_fails(self):
         package = next(iter(test_postgres.SPLIT_PACKAGES))

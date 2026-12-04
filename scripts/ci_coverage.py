@@ -60,7 +60,7 @@ SMOKE_COMPANIONS = {"nodes": "web"}
 
 WEB_BUILD = "npm --prefix web run build"
 BROWSER_INSTALL = "playwright install"
-UNITTEST = re.compile(r"^python3? -m unittest discover -s (\S+) -p (\S+)")
+UNITTEST = re.compile(r"^python3? -m unittest discover -s (\S+) -p (\S+)(?: -v)?$")
 MATRIX_REF = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
 
 
@@ -100,6 +100,12 @@ def command_lines(text):
     return lines
 
 
+def counted(line):
+    """Whether line is work this check counts (and so must run unconditionally)."""
+    return (line in REQUIRED_COMMANDS or "scripts/test_postgres.py" in line
+            or "unittest" in line or "ci_coverage.py" in line)
+
+
 def linux_jobs(workflow):
     """(label, job, [command lines]) for each instance of each Linux job."""
     out, problems = [], []
@@ -112,6 +118,8 @@ def linux_jobs(workflow):
             problems.append(f"{job_id}: a matrix job needs fail-fast: false, or one failing part cancels the rest")
         if job.get("continue-on-error"):
             problems.append(f"{job_id}: continue-on-error turns a failure into a pass")
+        if "if" in job:
+            problems.append(f"{job_id}: a job condition can leave its tests unrun")
         for values in instances:
             label = job_id + "".join(f"[{k}={v}]" for k, v in sorted(values.items()))
             lines = []
@@ -123,7 +131,10 @@ def linux_jobs(workflow):
                 text = MATRIX_REF.sub(lambda m: values.get(m.group(1), m.group(0)), str(step["run"]))
                 if "${{" in text and "matrix." in text:
                     problems.append(f"{label}: unresolved matrix value in {text.strip()!r}")
-                lines += command_lines(text)
+                step_lines = command_lines(text)
+                if "if" in step and any(counted(line) for line in step_lines):
+                    problems.append(f"{label}: step {step.get('name', text.strip())!r} runs counted work under a condition")
+                lines += step_lines
             out.append((label, job, lines))
     return out, problems
 
@@ -160,6 +171,8 @@ def problems_of(workflow, script_files, cleanup_files):
             if line in required:
                 required[line].append(label)
             match = UNITTEST.match(line)
+            if "unittest" in line and not match:
+                problems.append(f"{label}: {line!r} is not a plain 'python -m unittest discover -s DIR -p FILE' line")
             if match:
                 directory, pattern = match.group(1).rstrip("/"), match.group(2).strip("'\"")
                 hits = [key for key in unittests if key[0] == directory and fnmatch.fnmatch(key[1], pattern)]
