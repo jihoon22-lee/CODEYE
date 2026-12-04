@@ -129,7 +129,7 @@ func (s *roleStage) contractWitnesses(g codeGroups, docs record.Record) (contrac
 			continue
 		}
 		if s.secretFiles()[e.Path] {
-			s.rec.Limitations = addLim(s.rec.Limitations, limSecretWithheld)
+			s.rec.Limitations = addLim(s.rec.Limitations, s.withheldLim(e.Path))
 			continue
 		}
 		c := candidate{entry: e, inOverview: natural <= roleMaxCodeFiles}

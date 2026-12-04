@@ -219,6 +219,9 @@ type assembleInput struct {
 	// ConfigRejected: a scan root's .gitleaksignore names a path outside
 	// the workspace copy; Linked: a scan root holds a link. Nothing started.
 	ConfigRejected, Linked bool
+	// Read is the read check (A117); nil when the scans did not end so
+	// that it ran.
+	Read *readCheck
 }
 
 // assemble builds the envelope and decides the task outcome.
@@ -262,7 +265,24 @@ func assemble(in assembleInput) obsdoc.Document {
 	for _, s := range in.Scans {
 		results = append(results, s.Result)
 	}
+	if in.Read != nil {
+		// A read check batch gitleaks stopped at its own budget exits; one
+		// the executor had to stop, or whose cleanup is uncertain, fails the
+		// task like a scan.
+		results = append(results, in.Read.Results...)
+	}
 	o.Executions(in.Cancelled, results...)
+	if in.Read != nil {
+		for _, res := range in.Read.Results {
+			if res != nil && !pack.StreamsComplete(res) {
+				o.Fail(domain.TaskFailed, anypack.ReasonOutputTruncated, obsdoc.ExitExecutionError)
+			}
+		}
+		if in.Read.RemoveFailed {
+			lims = append(lims, LimReadCopyNotRemoved)
+			o.Fail(domain.TaskFailed, analysis.ReasonHandlerError, obsdoc.ExitExecutionError)
+		}
+	}
 	switch {
 	case in.Integrity:
 		o.Fail(domain.TaskFailed, anypack.ReasonSnapshotIntegrity, obsdoc.ExitNotRun)
@@ -296,6 +316,16 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	records := 0
 	ordinals := map[string]int{}
+	// seen holds the scans' observations by file, rule and start line, so a
+	// read check report of the same match adds nothing; ends are their end
+	// lines. A match whose last line crosses a cut of the scans is reported
+	// there ending on its first line: the read check's fuller range replaces
+	// it (A117 4).
+	seen := map[string][]int{}
+	ends := map[int]int{}
+	place := func(file, rule string, start int) string {
+		return file + "\x00" + rule + "\x00" + strconv.Itoa(start)
+	}
 	for _, s := range in.Scans {
 		res := s.Result
 		if res == nil {
@@ -358,6 +388,9 @@ func assemble(in assembleInput) obsdoc.Document {
 				RuleID: f.Rule, Category: "security", RawMessage: msg, Path: pathPtr, Location: loc, LocationState: state, Related: []obsdoc.Related{},
 				RawRef: obsdoc.RawRef{Execution: s.Exec, Stream: "stdout", StreamSHA256: stdoutSHA, RecordIndex: f.Index, ByteStart: f.ByteStart, ByteEnd: f.ByteEnd},
 				Unit:   file})
+			k := place(file, f.Rule, f.StartLine)
+			seen[k] = append(seen[k], len(doc.Observations)-1)
+			ends[len(doc.Observations)-1] = f.EndLine
 		}
 		if dropped > 0 {
 			doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: s.Exec, Kind: "result_outside_snapshot", Unit: s.Root,
@@ -365,26 +398,130 @@ func assemble(in assembleInput) obsdoc.Document {
 			o.Fail(domain.TaskFailed, ReasonOutsideSnapshot, obsdoc.ExitExecutionError)
 		}
 	}
-	// processed_paths are claimed fail-closed: only non-empty valid UTF-8
-	// text without NUL bytes outside the default allowlist, which gitleaks
-	// reads and scans. Binary content it may skip by type is not claimed.
+	// Reports of the read check beyond the scans' observations of the same
+	// match (a match across a cut of the scans, A117 4) become observations
+	// of their own, in path, line and rule order after the scans'.
+	var extra []readHit
+	if in.Read != nil {
+		for _, f := range in.Read.Files {
+			if !f.Allowlisted {
+				extra = append(extra, f.Hits...)
+			}
+		}
+	}
+	sort.Slice(extra, func(a, b int) bool {
+		x, y := extra[a], extra[b]
+		if x.Path != y.Path {
+			return x.Path < y.Path
+		}
+		if x.StartLine != y.StartLine {
+			return x.StartLine < y.StartLine
+		}
+		if x.EndLine != y.EndLine {
+			return x.EndLine < y.EndLine
+		}
+		if x.Rule != y.Rule {
+			return x.Rule < y.Rule
+		}
+		if x.Exec != y.Exec {
+			return x.Exec < y.Exec
+		}
+		return x.Index < y.Index
+	})
+	for _, h := range extra {
+		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) {
+			continue
+		}
+		replace := -1
+		if k := place(h.Path, h.Rule, h.StartLine); len(seen[k]) > 0 {
+			i := seen[k][0]
+			seen[k] = seen[k][1:]
+			if h.EndLine <= ends[i] {
+				continue
+			}
+			replace = i
+		}
+		msg := Message(h.Rule)
+		pos := h.Path + ":" + strconv.Itoa(h.StartLine) + ":0"
+		end := h.Path + ":" + strconv.Itoa(h.EndLine) + ":0"
+		tuple := strings.Join([]string{h.Path, h.Rule, pos, end, msg}, "\x00")
+		ord := ordinals[tuple]
+		ordinals[tuple]++
+		pathPtr, loc, state := in.Resolver.Resolve(h.Path, h.StartLine, h.EndLine, 0, 0)
+		ob := obsdoc.Observation{ID: obsdoc.ObservationID(AnalyzerID, anypack.ModuleDir, h.Path, h.Rule, pos, end, msg, ord),
+			RuleID: h.Rule, Category: "security", RawMessage: msg, Path: pathPtr, Location: loc, LocationState: state, Related: []obsdoc.Related{},
+			RawRef: obsdoc.RawRef{Execution: h.Exec, Stream: "stdout", StreamSHA256: h.StreamSHA256, RecordIndex: h.Index, ByteStart: h.ByteStart, ByteEnd: h.ByteEnd},
+			Unit:   h.Path}
+		if replace >= 0 {
+			doc.Observations[replace] = ob
+			continue
+		}
+		doc.Observations = append(doc.Observations, ob)
+	}
+	// processed_paths are claimed fail-closed. With the read check (A117)
+	// they are the files it showed read and did not flag; without one
+	// (the scans did not end, so the task fails) the non-empty valid UTF-8
+	// text without NUL bytes outside the default allowlist.
 	units := map[string]int{}
 	processed := []string{}
+	proven := 0
 	for _, f := range in.Files {
+		var rf *readFile
+		if in.Read != nil {
+			rf = in.Read.Files[f.Path]
+		}
 		switch {
 		case f.Size != nil && *f.Size == 0:
 			units[UnitEmpty]++
-		case Allowlisted(f.Path):
+		case in.Text[f.Path] != anypack.TextUTF8 && Allowlisted(f.Path):
 			units[UnitAllowlisted]++
 		case in.Text[f.Path] != anypack.TextUTF8:
 			units[UnitNotText]++
+		case in.Read == nil && Allowlisted(f.Path):
+			units[UnitAllowlisted]++
+		case in.Read == nil:
+			units[UnitScannedText]++
+			processed = append(processed, f.Path)
+		case rf == nil:
+			units[UnitNotShownRead]++
+		case rf.State != "":
+			units[rf.State]++
+		case rf.Allowlisted && len(rf.Hits) > 0:
+			proven++
+			units[UnitFlaggedAllowlist]++
+		case rf.Allowlisted:
+			proven++
+			units[UnitScreenedAllowlist]++
+			processed = append(processed, f.Path)
 		default:
+			proven++
 			units[UnitScannedText]++
 			processed = append(processed, f.Path)
 		}
 	}
 	if units[UnitNotText] > 0 {
 		lims = append(lims, LimBinaryNotClaimed)
+	}
+	if in.Read != nil {
+		doc.Target.Properties[PropReadProof] = ReadProofMarkedPieces
+		doc.Target.Properties[PropPieceOverlap] = strconv.Itoa(pieceOverlap)
+		for _, u := range []string{UnitNotShownRead, UnitLineTooLong, UnitNameUnscreenable, UnitReadTimeBudget, UnitReadSizeBudget, UnitReadFailed} {
+			if units[u] > 0 {
+				lims = append(lims, LimFilesNotShownRead)
+				break
+			}
+		}
+		if units[UnitFlaggedAllowlist] > 0 {
+			lims = append(lims, LimAllowlistFlagged)
+		}
+		if in.Read.Split {
+			lims = append(lims, LimPiecesRead)
+		}
+		if proven == 0 && len(in.Read.Files) > 0 && !o.Failed() {
+			// No text file was shown read: the scan is not a screen, and
+			// the task fails as any unusable secrets result does.
+			o.Fail(domain.TaskFailed, LimFilesNotShownRead, obsdoc.ExitExecutionError)
+		}
 	}
 	doc.Coverage.Units = units
 	doc.Coverage.FilesSkipped = units[UnitEmpty] + units[UnitAllowlisted]

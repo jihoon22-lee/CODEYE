@@ -89,6 +89,10 @@ const (
 	RemovedWithheldNotInSnapshot = "not_in_snapshot"
 	// RemovedWithheldSecretFile: the secrets analysis withheld the file.
 	RemovedWithheldSecretFile = "secret_file"
+	// RemovedWithheldNotSecretScanned: the secrets analyzer did not show it
+	// read the head file (A117), so the review withholds it; nothing was
+	// detected there.
+	RemovedWithheldNotSecretScanned = "not_secret_scanned"
 	// RemovedWithheldNotSource: the base path is not source or not a safe
 	// path.
 	RemovedWithheldNotSource = "not_source"
@@ -112,7 +116,7 @@ const (
 )
 
 var removedWithheldReasons = []string{RemovedWithheldDeleted, RemovedWithheldNotInSnapshot, RemovedWithheldSecretFile, RemovedWithheldNotSource,
-	RemovedWithheldCredential, RemovedWithheldHighEntropy, RemovedWithheldBaseSecret, RemovedWithheldBaseNotScanned, RemovedWithheldRepositorySettings}
+	RemovedWithheldCredential, RemovedWithheldHighEntropy, RemovedWithheldBaseSecret, RemovedWithheldBaseNotScanned, RemovedWithheldRepositorySettings, RemovedWithheldNotSecretScanned}
 
 // Why the merge-base text of files was not scanned
 // (BaseScanRef.NotScannedReasons; the node's codes,

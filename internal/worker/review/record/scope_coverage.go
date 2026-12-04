@@ -9,14 +9,17 @@ import (
 const (
 	// MaxSourceBytes bounds snapshot files read by the model-input pipeline
 	// and consequently bounds the number of lines in a non-empty file.
-	MaxSourceBytes        = 512 << 10
-	ScopeReasonWithheld   = "secret_file_withheld"
-	ScopeReasonUnreadable = "source_file_unreadable"
-	ScopeReasonTooLarge   = "source_file_too_large"
-	ScopeReasonEmpty      = "source_file_empty"
-	ScopeReasonLineLimit  = "review_line_input_limit"
-	ScopeReasonSlotLimit  = "review_slice_limit"
-	ScopeReasonBlankRange = "source_blank_range"
+	MaxSourceBytes      = 512 << 10
+	ScopeReasonWithheld = "secret_file_withheld"
+	// ScopeReasonNotSecretScanned: the secrets analyzer did not show it
+	// read the file (A117); nothing was detected there.
+	ScopeReasonNotSecretScanned = "source_file_not_secret_scanned"
+	ScopeReasonUnreadable       = "source_file_unreadable"
+	ScopeReasonTooLarge         = "source_file_too_large"
+	ScopeReasonEmpty            = "source_file_empty"
+	ScopeReasonLineLimit        = "review_line_input_limit"
+	ScopeReasonSlotLimit        = "review_slice_limit"
+	ScopeReasonBlankRange       = "source_blank_range"
 )
 
 func validateCoverageScope(d ScopeDoc, want Expect, pullRequest bool) error {
@@ -91,7 +94,7 @@ func validateCoverageScope(d ScopeDoc, want Expect, pullRequest bool) error {
 				return invalid("excluded scope file window")
 			}
 			if f.State == FileNotPlanned && f.Reason != ScopeReasonSlotLimit && f.Reason != ScopeReasonLineLimit ||
-				f.State == FileWithheld && (f.Reason != ScopeReasonWithheld || f.TotalLines != 0) ||
+				f.State == FileWithheld && (f.Reason != ScopeReasonWithheld && f.Reason != ScopeReasonNotSecretScanned || f.TotalLines != 0) ||
 				f.State == FileUnreadable && (!slices.Contains([]string{ScopeReasonTooLarge, ScopeReasonUnreadable, ScopeReasonEmpty}, f.Reason) || f.TotalLines != 0) ||
 				!slices.Contains([]string{FileWithheld, FileUnreadable, FileNotPlanned}, f.State) ||
 				(f.State == FileNotPlanned) != (listIndex == 1) || (listIndex == 1 && f.TotalLines == 0) {

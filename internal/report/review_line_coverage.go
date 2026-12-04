@@ -371,7 +371,7 @@ func validateLedgerLines(l *ReviewLedger, x *rules) error {
 		if row == nil || domain.ValidateEvidencePath(f.Path) != nil || x.built() && x.sourceKind(f.Path) == "" || f.Path <= prev || f.Remaining == nil ||
 			f.ReviewedLines < 0 || f.ReviewedLines > f.SentLines || f.SentLines > f.TotalLines || f.TotalLines > record.MaxSourceBytes ||
 			(f.TotalLines == 0) != (f.Reason != "") ||
-			(f.Reason != "" && !slices.Contains([]string{record.ScopeReasonWithheld, record.ScopeReasonUnreadable, record.ScopeReasonEmpty, record.ScopeReasonTooLarge}, f.Reason)) {
+			(f.Reason != "" && !slices.Contains([]string{record.ScopeReasonWithheld, record.ScopeReasonNotSecretScanned, record.ScopeReasonUnreadable, record.ScopeReasonEmpty, record.ScopeReasonTooLarge}, f.Reason)) {
 			return invalidf("review ledger file %s", f.Path)
 		}
 		prev = f.Path

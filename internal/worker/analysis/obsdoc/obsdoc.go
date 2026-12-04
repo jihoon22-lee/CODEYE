@@ -155,6 +155,33 @@ const (
 // fixed templates without secret material (docs/ANALYZERS.md).
 func (a Analyzer) IsSecrets() bool { return a.Purpose == PurposeSecrets }
 
+// Read proof of a secrets envelope (target.properties, A117): with
+// PropReadProof = ReadProofMarkedPieces, coverage.processed_paths are the
+// files the analyzer showed it read whole (and its screen did not flag),
+// and the review withholds the other non-empty files of the task's scope.
+const (
+	PropReadProof         = "read_proof"
+	ReadProofMarkedPieces = "marked_pieces"
+)
+
+// Screening limitations of a secrets envelope's read check (A117): facts
+// about how the platform screened the model input, not about the code. They
+// stay in the envelope, the review records' screening data and the report,
+// and never in a model request's tool limitations, so a project in which
+// no file is newly withheld keeps its request bytes.
+var ScreeningLimitations = []string{"default_allowlist_files_flagged", "files_not_shown_read", "large_files_read_in_pieces", "read_copy_not_removed"}
+
+// ScreeningLimitation reports a code of ScreeningLimitations.
+func ScreeningLimitation(code string) bool {
+	return slices.Contains(ScreeningLimitations, code)
+}
+
+// ReadProven reports a secrets envelope whose processed_paths are shown
+// read (PropReadProof).
+func (d Document) ReadProven() bool {
+	return d.Analyzer.IsSecrets() && d.Target.Properties[PropReadProof] == ReadProofMarkedPieces
+}
+
 // Component is a versioned adapter or parser implementation.
 type Component struct {
 	ID      string `json:"id"`

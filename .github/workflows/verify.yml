@@ -55,6 +55,16 @@ jobs:
           python -m pip install -r scripts/requirements.txt
           pg_config --version
           echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      # The real-tool gitleaks tests (CODEYE_TEST_GITLEAKS) are in the
+      # packages shard. gitleaks 8.30.1 is built from its module, which the
+      # go command checks against the Go checksum database, with the version
+      # string its release builds carry; the step fails on any other version.
+      - name: Install the pinned gitleaks for its real-tool tests
+        if: matrix.shard == 'packages'
+        run: |
+          go install -ldflags "-X github.com/zricethezav/gitleaks/v8/version.Version=v8.30.1" github.com/zricethezav/gitleaks/v8@v8.30.1
+          test "$("$(go env GOPATH)/bin/gitleaks" version)" = "v8.30.1"
+          echo "CODEYE_TEST_GITLEAKS=$(go env GOPATH)/bin/gitleaks" >> "$GITHUB_ENV"
       - name: Go race tests of this shard on a throwaway PostgreSQL
         run: python scripts/test_postgres.py --go-shard ${{ matrix.shard }}
 
