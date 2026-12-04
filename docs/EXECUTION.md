@@ -502,7 +502,29 @@ claim 응답의 job:
 - `recovery_required` run은 자동으로 다시 `queued`가 되거나 다른 노드에 배정되지 않는다.
 - 소유 노드가 `confirmed` 정리 결과(heartbeat `cleanup_reports` 또는 `/cleanup`)를 보고하면 attempt는 `released`, run은 `failed`가 되고 예약을 해제한다. `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
 - 네트워크 분할에서 이전 프로세스가 실제로 살아 있을 수 있다. fencing은 데이터 게시를 막을 뿐 OS 실행을 멈추지 않는다. 읽기 전용 검사도 중복 자원 비용이 생길 수 있다. 부작용이 있을 수 있는 build·test는 종료 증거가 없으면 `recovery_required`에서 운영자 판단이나 노드 복귀를 기다린다. 분할된 에이전트는 자기 watchdog(lease − 여유 = 20초)으로 작업을 먼저 멈추고, 연결이 돌아오면 정리 보고로 run을 `failed`로 끝낸다.
-- 노드가 돌아오지 않으면(사망·철회·복원 fence) 사람이 정리를 확인한다. `POST /runs/{id}/recover`(`{"cleanup_confirmed": true}`, 프로젝트 실행 권한) 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 풀고 run을 `failed`로 바꾼 뒤(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`, 감사 `run.recovery_confirmed`) [다시 시도](API.md#다시-시도) 규칙으로 다시 넣는다. 확인 없이 시간이 지났다는 이유로 정리를 깨끗하다고 보지 않는다(A48). 확인하기 전에 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다.
+- 노드가 돌아오지 않으면(사망·철회·복원 fence) 사람이 정리를 확인한다. `POST /runs/{id}/recover`(`{"cleanup_confirmed": true}`, 프로젝트 실행 권한) 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 풀고 run을 `failed`로 바꾼 뒤(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`, 감사 `run.recovery_confirmed`) [다시 시도](API.md#다시-시도) 규칙으로 다시 넣는다. 확인 없이 시간이 지났다는 이유로 정리를 깨끗하다고 보지 않는다(A48). 확인하기 전에 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다. 확인은 controller에 기록되고 그 attempt를 돌린 노드가 알게 된다([운영자 복구 확인을 노드가 알게 하는 길](#운영자-복구-확인을-노드가-알게-하는-길), A110).
+
+### 운영자 복구 확인을 노드가 알게 하는 길
+
+운영자의 복구 확인(`codeye run recover`, `POST /runs/{id}/recover`)은 controller의 attempt를 닫지만, 그 attempt를 돌린 노드의 journal은 정리가 확인되지 않은 채 끝난 attempt를 계속 `awaiting_operator`로 보호한다([운영](OPERATIONS.md#보존-정리)). 그 보호를 끝내는 길은 새 엔드포인트가 아니라 노드 heartbeat의 필드 둘이다(A110).
+
+1. **기록.** `ConfirmRecovery`가 attempt를 `released`·`confirmed`로 옮기는 같은 트랜잭션에서 `attempt_operator_recoveries` 행 하나를 쓴다. 행은 attempt를 돌린 노드·worker·lease epoch(fencing 값)와 확인 시각을 적고, `node_state`는 `pending`이다. 이 표의 값은 노드가 보고한 상태이고 `attempts.cleanup_state`는 바꾸지 않는다. 프로젝트를 지우는 작업은 이 표의 행도 지운다.
+2. **제안.** 노드 heartbeat 응답의 `operator_recoveries`(attempt·node·worker·lease epoch·확인 시각, 한 응답에 최대 100개, 오래된 것부터)가 그 노드의 확인을 담는다. 노드가 답할 때까지 매 응답에 오므로 오프라인이던 노드는 돌아오는 첫 heartbeat에서 받는다. `acknowledged`·`rejected`로 답한 것은 다시 오지 않고, `recovery_processes_alive`·`unverifiable`로 답한 것은 1분 뒤 다시 온다. 그래서 목록은 기록의 길이가 아니라 아직 닫히지 않은 확인의 수만큼 자란다.
+3. **노드의 확인.** 노드는 다음을 모두 확인한 뒤에만 journal에 `operator_confirmed` 기록을 남긴다. 하나라도 어긋나면 아무것도 쓰지 않는다.
+   - 제안의 node가 자기 신원이고, attempt가 자기 journal에 있고, journal의 worker와 lease epoch가 제안과 같다(`node_mismatch`·`unknown_attempt`·`worker_mismatch`·`epoch_mismatch`로 `rejected`. 최종이다). 제안은 인증된 heartbeat 응답으로만 온다.
+   - attempt가 끝났다. 아직 끝나지 않았으면 `unverifiable`(`attempt_not_finished`)이고 다시 온다. 만료된 lease로 `recovery_required`가 된 뒤에도 노드가 그 attempt를 실행 중일 수 있기 때문이다.
+   - journal이 그 attempt에 기록한 프로세스(pid와 시작 시각)가 살아 있지 않고, 그 process group에 남은 구성원이 없다. 하나라도 살아 있으면 닫지 않고 `recovery_processes_alive`와 수를 답하며 보호는 그대로다. pid가 같지만 시작 시각이 다르면(재사용) 그 프로세스는 이 attempt의 것이 아니다. group leader가 재사용되었으면 원래 group은 비어 있다(커널은 group이 남은 번호를 재사용하지 않는다). 프로세스 정보를 읽을 수 없으면 `unverifiable`(`process_identity_unsupported`·`process_table_unreadable`)이다. 이 경로는 프로세스에 신호를 보내지 않는다.
+   - 확인 방식은 답의 `verification`이다. `identity_and_group`(식별 정보와 group을 모두 봄), `identity_only`(group을 볼 수 없는 플랫폼: Windows에서는 식별 정보만 읽고 job object의 후손은 볼 수 없다), `no_identity_recorded`(journal에 프로세스 기록이 없음. 이전 에이전트가 압축하며 버린 경우도 같다), `already_confirmed`(노드 자신의 확인이나 앞선 운영자 확인이 이미 닫음).
+4. **journal.** `operator_confirmed` 기록은 한 줄 fsync 추가다. 그 attempt의 cleanup 상태가 `operator_confirmed`(노드 자신의 `confirmed`와 다른 값이라 누가 확인했는지 구분된다)가 되고 보호가 끝난다. 같은 확인을 다시 받거나, 받은 뒤 기록하기 전에 에이전트가 죽었다 다시 받아도 한 기록으로 수렴한다. 닫는 기록은 압축이 보존한다. 닫힌 attempt는 작업 사본이 남아 있거나 답이 controller에 닿기 전까지 압축 뒤에도 남고(그 사이 운영자가 사본을 손으로 지우고 에이전트가 재시작해도 다음 제안에 `acknowledged`로 답하도록), 답이 닿은 heartbeat 뒤에 `operator_acked`가 적히면 사본이 없는 attempt는 압축이 버린다. 정리를 기다리는 attempt는 압축 뒤에도 프로세스 기록을 유지한다. 그래야 확인 시점의 검사가 대상을 잃지 않는다.
+5. **답.** 노드는 결과를 다음 heartbeat 요청의 `operator_recovery_results`에 싣는다(메모리에만 두고 요청이 성공하면 버린다. 잃어도 controller가 다시 제안하고 노드는 journal에서 같은 답을 만든다). controller는 답을 그 노드의 행에만 기록한다. 다른 노드의 답, 이미 `acknowledged`·`rejected`인 행의 답, 형식이 틀린 답은 반영하지 않는다(형식 오류는 422).
+6. **끝은 보호의 끝뿐이다.** 닫아도 아무것도 지우지 않는다. 작업 사본(`ws-<attempt>`)과, 더 기다리는 attempt가 없으면 digest 없는 snapshot 사본·은퇴한 디렉터리는 보통 규칙(나이, `apply`)으로만 지워진다. `report` 방식과 `codeye cleanup` 목록은 그것들을 "남김"이 아니라 `operator_confirmed`로 풀린 지울 수 있는 것으로 센다.
+
+**버전 차이.** 새 필드는 모두 선택이다. 이전 에이전트는 응답의 `operator_recoveries`를 읽지 않고 이전처럼 보호를 유지한다. 새 에이전트는 제안이 온 뒤에만 `operator_recovery_results`를 보내므로 이전 controller(제안하지 않음)에는 보내지 않는다. 이전 controller와 새 에이전트는 이전처럼 동작한다.
+
+**한계.**
+- 운영자의 확인은 프로세스가 없다는 증거가 아니다. 노드의 검사는 journal이 기록한 프로세스만 본다. 기록에 없는 프로세스, 이전 에이전트가 압축하며 버린 기록, 다른 process group으로 빠져나간 후손은 보지 못한다. 재부팅 뒤 같은 번호의 다른 group이 있으면 `recovery_processes_alive`로 남을 수 있다. 에이전트 로그의 `operator_recovery_processes_alive`가 pid/pgid를 남기고, 그때는 pid/pgid로 그 프로세스가 이 attempt의 것이 아닌지 보고, 아니라면 [운영](OPERATIONS.md#운영자-복구-확인)대로 사본을 손으로 지운다(보호가 풀리지 않으므로 `codeye cleanup`은 그 사본을 남긴다).
+- 노드가 철회되었거나 에이전트가 교체되어 이전 상태가 `agent.retired-*`로 옮겨졌으면 그 journal은 메시지를 받을 수 없다. 운영자가 `codeye cleanup --close-recovered-attempt ATTEMPT_ID`로 같은 검사를 하고 그 디렉터리의 journal에 같은 기록을 남긴다(controller의 확인 기록과 대조하며, 에이전트가 실행 중이면 거부한다).
+- 프로젝트 구성원도 `POST /runs/{id}/recover`로 확인할 수 있으므로(프로젝트 실행 권한), 그 확인이 가져오는 것은 그 attempt 사본의 보호가 끝나는 것뿐이다.
 
 ### 장애 처리
 

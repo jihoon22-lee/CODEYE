@@ -510,13 +510,24 @@ func TestOperatorRecoveryRecycledPidAndUnsupportedPlatform(t *testing.T) {
 	offer := func(id string) nodeproto.OperatorRecovery {
 		return nodeproto.OperatorRecovery{AttemptID: id, NodeID: node, WorkerID: j.Attempts[id].WorkerID, LeaseEpoch: 1}
 	}
-	// pid alive with another start time, and the process group is the live
-	// sleep's own group: the kernel cannot recycle a pid whose group still
-	// has members, so a real recycled pid never has one. The test therefore
-	// points the group at a pgid nobody has.
-	j.With(func(j *Journal) { j.Attempts[reused].Procs[1].PGID = 1 << 22 })
+	// The pid is alive with another start time and is the leader of the
+	// recorded group (pgid == pid): the group is listed nowhere, because the
+	// kernel does not recycle a pid whose group still has members. (The test
+	// process has the sleeper's pid and a live group on purpose: skipping is
+	// what makes it acknowledged.)
 	if res := ConfirmOperatorRecovery(j, node, offer(reused), nil); res.State != nodeproto.RecoveryAcknowledged || res.Verification != nodeproto.VerifiedIdentityAndGroup {
 		t.Fatalf("recycled pid: %+v", res)
+	}
+	// A recycled pid that was not the group's leader says nothing about the
+	// recorded group: the group is listed, and the sleeper in it is alive.
+	other := domain.NewID()
+	for _, r := range mk(other, os.Getpid(), 1, self) {
+		if err := j.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res := ConfirmOperatorRecovery(j, node, offer(other), nil); res.State != nodeproto.RecoveryProcessesAlive || res.ProcessesAlive != 1 {
+		t.Fatalf("recycled non-leader pid: %+v", res)
 	}
 	// A recorded process without a process group (a job object) is gone but its
 	// descendants could not be checked: closed, and said so.

@@ -24,7 +24,11 @@ import (
 // operator, or unknown to the journal); a snapshot copy without a digest
 // while an attempt awaits the operator; a retired agent directory whose
 // journal does not show every attempt confirmed; a directory that cannot be
-// read. Also never removed: a snapshot copy while
+// read. An attempt an operator confirmed and the node closed in its journal
+// (operator_confirmed, operator_recovery.go) no longer keeps anything: its
+// working copy, and the undigested snapshot copies while no other attempt
+// awaits, go by the same rules and are counted as released
+// (<kind>_operator_confirmed). Also never removed: a snapshot copy while
 // any attempt runs on this agent (its copy is not named anywhere a sweep
 // could check, so all are kept: detail snapshots_kept_busy); a snapshot copy
 // the controller says an unfinished run still needs (snapshots_kept_needed).
