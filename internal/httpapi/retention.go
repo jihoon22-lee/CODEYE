@@ -253,7 +253,7 @@ func ViewRetention(o postgres.RetentionOverview) RetentionView {
 	for _, n := range o.Nodes {
 		v.Nodes = append(v.Nodes, ViewSweep(n))
 	}
-	v.OperatorRecoveriesOpen, v.OperatorRecoveries = o.OperatorRecoveriesOpen, operatorRecoveryViews(o.OperatorRecoveriesItems)
+	v.OperatorRecoveriesOpen, v.OperatorRecoveries = o.OperatorRecoveriesOpen, operatorRecoveryViews(o.OperatorRecoveriesItems, true)
 	return v
 }
 

@@ -356,7 +356,7 @@ func (s *Server) streamRunEvents(q *request) {
 			if st.err != nil {
 				return
 			}
-			st.send("run.view", nil, runViewOf(view))
+			st.send("run.view", nil, runViewOf(view, q.session.IsAdmin))
 			st.flush()
 			lastWrite = time.Now()
 		}

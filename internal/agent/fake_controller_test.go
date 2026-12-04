@@ -55,6 +55,45 @@ type fakeController struct {
 	keepSnapshots map[string]bool
 	released      []string
 	sweepCh       chan nodeproto.RetentionSweepReport
+	// recoveryOffers are the operator confirmations the fake offers in every
+	// heartbeat response until the node's answer is final (acknowledged or
+	// rejected), as the controller does; recoveryAnswers keeps each answer
+	// in the order received.
+	recoveryOffers  []nodeproto.OperatorRecovery
+	recoveryAnswers map[string][]nodeproto.OperatorRecoveryResult
+	// noRecoveryField makes the fake behave as a controller that predates the
+	// field: it rejects a heartbeat that carries it.
+	noRecoveryField bool
+}
+
+// offerRecovery adds a confirmation to offer (an empty NodeID is the fake's own, filled in when offered).
+func (f *fakeController) offerRecovery(o nodeproto.OperatorRecovery) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.recoveryOffers = append(f.recoveryOffers, o)
+}
+
+// recoveryHistory returns the answers received for the attempt.
+func (f *fakeController) recoveryHistory(attempt string) []nodeproto.OperatorRecoveryResult {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]nodeproto.OperatorRecoveryResult(nil), f.recoveryAnswers[attempt]...)
+}
+
+// waitRecoveryAnswer waits for an answer in state for the attempt.
+func (f *fakeController) waitRecoveryAnswer(t *testing.T, attempt, state string) nodeproto.OperatorRecoveryResult {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, r := range f.recoveryHistory(attempt) {
+			if r.State == state {
+				return r
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no %s answer for %s; got %+v", state, attempt, f.recoveryHistory(attempt))
+	return nodeproto.OperatorRecoveryResult{}
 }
 
 type fakeAttempt struct {
@@ -235,11 +274,33 @@ func (f *fakeController) nodeHeartbeat(w http.ResponseWriter, r *http.Request, n
 	}
 	f.hbCount++
 	f.lastHB = req
+	if f.noRecoveryField && len(req.OperatorRecoveryResults) > 0 {
+		fail(w, 400, "INVALID_REQUEST")
+		return
+	}
+	if f.recoveryAnswers == nil {
+		f.recoveryAnswers = map[string][]nodeproto.OperatorRecoveryResult{}
+	}
+	for _, r := range req.OperatorRecoveryResults {
+		f.recoveryAnswers[r.AttemptID] = append(f.recoveryAnswers[r.AttemptID], r)
+	}
 	f.workers = map[string]string{}
 	for _, ow := range req.ObservedWorkers {
 		f.workers[ow.ID] = ow.State
 	}
 	resp := nodeproto.NodeHeartbeatResponse{ServerTime: time.Now().UTC(), Commands: []nodeproto.Command{}, CleanupResults: []nodeproto.CleanupResult{}}
+	for _, o := range f.recoveryOffers {
+		final := false
+		for _, r := range f.recoveryAnswers[o.AttemptID] {
+			final = final || r.State == nodeproto.RecoveryAcknowledged || r.State == nodeproto.RecoveryRejected
+		}
+		if o.NodeID == "" {
+			o.NodeID = f.nodeID
+		}
+		if !final {
+			resp.OperatorRecoveries = append(resp.OperatorRecoveries, o)
+		}
+	}
 	for _, c := range f.commands {
 		if c.Sequence > req.LastCommandSequence || f.resendAll {
 			resp.Commands = append(resp.Commands, c)
