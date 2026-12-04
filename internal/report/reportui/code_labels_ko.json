@@ -196,6 +196,7 @@
     "go_mod_unreadable": "go.mod를 읽지 못함 (실패)",
     "go_module_missing": "Go 소스는 있으나 분석할 수 있는 go.mod 모듈을 찾지 못함 (구성 오류, 0건 통과 아님)",
     "go_module_unavailable": "go.mod를 해석하지 못하거나 스냅샷 밖을 가리키는 replace가 있어 실행하지 않음 (미지원, 0건 통과 아님)",
+    "go_modules_not_cached": "의존성 받기를 하지 않는 노드의 Go 모듈 캐시에 go.sum이 가리키는 모듈이 없어 분석하지 못함 — 의존성 받기를 켜거나 모듈 캐시를 채워야 함 (미지원, 0건 통과 아님)",
     "go_packages_unavailable": "errcheck가 검사한 Go 패키지·파일이 하나도 없음 (미지원, 0건 통과 아님)",
     "go_sum_incomplete": "go.sum에 빠진 항목이 있어 오프라인 분석기가 그 모듈을 확인할 수 없음",
     "go_version_untested": "노드의 Go toolchain 버전이 CODEYE가 시험한 버전이 아님 (참고, 결과 신뢰 범위가 확인되지 않음)",

@@ -52,10 +52,15 @@ type Job struct {
 	// fetch_dependencies choice and the node operator's switch,
 	// docs/ARCHITECTURE.md#의존성-준비). Without it no dependency task is planned.
 	AllowDependencyFetch bool
-	RunID, AttemptID     string
-	Epoch                int64
-	Profile              string
-	Scope                domain.Scope
+	// GoModuleFacts are the digests of the offline module facts the worker
+	// recorded with the analysis inputs (govet.ModuleFacts), keyed by Go
+	// module directory. nil when the inputs were not recorded: a missing
+	// module then stays a failure (docs/ANALYZERS.md#받기를-끈-노드의-없는-모듈).
+	GoModuleFacts    map[string]string
+	RunID, AttemptID string
+	Epoch            int64
+	Profile          string
+	Scope            domain.Scope
 	// Snapshot.SnapshotDir is read-only; Snapshot.WorkspaceDir is a fresh
 	// writable clone for this attempt. Snapshot.Digest is the manifest digest.
 	Snapshot source.Snapshot
