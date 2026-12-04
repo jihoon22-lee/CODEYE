@@ -137,3 +137,29 @@ func TestPullRequestSectionCountsSentFilesOnlyWithModelCalls(t *testing.T) {
 		t.Fatalf("no calls: review %+v", s.Review)
 	}
 }
+
+// A folded finding's relation is the survivor's own: folding compares the
+// lines the two findings narrowed their citations to and needs only an
+// overlap, so a finding it folded may reach other lines. The survivor takes
+// the relation of its own locations, the merged entry carries none, and a
+// removed-line citation makes the survivor a changed-lines finding whose
+// place stays its own current code.
+func TestChangeRelationOfAFoldedFinding(t *testing.T) {
+	pin := testPin(domain.PullRequestFile{Path: "a.go", Status: "modified", LinesKnown: true, Lines: [][2]int{{10, 12}}})
+	survivor := Finding{ID: "review_investigate_1", Locations: []Location{{Path: "a.go", StartLine: 20, EndLine: 22}},
+		MergedFindings: []MergedFinding{{ID: "review_s001_investigate_1", Evidence: []MergedEvidence{{ID: "e", Kind: "code", Location: &Location{Path: "a.go", StartLine: 10, EndLine: 22}}}}}}
+	r := &Report{Findings: []Finding{survivor}}
+	change := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
+	s := pullRequestSection(r, pin, nil, nil, false, change)
+	if r.Findings[0].ChangeRelation != RelationInChangedFile || s.Findings.ChangedFileOtherLines != 1 || len(s.Items) != 0 {
+		t.Fatalf("relation %q section %+v", r.Findings[0].ChangeRelation, s.Findings)
+	}
+	r.Findings[0].Evidence = []Evidence{{ID: "rm", Kind: EvidenceRemoved, Removed: &RemovedLines{Path: "a.go", StartLine: 30, EndLine: 31, DiffSHA256: strings.Repeat("a", 64)}}}
+	s = pullRequestSection(r, pin, nil, nil, false, change)
+	if r.Findings[0].ChangeRelation != RelationOnChangedLines || s.Findings.ChangedLines != 1 || len(s.Items) != 1 || s.Items[0].Path != "a.go" || s.Items[0].Line != 20 {
+		t.Fatalf("relation %q items %+v", r.Findings[0].ChangeRelation, s.Items)
+	}
+	if s := pullRequestSection(r, pin, nil, nil, false, nil); s.Change != nil {
+		t.Fatal("a report without the change scope has a change block")
+	}
+}

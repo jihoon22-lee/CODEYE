@@ -240,6 +240,18 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 - 요약: 종합 절 첫 문단 뒤에 pull request 번호와 브랜치·SHA, 모델에 보낸 변경 파일 수, 검토하지 않은 삭제 파일, snapshot에 없는 변경 파일, 목록이 잘렸는지, 나눈 기준, 변경 부분과 기존 부분의 수를 적고, 변경 파일을 먼저 검토했으며 저장소의 나머지는 같은 깊이로 검토하지 않았을 수 있다고 적는다. 한계 노트 `pull_request_focus`가 같은 뜻이다.
 - 코드 미포함 내보내기에도 절이 그대로 있다(경로·줄·수·SHA만 담는다). 비교는 이 절을 읽지 않는다. 기본 기준이 같은 pull request의 이전 run이기 때문이다([기본 기준](#기본-기준)).
 
+#### 변경 범위
+
+builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적는다([PR 변경 내용](REVIEW.md#pr-변경-내용), [A109](DECISIONS.md)). 수락한 검토 기록의 `change_context`에서만 만든다.
+
+- `state`: `computed`(노드가 merge base부터 계산), `unavailable`(`unavailable`이 이유), `not_recorded`(변경 내용을 계산하지 않는 노드이거나 검토 요청이 없음).
+- `computed`이면 `merge_base`, `diff_sha256`, `files_changed`·`lines_added`·`lines_removed`, 요청이 실은 가장 작은 단계 `level`(`full`·`map`·`files`·`counts`·`none`)과 가장 많이 실은 파일 수 `files_listed`, 제목·설명 상태 `description`(`sent`·`truncated`·`withheld`·`none`), 실은 지운 줄 블록 수 `removed_blocks`. `limitations`는 기록의 변경 내용 제약(정렬)이다.
+- 발견마다 `change_relation`이 있다. `on_changed_lines`(`changed_lines` 범위이거나 PR이 지운 줄을 인용), `in_changed_file`(`changed_file`·`changed_file_other_lines`), `outside_change`(`elsewhere`). 위치에서 플랫폼이 정하며 모델의 서술은 쓰지 않는다. 지운 줄을 인용한 발견은 현재 줄이 바뀌지 않았어도 변경 줄의 발견이고 `items`에 든다. 합친 발견(`merged_findings`)에는 관계를 따로 적지 않는다. 남는 발견의 관계는 남는 발견 자신의 위치로 정한다.
+- 지운 줄 근거는 `kind: removed`이고 위치·blob·발췌가 없으며 `removed`(merge base 쪽 경로·줄과 diff digest)를 갖는다. 스냅샷 위치(`locations`)에 넣지 않고 합친 발견의 근거로도 옮기지 않는다.
+- 종합 절의 PR 문단 뒤에 변경 범위 문장과 제약이 붙는다. Markdown·HTML·웹은 발견 상세에 변경과의 관계를 보인다. PR 설명 원문은 보고서에 싣지 않는다.
+- 읽을 때는 구조만 본다. 관계가 위치 규칙과 맞는지는 생성할 때만 바꿔 시험하는 규칙(`rules.changeRelation`)으로 확인한다(A107). builder 32 리비전은 `testdata/builder32`의 고정 출력대로 열린다.
+- PR 결과 댓글은 변경 줄(지운 줄 포함)의 발견을 변경 파일의 다른 발견보다 먼저 나열하고, 그 안에서 검증 단계·심각도 순이다.
+
 ## 상태와 판정
 
 보고서 한계에는 파일 크기로 제외한 개수가, 분석 공백의 환경 항목에는 제외한 각 파일의 경로가 나온다. 파일별 크기 제외는 시도 결과·보고서 상태·품질 판정을 바꾸지 않는다. 개별 경로와 크기는 산출물의 스냅샷 파일 목록(`source_manifest`)에 있다. 정적 분석 항목에는 검사기 이름과 검사하지 못한 각 모듈 경로가 나온다. 의존성 준비에서 빠진 모듈은 환경 항목, 테스트 계획에서 빠진 모듈은 보고서 항목에 나온다. 세 목록은 실행 횟수와 성공한 필수 작업 수에 더하지 않는다.

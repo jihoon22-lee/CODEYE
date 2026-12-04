@@ -303,7 +303,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 ### 워커의 attempt 순서
 
 1. intent `source_acquire_started`.
-2. 소스 확보, 또는 고정 snapshot이면 `Load`+`CloneWorkspace`. 고정 snapshot은 다시 가져오지 않는다. 보유하지 않으면 `snapshot_unavailable`이다.
+2. 소스 확보, 또는 고정 snapshot이면 `Load`+`CloneWorkspace`. 고정 snapshot은 다시 가져오지 않는다. 보유하지 않으면 `snapshot_unavailable`이다. PR 실행은 확보할 때 merge base부터 head까지의 변경을 계산해 스냅샷 옆 `change-context.json`에 두고, 고정 snapshot의 재시도는 그 파일을 읽는다. 계산하지 못해도 실패하지 않는다([PR 변경 내용](REVIEW.md#pr-변경-내용)).
 3. intent done → `inputs_identified` 이벤트(소스 내용과 분석 환경의 digest) → `source_manifest` artifact → `snapshot_fixed` 이벤트. controller가 생략(`skip`)이라고 답하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
 4. `Plan` → `task_created` × n → `run_advance running`.
 5. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).

@@ -216,6 +216,65 @@ def check_merged_finding_contracts(validators: dict, folded: dict) -> int:
     return len(cases)
 
 
+def check_change_scope_contracts(validators: dict, report: dict, record: dict) -> int:
+    """The change scope of a pull-request report (builder 33,
+    internal/report/testdata/report-pr-change.json) and the change context of
+    a review record (docs/REVIEW.md#pr-변경-내용): the report validates and
+    binds to the modules fixture; it states a computed change, every finding
+    has a relation, and removed-line evidence has no snapshot place. A
+    relation or change block before builder 33, removed evidence with a
+    location, a computed change without its diff, an unavailable one with
+    one, and a record whose unavailable change keeps removed blocks are
+    invalid. Returns the negative cases run."""
+    check_report_schema = validators["report.schema.json"].validate
+    check_report_schema(report)
+    check_report(report, ROOT / "fixtures/modules/input")
+    change = report["pull_request"]["change"]
+    ensure(change["state"] == "computed" and change["removed_blocks"] >= 1, "The pull-request example states no computed change")
+    ensure(all(f.get("change_relation") for f in report["findings"]), "A finding of a pull-request report has no relation")
+    removed = [(f, e) for f in report["findings"] for e in f["evidence"] if e["kind"] == "removed"]
+    ensure(removed and all("location" not in e and e["removed"]["diff_sha256"] == change["diff_sha256"] for _, e in removed)
+           and all(f["change_relation"] == "on_changed_lines" for f, _ in removed), "Removed evidence has a place, another diff or a finding off the changed lines")
+    carrier = removed[0][0]["id"]
+
+    def changed(edit) -> dict:
+        out = copy.deepcopy(report)
+        edit(out, next(f for f in out["findings"] if f["id"] == carrier))
+        return out
+
+    cases = {
+        "a change relation in a builder 32 report": changed(lambda r, f: r["builder"].update(version="32")),
+        "an unknown change relation": changed(lambda r, f: f.update(change_relation="near_change")),
+        "removed evidence with a location": changed(lambda r, f: next(e for e in f["evidence"] if e["kind"] == "removed").update(
+            location={"snapshot_id": r["inputs"]["snapshot_id"], "path": "gateway.go", "start_line": 11, "end_line": 13})),
+        "removed evidence without its lines": changed(lambda r, f: next(e for e in f["evidence"] if e["kind"] == "removed").pop("removed")),
+        "removed lines on code evidence": changed(lambda r, f: next(e for e in f["evidence"] if e["kind"] == "code").update(
+            removed={"path": "gateway.go", "start_line": 1, "end_line": 1, "diff_sha256": "0" * 64})),
+        "a computed change without its diff": changed(lambda r, f: r["pull_request"]["change"].pop("diff_sha256")),
+        "an unavailable change with a merge base": changed(lambda r, f: r["pull_request"]["change"].update(state="unavailable", unavailable="base_unavailable")),
+    }
+    for name, doc in cases.items():
+        expect_invalid(name, check_report_schema, doc)
+    check_record = validators["review-record.schema.json"].validate
+    sha = "1" * 40
+    unavailable = copy.deepcopy(record)
+    unavailable["change_context"] = {"base_sha": sha, "head_sha": "2" * 40, "unavailable": "merge_base_not_found", "files": 0, "added": 0, "removed": 0, "files_listed": 0, "removed_blocks": []}
+    check_record(unavailable)
+    computed = copy.deepcopy(unavailable)
+    computed["change_context"] = {"base_sha": sha, "head_sha": "2" * 40, "merge_base": "3" * 40, "digest": "a" * 64, "files": 2, "added": 1, "removed": 3,
+                                  "level": "full", "files_listed": 2, "description": "sent", "removed_blocks": [{"path": "gateway.go", "start_line": 11, "end_line": 13}]}
+    check_record(computed)
+    record_cases = {
+        "an unavailable record change with removed blocks": lambda: {**unavailable, "change_context": {**unavailable["change_context"], "removed_blocks": [{"path": "a.go", "start_line": 1, "end_line": 1}]}},
+        "a computed record change without its level": lambda: {**computed, "change_context": {k: v for k, v in computed["change_context"].items() if k != "level"}},
+        "removed evidence of another origin": lambda: {**computed, "evidence": computed["evidence"] + [{"id": "ev_" + "0" * 24, "path": "gateway.go", "sha256": "a" * 64,
+                                                                                                    "start_line": 11, "end_line": 13, "kind": "removed", "origin": "context"}]},
+    }
+    for name, build in record_cases.items():
+        expect_invalid(name, check_record, build())
+    return len(cases) + len(record_cases)
+
+
 def marker_in_effect(version: object, since: int) -> bool:
     """Mirror of Report.withoutLaterMarkers: a builder before `since` drops the code from the findings.
     A version that is not an integer is left untouched there, so its markers count."""

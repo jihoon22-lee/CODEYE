@@ -17,7 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
-// Change context of a pull-request run (docs/EXECUTION.md#pr-변경-내용,
+// Change context of a pull-request run (docs/REVIEW.md#노드의-계산,
 // A109). The node computes what the pull request changes from the
 // repository it already fetched: the merge base of the pinned base and head
 // commits and the diff from it to the head, with rename detection. It is

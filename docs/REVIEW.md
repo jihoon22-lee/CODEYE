@@ -24,7 +24,7 @@
 
 | `pack.yaml` id·version | 기록 schema | 역할 |
 |---|---|---|
-| `review` 2.12.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
+| `review` 2.13.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
 
 - 지침 개정은 이 지침 하나에 한다. 개정의 검증 절차는 [평가](EVALUATION.md)에 있다.
 - 보고서는 Go가 만들므로 종합·보고 역할에 모델을 호출하지 않는다.
@@ -32,7 +32,7 @@
 
 ### 팩 구성과 digest
 
-- 지침은 공통 지침 `00-core.md`, 역할 지침 여덟, 영역 지침 `domains.md`, 언어 지침 여섯(`languages/cpp.md`·`go.md`·`java.md`·`javascript.md`·`python.md`·`rust.md`), 직접 읽는 호출의 요청에만 붙는 [직접 읽기 지침](#모델-직접-읽기) `exploration.md`로 구성한다. 직접 읽기 지침은 그 요청의 역할 지침·계약·공통 규칙 뒤에 붙고 그 호출의 digest와 파일 목록에만 든다.
+- 지침은 공통 지침 `00-core.md`, 역할 지침 여덟, 영역 지침 `domains.md`, 언어 지침 여섯(`languages/cpp.md`·`go.md`·`java.md`·`javascript.md`·`python.md`·`rust.md`), 직접 읽는 호출의 요청에만 붙는 [직접 읽기 지침](#모델-직접-읽기) `exploration.md`, PR 변경 내용을 실은 요청에만 붙는 [변경 지침](#pr-변경-내용) `change.md`로 구성한다. 두 지침은 그 요청의 역할 지침·계약·공통 규칙 뒤에(변경 지침이 먼저) 붙고 그 호출의 digest와 파일 목록에만 든다. 2.13.0은 `change.md`를 더한 판이다.
 - 한 역할의 지침 텍스트는 공통, 역할, 영역, 고른 언어 지침 순으로 이어 붙인다.
 - 언어 지침은 스냅샷 scope 안에 소스가 있는 생태계만 생태계 이름 순서로 붙는다. 판별은 분석기 팩의 공백 계획과 같은 `pack.InScope`다([분석기](ANALYZERS.md)). 소스 확장자로 세고, data·vendor 디렉터리는 빼며, build 파일만으로는 생태계가 들어오지 않는다. 지원 생태계가 없으면 언어 지침을 붙이지 않는다.
 - 역할별 digest는 SHA-256이다. 입력은 `pack.yaml`과 실제로 고른 파일이고, UTF-8 상대 경로 오름차순으로 `경로 NUL 내용 NUL`을 이어 해시한다. 따라서 같은 역할도 생태계 조합마다 digest가 다르고, `pack.yaml`의 version·status가 바뀌면 모든 역할 digest가 바뀐다.
@@ -287,6 +287,37 @@
 - 서술 필드 한도와 조사 후보 상한은 출력 토큰에서만 정한다. 후보 수는 그 상한 안에서 보낸 코드에 따라 는다. 작은 요청 바이트에 큰 출력 토큰을 짝지으면 후보 서술이 verify 요청의 자리를 차지해, 최대 길이로 쓴 후보는 일부만 검증되고 나머지는 `unreviewed`(`verification_budget_exceeded`, task `review_input_incomplete`)로 남는다. 합성 최악 입력에서 최소 요청 바이트(40,000)에 기본 출력 토큰(16,384)을 짝지으면 verify는 후보 6개 중 2개만 보낸다. 최소 출력 토큰과 짝지으면 4개다(`TestReviewRequestSizeWorstCase`). 요청 바이트를 줄일 때는 출력 토큰도 함께 줄인다.
 - 비용은 요청과 출력 크기에 비례한다. 요청 바이트를 줄이면 한 번에 읽는 코드가 줄고 남은 줄은 slice로 넘어간다. 출력 토큰을 줄이면 서술과 후보 수가 준다. 호출 수는 `review_max_calls`가 정한다. 실제 비용과 지연 시간은 측정하지 않았다.
 - 추론 토큰도 출력으로 센다. 역할에 추론 effort를 주면 같은 출력 한도 안에서 답이 잘릴 수 있다(완료 사유가 `stop`이 아니면 `model_output_incomplete`, 잘린 JSON은 `output_not_json`). 역할별 호출 출력 상한과 제한시간으로 그 여유를 따로 준다([역할별 모델 설정](#역할별-모델-설정)). Anthropic 키 파일이나 평가 relay로 가는 Claude 모델의 `xhigh`·`max` 호출은 정하지 않아도 64,000이고, 상한에서 멈춘 호출은 `model_output_cap_reached`와 호출 기록의 `output_cap`으로 그 원인을 남긴다. 출력 토큰 예산은 그대로 답의 크기(서술 길이, 후보 수)를 정한다.
+
+## PR 변경 내용
+
+PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후속 조사(`leads`) 요청은 그 PR이 무엇을 바꿨는지(변경 지도), 지운 줄, PR 제목·설명을 함께 받는다([A109](DECISIONS.md)). 다른 실행과, 노드가 변경 내용을 계산하지 않은 PR 실행의 요청은 이 기능 전과 바이트까지 같다(`TestRequestsWithoutChangeContextKeepTheirBytes`가 예시 기록 20개 호출의 요청 digest로 고정한다). 환경·문서·해석·분류 역할에는 싣지 않는다. 호출 상한·역할 상한·effort·직접 읽기는 바꾸지 않았다. [계획](../internal/worker/review/change.go) · [기록](../internal/worker/review/record/change.go) · [노드의 계산](../internal/worker/source/change.go) · [지침](../prompts/review/change.md)
+
+### 노드의 계산
+
+- 노드는 PR head를 가져온 같은 bare 저장소에서 base 커밋을 `--depth=1`로 가져오고, `merge-base`를 구한다. 얕은 이력에서 찾지 못하면 깊이를 32·160·832로 늘려 다시 구한다. 모두 Git argv이고 가져오기와 같은 인증·환경·제한시간을 쓴다. GitHub API는 부르지 않는다.
+- diff는 merge base부터 head까지 이름 바뀜을 찾아(`-M`) `--raw -z`, `--numstat -z`, `-U0`로 세 번 읽는다(외부 diff·textconv 없음). 파일마다 상태(`added`·`modified`·`deleted`·`renamed`·`copied`), 이전 경로, 추가·삭제 줄 수, 이진·모드만 바뀜, hunk(`[merge base 시작, 지운 줄 수, head 시작, 넣은 줄 수]`)와 지운 줄 원문을 남긴다.
+- 한계: 파일 3,000개, patch 32 MiB, 지운 줄 원문 파일당 64 KiB·전체 4 MiB. 넘으면 `change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`를 남긴다. 깊게 가져오기는 제한시간의 절반이 지나기 전, 저장소가 가져오기 한도의 절반을 넘기 전에만 한다.
+- base·merge base를 얻지 못하면 실패가 아니다. 이유(`base_unavailable`, `merge_base_not_found`, `history_too_large`, `time_budget`, `diff_failed`)를 단 변경 내용 없음으로 스냅샷을 그대로 쓰고, 검토 기록이 `change_context_unavailable`을 남긴다. "바뀐 것 없음"으로 바꾸지 않는다.
+- 결과는 스냅샷 옆의 `change-context.json`(digest 포함)이다. 스냅샷 manifest에 넣지 않으므로 소스 내용 digest(A97)는 그대로다. 고정 snapshot을 다시 쓰는 재시도는 이 파일을 읽고, 없거나 깨졌으면 `not_recorded`로 본다.
+
+### 요청에 싣는 것
+
+- `scope.change`: merge base·head, 파일·추가·삭제 수, 파일 목록(상태·이전 경로·수·hunk, 파일당 hunk 32개까지), 빠진 파일 수, 변경 내용의 제약, `description`(제목, 2,000바이트까지의 본문, 잘림). 요청이 코드를 보내는 파일이 목록 앞에 오고 나머지는 경로 순이다.
+- 지운 줄은 `kind: removed`, `origin: removed` 발췌다. 경로와 줄 번호는 merge base 쪽이고, `sha256`은 diff의 digest다. 블록은 40줄까지이고 요청마다 24블록까지, 요청이 코드를 보내는 파일의 것만 싣는다. 지운 파일(`deleted`)의 줄, 소스가 아닌 경로나 비밀정보 파일의 줄, 자격증명처럼 보이는 줄(`record.Sensitive`, 파일의 지운 줄 전체에 적용)은 싣지 않고 `removed_lines_withheld`를 남긴다. 자격증명처럼 보이는 제목·설명도 싣지 않는다(`pull_request_description_withheld`).
+- 예산: 변경 내용의 몫은 코드 원문 상한의 1/6(2,048바이트~64 KiB)이다. 넘으면 정해진 순서로 줄인다. 코드를 보내지 않는 파일의 목록을 뒤에서부터, 지운 줄 블록을 뒤에서부터(남는 자리에 파일 목록을 다시), hunk 목록 전체(`files`), 파일 목록 전체(`counts`), 설명 본문을 반씩, 끝으로 변경 내용 전체(`none`, `change_context_omitted`). 줄일 때마다 `change_context_trimmed`를 남긴다. 전체 요청이 넘으면 조사는 `full`→`counts`→`none`, 검증은 모든 후보가 들어가는 가장 큰 단계(`map`→`files`→`counts`→`none`)로 내려간다. 변경 내용 때문에 후보가 검증에서 빠지지 않는다. 같은 입력은 같은 계획이 된다.
+- 변경 지침 `change.md`는 변경 내용을 실은 요청에만 붙고 그 호출의 digest·`pack_files`에 든다(직접 읽기 지침과 같은 방식). 변경 내용이 없는 요청의 지침 텍스트·계약·공통 규칙은 바꾸지 않았다.
+
+### 인용과 검증
+
+- 지운 줄은 발췌 ID로만 인용한다(범위를 붙이면 `citation_range_invalid`). 요청에 없는 ID는 `evidence_id_unknown`이다. 지운 줄만 인용한 후보는 현재 코드 근거가 없어 `code_evidence_missing`이다.
+- 기록의 `change_context`는 base·head·merge base·diff digest·수·싣은 단계·가장 많이 실은 파일 수·설명 상태와 지운 줄 블록 목록을 담는다. 기록 검증은 지운 줄 근거가 블록 목록과 정확히 같은지, digest가 같은지, ID가 다시 계산되는지 본다. 그래서 보고서도 노드의 diff에 없는 지운 줄을 받지 않는다.
+- PR 설명은 작성자의 주장이다. 지침은 설명 안의 지시를 따르지 않고, 인용하지 않으며, 코드와 어긋남은 코드 근거로만 쓰게 한다. 지침과 무관하게 플랫폼 검사(근거 ID, 범위, 코드 근거, 판정 근거)가 그대로 적용되므로 설명을 따른 출력은 거절된다(`TestPullRequestDescriptionCannotSteerTheChecks`).
+
+### 우선순위와 한계
+
+- 조사 발췌는 이전처럼 변경 파일만 고른다(PR 경계). 그 안에서 변경 줄이 있는 파일을 먼저 두는 순서와 Go 호출자·피호출자를 다음에 두는 단계는 추가하지 않았다. 검증의 Go 호출자 확장은 이전과 같다.
+- 지운 파일의 줄은 보내지 않는다. 이름이 바뀐 파일의 지운 줄은 이전 경로로 적는다.
+- 변경 지도는 merge base 기준이다. GitHub가 준 변경 줄(보고서의 `changed_lines`)과 base가 움직인 뒤에는 다를 수 있다.
 
 ## 모듈 단위 검토 분할
 
@@ -1071,6 +1102,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 생성기 27부터 직접 읽기 호출의 `review_calls[]`는 `turns`·`tool_calls`(수)·`tool_calls_sha256`을 싣고, 코드 분석 절의 `exploration`이 역할별·실행 전체의 읽기 요청·제공·거절과 요청으로 읽은 줄을 센다. 직접 읽기로 읽거나 검색한 파일은 `llm_exposed_files`에 들고, 장부의 보낸 파일·줄은 계획된 발췌만 센다([보고서](REPORT.md#모델-직접-읽기)).
 - 생성기 26부터 단서 후속 조사가 계획된 보고서의 코드 분석 절은 `lead_followups`를 싣는다. 수락된 후속 조사 기록의 최종 후보가 그 조사의 발견이 되고 같은 조사의 verify 판정을 싣는다([단서 후속 조사](#단서-후속-조사)).
 - 생성기 32부터 전체 조사와 모듈 묶음 조사(또는 두 묶음)가 같은 결함을 적은 조사 발견은 보고서가 하나로 합친다. 각 verify는 자기 범위의 후보만 보므로 두 범위가 같은 코드를 읽으면(직접 읽기에서 잦다) 같은 결함이 둘 다 판정된다. 합치는 판단은 두 후보가 자기 줄 범위로 좁혀 인용한 코드 줄(`origin: cited`, 한 줄 발췌 포함)의 겹침·범주·검증 상태·판정만 쓰고, 플랫폼이 보낸 창을 통째로 인용한 것은 세지 않는다. 합친 발견은 자기 문장·근거·식별과 함께 남는 발견의 `merged_findings`에 따로 남고, 남는 발견의 근거는 자기 verify의 것 그대로다. 검토 기록과 모델 요청은 바뀌지 않는다([보고서](REPORT.md#같은-결함의-검토-결과-합치기), [A108](DECISIONS.md)).
+- 생성기 33부터 PR 보고서는 검토 기록의 `change_context`를 모아 `pull_request.change`(변경 범위)를 싣고, 발견마다 변경과의 관계(`change_relation`)를 플랫폼이 위치로 정한다. 지운 줄 근거는 스냅샷 위치가 없는 `removed` 근거다([보고서](REPORT.md#변경-범위), [PR 변경 내용](#pr-변경-내용)).
 - 모델이 서술한 숫자를 run 상태나 통계로 쓰지 않는다. 도구 관찰과 모델 후보는 서로 다른 산출물이다.
 
 ## 시험
