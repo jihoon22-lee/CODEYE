@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "31"
+	BuilderVersion             = "32"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -57,6 +57,11 @@ const (
 	// whose renderers mark a supported AI review finding none of whose
 	// located code or document evidence shows text (citedTextAbsent).
 	ExcerptScreenSince = 31
+	// MergedSince is the first builder that folds AI review findings of
+	// different review scopes that state one defect into one finding and
+	// records the folded ones on it (foldDuplicateFindings,
+	// Finding.MergedFindings).
+	MergedSince = 32
 )
 
 // Why a located code or document evidence of a finding has no excerpt
@@ -111,7 +116,12 @@ type Report struct {
 	scopeNonShipped bool
 	// exploration counts the exploring calls composeReviews listed; sections
 	// store it as code_review.exploration.
-	exploration    *Exploration
+	exploration *Exploration
+	// narrowed holds, per AI review finding ID, the code lines its candidate
+	// pointed at with a line range of its own (record.OriginCited), as Build
+	// read them from the review records. Folding compares these lines only
+	// (foldDuplicateFindings); a stored revision does not carry them.
+	narrowed       map[string]map[string][]lineSpan
 	Project        *ProjectInfo  `json:"project,omitempty"`
 	SchemaVersion  string        `json:"schema_version"`
 	Demo           bool          `json:"demo"`
@@ -482,6 +492,12 @@ type Finding struct {
 	// LeadRefinement marks a review finding whose candidate a lead
 	// follow-up refined (builder 26 on).
 	LeadRefinement *LeadRefinement `json:"lead_refinement,omitempty"`
+	// MergedFindings are the AI review findings of other review scopes the
+	// builder folded into this one because their cited code and verdict
+	// match (builder 32 on, foldDuplicateFindings). Each carries its own
+	// statement and evidence; this finding's fields stay what its own verify
+	// call established.
+	MergedFindings []MergedFinding `json:"merged_findings,omitempty"`
 }
 
 type Condition struct {

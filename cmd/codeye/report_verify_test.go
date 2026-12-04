@@ -230,7 +230,7 @@ func TestReportVerify(t *testing.T) {
 	}
 	checkVerifySchema(t, []byte(out))
 	if res.Outcome != "failures" || res.Verified != 15 || res.Opened != 13 || res.Failed != 2 || !res.Complete || res.Schema.State != "current" ||
-		res.ReportBuilder != "31" || len(res.Builders) != 4 || res.PolicyRefused != 1 || res.StrictPolicy {
+		res.ReportBuilder != report.BuilderVersion || len(res.Builders) != 4 || res.PolicyRefused != 1 || res.StrictPolicy {
 		t.Fatalf("result %+v", res)
 	}
 	want := map[string][3]int{"28": {3, 3, 0}, "29": {3, 3, 0}, "30": {4, 3, 1}, "31": {5, 4, 1}}

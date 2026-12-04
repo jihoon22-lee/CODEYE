@@ -274,6 +274,28 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	for i, it := range todo {
 		claims[i] = postgres.InlineClaim{Fingerprint: it.f.Fingerprint, Ordinal: it.ordinal, Path: it.path, LocationStart: it.locStart, LocationEnd: it.locEnd, StartLine: it.start, Line: it.line}
 	}
+	// A comment on a finding into which findings of other review scopes were
+	// folded (report.MergedFinding) covers their occurrences too: each gets a
+	// row of its own fingerprint (the next ordinal) on the comment's lines,
+	// with its marker in the comment. When a later report lists such a
+	// finding on its own, or shows the defect under it, that row pairs with
+	// it and nothing is commented twice.
+	type occurrence struct {
+		fp      string
+		ordinal int
+	}
+	covers := make([][]occurrence, len(todo))
+	for i, it := range todo {
+		for _, m := range it.f.MergedFindings {
+			if !fingerprintForm.MatchString(m.Fingerprint) {
+				continue
+			}
+			nextOrdinal[m.Fingerprint]++
+			o := occurrence{m.Fingerprint, nextOrdinal[m.Fingerprint]}
+			covers[i] = append(covers[i], o)
+			claims = append(claims, postgres.InlineClaim{Fingerprint: o.fp, Ordinal: o.ordinal, Path: it.path, LocationStart: it.locStart, LocationEnd: it.locEnd, StartLine: it.start, Line: it.line})
+		}
+	}
 	// The claim and the sending end within sendWindow of the claim whoever
 	// called (settleSending, the age a sending row needs before another
 	// attempt may drop it, rests on it).
@@ -282,10 +304,6 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	batch, claimed, err := p.Store.ClaimInlineComments(ctx, j.RunID, pin.HeadSHA, claims)
 	if err != nil {
 		return storeTrouble(res, len(todo), last)
-	}
-	type occurrence struct {
-		fp      string
-		ordinal int
 	}
 	byKey := map[occurrence]postgres.InlineComment{}
 	for _, row := range claimed {
@@ -304,25 +322,38 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	var released []string
 	origin := commentOrigin(p.PublicOrigin, src)
 	var drafts []draft
-	for _, it := range todo {
+	for i, it := range todo {
 		row, ok := byKey[occurrence{it.f.Fingerprint, it.ordinal}]
+		// A covered occurrence another run claimed meanwhile is that run's to
+		// comment; this comment covers the ones it holds.
+		var covered []string
+		for _, o := range covers[i] {
+			if c, ok := byKey[o]; ok {
+				covered = append(covered, c.ID)
+			}
+		}
 		if !ok || lost[it.f.Fingerprint] {
 			if ok {
 				released = append(released, row.ID)
 			}
+			released = append(released, covered...)
 			res.outcome.NotPosted++
 			res.elsewhere++
 			continue
 		}
+		marker := InlineMarker(row.ID)
+		for _, id := range covered {
+			marker += "\n" + InlineMarker(id)
+		}
 		body, err := report.BuildReviewComment(report.ReviewCommentInput{Report: *r, FindingID: it.f.ID, Link: FindingLink(origin, j.ProjectID, j.RunID, it.f.ID),
-			Marker: InlineMarker(row.ID)}, report.Korean)
+			Marker: marker}, report.Korean)
 		if err != nil {
-			_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), []string{row.ID})
+			_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), append([]string{row.ID}, covered...))
 			res.outcome.NotPosted++
 			res.unavailable++
 			continue
 		}
-		d := draft{rowID: row.ID, findingID: it.f.ID, c: github.ReviewCommentDraft{Path: it.path, Body: body, Line: it.line, Side: github.SideRight}}
+		d := draft{rowID: row.ID, covered: covered, findingID: it.f.ID, c: github.ReviewCommentDraft{Path: it.path, Body: body, Line: it.line, Side: github.SideRight}}
 		if it.start < it.line {
 			d.c.StartLine, d.c.StartSide = it.start, github.SideRight
 		}
@@ -364,27 +395,50 @@ func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (ma
 		groups[f.Fingerprint] = append(groups[f.Fingerprint], i)
 	}
 	matched := map[int]postgres.InlineComment{}
-	for _, fp := range order {
-		recorded := byFP[fp]
-		if len(recorded) == 0 {
-			continue
-		}
-		type pair struct{ item, row, cost int }
+	type rowKey struct {
+		fp      string
+		ordinal int
+	}
+	usedRow := map[rowKey]bool{}
+	type pair struct{ item, row, cost int }
+	pairUp := func(items []report.Finding, candidates []int, recorded []postgres.InlineComment) {
 		var pairs []pair
-		for _, i := range groups[fp] {
+		for _, i := range candidates {
 			for k, row := range recorded {
 				pairs = append(pairs, pair{i, k, placeDistance(items[i], row)})
 			}
 		}
 		slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.cost, b.cost) })
-		usedItem, usedRow := map[int]bool{}, map[int]bool{}
 		for _, pr := range pairs {
-			if usedItem[pr.item] || usedRow[pr.row] {
+			key := rowKey{recorded[pr.row].Fingerprint, recorded[pr.row].Ordinal}
+			if _, done := matched[pr.item]; done || usedRow[key] {
 				continue
 			}
-			usedItem[pr.item], usedRow[pr.row] = true, true
+			usedRow[key] = true
 			matched[pr.item] = recorded[pr.row]
 		}
+	}
+	for _, fp := range order {
+		pairUp(items, groups[fp], byFP[fp])
+	}
+	// A finding into which the report folded findings of other review
+	// scopes (report.MergedFinding) was commented already when a row of a
+	// folded fingerprint is left over: an earlier run showed the defect
+	// under that finding. Such rows pair after every item of their own
+	// fingerprint, so they never take another item's row.
+	for i, f := range items {
+		if _, done := matched[i]; done || !identified(f) {
+			continue
+		}
+		var recorded []postgres.InlineComment
+		for _, m := range f.MergedFindings {
+			for _, row := range byFP[m.Fingerprint] {
+				if m.Fingerprint != "" && m.Fingerprint != f.Fingerprint && !usedRow[rowKey{row.Fingerprint, row.Ordinal}] {
+					recorded = append(recorded, row)
+				}
+			}
+		}
+		pairUp(items, []int{i}, recorded)
 	}
 	return matched, highest
 }
@@ -487,7 +541,10 @@ var fingerprintForm = regexp.MustCompile(`^fp2:[0-9a-f]{64}$`)
 // draft is one line comment of a review being sent and its row.
 type draft struct {
 	rowID, findingID string
-	c                github.ReviewCommentDraft
+	// covered are the rows of the folded findings' occurrences the comment
+	// covers; they are posted and dropped with rowID.
+	covered []string
+	c       github.ReviewCommentDraft
 }
 
 // sendPart is a part of the drafts sent as one review; pair names the split
@@ -511,9 +568,9 @@ func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJ
 	requests, made, pairs := 0, 0, 0
 	refusedHalves := map[int]int{}
 	drop := func(ds []draft) {
-		ids := make([]string, len(ds))
-		for i, d := range ds {
-			ids[i] = d.rowID
+		var ids []string
+		for _, d := range ds {
+			ids = append(append(ids, d.rowID), d.covered...)
 		}
 		_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), ids)
 	}
@@ -627,10 +684,13 @@ func (p *Poster) recordReview(ctx context.Context, c *github.Client, j postgres.
 	posted := map[string]postgres.InlinePostedComment{}
 	for _, d := range part {
 		posted[d.rowID] = postgres.InlinePostedComment{}
+		for _, id := range d.covered {
+			posted[id] = postgres.InlinePostedComment{}
+		}
 	}
 	if cs, err := c.ReviewComments(ctx, j.Pin.Repository, j.Pin.Number, rv.ID); err == nil {
 		for _, rc := range cs {
-			if m := inlineMarker.FindStringSubmatch(rc.Body); m != nil {
+			for _, m := range inlineMarker.FindAllStringSubmatch(rc.Body, -1) {
 				if _, ok := posted[m[1]]; ok {
 					posted[m[1]] = postgres.InlinePostedComment{CommentID: rc.ID, CommentURL: rc.HTMLURL}
 				}
@@ -698,9 +758,13 @@ func (p *Poster) adopt(ctx context.Context, c *github.Client, login string, j po
 		}
 		posted := map[string]postgres.InlinePostedComment{}
 		for _, rc := range cs {
-			if m := inlineMarker.FindStringSubmatch(rc.Body); m != nil && pending[m[1]] {
-				posted[m[1]] = postgres.InlinePostedComment{CommentID: rc.ID, CommentURL: rc.HTMLURL}
-				delete(pending, m[1])
+			// A comment carries the marker of its row and of each folded
+			// finding's row it covers.
+			for _, m := range inlineMarker.FindAllStringSubmatch(rc.Body, -1) {
+				if pending[m[1]] {
+					posted[m[1]] = postgres.InlinePostedComment{CommentID: rc.ID, CommentURL: rc.HTMLURL}
+					delete(pending, m[1])
+				}
 			}
 		}
 		if len(posted) > 0 {

@@ -81,6 +81,24 @@ describe('project trend', () => {
     expect(screen.queryByText(t.noneCompared)).toBeNull();
   });
 
+  // TC-644: where a report folded findings of one defect, the trend says so beside its action
+  // items and explains once that the count changed there, not the defects.
+  it('marks the reports whose action items count folded findings once', async () => {
+    const doc = copy();
+    const { api } = withTrend(example);
+    show(api);
+    await screen.findByRole('table');
+    expect(document.querySelector('[data-merged-intro]')).toBeNull();
+    cleanup();
+    const at = doc.points.findIndex((p: { report: { summary: unknown } | null }) => p.report?.summary != null);
+    (doc.points[at]!.report as Record<string, unknown>).merged_findings = 2;
+    show(withTrend(doc).api);
+    const table = await screen.findByRole('table');
+    expect(document.querySelector('[data-merged-intro]')?.textContent).toBe(t.mergedIntro);
+    const row = within(table).getAllByRole('row')[at + 1]!;
+    expect(row.querySelector('[data-merged-findings="2"]')?.textContent).toBe(t.merged(2));
+  });
+
   it('says when there is nothing, one run, or nothing compared yet', async () => {
     show(withTrend({ ...copy(), points: [] }).api);
     expect(await screen.findByText(t.empty)).toBeTruthy();

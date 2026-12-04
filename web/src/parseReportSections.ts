@@ -205,6 +205,9 @@ export type Sections = {
     // not shipped code: listed with the secondary paths, no action items
     // (builder 25; 0 otherwise).
     hypothesesNotShipped: number;
+    // AI review findings folded into another finding as the same defect
+    // (builder 32, code_review.merged_findings; 0 otherwise).
+    mergedFindings: number;
   };
   gaps: { section: string; code: string; subject: string | null; detail: string | null }[];
   // The overview's opening the report builder stored (overview.opening, builder
@@ -925,6 +928,7 @@ export function parseSections(
       exploration: parseExploration(cr.exploration),
       candidatesNotShipped: cr.candidates_not_shipped === undefined ? 0 : count(cr.candidates_not_shipped),
       hypothesesNotShipped: cr.hypotheses_not_shipped === undefined ? 0 : count(cr.hypotheses_not_shipped),
+      mergedFindings: cr.merged_findings === undefined ? 0 : count(cr.merged_findings),
     },
     gaps: array(r.gaps ?? [], (v) => {
       const x = object(v);
@@ -952,6 +956,7 @@ export function parseSections(
   checkRelatedWorkflow(r, out.documents);
   if (out.codeReview.candidatesNotShipped > 0 && Number(str(object(r.builder).version)) < 24) invalid();
   if (out.codeReview.hypothesesNotShipped > 0 && Number(str(object(r.builder).version)) < 25) invalid();
+  if (out.codeReview.mergedFindings > 0 && Number(str(object(r.builder).version)) < 32) invalid();
   if (out.codeReview.triage) validateTriage(out.codeReview.triage, Number(str(object(r.builder).version)), observationIDs, out.codeReview.findings);
   if (out.codeReview.leadFollowups) validateLeadFollowups(r, out.codeReview.leadFollowups);
   if (out.codeReview.exploration) validateExploration(r, out.codeReview.exploration);

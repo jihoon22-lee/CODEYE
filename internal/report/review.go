@@ -491,6 +491,12 @@ func addFindings(r *Report, prefix string, candidates []record.Candidate, verdic
 			distinct = linesOf(linked)
 		}
 		setModelFingerprint(&f, c.CandidateText, evidence, linked, distinct)
+		if lines := narrowedLines(c.Evidence, evidence); len(lines) > 0 {
+			if r.narrowed == nil {
+				r.narrowed = map[string]map[string][]lineSpan{}
+			}
+			r.narrowed[f.ID] = lines
+		}
 		r.Findings = append(r.Findings, f)
 	}
 }

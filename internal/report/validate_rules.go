@@ -52,6 +52,7 @@ type rules struct {
 	directivePath        func(record.Excerpt) bool
 	packageReference     func(e record.Excerpt, redacted bool) bool
 	excerptScreen        func(text string) bool
+	fold                 func(Report) []Finding
 	// audit, when set, makes the rules audit rules: validation runs as on
 	// read and each content policy predicate that fails reports its code
 	// here instead of failing (ContentPolicy).
@@ -91,6 +92,7 @@ func currentRules() *rules {
 		directivePath:        record.Excerpt.ValidDirectivePath,
 		packageReference:     record.Excerpt.ValidPackageReference,
 		excerptScreen:        sourceexcerpt.SafeExcerptText,
+		fold:                 foldDuplicateFindings,
 	}
 }
 
