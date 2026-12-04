@@ -145,7 +145,9 @@ type PullRequestChange struct {
 
 // changeLimitations are the record limitations about the change context.
 var changeLimitations = map[string]bool{record.LimChangeUnavailable: true, record.LimChangeTrimmed: true, record.LimChangeOmitted: true,
-	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true}
+	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true,
+	// What the node could not keep of the diff (internal/worker/source).
+	"change_files_truncated": true, "change_hunks_not_computed": true, "change_removed_lines_not_kept": true}
 
 // pullRequestChange joins the change contexts of the accepted review
 // records: the least level and the most files any request carried, the

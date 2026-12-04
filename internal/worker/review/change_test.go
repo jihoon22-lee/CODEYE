@@ -31,7 +31,7 @@ const (
 func changedModules(t *testing.T, removed []string, description string) analysis.Job {
 	t.Helper()
 	j := modulesJob(t, nil)
-	j.PullRequest = &domain.PullRequestJob{Number: 7, BaseSHA: changeBase, HeadSHA: changeHead, Changed: []string{"gateway.go", "svc/b/charge.go"}, Title: "Forward를 단순화한다", Description: description}
+	j.PullRequest = &domain.PullRequestJob{Number: 7, BaseSHA: changeBase, HeadSHA: changeHead, Changed: []string{"gateway.go", "svc/b/charge.go"}, Title: "Forward를 단순화한다", Description: description, ChangeContext: true}
 	c := &source.ChangeContext{SchemaVersion: source.ChangeContextVersion, BaseSHA: changeBase, HeadSHA: changeHead, MergeBase: changeMerge, FilesTotal: 4, Added: 2, Removed: len(removed) + 3,
 		Limitations: []string{}, Files: []source.ChangedFile{
 			{Path: "assets/logo.png", Status: source.ChangeModified, Binary: true, Hunks: []source.Hunk{}},
@@ -193,6 +193,27 @@ func TestPullRequestWithoutAChangeContext(t *testing.T) {
 				t.Fatalf("record %+v %v", inv.ChangeContext, inv.Limitations)
 			}
 		})
+	}
+}
+
+// A controller that predates change contexts reads records strictly, so a
+// job without the switch is reviewed as before even if the snapshot holds a
+// change, and its records carry no change context.
+func TestControllerWithoutChangeContextsGetsTodaysRecords(t *testing.T) {
+	j := changedModules(t, guard, "")
+	j.PullRequest.ChangeContext = false
+	f := &scriptedCaller{script: validScript(t)}
+	runRole(t, j, vetStub{obs: gatewayObservation}, f, "1.27.4")
+	for _, q := range f.requests {
+		if strings.Contains(q.Instructions, changeHeading) || strings.Contains(string(q.Input), `"change":`) {
+			t.Fatalf("%s request carries the change context", q.Role)
+		}
+	}
+	for _, stage := range []string{"investigate", "verify"} {
+		raw := string(mustRead(t, recordPath(j, stage)))
+		if strings.Contains(raw, `"change_context"`) || strings.Contains(raw, `"removed"`) {
+			t.Fatalf("%s record carries change fields", stage)
+		}
 	}
 }
 
@@ -377,7 +398,7 @@ func TestChangeContextDegradesWithinItsBudget(t *testing.T) {
 	if err := c.Seal(); err != nil {
 		t.Fatal(err)
 	}
-	s := &roleStage{j: analysis.Job{PullRequest: &domain.PullRequestJob{Title: "큰 변경", Description: strings.Repeat("설명 ", 2000)}}}
+	s := &roleStage{j: analysis.Job{PullRequest: &domain.PullRequestJob{Title: "큰 변경", Description: strings.Repeat("설명 ", 2000), ChangeContext: true}}}
 	s.j.Snapshot.Digest = strings.Repeat("6", 64)
 	focus := []string{"pkg/f0007.go", "pkg/f0002.go"}
 	for _, tc := range []struct {
@@ -447,7 +468,7 @@ func TestReviewRequestSizeWorstCasePullRequest(t *testing.T) {
 			}
 			j.Snapshot.Change = c
 			j.PullRequest = &domain.PullRequestJob{Number: 9, BaseSHA: changeBase, HeadSHA: changeHead, Changed: changed, Title: strings.Repeat("제목 ", 60),
-				Description: strings.Repeat("설명 <tag> & \"quoted\" ", 600), DescriptionTruncated: true}
+				Description: strings.Repeat("설명 <tag> & \"quoted\" ", 600), DescriptionTruncated: true, ChangeContext: true}
 			f := &scriptedCaller{script: maxScriptFor(t, b)}
 			plan, res := runRoleWith(t, j, Handler{Static: vetStub{obs: worstCaseObservations}, Caller: f, Budget: b}, "1.27.4")
 			for _, p := range plan {
@@ -467,7 +488,7 @@ func TestReviewRequestSizeWorstCasePullRequest(t *testing.T) {
 				sawChange = sawChange || strings.Contains(q.Instructions, changeHeading)
 			}
 			inv := readRecord(t, j, "investigate")
-			if !sawChange || inv.ChangeContext == nil || inv.ChangeContext.Level == "" || inv.ChangeContext.Description == "" {
+			if !sawChange || inv.ChangeContext == nil || inv.ChangeContext.Level == "" || inv.ChangeContext.Description == "" || !slices.Contains(inv.Limitations, source.ChangeFilesTruncated) {
 				t.Fatalf("change context %+v", inv.ChangeContext)
 			}
 			t.Logf("investigate change level %s, files listed %d, removed blocks %d, limitations %v", inv.ChangeContext.Level, inv.ChangeContext.FilesListed, len(inv.ChangeContext.RemovedBlocks), inv.Limitations)

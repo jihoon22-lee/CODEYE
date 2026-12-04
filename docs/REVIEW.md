@@ -296,7 +296,7 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
 
 - 노드는 PR head를 가져온 같은 bare 저장소에서 base 커밋을 `--depth=1`로 가져오고, `merge-base`를 구한다. 얕은 이력에서 찾지 못하면 깊이를 32·160·832로 늘려 다시 구한다. 모두 Git argv이고 가져오기와 같은 인증·환경·제한시간을 쓴다. GitHub API는 부르지 않는다.
 - diff는 merge base부터 head까지 이름 바뀜을 찾아(`-M`) `--raw -z`, `--numstat -z`, `-U0`로 세 번 읽는다(외부 diff·textconv 없음). 파일마다 상태(`added`·`modified`·`deleted`·`renamed`·`copied`), 이전 경로, 추가·삭제 줄 수, 이진·모드만 바뀜, hunk(`[merge base 시작, 지운 줄 수, head 시작, 넣은 줄 수]`)와 지운 줄 원문을 남긴다.
-- 한계: 파일 3,000개, patch 32 MiB, 지운 줄 원문 파일당 64 KiB·전체 4 MiB. 넘으면 `change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`를 남긴다. 깊게 가져오기는 제한시간의 절반이 지나기 전, 저장소가 가져오기 한도의 절반을 넘기 전에만 한다.
+- 한계: 파일 3,000개, patch 32 MiB, 지운 줄 원문 파일당 64 KiB·전체 4 MiB. 넘으면 `change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`를 남기고, 검토 기록과 보고서의 변경 범위 제약에도 그대로 옮긴다. 깊게 가져오기는 제한시간의 절반이 지나기 전, 저장소가 가져오기 한도의 절반을 넘기 전에만 한다.
 - base·merge base를 얻지 못하면 실패가 아니다. 이유(`base_unavailable`, `merge_base_not_found`, `history_too_large`, `time_budget`, `diff_failed`)를 단 변경 내용 없음으로 스냅샷을 그대로 쓰고, 검토 기록이 `change_context_unavailable`을 남긴다. "바뀐 것 없음"으로 바꾸지 않는다.
 - 결과는 스냅샷 옆의 `change-context.json`(digest 포함)이다. 스냅샷 manifest에 넣지 않으므로 소스 내용 digest(A97)는 그대로다. 고정 snapshot을 다시 쓰는 재시도는 이 파일을 읽고, 없거나 깨졌으면 `not_recorded`로 본다.
 
@@ -310,12 +310,14 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
 ### 인용과 검증
 
 - 지운 줄은 발췌 ID로만 인용한다(범위를 붙이면 `citation_range_invalid`). 요청에 없는 ID는 `evidence_id_unknown`이다. 지운 줄만 인용한 후보는 현재 코드 근거가 없어 `code_evidence_missing`이다.
-- 기록의 `change_context`는 base·head·merge base·diff digest·수·싣은 단계·가장 많이 실은 파일 수·설명 상태와 지운 줄 블록 목록을 담는다. 기록 검증은 지운 줄 근거가 블록 목록과 정확히 같은지, digest가 같은지, ID가 다시 계산되는지 본다. 그래서 보고서도 노드의 diff에 없는 지운 줄을 받지 않는다.
+- 기록의 `change_context`는 base·head·merge base·diff digest·수·싣은 단계·가장 많이 실은 파일 수·설명 상태와 지운 줄 블록 목록을 담는다. 기록 검증은 지운 줄 근거가 기록의 블록 목록과 정확히 같은지, digest가 기록의 diff digest와 같은지, ID가 다시 계산되는지 본다. 노드의 diff 원문과 대조하는 것은 워커(요청에 보낸 ID만 받는 인용 검사)이고, controller는 diff 원문을 갖지 않으므로 기록 안의 일관성만 본다.
 - PR 설명은 작성자의 주장이다. 지침은 설명 안의 지시를 따르지 않고, 인용하지 않으며, 코드와 어긋남은 코드 근거로만 쓰게 한다. 지침과 무관하게 플랫폼 검사(근거 ID, 범위, 코드 근거, 판정 근거)가 그대로 적용되므로 설명을 따른 출력은 거절된다(`TestPullRequestDescriptionCannotSteerTheChecks`).
 
 ### 우선순위와 한계
 
-- 조사 발췌는 이전처럼 변경 파일만 고른다(PR 경계). 그 안에서 변경 줄이 있는 파일을 먼저 두는 순서와 Go 호출자·피호출자를 다음에 두는 단계는 추가하지 않았다. 검증의 Go 호출자 확장은 이전과 같다.
+- 검토 우선순위의 첫 단계(변경 파일 먼저)는 이전부터 있다([검토 우선순위](#검토-우선순위), `TestPullRequestChangedFilesFirst`). 변경 줄이 있는 파일을 모드만 바뀐 파일보다 먼저 두는 순서와, 변경 파일 다음에 Go 호출자·피호출자를 두는 단계는 추가하지 않았다. 검증의 Go 호출자 확장은 이전과 같다.
+- 변경 내용은 controller가 작업에 `change_context`를 실을 때만 계산·전송한다. 이전 controller는 검토 기록을 엄격하게 읽으므로, 이 표시가 없는 작업은 이전과 같은 기록을 만든다.
+- 지운 줄을 인용한 발견은 합치기(A108)에 참여하지 않는다. 합치면 지운 줄 근거를 옮길 자리가 없기 때문이다.
 - 지운 파일의 줄은 보내지 않는다. 이름이 바뀐 파일의 지운 줄은 이전 경로로 적는다.
 - 변경 지도는 merge base 기준이다. GitHub가 준 변경 줄(보고서의 `changed_lines`)과 base가 움직인 뒤에는 다를 수 있다.
 

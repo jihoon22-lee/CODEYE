@@ -84,7 +84,8 @@ var builder31Outputs = map[string]map[string]string{
 }
 
 // testdata/builder32 holds the examples as builder 32 published them (the
-// examples of the release before the pull-request change scope).
+// examples of the release before the pull-request change scope, and its
+// report of two scopes' findings folded into one).
 // builder32Outputs are what this release renders for them.
 var builder32Outputs = map[string]map[string]string{
 	"report.json": {
@@ -122,6 +123,18 @@ var builder32Outputs = map[string]map[string]string{
 		"html-summary-code-free":     "91954f7fda64e07069a16715a18556212ae1a5f60e8f467e9eb204afcb68a7b5",
 		"markdown-full-code-free":    "edbabc34ff05f07215f2784677e0a647b8bafc58df4ac1583f28a8ac455104ba",
 		"html-full-code-free":        "9c24bd48ee498173d1c6c5c3e27fb9dccc574db5289cca0a62dddbe2d551cea4",
+	},
+	"report-folded.json": {
+		"markdown-summary":           "e4da6d57f908c222ab8ec305f715fdc5376b398d6a08ef873583ec44c15eb65e",
+		"html-summary":               "e81cb91cf5ac71da400b4f1f60c2d6a24cb9ed0f79835a55067dbf69855409c0",
+		"markdown-full":              "4ba793639b316e4bf2d3c7c5c57cbc214af57803535af4c5e485e1505abd1caf",
+		"html-full":                  "7d9e0644218c6fb759135dcf2ac04d9155ef08ba3fb97edf20caac93bcb658f3",
+		"json-code":                  "585e95f6068f8201c7de9c97ed7c26ab139d82b56da432753baf0165465556be",
+		"json-code-free":             "43c7f1709924715d3d8b181b1814ff8bc4c610c77cf4b4af079db3cc1f214986",
+		"markdown-summary-code-free": "9e7453588e4f39c69c27e18b56ac91edc1802fd20e2208c450ab295a431f21f9",
+		"html-summary-code-free":     "3eb86785a0c0657fb988f275d2cab2742a123263ba68246953cb4830e1c76cbf",
+		"markdown-full-code-free":    "8f698a6ce65dc441d6c7f7c4f4cd9bef6cf1f3d7e1dda2655404c42dd07ce129",
+		"html-full-code-free":        "b953dae5865dcccb7589dae66020abe06028d0c1f3624cd3acfc44fe99ea28b9",
 	},
 }
 
@@ -455,7 +468,7 @@ var mayWithhold = map[string]bool{"secret patterns match everything": true}
 // TC-601, TC-602: for each changed rule, build-time validation fails on a
 // pinned revision that carries the value the rule decides (so the check is
 // still made, at build time). Every pinned revision (builders 19, 23, 28 to
-// 31) renders, with the changed rule in force where the output path applies
+// 32) renders, with the changed rule in force where the output path applies
 // one, byte for byte as pinned, code-free outputs under mayWithhold rules
 // apart. That the read path and the renderers apply no other rule is shown
 // by the call graph tests, not here: read-time validation takes no rules, so

@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/prcomment"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 // changeReport runs the pull-request review of changedModules (the
@@ -48,6 +50,54 @@ func changeReport(t *testing.T, j analysis.Job, caller *scriptedCaller) report.R
 		t.Fatal(err)
 	}
 	return r
+}
+
+// A supported finding that cites the removed guard is an action item: the
+// action list, the fix request, the line comment text and the pull-request
+// result comment take it with removed-line evidence that has no snapshot
+// place, and the comment lists it first as a finding on the changed lines.
+func TestSupportedFindingOnRemovedLinesReachesTheOutputs(t *testing.T) {
+	j := changedModules(t, guard, "")
+	script := citingRemovedOn(t, exampleScript(t))
+	script["verify"] = func(_ int, q opencode.Request) opencode.Reply {
+		in := decodeAs[verifyInput](t, q)
+		var out []map[string]any
+		for _, c := range in.Candidates {
+			out = append(out, verdict(c.ID, "supported", func(m map[string]any) {
+				m["category"], m["severity"], m["severity_reason"] = "error_handling", "high", "nil send를 넘기는 호출자가 패닉한다."
+				m["impact"] = "검사를 지운 뒤 nil send로 부르면 Forward가 패닉한다."
+				m["valid_conditions"] = []string{"send가 nil이다."}
+				m["supporting_evidence_ids"] = []string{c.Evidence[0]}
+				m["next_verification"] = []string{"nil send로 Forward를 부르는 테스트를 더한다."}
+			}))
+		}
+		return asJSON(map[string]any{"verifications": out})
+	}
+	r := changeReport(t, j, &scriptedCaller{script: script})
+	var cited report.Finding
+	for _, f := range report.ActionItems(r) {
+		if slices.ContainsFunc(f.Evidence, func(e report.Evidence) bool { return e.Kind == report.EvidenceRemoved }) {
+			cited = f
+		}
+	}
+	if cited.ID == "" || cited.ChangeRelation != report.RelationOnChangedLines {
+		t.Fatalf("the finding citing removed lines is no action item: %+v", report.ActionItems(r))
+	}
+	for _, include := range []bool{true, false} {
+		p := report.Project(r, include)
+		if _, err := report.BuildFixRequest(report.FixRequestInput{Report: p, FindingID: cited.ID}, report.Korean); err != nil {
+			t.Fatalf("fix request (code %v): %v", include, err)
+		}
+		if _, err := report.BuildReviewComment(report.ReviewCommentInput{Report: p, FindingID: cited.ID, Marker: "m"}, report.Korean); err != nil {
+			t.Fatalf("line comment (code %v): %v", include, err)
+		}
+	}
+	pin := domain.PullRequest{Host: "github.com", Repository: "acme/gateway", Number: 7, BaseSHA: changeBase, HeadSHA: changeHead}
+	body := prcomment.Render(prcomment.Input{ProjectID: "p", RunID: j.RunID, Version: 1, Pin: pin, Report: &r})
+	first := strings.Index(body, "1. ")
+	if first < 0 || !strings.Contains(body[first:strings.Index(body[first:], "\n")+first], cited.Title) {
+		t.Fatalf("the comment does not list the removed-lines finding first:\n%s", body)
+	}
 }
 
 // A pull-request report says what the review saw of the change (merge

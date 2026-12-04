@@ -252,11 +252,17 @@ type PullRequestJob struct {
 	Title                string `json:"title,omitempty"`
 	Description          string `json:"description,omitempty"`
 	DescriptionTruncated bool   `json:"description_truncated,omitempty"`
+	// ChangeContext says the controller reads review records that carry a
+	// change context (docs/REVIEW.md#pr-변경-내용): only then does the node
+	// compute the change and the review send it. A controller that predates
+	// it sends false, and the node reviews as before, so its records stay
+	// readable to that controller.
+	ChangeContext bool `json:"change_context,omitempty"`
 }
 
 // Job is the node view of the pin.
 func (p PullRequest) Job() *PullRequestJob {
-	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated}
+	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated, ChangeContext: true}
 	for _, f := range p.Files {
 		if f.Reviewable() {
 			j.Changed = append(j.Changed, f.Path)

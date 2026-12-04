@@ -75,7 +75,7 @@ func (l limits) changeBudget() int { return min(max(l.source/6, minChangeBytes),
 // a triage slot) whose worker computed it; nil for every other task, which
 // then builds the requests it always built.
 func (s *roleStage) changeContext() *source.ChangeContext {
-	if s.j.PullRequest == nil || s.triage != "" {
+	if s.j.PullRequest == nil || !s.j.PullRequest.ChangeContext || s.triage != "" {
 		return nil
 	}
 	switch s.role {
@@ -414,6 +414,11 @@ func (s *roleStage) recordChange(p changePlan) {
 		}
 	}
 	s.rec.Limitations = addLim(s.rec.Limitations, p.lims...)
+	if c := s.changeContext(); c != nil {
+		// What the node could not keep of the diff (too many files, too
+		// large a patch or too many removed lines).
+		s.rec.Limitations = addLim(s.rec.Limitations, c.Limitations...)
+	}
 }
 
 // useChange sets the task's pack and change instruction for a plan: the

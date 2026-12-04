@@ -67,11 +67,13 @@ type MergedEvidence struct {
 // finding with a model identity, no linked tool observation and no lead
 // refinement. Interpretations and triage findings are bound to diagnostics
 // and their own tables; refuted and unreviewed findings carry no verdict
-// that two scopes could share.
+// that two scopes could share. A finding that cites lines a pull request
+// removed does not take part (builder ChangeScopeSince): a merged entry's
+// evidence needs a snapshot place, so its removed lines would be lost.
 func foldScope(f Finding) (string, bool) {
 	m := investigateFindingID.FindStringSubmatch(f.ID)
 	if m == nil || len(f.ObservationIDs) != 0 || f.LeadRefinement != nil || f.FingerprintBasis == nil || f.FingerprintBasis.Producer != ProducerModel ||
-		(f.Validation != ValidationSupported && f.Validation != ValidationInconclusive) {
+		(f.Validation != ValidationSupported && f.Validation != ValidationInconclusive) || citesRemoved(f) {
 		return "", false
 	}
 	return strings.TrimSuffix(m[1], "_"), true
@@ -252,14 +254,7 @@ func absorb(s, f Finding) Finding {
 	if len(f.Conditions) > 0 {
 		m.Condition = f.Conditions[0].Statement
 	}
-	removed := map[string]bool{}
 	for _, e := range f.Evidence {
-		if e.Kind == EvidenceRemoved {
-			// A folded finding keeps its located evidence; the removed lines
-			// it cited stay with the pull request's change.
-			removed[e.ID] = true
-			continue
-		}
 		x := MergedEvidence{ID: e.ID, Kind: e.Kind, BlobSHA256: e.BlobSHA256}
 		if e.Location != nil {
 			l := *e.Location
@@ -267,7 +262,6 @@ func absorb(s, f Finding) Finding {
 		}
 		m.Evidence = append(m.Evidence, x)
 	}
-	m.CounterevidenceIDs = slices.DeleteFunc(m.CounterevidenceIDs, func(id string) bool { return removed[id] })
 	if f.FingerprintBasis != nil {
 		b := *f.FingerprintBasis
 		m.FingerprintBasis = &b

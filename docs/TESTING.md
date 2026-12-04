@@ -717,7 +717,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-671 | 변경을 계산하지 못함(`source`의 `TestPullRequestChangeContextUnavailableKeepsTheSnapshot`): 얕은 이력에서 merge base를 찾지 못함, base가 없음, 이력이 없는 base | 획득은 성공하고 스냅샷이 같다. 변경 내용은 이유(`merge_base_not_found`·`base_unavailable`)를 단 없음이며 빈 변경으로 보이지 않는다 | REQ-049 |
 | TC-672 | 선택지와 hunk 머리(`source`의 `TestChangeContextOptionsAreChecked`·`TestParseHunkHeaders`) | PR 없이 base를 준 것, 객체 ID가 아닌 base는 거절한다. 줄 수가 생략된 머리와 0줄 hunk를 바르게 읽고 깨진 머리는 거절한다 | REQ-049 |
 | TC-673 | PR 설명 고정(`github`의 `TestResolveKeepsTheDescriptionForTheJob`, 가짜 GitHub API): 지시를 담은 설명, 긴 설명, 설명 없음, `body` 없는 이전 고정값 | 설명은 자료로 그대로 고정되고 8 KiB에서 글자 경계로 잘리며 잘림이 표시된다. 없으면 비고 이전 고정값도 읽힌다. 작업에 제목·설명이 실린다 | REQ-049 |
-| TC-674 | 판 차이(`nodeproto`의 `TestPullRequestJobDescriptionAcrossVersions`): 설명 없는 이전 controller의 작업, 설명을 담은 작업을 이전 노드의 구조로 읽음 | 둘 다 받고 검사를 통과한다. 이전 노드는 새 필드를 무시한다 | REQ-049 |
+| TC-674 | 판 차이(`nodeproto`의 `TestPullRequestJobDescriptionAcrossVersions`, `review`의 `TestControllerWithoutChangeContextsGetsTodaysRecords`): 설명과 `change_context` 없는 이전 controller의 작업, 설명을 담은 작업을 이전 노드의 구조로 읽음, 변경을 담은 스냅샷이어도 `change_context` 없는 작업 | 둘 다 받고 검사를 통과한다. 이전 노드는 새 필드를 무시한다. 표시 없는 작업의 요청과 기록에는 변경 내용이 없다 | REQ-049 |
 | TC-675 | PR 변경 내용이 없는 요청의 바이트(`review`의 `TestRequestsWithoutChangeContextKeepTheirBytes`, 예시 재생성 시험): 기능 전 예시 기록의 호출 20개(environment·documents·investigate·interpret·leads·triage·verify·contract, slice·직접 읽기·분류 포함) | 요청 digest와 바이트가 고정값과 같다. 예시 기록의 차이는 팩 판·digest뿐이다 | REQ-049; NFR-008 |
 | TC-676 | 변경 내용이 모델에 닿음(`review`의 `TestPullRequestChangeContextReachesTheModel`) | 조사·검증 요청이 변경 지도(요청이 보내는 파일 먼저)·지운 줄 발췌·설명과 변경 지침을 받고 다른 역할의 요청에는 없다. 지운 파일의 줄은 없다. 기록이 digest·단계·블록·`change.md`를 남긴다 | REQ-049 |
 | TC-677 | 변경 내용이 없는 PR 작업(`review`의 `TestPullRequestWithoutAChangeContext`): 계산하지 않은 작업, 계산하지 못한 작업 | 요청에 변경 지침·변경 입력·설명이 없다. 앞의 것은 기록에도 없고, 뒤의 것은 기록이 이유와 `change_context_unavailable`을 남긴다 | REQ-049 |
@@ -732,7 +732,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-686 | 관계 규칙(`report`의 `TestChangeRelationOfAFoldedFinding`, `TestStoredRevisionsOpenUnderChangedRules`의 "changed lines relate to the changed file only") | 합친 발견의 남는 쪽은 자기 위치의 관계를 갖고 지운 줄 인용은 변경 줄이 된다. 관계 규칙을 바꾸면 생성 검증이 실패하고 저장된 리비전은 그대로 열린다 | REQ-049 |
 | TC-687 | builder 32 리비전(`report`의 `TestStoredRevisionsOpenUnderChangedRules`, `testdata/builder32`) | builder 32의 예시 셋이 고정 출력대로 열리고 그려진다 | REQ-049 |
 | TC-688 | 결과 댓글의 순서(`prcomment`의 `TestChangedItemsListTheChangedLinesFirst`) | 변경 줄의 발견이 검증 단계·심각도와 관계없이 변경 파일의 다른 발견보다 먼저다 | REQ-049 |
-| TC-689 | 웹의 변경 범위(웹 `parseReportSections.test.ts`의 change scope, `PullRequest` 보고서 화면) | 변경 범위와 발견의 관계를 읽고 보인다. 이전 보고서에는 없다 | REQ-049 |
+| TC-689 | 웹의 변경 범위(웹 `changeScope.test.tsx`) | 변경 범위와 발견의 관계를 읽고 보인다. 이전 보고서에는 없다 | REQ-049 |
 
 ## 평가
 
