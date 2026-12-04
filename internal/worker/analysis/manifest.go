@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
@@ -29,6 +30,10 @@ type ResultManifest struct {
 	Tasks         []ManifestTask    `json:"tasks"`
 	CleanupState  string            `json:"cleanup_state"` // confirmed | uncertain
 	Limitations   []string          `json:"limitations"`
+	// RepositorySettings is what the worker read and applied of the
+	// repository's settings file (docs/DECISIONS.md A114). A worker that
+	// predates it writes none; the report then says not_recorded.
+	RepositorySettings *reposettings.Record `json:"repository_settings,omitempty"`
 }
 
 type ManifestSnapshot struct {
@@ -282,6 +287,9 @@ func (m ResultManifest) Validate() error {
 	}
 	if m.Handlers == nil || m.Tasks == nil || m.Limitations == nil {
 		return invalidf("handlers, tasks and limitations must be arrays")
+	}
+	if m.RepositorySettings != nil && m.RepositorySettings.Validate() != nil {
+		return invalidf("repository_settings is invalid")
 	}
 	uncertain := false
 	keys := map[string]bool{}

@@ -294,6 +294,10 @@ type Job struct {
 	// switches); the tasks record their own reason for it.
 	ModelReviewWithheld    bool `json:"model_review_withheld,omitempty"`
 	RepositoryCodeWithheld bool `json:"repository_code_withheld,omitempty"`
+	// IgnoreRepositorySettings: the project's ignore_repository_settings
+	// choice. The worker reads the repository's settings file and applies
+	// none of it (docs/DECISIONS.md A114, 7). Absent means apply.
+	IgnoreRepositorySettings bool `json:"ignore_repository_settings,omitempty"`
 
 	Header
 	Attempt   AttemptRef      `json:"attempt"`

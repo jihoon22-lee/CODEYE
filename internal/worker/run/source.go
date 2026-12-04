@@ -42,8 +42,10 @@ func (w *worker) acquire(a *attempt) string {
 		}
 		s, err = source.Load(a.ctx, job.Snapshot.Root, job.Snapshot.ManifestDigest)
 		if err == nil && job.PullRequest != nil && job.PullRequest.ChangeContext {
-			// A pinned retry reviews the change its acquisition computed.
+			// A pinned retry reviews the change its acquisition computed
+			// and applies the base settings it read.
 			s.Change = source.LoadChangeContext(s.Root, job.PullRequest.BaseSHA, job.PullRequest.HeadSHA)
+			s.BaseSettings = source.LoadBaseSettings(s.Root, job.PullRequest.BaseSHA)
 		}
 		if err == nil {
 			dest := filepath.Join(w.hello.DataRoot, "ws-"+job.Attempt.ID)

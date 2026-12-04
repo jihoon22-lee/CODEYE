@@ -148,6 +148,9 @@ type AnalyzerInfo struct {
 	Tool       string
 	Toolchains []string
 	Required   bool
+	// Purpose is the descriptor's purpose ("" for diagnostics, metrics,
+	// secrets).
+	Purpose string
 }
 
 // Analyzers lists the analyzers of this build in plan order.
@@ -155,7 +158,7 @@ func Analyzers() []AnalyzerInfo {
 	var out []AnalyzerInfo
 	for _, e := range catalog() {
 		d := e.desc
-		out = append(out, AnalyzerInfo{ID: d.ID, Name: d.Name, Ecosystem: d.Ecosystem, Tool: d.Tool, Toolchains: slices.Clone(d.Toolchains), Required: d.Required})
+		out = append(out, AnalyzerInfo{ID: d.ID, Name: d.Name, Ecosystem: d.Ecosystem, Tool: d.Tool, Toolchains: slices.Clone(d.Toolchains), Required: d.Required, Purpose: d.Purpose})
 	}
 	return out
 }

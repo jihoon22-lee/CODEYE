@@ -27,6 +27,8 @@ var jobFields = map[string]string{
 	"AllowDependencyFetch":   "kept",
 	"ModelReviewWithheld":    "kept",
 	"RepositoryCodeWithheld": "kept",
+	// Absent while off, so the digest of every other job stays as it was.
+	"IgnoreRepositorySettings": "kept",
 	"Header":                 "per-message envelope",
 	"Attempt":                "per attempt",
 	"Profile":                "kept",
