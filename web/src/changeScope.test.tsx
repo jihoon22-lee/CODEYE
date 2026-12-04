@@ -80,6 +80,16 @@ describe('pull-request change scope', () => {
     }
   });
 
+  it('names the reason removed lines were withheld', () => {
+    const doc = built();
+    doc.pull_request.change.limitations = ['removed_lines_withheld:high_entropy'];
+    const report = parseAnalysisReport(doc, doc.run_id);
+    expect(report.changeScope?.limitations).toEqual(['removed_lines_withheld:high_entropy']);
+    render(<ReportDocument report={report} />);
+    fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
+    expect(document.querySelector('[data-change-scope="computed"]')?.textContent).toContain('(high_entropy)');
+  });
+
   it('leaves a report of another run as it was', () => {
     const doc = { ...structuredClone(sectioned), demo: false } as Doc;
     const report = parseAnalysisReport(doc, doc.run_id);

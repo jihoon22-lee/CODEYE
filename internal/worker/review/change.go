@@ -170,7 +170,7 @@ func (s *roleStage) removedOf(c *source.ChangeContext, f source.ChangedFile) ([]
 		return nil, record.RemovedWithheldSecretFile
 	case windowKind(base) == "" || !sourceexcerpt.SafePath(base) || !sourceexcerpt.SafePath(f.Path):
 		return nil, record.RemovedWithheldNotSource
-	case !utf8.ValidString(text) || record.Sensitive([]byte(text)) || !sourceexcerpt.SafeExcerptText(text):
+	case !utf8.ValidString(text) || record.Sensitive([]byte(text)) || !sourceexcerpt.SafeExcerptText(text) || secretAssignment.MatchString(text):
 		return nil, record.RemovedWithheldCredential
 	case highEntropy(text):
 		return nil, record.RemovedWithheldHighEntropy
@@ -194,43 +194,72 @@ func (s *roleStage) headFile(p string) bool {
 // runs, so identifiers and paths split into words.
 var entropyToken = regexp.MustCompile(`[A-Za-z0-9+/=]{20,}`)
 
+// secretAssignment is a line that gives a name of a secret a string
+// literal of eight or more characters without spaces: what a password or
+// key pasted into code looks like when it has no known shape.
+var secretAssignment = regexp.MustCompile("(?i)(passw(or)?d|passphrase|secret|token|api[_-]?key|private[_-]?key|credential)[A-Za-z0-9_\\-]*[\"'`]?\\s*(:=|=|:)\\s*[\"'`][^\\s\"'`]{8,}[\"'`]")
+
 // hexToken is a hex run as long as a 128-bit digest or key.
 var hexToken = regexp.MustCompile(`^[0-9A-Fa-f]{32,}$`)
 
+// quotedToken is a whole string literal of 20 or more key characters
+// (separators included, no spaces, dots or colons), the form a pasted key
+// takes in code.
+var quotedToken = regexp.MustCompile("[\"'`]([A-Za-z0-9+/=_\\-]{20,})[\"'`]")
+
 // highEntropy reports the shape of a generated key or token, which removed
 // text may not carry because no secrets analyzer scanned it: a hex run of
-// 32 or more characters, or a run of 20 or more with at least three digits
-// and six letters whose Shannon entropy passes 4 bits a character. Long
-// identifiers (camel case, few digits) and paths stay below it.
+// 32 or more characters; a run of 20 or more with at least three digits and
+// six letters whose Shannon entropy passes 4 bits a character; or a string
+// literal of 20 or more key characters with digits, upper and lower case
+// letters past the same entropy. Long identifiers (camel case, few digits),
+// import paths and UUIDs stay below it.
 func highEntropy(text string) bool {
 	for _, t := range entropyToken.FindAllString(text, -1) {
 		if hexToken.MatchString(t) {
 			return true
 		}
-		digits, letters := 0, 0
-		counts := map[rune]int{}
-		for _, r := range t {
-			counts[r]++
-			switch {
-			case r >= '0' && r <= '9':
-				digits++
-			case r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z':
-				letters++
-			}
+		c := classesOf(t)
+		if c.digits >= 3 && c.letters() >= 6 && c.entropy > 4 {
+			return true
 		}
-		if digits < 3 || letters < 6 {
-			continue
-		}
-		h := 0.0
-		for _, n := range counts {
-			p := float64(n) / float64(len(t))
-			h -= p * math.Log2(p)
-		}
-		if h > 4 {
+	}
+	for _, m := range quotedToken.FindAllStringSubmatch(text, -1) {
+		if c := classesOf(m[1]); c.digits > 0 && c.upper > 0 && c.lower > 0 && c.entropy > 4 {
 			return true
 		}
 	}
 	return false
+}
+
+// tokenClasses counts a token's characters by class, with its Shannon
+// entropy in bits a character.
+type tokenClasses struct {
+	digits, upper, lower int
+	entropy              float64
+}
+
+func (c tokenClasses) letters() int { return c.upper + c.lower }
+
+func classesOf(t string) tokenClasses {
+	var c tokenClasses
+	counts := map[rune]int{}
+	for _, r := range t {
+		counts[r]++
+		switch {
+		case r >= '0' && r <= '9':
+			c.digits++
+		case r >= 'A' && r <= 'Z':
+			c.upper++
+		case r >= 'a' && r <= 'z':
+			c.lower++
+		}
+	}
+	for _, n := range counts {
+		p := float64(n) / float64(len(t))
+		c.entropy -= p * math.Log2(p)
+	}
+	return c
 }
 
 // removedText returns the text of a removed-code evidence entry from the
