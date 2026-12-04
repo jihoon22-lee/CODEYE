@@ -350,6 +350,9 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 			return nil, false
 		}
 		res := runner.Run(ctx, spec(args...))
+		if name == execVet {
+			orderVetStreams(&res)
+		}
 		e, err := analysis.WriteExecution(dirs["exec"], name, res)
 		if err != nil {
 			return &res, false

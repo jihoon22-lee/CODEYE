@@ -1,0 +1,208 @@
+package govet
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+)
+
+// splitAtLines cuts s before every line that starts with prefix; the part
+// before the first such line is returned separately. It is an independent
+// reading of go vet's output layout (each stdout object starts with a "{"
+// line, each stderr package block with a "# " line), used to shuffle the
+// real tool's output the way its completion order does.
+func splitAtLines(s, prefix string) (string, []string) {
+	var head string
+	var parts []string
+	for _, l := range strings.SplitAfter(s, "\n") {
+		switch {
+		case l == "":
+		case strings.HasPrefix(l, prefix):
+			parts = append(parts, l)
+		case len(parts) == 0:
+			head += l
+		default:
+			parts[len(parts)-1] += l
+		}
+	}
+	return head, parts
+}
+
+func reversed(s, prefix string) string {
+	head, parts := splitAtLines(s, prefix)
+	slices.Reverse(parts)
+	return head + strings.Join(parts, "")
+}
+
+func sortedBytes(b []byte) string {
+	c := append([]byte(nil), b...)
+	slices.Sort(c)
+	return string(c)
+}
+
+func TestOrderVetStdout(t *testing.T) {
+	parts := strings.SplitAfter(capturedVetStdout, "\n}\n")
+	if len(parts) != 3 || parts[2] != "" {
+		t.Fatalf("unexpected capture split: %d", len(parts))
+	}
+	// "{}\n{bad_test}" is one value per line start; build every permutation
+	// of the three values from the capture.
+	empty, rest := parts[0][:3], parts[0][3:]
+	values := []string{empty, rest, parts[1]}
+	want := string(orderVetStdout([]byte(capturedVetStdout)))
+	for _, perm := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		in := values[perm[0]] + values[perm[1]] + values[perm[2]]
+		got := orderVetStdout([]byte(in))
+		if string(got) != want {
+			t.Fatalf("permutation %v gives a different order:\n%s", perm, got)
+		}
+		if sortedBytes(got) != sortedBytes([]byte(in)) {
+			t.Fatalf("permutation %v changed the bytes", perm)
+		}
+	}
+	// Package order: "{}" (no key) first, then bad before bad_test.
+	if !strings.HasPrefix(want, "{}\n{\n\t\"example.test/probe/bad\": {") || !strings.Contains(want, "}\n{\n\t\"example.test/probe/bad_test\"") {
+		t.Fatalf("order = %s", want)
+	}
+	if got := orderVetStdout([]byte(want)); string(got) != want {
+		t.Fatal("ordering is not idempotent")
+	}
+	// The parse of the ordered stream resolves to the same observations, and
+	// every byte range points at its own object in the ordered bytes.
+	vs := parseVetStream([]byte(want))
+	if vs.UnparsedBytes != 0 || vs.DecodeError != "" || len(vs.Diagnostics) != 3 {
+		t.Fatalf("ordered stream parse = %+v", vs)
+	}
+	for _, d := range vs.Diagnostics {
+		if !strings.Contains(want[d.ByteStart:d.ByteEnd], `"`+d.PackageKey+`"`) {
+			t.Fatalf("byte range of %s does not hold its package", d.PackageKey)
+		}
+	}
+
+	// Leading whitespace stays first; an object without a newline after it
+	// is moved as it is.
+	if got := string(orderVetStdout([]byte("\n {\"b\":{}}{\"a\":{}}\n"))); got != "\n {\"a\":{}}\n{\"b\":{}}" {
+		t.Fatalf("leading space / adjacency = %q", got)
+	}
+	// Anything that is not a clean sequence of objects is stored as captured.
+	for _, in := range []string{
+		capturedVetStdout + "garbage\n",
+		parts[1] + parts[0][:len(parts[0])-5],
+		"{\"b\":{}}\n[1]\n{\"a\":{}}\n",
+		"{\"b\":{}}\nnull\n{\"a\":{}}\n",
+		"",
+		"{\"only\":{}}\n",
+	} {
+		if got := orderVetStdout([]byte(in)); string(got) != in {
+			t.Fatalf("stream %q was reordered to %q", in, got)
+		}
+	}
+}
+
+func TestOrderVetStderr(t *testing.T) {
+	a := "# example.test/p/e\nvet: e/x.go:3:23: undefined: otherUndefined\n"
+	b := "# example.test/p/d\nvet: d/x.go:3:23: undefined: undefinedThing\n\tcontinued\n"
+	pre := "go: warning line\n"
+	want := pre + b + a
+	for _, in := range []string{pre + a + b, pre + b + a} {
+		if got := string(orderVetStderr([]byte(in))); got != want {
+			t.Fatalf("stderr order = %q", got)
+		}
+	}
+	// The parse of the ordered stream keeps every line's package.
+	lines, _ := parseStderr([]byte(want))
+	for _, l := range lines {
+		if l.Kind == "typecheck" && !strings.Contains(l.Message, map[string]string{"example.test/p/d": "undefinedThing", "example.test/p/e": "otherUndefined"}[l.Package]) {
+			t.Fatalf("line moved away from its header: %+v", l)
+		}
+	}
+	for _, in := range []string{a + strings.TrimSuffix(b, "\n"), "", a, pre} {
+		if got := string(orderVetStderr([]byte(in))); got != in {
+			t.Fatalf("stderr %q was reordered to %q", in, got)
+		}
+	}
+	// A truncated or unfinished stream is stored as captured.
+	for _, s := range []executor.Stream{{Data: []byte(a + b), Truncated: true}, {Data: []byte(a + b), Incomplete: true}} {
+		r := executor.Result{Stderr: s, Stdout: executor.Stream{Data: []byte(reversed(capturedVetStdout, "{")), Truncated: true}}
+		orderVetStreams(&r)
+		if string(r.Stderr.Data) != a+b || string(r.Stdout.Data) != reversed(capturedVetStdout, "{") {
+			t.Fatal("incomplete stream was reordered")
+		}
+	}
+}
+
+// The real go vet prints packages that do not import each other in the
+// order they finish. Two runs whose go vet output comes in opposite orders
+// store the same stream bytes and the same observations document.
+func TestRealVetStoredStreamsDoNotDependOnCompletionOrder(t *testing.T) {
+	files := map[string]string{"go.mod": fixGoMod}
+	for _, d := range []string{"a", "b", "c", "d"} {
+		files[d+"/x.go"] = "package " + d + "\n\nimport \"fmt\"\n\nfunc P() { fmt.Printf(\"%d\\n\", \"" + d + "\") }\n"
+	}
+	for _, d := range []string{"e", "f"} {
+		files[d+"/x.go"] = "package " + d + "\n\nfunc F() int { return \"" + d + "\" }\n"
+	}
+	h := newHandler(t, Config{})
+	fx := newFixture(t, t.TempDir(), files, domain.Scope{})
+	type stored struct{ stdout, stderr, doc []byte }
+	run := func(shuffle bool) stored {
+		job := fx.Job
+		job.Scratch = t.TempDir()
+		runner := &mutatingRunner{inner: &executor.Executor{}, mutate: func(sub string, r *executor.Result) {
+			if sub != "vet" {
+				return
+			}
+			stdout, stderr := string(r.Stdout.Data), string(r.Stderr.Data)
+			if _, objs := splitAtLines(stdout, "{"); len(objs) != 4 {
+				t.Fatalf("go vet printed %d objects:\n%s", len(objs), stdout)
+			}
+			if _, blocks := splitAtLines(stderr, "# "); len(blocks) != 2 {
+				t.Fatalf("go vet printed %d stderr blocks:\n%s", len(blocks), stderr)
+			}
+			if shuffle {
+				r.Stdout.Data, r.Stderr.Data = []byte(reversed(stdout, "{")), []byte(reversed(stderr, "# "))
+			}
+		}}
+		res := runAll(t, h, job, runner)["go-vet"]
+		if res.Status != domain.TaskFailed || res.Reason != "package_errors" {
+			t.Fatalf("status = %s/%s", res.Status, res.Reason)
+		}
+		_, raw := readDoc(t, res)
+		var s stored
+		s.doc = raw
+		for _, e := range res.Executions {
+			if e.Name == execVet {
+				var err error
+				if s.stdout, err = os.ReadFile(e.StdoutPath); err != nil {
+					t.Fatal(err)
+				}
+				if s.stderr, err = os.ReadFile(e.StderrPath); err != nil {
+					t.Fatal(err)
+				}
+				if filepath.Base(e.StdoutPath) != execVet+".stdout" {
+					t.Fatalf("stdout path %s", e.StdoutPath)
+				}
+			}
+		}
+		return s
+	}
+	first, second := run(false), run(true)
+	if !bytes.Equal(first.stdout, second.stdout) {
+		t.Fatalf("stored go.vet stdout depends on completion order:\n%s\n---\n%s", first.stdout, second.stdout)
+	}
+	if !bytes.Equal(first.stderr, second.stderr) {
+		t.Fatalf("stored go.vet stderr depends on completion order:\n%s\n---\n%s", first.stderr, second.stderr)
+	}
+	if !bytes.Equal(first.doc, second.doc) {
+		t.Fatalf("observations document depends on completion order:\n%s\n---\n%s", first.doc, second.doc)
+	}
+	if !bytes.Contains(first.doc, []byte(`"stream_sha256":"`+sha256Hex(first.stdout)+`"`)) {
+		t.Fatal("observations do not refer to the stored stdout digest")
+	}
+}

@@ -202,6 +202,7 @@ Go 형식 비교는 TC-07·TC-08·TC-101의 판정과 범위를 따른다. `Test
 | TC-08 | 출력 손상·일부 파싱·timeout | raw 보존, 실패 범위 표시, 0건 통과 금지 | REQ-006,007,008 |
 | TC-09 | 비슷한 경고 두 개와 다른 원인 같은 줄 | 동일 원인만 묶고 서로 다른 조건은 유지 | REQ-009,010,011 |
 | TC-66 | 실제 `go vet -json` exit 0 + 진단 | 관찰로 변환, snapshot 상대 위치·manifest hash·raw byte 범위, 순서 무관 ID, 노드 경로 미노출, 원본·snapshot 불변 | REQ-006,007,008,014; TC-07,17 |
+| TC-730 | go vet이 서로 import하지 않는 패키지를 끝난 순서대로 출력(`govet`의 `TestRealVetStoredStreamsDoNotDependOnCompletionOrder`: 실제 go vet의 stdout 객체와 stderr `# <패키지>` 묶음을 거꾸로 돌린 실행과 그대로인 실행, `TestOrderVetStdout`·`TestOrderVetStderr`: 모든 순열, 앞쪽 공백, 줄바꿈 없이 붙은 객체, 끝까지 읽히지 않는 stdout, 줄바꿈으로 끝나지 않는 stderr, 잘림·불완전 stream) | 저장한 `go.vet` stdout·stderr bytes와 관찰 문서가 두 실행에서 같고, 관찰의 stream digest·byte 범위가 저장한 bytes를 가리킨다. 순서만 바뀌고 byte는 그대로다. 규칙을 적용할 수 없는 stream은 받은 그대로다 | REQ-008; TC-66 |
 | TC-67 | 타입 오류 부분 파싱, 잘림·손상·analyzer 오류 | 실패로 기록하고 0건으로 바꾸지 않음 | REQ-007,008; TC-08 |
 | TC-68 | 오프라인 의존 모듈·toolchain 부족, snapshot 밖 `replace` | configuration_error, 다운로드 fallback 없음, `replace`는 실행 전 거부 | REQ-015; NFR-006 |
 | TC-69 | timeout·취소·실행 거부·정리 불확실·비 Go 입력, probe 실패. 분석기 팩 composite에서 Go 소스가 범위에 없음, 분석기가 없는 언어의 소스, 지원 언어 소스 없음 | 각 상태 기록, probe 실패 시 capability 미광고. Go 소스가 없으면 go vet 작업을 계획하지 않는다. 분석기가 없는 언어의 소스는 필수가 아닌 공백 작업(`pack-gap.<생태계>`, `analyzer_pack_missing`)과 보고서 `static_analysis_gap`으로, 지원 언어 소스가 없으면 `static_analysis_not_planned`로 보이며 보고서는 `partial`이다 | REQ-012,022,035; TC-18 |
