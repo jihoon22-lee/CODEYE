@@ -127,8 +127,8 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 | 상황 | 정책 |
 |---|---|
 | finding을 뜻하는 종료 코드 | 어댑터의 코드 매핑에 따라 succeeded와 observations |
-| parser 오류 | raw 보존, `parser_error`, 0건 주장 금지 |
-| 모델 timeout·429 | 제한된 재시도, 예산이 끝나면 partial |
+| parser 오류 | raw 보존, `output_unparsed`, 0건 주장 금지 |
+| 모델 timeout·429 | 그 검토 task가 `timed_out`(`model_timeout`)·`failed`(`model_rate_limited`)로 끝나고 CODEYE가 다시 보내지 않는다. 보고서는 partial([실패와 task 결과](REVIEW.md#실패와-task-결과)) |
 | 잘못된 JSON·증거 참조 | 형식 복구 요청 후에도 틀리면 격리([검토](REVIEW.md)) |
 | 노드 lease 만료 | fenced, recovery_required. 부작용 가능한 작업은 종료 확인 전 재시도 금지 |
 | Git 댓글 실패 | 보고서를 유지하고 전송 정책에 따라 댓글 큐에서 재시도 |
@@ -661,8 +661,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - 상태 변경, 이벤트, 필요한 claim·enqueue는 한 트랜잭션이다. 이벤트 삽입이 실패하면 상태 변경도 rollback한다. artifact bytes 업로드는 DB 트랜잭션 밖이다.
 - lease epoch를 만족하지 않는 완료·근거·보고서 finalize 요청은 거부한다.
 - 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다). 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다. 소속은 `project_id` 열이 없는 표에서 부모(run, attempt, 예약)로 확인한다(A83). 감사 행은 INSERT 때 `project_id`가 있는 프로젝트를 가리켜야 한다(삭제 기록 `project.deleted`만 예외).
-- 외래키는 `ON DELETE RESTRICT`다. CASCADE로 감사·보고서 근거가 지워지지 않게 한다. 삭제는 명시적 GC 작업으로 해야 하며, 현재 GC는 없다.
-- soft deletion 직후 새 요청을 막고, 진행 중 작업의 취소·정리 뒤 보존 정책에 따라 bytes를 지우는 절차는 설계 계약(미구현)이다. DB 기록 실패로 생긴 참조 없는 artifact 파일도 현재는 남는다.
+- 외래키는 `ON DELETE RESTRICT`다. CASCADE로 감사·보고서 근거가 지워지지 않게 한다. 삭제는 명시적 작업으로만 한다. 프로젝트 삭제는 요청 즉시 프로젝트를 숨기고 새 실행을 막고 진행 중인 실행을 취소한 뒤, controller의 백그라운드 작업이 짧은 트랜잭션으로 행과 산출물 파일을 지운다(A98). 보존 정리는 끝난 run의 오래된 원시 산출물 내용과 참조가 없어진 파일을 지운다([보존 정리](OPERATIONS.md#보존-정리)). DB 기록 전에 실패한 업로드가 남긴 참조 없는 artifact 파일의 정리는 없다.
 
 ### version과 이벤트 순번
 
