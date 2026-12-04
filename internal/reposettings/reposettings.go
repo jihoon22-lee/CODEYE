@@ -143,7 +143,15 @@ func Parse(raw []byte, catalog Catalog) (Settings, string) {
 		switch key {
 		case KeyVersion:
 		case KeyExclude:
-			s.Exclude = stringList(n, KeyExclude, MaxPatterns, reject, func(p string) string { _, why := compilePattern(p); return why })
+			spent := 0
+			s.Exclude = stringList(n, KeyExclude, MaxPatterns, reject, func(p string) string {
+				c, why := compilePattern(p)
+				if why == "" && spent+c.cost > MaxPatternCost {
+					return ReasonPatternBudget
+				}
+				spent += c.cost
+				return why
+			})
 		case KeyInclude:
 			s.Include = stringList(n, KeyInclude, MaxIncludePaths, reject, includeReason)
 			for i, p := range s.Include {

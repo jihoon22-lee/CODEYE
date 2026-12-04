@@ -432,6 +432,7 @@ var koSectionLabels = map[string]string{
 	"settings_reason.invalid_pattern":                       "지원하지 않는 패턴 문법",
 	"settings_reason.absolute_path":                         "절대 경로는 쓸 수 없음",
 	"settings_reason.parent_path":                           "..는 쓸 수 없음",
+	"settings_reason.pattern_budget_exceeded":               "**와 와일드카드를 쓴 패턴이 너무 많아 비용 한도를 넘음",
 
 	"count.tool_reported":                           "도구가 보고한 항목",
 	"count.tool_location_unverified":                "소스 위치를 확인하지 못한 항목",

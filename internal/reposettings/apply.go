@@ -3,6 +3,7 @@ package reposettings
 import (
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -29,6 +30,12 @@ type Applied struct {
 	exclude              []pattern
 	include              bool
 	rules                map[Rule]bool
+	// matched caches the first matching exclude pattern of each path, so a
+	// path is matched once per Applied however often it is asked about;
+	// steps counts the matching work (glob.go).
+	mu      sync.Mutex
+	matched map[string]int
+	steps   int64
 }
 
 // Build is the effect of settings s on a run whose requested scope is
@@ -38,10 +45,12 @@ func Build(s Settings, requested domain.Scope) *Applied {
 	if requested.Kind == "" {
 		requested.Kind = "full"
 	}
-	a := &Applied{Requested: requested, Effective: requested, rules: map[Rule]bool{}}
+	a := &Applied{Requested: requested, Effective: requested, rules: map[Rule]bool{}, matched: map[string]int{}}
+	spent := 0
 	for _, p := range s.Exclude {
-		if c, why := compilePattern(p); why == "" {
+		if c, why := compilePattern(p); why == "" && spent+c.cost <= MaxPatternCost {
 			a.exclude = append(a.exclude, c)
+			spent += c.cost
 		}
 	}
 	if eff, ok := intersect(requested, s.Include); ok && len(s.Include) > 0 {
@@ -135,13 +144,32 @@ func (a *Applied) Exclusion(path string) int {
 	if len(a.exclude) == 0 {
 		return NotExcluded
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if i, ok := a.matched[path]; ok {
+		return i
+	}
+	i := NotExcluded
 	comps := strings.Split(path, "/")
-	for i, p := range a.exclude {
-		if p.matchesParts(comps) {
-			return i
+	for k, p := range a.exclude {
+		if p.matchesParts(comps, &a.steps) {
+			i = k
+			break
 		}
 	}
-	return NotExcluded
+	if a.matched == nil {
+		a.matched = map[string]int{}
+	}
+	a.matched[path] = i
+	return i
+}
+
+// MatchSteps is the matching work done so far (glob.go): a measure that
+// does not depend on the machine.
+func (a *Applied) MatchSteps() int64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.steps
 }
 
 // Excludes reports a path the settings exclude.

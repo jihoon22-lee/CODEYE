@@ -149,8 +149,10 @@ func (r Record) Validate() error {
 			return errRecord
 		}
 	}
+	spent := 0
 	for i, p := range r.Exclude {
-		if _, why := compilePattern(p); why != "" || slices.Contains(r.Exclude[:i], p) {
+		c, why := compilePattern(p)
+		if spent += c.cost; why != "" || slices.Contains(r.Exclude[:i], p) || spent > MaxPatternCost {
 			return errRecord
 		}
 	}

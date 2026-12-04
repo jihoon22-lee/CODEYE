@@ -285,6 +285,7 @@ export const reportKo = {
       invalid_rule: '규칙 이름 형식이 아님', include_outside_run_scope: '실행 범위와 겹치는 경로가 없음',
       excludes_everything: '제외·포함을 합치면 분석할 파일이 남지 않아 둘 다 적용하지 않음', invalid_pattern: '지원하지 않는 패턴 문법',
       absolute_path: '절대 경로는 쓸 수 없음', parent_path: '..는 쓸 수 없음',
+      pattern_budget_exceeded: '**와 와일드카드를 쓴 패턴이 너무 많아 비용 한도를 넘음',
     } as Record<string, string>,
   },
   mergedCondition: '조건',

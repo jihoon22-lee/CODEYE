@@ -88,6 +88,9 @@ type Side struct {
 	// revision: the source variant (Git repository+branch, or root+path).
 	Source json.RawMessage
 	Report report.Report
+	// settings is the side's settings effect (settingsApplied), set by
+	// Compare.
+	settings *reposettings.Applied
 }
 
 // Occurrence is one finding of an entry, without its text.
@@ -175,6 +178,8 @@ func Compare(cur, base Side) Comparison {
 		return c
 	}
 	c.Comparable = true
+	// Each side's settings are compiled once and match each path once.
+	cur.settings, base.settings = settingsApplied(cur), settingsApplied(base)
 	byFP := map[string]*Entry{}
 	var order []string
 	var add func(f report.Finding, current bool)
@@ -596,7 +601,7 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 // otherwise. A secrets analyzer's finding is never affected: the secrets
 // scan ignores the settings, so its absence on either side is observed.
 func settingsReason(observed, other Side, b report.FingerprintBasis) string {
-	a := settingsApplied(observed)
+	a := observed.settings
 	if a == nil || b.Producer == report.ProducerTool && (secretsAnalyzer(observed.Report, b.Analyzer) || secretsAnalyzer(other.Report, b.Analyzer)) {
 		return ""
 	}

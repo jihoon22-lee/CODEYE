@@ -3,6 +3,7 @@ package reposettings
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,7 +167,8 @@ func TestPatternMatching(t *testing.T) {
 		{"*", []string{"a", "a/b"}, nil},
 		{"vendor/*.go", []string{"vendor/a.go"}, []string{"vendor/a/b.go"}},
 		{"한글/**", []string{"한글/파일.go"}, []string{"한/파일.go"}},
-		{"*a*a*a*a*a*a*a*a*b", nil, []string{strings.Repeat("a", 200)}},
+		{"*a*a*a*a*a*a*a*ab", nil, []string{strings.Repeat("a", 200)}},
+		{"*a?c*", []string{"xaycz", "ayc"}, []string{"ac", "a/yc"}},
 	}
 	for _, c := range cases {
 		p, why := compilePattern(c.pattern)
@@ -189,6 +191,7 @@ func TestPatternMatching(t *testing.T) {
 		"./a": ReasonInvalidPattern, "a//b": ReasonInvalidPattern, "a**": ReasonInvalidPattern, "[a]": ReasonInvalidPattern, "{a,b}": ReasonInvalidPattern,
 		"!a": ReasonInvalidPattern, "a\tb": ReasonInvalidPattern, strings.Repeat("a/", 17) + "a": ReasonInvalidPattern,
 		"**/**/**/**/**": ReasonInvalidPattern, strings.Repeat("x", 300): ReasonInvalidPattern,
+		strings.Repeat("*a", 9): ReasonInvalidPattern, "?" + strings.Repeat("x", 63): ReasonInvalidPattern,
 	}
 	for p, want := range refused {
 		if _, why := compilePattern(p); why != want {
@@ -197,21 +200,85 @@ func TestPatternMatching(t *testing.T) {
 	}
 }
 
-// TC-763: matching a long path against the worst patterns stays fast.
-func TestPatternMatchingIsBounded(t *testing.T) {
-	p, why := compilePattern("**/**/**/**/" + strings.Repeat("*a", 60) + "b")
-	if why != "" {
-		t.Fatal(why)
+// worstFile is the costliest file the parser accepts: the full pattern
+// cost spent on components after a "**" that hold the longest wildcard
+// components, and the rest of the pattern count on long literal paths.
+func worstFile() string {
+	var b strings.Builder
+	b.WriteString("version: 1\nexclude:\n")
+	// Each long wildcard component after a "**" reads every component of a
+	// path; "*" also matches it, so every later one is tried at every
+	// position too. The last component ends in a rune no path has.
+	long := strings.Repeat("*a", 8)[:15] + strings.Repeat("?", 47) // 8 stars, 62 runes
+	shapes := []string{
+		"**/" + long + "b/" + long + "b/" + long, // cost 7
+		"**/" + strings.Repeat("*/", 14) + "*",   // cost 31, every part at every position
 	}
-	path := strings.Repeat(strings.Repeat("a", 200)+"/", 40) + "c"
-	start := time.Now()
-	for range 200 {
-		if p.matches(path) {
-			t.Fatal("matched")
+	cost := []int{7, 31}
+	spent, k := 0, 0
+	for i := range MaxPatterns {
+		switch {
+		case spent+cost[i%2] <= MaxPatternCost:
+			spent += cost[i%2]
+			// Distinct by the last rune, which no run of a's matches.
+			fmt.Fprintf(&b, "  - \"%s%c\"\n", shapes[i%2], rune('b'+k))
+			k++
+		default:
+			lit := strings.Repeat(strings.Repeat("a", 14)+"/", 15) + fmt.Sprintf("z%d", i)
+			fmt.Fprintf(&b, "  - \"%s\"\n", lit)
 		}
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("200 matches took %v", d)
+	return b.String()
+}
+
+// TC-763: matching is linear in the paths whatever the file says. The
+// worst accepted file over a manifest of long paths that keep every
+// wildcard alive does at most a fixed multiple of the path bytes in
+// matching steps (a count, not a time), a second pass over the same
+// manifest matches nothing again (the per-path cache), and a file over
+// the cost budget is refused entry by entry.
+func TestPatternMatchingIsBounded(t *testing.T) {
+	s, reason := Parse([]byte(worstFile()), catalog)
+	if reason != "" || len(s.Exclude) != MaxPatterns || len(s.Rejected) != 0 {
+		t.Fatalf("worst file: %q, %d patterns, rejected %+v", reason, len(s.Exclude), s.Rejected)
+	}
+	// Paths of about 4 KB: components that start every wildcard, and
+	// components the literal patterns compare in full.
+	var paths []string
+	pathBytes, bound := int64(0), int64(0)
+	for i := range 400 {
+		comp := strings.Repeat("a", 200)
+		if i%2 == 1 {
+			comp = strings.Repeat("a", 14)
+		}
+		p := strings.TrimSuffix(strings.Repeat(comp+"/", 4000/(len(comp)+1)), "/") + fmt.Sprintf("/c%d", i)
+		paths = append(paths, p)
+		n, l := int64(strings.Count(p, "/")+1), int64(len(p))
+		pathBytes += l
+		// The documented bound: every cost unit tries every component and
+		// reads the whole path once, every pattern compares its anchored
+		// parts once and reads at most the path in them.
+		bound += MaxPatternCost*(n+1+l) + MaxPatterns*(maxPatternComponents+l)
+	}
+	m := manifestOf(paths...)
+	a := Build(s, domain.Scope{Kind: "full"})
+	start := time.Now()
+	first := a.CountExcluded(m)
+	steps := a.MatchSteps()
+	if steps == 0 || steps > bound {
+		t.Fatalf("%d steps over %d path bytes, bound %d", steps, pathBytes, bound)
+	}
+	_ = a.View(m)
+	if a.CountExcluded(m) != first || a.MatchSteps() != steps {
+		t.Fatalf("a second pass matched again: %d steps after %d", a.MatchSteps(), steps)
+	}
+	t.Logf("%d paths, %d bytes: %d steps (%.1f per byte, bound %.1f), %v", len(paths), pathBytes, steps, float64(steps)/float64(pathBytes), float64(bound)/float64(pathBytes), time.Since(start))
+
+	// One more costly pattern is refused, not matched.
+	over := strings.Replace(worstFile(), "exclude:\n", "exclude:\n  - \"**/*/*/*/*.x\"\n", 1)
+	s, _ = Parse([]byte(over), catalog)
+	if !slices.ContainsFunc(s.Rejected, func(r Rejection) bool { return r.Reason == ReasonPatternBudget }) {
+		t.Fatalf("over the budget: %+v", s.Rejected)
 	}
 }
 
