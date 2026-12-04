@@ -173,6 +173,7 @@ var changeLimitations = map[string]bool{record.LimChangeUnavailable: true, recor
 func pullRequestChange(recs []*record.Record) *PullRequestChange {
 	c := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
 	blocks := map[record.RemovedBlock]bool{}
+	patternOnly := false
 	descRank := map[string]int{"": 0, record.DescriptionNone: 1, record.DescriptionSent: 2, record.DescriptionTruncated: 3, record.DescriptionWithheld: 4}
 	for _, rec := range recs {
 		ref := rec.ChangeContext
@@ -206,7 +207,16 @@ func pullRequestChange(recs []*record.Record) *PullRequestChange {
 		if c.BaseScan == nil && ref.BaseScan != nil {
 			b := *ref.BaseScan
 			b.NotScannedReasons = slices.Clone(b.NotScannedReasons)
+			b.FlaggedFiles = nil
+			for _, f := range ref.BaseScan.FlaggedFiles {
+				b.FlaggedFiles = append(b.FlaggedFiles, record.BaseScanFlag{Path: f.Path, Rules: slices.Clone(f.Rules)})
+			}
 			c.BaseScan = &b
+		}
+		if len(ref.RemovedBlocks) > 0 && !slices.Contains(rec.Limitations, record.LimRemovedSecretScanned) {
+			// A record that sent removed lines no secrets analyzer scanned
+			// (an older node's): the run cannot say they all were.
+			patternOnly = true
 		}
 		if record.ChangeLevelRank(ref.Level) > record.ChangeLevelRank(c.Level) {
 			c.Level = ref.Level
@@ -220,6 +230,9 @@ func pullRequestChange(recs []*record.Record) *PullRequestChange {
 		}
 	}
 	c.RemovedBlocks = len(blocks)
+	if patternOnly {
+		c.Limitations = slices.DeleteFunc(c.Limitations, func(l string) bool { return l == record.LimRemovedSecretScanned })
+	}
 	sort.Strings(c.Limitations)
 	return c
 }
@@ -602,8 +615,23 @@ func changeParas(c *PullRequestChange, l Locale) []string {
 	}
 	if b := c.BaseScan; b != nil {
 		out = append(out, tf(l, "pr.change_base_scan", b.Files, b.Clean, b.Flagged, b.Findings, b.NotScanned))
+		if len(b.FlaggedFiles) > 0 {
+			var names []string
+			for _, f := range b.FlaggedFiles {
+				names = append(names, tf(l, "pr.change_base_flagged_file", f.Path, strings.Join(f.Rules, ", ")))
+			}
+			s := tf(l, "pr.change_base_flagged", strings.Join(names, "; "))
+			if more := b.Flagged - len(b.FlaggedFiles); more > 0 {
+				s += " " + tf(l, "pr.change_base_flagged_more", more)
+			}
+			out = append(out, s)
+		}
 		if len(b.NotScannedReasons) > 0 {
-			out = append(out, tf(l, "pr.change_base_not_scanned", strings.Join(b.NotScannedReasons, ", ")))
+			var why []string
+			for _, r := range b.NotScannedReasons {
+				why = append(why, lab(l, "pr.base_reason", r))
+			}
+			out = append(out, tf(l, "pr.change_base_not_scanned", strings.Join(why, ", ")))
 		}
 	}
 	if len(c.Limitations) > 0 {

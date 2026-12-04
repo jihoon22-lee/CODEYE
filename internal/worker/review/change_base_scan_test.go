@@ -53,9 +53,9 @@ func withVerdict(j *analysis.Job, e source.BaseScanEntry) {
 // TC-805: a pull request that removes a credential of a format only the
 // secrets analyzer knows: the pattern screens alone would send it, the
 // analyzer's verdict on the merge-base text withholds it. It is in no
-// request, the records say base_secret with the counts of the scan, and
-// the report names it as a change-scope limitation with those counts (no
-// finding, no value).
+// request, the records say base_secret with the counts of the scan and the
+// flagged file's base path and rule, and the report names it as a
+// change-scope limitation with those (no finding, no value, no line).
 func TestCredentialOnlyTheAnalyzerKnowsIsWithheld(t *testing.T) {
 	token := contribsysShaped(5)
 	removed := []string{"\tos.Setenv(\"BUNDLE_GEMS__CONTRIBSYS__COM\", \"" + token + "\")"}
@@ -83,7 +83,8 @@ func TestCredentialOnlyTheAnalyzerKnowsIsWithheld(t *testing.T) {
 		slices.Contains(inv.Limitations, record.LimRemovedSecretScanned) {
 		t.Fatalf("record %+v %v", c, inv.Limitations)
 	}
-	if b := c.BaseScan; b == nil || b.Files != 1 || b.Flagged != 1 || b.Findings != 1 || b.Clean != 0 || b.NotScanned != 0 || b.Analyzer != "gitleaks" {
+	if b := c.BaseScan; b == nil || b.Files != 1 || b.Flagged != 1 || b.Findings != 1 || b.Clean != 0 || b.NotScanned != 0 || b.Analyzer != "gitleaks" ||
+		len(b.FlaggedFiles) != 1 || b.FlaggedFiles[0].Path != "gateway.go" || !slices.Equal(b.FlaggedFiles[0].Rules, []string{"sidekiq-secret"}) {
 		t.Fatalf("base scan %+v", c.BaseScan)
 	}
 	r := changeReport(t, changedFlagged(t, removed), &scriptedCaller{script: exampleScript(t)})
@@ -95,8 +96,8 @@ func TestCredentialOnlyTheAnalyzerKnowsIsWithheld(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := report.Marshal(r)
-	if err != nil || strings.Contains(string(raw), token) || strings.Contains(string(raw), "sidekiq-secret") {
-		t.Fatalf("the report holds the value or the rule: %v", err)
+	if err != nil || strings.Contains(string(raw), token) || len(pc.BaseScan.FlaggedFiles) != 1 || pc.BaseScan.FlaggedFiles[0].Path != "gateway.go" || !slices.Equal(pc.BaseScan.FlaggedFiles[0].Rules, []string{"sidekiq-secret"}) {
+		t.Fatalf("the report holds the value or not the flagged file: %v %+v", err, pc.BaseScan)
 	}
 	html, err := report.RenderHTMLAt(r, strings.Repeat("0", 64), report.Korean, report.DetailFull)
 	if err != nil {
@@ -104,7 +105,7 @@ func TestCredentialOnlyTheAnalyzerKnowsIsWithheld(t *testing.T) {
 	}
 	md := string(report.RenderMarkdownAt(r, strings.Repeat("0", 64), report.Korean, report.DetailFull))
 	want := report.Korean.Labels["pr.change_base_scan"]
-	if strings.Contains(string(html)+md, token) || !strings.Contains(md, want[:strings.Index(want, "%d")]) {
+	if strings.Contains(string(html)+md, token) || !strings.Contains(md, want[:strings.Index(want, "%d")]) || !strings.Contains(md, `gateway\.go\(규칙 sidekiq\-secret\)`) || !strings.Contains(string(html), "gateway.go(규칙 sidekiq-secret)") {
 		t.Fatal("the report renders the value or not the scan")
 	}
 }
@@ -268,5 +269,30 @@ func TestTheNodeFindsItsSecretsAnalyzer(t *testing.T) {
 	}
 	if analysis.TreeScannerOf(Handler{Static: vetStub{}}) != nil {
 		t.Fatal("a handler without a secrets analyzer has one")
+	}
+}
+
+// TC-818: a verify or leads request rebuilds the removed text a record
+// cites from the change context; it does so only for a file whose
+// merge-base text the scan cleared. Flagged, not scanned or no scan at all:
+// the excerpt is refused, never rebuilt.
+func TestRereadingRemovedTextNeedsTheScanVerdict(t *testing.T) {
+	j := changedModules(t, guard, "")
+	c := j.Snapshot.Change
+	x := record.Excerpt{Kind: record.KindRemoved, Path: "gateway.go", SHA256: c.Digest, Start: 11, End: 13}
+	x.ID = record.ExcerptID(j.Snapshot.Digest, x.Path, x.SHA256, x.Start, x.End)
+	got, err := (&roleStage{j: j}).withText([]record.Excerpt{x})
+	if err != nil || len(got) != 1 || got[0].Text != strings.Join(guard, "\n") {
+		t.Fatalf("a cleared file: %+v %v", got, err)
+	}
+	for name, scan := range map[string]*source.BaseScan{
+		"flagged":     changedFlagged(t, guard).Snapshot.BaseScan,
+		"not scanned": notScanned(source.BaseTimeBudget)(c),
+		"no scan":     nil,
+	} {
+		j.Snapshot.BaseScan = scan
+		if got, err := (&roleStage{j: j}).withText([]record.Excerpt{x}); err == nil || len(got) != 0 {
+			t.Errorf("%s: the removed text was rebuilt: %+v", name, got)
+		}
 	}
 }

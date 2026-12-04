@@ -128,7 +128,7 @@ export type ChangeScope = {
   limitations: string[];
   // The secrets scan of the merge-base text (A116), as counts; absent when
   // no record states one.
-  baseScan?: { files: number; clean: number; flagged: number; findings: number; notScanned: number; reasons: string[] };
+  baseScan?: { files: number; clean: number; flagged: number; findings: number; notScanned: number; reasons: string[]; flaggedFiles: { path: string; rules: string[] }[] };
 };
 
 export type AnalysisReport = {
@@ -308,7 +308,8 @@ function parseChangeScope(v: unknown, builder: unknown): ChangeScope {
   if (c.base_scan != null) {
     const b = object(c.base_scan);
     out.baseScan = { files: count(b.files), clean: count(b.clean), flagged: count(b.flagged), findings: count(b.findings), notScanned: count(b.not_scanned),
-      reasons: b.not_scanned_reasons == null ? [] : array(b.not_scanned_reasons, str) };
+      reasons: b.not_scanned_reasons == null ? [] : array(b.not_scanned_reasons, str),
+      flaggedFiles: b.flagged_files == null ? [] : array(b.flagged_files, (f) => { const o = object(f); return { path: str(o.path), rules: array(o.rules, str) }; }) };
   }
   return out;
 }

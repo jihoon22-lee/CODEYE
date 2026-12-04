@@ -1,6 +1,7 @@
 package record
 
 import (
+	"regexp"
 	"slices"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -117,8 +118,10 @@ var baseNotScannedReasons = []string{"blob_unavailable", "not_recorded", "path_n
 // BaseScanRef is the secrets scan of the merge-base text of the changed
 // files whose removed lines the review could send (A116), as counts: the
 // same for every record of a run, since the node scans once. A file's
-// state is the analyzer's (clean, flagged) or not scanned; the matched
-// text, the rules and the lines stay on the node.
+// state is the analyzer's (clean, flagged) or not scanned. Of a flagged
+// file the base path and the rule IDs are named, so that the owner can
+// act on a credential still in the history; the matched text and the
+// lines stay on the node.
 type BaseScanRef struct {
 	// Analyzer is the analyzer that scanned ("" when none ran).
 	Analyzer   string `json:"analyzer,omitempty"`
@@ -129,6 +132,47 @@ type BaseScanRef struct {
 	NotScanned int    `json:"not_scanned"`
 	// NotScannedReasons are why files were not scanned, sorted.
 	NotScannedReasons []string `json:"not_scanned_reasons,omitempty"`
+	// FlaggedFiles are the first MaxBaseScanFlags flagged files by base
+	// path, with the IDs of the rules that matched.
+	FlaggedFiles []BaseScanFlag `json:"flagged_files,omitempty"`
+}
+
+// MaxBaseScanFlags bounds BaseScanRef.FlaggedFiles.
+const MaxBaseScanFlags = 20
+
+// maxBaseScanRules bounds the rule IDs named for one flagged file.
+const maxBaseScanRules = 8
+
+// BaseScanFlag is a flagged file of the merge-base scan.
+type BaseScanFlag struct {
+	// Path is the base path.
+	Path string `json:"path"`
+	// Rules are the analyzer's rule IDs, sorted.
+	Rules []string `json:"rules"`
+}
+
+// ruleID is an analyzer's rule ID (gitleaks: "generic-api-key").
+var ruleID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// UnknownRule names a flagged file whose rule IDs are not of ruleID's form.
+const UnknownRule = "unknown-rule"
+
+// ValidRuleID reports whether r can be named as a rule ID.
+func ValidRuleID(r string) bool { return ruleID.MatchString(r) }
+
+// validFlags checks the flagged files a scan summary names.
+func (b BaseScanRef) validFlags() bool {
+	if len(b.FlaggedFiles) != min(b.Flagged, MaxBaseScanFlags) {
+		return false
+	}
+	for i, f := range b.FlaggedFiles {
+		if domain.ValidateEvidencePath(f.Path) != nil || (i > 0 && b.FlaggedFiles[i-1].Path >= f.Path) ||
+			len(f.Rules) == 0 || len(f.Rules) > maxBaseScanRules || !slices.IsSorted(f.Rules) || len(slices.Compact(slices.Clone(f.Rules))) != len(f.Rules) ||
+			slices.ContainsFunc(f.Rules, func(r string) bool { return !ruleID.MatchString(r) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // Valid checks a scan summary's counts and codes.
@@ -137,7 +181,7 @@ func (b BaseScanRef) Valid() bool {
 		!slices.ContainsFunc(b.NotScannedReasons, func(x string) bool { return !slices.Contains(baseNotScannedReasons, x) })
 	return b.Files >= 0 && b.Clean >= 0 && b.Flagged >= 0 && b.NotScanned >= 0 && b.Clean+b.Flagged+b.NotScanned == b.Files &&
 		b.Findings >= b.Flagged && (b.Flagged == 0) == (b.Findings == 0) && (b.NotScanned == 0) == (len(b.NotScannedReasons) == 0) && reasons &&
-		(b.Analyzer == "" || code.MatchString(b.Analyzer))
+		(b.Analyzer == "" || code.MatchString(b.Analyzer)) && b.validFlags()
 }
 
 // Description states of a request (ChangeRef.Description).

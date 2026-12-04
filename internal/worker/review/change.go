@@ -126,10 +126,22 @@ func baseScanRef(c *source.ChangeContext, b *source.BaseScan) *record.BaseScanRe
 			out.Clean++
 		case source.BaseFlagged:
 			out.Flagged++
+			var rules []string
 			for _, f := range b.Files {
 				if f.Path == p {
 					out.Findings += len(f.Findings)
+					for _, x := range f.Findings {
+						if record.ValidRuleID(x.Rule) {
+							rules = addLim(rules, x.Rule)
+						}
+					}
 				}
+			}
+			if len(rules) == 0 {
+				rules = []string{record.UnknownRule}
+			}
+			if len(out.FlaggedFiles) < record.MaxBaseScanFlags {
+				out.FlaggedFiles = append(out.FlaggedFiles, record.BaseScanFlag{Path: p, Rules: rules[:min(len(rules), 8)]})
 			}
 		default:
 			out.NotScanned++

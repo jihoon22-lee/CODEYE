@@ -91,18 +91,23 @@ describe('pull-request change scope', () => {
   });
 
   // TC-807: the merge-base secrets scan (A116) shows as counts in the change
-  // scope with why files were not scanned; a report without it shows none.
+  // scope, the flagged files by base path and rule, and why files were not
+  // scanned by label; a report without it shows none.
   it('shows the merge-base secrets scan as counts', () => {
     const doc = built();
-    expect(parseAnalysisReport(doc, doc.run_id).changeScope?.baseScan).toEqual({ files: 1, clean: 1, flagged: 0, findings: 0, notScanned: 0, reasons: [] });
-    doc.pull_request.change.base_scan = { analyzer: 'gitleaks', files: 3, clean: 1, flagged: 1, findings: 2, not_scanned: 1, not_scanned_reasons: ['time_budget'] };
+    expect(parseAnalysisReport(doc, doc.run_id).changeScope?.baseScan).toEqual({ files: 1, clean: 1, flagged: 0, findings: 0, notScanned: 0, reasons: [], flaggedFiles: [] });
+    doc.pull_request.change.base_scan = { analyzer: 'gitleaks', files: 4, clean: 1, flagged: 2, findings: 3, not_scanned: 1, not_scanned_reasons: ['time_budget'],
+      flagged_files: [{ path: 'config/client.go', rules: ['sidekiq-secret'] }] };
     doc.pull_request.change.limitations = ['removed_lines_withheld:base_not_scanned', 'removed_lines_withheld:base_secret'];
     const report = parseAnalysisReport(doc, doc.run_id);
     render(<ReportDocument report={report} />);
     fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
     const note = document.querySelector('[data-change-scope="computed"]')?.textContent ?? '';
-    expect(note).toContain(t.changeScope.baseScan(3, 1, 1, 2, 1));
-    expect(note).toContain(t.changeScope.baseNotScanned('time_budget'));
+    expect(note).toContain(t.changeScope.baseScan(4, 1, 2, 3, 1));
+    expect(note).toContain(t.changeScope.baseNotScanned(t.changeScope.baseReasons.time_budget!));
+    expect(note).not.toContain('time_budget');
+    expect(note).toContain(t.changeScope.baseFlagged(t.changeScope.baseFlaggedFile('config/client.go', 'sidekiq-secret')));
+    expect(note).toContain(t.changeScope.baseFlaggedMore(1));
     expect(note).toContain('(base_secret)');
     cleanup();
     delete doc.pull_request.change.base_scan;

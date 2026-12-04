@@ -266,11 +266,14 @@ def check_change_scope_contracts(validators: dict, report: dict, record: dict) -
     }
     withheld = changed(lambda r, f: r["pull_request"]["change"].update(limitations=sorted(r["pull_request"]["change"]["limitations"] + ["removed_lines_withheld:high_entropy"])))
     check_report_schema(withheld)
-    flagged = {"analyzer": "gitleaks", "files": 3, "clean": 1, "flagged": 1, "findings": 2, "not_scanned": 1, "not_scanned_reasons": ["time_budget"]}
+    flagged = {"analyzer": "gitleaks", "files": 3, "clean": 1, "flagged": 1, "findings": 2, "not_scanned": 1, "not_scanned_reasons": ["time_budget"],
+               "flagged_files": [{"path": "config/client.go", "rules": ["generic-api-key", "sidekiq-secret"]}]}
     check_report_schema(changed(lambda r, f: r["pull_request"]["change"].update(base_scan=flagged,
                                                                                limitations=sorted(r["pull_request"]["change"]["limitations"] + ["removed_lines_withheld:base_secret"]))))
     cases["an unknown base scan reason"] = changed(lambda r, f: r["pull_request"]["change"].update(base_scan={**flagged, "not_scanned_reasons": ["tool_was_tired"]}))
     cases["a base scan without its counts"] = changed(lambda r, f: r["pull_request"]["change"].update(base_scan={"files": 1}))
+    cases["a flagged file without a rule"] = changed(lambda r, f: r["pull_request"]["change"].update(base_scan={**flagged, "flagged_files": [{"path": "a.go", "rules": []}]}))
+    cases["a flagged file with a value field"] = changed(lambda r, f: r["pull_request"]["change"].update(base_scan={**flagged, "flagged_files": [{"path": "a.go", "rules": ["r"], "secret": "x"}]}))
     merged = {"id": "review_s001_investigate_1", "task_key": "review.investigate.s001", "title": "t", "condition": "c", "impact": "i", "severity": "medium",
               "evidence": [{"id": "e1", "kind": "code", "location": {"snapshot_id": report["inputs"]["snapshot_id"], "path": "gateway.go", "start_line": 10, "end_line": 11},
                             "blob_sha256": "a" * 64}], "counterevidence_ids": [], "change_relation": "on_changed_lines"}
@@ -295,6 +298,7 @@ def check_change_scope_contracts(validators: dict, report: dict, record: dict) -
         "a computed record change without its level": lambda: {**computed, "change_context": {k: v for k, v in computed["change_context"].items() if k != "level"}},
         "an unknown withheld reason": lambda: {**computed, "change_context": {**computed["change_context"], "removed_withheld": ["looks_odd"]}},
         "a record base scan with an unknown reason": lambda: {**computed, "change_context": {**computed["change_context"], "base_scan": {**flagged, "not_scanned_reasons": ["tool_was_tired"]}}},
+        "a record flagged file with a malformed rule": lambda: {**computed, "change_context": {**computed["change_context"], "base_scan": {**flagged, "flagged_files": [{"path": "a.go", "rules": ["no spaces"]}]}}},
         "removed evidence of another origin": lambda: {**computed, "evidence": computed["evidence"] + [{"id": "ev_" + "0" * 24, "path": "gateway.go", "sha256": "a" * 64,
                                                                                                     "start_line": 11, "end_line": 13, "kind": "removed", "origin": "context"}]},
     }
