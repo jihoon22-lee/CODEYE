@@ -29,8 +29,8 @@ def check_holdout_corpus() -> None:
 # Sealed digest of the project-defects holdout split (docs/EVALUATION.md, 봉인 표) and the main commit
 # the sealed baseline build comes from. None while no holdout split is sealed: the split must then have
 # no case and the table's current-holdout row must say so.
-PROJECT_HOLDOUT_SEAL = "f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d"
-PROJECT_HOLDOUT_BASELINE = "59568b6faec9201de830c853791d66d6f35c5fd8"
+PROJECT_HOLDOUT_SEAL = None
+PROJECT_HOLDOUT_BASELINE = None
 # Holdout splits spent by one evaluation each. Their cases moved to the `spent` split. Key: the digest
 # each group was sealed with (recomputed under the holdout name, corpus.py SPENT_SEALS); value: the
 # same cases' digest under the spent name. PROJECT_SPENT_DIGEST is the whole spent split.
@@ -39,8 +39,10 @@ PROJECT_SPENT_SEALS = {
         "47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb",
     "60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac":
         "971db8db49c11a545d14546939778968098f7eee6561ccf88b78887226a91e9c",
+    "f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d":
+        "0a0f5418cdd76af635b1777257a8652f9a808e072284cf7666d843e55ded2641",
 }
-PROJECT_SPENT_DIGEST = "68d4b1187fde0da110ad5546b2ba345bb94f9230898b144ad56cbe4d4b31f47a"
+PROJECT_SPENT_DIGEST = "88a8d3561eccf26c271dc78dc584923881dfa711d50978a5618770bc6ddce2a3"
 NO_HOLDOUT_ROW = re.compile(r"^\| 프로젝트 규모 holdout\(현재\) \| 없음 \|", re.MULTILINE)
 
 
