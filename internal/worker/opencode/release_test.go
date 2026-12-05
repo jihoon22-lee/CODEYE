@@ -257,6 +257,43 @@ func TestContinuationAfterTheCapIsNotTheAnswer(t *testing.T) {
 	}
 }
 
+// A cap-stopped call records the tokens the provider billed for every step
+// the output finished: on 2.x the capped answer and the continuations that
+// followed (here also ending in the output-limit error), on 1.x the one
+// capped step. The text is still not an answer.
+func TestCapStopRecordsTheBilledTokens(t *testing.T) {
+	capped := func(n int) []map[string]any {
+		return []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"x`},
+			{"type": "step_finish", "reason": "length", "tokens": map[string]int{"input": 1000 * n, "output": 24000}}}
+	}
+	limit := `{"type":"error","sessionID":"session","error":{"type":"output-limit","status":0}}` + "\n"
+	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	for _, tc := range []struct {
+		name, version, stdout string
+		exit                  int
+		want                  Usage
+	}{
+		{"1.x, one capped step", "1.19.6\n", stepEvents(capped(1)), 0, Usage{Input: 1000, Output: 24000}},
+		{"2.x, the capped step and two continuations", "opencode v2.4.5\n", stepEvents(capped(1), capped(2), capped(3)) + limit, 1, Usage{Input: 6000, Output: 72000}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: time.Minute,
+				Roles: map[string]RoleSetting{"investigate": {OutputTokens: 24000}}}
+			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
+			reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+				if reflect.DeepEqual(s.Args, []string{"--version"}) {
+					return successful(tc.version)
+				}
+				code := tc.exit
+				return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(tc.stdout)}}
+			}), q)
+			if !reply.CapStopped() || reply.Output != nil || reply.Usage == nil || *reply.Usage != tc.want {
+				t.Fatalf("%+v usage %+v", reply, reply.Usage)
+			}
+		})
+	}
+}
+
 // OpenCode 2.x sends OpenAI (provider ID openai) no output cap whatever the
 // model declares: the call records no declared cap and that the setting
 // was not applied. Other providers, the relay and 1.x keep the cap.

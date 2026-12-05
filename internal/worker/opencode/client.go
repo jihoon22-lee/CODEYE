@@ -602,6 +602,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
 			reply.Reason = "model_output_incomplete"
+			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
 		}
 		return
 	}
@@ -623,8 +624,22 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if reply.Reason == LimOutputCapReached {
 		reply.OutputCapReached = true
 		reply.Reason = "model_output_incomplete"
+		reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
 	}
 	return
+}
+
+// capStopUsage is the usage of a call the provider stopped at its output
+// cap: the tokens of every step the output finished, the capped one
+// included. On 2.x that is up to three billed answers (the capped one and
+// the two continuations OpenCode asks for); their text is still not an
+// answer. An exploring call already summed its steps (had).
+func capStopUsage(stdout []byte, had *Usage) *Usage {
+	if had != nil {
+		return had
+	}
+	_, usage := stepsSeen(stdout, 0)
+	return usage
 }
 
 // CapStopped reports whether the call ended model_output_incomplete because
