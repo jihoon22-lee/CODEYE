@@ -201,6 +201,39 @@ func TestOutputLimitErrorIsTheCapStop(t *testing.T) {
 	}
 }
 
+// After a step that the cap stopped, 2.x asks the provider to continue in
+// a new message of the same session. When that continuation completes, the
+// stitched text is still not an answer: the first length step ends the
+// call as the cap stop, whether the run exits with success or not.
+func TestContinuationAfterTheCapIsNotTheAnswer(t *testing.T) {
+	proof := strings.Repeat("a", 64)
+	head := []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"` + proof + `","res`}, {"type": "step_finish", "reason": "length"}}
+	tail := answerStep(`ult":{"sum":5}}`)
+	stitched := stepEvents(head, tail)
+	if out, _, reason := collect([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
+		t.Fatalf("collect: %q %s", reason, out)
+	}
+	if out, _, _, reason := collectSteps([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
+		t.Fatalf("collectSteps: %q %s", reason, out)
+	}
+	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: time.Minute,
+		Roles: map[string]RoleSetting{"investigate": {OutputTokens: 24000}}}
+	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
+	reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
+		p := strings.TrimSpace(string(proof))
+		first := []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"` + p + `","res`}, {"type": "step_finish", "reason": "length"}}
+		return successful(stepEvents(first, answerStep(`ult":{}}`)))
+	}), q)
+	if reply.Reason != "model_output_incomplete" || !reply.CapStopped() || reply.OutputCap != 24000 || reply.Output != nil {
+		t.Fatalf("%+v", reply)
+	}
+}
+
 // OpenCode 2.x sends OpenAI (provider ID openai) no output cap whatever the
 // model declares: the call records no declared cap and that the setting
 // was not applied. Other providers, the relay and 1.x keep the cap.
