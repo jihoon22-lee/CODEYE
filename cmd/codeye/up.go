@@ -177,6 +177,9 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 	} else {
 		fmt.Fprintf(out, "CODEYE is running at %s (controller pid %d, agent pid %d); logs in %s\n", cfg.ServiceOrigin(), up.controllerPID, up.agentPID, layout.LogDir())
 	}
+	if up.refreshFailed != nil {
+		fmt.Fprintf(stderr, "codeye up --refresh-opencode: no new copy was taken: %v\n", up.refreshFailed)
+	}
 	if cfg.Public() {
 		fmt.Fprintf(out, "Other people can register with email and password at %s.\n", cfg.ServiceOrigin())
 		printAddresses(out, cfg.ServiceAddresses())
@@ -202,10 +205,14 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fragment.Set("run", runID)
 	}
 	code = signIn(opCtx, up.store, up.user, cfg.ServiceOrigin(), fragment, noOpen, out, stderr)
-	if code != 0 || !pull.dryRunComment {
-		return code
+	if code == 0 && pull.dryRunComment {
+		code = printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, cfg.PublicOrigins, pull.wait, out, stderr)
 	}
-	return printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, cfg.PublicOrigins, pull.wait, out, stderr)
+	// A refresh that took no new copy does not read as success.
+	if code == 0 && up.refreshFailed != nil {
+		return 1
+	}
+	return code
 }
 
 func cmdOpen(ctx context.Context, args []string, out, stderr io.Writer) int {

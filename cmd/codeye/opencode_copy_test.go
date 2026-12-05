@@ -20,6 +20,8 @@ func TestWorkerChecksTheCopyBeforeEachCall(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell stand-in")
 	}
+	instance.CopyLauncherScripts = true
+	t.Cleanup(func() { instance.CopyLauncherScripts = false })
 	base := t.TempDir()
 	state, service := filepath.Join(base, "state"), filepath.Join(base, "service.json")
 	source := filepath.Join(base, "bin", "opencode")
@@ -82,6 +84,8 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell stand-in")
 	}
+	instance.CopyLauncherScripts = true
+	t.Cleanup(func() { instance.CopyLauncherScripts = false })
 	base := t.TempDir()
 	state := filepath.Join(base, "state")
 	source := filepath.Join(base, "bin", "opencode")
@@ -103,11 +107,19 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{Home: home} }
 	t.Cleanup(func() { instanceModelEnv = instance.SystemModelEnv })
 	layout := instance.Layout{Root: state}
-	keep := func(refresh bool) string {
+	keepErr := func(refresh bool) (string, error) {
 		t.Helper()
 		var out bytes.Buffer
-		keepOpenCodeCopy(t.Context(), cfg, layout, refresh, &out)
-		return out.String()
+		err := keepOpenCodeCopy(t.Context(), cfg, layout, refresh, &out)
+		return out.String(), err
+	}
+	keep := func(refresh bool) string {
+		t.Helper()
+		out, err := keepErr(refresh)
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return out
 	}
 	resolved := func() *instance.ResolvedModel {
 		t.Helper()
@@ -145,8 +157,22 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if out := keep(true); !strings.Contains(out, "(OpenCode 2.4.5") {
 		t.Fatalf("refresh: %s", out)
 	}
-	if again, _ := instance.ReadOpenCodeCopy(layout); again.Version != "2.4.5" || again.SHA256 == rec.SHA256 {
+	again, _ := instance.ReadOpenCodeCopy(layout)
+	if again.Version != "2.4.5" || again.SHA256 == rec.SHA256 {
 		t.Fatalf("%+v", again)
+	}
+
+	// A refresh whose source fails the version check is an error and keeps
+	// the copy in use and its record.
+	write("not a release")
+	if out, err := keepErr(true); err == nil || !strings.Contains(out, "no new copy of "+source+" was taken") || !strings.Contains(out, "keeps its copy (OpenCode 2.4.5") {
+		t.Fatalf("failed refresh: %v %s", err, out)
+	}
+	if kept, _ := instance.ReadOpenCodeCopy(layout); *kept != *again {
+		t.Fatalf("record changed: %+v", kept)
+	}
+	if m := resolved(); m.OpenCode != again.Path || m.Caller().CopyUnused {
+		t.Fatalf("%+v", m)
 	}
 
 	// A corrupt copy is refused and not replaced on its own.
@@ -171,13 +197,24 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 		t.Fatal("the worker lost the limitation")
 	}
 
-	// A refresh from an executable that fails its version check keeps the
-	// service on the configured executable with the limitation.
-	write("not a release")
-	if out := keep(true); !strings.Contains(out, "could not keep a copy of "+source) || !strings.Contains(out, instance.LimOpenCodeCopyUnused) {
-		t.Fatalf("failed refresh: %s", out)
+	// A refresh that fails with the corrupt copy is an error; calls stay on
+	// the configured executable with the limitation.
+	if out, err := keepErr(true); err == nil || !strings.Contains(out, "no new copy") || !strings.Contains(out, "the copy is not used") {
+		t.Fatalf("failed refresh: %v %s", err, out)
 	}
 	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused {
 		t.Fatalf("%+v", m)
+	}
+
+	// A first copy that fails is not an error of up or start: calls run the
+	// configured executable with the limitation, and the next start tries
+	// again.
+	layout = instance.Layout{Root: filepath.Join(base, "state-2")}
+	if out := keep(false); !strings.Contains(out, "could not keep a copy of "+source) || !strings.Contains(out, instance.LimOpenCodeCopyUnused) {
+		t.Fatalf("first copy failed: %s", out)
+	}
+	write("1.19.6")
+	if out := keep(false); !strings.Contains(out, "the service runs its copy of "+source) {
+		t.Fatalf("retry: %s", out)
 	}
 }

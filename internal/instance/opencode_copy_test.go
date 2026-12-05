@@ -24,6 +24,8 @@ func fakeOpenCode(t *testing.T, dir, version string) string {
 
 func probeFromFile(t *testing.T) {
 	t.Helper()
+	CopyLauncherScripts = true
+	t.Cleanup(func() { CopyLauncherScripts = false })
 	saved := probeOpenCodeVersion
 	probeOpenCodeVersion = func(_ context.Context, path string) (string, error) {
 		raw, err := os.ReadFile(path)

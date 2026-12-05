@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -20,27 +21,44 @@ import (
 //     not replaced: calls run the configured executable with the
 //     opencode_copy_unused limitation until the operator refreshes.
 //
-// Taking a copy that fails leaves the service on the configured executable
-// with that limitation. Nothing is downloaded.
-func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance.Layout, refresh bool, out io.Writer) {
+// Taking a first copy that fails leaves the service on the configured
+// executable with that limitation, and the next up or start tries again
+// (there is no pinned executable to protect, and the check is cheap). A
+// refresh that fails keeps the copy in use and its record untouched; the
+// error is returned so that `up --refresh-opencode` exits with an error.
+// Nothing is downloaded.
+func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance.Layout, refresh bool, out io.Writer) error {
 	// The executable is found without resolving the model: a first up whose
 	// key is still only in the environment takes its copy too.
 	source := instance.OpenCodeSource(cfg, instanceModelEnv())
 	if source == "" {
-		return
+		if refresh {
+			fmt.Fprintln(out, "opencode: no OpenCode executable is configured or found; nothing to refresh")
+			return errors.New("no OpenCode executable is configured or found")
+		}
+		return nil
 	}
 	rec, err := instance.ReadOpenCodeCopy(layout)
-	take := refresh || rec == nil || err != nil || rec.Status != instance.OpenCodeCopyKept
-	if take {
-		rec, err = instance.TakeOpenCodeCopy(ctx, layout, source)
-		if err != nil {
+	var refreshErr error
+	if refresh || rec == nil || err != nil || rec.Status != instance.OpenCodeCopyKept {
+		got, err := instance.TakeOpenCodeCopy(ctx, layout, source)
+		switch {
+		case err == nil:
+			fmt.Fprintf(out, "opencode: the service runs its copy of %s (OpenCode %s, sha256 %s) at %s\n",
+				got.SourcePath, got.Version, short(got.SHA256), got.Path)
+			return nil
+		case got == nil || got.Status != instance.OpenCodeCopyKept:
 			fmt.Fprintf(out, "opencode: could not keep a copy of %s (%v) - calls use it directly and records carry %s\n",
 				source, err, instance.LimOpenCodeCopyUnused)
-			return
+			if refresh {
+				return err
+			}
+			return nil
 		}
-		fmt.Fprintf(out, "opencode: the service runs its copy of %s (OpenCode %s, sha256 %s) at %s\n",
-			rec.SourcePath, rec.Version, short(rec.SHA256), rec.Path)
-		return
+		// A refresh that failed: the copy in use and its record are as they
+		// were; what that copy's state is follows.
+		fmt.Fprintf(out, "opencode: no new copy of %s was taken (%v)\n", source, err)
+		rec, refreshErr = got, err
 	}
 	switch use := instance.UseOpenCodeCopy(layout, source); {
 	case use.Unused:
@@ -50,7 +68,7 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 		changed, now := instance.OpenCodeSourceChanged(rec)
 		if !changed {
 			fmt.Fprintf(out, "opencode: the service runs its copy (OpenCode %s, sha256 %s)\n", rec.Version, short(rec.SHA256))
-			return
+			return refreshErr
 		}
 		what := "changed (sha256 " + short(now) + ")"
 		if now == "missing" {
@@ -59,6 +77,7 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 		fmt.Fprintf(out, "opencode: %s %s since the copy was taken; the service keeps its copy (OpenCode %s, sha256 %s) - `codeye up --refresh-opencode` copies the new one after its version check\n",
 			rec.SourcePath, what, rec.Version, short(rec.SHA256))
 	}
+	return refreshErr
 }
 
 func short(sum string) string {

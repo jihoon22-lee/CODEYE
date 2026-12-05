@@ -54,9 +54,13 @@ type OpenCodeCopy struct {
 	Status string `json:"status"`
 	// SourcePath, SourceVersion and SourceSHA256 describe the executable the
 	// copy was taken from (agent.model.opencode or the one found).
-	SourcePath    string `json:"source_path"`
-	SourceVersion string `json:"source_version,omitempty"`
-	SourceSHA256  string `json:"source_sha256,omitempty"`
+	SourcePath string `json:"source_path"`
+	// SourceResolved is SourcePath with symbolic links resolved when the
+	// copy was taken: the file actually copied. A link that later points
+	// elsewhere is a changed source.
+	SourceResolved string `json:"source_resolved,omitempty"`
+	SourceVersion  string `json:"source_version,omitempty"`
+	SourceSHA256   string `json:"source_sha256,omitempty"`
 	// Path, Version and SHA256 are the copy's (status kept).
 	Path    string    `json:"path,omitempty"`
 	Version string    `json:"version,omitempty"`
@@ -109,6 +113,10 @@ var probeOpenCodeVersion = func(ctx context.Context, path string) (string, error
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
+	// A child that keeps stdout open (a launcher that leaves a process
+	// behind) must not hold up or start: the wait is bounded and the
+	// process group is ended afterwards, as the executor does.
+	boundProcess(cmd)
 	cmd.Dir = home
 	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
@@ -117,7 +125,8 @@ var probeOpenCodeVersion = func(ctx context.Context, path string) (string, error
 		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"), "USERPROFILE="+home)
 	}
 	out, err := cmd.Output()
-	if err != nil {
+	endProcess(cmd)
+	if err != nil && !(errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success()) {
 		return "", fmt.Errorf("--version did not answer: %w", err)
 	}
 	release, ok := opencode.ParseVersion(string(out))
@@ -127,9 +136,11 @@ var probeOpenCodeVersion = func(ctx context.Context, path string) (string, error
 	return release, nil
 }
 
-// fileDigest is the SHA-256 of a file, remembered for its size, change time
-// and identity so that resolving the model again does not read a large
-// executable again.
+// fileDigest is the SHA-256 of a file. Where the system gives a file
+// identity that cannot be set back (fileIdentity: the status change time
+// with the inode on Linux, macOS and the BSDs), the digest is remembered for
+// it, the size and the modification time, so checking an unchanged copy is
+// a stat; elsewhere (Windows) every check reads the file.
 func fileDigest(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -138,12 +149,15 @@ func fileDigest(path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", errors.New("not a regular file")
 	}
-	key := digestKey{path: path, size: info.Size(), mod: info.ModTime().UnixNano(), sys: fileIdentity(info)}
-	digestCache.Lock()
-	sum, ok := digestCache.m[key]
-	digestCache.Unlock()
-	if ok {
-		return sum, nil
+	id, cacheable := fileIdentity(info)
+	key := digestKey{path: path, size: info.Size(), mod: info.ModTime().UnixNano(), sys: id}
+	if cacheable {
+		digestCache.Lock()
+		sum, ok := digestCache.m[key]
+		digestCache.Unlock()
+		if ok {
+			return sum, nil
+		}
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -154,7 +168,10 @@ func fileDigest(path string) (string, error) {
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
 	}
-	sum = hex.EncodeToString(h.Sum(nil))
+	sum := hex.EncodeToString(h.Sum(nil))
+	if !cacheable {
+		return sum, nil
+	}
 	digestCache.Lock()
 	if len(digestCache.m) > 64 {
 		digestCache.m = map[digestKey]string{}
@@ -175,16 +192,42 @@ var digestCache = struct {
 	m map[digestKey]string
 }{m: map[digestKey]string{}}
 
+// CopyLauncherScripts lets a launcher script be copied; tests of other
+// packages set it to use shell stand-ins for OpenCode. The product never
+// sets it.
+var CopyLauncherScripts = false
+
+// launcherScript reports whether the file starts with "#!": a script that
+// starts the real executable from elsewhere. Copying it pins nothing.
+func launcherScript(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	head := make([]byte, 2)
+	n, _ := io.ReadFull(f, head)
+	return n == 2 && string(head) == "#!", nil
+}
+
 // TakeOpenCodeCopy copies source into the state directory when it answers
-// --version with an OpenCode release, checks that the copy has the source's
-// digest and answers the same release, makes the copy and its directory read
-// and execute only, and writes the record. A failure writes a record of
-// status failed (so calls go to the source with LimOpenCodeCopyUnused) and
-// returns the error; a copy already in place is replaced only through here.
-// Nothing is downloaded.
+// --version with an OpenCode release. The new copy is written under a
+// temporary name in the copy's directory and must have the source's digest
+// and answer the same release there; only then is it renamed over the copy
+// in place and the record written. Nothing is downloaded.
+//
+// On a failure an existing kept copy and its record stay as they are (the
+// error is returned, so a failed refresh does not read as success); without
+// one, a record of status failed is written so that calls go to the source
+// with LimOpenCodeCopyUnused. The temporary file is always removed.
 func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCopy, error) {
+	prev, _ := ReadOpenCodeCopy(l)
+	keepPrev := prev != nil && prev.Status == OpenCodeCopyKept
 	rec := &OpenCodeCopy{Status: OpenCodeCopyFailed, SourcePath: source, TakenAt: time.Now().UTC()}
 	fail := func(reason string, err error) (*OpenCodeCopy, error) {
+		if keepPrev {
+			return prev, fmt.Errorf("%s (the copy in use is kept): %w", reason, err)
+		}
 		rec.Reason = reason
 		_ = writeOpenCodeCopyRecord(l, rec)
 		return rec, fmt.Errorf("%s: %w", reason, err)
@@ -192,12 +235,22 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	if !filepath.IsAbs(source) {
 		return fail("source path not absolute", errors.New(source))
 	}
+	resolved, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return fail("source unreadable", err)
+	}
+	rec.SourceResolved = resolved
+	if script, err := launcherScript(resolved); err != nil {
+		return fail("source unreadable", err)
+	} else if script && !CopyLauncherScripts {
+		return fail("the source is a launcher script, not the OpenCode executable; copying it pins nothing", errors.New(resolved))
+	}
 	version, err := probeOpenCodeVersion(ctx, source)
 	if err != nil {
 		return fail("source failed the version probe", err)
 	}
 	rec.SourceVersion = version
-	if rec.SourceSHA256, err = fileDigest(source); err != nil {
+	if rec.SourceSHA256, err = fileDigest(resolved); err != nil {
 		return fail("source unreadable", err)
 	}
 	bin := l.openCodeCopyBin()
@@ -207,13 +260,15 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		return fail("cannot create the copy directory", err)
 	}
-	tmp, err := os.CreateTemp(bin, ".taking-")
+	// The temporary name ends in the source's own name (opencode.exe keeps
+	// its extension, so Windows can run it for the version check).
+	tmp, err := os.CreateTemp(bin, ".taking-*-"+filepath.Base(source))
 	if err != nil {
 		return fail("cannot write the copy", err)
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	in, err := os.Open(source)
+	in, err := os.Open(resolved)
 	if err != nil {
 		tmp.Close()
 		return fail("source unreadable", err)
@@ -243,22 +298,23 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	if err := os.Chmod(tmpPath, mode); err != nil {
 		return fail("cannot set the copy's mode", err)
 	}
-	dest := l.openCodeCopyPath(source)
-	if err := replaceFile(tmpPath, dest); err != nil {
-		return fail("cannot put the copy in place", err)
-	}
-	copyVersion, err := probeOpenCodeVersion(ctx, dest)
+	copyVersion, err := probeOpenCodeVersion(ctx, tmpPath)
 	if err != nil || copyVersion != version {
 		if err == nil {
 			err = fmt.Errorf("answers %s, the source %s", copyVersion, version)
 		}
-		_ = os.Remove(dest)
 		return fail("the copy failed the version probe", err)
 	}
-	sum, err := fileDigest(dest)
+	sum, err := fileDigest(tmpPath)
 	if err != nil || sum != rec.SourceSHA256 {
-		_ = os.Remove(dest)
 		return fail("the copy does not match the source", errors.New("digest differs"))
+	}
+	dest := l.openCodeCopyPath(source)
+	if err := replaceFile(tmpPath, dest); err != nil {
+		return fail("cannot put the copy in place", err)
+	}
+	if keepPrev && prev.Path != "" && filepath.Clean(prev.Path) != filepath.Clean(dest) {
+		_ = os.Remove(prev.Path)
 	}
 	rec.Status, rec.Path, rec.Version, rec.SHA256, rec.Reason = OpenCodeCopyKept, dest, copyVersion, sum, ""
 	if err := writeOpenCodeCopyRecord(l, rec); err != nil {
@@ -278,6 +334,11 @@ func replaceFile(from, to string) error {
 			if err := os.Rename(to, old); err != nil {
 				return err
 			}
+			if err := os.Rename(from, to); err != nil {
+				_ = os.Rename(old, to)
+				return err
+			}
+			return nil
 		}
 	}
 	return os.Rename(from, to)
@@ -352,9 +413,9 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 }
 
 // VerifyOpenCodeCopy checks that the copy of a kept record still has its
-// recorded SHA-256. The digest is remembered for the file's size, change
-// time and identity, so checking before every call reads the file again
-// only after it changed.
+// recorded SHA-256. Where fileDigest remembers digests (Linux, macOS, the
+// BSDs) checking before every call reads the file again only after it
+// changed; elsewhere every check reads it.
 func VerifyOpenCodeCopy(rec *OpenCodeCopy) error {
 	if rec == nil || rec.Status != OpenCodeCopyKept {
 		return errors.New("no kept copy")
@@ -414,9 +475,16 @@ func OpenCodeSourceChanged(rec *OpenCodeCopy) (bool, string) {
 	if rec == nil || rec.Status != OpenCodeCopyKept {
 		return false, ""
 	}
-	sum, err := fileDigest(rec.SourcePath)
+	resolved, err := filepath.EvalSymlinks(rec.SourcePath)
 	if err != nil {
 		return true, "missing"
 	}
-	return sum != rec.SourceSHA256, sum
+	sum, err := fileDigest(resolved)
+	if err != nil {
+		return true, "missing"
+	}
+	// A link that now names another file is a changed source even when the
+	// other file has the same content.
+	moved := rec.SourceResolved != "" && filepath.Clean(resolved) != filepath.Clean(rec.SourceResolved)
+	return sum != rec.SourceSHA256 || moved, sum
 }

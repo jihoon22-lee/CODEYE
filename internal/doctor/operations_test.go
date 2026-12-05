@@ -266,6 +266,8 @@ func TestOperationsOpenCodeKeyAndCopy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell stand-in")
 	}
+	instance.CopyLauncherScripts = true
+	t.Cleanup(func() { instance.CopyLauncherScripts = false })
 	base := t.TempDir()
 	source := filepath.Join(base, "opencode")
 	if err := os.WriteFile(source, []byte("#!/bin/sh\necho 'opencode v2.4.5'\n"), 0o755); err != nil {
