@@ -76,6 +76,9 @@ SPENT_SEALS = {
     "60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac": (
         "PD-CC-04", "PD-CC-05", "PD-CC-06", "PD-GO-05", "PD-GO-06", "PD-GO-07", "PD-JS-04", "PD-JS-05", "PD-JS-06",
         "PD-JV-04", "PD-JV-05", "PD-JV-06", "PD-PY-05", "PD-PY-06", "PD-PY-07", "PD-RS-04", "PD-RS-05", "PD-RS-06"),
+    "f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d": (
+        "PD-CC-07", "PD-CC-08", "PD-CC-09", "PD-GO-08", "PD-GO-09", "PD-GO-10", "PD-JS-07", "PD-JS-08", "PD-JS-09",
+        "PD-JV-07", "PD-JV-08", "PD-JV-09", "PD-PY-08", "PD-PY-09", "PD-PY-10", "PD-RS-07", "PD-RS-08", "PD-RS-09"),
 }
 NGRAM = 5
 REQUIRED_CASE = ("schema", "id", "split", "language", "kind", "category", "family", "needs_cross_file", "repo", "scope",

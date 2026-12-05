@@ -568,7 +568,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 ## 조사 분리와 보충 후보
 
-네 스위치는 짝 측정을 위한 비교 후보다([A118](DECISIONS.md)). 모두 기본으로 꺼져 있고 서로 독립이다. 끄면 계획·task 키·요청·기록·보고서가 이 기능 전과 같고(기록과 보고서의 팩 판·digest만 다르다), 그것을 `TestRequestsWithoutChangeContextKeepTheirBytes`(예시 기록의 모든 요청 digest)와 회귀 파일럿의 `--compare-dumps`가 확인한다. 이 장치가 발견을 늘린다는 품질 주장은 하지 않는다. [교환](../internal/worker/review/investigation_passes.go) · [지도](../internal/worker/review/repository_map.go) · [보충](../internal/worker/review/options.go)
+네 스위치는 짝 측정을 위한 비교 후보다([A118](DECISIONS.md)). 모두 기본으로 꺼져 있고 서로 독립이다. 끄면 계획·task 키·요청·기록·보고서가 이 기능 전과 같고(기록과 보고서의 팩 판·digest만 다르다), 그것을 `TestRequestsWithoutChangeContextKeepTheirBytes`(예시 기록의 모든 요청 digest)와 회귀 파일럿의 `--compare-dumps`가 확인한다. 이 장치가 발견을 늘린다는 품질 주장은 하지 않는다. 2026-12-05에 네 스위치를 함께 켠 구성을 지금 동작과 봉인 분할에서 짝으로 쟀고, 사전 규칙으로 지금 동작보다 낫다고 보이지 않아 기본값은 꺼짐으로 남는다([A121](DECISIONS.md), [평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)). 스위치는 명시적으로 켜는 설정으로 남는다. [교환](../internal/worker/review/investigation_passes.go) · [지도](../internal/worker/review/repository_map.go) · [보충](../internal/worker/review/options.go)
 
 ### 설정
 
