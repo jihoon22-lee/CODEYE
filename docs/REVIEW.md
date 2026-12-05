@@ -1042,6 +1042,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 | loopback 조회 | 없음 | 시작할 때 127.0.0.1의 11434·1234·8000(로컬 모델 서버)을 묻는다. 설정의 `provider.{ollama,lmstudio,vllm}.options.baseURL: ""`로 없앨 수 있다 | 2.x 호출의 관리 설정이 고른 provider가 아닌 셋의 `baseURL`을 비운다. 제품 경로의 `strace -f`에서 이 포트 연결이 없음(`TestServerGenerationTurnsOffLocalDiscovery`) |
 | 키 저장 | `auth.json` | `opencode.db`(SQLite). 예전 `auth.json`은 한 번 가져오고 지우지 않음. 2.x로 추가한 키는 `auth.json`에 없음 | `auth.json`만 읽는다([모델 설정](#모델-설정)). 2.x 키는 CODEYE 키 파일로 둔다. 읽을 키가 없고 `opencode.db`가 있으면 `up`·`start`·`model probe`·`doctor --config`가 알린다(`opencode_store_not_read`) |
 | 시스템 설정 `/etc/opencode` | 관리 설정으로 마지막에 읽음. `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 바꿈 | 같은 위치를 마지막에 읽고 바꾸는 변수가 없음. 그 안의 `plugin/`도 실행 | 1.x는 모든 호출에 그 변수(실행별 빈 디렉터리)를 준다. 이 변수 때문에 1.x 호출의 환경은 전과 다르다(변수 하나가 늘었다). 요청은 같다(1.19.6 dry run의 요청 72개 비교, 차이 0). 2.x는 그 디렉터리에 항목이 있으면 호출하지 않는다(`opencode_system_config_present`, 아래) |
+| 광고하지 않은 도구 요청 | 실행하지 않고 `invalid` 도구 오류를 돌려보냄 | 실행하지 않고 `No tool named … is currently available` 오류를 돌려보냄. 관리 설정의 도구 끄기가 그대로 적용되어 요청에 도구가 0개 | 두 판 모두 `tool_use` 이벤트로 `policy_blocked`(`TestLiveRequestedToolIsNotRun`: shell·쓰기·편집·읽기·웹 조회·하위 에이전트·MCP 형 이름, 파일·프로세스·연결 흔적 없음) |
 | 직접 읽기 | 도구 세 개 광고, Responses `function_call`·Messages `tool_use` | 같음(`TestLiveExplorationRoundTrip`, OpenAI·Anthropic 키) | 같음 |
 | 제한시간·정리 | 프로세스 그룹 정리 확인 | 자식 서버까지 같은 그룹이라 정리 확인(`TestLiveTimeoutCleansUpTheProcessTree`) | 같음 |
 
