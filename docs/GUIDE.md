@@ -344,7 +344,7 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 {"agent": {"model": {"explore": true, "explore_budget": {"tool_calls": 16}, "roles": {"verify": {"explore": false}}}}}
 ```
 
-`investigation_split`, `investigation_perspectives`, `repository_map`, `review_supplements`는 짝 측정을 위한 비교 후보 스위치다. 조사를 결함 탐색과 문서 대조로 나누고, 관점별 두 번째 결함 탐색을 더하고, 조사 요청의 남는 자리에 저장소 지도를 싣고, 역할별 보충 지침을 붙인다. 모두 기본으로 꺼져 있고, 켜면 호출과 요청 바이트가 늘며(목적 교환마다 전체 조사 호출 최대 2회, 호출 상한과 별도라 slot 검토는 줄지 않는다) 보고서의 AI 코드 검토 절에 "비교 후보 설정"과 그 수가 보인다. 발견이 는다는 근거는 아직 없다. 에이전트를 직접 시작하면 `--model-investigation-split` 같은 인자로 준다. [조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)
+`investigation_split`, `investigation_perspectives`, `repository_map`, `review_supplements`는 짝 측정을 위한 비교 후보 스위치다. 조사를 결함 탐색과 문서 대조로 나누고, 관점별 두 번째 결함 탐색을 더하고, 조사 요청의 남는 자리에 저장소 지도를 싣고, 역할별 보충 지침을 붙인다. 모두 기본으로 꺼져 있고, 켜면 호출과 요청 바이트가 늘며(목적 교환마다 전체 조사 호출 최대 2회, 호출 상한과 별도라 slot 검토는 줄지 않는다) 보고서의 AI 코드 검토 절에 "비교 후보 설정"과 그 수가 보인다. 발견이 는다는 근거는 없다. 네 스위치를 함께 켠 구성은 봉인 짝 측정에서 기본 동작보다 낫다고 보이지 않아 기본값은 꺼짐으로 남는다([평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)). 에이전트를 직접 시작하면 `--model-investigation-split` 같은 인자로 준다. [조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)
 
 ```json
 {"agent": {"model": {"investigation_split": true, "repository_map": true}}}

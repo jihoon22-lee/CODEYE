@@ -1,7 +1,7 @@
 {
  "schema": "codeye-project-defect-case",
  "id": "PD-JS-08",
- "split": "holdout",
+ "split": "spent",
  "language": "javascript",
  "kind": "real_fix",
  "category": "input_to_sink_security",
