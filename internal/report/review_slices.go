@@ -232,10 +232,11 @@ func (c sectionContext) ledger() *ReviewLedger {
 	}
 	sent := sentPaths(c.states, moduleKeys, false)
 
-	// Calls: those before the slices as the scope artifact counted them (the
-	// attempt's own counter, failed whole-run calls included), else the
-	// whole-run records; then every slice task's record. A task that may have
-	// called without a usable record leaves the count unknown.
+	// Calls: those the ceiling bounds. First those before the slices as the
+	// scope artifact counted them (the attempt's own counter, failed
+	// whole-run calls included), else the whole-run records; then every
+	// slice task's record. A task that may have called without a usable
+	// record leaves the count unknown.
 	calls, callsKnown := 0, true
 	bytes, bytesKnown := 0, true
 	doc := scopeState.scope
@@ -262,7 +263,9 @@ func (c sectionContext) ledger() *ReviewLedger {
 					continue
 				}
 				bytes += call.RequestBytes
-				if (!whole || doc == nil) && call.RequestDigest != "" {
+				// The purpose exchanges' calls are outside the ceiling
+				// (record.IsPurposeTask); the options counts list them.
+				if (!whole || doc == nil) && call.RequestDigest != "" && !slices.Contains(record.InvestigationPurposes, call.Purpose) {
 					calls++
 				}
 			}
@@ -507,6 +510,26 @@ func hasAcceptedContractReview(r Report) bool {
 // the scope item and every slice entry repeat their task rows; each module
 // row's files add up to its eligible files; the status and the call count
 // follow from the rows, the task rows and the review calls.
+// ledgerCallsCover checks that the ledger's call count covers the sent
+// calls the report lists. A listed call without a request
+// (model_not_configured and the other outcomes of a call that was never
+// sent) is not one the ledger counts, nor is a whole-run investigation's
+// purpose exchange call, which the ceiling does not bound
+// (record.IsPurposeTask); the documents' workflow selection call is.
+func ledgerCallsCover(r Report) error {
+	l := r.CodeReview.Ledger
+	sent := 0
+	for _, c := range r.Coverage.ReviewCalls {
+		if c.RequestDigest != "" && !slices.Contains(record.InvestigationPurposes, c.Purpose) {
+			sent++
+		}
+	}
+	if l.CallsUsed != nil && *l.CallsUsed < sent {
+		return invalidf("ledger counts fewer calls than the report lists")
+	}
+	return nil
+}
+
 func validateLedger(r Report, x *rules) error {
 	tasks := map[string]Task{}
 	for _, t := range r.Tasks {
@@ -522,7 +545,13 @@ func validateLedger(r Report, x *rules) error {
 		if !record.ValidCallOutputCap(c.OutputCap, c.Outcome) {
 			return invalidf("review call output cap %d is not one of a call stopped at its cap", c.OutputCap)
 		}
-		if c.Purpose != "" {
+		if slices.Contains(record.InvestigationPurposes, c.Purpose) {
+			// A purpose exchange of the whole-run investigation
+			// (docs/REVIEW.md#조사-분리와-보충-후보).
+			if c.Role != record.StageInvestigate || c.TaskKey != "review.investigate" {
+				return invalidf("investigation purpose call outside the whole-run investigation")
+			}
+		} else if c.Purpose != "" {
 			if workflow || n < WorkflowReviewSince || c.Purpose != record.WorkflowSelectionPurpose ||
 				c.Role != record.StageDocuments || c.TaskKey != "review.documents" {
 				return invalidf("HTTP route selection call lacks its document task or builder")
@@ -596,16 +625,8 @@ func validateLedger(r Report, x *rules) error {
 		(l.MaxCalls == nil && len(l.Modules) > 0) || (l.Scope.Result == "accepted") != (l.MaxCalls != nil) {
 		return invalidf("ledger budget is invalid")
 	}
-	// A listed call without a request (model_not_configured and the other
-	// outcomes of a call that was never sent) is not one the ledger counts.
-	sent := 0
-	for _, c := range r.Coverage.ReviewCalls {
-		if c.RequestDigest != "" {
-			sent++
-		}
-	}
-	if l.CallsUsed != nil && *l.CallsUsed < sent {
-		return invalidf("ledger counts fewer calls than the report lists")
+	if err := ledgerCallsCover(r); err != nil {
+		return err
 	}
 	if l.CallsUsed != nil && l.MaxCalls != nil && *l.CallsUsed > *l.MaxCalls {
 		return invalidf("ledger calls exceed the recorded attempt ceiling")

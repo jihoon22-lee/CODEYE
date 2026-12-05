@@ -304,11 +304,31 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 	s.setEvidence(sent)
 	catalog := catalogOf(s.rec.Evidence)
 	var issues []itemIssue
+	// supplemental are the items review_supplements added to the last
+	// rejection; built counts those the request input holds (fitItems may
+	// trim items), and the record counts them only when that request is
+	// sent (s.sending).
+	supplemental := map[itemIssue]bool{}
+	built := 0
 	input := func(repair *outputRepair) ([]byte, error) {
-		return s.fitItems(repair, issues, instructions, func(r *outputRepair) ([]byte, error) { in.Repair = r; return marshal(in) })
+		return s.fitItems(repair, issues, instructions, func(r *outputRepair) ([]byte, error) {
+			built = 0
+			if r != nil {
+				for _, it := range r.Items {
+					if supplemental[it] {
+						built++
+					}
+				}
+			}
+			in.Repair = r
+			return marshal(in)
+		})
 	}
+	s.sending = func() { s.rec.SupplementRepairItems += built }
+	defer func() { s.sending = nil }()
 	parse := func(raw json.RawMessage) []string {
 		issues = nil
+		clear(supplemental)
 		var out struct {
 			Comparisons []contractModelComparison `json:"contract_comparisons"`
 		}
@@ -321,6 +341,14 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 		x := out.Comparisons[0]
 		name := func(field, id, code string) {
 			issues = append(issues, itemIssue{List: "contract_comparisons", Index: 1, Field: field, ID: id, Error: code})
+		}
+		// With review_supplements a rejection the rules above leave unnamed
+		// names its field and code for the repair; the record counts them.
+		supplement := func(field, code string) {
+			if s.opts.ReviewSupplements {
+				name(field, "", code)
+				supplemental[issues[len(issues)-1]] = true
+			}
 		}
 		if errs := s.textErrors(x.Reason); len(errs) > 0 {
 			for _, code := range errs {
@@ -372,16 +400,21 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 			for _, p := range x.ContractComparison.Problems(catalog, s.limit().text) {
 				name(p.Field, "", p.Code)
 			}
+			if len(issues) == 0 {
+				supplement("status", "contract_comparison_invalid")
+			}
 			return []string{"contract_comparison_invalid"}
 		}
 		s.degraded = citeErrs
 		if x.Status == "partial" {
 			a, b := x.PartialSupport.Matching.EvidenceID, x.PartialSupport.Violating.EvidenceID
 			if !runtimeImplementation[a] || !runtimeImplementation[b] || (!validImplementation[a] && !validImplementation[b]) {
+				supplement("partial_support", "contract_partial_support_invalid")
 				return []string{"contract_partial_support_invalid"}
 			}
 		}
 		if x.Status != "unknown" && !slices.ContainsFunc(x.CodeEvidenceIDs, func(id string) bool { return validImplementation[id] }) {
+			supplement("code_evidence_ids", "contract_evidence_not_new")
 			return []string{"contract_evidence_not_new"}
 		}
 		// A report can preserve an unknown judgment with a new observation.
@@ -389,6 +422,7 @@ func (s *roleStage) contractFollowup() analysis.TaskResult {
 		if x.Status == "unknown" && slices.ContainsFunc(x.CodeEvidenceIDs, func(id string) bool {
 			return record.HasNewContractEvidence(catalog[id], inv.Evidence) && !validImplementation[id]
 		}) {
+			supplement("code_evidence_ids", "contract_evidence_not_new")
 			return []string{"contract_evidence_not_new"}
 		}
 		s.rec.ContractComparisons = proposed.ContractComparisons

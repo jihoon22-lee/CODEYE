@@ -536,6 +536,9 @@ type CodeReviewSection struct {
 	// Exploration counts the run's read-only exploration (builder 27,
 	// review_exploration.go); present when a review call explored.
 	Exploration *Exploration `json:"exploration,omitempty"`
+	// ReviewOptions counts what the comparison options did (review_options.go);
+	// present when the run had one on.
+	ReviewOptions *ReviewOptionCounts `json:"review_options,omitempty"`
 	// CandidatesNotShipped counts investigation candidates the verify stage
 	// did not send and the findings leave out because all their evidence is
 	// on test, example, benchmark, generated or vendored paths (builder 24).
@@ -572,7 +575,8 @@ type ReviewLedger struct {
 	MaxRequestBytes *int `json:"max_request_bytes"`
 	// CallsUsed is the calls before the slices (the scope artifact's count
 	// from the attempt counter) plus the calls of the slice records; null
-	// when a review task that may have called left no usable record.
+	// when a review task that may have called left no usable record. The
+	// purpose exchanges' calls are outside the ceiling and not in it.
 	CallsUsed *int `json:"calls_used"`
 	// RequestBytesSent is the sum of the recorded request sizes of every
 	// review record (prompt bytes); null under the same condition.

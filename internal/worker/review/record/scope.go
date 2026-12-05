@@ -415,7 +415,7 @@ func ValidateScope(d ScopeDoc, want Expect) error {
 	// as well.
 	if !ValidMaxCalls(b.MaxCalls) || (!coverage && b.MaxCalls > LegacyMaxCalls) ||
 		b.WholeRunMaxCalls != WholeRunMaxCalls || b.SliceReserveCalls != reserve || b.Admission != admission ||
-		b.MaxRequestBytes <= 0 || b.CallsBeforeSlices < 0 || b.CallsBeforeSlices > WholeRunMaxCalls {
+		b.MaxRequestBytes <= 0 || b.CallsBeforeSlices < 0 || b.CallsBeforeSlices > b.WholeRunMaxCalls {
 		return invalid("budget")
 	}
 	l := d.Limits

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // sliceExample reads examples/report-slices.json (the builder's output for
@@ -235,5 +237,31 @@ func TestLedgerCountsOnlySentCalls(t *testing.T) {
 	r.CodeReview.Ledger.CallsUsed = &fewer
 	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("fewer calls than the sent ones accepted")
+	}
+}
+
+// TC-862: the ledger's call count covers the calls the ceiling bounds: a
+// purpose exchange of the whole-run investigation is outside it, the
+// documents' workflow selection call (a purpose of its own) is not.
+func TestLedgerCountsPurposeCallsOutsideTheCeiling(t *testing.T) {
+	for _, c := range []struct {
+		purpose string
+		outside bool
+	}{{record.ContractComparisonsPurpose, true}, {record.DefectPerspectivesPurpose, true}, {record.WorkflowSelectionPurpose, false}} {
+		r := clone(t, sliceExample(t))
+		sent := 0
+		for _, call := range r.Coverage.ReviewCalls {
+			if call.RequestDigest != "" {
+				sent++
+			}
+		}
+		i := slices.IndexFunc(r.Coverage.ReviewCalls, func(call ReviewCall) bool { return call.RequestDigest != "" })
+		r.Coverage.ReviewCalls[i].Purpose = c.purpose
+		fewer := sent - 1
+		r.CodeReview.Ledger.CallsUsed = &fewer
+		err := ledgerCallsCover(r)
+		if c.outside != (err == nil) {
+			t.Errorf("%s: %v", c.purpose, err)
+		}
 	}
 }

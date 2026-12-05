@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
 )
 
 var errTooLarge = errors.New(reasonInputTooLarge)
@@ -820,6 +821,9 @@ type investigateScope struct {
 	// LeadLimit is how many leads the output may name; 0 (absent) when
 	// the request offers none (leadsOffered).
 	LeadLimit int `json:"lead_limit,omitempty"`
+	// RepositoryMap is the platform's repository map (repository_map.go);
+	// absent unless the option is on and the request had room for it.
+	RepositoryMap *repoMapInput `json:"repository_map,omitempty"`
 	// Change is the pull request's change context (change.go); absent
 	// from every other request.
 	Change      *changeInput `json:"change,omitempty"`
@@ -879,7 +883,11 @@ type investigateInput struct {
 	Documents            documentsHandoff         `json:"documents"`
 	Environment          environmentHandoff       `json:"environment"`
 	NavigationCandidates []contractCandidateInput `json:"navigation_candidates,omitempty"`
-	Repair               *outputRepair            `json:"repair,omitempty"`
+	// AlreadyReported lists the first exchange's candidates in the second
+	// defect exchange's request (investigation_passes.go); absent from
+	// every other request.
+	AlreadyReported []reportedCandidate `json:"already_reported,omitempty"`
+	Repair          *outputRepair       `json:"repair,omitempty"`
 }
 
 // cited returns the document excerpts an accepted documents record cites.
@@ -921,6 +929,16 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	}
 	if r := s.begin(upstream); r != nil {
 		return *r
+	}
+	// A split whole-run investigation's first exchange looks for defects
+	// only (investigation_passes.go).
+	split := s.slice == nil && s.opts.InvestigationSplit
+	if split {
+		sel, err := reviewpack.ReplaceInvestigation(s.pack, reviewpack.DefectsFile)
+		if err != nil {
+			return *s.fail(result(domain.TaskFailed, "review_instructions_invalid"))
+		}
+		s.pack = sel
 	}
 	s.noteUpstream(upstream...)
 	var code []record.Excerpt
@@ -1007,7 +1025,20 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	// can carry; it is fixed before fitting, so the instructions do not
 	// change with the excerpts sent.
 	maxCandidates := s.limit().candidateLimit(sourceBytes(code))
-	baseContract := fmt.Sprintf(s.investigateContractText(), maxCandidates) + s.subjectContract()
+	// The contract comparison form goes with the request that compares the
+	// contracts: here when the investigation is not split.
+	basePack, supplemented := s.pack, false
+	if s.opts.ReviewSupplements && s.slice == nil && !split && len(docs.Contracts) > 0 {
+		if err := s.attach(reviewpack.ContractComparisonFile); err != nil {
+			return *s.fail(result(domain.TaskFailed, "review_instructions_invalid"))
+		}
+		supplemented = true
+	}
+	contractText := s.investigateContractText()
+	if split {
+		contractText = defectsContract(contractText)
+	}
+	baseContract := fmt.Sprintf(contractText, maxCandidates) + s.subjectContract()
 	instructions := s.instructions(baseContract)
 	var sent []record.Excerpt
 	var trimmed bool
@@ -1038,6 +1069,14 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	}
 	if err != nil {
 		return s.inputFailure(err)
+	}
+	if supplemented && !chg.Available() {
+		// The excerpts the request would have held without the
+		// supplementary instruction.
+		if without, _, err := s.fitExcerpts(s.instructionsWith(basePack, baseContract), 1, code, build); err == nil && len(without) > len(sent) {
+			s.rec.SupplementTrimmed = len(without) - len(sent)
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimSupplementsTrimmedInput)
+		}
 	}
 	if trimmed {
 		s.rec.Limitations = addLim(s.rec.Limitations, limInputTrimmed, "files_outside_review_context")
@@ -1071,7 +1110,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	}
 	contract := baseContract
 	var navigation []contractNavigationCandidate
-	if s.slice == nil && uDoc.State == record.UpstreamAccepted {
+	if s.slice == nil && uDoc.State == record.UpstreamAccepted && !split {
 		locations := s.navigationCatalog(docRec, sent, links.witnessSource)
 		if len(links.workflow) > 0 {
 			locations = mergeWorkflowNavigation(s.workflowNavigation(docRec, links.workflow, sent), locations)
@@ -1089,10 +1128,25 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		x := in
 		x.Scope.LeadLimit = record.MaxLeads
 		withLeads := contract + fmt.Sprintf(investigateLeadsContract, record.MaxLeads)
+		pack := s.pack
+		if s.opts.ReviewSupplements {
+			if err := s.attach(reviewpack.LeadsConditionsFile); err != nil {
+				return *s.fail(result(domain.TaskFailed, "review_instructions_invalid"))
+			}
+		}
 		if body, err := marshal(x); err == nil {
 			if _, ok := s.fits(s.instructions(withLeads), body, true); ok {
 				in, contract, offered = x, withLeads, true
 			}
+		}
+		if !offered {
+			s.pack = pack
+		}
+	}
+	if s.opts.RepositoryMap {
+		// The map takes only the room left (repository_map.go).
+		if err := s.offerMap(&in, contract, sent); err != nil {
+			return *s.fail(result(domain.TaskFailed, "review_instructions_invalid"))
 		}
 	}
 	removedSent := removedIn(in.Scope.Excerpts)
@@ -1112,6 +1166,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	var cite *citer
 	var leads []record.Lead
 	var leadsOmitted bool
+	var outOfPlace int
 	parse := func(raw json.RawMessage) []string {
 		issues = nil
 		var out struct {
@@ -1124,7 +1179,25 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		if errs := decodeOutput(raw, &out, "candidates"); errs != nil {
 			return errs
 		}
+		// The defect exchange's contract has no comparisons: any it answers
+		// are left out at once, named in a repair sent for another fault,
+		// and counted; they never fail the exchange.
 		var f outputFaults
+		dropped := 0
+		if split {
+			for i := range out.ContractComparisons {
+				f.issues = append(f.issues, itemIssue{List: "contract_comparisons", Index: i + 1, Field: "contract_comparisons", Error: record.ErrComparisonOutOfPlace})
+			}
+			dropped = len(out.ContractComparisons)
+			if len(out.ContractProbe) > 0 && string(out.ContractProbe) != "null" {
+				f.issues = append(f.issues, itemIssue{List: "contract_probe", Index: 1, Field: "contract_probe", Error: record.ErrComparisonOutOfPlace})
+				dropped++
+			}
+			if dropped > 0 {
+				f.reject(record.ErrComparisonOutOfPlace)
+			}
+			out.ContractComparisons, out.ContractProbe = nil, nil
+		}
 		reply := newCiter(s.j.Snapshot.Digest, sent, docEv, s.explored, removedSent)
 		var list []record.Candidate
 		// keptAs maps an output candidate's 1-based position to the ID it
@@ -1185,7 +1258,7 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		issues = f.issues
 		errs := s.outcome(&f)
 		if len(errs) == 0 {
-			candidates, strengths, comparisons, cite, outputLims = list, supported, kept, reply, f.lims
+			candidates, strengths, comparisons, cite, outputLims, outOfPlace = list, supported, kept, reply, f.lims, dropped
 			strengthsOmitted = len(supported) != len(out.Strengths)
 			leads, leadsOmitted = s.checkLeads(out.Leads, offered, reply, keptAs)
 			probe, probeObservation = selectContractProbe(out.ContractProbe, navigation, comparisons, in)
@@ -1199,6 +1272,10 @@ func (s *roleStage) investigate() analysis.TaskResult {
 		return *r
 	}
 	s.rec.Candidates, s.rec.Strengths, s.rec.ContractComparisons = candidates, strengths, comparisons
+	if outOfPlace > 0 {
+		s.rec.OutOfPlaceComparisons = outOfPlace
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimComparisonsOutOfPlace)
+	}
 	if cite != nil {
 		var ids [][]string
 		for _, c := range candidates {
@@ -1262,6 +1339,10 @@ func (s *roleStage) investigate() analysis.TaskResult {
 	}
 	if reading := s.submittedWorkflowReading(links.workflow, sent); reading != nil {
 		s.rec.WorkflowReading = reading
+	}
+	if r := s.investigationPasses(passInput{in: in, sent: sent, docEv: docEv, removedSent: removedSent, links: links, docRec: docRec,
+		docAccepted: uDoc.State == record.UpstreamAccepted, java: javaBindings}); r != nil {
+		return *r
 	}
 	return s.finish()
 }

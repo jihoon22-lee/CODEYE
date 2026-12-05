@@ -99,6 +99,20 @@ seed and the request's review input, so concurrent requests (codeye agent
 --review-parallel) end in a seeded order other than the order they arrived in. Requests
 are answered concurrently, each on its own thread; the stop line reports the most
 requests in flight at once (`peak_in_flight`).
+With the review comparison candidates on (docs/REVIEW.md#조사-분리와-보충-후보) the
+whole-run investigation is several exchanges, told apart by their output contracts
+(`purpose_of`): the defect exchange answers candidates without comparisons, the
+comparison exchange first with `contract_comparisons` of the wrong shape (an
+object), which the product rejects, and after the repair with only the
+comparisons, and the second defect exchange (its
+input lists `already_reported`) first answers a candidate that repeats an
+evidence ID, which the product rejects, and after the format repair a candidate
+on the first line of the first code excerpt as a range of its own and, when the
+request holds a second code excerpt, a new candidate on it. The defect exchange
+of a split investigation cites that same line as a range of its own, so with
+the split on the product drops the repeated candidate as a duplicate (its
+narrowed-line rule); without the split the first exchange cites the whole
+excerpt, which that rule does not compare, and the candidate is kept.
 `--echo-text TEXT` appends an operator-chosen text to every investigate candidate
 title, to see whether a model's own words reach the verify request (the relay's
 `--allow-model-echo` path). The text comes from the operator, never from labels.
@@ -478,9 +492,37 @@ def _comparisons(data: dict) -> list[dict]:
     return out
 
 
-def result_for(role: str, review_input, echo: str | None = None, shape: float = 0.0, integrity: float = 0.0, leads: bool | str = False) -> dict:
+# The output contracts of the whole-run investigation's exchanges with the comparison candidates
+# on (internal/worker/review/investigation_passes.go): a phrase each holds and no other does.
+PURPOSE_MARKERS = (("defects", "Return no contract_comparisons: a later request of this task compares"),
+                   ("contract_comparisons", "Return no candidates, strengths or leads: an earlier request of this task"),
+                   ("defect_perspectives", "each a defect already_reported does not list"))
+
+
+def _one_line(data: dict, cite: str) -> str:
+    """The citation of the first line of the excerpt cite names, as a range of its own (a narrowed
+    citation the product's duplicate rule compares); a range is kept as it is."""
+    if ":" in cite:
+        return cite
+    scope = data.get("scope") if isinstance(data.get("scope"), dict) else {}
+    for e in scope.get("excerpts") or []:
+        if isinstance(e, dict) and e.get("id") == cite and isinstance(e.get("start_line"), int):
+            return f"{cite}:{e['start_line']}-{e['start_line']}"
+    return cite
+
+
+def purpose_of(payload: dict) -> str:
+    """The investigation exchange a request is (PURPOSE_MARKERS), or "" for any other request. Only
+    the instructions count: a reviewed source in <review-input> may hold the phrases."""
+    text = REVIEW_INPUT.sub("", "\n".join(m["content"] for m in payload_messages(payload)))
+    return next((name for name, marker in PURPOSE_MARKERS if marker in text), "")
+
+
+def result_for(role: str, review_input, echo: str | None = None, shape: float = 0.0, integrity: float = 0.0, leads: bool | str = False,
+               purpose: str = "") -> dict:
     """The double's answer to one role request. leads is the --leads mode:
-    "qualified" (or True), "project", or off (False, None, "")."""
+    "qualified" (or True), "project", or off (False, None, ""). purpose is the
+    investigation exchange (purpose_of)."""
     evidence: dict[str, str] = {}
     cited: dict[str, str] = {}
     classes: dict[str, str] = {}
@@ -494,14 +536,33 @@ def result_for(role: str, review_input, echo: str | None = None, shape: float = 
         data = review_input if isinstance(review_input, dict) else {}
         a, b = data.get("a"), data.get("b")
         return {"sum": a + b} if isinstance(a, int) and isinstance(b, int) else {}
+    if role == "investigate" and purpose == "contract_comparisons":
+        data = review_input if isinstance(review_input, dict) else {}
+        if "repair" not in data:
+            return {"contract_comparisons": {}}  # output_schema_invalid: the product asks for a repair
+        return {"contract_comparisons": _comparisons(data)}
+    if role == "investigate" and purpose == "defect_perspectives":
+        data = review_input if isinstance(review_input, dict) else {}
+        if not code:
+            return {"candidates": []}
+        if "repair" not in data:
+            return {"candidates": [dict(candidate, title="Placeholder perspective candidate (dry run)", evidence_ids=code[:1] * 2)]}
+        out = [dict(candidate, title="Placeholder perspective candidate on reported lines (dry run)", evidence_ids=[_one_line(data, code[0])])]
+        if len(code) > 1:
+            out.append(dict(candidate, title="Placeholder perspective candidate (dry run)", evidence_ids=code[1:2]))
+        return {"candidates": out}
     if role == "investigate":
         data = review_input if isinstance(review_input, dict) else {}
+        if code and purpose == "defects":
+            # The split's defect exchange cites one line as a range of its own, which the second
+            # defect exchange then repeats: a duplicate under the product's narrowed-line rule.
+            candidate["evidence_ids"] = [_one_line(data, code[0])]
         if code and _pick(shape, role, review_input, 0):
             candidate["evidence_ids"] = code[:1] * 2  # evidence_id_duplicate
         out = {"candidates": [candidate] if code else []}
         if code and aside and code[0] not in aside:  # a candidate about a test or example: not verified
             out["candidates"].append(dict(candidate, title="Placeholder candidate about a test path (dry run)", evidence_ids=aside[:1]))
-        if isinstance(data.get("scope"), dict) and data["scope"].get("whole_run") is True:
+        if isinstance(data.get("scope"), dict) and data["scope"].get("whole_run") is True and purpose != "defects":
             comparisons = _comparisons(data)
             if comparisons:
                 out["contract_comparisons"] = comparisons
@@ -691,7 +752,8 @@ def read_prompt(payload: dict) -> tuple[str, object, str]:
 def reply_text(payload: dict, echo: str | None = None, shape: float = 0.0, integrity: float = 0.0, leads: bool | str = False) -> tuple[str, str]:
     """Return (role, assistant text) for a Responses or Messages payload."""
     role, review_input, proof = read_prompt(payload)
-    return role, json.dumps({"workspace_proof": proof, "result": result_for(role, review_input, echo, shape, integrity, leads)},
+    return role, json.dumps({"workspace_proof": proof, "result": result_for(role, review_input, echo, shape, integrity, leads,
+                                                                            purpose_of(payload))},
                             ensure_ascii=False)
 
 
@@ -942,7 +1004,8 @@ class FakeUpstream:
             results = tool_results(payload)
             call = next_tool_call(plan, len(results), results, review_input)
             answer = explored_answer(role, review_input, results, plan.get("final", "served") if "steps" in plan else "served",
-                                     echo=self.echo, shape=self.shape, integrity=self.integrity, leads=self.leads)
+                                     echo=self.echo, shape=self.shape, integrity=self.integrity, leads=self.leads,
+                                     purpose=purpose_of(payload))
             text = json.dumps(call["arguments"]) if call else json.dumps({"workspace_proof": proof, "result": answer}, ensure_ascii=False)
         else:
             role, text = reply_text(payload, self.echo, self.shape, self.integrity, self.leads)

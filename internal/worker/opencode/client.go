@@ -131,6 +131,10 @@ type Config struct {
 	// request it was before exploration existed.
 	Explore       bool
 	ExploreBudget explore.Budget
+	// Options holds the review options a comparison arm turns on
+	// (docs/REVIEW.md#조사-분리와-보충-후보); all off, it is left out of the
+	// configuration's JSON, so its digest is the one before the options.
+	Options ReviewOptions `json:",omitzero"`
 }
 
 // ReasonEndpointNotConfigured: offline mode and the model would be reached

@@ -80,6 +80,11 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// JSON object of agent.model.explore_budget; docs/REVIEW.md#모델-직접-읽기).
 	modelExplore := fs.Bool("model-explore", false, "")
 	modelExploreBudget := fs.String("model-explore-budget", "", "")
+	// The review's comparison options (docs/REVIEW.md#조사-분리와-보충-후보).
+	modelSplit := fs.Bool("model-investigation-split", false, "")
+	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
+	modelMap := fs.Bool("model-repository-map", false, "")
+	modelSupplements := fs.Bool("model-review-supplements", false, "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -269,6 +274,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
 		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore,
+		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements},
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
@@ -371,6 +377,12 @@ func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
 		RefreshHandlers:    tools.refresh,
 		AttemptEnvironment: tools.attemptEnvironment,
 		Handlers: func(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
+			// A review option list the supervisor could not have written is an
+			// error at start, never "every option off": a run must not pass as
+			// an arm whose switches did not take effect.
+			if err := checkHelloOptions(h); err != nil {
+				return nil, nil, err
+			}
 			tools.hello, tools.current = h, helloPaths(h)
 			model.settings, model.static, model.offline, model.caBundle = h.ModelSettings, workerModel(h), h.Offline, h.CABundle
 			hs, codes, versions, err := workerHandlersFacts(ctx, h, runner, model)
@@ -389,7 +401,23 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget)}
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions)}
+}
+
+// checkHelloOptions refuses a hello whose review option list does not
+// parse (unsorted, repeated or unknown names).
+func checkHelloOptions(h *workerproto.Hello) error {
+	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
+		return fmt.Errorf("hello model_review_options: %w", err)
+	}
+	return nil
+}
+
+// helloReviewOptions is the hello's review options; runWorker refuses a
+// hello whose list does not parse before anything uses it.
+func helloReviewOptions(names []string) opencode.ReviewOptions {
+	o, _ := opencode.ParseReviewOptions(names)
+	return o
 }
 
 // helloExploreBudget is the hello's exploration budget (zero: the defaults).

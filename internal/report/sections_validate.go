@@ -59,6 +59,9 @@ func validateSections(r Report, x *rules) error {
 	if err := validateExploration(r); err != nil {
 		return err
 	}
+	if err := validateReviewOptions(r); err != nil {
+		return err
+	}
 	if cr := r.CodeReview; cr != nil && cr.Subject != "" && (cr.Subject != record.SubjectNonShipped || !builderAtLeast(r.Builder.Version, ShippedFocusSince)) {
 		return invalidf("code_review.subject %q in a revision of builder %s", cr.Subject, r.Builder.Version)
 	}

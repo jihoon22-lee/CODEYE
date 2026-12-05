@@ -148,6 +148,141 @@ func For(role string, ecosystems []string) (Selection, error) {
 	if !ok {
 		return Selection{}, fmt.Errorf("unknown review role")
 	}
+	return forFiles(f, ecosystems)
+}
+
+// The option instructions (docs/REVIEW.md#조사-분리와-보충-후보); pack.yaml
+// names them under options. A request whose option is off selects none.
+const (
+	// DefectsFile and ContractsFile replace investigate.md in the split
+	// whole-run investigation's defect and contract-comparison calls.
+	DefectsFile   = "investigate-defects.md"
+	ContractsFile = "investigate-contracts.md"
+	// PerspectivesFile is the role file of the second defect exchange by
+	// perspectives.
+	PerspectivesFile = "investigate-perspectives.md"
+	// MapFile is attached to the requests that carry the repository map.
+	MapFile = "repository-map.md"
+	// The supplementary instructions of review_supplements.
+	DiagnosticCauseFile    = "diagnostic-cause.md"
+	SnapshotAnswersFile    = "snapshot-answers.md"
+	LeadsConditionsFile    = "leads-conditions.md"
+	ContractComparisonFile = "contract-comparison.md"
+)
+
+// OptionFiles are the option instructions, sorted.
+var OptionFiles = []string{ContractComparisonFile, DiagnosticCauseFile, ContractsFile, DefectsFile, PerspectivesFile, LeadsConditionsFile, MapFile, SnapshotAnswersFile}
+
+// ForInvestigation is For("investigate", ecosystems) with the role file
+// replaced by file, one of DefectsFile, ContractsFile and PerspectivesFile:
+// the instructions of one exchange of the whole-run investigation.
+func ForInvestigation(file string, ecosystems []string) (Selection, error) {
+	if file != DefectsFile && file != ContractsFile && file != PerspectivesFile {
+		return Selection{}, fmt.Errorf("not an investigation instruction")
+	}
+	return forFiles(file, ecosystems)
+}
+
+// ReplaceInvestigation returns sel, a selection of the investigate role
+// (with any optional files), with its role file replaced by file, one of
+// DefectsFile, ContractsFile, PerspectivesFile and the role's own
+// investigate.md: the files and the text keep everything else.
+func ReplaceInvestigation(sel Selection, file string) (Selection, error) {
+	if file != DefectsFile && file != ContractsFile && file != PerspectivesFile && file != roleFiles["investigate"] {
+		return Selection{}, fmt.Errorf("not an investigation instruction")
+	}
+	at := slices.IndexFunc(sel.Files, func(f string) bool {
+		return f == roleFiles["investigate"] || f == DefectsFile || f == ContractsFile || f == PerspectivesFile
+	})
+	if at < 0 {
+		return Selection{}, fmt.Errorf("not an investigation selection")
+	}
+	if sel.Files[at] == file {
+		return sel, nil
+	}
+	old, err := files.ReadFile(sel.Files[at])
+	if err != nil {
+		return Selection{}, err
+	}
+	repl, err := files.ReadFile(file)
+	if err != nil {
+		return Selection{}, err
+	}
+	if !strings.Contains(sel.Text, string(old)) {
+		return Selection{}, fmt.Errorf("investigation text not found")
+	}
+	names := slices.Clone(sel.Files)
+	names[at] = file
+	sort.Strings(names)
+	digest, err := digestOf(names)
+	if err != nil {
+		return Selection{}, err
+	}
+	sel.Files, sel.Digest, sel.Text = names, digest, strings.Replace(sel.Text, string(old), string(repl), 1)
+	return sel, nil
+}
+
+// WithoutOption returns sel without an option instruction WithOption added
+// (its file and its text); a selection without it is returned unchanged.
+func WithoutOption(sel Selection, file string) (Selection, error) {
+	at := slices.Index(sel.Files, file)
+	if at < 0 {
+		return sel, nil
+	}
+	text, err := files.ReadFile(file)
+	if err != nil {
+		return Selection{}, err
+	}
+	added := "\n\n" + strings.TrimSpace(string(text)) + "\n"
+	if !strings.Contains(sel.Text, added) {
+		return Selection{}, fmt.Errorf("option text not found")
+	}
+	names := slices.Delete(slices.Clone(sel.Files), at, at+1)
+	digest, err := digestOf(names)
+	if err != nil {
+		return Selection{}, err
+	}
+	sel.Files, sel.Digest, sel.Text = names, digest, strings.Replace(sel.Text, added, "", 1)
+	return sel, nil
+}
+
+// digestOf is the selection digest over names (sorted, pack.yaml among
+// them): sha256 over path NUL content NUL.
+func digestOf(names []string) (string, error) {
+	h := sha256.New()
+	for _, name := range names {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s%c", name, 0)
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// WithOption returns sel with one option instruction among its files (the
+// digest covers it) and its text appended to the selection's text. Adding a
+// file the selection holds already returns it unchanged.
+func WithOption(sel Selection, file string) (Selection, error) {
+	if !slices.Contains(OptionFiles, file) || file == DefectsFile || file == ContractsFile || file == PerspectivesFile {
+		return Selection{}, fmt.Errorf("not an attachable option instruction")
+	}
+	if slices.Contains(sel.Files, file) {
+		return sel, nil
+	}
+	out, text, err := withFile(sel, file)
+	if err != nil {
+		return Selection{}, err
+	}
+	out.Text = sel.Text + "\n\n" + text + "\n"
+	return out, nil
+}
+
+// forFiles selects the core, the role file f, the domains and the guides
+// of ecosystems.
+func forFiles(f string, ecosystems []string) (Selection, error) {
 	id, version, err := Identity()
 	if err != nil {
 		return Selection{}, err

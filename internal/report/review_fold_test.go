@@ -143,7 +143,7 @@ func TestSharedWindowIsNotOneDefect(t *testing.T) {
 		f := foldFinding(id, "correctness", ValidationSupported, "medium", "a.go", 1, 80)
 		f.Evidence[0].Location = &window
 		f.Locations = []Location{window}
-		return f, map[string][]lineSpan{"a.go": {{start, end}}}
+		return f, map[string][]lineSpan{"a.go": {{Start: start, End: end}}}
 	}
 	a, la := withLines("review_investigate_1", 12, 14)
 	b, lb := withLines("review_s001_investigate_1", 60, 63)
@@ -152,7 +152,7 @@ func TestSharedWindowIsNotOneDefect(t *testing.T) {
 		t.Fatalf("one window, different narrowed lines folded: %+v", got)
 	}
 	// The same pair narrowed to one place folds.
-	r.narrowed[b.ID] = map[string][]lineSpan{"a.go": {{12, 15}}}
+	r.narrowed[b.ID] = map[string][]lineSpan{"a.go": {{Start: 12, End: 15}}}
 	if got := foldDuplicateFindings(r); len(got) != 1 {
 		t.Fatal("one window, the same narrowed lines did not fold")
 	}
@@ -175,7 +175,7 @@ func TestSharedWindowIsNotOneDefect(t *testing.T) {
 		}
 	}
 	// A window of one line names that line, as a range would.
-	if got := narrowedLines([]string{"h"}, map[string]record.Excerpt{"h": {ID: "h", Path: "a.go", Start: 1, End: 1, Kind: "code", Origin: record.OriginHeader}}); !slices.Equal(got["a.go"], []lineSpan{{1, 1}}) {
+	if got := narrowedLines([]string{"h"}, map[string]record.Excerpt{"h": {ID: "h", Path: "a.go", Start: 1, End: 1, Kind: "code", Origin: record.OriginHeader}}); !slices.Equal(got["a.go"], []lineSpan{{Start: 1, End: 1}}) {
 		t.Fatalf("a one-line window is not its line: %v", got)
 	}
 	catalog := map[string]record.Excerpt{
@@ -184,7 +184,7 @@ func TestSharedWindowIsNotOneDefect(t *testing.T) {
 		"z": {ID: "z", Path: "a.go", Start: 15, End: 16, Kind: "code", Origin: record.OriginCited},
 		"d": {ID: "d", Path: "README.md", Start: 1, End: 4, Kind: "document", Origin: record.OriginCited},
 	}
-	if got := narrowedLines([]string{"x", "y", "z", "d", "missing"}, catalog); len(got) != 1 || !slices.Equal(got["a.go"], []lineSpan{{12, 16}, {20, 22}}) {
+	if got := narrowedLines([]string{"x", "y", "z", "d", "missing"}, catalog); len(got) != 1 || !slices.Equal(got["a.go"], []lineSpan{{Start: 12, End: 16}, {Start: 20, End: 22}}) {
 		t.Fatalf("narrowed lines %v", got)
 	}
 }

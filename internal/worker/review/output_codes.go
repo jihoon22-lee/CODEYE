@@ -124,6 +124,9 @@ var outputCodes = map[string]codeClass{
 	record.CompareCodeRangeMissing: classForm,
 	record.CompareInSlice:          classIntegrity,
 	record.CompareTooMany:          classForm,
+	// A split investigation's defect exchange answering comparisons or a
+	// probe: left out at once (outputFaults.reject), never failing it.
+	record.ErrComparisonOutOfPlace: classForm,
 	// Diagnostic triage items: an entry for a group the request did not
 	// offer cannot be bound and is dropped; a group whose integrity fault
 	// remains after the repair is rejected (triage_item_rejected), one with a

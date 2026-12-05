@@ -25,8 +25,8 @@ import (
 // that cited only whole windows of more than one line never folds: a shared
 // window says nothing about which of its lines a defect is on.
 const (
-	FoldOverlapNumerator   = 2
-	FoldOverlapDenominator = 5
+	FoldOverlapNumerator   = record.FoldOverlapNumerator
+	FoldOverlapDenominator = record.FoldOverlapDenominator
 )
 
 // MergedFinding is an AI review finding folded into another one. ID is the
@@ -91,68 +91,11 @@ func investigateTaskOf(scope string) string {
 	return "review.investigate." + scope
 }
 
-type lineSpan struct{ start, end int }
+type lineSpan = record.LineSpan
 
-// narrowedLines are the code lines a candidate pointed at with a line range
-// of its own (record.OriginCited excerpts among its citations), per path, as
-// sorted disjoint spans. Whole windows the platform sent (context, header,
-// declaration, explored) are left out, except a window of one line, which
-// names that line as a range would (record.Narrow keeps a range equal to the
-// window as the window). The verdict's evidence is not part of the identity.
+// narrowedLines are the narrowed cited lines of a candidate (record.NarrowedLines).
 func narrowedLines(evidence []string, catalog map[string]record.Excerpt) map[string][]lineSpan {
-	out := map[string][]lineSpan{}
-	for _, id := range evidence {
-		e, ok := catalog[id]
-		if !ok || e.Kind != "code" || (e.Origin != record.OriginCited && e.End != e.Start) || e.Start < 1 || e.End < e.Start {
-			continue
-		}
-		out[e.Path] = append(out[e.Path], lineSpan{e.Start, e.End})
-	}
-	for p, spans := range out {
-		slices.SortFunc(spans, func(a, b lineSpan) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end)) })
-		merged := []lineSpan{spans[0]}
-		for _, s := range spans[1:] {
-			last := &merged[len(merged)-1]
-			if s.start <= last.end+1 {
-				last.end = max(last.end, s.end)
-				continue
-			}
-			merged = append(merged, s)
-		}
-		out[p] = merged
-	}
-	return out
-}
-
-func lineCount(m map[string][]lineSpan) int {
-	n := 0
-	for _, spans := range m {
-		for _, s := range spans {
-			n += s.end - s.start + 1
-		}
-	}
-	return n
-}
-
-// sharedLines counts the lines both sets hold.
-func sharedLines(a, b map[string][]lineSpan) int {
-	n := 0
-	for p, x := range a {
-		y := b[p]
-		i, j := 0, 0
-		for i < len(x) && j < len(y) {
-			lo, hi := max(x[i].start, y[j].start), min(x[i].end, y[j].end)
-			if lo <= hi {
-				n += hi - lo + 1
-			}
-			if x[i].end < y[j].end {
-				i++
-			} else {
-				j++
-			}
-		}
-	}
-	return n
+	return record.NarrowedLines(evidence, catalog)
 }
 
 // sameDefect reports the structural identity of two foldable findings of
@@ -161,9 +104,7 @@ func sameDefect(a, b Finding, la, lb map[string][]lineSpan) bool {
 	if a.Category != b.Category || a.Validation != b.Validation || a.Disposition != b.Disposition || !equalVersion(a.DispositionVersion, b.DispositionVersion) {
 		return false
 	}
-	shared := sharedLines(la, lb)
-	union := lineCount(la) + lineCount(lb) - shared
-	return shared > 0 && FoldOverlapDenominator*shared >= FoldOverlapNumerator*union
+	return record.NarrowedOverlap(la, lb)
 }
 
 func equalVersion(a, b *int64) bool {

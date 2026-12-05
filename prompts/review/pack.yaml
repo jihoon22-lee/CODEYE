@@ -1,5 +1,5 @@
 id: review
-version: 2.13.0
+version: 2.14.0
 schema_version: '0.2'
 language: ko
 status: default
@@ -17,6 +17,17 @@ roles:
 domains: domains.md
 exploration: exploration.md
 change: change.md
+options:
+  investigation_split:
+    defects: investigate-defects.md
+    contracts: investigate-contracts.md
+  investigation_perspectives: investigate-perspectives.md
+  repository_map: repository-map.md
+  review_supplements:
+    diagnostic_cause: diagnostic-cause.md
+    snapshot_answers: snapshot-answers.md
+    leads_conditions: leads-conditions.md
+    contract_comparison: contract-comparison.md
 languages:
   cpp: languages/cpp.md
   go: languages/go.md

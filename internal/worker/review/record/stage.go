@@ -256,8 +256,25 @@ type Record struct {
 	// ChangeContext is the pull-request change an investigate or verify
 	// request described (change.go); absent for every other record.
 	ChangeContext *ChangeRef `json:"change_context,omitempty"`
-	Limitations   []string   `json:"limitations"`
-	Calls         []Call     `json:"calls"`
+	// ReviewOptions are the comparison options the attempt ran with, sorted
+	// (docs/REVIEW.md#조사-분리와-보충-후보); absent when none was on.
+	ReviewOptions []string `json:"review_options,omitempty"`
+	// Passes are the whole-run investigation's purpose exchanges, RepositoryMap
+	// what an investigation request's map held, and SupplementTrimmed the
+	// excerpts the supplementary instructions displaced from an
+	// investigation request.
+	Passes            []Pass         `json:"passes,omitempty"`
+	RepositoryMap     *RepositoryMap `json:"repository_map,omitempty"`
+	SupplementTrimmed int            `json:"supplement_trimmed_excerpts,omitempty"`
+	// SupplementRepairItems counts the repair items review_supplements
+	// named in a contract follow-up's rejected outputs.
+	SupplementRepairItems int `json:"supplement_repair_items,omitempty"`
+	// OutOfPlaceComparisons counts the contract comparisons and probe a
+	// split investigation's defect exchange answered although its contract
+	// asks for none: left out, with LimComparisonsOutOfPlace.
+	OutOfPlaceComparisons int      `json:"out_of_place_comparisons,omitempty"`
+	Limitations           []string `json:"limitations"`
+	Calls                 []Call   `json:"calls"`
 }
 
 // Accepted reports whether the record carries an accepted stage result.
@@ -560,6 +577,9 @@ func Validate(r Record, want Expect) error {
 		return err
 	}
 	if err := checkExploration(r, catalog); err != nil {
+		return err
+	}
+	if err := checkOptions(r); err != nil {
 		return err
 	}
 	return checkCalls(r)
@@ -1000,7 +1020,13 @@ func checkCitedRanges(r Record) error {
 }
 
 func checkCalls(r Record) error {
-	if len(r.Calls) > RoleMaxCalls || (r.Stage == StageContract && len(r.Calls) > ContractMaxCalls) || (r.Stage == StageLeads && len(r.Calls) > LeadsMaxCalls) {
+	purposes := r.Stage == StageInvestigate && r.Slice == nil && slices.ContainsFunc(r.Calls, func(c Call) bool { return slices.Contains(InvestigationPurposes, c.Purpose) })
+	if purposes {
+		if err := checkPurposeCalls(r); err != nil {
+			return err
+		}
+	}
+	if (!purposes && len(r.Calls) > RoleMaxCalls) || (r.Stage == StageContract && len(r.Calls) > ContractMaxCalls) || (r.Stage == StageLeads && len(r.Calls) > LeadsMaxCalls) {
 		return invalid("too many calls")
 	}
 	accepted, degraded := false, slices.Contains(r.Limitations, LimOutputDegraded)
@@ -1018,12 +1044,16 @@ func checkCalls(r Record) error {
 		ok := c.Outcome == OutcomeAccepted
 		last := i == len(r.Calls)-1
 		extra := c.Purpose != ""
-		if extra && (c.Purpose != WorkflowSelectionPurpose || (r.Schema != SchemaVersionWorkflow && r.Schema != SchemaVersionCitedLines) ||
+		if extra && purposes {
+			// checkPurposeCalls placed it; its provenance is checked below.
+		} else if extra && (c.Purpose != WorkflowSelectionPurpose || (r.Schema != SchemaVersionWorkflow && r.Schema != SchemaVersionCitedLines) ||
 			r.Stage != StageDocuments || !r.Accepted() || !accepted || !last ||
 			(ok && len(c.OutputErrors) != 0)) {
 			return invalid("workflow call sequence")
 		}
-		primaryLast := last || (i == len(r.Calls)-2 && r.Calls[i+1].Purpose == WorkflowSelectionPurpose)
+		// The primary output is the last call but for the purpose calls
+		// after it (a workflow selection, the investigation's exchanges).
+		primaryLast := !slices.ContainsFunc(r.Calls[i+1:], func(c Call) bool { return c.Purpose == "" })
 		// A verifier accepts candidates per item, so both of its calls may
 		// carry accepted items; any other stage accepts one primary output,
 		// the last one unless the platform degraded an earlier output after

@@ -147,6 +147,9 @@ type ResolvedModel struct {
 	// agent.model.explore_budget (off: no call explores).
 	Explore       bool
 	ExploreBudget explore.Budget
+	// Review is the review's comparison options (agent.model.investigation_split
+	// and the others; all off by default).
+	Review opencode.ReviewOptions
 	// Source says where the credential comes from (ModelSource*).
 	Source string
 	// Notice explains a problem that will make model calls fail (for
@@ -168,7 +171,7 @@ func (m *ResolvedModel) Provider() string {
 func (m *ResolvedModel) Caller() opencode.Config {
 	return opencode.Config{Executable: m.OpenCode, Model: m.ID, RelayFile: m.RelayFile, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
 		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes,
-		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget}
+		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review}
 }
 
 // ResolveModel decides the local agent's model. It returns (nil, nil) when
@@ -188,7 +191,7 @@ func ResolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	}
 	res := &ResolvedModel{RelayFile: m.RelayFile, Timeout: opencode.DefaultTimeout, ReviewMaxCalls: m.ReviewMaxCalls, ReviewParallel: m.ReviewParallel,
 		ReviewRequestBytes: m.ReviewRequestBytes, ReviewOutputTokens: m.ReviewOutputTokens, Effort: m.Effort, Roles: m.Roles,
-		Explore: m.Explore, Offline: cfg.Offline, CABundle: cfg.CABundle}
+		Explore: m.Explore, Review: m.ReviewOptions(), Offline: cfg.Offline, CABundle: cfg.CABundle}
 	if m.ExploreBudget != nil {
 		res.ExploreBudget = *m.ExploreBudget
 	}

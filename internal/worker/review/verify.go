@@ -355,6 +355,9 @@ func (s *roleStage) verify() analysis.TaskResult {
 		contracts = nonNilList(docRec.Contracts)
 		addEvidence(citedDocuments(docRec))
 	}
+	if err := s.attachDiagnosticCause(candidates); err != nil {
+		return *s.fail(result(domain.TaskFailed, "review_instructions_invalid"))
+	}
 	all := candidates
 	aside := s.notShippedCandidates(all, context)
 	candidates = slices.DeleteFunc(slices.Clone(all), func(c record.Candidate) bool { return aside[c.ID] })

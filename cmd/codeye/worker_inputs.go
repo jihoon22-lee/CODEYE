@@ -151,6 +151,7 @@ var modelConfigFields = map[string]string{
 	"Roles":              "kept; each role's provider in routes",
 	"Explore":            "kept",
 	"ExploreBudget":      "kept",
+	"Options":            "kept",
 }
 
 // providerOf is the provider part of PROVIDER/MODEL; a role model without
@@ -298,6 +299,7 @@ var helloFields = map[string]string{
 	"ModelRoles":               "kept",
 	"ModelExplore":             "kept",
 	"ModelExploreBudget":       "kept",
+	"ModelReviewOptions":       "kept",
 	"GitCredentialFile":        "kept; a token decides access, not results",
 	"Protocol":                 "kept",
 	"Limits":                   "kept",

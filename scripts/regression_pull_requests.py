@@ -151,7 +151,9 @@ def run(base, root, env, binary, common_args, output, chosen, deadline):
                            "manifest": report["inputs"]["manifest_sha256"], "status": r["status"], "ai_review": report["coverage"]["ai_review"]["status"],
                            "summary": report["summary"], "pull_request": {"number": PR_NUMBER, "base_sha": base_sha, "head_sha": head_sha},
                            "tasks": [{k: v for k, v in t.items() if k in ("key", "status", "reason")} for t in report["tasks"]],
-                           "review_calls": [{k: c.get(k) for k in ("role", "outcome", "pack_sha256")} for c in report["coverage"].get("review_calls", [])],
+                           "review_calls": [{**{k: c.get(k) for k in ("role", "task_key", "outcome", "pack_sha256")},
+                                             **({"purpose": c["purpose"]} if c.get("purpose") else {})}  # as regression_pilot.row_call
+                                            for c in report["coverage"].get("review_calls", [])],
                            "elapsed_s": round(time.monotonic() - start, 1)}
                     print(label, row["status"], row["ai_review"], "findings", row["summary"]["total_findings"], flush=True)
                     rows.append(row)

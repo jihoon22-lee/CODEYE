@@ -97,6 +97,7 @@ var usageGroups = []usageGroup{
 			"             [--review-parallel 1..16] [--review-request-bytes 40000..1048576] [--review-output-tokens 1536..65536]\n" +
 			"             [--model-effort minimal|low|medium|high|xhigh|max] [--model-roles JSON]\n" +
 			"             [--model-explore] [--model-explore-budget JSON]\n" +
+			"             [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] [--model-review-supplements]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
 			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes."},
 	}},

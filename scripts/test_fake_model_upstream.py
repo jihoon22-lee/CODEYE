@@ -67,6 +67,60 @@ class ConcurrentAnswersTest(unittest.TestCase):
         self.assertLess(elapsed, 1.2)
 
 
+class InvestigationExchangesTest(unittest.TestCase):
+    """TC-861: with the comparison candidates on, each whole-run investigation
+    exchange gets a distinct valid answer told apart by its output contract;
+    the comparison exchange is rejected once, then compares; the second defect
+    exchange is rejected once, then repeats a reported candidate and adds a
+    new one."""
+
+    INPUT = {"scope": {"whole_run": True, "excerpts": [
+        {"id": "ev_" + "a" * 24, "path": "app/main.go", "start_line": 1, "end_line": 3, "kind": "code", "text": "1| a\n2| b\n3| c"},
+        {"id": "ev_" + "b" * 24, "path": "app/other.go", "start_line": 1, "end_line": 2, "kind": "code", "text": "1| d\n2| e"},
+    ]}}
+
+    @staticmethod
+    def payload(contract):
+        return {"model": "m", "input": [{"role": "user", "content": "Role: investigate\n" + contract}]}
+
+    def test_purposes(self):
+        self.assertEqual(f.purpose_of(self.payload("... Return no contract_comparisons: a later request of this task compares "
+                                                   "documents.contracts.")), "defects")
+        self.assertEqual(f.purpose_of(self.payload("Return no candidates, strengths or leads: an earlier request of this task "
+                                                   "reported them.")), "contract_comparisons")
+        self.assertEqual(f.purpose_of(self.payload("Return at most 4 candidates, each a defect already_reported does not list")),
+                         "defect_perspectives")
+        self.assertEqual(f.purpose_of(self.payload("Role: investigate")), "")
+        # A reviewed source quoting a contract does not make a request one of the exchanges.
+        quoted = "<review-input>\n" + json.dumps({"text": "each a defect already_reported does not list"}) + "\n</review-input>"
+        self.assertEqual(f.purpose_of(self.payload("Role: investigate\n" + quoted)), "")
+        for marker in f.PURPOSE_MARKERS:  # each phrase is in the product's contracts
+            self.assertIn(marker[1], (Path(__file__).resolve().parent.parent / "internal/worker/review/investigation_passes.go").read_text())
+
+    def test_answers(self):
+        defects = f.result_for("investigate", self.INPUT, purpose="defects")
+        self.assertNotIn("contract_comparisons", defects)
+        self.assertTrue(defects["candidates"])
+        comparisons = f.result_for("investigate", self.INPUT, purpose="contract_comparisons")
+        self.assertEqual(comparisons, {"contract_comparisons": {}})  # not a list: rejected, a repair follows
+        repaired = f.result_for("investigate", dict(self.INPUT, repair={"output_errors": ["output_schema_invalid"]}),
+                                purpose="contract_comparisons")
+        self.assertEqual(list(repaired), ["contract_comparisons"])
+        self.assertIsInstance(repaired["contract_comparisons"], list)
+        first = f.result_for("investigate", self.INPUT, purpose="defect_perspectives")["candidates"]
+        self.assertEqual(len(first), 1)
+        ids = first[0]["evidence_ids"]
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(ids[0], ids[1])  # evidence_id_duplicate: the product asks for a repair
+        repaired = f.result_for("investigate", dict(self.INPUT, repair={"codes": ["evidence_id_duplicate"]}),
+                                purpose="defect_perspectives")["candidates"]
+        # The repeat cites the defect exchange's line as a range of its own (a narrowed duplicate).
+        self.assertEqual(defects["candidates"][0]["evidence_ids"], ["ev_" + "a" * 24 + ":1-1"])
+        self.assertEqual([c["evidence_ids"] for c in repaired], [defects["candidates"][0]["evidence_ids"], ["ev_" + "b" * 24]])
+        # Without the split the first exchange cites the whole excerpt, as before.
+        self.assertEqual(f.result_for("investigate", self.INPUT)["candidates"][0]["evidence_ids"], ["ev_" + "a" * 24])
+
+
 class LeadsTest(unittest.TestCase):
     """TC-338: the --leads double names leads only when the request offers
     them and the investigation has a candidate, every lead for that

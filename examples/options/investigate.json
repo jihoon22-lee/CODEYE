@@ -1,0 +1,333 @@
+{
+  "schema_version": "0.9",
+  "pack": {
+    "id": "review",
+    "version": "2.14.0"
+  },
+  "snapshot_manifest_digest": "8ad8fa496fbcbddae92f77eea5a8a9fd2ef52b9e48db86be7c13a7405e937b1e",
+  "run_id": "0195f3a0-0000-7000-8000-000000000881",
+  "attempt_id": "0195f3a0-0000-7000-8000-000000000882",
+  "stage": "investigate",
+  "outcome": "accepted",
+  "upstream": [
+    {
+      "source": "review.environment",
+      "state": "accepted",
+      "sha256": "0368fde03e143a6cf7147678aeb5808c65947fd6c1ff5e21cf7cb4c0e5e814f9"
+    },
+    {
+      "source": "review.documents",
+      "state": "accepted",
+      "sha256": "59ae323c57d5368a1693a008545cba287ae71dcc24af21db07e6bae70d9e529c"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_00a54b82fbf2aaac5c13e1d5",
+      "path": "gateway.go",
+      "sha256": "0ed85dfef219b740b9c53bada39dc41b1558a80396b435ba2b561943724c7e16",
+      "start_line": 1,
+      "end_line": 21,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_c047cc0e2b5458610d31d481",
+      "path": "lib/lib00.go",
+      "sha256": "617510218e5970fa6dfa75178479c2fbaf7db0965d44159e388189e0cc9edcc8",
+      "start_line": 1,
+      "end_line": 130,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_ac0d1910430fa68bbff40c2d",
+      "path": "lib/lib01.go",
+      "sha256": "ebc31049924617ba12e393450041d8a0b0ab32b5f07a445d59273fc29a32d8fe",
+      "start_line": 1,
+      "end_line": 130,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_98642ceec9887805be306c5b",
+      "path": "lib/lib02.go",
+      "sha256": "52a2d17f05597b65544448140d900e5ec222ce6da48fdc50ba29bca8da681798",
+      "start_line": 1,
+      "end_line": 130,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_f98e7c723ac37e014cbea72d",
+      "path": "lib/lib03.go",
+      "sha256": "8b7551dee6e8e90573d7378c4ff45a712384884011c9636e88284b8466f74a7b",
+      "start_line": 1,
+      "end_line": 130,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_08200d8c248761799eb3e31e",
+      "path": "lib/lib04.go",
+      "sha256": "cec6825ec85a3006dccc44de07e2c7b3158397c3c3fe52a117dd42950f8e3c71",
+      "start_line": 1,
+      "end_line": 130,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_ab0645bf1a19444286f00029",
+      "path": "svc/a/normalize.go",
+      "sha256": "2ebaac2aba0720821efc5e7918e69ebf5d29f4af0d88d1bd59124f9b867a89f9",
+      "start_line": 1,
+      "end_line": 10,
+      "kind": "code",
+      "origin": "context"
+    },
+    {
+      "id": "ev_70e1ce7cb297d57dcd1add5c",
+      "path": "README.md",
+      "sha256": "cb8e4c2940c4429f22db9ad7b760e6b0adc48f82d0129177fe406c8da145bd3d",
+      "start_line": 1,
+      "end_line": 9,
+      "kind": "document"
+    },
+    {
+      "id": "ev_abe6b8bee15cd36ce9410922",
+      "path": "svc/b/README.md",
+      "sha256": "49ae0cef2ada45c8a3959ef394af12aa0a7d2067310d5c6eed71f021cda99744",
+      "start_line": 1,
+      "end_line": 5,
+      "kind": "document"
+    },
+    {
+      "id": "ev_942f4f68a86e8e6a9bd9dd61",
+      "path": "gateway.go",
+      "sha256": "0ed85dfef219b740b9c53bada39dc41b1558a80396b435ba2b561943724c7e16",
+      "start_line": 1,
+      "end_line": 3,
+      "kind": "code",
+      "origin": "cited"
+    },
+    {
+      "id": "ev_19433b58d256af90814b4b63",
+      "path": "lib/lib00.go",
+      "sha256": "617510218e5970fa6dfa75178479c2fbaf7db0965d44159e388189e0cc9edcc8",
+      "start_line": 1,
+      "end_line": 80,
+      "kind": "code",
+      "origin": "cited"
+    }
+  ],
+  "observations": [],
+  "contract_comparisons": [
+    {
+      "contract_index": 1,
+      "applies_to": ".",
+      "status": "unknown",
+      "reason": "계약을 정하는 분기를 발췌에서 찾지 못했다.",
+      "document_evidence_ids": [
+        "ev_70e1ce7cb297d57dcd1add5c"
+      ],
+      "code_evidence_ids": []
+    },
+    {
+      "contract_index": 2,
+      "applies_to": "svc/b",
+      "status": "unknown",
+      "reason": "계약을 정하는 분기를 발췌에서 찾지 못했다.",
+      "document_evidence_ids": [
+        "ev_abe6b8bee15cd36ce9410922"
+      ],
+      "code_evidence_ids": []
+    }
+  ],
+  "candidates": [
+    {
+      "id": "investigate_1",
+      "title": "Forward가 결제 호출에도 재시도를 적용할 수 있음",
+      "condition": "호출이 실패한 뒤 다시 호출되는 경우",
+      "impact": "다음 호출이 이전 상태를 본다.",
+      "improvement": "오류 경로에서 상태를 정리한다.",
+      "counterpoint": "호출자가 상태를 다시 만들 수 있다.",
+      "mechanism": "오류 경로에서 상태를 되돌리지 않는다.",
+      "evidence_ids": [
+        "ev_942f4f68a86e8e6a9bd9dd61"
+      ],
+      "origin": "investigate"
+    },
+    {
+      "id": "investigate_2",
+      "title": "오류 경로에서 상태가 남음",
+      "condition": "호출이 실패한 뒤 다시 호출되는 경우",
+      "impact": "다음 호출이 이전 상태를 본다.",
+      "improvement": "오류 경로에서 상태를 정리한다.",
+      "counterpoint": "호출자가 상태를 다시 만들 수 있다.",
+      "mechanism": "오류 경로에서 상태를 되돌리지 않는다.",
+      "evidence_ids": [
+        "ev_19433b58d256af90814b4b63"
+      ],
+      "origin": "investigate"
+    }
+  ],
+  "lead_limit": 3,
+  "review_options": [
+    "investigation_perspectives",
+    "investigation_split",
+    "repository_map",
+    "review_supplements"
+  ],
+  "passes": [
+    {
+      "purpose": "contract_comparisons",
+      "state": "accepted",
+      "calls": 1
+    },
+    {
+      "purpose": "defect_perspectives",
+      "state": "accepted",
+      "calls": 2,
+      "candidates_returned": 2,
+      "duplicates_dropped": 1,
+      "candidates_kept": 1,
+      "dropped": [
+        {
+          "title": "같은 줄의 같은 원인",
+          "ranges": [
+            {
+              "path": "gateway.go",
+              "start_line": 1,
+              "end_line": 3,
+              "narrowed": true
+            }
+          ],
+          "matched_candidate_id": "investigate_1"
+        }
+      ]
+    }
+  ],
+  "repository_map": {
+    "state": "sent",
+    "files": 22,
+    "symbols": 30,
+    "relations": 1,
+    "bytes": 2841,
+    "hidden_files": 1,
+    "trimmed": {
+      "symbols": 0,
+      "relations": 0,
+      "files": 0
+    }
+  },
+  "limitations": [
+    "files_outside_review_context",
+    "secret_files_withheld"
+  ],
+  "calls": [
+    {
+      "role": "investigate",
+      "model": "fake/scripted",
+      "opencode_version": "1.19.5",
+      "pack_id": "review",
+      "pack_version": "2.14.0",
+      "pack_sha256": "b5b16ec60b794bcdf3e36c4fb8b425956bdd7f283ba261014b10474b2bfe3783",
+      "pack_files": [
+        "00-core.md",
+        "domains.md",
+        "investigate-defects.md",
+        "languages/go.md",
+        "leads-conditions.md",
+        "pack.yaml",
+        "repository-map.md"
+      ],
+      "request_sha256": "aa5395006f68855bf8c0fbdffcc311725868616f8f73d287889e1c0645f17313",
+      "request_bytes": 54561,
+      "usage": {
+        "input": 39585,
+        "output": 50
+      },
+      "attempt": 1,
+      "outcome": "accepted",
+      "output_errors": []
+    },
+    {
+      "role": "investigate",
+      "purpose": "contract_comparisons",
+      "model": "fake/scripted",
+      "opencode_version": "1.19.5",
+      "pack_id": "review",
+      "pack_version": "2.14.0",
+      "pack_sha256": "a0e949696b6546664044700725dcc3cd8f8615c78d8a91b3016bf2f6ebbc7313",
+      "pack_files": [
+        "00-core.md",
+        "contract-comparison.md",
+        "domains.md",
+        "investigate-contracts.md",
+        "languages/go.md",
+        "pack.yaml"
+      ],
+      "request_sha256": "63776e88f1c8656efceae4672b44b9fef9b45cabb00c0aeb4fae3c88ba07483a",
+      "request_bytes": 49776,
+      "usage": {
+        "input": 36711,
+        "output": 50
+      },
+      "attempt": 2,
+      "outcome": "accepted",
+      "output_errors": []
+    },
+    {
+      "role": "investigate",
+      "purpose": "defect_perspectives",
+      "model": "fake/scripted",
+      "opencode_version": "1.19.5",
+      "pack_id": "review",
+      "pack_version": "2.14.0",
+      "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
+      "pack_files": [
+        "00-core.md",
+        "domains.md",
+        "investigate-perspectives.md",
+        "languages/go.md",
+        "pack.yaml"
+      ],
+      "request_sha256": "5281b6ae67846e7646b2c230a0379f8ee4df0f7e37bc5ab26e2c1c22e3e4dead",
+      "request_bytes": 50048,
+      "usage": {
+        "input": 36879,
+        "output": 50
+      },
+      "attempt": 3,
+      "outcome": "output_rejected",
+      "output_errors": [
+        "output_schema_invalid"
+      ]
+    },
+    {
+      "role": "investigate",
+      "purpose": "defect_perspectives",
+      "model": "fake/scripted",
+      "opencode_version": "1.19.5",
+      "pack_id": "review",
+      "pack_version": "2.14.0",
+      "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
+      "pack_files": [
+        "00-core.md",
+        "domains.md",
+        "investigate-perspectives.md",
+        "languages/go.md",
+        "pack.yaml"
+      ],
+      "request_sha256": "8aba84eb1369e6471e98e607046f7a14c79f17ee349b1e252e54a51157912aa0",
+      "request_bytes": 50509,
+      "usage": {
+        "input": 36932,
+        "output": 50
+      },
+      "attempt": 4,
+      "outcome": "accepted",
+      "output_errors": []
+    }
+  ]
+}

@@ -39,7 +39,14 @@ SETTING_VARIABLES = {
     "model_roles": "CODEYE_PILOT_MODEL_ROLES",
     "model_timeout": "CODEYE_PILOT_MODEL_TIMEOUT",
     "review_output_tokens": "CODEYE_PILOT_REVIEW_OUTPUT_TOKENS",
+    # The review comparison candidates (docs/REVIEW.md#조사-분리와-보충-후보), 1 or 0 each.
+    "model_investigation_split": "CODEYE_PILOT_MODEL_INVESTIGATION_SPLIT",
+    "model_investigation_perspectives": "CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES",
+    "model_repository_map": "CODEYE_PILOT_MODEL_REPOSITORY_MAP",
+    "model_review_supplements": "CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS",
 }
+SWITCH_SETTINGS = ("model_explore", "model_investigation_split", "model_investigation_perspectives",
+                   "model_repository_map", "model_review_supplements")
 
 
 def pilot_settings(environ):
@@ -58,11 +65,14 @@ def pilot_settings(environ):
         except ValueError:
             raise SystemExit(f"{SETTING_VARIABLES[name]} must be an integer, got {text!r}") from None
 
-    switch = environ.get(SETTING_VARIABLES["model_explore"], "").strip()
-    if switch not in ("", "0", "1"):
-        raise SystemExit(f"{SETTING_VARIABLES['model_explore']} must be 1 or 0, got {switch!r}")
+    switches = {}
+    for name in SWITCH_SETTINGS:
+        switch = environ.get(SETTING_VARIABLES[name], "").strip()
+        if switch not in ("", "0", "1"):
+            raise SystemExit(f"{SETTING_VARIABLES[name]} must be 1 or 0, got {switch!r}")
+        switches[name] = switch == "1"
     args = argparse.Namespace(
-        model_explore=switch == "1",
+        **switches,
         model_explore_budget=environ.get(SETTING_VARIABLES["model_explore_budget"]) or None,
         model_effort=environ.get(SETTING_VARIABLES["model_effort"]) or None,
         model_roles=environ.get(SETTING_VARIABLES["model_roles"]) or None,
@@ -279,7 +289,82 @@ def _test_ledger(ledger):
 _UNREAD = ("artifact_rejected", "review_lineage_mismatch", "unrecognized_artifact", "result_manifest", "analysis_artifact_missing")
 
 
-def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=()):
+def option_digests(roles, options):
+    """The digests a review call may carry with the review comparison candidates on (options:
+    agent option names such as model_investigation_split; docs/REVIEW.md#조사-분리와-보충-후보),
+    keyed by (role, purpose, whole run): exactly the selections the options imply for that role
+    and exchange. A file the platform always attaches under an option is required (the plain
+    selection is then not accepted); one it attaches only when the request needs it (the
+    repository map, the lead conditions, the contract comparison form of an unsplit whole-run
+    investigation with contracts, the diagnostic cause of a verification of tool candidates) may
+    be there or not. Every investigation selection has exactly one role file. Empty without
+    options."""
+    import hashlib
+    from itertools import combinations
+    from bundle_checks.common import ROOT
+
+    on = {name.removeprefix("model_") for name in options}
+    if not on:
+        return {}
+    base = ROOT / "prompts/review"
+    split, perspectives = "investigation_split" in on, "investigation_perspectives" in on
+    mapped, supplements = "repository_map" in on, "review_supplements" in on
+
+    def digest(names):
+        h = hashlib.sha256()
+        for relative in sorted(names):
+            h.update(relative.encode("utf-8") + b"\0" + (base / relative).read_bytes() + b"\0")
+        return h.hexdigest()
+
+    def selections(files, required=(), optional=()):
+        return {digest(set(files) | set(required) | set(extra)) for n in range(len(optional) + 1)
+                for extra in combinations(optional, n)}
+    sup = (lambda *names: names if supplements else ())
+    out = {}
+    for role, selection in roles.items():
+        files = set(selection["files"])
+        if role == "investigate":
+            bare = files - {"investigate.md"}
+            for whole in (True, False):
+                first = bare | {"investigate-defects.md"} if split and whole else files
+                optional = (("repository-map.md",) if mapped else ()) + sup("leads-conditions.md") + (
+                    sup("contract-comparison.md") if whole and not split else ())
+                out[(role, "", whole)] = selections(first, (), optional)
+            # A purpose exchange has its own role file and none of the first exchange's options.
+            if split:
+                out[(role, "contract_comparisons", True)] = selections(bare | {"investigate-contracts.md"}, sup("contract-comparison.md"))
+            if perspectives:
+                out[(role, "defect_perspectives", True)] = selections(bare | {"investigate-perspectives.md"})
+            continue
+        required, optional = {"interpret": (sup("diagnostic-cause.md"), ()),
+                              "triage": (sup("diagnostic-cause.md", "snapshot-answers.md"), ()),
+                              "verify": (sup("snapshot-answers.md"), sup("diagnostic-cause.md")),
+                              "contract": (sup("contract-comparison.md"), ())}.get(role, ((), ()))
+        out[(role, "", True)] = out[(role, "", False)] = selections(files, required, optional)
+    return out
+
+
+def row_call(call):
+    """A report's review call as a pilot row keeps it: its role, task, outcome and pack digest,
+    and its purpose when it is a purpose exchange's (the digest check needs all of them)."""
+    out = {k: call.get(k) for k in ("role", "task_key", "outcome", "pack_sha256")}
+    if call.get("purpose"):
+        out["purpose"] = call["purpose"]
+    return out
+
+
+# The whole-run investigation's purpose exchanges (record.InvestigationPurposes); a call's other
+# purposes (the documents' workflow_selection) keep their role's selection.
+PURPOSES = ("contract_comparisons", "defect_perspectives")
+
+
+def option_key(call):
+    """The (role, purpose, whole run) of a row's call, the key of option_digests."""
+    purpose = call.get("purpose") if call.get("purpose") in PURPOSES else ""
+    return (call["role"], purpose, call.get("task_key") == "review." + call["role"])
+
+
+def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=(), options=()):
     """The conditions registered before a paid run with slices (docs/EVALUATION.md#회귀-집합-실행).
 
     Small synthetic cases need no model call in a follow-up slot. Their review calls use the pinned
@@ -320,6 +405,9 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
     explored = pack_selection(("go",), exploration=True)[1]
     roles = {r: explored[r] if r in explorers else v for r, v in roles.items()}
     changed = {r: pack_selection(("go",), exploration=r in explorers, change=True)[1][r] for r in roles}
+    # With review comparison candidates on, a call may also carry their instruction files.
+    optional = option_digests(roles, options)
+    changed_optional = option_digests(changed, options)
     test = _test_ledger(ledger)
     failures, pilot = [], None
     for row in rows:
@@ -346,7 +434,14 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                 # A pull-request case's investigate, verify and lead calls carry the change
                 # instructions with the change context (reviewpack.WithChange).
                 also = changed.get(call["role"], {}).get("digest") if re.fullmatch(r"P\d\d", label) and call["role"] in ("investigate", "verify", "leads") else None
-                if call["pack_sha256"] not in (want, also):
+                if optional:
+                    # With options on only the selections they imply for this exchange.
+                    key = option_key(call)
+                    allowed = optional.get(key, set()) | (changed_optional.get(key, set()) if also else set())
+                    if call["pack_sha256"] not in allowed:
+                        failures.append(f"{label}: {call['role']} {key[1] or 'call'} pack digest {call['pack_sha256']} is not "
+                                        f"a selection the review options imply")
+                elif call["pack_sha256"] not in (want, also):
                     failures.append(f"{label}: {call['role']} pack digest {call['pack_sha256']} is not the pinned {want}")
             continue
         report = json.loads((output / "pilot.json").read_bytes())
@@ -368,7 +463,8 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                     if "slice" in r or r["stage"] == "leads"}
         review_calls = report["coverage"].get("review_calls", [])
         called = {c.get("task_key") for c in review_calls}
-        sent_calls = sum(1 for c in review_calls if c.get("request_sha256"))
+        # The whole-run investigation's purpose exchanges are outside the ceiling (record.IsPurposeTask).
+        sent_calls = sum(1 for c in review_calls if c.get("request_sha256") and c.get("purpose") not in PURPOSES)
         exposed = report["coverage"].get("llm_exposed_files")
         calls_used = book["calls_used"] if book else None
         lead_tasks = {}
@@ -645,10 +741,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
                             {k: v for k, v in t.items() if k in ("key", "status", "reason")}
                             for t in report["tasks"]
                         ],
-                        "review_calls": [
-                            {k: c.get(k) for k in ("role", "outcome", "pack_sha256")}
-                            for c in report["coverage"].get("review_calls", [])
-                        ],
+                        "review_calls": [row_call(c) for c in report["coverage"].get("review_calls", [])],
                         "elapsed_s": round(time.monotonic() - start, 1),
                     }
                     print(
@@ -686,7 +779,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
     if coverage_check:
         ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
         failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
-                                         explorers=explorers)
+                                         explorers=explorers, options=[k for k in budget or {} if k in quality_eval.REVIEW_OPTION_SWITCHES])
         (output / "coverage-check.json").write_text(
             json.dumps({"failures": failures, "pilot": pilot}, ensure_ascii=False, indent=2) + "\n")
         print("coverage", json.dumps(pilot, ensure_ascii=False), flush=True)
@@ -777,7 +870,7 @@ def dry_run(args, root):
                CODEYE_PILOT_CASES=args.cases, CODEYE_PILOT_LEDGER=str(args.ledger))
     for key in MODEL_KEY_VARIABLES:
         env.pop(key, None)
-    settings = {SETTING_VARIABLES["model_explore"]: "1" if args.model_explore else None,
+    settings = {**{SETTING_VARIABLES[name]: "1" if getattr(args, name) else None for name in SWITCH_SETTINGS},
                 SETTING_VARIABLES["model_explore_budget"]: args.model_explore_budget,
                 SETTING_VARIABLES["model_effort"]: args.model_effort, SETTING_VARIABLES["model_roles"]: args.model_roles,
                 SETTING_VARIABLES["model_timeout"]: args.model_timeout,
@@ -828,6 +921,9 @@ if __name__ == "__main__":
                         "timeout_seconds, explore")
     parser.add_argument("--model-timeout", type=int, metavar="SECONDS", help="model call time limit, 1..1800 seconds")
     parser.add_argument("--review-output-tokens", type=int, help="output cap of one review call")
+    for name in SWITCH_SETTINGS[1:]:
+        parser.add_argument("--" + name.replace("_", "-"), action="store_true",
+                            help="review comparison candidate (docs/REVIEW.md#조사-분리와-보충-후보)")
     parser.add_argument("--run-deadline", type=int, metavar="SECONDS", help="how long the run waits for all its "
                         f"reports, {RUN_DEADLINE_BOUNDS[0]}..{RUN_DEADLINE_BOUNDS[1]} seconds (default {DEFAULT_RUN_DEADLINE}); "
                         "--pilot takes it as " + RUN_DEADLINE_VARIABLE)

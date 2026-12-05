@@ -510,6 +510,9 @@ def history_profile(dirs, budget=None):
     pack_id = pack_tree()["id"]
     variants, calls, sizes, usage = 0, Counter(), defaultdict(list), defaultdict(list)
     per_key, captured = {}, set()
+    # Per variant, the whole-run investigation exchanges the review candidates added in the batch
+    # its counts come from (purpose_exchanges of its agent_budget).
+    purposes = {}
     # Exploring calls: the turns (upstream requests) of each conversation on the Messages front
     # and the tool calls each exploring call recorded. A conversation is one call; only its first
     # turn's size is the call's request size.
@@ -556,15 +559,17 @@ def history_profile(dirs, budget=None):
             if manifest.get("dry_run"):
                 captured.add(key)
                 per_key[key] = roles
+                purposes[key] = purpose_exchanges(manifest.get("agent_budget"))
             elif key not in captured:
                 per_key[key] = roles
+                purposes[key] = purpose_exchanges(manifest.get("agent_budget"))
     if not variants:
         raise SystemExit(f"--history: no valid rows of pack {pack_id} in " + ", ".join(map(str, dirs)))
     out = {"variants": variants, "calls_per_variant": {r: calls[r] / variants for r in calls},
            "input_bytes_max": {r: max(v) for r, v in sizes.items()},
            "input_bytes_mean": {r: sum(v) / len(v) for r, v in sizes.items()},
            "usage_mean": {r: (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for r, v in usage.items()},
-           "per_key": per_key, "captured": captured, "dirs": [str(d) for d in dirs]}
+           "per_key": per_key, "purposes": purposes, "captured": captured, "dirs": [str(d) for d in dirs]}
     if turns or tool_calls:
         out["exploring"] = {r: {"calls": len(turns.get(r, ())), "turns_mean": sum(turns[r]) / len(turns[r]) if turns.get(r) else None,
                                 "turns_max": max(turns[r]) if turns.get(r) else None,
@@ -748,10 +753,18 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         admission_requests += count_of("turns_expected")
     rules = Counter()
     captured = (history or {}).get("captured", ())
+    # The review candidates' exchanges in the whole-run investigation: each may take PURPOSE_CALLS
+    # investigate calls (its request and one repair) on top of the investigation's own.
+    passes = purpose_exchanges(budget)
     for case, variant, _ in plan:
         seen = (history or {}).get("per_key", {}).get((case["id"], variant))
-        # expected: the exact variant's history when recorded, else the per-variant average
+        # expected: the exact variant's history when recorded, else the per-variant average; plus
+        # one call for each exchange this run adds that the history's batch did not run (a capture
+        # ran with the same settings and holds them; a real batch may have run another arm)
         counts = {r: seen.get(r, 0) for r in roles} if seen is not None else {r: rates.get(r, 0) for r in roles}
+        had = (history or {}).get("purposes", {}).get((case["id"], variant), 0) if seen is not None else 0
+        if passes > had:
+            counts["investigate"] = counts.get("investigate", 0) + passes - had
         expected_calls += sum(counts.values())
         if explore:
             expected_cost += sum(counts[r] * (explore[r]["expected_microusd"] if r in explore else per_call[r])
@@ -768,21 +781,27 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
             # the fake one's: a verify after each triage call, the contract follow-up and the whole
             # run's lead follow-up (two requests each, as in the per-role bound).
             triage = seen.get("triage", 0) if seen is not None else 0
-            planned = ((sum(seen.values()) + triage) * (1 + repair_rate) + 4) if seen is not None else 0
-            if (case["id"], variant) in captured and planned < max_calls:
+            planned = ((sum(seen.values()) + triage) * (1 + repair_rate) + 4 + PURPOSE_CALLS * passes
+                       if seen is not None else 0)
+            # The purpose exchanges' calls are outside the ceiling (docs/REVIEW.md#목적-교환의-호출과-실패):
+            # the ceiling bounds the rest, and they come on top in either bound.
+            if (case["id"], variant) in captured and planned - PURPOSE_CALLS * passes < max_calls:
                 rules["captured_plan"] += 1
                 upper_calls += planned
                 upper_cost += sum(upper_of(n * (1 + repair_rate), r) for r, n in seen.items())
                 upper_cost += upper_of(triage * (1 + repair_rate), "verify")
                 upper_cost += upper_of(2, "contract")
                 upper_cost += upper_of(2, "leads")
+                upper_cost += upper_of(PURPOSE_CALLS * passes, "investigate")
                 add_requests(lambda k: sum(n * (1 + repair_rate) * turns_of(r, k) for r, n in seen.items())
-                             + triage * (1 + repair_rate) * turns_of("verify", k) + 4)
+                             + triage * (1 + repair_rate) * turns_of("verify", k) + 4
+                             + PURPOSE_CALLS * passes * turns_of("investigate", k))
             else:
                 rules["captured_plan" if (case["id"], variant) in captured else "ceiling"] += 1
-                upper_calls += max_calls
-                upper_cost += ceiling_cost
-                add_requests(lambda k: max_calls * max(turns_of(r, k) for r in SLICED_ROLES))
+                upper_calls += max_calls + PURPOSE_CALLS * passes
+                upper_cost += ceiling_cost + upper_of(PURPOSE_CALLS * passes, "investigate")
+                add_requests(lambda k: max_calls * max(turns_of(r, k) for r in SLICED_ROLES)
+                             + PURPOSE_CALLS * passes * turns_of("investigate", k))
             continue
         rules["per_role"] += 1
         for r in BASE_REVIEW_ROLES:
@@ -790,6 +809,10 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
             upper_calls += count * (1 + repair_rate)
             upper_cost += upper_of(count * (1 + repair_rate), r)
             add_requests(lambda k, count=count, r=r: count * (1 + repair_rate) * turns_of(r, k))
+        if passes:
+            upper_calls += PURPOSE_CALLS * passes
+            upper_cost += upper_of(PURPOSE_CALLS * passes, "investigate")
+            add_requests(lambda k: PURPOSE_CALLS * passes * turns_of("investigate", k))
         # A triage slot classifies and verifies its problem groups: each
         # triage call may be followed by one verify call.
         count = max(1, seen.get("triage", 0)) if seen is not None else 1
@@ -1017,15 +1040,58 @@ def summarize_report(report, records):
            "tool_processed_files": report["coverage"].get("tool_processed_files"),
            "tasks": tasks, "gaps": gaps, "tools": tools,
            # The effort a call sent is in the row only when the call sent one (as in the report).
-           "review_calls": [{**{k: c.get(k) for k in ("role", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
-                                                      "opencode_version")}, **({"effort": c["effort"]} if c.get("effort") else {})}
+           "review_calls": [{**{k: c.get(k) for k in ("role", "task_key", "outcome", "pack_id", "pack_version", "pack_sha256", "model",
+                                                      "opencode_version")}, **({"effort": c["effort"]} if c.get("effort") else {}),
+                             **({"purpose": c["purpose"]} if c.get("purpose") else {})}
                             for c in calls],
            "calls": len(calls), "usage": dict(usage), "record_limitations": limitations,
            "report_limitations": report.get("limitations", []), "lead_followups": lead_followups(report),
-           "exploration": exploration(report)}
+           "exploration": exploration(report), "review_limits": review_limits(report)}
     if exploring:
         out["exploring_calls"] = exploring
+    # The review comparison candidates the records say were on, and what each did
+    # (docs/REPORT.md#조사-분리와-보충-후보); absent when none was.
+    named = report["coverage"]["ai_review"].get("review_options")
+    if named:
+        out["review_options"] = named
+        out["review_option_counts"] = (report.get("code_review") or {}).get("review_options")
     return out
+
+
+def review_limits(report):
+    """What the call ceiling and the slot limit left out of the review, from the report's review
+    ledger (docs/REPORT.md#모듈별-검토-장부): the ledger's calls and ceiling, the review tasks the
+    ceiling refused (budget_exhausted), the primary slots it refused, the files no slot reached
+    because of the ceiling (files_budget_exhausted) and of the slot limit (files_not_planned,
+    review_slice_limit), and the remaining lines of each of those two reasons. None without a
+    ledger."""
+    book = (report.get("code_review") or {}).get("ledger")
+    if not isinstance(book, dict):
+        return None
+    lines = Counter()
+    for f in book.get("files") or []:
+        for r in f.get("remaining") or []:
+            if r.get("reason") in ("review_slice_limit", "review_budget_exhausted"):
+                lines[r["reason"]] += r["end_line"] - r["start_line"] + 1
+    modules = book.get("modules") or []
+    return {"calls_used": book.get("calls_used"), "max_calls": book.get("max_calls"),
+            "tasks_budget_exhausted": sum(1 for t in report["tasks"] if t.get("status") == "budget_exhausted"),
+            "primary_slots_budget_exhausted": book.get("primary_slots_budget_exhausted", 0),
+            "files_budget_exhausted": sum(m.get("files_budget_exhausted", 0) for m in modules),
+            "review_slice_limit": sum(m.get("files_not_planned", 0) for m in modules),
+            "review_slice_limit_lines": lines["review_slice_limit"],
+            "review_budget_exhausted_lines": lines["review_budget_exhausted"]}
+
+
+def review_options_mismatch(row, budget):
+    """The arm's review comparison candidates (the agent_budget switches) against those the
+    report's records name: None when they agree or the review left no record to name them, else
+    a description. A report naming other options measured another arm."""
+    want = sorted(name.removeprefix("model_") for name in REVIEW_OPTION_SWITCHES if (budget or {}).get(name))
+    got = row.get("review_options") or []
+    if got == want or not any(c.get("pack_sha256") for c in row.get("review_calls") or []):
+        return None
+    return f"arm {want or 'none'}, report {got or 'none'}"
 
 
 # ---------------------------------------------------------------- run
@@ -1153,7 +1219,17 @@ FRONT_TURN_TOKENS = 512
 # The agent settings an arm of a comparison may change (docs/EVALUATION.md#비교-실행): reasoning
 # effort and read-only exploration, model-wide and per role. Everything else of a review batch
 # (model, pack, corpus, selection, ceilings, relay limits, analyzers) must be the same in every arm.
-ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget")
+# The comparison candidates of the review (codeye agent --model-investigation-split and the others;
+# docs/REVIEW.md#조사-분리와-보충-후보): boolean agent options, each an arm switch.
+REVIEW_OPTION_SWITCHES = ("model_investigation_split", "model_investigation_perspectives",
+                          "model_repository_map", "model_review_supplements")
+# The candidates that add an exchange to the whole-run investigation, each with its own share of
+# PURPOSE_CALLS calls (its request and one repair).
+PURPOSE_SWITCHES = ("model_investigation_split", "model_investigation_perspectives")
+PURPOSE_CALLS = 2
+# Why a variant whose report names other comparison candidates than its arm is not measured.
+REVIEW_OPTIONS_MISMATCH = "review_options_mismatch"
+ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget", *REVIEW_OPTION_SWITCHES)
 ARM_ROLE_SWITCHES = ("effort", "explore")
 # The effort a Claude model runs at when a request on the Messages front names none (the request
 # omits output_config.effort): the provider's default, per the Anthropic effort documentation
@@ -1425,7 +1501,16 @@ def agent_budget(args):
         if not exploring_roles(out):
             raise SystemExit("--model-explore-budget applies only when a role explores (--model-explore, or "
                              "explore in --model-roles)")
+    # The review comparison candidates; recorded only when given, like exploration.
+    for name in REVIEW_OPTION_SWITCHES:
+        if getattr(args, name, False):
+            out[name] = True
     return out or None
+
+
+def purpose_exchanges(budget):
+    """The whole-run investigation exchanges the review candidates add (0, 1 or 2)."""
+    return sum(1 for name in PURPOSE_SWITCHES if (budget or {}).get(name))
 
 
 def role_settings(text):
@@ -2078,6 +2163,13 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
                 if set(delta["refused"]) & set(BUDGET_REFUSALS):
                     stopped = stopped or "relay_refused_budget"
                 row["invalid"] = review_invalid(row["invalid"], delta, row.get("review_outcome"))
+                mismatch = review_options_mismatch(row, agent_budget(args)) if report is not None else None
+                if mismatch:
+                    # The records name other comparison candidates than the arm's: the variant
+                    # measured another arm, and so would the next ones.
+                    row["review_options_mismatch"] = mismatch
+                    row["invalid"] = row["invalid"] or REVIEW_OPTIONS_MISMATCH
+                    stopped = stopped or REVIEW_OPTIONS_MISMATCH
                 gap = exploration_gap(delta["requests"], explorers)
                 if gap:
                     # Direct reading was turned on and the agent did not offer the tools: the batch
@@ -2194,6 +2286,14 @@ def add_exploration(p):
                    "agent_budget. The estimate bounds an exploring call's turns and input by it")
 
 
+def add_review_options(p):
+    """The review comparison candidates (codeye agent's options of the same names), each recorded
+    in agent_budget and an arm switch (docs/REVIEW.md#조사-분리와-보충-후보)."""
+    for name in REVIEW_OPTION_SWITCHES:
+        flag = "--" + name.replace("_", "-")
+        p.add_argument(flag, action="store_true", help=f"codeye agent {flag} (off by default)")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2226,6 +2326,7 @@ def main(argv=None):
                    "JSON object of review roles to {effort, output_tokens, timeout_seconds, explore}; recorded in "
                    "agent_budget")
     add_exploration(p)
+    add_review_options(p)
     p.add_argument("--messages-front", action="store_true",
                    help="price every call as one on a Claude relay started with --messages-front (implied when a "
                         "role explores): input at the 5-minute cache write rate, the provider's default effort for "
@@ -2279,6 +2380,7 @@ def main(argv=None):
                    "JSON object of review roles to {effort, output_tokens, timeout_seconds, explore}; recorded in "
                    "agent_budget")
     add_exploration(r)
+    add_review_options(r)
     r.add_argument("--arm-of", action="append", type=Path, metavar="BATCH",
                    help="a review batch this one is compared with as another arm (repeatable): refused before "
                         "start unless the two differ only in the registered switches (effort, exploration)")

@@ -536,6 +536,7 @@ func (ag *Agent) journalUncertain(attemptID string) bool {
 func setModelRoles(hello *workerproto.Hello, cfg Config) {
 	hello.ModelEffort = cfg.ModelEffort
 	hello.ModelExplore = cfg.ModelExplore
+	hello.ModelReviewOptions = cfg.ModelReviewOptions.Names()
 	if b := cfg.ModelExploreBudget; b != (explore.Budget{}) {
 		hello.ModelExploreBudget = &workerproto.ExploreBudget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
 	}
