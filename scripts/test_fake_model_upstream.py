@@ -114,7 +114,11 @@ class InvestigationExchangesTest(unittest.TestCase):
         self.assertEqual(ids[0], ids[1])  # evidence_id_duplicate: the product asks for a repair
         repaired = f.result_for("investigate", dict(self.INPUT, repair={"codes": ["evidence_id_duplicate"]}),
                                 purpose="defect_perspectives")["candidates"]
+        # The repeat cites the defect exchange's line as a range of its own (a narrowed duplicate).
+        self.assertEqual(defects["candidates"][0]["evidence_ids"], ["ev_" + "a" * 24 + ":1-1"])
         self.assertEqual([c["evidence_ids"] for c in repaired], [defects["candidates"][0]["evidence_ids"], ["ev_" + "b" * 24]])
+        # Without the split the first exchange cites the whole excerpt, as before.
+        self.assertEqual(f.result_for("investigate", self.INPUT)["candidates"][0]["evidence_ids"], ["ev_" + "a" * 24])
 
 
 class LeadsTest(unittest.TestCase):

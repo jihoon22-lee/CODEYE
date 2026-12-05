@@ -107,8 +107,12 @@ object), which the product rejects, and after the repair with only the
 comparisons, and the second defect exchange (its
 input lists `already_reported`) first answers a candidate that repeats an
 evidence ID, which the product rejects, and after the format repair a candidate
-on the lines already reported (the product drops it as a duplicate) and, when the
-request holds a second code excerpt, a new candidate on it.
+on the first line of the first code excerpt as a range of its own and, when the
+request holds a second code excerpt, a new candidate on it. The defect exchange
+of a split investigation cites that same line as a range of its own, so with
+the split on the product drops the repeated candidate as a duplicate (its
+narrowed-line rule); without the split the first exchange cites the whole
+excerpt, which that rule does not compare, and the candidate is kept.
 `--echo-text TEXT` appends an operator-chosen text to every investigate candidate
 title, to see whether a model's own words reach the verify request (the relay's
 `--allow-model-echo` path). The text comes from the operator, never from labels.
@@ -495,6 +499,18 @@ PURPOSE_MARKERS = (("defects", "Return no contract_comparisons: a later request 
                    ("defect_perspectives", "each a defect already_reported does not list"))
 
 
+def _one_line(data: dict, cite: str) -> str:
+    """The citation of the first line of the excerpt cite names, as a range of its own (a narrowed
+    citation the product's duplicate rule compares); a range is kept as it is."""
+    if ":" in cite:
+        return cite
+    scope = data.get("scope") if isinstance(data.get("scope"), dict) else {}
+    for e in scope.get("excerpts") or []:
+        if isinstance(e, dict) and e.get("id") == cite and isinstance(e.get("start_line"), int):
+            return f"{cite}:{e['start_line']}-{e['start_line']}"
+    return cite
+
+
 def purpose_of(payload: dict) -> str:
     """The investigation exchange a request is (PURPOSE_MARKERS), or "" for any other request. Only
     the instructions count: a reviewed source in <review-input> may hold the phrases."""
@@ -531,12 +547,16 @@ def result_for(role: str, review_input, echo: str | None = None, shape: float = 
             return {"candidates": []}
         if "repair" not in data:
             return {"candidates": [dict(candidate, title="Placeholder perspective candidate (dry run)", evidence_ids=code[:1] * 2)]}
-        out = [dict(candidate, title="Placeholder perspective candidate on reported lines (dry run)", evidence_ids=code[:1])]
+        out = [dict(candidate, title="Placeholder perspective candidate on reported lines (dry run)", evidence_ids=[_one_line(data, code[0])])]
         if len(code) > 1:
             out.append(dict(candidate, title="Placeholder perspective candidate (dry run)", evidence_ids=code[1:2]))
         return {"candidates": out}
     if role == "investigate":
         data = review_input if isinstance(review_input, dict) else {}
+        if code and purpose == "defects":
+            # The split's defect exchange cites one line as a range of its own, which the second
+            # defect exchange then repeats: a duplicate under the product's narrowed-line rule.
+            candidate["evidence_ids"] = [_one_line(data, code[0])]
         if code and _pick(shape, role, review_input, 0):
             candidate["evidence_ids"] = code[:1] * 2  # evidence_id_duplicate
         out = {"candidates": [candidate] if code else []}

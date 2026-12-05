@@ -229,7 +229,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 
 - 수는 모두 검토 기록(`review_options`, `passes`, `repository_map`, `supplement_trimmed_excerpts`, `supplement_repair_items`, `out_of_place_comparisons`, 호출의 `pack_files`)에서 센다. 모델 서술은 쓰지 않는다. 계보가 맞지 않아 제외한 기록은 세지 않는다.
 - 검증은 두 목록이 같고 정렬된 알려진 이름인지, 수가 음수가 아니고 이유·상태가 알려진 코드인지 확인한다.
-- `coverage.review_calls`의 목적 호출은 `purpose`(`contract_comparisons`·`defect_perspectives`)를 싣고 `review.investigate` task에 속한다. 목적 호출은 호출 상한 밖이라([검토](REVIEW.md#목적-교환의-호출과-실패)) 모듈별 검토 장부의 `calls_used`에 들지 않고, 장부 검증의 "`calls_used`가 보낸 호출 수 이상" 비교도 목적 호출을 빼고 센다. 절의 목적 교환 표 아래 단락이 이를 적는다.
+- `coverage.review_calls`의 목적 호출은 `purpose`(`contract_comparisons`·`defect_perspectives`)를 싣고 `review.investigate` task에 속한다. 목적 호출은 호출 상한 밖이라([검토](REVIEW.md#목적-교환의-호출과-실패)) 모듈별 검토 장부의 `calls_used`에 들지 않고, 장부 검증의 "`calls_used`가 보낸 호출 수 이상" 비교도 이 두 목적의 호출을 빼고 센다(문서 검토의 `workflow_selection` 호출은 상한 안이라 센다). 절의 목적 교환 표 아래 단락이 이를 적는다.
 - Markdown·HTML의 코드 분석 절은 "비교 후보 설정" 단락으로 켠 설정, 목적 교환 표, 지도와 보충 지침의 수를 보인다. 웹 화면은 바꾸지 않았다.
 
 ### 의존성 목록

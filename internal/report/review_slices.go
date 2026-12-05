@@ -265,7 +265,7 @@ func (c sectionContext) ledger() *ReviewLedger {
 				bytes += call.RequestBytes
 				// The purpose exchanges' calls are outside the ceiling
 				// (record.IsPurposeTask); the options counts list them.
-				if (!whole || doc == nil) && call.RequestDigest != "" && call.Purpose == "" {
+				if (!whole || doc == nil) && call.RequestDigest != "" && !slices.Contains(record.InvestigationPurposes, call.Purpose) {
 					calls++
 				}
 			}
@@ -510,6 +510,26 @@ func hasAcceptedContractReview(r Report) bool {
 // the scope item and every slice entry repeat their task rows; each module
 // row's files add up to its eligible files; the status and the call count
 // follow from the rows, the task rows and the review calls.
+// ledgerCallsCover checks that the ledger's call count covers the sent
+// calls the report lists. A listed call without a request
+// (model_not_configured and the other outcomes of a call that was never
+// sent) is not one the ledger counts, nor is a whole-run investigation's
+// purpose exchange call, which the ceiling does not bound
+// (record.IsPurposeTask); the documents' workflow selection call is.
+func ledgerCallsCover(r Report) error {
+	l := r.CodeReview.Ledger
+	sent := 0
+	for _, c := range r.Coverage.ReviewCalls {
+		if c.RequestDigest != "" && !slices.Contains(record.InvestigationPurposes, c.Purpose) {
+			sent++
+		}
+	}
+	if l.CallsUsed != nil && *l.CallsUsed < sent {
+		return invalidf("ledger counts fewer calls than the report lists")
+	}
+	return nil
+}
+
 func validateLedger(r Report, x *rules) error {
 	tasks := map[string]Task{}
 	for _, t := range r.Tasks {
@@ -605,17 +625,8 @@ func validateLedger(r Report, x *rules) error {
 		(l.MaxCalls == nil && len(l.Modules) > 0) || (l.Scope.Result == "accepted") != (l.MaxCalls != nil) {
 		return invalidf("ledger budget is invalid")
 	}
-	// A listed call without a request (model_not_configured and the other
-	// outcomes of a call that was never sent) is not one the ledger counts,
-	// nor is a purpose exchange's call, which the ceiling does not bound.
-	sent := 0
-	for _, c := range r.Coverage.ReviewCalls {
-		if c.RequestDigest != "" && c.Purpose == "" {
-			sent++
-		}
-	}
-	if l.CallsUsed != nil && *l.CallsUsed < sent {
-		return invalidf("ledger counts fewer calls than the report lists")
+	if err := ledgerCallsCover(r); err != nil {
+		return err
 	}
 	if l.CallsUsed != nil && l.MaxCalls != nil && *l.CallsUsed > *l.MaxCalls {
 		return invalidf("ledger calls exceed the recorded attempt ceiling")

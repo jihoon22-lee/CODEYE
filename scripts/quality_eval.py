@@ -783,7 +783,9 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
             triage = seen.get("triage", 0) if seen is not None else 0
             planned = ((sum(seen.values()) + triage) * (1 + repair_rate) + 4 + PURPOSE_CALLS * passes
                        if seen is not None else 0)
-            if (case["id"], variant) in captured and planned < max_calls:
+            # The purpose exchanges' calls are outside the ceiling (docs/REVIEW.md#목적-교환의-호출과-실패):
+            # the ceiling bounds the rest, and they come on top in either bound.
+            if (case["id"], variant) in captured and planned - PURPOSE_CALLS * passes < max_calls:
                 rules["captured_plan"] += 1
                 upper_calls += planned
                 upper_cost += sum(upper_of(n * (1 + repair_rate), r) for r, n in seen.items())
@@ -796,9 +798,10 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
                              + PURPOSE_CALLS * passes * turns_of("investigate", k))
             else:
                 rules["captured_plan" if (case["id"], variant) in captured else "ceiling"] += 1
-                upper_calls += max_calls
-                upper_cost += ceiling_cost
-                add_requests(lambda k: max_calls * max(turns_of(r, k) for r in SLICED_ROLES))
+                upper_calls += max_calls + PURPOSE_CALLS * passes
+                upper_cost += ceiling_cost + upper_of(PURPOSE_CALLS * passes, "investigate")
+                add_requests(lambda k: max_calls * max(turns_of(r, k) for r in SLICED_ROLES)
+                             + PURPOSE_CALLS * passes * turns_of("investigate", k))
             continue
         rules["per_role"] += 1
         for r in BASE_REVIEW_ROLES:

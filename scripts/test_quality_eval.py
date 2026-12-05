@@ -391,9 +391,11 @@ class RegressionPilotCoverageTests(unittest.TestCase):
                       "review_calls": [{"role": "investigate", "pack_sha256": self.digests["investigate"]}]}
         return [regression, {"case": "pilot", "status": "completed", "ai_review": "performed", "tasks": tasks}]
 
-    def check(self, rows, exposed=12, max_calls=99, ledger=None, calls_used=9, ledger_sent=5, required=(), limitations=(), calls=(), sent=()):
+    def check(self, rows, exposed=12, max_calls=99, ledger=None, calls_used=9, ledger_sent=5, required=(), limitations=(), calls=(), sent=(),
+              purposes=()):
         tasks = [dict(t, required_for_verdict=t["key"] in required) for t in rows[1]["tasks"]]
-        review_calls = [{"task_key": k} for k in calls] + [{"task_key": k, "request_sha256": "0" * 64} for k in sent]
+        review_calls = [{"task_key": k} for k in calls] + [{"task_key": k, "request_sha256": "0" * 64} for k in sent] + [
+            {"task_key": "review.investigate", "purpose": p, "request_sha256": "0" * 64} for p in purposes]
         report = {"tasks": tasks, "limitations": list(limitations),
                   "coverage": {"llm_exposed_files": exposed, "review_calls": review_calls},
                   "code_review": {"ledger": {"calls_used": calls_used, "max_calls": max_calls, "status": "partial", "modules": [{"files_sent_to_model": ledger_sent}]}}}
@@ -495,6 +497,9 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         self.assertIn("below 6 distinct files", self.check(rows, exposed=5, sent=sent)[0][0])
         # calls_used counts the follow-up calls.
         self.assertIn("below the 3 sent review calls", self.check(rows, calls_used=2, sent=sent)[0][0])
+        # The purpose exchanges' calls are outside the ceiling; another purpose's call is not.
+        self.assertEqual(self.check(rows, calls_used=3, sent=sent, purposes=("contract_comparisons", "defect_perspectives"))[0], [])
+        self.assertIn("below the 4 sent review calls", self.check(rows, calls_used=3, sent=sent, purposes=("workflow_selection",))[0][0])
         # A follow-up the ceiling refused has no call and no record.
         self.assertIn("with a record or a call", self.check(rows, calls=("review.leads.s003",), sent=sent)[0][0])
         self.assertIn("with a record or a call", self.check(rows, calls=("review.leads.s004",), sent=sent)[0][0])
@@ -586,6 +591,9 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         report = json.loads((SCRIPTS.parent / "examples/options/report.json").read_text())
         rows = [self.rp.row_call(c) for c in report["coverage"]["review_calls"]]
         self.assertTrue(any(r.get("purpose") for r in rows))
+        # The documents' workflow selection keeps the documents' selection.
+        self.assertEqual(self.rp.option_key({"role": "documents", "purpose": "workflow_selection", "task_key": "review.documents"}),
+                         ("documents", "", True))
         for r in rows:
             if r["pack_sha256"] and r["role"] in ("investigate",):
                 self.assertIn(r["pack_sha256"], allowed[self.rp.option_key(r)], r)
@@ -878,6 +886,10 @@ class AgentBudgetTests(unittest.TestCase):
                                 ({"model_investigation_split": True}, 1), (budget, 2)):
             est = quality_eval.estimate(plan, budget=options)
             self.assertEqual(est["upper"]["calls"], base["upper"]["calls"] + 2 * passes, msg=options)
+            # A sliced variant is bounded by the ceiling, and the purpose calls come on top of it.
+            sliced = quality_eval.estimate(plan, budget=options, max_calls=40, slices_unknown=True)
+            self.assertEqual(sliced["upper"]["calls"], quality_eval.estimate(plan, max_calls=40, slices_unknown=True)["upper"]["calls"] + 2 * passes,
+                             msg=options)
             self.assertAlmostEqual(est["expected"]["calls"], base["expected"]["calls"] + passes, places=1, msg=options)
             self.assertEqual(est["upper"]["ledger_microusd"] > base["upper"]["ledger_microusd"], passes > 0)
         # With a real batch's history of the variant the exchanges that batch did not run are added;

@@ -353,9 +353,15 @@ def row_call(call):
     return out
 
 
+# The whole-run investigation's purpose exchanges (record.InvestigationPurposes); a call's other
+# purposes (the documents' workflow_selection) keep their role's selection.
+PURPOSES = ("contract_comparisons", "defect_perspectives")
+
+
 def option_key(call):
     """The (role, purpose, whole run) of a row's call, the key of option_digests."""
-    return (call["role"], call.get("purpose") or "", call.get("task_key") == "review." + call["role"])
+    purpose = call.get("purpose") if call.get("purpose") in PURPOSES else ""
+    return (call["role"], purpose, call.get("task_key") == "review." + call["role"])
 
 
 def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None, explorers=(), options=()):
@@ -457,7 +463,8 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                     if "slice" in r or r["stage"] == "leads"}
         review_calls = report["coverage"].get("review_calls", [])
         called = {c.get("task_key") for c in review_calls}
-        sent_calls = sum(1 for c in review_calls if c.get("request_sha256"))
+        # The whole-run investigation's purpose exchanges are outside the ceiling (record.IsPurposeTask).
+        sent_calls = sum(1 for c in review_calls if c.get("request_sha256") and c.get("purpose") not in PURPOSES)
         exposed = report["coverage"].get("llm_exposed_files")
         calls_used = book["calls_used"] if book else None
         lead_tasks = {}
