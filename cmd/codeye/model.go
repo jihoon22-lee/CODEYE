@@ -230,6 +230,9 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		if m.Notice != "" {
 			fmt.Fprintln(stderr, "model:", m.Notice)
 		}
+		if m.OpenCodeCopy.Unused {
+			fmt.Fprintf(stderr, "model: the service's OpenCode copy is not used (%s); probing %s - `codeye up --refresh-opencode` takes a new copy\n", m.OpenCodeCopy.Why, m.OpenCode)
+		}
 		recordModel, recordLayout = m, layout
 		timeout := cfg.Timeout
 		cfg = m.Caller()

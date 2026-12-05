@@ -137,6 +137,10 @@ type Hello struct {
 	// docs/REVIEW.md#모델-직접-읽기); absent: no call explores.
 	ModelExplore       bool           `json:"model_explore,omitempty"`
 	ModelExploreBudget *ExploreBudget `json:"model_explore_budget,omitempty"`
+	// ModelCopyUnused: ModelExecutable is not the service's verified copy
+	// of OpenCode (docs/OPERATIONS.md#opencode-판-고정); review steps carry
+	// opencode_copy_unused.
+	ModelCopyUnused bool `json:"model_copy_unused,omitempty"`
 	// ModelReviewOptions are the names of the review's comparison options
 	// turned on, sorted (codeye agent --model-investigation-split and the
 	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.

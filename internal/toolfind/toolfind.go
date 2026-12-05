@@ -117,6 +117,9 @@ type Result struct {
 	// ToolchainPath lists the programs the agent's toolchain path offers
 	// (absent on Windows without a configured path).
 	ToolchainPath *ToolchainPath `json:"toolchain_path,omitempty"`
+	// OpenCodeCopy is the service's copy of OpenCode; absent without a
+	// service configuration or an OpenCode executable.
+	OpenCodeCopy *OpenCodeCopy `json:"opencode_copy,omitempty"`
 }
 
 // Tool returns the entry named name.

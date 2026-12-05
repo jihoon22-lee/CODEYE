@@ -14,6 +14,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/backup"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
+	"github.com/jihoon22-lee/CODEYE/internal/toolfind"
 )
 
 // Operations is the optional section of `codeye doctor --config` (docs/OPERATIONS.md
@@ -34,6 +35,57 @@ type Operations struct {
 	// (doctor does not open the database: the sweeps' results are in
 	// codeye status and the administrator's service tab).
 	Retention instance.Retention `json:"retention"`
+	// OpenCode is the model key the agent would pass and the service's copy
+	// of the OpenCode executable.
+	OpenCode *OpenCodeOperations `json:"opencode,omitempty"`
+}
+
+// OpenCodeOperations: Credential says whether the configured provider has a
+// key CODEYE can read (OpenCode 2.x keeps `opencode auth login` keys in a
+// database CODEYE does not read); Copy is absent without an executable.
+type OpenCodeOperations struct {
+	Credential instance.ModelCredentialState `json:"credential"`
+	Copy       *toolfind.OpenCodeCopy        `json:"copy,omitempty"`
+}
+
+func openCodeOperations(cfg *instance.Config, menv instance.ModelEnv, res toolfind.Result) *OpenCodeOperations {
+	layout := instance.Layout{Root: cfg.StateDir}
+	return &OpenCodeOperations{
+		Credential: instance.ModelCredential(cfg, layout, menv),
+		Copy:       instance.OpenCodeCopyState(layout, instance.OpenCodeSource(cfg, menv), res),
+	}
+}
+
+func (o *OpenCodeOperations) write(w io.Writer) error {
+	if o == nil {
+		return nil
+	}
+	c := o.Credential
+	line := "model_key " + c.State
+	if c.Provider != "" {
+		line += " provider=" + c.Provider
+	}
+	if c.Source != "" {
+		line += " source=" + c.Source
+	}
+	if c.Reason != "" {
+		line += " reason=" + c.Reason
+	}
+	switch c.Reason {
+	case instance.ReasonOpenCodeStoreNotRead:
+		line += " (a key saved by `opencode auth login` of OpenCode 2.x is not read: set the provider's environment variable and run codeye up, or write the model key file)"
+	case "no_key":
+		line += " (set the provider's environment variable and run codeye up, or write the model key file)"
+	}
+	if _, err := fmt.Fprintln(w, line); err != nil {
+		return err
+	}
+	if o.Copy != nil {
+		if _, err := fmt.Fprintln(w, o.Copy.Text()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AreaStatus is one storage area. Bytes is measured by walking the area's
@@ -229,6 +281,9 @@ func (o *Operations) write(w io.Writer) error {
 		if _, err := fmt.Fprintln(w, prefix+o.TLS.Text()); err != nil {
 			return err
 		}
+	}
+	if err := o.OpenCode.write(w); err != nil {
+		return err
 	}
 	for _, g := range o.GitHub {
 		line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)

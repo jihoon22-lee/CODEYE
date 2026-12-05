@@ -80,6 +80,9 @@ type bringUpOptions struct {
 	// probeTimeout bounds the model connection check when positive; a check
 	// cut short is recorded as not verified and the service still starts.
 	probeTimeout time.Duration
+	// refreshOpenCode is `codeye up --refresh-opencode`: the service takes a
+	// new copy of the configured OpenCode executable (keepOpenCodeCopy).
+	refreshOpenCode bool
 }
 
 // running is a started or reused service installation.
@@ -149,6 +152,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	// agent argv is built and compared with a running agent's. A failed or
 	// slow check never fails the start (the model is reported not verified).
 	applyDetectedTools(ctx, cfg, out)
+	keepOpenCodeCopy(ctx, cfg, layout, o.refreshOpenCode, out)
 	model := setupInstanceModelBound(ctx, cfg, layout, o.noProbe, o.probeTimeout, out)
 	opCtx, cancel := context.WithTimeout(ctx, stepBudget)
 	defer cancel()

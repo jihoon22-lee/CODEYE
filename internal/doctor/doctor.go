@@ -145,6 +145,7 @@ func Collect(ctx context.Context, opts Options, runner Runner) Report {
 		if opts.ModelEnv != nil {
 			menv = *opts.ModelEnv
 		}
+		report.Operations.OpenCode = openCodeOperations(opts.Instance, menv, res)
 		report.Offline = offlineSection(ctx, opts.Instance, res, menv)
 	}
 	return report

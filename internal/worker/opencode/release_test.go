@@ -199,6 +199,29 @@ func TestOutputLimitErrorIsTheCapStop(t *testing.T) {
 	if reply.Reason != "model_output_incomplete" || !reply.CapStopped() || reply.OutputCap != 24000 || reply.Output != nil {
 		t.Fatalf("%+v", reply)
 	}
+	// The continuation 2.x sends after the cap stop is refused (the budget
+	// relay's Messages front does): the call is still the cap stop, not an
+	// unavailable model. An error before any capped step keeps its class.
+	for name, c := range map[string]struct {
+		stdout string
+		want   string
+	}{
+		"refused continuation": {stepEvents([]map[string]any{{"type": "step_start"}, {"type": "text", "text": "{\"workspace"}, {"type": "step_finish", "reason": "length"}}) +
+			`{"type":"error","sessionID":"session","error":{"type":"unknown","status":400}}` + "\n", "model_output_incomplete"},
+		"error before the cap": {`{"type":"error","sessionID":"session","error":{"type":"unknown","status":400}}` + "\n" +
+			stepEvents([]map[string]any{{"type": "step_start"}, {"type": "step_finish", "reason": "length"}}), "model_unavailable"},
+	} {
+		reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful("opencode v2.4.5\n")
+			}
+			code := 1
+			return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(c.stdout)}}
+		}), q)
+		if reply.Reason != c.want || reply.CapStopped() != (c.want == "model_output_incomplete") {
+			t.Fatalf("%s: %+v", name, reply)
+		}
+	}
 }
 
 // After a step that the cap stopped, 2.x asks the provider to continue in

@@ -152,6 +152,7 @@ var modelConfigFields = map[string]string{
 	"Explore":            "kept",
 	"ExploreBudget":      "kept",
 	"Options":            "kept",
+	"CopyUnused":         "kept; which executable ran is in executable",
 }
 
 // providerOf is the provider part of PROVIDER/MODEL; a role model without
@@ -298,6 +299,7 @@ var helloFields = map[string]string{
 	"ModelEffort":              "kept",
 	"ModelRoles":               "kept",
 	"ModelExplore":             "kept",
+	"ModelCopyUnused":          "kept; which executable ran is in the model facts",
 	"ModelExploreBudget":       "kept",
 	"ModelReviewOptions":       "kept",
 	"GitCredentialFile":        "kept; a token decides access, not results",

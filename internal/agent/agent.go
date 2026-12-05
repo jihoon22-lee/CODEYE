@@ -82,6 +82,10 @@ type Config struct {
 	// --model-explore-budget); off, no call explores.
 	ModelExplore       bool
 	ModelExploreBudget explore.Budget
+	// ModelCopyUnused: the executable is not the service's verified copy of
+	// OpenCode (--opencode-copy-unused); review steps carry
+	// opencode_copy_unused.
+	ModelCopyUnused bool
 	// ModelReviewOptions are the review's comparison options
 	// (--model-investigation-split and the others,
 	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.

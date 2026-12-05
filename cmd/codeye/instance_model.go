@@ -73,6 +73,9 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.Explore {
 		args = append(args, "--model-explore")
 	}
+	if m.OpenCodeCopy.Unused {
+		args = append(args, "--opencode-copy-unused")
+	}
 	if m.ExploreBudget != (explore.Budget{}) {
 		budget, _ := json.Marshal(m.ExploreBudget)
 		args = append(args, "--model-explore-budget", string(budget))

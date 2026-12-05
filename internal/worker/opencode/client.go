@@ -190,7 +190,17 @@ type Config struct {
 	// (docs/REVIEW.md#조사-분리와-보충-후보); all off, it is left out of the
 	// configuration's JSON, so its digest is the one before the options.
 	Options ReviewOptions `json:",omitzero"`
+	// CopyUnused: the service keeps its own copy of the OpenCode executable
+	// and this configuration runs the configured one instead (the copy could
+	// not be taken or used); every call's record carries
+	// LimOpenCodeCopyUnused. Left out of the JSON when false.
+	CopyUnused bool `json:",omitzero"`
 }
+
+// LimOpenCodeCopyUnused marks records whose calls ran the configured OpenCode
+// executable instead of the service's verified copy
+// (docs/OPERATIONS.md#opencode-판-고정).
+const LimOpenCodeCopyUnused = "opencode_copy_unused"
 
 // ReasonEndpointNotConfigured: offline mode and the model would be reached
 // through a provider's public default endpoint (no base_url).
@@ -229,10 +239,13 @@ type Reply struct {
 	// model_output_incomplete (LimOutputCapReached).
 	OutputCap        int
 	OutputCapReached bool
-	Version          string
-	RequestDigest    string
-	Cleanup          executor.Cleanup
-	Reason           string
+	// CopyUnused: the call ran the configured executable, not the service's
+	// copy (Config.CopyUnused).
+	CopyUnused    bool
+	Version       string
+	RequestDigest string
+	Cleanup       executor.Cleanup
+	Reason        string
 	// Exploration is what the tools of an exploring call did; nil for a
 	// call that did not explore. It is set for a failed call too: every
 	// range served was sent to the model.
@@ -415,6 +428,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	budget := cfg.ExploreBudget.Resolved()
 	cfg, effort, outputCap := cfg.forRole(q.Role)
 	reply.Model = cfg.Model
+	reply.CopyUnused = cfg.CopyUnused
 	reply.Cleanup = executor.CleanupNotStarted
 	var se *SettingsError
 	if exploring && (!explores || (errors.As(settingsErr, &se) && strings.HasPrefix(se.Field, "explore"))) {
@@ -664,13 +678,30 @@ const (
 
 // providerFailure classifies a failed `opencode run` by its JSON error event
 // (HTTP status and error name only; the provider's message is not kept).
+// A run whose step already ended at the output cap (finish reason length)
+// is the cap stop whatever error follows: 2.x then asks the provider to go
+// on, and a refused or failed continuation (a budget relay refuses it, for
+// one) is not the call's own failure.
 func providerFailure(stdout []byte) string {
 	for line := range bytes.Lines(stdout) {
+		if cappedStep(line) {
+			return LimOutputCapReached
+		}
 		if reason := errorEventReason(line); reason != "" {
 			return reason
 		}
 	}
 	return "model_unavailable"
+}
+
+func cappedStep(line []byte) bool {
+	var event struct {
+		Type string `json:"type"`
+		Part struct {
+			Reason string `json:"reason"`
+		} `json:"part"`
+	}
+	return json.Unmarshal(line, &event) == nil && event.Type == "step_finish" && event.Part.Reason == "length"
 }
 
 // errorEventReason is "" when line is not an error event. 1.x names the

@@ -21,7 +21,7 @@ type usageGroup struct {
 
 var usageGroups = []usageGroup{
 	{"Everyday use: the web service on this machine", []usageEntry{
-		{"up", "codeye up [PATH|URL] [--config PATH] [--postgres-bin-dir DIR] [--offline] [--no-open] [--no-probe]",
+		{"up", "codeye up [PATH|URL] [--config PATH] [--postgres-bin-dir DIR] [--offline] [--no-open] [--no-probe] [--refresh-opencode]",
 			"Start the service (PostgreSQL, controller, local agent; Linux), analyze PATH or a repository URL, open the browser signed in."},
 		{"up", "codeye up --listen IP:PORT (--plain-http | --tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT]) [--public-origin URL ...]",
 			"Open the service to other machines. It answers on every address of this machine; --public-origin adds others (repeatable). Saved in the configuration."},
@@ -96,7 +96,7 @@ var usageGroups = []usageGroup{
 			"             [--model-timeout 600s] [--model-source-root ID ...] [--review-max-calls 15..2013]\n" +
 			"             [--review-parallel 1..16] [--review-request-bytes 40000..1048576] [--review-output-tokens 1536..65536]\n" +
 			"             [--model-effort minimal|low|medium|high|xhigh|max] [--model-roles JSON]\n" +
-			"             [--model-explore] [--model-explore-budget JSON]\n" +
+			"             [--model-explore] [--model-explore-budget JSON] [--opencode-copy-unused]\n" +
 			"             [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] [--model-review-supplements]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
 			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes."},

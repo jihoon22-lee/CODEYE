@@ -38,7 +38,7 @@ const upRunBody = `{"profile":"deep-review","source_policy":"latest_at_acquire",
 
 func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var configFlag, binDir string
-	var noOpen, noProbe, offline bool
+	var noOpen, noProbe, offline, refreshOpenCode bool
 	var serveFlags instance.ServeEdit
 	listenSet := false
 	pull := pullOptions{wait: time.Hour}
@@ -53,6 +53,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fs.StringVar(&binDir, "postgres-bin-dir", "", "")
 		fs.BoolVar(&noOpen, "no-open", false, "")
 		fs.BoolVar(&noProbe, "no-probe", false, "")
+		fs.BoolVar(&refreshOpenCode, "refresh-opencode", false, "")
 		fs.BoolVar(&offline, "offline", false, "")
 		fs.Var(&pull.comment, "comment", "")
 		fs.BoolVar(&pull.dryRunComment, "dry-run-comment", false, "")
@@ -166,7 +167,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return 1
 		}
 	}
-	up, code := bringUp(ctx, cfg, layout, bringUpOptions{postgresBinDir: binDir, noProbe: noProbe}, out, stderr)
+	up, code := bringUp(ctx, cfg, layout, bringUpOptions{postgresBinDir: binDir, noProbe: noProbe, refreshOpenCode: refreshOpenCode}, out, stderr)
 	if up == nil {
 		return code
 	}

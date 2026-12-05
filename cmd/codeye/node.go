@@ -79,6 +79,9 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// The read-only exploration of the exploring roles and its budget (a
 	// JSON object of agent.model.explore_budget; docs/REVIEW.md#모델-직접-읽기).
 	modelExplore := fs.Bool("model-explore", false, "")
+	// The service's copy of OpenCode is not used (docs/OPERATIONS.md#opencode-판-고정):
+	// review steps carry opencode_copy_unused.
+	modelCopyUnused := fs.Bool("opencode-copy-unused", false, "")
 	modelExploreBudget := fs.String("model-explore-budget", "", "")
 	// The review's comparison options (docs/REVIEW.md#조사-분리와-보충-후보).
 	modelSplit := fs.Bool("model-investigation-split", false, "")
@@ -273,7 +276,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers, AnalyzerSlots: *analyzerSlots,
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
-		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore,
+		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore, ModelCopyUnused: *modelCopyUnused,
 		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements},
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
@@ -401,7 +404,8 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions)}
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions),
+		CopyUnused: h.ModelCopyUnused}
 }
 
 // checkHelloOptions refuses a hello whose review option list does not
