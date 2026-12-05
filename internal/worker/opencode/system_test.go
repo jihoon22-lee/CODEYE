@@ -20,7 +20,7 @@ func placeSystemConfig(t *testing.T) (dir, prefs string) {
 	root := t.TempDir()
 	dir, prefs = filepath.Join(root, "etc-opencode"), filepath.Join(root, "ai.opencode.managed.plist")
 	saved := SystemConfigPlaces
-	SystemConfigPlaces = func() (string, []string) { return dir, []string{prefs} }
+	SystemConfigPlaces = func() ([]string, []string) { return []string{dir}, []string{prefs} }
 	t.Cleanup(func() { SystemConfigPlaces = saved })
 	return dir, prefs
 }
@@ -38,6 +38,40 @@ func TestSystemConfigDir(t *testing.T) {
 	}
 	if got := SystemConfigDir("windows", `D:\Data`); got != filepath.Join(`D:\Data`, "opencode") {
 		t.Errorf("windows ProgramData: %q", got)
+	}
+	// The call's environment has no ProgramData: 2.4.5 reads C:\ProgramData
+	// then, so that one is checked too.
+	if got := SystemConfigDirs("windows", `D:\Data`); !reflect.DeepEqual(got, []string{filepath.Join(`D:\Data`, "opencode"), filepath.Join(`C:\ProgramData`, "opencode")}) {
+		t.Errorf("windows dirs: %q", got)
+	}
+	if got := SystemConfigDirs("windows", ""); len(got) != 1 {
+		t.Errorf("windows default dirs: %q", got)
+	}
+	if got := SystemConfigDirs("linux", ""); !reflect.DeepEqual(got, []string{"/etc/opencode"}) {
+		t.Errorf("linux dirs: %q", got)
+	}
+}
+
+// Any of the checked directories holding something stops a 2.x call.
+func TestSystemConfigAnyDirectory(t *testing.T) {
+	root := t.TempDir()
+	first, second := filepath.Join(root, "programdata"), filepath.Join(root, "fallback")
+	for _, d := range []string{first, second} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := SystemConfigPlaces
+	SystemConfigPlaces = func() ([]string, []string) { return []string{first, second}, nil }
+	t.Cleanup(func() { SystemConfigPlaces = saved })
+	if _, present := SystemConfig(2); present {
+		t.Fatal("two empty directories")
+	}
+	if err := os.WriteFile(filepath.Join(second, "opencode.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if dir, present := SystemConfig(2); !present || dir != second {
+		t.Fatalf("%q %v", dir, present)
 	}
 }
 

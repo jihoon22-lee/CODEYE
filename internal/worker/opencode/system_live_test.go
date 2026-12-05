@@ -23,8 +23,8 @@ func TestLiveSystemConfigCannotOpenTools(t *testing.T) {
 	if planted == "" || upstream == "" || dump == "" || bin == "" {
 		t.Skip("system configuration check not requested (CODEYE_TEST_SYSTEM_CONFIG, CODEYE_TEST_EFFORT_UPSTREAM, CODEYE_TEST_EFFORT_DUMP, CODEYE_TEST_OPENCODE_BIN)")
 	}
-	if dir, _ := SystemConfigPlaces(); dir != planted {
-		t.Fatalf("the planted directory %s is not the system one %s", planted, dir)
+	if dirs, _ := SystemConfigPlaces(); len(dirs) == 0 || dirs[0] != planted {
+		t.Fatalf("the planted directory %s is not the system one %v", planted, dirs)
 	}
 	if names, _ := os.ReadDir(planted); len(names) == 0 {
 		t.Fatalf("nothing planted in %s", planted)

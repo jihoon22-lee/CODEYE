@@ -142,7 +142,7 @@ func init() {
 
 // systemConfigHint is what the operator can do about a system-wide OpenCode
 // configuration the call would not be safe under.
-var systemConfigHint = "a system-wide OpenCode configuration (" + opencode.SystemConfigDir(runtime.GOOS, os.Getenv("ProgramData")) +
+var systemConfigHint = "a system-wide OpenCode configuration (" + strings.Join(opencode.SystemConfigDirs(runtime.GOOS, os.Getenv("ProgramData")), " or ") +
 	") holds files that OpenCode 2.x applies over CODEYE's tool block, so no call is made: remove or move it, or set agent.model.opencode to an OpenCode 1.19.x executable"
 
 // text is the human form of r.

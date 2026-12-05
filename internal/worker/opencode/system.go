@@ -35,10 +35,24 @@ func SystemConfigDir(goos, programData string) string {
 	return "/etc/opencode"
 }
 
+// SystemConfigDirs are the system directories a call on goos may read. On
+// Windows OpenCode takes %ProgramData% from its own environment, which the
+// call's managed environment does not carry: 2.4.5 then falls back to
+// C:\ProgramData. Both that and the worker's %ProgramData% are checked.
+func SystemConfigDirs(goos, programData string) []string {
+	dirs := []string{SystemConfigDir(goos, programData)}
+	if goos == "windows" {
+		if fallback := SystemConfigDir(goos, ""); fallback != dirs[0] {
+			dirs = append(dirs, fallback)
+		}
+	}
+	return dirs
+}
+
 // SystemConfigPlaces are the places checked on this machine; tests (also of
 // other packages) replace them.
-var SystemConfigPlaces = func() (dir string, preferences []string) {
-	dir = SystemConfigDir(runtime.GOOS, os.Getenv("ProgramData"))
+var SystemConfigPlaces = func() (dirs []string, preferences []string) {
+	dirs = SystemConfigDirs(runtime.GOOS, os.Getenv("ProgramData"))
 	if runtime.GOOS == "darwin" {
 		// Where macOS installs managed preferences of a domain, for the
 		// machine and for this account. Neither release's macOS build was
@@ -49,7 +63,7 @@ var SystemConfigPlaces = func() (dir string, preferences []string) {
 			preferences = append(preferences, filepath.Join("/Library/Managed Preferences", u, name))
 		}
 	}
-	return dir, preferences
+	return dirs, preferences
 }
 
 // SystemConfig reports the system-wide OpenCode configuration that would
@@ -64,7 +78,7 @@ var SystemConfigPlaces = func() (dir string, preferences []string) {
 // plugin, an agent, a command) is a configuration CODEYE cannot rule out.
 // A directory that exists but cannot be listed counts as holding something.
 func SystemConfig(major int) (string, bool) {
-	dir, preferences := SystemConfigPlaces()
+	dirs, preferences := SystemConfigPlaces()
 	for _, p := range preferences {
 		if _, err := os.Lstat(p); err == nil {
 			return p, true
@@ -73,23 +87,30 @@ func SystemConfig(major int) (string, bool) {
 	if major < serverGeneration {
 		return "", false
 	}
+	for _, dir := range dirs {
+		if holdsConfig(dir) {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
+// holdsConfig: dir exists and is not an empty directory it can list.
+func holdsConfig(dir string) bool {
 	info, err := os.Stat(dir)
 	if err != nil {
-		return "", false
+		return false
 	}
 	if !info.IsDir() {
-		return dir, true
+		return true
 	}
 	f, err := os.Open(dir)
 	if err != nil {
-		return dir, true
+		return true
 	}
 	defer f.Close()
 	names, err := f.Readdirnames(1)
-	if len(names) > 0 || (err != nil && !errors.Is(err, io.EOF)) {
-		return dir, true
-	}
-	return "", false
+	return len(names) > 0 || (err != nil && !errors.Is(err, io.EOF))
 }
 
 // SystemConfigFor is SystemConfig for a release string ParseVersion

@@ -344,7 +344,7 @@ func TestDetectOpenCodeUnderSystemConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := opencode.SystemConfigPlaces
-	opencode.SystemConfigPlaces = func() (string, []string) { return etc, nil }
+	opencode.SystemConfigPlaces = func() ([]string, []string) { return []string{etc}, nil }
 	t.Cleanup(func() { opencode.SystemConfigPlaces = saved })
 	for answer, noted := range map[string]bool{"opencode v2.4.5": true, "1.19.6": false} {
 		tr := newTree(t)
