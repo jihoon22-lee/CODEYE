@@ -33,9 +33,9 @@ import (
 // The calls run as that account: the file's mode stops an update that writes
 // into the file, not a process of that account that sets out to replace it.
 // What catches a replacement is the check whenever the model is resolved
-// (up, start, model probe, the administrator's OpenCode view): the copy's
-// SHA-256 against the record. A running agent keeps the executable it was
-// started with.
+// (up, start, model probe, the administrator's OpenCode view, and each
+// attempt of a worker that up or start launched): the copy's SHA-256
+// against the record.
 
 // OpenCodeCopyStatus values.
 const (
@@ -321,12 +321,21 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 		return use
 	}
 	use.Copy = rec
+	// A worker started by up or start is given the copy as its executable
+	// and resolves the model again for each attempt: without a configured
+	// path the "source" it finds is the copy itself. It is checked like the
+	// copy; when it no longer matches, the attempt runs the executable the
+	// copy was taken from.
+	isCopy := err == nil && rec.Path != "" && filepath.Clean(rec.Path) == filepath.Clean(source)
+	if isCopy {
+		use.Executable = rec.SourcePath
+	}
 	switch {
 	case err != nil:
 		use.Unused, use.Why = true, "the copy's record is unreadable"
 	case rec.Status != OpenCodeCopyKept:
 		use.Unused, use.Why = true, "no copy could be taken: "+rec.Reason
-	case filepath.Clean(rec.SourcePath) != filepath.Clean(source):
+	case !isCopy && filepath.Clean(rec.SourcePath) != filepath.Clean(source):
 		use.Unused, use.Why = true, "the copy was taken from "+rec.SourcePath+", not the configured "+source
 	default:
 		sum, err := fileDigest(rec.Path)

@@ -284,6 +284,9 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return nil
 	case m == nil:
 		fmt.Fprintln(out, "model: none (set up Admin → OpenCode connection for the next analysis) - static analysis only")
+		if note := instanceModelEnv().OpenCodeStoreNote(); note != "" {
+			fmt.Fprintln(out, "model:", note)
+		}
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))

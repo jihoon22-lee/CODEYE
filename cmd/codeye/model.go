@@ -225,6 +225,9 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		}
 		if m == nil {
 			fmt.Fprintln(stderr, "no model configured: set OPENAI_API_KEY (or ANTHROPIC_API_KEY, OPENCODE_API_KEY) and run codeye up, or set agent.model")
+			if note := instanceModelEnv().OpenCodeStoreNote(); note != "" {
+				fmt.Fprintln(stderr, "model:", note)
+			}
 			return 1
 		}
 		if m.Notice != "" {

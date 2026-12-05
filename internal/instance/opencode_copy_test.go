@@ -184,6 +184,25 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 	if err != nil || m.OpenCode != rec.Path || m.OpenCodeSource != source || m.Caller().Executable != rec.Path || m.Caller().CopyUnused {
 		t.Fatalf("with the copy: %+v %v", m, err)
 	}
+	// A worker of the agent up started is given the copy and resolves the
+	// model again for each attempt: without a configured path the executable
+	// it finds is the copy itself, which is the copy in use (checked).
+	found := &Config{StateDir: state}
+	found.Agent.Model = &Model{Name: "opencode/big-pickle"}
+	m, err = ResolveModel(found, l, ModelEnv{Home: t.TempDir(), Executable: rec.Path})
+	if err != nil || m.OpenCode != rec.Path || m.Caller().CopyUnused {
+		t.Fatalf("worker with the copy: %+v %v", m, err)
+	}
+	if err := os.Chmod(rec.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rec.Path, []byte("#!/bin/sh\necho 'opencode v9.9.9'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m, err = ResolveModel(found, l, ModelEnv{Home: t.TempDir(), Executable: rec.Path})
+	if err != nil || m.OpenCode != source || !m.Caller().CopyUnused {
+		t.Fatalf("worker with a changed copy: %+v %v", m, err)
+	}
 	if err := os.Remove(l.OpenCodeCopyRecord()); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +245,10 @@ func TestNoReadableKeyNamesTheOpenCodeStore(t *testing.T) {
 	}
 	if got := ModelCredential(cfg, Layout{Root: state}, env); got.State != "missing" || got.Reason != ReasonOpenCodeStoreNotRead {
 		t.Fatalf("%+v", got)
+	}
+	// No model configured and no key: the likeliest 2.x case still names it.
+	if got := ModelCredential(&Config{StateDir: state}, Layout{Root: state}, env); got != (ModelCredentialState{State: "missing", Reason: ReasonOpenCodeStoreNotRead}) {
+		t.Fatalf("no model: %+v", got)
 	}
 	// A key CODEYE reads wins; the database is not mentioned.
 	auth := env.OpenCodeAuthFile()

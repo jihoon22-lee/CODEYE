@@ -124,9 +124,9 @@ func (e ModelEnv) OpenCodeStoreFile() string {
 // from `opencode auth login` that CODEYE does not read.
 const ReasonOpenCodeStoreNotRead = "opencode_store_not_read"
 
-// openCodeStoreNote says, when OpenCode 2.x's database exists, that a key
+// OpenCodeStoreNote says, when OpenCode 2.x's database exists, that a key
 // stored there is not read (only its existence is looked at).
-func (e ModelEnv) openCodeStoreNote() string {
+func (e ModelEnv) OpenCodeStoreNote() string {
 	path := e.OpenCodeStoreFile()
 	if path == "" {
 		return ""
@@ -158,7 +158,7 @@ type ModelCredentialState struct {
 func ModelCredential(cfg *Config, layout Layout, env ModelEnv) ModelCredentialState {
 	missing := func(provider string) ModelCredentialState {
 		st := ModelCredentialState{State: "missing", Provider: provider, Reason: "no_key"}
-		if env.openCodeStoreNote() != "" {
+		if env.OpenCodeStoreNote() != "" {
 			st.Reason = ReasonOpenCodeStoreNotRead
 		}
 		return st
@@ -169,6 +169,10 @@ func ModelCredential(cfg *Config, layout Layout, env ModelEnv) ModelCredentialSt
 		return missing("")
 	case err != nil:
 		return ModelCredentialState{State: "not_configured", Reason: "model_unresolved"}
+	case m == nil && env.OpenCodeStoreNote() != "":
+		// No model and no key, but 2.x's database may hold the key the
+		// operator meant: the likeliest 2.x case.
+		return missing("")
 	case m == nil:
 		return ModelCredentialState{State: "not_configured", Reason: "model_not_configured"}
 	case m.Source == ModelSourceNone && m.Provider() == "opencode":
@@ -365,7 +369,7 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	}
 	if res.Source == ModelSourceNone && provider != "opencode" {
 		res.Notice = fmt.Sprintf("no API key found for provider %q: set %s and run codeye up, or write %s", provider, envVarOf(provider), layout.ModelSecret())
-		if note := env.openCodeStoreNote(); note != "" {
+		if note := env.OpenCodeStoreNote(); note != "" {
 			res.Notice += "; " + note
 		}
 	}
@@ -403,7 +407,7 @@ func resolveNativeModel(cfg *Config, m *Model, res *ResolvedModel, layout Layout
 		}
 	}
 	if err != nil {
-		if note := env.openCodeStoreNote(); keyMissing && note != "" {
+		if note := env.OpenCodeStoreNote(); keyMissing && note != "" {
 			return nil, fmt.Errorf("agent.model.config_file: %w (%s)", err, note)
 		}
 		return nil, fmt.Errorf("agent.model.config_file: %w", err)
