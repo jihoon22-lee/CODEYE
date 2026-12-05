@@ -42,6 +42,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -700,14 +701,21 @@ def tool_ca_checks(work: Path, tools: dict, mirror: Mirror, endpoint: str, bundl
                "provider": {"openai": {"options": {"apiKey": "sk-ca-check", "baseURL": endpoint}, "models": {"gpt-6.2-sol": {"name": "gpt-6.2-sol"}}}}}
         oc_env = {"OPENCODE_CONFIG_CONTENT": json.dumps(cfg), "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1",
                   "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1", "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "npm_config_registry": "http://127.0.0.1:9/"}
-        attempt("opencode", lambda d: [tools["opencode"], "run", "--pure", "--format", "json", "--model", "openai/gpt-6.2-sol", "--dir", d, "say hi"], oc_env, None,
-                ok=lambda r: r.returncode == 0 and '"step_finish"' in r.stdout)
+        # 1.x runs with --pure in --dir; 2.x runs its own private server in the working directory
+        # (docs/REVIEW.md#opencode-어댑터-계약). Both run in d.
+        probe = base / "opencode-version"
+        probe.mkdir()
+        answer = sh([tools["opencode"], "--version"], env=dict(env, HOME=str(probe), **oc_env), check=False, timeout=60).stdout.strip()
+        release = re.fullmatch(r"(?:opencode )?v?([0-9]+)\.[0-9]+\.[0-9]+(?:[-+.][0-9A-Za-z.-]+)?", answer)
+        server = release is not None and int(release.group(1)) >= 2
+        oc_argv = lambda d: [tools["opencode"], "run", *(["--standalone"] if server else ["--pure"]), "--format", "json", "--model", "openai/gpt-6.2-sol",
+                             *([] if server else ["--dir", d]), "say hi"]
+        attempt("opencode", oc_argv, oc_env, None, ok=lambda r: r.returncode == 0 and '"step_finish"' in r.stdout)
         # Which of CODEYE's variables OpenCode reads.
         for var in ("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"):
             d = base / f"opencode-only-{var}"
             d.mkdir()
-            r = sh([tools["opencode"], "run", "--pure", "--format", "json", "--model", "openai/gpt-6.2-sol", "--dir", d, "say hi"],
-                   env=dict(env, HOME=str(d), **oc_env, **{var: str(bundle)}), check=False, timeout=300)
+            r = sh(oc_argv(d), env=dict(env, HOME=str(d), **oc_env, **{var: str(bundle)}), cwd=d, check=False, timeout=300)
             results[f"opencode only {var}"] = "ok" if r.returncode == 0 and '"step_finish"' in r.stdout else "failed: " + tls_reason(r.stdout + r.stderr)
             log(f"  CA check opencode with only {var}: {results[f'opencode only {var}']}")
     return results

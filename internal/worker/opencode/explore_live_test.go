@@ -149,3 +149,50 @@ func TestLiveExplorationRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// TestLiveNativeConfigCall: a model chosen from an operator's OpenCode
+// configuration file (the admin screen's path) reaches the provider through
+// the real binary with the file's model ID, headers and output limit.
+// Explicit opt-in, never a paid call: the fake upstream of
+// TestLiveEffortReachesTheUpstream (CODEYE_TEST_EFFORT_UPSTREAM,
+// CODEYE_TEST_EFFORT_DUMP) and CODEYE_TEST_OPENCODE_BIN.
+func TestLiveNativeConfigCall(t *testing.T) {
+	upstream, dump, bin := os.Getenv("CODEYE_TEST_EFFORT_UPSTREAM"), os.Getenv("CODEYE_TEST_EFFORT_DUMP"), os.Getenv("CODEYE_TEST_OPENCODE_BIN")
+	if upstream == "" || dump == "" || bin == "" {
+		t.Skip("native configuration against the fake upstream not requested (CODEYE_TEST_EFFORT_UPSTREAM, CODEYE_TEST_EFFORT_DUMP, CODEYE_TEST_OPENCODE_BIN)")
+	}
+	for _, tc := range []struct{ pkg, id, capField string }{
+		{"@ai-sdk/anthropic", "claude-sonnet-5-5", "max_tokens"},
+		{"@ai-sdk/openai", "gpt-6.2-sol", "max_output_tokens"},
+	} {
+		t.Run(tc.pkg, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "opencode.json")
+			raw := `{"model":"corp/alias","provider":{"corp":{"npm":"` + tc.pkg + `","options":{"baseURL":"` + upstream + `","apiKey":"fake-key-0123456789","timeout":60000},` +
+				`"models":{"alias":{"id":"` + tc.id + `","name":"Alias","limit":{"context":200000,"output":12000},"headers":{"X-Codeye-Fixture":"native"}}}}}}`
+			if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			digest, _ := PinNativeConfig(path, "corp/alias", dir)
+			cfg := Config{Executable: bin, Model: "corp/alias", ConfigFile: path, NativeHome: dir, NativeConfigDigest: digest, Timeout: 2 * time.Minute}
+			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2}`)}
+			reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+			if reply.Reason != "" && reply.Reason != "model_output_invalid" {
+				t.Fatalf("%s (cleanup %s)", reply.Reason, reply.Cleanup)
+			}
+			names, _ := filepath.Glob(filepath.Join(dump, "*.json"))
+			slices.Sort(names)
+			last := names[len(names)-1]
+			var payload map[string]any
+			raw2, _ := os.ReadFile(last)
+			if err := json.Unmarshal(raw2, &payload); err != nil {
+				t.Fatal(err)
+			}
+			headers, _ := os.ReadFile(strings.TrimSuffix(last, ".json") + ".headers")
+			if payload["model"] != tc.id || !strings.Contains(strings.ToLower(string(headers)), `"x-codeye-fixture": "native"`) {
+				t.Fatalf("model %v, headers %s", payload["model"], headers)
+			}
+			t.Logf("%s (OpenCode %s): model %v, %s %v", tc.pkg, reply.Version, payload["model"], tc.capField, payload[tc.capField])
+		})
+	}
+}

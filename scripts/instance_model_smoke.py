@@ -25,6 +25,7 @@ CODEYE_SMOKE_REAL_MODEL_CREDENTIAL=PATH(0600 CODEYE 키 파일, base_url 없음)
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -45,6 +46,19 @@ def fake_upstream(root, directory, name, mode, *extra):
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(f"fake upstream {name}", lambda: ready.exists() and ready.read_text().strip(), 30)
     return process, json.loads(ready.read_text())["port"]
+
+
+def opencode_major(opencode, directory):
+    """The major number of the OpenCode release at opencode ("1.19.6" or "opencode v2.4.5"),
+    asked as CODEYE asks it: a scratch HOME and self-update off."""
+    home = directory / "opencode-version-home"
+    home.mkdir(exist_ok=True)
+    answer = subprocess.run([opencode, "--version"], env={"HOME": str(home), "TMPDIR": str(home), "PATH": "/usr/bin:/bin",
+                            "OPENCODE_DISABLE_AUTOUPDATE": "1"}, capture_output=True, text=True, timeout=30).stdout.strip()
+    release = re.fullmatch(r"(?:opencode )?v?([0-9]+)\.[0-9]+\.[0-9]+(?:[-+.][0-9A-Za-z.-]+)?", answer)
+    if not release:
+        raise SystemExit(f"OpenCode 버전 응답을 읽지 못했습니다: {answer!r}")
+    return int(release.group(1))
 
 
 def run(base, root, env, probe_env):
@@ -213,7 +227,10 @@ def run(base, root, env, probe_env):
         # 3. 시험하지 않은 OpenCode 버전: wrapper로 재시작.
         write_secret(good_port)
         wrapper = directory / "opencode-wrapper"
-        wrapper.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo 1.99.0; exit 0; fi\nexec {opencode} "$@"\n')
+        # The untested release keeps the real binary's major: the adapter runs a 2.x
+        # binary with 2.x arguments (docs/REVIEW.md#opencode-어댑터-계약).
+        untested_release = f"{opencode_major(opencode, directory)}.99.0"
+        wrapper.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo {untested_release}; exit 0; fi\nexec {opencode} "$@"\n')
         wrapper.chmod(0o755)
         cli("stop", "--config", cfg)
         doc["agent"]["model"] = {"opencode": str(wrapper)}
@@ -221,7 +238,7 @@ def run(base, root, env, probe_env):
         cli("start", "--config", cfg)
         session = Session(state, origin)
         untested = cli("model", "probe", "--config", cfg).stdout
-        assert "1.99.0 (not a tested release" in untested and "OK" in untested, untested
+        assert f"{untested_release} (not a tested release" in untested and "OK" in untested, untested
         view, report = analyze(session, project["id"])
         assert report["coverage"]["ai_review"]["status"] == "performed", report["coverage"]["ai_review"]
         assert "opencode_version_untested" in report["limitations"], report["limitations"]
