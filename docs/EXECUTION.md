@@ -101,7 +101,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
   - 포함 문자열: `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY`, `CREDENTIAL`, `ACCESS_KEY`, `DATABASE_URL`, `_DSN`.
   - 접두어: `AWS_`, `AZURE_`, `CODEYE_DB`, `ANTHROPIC_`, `OPENAI_`, `OPENCODE_`.
 - 기본 환경에는 최소 시스템 경로, 언어·locale, 명시적 미러·CA, task 전용 temp만 둔다. 운영 DB URL, 사용자 SSH agent, 클라우드 토큰, Git 댓글 토큰을 전달하지 않는다. 환경변수 제거만으로 원래 계정 비밀에 대한 OS 파일 접근까지 막았다고 하지 않는다.
-- 모델 실행(OpenCode)은 같은 실행기를 쓰며 loopback relay에만 일회용 토큰을 준다([검토](REVIEW.md)). 직접 읽기 호출은 워커가 그 호출 동안만 `127.0.0.1`에 여는 읽기 도구 서버와 그 서버의 일회용 token을 함께 받는다. 서버는 워커 프로세스 안의 goroutine이라 별도 프로세스가 없고, 호출이 끝나거나 취소되면 닫힌다. 예산을 넘긴 호출의 취소도 다른 취소처럼 프로세스 트리 정리를 확인한다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
+- 모델 실행(OpenCode)은 같은 실행기를 쓰며 loopback relay에만 일회용 토큰을 준다([검토](REVIEW.md)). OpenCode 1.x의 모든 호출에는 시스템 설정 디렉터리를 실행별 빈 디렉터리로 바꾸는 `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 더 붙는다. 그래서 호출 환경의 키 목록이 전과 다르지만 공급자 요청은 같다([OpenCode 2.x](REVIEW.md#opencode-2x)). 직접 읽기 호출은 워커가 그 호출 동안만 `127.0.0.1`에 여는 읽기 도구 서버와 그 서버의 일회용 token을 함께 받는다. 서버는 워커 프로세스 안의 goroutine이라 별도 프로세스가 없고, 호출이 끝나거나 취소되면 닫힌다. 예산을 넘긴 호출의 취소도 다른 취소처럼 프로세스 트리 정리를 확인한다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
 - 실행기는 네트워크를 막거나 제한하지 않는다. 내려받지 않는 분석기는 `GOPROXY=off` 같은 도구 설정으로 오프라인을 지킨다. 의존성 받기는 레지스트리 주소를 argv·환경변수로 정할 뿐이며, 도구가 다른 주소로 접속하지 않는다는 것은 도구 설정에 기대고 플랫폼이 강제하지 않는다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
 ### 실행별 파일

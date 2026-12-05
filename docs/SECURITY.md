@@ -112,6 +112,7 @@ Native 실행은 신뢰된 프로젝트를 편리하게 분석하는 기본 실�
 - 노드는 `Authorization: Bearer <node secret>`로 인증한다. 노드 경로는 cookie를 읽지 않고 CSRF를 쓰지 않으며 `Origin` 헤더가 있으면 403이다(브라우저 요청 차단). 사용자 경로는 Bearer를 받지 않는다.
 - 노드는 운영자의 복구 확인을 인증된 heartbeat 응답으로만 받고, 자기 신원·journal의 worker와 lease epoch가 맞고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없을 때만 스스로 받아들인다. 검증하지 못한 것을 닫는 단언(`--operator-checked`)은 노드의 로컬 셸을 가진 운영자만 할 수 있고 API 경로는 없다. 그 경로는 프로세스에 신호를 보내거나 파일을 지우지 않는다(보호를 끝낼 뿐이다). 확인이 노드를 가리키는 값(`node_id`·`node_name`·`lease_epoch`)은 run API(`GET /runs/{id}`의 `operator_recoveries`)에서 관리자에게만 실리고, 운영자 CLI와 관리자의 보존 개요(`GET /admin/retention`)에는 실린다(A110). 웹 화면은 이 확인 목록을 보이지 않는다.
 - 노드는 자기 attempt만 다룬다. 다른 노드의 attempt는 404, 같은 노드라도 다른 worker·이전 epoch·만료·종료된 lease는 409 `STALE_ATTEMPT`다. lease 시각은 DB 시각이다.
+- 관리형 설치(`up`·`start`)의 에이전트 워커는 모델 호출마다 서비스의 OpenCode 사본이 기록한 SHA-256과 같은지 확인하고, 다르면 원본을 부르며 `opencode_copy_unused`를 남긴다. `codeye agent --opencode`로 설치 설정(`--model-instance-config`) 없이 띄운 에이전트에는 이 확인이 없다. 준 경로를 그대로 부르고, 그 경로가 사본이어도 바뀐 것을 알아채지 못한다(제한, [OpenCode 판 고정](OPERATIONS.md#opencode-판-고정)).
 - 에이전트는 설정에 적힌 source root 안만 읽는다. 에이전트 워커의 환경은 필요한 키만 담고(운영 DB URL, 사용자 SSH agent, 클라우드 토큰은 없다) 에이전트 프로세스에서 상속하지 않는다.
 
 ### 프로젝트 권한
