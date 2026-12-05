@@ -284,8 +284,16 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 				}
 			}
 		}
-		if len(signatures) != 2 || results != 2 || marks != 2 || len(last["tools"].([]any)) != 3 {
-			t.Fatalf("last turn: signatures %v, results %d, breakpoints %d", signatures, results, marks)
+		// OpenCode 1.x marks two message blocks; 2.x moves one of the two
+		// breakpoints to the last tool. Either way the turn carries two.
+		toolMarks := 0
+		for _, tool := range last["tools"].([]any) {
+			if _, ok := tool.(map[string]any)["cache_control"]; ok {
+				toolMarks++
+			}
+		}
+		if len(signatures) != 2 || results != 2 || marks+toolMarks != 2 || len(last["tools"].([]any)) != 3 {
+			t.Fatalf("last turn: signatures %v, results %d, breakpoints %d in messages and %d in tools", signatures, results, marks, toolMarks)
 		}
 		for _, sig := range signatures {
 			if !strings.HasPrefix(sig, "fake-signature-") {
@@ -400,6 +408,8 @@ func TestLiveExplorationThroughTheRelay(t *testing.T) {
 		normal := func(p map[string]any) string {
 			b, _ := json.Marshal(p)
 			s := strings.ReplaceAll(string(b), executor.GatewayProvider+"/"+model, "anthropic/"+model)
+			// OpenCode 2.x names the provider ID on a line of its own.
+			s = strings.ReplaceAll(s, "Provider ID: "+executor.GatewayProvider, "Provider ID: anthropic")
 			return perCall.ReplaceAllString(s, "<per-call>")
 		}
 		if a, b := normal(relayedBody), normal(directBody); a != b {
