@@ -1224,6 +1224,9 @@ def check_options_example(validators: dict) -> int:
                "purpose calls belong to the whole-run investigation")
         for entry in section.get("passes") or []:
             ensure(entry["calls"] == sum(1 for c in purposes if c["purpose"] == entry["purpose"]), f"{entry['purpose']} report calls")
+        # The ledger counts the calls under the ceiling: every sent call but the purpose calls.
+        from .report import check_ledger
+        check_ledger(doc)
 
     check_record(rec)
     check_report(rep)
@@ -1254,6 +1257,13 @@ def check_options_example(validators: dict) -> int:
         lambda d: d["code_review"]["review_options"].update(options=["repository_map"]))
     bad("report purpose call outside the investigation", check_report, rep,
         lambda d: next(c for c in d["coverage"]["review_calls"] if c.get("purpose") == "defect_perspectives").update(role="verify"))
+    ceiling_calls = sum(1 for c in rep["coverage"]["review_calls"] if c.get("request_sha256") and c.get("purpose") not in PURPOSE_ORDER)
+    ensure(rep["code_review"]["ledger"]["calls_used"] == ceiling_calls < sum(1 for c in rep["coverage"]["review_calls"] if c.get("request_sha256")),
+           "the example ledger counts exactly the calls under the ceiling and has purpose calls beside them")
+    bad("a ledger below the calls under the ceiling", check_report, rep,
+        lambda d: d["code_review"]["ledger"].update(calls_used=ceiling_calls - 1))
+    bad("a purpose call renamed to hide from the ledger", check_report, rep,
+        lambda d: next(c for c in d["coverage"]["review_calls"] if not c.get("purpose") and c.get("request_sha256")).update(purpose="workflow_selection") or d["code_review"]["ledger"].update(calls_used=ceiling_calls - 1))
     stripped = copy.deepcopy(rep)
     del stripped["coverage"]["ai_review"]["review_options"]
     del stripped["code_review"]["review_options"]

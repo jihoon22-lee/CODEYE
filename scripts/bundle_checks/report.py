@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 from .common import ROOT, ensure, expect_invalid, json_file, source_location
-from .review import document_claim_covers, evidence_document_scope, package_reference_scope
+from .review import PURPOSE_ORDER as PURPOSE_CALLS, document_claim_covers, evidence_document_scope, package_reference_scope
 
 
 def check_plan(plan: dict) -> None:
@@ -894,7 +894,10 @@ def check_ledger(report: dict) -> None:
     scope = tasks["review.scope"]
     ensure(ledger["scope"]["task_status"] == scope["status"] and ledger["scope"].get("reason") == scope["reason"], "Ledger scope differs from its task")
     ensure((ledger["max_calls"] is None) == (ledger["scope"]["result"] != "accepted") and (ledger["modules"] == [] or ledger["max_calls"] is not None), "Ledger budget without its scope artifact")
-    sent = sum(1 for c in report["coverage"].get("review_calls", []) if c.get("request_sha256"))
+    # The calls of the comparison candidates' purpose exchanges are outside the call
+    # ceiling (docs/REVIEW.md#조사-분리와-보충-후보), so the ledger does not count them.
+    sent = sum(1 for c in report["coverage"].get("review_calls", [])
+               if c.get("request_sha256") and c.get("purpose") not in PURPOSE_CALLS)
     ensure(ledger["calls_used"] is None or ledger["calls_used"] >= sent, "Ledger counts fewer calls than the report lists (calls without a request were never sent)")
     ensure(ledger["request_bytes_sent"] in (None, report["code_review"]["request_bytes"]), "Ledger request bytes differ from the code review section")
     ids = [m["module_id"] for m in ledger["modules"]]
