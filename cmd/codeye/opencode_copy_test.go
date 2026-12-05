@@ -12,6 +12,68 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
+// TC-929: a worker of the service checks the copy before every call, not
+// only when its attempt starts: a copy replaced or written in place during
+// the attempt (even with its size and modification time kept) is not run;
+// that call and the later ones run the source with the limitation.
+func TestWorkerChecksTheCopyBeforeEachCall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-in")
+	}
+	base := t.TempDir()
+	state, service := filepath.Join(base, "state"), filepath.Join(base, "service.json")
+	source := filepath.Join(base, "bin", "opencode")
+	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("#!/bin/sh\necho '1.19.6'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(service, []byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"},"agent":{"model":{"name":"opencode/big-pickle","opencode":"`+source+`"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	layout := instance.Layout{Root: state}
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := instance.TakeOpenCodeCopy(t.Context(), layout, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := &instanceModelCaller{settings: localModelSettings(service, state, instance.ModelEnv{Home: filepath.Join(base, "home")})}
+	scratch := filepath.Join(base, "attempt")
+	worker.prepareAttempt(scratch)
+	for range 3 {
+		if got := worker.checked(scratch); got.Executable != rec.Path || got.CopyUnused {
+			t.Fatalf("intact copy: %+v", got)
+		}
+	}
+	// Written in place, same size, modification time set back.
+	info, err := os.Stat(rec.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(rec.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rec.Path, []byte("#!/bin/sh\necho '9.9.99'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(rec.Path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := worker.checked(scratch); got.Executable != source || !got.CopyUnused {
+			t.Fatalf("changed copy: %+v", got)
+		}
+	}
+	// The next attempt resolves again and still does not run it.
+	worker.prepareAttempt(filepath.Join(base, "attempt-2"))
+	if got := worker.checked(filepath.Join(base, "attempt-2")); got.Executable != source || !got.CopyUnused {
+		t.Fatalf("next attempt: %+v", got)
+	}
+}
+
 // TC-929: up and start take the service's copy of OpenCode once, keep it when
 // the configured executable changes (and say so), take a new one only on
 // --refresh-opencode, and fall back to the configured executable with the

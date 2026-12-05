@@ -351,6 +351,24 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 	return use
 }
 
+// VerifyOpenCodeCopy checks that the copy of a kept record still has its
+// recorded SHA-256. The digest is remembered for the file's size, change
+// time and identity, so checking before every call reads the file again
+// only after it changed.
+func VerifyOpenCodeCopy(rec *OpenCodeCopy) error {
+	if rec == nil || rec.Status != OpenCodeCopyKept {
+		return errors.New("no kept copy")
+	}
+	sum, err := fileDigest(rec.Path)
+	switch {
+	case err != nil:
+		return fmt.Errorf("the copy is missing or unreadable: %w", err)
+	case sum != rec.SHA256:
+		return errors.New("the copy no longer matches its recorded SHA-256")
+	}
+	return nil
+}
+
 // OpenCodeSource is the executable the service is configured with
 // (agent.model.opencode) or finds; "" when there is none.
 func OpenCodeSource(cfg *Config, env ModelEnv) string {

@@ -1041,7 +1041,9 @@
                       "provider"
                     ],
                     "properties": {
-                      "reason": false
+                      "reason": false,
+                      "source": true,
+                      "provider": true
                     }
                   },
                   "else": {
@@ -1068,7 +1070,10 @@
                   "then": {
                     "required": [
                       "reason"
-                    ]
+                    ],
+                    "properties": {
+                      "reason": true
+                    }
                   }
                 },
                 {
@@ -1208,7 +1213,10 @@
                       "copy_sha256"
                     ],
                     "properties": {
-                      "reason": false
+                      "reason": false,
+                      "copy_path": true,
+                      "copy_version": true,
+                      "copy_sha256": true
                     }
                   }
                 },
@@ -1227,7 +1235,10 @@
                   "then": {
                     "required": [
                       "reason"
-                    ]
+                    ],
+                    "properties": {
+                      "reason": true
+                    }
                   }
                 }
               ]
