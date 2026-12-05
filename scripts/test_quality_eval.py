@@ -176,6 +176,24 @@ class PlannerTests(unittest.TestCase):
         report.update(requests=0, halted=True)
         self.assertEqual(quality_eval.budget_gate(est, report, 1_000_000, 5), ["relay_halted"])
 
+    def test_cap_continuations_of_opencode_2x_widen_the_upper(self):
+        # OpenCode 2.x sends two continuation requests after a cap stop: the
+        # upper (cost and calls the gate admits on) grows by three, expected not.
+        plan = quality_eval.variant_plan(CORPUS, [CORPUS.by_id["HOLD-GO-06"]] * 5)
+        one, two = quality_eval.estimate(plan), quality_eval.estimate(plan, continuations=2)
+        self.assertEqual(two["upper"]["ledger_microusd"], 3 * one["upper"]["ledger_microusd"])
+        self.assertEqual(two["expected"], one["expected"])
+        self.assertEqual(two["cap_continuations"]["factor"], 3)
+        self.assertNotIn("cap_continuations", one)
+        with tempfile.TemporaryDirectory() as tmp:
+            for answer, want in (("1.19.6", 0), ("opencode v2.4.5", 2), ("opencode v3.0.0", 2), ("not a release", 2)):
+                exe = Path(tmp) / "opencode"
+                exe.write_text(f"#!/bin/sh\necho '{answer}'\n")
+                exe.chmod(0o755)
+                self.assertEqual(quality_eval.opencode_continuations(str(exe)), want, answer)
+            self.assertEqual(quality_eval.opencode_continuations(None), 0)
+            self.assertEqual(quality_eval.opencode_continuations(str(Path(tmp) / "missing")), 2)
+
     def test_history_from_a_batch(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = [{"case": "HOLD-GO-06", "variant": "before",

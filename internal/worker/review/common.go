@@ -53,7 +53,7 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 		return result(domain.TaskCancelled, reply.Reason)
 	case "model_timeout", opencode.ReasonVersionTimeout:
 		return result(domain.TaskTimedOut, reply.Reason)
-	case "model_not_configured", "opencode_version_unsupported", opencode.ReasonCredentialUnavailable:
+	case "model_not_configured", "opencode_version_unsupported", opencode.ReasonCredentialUnavailable, opencode.ReasonSystemConfigPresent:
 		return result(domain.TaskUnsupported, reply.Reason)
 	case "policy_blocked":
 		return result(domain.TaskSkippedPolicy, reply.Reason)

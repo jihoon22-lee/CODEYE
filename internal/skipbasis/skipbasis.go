@@ -211,6 +211,7 @@ var Denied = map[string]string{
 	"execution_unsupported":          "the containment failed to start",
 	"policy_blocked":                 "the model's own reply",
 	"opencode_version_unsupported":   "the model executable's version answer",
+	"opencode_system_config_present": "a system-wide OpenCode configuration of the moment",
 	"model_endpoint_not_configured":  "an offline endpoint check of the moment",
 	"go_packages_unavailable":        "go list may have loaded fewer packages for want of modules",
 	"dependency_unavailable":         "a module download, or a missing module the recorded inputs do not explain (go_modules_not_cached is the repeatable case)",

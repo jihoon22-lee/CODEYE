@@ -512,8 +512,14 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	reply.Version = release
 	major := releaseMajor(release)
+	if _, present := SystemConfig(major); present {
+		// The managed profile's tool block would not be the last word.
+		reply.Reason = ReasonSystemConfigPresent
+		return
+	}
 	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)
 	if major >= serverGeneration {
+		spec.OpenCodeServerGeneration = true
 		env := map[string]string{serverLogLevel: "ERROR"}
 		maps.Copy(env, spec.Env)
 		spec.Env = env

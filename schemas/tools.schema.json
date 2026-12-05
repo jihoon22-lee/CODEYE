@@ -152,7 +152,8 @@
             "uniqueItems": true,
             "items": {
               "enum": [
-                "tool_version_untested"
+                "tool_version_untested",
+                "opencode_system_config_present"
               ]
             }
           },

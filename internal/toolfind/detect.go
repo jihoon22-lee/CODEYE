@@ -257,6 +257,7 @@ type outcome struct {
 	tested  bool
 	series  string
 	reason  string
+	notes   []string
 }
 
 // validate runs the agent's own validation of path as the tool name.
@@ -296,7 +297,13 @@ func (d *detector) validate(name string, sp spec, path string) outcome {
 		if !ok {
 			return outcome{reason: "version output not recognized"}
 		}
-		return outcome{ok: true, version: release, tested: opencode.VersionTested(release), series: opencode.TestedVersionList()}
+		out := outcome{ok: true, version: release, tested: opencode.VersionTested(release), series: opencode.TestedVersionList()}
+		if _, present := opencode.SystemConfigFor(release); present {
+			// The executable works, but no model call is made through it
+			// (docs/REVIEW.md#opencode-2x).
+			out.notes = []string{NoteOpenCodeSystemConfig}
+		}
+		return out
 	}
 	if out, ok := d.validateManager(name, path); ok {
 		return out
@@ -421,7 +428,7 @@ func (d *detector) detect(name string) Tool {
 			t.Tried = append(t.Tried, Rejected{Path: tilde(d.env.Home, c.path), Reason: out.reason})
 			continue
 		}
-		found := Tool{Name: name, Status: Found, Path: c.path, Version: out.version, VersionTested: out.tested, TestedSeries: out.series, Source: c.source}
+		found := Tool{Name: name, Status: Found, Path: c.path, Version: out.version, VersionTested: out.tested, TestedSeries: out.series, Source: c.source, Notes: out.notes}
 		if real, err := filepath.EvalSymlinks(c.path); err == nil && real != c.path {
 			found.ResolvedPath = real
 		}
@@ -437,9 +444,8 @@ func (d *detector) detect(name string) Tool {
 		chosen = untested
 	}
 	if chosen != nil {
-		chosen.Notes = nil
 		if !chosen.VersionTested {
-			chosen.Notes = []string{NoteVersionUntested}
+			chosen.Notes = append([]string{NoteVersionUntested}, chosen.Notes...)
 		}
 		chosen.Tried = t.Tried
 		return *chosen

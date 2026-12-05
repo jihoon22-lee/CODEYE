@@ -88,6 +88,26 @@ func detectedTools(found ...string) func(context.Context) toolfind.Result {
 	}
 }
 
+// An OpenCode executable noted for a system-wide OpenCode configuration is
+// reported unavailable for model calls with that reason, without making the
+// exit code 1 even when the configuration names it.
+func TestOpenCodeUnderSystemConfigIsReported(t *testing.T) {
+	detect := func(ctx context.Context) toolfind.Result {
+		res := detectedTools("opencode", "ruff")(ctx)
+		for i := range res.Tools {
+			if res.Tools[i].Name == "opencode" {
+				res.Tools[i].Version, res.Tools[i].Notes = "2.4.5", []string{toolfind.NoteOpenCodeSystemConfig}
+				res.Tools[i].Source = toolfind.SourceConfig
+			}
+		}
+		return res
+	}
+	report := Collect(context.Background(), Options{WorkDir: t.TempDir(), Timeout: time.Second, Detect: detect}, &fakeRunner{result: Result{Reason: "executable_missing"}})
+	if c := checkOf(t, report, "opencode_cli"); c.Status != "unavailable" || c.Reason != toolfind.NoteOpenCodeSystemConfig || c.Blocking || c.Version != "2.4.5" {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func checkOf(t *testing.T, r Report, id string) Check {
 	t.Helper()
 	for _, c := range r.Checks {

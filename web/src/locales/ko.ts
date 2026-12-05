@@ -969,6 +969,7 @@ export const ko = {
           model_unavailable: 'OpenCode 또는 모델 공급자에 연결하지 못했습니다. 서버에서 모델 주소와 실행 파일을 확인하세요.',
           opencode_version_timeout: 'OpenCode 실행 파일이 제시간에 응답하지 않았습니다. 서비스 계정에서 실행되는지 확인하세요.',
           opencode_version_unsupported: '지정한 파일에서 OpenCode 버전을 확인하지 못했습니다. 실행 파일 경로를 확인하세요.',
+          opencode_system_config_present: '서비스 머신에 OpenCode 시스템 설정 디렉터리(/etc/opencode 등)가 있어 AI 검토를 호출하지 않았습니다. 그 디렉터리를 지우거나 옮기고, 그럴 수 없으면 OpenCode 1.19.x 실행 파일을 지정하세요.',
         } as Record<string, string>,
         probeHelp: '저장한 설정으로 모델에 짧은 요청을 보냅니다. 공급자에 따라 비용이 들 수 있습니다.',
         unsaved: '저장하지 않은 변경이 있습니다. 저장 후 연결을 확인할 수 있습니다.',

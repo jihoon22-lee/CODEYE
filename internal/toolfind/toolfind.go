@@ -57,6 +57,12 @@ const (
 // the tested series.
 const NoteVersionUntested = "tool_version_untested"
 
+// NoteOpenCodeSystemConfig is recorded for an OpenCode executable whose
+// calls would run under a system-wide OpenCode configuration CODEYE cannot
+// turn off (opencode.ReasonSystemConfigPresent): model calls through it are
+// not made.
+const NoteOpenCodeSystemConfig = "opencode_system_config_present"
+
 // Rejected is a candidate that exists but failed validation.
 type Rejected struct {
 	Path   string `json:"path"`

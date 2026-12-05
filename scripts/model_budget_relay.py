@@ -173,7 +173,16 @@ FRONT_FIELDS = frozenset({"model", "max_tokens", "messages", "system", "tools", 
 # thinking.block_binding (a 400 without it) and the second with tools. Any
 # other beta (one may change billing or behaviour) is refused.
 BLOCK_BINDING_BETA = "thinking-binding-controls-2026-08-01"
-ALLOWED_BETAS = (BLOCK_BINDING_BETA, "structured-outputs-2025-11-13")
+# OpenCode 2.x also sends interleaved-thinking on every request (measured with
+# 2.4.5). With adaptive thinking, the only thinking the front accepts, the API
+# interleaves thinking between tool calls on its own and the header changes
+# nothing: max_tokens still bounds the whole reply (thinking included in
+# output_tokens), the stream carries the same thinking blocks the front
+# already reads, and stop_reason max_tokens is the same stop. The header is
+# accepted only beside adaptive thinking; with manual budget_tokens it would
+# let thinking span the turn, and the front refuses that thinking anyway.
+INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14"
+ALLOWED_BETAS = (BLOCK_BINDING_BETA, "structured-outputs-2025-11-13", INTERLEAVED_THINKING_BETA)
 # OpenCode names its session on every request; one product call is one
 # session, so it identifies the conversation.
 CONVERSATION_HEADER = "X-Opencode-Session-Id"
@@ -1229,6 +1238,8 @@ def prepare_front(raw: bytes, request, headers, model: str, max_input_bytes: int
             if not isinstance(binding, dict) or set(binding) != {"prefix_mismatch_behavior"} \
                     or binding["prefix_mismatch_behavior"] != "drop_block" or BLOCK_BINDING_BETA not in betas:
                 raise _front_reject("unsupported_thinking")
+    elif INTERLEAVED_THINKING_BETA in betas:
+        raise _front_reject("unsupported_thinking", where="anthropic-beta", names=[INTERLEAVED_THINKING_BETA])
     choice = request.get("tool_choice")
     if choice is not None and (not isinstance(choice, dict) or choice.get("type") != "auto"
                                or set(choice) - {"type", "disable_parallel_tool_use"}):

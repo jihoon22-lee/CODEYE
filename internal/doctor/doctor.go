@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,6 +167,12 @@ func toolCheck(id string, res toolfind.Result, name string, explicit bool) Check
 		c.Reason = "invalid_executable"
 	}
 	c.Blocking = explicit && c.Status != "available"
+	if ok && t.Status == toolfind.Found && slices.Contains(t.Notes, toolfind.NoteOpenCodeSystemConfig) {
+		// The executable works; model calls through it are not made while a
+		// system-wide OpenCode configuration is present. Static analysis is
+		// unaffected, so this does not block.
+		c.Status, c.Reason, c.Blocking = "unavailable", toolfind.NoteOpenCodeSystemConfig, false
+	}
 	return c
 }
 

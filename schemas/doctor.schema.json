@@ -125,7 +125,8 @@
               "configured_tools_usable",
               "configured_tool_unusable",
               "compile_db_generation_ready",
-              "build_tools_missing"
+              "build_tools_missing",
+              "opencode_system_config_present"
             ]
           },
           "version": {

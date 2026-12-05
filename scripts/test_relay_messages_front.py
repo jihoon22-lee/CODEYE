@@ -675,6 +675,41 @@ class EffortTests(FrontCase):
         self.assertEqual((reserve["effort"], reserve["effort_source"]), ("xhigh", "client"))
 
 
+class ServerGenerationTests(FrontCase):
+    """OpenCode 2.x's Anthropic requests (measured with 2.4.5): the
+    interleaved-thinking beta beside the binding beta, no structured-outputs
+    beta, no tool_choice, no eager_input_streaming on the tools."""
+
+    BETAS_2X = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
+
+    def second_generation_request(self):
+        body = first_request(tools=[{k: v for k, v in t.items() if k != "eager_input_streaming"} for t in TOOLS])
+        del body["tool_choice"]
+        return body
+
+    def test_a_2x_turn_is_reserved_forwarded_and_settled_like_any_other(self):
+        body = self.second_generation_request()
+        (status, _, raw), sent = self.post(body, {"anthropic-beta": self.BETAS_2X})
+        self.assertEqual(status, 200, raw)
+        forwarded = sorted(self.dump.glob("*.json"))[-1]
+        self.assertEqual(json.loads(forwarded.read_text()), json.loads(sent))
+        headers = json.loads(forwarded.with_suffix(".headers").read_text())
+        self.assertEqual(headers["anthropic-beta"], self.BETAS_2X)
+        reserve, settle = self.records("reserve")[-1], self.records("settle")[-1]
+        self.assertEqual(reserve["output_cap"], body["max_tokens"])
+        # The charge never exceeds what was reserved.
+        self.assertEqual(settle["status"], "ok")
+        self.assertLessEqual(settle["charged_microusd"], reserve["reserved_microusd"])
+
+    def test_the_interleaved_beta_without_adaptive_thinking_is_refused(self):
+        body = self.second_generation_request()
+        del body["thinking"]
+        (status, _, error), _ = self.post(body, {"anthropic-beta": "interleaved-thinking-2025-05-14"})
+        self.assertEqual((status, json.loads(error)["error"]["code"]), (400, "unsupported_thinking"))
+        self.assertEqual(self.records("rejected")[-1]["detail"], {"where": "anthropic-beta", "names": ["interleaved-thinking-2025-05-14"]})
+        self.assertEqual(self.records("reserve"), [])
+
+
 class ReplayedOutputTests(FrontCase):
     def test_a_later_turn_reserves_for_the_output_it_replays(self):
         body = first_request()

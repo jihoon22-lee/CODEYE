@@ -288,7 +288,7 @@ func ValidBaseURL(s string) bool {
 // timeout is the call's wall-clock limit (Spec.Timeout). tools, when set,
 // offers the platform's codeye_* tools and only them: every other tool stays
 // off and denied, and the model entry declares tool calls.
-func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, tools *ToolEndpoint) map[string]string {
+func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, tools *ToolEndpoint, serverGeneration bool) map[string]string {
 	provider, name, _ := strings.Cut(model, "/")
 	// OpenCode aborts a provider request that gets no response headers, or
 	// no next stream chunk, within headerTimeout or chunkTimeout (300,000 ms
@@ -384,6 +384,22 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		}
 		settings["provider"] = map[string]any{provider: block}
 	}
+	if serverGeneration {
+		// OpenCode 2.x asks loopback ports 11434, 1234 and 8000 at start
+		// whether a local model server runs there. An empty baseURL for
+		// those providers turns the lookups off (observed with strace on
+		// 2.4.5); the selected provider keeps its own entry.
+		blocks, _ := settings["provider"].(map[string]any)
+		if blocks == nil {
+			blocks = map[string]any{}
+		}
+		for _, local := range LocalDiscoveryProviders {
+			if local != provider {
+				blocks[local] = map[string]any{"options": map[string]any{"baseURL": ""}}
+			}
+		}
+		settings["provider"] = blocks
+	}
 	data, _ := json.Marshal(settings)
 	env := map[string]string{
 		"OPENCODE_CONFIG_CONTENT": string(data), "DO_NOT_TRACK": "1",
@@ -405,6 +421,15 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 	}
 	return env
 }
+
+// LocalDiscoveryProviders are the providers whose local servers OpenCode
+// 2.x looks for on loopback at start (ollama 11434, lmstudio 1234, vllm 8000).
+var LocalDiscoveryProviders = []string{"ollama", "lmstudio", "vllm"}
+
+// ManagedConfigDirEnv is OpenCode 1.x's variable for its system
+// configuration directory; the managed environment points it at a
+// directory that does not exist. 2.x does not read it.
+const ManagedConfigDirEnv = "OPENCODE_TEST_MANAGED_CONFIG_DIR"
 
 // OpenCodeOutputTokenMax is the largest output cap OpenCode 1.19.6 sends
 // unless OutputTokenMaxEnv raises it: a request carries min(the model's
@@ -439,13 +464,13 @@ func DeclaredOutputCap(p *ModelProvider) int {
 // through p with this timeout runs with. It holds p's key: callers use it
 // in tests and never log or record it.
 func ManagedProfile(model string, p *ModelProvider, timeout time.Duration) string {
-	return managedOpenCodeEnv(model, p, timeout, nil)["OPENCODE_CONFIG_CONTENT"]
+	return managedOpenCodeEnv(model, p, timeout, nil, false)["OPENCODE_CONFIG_CONTENT"]
 }
 
 // ManagedExploreProfile is ManagedProfile of an exploring call through the
 // tool endpoint t; it holds the endpoint's token as well.
 func ManagedExploreProfile(model string, p *ModelProvider, timeout time.Duration, t *ToolEndpoint) string {
-	return managedOpenCodeEnv(model, p, timeout, t)["OPENCODE_CONFIG_CONTENT"]
+	return managedOpenCodeEnv(model, p, timeout, t, false)["OPENCODE_CONFIG_CONTENT"]
 }
 
 func withWaits(options, waits map[string]any) map[string]any {

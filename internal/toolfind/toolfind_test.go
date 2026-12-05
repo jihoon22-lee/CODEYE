@@ -332,6 +332,38 @@ func TestDetectVersionHandling(t *testing.T) {
 	}
 }
 
+// An OpenCode 2.x executable under a system-wide OpenCode configuration is
+// found and usable, with the note that model calls are not made through it;
+// the table says what to do. A 1.x executable has no such note.
+func TestDetectOpenCodeUnderSystemConfig(t *testing.T) {
+	etc := filepath.Join(t.TempDir(), "etc-opencode")
+	if err := os.MkdirAll(etc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(etc, "opencode.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved := opencode.SystemConfigPlaces
+	opencode.SystemConfigPlaces = func() (string, []string) { return etc, nil }
+	t.Cleanup(func() { opencode.SystemConfigPlaces = saved })
+	for answer, noted := range map[string]bool{"opencode v2.4.5": true, "1.19.6": false} {
+		tr := newTree(t)
+		script(t, filepath.Join(tr.pathDir(t, "a"), "opencode"), answer)
+		res := detect(t, tr, Explicit{})
+		o := mustTool(t, res, "opencode")
+		if o.Status != Found || slices.Contains(o.Notes, NoteOpenCodeSystemConfig) != noted {
+			t.Fatalf("%s: %+v", answer, o)
+		}
+		var table strings.Builder
+		if err := WriteTable(&table, res, tr.home); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(table.String(), "system OpenCode configuration present") != noted {
+			t.Fatalf("%s: %s", answer, table.String())
+		}
+	}
+}
+
 // The rustup proxy is never taken: with only the proxy on PATH cargo is
 // unusable and says why; a toolchain directory is taken over the proxy even
 // when the proxy comes first on PATH.
