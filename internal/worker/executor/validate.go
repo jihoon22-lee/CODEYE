@@ -260,8 +260,8 @@ var sensitivePrefixes = []string{"AWS_", "AZURE_", "CODEYE_DB", "ANTHROPIC_", "O
 
 // switchEnv are flags under a sensitive prefix that carry no secret: the
 // native OpenCode version probe (codeye tools) turns OpenCode's self-update
-// off.
-var switchEnv = map[string]bool{"OPENCODE_DISABLE_AUTOUPDATE": true}
+// off, and a call through OpenCode 2.x sets its private server's log level.
+var switchEnv = map[string]bool{"OPENCODE_DISABLE_AUTOUPDATE": true, "OPENCODE_LOG_LEVEL": true}
 
 func isSensitiveEnv(key string) bool {
 	k := strings.ToUpper(key)

@@ -167,3 +167,17 @@ func TestNativeProviderProfileKeepsIsolationAndMasksHeaders(t *testing.T) {
 		t.Fatalf("native timeouts %v", o)
 	}
 }
+
+// The OpenCode switches a call may set carry no secret: the self-update
+// switch and the log level of 2.x's private server. Every other OPENCODE_
+// variable still counts as a credential (the managed profile sets its own).
+func TestOpenCodeSwitchesAreNotCredentials(t *testing.T) {
+	for key, sensitive := range map[string]bool{
+		"OPENCODE_DISABLE_AUTOUPDATE": false, "OPENCODE_LOG_LEVEL": false, "opencode_log_level": false,
+		"OPENCODE_CONFIG_CONTENT": true, "OPENCODE_SERVER_PASSWORD": true, "OPENCODE_PASSWORD": true, "OPENCODE_API_KEY": true,
+	} {
+		if got := isSensitiveEnv(key); got != sensitive {
+			t.Errorf("%s: sensitive %v, want %v", key, got, sensitive)
+		}
+	}
+}

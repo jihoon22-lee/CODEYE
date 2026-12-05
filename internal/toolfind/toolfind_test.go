@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 // The fake tool trees below are shell scripts that answer their version
@@ -305,7 +307,13 @@ func TestDetectVersionHandling(t *testing.T) {
 	script(t, filepath.Join(b, "cppcheck"), versionOutputs["cppcheck"])
 	// gitleaks: only garbage.
 	script(t, filepath.Join(a, "gitleaks"), "dev build")
+	// opencode: 2.x names the program before the release; the release is
+	// what counts.
+	script(t, filepath.Join(a, "opencode"), "opencode v2.4.5")
 	res := detect(t, tr, Explicit{})
+	if o := mustTool(t, res, "opencode"); o.Status != Found || o.Version != "2.4.5" || o.VersionTested != opencode.VersionTested("2.4.5") {
+		t.Errorf("opencode %+v", o)
+	}
 	if r := mustTool(t, res, "ruff"); r.Status != Found || r.Path != filepath.Join(b, "ruff") || r.Version != "0.16.3" || !r.VersionTested || len(r.Notes) != 0 {
 		t.Errorf("ruff %+v", r)
 	}

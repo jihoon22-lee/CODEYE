@@ -292,11 +292,11 @@ func (d *detector) validate(name string, sp spec, path string) outcome {
 		if err != "" {
 			return outcome{reason: err}
 		}
-		m := plainVersion.FindStringSubmatch(v)
-		if m == nil {
+		release, ok := opencode.ParseVersion(v)
+		if !ok {
 			return outcome{reason: "version output not recognized"}
 		}
-		return outcome{ok: true, version: m[1], tested: opencode.VersionTested(m[1]), series: opencode.TestedVersionList()}
+		return outcome{ok: true, version: release, tested: opencode.VersionTested(release), series: opencode.TestedVersionList()}
 	}
 	if out, ok := d.validateManager(name, path); ok {
 		return out
@@ -342,9 +342,8 @@ func shortVersion(v string) string {
 }
 
 var (
-	gitVersion   = regexp.MustCompile(`^git version ([0-9]+\.[0-9]+(?:\.[0-9]+)?)`)
-	ghVersion    = regexp.MustCompile(`^gh version ([0-9]+\.[0-9]+\.[0-9]+)`)
-	plainVersion = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+)$`)
+	gitVersion = regexp.MustCompile(`^git version ([0-9]+\.[0-9]+(?:\.[0-9]+)?)`)
+	ghVersion  = regexp.MustCompile(`^gh version ([0-9]+\.[0-9]+\.[0-9]+)`)
 )
 
 // version runs `<exe> args` and returns the trimmed first output line.

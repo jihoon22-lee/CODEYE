@@ -437,7 +437,12 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 						cap = v
 					}
 				}
-				if role == "investigate" && cap != float64(24000) {
+				// OpenCode 2.x sends no cap to OpenAI; the call says so.
+				omitted := releaseMajor(reply.Version) >= serverGeneration && c.name == "openai"
+				switch {
+				case role == "investigate" && omitted && (cap != nil || reply.OutputCap != 0 || !reply.SettingNotApplied):
+					t.Fatalf("investigate sent output cap %v, declared %d, setting not applied %v", cap, reply.OutputCap, reply.SettingNotApplied)
+				case role == "investigate" && !omitted && (cap != float64(24000) || reply.OutputCap != 24000):
 					t.Fatalf("investigate sent output cap %v, want the role's 24000", cap)
 				}
 				switch {
@@ -568,6 +573,13 @@ func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 				if reply.Reason != "" && reply.Reason != "model_output_invalid" {
 					t.Fatalf("%s (cleanup %s)", reply.Reason, reply.Cleanup)
 				}
+				if releaseMajor(reply.Version) >= serverGeneration && name == "openai" {
+					// OpenCode 2.x sends no cap to OpenAI; the call says so.
+					if got := sent(latest(t)); got != nil || reply.OutputCap != 0 || !reply.SettingNotApplied {
+						t.Fatalf("sent output cap %v, declared %d, setting not applied %v", got, reply.OutputCap, reply.SettingNotApplied)
+					}
+					return
+				}
 				if got := sent(latest(t)); got != float64(c.want) || reply.OutputCap != c.want {
 					t.Fatalf("sent output cap %v, declared %d, want %d", got, reply.OutputCap, c.want)
 				}
@@ -613,6 +625,10 @@ func TestLiveCapStopIsTold(t *testing.T) {
 			want, _ := cfg.RoleLimits("investigate")
 			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "investigate", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
 			reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+			if releaseMajor(reply.Version) >= serverGeneration && cfg.Provider() == "openai" {
+				// OpenCode 2.x sends OpenAI no cap: the provider's own stopped it.
+				want = 0
+			}
 			if reply.Reason != "model_output_incomplete" || !reply.OutputCapReached || reply.OutputCap != want || reply.Output != nil {
 				t.Fatalf("reason %q, cap reached %v, cap %d (want %d), cleanup %s", reply.Reason, reply.OutputCapReached, reply.OutputCap, want, reply.Cleanup)
 			}

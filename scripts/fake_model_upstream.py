@@ -171,8 +171,10 @@ import threading
 import time
 from pathlib import Path
 
-# OpenCode sends the attached identity file as a Read tool result ("1: <proof>") before the prompt.
+# OpenCode 1.x sends the attached identity file as a Read tool result ("1: <proof>") before the prompt;
+# 2.x appends it to the prompt text as a file block after the review input.
 PROOF = re.compile(r"^1: ([0-9a-f]{64})$", re.M)
+PROOF_BLOCK = re.compile(r'^<file name="identity\.txt">\n([0-9a-f]{64})\n', re.M)
 REVIEW_INPUT = re.compile(r"<review-input>\n(.*)\n</review-input>", re.S)
 ROLE = re.compile(r"^Role: ([a-z]+)$", re.M)
 CODE_SUFFIX = re.compile(r"\.(go|py|pyi|js|jsx|mjs|cjs|ts|tsx|mts|cts|rs|c|cc|cpp|cxx|h|hh|hpp|hxx)$")
@@ -746,6 +748,9 @@ def read_prompt(payload: dict) -> tuple[str, object, str]:
             review_input = None
     head = prompt[:found.start()] if found else prompt
     proofs = PROOF.findall(head)
+    if not proofs and match:
+        # Only after the review input: the input itself may quote such a block.
+        proofs = PROOF_BLOCK.findall(prompt[match.end():])
     return role, review_input, proofs[-1] if proofs else ""
 
 
@@ -1134,7 +1139,11 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
             return
 
         def do_POST(self):
-            api = {"/v1/responses": "responses", "/v1/messages": "messages"}.get(self.path)
+            # OpenCode 2.x asks Anthropic for /v1/messages?beta=true; the query names no other API.
+            path, _, query = self.path.partition("?")
+            api = {"/v1/responses": "responses", "/v1/messages": "messages"}.get(path)
+            if query not in ("", "beta=true"):
+                api = None
             if self.client_address[0] != "127.0.0.1" or api is None:
                 self.send_error(404)
                 return
