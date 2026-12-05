@@ -212,6 +212,18 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 - 설정에는 DB URL이나 토큰을 쓰지 않는다. external 모드의 DB 연결은 실행할 때의 환경변수 `CODEYE_DATABASE_URL`만 쓰고, `codeye` 프로세스 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드의 비밀번호는 상태 디렉터리의 `postgres/password`에만 있다.
 - Git 저장소는 프로젝트로 등록한다(`codeye up https://github.com/OWNER/REPO` 또는 화면). 비공개 저장소는 승인된 호스트와 플랫폼 계정을 설정한다. [Git 연결](GITHUB.md)
 - 모델 API 키는 설정 파일에 쓰지 않는다. `<state_dir>/secrets/model.json`(0600, 디렉터리 `secrets/` 0700)이나 `agent.model.credential_file`, 사용자의 OpenCode `auth.json`에서 워커가 모델을 호출할 때마다 읽는다. 에이전트 인자에는 키 파일 경로만 있다. 백업은 산출물과 DB만 담으므로 키 파일은 백업에 들어가지 않는다. 복원한 설치에서는 키를 다시 둔다(`codeye up`).
+- OpenCode 2.x는 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. 2.x의 `opencode auth`로 넣은 키는 CODEYE가 찾지 못하므로 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다([모델 설정](REVIEW.md#모델-설정)).
+
+### OpenCode 판 고정
+
+CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 실행을 막지는 않으므로 실행 파일이 바뀌면 다음 분석이 다른 판으로 돈다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)).
+
+- **바뀌는 경로.** CODEYE의 실행은 자동 갱신을 끈다(관리 설정 `autoupdate: false`, `OPENCODE_DISABLE_AUTOUPDATE=1`). 같은 실행 파일을 사용자가 자기 설정으로 쓰면(`opencode`, `opencode serve`, `opencode upgrade`) OpenCode 기본값대로 그 파일이 새 판으로 바뀐다. 기본 위치 `~/.opencode/bin/opencode`가 그런 파일이다.
+- **고정하는 법.** 시험한 판의 실행 파일을 서비스 계정만 쓰는 위치에 복사하고(예: `<state_dir>` 밖의 서비스 전용 디렉터리, 쓰기 권한은 서비스 계정만) `agent.model.opencode`에 그 절대 경로를 적는다. 사용자가 OpenCode를 갱신해도 이 사본은 바뀌지 않는다. `codeye tools`·`codeye doctor`가 쓰는 판과 시험 여부를 보이고, `codeye model probe`가 같은 줄을 보인다.
+- **판을 올릴 때.** 새 사본을 다른 경로에 두고 `codeye model probe --executable 새경로 --model PROVIDER/MODEL [--credential-file PATH]`로 확인한 뒤 `agent.model.opencode`를 바꾼다. 문제가 있으면 이전 경로로 되돌린다.
+- **시스템 설정 디렉터리.** OpenCode는 1.x·2.x 모두 Linux에서 `/etc/opencode`의 설정을 CODEYE의 관리 설정보다 나중에 적용하고, 2.x는 그 안의 `plugin/`도 실행한다. 거기서 도구 권한을 열면 모델 호출의 도구 차단이 풀린다. 서비스 머신에는 이 디렉터리를 두지 않는다. CODEYE는 지금 이 디렉터리를 검사하지 않는다.
+- **로컬 모델 서버 조회.** OpenCode 2.x는 시작할 때 127.0.0.1의 11434·1234·8000 포트에 로컬 모델 서버가 있는지 묻는다. 머신 밖으로 나가는 연결은 아니다.
+- **제안(구현하지 않음).** 서비스가 시험한 판의 사본을 `<state_dir>` 아래에 스스로 두고(해시 확인), 설정이 없으면 그 사본을 쓰게 할 수 있다. 사용자 갱신과 서비스가 완전히 갈라진다. 소유자가 정하면 만든다.
 
 ## up, open, start, stop, status
 
@@ -740,7 +752,7 @@ python3 scripts/offline_pack.py check-web web/dist
 - 관리형 서비스는 시작할 때 controller에 오프라인 Git 호스트와 CA를 전달한다. 화면용 설정 요약 파일을 읽지 못해도 이 정책을 적용한다. 기존 큐에서 허용되지 않은 호스트의 새 Git 확보는 기다리며, 이미 보관한 스냅샷은 원격 확보 없이 다시 사용할 수 있다.
 - 도구 탐지는 원래 이 머신의 파일과 `--version` 실행만 한다. 오프라인 모드와 관계없이 네트워크를 쓰지 않는다.
 - CODEYE에는 telemetry·업데이트 확인·원격 규칙 다운로드가 없다. 웹 화면도 외부를 부르지 않는다.
-- OpenCode(1.19.5)는 플러그인을 꺼도 시작할 때마다 npm 레지스트리에 `GET /@opencode-ai%2fplugin`을 보낸다(측정). CODEYE는 OpenCode 실행 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 이 요청을 loopback의 닫힌 포트로 보낸다. 요청은 즉시 실패하고 검토는 계속된다. 오프라인이 아닐 때도 같다. 그 밖에 OpenCode가 하는 일은 아래 측정 범위만 안다. 자동 업데이트·모델 목록 받기·공유·기본 플러그인은 원래 끈다([검토](REVIEW.md)).
+- OpenCode(1.19.5)는 플러그인을 꺼도 시작할 때마다 npm 레지스트리에 `GET /@opencode-ai%2fplugin`을 보낸다(측정. 2.4.5는 보내지 않았다). CODEYE는 OpenCode 실행 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 이 요청을 loopback의 닫힌 포트로 보낸다. 요청은 즉시 실패하고 검토는 계속된다. 오프라인이 아닐 때도 같다. 그 밖에 OpenCode가 하는 일은 아래 측정 범위만 안다. 자동 업데이트·모델 목록 받기·공유·기본 플러그인은 원래 끈다([검토](REVIEW.md)).
 - **여전히 나갈 수 있는 것.** 저장소 코드 실행이 허가된 프로젝트의 build script·proc macro·설정 프로그램(Native 실행이라 OS 수준으로 막지 않는다), ESLint 설정이 불러오는 plugin이 스스로 하는 접속, 운영자가 설정한 미러·endpoint·Git 호스트. 확실히 막으려면 OS 방화벽이나 네트워크 정책을 둔다.
 
 ### 미러

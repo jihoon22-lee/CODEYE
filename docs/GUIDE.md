@@ -313,6 +313,8 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 
 `codeye up`은 `~/.opencode/bin/opencode`와 PATH에서 OpenCode를 찾는다. 온라인 설치에서 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` 또는 `OPENCODE_API_KEY`를 환경에 설정하고 `codeye up`을 실행하면 `<state_dir>/secrets/model.json`에 키를 저장한다(권한 `0600`). 이전에 확인한 모델 설정과 달라지면 연결을 한 번 확인한다. `codeye model probe`로 다시 확인할 수 있다. [인증 파일과 OpenAI 호환 서버](REVIEW.md#모델-설정)
 
+CODEYE는 OpenCode 1.19.5·1.19.6으로 시험했다. 2.x(2.4.5에서 확인)도 실행하지만 보고서에 시험하지 않은 판이라는 한계(`opencode_version_untested`)가 남고, 요청 모양과 비용이 1.x와 다르다. OpenCode 2.x의 `opencode auth`로 넣은 키는 CODEYE가 찾지 못하므로 키는 환경변수나 인증 파일로 준다. 사용자가 같은 OpenCode를 쓰면 그 실행 파일이 스스로 새 판으로 바뀔 수 있다. 판을 고정하려면 시험한 판을 서비스 전용 경로에 복사해 지정한다([OpenCode 판 고정](OPERATIONS.md#opencode-판-고정)).
+
 
 ## 모델 검토 설정
 
