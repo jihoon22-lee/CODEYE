@@ -123,10 +123,7 @@ func TidyOpenCodeCopies(l Layout) {
 			continue
 		}
 		path := filepath.Join(bin, e.Name())
-		_ = filepath.WalkDir(path, func(p string, _ fs.DirEntry, _ error) error {
-			_ = os.Chmod(p, 0o700)
-			return nil
-		})
+		makeWritable(path)
 		_ = os.RemoveAll(path)
 	}
 }
@@ -279,13 +276,19 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	// nothing usable (a take that stopped, a copy changed from outside): it
 	// is not kept, so a failed take records that calls run the source.
 	keepPrev := prev != nil && prev.Status == OpenCodeCopyKept && VerifyOpenCodeCopy(prev) == nil
+	// Such a record still says which release the service was pinned to: a
+	// failed take does not overwrite it, so a later take can tell whether the
+	// source is still those bytes (OpenCodeSourceIsRecorded).
+	pinned := prev != nil && prev.Status == OpenCodeCopyKept
 	rec := &OpenCodeCopy{Status: OpenCodeCopyFailed, SourcePath: source, TakenAt: time.Now().UTC()}
 	fail := func(reason string, err error) (*OpenCodeCopy, error) {
 		if keepPrev {
 			return prev, fmt.Errorf("%s (the copy in use is kept): %w", reason, err)
 		}
 		rec.Reason = reason
-		_ = writeOpenCodeCopyRecord(l, rec)
+		if !pinned {
+			_ = writeOpenCodeCopyRecord(l, rec)
+		}
 		return rec, fmt.Errorf("%s: %w", reason, err)
 	}
 	if !filepath.IsAbs(source) {
@@ -368,7 +371,7 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 		return fail("the copy does not match the source", errors.New("digest differs"))
 	}
 	dest := l.openCodeCopyPath(source, sum)
-	same := keepPrev && filepath.Clean(prev.Path) == filepath.Clean(dest)
+	same := keepPrev && prev.SHA256 == sum && filepath.Clean(prev.Path) == filepath.Clean(dest)
 	// The copy in use has this digest too (under another file name): its
 	// folder is not cleared, only the new file is added to it.
 	sharedDir := keepPrev && !same && filepath.Clean(filepath.Dir(prev.Path)) == filepath.Clean(filepath.Dir(dest))
@@ -418,11 +421,20 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 
 // clearDir removes dir and what it holds, copies being read-only.
 func clearDir(dir string) {
-	_ = filepath.WalkDir(dir, func(p string, _ fs.DirEntry, _ error) error {
-		_ = os.Chmod(p, 0o700)
+	makeWritable(dir)
+	_ = os.RemoveAll(dir)
+}
+
+// makeWritable lets what lies under path be removed (copies are read-only).
+// Only directories and regular files are changed: a symbolic link, which
+// chmod would follow to whatever it names, is left alone.
+func makeWritable(path string) {
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, _ error) error {
+		if d != nil && d.Type()&fs.ModeSymlink == 0 {
+			_ = os.Chmod(p, 0o700)
+		}
 		return nil
 	})
-	_ = os.RemoveAll(dir)
 }
 
 // writeOpenCodeCopyRecordFile writes the record by rename; tests replace it.
@@ -495,9 +507,9 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 		sum, err := fileDigest(rec.Path)
 		switch {
 		case err != nil:
-			use.Unused, use.Why = true, "the copy is missing or unreadable"
+			use.Unused, use.Why = true, "the kept copy is missing or unreadable"+sourceChangedSince(rec)
 		case sum != rec.SHA256:
-			use.Unused, use.Why = true, "the copy no longer matches its recorded SHA-256"
+			use.Unused, use.Why = true, "the kept copy no longer matches its recorded SHA-256"+sourceChangedSince(rec)
 		default:
 			// A copy kept before launcher scripts were refused.
 			if script, _ := launcherScript(rec.Path); script {
@@ -508,6 +520,32 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 		}
 	}
 	return use
+}
+
+// sourceChangedSince is appended to the reason of an unusable kept copy
+// when the executable it was taken from is no longer those bytes: the service
+// does not take a new copy of another release on its own.
+func sourceChangedSince(rec *OpenCodeCopy) string {
+	if changed, _ := OpenCodeSourceChanged(rec); changed {
+		return "; the source has changed since it was taken, so no new copy is taken without --refresh-opencode"
+	}
+	return ""
+}
+
+// OpenCodeSourceIsRecorded reports whether source (resolved) still has the
+// SHA-256 the record's copy was taken from: the same bytes, so the same
+// release. A kept copy that is missing or corrupt may be taken again
+// automatically only then.
+func OpenCodeSourceIsRecorded(rec *OpenCodeCopy, source string) bool {
+	if rec == nil || rec.SourceSHA256 == "" {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return false
+	}
+	sum, err := fileDigest(resolved)
+	return err == nil && sum == rec.SourceSHA256
 }
 
 // VerifyOpenCodeCopy checks that the copy of a kept record still has its

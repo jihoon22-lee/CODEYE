@@ -18,9 +18,12 @@ import (
 //     that the executable changed and keeps the copy, unless refresh
 //     (`codeye up --refresh-opencode`) asks for a new copy;
 //   - a copy that is missing or no longer matches its record (a take that
-//     stopped between the copy and its record, a changed file) is not kept:
-//     up and start take it again; until a copy is kept, calls run the
-//     configured executable with the opencode_copy_unused limitation.
+//     stopped between the copy and its record, a changed file) is taken
+//     again only while the executable still has the SHA-256 the copy was
+//     taken from (the same bytes, so the same release). If the executable
+//     changed since, the record stays, the copy counts as unused (calls run
+//     the configured executable with the opencode_copy_unused limitation)
+//     and the output says to run `codeye up --refresh-opencode`.
 //
 // Taking a first copy that fails leaves the service on the configured
 // executable with that limitation, and the next up or start tries again
@@ -42,7 +45,14 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 	instance.TidyOpenCodeCopies(layout)
 	rec, err := instance.ReadOpenCodeCopy(layout)
 	var refreshErr error
-	if refresh || rec == nil || err != nil || rec.Status != instance.OpenCodeCopyKept || instance.VerifyOpenCodeCopy(rec) != nil {
+	take := refresh || rec == nil || err != nil || rec.Status != instance.OpenCodeCopyKept
+	if !take && instance.VerifyOpenCodeCopy(rec) != nil {
+		// A kept copy that is missing or corrupt is taken again only from
+		// the bytes it was taken from; another release is the operator's
+		// choice (--refresh-opencode).
+		take = instance.OpenCodeSourceIsRecorded(rec, source)
+	}
+	if take {
 		got, err := instance.TakeOpenCodeCopy(ctx, layout, source)
 		notRecorded := errors.Is(err, instance.ErrOpenCodeCopyNotRecorded)
 		switch {
