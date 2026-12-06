@@ -990,6 +990,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | verify 근거가 앞 역할의 같은 ID 발췌와 다름 | `failed`(`review_lineage_mismatch`) |
 | 지침 팩을 읽지 못함 | `failed`(`review_instructions_invalid`) |
 | 기록을 쓰지 못함 | `failed`(`review_record_failed`) |
+| 기록이 자체 검증(모델 이름·호출 순서 등)을 통과하지 못함 | `failed`(`review_record_invalid`) |
 
 시험하지 않은 OpenCode 릴리스로 호출한 단계는 실행하고, 그 기록의 `limitations`에 `opencode_version_untested`를 남긴다(보고서 한계에 나온다). 모델 호출이 실패해도 정적 분석·탐색 task는 그대로 끝나고, 보고서는 `ai_review: not_performed`와 각 검토 task의 사유 코드를 싣는다.
 

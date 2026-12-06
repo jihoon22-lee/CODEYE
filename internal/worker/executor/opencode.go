@@ -3,42 +3,24 @@ package executor
 import (
 	"encoding/json"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/modelid"
 )
 
-// openCodeModel is a PROVIDER/MODEL identifier. The model part may hold
-// further slashes (routers name models by vendor/model) but no "." or ".."
-// segment. It may hold single spaces between other characters (a model a
-// server registers under a two-word name); it has no leading or trailing
-// space and no other whitespace or control character. The provider part is
-// restricted as before.
-var openCodeModel = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9][A-Za-z0-9._:@+/ -]{0,127})$`)
+// MaxOpenCodeModelLength bounds a whole PROVIDER/MODEL identifier.
+const MaxOpenCodeModelLength = modelid.MaxLength
 
 // GatewayProvider is the provider ID of the budgeted QA relay; only a relay
 // descriptor may use it.
 const GatewayProvider = "codeye-gateway"
 
 // ValidOpenCodeModel reports whether id is a PROVIDER/MODEL identifier the
-// managed profile accepts.
-func ValidOpenCodeModel(id string) bool {
-	m := openCodeModel.FindStringSubmatch(id)
-	if m == nil {
-		return false
-	}
-	if strings.HasSuffix(m[2], " ") {
-		return false
-	}
-	for _, seg := range strings.Split(m[2], "/") {
-		if seg == "" || seg == "." || seg == ".." || seg != strings.TrimSpace(seg) {
-			return false
-		}
-	}
-	return true
-}
+// managed profile accepts (see package modelid for the language).
+func ValidOpenCodeModel(id string) bool { return modelid.Valid(id) }
 
 // LocalModelRelay is the operator-launched metered loopback service. Its
 // token is a short-lived local capability, never the upstream API key.

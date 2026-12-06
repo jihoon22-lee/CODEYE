@@ -104,7 +104,7 @@ var DeniedByDefault = []string{
 	"review_call_count_failed", "review_candidate_omitted", "review_evidence_excerpt_missing",
 	"review_input_incomplete", "review_input_too_large", "review_input_trimmed", "review_instructions_invalid", "review_supplements_trimmed_input",
 	"review_lead_omitted", "review_line_input_limit", "review_output_degraded", "review_output_incomplete",
-	"review_output_invalid", "review_record_failed", "review_results_not_accepted", "review_slice_limit",
+	"review_output_invalid", "review_record_failed", "review_record_invalid", "review_results_not_accepted", "review_slice_limit",
 	"review_strength_omitted", "ruff_failed", "rule_pack_load_failed", "run_cancelled", "run_failed",
 	"rust_files_not_compiled", "rustc_diagnostics_excluded", "rustc_version_untested",
 	"rustc_wrapper_overridden", "rustdoc_module_coverage_partial", "scan_incomplete", "scope_unsupported",

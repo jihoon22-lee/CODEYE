@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/modelid"
 )
 
 const (
@@ -195,6 +196,13 @@ func credentialNameSuffix(name []byte, suffix string) bool {
 	return len(name) >= len(suffix) && bytes.EqualFold(name[len(name)-len(suffix):], []byte(suffix))
 }
 
+// ValidModelIdentity reports whether s can name the model of a recorded call.
+// It is the shared (modelid) PROVIDER/MODEL language, the managed profile's own PROVIDER/MODEL language, so every model the
+// platform can run is one a record accepts, and no credential-shaped text.
+func ValidModelIdentity(s string) bool {
+	return modelid.Valid(s) && !Sensitive([]byte(s))
+}
+
 // SafeText bounds model prose kept in a record.
 func SafeText(s string) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= 2400 && !Sensitive([]byte(s))
@@ -203,7 +211,6 @@ func SafeText(s string) bool {
 var (
 	code       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	hex64      = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	modelID    = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 	version    = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 	symbol     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	Categories = []string{"correctness", "error_handling", "concurrency", "resource_lifecycle", "data_integrity", "api_contract", "security", "maintainability", "performance", "test_gap"}

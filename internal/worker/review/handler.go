@@ -771,7 +771,11 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 			res.Limitations = addLim(res.Limitations, record.LimExplorationReduced)
 		}
 	} else {
-		res.Limitations = addLim(res.Limitations, "review_record_failed")
+		if errors.As(err, new(recordWriteError)) {
+			res.Limitations = addLim(res.Limitations, "review_record_failed")
+		} else {
+			res.Limitations = addLim(res.Limitations, "review_record_invalid")
+		}
 	}
 	return &res
 }
@@ -781,7 +785,10 @@ func (s *roleStage) finish() analysis.TaskResult {
 	s.rec.Limitations = s.screenLimitation(addLim(s.rec.Limitations))
 	art, reduced, err := persistRecord(s.j, s.rec)
 	if err != nil {
-		return result(domain.TaskFailed, "review_record_failed")
+		if errors.As(err, new(recordWriteError)) {
+			return result(domain.TaskFailed, "review_record_failed")
+		}
+		return result(domain.TaskFailed, "review_record_invalid")
 	}
 	if reduced {
 		s.rec.Limitations = addLim(s.rec.Limitations, record.LimExplorationReduced)
@@ -848,10 +855,17 @@ func persistRecord(j analysis.Job, r record.Record) (art analysis.ArtifactFile, 
 	}
 	p := recordPath(j, recordName(r))
 	if err = os.WriteFile(p, bytes.TrimSpace(b), 0600); err != nil {
-		return analysis.ArtifactFile{}, false, err
+		return analysis.ArtifactFile{}, false, recordWriteError{err}
 	}
 	return analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType}, reduced, nil
 }
+
+// recordWriteError is a record that passed its checks but could not be
+// written; any other persistRecord error is the checks refusing the record,
+// which says nothing about the disk.
+type recordWriteError struct{ error }
+
+func (e recordWriteError) Unwrap() error { return e.error }
 
 func hasToolCalls(r record.Record) bool {
 	return slices.ContainsFunc(r.Calls, func(c record.Call) bool { return len(c.ToolCalls) > 0 })

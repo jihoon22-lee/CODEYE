@@ -1062,7 +1062,7 @@ func checkCalls(r Record) error {
 			return invalid("call sequence")
 		}
 		accepted = accepted || ok
-		if (ok || c.Model != "") && (len(c.Model) > 160 || !modelID.MatchString(c.Model) || Sensitive([]byte(c.Model))) {
+		if (ok || c.Model != "") && !ValidModelIdentity(c.Model) {
 			return invalid("model identity")
 		}
 		if !ValidCallEffort(c.Effort) {

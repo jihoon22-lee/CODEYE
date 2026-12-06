@@ -17,13 +17,13 @@ func TestManagedModelEnvironment(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"opencode/", "opencode/foo\n", "model", "/model", "Open/model", "opencode/safe/../../elsewhere", "p/a//b", "p/./m",
-		"p/a ", "p/ a", "p/a\tb", "p/a\nb", "p/a\u00a0b", "p/a\u3000b", "p q/model", "p /model", " p/model", "p/vendor/ model", "p/vendor /model", "p/a#b", "p/" + strings.Repeat("a", 129)} {
+		"p/a ", "p/ a", "p/a  b", "p/a   b", strings.Repeat("p", 40) + "/" + strings.Repeat("a", 120), "p/a\tb", "p/a\nb", "p/a\u00a0b", "p/a\u3000b", "p q/model", "p /model", " p/model", "p/vendor/ model", "p/vendor /model", "p/a#b", "p/" + strings.Repeat("a", 129)} {
 		if ValidOpenCodeModel(s) {
 			t.Fatalf("accepted %q", s)
 		}
 	}
 	for _, s := range []string{"opencode/big-pickle", "openai/gpt-6.2-sol", "anthropic/claude-opus-5-5", "openrouter/vendor/model:free",
-		"local/Local LLM", "local/Two Words", "local/a  b", "local/vendor/Two Words:free", "local/" + strings.Repeat("a", 127) + "b"} {
+		"local/Local LLM", "local/Two Words", "local/a b", strings.Repeat("p", 40) + "/" + strings.Repeat("a", 119), "local/vendor/Two Words:free", "local/" + strings.Repeat("a", 127) + "b"} {
 		if !ValidOpenCodeModel(s) {
 			t.Fatalf("rejected %q", s)
 		}
