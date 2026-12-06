@@ -202,6 +202,17 @@ type Config struct {
 // (docs/OPERATIONS.md#opencode-판-고정).
 const LimOpenCodeCopyUnused = "opencode_copy_unused"
 
+// ReasonModelNameInvalid: the model is not a name the managed profile
+// accepts (PROVIDER/MODEL; the model part may hold single spaces inside it).
+// Nothing was called.
+const ReasonModelNameInvalid = "model_name_invalid"
+
+// ReasonCompatibilityUnsupported: the selected model entry of an OpenCode 2.x
+// configuration file carries a compatibility setting the installed OpenCode
+// release cannot apply, and a call without it would send the model server a
+// different request than the file says. Nothing was called.
+const ReasonCompatibilityUnsupported = "model_compatibility_unsupported"
+
 // ReasonEndpointNotConfigured: offline mode and the model would be reached
 // through a provider's public default endpoint (no base_url).
 const ReasonEndpointNotConfigured = "model_endpoint_not_configured"
@@ -348,6 +359,8 @@ func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
 			return nil, ReasonEndpointNotConfigured
 		case errors.Is(err, ErrCredentialUnavailable):
 			return nil, ReasonCredentialUnavailable
+		case errors.Is(err, ErrNativeModelInvalid):
+			return nil, ReasonModelNameInvalid
 		case err != nil:
 			return nil, "model_not_configured"
 		}
@@ -433,6 +446,10 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	var se *SettingsError
 	if exploring && (!explores || (errors.As(settingsErr, &se) && strings.HasPrefix(se.Field, "explore"))) {
 		reply.Reason = ReasonSettingsInvalid
+		return
+	}
+	if cfg.Model != "" && !executor.ValidOpenCodeModel(cfg.Model) {
+		reply.Reason = ReasonModelNameInvalid
 		return
 	}
 	if !cfg.valid() || runner == nil || settingsErr != nil {
@@ -529,6 +546,10 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if _, present := SystemConfig(major); present {
 		// The managed profile's tool block would not be the last word.
 		reply.Reason = ReasonSystemConfigPresent
+		return
+	}
+	if executor.NativeCompatibilityIssue(provider, major >= serverGeneration) != "" {
+		reply.Reason = ReasonCompatibilityUnsupported
 		return
 	}
 	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)

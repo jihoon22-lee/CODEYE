@@ -2,6 +2,7 @@ package executor
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,12 +16,14 @@ func TestManagedModelEnvironment(t *testing.T) {
 			t.Fatalf("accepted %s", key)
 		}
 	}
-	for _, s := range []string{"opencode/", "opencode/foo\n", "model", "/model", "Open/model", "opencode/safe/../../elsewhere", "p/a//b", "p/a b", "p/./m"} {
+	for _, s := range []string{"opencode/", "opencode/foo\n", "model", "/model", "Open/model", "opencode/safe/../../elsewhere", "p/a//b", "p/./m",
+		"p/a ", "p/ a", "p/a\tb", "p/a\nb", "p/a\u00a0b", "p/a\u3000b", "p q/model", "p /model", " p/model", "p/vendor/ model", "p/vendor /model", "p/a#b", "p/" + strings.Repeat("a", 129)} {
 		if ValidOpenCodeModel(s) {
 			t.Fatalf("accepted %q", s)
 		}
 	}
-	for _, s := range []string{"opencode/big-pickle", "openai/gpt-6.2-sol", "anthropic/claude-opus-5-5", "openrouter/vendor/model:free"} {
+	for _, s := range []string{"opencode/big-pickle", "openai/gpt-6.2-sol", "anthropic/claude-opus-5-5", "openrouter/vendor/model:free",
+		"local/Local LLM", "local/Two Words", "local/a  b", "local/vendor/Two Words:free", "local/" + strings.Repeat("a", 127) + "b"} {
 		if !ValidOpenCodeModel(s) {
 			t.Fatalf("rejected %q", s)
 		}
@@ -178,6 +181,101 @@ func TestOpenCodeSwitchesAreNotCredentials(t *testing.T) {
 	} {
 		if got := isSensitiveEnv(key); got != sensitive {
 			t.Errorf("%s: sensitive %v, want %v", key, got, sensitive)
+		}
+	}
+}
+
+func TestNativeCompatibilityProfile(t *testing.T) {
+	newProvider := func(compat map[string]any) *ModelProvider {
+		return &ModelProvider{ID: "local", APIKey: "fixture-key-0000000000", BaseURL: "http://127.0.0.1:9000/v1", Effort: "high", OutputTokens: 8192, ContextTokens: 100000,
+			Native: &NativeModel{Package: "@ai-sdk/openai-compatible", ID: "upstream/two words", Name: "Local LLM", Limit: map[string]int{"context": 1048576, "output": 131072},
+				Headers: map[string]string{"X-Route": "lab"}, Timeouts: map[string]any{"timeout": false}, Compatibility: compat}}
+	}
+	compat := map[string]any{"reasoningField": "reasoning_content", "maxTokensField": "max_tokens", "streamUsage": false}
+	type entry struct {
+		Package       string            `json:"package"`
+		Settings      map[string]any    `json:"settings"`
+		Headers       map[string]string `json:"headers"`
+		Compatibility map[string]any    `json:"compatibility"`
+		Models        map[string]struct {
+			ModelID      string         `json:"modelID"`
+			Name         string         `json:"name"`
+			Limit        map[string]int `json:"limit"`
+			Capabilities map[string]any `json:"capabilities"`
+			Settings     map[string]any `json:"settings"`
+		} `json:"models"`
+	}
+	var two struct {
+		Providers map[string]entry          `json:"providers"`
+		Provider  map[string]map[string]any `json:"provider"`
+		Enabled   []string                  `json:"enabled_providers"`
+		Tools     map[string]bool           `json:"tools"`
+		LSP       bool                      `json:"lsp"`
+	}
+	if err := json.Unmarshal([]byte(managedOpenCodeEnv("local/Local LLM", newProvider(compat), time.Minute, nil, true)["OPENCODE_CONFIG_CONTENT"]), &two); err != nil {
+		t.Fatal(err)
+	}
+	local := two.Providers["local"]
+	model := local.Models["Local LLM"]
+	if local.Package != "@ai-sdk/openai-compatible" || local.Settings["baseURL"] != "http://127.0.0.1:9000/v1" || local.Settings["apiKey"] != "fixture-key-0000000000" ||
+		local.Settings["timeout"] != false || local.Settings["headerTimeout"] != float64(60000) || local.Settings["chunkTimeout"] != float64(60000) ||
+		local.Headers["X-Route"] != "lab" || !reflect.DeepEqual(local.Compatibility, compat) {
+		t.Fatalf("2.x connection: %+v", local)
+	}
+	if model.ModelID != "upstream/two words" || model.Name != "Local LLM" || model.Limit["context"] != 1048576 || model.Limit["output"] != 8192 ||
+		model.Capabilities["tools"] != false || model.Settings["reasoningEffort"] != "high" {
+		t.Fatalf("2.x model: %+v", model)
+	}
+	if _, legacy := two.Provider["local"]; legacy || len(two.Enabled) != 1 || two.Enabled[0] != "local" || two.Tools["*"] || two.LSP || len(two.Provider) != len(LocalDiscoveryProviders) {
+		t.Fatalf("2.x profile around the entry: %+v", two)
+	}
+	// OpenCode 1.x: the legacy entry, the stream usage option as includeUsage,
+	// and no field of the 2.x form.
+	one := managedOpenCodeEnv("local/Local LLM", newProvider(compat), time.Minute, nil, false)["OPENCODE_CONFIG_CONTENT"]
+	var legacy struct {
+		Providers map[string]any `json:"providers"`
+		Provider  map[string]struct {
+			Options map[string]any `json:"options"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(one), &legacy); err != nil || legacy.Providers != nil || legacy.Provider["local"].Options["includeUsage"] != false || strings.Contains(one, "compatibility") {
+		t.Fatalf("1.x profile: %v %s", err, one)
+	}
+	// A native model without compatibility keeps the legacy entry on 2.x.
+	var plain struct {
+		Providers map[string]any `json:"providers"`
+		Provider  map[string]any `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(managedOpenCodeEnv("local/Local LLM", newProvider(nil), time.Minute, nil, true)["OPENCODE_CONFIG_CONTENT"]), &plain); err != nil || plain.Providers != nil || plain.Provider["local"] == nil {
+		t.Fatalf("no compatibility: %v %+v", err, plain)
+	}
+}
+
+func TestNativeCompatibilityIssue(t *testing.T) {
+	with := func(compat map[string]any) *ModelProvider {
+		return &ModelProvider{ID: "local", Native: &NativeModel{Compatibility: compat}}
+	}
+	for name, tc := range map[string]struct {
+		p          *ModelProvider
+		generation bool
+		want       string
+	}{
+		"nothing":                {with(nil), false, ""},
+		"no native model":        {&ModelProvider{ID: "openai"}, false, ""},
+		"nil":                    {nil, false, ""},
+		"carried by 1.x":         {with(map[string]any{"reasoningField": "reasoning", "maxTokensField": "max_tokens", "streamUsage": false}), false, ""},
+		"max_completion_tokens":  {with(map[string]any{"maxTokensField": "max_completion_tokens", "streamUsage": true}), false, "maxTokensField"},
+		"cache format":           {with(map[string]any{"reasoningField": "reasoning", "cacheFormat": "anthropic"}), false, "cacheFormat"},
+		"first of two, sorted":   {with(map[string]any{"supportsPromptCacheKey": true, "requireSignature": true}), false, "requireSignature"},
+		"2.x applies everything": {with(map[string]any{"maxTokensField": "max_completion_tokens", "cacheFormat": "alibaba", "requireSignature": true}), true, ""},
+	} {
+		if got := NativeCompatibilityIssue(tc.p, tc.generation); got != tc.want {
+			t.Fatalf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	for key := range NativeCompatibilityKeys {
+		if key != "reasoningField" && key != "streamUsage" && key != "maxTokensField" && NativeCompatibilityIssue(with(map[string]any{key: true}), false) != key {
+			t.Fatalf("1.x accepts %s", key)
 		}
 	}
 }

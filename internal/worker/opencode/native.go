@@ -19,9 +19,19 @@ import (
 const maxNativeConfigBytes = 1 << 20
 
 var errNativeConfig = errors.New("the OpenCode configuration must be a readable JSON or JSONC file of at most 1 MiB")
-var errNativeModel = errors.New("the OpenCode configuration needs a valid model (PROVIDER/MODEL), or set an explicit model override")
+var errNativeModelUnset = errors.New("the OpenCode configuration names no default model: choose one of its registered models (PROVIDER/MODEL)")
+var errNativeModelInvalid = errors.New("the model must be PROVIDER/MODEL (single spaces inside the model name only) and not the platform's relay provider")
 var errNativeProvider = errors.New("the selected OpenCode provider has unsupported settings; use a bundled provider and literal connection settings, or supply a credential file")
 var errNativeFile = errors.New("the OpenCode provider's file reference must point to a readable private key file")
+
+// ErrNativeModelUnset means the configuration file names no default model
+// and no model was chosen. A file with registered models is still usable:
+// the administrator chooses one of them.
+var ErrNativeModelUnset = errNativeModelUnset
+
+// ErrNativeModelInvalid means the chosen or default model is not a model name
+// the managed profile accepts (reason model_name_invalid).
+var ErrNativeModelInvalid = errNativeModelInvalid
 
 // ErrNativeEndpoint means an offline OpenCode configuration lacks an explicit
 // endpoint supported by the managed adapter.
@@ -46,12 +56,13 @@ var nativeReference = regexp.MustCompile(`\{(env|file):([^}]+)\}`)
 
 type nativeConfig struct {
 	digest    string
-	Model     string                     `json:"model"`
+	Model     json.RawMessage            `json:"model"`
 	Provider  map[string]json.RawMessage `json:"provider"`
-	Providers json.RawMessage            `json:"providers"`
+	Providers map[string]json.RawMessage `json:"providers"`
 }
 
 type nativeProvider struct {
+	Name    string                     `json:"name"`
 	Package string                     `json:"npm"`
 	API     string                     `json:"api"`
 	Options json.RawMessage            `json:"options"`
@@ -103,22 +114,23 @@ func nativeSelection(path, override, credential string, offline bool, home, expe
 }
 
 func (cfg nativeConfig) selection(override string) (name, provider, model string, err error) {
-	name = cfg.Model
+	name = cfg.defaultModel()
 	if override != "" {
 		name = override
 		if !strings.Contains(name, "/") {
-			provider, _, _ := strings.Cut(cfg.Model, "/")
-			if !executor.ValidOpenCodeModel(cfg.Model) && len(cfg.Provider) == 1 {
-				for key := range cfg.Provider {
-					provider = key
-				}
+			provider, _, _ := strings.Cut(cfg.defaultModel(), "/")
+			if ids := cfg.providerIDs(); !executor.ValidOpenCodeModel(cfg.defaultModel()) && len(ids) == 1 {
+				provider = ids[0]
 			}
 			name = provider + "/" + name
 		}
 	}
+	if name == "" {
+		return "", "", "", errNativeModelUnset
+	}
 	provider, model, _ = strings.Cut(name, "/")
 	if !executor.ValidOpenCodeModel(name) || provider == executor.GatewayProvider {
-		return "", "", "", errNativeModel
+		return "", "", "", errNativeModelInvalid
 	}
 	return name, provider, model, nil
 }
@@ -135,16 +147,13 @@ func PinNativeConfig(path, override, home string) (string, []string) {
 	if err != nil {
 		return "", nil
 	}
-	var provider nativeProvider
-	var options nativeOptions
-	var selected nativeModel
-	if !decodeSelected(cfg.Provider[id], &provider) {
+	e := cfg.entry(id, model)
+	if !e.providerOK {
 		return "", nil
 	}
-	_ = decodeSelected(provider.Options, &options)
-	_ = decodeSelected(provider.Models[model], &selected)
-	values := []string{options.APIKey}
-	for _, group := range []map[string]string{options.Headers, selected.Headers} {
+	_ = decodeSelected(e.provider.Options, &e.options)
+	values := []string{e.options.APIKey}
+	for _, group := range []map[string]string{e.options.Headers, e.selected.Headers} {
 		for _, value := range group {
 			values = append(values, value)
 		}
@@ -163,12 +172,11 @@ func PinNativeConfig(path, override, home string) (string, []string) {
 }
 
 func (cfg nativeConfig) selectedProvider(id, model, credential string, offline bool, directory, home string) (*executor.ModelProvider, error) {
-	var provider nativeProvider
-	var options nativeOptions
-	var selected nativeModel
-	if !decodeSelected(cfg.Provider[id], &provider) || !decodeNativeOptions(provider.Options, &options) || !decodeSelected(provider.Models[model], &selected) {
+	e := cfg.entry(id, model)
+	if !e.ok {
 		return nil, errNativeProvider
 	}
+	provider, options, selected := e.provider, e.options, e.selected
 	p := &executor.ModelProvider{ID: id, APIKey: options.APIKey, BaseURL: firstNativeSetting(options.BaseURL, selected.Provider.API, provider.API)}
 	packageName := firstNativeSetting(selected.Provider.Package, provider.Package, builtinNativePackage(id))
 	if credential != "" {
@@ -203,6 +211,10 @@ func (cfg nativeConfig) selectedProvider(id, model, credential string, offline b
 	if (packageName != "" && !bundledNativePackage(packageName)) || (p.APIKey != "" && !executor.ValidProvider(p)) || !literalNativeString(p.APIKey) ||
 		(p.BaseURL != "" && (!executor.ValidBaseURL(p.BaseURL) || !literalNativeString(p.BaseURL) || strings.Contains(p.BaseURL, "${"))) ||
 		(selected.ID != "" && !executor.ValidOpenCodeModel("p/"+selected.ID)) || !literalNativeString(selected.Name) || len(selected.Name) > 256 {
+		return nil, errNativeProvider
+	}
+	if len(e.compat) > 0 && packageName != "@ai-sdk/openai-compatible" {
+		// The compatibility settings describe a chat completions server.
 		return nil, errNativeProvider
 	}
 	if offline && p.BaseURL == "" {
@@ -251,6 +263,9 @@ func (cfg nativeConfig) selectedProvider(id, model, credential string, offline b
 	}
 	p.Native = &executor.NativeModel{Package: packageName, ID: selected.ID, Name: selected.Name, Limit: limits,
 		Headers: headers, Timeouts: timeouts, IncludeUsage: options.IncludeUsage}
+	if len(e.compat) > 0 {
+		p.Native.Compatibility = e.compat
+	}
 	return p, nil
 }
 
@@ -399,9 +414,6 @@ func readNativeConfig(path string) (nativeConfig, error) {
 	clean := strings.TrimSpace(string(jsonc.StripJSONC(raw)))
 	if !strings.HasPrefix(clean, "{") || json.Unmarshal([]byte(clean), &cfg) != nil {
 		return cfg, errNativeConfig
-	}
-	if len(cfg.Providers) != 0 {
-		return cfg, errors.New("the installed adapter uses OpenCode's provider configuration format")
 	}
 	digest := sha256.Sum256(raw)
 	cfg.digest = hex.EncodeToString(digest[:])

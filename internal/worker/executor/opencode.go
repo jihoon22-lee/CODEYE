@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -11,8 +12,11 @@ import (
 
 // openCodeModel is a PROVIDER/MODEL identifier. The model part may hold
 // further slashes (routers name models by vendor/model) but no "." or ".."
-// segment and no whitespace.
-var openCodeModel = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9][A-Za-z0-9._:@+/-]{0,127})$`)
+// segment. It may hold single spaces between other characters (a model a
+// server registers under a two-word name); it has no leading or trailing
+// space and no other whitespace or control character. The provider part is
+// restricted as before.
+var openCodeModel = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9][A-Za-z0-9._:@+/ -]{0,127})$`)
 
 // GatewayProvider is the provider ID of the budgeted QA relay; only a relay
 // descriptor may use it.
@@ -25,8 +29,11 @@ func ValidOpenCodeModel(id string) bool {
 	if m == nil {
 		return false
 	}
+	if strings.HasSuffix(m[2], " ") {
+		return false
+	}
 	for _, seg := range strings.Split(m[2], "/") {
-		if seg == "" || seg == "." || seg == ".." {
+		if seg == "" || seg == "." || seg == ".." || seg != strings.TrimSpace(seg) {
 			return false
 		}
 	}
@@ -192,6 +199,57 @@ type NativeModel struct {
 	Headers      map[string]string
 	Timeouts     map[string]any
 	IncludeUsage *bool
+	// Compatibility holds the compatibility settings of an OpenCode 2.x
+	// configuration entry (provider and model level merged, model winning),
+	// validated by the reader: only the keys of NativeCompatibilityKeys,
+	// with a string or boolean each. Empty for a 1.x configuration entry.
+	// OpenCode 2.x applies them from a `providers` entry; OpenCode 1.x has
+	// no such setting, so NativeCompatibilityIssue says which of them it can
+	// carry and which make the call impossible.
+	Compatibility map[string]any
+}
+
+// NativeCompatibilityKeys are the compatibility settings of an OpenCode 2.x
+// provider or model entry that the managed profile carries, with their
+// value kind: "bool", or the allowed strings. reasoningField takes any
+// field name.
+var NativeCompatibilityKeys = map[string][]string{
+	"reasoningField": {"string"}, "requireReasoning": {"bool"}, "maxTokensField": {"max_completion_tokens", "max_tokens"},
+	"requireFinishReason": {"bool"}, "requireAssistantAfterTool": {"bool"}, "supportsPromptCacheKey": {"bool"},
+	"streamUsage": {"bool"}, "cacheFormat": {"anthropic", "alibaba"}, "requireSignature": {"bool"},
+	"supportsThinkingBlockBinding": {"bool"}, "supportsEffortUpdates": {"bool"}, "supportsSystemUpdates": {"bool"},
+	"mediaInput": {"assets", "state", "root"},
+}
+
+// NativeCompatibilityIssue names the first compatibility setting of p's
+// native model that the OpenCode generation cannot apply, "" when all can
+// be. OpenCode 2.x (serverGeneration) applies every setting. OpenCode 1.x
+// always sends the output cap as max_tokens and takes the stream usage
+// option from the provider's includeUsage, and reads a reasoning field by
+// its own names only on the response, which changes no request of a call
+// without tools; every other setting would change what the model server is
+// sent, so a call is not made without it.
+func NativeCompatibilityIssue(p *ModelProvider, serverGeneration bool) string {
+	if p == nil || p.Native == nil || serverGeneration {
+		return ""
+	}
+	keys := make([]string, 0, len(p.Native.Compatibility))
+	for key := range p.Native.Compatibility {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		switch key {
+		case "reasoningField", "streamUsage":
+		case "maxTokensField":
+			if p.Native.Compatibility[key] != "max_tokens" {
+				return key
+			}
+		default:
+			return key
+		}
+	}
+	return ""
 }
 
 // RelayProvider is the QA relay as a model provider.
@@ -339,6 +397,10 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		if n.IncludeUsage != nil {
 			options["includeUsage"] = *n.IncludeUsage
 		}
+		if usage, ok := n.Compatibility["streamUsage"].(bool); ok && !serverGeneration {
+			// OpenCode 1.x's stream usage option is the provider's includeUsage.
+			options["includeUsage"] = usage
+		}
 		if p.APIKey != "" {
 			options["apiKey"] = p.APIKey
 		}
@@ -358,7 +420,15 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		if len(n.Limit) > 0 {
 			entry["limit"] = n.Limit
 		}
-		block := map[string]any{"options": options, "models": map[string]any{name: callModel(entry, p)}}
+		entry = callModel(entry, p)
+		if len(n.Compatibility) > 0 && serverGeneration {
+			// The compatibility settings exist only in OpenCode 2.x's own
+			// `providers` form, which takes the whole entry: the same
+			// connection, limits, headers and effort, in that form.
+			settings["providers"] = map[string]any{provider: nativeProviders(p, options, entry, name)}
+			break
+		}
+		block := map[string]any{"options": options, "models": map[string]any{name: entry}}
 		if n.Package != "" {
 			block["npm"] = n.Package
 		}
@@ -422,6 +492,39 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 	return env
 }
 
+// nativeProviders is the native model's entry in OpenCode 2.x's `providers`
+// form, built from the legacy entry's options (connection, timeouts, waits,
+// headers) and model entry (id, name, limit, effort, no tools).
+func nativeProviders(p *ModelProvider, options map[string]any, entry map[string]any, name string) map[string]any {
+	n := p.Native
+	connection := map[string]any{}
+	for _, key := range []string{"baseURL", "apiKey", "timeout", "headerTimeout", "chunkTimeout"} {
+		if value, ok := options[key]; ok {
+			connection[key] = value
+		}
+	}
+	model := map[string]any{"capabilities": map[string]any{"tools": false}}
+	if id, ok := entry["id"]; ok {
+		model["modelID"] = id
+	}
+	for _, key := range []string{"name", "limit"} {
+		if value, ok := entry[key]; ok {
+			model[key] = value
+		}
+	}
+	if effort, ok := entry["options"]; ok {
+		model["settings"] = effort
+	}
+	block := map[string]any{"settings": connection, "compatibility": n.Compatibility, "models": map[string]any{name: model}}
+	if headers, ok := options["headers"]; ok {
+		block["headers"] = headers
+	}
+	if n.Package != "" {
+		block["package"] = n.Package
+	}
+	return block
+}
+
 // LocalDiscoveryProviders are the providers whose local servers OpenCode
 // 2.x looks for on loopback at start (ollama 11434, lmstudio 1234, vllm 8000).
 var LocalDiscoveryProviders = []string{"ollama", "lmstudio", "vllm"}
@@ -465,6 +568,12 @@ func DeclaredOutputCap(p *ModelProvider) int {
 // in tests and never log or record it.
 func ManagedProfile(model string, p *ModelProvider, timeout time.Duration) string {
 	return managedOpenCodeEnv(model, p, timeout, nil, false)["OPENCODE_CONFIG_CONTENT"]
+}
+
+// ManagedServerProfile is ManagedProfile of a call through OpenCode 2.x
+// (serverGeneration) or 1.x.
+func ManagedServerProfile(model string, p *ModelProvider, timeout time.Duration, serverGeneration bool) string {
+	return managedOpenCodeEnv(model, p, timeout, nil, serverGeneration)["OPENCODE_CONFIG_CONTENT"]
 }
 
 // ManagedExploreProfile is ManagedProfile of an exploring call through the

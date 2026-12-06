@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -96,8 +97,10 @@ func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
 
 func probeStage(reply opencode.Reply) string {
 	switch reply.Reason {
-	case "model_not_configured":
+	case "model_not_configured", opencode.ReasonModelNameInvalid:
 		return probeStageConfig
+	case opencode.ReasonCompatibilityUnsupported:
+		return probeStageOpenCode
 	case opencode.ReasonCredentialUnavailable, "model_relay_unavailable":
 		return probeStageCredential
 	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent:
@@ -116,24 +119,26 @@ func probeStage(reply opencode.Reply) string {
 
 // probeHints explain a failed probe in one line.
 var probeHints = map[string]string{
-	"model_not_configured":               "the OpenCode path, PROVIDER/MODEL or timeout is not usable",
-	opencode.ReasonCredentialUnavailable: "the API key file is missing, readable by others (needs mode 0600) or has no key for this provider",
-	"model_relay_unavailable":            "the relay ready file is missing or does not match the model",
-	"opencode_version_unsupported":       "the executable did not answer --version like an OpenCode release",
-	opencode.ReasonVersionTimeout:        "OpenCode did not answer --version within its startup limit",
-	opencode.ReasonAuthFailed:            "the provider rejected the API key",
-	opencode.ReasonModelNotFound:         "the provider does not serve this model (check agent.model.name)",
-	"model_rate_limited":                 "the provider's rate or usage limit was reached",
-	"model_timeout":                      "no answer within the per-call timeout (agent.model.timeout_seconds)",
-	"model_unavailable":                  "OpenCode or the provider failed (network, endpoint or provider error)",
-	"model_output_invalid":               "the model answered, but not with the requested JSON",
-	"model_output_incomplete":            "the answer was cut off",
-	"workspace_unreachable":              "the answer did not prove it read the request's workspace file",
-	"policy_blocked":                     "the model tried to use a tool",
-	"recovery_required":                  "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
-	"cancelled":                          "the probe was interrupted",
-	"invalid_review_input":               "internal error: probe input rejected",
-	"invalid_review_role":                "internal error: probe role rejected",
+	"model_not_configured":                  "the OpenCode path, PROVIDER/MODEL or timeout is not usable",
+	opencode.ReasonModelNameInvalid:         "the model must be PROVIDER/MODEL: a lowercase provider, then a model name of letters, digits and . _ : @ + / - with single spaces inside it (no leading or trailing space, no other whitespace)",
+	opencode.ReasonCompatibilityUnsupported: "the model entry of the OpenCode 2.x configuration file has a compatibility setting this OpenCode release cannot apply (only 2.x does; 1.x carries maxTokensField max_tokens, streamUsage and reasoningField): use an OpenCode 2.x executable or remove the setting",
+	opencode.ReasonCredentialUnavailable:    "the API key file is missing, readable by others (needs mode 0600) or has no key for this provider",
+	"model_relay_unavailable":               "the relay ready file is missing or does not match the model",
+	"opencode_version_unsupported":          "the executable did not answer --version like an OpenCode release",
+	opencode.ReasonVersionTimeout:           "OpenCode did not answer --version within its startup limit",
+	opencode.ReasonAuthFailed:               "the provider rejected the API key",
+	opencode.ReasonModelNotFound:            "the provider does not serve this model (check agent.model.name)",
+	"model_rate_limited":                    "the provider's rate or usage limit was reached",
+	"model_timeout":                         "no answer within the per-call timeout (agent.model.timeout_seconds)",
+	"model_unavailable":                     "OpenCode or the provider failed (network, endpoint or provider error)",
+	"model_output_invalid":                  "the model answered, but not with the requested JSON",
+	"model_output_incomplete":               "the answer was cut off",
+	"workspace_unreachable":                 "the answer did not prove it read the request's workspace file",
+	"policy_blocked":                        "the model tried to use a tool",
+	"recovery_required":                     "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
+	"cancelled":                             "the probe was interrupted",
+	"invalid_review_input":                  "internal error: probe input rejected",
+	"invalid_review_role":                   "internal error: probe role rejected",
 }
 
 func init() {
@@ -178,7 +183,7 @@ func (r modelProbeResult) text() string {
 // start passes it to the agent).
 func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "probe" {
-		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH]")
+		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH] [--credential-file PATH | --relay-file PATH]")
 		return 2
 	}
 	flags := flag.NewFlagSet("model probe", flag.ContinueOnError)
@@ -195,6 +200,7 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	flags.StringVar(&cfg.Model, "model", "", "")
 	flags.StringVar(&cfg.RelayFile, "relay-file", "", "")
 	flags.StringVar(&cfg.CredentialFile, "credential-file", "", "")
+	flags.StringVar(&cfg.ConfigFile, "opencode-config-file", "", "")
 	flags.DurationVar(&cfg.Timeout, "timeout", 0, "")
 	flags.StringVar(&configPath, "config", "", "")
 	flags.BoolVar(&asJSON, "json", false, "")
@@ -203,7 +209,7 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		fmt.Fprintln(stderr, "invalid model probe options")
 		return 2
 	}
-	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.RelayFile != "" || cfg.CredentialFile != ""
+	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.RelayFile != "" || cfg.CredentialFile != "" || cfg.ConfigFile != ""
 	switch {
 	case explicit && (cfg.Executable == "" || cfg.Model == "" || configPath != ""):
 		fmt.Fprintln(stderr, "model probe needs both --executable and --model (or neither, to probe the service configuration)")
@@ -245,6 +251,13 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = opencode.DefaultTimeout
+	}
+	if explicit && cfg.ConfigFile != "" {
+		if cfg.RelayFile != "" || !filepath.IsAbs(cfg.ConfigFile) {
+			fmt.Fprintln(stderr, "--opencode-config-file must be an absolute path and cannot be used with --relay-file")
+			return 2
+		}
+		cfg.NativeHome = instanceModelEnv().Home
 	}
 	r := probeModel(ctx, cfg)
 	if recordModel != nil && r.Reason != "cancelled" {

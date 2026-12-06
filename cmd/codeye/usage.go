@@ -49,7 +49,7 @@ var usageGroups = []usageGroup{
 		{"report verify", "codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]",
 			"Open every stored report revision with this binary as the API does (read only; before and after an upgrade), and count those today's content policy would refuse. Exit 0 only when all opened (and, with --strict-policy, none would be refused); IDs, versions and codes only."},
 		{"model probe", "codeye model probe [--config PATH] [--timeout 600s] [--json]", "Ask the configured review model one small question."},
-		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model."},
+		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH] [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model."},
 	}},
 	{"Administration of a separately run controller and nodes (CODEYE_DATABASE_URL), or of the service (--config)", []usageEntry{
 		{"migrate", "codeye migrate", ""},
