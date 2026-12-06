@@ -1,7 +1,6 @@
 package opencode
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
@@ -23,68 +22,67 @@ type RegisteredModel struct {
 	Default bool `json:"default"`
 }
 
-// maxRegisteredModels bounds the list of one file.
-const maxRegisteredModels = 500
+// maxRegisteredModels bounds the list of one file; maxExaminedModels bounds
+// the entries looked at to fill it, unsupported ones included, so a file
+// full of models the profile cannot carry costs a fixed amount of work.
+const (
+	maxRegisteredModels = 500
+	maxExaminedModels   = 5000
+)
 
 // ListNativeModels lists the models the configuration file at path
 // registers, in either provider form, sorted by provider and model. A model
 // the managed profile cannot carry (an invalid name, an unsupported setting,
 // a disabled model, the relay's provider) is left out: choosing it would end
-// in a configuration error. The error is the one readNativeConfig gives.
-func ListNativeModels(path string) ([]RegisteredModel, error) {
+// in a configuration error. Each provider is parsed once. truncated says the
+// list was cut at one of the two bounds, so more models may be registered
+// than listed. The error is the one readNativeConfig gives.
+func ListNativeModels(path string) (models []RegisteredModel, truncated bool, err error) {
 	cfg, err := readNativeConfig(path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	def := cfg.defaultModel()
-	models := []RegisteredModel{}
+	models = []RegisteredModel{}
+	examined := 0
 	for _, id := range cfg.providerIDs() {
 		if id == executor.GatewayProvider || !executor.ValidOpenCodeModel(id+"/m") {
 			continue
 		}
-		var keys []string
-		providerName := id
-		if raw, ok := cfg.Providers[id]; ok {
-			var entry struct {
-				Name   string                     `json:"name"`
-				Models map[string]json.RawMessage `json:"models"`
-			}
-			if decodeSelected(raw, &entry) {
-				providerName = firstNativeSetting(entry.Name, id)
-				for key := range entry.Models {
-					keys = append(keys, key)
-				}
-			}
-		} else {
-			var provider nativeProvider
-			if decodeSelected(cfg.Provider[id], &provider) {
-				providerName = firstNativeSetting(provider.Name, id)
-				for key := range provider.Models {
-					keys = append(keys, key)
-				}
-			}
+		p := cfg.provider(id)
+		providerName := firstNativeSetting(p.base.provider.Name, id)
+		keys := make([]string, 0, len(p.models))
+		for key := range p.models {
+			keys = append(keys, key)
 		}
 		slices.Sort(keys)
 		for _, key := range keys {
+			if examined == maxExaminedModels {
+				return models, true, nil
+			}
+			examined++
 			full := id + "/" + key
-			if e := cfg.entry(id, key); !e.ok || !executor.ValidOpenCodeModel(full) {
+			e := p.model(key)
+			if !e.ok || !executor.ValidOpenCodeModel(full) {
 				continue
 			}
 			if len(models) == maxRegisteredModels {
-				return models, nil
+				return models, true, nil
 			}
-			models = append(models, RegisteredModel{ID: full, Name: displayName(cfg.entry(id, key).selected.Name, key),
+			models = append(models, RegisteredModel{ID: full, Name: displayName(e.selected.Name, key),
 				Provider: displayName(providerName, id), Default: full == def})
 		}
 	}
-	return models, nil
+	return models, false, nil
 }
 
-// displayName is a name from the file made safe to show: control characters
-// dropped, at most 128 characters; fallback when nothing is left.
+// displayName is a name from the file made safe to show: control characters,
+// Unicode format characters (direction overrides, zero-width marks) and line
+// and paragraph separators dropped, at most 128 characters; fallback when
+// nothing is left.
 func displayName(name, fallback string) string {
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == utf8.RuneError {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
@@ -96,4 +94,15 @@ func displayName(name, fallback string) string {
 		return fallback
 	}
 	return name
+}
+
+// NativeDefaultModel is the default model (PROVIDER/MODEL, any variant
+// dropped) of the OpenCode configuration file at path, "" when it names none.
+// It reads the file as ListNativeModels does.
+func NativeDefaultModel(path string) (string, error) {
+	cfg, err := readNativeConfig(path)
+	if err != nil {
+		return "", err
+	}
+	return cfg.defaultModel(), nil
 }

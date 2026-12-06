@@ -134,6 +134,18 @@ func TestManagedOpenCodeListsRegisteredModels(t *testing.T) {
 		len(view.Models) != 1 || view.Models[0].ID != "own/alias" || !view.Models[0].Default {
 		t.Fatalf("the service account's configuration: %#v", view)
 	}
+	// The setup summary does not list models, and so does not read the file.
+	if status, err := connection.Status(); err != nil || len(status.Models) != 0 || status.ModelsSource != httpapi.ModelsSourceNone || status.ModelsFile != "" {
+		t.Fatalf("status lists models: %#v, %v", status, err)
+	}
+	// A default file outside the home directory is named by its base name only.
+	elsewhere := t.TempDir()
+	write(filepath.Join(elsewhere, "opencode", "opencode.json"), `{"provider":{"own":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:9002/v1"},"models":{"alias":{}}}}}`)
+	var outside httpapi.OpenCodeSettings
+	registeredModels(&outside, instance.ModelEnv{Home: home, ConfigFile: filepath.Join(elsewhere, "opencode", "opencode.json")})
+	if outside.ModelsFile != "opencode.json" || len(outside.Models) != 1 {
+		t.Fatalf("a default file outside the home: %#v", outside)
+	}
 	// A file that registers models and names no default is saved without a model.
 	selected := filepath.Join(home, "registered.json")
 	write(selected, registered)

@@ -58,6 +58,10 @@ type OpenCodeSettings struct {
 	ModelsSource string                     `json:"models_source"`
 	ModelsFile   string                     `json:"models_file,omitempty"`
 	ModelsError  string                     `json:"models_error,omitempty"`
+	// ModelsTruncated: the file registers more models than Models lists (the
+	// listing stops at a bound on the models listed and on the entries
+	// examined).
+	ModelsTruncated bool `json:"models_truncated"`
 }
 
 // The sources of OpenCodeSettings.Models.
@@ -70,6 +74,8 @@ const (
 // OpenCodeConnection is present only on a controller managing its local installation.
 type OpenCodeConnection interface {
 	Get() (OpenCodeSettings, error)
+	// Status is Get without the listing of registered models.
+	Status() (OpenCodeSettings, error)
 	Save(OpenCodeFields) (OpenCodeSettings, error)
 	Probe(context.Context) (OpenCodeSettings, error)
 }

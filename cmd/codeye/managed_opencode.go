@@ -38,7 +38,10 @@ func (c *managedOpenCode) load() (*instance.Config, error) {
 	return cfg, nil
 }
 
-func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSettings, *instance.ResolvedModel) {
+// current is the connection's view. listModels fills the registered models
+// of the selected configuration file; the setup summary does not need them
+// and leaves the file unread.
+func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpapi.OpenCodeSettings, *instance.ResolvedModel) {
 	view := httpapi.OpenCodeSettings{Editable: true, Models: []opencode.RegisteredModel{}, ModelsSource: httpapi.ModelsSourceNone}
 	if m := cfg.Agent.Model; m != nil {
 		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name}
@@ -46,7 +49,9 @@ func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSetting
 		view.ReviewOptions = m.ReviewOptions().Names()
 	}
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
-	registeredModels(&view, instanceModelEnv())
+	if listModels {
+		registeredModels(&view, instanceModelEnv())
+	}
 	m, err := instance.ResolveModel(cfg, c.layout, instanceModelEnv())
 	var keyRef *opencode.NativeKeyReference
 	var settingsErr *opencode.SettingsError
@@ -89,29 +94,30 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 	path, source := view.ConfigFile, httpapi.ModelsSourceConfigFile
 	if path == "" {
 		source = httpapi.ModelsSourceDefaultConfig
-		for _, candidate := range env.OpenCodeConfigFiles() {
-			if st, err := os.Stat(candidate); err == nil && st.Mode().IsRegular() {
-				path = candidate
-				break
-			}
-		}
+		path = env.OpenCodeConfigFile()
 		if path == "" {
+			return
+		}
+		if _, err := os.Stat(path); err != nil {
 			return
 		}
 	}
 	view.ModelsSource = source
 	if source == httpapi.ModelsSourceDefaultConfig {
-		view.ModelsFile = path
+		// Only a file name that sits in the service account's home is
+		// shown in a form that can be pasted back (~/...); a file elsewhere
+		// is shown by its base name alone, never an absolute path.
+		view.ModelsFile = filepath.Base(path)
 		if env.Home != "" && strings.HasPrefix(path, env.Home+string(filepath.Separator)) {
 			view.ModelsFile = "~" + strings.TrimPrefix(path, env.Home)
 		}
 	}
-	models, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))
+	models, truncated, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))
 	if err != nil {
 		view.ModelsError = "unreadable"
 		return
 	}
-	view.Models = models
+	view.Models, view.ModelsTruncated = models, truncated
 }
 
 func servicePathOrSelf(path, home string) string {
@@ -138,7 +144,18 @@ func (c *managedOpenCode) Get() (httpapi.OpenCodeSettings, error) {
 	if err != nil {
 		return httpapi.OpenCodeSettings{}, err
 	}
-	view, _ := c.current(cfg)
+	view, _ := c.current(cfg, true)
+	return view, nil
+}
+
+// Status is Get without the registered-model listing, for the setup summary
+// every signed-in user loads.
+func (c *managedOpenCode) Status() (httpapi.OpenCodeSettings, error) {
+	cfg, err := c.load()
+	if err != nil {
+		return httpapi.OpenCodeSettings{}, err
+	}
+	view, _ := c.current(cfg, false)
 	return view, nil
 }
 
@@ -182,7 +199,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		if cfg.StateDir != c.layout.Root {
 			return httpapi.ErrOpenCodeValidation
 		}
-		view, _ = c.current(cfg)
+		view, _ = c.current(cfg, true)
 		// A configuration file that registers models but names no default is
 		// saved without a model so that its registered models can be listed
 		// and one chosen.
@@ -198,7 +215,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		// HTTP adapter returns only stable reason codes.
 		return view, httpapi.ErrOpenCodeValidation
 	}
-	view, _ = c.current(cfg)
+	view, _ = c.current(cfg, true)
 	return view, nil
 }
 
@@ -211,7 +228,7 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 	if err != nil {
 		return httpapi.OpenCodeSettings{}, err
 	}
-	view, model := c.current(cfg)
+	view, model := c.current(cfg, true)
 	if model == nil {
 		status := httpapi.ProbeFailed
 		view.Probe = &status

@@ -183,15 +183,22 @@ func ModelCredential(cfg *Config, layout Layout, env ModelEnv) ModelCredentialSt
 	return ModelCredentialState{State: "found", Provider: m.Provider(), Source: m.Source}
 }
 
+// OpenCodeConfigFile is the one default OpenCode configuration file of the
+// service account: the first of OpenCodeConfigFiles that exists (a file that
+// exists but cannot be read is still the one, never replaced by the next), or
+// the first candidate when none exists. The model default, the listing of
+// registered models and the protected paths all use this choice.
 func (e ModelEnv) OpenCodeConfigFile() string {
-	if e.ConfigFile != "" {
-		return e.ConfigFile
+	files := e.OpenCodeConfigFiles()
+	for _, f := range files {
+		if _, err := os.Stat(f); err == nil {
+			return f
+		}
 	}
-	d := e.xdg("XDG_CONFIG_HOME", ".config")
-	if d == "" {
+	if len(files) == 0 {
 		return ""
 	}
-	return filepath.Join(d, "opencode", "opencode.json")
+	return files[0]
 }
 
 // OpenCodeConfigFiles are the files of the service account's own OpenCode
@@ -368,13 +375,17 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	if provider == "" {
 		return nil, errors.New("agent.model.name must be PROVIDER/MODEL when no API key is configured")
 	}
+	var configErr error
 	if model == "" {
-		model = openCodeConfigModel(env.OpenCodeConfigFile(), provider)
+		model, configErr = openCodeConfigModel(env.OpenCodeConfigFile(), provider)
 	}
 	if model == "" {
 		model = defaultModel(provider)
 	}
 	if model == "" {
+		if configErr != nil {
+			return nil, fmt.Errorf("no default model for provider %q; set agent.model.name (%v)", provider, configErr)
+		}
 		return nil, fmt.Errorf("no default model for provider %q; set agent.model.name", provider)
 	}
 	res.ID = provider + "/" + model
@@ -525,28 +536,27 @@ func authProvider(path, want string) string {
 	return ""
 }
 
-// openCodeConfigModel is the "model" of the user's OpenCode config when it
-// belongs to provider.
-func openCodeConfigModel(path, provider string) string {
+// openCodeConfigModel is the "model" of the user's default OpenCode
+// configuration when it belongs to provider. The file is read as the listing
+// of registered models reads it (JSONC, a byte order mark, either format); a
+// file that exists but cannot be read is an error naming the file (its base
+// name), not a reason to look at another one.
+func openCodeConfigModel(path, provider string) (string, error) {
 	if path == "" {
-		return ""
+		return "", nil
 	}
-	raw, err := os.ReadFile(path)
+	if _, err := os.Stat(path); err != nil {
+		return "", nil
+	}
+	configured, err := opencode.NativeDefaultModel(path)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("the OpenCode configuration file %s cannot be read", filepath.Base(path))
 	}
-	var c struct {
-		Model string `json:"model"`
+	p, name, ok := strings.Cut(configured, "/")
+	if !ok || p != provider || !executor.ValidOpenCodeModel(configured) {
+		return "", nil
 	}
-	// opencode.json may be JSONC; a file that is not plain JSON is skipped.
-	if json.Unmarshal(raw, &c) != nil {
-		return ""
-	}
-	p, name, ok := strings.Cut(c.Model, "/")
-	if !ok || p != provider || !executor.ValidOpenCodeModel(c.Model) {
-		return ""
-	}
-	return name
+	return name, nil
 }
 
 // ModelSetup is what WriteModelSecretFromEnv did.

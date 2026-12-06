@@ -18,11 +18,25 @@ import (
 type testOpenCodeConnection struct {
 	mu       sync.Mutex
 	settings OpenCodeSettings
+	// listings counts the Get calls (which list models); statuses the Status calls.
+	listings, statuses int
+}
+
+func (m *testOpenCodeConnection) Status() (OpenCodeSettings, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.statuses++
+	view := m.settings
+	view.Editable = true
+	view.Models = []opencode.RegisteredModel{}
+	view.ModelsSource = ModelsSourceNone
+	return view, nil
 }
 
 func (m *testOpenCodeConnection) Get() (OpenCodeSettings, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.listings++
 	view := m.settings
 	view.Editable = true
 	view.Models = []opencode.RegisteredModel{{ID: "example/model", Name: "Example", Provider: "Example server", Default: true}}
@@ -96,6 +110,10 @@ func TestAdminOpenCodeConnection(t *testing.T) {
 		t.Fatalf("expected live model metadata in setup: %s", adminSetup.raw)
 	}
 	memberSetup := e.do("GET", "/api/v1/setup", nil, member.o()).want(t, 200, "")
+	// The setup summary needs no model listing: it never calls Get.
+	if conn := e.inst.OpenCode.(*testOpenCodeConnection); conn.statuses == 0 || conn.listings != 2 {
+		t.Fatalf("setup listed models: %d status calls, %d listings (the two GET /admin/opencode only)", conn.statuses, conn.listings)
+	}
 	if model := memberSetup.body["model"].(map[string]any); model["configured"] != true || model["id"] != nil || model["probe"] != nil || strings.Contains(string(memberSetup.raw), fields.CredentialFile) {
 		t.Fatalf("unexpected model metadata in member setup: %s", memberSetup.raw)
 	}

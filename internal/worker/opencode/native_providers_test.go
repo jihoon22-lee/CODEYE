@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -160,9 +161,9 @@ func TestListNativeModelsGivesNamesOnly(t *testing.T) {
 	  "models":{"Local LLM":{"name":"Local LLM"},"No Name":{},"Off":{"disabled":true},"Bad#id":{},"Odd":{"settings":{"reasoningEffort":"high"}}}},
 	  "codeye-gateway":{"package":"@ai-sdk/openai-compatible","models":{"m":{}}}},
 	  "provider":{"legacy":{"name":"Legacy Server","npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:9001/v1"},"models":{"alias":{"id":"up/stream","name":"Alias"}}}}}`
-	models, err := ListNativeModels(writeNative(t, dir, both))
-	if err != nil {
-		t.Fatal(err)
+	models, truncated, err := ListNativeModels(writeNative(t, dir, both))
+	if err != nil || truncated {
+		t.Fatal(err, truncated)
 	}
 	want := []RegisteredModel{
 		{ID: "legacy/alias", Name: "Alias", Provider: "Legacy Server", Default: true},
@@ -179,7 +180,7 @@ func TestListNativeModelsGivesNamesOnly(t *testing.T) {
 		}
 	}
 	for name, raw := range map[string]string{"not json": `{"providers": [`, "empty": ``, "no models": `{"providers":{}}`} {
-		got, err := ListNativeModels(writeNative(t, dir, raw))
+		got, _, err := ListNativeModels(writeNative(t, dir, raw))
 		if name == "no models" && (err != nil || len(got) != 0 || got == nil) {
 			t.Fatalf("no models: %v %v", got, err)
 		}
@@ -187,7 +188,7 @@ func TestListNativeModelsGivesNamesOnly(t *testing.T) {
 			t.Fatalf("%s: read", name)
 		}
 	}
-	if _, err := ListNativeModels(filepath.Join(dir, "absent.json")); err == nil {
+	if _, _, err := ListNativeModels(filepath.Join(dir, "absent.json")); err == nil {
 		t.Fatal("an absent file is listed")
 	}
 }
@@ -305,5 +306,71 @@ func TestPinNativeConfigFindsReferencesOfAnUnsupportedTwoPointXEntry(t *testing.
 	path := writeNative(t, dir, `{"model":"local/m","providers":{"local":{"settings":"x","models":{"m":{}}}}}`)
 	if digest, paths := PinNativeConfig(path, "", dir); digest != "" || paths != nil {
 		t.Fatalf("unreadable settings: %q %v", digest, paths)
+	}
+}
+
+// Listing parses each provider once: a provider with many models, supported or
+// not, is listed in linear time and the work done for a file full of
+// unsupported entries is bounded, with the cut reported.
+func TestListNativeModelsIsLinearAndBounded(t *testing.T) {
+	dir := t.TempDir()
+	var b strings.Builder
+	b.WriteString(`{"providers":{"local":{"package":"@ai-sdk/openai-compatible","settings":{"baseURL":"http://127.0.0.1:9000/v1"},"headers":{"X-Test":"v"},"models":{`)
+	const total = 20000
+	for i := 0; i < total; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		// Every model is one the profile cannot carry (a disabled model).
+		fmt.Fprintf(&b, `"m%05d":{"disabled":true}`, i)
+	}
+	b.WriteString(`}}}}`)
+	start := time.Now()
+	models, truncated, err := ListNativeModels(writeNative(t, dir, b.String()))
+	if err != nil || len(models) != 0 || !truncated {
+		t.Fatalf("unsupported entries: %d models, truncated %v, %v", len(models), truncated, err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("listing took %v", took)
+	}
+
+	b.Reset()
+	b.WriteString(`{"providers":{"local":{"package":"@ai-sdk/openai-compatible","settings":{"baseURL":"http://127.0.0.1:9000/v1"},"models":{`)
+	for i := 0; i < 700; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `"m%04d":{}`, i)
+	}
+	b.WriteString(`}}}}`)
+	start = time.Now()
+	models, truncated, err = ListNativeModels(writeNative(t, dir, b.String()))
+	if err != nil || len(models) != maxRegisteredModels || !truncated {
+		t.Fatalf("a long list: %d models, truncated %v, %v", len(models), truncated, err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("listing 700 models took %v", took)
+	}
+
+	short, truncated, err := ListNativeModels(writeNative(t, dir, `{"providers":{"local":{"package":"@ai-sdk/openai-compatible","models":{"a":{}}}}}`))
+	if err != nil || len(short) != 1 || truncated {
+		t.Fatalf("a short list reported truncated: %v %v", truncated, err)
+	}
+}
+
+// A byte order mark does not stop a configuration file from being read, and a
+// display name loses control, format and separator characters.
+func TestNativeConfigByteOrderMarkAndDisplayNames(t *testing.T) {
+	dir := t.TempDir()
+	raw := "\xef\xbb\xbf" + `{"model":"local/a","providers":{"local":{"name":"Lo` + "‮" + `cal","package":"@ai-sdk/openai-compatible","models":{"a":{"name":"A` + "​ " + `B"}}}}}`
+	models, _, err := ListNativeModels(writeNative(t, dir, raw))
+	if err != nil || len(models) != 1 || models[0].Name != "AB" || models[0].Provider != "Local" || !models[0].Default {
+		t.Fatalf("%+v %v", models, err)
+	}
+	if got := displayName(strings.Repeat("x", 300), "f"); len([]rune(got)) != 128 {
+		t.Fatalf("length %d", len([]rune(got)))
+	}
+	if got := displayName("‮​", "fallback"); got != "fallback" {
+		t.Fatalf("%q", got)
 	}
 }

@@ -70,21 +70,73 @@ func (cfg nativeConfig) providerIDs() []string {
 
 // entry reads provider id and its model. A `providers` entry (OpenCode 2.x)
 // is read in preference to a `provider` entry of the same ID.
-func (cfg nativeConfig) entry(id, model string) (e nativeEntry) {
+func (cfg nativeConfig) entry(id, model string) nativeEntry {
+	return cfg.provider(id).model(model)
+}
+
+// providerEntry is one provider entry parsed once, from which any number of
+// its models are read without parsing the provider again.
+type providerEntry struct {
+	// base holds the provider-level settings; ok is false when the provider
+	// cannot be carried, whatever the model.
+	base nativeEntry
+	// models are the provider's model entries, unparsed.
+	models map[string]json.RawMessage
+	v2     bool
+}
+
+// provider parses provider id once: a `providers` entry (2.x) in preference to
+// a `provider` entry of the same ID.
+func (cfg nativeConfig) provider(id string) (p providerEntry) {
 	if raw, ok := cfg.Providers[id]; ok {
-		return entry2(raw, model)
+		p.v2 = true
+		p.base, p.models = provider2(raw)
+		return p
 	}
+	e := &p.base
 	e.providerOK = decodeSelected(cfg.Provider[id], &e.provider)
 	optionsOK := decodeNativeOptions(e.provider.Options, &e.options)
-	modelOK := decodeSelected(e.provider.Models[model], &e.selected)
-	e.ok = e.providerOK && optionsOK && modelOK
+	e.ok = e.providerOK && optionsOK
+	p.models = e.provider.Models
+	return p
+}
+
+// model is the provider's entry for one model key.
+func (p providerEntry) model(key string) (e nativeEntry) {
+	e = p.base
+	if !p.v2 {
+		modelOK := decodeSelected(p.models[key], &e.selected)
+		e.ok = p.base.ok && modelOK
+		return e
+	}
+	if !p.base.ok {
+		return e
+	}
+	selected, compat, ok := decode2Model(p.models[key])
+	if !ok {
+		e.ok = false
+		return e
+	}
+	e.selected = selected
+	if len(compat) > 0 || p.base.compat != nil {
+		merged := map[string]any{}
+		for k, v := range p.base.compat {
+			merged[k] = v
+		}
+		for k, v := range compat {
+			merged[k] = v
+		}
+		e.compat = merged
+	}
 	return e
 }
 
-func entry2(raw json.RawMessage, model string) (e nativeEntry) {
+// provider2 reads the provider-level settings of a 2.x entry and keeps its
+// models for model; base.ok says the provider can be carried.
+func provider2(raw json.RawMessage) (e nativeEntry, models map[string]json.RawMessage) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
-		return e
+		return e, nil
 	}
 	e.providerOK = true
 	for key, value := range fields {
@@ -95,54 +147,41 @@ func entry2(raw json.RawMessage, model string) (e nativeEntry) {
 			// keyless server, not at all.
 		case "name":
 			if json.Unmarshal(value, &e.provider.Name) != nil {
-				return e
+				return e, nil
 			}
 		case "package":
 			if json.Unmarshal(value, &e.provider.Package) != nil {
-				return e
+				return e, nil
 			}
 		case "headers":
 			if json.Unmarshal(value, &e.options.Headers) != nil {
-				return e
+				return e, nil
 			}
 		case "settings":
 			if !decode2Settings(value, &e.options) {
-				return e
+				return e, nil
 			}
 		case "compatibility":
 			var ok bool
 			if e.compat, ok = decode2Compatibility(value, true); !ok {
-				return e
+				return e, nil
 			}
 		case "body":
 			if !emptyJSONObject(value) {
-				return e
+				return e, nil
 			}
 		default:
 			// canonical and any key a later release adds: the entry means
 			// more than the connection the profile carries.
-			return e
+			return e, nil
 		}
 	}
-	var models map[string]json.RawMessage
 	if raw, ok := fields["models"]; ok && json.Unmarshal(raw, &models) != nil {
-		return e
-	}
-	selected, compat, ok := decode2Model(models[model])
-	if !ok {
-		return e
-	}
-	e.selected = selected
-	if len(compat) > 0 {
-		if e.compat == nil {
-			e.compat = map[string]any{}
-		}
-		for key, value := range compat {
-			e.compat[key] = value
-		}
+		e.providerOK = true
+		return e, nil
 	}
 	e.ok = true
-	return e
+	return e, models
 }
 
 func emptyJSONObject(raw json.RawMessage) bool {

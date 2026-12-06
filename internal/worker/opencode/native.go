@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -421,7 +422,7 @@ func readNativeConfig(path string) (nativeConfig, error) {
 	if err != nil || len(raw) > maxNativeConfigBytes {
 		return cfg, errNativeConfig
 	}
-	clean := strings.TrimSpace(string(jsonc.StripJSONC(raw)))
+	clean := strings.TrimSpace(string(jsonc.StripJSONC(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")))))
 	if !strings.HasPrefix(clean, "{") || json.Unmarshal([]byte(clean), &cfg) != nil {
 		return cfg, errNativeConfig
 	}
