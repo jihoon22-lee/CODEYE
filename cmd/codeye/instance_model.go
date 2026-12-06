@@ -155,6 +155,20 @@ func (c *instanceModelCaller) checked(scratch string) opencode.Config {
 	return c.caller
 }
 
+// selectedWithCopy is selected with the service's copy when the attempt's
+// calls run it (nil otherwise).
+func (c *instanceModelCaller) selectedWithCopy(scratch string) (opencode.Config, *instance.OpenCodeCopy) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if scratch != c.scratch {
+		return opencode.Config{}, nil
+	}
+	if rec := c.copy; rec != nil && c.caller.Executable == rec.Path {
+		return c.caller, rec
+	}
+	return c.caller, nil
+}
+
 // Exploration answers from the configuration the attempt in scratch selected
 // (prepareAttempt), the one its Review calls use; an attempt it did not
 // prepare has no model and does not explore.

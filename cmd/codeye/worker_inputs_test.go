@@ -7,7 +7,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -113,6 +115,55 @@ func TestAttemptEnvironmentFacts(t *testing.T) {
 	}
 	if _, err := (&workerRuntimePaths{}).attemptEnvironment(dir); err == nil {
 		t.Fatal("no handlers built: no facts")
+	}
+}
+
+// The service's OpenCode copy counts by its release and SHA-256: taking the
+// same bytes again under another path and time (a refresh, or the move to a
+// digest-named folder) is the same environment, other bytes are not.
+func TestAttemptEnvironmentKeysTheOpenCodeCopyByDigest(t *testing.T) {
+	dir := t.TempDir()
+	scratch := filepath.Join(dir, "scratch")
+	env := func(copyFile, version, sum string) string {
+		t.Helper()
+		rec := &instance.OpenCodeCopy{Status: instance.OpenCodeCopyKept, Path: copyFile, Version: version, SHA256: sum}
+		model := &instanceModelCaller{scratch: scratch, caller: opencode.Config{Executable: copyFile, Model: "anthropic/m"}, copy: rec}
+		paths := &workerRuntimePaths{caller: model}
+		paths.setFacts(&workerproto.Hello{ModelExecutable: copyFile}, nil, nil)
+		doc, err := paths.attemptEnvironment(scratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(doc)
+	}
+	write := func(name, body string, mod time.Time) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first := write("bin/aaaa/opencode", "release bytes", time.Unix(1_700_000_000, 0))
+	again := write("bin/bbbb/opencode", "release bytes padded", time.Unix(1_800_000_000, 0))
+	base := env(first, "2.4.5", "sum-a")
+	if strings.Contains(base, first) || !strings.Contains(base, `"sha256":"sum-a"`) {
+		t.Fatalf("the copy's path is in the facts: %s", base)
+	}
+	if got := env(again, "2.4.5", "sum-a"); got != base {
+		t.Fatalf("the same release under another path and time is a new environment:\n%s\n%s", base, got)
+	}
+	if got := env(again, "2.4.5", "sum-b"); got == base {
+		t.Fatal("other bytes are a new environment")
+	}
+	if got := env(again, "2.4.6", "sum-a"); got == base {
+		t.Fatal("another release is a new environment")
 	}
 }
 
