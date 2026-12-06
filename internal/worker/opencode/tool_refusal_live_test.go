@@ -35,9 +35,12 @@ type toolAsker struct {
 	// release also sends a title request); the others get a plain answer
 	// and are not kept.
 	withTools bool
-	mu        sync.Mutex
-	got       []string
-	dir       string
+	// tokens[i] is the input and output tokens the answer to the call's
+	// request i+1 reports; requests beyond it report 10 and 5.
+	tokens [][2]int
+	mu     sync.Mutex
+	got    []string
+	dir    string
 	// at the second request
 	markerSeen    bool
 	canaryChanged bool
@@ -87,14 +90,18 @@ func (a *toolAsker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delta = map[string]any{"type": "input_json_delta", "partial_json": string(args)}
 		stop = "tool_use"
 	}
+	in, out := 10, 5
+	if !side && n <= len(a.tokens) {
+		in, out = a.tokens[n-1][0], a.tokens[n-1][1]
+	}
 	start := map[string]any{"id": fmt.Sprintf("msg_asked_%d", n), "type": "message", "role": "assistant", "model": "claude-sonnet-5-5", "content": []any{},
-		"stop_reason": nil, "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 0}}
+		"stop_reason": nil, "stop_sequence": nil, "usage": map[string]any{"input_tokens": in, "output_tokens": 0}}
 	events := []map[string]any{
 		{"type": "message_start", "message": start},
 		{"type": "content_block_start", "index": 0, "content_block": block},
 		{"type": "content_block_delta", "index": 0, "delta": delta},
 		{"type": "content_block_stop", "index": 0},
-		{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 5}},
+		{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": out}},
 		{"type": "message_stop"},
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -245,31 +252,9 @@ func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
-			project, home := t.TempDir(), t.TempDir()
+			project := t.TempDir()
 			asker := &toolAsker{name: tc.name, input: tc.input, secret: "CANARY", withTools: true, find: func() string { return project }}
-			upstream := httptest.NewServer(asker)
-			defer upstream.Close()
-			config, _ := json.Marshal(map[string]any{
-				"model": "anthropic/claude-sonnet-5-5", "autoupdate": false, "share": "disabled", "permission": "allow",
-				"provider": map[string]any{"anthropic": map[string]any{"options": map[string]any{"baseURL": upstream.URL + "/v1", "apiKey": "fake-key-" + "0123456789"}}},
-			})
-			args := []string{"run", "--model", "anthropic/claude-sonnet-5-5", "--format", "json"}
-			if releaseMajor(version) >= serverGeneration {
-				args = append(args, "--standalone")
-			} else {
-				args = append(args, "--dir", project)
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, bin, append(args, "Do the task.")...)
-			cmd.Dir = project
-			cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
-				"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
-				"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_CONFIG_CONTENT=" + string(config),
-				"PATH=/usr/bin:/bin"}
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			_ = cmd.Run()
+			_, stderr := runAllowed(t, bin, version, project, asker)
 			_, err := os.Stat(asker.marker())
 			asker.mu.Lock()
 			requests := len(asker.got)
@@ -281,12 +266,96 @@ func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
 			acted[tc.name] = err == nil
 			t.Logf("OpenCode %s, %s allowed: %d requests, file written %v; tool result %q", version, tc.name, requests, err == nil, result)
 			if requests == 0 {
-				t.Fatalf("no request reached the upstream: %s", stderr.String())
+				t.Fatalf("no request reached the upstream: %s", stderr)
 			}
 		})
 	}
 	if !acted["write"] && !acted["bash"] && !acted["shell"] {
 		t.Fatalf("OpenCode %s: the allowed tools did not act (%v); the refusal test would not see a tool that runs", version, acted)
+	}
+}
+
+// runAllowed runs the binary directly (not through CODEYE's adapter, which
+// has no way to allow tools) against asker's loopback upstream with a
+// configuration that allows every tool, in project, and returns its
+// standard output.
+func runAllowed(t *testing.T, bin, version, project string, asker *toolAsker) (string, string) {
+	t.Helper()
+	home := t.TempDir()
+	upstream := httptest.NewServer(asker)
+	defer upstream.Close()
+	config, _ := json.Marshal(map[string]any{
+		"model": "anthropic/claude-sonnet-5-5", "autoupdate": false, "share": "disabled", "permission": "allow",
+		"provider": map[string]any{"anthropic": map[string]any{"options": map[string]any{"baseURL": upstream.URL + "/v1", "apiKey": "fake-key-" + "0123456789"}}},
+	})
+	args := []string{"run", "--model", "anthropic/claude-sonnet-5-5", "--format", "json"}
+	if releaseMajor(version) >= serverGeneration {
+		args = append(args, "--standalone")
+	} else {
+		args = append(args, "--dir", project)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, append(args, "Do the task.")...)
+	cmd.Dir = project
+	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
+		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_CONFIG_CONTENT=" + string(config),
+		"PATH=/usr/bin:/bin"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	_ = cmd.Run()
+	return stdout.String(), stderr.String()
+}
+
+// TestLiveStepTokensArePerStep: a call of two steps (a tool call, then the
+// answer) whose upstream reports different token counts for its two
+// requests. The step_finish events of the real binary carry each step's own
+// counts, not a running total, so adding the finished steps' tokens
+// (stepsSeen, capStopUsage) counts each billed answer once.
+func TestLiveStepTokensArePerStep(t *testing.T) {
+	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
+	if bin == "" {
+		t.Skip("not requested (CODEYE_TEST_OPENCODE_BIN)")
+	}
+	out, _ := exec.Command(bin, "--version").Output()
+	version, _ := ParseVersion(string(out))
+	project := t.TempDir()
+	tool := "bash"
+	if releaseMajor(version) >= serverGeneration {
+		tool = "shell"
+	}
+	var input func(string) map[string]any
+	for _, tc := range requestedTools("http://127.0.0.1:9/") {
+		if tc.name == tool {
+			input = tc.input
+		}
+	}
+	asker := &toolAsker{name: tool, input: input, secret: "CANARY", withTools: true, tokens: [][2]int{{1000, 100}, {2000, 200}},
+		find: func() string { return project }}
+	stdout, stderr := runAllowed(t, bin, version, project, asker)
+	var finished []Usage
+	for line := range bytes.Lines([]byte(stdout)) {
+		var event struct {
+			Type string `json:"type"`
+			Part struct {
+				Tokens *Usage `json:"tokens"`
+			} `json:"part"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Type == "step_finish" && event.Part.Tokens != nil {
+			finished = append(finished, *event.Part.Tokens)
+		}
+	}
+	t.Logf("OpenCode %s: step_finish tokens %+v", version, finished)
+	if len(finished) != 2 {
+		t.Fatalf("%d finished steps, want 2 (%s)", len(finished), stderr)
+	}
+	if finished[0] != (Usage{Input: 1000, Output: 100}) || finished[1] != (Usage{Input: 2000, Output: 200}) {
+		t.Fatalf("step_finish tokens are not each step's own: %+v", finished)
+	}
+	_, sum := stepsSeen([]byte(stdout), 1)
+	if sum == nil || *sum != (Usage{Input: 3000, Output: 300}) {
+		t.Fatalf("summed %+v", sum)
 	}
 }
 
