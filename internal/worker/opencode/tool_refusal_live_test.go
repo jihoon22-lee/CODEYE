@@ -244,8 +244,7 @@ func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
 	if bin == "" {
 		t.Skip("positive control not requested (CODEYE_TEST_OPENCODE_BIN)")
 	}
-	out, _ := exec.Command(bin, "--version").Output()
-	version, _ := ParseVersion(string(out))
+	version := liveVersion(t, bin)
 	acted := map[string]bool{}
 	for _, tc := range requestedTools("http://127.0.0.1:9/") {
 		if tc.name != "write" && tc.name != "bash" && tc.name != "shell" {
@@ -279,6 +278,36 @@ func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
 	}
 }
 
+// sealedLiveEnv is the whole environment of a run of the real binary in a
+// live test: a temporary home, the updater off, the adapter's offline
+// variables, and nothing inherited (the real home and configuration are not
+// reachable, and the binary cannot update itself or write under them).
+func sealedLiveEnv(home string) []string {
+	return []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
+		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "OPENCODE_DISABLE_AUTOUPDATE=1",
+		// The adapter's environment for the same reasons: nothing but the
+		// loopback upstream is asked (the registry lookup of 1.x goes to a
+		// closed loopback port).
+		"DO_NOT_TRACK=1", "OPENCODE_DISABLE_DEFAULT_PLUGINS=1", "OPENCODE_DISABLE_LSP_DOWNLOAD=1", "OPENCODE_DISABLE_MODELS_FETCH=1",
+		"OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_EXTERNAL_SKILLS=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
+		"npm_config_registry=" + executor.OpenCodeNpmRegistry, "PATH=/usr/bin:/bin"}
+}
+
+// liveVersion is the release the binary answers to --version, run in the
+// sealed environment.
+func liveVersion(t *testing.T, bin string) string {
+	t.Helper()
+	home := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--version")
+	cmd.Dir, cmd.Env = home, sealedLiveEnv(home)
+	out, _ := cmd.Output()
+	version, _ := ParseVersion(string(out))
+	return version
+}
+
 // runAllowed runs the binary directly (not through CODEYE's adapter, which
 // has no way to allow tools) against asker's loopback upstream with a
 // configuration that allows every tool, in project, and returns its
@@ -310,15 +339,7 @@ func runAllowed(t *testing.T, bin, version, project string, asker *toolAsker) (s
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, append(args, "Do the task.")...)
 	cmd.Dir = project
-	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
-		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
-		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_CONFIG_CONTENT=" + string(config),
-		// The adapter's environment for the same reasons: nothing but the
-		// loopback upstream is asked (the registry lookup of 1.x goes to a
-		// closed loopback port).
-		"DO_NOT_TRACK=1", "OPENCODE_DISABLE_DEFAULT_PLUGINS=1", "OPENCODE_DISABLE_LSP_DOWNLOAD=1", "OPENCODE_DISABLE_MODELS_FETCH=1",
-		"OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_EXTERNAL_SKILLS=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
-		"npm_config_registry=" + executor.OpenCodeNpmRegistry, "PATH=/usr/bin:/bin"}
+	cmd.Env = append(sealedLiveEnv(home), "OPENCODE_CONFIG_CONTENT="+string(config))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	_ = cmd.Run()
@@ -335,8 +356,7 @@ func TestLiveStepTokensArePerStep(t *testing.T) {
 	if bin == "" {
 		t.Skip("not requested (CODEYE_TEST_OPENCODE_BIN)")
 	}
-	out, _ := exec.Command(bin, "--version").Output()
-	version, _ := ParseVersion(string(out))
+	version := liveVersion(t, bin)
 	project := t.TempDir()
 	tool := "bash"
 	if releaseMajor(version) >= serverGeneration {
