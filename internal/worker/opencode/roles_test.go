@@ -39,7 +39,7 @@ func TestTestedVersions(t *testing.T) {
 			t.Errorf("%s is untested", v)
 		}
 	}
-	if !VersionUntested("1.20.0") || VersionUntested("") || TestedVersionList() != "1.19.5, 1.19.6" {
+	if !VersionUntested("1.20.0") || !VersionUntested("2.4.6") || VersionUntested("2.4.5") || VersionUntested("") || TestedVersionList() != "1.19.5, 1.19.6, 2.4.5" {
 		t.Fatalf("untested 1.20.0 %v, empty %v, list %q", VersionUntested("1.20.0"), VersionUntested(""), TestedVersionList())
 	}
 }

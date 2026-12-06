@@ -34,12 +34,12 @@ const Version = "1.19.5"
 // evidence for each is in docs/REVIEW.md (OpenCode 어댑터 계약, 버전). Other
 // releases run too; their calls carry the opencode_version_untested
 // limitation.
-var TestedVersions = []string{"1.19.5", "1.19.6"}
+var TestedVersions = []string{"1.19.5", "1.19.6", "2.4.5"}
 
 // VersionTested reports whether v is one of TestedVersions.
 func VersionTested(v string) bool { return slices.Contains(TestedVersions, v) }
 
-// TestedVersionList is TestedVersions for display ("1.19.5, 1.19.6").
+// TestedVersionList is TestedVersions for display ("1.19.5, 1.19.6, 2.4.5").
 func TestedVersionList() string { return strings.Join(TestedVersions, ", ") }
 
 // The review request budget (codeye agent --review-request-bytes,
