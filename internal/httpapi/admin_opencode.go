@@ -46,7 +46,26 @@ type OpenCodeSettings struct {
 	// others, docs/REVIEW.md#조사-분리와-보충-후보), sorted; shown and not
 	// changed by this API.
 	ReviewOptions []string `json:"review_options,omitempty"`
+	// Models are the models the selected OpenCode configuration file
+	// registers (the default OpenCode configuration of the service account
+	// when no file is selected), by name only: ID, display names and whether
+	// the file's own default (docs/API.md). ModelsSource says where they came
+	// from: "config_file" (the saved file), "default_config" (the service
+	// account's own OpenCode configuration, ModelsFile its path), or "none". ModelsError is "unreadable" when that file cannot be read as a
+	// JSON or JSONC OpenCode configuration. Only the managed controller
+	// fills them.
+	Models       []opencode.RegisteredModel `json:"models"`
+	ModelsSource string                     `json:"models_source"`
+	ModelsFile   string                     `json:"models_file,omitempty"`
+	ModelsError  string                     `json:"models_error,omitempty"`
 }
+
+// The sources of OpenCodeSettings.Models.
+const (
+	ModelsSourceConfigFile    = "config_file"
+	ModelsSourceDefaultConfig = "default_config"
+	ModelsSourceNone          = "none"
+)
 
 // OpenCodeConnection is present only on a controller managing its local installation.
 type OpenCodeConnection interface {
@@ -67,7 +86,7 @@ func (s *Server) adminGetOpenCode(q *request) {
 		s.writeOpenCode(q, settings, err)
 		return
 	}
-	var view OpenCodeSettings
+	view := OpenCodeSettings{Models: []opencode.RegisteredModel{}, ModelsSource: ModelsSourceNone}
 	if st := s.inst.readSetup(); st != nil && st.Model != nil {
 		view.Configured, view.EffectiveModel, view.Probe = true, &st.Model.ID, &st.Model.Probe
 	}
@@ -149,7 +168,7 @@ func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error)
 	case errors.Is(err, ErrOpenCodeValidation):
 		details := map[string]any{}
 		switch settings.Reason {
-		case "opencode_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid":
+		case "opencode_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
 			details["reason"] = settings.Reason
 		}
 		writeErrorDetails(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "check the service paths and model name", false, details)

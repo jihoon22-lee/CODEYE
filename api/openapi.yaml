@@ -1718,7 +1718,9 @@ paths:
     get:
       operationId: adminGetOpenCode
       x-codeye-status: implemented
-      description: 관리자가 저장한 서비스 머신 경로와 현재 모델 연결 상태를 읽는다.
+      description: >-
+        관리자가 저장한 서비스 머신 경로와 현재 모델 연결 상태를 읽는다. 선택한 OpenCode 설정 파일이 등록한 모델(없으면 서비스 계정의
+        기본 OpenCode 설정의 모델)을 이름만 `models`로 싣는다. 키·주소·머리글·파일 내용은 싣지 않는다.
       responses:
         '200':
           description: 관리자용 OpenCode 설정
@@ -1742,9 +1744,9 @@ paths:
               required: [executable, config_file, credential_file, model]
               properties:
                 executable: {type: string, description: 서버의 실행 파일 경로}
-                config_file: {type: string, description: 서버의 OpenCode JSON 또는 JSONC 파일 경로}
+                config_file: {type: string, description: '서버의 OpenCode JSON 또는 JSONC 파일 경로(1.x의 `provider` 형식, 2.x의 `providers` 형식). 등록 모델이 있고 기본 모델이 없는 파일은 model이 비어 있어도 저장한다(configured: false, reason: model_not_configured)'}
                 credential_file: {type: string, description: 서버의 OpenCode 또는 CODEYE 인증 파일 경로}
-                model: {type: string, description: 사용할 모델 이름}
+                model: {type: string, description: '사용할 모델. PROVIDER/MODEL 또는 파일 하나의 provider의 모델 이름. 모델 부분에 글자 사이의 공백을 쓸 수 있다'}
       responses:
         '200':
           description: 저장한 뒤의 설정
@@ -3269,7 +3271,7 @@ components:
     OpenCodeSettings:
       type: object
       additionalProperties: false
-      required: [executable, config_file, credential_file, model, editable, configured, effective_model, probe]
+      required: [executable, config_file, credential_file, model, editable, configured, effective_model, probe, models, models_source]
       properties:
         executable: {type: string}
         config_file: {type: string}
@@ -3279,7 +3281,28 @@ components:
         configured: {type: boolean, description: 설치의 현재 설정에서 모델을 선택할 수 있음}
         effective_model: {type: [string, 'null'], description: 사용할 공급자/모델}
         probe: {enum: [null, not_probed, verified, failed]}
-        reason: {type: [string, 'null'], description: 선택 또는 연결 확인의 사유 코드}
+        reason: {type: [string, 'null'], description: '선택 또는 연결 확인의 사유 코드. 모델 이름이 형식에 맞지 않으면 model_name_invalid(PROVIDER/MODEL, 모델 부분은 영숫자와 . _ : @ + / - 및 글자 사이의 공백)'}
+        models:
+          type: array
+          maxItems: 500
+          description: >-
+            선택한 OpenCode 설정 파일이 등록한 모델(1.x의 `provider`와 2.x의 `providers`), provider·모델 순. 이름만이고 키·주소·머리글·파일
+            내용은 없다. 쓸 수 없는 항목(형식에 맞지 않는 이름, 지원하지 않는 설정, 꺼 둔 모델, 평가 relay의 provider)은 뺀다. 읽을 파일이
+            없으면 빈 배열이다. 관리형 설치가 아니면 항상 빈 배열이다.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, provider, default]
+            properties:
+              id: {type: string, description: 'PROVIDER/MODEL. model 칸에 그대로 넣는 값'}
+              name: {type: string, description: 모델의 표시 이름(파일에 없으면 모델 이름)}
+              provider: {type: string, description: 공급자의 표시 이름(파일에 없으면 공급자 이름)}
+              default: {type: boolean, description: 파일 자체의 기본 모델}
+        models_source:
+          enum: [config_file, default_config, none]
+          description: 'models를 읽은 곳. config_file: 저장한 설정 파일, default_config: 설정 파일을 고르지 않았을 때 서비스 계정의 기본 OpenCode 설정(opencode.json, 없으면 opencode.jsonc), none: 읽을 파일이 없음'
+        models_file: {type: string, description: 'models_source가 default_config일 때 그 파일의 경로(홈 아래면 ~/로 줄임). 설정 파일 칸에 넣어 쓸 수 있다. 그 밖에는 생략'}
+        models_error: {enum: [unreadable], description: '읽을 파일이 있는데 JSON·JSONC OpenCode 설정으로 읽지 못함(없는 파일, 1 MiB 초과, 형식 오류). 없으면 생략'}
         settings_error: {type: string, description: 'reason이 model_settings_invalid일 때 규칙을 어긴 설정과 규칙(예: agent.model.roles.verify.model ...). 없으면 생략'}
         effort: {enum: [minimal, low, medium, high, xhigh, max], description: '설정 파일의 agent.model.effort(모든 검토 호출의 추론 effort). 없으면 effort를 보내지 않는다. 읽기 전용(docs/REVIEW.md#역할별-모델-설정)'}
         roles:

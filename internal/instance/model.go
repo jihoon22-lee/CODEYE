@@ -194,6 +194,20 @@ func (e ModelEnv) OpenCodeConfigFile() string {
 	return filepath.Join(d, "opencode", "opencode.json")
 }
 
+// OpenCodeConfigFiles are the files of the service account's own OpenCode
+// configuration, in the order OpenCode reads them: opencode.json, then
+// opencode.jsonc, in the XDG config directory (or the one a test sets).
+func (e ModelEnv) OpenCodeConfigFiles() []string {
+	if e.ConfigFile != "" {
+		return []string{e.ConfigFile}
+	}
+	d := e.xdg("XDG_CONFIG_HOME", ".config")
+	if d == "" {
+		return nil
+	}
+	return []string{filepath.Join(d, "opencode", "opencode.json"), filepath.Join(d, "opencode", "opencode.jsonc")}
+}
+
 // ResolvedModel is the model the local agent is started with.
 type ResolvedModel struct {
 	// OpenCode is the executable the calls run: the service's verified copy
