@@ -580,6 +580,37 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(`· ${opencode.verified}`)).toBeTruthy();
   });
 
+  it('lists registered models by name and fills the model, and the default config file when that is where they came from', async () => {
+    const models = [{ id: 'local/Local LLM', name: 'Local LLM', provider: 'Local', default: true },
+      { id: 'local/other', name: 'Other', provider: 'Local', default: false }];
+    const { calls } = await openAdmin({
+      [`GET ${path}`]: () => json(200, { ...defaults, models, models_source: 'default_config', models_file: '~/.config/opencode/opencode.json' }),
+      [`PUT ${path}`]: c => json(200, { ...defaults, ...(c.body as object), models }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    expect(screen.getByText(opencode.models.fromDefault('~/.config/opencode/opencode.json'))).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(opencode.models.label), { target: { value: 'local/Local LLM' } });
+    expect((screen.getByLabelText(opencode.fields.model.label) as HTMLInputElement).value).toBe('local/Local LLM');
+    expect((screen.getByLabelText(opencode.fields.config_file.label) as HTMLInputElement).value).toBe('~/.config/opencode/opencode.json');
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
+      .toEqual({ executable: '', config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM' });
+  });
+
+  it('says so when no model is registered or the file cannot be read', async () => {
+    await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, models: [], models_source: 'none' }) });
+    adminTab(a.tabs.opencode);
+    await flush();
+    expect(screen.getByText(opencode.models.empty)).toBeTruthy();
+    cleanup();
+    await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, models: [], models_source: 'config_file', models_error: 'unreadable' }) });
+    adminTab(a.tabs.opencode);
+    await flush();
+    expect(screen.getByText(opencode.models.error)).toBeTruthy();
+  });
+
   it('explains invalid path input and a failed probe without echoing raw diagnostics', async () => {
     const { calls } = await openAdmin({
       [`GET ${path}`]: () => json(200, defaults),

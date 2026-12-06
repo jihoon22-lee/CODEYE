@@ -286,7 +286,11 @@ export type RuntimePaths = Partial<Record<RuntimeTool, string>>;
 export type RuntimePathSettings = { editable: boolean; auto_detect: boolean; paths: RuntimePaths; automatic_paths: RuntimePaths };
 
 export type OpenCodeSettingsInput = { executable: string; config_file: string; credential_file: string; model: string };
+/** A model registered in the selected OpenCode config file: names only. */
+export type RegisteredModel = { id: string; name: string; provider: string; default: boolean };
 export type OpenCodeSettings = OpenCodeSettingsInput & {
+  /** Registered models, where they were read from, the file read from the default location, and why none could be listed. */
+  models: RegisteredModel[]; models_source: 'config_file' | 'default_config' | 'none'; models_file: string; models_error: string;
   editable: boolean; configured: boolean; effective_model: string | null; probe: string | null; reason: string | null;
   /** The role setting and the rule it breaks when reason is model_settings_invalid. */
   settings_error?: string;
@@ -746,6 +750,10 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
   return { executable: field('executable'), config_file: field('config_file'), credential_file: field('credential_file'), model: field('model'),
     editable: bool(o.editable), configured: bool(o.configured), effective_model: nullableStr(o.effective_model),
     probe: nullableStr(o.probe), reason: nullableStr(o.reason),
+    models: Array.isArray(o.models) ? o.models.map(m => { const r = rec(m);
+      return { id: str(r.id), name: str(r.name), provider: str(r.provider), default: bool(r.default) }; }) : [],
+    models_source: o.models_source === 'config_file' || o.models_source === 'default_config' ? o.models_source : 'none',
+    models_file: typeof o.models_file === 'string' ? o.models_file : '', models_error: typeof o.models_error === 'string' ? o.models_error : '',
     ...(typeof o.settings_error === 'string' && o.settings_error ? { settings_error: o.settings_error } : {}) };
 }
 const ADDRESS_KINDS: readonly ServiceAddressKind[] = ['configured', 'this_machine', 'name', 'lan', 'vpn'];
