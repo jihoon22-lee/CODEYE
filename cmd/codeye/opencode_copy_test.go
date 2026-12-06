@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -175,18 +176,41 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 
-	// A corrupt copy is refused and not replaced on its own.
-	cur, _ := instance.ReadOpenCodeCopy(layout)
-	if err := os.Chmod(cur.Path, 0o700); err != nil {
-		t.Fatal(err)
+	// A corrupt copy (or one a stopped take left without its file) is taken
+	// again while the source still has the bytes the copy came from.
+	write("opencode v2.4.5")
+	corrupt := func() *instance.OpenCodeCopy {
+		t.Helper()
+		cur, _ := instance.ReadOpenCodeCopy(layout)
+		if err := os.Chmod(cur.Path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cur.Path, []byte("#!/bin/sh\necho 9.9.9\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return cur
 	}
-	if err := os.WriteFile(cur.Path, []byte("#!/bin/sh\necho 9.9.9\n"), 0o700); err != nil {
-		t.Fatal(err)
+	corrupt()
+	if out := keep(false); !strings.Contains(out, "the service runs its copy of "+source+" (OpenCode 2.4.5") {
+		t.Fatalf("corrupt copy, same source: %s", out)
 	}
-	if out := keep(false); !strings.Contains(out, "the copy is not used (the copy no longer matches its recorded SHA-256)") {
-		t.Fatalf("corrupt copy: %s", out)
+	if m := resolved(); m.OpenCode == source || m.Caller().CopyUnused {
+		t.Fatalf("%+v", m)
 	}
-	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused {
+
+	// A corrupt copy whose source changed since is not replaced by whatever
+	// the source is now: the record stays, calls run the source with the
+	// limitation, and up says what to do.
+	cur := corrupt()
+	write("opencode v2.4.6")
+	if got := keep(false); strings.Contains(got, "the service runs its copy") || !strings.Contains(got, "the copy is not used") ||
+		!strings.Contains(got, "the source has changed since") || !strings.Contains(got, "codeye up --refresh-opencode") {
+		t.Fatalf("corrupt copy, changed source: %s", got)
+	}
+	if kept, _ := instance.ReadOpenCodeCopy(layout); *kept != *cur {
+		t.Fatalf("record changed: %+v", kept)
+	}
+	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused || !strings.Contains(m.OpenCodeCopy.Why, "kept copy") || !strings.Contains(m.OpenCodeCopy.Why, "source has changed") {
 		t.Fatalf("%+v", m)
 	}
 	// The agent is told, and its workers carry the limitation.
@@ -196,25 +220,83 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if !workerModel(&workerproto.Hello{ModelExecutable: source, ModelCopyUnused: true}).CopyUnused {
 		t.Fatal("the worker lost the limitation")
 	}
-
-	// A refresh that fails with the corrupt copy is an error; calls stay on
-	// the configured executable with the limitation.
-	if out, err := keepErr(true); err == nil || !strings.Contains(out, "no new copy") || !strings.Contains(out, "the copy is not used") {
+	// A refresh whose source fails its check keeps the record, too.
+	write("not a release")
+	if out, err := keepErr(true); err == nil || !strings.Contains(out, "could not keep a copy") {
 		t.Fatalf("failed refresh: %v %s", err, out)
 	}
-	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused {
+	if kept, _ := instance.ReadOpenCodeCopy(layout); *kept != *cur {
+		t.Fatalf("record changed by a failed refresh: %+v", kept)
+	}
+	// The operator's refresh takes the new release.
+	write("opencode v2.4.6")
+	if out := keep(true); !strings.Contains(out, "(OpenCode 2.4.6") {
+		t.Fatalf("refresh: %s", out)
+	}
+	if m := resolved(); m.OpenCode == source || m.Caller().CopyUnused {
 		t.Fatalf("%+v", m)
+	}
+	// A copy that is gone is taken again, too.
+	cur, _ = instance.ReadOpenCodeCopy(layout)
+	if err := os.RemoveAll(filepath.Dir(cur.Path)); err != nil {
+		t.Fatal(err)
+	}
+	if out := keep(false); !strings.Contains(out, "the service runs its copy of "+source) {
+		t.Fatalf("missing copy: %s", out)
+	}
+	if _, err := os.Stat(cur.Path); err != nil {
+		t.Fatal(err)
 	}
 
 	// A first copy that fails is not an error of up or start: calls run the
 	// configured executable with the limitation, and the next start tries
 	// again.
 	layout = instance.Layout{Root: filepath.Join(base, "state-2")}
+	write("not a release")
 	if out := keep(false); !strings.Contains(out, "could not keep a copy of "+source) || !strings.Contains(out, instance.LimOpenCodeCopyUnused) {
 		t.Fatalf("first copy failed: %s", out)
 	}
 	write("1.19.6")
 	if out := keep(false); !strings.Contains(out, "the service runs its copy of "+source) {
 		t.Fatalf("retry: %s", out)
+	}
+
+	// A copy whose record cannot be written (here the record's path is a
+	// directory) is told as such, never as a copy the service runs; calls
+	// run the source with the limitation, and up without a refresh is not
+	// an error.
+	layout = instance.Layout{Root: filepath.Join(base, "state-3")}
+	if err := os.MkdirAll(layout.OpenCodeCopyRecord(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := keepErr(false)
+	if err != nil || !strings.Contains(out, "could not write its record") || strings.Contains(out, "runs its copy") || !strings.Contains(out, instance.LimOpenCodeCopyUnused) {
+		t.Fatalf("unrecorded copy: %v %s", err, out)
+	}
+	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused {
+		t.Fatalf("%+v", m)
+	}
+	if out, err := keepErr(true); err == nil {
+		t.Fatalf("a refresh whose record could not be written read as success: %s", out)
+	}
+}
+
+// `up --refresh-opencode` that took no new copy exits 5 (the service runs);
+// a service that did not start keeps its own code.
+func TestRefreshFailureExitCode(t *testing.T) {
+	failed := errors.New("no new copy")
+	for _, c := range []struct {
+		code int
+		err  error
+		want int
+	}{{0, nil, 0}, {0, failed, 5}, {1, failed, 1}, {2, nil, 2}} {
+		if got := upExit(c.code, c.err); got != c.want {
+			t.Fatalf("upExit(%d, %v) = %d, want %d", c.code, c.err, got, c.want)
+		}
+	}
+	var help bytes.Buffer
+	writeUsage(&help)
+	if !strings.Contains(help.String(), "exit 5") {
+		t.Fatal("the help does not name exit 5")
 	}
 }

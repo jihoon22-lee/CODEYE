@@ -49,7 +49,8 @@ func TestOpenCodeCopyIsTakenAndUsed(t *testing.T) {
 	probeFromFile(t)
 	l := Layout{Root: t.TempDir()}
 	source := fakeOpenCode(t, t.TempDir(), "opencode v2.4.5")
-	if use := UseOpenCodeCopy(l, source); use.Executable != source || use.Unused {
+	// No copy yet: the source runs, with the limitation.
+	if use := UseOpenCodeCopy(l, source); use.Executable != source || !use.Unused || use.Why != "no copy has been taken yet" {
 		t.Fatalf("no copy yet: %+v", use)
 	}
 	rec, err := TakeOpenCodeCopy(t.Context(), l, source)
@@ -57,7 +58,7 @@ func TestOpenCodeCopyIsTakenAndUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec.Status != OpenCodeCopyKept || rec.Version != "2.4.5" || rec.SourceVersion != "2.4.5" || len(rec.SHA256) != 64 ||
-		rec.SHA256 != rec.SourceSHA256 || rec.Path != filepath.Join(l.OpenCodeCopyDir(), "bin", "opencode") {
+		rec.SHA256 != rec.SourceSHA256 || rec.Path != filepath.Join(l.OpenCodeCopyDir(), "bin", rec.SHA256[:16], "opencode") {
 		t.Fatalf("%+v", rec)
 	}
 	if runtime.GOOS != "windows" {
@@ -175,7 +176,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 	cfg := &Config{StateDir: state}
 	cfg.Agent.Model = &Model{OpenCode: source, Name: "opencode/big-pickle"}
 	m, err := ResolveModel(cfg, l, ModelEnv{Home: t.TempDir()})
-	if err != nil || m.OpenCode != source || m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != source || !m.Caller().CopyUnused {
 		t.Fatalf("before the copy: %+v %v", m, err)
 	}
 	rec, err := TakeOpenCodeCopy(t.Context(), l, source)
@@ -263,5 +264,98 @@ func TestNoReadableKeyNamesTheOpenCodeStore(t *testing.T) {
 	cfg.Agent.Model = nil
 	if got := ModelCredential(&Config{StateDir: state}, Layout{Root: state}, ModelEnv{Home: t.TempDir()}); got.State != "not_configured" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// Removing what the copy directory holds makes directories and files
+// writable first, but never follows a symbolic link to change the mode of
+// what lies outside.
+func TestTidyAndClearDirDoNotChmodThroughSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes")
+	}
+	l := Layout{Root: t.TempDir()}
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("data"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	bin := l.openCodeCopyBin()
+	stale := filepath.Join(bin, "stale")
+	if err := os.MkdirAll(stale, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{filepath.Join(bin, "link"), filepath.Join(stale, "inner-link")} {
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(stale, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	TidyOpenCodeCopies(l)
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale directory kept: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(bin, "link")); !os.IsNotExist(err) {
+		t.Fatalf("link kept: %v", err)
+	}
+	if info, err := os.Stat(outside); err != nil || info.Mode().Perm() != 0o400 {
+		t.Fatalf("tidy changed the mode of a file outside: %v %v", info, err)
+	}
+	dir := filepath.Join(bin, "cleared")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	clearDir(dir)
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatalf("directory kept: %v", err)
+	}
+	if info, err := os.Stat(outside); err != nil || info.Mode().Perm() != 0o400 {
+		t.Fatalf("clearDir changed the mode of a file outside: %v %v", info, err)
+	}
+}
+
+// A kept copy that went missing does not lose the record when taking again
+// fails: the record keeps naming the release the service was pinned to, and
+// the reason of the unused copy says the source has changed since.
+func TestUnusableKeptCopyKeepsItsRecord(t *testing.T) {
+	probeFromFile(t)
+	l := Layout{Root: t.TempDir()}
+	dir := t.TempDir()
+	source := fakeOpenCode(t, dir, "1.19.6")
+	rec, err := TakeOpenCodeCopy(t.Context(), l, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !OpenCodeSourceIsRecorded(rec, source) {
+		t.Fatal("the source the copy came from is not recognised")
+	}
+	if err := os.RemoveAll(filepath.Dir(rec.Path)); err != nil {
+		t.Fatal(err)
+	}
+	if use := UseOpenCodeCopy(l, source); !use.Unused || strings.Contains(use.Why, "changed") {
+		t.Fatalf("missing copy, same source: %+v", use)
+	}
+	fakeOpenCode(t, dir, "2.4.5")
+	if OpenCodeSourceIsRecorded(rec, source) {
+		t.Fatal("a changed source counts as the recorded one")
+	}
+	use := UseOpenCodeCopy(l, source)
+	if !use.Unused || use.Executable != source || !strings.Contains(use.Why, "kept copy is missing") || !strings.Contains(use.Why, "source has changed since") {
+		t.Fatalf("%+v", use)
+	}
+	// A take that fails (the source is not a release) leaves the record.
+	fakeOpenCode(t, dir, "garbage")
+	if _, err := TakeOpenCodeCopy(t.Context(), l, source); err == nil {
+		t.Fatal("a source that is no release was copied")
+	}
+	if got, _ := ReadOpenCodeCopy(l); got == nil || got.Status != OpenCodeCopyKept || got.SHA256 != rec.SHA256 || got.SourceSHA256 != rec.SourceSHA256 {
+		t.Fatalf("record lost: %+v", got)
 	}
 }

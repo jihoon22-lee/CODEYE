@@ -45,7 +45,7 @@ func TestLiveRequestedToolIsNotRunWithRegisteredModelFile(t *testing.T) {
 		{"mcp__filesystem__write_file", map[string]any{"path": written, "content": "x"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			asker := &toolAsker{name: tc.name, input: tc.input}
+			asker := &toolAsker{name: tc.name, input: func(string) map[string]any { return tc.input }}
 			upstream := httptest.NewServer(asker)
 			defer upstream.Close()
 			file := map[string]any{

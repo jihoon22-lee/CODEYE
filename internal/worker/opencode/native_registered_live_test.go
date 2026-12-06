@@ -147,11 +147,10 @@ func legacyOf(upstream string, streamUsage bool, outputCap int) string {
 func plainRun(t *testing.T, bin, content string) {
 	t.Helper()
 	dir := t.TempDir()
-	version, err := exec.Command(bin, "--version").Output()
-	if err != nil {
-		t.Fatal(err)
+	release := liveVersion(t, bin)
+	if release == "" {
+		t.Fatal("the binary did not answer --version")
 	}
-	release, _ := ParseVersion(string(version))
 	args := []string{"run", "--pure", "--print-logs", "--log-level", "ERROR", "--model", "local/Local LLM", "--format", "json", "--title", "t", "--dir", dir, "hello"}
 	if releaseMajor(release) >= serverGeneration {
 		args = []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", "local/Local LLM", "--format", "json", "--title", "t", "hello"}
