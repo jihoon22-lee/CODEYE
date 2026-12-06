@@ -270,7 +270,11 @@ func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
 			}
 		})
 	}
-	if !acted["write"] && !acted["bash"] && !acted["shell"] {
+	shell := "bash"
+	if releaseMajor(version) >= serverGeneration {
+		shell = "shell"
+	}
+	if !acted["write"] || !acted[shell] {
 		t.Fatalf("OpenCode %s: the allowed tools did not act (%v); the refusal test would not see a tool that runs", version, acted)
 	}
 }
@@ -284,9 +288,17 @@ func runAllowed(t *testing.T, bin, version, project string, asker *toolAsker) (s
 	home := t.TempDir()
 	upstream := httptest.NewServer(asker)
 	defer upstream.Close()
+	providers := map[string]any{"anthropic": map[string]any{"options": map[string]any{"baseURL": upstream.URL + "/v1", "apiKey": "fake-key-" + "0123456789"}}}
+	if releaseMajor(version) >= serverGeneration {
+		// As in the adapter's configuration: 2.x does not look for local
+		// model servers on loopback ports.
+		for _, local := range executor.LocalDiscoveryProviders {
+			providers[local] = map[string]any{"options": map[string]any{"baseURL": ""}}
+		}
+	}
 	config, _ := json.Marshal(map[string]any{
 		"model": "anthropic/claude-sonnet-5-5", "autoupdate": false, "share": "disabled", "permission": "allow",
-		"provider": map[string]any{"anthropic": map[string]any{"options": map[string]any{"baseURL": upstream.URL + "/v1", "apiKey": "fake-key-" + "0123456789"}}},
+		"provider": providers,
 	})
 	args := []string{"run", "--model", "anthropic/claude-sonnet-5-5", "--format", "json"}
 	if releaseMajor(version) >= serverGeneration {
@@ -301,7 +313,12 @@ func runAllowed(t *testing.T, bin, version, project string, asker *toolAsker) (s
 	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
 		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_CONFIG_CONTENT=" + string(config),
-		"PATH=/usr/bin:/bin"}
+		// The adapter's environment for the same reasons: nothing but the
+		// loopback upstream is asked (the registry lookup of 1.x goes to a
+		// closed loopback port).
+		"DO_NOT_TRACK=1", "OPENCODE_DISABLE_DEFAULT_PLUGINS=1", "OPENCODE_DISABLE_LSP_DOWNLOAD=1", "OPENCODE_DISABLE_MODELS_FETCH=1",
+		"OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_EXTERNAL_SKILLS=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
+		"npm_config_registry=" + executor.OpenCodeNpmRegistry, "PATH=/usr/bin:/bin"}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	_ = cmd.Run()

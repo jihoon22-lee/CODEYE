@@ -95,7 +95,7 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 
 // exitRefreshFailed is the exit code of `codeye up --refresh-opencode` when
 // the service runs but no new copy of OpenCode was taken.
-const exitRefreshFailed = 3
+const exitRefreshFailed = 5
 
 // upExit is up's exit code: a refresh that took no new copy does not read as
 // success, and is told apart from a service that did not start (1).

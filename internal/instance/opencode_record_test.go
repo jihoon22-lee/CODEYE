@@ -153,3 +153,31 @@ func TestKeptLauncherScriptIsNotUsed(t *testing.T) {
 		t.Fatalf("%+v", use)
 	}
 }
+
+// A refresh whose source has the digest of the copy in use but another file
+// name leaves the copy in use in place when its record cannot be written.
+func TestSameDigestUnderAnotherNameKeepsTheCopyInUse(t *testing.T) {
+	probeFromFile(t)
+	l := Layout{Root: t.TempDir()}
+	source := fakeOpenCode(t, t.TempDir(), "opencode v2.4.5")
+	rec, err := TakeOpenCodeCopy(t.Context(), l, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "opencode-renamed")
+	raw, _ := os.ReadFile(source)
+	if err := os.WriteFile(other, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failRecordWrites(t)
+	got, err := TakeOpenCodeCopy(t.Context(), l, other)
+	if !errors.Is(err, ErrOpenCodeCopyNotRecorded) || got == nil || got.Path != rec.Path {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if sum, err := fileDigest(rec.Path); err != nil || sum != rec.SHA256 {
+		t.Fatalf("the copy in use is gone or changed: %v", err)
+	}
+	if names, _ := os.ReadDir(filepath.Dir(rec.Path)); len(names) != 1 {
+		t.Fatalf("the folder holds %v", names)
+	}
+}

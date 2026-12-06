@@ -254,7 +254,7 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	}
 }
 
-// `up --refresh-opencode` that took no new copy exits 3 (the service runs);
+// `up --refresh-opencode` that took no new copy exits 5 (the service runs);
 // a service that did not start keeps its own code.
 func TestRefreshFailureExitCode(t *testing.T) {
 	failed := errors.New("no new copy")
@@ -262,14 +262,14 @@ func TestRefreshFailureExitCode(t *testing.T) {
 		code int
 		err  error
 		want int
-	}{{0, nil, 0}, {0, failed, 3}, {1, failed, 1}, {2, nil, 2}} {
+	}{{0, nil, 0}, {0, failed, 5}, {1, failed, 1}, {2, nil, 2}} {
 		if got := upExit(c.code, c.err); got != c.want {
 			t.Fatalf("upExit(%d, %v) = %d, want %d", c.code, c.err, got, c.want)
 		}
 	}
 	var help bytes.Buffer
 	writeUsage(&help)
-	if !strings.Contains(help.String(), "exit 3") {
-		t.Fatal("the help does not name exit 3")
+	if !strings.Contains(help.String(), "exit 5") {
+		t.Fatal("the help does not name exit 5")
 	}
 }

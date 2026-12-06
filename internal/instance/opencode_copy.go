@@ -369,20 +369,28 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	}
 	dest := l.openCodeCopyPath(source, sum)
 	same := keepPrev && filepath.Clean(prev.Path) == filepath.Clean(dest)
+	// The copy in use has this digest too (under another file name): its
+	// folder is not cleared, only the new file is added to it.
+	sharedDir := keepPrev && !same && filepath.Clean(filepath.Dir(prev.Path)) == filepath.Clean(filepath.Dir(dest))
+	removeNew := func() {
+		if sharedDir {
+			_ = os.Remove(dest)
+			return
+		}
+		clearDir(filepath.Dir(dest))
+	}
 	if !same {
 		// A directory of this digest that the record does not name was removed
 		// above; one a record names whose copy is unusable is removed here.
 		// A new one holds only this copy.
-		_ = filepath.WalkDir(filepath.Dir(dest), func(p string, _ fs.DirEntry, _ error) error {
-			_ = os.Chmod(p, 0o700)
-			return nil
-		})
-		_ = os.RemoveAll(filepath.Dir(dest))
+		if !sharedDir {
+			clearDir(filepath.Dir(dest))
+		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 			return fail("cannot put the copy in place", err)
 		}
 		if err := os.Rename(tmpPath, dest); err != nil {
-			_ = os.RemoveAll(filepath.Dir(dest))
+			removeNew()
 			return fail("cannot put the copy in place", err)
 		}
 	}
@@ -391,8 +399,7 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 		if same {
 			return prev, fmt.Errorf("%w (the copy in use is kept): %v", ErrOpenCodeCopyNotRecorded, err)
 		}
-		_ = os.Chmod(dest, 0o700)
-		_ = os.RemoveAll(filepath.Dir(dest))
+		removeNew()
 		if keepPrev {
 			return prev, fmt.Errorf("%w (the copy in use is kept): %v", ErrOpenCodeCopyNotRecorded, err)
 		}
@@ -402,8 +409,20 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 		failed.Status, failed.Path, failed.Version, failed.SHA256, failed.Reason = OpenCodeCopyFailed, "", "", "", "the copy's record could not be written"
 		return &failed, fmt.Errorf("%w: %v", ErrOpenCodeCopyNotRecorded, err)
 	}
+	if sharedDir {
+		_ = os.Remove(prev.Path)
+	}
 	TidyOpenCodeCopies(l)
 	return rec, nil
+}
+
+// clearDir removes dir and what it holds, copies being read-only.
+func clearDir(dir string) {
+	_ = filepath.WalkDir(dir, func(p string, _ fs.DirEntry, _ error) error {
+		_ = os.Chmod(p, 0o700)
+		return nil
+	})
+	_ = os.RemoveAll(dir)
 }
 
 // writeOpenCodeCopyRecordFile writes the record by rename; tests replace it.
