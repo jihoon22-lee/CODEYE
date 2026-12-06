@@ -147,15 +147,25 @@ func PinNativeConfig(path, override, home string) (string, []string) {
 	if err != nil {
 		return "", nil
 	}
-	e := cfg.entry(id, model)
-	if !e.providerOK {
-		return "", nil
-	}
-	_ = decodeSelected(e.provider.Options, &e.options)
-	values := []string{e.options.APIKey}
-	for _, group := range []map[string]string{e.options.Headers, e.selected.Headers} {
-		for _, value := range group {
-			values = append(values, value)
+	var values []string
+	if raw, ok := cfg.Providers[id]; ok {
+		// A 2.x entry is read for its references alone, whatever else in it
+		// the profile cannot carry: the protected paths do not depend on
+		// whether the entry is supported.
+		if values, ok = pinValues2(raw, model); !ok {
+			return "", nil
+		}
+	} else {
+		e := cfg.entry(id, model)
+		if !e.providerOK {
+			return "", nil
+		}
+		_ = decodeSelected(e.provider.Options, &e.options)
+		values = []string{e.options.APIKey}
+		for _, group := range []map[string]string{e.options.Headers, e.selected.Headers} {
+			for _, value := range group {
+				values = append(values, value)
+			}
 		}
 	}
 	var paths []string

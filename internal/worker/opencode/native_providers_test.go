@@ -280,3 +280,30 @@ func indexOf(list []string, item string) int {
 	}
 	return -1
 }
+
+// The private files a 2.x entry names are protected whether or not the
+// entry is supported, and the same on every run.
+func TestPinNativeConfigFindsReferencesOfAnUnsupportedTwoPointXEntry(t *testing.T) {
+	dir := t.TempDir()
+	for name, raw := range map[string]string{
+		"api key": `{"model":"local/m","providers":{"local":{"canonical":"openai","body":{"x":1},"bogus":1,
+		  "settings":{"transport":"websocket","tls":{},"bogus":2,"apiKey":"{file:token}"},"models":{"m":{"settings":{"a":1},"bogus":3}}}}}`,
+		"provider header": `{"model":"local/m","providers":{"local":{"canonical":"openai","bogus":1,"settings":{"tls":{}},
+		  "headers":{"X-A":"Bearer {file:token}"},"models":{"m":{"bogus":3}}}}}`,
+		"model header": `{"model":"local/m","providers":{"local":{"canonical":"openai","bogus":1,"settings":{"tls":{}},
+		  "models":{"m":{"settings":{"a":1},"bogus":3,"headers":{"X-B":"{file:token}"}}}}}}`,
+	} {
+		path := writeNative(t, dir, raw)
+		for i := 0; i < 200; i++ {
+			digest, paths := PinNativeConfig(path, "", dir)
+			if digest == "" || len(paths) != 1 || paths[0] != filepath.Join(dir, "token") {
+				t.Fatalf("%s, run %d: %q %v", name, i, digest, paths)
+			}
+		}
+	}
+	// A field that cannot be read at all pins nothing.
+	path := writeNative(t, dir, `{"model":"local/m","providers":{"local":{"settings":"x","models":{"m":{}}}}}`)
+	if digest, paths := PinNativeConfig(path, "", dir); digest != "" || paths != nil {
+		t.Fatalf("unreadable settings: %q %v", digest, paths)
+	}
+}

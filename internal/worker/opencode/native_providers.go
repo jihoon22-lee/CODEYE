@@ -285,3 +285,49 @@ func decode2Model(raw json.RawMessage) (selected nativeModel, compat map[string]
 	}
 	return selected, compat, true
 }
+
+// pinValues2 are the strings of a 2.x entry that may hold file references:
+// settings.apiKey, the provider's headers and the selected model's headers.
+// Each is read on its own from the raw JSON and unknown keys are ignored, so
+// the result is the same on every run. ok is false when the entry or one of
+// those fields is not readable at all.
+func pinValues2(raw json.RawMessage, model string) (values []string, ok bool) {
+	var entry struct {
+		Settings json.RawMessage            `json:"settings"`
+		Headers  json.RawMessage            `json:"headers"`
+		Models   map[string]json.RawMessage `json:"models"`
+	}
+	if json.Unmarshal(raw, &entry) != nil {
+		return nil, false
+	}
+	var settings struct {
+		APIKey string `json:"apiKey"`
+	}
+	if len(entry.Settings) > 0 && json.Unmarshal(entry.Settings, &settings) != nil {
+		return nil, false
+	}
+	values = append(values, settings.APIKey)
+	groups := []json.RawMessage{entry.Headers}
+	if m, found := entry.Models[model]; found {
+		var selected struct {
+			Headers json.RawMessage `json:"headers"`
+		}
+		if json.Unmarshal(m, &selected) != nil {
+			return nil, false
+		}
+		groups = append(groups, selected.Headers)
+	}
+	for _, group := range groups {
+		if len(group) == 0 {
+			continue
+		}
+		var headers map[string]string
+		if json.Unmarshal(group, &headers) != nil {
+			return nil, false
+		}
+		for _, value := range headers {
+			values = append(values, value)
+		}
+	}
+	return values, true
+}
