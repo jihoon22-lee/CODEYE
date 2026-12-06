@@ -45,7 +45,10 @@ func TestLiveRequestedToolIsNotRunWithRegisteredModelFile(t *testing.T) {
 		{"mcp__filesystem__write_file", map[string]any{"path": written, "content": "x"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			asker := &toolAsker{name: tc.name, input: func(string) map[string]any { return tc.input }}
+			// The asker plants its canary where it is told the call runs; this
+			// test watches its own two markers, so any directory will do.
+			canaryDir := t.TempDir()
+			asker := &toolAsker{name: tc.name, find: func() string { return canaryDir }, input: func(string) map[string]any { return tc.input }}
 			upstream := httptest.NewServer(asker)
 			defer upstream.Close()
 			file := map[string]any{
