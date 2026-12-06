@@ -1068,7 +1068,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 **관리 → OpenCode 연결**에서 서비스 머신의 실행 파일, OpenCode 설정 파일, 인증 파일과 모델을 지정한다. `codeye up` 또는 `codeye start`로 띄운 서비스에서 관리자가 저장하면 다음 분석에 적용된다. **연결 확인**은 저장한 모델에 짧은 합성 요청을 한 번 보낸다. [화면에서 연결하기](GUIDE.md#관리자-화면에서-연결하기)
 
-설정 파일은 OpenCode 1.x의 JSON·JSONC 형식이다. 2.4.5도 이 형식을 자기 규칙으로 옮겨 읽는다(`@ai-sdk/anthropic`·`@ai-sdk/openai` provider, 별칭, `limit`, 머리글을 쓴 설정으로 `TestLiveNativeConfigCall` 확인). 모델을 비워 두면 파일의 `model`을 쓰고, 값을 입력하면 그 모델을 선택한다. 사내 OpenAI 호환 서버는 선택한 `provider`의 `npm`과 `options.baseURL`로 연결한다. 인증 파일을 함께 지정하면 그 파일의 provider 키를 사용한다. 키 파일은 서비스 계정만 읽을 수 있게 둔다. 관리자가 지정한 모델 연결 항목만 읽으며, 프로젝트의 플러그인이나 도구 권한은 실행 설정으로 가져오지 않는다.
+설정 파일은 OpenCode 1.x(`provider`)와 2.x(`providers`)의 JSON·JSONC 형식을 모두 읽는다([설정 파일의 등록 모델](#설정-파일의-등록-모델)). 2.4.5는 1.x 형식도 자기 규칙으로 옮겨 읽는다(`@ai-sdk/anthropic`·`@ai-sdk/openai` provider, 별칭, `limit`, 머리글을 쓴 설정으로 `TestLiveNativeConfigCall` 확인). 모델을 비워 두면 파일의 `model`을 쓰고, 값을 입력하면 그 모델을 선택한다. 사내 OpenAI 호환 서버는 선택한 `provider`의 `npm`과 `options.baseURL`로 연결한다. 인증 파일을 함께 지정하면 그 파일의 provider 키를 사용한다. 키 파일은 서비스 계정만 읽을 수 있게 둔다. 관리자가 지정한 모델 연결 항목만 읽으며, 프로젝트의 플러그인이나 도구 권한은 실행 설정으로 가져오지 않는다.
 
 - **에이전트.** `codeye agent --opencode ABSOLUTE_PATH --model PROVIDER/MODEL [--model-credential-file ABSOLUTE_PATH | --model-relay-file ABSOLUTE_PATH] [--model-timeout 600s] [--review-request-bytes N] [--review-output-tokens N] [--model-effort LEVEL] [--model-roles JSON]`. 키 파일 경로, 제한시간, 요청 예산, effort와 역할별 설정은 Hello의 `model_credential_file`, `model_timeout_seconds`, `review_request_bytes`, `review_output_tokens`, `model_effort`, `model_roles`로 워커에 간다([역할별 모델 설정](#역할별-모델-설정)). 키 파일 없이 고른 provider는 키가 필요 없는 경우(OpenCode Zen의 무료 모델)에만 답한다.
 - **키 파일 형식.** CODEYE 키 파일 `{"schema_version":"0.1","provider":"openai","api_key":"…","base_url":"…","openai_compatible":false}`(`base_url`·`openai_compatible` 선택, 알 수 없는 필드 거부) 또는 OpenCode의 `auth.json`이다. `auth.json`은 모델 provider의 항목이 `{"type":"api","key":"…"}`일 때만 쓴다(OAuth 항목은 쓰지 않는다). `base_url`은 http·https URL이다. OpenAI 호환 서버, 프록시, 시험용 가짜 upstream에 쓴다.
@@ -1086,6 +1086,32 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 - OpenCode는 플러그인을 꺼도 시작할 때 npm 레지스트리에 `@opencode-ai/plugin`을 묻는다(1.19.5 측정. 2.4.5는 묻지 않았다). CODEYE는 OpenCode 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 그 요청이 loopback에서 바로 실패하게 한다. `--ca-bundle`이 있으면 `NODE_EXTRA_CA_CERTS` 등 CA 변수도 넣는다.
 - `codeye model probe`가 같은 해석으로 확인한다. `codeye up`은 모델 설정(모델 ID와 실행 파일 경로, 지정한 설정·인증 파일 정보)이 마지막 확인과 다를 때 한 번 확인하고 결과를 `<state_dir>/run/model-probe.json`에 둔다(키에서 나온 값은 없다).
 - 이 표의 기본값 중 `gpt-6.2-sol`은 OpenCode 1.19.5의 오프라인 모델 목록에 없다. OpenCode가 요청을 OpenAI Responses API(`POST {base_url}/responses`, 스트리밍)로 보내는 것은 가짜 upstream으로 확인했고, OpenAI가 이 요청을 받는지는 실제 확인 한 번으로만 알 수 있다.
+
+### 설정 파일의 등록 모델
+
+OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.x의 `provider`, 2.x의 `providers`)은 모두 하나의 내부 연결(`executor.ModelProvider`의 `NativeModel`)로 읽고, 관리 설정은 한 경로(`managedOpenCodeEnv`)로만 만든다. 읽는 것은 연결 항목뿐이다. `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않아 호출에 닿지 않는다([A122](DECISIONS.md)).
+
+| 2.x 항목 | 내부 값 | 2.x 실행 파일이 받는 것 | 1.x 실행 파일이 받는 것 |
+|---|---|---|---|
+| `providers.<ID>.package` | `Package` | 같은 값의 `providers` 항목 | `provider` 항목의 `npm` |
+| `settings.baseURL`·`apiKey`·`headers`·타임아웃 | `BaseURL`·키·`Headers`·`Timeouts` | 같은 이름 | `options.baseURL`·`apiKey`·`headers`·타임아웃 |
+| `models.<ID>.modelID`·`name` | `ID`·`Name` | 같은 값 | `models` 항목 |
+| `models.<ID>.limit` | `Limit` | 같은 값. 호출 출력 상한이 있으면 덮어씀 | 같음 |
+| `compatibility.maxTokensField` | `Compatibility` | 같은 값 | `max_tokens`만 전달(1.x는 항상 `max_tokens`). `max_completion_tokens`는 호출하지 않고 `model_compatibility_unsupported` |
+| `compatibility.streamUsage` | `Compatibility`·`IncludeUsage` | 같은 값 | `options.includeUsage`로 전달 |
+| `compatibility.reasoningField` | `Compatibility` | 같은 값 | 전달하지 않음(도구 없는 단일 요청에서 요청이 달라지지 않는다) |
+| 나머지 `compatibility` 키(`requireReasoning`, `cacheFormat` 등 11개) | `Compatibility` | 같은 값 | 호출하지 않음, `model_compatibility_unsupported` |
+| `capabilities.tools`, `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `env` | 읽지 않음 | 없음. 도구는 항상 끔 | 없음 |
+| `canonical`, 비어 있지 않은 `body`, `tls` 등 그 밖의 `settings` 키, 모델 `settings`, `type`이 `chat`이 아닌 것, `disabled: true` | 지원하지 않음 | 그 항목은 모델로 고를 수 없음(`opencode_config_invalid`) | 같음 |
+
+- 1.x 형식 파일은 두 실행 파일 모두에서 전과 같은 요청이다(`profile_pin_test`의 바이트 고정 프로필). 새 경로는 2.x 형식 항목에 호환 설정이 있고 실행 파일이 2.x일 때뿐이며, 그때만 관리 설정이 `provider` 대신 `providers`를 쓴다. 키 파일·`auth.json`·relay의 요청, argv, 환경은 바뀌지 않았다.
+- 2.x 형식 파일을 1.19.6에 주면 `maxTokensField: max_tokens`, `streamUsage`, `reasoningField`만 있는 항목은 호출한다(1.x가 그 요청을 손으로 옮긴 것과 같다). 그 밖의 호환 설정이 있으면 요청 없이 `model_compatibility_unsupported`로 끝난다. 실행 파일 버전은 `--version`을 부른 뒤에야 알 수 있어 이 판정은 그 뒤에 한다.
+- 2.x 형식과 1.x 형식에 같은 ID가 있으면 2.x 항목을 쓴다. 파일 참조(`{file:…}`)가 `settings.apiKey`와 머리글에 있으면 소스 보호 대상이고, 지원하지 않는 항목이어도 같다(`PinNativeConfig`는 항목 순서와 관계없이 같은 결과를 낸다).
+- 모델 이름은 `공급자/모델`이다. 모델 부분에만 공백을 허용한다(한 칸씩, 앞뒤 공백 없음). `#`은 2.x의 변형 구분자라 받지 않는다. 형식에 맞지 않는 이름은 `model_name_invalid`이고, 모델이 비어 있으면 `model_not_configured`다.
+- 요청의 일치. 2.4.5가 같은 파일로 보내는 요청과 CODEYE가 보내는 요청을 같은 loopback 가짜 upstream에서 비교했다(`TestLiveRegisteredModelFromTwoPointXFile`). 경로, 인증 머리글, 모델, 출력 상한의 필드 이름과 값(8192), `stream_options` 유무가 `max_tokens`+사용량, `max_tokens`, `max_completion_tokens` 세 경우 모두 같았다. 1.19.6은 손으로 옮긴 형식과 같은 요청을 보냈고 `max_completion_tokens`는 요청 없이 거절했다.
+- 잠금. 같은 파일에 `mcp`, `lsp`, 플러그인, 권한 allow, `capabilities.tools: true`를 넣어도 두 실행 파일 모두 도구가 0개 광고되고 요청한 도구는 `policy_blocked`이며 MCP 표식과 주소에 닿지 않았다(`TestLiveRequestedToolIsNotRunWithRegisteredModelFile`).
+- 모델 목록. `GET /admin/opencode`의 `models`가 선택한 설정 파일(없으면 서비스 계정의 기본 `~/.config/opencode/opencode.json`, 없으면 `.jsonc`)에 등록된 모델의 이름만 싣는다. 키, 주소, 머리글, 파일 내용은 싣지 않는다. 관리 화면은 목록에서 고른 모델을 모델 지정에 채우고, 기본 설정에서 읽은 것이면 그 파일을 설정 파일로 함께 채운다. 등록 모델이 있고 기본 모델이 없는 파일은 모델 없이 저장할 수 있다(`model_not_configured`로 표시).
+- **출력 상한(2.4.5).** 설정만으로 상한이 나가는지 확인했다. 2.4.5는 provider ID가 `openai`가 아니면 OpenAI 호환 chat completions 요청에 선언한 상한을 싣는다. 필드 이름은 `compatibility.maxTokensField: max_tokens`이면 `max_tokens`, 없으면 `max_completion_tokens`다(`TestLiveRegisteredModelFromTwoPointXFile`). ID가 `openai`이면 OpenCode 플러그인이 상한을 지워 설정으로는 바꿀 수 없으므로([OpenCode 2.x](#opencode-2x)의 표) 다른 ID로 등록해야 상한이 나간다. 1.x 실행 파일은 `max_tokens`만 보낸다.
 
 ### 역할별 모델 설정
 
