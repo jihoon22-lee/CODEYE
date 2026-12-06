@@ -366,6 +366,49 @@ class DumpComparisonTests(unittest.TestCase):
             self.assertEqual(out.read_text(), "Role: investigate\n\nYou review code.\n")
 
 
+class DirectModelRunTests(unittest.TestCase):
+    """regression_pilot.direct_model: the unmetered direct model run's arguments and refusals."""
+
+    def setUp(self):
+        import regression_pilot
+        self.pilot = regression_pilot
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.credential = str(Path(self.dir.name, "model.json"))
+        self.config = str(Path(self.dir.name, "opencode.json"))
+        Path(self.credential).write_text("{}")
+        Path(self.config).write_text("{}")
+
+    def env(self, **extra):
+        return {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", **extra}
+
+    def test_without_a_direct_model_nothing_changes(self):
+        self.assertIsNone(self.pilot.direct_model({}))
+        self.assertIsNone(self.pilot.direct_model({"CODEYE_PILOT_RELAY_FILE": "/x", "CODEYE_PILOT_LEDGER": "/y"}))
+
+    def test_credential_file_and_config_file_give_the_agent_arguments(self):
+        run = self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential))
+        self.assertEqual(run["model_args"], ["--model", "local/Local LLM", "--model-credential-file", self.credential])
+        run = self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config))
+        self.assertEqual(run["model_args"], ["--model", "local/Local LLM", "--model-config-file", self.config])
+        self.assertIn("not quality evidence", run["label"])
+        self.assertNotIn("relay", " ".join(run["model_args"]))
+
+    def test_refusals(self):
+        for name, env, explorers in (
+            ("no file", self.env(), ()),
+            ("both files", self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential, CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ()),
+            ("relay", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_RELAY_FILE="/r"), ()),
+            ("ledger", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_LEDGER="/l"), ()),
+            ("direct reading", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ("investigate",)),
+            ("relative file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE="opencode.json"), ()),
+            ("missing file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config + ".none"), ()),
+            ("file without model", {"CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
+        ):
+            with self.subTest(name), self.assertRaises(SystemExit):
+                self.pilot.direct_model(env, explorers)
+
+
 class RegressionPilotCoverageTests(unittest.TestCase):
     """check_coverage: the conditions registered before a paid run with slices."""
 

@@ -9,6 +9,7 @@ import re
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from uuid import uuid4
@@ -120,6 +121,47 @@ def require_ledger(explorers, environ):
         raise SystemExit("direct reading is on (" + ", ".join(explorers) + "): give the relay's ledger "
                          "(CODEYE_PILOT_LEDGER, or --ledger of --dry-run) so the run can check that every "
                          "exploring request carried the platform tools")
+
+
+# A run on a model the operator reaches directly: a credential file or an OpenCode config file and
+# a model, with no budget relay and no ledger. It checks that the product works against that model;
+# its results are not quality evidence (docs/EVALUATION.md#직접-모델로-하는-기능-확인).
+DIRECT_MODEL_VARIABLE = "CODEYE_PILOT_DIRECT_MODEL"
+DIRECT_CREDENTIAL_VARIABLE = "CODEYE_PILOT_DIRECT_CREDENTIAL_FILE"
+DIRECT_CONFIG_VARIABLE = "CODEYE_PILOT_DIRECT_CONFIG_FILE"
+DIRECT_LABEL = ("unmetered direct model run: no budget relay and no ledger; a functional check of the "
+                "product, not quality evidence")
+
+
+def direct_model(environ, explorers=()):
+    """The direct model run of environ as {"model", "model_args", "label"}, None without
+    DIRECT_MODEL_VARIABLE. It needs exactly one of a credential file and an OpenCode config file
+    (absolute, existing), and is refused together with a relay or ledger and with direct reading
+    (explorers): those need the relay's ledger. A bad combination stops the run before anything
+    is created."""
+    model = environ.get(DIRECT_MODEL_VARIABLE, "").strip()
+    credential = environ.get(DIRECT_CREDENTIAL_VARIABLE, "").strip()
+    config = environ.get(DIRECT_CONFIG_VARIABLE, "").strip()
+    if not model:
+        if credential or config:
+            raise SystemExit(f"{DIRECT_CREDENTIAL_VARIABLE}/{DIRECT_CONFIG_VARIABLE} need {DIRECT_MODEL_VARIABLE}")
+        return None
+    if environ.get("CODEYE_PILOT_RELAY_FILE") or environ.get("CODEYE_PILOT_LEDGER"):
+        raise SystemExit(f"{DIRECT_MODEL_VARIABLE} runs without a relay and a ledger: unset "
+                         "CODEYE_PILOT_RELAY_FILE and CODEYE_PILOT_LEDGER, or unset the direct model")
+    if bool(credential) == bool(config):
+        raise SystemExit(f"{DIRECT_MODEL_VARIABLE} needs exactly one of {DIRECT_CREDENTIAL_VARIABLE} and "
+                         f"{DIRECT_CONFIG_VARIABLE}")
+    if explorers:
+        raise SystemExit("direct reading is on (" + ", ".join(explorers) + ") but a direct model run has no relay "
+                         "ledger to check that the exploring requests carried the platform tools: turn direct "
+                         "reading off or use the budget relay")
+    path = Path(credential or config)
+    variable = DIRECT_CREDENTIAL_VARIABLE if credential else DIRECT_CONFIG_VARIABLE
+    if not path.is_absolute() or not path.is_file():
+        raise SystemExit(f"{variable} must be the absolute path of an existing file")
+    flag = "--model-credential-file" if credential else "--model-config-file"
+    return {"model": model, "model_args": ["--model", model, flag, str(path)], "label": DIRECT_LABEL}
 
 
 def pilot_commit(root):
@@ -543,11 +585,16 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
     budget, timeout_s = pilot_settings(os.environ)
     deadline = run_deadline(os.environ)
     explorers = quality_eval.exploring_roles(budget)
-    require_ledger(explorers, os.environ)
-    relay = Path(os.environ["CODEYE_PILOT_RELAY_FILE"]).resolve(strict=True)
+    direct = direct_model(os.environ, explorers)
+    if direct is None:
+        require_ledger(explorers, os.environ)
+        relay = Path(os.environ["CODEYE_PILOT_RELAY_FILE"]).resolve(strict=True)
+        model = json.loads(relay.read_text())["model"]
+    else:
+        relay = None
+        print("NOTE: " + direct["label"], file=sys.stderr)
     output = Path(os.environ["CODEYE_PILOT_RESULTS"]).resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    model = json.loads(relay.read_text())["model"]
     binary = base / "codeye"
     opencode = shutil.which("opencode")
     go = shutil.which("go")
@@ -594,14 +641,15 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
     if not dataset and not git_smoke and not pull_requests:
         raise ValueError("선택한 사례가 없습니다")
     setting_args = quality_eval.agent_setting_args(budget, timeout_s)
-    if budget or timeout_s is not None:
+    if relay is not None and (budget or timeout_s is not None):
         # The relay must serve the settings as given (quality_eval.py run's check): the front for
         # direct reading, its input, output and deadline limits, the efforts its model takes.
         quality_eval.check_relay_settings(budget, json.loads(relay.read_text()), timeout_s)
     # What the agents were given, next to the results (check_coverage reads it).
     (output / "agent-settings.json").write_text(json.dumps(
         {"agent_budget": budget, "model_timeout_seconds": timeout_s, "exploring_roles": list(explorers),
-         "run_deadline_seconds": deadline, "agent_args": setting_args}, ensure_ascii=False, indent=2) + "\n")
+         "run_deadline_seconds": deadline, "agent_args": setting_args,
+         **({"direct_model_run": direct["label"]} if direct else {})}, ensure_ascii=False, indent=2) + "\n")
 
     def agent_args(root_id):
         return [
@@ -616,8 +664,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
             "--go", go,
             "--go-mod-cache", subprocess.check_output([go, "env", "GOMODCACHE"], text=True).strip(),
             "--opencode", opencode,
-            "--model", "codeye-gateway/" + model,
-            "--model-relay-file", relay,
+            *(direct["model_args"] if direct else ["--model", "codeye-gateway/" + model, "--model-relay-file", relay]),
             # 비밀정보 선별이 있어야 모듈 단위 slice가 실행된다. 호출 상한은 시도마다 적용된다.
             *(["--gitleaks", os.environ["CODEYE_PILOT_GITLEAKS"]] if os.environ.get("CODEYE_PILOT_GITLEAKS") else []),
             *(["--review-max-calls", os.environ["CODEYE_PILOT_REVIEW_MAX_CALLS"]] if os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") else []),
@@ -809,10 +856,14 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
         if broken:
             raise RuntimeError("pull request 경로 조건 불충족: " + "; ".join(broken))
         # A dry run's fake answers carry no quality: its criteria are written, not judged.
-        if missed and not _test_ledger(os.environ.get("CODEYE_PILOT_LEDGER")):
+        # Nor does a direct model run judge quality: it only checks that the product works.
+        if missed and direct:
+            print("NOTE: pull request criteria not met (not judged in a direct model run): " + "; ".join(missed), flush=True)
+        elif missed and not _test_ledger(os.environ.get("CODEYE_PILOT_LEDGER")):
             raise RuntimeError("pull request 사례 사전 기준 불충족: " + "; ".join(missed))
     print(
         f"PASS: 실제 회귀 보고서 {len(rows)}개 게시·조회, 공개 파일럿 기준 {commit[:12]}"
+        + (f" [{direct['label']}]" if direct else "")
     )
 
 
