@@ -208,11 +208,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if code == 0 && pull.dryRunComment {
 		code = printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, cfg.PublicOrigins, pull.wait, out, stderr)
 	}
-	// A refresh that took no new copy does not read as success.
-	if code == 0 && up.refreshFailed != nil {
-		return 1
-	}
-	return code
+	return upExit(code, up.refreshFailed)
 }
 
 func cmdOpen(ctx context.Context, args []string, out, stderr io.Writer) int {

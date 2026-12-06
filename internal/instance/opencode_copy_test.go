@@ -49,7 +49,8 @@ func TestOpenCodeCopyIsTakenAndUsed(t *testing.T) {
 	probeFromFile(t)
 	l := Layout{Root: t.TempDir()}
 	source := fakeOpenCode(t, t.TempDir(), "opencode v2.4.5")
-	if use := UseOpenCodeCopy(l, source); use.Executable != source || use.Unused {
+	// No copy yet: the source runs, with the limitation.
+	if use := UseOpenCodeCopy(l, source); use.Executable != source || !use.Unused || use.Why != "no copy has been taken yet" {
 		t.Fatalf("no copy yet: %+v", use)
 	}
 	rec, err := TakeOpenCodeCopy(t.Context(), l, source)
@@ -57,7 +58,7 @@ func TestOpenCodeCopyIsTakenAndUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec.Status != OpenCodeCopyKept || rec.Version != "2.4.5" || rec.SourceVersion != "2.4.5" || len(rec.SHA256) != 64 ||
-		rec.SHA256 != rec.SourceSHA256 || rec.Path != filepath.Join(l.OpenCodeCopyDir(), "bin", "opencode") {
+		rec.SHA256 != rec.SourceSHA256 || rec.Path != filepath.Join(l.OpenCodeCopyDir(), "bin", rec.SHA256[:16], "opencode") {
 		t.Fatalf("%+v", rec)
 	}
 	if runtime.GOOS != "windows" {
@@ -175,7 +176,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 	cfg := &Config{StateDir: state}
 	cfg.Agent.Model = &Model{OpenCode: source, Name: "opencode/big-pickle"}
 	m, err := ResolveModel(cfg, l, ModelEnv{Home: t.TempDir()})
-	if err != nil || m.OpenCode != source || m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != source || !m.Caller().CopyUnused {
 		t.Fatalf("before the copy: %+v %v", m, err)
 	}
 	rec, err := TakeOpenCodeCopy(t.Context(), l, source)

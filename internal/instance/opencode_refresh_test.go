@@ -96,8 +96,8 @@ func TestFirstFailedCopyIsRecorded(t *testing.T) {
 	if err != nil || rec == nil || rec.Status != OpenCodeCopyFailed || !strings.Contains(rec.Reason, "version probe") {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if _, err := os.Stat(filepath.Join(l.OpenCodeCopyDir(), "bin", "opencode")); !os.IsNotExist(err) {
-		t.Fatalf("a copy was put in place: %v", err)
+	if left, _ := os.ReadDir(filepath.Join(l.OpenCodeCopyDir(), "bin")); len(left) != 0 {
+		t.Fatalf("a copy was put in place: %v", left)
 	}
 	noTakingFiles(t, l)
 }

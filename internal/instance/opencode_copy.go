@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,8 +26,14 @@ import (
 // running service (a user's `opencode upgrade`, OpenCode's own updater); the
 // copy changes only when the operator asks (`codeye up --refresh-opencode`).
 //
-//	<state>/opencode/copy.json    the record (OpenCodeCopy)
-//	<state>/opencode/bin/opencode the copy, read and execute only (0500)
+//	<state>/opencode/copy.json                the record (OpenCodeCopy)
+//	<state>/opencode/bin/<sha256[:16]>/opencode the copy, read and execute only (0500)
+//
+// Each copy has a directory named by its digest, so a new copy never
+// overwrites the one in use: the record (written by rename) is what switches
+// the service to it. A crash at any point leaves the record naming a copy
+// that is in place; files the record does not name are removed by the next
+// TakeOpenCodeCopy or TidyOpenCodeCopies.
 //
 // The directories are the service account's alone (0700) and stay writable
 // by it, so that the state directory can be removed and restored as a whole.
@@ -79,10 +86,49 @@ func (l Layout) OpenCodeCopyRecord() string { return filepath.Join(l.OpenCodeCop
 
 func (l Layout) openCodeCopyBin() string { return filepath.Join(l.OpenCodeCopyDir(), "bin") }
 
-// openCodeCopyPath is where the copy of source lives: the source's own file
-// name (opencode, opencode.exe) under bin/.
-func (l Layout) openCodeCopyPath(source string) string {
-	return filepath.Join(l.openCodeCopyBin(), filepath.Base(source))
+// openCodeCopyPath is where the copy of source with digest sum lives: the
+// source's own file name (opencode, opencode.exe) in a directory named by
+// the digest under bin/.
+func (l Layout) openCodeCopyPath(source, sum string) string {
+	return filepath.Join(l.openCodeCopyBin(), sum[:16], filepath.Base(source))
+}
+
+// ErrOpenCodeCopyNotRecorded: the new copy was in place but its record could
+// not be written. The new copy is removed again; the record and the copy it
+// names (if any) are as they were.
+var ErrOpenCodeCopyNotRecorded = errors.New("the new copy could not be recorded and was removed")
+
+// TidyOpenCodeCopies removes what bin/ holds besides the copy the record
+// names: copies the record no longer names (an earlier copy, one placed by a
+// take that stopped before its record) and temporary files of a take that
+// did not finish. It runs under the service lock.
+func TidyOpenCodeCopies(l Layout) {
+	rec, err := ReadOpenCodeCopy(l)
+	if err != nil {
+		return // an unreadable record: keep everything
+	}
+	bin := l.openCodeCopyBin()
+	keep := ""
+	if rec != nil && rec.Status == OpenCodeCopyKept && rec.Path != "" {
+		if rel, err := filepath.Rel(bin, rec.Path); err == nil && !strings.HasPrefix(rel, "..") {
+			keep = strings.Split(filepath.ToSlash(rel), "/")[0]
+		}
+	}
+	entries, err := os.ReadDir(bin)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.Name() == keep {
+			continue
+		}
+		path := filepath.Join(bin, e.Name())
+		_ = filepath.WalkDir(path, func(p string, _ fs.DirEntry, _ error) error {
+			_ = os.Chmod(p, 0o700)
+			return nil
+		})
+		_ = os.RemoveAll(path)
+	}
 }
 
 // ReadOpenCodeCopy reads the record; nil without one.
@@ -207,22 +253,32 @@ func launcherScript(path string) (bool, error) {
 	defer f.Close()
 	head := make([]byte, 2)
 	n, _ := io.ReadFull(f, head)
-	return n == 2 && string(head) == "#!", nil
+	return n == 2 && string(head) == "#!" && !CopyLauncherScripts, nil
 }
+
+// whyLauncher is the reason recorded for a launcher script.
+const whyLauncher = "the source is a launcher script, not the OpenCode executable; copying it pins nothing"
 
 // TakeOpenCodeCopy copies source into the state directory when it answers
 // --version with an OpenCode release. The new copy is written under a
-// temporary name in the copy's directory and must have the source's digest
-// and answer the same release there; only then is it renamed over the copy
-// in place and the record written. Nothing is downloaded.
+// temporary name and must have the source's digest, not be a launcher
+// script, and answer the same release there; only then is it moved to its
+// own directory and the record (written by rename) switched to it. The copy
+// the record named before is removed after that. Nothing is downloaded.
 //
-// On a failure an existing kept copy and its record stay as they are (the
-// error is returned, so a failed refresh does not read as success); without
-// one, a record of status failed is written so that calls go to the source
-// with LimOpenCodeCopyUnused. The temporary file is always removed.
+// On a failure the record and the copy it names stay as they are and the
+// error is returned (a kept copy is returned with it, so a failed refresh
+// does not read as success). Without a kept copy, a record of status failed
+// is written so that calls go to the source with LimOpenCodeCopyUnused. A
+// record that cannot be written leaves no new copy behind
+// (ErrOpenCodeCopyNotRecorded).
 func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCopy, error) {
+	TidyOpenCodeCopies(l)
 	prev, _ := ReadOpenCodeCopy(l)
-	keepPrev := prev != nil && prev.Status == OpenCodeCopyKept
+	// A kept record whose copy is missing or differs from its digest names
+	// nothing usable (a take that stopped, a copy changed from outside): it
+	// is not kept, so a failed take records that calls run the source.
+	keepPrev := prev != nil && prev.Status == OpenCodeCopyKept && VerifyOpenCodeCopy(prev) == nil
 	rec := &OpenCodeCopy{Status: OpenCodeCopyFailed, SourcePath: source, TakenAt: time.Now().UTC()}
 	fail := func(reason string, err error) (*OpenCodeCopy, error) {
 		if keepPrev {
@@ -240,11 +296,6 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 		return fail("source unreadable", err)
 	}
 	rec.SourceResolved = resolved
-	if script, err := launcherScript(resolved); err != nil {
-		return fail("source unreadable", err)
-	} else if script && !CopyLauncherScripts {
-		return fail("the source is a launcher script, not the OpenCode executable; copying it pins nothing", errors.New(resolved))
-	}
 	version, err := probeOpenCodeVersion(ctx, source)
 	if err != nil {
 		return fail("source failed the version probe", err)
@@ -288,6 +339,13 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	if hex.EncodeToString(h.Sum(nil)) != rec.SourceSHA256 {
 		return fail("source changed while it was copied", errors.New("digest differs"))
 	}
+	// The bytes copied, not the source path, decide: the source can change
+	// between a look at it and the copy.
+	if script, err := launcherScript(tmpPath); err != nil {
+		return fail("cannot read the copy", err)
+	} else if script {
+		return fail(whyLauncher, errors.New(resolved))
+	}
 	// Windows keeps no such mode (only a read-only attribute, which would
 	// stop removing the state directory); there the digest check alone
 	// guards the copy.
@@ -309,39 +367,52 @@ func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCo
 	if err != nil || sum != rec.SourceSHA256 {
 		return fail("the copy does not match the source", errors.New("digest differs"))
 	}
-	dest := l.openCodeCopyPath(source)
-	if err := replaceFile(tmpPath, dest); err != nil {
-		return fail("cannot put the copy in place", err)
-	}
-	if keepPrev && prev.Path != "" && filepath.Clean(prev.Path) != filepath.Clean(dest) {
-		_ = os.Remove(prev.Path)
+	dest := l.openCodeCopyPath(source, sum)
+	same := keepPrev && filepath.Clean(prev.Path) == filepath.Clean(dest)
+	if !same {
+		// A directory of this digest that the record does not name was removed
+		// above; one a record names whose copy is unusable is removed here.
+		// A new one holds only this copy.
+		_ = filepath.WalkDir(filepath.Dir(dest), func(p string, _ fs.DirEntry, _ error) error {
+			_ = os.Chmod(p, 0o700)
+			return nil
+		})
+		_ = os.RemoveAll(filepath.Dir(dest))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			return fail("cannot put the copy in place", err)
+		}
+		if err := os.Rename(tmpPath, dest); err != nil {
+			_ = os.RemoveAll(filepath.Dir(dest))
+			return fail("cannot put the copy in place", err)
+		}
 	}
 	rec.Status, rec.Path, rec.Version, rec.SHA256, rec.Reason = OpenCodeCopyKept, dest, copyVersion, sum, ""
 	if err := writeOpenCodeCopyRecord(l, rec); err != nil {
-		return rec, fmt.Errorf("cannot write the copy's record: %w", err)
+		if same {
+			return prev, fmt.Errorf("%w (the copy in use is kept): %v", ErrOpenCodeCopyNotRecorded, err)
+		}
+		_ = os.Chmod(dest, 0o700)
+		_ = os.RemoveAll(filepath.Dir(dest))
+		if keepPrev {
+			return prev, fmt.Errorf("%w (the copy in use is kept): %v", ErrOpenCodeCopyNotRecorded, err)
+		}
+		// Calls run the source; without a record they carry the limitation
+		// (UseOpenCodeCopy).
+		failed := *rec
+		failed.Status, failed.Path, failed.Version, failed.SHA256, failed.Reason = OpenCodeCopyFailed, "", "", "", "the copy's record could not be written"
+		return &failed, fmt.Errorf("%w: %v", ErrOpenCodeCopyNotRecorded, err)
 	}
+	TidyOpenCodeCopies(l)
 	return rec, nil
 }
 
-// replaceFile renames from over to. Windows cannot rename over a file that
-// is read-only or running; the old copy is moved aside first there.
-func replaceFile(from, to string) error {
-	if runtime.GOOS == "windows" {
-		if _, err := os.Stat(to); err == nil {
-			_ = os.Chmod(to, 0o700)
-			old := to + ".old"
-			_ = os.Remove(old)
-			if err := os.Rename(to, old); err != nil {
-				return err
-			}
-			if err := os.Rename(from, to); err != nil {
-				_ = os.Rename(old, to)
-				return err
-			}
-			return nil
-		}
+// writeOpenCodeCopyRecordFile writes the record by rename; tests replace it.
+var writeOpenCodeCopyRecordFile = func(path string, raw []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
 	}
-	return os.Rename(from, to)
+	return os.Rename(tmp, path)
 }
 
 func writeOpenCodeCopyRecord(l Layout, rec *OpenCodeCopy) error {
@@ -352,11 +423,7 @@ func writeOpenCodeCopyRecord(l Layout, rec *OpenCodeCopy) error {
 	if err != nil {
 		return err
 	}
-	tmp := l.OpenCodeCopyRecord() + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, l.OpenCodeCopyRecord())
+	return writeOpenCodeCopyRecordFile(l.OpenCodeCopyRecord(), append(raw, '\n'))
 }
 
 // OpenCodeCopyUse is what the service runs instead of a configured source:
@@ -373,12 +440,19 @@ type OpenCodeCopyUse struct {
 }
 
 // UseOpenCodeCopy decides the executable for a configured source. Without a
-// record the source is used as it is (no copy was ever taken: an install
-// before the copy existed, or one that `up`/`start` has not prepared yet).
+// record (no copy was taken yet: an install before the copy existed, one
+// that `up`/`start` has not prepared, or a first copy whose record could not
+// be written) the source runs and is Unused: whenever calls run the source
+// instead of a copy they carry the limitation. Without a state directory
+// (not an installation) the source runs as it is.
 func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 	use := OpenCodeCopyUse{Executable: source}
+	if l.Root == "" {
+		return use
+	}
 	rec, err := ReadOpenCodeCopy(l)
-	if l.Root == "" || (rec == nil && err == nil) {
+	if rec == nil && err == nil {
+		use.Unused, use.Why = true, "no copy has been taken yet"
 		return use
 	}
 	use.Copy = rec
@@ -406,6 +480,11 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 		case sum != rec.SHA256:
 			use.Unused, use.Why = true, "the copy no longer matches its recorded SHA-256"
 		default:
+			// A copy kept before launcher scripts were refused.
+			if script, _ := launcherScript(rec.Path); script {
+				use.Unused, use.Why = true, whyLauncher
+				break
+			}
 			use.Executable = rec.Path
 		}
 	}
@@ -460,12 +539,19 @@ func OpenCodeCopyState(l Layout, source string, res toolfind.Result) *toolfind.O
 		}
 	}
 	switch {
+	case use.Copy == nil && use.Unused && !hasRecordError(l):
+		// No copy taken yet: status none (calls carry the limitation).
 	case use.Unused:
 		st.Status, st.Reason = toolfind.OpenCodeCopyUnused, use.Why
 	case use.Copy != nil:
 		st.Status = toolfind.OpenCodeCopyInUse
 	}
 	return st
+}
+
+func hasRecordError(l Layout) bool {
+	_, err := ReadOpenCodeCopy(l)
+	return err != nil
 }
 
 // OpenCodeSourceChanged reports whether the source the copy was taken from

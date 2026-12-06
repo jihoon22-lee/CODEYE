@@ -17,9 +17,10 @@ import (
 //   - with a copy, it never follows a changed executable on its own: it says
 //     that the executable changed and keeps the copy, unless refresh
 //     (`codeye up --refresh-opencode`) asks for a new copy;
-//   - a copy that is missing or no longer matches its record is not used and
-//     not replaced: calls run the configured executable with the
-//     opencode_copy_unused limitation until the operator refreshes.
+//   - a copy that is missing or no longer matches its record (a take that
+//     stopped between the copy and its record, a changed file) is not kept:
+//     up and start take it again; until a copy is kept, calls run the
+//     configured executable with the opencode_copy_unused limitation.
 //
 // Taking a first copy that fails leaves the service on the configured
 // executable with that limitation, and the next up or start tries again
@@ -38,27 +39,39 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 		}
 		return nil
 	}
+	instance.TidyOpenCodeCopies(layout)
 	rec, err := instance.ReadOpenCodeCopy(layout)
 	var refreshErr error
-	if refresh || rec == nil || err != nil || rec.Status != instance.OpenCodeCopyKept {
+	if refresh || rec == nil || err != nil || rec.Status != instance.OpenCodeCopyKept || instance.VerifyOpenCodeCopy(rec) != nil {
 		got, err := instance.TakeOpenCodeCopy(ctx, layout, source)
+		notRecorded := errors.Is(err, instance.ErrOpenCodeCopyNotRecorded)
 		switch {
 		case err == nil:
 			fmt.Fprintf(out, "opencode: the service runs its copy of %s (OpenCode %s, sha256 %s) at %s\n",
 				got.SourcePath, got.Version, short(got.SHA256), got.Path)
 			return nil
 		case got == nil || got.Status != instance.OpenCodeCopyKept:
-			fmt.Fprintf(out, "opencode: could not keep a copy of %s (%v) - calls use it directly and records carry %s\n",
-				source, err, instance.LimOpenCodeCopyUnused)
+			what := "could not keep a copy of " + source
+			if notRecorded {
+				what = "took a copy of " + source + " but could not write its record, so the copy was removed"
+			}
+			fmt.Fprintf(out, "opencode: %s (%v) - calls use %s directly and records carry %s\n",
+				what, err, source, instance.LimOpenCodeCopyUnused)
 			if refresh {
 				return err
 			}
 			return nil
+		case notRecorded:
+			fmt.Fprintf(out, "opencode: a new copy of %s was taken but its record could not be written (%v); the new copy was removed\n", source, err)
+		default:
+			fmt.Fprintf(out, "opencode: no new copy of %s was taken (%v)\n", source, err)
 		}
-		// A refresh that failed: the copy in use and its record are as they
-		// were; what that copy's state is follows.
-		fmt.Fprintf(out, "opencode: no new copy of %s was taken (%v)\n", source, err)
-		rec, refreshErr = got, err
+		// The record and the copy in use are as they were; what that copy's
+		// state is follows.
+		rec = got
+		if refresh {
+			refreshErr = err
+		}
 	}
 	switch use := instance.UseOpenCodeCopy(layout, source); {
 	case use.Unused:
@@ -78,6 +91,19 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 			rec.SourcePath, what, rec.Version, short(rec.SHA256))
 	}
 	return refreshErr
+}
+
+// exitRefreshFailed is the exit code of `codeye up --refresh-opencode` when
+// the service runs but no new copy of OpenCode was taken.
+const exitRefreshFailed = 3
+
+// upExit is up's exit code: a refresh that took no new copy does not read as
+// success, and is told apart from a service that did not start (1).
+func upExit(code int, refreshFailed error) int {
+	if code == 0 && refreshFailed != nil {
+		return exitRefreshFailed
+	}
+	return code
 }
 
 func short(sum string) string {
