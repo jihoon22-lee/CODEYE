@@ -25,7 +25,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 | Red Hat UBI 8.10 사용자 공간, WSL2 커널, PostgreSQL 17 | 일반 계정으로 오프라인 시작, 읽기 전용 폴더와 격리된 테스트 NFSv4.1 분석, 로그인·웹·HTML 보고서. [소스 확보 시험](TESTING.md#소스-확보) |
 | Windows Server 2025 CI | Go 단위 시험·vet·빌드. Windows의 `doctor`는 동작하고 Linux용 서비스 명령은 미지원 오류를 반환한다 |
 
-RHEL 8.10 호스트 커널과 실제 회사 NFS·CA·미러·GHES, macOS에서의 실행은 별도 검증이 필요하다. Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
+RHEL 8.10 호스트 커널과 실제 운영 환경의 NFS·사설 CA·내부 미러·GHES, macOS에서의 실행은 별도 검증이 필요하다. Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
 
 ## 구성 요소와 수동 실행
 
@@ -833,4 +833,4 @@ schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는
 
 `scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`(Linux, root 불필요, 수동 실행·CI 밖)이 묶음을 빈 디렉터리에 풀고 그 실행 파일만으로, 새 HOME·설정·상태 디렉터리로 실행한다. 전체를 새 user·network namespace(`unshare -rn`, loopback만 있음)에서 돌려 외부 접속이 즉시 실패하게 하고, `strace -f -e trace=connect`로 모든 connect를, resolv.conf의 nameserver 주소를 namespace의 loopback에 붙인 DNS 기록기로 모든 이름 조회를 기록한다. 결과는 [시험](TESTING.md)의 TC-240~245와 [변경 이력](../CHANGELOG.md)에 있다.
 
-실제 폐쇄망, RHEL 8.10 호스트 커널, 회사 CA·미러, cargo의 CA, macOS·Windows 묶음은 별도 검증이 필요하다.
+실제 폐쇄망, RHEL 8.10 호스트 커널, 운영 환경의 사설 CA·내부 미러, cargo의 CA, macOS·Windows 묶음은 별도 검증이 필요하다.
