@@ -1,7 +1,7 @@
 package opencode
 
 import (
-	"encoding/json"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -72,11 +72,13 @@ func recoverAnswer(text []byte) (body []byte, codes []string, ok bool) {
 		return nil, nil, false
 	}
 	var found []string
+	dropped := ""
 	if rest := strings.Join(lines[closeAt+1:], "\n"); strings.TrimSpace(rest) != "" {
 		if !droppableText(rest) {
 			return nil, nil, false
 		}
 		found = append(found, RecoveredTrailingText)
+		dropped = rest
 	}
 	inner := strings.TrimSpace(strings.Join(lines[1:closeAt], "\n"))
 	if inner == "" || inner[0] != '{' {
@@ -84,6 +86,9 @@ func recoverAnswer(text []byte) (body []byte, codes []string, ok bool) {
 	}
 	body, codes, ok = scanAnswer(inner, false)
 	found = append(found, codes...)
+	if slices.Contains(codes, RecoveredClosers) && strings.ContainsAny(dropped, "{}[]") {
+		return nil, nil, false
+	}
 	return body, found, ok && len(found) > 0
 }
 
@@ -152,7 +157,8 @@ run:
 			break run
 		}
 	}
-	if after := tail[runEnd:]; strings.TrimSpace(after) != "" {
+	after := tail[runEnd:]
+	if strings.TrimSpace(after) != "" {
 		if !allowText || !textAfterAnswer(after) || !droppableText(after) {
 			return nil, nil, false
 		}
@@ -180,23 +186,31 @@ run:
 	for i := len(stack) - 1; i >= 0; i-- {
 		out = append(out, stack[i])
 	}
+	if strings.ContainsAny(after, "{}[]") {
+		// Closers were replaced, so a bracket in the text after them could be
+		// part of the answer: nothing is dropped.
+		return nil, nil, false
+	}
 	return out, append(codes, RecoveredClosers), true
 }
 
 // textAfterAnswer reports whether the text after a bare answer's final run
-// reads as text set apart from the object: it starts on a later line and
-// not with a character that continues JSON (a comma, a quote, a bracket).
+// reads as text set apart from the object: a blank line separates them, and
+// it does not start with a character that continues JSON (a comma, a quote,
+// a bracket).
 func textAfterAnswer(after string) bool {
 	rest := strings.TrimLeftFunc(after, unicode.IsSpace)
-	if !strings.Contains(after[:len(after)-len(rest)], "\n") {
+	if strings.Count(after[:len(after)-len(rest)], "\n") < 2 {
 		return false
 	}
 	return !strings.ContainsRune(`{}[]",:`, rune(rest[0]))
 }
 
 // droppableText reports whether text after an answer may be dropped: it
-// holds no fence line, no line that opens a JSON object, no JSON object at
-// all and no workspace proof key, which would make it a second answer.
+// holds no fence line, no line that opens a JSON object, no workspace proof
+// key and nowhere an opening brace that can start an object (followed, after
+// optional whitespace, by a quote or a closing brace). One pass over the
+// text; when in doubt it rejects.
 func droppableText(text string) bool {
 	if strings.Contains(text, `"workspace_proof"`) {
 		return false
@@ -210,10 +224,14 @@ func droppableText(text string) bool {
 		if text[i] != '{' {
 			continue
 		}
-		var v map[string]json.RawMessage
-		if json.NewDecoder(strings.NewReader(text[i:])).Decode(&v) == nil {
+		j := i + 1
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r' || text[j] == '\n') {
+			j++
+		}
+		if j < len(text) && (text[j] == '"' || text[j] == '}') {
 			return false
 		}
+		i = j - 1
 	}
 	return true
 }

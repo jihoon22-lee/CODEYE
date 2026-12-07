@@ -204,3 +204,54 @@ func TestCutRepliesAreNotRead(t *testing.T) {
 		}
 	}
 }
+
+// Text after a bare answer needs a blank line before it, and nothing is
+// dropped after a repaired run if the text holds a bracket.
+func TestRecoveredTextNeedsSeparationAndNoBrackets(t *testing.T) {
+	fence := "```"
+	const head = `{"workspace_proof":"P","result":`
+	for name, text := range map[string]string{
+		"wrong closer then a line of letters":    head + "{\"a\":[1,2}\nb:3}}",
+		"one line break only":                    head + "{\"k\":1}}\n설명",
+		"repaired run, bracket in the text":      head + "{\"k\":[1]}}}\n\n설명 [참고]",
+		"repaired run, brace in the text":        head + "{\"k\":[1]}}}\n\n설명 {x}",
+		"missing closer, bracket in the text":    head + "{\"k\":[1]}\n\n설명 ]",
+		"repaired run in a fence, bracket after": fence + "json\n" + head + "{\"k\":[1]}}}\n" + fence + "\n설명 }",
+	} {
+		if out, codes, reason := collectAnswer([]byte(text), "P"); reason != "model_output_invalid" || out != nil || codes != nil {
+			t.Errorf("%s: read %s %v %q", name, out, codes, reason)
+		}
+	}
+	// A blank line and plain text, or a bracket in text after a run that was
+	// not repaired, still read.
+	for name, text := range map[string]string{
+		"blank line":                    head + "{\"k\":1}}\n\n설명",
+		"blank line with spaces":        head + "{\"k\":1}}\n  \n설명",
+		"brace in text, no repair":      head + "{\"k\":1}}\n\n설명 {x}",
+		"bracket in text after a fence": fence + "json\n" + head + "{\"k\":1}}\n" + fence + "\n설명 [참고]",
+	} {
+		if out, codes, reason := collectAnswer([]byte(text), "P"); reason != "" || string(out) != `{"k":1}` || len(codes) != 1 {
+			t.Errorf("%s: %s %v %q", name, out, codes, reason)
+		}
+	}
+}
+
+// The check of the dropped text is one pass over it: a cap-sized tail of
+// openings that would each start a long scan is rejected (or read) at once.
+func TestDroppedTextCheckIsLinear(t *testing.T) {
+	const head = `{"workspace_proof":"P","result":{"k":1}}`
+	for name, tail := range map[string]string{
+		"openings of objects":  strings.Repeat(`{"a":[`, maxOutput/6-100),
+		"openings with spaces": "x " + strings.Repeat("{ ", maxOutput/2-100),
+		"openings and breaks":  strings.Repeat("{\n\t", maxOutput/3-100),
+	} {
+		start := time.Now()
+		_, _, reason := collectAnswer([]byte(head+"\n\n"+tail), "P")
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("%s: %v for %d bytes", name, took, len(tail))
+		}
+		if want := map[string]string{"openings of objects": "model_output_invalid", "openings with spaces": "", "openings and breaks": "model_output_invalid"}[name]; reason != want {
+			t.Errorf("%s: reason %q, want %q", name, reason, want)
+		}
+	}
+}
