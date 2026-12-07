@@ -579,9 +579,9 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `agent.model.repository_map` | `--model-repository-map` | 조사 요청의 남는 자리에 저장소 지도를 싣는다 |
 | `agent.model.review_supplements` | `--model-review-supplements` | 역할별 보충 지침을 붙이고 `review.contract` 복구에 항목을 싣는다 |
 
-- 서비스는 설정 파일의 값을 에이전트 인자로 넘기고, 워커는 시작 인사의 `model_review_options`(켠 이름의 정렬된 목록)로 받는다. 검토 작업은 시도마다 그 시도의 모델 설정에 묻는다(`review.OptionsCaller`). 설정 파일을 고치면 다음 시도부터 적용된다. 켠 스위치는 분석 입력 키(A97)에 든다. 끄면 Hello와 모델 설정에 필드가 없어 키가 같다(TC-856).
+- 서비스는 설정 파일의 값을 에이전트 인자로 넘기고, 워커는 시작 인사의 `model_review_options`(켠 이름의 정렬된 목록)로 받는다. 검토 작업은 시도마다 그 시도의 모델 설정에 묻는다(`review.OptionsCaller`). 설정 파일을 고치면 다음 시도부터 적용된다. 켠 스위치는 분석 입력 키(A97)에 든다. 끄면 Hello와 모델 설정에 필드가 없어 키가 같다(TC-856). 전달 경로는 서비스 설정 → 에이전트 인자 → Hello의 `model_review_options`(모두 끄면 필드 없음) → 워커의 모델 설정(`opencode.Config.Review`, 모두 끄면 JSON에 나오지 않음) → 시도마다 묻는 `review.Caller.ReviewOptions`다. 그 선택 인터페이스가 없는 caller는 모두 끈 것으로 본다. Hello 필드는 분석 입력 키에 `kept`로 들고, 서비스 설정에서 시도마다 읽는 모델 설정은 그 설정 전체의 digest로 든다. 스위치는 직접 읽기·역할별 설정·저장소 설정 파일·PR 변경 내용과 함께 쓸 수 있다. 에이전트는 Hello의 스위치 목록이 정렬되지 않았거나 반복·알 수 없는 이름이면 시작하지 않는다.
 - `codeye model probe`와 `codeye up`은 `model settings: … review options …`로, `GET /admin/opencode`는 `review_options`로 보인다(읽기 전용). 웹 화면에서는 바꾸지 않는다.
-- 스위치를 하나라도 켠 시도의 모든 검토 기록은 `review_options`를 싣는다.
+- 스위치를 하나라도 켠 시도의 모든 검토 기록은 `review_options`를 싣는다. 이 기능의 새 필드는 모두 선택 필드이고 decoder가 형식과 일관성을 검사한다. 기록 schema 판과 보고서 생성기 판(34)은 올리지 않으며 migration이 없고, 이전 기록과 저장된 보고서는 그대로 읽힌다. 보고서는 `coverage.ai_review.review_options`와 장치별 수를 싣고 Markdown·HTML에 켠 스위치와 수를 적는다(웹 화면은 그대로, TC-860). 스위치를 켠 예시 기록과 보고서는 고정 digest 목록을 가진 `examples/review/`의 바이트 시험과 섞지 않으려고 `examples/options/`에 둔다.
 
 ### 조사 분리
 
@@ -594,32 +594,33 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 - 첫 교환(분리하면 결함 탐색, 아니면 전체 조사)이 수락된 뒤, 분리하면 문서 대조 뒤에 보내는 교환이다. 같은 발췌·문서·환경·변경 내용에 `already_reported`(첫 교환의 후보마다 순번, 제목, 좁힌 줄 `lines`, 발췌 전체로 인용한 파일 `files`)를 더한다. 지침은 `investigate-perspectives.md`이고 관점은 오류 처리·자원 수명·동시성·경계와 영역 표에서만 온다. 이 파일은 결함 탐색 지침의 결함 찾기 규칙을 그대로 담는다(TC-857). 새로 보고할 것이 없으면 빈 목록이 정상 답이다.
 - 상한은 4와 (16 − 첫 교환의 후보 수) 가운데 작은 값이다. 0이면 보내지 않는다(`candidate_limit_reached`).
-- 중복은 보고서의 같은 결함 접기와 같은 줄 기준이다([결정 A108](DECISIONS.md), `record.NarrowedOverlap`). 범위를 따로 단 인용이나 한 줄 발췌로 가리킨 좁힌 줄이 이미 보고한 후보의 좁힌 줄과 같은 파일에서 겹치고 겹친 줄이 두 후보의 좁힌 줄 합집합의 5분의 2 이상이면 verify 전에 뺀다. 발췌 전체 인용은 기준에 들지 않는다. 조사 단계의 후보에는 분류가 없어 A108의 같은 분류 조건은 쓰지 않는다(A118 3). 뺀 후보는 `passes`의 `dropped`에 제목, 인용 범위, 겹친 앞 후보 ID로 남고 보고서가 수를 보인다(TC-853). 좁힌 줄이 겹치지 않는 같은 원인의 후보는 남아 verify와 보고서의 접기가 다룬다. 남은 후보는 `investigate_<n>` 번호를 이어 받고 verify로 간다. verify 요청은 그만큼 커진다.
+- 중복은 보고서의 같은 결함 접기와 같은 줄 기준이다([결정 A108](DECISIONS.md), `record.NarrowedOverlap`). 범위를 따로 단 인용이나 한 줄 발췌로 가리킨 좁힌 줄이 이미 보고한 후보의 좁힌 줄과 같은 파일에서 겹치고 겹친 줄이 두 후보의 좁힌 줄 합집합의 5분의 2 이상이면 verify 전에 뺀다. 발췌 전체 인용은 기준에 들지 않는다. 조사 단계의 후보에는 분류가 없어 A108의 같은 분류 조건은 쓰지 않는다([결정 A118](DECISIONS.md)의 관점 교환 중복 판단). 뺀 후보는 `passes`의 `dropped`에 제목, 인용 범위, 겹친 앞 후보 ID로 남고 보고서가 수를 보인다(TC-853). 좁힌 줄이 겹치지 않는 같은 원인의 후보는 남아 verify와 보고서의 접기가 다룬다. 남은 후보는 `investigate_<n>` 번호를 이어 받고 verify로 간다. verify 요청은 그만큼 커진다.
 - slot 조사에는 하지 않는다(slot마다 2회가 늘어 승인되는 slot이 준다).
 
 ### 목적 교환의 호출과 실패
 
 - 목적 교환(`purpose: contract_comparisons`·`defect_perspectives`)은 task 안에서 attempt 번호를 잇고, 각각 요청과 형식 복구나 재시도 하나로 2회(`record.PurposeMaxCalls`)까지 쓴다. 호출 장부에는 `review.investigate/<purpose>`로 따로 세므로 첫 교환의 3회를 가져가지 않는다(TC-854).
-- 목적 교환의 호출은 호출 상한 밖이다(`record.IsPurposeTask`). 상한은 스위치를 끈 검토가 쓸 호출을 묶고, 목적 교환은 교환마다 자기 몫 2회로만 묶인다. 그래서 같은 상한에서 slot·단서 후속 조사·문서 계약 후속 검토·분류 slot의 승인과 해석·verify의 자리가 스위치를 끈 실행과 같다(TC-862). 범위 산출물의 `calls_before_slices`와 장부의 `calls_used`는 목적 호출을 세지 않고, `whole_run_max_calls`는 15 그대로다. 목적 호출은 코드 분석 절의 교환별 호출 수와 `review_calls`의 `purpose`로 보인다. run의 모델 호출은 상한보다 많아야 4회 많다([결정 A118](DECISIONS.md) 4).
+- 목적 교환의 호출은 호출 상한 밖이다(`record.IsPurposeTask`). 상한은 스위치를 끈 검토가 쓸 호출을 묶고, 목적 교환은 교환마다 자기 몫 2회로만 묶인다. 그래서 같은 상한에서 slot·단서 후속 조사·문서 계약 후속 검토·분류 slot의 승인과 해석·verify의 자리가 스위치를 끈 실행과 같다(TC-862). 범위 산출물의 `calls_before_slices`와 장부의 `calls_used`는 목적 호출을 세지 않고(문서 검토의 `workflow_selection` 호출은 상한 안이다), `whole_run_max_calls`는 15 그대로이며 후속 조사 입장(`leadsCallLimit`)도 15에서 verify 몫을 뺀다. 첫 교환의 몫은 3회(`RoleMaxCalls`)이고 목적 교환은 호출 몫 때문에 보내지 않는 일이 없어 `not_sent` 이유에 호출 몫이 없다. 목적 호출은 코드 분석 절의 교환별 호출 수와 `review_calls`의 `purpose`로 보인다. run의 모델 호출은 상한보다 많아야 4회 많다([결정 A118](DECISIONS.md)의 호출 몫 판단).
 - 목적 교환이 거부(복구 뒤에도)·호출 실패·입력 크기 초과(`input_too_large`)로 끝나면 task는 첫 교환의 결과로 수락되고 한계 `contract_comparison_pass_unavailable`·`defect_perspectives_pass_unavailable`이 남는다. 계약이 없거나(`no_contracts`) 후보 상한에 닿아(`candidate_limit_reached`) 보내지 않은 것은 실패가 아니다. 취소는 task 취소이고, 목적 교환 중의 취소나 수락한 교환 뒤 지침 팩을 읽지 못한 실패도 기록을 남긴다. 실패 기록은 그때까지의 `passes`(진행 중이던 교환은 `failed`, 취소면 이유 `cancelled`)와 `result_discarded`로 바꾼 수락 호출을 담는다(TC-864).
 - 전체 조사 기록의 `passes`는 목적마다 상태(`accepted`·`rejected`·`failed`·`not_sent`), 이유, 호출 수, 관점 교환이면 돌려받은 후보·중복으로 뺀 후보·남긴 후보 수와 뺀 후보마다의 `dropped`를 담는다. 돌려받은 수에서 나머지 둘을 뺀 것은 첫 교환과 같은 후보 검사(`checkCandidate`)가 뺀 후보이며 `review_candidate_omitted` 한계로 보인다. 기록 검사는 목적 호출이 수락된 첫 교환 뒤에만, 목적마다 연속으로 2회까지, 대조 → 관점 순으로만 오는지와 `passes`의 수가 호출과 맞는지 확인한다(TC-859).
-- 두 교환은 역할 `investigate`의 모델·effort·출력 상한·제한시간·직접 읽기를 함께 쓴다. `leads_replaced_by_exploration`은 첫 교환의 읽기로만 정한다.
+- 두 교환은 역할 `investigate`의 모델·effort·출력 상한·제한시간·직접 읽기를 함께 쓴다. 직접 읽기를 켜면 두 호출이 각자의 예산으로 읽고, `leads_replaced_by_exploration`은 첫 교환의 읽기로만 정한다(단서는 그 호출에서만 나온다). 관점 교환도 같은 예산으로 읽고 단서는 받지 않는다. PR run에서는 모든 교환이 같은 변경 내용을 싣고 `change.md`가 함께 붙는다.
+- 결함 탐색(분리하지 않으면 전체 조사)의 교환이 실패하면 task 실패다(판정 필수). 단서 후속 조사·verify·`review.contract`는 같은 전체 조사 기록을 읽고, 대조는 검증하지 않는다.
 
 ### 저장소 지도
 
-- 플랫폼이 계산한 결정적 목록이다. 검토 코드 묶음(`codeGroupsFor`)의 파일마다 경로, 모듈, 이 요청이 그 파일을 `whole`·`partial`·`absent`로 실었는지, 배포 코드가 아니면 `path_class`를 적는다. 통째로 싣지 않은 배포 코드 파일은 싣지 않은 줄의 최상위 선언(이름·종류·줄)을 적는다. Go는 표준 파서, 그 밖은 줄 첫 열의 선언 머리를 읽는 고정 키워드 표다. 호출 관계는 단서 해석이 쓰는 호출 연결(`sourceCalls.from`)만 쓴다. 그래서 Go의 같은 package 안 파일 사이 호출과 import 관계는 지도에 없다.
+- 플랫폼이 계산한 결정적 목록이다. 검토 코드 묶음(`codeGroupsFor`)의 파일마다 경로, 모듈, 이 요청이 그 파일을 `whole`·`partial`·`absent`로 실었는지, 배포 코드가 아니면 `path_class`를 적는다. 통째로 싣지 않은 배포 코드 파일은 싣지 않은 줄의 최상위 선언(이름·종류·줄)을 적는다. Go는 표준 파서, 그 밖은 줄 첫 열의 선언 머리를 읽는 고정 키워드 표다(Python `def`·`class`, JS/TS `function`·`class`와 함수를 담은 `const`·`let`, Java 타입 머리, Rust `fn`·`struct`·`enum`·`trait`, C·C++ 함수 정의). 표에 맞지 않는 선언은 기호를 만들지 않고, 들여 쓴 메서드는 기호로 세지 않는다. 원문 줄과 근거 ID는 없다. 호출 관계는 단서 해석이 쓰는 호출 연결(`sourceCalls.from`)만 쓴다. 그래서 Go의 같은 package 안 파일 사이 호출과 import 관계는 지도에 없다.
 - 보류. 저장소 설정이 뺀 파일은 검토 view 밖이라 이름도 수도 나오지 않는다. 비밀값 선별이 보류한 파일, 분석기가 읽었다고 보이지 않은 파일, 민감 경로, 읽기 검사(민감값이 든 글 포함)를 통과하지 못한 파일은 경로·기호·관계 없이 `hidden_files` 수로만 센다(TC-867). 기호와 관계의 이름은 식별자 검사와 민감값 패턴을 거친다(TC-868). PR run의 지도는 변경 파일만 담는다.
-- 자리. 지도는 발췌·문서·메모·단서 제안을 맞춘 뒤 남은 자리에만 들어가고 아무것도 밀어내지 않는다. 상한은 요청 바이트의 1/16(2~32 KiB)이다. 대상 파일을 모두 통째로 실었으면 싣지 않고(`not_needed`), 1 KiB도 남지 않으면 싣지 않는다(`no_room`). 넘으면 끝 파일의 기호, 끝 관계, 끝 파일 순으로 빼며 센다. 계산 한도는 파일 4,000개, 읽기 64 MiB, 파일당 기호 64개·관계 32개이고, 한도에 걸려 뺀 것이 있으면 `computation_bounded`다.
-- 싣는 요청은 첫 조사 교환(전체와 slot)이다. 지도를 실은 요청에만 `repository-map.md`가 붙는다. 조사 기록의 `repository_map`은 상태, 파일·기호·관계·바이트, 보이지 않는 파일 수, 다듬기 단계별 수, 계산 한도에 걸렸는지를 담고 지도 자체는 저장하지 않는다(TC-855).
+- 자리. 지도는 발췌·문서·메모·단서 제안을 맞춘 뒤 남은 자리에만 들어가고 아무것도 밀어내지 않는다. 상한은 요청 바이트의 1/16(2~32 KiB)이다. 대상 파일을 모두 통째로 실었으면 싣지 않고(`not_needed`), 1 KiB도 남지 않으면 싣지 않는다(`no_room`). 항목 순서는 실은 코드가 부르는 정의 파일, 실은 코드를 부르는 파일, 실은 코드와 같은 모듈의 파일, 나머지이고 같은 단계는 검토 코드 묶음의 순서다. 넘으면 끝 파일의 기호, 끝 관계, 끝 파일 순으로 빼며 단계마다 센다. 계산 한도는 파일 4,000개, 읽기 64 MiB, 파일당 기호 64개·관계 32개이고, 한도에 걸려 뺀 것이 있으면 `computation_bounded`다.
+- 싣는 요청은 첫 조사 교환(전체와 slot)이다. 지도를 실은 요청에만 `repository-map.md`가 붙는다. 이 지침은 지도가 근거가 아니라 인용할 수 없고, 기호가 있다는 것이 동작은 아니며, 다듬은 항목이 있을 수 있어 지도에 없다는 것으로 없음을 주장하지 않고, 보이지 않는 코드에 기대는 후보의 조건은 남은 불확실성으로 적고 단서로 남긴다고 말한다. verify·단서 후속 조사·분류·해석·문서·환경·문서 대조·관점 교환·후속 검토에는 싣지 않는다. 조사 기록의 `repository_map`은 상태, 파일·기호·관계·바이트, 보이지 않는 파일 수, 다듬기 단계별 수, 계산 한도에 걸렸는지를 담고 지도 자체는 저장하지 않는다(TC-855).
 
 ### 지침 보충
 
-| 파일 | 붙는 요청 |
-|---|---|
-| `diagnostic-cause.md` | 해석, 분류, `triage_`·`interpret_` 후보를 실은 verify |
-| `snapshot-answers.md` | verify, 분류 |
-| `leads-conditions.md` | 단서를 받는 조사 요청 |
-| `contract-comparison.md` | 대조를 묻는 요청: 분리한 문서 대조 교환, 분리하지 않은 계약 있는 전체 조사, `review.contract` |
+| 파일 | 붙는 요청 | 하는 일 |
+|---|---|---|
+| `diagnostic-cause.md` | 해석, 분류, `triage_`·`interpret_` 후보를 실은 verify | 쓰지 않는 값·중복 코드 진단을 원인 분기와 발생 입력까지 따라가게 한다 |
+| `snapshot-answers.md` | verify, 분류 | 판단 보류 전에 요청의 발췌가 질문에 답하는지 먼저 보고, `inconclusive`·`unclear`는 입력에 없는 코드나 외부 동작이 판정을 정할 때만 쓰게 한다 |
+| `leads-conditions.md` | 단서를 받는 조사 요청 | 단서를 남길 때와 남기지 않을 때를 말한다 |
+| `contract-comparison.md` | 대조를 묻는 요청: 분리한 문서 대조 교환, 분리하지 않은 계약 있는 전체 조사, `review.contract` | 대조의 형식을 말한다 |
 
 - 붙는 파일은 그 호출의 `pack_files`와 digest에 든다(TC-858). 기존 지침 파일과 계약 문자열은 바뀌지 않는다.
 - `review.contract`의 거부 가운데 지금 항목 없이 복구하던 것(`contract_partial_support_invalid`, `contract_evidence_not_new`, 원인을 찾지 못한 `contract_comparison_invalid`)에 필드와 고정 코드의 복구 항목을 싣고, 기록의 `supplement_repair_items`가 실제로 보낸 복구 요청에 들어간 그 항목을 센다(TC-869).
