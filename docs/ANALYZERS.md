@@ -313,14 +313,33 @@ type Analyzer interface {
 }
 ```
 
-- `Plan`은 도구 없이 결정적이어야 한다. 도구가 없는 노드도 같은 작업을 계획해 공백을 보인다. 생태계의 모듈이 범위에 없으면 계획하지 않는다. `pack.Task`는 `TaskSpec`, 모듈 디렉터리, 도구 범위 인자, `FilesInScope`(셀 수 없으면 nil), `RepositoryCode`를 갖는다.
-- `Run`은 envelope를 `obsdoc.ArtifactPath(scratch, key)` = `<scratch>/analyzers/<key>/observations.json`에 `pack.WriteEnvelope`로 쓴다. 이 함수는 문서를 정렬·검증하고 파일을 배타 생성한다. go vet만 자기 v0.1 문서를 자기 경로에 쓴다.
+`Plan`과 `Run`의 계약은 다음과 같다.
+
+- `Plan`은 도구 없이 결정적이어야 한다.
+  - 도구가 없는 노드도 같은 작업을 계획해 공백을 보인다.
+  - 생태계의 모듈이 범위에 없으면 계획하지 않는다.
+  - `pack.Task`는 `TaskSpec`, 모듈 디렉터리, 도구 범위 인자, `FilesInScope`(셀 수 없으면 nil), `RepositoryCode`를 갖는다.
+- `Run`은 envelope를 `obsdoc.ArtifactPath(scratch, key)` = `<scratch>/analyzers/<key>/observations.json`에 `pack.WriteEnvelope`로 쓴다.
+  - 이 함수는 문서를 정렬·검증하고 파일을 배타 생성한다.
+  - go vet만 자기 v0.1 문서를 자기 경로에 쓴다.
 
 ### 동시 실행 등급
 
-`Descriptor.Slots`는 분석기 task 하나가 attempt의 분석기 슬롯([실행](EXECUTION.md#분석기-동시-실행))을 몇 개 차지하는지다. 1 이상이면 그 분석기는 작업 사본과 스냅샷을 읽기만 하고 자기 task scratch에만 쓰며 다른 task의 결과를 읽지 않는다는 선언이다. 0이면 계획 위치에서 혼자 실행한다. composite가 계획할 때 이 값을 task에 옮기고, 저장소 코드를 실행하는 task(`RepositoryCode`)는 분석기 등급과 관계없이 0이다. 값은 대략 도구가 바쁘게 쓰는 코어 수다. 메모리는 세지 않는다.
+`Descriptor.Slots`는 분석기 task 하나가 attempt의 분석기 슬롯([실행](EXECUTION.md#분석기-동시-실행))을 몇 개 차지하는지다.
 
-읽기 전용이라는 근거는 넘기는 인자와 환경이다. 구간 뒤 되돌리기는 근거가 되지 못한다. 되돌리기는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`) 안을 보지 않으므로 도구가 그곳에 쓴 것은 찾지 못한다. 모든 도구에 공통인 근거가 있다. executor는 환경을 명시한 것만 넘기고 `HOME`·`USERPROFILE`·`TMPDIR`·`TMP`·`TEMP`를 실행마다 task scratch 아래의 새 디렉터리로 둔다. 그래서 `~/.cache`나 임시 디렉터리에 쓰는 기본 캐시는 작업 사본에 생기지 않는다. 남는 위험은 작업 디렉터리나 소스 옆에 쓰는 도구다. 아래 근거는 그 경로를 막는 인자다.
+- 1 이상이면 그 분석기는 작업 사본과 스냅샷을 읽기만 하고 자기 task scratch에만 쓰며 다른 task의 결과를 읽지 않는다는 선언이다.
+- 0이면 계획 위치에서 혼자 실행한다.
+- composite가 계획할 때 이 값을 task에 옮긴다.
+- 저장소 코드를 실행하는 task(`RepositoryCode`)는 분석기 등급과 관계없이 0이다.
+- 값은 대략 도구가 바쁘게 쓰는 코어 수다. 메모리는 세지 않는다.
+
+읽기 전용이라는 근거는 다음과 같다.
+
+- 근거는 넘기는 인자와 환경이다.
+- 구간 뒤 되돌리기는 근거가 되지 못한다. 되돌리기는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`) 안을 보지 않으므로 도구가 그곳에 쓴 것은 찾지 못한다.
+- 모든 도구에 공통인 근거가 있다. executor는 환경을 명시한 것만 넘기고 `HOME`·`USERPROFILE`·`TMPDIR`·`TMP`·`TEMP`를 실행마다 task scratch 아래의 새 디렉터리로 둔다.
+  - 그래서 `~/.cache`나 임시 디렉터리에 쓰는 기본 캐시는 작업 사본에 생기지 않는다.
+- 남는 위험은 작업 디렉터리나 소스 옆에 쓰는 도구다. 아래 근거는 그 경로를 막는 인자다.
 
 | 분석기 | Slots | 근거 |
 |---|---|---|
@@ -344,7 +363,11 @@ type Analyzer interface {
 | Opengrep | 0 | 규칙 하나가 파일 하나에서 규칙별 제한시간을 넘으면 그 규칙을 버리므로 다른 도구와 CPU를 나누면 발견이 달라질 수 있다. 자체 worker 4개를 쓴다 |
 | 팩 공백 task | 1 | 프로세스를 시작하지 않고 `not_run` 기록만 task scratch에 쓴다 |
 
-새 분석기는 0으로 시작한다. 실행 중 작업 사본에 아무것도 쓰지 않는다는 것을 확인한 뒤에만 1 이상으로 바꾼다. 실제 도구로 순차 실행과 함께 실행한 보고서가 같은지 재는 시험이 있다(TC-443). 실행마다 달라지는 값은 빼고 비교한다.
+새 분석기의 등급은 다음과 같이 정한다.
+
+- 새 분석기는 0으로 시작한다.
+- 실행 중 작업 사본에 아무것도 쓰지 않는다는 것을 확인한 뒤에만 1 이상으로 바꾼다.
+- 실제 도구로 순차 실행과 함께 실행한 보고서가 같은지 재는 시험이 있다(TC-443). 실행마다 달라지는 값은 빼고 비교한다.
 
 ### Composite
 
@@ -358,16 +381,34 @@ type Analyzer interface {
 
 ### 빌트인 카탈로그와 capability 광고
 
-`builtin.catalog()`가 이 빌드의 분석기 목록이다. 팩은 자기 항목(`{desc, plan, build}`)만 추가한다. `build`는 노드 설정으로 분석기를 만들고 시작 probe를 실행한다. 실패하면 이유를 돌려주고 카탈로그는 그 자리에 `NotConfigured` 대역을 넣는다. 에이전트 플래그와 탐색 probe 목록은 카탈로그에서 자동으로 만든다.
+`builtin.catalog()`가 이 빌드의 분석기 목록이다.
 
-deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 이상 있을 때만 광고한다. 추가 깊이 도구만 있는 노드는 광고하지 않는다. 노드 운영자가 `--advertise-without-baseline`을 주면 기준 분석기가 하나도 없어도 광고한다(`codeye up`이 켠다). 쓸 수 없는 도구의 작업은 [설정되지 않은 도구](#설정되지-않은-도구)대로 `unsupported`로 기록되고, run은 도구를 기다리며 대기열에 머무르는 대신 빈틈이 보이는 부분 보고서로 끝난다. 예를 들어 `--cargo`만, `--ruff`만, `--cppcheck`만, `--node`+`--eslint`만 있는 노드도 광고한다. capability는 노드 단위이고 생태계별 배정은 하지 않는다. 그래서 한 생태계 도구만 있는 노드가 다른 언어 스냅샷을 받으면 그 언어의 작업은 `tool_not_configured`로 보인다.
+- 팩은 자기 항목(`{desc, plan, build}`)만 추가한다.
+- `build`는 노드 설정으로 분석기를 만들고 시작 probe를 실행한다. 실패하면 이유를 돌려주고 카탈로그는 그 자리에 `NotConfigured` 대역을 넣는다.
+- 에이전트 플래그와 탐색 probe 목록은 카탈로그에서 자동으로 만든다.
+
+deep-review capability의 광고 규칙은 다음과 같다.
+
+- 시작 probe에 성공한 기준 분석기가 하나 이상 있을 때만 광고한다. 추가 깊이 도구만 있는 노드는 광고하지 않는다.
+- 노드 운영자가 `--advertise-without-baseline`을 주면 기준 분석기가 하나도 없어도 광고한다(`codeye up`이 켠다).
+  - 쓸 수 없는 도구의 작업은 [설정되지 않은 도구](#설정되지-않은-도구)대로 `unsupported`로 기록된다.
+  - run은 도구를 기다리며 대기열에 머무르는 대신 빈틈이 보이는 부분 보고서로 끝난다.
+  - 예를 들어 `--cargo`만, `--ruff`만, `--cppcheck`만, `--node`+`--eslint`만 있는 노드도 광고한다.
+- capability는 노드 단위이고 생태계별 배정은 하지 않는다. 그래서 한 생태계 도구만 있는 노드가 다른 언어 스냅샷을 받으면 그 언어의 작업은 `tool_not_configured`로 보인다.
 
 ### 도구 경로
 
 - 도구가 언어 toolchain을 써야 하면 그 toolchain 설정을 공유한다(Staticcheck는 `--go`의 `go list`를 쓴다).
-- 도구가 실행 중 보조 프로그램을 PATH에서 찾아야 하면, 분석기 생성 시 **한 번** `--toolchain-path`(`builtin.Config.ToolPath`, hello `tool_path`)의 절대 디렉터리에서 찾아 그 절대 경로를 도구 고유 설정으로 준다(Rust 링커 `cc`). 찾지 못하면 그 프로그램이 필요한 작업만 구성 오류로 끝나고, 사용했으면 제약을 남긴다. 보조 프로그램의 버전은 식별하지 않는다.
-- 저장소가 정한 build 코드가 프로그램 이름으로 시스템 도구를 찾는 작업은 절대 경로를 하나씩 넘길 수 없다(`cc` crate의 build script가 `cc`·`ar`를, CMake configure가 컴파일러를 찾는다). 이 작업은 [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 받은 작업에 한해 자식 PATH를 toolchain 디렉터리 뒤에 `--toolchain-path`의 절대 디렉터리로 넓힌다. 사용처는 [Rust 환경](#rust-환경)의 cargo check·clippy·rustdoc과 [compile DB 생성](#compile-db-생성)이다. 넓혔으면 Rust 작업은 `build_scripts_used_toolchain_path`를 남긴다. 의존성 받기(`cargo fetch`)는 build script를 실행하지 않으므로 toolchain 디렉터리 하나만 쓴다.
-- `codeye tools`와 `tools.json`의 `toolchain_path`는 이 경로에서 `cmake`·`make`·`ninja`·`cc`·`c++`·`ar`이 있는지만 확인해 보여 준다(실행하지 않는다). `codeye doctor`의 `build_tools` 검사는 compile DB 생성에 필요한 cmake, make 또는 ninja, C/C++ 컴파일러가 모두 있으면 `available`이고, 없으면 막지 않는 `unavailable`(`build_tools_missing`)이다.
+- 도구가 실행 중 보조 프로그램을 PATH에서 찾아야 하면, 분석기 생성 시 **한 번** `--toolchain-path`(`builtin.Config.ToolPath`, hello `tool_path`)의 절대 디렉터리에서 찾아 그 절대 경로를 도구 고유 설정으로 준다(Rust 링커 `cc`).
+  - 찾지 못하면 그 프로그램이 필요한 작업만 구성 오류로 끝나고, 사용했으면 제약을 남긴다.
+  - 보조 프로그램의 버전은 식별하지 않는다.
+- 저장소가 정한 build 코드가 프로그램 이름으로 시스템 도구를 찾는 작업은 절대 경로를 하나씩 넘길 수 없다(`cc` crate의 build script가 `cc`·`ar`를, CMake configure가 컴파일러를 찾는다).
+  - 이 작업은 [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 받은 작업에 한해 자식 PATH를 toolchain 디렉터리 뒤에 `--toolchain-path`의 절대 디렉터리로 넓힌다.
+  - 사용처는 [Rust 환경](#rust-환경)의 cargo check·clippy·rustdoc과 [compile DB 생성](#compile-db-생성)이다.
+  - 넓혔으면 Rust 작업은 `build_scripts_used_toolchain_path`를 남긴다.
+  - 의존성 받기(`cargo fetch`)는 build script를 실행하지 않으므로 toolchain 디렉터리 하나만 쓴다.
+- `codeye tools`와 `tools.json`의 `toolchain_path`는 이 경로에서 `cmake`·`make`·`ninja`·`cc`·`c++`·`ar`이 있는지만 확인해 보여 준다(실행하지 않는다).
+- `codeye doctor`의 `build_tools` 검사는 compile DB 생성에 필요한 cmake, make 또는 ninja, C/C++ 컴파일러가 모두 있으면 `available`이다. 없으면 막지 않는 `unavailable`(`build_tools_missing`)이다.
 
 ### 공유 interpreter toolchain
 
@@ -377,12 +418,38 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 |---|---|---|---|
 | `node` | `--node /abs/node` | `--version` | 한 줄 `v<major>.<minor>.<patch>`(각 1~4자리) → `<major>.<minor>.<patch>`. pre-release·nightly·여러 줄은 거부 |
 
-- `go`는 표에 넣지 않고 `--go`·`GoExecutable`을 그대로 쓴다. python toolchain은 없다. mypy·bandit은 운영자 venv의 절대 `#!` interpreter로 실행한다.
+- `go`는 표에 넣지 않고 `--go`·`GoExecutable`을 그대로 쓴다.
+- python toolchain은 없다. mypy·bandit은 운영자 venv의 절대 `#!` interpreter로 실행한다.
 - toolchain 이름은 예약어다. 분석기 도구 이름으로 쓸 수 없고 env.discover 런타임 도구 이름(`go`·`node`·`python`·`rust` 등)이어야 한다.
-- **검증**: 워커 시작 시 toolchain마다 한 번 한다. 절대 경로의 실행 가능한 일반 파일인지 확인한 뒤 `<node> --version`을 새 probe 디렉터리, `PATH=<해석한 실행 파일 디렉터리>`, `LANG=C.UTF-8`(Windows는 `SystemRoot` 추가), 30초, 64 KiB로 실행한다. 정리 불확실, 0이 아닌 종료, 잘린 출력, 미인식 버전은 실패다. 성공하면 핸들 `pack.Toolchain{Name, Executable, Dir, Version}`이 된다.
-- **선언과 build**: builtin은 `Descriptor.Toolchains`가 모두 설정되고 probe에 성공했을 때만 build 함수를 호출하고 검증된 핸들 map을 넘긴다. build 함수는 hello 경로를 다시 읽지 않는다.
-- **실행**: `Interpreter`가 있으면 argv는 `<핸들.Executable> <도구 경로> <args>`이고 자식 `PATH`는 `핸들.Dir` 하나다. 도구 스크립트의 `#!` 줄을 쓰지 않는다. 도구 경로는 interpreter가 읽을 진입 스크립트여야 한다.
-- **사유 우선순위**(build 전에 builtin이 정함): (1) 도구 경로 없음 `tool_not_configured`(누락 코드 `<분석기>:not_configured`), (2) 필요한 toolchain 미설정 `toolchain_not_configured`(`<분석기>:toolchain_not_configured`), (3) toolchain 경로가 잘못됐거나 probe 실패 `tool_unavailable`(`<분석기>:toolchain_unavailable`, toolchain 행 `node:invalid_config`·`node:probe_failed`도 남음), (4) build 함수 자신의 검증·시작 probe. 설정하지 않은 toolchain은 따로 누락 행을 만들지 않는다.
+
+**검증**은 워커 시작 시 toolchain마다 한 번 한다.
+
+- 절대 경로의 실행 가능한 일반 파일인지 확인한다.
+- 그 뒤 `<node> --version`을 다음 조건으로 실행한다.
+  - 새 probe 디렉터리에서 실행한다.
+  - `PATH=<해석한 실행 파일 디렉터리>`, `LANG=C.UTF-8`(Windows는 `SystemRoot` 추가)를 준다.
+  - 제한시간은 30초, 출력 한도는 64 KiB다.
+- 정리 불확실, 0이 아닌 종료, 잘린 출력, 미인식 버전은 실패다.
+- 성공하면 핸들 `pack.Toolchain{Name, Executable, Dir, Version}`이 된다.
+
+**선언과 build**: builtin은 `Descriptor.Toolchains`가 모두 설정되고 probe에 성공했을 때만 build 함수를 호출하고 검증된 핸들 map을 넘긴다. build 함수는 hello 경로를 다시 읽지 않는다.
+
+**실행**: `Interpreter`가 있을 때의 규칙이다.
+
+- argv는 `<핸들.Executable> <도구 경로> <args>`이다.
+- 자식 `PATH`는 `핸들.Dir` 하나다.
+- 도구 스크립트의 `#!` 줄을 쓰지 않는다.
+- 도구 경로는 interpreter가 읽을 진입 스크립트여야 한다.
+
+**사유 우선순위**는 build 전에 builtin이 정한다.
+
+1. 도구 경로 없음: `tool_not_configured`(누락 코드 `<분석기>:not_configured`).
+2. 필요한 toolchain 미설정: `toolchain_not_configured`(`<분석기>:toolchain_not_configured`).
+3. toolchain 경로가 잘못됐거나 probe 실패: `tool_unavailable`(`<분석기>:toolchain_unavailable`).
+   - toolchain 행 `node:invalid_config`·`node:probe_failed`도 남는다.
+4. build 함수 자신의 검증·시작 probe.
+
+설정하지 않은 toolchain은 따로 누락 행을 만들지 않는다.
 
 ### 설정되지 않은 도구
 
@@ -394,11 +461,17 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 | `tool_unavailable` | 경로가 있으나 검증·시작 probe 실패(실행 파일 아님, 버전 미인식, 거부된 shim·proxy 등), 또는 필요한 toolchain의 검증·probe 실패 |
 | `toolchain_not_configured` | 필요한 toolchain이 설정되지 않음(Staticcheck에 `--go` 없음, node 도구에 `--node` 없음, clippy에 `--cargo` 없음) |
 
-상태는 `unsupported`이며 성공·0건 통과로 세지 않는다. envelope는 `exit_class=not_run`, 실행 0, 관찰 0, `processed_paths=[]`, 어댑터·parser `codeye-not-run`이다. 보고서에는 not-run 도구 행이 남는다. 같은 단계의 다른 작업이 성공해도 `static_analysis` 단계는 `partial`이 되고 사유가 보인다.
+대역의 결과는 다음과 같다.
+
+- 상태는 `unsupported`이며 성공·0건 통과로 세지 않는다.
+- envelope는 `exit_class=not_run`, 실행 0, 관찰 0, `processed_paths=[]`, 어댑터·parser `codeye-not-run`이다.
+- 보고서에는 not-run 도구 행이 남는다.
+- 같은 단계의 다른 작업이 성공해도 `static_analysis` 단계는 `partial`이 되고 사유가 보인다.
 
 ### 기준 분석기와 추가 깊이
 
-- 생태계마다 기준 분석기 하나가 `Required=true`이고 그 작업은 `required_for_verdict`다. 기준 분석기는 해당 언어 노드에서 가장 흔히 쓸 수 있고 build 없이 끝까지 실행되는 도구로 고른다(팩별 절에 근거).
+- 생태계마다 기준 분석기 하나가 `Required=true`이고 그 작업은 `required_for_verdict`다.
+  - 기준 분석기는 해당 언어 노드에서 가장 흔히 쓸 수 있고 build 없이 끝까지 실행되는 도구로 고른다(팩별 절에 근거).
 - 추가 깊이 분석기의 실패·미지원은 보고서에 보이지만 판정 필수 작업 실패로 세지 않는다.
 - 기준 분석기 작업이 성공하지 않으면 보고서는 `partial`(`required_task_not_succeeded`)이다.
 - `Required`는 Descriptor·계획·envelope(`analyzer.required`)·DB task에서 같아야 한다. 보고서 decoder는 다르면 거부한다.
@@ -406,24 +479,63 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 ### 저장소 코드 실행 허가
 
 정적 분석도 build script·proc macro처럼 저장소가 정한 코드를 실행할 수 있다. 노드 에이전트가 [실행 권한](EXECUTION.md#신뢰와-실행-권한)을 적용하고 워커에 결과를 `analysis.Job.AllowRepositoryCode`로 보낸다. 운영자가 `--repo-code-source-root ID`를 쓸 때는 같은 에이전트에 해당 `--source-root` 매핑이 있어야 한다. [결정 A23](DECISIONS.md)
-- **선언**: `pack.Task.RepositoryCode`. `Plan`이 manifest와 scope만으로 정하므로 대역도 같은 선언을 계획한다. 한 도구가 두 방식을 함께 계획할 수 있다. `Run`은 `Plan`이 선언한 것보다 더 실행하지 않는다. false로 선언한 작업이 실행 중 저장소 코드 경로로 넘어가는 대체 경로는 금지다.
-- **집행**: `Composite.Run`이 분석기의 계획에서 선언을 읽고 도구 상태보다 먼저 허가를 검사한다. 허가가 없으면 실행 없이 `unsupported`와 not-run envelope를 기록한다. 사유는 `repository_code_not_allowed` 또는 `repository_code_not_offered`이며 도구 상태는 제약으로 남긴다. 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
+
+- **선언**: `pack.Task.RepositoryCode`.
+  - `Plan`이 manifest와 scope만으로 정하므로 대역도 같은 선언을 계획한다.
+  - 한 도구가 두 방식을 함께 계획할 수 있다.
+  - `Run`은 `Plan`이 선언한 것보다 더 실행하지 않는다.
+  - false로 선언한 작업이 실행 중 저장소 코드 경로로 넘어가는 대체 경로는 금지다.
+- **집행**: `Composite.Run`이 분석기의 계획에서 선언을 읽고 도구 상태보다 먼저 허가를 검사한다.
+  - 허가가 없으면 실행 없이 `unsupported`와 not-run envelope를 기록한다.
+  - 사유는 `repository_code_not_allowed` 또는 `repository_code_not_offered`이며 도구 상태는 제약으로 남긴다.
+  - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
-현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다. C/C++ [compile DB 생성](#compile-db-생성) 작업과 기존 테스트 실행은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다. 저장소 ESLint 설정 실행과 CMake 밖의 build 설명(Meson, autotools `configure`, `bear`로 감싼 make)으로 compile DB를 만드는 일은 후속 작업이다. [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+적용 범위는 다음과 같다.
+
+- 현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
+- C/C++ [compile DB 생성](#compile-db-생성) 작업과 기존 테스트 실행은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
+- 저장소 ESLint 설정 실행과 CMake 밖의 build 설명(Meson, autotools `configure`, `bear`로 감싼 make)으로 compile DB를 만드는 일은 후속 작업이다.
+- [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### 범위에 없는 생태계와 팩 공백
 
-- **"범위에 있다"의 정의는 `pack.SourceFiles` 하나다.** 범위 안 포함 파일 중 소스 확장자를 센다. Go `.go`, Python `.py`·`.pyi`, JS/TS `.js`·`.jsx`·`.mjs`·`.cjs`·`.ts`·`.tsx`·`.mts`·`.cts`, Rust `.rs`, Java `.java`, C/C++ `.c`·`.cc`·`.cpp`·`.cxx`·`.c++`·`.h`·`.hh`·`.hpp`·`.hxx`·`.h++`다. 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 세지 않는다. build 파일(Makefile, package.json, pyproject.toml)만으로는 생태계가 범위에 들어오지 않는다. 확장자가 없는 스크립트는 세지 않는다.
+- **"범위에 있다"의 정의는 `pack.SourceFiles` 하나다.** 범위 안 포함 파일 중 소스 확장자를 센다.
+  - Go: `.go`
+  - Python: `.py`·`.pyi`
+  - JS/TS: `.js`·`.jsx`·`.mjs`·`.cjs`·`.ts`·`.tsx`·`.mts`·`.cts`
+  - Rust: `.rs`
+  - Java: `.java`
+  - C/C++: `.c`·`.cc`·`.cpp`·`.cxx`·`.c++`·`.h`·`.hh`·`.hpp`·`.hxx`·`.h++`
+  - 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 세지 않는다.
+  - build 파일(Makefile, package.json, pyproject.toml)만으로는 생태계가 범위에 들어오지 않는다.
+  - 확장자가 없는 스크립트는 세지 않는다.
 - **범위에 모듈이 없는 생태계는 작업을 계획하지 않는다.** 다른 생태계의 분석기가 자리 작업을 만들어 실패를 만들지 않는다.
-- **분석할 수 없는 소스는 그 생태계의 팩이 보인다.** 소스가 있는데 모듈을 만들 수 없으면 그 팩이 보이는 자리 작업을 계획한다(go vet `go_module_missing`, Python `no_analyzable_python_files`, Rust `cargo_manifest_missing`, C/C++ `no_translation_units` 등). composite는 이를 강제하지 않으므로 팩이 지켜야 한다.
-- **범위의 생태계에 분석기가 하나도 없으면 공백 작업을 계획한다.** composite가 생태계마다 `pack-gap.<생태계>`를 만든다. 필수가 아니고 단계는 `static_analysis`다. 프로세스 없이 `unsupported`(`analyzer_pack_missing`)로 끝나고 not-run envelope(분석기 ID `<생태계>.none`, 도구 `none`, `files_in_scope`=소스 수)를 쓴다. 보고서는 `static_analysis_gap:<생태계>` 제약과 not-run 도구 행으로 `partial`이다. 공백 작업만 있으면 단계는 `skipped`다. 이 빌드에는 모든 언어 생태계에 팩이 있으므로 이 경로는 팩을 빼고 만든 카탈로그에서만 나타난다.
-- 생태계의 멤버(설정된 분석기든 대역이든)가 하나라도 있으면 공백 작업을 만들지 않는다. `any` 생태계 분석기는 언어 공백을 메우지 않는다.
-- **지원 언어 소스가 하나도 없으면** 보고서는 `static_analysis_not_planned` 제약과 함께 `partial`이다. lizard·jscpd는 지원 언어 소스가 범위에 있을 때만 계획된다. gitleaks는 모델 입력이 될 수 있는 파일이 범위에 있으면 계획되므로(아래 [구조·중복 지표와 비밀값 팩](#구조중복-지표와-비밀값-팩)), 문서·설정 파일만 있는 스냅샷에는 gitleaks 작업 하나만 있고 단계는 그 작업의 결과다. "정적 분석 계획됨" 판단은 비밀값 작업을 세지 않는다(`obsdoc.IsSecretTask`). 그런 파일도 없으면 단계는 `no_tasks`다.
+- **분석할 수 없는 소스는 그 생태계의 팩이 보인다.** 소스가 있는데 모듈을 만들 수 없으면 그 팩이 보이는 자리 작업을 계획한다.
+  - 예: go vet `go_module_missing`, Python `no_analyzable_python_files`, Rust `cargo_manifest_missing`, C/C++ `no_translation_units` 등.
+  - composite는 이를 강제하지 않으므로 팩이 지켜야 한다.
+- **범위의 생태계에 분석기가 하나도 없으면 공백 작업을 계획한다.** composite가 생태계마다 `pack-gap.<생태계>`를 만든다.
+  - 필수가 아니고 단계는 `static_analysis`다.
+  - 프로세스 없이 `unsupported`(`analyzer_pack_missing`)로 끝나고 not-run envelope(분석기 ID `<생태계>.none`, 도구 `none`, `files_in_scope`=소스 수)를 쓴다.
+  - 보고서는 `static_analysis_gap:<생태계>` 제약과 not-run 도구 행으로 `partial`이다.
+  - 공백 작업만 있으면 단계는 `skipped`다.
+  - 이 빌드에는 모든 언어 생태계에 팩이 있으므로 이 경로는 팩을 빼고 만든 카탈로그에서만 나타난다.
+  - 생태계의 멤버(설정된 분석기든 대역이든)가 하나라도 있으면 공백 작업을 만들지 않는다.
+  - `any` 생태계 분석기는 언어 공백을 메우지 않는다.
+- **지원 언어 소스가 하나도 없으면** 보고서는 `static_analysis_not_planned` 제약과 함께 `partial`이다.
+  - lizard·jscpd는 지원 언어 소스가 범위에 있을 때만 계획된다.
+  - gitleaks는 모델 입력이 될 수 있는 파일이 범위에 있으면 계획된다(아래 [구조·중복 지표와 비밀값 팩](#구조중복-지표와-비밀값-팩)). 그래서 문서·설정 파일만 있는 스냅샷에는 gitleaks 작업 하나만 있고 단계는 그 작업의 결과다.
+  - "정적 분석 계획됨" 판단은 비밀값 작업을 세지 않는다(`obsdoc.IsSecretTask`).
+  - 그런 파일도 없으면 단계는 `no_tasks`다.
 
 ### 관찰 envelope
 
-role `observations`, media `application/vnd.codeye.observations+json`, `kind=analyzer_observations`, `schema_version=0.1`, canonical JSON. go vet 문서(`kind=go_vet_observations`)와 media·버전이 같고 kind로 구별한다. 노드 절대 경로와 환경변수 값을 담지 않는다. 형식은 [schema](../schemas/analyzer-observations.schema.json)가 정한다.
+envelope의 형식은 다음과 같다.
+
+- role `observations`, media `application/vnd.codeye.observations+json`, `kind=analyzer_observations`, `schema_version=0.1`, canonical JSON이다.
+- go vet 문서(`kind=go_vet_observations`)와 media·버전이 같고 kind로 구별한다.
+- 노드 절대 경로와 환경변수 값을 담지 않는다.
+- 형식은 [schema](../schemas/analyzer-observations.schema.json)가 정한다.
 
 | 필드 | 내용 |
 |---|---|
@@ -444,13 +556,19 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 | `parse` | `ok`, 레코드 수, 미해석 바이트, 형태·decode 오류, 관찰·미해결·도구 오류 수 |
 | `workspace_drift`, `limitations` | 작업 사본 변경 파일, 정렬된 제약 코드 |
 
-`obsdoc.Validate`의 주요 규칙:
+`obsdoc.Validate`의 주요 규칙은 다음과 같다.
 
-- 성공이면 exit class가 억제되지 않은 비지표 관찰(`Document.Active`) 유무와 맞아야 한다. 억제된 관찰이나 지표 관찰만 있으면 `success_without_findings`다.
-- 실패 상태는 성공 exit class를 가질 수 없다. `not_run`은 관찰이 없고 `processed_paths=[]`다.
-- 관찰의 `raw_ref`는 기록된 실행의 stream SHA-256과 수집 크기 안에 있어야 한다. 위치는 manifest의 파일·blob SHA-256과 일치해야 하고 drift 파일에 연결할 수 없다.
-- `suppressed=true`는 `source_suppressions=reported`일 때만 허용한다. `unreported_suppression_rules`는 정렬·중복 없는 규칙 ID 목록이며 `reported`가 아니면 `[]`다.
-- `config_files`는 `repository_config=honored`가 아니면 빈 목록이다. `honored`이면 null(열거하지 못함) 또는 경로 순으로 정렬된 중복 없는 256개 이하 목록이고, 각 SHA-256은 manifest의 그 파일과 같아야 한다.
+- 성공이면 exit class가 억제되지 않은 비지표 관찰(`Document.Active`) 유무와 맞아야 한다.
+  - 억제된 관찰이나 지표 관찰만 있으면 `success_without_findings`다.
+- 실패 상태는 성공 exit class를 가질 수 없다.
+  - `not_run`은 관찰이 없고 `processed_paths=[]`다.
+- 관찰의 `raw_ref`는 기록된 실행의 stream SHA-256과 수집 크기 안에 있어야 한다.
+  - 위치는 manifest의 파일·blob SHA-256과 일치해야 하고 drift 파일에 연결할 수 없다.
+- `suppressed=true`는 `source_suppressions=reported`일 때만 허용한다.
+  - `unreported_suppression_rules`는 정렬·중복 없는 규칙 ID 목록이며 `reported`가 아니면 `[]`다.
+- `config_files`는 `repository_config=honored`가 아니면 빈 목록이다.
+  - `honored`이면 null(열거하지 못함) 또는 경로 순으로 정렬된 중복 없는 256개 이하 목록이다.
+  - 각 SHA-256은 manifest의 그 파일과 같아야 한다.
 - 지표는 `unit`이 `count`·`lines`·`tokens` 중 하나이고 `value >= threshold`이며 억제될 수 없다.
 - `analyzer.purpose`가 `metrics`이면 모든 관찰이 지표이고, `secrets`이면 지표 관찰이 없다.
 
@@ -464,41 +582,108 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 | `metrics` | 구조·중복 측정. 모든 관찰이 `metric`을 갖는다 | lizard, jscpd |
 | `secrets` | 비밀값 위치. 지표 관찰이 없고 문구는 고정 템플릿이다 | gitleaks |
 
-- 저장소 설정 파일(`.codeye.yml`)의 `disable_rules`는 분석기 ID(`go.vet`, `python.ruff` 등 `analyzer.id`)와 그 도구의 규칙 ID로 적는다. `secrets` 분석기의 규칙은 끌 수 없고(`secrets_not_disableable`) 그 작업은 설정의 `include`·`exclude`와 관계없이 요청 범위 전체를 본다. 다른 분석기는 `include`로 좁힌 범위에서 제외 파일까지 그대로 읽고, 보고서 생성기가 제외 경로와 끈 규칙의 관찰을 빼고 센다([저장소 설정](REPORT.md#저장소-설정), A114).
+- 저장소 설정 파일(`.codeye.yml`)의 `disable_rules`는 분석기 ID(`go.vet`, `python.ruff` 등 `analyzer.id`)와 그 도구의 규칙 ID로 적는다.
+  - `secrets` 분석기의 규칙은 끌 수 없고(`secrets_not_disableable`) 그 작업은 설정의 `include`·`exclude`와 관계없이 요청 범위 전체를 본다.
+  - 다른 분석기는 `include`로 좁힌 범위에서 제외 파일까지 그대로 읽는다.
+  - 보고서 생성기가 제외 경로와 끈 규칙의 관찰을 빼고 센다([저장소 설정](REPORT.md#저장소-설정), A114).
 - 값은 `pack.Descriptor.Purpose`에서 오며 같은 분석기의 모든 envelope(설정되지 않은 도구의 `not_run` envelope 포함)에 같은 값이 들어간다. 그래서 관찰이 없어도 보고서가 그 작업을 지표·비밀정보 절에 놓을 수 있다.
-- 진단 분석기는 필드를 쓰지 않는다. 다른 분석기 envelope의 바이트는 바뀌지 않는다. 이 필드 이전에 쓴 envelope는 진단으로 읽고, 그 안의 지표 관찰은 그대로 지표다.
+- 진단 분석기는 필드를 쓰지 않는다. 다른 분석기 envelope의 바이트는 바뀌지 않는다.
+- 이 필드 이전에 쓴 envelope는 진단으로 읽고, 그 안의 지표 관찰은 그대로 지표다.
 - 서술 파일(`examples/analyzer-*.yaml`)의 `purpose`는 envelope 값과 같아야 한다(`validate_bundle`이 확인).
 
 ### 보고서로 옮기는 규칙
 
-`report.AnalyzerDecoder`는 (media, `0.1`, `analyzer_observations`)로 등록된다. 보고서 모델 자체는 [보고서](REPORT.md)를 따른다.
+`report.AnalyzerDecoder`는 (media, `0.1`, `analyzer_observations`)로 등록된다. 보고서 모델 자체는 [보고서](REPORT.md)를 따른다. 옮기는 순서와 규칙은 다음과 같다.
 
 1. `obsdoc.Decode`로 task key·스냅샷·manifest와 함께 검증한다.
-2. `analyzer.required`가 DB task와 다르거나, DB task가 성공인데 문서가 성공이 아니면 거부한다. 문서가 성공인데 DB가 아니면 DB를 따르고 제약을 남긴다.
+2. `analyzer.required`와 DB task의 상태를 대조한다.
+   - `analyzer.required`가 DB task와 다르거나, DB task가 성공인데 문서가 성공이 아니면 거부한다.
+   - 문서가 성공인데 DB가 아니면 DB를 따르고 제약을 남긴다.
 3. 문서의 각 실행은 워커가 기록한 실행이어야 한다. stdout·stderr artifact의 SHA-256·크기, 성공 task의 exit code를 대조한다.
-4. `raw_severity`는 짧은 단어(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)일 때만 보고서 관찰로 옮긴다. byte가 아닌 열은 0으로 두고 제약을 남긴다.
-5. manifest와 맞고 억제되지 않은 비지표 관찰은 **검토 전 도구 finding**이 된다. severity는 [기본 심각도](#기본-심각도) 표가 정하고(builder `22`부터. 그 전 보고서는 모두 `low`. 시험·예제 등 배포 코드가 아닌 경로의 진단은 builder `23`부터 [경로 규칙](#기본-심각도)으로 낮춘다), validation `unreviewed`, disposition `open`이며 검토 없이는 actionable이 아니다. 문구는 도구 이름이나 코드를 담지 않는 고정 템플릿이다. 심각도 사유도 표가 정한 고정 문장이다. 억제된 관찰과 지표 관찰은 보고서 관찰로만 남고, 그것을 인용하는 finding은 보고서 검증이 거부한다.
+4. `raw_severity`는 짧은 단어(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)일 때만 보고서 관찰로 옮긴다.
+   - byte가 아닌 열은 0으로 두고 제약을 남긴다.
+5. manifest와 맞고 억제되지 않은 비지표 관찰은 **검토 전 도구 finding**이 된다.
+   - severity는 [기본 심각도](#기본-심각도) 표가 정한다.
+     - builder `22`부터 적용한다. 그 전 보고서는 모두 `low`다.
+     - 시험·예제 등 배포 코드가 아닌 경로의 진단은 builder `23`부터 [경로 규칙](#기본-심각도)으로 낮춘다.
+   - validation은 `unreviewed`, disposition은 `open`이며 검토 없이는 actionable이 아니다.
+   - 문구는 도구 이름이나 코드를 담지 않는 고정 템플릿이다. 심각도 사유도 표가 정한 고정 문장이다.
+   - 억제된 관찰과 지표 관찰은 보고서 관찰로만 남고, 그것을 인용하는 finding은 보고서 검증이 거부한다.
 6. 분석기·규칙·경로·시작 행·시작 열·메시지가 모두 같은 관찰만 한 finding으로 묶는다(TC-09). 도구 사이 자동 병합은 하지 않는다(TC-102).
-7. fingerprint는 공용 `report.ToolFingerprint(analyzer, rule, path, "", message)`(fp2)로 만든다. 팩 decoder가 자기 hash를 만들지 않는다. 줄 이동은 identity를 바꾸지 않는다.
-8. task마다 도구 범위 행(`coverage.tools`)을 하나 만든다. `processed_files`는 DB가 성공으로 받은 task이거나 `not_run`(0)일 때만 센다. `processed_paths`는 성공한 task에만 기록하며, run 비교는 이 경로의 위치만 다시 검사한 것으로 본다. 보고서 `tool_processed_files`는 처리 경로의 합집합이다(같은 파일을 두 분석기가 읽으면 한 번). 처리 수와 경로 수가 다른 행이 있으면 합계를 쓴다. 행에는 `rule_context`를 기록한다.
+7. fingerprint는 공용 `report.ToolFingerprint(analyzer, rule, path, "", message)`(fp2)로 만든다.
+   - 팩 decoder가 자기 hash를 만들지 않는다.
+   - 줄 이동은 identity를 바꾸지 않는다.
+8. task마다 도구 범위 행(`coverage.tools`)을 하나 만든다.
+   - `processed_files`는 DB가 성공으로 받은 task이거나 `not_run`(0)일 때만 센다.
+   - `processed_paths`는 성공한 task에만 기록하며, run 비교는 이 경로의 위치만 다시 검사한 것으로 본다.
+   - 보고서 `tool_processed_files`는 처리 경로의 합집합이다(같은 파일을 두 분석기가 읽으면 한 번). 처리 수와 경로 수가 다른 행이 있으면 합계를 쓴다.
+   - 행에는 `rule_context`를 기록한다.
 
 거부된 envelope는 `artifact_rejected:<key>` 제약이 되고, 그 task는 해석되지 않은 것으로, 처리 파일 수는 미확정으로 처리한다.
 
 ### 기본 심각도
 
-도구 finding의 심각도는 분석기 팩마다 둔 표가 정한다([`internal/worker/analysis/severity`](../internal/worker/analysis/severity/severity.go), 팩 디렉터리의 `severity.go`). 모델은 관여하지 않는다. 표는 구조화 데이터만 읽는다. 분석기 ID, envelope의 규칙 팩 ID·버전, 규칙 ID, 도구 원시 등급이다.
+도구 finding의 심각도는 분석기 팩마다 둔 표가 정한다([`internal/worker/analysis/severity`](../internal/worker/analysis/severity/severity.go), 팩 디렉터리의 `severity.go`).
 
-1. 표는 규칙 ID(정확히 같은 ID, 또는 `*`로 끝나는 접두사)를 **규칙 계열**에 대응시킨다. 규칙이 표에 없으면 소문자로 바꾼 원시 등급의 대응을 보고, 그것도 없으면 표의 기본 계열을 쓴다. 계열이 심각도를 정한다.
-2. 표는 자기가 쓰인 규칙 팩 버전 목록을 갖는다. envelope의 규칙 팩 버전이 목록에 없으면 표를 쓰지 않고 `low`로 둔다(사유: 규칙 팩 버전이 표와 다름). 규칙 선택을 바꿔 규칙 팩 버전을 올리면 표도 함께 검토해 목록에 넣는다. 표가 없는 분석기, 대응이 없는 규칙도 `low`다.
+- 모델은 관여하지 않는다.
+- 표는 구조화 데이터만 읽는다. 분석기 ID, envelope의 규칙 팩 ID·버전, 규칙 ID, 도구 원시 등급이다.
+
+표의 규칙은 다음과 같다.
+
+1. 표는 규칙 ID(정확히 같은 ID, 또는 `*`로 끝나는 접두사)를 **규칙 계열**에 대응시킨다.
+   - 규칙이 표에 없으면 소문자로 바꾼 원시 등급의 대응을 본다.
+   - 그것도 없으면 표의 기본 계열을 쓴다.
+   - 계열이 심각도를 정한다.
+2. 표는 자기가 쓰인 규칙 팩 버전 목록을 갖는다.
+   - envelope의 규칙 팩 버전이 목록에 없으면 표를 쓰지 않고 `low`로 둔다(사유: 규칙 팩 버전이 표와 다름).
+   - 규칙 선택을 바꿔 규칙 팩 버전을 올리면 표도 함께 검토해 목록에 넣는다.
+   - 표가 없는 분석기, 대응이 없는 규칙도 `low`다.
 3. 원시 등급은 관찰에 그대로 남는다. 표는 원시 등급을 고치지 않는다.
 4. `critical`은 기본값이 될 수 없다. 실행 근거나 사람의 판단이 필요하다.
-5. 보고서 도구 행에는 쓰인 표와 경로 규칙이 `severity_table`(`<규칙 팩>/<표 버전>+<경로 규칙>`, 예: `codeye-go-vet-default/1+paths.2`)로 남는다. builder 22 보고서는 `+<경로 규칙>` 없이 표만 적고 builder 23 보고서는 `+paths.1`을 적는다. 표가 없는 행은 이 필드를 생략한다.
+5. 보고서 도구 행에는 쓰인 표와 경로 규칙이 `severity_table`(`<규칙 팩>/<표 버전>+<경로 규칙>`, 예: `codeye-go-vet-default/1+paths.2`)로 남는다.
+   - builder 22 보고서는 `+<경로 규칙>` 없이 표만 적는다.
+   - builder 23 보고서는 `+paths.1`을 적는다.
+   - 표가 없는 행은 이 필드를 생략한다.
 6. 지표(`metrics`)와 비밀값(`secrets`) 분석기는 표를 두지 않는다. 카탈로그의 진단 분석기는 모두 표가 있어야 한다(TC-292).
-7. 계열의 `merge`는 서로 다른 두 도구가 같은 파일·같은 줄에서 그 계열의 규칙을 보고하면 같은 구성으로 본다는 뜻이다. 이 판단은 [도구 진단 분류](REVIEW.md#도구-진단-분류)의 묶음에만 쓰고 finding은 합치지 않는다(TC-102 유지).
-8. **경로 규칙**(`paths.2`, builder 24부터. builder 23은 `paths.1`). 시험·예제·벤치마크·생성물·외부 코드 경로의 진단은 계열의 표 심각도를 그대로 쓰지 않고 표의 "배포 코드가 아닌 경로" 열로 낮춘다. `high`·`medium` 계열은 `low`, 중단 경로·성능·유지보수 계열은 `info`, 그 밖은 그대로다. 낮춘 finding의 심각도 사유는 계열 이름과 경로 규칙 버전을 담은 고정 문장이고(`severity.Reasons()`가 모두 싣는다) 원시 등급은 관찰에 그대로 남는다. 표에 없는 규칙과 다른 규칙 팩 버전은 경로와 상관없이 `low`다. 근거는 실제 프로젝트 하나의 분류 측정이다([평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정)). 배포 코드의 진단은 이전과 같다.
-9. 경로의 종류는 하나의 공용 규칙([`record.PathClass`](../internal/worker/review/record/priority.go))이 파일 경로만 보고 **확실한 것만** 정한다. 요청의 `path_class`, 조사 후보를 검증에서 빼는 결정, 도구 진단의 심각도와 분류 순서가 모두 이 값 하나를 읽는다. 확실한 것: 언어의 시험 파일 이름 규칙(Go `*_test.go`, Python `test_*.py`·`*_test.py`·`conftest.py`, JS·TS `*.test.*`·`*.spec.*`, Java `*Test.java`·`*Tests.java`, Rust `tests.rs`, C/C++ `test_*`·`*_test` 등)과 잘 알려진 뿌리 아래의 파일이 `test`(Java `src/test/`, `testdata`·`test-data`·`__tests__`·`__snapshots__`, 소스 트리 안이 아닌 `tests/`와 저장소 첫 디렉터리 `test/`)·`example`(소스 트리 안이 아닌 `examples/`)·`benchmark`(소스 트리 안이 아닌 `benchmarks/`·`benches/`)·`vendored`(`vendor`·`third_party`·`node_modules`)다. 소스 트리 안은 앞선 디렉터리에 `src`·`lib`·`main`·`internal`·`pkg`·`app`·`cmd`·`include`가 있는 경우다. 소스 트리 안의 `test`·`demo`·`gen`·`build`·`fixtures`·`mocks`·`dist`·`generated` 같은 디렉터리 이름은 추측이라 쓰지 않고 그 코드는 배포 코드로 남는다(builder 23의 규칙은 이것들을 시험·예제·생성물로 보았다. `record.LegacyPathClass`가 builder 23 보고서의 검증에만 남는다). 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도와 후보 결정에는 쓰지 않는다. 모델 요청에서 파일의 첫 줄을 싣는 발췌에만 그 표지가 있으면 `path_class: generated`로 알린다(`record.GeneratedHeader`). 경로 종류 `generated`는 그래서 보고서의 관찰에는 나타나지 않는다. 벤치마크 구간은 보조 경로 규칙이 아니므로 검토 우선순위와 범위 산출물은 그대로다. 관찰은 위치가 있으면 배포 코드가 아닐 때 그 종류를 `path_class`로 싣고, 도구 finding의 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다.
-10. 경로 규칙을 바꾸면(계열의 낮춘 등급, 경로의 종류) `paths.N`의 N을 올린다. run 비교는 `severity_table` 값이 다르면 그 도구의 finding 심각도 차이를 발견의 변경으로 세지 않고 도구 문맥 차이 `tool:<analyzer>:severity_table` 하나로 보고한다([비교](REPORT.md#run-비교)). 이전 보고서와 비교하면 같은 시험 파일의 finding이 `persisting`이고 심각도 차이는 이 차이 하나다.
-11. 표의 규칙은 계열 등급보다 낮은 **상한**(`Cap`)을 둘 수 있다. 그 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없을 때 쓴다. 같은 줄 병합은 계열로 정하므로 상한을 두어도 다른 도구 보고와 한 묶음이 된다. 상한으로 낮춘 심각도의 사유는 별도의 고정 문장이다. 상한은 계열 등급보다 낮아야 한다(표 검사). 경로 규칙은 상한 뒤에 적용한다. 상한이 정한 등급보다 경로 열이 낮으면 경로 열이 되고 사유는 경로 규칙의 문장이다.
+7. 계열의 `merge`는 서로 다른 두 도구가 같은 파일·같은 줄에서 그 계열의 규칙을 보고하면 같은 구성으로 본다는 뜻이다.
+   - 이 판단은 [도구 진단 분류](REVIEW.md#도구-진단-분류)의 묶음에만 쓴다.
+   - finding은 합치지 않는다(TC-102 유지).
+8. **경로 규칙**(`paths.2`)은 builder 24부터 적용한다. builder 23은 `paths.1`이다.
+   - 시험·예제·벤치마크·생성물·외부 코드 경로의 진단은 계열의 표 심각도를 그대로 쓰지 않고 표의 "배포 코드가 아닌 경로" 열로 낮춘다.
+   - `high`·`medium` 계열은 `low`, 중단 경로·성능·유지보수 계열은 `info`, 그 밖은 그대로다.
+   - 낮춘 finding의 심각도 사유는 계열 이름과 경로 규칙 버전을 담은 고정 문장이다(`severity.Reasons()`가 모두 싣는다).
+   - 원시 등급은 관찰에 그대로 남는다.
+   - 표에 없는 규칙과 다른 규칙 팩 버전은 경로와 상관없이 `low`다.
+   - 배포 코드의 진단은 이전과 같다.
+   - 근거는 실제 프로젝트 하나의 분류 측정이다([평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정)).
+9. 경로의 종류는 하나의 공용 규칙([`record.PathClass`](../internal/worker/review/record/priority.go))이 파일 경로만 보고 **확실한 것만** 정한다.
+   - 요청의 `path_class`, 조사 후보를 검증에서 빼는 결정, 도구 진단의 심각도와 분류 순서가 모두 이 값 하나를 읽는다.
+   - 확실한 것은 언어의 시험 파일 이름 규칙과 잘 알려진 뿌리 아래의 파일이다.
+     - 시험 파일 이름 규칙은 Go `*_test.go`, Python `test_*.py`·`*_test.py`·`conftest.py`, JS·TS `*.test.*`·`*.spec.*`, Java `*Test.java`·`*Tests.java`, Rust `tests.rs`, C/C++ `test_*`·`*_test` 등이다.
+     - `test`: Java `src/test/`, `testdata`·`test-data`·`__tests__`·`__snapshots__`, 소스 트리 안이 아닌 `tests/`와 저장소 첫 디렉터리 `test/`.
+     - `example`: 소스 트리 안이 아닌 `examples/`.
+     - `benchmark`: 소스 트리 안이 아닌 `benchmarks/`·`benches/`.
+     - `vendored`: `vendor`·`third_party`·`node_modules`.
+   - 소스 트리 안은 앞선 디렉터리에 `src`·`lib`·`main`·`internal`·`pkg`·`app`·`cmd`·`include`가 있는 경우다.
+   - 소스 트리 안의 `test`·`demo`·`gen`·`build`·`fixtures`·`mocks`·`dist`·`generated` 같은 디렉터리 이름은 추측이라 쓰지 않고 그 코드는 배포 코드로 남는다.
+     - builder 23의 규칙은 이것들을 시험·예제·생성물로 보았다.
+     - `record.LegacyPathClass`가 builder 23 보고서의 검증에만 남는다.
+   - 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도와 후보 결정에는 쓰지 않는다.
+     - 모델 요청에서 파일의 첫 줄을 싣는 발췌에만 그 표지가 있으면 `path_class: generated`로 알린다(`record.GeneratedHeader`).
+     - 경로 종류 `generated`는 그래서 보고서의 관찰에는 나타나지 않는다.
+   - 벤치마크 구간은 보조 경로 규칙이 아니므로 검토 우선순위와 범위 산출물은 그대로다.
+   - 관찰은 위치가 있으면 배포 코드가 아닐 때 그 종류를 `path_class`로 싣는다.
+   - 도구 finding의 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다.
+10. 경로 규칙을 바꾸면(계열의 낮춘 등급, 경로의 종류) `paths.N`의 N을 올린다.
+    - run 비교는 `severity_table` 값이 다르면 그 도구의 finding 심각도 차이를 발견의 변경으로 세지 않는다.
+    - 대신 도구 문맥 차이 `tool:<analyzer>:severity_table` 하나로 보고한다([비교](REPORT.md#run-비교)).
+    - 이전 보고서와 비교하면 같은 시험 파일의 finding이 `persisting`이고 심각도 차이는 이 차이 하나다.
+11. 표의 규칙은 계열 등급보다 낮은 **상한**(`Cap`)을 둘 수 있다.
+    - 그 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없을 때 쓴다.
+    - 같은 줄 병합은 계열로 정하므로 상한을 두어도 다른 도구 보고와 한 묶음이 된다.
+    - 상한으로 낮춘 심각도의 사유는 별도의 고정 문장이다.
+    - 상한은 계열 등급보다 낮아야 한다(표 검사).
+    - 경로 규칙은 상한 뒤에 적용한다. 상한이 정한 등급보다 경로 열이 낮으면 경로 열이 되고 사유는 경로 규칙의 문장이다.
 
 | 계열 | 기본 심각도 | 배포 코드가 아닌 경로 | 같은 줄 병합 | 근거 |
 |---|---|---|---|---|
@@ -523,20 +708,52 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 | `style` | info | info | 아니오 | 명명·단순화 제안이다 |
 | `formatting` | info | info | 아니오 | 서식 차이다 |
 
-팩별 표: go vet(합성 규칙 팩 `codeye-go-vet-default`@1), Staticcheck(`SA5011` 널 역참조, `SA1019` 사용 중단, `SA1*` API 오용, `SA2*` 동시성, `SA4*`·`SA5*` 논리, `SA6*` 성능, `S1*`·`ST1*`·`QF*` 스타일 등), errcheck(오류 무시), gofmt(서식), cppcheck(규칙 ID와 cppcheck 등급 대응), clang-tidy(검사 이름 접두사), GCC 파일 디스크립터 검사(자원 누수), ruff·mypy·pyright·bandit, import-linter·dependency-cruiser(유지보수), ESLint 세 구성과 tsc, cargo check·clippy·rustdoc, PMD·SpotBugs, Opengrep다. 표 목록은 [`builtin.SeverityTables`](../internal/worker/analysis/builtin/severity.go)가 한곳에 모은다.
+**팩별 표**는 다음 분석기에 있다. 표 목록은 [`builtin.SeverityTables`](../internal/worker/analysis/builtin/severity.go)가 한곳에 모은다.
 
-- **Opengrep**(`codeye-taint` v2, 표 1). 규칙마다 요청 입력이 위험한 호출에 닿는 흐름이다.
-  - 명령·SQL·경로·코드 평가·역직렬화·HTML 출력은 요청 바이트가 명령·질의·파일 이름·코드·페이지가 되므로 `injection` 계열이다. 같은 구성을 보고하는 bandit(셸·SQL·Markup), SpotBugs(SQL·경로·서블릿 XSS), clang-tidy(`bugprone-command-processor`), ESLint(eval 계열)와 같은 계열이어서, 같은 줄의 두 보고는 한 분류 묶음이 된다.
-  - SSRF는 요청이 나가는 요청의 대상을 고르게 한다. 무엇이 드러나는지는 서버가 닿을 수 있는 곳에 달려 있어 `security_weakness` 계열이고 다른 도구 보고와 합치지 않는다.
-  - **기본 심각도는 상한으로 낮춘다.** `injection` 규칙은 medium, SSRF는 low다. 오탐 없는 높은 재현율은 한 파일짜리 벤치마크 코드에서만 쟀다. 실제 애플리케이션 27개에서는 진단 10건 중 실제 흐름이 0건이었다(오탐 9, 설계상 무해 1, [측정](#opengrep-규칙-측정)). 실제 애플리케이션의 정확도를 재지 못했거나 낮으므로, high로 두면 오탐이 목록과 분류의 맨 앞에 선다. 상한을 올리려면 실제 애플리케이션에서 잰 보고 전용 근거가 있어야 한다. 분류가 `problem`으로 보고 검증이 지지한 묶음은 검증이 정한 심각도를 가진 모델 finding이 되므로, 실제 흐름은 이 상한 때문에 낮아지지 않는다(`TestOpengrepDiagnosticTriage`).
-  - 규칙을 더하면 계열과 상한을 정해야 한다(`TestSeverityCoversEveryRule`).
-- SpotBugs 표 2는 [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기를 `injection` 계열로 더해 같은 줄 보고를 한 묶음으로 만든다. 기본 심각도는 표에 없던 때와 같은 low 상한이다. 이 검출기가 실제 코드에서 보고하는 것을 재지 않았고, 포함 검사를 거친 음성 fixture에서 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고됐다. bandit·clang-tidy 표는 바꾸지 않았다.
+- go vet(합성 규칙 팩 `codeye-go-vet-default`@1).
+- Staticcheck: `SA5011` 널 역참조, `SA1019` 사용 중단, `SA1*` API 오용, `SA2*` 동시성, `SA4*`·`SA5*` 논리, `SA6*` 성능, `S1*`·`ST1*`·`QF*` 스타일 등.
+- errcheck(오류 무시), gofmt(서식).
+- cppcheck(규칙 ID와 cppcheck 등급 대응), clang-tidy(검사 이름 접두사).
+- GCC 파일 디스크립터 검사(자원 누수).
+- ruff·mypy·pyright·bandit.
+- import-linter·dependency-cruiser(유지보수).
+- ESLint 세 구성과 tsc.
+- cargo check·clippy·rustdoc.
+- PMD·SpotBugs.
+- Opengrep.
+
+**Opengrep**(`codeye-taint` v2, 표 1)의 표는 규칙마다 요청 입력이 위험한 호출에 닿는 흐름을 다룬다.
+
+- 명령·SQL·경로·코드 평가·역직렬화·HTML 출력은 요청 바이트가 명령·질의·파일 이름·코드·페이지가 되므로 `injection` 계열이다.
+  - 같은 구성을 보고하는 bandit(셸·SQL·Markup), SpotBugs(SQL·경로·서블릿 XSS), clang-tidy(`bugprone-command-processor`), ESLint(eval 계열)와 같은 계열이다.
+  - 그래서 같은 줄의 두 보고는 한 분류 묶음이 된다.
+- SSRF는 요청이 나가는 요청의 대상을 고르게 한다.
+  - 무엇이 드러나는지는 서버가 닿을 수 있는 곳에 달려 있어 `security_weakness` 계열이다.
+  - 다른 도구 보고와 합치지 않는다.
+- **기본 심각도는 상한으로 낮춘다.** `injection` 규칙은 medium, SSRF는 low다.
+  - 오탐 없는 높은 재현율은 한 파일짜리 벤치마크 코드에서만 쟀다.
+  - 실제 애플리케이션 27개에서는 진단 10건 중 실제 흐름이 0건이었다(오탐 9, 설계상 무해 1, [측정](#opengrep-규칙-측정)).
+  - 실제 애플리케이션의 정확도를 재지 못했거나 낮으므로, high로 두면 오탐이 목록과 분류의 맨 앞에 선다.
+  - 상한을 올리려면 실제 애플리케이션에서 잰 보고 전용 근거가 있어야 한다.
+  - 분류가 `problem`으로 보고 검증이 지지한 묶음은 검증이 정한 심각도를 가진 모델 finding이 되므로, 실제 흐름은 이 상한 때문에 낮아지지 않는다(`TestOpengrepDiagnosticTriage`).
+- 규칙을 더하면 계열과 상한을 정해야 한다(`TestSeverityCoversEveryRule`).
+
+**SpotBugs 표 2**는 다음과 같다.
+
+- [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기를 `injection` 계열로 더해 같은 줄 보고를 한 묶음으로 만든다.
+- 기본 심각도는 표에 없던 때와 같은 low 상한이다.
+  - 이 검출기가 실제 코드에서 보고하는 것을 재지 않았다.
+  - 포함 검사를 거친 음성 fixture에서 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고됐다.
+- bandit·clang-tidy 표는 바꾸지 않았다.
 
 ### 규칙 문맥과 소스 안 억제
 
-도구 버전 말고도 진단을 정하는 것이 셋 있다. CODEYE 규칙 선택, 저장소 설정, 소스 안 억제 주석이다. run 비교는 사라진 도구 finding을 **양쪽의 규칙 문맥이 알려져 있고 같을 때만** `resolved_observed`로 보고 그 밖은 `absent_unverified`로 둔다(TC-104). 모든 팩이 이 계약을 따른다.
+도구 버전 말고도 진단을 정하는 것이 셋 있다. CODEYE 규칙 선택, 저장소 설정, 소스 안 억제 주석이다.
 
-보고서 도구 행의 `rule_context`(보고서 builder `4`부터):
+- run 비교는 사라진 도구 finding을 **양쪽의 규칙 문맥이 알려져 있고 같을 때만** `resolved_observed`로 보고 그 밖은 `absent_unverified`로 둔다(TC-104).
+- 모든 팩이 이 계약을 따른다.
+
+보고서 도구 행의 `rule_context`(보고서 builder `4`부터)는 다음 필드를 가진다.
 
 | 필드 | 내용 |
 |---|---|
@@ -547,7 +764,17 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 | `config` | `not_read`(`honored`가 아님), `recorded`(읽은 파일을 기록함), `unrecorded`(`honored`인데 `config_files=null`) |
 | `config_paths`, `config_digest` | `recorded`일 때만. 읽은 파일이 없으면 `config_paths`는 생략되고 digest만 있다. digest는 SHA-256(`codeye-rule-config-v1\0` + 경로 순으로 각 `path\0sha256\n`)이다. **코드 제외 export에서 뺀다.** 모드와 `config` 상태는 남는다 |
 
-문맥이 **알려짐**은 `config`가 `not_read`이거나 `recorded`이고 digest가 있는 경우다. 문맥이 없는 행(builder 3 이하 보고서의 go vet 외 분석기)은 **모름**이다. 두 실행에서 단일 발견 경로를 처리한 성공 행을 확인할 수 있으면 해당 행들의 문맥을 비교한다. 처리 수에 비해 경로 목록이 짧은 성공 행도 그 파일을 처리했을 수 있어 함께 비교한다. 이전 보고서에서 해당 행을 확인할 수 없으면 분석기 전체의 문맥을 비교한다. 실행 요약의 도구 차이는 모든 행을 보여 준다.
+문맥이 알려졌는지는 다음과 같이 가른다.
+
+- 문맥이 **알려짐**은 `config`가 `not_read`이거나 `recorded`이고 digest가 있는 경우다.
+- 문맥이 없는 행(builder 3 이하 보고서의 go vet 외 분석기)은 **모름**이다.
+
+비교할 행은 다음과 같이 고른다.
+
+- 두 실행에서 단일 발견 경로를 처리한 성공 행을 확인할 수 있으면 해당 행들의 문맥을 비교한다.
+  - 처리 수에 비해 경로 목록이 짧은 성공 행도 그 파일을 처리했을 수 있어 함께 비교한다.
+- 이전 보고서에서 해당 행을 확인할 수 없으면 분석기 전체의 문맥을 비교한다.
+- 실행 요약의 도구 차이는 모든 행을 보여 준다.
 
 | 사유 | 조건 |
 |---|---|
@@ -556,12 +783,28 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 | `rule_context_changed` | 규칙 팩·버전·선택·모드·설정 digest 중 하나가 다름. 차이는 `tool:<analyzer>:rule_context`에 보임(digest는 앞 12자) |
 | `source_suppressions_hidden` | 현재 쪽이 `source_suppressions=honored`이거나 그 규칙이 `unreported_suppression_rules`에 있음 |
 
-우선순위는 위치 미검사(`check_failed`, `location_not_inspected`) → 원시 관찰의 억제·활성 진단(`suppressed_in_source`, `active_observation_remains`) → 도구 버전(`rules_unknown`, `rules_changed`) → 규칙 문맥(`rule_context_unknown`, `rule_context_changed`) → `source_suppressions_hidden`이다.
+사유의 우선순위는 다음과 같다.
 
-팩이 지킬 규칙:
+1. 위치 미검사(`check_failed`, `location_not_inspected`)
+2. 원시 관찰의 억제·활성 진단(`suppressed_in_source`, `active_observation_remains`)
+3. 도구 버전(`rules_unknown`, `rules_changed`)
+4. 규칙 문맥(`rule_context_unknown`, `rule_context_changed`)
+5. `source_suppressions_hidden`
 
-1. **저장소 설정.** CLI 인자로 저장소 설정을 대체하면 `overridden`이며, 대체되지 않는 설정 항목이 진단에 영향을 주지 않음을 측정해야 한다. 저장소 설정을 읽게 두면 `honored`이고 도구가 실제로 읽은 설정 파일(상속·include 포함)을 모두 `config_files`에 적는다. 열거할 수 없거나 스냅샷 밖 설정(사용자·전역 설정, 설치된 공유 설정 패키지)을 읽을 수 있으면 `null`이다. 열거하지 못하면서 `overridden`이나 빈 목록을 주장하지 않는다.
-2. **소스 안 억제.** 도구가 억제된 진단을 표시해 보고할 수 있으면 `reported`로 하고 관찰에 `suppressed=true`를 쓴다. `reported`는 선택한 모든 규칙에서 성립해야 하며 규칙 계열마다 측정한다. 억제를 보고하지 않는 규칙은 `unreported_suppression_rules`에 적는다. 억제된 관찰은 finding이 되지 않고 검토 해석 입력에도 들어가지 않으며 제약 `source_suppressed_observations`를 남긴다. 억제를 끄고 모든 진단을 받으면 `disabled`, 억제 문법이 없으면 `none`, 어느 것도 할 수 없으면 `honored`다. `honored` 분석기의 사라진 finding은 언제나 `absent_unverified`(`source_suppressions_hidden`)다. 파일 SHA-256 변화만으로는 수정과 억제 주석 추가를 가를 수 없기 때문이다.
+팩이 지킬 규칙은 다음과 같다.
+
+1. **저장소 설정.**
+   - CLI 인자로 저장소 설정을 대체하면 `overridden`이며, 대체되지 않는 설정 항목이 진단에 영향을 주지 않음을 측정해야 한다.
+   - 저장소 설정을 읽게 두면 `honored`이고 도구가 실제로 읽은 설정 파일(상속·include 포함)을 모두 `config_files`에 적는다.
+   - 열거할 수 없거나 스냅샷 밖 설정(사용자·전역 설정, 설치된 공유 설정 패키지)을 읽을 수 있으면 `null`이다.
+   - 열거하지 못하면서 `overridden`이나 빈 목록을 주장하지 않는다.
+2. **소스 안 억제.**
+   - 도구가 억제된 진단을 표시해 보고할 수 있으면 `reported`로 하고 관찰에 `suppressed=true`를 쓴다.
+     - `reported`는 선택한 모든 규칙에서 성립해야 하며 규칙 계열마다 측정한다.
+     - 억제를 보고하지 않는 규칙은 `unreported_suppression_rules`에 적는다.
+     - 억제된 관찰은 finding이 되지 않고 검토 해석 입력에도 들어가지 않으며 제약 `source_suppressed_observations`를 남긴다.
+   - 억제를 끄고 모든 진단을 받으면 `disabled`, 억제 문법이 없으면 `none`, 어느 것도 할 수 없으면 `honored`다.
+   - `honored` 분석기의 사라진 finding은 언제나 `absent_unverified`(`source_suppressions_hidden`)다. 파일 SHA-256 변화만으로는 수정과 억제 주석 추가를 가를 수 없기 때문이다.
 3. 규칙 선택이나 그 의미를 바꾸면 `rule_pack.version`을 올린다.
 
 ### 탐색 probe
@@ -569,20 +812,50 @@ role `observations`, media `application/vnd.codeye.observations+json`, `kind=ana
 `builtin.Probes(cfg)`가 `pack.ToolProbe` 목록(도구, 분석기 ID, 생태계, 실행 파일, 버전 argv, parser)을 만들고 `discovery.ProbeObserver.Analyzers`로 env.discover에 넘긴다.
 
 - 스냅샷 범위의 생태계(런타임 도구에서 역산)와 `any`에 속한 도구만 다룬다.
-- 설정된 도구는 executor로 `<tool> <VersionArgs>`를 실행한다. cwd는 attempt scratch, 환경은 `PATH=<도구 디렉터리>`·`LANG=C.UTF-8`(Windows는 `SystemRoot`), 제한시간 30초, 실행 이름 `<tool>.version`이다. `Interpreter`가 있으면 `<interpreter> <도구> <VersionArgs>`이고 PATH는 interpreter 디렉터리다.
-- 설정하지 않은 도구는 `not_probed`, 실행 파일이 없으면 `not_found`, 시작·종료·출력 문제는 `probe_failed`와 사유 코드다. interpreter가 없으면 `probe_failed`(`toolchain_not_configured`), 경로가 실행 파일이 아니면 `probe_failed`(`toolchain_unavailable`)이며 아무것도 시작하지 않는다. 팩이 거부한 경로(예: rustup proxy)도 실행하지 않고 `probe_failed`로 기록한다.
-- 결과는 환경 문서 `environment.analyzer_tools`에 쓴다. 선언과 비교하지 않는다. 보고서는 관측 버전에 기록된 정상 probe 실행이 있어야 받아들인다. 버전을 식별하지 못한 실행 파일은 코드에 실행하지 않는다.
-- 공유 toolchain은 `builtin.ToolchainProbes(cfg)`가 `discovery.ProbeObserver.Toolchains`로 넘기고 **런타임 관측**(`environment.observations`)으로 기록한다. 설정된 node는 `node.version`으로 실행하고 관측 버전을 선언(`engines.node` 등)과 비교해 판정을 만든다. 설정하지 않으면 `not_probed`와 `tool_not_probed` 제약이다. 범위 생태계의 분석기가 그 toolchain을 필요로 하면 모듈 선언이 없어도 관측하고(`Observed.Needed`), 이 관측은 판정을 만들지 않는다.
+- 설정된 도구는 executor로 `<tool> <VersionArgs>`를 실행한다.
+  - cwd는 attempt scratch다.
+  - 환경은 `PATH=<도구 디렉터리>`·`LANG=C.UTF-8`(Windows는 `SystemRoot`)이다.
+  - 제한시간은 30초, 실행 이름은 `<tool>.version`이다.
+  - `Interpreter`가 있으면 `<interpreter> <도구> <VersionArgs>`이고 PATH는 interpreter 디렉터리다.
+- probe 결과 상태와 사유 코드는 다음과 같다.
+  - 설정하지 않은 도구는 `not_probed`다.
+  - 실행 파일이 없으면 `not_found`다.
+  - 시작·종료·출력 문제는 `probe_failed`와 사유 코드다.
+  - interpreter가 없으면 `probe_failed`(`toolchain_not_configured`)이다.
+  - 경로가 실행 파일이 아니면 `probe_failed`(`toolchain_unavailable`)이다.
+  - 위 두 경우에는 아무것도 시작하지 않는다.
+  - 팩이 거부한 경로(예: rustup proxy)도 실행하지 않고 `probe_failed`로 기록한다.
+- 결과는 환경 문서 `environment.analyzer_tools`에 쓴다. 선언과 비교하지 않는다.
+  - 보고서는 관측 버전에 기록된 정상 probe 실행이 있어야 받아들인다.
+  - 버전을 식별하지 못한 실행 파일은 코드에 실행하지 않는다.
+- 공유 toolchain은 `builtin.ToolchainProbes(cfg)`가 `discovery.ProbeObserver.Toolchains`로 넘기고 **런타임 관측**(`environment.observations`)으로 기록한다.
+  - 설정된 node는 `node.version`으로 실행하고 관측 버전을 선언(`engines.node` 등)과 비교해 판정을 만든다.
+  - 설정하지 않으면 `not_probed`와 `tool_not_probed` 제약이다.
+  - 범위 생태계의 분석기가 그 toolchain을 필요로 하면 모듈 선언이 없어도 관측하고(`Observed.Needed`), 이 관측은 판정을 만들지 않는다.
 
 ### 검토 해석 입력
 
-`review.interpret` 역할은 계획된 분석기 task의 envelope를 `obsdoc.Decode`로 검증해 읽는다. 없으면 go-vet 소유 key에 한해 v0.1 문서를 읽는다. 둘 다 없으면 상류 `unavailable`(`record_missing`)이며 0건으로 바꾸지 않는다. 억제된 관찰과 지표 관찰은 넣지 않는다. 도구 상태 행은 최대 8개, 관찰은 최대 8개이고 넘치면 `tools_outside_interpret_input`, `observations_outside_interpret_input` 제약을 남긴다. `related` 위치는 envelope와 해석 입력에만 있고 보고서 finding은 주 위치만 보인다. 역할 구성은 [검토](REVIEW.md)를 따른다.
+`review.interpret` 역할이 envelope를 읽는 규칙은 다음과 같다.
+
+- 계획된 분석기 task의 envelope를 `obsdoc.Decode`로 검증해 읽는다.
+- 없으면 go-vet 소유 key에 한해 v0.1 문서를 읽는다.
+- 둘 다 없으면 상류 `unavailable`(`record_missing`)이며 0건으로 바꾸지 않는다.
+- 억제된 관찰과 지표 관찰은 넣지 않는다.
+- 도구 상태 행은 최대 8개, 관찰은 최대 8개이고 넘치면 `tools_outside_interpret_input`, `observations_outside_interpret_input` 제약을 남긴다.
+- `related` 위치는 envelope와 해석 입력에만 있고 보고서 finding은 주 위치만 보인다.
+- 역할 구성은 [검토](REVIEW.md)를 따른다.
 
 ### 엔진 중복
 
 - 같은 엔진을 두 번 실행하지 않는다(clang-tidy 안의 CSA와 `clang --analyze`, ruff S와 bandit, lizard `-Eduplicate`와 jscpd).
-- 서로 다른 엔진이 같은 줄에서 같은 구성을 보고하는 검사는 기준 분석기 쪽을 남기고 추가 깊이 쪽 검사를 선택에서 뺀다. 판단은 고정 fixture에서 두 도구를 함께 실행해 측정한다. 추가 깊이 쪽만 보고한 변형이 있으면 그 검사는 남긴다. 측정은 그 fixture의 구성에 한정되므로 다른 코드에서 다시 고를 때는 규칙 팩 버전을 올린다.
-- 남은 같은 줄 보고는 각 task의 관찰로 남고 보고서는 도구 사이에서 자동 병합하지 않는다. 같은 원인인지 판단하는 일은 검토 단계에 둔다. [도구 진단 분류](REVIEW.md#도구-진단-분류)는 같은 선언 단위·같은 줄·병합 계열의 두 도구 진단을 한 묶음으로 모델에 보내고 그 사실을 기록하지만 finding은 도구마다 남는다. 처리 파일은 합집합으로 센다.
+- 서로 다른 엔진이 같은 줄에서 같은 구성을 보고하는 검사는 기준 분석기 쪽을 남기고 추가 깊이 쪽 검사를 선택에서 뺀다.
+  - 판단은 고정 fixture에서 두 도구를 함께 실행해 측정한다.
+  - 추가 깊이 쪽만 보고한 변형이 있으면 그 검사는 남긴다.
+  - 측정은 그 fixture의 구성에 한정되므로 다른 코드에서 다시 고를 때는 규칙 팩 버전을 올린다.
+- 남은 같은 줄 보고는 각 task의 관찰로 남고 보고서는 도구 사이에서 자동 병합하지 않는다.
+  - 같은 원인인지 판단하는 일은 검토 단계에 둔다.
+  - [도구 진단 분류](REVIEW.md#도구-진단-분류)는 같은 선언 단위·같은 줄·병합 계열의 두 도구 진단을 한 묶음으로 모델에 보내고 그 사실을 기록하지만 finding은 도구마다 남는다.
+  - 처리 파일은 합집합으로 센다.
 
 ## 의존성 준비
 
