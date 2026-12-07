@@ -1319,8 +1319,32 @@ def front_input_bytes(budget):
 
 def relay_front(relay):
     """The front a relay serves every review call on (its ready file): "messages" when it declares
-    the Messages front (model_budget_relay --messages-front), else "chat_completions"."""
-    return "messages" if (relay or {}).get("tool_round_trips") == "messages" else "chat_completions"
+    the Messages front (model_budget_relay --messages-front), "chat_tools" when it serves a
+    self-served model (--served-model: chat completions that may declare the platform's tools,
+    nothing priced), else "chat_completions"."""
+    declared = (relay or {}).get("tool_round_trips")
+    return declared if declared in ("messages", "chat_tools") else "chat_completions"
+
+
+# The rates of a self-served model: nothing is priced, so every estimate and gate sees zero spend
+# (the request limit still applies).
+SERVED_RATES = dict.fromkeys(("input", "cache_write_5m", "cache_write_1h", "cache_read", "output"), 0)
+
+
+def self_served_record(relay, relay_info):
+    """What a batch on a self-served relay records beside its model: that the run was unmetered, the
+    provider and model served (never the endpoint nor the key), and which checks of the budget
+    relay applied to it. {} for a metered relay."""
+    if (relay or {}).get("front") != "chat_tools":
+        return {}
+    return {"unmetered": True, "served": relay["served"], "relay_script_sha256": relay_info.get("script_sha256"),
+            "relay_checks": {
+                "answer_list_scan": True, "text_only_rebuild": True, "output_cap": True,
+                "one_request_at_a_time": True, "tools_limited_to_platform_tools": True,
+                "tools_declared_on_exploring_requests_recorded": True, "conversation_and_turn_recorded": True,
+                "ledger": "durable, unpriced (every request charged 0)",
+                "budget_reservation": False, "price_pinned_upstream": False,
+                "reply_model_name_checked": False}}
 
 
 def front_prices(rates):
@@ -1348,6 +1372,11 @@ def run_pricing(budget, relay, report):
     at the 5-minute cache write rate and the provider's default effort for calls that name none
     (the request names none, so the ledger's --effort does not apply)."""
     front = relay_front(relay)
+    if front == "chat_tools":
+        if report.get("relay_front") != "chat_tools" or not report.get("unmetered"):
+            raise SystemExit("the relay declares a self-served model but its ledger is not a self-served one")
+        # Nothing is priced; the effort of a call that names none is the endpoint's own.
+        return (0, 0), "low", dict(SERVED_RATES)
     rates = front_rates(budget, relay.get("model"), messages_front=front == "messages")
     prices = ledger_prices(report)
     if front == "messages":
@@ -1596,18 +1625,20 @@ def configured_efforts(budget):
     return efforts
 
 
-def check_relay_efforts(budget, model):
+def check_relay_efforts(budget, model, served=False):
     """Stop when a configured effort is one the relay model's upstream refuses: the relay answers
     every such call with invalid_reasoning_effort before any reservation, and the arm would read as
-    reviews not performed. model: the relay model (PROVIDER/MODEL or bare), None when unknown."""
+    reviews not performed. model: the relay model (PROVIDER/MODEL or bare), None when unknown.
+    served: a self-served relay, which forwards any of SERVED_EFFORTS."""
     if not model:
         return
     import model_budget_relay as gateway
     name = model.split("/", 1)[1] if "/" in model else model
-    refused = sorted(configured_efforts(budget) - set(gateway.efforts_of(name)))
+    takes = gateway.SERVED_EFFORTS if served else gateway.efforts_of(name)
+    refused = sorted(configured_efforts(budget) - set(takes))
     if refused:
         raise SystemExit(f"effort {', '.join(refused)} is not one the relay model {name} takes "
-                         f"({', '.join(gateway.efforts_of(name))}); every call would be refused")
+                         f"({', '.join(takes)}); every call would be refused")
 
 
 def call_timeout(base, cap):
@@ -1664,7 +1695,7 @@ def check_relay_settings(budget, relay, timeout_s):
     --max-input-bytes that holds a whole turn (front_input_bytes). The deadline is per upstream
     request, so it bounds each turn of an exploring call and the call's own timeout bounds the
     conversation."""
-    check_relay_efforts(budget, relay.get("model"))
+    check_relay_efforts(budget, relay.get("model"), served=relay_front(relay) == "chat_tools")
     if not all(isinstance(relay.get(k), (int, float)) for k in ("max_output_tokens", "upstream_deadline_s")):
         raise SystemExit("the relay file does not name its --max-output-tokens and --upstream-deadline: "
                          "restart the relay with this checkout's scripts/model_budget_relay.py")
@@ -1675,17 +1706,22 @@ def check_relay_settings(budget, relay, timeout_s):
         raise SystemExit("the relay was started from another scripts/model_budget_relay.py than this checkout's "
                          "(script_sha256 in the ready file): restart it with this checkout's script")
     front = relay_front(relay)
-    if explorers and front != "messages":
+    if explorers and front == "chat_completions":
         front_rates(budget, relay.get("model"))
-        raise SystemExit(f"exploring calls ({', '.join(explorers)}) need a relay that declares its Messages front "
-                         "(tool_round_trips in the ready file): restart the Claude relay with --messages-front")
-    if front == "messages":
-        front_rates(budget, relay.get("model"), messages_front=True)
-        if relay.get("token_rates_sha256") != gateway.token_rates_digest(model_name(relay.get("model"))):
-            raise SystemExit("the relay's per-kind token rates differ from this checkout's (token_rates_sha256)")
+        raise SystemExit(f"exploring calls ({', '.join(explorers)}) need a relay that declares a tool front "
+                         "(tool_round_trips in the ready file): restart the Claude relay with --messages-front, "
+                         "or serve a self-served model with --served-model")
+    if front in ("messages", "chat_tools"):
+        if front == "messages":
+            front_rates(budget, relay.get("model"), messages_front=True)
+            if relay.get("token_rates_sha256") != gateway.token_rates_digest(model_name(relay.get("model"))):
+                raise SystemExit("the relay's per-kind token rates differ from this checkout's (token_rates_sha256)")
+        elif not isinstance(relay.get("served"), dict) or relay["served"].get("unmetered") is not True:
+            raise SystemExit("the relay declares the tool front of a self-served model but names no unmetered "
+                             "served provider and model (served in the ready file)")
         need = front_input_bytes(budget)
         if not isinstance(relay.get("max_input_bytes"), int) or relay["max_input_bytes"] < need:
-            problems.append(f"calls on the Messages front need --max-input-bytes {need} (the request budget with "
+            problems.append(f"calls on this front need --max-input-bytes {need} (the request budget with "
                             f"OpenCode's messages, the exploration bytes and the front's room); the relay has "
                             f"{relay.get('max_input_bytes')}")
     limits = role_limits(budget, timeout_s, relay.get("model"))
@@ -1714,6 +1750,8 @@ def largest_reservation(budget, relay, prices, rates=None, model=None):
     relay does not name it), at most the relay's. With exploring calls (rates: front_rates) a turn
     on the Messages front may reach the relay's input limit (else the limit those calls need) with
     the most messages a conversation holds (front_reservation)."""
+    if relay_front(relay) == "chat_tools" or rates == SERVED_RATES:
+        return 0  # a self-served model reserves nothing
     import model_budget_relay as gateway
     request_bytes = (budget or {}).get("review_request_bytes") or DEFAULT_REQUEST_BYTES
     input_bytes = min(relay.get("max_input_bytes") or gateway.DEFAULT_MAX_INPUT_BYTES,
@@ -1895,10 +1933,18 @@ def run_batch(args):
                       if k in relay_info})
         report_before = ledger_report(args.ledger)
         upstream = report_before.get("upstream", "openai")
-        if ledger_prices(report_before) != model_prices(str(relay["model"])):
+        relay["front"] = relay_front(relay_info)
+        if relay["front"] == "chat_tools":
+            # A self-served model: the ledger names the provider and model it serves, and the
+            # relay file must name the same (a metered provider never reaches this front).
+            served = report_before.get("served")
+            if not isinstance(served, dict) or served != {k: relay_info["served"].get(k) for k in ("provider", "model")} \
+                    or served["model"] != relay["model"]:
+                raise SystemExit("the relay's served model is not the one its ledger belongs to: use the ledger of that relay")
+            relay["served"] = {**served, "unmetered": True}
+        elif ledger_prices(report_before) != model_prices(str(relay["model"])):
             raise SystemExit("the relay's model is not priced like its ledger: use the ledger of that model")
         prices, effort, front = run_pricing(budget, relay_info, report_before)
-        relay["front"] = relay_front(relay_info)
         if args.dry_run != (upstream == "test-loopback"):
             raise SystemExit("--dry-run must be given exactly when the relay ledger belongs to the test upstream")
         phrases = Path(args.forbidden_phrases).read_bytes()
@@ -1926,8 +1972,8 @@ def run_batch(args):
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
                        slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front,
                        continuations=opencode_continuations(getattr(args, "opencode", None)))
-        refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve,
-                              largest=largest_reservation(budget, relay_info, prices, front))
+        refusal = budget_gate(est, report_before, 0 if relay.get("served") else parse_usd(args.reserve_usd),
+                              args.request_reserve, largest=largest_reservation(budget, relay_info, prices, front))
         write_json(batch / "plan.json", {"estimate": est, "refusal": refusal, "selection": selection})
         if refusal:
             write_json(batch / "manifest.json", {"schema": MANIFEST_SCHEMA, "version": 1, "batch": name,
@@ -1958,9 +2004,11 @@ def run_batch(args):
         "corpus": corpus.describe(),
         "pack": pack, "model": ({"id": args.model, "relay_model": relay["model"], "effort": effort,
                                  # The effort of calls that name none: the provider's default on the
-                                 # Messages front (the request names none), else the ledger's.
-                                 "effort_default": "provider" if relay["front"] == "messages" else "ledger",
-                                 "relay_front": relay["front"], "timeout_seconds": timeout_s} if review else None),
+                                 # Messages front and a self-served relay (the request names none), else
+                                 # the ledger's.
+                                 "effort_default": "ledger" if relay["front"] == "chat_completions" else "provider",
+                                 "relay_front": relay["front"], "timeout_seconds": timeout_s,
+                                 **self_served_record(relay, relay_info)} if review else None),
         # checkout: the build root the product binary (and its instructions) came from; runner_checkout:
         # this runner and corpus. They differ when a baseline binary is measured with a newer runner.
         "checkout": checkout_state(build_root), "runner_checkout": checkout_state(ROOT),
@@ -2050,7 +2098,7 @@ def run_batch(args):
         import quality_score
         manifest["spend"] = quality_score.arm_spend(rows, effort)
         fronts = sorted(manifest["spend"]["requests_by_api"])
-        if fronts and fronts != [("messages" if relay["front"] == "messages" else "chat_completions")]:
+        if fronts and fronts != [relay["front"] if relay["front"] in ("messages", "chat_tools") else "chat_completions"]:
             # The ledger, not only the ready file, says which front the calls used.
             manifest["notes"].append("requests used the relay fronts " + ", ".join(fronts)
                                      + "; this arm declared " + relay["front"])
@@ -2105,6 +2153,8 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
         relay_now = json.loads(Path(args.relay_file).read_text())
         prices, effort, front = run_pricing(budget_now, relay_now, report_now)
         largest = largest_reservation(budget_now, relay_now, prices, front)
+        if relay_front(relay_now) == "chat_tools":
+            reserve = 0  # a self-served model has no budget to keep back
         continuations = opencode_continuations(getattr(args, "opencode", None))
 
         def est_next(item):
@@ -2480,9 +2530,23 @@ def main(argv=None):
         budget = agent_budget(args)
         history = history_profile([Path(h) for h in args.history or []], budget=budget)
         report = ledger_report(args.ledger) if args.ledger else None
-        check_relay_efforts(budget, args.model or (report or {}).get("model"))
-        prices = model_prices(args.model) if args.model else (PRICE_IN, PRICE_OUT)
+        served = bool((report or {}).get("unmetered"))
+        check_relay_efforts(budget, args.model or (report or {}).get("model"), served=served)
+        prices = model_prices(args.model) if args.model and not served else (PRICE_IN, PRICE_OUT)
         effort = args.effort or "low"
+        if served:
+            # A self-served model: nothing is priced and the request limit is the only gate.
+            prices, front = (0, 0), dict(SERVED_RATES)
+            est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
+                           slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front,
+                           continuations=opencode_continuations(getattr(args, "opencode", None)))
+            out = {"corpus": corpus.describe(), "selection": selection, "unmetered": True, "served": report.get("served"),
+                   "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
+                   "ledger": {k: report.get(k) for k in ("upstream", "served", "remaining_microusd", "requests",
+                                                          "max_requests", "halted")},
+                   "refusal": budget_gate(est, report, 0, args.request_reserve, largest=0)}
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+            return 1 if out["refusal"] else 0
         if report is not None:
             if args.model and ledger_prices(report) != prices:
                 raise SystemExit("--model is not priced like the --ledger")
