@@ -11,7 +11,7 @@ import (
 
 // CAEnv is the environment that makes the tools CODEYE runs against a
 // registry, a Git host or a model endpoint trust the PEM file bundle
-// (docs/OPERATIONS.md#사내-ca): the go command and OpenSSL-based tools
+// (docs/OPERATIONS.md#운영자-ca): the go command and OpenSSL-based tools
 // (SSL_CERT_FILE, which replaces their system store), Node and therefore
 // npm, pnpm, yarn and OpenCode (NODE_EXTRA_CA_CERTS, added to the built-in
 // store), git (GIT_SSL_CAINFO, also for a GnuTLS build), pip (PIP_CERT) and

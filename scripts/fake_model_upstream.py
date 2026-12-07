@@ -91,7 +91,7 @@ A request with `"stream": true` (OpenCode's OpenAI provider called directly, wit
 the relay) gets the same reply as a Responses event stream; its `input` content
 may be a list of `input_text` parts.
 `--tls-cert CERT --tls-key KEY` serves HTTPS (an internal endpoint behind a private
-CA, docs/OPERATIONS.md#사내-ca); the key and certificate are the caller's test files.
+CA, docs/OPERATIONS.md#운영자-ca); the key and certificate are the caller's test files.
 `--delay-seconds N` answers each request N seconds late, to see a slow model through the
 relay (which sends its headers only once the answer is complete) and OpenCode's waits.
 `--delay-jitter J --seed S` adds to that a delay between 0 and J seconds drawn from the
