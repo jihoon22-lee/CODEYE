@@ -342,6 +342,59 @@ class ServedUnavailableTests(ServedCase):
         self.assertEqual(self.fake.calls, 3)
 
 
+class QualityEvaluationOnServedRelayTests(unittest.TestCase):
+    """quality_eval on a self-served relay: nothing is priced, the tool front is accepted for
+    direct reading, and every other relay check of the evaluation stays."""
+    READY = {"model": MODEL, "pid": 1, "max_output_tokens": 16384, "max_input_bytes": 1 << 20,
+             "upstream_deadline_s": 600.0, "script_sha256": g.script_sha256(), "tool_round_trips": "chat_tools",
+             "served": {"provider": PROVIDER, "model": MODEL, "unmetered": True}}
+    REPORT = {"relay_front": "chat_tools", "unmetered": True, "served": {"provider": PROVIDER, "model": MODEL},
+              "remaining_microusd": 0, "max_requests": 5000, "requests": 0, "halted": False}
+    EXPLORING = {"model_explore": True}
+
+    def test_front_and_pricing(self):
+        self.assertEqual(quality_eval.relay_front(self.READY), "chat_tools")
+        prices, effort, rates = quality_eval.run_pricing(self.EXPLORING, self.READY, self.REPORT)
+        self.assertEqual((prices, rates), ((0, 0), quality_eval.SERVED_RATES))
+        with self.assertRaises(SystemExit):  # a metered ledger cannot serve this relay
+            quality_eval.run_pricing(self.EXPLORING, self.READY, {**self.REPORT, "relay_front": "chat_completions"})
+
+    def test_settings_check_keeps_the_limits_and_requires_the_declaration(self):
+        quality_eval.check_relay_settings(self.EXPLORING, self.READY, None)
+        quality_eval.check_relay_settings(None, self.READY, None)
+        quality_eval.check_relay_settings({"model_effort": "xhigh"}, self.READY, None)  # a served model forwards its efforts
+        for ready, text in (({**self.READY, "served": None}, "unmetered served provider"),
+                            ({**self.READY, "max_input_bytes": 1000}, "--max-input-bytes"),
+                            ({**self.READY, "max_output_tokens": 100}, "--max-output-tokens"),
+                            ({**self.READY, "upstream_deadline_s": 5.0}, "--upstream-deadline"),
+                            ({**self.READY, "script_sha256": "0" * 64}, "another scripts/model_budget_relay.py"),
+                            ({**self.READY, "tool_round_trips": None, "served": None}, "relay only|tool front")):
+            with self.subTest(text), self.assertRaisesRegex(SystemExit, text):
+                quality_eval.check_relay_settings(self.EXPLORING, ready, None)
+        with self.assertRaisesRegex(SystemExit, "turbo"):
+            quality_eval.check_relay_settings({"model_effort": "turbo"}, self.READY, None)
+
+    def test_nothing_is_reserved_and_the_request_limit_still_gates(self):
+        est = quality_eval.estimate([], budget=self.EXPLORING, prices=(0, 0), front=dict(quality_eval.SERVED_RATES))
+        self.assertEqual(est["upper"]["ledger_microusd"], 0)
+        self.assertEqual(quality_eval.largest_reservation(self.EXPLORING, self.READY, (0, 0), dict(quality_eval.SERVED_RATES)), 0)
+        self.assertEqual(quality_eval.budget_gate(est, self.REPORT, 0, 10, largest=0), [])
+        full = {**self.REPORT, "requests": 4999}
+        est["upper"]["calls"] = 50
+        self.assertTrue(quality_eval.budget_gate(est, full, 0, 10, largest=0))
+
+    def test_record_says_unmetered_and_names_no_endpoint(self):
+        relay = {"front": "chat_tools", "served": dict(self.READY["served"])}
+        record = quality_eval.self_served_record(relay, self.READY)
+        self.assertTrue(record["unmetered"])
+        self.assertEqual(record["served"], {"provider": PROVIDER, "model": MODEL, "unmetered": True})
+        self.assertFalse(record["relay_checks"]["budget_reservation"])
+        self.assertTrue(record["relay_checks"]["answer_list_scan"])
+        text = json.dumps(record)
+        self.assertNotIn("127.0.0.1", text)
+        self.assertEqual(quality_eval.self_served_record({"front": "messages"}, {}), {})
+
+
 class ServedCommandTests(unittest.TestCase):
     def run_relay(self, root: Path, *args: str, ready: bool = True):
         relay = subprocess.Popen([sys.executable, str(SCRIPTS / "model_budget_relay.py"), "--ledger", str(root / "l.jsonl"),

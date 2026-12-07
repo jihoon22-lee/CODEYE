@@ -1708,9 +1708,9 @@ def check_relay_settings(budget, relay, timeout_s):
     front = relay_front(relay)
     if explorers and front == "chat_completions":
         front_rates(budget, relay.get("model"))
-        raise SystemExit(f"exploring calls ({', '.join(explorers)}) need a relay that declares a tool front "
-                         "(tool_round_trips in the ready file): restart the Claude relay with --messages-front, "
-                         "or serve a self-served model with --served-model")
+        raise SystemExit(f"exploring calls ({', '.join(explorers)}) need a relay that declares its Messages front "
+                         "(tool_round_trips in the ready file): restart the Claude relay with --messages-front "
+                         "(or serve a self-served model with --served-model)")
     if front in ("messages", "chat_tools"):
         if front == "messages":
             front_rates(budget, relay.get("model"), messages_front=True)
