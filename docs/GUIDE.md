@@ -9,9 +9,12 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 | 웹 서비스 시작 | Linux x86-64 또는 ARM64(WSL2 포함), 일반 Linux 계정, CODEYE 배포 파일, PostgreSQL 서버 프로그램 14 이상. [지원 범위](OPERATIONS.md#지원-범위) |
 | 폴더 분석 | 서비스 Linux 계정이 읽을 수 있는 프로젝트 폴더의 절대 경로. WSL 파일과 서버에 마운트된 NFS도 같은 방식으로 입력한다 |
 | Git 저장소 분석 | `git`과 HTTPS 주소. 비공개 GitHub.com·GHES는 [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)에 읽기 권한을 준다 |
-| 정적 분석과 AI 검토 | 프로젝트 언어의 [분석 도구](ANALYZERS.md), AI 검토를 쓸 경우 [서버의 OpenCode와 사용할 모델](#모델-설정) |
+| 정적 분석과 AI 검토 | 프로젝트 언어의 [분석 도구](ANALYZERS.md). AI 검토를 쓰려면 [서버의 OpenCode와 사용할 모델](#모델-설정) |
 
-Ubuntu에서는 `sudo apt install postgresql`로 PostgreSQL을 설치할 수 있다. CODEYE가 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`를 찾아 전용 DB를 준비한다. 별도 경로는 `./codeye up --postgres-bin-dir /절대/경로/bin`으로 지정한다. 기존 DB 서버를 쓰려면 [외부 PostgreSQL](OPERATIONS.md#외부-postgresql)을 따른다.
+**PostgreSQL.** Ubuntu에서는 `sudo apt install postgresql`로 설치한다. CODEYE가 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`를 찾아 전용 DB를 준비한다.
+
+- 프로그램이 다른 경로에 있으면 `./codeye up --postgres-bin-dir /절대/경로/bin`으로 지정한다.
+- 이미 쓰는 DB 서버를 연결하려면 [외부 PostgreSQL](OPERATIONS.md#외부-postgresql)을 따른다.
 
 ## 첫 시작
 
@@ -22,7 +25,7 @@ CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는�
 | x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz.sha256) |
 | ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz.sha256) |
 
-**이전 배포판을 사용 중이라면** 기존 설정과 상태 디렉터리에서 계속 실행한다. 백업, 배포 파일 교체와 DB 처리 순서는 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)를 따른다.
+**이미 설치한 배포판이 있다면** 기존 설정과 상태 디렉터리에서 계속 실행한다. 백업, 배포 파일 교체와 DB 처리 순서는 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)를 따른다.
 
 처음 설치하는 x86-64 머신에서는 내려받은 폴더에서 다음과 같이 실행한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
@@ -34,12 +37,16 @@ sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
   ./codeye up
 ```
 
-1. `up`이 데이터베이스, 웹 서버와 로컬 에이전트를 시작한다. 기본 주소는 `http://127.0.0.1:7331`이다. 사용 중이면 7340까지 다음 빈 포트를 고른다. [실행 명령과 설정 경로](OPERATIONS.md#up-open-start-stop-status)
-2. 열린 브라우저에서 관리자 계정으로 로그인한다. 브라우저가 열리지 않으면 터미널에 출력된 링크를 연다. 링크는 10분 동안 한 번 쓸 수 있고 로그인은 7일 동안 유지된다. 새 링크는 `./codeye open`, 링크만 출력하려면 `./codeye open --no-open`을 쓴다.
-3. **폴더 경로 또는 Git 주소**에 절대 경로, HTTPS 저장소·브랜치·PR 주소를 넣고 **분석**을 누른다. **고급**에서 이름과 분석 조건을 바꿀 수 있다. 분석 전에 등록만 하려면 **프로젝트 등록만 하기**를 연다. [프로젝트별 분석 선택](#프로젝트별-분석-선택) · [Git 주소 예시](GITHUB.md#저장소-등록)
-4. 실행 화면에서 진행 단계를 확인한다. 분석이 끝나면 그 화면에 보고서가 열린다. 모델을 연결하려면 **관리 > OpenCode 연결**을 연다. [보고서 읽기](#보고서-읽기) · [OpenCode 연결](#관리자-화면에서-연결하기)
+1. `up`이 데이터베이스, 웹 서버와 로컬 에이전트를 시작한다. 기본 주소는 `http://127.0.0.1:7331`이다. 이 포트가 사용 중이면 7340까지 다음 빈 포트를 고른다. [실행 명령과 설정 경로](OPERATIONS.md#up-open-start-stop-status)
+2. 브라우저가 열리고 관리자 계정으로 로그인된다. 브라우저가 열리지 않으면 터미널에 출력된 링크를 연다.
+3. **폴더 경로 또는 Git 주소**에 절대 경로, HTTPS 저장소·브랜치·PR 주소를 넣고 **분석**을 누른다.
+   - **고급**에서 이름과 분석 조건을 바꿀 수 있다.
+   - 분석 전에 등록만 하려면 **프로젝트 등록만 하기**를 연다.
+   - [프로젝트별 분석 선택](#프로젝트별-분석-선택) · [Git 주소 예시](GITHUB.md#저장소-등록)
+4. 실행 화면에서 진행 단계를 확인한다. 분석이 끝나면 그 화면에 보고서가 열린다. [보고서 읽기](#보고서-읽기)
+5. 모델을 연결하려면 **관리 > OpenCode 연결**을 연다. [OpenCode 연결](#관리자-화면에서-연결하기)
 
-터미널에서 바로 분석을 요청할 수도 있다. 이 안내서의 `codeye`는 PATH에 둔 실행 파일을 뜻한다. 배포 폴더에서 직접 실행하면 `./codeye`를 쓴다.
+터미널에서 바로 분석을 요청할 수도 있다. 이 안내서의 `codeye`는 PATH에 둔 실행 파일이다. 배포 폴더에서 직접 실행하면 `./codeye`를 쓴다.
 
 ```sh
 ./codeye up ~/src/my-project
@@ -48,9 +55,26 @@ sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
 
 ### 첫 관리자 로그인
 
-`./codeye up`을 처음 실행하면 서비스가 링크로 로그인하는 관리자 계정을 만든다. 브라우저가 없는 서버에서는 `./codeye up --no-open`을 실행하고 터미널에 표시된 링크를 연다. 링크를 다시 발급하려면 서비스 머신에서 같은 Linux 계정으로 `./codeye open --no-open`을 실행한다.
+`./codeye up`을 처음 실행하면 서비스가 관리자 계정을 만들고, 그 계정은 링크로 로그인한다.
 
-링크로 처음 들어온 관리자 화면 위에는 이메일과 비밀번호를 정하라는 안내가 있다. **이메일과 비밀번호 정하기**(계정 메뉴에도 있다)에서 본인 이메일과 비밀번호를 정하면 링크가 만료되거나 서비스를 다시 시작해도 그 이메일과 비밀번호로 로그인한다. 확인 메일은 보내지 않고, 이메일은 한 번 정하면 바꿀 수 없다. 정하는 순간 이 브라우저를 뺀 다른 로그인과 아직 쓰지 않은 링크는 끝난다. 이메일을 정한 계정은 보통 계정이 되어 다른 관리자가 그 비밀번호를 재설정할 수 있다. 그때도 서비스 머신의 운영자가 CLI로 받는 링크가 이 계정을 되찾는 길이다. 비밀번호를 잊어도 서비스 머신에서 `./codeye open --no-open`으로 받은 새 링크로 들어갈 수 있고, 새 비밀번호는 서비스 머신에서 `codeye user passwd --id 관리자ID`로 정한다. 터미널에서는 `codeye user passwd --id 관리자ID --email 주소`로 같은 일을 한다(관리자 ID는 `codeye user list`). [계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
+- 링크는 10분 동안 한 번 쓸 수 있고, 로그인은 7일 동안 유지된다.
+- 브라우저가 없는 서버에서는 `./codeye up --no-open`을 실행하고 터미널에 표시된 링크를 연다.
+- 링크를 다시 받으려면 서비스 머신에서 같은 Linux 계정으로 `./codeye open`을 실행한다. 링크만 출력하려면 `./codeye open --no-open`을 쓴다.
+
+**이메일과 비밀번호 정하기.** 링크로 처음 들어온 관리자 화면 위에 이메일과 비밀번호를 정하라는 안내가 있다. 계정 메뉴에도 같은 **이메일과 비밀번호 정하기**가 있다.
+
+1. 본인 이메일과 비밀번호를 입력한다.
+2. 정하는 순간 이 브라우저를 뺀 다른 로그인과 아직 쓰지 않은 링크는 끝난다.
+3. 이후에는 링크가 만료되거나 서비스를 다시 시작해도 그 이메일과 비밀번호로 로그인한다.
+
+**알아 둘 점**
+
+- 확인 메일은 보내지 않는다. 이메일은 한 번 정하면 바꿀 수 없다.
+- 이메일을 정한 계정은 보통 계정이 되어 다른 관리자가 그 비밀번호를 재설정할 수 있다. 그때도 서비스 머신의 운영자가 CLI로 받는 링크가 이 계정을 되찾는 길이다.
+- 비밀번호를 잊으면 서비스 머신에서 `./codeye open --no-open`으로 새 링크를 받아 들어간다. 새 비밀번호는 서비스 머신에서 `codeye user passwd --id 관리자ID`로 정한다. 관리자 ID는 `codeye user list`로 본다.
+- 터미널에서 이메일과 비밀번호를 정하려면 `codeye user passwd --id 관리자ID --email 주소`를 쓴다. 아직 이메일도 사용자 이름도 없는 링크 전용 계정에만 쓸 수 있다.
+
+[계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
 
 ## 다른 사람 초대
 
