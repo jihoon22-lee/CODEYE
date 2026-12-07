@@ -15,13 +15,12 @@ import (
 // go vet runs packages that do not import each other in parallel and
 // prints each package's output when it finishes, and the go command prints
 // "go: downloading" lines and package loading errors while it loads modules
-// concurrently. The same input can therefore give differently ordered
-// streams. The handler fixes the order of what it can before it stores the
-// go.vet streams and the go.list stderr, and every byte position the
-// observations document and the report refer to is a position in the
-// stored bytes.
+// concurrently, so the same input can give differently ordered streams. The
+// handler fixes the order before it stores the go.vet streams and the
+// go.list stderr; every byte position the observations document and the
+// report refer to is a position in the stored bytes.
 //
-// The rule is purely structural and moves whole lines or blocks without
+// The rule is purely structural: it moves whole lines or blocks without
 // changing, adding or dropping a byte, and without changing what a line
 // means to the stderr parser (parseStderr: only a "# " header gives later
 // lines a package; a line led by a tab or space continues the line before):
@@ -30,11 +29,11 @@ import (
 //     object's keys (the package keys, sorted and joined) and then by their
 //     bytes. Leading whitespace stays first.
 //   - stderr (go.vet, go.list): every "go: downloading <module> <version>"
-//     line, wherever it is, goes first, sorted; such a line has no package
-//     and no continuation. The lines before the first "# " header follow,
-//     sorted when none of them is a continuation line (they then all have no
-//     package), else in their order. Then each "# " header with the lines up
-//     to the next header is a block; blocks are sorted by their bytes.
+//     line goes first, sorted; such a line has no package and no
+//     continuation. The lines before the first "# " header follow, sorted
+//     when none of them is a continuation line, else in their order. Then
+//     each "# " header with the lines up to the next header is a block;
+//     blocks are sorted by their bytes.
 //
 // Not made stable: a line other than "go: downloading" that the go command
 // prints after a header block stays in the block captured before it, and the

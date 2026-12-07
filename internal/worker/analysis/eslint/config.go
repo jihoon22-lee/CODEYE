@@ -87,19 +87,18 @@ func baselineConfig(p plugins, mod jsts.Module) string {
 // observations, the program's own errors (configuration, options, global)
 // once and the dependency-gap diagnostics of each linted file (the code list
 // is jsts.GapCodes, shared with the tsc adapter). typescript-eslint cannot
-// tell a rule that a type came from a module it could not resolve; without
-// this signal a type-aware run with missing dependencies would look complete.
+// tell that a type came from a module it could not resolve; without this
+// signal a type-aware run with missing dependencies would look complete.
 //
-// Nothing of what it reports depends on the order ESLint lints the files.
-// ESLint 10 reads every file asynchronously and lints each as its read
-// completes, so that order follows I/O timing; and the TypeScript checker
-// reports some errors once, on whichever file it checks first (a missing
-// react/jsx-runtime, TS2875, measured). On its first visit of a program the
-// rule therefore checks the linted files (LINT, sorted) in path order, before
-// any other rule asked the checker anything, and keeps each file's gap
-// diagnostics and then the program's own errors; every visit reports from
-// that record. The program's own errors go on one fixed file: the first of
-// LINT that is in the program and parses.
+// What it reports must not depend on the order ESLint lints the files: that
+// order follows I/O timing, and the TypeScript checker reports some errors
+// once, on whichever file it checks first (a missing react/jsx-runtime,
+// TS2875). On its first visit of a program the rule therefore checks the
+// linted files (LINT, sorted) in path order, before any other rule asked the
+// checker anything, and keeps each file's gap diagnostics and then the
+// program's own errors; every visit reports from that record. The program's
+// own errors go on one fixed file: the first of LINT that is in the program
+// and parses.
 const programRule = `const GAP = new Set(%GAP%);
 const LINT = %LINT%;
 const programs = new WeakMap();
@@ -166,9 +165,8 @@ const codeye = { meta: { name: "codeye", version: "1" }, rules: { "program-diagn
 // files of the module's tsconfig program, plus codeye/program-diagnostics.
 // The project is "./tsconfig.json" relative to tsconfigRootDir: a relative
 // path without glob characters is used as is, while an absolute workspace
-// path holding "(", "[" or "*" would be expanded as a glob (measured,
-// typescript-eslint 8.73 resolveProjectList). lint are the absolute paths of
-// the files the task lints, sorted (typedLintFiles).
+// path holding "(", "[" or "*" would be expanded as a glob. lint are the
+// absolute paths of the files the task lints, sorted (typedLintFiles).
 func typedConfig(p plugins, mod jsts.Module, moduleAbs string, lint []string) string {
 	var b strings.Builder
 	b.WriteString("\"use strict\";\n")

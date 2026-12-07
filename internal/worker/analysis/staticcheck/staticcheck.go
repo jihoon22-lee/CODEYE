@@ -52,11 +52,11 @@ var UnreportedSuppressionRules = []string{"U1000"}
 // repository's staticcheck.conf "checks"; with ST* disabled no other
 // staticcheck.conf option applies). SA* are the correctness, concurrency,
 // testing, dead-code and performance checks, U1000 is unused code. S1*
-// (simplifications) and ST* (style) are not run (docs/ANALYZERS.md#규칙-문맥과-소스-안-억제). The excluded SA
-// checks report the same construct as an enabled go vet analyzer (measured
-// with staticcheck 2026.2.2 and go1.27.4 on one fixture, docs/ANALYZERS.md#탐색-probe):
-// SA1014 unmarshal, SA1017 sigchanyzer, SA2000 waitgroup, SA2002
-// testinggoroutine, SA4021 appends, SA5009 printf.
+// (simplifications) and ST* (style) are not run (docs/ANALYZERS.md#규칙-문맥과-소스-안-억제).
+// The excluded SA checks report the same construct as an enabled go vet
+// analyzer (docs/ANALYZERS.md#탐색-probe): SA1014 unmarshal, SA1017
+// sigchanyzer, SA2000 waitgroup, SA2002 testinggoroutine, SA4021 appends,
+// SA5009 printf.
 const Checks = "SA*,U1000,-SA1014,-SA1017,-SA2000,-SA2002,-SA4021,-SA5009"
 
 // VetOverlap maps each excluded check to the go vet analyzer that reports

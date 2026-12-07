@@ -17,13 +17,12 @@ import (
 //     that exposes depends on what the server can reach, so it is a
 //     security weakness and not merged with another tool's rule.
 //
-// The caps hold every rule below its family: high recall without false
-// alarms was measured only on single-file benchmark code, and on 27 real
-// applications the pack raised 10 diagnostics, none a real flow (9 false
-// alarms, 1 harmless by design). Injection rules are therefore at most
-// medium and SSRF at most low; raising a cap needs report-only evidence on
-// real applications. A triage problem verdict that verify supports still
-// yields a model finding with its own severity.
+// The caps hold every rule below its family: the pack was measured only on
+// single-file benchmark code, and on real applications its diagnostics were
+// not real flows. Injection rules are therefore at most medium and SSRF at
+// most low; raising a cap needs report-only evidence on real applications.
+// A triage problem verdict that verify supports still yields a model finding
+// with its own severity.
 var ruleFamilies = map[string]severity.Rule{
 	"command-injection":      {Family: "injection", Cap: severity.Medium},
 	"sql-injection":          {Family: "injection", Cap: severity.Medium},

@@ -379,7 +379,7 @@ func (c *Composite) gaps(job analysis.Job) []Task {
 
 // memberJob is the job analyzer d plans and runs: the job itself, except
 // that the secrets analyzer reads the run's requested scope whatever the
-// repository settings file says (docs/DECISIONS.md A114, 5).
+// repository settings file says (docs/DECISIONS.md A114).
 func memberJob(d Descriptor, job analysis.Job) analysis.Job {
 	if d.Purpose == obsdoc.PurposeSecrets {
 		return job.WithoutRepositorySettings()

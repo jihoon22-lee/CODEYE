@@ -22,13 +22,12 @@ import (
 // DisableTelemetry turns Go telemetry off for an execution with env. The go
 // command (go1.23+) keeps telemetry in os.UserConfigDir()/go/telemetry and,
 // unless the mode file there says "off", opens counter files and may start a
-// detached (setsid) child that keeps writing after the command exits: into
-// the executor's per-run HOME after it was removed, that is after cleanup was
-// confirmed (measured with go1.27.4 on Linux). dir (in scratch) becomes
-// XDG_CONFIG_HOME with go/telemetry/mode "off", so neither the counters nor
-// the child start. os.UserConfigDir reads XDG_CONFIG_HOME on Unix except
-// darwin; on Windows the executor passes no AppData, so the config dir is
-// unknown and telemetry is off; darwin has no override and is not covered
+// detached (setsid) child that keeps writing after the command exits, that
+// is after the executor removed its per-run HOME and confirmed cleanup. dir
+// (in scratch) becomes XDG_CONFIG_HOME with go/telemetry/mode "off", so
+// neither the counters nor the child start. os.UserConfigDir reads
+// XDG_CONFIG_HOME on Unix except darwin; on Windows the executor passes no
+// AppData, so telemetry is off; darwin has no override and is not covered
 // (docs/ANALYZERS.md#go-공통-환경과-빌드-문맥).
 func DisableTelemetry(env map[string]string, dir string) error {
 	switch runtime.GOOS {

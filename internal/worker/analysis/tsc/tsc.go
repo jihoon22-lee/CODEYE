@@ -60,7 +60,7 @@ const (
 )
 
 // Flags are the CODEYE overrides of the check. --noEmit with incremental and
-// composite off writes nothing (measured: --noEmit alone still writes
+// composite off writes nothing (--noEmit alone still writes
 // tsconfig.tsbuildinfo for incremental or composite projects).
 // --ignoreDeprecations 6.0 keeps TypeScript 6 deprecation errors, which stop
 // the whole check at the options stage, from hiding the program; the options

@@ -33,12 +33,10 @@ import (
 // unsupported with ReasonModulesNotCached. Everything else stays failed.
 //
 // go.sum names every module version the go command may read offline: with
-// -mod=readonly (the default; GOFLAGS is empty) and GOSUMDB=off a module
-// version go.sum does not name is a "missing go.sum entry" failure whatever
-// the cache holds, and that failure is never turned into this reason. So the
-// outcome of such a run is decided by the source, the toolchain and the
-// facts. A go.sum that names modules the build does not need only makes the
-// facts change more often (one more analysis), never less.
+// -mod=readonly and GOSUMDB=off a module version go.sum does not name is a
+// "missing go.sum entry" failure whatever the cache holds, and never becomes
+// this reason. A go.sum that names modules the build does not need only
+// makes the facts change more often (one more analysis), never less.
 
 // ReasonModulesNotCached ends a Go analyzer task that could not load
 // packages because the offline module cache of a node that does not fetch
