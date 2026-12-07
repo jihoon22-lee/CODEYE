@@ -34,7 +34,7 @@ import (
 // as one or more pieces and scanned once more:
 //
 //   - a piece is whole lines of at most pieceText bytes, so with the read
-//     mark of tree.go it is one piece of gitleaks (A116 2-2), and each next
+//     mark of tree.go it is one piece of gitleaks (decision A116: only a file that is one piece can be clean), and each next
 //     piece starts late enough that a match that ends on the line it
 //     starts on, or that is at most pieceOverlap bytes long, lies whole in
 //     the last piece starting at or before it (splitPieces); only that
