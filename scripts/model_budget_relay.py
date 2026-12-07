@@ -72,6 +72,7 @@ import stat
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 
 # ---------------------------------------------------------------------------
@@ -486,8 +487,14 @@ class Ledger:
     def __init__(self, path: str, *, cap_microusd: int | None = None,
                  max_requests: int | None = None, create: bool = True,
                  upstream_kind: str | None = None, model: str | None = None,
-                 effort: str | None = None, messages_front: bool | None = None):
-        """upstream_kind: None (report/clear-halt: any ledger), OPENAI or
+                 effort: str | None = None, messages_front: bool | None = None,
+                 served: dict | None = None):
+        """served: a self-served relay's provider and model name ({"provider",
+        "model"}); a new ledger records it with `unmetered` (every request is
+        priced 0) and refuses another served model later. None: a ledger of a
+        metered upstream, which refuses a self-served one (and the other way
+        round).
+        upstream_kind: None (report/clear-halt: any ledger), OPENAI or
         ANTHROPIC (a pinned endpoint; refuses a ledger of any other upstream)
         or TEST_UPSTREAM_KIND (refuses a real ledger; a new test ledger is
         marked in its header). model: the model a relay serves. A Claude
@@ -537,6 +544,9 @@ class Ledger:
                         header["token_rates_nanousd"] = TOKEN_RATES_NANOUSD[model]
                     if messages_front:
                         header["messages_front"] = True
+                    if served is not None:
+                        header["served"] = {"provider": served["provider"], "model": served["model"]}
+                        header["unmetered"] = True
                     if effort is not None:
                         header["effort"] = effort
                     self._append(header)
@@ -546,6 +556,12 @@ class Ledger:
                     if upstream_kind is not None and kind != upstream_kind:
                         raise LedgerError("ledger belongs to the " + str(kind)[:32]
                                           + " upstream; use a separate ledger for each upstream")
+                    if upstream_kind is not None and (
+                            (records[0].get("served") is not None) != (served is not None)
+                            or served is not None and records[0]["served"] != {"provider": served["provider"],
+                                                                                "model": served["model"]}):
+                        raise LedgerError("ledger belongs to another self-served model or to a metered upstream; "
+                                          "use a separate ledger for each")
                     if model is not None and records[0].get("model") != (model if upstream_of(model) == ANTHROPIC
                                                                          else None):
                         owner = records[0].get("model") or "OpenAI"
@@ -642,7 +658,8 @@ class Ledger:
     def _state(records: list[dict]) -> dict:
         head = records[0]
         cap = min(head["cap_microusd"], HARD_CAP_MICROUSD)
-        max_requests = min(head["max_requests"], HARD_MAX_REQUESTS_FRONT if head.get("messages_front") else HARD_MAX_REQUESTS)
+        max_requests = min(head["max_requests"], HARD_MAX_REQUESTS_FRONT if head.get("messages_front") or head.get("served")
+                           else HARD_MAX_REQUESTS)
         reserves: dict[str, dict] = {}
         settles: dict[str, dict] = {}
         halted, halt_reasons, failures = False, [], 0
@@ -698,10 +715,11 @@ class Ledger:
         refused here, under the lock, before anything is reserved."""
         with self._locked() as records:
             state = self._state(records)
-            turn = {"api": "messages", "conversation": front["conversation"], "turn": front["turn"]} if front \
-                else {"api": "chat_completions"}
+            turn = {"api": front.get("api", "messages"), "conversation": front["conversation"], "turn": front["turn"]} \
+                if front else {"api": "chat_completions"}
             if front is not None:
-                code = self._conversation_refusal(state, front)
+                code = self._conversation_refusal(state, front) if front.get("api", "messages") == "messages" \
+                    else "conversation_turn_limit" if front["turn"] > MAX_CONVERSATION_TURNS else None
                 if code is not None:
                     self._append({"type": "rejected", "at": _now(), "pid": os.getpid(), "code": code,
                                   "effort": effort, **turn})
@@ -900,7 +918,8 @@ class Ledger:
             for key in usage_totals:
                 if _is_count(usage.get(key)):
                     usage_totals[key] += usage[key]
-            if _is_count(usage.get("prompt_tokens")) and _is_count(usage.get("completion_tokens")):
+            if _is_count(usage.get("prompt_tokens")) and _is_count(usage.get("completion_tokens")) \
+                    and state["reserves"][record["id"]]["model"] in STANDARD_RATES:
                 model = state["reserves"][record["id"]]["model"]
                 input_rate, output_rate = STANDARD_RATES[model]
                 standard_tenths += usage["prompt_tokens"] * input_rate + usage["completion_tokens"] * output_rate
@@ -930,7 +949,9 @@ class Ledger:
             "effort": default_effort,
             "requests_by_effort": requests_by_effort,
             "pricing": records[0]["pricing"],
-            "relay_front": "messages" if records[0].get("messages_front") else "chat_completions",
+            "relay_front": "messages" if records[0].get("messages_front")
+            else SERVED_TOOL_ROUND_TRIPS if records[0].get("served") else "chat_completions",
+            **({"served": records[0]["served"], "unmetered": True} if records[0].get("served") else {}),
             **({"token_rates_nanousd": records[0]["token_rates_nanousd"]} if "token_rates_nanousd" in records[0] else {}),
             "refused_by_code": refused_by_code,
             "blocked_answer_leaks": sum(blocked_by_role.values()),
@@ -2005,6 +2026,436 @@ def error_body(code: str, kind: str = "qa_relay_error", extra: dict | None = Non
 
 
 # ---------------------------------------------------------------------------
+# Self-served upstream: a model the operator serves behind an OpenAI-compatible
+# /chat/completions endpoint. It costs nothing, so no request is priced; every
+# other check of the relay stays: the answer list scan, the text-only rebuild,
+# the output cap, one request at a time, the tools an exploring call may
+# declare, the conversation and turn of every request, a durable ledger.
+# ---------------------------------------------------------------------------
+SELF_SERVED_KIND = "self-served"
+SERVED_TOOL_ROUND_TRIPS = "chat_tools"
+SERVED_API = SERVED_TOOL_ROUND_TRIPS  # the api a self-served request is recorded under
+# A provider or host that bills never goes through this path: its calls need the
+# priced ledger of the metered relay.
+METERED_PROVIDERS = ("codeye-gateway", "openai", "anthropic", "opencode")
+METERED_HOSTS = ("api.openai.com", "api.anthropic.com", "opencode.ai")
+# A generic client name: some servers turn the default one of a scripting client away.
+SERVED_USER_AGENT = "codeye-eval-client/1"
+SERVED_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+SERVED_ROLES = ("system", "developer", "user", "assistant", "tool")
+SERVED_FINISH = ("stop", "length", "tool_calls")
+SERVED_MAX_TOOL_CALLS = 16
+SERVED_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+SERVED_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@+/-]*(?: [A-Za-z0-9._:@+/-]+)*")
+TOOL_CALL_ID = re.compile(r"[!-~]{1,128}")
+MAX_DECLARATION_BYTES = 1 << 20
+
+
+def parse_served_model(spec: str, unmetered: str | None) -> tuple[str, str]:
+    """(provider, model name) of --served-model PROVIDER/MODEL. The operator
+    declares in --unmetered that the provider's calls cost nothing; a provider
+    that bills is refused whatever is declared."""
+    provider, _, name = (spec or "").partition("/")
+    if len(spec or "") > 160 or not SERVED_ID.fullmatch(provider) or not SERVED_MODEL.fullmatch(name):
+        raise ValueError("--served-model must be PROVIDER/MODEL (one space is allowed in the model name)")
+    if provider.lower() in METERED_PROVIDERS:
+        raise ValueError(f"the provider {provider} bills its calls: they go through the priced ledger of the "
+                         "metered relay (--model), never through a self-served upstream")
+    if unmetered != provider:
+        raise ValueError(f"--unmetered must name the provider ({provider}) to declare that calls to it cost nothing")
+    return provider, name
+
+
+def _strip_jsonc(text: str) -> str:
+    """text without // and /* */ comments (outside strings) and trailing commas."""
+    out, i, n, in_string = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_string:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                in_string = False
+        elif c == '"':
+            in_string = True
+            out.append(c)
+        elif text.startswith("//", i):
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+            continue
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+
+def read_declaration(path: str, provider: str) -> tuple[str, str | None]:
+    """(base URL, API key or None) of a provider in an OpenCode configuration
+    file: `providers.<id>.settings` (2.x) or `provider.<id>.options` (1.x),
+    baseURL and apiKey. Read at every call, so the key is never kept; the
+    file must be the operator's own and closed to others (chmod 600)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as exc:
+        raise ValueError(f"cannot open the declaration file: {exc.strerror}") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 \
+                or info.st_size > MAX_DECLARATION_BYTES:
+            raise ValueError("the declaration file must be a regular file of yours, at most 1 MiB, closed to "
+                             "group and others (chmod 600)")
+        text = os.read(fd, info.st_size).decode("utf-8-sig")
+    except UnicodeError:
+        raise ValueError("the declaration file is not UTF-8") from None
+    finally:
+        os.close(fd)
+    try:
+        try:
+            doc = json.loads(text)
+        except ValueError:
+            doc = json.loads(_strip_jsonc(text))
+    except ValueError:
+        raise ValueError("the declaration file is not JSON (or JSONC)") from None
+    settings = None
+    for block, options in (("providers", "settings"), ("provider", "options")):
+        entry = (doc.get(block) if isinstance(doc, dict) else None)
+        entry = entry.get(provider) if isinstance(entry, dict) else None
+        if isinstance(entry, dict) and isinstance(entry.get(options), dict):
+            settings = entry[options]
+            break
+    if settings is None:
+        raise ValueError("the declaration file has no settings for the provider " + provider[:64])
+    base_url, key = settings.get("baseURL"), settings.get("apiKey")
+    parts = urllib.parse.urlsplit(base_url) if isinstance(base_url, str) else None
+    try:
+        port = parts.port if parts else None
+    except ValueError:
+        port = -1
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None \
+            or parts.password is not None or parts.query or parts.fragment or port == -1 \
+            or any(c in base_url for c in " \t\r\n\x00"):
+        raise ValueError("baseURL must be an http(s) URL without credentials, query or fragment")
+    host = parts.hostname.lower()
+    if any(host == h or host.endswith("." + h) for h in METERED_HOSTS):
+        raise ValueError("baseURL names a metered endpoint: its calls go through the priced ledger of the metered relay")
+    if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 8192
+                            or not all(33 <= ord(c) <= 126 for c in key) or key.startswith(("{env:", "{file:"))):
+        raise ValueError("apiKey must be the key itself (a reference such as {env:NAME} is not read)")
+    return base_url, key or None
+
+
+class ServedUpstream(OpenAIUpstream):
+    """Single-shot POST to the declared /chat/completions endpoint, the way
+    the pinned upstreams are posted to: no proxy, redirect or retry, one total
+    deadline. The base URL is fixed when the relay starts; the key is read
+    from the declaration file at every call and appears nowhere else."""
+
+    def __init__(self, declaration_file: str, provider: str, *, _connection_factory=None):
+        self._file, self._provider = declaration_file, provider
+        self._base_url, _ = read_declaration(declaration_file, provider)
+        parts = urllib.parse.urlsplit(self._base_url)
+        self._parts = parts
+        self.PATH = parts.path.rstrip("/") + "/chat/completions"
+        super().__init__("", _connection_factory=_connection_factory or self._connect)
+
+    def _connect(self, timeout: float) -> http.client.HTTPConnection:
+        parts = self._parts
+        if parts.scheme == "https":
+            return http.client.HTTPSConnection(parts.hostname, parts.port or 443, timeout=timeout,
+                                               context=ssl.create_default_context())
+        return http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=timeout)
+
+    def _headers(self) -> dict:
+        try:
+            base_url, key = read_declaration(self._file, self._provider)
+        except ValueError:
+            raise UpstreamFailure("credential_unavailable") from None
+        if base_url != self._base_url:
+            raise UpstreamFailure("declaration_changed")
+        return {"Authorization": "Bearer " + key} if key else {}
+
+
+class LoopbackServedUpstream(OpenAIUpstream):
+    """Dry runs: plain HTTP to 127.0.0.1:PORT in the chat completions shape,
+    without a key."""
+    PATH = "/v1/chat/completions"
+
+    def __init__(self, port: int):
+        super().__init__(TEST_UPSTREAM_KEY,
+                         _connection_factory=lambda timeout: http.client.HTTPConnection("127.0.0.1", port, timeout=timeout))
+        self.port = port
+
+    def _headers(self) -> dict:
+        return {}
+
+
+def _served_text(content, where: str) -> str:
+    """Text of a message content: a string or text parts; None is empty."""
+    if content is None:
+        return ""
+    try:
+        return _text_of(content)
+    except RequestRejected:
+        raise _front_reject("unsupported_content", where=where) from None
+
+
+def prepare_served(raw: bytes, request, headers, model: str, max_input_bytes: int, max_output_tokens: int) -> dict:
+    """Check one chat completions request of a self-served relay and rebuild
+    what is forwarded from the fields it accepts: text messages, the assistant's
+    tool calls and the tool results, the platform's read-only tools (at most
+    the three of EXPLORE_TOOLS), an output cap and an effort. Any other field is
+    dropped and named in `dropped_keys`; a tool, a message role or a content
+    part outside these rules is refused before the request is scanned or sent.
+    `texts` is every text the payload forwards."""
+    if not isinstance(request, dict):
+        raise _front_reject("invalid_json_object")
+    if request.get("model") != model:
+        raise _front_reject("model_not_allowed")
+    if len(raw) > max_input_bytes:
+        raise _front_reject("input_too_large", 413)
+    headers = {str(k).lower(): v for k, v in headers.items()}
+    session = headers.get(CONVERSATION_HEADER.lower())
+    texts: list[str] = []
+    cap, requested = max_output_tokens, None
+    for key in ("max_completion_tokens", "max_tokens"):
+        if request.get(key) is not None:
+            value = request[key]
+            if not _is_count(value) or value == 0:
+                raise _front_reject("invalid_max_tokens")
+            cap = min(cap, value)
+            requested = max(requested or 0, value)
+    stream = request.get("stream", False)
+    if not isinstance(stream, bool):
+        raise _front_reject("invalid_stream")
+    options = request.get("stream_options")
+    include_usage = isinstance(options, dict) and options.get("include_usage") is True
+    effort = request.get("reasoning_effort")
+    if effort is not None and effort not in SERVED_EFFORTS:
+        raise _front_reject("invalid_reasoning_effort")
+    choice = request.get("tool_choice")
+    if choice not in (None, "auto"):
+        raise _front_reject("tool_choice_not_allowed", where="tool_choice")
+    declared = request.get("tools")
+    tools = []
+    if declared is not None:
+        if not isinstance(declared, list) or not 1 <= len(declared) <= len(EXPLORE_TOOLS):
+            raise _front_reject("tool_not_allowed", where="tools")
+        names = set()
+        for number, tool in enumerate(declared):
+            function = tool.get("function") if isinstance(tool, dict) else None
+            if not isinstance(function, dict) or tool.get("type") != "function" or function.get("name") not in EXPLORE_TOOLS \
+                    or function["name"] in names or not isinstance(function.get("parameters", {}), dict) \
+                    or not isinstance(function.get("description", ""), str) or set(tool) - {"type", "function"} \
+                    or set(function) - {"name", "description", "parameters", "strict"}:
+                raise _front_reject("tool_not_allowed", where=f"tools[{number}]",
+                                    tool=_safe_name(function.get("name")) if isinstance(function, dict) else None)
+            names.add(function["name"])
+            entry = {"name": function["name"], "description": function.get("description", ""),
+                     "parameters": function.get("parameters", {})}
+            tools.append({"type": "function", "function": entry})
+            texts.append(entry["description"] + "\n" + json.dumps(entry["parameters"], ensure_ascii=False))
+    messages = request.get("messages")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_FRONT_MESSAGES:
+        raise _front_reject("invalid_messages")
+    rebuilt, calls, answered, assistants, results = [], set(), set(), 0, 0
+    for index, message in enumerate(messages):
+        where = f"messages[{index}]"
+        role = message.get("role") if isinstance(message, dict) else None
+        if role not in SERVED_ROLES:
+            raise _front_reject("unsupported_role", where=where, names=[_safe_name(role)] if isinstance(role, str) else None)
+        if index == 0 and role in ("assistant", "tool"):
+            raise _front_reject("first_message_not_user", where=where)
+        if role == "assistant":
+            assistants += 1
+            text = _served_text(message.get("content"), where)
+            entry = {"role": "assistant", "content": text}
+            reasoning = message.get("reasoning_content")
+            if reasoning is not None:
+                if not isinstance(reasoning, str):
+                    raise _front_reject("unsupported_content", where=where + ".reasoning_content")
+                if reasoning:
+                    entry["reasoning_content"] = reasoning
+                    texts.append(reasoning)
+            made = message.get("tool_calls")
+            if made is not None:
+                if not isinstance(made, list) or len(made) > SERVED_MAX_TOOL_CALLS:
+                    raise _front_reject("unsupported_content", where=where + ".tool_calls")
+                entry["tool_calls"] = []
+                for number, call in enumerate(made):
+                    place = f"{where}.tool_calls[{number}]"
+                    function = call.get("function") if isinstance(call, dict) else None
+                    if not isinstance(function, dict) or call.get("type", "function") != "function" \
+                            or not isinstance(call.get("id"), str) or not TOOL_CALL_ID.fullmatch(call["id"]) \
+                            or call["id"] in calls or function.get("name") not in EXPLORE_TOOLS \
+                            or not isinstance(function.get("arguments"), str):
+                        raise _front_reject("tool_not_allowed", where=place,
+                                            tool=_safe_name(function.get("name")) if isinstance(function, dict) else None)
+                    calls.add(call["id"])
+                    entry["tool_calls"].append({"id": call["id"], "type": "function",
+                                                "function": {"name": function["name"], "arguments": function["arguments"]}})
+                    texts.append(function["arguments"])
+                if entry["tool_calls"] and not text:
+                    entry["content"] = None
+            if text:
+                texts.append(text)
+            rebuilt.append(entry)
+        elif role == "tool":
+            ident = message.get("tool_call_id")
+            if not isinstance(ident, str) or ident not in calls or ident in answered:
+                raise _front_reject("tool_result_unmatched", where=where)
+            answered.add(ident)
+            results += 1
+            text = _served_text(message.get("content"), where)
+            texts.append(text)
+            rebuilt.append({"role": "tool", "tool_call_id": ident, "content": text})
+        else:
+            text = _served_text(message.get("content"), where)
+            texts.append(text)
+            rebuilt.append({"role": "system" if role == "developer" else role, "content": text})
+    if rebuilt[-1]["role"] == "assistant":
+        raise _front_reject("assistant_prefill_not_supported")
+    turn = 1 + assistants
+    first = next((m["content"] for m in rebuilt if m["role"] == "user"), "")
+    conversation = session if isinstance(session, str) and CONVERSATION_ID.fullmatch(session) \
+        else "p" + hashlib.sha256(json.dumps([tools, first], sort_keys=True).encode()).hexdigest()[:31]
+    payload = {"model": model, "messages": rebuilt, "max_tokens": cap, "stream": False}
+    if tools:
+        payload["tools"], payload["tool_choice"] = tools, "auto"
+    if effort is not None:
+        payload["reasoning_effort"] = effort
+    handled = {"model", "messages", "max_completion_tokens", "max_tokens", "stream", "stream_options",
+               "reasoning_effort", "tools", "tool_choice"}
+    return {"texts": texts, "payload": payload, "input_bytes": len(raw), "message_count": len(messages),
+            "input_token_bound": sum(len(t.encode()) for t in texts), "output_cap": cap, "reserved_microusd": 0,
+            "stream": stream, "include_usage": include_usage, "effort": effort, "has_tools": bool(tools),
+            "output_cap_requested": requested if requested is not None and requested > cap else None,
+            "dropped_keys": sorted(_safe_name(k) for k in request if k not in handled)[:16],
+            "front": {"api": SERVED_API, "conversation": conversation,
+                      "conversation_source": "session" if conversation == session else "prompt",
+                      "turn": turn, "tools": len(tools), "tool_results": results}}
+
+
+def evaluate_served(status: int, body: bytes, prepared: dict, model: str) -> dict:
+    """Decide the ledger settlement and the client outcome from a chat
+    completions reply. Nothing is charged. A reply is delivered when it is a
+    stop, a length stop or a tool call whose message holds text or tool calls
+    of the expected shape; any other stop is a failure. The reply's own model
+    string is recorded, not required to match: a server may name its model
+    differently from the name it is asked for."""
+    outcome = {"status": "", "charged": 0, "usage": None, "detail": {"api": SERVED_API}, "halt": None,
+               "ok": False, "message": None, "finish": "stop", "texts": []}
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    if status != 200:
+        outcome["status"] = "http_error"
+        detail = {"api": SERVED_API, "http_status": status}
+        error = data.get("error") if isinstance(data, dict) else None
+        if isinstance(error, dict):
+            detail["error_code"] = _safe(error.get("code")) if isinstance(error.get("code"), str) else None
+            detail["error_type"] = _safe(error.get("type"))
+        outcome["detail"] = detail
+        return outcome
+    choices = data.get("choices") if isinstance(data, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
+    message = choice.get("message") if choice else None
+    if not isinstance(message, dict):
+        outcome["status"] = "invalid_response"
+        return outcome
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    usage_ok = _is_count(usage.get("prompt_tokens")) and _is_count(usage.get("completion_tokens"))
+    if usage_ok:
+        outcome["usage"] = {"prompt_tokens": usage["prompt_tokens"], "completion_tokens": usage["completion_tokens"]}
+        details = usage.get("completion_tokens_details")
+        thinking = details.get("reasoning_tokens") if isinstance(details, dict) else None
+        if _is_count(thinking):
+            outcome["usage"]["reasoning_tokens"] = thinking
+    finish = choice.get("finish_reason")
+    outcome["detail"].update(reply_model=_safe(data.get("model")), finish_reason=_safe(finish))
+    if finish not in SERVED_FINISH:
+        outcome["status"] = "unexpected_stop"
+        return outcome
+    content, reasoning, made = message.get("content"), message.get("reasoning_content"), message.get("tool_calls")
+    if (content is not None and not isinstance(content, str)) or (reasoning is not None and not isinstance(reasoning, str)) \
+            or (made is not None and (not isinstance(made, list) or len(made) > SERVED_MAX_TOOL_CALLS)):
+        outcome["status"] = "invalid_response"
+        return outcome
+    calls = []
+    for call in made or []:
+        function = call.get("function") if isinstance(call, dict) else None
+        if not isinstance(function, dict) or not isinstance(call.get("id"), str) or not TOOL_CALL_ID.fullmatch(call["id"]) \
+                or not isinstance(function.get("name"), str) or not isinstance(function.get("arguments"), str):
+            outcome["status"] = "invalid_response"
+            return outcome
+        calls.append({"id": call["id"], "type": "function",
+                      "function": {"name": function["name"], "arguments": function["arguments"]}})
+    if calls and not prepared["has_tools"]:
+        outcome["status"] = "unrequested_tool_call"
+        return outcome
+    if finish == "tool_calls" and not calls:
+        outcome["status"] = "invalid_response"
+        return outcome
+    outcome["detail"]["tool_calls"] = len(calls)
+    outcome["detail"]["foreign_tool_calls"] = sum(1 for c in calls if c["function"]["name"] not in EXPLORE_TOOLS)
+    if usage_ok:
+        outcome["detail"]["tokens"] = {"input": usage["prompt_tokens"], "output": usage["completion_tokens"]}
+    outcome.update(ok=True, finish=finish, status="ok" if usage_ok else "usage_missing",
+                   message={"content": content, "reasoning_content": reasoning or None, "tool_calls": calls},
+                   texts=[t for t in (content, reasoning) if t] + [c["function"]["arguments"] for c in calls])
+    return outcome
+
+
+def served_completion(model: str, message: dict, finish: str, usage: dict | None) -> bytes:
+    """The client's chat completion: the reply's text, reasoning and tool calls as validated."""
+    out = {"role": "assistant", "content": message["content"]}
+    if message["reasoning_content"]:
+        out["reasoning_content"] = message["reasoning_content"]
+    if message["tool_calls"]:
+        out["tool_calls"] = message["tool_calls"]
+    body = {"id": "chatcmpl-relay-" + uuid.uuid4().hex, "object": "chat.completion", "created": int(time.time()),
+            "model": model, "choices": [{"index": 0, "message": out, "finish_reason": finish}]}
+    if usage:
+        body["usage"] = _client_usage(usage)
+    return json.dumps(body).encode()
+
+
+def served_sse(model: str, message: dict, finish: str, usage: dict | None, include_usage: bool) -> bytes:
+    cid, created = "chatcmpl-relay-" + uuid.uuid4().hex, int(time.time())
+
+    def chunk(choices, extra=None):
+        payload = {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model, "choices": choices}
+        if extra:
+            payload.update(extra)
+        return "data: " + json.dumps(payload) + "\n\n"
+
+    def delta(content):
+        return chunk([{"index": 0, "delta": content, "finish_reason": None}])
+
+    events = [delta({"role": "assistant", "content": ""})]
+    if message["reasoning_content"]:
+        events.append(delta({"reasoning_content": message["reasoning_content"]}))
+    text = message["content"] or ""
+    for start in range(0, len(text), 2048):
+        events.append(delta({"content": text[start:start + 2048]}))
+    for number, call in enumerate(message["tool_calls"]):
+        events.append(delta({"tool_calls": [{"index": number, "id": call["id"], "type": "function",
+                                             "function": {"name": call["function"]["name"],
+                                                          "arguments": call["function"]["arguments"]}}]}))
+    events.append(chunk([{"index": 0, "delta": {}, "finish_reason": finish}]))
+    if include_usage and usage:
+        events.append(chunk([], {"usage": _client_usage(usage)}))
+    events.append("data: [DONE]\n\n")
+    return "".join(events).encode()
+
+
+# ---------------------------------------------------------------------------
 # Gateway
 # ---------------------------------------------------------------------------
 class Gateway:
@@ -2012,13 +2463,21 @@ class Gateway:
                  max_input_bytes: int = DEFAULT_MAX_INPUT_BYTES, log=None,
                  forbidden: ForbiddenPhrases | None = None, allow_model_echo: bool = False,
                  max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS, effort: str = DEFAULT_EFFORT,
-                 upstream_deadline_s: float | None = None, messages_front: bool = False):
+                 upstream_deadline_s: float | None = None, messages_front: bool = False,
+                 served_provider: str | None = None):
+        """served_provider: this relay serves a self-served model (`model` is
+        its name at the declared endpoint, never a metered one): every request
+        is a chat completions request that may declare the platform's tools,
+        and none is priced."""
         if allow_model_echo and forbidden is None:
             raise ValueError("allow_model_echo needs an answer list")
+        self.served = served_provider is not None
+        if self.served and (messages_front or served_provider.lower() in METERED_PROVIDERS):
+            raise ValueError("a self-served relay serves no metered provider and no Messages front")
         if messages_front and upstream_of(model) != ANTHROPIC:
             raise ValueError("the Messages front serves Claude models only")
         self.messages_front = messages_front
-        if effort not in efforts_of(model):
+        if not self.served and effort not in efforts_of(model):
             raise ValueError("effort not accepted by the model's upstream")
         # None follows the module's UPSTREAM_DEADLINE_S.
         if upstream_deadline_s is not None and not 0 < upstream_deadline_s <= MAX_UPSTREAM_DEADLINE_S:
@@ -2029,7 +2488,8 @@ class Gateway:
             raise ValueError("max_output_tokens out of range")
         self.max_output_tokens = max_output_tokens
         self.model = model
-        self.evaluate = evaluate_messages if upstream_of(model) == ANTHROPIC else evaluate_upstream
+        self.evaluate = evaluate_served if self.served else \
+            evaluate_messages if upstream_of(model) == ANTHROPIC else evaluate_upstream
         self.ledger = ledger
         self.upstream = upstream
         self.token = token.encode()
@@ -2278,6 +2738,93 @@ class Gateway:
                     self.emitted.update(emitted)
         return 200, "text/event-stream" if prepared["stream"] else "application/json", raw
 
+    def served_chat(self, body: bytes, headers, client_alive=None) -> tuple[int, str, bytes]:
+        """One request of a self-served relay: read strictly, checked and
+        rebuilt (prepare_served), scanned for answer-list entries, recorded in
+        the ledger before it is sent (unpriced), forwarded without streaming,
+        settled from the reply and answered in the shape the client asked for
+        (JSON or a stream) from the reply as validated."""
+        request = None
+        try:
+            try:
+                request = strict_json(body)
+            except ValueError:
+                raise RequestRejected(400, "invalid_json") from None
+            prepared = prepare_served(body, request, headers, self.model, self.max_input_bytes, self.max_output_tokens)
+        except RequestRejected as rejected:
+            if self.ledger is not None:
+                session = {str(k).lower(): v for k, v in headers.items()}.get(CONVERSATION_HEADER.lower())
+                messages = request.get("messages") if isinstance(request, dict) else None
+                turn = 1 + sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "assistant") \
+                    if isinstance(messages, list) else None
+                effort = request.get("reasoning_effort") if isinstance(request, dict) else None
+                self.ledger.reject(code=rejected.code, effort=effort,
+                                   extra={"api": SERVED_API,
+                                          "conversation": session if isinstance(session, str)
+                                          and CONVERSATION_ID.fullmatch(session) else None, "turn": turn,
+                                          **({"detail": rejected.detail} if rejected.detail else {})})
+            self.log({"event": "rejected", "api": SERVED_API, "code": rejected.code, "detail": rejected.detail})
+            raise
+        front = prepared["front"]
+        hint = next((m.group(1) for m in map(ROLE_HINT.search, prepared["texts"]) if m), None)
+        echo = self._scan(prepared["texts"], prepared, hint,
+                          extra={"api": SERVED_API, "conversation": front["conversation"], "turn": front["turn"]})
+        self._slot(client_alive, hint)
+        try:
+            if client_alive is not None and not client_alive():
+                self.log({"event": "client_gone", "role_hint": hint})
+                raise ClientGone()
+            try:
+                rid = self.ledger.reserve(
+                    model=self.model, reserved_microusd=0, input_bytes=prepared["input_bytes"],
+                    input_token_bound=prepared["input_token_bound"], message_count=prepared["message_count"],
+                    output_cap=prepared["output_cap"], dropped_keys=prepared["dropped_keys"], role_hint=hint,
+                    echo_matches=echo, effort=prepared["effort"],
+                    effort_source="client" if prepared["effort"] is not None else "absent",
+                    output_cap_requested=prepared["output_cap_requested"], front=front)
+            except BudgetRefused as refused:
+                self.log({"event": "refused", "code": refused.code, "conversation": front["conversation"],
+                          "turn": front["turn"]})
+                raise RequestRejected(402, refused.code) from None
+            except ConversationRefused as refused:
+                self.log({"event": "rejected", "code": refused.code, "turn": front["turn"]})
+                raise RequestRejected(400, refused.code) from None
+            outcome = None
+            try:
+                status, raw = self.upstream.post(json.dumps(prepared["payload"]).encode(),
+                                                 time.monotonic() + self.upstream_deadline_s,
+                                                 {"User-Agent": SERVED_USER_AGENT},
+                                                 max_bytes=front_response_cap(prepared["output_cap"]))
+                outcome = evaluate_served(status, raw, prepared, self.model)
+            except UpstreamFailure as failure:
+                outcome = {"status": failure.kind, "charged": 0, "usage": None, "detail": {"api": SERVED_API},
+                           "halt": None, "ok": False, "texts": []}
+            finally:
+                if outcome is None:
+                    outcome = {"status": "gateway_error", "charged": 0, "usage": None, "detail": {"api": SERVED_API},
+                               "halt": None, "ok": False, "texts": []}
+                self.ledger.settle(rid, status=outcome["status"], charged_microusd=0, usage=outcome["usage"],
+                                   detail=outcome["detail"], halt_reason=outcome["halt"])
+                self.log({"event": "settled", "id": rid, "status": outcome["status"], "usage": outcome["usage"],
+                          "conversation": front["conversation"], "turn": front["turn"]})
+        finally:
+            self.in_flight.release()
+        if not outcome["ok"]:
+            detail = outcome["detail"]
+            if detail.get("http_status"):
+                raise _UpstreamHTTPError(detail)
+            raise RequestRejected(424, "upstream_" + outcome["status"])
+        if self.allow_model_echo and outcome["texts"]:
+            emitted = self.forbidden.matches(outcome["texts"])
+            if emitted:
+                with self.emitted_lock:
+                    self.emitted.update(emitted)
+        if prepared["stream"]:
+            return 200, "text/event-stream", served_sse(self.model, outcome["message"], outcome["finish"],
+                                                        outcome["usage"], prepared["include_usage"])
+        return 200, "application/json", served_completion(self.model, outcome["message"], outcome["finish"],
+                                                           outcome["usage"])
+
     def models(self) -> bytes:
         return json.dumps({"object": "list", "data": [
             {"id": self.model, "object": "model", "created": 0, "owned_by": "codeye-qa-relay"}]}).encode()
@@ -2381,6 +2928,8 @@ def make_handler(gateway: Gateway):
             alive = lambda: client_connected(self.connection)  # noqa: E731
             if self.front_path:
                 status, content_type, payload = gateway.front(bytes(body), self.headers, alive)
+            elif gateway.served:
+                status, content_type, payload = gateway.served_chat(bytes(body), self.headers, alive)
             else:
                 status, content_type, payload = gateway.chat(bytes(body), alive)
             self._reply(status, content_type, payload)
@@ -2500,6 +3049,20 @@ def _parser() -> argparse.ArgumentParser:
                         help="opt-in: do not block answer-list ids that occur in an upstream answer this "
                              "process already returned (the model's own words fed back, e.g. investigate -> "
                              "verify). Exempted ids are recorded on the request. Default: block every match.")
+    parser.add_argument("--served-model", metavar="PROVIDER/MODEL",
+                        help="serve a self-served model instead of --model: PROVIDER/MODEL as the OpenCode "
+                             "configuration file (--served-config-file) names it. Every request is a chat "
+                             "completions request that may declare the platform's tools; none is priced. "
+                             "Needs --unmetered and a ledger of its own.")
+    parser.add_argument("--served-config-file", metavar="FILE",
+                        help="OpenCode configuration file (2.x `providers.<id>.settings` or 1.x "
+                             "`provider.<id>.options`: baseURL, apiKey) holding the endpoint of the provider of "
+                             "--served-model; closed to group and others (chmod 600). Read again at every call; "
+                             "the key is never logged, recorded or put in the ready file.")
+    parser.add_argument("--unmetered", metavar="PROVIDER",
+                        help="declare that calls to the provider of --served-model cost nothing (a model served "
+                             "on the operator's own machine). A provider that bills (openai, anthropic, opencode, "
+                             "codeye-gateway) and its hosts are refused whatever is declared.")
     parser.add_argument("--test-upstream", metavar="URL",
                         help="dry runs only: http://127.0.0.1:PORT fake upstream instead of the pinned "
                              "endpoint, in the model's API shape. Never reads a key; needs a ledger created in "
@@ -2521,11 +3084,31 @@ def main(argv=None, *, _connection_factory=None) -> int:
             print("ledger error:", exc, file=sys.stderr)
             return 1
         return 0
+    served = None
+    if args.served_model is not None:
+        if args.model or args.messages_front:
+            print("--served-model serves no --model and no --messages-front", file=sys.stderr)
+            return 2
+        try:
+            served = dict(zip(("provider", "model"), parse_served_model(args.served_model, args.unmetered)))
+        except ValueError as exc:
+            print("invalid --served-model:", exc, file=sys.stderr)
+            return 2
+        if (args.served_config_file is None) == (args.test_upstream is None):
+            print("--served-model needs --served-config-file (or, for a dry run, --test-upstream)", file=sys.stderr)
+            return 2
+        if args.max_requests is None:
+            args.max_requests = HARD_MAX_REQUESTS_FRONT
+        args.model = served["model"]
+    elif args.served_config_file is not None or args.unmetered is not None:
+        print("--served-config-file and --unmetered belong to --served-model", file=sys.stderr)
+        return 2
     if not args.ready_file or not args.model:
         print("--ready-file and --model are required to serve", file=sys.stderr)
         return 2
     try:
-        cap = parse_budget(args.budget_usd)
+        # A self-served model costs nothing: its ledger has no budget to spend.
+        cap = 0 if served else parse_budget(args.budget_usd)
     except ValueError as exc:
         print("invalid --budget-usd:", exc, file=sys.stderr)
         return 2
@@ -2533,7 +3116,7 @@ def main(argv=None, *, _connection_factory=None) -> int:
         print("--messages-front serves claude-* models only", file=sys.stderr)
         return 2
     if args.max_requests is not None and not 1 <= args.max_requests <= (
-            HARD_MAX_REQUESTS_FRONT if args.messages_front else HARD_MAX_REQUESTS):
+            HARD_MAX_REQUESTS_FRONT if args.messages_front or served else HARD_MAX_REQUESTS):
         print(f"invalid --max-requests: 1..{HARD_MAX_REQUESTS} ({HARD_MAX_REQUESTS_FRONT} with --messages-front)",
               file=sys.stderr)
         return 2
@@ -2543,7 +3126,7 @@ def main(argv=None, *, _connection_factory=None) -> int:
     if not 1 <= args.max_output_tokens <= HARD_MAX_OUTPUT_TOKENS:
         print("invalid --max-output-tokens", file=sys.stderr)
         return 2
-    if args.effort not in efforts_of(args.model):
+    if not served and args.effort not in efforts_of(args.model):
         print(f"invalid --effort for {args.model}: choose one of " + ", ".join(efforts_of(args.model)),
               file=sys.stderr)
         return 2
@@ -2583,8 +3166,18 @@ def main(argv=None, *, _connection_factory=None) -> int:
         # Never read, keep or forward a real key in test mode.
         for name in KEY_VARIABLES:
             os.environ.pop(name, None)
-        upstream = LoopbackTestUpstream(test_port, args.model)
+        upstream = LoopbackServedUpstream(test_port) if served else LoopbackTestUpstream(test_port, args.model)
         kind = TEST_UPSTREAM_KIND
+    elif served:
+        # A metered provider's key must not be reachable from this process.
+        for name in KEY_VARIABLES:
+            os.environ.pop(name, None)
+        try:
+            upstream = ServedUpstream(args.served_config_file, served["provider"], _connection_factory=_connection_factory)
+        except ValueError as exc:
+            print("invalid --served-config-file:", exc, file=sys.stderr)
+            return 2
+        kind = SELF_SERVED_KIND
     else:
         kind = upstream_of(args.model)
         api_key = _read_api_key(kind)
@@ -2593,7 +3186,8 @@ def main(argv=None, *, _connection_factory=None) -> int:
         del api_key
     try:
         ledger = Ledger(args.ledger, cap_microusd=cap, max_requests=args.max_requests, upstream_kind=kind,
-                        model=args.model, effort=args.effort, messages_front=args.messages_front)
+                        model=None if served else args.model, effort=None if served else args.effort,
+                        messages_front=args.messages_front, served=served)
         if forbidden is not None:
             ledger.note_forbidden(forbidden, allow_model_echo=args.allow_model_echo)
     except LedgerError as exc:
@@ -2603,7 +3197,7 @@ def main(argv=None, *, _connection_factory=None) -> int:
                       upstream=upstream, max_input_bytes=args.max_input_bytes, forbidden=forbidden,
                       allow_model_echo=args.allow_model_echo, max_output_tokens=args.max_output_tokens,
                       effort=args.effort, upstream_deadline_s=args.upstream_deadline,
-                      messages_front=args.messages_front)
+                      messages_front=args.messages_front, served_provider=served["provider"] if served else None)
     server = start_server(gateway, args.port)
     if test_port is not None and gateway.port == test_port:
         server.server_close()
@@ -2633,7 +3227,12 @@ def main(argv=None, *, _connection_factory=None) -> int:
             # the same base URL and the product sends every review call
             # there, as it built it.
             **({"tool_round_trips": "messages", "token_rates_sha256": token_rates_digest(args.model)}
-               if args.messages_front else {})})
+               if args.messages_front else {}),
+            # A self-served relay: every request is a chat completions request that may declare the
+            # platform's tools, and none is priced. The endpoint and the key are not named here.
+            **({"tool_round_trips": SERVED_TOOL_ROUND_TRIPS,
+                "served": {"provider": served["provider"], "model": served["model"], "unmetered": True}}
+               if served else {})})
         report = ledger.report()
         gateway.log({"event": "ready", "port": gateway.port, "model": args.model,
                      "cap_microusd": report["cap_microusd"],

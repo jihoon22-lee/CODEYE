@@ -682,6 +682,12 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-959 | 기본 OpenCode 설정의 한 선택·한 읽기(`instance`의 `TestDefaultOpenCodeConfigIsOneFileOneReader`, `opencode`의 `TestNativeConfigByteOrderMarkAndDisplayNames`) | `opencode.json`, 없으면 `opencode.jsonc`를 JSONC·BOM·변형(`#`)까지 같게 읽고, 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다. 표시 이름은 서식 문자를 버린다 | REQ-026 |
 | TC-960 | 지역 발견 provider ID(선택 실행 `opencode`의 `TestLiveSelectedLocalDiscoveryProvider`: `CODEYE_TEST_OPENCODE_BIN`, loopback 가짜만) | provider ID가 `ollama`·`lmstudio`·`vllm`인 항목이 두 형식 모두에서 자기 서버로만 요청하고(2.x는 생존 확인 경로 추가) 호출이 끝난다. 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 열어 두고 그 포트로 온 연결의 주체를 받은 뒤 `/proc`을 훑어 가린다. 호출의 프로세스에서 온 연결이 관찰되지 않아야 하며 쓰이는 포트는 그 부분을 건너뛴다. 곧바로 열고 닫는 연결은 놓칠 수 있어 연결 0의 증명이 아니라 최선의 관찰이다 | REQ-026 |
 | TC-961 | 거절된 기록의 사유(`review`의 `TestRefusedRecordNamesItsReason`) | 자체 검증을 통과하지 못한 기록은 `review_record_invalid`로 실패하고 쓰기 실패의 `review_record_failed`로 보고하지 않는다 | REQ-026 |
+| TC-970 | 자체 서빙 relay 선언(`test_relay_self_served.py` `DeclarationTests`) | 0600 설정 파일에서 주소·키를 호출마다 읽고, 요금이 드는 공급자·호스트와 `{env:}` 참조·공급자와 다른 `--unmetered`는 시작 전에 거절하며, 키가 인자·장부·ready 파일에 남지 않는다 | REQ-026 |
+| TC-971 | 자체 서빙 도구 왕복(`ServedRoundTripTests`, 가짜 upstream) | 도구 선언이 있는 chat completions 요청이 재구성되어 비스트리밍으로 나가고 `tool_calls`·`reasoning_content`가 JSON·SSE로 돌아오며 장부에 대화·회차·도구 수가 남고 User-Agent가 고정값(`codeye-eval-client/1`)이다 | REQ-026 |
+| TC-972 | 자체 서빙 정답 누출 차단(`ServedLeakTests`) | 도구 설명·호출 인자·도구 결과의 금지 문구가 upstream에 가기 전에 `blocked`로 남고 비용은 0이다 | REQ-026 |
+| TC-973 | 자체 서빙 upstream 불가(`ServedUnavailableTests`) | 503은 성공이 아닌 실패 회차로 남고 연속 실패 3회에 장부가 정지하며 조용한 재시도나 대체가 없다 | REQ-026 |
+| TC-974 | 자체 서빙 relay의 평가 연결(`QualityEvaluationOnServedRelayTests`, `ServedCommandTests`, `test_quality_eval.py` `DirectModelRunTests`) | 평가가 chat_tools 앞단을 받아 단가 0·`unmetered`·`relay_checks`를 기록하고 탐색 공백을 장부에서 읽으며, 요금이 드는 공급자는 직접 모드에서도 거절한다 | REQ-026 |
+| TC-975 | 자체 서빙 도구 앞단의 제품 호출(`worker/opencode`의 `TestEveryCallThroughTheSelfServedToolFront`, `executor` 시험) | 앞단을 밝힌 relay에서만 탐색 호출이 허용되고 관리 설정 모델이 `tool_call: true`이며 밝히지 않은 relay와 gpt relay는 이유를 밝혀 거절된다 | REQ-026 |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
