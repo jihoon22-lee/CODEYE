@@ -727,31 +727,80 @@ effort를 실제로 보내는 provider 종류와 보내지 않을 때 남는 한
 
 ## 저장 공간
 
-상태 디렉터리에 DB, 소스·작업 사본, 로그, 산출물이 쌓인다. `codeye status`에서 사용량을 보고 필요하면 설정의 `quota`로 새 작업에 적용할 상한을 둔다. 서비스는 하루에 한 번 30일보다 오래된 도구 출력과 노드의 작업·스냅샷 사본을 세어 관리 > 서비스의 "보존 정리"와 `codeye status`에 보인다(기본은 세기만 하고 지우지 않는다). 공간을 비워야 하면 먼저 `codeye cleanup --older-than 30d`로 대상을 확인하고, 그 목록을 지워도 될 때 `--apply`를 붙여 한 번 지운다. 주기적으로 지우는 `"retention": {"mode": "apply"}`는 기본으로 꺼져 있다. 켜면 기준보다 오래된 원시 도구 출력(보고서는 남는다)과 노드의 snapshot·작업 사본을 주기마다 되돌릴 수 없게 지운다. Go 프로젝트를 분석하는 노드는 다음 분석이 빨라지도록 프로젝트마다 Go 빌드 캐시를 남긴다. 상한은 10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값이고, 끄려면 설정의 `agent.go_build_cache.enabled`를 `false`로 둔다. 결과는 켜고 꺼도 같다. [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) [저장 영역과 상한](OPERATIONS.md#저장-영역과-상한) · [보존 정리](OPERATIONS.md#보존-정리)
+상태 디렉터리에 DB, 소스·작업 사본, 로그, 산출물이 쌓인다. `codeye status`에서 사용량을 보고, 필요하면 설정의 `quota`로 새 작업에 적용할 상한을 둔다. [저장 영역과 상한](OPERATIONS.md#저장-영역과-상한)
+
+### 오래된 파일 정리
+
+서비스는 하루에 한 번 30일보다 오래된 도구 출력과 노드의 작업·스냅샷 사본을 세어 **관리 > 서비스**의 "보존 정리"와 `codeye status`에 보인다. 기본은 세기만 하고 지우지 않는다.
+
+공간을 비워야 하면 다음 순서로 한다.
+
+1. `codeye cleanup --older-than 30d`로 지울 대상을 확인한다.
+2. 그 목록을 지워도 되면 `--apply`를 붙여 한 번 지운다.
+
+주기적으로 지우는 `"retention": {"mode": "apply"}`는 기본으로 꺼져 있다. 켜면 기준보다 오래된 원시 도구 출력과 노드의 snapshot·작업 사본을 주기마다 되돌릴 수 없게 지운다. 보고서는 남는다. [보존 정리](OPERATIONS.md#보존-정리)
+
+### Go 빌드 캐시
+
+Go 프로젝트를 분석하는 노드는 다음 분석이 빨라지도록 프로젝트마다 Go 빌드 캐시를 남긴다. 결과는 캐시를 켜고 꺼도 같다.
+
+- 상한은 10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값이다.
+- 끄려면 설정의 `agent.go_build_cache.enabled`를 `false`로 둔다.
+
+[Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)
 
 ### 로그아웃 뒤에도 실행
 
-Linux의 systemd 사용자 서비스에서 실행한다. `codeye service install`로 등록하고 `systemctl --user start codeye`로 시작한다. 로그인 링크는 `codeye open`으로 받는다. 로그아웃 뒤 유지 조건과 해제 방법은 [사용자 서비스](OPERATIONS.md#사용자-서비스)에 있다.
+Linux의 systemd 사용자 서비스로 실행한다. `codeye service install`로 등록하고 `systemctl --user start codeye`로 시작한다. 로그인 링크는 `codeye open`으로 받는다. 로그아웃 뒤 유지 조건과 해제 방법은 [사용자 서비스](OPERATIONS.md#사용자-서비스)에 있다.
 
 ## 정지
 
-`codeye stop`은 새 분석을 받지 않고 진행 중인 작업의 종료를 기다린다. 시간 안에 끝나지 않으면 취소와 정리 확인을 거친다. 마지막 줄의 `outcome`이 `recovery_required`이면 `codeye status`와 로그를 확인한다. 다음 `codeye up`은 같은 설치의 데이터를 이어서 쓴다. [정지 결과](OPERATIONS.md#stop)
+`codeye stop`은 새 분석을 받지 않고 진행 중인 작업이 끝나기를 기다린다. 시간 안에 끝나지 않으면 취소하고 정리를 확인한다.
+
+- 마지막 줄의 `outcome`이 `recovery_required`이면 `codeye status`와 로그를 확인한다.
+- 다음 `codeye up`은 같은 설치의 데이터를 이어서 쓴다.
+
+[정지 결과](OPERATIONS.md#stop)
 
 ## 백업과 복원
 
-`codeye backup`으로 DB와 확정 산출물을 한 세트로 보관한다. 복원에는 빈 상태 디렉터리와 데이터베이스가 필요하다. 새 설치에서 `codeye restore --config PATH --from DIR`로 복원하고 `codeye up --config PATH`로 시작해 새 로그인 링크를 받는다. [백업과 복원](OPERATIONS.md#백업과-복원)
+`codeye backup`은 DB와 확정 산출물을 한 세트로 보관한다.
+
+복원에는 빈 상태 디렉터리와 데이터베이스가 필요하다.
+
+1. 새 설치에서 `codeye restore --config PATH --from DIR`로 복원한다.
+2. `codeye up --config PATH`로 시작해 새 로그인 링크를 받는다.
+
+[백업과 복원](OPERATIONS.md#백업과-복원)
 
 ## 인터넷 없는 머신
 
-연결된 머신에서 배포 파일과 검증 파일을 받아 함께 옮긴다. 묶음 안 `INSTALL.md`의 검증 절차를 마친 뒤 `./codeye up --offline /절대/프로젝트/경로`를 실행한다. 한 번 지정한 오프라인 설정은 저장된다. 필요한 PostgreSQL, 분석 도구, 모델 실행기는 대상과 같은 OS/arch용으로 따로 준비한다. [폐쇄망 배포팩](OPERATIONS.md#폐쇄망-배포팩)
+1. 연결된 머신에서 배포 파일과 검증 파일을 받아 함께 옮긴다.
+2. 묶음 안 `INSTALL.md`의 검증 절차를 마친다.
+3. `./codeye up --offline /절대/프로젝트/경로`를 실행한다. 한 번 지정한 오프라인 설정은 저장된다.
+
+PostgreSQL, 분석 도구, 모델 실행기는 대상과 같은 OS/arch용으로 따로 준비한다. [폐쇄망 배포팩](OPERATIONS.md#폐쇄망-배포팩)
 
 <a id="업그레이드-설계-절차-시험-안-함"></a>
 
 ## 업그레이드
 
-이전 버전에서 쓰던 계정, 프로젝트와 보고서를 이어서 쓰려면 기존 설치를 `codeye backup`으로 백업한 뒤 같은 설정과 상태 디렉터리로 새 배포판을 시작한다. 새 배포판이 DB를 고치면(migration) 이전 배포판은 그 DB로 시작하지 않으므로, 되돌릴 때는 그 백업을 복원한다. 올리기 전과 뒤에 새 실행 파일로 `codeye report verify`를 실행하면 저장된 보고서가 모두 열리는지 읽기만 하며 확인한다. 관리형·외부 PostgreSQL별 이전 절차와 서비스 재시작 방법, v0.1.3에서 올릴 때 달라지는 것은 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)에 있다.
+이전 버전에서 쓰던 계정, 프로젝트와 보고서를 이어서 쓰려면 다음 순서로 한다.
 
-다른 머신에 노드 에이전트를 따로 두었다면 서비스(controller)를 먼저 올리고 노드를 곧이어 올린다. 이전 배포판의 노드가 맡은 분석에는 그 뒤에 더한 노드 쪽 기능(PR 변경 내용, 저장소 설정 파일, 예약 실행 생략 등)이 빠진다. 보고서에 한계 `source_excerpts_unreadable`이 보이면 노드가 서비스보다 새 배포판이라 코드 원문을 읽지 못한 것이다. 서비스를 같은 배포판으로 올린 뒤 다시 분석한다.
+1. 기존 설치를 `codeye backup`으로 백업한다.
+2. 올리기 전에 새 실행 파일로 `codeye report verify`를 실행한다. 저장된 보고서가 모두 열리는지 읽기만 하며 확인한다.
+3. 같은 설정과 상태 디렉터리로 새 배포판을 시작한다.
+4. 올린 뒤에 `codeye report verify`를 다시 실행한다.
+
+새 배포판이 DB를 고치면(migration) 이전 배포판은 그 DB로 시작하지 않는다. 되돌릴 때는 1번의 백업을 복원한다.
+
+관리형·외부 PostgreSQL별 이전 절차, 서비스 재시작 방법, v0.1.3에서 올릴 때 달라지는 것은 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)에 있다.
+
+**노드 에이전트를 다른 머신에 따로 둔 경우**
+
+- 서비스(controller)를 먼저 올리고 노드를 곧이어 올린다.
+- 이전 배포판의 노드가 맡은 분석에는 그 뒤에 더한 노드 쪽 기능(PR 변경 내용, 저장소 설정 파일, 예약 실행 생략 등)이 빠진다.
+- 보고서에 한계 `source_excerpts_unreadable`이 보이면 노드가 서비스보다 새 배포판이라 코드 원문을 읽지 못한 것이다. 서비스를 같은 배포판으로 올린 뒤 다시 분석한다.
 
 ## 문제 해결
 
