@@ -321,6 +321,22 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 6. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태. 읽기 전용 분석기가 이어진 구간은 함께 실행하고 구간이 끝난 뒤 한 번 되돌린다([분석기 동시 실행](#분석기-동시-실행)). 되돌리기는 바뀐 manifest 파일을 스냅샷에서 다시 쓰고 manifest에 없는 항목(숨김 이름·`node_modules`·`vendor`·`testdata` 제외)을 지운다. 바꾼 것이 있으면 그 task에 `workspace_restored_after_task`·`workspace_leftovers_removed`를 남긴다. 공유 구간 뒤에는 구간에서 실행한 task 모두에 `workspace_changed_in_shared_span`을 남긴다. 되돌리지 못하면 `workspace_restore_failed`를 남긴다([분석기](ANALYZERS.md#실행-규칙)).
 7. 취소·lease 상실이 없을 때만 `run_advance finalizing` → `result_manifest` artifact → `complete`.
 
+### 저장소 설정 파일 해석과 적용
+
+워커가 attempt 순서 4에서 읽는 `.codeye.yml`의 해석과 적용 규칙이다. 사용자 안내는 [사용 안내서](GUIDE.md#저장소-설정-파일codeyeyml), 보고서에 남는 기록은 [저장소 설정](REPORT.md#저장소-설정)에 있다. 결정 기록은 A114다. 코드: [`internal/reposettings`](../internal/reposettings).
+
+- **읽는 파일.** 저장소 루트의 `.codeye.yml` 하나다. 하위 디렉터리·submodule 안의 같은 이름은 읽지 않고 보고서에 `ignored_files`로 남긴다. 키는 `version`(필수, 하나뿐인 판 `"1"`), `exclude`, `include`, `disable_rules`다. 모르는 키는 따르지 않고 `rejected`에 `unknown_key`로 남긴다. 도구 경로·명령·인자, 모델·effort·예산, 제한시간, 노드·풀, 네트워크·의존성 원천, 비밀정보 분석, 보고서 형식, 심각도 바꾸기, 경로별 규칙, 다른 파일 포함, 환경변수 치환을 정하는 키는 없다.
+- **YAML 부분집합.** 직접 해석한다. 블록 매핑·블록 목록·일반/따옴표 스칼라·주석·빈 목록 `[]`만 받는다. anchor·alias, tag, merge key, 여러 문서(`---`·`...`), flow 매핑, 블록 스칼라(`|`·`>`), 탭 들여쓰기, 큰따옴표의 `\"`·`\\` 밖 escape는 파일 전체를 `unsupported_syntax`로 거절한다. 파일 64 KiB와 스칼라 256바이트를 넘으면 `too_large`, 깊이 4는 `too_deep`, 노드 1,000개는 `too_many_entries`, UTF-8이 아니거나 NUL이 있으면 `not_utf8`이다. 그 밖의 파일 전체 거절 사유는 `syntax_error`, `duplicate_key`, `not_a_mapping`, `version_missing`, `unsupported_version`, `not_regular_file`, `unreadable`이다.
+- **패턴.** `exclude` 항목은 저장소 루트 기준 `/` 경로이고 특별한 것은 `*`(한 구성 요소 안), `?`(한 글자), 구성 요소 전체의 `**`(0개 이상의 구성 요소)뿐이다. 문자 집합, 중괄호, `!` 부정, 역슬래시, 정규식은 없다. 절대 경로, `.`·`..` 구성 요소, 빈 구성 요소, 제어 문자는 그 항목만 거절한다. 끝의 `/`는 디렉터리만 뜻한다. 패턴이 경로 자체나 그 조상 디렉터리에 맞으면 제외다(`gen`과 `gen/`은 `gen/` 아래 모두). 패턴은 늘 루트에 고정되므로 어느 깊이든 맞추려면 `**/`를 쓴다. 설정 파일 자신은 어떤 패턴으로도 제외되지 않는다.
+- **패턴의 비용 한도.** 사용자 저장소가 controller CPU를 오래 쓰지 못하게 한다. 패턴은 100개, 구성 요소 16개, `**` 4개까지다. 와일드카드가 든 구성 요소는 63글자·`*` 8개까지이고 비트 병렬 자동기계로 구성 요소를 한 번 읽어 맞추므로 되돌아가기가 없다. 한 패턴의 비용은 `**`마다, 와일드카드 구성 요소마다, `**` 뒤의 구성 요소마다 1이고(`**/*_test.go`는 3, `gen/**`는 1, `docs/`는 0), 받아들인 패턴의 비용 합은 64까지다. 넘는 패턴은 그 항목만 `pattern_budget_exceeded`로 거절한다. 그래서 경로 하나를 맞추는 일은 경로 길이의 고정 배수를 넘지 않고(시험이 일의 양을 센다), 워커와 생성기는 경로마다 결과를 기억해 한 run·한 보고서 생성에서 경로를 한 번만 맞춘다. 16MiB인 스냅샷 manifest의 최악은 생성기 한 번에 수 초다.
+- **`include`.** glob이 아닌 경로 목록(run 범위 `paths`와 같은 검사, 100개)이다. run 범위와 겹치는 부분으로 실제 범위를 좁힌다(요청이 `full`이면 `include`가, `paths`면 겹치는 경로가 범위다). 겹치는 것이 없으면 적용하지 않고 `include_outside_run_scope`로 거절한다. 사람이 고른 범위가 저장소 파일보다 앞선다. 이 범위는 run 범위 `paths`와 같은 길로 탐색·의존성 받기·기존 테스트·분석기 계획·모델 검토에 간다.
+- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. 모델 검토는 제외 경로 파일을 읽지 않고 그 관찰도 해석 요청에 싣지 않는다([모델 검토](REVIEW.md)). 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
+- **비밀정보는 설정 밖이다.** 비밀정보 분석기는 요청한 run 범위 전체를 읽고(`include`도 적용하지 않는다) 그 관찰은 제외 경로에 있어도 걸러지지 않는다. 그 규칙은 끌 수 없다(`secrets_not_disableable`). 비밀정보 결과로 모델 입력에서 뺀 파일은 그대로 빠지고, 설정은 모델이 읽을 파일을 줄이기만 한다.
+- **PR 실행.** head 스냅샷이 아니라 고정한 base 커밋의 파일을 쓴다. 읽는 것은 base 커밋의 그 한 파일뿐이다(위 attempt 순서 4). base에 파일이 없으면 설정 없음이고, base를 읽지 못하면 head를 믿지 않고 설정 없이 분석하며 `repository_settings_unavailable`을 남긴다. head의 파일이 base와 다르면 보고서가 그 사실과 두 digest를 보이고 바뀐 설정 파일은 다른 변경 파일처럼 검토 대상이다.
+- **우선순위.** 프로젝트 스위치(`analysis.ignore_repository_settings`) → run 요청 범위 → 파일이다. 파일은 스위치와 요청을 넓히지 못한다. 스위치는 켤 때만 작업 필드로 실리므로 꺼진 값은 JSON에 없어 기존 digest가 바뀌지 않는다.
+- **생략 판단과의 관계.** 브랜치·로컬 run의 설정 파일은 스냅샷 파일이라 소스 내용 digest에 들고, 해석 규칙은 워커 실행 파일 digest에, 프로젝트 스위치와 controller의 표지(`repository_settings`)는 작업 필드로 분석 환경 digest에 든다. PR run은 생략하지 않는다. 한계 `repository_settings_excluded_files`·`repository_settings_rules_disabled`·`repository_settings_rejected`는 같은 소스에서 되풀이되므로 기준 보고서에 있어도 되고 `repository_settings_unavailable`은 아니다.
+- **모델 요청.** 파일이 없거나, 프로젝트가 무시하거나, 거절되거나, 적용할 항목이 하나도 없으면 작업에 설정을 싣지 않으므로 모델 요청은 설정이 없을 때와 바이트까지 같다. 적용할 항목이 있어도 어느 파일·관찰에도 맞지 않으면 마찬가지다(TC-769). 검토 지침은 이 사실을 모델에게 말하지 않는다. 제외 파일은 그 run의 검토 입력에 없을 뿐이다.
+
 ### 분석기 동시 실행
 
 한 attempt의 task는 계획 순서대로 하나씩 실행하는 것이 기본이다. 예외는 둘이다. 검토 쌍은 `--review-parallel`로 함께 실행하고([호출 상한과 승인](REVIEW.md#호출-상한과-승인)), 읽기 전용 분석기는 attempt의 분석기 슬롯(`--analyzer-slots`) 안에서 함께 실행한다.
