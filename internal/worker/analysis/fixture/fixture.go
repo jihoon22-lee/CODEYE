@@ -7,9 +7,9 @@
 // Mode is the first line of "codeye-fixture-mode" at the snapshot root:
 // succeed (default) | fail | partial | sleep | pause | unsupported |
 // optional; for pause the second line is the number of seconds to work.
-// optional succeeds like succeed with its task not required: the fixture
-// writes no analysis record, so a required task leaves the report partial
-// with analysis_artifact_missing, which is never a skip basis (A97). Linux only
+// optional succeeds with its task not required: the fixture writes no
+// analysis record, so a required task leaves the report partial with
+// analysis_artifact_missing, which is never a skip basis (A97). Linux only
 // (/bin/sh). No network, no user-provided strings reach a shell.
 package fixture
 

@@ -10,8 +10,7 @@
 // scratch gives the files Opengrep scanned and the files it could not fully
 // analyze. Nothing reaches the network: the rule files are local, no
 // registry or "auto" configuration is named, the environment is explicit and
-// Opengrep 2.0 has no metrics or version-check switch (measured with a
-// system call trace, docs/ANALYZERS.md).
+// Opengrep 2.0 has no metrics or version-check switch (docs/ANALYZERS.md).
 package opengrep
 
 import (
