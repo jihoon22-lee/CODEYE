@@ -169,6 +169,12 @@ func TestManagedOpenCodeListsRegisteredModels(t *testing.T) {
 	if bad, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/Local LLM "}); !errors.Is(err, httpapi.ErrOpenCodeValidation) || bad.Reason != "model_name_invalid" {
 		t.Fatalf("an invalid name: %#v, %v", bad, err)
 	}
+	// A name shaped like a credential is refused as well: a call record would
+	// refuse it, so saving it would end every review.
+	credential := "s" + "k-" + "proj-abc123def456"
+	if bad, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/vendor/" + credential}); !errors.Is(err, httpapi.ErrOpenCodeValidation) || bad.Reason != "model_name_invalid" {
+		t.Fatalf("a credential-shaped name: %#v, %v", bad, err)
+	}
 	// A file that cannot be read says so; it lists nothing.
 	if _, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: filepath.Join(home, "absent.json")}); err == nil {
 		t.Fatal("saved a file that does not exist")
