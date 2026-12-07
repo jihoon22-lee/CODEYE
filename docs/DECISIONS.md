@@ -886,26 +886,41 @@ A76의 2~4(도구 반복의 비용·계약·단계 상한)는 A85가 대신한�
 
 ## 품질 평가
 
-**A30 — 품질 평가 runner.** (기록 2026-11-19) REQ-006/011/013/027, NFR-010과 TC-120~122에 대해 다음을 확정한다.
+**A30 — 품질 평가 runner.** (기록 2026-11-19) REQ-006/011/013/027, NFR-010과 TC-120~122에 대해 정답 차단은 모델로 가는 모든 텍스트가 지나는 relay에서 하고 일치한 요청은 고치지 않고 막으며, 예산의 보장은 relay의 예약·상한이고 runner의 계획은 사전 거절이며, 지표의 분모는 사람이 판정한 단위로 한다.
 
-1. 정답 차단은 모델로 가는 모든 텍스트가 지나는 relay에서 한다. runner가 제출 전에 입력을 검사하는 안은 agent와 OpenCode가 실제로 만든 프롬프트를 볼 수 없어 채택하지 않았다. 일치한 요청은 가리거나 고쳐 보내지 않고 막는다. 가리면 실험 입력이 바뀌기 때문이다. 막힌 사례는 무효로 빼고 차단 수를 따로 보고한다. 모델이 앞 역할에서 쓴 표현이 다음 역할 입력에 들어가는 경우도 기본값은 막는 것이다. 다만 결함을 맞힌 사례일수록 막혀 recall이 낮게 치우치므로, relay가 직접 돌려준 답의 ID만 예외로 하는 `--allow-model-echo`를 선택 옵션으로 두고 runner가 사례 단위로 다시 확인한다. 방식은 manifest와 채점 결과에 남는다. 목록은 라벨 문구 중 입력과 명시한 허용 텍스트(지침·도구 진단·역할 계약 envelope)에 없는 것만 담는다. 허용 텍스트는 자동으로 더하지 않고 SHA-256을 남긴다.
-2. dry run은 relay의 명시적 `--test-upstream`(loopback만)과 가짜 upstream으로 한다. 환경변수나 기본값 변경은 두지 않았다. 시험 장부는 header에 표시되어 실제 장부와 서로 거부한다.
-3. holdout 재사용은 막지 않고 표시한다. 같은 팩 id에 다른 digest의 실제 실행이 먼저 있으면 `holdout_seen_by_prior_revision`이고, 이 표시가 있는 batch를 포함한 비교는 독립 비교가 아니다. dry run은 본 것으로 세지 않는다.
-4. 예산은 relay의 예약·상한이 보장한다. runner의 계획은 그 위의 사전 거절이다. 상한 추정은 팩의 모든 역할이 변형마다 호출되고 형식 복구 10%와 여유 1.5배가 붙는다고 본다. 사례별 장부 귀속을 위해 review 조건은 사례를 하나씩 실행한다.
-5. 지표 분모는 사람이 판정한 단위이고 미판정 수를 함께 낸다. 위치 자동 대조는 판정이 아닌 구조 지표다. 비용·시간과 정확도는 한 점수로 합치지 않는다. 보고서 읽기는 사람의 답이 있을 때만 측정하고 모델로 흉내 내지 않는다.
-6. 평가 중 `validate_bundle.check_report`와 제품의 보고서 검증이 두 군데 어긋난 것을 발견했다. 검사기는 원시 관찰 stream을 stdout만 받았지만 제품은 stdout·stderr를 모두 허용하고 cppcheck는 stderr에 쓴다. 검사기는 기록된 규칙 문맥에 설정 경로와 digest를 모두 요구했지만 제품은 digest만 요구하고 도구가 읽은 파일이 없으면 경로를 생략한다(비밀값 팩). 둘 다 검사기를 제품 계약에 맞췄다.
-7. 검토 결과는 task 상태로 분류한다. 비밀값 선별이 실패해 검토 역할이 `skipped_policy`(`secret_screen_failed`)이면 정책 결과로 따로 세고 모델 실패로 세지 않는다. 보고서의 `llm_exposed_files`는 수만 주고 README 같은 문서 발췌도 세므로 코드 노출의 지표로 쓰지 않는다(`model_saw_snapshot_files`). 코드 노출은 보존한 검토 기록의 근거 목록(경로·종류)에서 낸다(`model_saw_code`, `labelled_file_in_investigate`). 기록은 review input의 근거 목록을 담으므로 요청 dump가 없는 유료 batch에서도 계산되고, dry run 변형에서 요청 dump와 같음을 확인했다.
+- 근거:
+  - 입력을 제출 전에 runner가 검사하면 agent와 OpenCode가 실제로 만든 프롬프트를 볼 수 없다. 그래서 relay에서 막는다.
+  - 일치한 요청을 가리거나 고쳐 보내면 실험 입력이 바뀐다. 막힌 사례는 무효로 빼고 차단 수를 따로 보고한다. 모델이 앞 역할에서 쓴 표현이 다음 역할 입력에 들어가는 경우도 기본값은 막는 것이다.
+  - 결함을 맞힌 사례일수록 막혀 recall이 낮게 치우치므로, relay가 직접 돌려준 답의 ID만 예외로 하는 `--allow-model-echo`를 선택 옵션으로 두고 runner가 사례 단위로 다시 확인한다. 방식은 manifest와 채점 결과에 남는다.
+  - dry run은 relay의 명시적 `--test-upstream`(loopback만)과 가짜 upstream으로 한다. 환경변수나 기본값 변경은 두지 않았고, 시험 장부는 header에 표시되어 실제 장부와 서로 거부한다.
+  - 사례별 장부 귀속을 위해 review 조건은 사례를 하나씩 실행한다. 상한 추정은 팩의 모든 역할이 변형마다 호출되고 형식 복구 10%와 여유 1.5배가 붙는다고 본다.
+  - 지표 분모는 사람이 판정한 단위이고 미판정 수를 함께 낸다. 위치 자동 대조는 판정이 아닌 구조 지표다. 비용·시간과 정확도는 한 점수로 합치지 않는다.
+  - 비밀값 선별 실패로 `skipped_policy`가 된 검토 역할은 정책 결과로 따로 세고 모델 실패로 세지 않는다. 보고서의 `llm_exposed_files`는 수만 주고 README 같은 문서 발췌도 세므로 코드 노출의 지표로 쓰지 않고, 코드 노출은 보존한 검토 기록의 근거 목록(경로·종류)에서 낸다.
+  - 평가 검사기(`scripts/bundle_checks/report.py`의 `check_report`)는 제품의 보고서 검증과 같은 계약을 쓴다. 원시 관찰 stream은 stdout·stderr를 모두 허용하고(cppcheck는 stderr에 쓴다), 기록된 규칙 문맥은 digest만 요구한다.
+- 대안:
+  - runner의 제출 전 검사, 일치한 요청을 가려 보내는 안: 위 이유로 택하지 않았다.
+  - holdout 재사용을 막는 안: 막지 않고 표시한다. 같은 팩 id에 다른 digest의 실제 실행이 먼저 있으면 `holdout_seen_by_prior_revision`이 붙고, 그 batch를 포함한 비교는 독립 비교가 아니다. dry run은 본 것으로 세지 않는다.
+  - 보고서 읽기를 모델로 흉내 내는 안: 사람의 답이 있을 때만 측정한다.
+- 한계:
+  - 사전 거절은 보장이 아니다. 지출의 보장은 relay의 예약·상한이다.
+  - 정답 차단 목록은 라벨 문구 중 입력과 명시한 허용 텍스트(지침·도구 진단·역할 계약 envelope)에 없는 것만 담는다.
+- 자세한 동작: [정답 차단](EVALUATION.md#정답-차단) · [holdout 등록부](EVALUATION.md#holdout-등록부) · [표본과 예산](EVALUATION.md#표본과-예산) · [지표와 분모](EVALUATION.md#지표와-분모)
 
-[평가](EVALUATION.md)
+**A79 — 예산 relay의 두 번째 고정 upstream은 Anthropic Messages API다.** (기록 2026-11-30) REQ-027, NFR-010과 TC-79·TC-121·TC-182에 대해 `--model`이 upstream을 정한다. `gpt-*`는 OpenAI Responses API, `claude-opus-5-5`·`claude-sonnet-5-5`는 `https://api.anthropic.com/v1/messages`(`anthropic-version: 2023-06-01`)로 가고, A30의 relay 보장은 두 upstream에 모두 그대로다. 소유자가 Claude로 하는 유료 평가 실행에 예산을 주었다.
 
-**A79 — 예산 relay의 두 번째 고정 upstream은 Anthropic Messages API다.** (기록 2026-11-30) REQ-027, NFR-010과 TC-79·TC-121·TC-182에 대해 다음을 확정한다. 소유자가 Claude로 하는 유료 평가 실행에 예산을 주었다. A30의 relay 보장은 두 upstream에 모두 그대로다.
-
-1. **모델이 upstream을 정한다.** `--model`의 `gpt-*` 모델은 이전처럼 `https://api.openai.com/v1/responses`, `claude-opus-5-5`·`claude-sonnet-5-5`는 `https://api.anthropic.com/v1/messages`(`anthropic-version: 2023-06-01`)로 간다. 둘 다 `http.client`로 직접 연결하고 프록시·redirect·재시도가 없다. 대상을 바꾸는 환경변수나 옵션은 두지 않았다. 키는 `ANTHROPIC_API_KEY`, 없으면 `CLAUDE_API_KEY`에서 한 번 읽고 두 변수를 모두 환경에서 지운다.
-2. **SDK를 쓰지 않는다.** `anthropic` 패키지는 쓰지 않았다. relay는 의존성 없는 표준 라이브러리 도구이고, 프로젝트는 조용한 외부 다운로드를 금지한다. SDK의 자동 재시도는 relay의 "재시도 없음"과도 맞지 않는다.
-3. **모델이 바뀌는 길을 두지 않는다.** payload는 `model`, `max_tokens`(relay 출력 상한), `system`, 역할이 번갈아 오는 `messages`, `output_config.effort`만 담는다. `fallbacks`, sampling, 도구, `cache_control`, assistant prefill은 보내지 않는다. `thinking`은 비워 둔다(이 모델들에서 adaptive이고, Opus 5.5에서 `disabled`는 400이다). `refusal`과 `end_turn`·`max_tokens`가 아닌 완료 사유는 실패(예약 전액 차감, 재시도되지 않는 424)이고 장부에는 완료 사유와 `stop_details.category`만 남긴다. 다른 모델 이름의 응답은 정지다.
-4. **effort는 명시한다.** 기본 effort가 모델마다 다르므로(Opus 5.5 `medium`, Sonnet 5.5 `high`) 항상 보낸다. 클라이언트의 `reasoning_effort`(`low`~`max`)를 옮기고, 없으면 OpenAI 경로가 고정한 `low`를 쓴다. 장부 `reserve`의 `effort_source`가 클라이언트 값(`client`)인지 기본값(`default`)인지 남긴다. 제품의 relay 프로필은 effort를 정하지 않고, OpenCode 1.19.6이 relay에 보낸 Claude 요청은 그 필드를 담지 않았다(가짜 upstream dry run의 `effort_source: default`). OpenAI payload는 바뀌지 않았다.
-5. **장부는 upstream과 Claude 모델에 묶인다.** Claude 장부의 header는 모델과 그 단가(Opus 5.5 입력 4·출력 20, Sonnet 5.5 입력 2·출력 10 microUSD/token)를 적고 다른 모델의 relay를 거부한다. OpenAI 장부의 header는 이전과 같아 기존 장부가 그대로 열리고 OpenAI 모델끼리 공유한다. 시험 장부도 Claude 모델이면 그 모델에 묶인다. runner의 계획·사전 거절·실행 중 예비금 확인은 장부 header의 단가를 쓴다. Claude 입력 단가는 기본 입력 단가다. relay가 `cache_control`을 보내지 않아 캐시 쓰기가 없기 때문이고, 그래도 보고된 캐시 토큰은 입력 토큰으로 같은 단가에 센다.
-6. **제품 쪽 변경은 허용 목록 하나다.** 제품은 relay 모델을 `executor.MeteredModel`로 확인했고 이 목록이 `gpt-*`만 담았다. 두 Claude 모델을 더했다. relay 프로필(`OPENCODE_CONFIG_CONTENT`)의 모양은 그대로다.
+- 근거:
+  - 대상은 고정이고 `http.client`로 직접 연결하며 프록시·redirect·재시도가 없다. 대상을 바꾸는 환경변수나 옵션은 없다. 키는 `ANTHROPIC_API_KEY`(없으면 `CLAUDE_API_KEY`)에서 한 번 읽고 두 변수를 환경에서 지운다.
+  - payload는 모델이 조용히 바뀌는 길을 두지 않는다. `fallbacks`, sampling, 도구, `cache_control`, assistant prefill은 보내지 않고, `refusal`과 `end_turn`·`max_tokens`가 아닌 완료 사유는 실패(예약 전액, 재시도되지 않는 424)이며, 다른 모델 이름의 응답은 정지다.
+  - 기본 effort가 모델마다 달라(Opus 5.5 `medium`, Sonnet 5.5 `high`) chat completions 경로는 effort를 항상 보내고 장부 `reserve`의 `effort_source`에 출처(`client`·`default`)를 남긴다.
+  - Claude 장부의 header는 모델과 그 단가를 적고 다른 모델의 relay를 거부한다. OpenAI 장부의 header는 이전과 같아 기존 장부가 그대로 열린다. runner의 계획·사전 거절·예비금 확인은 장부 header의 단가를 쓴다.
+  - 제품 쪽 변경은 relay 모델 허용 목록(`executor.MeteredModel`)에 두 Claude 모델을 더한 것뿐이다. relay 프로필(`OPENCODE_CONFIG_CONTENT`)의 모양은 그대로다.
+- 대안:
+  - 공급자 SDK(`anthropic` 패키지) 사용: relay는 의존성 없는 표준 라이브러리 도구여야 하고, 프로젝트는 조용한 외부 다운로드를 금지하며, SDK의 자동 재시도는 relay의 "재시도 없음"과 맞지 않는다.
+  - `thinking`을 보내 끄는 안: 이 모델들에서 adaptive이고 Opus 5.5에서 `disabled`는 400이라 비워 둔다.
+- 한계:
+  - A82가 effort를 요청마다 옮기도록 바꿨고(클라이언트의 `reasoning_effort`가 우선), A86의 Messages 앞단은 캐시 쓰기 단가를 포함한 종류별 단가로 예약·정산한다. 이 결정의 단일 입력 단가는 앞단을 쓰지 않는 chat completions 경로의 것이다.
+  - 그 경로는 `cache_control`을 보내지 않아 캐시 쓰기가 없으므로 입력 단가로 세고, 보고된 캐시 토큰도 입력 토큰으로 같은 단가에 센다.
+- 자세한 동작: [상위 요청](EVALUATION.md#상위-요청) · [장부와 차감](EVALUATION.md#장부와-차감) · [키 취급](EVALUATION.md#키-취급)
 
 **A80 — 코드 펜스 하나로 감싼 완전한 JSON 답은 펜스를 벗겨 읽고 흔적을 남기지 않는다.** (기록 2026-11-30) REQ-010·011, NFR-007과 TC-352에 대해 다음을 확정한다. 모델은 "JSON 객체 하나"를 요구받아도 답을 ` ```json ` 블록으로 감싸는 일이 잦고, 이런 답은 JSON이 아니라고 거부되어 `output_not_json` 재시도(역할당 호출 한 번)를 쓰고 역할을 실패시킬 수 있었다.
 
@@ -915,69 +930,100 @@ A76의 2~4(도구 반복의 비용·계약·단계 상한)는 A85가 대신한�
 4. **흔적은 남기지 않는다.** `review_output_degraded`와 호출의 `output_errors`는 플랫폼이 항목을 고치거나 뺀 형식 오류의 흔적이다. 펜스는 내용을 바꾸지 않고 답은 완전하며 이후 검사를 모두 거치므로 사용자가 알아야 할 한계가 없다. 한계를 남기면 모든 보고서에 소음이 되고, `output_errors`에 새 코드를 두면 분류표와 기록 규칙을 바꾸게 된다. 기록 schema는 그대로다. 펜스가 얼마나 흔한지는 기록에서 알 수 없다. 필요해지면 호출 수준의 표지를 기록 schema 변경으로 더한다.
 5. **한계.** 설명 문장과 함께 JSON을 준 답은 여전히 재시도한다. 검토 지침은 바꾸지 않았다.
 
-**A81 — 역할별 추론 effort·모델·출력 상한·제한시간은 정하지 않으면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-026·027, NFR-010과 TC-355·TC-356에 대해 다음을 확정한다. 소유자는 한 커밋에서 세 가지(지금 동작, 역할별 effort, 역할별 effort와 모델 직접 읽기)를 재기로 했다. 그래서 새 설정은 모두 기본값에서 지금 요청을 바이트 단위로 바꾸지 않아야 한다.
+**A81 — 역할별 추론 effort·모델·출력 상한·제한시간은 정하지 않으면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-026·027, NFR-010과 TC-355·TC-356에 대해 `agent.model.effort`(모든 검토 호출)와 `agent.model.roles.<역할>`(`effort`·`model`·`output_tokens`·`timeout_seconds`)을 두되, 기본값에서는 요청을 바이트 단위로 바꾸지 않는다. 역할 출력 상한은 호출의 상한일 뿐 답의 크기를 바꾸지 않고, 역할 모델은 같은 provider만 받으며, effort는 provider별로 확인한 모델 `options`로만 보낸다. 출력 상한의 범위와 자동 상한·제한시간은 A92가 바꿨고(범위 1,536~65,536, Claude 모델의 `xhigh`·`max` 호출은 상한을 정하지 않으면 64,000), 분리는 그대로다.
 
-1. **모양.** `agent.model.effort`(모든 검토 호출)와 `agent.model.roles.<역할>`(`effort`·`model`·`output_tokens`·`timeout_seconds`)를 두고, 직접 시작한 에이전트는 `--model-effort`·`--model-roles JSON`, 워커는 Hello `model_effort`·`model_roles`로 받는다. 역할은 지침 팩의 모델 역할 여덟이다. 연결 확인(`probe`)은 역할 설정을 받지 않고 모든 호출의 effort만 받는다(공급자가 그 값을 받는지 확인하는 몫, 소유자 확정). 모든 호출의 effort나 역할 모델이 바뀌면 연결 확인 기록이 낡은 것으로 보고 다시 확인한다. 둘 다 없으면 이전 기록의 fingerprint 그대로다.
-2. **전송은 모델 `options`다.** `--variant`는 OpenCode 목록에 없는 모델에서 아무것도 하지 않았고 목록의 Claude 모델에서는 thinking 표시도 바꿨다. 옵션 이름은 SDK 패키지별로 가짜 upstream에서 확인한 것만 쓴다(`@ai-sdk/openai`·`@ai-sdk/openai-compatible`은 `reasoningEffort`, `@ai-sdk/anthropic`은 `effort`). 확인하지 않은 패키지와 키 없는 모델에는 보내지 않고 `model_setting_not_applied`를 남긴다. 짐작한 키를 보내면 공급자가 조용히 무시하거나 거부하는데, 어느 쪽인지 기록에서 알 수 없다. 운영자 OpenCode 설정의 모델 `options`는 지금처럼 옮기지 않는다(옮기면 기본값에서도 요청이 바뀐다).
-3. **출력 상한은 호출의 상한이고 답의 크기는 그대로다.** 역할의 `output_tokens`는 모델 출력 한도(추론과 답)로 선언하고, 서술 길이와 후보 수는 계속 `review_output_tokens`가 정한다. effort를 올리며 출력 상한을 올렸을 때 답 요구까지 커지면 늘린 몫을 답이 다시 쓰고, effort 비교에 지침 변화가 섞인다. 선언하지 않으면 지금 상한이다(relay는 출력 토큰 예산, 그 밖에는 OpenCode 목록 값). effort를 정해도 상한과 제한시간을 자동으로 올리지 않는다. 역할 출력 상한은 1,536~32,000만 받는다. OpenCode 1.19.6은 모델과 무관하게 선언값과 32,000 중 작은 값을 보내므로(`OUTPUT_TOKEN_MAX`), 그 위의 값은 설정·예약·추정과 실제로 보낸 값을 어긋나게 할 뿐이다. 소유자가 이 분리(역할 상한은 호출 한도만, 답의 크기는 그대로)를 확정했다. (A92가 범위와 자동 상한·제한시간 부분을 바꿨다: 범위는 1,536~65,536이고 OpenCode의 최대값을 그 호출에만 올려 보내며, Claude 모델의 `xhigh`·`max` 호출은 상한을 정하지 않으면 64,000이다. 분리는 그대로다.)
-4. **역할 모델은 같은 provider다.** 키 파일 하나와 relay 하나는 provider·모델 하나를 낸다. 다른 provider나 relay가 내지 않는 모델은 설정 오류로 모델 전체를 쓰지 않으며, 다른 곳으로 보내지 않는다. 소유자가 같은 provider만 받는 것으로 확정했다. 이 오류는 사유 `model_settings_invalid`와 역할·규칙을 적은 문장으로 `codeye up`·`codeye start`·`codeye model probe`·`GET /admin/opencode`가 보이고, 직접 시작한 에이전트는 시작할 때 사용법 오류로 끝난다(호출마다 `model_not_configured`로 실패하지 않게).
-5. **기록.** 호출 기록과 보고서 호출 목록은 실제로 보낸 effort만 `effort`에 싣는다. 보내지 않았으면 필드가 없어 이전 기록·보고서와 바이트가 같다. 기록 schema 버전과 보고서 생성기 버전은 올리지 않았다(소유자 확정). 이전 decoder와 생성기는 이 필드가 있는 기록을 받지 않았으므로(엄격 decode) 같은 입력이 다른 보고서가 되는 경우가 없다(생성기 버전 규칙, `internal/report/types.go`).
-6. **화면.** 설정 파일에서만 바꾼다. `codeye model probe`·`codeye up`이 보이고 `GET /admin/opencode`가 읽기 전용으로 싣는다. 웹 편집은 이번에 만들지 않았다.
+- 근거:
+  - 소유자가 한 커밋에서 세 가지(지금 동작, 역할별 effort, 역할별 effort와 직접 읽기)를 재기로 했으므로 새 설정은 기본값에서 지금 요청을 바꾸지 않아야 한다.
+  - `--variant`는 OpenCode 목록에 없는 모델에서 아무것도 하지 않았고 목록의 Claude 모델에서는 thinking 표시도 바꿨다. 그래서 effort는 모델 `options`로 보내고, 옵션 이름은 SDK 패키지별로 가짜 upstream에서 확인한 것만 쓴다.
+  - 확인하지 않은 패키지와 키 없는 모델에는 보내지 않고 `model_setting_not_applied`를 남긴다. 짐작한 키는 공급자가 조용히 무시하거나 거부하는데 기록에서 어느 쪽인지 알 수 없다.
+  - 운영자 OpenCode 설정의 모델 `options`는 옮기지 않는다. 옮기면 기본값에서도 요청이 바뀐다.
+  - 역할의 `output_tokens`는 추론과 답을 합친 출력 한도이고 서술 길이와 후보 수는 계속 `review_output_tokens`가 정한다(소유자 확정). effort와 함께 답 요구까지 커지면 늘린 몫을 답이 다시 쓰고 effort 비교에 지침 변화가 섞인다.
+  - 키 파일 하나와 relay 하나는 provider·모델 하나를 낸다. 다른 provider나 relay가 내지 않는 역할 모델은 설정 오류(`model_settings_invalid`)로 모델 전체를 쓰지 않고 다른 곳으로 보내지 않는다(소유자 확정). 호출마다 `model_not_configured`로 실패하는 대신 시작할 때 사유를 보인다.
+  - 호출 기록과 보고서는 실제로 보낸 effort만 싣는다. 보내지 않으면 필드가 없어 이전과 바이트가 같고, 이전 decoder와 생성기는 이 필드가 있는 기록을 받지 않았으므로(엄격 decode) 같은 입력이 다른 보고서가 되지 않는다. 그래서 schema 버전과 생성기 버전은 올리지 않았다(소유자 확정).
+  - 연결 확인(`probe`)은 역할 설정을 받지 않고 모든 호출의 effort만 받는다. 공급자가 그 값을 받는지 확인하는 몫이다(소유자 확정).
+- 대안:
+  - `--variant`로 effort를 보내는 안, 확인하지 않은 패키지에 짐작한 옵션을 보내는 안: 위 이유로 택하지 않았다.
+  - effort를 정할 때 출력 상한과 제한시간을 자동으로 올리는 안: 이 결정은 올리지 않았고 A92가 높은 effort의 Claude 호출에 한해 바꿨다.
+  - 다른 provider의 역할 모델을 받는 안: 소유자가 같은 provider만 받기로 확정했다.
+- 한계:
+  - 어떤 effort 값을 받는지는 공급자가 판단하고 CODEYE는 확인하지 않는다. OpenCode가 값을 그대로 옮기는 것만 확인했고 실제 공급자 API가 각 값을 받는지는 확인하지 않았다.
+  - 설정은 설정 파일에서만 바꾼다. 웹 편집은 만들지 않았다.
+- 자세한 동작: [역할별 모델 설정](REVIEW.md#역할별-모델-설정)(필드 표, 전송 표, 출력 상한, 제한시간, 기록, 확인 화면)
 
-[검토](REVIEW.md#역할별-모델-설정)
+**A82 — 평가 relay는 요청마다 제품의 effort를 옮기고, runner의 상한은 capture dry run이 기록한 계획 호출을 쓴다.** (기록 2026-12-01) REQ-027, NFR-010과 TC-357에 대해 A30·A79를 고쳐 relay가 두 경로 모두 클라이언트의 `reasoning_effort`를 옮기고 모델의 상위가 받지 않는 값은 예약 전에 400으로 거부하며, runner가 slice가 계획된 변형의 사전 거절 상한을 같은 표본의 capture dry run이 기록한 호출 수로 정하게 한다. A86이 직접 읽는 변형의 사전 거절을 기대값 × 3과 가장 큰 한 회차 입장 기준으로 바꿨다. 직접 읽지 않는 실행의 규칙은 그대로다.
 
-**A82 — 평가 relay는 요청마다 제품의 effort를 옮기고, runner의 상한은 capture dry run이 기록한 계획 호출을 쓴다.** (기록 2026-12-01) REQ-027, NFR-010과 TC-357에 대해 A30·A79를 다음과 같이 고친다.
+- 근거:
+  - 이전에는 OpenAI 경로가 클라이언트의 effort를 버리고 `--effort`로 고정했다. 역할별 effort를 재려면 요청마다 옮겨야 한다. 장부 header의 effort는 effort를 이름 대지 않은 요청의 기본값이 되고, 기본값이 다른 장부는 이전처럼 거부한다(소유자 확정).
+  - 예약은 effort와 무관하게 그 요청의 출력 상한을 최악 단가로 잡는다. effort가 섞여도 장부 하나의 상한과 예약 규칙은 바뀌지 않는다. relay의 `--max-output-tokens`보다 큰 상한을 보낸 요청은 이전처럼 낮추되 요청한 값을 `output_cap_requested`로 남겨 잘림을 effort 탓으로 잘못 읽지 않게 한다.
+  - 거부한 effort 요청은 장부에 `rejected`로 남아 runner가 그 변형을 `effort_refused`로 결과에서 뺀다. relay 모델이 받지 않는 effort나 relay보다 큰 역할 출력 상한이 설정에 있으면 runner는 시작하지 않는다.
+  - relay의 `--upstream-deadline`은 모든 역할의 실효 제한시간과 같아야 한다. 더 길면 클라이언트가 버린 답을 relay가 기다리며 비용을 치르고 다음 요청을 막으며, 더 짧으면 클라이언트가 기다리는 느린 호출을 끊고 예약 전액을 차감한다. runner가 시작 전에 검사한다.
+  - slot과 그 역할은 manifest와 범위에서 정해지므로 같은 표본의 capture dry run이 기록한 호출 수가 계획이다. 호출 상한 × 가장 비싼 호출 × 여유 계수는 99회 상한에서 실제 계획보다 몇 배 커서 현실적인 장부를 거절했다.
+- 대안:
+  - 이전 상한(호출 상한 × 가장 비싼 호출 × 여유 계수)을 그대로 쓰는 안: 위 이유로 현실적인 장부를 거절한다. dry run 기록이 없는 경우(실제 batch 이력만, 또는 이력 없음)에는 이전 규칙을 그대로 쓴다.
+  - runner가 역할 모델을 받는 안: relay가 한 모델만 내므로 받지 않는다.
+- 한계:
+  - 상한은 보장이 아니다. 실모델 답에 따라 달라지는 호출은 형식 복구 비율과 여유 계수로만 덮고, 지출의 보장은 장부 상한이다.
+  - 남은 금액은 이 실행의 가장 큰 요청 하나의 relay 예약도 덮어야 한다. 추정은 effort별 출력 가정이지만 예약은 출력 상한 전체이기 때문이다.
+- 자세한 동작: [표본과 예산](EVALUATION.md#표본과-예산)(상한 규칙과 `upper_rules`, 역할별 effort·제한시간 검사, 사전 거절) · [상위 요청](EVALUATION.md#상위-요청)(effort 전달과 거부)
 
-1. **effort.** relay는 두 경로 모두 클라이언트의 `reasoning_effort`를 옮기고 모델의 상위가 받지 않는 값은 예약 전에 400으로 거부한다. 이전에는 OpenAI 경로가 이 값을 버리고 `--effort`로 고정했다. 장부 header의 effort는 effort를 이름 대지 않은 요청의 기본값이 되고, 기본값이 다른 장부는 이전처럼 거부한다(소유자 확정). 거부한 effort 요청은 장부에 `rejected`로 남아 runner가 그 변형을 `effort_refused`로 결과에서 뺀다. runner는 relay 모델이 받지 않는 effort가 설정에 있으면 `run`·`plan`을 시작하지 않는다. 요청마다 `reserve`에 보낸 effort와 출처가 남고 `--report`가 effort별 요청 수를 낸다.
-2. **상한은 그대로 단단하다.** 예약은 effort와 무관하게 그 요청의 출력 상한을 최악 단가로 잡는다. effort가 섞여도 장부 하나의 상한과 예약 규칙은 바뀌지 않는다. relay의 `--max-output-tokens`보다 큰 출력 상한을 보낸 요청은 이전처럼 낮추되, 요청한 값을 `output_cap_requested`로 남겨 잘림을 effort 탓으로 잘못 읽지 않게 한다. runner는 역할 출력 상한이 relay의 값을 넘으면 시작하지 않는다. 요청은 이전처럼 하나씩 보낸다. relay의 `--upstream-deadline`은 모든 역할의 실효 제한시간과 같아야 하고 runner가 시작 전에 검사한다. 더 길면 클라이언트가 버린 답을 relay가 기다리며 비용을 치르고 다음 요청을 막으며, 더 짧으면 클라이언트가 기다리는 느린 호출을 끊고 예약 전액을 차감한다. relay ready 파일이 이 한도들을 싣는다.
-3. **사전 거절의 상한.** slice가 계획된 변형의 상한은 호출 상한 × 가장 비싼 호출 × 여유 계수였고, 99회 상한에서 실제 계획보다 몇 배 커서 현실적인 장부를 거절했다. slot과 그 역할은 manifest와 범위에서 정해지므로 같은 표본의 capture dry run이 기록한 호출 수가 계획이다. 그 변형을 기록한 dry run이 있으면 상한은 (그 호출 수 + triage 호출마다 verify 하나) × (1 + 형식 복구 비율)에 계약 후속 검토와 실행 전체의 단서 후속 조사 각 두 요청을 더한 호출에 역할별 호출당 비용 × 여유 계수를 곱한 값이고, 호출 상한을 넘으면 이전 규칙이다. dry run은 이 실행과 같은 `agent_budget`으로 돌린 것만 받고, 같은 변형이면 다른 이력보다 dry run의 행을 쓴다. dry run 기록이 없으면(실제 batch 이력만, 또는 이력 없음) 이전 규칙 그대로다. 계획이 장부의 남은 금액이나 요청 수를 넘으면 이전처럼 시작하지 않는다. 남은 금액은 이 실행의 가장 큰 요청 하나의 relay 예약도 덮어야 한다(추정은 effort별 출력 가정, 예약은 출력 상한 전체이므로). 실모델 답에 따라 달라지는 호출은 복구 비율과 여유 계수로만 덮으므로 이 상한은 보장이 아니고, 지출의 보장은 장부 상한이다.
-4. **역할별 effort의 추정.** runner의 `--model-effort`·`--model-roles`는 에이전트의 같은 옵션으로 넘어가고 `agent_budget`에 들어가 등록부가 구성으로 구분한다. 추정은 역할마다 그 effort의 출력 가정(`EFFORT_OUTPUT_TOKENS`)과 역할 출력 상한으로 센다. relay가 한 모델만 내므로 역할 모델은 runner가 받지 않는다.
+**A85 — 모델 직접 읽기는 플랫폼이 호출 하나 동안 여는 도구 서버로 하고, 끄면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-009/010/011/012/013/026/027, NFR-007/008/010과 TC-380~389에 대해 조사·검증 호출이 플랫폼의 읽기 도구 세 가지(목록·검색·읽기)로 고정 스냅샷을 직접 읽게 하되, 스위치를 끄면 관리 설정·argv·프롬프트·기록이 이 기능 전과 같다. A76의 2~4(직접 읽기 금지의 계약)를 대신하고, 직접 읽지 않는 조사가 쓰는 A76의 단서 후속 조사는 그대로다. 평가 relay 부분은 A86이 고쳤다. 계약과 비용에 관한 결정이며 직접 읽기가 발견을 늘린다는 품질 주장이 아니다.
 
-A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, 직접 읽는 변형은 상한 대신 기대값 × 3과 가장 큰 한 회차로 입장시킨다(A86 10). 직접 읽지 않는 실행의 위 규칙은 그대로다.
+- 근거:
+  - 소유자가 effort와 직접 읽기를 나란히 재기로 해서 스위치로 둔다.
+  - A76이 막았던 계약은 도구 호출 단위로 지킨다. 수집은 마지막 답만 받고 플랫폼 도구가 아닌 도구는 `policy_blocked`다. 요청 digest는 처음 보낸 프롬프트의 값이고 도구 호출은 순서대로 기록되어 digest로 묶인다. 인용 ID는 플랫폼이 읽기마다 발급하며 보낸 범위만 인용할 수 있고, 노출 기록은 보낸 범위를 모두 `origin: explored` 발췌로 남긴다.
+  - 상한은 플랫폼의 계수가 정한다. 서버가 잠금 아래에서 호출과 바이트를 세고 예산과 유예를 넘기면 모델 호출을 취소한다. 기록이 담는 96을 넘는 설정은 시작 때 거부하므로 기록되지 않는 도구 호출은 없다.
+  - 안전 관문은 검토 입력과 단서 후속 조사가 쓰는 함수와 같고 시험·문서·설정·vendored 코드 같은 관련성 기준만 일부러 넓다. 기록 검사가 도구 호출을 거부하면 자유 형식 인자를 지우거나 호출을 뺀 기록을 저장하고(`exploration_record_reduced`) 뺀 검색이 보여 준 파일과 줄은 `search_shown`에 남겨 노출 기록이 완전하다.
+  - 읽기를 제공받은(근거 ID가 있는) 조사는 같은 코드를 두 방법으로 두 번 읽지 않도록 단서를 풀지 않는다(`leads_replaced_by_exploration`). 요청이나 도구 호출만으로 대체를 정하면 아무것도 읽지 않은 조사의 단서를 잃는다.
+  - 직접 읽기 지침(`exploration.md`)과 도구·인자 설명·예산 소진 답은 평가 결과와 보류 자료를 읽지 않은 작성자가 설계 요구와 도구 서버의 동작만으로 썼다. 지침 파일이 지침 팩에 더해져 pack digest와 판은 바뀌지만 직접 읽지 않는 요청의 지침 문장은 그대로다.
+- 대안:
+  - OpenCode의 `steps`로 단계를 묶는 안: 플랫폼의 계수가 상한이어야 기록과 예산이 어긋나지 않는다.
+  - 도구 호출을 옮기는 것을 확인하지 않은 provider 종류에서 직접 읽기를 대신 보내는 안: 설정 오류로 끝내고 직접 읽기 없이 조용히 보내지 않는다.
+- 한계:
+  - 이 결정 당시 예산 relay는 요청마다 최악을 예약하고 단계 수를 미리 알 수 없어 relay를 거친 직접 읽기를 설정 오류로 멈췄다. 지금은 Messages 앞단을 밝힌 Claude relay만 회차마다 예약·정산하며 나르고(A86), 그 밖의 relay는 그대로 설정 오류다.
+  - OpenCode 1.19.6이 도구 호출을 옮기는 것을 가짜 upstream으로 확인한 키 파일의 `openai`(Responses)와 `anthropic`(Messages)만 직접 읽는다. 다른 종류는 설정 오류다.
+  - 직접 읽기 호출은 호출 상한에서 한 번으로 센다. 도구 단계마다 공급자 요청이 하나 들고 입력이 커지지만 그 수는 예산으로만 묶이고 공급자 비용의 상한은 미리 정하지 않는다.
+  - 도구 읽기의 무결성 실패는 플랫폼 읽기처럼 작업 실패다.
+- 자세한 동작: [모델 직접 읽기](REVIEW.md#모델-직접-읽기)(설정, 도구와 관문, 지침, 인용과 기록, 단서 후속 조사와의 관계, 호출 상한과 비용) · [보고서](REPORT.md#모델-직접-읽기) · [보안](SECURITY.md)
 
-[평가](EVALUATION.md#표본과-예산)
+**A86 — 평가 relay는 Claude 모델의 직접 읽기를 Messages 앞단으로 받아 원문 그대로 전하고, 회차마다 토큰 종류별 단가로 예약·정산·귀속한다.** (기록 2026-12-02) REQ-026/027, NFR-007/010과 TC-420~429에 대해 `--messages-front`로 시작한 Claude relay는 `POST /v1/messages`를 열고, 제품은 그 relay에서 직접 읽든 아니든 모든 검토 호출을 이 앞단으로 보낸다. relay는 요청 본문을 고치지 않고 상위에 전하며, 회차마다 예약하고 종류별 단가로 정산하며 같은 OpenCode 세션의 대화로 귀속한다. A85의 "relay를 거친 직접 읽기는 설정 오류"와 A82의 직접 읽는 변형 사전 거절을 이 결정이 대신한다. 비용 계약에 관한 결정이며 직접 읽기의 품질 효과는 유료 실행에서 잰다.
 
-**A85 — 모델 직접 읽기는 플랫폼이 호출 하나 동안 여는 도구 서버로 하고, 끄면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-009/010/011/012/013/026/027, NFR-007/008/010과 TC-380~389에 대해 다음을 확정한다. A76의 2~4를 대신한다(A76의 단서 후속 조사는 그대로이며 직접 읽지 않는 조사가 쓴다). 소유자가 effort와 함께 직접 읽기를 나란히 재기로 해서 구현한다. 이 결정은 계약과 비용에 관한 것이다. 직접 읽기가 발견을 늘린다는 품질 주장이 아니며 효과는 유료 실행에서 잰다.
+- 근거:
+  - 소유자가 한 커밋의 세 실행 묶음(지금 동작, 역할별 effort, effort와 직접 읽기)을 `claude-sonnet-5-5`로 재기로 했고, 모든 유료 호출은 장부를 거쳐야 한다.
+  - 모든 호출이 한 경로를 쓴다. 묶음마다 운반 경로가 다르면 경로 차이가 스위치의 효과로 읽힌다.
+  - 본문을 고치면 thinking 블록의 서명 결속과 캐시 접두가 깨져 직접 호출과 다른 요청이 된다. 그래서 relay가 바꾸는 것은 인증 header뿐이고, 규칙 밖의 요청은 예약 전에 400·413으로 거절한다.
+  - 두 해석기가 다르게 읽을 수 있는 본문(중복 키, NaN, 짝 없는 surrogate 등)은 장부가 확인하지 않은 것을 청구받을 수 있어 `invalid_json`으로 거절한다.
+  - 예약은 입력 상한 전체를 5분 캐시 쓰기 단가(입력이 청구될 수 있는 가장 비싼 종류)로 잡고 캐시 읽기를 가정하지 않아, 받아들인 회차의 정산은 예약을 넘지 않는다. 앞 회차의 thinking은 서명으로만 본문에 실려 돌아오므로 앞 회차들의 정산 출력 토큰을 입력 상한에 더한다.
+  - 귀속을 장부에서 하므로(대화 id와 앞 회차 메시지 digest) 장부가 나눌 수 없는 지출이 없고, relay가 다시 시작하거나 다른 relay 프로세스가 같은 장부를 써도 대화가 이어진다.
+  - 직접 읽는 변형의 상한은 캐시 적중이 없고 모든 회차가 원문 예산 전체를 싣는다는 최악 가정이라 실제 대화와 멀다. 그래서 가장 큰 한 회차의 예약이 남은 금액에 들고 기대값 × 3이 들 때 시작한다. 지출의 보증은 relay의 hard cap뿐이다.
+  - 오류 응답과 거부의 과금은 공급자 문서가 밝히지 않으므로 예약 전액으로 남기고 연속 실패 정지에 센다. 모델 거부(HTTP 200, `stop_reason: refusal`)도 예약 전액이며 제품 호출은 실패한다.
+- 대안:
+  - 실행 묶음마다 다른 경로(직접 읽는 묶음만 앞단, 나머지는 chat completions): 경로 차이가 스위치 효과와 섞여 버렸다. 앞단을 밝히지 않은 relay는 이전과 바이트까지 같은 chat completions 경로를 그대로 쓴다.
+  - Responses API의 도구 왕복: 요청 형식과 캐시 과금이 달라 같은 장부 규칙으로 재지 않았다. gpt-* relay는 `--messages-front`를 받지 않고(종료 코드 2) 거기서 직접 읽기를 켜면 설정 오류다.
+  - 본문을 relay가 다시 만드는 안: 위 서명 결속 때문에 택하지 않았다.
+  - 직접 읽는 변형에도 상한으로 사전 거절하는 안(A82): 최악 가정이 현실적인 장부를 거절한다.
+- 한계:
+  - 앞단의 규칙은 OpenCode 1.19.6이 가짜 upstream에 보낸 요청으로 정했다. 새 필드·beta·블록은 예약 전에 거절되고(지출 없음) 장부 `rejected`가 무엇이 새로 왔는지 이름으로 알린다.
+  - 기대값은 추정이다. 대화 중간에 예산·요청 수가 모자라면 그 회차는 402이고 제품 호출은 `model_unavailable`로 끝나며, 앞 회차는 정산된 대로 남고 그 변형은 `budget_refused`로 빠진다.
+  - OpenCode가 앞 회차를 압축하거나 고쳐 보내면 `conversation_unattributed`로 거절된다(지출 없음). 제품이 컨텍스트를 넉넉히 선언하므로 정상 예산에서는 압축에 닿지 않는다.
+  - relay는 상위 응답을 끝까지 받은 뒤 한 번에 돌려준다. 대화 전체의 제한시간은 제품 호출의 제한시간이 묶는다.
+  - 단가표가 없는 모델은 앞단을 열지 않고, 단가표가 없는 이전 Claude 장부는 앞단 relay가 받지 않는다.
+- 자세한 동작: [Messages 앞단](EVALUATION.md#messages-앞단)(요청 모양, 거절 규칙, 예약·정산·귀속) · [비교 실행](EVALUATION.md#비교-실행)(실행 묶음 일치 검사, 선언한 비교, 지출 요약) · [표본과 예산](EVALUATION.md#표본과-예산)(직접 읽는 호출의 상한·기대값·입장 규칙, 요청 수) · [모델 직접 읽기](REVIEW.md#모델-직접-읽기)
 
-1. **스위치.** `agent.model.explore`와 `roles.<역할>.explore`(조사·검증만)가 켜고, `agent.model.explore_budget`(도구 호출 24, 원문 96 KiB, 읽기 200줄·16 KiB, 유예 2)이 묶는다. 검토 작업은 켜졌는지와 예산을 그 시도의 모델 설정, 곧 검토 호출이 쓰는 설정에 묻는다(`review.Caller.Exploration`, 필수 메서드라 에이전트의 시도별 호출 선택도 답을 전한다). 끄면 관리 설정·argv·프롬프트·기록이 이 기능 전과 같다. 지침 팩은 직접 읽기 지침 파일이 더해져 2.12.0이 되므로 pack digest와 판은 바뀐다(직접 읽지 않는 요청의 지침 문장은 그대로다).
-2. **계약 다섯 가지는 도구 호출 단위로 지킨다.** A76 3이 말한 계약을 다음처럼 유지한다. 수집은 도구 단계 뒤의 마지막 답만 받고, 플랫폼 도구가 아닌 도구는 그대로 `policy_blocked`다. 요청 digest는 처음 보낸 프롬프트의 값이고, 도구 호출은 기록에 순서대로 남아 하나의 digest(`tool_calls_sha256`)로 묶인다. 인용 ID는 플랫폼이 읽기마다 발급하며 보낸 범위만 인용할 수 있다. 노출 기록은 보낸 범위를 모두 `origin: explored` 발췌로 남긴다. (A102가 보탬: 검증의 읽기가 앞 역할의 발췌와 정확히 같은 줄을 받으면 그 발췌를 앞 역할의 항목 그대로 남긴다.) 비밀값 선별과 범위·PR 경계·크기·생성 파일 관문은 내용을 읽기 전과 뒤에 적용하고 거절은 코드만 돌려준다.
-3. **상한은 플랫폼이 센다.** 서버가 잠금 아래에서 호출과 바이트를 세고, 예산 뒤 유예를 넘기면 모델 호출을 취소한다(`exploration_budget_exceeded`). 예산과 유예와 끝내는 호출 하나의 합이 기록이 담는 96을 넘는 설정은 시작 때 거부하므로, 기록되지 않는 도구 호출은 없다. 결과는 보내기 전에 남은 바이트로 자른다. OpenCode의 `steps`(A76 4)는 쓰지 않는다. 플랫폼의 계수가 상한이다.
-4. **비용.** 직접 읽기 호출은 호출 상한에서 한 번으로 센다. 도구 단계마다 공급자 요청이 하나 들고 입력이 커지지만 그 수는 예산으로만 묶인다. 예산 relay는 요청마다 최악을 예약하고 단계 수를 미리 알 수 없으므로(A76 2), relay를 거치는 직접 읽기는 설정 오류로 바로 멈춘다. 평가에서 직접 읽기를 재려면 직접 공급자 호출과 그 장부가 필요하다. (A86이 이 항목의 relay 부분을 고쳤다. Messages 앞단을 밝힌 Claude relay는 회차마다 예약·정산하며 직접 읽기를 나르고, 그 밖의 relay는 그대로 설정 오류다.)
-5. **확인한 종류만.** 도구 호출을 OpenCode 1.19.6이 옮기는 것을 가짜 upstream으로 확인한 키 파일의 `openai`(Responses)와 `anthropic`(Messages)만 직접 읽는다. 다른 종류는 설정 오류이고 직접 읽기 없이 대신 보내지 않는다.
-6. **단서와의 관계.** 직접 읽는 조사도 다른 조사와 같은 조건에서 단서 제안을 받는다. 조사의 기록된 도구 호출이 대체를 정한다. 읽기를 제공받은(근거 ID가 있는 읽기) 조사는 기록에 `leads_replaced_by_exploration`을 남기고 단서를 풀지 않으며, 그 후속 조사 task는 같은 이유로 `skipped_policy`다. 같은 코드를 두 방법으로 두 번 읽지 않게 한다. 도구를 한 번도 부르지 않았거나 검색·목록·거절뿐이어서 읽은 코드가 없는 조사는 다른 조사처럼 후속 조사를 받는다(요청이나 도구 호출만으로 대체를 정하면 아무것도 읽지 않은 조사의 단서를 잃는다).
-7. **보고서.** 생성기 27이 직접 읽기 필드를 받고, 호출 목록의 회차·도구 호출 수·digest와 코드 분석 절의 `exploration`(역할별·실행 전체의 읽기 요청·제공·거절, 검색, 요청으로 읽은 줄과 파일, 거절 코드별 수)을 싣는다. 장부의 보낸 줄은 계획된 발췌만 세고, 직접 읽기로 읽거나 검색한 파일은 노출 파일 수에 든다. 이전 기록·보고서는 그대로 검증된다.
-8. **관문과 기록.** 안전 관문은 검토 입력과 단서 후속 조사의 함수와 같고(PR 경계는 `outsideChange`, 빌드 산출물·설치된 의존성은 `notProjectSource`), 시험·문서·설정·vendored 코드 같은 관련성 기준만 일부러 넓다. 도구 서버는 기록 검사와 같은 판정으로 인자를 걸러 기록할 수 없는 값은 길이만 남기고, 호출 하나의 기록을 80 KiB 안에 두며, 그래도 기록 검사가 도구 호출을 거부하면 그 호출의 자유 형식 인자를 지우거나 그 호출을 뺀 기록을 저장한다(`exploration_record_reduced`). 뺀 검색이 보여 준 파일과 줄은 `search_shown`에 남아 노출 기록이 완전하다. 도구 읽기의 무결성 실패는 플랫폼 읽기처럼 작업 실패다([검토](REVIEW.md#모델-직접-읽기)).
-9. **지침과 도구 설명의 작성자.** 직접 읽기 지침(`exploration.md`)과 모델이 보는 도구 설명·인자 설명·예산 소진 답은 평가 결과와 보류 자료를 읽지 않은 작성자가 설계 요구와 도구 서버의 동작만으로 썼다. 앞선 초안은 작성자가 평가 결과에 노출되지 않았다고 확인할 수 없어 읽지 않고 버렸다. 직접 읽는 요청의 공통 규칙 문장(입력·인용 범위, 형식 복구, 조사·검증 계약의 인용 범위)도 읽기가 돌려준 근거 ID를 인용할 수 있다고 말하게 바꾸고, 직접 읽지 않는 요청의 문장은 그대로 둔다. 합성 회귀 집합의 유료 실행 한 번으로 회귀를 확인해야 하며 이 변경에서는 실행하지 않았다.
+**A88 — 직접 읽기 여부는 검토 호출자의 필수 답이고, 평가 runner는 도구 없이 닿은 직접 읽기 요청에서 멈추며, 시험 장부는 금액 추정으로 거절하지 않는다.** (기록 2026-12-02) REQ-026/027, NFR-007/010과 TC-437·438에 대해 검토 작업은 직접 읽기 여부와 예산을 `review.Caller.Exploration(scratch, role)`으로 묻고, runner는 직접 읽기를 켠 batch에서 도구 정의 없이 relay에 닿은 직접 읽기 요청을 보면 멈추며, `test-loopback` 장부는 가장 큰 한 요청의 예약과 요청 수만 확인한다. A85의 스위치, A82의 사전 거절, A86의 앞단을 보탠다.
 
-[검토](REVIEW.md#모델-직접-읽기) · [보고서](REPORT.md#모델-직접-읽기) · [보안](SECURITY.md)
-
-**A86 — 평가 relay는 Claude 모델의 직접 읽기를 Messages 앞단으로 받아 원문 그대로 전하고, 회차마다 토큰 종류별 단가로 예약·정산·귀속한다.** (기록 2026-12-02) REQ-026/027, NFR-007/010과 TC-420~429에 대해 A85 4(relay는 설정 오류)와 A82를 다음과 같이 고친다. 소유자가 한 커밋의 세 실행 묶음(지금 동작, 역할별 effort, effort와 직접 읽기)을 `claude-sonnet-5-5`로 재기로 했고, 모든 유료 평가 호출은 장부를 거쳐야 하므로 relay가 직접 읽기를 나른다. 이 결정은 비용 계약에 관한 것이며 직접 읽기의 품질 효과는 유료 실행에서 잰다.
-
-1. **Claude relay의 선택, 모든 호출이 한 경로.** relay를 `--messages-front`로 시작하면 `POST /v1/messages`(Messages 앞단)를 열고 ready 파일에 `tool_round_trips: "messages"`·relay 스크립트 digest·종류별 단가 digest를 싣는다. 제품은 이 필드를 밝힌 relay에서는 직접 읽든 아니든, 역할과 형식 복구에 관계없이 모든 검토 호출을 OpenCode의 `@ai-sdk/anthropic` 패키지로 그 앞단에 보낸다. 실행 묶음마다 운반 경로가 다르면 경로의 차이가 스위치의 효과로 읽히기 때문이다. 플래그 없이 시작한 relay는 앞단을 열지 않고(404 `messages_front_not_served`) 제품은 이전과 바이트까지 같은 chat completions 경로로 보낸다(goldens, `TestSwitchOffCallsUnchanged`). gpt-* relay는 플래그를 받지 않고(종료 코드 2) 제품에서 직접 읽기는 이전처럼 설정 오류다. Responses API의 도구 왕복은 요청 형식과 캐시 과금이 달라 같은 장부 규칙으로 재지 않았다. 앞단을 밝히지 않은 Claude relay에서 직접 읽기를 켜도 설정 오류다.
-2. **직접 호출과 같은 요청.** OpenCode 1.19.6이 Anthropic에 보내는 요청을 가짜 upstream으로 쟀다(유료 호출 없음). `stream: true`, `max_tokens`, `thinking: {type: adaptive, block_binding: {prefix_mismatch_behavior: drop_block}}`, `tool_choice: auto`, `eager_input_streaming`이 붙은 도구 세 개, `cache_control`(ttl 없음)이 붙은 system 한 블록과 마지막 메시지 두 개, 역할 effort가 있을 때만 `output_config.effort`, header `anthropic-version: 2023-06-01`, `anthropic-beta: thinking-binding-controls-2026-08-01`(도구 요청에는 `structured-outputs-2025-11-13`도), `x-opencode-session-id`다. thinking 블록은 서명과 함께 다음 회차에 그대로 돌아온다. 그래서 relay는 본문을 다시 만들지 않고 받은 바이트를 그대로 상위에 보내며, 상위 SSE를 그대로 돌려준다. 본문을 고치면 thinking 블록의 서명 결속과 캐시 접두가 깨져 직접 호출과 다른 요청이 된다. relay가 바꾸는 것은 인증 header(`x-api-key`)뿐이다. 실제 OpenCode → relay → 가짜 upstream의 요청이 OpenCode → 가짜 upstream의 요청과 같은 모양임을 시험하고, 직접 읽지 않는 호출은 호출마다 다른 작업공간 경로·증명값과 OpenCode system prompt가 밝히는 모델 ID의 provider 부분(`codeye-gateway/`와 `anthropic/`)을 빼면 본문이 같고 `anthropic-beta`·`anthropic-version`·`content-type`·`accept` header도 같음을 시험한다.
-3. **바꾸지 않고 거절한다.** 본문을 고치지 않으므로 규칙 밖의 요청은 예약 전에 400·413으로 거절하고 장부에 `rejected`(코드, 대화, 회차)로 남긴다. 받는 것은 측정한 필드(`model`·`max_tokens`·`messages`·`system`·`tools`·`tool_choice: auto`·adaptive `thinking`·`stream`·`output_config.effort`), 플랫폼 도구 세 개(`codeye_*`), 5분 `cache_control` 네 개까지, 허용한 beta 둘이다. 1시간 캐시, 다른 도구·서버 도구, 이미지·문서 블록, assistant prefill, relay 출력 한도를 넘는 `max_tokens`, 모델이 받지 않는 effort는 거절한다. effort가 없는 요청은 제품이 만든 그대로 보내고 공급자 기본 effort(Sonnet 5.5 `high`, Opus 5.5 `medium`)로 돈다. relay도 제품도 effort를 더하지 않으며 장부는 그 회차를 `effort_source: absent`로 남긴다. 본문은 한 가지로만 읽는다: UTF-8(BOM·UTF-16·UTF-32 아님), 어느 깊이에서도 중복 키 없음, NaN·Infinity 없음, 짝 없는 surrogate 없음. 두 해석기가 다르게 읽을 수 있는 본문은 장부가 확인하지 않은 것을 청구받을 수 있으므로 `invalid_json`으로 거절한다. 정답 차단은 system·메시지 텍스트·도구 정의·도구 입력·도구 결과·thinking 텍스트에 적용한다. 대화 하나는 회차 96개(기록 하나가 담는 도구 호출 수), 메시지 191개까지다.
-4. **회차 예약.** 회차마다 예약한다. 입력 상한은 요청 본문 바이트 + 메시지당 16 + 고정 256 + 도구 system prompt 286이다(BPE 토큰은 적어도 1바이트이고, thinking 서명·도구 정의·JSON 문법까지 모두 본문이다). 입력 상한 전체를 5분 캐시 쓰기 단가(입력이 청구될 수 있는 가장 비싼 종류)로, 출력 상한을 출력 단가로 매겨 2배하고 1,000을 더한다. 캐시 읽기를 가정하지 않으므로 받아들인 회차의 정산은 예약을 넘지 않는다(무작위 사용량의 속성 시험). 단가는 Anthropic 가격 페이지(2026-12-02 읽음)의 모델별 기본 입력·5분 쓰기·1시간 쓰기·읽기·출력이고 nanoUSD/토큰으로 둔다. 캐시 읽기 단가는 입력 단가의 고정 배수가 아니라 모델마다 적힌 값이다. 모르는 단가의 모델은 앞단을 열지 않는다. 새 Claude 장부는 header에 이 표(`token_rates_nanousd`)를 적고 장부를 열 때마다 relay의 표와 맞춰 본다. 표가 없는 이전 Claude 장부는 chat completions 경로로는 그대로 쓰지만 앞단 relay는 받지 않는다. 회차 k의 입력 상한에는 같은 대화의 앞 회차들이 정산된 출력 토큰 합을 더한다. 앞 회차의 thinking이 입력으로 돌아오는데, 표시를 생략한 thinking은 토큰보다 훨씬 작은 서명으로 본문에 실리기 때문이다(사용량 없이 정산된 회차는 출력 상한 전체로 센다). 그 값은 장부 잠금 안에서 다시 확인한다. 두 모델은 가격 페이지에 긴 컨텍스트 할증이 없어(1M 컨텍스트 전체가 표준 단가) 요청 크기가 단가를 바꾸지 않는다.
-5. **회차 정산.** 응답의 `usage`(스트림의 `message_start`와 누적 `message_delta`)에서 입력·캐시 쓰기(5분·1시간)·캐시 읽기·출력을 종류별 단가로 곱해 한 번 올림한다. stop이 `end_turn`·`max_tokens`·`tool_use`이고 사용량이 상한 안일 때만 정산하고, 스트림 중 `error`, 거부, 그 밖의 stop, 사용량 없음은 예약 전액이다. 모델 불일치와 상한을 넘는 사용량은 이전처럼 정지한다. 단가표가 매기지 않는 사용량(0이 아닌 모르는 수치 키, standard 아닌 `service_tier`, `speed: fast`, `us` 같은 지역 추론 배수, 서버 도구 사용)도 적어도 예약 전액으로 정산하고 정지한다. 오류 응답과 거부의 과금은 공급자 문서가 밝히지 않으므로(오류·속도 제한·stop reason 문서, 2026-12-02 읽음) 예약 전액으로 남기고, 오류 응답도 연속 실패 정지에 센다.
-6. **귀속.** 대화는 OpenCode의 `x-opencode-session-id`(제품 호출 하나가 세션 하나)이고, 회차는 assistant 메시지 수 + 1이다. 회차 1은 장부가 모르는 id여야 하고, 회차 k는 같은 id의 회차 k−1이 기록한 메시지 digest가 이번 요청의 마지막 두 메시지 앞과 같고(`cache_control`은 빼고 계산) 그 회차가 도구 호출로 정산되었어야 한다. 아니면 예약 전에 `conversation_unattributed`·`conversation_id_reused`·`conversation_turn_repeated`·`conversation_turn_limit`로 거절한다. 장부가 나눌 수 없는 지출은 생기지 않는다. 장부 판정은 장부 잠금 안에서 한다.
-7. **상한은 그대로 단단하다.** 요청은 이전처럼 하나씩 보낸다. 대화 중간에 예산·요청 수가 모자라면 그 회차는 402 `budget_exhausted`이고 제품 호출은 실패한 호출(`model_unavailable`)로 끝난다. 그때까지의 회차는 정산된 대로 남는다. `--upstream-deadline`은 요청(회차) 하나의 제한시간이고 대화 전체는 제품 호출의 제한시간이 묶는다. runner는 이전처럼 역할 제한시간과 같은지 확인한다. relay는 상위 응답을 끝까지 받은 뒤 한 번에 돌려준다(스트리밍으로 흘려보내지 않는다). 제품의 OpenCode 설정은 `headerTimeout`·`chunkTimeout`을 호출 제한시간과 같게 두므로 가장 긴 회차도 기다린다. 앞단이 읽는 응답 한도는 4 MiB와 출력 상한 × 512바이트 + 1 MiB 중 큰 값이어서 최대 `max_tokens`(65,536)의 응답도 들어간다. 다른 relay 프로세스가 같은 장부를 쓰거나 relay가 대화 중간에 다시 시작해도 귀속은 장부에서 하므로 대화가 이어진다.
-8. **제품 기록.** 직접 읽는 호출은 relay 앞단을 거쳐도 직접 호출과 같은 필드(`turns`·`tool_calls`·digest·usage)를 남긴다. 호출 기록의 usage는 직접 호출처럼 캐시 토큰을 넣지 않으므로, 종류별 토큰은 장부가 원천이다.
-9. **runner.** 직접 읽는 역할의 호출은 대화 전체로 센다. 상한은 회차 `min(96, tool_calls + grace + 2)`, 첫 회차 뒤 모든 회차에 원문 예산 전체와 앞 회차 출력이 실린다고 보고 입력 전체를 5분 캐시 쓰기 단가로 매긴 값에 여유 계수를 곱한다(캐시 적중을 가정하지 않는다). 기대값은 앞 회차의 prompt를 캐시에서 읽는다고 가정한 추정이며 보장이 아니라고 출력에 적는다. 회차는 요청으로 세어 장부의 요청 수 상한과 비교한다. capture dry run과 실제 batch는 대화마다 회차, 호출마다 도구 호출을 행에 남기고, 실행 묶음(arm)마다 호출·요청·회차·도구 호출·종류별 토큰·차감·effort별 요청을 manifest의 `spend`와 `score`에 낸다. 비교하는 실행 묶음은 effort·직접 읽기 설정(등록된 스위치) 밖에서 같아야 하고(모델, 지침 팩과 빌드 커밋, 표본, 호출 상한·요청 예산·출력 상한·제한시간, relay 한도·앞단·스크립트 digest·단가 digest, 가짜와 실제 upstream의 구분, 분석기, 정답 목록), `run --arm-of`가 다른 묶음을 첫 유료 호출 전에 거절한다.
-10. **직접 읽는 변형의 입장(A82 사전 거절을 고침).** 직접 읽는 변형의 상한은 캐시 적중이 없고 모든 회차가 원문 예산 전체를 싣는다는 최악 가정이라 실제 대화와 멀다. 그래서 직접 읽는 실행은 (i) 가장 큰 한 회차의 예약이 남은 금액(예비금 제외)에 들고 (ii) 기대값 × 3이 들면 시작한다. 기대값은 같은 설정의 실제 행(대화별 차감)이 있으면 그 평균, 없으면 capture의 회차를 쓴 공식이다. `plan`은 "예상(추정)"과 "최악 가정(보증 아님)"을 함께 보이고 보증은 relay의 hard cap뿐이라고 적는다. 상한에 대화 중간에 잘린 변형은 `budget_refused`로 빼고 그 지출을 실행 묶음별 `wasted_microusd`로 보인다. 직접 읽지 않는 실행은 이전 사전 거절 그대로다.
-11. **요청 수.** 회차는 요청으로 센다. 앞단 장부는 `--max-requests`를 5,000까지 받는다(앞단 아닌 장부는 1,000 그대로). runner는 계획한 호출 × 기대 회차를 남은 요청 수와 비교하고, 모자라면 필요한 `--max-requests` 값을 밝혀 거절한다.
-12. **선언한 비교.** 비교는 첫 실행 묶음이 `run --comparison NAME`으로 시작할 때 선언되고 결과 디렉터리의 `comparisons/NAME.json`에 남는다. 뒤의 실행 묶음은 시작 전에 앞의 모든 묶음과 대조된다. `score`는 비교 이름이 있는 review batch나 `--arms`로 둘 이상을 하나의 결과로 낼 때 같은 비교의 검사한 묶음만 받고(이름 없는 이전·지침 팩 비교 묶음은 이전처럼 채점한다), capture는 유료 묶음과 같은 비교에 들지 않으며, 요청이 두 relay 경로로 나뉜 묶음은 거절한다.
-13. **모델 거부.** 모델이 거부한 요청(HTTP 200, `stop_reason: refusal`)은 예약 전액으로 남고 제품 호출은 실패한다. runner는 그 변형을 `model_refusal`로 빼고 실행 묶음별 거부 수를 보인다.
-14. **대화가 다시 쓰일 때.** OpenCode가 앞 회차를 압축하거나 고쳐 보내면 접두가 달라 `conversation_unattributed`로 거절되고(지출 없음) 제품 호출은 `model_unavailable`, 행은 `relay_rejected`다. OpenCode의 자동 압축은 선언한 컨텍스트에 가까울 때 일어나고, 제품은 요청 한도·원문 예산·앞단 여유를 더한 컨텍스트를 선언하므로 정상 예산에서는 닿지 않는다.
-
-[평가](EVALUATION.md#messages-앞단) · [검토](REVIEW.md#모델-직접-읽기)
-
-**A88 — 직접 읽기 여부는 검토 호출자의 필수 답이고, 평가 runner는 도구 없이 닿은 직접 읽기 요청에서 멈추며, 시험 장부는 금액 추정으로 거절하지 않는다.** (기록 2026-12-02) REQ-026/027, NFR-007/010과 TC-437·438에 대해 A85 1·A82 3·A86을 다음과 같이 보탠다.
-
-1. **필수 답.** 검토 작업은 직접 읽기 여부와 예산을 `review.Caller.Exploration(scratch, role)`으로 묻는다. 선택 기능을 형식 단언으로 찾던 방식은 호출자를 감싸는 쪽(에이전트의 시도별 호출 선택)이 메서드를 빠뜨리면 조용히 꺼졌고, 실제로 `codeye agent`의 워커는 `--model-explore`·`agent.model.explore`를 받고도 도구를 주지 않았다. 필수 메서드는 그런 호출자를 빌드에서 막고, scratch를 받으므로 답이 그 시도의 검토 호출이 쓰는 설정과 같다. 제품 경로는 TC-437이 빌드한 에이전트·워커로 세 번 확인한다. 에이전트 플래그로 켠 경로, 서비스가 띄우는 대로 `--model-instance-config`만 주고 설정 파일의 `agent.model.explore`와 역할별 끔(`roles.verify.explore: false`)을 워커가 시도마다 읽는 경로, 그리고 끈 경로다. OpenCode가 없는 CI에서는 이 smoke를 건너뛰고(마지막 PASS 줄이 이를 밝힌다) 두 경로를 모두 다루는 단위 시험만 돈다.
-2. **runner의 정지.** 직접 읽기를 켠 batch에서 직접 읽는 역할의 요청이 도구 정의 없이 relay에 닿으면 그 batch는 직접 읽는 실행 묶음이 아니다. runner는 끝난 첫 변형에서 멈추고 그 변형을 `exploration_not_offered`로 무효로 두며 종료 코드 1로 끝난다(capture도 같다). 직접 읽는 호출의 모든 회차가 도구를 선언하므로(도구 예산과 유예를 다 쓴 호출의 마지막 회차까지, 가짜 upstream으로 확인) "도구를 받고 부르지 않음"(유효)과 "도구를 받지 못함"(무효)은 장부만으로 갈린다. relay에 닿기 전에 직접 읽기를 시작하지 못한 호출은 장부에 없으므로 작업 사유(`exploration_unavailable`, `model_settings_invalid`)로 보고 `exploration_not_started`로 무효로 두고 멈춘다. 직접 읽는 호출이 없던 변형은 유효하되 도구를 받은 호출 수 0으로 세어 실행 묶음의 지출과 채점 표에 보인다. 직접 읽는 회귀 실행은 장부 없이 시작하지 않는다.
-3. **시험 장부의 사전 거절.** `test-loopback` 장부는 가짜 upstream의 사용량으로 정산하므로 금액 추정은 그 장부의 지출이 아니다. 이력 없는 capture의 상한(출력 상한 32,000 등)이 시험 relay의 기본 예산을 넘어 거절되던 것을, 시험 장부에서는 금액 비교 없이 가장 큰 한 요청의 예약과 요청 수만 확인하도록 고친다. 시험 relay의 `--budget-usd`를 올리라는 안내는 hard cap(25 USD)보다 큰 상한의 capture를 풀지 못해 택하지 않았다. 실제 장부의 규칙은 그대로다.
-4. **회귀 실행의 설정.** 회귀 실행(`regression_pilot.py`, `test_postgres.py --pilot`)도 평가 runner와 같은 검토 설정을 같은 검사 코드로 받아 에이전트에 넘기고 결과 옆에 남긴다. 그래야 지침·설정 변경의 회귀 검증이 유료 비교와 같은 구성으로 돈다. 직접 읽는 역할의 고정 digest는 직접 읽기 지침을 넣은 값으로 대조하고 장부의 도구 선언을 확인한다.
-
-[검토](REVIEW.md#모델-직접-읽기) · [평가](EVALUATION.md#표본과-예산) · [시험](TESTING.md)
+- 근거:
+  - 선택 기능을 형식 단언으로 찾던 방식은 호출자를 감싸는 쪽(에이전트의 시도별 호출 선택)이 메서드를 빠뜨리면 조용히 꺼졌다. 실제로 `codeye agent`의 워커가 `--model-explore`·`agent.model.explore`를 받고도 도구를 주지 않았다. 필수 메서드는 그런 호출자를 빌드에서 막고, scratch를 받으므로 답이 그 시도의 검토 호출이 쓰는 설정과 같다.
+  - 직접 읽는 호출의 모든 회차가 도구를 선언하므로(도구 예산과 유예를 다 쓴 마지막 회차까지, 가짜 upstream으로 확인) "도구를 받고 부르지 않음"(유효)과 "도구를 받지 못함"(무효)은 장부만으로 갈린다. 도구 없이 닿은 batch는 직접 읽는 실행 묶음이 아니므로 끝난 첫 변형에서 멈춘다.
+  - relay에 닿기 전에 직접 읽기를 시작하지 못한 호출은 장부에 없으므로 작업 사유(`exploration_unavailable`, `model_settings_invalid`)로 보고 `exploration_not_started`로 무효로 두고 멈춘다.
+  - `test-loopback` 장부는 가짜 upstream의 사용량으로 정산하므로 금액 추정은 그 장부의 지출이 아니다. 이력 없는 capture의 상한이 시험 relay의 기본 예산을 넘어 거절되던 것을 푼다. 실제 장부의 규칙은 그대로다.
+  - 회귀 실행(`regression_pilot.py`, `test_postgres.py --pilot`)도 평가 runner와 같은 검토 설정을 같은 검사 코드로 받아 에이전트에 넘기고 결과 옆에 남긴다. 그래야 지침·설정 변경의 회귀 검증이 유료 비교와 같은 구성으로 돈다.
+- 대안:
+  - 시험 relay의 `--budget-usd`를 올리라는 안내: hard cap(당시 25 USD)보다 큰 상한의 capture를 풀지 못해 택하지 않았다.
+  - 선택 메서드를 형식 단언으로 찾는 방식: 위 이유로 필수 메서드로 바꿨다.
+- 한계:
+  - 제품 경로의 확인은 빌드한 에이전트·워커로 세 번 한다(TC-437: 에이전트 플래그로 켠 경로, 서비스가 띄우는 대로 `--model-instance-config`만 주고 설정 파일의 `agent.model.explore`와 역할별 끔을 시도마다 읽는 경로, 끈 경로). OpenCode가 없는 CI에서는 이 smoke를 건너뛰고(마지막 PASS 줄이 밝힌다) 두 경로를 다루는 단위 시험만 돈다.
+  - 직접 읽는 호출이 없던 변형은 유효하되 도구를 받은 호출 수 0으로 센다. 직접 읽는 회귀 실행은 장부 없이 시작하지 않는다.
+- 자세한 동작: [모델 직접 읽기](REVIEW.md#모델-직접-읽기) · [표본과 예산](EVALUATION.md#표본과-예산)(거절, 중간 정지) · [회귀 집합 실행](EVALUATION.md#회귀-집합-실행)
 
 **A90 — 평가 relay의 장부 하나당 hard limit는 USD 200이고, 적용되는 상한은 운영자가 `--budget-usd`로 정한 값이다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-79에 대해 다음을 확정한다.
 
@@ -987,28 +1033,42 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 [평가](EVALUATION.md#예산-relay와-장부) · [시험](TESTING.md)
 
-**A91 — 이미 청구된 합계의 문서화된 분해와 직접 호출의 `caller`는 받고, 모르는 usage·필드는 계속 거절하며 무엇이 모르는 것인지 남긴다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-445·446에 대해 A86의 단가표가 매기지 않는 usage 정지를 다음과 같이 고친다.
+**A91 — 이미 청구된 합계의 문서화된 분해와 직접 호출의 `caller`는 받고, 모르는 usage·필드는 계속 거절하며 무엇이 모르는 것인지 남긴다.** (기록 2026-12-03) REQ-026, NFR-010과 TC-445·446에 대해 A86의 단가표가 매기지 않는 usage 정지를 고쳐, `usage.output_tokens_details.thinking_tokens`(0 이상의 정수, 출력 토큰 이하)는 청구액을 바꾸지 않고 `detail.tokens.thinking`에 남기며, 되돌려 보내는 `tool_use`의 `caller`는 `{"type":"direct"}`만 받는다.
 
-1. **관찰.** 첫 유료 canary(실제 Anthropic API, `claude-sonnet-5-5`, Messages 앞단)에서 생각을 많이 쓴 `documents` 호출이 `usage.output_tokens_details`를 담아 왔고, relay는 이를 모르는 usage로 보아 `usage_out_of_bounds`로 정지하고 예약 전액(828,350 microUSD)을 차감했다. 생각이 적은 호출(출력 488)은 `ok`였다.
-2. **받는 것.** 모델 문서(Pricing 절, 2026-12-03 읽음)는 `output_tokens`가 청구의 전체이고 `output_tokens_details.thinking_tokens`는 그 안의 읽기 전용 분해라고 적는다. 그래서 `thinking_tokens`가 0 이상의 정수이고 `output_tokens` 이하이면 청구액을 바꾸지 않고 `detail.tokens.thinking`에 남기며 `--report`가 더한다. 스트림에서는 마지막 `message_delta`의 `usage`가 객체를 통째로 가져오고 `message_start`의 값과 합치지 않는다.
-3. **계속 정지하는 것.** 그 객체의 다른 0이 아닌 키, 정수가 아니거나 음수인 값, 출력보다 큰 `thinking_tokens`, 객체가 아닌 값은 이전처럼 `usage_out_of_bounds`이고 적어도 예약 전액이다. `unpriced_usage`는 중첩 키를 `output_tokens_details.NAME` 경로로 남겨 장부만으로 다음 모르는 키를 알 수 있게 한다.
-4. **되돌려 보내는 블록의 필드.** 두 번째 유료 canary에서 OpenCode의 Anthropic 패키지가 API가 모든 `tool_use` 블록에 붙이는 `caller`를 되돌려 보내 회차 2가 `unsupported_block_field`로 거절됐다. 가짜 upstream이 이 필드를 내지 않아 dry run이 이를 놓쳤다. 응답 블록에 API가 붙이는 필드는 문서가 밝히고 비용에 영향이 없을 때만 받는다. `caller`는 `{"type":"direct"}`만 받고 프로그램 호출(code execution)은 `tool_caller_not_allowed`로 거절한다. 앞단은 플랫폼 도구의 직접 호출만 재기 때문이다. 가짜 upstream은 모든 `tool_use`에 `caller`를 싣는다.
-5. **거절의 진단.** 모르는 키·블록 type·필드·beta·도구·caller로 거절하면 장부 `rejected` 줄에 위치와 안전한 이름(`detail`)을 남겨, 다음에 모르는 것을 유료 호출을 다시 하지 않고 장부에서 읽는다. 값과 메시지 글은 남기지 않는다.
-6. **채택하지 않은 안.** 모든 모르는 키를 받는 안은 청구되는 새 수치를 놓칠 수 있어 버렸다. 문서가 청구된 합계의 분해라고 밝힌 키만 받는다. 가짜 upstream은 실제 모양대로 생각 블록이 있는 응답에 이 분해를 싣는다.
+- 근거:
+  - 모델 문서(Pricing 절, 2026-12-03 읽음)는 `output_tokens`가 청구의 전체이고 `thinking_tokens`는 그 안의 읽기 전용 분해라고 적는다. 첫 유료 canary(실제 Anthropic API, `claude-sonnet-5-5`, Messages 앞단)에서 생각을 많이 쓴 `documents` 호출이 이 객체를 담아 왔고, relay가 모르는 usage로 보아 `usage_out_of_bounds`로 정지해 예약 전액(828,350 microUSD)을 차감했다.
+  - `caller`는 API가 모든 `tool_use` 블록에 붙이는 필드이고 OpenCode의 Anthropic 패키지가 그대로 되돌려 보낸다. 두 번째 유료 canary에서 회차 2가 `unsupported_block_field`로 거절되었다. 가짜 upstream이 이 필드를 내지 않아 dry run이 놓쳤으므로 가짜 upstream은 모든 `tool_use`에 `caller`를 싣고, 생각 블록이 있는 응답에 이 분해를 실제 모양대로 싣는다.
+  - 앞단은 플랫폼 도구의 직접 호출만 재므로 프로그램 호출(code execution) `caller`는 `tool_caller_not_allowed`로 거절한다. 응답 블록에 API가 붙이는 필드는 문서가 밝히고 비용에 영향이 없을 때만 받는다.
+  - 모르는 키·블록 type·필드·beta·도구·caller로 거절하면 장부 `rejected` 줄에 위치와 안전한 이름(`detail`)을 남겨, 다음에 모르는 것을 유료 호출을 다시 하지 않고 장부에서 읽는다. 값과 메시지 글은 남기지 않는다. `unpriced_usage`는 중첩 키를 `output_tokens_details.NAME` 경로로 남긴다.
+- 대안:
+  - 모든 모르는 키를 받는 안: 청구되는 새 수치를 놓칠 수 있어 버렸다. 문서가 청구된 합계의 분해라고 밝힌 키만 받는다.
+- 한계:
+  - 그 객체의 다른 0이 아닌 키, 정수가 아니거나 음수인 값, 출력보다 큰 `thinking_tokens`, 객체가 아닌 값은 이전처럼 `usage_out_of_bounds`이고 적어도 예약 전액이다.
+  - 스트림에서는 마지막 `message_delta`의 `usage`가 객체를 통째로 가져오며 `message_start`의 값과 합치지 않는다.
+- 자세한 동작: [Messages 앞단](EVALUATION.md#messages-앞단)(예약 전 거절의 `detail`, 정산)
 
-[평가](EVALUATION.md#messages-앞단) · [시험](TESTING.md)
+**A92 — 선언한 출력 상한은 32,000을 넘어도 실제로 보내고, Anthropic 키 파일·평가 relay로 가는 Claude 모델의 `xhigh`·`max` 호출은 상한을 정하지 않으면 64,000과 그에 맞는 제한시간을 쓰며, 상한에서 멈춘 호출은 원인을 남긴다.** (기록 2026-12-03) REQ-026·027, NFR-010과 TC-448~451에 대해 A81의 "역할 출력 상한은 1,536~32,000만 받는다"와 "effort를 정해도 상한과 제한시간을 자동으로 올리지 않는다"를 이 결정이 바꾼다. 역할 출력 상한은 1,536~65,536이고, OpenCode의 출력 최대값은 32,000보다 큰 상한을 선언한 호출에만 올리며, 제한시간은 선언한 상한을 따른다. 답의 크기는 계속 `review_output_tokens`가 정한다(A81의 분리는 그대로).
 
-**A92 — 선언한 출력 상한은 32,000을 넘어도 실제로 보내고, Anthropic 키 파일·평가 relay로 가는 Claude 모델의 `xhigh`·`max` 호출은 상한을 정하지 않으면 64,000과 그에 맞는 제한시간을 쓰며, 상한에서 멈춘 호출은 원인을 남긴다.** (기록 2026-12-03) REQ-026·027, NFR-010과 TC-448~451에 대해 A81 3의 "역할 출력 상한은 1,536~32,000만 받는다"와 "effort를 정해도 상한과 제한시간을 자동으로 올리지 않는다"를 다음으로 바꾼다. 답의 크기는 계속 `review_output_tokens`가 정한다(A81 3의 분리는 그대로).
-
-1. **관찰.** 2026-12-03 실제 API(`claude-sonnet-5-5`, 평가 relay)에서 `xhigh`로 둔 실행 전체·slot `investigate` 호출 7개 중 6개가 출력 32,000 토큰에서 `stop_reason: max_tokens`로 끝났고 그중 31,000~32,000이 생각이었다(호출당 약 235초). 제품은 `model_output_incomplete`를 남겼고 분석한 사례가 모두 `required_review_incomplete`로 `partial`이었다. 같은 호출이 공급자 기본 effort에서는 13,000~26,000 토큰으로 끝났다. 모델 문서는 `xhigh`·`max`에 `max_tokens` 64,000 이상을 권한다. 제품은 `xhigh`를 받아 놓고 확실히 실패하는 호출을 보내고 있었다.
-2. **OpenCode의 최대값을 그 호출에만 올린다.** OpenCode 1.19.6은 `min(선언한 limit.output, 최대값)`을 보내고 선언이 없으면 최대값을 보낸다. 최대값은 32,000이고 `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`가 바꾼다(가짜 upstream 요청으로 확인, [검토](REVIEW.md#역할별-모델-설정)). 이 변수를 모든 호출에 두면 상한을 선언하지 않은 호출의 요청이 바뀌므로, 관리 환경은 호출이 32,000보다 큰 상한을 선언할 때만 그 값으로 넣는다. 32,000 이하를 선언하거나 선언하지 않은 호출은 환경·설정·argv·요청이 바이트 단위로 이전과 같다. 운영자 OpenCode 설정의 `limit.output`에는 넣지 않는다(운영자의 값을 바꾸지 않는다). 설정을 바꾸지 않았는데 요청이 바뀌는 경우는 둘이다: Anthropic 키 파일(OpenAI 호환 아님)이나 relay로 Claude 모델에 `xhigh`·`max`로 가는, 상한을 정하지 않은 역할의 호출(64,000과 1,200초)과, `review_output_tokens`가 32,000보다 큰 relay 호출(전에는 32,000이 나갔고 이제 그 값과 그에 맞는 제한시간이 나간다. 32,768이면 기본 600초가 615초가 되어 평가 relay의 `--upstream-deadline`도 615여야 한다). 둘 다 전에는 설정한 값이 실제로 쓰이지 않던 경우다. 이와 별도로, 상한을 선언하는 직접 읽는 키 파일 호출은 문맥 한도에 relay Messages 앞단과 같은 탐색 몫(탐색 바이트 예산 + 262,144)을 더한다. 32,000 이하 상한을 정한 그런 호출은 설정(OpenCode 프로필의 `limit.context`)이 이전과 다른 유일한 경우이고, 모델에 가는 요청의 `max_tokens`·`max_output_tokens`·도구·`thinking`은 그대로다(가짜 upstream의 첫 요청으로 비교, 대화가 요약되지 않는 한). OpenCode는 회차 사용량이 선언한 문맥 − 출력 상한에 이르면 대화를 요약하므로, 이 몫이 없으면 작은 요청 예산의 호출이 탐색 중에 요약된다(가짜 upstream으로 확인, [검토](REVIEW.md#역할별-모델-설정)). 직접 정한 상한에도 있던 문턱이고(Anthropic 키 32,000 상한과 큰 입력에서 요약 1번 뒤 `model_output_invalid`, OpenAI 키 64,000 상한에서 요약 26번), 기본 상한이 그 호출을 늘렸다. OpenCode 설정 파일의 provider는 설정의 문맥 한도가 있으면 그 값을 쓴다.
-3. **범위는 65,536.** 역할 출력 상한은 1,536~65,536으로 출력 토큰 예산과 평가 relay `--max-output-tokens`의 최대와 같다. 64,000(권장값)만 받는 안은 이미 65,536까지 받는 예산과 다른 범위를 하나 더 둘 뿐이라 택하지 않았다. 모델 한도보다 큰 값은 공급자가 거부하고 호출이 실패한다.
-4. **기본값으로 고치고 거부하지 않는다(안 a와 알림).** Claude 모델에 `xhigh`·`max`로 가는 호출은 역할의 `output_tokens`가 없으면 64,000을 선언한다(아래 provider 종류만, relay는 출력 토큰 예산이 더 작을 때만). 직접 정한 상한이 64,000보다 작으면 설정은 받고 `codeye model probe`·`codeye up`의 `model settings:` 줄이 권장값보다 작다고 알린다. 설정 오류로 막는 안(b)은 "사용을 막지 않고 한계를 기록한다"는 방향에 맞지 않고, 운영자가 의도적으로 작은 상한을 재는 실험도 막는다. OpenAI 모델은 relay가 `xhigh`·`max`를 받지 않고 그 effort가 필요로 하는 출력을 확인하지 않아 기본값을 바꾸지 않는다. 기본값은 effort를 Claude 모델에 실제로 싣는 provider 종류, 곧 Anthropic 키 파일(OpenAI 호환 아님)과 평가 relay의 `claude-` 모델에만 둔다. provider 이름이 아니라 호출이 쓰는 종류로 정한다. router, 운영자 OpenCode 설정(provider 이름이 `anthropic`이어도, 별칭의 `id`가 다른 모델일 수 있다), `openai_compatible` 키 파일은 effort가 실리는지 모르고 운영자 설정의 `limit.output`에 쓰지 않는다는 2와도 맞지 않으며 effort가 실리는지 모르는데 상한과 제한시간만 두 배가 되므로 두지 않고, 확인 화면이 `output_tokens`를 직접 주라고 알린다. 연결 확인은 답이 작고 시작 화면이 알린 대기 시간을 지켜야 하므로 바꾸지 않는다. `GET /admin/opencode`는 설정한 값만 싣고 이 기본값은 싣지 않는다.
-5. **제한시간은 상한을 따른다.** 역할이 `timeout_seconds`를 정하지 않으면, 선언한 상한이 32,000을 넘는 호출은 600초 × 상한 ÷ 32,000(64,000이면 1,200초)과 모델 제한시간 중 긴 값을 쓰고 `headerTimeout`·`chunkTimeout`도 같은 값이다. 측정한 출력 속도(초당 약 136 토큰)로 64,000 토큰은 약 8분이다. 평가 relay의 기한은 모든 역할의 실효 제한시간과 같아야 한다는 A82 2의 규칙은 그대로이고, runner가 같은 계산으로 검사하며 역할마다 다르면 모두를 덮는 `--model-timeout` 값을 알린다. 상한을 따라 길어진 기본값을 relay 기한과 다르게 허용하는 안은 A82 2가 막으려던 대기 비용과 잘림을 되살리므로 택하지 않았다.
-6. **상한에서 멈춘 호출.** 호출은 그대로 `model_output_incomplete`이고 성공이 되지 않는다. OpenCode의 완료 사유 `length`(Messages `max_tokens`, Responses `max_output_tokens` 모두 그렇게 온다. Anthropic 패키지는 드문 `model_context_window_exceeded`도 `length`로 바꾸므로 한계 문구가 그 경우를 함께 적는다)이면 단계 기록에 `model_output_cap_reached`를, 호출 기록과 보고서 호출 목록에 선언한 상한 `output_cap`을 effort 옆에 남긴다. 상한을 선언하지 않은 호출에 OpenCode가 보낸 값(모델 목록 값과 32,000 중 작은 값)은 CODEYE가 확실히 알 수 없어 기록하지 않고, 한계 문구가 그 경우를 함께 적는다. schema 버전과 생성기 버전은 effort(A81 5)와 같은 이유로 올리지 않았다. 상한에서 멈춘 호출을 다른 effort나 더 큰 상한으로 다시 보내지는 않는다. 재시도는 큰 예약을 한 번 더 쓰고 측정하는 설정을 바꾸므로 소유자가 정한다.
-7. **재지 않은 것.** 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지, 64,000 토큰 응답이 relay 기한 안에 오는지는 유료 호출 없이 알 수 없어 다음 측정으로 남는다. 평가 runner의 effort별 출력 가정(`EFFORT_OUTPUT_TOKENS`, `xhigh` 8,000)은 측정한 값보다 작지만 이번에 바꾸지 않았다. relay 예약은 출력 상한 전체로 잡으므로 지출의 보장은 그대로다.
-
-[검토](REVIEW.md#역할별-모델-설정) · [평가](EVALUATION.md#표본과-예산) · [시험](TESTING.md)
+- 근거:
+  - 2026-12-03 실제 API(`claude-sonnet-5-5`, 평가 relay)에서 `xhigh` 실행의 slot `investigate` 호출 7개 중 6개가 출력 32,000 토큰에서 `stop_reason: max_tokens`로 끝났고 그중 31,000~32,000이 생각이었다(호출당 약 235초). 분석한 사례가 모두 `required_review_incomplete`로 `partial`이었다. 같은 호출이 공급자 기본 effort에서는 13,000~26,000 토큰으로 끝났고, 모델 문서는 `xhigh`·`max`에 `max_tokens` 64,000 이상을 권한다.
+  - 상한을 선언하지 않은 호출은 OpenCode가 32,000을 보낸다. 최대값 변수를 모든 호출에 두면 그 호출의 요청이 바뀌므로 32,000보다 큰 상한을 선언한 호출의 환경에만 넣고, 그 밖의 호출은 환경·설정·argv·요청이 이전과 바이트까지 같다. 운영자 OpenCode 설정의 `limit.output`은 운영자의 값이라 바꾸지 않는다.
+  - 범위의 상한 65,536은 출력 토큰 예산과 평가 relay `--max-output-tokens`의 최대와 같아 설정·전송·예약·추정이 한 값이 된다.
+  - 기본값은 effort를 Claude 모델에 실제로 싣는 provider 종류(Anthropic 키 파일, 평가 relay의 `claude-` 모델)에만 둔다. provider 이름이 아니라 호출이 쓰는 종류로 정한다.
+  - 제한시간은 측정한 출력 속도(초당 약 136 토큰)에서 64,000 토큰이 약 8분이므로 상한을 따라 길어진다. 평가 relay의 기한은 모든 역할의 실효 제한시간과 같아야 한다는 A82의 규칙은 그대로이고 runner가 같은 계산으로 검사한다.
+  - 상한에서 멈춘 호출은 `model_output_incomplete`로 남고 성공이 되지 않으며, 선언한 상한을 `output_cap`으로 기록한다.
+- 대안:
+  - 64,000(권장값)만 받는 범위: 이미 65,536까지 받는 출력 토큰 예산과 다른 범위를 하나 더 둘 뿐이다.
+  - 직접 정한 상한이 64,000보다 작으면 설정 오류로 막는 안: "사용을 막지 않고 한계를 기록한다"는 방향에 맞지 않고 작은 상한을 의도적으로 재는 실험도 막는다. 설정은 받고 `model settings:` 줄이 권장값보다 작다고 알린다.
+  - router, 운영자 OpenCode 설정(별칭의 `id`가 다른 모델일 수 있다), `openai_compatible` 키 파일, OpenAI 모델에도 기본값을 두는 안: effort가 실리는지 모르는데 상한과 제한시간만 두 배가 된다. OpenAI 모델은 relay가 `xhigh`·`max`를 받지 않고 필요한 출력을 확인하지 않았다. 확인 화면이 `output_tokens`를 직접 주라고 알린다.
+  - 연결 확인(`codeye model probe`)에도 같은 기본값을 두는 안: 답이 작고 시작 화면이 알린 대기 시간을 지켜야 하므로 바꾸지 않는다.
+  - 길어진 기본 제한시간을 relay 기한과 다르게 허용하는 안: relay가 더 길면 버려진 답을 기다려 비용을 치르고 다음 요청을 막으며, 더 짧으면 기다리는 느린 호출을 끊고 예약 전액을 차감한다.
+  - 상한에서 멈춘 호출을 다른 effort나 더 큰 상한으로 다시 보내는 안: 큰 예약을 한 번 더 쓰고 측정하는 설정을 바꾸므로 소유자가 정한다.
+- 한계:
+  - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지, 64,000 토큰 응답이 relay 기한 안에 오는지는 재지 않았다.
+  - 평가 runner의 effort별 출력 가정(`EFFORT_OUTPUT_TOKENS`, `xhigh` 8,000)은 측정한 값보다 작다. relay 예약은 출력 상한 전체이므로 지출의 보장은 그대로다.
+  - 상한을 선언하지 않은 호출에 OpenCode가 보낸 값은 CODEYE가 알 수 없어 기록하지 않는다. OpenCode는 `model_context_window_exceeded`도 `length`로 바꾸므로 드물게 그 경우도 같은 한계로 남는다.
+  - 설정을 바꾸지 않아도 요청이 바뀌는 경우가 둘이다: 상한을 정하지 않은 `xhigh`·`max` 호출(64,000과 1,200초)과 `review_output_tokens`가 32,000보다 큰 relay 호출(전에는 32,000이 나갔다. 32,768이면 기본 600초가 615초가 되어 평가 relay의 `--upstream-deadline`도 615여야 한다). 둘 다 설정한 값이 실제로 쓰이지 않던 경우다.
+- 자세한 동작: [역할별 모델 설정](REVIEW.md#역할별-모델-설정)(출력 상한과 직접 읽는 호출의 문맥 한도, OpenCode의 출력 최대값, 높은 effort의 기본 상한, 상한에서 멈춘 호출, 제한시간) · [검토 기록](REVIEW.md#검토-기록) · [표본과 예산](EVALUATION.md#표본과-예산)
 
 **A101 — 봉인 비교 뒤에도 검토 기본값은 지금 동작이다(effort를 보내지 않고 직접 읽기를 끈다).** (기록 2026-12-03) REQ-026·027, NFR-010에 대해 다음을 확정한다. A81·A85가 스위치로 둔 역할별 effort와 직접 읽기의 기본값을 정한다.
 
@@ -1018,49 +1078,68 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 [평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교) · [로드맵](ROADMAP.md#서비스-수준-개선) · [검토](REVIEW.md#모델-직접-읽기)
 
-**A102 — 직접 읽는 검증의 읽기가 앞 역할의 발췌와 정확히 같은 줄을 받으면 그 발췌를 앞 역할의 항목 그대로 기록한다.** (기록 2026-12-03) REQ-010/011/027과 TC-540~542에 대해 A85 2의 "노출 기록은 보낸 범위를 모두 `origin: explored` 발췌로 남긴다"를 다음과 같이 보탠다.
+**A102 — 직접 읽는 검증의 읽기가 앞 역할의 발췌와 정확히 같은 줄을 받으면 그 발췌를 앞 역할의 항목 그대로 기록한다.** (기록 2026-12-03) REQ-010/011/027과 TC-540~542에 대해 A85의 "노출 기록은 보낸 범위를 모두 `origin: explored` 발췌로 남긴다"에 예외를 보탠다. 검증 task는 계보 검사가 쓰는 앞 기록(조사, 받아들인 후속 조사, 해석, 분류 slot의 분류 기록)을 호출 전에 정하고, 읽은 범위가 그중 한 항목과 같은 경로·blob·줄이면 그 항목(출처 표시·심볼 포함)을 기록한다. 보고서는 계보 검사로 제외한 검토 기록의 호출도 호출 목록과 직접 읽기 수에 남긴다(생성기 30).
 
-1. **관찰.** 직접 읽기를 켠 측정 실행 일부에서 필수 `review.verify`가 `review_lineage_mismatch`로 실패해 AI 코드 검토가 `required_review_incomplete`로 수행되지 않았다(직접 읽지 않은 실행에는 없었다). 검증 호출은 끝까지 진행되어 청구되었다. 실패한 검증 기록마다 어긋난 항목은 하나였다. 조사 기록의 `context` 발췌(후보가 인용하지 않은 파일의 80줄이 넘는 단위, 그래서 검증 요청이 다시 보내지 않은 것)와 같은 근거 ID를 가진 `explored` 발췌였고, 검증 호출의 읽기가 정확히 그 줄을 받은 것이었다. 경로·blob·줄·종류는 같고 출처 표시만 달랐다.
-2. **원인.** 근거 ID는 (snapshot, 경로, blob, 행 범위)로 정해지므로 읽기의 ID가 앞 역할 발췌의 ID와 같을 수 있다. 읽은 범위를 기록에 더하는 곳(`noteExploration`)은 이미 기록에 있는 ID만 그대로 두었고, 기록에 없는 앞 역할의 발췌와 같은 범위는 `explored`로 더했다. 계보 검사([인용](REVIEW.md#인용))는 앞 역할과 ID가 같은 항목이 그 항목 그대로이기를 요구하므로 검증 전체가 실패했다.
-3. **앞 역할의 항목으로 기록한다.** 검증 task는 계보 검사가 쓰는 앞 기록(조사, 받아들인 후속 조사, 해석, 분류 slot의 분류 기록)을 호출 전에 정하고, 읽은 범위가 그중 한 항목과 같은 경로·blob·줄이면 그 항목(출처 표시·심볼 포함)을 기록한다. 줄과 원문이 같은 발췌이고, 감싸는 선언·확장 창·좁힌 인용이 앞 역할의 발췌와 같을 때 이미 쓰는 규칙과 같다. 도구 호출은 같은 근거 ID로 그 읽기를 가리키고, 보고서의 직접 읽기 수는 도구 호출에서 세므로 바뀌지 않는다.
-4. **보호는 그대로다.** 계보 검사(`record.CarriesUpstreamEvidence`)와 보고서의 같은 검사는 바꾸지 않았다. 출처 표시만 `explored`로 바꾼 항목, 다른 줄·blob·종류의 항목은 워커와 보고서 모두 계속 거부한다. 앞 역할의 좁힌 범위(`cited`)는 그 범위를 담은 발췌가 기록에 함께 있어야 하므로(`checkCitedRanges`) 바꾸어 기록하지 않는다. 그런 범위와 정확히 같은 줄의 읽기는 이전처럼 `explored`로 남고 계보 검사가 그 task를 실패로 끝낸다. 검증 요청이 그 범위를 보내지 않았으므로 모델이 같은 줄을 고를 일은 드물다고 보고 남긴 한계다.
-5. **모델 입력은 같다.** 요청·지침·역할 상한은 바뀌지 않는다. 합성 재현(TC-540)에서 읽기 뒤 형식 복구까지 검증 요청 두 개의 digest가 수정 전후에 같았다.
-6. **남은 것.** 바꾸어 기록한 항목은 직접 읽기 발췌 상한(288)이 아니라 인용 근거 256개 상한에 든다. 앞 역할의 좁힌 범위와 정확히 같은 줄의 읽기는 4처럼 여전히 검증 task를 실패로 끝낸다.
-7. **보고서가 제외한 기록의 호출도 남긴다(생성기 30).** 보고서는 계보 검사로 제외한 검토 기록(`review_lineage_mismatch:<task>`)의 호출을 호출 목록에서 빼고 직접 읽기 수에도 넣지 않았다. 그래서 끝까지 진행되어 청구된 검증 대화가 보고서에서 사라졌다(기록에는 남아 있었다). 실패는 버리지 않고 기록한다는 규칙에 따라, 제외한 기록의 호출은 그 task의 `task_key`로 기록에 적힌 결과·모델·effort·지침·요청 SHA-256·도구 호출 수와 digest 그대로 `coverage.review_calls`에 오르고, 직접 읽기 수, `code_review.request_bytes`, 장부의 호출 수와 `request_bytes_sent`에 든다. 계약 대조 task가 이미 그렇게 해 왔고 이를 모든 검토 task로 넓힌다. 내용(후보·판정·근거·노출 파일 목록)은 이전처럼 쓰지 않고 한계와 모름(null)인 `llm_exposed_files`도 그대로다. 호출 결과는 고치지 않는다. 워커가 받아들인 응답(`accepted`)이었다면 그대로 보이고, 그 task가 제외되었다는 사실은 한계가 말한다. 새 필드는 없다.
-8. **생성기 버전.** 같은 입력이 다른 보고서가 되므로(`internal/report/types.go`의 규칙) 생성기를 30으로 올렸다. 읽을 때의 검증은 바뀌지 않아 저장된 리비전은 그대로 읽힌다. 생성기 29의 예시 세 개(`testdata/builder29`)는 Markdown·HTML(두 상세 수준)과 코드 포함·미포함 JSON이 이전과 바이트 단위로 같음을 시험이 확인한다. 이 경우가 없는 입력의 보고서는 버전·digest 말고는 같다.
+- 근거:
+  - 근거 ID는 (snapshot, 경로, blob, 행 범위)로 정해져 읽기의 ID가 앞 역할 발췌의 ID와 같을 수 있다. 이전에는 기록에 없는 앞 역할의 발췌와 같은 범위를 `explored`로 더했고, 계보 검사는 앞 역할과 ID가 같은 항목이 그 항목 그대로이기를 요구하므로 필수 검증이 `review_lineage_mismatch`로 실패했다. 직접 읽기를 켠 측정 실행 일부에서 AI 코드 검토가 `required_review_incomplete`로 수행되지 않았다.
+  - 줄과 원문이 같은 발췌이므로 감싸는 선언·확장 창·좁힌 인용이 앞 역할의 발췌와 같을 때 이미 쓰는 규칙과 같다. 도구 호출은 같은 근거 ID로 그 읽기를 가리키고 모델 요청·지침·역할 상한은 바뀌지 않는다.
+  - 계보 검사(`record.CarriesUpstreamEvidence`)와 보고서의 같은 검사는 바꾸지 않았다. 출처 표시만 `explored`로 바꾼 항목과 다른 줄·blob·종류의 항목은 워커와 보고서가 계속 거부한다.
+  - 보고서가 제외한 검증 대화는 끝까지 진행되어 청구되었는데 호출 목록에서 사라졌다. 실패는 버리지 않고 기록한다는 규칙에 따라 제외한 기록의 호출을 그 task의 `task_key`로, 기록에 적힌 결과·모델·effort·지침·요청 SHA-256·도구 호출 수와 digest 그대로 올린다. 계약 대조 task가 이미 그렇게 해 왔고 모든 검토 task로 넓힌다. 내용(후보·판정·근거·노출 파일 목록)은 쓰지 않고 `llm_exposed_files`는 모름(null)이다.
+  - 같은 입력이 다른 보고서가 되므로 생성기 버전을 30으로 올렸다. 읽을 때의 검증은 바뀌지 않아 저장된 리비전은 그대로 읽힌다.
+- 대안:
+  - 앞 역할의 좁힌 범위(`cited`)도 앞 역할의 항목으로 바꿔 기록하는 안: 기록이 그 범위를 담은 발췌를 함께 가져야 하므로(`checkCitedRanges`) 택하지 않았다.
+- 한계:
+  - 앞 역할의 좁힌 범위와 정확히 같은 줄의 읽기는 이전처럼 `explored`로 남고 계보 검사가 그 검증 task를 실패로 끝낸다. 검증 요청이 그 범위를 보내지 않았으므로 모델이 같은 줄을 고를 일은 드물다고 보고 남긴 한계다.
+  - 바꾸어 기록한 항목은 직접 읽기 발췌 상한(288)이 아니라 인용 근거 256개 상한에 든다.
+- 자세한 동작: [인용과 기록](REVIEW.md#인용과-기록) · [AI 검토 상태](REPORT.md#ai-검토-상태)
 
-[검토](REVIEW.md#인용과-기록) · [보고서](REPORT.md#ai-검토-상태) · [시험](TESTING.md)
-**A103 — 쓰인 봉인 분할도 `spent`로 옮기고, 새 사례를 봉인하기 전에는 holdout 분할이 비어 있다.** (기록 2026-12-03) REQ-027, NFR-010과 TC-283·318에 대해 다음을 확정한다. A66의 4(봉인 digest)와 6(구성 검사)을 바꾼다. 제품 동작은 바뀌지 않는다. 평가 자료와 도구만 바뀐다.
+**A103 — 쓰인 봉인 분할도 `spent`로 옮기고, 새 사례를 봉인하기 전에는 holdout 분할이 비어 있다.** (기록 2026-12-03) REQ-027, NFR-010과 TC-283·318에 대해 A101의 비교에 쓴 `holdout` 분할 18개를 A66과 같이 `spent`로 옮기고(사례 ID·내용·라벨은 그대로, `split` 값만 바꾼다), 새 사례를 봉인할 때까지 비어 있는 holdout을 유효한 상태로 받는다. A66의 봉인 digest와 구성 검사 규칙을 이 결정이 바꾼다. 제품 동작은 바뀌지 않고 평가 자료와 도구만 바뀐다.
 
-1. **이동.** A101의 비교에 쓴 `holdout` 분할 18개를 A66과 같이 `spent`로 옮겼다. 사례 파일에서는 `split` 값만 바꿨고 ID·내용·라벨은 그대로다. 이름을 바꾸지 않은 이유는 A66 2와 같다(ID는 의미를 유지하고, 새 사례는 언어마다 이어지는 번호를 쓴다).
-2. **소진된 봉인의 기록.** `spent`에 두 봉인의 사례가 섞이므로 분할 전체를 봉인 당시의 이름으로 계산해도 어느 봉인도 다시 나오지 않는다. 어느 사례가 어느 봉인에 쓰였는지를 `corpus.py`의 `SPENT_SEALS`(봉인 digest → 사례 ID)에 두고, `digest --split spent --seal D --as-split holdout`이 봉인 D의 사례만 계산한다. 분할 전체에 `--as-split`만 주면 거부한다. `validate`는 `spent`의 모든 사례가 정확히 한 봉인에 속하고 기록한 사례가 모두 `spent`에 있으며 각 봉인의 사례가 그 digest를 다시 내는지 확인한다. 봉인 표에는 봉인마다 `spent` 이름의 같은 사례 digest와 `spent` 전체의 현재 digest를 함께 적어, 이전에 `--split spent`로 기록한 batch(아홉 사례 때의 `47b81621…`)도 어느 집합의 결과인지 찾을 수 있다. 사례 파일에 봉인 표시 필드를 더하는 안은 사례 digest가 바뀌어 봉인을 다시 낼 수 없으므로 택하지 않았다.
-3. **빈 holdout.** 새 사례를 봉인할 때까지 `holdout`은 비어 있고 이는 유효한 상태다. `validate`는 holdout에 최소 수를 두지 않는 대신 사례가 하나라도 있으면 18개 구성 전체(`holdout_composition`, 18개 수 포함)를 요구하므로 앞으로 채울 분할의 검사는 약해지지 않는다. 사례가 없는 분할에는 digest가 없다. `digest`·`validate`·`verify`·`forbidden`에 빈 분할을 주면 실패하고, runner는 `--split holdout`을 사례가 없다며 시작하지 않는다(빈 집합을 실행·채점해 통과로 보이지 않게 한다).
-4. **봉인 검사는 선언한 상태를 확인한다.** `scripts/bundle_checks/docs.py`의 `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 `None`이면 holdout에 사례가 없어야 하고 평가 문서의 현재 holdout 행이 "없음"이어야 한다. 값이 있으면 이전과 같이 digest가 봉인과 같아야 하고 "없음" 행이 남아 있으면 실패한다. 봉인 없이 사례가 생기거나 봉인이 있는데 분할이 비면 어느 쪽이든 실패한다.
-5. **표지와 등록부.** 옮긴 사례의 batch는 `spent` 분할의 batch로 `split_seal_spent` 표지를 받는다. A101의 비교 batch는 옮기기 전에 봉인 분할의 첫 실행으로 기록됐으므로 표지가 없고, 다시 채점할 때는 `--split spent`를 준다. 등록부는 corpus digest를 키로 하므로 새로 봉인하는 분할은 새 digest로 처음부터 시작한다.
-6. **남은 일.** 다음 독립 비교 전에 선정 규칙을 먼저 고정하고 새 사례 18개로 holdout을 봉인한다([로드맵](ROADMAP.md#서비스-수준-개선)).
+- 근거:
+  - 이름을 바꾸지 않는 이유는 A66과 같다. ID는 의미를 유지하고 새 사례는 언어마다 이어지는 번호를 쓴다.
+  - `spent`에 두 봉인의 사례가 섞이므로 분할 전체를 봉인 당시의 이름으로 계산해도 어느 봉인도 다시 나오지 않는다. 어느 사례가 어느 봉인에 쓰였는지를 `corpus.py`의 `SPENT_SEALS`(봉인 digest → 사례 ID)에 두고 봉인 하나의 사례만 계산한다(`digest --split spent --seal D --as-split holdout`). 분할 전체에 `--as-split`만 주면 거부한다.
+  - 봉인 표에는 봉인마다 `spent` 이름의 같은 사례 digest와 `spent` 전체의 현재 digest를 함께 적어, 이전에 `--split spent`로 기록한 batch도 어느 집합의 결과인지 찾을 수 있다.
+  - 빈 holdout에는 최소 사례 수를 두지 않는 대신 사례가 하나라도 있으면 18개 구성 전체(`holdout_composition`)를 요구하므로 앞으로 채울 분할의 검사는 약해지지 않는다. 사례가 없는 분할에는 digest가 없다.
+  - 봉인 검사는 선언한 상태를 확인한다. `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 `None`이면 holdout에 사례가 없고 평가 문서의 현재 holdout 행이 "없음"이어야 한다. 값이 있으면 digest가 봉인과 같고 "없음" 행이 없어야 한다. 봉인 없이 사례가 생기거나 봉인이 있는데 분할이 비면 실패한다.
+- 대안:
+  - 사례 파일에 봉인 표시 필드를 더하는 안: 사례 digest가 바뀌어 봉인을 다시 낼 수 없다.
+  - 빈 분할을 실행·채점해 통과로 두는 안: `digest`·`validate`·`verify`·`forbidden`은 빈 분할에서 실패하고 runner는 `--split holdout`을 사례가 없다며 시작하지 않는다. 빈 집합이 통과로 보이지 않게 한다.
+- 한계:
+  - A101의 비교 batch는 옮기기 전에 봉인 분할의 첫 실행으로 기록되어 `split_seal_spent` 표지가 없다. 다시 채점할 때는 `--split spent`를 준다. 옮긴 사례의 이후 batch는 그 표지를 받고, 새로 봉인하는 분할은 새 digest로 등록부를 처음부터 시작한다.
+  - 다음 독립 비교 전에 선정 규칙을 먼저 고정하고 새 사례 18개로 holdout을 봉인해야 한다([로드맵](ROADMAP.md#서비스-수준-개선)).
+- 자세한 동작: [보류 집합과 봉인](EVALUATION.md#보류-집합과-봉인) · [fixtures README](../fixtures/project-defects/README.md#분할의-상태)
 
-[평가](EVALUATION.md#보류-집합과-봉인) · [fixtures README](../fixtures/project-defects/README.md#분할의-상태) · [시험](TESTING.md)
+**A121 — 봉인 짝 측정 뒤에도 검토 기본값은 지금 동작이고, 조사 분리·관점별 두 번째 결함 탐색·저장소 지도·지침 보충은 기본으로 꺼진 채 명시적으로 켜는 설정으로 남는다.** (기록 2026-12-05) REQ-052, REQ-026·027, NFR-010에 대해 A118이 "그 측정이 다른 결론을 낼 때까지 그대로"라고 둔 기본값을 정한다. 제품 코드와 모델 요청은 바뀌지 않는다.
 
-**A121 — 봉인 짝 측정 뒤에도 검토 기본값은 지금 동작이고, 조사 분리·관점별 두 번째 결함 탐색·저장소 지도·지침 보충은 기본으로 꺼진 채 명시적으로 켜는 설정으로 남는다.** (기록 2026-12-05) REQ-052, REQ-026·027, NFR-010에 대해 다음을 확정한다. A118이 "그 측정이 다른 결론을 낼 때까지 그대로"라고 둔 기본값을 정한다. 제품 코드와 모델 요청은 바뀌지 않는다.
+- 근거:
+  - 지금 동작(A)과 네 스위치를 함께 켠 구성(X)을 한 빌드(`2456cbad`, 검토 지침 2.14.0, OpenCode 1.19.6)와 `claude-sonnet-5-5`로, 2026-12-05에 봉인한 `holdout` 분할에서 사례마다 짝으로 한 번씩 실행해 맹검 판정했다(18사례 중 17사례. 하나는 사전에 정한 짝 시작 규칙으로 실행하지 않았다).
+  - 사전에 등록한 규칙의 네 조건 가운데 라벨 결함 발견의 엇갈린 사례(X만 : A만이 적어도 5 : 1)와 근거 없는 단언(A + 2 이하)이 성립하지 않았고, 정밀도와 비용·시간 조건은 성립했다. 규칙대로 X는 A보다 낫다고 보이지 않았고 기본값은 A로 남는다. 같다거나 나쁘다는 판정이 아니며 경향으로 보고하지 않는다.
+  - 네 스위치와 2.14.0의 보충 지침 파일은 그대로 두어 운영자가 켤 수 있다. 끄면 요청이 이 기능 전과 바이트까지 같다는 A118의 성질은 그대로다.
+  - 이번 봉인 분할은 쓴 것이라 18사례 모두 `spent`로 옮겼고(A103의 절차, 실행하지 않은 사례도 함께) 다시 독립 비교에 쓰지 않는다.
+- 대안:
+  - 채택하지 않은 장치의 지침 파일을 삭제하는 안(로드맵에 있던 항목): 지우면 켤 수 있는 설정이 지침 없이 남거나 설정까지 지워야 하는데, 이 측정은 그 어느 쪽의 근거도 주지 않는다.
+  - 스위치 하나를 따로 버리거나 기본으로 켜는 안: 측정은 네 스위치를 함께 켠 결과이므로 근거가 없다.
+- 한계:
+  - 기본값을 바꾸려면 새 사례로 새 분할을 봉인하고 사전에 등록한 규칙으로 짝 측정을 다시 해야 한다.
+  - 네 스위치의 효과를 따로 재지 않았다.
+- 자세한 동작: [평가 결과의 "사전 규칙에 따른 결정"](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)(수치와 두 판독) · [실행 중의 사고와 두 덧붙임](EVALUATION-RESULTS.md#실행-중의-사고와-두-덧붙임) · [검토](REVIEW.md#조사-분리와-보충-후보) · [평가](EVALUATION.md#보류-집합과-봉인)
 
-1. **결정.** 지금 동작(A)과 네 스위치를 함께 켠 구성(X)을 한 빌드(`2456cbad`, 검토 지침 2.14.0, OpenCode 1.19.6)와 `claude-sonnet-5-5`로, 2026-12-05에 봉인한 `holdout` 분할에서 사례마다 짝으로 한 번씩 실행해 맹검 판정했다(18사례 중 17사례. 하나는 사전에 정한 짝 시작 규칙으로 실행하지 않았다). 사전에 등록한 규칙의 네 조건 가운데 라벨 결함 발견의 엇갈린 사례(X만 : A만이 적어도 5 : 1)와 근거 없는 단언(A + 2 이하)이 성립하지 않았고, 정밀도와 비용·시간 조건은 성립했다. 규칙대로 X는 A보다 낫다고 보이지 않았고 기본값은 A로 남는다. 이는 같다거나 나쁘다는 판정이 아니며 경향으로 보고하지 않는다. 수치와 두 판독(재실행한 사례를 넣은 것과 뺀 것)은 [평가 결과의 "사전 규칙에 따른 결정"](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)에 있다.
-2. **스위치는 남긴다.** 네 스위치와 2.14.0의 보충 지침 파일은 그대로 두고 운영자가 켤 수 있다. 끄면 요청이 이 기능 전과 바이트까지 같다는 A118의 성질은 그대로다. 측정은 네 스위치를 함께 켠 결과이므로 어느 한 스위치를 따로 버리거나 기본으로 켤 근거가 없다. 로드맵에 있던 "채택하지 않은 장치의 지침 파일 삭제"는 하지 않는다. 지우면 켤 수 있는 설정이 지침 없이 남거나 설정까지 지워야 하는데, 이 측정은 그 어느 쪽의 근거도 주지 않는다.
-3. **다시 볼 조건.** 새 사례로 새 분할을 봉인하고 사전에 등록한 규칙으로 짝 측정을 다시 해야 기본값을 바꾼다. 이번 봉인 분할은 쓴 것이라 18사례 모두 `spent`로 옮겼고(A103의 절차, 실행하지 않은 사례도 함께) 다시 독립 비교에 쓰지 않는다.
-4. **측정 중의 사고.** 실행 중에 이 머신에서 따로 쓰던 OpenCode가 공유 실행 파일을 새 주 판으로 바꿔 그 뒤의 검토가 모델 요청 없이 끝났다. 해당 batch를 무효로 하고 시험한 판의 읽기 전용 사본과 batch마다의 판·해시 확인으로 재개했다. 경위와 두 덧붙임은 [평가 결과](EVALUATION-RESULTS.md#실행-중의-사고와-두-덧붙임)에 있다.
+**A122 — OpenCode 설정 파일의 1.x·2.x 두 형식을 같은 내부 연결로 읽고, 연결 항목만 가져오며, 등록된 모델은 이름만 목록으로 보인다.** (기록 2026-12-07) REQ-026에 대해 `provider`(1.x)와 `providers`(2.x)를 하나의 내부 연결(`ModelProvider`의 `NativeModel`)로 읽어 관리 설정을 한 경로(`managedOpenCodeEnv`)로 만들고, 읽는 것은 패키지·주소·키·머리글·타임아웃·모델 ID·이름·`limit`·호환 설정뿐이며, 모델 목록은 이름만 보인다. CODEYE 키 파일, `auth.json`, relay, 1.x 형식 설정의 요청·argv·환경은 바뀌지 않는다.
 
-[평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정) · [검토](REVIEW.md#조사-분리와-보충-후보) · [평가](EVALUATION.md#보류-집합과-봉인)
-
-**A122 — OpenCode 설정 파일의 1.x·2.x 두 형식을 같은 내부 연결로 읽고, 연결 항목만 가져오며, 등록된 모델은 이름만 목록으로 보인다.** (기록 2026-12-07) REQ-026에 대해 다음을 확정한다. 기존 경로(CODEYE 키 파일, `auth.json`, relay, 1.x 형식 설정)의 요청·argv·환경은 바뀌지 않는다.
-
-1. **한 연결, 한 출력.** `provider`(1.x)와 `providers`(2.x)를 `ModelProvider`의 `NativeModel` 하나로 읽고 관리 설정은 `managedOpenCodeEnv` 한 경로로 만든다. 읽는 것은 패키지, 주소, 키, 머리글, 타임아웃, 모델 ID·이름·`limit`, 호환 설정(`compatibility`)뿐이다. `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않는다. 도구는 항상 끈다.
-2. **형식마다 받을 수 있는 것을 따진다.** 2.x 실행 파일은 호환 설정을 모두 받는다. 1.x 실행 파일은 요청을 바꾸지 않는 `reasoningField`, `max_tokens`인 `maxTokensField`, `options.includeUsage`로 옮길 수 있는 `streamUsage`만 받고, 다른 설정은 요청이 달라지므로 호출하지 않는다(`model_compatibility_unsupported`). 실행 파일 버전은 `--version`을 부른 뒤에 알므로 이 판정은 그 뒤에 한다. 호환 설정은 `@ai-sdk/openai-compatible` 패키지에서만 받는다.
-3. **모델 이름, 한 언어.** 모델 부분에만 한 칸 공백을 허용한다(이어진 공백, 앞뒤 공백, 탭, ASCII 밖 공백은 받지 않는다). `:`, `@`, `+`, 둘째 `/`는 이전부터 받는다. `#`은 2.x의 변형 구분자라 받지 않는다. `공급자/모델` 전체는 160자까지다. 정의는 `internal/modelid` 하나이고, 관리형 프로필(`executor.ValidOpenCodeModel`), 호출 기록의 검증(`record.ValidModelIdentity`), 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다. 호출 기록이 거절할 이름은 설정할 때도 거절한다. 인증정보처럼 생긴 이름(예: `sk-` 단어 뒤에 12자 이상이 이어지는 이름, `ghp_` 같은 접두사)은 기록에 남기지 않으므로 같은 규칙으로 막는다. 설정, 연결 확인, 역할 모델, 호출 기록이 한 규칙을 쓴다. 형식 오류와 인증정보 모양은 `model_name_invalid`로 `model_not_configured`와 구분한다. 기록이 자체 검증을 통과하지 못해 남지 않으면 `review_record_invalid`이고, 파일을 쓰지 못한 `review_record_failed`와 구분한다. 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`으로 읽는다(이전에는 형식 오류로 거절했다).
-4. **목록은 이름만, 한 번 읽고, 한도가 있다.** `GET /admin/opencode`의 `models`는 ID, 표시 이름, 공급자 표시 이름, 기본 여부만 싣는다. 출처는 선택한 설정 파일, 없으면 서비스 계정의 기본 OpenCode 설정이다. 제공자는 한 번만 읽고 모델을 훑으며, 500개를 싣거나 5000개 항목(쓸 수 없는 항목 포함)을 살피면 멈추고 `models_truncated`로 알린다. 설정 화면의 요약(`GET /setup`)은 목록을 읽지 않는다. 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 기본 설정 파일은 모델 기본값과 목록이 같은 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)를 쓰고, 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다. 홈 밖의 기본 설정은 파일 이름만 돌려준다.
-5. **한계.** 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다. provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
-6. **지역 발견 provider ID.** 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 두 형식 모두에서 시험은 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 그 포트를 지켜보고(쓰이는 포트는 그 부분을 건너뛴다) 호출 프로세스에서 온 연결이 관찰되지 않았으며 호출은 끝났다(`TestLiveSelectedLocalDiscoveryProvider`). 연결의 주체는 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결이 0이라는 증명이 아니라 최선의 관찰 근거다. 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
-7. **실모델 확인과 그 한계.** 2026-12-07에 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로, 2.x 형식 설정 파일(MCP 서버 항목 다섯과 LSP 설정이 함께 있는 파일)의 공백이 있는 등록 모델을 설정 파일과 모델 이름으로 골라 relay 없이 확인했다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출 동안 프로세스 트리에 MCP 서버가 없고 요청의 도구 수가 0이었다. 2.4.5의 합성 회귀 집합 호출 63회 중 46회가 수락됐고 선언한 역할별 출력 상한(8192, 12288)이 `max_tokens`로 요청에 실렸다. 이 실행이 공백 이름의 호출 기록 거부를 찾아 3번의 `internal/modelid`로 고쳤다. 기능 확인이며 품질 근거가 아니다. 모델 하나, 하루이고 직접 읽기 호출과 Windows·macOS는 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
-
-[검토](REVIEW.md#설정-파일의-등록-모델) · [API](API.md)
+- 근거:
+  - `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않는다. 읽지 않으므로 호출에 닿지 않고 도구는 항상 끈다.
+  - 실행 파일 형식이 받을 수 있는 호환 설정만 보낸다. 2.x 실행 파일은 모두 받고, 1.x 실행 파일은 요청을 바꾸지 않는 `reasoningField`, `max_tokens`인 `maxTokensField`, `options.includeUsage`로 옮길 수 있는 `streamUsage`만 받는다. 그 밖의 설정은 요청이 달라지므로 호출하지 않는다(`model_compatibility_unsupported`). 호환 설정은 `@ai-sdk/openai-compatible` 패키지에서만 받는다.
+  - 모델 이름의 규칙은 `internal/modelid` 하나다. 관리형 프로필, 호출 기록 검증, 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 호출 기록이 거절할 이름은 설정할 때도 거절해야 한다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다.
+  - 모델 목록은 이름만 싣는다(ID, 표시 이름, 공급자 표시 이름, 기본 여부). 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 키·주소·머리글·파일 내용은 싣지 않는다.
+  - 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청을 더 보낸다. 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
+- 대안:
+  - 1.x 실행 파일이 받지 못하는 호환 설정을 버리고 호출하는 안: 요청이 설정과 달라지므로 호출하지 않고 `model_compatibility_unsupported`로 끝낸다.
+- 한계:
+  - 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다.
+  - provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
+  - 지역 발견 provider ID의 시험은 선택한 provider의 기본 포트가 시험 환경에서 비어 있을 때만 그 포트를 지켜본다. 연결의 주체를 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결 0의 증명이 아니라 최선의 관찰 근거다.
+  - 실모델 확인은 2026-12-07에 자체 서빙 OpenAI 호환 모델 하나로 한 기능 확인이다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출 동안 MCP 서버 프로세스가 없고 요청의 도구 수가 0이었다. 2.4.5의 합성 회귀 집합 호출 63회 중 46회가 수락됐다. 품질 근거가 아니며 모델 하나, 하루이고 직접 읽기 호출과 Windows·macOS는 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
+- 자세한 동작: [설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)(두 형식의 대응표, 모델 이름 규칙과 오류 코드, 모델 목록, 출력 상한) · [API](API.md)
 
 ## 보고서
 
