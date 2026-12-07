@@ -1317,6 +1317,6 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 1. **relay를 거친다.** 평가의 도구 사용 확인(`exploration_gap`, `check_coverage`)은 relay 장부의 호출별 대화·도구 수를 읽는다. 직접 모드는 선로를 볼 수 없어 이 확인과 정답 누출 차단·입력 상한을 잃으므로, relay에 `--served-model`·`--unmetered`·`--served-config-file`을 더했다.
 2. **비용 없음의 선언.** 운영자가 `--unmetered 공급자`로 선언해야 하고, `codeye-gateway`·`openai`·`anthropic`·`opencode`와 그 호스트는 선언해도 거절한다. 장부는 새 종류 `self-served`로 한 모델에 묶이며 금액 상한은 0, 요청 수만 묶는다.
 3. **도구 앞단.** `chat_tools`는 chat completions의 `tool_calls` 왕복을 받는 relay 앞단이다. 제품은 이 앞단을 밝힌 relay에서만 비 Anthropic 모델의 직접 읽기를 허용한다. 설정 파일의 일반 모델은 계속 탐색할 수 없다.
-4. **한계.** 응답 모델 이름은 기록만 한다. upstream은 비스트리밍으로 한 번에 하나만 부른다. 도구 왕복은 OpenCode 2.4.5와 가짜 upstream으로 확인했고 실제 모델로는 확인하지 않았다. 설정 파일의 `compatibility`는 relay 프로필에서 적용되지 않는다.
+4. **한계.** 응답 모델 이름은 기록만 한다. upstream은 비스트리밍으로 한 번에 하나만 부른다. 도구 왕복은 OpenCode 2.4.5에서 가짜 upstream과 자체 서빙 모델 하나의 회귀 사례로 확인했다. 설정 파일의 `compatibility`는 relay 프로필에서 적용되지 않는다.
 
 [평가](EVALUATION.md#자체-서빙-모델의-평가와-회귀-실행) · [검토](REVIEW.md)
