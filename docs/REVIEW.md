@@ -1101,7 +1101,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 | `compatibility.maxTokensField` | `Compatibility` | 같은 값 | `max_tokens`만 전달(1.x는 항상 `max_tokens`). `max_completion_tokens`는 호출하지 않고 `model_compatibility_unsupported` |
 | `compatibility.streamUsage` | `Compatibility`·`IncludeUsage` | 같은 값 | `options.includeUsage`로 전달 |
 | `compatibility.reasoningField` | `Compatibility` | 같은 값 | 전달하지 않음(도구 없는 단일 요청에서 요청이 달라지지 않는다) |
-| 나머지 `compatibility` 키(`requireReasoning`, `cacheFormat` 등 11개) | `Compatibility` | 같은 값 | 호출하지 않음, `model_compatibility_unsupported` |
+| 나머지 `compatibility` 키(`requireReasoning`, `cacheFormat` 등 10개) | `Compatibility` | 같은 값 | 호출하지 않음, `model_compatibility_unsupported` |
 | `capabilities.tools`, `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `env` | 읽지 않음 | 없음. 도구는 항상 끔 | 없음 |
 | `canonical`, 비어 있지 않은 `body`, `tls` 등 그 밖의 `settings` 키, 모델 `settings`, `type`이 `chat`이 아닌 것, `disabled: true` | 지원하지 않음 | 그 항목은 모델로 고를 수 없음(`opencode_config_invalid`) | 같음 |
 

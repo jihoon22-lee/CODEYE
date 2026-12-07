@@ -17,7 +17,7 @@
 | D07 | 최소/최대 자동 증감 | 단순 병렬 개수 설정만으로 대체하지 않음 |
 | D08 | Git 브랜치 최신/로컬 복사 | 분석 입력 고정, 재시도와 새로 분석 구분 |
 | D09 | 플랫폼 SSH 없음 | 운영자가 서비스를 띄우고 API로 연결 |
-| D10 | 사내 OpenCode 우선 | 허용되지 않은 직접 API나 외부 모델로 우회 금지 |
+| D10 | 허용된 OpenCode 우선 | 허용되지 않은 직접 API나 외부 모델로 우회 금지 |
 | D11 | 별도 벤치마킹 문서 없음 | 조사 결과는 CODEYE 요구·설계·계약에 통합 |
 | D12 | 모델 작업마다 별도 지침과 입출력 계약을 둔다 | 환경·문서의 사실 수집, 코드 후보 조사, 도구 관찰 해석과 반증을 각각 평가할 수 있게 한다. [모델 검토](REVIEW.md) |
 | D13 | 프로젝트마다 실행 단계를 시각적으로 표시한다 | 목록에서 현재 작업을 구분하고 상세에서 미실행·실패·재시도를 설명한다. [보고서와 화면](REPORT.md) |
@@ -1199,12 +1199,12 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 1. **묶음은 저장소 스크립트다.** `scripts/offline_pack.py`가 만든다. `codeye pack` 명령은 두지 않는다. 묶음은 저장소·Go·Node가 있는 연결된 머신에서만 만들 수 있고, 설치 머신의 실행 파일이 자기를 다시 묶을 일이 없다. 명령으로 두면 실행 파일에 빌드 절차와 웹 빌드 호출이 들어간다. 설치 프로그램은 두지 않는다. 풀어 놓은 디렉터리가 설치이고 `codeye`는 원래 옆의 `web/dist`를 찾는다.
 2. **migration과 지침 팩은 실행 파일 안에.** 이미 embed되어 있으므로 파일로 따로 싣지 않는다. 실행 파일과 어긋날 사본을 만들지 않기 위해서다. 대신 MANIFEST의 `embedded`에 이름과 hash를 적어 무엇이 들어 있는지 밝힌다. 웹·문서·설정 예시는 파일이다.
 3. **정적 링크를 검사한다.** `CGO_ENABLED=0`으로 만들고 ELF에 interpreter·dynamic section이 있으면 묶지 않는다. 그래서 실행 파일은 대상의 glibc와 무관하다(빈 chroot에서 실행을 확인). RHEL 8.10 실기 확인은 남는다. 분석 도구·PostgreSQL·OpenCode의 호환은 이것과 별개다.
-4. **재현은 싼 만큼.** 항목 순서·시각·소유자·gzip 헤더를 고정해 같은 commit·같은 toolchain이면 같은 바이트가 되게 했다. Go·Node 버전과 `node_modules`까지 고정하는 빌드 환경은 만들지 않는다. 서명은 없고 sha256만 준다. 사내 서명 체계에 맞출 일이다.
+4. **재현은 싼 만큼.** 항목 순서·시각·소유자·gzip 헤더를 고정해 같은 commit·같은 toolchain이면 같은 바이트가 되게 했다. Go·Node 버전과 `node_modules`까지 고정하는 빌드 환경은 만들지 않는다. 서명은 없고 sha256만 준다. 운영자의 서명 체계에 맞출 일이다.
 5. **오프라인은 기본값만 바꾼다.** `offline: true`는 새 정책 엔진이 아니라, 운영자가 적지 않은 곳(공개 proxy·레지스트리·index·crates.io·github.com·공급자 공개 endpoint·`auth.json`·환경변수 키)을 기본값에서 빼는 스위치다. 운영자가 적은 미러·호스트·`base_url`은 그대로 쓴다. 빠진 곳은 시작하지 않은 작업(`skipped_policy`·`unsupported`)으로 보고서에 남는다(`offline_no_registry_configured`, `model_endpoint_not_configured`). 운영자 모듈 캐시만 읽은 Go 받기에서 캐시에 없는 모듈은 받기를 시도한 것이므로 `failed`이고 같은 사유이며, 그 모듈 이름이 `failed_items`에 남아 운영자가 캐시에 더할 것을 안다. Go는 운영자 모듈 캐시를 미러 없이 쓰는 길로 남기고, checksum DB를 정하지 않았으면 끈다(go.sum이 검증하고 go.sum에 없는 hash는 실패). OS 수준 차단은 하지 않는다(Native 실행, [보안](SECURITY.md#소스와-네트워크)).
 6. **OpenCode의 레지스트리 조회는 loopback으로.** OpenCode 1.19.5는 플러그인을 꺼도 시작할 때 npm 레지스트리를 묻는다. 끄는 설정이 없어 `npm_config_registry`를 loopback의 닫힌 포트로 둔다. 오프라인이 아닐 때도 같다. 조회가 실패해도 검토 호출이 끝까지 진행됨을 확인했다.
 7. **CA는 파일 하나, 변수 다섯.** 도구마다 CA 설정이 달라 같은 파일을 `SSL_CERT_FILE`·`NODE_EXTRA_CA_CERTS`·`GIT_SSL_CAINFO`·`PIP_CERT`·`CARGO_HTTP_CAINFO`로 준다. `SSL_CERT_FILE`이 시스템 CA를 대신하므로 합본을 요구한다. 시스템 CA를 CODEYE가 읽어 합치는 안은 OS마다 위치가 달라 채택하지 않았다. 검증을 끄는 설정은 두지 않는다. 에이전트는 시작할 때 파일에 인증서가 있는지 확인한다.
 8. **도구는 싣지 않는다.** 라이선스·크기·OS별 빌드가 도구마다 다르다. `codeye tools --checklist`가 없는 도구와 옮기는 방법을 보인다.
-9. **오프라인에서 GitHub은 꺼진다.** A46의 token 발견(환경변수·`gh auth token`)과 GitHub API(pull request 확인·댓글)는 공개 서비스로 가는 길이라 오프라인 모드에서는 실행하지 않는다. 저장된 token도 지운다. `git_hosts`에 github.com을 적은 경우에도 token을 보내지 않는다. 오프라인을 고른 설치가 그 사실을 모르고 github.com에 접속하지 않게, 켜는 길을 두지 않았다. 사내 Git 호스트(GHES 등)용 credential은 범위 밖이며 그 호스트는 인증 없이 읽을 수 있어야 한다. git fetch는 CA 변수와 GitHub header를 같은 프로세스 환경으로 함께 받는다(둘 다 argv·URL·작업 사본에 없음).
+9. **오프라인에서 GitHub은 꺼진다.** A46의 token 발견(환경변수·`gh auth token`)과 GitHub API(pull request 확인·댓글)는 공개 서비스로 가는 길이라 오프라인 모드에서는 실행하지 않는다. 저장된 token도 지운다. `git_hosts`에 github.com을 적은 경우에도 token을 보내지 않는다. 오프라인을 고른 설치가 그 사실을 모르고 github.com에 접속하지 않게, 켜는 길을 두지 않았다. Git 호스트(GHES 등)용 credential은 범위 밖이며 그 호스트는 인증 없이 읽을 수 있어야 한다. git fetch는 CA 변수와 GitHub header를 같은 프로세스 환경으로 함께 받는다(둘 다 argv·URL·작업 사본에 없음).
 
 [운영](OPERATIONS.md#폐쇄망-배포팩) · [보안](SECURITY.md#소스와-네트워크)
 
@@ -1213,12 +1213,12 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 | 항목 | 확인 방법 | 설계 영향 |
 |---|---|---|
 | 개인 PC OS/arch/RAM/local disk | doctor, 사용자 환경 확인 | 첫 배포 타깃·resource budget |
-| 사내 cgroup·서비스 권한·로컬 디스크 | 실제 머신 probe | Native enforcement·상주·cache 위치 |
+| 운영 환경의 cgroup·서비스 권한·로컬 디스크 | 실제 머신 probe | Native enforcement·상주·cache 위치 |
 | OpenCode 버전/API/모델 제한 | live contract·workspace/cancel 시험 | adapter profile·동시 호출 상한 |
 | GHES 버전/App 권한 | 연결 진단 | endpoint·webhook·댓글 지원 |
 | toolchain·분석기 mirror | 설치·version·fixture 시험 | language capability matrix |
 | 실제 개인 프로젝트 구성 | 권한 있는 snapshot 탐색 | 언어 팩 우선순위와 후속 파일럿 순서 |
-| 사내 브라우저 | 실제 UI smoke test | JS target·SSE fallback |
+| 운영 환경의 브라우저 | 실제 UI smoke test | JS target·SSE fallback |
 | 프로젝트 라이선스 | 소유자 결정 | 배포·외부 기여 조건 |
 | RHEL 8.10 실기 | 내부 미러·CA가 있는 실제 머신에서 설치·분석 | 폐쇄망 배포팩·NFR-001 |
 | 다중 물리 노드·NFS·네트워크 분할 | 여러 머신의 노드 등록과 장애 훈련 | lease 안전 여유·NFS 접근 차이·REQ-019 |
