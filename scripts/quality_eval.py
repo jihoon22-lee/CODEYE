@@ -844,7 +844,7 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
         # and the relay's request limit counts requests.
         out["upper"]["requests"] = int(upper_requests + 0.999)
         out["expected"]["requests"] = round(expected_requests, 1)
-        # Admission of an exploring variant (docs/EVALUATION.md#표본과-예산, decision A86): the
+        # Admission of an exploring variant (docs/EVALUATION.md#표본과-예산, the Messages-front decision): the
         # upper is a worst-case assumption no real conversation approaches, so the gate admits on
         # ADMISSION_FACTOR x expected and the largest single turn instead; the relay's hard cap
         # stays the only guarantee. Requests: the planned calls at their expected turns.

@@ -179,7 +179,7 @@ func TestFailedExploringVerifyKeepsItsCallInTheReport(t *testing.T) {
 // strength's range, whose unit verify did not resend) is not recorded as
 // that range: the record could not hold it beside the excerpt it lies in.
 // It stays explored and the lineage check fails the task as before; the
-// failed record is still written with its call and the read. A102 4, TC-541
+// failed record is still written with its call and the read. the lineage protection stays (TC-541)
 func TestExploringVerifyReadOfAnUpstreamCitedRangeStaysRefused(t *testing.T) {
 	var unit record.Excerpt
 	tree, script := strengthOfALongUnit(t, &unit, func(_ int, in verifyInput) opencode.Reply {
