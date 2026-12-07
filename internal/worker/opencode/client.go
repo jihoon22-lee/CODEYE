@@ -314,8 +314,10 @@ func (cfg Config) valid() bool {
 	gateway := cfg.Provider() == executor.GatewayProvider
 	switch {
 	case cfg.RelayFile != "":
-		return gateway && cfg.CredentialFile == "" && cfg.ConfigFile == "" && filepath.IsAbs(cfg.RelayFile) &&
-			executor.MeteredModel(strings.TrimPrefix(cfg.Model, executor.GatewayProvider+"/"))
+		// The relay's model is checked against its descriptor when the call
+		// reads it (executor.LocalModelRelay.Valid): a metered model, or the
+		// name of a self-served model with the tool front declared.
+		return gateway && cfg.CredentialFile == "" && cfg.ConfigFile == "" && filepath.IsAbs(cfg.RelayFile)
 	case cfg.ConfigFile != "":
 		return !gateway && filepath.IsAbs(cfg.ConfigFile) && (cfg.CredentialFile == "" || filepath.IsAbs(cfg.CredentialFile))
 	case cfg.CredentialFile != "":
@@ -350,6 +352,14 @@ func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
 				relay.ContextTokens += cfg.ExploreBudget.Resolved().Bytes + frontOverheadTokens
 			}
 			return executor.RelayFrontProvider(relay), ""
+		}
+		if relay.ChatTools() {
+			// A self-served model's relay: chat completions with the platform's
+			// tools; the conversation grows by what they serve as well.
+			if exploring {
+				relay.ContextTokens += cfg.ExploreBudget.Resolved().Bytes + frontOverheadTokens
+			}
+			return executor.RelayChatToolsProvider(relay), ""
 		}
 		return executor.RelayProvider(relay), ""
 	case cfg.ConfigFile != "":

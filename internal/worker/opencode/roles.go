@@ -213,19 +213,20 @@ func (cfg Config) Exploration(_, role string) (bool, explore.Budget) {
 func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.Explores("verify") }
 
 // exploreSettingsError is the settings error of an exploring role whose
-// calls cannot explore: through the evaluation relay of a model other than
-// a Claude model, or a relay whose descriptor declares no Messages front
-// (the chat completions front carries no tool round trips), or a provider
+// calls cannot explore: through the evaluation relay of a gpt model, or a
+// relay whose descriptor declares neither the Messages front nor a
+// self-served model's tool front (the plain chat completions front carries
+// no tool round trips), or a provider
 // kind whose tool calls were not verified (executor.ToolCallVerified; a
 // model that needs no key, a native configuration). p is the call's
 // provider when known.
 func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, known bool) error {
 	bad := func(rule string) error { return &SettingsError{Role: role, Field: "explore", Rule: rule} }
 	switch {
-	case cfg.RelayFile != "" && !strings.HasPrefix(cfg.Model, executor.GatewayProvider+"/claude-"):
-		return bad("cannot run through the evaluation relay of " + cfg.Model + ": only a Claude relay carries tool round trips (its Messages front)")
-	case cfg.RelayFile != "" && known && !p.RelayFront():
-		return bad("cannot run through this evaluation relay: its descriptor declares no Messages front (tool_round_trips: start the relay with --messages-front), and its chat completions front carries no tool round trips")
+	case cfg.RelayFile != "" && strings.HasPrefix(cfg.Model, executor.GatewayProvider+"/gpt-"):
+		return bad("cannot run through the evaluation relay of " + cfg.Model + ": only a Claude relay carries tool round trips (its Messages front), or the relay of a self-served model (--served-model)")
+	case cfg.RelayFile != "" && known && !p.RelayFront() && !p.ChatToolsFront():
+		return bad("cannot run through this evaluation relay: its descriptor declares no Messages front or self-served tool front (tool_round_trips: start the relay with --messages-front, or --served-model for a self-served model), and its chat completions front carries no tool round trips")
 	case cfg.RelayFile != "":
 		return nil
 	case cfg.ConfigFile != "":

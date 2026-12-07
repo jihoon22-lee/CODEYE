@@ -413,6 +413,19 @@ class DirectModelRunTests(unittest.TestCase):
                 self.pilot.direct_model(env)
             self.assertIn("PROVIDER/MODEL", str(stop.exception))
 
+    def test_a_provider_that_bills_is_refused_whatever_is_declared(self):
+        for provider in ("openai", "anthropic", "opencode", "codeye-gateway", "OpenAI"):
+            env = {"CODEYE_PILOT_DIRECT_MODEL": provider + "/some-model", "CODEYE_PILOT_DIRECT_UNMETERED": provider,
+                   "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}
+            with self.subTest(provider), self.assertRaises(SystemExit) as stop:
+                self.pilot.direct_model(env)
+            self.assertIn("bills" if provider != "codeye-gateway" else "relay", str(stop.exception))
+
+    def test_direct_reading_points_to_the_self_served_relay(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ("investigate",))
+        self.assertIn("--served-model", str(stop.exception))
+
     def test_refusals(self):
         for name, env, explorers in (
             ("no file", self.env(), ()),
