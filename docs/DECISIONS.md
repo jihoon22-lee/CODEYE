@@ -341,69 +341,85 @@
 - 한계: 저장소 ESLint 설정을 따르는 실행은 구현하지 않았으므로 저장소가 정한 규칙·plugin의 결과는 보이지 않는다.
 - 자세한 동작: [JS/TS 팩](ANALYZERS.md#jsts-팩) · [JS/TS 실행](ANALYZERS.md#jsts-실행) · [저장소 코드와 tsconfig 검사](ANALYZERS.md#저장소-코드와-tsconfig-검사) · [의존성 공백](ANALYZERS.md#의존성-공백) · [JS/TS 규칙 문맥과 억제](ANALYZERS.md#jsts-규칙-문맥과-억제)
 
-**A27 — Rust 팩.** (기록 2026-11-18) REQ-002/007/008/012/013/015/028과 TC-114~116에 대해 다음을 확정한다.
+**A27 — Rust 팩.** (기록 2026-11-18) REQ-002/007/008/012/013/015/028과 TC-114~116에 대해 기준 분석기는 cargo check(`rust.cargocheck`), 추가 깊이는 clippy(`rust.clippy`)로 하고, 두 작업 모두 저장소 코드를 실행하므로 노드의 저장소 코드 실행 허가가 있을 때만 실행한다.
 
-1. 기준 분석기는 cargo check(`rust.cargocheck`, 필수), 추가 깊이는 clippy(`rust.clippy`)다. cargo는 Rust 프로젝트가 있는 노드에 항상 있고 rustc 진단이 빌드가 말하는 사실이며, clippy는 rustup 구성요소라 없을 수 있다.
-2. 두 작업 모두 build script·proc macro·저장소의 Cargo 설정을 실행하므로 `RepositoryCode=true`다. 노드 허가가 없으면 기준 분석도 `unsupported`(`repository_code_not_allowed`)이고 version probe 밖의 프로세스를 시작하지 않는다. 허가가 있는 작업은 계획에서 정한 것보다 더 실행하지 않는다.
-3. 도구는 toolchain bin 디렉터리의 실제 `cargo`(`--cargo`)와 같은 디렉터리의 `cargo-clippy`(`--clippy`)다. rustup proxy는 저장소의 `rust-toolchain`이 toolchain을 고르고 내려받게 하므로 거부한다(resolve 결과가 cargo가 아니거나 같은 디렉터리에 `rustup`이 있음). PATH는 그 디렉터리 하나, `RUSTC`는 옆의 rustc다.
-4. 링커: rustc가 build script를 링크하려면 `cc`가 필요한데 toolchain 디렉터리 PATH에는 없다(실측: `linker cc not found`). 새 도구 플래그를 만들지 않고 기존 운영자 설정 `--toolchain-path`를 hello `tool_path`로 builtin에 넘겨(`builtin.Config.ToolPath`, 추가 필드) 시작 시 `cc`를 한 번 찾고 그 절대 경로만 host target의 linker로 준다. 목록 자체를 자식의 PATH로 주지 않는다(A57이 바꾼다). `cc`가 없으면 링크가 필요한 작업만 `linker_unavailable`로 실패한다.
-5. `--offline --locked`, `CARGO_NET_OFFLINE=true`, `CARGO_HOME`과 target은 task scratch다. 운영자 레지스트리 캐시 플래그는 만들지 않았다(cargo는 오프라인에서도 CARGO_HOME에 쓰므로 읽기 전용 캐시를 줄 수 없다). 의존성은 경로 의존성이나 저장소가 vendor한 소스뿐이며, 없으면 `dependency_unavailable`이다.
-6. build target은 host로, rustc wrapper는 비움으로 환경에서 고정한다(저장소 `.cargo/config.toml`의 `build.target`·`rustc-wrapper`보다 환경이 앞선다는 것을 실측). 나머지 저장소 설정(rustflags, `[lints]`, `clippy.toml`)은 따른다: `repository_config=honored`, 읽은 파일을 `config_files`에 기록하고 작업 사본 위 디렉터리에 Cargo·clippy 설정이 있으면 `null`(실측: cargo와 clippy 모두 조상 디렉터리 설정을 읽는다).
-7. 소스 안 억제는 `honored`다. `#[allow]`가 숨긴 진단을 보고하는 옵션이 없고 `--force-warn`은 숨긴 진단을 표시 없이 일반 경고로 내므로 억제와 구분할 수 없다(실측). 따라서 사라진 finding은 해결되지 않는다(`source_suppressions_hidden`).
-8. clippy는 `cargo clippy`가 아니라 `cargo-clippy`로 실행한다(저장소 `[alias] clippy`가 외부 하위 명령을 가린다는 실측). lint 수준은 `--cap-lints warn`으로 낮춰 deny lint가 빌드를 실패시키고 의존 crate 검사를 막지 않게 하고, clippy가 함께 출력하는 rustc 진단은 버려 cargo check와 중복하지 않는다(실측으로 같은 집합임을 확인). 별도 cap이 없는 cargo check는 deny lint를 관찰로 남기고 `lints_denied`로 실패한다.
-9. unsafe·panic review는 clippy의 allow-by-default lint 여섯 개를 켜서 한다(`undocumented_unsafe_blocks`, `multiple_unsafe_ops_per_block`, `panic_in_result_fn`, `unwrap_in_result`, `todo`, `unimplemented`). `unwrap_used` 등 더 시끄러운 restriction lint는 테스트 코드에서 쏟아지므로 켜지 않았다.
-10. 모듈은 가장 바깥 Cargo.toml 디렉터리마다 하나이고 `--workspace --all-targets`, 기본 feature, host target으로 실행한다.
+- 근거:
+  - cargo는 Rust 프로젝트가 있는 노드에 항상 있고 rustc 진단이 빌드가 말하는 사실이다. clippy는 rustup 구성요소라 없을 수 있다.
+  - build script·proc macro·저장소 Cargo 설정을 실행하므로 `RepositoryCode=true`다. 허가가 없으면 기준 분석도 `unsupported`(`repository_code_not_allowed`)이고 version probe 밖의 프로세스를 시작하지 않는다.
+  - 도구는 toolchain bin 디렉터리의 실제 `cargo`(`--cargo`)와 같은 디렉터리의 `cargo-clippy`(`--clippy`)다. rustup proxy는 저장소의 `rust-toolchain`이 toolchain을 고르고 내려받게 하므로 거부한다.
+  - rustc가 build script를 링크하려면 `cc`가 필요한데 toolchain 디렉터리 PATH에는 없다(실측). 새 도구 플래그 없이 기존 `--toolchain-path`에서 시작 시 `cc`를 한 번 찾아 host linker로만 준다. 허가받은 build 코드의 PATH는 A57 4가 넓힌다.
+  - 오프라인(`--offline --locked`)이고 `CARGO_HOME`·target은 task scratch라 의존성은 경로 의존성이나 vendor한 소스뿐이다. 받은 의존성은 A43이 더한다.
+  - build target은 host로, rustc wrapper는 비움으로 환경에서 고정한다(환경이 저장소 `.cargo/config.toml`보다 앞섬, 실측). 나머지 저장소 설정(rustflags, `[lints]`, `clippy.toml`)은 따르고 읽은 파일을 `config_files`에 기록한다. 작업 사본 위 디렉터리에 Cargo·clippy 설정이 있으면 `null`이다(둘 다 조상 설정을 읽음, 실측).
+  - 소스 안 억제는 `honored`다. `#[allow]`가 숨긴 진단을 보고하는 옵션이 없고 `--force-warn`은 숨긴 진단을 표시 없이 일반 경고로 내므로 억제와 구분할 수 없다(실측). 사라진 finding은 해결로 보지 않는다.
+  - clippy는 `cargo clippy`가 아니라 `cargo-clippy`로 실행한다(저장소 `[alias] clippy`가 외부 하위 명령을 가림, 실측). `--cap-lints warn`으로 deny lint가 빌드를 실패시켜 의존 crate 검사를 막는 일을 피하고, clippy가 함께 내는 rustc 진단은 cargo check와 같은 집합이라 버린다. cap이 없는 cargo check는 deny lint를 관찰로 남기고 `lints_denied`로 실패한다.
+  - unsafe·panic review는 clippy의 allow-by-default lint 여섯 개를 켜서 한다. 모듈은 가장 바깥 Cargo.toml마다 하나이고 `--workspace --all-targets`, 기본 feature, host target이다.
+- 대안:
+  - 운영자 레지스트리 캐시 플래그: cargo가 오프라인에서도 CARGO_HOME에 쓰므로 읽기 전용 캐시를 줄 수 없어 만들지 않았다.
+  - `unwrap_used` 등 더 시끄러운 restriction lint: 테스트 코드에서 쏟아져 켜지 않았다.
+- 자세한 동작: [Rust 팩](ANALYZERS.md#rust-팩) · [Rust 환경](ANALYZERS.md#rust-환경) · [링커와 `--toolchain-path`](ANALYZERS.md#링커와---toolchain-path) · [Rust 실행과 lint 수준](ANALYZERS.md#rust-실행과-lint-수준) · [unsafe·panic lint](ANALYZERS.md#unsafepanic-lint) · [Rust 규칙 문맥과 억제](ANALYZERS.md#rust-규칙-문맥과-억제)
 
-[분석기](ANALYZERS.md)
+**A57 — 저장소 코드 실행 허가 아래의 build 문맥.** (기록 2026-11-23) REQ-002/006/007/015와 TC-285~286에 대해 A24 4와 A27 4를 바꿔, 허가가 있으면 CMake configure로 compile DB를 만들고 허가받은 build 코드의 자식 PATH를 `--toolchain-path`까지 넓힌다.
 
-**A57 — 저장소 코드 실행 허가 아래의 build 문맥.** (기록 2026-11-23) REQ-002/006/007/015와 TC-285~286에 대해 A24 4와 A27 4를 다음처럼 바꾼다. 실제 프로젝트 결함 집합(dev 분할)에서 C/C++ 사례는 compile DB가 없어 clang-tidy·GCC가 실행되지 않고 cppcheck가 축소 모드에서 헤더를 찾지 못했으며, C 코드를 빌드하는 build script가 있는 Rust 사례는 모두 `build_script_failed`였다.
+- 근거:
+  - 실제 프로젝트 결함 집합(dev 분할)에서 C/C++ 사례는 compile DB가 없어 clang-tidy·GCC가 실행되지 않고 cppcheck가 축소 모드에서 헤더를 찾지 못했다. C 코드를 빌드하는 build script가 있는 Rust 사례는 모두 `build_script_failed`였다.
+  - 스냅샷에 compile DB가 없고 CMake 프로젝트가 있으면 분석기 앞에 `compile-db` 작업(단계 `build`, 판정 필수 아님)을 둔다. configure는 저장소 코드를 실행하므로 Rust와 같은 허가가 있어야 하고, 없으면 실행 없이 `unsupported`다.
+  - 작업 사본에서만 실행하고 build 디렉터리는 `.codeye/compile-db/<n>`이다. configure만 하고 target은 build하지 않으며 FetchContent는 끊고 사용자·시스템 package registry는 읽지 않는다. 실행 전 `CMakeLists.txt`를 manifest 해시와 대조하고, 생성한 DB도 스냅샷 DB와 같은 flag 허용 목록을 지나며 항목 compiler는 실행하지 않는다. cmake·make·ninja는 내려받지 않는다.
+  - build script(`cc` crate)와 configure는 C 도구를 이름으로 찾아 절대 경로 하나로는 부족하다. 허가를 받은 작업(cargo check·clippy·rustdoc, `compile-db`)에 한해 PATH를 toolchain 디렉터리 뒤에 `--toolchain-path`로 넓힌다. 운영자가 이미 시스템 도구 경로로 정한 값이라 새 설정이 아니다. 의존성 받기(`cargo fetch`)와 허가 없는 분석기는 toolchain 디렉터리 하나 그대로다.
+  - 허가 없음·도구 없음·configure 실패는 분석기 제약으로 보이고 분석기는 축소 모드로 남는다. 생성한 DB로 분석한 결과는 `compile_db_source=generated`로 기록한다.
+- 대안: Meson·autotools·`bear`로 compile DB를 만드는 일은 아직 하지 않는다. 축소 모드에서 include 경로를 추측하지 않는다는 A24의 결정은 그대로다.
+- 한계: 네트워크를 막지 않는다. FetchContent 밖의 configure 중 다운로드(`file(DOWNLOAD)`, `execute_process`의 git·curl, ExternalProject)는 노드 계정으로 실행될 수 있고, OS 수준 차단은 Native 실행의 범위 밖이라 허가로 다룬다.
+- 자세한 동작: [compile DB 생성](ANALYZERS.md#compile-db-생성) · [도구 경로](ANALYZERS.md#도구-경로) · [Rust 환경](ANALYZERS.md#rust-환경)
 
-1. **CMake configure로 compile DB를 만든다.** 스냅샷에 compile DB가 없고 CMake 프로젝트가 있으면 분석기 앞에 `compile-db` 작업(단계 `build`, 판정 필수 아님)을 둔다. configure는 저장소 코드를 실행하므로 Rust의 cargo check와 같은 저장소 코드 실행 허가가 있어야 하고, 없으면 실행 없이 `unsupported`(`repository_code_not_allowed`·`repository_code_not_offered`)다. 이 규칙이 A24 4의 "구현하지 않았다"를 대체한다.
-2. **보호 장치.** 작업 사본에서만 실행하고(스냅샷은 보호 경로, 원본 경로는 쓰지 않음), build 디렉터리는 작업 사본의 `.codeye/compile-db/<n>`, configure만 하고 target을 build하지 않으며, FetchContent는 끊고 사용자·시스템 package registry는 읽지 않는다. argv·cwd·`PATH`(`--toolchain-path`)·`LANG`·제한시간 5분으로 실행하고 정리 결과는 executor가 확인한다. 실행 전 `CMakeLists.txt`를 manifest 해시와 대조하고, 분석기는 생성 기록의 DB 해시가 다르면 실패한다. 생성한 DB도 스냅샷 DB와 같은 flag 허용 목록을 지나며 항목 compiler를 실행하지 않는다. cmake·make·ninja는 내려받지 않는다. 네트워크는 막지 않는다. FetchContent 밖의 configure 중 다운로드(`file(DOWNLOAD)`, `execute_process`의 git·curl, ExternalProject)는 노드 계정으로 실행될 수 있으며, 이것을 막는 OS 수준 차단은 Native 실행의 범위 밖이라 허가로 다룬다. configure가 소스 트리에 쓴 파일은 작업 뒤 복원이 지운다.
-3. **한계를 결과로 남긴다.** 허가 없음·도구 없음·configure 실패는 분석기의 제약(`compile_db_generation_not_allowed`·`compile_db_generation_unavailable`·`compile_db_generation_failed`)으로 보이고 분석기는 축소 모드로 남는다. 생성한 DB로 분석한 결과는 `compile_db_source=generated`, `compile_db_generated`를 기록한다. 축소 모드에서 include 경로를 추측하지 않는다는 A24 4의 나머지는 그대로다. Meson·autotools·`bear`는 아직 생성하지 않는다.
-4. **허가받은 build 코드의 PATH.** build script(`cc` crate)와 configure는 C 도구를 이름으로 찾으므로 절대 경로 하나로는 충분하지 않다. 저장소 코드 실행 허가를 받은 작업(cargo check·clippy·rustdoc, `compile-db`)에 한해 자식 PATH를 toolchain 디렉터리 뒤에 `--toolchain-path` 디렉터리로 넓힌다. 이는 운영자가 이미 시스템 도구 경로로 정한 값이며 새 설정이 아니다. 의존성 받기(`cargo fetch`)와 허가 없는 분석기는 그대로 toolchain 디렉터리 하나다. A27 4의 "목록 자체를 자식의 PATH로 주지 않는다"를 이 범위에서 대체한다.
+**A28 — 구조·중복·비밀값 팩.** (기록 2026-11-18) REQ-007/008/011/012/013/015/031, NFR-006과 TC-117~119에 대해 lizard(`any.lizard`)·jscpd(`any.jscpd`)·gitleaks(`any.gitleaks`)를 언어와 무관한 추가 깊이 분석기로 두고, 구조·중복 결과는 결함이 아닌 지표로, 비밀값은 값 없이 위치만 다룬다.
 
-[분석기](ANALYZERS.md#compile-db-생성)
+- 근거:
+  - 세 작업 모두 `RepositoryCode=false`이고 저장소의 프로그램·plugin을 실행하지 않는다.
+  - 지표는 envelope 관찰의 가산 필드 `metric{name, value, threshold, unit}`이다. 활성 관찰(`Active()`)이 아니어서 finding·결함 수·조치 수·모델 입력이 되지 않고 보고서는 `summary.metric_observations`로 따로 센다. 새 진단 종류나 별도 산출물을 만들지 않은 것은 원시 관찰의 결속(stream·byte 범위)·위치 검증을 그대로 쓰고 `raw_observations`·`unresolved_observations`의 뜻을 바꾸지 않기 위해서다.
+  - 위치를 확인하지 못한 지표는 미해결 관찰로 세어 판정을 `inconclusive`로 둔다. 근거가 스냅샷과 맞는지 확인하지 못한 측정값은 깨끗한 판정의 근거가 아니다.
+  - 임계값(CCN ≥ 16, 중복 minLines 10·minTokens 100·mode mild, 1,000,000바이트·UTF-8)은 규칙 팩이 고정하고 데이터 디렉터리(숨김·`testdata`·`vendor`·`node_modules`)는 지표에서 빼고 센다. 복잡도는 lizard, 중복은 jscpd만 잰다.
+  - 비밀값 엔진은 gitleaks `dir`이다. CODEYE 템플릿이 규칙·파일·줄·열·entropy만 출력하고 `--redact=100`, info 로그를 쓴다. 관찰 문구는 고정이고 식별은 `ToolFingerprint(analyzer, rule, path, "", 고정 문구)`라 비밀값의 hash는 어디에도 두지 않는다. ruff S105·bandit B105와 합치지 않는다.
+  - 저장소 설정은 lizard·jscpd가 대체(`overridden`)한다. gitleaks는 `.gitleaks.toml`을 대체하되 끌 수 없는 `.gitleaksignore`를 검증 뒤 digest와 함께 따르고(`honored`), 사본 밖 항목은 값을 기록하지 않고 거부하며, 인라인 allow는 끈다.
+  - 모델 입력 선별은 비밀값 작업이 실행 안 됨이나 쓸 수 없음이면 보내되 제약을 남기고, 읽을 수 있는 결과가 보고한 파일은 뺀다. 성공이면 탐지 파일을 뺀다.
+  - 보고서 builder 버전을 "4"로 둔 것은 지표가 없는 보고서의 바이트가 그대로이고, 새 필드가 생략 가능한 가산 필드이며, 이전 revision의 비교 규칙이 바뀌지 않기 때문이다.
+- 한계:
+  - 열은 gitleaks 8.30.1이 첫 줄 뒤에서 1씩 크게 보고하므로(실측) 기록하지 않는다.
+  - builder 버전만으로는 지표 표시 이전·이후를 구분할 수 없다.
+- 자세한 동작: [구조·중복 지표와 비밀값 팩](ANALYZERS.md#구조중복-지표와-비밀값-팩) · [지표는 결함이 아니다](ANALYZERS.md#지표는-결함이-아니다) · [gitleaks](ANALYZERS.md#gitleaks) · [비밀값 처리](ANALYZERS.md#비밀값-처리) · [모델 입력의 비밀값 선별](ANALYZERS.md#모델-입력의-비밀값-선별)
 
-**A28 — 구조·중복·비밀값 팩.** (기록 2026-11-18) REQ-007/008/011/012/013/015/031, NFR-006과 TC-117~119에 대해 다음을 확정한다.
+**A43 — Rust와 JS/TS 의존성 받기.** (기록 2026-11-19) REQ-012/014/015, NFR-006과 TC-200~205에 대해 A42의 틀로 Rust는 공유 `CARGO_HOME`에, JS/TS는 attempt 실행 사본의 `node_modules`에 받는다. Rust 받기는 저장소 코드 실행 허가를 따르고 JS/TS 받기는 허가와 무관하다.
 
-1. lizard(`any.lizard`)·jscpd(`any.jscpd`)·gitleaks(`any.gitleaks`)는 언어와 무관한 추가 깊이 분석기이고 세 작업 모두 `RepositoryCode=false`다. 저장소의 프로그램·plugin을 실행하지 않는다.
-2. 구조·중복 결과는 envelope 관찰의 가산 필드 `metric{name, value, threshold, unit}`으로 표현한다. 지표 관찰은 활성 관찰이 아니다(`Active()`). finding·결함 수·조치 수·모델 입력이 되지 않는다. 보고서는 `summary.metric_observations`(0이면 생략)로 따로 센다. 새 진단 종류나 별도 산출물을 만들지 않은 이유가 있다. 원시 관찰의 결속(stream·byte 범위)과 위치 검증을 그대로 쓰고, `raw_observations`·`unresolved_observations`의 뜻을 바꾸지 않기 때문이다.
-3. 위치를 확인하지 못한 지표는 미해결 관찰로 세어 판정을 `inconclusive`로 둔다. 측정값이어도 근거가 스냅샷과 맞는지 확인하지 못한 결과는 깨끗한 판정의 근거가 아니다.
-4. 임계값은 규칙 팩 v1로 고정한다: CCN ≥ 16, 중복 minLines 10·minTokens 100·mode mild, 1,000,000바이트·UTF-8. 데이터 디렉터리(숨김·`testdata`·`vendor`·`node_modules`)는 지표에서 빼고 센다. 복잡도는 lizard, 중복은 jscpd만 잰다(`-Eduplicate`·jscpd complexity 미사용).
-5. 비밀값 엔진은 gitleaks `dir`이다. CODEYE 템플릿이 규칙·파일·줄·열·entropy만 출력하고 `--redact=100`, info 로그를 쓴다. 관찰 문구는 고정이고 식별은 `ToolFingerprint(analyzer, rule, path, "", 고정 문구)`다. 비밀값의 hash는 어디에도 두지 않는다. 열은 gitleaks 8.30.1이 첫 줄 뒤에서 1씩 크게 보고하므로(실측) 기록하지 않는다. ruff S105·bandit B105와 합치지 않는다.
-6. 저장소 설정: lizard·jscpd는 대체한다(`overridden`). gitleaks는 `.gitleaks.toml`을 대체하고, 끌 수 없는 `.gitleaksignore`는 검증 뒤 digest와 함께 따른다(`honored`). 사본 밖 항목은 값을 기록하지 않고 거부한다(`repository_config_rejected`). 인라인 allow는 끈다(`disabled`). 읽은 파일이 없는 `recorded` 문맥은 빈 목록의 digest를 쓰고 경로를 두지 않는다. 저장 뒤 다시 읽어도 같도록 검증을 맞췄다.
-7. 모델 입력 선별은 세 경우다. 실행 안 됨이면 보내고 제약을 남긴다. 실행했으나 쓸 수 없으면 검토를 `secret_screen_failed`로 건너뛴다. 성공이면 탐지 파일을 뺀다.
-8. 보고서 builder 버전은 "4"로 둔다. 지표가 없는 보고서의 바이트가 그대로이고, 새 필드는 생략 가능한 가산 필드이며, 이전 revision의 비교 규칙이 바뀌지 않기 때문이다. 대가로 builder 버전만으로는 지표 표시 이전·이후를 구분할 수 없다.
+- 근거:
+  - Rust는 `cargo fetch --locked --target <host>`로 공유 캐시(`rust/cargo`)에 받고 cargo check·clippy가 그 `CARGO_HOME`을 `--offline`으로 읽는다. `Cargo.lock`이 없으면 `generate-lockfile`로 만든 것을 task 디렉터리에 두고 분석기가 실행하는 동안만 사본에 놓는다. 실행 사본에 남기면 작업 사이 되돌리기가 지우고, 뒤 작업이 manifest에 없는 파일을 보게 된다.
+  - Rust는 허가가 없으면 아무것도 시작하지 않는다(`dependency_consumers_not_allowed`, 받을 것 없음과 같이 성공 취급). cargo는 받는 동안 저장소 `.cargo/config.toml`을 읽고 받은 crate를 쓰는 분석기는 build script를 실행하므로, 허가 없이 받으면 쓰지 않을 crate를 받는 셈이다.
+  - JS/TS의 tsc와 typescript-eslint는 `node_modules` 배치로 모듈을 풀고 공유 캐시를 직접 읽게 할 방법이 없다. 다운로드 캐시만 공유하고(`javascript/{npm,pnpm,yarn}`) 트리는 실행 사본에 만들어 attempt와 함께 지운다. 분석기는 기록의 `installed_dirs`에 적힌 실제 디렉터리만 받아들이고, 출처를 manifest에 묶을 수 없는 다른 `node_modules`는 거부한다.
+  - JS/TS 받기는 lifecycle script와 pnpmfile을 끄고 실행해 저장소 코드를 실행하지 않으므로 허가와 무관하다. 허가에 묶으면 Git 저장소는 기본으로 받지 않게 되어 받기의 목적이 없어진다.
+  - 관리자는 lockfile로 고른다. lockfile이 정한 버전을 그대로 설치해야 결과가 저장소와 같고, 여러 lockfile은 `packageManager`가 정한다. lockfile이 없으면 npm으로 버전을 고르고 그렇다고 기록한다.
+  - 관리자 릴리스·설치 위치·캐시·레지스트리·proxy는 운영자 것이라 명령줄로 정한다. pnpm은 `packageManager`가 적은 릴리스를 모든 명령에서 내려받아 실행하므로(실측) 그것을 끈다.
+  - 작업 사본 밖을 가리키는 `file:`·`link:` 의존성은 링크만 지우고 기록한다. 타입 검사기가 링크를 따라 호스트 파일을 읽기 때문이고, 나머지 의존성으로 분석하는 쪽이 사용자에게 낫다. 다만 `package.json`과 lockfile이 스냅샷 밖의 `file:`·`link:`·`portal:` 경로를 적으면 패키지 관리자가 그 경로에 설치해 원본 밖 경로에서 install이 실행되므로 설치하지 않는다(`local_dependency_outside_project`).
+  - 버전 고정 공백 `dependency_versions_not_pinned`은 받았을 때(`prepared`·`partial` 기록)만 단다. 받기 전에 건너뛴 기록의 `pinned=false`는 이번에 버전을 고른 것이 아니다.
+- 대안:
+  - yarn 2 이상과 bun은 받지 않는다(`lockfile_format_unsupported`). 시험하지 않은 형식을 다른 관리자로 설치하면 lockfile과 다른 트리가 된다.
+  - 밖을 가리키는 로컬 의존성만 빼고 설치하는 안: 드문 경우여서 처리하지 않았다.
+  - 패키지 관리자를 분석기 도구 표(`analyzer_tools`)에 넣는 안: 분석기 구성이 모르는 이름을 따로 걸러야 하고 다음 생태계가 그 예외를 또 더하게 된다. npm·pnpm·yarn은 uv·python과 같은 한 갈래(`--npm`·`--pnpm`·`--yarn`, hello `dependencies.package_managers`)다.
+- 자세한 동작: [의존성 준비](ARCHITECTURE.md#의존성-준비) · [Rust 받기](ANALYZERS.md#rust-의존성-받기) · [JS/TS 받기](ANALYZERS.md#jsts-의존성-받기) · [한계](ANALYZERS.md#의존성-받기의-한계)
 
-[분석기](ANALYZERS.md)
+**A44 — Python 의존성 받기.** (기록 2026-11-19) REQ-007/014/015, NFR-006과 TC-210~218에 대해 A42의 틀로 wheel만 받고, 저장소의 선언을 CODEYE가 다시 써서 설치하며, 버전이 모두 고정됐을 때만 트리를 공유한다.
 
-
-**A43 — Rust와 JS/TS 의존성 받기.** (기록 2026-11-19) REQ-012/014/015, NFR-006과 TC-200~205에 대해 다음을 확정한다. A42의 틀을 그대로 쓴다.
-
-1. **Rust는 공유 `CARGO_HOME`.** `cargo fetch --locked --target <host>`로 레지스트리 crate를 공유 캐시(`rust/cargo`)에 받고 cargo check·clippy는 그 `CARGO_HOME`을 `--offline`으로 읽는다. `Cargo.lock`이 없으면 `generate-lockfile`로 만든 것을 task 디렉터리에 두고 분석기가 실행하는 동안만 사본에 놓는다. 실행 사본에 남기면 작업 사이 되돌리기가 지우고, 뒤 작업이 manifest에 없는 파일을 보게 되기 때문이다.
-2. **Rust 받기는 빌드 스크립트 허가를 따른다.** cargo는 받는 동안 저장소 `.cargo/config.toml`을 읽고, 받은 crate를 쓰는 분석기는 build script를 실행한다. 허가 없이 받으면 쓰지 않을 crate를 받는 셈이다. 그래서 허가가 없으면 아무것도 시작하지 않는다(`dependency_consumers_not_allowed`, 받을 것 없음과 같이 성공 취급).
-3. **JS/TS는 attempt 사본에 설치한다.** tsc와 typescript-eslint는 `node_modules` 배치로 모듈을 푼다. 공유 캐시를 직접 읽게 하는 방법이 없으므로 다운로드 캐시만 공유하고(`javascript/{npm,pnpm,yarn}`) 트리는 실행 사본에 만들어 attempt와 함께 지운다. 기록의 `installed_dirs`가 그 트리를 적고, 분석기는 적힌 실제 디렉터리만 받아들인다. 출처를 manifest에 묶을 수 없는 다른 `node_modules`는 전처럼 거부한다.
-4. **JS/TS 받기는 빌드 스크립트 허가와 무관하다.** lifecycle script와 pnpmfile을 끄고 실행하므로 저장소 코드를 실행하지 않는다. 허가에 묶으면 Git 저장소는 기본으로 받지 않게 되어 받기의 목적이 없어진다.
-5. **관리자는 lockfile로 고른다.** lockfile이 정한 버전을 그대로 설치해야 결과가 저장소와 같다. 여러 lockfile은 `packageManager`가 정한다. yarn 2 이상과 bun은 받지 않는다(`lockfile_format_unsupported`). 시험하지 않은 형식을 다른 관리자로 설치하면 lockfile과 다른 트리가 되기 때문이다. lockfile이 없으면 npm으로 버전을 고르고 그렇다고 기록한다.
-6. **관리자 릴리스와 위치는 운영자 것.** pnpm은 `packageManager`가 적은 릴리스를 모든 명령에서 내려받아 실행한다(실측). 그것을 끄고, 설치 위치·캐시·로그·레지스트리·proxy를 명령줄로 정한다. 명령줄이 `pnpm-workspace.yaml`·`.npmrc`보다 이기는 것을 실측했다. 저장소 `.npmrc`·`.yarnrc`는 비밀 파일 규칙으로 스냅샷에 없다.
-7. **밖을 가리키는 링크는 지운다.** `file:`·`link:` 의존성은 작업 사본 밖을 가리키는 링크가 될 수 있고, 타입 검사기가 그것을 따라 호스트 파일을 읽는다. 설치 전체를 버리지 않고 그 링크만 지우고 기록한다. 나머지 의존성으로 분석하는 쪽이 사용자에게 낫기 때문이다. 그보다 먼저, `package.json`과 lockfile이 스냅샷 밖의 `file:`·`link:`·`portal:` 경로를 적으면 설치를 실행하지 않는다(`local_dependency_outside_project`). 패키지 관리자가 그 경로에 설치해 원본 밖 경로에서 install을 실행하게 되기 때문이다. 드문 경우이므로 그 의존성만 빼는 처리는 하지 않는다.
-8. **패키지 관리자는 분석기가 아니다.** npm·pnpm·yarn은 uv·python과 같은 한 갈래다. 도구 찾기가 받기 task가 실행하는 방식으로 검증하고(`<node> <script> --version`), 플래그(`--npm`·`--pnpm`·`--yarn`)와 `agent.tools.*`는 다른 도구와 같으며, 워커에는 hello의 `dependencies.package_managers`로 간다(`deps.ManagerFlags`). 분석기 도구 표(`analyzer_tools`)에 넣으면 분석기 구성이 모르는 이름을 따로 걸러야 하고, 다음 생태계가 그 예외를 또 더해야 한다. 설치 안내와 "도구" 화면은 한 갈래 그대로다.
-9. **버전 고정 공백은 받았을 때만.** 받기 전에 건너뛴 기록은 `pinned=false`이지만 이번에 버전을 고른 것이 아니다. 공백 `dependency_versions_not_pinned`는 `prepared`·`partial` 기록에만 단다. 저장된 보고서 바이트가 아니라 새로 만드는 보고서의 공백만 바뀌므로 builder 버전은 그대로다. 이런 기록을 담은 보고서는 Go 기록 말고는 아직 `main`에서 나온 적이 없고, Go 기록은 건너뛴 task가 실제로 그 공백을 단 적이 없다.
-
-[아키텍처](ARCHITECTURE.md#의존성-준비) · [Rust 받기](ANALYZERS.md#rust-의존성-받기) · [JS/TS 받기](ANALYZERS.md#jsts-의존성-받기) · [한계](ANALYZERS.md#의존성-받기의-한계)
-
-**A44 — Python 의존성 받기.** (기록 2026-11-19) REQ-007/014/015, NFR-006과 TC-210~218에 대해 다음을 확정한다. A42의 틀을 따른다.
-
-1. **wheel만 받는다.** sdist를 빌드하면 저장소가 적은 패키지의 `setup.py`·build backend를 실행하게 된다. pip `--only-binary=:all:`, uv `--no-build`로 받고 wheel이 없는 요구사항은 빼고 다시 설치해 `partial`로 남긴다(최대 3번 더). 모듈 전체를 실패시키면 wheel 하나 때문에 나머지 패키지가 모두 빠진다(httpx의 `mkautodoc`, 실측).
-2. **선언을 다시 쓴다.** 저장소의 requirements 파일을 설치 도구에 그대로 넘기면 저장소가 `--index-url`·`--find-links`·editable·로컬 경로로 설치 대상을 정한다. 요구사항 줄을 허용 목록으로 읽어 CODEYE의 파일을 쓰고, 나머지는 `dropped_inputs`에 사유와 함께 남긴다. index는 운영자 값뿐이다. `pyproject.toml`은 운영자 interpreter의 `tomllib`로 `-I -S`·stdin으로 읽는다. Go 쪽에 TOML parser 의존성을 더하지 않기 위해서다. `uv.lock`은 uv의 `export --frozen --offline`으로만 읽는다.
-3. **mypy는 가짜 venv로 읽는다.** `MYPYPATH`에 site-packages를 주는 안은 실측에서 실패했다. mypy가 `mypy_extensions`를 stdlib 그림자로 거부하고(exit 2), 그 파일을 지우면 제3자 stub 안의 오류를 보고하며 `import-untyped`를 숨겼다. `--python-executable`에 운영자 interpreter와 받은 site-packages를 묶은 scratch venv를 주면 PEP 561 규칙대로 읽는다(httpx `import-not-found` 63 → 2). 대가로 mypy가 운영자 interpreter를 한 번 실행한다. pyright는 interpreter 없이 `venvPath`/`venv`로 같은 트리를 읽는다.
-4. **시작 hook을 지운다.** 그 interpreter의 `site`가 받은 트리의 `*.pth` import 줄과 `sitecustomize`·`usercustomize`를 실행한다. 받은 직후 site-packages 맨 위의 그 파일을 지우고 `interpreter_startup_hooks_removed`를 남긴다. 받은 패키지의 다른 코드는 import하지 않는다. 운영 체제의 `sitecustomize`(예: Debian)는 운영자 interpreter의 것이라 그대로다.
-5. **고정된 것만 공유한다.** 버전이 모두 고정됐을 때(`uv.lock` 또는 모든 줄 `==`)만 요구사항·interpreter·설치 도구·index로 정한 key의 공유 트리를 쓴다. 고정이 아니면 같은 선언이 run마다 다른 패키지를 받으므로 attempt 트리로 두고 attempt와 함께 지운다. 그래서 Python 분석기는 A42와 달리 attempt 캐시 기록도 쓴다.
-6. **interpreter는 운영자 것 하나.** 트리는 `--python`의 버전·플랫폼으로 풀린다. 분석 대상 버전과 다를 수 있지만, 대상 버전 interpreter를 내려받는 것은 조용한 외부 다운로드이므로 하지 않는다(uv `UV_PYTHON_DOWNLOADS=never`). uv를 써도 `--python`이 필요하다.
-7. **보고서 builder는 그대로.** 받기 꺼짐에서 Python 타입 검사기는 성공하므로 `dependency_unavailable`로는 공백이 생기지 않는다. coverage의 `import_unresolved`와 `third_party_packages_not_installed`를 `dependencies_not_fetched`의 조건으로 더했다. builder 7이 아직 출시되지 않았으므로 버전을 올리지 않는다.
-
-[분석기](ANALYZERS.md#python-의존성-받기) · [아키텍처](ARCHITECTURE.md#의존성-준비)
+- 근거:
+  - sdist를 빌드하면 저장소가 적은 패키지의 `setup.py`·build backend를 실행하게 되므로 pip `--only-binary=:all:`, uv `--no-build`로 받는다. wheel이 없는 요구사항은 빼고 다시 설치해 `partial`로 남긴다(최대 3번 더). 모듈 전체를 실패시키면 wheel 하나 때문에 나머지 패키지가 모두 빠진다(httpx의 `mkautodoc`, 실측).
+  - 저장소의 requirements 파일을 설치 도구에 그대로 넘기면 저장소가 `--index-url`·`--find-links`·editable·로컬 경로로 설치 대상을 정한다. 요구사항 줄을 허용 목록으로 읽어 CODEYE의 파일을 쓰고, 나머지는 `dropped_inputs`에 사유와 함께 남긴다. index는 운영자 값뿐이다.
+  - `pyproject.toml`은 운영자 interpreter의 `tomllib`로 `-I -S`·stdin으로 읽는다. Go 쪽에 TOML parser 의존성을 더하지 않기 위해서다. `uv.lock`은 uv의 `export --frozen --offline`으로만 읽는다.
+  - mypy는 `--python-executable`에 운영자 interpreter와 받은 site-packages를 묶은 scratch 가짜 venv를 주어 PEP 561 규칙대로 읽는다(httpx `import-not-found` 63 → 2). pyright는 interpreter 없이 `venvPath`/`venv`로 같은 트리를 읽는다.
+  - 받은 트리의 `*.pth` import 줄과 `sitecustomize`·`usercustomize`는 그 interpreter의 `site`가 실행하므로 받은 직후 지우고 `interpreter_startup_hooks_removed`를 남긴다. 받은 패키지의 다른 코드는 import하지 않는다.
+  - 버전이 모두 고정됐을 때(`uv.lock` 또는 모든 줄 `==`)만 요구사항·interpreter·설치 도구·index로 정한 key의 공유 트리를 쓴다. 고정이 아니면 같은 선언이 run마다 다른 패키지를 받으므로 attempt 트리로 두고 attempt와 함께 지운다. 그래서 Python 분석기는 A42와 달리 attempt 캐시 기록도 쓴다.
+  - 받기가 꺼진 노드에서 Python 타입 검사기는 성공하므로 `dependency_unavailable`로는 공백이 생기지 않는다. 그래서 coverage의 `import_unresolved`와 `third_party_packages_not_installed`를 `dependencies_not_fetched`의 조건으로 더했다.
+- 대안:
+  - `MYPYPATH`에 site-packages를 주는 안: 실측에서 실패했다. mypy가 `mypy_extensions`를 stdlib 그림자로 거부하고(exit 2), 그 파일을 지우면 제3자 stub 안의 오류를 보고하며 `import-untyped`를 숨겼다.
+  - 분석 대상 버전의 interpreter를 내려받는 안: 조용한 외부 다운로드라 하지 않는다(uv `UV_PYTHON_DOWNLOADS=never`).
+- 한계:
+  - 트리는 운영자 `--python`의 버전·플랫폼으로 풀리므로 분석 대상 버전과 다를 수 있다. uv를 써도 `--python`이 필요하다.
+  - mypy가 가짜 venv를 통해 운영자 interpreter를 한 번 실행한다. 운영 체제의 `sitecustomize`(예: Debian)는 운영자 interpreter의 것이라 그대로다.
+- 자세한 동작: [Python 받기](ANALYZERS.md#python-의존성-받기) · [import·stub 공백](ANALYZERS.md#importstub-공백) · [의존성 준비](ARCHITECTURE.md#의존성-준비)
 
 **A45 — 검토 우선순위와 요약 보기.** (기록 2026-11-19) REQ-009/012/027, NFR-007/008과 TC-220~226에 대해 다음을 확정한다. 첫 자체 분석 실행에서 모델이 주요 코드 대신 시험 입력(`fixtures/`)을 검토했고(slice 32개 중 다수가 fixtures 모듈) 보고서 Markdown이 19,096줄이었다.
 
