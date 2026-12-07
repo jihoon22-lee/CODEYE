@@ -39,7 +39,7 @@
 | TC | 조건 | 기대 결과 | 요구 |
 |---|---|---|---|
 | TC-02 | 웹 계정이 플랫폼 소스로 각각의 프로젝트를 등록하고 타인 프로젝트·보고서·SSE 접근을 시도 | 서비스 계정이 읽을 수 있는 소스는 등록. 프로젝트 접근은 구성원 ACL에 따라 제한 | REQ-002,015; NFR-006,007 |
-| TC-31 | **일부**(회사 SSO·GitHub App 권한 철회는 미실행). 권한 철회/삭제·code-free export | source/report/SSE 차단, export 내용과 metadata 민감값 제거. 구성원 제거와 사용자 비활성화가 열린 SSE를 `access_revoked`·`unauthenticated`로 닫고 다음 요청이 404·401인 것, 노드 철회가 실행 중 에이전트를 종료 코드 4로 끝내는 것은 TC-255 D8이 실행한다 | REQ-028,029,031; NFR-006,007 |
+| TC-31 | **일부**(SSO·GitHub App 권한 철회는 미실행). 권한 철회/삭제·code-free export | source/report/SSE 차단, export 내용과 metadata 민감값 제거. 구성원 제거와 사용자 비활성화가 열린 SSE를 `access_revoked`·`unauthenticated`로 닫고 다음 요청이 404·401인 것, 노드 철회가 실행 중 에이전트를 종료 코드 4로 끝내는 것은 TC-255 D8이 실행한다 | REQ-028,029,031; NFR-006,007 |
 | TC-46 | loopback 강제, Host/Origin/CSRF 거부 | 요청 거부 | NFR-006 |
 | TC-47 | 일회용 launch token, 동시 교환·비활성화, 세션 만료/폐기 | 한 번만 교환되고 만료·폐기 뒤 거부 | REQ-002; NFR-006 |
 | TC-48 | 설명 없는 local/Git 선언 등록, root grant | 등록 성공, 소스 미검증 표시 | REQ-001,002,005 |
@@ -99,7 +99,7 @@ TC-02·TC-31의 "여러 사용자" 부분은 TC-140·TC-144·TC-145가 실행한
 
 TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에서 수동으로 확인했다. 외부망이 차단된 내부 브리지에 서버의 `secure` export를 두고 WSL2 호스트 커널에서 `ro,vers=4.1,sec=sys`로 마운트했다. Red Hat UBI 8.10 사용자 공간에서 UID 1000으로 실제 `codeye up --offline`을 실행했고 PostgreSQL 17은 같은 환경의 로컬 DB로 띄웠다. 탐색 산출물에 기록된 README SHA-256이 원본과 일치했다. 모델 미설정 상태에서 run이 `partial`로 끝났으며 로그인한 웹 화면에서 보고서를 열고 HTML을 내보냈다.
 
-이 확인의 호스트 커널은 WSL2였다. RHEL 8.10 호스트 커널, 회사 NFS의 마운트·ACL, SSO·GHES, 여러 호스트·부하·장애 전환은 시험하지 않았다.
+이 확인의 호스트 커널은 WSL2였다. RHEL 8.10 호스트 커널, 운영 환경 NFS의 마운트·ACL, SSO·GHES, 여러 호스트·부하·장애 전환은 시험하지 않았다.
 
 ## 실행기
 
@@ -901,7 +901,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 
 | TC | 조건 | 기대 결과 | 요구 |
 |---|---|---|---|
-| TC-30 | 폐쇄망 배포팩. 폐쇄망에서 없는 패키지·모델·외부 CDN 요청 | 외부 fallback 없음, 명확한 부분 실패, UI는 로컬 자산 사용. **부분 실행**: TC-240~245가 사설 CA·로컬 미러·network namespace로 확인한다. 실제 폐쇄망·RHEL 8.10·회사 CA와 미러에서는 실행하지 않았다 | REQ-030 |
+| TC-30 | 폐쇄망 배포팩. 폐쇄망에서 없는 패키지·모델·외부 CDN 요청 | 외부 fallback 없음, 명확한 부분 실패, UI는 로컬 자산 사용. **부분 실행**: TC-240~245가 사설 CA·로컬 미러·network namespace로 확인한다. 실제 폐쇄망·RHEL 8.10·사설 CA와 내부 미러의 운영 환경에서는 실행하지 않았다 | REQ-030 |
 | TC-32 | **한 머신 규모**(실제 데이터 규모의 목표 시간은 미측정). DB+artifact backup 복원 | 근거·ACL·예약 중복·lease 재조정 정상. 실행 중 온라인 백업을 복원하면 그 run이 `recovery_required`이고 정리 확인 뒤 새 run이 끝나는 것은 TC-255 D7이 실행한다 | NFR-002,003,006,007 |
 | TC-248 | `codeye cleanup`: 기본 dry run, `--apply`, 1시간 미만 기준, 끝나지 않은 run, 원시가 아닌 역할, 다른 행이 같은 내용을 참조, journal이 확인·대기·모름으로 보이는 작업 사본, 대기 중인 attempt가 있을 때의 snapshot 사본, journal 없는 에이전트, symlink, 은퇴한 에이전트 디렉터리, 지우지 못한 산출물 파일과 그 다음 `--apply` | dry run은 아무것도 바꾸지 않는다. 적용하면 끝난 run의 오래된 `stdout`·`stderr`·`raw_output`·`other` 내용에 `content_removed_at`을 적고 감사 `storage.retention_applied` 한 건을 쓴 뒤 참조가 남지 않은 파일만 지운다. 보고서·관찰·manifest·감사 행은 그대로이고 run 화면에 "원시 증거가 삭제됨"이 보인다. 풀어 준 내용은 지울 차례(`retention_files`)에 들어가고, 지우지 못한 파일은 차례에 남아 다음 `--apply`가 지운다. 노드에서는 확인된 작업 사본만 지우고 나머지는 이유와 함께 `node_data.kept`에 보인다. 백업·산출물 상한은 지운 내용을 세지 않는다(`TestRetentionMarksOldRawArtifactsOfFinishedRuns`, `retention_test.go`, `TestCleanupNodeOnlyDryRunThenApply`, `TestCleanupKeepsSnapshotsWhileTheAgentRuns`, `TestCleanupKeepsWhatAwaitsTheOperator`, `TestCleanupRetriesQueuedArtifactFiles`) | REQ-018; NFR-006,007 |
 | TC-249 | `codeye service print·install·uninstall`(throwaway 이름, 임시 설정, WSL2 사용자 systemd) | unit은 절대 경로·명시적 PATH·oneshot·`RemainAfterExit`·정지 시간을 담고 systemd 특수 문자를 escape한다. install은 enable만 하고, `systemctl --user start`가 `codeye start`를, stop이 `codeye stop`을 실행해 상태가 `running`·`stopped`로 바뀐다. journal에 로그인 토큰이 없다. uninstall은 설정 없이 CODEYE가 쓴 unit만 지운다(`TestServiceUnitText`, `TestServiceUninstallRemovesOnlyItsUnit`, 수동 실행). 재부팅·로그아웃 뒤 유지는 시험하지 않았다 | NFR-003 |
@@ -943,7 +943,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-616 | 다른 패키지의 규칙 고정(`report`의 `TestOutsideRulesOfStoredRevisionsArePinned`): 읽는 경로와 출력 경로(TC-615의 두 예외에서는 멈춤)가 닿는 이 패키지 밖의 모든 선언 | 선언의 소스와 그것이 쓰는 CODEYE 상수의 값을 패키지마다 이은 SHA-256이 고정한 값과 같고, 고정한 패키지 수와 닿는 패키지 수가 같다. `domain`(`ValidateEvidencePath` 포함)과 `obsdoc`(`SafeText`)이 그 안에 있다. 하나라도 고치면 그 패키지 이름과 함께 실패한다 | REQ-012,013 |
 | TC-617 | 코드 미포함 projection은 가리기만 한다(`report`의 `TestCodeFreeProjectionOnlyWithholds`): 코드를 담은 고정 리비전, 비밀값 패턴을 오늘의 것·아무것에도 맞지 않는 것·모두에 맞는 것으로 바꾼 projection | 요구사항 제약은 없어지거나 저장된 값 그대로이고 바뀌거나 생기지 않는다. 패턴이 맞지 않으면 버전 모양의 제약이 모두 남고 모두 맞으면 하나도 남지 않는다. 제약 밖의 바이트는 셋이 같고 결과는 저장 리비전 검증을 통과한다. 고정 리비전에 제약이 없으면 실패한다 | REQ-012,013; NFR-007 |
 
-`codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, 회사 SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
+`codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
 
 ## 연동
 

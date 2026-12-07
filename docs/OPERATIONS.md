@@ -25,7 +25,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 | Red Hat UBI 8.10 사용자 공간, WSL2 커널, PostgreSQL 17 | 일반 계정으로 오프라인 시작, 읽기 전용 폴더와 격리된 테스트 NFSv4.1 분석, 로그인·웹·HTML 보고서. [소스 확보 시험](TESTING.md#소스-확보) |
 | Windows Server 2025 CI | Go 단위 시험·vet·빌드. Windows의 `doctor`는 동작하고 Linux용 서비스 명령은 미지원 오류를 반환한다 |
 
-RHEL 8.10 호스트 커널과 실제 회사 NFS·CA·미러·GHES, macOS에서의 실행은 별도 검증이 필요하다. Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
+RHEL 8.10 호스트 커널과 실제 운영 환경의 NFS·사설 CA·내부 미러·GHES, macOS에서의 실행은 별도 검증이 필요하다. Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
 
 ## 구성 요소와 수동 실행
 
@@ -413,7 +413,7 @@ codeye up
 
 ## 배포판 업그레이드
 
-이 배포판의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16이었으므로 v0.1.3에서 올리면 0017~0023이 적용된다. v0.1.3에서 올리는 운영자가 알아야 할 것은 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
+v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16이었으므로 v0.1.3에서 올리면 0017~0023이 적용된다. v0.1.3에서 v0.2.0으로 올리는 운영자가 알아야 할 것은 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
 
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
 
@@ -451,7 +451,7 @@ codeye up
 
 ### v0.1.3에서 올릴 때
 
-v0.1.3(migration 16, 보고서 생성기 19)에서 이 배포판(migration 23, 생성기 34)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성기 34)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
 
 - **적용되는 migration.** 다음 일곱 개가 차례로 적용된다. 표·열·제약·트리거를 더하며, 각 파일의 머리말대로 기존 행은 바꾸지 않는다.
 
@@ -472,6 +472,9 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 이 배포판(migration 23, �
   - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 이전처럼 분석한다. 그 노드가 맡은 run에는 그 뒤에 더한 노드 쪽 기능이 없다. PR 검토는 변경 내용 없이 하고([PR 변경 내용](REVIEW.md#pr-변경-내용)), 저장소 설정 파일을 읽지 않으며(보고서 `repository_settings`가 `not_recorded`), 입력을 알리지 않으므로 예약 실행을 생략하지 않고, Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없고, 운영자의 복구 확인에 답하지 않는다(보호가 유지된다). 이 조합에서 새 controller가 v0.1.3 노드의 결과로 보고서를 만드는 것은 실제 v0.1.3 노드로 시험하지 않았다(확인하지 않음).
   - **새 노드와 v0.1.3 controller.** 지원하지 않는다. v0.1.3 controller는 노드 요청 본문을 모르는 필드를 거절하며 읽고, 새 이벤트(`inputs_identified`)와 경로(`snapshot-releases`, `retention-sweeps`)를 모른다. 알려진 것은 입력 보고가 거절되면 워커가 그냥 분석한다는 것, 그리고 controller의 표지가 없으면 노드가 이전 형태로 일한다는 것이다. 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓰고, 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않으며, PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다. 그 밖의 새 결과 필드를 v0.1.3 controller가 받는지는 확인하지 않았다.
 - **노드의 gitleaks.** PR 실행의 AI 코드 검토는 PR이 지운 줄을 함께 받는데, 노드는 그 파일의 merge base 판을 gitleaks로 검사해 깨끗한 파일의 지운 줄만 보낸다. gitleaks가 없는 노드(`--gitleaks` 또는 서비스가 찾은 도구)는 지운 줄을 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)를 남긴다. [분석기](ANALYZERS.md)
+- **서비스가 OpenCode 실행 파일의 사본을 둔다.** 관리형 설치의 `up`·`start`는 버전 확인을 통과한 OpenCode를 `<state_dir>/opencode/`에 복사하고 워커는 그 사본을 부른다. 첫 `up` 뒤에는 사용자가 OpenCode를 갱신해도(`opencode upgrade` 등) 서비스가 쓰는 판은 그대로다. 새 판을 쓰려면 확인한 뒤 `codeye up --refresh-opencode`를 실행한다(다시 복사가 실패하면 쓰던 사본을 유지하고 종료 코드 5). 대화형 셸의 `up`과 다른 PATH로 뜬 systemd 서비스가 서로 다른 원본을 보면 원본이 기록과 달라 `opencode_copy_unused`가 남으니, 설정의 `agent.model.opencode`에 경로를 적어 두는 편이 낫다. [OpenCode 판 고정](#opencode-판-고정)
+- **OpenCode 2.x를 지원한다.** 서비스 머신의 OpenCode가 2.x로 갱신되어 있어도 검토가 `opencode_version_unsupported`로 끝나지 않는다. 시험한 릴리스는 `1.19.5`·`1.19.6`·`2.4.5`이고 그 밖의 판은 `opencode_version_untested`를 남긴다. 2.x에서는 `/etc/opencode` 같은 시스템 설정 디렉터리에 항목이 있으면 도구 차단을 보장할 수 없어 호출하지 않고 `opencode_system_config_present`로 끝난다(검토가 모두 같은 사유로 끝나면 이 디렉터리부터 본다). 2.x는 `opencode auth login`의 키 저장소(`opencode.db`)를 읽지 않으니 키는 CODEYE의 키 파일이나 설정 파일로 준다(읽을 키가 없고 그 저장소가 있으면 `up`·`start`·`model probe`가 `opencode_store_not_read`로 알린다). provider ID가 `openai`인 모델은 OpenCode 2.x가 선언한 출력 상한을 요청에서 지우며 그 사실이 `model_setting_not_applied`로 남는다. 품질 측정은 1.19.6으로 한 것이다. [OpenCode 2.x](REVIEW.md#opencode-2x)
+- **등록된 모델 고르기와 기본 설정 파일.** OpenCode 설정 파일(1.x `provider`, 2.x `providers` 형식)에 등록한 모델을 서비스 설정의 `agent.model.config_file`과 `name`으로 고르거나 **관리 > OpenCode 연결**의 목록에서 고른다. `config_file`을 비우면 서비스 계정의 기본 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)을 읽는다. 기본 설정 파일은 워커가 시작할 때 정해지므로 새로 두거나 바꾼 뒤에는 서비스를 다시 시작해야 돌고 있는 워커가 본다. 가져오는 것은 고른 모델의 연결(주소, 키, 머리글, 제한시간, 호환 설정)뿐이다. 키·토큰 모양의 모델 이름은 설정 저장과 연결 확인에서 `model_name_invalid`로 거부되므로, 이전에 그런 이름을 저장해 두었다면 바꾼다. [모델 설정](GUIDE.md#모델-설정)
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** migration 전의 run에는 입력 기록이 없고(`basis_key_missing`), 워커 실행 파일과 보고서 생성기 판도 비교 키에 들어 있으므로(`inputs_changed:environment`, `basis_builder_differs`) 어느 업그레이드 뒤에도 예약마다 첫 실행은 한 번 분석한다. 그 뒤 입력이 같은 예약 실행은 `skipped`(`inputs_unchanged`)로 끝날 수 있다. 서비스 전체는 관리 > 서비스에서, 예약마다는 `skip_unchanged`로 끈다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 - **기본으로 켜지는 동작.**
   - 분석할 저장소 루트에 `.codeye.yml`이 있으면 적용한다. 분석을 좁히기만 하고, 프로젝트 설정에서 무시하게 할 수 있다. [저장소 설정 파일](GUIDE.md#저장소-설정-파일codeyeyml)
@@ -830,4 +833,4 @@ schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는
 
 `scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`(Linux, root 불필요, 수동 실행·CI 밖)이 묶음을 빈 디렉터리에 풀고 그 실행 파일만으로, 새 HOME·설정·상태 디렉터리로 실행한다. 전체를 새 user·network namespace(`unshare -rn`, loopback만 있음)에서 돌려 외부 접속이 즉시 실패하게 하고, `strace -f -e trace=connect`로 모든 connect를, resolv.conf의 nameserver 주소를 namespace의 loopback에 붙인 DNS 기록기로 모든 이름 조회를 기록한다. 결과는 [시험](TESTING.md)의 TC-240~245와 [변경 이력](../CHANGELOG.md)에 있다.
 
-실제 폐쇄망, RHEL 8.10 호스트 커널, 회사 CA·미러, cargo의 CA, macOS·Windows 묶음은 별도 검증이 필요하다.
+실제 폐쇄망, RHEL 8.10 호스트 커널, 운영 환경의 사설 CA·내부 미러, cargo의 CA, macOS·Windows 묶음은 별도 검증이 필요하다.
