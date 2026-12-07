@@ -905,9 +905,10 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 1. **한 연결, 한 출력.** `provider`(1.x)와 `providers`(2.x)를 `ModelProvider`의 `NativeModel` 하나로 읽고 관리 설정은 `managedOpenCodeEnv` 한 경로로 만든다. 읽는 것은 패키지, 주소, 키, 머리글, 타임아웃, 모델 ID·이름·`limit`, 호환 설정(`compatibility`)뿐이다. `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않는다. 도구는 항상 끈다.
 2. **형식마다 받을 수 있는 것을 따진다.** 2.x 실행 파일은 호환 설정을 모두 받는다. 1.x 실행 파일은 요청을 바꾸지 않는 `reasoningField`, `max_tokens`인 `maxTokensField`, `options.includeUsage`로 옮길 수 있는 `streamUsage`만 받고, 다른 설정은 요청이 달라지므로 호출하지 않는다(`model_compatibility_unsupported`). 실행 파일 버전은 `--version`을 부른 뒤에 알므로 이 판정은 그 뒤에 한다. 호환 설정은 `@ai-sdk/openai-compatible` 패키지에서만 받는다.
-3. **모델 이름.** 모델 부분에만 한 칸 공백을 허용한다. `#`은 2.x의 변형 구분자라 받지 않는다. 형식 오류는 `model_name_invalid`로 `model_not_configured`와 구분한다.
-4. **목록은 이름만.** `GET /admin/opencode`의 `models`는 ID, 표시 이름, 공급자 표시 이름, 기본 여부만 싣는다. 출처는 선택한 설정 파일, 없으면 서비스 계정의 기본 OpenCode 설정이다.
-5. **한계.** 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다. provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다. `schemas/report.schema.json`의 `model`은 160자까지이고 모델 이름 형식은 193자까지 받는다(보고서 검증과의 불일치로 남긴다).
+3. **모델 이름, 한 언어.** 모델 부분에만 한 칸 공백을 허용한다(이어진 공백, 앞뒤 공백, 탭, ASCII 밖 공백은 받지 않는다). `:`, `@`, `+`, 둘째 `/`는 이전부터 받는다. `#`은 2.x의 변형 구분자라 받지 않는다. `공급자/모델` 전체는 160자까지다. 정의는 `internal/modelid` 하나이고, 관리형 프로필(`executor.ValidOpenCodeModel`), 호출 기록의 검증(`record.ValidModelIdentity`), 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다. 형식 오류는 `model_name_invalid`로 `model_not_configured`와 구분한다. 기록이 자체 검증을 통과하지 못해 남지 않으면 `review_record_invalid`이고, 파일을 쓰지 못한 `review_record_failed`와 구분한다. 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`으로 읽는다(이전에는 형식 오류로 거절했다).
+4. **목록은 이름만, 한 번 읽고, 한도가 있다.** `GET /admin/opencode`의 `models`는 ID, 표시 이름, 공급자 표시 이름, 기본 여부만 싣는다. 출처는 선택한 설정 파일, 없으면 서비스 계정의 기본 OpenCode 설정이다. 제공자는 한 번만 읽고 모델을 훑으며, 500개를 싣거나 5000개 항목(쓸 수 없는 항목 포함)을 살피면 멈추고 `models_truncated`로 알린다. 설정 화면의 요약(`GET /setup`)은 목록을 읽지 않는다. 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 기본 설정 파일은 모델 기본값과 목록이 같은 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)를 쓰고, 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다. 홈 밖의 기본 설정은 파일 이름만 돌려준다.
+5. **한계.** 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다. provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
+6. **지역 발견 provider ID.** 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 두 형식 모두에서 기본 포트(11434, 1234)에는 연결하지 않았고(8000은 이 머신에서 이미 쓰여 확인하지 못했다) 호출은 끝났다(`TestLiveSelectedLocalDiscoveryProvider`). 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
 
 [검토](REVIEW.md#설정-파일의-등록-모델) · [API](API.md)
 
