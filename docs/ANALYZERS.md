@@ -313,8 +313,6 @@ type Analyzer interface {
 }
 ```
 
-`Plan`과 `Run`의 계약은 다음과 같다.
-
 - `Plan`은 도구 없이 결정적이어야 한다.
   - 도구가 없는 노드도 같은 작업을 계획해 공백을 보인다.
   - 생태계의 모듈이 범위에 없으면 계획하지 않는다.
@@ -333,9 +331,8 @@ type Analyzer interface {
 - 저장소 코드를 실행하는 task(`RepositoryCode`)는 분석기 등급과 관계없이 0이다.
 - 값은 대략 도구가 바쁘게 쓰는 코어 수다. 메모리는 세지 않는다.
 
-읽기 전용이라는 근거는 다음과 같다.
+읽기 전용이라는 근거는 넘기는 인자와 환경이다.
 
-- 근거는 넘기는 인자와 환경이다.
 - 구간 뒤 되돌리기는 근거가 되지 못한다. 되돌리기는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`) 안을 보지 않으므로 도구가 그곳에 쓴 것은 찾지 못한다.
 - 모든 도구에 공통인 근거가 있다. executor는 환경을 명시한 것만 넘기고 `HOME`·`USERPROFILE`·`TMPDIR`·`TMP`·`TEMP`를 실행마다 task scratch 아래의 새 디렉터리로 둔다.
   - 그래서 `~/.cache`나 임시 디렉터리에 쓰는 기본 캐시는 작업 사본에 생기지 않는다.
@@ -363,9 +360,8 @@ type Analyzer interface {
 | Opengrep | 0 | 규칙 하나가 파일 하나에서 규칙별 제한시간을 넘으면 그 규칙을 버리므로 다른 도구와 CPU를 나누면 발견이 달라질 수 있다. 자체 worker 4개를 쓴다 |
 | 팩 공백 task | 1 | 프로세스를 시작하지 않고 `not_run` 기록만 task scratch에 쓴다 |
 
-새 분석기의 등급은 다음과 같이 정한다.
+새 분석기는 0으로 시작한다.
 
-- 새 분석기는 0으로 시작한다.
 - 실행 중 작업 사본에 아무것도 쓰지 않는다는 것을 확인한 뒤에만 1 이상으로 바꾼다.
 - 실제 도구로 순차 실행과 함께 실행한 보고서가 같은지 재는 시험이 있다(TC-443). 실행마다 달라지는 값은 빼고 비교한다.
 
@@ -387,9 +383,9 @@ type Analyzer interface {
 - `build`는 노드 설정으로 분석기를 만들고 시작 probe를 실행한다. 실패하면 이유를 돌려주고 카탈로그는 그 자리에 `NotConfigured` 대역을 넣는다.
 - 에이전트 플래그와 탐색 probe 목록은 카탈로그에서 자동으로 만든다.
 
-deep-review capability의 광고 규칙은 다음과 같다.
+deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 이상 있을 때만 광고한다.
 
-- 시작 probe에 성공한 기준 분석기가 하나 이상 있을 때만 광고한다. 추가 깊이 도구만 있는 노드는 광고하지 않는다.
+- 추가 깊이 도구만 있는 노드는 광고하지 않는다.
 - 노드 운영자가 `--advertise-without-baseline`을 주면 기준 분석기가 하나도 없어도 광고한다(`codeye up`이 켠다).
   - 쓸 수 없는 도구의 작업은 [설정되지 않은 도구](#설정되지-않은-도구)대로 `unsupported`로 기록된다.
   - run은 도구를 기다리며 대기열에 머무르는 대신 빈틈이 보이는 부분 보고서로 끝난다.
@@ -425,7 +421,7 @@ deep-review capability의 광고 규칙은 다음과 같다.
 **검증**은 워커 시작 시 toolchain마다 한 번 한다.
 
 - 절대 경로의 실행 가능한 일반 파일인지 확인한다.
-- 그 뒤 `<node> --version`을 다음 조건으로 실행한다.
+- 그 뒤 `<node> --version`을 실행한다.
   - 새 probe 디렉터리에서 실행한다.
   - `PATH=<해석한 실행 파일 디렉터리>`, `LANG=C.UTF-8`(Windows는 `SystemRoot` 추가)를 준다.
   - 제한시간은 30초, 출력 한도는 64 KiB다.
@@ -434,7 +430,7 @@ deep-review capability의 광고 규칙은 다음과 같다.
 
 **선언과 build**: builtin은 `Descriptor.Toolchains`가 모두 설정되고 probe에 성공했을 때만 build 함수를 호출하고 검증된 핸들 map을 넘긴다. build 함수는 hello 경로를 다시 읽지 않는다.
 
-**실행**: `Interpreter`가 있을 때의 규칙이다.
+**실행**(`Interpreter`가 있을 때):
 
 - argv는 `<핸들.Executable> <도구 경로> <args>`이다.
 - 자식 `PATH`는 `핸들.Dir` 하나다.
@@ -461,9 +457,8 @@ deep-review capability의 광고 규칙은 다음과 같다.
 | `tool_unavailable` | 경로가 있으나 검증·시작 probe 실패(실행 파일 아님, 버전 미인식, 거부된 shim·proxy 등), 또는 필요한 toolchain의 검증·probe 실패 |
 | `toolchain_not_configured` | 필요한 toolchain이 설정되지 않음(Staticcheck에 `--go` 없음, node 도구에 `--node` 없음, clippy에 `--cargo` 없음) |
 
-대역의 결과는 다음과 같다.
+상태는 `unsupported`이며 성공·0건 통과로 세지 않는다.
 
-- 상태는 `unsupported`이며 성공·0건 통과로 세지 않는다.
 - envelope는 `exit_class=not_run`, 실행 0, 관찰 0, `processed_paths=[]`, 어댑터·parser `codeye-not-run`이다.
 - 보고서에는 not-run 도구 행이 남는다.
 - 같은 단계의 다른 작업이 성공해도 `static_analysis` 단계는 `partial`이 되고 사유가 보인다.
@@ -491,9 +486,8 @@ deep-review capability의 광고 규칙은 다음과 같다.
   - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
-적용 범위는 다음과 같다.
+현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
 
-- 현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
 - C/C++ [compile DB 생성](#compile-db-생성) 작업과 기존 테스트 실행은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
 - 저장소 ESLint 설정 실행과 CMake 밖의 build 설명(Meson, autotools `configure`, `bear`로 감싼 make)으로 compile DB를 만드는 일은 후속 작업이다.
 - [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
@@ -530,8 +524,6 @@ deep-review capability의 광고 규칙은 다음과 같다.
 
 ### 관찰 envelope
 
-envelope의 형식은 다음과 같다.
-
 - role `observations`, media `application/vnd.codeye.observations+json`, `kind=analyzer_observations`, `schema_version=0.1`, canonical JSON이다.
 - go vet 문서(`kind=go_vet_observations`)와 media·버전이 같고 kind로 구별한다.
 - 노드 절대 경로와 환경변수 값을 담지 않는다.
@@ -556,7 +548,7 @@ envelope의 형식은 다음과 같다.
 | `parse` | `ok`, 레코드 수, 미해석 바이트, 형태·decode 오류, 관찰·미해결·도구 오류 수 |
 | `workspace_drift`, `limitations` | 작업 사본 변경 파일, 정렬된 제약 코드 |
 
-`obsdoc.Validate`의 주요 규칙은 다음과 같다.
+`obsdoc.Validate`의 주요 규칙:
 
 - 성공이면 exit class가 억제되지 않은 비지표 관찰(`Document.Active`) 유무와 맞아야 한다.
   - 억제된 관찰이나 지표 관찰만 있으면 `success_without_findings`다.
@@ -593,7 +585,7 @@ envelope의 형식은 다음과 같다.
 
 ### 보고서로 옮기는 규칙
 
-`report.AnalyzerDecoder`는 (media, `0.1`, `analyzer_observations`)로 등록된다. 보고서 모델 자체는 [보고서](REPORT.md)를 따른다. 옮기는 순서와 규칙은 다음과 같다.
+`report.AnalyzerDecoder`는 (media, `0.1`, `analyzer_observations`)로 등록된다. 보고서 모델 자체는 [보고서](REPORT.md)를 따른다.
 
 1. `obsdoc.Decode`로 task key·스냅샷·manifest와 함께 검증한다.
 2. `analyzer.required`와 DB task의 상태를 대조한다.
@@ -627,8 +619,6 @@ envelope의 형식은 다음과 같다.
 
 - 모델은 관여하지 않는다.
 - 표는 구조화 데이터만 읽는다. 분석기 ID, envelope의 규칙 팩 ID·버전, 규칙 ID, 도구 원시 등급이다.
-
-표의 규칙은 다음과 같다.
 
 1. 표는 규칙 ID(정확히 같은 ID, 또는 `*`로 끝나는 접두사)를 **규칙 계열**에 대응시킨다.
    - 규칙이 표에 없으면 소문자로 바꾼 원시 등급의 대응을 본다.
@@ -708,7 +698,7 @@ envelope의 형식은 다음과 같다.
 | `style` | info | info | 아니오 | 명명·단순화 제안이다 |
 | `formatting` | info | info | 아니오 | 서식 차이다 |
 
-**팩별 표**는 다음 분석기에 있다. 표 목록은 [`builtin.SeverityTables`](../internal/worker/analysis/builtin/severity.go)가 한곳에 모은다.
+**팩별 표**(표 목록은 [`builtin.SeverityTables`](../internal/worker/analysis/builtin/severity.go)가 한곳에 모은다):
 
 - go vet(합성 규칙 팩 `codeye-go-vet-default`@1).
 - Staticcheck: `SA5011` 널 역참조, `SA1019` 사용 중단, `SA1*` API 오용, `SA2*` 동시성, `SA4*`·`SA5*` 논리, `SA6*` 성능, `S1*`·`ST1*`·`QF*` 스타일 등.
@@ -738,7 +728,7 @@ envelope의 형식은 다음과 같다.
   - 분류가 `problem`으로 보고 검증이 지지한 묶음은 검증이 정한 심각도를 가진 모델 finding이 되므로, 실제 흐름은 이 상한 때문에 낮아지지 않는다(`TestOpengrepDiagnosticTriage`).
 - 규칙을 더하면 계열과 상한을 정해야 한다(`TestSeverityCoversEveryRule`).
 
-**SpotBugs 표 2**는 다음과 같다.
+**SpotBugs 표 2**:
 
 - [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기를 `injection` 계열로 더해 같은 줄 보고를 한 묶음으로 만든다.
 - 기본 심각도는 표에 없던 때와 같은 low 상한이다.
@@ -753,7 +743,7 @@ envelope의 형식은 다음과 같다.
 - run 비교는 사라진 도구 finding을 **양쪽의 규칙 문맥이 알려져 있고 같을 때만** `resolved_observed`로 보고 그 밖은 `absent_unverified`로 둔다(TC-104).
 - 모든 팩이 이 계약을 따른다.
 
-보고서 도구 행의 `rule_context`(보고서 builder `4`부터)는 다음 필드를 가진다.
+보고서 도구 행의 `rule_context`(보고서 builder `4`부터):
 
 | 필드 | 내용 |
 |---|---|
@@ -764,12 +754,8 @@ envelope의 형식은 다음과 같다.
 | `config` | `not_read`(`honored`가 아님), `recorded`(읽은 파일을 기록함), `unrecorded`(`honored`인데 `config_files=null`) |
 | `config_paths`, `config_digest` | `recorded`일 때만. 읽은 파일이 없으면 `config_paths`는 생략되고 digest만 있다. digest는 SHA-256(`codeye-rule-config-v1\0` + 경로 순으로 각 `path\0sha256\n`)이다. **코드 제외 export에서 뺀다.** 모드와 `config` 상태는 남는다 |
 
-문맥이 알려졌는지는 다음과 같이 가른다.
-
 - 문맥이 **알려짐**은 `config`가 `not_read`이거나 `recorded`이고 digest가 있는 경우다.
 - 문맥이 없는 행(builder 3 이하 보고서의 go vet 외 분석기)은 **모름**이다.
-
-비교할 행은 다음과 같이 고른다.
 
 - 두 실행에서 단일 발견 경로를 처리한 성공 행을 확인할 수 있으면 해당 행들의 문맥을 비교한다.
   - 처리 수에 비해 경로 목록이 짧은 성공 행도 그 파일을 처리했을 수 있어 함께 비교한다.
@@ -783,7 +769,7 @@ envelope의 형식은 다음과 같다.
 | `rule_context_changed` | 규칙 팩·버전·선택·모드·설정 digest 중 하나가 다름. 차이는 `tool:<analyzer>:rule_context`에 보임(digest는 앞 12자) |
 | `source_suppressions_hidden` | 현재 쪽이 `source_suppressions=honored`이거나 그 규칙이 `unreported_suppression_rules`에 있음 |
 
-사유의 우선순위는 다음과 같다.
+사유의 우선순위:
 
 1. 위치 미검사(`check_failed`, `location_not_inspected`)
 2. 원시 관찰의 억제·활성 진단(`suppressed_in_source`, `active_observation_remains`)
@@ -791,7 +777,7 @@ envelope의 형식은 다음과 같다.
 4. 규칙 문맥(`rule_context_unknown`, `rule_context_changed`)
 5. `source_suppressions_hidden`
 
-팩이 지킬 규칙은 다음과 같다.
+팩이 지킬 규칙:
 
 1. **저장소 설정.**
    - CLI 인자로 저장소 설정을 대체하면 `overridden`이며, 대체되지 않는 설정 항목이 진단에 영향을 주지 않음을 측정해야 한다.
@@ -835,9 +821,8 @@ envelope의 형식은 다음과 같다.
 
 ### 검토 해석 입력
 
-`review.interpret` 역할이 envelope를 읽는 규칙은 다음과 같다.
+`review.interpret` 역할은 계획된 분석기 task의 envelope를 `obsdoc.Decode`로 검증해 읽는다.
 
-- 계획된 분석기 task의 envelope를 `obsdoc.Decode`로 검증해 읽는다.
 - 없으면 go-vet 소유 key에 한해 v0.1 문서를 읽는다.
 - 둘 다 없으면 상류 `unavailable`(`record_missing`)이며 0건으로 바꾸지 않는다.
 - 억제된 관찰과 지표 관찰은 넣지 않는다.
