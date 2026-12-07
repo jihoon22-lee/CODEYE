@@ -80,15 +80,17 @@ sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
 
 ### 다른 머신에서 열 수 있게 하기
 
-기본 주소는 이 머신에서만 열린다. 다른 머신에서 열려면 서비스가 받을 주소와 브라우저에 알려 줄 주소를 정한다. 아래 설정은 저장되므로 다음부터는 `codeye up`으로 시작한다.
+기본 주소는 이 머신에서만 열린다. 다른 머신에서 열려면 서비스가 받을 주소와, 브라우저에 알려 줄 주소를 정한다. 아래 설정은 저장되므로 다음부터는 `codeye up`으로 시작한다.
 
 ```sh
 codeye up --listen 0.0.0.0:7443 --tls-cert /etc/codeye/cert.pem --tls-key /etc/codeye/key.pem --public-origin https://codeye.example:7443
 ```
 
-신뢰하는 LAN·VPN에서는 `codeye up --listen 0.0.0.0:7331 --plain-http`로 평문 HTTP를 선택할 수 있다. 이 경우 로그인 비밀번호와 쿠키도 암호화 없이 전송된다. 명령이 출력한 주소 중 상대의 네트워크에서 닿는 것을 공유한다. [TLS 수신](OPERATIONS.md#tls-수신) · [받는 주소](OPERATIONS.md#받는-주소)
+명령이 출력한 주소 가운데 상대의 네트워크에서 닿는 것을 공유한다. [TLS 수신](OPERATIONS.md#tls-수신) · [받는 주소](OPERATIONS.md#받는-주소)
 
-**WSL에서 내 기기만 연결.** WSL 안에서 Tailscale을 실행하고 tailnet 접근 정책으로 접속 기기를 제한했다면 CODEYE는 loopback에 두고 Tailscale Serve로 TCP 포트를 전달할 수 있다. [Tailscale Serve 포트 전달](https://tailscale.com/docs/reference/tailscale-cli/serve)
+**평문 HTTP.** 신뢰하는 LAN·VPN에서는 `codeye up --listen 0.0.0.0:7331 --plain-http`로 평문 HTTP를 고를 수 있다. 이 경우 로그인 비밀번호와 쿠키가 암호화 없이 전송된다.
+
+**WSL에서 내 기기만 연결.** WSL 안에서 Tailscale을 실행하고 tailnet 접근 정책으로 접속 기기를 제한했다면, CODEYE는 loopback에 두고 Tailscale Serve로 TCP 포트를 전달할 수 있다. [Tailscale Serve 포트 전달](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
 ```sh
 tailnet_ip=$(tailscale ip -4) && test -n "$tailnet_ip" &&
@@ -96,27 +98,54 @@ tailnet_ip=$(tailscale ip -4) && test -n "$tailnet_ip" &&
   codeye up --listen 127.0.0.1:7331 --plain-http --public-origin "http://${tailnet_ip}:7331"
 ```
 
-기본 수신으로 돌아가려면 설정 파일에서 `listen`·`tls_cert`·`tls_key`·`public_origins`·`plain_http`를 지우고 `codeye up`으로 반영한다.
+**기본 수신으로 돌아가기.** 설정 파일에서 `listen`·`tls_cert`·`tls_key`·`public_origins`·`plain_http`를 지우고 `codeye up`으로 반영한다.
 
 ### 인증서 파일로 TLS 제공하기와 갱신
 
-`--tls-cert`·`--tls-key`에는 어떤 방법으로 얻은 PEM 인증서 체인과 개인키든 쓸 수 있다. 개인키 파일은 서비스 계정만 읽게 한다(0600). 관리자 권한 없이 얻으려면 tailnet 이름의 인증서를 `tailscale cert`로 받는 방법이 있다. 인증서의 이름은 `--public-origin`의 host와 맞아야 한다.
+`--tls-cert`·`--tls-key`에는 어떤 방법으로 얻은 PEM 인증서 체인과 개인키든 쓸 수 있다.
+
+- 개인키 파일은 서비스 계정만 읽게 한다(0600).
+- 관리자 권한 없이 얻으려면 tailnet 이름의 인증서를 `tailscale cert`로 받는 방법이 있다.
+- 인증서의 이름은 `--public-origin`의 host와 맞아야 한다.
 
 ```sh
 codeye up --listen 0.0.0.0:7443 --tls-cert ~/certs/codeye.pem --tls-key ~/certs/codeye.key --public-origin https://main.tail1234.ts.net:7443
 ```
 
-서비스는 시작할 때 인증서 파일을 읽어 그 인증서를 만료까지 쓴다. `codeye status`와 `codeye doctor --config`가 파일의 만료일과 남은 날을 보이고, 14일 미만이면 `WARNING`을 붙이며 이미 지났으면 `EXPIRED`로 보인다. 갱신하려면 같은 경로의 파일을 새 인증서로 바꾸고(새 파일을 같은 이름으로 옮겨 놓는다) 서비스를 다시 시작한다(`codeye stop` 뒤 `codeye up`, systemd 사용자 서비스는 `systemctl --user restart codeye`). 재시작 전에는 `status`가 새 파일의 날짜를 보이지만 실행 중인 서비스는 이전 인증서를 제공한다. 진행 중인 작업은 `stop`이 기다려 마친다. [TLS 수신](OPERATIONS.md#tls-수신)
+서비스는 시작할 때 인증서 파일을 읽어 그 인증서를 만료까지 쓴다. `codeye status`와 `codeye doctor --config`가 만료일과 남은 날을 보인다. 14일 미만이면 `WARNING`, 이미 지났으면 `EXPIRED`가 붙는다.
+
+**갱신하는 순서**
+
+1. 같은 경로의 파일을 새 인증서로 바꾼다. 새 파일을 같은 이름으로 옮겨 놓는다.
+2. 서비스를 다시 시작한다. `codeye stop` 뒤 `codeye up`을 실행하거나, systemd 사용자 서비스라면 `systemctl --user restart codeye`를 쓴다.
+
+재시작 전에는 `status`가 새 파일의 날짜를 보이지만, 실행 중인 서비스는 이전 인증서를 제공한다. 진행 중인 작업은 `stop`이 기다려 마친다. [TLS 수신](OPERATIONS.md#tls-수신)
 
 ### 사용자 더하기
 
-**관리 > 서비스**의 주소를 공유한다. 다른 사람은 **회원가입**에서 이메일과 비밀번호를 입력해 바로 로그인한다. 이메일의 대소문자와 앞뒤 공백은 무시하며 확인 메일은 보내지 않는다. 기존 사용자 이름으로 로그인하거나, 관리자가 만든 일회용 링크를 쓸 수도 있다. [계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
+**관리 > 서비스**의 주소를 공유한다. 다른 사람은 **회원가입**에서 이메일과 비밀번호를 입력해 바로 로그인한다.
 
-비밀번호 바꾸기, 화면 색, 로그아웃은 머리글 오른쪽의 계정 메뉴(이름이 적힌 단추)에 있다.
+- 이메일의 대소문자와 앞뒤 공백은 무시하고, 확인 메일은 보내지 않는다.
+- 기존 사용자 이름으로 로그인하거나, 관리자가 만든 일회용 링크를 쓸 수도 있다.
+- 비밀번호 바꾸기, 화면 색, 로그아웃은 머리글 오른쪽의 계정 메뉴(이름이 적힌 단추)에 있다.
 
-**관리 > 사용자**에서 사용자를 비활성화하면 그 사용자의 로그인과 아직 쓰지 않은 링크가 바로 끝난다. 비활성 사용자의 행에 있는 **다시 사용하게 하기**로 되돌리면 비활성 전의 프로젝트 구성원 자격과 관리자 역할이 그대로 돌아온다. 확인 단계의 **비밀번호를 다시 정하게 합니다(권장)**는 기본으로 켜져 있다. 켜 두면 같은 순간에 이전 비밀번호가 지워지고 재설정과 같은 일회용 링크가 나오며, 그 사용자는 링크로 들어와 새 비밀번호를 정한다. 끄면 이전 비밀번호가 다시 통한다. 비밀번호가 새어 비활성화했다면 켜 둔다. 로그인 링크로만 들어오는 사용자는 비밀번호가 없어 이 선택이 없다. 터미널에서는 `codeye user enable --username 이름`(이전 비밀번호 유지) 또는 `--reset-password`(링크를 `login-link`처럼 파일에 쓴다)다.
+[계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
 
-같은 소스를 각자 등록하면 각자의 프로젝트와 보고서가 생긴다. 공유하려면 프로젝트의 **구성원**에 상대의 이메일이나 기존 사용자 이름을 입력하고 보기·실행·관리 권한을 고른다. 서비스 관리자도 다른 사람의 프로젝트를 열려면 그 프로젝트의 구성원 권한이 필요하다. [프로젝트 구성원](API.md#구성원)
+**사용자 비활성화와 되돌리기.** **관리 > 사용자**에서 사용자를 비활성화하면 그 사용자의 로그인과 아직 쓰지 않은 링크가 바로 끝난다.
+
+1. 비활성 사용자의 행에서 **다시 사용하게 하기**를 누른다. 비활성 전의 프로젝트 구성원 자격과 관리자 역할이 그대로 돌아온다.
+2. 확인 단계의 **비밀번호를 다시 정하게 합니다(권장)**를 고른다. 기본으로 켜져 있다.
+
+| 확인 단계의 선택 | 결과 |
+|---|---|
+| 켬 | 같은 순간에 이전 비밀번호가 지워지고 재설정과 같은 일회용 링크가 나온다. 사용자는 링크로 들어와 새 비밀번호를 정한다 |
+| 끔 | 이전 비밀번호가 다시 통한다 |
+
+- 비밀번호가 새어 비활성화했다면 켜 둔다.
+- 로그인 링크로만 들어오는 사용자는 비밀번호가 없어 이 선택이 없다.
+- 터미널에서는 `codeye user enable --username 이름`(이전 비밀번호 유지) 또는 `--reset-password`(링크를 `login-link`처럼 파일에 쓴다)를 쓴다.
+
+**프로젝트 공유.** 같은 소스를 각자 등록하면 각자의 프로젝트와 보고서가 생긴다. 공유하려면 프로젝트의 **구성원**에 상대의 이메일이나 기존 사용자 이름을 입력하고 보기·실행·관리 권한을 고른다. 서비스 관리자도 다른 사람의 프로젝트를 열려면 그 프로젝트의 구성원 권한이 필요하다. [프로젝트 구성원](API.md#구성원)
 
 ### 다른 사람이 분석할 수 있는 것
 
