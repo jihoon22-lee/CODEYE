@@ -17,7 +17,7 @@ func FuzzSensitivePrefilter(f *testing.F) {
 		f.Add([]byte(candidate))
 	}
 	f.Fuzz(func(t *testing.T, content []byte) {
-		if got, want := Sensitive(content), sensitive.Match(content); got != want {
+		if got, want := Credential(content), sensitive.Match(content); got != want {
 			t.Fatalf("prefilter differs from regexp for %q: got %v, want %v", content, got, want)
 		}
 	})

@@ -10,9 +10,9 @@ import (
 
 var sensitive = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{12,}|\bgh[pousr]_[A-Za-z0-9_]{16,}|authorization\s*[:=]\s*["']?(bearer|basic)\s+[^\s"']{8,}|(?:api[_-]?key|password|client_secret)\s*[:=]\s*["'][A-Za-z0-9+/_.=-]{12,}["'])`)
 
-// Sensitive reports credential-like content that must not reach a model,
+// Credential reports credential-like content that must not reach a model,
 // record or report.
-func Sensitive(b []byte) bool {
+func Credential(b []byte) bool {
 	if len(b) < len("sk-")+12 {
 		return false
 	}

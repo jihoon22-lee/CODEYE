@@ -28,7 +28,7 @@ const MaxLength = 160
 // time, because a call record refuses the same name and every review that
 // used it would end invalid.
 func Valid(id string) bool {
-	if len(id) > MaxLength || credshape.Sensitive([]byte(id)) {
+	if len(id) > MaxLength || credshape.Credential([]byte(id)) {
 		return false
 	}
 	m := pattern.FindStringSubmatch(id)

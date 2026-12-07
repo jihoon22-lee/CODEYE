@@ -141,7 +141,7 @@ func ExcerptID(snapshot, path, sha string, start, end int) string {
 
 // Sensitive reports credential-like content that must not reach a model,
 // record or report.
-func Sensitive(b []byte) bool { return credshape.Sensitive(b) }
+func Sensitive(b []byte) bool { return credshape.Credential(b) }
 
 // ValidModelIdentity reports whether s can name the model of a recorded call.
 // It is the PROVIDER/MODEL language the managed profile accepts (modelid), so
