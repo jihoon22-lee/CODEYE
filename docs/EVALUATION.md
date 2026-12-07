@@ -273,6 +273,35 @@
 - 표시: 실행 시작과 끝의 출력에 `unmetered direct model run: no budget relay and no ledger; a functional check of the product, not quality evidence`가 나오고, 결과 디렉터리의 `agent-settings.json`에 `direct_model_run`으로 같은 문구가 남고, `agent_args`에 비밀이 아닌 에이전트 인자(`--model`과 모델 이름, 파일 종류를 가리키는 `--model-credential-file`·`--model-config-file` 플래그)가 남는다. 파일의 경로와 내용은 남기지 않는다.
 - 이 실행은 기능 확인이다. 비용 장부가 없어 호출 수·비용을 재지 않고 pull request 사례의 사전 기준 미달은 실패로 보지 않으며(출력에 기록만), 다른 모델의 결과를 평가 결과나 품질 근거로 인용하지 않는다. 사전 등록한 규칙과 예산 장부를 거친 측정만 품질 근거다([평가 원칙](#평가-원칙)).
 
+### 자체 서빙 모델의 평가와 회귀 실행
+
+운영자가 자기 머신이나 망에서 서빙하는 OpenAI 호환 모델(`/chat/completions`)은 비용이 들지 않는다. 그래도 품질 평가와 회귀 실행은 relay를 거친다. 평가가 의존하는 확인(사례별 정답 누출 차단, 장부 기록, 호출마다 도구 사용 여부, 출력·입력 상한, 요청 하나씩 전달)이 모두 relay의 장부에서 나오기 때문이다. relay가 금액 대신 비용 없는 upstream을 받는다.
+
+```bash
+python3 scripts/model_budget_relay.py --ledger LEDGER --ready-file READY \
+  --served-model "local/MODEL NAME" --unmetered local --served-config-file CONFIG \
+  --max-input-bytes 1064960 --max-output-tokens 16384 --upstream-deadline SECONDS \
+  [--forbidden-phrases FILE]
+```
+
+- `--served-config-file`: 운영자의 OpenCode 설정 파일(권한 0600)이다. relay는 호출마다 이 파일에서 공급자의 주소와 키를 읽는다. 주소와 키는 인자·로그·장부·ready 파일·결과에 남지 않는다. `{env:}` 참조와 요금이 드는 공급자 주소(OpenAI·Anthropic·CODEYE 게이트웨이·OpenCode의 호스트)는 거절한다.
+- `--unmetered local`: 운영자가 이 공급자의 호출에 비용이 들지 않는다고 선언하는 것이다. 선언이 모델의 공급자 ID와 다르거나 공급자가 `codeye-gateway`·`openai`·`anthropic`·`opencode`이면 시작하지 않는다. 이 장부는 이 모델 하나에 묶이고 요금 장부와 섞지 않는다.
+- `--upstream-deadline`은 역할의 제한시간과 같게 둔다. `--max-input-bytes`는 제품의 호출 입력 크기보다 작지 않아야 한다.
+- 요청은 relay가 검증한 필드로 다시 만들어 upstream에 비스트리밍으로 한 번에 하나씩 보내고(`User-Agent: codeye-eval-client/1`), 모르는 필드는 버리며(장부의 `dropped_keys`) 응답은 OpenCode에 JSON 또는 SSE로 돌려준다. 보내는 모든 글(도구 설명, 도구 호출 인자, 도구 결과 포함)에서 정답 누출 문구를 검사하고, 걸리면 보내지 않고 `blocked`로 남긴다. 도구는 읽기 전용 탐색 도구(`codeye_list_files`·`codeye_read_source`·`codeye_search_source`)만 받고, 대화는 `X-Opencode-Session-Id`로 묶는다.
+- upstream이 503(점검)이나 연결 실패를 주면 그 회차는 `model_unavailable`로 끝나고 연속 3회 실패하면 장부가 정지한다. 다시 시도하거나 다른 모델로 대체하지 않는다. 응답의 모델 이름은 기록만 하고 일치를 요구하지 않는다.
+
+품질 평가는 `--condition review`에 relay 파일과 장부를 그대로 준다.
+
+```bash
+python3 scripts/quality_eval.py run --condition review --corpus project-defects --split dev \
+  --opencode /ABSOLUTE/PATH/opencode --model "codeye-gateway/MODEL NAME" \
+  --relay-file READY --ledger LEDGER --forbidden-phrases FILE [--model-explore --model-timeout SECONDS]
+```
+
+회귀 실행은 `CODEYE_PILOT_RELAY_FILE=READY CODEYE_PILOT_LEDGER=LEDGER`와 필요하면 `CODEYE_PILOT_MODEL_EXPLORE=1 CODEYE_PILOT_MODEL_TIMEOUT=SECONDS`를 주고 `python3 scripts/test_postgres.py --pilot`(OpenCode가 `PATH`에 있어야 한다)을 돌린다. [직접 모델 기능 확인](#직접-모델로-하는-기능-확인)은 relay가 없어 직접 읽기를 거절한다. 도구 사용 확인이 필요하면 이 relay를 쓴다.
+
+실행 기록에는 모델 ID, OpenCode 버전, `unmetered: true`, 적용한 relay 확인 목록(`relay_checks`)과 relay 스크립트 해시가 남고 단가·금액은 0이다. 비용을 재지 않으므로 예산 관문의 예약은 0이고 요청 수 상한(최대 5000)만 묶는다. 제품은 이 relay의 모델에서만 탐색 호출을 허용한다(`tool_round_trips: "chat_tools"`를 밝힌 relay). 이 relay로 낸 결과는 그 모델의 결과이며 다른 모델의 품질 근거와 섞지 않는다.
+
 ## 평가 runner
 
 [`scripts/quality_eval.py`](../scripts/quality_eval.py)는 보류 집합을 실제 controller·agent·분석기·OpenCode·relay 경로로 실행하고 결과를 보관한다. 채점은 [`scripts/quality_score.py`](../scripts/quality_score.py)가 한다. runner는 모델 키를 읽지 않고 relay를 시작하지 않는다.

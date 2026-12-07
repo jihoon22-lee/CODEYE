@@ -156,10 +156,12 @@ func (t *ToolEndpoint) valid() bool {
 // OpenCode 1.19.6 were verified against scripts/fake_model_upstream.py
 // --tools: a credential of OpenAI (Responses: function_call items and
 // function_call_output) or of Anthropic (Messages: tool_use and
-// tool_result blocks), and the evaluation relay's Messages front (the same
-// Anthropic package, through scripts/model_budget_relay.py). The
-// OpenAI-compatible package, native models, the relay's chat completions
-// front and keyless models were not verified and cannot explore.
+// tool_result blocks), the evaluation relay's Messages front (the same
+// Anthropic package, through scripts/model_budget_relay.py), and the relay's
+// self-served tool front (OpenAI-compatible chat completions with
+// tool_calls, verified with OpenCode 2.4.5 against a loopback fake). Native
+// models, the relay's plain chat completions front and keyless models were
+// not verified and cannot explore.
 func ToolCallVerified(p *ModelProvider) bool {
 	if p != nil && p.chatTools {
 		return p.relay.ChatTools()
