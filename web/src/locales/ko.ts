@@ -283,7 +283,7 @@ export const ko = {
     gapLabels: {
       source_access_unverified: '소스를 실제로 읽을 수 있는지는 분석을 시작할 때 확인합니다.',
       execution_unavailable: '분석 에이전트가 연결되지 않아 요청한 분석이 실행되지 않습니다.',
-      report_unavailable: '이 서버는 보고서를 제공하지 않아 결과를 열 수 없습니다.',
+      report_unavailable: '아직 게시된 보고서가 없습니다. 분석이 끝나면 이 화면에서 볼 수 있습니다.',
     } as Record<string, string>,
     validation: {
       relativePathEmpty: '상대 경로를 입력하세요.',

@@ -32,7 +32,7 @@ import (
 // scram-sha-256 and a generated password kept in <state_dir>/postgres/password
 // (0600). Nothing is downloaded.
 
-// PostgreSQL programs a managed cluster needs.
+// postgresPrograms are the PostgreSQL programs a managed cluster needs.
 var postgresPrograms = []string{"initdb", "pg_ctl", "postgres", "pg_dump", "pg_restore"}
 
 // MinPostgresMajor is the oldest PostgreSQL major version a managed cluster uses.
