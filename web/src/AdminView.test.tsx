@@ -611,6 +611,31 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(opencode.models.error)).toBeTruthy();
   });
 
+  it('keeps the model list label for a control that exists, cuts long names with the full name in the title, and says when the list was cut', async () => {
+    await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, models: [], models_source: 'none' }) });
+    adminTab(a.tabs.opencode);
+    await flush();
+    // Nothing to pick from: the label is not bound to a missing control.
+    expect(document.querySelector(`label[for$="-registered"]`)).toBeNull();
+    expect(document.querySelector('[id$="-registered"]')).toBeNull();
+    cleanup();
+    const long = `local/${'Long Model Name '.repeat(8).trim()}`;
+    const models = [{ id: long, name: 'Long', provider: 'Local', default: false }];
+    await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, models, models_source: 'default_config', models_file: 'opencode.json', models_truncated: true }) });
+    adminTab(a.tabs.opencode);
+    await flush();
+    const select = screen.getByLabelText(opencode.models.label) as HTMLSelectElement;
+    expect(select.id.endsWith('-registered')).toBe(true);
+    const option = Array.from(select.options).find(o => o.value === long)!;
+    expect(option.title).toContain(long);
+    expect(option.textContent!.length).toBeLessThan(option.title.length);
+    expect(screen.getByText(opencode.models.truncated)).toBeTruthy();
+    // A default file outside the home arrives as a base name: picking a model does not paste it as a path.
+    expect(screen.getByText(opencode.models.fromElsewhere('opencode.json'))).toBeTruthy();
+    fireEvent.change(select, { target: { value: long } });
+    expect((screen.getByLabelText(opencode.fields.config_file.label) as HTMLInputElement).value).toBe('');
+  });
+
   it('explains invalid path input and a failed probe without echoing raw diagnostics', async () => {
     const { calls } = await openAdmin({
       [`GET ${path}`]: () => json(200, defaults),
