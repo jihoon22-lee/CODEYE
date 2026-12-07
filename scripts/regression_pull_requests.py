@@ -122,7 +122,9 @@ def run(base, root, env, binary, common_args, output, chosen, deadline):
                      pool_max=2, admin=True, name="pr-cluster", user_name="pull-request-evaluator",
                      agent_env={"CODEYE_TEST_GIT_MIRROR": str(mirror)}) as cluster:
             api = cluster.api
-            provider = json.loads(cluster.cli("provider", "add", "--kind", "github", "--host", "github.com"))["id"]
+            # The fixed-input cluster before this one shares the database and may have approved the host already.
+            approved = [p["id"] for p in api.request("GET", "providers")["items"] if p["kind"] == "github" and p["host"] == "github.com"]
+            provider = approved[0] if approved else json.loads(cluster.cli("provider", "add", "--kind", "github", "--host", "github.com"))["id"]
             outstanding = {}
             for label, url, base_sha, head_sha, digest in prepared:
                 project = api.request("POST", "projects", {"name": label, "source": {"kind": "git", "provider_id": provider, "repository_url": url, "branch": "main"}})
