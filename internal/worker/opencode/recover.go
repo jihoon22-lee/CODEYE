@@ -20,12 +20,17 @@ const (
 	RecoveredClosers = "output_closers_repaired"
 )
 
-// Bounds of the closing-bracket recovery. The measured defects were one or
-// two closers too many, one missing, or one of the wrong kind: at most two
-// closers are dropped and at most two added. A run that needs three edits
-// (one dropped and two added, as when the last closer is the wrong kind and
+// Bounds of the closing-bracket recovery. The final run is compared with
+// the closers the open containers need by the fewest single-closer
+// deletions and insertions that turn one into the other (an alignment, so a
+// closer already in the right place costs nothing). The measured defects
+// were closers too many, one missing, or one of the wrong kind: at most two
+// are deleted and at most two inserted. A run that needs three edits (one
+// deleted and two inserted, as when the last closer is the wrong kind and
 // one more is missing) is still a slip at the end; a run needing more is a
 // damaged structure and a guess about it is not a reading of the answer.
+// The result is always exactly the needed closers in stack order; the
+// measure only bounds how wrong the run may be.
 const (
 	maxClosersDropped = 2
 	maxClosersAdded   = 2
@@ -145,12 +150,13 @@ scan:
 		head, tail = s[:runStart], s[runStart:]
 	}
 	// The final run: closing brackets with whitespace between them.
-	dropped, runEnd := 0, 0
+	var run []byte
+	runEnd := 0
 run:
 	for i := 0; i < len(tail); i++ {
 		switch tail[i] {
 		case '}', ']':
-			dropped++
+			run = append(run, tail[i])
 			runEnd = i + 1
 		case ' ', '\t', '\r', '\n':
 		default:
@@ -159,14 +165,25 @@ run:
 	}
 	after := tail[runEnd:]
 	if strings.TrimSpace(after) != "" {
-		if !allowText || !textAfterAnswer(after) || !droppableText(after) {
+		if !allowText {
+			return nil, nil, false
+		}
+		if rest, stray := strayTail(after); stray {
+			// A closing fence the model added without opening one, or a
+			// stray quote: a few characters no answer can hide in, taken
+			// only when no line of the reply opens a fence. Text after them
+			// is checked like any text after the answer.
+			if hasFenceLine(s[:runStart+runEnd]) || (strings.TrimSpace(rest) != "" && (!textAfterAnswer(rest) || !droppableText(rest))) {
+				return nil, nil, false
+			}
+		} else if !textAfterAnswer(after) || !droppableText(after) {
 			return nil, nil, false
 		}
 		codes = append(codes, RecoveredTrailingText)
 	}
 	needed := len(stack)
 	head = strings.TrimRight(head, " \t\r\n")
-	if dropped == 0 && needed == 0 {
+	if len(run) == 0 && needed == 0 {
 		return []byte(head), codes, true
 	}
 	switch head[len(head)-1] {
@@ -179,19 +196,104 @@ run:
 		// not started closing, which is how a cut-off answer looks.
 		return nil, nil, false
 	}
-	if dropped > maxClosersDropped || needed > maxClosersAdded || dropped+needed > maxClosersEdited {
+	need := make([]byte, 0, needed)
+	for i := needed - 1; i >= 0; i-- {
+		need = append(need, stack[i])
+	}
+	if dropped, added, ok := closerEdits(run, need); !ok || dropped > maxClosersDropped || added > maxClosersAdded || dropped+added > maxClosersEdited {
 		return nil, nil, false
 	}
-	out := []byte(head)
-	for i := len(stack) - 1; i >= 0; i-- {
-		out = append(out, stack[i])
-	}
+	out := append([]byte(head), need...)
 	if strings.ContainsAny(after, "{}[]") {
 		// Closers were replaced, so a bracket in the text after them could be
 		// part of the answer: nothing is dropped.
 		return nil, nil, false
 	}
 	return out, append(codes, RecoveredClosers), true
+}
+
+// closerEdits returns how many closers of run are deleted and how many of
+// need are inserted by the fewest single-closer edits that turn run into
+// need, and false when that takes more than maxClosersEdited edits. The
+// count of edits is the insertion/deletion distance, and it fixes both
+// numbers (deleted minus inserted is the difference in length), so only the
+// distance is searched, in the band of diagonals the bound allows. Linear
+// in the lengths.
+func closerEdits(run, need []byte) (dropped, added int, ok bool) {
+	const w = maxClosersEdited
+	const inf = 1 << 30
+	r, n := len(run), len(need)
+	if r-n > w || n-r > w {
+		return 0, 0, false
+	}
+	// row[k] is the distance for the prefixes (i, j) with j-i = k-w.
+	var row, next [2*w + 1]int
+	for k := range row {
+		row[k] = inf
+		if j := k - w; j >= 0 && j <= n {
+			row[k] = j
+		}
+	}
+	for i := 1; i <= r; i++ {
+		for k := range next {
+			next[k] = inf
+			j := i + k - w
+			if j < 0 || j > n {
+				continue
+			}
+			best := inf
+			if k+1 < len(row) && row[k+1] < inf {
+				best = row[k+1] + 1 // delete run[i-1]
+			}
+			if k > 0 && next[k-1] < inf && next[k-1]+1 < best {
+				best = next[k-1] + 1 // insert need[j-1]
+			}
+			if j > 0 && row[k] < best && run[i-1] == need[j-1] {
+				best = row[k]
+			}
+			next[k] = best
+		}
+		row = next
+	}
+	d := row[n-r+w]
+	if d > w {
+		return 0, 0, false
+	}
+	return (d + r - n) / 2, (d - r + n) / 2, true
+}
+
+// strayTail reports whether the text after the answer's final closer starts
+// with characters a model adds out of habit: one to three backticks (a
+// closing fence for a block that was never opened) with no blank line before
+// them, or a single quote directly after the closer and nothing else. rest
+// is what follows the backticks.
+func strayTail(after string) (rest string, ok bool) {
+	t := strings.TrimLeftFunc(after, unicode.IsSpace)
+	gap := after[:len(after)-len(t)]
+	if strings.Count(gap, "\n") >= 2 {
+		return "", false
+	}
+	if t == "'" && gap == "" {
+		return "", true
+	}
+	n := 0
+	for n < len(t) && t[n] == '`' {
+		n++
+	}
+	if n < 1 || n > 3 {
+		return "", false
+	}
+	return t[n:], true
+}
+
+// hasFenceLine reports whether a line of s starts a fence.
+func hasFenceLine(s string) bool {
+	for line := range strings.Lines(s) {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			return true
+		}
+	}
+	return false
 }
 
 // textAfterAnswer reports whether the text after a bare answer's final run

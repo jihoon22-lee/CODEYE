@@ -35,7 +35,9 @@ func TestRecoveredReplies(t *testing.T) {
 		{"one closer missing", head + `{"items":[{"a":["x"]}]}`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
 		{"two closers missing", head + `{"items":[{"a":["x"]}]`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
 		{"wrong kind at the end", head + `{"items":[{"a":["x"]}]]`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
-		{"wrong kind and three needed", head + `{"items":[{"a":["x"]}}`, "", nil, ""},
+		// The final run is aligned with the needed closers: here the one
+		// closer written is in its place, so two are inserted.
+		{"one right closer and two missing", head + `{"items":[{"a":["x"]}}`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
 		{"pretty printed run", "{\n  \"workspace_proof\": \"P\",\n  \"result\": {\"k\": [1]\n  }\n  }\n}", `{"k":[1]}`, []string{closers}, ""},
 		{"prose after bare json", head + `{"k":1}}` + "\n\n검토 한계: 일부 파일을 보지 못했다.", `{"k":1}`, []string{trailing}, ""},
 		{"prose of several lines", head + `{"k":1}}` + "\n\n검토 한계:\n- 첫째\n- 둘째 {x}", `{"k":1}`, []string{trailing}, ""},
@@ -46,6 +48,55 @@ func TestRecoveredReplies(t *testing.T) {
 		{"wrong closers then prose, fenced", fence + "json\n" + head + `{"k":[1]}}}` + "\n" + fence + "\n설명", `{"k":[1]}`, []string{trailing, closers}, ""},
 		{"extra closers on lines then prose", head + `{"k":1}` + "}\n}\n\n설명", `{"k":1}`, []string{trailing, closers}, ""},
 		{"closer text inside a string", head + `{"k":"a}]\"{"}}}`, `{"k":"a}]\"{"}`, []string{closers}, ""},
+
+		// The run is measured by alignment: deleted closers (at most two),
+		// inserted closers (at most two), three edits together.
+		{"two closers too many on the outer object", head + `{"k":1}]}}`, `{"k":1}`, []string{closers}, ""},
+		{"three closers too many on the outer object", head + `{"k":1}]}}}`, "", nil, ""},
+		{"one closer too many at the front of the run", head + `{"items":[1,2}]}}`, `{"items":[1,2]}`, []string{closers}, ""},
+		{"two deleted at the front of the run", head + `{"items":[1,2}]]}}`, `{"items":[1,2]}`, []string{closers}, ""},
+		{"three deleted at the front of the run", head + `{"items":[1,2}}]]}}`, "", nil, ""},
+		{"one deleted and one inserted", head + `{"k":[1}]}`, `{"k":[1]}`, []string{closers}, ""},
+		{"one deleted and two inserted", head + `{"a":{"b":[1]}]`, `{"a":{"b":[1]}}`, []string{closers}, ""},
+		{"two inserted around a right closer", head + `{"a":[{"b":1}}`, `{"a":[{"b":1}]}`, []string{closers}, ""},
+		{"three inserted, none written", head + `{"a":[{"b":[1]}`, "", nil, ""},
+		{"one deleted and three inserted", head + `{"a":{"b":{"c":[1]}]`, "", nil, ""},
+
+		// A stray tail after the answer: a closing fence that was never
+		// opened, or one quote.
+		{"closing fence, three backticks", head + `{"k":1}]}` + "```", `{"k":1}`, []string{trailing, closers}, ""},
+		{"closing fence, one backtick", head + `{"k":1}]}` + "`", `{"k":1}`, []string{trailing, closers}, ""},
+		{"closing fence, two backticks", head + `{"k":1}]}` + "``", `{"k":1}`, []string{trailing, closers}, ""},
+		{"closing fence on its own line", head + `{"k":1}]}` + "\n```", `{"k":1}`, []string{trailing, closers}, ""},
+		{"closing fence, answer complete", head + `{"k":1}}` + "```", `{"k":1}`, []string{trailing}, ""},
+		{"closing fence and a summary", head + `{"k":1}]}` + "`\n\n요약: 일부만 보았다.", `{"k":1}`, []string{trailing, closers}, ""},
+		{"closing fence and a summary, answer complete", head + `{"k":1}}` + "```\n\n요약", `{"k":1}`, []string{trailing}, ""},
+		{"stray quote", head + `{"k":1}]}'`, `{"k":1}`, []string{trailing, closers}, ""},
+		{"stray quote, answer complete", head + `{"k":1}}'`, `{"k":1}`, []string{trailing}, ""},
+
+		// Rejected: the stray tail is not a stray tail.
+		{"four backticks", head + `{"k":1}]}` + "````", "", nil, ""},
+		{"backticks after a blank line", head + `{"k":1}]}` + "\n\n```", "", nil, ""},
+		{"closing fence and text on the line", head + `{"k":1}]}` + "``` 요약", "", nil, ""},
+		{"closing fence and a second fenced block", head + `{"k":1}]}` + "```\n\n" + fence + "json\n" + head + `{"k":2}}` + "\n" + fence, "", nil, ""},
+		{"closing fence and a second block, answer complete", head + `{"k":1}}` + "```\n\n" + fence + "\n{}\n" + fence, "", nil, ""},
+		{"closing fence and a second object", head + `{"k":1}]}` + "```\n\n" + head + `{"k":2}}`, "", nil, ""},
+		{"closing fence and a bracket in the summary", head + `{"k":1}]}` + "```\n\n요약 [참고]", "", nil, ""},
+		{"closing fence and an object on the next line", head + `{"k":1}]}` + "```\n{\"k\":2}", "", nil, ""},
+		{"closing fence, then a small object", head + `{"k":1}}` + "```\n\n예: {\"a\":1}", "", nil, ""},
+		{"quote and more json", head + `{"k":1}]}'` + `,"x":{"a":1}}`, "", nil, ""},
+		{"quote and an object", head + `{"k":1}]}'` + "\n\n" + head + `{"k":2}}`, "", nil, ""},
+		{"quote and a summary", head + `{"k":1}]}'` + "\n\n요약", "", nil, ""},
+		{"quote after a space", head + `{"k":1}]} '`, "", nil, ""},
+		{"two quotes", head + `{"k":1}]}''`, "", nil, ""},
+		{"a double quote", head + `{"k":1}]}"`, "", nil, ""},
+		{"a second answer after the first", head + `{"k":1}]}` + "\n\n</think>\n\n" + head + `{"k":2}}`, "", nil, ""},
+		{"a second answer after a complete first", head + `{"k":1}}` + "\n\n</think>\n\n" + head + `{"k":2}}`, "", nil, ""},
+		{"outer closers and an object after", head + `{"k":1}]}}` + "\n\n" + `{"k":2}`, "", nil, ""},
+		{"outer closers and an object in the text", head + `{"k":1}]}}` + "\n\n설명 {\"a\":1}", "", nil, ""},
+		{"ends in a string, with a closing fence", head + `{"k":"abc` + "```", "", nil, ""},
+		{"ends in a string, with a quote", head + `{"k":"abc'`, "", nil, ""},
+		{"error in the middle, with a closing fence", head + `{"k":1 "j":2}]}` + "```", "", nil, ""},
 
 		// Rejected: the answer is not one answer.
 		{"prose before bare json", "답은 다음과 같다.\n" + head + `{"k":1}}` + "\n\n설명", "", nil, ""},
@@ -188,17 +239,17 @@ func TestReplyNamesWhatWasRecovered(t *testing.T) {
 // bound) never reads, and nothing panics.
 func TestCutRepliesAreNotRead(t *testing.T) {
 	const full = "{\n  \"workspace_proof\": \"P\",\n  \"result\": {\"items\": [{\"a\": [\"x\", 1.5, true, null], \"b\": {\"c\": \"d\"}}, {\"a\": []}]}\n}"
-	for _, text := range []string{full, "```json\n" + full + "\n```"} {
+	for _, text := range []string{full, "```json\n" + full + "\n```", full + "```", full + "'", strings.Replace(full, "}]}", "]}", 1) + "`"} {
 		for n := 0; n < len(text); n++ {
 			cut := strings.TrimSpace(text[:n])
 			out, codes, reason := collectAnswer([]byte(cut), "P")
-			if reason != "" {
+			if reason != "" || cut == full {
 				continue
 			}
 			if out == nil || len(codes) == 0 {
 				t.Fatalf("cut at %d read without a code: %q", n, cut)
 			}
-			if body := strings.TrimSpace(strings.TrimSuffix(cut, "```")); !strings.HasSuffix(body, "}") && !strings.HasSuffix(body, "]") {
+			if body := strings.TrimSpace(strings.TrimRight(cut, "`'")); !strings.HasSuffix(body, "}") && !strings.HasSuffix(body, "]") {
 				t.Fatalf("cut at %d read though it does not end in a closing bracket: %q", n, cut)
 			}
 		}
@@ -253,5 +304,95 @@ func TestDroppedTextCheckIsLinear(t *testing.T) {
 		if want := map[string]string{"openings of objects": "model_output_invalid", "openings with spaces": "", "openings and breaks": "model_output_invalid"}[name]; reason != want {
 			t.Errorf("%s: reason %q, want %q", name, reason, want)
 		}
+	}
+}
+
+// The alignment counts the fewest single-closer deletions and insertions
+// that turn the run into the needed closers, checked against a plain
+// longest-common-subsequence table over every pair of short runs; beyond the
+// bound it says no.
+func TestCloserEditsAreTheFewestEdits(t *testing.T) {
+	var words []string
+	var build func(prefix string, n int)
+	build = func(prefix string, n int) {
+		words = append(words, prefix)
+		if n == 0 {
+			return
+		}
+		build(prefix+"}", n-1)
+		build(prefix+"]", n-1)
+	}
+	build("", 6)
+	for _, run := range words {
+		for _, need := range words {
+			lcs := make([][]int, len(run)+1)
+			for i := range lcs {
+				lcs[i] = make([]int, len(need)+1)
+			}
+			for i := 1; i <= len(run); i++ {
+				for j := 1; j <= len(need); j++ {
+					lcs[i][j] = max(lcs[i-1][j], lcs[i][j-1])
+					if run[i-1] == need[j-1] {
+						lcs[i][j] = max(lcs[i][j], lcs[i-1][j-1]+1)
+					}
+				}
+			}
+			common := lcs[len(run)][len(need)]
+			wantDropped, wantAdded := len(run)-common, len(need)-common
+			dropped, added, ok := closerEdits([]byte(run), []byte(need))
+			if wantDropped+wantAdded > maxClosersEdited {
+				if ok {
+					t.Fatalf("%q -> %q read with %d dropped, %d added", run, need, dropped, added)
+				}
+				continue
+			}
+			if !ok || dropped != wantDropped || added != wantAdded {
+				t.Fatalf("%q -> %q: %d dropped, %d added, %v; want %d, %d", run, need, dropped, added, ok, wantDropped, wantAdded)
+			}
+		}
+	}
+}
+
+// Deep nesting and long runs are measured in time linear in their size.
+func TestCloserEditsAreLinear(t *testing.T) {
+	long := strings.Repeat("}]", 500_000)
+	for name, c := range map[string][2]string{
+		"equal":           {long, long},
+		"one inserted":    {long, long + "}"},
+		"one deleted":     {long + "]", long},
+		"too different":   {long, strings.Repeat("]}", 500_000)},
+		"length too far":  {long, long + "}}}}"},
+		"differs at both": {"]" + long, long + "}"},
+	} {
+		start := time.Now()
+		closerEdits([]byte(c[0]), []byte(c[1]))
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("%s: %v", name, took)
+		}
+	}
+	// A cap-sized answer nested deeper than the bound is rejected at once.
+	deep := `{"workspace_proof":"P","result":` + strings.Repeat(`{"a":`, maxOutput/10) + `1`
+	start := time.Now()
+	if _, _, reason := collectAnswer([]byte(deep), "P"); reason == "" {
+		t.Errorf("deep cut answer read")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("deep cut answer: %v", took)
+	}
+}
+
+// A closing fence is dropped only when no line of the reply opens a fence;
+// the recovery itself refuses such a reply.
+func TestStrayFenceNeedsNoOpeningFenceLine(t *testing.T) {
+	for name, text := range map[string]string{
+		"fence line before the answer closes": "{\n```\n\"workspace_proof\":\"P\",\"result\":{\"k\":1}]}```",
+		"fence line inside the body":          "{\"workspace_proof\":\"P\",\n```json\n\"result\":{\"k\":1}}```",
+	} {
+		if body, codes, ok := recoverAnswer([]byte(text)); ok {
+			t.Errorf("%s: read %s %v", name, body, codes)
+		}
+	}
+	if _, codes, ok := recoverAnswer([]byte(`{"workspace_proof":"P","result":{"k":1}}` + "```")); !ok || !reflect.DeepEqual(codes, []string{trailing}) {
+		t.Errorf("plain stray fence: %v %v", codes, ok)
 	}
 }
