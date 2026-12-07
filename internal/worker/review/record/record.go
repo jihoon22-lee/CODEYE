@@ -197,8 +197,9 @@ func credentialNameSuffix(name []byte, suffix string) bool {
 }
 
 // ValidModelIdentity reports whether s can name the model of a recorded call.
-// It is the shared (modelid) PROVIDER/MODEL language, the managed profile's own PROVIDER/MODEL language, so every model the
-// platform can run is one a record accepts, and no credential-shaped text.
+// It is the PROVIDER/MODEL language the managed profile accepts (modelid), so
+// every model the platform can run is one a record accepts, except a name
+// shaped like a credential.
 func ValidModelIdentity(s string) bool {
 	return modelid.Valid(s) && !Sensitive([]byte(s))
 }

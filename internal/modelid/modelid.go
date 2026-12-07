@@ -13,9 +13,8 @@ import (
 // segment. It may hold single spaces between other characters (a model a
 // server registers under a two-word name); it has no leading or trailing
 // space, no run of spaces and no other whitespace or control character. The
-// provider part is restricted as before. The whole identifier is at most
-// MaxOpenCodeModelLength characters, the bound a call record and the report
-// schema keep.
+// provider part is lower-case letters, digits, ".", "_" and "-". The whole
+// identifier is at most MaxLength characters.
 var pattern = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9][A-Za-z0-9._:@+/ -]{0,127})$`)
 
 // MaxLength bounds a whole PROVIDER/MODEL identifier. A call record and the
