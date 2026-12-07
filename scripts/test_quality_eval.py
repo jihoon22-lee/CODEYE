@@ -403,6 +403,16 @@ class DirectModelRunTests(unittest.TestCase):
         self.assertIn("budget ledger", str(stop.exception))
         self.assertIn("CODEYE_PILOT_DIRECT_UNMETERED", str(stop.exception))
 
+    def test_the_model_must_name_a_provider_and_a_model(self):
+        # A name without a slash would also pass the unmetered check when the operator repeats it, so the form
+        # is checked before that declaration is read.
+        for model in ("foo", "local/", "/model", "local/ ", "/"):
+            env = {"CODEYE_PILOT_DIRECT_MODEL": model, "CODEYE_PILOT_DIRECT_UNMETERED": model.partition("/")[0],
+                   "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}
+            with self.subTest(model=model), self.assertRaises(SystemExit) as stop:
+                self.pilot.direct_model(env)
+            self.assertIn("PROVIDER/MODEL", str(stop.exception))
+
     def test_refusals(self):
         for name, env, explorers in (
             ("no file", self.env(), ()),
