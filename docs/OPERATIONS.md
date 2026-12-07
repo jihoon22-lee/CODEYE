@@ -289,14 +289,14 @@ codeye status [--config PATH] [--format text|json]
 
 ### up
 
-`codeye up [PATH|GIT-URL]`은 설정 파일이 없으면 만들고 start와 같은 순서를 밟은 뒤 로그인 링크를 출력하고 브라우저를 연다. `://`가 있거나, 있는 경로가 아니고 `HOST/OWNER/REPO` 모양이면 Git 주소다. `https://`만 받고(없으면 붙인다), 호스트가 `git_hosts`에 없거나 저장소 주소 모양이 아니거나 git을 찾지 못했으면 아무것도 쓰거나 띄우기 전에 종료 코드 2로 끝난다. `…/tree/BRANCH`는 그 브랜치, 그 밖에는 기본 브랜치다.
+`codeye up [PATH|GIT-URL]`은 설정 파일이 없으면 `schema_version`만 담아 만들고(디렉터리 0700, 파일 0600) 자신이 다루는 필드(새 source root, `database.postgres_bin_dir`)만 고친다. 기본값을 파일에 쓰지 않고 다른 필드와 순서를 보존한다. start와 같은 순서를 밟은 뒤 로그인 링크를 출력하고 브라우저를 연다. `://`가 있거나, 있는 경로가 아니고 `HOST/OWNER/REPO` 모양이면 Git 주소다. `https://`만 받고(없으면 붙인다), 호스트가 `git_hosts`에 없거나 저장소 주소 모양이 아니거나 git을 찾지 못했으면 아무것도 쓰거나 띄우기 전에 종료 코드 2로 끝난다. `…/tree/BRANCH`는 그 브랜치, 그 밖에는 기본 브랜치다.
 
 1. `--postgres-bin-dir`가 설정과 다르면 `database.postgres_bin_dir`에 저장한다.
 2. PATH를 절대 경로로 해석해 서비스 계정으로 열어 확인한다. 상태·백업 디렉터리와 겹치는 경로는 거부한다. 기존 root 매핑을 재사용하거나 DB에 새 경로를 기록한다.
 3. Go toolchain이 설정에 없으면 PATH의 `go`(symlink를 푼 절대 경로)를 쓴다. 설정 파일에는 쓰지 않는다. start도 같다. 실행 중인 에이전트와 argv를 비교하기 전에 적용하므로 `up` 뒤의 `start`가 에이전트를 다시 띄우지 않는다.
 4. start와 같다. 이미 실행 중이면 바뀐 것만 반영한다.
 5. PATH가 있으면 그 root·상대 경로의 프로젝트를, Git 주소면 같은 provider와 저장소(대소문자·끝의 `/`·`.git` 무시)의 프로젝트를 찾고 없으면 등록한다(이름은 폴더·저장소 이름, 분석 선택은 소스 종류의 기본값). 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을, 아니면(끝났거나 취소 중이거나 `recovery_required`) 새 run(`deep-review`, `latest_at_acquire`, 전체 범위)을 쓴다. 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
-6. 일회용 로그인 링크(10분)를 발급해 출력한다. PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. `--no-open`이 없으면 브라우저로 연다: `$BROWSER`, WSL(`WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`)이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 중 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. 열지 못해도 실패가 아니다.
+6. 일회용 로그인 링크(10분)를 발급해 출력한다. PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. 웹 앱은 이 깊은 링크에서 canonical UUID인 두 키만 남긴다. `--no-open`이 없으면 브라우저로 연다: `$BROWSER`, WSL(`WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`)이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 중 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. 열지 못해도 실패가 아니다.
    로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어(소스 파일 확장자, 숨김·`vendor`·`node_modules`·`testdata` 폴더 제외)를 읽어, 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. 폴더 읽기는 항목 20만 개와 3초로 제한한다. Git 주소를 줬을 때는 폴더가 없어 보이지 않는다. 도구는 설치하거나 내려받지 않는다. 도구 표는 `codeye tools`와 같다.
 
 `codeye open`은 controller가 실행 중일 때 6단계만 한다.
