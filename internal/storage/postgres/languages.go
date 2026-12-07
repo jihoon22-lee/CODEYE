@@ -80,12 +80,11 @@ func (c *languageCache) put(r reportRef, v []string) {
 
 // ProjectLanguages returns the ecosystems (go, python, javascript, java, cpp,
 // rust, …) that the latest published reports of the actor's readable,
-// unarchived projects name, sorted and distinct: empty when none of them has a
-// report. Only two structured report fields are read, never model text: the
-// in-scope modules of the environment section (what discovery found) and the
-// language groups of the static analysis section (what the analyzers
-// covered); "any" (the cross-language tools) is not a language. A report that
-// is too large or does not decode adds nothing.
+// unarchived projects name, sorted and distinct. Only structured report fields
+// are read, never model text: the in-scope modules of the environment section
+// and the language groups of the static analysis section; "any" (the
+// cross-language tools) is not a language. A report that is too large or does
+// not decode adds nothing.
 func (s *Store) ProjectLanguages(ctx context.Context, actor string) ([]string, error) {
 	if !validIDs(actor) {
 		return nil, domain.ErrInvalid

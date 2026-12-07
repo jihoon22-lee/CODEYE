@@ -23,12 +23,11 @@ import (
 // writes the merge-base version of every changed file whose removed lines
 // could be sent into a scratch tree at its base path and runs the node's
 // secrets analyzer over it (BaseScanner, the configuration of the head
-// scan). The result, per file, sits beside the change context
-// (BaseScanFile) and a pinned retry reads it back. It never decides
-// whether the acquisition succeeds: a missing scanner, a budget or a failed
-// scan leaves the file not scanned, and the review then sends none of its
-// removed lines. Only an unconfirmed process cleanup is ErrRecoveryRequired,
-// as for every git step.
+// scan). The per-file result (BaseScanFile) sits beside the change context and
+// a pinned retry reads it back. It never decides whether the acquisition
+// succeeds: a missing scanner, a budget or a failed scan leaves the file not
+// scanned, and the review then sends none of its removed lines. Only an
+// unconfirmed process cleanup is ErrRecoveryRequired, as for every git step.
 
 // removeScanTree removes the scan's work directory (a variable for the
 // tests of a tree that cannot be removed).
@@ -213,11 +212,10 @@ func BaseCandidates(c *ChangeContext) []string {
 
 // scanBase scans the merge-base text of the candidates of c in the bare
 // repository of an acquisition, before the repository is removed. Its git
-// steps run under the scan's own deadline and fetch budget
-// (runner.runChange), the analyzer under what remains of that deadline. A
-// scan stopped by a budget, without a scanner or with a failed analyzer
-// ends with the files not scanned; only an unconfirmed cleanup is
-// ErrRecoveryRequired (uncertain is called).
+// steps run under the scan's own deadline and fetch budget (runner.runChange),
+// the analyzer under what remains of that deadline. A stop by a budget, a
+// missing scanner or a failed analyzer leaves the files not scanned; only an
+// unconfirmed cleanup is ErrRecoveryRequired (uncertain is called).
 func scanBase(ctx context.Context, runner gitRunner, uncertain func(), c *ChangeContext, root string, scanner BaseScanner, b baseLimits) (result *BaseScan, failure error) {
 	out := &BaseScan{SchemaVersion: BaseScanVersion, ChangeDigest: c.Digest, Files: []BaseScanEntry{}}
 	paths := BaseCandidates(c)

@@ -18,8 +18,8 @@ import (
 // serialize on the run row and none deadlocks: each change commits or is
 // refused for a reason of its own (a task cannot start once the run is
 // cancel requested), the cancel commits, and the attempt completes
-// cancelled with every task closed. PostgreSQL's own deadlock counter for
-// the database stays where it was. Skips (NOT executed) without
+// cancelled with every task closed. PostgreSQL's deadlock counter for the
+// database must not rise. Skips (NOT executed) without
 // CODEYE_TEST_DATABASE_URL.
 func TestConcurrentReviewTaskStatusAndCancel(t *testing.T) {
 	e := newStageEnv(t)

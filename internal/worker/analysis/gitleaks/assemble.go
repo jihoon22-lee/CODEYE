@@ -320,7 +320,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	// read check report of the same match adds nothing; ends are their end
 	// lines. A match whose last line crosses a cut of the scans is reported
 	// there ending on its first line: the read check's fuller range replaces
-	// it (A117 4).
+	// it (decision A117).
 	seen := map[string][]int{}
 	ends := map[int]int{}
 	place := func(file, rule string, start int) string {
@@ -399,7 +399,7 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 	}
 	// Reports of the read check beyond the scans' observations of the same
-	// match (a match across a cut of the scans, A117 4) become observations
+	// match (a match across a cut of the scans, decision A117) become observations
 	// of their own, in path, line and rule order after the scans'.
 	var extra []readHit
 	if in.Read != nil {

@@ -20,10 +20,9 @@ import (
 // Base settings of a pull-request run (docs/DECISIONS.md A114, 6). A pull
 // request may change its own repository settings file, so the run applies
 // the file of the pinned base commit, never the head's. The acquisition
-// reads that one file from the base commit it already fetched for the
-// change context (ls-tree for its mode and size, cat-file for its bytes)
-// and keeps what it found beside the manifest, like the change context: a
-// pinned retry reads the same record.
+// reads that one file from the base commit it already fetched for the change
+// context (ls-tree for its mode and size, cat-file for its bytes) and keeps
+// what it found beside the manifest, so a pinned retry reads the same record.
 
 // SettingsFileName is the repository settings file at the repository root
 // (reposettings.FileName).

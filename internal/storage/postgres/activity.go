@@ -37,10 +37,11 @@ const lifecycleTypes = `('attempt.leased','run.retried','run.status','snapshot.f
 // latest event time, the current attempt's milestones (events after the latest
 // lease or retry, including the plan-fixing running event's sequence), its
 // published report, completion and rejection reasons, and all logical tasks
-// with their weight and creation event (plan revision). The current attempt is the one whose epoch is the run's
-// lease_epoch; earlier attempts' reports and reasons are history. Separately, the reason of a run.failed event after
-// the latest lease or retry: the controller failed the run while it waited in the queue (actor_revoked,
-// snapshot_unavailable), and that, not an earlier attempt's reason, is why it ended.
+// with their weight and creation event (plan revision). The current attempt is
+// the one whose epoch is the run's lease_epoch; earlier attempts' reports and
+// reasons are not used. Separately, the reason of a run.failed event after the
+// latest lease or retry: the controller failed the run while it waited in the
+// queue (actor_revoked, snapshot_unavailable), and that is why it ended.
 const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.created_at,
 	(SELECT e.created_at FROM events e WHERE e.run_id=x.id AND e.sequence=x.event_sequence),
 	(SELECT max(l.created_at) FROM events l WHERE l.run_id=x.id AND l.type='attempt.leased'),

@@ -28,16 +28,14 @@ import (
 // snapshot has no compile_commands.json but a CMake project, one task runs
 // the project's CMake configure step on the attempt's workspace copy with
 // CMAKE_EXPORT_COMPILE_COMMANDS. Configure executes repository build
-// configuration (CMakeLists.txt, try_compile and try_run checks), so the task
-// needs the repository-code grant. The build directory is
-// .codeye/compile-db/<n> in the workspace copy: snapshots never hold a
-// .codeye directory, the restore between tasks keeps hidden directories, no
-// analyzer treats it as source, and the headers configure writes there stay
-// inside the copy the tools may read. Nothing is built. The C/C++ analyzers
-// read the generated database as data through the same mapping and flag
-// allowlist as a snapshot database and never run the compiler it names.
-// Without the grant, cmake, or a successful configure they keep the
-// reduced mode.
+// configuration (CMakeLists.txt, try_compile and try_run), so the task needs
+// the repository-code grant. The build directory is .codeye/compile-db/<n>
+// in the workspace copy: snapshots never hold a .codeye directory, the
+// restore between tasks keeps hidden directories, and no analyzer treats it
+// as source. Nothing is built. The C/C++ analyzers read the generated
+// database as data through the same mapping and flag allowlist as a
+// snapshot database and never run the compiler it names. Without the grant,
+// cmake, or a successful configure they keep the reduced mode.
 
 const (
 	// GenerateTaskKey is the key of the generation task (stage build).

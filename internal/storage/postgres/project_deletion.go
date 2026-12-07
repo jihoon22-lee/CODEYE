@@ -14,13 +14,13 @@ import (
 
 // Background project deletion (docs/API.md#프로젝트-관리, decision A98).
 //
-// A request marks the project (projects.deleted_at: every access check,
-// claim, schedule and list already hides such a project), cancels what can
-// be cancelled and records a project_deletions row. The controller then
-// advances the deletion one bounded unit at a time, each unit one short
-// transaction holding the deletion row FOR UPDATE SKIP LOCKED: two
-// controllers never run the same unit, a restart resumes from the recorded
-// phase and step, and no transaction holds more than one batch of rows.
+// A request marks the project (projects.deleted_at hides it from every access
+// check, claim, schedule and list), cancels what can be cancelled and records
+// a project_deletions row. The controller then advances the deletion one
+// bounded unit at a time, each one short transaction holding the deletion row
+// FOR UPDATE SKIP LOCKED: two controllers never run the same unit, a restart
+// resumes from the recorded phase and step, and no transaction holds more
+// than one batch of rows.
 
 // Deletion states.
 const (
@@ -524,16 +524,15 @@ func restartRows(ctx context.Context, tx pgx.Tx, d ProjectDeletion, pgerr *pgcon
 
 var deletionTableName = regexp.MustCompile(`^[a-z][a-z_]{0,62}$`)
 
-// artifactFilesLock is the PostgreSQL advisory lock that keeps "a present
-// artifact row always has its file" true while content-addressed files are
-// shared between projects:
+// artifactFilesLock is the advisory lock that keeps "a present artifact row
+// always has its file" true while content-addressed files are shared between
+// projects:
 //   - a remover (project deletion, retention sweep, codeye cleanup) holds it
 //     exclusively for one short batch, across checking that no present row
 //     references a content and deleting its file;
-//   - FinalizeArtifact holds it shared for its transaction, across checking
-//     that the uploaded file is still there and inserting the row (so a
-//     remover either sees the row or the upload sees the file gone and the
-//     node uploads again);
+//   - FinalizeArtifact holds it shared across checking that the uploaded file
+//     is still there and inserting the row, so a remover either sees the row or
+//     the upload sees the file gone and the node uploads again;
 //   - a backup holds it shared from before its snapshot until its copies are
 //     done, so it never lists a content whose file is removed before the copy.
 const artifactFilesLock int64 = 0x636f6465796501

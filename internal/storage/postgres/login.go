@@ -16,25 +16,16 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
-// Login throttling (docs/SECURITY.md#로그인과-제한). It is a short delay,
-// not a lockout: nothing keeps a legitimate user out for long and nothing
-// needs an administrator to recover. Counters live in auth_throttle so every
-// controller process sees the same state. Two keys count each failure:
+// Login throttling (docs/SECURITY.md#로그인과-제한): a short delay, not a
+// lockout. Counters live in auth_throttle so every controller sees the same
+// state. Each failure counts on two keys: pair (submitted name, whether or not
+// it exists, plus the address; IPv6 by /64) and client (the address alone, a
+// high flood guard for many users behind one address).
 //
-//   - pair: the submitted username (whether or not it exists) together with
-//     the connection address (IPv6 by /64). 5 failures delay that pair for
-//     30s, doubling with each further failure up to 5 minutes. It never
-//     delays the same name from another address or another name from the
-//     same address.
-//   - client: the address alone, a flood guard set high enough for many
-//     people behind one address: 500 failures delay the address for 5
-//     minutes.
-//
-// A delay is derived from (failures, last_failure_at); nothing stores an end
-// time. A row whose last failure is 15 minutes old counts as zero and is
-// reaped. An attempt is counted before the password is derived, under a
-// per-key transaction advisory lock, so parallel guesses all count. A success
-// deletes its pair and gives the one count back on the client.
+// A delay is derived from (failures, last_failure_at); no end time is stored.
+// An attempt is counted before the password is derived, under a per-key
+// transaction advisory lock, so parallel guesses all count. A success deletes
+// its pair and gives the one count back on the client.
 const (
 	pairThreshold   = 5
 	clientThreshold = 500
@@ -144,13 +135,13 @@ func throttleKeys(ctx context.Context, tx pgx.Tx, username, client string) ([]th
 }
 
 // lockThrottle takes the advisory lock of every key (in the given order,
-// client -> pair, so two requests never wait on each other in a
-// cycle) and then reads the existing rows. The advisory lock is what
-// serializes a key that has no row yet: without it parallel first attempts
-// would all read "no row" and all reach the KDF. It is held to the end of the
-// transaction, which also counts. A key without a row, or with only decayed
-// failures, has zero failures. No row is created here, so a refused request
-// leaves nothing behind. The database time is read after the locks.
+// client -> pair, so two requests never wait on each other in a cycle) and
+// then reads the existing rows. The lock is what serializes a key that has no
+// row yet; without it parallel first attempts would all read "no row" and
+// reach the KDF. It is held to the end of the transaction, which also counts.
+// A key without a row, or with only decayed failures, has zero failures. No
+// row is created here, so a refused request leaves nothing behind. The
+// database time is read after the locks.
 func lockThrottle(ctx context.Context, tx pgx.Tx, keys []throttleKey) ([]throttleState, time.Time, error) {
 	var now time.Time
 	for _, k := range keys {

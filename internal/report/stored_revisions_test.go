@@ -565,7 +565,7 @@ func TestStoredRevisionsOpenUnderChangedRules(t *testing.T) {
 // here: a note of exactly that many bytes opens, one byte more does not.
 func TestRelatedNoteBoundIsFixed(t *testing.T) {
 	if relatedNoteBytes != 8192 {
-		t.Fatalf("relatedNoteBytes is %d; revisions stored with notes up to 8192 bytes must still open (docs/DECISIONS.md A107 6)", relatedNoteBytes)
+		t.Fatalf("relatedNoteBytes is %d; revisions stored with notes up to 8192 bytes must still open (docs/DECISIONS.md A107)", relatedNoteBytes)
 	}
 	for _, rev := range builtRevisions(t) {
 		r, err := Unmarshal(rev.body)
@@ -745,7 +745,7 @@ var (
 )
 
 // renderPolicies are the rule helpers the output path may reach, each with
-// the one declaration allowed to reach it (docs/DECISIONS.md A107 4):
+// the one declaration allowed to reach it (docs/DECISIONS.md A107):
 //   - Sensitive, from Project: an output-time policy. The code-free
 //     projection withholds a requirement constraint today's secret patterns
 //     flag, so a later release may withhold more in an old revision's
@@ -809,7 +809,7 @@ func TestRenderPathAppliesOnlyDeclaredRules(t *testing.T) {
 // change that would refuse or show differently a value an earlier builder
 // stored must keep the old behaviour for revisions of that builder (gate it
 // on the builder version) or copy the old rule here; then pin the new digest
-// (docs/DECISIONS.md A107 6).
+// (docs/DECISIONS.md A107).
 var pinnedOutsideRules = map[string]string{
 	"domain":                    "7f301f5552949577cb34fed00e037521ec1209cd091ff3434a1a08f1e0a59c73",
 	"progress":                  "46433e4eea307be9ff120c9abb8e1fe9e915d06755baa1449e1165c3d41c491c",

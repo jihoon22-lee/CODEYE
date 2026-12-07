@@ -17,12 +17,12 @@ import (
 
 // The line-comment rows of a pull request: a claim is skipped for an
 // occurrence (fingerprint and ordinal) that already has a row on the pull
-// request (any run, any state, any place), another ordinal is its own row, a
-// pending row keeps its posted result comment, finishing records the review and comment, dropping
-// removes only rows still being sent and, for another attempt, only those
-// older than the bound by the database clock, the
-// outcome is stored on the comment row and read back by the run view, the
-// project's limit reaches the poster, and no token text is ever stored.
+// request (any run, state or place), another ordinal is its own row, a pending
+// row keeps its posted result comment, finishing records the review and
+// comment, dropping removes only rows still being sent (for another attempt,
+// only those older than the bound by the database clock), the outcome is read
+// back by the run view, the project's limit reaches the poster, and no token
+// text is ever stored.
 func TestPullRequestInlineComments(t *testing.T) {
 	s := testStore(t)
 	ctx, user, _, prov := registered(t, s)

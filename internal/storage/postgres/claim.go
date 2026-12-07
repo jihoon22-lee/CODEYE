@@ -225,13 +225,13 @@ func scanCandidate(row pgx.Row) (candidate, bool, error) {
 }
 
 // ClaimAttempt atomically assigns the oldest compatible queued run to worker
-// of node. One transaction takes, in order, the scheduler_limits row, the node
+// of node. One transaction locks, in order, the scheduler_limits row, the node
 // row, then (per candidate) the project and run rows; it checks the global
-// limit, node freshness/capability/grants/snapshot location and reserved
-// capacity, the actor's run permission, and then creates the attempt (epoch+1),
-// the reservation, the run transition and the attempt.leased event, and stores
-// the response under (node, key). The same key from the same worker replays
-// the stored response; from another worker it is ErrIdempotencyConflict. An
+// limit, node freshness/capability/grants/snapshot location, reserved capacity
+// and the actor's run permission, then creates the attempt (epoch+1), the
+// reservation, the run transition and the attempt.leased event, and stores the
+// response under (node, key). The same key from the same worker replays the
+// stored response; from another worker it is ErrIdempotencyConflict. An
 // unknown/stopped worker of this node, or one that still owns a leased or
 // recovery_required attempt, is ErrConflict.
 func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (ClaimResult, error) {
@@ -564,13 +564,12 @@ func actorMayRun(ctx context.Context, tx pgx.Tx, actor, project, owner string) (
 	return role.Valid() && role.CanRun(), nil
 }
 
-// ArtifactUsageSQL is the controller artifact store accounting: the
-// total size of the distinct contents the artifacts rows reference
-// (finalized or announced) and that retention (codeye cleanup) has not
-// removed. The store is content-addressed, so one blob is
-// counted once. Files the database does not reference (a crash between the
-// blob write and its row, interrupted uploads under tmp/) are not counted
-// here; doctor measures the directory itself.
+// ArtifactUsageSQL is the controller artifact store accounting: the total size
+// of the distinct contents the artifacts rows reference (finalized or
+// announced) and that retention has not removed. The store is
+// content-addressed, so one blob is counted once. Files the database does not
+// reference (a crash between the blob write and its row, interrupted uploads
+// under tmp/) are not counted; doctor measures the directory itself.
 const ArtifactUsageSQL = `SELECT coalesce(sum(size_bytes),0)::bigint FROM (SELECT DISTINCT ON (sha256) sha256,size_bytes FROM artifacts WHERE content_removed_at IS NULL ORDER BY sha256) a`
 
 // artifactQuotaReached reports whether the artifact accounting reached quota

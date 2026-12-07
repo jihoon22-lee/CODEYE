@@ -1,11 +1,12 @@
 // Package rustpack is the Rust pack: cargo check (the baseline analyzer)
-// and the optional cargo clippy and cargo doc checks run natively through the executor runner in the
-// attempt workspace copy, offline, with the real toolchain binaries the
-// operator named (never a rustup proxy, never PATH), and record the result in
-// the generic observations envelope (obsdoc). All three can execute repository code
-// (build scripts, proc macros, repository Cargo configuration), so every task
-// is pack.Task.RepositoryCode=true and runs only under the node operator's
-// repository-code grant (docs/ANALYZERS.md#저장소-코드-실행-허가, docs/ANALYZERS.md).
+// and the optional cargo clippy and cargo doc checks run natively through
+// the executor runner in the attempt workspace copy, offline, with the real
+// toolchain binaries the operator named (never a rustup proxy, never PATH),
+// and record the result in the generic observations envelope (obsdoc). All
+// three can execute repository code (build scripts, proc macros, repository
+// Cargo configuration), so every task is pack.Task.RepositoryCode=true and
+// runs only under the node operator's repository-code grant
+// (docs/ANALYZERS.md#저장소-코드-실행-허가).
 package rustpack
 
 import (

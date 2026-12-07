@@ -98,7 +98,7 @@ type Job struct {
 }
 
 // WithoutRepositorySettings is the job as the secrets analyzer sees it:
-// the run's requested scope and no settings (A114, 5).
+// the run's requested scope and no settings (decision A114).
 func (j Job) WithoutRepositorySettings() Job {
 	if j.RepositorySettings == nil {
 		return j

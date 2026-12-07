@@ -219,20 +219,18 @@ type ResetLink struct {
 	TTL         time.Duration
 }
 
-// EnableAccount lets a disabled user sign in again. Its old sessions stay
-// revoked and no earlier login link works (both ended when it was
-// disabled, and unused links are ended here once more). Memberships, owned
-// projects and the administrator role kept on the row apply again. by must
+// EnableAccount lets a disabled user sign in again. Old sessions stay revoked
+// and no earlier login link works (unused links are ended here once more).
+// Memberships, owned projects and the administrator role apply again. by must
 // be the operator or an enabled administrator (a disabled administrator is
 // ErrForbidden). An unknown user is ErrNotFound.
 //
-// Without reset the user signs in with its earlier password or a new link.
-// With reset, the same transaction also does ResetPassword (password
-// cleared, must change, the reset recorded on the user, a single-use link
-// issued), so the earlier password never works again, not even for a
-// moment; a user without a login identifier is then ErrResetNeedsUsername
-// and stays disabled. Enabling an enabled user changes nothing and is not
-// audited; with reset it is a plain reset.
+// Without reset the user signs in with the earlier password or a new link.
+// With reset, the same transaction also does ResetPassword, so the earlier
+// password never works again, not even for a moment; a user without a login
+// identifier is then ErrResetNeedsUsername and stays disabled. Enabling an
+// enabled user changes nothing and is not audited; with reset it is a plain
+// reset.
 func (s *Store) EnableAccount(ctx context.Context, by Principal, id string, reset *ResetLink) (User, error) {
 	if !validIDs(id) || (reset != nil && !validResetLink(*reset)) {
 		return User{}, domain.ErrInvalid
@@ -359,12 +357,11 @@ var (
 
 // ResetPassword clears the user's password, revokes every session and
 // issues a single-use login link (tokenSHA256, ttl) in one transaction. The
-// user must then set a new password before doing anything else: the account
-// is flagged must_change_password and the link's session is gated to the
-// password change on its own. An administrator's reset is recorded on the user (time
-// and administrator) for the session view, and the link records its issuer, so
-// whoever signs in with it is attributed. A user without a login identifier is
-// ErrResetNeedsUsername; an administrator's own reset is ErrSelfReset.
+// account is flagged must_change_password and the link's session is gated to
+// the password change. An administrator's reset is recorded on the user (time
+// and administrator) and the link records its issuer, so whoever signs in with
+// it is attributed. A user without a login identifier is ErrResetNeedsUsername;
+// an administrator's own reset is ErrSelfReset.
 func (s *Store) ResetPassword(ctx context.Context, by Principal, id, tokenSHA256 string, ttl time.Duration) (User, error) {
 	link := ResetLink{TokenSHA256: tokenSHA256, TTL: ttl}
 	if !validIDs(id) || !validResetLink(link) {
