@@ -9,8 +9,7 @@ import (
 
 // TC-508: the retention section takes off, report or apply with bounded
 // period and age; absent fields are the defaults (report, 24 h, 30 days),
-// which add no flag to the controller and agent command lines (an existing
-// configuration starts the same processes as before).
+// which add no flag to the controller and agent command lines.
 func TestRetentionConfig(t *testing.T) {
 	base := `{"schema_version": "0.1", "state_dir": ` + q(filepath.Join(t.TempDir(), "state"))
 	c, err := Parse([]byte(base+`}`), nil)

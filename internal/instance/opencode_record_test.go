@@ -134,8 +134,8 @@ func TestStoppedTakeLeavesAConsistentPair(t *testing.T) {
 	}
 }
 
-// A copy kept before launcher scripts were refused is not used: its calls
-// run the source with the launcher reason.
+// A kept copy that is a launcher script is not used: its calls run the
+// source with the launcher reason.
 func TestKeptLauncherScriptIsNotUsed(t *testing.T) {
 	probeFromFile(t)
 	l := Layout{Root: t.TempDir()}
