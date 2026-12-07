@@ -16,7 +16,7 @@ import (
 // Diagnostic triage planning (docs/REVIEW.md#도구-진단-분류).
 //
 // The plan fixes only the number of triage slots, from the manifest and
-// scope (A37 2): every slot is one triage task and its verify task. At run
+// scope (A37, deterministic plan): every slot is one triage task and its verify task. At run
 // time each slot recomputes the same assignment from the same inputs (the
 // accepted analyzer envelopes, the whole-run interpretation, the snapshot,
 // the secrets screen and the node's request budget, all fixed within an

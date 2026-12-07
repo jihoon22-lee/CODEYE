@@ -314,7 +314,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 ### AI 검토 상태
 
-`coverage.ai_review.status`는 필수 검토 task가 실제로 수락됐는지를 나타낸다. task 행이 성공하고 등록된 decoder가 그 결과 바이트를 수락해야 수락으로 센다. task가 성공해도 결과를 수락하지 못하면 미수행이다. 예외는 일부 후보만 판정한 verify다(생성기 21부터, A59). verify task가 판정하지 못한 후보 때문에만 실패했고(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice) 그 수락 기록이 계보 검사를 통과하면 결과는 `accepted_incomplete`이고 수락으로 센다. 그 판정은 발견에 실리고 판정하지 못한 후보만 사유와 함께 `unreviewed`다. task는 실패로 남으므로 보고서는 `partial`이고, 한계 `review_verification_incomplete`와 분석 공백 `role_accepted_incomplete`(절 `code_review`)가 남는다. 생성기 20 이하의 보고서가 `accepted_incomplete`를 가지거나 그 결과와 한계가 어긋나면 검증 실패다.
+`coverage.ai_review.status`는 필수 검토 task가 실제로 수락됐는지를 나타낸다. task 행이 성공하고 등록된 decoder가 그 결과 바이트를 수락해야 수락으로 센다. task가 성공해도 결과를 수락하지 못하면 미수행이다. 예외는 일부 후보만 판정한 verify다(생성기 21부터, A59). verify task가 판정하지 못한 후보 때문에만 실패했고(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice) 그 수락 기록이 계보 검사를 통과하면 결과는 `accepted_incomplete`이고 수락으로 센다. 그 판정은 발견에 실리고 판정하지 못한 후보만 사유와 함께 `unreviewed`다. task는 실패로 남으므로 보고서는 `partial`이고, 한계 `review_verification_incomplete`와 분석 공백 `role_accepted_incomplete`(절 `code_review`)가 남는다. 생성기 20 이하의 보고서가 `accepted_incomplete`를 가지거나 그 결과와 한계가 어긋나면 검증 실패다. 모듈별 장부의 검증 완료 파일 수는 이 미완 verify를 완료로 세지 않는다.
 
 | 상태 | 뜻 |
 |---|---|
