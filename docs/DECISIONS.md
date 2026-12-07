@@ -117,15 +117,22 @@
   - Go 빌드 캐시는 키에 넣지 않는다(A105).
 - 자세한 동작: [실행](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
-**A112 — 의존성을 받지 않는 노드에서 Go 모듈 캐시에 없는 모듈은 노드의 성질로 보고 `unsupported`(`go_modules_not_cached`)로 끝내며, 그 판단의 근거인 프로젝트 몫의 캐시 상태를 분석 환경 digest에 넣는다.** (기록 2026-12-04) REQ-044, REQ-014와 TC-731·732에 대해 A97의 7("`dependency_unavailable`은 실패 task로 끝나므로 … 생략되지 않는다")을 Go에 한해 닫는다.
+**A112 — 의존성을 받지 않는 노드에서 Go 모듈 캐시에 없는 모듈은 노드의 성질로 보고 `unsupported`(`go_modules_not_cached`)로 끝내며, 그 판단의 근거인 프로젝트 몫의 캐시 상태를 분석 환경 digest에 넣는다.** (기록 2026-12-04) REQ-044, REQ-014와 TC-731·732에 대해 A97의 한계 "`dependency_unavailable`은 실패 task로 끝나므로 생략되지 않는다"를 Go에 한해 닫는다.
 
-1. **무엇이 다시 나오나.** go vet·Staticcheck·errcheck는 `GOPROXY=off`, `GOFLAGS=`(`-mod=readonly`), `GOSUMDB=off`로 실행한다. 이때 go 명령이 읽는 모듈 버전은 `go.sum`이 가리키는 것뿐이다. `go.sum`에 없는 버전은 캐시와 관계없이 `missing go.sum entry`로 실패한다. 그래서 받기를 끈 노드의 결과는 소스, 도구 체인, 그리고 `go.sum`이 가리키는 버전을 캐시가 갖고 있는지로 정해진다. 앞의 둘은 이미 키에 있다. 셋째를 오프라인 모듈 사실로 키에 넣는다.
-2. **오프라인 모듈 사실.** 워커는 스냅샷을 고정하기 전에(입력 보고 직전) 분석기가 계획하는 Go 모듈마다 스냅샷의 `go.sum`(manifest hash와 대조)을 읽고, 각 줄의 모듈 버전에 대해 운영자 모듈 캐시(`--go-mod-cache`, 없으면 빈 캐시)에 있는 파일(`cache/download/…/@v/<v>.info|.mod|.partial|.zip|.ziphash`, 풀린 디렉터리)을 적는다. 있다는 것은 go 명령이 쓸 수 있다는 뜻이다. 파일은 열고 한 byte를 읽을 수 있는 일반 파일, 디렉터리는 열고 목록을 읽을 수 있는 디렉터리일 때만 있다고 적는다(`.partial`만 존재로 본다). 권한이 없는 `.mod`, 디렉터리인 `.mod`, 파일인 모듈 디렉터리는 없는 것으로 적힌다. 아무것도 실행하지 않는다. `go.mod`만 고정한 줄은 `.mod`가 없으면, 모듈 줄은 다 풀린 디렉터리(디렉터리와 `.ziphash`가 있고 `.partial`이 없음, go 명령의 `modfetch.DownloadDir`와 같은 판단)도 `.zip`도 없으면 없는 모듈이다. `vendor/modules.txt`가 있는 모듈은 vendor를 읽으므로 비운다. 이 사실은 분석 환경 문서 `version` 3의 `go_modules`로 digest에 들어간다. 캐시 전체를 hash하지 않는다. 자동으로 찾은 캐시는 사용자의 실제 `GOMODCACHE`라서 전체를 넣으면 다른 프로젝트의 `go get` 하나가 모든 프로젝트의 생략을 막는다. 프로젝트가 가리키지 않는 모듈은 결과를 바꾸지 않는다.
-3. **언제 미지원인가.** 분석기는 의존성 오류로 끝날 때 다음이 모두 맞을 때만 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝내고, 아니면 지금처럼 `failed`(`dependency_unavailable`)다. 이 job이 받지 않는다(`allow_dependency_fetch`가 꺼졌거나 노드에 의존성 캐시 root가 없어 받기 task가 계획되지 않는다). 받기 캐시 기록을 읽지 않았다. 이 attempt의 입력 보고가 이 모듈의 사실을 기록했다(보고하지 못하면 사실이 없다). 실행 뒤 다시 계산한 사실의 digest가 기록과 같다(그 사이 캐시가 바뀌면 실패). 캐시에 없는 모듈이 하나 이상 있다. go 명령의 의존성 오류가 모두 `module lookup disabled`·`import lookup disabled`다(`missing go.sum entry`, `verifying module`, inconsistent vendoring, go.mod 갱신 필요, toolchain 부족은 실패로 남는다). 실패가 기록된 없음으로 설명된다. go 명령이 찾으려 한 모듈 버전의 이름을 하나 이상 대고(`go: downloading <경로> <버전>` 줄이나 `<경로>@<버전>:`으로 시작하는 오류), 그 이름이 모두 사실에 없는 것으로 적힌 버전이다. 이름을 대지 않는 `lookup disabled`(캐시 파일이 있지만 읽을 수 없을 때 go가 내는 형태)나 캐시에 있다고 적힌 버전의 이름은 설명이 아니므로 실패로 남는다. errcheck는 자기 오류 문장이 원인을 말하지 않으므로 앞서 실행한 `go list`의 오류와 출력으로 같은 조건을 보고, errcheck가 검사하지 못했을 때(그 `go list`가 실패해 errcheck를 실행하지 않았거나 errcheck가 실패했을 때)만 미지원으로 바꾼다. 입력 보고에서 사실을 읽지 못하면(`go.sum`을 읽지 못함, manifest와 다름, 줄이 너무 김, 줄이 너무 많음, 계획 실패) 워커는 입력을 보고하지 않고 그 원인 코드를 `inputs_unidentified` 로그에 남긴다.
-4. **실패는 기준이 아니다.** 받기를 켠 job의 모듈 없음(받기가 네트워크로 실패한 경우 포함), 시간 초과, 비정상 종료, 설명되지 않는 모듈 오류는 그대로 `failed`이고 `internal/skipbasis`는 `dependency_unavailable`을 계속 거부한다. 새 사유만 허용 목록(`offline_modules`)에 넣었다.
-5. **보이는 것.** 분석하지 못했다는 사실은 그대로다. 필수 go vet task는 성공하지 않았으므로 보고서는 `partial`이고 `required_task_not_succeeded`가 남는다. 패키지 상태는 `dependency_unavailable`, 처리 파일은 null이며 0건 통과로 세지 않는다. 환경 절의 빈칸 `dependencies_not_fetched`가 새 사유를 `detail`로 싣는다. 바뀌는 것은 분류다. 필수 task 결과 줄에서 실패 수가 미지원 수로 옮겨 가고 그 줄의 색이 실패에서 주의로 바뀐다. 정적 분석 빈칸은 `task_failed` 대신 `task_unsupported`(실행하지 않음)다. 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다. attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
-6. **고르지 않은 안.** 사유는 그대로 두고 상태만 `unsupported`로 바꾸는 안은 받기를 켠 실패와 같은 코드를 쓰게 되어 허용 목록이 둘을 가릴 수 없다. go 명령이 이름을 대는 모듈만 보고 캐시 사실 없이 판단하는 안은 같은 이름이 다음 실행에서 캐시에 생겼는지 알 수 없어 키가 되지 못한다. 거꾸로 사실만 보고 go의 출력을 대조하지 않는 안은 있지만 쓸 수 없는 캐시 항목처럼 사실이 놓친 원인의 실패를 미지원으로 바꿀 수 있다. 그래서 둘을 함께 요구한다. 노드의 모듈 캐시 전체 목록을 넣는 안은 2의 이유로 버렸다. 다른 언어(cargo의 오프라인 의존성 없음, tsc·type-aware ESLint의 `node_modules` 없음)는 이 결정에 넣지 않았다. 받기를 끈 job에서 그 도구들은 노드 쪽 의존성을 읽지 않는다(cargo는 scratch의 빈 `CARGO_HOME`, tsc·ESLint는 받기 task가 설치한 트리만 읽고 스냅샷에는 `node_modules`가 없다). 그래서 결과가 소스와 도구만으로 정해지고 노드 사실 없이 받기를 끈 판별과 "오류가 모두 의존성 없음"이라는 도구별 판별만 있으면 된다. 분석기마다 판정 코드가 따로라서 Go와 함께 바꾸지 않았다.
-7. **한계.** 캐시 파일의 내용은 첫 byte를 읽을 수 있는지 말고는 보지 않는다. 같은 이름으로 손상된 파일은 `verifying module`로 실패하거나 이름을 대지 않는 오류가 되어 기준이 되지 않는다. 사실은 쓸 수 있는 파일의 존재만 담으므로 크기·내용이 같은 채 바뀐 캐시는 알아차리지 못하고, 최대 나이 7일이 이를 한정한다. 기존 테스트 실행(`with-tests`)의 Go 테스트는 이 판단을 하지 않는다. 분석 환경 문서의 판이 올라 처음 실행에서 이전 키와 같지 않아 한 번 더 분석한다.
+- 근거:
+  - go vet·Staticcheck·errcheck는 `GOPROXY=off`·`-mod=readonly`·`GOSUMDB=off`로 실행하므로 읽는 모듈 버전은 `go.sum`이 가리키는 것뿐이다. 받기를 끈 노드의 결과는 소스, 도구 체인, `go.sum`이 가리키는 버전의 캐시 유무로 정해진다. 앞의 둘은 이미 키에 있고 셋째를 오프라인 모듈 사실로 더한다.
+  - 캐시 전체가 아니라 프로젝트가 가리키는 모듈의 사실만 넣는다. 자동으로 찾은 캐시는 사용자의 실제 `GOMODCACHE`라서 전체를 넣으면 다른 프로젝트의 `go get` 하나가 모든 프로젝트의 생략을 막는다.
+  - 미지원으로 바꾸는 조건은 기록된 사실과 go의 오류 출력이 함께 설명할 때만이다. 둘 중 하나만 보면 같은 이름이 다음 실행에서 캐시에 생겼는지 모르거나, 사실이 놓친 원인의 실패를 미지원으로 바꾼다.
+  - 받기를 켠 job의 모듈 없음, 시간 초과, 비정상 종료, 설명되지 않는 모듈 오류는 그대로 `failed`이고 `internal/skipbasis`는 `dependency_unavailable`을 계속 거부한다. 새 사유 `go_modules_not_cached`만 허용 목록(`offline_modules`)에 넣었다.
+- 대안:
+  - 사유는 그대로 두고 상태만 `unsupported`로 바꾸는 안은 받기를 켠 실패와 같은 코드를 쓰게 되어 허용 목록이 둘을 가리지 못해 버렸다.
+  - 노드의 모듈 캐시 전체 목록을 키에 넣는 안은 위 이유로 버렸다.
+  - 다른 언어(cargo의 오프라인 crate 없음, tsc·type-aware ESLint의 `node_modules` 없음)는 이 결정에 넣지 않았다. 판정 코드가 분석기마다 따로라서 Go와 함께 바꾸지 않았다. 남은 일은 [로드맵](ROADMAP.md)에 있다.
+- 한계:
+  - 캐시 파일의 내용은 첫 byte를 읽을 수 있는지 말고는 보지 않는다. 같은 이름으로 손상된 파일은 `verifying module` 실패나 이름 없는 오류가 되어 기준이 되지 않는다.
+  - 사실은 쓸 수 있는 파일의 존재만 담으므로 크기·내용이 같은 채 바뀐 캐시는 알아차리지 못하고, 최대 나이가 이를 한정한다.
+  - 기존 테스트 실행(`with-tests`)의 Go 테스트는 이 판단을 하지 않는다.
+- 자세한 동작: [분석기](ANALYZERS.md#받기를-끈-노드의-없는-모듈), 키의 구성은 [실행](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 **A114 — 저장소 설정 파일 `.codeye.yml`은 그 프로젝트의 분석을 좁히기만 하고, 효과는 모두 구조화 데이터로 보고서에 남으며, PR 실행은 base의 설정을 쓴다.** (기록 2026-12-04) REQ-051과 TC-760~781에 대해 다음을 확정한다. [아키텍처](ARCHITECTURE.md#기본-제외-정책)가 설계 계약으로 남긴 "생성 헤더·vendored code 같은 예외를 사용자가 추가하는 기능"의 답이다.
 
