@@ -181,3 +181,26 @@ func TestReplyNamesWhatWasRecovered(t *testing.T) {
 		}
 	}
 }
+
+// A reply cut anywhere is read only when what is left ends in a closing
+// bracket and needs at most the bounded closers; a cut elsewhere (inside a
+// string or a number, after a key, a colon or a comma, or deeper than the
+// bound) never reads, and nothing panics.
+func TestCutRepliesAreNotRead(t *testing.T) {
+	const full = "{\n  \"workspace_proof\": \"P\",\n  \"result\": {\"items\": [{\"a\": [\"x\", 1.5, true, null], \"b\": {\"c\": \"d\"}}, {\"a\": []}]}\n}"
+	for _, text := range []string{full, "```json\n" + full + "\n```"} {
+		for n := 0; n < len(text); n++ {
+			cut := strings.TrimSpace(text[:n])
+			out, codes, reason := collectAnswer([]byte(cut), "P")
+			if reason != "" {
+				continue
+			}
+			if out == nil || len(codes) == 0 {
+				t.Fatalf("cut at %d read without a code: %q", n, cut)
+			}
+			if body := strings.TrimSpace(strings.TrimSuffix(cut, "```")); !strings.HasSuffix(body, "}") && !strings.HasSuffix(body, "]") {
+				t.Fatalf("cut at %d read though it does not end in a closing bracket: %q", n, cut)
+			}
+		}
+	}
+}
