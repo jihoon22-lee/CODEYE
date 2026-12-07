@@ -195,7 +195,7 @@ func secretShapedName() string { return "gh" + "p_" + strings.Repeat("Tk", 10) }
 // and no relation. One the secrets screen withholds, one it did not show
 // read and one whose text holds a credential-shaped name are counted
 // (hidden_files); one the repository settings exclude is outside the
-// review's view and is neither named nor counted (A114, A118 5). The files
+// review's view and is neither named nor counted (A114, A118 repository map). The files
 // the review may show are mapped with their relations.
 func TestMapLeavesUnshownFilesOut(t *testing.T) {
 	leak := secretShapedName()

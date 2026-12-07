@@ -811,7 +811,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
   - **끝 닫는 괄호.** 본문이 끝의 닫는 괄호 묶음 앞까지 괄호가 맞고 그 묶음만 틀렸으면(남거나, 모자라거나, 종류가 다르면) 그 묶음을 버리고 열려 있는 컨테이너를 쌓인 순서대로 닫는다. 묶음 앞은 값의 끝이어야 하고(문자열 안, 쉼표·콜론·여는 괄호 뒤가 아니다), 응답은 닫는 괄호를 하나 이상 가지고 끝나야 하며(닫는 괄호 없이 열린 채 끝난 응답은 잘린 것으로 본다), 버리는 괄호는 2개 이하, 더하는 괄호는 2개 이하, 합은 3개 이하다. 코드는 `output_closers_repaired`다. 끝 닫는 괄호를 바꿨으면 버리는 글에 `{ } [ ]`가 하나도 없어야 한다.
   - 읽은 결과는 정규 JSON 검사와 위의 뒤 검사를 같은 규칙으로 거친다. 크기 한도는 원문에 적용한다. 출력 한도에서 잘린 호출은 이 읽기에 이르지 않는다.
   - 응답 앞의 글, 블록 둘, 첫 객체 뒤의 둘째 객체, 다른 언어 표지, 닫히지 않은 펜스, 맨 JSON 안의 펜스 줄, 본문 중간의 오류는 그대로 JSON이 아니어서 `output_not_json`이다.
-  - 복구한 응답의 호출은 `accepted`이고 `output_errors`에 위 코드를 남긴다. 기록에는 `review_output_degraded`가 남고 보고서는 그 한계와 복구한 호출 수를 보인다. 버린 글과 바꾼 괄호는 저장하지 않으며 프롬프트·로그·보고서에 가지 않는다. 이 코드는 오류가 아니므로 복구 요청에 싣지 않는다.
+  - 복구한 응답의 호출은 `accepted`이고 `output_errors`에 위 코드를 남긴다. 기록에는 `review_output_degraded`가 남고 보고서는 그 한계와 복구한 호출 수를 보인다. 버린 글과 바꾼 괄호는 저장하지 않으며 프롬프트·로그·보고서에 가지 않는다. 이 코드는 오류가 아니므로 복구 요청에 싣지 않고 거부된 호출에는 붙지 않는다. 받아들인 문서 경로 선택 호출도 이 코드를 가질 수 있어 기록 검증은 그 호출의 `output_errors`로 복구 코드만 받는다. 연결 확인(`codeye model probe`)도 같은 읽기를 쓰므로 복구한 답은 확인을 통과하고, 글 출력은 복구 코드를 적은 `note` 줄을 하나 더 찍는다(`--json`과 저장하는 확인 기록은 그대로다).
 - 그 호출에 준 근거·관찰 ID만 인용할 수 있다. 오류 코드: `evidence_id_unknown`, `evidence_id_duplicate`, `evidence_kind_invalid`, `evidence_missing`, `evidence_list_too_long`, `observation_id_unknown`, `evidence_not_at_observation`, `code_evidence_missing`.
 - 탐색에서 정한 문서의 적용 경로보다 상위로 넓히면 거부한다(`scope_generalized`, `scope_unknown_path`, `scope_invalid`). 충돌의 두 쪽은 서로 다른 문서를 인용해야 한다(`conflict_same_document`).
 - 실행·재현·테스트 통과를 주장하는 서술은 거부한다. 호출 오류 코드는 `execution_claim`이고, 단계 기록에는 `execution_claim_rejected` 한계가 남는다. 이 검사는 정규식 휴리스틱이다. 놓친 주장이 있어도 상태·재현·통계는 구조화 기록에서만 정하므로 모델 서술이 판정을 바꾸지 못한다.
