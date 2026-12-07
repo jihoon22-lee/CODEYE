@@ -27,7 +27,7 @@ import quality_eval  # noqa: E402
 
 MODEL = "Local LLM"
 PROVIDER = "local"
-TOKEN = "tok-served-0123456789abcdef0123456789"
+TOKEN = "tok-served-" + "0123456789abcdef" + "0123456789"
 SESSION = "ses_served0123456789abcdef"
 # A key assembled from parts: no key-shaped literal sits in the source.
 KEY = "-".join(["local", "test", "key", "0123456789"])

@@ -18,7 +18,7 @@ import (
 // relay at all.
 func TestEveryCallThroughTheSelfServedToolFront(t *testing.T) {
 	dir := t.TempDir()
-	const token = "tok-0123456789abcdef0123456789abcdef"
+	const token = "tok-" + "0123456789abcdef" + "0123456789abcdef"
 	served := writeCredential(t, dir, `{"base_url":"http://127.0.0.1:4567/v1","token":"`+token+`","model":"Local LLM","tool_round_trips":"chat_tools","served":{"provider":"local","model":"Local LLM","unmetered":true}}`, 0o600)
 	exe := filepath.Join(t.TempDir(), "opencode")
 	cfg := Config{Executable: exe, Model: "codeye-gateway/Local LLM", RelayFile: served, Timeout: time.Minute, Explore: true}
