@@ -24,7 +24,7 @@ import (
 )
 
 // Read check of the head scan (A117, docs/ANALYZERS.md#gitleaks). The
-// ordinary scans read the workspace copy as gitleaks walks it, and gitleaks
+// ordinary scans read the workspace copy as gitleaks walks it. gitleaks
 // neither reports a match across the cut between two pieces of a file
 // (sources/file.go and common.go of 8.30.1: a read of 100,000 bytes, then
 // up to 25,000 more until a blank line) nor says which files it skipped (a
@@ -34,7 +34,7 @@ import (
 // as one or more pieces and scanned once more:
 //
 //   - a piece is whole lines of at most pieceText bytes, so with the read
-//     mark of tree.go it is one piece of gitleaks (A116 2-2), and each next
+//     mark of tree.go it is one piece of gitleaks (decision A116), and each next
 //     piece starts late enough that a match that ends on the line it
 //     starts on, or that is at most pieceOverlap bytes long, lies whole in
 //     the last piece starting at or before it (splitPieces); only that
@@ -59,7 +59,7 @@ const (
 	// pieceOverlap is the least overlap of consecutive pieces: every
 	// multi-line rule of the configuration with a bounded length matches at
 	// most 1,213 bytes; private-key blocks of RSA 16,384 bits are about
-	// 12.6 KB (A117 3).
+	// 12.6 KB (decision A117; docs/ANALYZERS.md#gitleaks).
 	pieceOverlap = 32 << 10
 	// readMarkRecordBytes bounds one read-mark record of the report beside
 	// its JSON-escaped path.
@@ -101,7 +101,7 @@ const (
 	// something; the review withholds it, the report has no finding.
 	LimAllowlistFlagged = "default_allowlist_files_flagged"
 	// LimPiecesRead: a file larger than one piece was read as overlapping
-	// pieces (the bound of A117 3).
+	// pieces (the bound of decision A117).
 	LimPiecesRead = "large_files_read_in_pieces"
 	// LimReadCopyNotRemoved: the scratch copy could not be removed.
 	LimReadCopyNotRemoved = "read_copy_not_removed"
@@ -109,7 +109,7 @@ const (
 
 // Target properties of the read check: obsdoc.PropReadProof says that
 // processed_paths are the files the read check showed read (and did not
-// flag), not an estimate; PropPieceOverlap is the bound of A117 3.
+// flag), not an estimate; PropPieceOverlap is the piece overlap bound of decision A117.
 const (
 	PropReadProof         = obsdoc.PropReadProof
 	ReadProofMarkedPieces = obsdoc.ReadProofMarkedPieces
@@ -128,7 +128,7 @@ type span struct{ start, end, line int }
 // line start at or after v-1+pieceOverlap (or the end of the data) is at
 // most b. So every match starting at s in [a, next) that ends on its own
 // line or is at most pieceOverlap bytes long ends by b, and piece a holds it
-// whole (A117 3). ok is false when some line [u, v) cannot be held so: the
+// whole (decision A117). ok is false when some line [u, v) cannot be held so: the
 // first line start at or after v-1+pieceOverlap (or the end of the data)
 // lies more than pieceText bytes after u. Such a file is not read.
 func splitPieces(data []byte) (pieces []span, ok bool) {
@@ -199,7 +199,7 @@ var RulePaths = compile([]string{
 // rather than by a provider's token format: generic-api-key is the only
 // one. They misfire on the hashes of checksum manifests
 // ("golang.org/x/oauth2 v0.21.0 h1:<hash>" has the keyword "auth"), so the
-// screen of a HashManifests file leaves their reports out (A117 5).
+// screen of a HashManifests file leaves their reports out (decision A117).
 var GenericRules = []string{"generic-api-key"}
 
 // HashManifests are the file names of the default allowlist
@@ -677,7 +677,7 @@ func (a *Analyzer) runReadCheck(ctx context.Context, r *anypack.Run, runner exec
 			case !f.Allowlisted && ignored(sets, roots, h.Path, h.Rule, h.StartLine):
 				// The repository's .gitleaksignore applies to findings as in
 				// the ordinary scans. It never clears a default allowlist
-				// file's screen, which makes no finding (A117 5).
+				// file's screen, which makes no finding (decision A117).
 				continue
 			}
 			f.Hits = append(f.Hits, h)

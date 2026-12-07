@@ -29,29 +29,26 @@ import (
 // at their base paths, and gitleaks scans it with the head scan's argv,
 // configuration and report template. Nothing of the repository configures
 // it: the tree holds no ignore file (Reads), and the head's
-// .gitleaksignore names head lines, so it is not applied. Like the head
-// scan, no secret value leaves the process; only the rule and the lines
-// are kept.
+// .gitleaksignore names head lines, so it is not applied. No secret value
+// leaves the process; only the rule and the lines are kept.
 //
-// gitleaks skips files by rules of its own without reporting them (a
-// global allowlist path, content it sniffs as binary or an archive, a file
-// it cannot open), so "no finding" alone does not mean a file was read.
-// Each scan therefore appends a line holding a random mark, new for every
-// scan, to the end of every file of the tree, and adds one rule matching
-// only that mark to the configuration. A file counts as read
-// (BaseScanRun.Read) only when its mark is reported on its last line; the
-// mark reports are not findings.
+// gitleaks skips files by rules of its own without reporting them, so "no
+// finding" alone does not mean a file was read. Each scan therefore appends
+// a line holding a random mark, new for every scan, to the end of every file
+// of the tree, and adds one rule matching only that mark to the
+// configuration. A file counts as read (BaseScanRun.Read) only when its mark
+// is reported on its last line; the mark reports are not findings.
 //
 // The mark shows that the last piece of a file was read, not that every
 // match in it was seen: gitleaks 8.30.1 reads a file in pieces
-// (sources/file.go: a read of up to 100,000 bytes, then up to 25,000 more
-// bytes until a blank line, common.go readUntilSafeBoundary) and does not
-// report a match across a cut. A file of at most pieceBytes, its mark
-// included, is one piece: the first read takes it whole from the open
-// file (Fragments identifies archives by name, so nothing reads before
-// it). So the acquisition writes no larger file (MaxFileBytes), a larger
-// marked file never counts as read, and a version outside the tested
-// series, whose pieces may differ, is not a scan.
+// (sources/file.go: up to 100,000 bytes, then up to 25,000 more until a
+// blank line, common.go readUntilSafeBoundary) and does not report a match
+// across a cut. A file of at most pieceBytes, its mark included, is one
+// piece: the first read takes it whole from the open file (Fragments
+// identifies archives by name, so nothing reads before it). So the
+// acquisition writes no larger file (MaxFileBytes), a larger marked file
+// never counts as read, and a version outside the tested series, whose
+// pieces may differ, is not a scan.
 
 var _ analysis.TreeScanner = (*Analyzer)(nil)
 

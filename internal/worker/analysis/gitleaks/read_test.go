@@ -215,7 +215,7 @@ func TestPiecesHoldEveryShortOrSingleLineMatch(t *testing.T) {
 	}
 }
 
-// linesHeld is the condition of A117 3 computed directly: every line
+// linesHeld is the piece-fit condition of decision A117 (docs/ANALYZERS.md#gitleaks) computed directly: every line
 // [u, v) fits one piece together with the line start at or after
 // v-1+pieceOverlap (or the end of the data), or data is one piece.
 func linesHeld(data []byte) bool {
