@@ -263,64 +263,83 @@
 
 **A19 — 실제 분석기 판정 시점.** (기록 2026-11-18) 워커가 task를 시작한 뒤 모듈·도구 probe에서 미지원 입력이나 정책 제외를 확인할 수 있다. 이때 `running → unsupported/skipped_policy`를 기록한다. 두 상태는 종료 상태이며 성공 수에 포함되지 않는다. 상태 어휘와 기존 DB 행은 유지된다. [분석기](ANALYZERS.md)
 
-**A22 — 분석기 팩 계약.** (기록 2026-11-18) REQ-007/008/012/013/015와 TC-101·102에 대해 다음을 확정한다.
+**A22 — 분석기 팩 계약.** (기록 2026-11-18) REQ-007/008/012/013/015와 TC-101·102에 대해 언어 팩은 도구마다 `pack.Analyzer`를 구현하고, deep-review handler는 고정 순서의 `pack.Composite` 하나이며, 모든 팩이 공통 관찰 envelope와 규칙 문맥 계약을 따른다.
 
-1. 언어 팩은 도구마다 `pack.Analyzer`를 구현하고, deep-review handler는 고정 순서의 `pack.Composite`다. task key는 이름 하나가 소유한다. go vet은 계획·실행·v0.1 문서를 바꾸지 않고 멤버가 된다. result manifest의 handler 이름은 `analyzers`가 된다.
-2. 공통 산출물은 같은 media·버전에 kind `analyzer_observations`를 둔 새 envelope다. go vet 문서를 바꾸지 않기 위해서다. go vet 문서를 일반화하는 안은 go vet decoder·예시·보고서 고정값을 바꾸므로 채택하지 않았다.
-3. 도구 경로는 도구마다 에이전트 플래그 하나로 받는다. 미설정 도구의 작업도 계획하고 `unsupported`로 끝낸다. 계획에서 빼는 안은 공백이 보고서와 단계 표시에서 사라지므로 채택하지 않았다. 그 결과 Staticcheck가 없는 노드의 `static_analysis` 단계는 `partial`이다.
-4. 생태계마다 기준 분석기 하나만 필수이며 추가 깊이는 필수가 아니다. capability는 기준 분석기가 probe에 성공할 때만 광고한다.
-5. 보고서 관찰의 `raw_severity`는 schema가 이미 문자열을 허용했으나 validator가 null만 받았다. 짧은 단어 등급만 허용하도록 validator를 맞추고 그 밖의 값은 envelope에만 남긴다.
-6. 처리 파일 수는 분석기 처리 경로(`coverage.tools[].processed_paths`)의 합집합이다. 팩 finding의 identity는 이력 비교의 공용 `ToolFingerprint`다. 새 migration은 없다.
-7. TC-104: 이력 비교는 사라진 도구 finding을 양쪽 규칙 문맥(규칙 팩 id·version·selection, 저장소 설정 처리, 소스 안 억제 처리, 저장소 설정을 읽으면 읽은 파일의 경로·manifest SHA-256 digest)이 알려지고 같을 때만 `resolved_observed`로 본다. 문맥은 보고서 도구 행 `rule_context`(builder 4)에 두고 설정 경로·digest는 코드 제외 export에서 뺀다. go vet 문맥은 v0.1 문서를 바꾸지 않고 decoder와 비교가 합성한다. 억제된 진단을 보고할 수 있는 도구는 `reported`로 관찰에 남기고(finding 아님), 사라진 finding이 억제 관찰과 같으면 `suppressed_in_source`다. 억제를 보고하지 못하는 도구(`honored`)의 사라진 finding은 해결로 보지 않는다. 파일 SHA-256 변화로 수정과 억제 주석을 가르는 안은 구분할 수 없으므로 채택하지 않았다. staticcheck는 `-show-ignored`로 `reported`다. `reported`는 선택한 모든 규칙에서 성립해야 하므로 억제를 보고하지 않는 규칙은 `unreported_suppression_rules`에 적고 그 사라진 finding은 해결로 보지 않는다(staticcheck U1000, 실측).
-8. 여러 팩이 쓰는 interpreter는 builtin의 공유 toolchain 표에 한 번 등록한다. 첫 항목은 `node`(`--node`, `--version`, `vN.N.N`)다. 팩은 `Descriptor.Toolchains`·`Interpreter`로 필요를 선언하고, builtin은 시작 시 executor로 한 번 검증한 핸들(경로·디렉터리·버전)을 build 함수에 넘긴다. 없으면 `toolchain_not_configured`, 검증 실패면 `tool_unavailable`이다. 경로는 hello `analyzer_tools`에 예약 이름으로 싣는다. 탐색은 go처럼 런타임 관측으로 기록한다. 도구 스크립트는 `<interpreter> <도구 경로>`로 실행하고 PATH는 interpreter 디렉터리 하나다. `#!` 줄로 실행하지 않는다. 팩마다 interpreter 설정을 두는 안은 세 팩(Python·JS/TS·구조·중복·비밀값)이 서로 다른 의미로 같은 설정을 만들므로 채택하지 않았다. go는 기존 `--go`를 유지한다.
+- 근거:
+  - task key는 분석기 이름 하나가 소유하고 composite는 실행을 소유자에게만 보낸다. go vet은 계획·실행·v0.1 문서를 바꾸지 않고 멤버가 된다.
+  - 공통 산출물은 같은 media·버전에 kind `analyzer_observations`를 둔 새 envelope다. go vet의 decoder·예시·보고서 고정값을 건드리지 않기 위해서다.
+  - 도구 경로가 없는 노드도 같은 작업을 계획해 `unsupported`로 끝내므로 공백이 보고서와 단계 표시에 남는다.
+  - 생태계마다 기준 분석기 하나만 필수이고, capability는 기준 분석기가 probe에 성공할 때만 광고한다.
+  - 사라진 도구 finding은 양쪽 규칙 문맥이 알려지고 같을 때만 `resolved_observed`다(TC-104). 억제된 진단을 보고하는 도구는 그것을 관찰로 남겨 `suppressed_in_source`를 가린다.
+  - 여러 팩이 쓰는 interpreter는 builtin의 공유 toolchain 표에 한 번 등록한다(첫 항목 `node`). go는 기존 `--go`를 유지한다.
+  - 처리 파일 수는 분석기 처리 경로의 합집합이고 finding identity는 공용 `ToolFingerprint`다.
+- 대안:
+  - go vet 문서를 일반화하는 안: go vet decoder·예시·보고서 고정값을 바꾸게 되어 버렸다.
+  - 미설정 도구의 작업을 계획에서 빼는 안: 공백이 보고서와 단계 표시에서 사라져 버렸다.
+  - 파일 SHA-256 변화로 수정과 억제 주석을 가르는 안: 둘을 구분할 수 없어 버렸다.
+  - 팩마다 interpreter 설정을 두는 안: 세 팩(Python·JS/TS·구조·중복·비밀값)이 서로 다른 의미로 같은 설정을 만들게 되어 버렸다.
+- 한계:
+  - 억제를 보고하지 못하는 도구(`honored`)와 일부 규칙(staticcheck U1000, 실측)의 사라진 finding은 해결로 보지 않는다.
+  - `raw_severity`는 짧은 단어 등급만 보고서 관찰로 옮기고 그 밖의 값은 envelope에만 남는다.
+- 자세한 동작: [분석기 팩 계약](ANALYZERS.md#분석기-팩-계약) · [관찰 envelope](ANALYZERS.md#관찰-envelope) · [규칙 문맥과 소스 안 억제](ANALYZERS.md#규칙-문맥과-소스-안-억제) · [공유 interpreter toolchain](ANALYZERS.md#공유-interpreter-toolchain)
 
-[분석기](ANALYZERS.md)
+**A23 — 저장소 코드 실행 허가.** (기록 2026-11-18) REQ-002/015와 TC-103에 대해 정적 분석 작업이 저장소가 정한 코드(build script, 설정 프로그램, plugin, proc macro, configure 단계)를 실행하는지는 팩이 계획 시 작업마다 선언하고, 허가는 노드 쪽 설정으로 받아 `Composite.Run`이 dispatch 전에 한 번 집행한다.
 
-**A23 — 저장소 코드 실행 허가.** (기록 2026-11-18) REQ-002/015와 TC-103에 대해 다음을 확정한다.
+- 근거:
+  - 선언(`pack.Task.RepositoryCode`)은 manifest와 범위만으로 정해지므로 도구 없는 노드도 같은 선언을 계획한다. 실행은 선언을 넘지 않는다.
+  - 허가는 모델 전송 허가와 같은 경로(agent 설정 → job `allow_repository_code` → `analysis.Job.AllowRepositoryCode`)로 온다. 스냅샷과 저장소 설정은 이 값을 올릴 수 없다.
+  - 허가가 없으면 프로세스 없이 `unsupported`(`repository_code_not_allowed`)와 not-run envelope로 끝난다. 이 사유가 도구 미설정 사유보다 앞서고 도구 사유는 제약으로 남는다.
+  - go vet·staticcheck는 저장소 코드를 실행하지 않는다. Rust 기준 분석은 build script와 proc macro를 실행하므로 허가 없이 `unsupported`다.
+- 대안:
+  - 팩마다 검사하는 안: 한 팩의 누락을 막을 수 없어 버렸다.
+  - 프로젝트 단위·revision 기반 권한 저장소: 이 기록에서는 노드 운영자가 local source root마다 주는 설정(`--repo-code-source-root`)으로 대신했다. 프로젝트별 선택 `run_build_scripts`는 A40 5가 더했고, 그 노드(`--project-analysis-policy`)는 Git 소스에도 프로젝트 선택을 따른다. 운영자가 직접 띄운 기본 노드는 지금도 Git 소스에 허가를 주지 않는다.
+- 한계: 검사기·플러그인·설치 스크립트·빌드·기존 테스트를 개별로 승인하는 상세 권한 정책은 구현하지 않았고 설계 계약이다.
+- 자세한 동작: [저장소 코드 실행 허가](ANALYZERS.md#저장소-코드-실행-허가) · [신뢰와 실행 권한](EXECUTION.md#신뢰와-실행-권한)
 
-1. 정적 분석 작업이 저장소가 정한 코드(build script, 설정 프로그램, plugin, proc macro, configure 단계)를 실행하는지는 팩이 계획 시 작업마다 선언한다(`pack.Task.RepositoryCode`). 한 도구가 두 방식을 함께 계획할 수 있고, 실행은 선언을 넘지 않는다.
-2. 실행 허가는 노드 운영자가 local source root마다 준다(`--repo-code-source-root`). 모델 전송 허가와 같은 경로로 agent 설정 → job `allow_repository_code` → `analysis.Job.AllowRepositoryCode`를 거친다. Git 소스는 받지 않는다. 스냅샷과 저장소 설정은 이 값을 올릴 수 없다.
-3. 집행은 `Composite.Run`이 dispatch 전에 한 번 한다. 허가가 없으면 프로세스 없이 `unsupported`(`repository_code_not_allowed`)와 not-run envelope로 끝난다. 이 사유는 도구 미설정 사유보다 우선하고, 도구 사유는 제약으로 남는다. 팩마다 검사하는 안은 누락을 막을 수 없으므로 채택하지 않았다.
-4. 이 허가는 [실행](EXECUTION.md)의 신뢰와 실행 권한이 말하는 프로젝트 단위·revision 기반 권한 저장소를 대신하는 노드 운영자 설정이다. 그 권한 저장소는 구현하지 않았다.
-5. go vet과 staticcheck는 저장소 코드를 실행하지 않는다. Rust 기준 분석은 build script와 proc macro를 실행하므로 허가 없이 `unsupported`다.
+**A24 — C/C++ 팩.** (기록 2026-11-18) REQ-002/006/007/008/013/015/028과 TC-105~107에 대해 기준 분석기는 cppcheck, 추가 깊이는 clang-tidy(Clang Static Analyzer 포함)로 하고, 스냅샷의 compile DB는 실행하지 않는 데이터로만 쓴다.
 
-[분석기](ANALYZERS.md)
+- 근거:
+  - cppcheck(`cpp.cppcheck`, 필수)는 build flag 없이 번역 단위를 읽어 compile DB가 없는 스냅샷에서도 실행된다. clang-tidy(`cpp.clang_tidy`)는 clang frontend로 compile하므로 flag가 필요하다.
+  - Clang Static Analyzer는 clang-tidy의 `clang-analyzer-*` 검사로만 실행하고 `clang --analyze`는 실행하지 않는다.
+  - compile DB는 추정한 원래 루트 기준으로 작업 사본에 매핑하고 flag는 허용 목록과 값 형식 검사를 거쳐 CODEYE가 scratch에 다시 쓴다. 항목의 compiler·wrapper·plugin·응답 파일·driver 설정은 실행하거나 읽지 않아 두 작업 모두 `RepositoryCode=false`다.
+  - 찾지 못한 헤더는 결함이 아니라 범위 공백이고(`missing_include_files`), 처리 파일은 성공한 작업의 번역 단위뿐이다.
+  - 저장소 `.clang-tidy`는 inline `--config`가 대체한다. cppcheck는 `--inline-suppr` 없이 실행해 소스 안 억제가 `disabled`이고, clang-tidy NOLINT는 보고하거나 끌 수 없어 `honored`다.
+  - 기준 분석기가 같은 줄에서 함께 보고한 것만 보고한 clang-tidy 검사와 bugprone와 겹치기만 한 Analyzer 검사는 측정 후 선택에서 뺐다. clang-tidy만 보고한 변형이 있는 검사는 남겼다.
+  - 저장 전에 clang-tidy의 소스 줄과 작업 사본 밖 위치의 진단, cppcheck의 밖 위치 레코드를 지우고 수만 남긴다.
+- 대안:
+  - clang-tidy를 기준으로 두는 안: compile DB를 커밋하지 않은 대부분의 저장소에서 보고서가 그것만으로 `partial`이 되어 버렸다.
+  - compile DB 생성(configure·cmake·bear): 저장소 코드를 실행하므로 이 기록에서는 구현하지 않았다. CMake 프로젝트에 한해 A57이 바꾼다. 없으면 clang-tidy는 `unsupported`(`compile_db_missing`), cppcheck는 include 경로 없는 축소 모드이며 제약으로 표시한다.
+  - 축소 모드에서 include 경로를 추측하는 안: 근거 없는 범위 주장이 되어 버렸다.
+- 한계: 도구가 운영자 계정이 읽을 수 있는 파일을 읽는 것은 막지 않는다. 막는 것은 저장뿐이고 OS sandbox는 범위 밖이다.
+- 자세한 동작: [C/C++ 팩](ANALYZERS.md#cc-팩) · [compile DB 매핑](ANALYZERS.md#compile-db-매핑) · [compile DB가 없을 때](ANALYZERS.md#compile-db가-없을-때) · [C/C++ 규칙 문맥과 억제](ANALYZERS.md#cc-규칙-문맥과-억제) · [C/C++ 엔진 중복](ANALYZERS.md#cc-엔진-중복) · [작업 사본 밖 파일 내용의 저장 차단](ANALYZERS.md#작업-사본-밖-파일-내용의-저장-차단)
 
-**A24 — C/C++ 팩.** (기록 2026-11-18) REQ-002/006/007/008/013/015/028과 TC-105~107에 대해 다음을 확정한다.
+**A25 — Python 팩.** (기록 2026-11-18) REQ-002/007/008/012/013/015와 TC-108~110에 대해 기준 분석기는 ruff, 추가 깊이는 mypy·pyright·bandit으로 하고, 네 도구 모두 저장소 설정을 CODEYE 관리 설정으로 통째로 대신한다.
 
-1. 기준 분석기는 cppcheck(`cpp.cppcheck`, 필수), 추가 깊이는 clang-tidy(`cpp.clang_tidy`)다. cppcheck는 build flag 없이 번역 단위를 읽으므로 compile DB가 없는 스냅샷에서도 실행된다. clang-tidy는 clang frontend로 compile하므로 flag가 필요하다. clang-tidy를 기준으로 두는 안은 compile DB를 커밋하지 않은 대부분의 저장소에서 보고서를 그것만으로 `partial`로 만들므로 채택하지 않았다.
-2. Clang Static Analyzer는 clang-tidy의 `clang-analyzer-*` 검사로만 실행하고 `clang --analyze`는 실행하지 않는다.
-3. 스냅샷의 compile DB는 데이터다. 경로를 추정한 원래 루트 기준으로 작업 사본에 매핑하고, flag는 허용 목록과 값 형식 검사를 거쳐 CODEYE가 scratch에 다시 쓴다. 항목의 compiler·wrapper·plugin·응답 파일·driver 설정은 실행하거나 읽지 않는다. 두 작업 모두 `RepositoryCode=false`다.
-4. compile DB 생성(configure·cmake·bear)은 저장소 코드를 실행하므로 구현하지 않았다. (A57이 CMake 프로젝트에 한해 바꾼다.) compile DB가 없으면 clang-tidy는 `unsupported`(`compile_db_missing`), cppcheck는 include 경로 없는 축소 모드이며 제약으로 표시한다. 축소 모드에서 include 경로를 추측하는 안은 근거 없는 범위 주장이 되므로 채택하지 않았다.
-5. 찾지 못한 헤더는 결함이 아니라 범위 공백이다(`missing_include_files`, 단위 `partial_missing_include`·`failed_missing_include`). 처리 파일은 성공한 작업의 번역 단위만이다.
-6. 저장소 `.clang-tidy`는 inline `--config`가 대체한다. compile DB는 `honored` 설정 파일로 digest를 기록한다. cppcheck는 `--inline-suppr` 없이 실행하므로 억제가 `disabled`다. clang-tidy NOLINT는 보고하거나 끌 수 없어 `honored`다.
-7. 기준 분석기가 같은 줄에서 함께 보고한 것만 보고한 clang-tidy 검사와, bugprone 검사와 겹치기만 한 Analyzer 검사는 측정 후 선택에서 뺐다. 남긴 검사는 clang-tidy만 보고한 변형이 있다.
-8. 저장 전에 clang-tidy의 소스 줄과 작업 사본 밖 위치의 진단, cppcheck의 밖 위치 레코드를 지우고 수만 남긴다. 도구가 운영자 계정이 읽을 수 있는 파일을 읽는 것은 막지 않는다(OS sandbox는 범위 밖).
+- 근거:
+  - ruff는 interpreter 없이 실행되는 단일 바이너리이고 저장소 코드를 실행하지 않으며 의존성 설치와 무관하다.
+  - mypy의 경로 형식 plugin은 Python 코드 실행이라 저장소 설정을 따르는 방식(`RepositoryCode=true`)을 두지 않았다. 그래서 모든 task가 `RepositoryCode=false`이고, 밖을 가리키는 설정 값을 읽어 거부할 경로 자체가 없다.
+  - 대상 Python 버전은 env.discover 규칙으로 읽어 명시 전달한다. 팩은 discovery 아래에 있어 import할 수 없으므로 reader 셋을 옮겨 쓰고 생성 표본 시험으로 둘이 같음을 고정한다. 선언이 없으면 3.14(`codeye_default`·`python_version_unknown`)다.
+  - ruff S 규칙은 bandit과 중복이라 고르지 않는다. 타입 검사기의 ruff 중복 검사와 bandit B613은 끈다.
+  - ruff·bandit의 소스 안 억제는 억제를 끈 두 번째 실행과의 차이로 `reported`이고, mypy·pyright는 보고 방법이 없어 `honored`다.
+  - 수집 stream에는 소스 줄을 두지 않는다(ruff `--unfixable ALL`, bandit JSON은 scratch 파일이고 관찰은 CSV stdout에서 읽는다). 작업 공간 밖 파일의 진단은 버리고 개수만 남긴다.
+- 대안:
+  - mypy와 pyright는 서로 대안이다. 둘 다 실행하려면 agent 플래그 `--python-both-type-checkers`를 준다. hello에 선택 필드를 더하는 안은 프로토콜을 바꾸게 되어 버렸다.
+- 자세한 동작: [Python 팩](ANALYZERS.md#python-팩) · [저장소 설정과 interpreter](ANALYZERS.md#저장소-설정과-interpreter) · [대상 Python 버전](ANALYZERS.md#대상-python-버전) · [타입 검사기 선택](ANALYZERS.md#타입-검사기-선택) · [Python 엔진 중복](ANALYZERS.md#python-엔진-중복) · [Python 소스 안 억제](ANALYZERS.md#python-소스-안-억제) · [Python 입력 보호](ANALYZERS.md#python-입력-보호)
 
-[분석기](ANALYZERS.md)
+**A26 — JS/TS 팩.** (기록 2026-11-18) REQ-007/008/012/013/015와 TC-111~113에 대해 기준 분석기는 ESLint 구문 규칙(`javascript.eslint`), 추가 깊이는 tsc와 type-aware ESLint로 하고, 세 작업 모두 저장소 코드를 실행하지 않는다.
 
-**A25 — Python 팩.** (기록 2026-11-18) REQ-002/007/008/012/013/015와 TC-108~110에 대해 다음을 확정한다.
-
-1. 기준 분석기는 ruff다. interpreter 없이 실행되는 단일 바이너리이고 저장소 코드를 실행하지 않으며 의존성 설치와 무관하다. mypy·pyright·bandit은 추가 깊이다.
-2. 네 도구 모두 저장소 설정을 CODEYE 관리 설정으로 통째로 대신한다(ruff `--isolated`, mypy `--config-file=`, pyright scratch `-p`, bandit scratch `--ini`). mypy 경로 plugin은 Python 코드 실행이라 저장소 설정을 따르는 방식(`RepositoryCode=true`)은 두지 않았다. 그래서 모든 task가 `RepositoryCode=false`이고, 밖을 가리키는 설정 값을 읽어 거부할 경로 자체가 없다.
-3. mypy·pyright는 대안이다. 둘 다 실행하려면 agent 플래그 `--python-both-type-checkers`가 필요하고 두 task에 `python_type_checkers_both_selected`를 남긴다. hello에 선택 필드를 더하는 안은 프로토콜을 바꾸므로 채택하지 않았다.
-4. 대상 Python 버전은 env.discover 규칙으로 읽어 명시 전달한다. 팩은 discovery 아래에 있어 import할 수 없으므로 reader 셋을 규칙 그대로 옮기고 생성 표본 시험으로 discovery와 같음을 고정한다. 선언이 없으면 3.14와 `codeye_default`·`python_version_unknown`이다.
-5. ruff S 규칙은 bandit과 중복이라 고르지 않는다. 타입 검사기의 ruff 중복 검사(`name-defined`·`no-redef`·`str-format`·`await-not-async`, pyright 다섯 규칙)와 bandit B613은 끈다.
-6. ruff·bandit 억제는 억제를 끈 두 번째 실행과의 차이로 `reported`다. mypy·pyright는 보고 방법이 없어 `honored`다.
-7. 수집 stream에는 소스 줄을 두지 않는다. ruff `--unfixable ALL`, bandit JSON은 scratch 파일이고 관찰은 CSV stdout에서 읽는다. 작업 공간 밖 파일의 진단은 버리고 개수만 남긴다. 위치 인자는 `--` 뒤에 `./`를 붙여 둔다.
-
-[분석기](ANALYZERS.md)
-
-**A26 — JS/TS 팩.** (기록 2026-11-18) REQ-007/008/012/013/015와 TC-111~113에 대해 다음을 확정한다.
-
-1. 생태계 기준은 ESLint 구문 규칙(`javascript.eslint`)이다. 스냅샷에 node_modules가 없어 tsc는 실제 저장소에서 대부분 의존성 공백으로 끝나기 때문이다(실측). tsc와 type-aware ESLint는 추가 깊이다.
-2. 세 작업 모두 저장소 코드를 실행하지 않는다. 저장소 ESLint 설정을 따르는 실행은 구현하지 않는다. 관리 설정과 `--no-config-lookup`·`--no-inline-config`·빈 suppressions 파일을 쓰고, plugin은 도구 디렉터리 절대 경로로만 읽는다.
-3. 의존성 공백이 있는 tsc·type-aware 실행은 실패이며 진단을 모두 보류한다. 공백 실행의 TS2322가 의존성 누락의 결과였기 때문이다(실측). 공백 코드만 빼고 나머지를 결함으로 내는 안은 채택하지 않았다.
-4. eslint JSON은 `-o` 파일이 아닌 stdout으로 받는다. `raw_ref`가 기록된 흐름에 묶여야 하기 때문이다.
-5. tsconfig는 비신뢰 입력이다. `generateTrace`·`generateCpuProfile`은 값과 무관하게 거부한다. emit·tsbuildinfo 경로와 읽기 경로 옵션은 스냅샷 밖일 때 거부하고 옵션 이름만 기록한다. 스냅샷 안 emit 경로를 모두 거부하는 안은 채택하지 않았다. 적용 플래그 아래에서 아무것도 쓰지 않음을 canary로 쟀고, 거부하면 outDir을 쓰는 대부분의 저장소가 tsc 대상에서 빠진다.
-6. 저장소에서 온 위치 인자는 `./` 접두로, eslint는 `--` 뒤에 둔다.
-
-[분석기](ANALYZERS.md)
+- 근거:
+  - 스냅샷에 node_modules가 없어 tsc는 실제 저장소에서 대부분 의존성 공백으로 끝난다(실측). 구문 규칙만이 모듈 전반에서 끝까지 실행된다.
+  - 저장소 ESLint 설정은 실행 가능한 JS이므로 관리 설정과 `--no-config-lookup`·`--no-inline-config`·빈 suppressions 파일을 쓰고, plugin은 도구 디렉터리 절대 경로로만 읽는다.
+  - 의존성 공백이 있는 tsc·type-aware 실행은 실패이며 진단을 모두 보류한다. 공백 실행의 TS2322가 의존성 누락의 결과였다(실측).
+  - eslint JSON은 `-o` 파일이 아닌 stdout으로 받는다. `raw_ref`가 기록된 흐름에 묶여야 하기 때문이다.
+  - tsconfig는 비신뢰 입력이다. `generateTrace`·`generateCpuProfile`은 값과 무관하게, emit·tsbuildinfo 경로와 읽기 경로 옵션은 스냅샷 밖일 때 거부하고 옵션 이름만 기록한다.
+  - 저장소에서 온 위치 인자는 `./` 접두로 넘기고 eslint는 `--` 뒤에 둔다.
+- 대안:
+  - 공백 코드만 빼고 나머지를 결함으로 내는 안: 나머지 진단도 의존성 누락의 결과여서 버렸다.
+  - 스냅샷 안 emit 경로를 모두 거부하는 안: 적용 플래그 아래에서 아무것도 쓰지 않음을 canary로 쟀고, 거부하면 outDir을 쓰는 대부분의 저장소가 tsc 대상에서 빠져 버렸다.
+- 한계: 저장소 ESLint 설정을 따르는 실행은 구현하지 않았으므로 저장소가 정한 규칙·plugin의 결과는 보이지 않는다.
+- 자세한 동작: [JS/TS 팩](ANALYZERS.md#jsts-팩) · [JS/TS 실행](ANALYZERS.md#jsts-실행) · [저장소 코드와 tsconfig 검사](ANALYZERS.md#저장소-코드와-tsconfig-검사) · [의존성 공백](ANALYZERS.md#의존성-공백) · [JS/TS 규칙 문맥과 억제](ANALYZERS.md#jsts-규칙-문맥과-억제)
 
 **A27 — Rust 팩.** (기록 2026-11-18) REQ-002/007/008/012/013/015/028과 TC-114~116에 대해 다음을 확정한다.
 
