@@ -393,7 +393,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ### 범위 산출물과 모델 기록
 
-- 범위 산출물의 media type은 `application/vnd.codeye.review-scope+json`이고 현재 스키마는 0.3이다. `overview`에는 수락된 조사에 들어간 파일, `slices[].files`에는 시작 줄·줄 수·실제 JSON 바이트 수를 가진 예정 범위, `excluded`에는 보류 및 읽기 불가 파일, `unplanned`와 `omitted`에는 배정하지 못한 파일과 줄을 기록한다. 같은 파일의 이어지는 줄은 여러 slot에 들어갈 수 있다. 0.1과 0.2 범위 산출물도 읽는다. [범위 스키마](../schemas/review-scope.schema.json) · [범위 예시](../examples/review/slices/scope.json)
+- 범위 산출물의 media type은 `application/vnd.codeye.review-scope+json`이고 현재 스키마는 0.3이다. `overview`에는 수락된 조사에 들어간 파일, `slices[].files`에는 시작 줄·줄 수·실제 JSON 바이트 수를 가진 예정 범위, `excluded`에는 보류 및 읽기 불가 파일, `unplanned`와 `omitted`에는 배정하지 못한 파일과 줄을 기록한다. 파일은 계획에 있지만 overview가 보내지 못했으면 `overview_not_sent`, slot이 남지 않았으면 계획 밖으로 센다. 같은 파일의 이어지는 줄은 여러 slot에 들어갈 수 있다. 0.1과 0.2 범위 산출물도 읽는다. [범위 스키마](../schemas/review-scope.schema.json) · [범위 예시](../examples/review/slices/scope.json)
 - 스냅샷 manifest의 경로와 내용 digest, 파일과 모듈 수, 범위의 상한과 중복을 검증한다. 각 slice 요청은 줄을 스냅샷에서 다시 읽어 계획된 범위와 인코딩 크기를 대조한다. 모든 입력은 같은 비밀값 선별과 읽기 필터를 거친다. 비밀정보 탐지가 미설정이거나 결과를 검증할 수 없으면 `model_input_not_secret_screened`를 기록하고 기본 선별을 적용한다.
 - slice는 overview와 같은 역할 지침을 쓴다. 문서·환경 맥락 때문에 코드 줄이 빠질 경우 먼저 덜 중요한 환경 메모와 문서 전달 항목을 줄인다. 전체 요청 한도 때문에 계획한 범위를 담지 못하면 `review_input_trimmed`로 남긴다. [조사 예시](../examples/review/slices/investigate.s001.json) · [검증 예시](../examples/review/slices/verify.s001.json)
 - 코드 강점은 요청에서 실행문을 찾을 수 있는 구현 발췌를 인용해야 한다. 근거가 부족한 강점을 제외해도 같은 응답의 유효한 후보와 계약 대조는 유지한다.
@@ -643,7 +643,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 ### 계획과 묶음
 
-- **slot 수.** manifest의 적격 소스 파일 12개마다 한 slot, 최소 2개, 최대 24개다(적격 파일이 없으면 0). 계획은 manifest·범위·상수로만 정한다(A37 2). slot 쌍은 계획의 끝, 모듈 slice와 `review.contract` 뒤에 온다. 호출 몫은 [호출 비용](#호출-비용)이 정한다.
+- **slot 수.** manifest의 적격 소스 파일 12개마다 한 slot, 최소 2개, 최대 24개다(적격 파일이 없으면 0). 계획은 manifest·범위·상수로만 정한다(A37의 결정적 계획). slot 쌍은 계획의 끝, 모듈 slice와 `review.contract` 뒤에 온다. 호출 몫은 [호출 비용](#호출-비용)이 정한다.
 - **대상.** 수락된 분석기 산출물의 진단 중 소스에서 억제된 진단, 구조 지표, 비밀값 탐지를 뺀 것이다. 다음은 분류하지 않고 각 slot 기록의 한계로 남긴다. 수락된 해석 후보가 이미 다룬 진단(`diagnostics_interpreted`), 위치 없는 진단(`diagnostics_without_location`), 비밀값 선별이 보류한 파일의 진단(`secret_files_withheld`), 읽을 수 있는 소스 단위가 없는 진단(`diagnostic_context_unavailable`).
 - **묶음.** 같은 분석기·같은 규칙·같은 [검토 단위](#검토-단위)(단위보다 작은 파일은 파일 전체)의 진단을 한 묶음으로 한다. 서로 다른 두 도구가 같은 단위의 같은 줄에서 병합 계열([기본 심각도](ANALYZERS.md#기본-심각도))이 같은 규칙을 보고하면 두 묶음을 합치고 `cross_tool`로 표시한다. 진단은 합치지 않는다. 64개를 넘는 묶음은 64개씩 나누고, 나뉜 조각은 도구가 둘 이상일 때만 `cross_tool`이다(기록 검사가 확인한다).
 - **순서.** 배포 코드의 묶음이 시험·예제·벤치마크·생성물·외부 코드 경로의 묶음보다 먼저다. 각각 안에서는 묶음의 도구 finding 심각도가 높은 쪽([경로 규칙](ANALYZERS.md#기본-심각도)으로 낮춘 값), 그다음 진단이 많은 묶음, 경로, 줄, 도구, 규칙 순이다. 분류에 쓸 수 있는 몫이 작아서 배포 코드가 먼저 분류를 받게 한 것이다. 요청에 자리가 남으면 첫 적합 배치가 그 밖의 경로의 묶음도 앞 slot에 채운다. 이 비교는 해석 요청의 관찰 선택도 쓰는 하나의 함수(`comparePriority`)다. 경로의 종류는 파일 경로만으로 정한다(`record.PathClass`). 시험·예제 경로의 진단도 모델이 분류한다. 시험 코드의 진단이 대부분 무해하지만 실패해야 할 단언을 가리는 경우처럼 시험을 틀린 안심으로 만드는 진단이 있고, 배포 코드 묶음이 먼저이므로 몫이 작을 때 그 경로의 묶음이 배포 코드를 밀어내지 않는다. 담지 못한 묶음의 진단은 그대로 분류하지 않음으로 보이고 한계 코드가 남는다.
