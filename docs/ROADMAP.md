@@ -14,8 +14,9 @@
 
 ## 지금 상태와 다음 작업
 
-- **끝난 것.** OpenCode 2.x 지원(주 버전별 실행 인자, 서비스가 확인한 실행 파일 사본 보관과 `codeye up --refresh-opencode`, [A120](DECISIONS.md))과 OpenCode 설정 파일의 1.x·2.x 형식에 등록한 모델 고르기(관리 화면의 목록, 모델 이름의 공백, `model_name_invalid`·`model_compatibility_unsupported`·`review_record_invalid`, [A122](DECISIONS.md))는 구현·병합했다. 자체 서빙 모델 하나로 한 기능 확인은 [평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)에 있고 품질 근거가 아니다. 검토 비교 후보 네 스위치의 봉인 짝 측정은 기록했고 기본값은 지금 동작 그대로다([A121](DECISIONS.md)).
-- **다음.** 버전을 자르고 릴리스한다(변경 기록과 문서가 main의 동작과 맞는지 확인한 뒤 버전 태그와 릴리스). 그 다음 작업은 아래 표에서 소유자가 정한다.
+- **끝난 것.** (v0.2.0에 들어 있다.) OpenCode 2.x 지원(주 버전별 실행 인자, 서비스가 확인한 실행 파일 사본 보관과 `codeye up --refresh-opencode`, [A120](DECISIONS.md))과 OpenCode 설정 파일의 1.x·2.x 형식에 등록한 모델 고르기(관리 화면의 목록, 모델 이름의 공백, `model_name_invalid`·`model_compatibility_unsupported`·`review_record_invalid`, [A122](DECISIONS.md))는 구현·병합했다. 자체 서빙 모델 하나로 한 기능 확인은 [평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)에 있고 품질 근거가 아니다. 검토 비교 후보 네 스위치의 봉인 짝 측정은 기록했고 기본값은 지금 동작 그대로다([A121](DECISIONS.md)).
+- **릴리스.** 위의 것을 포함한 변경은 v0.2.0(2026-12-07)으로 잘라 릴리스했다([변경 이력](../CHANGELOG.md), 이전 판에서 올릴 때는 [운영](OPERATIONS.md#v013에서-올릴-때)).
+- **다음.** 다음 작업은 아래 표에서 소유자가 정한다.
 - **열려 있는 것.** 아래 표와 절의 남은 부분이 그대로 열린 항목이다(비밀정보 검사의 한계, 직접 읽는 검증의 계보 불일치, 남은 중복 발견, 새 봉인 holdout 분할과 짝 측정, 실제 GitHub 확인, 폐쇄망·다중 노드 실기 확인 등). 이 목록에 더한 것:
   - 호출 기록은 입력·출력 토큰만 싣고, 공급자의 캐시 토큰은 relay 장부에만 있다. 캐시 토큰까지 싣는 호출 기록은 열린 개선이다.
   - 로컬 경로 등록은 서비스 계정이 실제로 읽을 수 있는 경로만 받는다([API](API.md#설치-정보), [보안](SECURITY.md#소스와-네트워크)). 사용자별 폴더 허가는 두지 않았고 이 한계는 그대로다.

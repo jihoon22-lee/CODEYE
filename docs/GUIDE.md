@@ -17,19 +17,19 @@ Ubuntu에서는 `sudo apt install postgresql`로 PostgreSQL을 설치할 수 있
 
 CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다. 압축을 이미 풀었다면 그 안의 `INSTALL.md`를 연다.
 
-| Linux CPU | CODEYE v0.1.3 | 검증 파일 |
+| Linux CPU | CODEYE v0.2.0 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.1.3/codeye-v0.1.3-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.1.3/codeye-v0.1.3-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.1.3/codeye-v0.1.3-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.1.3/codeye-v0.1.3-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz.sha256) |
 
 **이전 배포판을 사용 중이라면** 기존 설정과 상태 디렉터리에서 계속 실행한다. 백업, 배포 파일 교체와 DB 처리 순서는 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)를 따른다.
 
 처음 설치하는 x86-64 머신에서는 내려받은 폴더에서 다음과 같이 실행한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
 ```sh
-sha256sum -c codeye-v0.1.3-linux-amd64.tar.gz.sha256 &&
-  tar --keep-old-files -xzf codeye-v0.1.3-linux-amd64.tar.gz &&
-  cd codeye-v0.1.3-linux-amd64 &&
+sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
+  tar --keep-old-files -xzf codeye-v0.2.0-linux-amd64.tar.gz &&
+  cd codeye-v0.2.0-linux-amd64 &&
   sha256sum -c SHA256SUMS &&
   ./codeye up
 ```
