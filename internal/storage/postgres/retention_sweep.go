@@ -366,12 +366,11 @@ func (s *Store) RecordNodeSweep(ctx context.Context, node string, in NodeSweep) 
 const MaxSnapshotRelease = 200
 
 // ReleaseNodeSnapshots answers which of the node's snapshot copies (by
-// manifest digest) the agent may remove, and forgets that the node holds
-// them (snapshot_locations) in the same transaction, so no retry is pinned
-// to a copy that is about to go: such a retry acquires the source anew. A
-// copy a run that has not finished still needs (a queued retry on its own
-// snapshot, a running attempt) is kept. A digest the service does not know
-// is released (no run can name it).
+// manifest digest) the agent may remove, and forgets that the node holds them
+// (snapshot_locations) in the same transaction, so no retry is pinned to a
+// copy that is about to go. A copy an unfinished run still needs (a queued
+// retry on its own snapshot, a running attempt) is kept. A digest the service
+// does not know is released.
 func (s *Store) ReleaseNodeSnapshots(ctx context.Context, node string, digests []string) ([]string, error) {
 	if !validIDs(node) || len(digests) > MaxSnapshotRelease {
 		return nil, domain.ErrInvalid
@@ -423,9 +422,9 @@ func (s *Store) ReleaseNodeSnapshots(ctx context.Context, node string, digests [
 // FailUnheldPinnedRuns ends queued runs pinned to a snapshot that no
 // registered node holds any more (every location was released, reported
 // unavailable or belongs to a revoked node): no node could ever claim them,
-// so instead of waiting forever they fail with snapshot_unavailable and their
-// retry is a new run that acquires the source again. A node that only went
-// silent still holds its copy and is waited for. At most 100 runs per call.
+// so they fail with snapshot_unavailable and their retry is a new run that
+// acquires the source again. A node that only went silent still holds its
+// copy and is waited for. At most 100 runs per call.
 func (s *Store) FailUnheldPinnedRuns(ctx context.Context) (int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT r.id::text FROM runs r WHERE r.status='queued' AND r.snapshot_id IS NOT NULL
 		AND NOT EXISTS(SELECT 1 FROM snapshot_locations l JOIN nodes n ON n.id=l.node_id WHERE l.snapshot_id=r.snapshot_id AND n.revoked_at IS NULL)

@@ -26,13 +26,12 @@ type LoginEmail struct {
 
 // SetLoginEmail gives a login-link-only user an email and a password, the
 // same rules as registration: the normalized address must be unused
-// (ErrEmailTaken), the password must pass account.CheckPassword
-// (ErrInvalid), and the derivation takes one of the process's KDF slots
-// outside any transaction. In one transaction the row is locked and checked
-// to still have no identifier (ErrHasLoginIdentifier), the email and verifier
-// are stored, every other session of the user and every unused login link
-// end, and auth.login_email_set is written (without the address). This
-// session stays and is returned.
+// (ErrEmailTaken) and the password must pass account.CheckPassword
+// (ErrInvalid). The derivation takes a KDF slot outside any transaction. One
+// transaction then locks the row, checks it still has no identifier
+// (ErrHasLoginIdentifier), stores the email and verifier, ends every other
+// session and unused login link of the user, and writes auth.login_email_set
+// (without the address). This session stays and is returned.
 func (s *Store) SetLoginEmail(ctx context.Context, in LoginEmail) (Session, error) {
 	if !validIDs(in.SessionID, in.UserID) || len(in.Password) > 4*account.MaxPasswordLength || len(in.Email) > 1024 {
 		return Session{}, domain.ErrInvalid

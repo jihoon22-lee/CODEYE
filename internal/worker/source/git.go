@@ -142,12 +142,11 @@ var (
 )
 
 // runChange executes one step of the change context under step (a context
-// with the change context's own deadline, derived from the acquisition's
-// ctx) and its own size budget (over). A stop by either budget ends as
-// errChangeSize or errChangeTime when the stopped process group is
-// confirmed gone (processGroupGone), so the acquisition keeps its snapshot;
-// unconfirmed, or a stop of the acquisition itself (ctx), is
-// ErrRecoveryRequired as for every other git command.
+// with the change context's own deadline, derived from the acquisition's ctx)
+// and its own size budget (over). A stop by either budget ends as
+// errChangeSize or errChangeTime when the stopped process group is confirmed
+// gone (processGroupGone), so the acquisition keeps its snapshot; unconfirmed,
+// or a stop of the acquisition itself (ctx), is ErrRecoveryRequired.
 func (g gitRunner) runChange(ctx, step context.Context, over func() bool, input io.Reader, max int64, args ...string) ([]byte, error) {
 	o := g.exec(step, input, max, over, args...)
 	if o.sizeStop || o.ctxErr != nil || o.waitDelay {

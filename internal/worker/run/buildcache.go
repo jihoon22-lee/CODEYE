@@ -15,23 +15,22 @@ import (
 )
 
 // perTaskGoBuildCaches makes every Go analyzer task use empty caches in its
-// own scratch, as before the shared cache. Only the real-tool comparison
-// test sets it, to compare the shared cache with that behaviour.
+// own scratch. Only the real-tool comparison test sets it, as the baseline
+// for the shared cache.
 var perTaskGoBuildCaches = false
 
 // goBuildCache returns the source of the attempt's Go build and Staticcheck
 // cache (A105, docs/ANALYZERS.md#go-빌드-캐시) and the function that ends
 // its use once the attempt's tasks have finished (never nil). The cache is
-// opened when the first Go analyzer task asks for it, so an attempt
-// without a Go task neither marks the project cache used nor trims it.
+// opened when the first Go analyzer task asks for it, so an attempt without a
+// Go task neither marks the project cache used nor trims it.
 //
-// With the hello's go_build_cache_root and the job's project the cache is
-// the node's cache of the project for the configured go, Staticcheck and
-// errcheck; it stays after the attempt. Otherwise (the cache is switched
-// off, an older controller sends no project) it is one cache in the
-// attempt scratch, removed with it; so is it when the agent refused the
-// project cache (no room) or the project cache cannot be prepared (no
-// shared lock, a discard pending, an error), and the tasks then record why.
+// With the hello's go_build_cache_root and the job's project the cache is the
+// node's cache of the project for the configured go, Staticcheck and errcheck;
+// it stays after the attempt. Otherwise (the cache is switched off, the job
+// names no project, the agent refused the project cache for lack of room, or
+// it cannot be prepared: no shared lock, a discard pending, an error) it is
+// one cache in the attempt scratch, removed with it, and the tasks record why.
 func (w *worker) goBuildCache(a *attempt) (*analysis.BuildCacheSource, func()) {
 	if perTaskGoBuildCaches {
 		return nil, func() {}

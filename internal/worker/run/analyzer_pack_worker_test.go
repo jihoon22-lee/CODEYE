@@ -365,8 +365,7 @@ func TestAnalyzerPackWithRealStaticcheck(t *testing.T) {
 // static_analysis_gap:<ecosystem> and a not-run tool row, never
 // required_task_not_succeeded, verdict inconclusive. The gap case runs a
 // synthetic Go-only catalog (goOnlyCatalog) so it does not depend on which
-// packs this build has (Python has a pack, see
-// TestPythonSnapshotWithoutRuff). A snapshot with no supported language
+// packs this build has. A snapshot with no supported language
 // source plans no code analyzer task in the production catalog, only the
 // secrets task over its documents: the report is partial with
 // static_analysis_not_planned.

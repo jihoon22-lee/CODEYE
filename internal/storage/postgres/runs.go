@@ -448,12 +448,11 @@ const (
 // (POST /runs/{id}/retry). A failed or cancelled run whose snapshot a node
 // still holds, with every attempt cleaned up, is queued again on that
 // snapshot (Retry). Any other failed, cancelled, partial, completed or
-// skipped run gets a new run with the same request: it acquires the source
-// anew, which is what a failed acquisition (an unreachable repository) or a
-// partial analysis after installing a tool needs. The new run is a manual
-// one, so a skipped run's retry analyses even if nothing changed (A97). Repeating the call for the same
-// run version returns the same new run. A run that has not finished, or that
-// needs recovery, is ErrConflict. Both ways record run.requested.
+// skipped run gets a new run with the same request that acquires the source
+// anew. The new run is a manual one, so a skipped run's retry analyses even if
+// nothing changed (A97). Repeating the call for the same run version returns
+// the same new run. A run that has not finished, or that needs recovery, is
+// ErrConflict. Both ways record run.requested.
 func (s *Store) RetryRun(ctx context.Context, actor, id string) (Run, string, error) {
 	if !validIDs(actor, id) {
 		return Run{}, "", domain.ErrInvalid

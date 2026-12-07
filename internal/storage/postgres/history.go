@@ -333,13 +333,12 @@ func loadSide(ctx context.Context, tx pgx.Tx, run string, revision int) (Compari
 
 // defaultBaselineSQL selects the default baseline of the run whose ID is the
 // SQL expression cur: the newest earlier run of the same project with the
-// same source variant (the run's project-revision source: Git
-// repository+branch or root+path), the same profile and scope, the same pull
-// request (or none on both sides: a branch run never compares with a
-// pull-request run), and a completed or partial report written with fp2
-// fingerprints; its newest such revision. The columns are run ID, revision,
-// report status and builder version. The comparison and the project trend
-// share this one definition.
+// same source variant (Git repository+branch or root+path), profile and scope,
+// and the same pull request (or none on both sides, so a branch run never
+// compares with a pull-request run), whose report is completed or partial with
+// fp2 fingerprints; its newest such revision. The columns are run ID,
+// revision, report status and builder version. The comparison and the project
+// trend share this one definition.
 func defaultBaselineSQL(cur string) string {
 	return `SELECT b.id::text, p.revision, p.status, p.builder_version FROM runs c
 		JOIN project_revisions cr ON cr.project_id=c.project_id AND cr.revision=c.project_revision

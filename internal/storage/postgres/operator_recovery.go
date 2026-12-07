@@ -14,9 +14,9 @@ import (
 // (docs/EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길, decision A110): one
 // attempt_operator_recoveries row per confirmed attempt, written by
 // ConfirmRecovery in the transaction that releases the attempt. The row names
-// the node, worker and lease epoch that ran the attempt. The node learns it
-// in a heartbeat response and answers in a later heartbeat request; the row
-// keeps the answer. Nothing here changes attempts.cleanup_state.
+// the node, worker and lease epoch that ran the attempt; the node learns it in
+// a heartbeat response and answers in a later request, and the row keeps the
+// answer. Nothing here changes attempts.cleanup_state.
 
 // recoveryRecheck is how long a node's "processes alive" or "unverifiable"
 // answer stands before the confirmation is offered again.

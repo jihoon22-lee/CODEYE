@@ -105,9 +105,9 @@ func TestGoBuildCacheAttemptScope(t *testing.T) {
 // the source directory CODEYE_TEST_GOCACHE_SOURCE with the tools of
 // CODEYE_TEST_SLOTS_TOOLS and the module cache CODEYE_TEST_SLOTS_GOMODCACHE
 // is analysed CODEYE_TEST_SLOTS_REPEAT times (default 1) with empty caches
-// per task (the behaviour before the shared cache), with one cache for the
-// attempt (no project), and twice with the project cache (cold, then
-// warm); then, after the edits of CODEYE_TEST_GOCACHE_CHANGE (a JSON list
+// per task (the baseline), with one cache for the attempt (no project), and
+// twice with the project cache (cold, then warm); then, after the edits of
+// CODEYE_TEST_GOCACHE_CHANGE (a JSON list
 // of [file, old, new]), with empty caches per task and with the warm
 // project cache. Every report and envelope must equal the per-task run of
 // the same source; walls are logged. CODEYE_TEST_SLOTS sets the analyzer
