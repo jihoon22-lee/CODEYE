@@ -629,7 +629,7 @@ func (m *ResolvedModel) ProbeFingerprint() string {
 	}
 	// The probe sends the model-wide effort, and a role model is another
 	// model behind the same credential: a change of either asks for a new
-	// probe. Without them the fingerprint is what earlier probes recorded.
+	// probe.
 	if m.Effort != "" {
 		parts = append(parts, "effort="+m.Effort)
 	}

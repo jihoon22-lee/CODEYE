@@ -127,10 +127,10 @@ type Database struct {
 type SourceRoot struct {
 	Label string `json:"label"`
 	Path  string `json:"path"`
-	// RepositoryCode and ModelReview are accepted for older configurations
-	// and have no effect: in the service every project carries its own
-	// choices (run build scripts, send source to the model; both on unless
-	// the project turns them off).
+	// RepositoryCode and ModelReview are accepted so existing files still
+	// load, and have no effect: every project carries its own choices (run
+	// build scripts, send source to the model; both on unless the project
+	// turns them off).
 	RepositoryCode bool  `json:"repository_code,omitempty"`
 	ModelReview    *bool `json:"model_review,omitempty"`
 	// Implicit marks the $HOME root that the service adds when no
@@ -267,21 +267,21 @@ type Model struct {
 	// model, effort, output cap and call time limit of single review roles
 	// (codeye agent --model-effort, --model-roles;
 	// docs/REVIEW.md#역할별-모델-설정). Both empty: no effort is sent and every
-	// role uses the settings above, the requests of before these fields.
+	// role uses the settings above.
 	Effort string                          `json:"effort,omitempty"`
 	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
 	// Explore turns the read-only exploration of the exploring roles on
 	// (codeye agent --model-explore; a role's roles.<role>.explore decides
 	// for that role) and ExploreBudget bounds each exploring call (codeye
 	// agent --model-explore-budget; docs/REVIEW.md#모델-직접-읽기). Both
-	// absent: no call explores, the requests of before these fields.
+	// absent: no call explores.
 	Explore       bool            `json:"explore,omitempty"`
 	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
 	// The review's comparison options (codeye agent
 	// --model-investigation-split, --model-investigation-perspectives,
 	// --model-repository-map, --model-review-supplements;
-	// docs/REVIEW.md#조사-분리와-보충-후보). All absent: every request is the
-	// one before these fields.
+	// docs/REVIEW.md#조사-분리와-보충-후보). All absent: no comparison option
+	// applies.
 	InvestigationSplit        bool `json:"investigation_split,omitempty"`
 	InvestigationPerspectives bool `json:"investigation_perspectives,omitempty"`
 	RepositoryMap             bool `json:"repository_map,omitempty"`
@@ -331,7 +331,6 @@ func (q Quota) Limit(area string) int64 {
 	return 0
 }
 
-// Stop bounds `codeye stop`.
 // Retention configures the periodic retention sweeps
 // (docs/OPERATIONS.md#보존-정리): mode off, report (count what apply would
 // remove and remove nothing; the default) or apply, the period in hours and
@@ -364,8 +363,7 @@ func (r Retention) Effective() Retention {
 }
 
 // Args are the --retention-* flags for `codeye serve` and the agent; none
-// when every value is the default, so a configuration without a retention
-// section starts the same command lines as before.
+// when every value is the default.
 func (r Retention) Args() []string {
 	e, d := r.Effective(), Retention{}.Effective()
 	var out []string
@@ -381,6 +379,7 @@ func (r Retention) Args() []string {
 	return out
 }
 
+// Stop bounds `codeye stop`.
 type Stop struct {
 	// DrainTimeoutSeconds: how long running work may finish after the drain
 	// request before it is cancelled (default 300).

@@ -24,6 +24,12 @@ before a breakpoint of this one, counts as `cache_read_input_tokens`, the rest u
 `cache_creation_input_tokens`, what follows as `input_tokens`, all at four
 bytes a token of the blocks' canonical JSON. A request without one keeps the
 usage it had (no cache tokens).
+`POST /v1/chat/completions` (also `/chat/completions`) stands in for a self-served
+OpenAI-compatible server: the reply carries `reasoning_content`, a tool call is
+`tool_calls` with `finish_reason: "tool_calls"` (the step is the number of `tool`
+messages the request holds), a stream ends with `data: [DONE]`, and a client whose
+`User-Agent` starts with `python` is answered 403. `--mode unavailable` answers
+every API 503, as a server in maintenance does.
 `--dump` writes each payload as received, and its request headers beside it
 (`NNNN.headers`, without the credential headers); `payload_messages` reads
 the messages of either shape. Replies satisfy the relay's settlement rules (model
@@ -796,6 +802,10 @@ def tool_results(payload: dict) -> list[str]:
                 out.append(value if isinstance(value, str) else content_text(value))
         return out
     for m in payload.get("messages") or []:
+        if isinstance(m, dict) and m.get("role") == "tool":
+            # Chat completions: one message per tool result.
+            out.append(m["content"] if isinstance(m.get("content"), str) else content_text(m.get("content")))
+            continue
         if not isinstance(m, dict) or not isinstance(m.get("content"), list):
             continue
         for block in m["content"]:
@@ -928,6 +938,9 @@ class FakeUpstream:
                  tools: str | None = None):
         self.mode = mode
         self.tools = tools
+        # When set, a chat completions request without this bearer token is
+        # answered 401 (a test of the key a client sends).
+        self.expect_bearer: str | None = None
         self.leads = leads
         self.shape = shape
         self.integrity = integrity
@@ -957,6 +970,28 @@ class FakeUpstream:
         finally:
             with self.lock:
                 self.in_flight -= 1
+
+    def _chat_reply(self, payload: dict, number: int, call: dict | None, text: str, input_bytes: int, cap: int) -> tuple[int, dict]:
+        """A chat completions reply: reasoning_content beside the content, a tool
+        call as tool_calls with finish_reason tool_calls (the shape of an
+        OpenAI-compatible server). The `capped` mode stops mid-answer with
+        finish_reason length."""
+        if self.mode == "capped":
+            usage_in, usage_out, text, finish = max(1, input_bytes // 4), cap, text[:len(text) // 2], "length"
+        elif self.mode == "expensive":
+            usage_in, usage_out, finish = input_bytes, cap, "tool_calls" if call else "stop"
+        else:
+            usage_in, usage_out = max(1, input_bytes // 4), min(cap, max(1, len(text) // 4))
+            finish = "tool_calls" if call else "stop"
+        reasoning = "fake reasoning"
+        message = {"role": "assistant", "content": None if call else text, "reasoning_content": reasoning}
+        if call:
+            message["tool_calls"] = [{"id": f"call_fake_{number}", "type": "function",
+                                      "function": {"name": call["name"], "arguments": json.dumps(call["arguments"])}}]
+        return 200, {"id": f"chatcmpl-fake-{number}", "object": "chat.completion", "created": 0,
+                     "model": str(payload.get("model", "")), "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+                     "usage": {"prompt_tokens": usage_in, "completion_tokens": usage_out, "total_tokens": usage_in + usage_out,
+                               "completion_tokens_details": {"reasoning_tokens": min(usage_out, 1)}}}
 
     def cache_usage(self, payload: dict) -> tuple[int, int, int]:
         """(input, cache write, cache read) tokens of a Messages payload with
@@ -994,6 +1029,9 @@ class FakeUpstream:
         if wait > 0:
             time.sleep(wait)
         messages_api = api == "messages"
+        if self.mode == "unavailable":
+            # A server in maintenance.
+            return 503, {"error": {"message": "fake: service unavailable", "type": "server_error", "code": "unavailable"}}
         if self.mode == "fail":
             if messages_api:
                 return 500, {"type": "error", "error": {"type": "api_error", "message": "fake failure"}}
@@ -1015,6 +1053,9 @@ class FakeUpstream:
         else:
             role, text = reply_text(payload, self.echo, self.shape, self.integrity, self.leads)
         input_bytes = sum(len(m["content"].encode()) for m in payload_messages(payload))
+        if api == "chat":
+            cap = int(payload.get("max_completion_tokens") or payload.get("max_tokens") or 1)
+            return self._chat_reply(payload, number, call, text, input_bytes, cap)
         cap = int(payload.get("max_tokens" if messages_api else "max_output_tokens") or 1)
         if self.mode == "expensive":
             usage_in, usage_out = input_bytes, cap  # the relay's bounds: input bytes and the output cap
@@ -1133,6 +1174,35 @@ def message_events(body: dict) -> bytes:
     return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
 
 
+def chat_events(body: dict, include_usage: bool) -> bytes:
+    """The chat completions stream of a completed reply: a role chunk, the
+    reasoning, the content or the tool call, the finish chunk, optionally the
+    usage chunk and [DONE]."""
+    choice = body["choices"][0]
+    message = choice["message"]
+
+    def chunk(delta, finish=None, usage=None):
+        data = {"id": body["id"], "object": "chat.completion.chunk", "created": body["created"], "model": body["model"],
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}] if delta is not None else []}
+        if usage is not None:
+            data["usage"] = usage
+        return "data: " + json.dumps(data) + "\n\n"
+
+    out = [chunk({"role": "assistant", "content": ""}), chunk({"reasoning_content": message["reasoning_content"]})]
+    if message.get("tool_calls"):
+        call = message["tool_calls"][0]
+        out.append(chunk({"tool_calls": [{"index": 0, "id": call["id"], "type": "function",
+                                          "function": {"name": call["function"]["name"], "arguments": ""}}]}))
+        out.append(chunk({"tool_calls": [{"index": 0, "function": {"arguments": call["function"]["arguments"]}}]}))
+    else:
+        out.append(chunk({"content": message["content"]}))
+    out.append(chunk({}, choice["finish_reason"]))
+    if include_usage:
+        out.append(chunk(None, usage=body["usage"]))
+    out.append("data: [DONE]\n\n")
+    return "".join(out).encode()
+
+
 def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPServer:
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -1141,7 +1211,8 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
         def do_POST(self):
             # OpenCode 2.x asks Anthropic for /v1/messages?beta=true; the query names no other API.
             path, _, query = self.path.partition("?")
-            api = {"/v1/responses": "responses", "/v1/messages": "messages"}.get(path)
+            api = {"/v1/responses": "responses", "/v1/messages": "messages",
+                   "/v1/chat/completions": "chat", "/chat/completions": "chat"}.get(path)
             if query not in ("", "beta=true"):
                 api = None
             if self.client_address[0] != "127.0.0.1" or api is None:
@@ -1153,10 +1224,21 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
             except ValueError:
                 self.send_error(400)
                 return
+            if api == "chat":
+                # A self-served server: it turns the default Python client name away
+                # and, when the fake was told a key, a request without it.
+                if str(self.headers.get("User-Agent", "")).lower().startswith("python"):
+                    self.send_error(403)
+                    return
+                if fake.expect_bearer is not None and self.headers.get("Authorization") != "Bearer " + fake.expect_bearer:
+                    self.send_error(401)
+                    return
             status, body = fake.respond(payload, api, dict(self.headers.items()))
             stream = status == 200 and payload.get("stream") is True
             if stream:
-                data = message_events(body) if api == "messages" else sse_events(body)
+                options = payload.get("stream_options")
+                data = chat_events(body, isinstance(options, dict) and options.get("include_usage") is True) if api == "chat" \
+                    else message_events(body) if api == "messages" else sse_events(body)
             else:
                 data = json.dumps(body).encode()
             self.send_response(status)
@@ -1173,7 +1255,7 @@ def make_server(fake: FakeUpstream, port: int = 0) -> http.server.ThreadingHTTPS
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ready-file", required=True, type=Path, help="fresh path; receives {\"port\": N}")
-    parser.add_argument("--mode", choices=("normal", "expensive", "fail", "unauthorized", "capped"), default="normal")
+    parser.add_argument("--mode", choices=("normal", "expensive", "fail", "unauthorized", "capped", "unavailable"), default="normal")
     parser.add_argument("--dump", type=Path, help="write every received payload here (dry-run analysis only)")
     parser.add_argument("--echo-text", help="append this operator text to investigate candidate titles")
     parser.add_argument("--leads", nargs="?", const="qualified", choices=("qualified", "project"), default=None, metavar="MODE",

@@ -35,14 +35,12 @@ import (
 // that is in place; files the record does not name are removed by the next
 // TakeOpenCodeCopy or TidyOpenCodeCopies.
 //
-// The directories are the service account's alone (0700) and stay writable
-// by it, so that the state directory can be removed and restored as a whole.
-// The calls run as that account: the file's mode stops an update that writes
-// into the file, not a process of that account that sets out to replace it.
-// What catches a replacement is the check whenever the model is resolved
-// (up, start, model probe, the administrator's OpenCode view, and each
-// attempt of a worker that up or start launched): the copy's SHA-256
-// against the record.
+// The file's mode stops an update that writes into the copy, not a process of
+// the service account that replaces it. A replacement is caught by comparing
+// the copy's SHA-256 with the record whenever the model is resolved (up,
+// start, model probe, the administrator's OpenCode view, and each attempt of
+// a worker that up or start launched). The directories (0700) stay writable
+// so the state directory can be removed and restored as a whole.
 
 // OpenCodeCopyStatus values.
 const (
@@ -257,18 +255,17 @@ func launcherScript(path string) (bool, error) {
 const whyLauncher = "the source is a launcher script, not the OpenCode executable; copying it pins nothing"
 
 // TakeOpenCodeCopy copies source into the state directory when it answers
-// --version with an OpenCode release. The new copy is written under a
-// temporary name and must have the source's digest, not be a launcher
-// script, and answer the same release there; only then is it moved to its
-// own directory and the record (written by rename) switched to it. The copy
-// the record named before is removed after that. Nothing is downloaded.
+// --version with an OpenCode release. The copy is written under a temporary
+// name and must have the source's digest, not be a launcher script, and
+// answer the same release; only then is it moved to its own directory and the
+// record switched to it. The copy the record named before is removed
+// afterwards. Nothing is downloaded.
 //
-// On a failure the record and the copy it names stay as they are and the
-// error is returned (a kept copy is returned with it, so a failed refresh
-// does not read as success). Without a kept copy, a record of status failed
-// is written so that calls go to the source with LimOpenCodeCopyUnused. A
-// record that cannot be written leaves no new copy behind
-// (ErrOpenCodeCopyNotRecorded).
+// On failure the record and the copy it names stay as they are, and the error
+// is returned together with the kept copy so a failed refresh does not read as
+// success. Without a kept copy, a record of status failed is written so calls
+// go to the source with LimOpenCodeCopyUnused. If the record cannot be
+// written, no new copy is left behind (ErrOpenCodeCopyNotRecorded).
 func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCopy, error) {
 	TidyOpenCodeCopies(l)
 	prev, _ := ReadOpenCodeCopy(l)
@@ -471,11 +468,10 @@ type OpenCodeCopyUse struct {
 }
 
 // UseOpenCodeCopy decides the executable for a configured source. Without a
-// record (no copy was taken yet: an install before the copy existed, one
-// that `up`/`start` has not prepared, or a first copy whose record could not
-// be written) the source runs and is Unused: whenever calls run the source
-// instead of a copy they carry the limitation. Without a state directory
-// (not an installation) the source runs as it is.
+// record (no copy was taken yet: `up`/`start` has not prepared one, or the
+// first copy's record could not be written) the source runs and is Unused:
+// whenever calls run the source instead of a copy they carry the limitation.
+// Without a state directory (not an installation) the source runs as it is.
 func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 	use := OpenCodeCopyUse{Executable: source}
 	if l.Root == "" {
@@ -511,7 +507,7 @@ func UseOpenCodeCopy(l Layout, source string) OpenCodeCopyUse {
 		case sum != rec.SHA256:
 			use.Unused, use.Why = true, "the kept copy no longer matches its recorded SHA-256"+sourceChangedSince(rec)
 		default:
-			// A copy kept before launcher scripts were refused.
+			// A kept copy that is a launcher script pins nothing.
 			if script, _ := launcherScript(rec.Path); script {
 				use.Unused, use.Why = true, whyLauncher
 				break
