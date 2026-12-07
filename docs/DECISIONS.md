@@ -55,9 +55,25 @@
 
 ## 소스와 실행
 
-**A16 — 소스 보존 경계.** (기록 2026-11-18) source root는 열린 디렉터리 핸들에서 하위 경로를 해석하고 플랫폼 data root는 전체 승인 source root 밖에 둔다. Git은 승인 HTTPS 또는 명시적 local root에서 plumbing 명령으로 객체를 읽는다. canonical manifest 전체 bytes의 hash로 limitations·시각·branch까지 묶으며 retained retry에서 원본을 재확보하지 않는다. fetch disk 감시는 soft limit이고 timeout은 recovery_required로 격리한다. private Git credential/CA profile과 snapshot의 노드 간 이동은 후속이다. [아키텍처](ARCHITECTURE.md)의 소스 확보와 스냅샷을 따른다.
+**A16 — 소스 보존 경계.** (기록 2026-11-18) source root는 열린 디렉터리 핸들에서 하위 경로를 해석하고 플랫폼 data root는 승인 source root 전체의 밖에 둔다. Git은 승인 HTTPS 또는 명시적 local root에서 plumbing 명령으로만 객체를 읽는다. 스냅샷 입력 digest는 `manifest.json` 전체 bytes의 hash로 정한다.
 
-**A17 — 종료 관측과 실행 경계.** (기록 2026-11-18) NativeExecutor는 argv/cwd/env와 실행 outcome·cleanup을 분리한다. Linux는 leader PID를 reap 전까지 유지해 group signal의 PID 재사용 위험을 줄이고, /proc 관측 실패에도 알려진 그룹을 종료하되 cleanup을 uncertain으로 남긴다. Windows는 suspended 생성 후 Job에 연결한 뒤 resume한다. OnStarted는 제한시간이 적용되는 사후 알림이며 callback 실패가 이미 실행된 코드의 부재를 의미하지 않는다. 경로 검증·env 제거는 OS sandbox가 아니고 CPU/메모리 한도는 advisory다. [실행](EXECUTION.md)을 따른다.
+- 근거:
+  - 경로 검증은 친절한 오류용일 뿐이어서 실제 열기를 같은 핸들 안에서 다시 한다. 검증 뒤의 symlink 교체도 root 밖으로 나가지 못한다.
+  - digest가 limitations·시각·branch까지 묶으므로 보존한 스냅샷의 재시도는 원본을 다시 확보하지 않고 같은 digest를 유지한다.
+- 한계:
+  - fetch 용량 감시는 polling 기반 soft limit이다. timeout·취소·용량 중지는 정리 완료를 확정하지 않고 `recovery_required`로 격리한다.
+  - 노드별 private Git credential·CA profile과 스냅샷의 노드 간 이동은 구현하지 않았다.
+- 자세한 동작: [아키텍처](ARCHITECTURE.md#소스-확보와-스냅샷)
+
+**A17 — 종료 관측과 실행 경계.** (기록 2026-11-18) NativeExecutor는 argv·cwd·env로 실행하고, 실행 결과(outcome)와 정리(cleanup) 결과를 따로 기록한다. 정리를 확인하지 못하면 `uncertain`으로 남긴다.
+
+- 근거:
+  - Linux는 leader PID를 reap하기 전까지 유지해 group 신호의 PID 재사용 위험을 줄인다. `/proc` 관측이 실패해도 알려진 group은 종료하되 정리는 `uncertain`이다.
+  - Windows는 suspended로 만들고 Job에 연결한 뒤 resume하므로 Job 밖에서 자식이 생기지 않는다.
+  - `OnStarted`는 제한시간이 적용되는 사후 알림이다. callback 실패가 이미 실행된 코드의 부재를 뜻하지 않으므로 워커는 job을 넘기기 전에 journal에 적는다.
+- 한계:
+  - 경로 검증과 env 제거는 OS sandbox가 아니다. CPU·메모리 한도는 advisory다.
+- 자세한 동작: [실행](EXECUTION.md#native-실행기)
 
 **A89 — 한 attempt 안의 읽기 전용 분석기는 분석기 슬롯 안에서 함께 실행하고, 그 밖의 task는 계획 위치에서 혼자 실행한다.** (기록 2026-12-02) REQ-018, NFR-009와 TC-440~443에 대해 다음을 확정한다.
 
