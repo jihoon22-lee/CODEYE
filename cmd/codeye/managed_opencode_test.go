@@ -146,6 +146,18 @@ func TestManagedOpenCodeListsRegisteredModels(t *testing.T) {
 	if outside.ModelsFile != "opencode.json" || len(outside.Models) != 1 {
 		t.Fatalf("a default file outside the home: %#v", outside)
 	}
+	// A home written with a trailing separator still contains its files, and
+	// the file outside it is still shown by its base name only.
+	inside := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
+	var slashHome, slashOutside httpapi.OpenCodeSettings
+	registeredModels(&slashHome, instance.ModelEnv{Home: home + string(filepath.Separator), ConfigFile: inside})
+	if slashHome.ModelsFile != "~/.config/opencode/opencode.jsonc" || len(slashHome.Models) != 1 {
+		t.Fatalf("a home with a trailing separator: %#v", slashHome)
+	}
+	registeredModels(&slashOutside, instance.ModelEnv{Home: home + string(filepath.Separator), ConfigFile: filepath.Join(elsewhere, "opencode", "opencode.json")})
+	if slashOutside.ModelsFile != "opencode.json" {
+		t.Fatalf("a file outside a home with a trailing separator: %#v", slashOutside)
+	}
 	// A file that registers models and names no default is saved without a model.
 	selected := filepath.Join(home, "registered.json")
 	write(selected, registered)
