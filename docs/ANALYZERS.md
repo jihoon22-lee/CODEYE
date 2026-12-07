@@ -1847,7 +1847,12 @@ tsc:    <node> <tsc> --noEmit --pretty false --incremental false --composite fal
 
 ### 저장소 코드와 tsconfig 검사
 
-- **ESLint 설정.** 저장소 `eslint.config.*`·`.eslintrc.*`는 실행 가능한 JS이므로 `--no-config-lookup -c <관리 설정>`으로 읽지 않는다. 관리 설정은 `@eslint/js`·`typescript-eslint`를 eslint와 같은 도구 `node_modules`의 절대 진입 경로로 `require`하고 저장소 `node_modules`에서 plugin·parser를 찾지 않는다. `repository_config=overridden`과 `repository_eslint_config_not_loaded`를 기록한다. 저장소 설정을 따르는 실행은 구현하지 않았으므로 저장소가 정한 규칙·plugin 결과는 보이지 않는다. `.eslintignore`는 eslint 10이 읽지 않으며 `eslintignore_unsupported`로 남긴다. `package.json`의 `eslintConfig`는 flat config가 읽지 않고, cwd의 `eslint-suppressions.json`은 관리 경로가 대신한다.
+- **ESLint 설정.** 저장소 `eslint.config.*`·`.eslintrc.*`는 실행 가능한 JS이므로 `--no-config-lookup -c <관리 설정>`으로 읽지 않는다.
+  - 관리 설정은 `@eslint/js`·`typescript-eslint`를 eslint와 같은 도구 `node_modules`의 절대 진입 경로로 `require`하고 저장소 `node_modules`에서 plugin·parser를 찾지 않는다.
+  - `repository_config=overridden`과 `repository_eslint_config_not_loaded`를 기록한다.
+  - 저장소 설정을 따르는 실행은 구현하지 않았으므로 저장소가 정한 규칙·plugin 결과는 보이지 않는다.
+  - `.eslintignore`는 eslint 10이 읽지 않으며 `eslintignore_unsupported`로 남긴다.
+  - `package.json`의 `eslintConfig`는 flat config가 읽지 않고, cwd의 `eslint-suppressions.json`은 관리 경로가 대신한다.
 - **tsc.** `tsconfig.json`은 JSONC 데이터로 읽는다. tsc와 typescript-eslint `parserOptions.project` 프로그램은 tsconfig 언어 서비스 `plugins`를 읽지 않는다. `NODE_ENV`는 넘기지 않는다.
 - **TS type-aware.** 관리 설정의 `project`는 `./tsconfig.json`, `tsconfigRootDir`는 모듈 디렉터리다. 절대 작업 경로의 `(`·`[`·`*`를 typescript-eslint가 glob으로 확장하므로 상대 경로를 쓴다. projectService 방식은 쓰지 않는다.
 - **관리 JS 타입 보강.** `tsconfig.json`이 없는 모듈에서 범위 내 일반 `.js`·`.jsx`·`.mjs`·`.cjs` 파일만 스냅샷 해시와 대조해 별도 임시 디렉터리에 복제한다. 링크, 벤더·생성·예제 경로, 최소화 파일과 ESLint 설정 파일을 입력으로 받지 않는다. 선택한 파일과 운영자가 설치한 TypeScript의 ES2022·DOM 표준 타입 파일만 읽는 컴파일러를 사용한다. 모듈 import·파일 경로와 패키지에 대한 타입 참조·`@types`·프로젝트 설정은 해석하지 않는다. 관찰 문서에 `type_analysis=isolated_javascript_primitive_rejections`를 기록하고, 보고서에서 규칙 팩·표준 타입 가정·검사 한계를 확인할 수 있다.
@@ -1866,7 +1871,16 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 해석되지 않는 모듈·타입은 coverage 공백이며 결함이나 clean으로 세지 않는다. 공백 코드는 `jsts.GapCodes`(TS2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026)다.
 
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
-- type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다. 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다. ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다. TypeScript 검사기는 일부 오류(예: `react/jsx-runtime`이 없다는 TS2875)를 처음 검사한 파일에 한 번만 붙인다. 그래서 규칙은 program을 처음 만났을 때, 다른 규칙이 검사기에 묻기 전에, 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다. 그 뒤에 program의 진단을 모은다. 이후 파일마다 그 기록을 보고한다. program 진단은 검사할 파일 중 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙는다. 공백이나 설정 오류가 있으면 모든 진단을 보류한다(`diagnostics_withheld_incomplete_types`). tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
+- type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
+  - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
+    - ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다.
+    - TypeScript 검사기는 일부 오류(예: `react/jsx-runtime`이 없다는 TS2875)를 처음 검사한 파일에 한 번만 붙인다.
+  - 그래서 규칙은 program을 처음 만났을 때, 다른 규칙이 검사기에 묻기 전에, 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다.
+    - 그 뒤에 program의 진단을 모은다.
+    - 이후 파일마다 그 기록을 보고한다.
+  - program 진단은 검사할 파일 중 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙는다.
+  - 공백이나 설정 오류가 있으면 모든 진단을 보류한다(`diagnostics_withheld_incomplete_types`).
+  - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
 - 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 import(자기 패키지의 `..`·`dist`)나 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).
@@ -1958,11 +1972,26 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 
 ### 링커와 `--toolchain-path`
 
-rustc는 build script와 proc macro를 링크하려고 `cc`를 PATH에서 찾는다. 분석기 생성 시 한 번 `--toolchain-path`의 절대 디렉터리에서 실행 가능한 `cc`를 찾아 그 절대 경로를 host linker 변수로 준다. build script는 링크된 뒤 실행되면서 다시 C 도구를 이름으로 찾는다(`cc` crate는 `cc`·`ar`를, 어셈블러가 필요하면 `as`를 부른다). 그래서 cargo check·clippy·rustdoc의 자식 PATH는 toolchain 디렉터리 뒤에 `--toolchain-path`의 디렉터리를 붙이고 `build_scripts_used_toolchain_path`를 남긴다([도구 경로](#도구-경로)). 이 PATH가 없으면 C 코드를 빌드하는 build script가 있는 crate가 모두 `build_script_failed`였다. 찾지 못하면 링크가 필요한 작업만 `failed`/`linker_unavailable`(configuration_error)이고 build script·proc macro가 없는 crate는 그대로 분석된다. 사용하면 `linker_from_toolchain_path`를 남긴다. 이 `cc`는 버전을 식별하지 않는다. Windows는 이 조회를 하지 않으므로 build script가 있는 crate는 `linker_unavailable`일 수 있다.
+- rustc는 build script와 proc macro를 링크하려고 `cc`를 PATH에서 찾는다.
+- 분석기 생성 시 한 번 `--toolchain-path`의 절대 디렉터리에서 실행 가능한 `cc`를 찾아 그 절대 경로를 host linker 변수로 준다.
+- build script는 링크된 뒤 실행되면서 다시 C 도구를 이름으로 찾는다(`cc` crate는 `cc`·`ar`를, 어셈블러가 필요하면 `as`를 부른다).
+  - 그래서 cargo check·clippy·rustdoc의 자식 PATH는 toolchain 디렉터리 뒤에 `--toolchain-path`의 디렉터리를 붙이고 `build_scripts_used_toolchain_path`를 남긴다([도구 경로](#도구-경로)).
+  - 이 PATH가 없으면 C 코드를 빌드하는 build script가 있는 crate가 모두 `build_script_failed`였다.
+- 찾지 못하면 링크가 필요한 작업만 `failed`/`linker_unavailable`(configuration_error)이고 build script·proc macro가 없는 crate는 그대로 분석된다.
+- 사용하면 `linker_from_toolchain_path`를 남긴다.
+- 이 `cc`는 버전을 식별하지 않는다.
+- Windows는 이 조회를 하지 않으므로 build script가 있는 crate는 `linker_unavailable`일 수 있다.
 
 ### 오프라인 의존성
 
-의존성 받기가 없으면 `CARGO_HOME`은 scratch의 빈 디렉터리이고 cargo는 오프라인에서도 여기에 캐시를 쓴다. 운영자 레지스트리 캐시를 주는 방식은 없다. 의존성은 (1) 경로 의존성, (2) 저장소가 `cargo vendor`로 둔 소스와 그 source replacement 설정(`[source.crates-io] replace-with`)으로만 구한다. `deps.rust`가 받았으면 그 `CARGO_HOME`을 쓴다([Rust 의존성 받기](#rust-의존성-받기)). 스냅샷 안 디렉터리로의 source replacement는 자료로 허용한다. 저장소의 `[registries]`·`[net]`·`[http]`가 네트워크를 가리켜도 `--offline`과 `CARGO_NET_OFFLINE=true`가 막는다. 레지스트리 의존성의 소스가 없으면 `dependency_unavailable`이고 아무것도 내려받지 않는다. 받은 crate가 없을 때 `offline_scratch_cargo_home`을 남긴다.
+- 의존성 받기가 없으면 `CARGO_HOME`은 scratch의 빈 디렉터리이고 cargo는 오프라인에서도 여기에 캐시를 쓴다.
+- 운영자 레지스트리 캐시를 주는 방식은 없다.
+- 의존성은 (1) 경로 의존성, (2) 저장소가 `cargo vendor`로 둔 소스와 그 source replacement 설정(`[source.crates-io] replace-with`)으로만 구한다.
+- `deps.rust`가 받았으면 그 `CARGO_HOME`을 쓴다([Rust 의존성 받기](#rust-의존성-받기)).
+- 스냅샷 안 디렉터리로의 source replacement는 자료로 허용한다.
+- 저장소의 `[registries]`·`[net]`·`[http]`가 네트워크를 가리켜도 `--offline`과 `CARGO_NET_OFFLINE=true`가 막는다.
+- 레지스트리 의존성의 소스가 없으면 `dependency_unavailable`이고 아무것도 내려받지 않는다.
+- 받은 crate가 없을 때 `offline_scratch_cargo_home`을 남긴다.
 
 ### Rust 계획
 
@@ -1980,7 +2009,17 @@ cargo-clippy clippy --offline --locked --message-format=json --workspace --all-t
 
 - 실행 순서는 `rustc.version`(`rustc -vV`) → `cargo.version` → (clippy: `clippy.version`) → `cargo.check` 또는 `clippy.check`다(아래 재실행이 있으면 그 뒤 `cargo.check.targets`·`clippy.check.targets`). 모듈 `Cargo.toml`은 실행 전에 manifest SHA-256과 대조한다.
 - `--all-targets`는 라이브러리, 바이너리, 통합 시험, 예제, 벤치, 단위 시험 하니스를 모두 검사한다. 개발 의존성도 오프라인으로 구해져야 한다. 같은 소스가 두 번 컴파일되어 같은 진단이 두 번 나오므로 코드·수준·위치·메시지가 같은 진단은 합치고 `duplicate_diagnostics_merged`를 남긴다.
-- **시험·벤치·예제 대상만 컴파일되지 않으면 그 종류를 빼고 다시 실행한다.** 첫 실행이 exit 101로 끝났고, stdout을 끝까지 읽었고, lint가 아닌 컴파일 오류가 모두 대상 종류 `test`·`bench`·`example`인 대상에서 났고, stderr가 의존성·lockfile·linker·build script·toolchain 같은 다른 원인을 말하지 않으면, 실패한 종류만 뺀 대상 플래그(`--lib --bins --tests --benches --examples` 중 남은 것)로 한 번 더 실행한다. 안정 toolchain에서 `#![feature]`를 쓰는 nightly 전용 벤치(E0554)가 실제 프로젝트에서 잰 경우다. 재실행은 새 `CARGO_TARGET_DIR`을 쓴다. 실패한 대상이 남긴 dep-info가 처리 파일로 읽히지 않게 하기 위해서다. 결과는 재실행의 판정이고 한계 `failing_target_kinds_excluded`, `target.properties.excluded_target_kinds`(뺀 종류)·`targets`(남은 선택), 선택(`rule_pack.selection`)에는 `--all-targets` 대신 남은 플래그를 적는다. 뺀 대상의 소스는 처리 파일이 아니어서 `rust_files_not_compiled`로 보인다. `--tests`를 빼면 라이브러리의 `#[cfg(test)]` 코드도 검사하지 않는다. 첫 실행의 원시 stream은 실행 기록으로 남는다. 오류가 하나라도 배포 대상(lib·bin·build script·proc macro)에 있으면 재실행하지 않고 전처럼 `package_errors`다. [A69](DECISIONS.md)
+- **시험·벤치·예제 대상만 컴파일되지 않으면 그 종류를 빼고 다시 실행한다.**
+  - 첫 실행이 exit 101로 끝났고, stdout을 끝까지 읽었고, lint가 아닌 컴파일 오류가 모두 대상 종류 `test`·`bench`·`example`인 대상에서 났고, stderr가 의존성·lockfile·linker·build script·toolchain 같은 다른 원인을 말하지 않으면, 실패한 종류만 뺀 대상 플래그(`--lib --bins --tests --benches --examples` 중 남은 것)로 한 번 더 실행한다.
+  - 안정 toolchain에서 `#![feature]`를 쓰는 nightly 전용 벤치(E0554)가 실제 프로젝트에서 잰 경우다.
+  - 재실행은 새 `CARGO_TARGET_DIR`을 쓴다.
+    - 실패한 대상이 남긴 dep-info가 처리 파일로 읽히지 않게 하기 위해서다.
+  - 결과는 재실행의 판정이고 한계 `failing_target_kinds_excluded`, `target.properties.excluded_target_kinds`(뺀 종류)·`targets`(남은 선택), 선택(`rule_pack.selection`)에는 `--all-targets` 대신 남은 플래그를 적는다.
+  - 뺀 대상의 소스는 처리 파일이 아니어서 `rust_files_not_compiled`로 보인다.
+  - `--tests`를 빼면 라이브러리의 `#[cfg(test)]` 코드도 검사하지 않는다.
+  - 첫 실행의 원시 stream은 실행 기록으로 남는다.
+  - 오류가 하나라도 배포 대상(lib·bin·build script·proc macro)에 있으면 재실행하지 않고 전처럼 `package_errors`다.
+  - [A69](DECISIONS.md)
 - **clippy는 `cargo-clippy clippy`로 직접 실행한다.** `cargo clippy`는 외부 하위 명령이라 저장소 `[alias] clippy = ...`가 가릴 수 있다. 내장 명령 `check`는 alias로 가릴 수 없다.
 - **rustc 진단 중복 제거.** clippy는 rustc 진단도 함께 내므로 clippy 작업은 코드가 `clippy::`로 시작하는 진단만 남긴다(`rustc_diagnostics_excluded`). clippy 출력의 rustc 진단 집합은 cargo check 관찰 집합과 같다.
 - **deny lint.** deny가 기본인 lint(rustc `overflowing_literals`, clippy correctness 그룹)가 있으면 exit 101이고 의존 crate가 컴파일되지 않는다. cargo check에서 lint 이름 코드의 `error`는 관찰(`raw_severity=error`)로 남기되 작업은 `failed`/`lints_denied`이고 처리 파일은 주장하지 않는다. 저장소가 `-D warnings`나 `#![deny(warnings)]`를 쓰면 경고가 있는 한 cargo check는 실패한다. clippy는 `--cap-lints warn`으로 수준을 낮춰 correctness lint가 실패한 작업에 갇히지 않게 한다(`cap_lints_warn`).
