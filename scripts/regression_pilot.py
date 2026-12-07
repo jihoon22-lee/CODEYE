@@ -136,7 +136,7 @@ DIRECT_LABEL = ("unmetered direct model run: no budget relay and no ledger; a fu
 
 def direct_model(environ, explorers=()):
     """The direct model run of environ as {"model", "model_args", "label"}, None without
-    DIRECT_MODEL_VARIABLE. It needs exactly one of a credential file and an OpenCode config file
+    DIRECT_MODEL_VARIABLE. The model is PROVIDER/MODEL, checked first. It needs exactly one of a credential file and an OpenCode config file
     (absolute, existing), and is refused together with a relay or ledger and with direct reading
     (explorers): those need the relay's ledger. The operator must also declare, in
     DIRECT_UNMETERED_VARIABLE, the provider of the model as one whose calls cost nothing (a model
@@ -149,7 +149,10 @@ def direct_model(environ, explorers=()):
         if credential or config:
             raise SystemExit(f"{DIRECT_CREDENTIAL_VARIABLE}/{DIRECT_CONFIG_VARIABLE} need {DIRECT_MODEL_VARIABLE}")
         return None
-    provider = model.partition("/")[0]
+    provider, _, model_name = model.partition("/")
+    if not provider or not model_name.strip():
+        raise SystemExit(f"{DIRECT_MODEL_VARIABLE} must be PROVIDER/MODEL with a provider and a model, "
+                         f"for example local/model-name; got {model!r}")
     if provider == "codeye-gateway":
         raise SystemExit(f"{DIRECT_MODEL_VARIABLE} names the budget relay's own provider (codeye-gateway), which only "
                          "the relay serves: use the relay for a metered model, or name the provider of a model that is "

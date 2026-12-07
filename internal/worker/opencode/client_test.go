@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 type runnerFunc func(context.Context, executor.Spec) executor.Result
@@ -443,5 +444,22 @@ func TestLiveInFlightCancel(t *testing.T) {
 	cancel()
 	if !<-submitted || reply.Reason != "cancelled" || reply.Cleanup != executor.CleanupConfirmed {
 		t.Fatalf("cancel: reason=%s cleanup=%s", reply.Reason, reply.Cleanup)
+	}
+}
+
+// Every release ParseVersion takes from `--version` is one a call record
+// keeps, so a binary the adapter runs never has its records refused.
+func TestParsedReleaseIsAcceptedByTheRecord(t *testing.T) {
+	for _, answer := range []string{
+		"1.19.6", "opencode v2.4.5", "2.4.5+abc123", "v2.4.5+abc.123", "opencode 2.4.5-rc.1+build-7",
+		"2.4.5+" + strings.Repeat("a", 40), "1.2.3.4", "2.4.5 ; x", "2.4.5+", "2.4.5+a_b", "x2.4.5",
+	} {
+		release, ok := ParseVersion(answer)
+		if ok && !record.ValidClientVersion(release) {
+			t.Errorf("%q parses as %q, which a record refuses", answer, release)
+		}
+	}
+	if release, ok := ParseVersion("2.4.5+abc123"); !ok || release != "2.4.5+abc123" {
+		t.Fatalf("%q %v", release, ok)
 	}
 }

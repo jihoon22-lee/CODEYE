@@ -167,7 +167,7 @@ func ValidRoleSettings(effort string, roles map[string]RoleSetting) error {
 		case r.Effort != "" && !domain.ValidModelEffort(r.Effort):
 			return bad("effort", "%q is not one of %s", r.Effort, strings.Join(domain.ModelEfforts, ", "))
 		case r.Model != "" && !executor.ValidOpenCodeModel(r.Model) && (strings.Contains(r.Model, "/") || !executor.ValidOpenCodeModel("p/"+r.Model)):
-			return bad("model", "must be PROVIDER/MODEL or a model name (single spaces only inside the model name)")
+			return bad("model", "must be PROVIDER/MODEL or a model name (single spaces only inside the model name, and no text shaped like a key or token)")
 		case r.OutputTokens != 0 && (r.OutputTokens < MinOutputTokens || r.OutputTokens > MaxRoleOutputTokens):
 			return bad("output_tokens", "must be between %d and %d", MinOutputTokens, MaxRoleOutputTokens)
 		case r.TimeoutSeconds < 0 || time.Duration(r.TimeoutSeconds)*time.Second > MaxTimeout:

@@ -1,6 +1,7 @@
 package record
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -33,5 +34,27 @@ func TestModelIdentityAgreesWithTheManagedProfile(t *testing.T) {
 	}
 	if ValidModelIdentity("local/sk-" + strings.Repeat("a", 20)) {
 		t.Error("a credential-shaped name is kept in a record")
+	}
+}
+
+// A call made through a release that carries build metadata keeps that
+// release in its record.
+func TestRecordKeepsAReleaseWithBuildMetadata(t *testing.T) {
+	for _, release := range []string{"1.19.6", "2.4.5+abc123", "2.4.5-rc.1+build.7"} {
+		_, r, want := example(t, StageVerify)
+		r.Calls = append([]Call{}, r.Calls...)
+		r.Calls[0].Version = release
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Decode(b, want); err != nil {
+			t.Errorf("%q: %v", release, err)
+		}
+	}
+	for _, release := range []string{"2.4.5 x", "2.4.5/x", "2.4.5;x", strings.Repeat("1", 65)} {
+		if ValidClientVersion(release) {
+			t.Errorf("%q accepted", release)
+		}
 	}
 }
