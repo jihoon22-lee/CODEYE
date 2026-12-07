@@ -241,18 +241,14 @@ type FenceReport struct {
 
 // FenceRestored makes a freshly restored database safe to serve (docs/OPERATIONS.md
 // §5.3). The backup is a past state, so nothing issued before it is trusted:
+// every node is revoked (the local agent enrolls again), every session is
+// revoked, unused launch and enrollment tokens are ended, and every leased
+// attempt is fenced exactly like an expired lease (ExpireAttempt), whatever
+// its expires_at.
 //
-//   - every node is revoked: its secret, command cursor and leases belong to
-//     the past; the local agent enrolls again;
-//   - every session is revoked, unused launch tokens are consumed and unused
-//     enrollment tokens revoked;
-//   - every leased attempt is fenced exactly like an expired lease
-//     (ExpireAttempt: recovery_required, cleanup uncertain, run
-//     recovery_required, attempt.expired event), whatever its expires_at.
-//
-// Reservations of fenced attempts stay held: their cleanup is not confirmed.
-// Queued runs and schedules are kept; the schedule occurrence keys keep
-// de-duplicating. It must run before any controller serves the database.
+// Reservations of fenced attempts stay held until their cleanup is confirmed.
+// Queued runs and schedules are kept. It must run before any controller
+// serves the database.
 func (s *Store) FenceRestored(ctx context.Context) (FenceReport, error) {
 	r, err := transaction(ctx, s, func(tx pgx.Tx) (FenceReport, error) {
 		var r FenceReport

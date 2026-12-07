@@ -428,11 +428,10 @@ type installDirs struct {
 // is the shared one; the user's and the global configuration are empty
 // files. A repository .npmrc, .yarnrc or .yarnrc.yml never reaches the
 // workspace copy (the snapshot leaves them out as secret files), but
-// pnpm-workspace.yaml and package.json can carry pnpm settings; command
-// -line settings win over both (measured with npm 11, pnpm 11 and yarn
-// 1.22), so the project directory, node_modules, the virtual store, the
-// caches, logs and state, the registry and (npm, pnpm) the proxy are
-// CODEYE's.
+// pnpm-workspace.yaml and package.json can carry pnpm settings. Command-line
+// settings win over both (npm 11, pnpm 11, yarn 1.22), so the project
+// directory, node_modules, the virtual store, the caches, logs and state, the
+// registry and (npm, pnpm) the proxy are CODEYE's.
 func installArgs(manager string, locked bool, d installDirs, registry string) []string {
 	var args []string
 	switch manager {

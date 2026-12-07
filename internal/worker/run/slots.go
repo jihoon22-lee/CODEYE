@@ -10,25 +10,24 @@ import (
 // Concurrent analyzer tasks of one attempt (docs/EXECUTION.md#분석기-동시-실행).
 //
 // A task whose TaskSpec.Slots is set only reads the workspace copy and the
-// snapshot and writes below its own scratch directory, so its result does
-// not depend on which other such task runs beside it. A maximal sequence of
+// snapshot and writes below its own scratch directory, so its result does not
+// depend on which other such task runs beside it. A maximal sequence of
 // consecutive such tasks in the plan is a shared span. Every other task
 // (discovery, dependency fetch, compile DB generation, tests, review roles,
 // analyzers that write, execute repository code or whose findings depend on
-// the time they get) runs alone at its plan position, so it starts after
-// everything before it ended and before anything after it starts, as in
-// sequential execution.
+// the time they get) runs alone at its plan position, as in sequential
+// execution.
 //
 // Inside a span tasks start in plan order: a task waits until the slots the
 // running tasks occupy plus its own fit in the attempt's analyzer slots
 // (hello analyzer_slots). With one slot no span is formed and the attempt is
 // exactly sequential.
 //
-// The workspace restore that follows every task alone runs once when the
-// span has ended: a restore while siblings run would remove or rewrite what
-// a running tool reads. A read-only task leaves nothing to restore; if the
-// span left a change anyway, every task of the span that ran carries
-// workspace_changed_in_shared_span, because no one of them can be named.
+// The workspace restore that follows every task alone runs once when the span
+// has ended: a restore while siblings run would remove or rewrite what a
+// running tool reads. A read-only task leaves nothing to restore; if the span
+// left a change anyway, every task of the span that ran carries
+// workspace_changed_in_shared_span, because none can be singled out.
 
 // MaxAnalyzerSlots bounds the hello's analyzer_slots.
 const MaxAnalyzerSlots = 64

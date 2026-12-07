@@ -18,19 +18,18 @@ import (
 // docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
 //
 // The worker reports the two facts only it knows (the source content digest
-// and the environment digest) after acquiring the source and before fixing a
-// snapshot. The controller adds the facts it holds (the run request, the
-// project settings revision, the report builder and schema versions), stores
-// the key on the attempt and decides here, once, under the run lock and the
-// lease check of RecordAttemptEvent. The answer is stored with the client
-// event, so a replay after a lost reply or a restart gives the same decision.
+// and the environment digest) before fixing a snapshot. The controller adds
+// the facts it holds (the run request, the project settings revision, the
+// report builder and schema versions), stores the key on the attempt and
+// decides once, under the run lock and the lease check of RecordAttemptEvent.
+// The answer is stored with the client event, so a replay gives the same
+// decision.
 
-// Why a run analysed instead of skipping. The reason is stored on the
-// attempt (inputs_reason) next to the decision and shown by the run view,
-// the schedule list and `codeye run status`, so an operator can tell why a
-// schedule keeps analysing. Codes, never contents: a changed key names the
-// parts whose digests differ, a basis gap names the task status and reason
-// or the report's limitation code.
+// Why a run analysed instead of skipping. The reason is stored on the attempt
+// (inputs_reason) next to the decision so an operator can tell why a schedule
+// keeps analysing. Codes, never contents: a changed key names the parts whose
+// digests differ, a basis gap names the task status and reason or the
+// report's limitation code.
 const (
 	inputsNotScheduled    = "not_scheduled"
 	inputsNotFirstAcquire = "not_first_acquisition"

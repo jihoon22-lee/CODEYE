@@ -28,21 +28,18 @@ type Recovery struct {
 // ConfirmRecovery records a person's confirmation that the processes of a
 // recovery_required run's attempt are gone and queues the work again.
 //
-// Cleanup that the node could not confirm (a dead or revoked node, an
-// unverifiable process group) is never treated as clean on its own: this
-// statement is the evidence, written as a run.recovery_confirmed audit row
-// with the actor in the same transaction that releases the attempt and its
-// reservation and fails the run (event attempt.cleanup_confirmed, reason
-// operator_confirmed). by is the operator CLI or a user who may run the
-// project (the same permission as retry). A run that is not
-// recovery_required is ErrConflict.
+// Cleanup the node could not confirm is never treated as clean on its own:
+// this call is the evidence, written as a run.recovery_confirmed audit row in
+// the same transaction that releases the attempt and its reservation and fails
+// the run (event attempt.cleanup_confirmed, reason operator_confirmed). by is
+// the operator CLI or a user who may run the project (the permission of
+// retry). A run that is not recovery_required is ErrConflict.
 //
-// The run is then queued again through RetryRun: on its snapshot when a live
-// node still holds it, otherwise as a new run of the same request. A user
-// retries as themselves; the operator CLI retries on behalf of the run's
-// requester (audit actor system), whose permission the claim checks again.
-// When that second step fails, the confirmation stands and the run is an
-// ordinary failed run (Recovery.RequeueError).
+// The run is then queued again through RetryRun. A user retries as themselves;
+// the operator CLI retries on behalf of the run's requester (audit actor
+// system), whose permission the claim checks again. If that second step
+// fails, the confirmation stands and the run is an ordinary failed run
+// (Recovery.RequeueError).
 func (s *Store) ConfirmRecovery(ctx context.Context, by Principal, runID string) (Recovery, error) {
 	if !by.valid() || !validIDs(runID) {
 		return Recovery{}, domain.ErrInvalid

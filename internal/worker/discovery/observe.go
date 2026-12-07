@@ -71,13 +71,13 @@ type Observer interface {
 // ProbeObserver probes operator-configured tools through the attempt's
 // executor.Runner. Of the runtimes Go (the agent's --go executable, the same
 // one the go-vet handler uses) and the shared toolchains (--node) are
-// configurable; every other runtime is not_probed. Analyzers are the analyzer tool probes of the worker build
-// (builtin.Probes): a configured tool is probed with its version argv, an
-// unconfigured one is not_probed. Toolchains are the shared toolchain probes
-// (builtin.ToolchainProbes, e.g. node): a toolchain is a runtime
-// observation like go, probed with its own version argv when requested or
-// when an analyzer of a requested ecosystem needs it (then it is listed in
-// Observed.Needed), and not_probed when the operator configured no path.
+// configurable; every other runtime is not_probed. Analyzers are the analyzer
+// tool probes of the worker build (builtin.Probes): a configured tool is
+// probed with its version argv, an unconfigured one is not_probed. Toolchains
+// (builtin.ToolchainProbes, e.g. node) are runtime observations like go,
+// probed with their own version argv when requested or when an analyzer of a
+// requested ecosystem needs them (then they are listed in Observed.Needed),
+// and not_probed when the operator configured no path.
 type ProbeObserver struct {
 	GoExecutable string
 	Analyzers    []pack.ToolProbe

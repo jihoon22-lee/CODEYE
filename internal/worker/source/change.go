@@ -291,15 +291,14 @@ func changeBudget(started time.Time, o GitOptions, fetchLimit int64) changeLimit
 
 // computeChange computes the change context of base..head in the bare
 // repository of an acquisition whose snapshot is already extracted. Its git
-// steps run under their own deadline and size budget (runner.runChange):
-// a step stopped by either ends the context as time_budget or
-// history_too_large and the acquisition keeps its snapshot. Only a stop
-// whose process cleanup is unconfirmed, or a stop of the acquisition
-// itself, is ErrRecoveryRequired (uncertain is called), as for every other
-// git command. History is deepened without trees (--filter=tree:0) until
-// the merge base is found; the diff then fetches the objects it needs from
-// the same remote (a promisor). A host that refuses filters serves whole
-// history, which the size budget bounds.
+// steps run under their own deadline and size budget (runner.runChange): a
+// step stopped by either ends the context as time_budget or
+// history_too_large and the acquisition keeps its snapshot. Only a stop whose
+// process cleanup is unconfirmed, or a stop of the acquisition itself, is
+// ErrRecoveryRequired (uncertain is called). History is deepened without trees
+// (--filter=tree:0) until the merge base is found; the diff then fetches the
+// objects it needs from the same remote (a promisor). A host that refuses
+// filters serves whole history, which the size budget bounds.
 func computeChange(ctx context.Context, runner gitRunner, uncertain func(), location, base, head string, depths []int, b changeLimits) (*ChangeContext, error) {
 	if b.timeout < minChangeTimeout || ctx.Err() != nil {
 		return unavailableChange(base, head, ChangeTimeBudget), nil

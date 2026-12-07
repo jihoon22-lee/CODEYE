@@ -65,10 +65,10 @@ func (s *Store) PlanRetention(ctx context.Context, olderThan time.Duration) (Ret
 // (artifacts.content_removed_at), queues FreedBlobs for file removal
 // (retention_files, as the periodic sweep does) and writes one
 // storage.retention_applied audit row (operator CLI), in one transaction.
-// It returns the plan; the caller removes the queued files after the commit
-// (ReclaimRetentionFiles). A file not removed then stays queued, so a later
-// codeye cleanup --apply or an apply sweep removes it. Reports keep working:
-// they are read from their stored bytes, never from these artifacts.
+// The caller removes the queued files after the commit
+// (ReclaimRetentionFiles); a file not removed stays queued for a later
+// cleanup or sweep. Reports keep working: they are read from their stored
+// bytes, never from these artifacts.
 func (s *Store) ApplyRetention(ctx context.Context, olderThan time.Duration) (RetentionPlan, error) {
 	if olderThan < MinRetentionAge {
 		return RetentionPlan{}, domain.ErrInvalid
