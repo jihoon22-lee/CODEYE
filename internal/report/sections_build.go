@@ -550,6 +550,9 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 		s.Calls++
 		if call.Outcome == record.OutcomeAccepted {
 			s.AcceptedCalls++
+			if len(call.OutputRecovered) > 0 {
+				s.RecoveredCalls++
+			}
 		}
 		if call.PackID != "" && s.PackID == nil {
 			s.PackID, s.PackVersion = strPtr(call.PackID), strPtr(call.PackVersion)

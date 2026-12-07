@@ -50,9 +50,11 @@ const (
 
 	// LimOutputDegraded marks a record whose accepted output had faults of
 	// form only, resolved by the platform once no further format repair could
-	// arrive (docs/REVIEW.md#출력-오류-분류). Its accepted call keeps those
-	// codes in output_errors, and it may be followed by the calls that
-	// failed to bring a better output.
+	// arrive (docs/REVIEW.md#출력-오류-분류), or whose accepted call was read
+	// after the client dropped text after the answer or replaced its final
+	// closing brackets (OutputTrailingTextDropped, OutputClosersRepaired).
+	// Its accepted call keeps those codes in output_errors, and it may be
+	// followed by the calls that failed to bring a better output.
 	LimOutputDegraded = "review_output_degraded"
 
 	// Items of a role's output left out after the format repair because a
@@ -65,6 +67,20 @@ const (
 	LimDocumentItemsOmitted    = "document_items_omitted"
 	LimEnvironmentNotesOmitted = "environment_notes_omitted"
 )
+
+// Output error codes of an accepted call whose answer the client read after
+// recovering it (internal/worker/opencode/recover.go): not faults of the
+// output but what the reading changed. They are the same strings as
+// opencode.RecoveredTrailingText and opencode.RecoveredClosers.
+const (
+	OutputTrailingTextDropped = "output_trailing_text_dropped"
+	OutputClosersRepaired     = "output_closers_repaired"
+)
+
+// RecoveryCode reports a code of what the reading of an answer recovered.
+func RecoveryCode(code string) bool {
+	return code == OutputTrailingTextDropped || code == OutputClosersRepaired
+}
 
 // Task reasons of a verify task whose accepted record leaves candidates
 // unreviewed: the model gave no acceptable verdict for some after the repair

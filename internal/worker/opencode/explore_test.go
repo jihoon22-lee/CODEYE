@@ -50,7 +50,7 @@ func answerStep(text string) []map[string]any {
 func TestCollectStepsJoinsTheTurns(t *testing.T) {
 	proof := strings.Repeat("a", 64)
 	answer := `{"workspace_proof":"` + proof + `","result":{"sum":5}}`
-	out, usage, turns, reason := collectSteps([]byte(stepEvents(toolStep("codeye_read_source", 10), toolStep("codeye_search_source", 20), answerStep(answer))), proof)
+	out, usage, _, turns, reason := collectSteps([]byte(stepEvents(toolStep("codeye_read_source", 10), toolStep("codeye_search_source", 20), answerStep(answer))), proof)
 	if reason != "" || string(out) != `{"sum":5}` || turns != 3 || usage == nil || usage.Input != 130 || usage.Output != 9 {
 		t.Fatalf("%s %+v %d %q", out, usage, turns, reason)
 	}
@@ -68,12 +68,12 @@ func TestCollectStepsJoinsTheTurns(t *testing.T) {
 		"wrong proof":        {stepEvents(toolStep("codeye_list_files", 1), answerStep(strings.ReplaceAll(answer, "a", "b"))), reasonProofMismatch},
 		"answer only before": {stepEvents([]map[string]any{{"type": "step_start"}, {"type": "text", "text": answer}, {"type": "tool_use", "tool": "codeye_list_files"}, {"type": "step_finish", "reason": "tool-calls"}}, answerStep("")), "model_output_invalid"},
 	} {
-		if _, _, _, reason := collectSteps([]byte(c.raw), proof); reason != c.want {
+		if _, _, _, _, reason := collectSteps([]byte(c.raw), proof); reason != c.want {
 			t.Errorf("%s: %q, want %q", name, reason, c.want)
 		}
 	}
 	// The single-message collector still refuses every tool event.
-	if _, _, reason := collect([]byte(stepEvents(toolStep("codeye_read_source", 1), answerStep(answer))), proof); reason != "policy_blocked" {
+	if _, _, _, reason := collect([]byte(stepEvents(toolStep("codeye_read_source", 1), answerStep(answer))), proof); reason != "policy_blocked" {
 		t.Fatalf("collect: %q", reason)
 	}
 }

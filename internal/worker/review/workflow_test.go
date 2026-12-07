@@ -266,6 +266,7 @@ func TestSupplementalWorkflowChoices(t *testing.T) {
 		earlierCalls  int
 	}{
 		{name: "selected", outcome: "accepted", selections: 1},
+		{name: "selected after recovery", outcome: "accepted", selections: 1},
 		{name: "none", outcome: "accepted"},
 		{name: "invalid", outcome: "output_rejected"},
 		{name: "refusal", outcome: "output_rejected"},
@@ -321,6 +322,10 @@ func TestSupplementalWorkflowChoices(t *testing.T) {
 					switch tc.name {
 					case "selected":
 						return asJSON(map[string]any{"workflow_selections": []workflowChoice{{ContractIndex: 1, RouteIDs: []string{"R1", "R2"}}}})
+					case "selected after recovery":
+						r := asJSON(map[string]any{"workflow_selections": []workflowChoice{{ContractIndex: 1, RouteIDs: []string{"R1", "R2"}}}})
+						r.Recovered = []string{opencode.RecoveredTrailingText}
+						return r
 					case "none":
 						return asJSON(map[string]any{"workflow_selections": []workflowChoice{}})
 					case "invalid":
@@ -359,6 +364,12 @@ func TestSupplementalWorkflowChoices(t *testing.T) {
 				call := doc.Calls[1]
 				if call.Purpose != record.WorkflowSelectionPurpose || call.Outcome != tc.outcome || call.Attempt != 2 || call.RequestDigest == "" {
 					t.Fatalf("supplemental call attribution failed: %+v", call)
+				}
+				// What the client recovered from an accepted selection answer is
+				// kept on its call, with the degraded-output limitation.
+				if recovered := tc.name == "selected after recovery"; recovered && (!slices.Equal(call.OutputErrors, []string{record.OutputTrailingTextDropped}) || !slices.Contains(doc.Limitations, record.LimOutputDegraded)) ||
+					!recovered && tc.outcome == "accepted" && (len(call.OutputErrors) != 0 || slices.Contains(doc.Limitations, record.LimOutputDegraded)) {
+					t.Fatalf("recovered selection answer: errors %v limitations %v", call.OutputErrors, doc.Limitations)
 				}
 			} else if len(doc.Calls) != wantCalls || (tc.selections == 0 && doc.Schema != record.SchemaVersionCitedLines) {
 				t.Fatalf("unnecessary call: %+v", doc)

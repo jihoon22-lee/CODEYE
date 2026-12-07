@@ -513,6 +513,10 @@ type CodeReviewSection struct {
 	Roles         []AIReviewTask `json:"roles"`
 	Calls         int            `json:"calls"`
 	AcceptedCalls int            `json:"accepted_calls"`
+	// RecoveredCalls is the number of accepted calls whose answer the client
+	// read after dropping text after it or replacing its final closing
+	// brackets; they are included in AcceptedCalls. Absent when none.
+	RecoveredCalls int `json:"recovered_calls,omitempty"`
 	// RequestBytes is the sum of the recorded model request sizes (prompt
 	// bytes, not source bytes); null when a record does not state them.
 	RequestBytes   *int     `json:"request_bytes"`

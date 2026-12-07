@@ -184,6 +184,41 @@ func TestModelProbeOutput(t *testing.T) {
 	}
 }
 
+// A probe whose answer needed recovery is verified and says so in its text
+// output, naming the code; a clean answer prints no note, and the JSON
+// output is the same shape either way.
+func TestModelProbeNamesARecoveredAnswer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("shell script stands in for OpenCode")
+	}
+	dir := t.TempDir()
+	cred := filepath.Join(dir, "model.json")
+	if err := os.WriteFile(cred, []byte(`{"schema_version":"0.1","provider":"openai","api_key":"sk-probe-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(tail string) (int, string) {
+		exe := filepath.Join(dir, "opencode")
+		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.19.6; exit 0; fi\nfor a; do p=$a; done\nproof=$(cat \"$p\")\n" +
+			"printf '{\"type\":\"step_start\",\"sessionID\":\"s\",\"part\":{\"type\":\"step_start\",\"sessionID\":\"s\",\"messageID\":\"m\"}}\\n'\n" +
+			"printf '{\"type\":\"text\",\"sessionID\":\"s\",\"part\":{\"type\":\"text\",\"sessionID\":\"s\",\"messageID\":\"m\",\"text\":\"{\\\\\"workspace_proof\\\\\":\\\\\"%s\\\\\",\\\\\"result\\\\\":{\\\\\"sum\\\\\":5}}" + tail + "\"}}\\n' \"$proof\"\n" +
+			"printf '{\"type\":\"step_finish\",\"sessionID\":\"s\",\"part\":{\"type\":\"step_finish\",\"sessionID\":\"s\",\"messageID\":\"m\",\"reason\":\"stop\",\"tokens\":{\"input\":1,\"output\":1}}}\\n'\n"
+		if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		code := modelCommand(context.Background(), []string{"probe", "--executable", exe, "--model", "openai/gpt-6.2-sol", "--credential-file", cred, "--timeout", "20s"}, &out, &errb)
+		return code, out.String() + errb.String()
+	}
+	code, text := run("")
+	if code != 0 || !strings.Contains(text, "model probe: OK") || strings.Contains(text, "recovery") {
+		t.Fatalf("clean answer: %d\n%s", code, text)
+	}
+	code, text = run("}")
+	if code != 0 || !strings.Contains(text, "model probe: OK") || !strings.Contains(text, "note - the answer was read after recovery (output_closers_repaired)") {
+		t.Fatalf("recovered answer: %d\n%s", code, text)
+	}
+}
+
 func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	root := t.TempDir()
 	state, service := filepath.Join(root, "state"), filepath.Join(root, "service.json")

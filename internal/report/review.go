@@ -349,7 +349,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			if key == record.TaskContract && c.RequestDigest == "" {
 				continue
 			}
-			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, Purpose: c.Purpose, Model: c.Model, Effort: c.Effort, OutputCap: c.OutputCap, Version: c.Version, PackDigest: c.PackDigest,
+			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, Purpose: c.Purpose, Model: c.Model, Effort: c.Effort, OutputCap: c.OutputCap, OutputRecovered: recoveredCodes(c), Version: c.Version, PackDigest: c.PackDigest,
 				RequestDigest: c.RequestDigest, Outcome: c.Outcome, PackID: c.PackID, PackVersion: c.PackVersion, TaskKey: key,
 				Turns: c.Turns, ToolCalls: len(c.ToolCalls), ToolDigest: c.ToolDigest})
 			sent = sent || c.RequestDigest != ""
@@ -600,4 +600,20 @@ func reviewFinding(snapshot string, c record.CandidateText, v record.Verificatio
 	}
 	setModelFingerprint(&f, c, catalog, nil)
 	return f
+}
+
+// recoveredCodes is what the client recovered from the answer of an accepted
+// call (record.RecoveryCode among its output errors); nil for every other
+// call.
+func recoveredCodes(c record.Call) []string {
+	if c.Outcome != record.OutcomeAccepted {
+		return nil
+	}
+	var out []string
+	for _, code := range c.OutputErrors {
+		if record.RecoveryCode(code) {
+			out = append(out, code)
+		}
+	}
+	return out
 }

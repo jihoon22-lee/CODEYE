@@ -1048,7 +1048,7 @@ func checkCalls(r Record) error {
 			// checkPurposeCalls placed it; its provenance is checked below.
 		} else if extra && (c.Purpose != WorkflowSelectionPurpose || (r.Schema != SchemaVersionWorkflow && r.Schema != SchemaVersionCitedLines) ||
 			r.Stage != StageDocuments || !r.Accepted() || !accepted || !last ||
-			(ok && len(c.OutputErrors) != 0)) {
+			(ok && slices.ContainsFunc(c.OutputErrors, func(code string) bool { return !RecoveryCode(code) }))) {
 			return invalid("workflow call sequence")
 		}
 		// The primary output is the last call but for the purpose calls

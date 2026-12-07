@@ -47,6 +47,11 @@ type modelProbeResult struct {
 	// ReviewOptions lists the review's comparison options turned on
 	// (docs/REVIEW.md#조사-분리와-보충-후보).
 	ReviewOptions []string `json:"review_options,omitempty"`
+	// Recovered names what the client changed to read the probe's answer
+	// (opencode.RecoveredTrailingText, opencode.RecoveredClosers). Only the
+	// text output shows it; the JSON output and the stored probe are as
+	// before.
+	Recovered []string `json:"-"`
 	// HighEffortKind: the provider kind gives Claude models the default
 	// output cap at effort xhigh or max (opencode.Config.HighEffortKind).
 	HighEffortKind bool `json:"-"`
@@ -86,6 +91,9 @@ func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
 	var result struct{ Sum int }
 	if reply.Reason == "" && (json.Unmarshal(reply.Output, &result) != nil || result.Sum != 5) {
 		reply.Reason = "model_output_invalid"
+	}
+	if reply.Reason == "" {
+		r.Recovered = reply.Recovered
 	}
 	r.Version, r.VersionTested = reply.Version, opencode.VersionTested(reply.Version)
 	r.Verified, r.Reason, r.Cleanup = reply.Reason == "", reply.Reason, reply.Cleanup
@@ -166,6 +174,9 @@ func (r modelProbeResult) text() string {
 	}
 	if r.Verified {
 		b.WriteString("model probe: OK - the model answered the test request correctly\n")
+		if len(r.Recovered) > 0 {
+			fmt.Fprintf(&b, "model probe: note - the answer was read after recovery (%s); review calls read such answers the same way and record it\n", strings.Join(r.Recovered, ", "))
+		}
 		return b.String()
 	}
 	hint := probeHints[r.Reason]
