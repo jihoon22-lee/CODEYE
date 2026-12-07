@@ -74,7 +74,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 3. 쓰기 권한은 시험하지 않고 다음 순서로 정한다. 저장된 토큰이 없으면 `missing`(`no_credential`), 보관된 저장소는 `missing`(`repository_archived`), Issues가 꺼진 저장소의 `write_issues`는 `missing`(`issues_disabled`), 이슈 목록 읽기가 거부되면 `write_issues`가 `missing`, PR 목록과 이슈 목록이 모두 거부되면 `write_pull_request_comments`가 `missing`이다. 그 밖에 classic 토큰은 `repo`가 있거나 공개 저장소에 `public_repo`가 있으면 `granted`(`classic_scope`), 아니면 `missing`(`classic_scope_missing`)이다. classic이 아닌 토큰은 `unknown`(`token_permissions_not_exposed`)이다.
 4. 어느 요청이든 401이면 남은 요청을 보내지 않고 나머지 권한이 `missing`(`token_refused`)이다. rate limit, 연결 실패·시간 초과(확인 전체 20초)를 만나면 남은 요청을 보내지 않고 나머지 권한을 `not_checked`와 그 사유로 둔다.
 
-결과는 저장하지 않는다. 같은 호스트·저장소·토큰의 결과를 controller 프로세스마다 30초 동안 다시 쓰며 화면과 API의 `checked_at`이 GitHub에 물은 시각이다. 연결 실패·시간 초과로 멈춘 확인은 다시 쓰지 않고 다음 확인이 GitHub에 다시 묻는다. 토큰과 그 일부는 응답·로그·감사 어디에도 없다. 아무것도 바꾸지 않는 확인이라 감사하지 않는다.
+결과는 저장하지 않는다(그때의 사실이라 DB에 두면 말없이 낡는다). 같은 호스트·저장소·토큰의 결과를 controller 프로세스마다 30초 동안 다시 쓰고, 동시에 들어온 같은 확인은 하나만 GitHub에 묻는다. controller가 여럿이면 각자 묻는다(공유 상태를 두지 않는다). 화면과 API의 `checked_at`이 GitHub에 물은 시각이다. 연결 실패·시간 초과로 멈춘 확인은 다시 쓰지 않고 다음 확인이 GitHub에 다시 묻는다. 토큰과 그 일부는 응답·로그·감사 어디에도 없다. 아무것도 바꾸지 않는 확인이라 감사하지 않는다.
 
 **발견의 이슈 단추.** 이슈를 만들 수 있는 사용자가 발견 카드의 **GitHub 이슈 만들기**를 펼치면 같은 확인(10초 제한, 같은 30초 재사용)으로 `write_issues`를 본다. `missing`이면 단추 대신 이유를 보이고(이슈 쓰기 권한 없음, 저장소의 이슈 꺼짐, 보관된 저장소, 저장소 없음, 토큰 거부), `unknown`·`not_checked`이면 단추를 그대로 두고 확인하지 못했다는 말을 덧붙인다. 그때는 GitHub가 만들 때 판단한다. viewer의 카드는 GitHub에 묻지 않는다.
 
