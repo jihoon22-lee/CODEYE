@@ -168,7 +168,7 @@ export const ko = {
           ? 'node: JS/TS 패키지 관리자를 실행할 Node.js가 없습니다. 서버 운영자가 Node.js를 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.'
           : `${name}: 이 프로젝트의 의존성을 받을 패키지 관리자가 없습니다. 서버 운영자가 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
     registry: '의존성 저장소(Go 모듈 proxy, crates.io, npm 레지스트리, Python 패키지 index 등)에 연결하지 못해 의존성을 받지 못했습니다. 서버 운영자가 네트워크와 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url을 확인하고 서비스를 다시 시작한 뒤 다시 시도하세요.',
-    offlineRegistry: '오프라인 모드라 공개 저장소에서 의존성을 받지 않았고, 사내 미러가 설정되지 않았거나 노드의 캐시에 없었습니다. 서버 운영자가 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url에 사내 미러 주소를 적거나(Go는 agent.go_mod_cache에 모듈을 미리 받아 둘 수 있습니다) 서비스를 다시 시작한 뒤 다시 시도하세요.',
+    offlineRegistry: '오프라인 모드라 공개 저장소에서 의존성을 받지 않았고, 내부 미러가 설정되지 않았거나 노드의 캐시에 없었습니다. 서버 운영자가 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url에 내부 미러 주소를 적거나(Go는 agent.go_mod_cache에 모듈을 미리 받아 둘 수 있습니다) 서비스를 다시 시작한 뒤 다시 시도하세요.',
     // A user who is not the administrator cannot install tools or run codeye up: the same remedies,
     // as something to ask the person who runs the service.
     askAdminTools: (names: string) => `이 서비스에 ${names}이(가) 없어 그 분석을 하지 못했습니다. 필요하면 이 서비스의 관리자에게 설치를 요청하세요.`,
@@ -940,7 +940,7 @@ export const ko = {
         defaultsEmpty: '비운 항목은 설치의 기본값을 씁니다.',
         fields: {
           executable: { label: 'OpenCode 실행 파일', help: '예 ~/.opencode/bin/opencode' },
-          config_file: { label: 'OpenCode 설정 파일 (선택)', help: '기존 opencode.json 또는 opencode.jsonc의 경로입니다. 사내 모델은 주소가 설정된 파일을 사용합니다.' },
+          config_file: { label: 'OpenCode 설정 파일 (선택)', help: '기존 opencode.json 또는 opencode.jsonc의 경로입니다. 자체 서빙 모델은 주소가 설정된 파일을 사용합니다.' },
           credential_file: { label: '인증 파일 (선택)', help: 'API 키를 담은 OpenCode auth.json 또는 CODEYE 모델 키 파일의 경로입니다.' },
           model: { label: '모델 지정 (선택)', help: '기존 모델을 바꾸려면 공급자/모델 이름을 입력합니다.' },
         },
@@ -976,7 +976,7 @@ export const ko = {
           model_credential_unavailable: '서비스 계정이 인증 파일을 읽을 수 있는지, 파일에 지정한 공급자의 인증정보가 있는지 확인하세요.',
           model_auth_failed: '공급자가 인증을 거부했습니다. 서비스 계정에서 모델 인증을 갱신한 뒤 다시 확인하세요.',
           model_not_found: '공급자가 이 모델을 찾지 못했습니다. 설정 파일 또는 모델 지정의 공급자/모델 이름을 확인하세요.',
-          model_endpoint_not_configured: '오프라인 설치에서 사용할 사내 모델 주소를 설정하세요.',
+          model_endpoint_not_configured: '오프라인 설치에서 사용할 자체 서빙 모델 주소를 설정하세요.',
           model_timeout: '제한 시간 안에 모델이 응답하지 않았습니다. 서버에서 모델 주소에 연결되는지 확인하세요.',
           model_rate_limited: '공급자의 호출 한도에 도달했습니다. 공급자 사용량을 확인한 뒤 다시 시도하세요.',
           model_unavailable: 'OpenCode 또는 모델 공급자에 연결하지 못했습니다. 서버에서 모델 주소와 실행 파일을 확인하세요.',

@@ -2089,6 +2089,7 @@ OpenCode 2.4.5와 1.19.6 모두에서 확인됐다. 호출 동안 호출의 프�
 
 - **호출 63회.** 모두 OpenCode 2.4.5와 등록한 이름으로 기록됐다. 46회는 수락, 17회는 출력 검사에서 거부됐다. 거부 사유는 `output_not_json` 15, `evidence_id_duplicate` 1, `contract_comparison_in_slice` 1, `unknown_candidate_id` 1이다(호출 하나가 오류를 둘 이상 담을 수 있어 사유의 합이 거부 호출 수보다 크다). 역할별 호출은 documents 16, investigate 28, verify 18, environment 1이다.
 - **pull request 사례 다섯(따로 같은 방식으로 실행).** 모두 AI 검토 수행·완료이고 회귀 실행의 pull request 검사를 통과했다. 호출 15회 중 9회 수락, 6회 거부(`output_not_json` 3, `citation_range_invalid` 2, `unknown_candidate_id` 2, `item_schema_invalid` 1, `next_verification_invalid` 1. 마찬가지로 한 호출이 오류를 둘 이상 담을 수 있다).
+- **릴리스한 v0.2.0 커밋에서 다시 실행.** pull request 사례 다섯을 릴리스한 v0.2.0 커밋에서 같은 자체 서빙 모델과 OpenCode 2.4.5로 설정 파일을 거쳐 다시 실행했다. 다섯 모두 AI 검토 수행·완료이고, 호출 11회 중 9회 수락, 2회 거부(`output_not_json` 2, 그중 한 호출은 `unknown_candidate_id`도 담았다)였다. 기능 확인이며 품질의 근거가 아니다.
 - **선언한 역할별 출력 상한은 요청에 실린다.** 역할 설정 `investigate` 8192와 `verify` 12288일 때 요청의 `max_tokens`가 8192와 12288이었다(2.4.5, `openai`가 아닌 공급자 ID). 상한을 선언하지 않으면 요청은 설정 파일의 모델 출력 한도를 싣고 호출 기록은 상한을 주장하지 않는다.
 
 ### 이 확인이 찾은 결함
