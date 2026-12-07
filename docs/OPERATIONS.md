@@ -189,7 +189,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `database.postgres_bin_dir` | 빈 값 | managed: 처음 찾는 곳이다. 적은 디렉터리에 필요한 프로그램이 없으면 다른 곳을 찾지 않고 오류다. external: `pg_dump`·`pg_restore`가 있는 절대 경로. PATH에서 찾지 않는다. 백업·복원에 필요하다 |
 | `source_roots[]` | 없음(0~32개). 홈 디렉터리는 적지 않아도 root `home`이다(설정에 쓰지 않는다. 적은 root가 홈을 덮거나 홈이 상태 디렉터리 안이면 더하지 않는다) | `label`(1~100자, 앞뒤 공백 없음), 절대 `path`. label과 path는 서로 유일해야 한다. root는 `state_dir` 안이면 안 된다(홈처럼 `state_dir`를 품는 root는 된다. 그 안의 데이터 폴더를 품는 프로젝트는 거부한다). 선택 `repository_code`·`model_review`는 받기만 하고 `up`이 띄운 에이전트는 쓰지 않는다. 프로젝트별 분석 선택과 관리자 스위치가 정한다([안내서](GUIDE.md#프로젝트별-분석-선택)). 웹 또는 CLI에서 처음 입력한 읽을 수 있는 경로는 DB에 매핑을 저장한다 |
 | `offline` | false | true면 [오프라인 모드](#오프라인-모드). `codeye up --offline`이 이 값을 저장한다 |
-| `ca_bundle` | 빈 값 | 시스템 CA와 운영자 CA를 합친 PEM 파일의 절대 경로([운영자 CA](#운영자-ca)) |
+| `ca_bundle` | 빈 값 | 시스템 CA와 운영자 CA를 합친 PEM 파일의 절대 경로([운영자 CA](#사내-ca)) |
 | `git_hosts` | `["github.com"]`(필드가 없을 때, 오프라인이면 `[]`) | 서로 다른 DNS 호스트 이름(선택 포트) 0~16개, 소문자로 바꾼다. `up`·`start`가 호스트마다 provider를 등록하고(`github.com`은 `github`, 그 밖은 `ghes`) 찾은 git과 함께 에이전트에 `--git`·`--git-host`로 넘긴다. 빈 목록이면 Git 주소를 받지 않는다. 오프라인에서는 여기에 명시한 호스트만 사용한다 |
 | `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | `agent.name` | `local` | 100자 이하 |
@@ -213,7 +213,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 - 설정에는 DB URL이나 토큰을 쓰지 않는다. external 모드의 DB 연결은 실행할 때의 환경변수 `CODEYE_DATABASE_URL`만 쓰고, `codeye` 프로세스 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드의 비밀번호는 상태 디렉터리의 `postgres/password`에만 있다.
 - Git 저장소는 프로젝트로 등록한다(`codeye up https://github.com/OWNER/REPO` 또는 화면). 비공개 저장소는 승인된 호스트와 플랫폼 계정을 설정한다. [Git 연결](GITHUB.md)
 - 모델 API 키는 설정 파일에 쓰지 않는다. `<state_dir>/secrets/model.json`(0600, 디렉터리 `secrets/` 0700)이나 `agent.model.credential_file`, 사용자의 OpenCode `auth.json`에서 워커가 모델을 호출할 때마다 읽는다. 에이전트 인자에는 키 파일 경로만 있다. 백업은 산출물과 DB만 담으므로 키 파일은 백업에 들어가지 않는다. 복원한 설치에서는 키를 다시 둔다(`codeye up`).
-- **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다. 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다. 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다). `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)에서 읽는다. 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
+- **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다. 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다. 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다). `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다. 워커는 시작할 때 그 파일을 정하고 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다. 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다. 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
 - OpenCode 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않으므로 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다. 읽을 수 있는 키가 없는데 `opencode.db`가 있으면 `up`·`start`·`codeye model probe`의 모델 줄과 `codeye doctor --config`의 `operations.opencode.credential`(`state: missing`, `reason: opencode_store_not_read`)이 그렇다고 말한다. 파일은 있는지만 보고 열지 않는다([모델 설정](REVIEW.md#모델-설정)).
 
 ### OpenCode 판 고정
@@ -789,7 +789,7 @@ OpenCode 설정 파일의 선택한 공급자에 `options.baseURL`로 운영자�
 
 relay(`agent.model.relay_file`)를 쓰면 relay의 upstream이 운영자의 endpoint여야 한다. 오프라인 모드는 relay가 어디로 보내는지 검사하지 않는다.
 
-### 운영자 CA
+### 사내 CA
 
 `"ca_bundle": "/절대/경로.pem"`은 운영자 CA를 신뢰하게 한다. 시스템 CA와 운영자 CA를 합친 PEM 파일을 준다(RHEL은 `/etc/pki/tls/certs/ca-bundle.crt`가 `update-ca-trust` 뒤의 합본이다). 에이전트는 `--ca-bundle`로 받고 시작할 때 파일을 읽어 인증서가 하나도 없거나 8 MiB를 넘으면 시작하지 않는다. 인증서 검증을 끄는 설정은 없고 두지 않는다.
 

@@ -264,7 +264,7 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 - fetch 중에는 임시 저장소의 쓰기 용량을 0.2초 간격으로 확인해 `MaxTotalBytes`+25%+1 MiB를 넘으면 process group을 중지한다. 이는 polling 기반 soft 감시이며 filesystem quota가 아니다. 빠른 전송은 중지 전에 한도를 넘겨 쓸 수 있고, fetch 뒤의 정확한 객체 크기 검사를 대신하지 않는다.
 - 취소·timeout·용량 중지에서는 정리 완료를 확정하지 않고 `recovery_required`와 격리 디렉터리를 반환한다. 용량 중지는 `source_limit_exceeded`이면서 `recovery_required`다. recovery 디렉터리는 자동 재사용·삭제하지 않는다.
 - Linux는 git 명령의 process group을 중지한다. 다른 OS의 Git 자식 트리 종료 보증과 NFS의 중단 불가능한 kernel I/O는 검증하지 않았다.
-- 비공개 저장소 fetch에는 승인한 호스트에 해당하는 플랫폼 인증정보를 쓴다. 내장 노드는 서비스의 인증 파일과 CA 번들을 사용하고, 별도로 시작한 노드는 운영자가 설정한 `--git-credential-file`과 `--ca-bundle` 경로를 사용한다. 인증이 필요한 요청이 실패하면 해당 사유를 기록한다. 노드에 요청마다 자격증명을 발급하거나 호스트별 CA·proxy profile을 배포하는 기능은 후속 작업이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [운영자 CA](OPERATIONS.md#운영자-ca)
+- 비공개 저장소 fetch에는 승인한 호스트에 해당하는 플랫폼 인증정보를 쓴다. 내장 노드는 서비스의 인증 파일과 CA 번들을 사용하고, 별도로 시작한 노드는 운영자가 설정한 `--git-credential-file`과 `--ca-bundle` 경로를 사용한다. 인증이 필요한 요청이 실패하면 해당 사유를 기록한다. 노드에 요청마다 자격증명을 발급하거나 호스트별 CA·proxy profile을 배포하는 기능은 후속 작업이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [운영자 CA](OPERATIONS.md#사내-ca)
 - PR 요청은 서버에서 base·head SHA와 변경 파일을 고정한다. 워커는 base 저장소의 `refs/pull/N/head`를 가져와 고정한 head와 대조한다. ref가 이동하면 고정 SHA를 다시 요청하고 확보할 수 없으면 실패한다. 분석 대상은 고정 head의 소스다. [PR 분석](GITHUB.md#pull-request-분석)
 - submodule·LFS 객체 다운로드와 bare cache는 설계 계약이다. 다른 호스트·저장소의 submodule에는 접근 정책을 다시 적용하고, bare cache는 credential 범위별로 나눈다.
 
