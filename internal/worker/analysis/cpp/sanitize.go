@@ -10,18 +10,16 @@ import (
 // Stream sanitization before anything is stored. A repository can make the
 // tools read files outside the workspace copy (#include "/abs/path", "..",
 // #embed), and both tools quote what they read: clang-tidy prints the source
-// line of every diagnostic and note (measured: -fno-caret-diagnostics and
-// -fno-diagnostics-show-line-numbers do not remove clang-tidy's snippets),
-// cppcheck's messages and <symbol> elements name tokens of the file. The
-// executor result is rewritten before the execution is written, so neither
-// the stored streams nor the envelope hold that text:
+// line of every diagnostic and note, cppcheck's messages and <symbol>
+// elements name tokens of the file. The executor result is rewritten before
+// the execution is written, so neither the stored streams nor the envelope
+// hold that text:
 //
 //   - clang-tidy: every source snippet line is removed; a diagnostic whose
 //     file is outside the workspace is removed with its notes and counted,
 //     and a note outside the workspace is removed from a kept diagnostic.
 //   - cppcheck: an <error> record with any location outside the workspace is
-//     removed and kept only as id, severity and file0 (the unit) for the
-//     outcome.
+//     removed and kept only as id, severity and file0 (the unit).
 //
 // The tool process can still read any file the node account can read; only
 // persistence is prevented, and a diagnostic located in a workspace file can

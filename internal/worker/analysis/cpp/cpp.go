@@ -158,8 +158,7 @@ func patterns(scope domain.Scope) []string {
 }
 
 // planOne plans the single task of an analyzer: nothing when no C/C++ file
-// is in scope, otherwise one visible task even for headers only (the
-// composite no longer plans pack-gap.cpp once this pack is a member).
+// is in scope, otherwise one visible task even for headers only.
 func planOne(job analysis.Job, name string, required bool, title func(layout) string) ([]pack.Task, error) {
 	l, err := layoutOf(job)
 	if err != nil {
