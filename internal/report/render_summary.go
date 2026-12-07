@@ -74,7 +74,7 @@ const summaryMessageRunes = 100
 // wrote it, so a later change to record.DefaultSecondary (which the worker
 // uses to choose review scope) does not regroup old revisions. A release
 // that wants a different grouping adds it gated by builder version
-// (docs/DECISIONS.md A107 4).
+// (docs/DECISIONS.md A107).
 func secondaryPath(p string) bool {
 	dirs := strings.Split(strings.ToLower(p), "/")
 	dirs = dirs[:len(dirs)-1]

@@ -54,7 +54,7 @@ func ValidateStored(r Report) error { return validateReport(r, nil) }
 // relatedNoteBytes bounds the text of a related diagnostic note, as the
 // analyzer document bounds it. Reading checks it too, so a later builder that
 // lowers it must keep this bound for revisions of earlier builders
-// (docs/DECISIONS.md A107 6).
+// (docs/DECISIONS.md A107).
 const relatedNoteBytes = 8192
 
 // validateReport checks r; x are the rules of build-time validation (nil for
@@ -628,7 +628,7 @@ func validateRuleContext(c *RuleContext, includeCode bool) error {
 // requirement constraint that today's secret patterns flag is withheld
 // (keepConstraint). That is an output-time policy and only ever withholds a
 // constraint the stored revision holds; it never adds or changes one
-// (docs/DECISIONS.md A107 4).
+// (docs/DECISIONS.md A107).
 func Project(r Report, includeCode bool) Report { return project(r, includeCode, record.Sensitive) }
 
 // project is Project with the secret patterns the projection withholds by.
