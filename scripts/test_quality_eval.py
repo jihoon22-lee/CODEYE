@@ -380,7 +380,7 @@ class DirectModelRunTests(unittest.TestCase):
         Path(self.config).write_text("{}")
 
     def env(self, **extra):
-        return {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", **extra}
+        return {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_UNMETERED": "local", **extra}
 
     def test_without_a_direct_model_nothing_changes(self):
         self.assertIsNone(self.pilot.direct_model({}))
@@ -392,7 +392,16 @@ class DirectModelRunTests(unittest.TestCase):
         run = self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config))
         self.assertEqual(run["model_args"], ["--model", "local/Local LLM", "--model-config-file", self.config])
         self.assertIn("not quality evidence", run["label"])
+        # agent-settings.json keeps the model and the kind of file, never the file's path.
+        self.assertEqual(run["recorded_args"], ["--model", "local/Local LLM", "--model-config-file"])
+        self.assertNotIn(self.config, json.dumps(run["recorded_args"]))
         self.assertNotIn("relay", " ".join(run["model_args"]))
+
+    def test_the_refusal_says_why_before_anything_is_created(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.pilot.direct_model({"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config})
+        self.assertIn("budget ledger", str(stop.exception))
+        self.assertIn("CODEYE_PILOT_DIRECT_UNMETERED", str(stop.exception))
 
     def test_refusals(self):
         for name, env, explorers in (
@@ -404,6 +413,11 @@ class DirectModelRunTests(unittest.TestCase):
             ("relative file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE="opencode.json"), ()),
             ("missing file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config + ".none"), ()),
             ("file without model", {"CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
+            ("no declaration", {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
+            ("another provider declared", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_DIRECT_UNMETERED="openai"), ()),
+            ("empty declaration", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_DIRECT_UNMETERED=""), ()),
+            ("the relay's provider", {"CODEYE_PILOT_DIRECT_MODEL": "codeye-gateway/m", "CODEYE_PILOT_DIRECT_UNMETERED": "codeye-gateway",
+                                      "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
         ):
             with self.subTest(name), self.assertRaises(SystemExit):
                 self.pilot.direct_model(env, explorers)

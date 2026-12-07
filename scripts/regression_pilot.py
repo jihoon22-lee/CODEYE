@@ -129,6 +129,7 @@ def require_ledger(explorers, environ):
 DIRECT_MODEL_VARIABLE = "CODEYE_PILOT_DIRECT_MODEL"
 DIRECT_CREDENTIAL_VARIABLE = "CODEYE_PILOT_DIRECT_CREDENTIAL_FILE"
 DIRECT_CONFIG_VARIABLE = "CODEYE_PILOT_DIRECT_CONFIG_FILE"
+DIRECT_UNMETERED_VARIABLE = "CODEYE_PILOT_DIRECT_UNMETERED"
 DIRECT_LABEL = ("unmetered direct model run: no budget relay and no ledger; a functional check of the "
                 "product, not quality evidence")
 
@@ -137,8 +138,10 @@ def direct_model(environ, explorers=()):
     """The direct model run of environ as {"model", "model_args", "label"}, None without
     DIRECT_MODEL_VARIABLE. It needs exactly one of a credential file and an OpenCode config file
     (absolute, existing), and is refused together with a relay or ledger and with direct reading
-    (explorers): those need the relay's ledger. A bad combination stops the run before anything
-    is created."""
+    (explorers): those need the relay's ledger. The operator must also declare, in
+    DIRECT_UNMETERED_VARIABLE, the provider of the model as one whose calls cost nothing (a model
+    served on the operator's own machine): a run that reaches a metered provider goes through the
+    budget ledger. A bad combination stops the run before anything is created."""
     model = environ.get(DIRECT_MODEL_VARIABLE, "").strip()
     credential = environ.get(DIRECT_CREDENTIAL_VARIABLE, "").strip()
     config = environ.get(DIRECT_CONFIG_VARIABLE, "").strip()
@@ -146,6 +149,15 @@ def direct_model(environ, explorers=()):
         if credential or config:
             raise SystemExit(f"{DIRECT_CREDENTIAL_VARIABLE}/{DIRECT_CONFIG_VARIABLE} need {DIRECT_MODEL_VARIABLE}")
         return None
+    provider = model.partition("/")[0]
+    if provider == "codeye-gateway":
+        raise SystemExit(f"{DIRECT_MODEL_VARIABLE} names the budget relay's own provider (codeye-gateway), which only "
+                         "the relay serves: use the relay for a metered model, or name the provider of a model that is "
+                         "reached directly")
+    if environ.get(DIRECT_UNMETERED_VARIABLE, "").strip() != provider or not provider:
+        raise SystemExit(f"a direct model run bypasses the budget ledger, so a metered provider must not be reached this "
+                         f"way: set {DIRECT_UNMETERED_VARIABLE} to {provider or 'the provider of ' + DIRECT_MODEL_VARIABLE} "
+                         "to declare that calls to this provider cost nothing, or run the model through the budget relay")
     if environ.get("CODEYE_PILOT_RELAY_FILE") or environ.get("CODEYE_PILOT_LEDGER"):
         raise SystemExit(f"{DIRECT_MODEL_VARIABLE} runs without a relay and a ledger: unset "
                          "CODEYE_PILOT_RELAY_FILE and CODEYE_PILOT_LEDGER, or unset the direct model")
@@ -161,7 +173,9 @@ def direct_model(environ, explorers=()):
     if not path.is_absolute() or not path.is_file():
         raise SystemExit(f"{variable} must be the absolute path of an existing file")
     flag = "--model-credential-file" if credential else "--model-config-file"
-    return {"model": model, "model_args": ["--model", model, flag, str(path)], "label": DIRECT_LABEL}
+    return {"model": model, "model_args": ["--model", model, flag, str(path)], "label": DIRECT_LABEL,
+            # What agent-settings.json keeps of the arguments: the model and which kind of file, not its path.
+            "recorded_args": ["--model", model, flag]}
 
 
 def pilot_commit(root):
@@ -648,7 +662,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
     # What the agents were given, next to the results (check_coverage reads it).
     (output / "agent-settings.json").write_text(json.dumps(
         {"agent_budget": budget, "model_timeout_seconds": timeout_s, "exploring_roles": list(explorers),
-         "run_deadline_seconds": deadline, "agent_args": setting_args,
+         "run_deadline_seconds": deadline, "agent_args": [*(direct["recorded_args"] if direct else []), *setting_args],
          **({"direct_model_run": direct["label"]} if direct else {})}, ensure_ascii=False, indent=2) + "\n")
 
     def agent_args(root_id):

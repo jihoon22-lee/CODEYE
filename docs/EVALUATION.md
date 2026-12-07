@@ -266,10 +266,11 @@
 
 예산 relay와 장부 없이 운영자가 직접 닿는 모델(자체 서빙 모델, 키 파일의 공급자)로 회귀 실행을 돌려 제품 경로가 그 모델에서 끝까지 도는지 확인할 수 있다. 같은 `python3 scripts/test_postgres.py --pilot`에 `CODEYE_PILOT_RELAY_FILE` 대신 다음을 준다.
 
-- `CODEYE_PILOT_DIRECT_MODEL`: `공급자/모델`(모델 부분에는 한 칸 공백이 들어갈 수 있다).
+- `CODEYE_PILOT_DIRECT_MODEL`: `공급자/모델`(모델 부분에는 한 칸 공백이 들어갈 수 있다). 평가 relay 전용 공급자 `codeye-gateway`는 거절한다.
+- `CODEYE_PILOT_DIRECT_UNMETERED`: 위 모델의 공급자 ID와 같은 값. 운영자가 이 공급자의 호출에 비용이 들지 않는다(자기 머신이 서빙하는 모델 등)고 선언하는 것이다. 없거나 공급자와 다르면 데이터베이스와 빌드를 시작하기 전에 이유를 밝히고 멈춘다. 요금이 드는 공급자는 이 방식이 아니라 예산 장부를 거치는 relay로 돌린다([평가 원칙](#평가-원칙)).
 - 다음 중 하나만: `CODEYE_PILOT_DIRECT_CREDENTIAL_FILE`(CODEYE 키 파일 또는 OpenCode `auth.json`의 절대 경로, 에이전트의 `--model-credential-file`), `CODEYE_PILOT_DIRECT_CONFIG_FILE`(OpenCode 설정 파일의 절대 경로, `--model-config-file`). 둘 다 있거나 둘 다 없거나 상대 경로이거나 파일이 없으면 시작 전에 멈춘다.
 - 같은 모드에서 `CODEYE_PILOT_RELAY_FILE`·`CODEYE_PILOT_LEDGER`, 그리고 장부가 있어야 확인되는 직접 읽기(`CODEYE_PILOT_MODEL_EXPLORE` 등)는 거절한다. 그 밖의 검토 설정(effort, 역할별 설정, 제한시간, 출력 상한, 비교 후보 스위치)은 그대로 쓴다. 다만 relay가 설정을 지키는지 확인하는 단계(`check_relay_settings`)가 없으므로 공급자가 받지 않는 값은 호출 실패로 나타난다.
-- 표시: 실행 시작과 끝의 출력에 `unmetered direct model run: no budget relay and no ledger; a functional check of the product, not quality evidence`가 나오고, 결과 디렉터리의 `agent-settings.json`에 `direct_model_run`으로 같은 문구가 남는다.
+- 표시: 실행 시작과 끝의 출력에 `unmetered direct model run: no budget relay and no ledger; a functional check of the product, not quality evidence`가 나오고, 결과 디렉터리의 `agent-settings.json`에 `direct_model_run`으로 같은 문구가 남고, `agent_args`에 비밀이 아닌 에이전트 인자(`--model`과 모델 이름, 파일 종류를 가리키는 `--model-credential-file`·`--model-config-file` 플래그)가 남는다. 파일의 경로와 내용은 남기지 않는다.
 - 이 실행은 기능 확인이다. 비용 장부가 없어 호출 수·비용을 재지 않고 pull request 사례의 사전 기준 미달은 실패로 보지 않으며(출력에 기록만), 다른 모델의 결과를 평가 결과나 품질 근거로 인용하지 않는다. 사전 등록한 규칙과 예산 장부를 거친 측정만 품질 근거다([평가 원칙](#평가-원칙)).
 
 ## 평가 runner
