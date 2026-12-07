@@ -157,6 +157,10 @@ def direct_model(environ, explorers=()):
         raise SystemExit(f"{DIRECT_MODEL_VARIABLE} names the budget relay's own provider (codeye-gateway), which only "
                          "the relay serves: use the relay for a metered model, or name the provider of a model that is "
                          "reached directly")
+    import model_budget_relay as relay_module
+    if provider.lower() in relay_module.METERED_PROVIDERS:
+        raise SystemExit(f"{DIRECT_MODEL_VARIABLE} names {provider}, a provider that bills its calls: they go through "
+                         "the budget relay and its ledger, whatever is declared unmetered")
     if environ.get(DIRECT_UNMETERED_VARIABLE, "").strip() != provider or not provider:
         raise SystemExit(f"a direct model run bypasses the budget ledger, so a metered provider must not be reached this "
                          f"way: set {DIRECT_UNMETERED_VARIABLE} to {provider or 'the provider of ' + DIRECT_MODEL_VARIABLE} "
@@ -170,7 +174,9 @@ def direct_model(environ, explorers=()):
     if explorers:
         raise SystemExit("direct reading is on (" + ", ".join(explorers) + ") but a direct model run has no relay "
                          "ledger to check that the exploring requests carried the platform tools: turn direct "
-                         "reading off or use the budget relay")
+                         "reading off, or serve the model through the relay (model_budget_relay.py --served-model "
+                         "PROVIDER/MODEL --unmetered PROVIDER --served-config-file FILE) and give its ready file "
+                         "and ledger (CODEYE_PILOT_RELAY_FILE, CODEYE_PILOT_LEDGER)")
     path = Path(credential or config)
     variable = DIRECT_CREDENTIAL_VARIABLE if credential else DIRECT_CONFIG_VARIABLE
     if not path.is_absolute() or not path.is_file():
