@@ -183,7 +183,7 @@ func TestEventGates(t *testing.T) {
 		"":             "model_output_incomplete",
 	}
 	for stream, want := range cases {
-		out, _, got := collect([]byte(stream), "proof")
+		out, _, _, got := collect([]byte(stream), "proof")
 		if got != want || out != nil {
 			t.Errorf("got %q want %q", got, want)
 		}
@@ -207,7 +207,7 @@ func TestFencedReply(t *testing.T) {
 		{"pretty body", fence + "json\n{\n  \"workspace_proof\": \"proof\",\n  \"result\": {\"k\": 1}\n}\n" + fence, "", true},
 		{"other tag", fence + "text\n" + body + "\n" + fence, "model_output_invalid", false},
 		{"prose before", "Here it is:\n" + fence + "json\n" + body + "\n" + fence, "model_output_invalid", false},
-		{"prose after", fence + "json\n" + body + "\n" + fence + "\nDone.", "model_output_invalid", false},
+		{"prose after (recovered, see TestRecoveredReplies)", fence + "json\n" + body + "\n" + fence + "\nDone.", "", true},
 		{"two blocks", fence + "json\n" + body + "\n" + fence + "\n" + fence + "json\n" + body + "\n" + fence, "model_output_invalid", false},
 		{"unterminated", fence + "json\n" + body, "model_output_invalid", false},
 		{"fence inside bare json", "{\"workspace_proof\":\"proof\",\n" + fence + "\n\"result\":{}}", "model_output_invalid", false},
@@ -219,7 +219,7 @@ func TestFencedReply(t *testing.T) {
 		{"bare json", body, "", true},
 	}
 	for _, c := range cases {
-		out, _, got := collect([]byte(events(c.text)), "proof")
+		out, _, _, got := collect([]byte(events(c.text)), "proof")
 		if got != c.want || (out != nil) != c.ok {
 			t.Errorf("%s: reason %q result %s, want reason %q accepted %v", c.name, got, out, c.want, c.ok)
 		}

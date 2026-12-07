@@ -257,6 +257,10 @@ type Reply struct {
 	RequestDigest string
 	Cleanup       executor.Cleanup
 	Reason        string
+	// Recovered names what the reading of an accepted answer changed
+	// (RecoveredTrailingText, RecoveredClosers); empty for an answer read as
+	// written and for every failed call.
+	Recovered []string
 	// Exploration is what the tools of an exploring call did; nil for a
 	// call that did not explore. It is set for a failed call too: every
 	// range served was sent to the model.
@@ -640,13 +644,13 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if exploring {
 		var turns int
 		var usage *Usage
-		reply.Output, usage, turns, reply.Reason = collectSteps(run.Stdout.Data, proof)
+		reply.Output, usage, reply.Recovered, turns, reply.Reason = collectSteps(run.Stdout.Data, proof)
 		reply.Exploration.Turns = max(turns, reply.Exploration.Turns)
 		if usage != nil {
 			reply.Usage = usage
 		}
 	} else {
-		reply.Output, reply.Usage, reply.Reason = collect(run.Stdout.Data, proof)
+		reply.Output, reply.Usage, reply.Recovered, reply.Reason = collect(run.Stdout.Data, proof)
 	}
 	if reply.Reason == reasonProofMismatch {
 		reply.proofMismatch = true
@@ -797,7 +801,9 @@ const outputLimitError = "output-limit"
 // streams after it; a retry that never succeeds ends with an error event.
 const retryEvent = "retry"
 
-func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
+// collect returns the answer, the usage the step reported, the codes of what
+// the reading recovered (recover.go) and the reason the call failed.
+func collect(raw []byte, proof string) (json.RawMessage, *Usage, []string, string) {
 	var buf bytes.Buffer
 	var session, message string
 	var finish bool
@@ -815,65 +821,55 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 			} `json:"part"`
 		}
 		if json.Unmarshal(line, &event) != nil || event.Session == "" {
-			return nil, nil, "model_output_invalid"
+			return nil, nil, nil, "model_output_invalid"
 		}
 		if event.Type == "tool_use" || event.Type == "permission" {
-			return nil, nil, "policy_blocked"
+			return nil, nil, nil, "policy_blocked"
 		}
 		if event.Type == "error" {
-			return nil, nil, errorEventReason(line)
+			return nil, nil, nil, errorEventReason(line)
 		}
 		if event.Type == retryEvent {
 			if finish || (session != "" && event.Session != session) {
-				return nil, nil, "model_output_invalid"
+				return nil, nil, nil, "model_output_invalid"
 			}
 			continue
 		}
 		if event.Session != event.Part.Session || event.Part.Message == "" || finish {
-			return nil, nil, "model_output_invalid"
+			return nil, nil, nil, "model_output_invalid"
 		}
 		if session == "" {
 			if event.Type != "step_start" {
-				return nil, nil, "model_output_invalid"
+				return nil, nil, nil, "model_output_invalid"
 			}
 			session, message = event.Session, event.Part.Message
 			continue
 		}
 		if session != event.Session || message != event.Part.Message {
-			return nil, nil, "model_output_invalid"
+			return nil, nil, nil, "model_output_invalid"
 		}
 		switch event.Type {
 		case "text":
 			if buf.Len()+len(event.Part.Text) > maxOutput {
-				return nil, nil, "model_output_incomplete"
+				return nil, nil, nil, "model_output_incomplete"
 			}
 			buf.WriteString(event.Part.Text)
 		case "reasoning":
 			// OpenCode can emit private reasoning separately from the final text.
 		case "step_finish":
 			if event.Part.Reason != "stop" {
-				return nil, nil, finishIncomplete(event.Part.Reason)
+				return nil, nil, nil, finishIncomplete(event.Part.Reason)
 			}
 			finish, usage = true, event.Part.Tokens
 		default:
-			return nil, nil, "model_output_invalid"
+			return nil, nil, nil, "model_output_invalid"
 		}
 	}
 	if !finish {
-		return nil, nil, "model_output_incomplete"
+		return nil, nil, nil, "model_output_incomplete"
 	}
-	var answer packet
-	canonical, err := domain.CanonicalJSON(unfence(buf.Bytes()))
-	if err != nil || json.Unmarshal(canonical, &answer) != nil || len(answer.Result) == 0 || answer.Result[0] != '{' {
-		return nil, usage, "model_output_invalid"
-	}
-	if answer.WorkspaceProof != proof {
-		return nil, usage, reasonProofMismatch
-	}
-	if bytes.Contains(answer.Result, []byte(proof)) {
-		return nil, usage, "model_output_invalid"
-	}
-	return answer.Result, usage, ""
+	out, recovered, reason := collectAnswer(buf.Bytes(), proof)
+	return out, usage, recovered, reason
 }
 
 // collectSteps reads the reply of an exploring call: one message per step
@@ -920,7 +916,7 @@ func stepsSeen(raw []byte, toolCalls int) (int, *Usage) {
 	return n, usage
 }
 
-func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, string) {
+func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, []string, int, string) {
 	var buf bytes.Buffer
 	var session, message string
 	var open, done bool
@@ -940,40 +936,40 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, strin
 			} `json:"part"`
 		}
 		if json.Unmarshal(line, &event) != nil || event.Session == "" {
-			return nil, nil, turns, "model_output_invalid"
+			return nil, nil, nil, turns, "model_output_invalid"
 		}
 		switch {
 		case event.Type == "permission":
-			return nil, nil, turns, "policy_blocked"
+			return nil, nil, nil, turns, "policy_blocked"
 		case event.Type == "tool_use" && !strings.HasPrefix(event.Part.Tool, executor.ToolServer+"_"):
-			return nil, nil, turns, "policy_blocked"
+			return nil, nil, nil, turns, "policy_blocked"
 		case event.Type == "error":
-			return nil, nil, turns, errorEventReason(line)
+			return nil, nil, nil, turns, errorEventReason(line)
 		case event.Type == retryEvent:
 			if done || (session != "" && event.Session != session) {
-				return nil, nil, turns, "model_output_invalid"
+				return nil, nil, nil, turns, "model_output_invalid"
 			}
 			continue
 		}
 		if event.Session != event.Part.Session || event.Part.Message == "" || done || (session != "" && session != event.Session) {
-			return nil, nil, turns, "model_output_invalid"
+			return nil, nil, nil, turns, "model_output_invalid"
 		}
 		session = event.Session
 		if event.Type == "step_start" {
 			if open {
-				return nil, nil, turns, "model_output_invalid"
+				return nil, nil, nil, turns, "model_output_invalid"
 			}
 			open, message = true, event.Part.Message
 			buf.Reset()
 			continue
 		}
 		if !open || message != event.Part.Message {
-			return nil, nil, turns, "model_output_invalid"
+			return nil, nil, nil, turns, "model_output_invalid"
 		}
 		switch event.Type {
 		case "text":
 			if buf.Len()+len(event.Part.Text) > maxOutput {
-				return nil, nil, turns, "model_output_incomplete"
+				return nil, nil, nil, turns, "model_output_incomplete"
 			}
 			buf.WriteString(event.Part.Text)
 		case "reasoning", "tool_use":
@@ -992,24 +988,38 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, strin
 				done = true
 			case "tool-calls":
 			default:
-				return nil, nil, turns, finishIncomplete(event.Part.Reason)
+				return nil, nil, nil, turns, finishIncomplete(event.Part.Reason)
 			}
 		default:
-			return nil, nil, turns, "model_output_invalid"
+			return nil, nil, nil, turns, "model_output_invalid"
 		}
 	}
 	if !done {
-		return nil, nil, turns, "model_output_incomplete"
+		return nil, nil, nil, turns, "model_output_incomplete"
 	}
-	out, _, reason := collectAnswer(buf.Bytes(), proof)
-	return out, usage, turns, reason
+	out, recovered, reason := collectAnswer(buf.Bytes(), proof)
+	return out, usage, recovered, turns, reason
 }
 
 // collectAnswer checks the answer text of a reply against the workspace proof.
-func collectAnswer(text []byte, proof string) (json.RawMessage, *Usage, string) {
-	var answer packet
+// A reply that does not parse as written is read again by recoverAnswer; the
+// codes it returns name what that changed. Everything after the reading is
+// checked the same either way.
+func collectAnswer(text []byte, proof string) (json.RawMessage, []string, string) {
+	var recovered []string
 	canonical, err := domain.CanonicalJSON(unfence(text))
-	if err != nil || json.Unmarshal(canonical, &answer) != nil || len(answer.Result) == 0 || answer.Result[0] != '{' {
+	if err != nil {
+		body, codes, ok := recoverAnswer(text)
+		if !ok {
+			return nil, nil, "model_output_invalid"
+		}
+		if canonical, err = domain.CanonicalJSON(body); err != nil {
+			return nil, nil, "model_output_invalid"
+		}
+		recovered = codes
+	}
+	var answer packet
+	if json.Unmarshal(canonical, &answer) != nil || len(answer.Result) == 0 || answer.Result[0] != '{' {
 		return nil, nil, "model_output_invalid"
 	}
 	if answer.WorkspaceProof != proof {
@@ -1018,7 +1028,7 @@ func collectAnswer(text []byte, proof string) (json.RawMessage, *Usage, string) 
 	if bytes.Contains(answer.Result, []byte(proof)) {
 		return nil, nil, "model_output_invalid"
 	}
-	return answer.Result, nil, ""
+	return answer.Result, recovered, ""
 }
 
 // unfence returns the content of a reply that is exactly one Markdown code

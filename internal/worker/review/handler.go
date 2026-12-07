@@ -528,6 +528,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 	// further repair can arrive, it is accepted with those faults resolved
 	// (docs/REVIEW.md#출력-오류-분류).
 	var fallback json.RawMessage
+	var fallbackRecovered []string
 	fallbackCall := -1
 	degrade := func(lim string) bool {
 		if fallback == nil {
@@ -538,6 +539,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 			return false
 		}
 		s.rec.Calls[fallbackCall].Outcome = callAccepted
+		s.rec.Calls[fallbackCall].OutputErrors = addLim(s.rec.Calls[fallbackCall].OutputErrors, fallbackRecovered...)
 		s.rec.Limitations = addLim(s.rec.Limitations, record.LimOutputDegraded)
 		if lim != "" {
 			s.rec.Limitations = addLim(s.rec.Limitations, lim)
@@ -612,7 +614,9 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 			errs = parse(reply.Output)
 		}
 		if len(errs) == 0 {
-			call.Outcome, call.OutputErrors = callAccepted, nonNil(addLim(nil, s.degraded...))
+			// What the client recovered from the answer is kept with the
+			// faults the platform resolved (finish adds the limitation).
+			call.Outcome, call.OutputErrors = callAccepted, nonNil(addLim(addLim(nil, s.degraded...), reply.Recovered...))
 			if len(s.degraded) > 0 {
 				s.rec.Limitations = addLim(s.rec.Limitations, record.LimOutputDegraded)
 			}
@@ -623,7 +627,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		s.rec.Calls = append(s.rec.Calls, call)
 		s.noteExecutionClaim(call)
 		if !notJSON && s.repairable {
-			fallback, fallbackCall = reply.Output, len(s.rec.Calls)-1
+			fallback, fallbackCall, fallbackRecovered = reply.Output, len(s.rec.Calls)-1, reply.Recovered
 		}
 		// One repair of a rejected output, and one retry of a reply that was
 		// not JSON at all; the retry keeps the earlier repair's codes.
@@ -783,6 +787,12 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 // finish writes the accepted record.
 func (s *roleStage) finish() analysis.TaskResult {
 	s.rec.Limitations = s.screenLimitation(addLim(s.rec.Limitations))
+	if slices.ContainsFunc(s.rec.Calls, func(c record.Call) bool {
+		return c.Outcome == callAccepted && slices.ContainsFunc(c.OutputErrors, record.RecoveryCode)
+	}) {
+		// An answer read after recovery is accepted, and the report says so.
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimOutputDegraded)
+	}
 	art, reduced, err := persistRecord(s.j, s.rec)
 	if err != nil {
 		if errors.As(err, new(recordWriteError)) {

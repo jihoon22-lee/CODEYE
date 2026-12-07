@@ -682,6 +682,7 @@ var koSectionLabels = map[string]string{
 	"review.pack":                  "검토 지침: %s",
 	"review.pack.none":             "이 실행에는 AI 검토 작업이 계획되지 않았습니다. 이 절은 도구 진단만 담습니다.",
 	"review.calls":                 "모델 호출 %d회, 그중 수락 %d회(환경·문서 역할 호출 포함, 전체 합계).",
+	"review.recovered_calls":       "수락한 호출 중 %d회는 답 뒤의 글을 버리거나 끝 닫는 괄호를 바꿔 읽었습니다.",
 	"review.request_bytes":         "모델 요청 크기 합계 %d바이트(지침과 입력을 합친 요청 크기이며 소스 크기가 아닙니다).",
 	"review.request_bytes_unknown": "모델 요청 크기는 기록되지 않았습니다.",
 	"review.exposed":               "모델에 보낸 파일 %s개 / snapshot 파일 %d개.",

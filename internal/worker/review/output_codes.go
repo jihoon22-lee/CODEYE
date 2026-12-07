@@ -18,11 +18,19 @@ import "github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 // rule. Once the one format repair is spent (or cannot be sent) the platform
 // resolves the fault in the item or leaves the item out, records a
 // limitation and keeps the stage.
+//
+// recovered: not a fault of the output. The client read an accepted answer
+// after dropping the text that followed it or replacing its final closing
+// brackets (opencode.RecoveredTrailingText, opencode.RecoveredClosers). The
+// code is kept in the accepted call's output_errors with the degraded-output
+// limitation; it is never an error a repair request names, so no rejection
+// carries it.
 type codeClass string
 
 const (
 	classIntegrity codeClass = "integrity"
 	classForm      codeClass = "form"
+	classRecovered codeClass = "recovered"
 )
 
 // Limitations of items the platform left out after the repair.
@@ -42,6 +50,9 @@ var outputCodes = map[string]codeClass{
 	"item_schema_invalid":   classIntegrity,
 	"no_items":              classIntegrity,
 	"too_many_items":        classForm,
+	// What the client recovered from an answer it accepted.
+	record.OutputTrailingTextDropped: classRecovered,
+	record.OutputClosersRepaired:     classRecovered,
 	// Citations and evidence lists.
 	errCitationOutside:       classIntegrity,
 	errCitationMissing:       classForm,

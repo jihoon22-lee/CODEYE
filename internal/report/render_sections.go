@@ -569,6 +569,9 @@ func newSecView(r Report, digest string, l Locale) secView {
 		lead = append(lead, l.Label("review.pack.none"))
 	} else {
 		lead = append(lead, tf(l, "review.pack", optText(c.PackID, "-")+"@"+optText(c.PackVersion, "-")), tf(l, "review.calls", c.Calls, c.AcceptedCalls))
+		if c.RecoveredCalls > 0 {
+			lead = append(lead, tf(l, "review.recovered_calls", c.RecoveredCalls))
+		}
 		if c.RequestBytes != nil {
 			lead = append(lead, tf(l, "review.request_bytes", *c.RequestBytes))
 		} else {

@@ -424,6 +424,7 @@ func (s *roleStage) supplementWorkflowChoices(routes []workflowRoute, contracts 
 		call.Outcome, call.OutputErrors = callRejected, []string{"output_not_json"}
 	case call.Outcome == "":
 		call.Outcome = callAccepted
+		call.OutputErrors = nonNil(addLim(nil, reply.Recovered...))
 		if errs := decodeOutput(reply.Output, &output, "workflow_selections"); errs != nil {
 			call.Outcome, call.OutputErrors = callRejected, errs
 		} else {

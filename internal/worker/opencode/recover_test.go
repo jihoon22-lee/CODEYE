@@ -1,0 +1,257 @@
+package opencode
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+)
+
+const (
+	trailing = RecoveredTrailingText
+	closers  = RecoveredClosers
+)
+
+// Replies that do not parse as written are read again only when they are one
+// answer with text after it or a damaged final run of closing brackets.
+func TestRecoveredReplies(t *testing.T) {
+	fence := "```"
+	const head = `{"workspace_proof":"P","result":`
+	cases := []struct {
+		name, text string
+		want       string // the result object; "" means rejected
+		codes      []string
+		reason     string // when rejected; default model_output_invalid
+	}{
+		// Measured shapes.
+		{"one extra closer", head + `{"items":[{"a":["x"]}]}}}`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
+		{"two extra closers", head + `{"items":[{"a":["x"]}]}}}}`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
+		{"one closer missing", head + `{"items":[{"a":["x"]}]}`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
+		{"two closers missing", head + `{"items":[{"a":["x"]}]`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
+		{"wrong kind at the end", head + `{"items":[{"a":["x"]}]]`, `{"items":[{"a":["x"]}]}`, []string{closers}, ""},
+		{"wrong kind and three needed", head + `{"items":[{"a":["x"]}}`, "", nil, ""},
+		{"pretty printed run", "{\n  \"workspace_proof\": \"P\",\n  \"result\": {\"k\": [1]\n  }\n  }\n}", `{"k":[1]}`, []string{closers}, ""},
+		{"prose after bare json", head + `{"k":1}}` + "\n\n검토 한계: 일부 파일을 보지 못했다.", `{"k":1}`, []string{trailing}, ""},
+		{"prose of several lines", head + `{"k":1}}` + "\n\n검토 한계:\n- 첫째\n- 둘째 {x}", `{"k":1}`, []string{trailing}, ""},
+		{"prose after one fence", fence + "json\n" + head + `{"k":1}}` + "\n" + fence + "\n참고: 설명", `{"k":1}`, []string{trailing}, ""},
+		{"prose after an untagged fence", fence + "\n" + head + `{"k":1}}` + "\n" + fence + "\n\n참고", `{"k":1}`, []string{trailing}, ""},
+		{"closers inside one fence", fence + "json\n" + head + `{"k":[1]}}}` + "\n" + fence, `{"k":[1]}`, []string{closers}, ""},
+		{"wrong closers then prose, bare", head + `{"items":[{"a":["x"]}]]` + "\n\n설명", `{"items":[{"a":["x"]}]}`, []string{trailing, closers}, ""},
+		{"wrong closers then prose, fenced", fence + "json\n" + head + `{"k":[1]}}}` + "\n" + fence + "\n설명", `{"k":[1]}`, []string{trailing, closers}, ""},
+		{"extra closers on lines then prose", head + `{"k":1}` + "}\n}\n\n설명", `{"k":1}`, []string{trailing, closers}, ""},
+		{"closer text inside a string", head + `{"k":"a}]\"{"}}}`, `{"k":"a}]\"{"}`, []string{closers}, ""},
+
+		// Rejected: the answer is not one answer.
+		{"prose before bare json", "답은 다음과 같다.\n" + head + `{"k":1}}` + "\n\n설명", "", nil, ""},
+		{"prose before a fence", "답:\n" + fence + "json\n" + head + `{"k":1}}` + "\n" + fence + "\n설명", "", nil, ""},
+		{"two fenced blocks", fence + "json\n" + head + `{"k":1}}` + "\n" + fence + "\n" + fence + "json\n" + head + `{"k":2}}` + "\n" + fence, "", nil, ""},
+		{"second fenced block in the text", fence + "json\n" + head + `{"k":1}}` + "\n" + fence + "\n설명\n" + fence + "\n{}\n" + fence, "", nil, ""},
+		{"second object on a line", head + `{"k":1}}` + "\n\n" + head + `{"k":2}}`, "", nil, ""},
+		{"second object after prose", head + `{"k":1}}` + "\n\n설명 " + head + `{"k":2}}`, "", nil, ""},
+		{"a small object in the prose", head + `{"k":1}}` + "\n\n예: {\"a\":1}", "", nil, ""},
+		{"second object adjacent", head + `{"k":1}}{"k":2}`, "", nil, ""},
+		{"second object after a comma", head + `{"k":1}},"c":2}`, "", nil, ""},
+		{"continued on the same line", head + `{"k":1}} "c":2}`, "", nil, ""},
+		{"text on the same line", head + `{"k":1}} 설명`, "", nil, ""},
+		{"another fence tag with prose after", fence + "text\n" + head + `{"k":1}}` + "\n" + fence + "\n설명", "", nil, ""},
+		{"unterminated fence", fence + "json\n" + head + `{"k":1}}` + "\n설명", "", nil, ""},
+		{"prose inside the fence", fence + "json\n" + head + `{"k":1}}` + "\n설명\n" + fence, "", nil, ""},
+		{"fence line inside bare json", head + "{\"k\":1\n" + fence + "\n}}", "", nil, ""},
+
+		// Rejected: the failure is not in the final run.
+		{"error in the middle", head + `{"k":1 "j":2}}`, "", nil, ""},
+		{"error in the middle and extra closer", head + `{"k":1 "j":2}}}`, "", nil, ""},
+		{"error in the middle and prose", head + `{"k":1 "j":2}}` + "\n\n설명", "", nil, ""},
+		{"reply ends in a string", head + `{"k":"abc`, "", nil, ""},
+		{"reply ends after a comma", head + `{"k":1,`, "", nil, ""},
+		{"closer after a comma", head + `{"k":1,}`, "", nil, ""},
+		{"closer after a colon", head + `{"k":}`, "", nil, ""},
+		{"closer after an opening bracket", head + `{"k":[}`, "", nil, ""},
+		{"reply ends in a value, not a closer", head + `{"items":[{"a":["x"`, "", nil, ""},
+		{"reply ends after an opening bracket", head + `{"items":[`, "", nil, ""},
+		{"too many closers missing", head + `{"a":{"b":[{"c":1}`, "", nil, ""},
+		{"too many extra closers", head + `{"k":1}}}}}`, "", nil, ""},
+		{"too many edits together", head + `{"a":{"b":[1]}]]`, "", nil, ""},
+		{"three edits together", head + `{"a":{"b":[1]}}]]`, `{"a":{"b":[1]}}`, []string{closers}, ""},
+		{"empty fence", fence + "json\n" + fence, "", nil, ""},
+
+		// What follows the recovery is checked as before.
+		{"proof mismatch after recovery", `{"workspace_proof":"other","result":{"k":1}}}`, "", nil, reasonProofMismatch},
+		{"proof inside result after recovery", head + `{"k":"P"}}}`, "", nil, ""},
+		{"result not an object after recovery", head + `"ok"}}`, "", nil, ""},
+		{"result array after recovery", head + `[1]}}`, "", nil, ""},
+		{"duplicate keys after recovery", head + `{"k":1},"result":{}}}`, "", nil, ""},
+
+		// Replies that parse as written record nothing.
+		{"bare json", head + `{"k":1}}`, `{"k":1}`, nil, ""},
+		{"one fence", fence + "json\n" + head + `{"k":1}}` + "\n" + fence, `{"k":1}`, nil, ""},
+	}
+	for _, c := range cases {
+		out, recovered, reason := collectAnswer([]byte(c.text), "P")
+		wantReason := c.reason
+		if c.want == "" && wantReason == "" {
+			wantReason = "model_output_invalid"
+		}
+		if reason != wantReason {
+			t.Errorf("%s: reason %q result %s, want reason %q", c.name, reason, out, wantReason)
+			continue
+		}
+		if c.want == "" {
+			if out != nil || recovered != nil {
+				t.Errorf("%s: rejected but result %s codes %v", c.name, out, recovered)
+			}
+			continue
+		}
+		if string(out) != c.want || !reflect.DeepEqual(recovered, c.codes) {
+			t.Errorf("%s: result %s codes %v, want %s %v", c.name, out, recovered, c.want, c.codes)
+		}
+	}
+}
+
+// The output limit applies to the original text, and a call the provider cut
+// at its output limit never reaches the recovery, whatever its text looks
+// like.
+func TestRecoveryKeepsTruncationAndSizeLimits(t *testing.T) {
+	const damaged = `{"workspace_proof":"proof","result":{"k":[1]}}}`
+	if out, _, codes, reason := collect([]byte(events(damaged)), "proof"); reason != "" || string(out) != `{"k":[1]}` || len(codes) != 1 {
+		t.Fatalf("recovered %s %v %q", out, codes, reason)
+	}
+	for _, c := range []struct{ stop, want string }{
+		{"length", LimOutputCapReached},
+		{"content-filter", "model_output_incomplete"},
+	} {
+		raw := strings.Replace(events(damaged), `"reason":"stop"`, `"reason":"`+c.stop+`"`, 1)
+		if out, _, codes, reason := collect([]byte(raw), "proof"); reason != c.want || out != nil || codes != nil {
+			t.Errorf("finish %s: %s %v %q", c.stop, out, codes, reason)
+		}
+		if out, _, codes, _, reason := collectSteps([]byte(raw), "proof"); reason != c.want || out != nil || codes != nil {
+			t.Errorf("finish %s (steps): %s %v %q", c.stop, out, codes, reason)
+		}
+	}
+	over := damaged + "\n\n" + strings.Repeat("설", maxOutput)
+	if out, _, codes, reason := collect([]byte(events(over)), "proof"); reason != "model_output_incomplete" || out != nil || codes != nil {
+		t.Errorf("over the limit: %s %v %q", out, codes, reason)
+	}
+	// No finish event at all: the stream was cut.
+	if out, _, codes, reason := collect([]byte(strings.Join(strings.SplitAfter(events(damaged), "\n")[:3], "")), "proof"); reason != "model_output_incomplete" || out != nil || codes != nil {
+		t.Errorf("no finish: %s %v %q", out, codes, reason)
+	}
+}
+
+// The exploring reader recovers the same way and reports the codes.
+func TestRecoveredExploringReply(t *testing.T) {
+	const proof = "proof"
+	answer := `{"workspace_proof":"proof","result":{"sum":5}}` + "\n\n설명"
+	out, _, codes, turns, reason := collectSteps([]byte(stepEvents(answerStep(answer))), proof)
+	if reason != "" || string(out) != `{"sum":5}` || turns != 1 || !reflect.DeepEqual(codes, []string{trailing}) {
+		t.Fatalf("%s %v %d %q", out, codes, turns, reason)
+	}
+}
+
+// The client puts the codes on the reply of an accepted call, and a clean
+// call carries none.
+func TestReplyNamesWhatWasRecovered(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		want       []string
+	}{
+		{"clean", `{"workspace_proof":"PROOF","result":{"sum":5}}`, nil},
+		{"fenced", "```json\n" + `{"workspace_proof":"PROOF","result":{"sum":5}}` + "\n```", nil},
+		{"trailing text", `{"workspace_proof":"PROOF","result":{"sum":5}}` + "\n\n설명", []string{trailing}},
+		{"closers", `{"workspace_proof":"PROOF","result":{"sum":5}}}`, []string{closers}},
+	} {
+		scratch := t.TempDir()
+		cfg := Config{Executable: filepath.Join(scratch, "approved-cli"), Model: "opencode/fixture", Timeout: time.Minute}
+		q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "probe", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
+		reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful(Version + "\n")
+			}
+			proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
+			return successful(events(strings.ReplaceAll(c.text, "PROOF", strings.TrimSpace(string(proof)))))
+		}), q)
+		if reply.Reason != "" || string(reply.Output) != `{"sum":5}` || !reflect.DeepEqual(reply.Recovered, c.want) {
+			t.Errorf("%s: reason %q output %s recovered %v, want %v", c.name, reply.Reason, reply.Output, reply.Recovered, c.want)
+		}
+	}
+}
+
+// A reply cut anywhere is read only when what is left ends in a closing
+// bracket and needs at most the bounded closers; a cut elsewhere (inside a
+// string or a number, after a key, a colon or a comma, or deeper than the
+// bound) never reads, and nothing panics.
+func TestCutRepliesAreNotRead(t *testing.T) {
+	const full = "{\n  \"workspace_proof\": \"P\",\n  \"result\": {\"items\": [{\"a\": [\"x\", 1.5, true, null], \"b\": {\"c\": \"d\"}}, {\"a\": []}]}\n}"
+	for _, text := range []string{full, "```json\n" + full + "\n```"} {
+		for n := 0; n < len(text); n++ {
+			cut := strings.TrimSpace(text[:n])
+			out, codes, reason := collectAnswer([]byte(cut), "P")
+			if reason != "" {
+				continue
+			}
+			if out == nil || len(codes) == 0 {
+				t.Fatalf("cut at %d read without a code: %q", n, cut)
+			}
+			if body := strings.TrimSpace(strings.TrimSuffix(cut, "```")); !strings.HasSuffix(body, "}") && !strings.HasSuffix(body, "]") {
+				t.Fatalf("cut at %d read though it does not end in a closing bracket: %q", n, cut)
+			}
+		}
+	}
+}
+
+// Text after a bare answer needs a blank line before it, and nothing is
+// dropped after a repaired run if the text holds a bracket.
+func TestRecoveredTextNeedsSeparationAndNoBrackets(t *testing.T) {
+	fence := "```"
+	const head = `{"workspace_proof":"P","result":`
+	for name, text := range map[string]string{
+		"wrong closer then a line of letters":    head + "{\"a\":[1,2}\nb:3}}",
+		"one line break only":                    head + "{\"k\":1}}\n설명",
+		"repaired run, bracket in the text":      head + "{\"k\":[1]}}}\n\n설명 [참고]",
+		"repaired run, brace in the text":        head + "{\"k\":[1]}}}\n\n설명 {x}",
+		"missing closer, bracket in the text":    head + "{\"k\":[1]}\n\n설명 ]",
+		"repaired run in a fence, bracket after": fence + "json\n" + head + "{\"k\":[1]}}}\n" + fence + "\n설명 }",
+	} {
+		if out, codes, reason := collectAnswer([]byte(text), "P"); reason != "model_output_invalid" || out != nil || codes != nil {
+			t.Errorf("%s: read %s %v %q", name, out, codes, reason)
+		}
+	}
+	// A blank line and plain text, or a bracket in text after a run that was
+	// not repaired, still read.
+	for name, text := range map[string]string{
+		"blank line":                    head + "{\"k\":1}}\n\n설명",
+		"blank line with spaces":        head + "{\"k\":1}}\n  \n설명",
+		"brace in text, no repair":      head + "{\"k\":1}}\n\n설명 {x}",
+		"bracket in text after a fence": fence + "json\n" + head + "{\"k\":1}}\n" + fence + "\n설명 [참고]",
+	} {
+		if out, codes, reason := collectAnswer([]byte(text), "P"); reason != "" || string(out) != `{"k":1}` || len(codes) != 1 {
+			t.Errorf("%s: %s %v %q", name, out, codes, reason)
+		}
+	}
+}
+
+// The check of the dropped text is one pass over it: a cap-sized tail of
+// openings that would each start a long scan is rejected (or read) at once.
+func TestDroppedTextCheckIsLinear(t *testing.T) {
+	const head = `{"workspace_proof":"P","result":{"k":1}}`
+	for name, tail := range map[string]string{
+		"openings of objects":  strings.Repeat(`{"a":[`, maxOutput/6-100),
+		"openings with spaces": "x " + strings.Repeat("{ ", maxOutput/2-100),
+		"openings and breaks":  strings.Repeat("{\n\t", maxOutput/3-100),
+	} {
+		start := time.Now()
+		_, _, reason := collectAnswer([]byte(head+"\n\n"+tail), "P")
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("%s: %v for %d bytes", name, took, len(tail))
+		}
+		if want := map[string]string{"openings of objects": "model_output_invalid", "openings with spaces": "", "openings and breaks": "model_output_invalid"}[name]; reason != want {
+			t.Errorf("%s: reason %q, want %q", name, reason, want)
+		}
+	}
+}
