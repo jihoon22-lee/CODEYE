@@ -151,6 +151,15 @@ func ValidModelIdentity(s string) bool {
 	return modelid.Valid(s) && !Sensitive([]byte(s))
 }
 
+// clientVersion is the release a call records for OpenCode. It also admits
+// "+", the build-metadata mark a release the adapter runs may carry.
+var clientVersion = regexp.MustCompile(`^[a-zA-Z0-9_.+-]{1,64}$`)
+
+// ValidClientVersion reports whether s can name the OpenCode release of a
+// recorded call. Every release the adapter accepts from `--version` is one a
+// record keeps.
+func ValidClientVersion(s string) bool { return clientVersion.MatchString(s) }
+
 // SafeText bounds model prose kept in a record.
 func SafeText(s string) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= 2400 && !Sensitive([]byte(s))
