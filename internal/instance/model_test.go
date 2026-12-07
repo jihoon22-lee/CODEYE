@@ -134,7 +134,7 @@ func TestModelSecretFromEnvironment(t *testing.T) {
 // secret, OpenCode's auth.json (type api only). The model: agent.model.name,
 // the OpenCode config's model of that provider, the default table.
 // A changed model-wide effort or role model asks for a new probe; without
-// them the fingerprint stays what earlier probes recorded.
+// them the fingerprint holds neither.
 func TestProbeFingerprintFollowsModelSettings(t *testing.T) {
 	m := &ResolvedModel{ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", RelayFile: "/r.json"}
 	if got := m.ProbeFingerprint(); got != "openai/gpt-6.2-sol\x00/opt/opencode\x00\x00/r.json" {

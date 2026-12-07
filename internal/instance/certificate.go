@@ -26,8 +26,9 @@ const (
 const CertWarnBefore = 14 * 24 * time.Hour
 
 // CertificateStatus is the end date of the certificate in the file the service
-// serves with (tls_cert); for a chain file the one that expires first. The running service loads the file when it starts, so a
-// renewed file only takes effect after a restart.
+// serves with (tls_cert); for a chain file, the one that expires first. The
+// running service loads the file when it starts, so a renewed file takes
+// effect only after a restart.
 type CertificateStatus struct {
 	Path  string `json:"path"`
 	State string `json:"state"`
