@@ -915,16 +915,25 @@ A76의 2~4(도구 반복의 비용·계약·단계 상한)는 A85가 대신한�
 4. **흔적은 남기지 않는다.** `review_output_degraded`와 호출의 `output_errors`는 플랫폼이 항목을 고치거나 뺀 형식 오류의 흔적이다. 펜스는 내용을 바꾸지 않고 답은 완전하며 이후 검사를 모두 거치므로 사용자가 알아야 할 한계가 없다. 한계를 남기면 모든 보고서에 소음이 되고, `output_errors`에 새 코드를 두면 분류표와 기록 규칙을 바꾸게 된다. 기록 schema는 그대로다. 펜스가 얼마나 흔한지는 기록에서 알 수 없다. 필요해지면 호출 수준의 표지를 기록 schema 변경으로 더한다.
 5. **한계.** 설명 문장과 함께 JSON을 준 답은 여전히 재시도한다. 검토 지침은 바꾸지 않았다.
 
-**A81 — 역할별 추론 effort·모델·출력 상한·제한시간은 정하지 않으면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-026·027, NFR-010과 TC-355·TC-356에 대해 다음을 확정한다. 소유자는 한 커밋에서 세 가지(지금 동작, 역할별 effort, 역할별 effort와 모델 직접 읽기)를 재기로 했다. 그래서 새 설정은 모두 기본값에서 지금 요청을 바이트 단위로 바꾸지 않아야 한다.
+**A81 — 역할별 추론 effort·모델·출력 상한·제한시간은 정하지 않으면 요청이 그대로인 스위치다.** (기록 2026-12-01) REQ-026·027, NFR-010과 TC-355·TC-356에 대해 `agent.model.effort`(모든 검토 호출)와 `agent.model.roles.<역할>`(`effort`·`model`·`output_tokens`·`timeout_seconds`)을 두되, 기본값에서는 요청을 바이트 단위로 바꾸지 않는다. 역할 출력 상한은 호출의 상한일 뿐 답의 크기를 바꾸지 않고, 역할 모델은 같은 provider만 받으며, effort는 provider별로 확인한 모델 `options`로만 보낸다. 출력 상한의 범위와 자동 상한·제한시간은 A92가 바꿨다(범위 1,536~65,536, Claude 모델의 `xhigh`·`max` 호출은 상한을 정하지 않으면 64,000). 분리는 그대로다.
 
-1. **모양.** `agent.model.effort`(모든 검토 호출)와 `agent.model.roles.<역할>`(`effort`·`model`·`output_tokens`·`timeout_seconds`)를 두고, 직접 시작한 에이전트는 `--model-effort`·`--model-roles JSON`, 워커는 Hello `model_effort`·`model_roles`로 받는다. 역할은 지침 팩의 모델 역할 여덟이다. 연결 확인(`probe`)은 역할 설정을 받지 않고 모든 호출의 effort만 받는다(공급자가 그 값을 받는지 확인하는 몫, 소유자 확정). 모든 호출의 effort나 역할 모델이 바뀌면 연결 확인 기록이 낡은 것으로 보고 다시 확인한다. 둘 다 없으면 이전 기록의 fingerprint 그대로다.
-2. **전송은 모델 `options`다.** `--variant`는 OpenCode 목록에 없는 모델에서 아무것도 하지 않았고 목록의 Claude 모델에서는 thinking 표시도 바꿨다. 옵션 이름은 SDK 패키지별로 가짜 upstream에서 확인한 것만 쓴다(`@ai-sdk/openai`·`@ai-sdk/openai-compatible`은 `reasoningEffort`, `@ai-sdk/anthropic`은 `effort`). 확인하지 않은 패키지와 키 없는 모델에는 보내지 않고 `model_setting_not_applied`를 남긴다. 짐작한 키를 보내면 공급자가 조용히 무시하거나 거부하는데, 어느 쪽인지 기록에서 알 수 없다. 운영자 OpenCode 설정의 모델 `options`는 지금처럼 옮기지 않는다(옮기면 기본값에서도 요청이 바뀐다).
-3. **출력 상한은 호출의 상한이고 답의 크기는 그대로다.** 역할의 `output_tokens`는 모델 출력 한도(추론과 답)로 선언하고, 서술 길이와 후보 수는 계속 `review_output_tokens`가 정한다. effort를 올리며 출력 상한을 올렸을 때 답 요구까지 커지면 늘린 몫을 답이 다시 쓰고, effort 비교에 지침 변화가 섞인다. 선언하지 않으면 지금 상한이다(relay는 출력 토큰 예산, 그 밖에는 OpenCode 목록 값). effort를 정해도 상한과 제한시간을 자동으로 올리지 않는다. 역할 출력 상한은 1,536~32,000만 받는다. OpenCode 1.19.6은 모델과 무관하게 선언값과 32,000 중 작은 값을 보내므로(`OUTPUT_TOKEN_MAX`), 그 위의 값은 설정·예약·추정과 실제로 보낸 값을 어긋나게 할 뿐이다. 소유자가 이 분리(역할 상한은 호출 한도만, 답의 크기는 그대로)를 확정했다. (A92가 범위와 자동 상한·제한시간 부분을 바꿨다: 범위는 1,536~65,536이고 OpenCode의 최대값을 그 호출에만 올려 보내며, Claude 모델의 `xhigh`·`max` 호출은 상한을 정하지 않으면 64,000이다. 분리는 그대로다.)
-4. **역할 모델은 같은 provider다.** 키 파일 하나와 relay 하나는 provider·모델 하나를 낸다. 다른 provider나 relay가 내지 않는 모델은 설정 오류로 모델 전체를 쓰지 않으며, 다른 곳으로 보내지 않는다. 소유자가 같은 provider만 받는 것으로 확정했다. 이 오류는 사유 `model_settings_invalid`와 역할·규칙을 적은 문장으로 `codeye up`·`codeye start`·`codeye model probe`·`GET /admin/opencode`가 보이고, 직접 시작한 에이전트는 시작할 때 사용법 오류로 끝난다(호출마다 `model_not_configured`로 실패하지 않게).
-5. **기록.** 호출 기록과 보고서 호출 목록은 실제로 보낸 effort만 `effort`에 싣는다. 보내지 않았으면 필드가 없어 이전 기록·보고서와 바이트가 같다. 기록 schema 버전과 보고서 생성기 버전은 올리지 않았다(소유자 확정). 이전 decoder와 생성기는 이 필드가 있는 기록을 받지 않았으므로(엄격 decode) 같은 입력이 다른 보고서가 되는 경우가 없다(생성기 버전 규칙, `internal/report/types.go`).
-6. **화면.** 설정 파일에서만 바꾼다. `codeye model probe`·`codeye up`이 보이고 `GET /admin/opencode`가 읽기 전용으로 싣는다. 웹 편집은 이번에 만들지 않았다.
-
-[검토](REVIEW.md#역할별-모델-설정)
+- 근거:
+  - 소유자는 한 커밋에서 세 가지(지금 동작, 역할별 effort, 역할별 effort와 직접 읽기)를 재기로 했고, 그러려면 새 설정이 모두 기본값에서 지금 요청을 바꾸지 않아야 한다.
+  - effort는 OpenCode 설정의 모델 `options`로 보낸다. `--variant`는 OpenCode 목록에 없는 모델에서 아무것도 하지 않았고 목록의 Claude 모델에서는 thinking 표시도 바꿨다. 옵션 이름은 SDK 패키지별로 가짜 upstream에서 확인한 것(`@ai-sdk/openai`·`@ai-sdk/openai-compatible`은 `reasoningEffort`, `@ai-sdk/anthropic`은 `effort`)만 쓴다.
+  - 확인하지 않은 패키지와 키 없는 모델에는 보내지 않고 `model_setting_not_applied`를 남긴다. 짐작한 키를 보내면 공급자가 조용히 무시하거나 거부하는데 어느 쪽인지 기록에서 알 수 없다. 운영자 OpenCode 설정의 모델 `options`는 옮기지 않는다(옮기면 기본값에서도 요청이 바뀐다).
+  - 역할의 `output_tokens`는 모델 출력 한도(추론과 답)이고, 서술 길이와 후보 수는 계속 `review_output_tokens`가 정한다(소유자 확정). effort를 올리며 출력 상한을 올렸을 때 답 요구까지 커지면 늘린 몫을 답이 다시 쓰고 effort 비교에 지침 변화가 섞인다. 선언하지 않으면 지금 상한이다.
+  - 키 파일 하나와 relay 하나는 provider·모델 하나를 낸다. 다른 provider나 relay가 내지 않는 역할 모델은 설정 오류(`model_settings_invalid`)로 모델 전체를 쓰지 않으며 다른 곳으로 보내지 않는다(소유자 확정). 호출마다 `model_not_configured`로 실패하지 않도록 `codeye up`·`codeye start`·`codeye model probe`·`GET /admin/opencode`가 사유와 역할·규칙을 보이고, 직접 시작한 에이전트는 시작할 때 사용법 오류로 끝난다.
+  - 호출 기록과 보고서 호출 목록은 실제로 보낸 effort만 `effort`에 싣는다. 보내지 않았으면 필드가 없어 이전 기록·보고서와 바이트가 같고, 이전 decoder와 생성기는 이 필드가 있는 기록을 받지 않았으므로(엄격 decode) 같은 입력이 다른 보고서가 되지 않는다. 그래서 기록 schema 버전과 보고서 생성기 버전은 올리지 않았다(소유자 확정).
+  - 연결 확인(`probe`)은 역할 설정을 받지 않고 모든 호출의 effort만 받는다(공급자가 그 값을 받는지 확인하는 몫, 소유자 확정).
+- 대안:
+  - OpenCode `--variant`로 effort를 보내는 안: 위 이유로 택하지 않았다.
+  - 확인하지 않은 패키지에 짐작한 옵션 키를 보내는 안: 무시인지 거부인지 알 수 없다.
+  - effort를 정할 때 출력 상한과 제한시간을 자동으로 올리는 안: 이 결정은 올리지 않았고 A92가 높은 effort의 Claude 호출에 한해 바꿨다.
+  - 다른 provider의 역할 모델을 받는 안: 소유자가 같은 provider만 받는 것으로 확정했다.
+- 한계:
+  - 어떤 effort 값을 받는지는 공급자가 판단하고 CODEYE는 확인하지 않는다. 확인한 것은 OpenCode가 값을 그대로 옮긴다는 것뿐이고 실제 공급자 API가 각 값을 받는지는 확인하지 않았다.
+  - 설정은 설정 파일에서만 바꾼다. 웹 편집은 만들지 않았다.
+- 자세한 동작: [역할별 모델 설정](REVIEW.md#역할별-모델-설정)(필드 표, 전송 표, 출력 상한, 제한시간, 기록, 확인 화면)
 
 **A82 — 평가 relay는 요청마다 제품의 effort를 옮기고, runner의 상한은 capture dry run이 기록한 계획 호출을 쓴다.** (기록 2026-12-01) REQ-027, NFR-010과 TC-357에 대해 A30·A79를 다음과 같이 고친다.
 
@@ -1072,17 +1081,22 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 [평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정) · [검토](REVIEW.md#조사-분리와-보충-후보) · [평가](EVALUATION.md#보류-집합과-봉인)
 
-**A122 — OpenCode 설정 파일의 1.x·2.x 두 형식을 같은 내부 연결로 읽고, 연결 항목만 가져오며, 등록된 모델은 이름만 목록으로 보인다.** (기록 2026-12-07) REQ-026에 대해 다음을 확정한다. 기존 경로(CODEYE 키 파일, `auth.json`, relay, 1.x 형식 설정)의 요청·argv·환경은 바뀌지 않는다.
+**A122 — OpenCode 설정 파일의 1.x·2.x 두 형식을 같은 내부 연결로 읽고, 연결 항목만 가져오며, 등록된 모델은 이름만 목록으로 보인다.** (기록 2026-12-07) REQ-026에 대해 `provider`(1.x)와 `providers`(2.x)를 하나의 내부 연결(`ModelProvider`의 `NativeModel`)로 읽어 관리 설정을 한 경로(`managedOpenCodeEnv`)로 만들고, 읽는 것은 패키지·주소·키·머리글·타임아웃·모델 ID·이름·`limit`·호환 설정뿐이며, 모델 목록은 이름만 보인다. CODEYE 키 파일, `auth.json`, relay, 1.x 형식 설정의 요청·argv·환경은 바뀌지 않는다.
 
-1. **한 연결, 한 출력.** `provider`(1.x)와 `providers`(2.x)를 `ModelProvider`의 `NativeModel` 하나로 읽고 관리 설정은 `managedOpenCodeEnv` 한 경로로 만든다. 읽는 것은 패키지, 주소, 키, 머리글, 타임아웃, 모델 ID·이름·`limit`, 호환 설정(`compatibility`)뿐이다. `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않는다. 도구는 항상 끈다.
-2. **형식마다 받을 수 있는 것을 따진다.** 2.x 실행 파일은 호환 설정을 모두 받는다. 1.x 실행 파일은 요청을 바꾸지 않는 `reasoningField`, `max_tokens`인 `maxTokensField`, `options.includeUsage`로 옮길 수 있는 `streamUsage`만 받고, 다른 설정은 요청이 달라지므로 호출하지 않는다(`model_compatibility_unsupported`). 실행 파일 버전은 `--version`을 부른 뒤에 알므로 이 판정은 그 뒤에 한다. 호환 설정은 `@ai-sdk/openai-compatible` 패키지에서만 받는다.
-3. **모델 이름, 한 언어.** 모델 부분에만 한 칸 공백을 허용한다(이어진 공백, 앞뒤 공백, 탭, ASCII 밖 공백은 받지 않는다). `:`, `@`, `+`, 둘째 `/`는 이전부터 받는다. `#`은 2.x의 변형 구분자라 받지 않는다. `공급자/모델` 전체는 160자까지다. 정의는 `internal/modelid` 하나이고, 관리형 프로필(`executor.ValidOpenCodeModel`), 호출 기록의 검증(`record.ValidModelIdentity`), 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다. 호출 기록이 거절할 이름은 설정할 때도 거절한다. 인증정보처럼 생긴 이름(예: `sk-` 단어 뒤에 12자 이상이 이어지는 이름, `ghp_` 같은 접두사)은 기록에 남기지 않으므로 같은 규칙으로 막는다. 설정, 연결 확인, 역할 모델, 호출 기록이 한 규칙을 쓴다. 형식 오류와 인증정보 모양은 `model_name_invalid`로 `model_not_configured`와 구분한다. 기록이 자체 검증을 통과하지 못해 남지 않으면 `review_record_invalid`이고, 파일을 쓰지 못한 `review_record_failed`와 구분한다. 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`으로 읽는다(이전에는 형식 오류로 거절했다).
-4. **목록은 이름만, 한 번 읽고, 한도가 있다.** `GET /admin/opencode`의 `models`는 ID, 표시 이름, 공급자 표시 이름, 기본 여부만 싣는다. 출처는 선택한 설정 파일, 없으면 서비스 계정의 기본 OpenCode 설정이다. 제공자는 한 번만 읽고 모델을 훑으며, 500개를 싣거나 5000개 항목(쓸 수 없는 항목 포함)을 살피면 멈추고 `models_truncated`로 알린다. 설정 화면의 요약(`GET /setup`)은 목록을 읽지 않는다. 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 기본 설정 파일은 모델 기본값과 목록이 같은 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)를 쓰고, 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다. 홈 밖의 기본 설정은 파일 이름만 돌려준다.
-5. **한계.** 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다. provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
-6. **지역 발견 provider ID.** 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 두 형식 모두에서 시험은 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 그 포트를 지켜보고(쓰이는 포트는 그 부분을 건너뛴다) 호출 프로세스에서 온 연결이 관찰되지 않았으며 호출은 끝났다(`TestLiveSelectedLocalDiscoveryProvider`). 연결의 주체는 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결이 0이라는 증명이 아니라 최선의 관찰 근거다. 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
-7. **실모델 확인과 그 한계.** 2026-12-07에 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로, 2.x 형식 설정 파일(MCP 서버 항목 다섯과 LSP 설정이 함께 있는 파일)의 공백이 있는 등록 모델을 설정 파일과 모델 이름으로 골라 relay 없이 확인했다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출 동안 프로세스 트리에 MCP 서버가 없고 요청의 도구 수가 0이었다. 2.4.5의 합성 회귀 집합 호출 63회 중 46회가 수락됐고 선언한 역할별 출력 상한(8192, 12288)이 `max_tokens`로 요청에 실렸다. 이 실행이 공백 이름의 호출 기록 거부를 찾아 3번의 `internal/modelid`로 고쳤다. 기능 확인이며 품질 근거가 아니다. 모델 하나, 하루이고 직접 읽기 호출과 Windows·macOS는 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
-
-[검토](REVIEW.md#설정-파일의-등록-모델) · [API](API.md)
+- 근거:
+  - `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않는다. 읽지 않으므로 호출에 닿지 않고 도구는 항상 끈다.
+  - 실행 파일 형식이 받을 수 있는 호환 설정만 보낸다. 2.x 실행 파일은 모두 받고, 1.x 실행 파일은 요청을 바꾸지 않는 `reasoningField`, `max_tokens`인 `maxTokensField`, `options.includeUsage`로 옮길 수 있는 `streamUsage`만 받는다. 그 밖의 설정은 요청이 달라지므로 호출하지 않는다(`model_compatibility_unsupported`). 호환 설정은 `@ai-sdk/openai-compatible` 패키지에서만 받는다.
+  - 모델 이름의 규칙은 `internal/modelid` 하나다. 관리형 프로필, 호출 기록 검증, 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 호출 기록이 거절할 이름은 설정할 때도 거절해야 한다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다.
+  - 모델 목록은 이름만 싣는다(ID, 표시 이름, 공급자 표시 이름, 기본 여부). 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 키·주소·머리글·파일 내용은 싣지 않는다.
+  - 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청을 더 보낸다. 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
+- 대안:
+  - 1.x 실행 파일이 받지 못하는 호환 설정을 버리고 호출하는 안: 요청이 설정과 달라지므로 호출하지 않고 `model_compatibility_unsupported`로 끝낸다.
+- 한계:
+  - 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다.
+  - provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
+  - 지역 발견 provider ID의 시험은 선택한 provider의 기본 포트가 시험 환경에서 비어 있을 때만 그 포트를 지켜본다. 연결의 주체를 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결 0의 증명이 아니라 최선의 관찰 근거다.
+  - 실모델 확인은 2026-12-07에 자체 서빙 OpenAI 호환 모델 하나로 한 기능 확인이다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출 동안 MCP 서버 프로세스가 없고 요청의 도구 수가 0이었다. 2.4.5의 합성 회귀 집합 호출 63회 중 46회가 수락됐다. 품질 근거가 아니며 모델 하나, 하루이고 직접 읽기 호출과 Windows·macOS는 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
+- 자세한 동작: [설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)(두 형식의 대응표, 모델 이름 규칙과 오류 코드, 모델 목록, 출력 상한) · [API](API.md)
 
 ## 보고서
 
