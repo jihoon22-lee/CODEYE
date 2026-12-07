@@ -416,10 +416,11 @@ def ledger_delta(records):
                          # The relay front the request came through (a reserve without the field
                          # predates the Messages front: chat completions).
                          "api": r.get("api") or "chat_completions",
-                         # A turn on the Messages front: the conversation (one product call), the
-                         # turn's index in it and the tools it declared (an exploring call's).
+                         # A turn on the Messages front or a self-served relay's tool front: the
+                         # conversation (one product call), the turn's index in it and the tools it
+                         # declared (an exploring call's).
                          **({"conversation": r.get("conversation"), "turn": r.get("turn"), "tools": r.get("tools") or 0}
-                            if r.get("api") == "messages" else {})})
+                            if r.get("api") in ("messages", "chat_tools") else {})})
     blocked = [{"role": r.get("role_hint"), "matches": r.get("matches", []), "match_count": r.get("match_count")}
                for r in records if r.get("type") == "blocked"]
     refused = [r.get("code") for r in records if r.get("type") == "refused"]
