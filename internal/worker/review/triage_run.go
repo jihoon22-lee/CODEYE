@@ -510,6 +510,7 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 	var repair *triageRepair
 	var lastOutput json.RawMessage
 	lastCall, lastFinal := -1, false
+	var lastRecovered []string
 	repaired, retried, proofRetried := false, false, false
 	var failed *analysis.TaskResult
 	resolvedLate := false
@@ -610,12 +611,15 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 		call.OutputErrors = nonNil(addLim(nil, codes...))
 		call.Outcome = callRejected
 		if n > 0 {
+			// What the client recovered from the answer is kept with the
+			// faults of its groups (finish adds the limitation).
 			call.Outcome = callAccepted
+			call.OutputErrors = addLim(call.OutputErrors, reply.Recovered...)
 		}
 		s.rec.Calls = append(s.rec.Calls, call)
 		s.noteExecutionClaim(call)
 		if !schemaErr {
-			lastOutput, lastCall, lastFinal = reply.Output, len(s.rec.Calls)-1, final
+			lastOutput, lastCall, lastFinal, lastRecovered = reply.Output, len(s.rec.Calls)-1, final, reply.Recovered
 			if final && len(codes) > 0 && n > 0 {
 				resolvedLate = true
 			}
@@ -632,6 +636,7 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 		if n, _, _, _ := parse(lastOutput, true); n > 0 {
 			resolvedLate = true
 			s.rec.Calls[lastCall].Outcome = callAccepted
+			s.rec.Calls[lastCall].OutputErrors = addLim(s.rec.Calls[lastCall].OutputErrors, lastRecovered...)
 			s.rec.Limitations = addLim(s.rec.Limitations, limRepairNotSent)
 		}
 	}

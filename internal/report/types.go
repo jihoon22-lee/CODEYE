@@ -246,11 +246,16 @@ type ReviewCall struct {
 	Effort string `json:"effort,omitempty"`
 	// OutputCap is the output cap of a call the provider stopped at that
 	// cap (outcome model_output_incomplete); absent otherwise.
-	OutputCap     int    `json:"output_cap,omitempty"`
-	Version       string `json:"opencode_version"`
-	PackDigest    string `json:"pack_sha256"`
-	RequestDigest string `json:"request_sha256"`
-	Outcome       string `json:"outcome"`
+	OutputCap int `json:"output_cap,omitempty"`
+	// OutputRecovered names what the client changed to read the answer of an
+	// accepted call (output_trailing_text_dropped, output_closers_repaired);
+	// absent on a call read as written and on every call that was not
+	// accepted.
+	OutputRecovered []string `json:"output_recovered,omitempty"`
+	Version         string   `json:"opencode_version"`
+	PackDigest      string   `json:"pack_sha256"`
+	RequestDigest   string   `json:"request_sha256"`
+	Outcome         string   `json:"outcome"`
 	// PackID/PackVersion are the instruction pack the call was made with.
 	PackID      string `json:"pack_id"`
 	PackVersion string `json:"pack_version"`

@@ -80,8 +80,8 @@ func TestOutputCodesMatchTheReviewTable(t *testing.T) {
 	if end := regexp.MustCompile(`\n#{1,6} `).FindStringIndex(section); end != nil {
 		section = section[:end[0]]
 	}
-	row := regexp.MustCompile("(?m)^\\| `([a-z0-9_]+)` \\| (무결성|형식) \\|")
-	classes := map[string]codeClass{"무결성": classIntegrity, "형식": classForm}
+	row := regexp.MustCompile("(?m)^\\| `([a-z0-9_]+)` \\| (무결성|형식|복구) \\|")
+	classes := map[string]codeClass{"무결성": classIntegrity, "형식": classForm, "복구": classRecovered}
 	documented := map[string]codeClass{}
 	for _, m := range row.FindAllStringSubmatch(section, -1) {
 		if _, dup := documented[m[1]]; dup {
@@ -160,14 +160,18 @@ func runShape(t *testing.T, maxCalls int, answer func(n int, in verifyInput, c r
 		in := decodeAs[verifyInput](t, q)
 		run.requests = append(run.requests, in)
 		var out []any
+		var recovered []string
 		for _, c := range in.Candidates {
 			reply := answer(n, in, c.Candidate)
 			if reply.Reason != "" || reply.Output == nil {
 				return reply
 			}
 			out = append(out, rawJSON(reply.Output))
+			recovered = reply.Recovered
 		}
-		return asJSON(map[string]any{"verifications": out})
+		reply := asJSON(map[string]any{"verifications": out})
+		reply.Recovered = recovered
+		return reply
 	}
 	run.caller = &scriptedCaller{script: script}
 	run.report, run.results = reportWithCalls(t, &run.j, run.caller, maxCalls)

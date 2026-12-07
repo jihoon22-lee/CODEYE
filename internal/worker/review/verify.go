@@ -655,8 +655,9 @@ func (s *roleStage) verify() analysis.TaskResult {
 	// of form, with the index of its call: when the repair cannot be sent or
 	// does not answer for it, the platform resolves that entry.
 	type heldEntry struct {
-		raw  []byte
-		call int
+		raw       []byte
+		call      int
+		recovered []string // what the client recovered from the call's answer
 	}
 	held := map[string]heldEntry{}
 	callFailed := false
@@ -761,7 +762,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 			}
 			itemErrs[id], issues[id] = it.errs, it.issues
 			if it.resolvable {
-				held[id] = heldEntry{raws[id], len(s.rec.Calls)}
+				held[id] = heldEntry{raws[id], len(s.rec.Calls), reply.Recovered}
 			} else {
 				delete(held, id)
 			}
@@ -769,6 +770,9 @@ func (s *roleStage) verify() analysis.TaskResult {
 		call.Outcome, call.OutputErrors = callRejected, nonNil(all)
 		if len(got) > 0 {
 			call.Outcome = callAccepted
+			// What the client recovered from the answer is kept with the
+			// faults of its items (finish adds the limitation).
+			call.OutputErrors = nonNil(addLim(slices.Clone(all), reply.Recovered...))
 		}
 		s.rec.Calls = append(s.rec.Calls, call)
 		s.noteExecutionClaim(call)
@@ -838,6 +842,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 		accepted[p.ID], degraded = it.v, true
 		c := &s.rec.Calls[h.call]
 		c.Outcome = callAccepted
+		c.OutputErrors = addLim(c.OutputErrors, h.recovered...)
 		if it.dropped {
 			c.OutputErrors = addLim(c.OutputErrors, "evidence_id_dropped")
 		}
