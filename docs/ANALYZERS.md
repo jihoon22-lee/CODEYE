@@ -895,14 +895,25 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 받을 것이 없음: `vendor/modules.txt`가 있으면 `vendored_dependencies`, `require`가 없으면 `no_dependencies`(둘 다 `skipped_policy`). 스냅샷 밖 `replace`는 go vet과 같이 `replace_outside_snapshot`이다.
 - 캐시: 공유 캐시 key `go/mod`. 모듈 zip과 푼 트리 모두 크기 상한과 cache 저장 영역에 센다.
 - 사유: `module_not_on_proxy`(일부 모듈만 실패하면 `partial`), `checksum_mismatch`, `go_sum_incomplete`(go.sum 사본이 받는 도중 바뀜. go.sum에 없는 항목이 있다는 뜻이고 go vet은 `-mod=readonly`로 실패한다), `go_mod_unreadable`, `snapshot_integrity_failed`, `workspace_drift`, `private_module_not_fetched`, `toolchain_unavailable`(go.mod가 노드 go보다 높은 버전 요구), `registry_unreachable`, `package_manager_not_configured`(`--go` 없음)와 공통 사유.
-- 오프라인 모드(`--offline`): 운영자 proxy가 없으면 운영자 모듈 캐시만 읽고, 캐시에 없는 모듈은 `failed`(`offline_no_registry_configured`, `failed_items`에 그 모듈과 `module_not_on_proxy`)다. 캐시도 proxy도 없으면 `skipped_policy`다. `go_proxy`가 `off`이면 받기를 시작하지 않고(`skipped_policy`) 같은 사유다. checksum DB를 정하지 않았으면 `GOSUMDB=off`다. JS/TS(레지스트리 없음), Python(index 없음), Rust(항상)도 오프라인에서는 받지 않고 같은 사유로 `skipped_policy`다([오프라인 모드](OPERATIONS.md#오프라인-모드)). `--ca-bundle`을 주면 모든 관리자 실행에 CA 변수가 붙는다([운영자 CA](OPERATIONS.md#운영자-ca)).
+- 오프라인 모드(`--offline`):
+  - 운영자 proxy가 없으면 운영자 모듈 캐시만 읽고, 캐시에 없는 모듈은 `failed`(`offline_no_registry_configured`, `failed_items`에 그 모듈과 `module_not_on_proxy`)다.
+  - 캐시도 proxy도 없으면 `skipped_policy`다.
+  - `go_proxy`가 `off`이면 받기를 시작하지 않고(`skipped_policy`) 같은 사유다.
+  - checksum DB를 정하지 않았으면 `GOSUMDB=off`다.
+  - JS/TS(레지스트리 없음), Python(index 없음), Rust(항상)도 오프라인에서는 받지 않고 같은 사유로 `skipped_policy`다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
+  - `--ca-bundle`을 주면 모든 관리자 실행에 CA 변수가 붙는다([운영자 CA](OPERATIONS.md#운영자-ca)).
 - stderr는 사유를 정하는 데만 쓰고 받기 캐시 경로는 마스킹한다.
 
 ### Rust 의존성 받기
 
 `deps.rust`·`deps.rust.mNN` task가 cargo check와 같은 모듈 계획으로 모듈마다 crate를 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비)). cargo check·clippy는 그 뒤에도 `--offline`·`CARGO_NET_OFFLINE=true`로 실행하고 받은 `CARGO_HOME`만 읽는다.
 
-- **허가.** cargo는 받는 동안 저장소 Cargo 설정(`.cargo/config.toml`)을 읽고, 받은 crate를 쓰는 cargo check·clippy는 build script를 실행한다. 그래서 저장소 코드 실행 허가(`codeye up`의 에이전트는 프로젝트의 "저장소의 빌드 스크립트 실행"과 관리자 스위치)가 없으면 아무것도 시작하지 않고 `skipped_policy`/`dependency_consumers_not_allowed`다. `--cargo`가 없으면 `package_manager_not_configured`, cargo check를 쓸 수 없으면 `no_dependency_consumer`, source replacement로 vendor 디렉터리를 쓰면 `vendored_dependencies`, `Cargo.lock`에 레지스트리·git crate가 없으면 `no_dependencies`다.
+- **허가.** cargo는 받는 동안 저장소 Cargo 설정(`.cargo/config.toml`)을 읽고, 받은 crate를 쓰는 cargo check·clippy는 build script를 실행한다.
+  - 그래서 저장소 코드 실행 허가(`codeye up`의 에이전트는 프로젝트의 "저장소의 빌드 스크립트 실행"과 관리자 스위치)가 없으면 아무것도 시작하지 않고 `skipped_policy`/`dependency_consumers_not_allowed`다.
+  - `--cargo`가 없으면 `package_manager_not_configured`다.
+  - cargo check를 쓸 수 없으면 `no_dependency_consumer`다.
+  - source replacement로 vendor 디렉터리를 쓰면 `vendored_dependencies`다.
+  - `Cargo.lock`에 레지스트리·git crate가 없으면 `no_dependencies`다.
 - **명령.** 실행 사본의 모듈 디렉터리에서 `rustc -vV`, `cargo --version`, (`Cargo.lock`이 없을 때) `cargo generate-lockfile`, `cargo fetch --locked --target <host>`. 환경은 cargo check와 같고(`RUSTUP_TOOLCHAIN` 없이 운영자 toolchain, task별 `CARGO_TARGET_DIR`) `CARGO_HOME=<받기 캐시>/rust/cargo`이며 `CARGO_NET_OFFLINE`만 뺀다.
 - **lockfile 없음.** `generate-lockfile`이 버전을 고른다(한계 `dependency_versions_not_pinned`). 만든 `Cargo.lock`은 task 디렉터리에 옮겨 두고 실행 사본에서는 지운다. cargo check·clippy는 실행하는 동안만 그 파일을 모듈 디렉터리에 두고(`--locked`가 읽는다) 끝나면 지운다. 파일이 없으면 기록을 쓰지 않은 것처럼 실행한다.
 - **캐시.** 공유 캐시 key `rust/cargo`. 레지스트리 색인·crate 파일·푼 소스가 크기 상한과 cache 저장 영역에 센다. 받은 뒤 `Cargo.toml`·`Cargo.lock`이 바뀌었으면 `workspace_drift`다.
@@ -914,17 +925,49 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 `deps.javascript`·`deps.javascript.mNN` task가 설치 루트마다 의존성을 이번 attempt의 실행 사본에 설치한다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
 - **설치 루트.** JS/TS 모듈마다 자기 디렉터리나 상위에서 가장 가까운 lockfile 디렉터리(workspace 루트가 멤버를 맡는다), lockfile이 없으면 가장 바깥 `package.json` 디렉터리다(`jsts.InstallRoots`). 루트 디렉터리는 접미사가 없고 나머지는 경로 순서로 `.m01`...이다. tsc·type-aware ESLint가 같은 계획으로 자기 모듈의 기록을 찾는다. 계획 입력은 manifest뿐이다.
-- **관리자 선택.** 설치 루트의 lockfile로 고른다: `pnpm-lock.yaml` → pnpm, `yarn.lock`(`# yarn lockfile v1`) → yarn 1, `npm-shrinkwrap.json`·`package-lock.json` → npm, lockfile 없음 → npm(`npm install --no-package-lock --no-save`, 한계 `dependency_versions_not_pinned`). 여러 관리자의 lockfile이 있으면 `package.json`의 `packageManager`가, 없으면 위 순서의 첫째가 정하고 `multiple_lockfiles`를 남긴다. yarn 2 이상(`__metadata:`)과 bun lockfile은 `unsupported`/`lockfile_format_unsupported`다. tsconfig가 있는 모듈이 없거나 tsc·type-aware ESLint를 쓸 수 없으면 `no_dependency_consumer`, 받을 패키지가 없으면 `no_dependencies`다.
+- **관리자 선택.** 설치 루트의 lockfile로 고른다:
+  - `pnpm-lock.yaml` → pnpm
+  - `yarn.lock`(`# yarn lockfile v1`) → yarn 1
+  - `npm-shrinkwrap.json`·`package-lock.json` → npm
+  - lockfile 없음 → npm(`npm install --no-package-lock --no-save`, 한계 `dependency_versions_not_pinned`)
+  - 여러 관리자의 lockfile이 있으면 `package.json`의 `packageManager`가, 없으면 위 순서의 첫째가 정하고 `multiple_lockfiles`를 남긴다.
+  - yarn 2 이상(`__metadata:`)과 bun lockfile은 `unsupported`/`lockfile_format_unsupported`다.
+  - tsconfig가 있는 모듈이 없거나 tsc·type-aware ESLint를 쓸 수 없으면 `no_dependency_consumer`, 받을 패키지가 없으면 `no_dependencies`다.
 - **명령.** `<node> <entry script>`로 실행한다. 먼저 `--version`(pnpm은 `--config.pm-on-fail=ignore --version`), 그다음 설치다.
-  - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-bin-links --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`. 기본 재시도로는 닿지 않는 레지스트리에서 npm 11이 5분 넘게 재시도했다(실측). 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다. pnpm도 같은 재시도 값을, yarn은 `--network-timeout 60000`을 받는다.
+  - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-bin-links --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.
+    - 기본 재시도로는 닿지 않는 레지스트리에서 npm 11이 5분 넘게 재시도했다(실측).
+    - 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
+    - pnpm도 같은 재시도 값을, yarn은 `--network-timeout 60000`을 받는다.
   - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
   - yarn 1: `install --frozen-lockfile --ignore-scripts --no-bin-links --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
 - **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
 - **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
-- **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다. 패키지 관리자가 그 디렉터리에 설치하게 되기 때문이다. `skipped_policy`/`local_dependency_outside_project`이고 `failed_items`가 그 의존성을 적으며 분석기는 받기가 없을 때처럼 실행한다. 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다. 설치 루트 아래의 모든 `package.json`을 보므로 workspace 멤버가 아닌 시험 자료의 `package.json`도 설치를 막을 수 있다.
+- **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
+  - 패키지 관리자가 그 디렉터리에 설치하게 되기 때문이다.
+  - `skipped_policy`/`local_dependency_outside_project`이고 `failed_items`가 그 의존성을 적으며 분석기는 받기가 없을 때처럼 실행한다.
+  - 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다.
+  - 설치 루트 아래의 모든 `package.json`을 보므로 workspace 멤버가 아닌 시험 자료의 `package.json`도 설치를 막을 수 있다.
 - **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
-- **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다. 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다. Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다. 이전에는 하위 설치 루트 모듈이 상위 루트의 설치 트리 때문에 `node_modules_outside_snapshot`으로 건너뛰어졌다. 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다. gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
-- **사유.** `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않음), `lockfile_version_unsupported`, `lockfile_format_unsupported`, `manifest_invalid`, `dependency_not_found`(레지스트리에 없음, `failed_items`에 이름), `registry_auth_required`, `registry_unreachable`, `local_dependency_outside_project`(`skipped_policy`), `snapshot_integrity_failed`, `workspace_drift`, `toolchain_unavailable`(버전을 읽을 수 없음), `package_manager_not_configured`(`--node`나 관리자 스크립트 없음, corepack shim)와 공통 사유.
+- **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
+  - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
+    - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.
+    - 이전에는 하위 설치 루트 모듈이 상위 루트의 설치 트리 때문에 `node_modules_outside_snapshot`으로 건너뛰어졌다.
+  - 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다.
+  - gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
+- **사유.**
+  - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않음)
+  - `lockfile_version_unsupported`
+  - `lockfile_format_unsupported`
+  - `manifest_invalid`
+  - `dependency_not_found`(레지스트리에 없음, `failed_items`에 이름)
+  - `registry_auth_required`
+  - `registry_unreachable`
+  - `local_dependency_outside_project`(`skipped_policy`)
+  - `snapshot_integrity_failed`
+  - `workspace_drift`
+  - `toolchain_unavailable`(버전을 읽을 수 없음)
+  - `package_manager_not_configured`(`--node`나 관리자 스크립트 없음, corepack shim)
+  - 공통 사유
 - **설치 패키지의 쓰임.** 설치한 패키지는 타입 검사기(tsc·type-aware ESLint)만 읽는다. 스냅샷의 일부가 아니므로 그 파일 내용은 보고서의 코드 발췌나 모델 입력에 들어가지 않는다(진단 메시지가 의존성의 타입 이름을 담을 수는 있다). 프로젝트 밖을 가리키는 `file:` 의존성은 위 사전 검사가 막고, 링크 정리가 둘째 방어선이다.
 
 ### Python 의존성 받기
@@ -939,7 +982,19 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 | `pyproject.toml` | `[project] dependencies`, 모든 `optional-dependencies`, PEP 735 `dependency-groups`(`include-group` 펼침, group마다 한 번, 요구사항 10,000개 상한). 운영자 interpreter를 `-I -S`로 실행해 표준 라이브러리 `tomllib`로 읽고 파일은 stdin으로 준다(3.11 이상) |
 | `requirements*.txt` | 모듈 디렉터리의 `requirements*.txt`. `-r`·`-c`는 snapshot 안 파일만 따라간다 |
 
-받지 않는 입력은 기록의 `dropped_inputs`에 사유와 함께 남는다(최대 100개): `editable_requirement_not_fetched`(`-e`), `local_requirement_not_fetched`(로컬 경로), `vcs_requirement_not_fetched`(`git+` 등), `installer_option_ignored`(`--index-url`·`--extra-index-url`·`--find-links`·`--trusted-host` 등 저장소가 적은 설치 옵션), `requirement_not_understood`, `included_file_not_in_snapshot`, `uv_not_configured`, `poetry_dependencies_not_read`, `lockfile_format_unsupported`(`poetry.lock`, `Pipfile`, `Pipfile.lock`, `pdm.lock`). 요구사항 줄은 허용 목록(이름, extras, PEP 440 지정자, marker, `--hash`, `name @ https://...`)으로만 다시 쓴다. 저장소가 적은 index 옵션을 따르지 않으므로 index는 운영자의 `--pip-index-url`(없으면 PyPI)뿐이다.
+받지 않는 입력은 기록의 `dropped_inputs`에 사유와 함께 남는다(최대 100개):
+
+- `editable_requirement_not_fetched`(`-e`)
+- `local_requirement_not_fetched`(로컬 경로)
+- `vcs_requirement_not_fetched`(`git+` 등)
+- `installer_option_ignored`(`--index-url`·`--extra-index-url`·`--find-links`·`--trusted-host` 등 저장소가 적은 설치 옵션)
+- `requirement_not_understood`
+- `included_file_not_in_snapshot`
+- `uv_not_configured`
+- `poetry_dependencies_not_read`
+- `lockfile_format_unsupported`(`poetry.lock`, `Pipfile`, `Pipfile.lock`, `pdm.lock`)
+
+요구사항 줄은 허용 목록(이름, extras, PEP 440 지정자, marker, `--hash`, `name @ https://...`)으로만 다시 쓴다. 저장소가 적은 index 옵션을 따르지 않으므로 index는 운영자의 `--pip-index-url`(없으면 PyPI)뿐이다.
 
 **설치.** 빈 task 작업 디렉터리(`<scratch>/deps/<key>/work`)에서 실행한다.
 
@@ -962,16 +1017,67 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - mypy: `--no-site-packages` 대신 `--python-executable=<scratch 가짜 venv>/bin/python`이다. 가짜 venv는 `pyvenv.cfg`, 운영자 `--python`을 가리키는 `bin/python` symlink, 받은 site-packages를 가리키는 symlink다. `rule_pack.selection`에는 `--python-executable=codeye-prepared`로 남는다. Windows는 가짜 venv를 만들지 않아 mypy는 패키지 없이 검사하고 `prepared_packages_not_used`를 남긴다.
 - 트리 경로는 메시지에서 `$DEPS`로 가리고 보호 경로다.
 
-**사유.** `no_binary_distribution`(uv: wheel 없음), `no_matching_distribution`(pip: wheel 없음과 이름 없음을 구분하지 않는다), `dependency_not_found`, `resolution_conflict`, `registry_auth_required`, `hash_mismatch`, `registry_unreachable`, `dynamic_dependencies_not_read`(`dynamic`에 dependencies가 있음, `unsupported`), `lockfile_format_unsupported`(`unsupported`), `pyproject_unreadable`, `too_many_requirements`, `lockfile_export_failed`, `workspace_drift`, `snapshot_integrity_failed`와 공통 사유. 받을 것이 없으면 `no_dependencies`다.
+**사유.**
+
+- `no_binary_distribution`(uv: wheel 없음)
+- `no_matching_distribution`(pip: wheel 없음과 이름 없음을 구분하지 않는다)
+- `dependency_not_found`
+- `resolution_conflict`
+- `registry_auth_required`
+- `hash_mismatch`
+- `registry_unreachable`
+- `dynamic_dependencies_not_read`(`dynamic`에 dependencies가 있음, `unsupported`)
+- `lockfile_format_unsupported`(`unsupported`)
+- `pyproject_unreadable`
+- `too_many_requirements`
+- `lockfile_export_failed`
+- `workspace_drift`
+- `snapshot_integrity_failed`
+- 공통 사유
+
+받을 것이 없으면 `no_dependencies`다.
 
 ### 받기를 끈 노드의 없는 모듈
 
-의존성을 받지 않는 job(프로젝트의 받기 선택이나 노드 스위치가 꺼졌거나, 노드에 의존성 캐시 root가 없다)에서 go vet·Staticcheck·errcheck는 운영자 모듈 캐시(`--go-mod-cache`, 없으면 빈 캐시)만 읽는다. 거기에 프로젝트가 쓰는 모듈이 없으면 그 상태는 노드의 성질이고 같은 소스·같은 캐시에서 다시 나온다. 그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 지금처럼 `failed`(`dependency_unavailable`)다. 결정 기록은 A112다. 코드: [`offline.go`](../internal/worker/analysis/govet/offline.go).
+의존성을 받지 않는 job(프로젝트의 받기 선택이나 노드 스위치가 꺼졌거나, 노드에 의존성 캐시 root가 없다)에서 go vet·Staticcheck·errcheck는 운영자 모듈 캐시(`--go-mod-cache`, 없으면 빈 캐시)만 읽는다. 거기에 프로젝트가 쓰는 모듈이 없으면 그 상태는 노드의 성질이고 같은 소스·같은 캐시에서 다시 나온다.
 
-- **오프라인 모듈 사실.** 워커는 입력을 보고하기 전에 분석기가 계획하는 Go 모듈마다 스냅샷의 `go.sum`(manifest hash와 대조)을 읽고, 줄마다 그 모듈 버전의 캐시 파일(`cache/download/<경로>/@v/<버전>.info`·`.mod`·`.partial`·`.zip`·`.ziphash`, 풀린 `<경로>@<버전>` 디렉터리)이 있는지 적는다. 경로와 버전은 캐시의 대소문자 표기(`!`+소문자)로 바꾼다. 있다는 것은 go 명령이 쓸 수 있다는 뜻이다. 파일은 열어 한 byte를 읽을 수 있는 일반 파일, 디렉터리는 열어 목록을 읽을 수 있는 디렉터리일 때만 있다고 적고(`.partial`은 존재만 본다), 권한이 없거나 종류가 다른 항목은 없는 것으로 적는다. go 명령은 실행하지 않는다. `go.mod`만 고정한 줄(`/go.mod`)은 `.mod`가 없으면, 모듈 줄은 다 풀린 디렉터리(디렉터리와 `.ziphash`가 있고 `.partial`이 없음)도 `.zip`도 없으면 없는 모듈이다. `vendor/modules.txt`가 있는 모듈은 vendor를 읽으므로 비운다. 이 사실 전체가 분석 환경 digest에 들어간다(`go_modules`). 프로젝트가 가리키지 않는 모듈은 넣지 않는다.
-- **조건.** job이 받지 않는다. 받기 캐시 기록을 읽지 않았다. 입력 보고가 이 모듈의 사실을 기록했다. 실행 뒤 다시 계산한 사실이 기록과 같다. 캐시에 없는 모듈이 하나 이상 있다. go 명령의 의존성 오류(go list의 `Error`·`DepsErrors`, stderr, Staticcheck의 `compile` 레코드)가 모두 `module lookup disabled`·`import lookup disabled`다. `missing go.sum entry`·`verifying module`·inconsistent vendoring·go.mod 갱신 필요·toolchain 부족은 실패로 남는다. 그리고 실패가 기록된 없음으로 설명된다. go 명령이 찾으려 한 모듈 버전의 이름(`go: downloading <경로> <버전>`, `<경로>@<버전>:`으로 시작하는 오류)을 하나 이상 대고 그 이름이 모두 없는 것으로 적힌 버전이어야 한다. 캐시 파일이 있지만 읽을 수 없을 때처럼 이름 없이 `module lookup disabled`만 나오면 실패로 남는다. errcheck는 자기 오류가 원인을 말하지 않으므로 앞서 실행한 `go list`로 같은 조건을 보고, errcheck가 검사하지 못했을 때(그 `go list`가 실패해 errcheck를 실행하지 않았거나 errcheck 자체가 실패)만 바꾼다.
+그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 지금처럼 `failed`(`dependency_unavailable`)다.
+
+결정 기록은 A112다. 코드: [`offline.go`](../internal/worker/analysis/govet/offline.go).
+
+- **오프라인 모듈 사실.** 워커는 입력을 보고하기 전에 분석기가 계획하는 Go 모듈마다 스냅샷의 `go.sum`(manifest hash와 대조)을 읽고, 줄마다 그 모듈 버전의 캐시 파일(`cache/download/<경로>/@v/<버전>.info`·`.mod`·`.partial`·`.zip`·`.ziphash`, 풀린 `<경로>@<버전>` 디렉터리)이 있는지 적는다.
+  - 경로와 버전은 캐시의 대소문자 표기(`!`+소문자)로 바꾼다.
+  - 있다는 것은 go 명령이 쓸 수 있다는 뜻이다.
+  - 파일은 열어 한 byte를 읽을 수 있는 일반 파일, 디렉터리는 열어 목록을 읽을 수 있는 디렉터리일 때만 있다고 적고(`.partial`은 존재만 본다), 권한이 없거나 종류가 다른 항목은 없는 것으로 적는다.
+  - go 명령은 실행하지 않는다.
+  - `go.mod`만 고정한 줄(`/go.mod`)은 `.mod`가 없으면, 모듈 줄은 다 풀린 디렉터리(디렉터리와 `.ziphash`가 있고 `.partial`이 없음)도 `.zip`도 없으면 없는 모듈이다.
+  - `vendor/modules.txt`가 있는 모듈은 vendor를 읽으므로 비운다.
+  - 이 사실 전체가 분석 환경 digest에 들어간다(`go_modules`).
+  - 프로젝트가 가리키지 않는 모듈은 넣지 않는다.
+- **조건.**
+  - job이 받지 않는다.
+  - 받기 캐시 기록을 읽지 않았다.
+  - 입력 보고가 이 모듈의 사실을 기록했다.
+  - 실행 뒤 다시 계산한 사실이 기록과 같다.
+  - 캐시에 없는 모듈이 하나 이상 있다.
+  - go 명령의 의존성 오류(go list의 `Error`·`DepsErrors`, stderr, Staticcheck의 `compile` 레코드)가 모두 `module lookup disabled`·`import lookup disabled`다.
+    - `missing go.sum entry`·`verifying module`·inconsistent vendoring·go.mod 갱신 필요·toolchain 부족은 실패로 남는다.
+  - 그리고 실패가 기록된 없음으로 설명된다.
+    - go 명령이 찾으려 한 모듈 버전의 이름(`go: downloading <경로> <버전>`, `<경로>@<버전>:`으로 시작하는 오류)을 하나 이상 대고 그 이름이 모두 없는 것으로 적힌 버전이어야 한다.
+    - 캐시 파일이 있지만 읽을 수 없을 때처럼 이름 없이 `module lookup disabled`만 나오면 실패로 남는다.
+  - errcheck는 자기 오류가 원인을 말하지 않으므로 앞서 실행한 `go list`로 같은 조건을 보고, errcheck가 검사하지 못했을 때(그 `go list`가 실패해 errcheck를 실행하지 않았거나 errcheck 자체가 실패)만 바꾼다.
 - **사실을 읽지 못할 때.** `go.sum`을 읽지 못하거나 manifest와 다르거나 줄이 너무 길거나 많으면 워커는 입력을 보고하지 않는다. 그 run은 분석하고 생략의 기준이 되지 않으며, 워커 로그 `inputs_unidentified`가 원인 코드(`go_module_facts:go_sum_line_too_long module .` 같은 형태)를 남긴다.
-- **보이는 것.** 분석하지 않았다는 사실은 그대로다. 패키지 상태는 `dependency_unavailable`이고 처리 파일은 모른다(null). 필수 go vet task가 성공하지 않았으므로 보고서는 `partial`(`required_task_not_succeeded`)이고, 환경 절에 `dependencies_not_fetched`(detail `go_modules_not_cached`)가 남는다. 안내는 받기를 켜거나 모듈 캐시를 채우라는 것이다. 처리 파일은 0건 통과로 세지 않는다. 바뀌는 것은 분류뿐이다. 필수 task 결과 줄에서 실패 수가 미지원 수로 옮겨 가고 그 줄의 색이 실패에서 주의로 바뀐다. 정적 분석 빈칸은 `task_failed` 대신 `task_unsupported`(실행하지 않음)다. 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다. attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
+- **보이는 것.**
+  - 분석하지 않았다는 사실은 그대로다.
+  - 패키지 상태는 `dependency_unavailable`이고 처리 파일은 모른다(null).
+  - 필수 go vet task가 성공하지 않았으므로 보고서는 `partial`(`required_task_not_succeeded`)이고, 환경 절에 `dependencies_not_fetched`(detail `go_modules_not_cached`)가 남는다.
+  - 안내는 받기를 켜거나 모듈 캐시를 채우라는 것이다.
+  - 처리 파일은 0건 통과로 세지 않는다.
+  - 바뀌는 것은 분류뿐이다.
+    - 필수 task 결과 줄에서 실패 수가 미지원 수로 옮겨 가고 그 줄의 색이 실패에서 주의로 바뀐다.
+    - 정적 분석 빈칸은 `task_failed` 대신 `task_unsupported`(실행하지 않음)다.
+    - 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다.
+  - attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
 - **받기를 켠 job**은 이 판단을 하지 않는다. 받기 task가 실패하거나 일부만 받은 뒤의 모듈 없음은 `failed`(`dependency_unavailable`)이고 생략의 기준이 되지 않는다.
 - **다른 언어.** cargo(`dependency_unavailable`, 오프라인에서 레지스트리 crate 없음), tsc와 type-aware ESLint(`node_modules` 없음)는 아직 실패로 끝나 생략의 기준이 되지 않는다. 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않으므로(빈 scratch `CARGO_HOME`, 스냅샷에 없는 `node_modules`) 결과가 소스와 도구만으로 정해진다. 같은 판단에는 노드 사실이 필요 없고 도구별로 오류가 모두 의존성 없음인지만 가리면 된다.
 
