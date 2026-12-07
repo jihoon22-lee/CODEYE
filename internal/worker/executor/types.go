@@ -105,6 +105,11 @@ type Spec struct {
 	// then offers its codeye_* tools and nothing else. nil keeps every
 	// tool off. Its token is masked like Redact values.
 	OpenCodeTools *ToolEndpoint `json:"-"`
+	// OpenCodeServerGeneration marks a call through OpenCode 2.x or later:
+	// the managed profile then also turns off the start-up discovery of
+	// local model servers (docs/REVIEW.md#opencode-2x). False keeps the 1.x
+	// profile byte for byte.
+	OpenCodeServerGeneration bool `json:"-"`
 
 	// Stdin bytes; nil means the null device.
 	Stdin []byte `json:"-"`

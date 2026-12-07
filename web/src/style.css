@@ -351,6 +351,9 @@ ul.projects > li > a { justify-self: end; margin-right: var(--s2); }
 .tabs button[aria-current='page'], .tabs button[aria-current='page']:hover:not(:disabled) { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
 .tabs + .panel, .tabs + section { margin-top: var(--s4); }
 .opencode-form { max-width: 42rem; }
+.opencode-form select { max-width: 100%; text-overflow: ellipsis; }
+.model-name { overflow-wrap: anywhere; }
+.opencode-form .label { display: block; font-weight: 600; }
 
 /* project list filters, run history, comparison base, project management */
 .project-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s4); margin: var(--s3) 0 0; }

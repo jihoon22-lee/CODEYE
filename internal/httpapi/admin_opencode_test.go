@@ -2,26 +2,45 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 type testOpenCodeConnection struct {
 	mu       sync.Mutex
 	settings OpenCodeSettings
+	// listings counts the Get calls (which list models); statuses the Status calls.
+	listings, statuses int
+}
+
+func (m *testOpenCodeConnection) Status() (OpenCodeSettings, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.statuses++
+	view := m.settings
+	view.Editable = true
+	view.Models = []opencode.RegisteredModel{}
+	view.ModelsSource = ModelsSourceNone
+	return view, nil
 }
 
 func (m *testOpenCodeConnection) Get() (OpenCodeSettings, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.listings++
 	view := m.settings
 	view.Editable = true
+	view.Models = []opencode.RegisteredModel{{ID: "example/model", Name: "Example", Provider: "Example server", Default: true}}
+	view.ModelsSource = ModelsSourceConfigFile
 	return view, nil
 }
 
@@ -59,6 +78,14 @@ func TestAdminOpenCodeConnection(t *testing.T) {
 	if initial.body["editable"] != true || initial.body["configured"] != false || initial.body["effective_model"] != nil || initial.body["probe"] != nil {
 		t.Fatalf("unexpected initial connection: %s", initial.raw)
 	}
+	// The registered models are names only, in the shape the screen reads.
+	listed, _ := initial.body["models"].([]any)
+	if len(listed) != 1 || initial.body["models_source"] != "config_file" || initial.body["models_file"] != nil || initial.body["models_error"] != nil {
+		t.Fatalf("unexpected registered models: %s", initial.raw)
+	}
+	if model, _ := listed[0].(map[string]any); len(model) != 4 || model["id"] != "example/model" || model["name"] != "Example" || model["provider"] != "Example server" || model["default"] != true {
+		t.Fatalf("unexpected registered model: %s", initial.raw)
+	}
 	e.do("GET", path, nil, member.o()).want(t, 403, "FORBIDDEN")
 	e.do("PUT", path, fields, member.o()).want(t, 403, "FORBIDDEN")
 	e.do("POST", path+"/probe", nil, member.o()).want(t, 403, "FORBIDDEN")
@@ -83,6 +110,10 @@ func TestAdminOpenCodeConnection(t *testing.T) {
 		t.Fatalf("expected live model metadata in setup: %s", adminSetup.raw)
 	}
 	memberSetup := e.do("GET", "/api/v1/setup", nil, member.o()).want(t, 200, "")
+	// The setup summary needs no model listing: it never calls Get.
+	if conn := e.inst.OpenCode.(*testOpenCodeConnection); conn.statuses == 0 || conn.listings != 2 {
+		t.Fatalf("setup listed models: %d status calls, %d listings (the two GET /admin/opencode only)", conn.statuses, conn.listings)
+	}
 	if model := memberSetup.body["model"].(map[string]any); model["configured"] != true || model["id"] != nil || model["probe"] != nil || strings.Contains(string(memberSetup.raw), fields.CredentialFile) {
 		t.Fatalf("unexpected model metadata in member setup: %s", memberSetup.raw)
 	}
@@ -117,6 +148,29 @@ func TestAdminOpenCodeWithoutManagedInstance(t *testing.T) {
 	if r.body["editable"] != false || r.body["configured"] != false || r.body["effective_model"] != nil || r.body["probe"] != nil {
 		t.Fatalf("unexpected read-only settings: %s", r.raw)
 	}
+	if models, ok := r.body["models"].([]any); !ok || len(models) != 0 || r.body["models_source"] != "none" {
+		t.Fatalf("a read-only view lists no models: %s", r.raw)
+	}
 	e.do("PUT", path, OpenCodeFields{}, admin.o()).want(t, 409, "CONFLICT")
 	e.do("POST", path+"/probe", nil, admin.o()).want(t, 409, "CONFLICT")
+}
+
+// The registered models are four fields of names each, and the source fields
+// say where they came from; the optional path and error are left out.
+func TestOpenCodeSettingsModelsShape(t *testing.T) {
+	data, err := json.Marshal(OpenCodeSettings{Models: []opencode.RegisteredModel{{ID: "local/Local LLM", Name: "Local LLM", Provider: "Local AI", Default: true}}, ModelsSource: ModelsSourceDefaultConfig, ModelsFile: "~/.config/opencode/opencode.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	models := got["models"].([]any)
+	if len(models) != 1 || got["models_source"] != "default_config" || got["models_file"] != "~/.config/opencode/opencode.json" || got["models_error"] != nil {
+		t.Fatalf("%s", data)
+	}
+	if want := (map[string]any{"id": "local/Local LLM", "name": "Local LLM", "provider": "Local AI", "default": true}); !reflect.DeepEqual(models[0], want) {
+		t.Fatalf("%s", data)
+	}
 }

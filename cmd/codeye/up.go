@@ -38,7 +38,7 @@ const upRunBody = `{"profile":"deep-review","source_policy":"latest_at_acquire",
 
 func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var configFlag, binDir string
-	var noOpen, noProbe, offline bool
+	var noOpen, noProbe, offline, refreshOpenCode bool
 	var serveFlags instance.ServeEdit
 	listenSet := false
 	pull := pullOptions{wait: time.Hour}
@@ -53,6 +53,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fs.StringVar(&binDir, "postgres-bin-dir", "", "")
 		fs.BoolVar(&noOpen, "no-open", false, "")
 		fs.BoolVar(&noProbe, "no-probe", false, "")
+		fs.BoolVar(&refreshOpenCode, "refresh-opencode", false, "")
 		fs.BoolVar(&offline, "offline", false, "")
 		fs.Var(&pull.comment, "comment", "")
 		fs.BoolVar(&pull.dryRunComment, "dry-run-comment", false, "")
@@ -166,7 +167,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return 1
 		}
 	}
-	up, code := bringUp(ctx, cfg, layout, bringUpOptions{postgresBinDir: binDir, noProbe: noProbe}, out, stderr)
+	up, code := bringUp(ctx, cfg, layout, bringUpOptions{postgresBinDir: binDir, noProbe: noProbe, refreshOpenCode: refreshOpenCode}, out, stderr)
 	if up == nil {
 		return code
 	}
@@ -175,6 +176,9 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintf(out, "CODEYE is already running at %s (controller pid %d, agent pid %d)\n", cfg.ServiceOrigin(), up.controllerPID, up.agentPID)
 	} else {
 		fmt.Fprintf(out, "CODEYE is running at %s (controller pid %d, agent pid %d); logs in %s\n", cfg.ServiceOrigin(), up.controllerPID, up.agentPID, layout.LogDir())
+	}
+	if up.refreshFailed != nil {
+		fmt.Fprintf(stderr, "codeye up --refresh-opencode: no new copy was taken: %v\n", up.refreshFailed)
 	}
 	if cfg.Public() {
 		fmt.Fprintf(out, "Other people can register with email and password at %s.\n", cfg.ServiceOrigin())
@@ -201,10 +205,10 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fragment.Set("run", runID)
 	}
 	code = signIn(opCtx, up.store, up.user, cfg.ServiceOrigin(), fragment, noOpen, out, stderr)
-	if code != 0 || !pull.dryRunComment {
-		return code
+	if code == 0 && pull.dryRunComment {
+		code = printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, cfg.PublicOrigins, pull.wait, out, stderr)
 	}
-	return printCommentPreview(ctx, up.store, platformGitHub(cfg, layout), up.user, runID, cfg.PublicOrigins, pull.wait, out, stderr)
+	return upExit(code, up.refreshFailed)
 }
 
 func cmdOpen(ctx context.Context, args []string, out, stderr io.Writer) int {

@@ -273,7 +273,7 @@ func (s *Server) getSetup(q *request) {
 		}
 	}
 	if s.inst != nil && s.inst.OpenCode != nil {
-		current, err := s.inst.OpenCode.Get()
+		current, err := s.inst.OpenCode.Status()
 		if err != nil {
 			v.Model = nil
 		} else {

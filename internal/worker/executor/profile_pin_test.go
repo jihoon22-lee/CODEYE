@@ -59,7 +59,7 @@ func TestProfilesWithoutRoleSettingsUnchanged(t *testing.T) {
 		"no-timeout":       "3b751aea0d8bc951d16b307e45ef88c983e1a77d4cb516b1b1b3e3962987665c",
 	}
 	for name, c := range pinnedProviders() {
-		env := managedOpenCodeEnv(c.model, c.provider, c.timeout, nil)
+		env := managedOpenCodeEnv(c.model, c.provider, c.timeout, nil, false)
 		data, err := json.Marshal(env)
 		if err != nil {
 			t.Fatal(err)
@@ -106,7 +106,7 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 		}
 		c.provider.Effort, c.provider.OutputTokens, c.provider.ContextTokens = "high", 24000, 300000
 		_, modelName, _ := strings.Cut(c.model, "/")
-		entry := models(t, managedOpenCodeEnv(c.model, c.provider, 600*time.Second, nil))[modelName]
+		entry := models(t, managedOpenCodeEnv(c.model, c.provider, 600*time.Second, nil, false))[modelName]
 		options, _ := entry["options"].(map[string]any)
 		if (want[name] == "" && entry["options"] != nil) || (want[name] != "" && (options[want[name]] != "high" || len(options) != 1)) {
 			t.Errorf("%s: model options %v", name, entry["options"])
@@ -124,7 +124,7 @@ func TestEffortAndOutputInProfile(t *testing.T) {
 	google := &ModelProvider{ID: "google", APIKey: "k-0123456789", Effort: "high"}
 	native := &ModelProvider{ID: "internal", BaseURL: "http://127.0.0.1:9/v1", Native: &NativeModel{Package: "@ai-sdk/google"}, Effort: "high"}
 	for _, p := range []*ModelProvider{google, native} {
-		if EffortOption(p) != "" || strings.Contains(managedOpenCodeEnv(p.ID+"/m", p, 0, nil)["OPENCODE_CONFIG_CONTENT"], "high") {
+		if EffortOption(p) != "" || strings.Contains(managedOpenCodeEnv(p.ID+"/m", p, 0, nil, false)["OPENCODE_CONFIG_CONTENT"], "high") {
 			t.Fatalf("%s carries an effort", p.ID)
 		}
 	}
@@ -260,7 +260,7 @@ func TestOutputTokenMaxOnlyAboveDefault(t *testing.T) {
 		"front, 48000":   {"codeye-gateway/claude-opus-5-5", RelayFrontProvider(relay(48000).relay), "48000"},
 		"native's limit": {"corp/m", native, ""},
 	} {
-		env := managedOpenCodeEnv(c.model, c.p, 10*time.Minute, nil)
+		env := managedOpenCodeEnv(c.model, c.p, 10*time.Minute, nil, false)
 		if got, set := env[OutputTokenMaxEnv]; got != c.want || set != (c.want != "") {
 			t.Errorf("%s: %s=%q (set %v), want %q", name, OutputTokenMaxEnv, got, set, c.want)
 		}

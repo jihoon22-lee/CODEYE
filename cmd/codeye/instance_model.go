@@ -73,6 +73,9 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.Explore {
 		args = append(args, "--model-explore")
 	}
+	if m.OpenCodeCopy.Unused {
+		args = append(args, "--opencode-copy-unused")
+	}
 	if m.ExploreBudget != (explore.Budget{}) {
 		budget, _ := json.Marshal(m.ExploreBudget)
 		args = append(args, "--model-explore-budget", string(budget))
@@ -120,12 +123,50 @@ type instanceModelCaller struct {
 	protected  []string
 	nativePath string
 	nativeRefs []string
+	// copy is the service's OpenCode copy the attempt's calls run
+	// (docs/OPERATIONS.md#opencode-판-고정); nil when they run another
+	// executable.
+	copy *instance.OpenCodeCopy
 }
 
 var _ review.Caller = (*instanceModelCaller)(nil)
 
 func (c *instanceModelCaller) Review(ctx context.Context, runner executor.Runner, q opencode.Request) opencode.Reply {
-	return c.selected(q.Scratch).Review(ctx, runner, q)
+	return c.checked(q.Scratch).Review(ctx, runner, q)
+}
+
+// checked is selected with the service's copy checked again before the
+// call: a copy replaced or corrupted during the attempt is not run; that
+// call and the attempt's later ones run the executable it was taken from,
+// with opencode_copy_unused, as at the attempt's start. The digest is
+// remembered for the file's size, change time and inode, so an unchanged
+// copy costs a stat.
+func (c *instanceModelCaller) checked(scratch string) opencode.Config {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if scratch != c.scratch {
+		return opencode.Config{}
+	}
+	if rec := c.copy; rec != nil && c.caller.Executable == rec.Path {
+		if err := instance.VerifyOpenCodeCopy(rec); err != nil {
+			c.caller.Executable, c.caller.CopyUnused, c.copy = rec.SourcePath, true, nil
+		}
+	}
+	return c.caller
+}
+
+// selectedWithCopy is selected with the service's copy when the attempt's
+// calls run it (nil otherwise).
+func (c *instanceModelCaller) selectedWithCopy(scratch string) (opencode.Config, *instance.OpenCodeCopy) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if scratch != c.scratch {
+		return opencode.Config{}, nil
+	}
+	if rec := c.copy; rec != nil && c.caller.Executable == rec.Path {
+		return c.caller, rec
+	}
+	return c.caller, nil
 }
 
 // Exploration answers from the configuration the attempt in scratch selected
@@ -160,7 +201,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	if c.scratch == scratch {
 		return c.protected
 	}
-	c.scratch, c.caller = scratch, opencode.Config{}
+	c.scratch, c.caller, c.copy = scratch, opencode.Config{}, nil
 	c.protected = nil
 	if c.settings == nil {
 		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile, c.static.RelayFile)
@@ -190,6 +231,9 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	model, err := instance.ResolveModel(cfg, instance.Layout{Root: c.settings.StateDir}, env)
 	if err == nil && model != nil {
 		c.caller = model.Caller()
+		if use := model.OpenCodeCopy; use.Copy != nil && !use.Unused && model.OpenCode == use.Copy.Path {
+			c.copy = use.Copy
+		}
 		c.protected = append(c.protected, model.CredentialFile)
 		c.pinNative(model.ConfigFile, model.ID, env.Home)
 	} else if m := cfg.Agent.Model; m != nil {
@@ -281,6 +325,9 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return nil
 	case m == nil:
 		fmt.Fprintln(out, "model: none (set up Admin → OpenCode connection for the next analysis) - static analysis only")
+		if note := instanceModelEnv().OpenCodeStoreNote(); note != "" {
+			fmt.Fprintln(out, "model:", note)
+		}
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))

@@ -80,6 +80,9 @@ type bringUpOptions struct {
 	// probeTimeout bounds the model connection check when positive; a check
 	// cut short is recorded as not verified and the service still starts.
 	probeTimeout time.Duration
+	// refreshOpenCode is `codeye up --refresh-opencode`: the service takes a
+	// new copy of the configured OpenCode executable (keepOpenCodeCopy).
+	refreshOpenCode bool
 }
 
 // running is a started or reused service installation.
@@ -92,6 +95,10 @@ type running struct {
 	// already: both processes were running with the configured arguments;
 	// nothing was started.
 	already bool
+	// refreshFailed: --refresh-opencode could not take a new copy. The
+	// service runs (on the copy it had, or on the configured executable with
+	// the limitation) and up exits with an error.
+	refreshFailed error
 }
 
 // restartReason says why the running process of rec must be replaced, or ""
@@ -149,6 +156,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	// agent argv is built and compared with a running agent's. A failed or
 	// slow check never fails the start (the model is reported not verified).
 	applyDetectedTools(ctx, cfg, out)
+	refreshErr := keepOpenCodeCopy(ctx, cfg, layout, o.refreshOpenCode, out)
 	model := setupInstanceModelBound(ctx, cfg, layout, o.noProbe, o.probeTimeout, out)
 	opCtx, cancel := context.WithTimeout(ctx, stepBudget)
 	defer cancel()
@@ -236,7 +244,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	if err := writeInstanceSetup(cfg, layout, model, gh); err != nil {
 		return fail("cannot write installation setup:", err)
 	}
-	res := &running{store: store, db: db, user: user}
+	res := &running{store: store, db: db, user: user, refreshFailed: refreshErr}
 	var agentRec, ctrlRec *instance.Record
 	for _, p := range state.Processes {
 		if p.State == instance.ProcRunning {

@@ -179,15 +179,17 @@ func prepare(spec Spec) (*prepared, *specError) {
 		if !validOpenCode(spec.OpenCodeModel, spec.OpenCodeProvider) {
 			return nil, reject("invalid_opencode_model", "invalid model identifier")
 		}
-		for key, value := range managedOpenCodeEnv(spec.OpenCodeModel, spec.OpenCodeProvider, spec.Timeout, spec.OpenCodeTools) {
+		for key, value := range managedOpenCodeEnv(spec.OpenCodeModel, spec.OpenCodeProvider, spec.Timeout, spec.OpenCodeTools, spec.OpenCodeServerGeneration) {
 			env[key] = value
 		}
-		if p := spec.OpenCodeProvider; p != nil && p.Native != nil {
-			// OpenCode 1.19.5 otherwise applies /etc/opencode after the
-			// isolated profile, allowing a second endpoint or plugins there
-			// to override the selected native connection.
-			env["OPENCODE_TEST_MANAGED_CONFIG_DIR"] = filepath.Join(dir, ".managed-opencode")
-		}
+		// OpenCode 1.x otherwise applies the system configuration directory
+		// (/etc/opencode, /Library/Application Support/opencode,
+		// %ProgramData%\opencode) after the isolated profile, so a file there
+		// could turn tools on, add an endpoint or a plugin. Every call, key
+		// file, relay or native, points it at a directory that does not
+		// exist. OpenCode 2.x has no such variable; the adapter refuses the
+		// call when that directory holds anything (opencode.SystemConfig).
+		env[ManagedConfigDirEnv] = filepath.Join(dir, ".managed-opencode")
 	}
 	p.env = env
 	return p, nil
@@ -260,8 +262,8 @@ var sensitivePrefixes = []string{"AWS_", "AZURE_", "CODEYE_DB", "ANTHROPIC_", "O
 
 // switchEnv are flags under a sensitive prefix that carry no secret: the
 // native OpenCode version probe (codeye tools) turns OpenCode's self-update
-// off.
-var switchEnv = map[string]bool{"OPENCODE_DISABLE_AUTOUPDATE": true}
+// off, and a call through OpenCode 2.x sets its private server's log level.
+var switchEnv = map[string]bool{"OPENCODE_DISABLE_AUTOUPDATE": true, "OPENCODE_LOG_LEVEL": true}
 
 func isSensitiveEnv(key string) bool {
 	k := strings.ToUpper(key)

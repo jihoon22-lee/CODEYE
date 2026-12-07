@@ -216,6 +216,22 @@
       "subject": "CN=codeye.example",
       "position": 1,
       "chain_length": 1
+    },
+    "opencode": {
+      "credential": {
+        "state": "found",
+        "provider": "anthropic",
+        "source": "state_secret"
+      },
+      "copy": {
+        "status": "in_use",
+        "source_path": "/home/user/.opencode/bin/opencode",
+        "source_version": "1.19.6",
+        "copy_path": "/home/user/.local/state/codeye/opencode/bin/opencode",
+        "copy_version": "1.19.6",
+        "copy_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "source_changed": false
+      }
     }
   },
   "offline": {

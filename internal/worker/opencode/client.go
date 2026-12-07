@@ -4,6 +4,7 @@ package opencode
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,10 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,12 +34,12 @@ const Version = "1.19.5"
 // evidence for each is in docs/REVIEW.md (OpenCode 어댑터 계약, 버전). Other
 // releases run too; their calls carry the opencode_version_untested
 // limitation.
-var TestedVersions = []string{"1.19.5", "1.19.6"}
+var TestedVersions = []string{"1.19.5", "1.19.6", "2.4.5"}
 
 // VersionTested reports whether v is one of TestedVersions.
 func VersionTested(v string) bool { return slices.Contains(TestedVersions, v) }
 
-// TestedVersionList is TestedVersions for display ("1.19.5, 1.19.6").
+// TestedVersionList is TestedVersions for display ("1.19.5, 1.19.6, 2.4.5").
 func TestedVersionList() string { return strings.Join(TestedVersions, ", ") }
 
 // The review request budget (codeye agent --review-request-bytes,
@@ -84,9 +87,61 @@ var errReviewDeadline = errors.New("review deadline reached")
 // release other than Version.
 const LimVersionUntested = "opencode_version_untested"
 
-// releaseVersion is the shape of `opencode --version`; anything else is not
-// an OpenCode release this adapter can talk to.
-var releaseVersion = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}([-+.][0-9A-Za-z.-]{1,40})?$`)
+// releaseVersion is the shape of `opencode --version`: the bare release of
+// 1.x ("1.19.6") or the release after the program name and a v of 2.x
+// ("opencode v2.4.5"). Anything else is not an OpenCode release this
+// adapter can talk to.
+var releaseVersion = regexp.MustCompile(`^(?:opencode )?v?(([0-9]{1,4})\.[0-9]{1,4}\.[0-9]{1,6}([-+.][0-9A-Za-z.-]{1,40})?)$`)
+
+// ParseVersion reads the answer of `opencode --version`: the release it
+// names without the program name or the v ("2.4.5"), and whether the answer
+// names a release at all.
+func ParseVersion(answer string) (string, bool) {
+	m := releaseVersion.FindStringSubmatch(strings.TrimSpace(answer))
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// releaseMajor is the major number of a release ParseVersion returned.
+func releaseMajor(release string) int {
+	major, _, _ := strings.Cut(release, ".")
+	n, _ := strconv.Atoi(major)
+	return n
+}
+
+// serverGeneration is the first major release whose `run` drives a session
+// server: it has no --pure and no --dir and, without --standalone, attaches
+// to a background service shared across runs (docs/REVIEW.md#opencode-어댑터-계약).
+const serverGeneration = 2
+
+// runArgs is the `opencode run` command of one call for the release's major
+// number. 1.x keeps the arguments it was verified with. From 2.x the run
+// starts a private server of its own (--standalone, never a shared
+// background service) and takes the directory from its working directory,
+// which the executor sets to dir; plugins are off in the managed profile.
+func runArgs(major int, model, role, dir, marker string) []string {
+	if major < serverGeneration {
+		return []string{"run", "--pure", "--print-logs", "--log-level", "ERROR", "--model", model, "--format", "json", "--title", "CODEYE " + role, "--dir", dir, "--file", marker}
+	}
+	return []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", model, "--format", "json", "--title", "CODEYE " + role, "--file", marker}
+}
+
+// outputCapOmitted reports a provider whose requests OpenCode 2.x sends
+// without an output cap whatever the model declares: its OpenAI provider
+// (provider ID openai, from a key file or a native configuration) drops
+// the limit from every request (measured with 2.4.5 against
+// scripts/fake_model_upstream.py: no max_output_tokens). The relay is a
+// provider of its own and keeps it.
+func outputCapOmitted(p *executor.ModelProvider) bool {
+	return p != nil && !p.Relay() && p.ID == "openai"
+}
+
+// serverLogLevel keeps the private server of a 2.x run to its errors on
+// stderr: its own level comes from this variable, not from --log-level, and
+// at its default (INFO) a long call would fill the stderr limit.
+const serverLogLevel = "OPENCODE_LOG_LEVEL"
 
 // Config is supplied by the operator, never by a project. Empty
 // configuration makes no requests.
@@ -135,7 +190,28 @@ type Config struct {
 	// (docs/REVIEW.md#조사-분리와-보충-후보); all off, it is left out of the
 	// configuration's JSON, so its digest is the one before the options.
 	Options ReviewOptions `json:",omitzero"`
+	// CopyUnused: the service keeps its own copy of the OpenCode executable
+	// and this configuration runs the configured one instead (the copy could
+	// not be taken or used); every call's record carries
+	// LimOpenCodeCopyUnused. Left out of the JSON when false.
+	CopyUnused bool `json:",omitzero"`
 }
+
+// LimOpenCodeCopyUnused marks records whose calls ran the configured OpenCode
+// executable instead of the service's verified copy
+// (docs/OPERATIONS.md#opencode-판-고정).
+const LimOpenCodeCopyUnused = "opencode_copy_unused"
+
+// ReasonModelNameInvalid: the model is not a name the managed profile
+// accepts (PROVIDER/MODEL; the model part may hold single spaces inside it).
+// Nothing was called.
+const ReasonModelNameInvalid = "model_name_invalid"
+
+// ReasonCompatibilityUnsupported: the selected model entry of an OpenCode 2.x
+// configuration file carries a compatibility setting the installed OpenCode
+// release cannot apply, and a call without it would send the model server a
+// different request than the file says. Nothing was called.
+const ReasonCompatibilityUnsupported = "model_compatibility_unsupported"
 
 // ReasonEndpointNotConfigured: offline mode and the model would be reached
 // through a provider's public default endpoint (no base_url).
@@ -174,10 +250,13 @@ type Reply struct {
 	// model_output_incomplete (LimOutputCapReached).
 	OutputCap        int
 	OutputCapReached bool
-	Version          string
-	RequestDigest    string
-	Cleanup          executor.Cleanup
-	Reason           string
+	// CopyUnused: the call ran the configured executable, not the service's
+	// copy (Config.CopyUnused).
+	CopyUnused    bool
+	Version       string
+	RequestDigest string
+	Cleanup       executor.Cleanup
+	Reason        string
 	// Exploration is what the tools of an exploring call did; nil for a
 	// call that did not explore. It is set for a failed call too: every
 	// range served was sent to the model.
@@ -280,6 +359,8 @@ func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
 			return nil, ReasonEndpointNotConfigured
 		case errors.Is(err, ErrCredentialUnavailable):
 			return nil, ReasonCredentialUnavailable
+		case errors.Is(err, ErrNativeModelInvalid):
+			return nil, ReasonModelNameInvalid
 		case err != nil:
 			return nil, "model_not_configured"
 		}
@@ -360,10 +441,15 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	budget := cfg.ExploreBudget.Resolved()
 	cfg, effort, outputCap := cfg.forRole(q.Role)
 	reply.Model = cfg.Model
+	reply.CopyUnused = cfg.CopyUnused
 	reply.Cleanup = executor.CleanupNotStarted
 	var se *SettingsError
 	if exploring && (!explores || (errors.As(settingsErr, &se) && strings.HasPrefix(se.Field, "explore"))) {
 		reply.Reason = ReasonSettingsInvalid
+		return
+	}
+	if cfg.Model != "" && !executor.ValidOpenCodeModel(cfg.Model) {
+		reply.Reason = ReasonModelNameInvalid
 		return
 	}
 	if !cfg.valid() || runner == nil || settingsErr != nil {
@@ -450,13 +536,34 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if reply.Reason != "" {
 		return
 	}
-	reply.Version = strings.TrimSpace(string(run.Stdout.Data))
-	if !releaseVersion.MatchString(reply.Version) {
-		reply.Version = ""
+	release, ok := ParseVersion(string(run.Stdout.Data))
+	if !ok {
 		reply.Reason = "opencode_version_unsupported"
 		return
 	}
-	spec.Args = []string{"run", "--pure", "--print-logs", "--log-level", "ERROR", "--model", cfg.Model, "--format", "json", "--title", "CODEYE " + q.Role, "--dir", dir, "--file", marker}
+	reply.Version = release
+	major := releaseMajor(release)
+	if _, present := SystemConfig(major); present {
+		// The managed profile's tool block would not be the last word.
+		reply.Reason = ReasonSystemConfigPresent
+		return
+	}
+	if executor.NativeCompatibilityIssue(provider, major >= serverGeneration) != "" {
+		reply.Reason = ReasonCompatibilityUnsupported
+		return
+	}
+	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)
+	if major >= serverGeneration {
+		spec.OpenCodeServerGeneration = true
+		env := map[string]string{serverLogLevel: "ERROR"}
+		maps.Copy(env, spec.Env)
+		spec.Env = env
+		if outputCapOmitted(provider) && reply.OutputCap > 0 {
+			// The profile still declares the cap, but no request carries
+			// it: the provider's own limit applies.
+			reply.OutputCap, reply.SettingNotApplied = 0, true
+		}
+	}
 	spec.Stdin = []byte(prompt)
 	spec.Timeout, spec.StdoutLimit, spec.StderrLimit = cfg.Timeout, 4*maxOutput, 32<<10
 	var tools *explore.Server
@@ -513,6 +620,11 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		if reply.Reason == "model_unavailable" && run.Cleanup == executor.CleanupConfirmed {
 			reply.Reason = providerFailure(run.Stdout.Data)
 		}
+		if reply.Reason == LimOutputCapReached {
+			reply.OutputCapReached = true
+			reply.Reason = "model_output_incomplete"
+			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
+		}
 		return
 	}
 	if exploring {
@@ -533,8 +645,22 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if reply.Reason == LimOutputCapReached {
 		reply.OutputCapReached = true
 		reply.Reason = "model_output_incomplete"
+		reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
 	}
 	return
+}
+
+// capStopUsage is the usage of a call the provider stopped at its output
+// cap: the tokens of every step the output finished, the capped one
+// included. On 2.x that is up to three billed answers (the capped one and
+// the two continuations OpenCode asks for); their text is still not an
+// answer. An exploring call already summed its steps (had).
+func capStopUsage(stdout []byte, had *Usage) *Usage {
+	if had != nil {
+		return had
+	}
+	_, usage := stepsSeen(stdout, 0)
+	return usage
 }
 
 // CapStopped reports whether the call ended model_output_incomplete because
@@ -588,8 +714,15 @@ const (
 
 // providerFailure classifies a failed `opencode run` by its JSON error event
 // (HTTP status and error name only; the provider's message is not kept).
+// A run whose step already ended at the output cap (finish reason length)
+// is the cap stop whatever error follows: 2.x then asks the provider to go
+// on, and a refused or failed continuation (a budget relay refuses it, for
+// one) is not the call's own failure.
 func providerFailure(stdout []byte) string {
 	for line := range bytes.Lines(stdout) {
+		if cappedStep(line) {
+			return LimOutputCapReached
+		}
 		if reason := errorEventReason(line); reason != "" {
 			return reason
 		}
@@ -597,7 +730,20 @@ func providerFailure(stdout []byte) string {
 	return "model_unavailable"
 }
 
-// errorEventReason is "" when line is not an error event.
+func cappedStep(line []byte) bool {
+	var event struct {
+		Type string `json:"type"`
+		Part struct {
+			Reason string `json:"reason"`
+		} `json:"part"`
+	}
+	return json.Unmarshal(line, &event) == nil && event.Type == "step_finish" && event.Part.Reason == "length"
+}
+
+// errorEventReason is "" when line is not an error event. 1.x names the
+// error (name) and puts the HTTP status in data.statusCode; 2.x gives the
+// error a type (provider.auth, provider.rate-limit, ...) and the status in
+// status.
 func errorEventReason(line []byte) string {
 	var event struct {
 		Type  string `json:"type"`
@@ -606,23 +752,40 @@ func errorEventReason(line []byte) string {
 			Data struct {
 				StatusCode int `json:"statusCode"`
 			} `json:"data"`
+			Type   string `json:"type"`
+			Status int    `json:"status"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(line, &event) != nil || event.Type != "error" {
 		return ""
 	}
+	status, kind := cmp.Or(event.Error.Data.StatusCode, event.Error.Status), event.Error.Type
 	switch {
-	case event.Error.Data.StatusCode == 401 || event.Error.Data.StatusCode == 403 || event.Error.Name == "ProviderAuthError":
+	case status == 401 || status == 403 || event.Error.Name == "ProviderAuthError" || kind == "provider.auth":
 		return ReasonAuthFailed
-	case event.Error.Data.StatusCode == 404 || event.Error.Name == "ProviderModelNotFoundError" || event.Error.Name == "ModelNotFoundError":
+	case status == 404 || event.Error.Name == "ProviderModelNotFoundError" || event.Error.Name == "ModelNotFoundError" || kind == "provider.no-route":
 		return ReasonModelNotFound
-	case event.Error.Data.StatusCode == 429:
+	case status == 429 || kind == "provider.rate-limit" || kind == "provider.free-limit":
 		return "model_rate_limited"
+	case kind == outputLimitError:
+		return LimOutputCapReached
 	}
 	return "model_unavailable"
 }
 
 const reasonProofMismatch = "workspace_proof_mismatch"
+
+// outputLimitError is the error type 2.x ends a run with when the provider
+// stopped the answer at its output cap: it then asks the provider to go on
+// twice (a request each, with the answer so far) and fails if the third
+// answer is cut too. Like 1.x's step that ends with length, it is the
+// provider's cap stop (LimOutputCapReached, model_output_incomplete).
+const outputLimitError = "output-limit"
+
+// retryEvent is 2.x's notice that the provider request of the open step
+// failed and is sent again (it has no part). The answer is what the step
+// streams after it; a retry that never succeeds ends with an error event.
+const retryEvent = "retry"
 
 func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 	var buf bytes.Buffer
@@ -649,6 +812,12 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, string) {
 		}
 		if event.Type == "error" {
 			return nil, nil, errorEventReason(line)
+		}
+		if event.Type == retryEvent {
+			if finish || (session != "" && event.Session != session) {
+				return nil, nil, "model_output_invalid"
+			}
+			continue
 		}
 		if event.Session != event.Part.Session || event.Part.Message == "" || finish {
 			return nil, nil, "model_output_invalid"
@@ -770,6 +939,11 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, int, strin
 			return nil, nil, turns, "policy_blocked"
 		case event.Type == "error":
 			return nil, nil, turns, errorEventReason(line)
+		case event.Type == retryEvent:
+			if done || (session != "" && event.Session != session) {
+				return nil, nil, turns, "model_output_invalid"
+			}
+			continue
 		}
 		if event.Session != event.Part.Session || event.Part.Message == "" || done || (session != "" && session != event.Session) {
 			return nil, nil, turns, "model_output_invalid"

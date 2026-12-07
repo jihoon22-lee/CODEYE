@@ -109,20 +109,121 @@ func (e ModelEnv) OpenCodeAuthFile() string {
 	return filepath.Join(d, "opencode", "auth.json")
 }
 
-func (e ModelEnv) OpenCodeConfigFile() string {
-	if e.ConfigFile != "" {
-		return e.ConfigFile
-	}
-	d := e.xdg("XDG_CONFIG_HOME", ".config")
+// OpenCodeStoreFile is OpenCode 2.x's database beside auth.json: 2.x keeps
+// the keys of `opencode auth login` there. CODEYE does not read it.
+func (e ModelEnv) OpenCodeStoreFile() string {
+	d := e.xdg("XDG_DATA_HOME", filepath.Join(".local", "share"))
 	if d == "" {
 		return ""
 	}
-	return filepath.Join(d, "opencode", "opencode.json")
+	return filepath.Join(d, "opencode", "opencode.db")
+}
+
+// ReasonOpenCodeStoreNotRead: no credential CODEYE can read was found for
+// the provider while OpenCode 2.x's database exists, which may hold a key
+// from `opencode auth login` that CODEYE does not read.
+const ReasonOpenCodeStoreNotRead = "opencode_store_not_read"
+
+// OpenCodeStoreNote says, when OpenCode 2.x's database exists, that a key
+// stored there is not read (only its existence is looked at).
+func (e ModelEnv) OpenCodeStoreNote() string {
+	path := e.OpenCodeStoreFile()
+	if path == "" {
+		return ""
+	}
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return "a key stored by `opencode auth login` of OpenCode 2.x (in " + path + ") is not read by CODEYE: set the provider's environment variable and run codeye up, or write the model key file"
+}
+
+// ModelCredentialState is `codeye doctor --config`'s view of the model key:
+// where the key CODEYE passes comes from, or that it found none it can read.
+// It never holds the key.
+type ModelCredentialState struct {
+	// State: found, not_needed (a provider without a key), missing,
+	// not_configured (no model, or the model does not resolve).
+	State    string `json:"state"`
+	Provider string `json:"provider,omitempty"`
+	// Source is a ModelSource* value (State found).
+	Source string `json:"source,omitempty"`
+	// Reason (State missing or not_configured): opencode_store_not_read
+	// (OpenCode 2.x's database exists and may hold a key CODEYE does not
+	// read), no_key, model_not_configured, model_unresolved.
+	Reason string `json:"reason,omitempty"`
+}
+
+// ModelCredential resolves the model as the agent's start does and says
+// whether it has a key CODEYE can read.
+func ModelCredential(cfg *Config, layout Layout, env ModelEnv) ModelCredentialState {
+	missing := func(provider string) ModelCredentialState {
+		st := ModelCredentialState{State: "missing", Provider: provider, Reason: "no_key"}
+		if env.OpenCodeStoreNote() != "" {
+			st.Reason = ReasonOpenCodeStoreNotRead
+		}
+		return st
+	}
+	m, err := resolveModel(cfg, layout, env)
+	switch {
+	case errors.Is(err, opencode.ErrNativeKeyMissing):
+		return missing("")
+	case err != nil:
+		return ModelCredentialState{State: "not_configured", Reason: "model_unresolved"}
+	case m == nil && env.OpenCodeStoreNote() != "":
+		// No model and no key, but 2.x's database may hold the key the
+		// operator meant: the likeliest 2.x case.
+		return missing("")
+	case m == nil:
+		return ModelCredentialState{State: "not_configured", Reason: "model_not_configured"}
+	case m.Source == ModelSourceNone && m.Provider() == "opencode":
+		return ModelCredentialState{State: "not_needed", Provider: m.Provider()}
+	case m.Source == ModelSourceNone:
+		return missing(m.Provider())
+	}
+	return ModelCredentialState{State: "found", Provider: m.Provider(), Source: m.Source}
+}
+
+// OpenCodeConfigFile is the one default OpenCode configuration file of the
+// service account: the first of OpenCodeConfigFiles that exists (a file that
+// exists but cannot be read is still the one, never replaced by the next), or
+// the first candidate when none exists. The model default, the listing of
+// registered models and the protected paths all use this choice.
+func (e ModelEnv) OpenCodeConfigFile() string {
+	files := e.OpenCodeConfigFiles()
+	for _, f := range files {
+		if _, err := os.Stat(f); err == nil {
+			return f
+		}
+	}
+	if len(files) == 0 {
+		return ""
+	}
+	return files[0]
+}
+
+// OpenCodeConfigFiles are the files of the service account's own OpenCode
+// configuration, in the order OpenCode reads them: opencode.json, then
+// opencode.jsonc, in the XDG config directory (or the one a test sets).
+func (e ModelEnv) OpenCodeConfigFiles() []string {
+	if e.ConfigFile != "" {
+		return []string{e.ConfigFile}
+	}
+	d := e.xdg("XDG_CONFIG_HOME", ".config")
+	if d == "" {
+		return nil
+	}
+	return []string{filepath.Join(d, "opencode", "opencode.json"), filepath.Join(d, "opencode", "opencode.jsonc")}
 }
 
 // ResolvedModel is the model the local agent is started with.
 type ResolvedModel struct {
+	// OpenCode is the executable the calls run: the service's verified copy
+	// when it has one (OpenCodeCopy), else the configured or found one.
 	OpenCode string
+	// OpenCodeSource is the configured or found executable; OpenCodeCopy
+	// says whether the copy is used and why not.
+	OpenCodeSource string
+	OpenCodeCopy   OpenCodeCopyUse
 	// ID is PROVIDER/MODEL.
 	ID             string
 	CredentialFile string
@@ -171,7 +272,8 @@ func (m *ResolvedModel) Provider() string {
 func (m *ResolvedModel) Caller() opencode.Config {
 	return opencode.Config{Executable: m.OpenCode, Model: m.ID, RelayFile: m.RelayFile, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
 		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes,
-		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review}
+		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review,
+		CopyUnused: m.OpenCodeCopy.Unused}
 }
 
 // ResolveModel decides the local agent's model. It returns (nil, nil) when
@@ -185,6 +287,19 @@ func (m *ResolvedModel) Caller() opencode.Config {
 // provider), else the OpenCode config's "model" of that provider, else
 // DefaultModels.
 func ResolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, error) {
+	res, err := resolveModel(cfg, layout, env)
+	if err != nil || res == nil {
+		return res, err
+	}
+	// The service runs its verified copy of the executable
+	// (docs/OPERATIONS.md#opencode-판-고정); without a copy, the source.
+	res.OpenCodeSource = res.OpenCode
+	res.OpenCodeCopy = UseOpenCodeCopy(layout, res.OpenCode)
+	res.OpenCode = res.OpenCodeCopy.Executable
+	return res, nil
+}
+
+func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, error) {
 	m := cfg.Agent.Model
 	if m == nil {
 		m = &Model{}
@@ -260,13 +375,17 @@ func ResolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	if provider == "" {
 		return nil, errors.New("agent.model.name must be PROVIDER/MODEL when no API key is configured")
 	}
+	var configErr error
 	if model == "" {
-		model = openCodeConfigModel(env.OpenCodeConfigFile(), provider)
+		model, configErr = openCodeConfigModel(env.OpenCodeConfigFile(), provider)
 	}
 	if model == "" {
 		model = defaultModel(provider)
 	}
 	if model == "" {
+		if configErr != nil {
+			return nil, fmt.Errorf("no default model for provider %q; set agent.model.name (%v)", provider, configErr)
+		}
 		return nil, fmt.Errorf("no default model for provider %q; set agent.model.name", provider)
 	}
 	res.ID = provider + "/" + model
@@ -275,6 +394,9 @@ func ResolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	}
 	if res.Source == ModelSourceNone && provider != "opencode" {
 		res.Notice = fmt.Sprintf("no API key found for provider %q: set %s and run codeye up, or write %s", provider, envVarOf(provider), layout.ModelSecret())
+		if note := env.OpenCodeStoreNote(); note != "" {
+			res.Notice += "; " + note
+		}
 	}
 	return resolveModelExecutable(m, res, env)
 }
@@ -310,6 +432,9 @@ func resolveNativeModel(cfg *Config, m *Model, res *ResolvedModel, layout Layout
 		}
 	}
 	if err != nil {
+		if note := env.OpenCodeStoreNote(); keyMissing && note != "" {
+			return nil, fmt.Errorf("agent.model.config_file: %w (%s)", err, note)
+		}
 		return nil, fmt.Errorf("agent.model.config_file: %w", err)
 	}
 	res.ID, res.NativeEndpoint = name, selected.BaseURL
@@ -411,28 +536,27 @@ func authProvider(path, want string) string {
 	return ""
 }
 
-// openCodeConfigModel is the "model" of the user's OpenCode config when it
-// belongs to provider.
-func openCodeConfigModel(path, provider string) string {
+// openCodeConfigModel is the "model" of the user's default OpenCode
+// configuration when it belongs to provider. The file is read as the listing
+// of registered models reads it (JSONC, a byte order mark, either format); a
+// file that exists but cannot be read is an error naming the file (its base
+// name), not a reason to look at another one.
+func openCodeConfigModel(path, provider string) (string, error) {
 	if path == "" {
-		return ""
+		return "", nil
 	}
-	raw, err := os.ReadFile(path)
+	if _, err := os.Stat(path); err != nil {
+		return "", nil
+	}
+	configured, err := opencode.NativeDefaultModel(path)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("the OpenCode configuration file %s cannot be read", filepath.Base(path))
 	}
-	var c struct {
-		Model string `json:"model"`
+	p, name, ok := strings.Cut(configured, "/")
+	if !ok || p != provider || !executor.ValidOpenCodeModel(configured) {
+		return "", nil
 	}
-	// opencode.json may be JSONC; a file that is not plain JSON is skipped.
-	if json.Unmarshal(raw, &c) != nil {
-		return ""
-	}
-	p, name, ok := strings.Cut(c.Model, "/")
-	if !ok || p != provider || !executor.ValidOpenCodeModel(c.Model) {
-		return ""
-	}
-	return name
+	return name, nil
 }
 
 // ModelSetup is what WriteModelSecretFromEnv did.

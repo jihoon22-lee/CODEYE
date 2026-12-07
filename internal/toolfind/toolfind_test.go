@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 // The fake tool trees below are shell scripts that answer their version
@@ -305,7 +307,13 @@ func TestDetectVersionHandling(t *testing.T) {
 	script(t, filepath.Join(b, "cppcheck"), versionOutputs["cppcheck"])
 	// gitleaks: only garbage.
 	script(t, filepath.Join(a, "gitleaks"), "dev build")
+	// opencode: 2.x names the program before the release; the release is
+	// what counts.
+	script(t, filepath.Join(a, "opencode"), "opencode v2.4.5")
 	res := detect(t, tr, Explicit{})
+	if o := mustTool(t, res, "opencode"); o.Status != Found || o.Version != "2.4.5" || o.VersionTested != opencode.VersionTested("2.4.5") {
+		t.Errorf("opencode %+v", o)
+	}
 	if r := mustTool(t, res, "ruff"); r.Status != Found || r.Path != filepath.Join(b, "ruff") || r.Version != "0.16.3" || !r.VersionTested || len(r.Notes) != 0 {
 		t.Errorf("ruff %+v", r)
 	}
@@ -321,6 +329,38 @@ func TestDetectVersionHandling(t *testing.T) {
 	}
 	if strings.Contains(g.Tried[0].Path, tr.home) {
 		t.Errorf("tried path not shortened: %s", g.Tried[0].Path)
+	}
+}
+
+// An OpenCode 2.x executable under a system-wide OpenCode configuration is
+// found and usable, with the note that model calls are not made through it;
+// the table says what to do. A 1.x executable has no such note.
+func TestDetectOpenCodeUnderSystemConfig(t *testing.T) {
+	etc := filepath.Join(t.TempDir(), "etc-opencode")
+	if err := os.MkdirAll(etc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(etc, "opencode.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved := opencode.SystemConfigPlaces
+	opencode.SystemConfigPlaces = func() ([]string, []string) { return []string{etc}, nil }
+	t.Cleanup(func() { opencode.SystemConfigPlaces = saved })
+	for answer, noted := range map[string]bool{"opencode v2.4.5": true, "1.19.6": false} {
+		tr := newTree(t)
+		script(t, filepath.Join(tr.pathDir(t, "a"), "opencode"), answer)
+		res := detect(t, tr, Explicit{})
+		o := mustTool(t, res, "opencode")
+		if o.Status != Found || slices.Contains(o.Notes, NoteOpenCodeSystemConfig) != noted {
+			t.Fatalf("%s: %+v", answer, o)
+		}
+		var table strings.Builder
+		if err := WriteTable(&table, res, tr.home); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(table.String(), "system OpenCode configuration present") != noted {
+			t.Fatalf("%s: %s", answer, table.String())
+		}
 	}
 }
 

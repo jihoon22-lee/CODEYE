@@ -152,7 +152,8 @@
             "uniqueItems": true,
             "items": {
               "enum": [
-                "tool_version_untested"
+                "tool_version_untested",
+                "opencode_system_config_present"
               ]
             }
           },
@@ -630,6 +631,125 @@
           }
         }
       }
+    },
+    "opencode_copy": {
+      "description": "The service's own copy of the OpenCode executable (docs/OPERATIONS.md#opencode-판-고정). Absent without a service configuration or an OpenCode executable. status none: no copy taken yet, calls run the source; in_use: calls run the copy; unused: calls run the source with the opencode_copy_unused limitation (reason says why). source_changed: the source is no longer the executable copied; the service keeps its copy until `codeye up --refresh-opencode`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "source_path",
+        "source_changed"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "none",
+            "in_use",
+            "unused"
+          ]
+        },
+        "source_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "copy_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "copy_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "copy_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_changed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "copy_path": false,
+              "copy_version": false,
+              "copy_sha256": false,
+              "reason": false,
+              "source_changed": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "in_use"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "copy_path",
+              "copy_version",
+              "copy_sha256"
+            ],
+            "properties": {
+              "reason": false,
+              "copy_path": true,
+              "copy_version": true,
+              "copy_sha256": true
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unused"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": true
+            }
+          }
+        }
+      ]
     }
   }
 }

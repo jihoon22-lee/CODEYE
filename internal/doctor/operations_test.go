@@ -22,6 +22,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/backup"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
+	"github.com/jihoon22-lee/CODEYE/internal/toolfind"
 )
 
 func instanceConfig(t *testing.T, base, listen string) *instance.Config {
@@ -254,5 +255,77 @@ func TestOperationsTLSExpiry(t *testing.T) {
 	}
 	if got := operations(plain, now); got.TLS != nil {
 		t.Fatalf("a service without a certificate file has a tls section: %+v", got.TLS)
+	}
+}
+
+// TC-929, TC-930: doctor --config says whether the provider has a key CODEYE
+// can read (OpenCode 2.x's database is named, never read) and shows the
+// service's copy of OpenCode: source and copy paths, releases, and a source
+// that changed after the copy was taken.
+func TestOperationsOpenCodeKeyAndCopy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-in")
+	}
+	instance.CopyLauncherScripts = true
+	t.Cleanup(func() { instance.CopyLauncherScripts = false })
+	base := t.TempDir()
+	source := filepath.Join(base, "opencode")
+	if err := os.WriteFile(source, []byte("#!/bin/sh\necho 'opencode v2.4.5'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(base, "home")
+	store := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
+	if err := os.MkdirAll(filepath.Dir(store), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store, []byte("not read"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(base, "state")
+	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","agent":{"model":{"name":"anthropic/claude-sonnet-5-5","opencode":"`+source+`"}}}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	menv := instance.ModelEnv{Getenv: func(string) string { return "" }, Home: home}
+	detect := func(context.Context) toolfind.Result {
+		return toolfind.Result{SchemaVersion: toolfind.SchemaVersion, Tools: []toolfind.Tool{{Name: "opencode", Status: toolfind.Found, Path: source, Version: "2.4.5", Source: toolfind.SourceConfig}}}
+	}
+	collect := func() (*OpenCodeOperations, string) {
+		t.Helper()
+		r := Collect(context.Background(), Options{WorkDir: t.TempDir(), Timeout: time.Second, Instance: cfg, Detect: detect, ModelEnv: &menv}, &fakeRunner{result: Result{Reason: "executable_missing"}})
+		var out bytes.Buffer
+		if err := r.Write(&out, "text"); err != nil {
+			t.Fatal(err)
+		}
+		return r.Operations.OpenCode, out.String()
+	}
+	oc, text := collect()
+	if oc.Credential != (instance.ModelCredentialState{State: "missing", Provider: "anthropic", Reason: instance.ReasonOpenCodeStoreNotRead}) {
+		t.Fatalf("%+v", oc.Credential)
+	}
+	if oc.Copy == nil || oc.Copy.Status != toolfind.OpenCodeCopyNone || oc.Copy.SourceVersion != "2.4.5" || oc.Copy.CopyPath != "" {
+		t.Fatalf("%+v", oc.Copy)
+	}
+	if !strings.Contains(text, "model_key missing provider=anthropic reason=opencode_store_not_read") || !strings.Contains(text, "opencode copy none: source "+source+" (2.4.5)") {
+		t.Fatalf("%s", text)
+	}
+	rec, err := instance.TakeOpenCodeCopy(t.Context(), instance.Layout{Root: state}, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc, _ = collect()
+	if oc.Copy.Status != toolfind.OpenCodeCopyInUse || oc.Copy.CopyPath != rec.Path || oc.Copy.CopyVersion != "2.4.5" || oc.Copy.CopySHA256 != rec.SHA256 || oc.Copy.SourceChanged {
+		t.Fatalf("%+v", oc.Copy)
+	}
+	if err := os.WriteFile(source, []byte("#!/bin/sh\necho 'opencode v2.5.0'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oc, text = collect()
+	if oc.Copy.Status != toolfind.OpenCodeCopyInUse || !oc.Copy.SourceChanged || !strings.Contains(text, "--refresh-opencode") {
+		t.Fatalf("%+v\n%s", oc.Copy, text)
+	}
+	raw, _ := json.Marshal(oc)
+	if strings.Contains(string(raw), "not read") {
+		t.Fatalf("the database was read: %s", raw)
 	}
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useId, useState, type FormEvent } from 'react';
 import { LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
 import { describeError, type ErrorText } from './format';
@@ -84,11 +84,42 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     void change('save');
   }
 
+  const mt = t.models;
+  function pickModel(modelId: string) {
+    if (!modelId || !draft) return;
+    // A model read from the default location is only usable once that file is the selected config file.
+    // models_file is a path only when it starts with ~/; a file outside the service account's home arrives as a base name.
+    const config_file = settings!.models_source === 'default_config' && draft.config_file.trim() === '' && settings!.models_file.startsWith('~/')
+      ? settings!.models_file : draft.config_file;
+    setDraft({ ...draft, config_file, model: modelId });
+    setError(null);
+    setSaved(false);
+  }
+  const picked = settings.models.some(m => m.id === draft.model.trim()) ? draft.model.trim() : '';
+  const hasList = !settings.models_error && settings.models.length > 0;
+  const modelList = <div className="field">
+    {hasList ? <label htmlFor={`${id}-registered`}>{mt.label}</label> : <span className="label">{mt.label}</span>}
+    {settings.models_error ? <p className="small" role="status">{mt.error}</p>
+      : settings.models.length === 0 ? <p className="small">{mt.empty}</p>
+      : <select id={`${id}-registered`} value={picked} disabled={!editable || busy !== null}
+          aria-describedby={`${id}-registered-help`} onChange={event => pickModel(event.target.value)}>
+          <option value="">{mt.placeholder}</option>
+          {settings.models.map(m => {
+            const text = `${m.name} · ${m.provider} · ${m.id}${m.default ? ` ${mt.defaultMark}` : ''}`;
+            return <option key={m.id} value={m.id} title={text}>{shorten(text)}</option>;
+          })}
+        </select>}
+    <small className="small" id={`${id}-registered-help`}>{mt.help}</small>
+    {settings.models_truncated && !settings.models_error && <small className="small" role="status">{mt.truncated}</small>}
+    {settings.models_source === 'default_config' && settings.models_file && !settings.models_error
+      && <small className="small model-name">{settings.models_file.startsWith('~/') ? mt.fromDefault(settings.models_file) : mt.fromElsewhere(settings.models_file)}</small>}
+  </div>;
+
   return <>
     <p>{t.intro}</p>
     <div aria-live="polite">
       <p><strong>{settings.configured ? t.configured : t.notConfigured}</strong>{` · ${probeStatus}`}</p>
-      {settings.effective_model && <p className="small">{t.effectiveModel} <code>{settings.effective_model}</code></p>}
+      {settings.effective_model && <p className="small">{t.effectiveModel} <code className="model-name" title={settings.effective_model}>{settings.effective_model}</code></p>}
       {settings.probe === 'failed' ? <p className="small">{reason ?? t.failureHint}</p>
         : !settings.configured && editable && <p className="small">{reason ?? t.configureHint}</p>}
       {settings.settings_error && <p className="small"><code>{settings.settings_error}</code></p>}
@@ -96,13 +127,13 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     {!editable && <p className="notice">{t.readOnly}</p>}
     <form className="opencode-form" onSubmit={submit} aria-describedby={`${id}-defaults`}>
       <p id={`${id}-defaults`} className="small">{t.defaults} {t.defaultsEmpty}</p>
-      {fields.map(field => <div className="field" key={field}>
+      {fields.map(field => <Fragment key={field}>{field === 'model' && modelList}<div className="field">
         <label htmlFor={`${id}-${field}`}>{t.fields[field].label}</label>
         <input id={`${id}-${field}`} type="text" value={draft[field]} disabled={!editable || busy !== null}
           autoComplete="off" spellCheck={false} aria-describedby={`${id}-${field}-help`}
           onChange={event => { setDraft({ ...draft, [field]: event.target.value }); setError(null); setSaved(false); }} />
         <small className="small" id={`${id}-${field}-help`}>{t.fields[field].help}</small>
-      </div>)}
+      </div></Fragment>)}
       <div className="actions">
         <button type="submit" className="primary" disabled={!editable || !dirty || busy !== null}>{busy === 'save' ? t.saving : t.save}</button>
         <button type="button" disabled={!editable || dirty || busy !== null} aria-describedby={`${id}-probe-help`}
@@ -113,4 +144,10 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       {error && <ErrorNote error={error} />}
     </form>
   </>;
+}
+
+/** A long option text cut for the list; the full text stays in the option's title. */
+function shorten(text: string): string {
+  const chars = Array.from(text);
+  return chars.length > 90 ? `${chars.slice(0, 89).join('')}…` : text;
 }

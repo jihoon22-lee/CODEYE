@@ -117,6 +117,15 @@ type relayRoute struct {
 	Unreadable     bool   `json:"unreadable,omitempty"`
 }
 
+// openCodeCopyMarker stands for the service's OpenCode copy in the node
+// facts; openCodeCopyFacts says which release it is.
+const openCodeCopyMarker = "<opencode-copy>"
+
+type openCodeCopyFacts struct {
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+}
+
 // modelFacts are the effective model settings of an attempt: the whole
 // resolved opencode.Config (paths included, no secret is in it) and what
 // its files say. NativeConfigDigest already pins the native OpenCode
@@ -152,6 +161,7 @@ var modelConfigFields = map[string]string{
 	"Explore":            "kept",
 	"ExploreBudget":      "kept",
 	"Options":            "kept",
+	"CopyUnused":         "kept; which executable ran is in executable",
 }
 
 // providerOf is the provider part of PROVIDER/MODEL; a role model without
@@ -298,6 +308,7 @@ var helloFields = map[string]string{
 	"ModelEffort":              "kept",
 	"ModelRoles":               "kept",
 	"ModelExplore":             "kept",
+	"ModelCopyUnused":          "kept; which executable ran is in the model facts",
 	"ModelExploreBudget":       "kept",
 	"ModelReviewOptions":       "kept",
 	"GitCredentialFile":        "kept; a token decides access, not results",
@@ -330,6 +341,23 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 		return nil, err
 	}
 	h := s.facts.hello
+	var model *modelFacts
+	var keptCopy *openCodeCopyFacts
+	if c, ok := s.caller.(*instanceModelCaller); ok {
+		cfg, rec := c.selectedWithCopy(scratch)
+		m := modelFactsOf(cfg)
+		if rec != nil {
+			// The service's copy counts by its release and SHA-256, not by
+			// where it lies or when it was written: a refresh that takes the
+			// same bytes again must not make every scheduled run analyse.
+			m.Config.Executable, m.Executable = openCodeCopyMarker, executableIdentity{Path: openCodeCopyMarker}
+			if h.ModelExecutable == rec.Path {
+				h.ModelExecutable = openCodeCopyMarker
+			}
+			keptCopy = &openCodeCopyFacts{Version: rec.Version, SHA256: rec.SHA256}
+		}
+		model = &m
+	}
 	// Per-worker values that change nothing in a result (helloFields).
 	h.Header, h.WorkerID, h.DataRoot, h.ScratchRoot, h.LeaseMarginSeconds = workerproto.Header{}, "", "", "", 0
 	// The build cache never changes a result (helloFields).
@@ -337,6 +365,9 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 	paths := helloPathsOf(&h)
 	executables := make([]executableIdentity, 0, len(paths))
 	for _, p := range paths {
+		if p == openCodeCopyMarker {
+			continue
+		}
 		executables = append(executables, identify(p))
 	}
 	files := map[string]*fileFacts{}
@@ -346,11 +377,6 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 	if f := fileContent(h.CABundle); f != nil {
 		files["ca_bundle"] = f
 	}
-	var model *modelFacts
-	if c, ok := s.caller.(*instanceModelCaller); ok {
-		m := modelFactsOf(c.selected(scratch))
-		model = &m
-	}
 	doc := struct {
 		WorkerBuild string                `json:"worker_build"`
 		Hello       workerproto.Hello     `json:"hello"`
@@ -359,6 +385,7 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 		Executables []executableIdentity  `json:"executables"`
 		Files       map[string]*fileFacts `json:"files"`
 		Model       *modelFacts           `json:"model"`
-	}{WorkerBuild: build, Hello: h, Versions: s.facts.versions, Unavailable: s.facts.unavailable, Executables: executables, Files: files, Model: model}
+		OpenCode    *openCodeCopyFacts    `json:"opencode_copy,omitempty"`
+	}{WorkerBuild: build, Hello: h, Versions: s.facts.versions, Unavailable: s.facts.unavailable, Executables: executables, Files: files, Model: model, OpenCode: keptCopy}
 	return json.Marshal(doc)
 }

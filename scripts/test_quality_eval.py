@@ -176,6 +176,24 @@ class PlannerTests(unittest.TestCase):
         report.update(requests=0, halted=True)
         self.assertEqual(quality_eval.budget_gate(est, report, 1_000_000, 5), ["relay_halted"])
 
+    def test_cap_continuations_of_opencode_2x_widen_the_upper(self):
+        # OpenCode 2.x sends two continuation requests after a cap stop: the
+        # upper (cost and calls the gate admits on) grows by three, expected not.
+        plan = quality_eval.variant_plan(CORPUS, [CORPUS.by_id["HOLD-GO-06"]] * 5)
+        one, two = quality_eval.estimate(plan), quality_eval.estimate(plan, continuations=2)
+        self.assertEqual(two["upper"]["ledger_microusd"], 3 * one["upper"]["ledger_microusd"])
+        self.assertEqual(two["expected"], one["expected"])
+        self.assertEqual(two["cap_continuations"]["factor"], 3)
+        self.assertNotIn("cap_continuations", one)
+        with tempfile.TemporaryDirectory() as tmp:
+            for answer, want in (("1.19.6", 0), ("opencode v2.4.5", 2), ("opencode v3.0.0", 2), ("not a release", 2)):
+                exe = Path(tmp) / "opencode"
+                exe.write_text(f"#!/bin/sh\necho '{answer}'\n")
+                exe.chmod(0o755)
+                self.assertEqual(quality_eval.opencode_continuations(str(exe)), want, answer)
+            self.assertEqual(quality_eval.opencode_continuations(None), 0)
+            self.assertEqual(quality_eval.opencode_continuations(str(Path(tmp) / "missing")), 2)
+
     def test_history_from_a_batch(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = [{"case": "HOLD-GO-06", "variant": "before",
@@ -346,6 +364,63 @@ class DumpComparisonTests(unittest.TestCase):
             out = Path(tmp, "allow.txt")
             quality_eval.allow_text(out, dumps=[messages])
             self.assertEqual(out.read_text(), "Role: investigate\n\nYou review code.\n")
+
+
+class DirectModelRunTests(unittest.TestCase):
+    """regression_pilot.direct_model: the unmetered direct model run's arguments and refusals."""
+
+    def setUp(self):
+        import regression_pilot
+        self.pilot = regression_pilot
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.credential = str(Path(self.dir.name, "model.json"))
+        self.config = str(Path(self.dir.name, "opencode.json"))
+        Path(self.credential).write_text("{}")
+        Path(self.config).write_text("{}")
+
+    def env(self, **extra):
+        return {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_UNMETERED": "local", **extra}
+
+    def test_without_a_direct_model_nothing_changes(self):
+        self.assertIsNone(self.pilot.direct_model({}))
+        self.assertIsNone(self.pilot.direct_model({"CODEYE_PILOT_RELAY_FILE": "/x", "CODEYE_PILOT_LEDGER": "/y"}))
+
+    def test_credential_file_and_config_file_give_the_agent_arguments(self):
+        run = self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential))
+        self.assertEqual(run["model_args"], ["--model", "local/Local LLM", "--model-credential-file", self.credential])
+        run = self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config))
+        self.assertEqual(run["model_args"], ["--model", "local/Local LLM", "--model-config-file", self.config])
+        self.assertIn("not quality evidence", run["label"])
+        # agent-settings.json keeps the model and the kind of file, never the file's path.
+        self.assertEqual(run["recorded_args"], ["--model", "local/Local LLM", "--model-config-file"])
+        self.assertNotIn(self.config, json.dumps(run["recorded_args"]))
+        self.assertNotIn("relay", " ".join(run["model_args"]))
+
+    def test_the_refusal_says_why_before_anything_is_created(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.pilot.direct_model({"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config})
+        self.assertIn("budget ledger", str(stop.exception))
+        self.assertIn("CODEYE_PILOT_DIRECT_UNMETERED", str(stop.exception))
+
+    def test_refusals(self):
+        for name, env, explorers in (
+            ("no file", self.env(), ()),
+            ("both files", self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential, CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ()),
+            ("relay", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_RELAY_FILE="/r"), ()),
+            ("ledger", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_LEDGER="/l"), ()),
+            ("direct reading", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ("investigate",)),
+            ("relative file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE="opencode.json"), ()),
+            ("missing file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config + ".none"), ()),
+            ("file without model", {"CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
+            ("no declaration", {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
+            ("another provider declared", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_DIRECT_UNMETERED="openai"), ()),
+            ("empty declaration", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_DIRECT_UNMETERED=""), ()),
+            ("the relay's provider", {"CODEYE_PILOT_DIRECT_MODEL": "codeye-gateway/m", "CODEYE_PILOT_DIRECT_UNMETERED": "codeye-gateway",
+                                      "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
+        ):
+            with self.subTest(name), self.assertRaises(SystemExit):
+                self.pilot.direct_model(env, explorers)
 
 
 class RegressionPilotCoverageTests(unittest.TestCase):

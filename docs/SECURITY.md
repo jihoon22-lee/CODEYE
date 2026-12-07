@@ -112,6 +112,7 @@ Native 실행은 신뢰된 프로젝트를 편리하게 분석하는 기본 실�
 - 노드는 `Authorization: Bearer <node secret>`로 인증한다. 노드 경로는 cookie를 읽지 않고 CSRF를 쓰지 않으며 `Origin` 헤더가 있으면 403이다(브라우저 요청 차단). 사용자 경로는 Bearer를 받지 않는다.
 - 노드는 운영자의 복구 확인을 인증된 heartbeat 응답으로만 받고, 자기 신원·journal의 worker와 lease epoch가 맞고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없을 때만 스스로 받아들인다. 검증하지 못한 것을 닫는 단언(`--operator-checked`)은 노드의 로컬 셸을 가진 운영자만 할 수 있고 API 경로는 없다. 그 경로는 프로세스에 신호를 보내거나 파일을 지우지 않는다(보호를 끝낼 뿐이다). 확인이 노드를 가리키는 값(`node_id`·`node_name`·`lease_epoch`)은 run API(`GET /runs/{id}`의 `operator_recoveries`)에서 관리자에게만 실리고, 운영자 CLI와 관리자의 보존 개요(`GET /admin/retention`)에는 실린다(A110). 웹 화면은 이 확인 목록을 보이지 않는다.
 - 노드는 자기 attempt만 다룬다. 다른 노드의 attempt는 404, 같은 노드라도 다른 worker·이전 epoch·만료·종료된 lease는 409 `STALE_ATTEMPT`다. lease 시각은 DB 시각이다.
+- 관리형 설치(`up`·`start`)의 에이전트 워커는 모델 호출마다 서비스의 OpenCode 사본이 기록한 SHA-256과 같은지 확인하고, 다르면 원본을 부르며 `opencode_copy_unused`를 남긴다. `codeye agent --opencode`로 설치 설정(`--model-instance-config`) 없이 띄운 에이전트에는 이 확인이 없다. 준 경로를 그대로 부르고, 그 경로가 사본이어도 바뀐 것을 알아채지 못한다(제한, [OpenCode 판 고정](OPERATIONS.md#opencode-판-고정)).
 - 에이전트는 설정에 적힌 source root 안만 읽는다. 에이전트 워커의 환경은 필요한 키만 담고(운영 DB URL, 사용자 SSH agent, 클라우드 토큰은 없다) 에이전트 프로세스에서 상속하지 않는다.
 
 ### 프로젝트 권한
@@ -127,6 +128,10 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 `local_path`는 서비스 Linux 계정이 열고 읽을 수 있는 로컬 또는 NFS 프로젝트 폴더의 절대 경로다. 심볼릭 링크를 해석하고 기존 source root를 쓰거나 폴더 자체를 root로 기록한다. 기존 root 매핑과 외부 노드 배정은 유지한다. 프로젝트 등록과 배정에 사용자별 폴더 허가가 필요하지 않다. 폴더가 없으면 `FOLDER_NOT_FOUND`, 서비스 계정이 읽을 수 없으면 `FOLDER_NOT_READABLE`을 반환한다.
 
 상태·백업·컨트롤러 산출물 폴더를 포함하거나 그 안에 있는 프로젝트는 등록 때 거부한다. 에이전트도 확보 시점에 보호 경로와 폴더 접근을 검사하며, 원본을 복사한 작업공간에서 분석한다. 같은 머신의 에이전트는 `source:controller`로 경로 매핑을 받고, 별도 노드는 운영자가 설치할 때 등록한 root와 로컬 경로로만 배정된다.
+
+### 모델 설정 파일 목록
+
+관리자가 OpenCode 설정의 `config_file`을 정하면 서비스는 그 파일을 읽어 등록 모델의 공급자 ID, 모델 키, 표시 이름을 관리자에게 보여 준다. 서비스 계정이 읽을 수 있는 JSON 파일이면 OpenCode 설정이 아니어도 이 세 가지(`provider`·`providers`의 키와 `name`)가 보일 수 있다. 그 밖의 내용(키, 주소, 머리글, 값)은 돌려주지 않고, 파일은 1 MiB까지만 읽는다. 그 설정은 관리자만 바꾼다.
 
 ### 플랫폼 GitHub 계정
 

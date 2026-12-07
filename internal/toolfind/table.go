@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 )
@@ -43,6 +44,9 @@ func WriteTable(w io.Writer, r Result, home string) error {
 					note += ", tested " + t.TestedSeries
 				}
 				where += "  [" + note + "]"
+			}
+			if slices.Contains(t.Notes, NoteOpenCodeSystemConfig) {
+				where += "  [system OpenCode configuration present: model calls are not made; remove or move it, or use OpenCode 1.19.x]"
 			}
 		case Unusable:
 			status, version = "unusable", "-"

@@ -969,6 +969,23 @@ def check_doctor_operations(validator, example) -> None:
     bad = copy.deepcopy(example)
     bad["tools"][0]["path"] = "/home/user/.local/bin/go"
     cases.append(("tool path in the doctor report", bad))
+    # The OpenCode section (docs/OPERATIONS.md#opencode-판-고정): a missing key
+    # says why, a found one says where from, and the copy is closed.
+    bad = copy.deepcopy(example)
+    bad["operations"]["opencode"]["credential"] = {"state": "missing", "provider": "anthropic"}
+    cases.append(("a missing model key without a reason", bad))
+    bad = copy.deepcopy(example)
+    bad["operations"]["opencode"]["credential"]["api_key"] = "x"
+    cases.append(("a model key in the report", bad))
+    bad = copy.deepcopy(example)
+    bad["operations"]["opencode"]["credential"]["reason"] = "opencode_store_not_read"
+    cases.append(("a found model key with a missing-key reason", bad))
+    bad = copy.deepcopy(example)
+    bad["operations"]["opencode"]["copy"].update(status="unused")
+    cases.append(("an unused copy without a reason", bad))
+    bad = copy.deepcopy(example)
+    bad["operations"]["opencode"]["copy"].update(status="none")
+    cases.append(("no copy with a copy path", bad))
     bad = copy.deepcopy(example)
     bad["checks"] = [c for c in bad["checks"] if c["id"] != "database"] + [{"id": "model", "status": "unverified", "reason": "adapter_contract_pending"}]
     cases.append(("a check that is no longer reported", bad))

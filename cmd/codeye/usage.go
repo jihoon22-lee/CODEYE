@@ -21,8 +21,8 @@ type usageGroup struct {
 
 var usageGroups = []usageGroup{
 	{"Everyday use: the web service on this machine", []usageEntry{
-		{"up", "codeye up [PATH|URL] [--config PATH] [--postgres-bin-dir DIR] [--offline] [--no-open] [--no-probe]",
-			"Start the service (PostgreSQL, controller, local agent; Linux), analyze PATH or a repository URL, open the browser signed in."},
+		{"up", "codeye up [PATH|URL] [--config PATH] [--postgres-bin-dir DIR] [--offline] [--no-open] [--no-probe] [--refresh-opencode]",
+			"Start the service (PostgreSQL, controller, local agent; Linux), analyze PATH or a repository URL, open the browser signed in. --refresh-opencode copies the OpenCode executable again; exit 5: the service runs but no new copy was taken."},
 		{"up", "codeye up --listen IP:PORT (--plain-http | --tls-cert CERT.pem --tls-key KEY.pem --public-origin https://HOST[:PORT]) [--public-origin URL ...]",
 			"Open the service to other machines. It answers on every address of this machine; --public-origin adds others (repeatable). Saved in the configuration."},
 		{"up", "codeye up https://github.com/OWNER/REPO/pull/N [--comment[=false]] [--dry-run-comment] [--comment-wait DURATION]",
@@ -49,7 +49,7 @@ var usageGroups = []usageGroup{
 		{"report verify", "codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]",
 			"Open every stored report revision with this binary as the API does (read only; before and after an upgrade), and count those today's content policy would refuse. Exit 0 only when all opened (and, with --strict-policy, none would be refused); IDs, versions and codes only."},
 		{"model probe", "codeye model probe [--config PATH] [--timeout 600s] [--json]", "Ask the configured review model one small question."},
-		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model."},
+		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH] [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model."},
 	}},
 	{"Administration of a separately run controller and nodes (CODEYE_DATABASE_URL), or of the service (--config)", []usageEntry{
 		{"migrate", "codeye migrate", ""},
@@ -96,7 +96,7 @@ var usageGroups = []usageGroup{
 			"             [--model-timeout 600s] [--model-source-root ID ...] [--review-max-calls 15..2013]\n" +
 			"             [--review-parallel 1..16] [--review-request-bytes 40000..1048576] [--review-output-tokens 1536..65536]\n" +
 			"             [--model-effort minimal|low|medium|high|xhigh|max] [--model-roles JSON]\n" +
-			"             [--model-explore] [--model-explore-budget JSON]\n" +
+			"             [--model-explore] [--model-explore-budget JSON] [--opencode-copy-unused]\n" +
 			"             [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] [--model-review-supplements]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
 			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes."},

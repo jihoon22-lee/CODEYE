@@ -803,7 +803,7 @@ func (c *Config) validate(knownTools []string) error {
 			return errors.New("agent.model.opencode must be an absolute, clean path")
 		}
 		if m.Name != "" && !executor.ValidOpenCodeModel(m.Name) && (strings.Contains(m.Name, "/") || !executor.ValidOpenCodeModel("p/"+m.Name)) {
-			return errors.New("agent.model.name must be PROVIDER/MODEL or a model name (no spaces)")
+			return errors.New("agent.model.name must be PROVIDER/MODEL or a model name (single spaces only inside the model name)")
 		}
 		for _, field := range []struct{ name, path string }{
 			{"relay_file", m.RelayFile}, {"credential_file", m.CredentialFile}, {"config_file", m.ConfigFile},

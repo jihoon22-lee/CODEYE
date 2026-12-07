@@ -62,6 +62,9 @@ func toolsCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 				fmt.Fprintln(stderr, "cannot write", toolfind.FileName+":", err)
 			}
 		}
+		// The service's copy of OpenCode (docs/OPERATIONS.md#opencode-판-고정)
+		// is shown, not kept in tools.json: up and start decide it.
+		res.OpenCodeCopy = instance.OpenCodeCopyState(instance.Layout{Root: cfg.StateDir}, instance.OpenCodeSource(cfg, instanceModelEnv()), res)
 	}
 	if asJSON {
 		enc := json.NewEncoder(out)
@@ -83,6 +86,9 @@ func toolsCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	if err := toolfind.WriteTable(out, res, home); err != nil {
 		fmt.Fprintln(stderr, "cannot write the result")
 		return 1
+	}
+	if res.OpenCodeCopy != nil {
+		fmt.Fprintln(out, res.OpenCodeCopy.Text())
 	}
 	if cfg != nil && !cfg.Agent.AutoDetectEnabled() {
 		fmt.Fprintln(out, "agent.auto_detect is false: the agent uses only the tools set in agent.*")

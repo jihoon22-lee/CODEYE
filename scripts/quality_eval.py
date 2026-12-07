@@ -644,8 +644,12 @@ def explore_estimate(budget, *, rates, history, margin, out_assumed, first_token
 
 def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAULTS["repair_rate"],
              max_calls=DEFAULTS["review_max_calls"], slices_unknown=False, budget=None,
-             prices=(PRICE_IN, PRICE_OUT), effort="low", front=None):
+             prices=(PRICE_IN, PRICE_OUT), effort="low", front=None, continuations=0):
     """Calls and conservative ledger cost for a review batch.
+
+    continuations: the requests OpenCode adds on its own after a call the output cap stopped
+    (opencode_continuations: 2 for OpenCode 2.x, 0 for 1.x). Any request may be such a stop, so
+    the upper cost and requests are multiplied by 1 + continuations; expected stays as it is.
 
     expected: per-role calls of the same variant in history (else history's per-variant average,
     else CONSTANTS) times a per-call cost.
@@ -858,6 +862,14 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
                      "first carrying the whole exploration byte budget and every earlier turn's output, times "
                      "margin; expected: an estimate, not a guarantee, that assumes each turn reads the previous "
                      "turn's prompt from the cache and writes only what it adds")}
+    if continuations:
+        factor = 1 + continuations
+        out["upper"]["ledger_microusd"] *= factor
+        if "requests" in out["upper"]:
+            out["upper"]["requests"] *= factor
+        out["cap_continuations"] = {"requests_per_cap_stop": continuations, "factor": factor,
+                                    "note": "OpenCode 2.x sends this many continuation requests after an answer "
+                                            "the output cap stopped, each reserved and charged on its own"}
     if budget:
         out["agent_budget"] = budget
     if role_settings or (budget or {}).get("model_effort"):
@@ -869,6 +881,28 @@ def estimate(plan, *, history=None, margin=DEFAULTS["margin"], repair_rate=DEFAU
                               f"these output tokens each (a planning assumption): {assumed}; usage recorded in "
                               "history is used as measured and understates a run above its own effort")
     return out
+
+
+# OpenCode 2.x continues an answer the output cap stopped with two more requests before it gives
+# up (measured with 2.4.5 against scripts/fake_model_upstream.py --mode capped; docs/REVIEW.md#opencode-2x).
+OPENCODE_CAP_CONTINUATIONS = 2
+
+
+def opencode_continuations(executable):
+    """The continuation requests of a cap stop through this OpenCode executable: 0 for 1.x,
+    OPENCODE_CAP_CONTINUATIONS for 2.x and later and for an answer that names no release (the
+    conservative case). None: no executable given (a plan without --opencode), 0."""
+    if not executable:
+        return 0
+    with tempfile.TemporaryDirectory(prefix="opencode-version-") as home:
+        env = {"HOME": home, "TMPDIR": home, "PATH": "/usr/bin:/bin", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+        try:
+            out = subprocess.run([executable, "--version"], env=env, cwd=home, capture_output=True, text=True,
+                                 timeout=30, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return OPENCODE_CAP_CONTINUATIONS
+    m = re.fullmatch(r"(?:opencode )?v?([0-9]{1,4})\.[0-9]{1,4}\.[0-9]{1,6}([-+.][0-9A-Za-z.-]{1,40})?", out.strip())
+    return 0 if m and int(m.group(1)) < 2 else OPENCODE_CAP_CONTINUATIONS
 
 
 def budget_gate(est, report, reserve_microusd, request_reserve, largest=0):
@@ -1889,7 +1923,8 @@ def run_batch(args):
             raise SystemExit("batch refused before start: " + "; ".join(refusal))
         history = history_profile([Path(h) for h in args.history or []], budget=budget)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front)
+                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front,
+                       continuations=opencode_continuations(getattr(args, "opencode", None)))
         refusal = budget_gate(est, report_before, parse_usd(args.reserve_usd), args.request_reserve,
                               largest=largest_reservation(budget, relay_info, prices, front))
         write_json(batch / "plan.json", {"estimate": est, "refusal": refusal, "selection": selection})
@@ -2069,12 +2104,13 @@ def execute(cluster, corpus, plan, batch, args, review, source, concurrency, kee
         relay_now = json.loads(Path(args.relay_file).read_text())
         prices, effort, front = run_pricing(budget_now, relay_now, report_now)
         largest = largest_reservation(budget_now, relay_now, prices, front)
+        continuations = opencode_continuations(getattr(args, "opencode", None))
 
         def est_next(item):
             # An exploring variant is admitted on its admission figure, any other on its upper.
             est = estimate([item], history=profile, margin=args.margin, max_calls=args.review_max_calls,
                            slices_unknown=corpus.project, budget=budget_now,
-                           prices=prices, effort=effort, front=front)
+                           prices=prices, effort=effort, front=front, continuations=continuations)
             return est.get("admission") or est["upper"]
     deadline = time.monotonic() + args.timeout
     while queue or inflight:
@@ -2462,7 +2498,8 @@ def main(argv=None):
                                  "provider's default")
             prices, effort = front_prices(front), run_effort("messages", model, effort)
         est = estimate(plan, history=history, margin=args.margin, max_calls=args.review_max_calls,
-                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front)
+                       slices_unknown=corpus.project, budget=budget, prices=prices, effort=effort, front=front,
+                       continuations=opencode_continuations(getattr(args, "opencode", None)))
         out = {"corpus": corpus.describe(), "selection": selection,
                "variants": [key_of(c["id"], v, r) for c, v, r in plan], "estimate": est,
                "role_limits": arm_role_limits(budget, model_timeout(args), model),

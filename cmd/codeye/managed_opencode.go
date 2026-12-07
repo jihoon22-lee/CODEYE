@@ -11,6 +11,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
@@ -37,14 +38,20 @@ func (c *managedOpenCode) load() (*instance.Config, error) {
 	return cfg, nil
 }
 
-func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSettings, *instance.ResolvedModel) {
-	view := httpapi.OpenCodeSettings{Editable: true}
+// current is the connection's view. listModels fills the registered models
+// of the selected configuration file; the setup summary does not need them
+// and leaves the file unread.
+func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpapi.OpenCodeSettings, *instance.ResolvedModel) {
+	view := httpapi.OpenCodeSettings{Editable: true, Models: []opencode.RegisteredModel{}, ModelsSource: httpapi.ModelsSourceNone}
 	if m := cfg.Agent.Model; m != nil {
 		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name}
 		view.Effort, view.Roles, view.Explore, view.ExploreBudget = m.Effort, m.Roles, m.Explore, m.ExploreBudget
 		view.ReviewOptions = m.ReviewOptions().Names()
 	}
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
+	if listModels {
+		registeredModels(&view, instanceModelEnv())
+	}
 	m, err := instance.ResolveModel(cfg, c.layout, instanceModelEnv())
 	var keyRef *opencode.NativeKeyReference
 	var settingsErr *opencode.SettingsError
@@ -57,6 +64,10 @@ func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSetting
 		view.Reason = "model_endpoint_not_configured"
 	case errors.Is(err, opencode.ErrNativeKeyMissing), errors.Is(err, opencode.ErrCredentialUnavailable), errors.As(err, &keyRef):
 		view.Reason = "model_credential_unavailable"
+	case errors.Is(err, opencode.ErrNativeModelInvalid):
+		view.Reason = opencode.ReasonModelNameInvalid
+	case errors.Is(err, opencode.ErrNativeModelUnset):
+		view.Reason = "model_not_configured"
 	case err != nil && view.ConfigFile != "":
 		view.Reason = "opencode_config_invalid"
 	case err != nil && view.CredentialFile != "":
@@ -73,6 +84,48 @@ func (c *managedOpenCode) current(cfg *instance.Config) (httpapi.OpenCodeSetting
 		return view, m
 	}
 	return view, nil
+}
+
+// registeredModels fills the models the selected OpenCode configuration file
+// registers: the saved file, else the service account's own OpenCode
+// configuration (opencode.json, else opencode.jsonc, under its XDG config
+// directory, which OpenCode 1.x and 2.x both read). Names only.
+func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
+	path, source := view.ConfigFile, httpapi.ModelsSourceConfigFile
+	if path == "" {
+		source = httpapi.ModelsSourceDefaultConfig
+		path = env.OpenCodeConfigFile()
+		if path == "" {
+			return
+		}
+		if _, err := os.Stat(path); err != nil {
+			return
+		}
+	}
+	view.ModelsSource = source
+	if source == httpapi.ModelsSourceDefaultConfig {
+		// Only a file name that sits in the service account's home is
+		// shown in a form that can be pasted back (~/...); a file elsewhere
+		// is shown by its base name alone, never an absolute path.
+		view.ModelsFile = filepath.Base(path)
+		if env.Home != "" && strings.HasPrefix(path, env.Home+string(filepath.Separator)) {
+			// Slashes on every system: the form the settings accept back.
+			view.ModelsFile = "~" + filepath.ToSlash(strings.TrimPrefix(path, env.Home))
+		}
+	}
+	models, truncated, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))
+	if err != nil {
+		view.ModelsError = "unreadable"
+		return
+	}
+	view.Models, view.ModelsTruncated = models, truncated
+}
+
+func servicePathOrSelf(path, home string) string {
+	if resolved, err := servicePath(path, home); err == nil && resolved != "" {
+		return resolved
+	}
+	return path
 }
 
 func usableExecutable(path string) bool {
@@ -92,7 +145,18 @@ func (c *managedOpenCode) Get() (httpapi.OpenCodeSettings, error) {
 	if err != nil {
 		return httpapi.OpenCodeSettings{}, err
 	}
-	view, _ := c.current(cfg)
+	view, _ := c.current(cfg, true)
+	return view, nil
+}
+
+// Status is Get without the registered-model listing, for the setup summary
+// every signed-in user loads.
+func (c *managedOpenCode) Status() (httpapi.OpenCodeSettings, error) {
+	cfg, err := c.load()
+	if err != nil {
+		return httpapi.OpenCodeSettings{}, err
+	}
+	view, _ := c.current(cfg, false)
 	return view, nil
 }
 
@@ -114,6 +178,9 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		return httpapi.OpenCodeSettings{}, httpapi.ErrOpenCodeBusy
 	}
 	defer c.mutating.Unlock()
+	if m := fields.Model; m != "" && !executor.ValidOpenCodeModel(m) && (strings.Contains(m, "/") || !executor.ValidOpenCodeModel("p/"+m)) {
+		return httpapi.OpenCodeSettings{Reason: opencode.ReasonModelNameInvalid}, httpapi.ErrOpenCodeValidation
+	}
 	home := instanceModelEnv().Home
 	edit := instance.OpenCodeEdit{Model: fields.Model}
 	for _, field := range []struct {
@@ -133,9 +200,13 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		if cfg.StateDir != c.layout.Root {
 			return httpapi.ErrOpenCodeValidation
 		}
-		view, _ = c.current(cfg)
+		view, _ = c.current(cfg, true)
+		// A configuration file that registers models but names no default is
+		// saved without a model so that its registered models can be listed
+		// and one chosen.
+		listsModels := edit.ConfigFile != "" && edit.Model == "" && view.Reason == "model_not_configured" && len(view.Models) > 0
 		if edit.Executable != "" && !usableExecutable(edit.Executable) ||
-			(edit.CredentialFile != "" || edit.ConfigFile != "") && !view.Configured {
+			(edit.CredentialFile != "" || edit.ConfigFile != "") && !view.Configured && !listsModels {
 			return httpapi.ErrOpenCodeValidation
 		}
 		return nil
@@ -145,7 +216,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		// HTTP adapter returns only stable reason codes.
 		return view, httpapi.ErrOpenCodeValidation
 	}
-	view, _ = c.current(cfg)
+	view, _ = c.current(cfg, true)
 	return view, nil
 }
 
@@ -158,7 +229,7 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 	if err != nil {
 		return httpapi.OpenCodeSettings{}, err
 	}
-	view, model := c.current(cfg)
+	view, model := c.current(cfg, true)
 	if model == nil {
 		status := httpapi.ProbeFailed
 		view.Probe = &status
