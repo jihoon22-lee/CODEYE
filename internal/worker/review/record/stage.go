@@ -1071,7 +1071,7 @@ func checkCalls(r Record) error {
 		if !ValidCallOutputCap(c.OutputCap, c.Outcome) {
 			return invalid("model output cap")
 		}
-		if (ok || c.Version != "") && !version.MatchString(c.Version) {
+		if (ok || c.Version != "") && !ValidClientVersion(c.Version) {
 			return invalid("model client version")
 		}
 		if (ok || c.RequestDigest != "" || c.Usage != nil) && !hex64.MatchString(c.RequestDigest) {

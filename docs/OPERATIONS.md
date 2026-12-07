@@ -189,8 +189,8 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `database.postgres_bin_dir` | 빈 값 | managed: 처음 찾는 곳이다. 적은 디렉터리에 필요한 프로그램이 없으면 다른 곳을 찾지 않고 오류다. external: `pg_dump`·`pg_restore`가 있는 절대 경로. PATH에서 찾지 않는다. 백업·복원에 필요하다 |
 | `source_roots[]` | 없음(0~32개). 홈 디렉터리는 적지 않아도 root `home`이다(설정에 쓰지 않는다. 적은 root가 홈을 덮거나 홈이 상태 디렉터리 안이면 더하지 않는다) | `label`(1~100자, 앞뒤 공백 없음), 절대 `path`. label과 path는 서로 유일해야 한다. root는 `state_dir` 안이면 안 된다(홈처럼 `state_dir`를 품는 root는 된다. 그 안의 데이터 폴더를 품는 프로젝트는 거부한다). 선택 `repository_code`·`model_review`는 받기만 하고 `up`이 띄운 에이전트는 쓰지 않는다. 프로젝트별 분석 선택과 관리자 스위치가 정한다([안내서](GUIDE.md#프로젝트별-분석-선택)). 웹 또는 CLI에서 처음 입력한 읽을 수 있는 경로는 DB에 매핑을 저장한다 |
 | `offline` | false | true면 [오프라인 모드](#오프라인-모드). `codeye up --offline`이 이 값을 저장한다 |
-| `ca_bundle` | 빈 값 | 시스템 CA와 사내 CA를 합친 PEM 파일의 절대 경로([사내 CA](#사내-ca)) |
-| `git_hosts` | `["github.com"]`(필드가 없을 때, 오프라인이면 `[]`) | 서로 다른 DNS 호스트 이름(선택 포트) 0~16개, 소문자로 바꾼다. `up`·`start`가 호스트마다 provider를 등록하고(`github.com`은 `github`, 그 밖은 `ghes`) 찾은 git과 함께 에이전트에 `--git`·`--git-host`로 넘긴다. 빈 목록이면 Git 주소를 받지 않는다. 오프라인에서는 여기에 명시한 사내 호스트만 사용한다 |
+| `ca_bundle` | 빈 값 | 시스템 CA와 운영자 CA를 합친 PEM 파일의 절대 경로([운영자 CA](#사내-ca)) |
+| `git_hosts` | `["github.com"]`(필드가 없을 때, 오프라인이면 `[]`) | 서로 다른 DNS 호스트 이름(선택 포트) 0~16개, 소문자로 바꾼다. `up`·`start`가 호스트마다 provider를 등록하고(`github.com`은 `github`, 그 밖은 `ghes`) 찾은 git과 함께 에이전트에 `--git`·`--git-host`로 넘긴다. 빈 목록이면 Git 주소를 받지 않는다. 오프라인에서는 여기에 명시한 호스트만 사용한다 |
 | `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | `agent.name` | `local` | 100자 이하 |
 | `agent.max_workers` | min(4, 논리 CPU 수/2), 최소 1 | 1~16. 에이전트는 `--autoscale --max-workers N`으로 시작하고, `up`·`start`가 `default` 풀의 최대 워커 수를 같은 값으로 둔다 |
@@ -213,12 +213,12 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 - 설정에는 DB URL이나 토큰을 쓰지 않는다. external 모드의 DB 연결은 실행할 때의 환경변수 `CODEYE_DATABASE_URL`만 쓰고, `codeye` 프로세스 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드의 비밀번호는 상태 디렉터리의 `postgres/password`에만 있다.
 - Git 저장소는 프로젝트로 등록한다(`codeye up https://github.com/OWNER/REPO` 또는 화면). 비공개 저장소는 승인된 호스트와 플랫폼 계정을 설정한다. [Git 연결](GITHUB.md)
 - 모델 API 키는 설정 파일에 쓰지 않는다. `<state_dir>/secrets/model.json`(0600, 디렉터리 `secrets/` 0700)이나 `agent.model.credential_file`, 사용자의 OpenCode `auth.json`에서 워커가 모델을 호출할 때마다 읽는다. 에이전트 인자에는 키 파일 경로만 있다. 백업은 산출물과 DB만 담으므로 키 파일은 백업에 들어가지 않는다. 복원한 설치에서는 키를 다시 둔다(`codeye up`).
-- **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다. 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다. 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다). `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)에서 읽는다. 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
+- **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다. 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다. 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다). `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다. 워커는 시작할 때 그 파일을 정하고 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다. 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다. 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
 - OpenCode 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않으므로 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다. 읽을 수 있는 키가 없는데 `opencode.db`가 있으면 `up`·`start`·`codeye model probe`의 모델 줄과 `codeye doctor --config`의 `operations.opencode.credential`(`state: missing`, `reason: opencode_store_not_read`)이 그렇다고 말한다. 파일은 있는지만 보고 열지 않는다([모델 설정](REVIEW.md#모델-설정)).
 
 ### OpenCode 판 고정
 
-CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)). 지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이고, 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것만 확인했다. 관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
+CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)). 지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이고, 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것과 자체 서빙 모델 하나의 기능 확인만 했다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)). 관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
 
 - **바뀌는 경로.** CODEYE의 실행은 자동 갱신을 끈다(관리 설정 `autoupdate: false`, `OPENCODE_DISABLE_AUTOUPDATE=1`). 같은 실행 파일을 사용자가 자기 설정으로 쓰면(`opencode`, `opencode serve`, `opencode upgrade`) OpenCode 기본값대로 그 파일이 새 판으로 바뀐다. 기본 위치 `~/.opencode/bin/opencode`가 그런 파일이다.
 - **서비스 사본.** `up`·`start`는 설정한(`agent.model.opencode`) 또는 찾은 실행 파일(원본)이 `--version`에 OpenCode 릴리스로 답할 때만 `<state_dir>/opencode/bin/` 아래로 복사한다. 새 사본은 `bin/`의 임시 이름(`.taking-*`)으로 쓰고, 그 파일의 SHA-256이 원본과 같고 `#!`로 시작하지 않고 그 파일도 같은 릴리스로 답해야 SHA-256 앞 16자로 이름 붙인 자기 폴더(`bin/<16자>/opencode`)로 옮기고, 기록 `<state_dir>/opencode/copy.json`(원본 경로와 symlink를 푼 실제 파일, 원본 릴리스·SHA-256, 사본 경로·릴리스·SHA-256, 시각)을 rename으로 써야 서비스가 그 사본을 쓴다. 쓰던 사본을 덮어쓰지 않으므로 어느 순간에 멈춰도 기록이 가리키는 사본은 제자리에 있다. 복사를 시작할 때(서비스 잠금 아래) 기록이 가리키지 않는 사본 폴더와 `.taking-*` 파일을 지운다. 어느 단계든 실패하면 임시 파일을 지운다. `--version` 확인은 30초로 제한하고, 출력을 쥔 채 남은 자식 프로세스는 2초 뒤 기다리지 않고 프로세스 그룹째 끝낸다(Unix; Windows는 기다림만 2초로 끊는다). 사본 파일은 0500, 디렉터리는 0700이다. 에이전트의 모델 호출과 서비스 설정으로 부르는 `codeye model probe`가 사본을 부른다. 아무것도 내려받지 않는다.
@@ -755,9 +755,9 @@ python3 scripts/offline_pack.py check-web web/dist
 | npm·pnpm·yarn | `npm_registry`, 없으면 사용자 npm 설정, 없으면 `registry.npmjs.org` | 설정이나 사용자 npm 설정의 레지스트리가 없으면 설치하지 않는다(`offline_no_registry_configured`) |
 | Python | `pip_index_url`, 없으면 PyPI | `pip_index_url`이 없으면 받지 않는다(같은 이유) |
 | Rust | crates.io 또는 저장소 Cargo 설정의 레지스트리 | 받지 않는다(같은 이유). cargo에는 CODEYE의 미러 설정이 없다 |
-| Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 사내 호스트만 쓴다. 기본값은 빈 목록이다 |
-| GitHub | 명시한 `github.token_env`와 승인된 GitHub.com/GHES API를 사용 | `git_hosts`에 지정한 사내 GHES의 인증정보만 읽는다. GitHub.com은 이전 등록 여부와 관계없이 연결하지 않는다 |
-| 모델 | OpenCode 설정, API 방식 `auth.json`, CODEYE 키 파일, 환경변수 키 또는 relay | OpenCode 설정의 `options.baseURL`, CODEYE 키 파일의 `base_url`, 또는 relay에 사내 주소를 명시한다. 필요한 인증 파일은 명시한 경로에서 읽는다. 주소가 없으면 `model_endpoint_not_configured`가 보고서에 남는다 |
+| Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
+| GitHub | 명시한 `github.token_env`와 승인된 GitHub.com/GHES API를 사용 | `git_hosts`에 지정한 GHES의 인증정보만 읽는다. GitHub.com은 이전 등록 여부와 관계없이 연결하지 않는다 |
+| 모델 | OpenCode 설정, API 방식 `auth.json`, CODEYE 키 파일, 환경변수 키 또는 relay | OpenCode 설정의 `options.baseURL`, CODEYE 키 파일의 `base_url`, 또는 relay에 운영자의 주소를 명시한다. 필요한 인증 파일은 명시한 경로에서 읽는다. 주소가 없으면 `model_endpoint_not_configured`가 보고서에 남는다 |
 
 - 관리형 서비스는 시작할 때 controller에 오프라인 Git 호스트와 CA를 전달한다. 화면용 설정 요약 파일을 읽지 못해도 이 정책을 적용한다. 기존 큐에서 허용되지 않은 호스트의 새 Git 확보는 기다리며, 이미 보관한 스냅샷은 원격 확보 없이 다시 사용할 수 있다.
 - 도구 탐지는 원래 이 머신의 파일과 `--version` 실행만 한다. 오프라인 모드와 관계없이 네트워크를 쓰지 않는다.
@@ -771,27 +771,27 @@ python3 scripts/offline_pack.py check-web web/dist
 
 | 생태계 | 설정 | 미러가 줄 것 |
 |---|---|---|
-| Go | `go_proxy`(예: `https://mirror.corp.example/go`), 필요하면 `go_sumdb`(사내 sumdb 또는 `off`), `go_private`·`go_noproxy`·`go_nosumdb` | GOPROXY 프로토콜(`/<module>/@v/list`, `.info`, `.mod`, `.zip`). 정적 파일로 충분하다 |
+| Go | `go_proxy`(예: `https://mirror.corp.example/go`), 필요하면 `go_sumdb`(운영자 sumdb 또는 `off`), `go_private`·`go_noproxy`·`go_nosumdb` | GOPROXY 프로토콜(`/<module>/@v/list`, `.info`, `.mod`, `.zip`). 정적 파일로 충분하다 |
 | npm·pnpm·yarn 1 | `npm_registry`(예: `https://mirror.corp.example/npm/`) | npm 레지스트리 문서와 tarball. lockfile의 `resolved`가 공개 레지스트리를 가리킬 때 관리자마다 어떻게 받는지는 시험하지 않았다(시험한 lockfile은 미러 주소였다) |
 | Python | `pip_index_url`(예: `https://mirror.corp.example/pypi/simple`) | PEP 503 simple index와 wheel(소스 배포판은 쓰지 않는다) |
-| Rust | 없음 | 오프라인에서 받지 않는다. 사내 레지스트리 설정은 아직 없다 |
-| Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 사내 호스트만 쓴다. 기본값은 빈 목록이다 |
+| Rust | 없음 | 오프라인에서 받지 않는다. 내부 레지스트리 설정은 아직 없다 |
+| Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
 
 Go만 미러가 없어도 쓸 수 있는 길이 있다. 연결된 머신에서 `go mod download`로 채운 모듈 캐시를 옮겨 `agent.go_mod_cache`에 적으면 그 캐시를 읽기 전용 file proxy로 쓴다.
 
-### 사내 모델 endpoint
+### 모델 endpoint
 
-OpenCode 설정 파일의 선택한 공급자에 `options.baseURL`로 사내 주소를 적는다. 기존 OpenAI 호환 키 파일을 쓸 때는 `<state_dir>/secrets/model.json`(0600)에 `base_url`로 적는다. 관리자 화면의 연결 확인과 `codeye model probe`는 지정한 endpoint에 실제 요청을 보낸다.
+OpenCode 설정 파일의 선택한 공급자에 `options.baseURL`로 운영자의 주소를 적는다. 기존 OpenAI 호환 키 파일을 쓸 때는 `<state_dir>/secrets/model.json`(0600)에 `base_url`로 적는다. 관리자 화면의 연결 확인과 `codeye model probe`는 지정한 endpoint에 실제 요청을 보낸다.
 
 ```json
 {"schema_version": "0.1", "provider": "openai", "api_key": "...", "base_url": "https://llm.corp.example/v1"}
 ```
 
-relay(`agent.model.relay_file`)를 쓰면 relay의 upstream이 사내 endpoint여야 한다. 오프라인 모드는 relay가 어디로 보내는지 검사하지 않는다.
+relay(`agent.model.relay_file`)를 쓰면 relay의 upstream이 운영자의 endpoint여야 한다. 오프라인 모드는 relay가 어디로 보내는지 검사하지 않는다.
 
 ### 사내 CA
 
-`"ca_bundle": "/절대/경로.pem"`은 사내 CA를 신뢰하게 한다. 시스템 CA와 사내 CA를 합친 PEM 파일을 준다(RHEL은 `/etc/pki/tls/certs/ca-bundle.crt`가 `update-ca-trust` 뒤의 합본이다). 에이전트는 `--ca-bundle`로 받고 시작할 때 파일을 읽어 인증서가 하나도 없거나 8 MiB를 넘으면 시작하지 않는다. 인증서 검증을 끄는 설정은 없고 두지 않는다.
+`"ca_bundle": "/절대/경로.pem"`은 운영자 CA를 신뢰하게 한다. 시스템 CA와 운영자 CA를 합친 PEM 파일을 준다(RHEL은 `/etc/pki/tls/certs/ca-bundle.crt`가 `update-ca-trust` 뒤의 합본이다). 에이전트는 `--ca-bundle`로 받고 시작할 때 파일을 읽어 인증서가 하나도 없거나 8 MiB를 넘으면 시작하지 않는다. 인증서 검증을 끄는 설정은 없고 두지 않는다.
 
 CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는다. 의존성 받기(go, npm·pnpm·yarn, pip·uv, cargo), 소스 확보의 git, 모델 검토의 OpenCode가 받는다. CODEYE 프로세스 자신은 미러·모델에 직접 TLS로 접속하지 않는다.
 
@@ -818,11 +818,11 @@ schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는
 
 ### 분석 도구 옮기기
 
-분석 도구는 묶음에 없다. 연결된 머신에서 같은 OS/arch로 받은 것을 옮기거나 사내 미러에서 설치한다. 놓을 곳은 [도구 찾기](ANALYZERS.md#도구-찾기)의 도구 prefix `~/.local/share/codeye-tools`(`bin`, `go/bin`, `node/node_modules`, `cpp/bin`)와 PATH이고, 다른 곳이면 `agent.tools`에 절대 경로를 적는다.
+분석 도구는 묶음에 없다. 연결된 머신에서 같은 OS/arch로 받은 것을 옮기거나 내부 미러에서 설치한다. 놓을 곳은 [도구 찾기](ANALYZERS.md#도구-찾기)의 도구 prefix `~/.local/share/codeye-tools`(`bin`, `go/bin`, `node/node_modules`, `cpp/bin`)와 PATH이고, 다른 곳이면 `agent.tools`에 절대 경로를 적는다.
 
 `codeye tools --checklist [--config PATH]`는 Markdown 점검표를 낸다. 도구마다 찾았는지, 버전과 CODEYE가 시험한 계열(`tested 2026.2` 등), 없으면 폐쇄망에서 옮기는 방법(예: `uv tool install mypy --index-url <internal index>`, `npm install --prefix ~/.local/share/codeye-tools/node --registry <internal registry> typescript`, Rust standalone installer)을 적는다. 도구를 옮긴 뒤 다시 실행해 빈 칸을 지운다. `--json`과 함께 쓸 수 없다. `gh`는 선택이며 온라인에서만 쓴다(오프라인 모드는 GitHub을 쓰지 않으므로 옮기지 않아도 된다).
 
-- Python 도구의 venv를 다른 경로로 복사하면 옛 interpreter 경로를 가리켜 거부된다. 사내 index로 그 머신에서 `uv tool install`한다.
+- Python 도구의 venv를 다른 경로로 복사하면 옛 interpreter 경로를 가리켜 거부된다. 내부 index로 그 머신에서 `uv tool install`한다.
 - Opengrep은 릴리스 실행 파일 하나다(LGPL-2.1). 연결된 머신에서 같은 플랫폼 파일(Linux x86-64는 `opengrep_linux_x86`)을 받아 `~/.local/share/codeye-tools/bin/opengrep`으로 옮기고 실행 권한을 준다. 분석은 규칙을 CODEYE가 쓴 로컬 파일로만 넘기므로 폐쇄망에서도 레지스트리가 필요 없다. [Opengrep 설치](ANALYZERS.md#opengrep-설치)
 - 시험한 계열과 다른 버전도 쓰지만 보고서와 점검표가 "시험하지 않은 버전"으로 표시한다.
 

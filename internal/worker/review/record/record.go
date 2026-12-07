@@ -5,13 +5,13 @@
 package record
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/modelid"
 )
@@ -139,62 +139,9 @@ func ExcerptID(snapshot, path, sha string, start, end int) string {
 	return "ev_" + id[:24]
 }
 
-var sensitive = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{12,}|\bgh[pousr]_[A-Za-z0-9_]{16,}|authorization\s*[:=]\s*["']?(bearer|basic)\s+[^\s"']{8,}|(?:api[_-]?key|password|client_secret)\s*[:=]\s*["'][A-Za-z0-9+/_.=-]{12,}["'])`)
-
 // Sensitive reports credential-like content that must not reach a model,
 // record or report.
-func Sensitive(b []byte) bool {
-	if len(b) < len("sk-")+12 {
-		return false
-	}
-	// The scanner handles ASCII case pairs. Go's regexp case folding also
-	// admits long s and Kelvin sign for ASCII s and k, respectively.
-	if bytes.Contains(b, []byte("ſ")) || bytes.Contains(b, []byte("K")) {
-		return sensitive.Match(b)
-	}
-	for i, c := range b {
-		switch c {
-		case '-':
-			if i+5 <= len(b) && string(b[i:i+5]) == "-----" ||
-				i >= 2 && b[i-2]|0x20 == 's' && b[i-1]|0x20 == 'k' {
-				return sensitive.Match(b)
-			}
-		case '_':
-			if i >= 3 && b[i-3]|0x20 == 'g' && b[i-2]|0x20 == 'h' {
-				return sensitive.Match(b)
-			}
-		case ':', '=':
-			if credentialName(b[:i]) {
-				return sensitive.Match(b)
-			}
-		}
-	}
-	return false
-}
-
-// The original regexp still decides whether a candidate is a credential.
-// Each recognized assignment form ends in one of these ASCII suffixes.
-func credentialName(name []byte) bool {
-	name = bytes.TrimRight(name, " \t\n\f\r")
-	if len(name) == 0 {
-		return false
-	}
-	switch name[len(name)-1] | 0x20 {
-	case 'n':
-		return credentialNameSuffix(name, "authorization")
-	case 'd':
-		return credentialNameSuffix(name, "password")
-	case 't':
-		return credentialNameSuffix(name, "client_secret")
-	case 'y':
-		return credentialNameSuffix(name, "apikey") || credentialNameSuffix(name, "api_key") || credentialNameSuffix(name, "api-key")
-	}
-	return false
-}
-
-func credentialNameSuffix(name []byte, suffix string) bool {
-	return len(name) >= len(suffix) && bytes.EqualFold(name[len(name)-len(suffix):], []byte(suffix))
-}
+func Sensitive(b []byte) bool { return credshape.Credential(b) }
 
 // ValidModelIdentity reports whether s can name the model of a recorded call.
 // It is the PROVIDER/MODEL language the managed profile accepts (modelid), so
@@ -203,6 +150,15 @@ func credentialNameSuffix(name []byte, suffix string) bool {
 func ValidModelIdentity(s string) bool {
 	return modelid.Valid(s) && !Sensitive([]byte(s))
 }
+
+// clientVersion is the release a call records for OpenCode. It also admits
+// "+", the build-metadata mark a release the adapter runs may carry.
+var clientVersion = regexp.MustCompile(`^[a-zA-Z0-9_.+-]{1,64}$`)
+
+// ValidClientVersion reports whether s can name the OpenCode release of a
+// recorded call. Every release the adapter accepts from `--version` is one a
+// record keeps.
+func ValidClientVersion(s string) bool { return clientVersion.MatchString(s) }
 
 // SafeText bounds model prose kept in a record.
 func SafeText(s string) bool {

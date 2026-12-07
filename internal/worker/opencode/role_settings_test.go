@@ -662,3 +662,20 @@ func TestExploringCallDeclaresTheExplorationRoom(t *testing.T) {
 		t.Errorf("no cap: output %d context %d", p.OutputTokens, p.ContextTokens)
 	}
 }
+
+// A role model shaped like a credential is refused when the settings are
+// saved, whether it is written with a provider or as a bare model name, since
+// every call of it would end with an invalid record.
+func TestRoleModelShapedLikeACredentialIsRefused(t *testing.T) {
+	key := "s" + "k-" + "proj-abc123def456"
+	for _, name := range []string{"local/vendor/" + key, key, "vendor/" + key} {
+		err := ValidRoleSettings("", map[string]RoleSetting{"verify": {Model: name}})
+		var se *SettingsError
+		if !errors.As(err, &se) || se.Role != "verify" || se.Field != "model" {
+			t.Errorf("%q: %#v", name, err)
+		}
+	}
+	if err := ValidRoleSettings("", map[string]RoleSetting{"verify": {Model: "local/vendor/model:free"}}); err != nil {
+		t.Fatal(err)
+	}
+}

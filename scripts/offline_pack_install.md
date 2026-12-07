@@ -33,7 +33,7 @@ Java 프로젝트는 JDK와 PMD를 준비하고 바이트코드 검사에는 Spo
 
 ## 인터넷 없는 머신
 
-오프라인으로 설치할 때는 처음부터 아래 명령으로 실행한다. `--offline`은 설정에 저장된다. 미러·사내 CA·모델 주소가 필요하면 `examples/config-offline.json`을 참고해 새 설정 파일을 준비하거나 기존 설정에서 필요한 항목을 편집한다. 예시의 주소와 경로는 설치할 머신에 맞춘다.
+오프라인으로 설치할 때는 처음부터 아래 명령으로 실행한다. `--offline`은 설정에 저장된다. 미러·운영자 CA·모델 주소가 필요하면 `examples/config-offline.json`을 참고해 새 설정 파일을 준비하거나 기존 설정에서 필요한 항목을 편집한다. 예시의 주소와 경로는 설치할 머신에 맞춘다.
 
 ```sh
 config="${XDG_CONFIG_HOME:-$HOME/.config}/codeye/config.json"

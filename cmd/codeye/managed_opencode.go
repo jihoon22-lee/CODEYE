@@ -108,9 +108,14 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 		// shown in a form that can be pasted back (~/...); a file elsewhere
 		// is shown by its base name alone, never an absolute path.
 		view.ModelsFile = filepath.Base(path)
-		if env.Home != "" && strings.HasPrefix(path, env.Home+string(filepath.Separator)) {
-			// Slashes on every system: the form the settings accept back.
-			view.ModelsFile = "~" + filepath.ToSlash(strings.TrimPrefix(path, env.Home))
+		if env.Home != "" {
+			// Compared on cleaned paths so a home written with a trailing
+			// separator still contains its files.
+			rel, err := filepath.Rel(filepath.Clean(env.Home), filepath.Clean(path))
+			if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				// Slashes on every system: the form the settings accept back.
+				view.ModelsFile = "~/" + filepath.ToSlash(rel)
+			}
 		}
 	}
 	models, truncated, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))

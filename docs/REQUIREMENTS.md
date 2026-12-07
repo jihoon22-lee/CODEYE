@@ -13,7 +13,7 @@ CODEYE는 프로젝트에 맞는 분석 계획을 만들고, 독립 작업공간
 | 범주 | 요구 |
 |---|---|
 | 우선 사용 | 개인 PC의 개인 프로젝트에서 먼저 쓰고 여러 사용자에게 공개한다. 사내 전용이 아니며 GitHub.com 저장소에도 쓴다 |
-| 환경 | Windows 계열 개인 PC와 RHEL 8.10 폐쇄망을 우선 고려. 사내 패키지 미러·NFS·기존 툴체인 활용 |
+| 환경 | Windows 계열 개인 PC와 RHEL 8.10 폐쇄망을 우선 고려. 내부 패키지 미러·NFS·기존 툴체인 활용 |
 | 배치 | 한 머신에서 시작하되 여러 머신에 에이전트를 등록해 확장 |
 | 실행 | Native 기본. Docker·Podman은 선택. SSH 원격 작업 기능 없음. 운영자가 설치한 노드 에이전트가 API로 작업을 받음 |
 | 등록 | 이메일·비밀번호로 직접 가입한다. 중복 주소는 DB에서 거절하며 메일 수신 확인은 요구하지 않는다. GitHub.com/GHES 저장소는 플랫폼 GitHub 계정에 읽기 권한을 주고 URL을 입력한다. 로컬/NFS는 서비스 Linux 계정이 읽을 수 있는 프로젝트 경로를 입력한다 |
@@ -23,7 +23,7 @@ CODEYE는 프로젝트에 맞는 분석 계획을 만들고, 독립 작업공간
 | 트리거 | 수동, 시간대가 있는 예약, PR 이벤트, 권한이 있는 사용자의 댓글 명령 |
 | 결과 | 프로젝트별 실행 단계 요약과 상세 상태, 완료 수·추정 진행 정도, 요약·영역별·개별 상세 보고서 |
 | 확장 | 운영자가 최소·최대 워커, 병렬 수와 자원 예산을 설정. 자동 증감. 한 머신에서도 여러 워커, 취소, lease와 fencing |
-| 모델 | 사내에서는 허용된 OpenCode 연결을 우선. 직접 LLM API는 허용된 환경의 옵션 |
+| 모델 | 운영 환경에서는 허용된 OpenCode 연결을 우선. 직접 LLM API는 허용된 환경의 옵션 |
 | 언어 | Java, Go, C/C++, Python, JavaScript/TypeScript, Rust |
 
 런타임·컴파일러 버전은 환경에서 탐지하고 프로젝트 요구와 대조한다. 특정 최신 버전의 설치를 강제하지 않는다. 노드를 추가하면 각 실행 환경에서 도구·자원을 관측한다. 모든 분석기가 모든 OS·버전에서 작동한다고 가정하지 않는다. 다중 노드 확장을 위해 전체를 다시 써야 하는 전역 상태 구조를 만들지 않는다.
@@ -166,8 +166,8 @@ API 권한·프로젝트 소유권·노드 식별·lease는 처음부터 여러 
 | REQ-022 | durable queue·lease/fencing·취소·복구·다시 시도(`POST /runs/{id}/retry`)는 구현. `recovery_required` run은 다시 시도 대신 사람의 정리 확인(`POST /runs/{id}/recover`) 뒤 같은 run이나 새 run으로 대기열에 들어간다([정리 확인](API.md#정리-확인)). lease partition은 한 호스트의 노드 신원으로만 시험했고 여러 물리 머신은 미검증이다 |
 | REQ-024 | GitHub.com·GHES 플랫폼 계정으로 저장소·PR을 읽고 선택적으로 결과 댓글을 게시한다. 서명된 PR 이벤트와 권한 있는 작성자의 플랫폼 계정 멘션으로 자동 분석을 요청할 수 있다. GitHub App과 실제 웹훅 전달 및 GHES 설치 검증이 남아 있다 |
 | REQ-025 | 플랫폼 계정 권한 설정 안내와 Git 인증·연결 실패 사유를 제공한다. GitHub App의 연결 상태별 진단은 설계 계약이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
-| REQ-026 | 실행 파일·설정·인증 파일·모델의 웹 지정과 연결 확인은 구현. 설정 파일은 OpenCode 1.x·2.x 두 형식을 읽고, 등록된 모델을 이름만 목록으로 보여 고르게 한다(`GET /admin/opencode`, 호환 설정의 형식별 한계와 모델 이름의 공백은 [설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델), A122). 가짜 upstream으로 확인했고 실제 사내 서버는 미확인이다. 역할별 추론 effort·모델·출력 상한·제한시간은 설정 파일에서만 정하고 웹은 읽기 전용으로 보인다(`GET /admin/opencode`). effort는 OpenAI·Anthropic·OpenAI 호환 provider 종류에서만 가짜 upstream으로 전송을 확인했고 실제 API의 수락은 미확인이다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 조사·검증의 모델 직접 읽기 스위치와 예산도 설정 파일에서만 정하고 `GET /admin/opencode`에 읽기 전용으로 실린다(웹 화면은 역할별 설정과 함께 아직 보이지 않는다). 탐색은 OpenAI·Anthropic 키 파일 종류에서만 가짜 upstream으로 확인했다([모델 직접 읽기](REVIEW.md#모델-직접-읽기), A85) |
-| REQ-030 | 외부 다운로드·모델 fallback을 하지 않는 실행 경로, 폐쇄망 배포팩(`scripts/offline_pack.py`), 오프라인 모드(`offline`), 사내 CA(`ca_bundle`), doctor 오프라인 점검은 구현. 사설 CA·로컬 미러·network namespace로 확인했고 실제 폐쇄망·RHEL 8.10은 미실행 |
+| REQ-026 | 실행 파일·설정·인증 파일·모델의 웹 지정과 연결 확인은 구현. 설정 파일은 OpenCode 1.x·2.x 두 형식을 읽고, 등록된 모델을 이름만 목록으로 보여 고르게 한다(`GET /admin/opencode`, 호환 설정의 형식별 한계와 모델 이름의 공백은 [설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델), A122). 가짜 upstream으로 확인했고, 자체 서빙 OpenAI 호환 모델 하나로 OpenCode 2.4.5의 기능 확인(2026-12-07, 품질 근거 아님, [평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07))을 했다. `openai`·`anthropic` 공급자 ID의 직접 키 경로와 탐색 호출은 실모델로 미확인이다. 역할별 추론 effort·모델·출력 상한·제한시간은 설정 파일에서만 정하고 웹은 읽기 전용으로 보인다(`GET /admin/opencode`). effort는 OpenAI·Anthropic·OpenAI 호환 provider 종류에서만 가짜 upstream으로 전송을 확인했고 실제 API의 수락은 미확인이다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 조사·검증의 모델 직접 읽기 스위치와 예산도 설정 파일에서만 정하고 `GET /admin/opencode`에 읽기 전용으로 실린다(웹 화면은 역할별 설정과 함께 아직 보이지 않는다). 탐색은 OpenAI·Anthropic 키 파일 종류에서만 가짜 upstream으로 확인했다([모델 직접 읽기](REVIEW.md#모델-직접-읽기), A85) |
+| REQ-030 | 외부 다운로드·모델 fallback을 하지 않는 실행 경로, 폐쇄망 배포팩(`scripts/offline_pack.py`), 오프라인 모드(`offline`), 운영자 CA(`ca_bundle`), doctor 오프라인 점검은 구현. 사설 CA·로컬 미러·network namespace로 확인했고 실제 폐쇄망·RHEL 8.10은 미실행 |
 
 ## 분석 프로필
 

@@ -17,7 +17,7 @@
 | D07 | 최소/최대 자동 증감 | 단순 병렬 개수 설정만으로 대체하지 않음 |
 | D08 | Git 브랜치 최신/로컬 복사 | 분석 입력 고정, 재시도와 새로 분석 구분 |
 | D09 | 플랫폼 SSH 없음 | 운영자가 서비스를 띄우고 API로 연결 |
-| D10 | 사내 OpenCode 우선 | 허용되지 않은 직접 API나 외부 모델로 우회 금지 |
+| D10 | 허용된 OpenCode 우선 | 허용되지 않은 직접 API나 외부 모델로 우회 금지 |
 | D11 | 별도 벤치마킹 문서 없음 | 조사 결과는 CODEYE 요구·설계·계약에 통합 |
 | D12 | 모델 작업마다 별도 지침과 입출력 계약을 둔다 | 환경·문서의 사실 수집, 코드 후보 조사, 도구 관찰 해석과 반증을 각각 평가할 수 있게 한다. [모델 검토](REVIEW.md) |
 | D13 | 프로젝트마다 실행 단계를 시각적으로 표시한다 | 목록에서 현재 작업을 구분하고 상세에서 미실행·실패·재시도를 설명한다. [보고서와 화면](REPORT.md) |
@@ -527,7 +527,7 @@
 1. **버전 답은 두 형식을 읽는다.** `1.19.6`과 `opencode v2.4.5`를 같은 규칙(`ParseVersion`)으로 읽고, 앞뒤 공백 외의 글자가 붙은 답은 지금처럼 거부한다. `codeye tools`·`codeye doctor`·`codeye model probe`도 같은 함수를 쓴다.
 2. **나누는 것은 주 버전 하나.** 1은 검증된 1.x 인자(`--pure`, `--dir`), 2 이상은 `--standalone`과 cwd다. 2.x에는 `--pure`·`--dir`이 없어 1.x 인자로는 실행이 실패하고, `--standalone`이 없으면 떠 있는 사용자 서버에 붙을 수 있어서다. 그 밖의 차이는 같은 코드가 두 모양을 다 읽는다(오류 이벤트, `retry`, 첨부 블록). 3 이상도 2.x 인자로 부르고 결과는 untested로 남는다.
 3. **2.x에서 달라지는 기록.** 2.x의 `output-limit` 오류는 상한 정지(`model_output_cap_reached`)다. 2.x는 provider ID `openai`(OpenAI 호환 패키지여도)의 선언한 출력 상한을 요청에서 지우므로 그 호출은 `output_cap` 없이 `model_setting_not_applied`를 남긴다. 보내지 않은 값을 보냈다고 적지 않기 위해서다. 서버 로그 수준 변수 `OPENCODE_LOG_LEVEL`은 인증정보가 아닌 스위치로 실행기를 통과한다.
-4. **2.4.5는 실호출 근거로 목록에 넣었다.** A39의 5번 규칙대로 시험한 목록은 실제 호출이 그 릴리스로 수락된 근거가 있을 때 더한다. 처음에는 가짜 upstream 확인뿐이라 넣지 않았다. 2026-12-06 합성 회귀 집합 전체(27사례, 기본 검토 설정, 모델 `claude-sonnet-5-5`, 평가 relay Messages 앞단)가 2.4.5로 실행되어 모든 사례의 AI 검토가 수행되었고, 모델 호출 59회 중 58회가 첫 답으로 수락되고 1회는 검증 답이 내용 검사(`evidence_id_duplicate`)에서 거부되어 재시도로 수락되었으며 어댑터·전송 때문에 실패한 호출은 없었다. 그래서 `TestedVersions`에 넣었다. 실모델로 확인하지 않은 범위(OpenAI 호환·OpenAI provider 경로, relay 없는 직접 키, 탐색 호출, Windows·macOS)와 지금까지의 품질 측정이 1.19.6으로 한 것임은 [검토](REVIEW.md#opencode-2x)에 적는다. 목록에 없는 다른 2.x는 계속 `opencode_version_untested`로 남는다.
+4. **2.4.5는 실호출 근거로 목록에 넣었다.** A39의 5번 규칙대로 시험한 목록은 실제 호출이 그 릴리스로 수락된 근거가 있을 때 더한다. 처음에는 가짜 upstream 확인뿐이라 넣지 않았다. 2026-12-06 합성 회귀 집합 전체(27사례, 기본 검토 설정, 모델 `claude-sonnet-5-5`, 평가 relay Messages 앞단)가 2.4.5로 실행되어 모든 사례의 AI 검토가 수행되었고, 모델 호출 59회 중 58회가 첫 답으로 수락되고 1회는 검증 답이 내용 검사(`evidence_id_duplicate`)에서 거부되어 재시도로 수락되었으며 어댑터·전송 때문에 실패한 호출은 없었다. 그래서 `TestedVersions`에 넣었다. 그 뒤 2026-12-07에 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로 relay와 장부 없이 OpenCode 2.x 형식 설정 파일의 등록 모델을 골라 2.4.5로 합성 회귀 집합과 pull request 사례를 실행했고(호출 63회 중 46회 수락, 거부는 모두 출력 검사의 사유) 연결 확인은 2.4.5와 1.19.6에서 통과했다(A122). 기능 확인이고 품질 근거가 아니며 기록은 [평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)에 있다. 실모델로 확인하지 않은 범위는 `openai`·`anthropic` 공급자 ID의 직접 키와 CODEYE 키 파일 경로, 탐색(직접 읽기) 호출, Windows·macOS이고, 지금까지의 품질 측정이 1.19.6과 `claude-sonnet-5-5`로 한 것임은 [검토](REVIEW.md#opencode-2x)에 적는다. 목록에 없는 다른 2.x는 계속 `opencode_version_untested`로 남는다.
 5. **시스템 설정 디렉터리는 막는다.** `/etc/opencode`(macOS·Windows의 같은 위치)는 CODEYE의 관리 설정보다 나중에 적용되어 도구 권한을 열 수 있고 2.x는 그 안의 plugin도 실행한다. 1.x는 모든 호출에 `OPENCODE_TEST_MANAGED_CONFIG_DIR`를 실행별 빈 디렉터리로 준다. 그 변수가 없는 2.x는 그 디렉터리에 항목이 있거나 읽을 수 없으면 호출하지 않고 `opencode_system_config_present`(미지원)로 끝낸다. macOS 관리 환경설정은 판과 상관없이 같다. 도구 차단이 지켜지는지 모르는 채 호출하는 것보다 미지원으로 드러내는 편이 기록 원칙에 맞고, 머신 관리자의 선택을 대신 지우지 않기 위해서다. 검사는 호출마다 목록만 보고 내용은 기록에 넣지 않는다. doctor·tools·model probe가 운영자가 할 일과 함께 보인다.
 6. **2.x에서 달라지는 비용 경로.** 2.x 호출은 관리 설정에서 로컬 모델 서버 조회(ollama·lmstudio·vllm)를 끈다. 평가 relay Messages 앞단은 2.x의 `interleaved-thinking` beta를 adaptive thinking 옆에서만 받는다(정산 규칙이 같음을 확인하고). 상한 정지 뒤 2.x의 이어 쓰기로 호출 하나가 요청 셋을 쓸 수 있으므로 `quality_eval.py`의 계획 상한은 2.x 실행 파일이면 3을 곱한다. relay 장부 상한은 요청별 예약이라 넘지 않고, 앞단은 이어 쓰기를 예약 전에 거절한다. `length` 단계 뒤의 오류는 상한 정지로 기록한다. 2.x의 provider ID `openai` 호출은 상한이 지워져 비용이 상한으로 묶이지 않는다는 한계를 문서에 둔다.
 7. **자식 서버 포트는 같은 계정의 한계로 둔다.** 2.x의 자식 서버 비밀번호는 `/proc/<pid>/environ`에서 같은 계정(또는 root)만 읽을 수 있고 다른 계정의 요청은 401이었다. 다른 계정이 닿지 못하므로 막지 않고 상태 격리 옆에 같은 계정 안의 한계로 적는다.
@@ -905,10 +905,11 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 
 1. **한 연결, 한 출력.** `provider`(1.x)와 `providers`(2.x)를 `ModelProvider`의 `NativeModel` 하나로 읽고 관리 설정은 `managedOpenCodeEnv` 한 경로로 만든다. 읽는 것은 패키지, 주소, 키, 머리글, 타임아웃, 모델 ID·이름·`limit`, 호환 설정(`compatibility`)뿐이다. `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않는다. 도구는 항상 끈다.
 2. **형식마다 받을 수 있는 것을 따진다.** 2.x 실행 파일은 호환 설정을 모두 받는다. 1.x 실행 파일은 요청을 바꾸지 않는 `reasoningField`, `max_tokens`인 `maxTokensField`, `options.includeUsage`로 옮길 수 있는 `streamUsage`만 받고, 다른 설정은 요청이 달라지므로 호출하지 않는다(`model_compatibility_unsupported`). 실행 파일 버전은 `--version`을 부른 뒤에 알므로 이 판정은 그 뒤에 한다. 호환 설정은 `@ai-sdk/openai-compatible` 패키지에서만 받는다.
-3. **모델 이름, 한 언어.** 모델 부분에만 한 칸 공백을 허용한다(이어진 공백, 앞뒤 공백, 탭, ASCII 밖 공백은 받지 않는다). `:`, `@`, `+`, 둘째 `/`는 이전부터 받는다. `#`은 2.x의 변형 구분자라 받지 않는다. `공급자/모델` 전체는 160자까지다. 정의는 `internal/modelid` 하나이고, 관리형 프로필(`executor.ValidOpenCodeModel`), 호출 기록의 검증(`record.ValidModelIdentity`), 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다. 형식 오류는 `model_name_invalid`로 `model_not_configured`와 구분한다. 기록이 자체 검증을 통과하지 못해 남지 않으면 `review_record_invalid`이고, 파일을 쓰지 못한 `review_record_failed`와 구분한다. 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`으로 읽는다(이전에는 형식 오류로 거절했다).
+3. **모델 이름, 한 언어.** 모델 부분에만 한 칸 공백을 허용한다(이어진 공백, 앞뒤 공백, 탭, ASCII 밖 공백은 받지 않는다). `:`, `@`, `+`, 둘째 `/`는 이전부터 받는다. `#`은 2.x의 변형 구분자라 받지 않는다. `공급자/모델` 전체는 160자까지다. 정의는 `internal/modelid` 하나이고, 관리형 프로필(`executor.ValidOpenCodeModel`), 호출 기록의 검증(`record.ValidModelIdentity`), 보고서·기록 스키마의 `model` 길이(160)가 같은 말을 쓴다. 기록 검증이 영숫자와 `._-`만 받던 때에는 공백이 있는 모델의 모든 호출이 기록에서 거부되어 검토가 끝나지 못했다. 호출 기록이 거절할 이름은 설정할 때도 거절한다. 인증정보처럼 생긴 이름(예: `sk-` 단어 뒤에 12자 이상이 이어지는 이름, `ghp_` 같은 접두사)은 기록에 남기지 않으므로 같은 규칙으로 막는다. 설정, 연결 확인, 역할 모델, 호출 기록이 한 규칙을 쓴다. 형식 오류와 인증정보 모양은 `model_name_invalid`로 `model_not_configured`와 구분한다. 기록이 자체 검증을 통과하지 못해 남지 않으면 `review_record_invalid`이고, 파일을 쓰지 못한 `review_record_failed`와 구분한다. 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`으로 읽는다(이전에는 형식 오류로 거절했다).
 4. **목록은 이름만, 한 번 읽고, 한도가 있다.** `GET /admin/opencode`의 `models`는 ID, 표시 이름, 공급자 표시 이름, 기본 여부만 싣는다. 출처는 선택한 설정 파일, 없으면 서비스 계정의 기본 OpenCode 설정이다. 제공자는 한 번만 읽고 모델을 훑으며, 500개를 싣거나 5000개 항목(쓸 수 없는 항목 포함)을 살피면 멈추고 `models_truncated`로 알린다. 설정 화면의 요약(`GET /setup`)은 목록을 읽지 않는다. 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 기본 설정 파일은 모델 기본값과 목록이 같은 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)를 쓰고, 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다. 홈 밖의 기본 설정은 파일 이름만 돌려준다.
 5. **한계.** 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다. provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
-6. **지역 발견 provider ID.** 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 두 형식 모두에서 기본 포트(11434, 1234)에는 연결하지 않았고(8000은 이 머신에서 이미 쓰여 확인하지 못했다) 호출은 끝났다(`TestLiveSelectedLocalDiscoveryProvider`). 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
+6. **지역 발견 provider ID.** 2.4.5는 provider ID가 `ollama`·`lmstudio`·`vllm`이면 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 두 형식 모두에서 시험은 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 그 포트를 지켜보고(쓰이는 포트는 그 부분을 건너뛴다) 호출 프로세스에서 온 연결이 관찰되지 않았으며 호출은 끝났다(`TestLiveSelectedLocalDiscoveryProvider`). 연결의 주체는 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결이 0이라는 증명이 아니라 최선의 관찰 근거다. 다른 세 ID에는 발견을 끄는 블록을 그대로 둔다.
+7. **실모델 확인과 그 한계.** 2026-12-07에 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로, 2.x 형식 설정 파일(MCP 서버 항목 다섯과 LSP 설정이 함께 있는 파일)의 공백이 있는 등록 모델을 설정 파일과 모델 이름으로 골라 relay 없이 확인했다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출 동안 프로세스 트리에 MCP 서버가 없고 요청의 도구 수가 0이었다. 2.4.5의 합성 회귀 집합 호출 63회 중 46회가 수락됐고 선언한 역할별 출력 상한(8192, 12288)이 `max_tokens`로 요청에 실렸다. 이 실행이 공백 이름의 호출 기록 거부를 찾아 3번의 `internal/modelid`로 고쳤다. 기능 확인이며 품질 근거가 아니다. 모델 하나, 하루이고 직접 읽기 호출과 Windows·macOS는 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
 
 [검토](REVIEW.md#설정-파일의-등록-모델) · [API](API.md)
 
@@ -1198,12 +1199,12 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 1. **묶음은 저장소 스크립트다.** `scripts/offline_pack.py`가 만든다. `codeye pack` 명령은 두지 않는다. 묶음은 저장소·Go·Node가 있는 연결된 머신에서만 만들 수 있고, 설치 머신의 실행 파일이 자기를 다시 묶을 일이 없다. 명령으로 두면 실행 파일에 빌드 절차와 웹 빌드 호출이 들어간다. 설치 프로그램은 두지 않는다. 풀어 놓은 디렉터리가 설치이고 `codeye`는 원래 옆의 `web/dist`를 찾는다.
 2. **migration과 지침 팩은 실행 파일 안에.** 이미 embed되어 있으므로 파일로 따로 싣지 않는다. 실행 파일과 어긋날 사본을 만들지 않기 위해서다. 대신 MANIFEST의 `embedded`에 이름과 hash를 적어 무엇이 들어 있는지 밝힌다. 웹·문서·설정 예시는 파일이다.
 3. **정적 링크를 검사한다.** `CGO_ENABLED=0`으로 만들고 ELF에 interpreter·dynamic section이 있으면 묶지 않는다. 그래서 실행 파일은 대상의 glibc와 무관하다(빈 chroot에서 실행을 확인). RHEL 8.10 실기 확인은 남는다. 분석 도구·PostgreSQL·OpenCode의 호환은 이것과 별개다.
-4. **재현은 싼 만큼.** 항목 순서·시각·소유자·gzip 헤더를 고정해 같은 commit·같은 toolchain이면 같은 바이트가 되게 했다. Go·Node 버전과 `node_modules`까지 고정하는 빌드 환경은 만들지 않는다. 서명은 없고 sha256만 준다. 사내 서명 체계에 맞출 일이다.
+4. **재현은 싼 만큼.** 항목 순서·시각·소유자·gzip 헤더를 고정해 같은 commit·같은 toolchain이면 같은 바이트가 되게 했다. Go·Node 버전과 `node_modules`까지 고정하는 빌드 환경은 만들지 않는다. 서명은 없고 sha256만 준다. 운영자의 서명 체계에 맞출 일이다.
 5. **오프라인은 기본값만 바꾼다.** `offline: true`는 새 정책 엔진이 아니라, 운영자가 적지 않은 곳(공개 proxy·레지스트리·index·crates.io·github.com·공급자 공개 endpoint·`auth.json`·환경변수 키)을 기본값에서 빼는 스위치다. 운영자가 적은 미러·호스트·`base_url`은 그대로 쓴다. 빠진 곳은 시작하지 않은 작업(`skipped_policy`·`unsupported`)으로 보고서에 남는다(`offline_no_registry_configured`, `model_endpoint_not_configured`). 운영자 모듈 캐시만 읽은 Go 받기에서 캐시에 없는 모듈은 받기를 시도한 것이므로 `failed`이고 같은 사유이며, 그 모듈 이름이 `failed_items`에 남아 운영자가 캐시에 더할 것을 안다. Go는 운영자 모듈 캐시를 미러 없이 쓰는 길로 남기고, checksum DB를 정하지 않았으면 끈다(go.sum이 검증하고 go.sum에 없는 hash는 실패). OS 수준 차단은 하지 않는다(Native 실행, [보안](SECURITY.md#소스와-네트워크)).
 6. **OpenCode의 레지스트리 조회는 loopback으로.** OpenCode 1.19.5는 플러그인을 꺼도 시작할 때 npm 레지스트리를 묻는다. 끄는 설정이 없어 `npm_config_registry`를 loopback의 닫힌 포트로 둔다. 오프라인이 아닐 때도 같다. 조회가 실패해도 검토 호출이 끝까지 진행됨을 확인했다.
 7. **CA는 파일 하나, 변수 다섯.** 도구마다 CA 설정이 달라 같은 파일을 `SSL_CERT_FILE`·`NODE_EXTRA_CA_CERTS`·`GIT_SSL_CAINFO`·`PIP_CERT`·`CARGO_HTTP_CAINFO`로 준다. `SSL_CERT_FILE`이 시스템 CA를 대신하므로 합본을 요구한다. 시스템 CA를 CODEYE가 읽어 합치는 안은 OS마다 위치가 달라 채택하지 않았다. 검증을 끄는 설정은 두지 않는다. 에이전트는 시작할 때 파일에 인증서가 있는지 확인한다.
 8. **도구는 싣지 않는다.** 라이선스·크기·OS별 빌드가 도구마다 다르다. `codeye tools --checklist`가 없는 도구와 옮기는 방법을 보인다.
-9. **오프라인에서 GitHub은 꺼진다.** A46의 token 발견(환경변수·`gh auth token`)과 GitHub API(pull request 확인·댓글)는 공개 서비스로 가는 길이라 오프라인 모드에서는 실행하지 않는다. 저장된 token도 지운다. `git_hosts`에 github.com을 적은 경우에도 token을 보내지 않는다. 오프라인을 고른 설치가 그 사실을 모르고 github.com에 접속하지 않게, 켜는 길을 두지 않았다. 사내 Git 호스트(GHES 등)용 credential은 범위 밖이며 그 호스트는 인증 없이 읽을 수 있어야 한다. git fetch는 CA 변수와 GitHub header를 같은 프로세스 환경으로 함께 받는다(둘 다 argv·URL·작업 사본에 없음).
+9. **오프라인에서 GitHub은 꺼진다.** A46의 token 발견(환경변수·`gh auth token`)과 GitHub API(pull request 확인·댓글)는 공개 서비스로 가는 길이라 오프라인 모드에서는 실행하지 않는다. 저장된 token도 지운다. `git_hosts`에 github.com을 적은 경우에도 token을 보내지 않는다. 오프라인을 고른 설치가 그 사실을 모르고 github.com에 접속하지 않게, 켜는 길을 두지 않았다. Git 호스트(GHES 등)용 credential은 범위 밖이며 그 호스트는 인증 없이 읽을 수 있어야 한다. git fetch는 CA 변수와 GitHub header를 같은 프로세스 환경으로 함께 받는다(둘 다 argv·URL·작업 사본에 없음).
 
 [운영](OPERATIONS.md#폐쇄망-배포팩) · [보안](SECURITY.md#소스와-네트워크)
 
@@ -1212,12 +1213,12 @@ A86이 직접 읽는 호출의 상한·요청 수·장부 요약을 더했고, �
 | 항목 | 확인 방법 | 설계 영향 |
 |---|---|---|
 | 개인 PC OS/arch/RAM/local disk | doctor, 사용자 환경 확인 | 첫 배포 타깃·resource budget |
-| 사내 cgroup·서비스 권한·로컬 디스크 | 실제 머신 probe | Native enforcement·상주·cache 위치 |
+| 운영 환경의 cgroup·서비스 권한·로컬 디스크 | 실제 머신 probe | Native enforcement·상주·cache 위치 |
 | OpenCode 버전/API/모델 제한 | live contract·workspace/cancel 시험 | adapter profile·동시 호출 상한 |
 | GHES 버전/App 권한 | 연결 진단 | endpoint·webhook·댓글 지원 |
 | toolchain·분석기 mirror | 설치·version·fixture 시험 | language capability matrix |
 | 실제 개인 프로젝트 구성 | 권한 있는 snapshot 탐색 | 언어 팩 우선순위와 후속 파일럿 순서 |
-| 사내 브라우저 | 실제 UI smoke test | JS target·SSE fallback |
+| 운영 환경의 브라우저 | 실제 UI smoke test | JS target·SSE fallback |
 | 프로젝트 라이선스 | 소유자 결정 | 배포·외부 기여 조건 |
 | RHEL 8.10 실기 | 내부 미러·CA가 있는 실제 머신에서 설치·분석 | 폐쇄망 배포팩·NFR-001 |
 | 다중 물리 노드·NFS·네트워크 분할 | 여러 머신의 노드 등록과 장애 훈련 | lease 안전 여유·NFS 접근 차이·REQ-019 |

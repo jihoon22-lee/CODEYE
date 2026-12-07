@@ -296,7 +296,7 @@ paths:
     get:
       operationId: listProviders
       x-codeye-status: implemented
-      description: 승인된 HTTPS GitHub.com/GHES 호스트. 오프라인에서는 설정한 사내 호스트만 반환한다.
+      description: 승인된 HTTPS GitHub.com/GHES 호스트. 오프라인에서는 설정한 GHES 호스트만 반환한다.
       responses:
         '200':
           description: provider 목록
@@ -3095,7 +3095,7 @@ components:
               token: {type: boolean, description: 플랫폼 토큰이 설정되었는지 여부}
               account: {type: string, description: 플랫폼 계정 로그인 이름}
               reason: {type: string, description: 토큰이나 계정 확인 결과의 사유}
-        offline: {type: boolean, description: 오프라인 모드. 설정한 사내 GHES만 연결 가능}
+        offline: {type: boolean, description: 오프라인 모드. 설정한 GHES만 연결 가능}
         project_languages:
           type: array
           description: >-
@@ -3281,7 +3281,7 @@ components:
         configured: {type: boolean, description: 설치의 현재 설정에서 모델을 선택할 수 있음}
         effective_model: {type: [string, 'null'], description: 사용할 공급자/모델}
         probe: {enum: [null, not_probed, verified, failed]}
-        reason: {type: [string, 'null'], description: '선택 또는 연결 확인의 사유 코드. 모델 이름이 형식에 맞지 않으면 model_name_invalid(PROVIDER/MODEL, 모델 부분은 영숫자와 . _ : @ + / - 및 글자 사이의 공백)'}
+        reason: {type: [string, 'null'], description: '선택 또는 연결 확인의 사유 코드. 모델 이름이 형식에 맞지 않으면 model_name_invalid(PROVIDER/MODEL, 모델 부분은 영숫자와 . _ : @ + / - 및 글자 사이의 한 칸 공백, 전체 160자까지. 키·토큰 모양의 이름도 거부한다)'}
         models:
           type: array
           maxItems: 500
@@ -3302,7 +3302,7 @@ components:
           enum: [config_file, default_config, none]
           description: 'models를 읽은 곳. config_file: 저장한 설정 파일, default_config: 설정 파일을 고르지 않았을 때 서비스 계정의 기본 OpenCode 설정(opencode.json, 없으면 opencode.jsonc), none: 읽을 파일이 없음'
         models_file: {type: string, description: 'models_source가 default_config일 때 그 파일의 경로(서비스 계정 홈 아래면 ~/로 줄이며 설정 파일 칸에 넣어 쓸 수 있다). 홈 밖이면 절대 경로를 싣지 않고 파일 이름만이다. 그 밖에는 생략'}
-        models_truncated: {type: boolean, description: '파일이 목록보다 많은 모델을 등록했다(목록은 500개 또는 살핀 항목 5000개에서 멈춘다). 아니면 false'}
+        models_truncated: {type: boolean, description: '파일이 목록보다 많은 모델을 등록했다(목록은 500개 또는 살핀 항목 5000개에서 멈춘다). 잘린 목록에는 파일의 기본 모델이 빠질 수 있고, 목록에 없는 모델도 model에 직접 적을 수 있다. 아니면 false'}
         models_error: {enum: [unreadable], description: '읽을 파일이 있는데 JSON·JSONC OpenCode 설정으로 읽지 못함(없는 파일, 1 MiB 초과, 형식 오류). 없으면 생략'}
         settings_error: {type: string, description: 'reason이 model_settings_invalid일 때 규칙을 어긴 설정과 규칙(예: agent.model.roles.verify.model ...). 없으면 생략'}
         effort: {enum: [minimal, low, medium, high, xhigh, max], description: '설정 파일의 agent.model.effort(모든 검토 호출의 추론 effort). 없으면 effort를 보내지 않는다. 읽기 전용(docs/REVIEW.md#역할별-모델-설정)'}

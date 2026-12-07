@@ -6,6 +6,8 @@ package modelid
 import (
 	"regexp"
 	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 )
 
 // pattern is a PROVIDER/MODEL identifier. The model part may hold
@@ -21,10 +23,12 @@ var pattern = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9][A-Za
 // report schema keep the same bound.
 const MaxLength = 160
 
-// Valid reports whether id is a PROVIDER/MODEL identifier the
-// managed profile accepts.
+// Valid reports whether id is a PROVIDER/MODEL identifier the managed profile
+// accepts. A name shaped like a credential is refused here, at configuration
+// time, because a call record refuses the same name and every review that
+// used it would end invalid.
 func Valid(id string) bool {
-	if len(id) > MaxLength {
+	if len(id) > MaxLength || credshape.Credential([]byte(id)) {
 		return false
 	}
 	m := pattern.FindStringSubmatch(id)
