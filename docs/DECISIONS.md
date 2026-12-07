@@ -440,18 +440,21 @@
   - "더 나은 결과를 얻으려면"의 필요 상한은 장부로 센 추정이며, 상한을 올려도 slot 상한 밖 파일에는 닿지 않는다.
 - 자세한 동작: [검토 우선순위](REVIEW.md#검토-우선순위) · [호출 상한과 승인](REVIEW.md#호출-상한과-승인) · [내보내기 상세도](REPORT.md#내보내기-상세도) · [모듈별 검토 장부](REPORT.md#모듈별-검토-장부) · [모듈 단위 검토 분할](REVIEW.md#모듈-단위-검토-분할)
 
-**A46 — 개인 모드의 GitHub token, pull request 분석, 결과 댓글.** (기록 2026-11-20) REQ-024/025, NFR-006과 TC-227~236에 대해 다음을 확정한다. 소유자는 GitHub App을 등록하지 않고 자기 컴퓨터에서 비공개 저장소와 pull request를 분석하고 결과를 pull request에 남기려 한다.
+**A46 — GitHub pull request 분석과 결과 댓글.** (기록 2026-11-20) REQ-024/025, NFR-006과 TC-227~236에 대해 pull request는 run을 넣을 때 controller가 한 번 고정하고, 변경 파일을 먼저 검토하며, 결과 댓글은 선택이고 PR마다 하나다. 개인 모드의 token 출처(`gh` 로그인 등)와 개인·서버 모드 구분은 A53·A54가 플랫폼 GitHub 계정으로 대체했다.
 
-1. **설정 없는 token.** 개인 모드의 `codeye up`이 `GH_TOKEN`, `GITHUB_TOKEN`, `gh auth token --hostname github.com` 순으로 token을 찾고 `GET /user`로 확인해 `<state>/secrets/github.json`(0600)에 둔다. 모델 키(A39 3)와 같은 자리와 규칙이다. 설정 파일·argv·로그·보고서·감사 detail·DB에는 넣지 않고, `up` 출력과 `GET /setup`은 있음·계정·출처·이유만 보인다. 이미 로그인한 gh를 그대로 쓰면 사용자가 할 일이 없고, App 등록은 한 사람의 컴퓨터에 과하다. `"github": {"enabled": false}`가 발견을 끈다. 서버 모드는 token을 찾지 않는다(아래 6).
-2. **token은 github.com과 두 경로에만.** 워커는 파일 경로만 받고 fetch마다 읽어 github.com 요청의 HTTP header로만 보낸다. header는 git 환경변수(`GIT_CONFIG_COUNT`의 `http.https://github.com/.extraHeader`)로 가서 URL·argv·작업 사본에 남지 않는다. credential helper를 여는 안은 사용자 설정의 helper를 부르게 되고 A16의 "사용자 Git 설정 차단"과 맞지 않아 택하지 않았다. API client는 redirect를 따르지 않고 다른 origin의 page 주소를 쓰지 않는다. 분석기와 모델은 token을 받지 않는다.
-3. **pull request는 run에 한 번 고정한다.** controller가 run을 넣을 때 GitHub API로 base/head SHA, head 저장소, 변경 파일·상태·변경 줄을 읽어 `runs.pull_request`(migration 12, jsonb, 바꾸지 않음)에 쓴다. 노드는 `refs/pull/N/head`를 받아 고정 SHA를 확인한다. 노드가 GitHub API를 부르게 하면 token이 API용으로도 노드에 가고 run의 사실이 attempt마다 달라질 수 있다. idempotency digest는 보낸 body만 다룬다(같은 키의 반복이 GitHub 상태에 따라 충돌로 바뀌지 않게).
-4. **변경 파일이 먼저, 전체를 같은 깊이로 봤다고 하지 않는다.** 검토 순서에서 tier(변경 → 같은 폴더 → 나머지)를 A45의 분류·순위보다 앞에 둔다. 그래서 pull request가 fixtures의 파일만 바꿨어도 그 파일이 먼저다. pull request가 아닌 run은 tier가 없고 계획이 이전과 같다(slice 계획 시험이 확인한다. 회귀 집합의 요청 dump 비교는 이 변경에서 실행하지 않았다). 보고서 builder 9는 `pull_request` 절에서 발견·진단을 변경된 줄·변경 파일·기존 코드로 나누고, patch가 없는 파일은 파일 단위로 센다고 적는다. 요약은 "저장소의 나머지는 같은 깊이로 검토하지 않았을 수 있다"고 쓴다.
-5. **결과 댓글은 선택, 하나, 되돌아가지 않음.** 기본 끔이고 프로젝트마다 기억한다(`analysis.comment_on_pull_request`). 보고서 게시 transaction이 outbox 행을 만들고 controller가 lease로 게시한다. 댓글은 token 계정이 쓴 marker 댓글 하나를 고친다(다른 사람이 붙인 marker는 무시). publication version은 run 생성 시각(마이크로초)이고, 같은 pull request의 더 늦은 run이 게시했거나 GitHub의 댓글 version이 더 크면 `superseded`다. 실패는 run의 댓글 상태로만 남고 분석 상태를 바꾸지 않는다. 본문은 구조화된 보고서에서만 만들고 코드·도구 원문·증거·비밀정보를 싣지 않으며, `&`를 먼저 escape하고 mention·issue 참조·자동 링크를 끊는다. dry run(`--dry-run-comment`, 화면의 미리 보기)은 같은 렌더러로 GitHub에 쓰지 않는다.
-6. **서버 모드는 그대로.** 여러 사람이 쓰는 설치의 계획은 GitHub App과 webhook이다. 한 사람의 token을 서버가 모든 사용자에게 쓰게 하면 권한 경계가 그 사람의 권한이 된다. 서버 모드의 pull request 요청은 `PULL_REQUEST_UNSUPPORTED`다. pull request를 주기적으로 확인하는 polling은 만들지 않았다. 새 push는 사용자가 다시 요청하고, 그 run의 비교 기준은 같은 pull request의 이전 run이다.
-7. **fork의 pull request.** 개인 모드에서는 사용자가 주소를 직접 주므로 외부 fork도 같은 정책으로 분석한다. 저장소 코드를 실행하는 분석은 Git 프로젝트에서 기본 끔(A40 5)이라 자동으로 실행되지 않는다. App의 자동 이벤트에 대한 "fork는 Native 실행을 자동 승인하지 않음"(로드맵)은 그대로다.
-
-[GitHub 연결](GITHUB.md) · [보고서](REPORT.md#pull-request-보고서) · [모델 검토](REVIEW.md#검토-우선순위) · [보안](SECURITY.md)
-
+- 근거:
+  - controller가 GitHub API로 base/head SHA, head 저장소, 변경 파일·상태·변경 줄을 읽어 `runs.pull_request`(migration 12, 바꾸지 않음)에 쓰고, 노드는 `refs/pull/N/head`를 받아 고정 SHA를 확인한다. 노드가 API를 부르게 하면 token이 API용으로도 노드에 가고 run의 사실이 attempt마다 달라질 수 있다. idempotency digest는 보낸 body만 다뤄 같은 키의 반복이 GitHub 상태에 따라 충돌로 바뀌지 않는다.
+  - token은 해당 호스트와 두 경로(소스 확보, API client)에만 간다. API client는 redirect를 따르지 않고 다른 origin의 page 주소를 쓰지 않는다.
+  - 검토 순서에서 tier(변경 → 같은 폴더 → 나머지)를 A45의 분류·순위보다 앞에 둔다. PR이 fixtures의 파일만 바꿔도 그 파일이 먼저다. PR이 아닌 run은 tier가 없다. 보고서는 발견·진단을 변경된 줄·변경 파일·기존 코드로 나누고, patch가 없는 파일은 파일 단위로 센다. 요약은 저장소의 나머지를 같은 깊이로 검토하지 않았을 수 있다고 적는다.
+  - 결과 댓글은 기본 끔이고 프로젝트마다 기억한다(`analysis.comment_on_pull_request`). 보고서 게시 transaction이 outbox 행을 만들고 controller가 lease로 게시한다. 실패는 run의 댓글 상태로만 남고 분석 상태를 바꾸지 않는다. 본문은 구조화된 보고서에서만 만들어 코드·도구 원문·증거·비밀정보를 싣지 않는다. dry run은 같은 렌더러로 GitHub에 쓰지 않는다.
+  - 새 push는 사용자가 다시 요청하고, 그 run의 비교 기준은 같은 pull request의 이전 run이다. 외부 fork의 PR도 같은 정책으로 분석하며, 저장소 코드를 실행하는 분석은 Git 프로젝트에서 기본 끔(A40)이라 자동으로 실행되지 않는다.
+- 대안:
+  - credential helper를 여는 안: 사용자 설정의 helper를 부르게 되어 A16의 사용자 Git 설정 차단과 맞지 않는다.
+  - 한 사람의 token을 서버가 모든 사용자에게 쓰는 안: 권한 경계가 그 사람의 권한이 된다.
+  - pull request를 주기적으로 확인하는 polling: 만들지 않았다.
+- 한계:
+  - 변경 파일을 먼저 볼 뿐 저장소 전체를 같은 깊이로 검토했다고 하지 않는다.
+- 자세한 동작: [GitHub 연결](GITHUB.md#pull-request-분석) · [결과 댓글](GITHUB.md#결과-댓글) · [PR 보고서](REPORT.md#pull-request-보고서) · [검토 우선순위](REVIEW.md#검토-우선순위) · [보안](SECURITY.md)
 
 **A42 — 의존성 받기.** (기록 2026-11-19) REQ-004/014/015, NFR-006과 TC-194~199에 대해 다음을 확정한다.
 
