@@ -197,6 +197,7 @@ jobs:
           python -m unittest discover -s scripts -p test_ci_coverage.py -v
           python -m unittest discover -s scripts -p test_model_budget_relay.py -v
           python -m unittest discover -s scripts -p test_relay_messages_front.py -v
+          python -m unittest discover -s scripts -p test_relay_self_served.py -v
           python -m unittest discover -s scripts -p test_fake_model_upstream.py -v
           python -m unittest discover -s scripts -p test_quality_eval.py -v
           python -m unittest discover -s scripts -p test_offline_pack.py -v
