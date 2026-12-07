@@ -71,11 +71,25 @@ type ModelProvider struct {
 	relay         *LocalModelRelay
 	// front selects the relay's Messages front (RelayFrontProvider).
 	front bool
+	// chatTools selects the tool front of a self-served model's relay
+	// (RelayChatToolsProvider).
+	chatTools bool
 }
 
 // RelayMessagesFront is LocalModelRelay.ToolRoundTrips of a relay that
 // serves the Messages front.
 const RelayMessagesFront = "messages"
+
+// RelayChatTools is LocalModelRelay.ToolRoundTrips of a relay that serves a
+// model the operator serves behind an OpenAI-compatible endpoint
+// (--served-model): chat completions that may declare the platform's tools,
+// nothing priced.
+const RelayChatTools = "chat_tools"
+
+// ChatTools reports whether r declares a self-served model's tool front.
+func (r *LocalModelRelay) ChatTools() bool {
+	return r != nil && r.ToolRoundTrips == RelayChatTools
+}
 
 // MessagesFront reports whether r declares the Messages front for its
 // model (a Claude model only: the relay serves it for no other).
@@ -142,11 +156,16 @@ func (t *ToolEndpoint) valid() bool {
 // OpenCode 1.19.6 were verified against scripts/fake_model_upstream.py
 // --tools: a credential of OpenAI (Responses: function_call items and
 // function_call_output) or of Anthropic (Messages: tool_use and
-// tool_result blocks), and the evaluation relay's Messages front (the same
-// Anthropic package, through scripts/model_budget_relay.py). The
-// OpenAI-compatible package, native models, the relay's chat completions
-// front and keyless models were not verified and cannot explore.
+// tool_result blocks), the evaluation relay's Messages front (the same
+// Anthropic package, through scripts/model_budget_relay.py), and the relay's
+// self-served tool front (OpenAI-compatible chat completions with
+// tool_calls, verified with OpenCode 2.4.5 against a loopback fake). Native
+// models, the relay's plain chat completions front and keyless models were
+// not verified and cannot explore.
 func ToolCallVerified(p *ModelProvider) bool {
+	if p != nil && p.chatTools {
+		return p.relay.ChatTools()
+	}
 	if p != nil && p.front {
 		return p.relay.MessagesFront()
 	}
@@ -246,7 +265,17 @@ func RelayFrontProvider(r *LocalModelRelay) *ModelProvider {
 	return &ModelProvider{ID: GatewayProvider, APIKey: r.Token, BaseURL: r.BaseURL, relay: r, front: true}
 }
 
-// Relay reports whether p is the QA relay (either front).
+// RelayChatToolsProvider is the tool front of a self-served model's relay as
+// a model provider: OpenCode's OpenAI-compatible package against the relay,
+// with the platform's tools declared when the call explores.
+func RelayChatToolsProvider(r *LocalModelRelay) *ModelProvider {
+	return &ModelProvider{ID: GatewayProvider, APIKey: r.Token, BaseURL: r.BaseURL, OpenAICompatible: true, relay: r, chatTools: true}
+}
+
+// ChatToolsFront reports whether p is the tool front of a self-served model's relay.
+func (p *ModelProvider) ChatToolsFront() bool { return p != nil && p.relay != nil && p.chatTools }
+
+// Relay reports whether p is the QA relay (any front).
 func (p *ModelProvider) Relay() bool { return p != nil && p.relay != nil }
 
 // RelayFront reports whether p is the QA relay's Messages front.
@@ -263,6 +292,15 @@ func MeteredModel(id string) bool {
 	return false
 }
 
+// validModel: the metered relay serves the models of MeteredModel; a
+// self-served model's relay serves any model name that is no metered one.
+func (r *LocalModelRelay) validModel() bool {
+	if r.ToolRoundTrips == RelayChatTools {
+		return !MeteredModel(r.Model) && ValidOpenCodeModel(GatewayProvider+"/"+r.Model)
+	}
+	return MeteredModel(r.Model)
+}
+
 // Valid reports whether r is a relay descriptor the profile accepts for the
 // model name (PROVIDER/MODEL).
 func (r *LocalModelRelay) Valid(name string) bool { return r != nil && r.valid(name) }
@@ -275,11 +313,11 @@ func (r *LocalModelRelay) valid(name string) bool {
 	}
 	n, err := strconv.Atoi(u.Port())
 	switch r.ToolRoundTrips {
-	case "", RelayMessagesFront:
+	case "", RelayMessagesFront, RelayChatTools:
 	default:
 		return false
 	}
-	return err == nil && n > 0 && n <= 65535 && MeteredModel(r.Model) &&
+	return err == nil && n > 0 && n <= 65535 && r.validModel() &&
 		name == GatewayProvider+"/"+r.Model && len(r.Token) >= 32 && len(r.Token) <= 256 && !strings.ContainsAny(r.Token, "\r\n\x00")
 }
 
@@ -364,10 +402,14 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		}}
 	case p.Relay():
 		r := p.relay
+		entry := relayModel(r)
+		if p.chatTools {
+			entry["tool_call"] = tools != nil
+		}
 		settings["provider"] = map[string]any{provider: map[string]any{
 			"npm": "@ai-sdk/openai-compatible", "name": "CODEYE budgeted QA relay",
 			"options": withWaits(map[string]any{"apiKey": r.Token, "baseURL": r.BaseURL}, waits),
-			"models":  map[string]any{r.Model: callModel(relayModel(r), p)},
+			"models":  map[string]any{r.Model: callModel(entry, p)},
 		}}
 	case p != nil && p.Native != nil:
 		n := p.Native
