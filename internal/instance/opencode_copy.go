@@ -35,13 +35,12 @@ import (
 // that is in place; files the record does not name are removed by the next
 // TakeOpenCodeCopy or TidyOpenCodeCopies.
 //
-// The directories belong to the service account alone (0700) and stay
-// writable by it, so the state directory can be removed and restored as a
-// whole. The file's mode stops an update that writes into the file, not a
-// process of that account that replaces it. A replacement is caught by
-// comparing the copy's SHA-256 with the record whenever the model is resolved
-// (up, start, model probe, the administrator's OpenCode view, and each
-// attempt of a worker that up or start launched).
+// The file's mode stops an update that writes into the copy, not a process of
+// the service account that replaces it. A replacement is caught by comparing
+// the copy's SHA-256 with the record whenever the model is resolved (up,
+// start, model probe, the administrator's OpenCode view, and each attempt of
+// a worker that up or start launched). The directories (0700) stay writable
+// so the state directory can be removed and restored as a whole.
 
 // OpenCodeCopyStatus values.
 const (
@@ -256,18 +255,17 @@ func launcherScript(path string) (bool, error) {
 const whyLauncher = "the source is a launcher script, not the OpenCode executable; copying it pins nothing"
 
 // TakeOpenCodeCopy copies source into the state directory when it answers
-// --version with an OpenCode release. The new copy is written under a
-// temporary name and must have the source's digest, not be a launcher
-// script, and answer the same release there; only then is it moved to its
-// own directory and the record (written by rename) switched to it. The copy
-// the record named before is removed after that. Nothing is downloaded.
+// --version with an OpenCode release. The copy is written under a temporary
+// name and must have the source's digest, not be a launcher script, and
+// answer the same release; only then is it moved to its own directory and the
+// record switched to it. The copy the record named before is removed
+// afterwards. Nothing is downloaded.
 //
-// On a failure the record and the copy it names stay as they are and the
-// error is returned (a kept copy is returned with it, so a failed refresh
-// does not read as success). Without a kept copy, a record of status failed
-// is written so that calls go to the source with LimOpenCodeCopyUnused. A
-// record that cannot be written leaves no new copy behind
-// (ErrOpenCodeCopyNotRecorded).
+// On failure the record and the copy it names stay as they are, and the error
+// is returned together with the kept copy so a failed refresh does not read as
+// success. Without a kept copy, a record of status failed is written so calls
+// go to the source with LimOpenCodeCopyUnused. If the record cannot be
+// written, no new copy is left behind (ErrOpenCodeCopyNotRecorded).
 func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCopy, error) {
 	TidyOpenCodeCopies(l)
 	prev, _ := ReadOpenCodeCopy(l)
