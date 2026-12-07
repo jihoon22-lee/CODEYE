@@ -132,21 +132,21 @@ func TestRetryEventsAreSkipped(t *testing.T) {
 	}
 	lines := strings.SplitAfter(events(answer), "\n")
 	withRetry := lines[0] + retry("session") + retry("session") + strings.Join(lines[1:], "")
-	if out, usage, reason := collect([]byte(withRetry), proof); reason != "" || string(out) != `{"sum":5}` || usage == nil {
+	if out, usage, _, reason := collect([]byte(withRetry), proof); reason != "" || string(out) != `{"sum":5}` || usage == nil {
 		t.Fatalf("collect: %q %s", reason, out)
 	}
-	if _, _, reason := collect([]byte(lines[0]+retry("other")+strings.Join(lines[1:], "")), proof); reason != "model_output_invalid" {
+	if _, _, _, reason := collect([]byte(lines[0]+retry("other")+strings.Join(lines[1:], "")), proof); reason != "model_output_invalid" {
 		t.Fatalf("another session's retry: %q", reason)
 	}
-	if _, _, reason := collect([]byte(events(answer)+retry("session")), proof); reason != "model_output_invalid" {
+	if _, _, _, reason := collect([]byte(events(answer)+retry("session")), proof); reason != "model_output_invalid" {
 		t.Fatalf("retry after the answer: %q", reason)
 	}
 	steps := stepEvents(answerStep(answer))
 	stepLines := strings.SplitAfter(steps, "\n")
-	if out, _, turns, reason := collectSteps([]byte(stepLines[0]+retry("session")+strings.Join(stepLines[1:], "")), proof); reason != "" || turns != 1 || string(out) != `{"sum":5}` {
+	if out, _, _, turns, reason := collectSteps([]byte(stepLines[0]+retry("session")+strings.Join(stepLines[1:], "")), proof); reason != "" || turns != 1 || string(out) != `{"sum":5}` {
 		t.Fatalf("collectSteps: %q %d %s", reason, turns, out)
 	}
-	if _, _, _, reason := collectSteps([]byte(steps+retry("session")), proof); reason != "model_output_invalid" {
+	if _, _, _, _, reason := collectSteps([]byte(steps+retry("session")), proof); reason != "model_output_invalid" {
 		t.Fatalf("collectSteps retry after the answer: %q", reason)
 	}
 }
@@ -233,10 +233,10 @@ func TestContinuationAfterTheCapIsNotTheAnswer(t *testing.T) {
 	head := []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"` + proof + `","res`}, {"type": "step_finish", "reason": "length"}}
 	tail := answerStep(`ult":{"sum":5}}`)
 	stitched := stepEvents(head, tail)
-	if out, _, reason := collect([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
+	if out, _, _, reason := collect([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
 		t.Fatalf("collect: %q %s", reason, out)
 	}
-	if out, _, _, reason := collectSteps([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
+	if out, _, _, _, reason := collectSteps([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
 		t.Fatalf("collectSteps: %q %s", reason, out)
 	}
 	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
