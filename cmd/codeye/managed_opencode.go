@@ -109,7 +109,8 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 		// is shown by its base name alone, never an absolute path.
 		view.ModelsFile = filepath.Base(path)
 		if env.Home != "" && strings.HasPrefix(path, env.Home+string(filepath.Separator)) {
-			view.ModelsFile = "~" + strings.TrimPrefix(path, env.Home)
+			// Slashes on every system: the form the settings accept back.
+			view.ModelsFile = "~" + filepath.ToSlash(strings.TrimPrefix(path, env.Home))
 		}
 	}
 	models, truncated, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))
