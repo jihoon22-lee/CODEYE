@@ -61,7 +61,7 @@
 | `review.documents` | `documents` | 계획 시 범위 안에 안내 문서가 있을 때만 | 문서 없음 `no_documents`(필수 아님), 선택된 문서 없음 `documents_not_selected`, `dependency_failed` | 선택 문서 발췌 | 적용 경로가 있는 계약·충돌·질문, 지침성 문구 메모, 근거가 있는 문서 품질 판단 |
 | `review.investigate` | `code_review` | 예 | — | 수락된 문서·환경 결과, 모듈별 코드·테스트의 [검토 단위](#검토-단위). 원시 도구 진단은 넣지 않는다(REQ-009) | 후보 `investigate_N`(0개부터 보낸 코드 양과 출력 한도가 정한 상한까지, 최대 12개), 구현 근거가 있는 강점, 전체 조사에서 문서 계약과 코드의 대조 |
 | `review.interpret` | `code_review` | 아니오 | 해석할 도구 관찰이 없으면 `no_tool_observations` | 관찰 ID·규칙·위치와 주변 줄 창 | 관찰에 연결한 가설 `interpret_N`(최대 2) 또는 해석 한계 |
-| `review.leads` | `code_review` | 아니오 | 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 남기지 않았으면 `no_leads`, 남긴 단서를 하나도 찾지 못했으면 `no_leads_resolved`, 호출 상한이 뒤 작업의 최대 호출을 남기지 못하면 `leads_not_admitted`, 조사가 수락되지 않았으면 `dependency_failed` | 수락된 조사가 남긴 단서 중 플랫폼이 찾은 것, 그 단서가 가리키는 후보, 단서와 후보가 인용한 줄, 찾은 발췌 | 후보의 고침·반박과 단서마다 새 후보 하나까지. 나머지 후보는 그대로 남는다 |
+| `review.leads` | `code_review` | 아니오 | 조사 요청이 단서를 받지 않았으면 `leads_not_offered`, 받았지만 조사가 남기지 않았으면 `no_leads`, 남긴 단서를 하나도 찾지 못했으면 `no_leads_resolved`, 호출 상한이 뒤 작업의 최대 호출을 남기지 못하면 `leads_not_admitted`, 상한이 slot 조사를 막았으면 `leads_slot_not_run`, 조사가 직접 읽었으면 `leads_replaced_by_exploration`, 조사가 수락되지 않았으면 `dependency_failed` | 수락된 조사가 남긴 단서 중 플랫폼이 찾은 것, 그 단서가 가리키는 후보, 단서와 후보가 인용한 줄, 찾은 발췌 | 후보의 고침·반박과 단서마다 새 후보 하나까지. 나머지 후보는 그대로 남는다 |
 | `review.verify` | `code_review` | 예 | investigate·interpret가 모두 수락되지 않으면 `dependency_failed`. 후보가 없으면 호출 없이 성공(`no_candidates_to_verify`). 조사 후보가 모두 배포 코드가 아닌 경로만 인용했으면 보낼 후보가 없어 호출 없이 성공([검토 대상은 배포 코드다](#검토-대상은-배포-코드다)) | 수락된 두 역할의 후보(단서 후속 조사가 수락됐으면 그 최종 후보와 반박의 반대 근거), 문서 계약, 관찰, 발췌와 호출자·테스트 확장 | 후보별 판정 |
 | `review.contract` | `code_review` | 아니오 | 유효한 선택과 새 구현 줄이 없으면 `no_review_scope`, 선행 기록이 없거나 맞지 않으면 `dependency_failed`, 호출 상한이면 `review_budget_exhausted` | 수락된 문서와 앞선 미확인 판정, 다시 읽은 범위 안의 발췌 | 같은 계약에 대한 대조 한 건 |
 
@@ -141,7 +141,7 @@
   - 검토 범위에 배포 코드가 하나도 없으면(예제만 있는 저장소, 시험만 바꾼 PR, 시험 안으로 좁힌 범위) 그 코드가 검토의 대상이므로 어떤 후보도 가리지 않는다.
     - 이 조건은 스냅샷의 포함된 파일 경로, 실행 범위, PR이면 변경 파일 목록(검토가 보는 파일)만의 함수(`record.ShippedSourceIn`: 범위 안에 확실한 경로 규칙으로 배포 코드인 소스 파일이 하나 이상)라서 워커, 기록 검증, 보고서 생성기가 같은 값을 얻는다.
   - 그때 조사·검증 요청은 `scope.subject: non_shipped`를 싣고 역할 계약 문자열에 한 문장("input.scope.subject is non_shipped: the reviewed scope holds no shipped code, so the code on the paths path_class names is the subject of this review and the rule that candidates concern shipped code does not apply.")이 붙는다.
-    - 배포 코드가 있는 범위의 요청에는 필드도 문장도 없어 이전과 바이트가 같다.
+    - 배포 코드가 있는 범위의 요청에는 필드도 문장도 없다.
     - 보고서는 `code_review.subject: non_shipped`로 적는다.
   - 결정은 기록된 근거와 이 조건만 읽는다.
     - 보고서가 같은 규칙으로 다시 정하고(검증이 성공·불완전·실패·부재 어느 경우든, 전체와 slice 모두) 기록의 표시(`candidate_not_shipped`)는 이 결정과 같아야 한다.
@@ -847,9 +847,9 @@ manifest(config)는 아래 파일이다.
 
 PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후속 조사(`leads`) 요청은 그 PR이 무엇을 바꿨는지(변경 지도), 지운 줄, PR 제목·설명을 함께 받는다([A109](DECISIONS.md)).
 
-- 다른 실행과, 노드가 변경 내용을 계산하지 않은 PR 실행의 요청은 이 기능 전과 바이트까지 같다(`TestRequestsWithoutChangeContextKeepTheirBytes`가 예시 기록 20개 호출의 요청 digest로 고정한다).
+- 다른 실행과, 노드가 변경 내용을 계산하지 않은 PR 실행의 요청에는 변경 내용이 들어가지 않아 요청 바이트가 고정이다(`TestRequestsWithoutChangeContextKeepTheirBytes`가 예시 기록 20개 호출의 요청 digest로 고정한다).
 - 환경·문서·해석·분류 역할에는 싣지 않는다.
-- 호출 상한·역할 상한·effort·직접 읽기는 바꾸지 않았다.
+- 변경 내용은 호출 상한·역할 상한·effort·직접 읽기에 영향을 주지 않는다.
 
 [계획](../internal/worker/review/change.go) · [기록](../internal/worker/review/record/change.go) · [노드의 계산](../internal/worker/source/change.go) · [지침](../prompts/review/change.md)
 
@@ -860,7 +860,7 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
   - 한도에 걸린 Git 단계는 프로세스 그룹째 끝내고, 그룹이 사라진 것을 확인하면(Linux: `kill(-pgid, 0)`이 `ESRCH`가 될 때까지 2초 기다림) 변경 내용 없음(`history_too_large` 또는 `time_budget`)으로 끝나고 스냅샷은 그대로 쓴다.
   - 정리를 확인하지 못하면 다른 Git 명령처럼 `recovery_required`다.
   - Linux가 아닌 OS는 프로세스 그룹 확인 수단이 없어 한도에 걸린 단계를 늘 정리 미확인으로 본다(그 취득은 `recovery_required`, 한도에 걸리지 않으면 영향 없음).
-  - 취득 자체의 제한시간·취소는 이전과 같다.
+  - 취득 자체의 제한시간·취소는 변경 계산과 상관없이 취득의 규칙을 따른다.
 - 노드는 PR head를 가져온 같은 bare 저장소를 원격(promisor)의 부분 복제로 표시하고, base 커밋을 트리 없이(`--filter=tree:0`) `--depth=1`로 가져와 `merge-base`를 구한다. 얕은 이력에서 찾지 못하면 트리 없이 32·64·128·256·512만큼 차례로 더 깊게 가져온다. diff는 필요한 트리·blob만 같은 원격에서 가져온다. 필터를 거절하는 원격은 전체 이력을 보내고, 그것은 크기 한도가 막는다. 모두 Git argv이고 가져오기와 같은 인증·환경을 쓴다. GitHub API는 부르지 않는다.
 - diff는 merge base부터 head까지 한 번 계산한다(`--raw --numstat -p -z -U0 --full-index -M -l1000`, 외부 diff·textconv 없음, 이름 바뀜 찾기 상한 1,000). patch가 32 MiB를 넘으면 목록과 수만 다시 읽고 hunk는 남기지 않는다. patch의 각 절은 이전·이후 객체 ID로 목록의 파일에 맞춘다. 그래서 형식이 바뀐 파일(파일↔링크, 파일↔서브모듈. 절이 둘)·모드만 바뀐 파일·이진 파일·빈 새 파일·이름 바뀜과 편집·지운 파일 모두 변경 내용을 깨지 않는다. 형식 변경은 수만 남는 이진 변경으로 적는다. 맞출 수 없는 절은 그 파일만 수만 남기고(`change_hunks_not_computed`) 나머지는 그대로다.
 - 파일마다 상태(`added`·`modified`·`deleted`·`renamed`·`copied`), 이전 경로, 추가·삭제 줄 수, 이진·모드만 바뀜, hunk(`[merge base 시작, 지운 줄 수, head 시작, 넣은 줄 수]`)와 지운 줄 원문을 남긴다.
@@ -895,7 +895,7 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
   - head 스냅샷이 읽는 파일이며(manifest에 포함된 파일)
   - 비밀정보 분석이 가린 파일이 아니고(탐지했으면 `secret_file`, 분석기가 읽었다고 보이지 않아 뺐으면 `not_secret_scanned`)
   - 소스 경로이며 안전한 경로이고
-  - 노드의 비밀정보 분석기가 그 파일의 merge base 쪽 내용을 읽고 아무것도 찾지 않았으며(찾았으면 `base_secret`, 검사하지 못했으면 이유와 관계없이 `base_not_scanned`. 두 번째 층인 아래 패턴 검사보다 먼저 본다)
+  - 노드의 비밀정보 분석기가 그 파일의 merge base 쪽 내용을 읽고 아무것도 찾지 않았으며(찾았으면 `base_secret`, 검사하지 못했으면 이유와 관계없이 `base_not_scanned`. 이 검사가 첫째 층이고 둘째 층인 아래 패턴 검사보다 먼저 본다)
   - 올바른 UTF-8이며 `record.Sensitive`와 발췌 자격증명 검사(`sourceexcerpt.SafeExcerptText`)에 걸리지 않고
   - 비밀 이름(password·secret·token·api key·private key·credential 등)에 공백 없는 8자 이상 문자열을 주는 줄이 없으며
   - 생성된 키 모양의 값이 없다(밑줄·하이픈·점으로 나뉘지 않은 20자 이상의 글자·숫자·base64 문자 토큰 가운데 전부 16진수인 것, 숫자 3개·글자 6개 이상이고 글자당 엔트로피가 3.5비트를 넘는 것, 글자 16개 이상에 대문자가 30~70%이고 엔트로피가 길이에 맞춘 기준을 넘는 것, 대문자 16개 이상에 소문자가 없고 3.5비트를 넘는 것, 또는 숫자·대문자·소문자가 모두 있고 길이에 맞춘 기준을 넘는 20자 이상의 따옴표 문자열).
@@ -910,7 +910,7 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
   - 이전 노드의 기록처럼 앞의 것만 있으면 패턴 검사만 거친 글이다.
 - 자격증명처럼 보이는 제목·설명도 싣지 않는다(`pull_request_description_withheld`).
 - 예산: 변경 내용의 몫은 코드 원문 상한의 1/6(2,048바이트~64 KiB)이다. 넘으면 정해진 순서로 줄인다. 코드를 보내지 않는 파일의 목록을 뒤에서부터, 지운 줄 블록을 뒤에서부터(남는 자리에 파일 목록을 다시), hunk 목록 전체(`files`), 파일 목록 전체(`counts`), 설명 본문을 반씩, 끝으로 변경 내용 전체(`none`, `change_context_omitted`). 줄일 때마다 `change_context_trimmed`를 남긴다. 전체 요청이 넘으면 조사는 `full`→`counts`→`none`, 검증은 모든 후보가 들어가는 가장 큰 단계(`map`→`files`→`counts`→`none`)로 내려간다. 변경 내용 때문에 후보가 검증에서 빠지지 않는다. 같은 입력은 같은 계획이 된다.
-- 변경 지침 `change.md`는 변경 내용을 실은 요청에만 붙고 그 호출의 digest·`pack_files`에 든다(직접 읽기 지침과 같은 방식). 변경 내용이 없는 요청의 지침 텍스트·계약·공통 규칙은 바꾸지 않았다.
+- 변경 지침 `change.md`는 변경 내용을 실은 요청에만 붙고 그 호출의 digest·`pack_files`에 든다(직접 읽기 지침과 같은 방식). 변경 내용이 없는 요청의 지침 텍스트·계약·공통 규칙은 변경 내용 때문에 달라지지 않는다.
 
 ### 인용과 검증
 
@@ -920,8 +920,8 @@ PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후�
 
 ### 우선순위와 한계
 
-- 검토 우선순위의 첫 단계(변경 파일 먼저)는 이전부터 있다([검토 우선순위](#검토-우선순위), `TestPullRequestChangedFilesFirst`). 변경 줄이 있는 파일을 모드만 바뀐 파일보다 먼저 두는 순서와, 변경 파일 다음에 Go 호출자·피호출자를 두는 단계는 추가하지 않았다. 검증의 Go 호출자 확장은 이전과 같다.
-- 변경 내용은 controller가 작업에 `change_context`를 실을 때만 계산·전송한다. 이전 controller는 검토 기록을 엄격하게 읽으므로, 이 표시가 없는 작업은 이전과 같은 기록을 만든다. merge base 쪽 검사도 같다. 작업에 `removed_scan`이 없으면(검사 기록을 읽지 못하는 controller) 노드는 검사하지 않고 지운 줄을 하나도 보내지 않으며, 이유 없는 `removed_lines_withheld`만 남긴다.
+- 검토 우선순위의 첫 단계(변경 파일 먼저)가 PR 실행에 적용된다([검토 우선순위](#검토-우선순위), `TestPullRequestChangedFilesFirst`). 변경 줄이 있는 파일을 모드만 바뀐 파일보다 먼저 두는 순서와, 변경 파일 다음에 Go 호출자·피호출자를 두는 단계는 두지 않는다. 검증의 Go 호출자 확장은 PR 실행에서도 같은 규칙이다.
+- 변경 내용은 controller가 작업에 `change_context`를 실을 때만 계산·전송한다. 이전 controller는 검토 기록을 엄격하게 읽으므로, 이 표시가 없는 작업은 변경 내용 항목이 없는 기록을 만든다. merge base 쪽 검사도 같다. 작업에 `removed_scan`이 없으면(검사 기록을 읽지 못하는 controller) 노드는 검사하지 않고 지운 줄을 하나도 보내지 않으며, 이유 없는 `removed_lines_withheld`만 남긴다.
 - gitleaks가 없는 노드에서는 PR의 지운 줄이 모델에 가지 않는다(`base_not_scanned`, 이유 `tool_not_configured`). 변경 지도·hunk·설명은 그대로 간다. gitleaks도 모르는 형식의 비밀값은 패턴 검사가 두 번째 층으로 막는다.
 - 지운 줄을 인용한 발견은 합치기(A108)에 참여하지 않는다. 합치면 지운 줄 근거를 옮길 자리가 없기 때문이다.
 - 지운 파일의 줄은 보내지 않는다. 이름이 바뀐 파일의 지운 줄은 이전 경로로 적는다.
@@ -1088,7 +1088,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
     - JavaScript·TypeScript static 메서드는 앵커 파일이나 클래스의 파일에서 새 객체(그 인자 전체가 객체·배열 리터럴이나 `new X(…)`)가 아닌 것에 하는 `Object`·`Reflect`의 `assign`·`defineProperty`·`defineProperties`·`set`·`setPrototypeOf`와 `this`의 이름을 계산한 멤버 쓰기(`this[k] = `. TypeScript의 형식 단언·non-null 단언·괄호를 거친 `this`도 같다: `(this as any)[k] = `, `(<any>this)[k] = `, `this![k] = `)도 막는다. 그 대상이 클래스일 수 있기 때문이다(static 멤버의 `this`는 클래스다).
   - 일반 메서드(`this.m`, `self.m`)는 닫힌 세계에서만 묶는다.
     - 클래스 본문이 그 이름을 메서드로 한 번 선언하고(getter·setter, 필드, decorator가 붙은 메서드, 문자열·computed 키, TypeScript 생성자 매개변수 속성은 메서드가 아니고, 본문 없는 TypeScript overload 서명은 세지 않는다)
-    - 그 언어의 어느 소스도 어느 수신 값을 통해서든 그 이름의 멤버에 쓰지 않고(`x.m = `, `x['m'] = `, 증감, 구조 분해·for 대상, `delete x.m`, `del x.m`, `setattr(x, 'm', …)`·`delattr`·`object.__setattr__(x, 'm', …)`, `Object`·`Reflect`의 `assign`·`defineProperty` 등이 복사하거나 정의하는 그 이름의 키, 속성 사전에 쓰는 그 이름의 키나 keyword(`x.__dict__['m'] = `, `vars(x).update(m=…)`, `x.__dict__ |= {'m': …}`, `x.__dict__ |= dict(m=…)`, `x.__dict__ = {'m': …}`), Python의 인자 셋의 `type()`. 그 이름의 문자열은 값이 그 이름인 문자열 식이다. Python의 한 줄 세 따옴표 문자열, `r`·`u`·필드 없는 `f` 접두사, 이웃한 문자열을 이은 것(`'hel' 'per'`), JavaScript의 치환 없는 템플릿(`` `m` ``), 호출이 아닌 괄호(`('m')`)가 그렇다)
+    - 그 언어의 어느 소스도 어느 수신 값을 통해서든 그 이름의 멤버에 쓰지 않고(`x.m = `, `x['m'] = `, 증감, 구조 분해·for 대상, `delete x.m`, `del x.m`, `setattr(x, 'm', …)`·`delattr`·`object.__setattr__(x, 'm', …)`, `Object`·`Reflect`의 `assign`·`defineProperty` 등이 복사하거나 정의하는 그 이름의 키, 속성 사전에 쓰는 그 이름의 키나 keyword(`x.__dict__['m'] = `, `vars(x).update(m=…)`, `x.__dict__ |= {'m': …}`, `x.__dict__ |= dict(m=…)`, `x.__dict__ = {'m': …}`), Python의 인자가 셋인 `type()` 호출(정의를 따라갈 수 없다). 그 이름의 문자열은 값이 그 이름인 문자열 식이다. Python의 한 줄 세 따옴표 문자열, `r`·`u`·필드 없는 `f` 접두사, 이웃한 문자열을 이은 것(`'hel' 'per'`), JavaScript의 치환 없는 템플릿(`` `m` ``), 호출이 아닌 괄호(`('m')`)가 그렇다)
     - 다른 클래스가 그 이름의 멤버(메서드, 필드, 접근자, 생성자 매개변수 속성, dataclass 필드 같은 주석만 있는 속성)를 선언하지 않고(클래스 머리에 TypeScript 객체 형식이 있어도, `extends Job<{ id: number }>`·`<T extends { id: number }>`·`implements Partial<{ … }>`, 클래스다)
     - 클래스를 고칠 수 있는 코드가 없을 때다.
   - 그런 코드는
@@ -1141,7 +1141,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 비밀 파일 정책이 담지 않은 그 언어의 소스는 내용을 모르므로 그 언어의 모든 확인을 막고(`lead_secret_withheld`), Git LFS 포인터로만 담은 소스도 그렇다(`lead_read_failed`).
   - 스냅샷이 가져오지 않은 것은 닫힌 세계 밖이라 막지 않는다.
     - 가져오지 않은 submodule은 의존성처럼 다른 저장소이고, 따르지 않은 링크가 스냅샷 안을 가리키면 그 대상은 제 경로로 읽으며, 특수 파일은 소스가 아니다.
-    - 그 안의 정의는 보지 못한다(한계).
+    - 가져오지 않은 submodule이나 따르지 않은 링크 뒤의 정의는 보지 못한다(한계).
   - 한도는 단서의 스캔과 따로다.
     - 한 언어의 소스가 64 MiB를 넘거나 한 확인이 토큰으로 나눌 소스(그 이름이나 고치는 코드의 단어가 든 것)가 200개를 넘으면 `lead_scan_limit`이다.
     - 확인마다 정하는 한도이므로 task의 단서마다 답이 따로 구한 것과 같고, task는 단서마다 확인 하나(단서는 셋까지)라서 토큰으로 나누는 소스는 600개 이하다.
@@ -1182,12 +1182,12 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
     - 그런 정의가 하나가 아니거나, 읽지 못한 따옴표 include가 있거나, 닫힌 세계가 답하지 못하면(그 이름이 든 보류 소스나 토큰으로 나누지 못한 소스, 정책이 담지 않은 소스, 한도) 헤더 원형만 보낸다.
     - 모르는 소스에 빌드가 쓰는 정의가 있고 찾은 정의는 시험용 대역일 수 있기 때문이다.
   - C++에서는 이름 찾기가 정의에 묶어도 그 이름의 함수가 inline 이름공간에 있거나, 인자가 있는 호출에서 찾기가 닿지 않는 이름공간이나 클래스의 friend로 선언되어 있으면 인자 의존 찾기가 인자 형식으로 고를 수 있으므로 `lead_ambiguous`다.
-  - 이름의 매크로, `using` 지시자·선언, 클래스 안이나 멤버 함수 안의 호출, C++에서 반환 형식 없이 대문자 이름으로 시작하는 머리 `NAME(…) {`의 본문(시험 매크로 `TEST_F(Fixture, Works)`가 fixture의 멤버 함수로 만들 수 있다) 안의 호출, 이니셜라이저 중괄호와 이름공간 범위 lambda 안의 호출은 묶지 않는다.
+  - 다음은 정의에 묶지 않는다. 그 이름의 매크로, `using` 지시자·선언, 클래스 안이나 멤버 함수 안의 호출, C++에서 반환 형식 없이 대문자 이름으로 시작하는 머리 `NAME(…) {`의 본문(시험 매크로 `TEST_F(Fixture, Works)`가 fixture의 멤버 함수로 만들 수 있다) 안의 호출, 이니셜라이저 중괄호와 이름공간 범위 lambda 안의 호출이다.
   - C++에서 시스템 include가 있으면 C 라이브러리가 선언하는 이름도 묶지 않는다.
   - 템플릿 매개변수 목록 안의 이름(매개변수, 기본 인자)은 선언이 아니다.
   - 이름공간 범위에서 선언 지정자의 함수형 매크로(`API(int) foo(int x)`, `static API(int) CALL(c) foo(…)`처럼 저장 지정자·한정어와 그런 매크로만 앞에 있는 것, 형식 뒤에 있어도 이름이 대문자이고 뒤 이름이 대문자가 아닌 것 `int ATTR(unused) foo(int x)`)는 형식의 일부다.
     - 정의의 매개변수 뒤 매크로(`int f(void) NOTHROW(x)`)는 앞 이름이 대문자가 아니므로 형식이 아니고, 둘 다 대문자인 머리(`int API(x) FOO(int y)`)는 앞 이름의 선언으로 읽으며(한계), K&R 정의도 읽지 않는다(한계).
-    - 거기에는 호출이 올 수 없으므로 그 뒤의 `이름(…)`이 선언하는 함수이고, `{`가 오면 정의, `;`가 오면 원형이다.
+    - 그 매크로 뒤에는 호출이 올 수 없으므로 그 뒤의 `이름(…)`이 선언하는 함수이고, `{`가 오면 정의, `;`가 오면 원형이다.
     - DLL로 빌드하는 C 라이브러리가 공개 API 전체를 이렇게 선언한다.
   - 이름을 괄호 안에 둔 매크로(`MACRO(foo, int)`)와 괄호로 감싼 이름(`(foo)(int x)`)은 읽지 않는다.
   - 원형의 숫자 기본 인자(`int level = 0`)는 그 원형을 선언에서 빼지 않는다.
@@ -1253,11 +1253,11 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 찾은 단서가 없으면 `no_leads_resolved`
   - 상한이 입장을 허락하지 않으면 `leads_not_admitted`
   - 상한이 slot 조사를 막았으면 `leads_slot_not_run`
-  - 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`이다.
+  - 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`
   - 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`).
   - `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`).
   - 나머지 다섯은 읽을 것이 없었으므로 그 목록에서 빠진다.
-  - 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`다.
+  - 이 여섯 밖에도 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`로 끝난다(모두 `skipped_policy`).
   - 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
 - 상한에서 후속 조사가 가장 먼저 빠진다. 자기 호출 두 번 뒤에도 계획 순서에서 뒤에 오는 기존 일 전부의 최악이 남을 때만 입장한다(`leadsCallLimit`). 남겨 두는 호출은 각 task의 호출 상한이다. 자기 verify 3회, 전체 조사에 계약 probe가 있으면 `review.contract` 2회, 줄이 계획된 뒤의 slot마다 조사 3회와 검증 3회, 분류 묶음마다 분류 3회와 검증 3회다. 그래서 뒤 작업이 형식 복구와 재시도를 모두 써도 후속 조사가 그 호출을 가져가지 않는다(`TestLeadFollowupLeavesTheLaterRepairs`).
 - 전체 조사의 후속 조사는 `review.scope`보다 먼저 실행된다. 그래서 줄이 계획될 slot을 `review.scope`와 같은 계산으로 미리 구한다. 입력은 같은 스냅샷, 수락된 조사 기록, 설정한 상한(남은 호출이 아님), 분석기 결과다. 후속 조사 기록은 입력이 아니므로 미리 구한 범위는 저장되는 범위와 `calls_before_slices`만 다르다(`TestOverviewScopeComputedEarlyIsTheScope`). 계산하지 못하면 계획된 slot마다 조사와 검증의 상한을 남긴다. 이 후속 조사는 또 전체 역할 상한 15회 안에서 verify의 3회를 남기므로 `calls_before_slices`와 상한의 최솟값은 바뀌지 않는다.
@@ -1322,7 +1322,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 직접 읽기 스위치를 켜면 조사(`investigate`)와 검증(`verify`) 호출이 플랫폼의 읽기 도구 세 가지로 고정 스냅샷을 직접 읽고 찾는다.
 
-- 끄면(기본) 요청·관리 설정·argv·프롬프트가 이 기능 전과 같다.
+- 끄면(기본) 직접 읽기 때문에 더해지는 요청·관리 설정·argv·프롬프트 항목이 없다.
 - 도구는 플랫폼이 호출 하나 동안만 여는 로컬 서버가 제공하고, 플랫폼이 경로마다 검토 입력과 같은 관문을 먼저 적용하며 보낸 줄마다 근거 ID를 발급한다.
   - 그래서 A76이 막았던 계약(요청 digest, 인용 ID, 노출 기록, 비밀값 선별)이 도구 호출 단위로 유지된다([A85](DECISIONS.md)).
 - 직접 읽기가 결함 발견을 늘린다는 품질 주장은 하지 않는다.
@@ -1371,7 +1371,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 요청은 직접 Anthropic 호출과 같다.
   - effort는 역할이 정했을 때만 보내고, 정하지 않으면 보내지 않아 공급자 기본값(Sonnet 5.5 `high`, Opus 5.5 `medium`)이 적용되며 기록의 effort는 비어 있다.
   - 직접 읽는 호출의 관리 설정 모델은 `tool_call: true`이고, 선언하는 컨텍스트는 relay 요청 한도에 원문 예산과 도구 정의·도구 호출·thinking 블록의 몫 256 KiB를 더한 값이다.
-  - 앞단을 밝히지 않은 relay에서는 모든 호출이 이전처럼 chat completions 경로이고 요청이 같다.
+  - 앞단을 밝히지 않은 relay에서는 모든 호출이 chat completions 경로로 간다.
   - 자체 서빙 모델의 relay(`tool_round_trips: "chat_tools"`, [평가](EVALUATION.md#자체-서빙-모델의-평가와-회귀-실행))도 직접 읽기를 허용하고, 그 호출은 OpenAI 호환 chat completions의 `tool_calls`로 왕복한다(관리 설정 모델의 `tool_call: true`).
   - gpt-* relay와 두 앞단 어느 쪽도 밝히지 않은 relay에서 직접 읽기를 켜면 이유를 밝힌 설정 오류다.
   - 2026-12-02 OpenCode 1.19.6, relay, 가짜 upstream으로 확인했다(`TestLiveExplorationThroughTheRelay`, 유료 호출 없음).
@@ -1474,7 +1474,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 네 스위치는 짝 측정을 위한 비교 후보다([A118](DECISIONS.md)).
 
 - 모두 기본으로 꺼져 있고 서로 독립이다.
-- 끄면 계획·task 키·요청·기록·보고서가 이 기능 전과 같고(기록과 보고서의 팩 판·digest만 다르다), 그것을 `TestRequestsWithoutChangeContextKeepTheirBytes`(예시 기록의 모든 요청 digest)와 회귀 파일럿의 `--compare-dumps`가 확인한다.
+- 끄면 계획·task 키·요청·기록·보고서에 이 장치가 더하는 것이 없고(기록과 보고서에는 팩 판·digest가 남는다), 그것을 `TestRequestsWithoutChangeContextKeepTheirBytes`(예시 기록의 모든 요청 digest)와 회귀 파일럿의 `--compare-dumps`가 확인한다.
 - 이 장치가 발견을 늘린다는 품질 주장은 하지 않는다.
 - 2026-12-05에 네 스위치를 함께 켠 구성을 지금 동작과 봉인 분할에서 짝으로 쟀고, 사전 규칙으로 지금 동작보다 낫다고 보이지 않아 기본값은 꺼짐으로 남는다([A121](DECISIONS.md), [평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)).
 - 스위치는 명시적으로 켜는 설정으로 남는다.
@@ -1814,7 +1814,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 출력 오류 코드는 모두 세 분류 중 하나다([`output_codes.go`](../internal/worker/review/output_codes.go)). 등록하지 않은 코드는 무결성으로 다룬다. 아래 표와 등록이 같은지 `TestOutputCodesMatchTheReviewTable`이 확인하고, 시험이 읽는 모든 기록의 `output_errors`가 등록된 코드인지도 확인한다.
 
-- **무결성.** 플랫폼이 받을 수 없는 내용이다. 요청에 없던 근거·관찰 ID, 보내지 않은 줄, 실행 주장, 넓힌 적용 범위, 플랫폼만 정하는 심각도, 규칙이 요구하는 근거가 없는 판정, 읽을 수 없는 결과가 여기에 든다. 처리는 이전과 같다. 응답을 거부하고 형식 복구 뒤에도 남으면 역할이 실패한다. verify는 그 후보를 격리하고, 선택 항목(강점, 문서 계약 대조)은 그 항목만 뺀다.
+- **무결성.** 플랫폼이 받을 수 없는 내용이다. 요청에 없던 근거·관찰 ID, 보내지 않은 줄, 실행 주장, 넓힌 적용 범위, 플랫폼만 정하는 심각도, 규칙이 요구하는 근거가 없는 판정, 읽을 수 없는 결과가 여기에 든다. 응답을 거부하고 형식 복구 뒤에도 남으면 역할이 실패한다. verify는 그 후보를 격리하고, 선택 항목(강점, 문서 계약 대조)은 그 항목만 뺀다.
 - **형식.** 인용한 발췌는 실제로 보낸 것이거나, 항목 하나가 자기 규칙을 어겼다. 형식 복구를 한 번 요청한다. 복구 뒤에도 남거나 복구를 보낼 수 없으면 플랫폼이 그 항목 안에서 정리하거나 그 항목만 빼고, 한계를 남기고 단계를 유지한다. 항목의 형식 오류로 단계를 잃지 않는다.
 - **복구.** 오류가 아니다. 클라이언트가 받아들인 응답을 읽을 때 답 뒤의 글을 버렸거나 끝 닫는 괄호를 바꿨다는 표지다([출력 검사](#출력-검사)). 받아들인 호출의 `output_errors`에만 남고 거부에도 복구 요청에도 실리지 않는다.
 
@@ -2013,7 +2013,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 운영자가 같은 바이너리를 자기 설정으로 띄우면(`opencode serve` 등) OpenCode 기본값으로 갱신될 수 있다.
     - 목록에 없는 릴리스로 바뀌면 다음 호출부터 `opencode_version_untested`가 남는다.
   - 2.4.5: 이 머신의 OpenCode가 1.19.6에서 2.4.5로 스스로 갱신되자 모든 호출이 `opencode_version_unsupported`로 끝났다(2.x의 `--version` 답이 `opencode v2.4.5`라서).
-    - 어댑터는 이제 두 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)).
+    - 어댑터는 두 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)).
     - 2026-12-05 두 판의 사본(1.19.6 sha256 `aab0a58c…`, 2.4.5 sha256 `2447043d…`)과 가짜 upstream으로 계약 항목을 다시 확인했다(유료 호출 없음).
     - 그 뒤 2026-12-06 소유자 예산의 실모델 실행이 이 릴리스를 거쳤고, 합성 회귀 집합 전체(27사례, 기본 검토 설정, 모델 `claude-sonnet-5-5`를 평가 relay의 Messages 앞단으로 호출)에서 모든 사례의 AI 검토가 수행되었다.
     - 모델 호출 59회가 모두 2.4.5로 이루어졌고 58회는 첫 답이 수락되었다. 1회는 검증 답이 내용 검사(`evidence_id_duplicate`)에서 거부되어 재시도 답이 수락되었다. 어댑터나 전송 때문에 실패한 호출은 없었다. 그 근거로 목록에 넣었다.
@@ -2121,8 +2121,8 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
   - Messages 앞단 relay는 이어 쓰기 요청을 예약 전에 `conversation_unattributed`로 거절해 1개만 쓰고, 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`, 2026-12-05).
   - 상한 정지한 호출의 usage는 출력이 끝낸 모든 단계의 토큰 합이다(2.x는 최대 3단계, 1.x는 상한에 걸린 단계 하나).
     - 이어 쓴 글은 답으로 받지 않는다.
-  - 전에는 상한 정지한 호출에 usage가 없었으므로 1.x에서도 그 호출의 기록에 토큰이 새로 실린다.
-    - 1.x의 요청은 바뀌지 않는다(`TestCapStopRecordsTheBilledTokens`).
+  - 상한 정지한 호출의 기록에는 1.x에서도 토큰이 실린다.
+    - 이 기록 때문에 1.x의 요청이 달라지지 않는다(`TestCapStopRecordsTheBilledTokens`).
   - `scripts/quality_eval.py`의 계획 상한(`upper.ledger_microusd`·`upper.requests`)은 2.x 실행 파일이면 3을 곱한다(`cap_continuations: 2`, `--version`으로 정하고 답을 읽지 못해도 2.x로 본다).
   - 상한을 정하지 않은 호출의 상한은 1.x의 32,000에서 Anthropic 128,000, OpenAI 없음으로 바뀐다.
     - CODEYE의 검토 호출은 늘 상한을 선언하므로(기본 16,384, `xhigh`·`max`는 64,000) 이 기본값이 쓰이는 것은 상한을 실을 수 없을 때뿐이다.
@@ -2203,7 +2203,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 | `capabilities.tools`, `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `env` | 읽지 않음 | 없음. 도구는 직접 읽기를 켠 조사·검증 호출이 플랫폼의 도구 세 가지를 받을 때만 모델이 선언한다(A125). 그 밖에는 끔 | 없음 |
 | `canonical`, 비어 있지 않은 `body`, `tls` 등 그 밖의 `settings` 키, 모델 `settings`, `type`이 `chat`이 아닌 것, `disabled: true` | 지원하지 않음 | 그 항목은 모델로 고를 수 없음(`opencode_config_invalid`) | 같음 |
 
-- 1.x 형식 파일은 두 실행 파일 모두에서 전과 같은 요청이다(`profile_pin_test`의 바이트 고정 프로필). 새 경로는 2.x 형식 항목에 호환 설정이 있고 실행 파일이 2.x일 때뿐이며, 그때만 관리 설정이 `provider` 대신 `providers`를 쓴다. 키 파일·`auth.json`·relay의 요청, argv, 환경은 바뀌지 않았다.
+- 1.x 형식 파일은 두 실행 파일 모두에서 고정된 요청을 만든다(`profile_pin_test`의 바이트 고정 프로필). 새 경로는 2.x 형식 항목에 호환 설정이 있고 실행 파일이 2.x일 때뿐이며, 그때만 관리 설정이 `provider` 대신 `providers`를 쓴다. 키 파일·`auth.json`·relay의 요청, argv, 환경은 이 경로의 영향을 받지 않는다.
 - 2.x 형식 파일을 1.19.6에 주면 `maxTokensField: max_tokens`, `streamUsage`, `reasoningField`만 있는 항목은 호출한다(1.x가 그 요청을 손으로 옮긴 것과 같다). 그 밖의 호환 설정이 있으면 요청 없이 `model_compatibility_unsupported`로 끝난다. 실행 파일 버전은 `--version`을 부른 뒤에야 알 수 있어 이 판정은 그 뒤에 한다.
 - 2.x 형식과 1.x 형식에 같은 ID가 있으면 2.x 항목을 쓴다. 파일 참조(`{file:…}`)가 `settings.apiKey`와 머리글에 있으면 소스 보호 대상이고, 지원하지 않는 항목이어도 같다(`PinNativeConfig`는 항목 순서와 관계없이 같은 결과를 낸다).
 - 모델 이름은 `공급자/모델`이고 전체가 160자까지다.
@@ -2217,7 +2217,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 공백이 있는 모델의 호출 기록이 검증을 통과해야 검토가 끝난다(`TestRegisteredModelNameCompletesReview`).
     - 기록이 자체 검증을 통과하지 못해 남지 않으면 그 단계는 `review_record_invalid`로 실패한다.
     - 파일을 쓰지 못한 `review_record_failed`와 다르다.
-- 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`을 쓴다(이전에는 `#` 때문에 거절했다). 기본 `model`은 모델 목록과 같은 파일 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)로 읽는다. 그 파일이 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다.
+- 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`을 쓴다. 기본 `model`은 모델 목록과 같은 파일 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)로 읽는다. 그 파일이 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다.
 - provider ID가 `ollama`·`lmstudio`·`vllm`인 항목은 2.4.5가 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 시험은 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 그 포트를 지켜보고(쓰이는 포트는 그 부분을 건너뛴다) 호출 프로세스에서 온 연결이 관찰되지 않았으며 호출은 끝났다. 연결의 주체는 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결이 0이라는 증명이 아니라 최선의 관찰 근거다. 1.19.6은 이 요청이 없다(`TestLiveSelectedLocalDiscoveryProvider`).
 - 요청의 일치. 2.4.5가 같은 파일로 보내는 요청과 CODEYE가 보내는 요청을 같은 loopback 가짜 upstream에서 비교했다(`TestLiveRegisteredModelFromTwoPointXFile`). 경로, 인증 머리글, 모델, 출력 상한의 필드 이름과 값(8192), `stream_options` 유무가 `max_tokens`+사용량, `max_tokens`, `max_completion_tokens` 세 경우 모두 같았다. 1.19.6은 손으로 옮긴 형식과 같은 요청을 보냈고 `max_completion_tokens`는 요청 없이 거절했다.
 - 잠금(직접 읽기를 끈 호출). 같은 파일에 `mcp`, `lsp`, 플러그인, 권한 allow, `capabilities.tools: true`를 넣어도 두 실행 파일 모두 도구가 0개 광고되고 요청한 도구는 `policy_blocked`이며 MCP 표식과 주소에 닿지 않았다(`TestLiveRequestedToolIsNotRunWithRegisteredModelFile`).
@@ -2235,7 +2235,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 파일의 `mcp`·권한·`tools`·`capabilities.tools`는 이 호출에서도 읽지 않는다.
     - 관리 설정 만들기는 파일을 고치지 않고 읽기만 한다.
     - 파일에 MCP 서버(프로세스를 띄우는 것과 주소)·플러그인·모든 도구 허용 권한이 있어도 모든 요청이 도구 세 개만 광고하고, 그 MCP 서버는 시작하지 않으며 주소는 요청을 받지 않는다.
-    - 직접 읽지 않는 호출의 요청은 이전과 같다(`TestSwitchOffCallsUnchanged`가 두 판·두 형식·세 패키지에서 이 기능 전 코드의 digest와 맞춘다).
+    - 직접 읽지 않는 호출의 요청은 고정된 digest와 같다(`TestSwitchOffCallsUnchanged`가 두 판·두 형식·세 패키지에서 맞춘다).
   - **선언하는 컨텍스트.** 파일이 `limit.context`를 선언했으면 그 값이 그대로 가고 탐색 예산을 더하지 않는다. OpenCode는 한 단계의 사용량이 컨텍스트에서 출력 상한을 뺀 값에 닿으면 대화를 압축하므로 컨텍스트가 작은 모델은 긴 탐색 중에 압축될 수 있다(확인하지 않았다).
   - **도구 호출이 되지 않는 모델.** 자체 서빙 모델은 도구 호출을 못 하거나 틀리게 하는 일이 있다. 막지 않고 알린다.
     - 직접 읽기를 켜고 연결 확인(`codeye model probe`, `codeye up`의 시작 확인)을 하면 평범한 요청 뒤에 도구 왕복 호출을 한 번 더 한다.
@@ -2346,7 +2346,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 2026-12-03 가짜 upstream에 보낸 요청으로 확인했다(Anthropic Messages의 `max_tokens`, OpenAI Responses의 `max_output_tokens`, 유료 호출 없음): 변수 없이 48,000 선언 → 32,000, 변수 48,000과 48,000 선언 → 48,000, 변수 64,000과 64,000 선언 → 64,000, 변수 64,000과 16,384 선언 → 16,384, 선언 없이 변수 48,000 → 48,000.
     - 마지막 경우 때문에 이 변수는 모든 호출에 둘 수 없다(선언하지 않은 호출의 요청이 바뀐다).
   - 관리 환경은 호출이 32,000보다 큰 상한을 선언할 때만 그 호출의 환경에 이 변수를 선언값으로 넣는다(`executor.DeclaredOutputCap`).
-    - 그래서 32,000 이하를 선언하거나 아무것도 선언하지 않은 호출의 환경·설정·argv는 이전과 바이트 단위로 같고(`TestProfilesWithoutRoleSettingsUnchanged`의 digest 그대로, `TestOutputTokenMaxOnlyAboveDefault`. 상한을 선언한 직접 읽는 키 파일 호출의 문맥 한도만 아래 출력 상한의 탐색 몫만큼 크다), 선언한 상한은 48,000·64,000에서도 그대로 요청에 실린다(`TestLiveOutputCapReachesTheUpstream`: Anthropic·OpenAI 키, relay의 chat completions와 Messages 앞단).
+    - 그래서 32,000 이하를 선언하거나 아무것도 선언하지 않은 호출의 환경·설정·argv에는 이 변수가 더해지지 않아 고정된 digest 그대로이고(`TestProfilesWithoutRoleSettingsUnchanged`, `TestOutputTokenMaxOnlyAboveDefault`. 상한을 선언한 직접 읽는 키 파일 호출의 문맥 한도만 아래 출력 상한의 탐색 몫만큼 크다), 선언한 상한은 48,000·64,000에서도 그대로 요청에 실린다(`TestLiveOutputCapReachesTheUpstream`: Anthropic·OpenAI 키, relay의 chat completions와 Messages 앞단).
   - 운영자 OpenCode 설정 파일이 모델에 정한 `limit.output`은 운영자의 값이라 이 변수를 넣지 않는다.
   - 32,000보다 커도 역할 `output_tokens`를 주지 않으면 지금처럼 32,000이 나간다.
   - OpenCode 2.4.5에는 이 최대값과 변수가 없다.
@@ -2379,7 +2379,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
   - 역할이 정하지 않으면 모델의 제한시간이고, 호출이 선언한 출력 상한이 32,000을 넘으면 600초 × 상한 ÷ 32,000(올림)과 모델의 제한시간 중 긴 값이며 1,800초를 넘지 않는다(`CallTimeout`: 48,000이면 900초, 64,000이면 1,200초, 65,536이면 1,229초).
     - 측정한 출력 속도(초당 약 136 토큰)로 64,000 토큰은 약 8분이므로 1,200초는 입력 처리와 변동을 덮는 여유이고, 측정한 지연이 아니라 끊지 않기 위한 상한이다.
   - relay는 답을 다 모은 뒤 한 번에 보내므로 `headerTimeout`·`chunkTimeout`도 같은 값을 따른다.
-  - 32,000 이하를 선언하거나 선언하지 않은 호출의 제한시간은 이전과 같다.
+  - 32,000 이하를 선언하거나 선언하지 않은 호출의 제한시간은 이 규칙으로 늘지 않고 `--model-timeout`이나 제품 기본(600초)이다.
   - 평가 relay를 쓸 때는 relay의 `--upstream-deadline`을 모든 역할의 실효 제한시간(역할의 `timeout_seconds`, 없으면 위 규칙의 값)과 같게 둔다.
     - 한 역할만 32,000을 넘는 상한이면 역할마다 제한시간이 달라지므로 `--model-timeout`(모든 역할)을 그 긴 값으로 주어 맞춘다.
     - 평가 runner는 다른 값을 거절하며 맞출 값을 알린다.
