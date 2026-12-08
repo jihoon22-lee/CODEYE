@@ -66,6 +66,40 @@ func TestSettleJobReportsMemberStillPresentAtBound(t *testing.T) {
 	}
 }
 
+// A reading that was taken before the bound but returned after it (the
+// goroutine stalled) must not decide the outcome: the Job is read once more,
+// and a member that is gone by then was not left behind.
+func TestSettleJobDoesNotReportAStaleReading(t *testing.T) {
+	const bound = 40 * time.Millisecond
+	n := 0
+	read := func() (jobVerdict, error) {
+		n++
+		if n == 1 {
+			v := jobOthers
+			time.Sleep(3 * bound) // the stall: the reading is old when it returns
+			return v, nil
+		}
+		return jobEmpty, nil
+	}
+	v, err := settleJob(read, bound, time.Millisecond)
+	if err != nil || v != jobEmpty || n != 2 {
+		t.Fatalf("verdict=%s err=%v reads=%d", v, err, n)
+	}
+}
+
+// A member that is still there on a reading that began after the bound is
+// reported, however the earlier readings were spaced.
+func TestSettleJobReportsMemberOnTheReadingAfterTheBound(t *testing.T) {
+	const bound = 40 * time.Millisecond
+	begin := time.Now()
+	var last time.Time
+	read := func() (jobVerdict, error) { last = time.Now(); return jobOthers, nil }
+	v, err := settleJob(read, bound, 5*time.Millisecond)
+	if err != nil || v != jobOthers || last.Sub(begin) < bound {
+		t.Fatalf("verdict=%s err=%v last reading at %s", v, err, last.Sub(begin))
+	}
+}
+
 func TestSettleJobStopsOnReadError(t *testing.T) {
 	boom := errors.New("query failed")
 	n := 0

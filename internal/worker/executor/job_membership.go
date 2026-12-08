@@ -73,15 +73,20 @@ func classifyJob(r jobReading, mainPID int) jobVerdict {
 // settleJob reads the Job until a reading is jobEmpty or bound has passed
 // and returns the verdict of the last reading. A member that is still there
 // when the bound ends is reported; one that disappears earlier was not left
-// behind. A read error ends the wait at once.
+// behind. The reported reading is one that began at or after the bound: a
+// reading taken early and returned late (the goroutine was descheduled inside
+// or right after the query) says nothing about the Job at the end of the
+// bound, so it is read again instead of being reported. A read error ends the
+// wait at once.
 func settleJob(read func() (jobVerdict, error), bound, interval time.Duration) (jobVerdict, error) {
 	deadline := time.Now().Add(bound)
 	for {
+		began := time.Now()
 		v, err := read()
 		if err != nil || v == jobEmpty {
 			return v, err
 		}
-		if !time.Now().Before(deadline) {
+		if !began.Before(deadline) {
 			return v, nil
 		}
 		time.Sleep(min(interval, max(time.Until(deadline), 0)))
