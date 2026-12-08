@@ -184,12 +184,29 @@
 - **CODEYE 데이터 폴더**(state 디렉터리가 있는 controller): 프로젝트 폴더가 상태 디렉터리나 백업 디렉터리를 품거나 그 안에 있으면, `local_path`든 root와 상대 경로든 symlink를 푼 뒤 422 `FOLDER_HOLDS_CODEYE_DATA`다. `message`는 문제의 두 폴더를 적고 프로젝트가 든 하위 폴더를 고르라고 안내한다. 노드도 소스를 확보하기 전에 같은 검사를 하고 실패 사유는 `source_holds_codeye_data`다.
 - `open_existing`(기본 `local_path`는 true, `source`는 false)이 true이고, 요청자가 같은 root와 경로 또는 같은 provider와 저장소 주소(대소문자, 끝의 `/`·`.git` 무시)의 프로젝트를 소유하면 200과 그 프로젝트를 준다. 웹의 첫 화면은 둘 다 true로 보낸다. 두 사용자가 같은 소스로 등록하면 각자 자기 프로젝트를 소유한다.
 - **git 소스**: 승인된 provider와 `https://<provider host>/<owner>/<repo>[.git]`. 브랜치는 선택이며 `git check-ref-format`의 부분집합을 만족해야 한다. 비우면 소스를 확보할 때마다 저장소의 기본 브랜치(`git ls-remote --symref … HEAD`)를 쓰고 보고서 입력에 그 브랜치와 커밋을 남긴다. ssh·scp·`git://`는 422 `SOURCE_UNSUPPORTED`다. 등록된 호스트의 플랫폼 GitHub 계정으로 비공개 저장소를 읽는다. 인증 실패는 `source_auth_required`, 연결 실패는 `source_unreachable`이다.
-- **analysis**: `{send_source_to_model, run_build_scripts, fetch_dependencies?, comment_on_pull_request?, omit_comment_report_link?, inline_comment_limit?, ignore_repository_settings?}`(OpenAPI `AnalysisChoices`). 앞의 둘은 있어야 한다(아니면 422 `VALIDATION_FAILED`). 분석 선택 필드의 객체가 아니면(JSON이 아님, 다른 타입, 모르는 필드, 필드 값의 타입이 다름) 다른 요청 본문처럼 400 `INVALID_REQUEST`다. 뒤의 넷은 pull request 댓글과 저장소 설정 파일의 선택이다([pull request run](#pull-request-run)). 없으면 소스 종류의 기본값이다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `send_source_to_model: true`, `run_build_scripts: false`다. `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다. 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다. `--project-analysis-policy`로 띄운 노드(`codeye up`이 띄운다)는 로컬·Git 모두 이 선택과, 배정의 `offered`(관리자가 아닌 사람이 시작한 run에 관리자 스위치가 허용한 것)를 함께 따른다. 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다. `PUT /projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다. 이 요청은 분석 선택 전체를 교체하므로 보내지 않은 선택 필드는 기본값으로 돌아간다.
+- **analysis**: `{send_source_to_model, run_build_scripts, fetch_dependencies?, comment_on_pull_request?, omit_comment_report_link?, inline_comment_limit?, ignore_repository_settings?}`(OpenAPI `AnalysisChoices`).
+  - 앞의 둘은 있어야 한다(아니면 422 `VALIDATION_FAILED`).
+  - 분석 선택 필드의 객체가 아니면(JSON이 아님, 다른 타입, 모르는 필드, 필드 값의 타입이 다름) 다른 요청 본문처럼 400 `INVALID_REQUEST`다.
+  - 뒤의 넷은 pull request 댓글과 저장소 설정 파일의 선택이다([pull request run](#pull-request-run)).
+  - 없으면 소스 종류의 기본값이다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `send_source_to_model: true`, `run_build_scripts: false`다.
+  - `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다.
+  - 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+  - 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다.
+  - `--project-analysis-policy`로 띄운 노드(`codeye up`이 띄운다)는 로컬·Git 모두 이 선택과, 배정의 `offered`(관리자가 아닌 사람이 시작한 run에 관리자 스위치가 허용한 것)를 함께 따른다.
+  - 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다.
+  - `PUT /projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다.
+  - 이 요청은 분석 선택 전체를 교체하므로 보내지 않은 선택 필드는 기본값으로 돌아간다.
 - 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"description"?}`이다.
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
-- Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다. attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만). `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다. `attempt` 범위는 늘 `cold`·0이다. `reason`은 `attempt` 범위에만 있고 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 이유다(`cache_area_full`, `disk_space_low`, `lock_unavailable`, `discard_pending`, `unavailable`). `discarded: true`는 `project` 범위에만 있고 그 task가 실패해 캐시를 다음 사용 전에 비우게 했다는 뜻이다. 노드 경로는 담지 않는다. 보고서는 쓰지 않는다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105).
+- Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
+  - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).
+  - `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다.
+  - `attempt` 범위는 늘 `cold`·0이다.
+  - `reason`은 `attempt` 범위에만 있고 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 이유다(`cache_area_full`, `disk_space_low`, `lock_unavailable`, `discard_pending`, `unavailable`).
+  - `discarded: true`는 `project` 범위에만 있고 그 task가 실패해 캐시를 다음 사용 전에 비우게 했다는 뜻이다.
+  - 노드 경로는 담지 않는다. 보고서는 쓰지 않는다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105).
 - 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. `capability_gaps`는 `source_access_unverified`(항상), `execution_unavailable`(철회되지 않은 등록 노드가 없음), `report_unavailable`(게시된 보고서가 없음)이다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다.
 
 ## 프로젝트 관리
@@ -207,12 +224,40 @@
 | `POST /project-deletions/{id}/retry` | 소유자·요청한 사람·관리자 | — | 200 `ProjectDeletion`. `failed`만 받고 그 밖은 409 `CONFLICT` |
 
 - 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
-- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다. 입력이 같아 생략된 `skipped` run에만 `basis_run_id`(보고서가 그대로 유효한 run)가 있고, 그 run은 스냅샷·보고서가 없다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
-- **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다. 보관한 프로젝트는 기본 목록(`archived=false`)에서 빠지고 `?archived=true`에 나온다. 새 run(직접 요청, 다시 시도, pull request run, GitHub 웹훅)은 409 `PROJECT_ARCHIVED`이고, 웹훅 배달은 재시도하지 않는 `project_archived`로 기록된다. 예약 occurrence는 run을 만들지 않고 `skipped`(`project_archived`)로 남는다. 예약을 새로 만들거나 꺼진 예약을 켜는 요청도 409 `PROJECT_ARCHIVED`다(끄기·삭제·다른 변경은 받는다). 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다. 같은 `Idempotency-Key`로 보관 전에 만든 run을 다시 물으면 그 run을 준다. 보관 전에 받은 run은 취소하지 않고 끝까지 진행한다. 실행·보고서·비교·구성원·감사 기록 읽기와 사람 판정은 그대로다. 감사는 `project.archived`, `project.unarchived`다.
+- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다.
+  - 입력이 같아 생략된 `skipped` run에만 `basis_run_id`(보고서가 그대로 유효한 run)가 있고, 그 run은 스냅샷·보고서가 없다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)).
+  - 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
+- **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다.
+  - 보관한 프로젝트는 기본 목록(`archived=false`)에서 빠지고 `?archived=true`에 나온다.
+  - 새 run(직접 요청, 다시 시도, pull request run, GitHub 웹훅)은 409 `PROJECT_ARCHIVED`이고, 웹훅 배달은 재시도하지 않는 `project_archived`로 기록된다.
+  - 예약 occurrence는 run을 만들지 않고 `skipped`(`project_archived`)로 남는다.
+  - 예약을 새로 만들거나 꺼진 예약을 켜는 요청도 409 `PROJECT_ARCHIVED`다(끄기·삭제·다른 변경은 받는다).
+  - 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다.
+  - 같은 `Idempotency-Key`로 보관 전에 만든 run을 다시 물으면 그 run을 준다.
+  - 보관 전에 받은 run은 취소하지 않고 끝까지 진행한다.
+  - 실행·보고서·비교·구성원·감사 기록 읽기와 사람 판정은 그대로다.
+  - 감사는 `project.archived`, `project.unarchived`다.
 - **이름 바꾸기**: 감사 `project.renamed`(detail `name`, `previous_name`). 설정 revision은 바뀌지 않는다.
-- **삭제**: 영구적이고 되돌릴 수 없다. 요청은 정리 확인을 기다리는 run(`recovery_required`)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바꾸지 않는다(그 run의 정리를 먼저 확인한다). 받아들이면 한 트랜잭션에서 프로젝트에 삭제 표시(`deleted_at`)를 하고, 삭제 작업 행(`project_deletions`)을 만들고, 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾸고(이벤트 payload `reason: project_deleted`), 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다. 응답은 202 `ProjectDeletion`이다. 그 순간부터 프로젝트는 목록·읽기·새 run·예약 회차·웹훅·보고서 게시·pull request 댓글에서 사라지고(모두 404 또는 건너뜀), 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다. 이름은 바로 다시 쓸 수 있다. 같은 요청을 다시 보내면 같은 삭제를 202로 돌려준다.
-- **보존 정리의 `detail`**: 키는 `^[a-z][a-z_]{0,39}$`(40자까지라 `<종류>_<이유>`의 이름은 짧게 짓는다), 32개까지, 값은 0 이상의 수다. 노드는 운영자의 복구 확인과 관련해 `attempts_awaiting_operator`·`attempts_operator_confirmed`(0이 아닐 때만)와 확인으로 풀린 대상 수 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`를 더한다. controller 정리는 `raw_rows`(기준보다 오래된 원시 산출물 행), `marked_rows`·`queued_contents`(`apply`가 표시한 행과 지울 차례에 넣은 내용), `files_kept`(다른 행이 다시 참조하거나 빈 내용이라 남긴 파일)다. 노드 정리는 대상 종류별 수(`snapshot`, `workspace`, `retired_agent`), 남긴 이유(`snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`. 이유는 `in_use`(끝나지 않은 attempt), `awaiting_operator`(정리 확인 없이 끝난 attempt), `unknown`(journal이 모르는 attempt, journal 없음), `unreadable`(읽을 수 없는 디렉터리나 journal)), 디렉터리 훑기가 상한에 닿았음(`scan_cut_short`, `more`와 함께)이다. 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
-- **백그라운드 삭제**: controller가 삭제 작업을 짧은 트랜잭션 단위로 진행한다(`FOR UPDATE SKIP LOCKED`라 controller가 둘이어도 한 작업은 한 곳에서만 돈다. 재시작하면 DB에 남은 단계부터 잇는다). 단계(`phase`)는 `cancelling_runs`(run이 모두 끝나기를 기다림. 노드가 취소를 확인하면 넘어가고, 정리 확인을 기다리는 run이 생기면 `waiting_reason: run_recovery_required`와 `blocking_runs`로 멈춰 운영자의 `codeye run recover`를 기다린다), `collecting_files`(다른 행이 참조하지 않을 수 있는 산출물 내용을 모음), `deleting_rows`(표마다 한 번에 5,000행씩, `step`/`steps`가 지금 표), `removing_files`(다른 프로젝트가 같은 내용을 쓰면 남기고(`files_kept`) 나머지 파일을 지움. 산출물 파일 잠금이 2초 안에 풀리지 않으면 지우지 않고 기다린다. 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정 같은 다른 작업이면 `artifact_files_busy`다), `finishing`(설정 revision과 프로젝트 행을 지우고 감사 `project.deleted`(행위자 `system`, detail `name`, `runs`)를 남김), `done`이다. `state`는 `running`·`failed`·`completed`이고, 행과 파일이 모두 사라진 뒤에만 `completed`다.
+- **삭제**: 영구적이고 되돌릴 수 없다.
+  - 요청은 정리 확인을 기다리는 run(`recovery_required`)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바꾸지 않는다(그 run의 정리를 먼저 확인한다).
+  - 받아들이면 한 트랜잭션에서 프로젝트에 삭제 표시(`deleted_at`)를 하고, 삭제 작업 행(`project_deletions`)을 만들고, 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾸고(이벤트 payload `reason: project_deleted`), 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다. 응답은 202 `ProjectDeletion`이다.
+  - 그 순간부터 프로젝트는 목록·읽기·새 run·예약 회차·웹훅·보고서 게시·pull request 댓글에서 사라지고(모두 404 또는 건너뜀), 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다.
+  - 이름은 바로 다시 쓸 수 있다.
+  - 같은 요청을 다시 보내면 같은 삭제를 202로 돌려준다.
+- **보존 정리의 `detail`**: 키는 `^[a-z][a-z_]{0,39}$`(40자까지라 `<종류>_<이유>`의 이름은 짧게 짓는다), 32개까지, 값은 0 이상의 수다.
+  - 노드는 운영자의 복구 확인과 관련해 `attempts_awaiting_operator`·`attempts_operator_confirmed`(0이 아닐 때만)와 확인으로 풀린 대상 수 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`를 더한다.
+  - controller 정리는 `raw_rows`(기준보다 오래된 원시 산출물 행), `marked_rows`·`queued_contents`(`apply`가 표시한 행과 지울 차례에 넣은 내용), `files_kept`(다른 행이 다시 참조하거나 빈 내용이라 남긴 파일)다.
+  - 노드 정리는 대상 종류별 수(`snapshot`, `workspace`, `retired_agent`), 남긴 이유(`snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`. 이유는 `in_use`(끝나지 않은 attempt), `awaiting_operator`(정리 확인 없이 끝난 attempt), `unknown`(journal이 모르는 attempt, journal 없음), `unreadable`(읽을 수 없는 디렉터리나 journal)), 디렉터리 훑기가 상한에 닿았음(`scan_cut_short`, `more`와 함께)이다.
+  - 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
+- **백그라운드 삭제**: controller가 삭제 작업을 짧은 트랜잭션 단위로 진행한다(`FOR UPDATE SKIP LOCKED`라 controller가 둘이어도 한 작업은 한 곳에서만 돈다. 재시작하면 DB에 남은 단계부터 잇는다).
+  - 단계(`phase`):
+    1. `cancelling_runs`(run이 모두 끝나기를 기다림. 노드가 취소를 확인하면 넘어가고, 정리 확인을 기다리는 run이 생기면 `waiting_reason: run_recovery_required`와 `blocking_runs`로 멈춰 운영자의 `codeye run recover`를 기다린다).
+    2. `collecting_files`(다른 행이 참조하지 않을 수 있는 산출물 내용을 모음).
+    3. `deleting_rows`(표마다 한 번에 5,000행씩, `step`/`steps`가 지금 표).
+    4. `removing_files`(다른 프로젝트가 같은 내용을 쓰면 남기고(`files_kept`) 나머지 파일을 지움. 산출물 파일 잠금이 2초 안에 풀리지 않으면 지우지 않고 기다린다. 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정 같은 다른 작업이면 `artifact_files_busy`다).
+    5. `finishing`(설정 revision과 프로젝트 행을 지우고 감사 `project.deleted`(행위자 `system`, detail `name`, `runs`)를 남김).
+    6. `done`.
+  - `state`는 `running`·`failed`·`completed`이고, 행과 파일이 모두 사라진 뒤에만 `completed`다.
 - **실패와 다시 시도**: 지우지 못한 파일이 남으면 `failed`(`artifact_files_not_removed`), 지우는 동안 새 행이 계속 생겨 행 단계를 10번 다시 시작하면 `rows_keep_appearing`(`conflict_table`이 마지막에 행을 더한 표), DB 오류가 5번 이어지면 `storage_error`, 산출물 저장소가 없으면 `artifact_store_unavailable`이다. 실패한 삭제는 `POST /project-deletions/{id}/retry`가 멈춘 단계부터 다시 시작한다(감사 `project.deletion_retried`, detail `failure`). 실패한 동안에도 프로젝트는 숨겨진 채다. 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
 - 삭제 중에 프로젝트를 가리키는 행을 만드는 쓰기(새 run, 구성원, 판정, 예약 회차, 웹훅 배달, 보고서 게시, 댓글)는 같은 트랜잭션에서 프로젝트 행을 잠그고 삭제 표시를 확인한다. 그래도 새 행이 마지막 단계와 겹치면 외래 키 위반을 받은 단계가 행 단계를 처음부터 다시 한다. 서비스 감사 기록의 그 프로젝트 행은 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 사본은 노드의 [보존 정리](OPERATIONS.md#보존-정리)가 회수한다. 분석한 원본 폴더와 저장소는 건드리지 않는다. 이유는 [결정 기록](DECISIONS.md)의 A98이다.
 - 삭제를 요청한 뒤 그 프로젝트와 run의 모든 경로는 404다. 노드 경로는 run이 끝날 때까지 그대로 받는다.
@@ -253,7 +298,11 @@
 - 그다음 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
 - `recovery_required`가 아닌 run은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 같은 확인을 두 번 보내면 두 번째가 409다.
 - 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없다고 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증할 수 없으면 `unverifiable`(코드)로 보호를 유지하며, 그 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다. 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
-- run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다. 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다. run 화면은 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 같은 규칙이다. 운영자 CLI(`codeye run status`)와 관리자 전용 `GET /admin/retention`(`operator_recoveries_open`, 최근 20개의 `operator_recoveries`)은 늘 노드를 보인다. 확인한 run이 없으면 필드가 없다.
+- run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다.
+  - 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다.
+  - run 화면은 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 같은 규칙이다.
+  - 운영자 CLI(`codeye run status`)와 관리자 전용 `GET /admin/retention`(`operator_recoveries_open`, 최근 20개의 `operator_recoveries`)은 늘 노드를 보인다.
+  - 확인한 run이 없으면 필드가 없다.
 - 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)). 노드가 메시지를 받을 수 없을 때(은퇴한 에이전트 디렉터리, 철회된 노드)나 노드가 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다([운영](OPERATIONS.md#운영자-복구-확인)).
 
 ### pull request run
@@ -267,7 +316,14 @@
 - 결과 댓글을 남기는 run은 변경 줄 위의 조치 항목을 검토 하나의 줄 댓글로도 남긴다. 상한은 프로젝트 `analysis.inline_comment_limit`(정수 0~50, 없으면 10, 0이면 끔, 10이 아닐 때만 저장)이고 게시·재시도 때의 현재 값을 쓴다. 범위 밖 값은 422 `VALIDATION_FAILED`다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
 - idempotency 비교는 보낸 body로만 한다. 같은 키의 반복은 GitHub에 다시 묻지 않고 같은 run을 준다. 새 push 뒤의 새 분석은 새 키(새 run)다.
 - 거절: viewer는 GitHub에 묻기 전에 403이다. 승인된 GitHub API를 사용할 수 없는 프로젝트(Git 저장소가 아님, 승인되지 않았거나 오프라인 정책이 막는 호스트)는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
-- `GET /runs/{id}`의 `pull_request`가 고정한 값과 댓글 상태(`comment.state`: `not_requested`·`waiting_for_report`·`pending`·`posted`·`superseded`·`failed`, `reason`, `url`, `attempts`, `next_attempt_at`, `inline`)다. `inline`은 줄 댓글의 결과 `{state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url}`이고(`state`: `off`·`nothing`·`posted`·`partial`·`skipped`·`failed`·`pending`) 게시 시도가 줄 댓글에 닿기 전에는 `null`이다. 수는 조치 항목인 발견의 수이며 `posted`는 GitHub가 만들었다고 답한 것만 센다. `already_posted`는 이전 run이 이 pull request에 이미 줄 댓글을 단 occurrence다(같은 fingerprint의 조치 항목은 기록된 행과 위치로 짝지어 행 수만큼이 이미 단 것이고, 넘는 것만 새로 단다. 줄이 옮겨졌어도 다시 달지 않는다). 다섯 수(`posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted`)의 합은 조치 항목 수다(`off` 제외). `not_posted`에는 사유가 있다. 다른 run이 보내는 중이면 `being_sent_elsewhere`이고 그것뿐이면 상태는 `skipped`다. 글을 만들 수 없으면 `comment_unavailable`이다. 줄 댓글만 다시 해야 할 때 결과 댓글은 이미 게시되어 `comment.state`는 `pending`, `comment.url`은 게시된 댓글이고 `inline.state`는 `pending`이다. pull request run이 아니면 필드가 없다.
+- `GET /runs/{id}`의 `pull_request`가 고정한 값과 댓글 상태(`comment.state`: `not_requested`·`waiting_for_report`·`pending`·`posted`·`superseded`·`failed`, `reason`, `url`, `attempts`, `next_attempt_at`, `inline`)다.
+  - `inline`은 줄 댓글의 결과 `{state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url}`이고(`state`: `off`·`nothing`·`posted`·`partial`·`skipped`·`failed`·`pending`) 게시 시도가 줄 댓글에 닿기 전에는 `null`이다.
+  - 수는 조치 항목인 발견의 수이며 `posted`는 GitHub가 만들었다고 답한 것만 센다.
+  - `already_posted`는 이전 run이 이 pull request에 이미 줄 댓글을 단 occurrence다(같은 fingerprint의 조치 항목은 기록된 행과 위치로 짝지어 행 수만큼이 이미 단 것이고, 넘는 것만 새로 단다. 줄이 옮겨졌어도 다시 달지 않는다).
+  - 다섯 수(`posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted`)의 합은 조치 항목 수다(`off` 제외).
+  - `not_posted`에는 사유가 있다. 다른 run이 보내는 중이면 `being_sent_elsewhere`이고 그것뿐이면 상태는 `skipped`다. 글을 만들 수 없으면 `comment_unavailable`이다.
+  - 줄 댓글만 다시 해야 할 때 결과 댓글은 이미 게시되어 `comment.state`는 `pending`, `comment.url`은 게시된 댓글이고 `inline.state`는 `pending`이다.
+  - pull request run이 아니면 필드가 없다.
 - `GET /runs/{id}/pull-request-comment[?revision=N]`은 게시할(또는 게시한) 댓글 본문을 렌더링해 `{run_id, report_revision, format:"markdown", body, head_sha, current_head_sha, head_moved, comment}`로 준다. GitHub에 쓰지 않고, 현재 head와 결과 댓글은 대상 호스트의 플랫폼 계정으로 확인하고 게시한다. 게시에 필요한 토큰이 없으면 `failed`, `github_token_missing`이 기록된다. pull request run이 아니면 404 `NOT_A_PULL_REQUEST_RUN`이다.
 - 보고서에는 `pull_request` 절이 생긴다([보고서](REPORT.md#pull-request-보고서)). 결과 댓글 게시는 보고서 게시와 별개라 실패해도 run 상태와 보고서를 바꾸지 않는다.
 
@@ -275,7 +331,18 @@
 
 `POST /github/webhooks/{project_id}`는 `application/json` 본문을 최대 2 MiB 받는다. `X-Hub-Signature-256`으로 원본 바이트의 HMAC을 확인하고, `X-GitHub-Event`와 `X-GitHub-Delivery`를 저장한다. 세션 cookie 대신 서명으로 인증하며 브라우저 Origin은 403이다.
 
-202는 저장된 전달 또는 기존 전달과 같은 재전송을 뜻한다. 같은 ID에 다른 이벤트나 본문은 409, 설정되지 않은 프로젝트는 404, `application/json`이 아닌 본문은 415, 2 MiB 초과는 413, 틀린 서명은 401이다. 본문의 저장소 ID·이름이 설정과 다르면 422 `VALIDATION_FAILED`, `X-GitHub-Delivery`가 UUID 글자(대소문자 무관, 소문자로 저장)가 아니거나 없으면 서명 확인 뒤 저장할 때 422 `VALIDATION_FAILED`, 댓글 명령을 받는 설정에서 `issue_comment`가 왔는데 그 호스트의 플랫폼 GitHub 계정이 설정되지 않았으면 503 `UNAVAILABLE`(재시도 가능)이다. 프로젝트·PR·댓글 작성자 권한을 후속 처리에서 확인한 뒤 분석을 요청한다. 처리 정책과 파일 설정은 [저장소 웹훅](GITHUB.md#저장소-웹훅)에 있다.
+202는 저장된 전달 또는 기존 전달과 같은 재전송을 뜻한다.
+
+- 같은 ID에 다른 이벤트나 본문은 409다.
+- 설정되지 않은 프로젝트는 404다.
+- `application/json`이 아닌 본문은 415다.
+- 2 MiB 초과는 413다.
+- 틀린 서명은 401이다.
+- 본문의 저장소 ID·이름이 설정과 다르면 422 `VALIDATION_FAILED`다.
+- `X-GitHub-Delivery`가 UUID 글자(대소문자 무관, 소문자로 저장)가 아니거나 없으면 서명 확인 뒤 저장할 때 422 `VALIDATION_FAILED`다.
+- 댓글 명령을 받는 설정에서 `issue_comment`가 왔는데 그 호스트의 플랫폼 GitHub 계정이 설정되지 않았으면 503 `UNAVAILABLE`(재시도 가능)이다.
+
+프로젝트·PR·댓글 작성자 권한을 후속 처리에서 확인한 뒤 분석을 요청한다. 처리 정책과 파일 설정은 [저장소 웹훅](GITHUB.md#저장소-웹훅)에 있다.
 
 ### 설치 정보
 
@@ -285,7 +352,16 @@
 - `available`은 `git_url`, `local_path`, `pull_requests`, `model_review`, `build_scripts`, `fetch_dependencies`별 가용 여부와 사유를 담는다. 절대 경로 등록은 해당 경로를 서비스 계정이 실제로 읽을 수 있는지 확인한다.
 - `github_connections`는 호스트별 `enabled`, `host`, `token`(설정 여부), 선택 `account` 및 `reason`이다. 서비스 시작 시 확인한 상태로 토큰 값은 포함하지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 오프라인에서는 설정한 GHES가 `git.hosts`에 표시된다. `readable_folders`는 이전 클라이언트용 필드이며 빈 배열이다.
-- `include=project_languages`를 주면 `project_languages`가 더해진다. 이 사용자가 소유하거나 구성원인 보관되지 않은 프로젝트 가운데 최근 보고서가 새로운 20개의 마지막 게시 보고서에서, 환경 절의 범위 안 모듈과 정적 분석 절의 언어 묶음이 이름 붙인 생태계(`go`, `python`, `javascript`, `java`, `cpp`, `rust` 등)를 정렬해 중복 없이 담는다. 언어 공통 도구 묶음(`any`)과 모델 문장은 읽지 않는다. 보고서가 없으면 빈 배열이고, 관리자 권한만으로는 다른 사람의 프로젝트가 세어지지 않는다. 본문이 8 MiB를 넘거나 해석되지 않는 보고서는 아무 언어도 더하지 않는다. 보고서는 바뀌지 않으므로 한 번 읽은 보고서(run과 리비전)의 언어는 서비스 프로세스가 기억해 다시 읽지 않는다. 보고서를 읽는 비용이 있어 도구 화면만 요청하며, 매개변수가 없으면 필드도 없다. 언어를 읽다 실패하면 `/setup`은 실패하지 않고 이 필드만 빠진다. 다른 `include` 값이나 반복은 400 `INVALID_REQUEST`다. 예시는 [`examples/shared-service.json`](../examples/shared-service.json)의 `setup_member_after`다.
+- `include=project_languages`를 주면 `project_languages`가 더해진다.
+  - 이 사용자가 소유하거나 구성원인 보관되지 않은 프로젝트 가운데 최근 보고서가 새로운 20개의 마지막 게시 보고서에서, 환경 절의 범위 안 모듈과 정적 분석 절의 언어 묶음이 이름 붙인 생태계(`go`, `python`, `javascript`, `java`, `cpp`, `rust` 등)를 정렬해 중복 없이 담는다.
+  - 언어 공통 도구 묶음(`any`)과 모델 문장은 읽지 않는다.
+  - 보고서가 없으면 빈 배열이고, 관리자 권한만으로는 다른 사람의 프로젝트가 세어지지 않는다.
+  - 본문이 8 MiB를 넘거나 해석되지 않는 보고서는 아무 언어도 더하지 않는다.
+  - 보고서는 바뀌지 않으므로 한 번 읽은 보고서(run과 리비전)의 언어는 서비스 프로세스가 기억해 다시 읽지 않는다.
+  - 보고서를 읽는 비용이 있어 도구 화면만 요청하며, 매개변수가 없으면 필드도 없다.
+  - 언어를 읽다 실패하면 `/setup`은 실패하지 않고 이 필드만 빠진다.
+  - 다른 `include` 값이나 반복은 400 `INVALID_REQUEST`다.
+  - 예시는 [`examples/shared-service.json`](../examples/shared-service.json)의 `setup_member_after`다.
 
 ## 실행 조회와 진행
 
@@ -502,7 +578,17 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 **테스트 케이스.** 생성기 19부터 `executions[].test_cases`는 이번 `test.run`에 연결된 `runner`, `counts.{passed,failed,skipped}`를 제공한다. 코드 포함 응답의 선택 필드 `cases`는 최대 128개이며 검증한 위치만 경로·줄을 갖는다. 전체 개수는 표본 길이와 다를 수 있다. 코드 미포함 응답에서는 `cases`를 생략한다. [보고서 스키마](../schemas/report.schema.json)
 
-**문서와 구현 대조.** 기존 미확인 계약의 판정이 바뀌면 비교에 `followup: true`와 새 근거를 싣는다. 결론을 유지하며 추가로 읽은 구현은 `additional_observation`에 둔다. `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다. 테스트 실행 여부는 `coverage.test_status`에서 확인한다. 조사 범위를 벗어나 생략한 항목은 `gaps[]`의 `document_scope_items_omitted`에 기록한다. 형식 복구 뒤에도 검사를 통과하지 못해 뺀 대조는 `gaps[]`의 `contract_comparison_omitted`에 기록하고 그 계약은 미확인으로 둔다. 형식 복구 뒤 뺀 다른 모델 출력 항목도 그 절의 `gaps[]`에 남는다(`document_items_omitted`, `environment_notes_omitted`, `review_candidate_omitted`, `interpretation_items_omitted`). 일부 후보만 판정한 검증은 `coverage.ai_review`의 task 결과 `accepted_incomplete`와 한계 `review_verification_incomplete`로 보인다([AI 검토 상태](REPORT.md#ai-검토-상태)). [연결된 근거 예시](../examples/review/investigate-workflow-reading.json)
+**문서와 구현 대조.** 기존 미확인 계약의 판정이 바뀌면 비교에 `followup: true`와 새 근거를 싣는다.
+
+- 결론을 유지하며 추가로 읽은 구현은 `additional_observation`에 둔다.
+- `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다.
+- 테스트 실행 여부는 `coverage.test_status`에서 확인한다.
+- 조사 범위를 벗어나 생략한 항목은 `gaps[]`의 `document_scope_items_omitted`에 기록한다.
+- 형식 복구 뒤에도 검사를 통과하지 못해 뺀 대조는 `gaps[]`의 `contract_comparison_omitted`에 기록하고 그 계약은 미확인으로 둔다.
+- 형식 복구 뒤 뺀 다른 모델 출력 항목도 그 절의 `gaps[]`에 남는다(`document_items_omitted`, `environment_notes_omitted`, `review_candidate_omitted`, `interpretation_items_omitted`).
+- 일부 후보만 판정한 검증은 `coverage.ai_review`의 task 결과 `accepted_incomplete`와 한계 `review_verification_incomplete`로 보인다([AI 검토 상태](REPORT.md#ai-검토-상태)).
+
+[연결된 근거 예시](../examples/review/investigate-workflow-reading.json)
 
 **발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다. 도구 진단 문맥은 최대 9줄, 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트, 생성기 18의 문서 인용은 최대 40줄·2,000바이트다. 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`(`excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`)를 싣는다. `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
 
@@ -516,7 +602,13 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 권한은 프로젝트 읽기(viewer 포함)다. 비구성원 404, 게시 보고서가 없는 run 404, 기준 run이 다른 프로젝트이거나 없으면 404, 자기 자신을 기준으로 주면 422다.
 - 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`, `baseline`(`run_id`, `revision`, `report_created_at`, `selection`) 또는 null, 비교 결과(`comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`), 판정 오버레이(`findings`, `summary.at_publication`, `summary.current`), `can_review`, `checked_at`(DB 시각)을 담는다.
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
-- 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다. 값은 만든 상태(`created`)의 `finding_issues` 행에서 한 번의 조회로 읽으며 GitHub를 호출하지 않는다. 식별이 없는 발견에는 붙지 않는다. 웹은 이 값으로 접힌 발견 카드와 결과 행에 "이슈 #N" 링크를 보이고 카드마다 따로 요청하지 않는다. 발견의 식별에 이슈가 없으면 그 발견에 합친 발견(`findings[].merged_findings`)의 식별로 만든 첫 이슈를 담는다. 합친 발견이 있으면 항목은 `merged[]`(합친 발견마다 `finding_id`, `fingerprint`, 그 식별의 최신 `review`와 `review_match`, `issue`)도 담는다. 그 검토는 보이기만 하고 이 발견의 `current_disposition`과 `summary`에는 쓰지 않는다([같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기)).
+- 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
+  - 값은 만든 상태(`created`)의 `finding_issues` 행에서 한 번의 조회로 읽으며 GitHub를 호출하지 않는다.
+  - 식별이 없는 발견에는 붙지 않는다.
+  - 웹은 이 값으로 접힌 발견 카드와 결과 행에 "이슈 #N" 링크를 보이고 카드마다 따로 요청하지 않는다.
+  - 발견의 식별에 이슈가 없으면 그 발견에 합친 발견(`findings[].merged_findings`)의 식별로 만든 첫 이슈를 담는다.
+  - 합친 발견이 있으면 항목은 `merged[]`(합친 발견마다 `finding_id`, `fingerprint`, 그 식별의 최신 `review`와 `review_match`, `issue`)도 담는다.
+  - 그 검토는 보이기만 하고 이 발견의 `current_disposition`과 `summary`에는 쓰지 않는다([같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기)).
 
 ### 프로젝트 추세
 
@@ -553,9 +645,39 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /runs/{id}/findings/{fid}/issue[?revision=N&include_code=B]` | 프로젝트 읽기 | `{issue, can_create, unavailable_reason, preview, github_permission}`. 같은 발견 식별에 만든 이슈가 있으면 어느 실행에서 만들었든 `issue`(번호·주소·저장소·만든 사람·시각·만든 실행과 발견)다. 없으면 만들 수 있는지와 이유, 만들 이슈의 제목·본문(`include_code` projection)을 준다. 이슈가 없고 이 사용자가 만들 수 있으면 `github_permission`(`{capability: write_issues, state, reason, token_kind, checked_at}`)이 [권한 확인](GITHUB.md#권한-확인)의 결과다(10초 제한, 30초 재사용). `missing`이면 `can_create: false`와 그 이유, `unknown`·`not_checked`면 만들 수 있는 그대로다. 그 밖에는 null이고 GitHub에 묻지 않는다. |
 | `POST /runs/{id}/findings/{fid}/issue` `{revision, include_code}` | 소유자·manager·runner(viewer 403) | 201 새로 만듦(`created`) 또는 이전 시도의 이슈를 찾아 연결함(`adopted`), 200 이미 있음(`existing`). `Idempotency-Key` 필수. 성공하면 `finding_issue.created` 감사 행. |
 
-**만들 수 없는 이유**(`unavailable_reason`, 그리고 POST 422 `ISSUE_UNAVAILABLE`의 `details.reason`): `issue_not_github_repository`(로컬·NFS 폴더, GitHub API가 없는 호스트), `issue_no_fingerprint`(fp2 식별이 없는 이전 생성기 발견), `github_token_missing`(그 호스트의 플랫폼 인증정보 없음), `issue_role_required`(viewer, GET만), 그리고 GitHub가 답한 `github_unauthorized`(토큰 거부), `issue_write_forbidden`(플랫폼 계정에 이슈 쓰기 권한 없음, 403), `issues_disabled`(저장소의 이슈가 꺼짐: 저장소 정보의 `has_issues=false` 또는 만들기의 410), `repository_archived`, `repository_not_found`, `repository_moved`(저장소 주소가 redirect로 답함: 이름이 바뀌었거나 옮겨짐. redirect는 따라가지 않는다), `issue_rejected`(GitHub가 이슈 자체를 거절함: 검증 실패, 너무 큰 본문 등 그 밖의 4xx). 이 이유들은 다시 보내도 같은 답이라 다시 시도할 수 없다고 답한다. rate limit은 503 `GITHUB_RATE_LIMITED`(`Retry-After`), 연결 실패·시간 초과·알 수 없는 응답은 502 `GITHUB_UNAVAILABLE`이고 둘 다 다시 시도할 수 있다. 다른 요청이 만드는 중이거나, 결과를 모르는 시도 뒤 GitHub가 만들기를 끝낼 시간(45초) 안이면 409 `ISSUE_IN_PROGRESS`다. 만든 이슈의 `include_code`는 실제로 보낸 시도의 선택이다.
+**만들 수 없는 이유**(`unavailable_reason`, 그리고 POST 422 `ISSUE_UNAVAILABLE`의 `details.reason`):
 
-**한 번만 만들기.** 이슈 연결은 `finding_issues`의 프로젝트·fingerprint 행 하나다. 요청은 먼저 이 행을 3분 동안 잡고(`creating`), GitHub 호출을 트랜잭션 밖에서 하고, 만든 이슈의 번호·주소와 감사 행을 한 트랜잭션에 적는다(`created`). 본문 끝의 숨은 표지 `<!-- codeye:finding-issue id=<행 ID> -->`는 그 행의 임의 ID만 담는다. GitHub가 분명히 거절하면 행을 지운다. 단, 이어받은 행은 앞선 시도가 이슈를 만들었을 수 있으므로 어떤 경우에도 지우지 않는다. GitHub에 보내기 전의 일시 실패(연결 실패, rate limit, 플랫폼 계정 이름을 읽지 못함)는 행을 남기고 잡은 시간을 바로 끝낸다. 만들기를 보낸 뒤 결과를 모르면 45초(`findingissue.Settle`) 더 잡아 두어 GitHub가 저장을 끝낼 때까지 다음 요청이 409를 받는다. 다음 요청은 그 행을 이어받아 플랫폼 계정이 그 저장소에 만든 최근 이슈 300개에서 표지를 찾고(작성자가 플랫폼 계정이고 pull request가 아닌 것만), 있으면 새로 만들지 않고 연결한다. 이어받은 행은 앞선 시도가 보낸 실행·리비전·발견·저장소·코드 포함 여부를 그대로 두므로, 연결한 이슈의 기록과 감사 행은 GitHub에 실제로 있는 이슈를 말한다(재시도에서 코드 포함을 바꿔도 마찬가지다). 표지를 찾지 못했을 때만 행을 새 요청의 값으로 바꾼 뒤 만든다. 표지 검색은 검색 색인이 아니라 이슈 목록(`creator=<플랫폼 계정>`)으로 하므로 방금 만든 이슈도 보인다. 브라우저가 응답을 기다리지 않고 떠나도 만들기와 기록은 끝까지 진행한다.
+- `issue_not_github_repository`(로컬·NFS 폴더, GitHub API가 없는 호스트)
+- `issue_no_fingerprint`(fp2 식별이 없는 이전 생성기 발견)
+- `github_token_missing`(그 호스트의 플랫폼 인증정보 없음)
+- `issue_role_required`(viewer, GET만)
+- 그리고 GitHub가 답한 이유:
+  - `github_unauthorized`(토큰 거부)
+  - `issue_write_forbidden`(플랫폼 계정에 이슈 쓰기 권한 없음, 403)
+  - `issues_disabled`(저장소의 이슈가 꺼짐: 저장소 정보의 `has_issues=false` 또는 만들기의 410)
+  - `repository_archived`
+  - `repository_not_found`
+  - `repository_moved`(저장소 주소가 redirect로 답함: 이름이 바뀌었거나 옮겨짐. redirect는 따라가지 않는다)
+  - `issue_rejected`(GitHub가 이슈 자체를 거절함: 검증 실패, 너무 큰 본문 등 그 밖의 4xx).
+
+이 이유들은 다시 보내도 같은 답이라 다시 시도할 수 없다고 답한다.
+
+- rate limit은 503 `GITHUB_RATE_LIMITED`(`Retry-After`), 연결 실패·시간 초과·알 수 없는 응답은 502 `GITHUB_UNAVAILABLE`이고 둘 다 다시 시도할 수 있다.
+- 다른 요청이 만드는 중이거나, 결과를 모르는 시도 뒤 GitHub가 만들기를 끝낼 시간(45초) 안이면 409 `ISSUE_IN_PROGRESS`다.
+- 만든 이슈의 `include_code`는 실제로 보낸 시도의 선택이다.
+
+**한 번만 만들기.** 이슈 연결은 `finding_issues`의 프로젝트·fingerprint 행 하나다.
+
+- 요청은 먼저 이 행을 3분 동안 잡고(`creating`), GitHub 호출을 트랜잭션 밖에서 하고, 만든 이슈의 번호·주소와 감사 행을 한 트랜잭션에 적는다(`created`).
+- 본문 끝의 숨은 표지 `<!-- codeye:finding-issue id=<행 ID> -->`는 그 행의 임의 ID만 담는다.
+- GitHub가 분명히 거절하면 행을 지운다. 단, 이어받은 행은 앞선 시도가 이슈를 만들었을 수 있으므로 어떤 경우에도 지우지 않는다.
+- GitHub에 보내기 전의 일시 실패(연결 실패, rate limit, 플랫폼 계정 이름을 읽지 못함)는 행을 남기고 잡은 시간을 바로 끝낸다.
+- 만들기를 보낸 뒤 결과를 모르면 45초(`findingissue.Settle`) 더 잡아 두어 GitHub가 저장을 끝낼 때까지 다음 요청이 409를 받는다.
+- 다음 요청은 그 행을 이어받아 플랫폼 계정이 그 저장소에 만든 최근 이슈 300개에서 표지를 찾고(작성자가 플랫폼 계정이고 pull request가 아닌 것만), 있으면 새로 만들지 않고 연결한다.
+- 이어받은 행은 앞선 시도가 보낸 실행·리비전·발견·저장소·코드 포함 여부를 그대로 두므로, 연결한 이슈의 기록과 감사 행은 GitHub에 실제로 있는 이슈를 말한다(재시도에서 코드 포함을 바꿔도 마찬가지다).
+- 표지를 찾지 못했을 때만 행을 새 요청의 값으로 바꾼 뒤 만든다.
+- 표지 검색은 검색 색인이 아니라 이슈 목록(`creator=<플랫폼 계정>`)으로 하므로 방금 만든 이슈도 보인다.
+- 브라우저가 응답을 기다리지 않고 떠나도 만들기와 기록은 끝까지 진행한다.
 
 ## 구성원
 
