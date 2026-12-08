@@ -2329,12 +2329,63 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 - 확인하지 않은 종류에는 effort를 넣지 않고 호출한다. 그 단계 기록에 `model_setting_not_applied`를 남기고 호출 기록에는 effort가 없다. 키가 필요 없는 모델은 provider 항목이 없어 출력 상한도 넣지 못하고 같은 한계를 남긴다.
 - 실제 OpenAI·Anthropic API가 각 모델에서 각 effort를 받는지는 유료 호출 없이는 알 수 없어 확인하지 않았다. Claude 모델은 effort를 정하지 않아도 OpenCode가 목록 정보로 `thinking: adaptive`를 보낸다(지금 요청 그대로).
-- **출력 상한.** `output_tokens`는 그 역할 호출의 모델 출력 한도로 선언한다. 키 파일과 OpenCode 설정 파일의 provider에는 `limit.output`과 함께 문맥 한도(요청 바이트 + 16,384 + 출력 상한, 설정 파일에 문맥 한도가 있으면 그 값)를 넣는다. 직접 읽는 호출은 relay Messages 앞단처럼 탐색 바이트 예산과 262,144(도구 정의·호출·생각 몫)를 더한다. OpenCode 1.19.6은 한 회차의 사용량(입력 + 출력 + 캐시)이 선언한 문맥 − 출력 상한에 이르면 대화를 요약해 줄이는데(`compaction`), 이 몫이 없으면 그 문턱이 요청 바이트 + 16,384라서 작은 요청 예산의 직접 읽는 호출이 탐색 중에 요약에 들어간다. 2026-12-03 실제 OpenCode 1.19.6과 가짜 upstream(`--mode expensive`, 회차마다 출력 상한 전체를 쓴 사용량)에서 요청 예산 40,000의 Anthropic 키 `xhigh` 조사 호출은 몫 없이 요약 요청 26번과 회차 52로 탐색 예산을 넘겼고, 몫을 더한 뒤에는 요약 없이 5회차에 끝났다(`TestLiveExploration`의 conversation 하위 시험). 이 문턱은 상한을 직접 정한 직접 읽는 호출에도 같았다: 몫 없이 OpenAI 키 64,000 상한은 요약 26번으로 탐색 예산을 넘겼고, Anthropic 키 32,000 상한은 약 30,000바이트 입력에서 요약 1번 뒤 `model_output_invalid`로 끝났으며, 몫을 더한 뒤에는 둘 다 요약 없이 끝났다. 가짜의 사용량은 회차마다 상한 전체를 쓴 경우라서 이 시험은 문턱이 있다는 근거이고 실제 호출에서 얼마나 자주 닿는지는 재지 않았다. 262,144는 앞단과 같은 상수이고 많은 회차의 생각이 그 몫을 넘는지도 재지 않았다. relay에는 relay 프로필의 출력 한도가 된다. 선언하지 않으면 지금처럼 OpenCode 목록의 값이고 relay는 출력 토큰 예산(`review_output_tokens`)이다. 출력 토큰 예산은 그대로 서술 길이와 후보 수를 정하므로, 역할 출력 상한을 올려도 답의 크기 요구는 커지지 않고 그 차이가 추론의 여유가 된다.
-- **OpenCode의 출력 최대값.** OpenCode 1.19.6은 요청에 `min(선언한 limit.output, 최대값)`을 싣고, 선언이 없으면 최대값을 싣는다. 최대값은 32,000이고 환경변수 `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`(실행 파일의 runtime flag `outputTokenMax`, 양의 정수)가 그 값을 바꾼다. 2026-12-03 가짜 upstream에 보낸 요청으로 확인했다(Anthropic Messages의 `max_tokens`, OpenAI Responses의 `max_output_tokens`, 유료 호출 없음): 변수 없이 48,000 선언 → 32,000, 변수 48,000과 48,000 선언 → 48,000, 변수 64,000과 64,000 선언 → 64,000, 변수 64,000과 16,384 선언 → 16,384, 선언 없이 변수 48,000 → 48,000. 마지막 경우 때문에 이 변수는 모든 호출에 둘 수 없다(선언하지 않은 호출의 요청이 바뀐다). 관리 환경은 호출이 32,000보다 큰 상한을 선언할 때만 그 호출의 환경에 이 변수를 선언값으로 넣는다(`executor.DeclaredOutputCap`). 그래서 32,000 이하를 선언하거나 아무것도 선언하지 않은 호출의 환경·설정·argv는 이전과 바이트 단위로 같고(`TestProfilesWithoutRoleSettingsUnchanged`의 digest 그대로, `TestOutputTokenMaxOnlyAboveDefault`. 상한을 선언한 직접 읽는 키 파일 호출의 문맥 한도만 아래 출력 상한의 탐색 몫만큼 크다), 선언한 상한은 48,000·64,000에서도 그대로 요청에 실린다(`TestLiveOutputCapReachesTheUpstream`: Anthropic·OpenAI 키, relay의 chat completions와 Messages 앞단). 운영자 OpenCode 설정 파일이 모델에 정한 `limit.output`은 운영자의 값이라 이 변수를 넣지 않는다. 32,000보다 커도 역할 `output_tokens`를 주지 않으면 지금처럼 32,000이 나간다. OpenCode 2.4.5에는 이 최대값과 변수가 없다. 선언한 상한은 그대로 나가고(Anthropic 키·relay 확인), 선언하지 않으면 Anthropic은 128,000, OpenAI는 상한 없이 나간다. provider ID가 `openai`인 호출(OpenAI 호환 키 파일 포함)은 선언한 상한도 OpenCode가 지워 보내지 않으므로 그 호출 기록에 `output_cap`이 없고 `model_setting_not_applied`가 남는다([OpenCode 2.x](#opencode-2x)).
+- **출력 상한.** `output_tokens`는 그 역할 호출의 모델 출력 한도로 선언한다.
+  - 키 파일과 OpenCode 설정 파일의 provider에는 `limit.output`과 함께 문맥 한도(요청 바이트 + 16,384 + 출력 상한, 설정 파일에 문맥 한도가 있으면 그 값)를 넣는다.
+  - 직접 읽는 호출은 relay Messages 앞단처럼 탐색 바이트 예산과 262,144(도구 정의·호출·생각 몫)를 더한다.
+  - OpenCode 1.19.6은 한 회차의 사용량(입력 + 출력 + 캐시)이 선언한 문맥 − 출력 상한에 이르면 대화를 요약해 줄이는데(`compaction`), 이 몫이 없으면 그 문턱이 요청 바이트 + 16,384라서 작은 요청 예산의 직접 읽는 호출이 탐색 중에 요약에 들어간다.
+    - 2026-12-03 실제 OpenCode 1.19.6과 가짜 upstream(`--mode expensive`, 회차마다 출력 상한 전체를 쓴 사용량)에서 요청 예산 40,000의 Anthropic 키 `xhigh` 조사 호출은 몫 없이 요약 요청 26번과 회차 52로 탐색 예산을 넘겼고, 몫을 더한 뒤에는 요약 없이 5회차에 끝났다(`TestLiveExploration`의 conversation 하위 시험).
+    - 이 문턱은 상한을 직접 정한 직접 읽는 호출에도 같았다: 몫 없이 OpenAI 키 64,000 상한은 요약 26번으로 탐색 예산을 넘겼고, Anthropic 키 32,000 상한은 약 30,000바이트 입력에서 요약 1번 뒤 `model_output_invalid`로 끝났으며, 몫을 더한 뒤에는 둘 다 요약 없이 끝났다.
+    - 가짜의 사용량은 회차마다 상한 전체를 쓴 경우라서 이 시험은 문턱이 있다는 근거이고 실제 호출에서 얼마나 자주 닿는지는 재지 않았다.
+    - 262,144는 앞단과 같은 상수이고 많은 회차의 생각이 그 몫을 넘는지도 재지 않았다.
+  - relay에는 relay 프로필의 출력 한도가 된다.
+  - 선언하지 않으면 지금처럼 OpenCode 목록의 값이고 relay는 출력 토큰 예산(`review_output_tokens`)이다.
+    - 출력 토큰 예산은 그대로 서술 길이와 후보 수를 정하므로, 역할 출력 상한을 올려도 답의 크기 요구는 커지지 않고 그 차이가 추론의 여유가 된다.
+- **OpenCode의 출력 최대값.** OpenCode 1.19.6은 요청에 `min(선언한 limit.output, 최대값)`을 싣고, 선언이 없으면 최대값을 싣는다.
+  - 최대값은 32,000이고 환경변수 `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`(실행 파일의 runtime flag `outputTokenMax`, 양의 정수)가 그 값을 바꾼다.
+    - 2026-12-03 가짜 upstream에 보낸 요청으로 확인했다(Anthropic Messages의 `max_tokens`, OpenAI Responses의 `max_output_tokens`, 유료 호출 없음): 변수 없이 48,000 선언 → 32,000, 변수 48,000과 48,000 선언 → 48,000, 변수 64,000과 64,000 선언 → 64,000, 변수 64,000과 16,384 선언 → 16,384, 선언 없이 변수 48,000 → 48,000.
+    - 마지막 경우 때문에 이 변수는 모든 호출에 둘 수 없다(선언하지 않은 호출의 요청이 바뀐다).
+  - 관리 환경은 호출이 32,000보다 큰 상한을 선언할 때만 그 호출의 환경에 이 변수를 선언값으로 넣는다(`executor.DeclaredOutputCap`).
+    - 그래서 32,000 이하를 선언하거나 아무것도 선언하지 않은 호출의 환경·설정·argv는 이전과 바이트 단위로 같고(`TestProfilesWithoutRoleSettingsUnchanged`의 digest 그대로, `TestOutputTokenMaxOnlyAboveDefault`. 상한을 선언한 직접 읽는 키 파일 호출의 문맥 한도만 아래 출력 상한의 탐색 몫만큼 크다), 선언한 상한은 48,000·64,000에서도 그대로 요청에 실린다(`TestLiveOutputCapReachesTheUpstream`: Anthropic·OpenAI 키, relay의 chat completions와 Messages 앞단).
+  - 운영자 OpenCode 설정 파일이 모델에 정한 `limit.output`은 운영자의 값이라 이 변수를 넣지 않는다.
+  - 32,000보다 커도 역할 `output_tokens`를 주지 않으면 지금처럼 32,000이 나간다.
+  - OpenCode 2.4.5에는 이 최대값과 변수가 없다.
+    - 선언한 상한은 그대로 나가고(Anthropic 키·relay 확인), 선언하지 않으면 Anthropic은 128,000, OpenAI는 상한 없이 나간다.
+    - provider ID가 `openai`인 호출(OpenAI 호환 키 파일 포함)은 선언한 상한도 OpenCode가 지워 보내지 않으므로 그 호출 기록에 `output_cap`이 없고 `model_setting_not_applied`가 남는다([OpenCode 2.x](#opencode-2x)).
 - **상한의 범위.** 역할 출력 상한은 1,536~65,536이다. 65,536은 출력 토큰 예산(`review_output_tokens`)의 최대이자 평가 relay `--max-output-tokens`의 최대다. 설정한 값, 보내는 값, relay의 예약과 평가 runner의 비용 추정이 같은 값이 된다. Claude Sonnet 5.5·Opus 5.5의 출력 한도(128K)는 이보다 크다. OpenAI 모델의 출력 한도는 확인하지 않았다. 모델 한도보다 큰 값을 주면 공급자가 요청을 거부하고 호출이 실패한다(다른 값으로 바꿔 보내지 않는다).
-- **높은 effort의 기본 상한.** 호출이 실제로 가는 provider 종류가 Anthropic 키 파일(`credential_file`의 `anthropic`, OpenAI 호환 아님)이거나 평가 relay이고(`HighEffortKind`) 모델이 Claude 모델(모델 이름의 마지막 부분이 `claude-`로 시작)일 때, effort `xhigh`·`max`(역할의 값, 없으면 모든 호출의 값)로 가는 검토 호출은 역할의 `output_tokens`가 없으면 64,000을 선언한다(`HighEffortOutputTokens`). relay에서는 출력 토큰 예산이 64,000보다 작을 때만이다. 이 두 종류는 effort를 실제로 Claude 모델에 싣는다. 이름이 아니라 종류로 정하므로, 다른 provider(router)뿐 아니라 provider 이름이 `anthropic`이어도 운영자 OpenCode 설정(`config_file`, 별칭의 `id`가 다른 모델일 수 있다)이나 `openai_compatible` 키 파일(`base_url`의 router)은 effort가 실리는지 모르므로 기본값을 두지 않는다. 운영자 설정의 `limit.output`과 제한시간도 그대로다. 이때 확인 화면이 `output_tokens`를 직접 주라고 알린다. 연결 확인(`codeye model probe`)은 답이 작은 객체 하나이고 기다리는 시간이 시작 화면이 알린 그대로여야 하므로 상한과 제한시간을 바꾸지 않는다. 모델 문서가 이 effort에 `max_tokens` 64,000 이상을 권하기 때문이다. 2026-12-03 실제 API(`claude-sonnet-5-5`, 평가 relay)에서 `xhigh`의 실행 전체·slot `investigate` 호출 7개 중 6개가 출력 32,000 토큰(그중 생각 31,000~32,000, 호출당 약 235초)에서 `stop_reason: max_tokens`로 끝나 `model_output_incomplete`가 되었고, 분석한 사례가 모두 `required_review_incomplete`로 `partial`이었다. 같은 호출이 공급자 기본 effort에서는 13,000~26,000 토큰을 쓰고 끝났다. 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 재지 않았다(다음 측정). 역할이 `output_tokens`를 정하면 그 값을 쓰고, 64,000보다 작으면 `codeye model probe`·`codeye up`의 `model settings:` 줄이 권장값보다 작다고 알린다. 설정을 거부하지는 않는다. OpenAI 모델은 relay가 `xhigh`·`max`를 받지 않고 그 effort의 필요 출력도 확인하지 않아 기본 상한을 바꾸지 않는다. `GET /admin/opencode`는 설정한 값만 싣고 이 기본값과 알림은 싣지 않는다(웹 화면에서는 보이지 않는다).
-- **상한에서 멈춘 호출.** 공급자가 답을 출력 상한에서 멈추면(OpenCode의 완료 사유 `length`. 가짜 upstream `--mode capped`로 Messages의 `stop_reason: max_tokens`와 Responses의 `incomplete_details.reason: max_output_tokens`가 모두 `length`가 됨을 확인했다. OpenCode 1.19.6의 Anthropic 패키지는 문맥 한도 초과 정지 `model_context_window_exceeded`도 `length`로 바꾸므로, 드물게 그 경우도 같은 한계로 남는다) 호출은 이전처럼 `model_output_incomplete`이고 성공으로 세지 않는다. 그 단계 기록에 `model_output_cap_reached`가 남고, 호출 기록의 `output_cap`에 호출이 선언한 상한이, `effort`에 보낸 effort가 남는다(선언한 상한이 없으면 `output_cap`은 없다. 그 호출에 OpenCode 1.19.6은 모델 목록의 출력 한도와 32,000 중 작은 값을 보내는데, 모델 목록 값은 OpenCode 판의 목록이 정하고 CODEYE가 알 수 없어 기록하지 않는다. 보고서 한계 문구가 두 경우를 함께 적는다). 보고서 호출 목록과 Markdown·HTML 호출 줄도 같은 값을 보인다. 다른 이유로 끝나지 않은 답에는 이 한계가 없다. 상한에서 멈춘 호출을 다시 보내지는 않는다(재시도 없음). OpenCode 2.4.5는 `length` 뒤 스스로 이어 쓰기 요청을 두 번 더 보내고 `output-limit` 오류로 끝난다. CODEYE는 이 오류를 같은 상한 정지로 기록하지만 공급자에는 요청 세 개가 간다(비용도 세 번).
-- **제한시간.** `timeout_seconds`는 그 역할 호출의 전체 제한시간이고 OpenCode의 `headerTimeout`·`chunkTimeout`도 따른다. 역할이 정하지 않으면 모델의 제한시간이고, 호출이 선언한 출력 상한이 32,000을 넘으면 600초 × 상한 ÷ 32,000(올림)과 모델의 제한시간 중 긴 값이며 1,800초를 넘지 않는다(`CallTimeout`: 48,000이면 900초, 64,000이면 1,200초, 65,536이면 1,229초). 측정한 출력 속도(초당 약 136 토큰)로 64,000 토큰은 약 8분이므로 1,200초는 입력 처리와 변동을 덮는 여유이고, 측정한 지연이 아니라 끊지 않기 위한 상한이다. relay는 답을 다 모은 뒤 한 번에 보내므로 `headerTimeout`·`chunkTimeout`도 같은 값을 따른다. 32,000 이하를 선언하거나 선언하지 않은 호출의 제한시간은 이전과 같다. 평가 relay를 쓸 때는 relay의 `--upstream-deadline`을 모든 역할의 실효 제한시간(역할의 `timeout_seconds`, 없으면 위 규칙의 값)과 같게 둔다. 한 역할만 32,000을 넘는 상한이면 역할마다 제한시간이 달라지므로 `--model-timeout`(모든 역할)을 그 긴 값으로 주어 맞춘다. 평가 runner는 다른 값을 거절하며 맞출 값을 알린다. relay의 기한이 클라이언트보다 길면 클라이언트가 이미 버린 답을 relay가 계속 기다려 장부에서 비용을 치르고, relay는 한 번에 한 요청만 보내므로 다음 요청도 그만큼 밀린다. 짧으면 클라이언트가 아직 기다리는 느린 높은 effort 호출을 relay가 끊고 예약 전액을 차감한다. relay 기한은 하나이므로 두 경우를 모두 피하는 규칙은 같은 값뿐이다(클라이언트 제한시간은 OpenCode 시작 시간도 포함하므로 relay는 그 몇 초만큼만 더 기다릴 수 있다). 평가 runner는 이 규칙을 시작 전에 검사한다([표본과 예산](EVALUATION.md#표본과-예산)).
+- **높은 effort의 기본 상한.** 호출이 실제로 가는 provider 종류가 Anthropic 키 파일(`credential_file`의 `anthropic`, OpenAI 호환 아님)이거나 평가 relay이고(`HighEffortKind`) 모델이 Claude 모델(모델 이름의 마지막 부분이 `claude-`로 시작)일 때, effort `xhigh`·`max`(역할의 값, 없으면 모든 호출의 값)로 가는 검토 호출은 역할의 `output_tokens`가 없으면 64,000을 선언한다(`HighEffortOutputTokens`).
+  - relay에서는 출력 토큰 예산이 64,000보다 작을 때만이다.
+  - 이 두 종류는 effort를 실제로 Claude 모델에 싣는다.
+  - 이름이 아니라 종류로 정하므로, 다른 provider(router)뿐 아니라 provider 이름이 `anthropic`이어도 운영자 OpenCode 설정(`config_file`, 별칭의 `id`가 다른 모델일 수 있다)이나 `openai_compatible` 키 파일(`base_url`의 router)은 effort가 실리는지 모르므로 기본값을 두지 않는다.
+  - 운영자 설정의 `limit.output`과 제한시간도 그대로다.
+  - 이때 확인 화면이 `output_tokens`를 직접 주라고 알린다.
+  - 연결 확인(`codeye model probe`)은 답이 작은 객체 하나이고 기다리는 시간이 시작 화면이 알린 그대로여야 하므로 상한과 제한시간을 바꾸지 않는다.
+  - 모델 문서가 이 effort에 `max_tokens` 64,000 이상을 권하기 때문이다.
+  - 2026-12-03 실제 API(`claude-sonnet-5-5`, 평가 relay)에서 `xhigh`의 실행 전체·slot `investigate` 호출 7개 중 6개가 출력 32,000 토큰(그중 생각 31,000~32,000, 호출당 약 235초)에서 `stop_reason: max_tokens`로 끝나 `model_output_incomplete`가 되었고, 분석한 사례가 모두 `required_review_incomplete`로 `partial`이었다.
+    - 같은 호출이 공급자 기본 effort에서는 13,000~26,000 토큰을 쓰고 끝났다.
+    - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 재지 않았다(다음 측정).
+  - 역할이 `output_tokens`를 정하면 그 값을 쓰고, 64,000보다 작으면 `codeye model probe`·`codeye up`의 `model settings:` 줄이 권장값보다 작다고 알린다.
+    - 설정을 거부하지는 않는다.
+  - OpenAI 모델은 relay가 `xhigh`·`max`를 받지 않고 그 effort의 필요 출력도 확인하지 않아 기본 상한을 바꾸지 않는다.
+  - `GET /admin/opencode`는 설정한 값만 싣고 이 기본값과 알림은 싣지 않는다(웹 화면에서는 보이지 않는다).
+- **상한에서 멈춘 호출.** 공급자가 답을 출력 상한에서 멈추면(OpenCode의 완료 사유 `length`. 가짜 upstream `--mode capped`로 Messages의 `stop_reason: max_tokens`와 Responses의 `incomplete_details.reason: max_output_tokens`가 모두 `length`가 됨을 확인했다. OpenCode 1.19.6의 Anthropic 패키지는 문맥 한도 초과 정지 `model_context_window_exceeded`도 `length`로 바꾸므로, 드물게 그 경우도 같은 한계로 남는다) 호출은 이전처럼 `model_output_incomplete`이고 성공으로 세지 않는다.
+  - 그 단계 기록에 `model_output_cap_reached`가 남고, 호출 기록의 `output_cap`에 호출이 선언한 상한이, `effort`에 보낸 effort가 남는다(선언한 상한이 없으면 `output_cap`은 없다. 그 호출에 OpenCode 1.19.6은 모델 목록의 출력 한도와 32,000 중 작은 값을 보내는데, 모델 목록 값은 OpenCode 판의 목록이 정하고 CODEYE가 알 수 없어 기록하지 않는다. 보고서 한계 문구가 두 경우를 함께 적는다).
+  - 보고서 호출 목록과 Markdown·HTML 호출 줄도 같은 값을 보인다.
+  - 다른 이유로 끝나지 않은 답에는 이 한계가 없다.
+  - 상한에서 멈춘 호출을 다시 보내지는 않는다(재시도 없음).
+  - OpenCode 2.4.5는 `length` 뒤 스스로 이어 쓰기 요청을 두 번 더 보내고 `output-limit` 오류로 끝난다.
+    - CODEYE는 이 오류를 같은 상한 정지로 기록하지만 공급자에는 요청 세 개가 간다(비용도 세 번).
+- **제한시간.** `timeout_seconds`는 그 역할 호출의 전체 제한시간이고 OpenCode의 `headerTimeout`·`chunkTimeout`도 따른다.
+  - 역할이 정하지 않으면 모델의 제한시간이고, 호출이 선언한 출력 상한이 32,000을 넘으면 600초 × 상한 ÷ 32,000(올림)과 모델의 제한시간 중 긴 값이며 1,800초를 넘지 않는다(`CallTimeout`: 48,000이면 900초, 64,000이면 1,200초, 65,536이면 1,229초).
+    - 측정한 출력 속도(초당 약 136 토큰)로 64,000 토큰은 약 8분이므로 1,200초는 입력 처리와 변동을 덮는 여유이고, 측정한 지연이 아니라 끊지 않기 위한 상한이다.
+  - relay는 답을 다 모은 뒤 한 번에 보내므로 `headerTimeout`·`chunkTimeout`도 같은 값을 따른다.
+  - 32,000 이하를 선언하거나 선언하지 않은 호출의 제한시간은 이전과 같다.
+  - 평가 relay를 쓸 때는 relay의 `--upstream-deadline`을 모든 역할의 실효 제한시간(역할의 `timeout_seconds`, 없으면 위 규칙의 값)과 같게 둔다.
+    - 한 역할만 32,000을 넘는 상한이면 역할마다 제한시간이 달라지므로 `--model-timeout`(모든 역할)을 그 긴 값으로 주어 맞춘다.
+    - 평가 runner는 다른 값을 거절하며 맞출 값을 알린다.
+  - relay의 기한이 클라이언트보다 길면 클라이언트가 이미 버린 답을 relay가 계속 기다려 장부에서 비용을 치르고, relay는 한 번에 한 요청만 보내므로 다음 요청도 그만큼 밀린다.
+    - 짧으면 클라이언트가 아직 기다리는 느린 높은 effort 호출을 relay가 끊고 예약 전액을 차감한다.
+    - relay 기한은 하나이므로 두 경우를 모두 피하는 규칙은 같은 값뿐이다(클라이언트 제한시간은 OpenCode 시작 시간도 포함하므로 relay는 그 몇 초만큼만 더 기다릴 수 있다).
+  - 평가 runner는 이 규칙을 시작 전에 검사한다([표본과 예산](EVALUATION.md#표본과-예산)).
 - **기록.** 호출 기록(`calls[]`)과 보고서의 `review_calls[]`는 실제로 보낸 effort를 `effort`에 싣는다. 보내지 않은 호출과 이 필드가 없던 기록에는 없다. 모델은 지금처럼 `model`에 역할의 모델이 남는다. 이 필드를 받는 decoder와 같은 보고서 생성기(builder 26)가 쓴다. 이전 생성기는 이 필드가 있는 기록을 받지 않았으므로 같은 입력에서 다른 보고서가 나오지 않는다.
 - **확인 화면.** `codeye model probe`와 `codeye up`은 모델 줄 다음에 `model settings: …`로 설정을 보이고, `GET /admin/opencode`는 `effort`와 `roles`를 읽기 전용으로 싣는다. 웹 화면과 `PUT /admin/opencode`로는 바꾸지 않는다. 화면에서 고치려면 관리 → OpenCode 연결에 effort 선택, 역할별 표(모델·effort·출력 상한·제한시간), PUT 본문의 두 필드와 그 검증 문구가 필요하다.
 
@@ -2405,15 +2456,26 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 ### schema 0.8(도구 진단 분류)
 
 - 분류 slot의 기록(stage `triage`)과 그 검증 기록(stage `verify`)이다. `slice`는 `{"key":"tNNN","modules":[]}`이다. 전체 역할의 선택 필드(문서 대조, probe, 강점, 경로 선택·읽기, 환경·문서 항목, 해석 한계)는 없다.
-- `triage_groups`는 보낸 묶음마다 `id`(`g1`~`g64`), `observation_ids`(최대 256), `context_evidence_ids`, 선택 `cross_tool`, 그리고 `classification`(`problem`은 `candidate_id`, `harmless`는 `reason`과 `evidence_ids`, `unclear`는 `reason`) 또는 `omitted`(`triage_item_rejected`·`triage_item_omitted`·`triage_answer_missing`)를 가진다. 관찰은 묶음 하나에만 들고 보낸 모든 관찰이 묶음에 든다. 요청의 묶음 하나가 부분 답을 받았으면 부분마다 묶음 하나가 저장된다(부분의 관찰·`cross_tool`·문제 후보, `id`는 저장 순서대로 `g1`부터). 그래서 기록의 묶음은 요청의 묶음보다 많을 수 있고 `id`가 요청의 `id`와 같다고 가정하지 않는다.
+- `triage_groups`는 보낸 묶음마다 `id`(`g1`~`g64`), `observation_ids`(최대 256), `context_evidence_ids`, 선택 `cross_tool`, 그리고 `classification`(`problem`은 `candidate_id`, `harmless`는 `reason`과 `evidence_ids`, `unclear`는 `reason`) 또는 `omitted`(`triage_item_rejected`·`triage_item_omitted`·`triage_answer_missing`)를 가진다.
+  - 관찰은 묶음 하나에만 들고 보낸 모든 관찰이 묶음에 든다.
+  - 요청의 묶음 하나가 부분 답을 받았으면 부분마다 묶음 하나가 저장된다(부분의 관찰·`cross_tool`·문제 후보, `id`는 저장 순서대로 `g1`부터).
+    - 그래서 기록의 묶음은 요청의 묶음보다 많을 수 있고 `id`가 요청의 `id`와 같다고 가정하지 않는다.
 - 후보는 `triage_1`~`triage_64`이고 origin `triage`, 묶음과 같은 관찰 ID를 가진다. 관찰 참조는 최대 1,024개다. 분류 기록의 상류는 분석기 task와 `review.interpret`, 검증 기록의 상류는 `review.documents`와 `review.triage.tNNN`이다.
 - 보고서 생성기 22부터 읽는다(`TriageReviewDecoder`). [분류 예시](../examples/review/triage/triage.t001.json) · [검증 예시](../examples/review/triage/verify.t001.json)
 
 ### schema 0.9(단서와 후속 조사)
 
 - 단서를 받은 조사 기록(전체·slot)과 모든 [단서 후속 조사](#단서-후속-조사) 기록(stage `leads`)이 쓴다. 0.7에 조사 기록의 `lead_limit`·`leads`와 후속 조사 기록의 `lead_followup`을 더한 것이다. 계약 probe와 HTTP 근거 읽기는 0.7과 같이 실리고, 보고서의 문서 대조·관련 흐름·강점·도구 진단 분류·slot 장부가 0.7 기록과 같이 읽는다(`TestLeadOfferedRecordsFeedTheReportSections`).
-- 조사 기록의 `lead_limit`(3)는 요청이 단서를 받았다는 뜻이고 남긴 단서가 없어도 있다. `leads[]`는 모델의 `id`(`lead_N`), `need`, `symbol`, `evidence_id`(그 기록의 근거), `suspicion`, `candidate_id`(필수)와 플랫폼의 `resolution`(`resolved`·`unresolved`)을 가진다. 찾았으면 `targets`(최대 3개: `id`·`path`·`sha256`·`start_line`·`end_line`·`kind`·`origin`·선택 `symbol`, 선언 전체가 아닌 정의 창이면 `partial`), 못 찾았으면 `reason`이고 `lead_already_in_request`이면 그 발췌의 `in_request_evidence_ids`도 있다. 찾은 위치는 조사 기록의 근거가 아니다(그 요청이 보내지 않았다).
-- 후속 조사 기록(`review.leads`, `review.leads.sNNN`, slot이면 `slice`)의 `lead_followup`은 `leads`(보낸 단서 ID), `sent_evidence_ids`(요청이 보낸 발췌), `new_evidence_ids`(그중 찾은 발췌), `partial_evidence_ids`(그중 부분 발췌), `new_lines`(찾은 발췌의 줄 중 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수), `dispositions`(최종 후보마다 `candidate_id`·`final_id`·`disposition`·`lead`, 반박이면 `reason`·`evidence_ids`)다. 상류는 같은 조사 기록이고 slot이면 `review.scope`도 있다. 기록 검사(`record.LeadFollowupMatches`)가 조사 기록의 후보·단서와 처리, 근거의 범위를 대조한다. 반박한 후보는 원래 후보 그대로 최종 후보에 남고, 고친 후보와 더한 후보는 조사 후보와 같은 형식이다. 고친 후보의 처리는 원래 후보의 글(`original`: ID 없는 제목·조건·동작 방식·영향·개선 방향·반론·근거 ID)을 담고, 고친 후보는 그 근거 ID를 모두 인용하며 부분이 아닌 찾은 발췌의 줄도 인용한다(`record.RefinementGrounded`). 기록 검사는 `original`이 조사 기록의 후보와 같은지도 본다.
+- 조사 기록의 `lead_limit`(3)는 요청이 단서를 받았다는 뜻이고 남긴 단서가 없어도 있다.
+  - `leads[]`는 모델의 `id`(`lead_N`), `need`, `symbol`, `evidence_id`(그 기록의 근거), `suspicion`, `candidate_id`(필수)와 플랫폼의 `resolution`(`resolved`·`unresolved`)을 가진다.
+  - 찾았으면 `targets`(최대 3개: `id`·`path`·`sha256`·`start_line`·`end_line`·`kind`·`origin`·선택 `symbol`, 선언 전체가 아닌 정의 창이면 `partial`), 못 찾았으면 `reason`이고 `lead_already_in_request`이면 그 발췌의 `in_request_evidence_ids`도 있다.
+    - 찾은 위치는 조사 기록의 근거가 아니다(그 요청이 보내지 않았다).
+- 후속 조사 기록(`review.leads`, `review.leads.sNNN`, slot이면 `slice`)의 `lead_followup`은 `leads`(보낸 단서 ID), `sent_evidence_ids`(요청이 보낸 발췌), `new_evidence_ids`(그중 찾은 발췌), `partial_evidence_ids`(그중 부분 발췌), `new_lines`(찾은 발췌의 줄 중 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수), `dispositions`(최종 후보마다 `candidate_id`·`final_id`·`disposition`·`lead`, 반박이면 `reason`·`evidence_ids`)다.
+  - 상류는 같은 조사 기록이고 slot이면 `review.scope`도 있다.
+  - 기록 검사(`record.LeadFollowupMatches`)가 조사 기록의 후보·단서와 처리, 근거의 범위를 대조한다.
+  - 반박한 후보는 원래 후보 그대로 최종 후보에 남고, 고친 후보와 더한 후보는 조사 후보와 같은 형식이다.
+    - 고친 후보의 처리는 원래 후보의 글(`original`: ID 없는 제목·조건·동작 방식·영향·개선 방향·반론·근거 ID)을 담고, 고친 후보는 그 근거 ID를 모두 인용하며 부분이 아닌 찾은 발췌의 줄도 인용한다(`record.RefinementGrounded`).
+  - 기록 검사는 `original`이 조사 기록의 후보와 같은지도 본다.
 - 보고서 생성기 26부터 읽는다(`LeadsReviewDecoder`). [조사 예시](../examples/review/leads/investigate.s001.json) · [후속 조사 예시](../examples/review/leads/leads.s001.json) · [검증 예시](../examples/review/leads/verify.s001.json)
 
 ### 직접 읽기 필드
@@ -2424,7 +2486,12 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 보고서 규칙의 전체는 [보고서](REPORT.md)에 있다. 검토 기록과 직접 맞물리는 규칙은 다음과 같다.
 
-- 필수 검토 역할은 계획된 `review.*` task의 `required_for_verdict`로 정한다. 하나 이상이고 모두 수락됐을 때만 `ai_review: performed`, 하나도 없으면 `not_performed`다. 생성기 21부터 일부 후보만 판정하고 실패한 verify task(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice)는 결과가 `accepted_incomplete`다. 계보 검사를 통과한 수락 기록의 판정을 발견에 싣고 판정하지 못한 후보만 사유와 함께 `unreviewed`로 둔다. 이 결과는 수락으로 센다. task는 실패로 남으므로 보고서는 `partial`이고 `review_verification_incomplete` 한계와 분석 공백 `role_accepted_incomplete`가 남는다(A59).
+- 필수 검토 역할은 계획된 `review.*` task의 `required_for_verdict`로 정한다.
+  - 하나 이상이고 모두 수락됐을 때만 `ai_review: performed`, 하나도 없으면 `not_performed`다.
+  - 생성기 21부터 일부 후보만 판정하고 실패한 verify task(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice)는 결과가 `accepted_incomplete`다.
+    - 계보 검사를 통과한 수락 기록의 판정을 발견에 싣고 판정하지 못한 후보만 사유와 함께 `unreviewed`로 둔다.
+    - 이 결과는 수락으로 센다.
+    - task는 실패로 남으므로 보고서는 `partial`이고 `review_verification_incomplete` 한계와 분석 공백 `role_accepted_incomplete`가 남는다(A59).
 - 형식 복구 뒤 뺀 항목은 분석 공백(`review_candidate_omitted`·`interpretation_items_omitted`는 코드 분석, `document_items_omitted`는 문서 분석, `environment_notes_omitted`는 환경 분석)으로 보인다. 후보나 가설을 뺀 보고서는 `no_actionable_findings` 대신 `inconclusive`다. 필수가 아닌 역할은 `coverage.ai_review.optional_tasks`에 결과와 사유를 적고 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없다.
 - `coverage.review_calls`는 호출마다 `pack_id`·`pack_version`과 호출이 든 task(`task_key`)를 싣는다. 최대 2,013개다. `llm_exposed_files`는 slice 기록이 보낸 경로도 센다.
 - 앞 단계·탐색·도구 산출물의 SHA-256, 관찰 ID, verify 후보와 앞 단계 후보가 맞지 않으면 그 단계를 `review_lineage_mismatch:<task>`로 제외한다. 제외한 기록의 내용(후보·판정·근거)은 쓰지 않지만, 생성기 30부터 그 기록의 호출은 그 task 이름으로 호출 목록·직접 읽기 수·요청 바이트에 남고 노출 파일 수는 모름이 된다([보고서](REPORT.md#ai-검토-상태), A102). verify 근거 중 앞 단계와 ID가 같은 발췌는 앞 단계 항목 그대로여야 한다([인용](#인용)). 같은 발췌가 앞 단계마다 다른 출처 표시(`context`·`observation`)로 올 수 있으므로 어느 한 항목과 같으면 받는다.
@@ -2439,7 +2506,13 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 ## 시험
 
 - 회귀: `go test -race ./internal/worker/review/... ./internal/worker/run`. 실제 OpenCode와 가짜 upstream으로 `codeye start`의 키 파일 경로 전체(시작, probe, 검토 단계 수락, 키 거부 사유, 시험하지 않은 버전, 키 미노출)를 `python3 scripts/test_postgres.py --smokes-only --instance-model`이 확인한다(비용 없음). 예시와 부정 입력: `python3 scripts/validate_bundle.py`. 일반 CI는 유료 모델을 호출하지 않으며 scripted caller만 쓴다. scripted caller 결과는 플랫폼 검사의 근거이고 지침 품질의 근거가 아니다.
-- 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다. `CODEYE_TEST_OPENCODE_BIN`과 시험마다 필요한 변수를 주고 `go test -v -count=1 -run '^TestLiveInFlightCancel$' ./internal/worker/opencode`처럼 하나씩 실행한다. 실제 공급자를 부르는 것은 `TestLiveOpenCode`(`CODEYE_TEST_OPENCODE_MODEL`, 키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`)와 `TestLiveInFlightCancel`(`CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_LEDGER`)이다. `internal/worker/opencode`의 `TestLiveEffortReachesTheUpstream`·`TestLiveOutputCapReachesTheUpstream`·`TestLiveCapStopIsTold`와 `internal/worker/review`의 `TestLiveExploration`·`TestLiveExplorationThroughTheRelay`는 `scripts/fake_model_upstream.py`를 상대로 해 비용이 없다(변수는 각 시험의 주석에 있다). `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다. 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다. 시험 체계는 [시험](TESTING.md)에 있다.
+- 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다.
+  - `CODEYE_TEST_OPENCODE_BIN`과 시험마다 필요한 변수를 주고 `go test -v -count=1 -run '^TestLiveInFlightCancel$' ./internal/worker/opencode`처럼 하나씩 실행한다.
+  - 실제 공급자를 부르는 것은 `TestLiveOpenCode`(`CODEYE_TEST_OPENCODE_MODEL`, 키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`)와 `TestLiveInFlightCancel`(`CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_LEDGER`)이다.
+  - `internal/worker/opencode`의 `TestLiveEffortReachesTheUpstream`·`TestLiveOutputCapReachesTheUpstream`·`TestLiveCapStopIsTold`와 `internal/worker/review`의 `TestLiveExploration`·`TestLiveExplorationThroughTheRelay`는 `scripts/fake_model_upstream.py`를 상대로 해 비용이 없다(변수는 각 시험의 주석에 있다).
+  - `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다.
+  - 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다.
+  - 시험 체계는 [시험](TESTING.md)에 있다.
 
 ## 한계
 
@@ -2450,7 +2523,11 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 - PR 분석의 탐색은 바뀐 파일만 읽는다. 바뀌지 않은 호출부나 정의는 탐색으로도 보이지 않는다(단서의 `lead_outside_change`와 같은 경계).
 - 탐색은 보조 경로(시험·예제 등)의 파일도 읽는다. 검토 대상 판단은 [배포 코드](#검토-대상은-배포-코드다) 규칙이 후보 단계에서 한다.
 - 단서 해석은 정적 연결이다. 다른 package 타입의 메서드, 표준 라이브러리와 외부 모듈, 인터페이스와 함수 값을 통한 호출, 같은 package의 소스로 타입을 정할 수 없는 값의 메서드는 찾지 못하고 `lead_definition_not_found`로 남는다. 이름이 같은 다른 선언으로 대신하지 않는다.
-- Python·JavaScript·TypeScript 메서드 binding은 상속을 따라가지 않는다. 클래스가 선언하지 않은 메서드(`extends`, Python 기반 클래스에서 물려받은 것)는 `lead_definition_not_found`이고, 관계없는 클래스에 같은 이름의 멤버가 있어도 묶지 않는다. 닫힌 세계(아래)가 보지 못하는 의존성·submodule의 하위 클래스·metaclass·patch, 다른 클래스의 static 메서드에 클래스를 `this`로 주는 것(`Sub.put.call(Job, …)`), `builtins`에서 다른 이름으로 import한 `classmethod`·`staticmethod`(`from builtins import classmethod as cm`), 클래스 decorator가 하는 일, 스냅샷에 없는 텍스트를 실행하는 코드는 보지 못한다. 인스턴스에 이름을 계산해 쓴 own 속성(`this[k] = `, `setattr(self, k, …)`, `self.__dict__.update(…)`)이 실행 때 메서드를 가리는 것은 보지 않고 선언을 따른다. 속성 사전의 별칭(`d = self.__dict__` 뒤의 `d['m'] = `), 그 이름이 없는 소스에서 이웃한 문자열을 이은 속성 사전의 키, 문자열 더하기(`'hel' + 'per'`), `setattr` 계열 밖(속성 사전의 키, JavaScript 멤버 키)의 식별자 escape(`'\x68elper'`)와 NFKC 정규화로 같은 이름이 되는 철자, 인자를 펼친 `setattr(*(Job, k, v))`, 클래스 decorator의 매개변수와 클래스를 담은 변수(`J = Job` 뒤의 `setattr(J, k, v)`)에 하는 이름을 계산한 `setattr`, import한 상수로 계산한 키(`this[KEY] = `, `setattr(self, NAME, …)`), Python 시험의 `mock.patch.object(Job, 'helper', …)`, 프레임워크의 클래스 확장(`Job.extend({…})`), 객체 리터럴이 빌린 메서드와, static 메서드에는 앵커와 클래스 파일 밖에서 클래스 객체에 합치는 것(`Object.assign(Job, …)`)과 클래스 이름을 통해 이름을 계산해 쓰는 것(`Job[k] = `)도 보지 못한다.
+- Python·JavaScript·TypeScript 메서드 binding은 상속을 따라가지 않는다.
+  - 클래스가 선언하지 않은 메서드(`extends`, Python 기반 클래스에서 물려받은 것)는 `lead_definition_not_found`이고, 관계없는 클래스에 같은 이름의 멤버가 있어도 묶지 않는다.
+  - 닫힌 세계(아래)가 보지 못하는 의존성·submodule의 하위 클래스·metaclass·patch, 다른 클래스의 static 메서드에 클래스를 `this`로 주는 것(`Sub.put.call(Job, …)`), `builtins`에서 다른 이름으로 import한 `classmethod`·`staticmethod`(`from builtins import classmethod as cm`), 클래스 decorator가 하는 일, 스냅샷에 없는 텍스트를 실행하는 코드는 보지 못한다.
+  - 인스턴스에 이름을 계산해 쓴 own 속성(`this[k] = `, `setattr(self, k, …)`, `self.__dict__.update(…)`)이 실행 때 메서드를 가리는 것은 보지 않고 선언을 따른다.
+  - 속성 사전의 별칭(`d = self.__dict__` 뒤의 `d['m'] = `), 그 이름이 없는 소스에서 이웃한 문자열을 이은 속성 사전의 키, 문자열 더하기(`'hel' + 'per'`), `setattr` 계열 밖(속성 사전의 키, JavaScript 멤버 키)의 식별자 escape(`'\x68elper'`)와 NFKC 정규화로 같은 이름이 되는 철자, 인자를 펼친 `setattr(*(Job, k, v))`, 클래스 decorator의 매개변수와 클래스를 담은 변수(`J = Job` 뒤의 `setattr(J, k, v)`)에 하는 이름을 계산한 `setattr`, import한 상수로 계산한 키(`this[KEY] = `, `setattr(self, NAME, …)`), Python 시험의 `mock.patch.object(Job, 'helper', …)`, 프레임워크의 클래스 확장(`Job.extend({…})`), 객체 리터럴이 빌린 메서드와, static 메서드에는 앵커와 클래스 파일 밖에서 클래스 객체에 합치는 것(`Object.assign(Job, …)`)과 클래스 이름을 통해 이름을 계산해 쓰는 것(`Job[k] = `)도 보지 못한다.
 - C·C++ 원형의 정의 하나는 매크로가 만드는 정의(`DEFINE_HANDLER(foo)`)를 정의로 세지 않으므로, 그런 정의 옆의 다른 정의 하나에 묶을 수 있다.
 - 닫힌 세계는 스냅샷이 담은 소스만 본다. 가져오지 않은 submodule, 따르지 않은 링크 뒤, 의존성(스냅샷에 없는 `node_modules`·가상 환경)에 있는 정의는 보지 못하므로, 거기에 같은 이름의 정의가 있어도 C·C++ 원형의 정의 하나와 메서드에 묶는다.
 - 찾은 창은 조사 요청이 보낸 줄을 빼고 보낸다(호출부 창, Go 호출자 확장 창, 부분 정의 창). 후속 조사는 원래 후보와 단서가 인용한 줄만 다시 보내므로, 뺀 줄은 그 요청에 없을 수 있다.
