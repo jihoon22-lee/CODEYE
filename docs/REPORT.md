@@ -691,7 +691,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 |---|---|
 | `excerpt_not_stored` | 발췌 묶음에 그 인용의 창이 없고 더 구체적인 이유를 모르는 경우(읽을 수 없거나 크기·모델 입력 검사로 뺀 파일, 묶음 없음, 이유를 적지 않는 이전 판의 묶음) |
 | `excerpt_credential_screen`(생성기 31부터) | 인용 경로가 자격증명 경로이거나 묶음이 그 인용을 `credential_screen`으로 적은 경우(파일 전체를 뺐으므로 원문은 고정 커밋에서 직접 연다) |
-| `excerpt_bundle_limit` | 묶음이 `bundle_limit`으로 적은 경우 |
+| `excerpt_bundle_limit`(생성기 31부터) | 묶음이 `bundle_limit`으로 적은 경우 |
 | `excerpt_secret_withheld` | 비밀값 탐지가 가리킨 파일 |
 | `excerpt_report_budget` | 보고서의 발췌 원문 상한(256 KiB)을 다 써서 저장된 창(문서 인용의 전체 창 포함)을 싣지 못한 경우 |
 
