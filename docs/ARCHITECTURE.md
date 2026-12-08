@@ -318,7 +318,12 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 | 변경 감지 재시도 | 2회(0~5) |
 | Git 확보 deadline | 최대 10분 |
 
-로컬과 Git에서 파일 하나가 크기 한도를 넘으면 그 파일만 복사 대상에서 뺀다. 스냅샷 파일 목록에는 경로, 크기, 제외 사유 `file_size_limit_exceeded`를 남긴다. Git은 fetch로 큰 blob도 먼저 내려받는다. 임시 저장소 용량 감시가 한도 초과를 감지하면 파일별로 제외하기 전에 `source_limit_exceeded`로 확보를 중단한다. fetch가 끝나면 트리에서 크기를 확인하고 복사할 객체의 본문만 추출한다. 제외한 파일도 항목 수에는 포함한다. 항목 수나 복사할 파일의 합계가 한도를 넘으면 각각 `source_entries_limit_exceeded`, `source_bytes_limit_exceeded`로 확보를 중단하고 워커 로그에 처음 확인한 초과 수치와 적용한 한도를 기록한다. 재시도 workspace는 같은 승인 data root 아래의 새 경로만 허용한다.
+로컬과 Git에서 파일 하나가 크기 한도를 넘으면 그 파일만 복사 대상에서 뺀다. 스냅샷 파일 목록에는 경로, 크기, 제외 사유 `file_size_limit_exceeded`를 남긴다.
+
+- Git은 fetch로 큰 blob도 먼저 내려받는다. 임시 저장소 용량 감시가 한도 초과를 감지하면 파일별로 제외하기 전에 `source_limit_exceeded`로 확보를 중단한다.
+- fetch가 끝나면 트리에서 크기를 확인하고 복사할 객체의 본문만 추출한다.
+- 제외한 파일도 항목 수에는 포함한다. 항목 수나 복사할 파일의 합계가 한도를 넘으면 각각 `source_entries_limit_exceeded`, `source_bytes_limit_exceeded`로 확보를 중단하고 워커 로그에 처음 확인한 초과 수치와 적용한 한도를 기록한다.
+- 재시도 workspace는 같은 승인 data root 아래의 새 경로만 허용한다.
 
 ### 보존과 재실행
 
@@ -471,7 +476,8 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel 의존성 받기와 `with-t
 | 취소 | `cancelled` | `failed` |
 | 그 밖의 실패 | `failed`(받는 도구가 없으면 `unsupported`/`package_manager_not_configured`) | `failed` |
 
-- 공통 사유: `registry_unreachable`, `toolchain_unavailable`, `package_manager_not_configured`, `timeout`, `cancelled`, `download_limit_exceeded`, `dependency_budget_exhausted`, `dependency_cache_full`, `dependency_fetch_failed`, `dependency_record_failed`, `cleanup_uncertain`, `output_truncated`. 생태계별 사유는 분석기 문서의 [Go](ANALYZERS.md#go-의존성-받기), [Rust](ANALYZERS.md#rust-의존성-받기), [JS/TS](ANALYZERS.md#jsts-의존성-받기), [Python](ANALYZERS.md#python-의존성-받기) 절에 있다.
+- 공통 사유: `registry_unreachable`, `toolchain_unavailable`, `package_manager_not_configured`, `timeout`, `cancelled`, `download_limit_exceeded`, `dependency_budget_exhausted`, `dependency_cache_full`, `dependency_fetch_failed`, `dependency_record_failed`, `cleanup_uncertain`, `output_truncated`.
+- 생태계별 사유는 분석기 문서의 [Go](ANALYZERS.md#go-의존성-받기), [Rust](ANALYZERS.md#rust-의존성-받기), [JS/TS](ANALYZERS.md#jsts-의존성-받기), [Python](ANALYZERS.md#python-의존성-받기) 절에 있다.
 - 받을 것이 없는 사유는 [진행 단계 판정](#진행-단계-판정)에서 성공과 같이 다룬다. 환경 단계를 낮추지 않는다.
 - 실행이 깨끗하게 끝나지 않은 성공은 워커가 받지 않는다.
 
@@ -552,7 +558,12 @@ task key와 단계의 대응:
 | `leads_slot_not_run` | 후속 조사가 이을 slot 조사가 호출 상한으로 실행되지 않아 단서 후속 조사 생략 | 아니오 | 아니오 |
 | `leads_replaced_by_exploration` | 조사가 [모델 직접 읽기](REVIEW.md#모델-직접-읽기)로 코드를 직접 읽어 단서를 받지 않았으므로 단서 후속 조사 생략 | 아니오 | 아니오 |
 
-필수 여부는 계획 때 정한다. 역할별 필수 규칙은 [검토](REVIEW.md)에 있다. 단서 후속 조사는 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기다. 단서를 받지 않았거나 남기지 않았거나 찾지 못했거나, 상한이 입장을 허락하지 않았거나 slot이 실행되지 않은 것만으로 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`). 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 나머지 넷은 입력이 없던 역할처럼 그 목록에서 빠진다. 모델이 표준 라이브러리나 외부 모듈을 가리킨 단서는 흔히 찾지 못하고 후속 조사는 상한에서 가장 먼저 빠지므로, 이를 낮춤으로 세면 빠짐없이 끝난 검토 단계가 `partial`로 보인다. 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 남긴다. slice는 판정 필수가 아니므로 run 상태에는 영향이 없다.
+필수 여부는 계획 때 정한다. 역할별 필수 규칙은 [검토](REVIEW.md)에 있다.
+
+- 단서 후속 조사는 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기다. 단서를 받지 않았거나 남기지 않았거나 찾지 못했거나, 상한이 입장을 허락하지 않았거나 slot이 실행되지 않은 것만으로 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`).
+- 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 나머지 넷은 입력이 없던 역할처럼 그 목록에서 빠진다.
+- 모델이 표준 라이브러리나 외부 모듈을 가리킨 단서는 흔히 찾지 못하고 후속 조사는 상한에서 가장 먼저 빠지므로, 이를 낮춤으로 세면 빠짐없이 끝난 검토 단계가 `partial`로 보인다.
+- 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 남긴다. slice는 판정 필수가 아니므로 run 상태에는 영향이 없다.
 
 모듈 단위 slice는 한 attempt 안에서 호출 상한을 나눠 쓴다. 계수는 attempt scratch의 파일 하나다. 함께 실행하는 검토 쌍은 이 파일과 attempt 안의 결정 규칙을 공유한다. 이 규칙은 계획 순서에서 앞선 쌍의 호출만 세고, 앞 쌍이 결과를 바꿀 수 있는 동안 기다린다. 그래서 판단은 차례로 실행할 때와 같다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). 전역·프로세스 간 상태가 없으므로 다중 노드 확장에 영향이 없다.
 
@@ -660,7 +671,12 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - snapshot 연결은 null → 확정 ID로 한 번만 허용한다. 같은 digest 재전송은 허용하고, 다른 입력으로 교체·해제하지 않는다. 바꾸려면 새 run을 만든다.
 - 상태 변경, 이벤트, 필요한 claim·enqueue는 한 트랜잭션이다. 이벤트 삽입이 실패하면 상태 변경도 rollback한다. artifact bytes 업로드는 DB 트랜잭션 밖이다.
 - lease epoch를 만족하지 않는 완료·근거·보고서 finalize 요청은 거부한다.
-- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다). 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다. 소속은 `project_id` 열이 없는 표에서 부모(run, attempt, 예약)로 확인한다(A83). 감사 행은 INSERT 때 `project_id`가 있는 프로젝트를 가리켜야 한다(삭제 기록 `project.deleted`만 예외). 그 trigger는 복원(pg_restore)에서 데이터 다음에 만들어지므로 지운 프로젝트의 옛 행도 그대로 복원되고, 그 행은 프로젝트 경로가 404여서 관리자의 `GET /audit`에서만 읽힌다. attempt가 없는 노드 명령(워커 시작·정지)은 어느 프로젝트의 것도 아니어서 프로젝트 삭제가 지우지 않는다. 서로 가리키는 RESTRICT 행(attempt와 산출물, 프로젝트와 설정 revision)은 제약을 바꾸지 않고 writable CTE 한 문장(`WITH gone AS (DELETE …) DELETE …`)으로 함께 지운다.
+- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다).
+  - 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다.
+  - 소속은 `project_id` 열이 없는 표에서 부모(run, attempt, 예약)로 확인한다(A83).
+  - 감사 행은 INSERT 때 `project_id`가 있는 프로젝트를 가리켜야 한다(삭제 기록 `project.deleted`만 예외). 그 trigger는 복원(pg_restore)에서 데이터 다음에 만들어지므로 지운 프로젝트의 옛 행도 그대로 복원되고, 그 행은 프로젝트 경로가 404여서 관리자의 `GET /audit`에서만 읽힌다.
+  - attempt가 없는 노드 명령(워커 시작·정지)은 어느 프로젝트의 것도 아니어서 프로젝트 삭제가 지우지 않는다.
+  - 서로 가리키는 RESTRICT 행(attempt와 산출물, 프로젝트와 설정 revision)은 제약을 바꾸지 않고 writable CTE 한 문장(`WITH gone AS (DELETE …) DELETE …`)으로 함께 지운다.
 - 외래키는 `ON DELETE RESTRICT`다. CASCADE로 감사·보고서 근거가 지워지지 않게 한다. 삭제는 명시적 작업으로만 한다. 프로젝트 삭제는 요청 즉시 프로젝트를 숨기고 새 실행을 막고 진행 중인 실행을 취소한 뒤, controller의 백그라운드 작업이 짧은 트랜잭션으로 행과 산출물 파일을 지운다(A98). 보존 정리는 끝난 run의 오래된 원시 산출물 내용과 참조가 없어진 파일을 지운다([보존 정리](OPERATIONS.md#보존-정리)). DB 기록 전에 실패한 업로드가 남긴 참조 없는 artifact 파일의 정리는 없다.
 
 ### version과 이벤트 순번
