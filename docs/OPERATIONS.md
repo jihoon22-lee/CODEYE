@@ -422,7 +422,12 @@ codeye status [--config PATH] [--format text|json]
 1. 에이전트에 SIGUSR1(drain)을 보낸다. 에이전트는 새 claim을 멈추고 유휴 워커를 정리한다. 실행 중인 attempt는 끝까지 수행해 결과를 보고한 뒤 스스로 종료한다(exit 0).
 2. `stop.drain_timeout_seconds` 안에 끝나지 않으면 SIGTERM을 보낸다. 에이전트는 실행 중인 작업을 취소하고 하위 프로세스 정리를 확인한다. 그 attempt는 `failed`(`agent_shutdown`)로 끝나고 run도 `failed`다. 성공으로 바꾸지 않고 자동으로 다시 대기열에 넣지 않는다. 다시 분석하려면 새 run을 요청한다.
 3. 에이전트가 끝나면 에이전트 journal을 읽어 정리를 판정한다(`agent_cleanup`: `confirmed`·`uncertain`). 그다음 controller에 SIGTERM을 보낸다.
-4. 관리형 모드에서 에이전트와 controller가 모두 멈췄으면 `pg_ctl stop -m fast`로 PostgreSQL을 멈춘다. 하나라도 남았으면 PostgreSQL도 남긴다. `pg_ctl stop -w`는 `postmaster.pid`가 사라지면 돌아오지만 postmaster 프로세스는 그 직후에야 끝날 수 있다. 그래서 멈추기 전에 `postmaster.pid`의 PID와 그 프로세스의 시작 시각을 읽어 두고, `pg_ctl`이 성공한 뒤 같은 PID·시작 시각의 프로세스가 사라질 때까지 최대 10초 기다린다. PID를 다른 프로세스가 얻었으면(시작 시각이 다름) 사라진 것으로 보고 그 프로세스에는 신호를 보내지 않는다. 기한 안에 사라지지 않으면 추가 신호 없이 `stop_failed`로 알리고 `notes`에 확인하지 못했다고 적는다. JSON의 `database`는 `stopped`·`not_running`·`left_running`·`stop_failed`, external이면 `external`이다. 멈추지 않았거나 멈춘 것을 확인하지 못하면 결과는 `failed`다.
+4. 관리형 모드에서 에이전트와 controller가 모두 멈췄으면 `pg_ctl stop -m fast`로 PostgreSQL을 멈춘다. 하나라도 남았으면 PostgreSQL도 남긴다.
+   - `pg_ctl stop -w`는 `postmaster.pid`가 사라지면 돌아오지만 postmaster 프로세스는 그 직후에야 끝날 수 있다. 그래서 멈추기 전에 `postmaster.pid`의 PID와 그 프로세스의 시작 시각을 읽어 두고, `pg_ctl`이 성공한 뒤 같은 PID·시작 시각의 프로세스가 사라질 때까지 최대 10초 기다린다.
+   - PID를 다른 프로세스가 얻었으면(시작 시각이 다름) 사라진 것으로 보고 그 프로세스에는 신호를 보내지 않는다.
+   - 기한 안에 사라지지 않으면 추가 신호 없이 `stop_failed`로 알리고 `notes`에 확인하지 못했다고 적는다.
+   - JSON의 `database`는 `stopped`·`not_running`·`left_running`·`stop_failed`, external이면 `external`이다.
+   - 멈추지 않았거나 멈춘 것을 확인하지 못하면 결과는 `failed`다.
 5. 결과는 `stopped`, `not_running`, `recovery_required`, `failed` 중 하나다. 다음이면 `recovery_required`다: 에이전트가 `cancel_timeout_seconds` 뒤에도 실행 중(이때 controller는 남겨 정리 보고를 받을 수 있게 한다), journal 판정 `uncertain`, 이 노드의 attempt가 DB에서 아직 `leased`·`recovery_required`. controller가 멈추지 않으면 `failed`다. 종료 코드 0은 `stopped`·`not_running`일 때뿐이다.
 
 controller는 SIGTERM을 받으면 HTTP 수신을 먼저 멈추고(진행 중 요청은 최대 10초), 이어 백그라운드 루프(lease sweep, 예약 evaluation과 자동 증감, 보고서 게시와 PR 댓글, 웹훅 처리, 프로젝트 삭제, 보존 정리)를 취소하고 모두 돌아올 때까지 기다린 뒤에야 DB 연결을 닫고 종료한다. 루프의 한 걸음은 이미 있는 제한(`storeTimeout` 15초)을 따르고, 취소 뒤 20초 안에 돌아오지 않는 루프는 이름과 함께 `shutdown not clean` 로그로 남고 `server stopped:` 오류와 종료 코드 1이 된다. 노드의 작업(1~2단계)에는 영향이 없다.
@@ -433,7 +438,11 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 
 프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
 
-JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다. 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)). 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다. DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다. 이 필드들은 기존 필드를 바꾸지 않는 추가다.
+- JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다.
+- 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)).
+- 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다.
+- DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다.
+- 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
 ### 실행 보기
 
@@ -447,7 +456,13 @@ codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--
 
 - `list`는 실행 ID·상태·프로젝트·생성 시각·최신 보고서 판본과 품질 판정을 보인다. `--format json`은 `{"items":[…]}`다.
 - `status`의 텍스트는 상태, 끝난 작업 수, 대기 사유, 보고서를 요약하고 `--format json`은 API의 `GET /runs/{id}`와 같은 문서다.
-- `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다. 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다. 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다. `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다. 내보내기는 끝까지 전달한 뒤(표준 출력으로 썼거나 파일을 만들었을 때) 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. 검증·렌더링에 실패했거나 `--output` 파일이 이미 있어 거부한 요청은 기록하지 않는다. 파일을 쓴 뒤 기록에 실패하면 그 사실을 알리고 종료 코드 1이다(API의 내보내기는 본문을 보내기 전에 기록한다). `--revision`을 생략하면 최신 판본이다.
+- `report`는 API의 `GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`)로 내보낸다.
+  - 저장된 본문의 해시와 schema 검증을 통과하지 못하면 아무것도 쓰지 않고 종료 코드 1이다.
+  - 기본은 Markdown을 표준 출력으로 내며 코드 증거는 `--include-code`를 줄 때만 넣는다.
+  - `--output`의 파일은 0600으로 새로 만들고 이미 있으면 덮어쓰지 않는다.
+  - 내보내기는 끝까지 전달한 뒤(표준 출력으로 썼거나 파일을 만들었을 때) 감사 기록(`report.exported`)에 행위자 `operator_cli`로 남는다. 검증·렌더링에 실패했거나 `--output` 파일이 이미 있어 거부한 요청은 기록하지 않는다.
+  - 파일을 쓴 뒤 기록에 실패하면 그 사실을 알리고 종료 코드 1이다(API의 내보내기는 본문을 보내기 전에 기록한다).
+  - `--revision`을 생략하면 최신 판본이다.
 - 종료 코드: 0 성공, 1 읽기 실패(없는 실행·프로젝트, 게시된 보고서 없음, 검증 실패, DB 사용 불가), 2 사용법 오류.
 
 ### 저장 보고서 확인
@@ -460,7 +475,10 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 - 리비전마다 `codeye run report`·`GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`: 저장 바이트의 SHA-256 대조, 엄격한 해석, [저장 리비전 검증](REPORT.md#생성할-때와-읽을-때의-검증), projection)로 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 메모리에서 만들고 버린다. 저장 본문을 읽는 다른 곳(비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기)도 같은 `report.OpenStored`로 SHA-256을 먼저 대조한 뒤 읽고, 몇 필드만 읽는 건너뛰기 기준과 언어 목록도 대조를 먼저 한다.
 - 읽기만 한다. ID 한 쪽(200개)과 본문 하나마다 읽기 전용 트랜잭션을 쓰고 보통의 읽기 외의 잠금을 잡지 않으므로 서비스가 도는 중에도 된다. 감사 행이나 확인 표시를 쓰지 않는다.
-- **메모리와 시간.** 리비전은 하나씩 확인하고 내보내기 형식은 차례로 하나씩 만든다. 형식마다 API처럼 저장 바이트에서 다시 해석하고 결과는 다음 형식 전에 버린다. 그래서 한 때 메모리에 있는 것은 본문 하나, 해석한 보고서 하나(와 그 projection), 만든 내보내기 하나에 ID 한 쪽과 실패·정책 목록(생성기마다 `--failures`개까지)이다. 본문 크기의 몇 배이고 리비전 수에는 비례하지 않는다. 발견 하나의 영향 문장만 키운 생성기 31 예시(저장 리비전 검증을 통과하는 문서)에서 측정한 값(이 개발 PC, 한 번 실행)은 아래와 같고, 영향 문장 크기에 선형이다. 발견 수를 늘린 측정(2 KiB 영향 문장 발견 100~20,000개)도 해 보았지만 그 입력은 참조와 수를 맞추지 않아 저장 리비전 검증을 통과하지 않았고 렌더러가 늘린 발견의 일부만 그렸으므로 발견 수에 대한 근거로 쓰지 않는다.
+- **메모리와 시간.** 리비전은 하나씩 확인하고 내보내기 형식은 차례로 하나씩 만든다. 형식마다 API처럼 저장 바이트에서 다시 해석하고 결과는 다음 형식 전에 버린다.
+  - 그래서 한 때 메모리에 있는 것은 본문 하나, 해석한 보고서 하나(와 그 projection), 만든 내보내기 하나에 ID 한 쪽과 실패·정책 목록(생성기마다 `--failures`개까지)이다. 본문 크기의 몇 배이고 리비전 수에는 비례하지 않는다.
+  - 발견 하나의 영향 문장만 키운 생성기 31 예시(저장 리비전 검증을 통과하는 문서)에서 측정한 값(이 개발 PC, 한 번 실행)은 아래와 같고, 영향 문장 크기에 선형이다.
+  - 발견 수를 늘린 측정(2 KiB 영향 문장 발견 100~20,000개)도 해 보았지만 그 입력은 참조와 수를 맞추지 않아 저장 리비전 검증을 통과하지 않았고 렌더러가 늘린 발견의 일부만 그렸으므로 발견 수에 대한 근거로 쓰지 않는다.
 
   | 영향 문장 | 본문 | Markdown(전체) | HTML(전체) | SARIF | JSON(projection) | 해석·검증 |
   |---|---|---|---|---|---|---|
@@ -470,13 +488,31 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
   | 1 MiB | 1.3 MB | 21.5 ms | 10.6 ms | 0.3 ms | 9.4 ms | 7.8 ms |
   | 4 MiB | 5.1 MB | 61.5 ms | 21.3 ms | 0.3 ms | 40.1 ms | 39.9 ms |
 
-  새 보고서의 크기는 생성 때의 상한(분석기 산출물·발췌·모델 출력의 상한)이 묶는다. 이전 생성기가 쓴 리비전에는 저장 크기의 상한이 따로 없고(PostgreSQL 값 하나의 1 GB가 끝), 그 생성기의 입력 상한이 묶었을 뿐이다. 그래서 리비전 하나의 확인(모든 형식과 내용 정책)에 시간 상한 `--revision-timeout`(기본 5분)을 둔다. 넘으면 그 리비전은 `render_timeout`으로 실패하고 확인은 거기서 멈춘다(`complete: false`, `stopped_at`과 `last_report_id`가 그 ID, 종료 코드 1, 표준 오류에 `--after`로 이어 읽는 안내). 렌더러는 중간에 멈출 수 없으므로 끝나지 않은 확인 옆에서 다른 리비전을 더 읽지 않고, 프로세스는 결과를 쓰고 바로 끝난다. 전체 시간은 `--timeout`(기본 2시간)이 DB 읽기에 건다.
+  - 새 보고서의 크기는 생성 때의 상한(분석기 산출물·발췌·모델 출력의 상한)이 묶는다. 이전 생성기가 쓴 리비전에는 저장 크기의 상한이 따로 없고(PostgreSQL 값 하나의 1 GB가 끝), 그 생성기의 입력 상한이 묶었을 뿐이다.
+  - 그래서 리비전 하나의 확인(모든 형식과 내용 정책)에 시간 상한 `--revision-timeout`(기본 5분)을 둔다.
+  - 넘으면 그 리비전은 `render_timeout`으로 실패하고 확인은 거기서 멈춘다(`complete: false`, `stopped_at`과 `last_report_id`가 그 ID, 종료 코드 1, 표준 오류에 `--after`로 이어 읽는 안내).
+  - 렌더러는 중간에 멈출 수 없으므로 끝나지 않은 확인 옆에서 다른 리비전을 더 읽지 않고, 프로세스는 결과를 쓰고 바로 끝난다.
+  - 전체 시간은 `--timeout`(기본 2시간)이 DB 읽기에 건다.
 - 순서는 보고서 ID 순이다. `--limit N`은 N개에서 멈추고 마지막 ID(`last_report_id`)를 알린다. `--after ID`는 그 다음부터 이어 읽는다. `--project`는 한 프로젝트만 본다. 삭제 중인 프로젝트의 리비전도 지워지기 전까지는 확인한다(확인 중에 지워진 것은 `gone`으로 센다).
 - 출력은 ID·버전·수·이유 코드뿐이고 보고서 내용, 소스 발췌, 인증정보, 검증 오류 문장은 넣지 않는다. 텍스트는 생성기 버전마다 리비전·연 수·실패 수·이유를, 이어서 실패한 리비전(보고서·실행 ID, 리비전, 생성기, 이유. 생성기마다 `--failures`개까지)을 보인다. `--format json`은 [`schemas/report-verify.schema.json`](../schemas/report-verify.schema.json)이다([예시](../examples/stored-report-verify.json)). 생성기 버전은 행의 `builder_version`에서 읽으므로 본문이 깨져도 묶인다.
 - 이유 코드: `digest_mismatch`(바이트가 행의 SHA-256과 다름), `not_a_report`(보고서 문서로 해석되지 않음), `invalid`(저장 리비전 검증 실패), `render_failed`(검증은 통과했지만 한 형식의 렌더링이 실패, `format`에 그 형식), `render_panic`(렌더링이 멈춤), `render_timeout`(`--revision-timeout` 안에 확인이 끝나지 않음, 확인도 거기서 멈춤). `invalid`와 `render_*`는 이 실행 파일이 그 리비전을 열지 못한다는 뜻이므로 업그레이드하기 전이면 업그레이드를 멈추고 리비전 ID와 함께 알린다. 업그레이드 전 실행 파일로도 실패하면 저장 자료 자체의 문제다. `digest_mismatch`는 DB 밖에서 바이트가 바뀐 것이므로 백업에서 복원한다.
 - DB schema: 이 명령이 읽는 열은 `reports` 표를 만든 migration 0005의 것뿐이다. 그래서 이 실행 파일의 migration이 아직 적용되지 않은 DB(`outdated`, 업그레이드 전의 운영 DB나 복원한 사본)도 읽고, 텍스트에 그 사실을 적는다. 뒤 릴리스가 migration한 DB(`newer`), 적용 이력이 맞지 않는 DB(`inconsistent`), `reports` 표가 없는 DB는 읽지 않고 이유(`refused_because`)를 알린다.
-- **오늘의 내용 정책.** 열리는 리비전마다 오늘의 생성 시 내용 정책을 한 번 더 돌린다: 비밀값 패턴(`record.Sensitive`)을 모델 문장과 인용한 값(문서 공백의 기본값)에, 자격증명 검사를 도구 메모와 보이는 소스 발췌에, 자격증명 파일 이름 검사를 발췌의 경로에. 규칙으로 정한 값(요약, 종합 블록, 경로 분류 등)은 다시 계산하지 않는다. 생성기 버전마다 오늘의 정책이면 거절됐을 리비전 수(`policy.refused`), 코드별 수, 처음 `--failures`개의 ID와 코드를 싣고, 맞은 글·경로·발췌는 싣지 않는다. 코드: `secret_in_text`(모델 문장이나 문서 공백의 기본값이 비밀값 패턴에 맞음), `credential_in_tool_note`(도구 메모가 자격증명 검사에 걸림), `credential_in_excerpt`(보이는 발췌가 발췌의 자격증명 검사에 걸림), `credential_path`(발췌 경로가 자격증명 파일 이름이거나 자격증명 모양을 담음). 이것은 정보일 뿐이다. 그 리비전은 게시될 때의 정책을 통과했고 지금도 열리며([A107](DECISIONS.md#보고서)), 기본 종료 코드는 바뀌지 않는다. `--strict-policy`를 주면 그런 리비전이 하나라도 있을 때 종료 코드가 1이다.
-- **정책에 걸린 리비전을 어떻게 하나.** 그 리비전은 계속 그 프로젝트의 구성원에게 열린다. 코드 포함 보기·내보내기는 프로젝트 읽기 권한자에게만 열리고, 코드 미포함 내보내기는 모델 문장·발췌·도구 원문을 싣지 않는다([코드 미포함 내보내기](REPORT.md#코드-미포함-내보내기)). 읽을 사람을 줄이려면 프로젝트 구성원을 정리한다(`DELETE /projects/{id}/members/{uid}`). 리비전 하나나 run 하나만 지우는 기능은 없다. 보고서는 고칠 수 없고(`reports_immutable`), 보존 정리도 보고서를 지우지 않는다([보존 정리](#보존-정리)). 저장된 보고서를 지우는 길은 프로젝트 삭제(`DELETE /projects/{id}`, 백그라운드 작업이 그 프로젝트의 보고서까지 지운다)뿐이다. 이전 백업에는 남는다. 실제 비밀값이 원본 저장소에 있었다면 보고서와 별개로 그 값을 회전한다.
+- **오늘의 내용 정책.** 열리는 리비전마다 오늘의 생성 시 내용 정책을 한 번 더 돌린다: 비밀값 패턴(`record.Sensitive`)을 모델 문장과 인용한 값(문서 공백의 기본값)에, 자격증명 검사를 도구 메모와 보이는 소스 발췌에, 자격증명 파일 이름 검사를 발췌의 경로에.
+  - 규칙으로 정한 값(요약, 종합 블록, 경로 분류 등)은 다시 계산하지 않는다.
+  - 생성기 버전마다 오늘의 정책이면 거절됐을 리비전 수(`policy.refused`), 코드별 수, 처음 `--failures`개의 ID와 코드를 싣고, 맞은 글·경로·발췌는 싣지 않는다.
+  - 코드:
+    - `secret_in_text`(모델 문장이나 문서 공백의 기본값이 비밀값 패턴에 맞음)
+    - `credential_in_tool_note`(도구 메모가 자격증명 검사에 걸림)
+    - `credential_in_excerpt`(보이는 발췌가 발췌의 자격증명 검사에 걸림)
+    - `credential_path`(발췌 경로가 자격증명 파일 이름이거나 자격증명 모양을 담음)
+  - 이것은 정보일 뿐이다. 그 리비전은 게시될 때의 정책을 통과했고 지금도 열리며([A107](DECISIONS.md#보고서)), 기본 종료 코드는 바뀌지 않는다.
+  - `--strict-policy`를 주면 그런 리비전이 하나라도 있을 때 종료 코드가 1이다.
+- **정책에 걸린 리비전을 어떻게 하나.** 그 리비전은 계속 그 프로젝트의 구성원에게 열린다.
+  - 코드 포함 보기·내보내기는 프로젝트 읽기 권한자에게만 열리고, 코드 미포함 내보내기는 모델 문장·발췌·도구 원문을 싣지 않는다([코드 미포함 내보내기](REPORT.md#코드-미포함-내보내기)).
+  - 읽을 사람을 줄이려면 프로젝트 구성원을 정리한다(`DELETE /projects/{id}/members/{uid}`).
+  - 리비전 하나나 run 하나만 지우는 기능은 없다. 보고서는 고칠 수 없고(`reports_immutable`), 보존 정리도 보고서를 지우지 않는다([보존 정리](#보존-정리)).
+  - 저장된 보고서를 지우는 길은 프로젝트 삭제(`DELETE /projects/{id}`, 백그라운드 작업이 그 프로젝트의 보고서까지 지운다)뿐이다. 이전 백업에는 남는다.
+  - 실제 비밀값이 원본 저장소에 있었다면 보고서와 별개로 그 값을 회전한다.
 - 종료 코드는 운영 CLI의 셋이다: 0 모든 리비전이 열림(읽은 것이 없어도 0, `--strict-policy`이면 내용 정책에 걸린 리비전도 없음), 1 하나 이상 실패, 읽는 중 DB 오류, schema 때문에 거부(`outcome`이 `refused`이고 이유는 `refused_because`) 또는 `--strict-policy`의 정책 걸림, 2 사용법 오류. DB에 닿지 못해도 1이다.
 
 ### 프로세스 상태 일관성
@@ -581,15 +617,30 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
   | `0023_operator_recoveries` | 운영자의 복구 확인을 노드에 전하는 기록 |
 
 - **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다. 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
-- **되돌리기는 백업 복원뿐이다.** v0.1.3 실행 파일은 자기보다 새 schema의 DB에서 시작하지 않는다(`database schema is newer than this codeye binary`). v0.1.3으로 돌아가려면 위 2단계에서 만든 백업 세트를 v0.1.3 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다([복원 실행](#복원-실행)). 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 그 세트에 없으므로 잃는다. 새 보고서만 옮겨 열 수도 없다. v0.1.3은 저장된 보고서를 모르는 필드를 거절하는 해석기로 읽고, 생성기 29부터는 모든 리비전에 `overview.opening`이 있다. 아래 [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)의 조치는 migration 번호가 같은 빌드 사이의 것이라 v0.1.3에는 해당하지 않는다.
+- **되돌리기는 백업 복원뿐이다.** v0.1.3 실행 파일은 자기보다 새 schema의 DB에서 시작하지 않는다(`database schema is newer than this codeye binary`).
+  - v0.1.3으로 돌아가려면 위 2단계에서 만든 백업 세트를 v0.1.3 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다([복원 실행](#복원-실행)).
+  - 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 그 세트에 없으므로 잃는다.
+  - 새 보고서만 옮겨 열 수도 없다. v0.1.3은 저장된 보고서를 모르는 필드를 거절하는 해석기로 읽고, 생성기 29부터는 모든 리비전에 `overview.opening`이 있다.
+  - 아래 [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)의 조치는 migration 번호가 같은 빌드 사이의 것이라 v0.1.3에는 해당하지 않는다.
 - **저장 보고서 확인을 앞뒤로.** 업그레이드 전에 새 실행 파일로 `report verify`를 실행해(schema `outdated`로 읽는다) v0.1.3이 만든 리비전(생성기 19 이하)을 새 실행 파일이 모두 여는지 보고, 업그레이드 뒤에 다시 실행한다(위 2·6단계).
 - **controller를 먼저, 노드를 그 뒤에.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올리므로 따로 할 일이 없다. 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 올리고 노드를 곧 이어 올린다([에이전트 갱신](#장애-대응-runbook)). 예를 들어 비밀정보 분석기가 읽었다고 보이지 않은 파일을 모델 입력에서 빼는 노드([A117](DECISIONS.md))를 그 전의 controller 아래에서 돌리면, 노드는 파일을 빼지만 그 controller의 보고서는 비밀값 선별 상태를 "screened"로 보이고 뺀 파일 목록을 보이지 않으며, 새 이유가 든 검토 기록은 받지 못할 수 있다.
   - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 이전처럼 분석한다. 그 노드가 맡은 run에는 그 뒤에 더한 노드 쪽 기능이 없다. PR 검토는 변경 내용 없이 하고([PR 변경 내용](REVIEW.md#pr-변경-내용)), 저장소 설정 파일을 읽지 않으며(보고서 `repository_settings`가 `not_recorded`), 입력을 알리지 않으므로 예약 실행을 생략하지 않고, Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없고, 운영자의 복구 확인에 답하지 않는다(보호가 유지된다). 이 조합에서 새 controller가 v0.1.3 노드의 결과로 보고서를 만드는 것은 실제 v0.1.3 노드로 시험하지 않았다(확인하지 않음).
-  - **새 노드와 v0.1.3 controller.** 지원하지 않는다. v0.1.3 controller는 노드 요청 본문을 모르는 필드를 거절하며 읽고, 새 이벤트(`inputs_identified`)와 경로(`snapshot-releases`, `retention-sweeps`)를 모른다. 알려진 것은 입력 보고가 거절되면 워커가 그냥 분석한다는 것, 그리고 controller의 표지가 없으면 노드가 이전 형태로 일한다는 것이다. 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓰고, 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않으며, PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다. 그 밖의 새 결과 필드를 v0.1.3 controller가 받는지는 확인하지 않았다.
+  - **새 노드와 v0.1.3 controller.** 지원하지 않는다. v0.1.3 controller는 노드 요청 본문을 모르는 필드를 거절하며 읽고, 새 이벤트(`inputs_identified`)와 경로(`snapshot-releases`, `retention-sweeps`)를 모른다.
+    - 알려진 것은 입력 보고가 거절되면 워커가 그냥 분석한다는 것, 그리고 controller의 표지가 없으면 노드가 이전 형태로 일한다는 것이다.
+    - 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓰고, 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않으며, PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다.
+    - 그 밖의 새 결과 필드를 v0.1.3 controller가 받는지는 확인하지 않았다.
 - **노드의 gitleaks.** PR 실행의 AI 코드 검토는 PR이 지운 줄을 함께 받는데, 노드는 그 파일의 merge base 판을 gitleaks로 검사해 깨끗한 파일의 지운 줄만 보낸다. gitleaks가 없는 노드(`--gitleaks` 또는 서비스가 찾은 도구)는 지운 줄을 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)를 남긴다. [분석기](ANALYZERS.md)
 - **서비스가 OpenCode 실행 파일의 사본을 둔다.** 관리형 설치의 `up`·`start`는 버전 확인을 통과한 OpenCode를 `<state_dir>/opencode/`에 복사하고 워커는 그 사본을 부른다. 첫 `up` 뒤에는 사용자가 OpenCode를 갱신해도(`opencode upgrade` 등) 서비스가 쓰는 판은 그대로다. 새 판을 쓰려면 확인한 뒤 `codeye up --refresh-opencode`를 실행한다(다시 복사가 실패하면 쓰던 사본을 유지하고 종료 코드 5). 대화형 셸의 `up`과 다른 PATH로 뜬 systemd 서비스가 서로 다른 원본을 보면 원본이 기록과 달라 `opencode_copy_unused`가 남으니, 설정의 `agent.model.opencode`에 경로를 적어 두는 편이 낫다. [OpenCode 판 고정](#opencode-판-고정)
-- **OpenCode 2.x를 지원한다.** 서비스 머신의 OpenCode가 2.x로 갱신되어 있어도 검토가 `opencode_version_unsupported`로 끝나지 않는다. 시험한 릴리스는 `1.19.5`·`1.19.6`·`2.4.5`이고 그 밖의 판은 `opencode_version_untested`를 남긴다. 2.x에서는 `/etc/opencode` 같은 시스템 설정 디렉터리에 항목이 있으면 도구 차단을 보장할 수 없어 호출하지 않고 `opencode_system_config_present`로 끝난다(검토가 모두 같은 사유로 끝나면 이 디렉터리부터 본다). 2.x는 `opencode auth login`의 키 저장소(`opencode.db`)를 읽지 않으니 키는 CODEYE의 키 파일이나 설정 파일로 준다(읽을 키가 없고 그 저장소가 있으면 `up`·`start`·`model probe`가 `opencode_store_not_read`로 알린다). provider ID가 `openai`인 모델은 OpenCode 2.x가 선언한 출력 상한을 요청에서 지우며 그 사실이 `model_setting_not_applied`로 남는다. 품질 측정은 1.19.6으로 한 것이다. [OpenCode 2.x](REVIEW.md#opencode-2x)
-- **등록된 모델 고르기와 기본 설정 파일.** OpenCode 설정 파일(1.x `provider`, 2.x `providers` 형식)에 등록한 모델을 서비스 설정의 `agent.model.config_file`과 `name`으로 고르거나 **관리 > OpenCode 연결**의 목록에서 고른다. `config_file`을 비우면 서비스 계정의 기본 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)을 읽는다. 기본 설정 파일은 워커가 시작할 때 정해지므로 새로 두거나 바꾼 뒤에는 서비스를 다시 시작해야 돌고 있는 워커가 본다. 가져오는 것은 고른 모델의 연결(주소, 키, 머리글, 제한시간, 호환 설정)뿐이다. 키·토큰 모양의 모델 이름은 설정 저장과 연결 확인에서 `model_name_invalid`로 거부되므로, 이전에 그런 이름을 저장해 두었다면 바꾼다. [모델 설정](GUIDE.md#모델-설정)
+- **OpenCode 2.x를 지원한다.** 서비스 머신의 OpenCode가 2.x로 갱신되어 있어도 검토가 `opencode_version_unsupported`로 끝나지 않는다. 시험한 릴리스는 `1.19.5`·`1.19.6`·`2.4.5`이고 그 밖의 판은 `opencode_version_untested`를 남긴다.
+  - 2.x에서는 `/etc/opencode` 같은 시스템 설정 디렉터리에 항목이 있으면 도구 차단을 보장할 수 없어 호출하지 않고 `opencode_system_config_present`로 끝난다(검토가 모두 같은 사유로 끝나면 이 디렉터리부터 본다).
+  - 2.x는 `opencode auth login`의 키 저장소(`opencode.db`)를 읽지 않으니 키는 CODEYE의 키 파일이나 설정 파일로 준다(읽을 키가 없고 그 저장소가 있으면 `up`·`start`·`model probe`가 `opencode_store_not_read`로 알린다).
+  - provider ID가 `openai`인 모델은 OpenCode 2.x가 선언한 출력 상한을 요청에서 지우며 그 사실이 `model_setting_not_applied`로 남는다.
+  - 품질 측정은 1.19.6으로 한 것이다. [OpenCode 2.x](REVIEW.md#opencode-2x)
+- **등록된 모델 고르기와 기본 설정 파일.** OpenCode 설정 파일(1.x `provider`, 2.x `providers` 형식)에 등록한 모델을 서비스 설정의 `agent.model.config_file`과 `name`으로 고르거나 **관리 > OpenCode 연결**의 목록에서 고른다.
+  - `config_file`을 비우면 서비스 계정의 기본 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)을 읽는다.
+  - 기본 설정 파일은 워커가 시작할 때 정해지므로 새로 두거나 바꾼 뒤에는 서비스를 다시 시작해야 돌고 있는 워커가 본다.
+  - 가져오는 것은 고른 모델의 연결(주소, 키, 머리글, 제한시간, 호환 설정)뿐이다.
+  - 키·토큰 모양의 모델 이름은 설정 저장과 연결 확인에서 `model_name_invalid`로 거부되므로, 이전에 그런 이름을 저장해 두었다면 바꾼다. [모델 설정](GUIDE.md#모델-설정)
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** migration 전의 run에는 입력 기록이 없고(`basis_key_missing`), 워커 실행 파일과 보고서 생성기 판도 비교 키에 들어 있으므로(`inputs_changed:environment`, `basis_builder_differs`) 어느 업그레이드 뒤에도 예약마다 첫 실행은 한 번 분석한다. 그 뒤 입력이 같은 예약 실행은 `skipped`(`inputs_unchanged`)로 끝날 수 있다. 서비스 전체는 관리 > 서비스에서, 예약마다는 `skip_unchanged`로 끈다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 - **기본으로 켜지는 동작.**
   - 분석할 저장소 루트에 `.codeye.yml`이 있으면 적용한다. 분석을 좁히기만 하고, 프로젝트 설정에서 무시하게 할 수 있다. [저장소 설정 파일](GUIDE.md#저장소-설정-파일codeyeyml)
@@ -603,19 +654,53 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
 
 migration 번호가 같은 이전 빌드로 실행 파일만 되돌릴 때의 조치다. DB는 그대로 쓰지만 새 빌드가 쓴 기록 일부를 이전 빌드가 읽지 못한다.
 
-**PR 설명을 고정한 run과 이전 배포판.** 보고서 생성기 33부터 controller는 pull request run을 고정할 때 PR 설명을 run의 고정 기록(`runs.pull_request` JSON)에 `body`(잘렸으면 `body_truncated`)로 함께 저장한다([PR 변경 내용](REVIEW.md#pr-변경-내용)). 이보다 이전 배포판의 controller는 이 기록을 모르는 필드를 거절하는 엄격한 디코더(`domain.ParsePullRequest`)로 읽으므로, 설명이 비어 있지 않은 PR run의 고정 기록을 읽지 못한다. 그 controller에서는 그런 run이 대기 중이면 노드에 배정되지 않고 대기열에 남는다(claim). 작업은 끝났지만 보고서를 아직 게시하지 않은 run은 게시가 `invalid`로 실패한다. 결과 댓글은 게시 대기 목록을 읽는 단계가 오류로 끝나므로 그 run뿐 아니라 같은 때 대기 중인 다른 PR run의 댓글도 게시되지 않는다. run 조회(`GET /runs/{id}`)와 댓글 미리보기처럼 고정 기록을 읽는 요청도 그 run에서 오류로 끝난다. 이미 게시한 보고서 리비전의 내용은 바뀌지 않는다. 설명이 비어 있는 PR run과 PR이 아닌 run은 영향이 없다. 노드에서 계산한 변경 문맥(`change_context`)이 든 검토 기록은 controller가 그 기록을 읽는다고 알린 run에서만 생기므로(`change_context` 표지), 섞인 판 사이에서는 문제가 되지 않는다. DB 변경을 담지 않은 판이라 migration 없이 이전 실행 파일로 되돌릴 수는 있지만, 위 run을 다시 읽어야 하면 되돌리기 전에 대기 중인 PR run을 끝내거나 취소하고, 백업한 뒤 다음처럼 두 필드를 지운다. 지운 run의 설명은 복구되지 않는다(이미 만든 보고서는 그대로다).
+**PR 설명을 고정한 run과 이전 배포판.** 보고서 생성기 33부터 controller는 pull request run을 고정할 때 PR 설명을 run의 고정 기록(`runs.pull_request` JSON)에 `body`(잘렸으면 `body_truncated`)로 함께 저장한다([PR 변경 내용](REVIEW.md#pr-변경-내용)).
+
+- 이보다 이전 배포판의 controller는 이 기록을 모르는 필드를 거절하는 엄격한 디코더(`domain.ParsePullRequest`)로 읽으므로, 설명이 비어 있지 않은 PR run의 고정 기록을 읽지 못한다.
+- 그 controller에서는 그런 run이 대기 중이면 노드에 배정되지 않고 대기열에 남는다(claim).
+- 작업은 끝났지만 보고서를 아직 게시하지 않은 run은 게시가 `invalid`로 실패한다.
+- 결과 댓글은 게시 대기 목록을 읽는 단계가 오류로 끝나므로 그 run뿐 아니라 같은 때 대기 중인 다른 PR run의 댓글도 게시되지 않는다.
+- run 조회(`GET /runs/{id}`)와 댓글 미리보기처럼 고정 기록을 읽는 요청도 그 run에서 오류로 끝난다.
+- 이미 게시한 보고서 리비전의 내용은 바뀌지 않는다. 설명이 비어 있는 PR run과 PR이 아닌 run은 영향이 없다.
+- 노드에서 계산한 변경 문맥(`change_context`)이 든 검토 기록은 controller가 그 기록을 읽는다고 알린 run에서만 생기므로(`change_context` 표지), 섞인 판 사이에서는 문제가 되지 않는다.
+- DB 변경을 담지 않은 판이라 migration 없이 이전 실행 파일로 되돌릴 수는 있지만, 위 run을 다시 읽어야 하면 되돌리기 전에 대기 중인 PR run을 끝내거나 취소하고, 백업한 뒤 다음처럼 두 필드를 지운다. 지운 run의 설명은 복구되지 않는다(이미 만든 보고서는 그대로다).
 
 ```sql
 UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pull_request ? 'body';
 ```
 
-**저장소 설정 파일과 이전 배포판.** 보고서 생성기 34부터 프로젝트 분석 선택에 `ignore_repository_settings`가 생겼고, controller는 claim 응답의 `job.repository_settings`로 자기 보고서 생성기가 result manifest의 저장소 설정 기록을 읽는다고 알린다([A114](DECISIONS.md)). 워커는 이 표지가 있는 run에서만 설정 파일(PR이면 기준 커밋의 파일)을 읽어 적용하고 기록을 싣는다. 표지가 없는 이전 controller에 붙은 새 노드는 설정 파일을 읽지 않고 기록도 싣지 않으므로, 그 run은 설정 파일이 없던 때와 똑같이 분석되고 result manifest도 거절되지 않는다. 이전 controller는 분석 선택을 엄격하게 읽으므로 `ignore_repository_settings: true`를 저장한 프로젝트의 선택 전체를 꺼짐(모두 `false`)으로 읽는다. 되돌리기 전에 그 프로젝트들의 **저장소 설정 파일 적용**을 눌러 스위치를 끄면 필드가 저장되지 않는다. DB 변경은 없다.
+**저장소 설정 파일과 이전 배포판.** 보고서 생성기 34부터 프로젝트 분석 선택에 `ignore_repository_settings`가 생겼고, controller는 claim 응답의 `job.repository_settings`로 자기 보고서 생성기가 result manifest의 저장소 설정 기록을 읽는다고 알린다([A114](DECISIONS.md)).
 
-**생성기 34의 보고서와 되돌린 실행 파일.** 저장된 보고서 리비전은 `report.OpenStored`로만 열리고, 이 경로는 모르는 필드를 거절하는 엄격한 디코더(`report.Decode`)를 쓴다. 생성기 34는 설정 파일이 있든 없든 모든 리비전에 `repository_settings` 절을 쓰므로, 생성기 33 이하의 실행 파일로 되돌리면 생성기 34가 만든 리비전은 하나도 열리지 않는다. 보고서 화면·API·내보내기·비교·추세가 그 리비전에서 `invalid`로 끝나고, `codeye report verify`는 `not_a_report`로 나열한다. 생성기 29의 종합 첫머리(`overview.opening`)처럼 모든 리비전에 새 필드를 더한 이전 판에서도 같았다. 리비전 자체는 바뀌지 않으므로 다시 새 배포판으로 올리면 그대로 열린다. 이전 판에 머물러야 하면 필요한 프로젝트를 다시 분석해 이전 생성기의 리비전을 만든다. 생성기 34의 리비전을 지우지 않는다.
+- 워커는 이 표지가 있는 run에서만 설정 파일(PR이면 기준 커밋의 파일)을 읽어 적용하고 기록을 싣는다.
+- 표지가 없는 이전 controller에 붙은 새 노드는 설정 파일을 읽지 않고 기록도 싣지 않으므로, 그 run은 설정 파일이 없던 때와 똑같이 분석되고 result manifest도 거절되지 않는다.
+- 이전 controller는 분석 선택을 엄격하게 읽으므로 `ignore_repository_settings: true`를 저장한 프로젝트의 선택 전체를 꺼짐(모두 `false`)으로 읽는다.
+- 되돌리기 전에 그 프로젝트들의 **저장소 설정 파일 적용**을 눌러 스위치를 끄면 필드가 저장되지 않는다. DB 변경은 없다.
 
-**복구한 모델 답의 표지와 되돌린 실행 파일.** 모델 답을 복구해 읽은 호출이 있는 리비전은 `coverage.review_calls[].output_recovered`와 `code_review.recovered_calls`를 싣는다([A124](DECISIONS.md)). 두 객체 schema는 `additionalProperties: false`이고 `report.Decode`는 모르는 필드를 거절하므로, 이 필드가 없던 이전 실행 파일은 그런 리비전을 열지 못한다(화면·API·내보내기·비교·추세에서 `invalid`, `codeye report verify`는 `not_a_report`). 복구한 호출이 없는 리비전은 이전과 같아 열린다. 리비전 자체는 바뀌지 않으므로 다시 올리면 그대로 열린다. 검토 기록은 이전 실행 파일도 읽는다(`output_errors`는 코드 문자열 목록이다). 보고서 생성기 버전은 올리지 않았다.
+**생성기 34의 보고서와 되돌린 실행 파일.** 저장된 보고서 리비전은 `report.OpenStored`로만 열리고, 이 경로는 모르는 필드를 거절하는 엄격한 디코더(`report.Decode`)를 쓴다.
 
-**PR이 지운 줄의 merge base 검사와 이전 배포판.** 이 검사(A116)를 하는 controller는 PR 작업에 `removed_scan`을 실어 보내고, 노드는 그때만 검사하고 지운 줄을 보낸다. 그 검토 기록에는 `change_context.base_scan`과 새 이유(`base_secret`·`base_not_scanned`)·제약(`removed_lines_secret_scanned`)이 들 수 있다. 이전 배포판의 controller는 검토 기록을 엄격하게 읽으므로, 되돌린 뒤에는 그런 기록을 가진 run의 보고서를 다시 만들 수 없다(이미 게시한 리비전은 그대로 열린다). 노드만 이전 배포판이면 이전처럼 패턴 검사만 거친 지운 줄을 보내고 새 controller가 그 기록을 읽는다. 마이그레이션은 없다. 지운 줄이 모델에 가려면 노드에 gitleaks가 설정되어 있어야 한다(`--gitleaks`, 또는 서비스가 찾은 도구. [분석기](ANALYZERS.md)). 없으면 PR의 지운 줄은 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)로 남는다.
+- 생성기 34는 설정 파일이 있든 없든 모든 리비전에 `repository_settings` 절을 쓰므로, 생성기 33 이하의 실행 파일로 되돌리면 생성기 34가 만든 리비전은 하나도 열리지 않는다.
+- 보고서 화면·API·내보내기·비교·추세가 그 리비전에서 `invalid`로 끝나고, `codeye report verify`는 `not_a_report`로 나열한다.
+- 생성기 29의 종합 첫머리(`overview.opening`)처럼 모든 리비전에 새 필드를 더한 이전 판에서도 같았다.
+- 리비전 자체는 바뀌지 않으므로 다시 새 배포판으로 올리면 그대로 열린다.
+- 이전 판에 머물러야 하면 필요한 프로젝트를 다시 분석해 이전 생성기의 리비전을 만든다.
+- 생성기 34의 리비전을 지우지 않는다.
+
+**복구한 모델 답의 표지와 되돌린 실행 파일.** 모델 답을 복구해 읽은 호출이 있는 리비전은 `coverage.review_calls[].output_recovered`와 `code_review.recovered_calls`를 싣는다([A124](DECISIONS.md)).
+
+- 두 객체 schema는 `additionalProperties: false`이고 `report.Decode`는 모르는 필드를 거절하므로, 이 필드가 없던 이전 실행 파일은 그런 리비전을 열지 못한다(화면·API·내보내기·비교·추세에서 `invalid`, `codeye report verify`는 `not_a_report`).
+- 복구한 호출이 없는 리비전은 이전과 같아 열린다.
+- 리비전 자체는 바뀌지 않으므로 다시 올리면 그대로 열린다.
+- 검토 기록은 이전 실행 파일도 읽는다(`output_errors`는 코드 문자열 목록이다).
+- 보고서 생성기 버전은 올리지 않았다.
+
+**PR이 지운 줄의 merge base 검사와 이전 배포판.** 이 검사(A116)를 하는 controller는 PR 작업에 `removed_scan`을 실어 보내고, 노드는 그때만 검사하고 지운 줄을 보낸다.
+
+- 그 검토 기록에는 `change_context.base_scan`과 새 이유(`base_secret`·`base_not_scanned`)·제약(`removed_lines_secret_scanned`)이 들 수 있다.
+- 이전 배포판의 controller는 검토 기록을 엄격하게 읽으므로, 되돌린 뒤에는 그런 기록을 가진 run의 보고서를 다시 만들 수 없다(이미 게시한 리비전은 그대로 열린다).
+- 노드만 이전 배포판이면 이전처럼 패턴 검사만 거친 지운 줄을 보내고 새 controller가 그 기록을 읽는다.
+- 마이그레이션은 없다.
+- 지운 줄이 모델에 가려면 노드에 gitleaks가 설정되어 있어야 한다(`--gitleaks`, 또는 서비스가 찾은 도구. [분석기](ANALYZERS.md)).
+- 없으면 PR의 지운 줄은 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)로 남는다.
 
 **표시용 발췌 묶음과 이전 controller.** controller는 claim 응답의 `job.source_excerpt_editions`로 자기 보고서 생성기가 읽는 표시용 발췌 묶음의 판을 알린다. 워커는 거기에 있는 판만 쓰고, 이 필드가 없는 이전 controller에는 이전 판(창 128개 이하)만 쓴다. 그래서 새 노드가 이전 controller에 붙어도 발췌가 사라지지 않는다. 반대로 controller만 이전 배포판으로 되돌리면 새 판의 묶음은 읽지 못한다. 그런 보고서에는 일반 한계 `controller_holds_no_snapshot_bytes`가 아니라 `source_excerpts_unreadable:<이유>`가 붙는다(`edition_unknown`은 워커가 더 새것이라는 뜻이다). [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
 
@@ -739,17 +824,43 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 - **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다. 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않고 그대로 두어 지울 차례를 기다리는 수(`files_queued`)로 보인다. 그래서 이 기능이 들어간 배포판으로 올려도 지워지는 것은 없다. 다만 `report`도 일을 시작한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다. 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다. 이것도 원하지 않으면 `off`다.
 - **`apply`는 켜야만 지운다.** 기본값이 아니다. 켜면 controller가 기준보다 오래된 끝난 run의 원시 도구 출력(`stdout`·`stderr`·`raw_output`·`other`) 내용과 그 파일을, 노드 에이전트가 기준보다 오래된 snapshot 사본·작업 사본·은퇴한 에이전트 디렉터리를 지운다(아래 [대상과 남기는 것](#대상과-남기는-것)). 지운 원시 출력은 되돌릴 수 없고 그 run은 "원시 증거가 삭제됨"으로 보인다. 켜는 방법은 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작하는 것이다. 먼저 `report`의 결과나 `codeye cleanup`의 dry run으로 대상을 확인한다.
 - **controller.** 1분마다 할 차례인지 DB에서 확인한다(직전 정리가 `every`보다 오래됐거나, `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때. advisory lock으로 한 번에 하나). 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다. 대상은 `codeye cleanup`과 같고, 게시를 기다리는 run(마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run)의 내용은 뺀다. `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣은 뒤, 같은 정리에서 200개씩 파일을 지운다. 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
-- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다(`apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시. 지운 것 없이 상한에 닿았으면 다음 주기). 대상은 `codeye cleanup --agent-state-dir`와 같다. 디렉터리 훑기는 한 번에 1분, 200,000항목까지이고 거기서 멈추면 결과에 `more`와 `scan_cut_short`가 남는다(센 수는 일부다). 대상을 고르는 데는 각 디렉터리의 바로 아래 항목만 보고, 크기는 그 뒤 남길 것을 뺀 대상만 남은 한도 안에서 잰다. 끝까지 보지 못한 디렉터리는 오래됐다고 판단하지 않는다. `apply`의 정리 동안은 새 작업을 받지 않는다(훑기 1분과 지우기 30초까지). 실행 중인 attempt가 있으면 snapshot 사본은 남긴다(`snapshots_kept_busy`). 그 밖의 규칙은 하나다. 정리가 확인된 attempt의 것이라고 journal로 보일 수 없는 디렉터리는 나이만으로 지우지 않고 남기며, 결과의 `detail`에 `<종류>_kept_<이유>`로 센다.
+- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다(`apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시. 지운 것 없이 상한에 닿았으면 다음 주기). 대상은 `codeye cleanup --agent-state-dir`와 같다.
+  - 디렉터리 훑기는 한 번에 1분, 200,000항목까지이고 거기서 멈추면 결과에 `more`와 `scan_cut_short`가 남는다(센 수는 일부다).
+  - 대상을 고르는 데는 각 디렉터리의 바로 아래 항목만 보고, 크기는 그 뒤 남길 것을 뺀 대상만 남은 한도 안에서 잰다. 끝까지 보지 못한 디렉터리는 오래됐다고 판단하지 않는다.
+  - `apply`의 정리 동안은 새 작업을 받지 않는다(훑기 1분과 지우기 30초까지).
+  - 실행 중인 attempt가 있으면 snapshot 사본은 남긴다(`snapshots_kept_busy`).
+  - 그 밖의 규칙은 하나다. 정리가 확인된 attempt의 것이라고 journal로 보일 수 없는 디렉터리는 나이만으로 지우지 않고 남기며, 결과의 `detail`에 `<종류>_kept_<이유>`로 센다.
   - 작업 사본(`ws-<attempt>`)은 journal이 그 attempt를 정리 확인(`confirmed`)으로 끝났다고 보일 때만 지운다. 끝나지 않은 것은 `in_use`, 정리가 확인되지 않은 채 끝난 것(그 run은 운영자의 확인을 기다린다)은 `awaiting_operator`, journal이 모르는 것은 `unknown`이다. journal 압축은 정리를 기다리는 attempt와, 작업 사본이 남아 있는 정리 확인된 attempt를 기록으로 둔다.
   - 운영자가 확인하고 노드가 닫은 attempt(`operator_confirmed`)의 작업 사본은 보통 규칙(나이)으로 지워진다. `report`의 결과와 `codeye cleanup`의 목록은 그것을 남김이 아니라 `operator_confirmed`로 풀린 대상으로 센다(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`). 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본과 은퇴한 디렉터리도 풀린다.
   - 정리를 기다리는 attempt가 있는 동안 digest 없는 snapshot 사본(확정되기 전에 멈춘 소스 받기)도 남긴다(`snapshot_kept_awaiting_operator`). 첫 시도는 `acquire-*/workspace`에서 일하고 journal은 그 사본을 적지 않기 때문이다. 워커는 실패한 받기의 사본을 스스로 지우지 않는다.
   - 은퇴한 에이전트 디렉터리는 그 안의 journal이 모든 attempt를 정리 확인으로 보이고 모든 작업 사본을 알 때만 지운다. journal을 읽지 못하면 `unreadable`, journal 없이 사본이 있으면 `unknown`으로 남긴다.
   - 하위 항목을 읽을 수 없는 디렉터리는 자기 수정 시각으로 판단하지 않고 `unreadable`로 남긴다.
   - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다. 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`). 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다. 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 `report`에서도 한다(보존이 아니라 상한 유지다).
-  - **한계.** journal 파일이 없거나, 이 규칙 전의 에이전트가 journal을 압축하며 끝난 attempt의 기록을 버렸으면 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다. controller에 attempt의 정리 상태를 물을 노드 경로는 없다. 운영자가 `codeye cleanup`의 남긴 목록(`node_data.kept`)으로 확인하고, 그 run이 운영자 확인을 기다리지 않으면 손으로 지운다. 운영자가 `codeye run recover`로 확인한 attempt는 노드가 그 확인을 받아 journal에 닫는 기록(`operator_confirmed`)을 남기면 보호가 끝난다([운영자 복구 확인](#운영자-복구-확인), A110). 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다(그 attempt를 닫는 journal 기록이 없어 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 영원히 막힌다). 대신 은퇴한 디렉터리를 위 규칙으로 지킨다. 닫는 기록이 없는 동안(노드가 아직 답하지 않았거나 기록된 프로세스가 살아 있음) 그 attempt의 작업 사본은 `awaiting_operator`로 남고, 주기적 정리는 digest 없는 snapshot 사본을, `codeye cleanup`은 모든 snapshot 사본을 남긴다.
-  - **snapshot 해제.** snapshot 사본은 지우기 전에 controller에 묻는다(`POST /nodes/{id}/snapshot-releases`). 끝나지 않은 run이 쓰는 사본은 남기고(`snapshots_kept_needed`), 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지우므로, 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다. 해제와 다시 시도는 같은 위치 행의 잠금으로 서로를 기다려, 해제가 이 판단을 하는 사이에 다시 시도가 끼어들지 못한다. 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller가 `snapshot_unavailable`로 끝내고(run 화면의 소스 단계에 그 사유가 보인다), 그 run의 다시 시도는 소스를 새로 받는다. controller에 닿지 못하면 snapshot 사본은 남기고 `partial`(`controller_unreachable`)이다. 한 번에 64개 디렉터리, 30초까지다. 결과는 `POST /nodes/{id}/retention-sweeps`로 보낸다.
-- **보이는 것.** 정리마다 `retention_sweeps` 행이 남는다(방식, 기준, 대상 수와 바이트, 지운 수와 바이트, 실패 수, 남은 것이 있는지, 종류별 수). 결과는 `succeeded`·`partial`·`failed`·`interrupted`이고, 다 하지 못했으면 사유(`storage_error`, `artifact_store_unavailable`, `backup_in_progress`, `artifact_files_busy`, `artifact_files_not_removed`, `controller_stopped`, `controller_unreachable`, `node_data_unreadable`, `node_data_not_removed`)가 있다. `codeye status`(text·JSON의 `retention`), 관리자 화면의 서비스 탭, `GET /api/v1/admin/retention`이 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수를 보인다. 노드마다 정리의 `detail`에 운영자를 기다리는 attempt 수(`attempts_awaiting_operator`)와 운영자가 확인한 attempt 수(`attempts_operator_confirmed`)가 0이 아닐 때 있고, `codeye status`가 그것과 풀린 디렉터리 수를 한 줄로 보인다(정리 시점의 수다). 노드가 아직 답하지 않은 복구 확인은 `codeye status`의 "operator recoveries", `GET /admin/retention`의 `operator_recoveries`, `GET /runs/{id}`의 `operator_recoveries`에 보이고, 웹의 실행 화면도 "중단 확인과 노드의 답"으로 그린다(노드는 관리자에게만, [실행 화면](REPORT.md#웹-화면)). `codeye doctor`는 DB를 열지 않으므로 설정만 보인다. 1시간 넘게 끝나지 않은 controller 정리는 다음 정리가 `interrupted`(`controller_stopped`)로 닫는다.
-- **백업·업로드와 겹칠 때.** 산출물 파일 잠금 하나를 셋이 나눠 쓴다. 백업은 스냅샷을 잡기 전에 공유 잠금을 잡고 복사가 끝날 때까지 쥔다(풀지 못하면 그 DB 연결을 닫아 잠금을 쥔 채 pool로 돌아가지 않게 한다). 노드가 올린 산출물의 행을 확정하는 트랜잭션도 공유 잠금을 잡고 파일이 그대로 있는지 확인한다. 그 사이 파일이 지워졌으면 행을 적지 않고 다시 시도할 수 있는 `UNAVAILABLE`(503)로 답하고, 노드 에이전트는 같은 바이트를 다시 올린다. 파일을 지우는 쪽(이 정리, 프로젝트 삭제, `codeye cleanup`)은 배치마다 그 잠금을 배타로 최대 2초 시도하고 참조 확인과 파일 삭제를 그 안에서 한다. 잡지 못하면 지우지 않고 다음 차례를 기다린다. 백업은 잠금을 쥔 동안 표지 잠금도 쥐므로, 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정이 이어지는 것처럼 다른 작업이면 `artifact_files_busy`다. 그래서 확정된 산출물 행은 언제나 파일과 함께 있고, 백업 세트는 DB가 가리키는 파일을 모두 담는다. 파일을 지우는 중에 백업을 시작하면 백업이 최대 2분 기다리고, 그래도 잡지 못하면 "artifact files are being removed; try the backup again"으로 거부한다.
+  - **한계.** journal 파일이 없거나, 이 규칙 전의 에이전트가 journal을 압축하며 끝난 attempt의 기록을 버렸으면 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다.
+    - controller에 attempt의 정리 상태를 물을 노드 경로는 없다. 운영자가 `codeye cleanup`의 남긴 목록(`node_data.kept`)으로 확인하고, 그 run이 운영자 확인을 기다리지 않으면 손으로 지운다.
+    - 운영자가 `codeye run recover`로 확인한 attempt는 노드가 그 확인을 받아 journal에 닫는 기록(`operator_confirmed`)을 남기면 보호가 끝난다([운영자 복구 확인](#운영자-복구-확인), A110).
+    - 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다(그 attempt를 닫는 journal 기록이 없어 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 영원히 막힌다). 대신 은퇴한 디렉터리를 위 규칙으로 지킨다.
+    - 닫는 기록이 없는 동안(노드가 아직 답하지 않았거나 기록된 프로세스가 살아 있음) 그 attempt의 작업 사본은 `awaiting_operator`로 남고, 주기적 정리는 digest 없는 snapshot 사본을, `codeye cleanup`은 모든 snapshot 사본을 남긴다.
+  - **snapshot 해제.** snapshot 사본은 지우기 전에 controller에 묻는다(`POST /nodes/{id}/snapshot-releases`).
+    - 끝나지 않은 run이 쓰는 사본은 남기고(`snapshots_kept_needed`), 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지우므로, 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다.
+    - 해제와 다시 시도는 같은 위치 행의 잠금으로 서로를 기다려, 해제가 이 판단을 하는 사이에 다시 시도가 끼어들지 못한다.
+    - 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller가 `snapshot_unavailable`로 끝내고(run 화면의 소스 단계에 그 사유가 보인다), 그 run의 다시 시도는 소스를 새로 받는다.
+    - controller에 닿지 못하면 snapshot 사본은 남기고 `partial`(`controller_unreachable`)이다.
+    - 한 번에 64개 디렉터리, 30초까지다. 결과는 `POST /nodes/{id}/retention-sweeps`로 보낸다.
+- **보이는 것.** 정리마다 `retention_sweeps` 행이 남는다(방식, 기준, 대상 수와 바이트, 지운 수와 바이트, 실패 수, 남은 것이 있는지, 종류별 수).
+  - 결과는 `succeeded`·`partial`·`failed`·`interrupted`이고, 다 하지 못했으면 사유(`storage_error`, `artifact_store_unavailable`, `backup_in_progress`, `artifact_files_busy`, `artifact_files_not_removed`, `controller_stopped`, `controller_unreachable`, `node_data_unreadable`, `node_data_not_removed`)가 있다.
+  - `codeye status`(text·JSON의 `retention`), 관리자 화면의 서비스 탭, `GET /api/v1/admin/retention`이 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수를 보인다.
+  - 노드마다 정리의 `detail`에 운영자를 기다리는 attempt 수(`attempts_awaiting_operator`)와 운영자가 확인한 attempt 수(`attempts_operator_confirmed`)가 0이 아닐 때 있고, `codeye status`가 그것과 풀린 디렉터리 수를 한 줄로 보인다(정리 시점의 수다).
+  - 노드가 아직 답하지 않은 복구 확인은 `codeye status`의 "operator recoveries", `GET /admin/retention`의 `operator_recoveries`, `GET /runs/{id}`의 `operator_recoveries`에 보이고, 웹의 실행 화면도 "중단 확인과 노드의 답"으로 그린다(노드는 관리자에게만, [실행 화면](REPORT.md#웹-화면)).
+  - `codeye doctor`는 DB를 열지 않으므로 설정만 보인다.
+  - 1시간 넘게 끝나지 않은 controller 정리는 다음 정리가 `interrupted`(`controller_stopped`)로 닫는다.
+- **백업·업로드와 겹칠 때.** 산출물 파일 잠금 하나를 셋이 나눠 쓴다.
+  - 백업은 스냅샷을 잡기 전에 공유 잠금을 잡고 복사가 끝날 때까지 쥔다(풀지 못하면 그 DB 연결을 닫아 잠금을 쥔 채 pool로 돌아가지 않게 한다).
+  - 노드가 올린 산출물의 행을 확정하는 트랜잭션도 공유 잠금을 잡고 파일이 그대로 있는지 확인한다. 그 사이 파일이 지워졌으면 행을 적지 않고 다시 시도할 수 있는 `UNAVAILABLE`(503)로 답하고, 노드 에이전트는 같은 바이트를 다시 올린다.
+  - 파일을 지우는 쪽(이 정리, 프로젝트 삭제, `codeye cleanup`)은 배치마다 그 잠금을 배타로 최대 2초 시도하고 참조 확인과 파일 삭제를 그 안에서 한다. 잡지 못하면 지우지 않고 다음 차례를 기다린다.
+  - 백업은 잠금을 쥔 동안 표지 잠금도 쥐므로, 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정이 이어지는 것처럼 다른 작업이면 `artifact_files_busy`다.
+  - 그래서 확정된 산출물 행은 언제나 파일과 함께 있고, 백업 세트는 DB가 가리키는 파일을 모두 담는다.
+  - 파일을 지우는 중에 백업을 시작하면 백업이 최대 2분 기다리고, 그래도 잡지 못하면 "artifact files are being removed; try the backup again"으로 거부한다.
 
 ### codeye cleanup
 
@@ -757,7 +868,13 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--older-than 30d] [--apply] [--format text|json]
 ```
 
-기본은 dry run이다. 지울 것을 그대로 보여 주고 아무것도 바꾸지 않는다. `--apply`가 있을 때만 지운다. 오래됐지만 남기는 노드 디렉터리는 이유와 함께 따로 보인다(`node_data.kept`, 위 노드 정리와 같은 규칙. `codeye cleanup`은 snapshot digest를 모르므로 정리를 기다리는 attempt가 있으면 snapshot 사본을 모두 남긴다). `--apply`가 행을 표시하며 풀어 준 내용은 주기적 정리와 같은 지울 차례(`retention_files`)에 넣고 거기서 지운다. 지우지 못했거나 잠금이 풀리지 않아 닿지 못한 파일은 차례에 남아(`busy_reason`) 다음 `codeye cleanup --apply`나 `apply` 정리가 지우며, 앞서 남은 차례도 함께 지운다. `--older-than`은 `30d` 같은 일 수나 Go duration(`36h`)이며 1시간~36500일이다. 노드 데이터의 훑기는 주기적 정리와 달리 끝까지 한다.
+기본은 dry run이다. 지울 것을 그대로 보여 주고 아무것도 바꾸지 않는다. `--apply`가 있을 때만 지운다.
+
+- 오래됐지만 남기는 노드 디렉터리는 이유와 함께 따로 보인다(`node_data.kept`, 위 노드 정리와 같은 규칙. `codeye cleanup`은 snapshot digest를 모르므로 정리를 기다리는 attempt가 있으면 snapshot 사본을 모두 남긴다).
+- `--apply`가 행을 표시하며 풀어 준 내용은 주기적 정리와 같은 지울 차례(`retention_files`)에 넣고 거기서 지운다.
+- 지우지 못했거나 잠금이 풀리지 않아 닿지 못한 파일은 차례에 남아(`busy_reason`) 다음 `codeye cleanup --apply`나 `apply` 정리가 지우며, 앞서 남은 차례도 함께 지운다.
+- `--older-than`은 `30d` 같은 일 수나 Go duration(`36h`)이며 1시간~36500일이다.
+- 노드 데이터의 훑기는 주기적 정리와 달리 끝까지 한다.
 
 | 어디서 | 대상 |
 |---|---|
@@ -777,19 +894,44 @@ codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--conf
 
 1. **손으로 확인한다.** 그 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다(`ps`, 작업 사본 `<agent>/data/ws-<attempt>` 안에서 일하는 프로세스, 첫 시도라면 `acquire-*/workspace`). 있으면 끝내고 다시 본다. 지울 것은 아직 지우지 않아도 된다. 작업 사본은 살펴볼 자료이고, 확인은 사본을 지우지 않는다.
 2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`(또는 웹의 복구 확인, 프로젝트 실행 권한). run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다. 출력(`node_copies`)과 웹의 결과 문구가 말한다: 그 노드의 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝나고, 보존 정리 기간(`retention.older_than`)이 확인 시각부터 지나야 지울 수 있게 되며, `report` 방식은 아무것도 지우지 않는다.
-3. **노드가 알게 된다.** controller가 그 확인을 attempt를 돌린 노드에 다음 heartbeat 응답으로 알린다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)). 노드는 자기 attempt인지, journal에 기록된 프로세스(작업과 worker)가 모두 사라졌는지, 기록되지 않은 것이 없는지 스스로 확인한 뒤에만 journal에 닫는 기록을 남긴다. 오프라인이던 노드는 돌아오면 받는다. `codeye run status RUN_ID`의 `recovery attempt …` 줄과 웹 실행 화면의 "중단 확인과 노드의 답"(노드 이름은 관리자에게만)이 노드의 답과 확인 방식을 보인다: 아직 답 없음, `acknowledged (verification …)`(방식과, 완전하지 않으면 보지 않은 것을 말한다), `recovery_processes_alive`(기록된 프로세스가 아직 살아 있다. 노드는 닫지 않고 1분마다 다시 확인한다), `unverifiable`(코드와 함께), `rejected`.
-4. **노드가 스스로 닫지 못한 것(`unverifiable`).** 관리자가 `codeye run status RUN_ID`, `codeye status`(operator recoveries)나 `GET /runs/{id}`의 `operator_recoveries`에서 어느 attempt가 어떤 코드(`process_identity_missing`·`source_open`·`journal_torn`·`nothing_to_check`·`group_not_checkable`·`attempt_not_finished` 등)로 멈춰 있는지 본다. 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID`를 실행하면 같은 이유와 손으로 볼 것(예: "check `ps` for processes using <작업 사본 경로>")이 나온다. 손으로 확인한 뒤 `--operator-checked`를 더해 다시 실행하면 journal에 운영자의 단언이 기록되고 controller에는 `operator_asserted`로 보인다. 기록된 프로세스가 살아 있으면 이 단언으로도 닫히지 않는다(프로세스를 끝내거나, 이 attempt의 것이 아니라면 사본을 손으로 지운다). API로 이것을 강제하는 길은 없다.
+3. **노드가 알게 된다.** controller가 그 확인을 attempt를 돌린 노드에 다음 heartbeat 응답으로 알린다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
+   - 노드는 자기 attempt인지, journal에 기록된 프로세스(작업과 worker)가 모두 사라졌는지, 기록되지 않은 것이 없는지 스스로 확인한 뒤에만 journal에 닫는 기록을 남긴다. 오프라인이던 노드는 돌아오면 받는다.
+   - `codeye run status RUN_ID`의 `recovery attempt …` 줄과 웹 실행 화면의 "중단 확인과 노드의 답"(노드 이름은 관리자에게만)이 노드의 답과 확인 방식을 보인다:
+     - 아직 답 없음
+     - `acknowledged (verification …)`(방식과, 완전하지 않으면 보지 않은 것을 말한다)
+     - `recovery_processes_alive`(기록된 프로세스가 아직 살아 있다. 노드는 닫지 않고 1분마다 다시 확인한다)
+     - `unverifiable`(코드와 함께)
+     - `rejected`
+4. **노드가 스스로 닫지 못한 것(`unverifiable`).** 관리자가 `codeye run status RUN_ID`, `codeye status`(operator recoveries)나 `GET /runs/{id}`의 `operator_recoveries`에서 어느 attempt가 어떤 코드(`process_identity_missing`·`source_open`·`journal_torn`·`nothing_to_check`·`group_not_checkable`·`attempt_not_finished` 등)로 멈춰 있는지 본다.
+   - 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID`를 실행하면 같은 이유와 손으로 볼 것(예: "check `ps` for processes using <작업 사본 경로>")이 나온다.
+   - 손으로 확인한 뒤 `--operator-checked`를 더해 다시 실행하면 journal에 운영자의 단언이 기록되고 controller에는 `operator_asserted`로 보인다.
+   - 기록된 프로세스가 살아 있으면 이 단언으로도 닫히지 않는다(프로세스를 끝내거나, 이 attempt의 것이 아니라면 사본을 손으로 지운다).
+   - API로 이것을 강제하는 길은 없다.
 5. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니다. 이제 일반 규칙이다. 다만 사본의 나이는 디렉터리의 수정 시각과 확인 시각 가운데 늦은 쪽부터 센다. 확인한 지 한 주기가 지나지 않았으면 `<종류>_kept_grace`로 남고, 지난 뒤 `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 세며(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`), `apply` 방식의 주기적 정리와 `codeye cleanup --apply`가 지운다. 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다. 확인 자체는 아무것도 지우지 않는다.
-6. **노드가 메시지를 받을 수 없을 때.** 에이전트가 교체되어 이전 상태 디렉터리가 `agent.retired-*`가 되었거나 노드가 철회·정지되어 돌아오지 않으면 노드는 확인을 받지 못한다(`codeye run status`가 `has not acknowledged`로 남는다). 4의 명령이 그 attempt를 가진 에이전트 디렉터리를 찾아 같은 검사(controller가 기록한 노드·worker·lease epoch가 그 디렉터리의 신원·journal과 같음)를 하고 journal에 닫는 기록을 남기고 controller에 알린다. 에이전트의 상태 lock을 확인하고 쓰는 동안 쥐므로 에이전트가 실행 중이면 거부하고 그 사이 시작할 수도 없다. 철회된 노드의 은퇴한 디렉터리에 남은 정리 보고(그 노드가 확인받을 수 없는 보고)는 닫은 attempt의 것이면 디렉터리를 붙잡지 않는다. 다른 머신에 있는 노드의 디렉터리는 그 머신에서 `--config`로 설치를 가리켜야 하고, 그럴 수 없으면 그 머신의 노드가 돌아오기를 기다리거나 사본을 손으로 지운다.
+6. **노드가 메시지를 받을 수 없을 때.** 에이전트가 교체되어 이전 상태 디렉터리가 `agent.retired-*`가 되었거나 노드가 철회·정지되어 돌아오지 않으면 노드는 확인을 받지 못한다(`codeye run status`가 `has not acknowledged`로 남는다).
+   - 4의 명령이 그 attempt를 가진 에이전트 디렉터리를 찾아 같은 검사(controller가 기록한 노드·worker·lease epoch가 그 디렉터리의 신원·journal과 같음)를 하고 journal에 닫는 기록을 남기고 controller에 알린다.
+   - 에이전트의 상태 lock을 확인하고 쓰는 동안 쥐므로 에이전트가 실행 중이면 거부하고 그 사이 시작할 수도 없다.
+   - 철회된 노드의 은퇴한 디렉터리에 남은 정리 보고(그 노드가 확인받을 수 없는 보고)는 닫은 attempt의 것이면 디렉터리를 붙잡지 않는다.
+   - 다른 머신에 있는 노드의 디렉터리는 그 머신에서 `--config`로 설치를 가리켜야 하고, 그럴 수 없으면 그 머신의 노드가 돌아오기를 기다리거나 사본을 손으로 지운다.
 
 한계: 노드의 확인은 journal이 기록한 프로세스만 본다(기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다). 상태 줄의 수는 마지막 정리 시점의 것이다. 이 확인을 구성원도 요청할 수 있으나(run의 해제) 노드가 검증하지 못한 것을 닫는 단언은 노드의 로컬 셸을 가진 운영자만 할 수 있다. Windows에서는 process group을 볼 수 없어 자동으로 닫는 확인의 방식이 `identity_windows_job`(worker와 작업의 식별 정보만 사라졌음. 작업이 속한 job object의 후손은 보지 않음)이고 Linux 값과 다르다.
 
 ### 대상과 남기는 것
 
 - **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 적은 뒤(한 번만, migration 0013), 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. `codeye cleanup`의 감사 `storage.retention_applied`는 행위자 `operator_cli`다.
-- **노드 데이터.** 기준보다 오래된 snapshot 사본(`data/acquire-*`)과 작업 사본(`data/ws-*`), 은퇴한 에이전트 디렉터리. journal이 정리 확인으로 끝났다고 보이지 않는 attempt의 작업 사본(끝나지 않음, 확인을 기다림, journal이 모름)과, 그런 attempt가 있는 동안의 snapshot 사본, 그런 journal을 가진 은퇴한 디렉터리, 읽을 수 없는 디렉터리는 지우지 않고 이유와 함께 보인다(위 [주기적 정리](#주기적-정리)의 노드 규칙. 운영자가 확인한 뒤 손으로 지운다). `codeye cleanup`은 에이전트가 실행 중이면(state lock) snapshot 사본을 남긴다. 실행 중인 attempt가 그 안에서 일할 수 있기 때문이다. 기준보다 오래 쓰지 않은 프로젝트 Go 빌드 캐시(`agent/cache/go-build/<project>`, 종류 `go_build_cache`)도 에이전트가 멈춰 있을 때만 지운다. 어느 프로젝트의 attempt가 실행 중인지는 실행 중인 에이전트만 알므로, 실행 중이면 남기고 그렇다고 적는다. symlink는 따라가지 않는다. `codeye cleanup`이 지운 사본을 고정 snapshot 재시도가 찾으면 `snapshot_unavailable`로 끝나고 다음 재시도는 소스를 다시 받는다(주기적 정리는 위처럼 먼저 묻는다). 입력이 같아 생략된 예약 실행은 확보한 사본을 그 자리에서 지운다. 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`와 그 오류가 남고 이 정리가 회수한다.
+- **노드 데이터.** 기준보다 오래된 snapshot 사본(`data/acquire-*`)과 작업 사본(`data/ws-*`), 은퇴한 에이전트 디렉터리.
+  - journal이 정리 확인으로 끝났다고 보이지 않는 attempt의 작업 사본(끝나지 않음, 확인을 기다림, journal이 모름)과, 그런 attempt가 있는 동안의 snapshot 사본, 그런 journal을 가진 은퇴한 디렉터리, 읽을 수 없는 디렉터리는 지우지 않고 이유와 함께 보인다(위 [주기적 정리](#주기적-정리)의 노드 규칙. 운영자가 확인한 뒤 손으로 지운다).
+  - `codeye cleanup`은 에이전트가 실행 중이면(state lock) snapshot 사본을 남긴다. 실행 중인 attempt가 그 안에서 일할 수 있기 때문이다.
+  - 기준보다 오래 쓰지 않은 프로젝트 Go 빌드 캐시(`agent/cache/go-build/<project>`, 종류 `go_build_cache`)도 에이전트가 멈춰 있을 때만 지운다. 어느 프로젝트의 attempt가 실행 중인지는 실행 중인 에이전트만 알므로, 실행 중이면 남기고 그렇다고 적는다.
+  - symlink는 따라가지 않는다.
+  - `codeye cleanup`이 지운 사본을 고정 snapshot 재시도가 찾으면 `snapshot_unavailable`로 끝나고 다음 재시도는 소스를 다시 받는다(주기적 정리는 위처럼 먼저 묻는다).
+  - 입력이 같아 생략된 예약 실행은 확보한 사본을 그 자리에서 지운다. 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`와 그 오류가 남고 이 정리가 회수한다.
 - **남기는 것.** 보고서(저장된 바이트로 그대로 열린다, 최신 게시 보고서도 같다), 관찰(`observations`), `source_manifest`·`result_manifest`(비교 기준과 같은 snapshot의 다시 실행이 쓴다), run·이벤트·사람 판정, 감사 행(append-only라 정리 대상이 아니다), 서비스 로그, 받은 의존성(`cache/deps`). 프로젝트 Go 빌드 캐시는 위 규칙으로만 지운다.
-- **삭제한 프로젝트.** 프로젝트 삭제([API](API.md#프로젝트-관리))는 DB 행과 controller의 산출물 파일을 백그라운드 작업으로 지운다. 지우지 못한 파일은 삭제 작업에 남아(`project_deletion_files`) 그 삭제가 `failed`(`artifact_files_not_removed`)로 보이고, 권한을 고친 뒤 다시 시도하면 다시 지운다. 노드의 snapshot 사본과 작업 사본은 프로젝트를 알지 못하는 디렉터리라 삭제가 건드리지 않는다. 노드의 프로젝트 Go 빌드 캐시도 삭제가 건드리지 않는다. 더 쓰이지 않으므로 캐시 상한이 오래된 순으로, 보존 정리가 기준 나이 뒤에 지운다. 삭제한 프로젝트의 run은 다시 시도할 길이 없으므로, 기준 시각이 지나면 노드의 주기적 정리(켜 두었을 때의 `apply`)나 `codeye cleanup --apply`가 다른 사본과 똑같이 지운다. 기본 `report`에서는 디스크에 남고 정리 결과의 대상 수에 보인다.
+- **삭제한 프로젝트.** 프로젝트 삭제([API](API.md#프로젝트-관리))는 DB 행과 controller의 산출물 파일을 백그라운드 작업으로 지운다.
+  - 지우지 못한 파일은 삭제 작업에 남아(`project_deletion_files`) 그 삭제가 `failed`(`artifact_files_not_removed`)로 보이고, 권한을 고친 뒤 다시 시도하면 다시 지운다.
+  - 노드의 snapshot 사본과 작업 사본은 프로젝트를 알지 못하는 디렉터리라 삭제가 건드리지 않는다.
+  - 노드의 프로젝트 Go 빌드 캐시도 삭제가 건드리지 않는다. 더 쓰이지 않으므로 캐시 상한이 오래된 순으로, 보존 정리가 기준 나이 뒤에 지운다.
+  - 삭제한 프로젝트의 run은 다시 시도할 길이 없으므로, 기준 시각이 지나면 노드의 주기적 정리(켜 두었을 때의 `apply`)나 `codeye cleanup --apply`가 다른 사본과 똑같이 지운다. 기본 `report`에서는 디스크에 남고 정리 결과의 대상 수에 보인다.
 - **보이는 것.** 지운 run의 `GET /runs/{id}`에 `raw_evidence_removed_at`이 생기고 실행 화면이 "원시 증거가 삭제됨"을 보인다. 백업은 지운 내용을 담지 않고 "내용 없는 행"으로 센다. 산출물 상한은 지운 내용을 세지 않는다.
 
 ## 사용자 서비스
@@ -827,7 +969,11 @@ controller 하나와 노드 에이전트(`codeye serve`·`codeye agent`, 등록�
 - 서버는 RHEL 8.10과 내부 미러·CA·NFS 조건을 우선 검증할 대상이다. 아직 실행하지 않았다.
 - 저장 위치: DB data, workspace, tool/runtime cache, 임시 결과는 로컬 디스크를 우선한다. NFS는 원본 source와 선택적 보관 산출물에 쓴다. DB data를 NFS로 옮기는 것은 별도 DB 운영 검증 없이 기본 지원하지 않는다. node cache를 공용 NFS에 두어 잠금·성능 문제가 생기는 것을 기본 설계로 삼지 않는다.
 - 백업·복구 목표 시간은 실제 데이터 규모를 측정한 뒤 정한다. 복구 시험은 프로젝트·run·report·evidence 링크·ACL·예약 중복 방지를 확인한다. `codeye up` 서비스에서 구현한 같은 시점 백업과 lease 비복원 규칙을 서버에도 적용한다.
-- 노드의 OpenCode 사본. 사본은 `up`·`start`가 그 머신의 상태 디렉터리에 만든다. `--model-instance-config`로 서비스 설정을 받은 노드 에이전트(`codeye start`가 띄우는 것)가 `up`·`start`를 한 적 없는 상태 디렉터리를 가리키면 기록이 없어 그 노드의 모든 attempt가 원본을 부르고 검토 단계에 `opencode_copy_unused`를 남긴다. 이 코드는 반복을 보장하지 못하는 기록이라 입력이 같은 예약 실행의 생략([실행](EXECUTION.md#입력이-같은-예약-실행의-생략))이 그 단계가 있는 run을 기준으로 쓰지 않는다. 한계로 둔다. 그 머신에서 `codeye up`·`start`를 한 번 하면 사본이 생기고 표시도 사라진다. 사본을 쓰는 attempt는 입력 키에 사본의 경로·시각 대신 릴리스와 SHA-256을 넣으므로, 같은 판을 다시 복사하거나 digest 폴더로 옮겨도 생략이 깨지지 않는다.
+- 노드의 OpenCode 사본. 사본은 `up`·`start`가 그 머신의 상태 디렉터리에 만든다.
+  - `--model-instance-config`로 서비스 설정을 받은 노드 에이전트(`codeye start`가 띄우는 것)가 `up`·`start`를 한 적 없는 상태 디렉터리를 가리키면 기록이 없어 그 노드의 모든 attempt가 원본을 부르고 검토 단계에 `opencode_copy_unused`를 남긴다.
+  - 이 코드는 반복을 보장하지 못하는 기록이라 입력이 같은 예약 실행의 생략([실행](EXECUTION.md#입력이-같은-예약-실행의-생략))이 그 단계가 있는 run을 기준으로 쓰지 않는다. 한계로 둔다.
+  - 그 머신에서 `codeye up`·`start`를 한 번 하면 사본이 생기고 표시도 사라진다.
+  - 사본을 쓰는 attempt는 입력 키에 사본의 경로·시각 대신 릴리스와 SHA-256을 넣으므로, 같은 판을 다시 복사하거나 digest 폴더로 옮겨도 생략이 깨지지 않는다.
 - 다중 사용자 권한과 감사 운영은 [보안](SECURITY.md)의 설계 계약을 따른다.
 
 ## 폐쇄망 배포팩
