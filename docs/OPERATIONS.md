@@ -274,17 +274,51 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 - 설정 파일을 읽거나 해석하지 못한 오류는 파일 경로와, 문법 오류면 줄·열을 말한다(기본 경로, `--config`, 복원본 중 어느 파일인지 알아야 하기 때문이다). `--config` 값은 접속 URL과 비밀번호일 수 있으므로 `://`나 `@`가 없는 일반 경로이면서 실제 있는 파일이거나 기본 경로일 때만 그대로 보이고, 그 밖의 값은 `(the --config value, not shown …)`로 바꾼다. 공개 주소의 `user:password@`도 되풀이하지 않는다. 웹의 설정 저장 경로(`EditFileChecked`)는 서버 경로를 응답에 싣지 않는다.
 - Git 저장소는 프로젝트로 등록한다(`codeye up https://github.com/OWNER/REPO` 또는 화면). 비공개 저장소는 승인된 호스트와 플랫폼 계정을 설정한다. [Git 연결](GITHUB.md)
 - 모델 API 키는 설정 파일에 쓰지 않는다. `<state_dir>/secrets/model.json`(0600, 디렉터리 `secrets/` 0700)이나 `agent.model.credential_file`, 사용자의 OpenCode `auth.json`에서 워커가 모델을 호출할 때마다 읽는다. 에이전트 인자에는 키 파일 경로만 있다. 백업은 산출물과 DB만 담으므로 키 파일은 백업에 들어가지 않는다. 복원한 설치에서는 키를 다시 둔다(`codeye up`).
-- **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다. 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다. 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다). `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다. 워커는 시작할 때 그 파일을 정하고 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다. 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다. 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)). 직접 읽기(`agent.model.explore`)는 설정 파일의 모델도 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 쓸 수 있다. 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 `model_settings_invalid`다. 모델이 도구 호출을 하지 못하는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보이고(`--json`의 `explore_check`) 확인은 서비스 시작을 막지 않는다. 서비스 설정을 바꾸기 전에는 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델 --explore`로 켜 본다([A125](DECISIONS.md)).
+- **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다.
+  - 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다.
+  - 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다).
+  - `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다.
+  - 워커는 시작할 때 그 파일을 정하고 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다.
+  - 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다.
+  - 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
+  - 직접 읽기(`agent.model.explore`)는 설정 파일의 모델도 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 쓸 수 있다. 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 `model_settings_invalid`다.
+  - 모델이 도구 호출을 하지 못하는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보이고(`--json`의 `explore_check`) 확인은 서비스 시작을 막지 않는다.
+  - 서비스 설정을 바꾸기 전에는 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델 --explore`로 켜 본다([A125](DECISIONS.md)).
 - OpenCode 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않으므로 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다. 읽을 수 있는 키가 없는데 `opencode.db`가 있으면 `up`·`start`·`codeye model probe`의 모델 줄과 `codeye doctor --config`의 `operations.opencode.credential`(`state: missing`, `reason: opencode_store_not_read`)이 그렇다고 말한다. 파일은 있는지만 보고 열지 않는다([모델 설정](REVIEW.md#모델-설정)).
 
 ### OpenCode 판 고정
 
-CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)). 지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이고, 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것과 자체 서빙 모델 하나의 기능 확인만 했다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)). 관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
+CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)).
+
+지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이고, 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것과 자체 서빙 모델 하나의 기능 확인만 했다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
+
+관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
 
 - **바뀌는 경로.** CODEYE의 실행은 자동 갱신을 끈다(관리 설정 `autoupdate: false`, `OPENCODE_DISABLE_AUTOUPDATE=1`). 같은 실행 파일을 사용자가 자기 설정으로 쓰면(`opencode`, `opencode serve`, `opencode upgrade`) OpenCode 기본값대로 그 파일이 새 판으로 바뀐다. 기본 위치 `~/.opencode/bin/opencode`가 그런 파일이다.
-- **서비스 사본.** `up`·`start`는 설정한(`agent.model.opencode`) 또는 찾은 실행 파일(원본)이 `--version`에 OpenCode 릴리스로 답할 때만 `<state_dir>/opencode/bin/` 아래로 복사한다. 새 사본은 `bin/`의 임시 이름(`.taking-*`)으로 쓰고, 그 파일의 SHA-256이 원본과 같고 `#!`로 시작하지 않고 그 파일도 같은 릴리스로 답해야 SHA-256 앞 16자로 이름 붙인 자기 폴더(`bin/<16자>/opencode`)로 옮기고, 기록 `<state_dir>/opencode/copy.json`(원본 경로와 symlink를 푼 실제 파일, 원본 릴리스·SHA-256, 사본 경로·릴리스·SHA-256, 시각)을 rename으로 써야 서비스가 그 사본을 쓴다. 쓰던 사본을 덮어쓰지 않으므로 어느 순간에 멈춰도 기록이 가리키는 사본은 제자리에 있다. 복사를 시작할 때(서비스 잠금 아래) 기록이 가리키지 않는 사본 폴더와 `.taking-*` 파일을 지운다. 어느 단계든 실패하면 임시 파일을 지운다. `--version` 확인은 30초로 제한하고, 출력을 쥔 채 남은 자식 프로세스는 2초 뒤 기다리지 않고 프로세스 그룹째 끝낸다(Unix; Windows는 기다림만 2초로 끊는다). 사본 파일은 0500, 디렉터리는 0700이다. 에이전트의 모델 호출과 서비스 설정으로 부르는 `codeye model probe`가 사본을 부른다. 아무것도 내려받지 않는다.
-- **사본을 쓰는 조건.** 모델을 정할 때마다(`up`·`start`, `codeye model probe`, 관리 화면의 OpenCode 연결) 기록이 `kept`이고, 설정의 원본 경로가 기록과 같고, 사본의 SHA-256이 기록과 같아야 사본을 쓴다. 사본이 없거나 바뀌었거나 다른 원본이 설정되었거나 복사가 실패했거나 기록이 없으면 원본을 부르고, 원본을 부르는 경우 그 검토 단계에 `opencode_copy_unused`(참고)를 남긴다. 예외는 상태 디렉터리가 없는 호출(설치가 아님)과 실행 파일을 직접 받은 에이전트(아래)로, 사본 확인이 없어 표시가 남지 않는다. 기록이 없는 설치(이 기능 전의 설치, 첫 복사의 기록 쓰기가 실패한 설치)는 다음 `up`·`start`가 사본을 만든다. 기록이 가리키는 사본이 없거나(복사 도중 멈춘 경우) SHA-256이 다르면 `up`·`start`는 지금 원본의 SHA-256이 기록의 원본 SHA-256과 같을 때만(같은 바이트, 같은 릴리스) 새로 뜬다. 원본이 그 사이 다른 판으로 바뀌었으면 새로 뜨지 않고 기록을 그대로 둔다. 그 사본은 쓰지 않는 것으로 세어 호출은 원본을 부르며 `opencode_copy_unused`를 남기고, 그 이유는 쓰던 사본이 없거나 달라졌고 원본이 그 뒤 바뀌었다고 말한다. `up`·`start`는 `codeye up --refresh-opencode`로 새 판을 복사하라고 출력한다(판을 바꾸는 결정은 운영자 몫이다). `up`·`start`가 띄운 에이전트의 워커는 attempt마다 모델을 다시 정하고 모델 호출마다 사본의 SHA-256을 다시 확인한다. Linux·macOS·FreeBSD·NetBSD는 파일의 크기·수정 시각·장치·inode·상태 변경 시각(ctime, 되돌릴 수 없다)이 모두 같으면 앞서 잰 값을 쓰므로 바뀌지 않은 사본은 stat 한 번이다. Windows와 그 밖의 OS는 기억하지 않고 확인할 때마다 파일 전체를 읽는다(OpenCode 2.4.5 실행 파일 크기만큼 호출마다 읽는다). 호출 중에 사본이 바뀌었으면 그 호출과 attempt의 남은 호출은 원본을 부르고 `opencode_copy_unused`를 남긴다. 확인과 실행 사이에 바꾸는 것까지 막지는 않는다. `codeye agent --opencode`로 직접 띄운 에이전트(설치 설정 `--model-instance-config` 없이)는 준 경로를 그대로 부르고 호출마다의 사본 확인이 없다. 그 경로가 사본이어도 바뀐 것을 알아채지 못하고, `--opencode-copy-unused`를 주었을 때만 `opencode_copy_unused`를 남긴다. 이는 제한이다([보안](SECURITY.md)).
-- **원본이 바뀌면.** `up`·`start`는 원본의 SHA-256이 기록과 다르거나, 원본 경로의 symlink가 다른 파일을 가리키거나, 원본이 없어졌으면 그렇다고 출력하고 사본을 그대로 쓴다. 새 판은 `codeye up --refresh-opencode`가 같은 확인을 거쳐 다시 복사한다. 다시 복사가 실패하면 쓰던 사본과 기록은 그대로 두고 그 이유를 출력하며, 서비스는 뜨지만 `up --refresh-opencode`는 종료 코드 5로 끝난다(서비스가 뜨지 못한 1, 사용법 오류 2와 구분한다. 0~4는 `codeye agent`와 워커의 종료 코드가 이미 쓰므로 `up`의 것은 5다). 새 사본을 놓은 뒤 기록을 쓰지 못한 경우도 새 사본을 지우고 `could not write its record` 문장으로 따로 알리며 같은 종료 코드다. `codeye tools`(설정이 있을 때 표 아래 줄과 `--json`의 `opencode_copy`)와 `codeye doctor --config`(`operations.opencode.copy`)가 원본 경로, 원본 릴리스(도구 탐색이 같은 파일을 찾았을 때), 사본 경로·릴리스·SHA-256, `source_changed`를 보인다. 두 명령은 아무것도 복사하지 않는다.
+- **서비스 사본.** `up`·`start`는 설정한(`agent.model.opencode`) 또는 찾은 실행 파일(원본)이 `--version`에 OpenCode 릴리스로 답할 때만 `<state_dir>/opencode/bin/` 아래로 복사한다.
+  - 새 사본은 `bin/`의 임시 이름(`.taking-*`)으로 쓰고, 그 파일의 SHA-256이 원본과 같고 `#!`로 시작하지 않고 그 파일도 같은 릴리스로 답해야 SHA-256 앞 16자로 이름 붙인 자기 폴더(`bin/<16자>/opencode`)로 옮기고, 기록 `<state_dir>/opencode/copy.json`(원본 경로와 symlink를 푼 실제 파일, 원본 릴리스·SHA-256, 사본 경로·릴리스·SHA-256, 시각)을 rename으로 써야 서비스가 그 사본을 쓴다.
+  - 쓰던 사본을 덮어쓰지 않으므로 어느 순간에 멈춰도 기록이 가리키는 사본은 제자리에 있다.
+  - 복사를 시작할 때(서비스 잠금 아래) 기록이 가리키지 않는 사본 폴더와 `.taking-*` 파일을 지운다. 어느 단계든 실패하면 임시 파일을 지운다.
+  - `--version` 확인은 30초로 제한하고, 출력을 쥔 채 남은 자식 프로세스는 2초 뒤 기다리지 않고 프로세스 그룹째 끝낸다(Unix; Windows는 기다림만 2초로 끊는다).
+  - 사본 파일은 0500, 디렉터리는 0700이다.
+  - 에이전트의 모델 호출과 서비스 설정으로 부르는 `codeye model probe`가 사본을 부른다. 아무것도 내려받지 않는다.
+- **사본을 쓰는 조건.** 모델을 정할 때마다(`up`·`start`, `codeye model probe`, 관리 화면의 OpenCode 연결) 기록이 `kept`이고, 설정의 원본 경로가 기록과 같고, 사본의 SHA-256이 기록과 같아야 사본을 쓴다.
+  - 사본이 없거나 바뀌었거나 다른 원본이 설정되었거나 복사가 실패했거나 기록이 없으면 원본을 부르고, 원본을 부르는 경우 그 검토 단계에 `opencode_copy_unused`(참고)를 남긴다.
+  - 예외는 상태 디렉터리가 없는 호출(설치가 아님)과 실행 파일을 직접 받은 에이전트(아래)로, 사본 확인이 없어 표시가 남지 않는다.
+  - 기록이 없는 설치(이 기능 전의 설치, 첫 복사의 기록 쓰기가 실패한 설치)는 다음 `up`·`start`가 사본을 만든다.
+  - 기록이 가리키는 사본이 없거나(복사 도중 멈춘 경우) SHA-256이 다르면 `up`·`start`는 지금 원본의 SHA-256이 기록의 원본 SHA-256과 같을 때만(같은 바이트, 같은 릴리스) 새로 뜬다.
+  - 원본이 그 사이 다른 판으로 바뀌었으면 새로 뜨지 않고 기록을 그대로 둔다. 그 사본은 쓰지 않는 것으로 세어 호출은 원본을 부르며 `opencode_copy_unused`를 남기고, 그 이유는 쓰던 사본이 없거나 달라졌고 원본이 그 뒤 바뀌었다고 말한다.
+  - `up`·`start`는 `codeye up --refresh-opencode`로 새 판을 복사하라고 출력한다(판을 바꾸는 결정은 운영자 몫이다).
+  - `up`·`start`가 띄운 에이전트의 워커는 attempt마다 모델을 다시 정하고 모델 호출마다 사본의 SHA-256을 다시 확인한다.
+  - Linux·macOS·FreeBSD·NetBSD는 파일의 크기·수정 시각·장치·inode·상태 변경 시각(ctime, 되돌릴 수 없다)이 모두 같으면 앞서 잰 값을 쓰므로 바뀌지 않은 사본은 stat 한 번이다.
+  - Windows와 그 밖의 OS는 기억하지 않고 확인할 때마다 파일 전체를 읽는다(OpenCode 2.4.5 실행 파일 크기만큼 호출마다 읽는다).
+  - 호출 중에 사본이 바뀌었으면 그 호출과 attempt의 남은 호출은 원본을 부르고 `opencode_copy_unused`를 남긴다. 확인과 실행 사이에 바꾸는 것까지 막지는 않는다.
+  - `codeye agent --opencode`로 직접 띄운 에이전트(설치 설정 `--model-instance-config` 없이)는 준 경로를 그대로 부르고 호출마다의 사본 확인이 없다. 그 경로가 사본이어도 바뀐 것을 알아채지 못하고, `--opencode-copy-unused`를 주었을 때만 `opencode_copy_unused`를 남긴다. 이는 제한이다([보안](SECURITY.md)).
+- **원본이 바뀌면.** `up`·`start`는 원본의 SHA-256이 기록과 다르거나, 원본 경로의 symlink가 다른 파일을 가리키거나, 원본이 없어졌으면 그렇다고 출력하고 사본을 그대로 쓴다.
+  - 새 판은 `codeye up --refresh-opencode`가 같은 확인을 거쳐 다시 복사한다.
+  - 다시 복사가 실패하면 쓰던 사본과 기록은 그대로 두고 그 이유를 출력하며, 서비스는 뜨지만 `up --refresh-opencode`는 종료 코드 5로 끝난다(서비스가 뜨지 못한 1, 사용법 오류 2와 구분한다. 0~4는 `codeye agent`와 워커의 종료 코드가 이미 쓰므로 `up`의 것은 5다).
+  - 새 사본을 놓은 뒤 기록을 쓰지 못한 경우도 새 사본을 지우고 `could not write its record` 문장으로 따로 알리며 같은 종료 코드다.
+  - `codeye tools`(설정이 있을 때 표 아래 줄과 `--json`의 `opencode_copy`)와 `codeye doctor --config`(`operations.opencode.copy`)가 원본 경로, 원본 릴리스(도구 탐색이 같은 파일을 찾았을 때), 사본 경로·릴리스·SHA-256, `source_changed`를 보인다. 두 명령은 아무것도 복사하지 않는다.
 - **자동 갱신이 사본을 바꾸는가.** 바꾸지 않는다. CODEYE의 실행은 자동 갱신을 끄고, 끄지 않아도 두 판의 갱신 코드는 실행 파일 위치로 설치 방법을 고른다. 1.19.6은 실행 경로에 `.opencode/bin`이나 `.local/bin`이 있으면 curl 설치로 보고(그 갱신은 `~/.opencode/bin`에 쓴다), 2.4.5는 curl 설치 경로와 같을 때만 curl로 본다. 그 밖은 패키지 관리자 목록에서 찾고 없으면 갱신하지 않는다. `<state_dir>/opencode/bin/<SHA-256 앞 16자>/opencode`는 어느 쪽에도 들지 않는다(두 실행 파일의 코드를 읽어 확인, 갱신을 실행해 보지는 않았다). 서비스 계정의 프로세스가 사본을 일부러 바꾸는 것은 파일 모드로 막지 못하고, 다음에 모델을 정할 때 SHA-256 불일치로 드러난다.
 - **복사할 수 없으면.** 쓰던 사본이 없을 때 디스크·권한 문제, 원본이나 새 사본의 버전 확인 실패, 실행 스크립트 원본이면 실패 기록(이유 포함)을 남기고 원본으로 실행하며 검토 단계에 `opencode_copy_unused`가 남는다. 이때는 `up`·`start`가 실패하지 않고, 다음 `up`·`start`마다 다시 시도한다. 고정된 판이 없어 지킬 것이 없고 확인 비용이 작기 때문이다. 쓰던 사본이 없어졌거나 깨졌을 때 다시 복사가 실패하면 기록은 지우지 않는다(원본이 기록의 원본 SHA-256과 같은지 가려야 하기 때문이다). 유효한 사본(`kept`이고 파일의 SHA-256이 기록과 같음)이 있으면 `--refresh-opencode` 없이는 다시 복사하지 않는다.
 - **실행 스크립트 원본.** 내용이 `#!`로 시작하는 원본(npm 등이 까는 launcher 스크립트)은 복사하지 않는다. 사본은 스크립트만 고정하고 스크립트가 부르는 실제 실행 파일은 그대로 바뀌기 때문이다. 실패 기록의 이유가 `the source is a launcher script`이고 호출의 `opencode_copy_unused` 이유에도 그대로 나온다. 운영자는 `agent.model.opencode`에 실제 실행 파일을 준다. 다른 실행 파일을 부르는 바이너리 shim은 내용으로 알아낼 수 없어 그대로 복사된다. 그 경우 호출마다 남는 OpenCode 판 기록과 `opencode_version_untested`가 판이 바뀐 것을 드러내는 확인이다.
@@ -292,7 +326,13 @@ CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리�
 - **명시한 경로는 그대로.** `codeye agent --opencode PATH`, `codeye model probe --executable PATH`, 평가 실행(`scripts/quality_eval.py`, `scripts/regression_pilot.py`)은 준 실행 파일을 그대로 부른다.
 - **Windows·macOS.** 서비스 사본은 `up`·`start`가 도는 곳, 곧 Linux에만 있다. 다른 OS에서는 `instance.Supported()`와 서비스 잠금이 지원하지 않는다고 답하므로 `up`·`start`가 사본 단계에 닿지 않는다. 그 OS를 위한 코드(Windows의 읽기 전용 속성 생략과 SHA-256 확인만 하는 사본 보호, 확인마다 파일 전체 읽기, macOS의 같은 모드와 기억 규칙)는 컴파일하고 `go vet`로 살피지만 도달할 수 없고 시험하지 않았다.
 - **판을 올릴 때.** 새 판을 원본 위치에 두고 `codeye model probe --executable 원본 --model PROVIDER/MODEL [--credential-file PATH]`로 확인한 뒤 `codeye up --refresh-opencode`. 다시 복사하면 이전 사본 폴더는 지워지므로 되돌릴 판은 따로 보관한다.
-- **시스템 설정 디렉터리.** OpenCode는 `/etc/opencode`(macOS `/Library/Application Support/opencode`와 관리 환경설정 `ai.opencode.managed`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다)의 설정을 CODEYE의 관리 설정보다 나중에 적용하고, 2.x는 그 안의 plugin도 실행한다. 거기서 도구 권한을 열면 모델 호출의 도구 차단이 풀린다. CODEYE는 1.x의 모든 호출에 이 디렉터리를 대신하는 변수(`OPENCODE_TEST_MANAGED_CONFIG_DIR`, 실행별 빈 디렉터리)를 준다. 2.x에는 그런 변수가 없으므로 그 디렉터리에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면 모델을 호출하지 않고 그 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다. macOS 관리 환경설정 파일은 변수로 가릴 수 없어 판과 상관없이 같다. 호출마다 디렉터리 목록만 보고 파일 내용은 읽지 않는다. `codeye doctor`의 `opencode_cli`(`unavailable`, 막지 않음), `codeye tools`의 표, `codeye model probe`가 이를 보인다. 운영자는 그 디렉터리를 옮기거나 지우거나 OpenCode 1.19.x를 쓴다.
+- **시스템 설정 디렉터리.** OpenCode는 `/etc/opencode`(macOS `/Library/Application Support/opencode`와 관리 환경설정 `ai.opencode.managed`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다)의 설정을 CODEYE의 관리 설정보다 나중에 적용하고, 2.x는 그 안의 plugin도 실행한다.
+  - 거기서 도구 권한을 열면 모델 호출의 도구 차단이 풀린다.
+  - CODEYE는 1.x의 모든 호출에 이 디렉터리를 대신하는 변수(`OPENCODE_TEST_MANAGED_CONFIG_DIR`, 실행별 빈 디렉터리)를 준다.
+  - 2.x에는 그런 변수가 없으므로 그 디렉터리에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면 모델을 호출하지 않고 그 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다.
+  - macOS 관리 환경설정 파일은 변수로 가릴 수 없어 판과 상관없이 같다.
+  - 호출마다 디렉터리 목록만 보고 파일 내용은 읽지 않는다.
+  - `codeye doctor`의 `opencode_cli`(`unavailable`, 막지 않음), `codeye tools`의 표, `codeye model probe`가 이를 보인다. 운영자는 그 디렉터리를 옮기거나 지우거나 OpenCode 1.19.x를 쓴다.
 - **로컬 모델 서버 조회.** OpenCode 2.x는 시작할 때 127.0.0.1의 11434·1234·8000에 로컬 모델 서버가 있는지 묻는다. CODEYE의 2.x 호출은 관리 설정에서 고른 provider가 아닌 `ollama`·`lmstudio`·`vllm`의 `baseURL`을 비워 이 조회를 끈다. 2.4.5의 native 설정 호출을 `strace -f`로 따라간 결과 연결은 가짜 upstream과 자식 서버 포트뿐이었다(2026-12-05).
 
 ## up, open, start, stop, status
@@ -306,7 +346,15 @@ codeye stop   [--config PATH] [--format text|json]
 codeye status [--config PATH] [--format text|json]
 ```
 
-시작 순서: `up`·`start`는 PostgreSQL 프로그램 찾기와 DB 단계를 가장 먼저 한다. DB를 쓸 수 없으면 도구 탐지나 모델 요청 없이 바로 실패한다. 그다음 도구를 찾고, OpenCode의 서비스 사본을 확인하거나 처음 만들고(`--refresh-opencode`면 다시 복사, [OpenCode 판 고정](#opencode-판-고정)), 모델을 정한다. 모델 연결 확인이 필요하면(마지막 확인과 설정이 다를 때) 요청을 보내기 전에 모델과 최대 소요 시간, `--no-probe`로 건너뛸 수 있다는 안내를 한 줄 출력한다. `codeye start`(systemd unit)의 확인은 60초로 제한한다. 단계마다 시간 예산이 따로 있어(DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분) 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다. 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력하며 결과를 기록하지 않는다(다음 `codeye up`이 다시 확인한다). 호출 자체가 실패한 확인은 `failed`로 기록된다. `codeye model probe`는 서비스 설정의 모델을 확인하면 그 결과를 같은 곳에 기록하므로 다시 확인하면 `up`과 설정 화면의 상태가 갱신된다.
+시작 순서: `up`·`start`는 PostgreSQL 프로그램 찾기와 DB 단계를 가장 먼저 한다. DB를 쓸 수 없으면 도구 탐지나 모델 요청 없이 바로 실패한다.
+
+- 그다음 도구를 찾고, OpenCode의 서비스 사본을 확인하거나 처음 만들고(`--refresh-opencode`면 다시 복사, [OpenCode 판 고정](#opencode-판-고정)), 모델을 정한다.
+- 모델 연결 확인이 필요하면(마지막 확인과 설정이 다를 때) 요청을 보내기 전에 모델과 최대 소요 시간, `--no-probe`로 건너뛸 수 있다는 안내를 한 줄 출력한다.
+- `codeye start`(systemd unit)의 확인은 60초로 제한한다.
+- 단계마다 시간 예산이 따로 있어(DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분) 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다.
+- 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력하며 결과를 기록하지 않는다(다음 `codeye up`이 다시 확인한다).
+- 호출 자체가 실패한 확인은 `failed`로 기록된다.
+- `codeye model probe`는 서비스 설정의 모델을 확인하면 그 결과를 같은 곳에 기록하므로 다시 확인하면 `up`과 설정 화면의 상태가 갱신된다.
 
 `codeye --help`는 자주 쓰는 명령(서비스 띄우기와 분석, 다른 머신에 열기, open·status·stop·tools·doctor)을 먼저 보이고, 그다음 운영(백업·복원, 정리, 사용자 서비스, 실행 복구, 모델 확인), 따로 띄운 controller와 노드의 관리 명령 순으로 묶는다. `codeye COMMAND --help`(또는 `-h`)는 그 명령의 사용법만 보이고 0으로 끝난다(`codeye user --help`는 user 명령 모두).
 
@@ -339,9 +387,15 @@ codeye status [--config PATH] [--format text|json]
 서비스 lock(`instance.lock`)을 잡는다. 관리형 모드면 PostgreSQL을 띄운다([관리형 PostgreSQL](#관리형-postgresql)). 상태를 검사한다([일관성](#프로세스-상태-일관성)). 기록 없는 프로세스가 에이전트 lock이나 설정에 적은 `listen` 포트를 쥐고 있으면 거부한다. `listen`을 적지 않았고 기본 포트를 다른 프로그램이 쓰면 7340까지 다음 빈 포트를 쓴다. 기록의 프로세스가 끝났거나 pid가 다른 프로세스로 재사용됐으면 기록만 지운다(신호 없음). 그 뒤 순서는 다음과 같다. controller와 에이전트 중 이미 실행 중인 것은 그대로 쓴다. 둘 다 실행 중이고 에이전트 argv가 설정과 같으면 아무것도 띄우지 않고 종료 코드 0이다.
 
 1. schema가 이 바이너리의 migration(`codeye version --json`의 `migrations`)과 같은지 확인한다. external 모드에서 뒤처진 schema는 `run "codeye migrate" explicitly` 오류로 끝난다. 관리형 모드에서 이전 버전이면 migration을 적용한다. 이미 적용된 migration이 있으면 먼저 `pg_dump --format=custom`으로 `<백업 디렉터리>/codeye-pre-migrate-<UTC>/database.dump`(0600)를 쓴다. dump가 실패하면 schema를 바꾸지 않는다. 바이너리보다 새 schema나 적용 이력 불일치는 거부한다.
-2. 관리자 사용자를 준비한다. 설정의 source root를 label로 등록하고 `quota.artifacts_bytes`를 적용한다. 승인된 Git 호스트의 `github.token_env`(변수) 또는 `github.token_file`(파일)을 읽어 토큰을 확인하고 플랫폼 인증정보 파일을 교체한다. 이번 시작에 토큰이 없으면(변수가 비었거나 파일이 없거나 읽을 수 없음) 이전 시작이 저장한 그 호스트의 인증정보를 지우지 않고 그 사실을 출력한다(`status`·`doctor`에는 `stored_unchecked`). 없애려면 호스트의 `token_env`·`token_file`을 설정에서 지우거나 `github.enabled: false`로 두고 다시 시작한다. 변수만 비우는 것으로는 없어지지 않는다. 거부된 토큰, 설정에서 빠진 호스트, `github.enabled: false`는 저장된 인증정보도 지운다.
+2. 관리자 사용자를 준비한다. 설정의 source root를 label로 등록하고 `quota.artifacts_bytes`를 적용한다. 승인된 Git 호스트의 `github.token_env`(변수) 또는 `github.token_file`(파일)을 읽어 토큰을 확인하고 플랫폼 인증정보 파일을 교체한다.
+   - 이번 시작에 토큰이 없으면(변수가 비었거나 파일이 없거나 읽을 수 없음) 이전 시작이 저장한 그 호스트의 인증정보를 지우지 않고 그 사실을 출력한다(`status`·`doctor`에는 `stored_unchecked`).
+   - 없애려면 호스트의 `token_env`·`token_file`을 설정에서 지우거나 `github.enabled: false`로 두고 다시 시작한다. 변수만 비우는 것으로는 없어지지 않는다.
+   - 거부된 토큰, 설정에서 빠진 호스트, `github.enabled: false`는 저장된 인증정보도 지운다.
 3. 등록이 필요한지 정한다. 처음 시작했거나, 노드가 철회됐거나, DB가 노드를 모르거나(복원 뒤), source root 집합이 바뀌었으면 다시 등록한다. 다시 등록하기 전에 에이전트 journal에 끝나지 않은 작업이 없는지 확인한다. 이전 노드는 철회하고, 이전 `agent/`는 `agent.retired-<ns>`로 이름만 바꾼다(삭제하지 않는다). 등록 토큰은 10분짜리 일회용이며 0600 파일로만 전달한다.
-4. `codeye serve --session-ttl 168h --state-dir <state_dir>`을 setsid로 띄운다(설정의 수신 필드가 있으면 `--tls-cert`·`--tls-key` 또는 `--plain-http`, 설정한 주소마다 `--public-origin`, `--local-listen`도 준다. 브라우저 세션 7일, 경로로 등록·`GET /setup`·플랫폼 GitHub 인증정보·데이터 폴더 검사에 상태 디렉터리를 쓴다). 환경은 PATH·HOME·LANG·TZ와 `CODEYE_DATABASE_URL`뿐이다. `/api/v1/ready`를 30초까지 기다린다. 기록에 listen 주소와 argv를 남긴다. 실행 중인 controller의 기록 argv가 설정에서 만든 argv와 다르면(예: `public_origins`를 바꿈) controller만 SIGTERM으로 멈추고(45초) 다시 띄운다. 에이전트는 그대로 두고 다시 붙는다.
+4. `codeye serve --session-ttl 168h --state-dir <state_dir>`을 setsid로 띄운다(설정의 수신 필드가 있으면 `--tls-cert`·`--tls-key` 또는 `--plain-http`, 설정한 주소마다 `--public-origin`, `--local-listen`도 준다. 브라우저 세션 7일, 경로로 등록·`GET /setup`·플랫폼 GitHub 인증정보·데이터 폴더 검사에 상태 디렉터리를 쓴다).
+   - 환경은 PATH·HOME·LANG·TZ와 `CODEYE_DATABASE_URL`뿐이다.
+   - `/api/v1/ready`를 30초까지 기다린다. 기록에 listen 주소와 argv를 남긴다.
+   - 실행 중인 controller의 기록 argv가 설정에서 만든 argv와 다르면(예: `public_origins`를 바꿈) controller만 SIGTERM으로 멈추고(45초) 다시 띄운다. 에이전트는 그대로 두고 다시 붙는다.
 5. `codeye agent`를 띄운다. 에이전트에는 PATH·LANG과 HOME·XDG 설정·데이터 디렉터리를 전달한다. 워커는 분석별 임시 HOME을 쓰며 DB 인증정보를 받지 않는다. 에이전트는 `--model-instance-config`의 서비스 설정에서 새 분석의 모델을 읽는다. 프로젝트 분석 선택과 배정의 관리자 정책을 따르며 상태·백업 폴더와 겹치는 소스는 거부한다. 노드 heartbeat를 최대 120초 기다린다. 이미 실행 중인 에이전트의 시작 인자가 바뀌면 drain하고, `stop.drain_timeout_seconds` 내에 끝났을 때 다시 띄운다. 시간이 지나면 에이전트가 진행 중인 작업을 끝낸 뒤 종료한다.
 6. 실패하면 이 명령이 띄운 프로세스를 역순으로 SIGTERM하고 45초 기다린다. 끝나지 않은 프로세스의 기록은 지우지 않는다. 이 명령이 띄운 관리형 PostgreSQL은 다른 CODEYE 프로세스가 없으면 다시 멈춘다.
 
