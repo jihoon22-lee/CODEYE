@@ -713,7 +713,7 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 - 이 기능들이 발견을 늘린다는 근거는 없다. 봉인한 보류 분할로 비교했을 때 사전에 정한 규칙으로 역할별 effort, effort와 직접 읽기, 비교 후보 네 스위치를 함께 켠 구성 모두 기본 동작보다 낫다고 보이지 않았다. 그래서 기본값은 꺼짐이다. [직접 읽기와 effort의 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교) · [네 스위치의 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)
 - `xhigh`·`max`를 Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 주면, `output_tokens`를 정하지 않은 역할의 호출은 출력 상한 64,000과 제한시간 1,200초를 쓴다. 32,000 상한에서는 `xhigh` 조사 호출이 추론만으로 상한을 다 써 답이 잘렸다(실제 API 측정).
 - 출력 상한에서 잘린 호출은 보고서 한계 "출력 상한에 닿아 잘림"으로 나온다. 호출이 상한을 선언했으면 호출 줄에 "출력 상한 N 소진"도 보인다. 그 역할의 `output_tokens`를 올리거나 effort를 낮춘다. 직접 정한 `output_tokens`가 64,000보다 작으면 `codeye model probe`가 알린다.
-- 직접 읽기는 OpenAI·Anthropic 키 파일로 연결한 모델에서 쓸 수 있다. 평가 relay에서는 `--messages-front`로 시작한 Claude relay에서만 쓸 수 있다.
+- 직접 읽기는 OpenAI·Anthropic 키 파일로 연결한 모델과, OpenCode 2.x에서 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic` 패키지로 설정 파일에 등록한 모델에서 쓸 수 있다. 평가 relay에서는 `--messages-front`로 시작한 Claude relay와 자체 서빙 모델의 relay에서만 쓸 수 있다. 자체 서빙 모델은 도구 호출을 못 하는 일이 있으므로 켠 뒤 `codeye model probe`의 `direct reading` 줄을 확인한다(도구를 부르지 않는 모델은 `NOT CONFIRMED`로 알리고, 그 호출은 아무것도 읽지 않는다).
 - 비교 후보를 켜면 보고서의 AI 코드 검토 절에 "비교 후보 설정"과 그 수가 보인다. 목적 교환마다 전체 조사 호출이 최대 2회 늘고, 이 호출은 호출 상한과 별도라서 slot 검토는 줄지 않는다.
 - 실제 비용과 응답 시간은 모델·공급자·저장소에 따라 다르고 CODEYE가 측정한 값이 없다. 운영자가 정한 예산 안에서 작은 저장소로 먼저 확인한다.
 

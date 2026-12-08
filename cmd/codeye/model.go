@@ -41,9 +41,14 @@ type modelProbeResult struct {
 	// review calls use (the probe itself sends the model-wide effort).
 	Effort string                          `json:"effort,omitempty"`
 	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
-	// Explore lists the roles whose calls explore (the probe itself never
+	// Explore lists the roles whose calls explore (the plain probe never
 	// explores; docs/REVIEW.md#모델-직접-읽기).
 	Explore []string `json:"explore,omitempty"`
+	// ExploreCheck is the tool round trip of a model of an OpenCode
+	// configuration file whose direct reading is on (a second probe call,
+	// opencode.Config.ProbeExploration); absent otherwise. It never changes
+	// Verified or the exit status.
+	ExploreCheck *opencode.ExplorationProbe `json:"explore_check,omitempty"`
 	// ReviewOptions lists the review's comparison options turned on
 	// (docs/REVIEW.md#조사-분리와-보충-후보).
 	ReviewOptions []string `json:"review_options,omitempty"`
@@ -71,6 +76,16 @@ func exploringRoles(cfg opencode.Config) []string {
 // probeModel makes one live request with a synthetic input (2 + 3) and
 // checks the answer. It is the same call a review task makes.
 func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
+	r := probeModelPlain(ctx, cfg)
+	if r.Verified && cfg.ProbesExploration() {
+		probeExploration(ctx, cfg, &r)
+	}
+	return r
+}
+
+// probeModelPlain is the probe without the tool round trip of a model of an
+// OpenCode configuration file.
+func probeModelPlain(ctx context.Context, cfg opencode.Config) modelProbeResult {
 	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Roles: cfg.Roles, Explore: exploringRoles(cfg),
 		ReviewOptions:  cfg.Options.Names(),
 		HighEffortKind: cfg.HighEffortKind()}
@@ -101,6 +116,42 @@ func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
 		r.Stage = probeStage(reply)
 	}
 	return r
+}
+
+// probeExploration adds the tool round trip to a verified probe. A round
+// trip that did not finish (the caller's deadline, no scratch directory) is
+// reported as not checked; a process that could not be confirmed stopped
+// fails the probe as any call does.
+func probeExploration(ctx context.Context, cfg opencode.Config, r *modelProbeResult) {
+	notChecked := func(reason string) {
+		r.ExploreCheck = &opencode.ExplorationProbe{Status: opencode.ProbeExplorationNotChecked, Reason: reason}
+	}
+	dir, err := os.MkdirTemp("", "codeye-model-probe-")
+	if err != nil {
+		notChecked("workspace_unreachable")
+		return
+	}
+	check := cfg.ProbeExploration(ctx, &executor.Executor{}, dir)
+	if check.Cleanup != executor.CleanupUncertain {
+		if err := os.RemoveAll(dir); err != nil {
+			check.Cleanup = executor.CleanupUncertain
+		}
+	}
+	if check.Cleanup == executor.CleanupUncertain {
+		r.Verified, r.Reason, r.Cleanup, r.Stage = false, "recovery_required", executor.CleanupUncertain, probeStageRequest
+		return
+	}
+	if ctx.Err() != nil {
+		notChecked("cancelled")
+		return
+	}
+	r.ExploreCheck = check
+}
+
+// exploreChecked is whether the probe settled the direct reading question:
+// true with no round trip to make, or with a conclusive one.
+func (r modelProbeResult) exploreChecked() bool {
+	return r.ExploreCheck == nil || r.ExploreCheck.Status != opencode.ProbeExplorationNotChecked
 }
 
 func probeStage(reply opencode.Reply) string {
@@ -143,6 +194,7 @@ var probeHints = map[string]string{
 	"model_output_incomplete":               "the answer was cut off",
 	"workspace_unreachable":                 "the answer did not prove it read the request's workspace file",
 	"policy_blocked":                        "the model tried to use a tool",
+	opencode.ReasonExplorationUnavailable:   "OpenCode did not offer the platform's tools to the model",
 	"recovery_required":                     "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
 	"cancelled":                             "the probe was interrupted",
 	"invalid_review_input":                  "internal error: probe input rejected",
@@ -177,6 +229,7 @@ func (r modelProbeResult) text() string {
 		if len(r.Recovered) > 0 {
 			fmt.Fprintf(&b, "model probe: note - the answer was read after recovery (%s); review calls read such answers the same way and record it\n", strings.Join(r.Recovered, ", "))
 		}
+		b.WriteString(r.exploreCheckText())
 		return b.String()
 	}
 	hint := probeHints[r.Reason]
@@ -188,13 +241,40 @@ func (r modelProbeResult) text() string {
 	return b.String()
 }
 
+// exploreCheckText is what the operator is told about the tool round trip:
+// the roles named in the model settings keep their direct reading, and each
+// call's record shows what the model did (its tool calls, or none).
+func (r modelProbeResult) exploreCheckText() string {
+	c := r.ExploreCheck
+	if c == nil {
+		return ""
+	}
+	roles := strings.Join(r.Explore, ", ")
+	switch c.Status {
+	case opencode.ProbeExplorationVerified:
+		return fmt.Sprintf("model probe: direct reading OK - the model called the platform's read tool (%d tool calls) and answered after it\n", c.ToolCalls)
+	case opencode.ProbeExplorationNoToolCall:
+		return "model probe: direct reading NOT CONFIRMED - the model answered without calling any platform tool, so the calls of " + roles +
+			" would read nothing: their records show 0 tool calls. Turn direct reading off for this model (agent.model.explore) or use a model that makes tool calls\n"
+	case opencode.ProbeExplorationNotChecked:
+		return "model probe: direct reading NOT CHECKED - the tool round trip did not finish (" + c.Reason + "); run codeye model probe again to check it\n"
+	case opencode.ProbeExplorationUnsupported:
+		return "model probe: direct reading NOT AVAILABLE - " + c.Rule + "; the calls of " + roles + " end " + opencode.ReasonSettingsInvalid + " and no review call falls back to reading without tools\n"
+	}
+	hint := probeHints[c.Reason]
+	if hint == "" {
+		hint = "see docs/REVIEW.md#실패와-task-결과"
+	}
+	return fmt.Sprintf("model probe: direct reading FAILED at the tool round trip: %s - %s. The calls of %s fail the same way (no fallback to reading without tools); the plain answer above still works with direct reading off (agent.model.explore)\n", c.Reason, hint, roles)
+}
+
 // model probe is an explicit live request. doctor stays local and does not
 // consume the model quota. With --executable/--model it probes exactly that
 // configuration; otherwise the service configuration's model (as codeye
 // start passes it to the agent).
 func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "probe" {
-		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH] [--credential-file PATH | --relay-file PATH]")
+		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH [--explore]] [--credential-file PATH | --relay-file PATH]")
 		return 2
 	}
 	flags := flag.NewFlagSet("model probe", flag.ContinueOnError)
@@ -215,9 +295,14 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	flags.DurationVar(&cfg.Timeout, "timeout", 0, "")
 	flags.StringVar(&configPath, "config", "", "")
 	flags.BoolVar(&asJSON, "json", false, "")
+	flags.BoolVar(&cfg.Explore, "explore", false, "")
 	flagsDefined(flags)
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		fmt.Fprintln(stderr, "invalid model probe options")
+		return 2
+	}
+	if cfg.Explore && cfg.Executable == "" {
+		fmt.Fprintln(stderr, "--explore goes with --executable and --model; the service configuration's own direct reading is probed as it is set")
 		return 2
 	}
 	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.RelayFile != "" || cfg.CredentialFile != "" || cfg.ConfigFile != ""
@@ -270,9 +355,19 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		}
 		cfg.NativeHome = instanceModelEnv().Home
 	}
+	if explicit && cfg.Explore {
+		// The settings are judged as the service judges them, so a model
+		// that cannot read directly is named here and not as an unusable
+		// model.
+		var settingsErr *opencode.SettingsError
+		if err := cfg.ValidSettings(); errors.As(err, &settingsErr) {
+			fmt.Fprintf(stderr, "model role settings invalid (%s): agent.model.%s\n", opencode.ReasonSettingsInvalid, settingsErr)
+			return 1
+		}
+	}
 	r := probeModel(ctx, cfg)
 	if recordModel != nil && r.Reason != "cancelled" {
-		if err := instance.RecordModelProbe(recordLayout, recordModel, r.Verified, r.Reason); err != nil {
+		if err := instance.RecordModelProbeWith(recordLayout, recordModel.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked()); err != nil {
 			fmt.Fprintln(stderr, "model: cannot record the probe result:", err)
 		}
 	}

@@ -129,8 +129,8 @@ func boolp(v bool) *bool { return &v }
 
 // The switch is model-wide or per role, only for the exploring roles, and
 // only for a provider kind whose tool calls were verified; the relay, a
-// native configuration and a keyless model are settings errors naming the
-// role.
+// native configuration with an unverified package and a keyless model are
+// settings errors naming the role.
 func TestExploreSettings(t *testing.T) {
 	dir := t.TempDir()
 	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"anthropic","api_key":"k-0123456789"}`, 0o600)
@@ -149,7 +149,7 @@ func TestExploreSettings(t *testing.T) {
 	for name, cfg := range map[string]Config{
 		"relay":    {Executable: exe, Model: "codeye-gateway/gpt-6.2-sol", RelayFile: "/r", Timeout: time.Minute, Explore: true},
 		"keyless":  {Executable: exe, Model: "opencode/big-pickle", Timeout: time.Minute, Roles: map[string]RoleSetting{"investigate": {Explore: boolp(true)}}},
-		"native":   {Executable: exe, Model: "anthropic/m", ConfigFile: "/c.json", Timeout: time.Minute, Explore: true},
+		"native":   nativeExploreConfig(t, "@ai-sdk/google"),
 		"provider": {Executable: exe, Model: "google/gemini", CredentialFile: cred, Timeout: time.Minute, Explore: true},
 		"role":     {Executable: exe, Model: "anthropic/m", CredentialFile: cred, Timeout: time.Minute, Roles: map[string]RoleSetting{"documents": {Explore: boolp(true)}}},
 		"budget":   {Executable: exe, Model: "anthropic/m", CredentialFile: cred, Timeout: time.Minute, Explore: true, ExploreBudget: explore.Budget{ReadBytes: 1 << 20}},

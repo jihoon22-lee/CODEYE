@@ -241,7 +241,9 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 		return view, nil
 	}
 	identity := model.ProbeFingerprint()
-	result := probeModel(ctx, model.Caller())
+	// The admin check is the plain request; the tool round trip stays due
+	// for the next codeye up or codeye model probe.
+	result := probeModelPlain(ctx, model.Caller())
 	if err := instance.RecordModelProbeFor(c.layout, identity, result.Verified, result.Reason); err != nil {
 		return httpapi.OpenCodeSettings{}, err
 	}
