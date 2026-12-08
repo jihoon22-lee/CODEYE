@@ -137,8 +137,13 @@ DIRECT_LABEL = ("unmetered direct model run: no budget relay and no ledger; a fu
 def direct_model(environ, explorers=()):
     """The direct model run of environ as {"model", "model_args", "label"}, None without
     DIRECT_MODEL_VARIABLE. The model is PROVIDER/MODEL, checked first. It needs exactly one of a credential file and an OpenCode config file
-    (absolute, existing), and is refused together with a relay or ledger and with direct reading
-    (explorers): those need the relay's ledger. The operator must also declare, in
+    (absolute, existing), and is refused together with a relay or ledger. Direct reading
+    (explorers) is accepted with a configuration file, as the product accepts it for a model chosen
+    from one (internal/worker/opencode/roles.go exploreSettingsError), and refused with a
+    credential file: the product allows a credential file's direct reading only for an OpenAI or
+    Anthropic credential, providers that bill and so never run in a direct model run. The proof that
+    the model read directly comes from the run's reports (direct_reading_proof), not from a ledger.
+    The operator must also declare, in
     DIRECT_UNMETERED_VARIABLE, the provider of the model as one whose calls cost nothing (a model
     served on the operator's own machine): a run that reaches a metered provider goes through the
     budget ledger. A bad combination stops the run before anything is created."""
@@ -171,12 +176,14 @@ def direct_model(environ, explorers=()):
     if bool(credential) == bool(config):
         raise SystemExit(f"{DIRECT_MODEL_VARIABLE} needs exactly one of {DIRECT_CREDENTIAL_VARIABLE} and "
                          f"{DIRECT_CONFIG_VARIABLE}")
-    if explorers:
-        raise SystemExit("direct reading is on (" + ", ".join(explorers) + ") but a direct model run has no relay "
-                         "ledger to check that the exploring requests carried the platform tools: turn direct "
-                         "reading off, or serve the model through the relay (model_budget_relay.py --served-model "
-                         "PROVIDER/MODEL --unmetered PROVIDER --served-config-file FILE) and give its ready file "
-                         "and ledger (CODEYE_PILOT_RELAY_FILE, CODEYE_PILOT_LEDGER)")
+    if explorers and credential:
+        raise SystemExit("direct reading is on (" + ", ".join(explorers) + f") with {DIRECT_CREDENTIAL_VARIABLE}, which the "
+                         "product refuses: a credential file's direct reading needs an OpenAI or Anthropic credential "
+                         "(roles.go exploreSettingsError), and those providers bill their calls, so they run through "
+                         "the budget relay. Name the model in an OpenCode configuration file "
+                         f"({DIRECT_CONFIG_VARIABLE}), turn direct reading off, or serve the model through the relay "
+                         "(model_budget_relay.py --served-model PROVIDER/MODEL --unmetered PROVIDER "
+                         "--served-config-file FILE; CODEYE_PILOT_RELAY_FILE, CODEYE_PILOT_LEDGER)")
     path = Path(credential or config)
     variable = DIRECT_CREDENTIAL_VARIABLE if credential else DIRECT_CONFIG_VARIABLE
     if not path.is_absolute() or not path.is_file():
@@ -185,6 +192,72 @@ def direct_model(environ, explorers=()):
     return {"model": model, "model_args": ["--model", model, flag, str(path)], "label": DIRECT_LABEL,
             # What agent-settings.json keeps of the arguments: the model and which kind of file, not its path.
             "recorded_args": ["--model", model, flag]}
+
+
+# The proof of a direct model run with direct reading on. With no relay there is no ledger of the
+# requests, so the run's own reports carry it: the review calls of the exploring roles with their
+# turns and tool calls, and the report's exploration counts (docs/EVALUATION.md#직접-모델로-하는-기능-확인).
+DIRECT_READING_FILE = "direct-reading.json"
+DIRECT_READING_VERDICTS = {
+    "verified": "every direct reading call used a tool and the platform served reads",
+    "partial": "some direct reading calls used no tool: direct reading is shown in part",
+    "no_reads_served": "direct reading calls used tools but the platform served no read",
+    "no_tool_calls": "direct reading calls were made but none used a tool: the model did not read directly",
+    "no_exploring_calls": "no call of an exploring role was a direct reading call: direct reading did not happen",
+}
+DIRECT_READING_COUNTS = ("exploring_role_calls", "direct_reading_calls", "calls_with_tool_calls", "tool_calls")
+
+
+def direct_reading_proof(rows, output, explorers):
+    """The counts of a direct model run's direct reading, from the reports the rows name (never
+    from what the model wrote). A call is an exploring role's when its role is in explorers and it
+    sent a request (a purpose exchange does not explore); a direct reading call is one whose report
+    row has turns. Returns {"verdict", "verdict_text", the DIRECT_READING_COUNTS, "reads_served",
+    "roles"}. The verdict is "verified" only when direct reading calls exist, each used at least one
+    tool and a read was served; a model that never called a tool or never read gets its own plain
+    verdict, and the run goes on."""
+    roles = {r: dict.fromkeys(DIRECT_READING_COUNTS, 0) for r in explorers}
+    served = 0
+    for row in rows:
+        path = Path(output) / (row["case"] + ".json")
+        if not path.is_file():
+            continue
+        report = json.loads(path.read_bytes())
+        for call in report.get("coverage", {}).get("review_calls") or []:
+            role = call.get("role")
+            if role not in roles or not call.get("request_sha256") or call.get("purpose"):
+                continue
+            entry = roles[role]
+            entry["exploring_role_calls"] += 1
+            if call.get("turns"):
+                used = call.get("tool_calls") or 0
+                entry["direct_reading_calls"] += 1
+                entry["tool_calls"] += used
+                entry["calls_with_tool_calls"] += 1 if used else 0
+        for counts in ((report.get("code_review") or {}).get("exploration") or {}).get("roles") or []:
+            if counts.get("role") in roles:
+                served += counts.get("reads_served") or 0
+    total = {k: sum(e[k] for e in roles.values()) for k in DIRECT_READING_COUNTS}
+    if not total["direct_reading_calls"]:
+        verdict = "no_exploring_calls"
+    elif not total["tool_calls"]:
+        verdict = "no_tool_calls"
+    elif total["calls_with_tool_calls"] < total["direct_reading_calls"]:
+        verdict = "partial"
+    elif not served:
+        verdict = "no_reads_served"
+    else:
+        verdict = "verified"
+    return {"verdict": verdict, "verdict_text": DIRECT_READING_VERDICTS[verdict], **total, "reads_served": served,
+            "roles": dict(sorted(roles.items()))}
+
+
+def direct_reading_line(proof):
+    """The end-of-run line of direct_reading_proof's result."""
+    text = (f"direct reading: {proof['verdict']}: exploring role calls {proof['exploring_role_calls']}, direct reading "
+            f"calls {proof['direct_reading_calls']}, calls with tool calls {proof['calls_with_tool_calls']}, tool "
+            f"calls {proof['tool_calls']}, served reads {proof['reads_served']}")
+    return text if proof["verdict"] == "verified" else text + " (" + proof["verdict_text"] + ")"
 
 
 def pilot_commit(root):
@@ -846,6 +919,15 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
         fixture = regression_pull_requests.build_fixture(base, build_root or root, env)
         rows.extend(regression_pull_requests.run(base, root, env, fixture, common_args(), output, pull_requests, deadline))
         (output / "summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+    proof = None
+    if direct and explorers:
+        # Written before the checks that can stop the run, so the counts survive a failure.
+        proof = direct_reading_proof(rows, output, explorers)
+        (output / DIRECT_READING_FILE).write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n")
+        print(direct_reading_line(proof), flush=True)
+        if proof["verdict"] != "verified":
+            print("NOTE: " + proof["verdict_text"] + "; this run does not verify direct reading",
+                  file=sys.stderr, flush=True)
     if coverage_check:
         ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
         failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
@@ -887,6 +969,7 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
     print(
         f"PASS: 실제 회귀 보고서 {len(rows)}개 게시·조회, 공개 파일럿 기준 {commit[:12]}"
         + (f" [{direct['label']}]" if direct else "")
+        + (f" [direct reading {proof['verdict']}]" if proof else "")
     )
 
 
