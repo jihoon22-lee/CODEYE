@@ -785,11 +785,28 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
 - 유료 batch 전에 가짜 upstream 확인을 두 번 한다. 일반 capture와, `--shape-errors`(예: 0.5)로 형식 오류를 섞은 capture다. 둘 다 모든 사례의 AI 검토가 `performed`이고 필수 검토 task를 잃지 않아야 한다. 일반 가짜 응답은 형식이 항상 맞아 형식 오류 경로를 지나지 않는다.
 - 독립 코드 검토가 후보 커밋에 대해 진행 중이면 유료 실행은 그 수정을 기다린다. 검토가 워커를 바꾸면 앞서 받은 가짜 upstream 실행은 쓰지 않고, 수정이 끝난 최종 커밋에서 두 가지 확인을 다시 한다. 최종 커밋이 사전 실행을 한 커밋과 같은 요청을 보낸다는 것도 `regression_pilot.py --compare-dumps`의 요청 다중집합 비교로 확인한다([회귀 집합 실행](#회귀-집합-실행)). 이전 커밋의 사전 실행으로 유료 실행의 요청을 보증하지 않는다.
 - `plan`의 호출 수는 가짜 upstream capture(이력)에서 온다. 가짜 응답은 실모델과 달라 slice 조사·검증 호출 수가 유료 실행과 다를 수 있다. 진단 분류처럼 응답에 따라 갈리는 호출도 그렇다. 기대 차감은 그 이력에서 나온 추정이므로 실제 호출 수와 차감은 실행 뒤 장부로 기록한다.
-- 기본 동작과 역할별 effort를 같은 커밋에서 비교할 때: 같은 장부(기본 `--effort low`)의 relay를 `--max-output-tokens`를 역할별 `output_tokens`의 최댓값 이상으로, `--upstream-deadline`을 모든 역할의 실효 제한시간과 같게 시작한다. 역할의 `timeout_seconds`를 올리면 두 batch 모두 `--model-timeout`을 같은 값으로 주고 다른 역할도 그 값이 되게 한다(제한시간은 요청 본문을 바꾸지 않는다). 규칙과 이유는 [역할별 모델 설정](REVIEW.md#역할별-모델-설정)의 제한시간 항목에 있다. 기준 batch는 `--model-effort`·`--model-roles` 없이, 비교 batch는 그 옵션을 주고 같은 표본으로 돌린다. 두 batch의 capture dry run도 각각 같은 옵션으로 돌려 이력으로 준다. 등록부와 manifest의 `agent_budget`이 두 구성을 가르고, 행의 `ledger.requests[].effort`(relay가 받은 요청마다)와 행·보고서의 `review_calls[].effort`(제품 호출마다, effort를 보낸 호출에만 있다)가 보낸 effort를 보인다.
-- 모델 직접 읽기는 Claude relay의 [Messages 앞단](#messages-앞단)을 거쳐 장부 안에서 잰다(gpt-* relay에서는 설정 오류다). 세 실행 묶음(지금 동작, 역할별 effort, effort와 직접 읽기)을 비교할 때: 새 장부로 하나의 Claude relay를 `--messages-front`, 직접 읽는 묶음이 필요한 `--max-input-bytes`(기본 설정이면 638,976. `plan` 출력의 `exploration.max_input_bytes`가 값을 보이고 `run`은 그보다 작은 relay를 시작 전에 거절한다)와 회차까지 덮는 `--max-requests`(5,000까지. `plan`의 `admission.requests`, 모자라면 거절 사유가 값을 알린다)로 시작한다. 묶음마다 capture dry run을 같은 옵션으로 돌린다(capture relay도 `--messages-front`, 직접 읽는 묶음의 가짜 upstream은 `--tools explore`). 모든 `run`에 같은 `--comparison NAME`을 주고 채점은 `score`로 한다([비교 실행](#비교-실행)). 직접 읽는 묶음의 상한은 회차마다 캐시 없이 잡으므로 크고, 입장은 기대값 × 3으로 한다([표본과 예산](#표본과-예산)의 예). 실행 뒤 manifest `spend`가 회차·도구 호출·종류별 토큰을 보인다.
+- 기본 동작과 역할별 effort를 같은 커밋에서 비교할 때: 같은 장부(기본 `--effort low`)의 relay를 `--max-output-tokens`를 역할별 `output_tokens`의 최댓값 이상으로, `--upstream-deadline`을 모든 역할의 실효 제한시간과 같게 시작한다.
+  - 역할의 `timeout_seconds`를 올리면 두 batch 모두 `--model-timeout`을 같은 값으로 주고 다른 역할도 그 값이 되게 한다(제한시간은 요청 본문을 바꾸지 않는다).
+    - 규칙과 이유는 [역할별 모델 설정](REVIEW.md#역할별-모델-설정)의 제한시간 항목에 있다.
+  - 기준 batch는 `--model-effort`·`--model-roles` 없이, 비교 batch는 그 옵션을 주고 같은 표본으로 돌린다.
+  - 두 batch의 capture dry run도 각각 같은 옵션으로 돌려 이력으로 준다.
+  - 등록부와 manifest의 `agent_budget`이 두 구성을 가르고, 행의 `ledger.requests[].effort`(relay가 받은 요청마다)와 행·보고서의 `review_calls[].effort`(제품 호출마다, effort를 보낸 호출에만 있다)가 보낸 effort를 보인다.
+- 모델 직접 읽기는 Claude relay의 [Messages 앞단](#messages-앞단)을 거쳐 장부 안에서 잰다(gpt-* relay에서는 설정 오류다).
+  - 세 실행 묶음(지금 동작, 역할별 effort, effort와 직접 읽기)을 비교할 때: 새 장부로 하나의 Claude relay를 `--messages-front`, 직접 읽는 묶음이 필요한 `--max-input-bytes`(기본 설정이면 638,976. `plan` 출력의 `exploration.max_input_bytes`가 값을 보이고 `run`은 그보다 작은 relay를 시작 전에 거절한다)와 회차까지 덮는 `--max-requests`(5,000까지. `plan`의 `admission.requests`, 모자라면 거절 사유가 값을 알린다)로 시작한다.
+    - 묶음마다 capture dry run을 같은 옵션으로 돌린다(capture relay도 `--messages-front`, 직접 읽는 묶음의 가짜 upstream은 `--tools explore`).
+    - 모든 `run`에 같은 `--comparison NAME`을 주고 채점은 `score`로 한다([비교 실행](#비교-실행)).
+  - 직접 읽는 묶음의 상한은 회차마다 캐시 없이 잡으므로 크고, 입장은 기대값 × 3으로 한다([표본과 예산](#표본과-예산)의 예).
+  - 실행 뒤 manifest `spend`가 회차·도구 호출·종류별 토큰을 보인다.
 - **이름 붙인 사례만.** capture와 유료 실행 모두 `--cases ID,ID`(그리고 `--variants before`)로 운영자가 고른 사례만 돌릴 수 있다: `plan --cases A,B …`, `run --dry-run --cases A,B …`(capture), `run --cases A,B --history CAPTURE …`(유료). 이 경로는 고른 사례만 작업 사본으로 만들고 고른 사례의 행·키만 출력한다. 정답 목록(`corpus.py forbidden`)은 분할 전체의 정답을 담는다. relay가 모든 정답 문구를 막아야 하기 때문이고 relay만 읽으며 출력하지 않는다. `capture-list`도 분할 전체로 만든다.
 - 직접 읽기 지침 파일이 더해져 지침 팩 판이 2.12.0으로 바뀌었으므로, 그 전과 뒤의 실행은 직접 읽기를 끈 실행이라도 서로 다른 팩 리비전의 실행으로 센다(pack digest와 판이 다르다). 끈 실행의 요청 바이트는 같지만([A85](DECISIONS.md)의 끄면 요청이 그대로라는 성질), 이전 판의 결과를 새 판의 기준선으로 합치지 않고 같은 판의 기준 batch를 다시 만든다.
-- 높은 effort로 한 사례를 돌릴 때(OpenAI는 `high`까지, Claude는 `xhigh`·`max`도 된다): 새 장부로 relay를 `--effort high --max-output-tokens 32768 --upstream-deadline 1200`으로 시작하고, `plan`은 `--ledger`로 같은 effort를 읽게 하며, `run`에 `--review-output-tokens 32768 --model-timeout 1200`을 준다. relay의 `--max-output-tokens`는 에이전트의 `--review-output-tokens` 이상으로 준다. 비스트리밍 호출이 20분을 넘으면 예약 전액이 차감되므로 첫 호출은 canary로 지연을 본다. Claude의 `xhigh`·`max`는 모델 문서가 `max_tokens`를 64,000 이상으로 권한다. 2026-12-03 실제 API(`claude-sonnet-5-5`)에서 `xhigh` `investigate` 호출 7개 중 6개가 32,000 출력(거의 모두 생각)에서 잘렸다. 제품은 그 effort의 Claude 호출에 `output_tokens`가 없으면 64,000을 선언해 실제로 보낸다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 그런 batch는 relay를 `--max-output-tokens 65536`(64,000 이상)과 `--upstream-deadline 1200`으로, `run`은 `--model-timeout 1200`으로 시작해 모든 역할의 제한시간을 1,200초로 맞춘다. 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 재지 않았다.
+- 높은 effort로 한 사례를 돌릴 때(OpenAI는 `high`까지, Claude는 `xhigh`·`max`도 된다): 새 장부로 relay를 `--effort high --max-output-tokens 32768 --upstream-deadline 1200`으로 시작하고, `plan`은 `--ledger`로 같은 effort를 읽게 하며, `run`에 `--review-output-tokens 32768 --model-timeout 1200`을 준다.
+  - relay의 `--max-output-tokens`는 에이전트의 `--review-output-tokens` 이상으로 준다.
+  - 비스트리밍 호출이 20분을 넘으면 예약 전액이 차감되므로 첫 호출은 canary로 지연을 본다.
+  - Claude의 `xhigh`·`max`는 모델 문서가 `max_tokens`를 64,000 이상으로 권한다.
+    - 2026-12-03 실제 API(`claude-sonnet-5-5`)에서 `xhigh` `investigate` 호출 7개 중 6개가 32,000 출력(거의 모두 생각)에서 잘렸다.
+    - 제품은 그 effort의 Claude 호출에 `output_tokens`가 없으면 64,000을 선언해 실제로 보낸다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
+    - 그런 batch는 relay를 `--max-output-tokens 65536`(64,000 이상)과 `--upstream-deadline 1200`으로, `run`은 `--model-timeout 1200`으로 시작해 모든 역할의 제한시간을 1,200초로 맞춘다.
+    - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 재지 않았다.
 - 이어서 유료 canary를 한두 사례로 먼저 돌려 통과 조건을 확인한 뒤 batch를 시작한다. 통과 조건은 실행 전에 적는다(예: AI 검토 `performed`, 필수 검토 task 실패 0, 장부의 거절 0, 사례당 비용이 계획 안). 실모델 출력에서만 나타나는 거부는 가짜로 만들 수 없고, 이를 batch 중간에서 발견하면 앞 사례의 비용이 무효가 된다. canary에서 결함이 나와 제품을 고쳤으면 고치기 전 제품의 결과는 비교에서 빼고 무효 실행으로 기록한다.
 - 예산이 중간에 끊길 수 있으면 가장 큰 사례를 마지막에 둔다. 정지로 잃는 쪽이 가장 큰 사례가 되어 비교할 사례 수를 가장 많이 남긴다. 기준과 후보는 둘 다 실행한 같은 사례로만 비교한다.
 - 기준 빌드와 후보 빌드 사이에 분석기가 바뀌었으면(버전, 새 분석 작업, 입력 해석) 블라인드 묶음에서 도구 진단을 뺀다. 도구 진단의 차이를 모델 입력 변경의 효과로 읽지 않는다. 위치 겹침 같은 구조 지표는 따로 보고하되 그 한계를 적는다.
@@ -797,7 +814,11 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
 - 계획의 기대 차감이 장부를 넘으면 짝(기준·후보)을 기대 차감이 작은 순서로 정하고, 첫 호출 전에 짝 시작 규칙(남은 장부의 하한)과 예산 차단의 뜻(차단된 짝은 두 빌드 모두 무효로 짝 비교에서 빼고, 제품의 관문 실패는 그 빌드의 "찾지 못함"으로 센다)을 적는다. 순서를 바꾸거나 싼 사례로 건너뛰지 않는다.
 - 오래된 기준 빌드는 현재의 답 형식을 거절할 수 있다. 그 빌드의 비용 없는 수집에는 그 빌드에 맞는 가짜 upstream이 따로 필요하다.
 - 결과 수치와 판단은 [평가 결과](EVALUATION-RESULTS.md)에 쓰고 batch 디렉터리는 저장소 밖에 둔다.
-- 프로젝트 규모 집합: 모든 `plan`·`run`·`score`·`capture-list`·`blind`에 `--corpus project-defects --split dev --cache "$CACHE"`(새로 봉인한 holdout이 있으면 `--split holdout`)를 더하고, 3단계 정답 목록은 `python3 -I fixtures/project-defects/corpus.py forbidden --split dev --cache "$CACHE" --allow-text prompts/review --allow-text "$R/allow.txt" --output "$R/forbidden.json"`로 만든다. `$CACHE`는 영구 비공개 경로에 둔다. 첫 `verify --cache "$CACHE"`가 캐시를 채운다. 기준 커밋의 제품을 잴 때는 그 커밋의 checkout을 따로 만들어 2단계 capture와 6단계 `run`에 `--build-root BASE`를 주고, runner·corpus는 지금 checkout을 쓴다. 7단계 판정은 `blind`로 만든 묶음을 판정한 뒤 `blind-merge`로 판정 파일을 만든다.
+- 프로젝트 규모 집합: 모든 `plan`·`run`·`score`·`capture-list`·`blind`에 `--corpus project-defects --split dev --cache "$CACHE"`(새로 봉인한 holdout이 있으면 `--split holdout`)를 더하고, 3단계 정답 목록은 `python3 -I fixtures/project-defects/corpus.py forbidden --split dev --cache "$CACHE" --allow-text prompts/review --allow-text "$R/allow.txt" --output "$R/forbidden.json"`로 만든다.
+  - `$CACHE`는 영구 비공개 경로에 둔다.
+  - 첫 `verify --cache "$CACHE"`가 캐시를 채운다.
+  - 기준 커밋의 제품을 잴 때는 그 커밋의 checkout을 따로 만들어 2단계 capture와 6단계 `run`에 `--build-root BASE`를 주고, runner·corpus는 지금 checkout을 쓴다.
+  - 7단계 판정은 `blind`로 만든 묶음을 판정한 뒤 `blind-merge`로 판정 파일을 만든다.
 
 검토 모델을 비교할 때는 같은 고정 입력을 `gpt-6.1-terra`와 `gpt-6-luna`로 번갈아 실행하고 두 relay가 장부 하나를 공유한다. Claude 장부는 모델 하나에 묶이므로 Claude 모델끼리나 OpenAI 모델과 비교할 때는 모델마다 장부를 따로 쓰고, 두 장부의 합이 승인된 예산 안에 들게 상한을 나눈다. 파일럿의 모델 ID는 ready 파일에서 읽는다.
 
