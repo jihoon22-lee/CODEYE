@@ -219,7 +219,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
   const fresh = error === null && !hidden && mode !== 'paused' && !stopped && !ackPending;
   const showStages = () => { setStagesOpen(true); setFocusStages(n => n + 1); };
   const cancelling = status === 'cancel_requested' || status === 'cancelling';
-  return <div className="run" aria-labelledby="run-current">
+  // A finished run whose report is shown is one compact row; the report starts right below it.
+  const compact = terminal && run?.reportRevision !== undefined;
+  return <div className={compact ? 'run run-compact' : 'run'} aria-labelledby="run-current">
     <h3 id="run-current" data-screen-heading={`run:${project.id}:${runId}`}>{t.runs.current}</h3>
     <div className="run-status">
       {/* Read out when the status or the stage changes, never for each tick of a count or a clock. */}
@@ -477,16 +479,25 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
   // Hints the server operator acts on say what to do in words; the restart command is offered,
   // folded, only to an administrator (as on the tools screen).
   const command = operator && hints.some(h => hostSideHint(h.key));
-  return <section className="notice improve" aria-labelledby={`improve-${runId}`}>
-    <h4 id={`improve-${runId}`}>{i.title}</h4>
-    <ul>{hints.map(h => <li key={h.key}>{h.text}
-      {h.turnOn && (project.can_manage && canRun
-        ? <> <button type="button" onClick={() => void turnOn(h.turnOn!)} disabled={sending} aria-busy={sending}>{sending ? i.sending : action[h.turnOn]}</button></>
-        : <small> {i.needsManager}</small>)}
-    </li>)}</ul>
+  // A hint for the administrator carries the same lead-in; it is said once above those hints.
+  const forAdmin = hints.filter(h => h.text.startsWith(i.askAdminLead));
+  const own = hints.filter(h => !h.text.startsWith(i.askAdminLead));
+  const item = (h: Hint, text: string) => <li key={h.key}>{text}
+    {h.turnOn && (project.can_manage && canRun
+      ? <> <button type="button" onClick={() => void turnOn(h.turnOn!)} disabled={sending} aria-busy={sending}>{sending ? i.sending : action[h.turnOn]}</button></>
+      : <small> {i.needsManager}</small>)}
+  </li>;
+  // Closed, with the number of items in its summary: the hints are a follow-up, not the result.
+  return <details className="notice improve">
+    <summary id={`improve-${runId}`}>{i.title} · {i.count(hints.length)}</summary>
+    {own.length > 0 && <ul>{own.map(h => item(h, h.text))}</ul>}
+    {forAdmin.length > 0 && <>
+      <p className="small improve-lead">{i.askAdminLead.trim()}</p>
+      <ul>{forAdmin.map(h => item(h, h.text.slice(i.askAdminLead.length)))}</ul>
+    </>}
     {command && <details className="disclosure"><summary>{i.commandTitle}</summary><CopyText text={i.command} label={i.commandLabel} /></details>}
     {error && <ErrorNote error={error} />}
-  </section>;
+  </details>;
 }
 
 // The cancel request. Once it was made the run's status carries the flow (CancelFlow), so the

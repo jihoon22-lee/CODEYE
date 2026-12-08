@@ -234,7 +234,8 @@ describe('retry, report and hints', () => {
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush(10);
     expect(screen.getByRole('article', { name: '분석 보고서' })).toBeTruthy();
-    const hints = screen.getByRole('region', { name: t.improve.title });
+    const hints = screen.getByText(new RegExp(`^${t.improve.title}`)).closest('details')!;
+    hints.open = true;
     const items = within(hints).getAllByRole('listitem').map(li => li.textContent);
     expect(items[0]).toContain(t.improve.tool('cppcheck', 'apt install cppcheck'));
     expect(items[1]).toContain(t.improve.model);
@@ -265,7 +266,8 @@ describe('retry, report and hints', () => {
     type(t.quick.field, 'https://github.com/o/r');
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush(10);
-    const hints = screen.getByRole('region', { name: t.improve.title });
+    const hints = screen.getByText(new RegExp(`^${t.improve.title}`)).closest('details')!;
+    hints.open = true;
     expect(within(hints).getByText(t.improve.fetchDependencies('go-vet'))).toBeTruthy();
     fireEvent.click(within(hints).getByRole('button', { name: t.improve.fetchDependenciesAction }));
     await flush();

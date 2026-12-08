@@ -327,7 +327,7 @@ export const reportKo = {
   scopeModes: { full: '프로젝트 전체', paths: '선택한 경로', pr: 'PR 변경 범위' } as Record<string,string>,
   guideLines: guide.web,
   readingGuide: '읽는 법',
-  keyFacts: { index: (n: number) => `발견 ${n}건`, location: '위치', producerTool: '도구', producerModel: 'AI 코드 검토', label: '결과 요약', findings: '발견', refuted: '반증됨', gaps: '분석 공백', exportHelp: '내보내기 설명' },
+  keyFacts: { index: (n: number, refuted: number) => `발견 ${n}건` + (refuted > 0 ? ` · 반증됨 ${refuted}건` : ''), location: '위치', producerTool: '도구', producerModel: 'AI 코드 검토', label: '결과 요약', findings: '발견', refuted: '반증됨', gaps: '분석 공백', exportHelp: '내보내기 설명' },
   remaining: '추가 확인 기록',
   emptyLeads: (n: number) => `단서 후속 조사 · 요청된 단서 ${n}개`,
   moduleSummary: (all: number, n: number) => `모듈 ${all}개 중 ${n}개 조사 응답 수락`,

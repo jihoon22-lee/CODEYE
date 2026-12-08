@@ -82,7 +82,12 @@ describe('the stored overview opening', () => {
     const notices = [...actions.querySelectorAll('.report-ranked-actions > li')].slice(cards.length).map(text);
     expect(notices).toEqual(want.notices);
     const coverage = overview.querySelector('.report-coverage-note');
-    if (want.coverage) expect(text(coverage)).toBe(`${a.coverageLead} ${want.coverage} ${a.coverageLink}`);
+    if (want.coverage) {
+      // The full text opens from one visible line; the exports show the same sentences.
+      expect(text(coverage!.querySelector('summary strong'))).toBe(a.coverageLead);
+      expect(text(coverage!.querySelector('details p'))).toBe(want.coverage);
+      expect(text(coverage!.querySelector('button'))).toBe(a.coverageLink);
+    }
     else expect(coverage).toBeNull();
     // The overview's reading row counts the same cards.
     const row = readingSummary(report).find(x => x.section === 'code_review' && x.label === t.reading.codeOutcome);

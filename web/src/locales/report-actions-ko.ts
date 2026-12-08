@@ -83,4 +83,5 @@ export const reportActionsKo = {
   triageRefuted: '문제로 분류했으나 검증에서 반증됨',
   coverageLead: '분석 범위의 한계',
   coverageLink: '분석 범위와 상태 보기',
+  coverageCount: (n: number) => `${n}건`,
 };

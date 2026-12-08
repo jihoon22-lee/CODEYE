@@ -9,8 +9,10 @@ export function ReportFindingIndex({ report, open }: { report: AnalysisReport; o
   if (report.findings.length === 0) return null;
   const rows = [...report.findings].sort((a, b) => sevRank(b.severity) - sevRank(a.severity));
   const k = t.keyFacts;
-  return <section className="report-finding-index" aria-label={k.index(rows.length)}>
-    <h6>{k.index(rows.length)}</h6>
+  const refuted = rows.filter(f => f.validation === 'refuted').length;
+  const heading = k.index(rows.length - refuted, refuted);
+  return <section className="report-finding-index" aria-label={heading}>
+    <h6>{heading}</h6>
     <ul>
       {rows.map(f => {
         const place = f.places?.[0];

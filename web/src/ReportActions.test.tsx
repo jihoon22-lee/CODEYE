@@ -214,8 +214,9 @@ describe('action-first overview', () => {
     const note = overview.querySelector('.report-coverage-note')!;
     expect(note.textContent).toContain(a.coverageLead);
     expect(note.textContent).toContain('분석하지 못했거나 일부만 분석한 범위가 7건 있습니다.');
-    const first = overview.querySelector('.report-action-card')!;
-    expect(note.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The note is one visible line in the column beside the items to check first, not hidden in a fold.
+    expect(note.querySelector('summary')!.textContent).toContain(a.coverageLead);
+    expect(overview.querySelector('.report-action-card')).not.toBeNull();
     const table = overview.querySelector<HTMLElement>('#report-coverage')!;
     fireEvent.click(within(note as HTMLElement).getByRole('button', { name: a.coverageLink }));
     expect(document.activeElement).toBe(table);

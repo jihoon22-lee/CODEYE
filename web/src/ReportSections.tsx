@@ -1035,12 +1035,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
       <section id={anchor('overview')} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? tabId('overview') : 'report-overview'} hidden={tabbed && active!=='overview'} tabIndex={tabbed ? 0 : undefined}>
         <h5 id="report-overview" className="visually-hidden">{s.overview}</h5>
         {(!tabbed || active === 'overview') && <>
-          <ReportCoverageNote plan={plan} openCoverage={() => {
-            const table = document.getElementById('report-coverage');
-            table?.scrollIntoView?.({ block: 'start' });
-            table?.focus({ preventScroll: true });
-          }} />
-          {report.repositorySettings && <RepositorySettingsNote settings={report.repositorySettings} />}
+          <div className="report-overview-cols">
           <ReportActions report={report} sections={sections} plan={plan} sectionKeys={ORDER} openSection={go}
             openFinding={findingID => navigateSearch({ kind: 'finding', section: 'code_review', id: findingID })}
             openComparison={index => {
@@ -1048,6 +1043,13 @@ export function SectionedReport({ report, sections, history, links, comparison =
               go('documents');
             }} />
           <ReportFindingIndex report={report} open={id => navigateSearch({ kind: 'finding', id, section: cr.findings.includes(id) ? 'code_review' : 'static_analysis' })} />
+            <div className="report-overview-side">
+          <ReportCoverageNote plan={plan} openCoverage={() => {
+            const table = document.getElementById('report-coverage');
+            table?.scrollIntoView?.({ block: 'start' });
+            table?.focus({ preventScroll: true });
+          }} />
+          {report.repositorySettings && <RepositorySettingsNote settings={report.repositorySettings} />}
           <ReportOverviewTable rows={readingSignals} open={section => {
             if (section !== 'tests') { go(section); return; }
             const tests = document.getElementById(testsId) as HTMLDetailsElement | null;
@@ -1105,6 +1107,8 @@ export function SectionedReport({ report, sections, history, links, comparison =
             />
           </div>}</More>
           {history && <More title={ko.history.title} reveal={comparison ? COMPARISON_REVEAL : undefined}>{revealed => <ComparisonSection load={history.load} reload={history.reload} land={comparison && revealed} />}</More>}
+            </div>
+          </div>
         </>}
       </section>
       {ORDER.map((key) => block(key, bodies[key]))}

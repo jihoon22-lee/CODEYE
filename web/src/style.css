@@ -794,3 +794,25 @@ li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
 .quick-form > .field > :is(small, [role='alert']) { grid-row: 2; }
 .quick-form > .field > input[type='text'] { grid-row: 1; }
 .quick-form > button[type='submit'] { grid-row: 1; }
+
+/* a finished run with its report: one compact row (state, reason, time, the stages that did not
+   succeed, the links, and the retry at the right end); the report starts right below it */
+.run.run-compact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); margin-top: var(--s3); padding-top: var(--s2); }
+.run-compact > * { order: 3; flex: 0 0 100%; min-width: 0; }
+.run-compact > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.run-compact > .run-status { order: 0; flex: 0 0 auto; }
+.run-compact .run-status .update-note { display: none; }
+.run-compact > .run-now { order: 0; flex: 1 1 24rem; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); }
+.run-compact .run-now > * { margin: 0; }
+.run-compact > details.disclosure { order: 1; flex: 0 1 auto; margin: 0; }
+.run-compact > details.disclosure[open] { flex-basis: 100%; order: 4; }
+.run-compact > .actions { order: 2; flex: 0 0 auto; margin: 0 0 0 auto; }
+.run-compact > .run-report { margin-top: var(--s2); }
+.run-compact > details.improve, .run-compact .improve { margin-top: var(--s3); }
+details.improve > summary { font-weight: 700; }
+.improve-lead { margin: var(--s2) 0 var(--s1); }
+@media (min-width: 1000px) {
+  .run.run-compact { display: flex; }
+  .run > .actions { justify-content: flex-end; }
+  .run-progress .bar { width: 100%; }
+}

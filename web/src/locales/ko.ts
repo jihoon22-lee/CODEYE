@@ -1,5 +1,8 @@
 import { codeLabels } from './codeLabels';
 
+// Said once above a list of things to pass to the service's administrator, and in front of each one in a plain text.
+const askAdminLead = '이 서비스의 관리자가 할 일입니다. 필요하면 다음을 전달하세요: ';
+
 // All user-visible strings live here so another locale can mirror this shape.
 export const ko = {
   // --- shell ---
@@ -137,6 +140,7 @@ export const ko = {
   // --- "더 나은 결과를 얻으려면": derived from the report's gaps ---
   improve: {
     title: '더 나은 결과를 얻으려면',
+    count: (n: number) => `${n}건`,
     tool: (name: string, how: string) => `${name}: 서버 운영자가 이 도구를 설치하면 다음 분석부터 씁니다. 설치 방법: ${how}`,
     toolGeneric: (name: string) => `${name}: 서버 운영자가 이 도구를 설치하고 서비스를 다시 시작하면 다음 분석부터 씁니다.`,
     toolchain: (task: string) => `${task}: 서버 운영자가 필요한 언어 toolchain을 설치하고 서비스를 다시 시작하면 다음 분석부터 씁니다.`,
@@ -176,7 +180,8 @@ export const ko = {
     // as something to ask the person who runs the service.
     askAdminTools: (names: string) => `이 서비스에 ${names}이(가) 없어 그 분석을 하지 못했습니다. 필요하면 이 서비스의 관리자에게 설치를 요청하세요.`,
     askAdminModel: 'AI 검토가 필요하면 관리자에게 관리 화면의 OpenCode 연결에서 모델을 설정해 달라고 요청하세요.',
-    askAdmin: (text: string) => `이 서비스의 관리자가 할 일입니다. 필요하면 다음을 전달하세요: ${text}`,
+    askAdminLead,
+    askAdmin: (text: string) => `${askAdminLead}${text}`,
     sending: '바꾸는 중…',
     needsManager: '프로젝트 관리자만 바꿀 수 있습니다.',
     command: 'codeye up',

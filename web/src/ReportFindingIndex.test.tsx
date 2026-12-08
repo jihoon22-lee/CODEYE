@@ -28,7 +28,7 @@ describe('overview result summary', () => {
   it('lists every finding, refuted ones included, and a row opens the finding in its section', () => {
     const report = shown();
     render(<ReportDocument report={report} />);
-    const list = screen.getByLabelText(t.keyFacts.index(report.findings.length));
+    const list = screen.getByLabelText(t.keyFacts.index(report.findings.filter(f => f.validation !== 'refuted').length, report.findings.filter(f => f.validation === 'refuted').length));
     expect(within(list).getAllByRole('listitem')).toHaveLength(report.findings.length);
     const refuted = report.findings.find(f => f.validation === 'refuted')!;
     fireEvent.click(within(list).getByRole('button', { name: refuted.displayTitle ?? refuted.title }));
