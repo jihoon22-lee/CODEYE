@@ -2106,9 +2106,30 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 **2.4.5에서 정한 것과 남은 한계.**
 
-- **시스템 설정 디렉터리.** 서비스 머신에 `/etc/opencode/opencode.json`이 있고 `permission: allow`와 모든 도구를 켜면 그 파일이 CODEYE의 관리 설정보다 나중에 적용되어 도구가 모델에 광고된다(마운트 이름공간에서 심어 확인). 2.4.5는 같은 디렉터리의 `plugin/` 파일도 실행하고 막는 변수가 없다. 그래서 2.x는 그 디렉터리(macOS `/Library/Application Support/opencode`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다. 호출의 환경에는 `ProgramData`가 없어 2.4.5는 `C:\ProgramData`를 읽는다)에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면, 그리고 판과 상관없이 macOS 관리 환경설정(`ai.opencode.managed`)이 있으면 모델을 호출하지 않고 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다. 1.x는 모든 호출에 `OPENCODE_TEST_MANAGED_CONFIG_DIR`(실행별 빈 디렉터리)를 줘 그 디렉터리를 읽지 않는다. 검사는 호출마다 디렉터리 목록만 보고 내용은 읽지 않는다. 같은 이름공간 시험에서 1.19.6은 요청 하나에 도구 없이 끝났고 2.4.5는 요청 없이 미지원으로 끝났으며 plugin은 어느 쪽도 실행되지 않았다(`TestLiveSystemConfigCannotOpenTools`, 2026-12-05). `codeye doctor`·`codeye tools`·`codeye model probe`가 운영자가 할 일과 함께 보인다([운영](OPERATIONS.md#opencode-판-고정)).
+- **시스템 설정 디렉터리.** 서비스 머신에 `/etc/opencode/opencode.json`이 있고 `permission: allow`와 모든 도구를 켜면 그 파일이 CODEYE의 관리 설정보다 나중에 적용되어 도구가 모델에 광고된다(마운트 이름공간에서 심어 확인).
+  - 2.4.5는 같은 디렉터리의 `plugin/` 파일도 실행하고 막는 변수가 없다.
+  - 그래서 2.x는 그 디렉터리(macOS `/Library/Application Support/opencode`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다. 호출의 환경에는 `ProgramData`가 없어 2.4.5는 `C:\ProgramData`를 읽는다)에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면, 그리고 판과 상관없이 macOS 관리 환경설정(`ai.opencode.managed`)이 있으면 모델을 호출하지 않고 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다.
+  - 1.x는 모든 호출에 `OPENCODE_TEST_MANAGED_CONFIG_DIR`(실행별 빈 디렉터리)를 줘 그 디렉터리를 읽지 않는다.
+  - 검사는 호출마다 디렉터리 목록만 보고 내용은 읽지 않는다.
+  - 같은 이름공간 시험에서 1.19.6은 요청 하나에 도구 없이 끝났고 2.4.5는 요청 없이 미지원으로 끝났으며 plugin은 어느 쪽도 실행되지 않았다(`TestLiveSystemConfigCannotOpenTools`, 2026-12-05).
+  - `codeye doctor`·`codeye tools`·`codeye model probe`가 운영자가 할 일과 함께 보인다([운영](OPERATIONS.md#opencode-판-고정)).
 - **평가 relay Messages 앞단.** 2.4.5는 모든 요청에 `anthropic-beta: interleaved-thinking-2025-05-14`를 더 보낸다. 앞단은 이 beta를 adaptive thinking 옆에서만 받는다. adaptive thinking은 도구 호출 사이의 사고를 스스로 하므로 머리글이 바꾸는 것이 없고, `max_tokens`가 사고를 포함한 출력을 그대로 묶으며 응답 블록과 `stop_reason`도 같아 예약·정산 규칙이 그대로다. thinking 없이 이 beta가 오면 `unsupported_thinking`으로 거절한다([평가](EVALUATION.md)). 2.4.5 사본으로 회귀 사례 Q01-before의 dry run이 앞단을 거쳐 끝까지 갔다(앞단의 거절 없음, 2026-12-05).
-- **상한 정지의 요청 수.** 2.x는 완료 사유 `length` 뒤 같은 세션에 이어 쓰기 요청을 두 번 더 보내고 세 번째도 잘리면 `output-limit`으로 끝낸다. CODEYE는 첫 `length` 단계에서 호출을 상한 정지로 기록하지만 OpenCode 프로세스는 이어 쓰기를 마칠 때까지 돈다. 그래서 상한에 걸린 호출 하나가 공급자 요청을 최대 3개 쓰고, 요청마다 출력이 선언한 상한까지 갈 수 있다. 직접 키와 chat completions relay에서는 3개가 모두 나간다(relay는 요청마다 따로 예약하므로 장부 상한은 넘지 않는다. 예약 3번 확인). Messages 앞단 relay는 이어 쓰기 요청을 예약 전에 `conversation_unattributed`로 거절해 1개만 쓰고, 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`, 2026-12-05). 상한 정지한 호출의 usage는 출력이 끝낸 모든 단계의 토큰 합이다(2.x는 최대 3단계, 1.x는 상한에 걸린 단계 하나). 이어 쓴 글은 답으로 받지 않는다. 전에는 상한 정지한 호출에 usage가 없었으므로 1.x에서도 그 호출의 기록에 토큰이 새로 실린다. 1.x의 요청은 바뀌지 않는다(`TestCapStopRecordsTheBilledTokens`). `scripts/quality_eval.py`의 계획 상한(`upper.ledger_microusd`·`upper.requests`)은 2.x 실행 파일이면 3을 곱한다(`cap_continuations: 2`, `--version`으로 정하고 답을 읽지 못해도 2.x로 본다). 상한을 정하지 않은 호출의 상한은 1.x의 32,000에서 Anthropic 128,000, OpenAI 없음으로 바뀐다. CODEYE의 검토 호출은 늘 상한을 선언하므로(기본 16,384, `xhigh`·`max`는 64,000) 이 기본값이 쓰이는 것은 상한을 실을 수 없을 때뿐이다. 2.x의 provider ID `openai` 호출(OpenAI 키 파일)은 선언한 상한이 요청에서 지워져 공급자 기본값까지 출력할 수 있고 `model_setting_not_applied`가 남는다. 이 호출의 비용은 호출 수와 상한으로 묶이지 않는다. 평가 relay는 provider ID가 `codeye-gateway`라 영향이 없다. 고칠 안은 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하는 것이다(다른 ID는 상한을 `max_completion_tokens`로 보낸다. 시험하지 않았다).
+- **상한 정지의 요청 수.** 2.x는 완료 사유 `length` 뒤 같은 세션에 이어 쓰기 요청을 두 번 더 보내고 세 번째도 잘리면 `output-limit`으로 끝낸다.
+  - CODEYE는 첫 `length` 단계에서 호출을 상한 정지로 기록하지만 OpenCode 프로세스는 이어 쓰기를 마칠 때까지 돈다.
+    - 그래서 상한에 걸린 호출 하나가 공급자 요청을 최대 3개 쓰고, 요청마다 출력이 선언한 상한까지 갈 수 있다.
+  - 직접 키와 chat completions relay에서는 3개가 모두 나간다(relay는 요청마다 따로 예약하므로 장부 상한은 넘지 않는다. 예약 3번 확인).
+  - Messages 앞단 relay는 이어 쓰기 요청을 예약 전에 `conversation_unattributed`로 거절해 1개만 쓰고, 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`, 2026-12-05).
+  - 상한 정지한 호출의 usage는 출력이 끝낸 모든 단계의 토큰 합이다(2.x는 최대 3단계, 1.x는 상한에 걸린 단계 하나).
+    - 이어 쓴 글은 답으로 받지 않는다.
+  - 전에는 상한 정지한 호출에 usage가 없었으므로 1.x에서도 그 호출의 기록에 토큰이 새로 실린다.
+    - 1.x의 요청은 바뀌지 않는다(`TestCapStopRecordsTheBilledTokens`).
+  - `scripts/quality_eval.py`의 계획 상한(`upper.ledger_microusd`·`upper.requests`)은 2.x 실행 파일이면 3을 곱한다(`cap_continuations: 2`, `--version`으로 정하고 답을 읽지 못해도 2.x로 본다).
+  - 상한을 정하지 않은 호출의 상한은 1.x의 32,000에서 Anthropic 128,000, OpenAI 없음으로 바뀐다.
+    - CODEYE의 검토 호출은 늘 상한을 선언하므로(기본 16,384, `xhigh`·`max`는 64,000) 이 기본값이 쓰이는 것은 상한을 실을 수 없을 때뿐이다.
+  - 2.x의 provider ID `openai` 호출(OpenAI 키 파일)은 선언한 상한이 요청에서 지워져 공급자 기본값까지 출력할 수 있고 `model_setting_not_applied`가 남는다.
+    - 이 호출의 비용은 호출 수와 상한으로 묶이지 않는다.
+    - 평가 relay는 provider ID가 `codeye-gateway`라 영향이 없다.
+    - 고칠 안은 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하는 것이다(다른 ID는 상한을 `max_completion_tokens`로 보낸다. 시험하지 않았다).
 - **WebSocket 전송.** OpenAI Responses 경로는 공급자 WebSocket을 먼저 시도하고 HTTP로 돌아온다. 가짜 upstream에서는 HTTP 경로만 확인했다.
 
 **요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다. 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다. 2026-12-05 `scripts/regression_pilot.py --dry-run`과 가짜 upstream `--dump`로 두 판을 같은 사례에 돌려 비교했다(Q01-before와 PR 사례 P01은 요청 5개씩, 직접 읽기를 켠 Q01-before는 요청 9개씩, Messages 앞단 relay와 Anthropic 키).
@@ -2126,12 +2147,32 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 **관리 → OpenCode 연결**에서 서비스 머신의 실행 파일, OpenCode 설정 파일, 인증 파일과 모델을 지정한다. `codeye up` 또는 `codeye start`로 띄운 서비스에서 관리자가 저장하면 다음 분석에 적용된다. **연결 확인**은 저장한 모델에 짧은 합성 요청을 한 번 보낸다. [화면에서 연결하기](GUIDE.md#관리자-화면에서-연결하기)
 
-설정 파일은 OpenCode 1.x(`provider`)와 2.x(`providers`)의 JSON·JSONC 형식을 모두 읽는다([설정 파일의 등록 모델](#설정-파일의-등록-모델)). 2.4.5는 1.x 형식도 자기 규칙으로 옮겨 읽는다(`@ai-sdk/anthropic`·`@ai-sdk/openai` provider, 별칭, `limit`, 머리글을 쓴 설정으로 `TestLiveNativeConfigCall` 확인). 모델을 비워 두면 파일의 `model`을 쓰고, 값을 입력하면 그 모델을 선택한다. 자체 서빙 OpenAI 호환 서버는 선택한 `provider`의 `npm`과 `options.baseURL`로 연결한다. 인증 파일을 함께 지정하면 그 파일의 provider 키를 사용한다. 키 파일은 서비스 계정만 읽을 수 있게 둔다. 관리자가 지정한 모델 연결 항목만 읽으며, 프로젝트의 플러그인이나 도구 권한은 실행 설정으로 가져오지 않는다.
+설정 파일은 OpenCode 1.x(`provider`)와 2.x(`providers`)의 JSON·JSONC 형식을 모두 읽는다([설정 파일의 등록 모델](#설정-파일의-등록-모델)).
 
-- **에이전트.** `codeye agent --opencode ABSOLUTE_PATH --model PROVIDER/MODEL [--model-credential-file ABSOLUTE_PATH | --model-relay-file ABSOLUTE_PATH] [--model-timeout 600s] [--review-request-bytes N] [--review-output-tokens N] [--model-effort LEVEL] [--model-roles JSON]`. 키 파일 경로, 제한시간, 요청 예산, effort와 역할별 설정은 Hello의 `model_credential_file`, `model_timeout_seconds`, `review_request_bytes`, `review_output_tokens`, `model_effort`, `model_roles`로 워커에 간다([역할별 모델 설정](#역할별-모델-설정)). 키 파일 없이 고른 provider는 키가 필요 없는 경우(OpenCode Zen의 무료 모델)에만 답한다.
+- 2.4.5는 1.x 형식도 자기 규칙으로 옮겨 읽는다(`@ai-sdk/anthropic`·`@ai-sdk/openai` provider, 별칭, `limit`, 머리글을 쓴 설정으로 `TestLiveNativeConfigCall` 확인).
+- 모델을 비워 두면 파일의 `model`을 쓰고, 값을 입력하면 그 모델을 선택한다.
+- 자체 서빙 OpenAI 호환 서버는 선택한 `provider`의 `npm`과 `options.baseURL`로 연결한다.
+- 인증 파일을 함께 지정하면 그 파일의 provider 키를 사용한다.
+- 키 파일은 서비스 계정만 읽을 수 있게 둔다.
+- 관리자가 지정한 모델 연결 항목만 읽으며, 프로젝트의 플러그인이나 도구 권한은 실행 설정으로 가져오지 않는다.
+
+- **에이전트.** `codeye agent --opencode ABSOLUTE_PATH --model PROVIDER/MODEL [--model-credential-file ABSOLUTE_PATH | --model-relay-file ABSOLUTE_PATH] [--model-timeout 600s] [--review-request-bytes N] [--review-output-tokens N] [--model-effort LEVEL] [--model-roles JSON]`.
+  - 키 파일 경로, 제한시간, 요청 예산, effort와 역할별 설정은 Hello의 `model_credential_file`, `model_timeout_seconds`, `review_request_bytes`, `review_output_tokens`, `model_effort`, `model_roles`로 워커에 간다([역할별 모델 설정](#역할별-모델-설정)).
+  - 키 파일 없이 고른 provider는 키가 필요 없는 경우(OpenCode Zen의 무료 모델)에만 답한다.
 - **키 파일 형식.** CODEYE 키 파일 `{"schema_version":"0.1","provider":"openai","api_key":"…","base_url":"…","openai_compatible":false}`(`base_url`·`openai_compatible` 선택, 알 수 없는 필드 거부) 또는 OpenCode의 `auth.json`이다. `auth.json`은 모델 provider의 항목이 `{"type":"api","key":"…"}`일 때만 쓴다(OAuth 항목은 쓰지 않는다). `base_url`은 http·https URL이다. OpenAI 호환 서버, 프록시, 시험용 가짜 upstream에 쓴다.
-- **OpenCode 설정 파일을 지정하지 않았을 때의 키.** 순서대로 찾는다. (1) `agent.model.credential_file`, (2) `<state_dir>/secrets/model.json`(0600, 디렉터리 0700), (3) 사용자의 OpenCode `auth.json`(`$XDG_DATA_HOME/opencode/auth.json`, 기본 `~/.local/share/opencode/auth.json`)에서 모델 provider의 `api` 항목. OpenCode 2.x는 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않으므로 2.x로 추가한 키는 (3)에서 찾지 못한다. 그때는 (1)이나 (2)에 둔다. `agent.model.name`이 없으면 (3)은 아래 표의 provider를 표 순서로 찾는다. 환경변수 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` 중 처음 있는 것을 `codeye up`이 (2)에 쓴다(`instance.WriteModelSecretFromEnv`). 같은 키면 파일을 다시 쓰지 않는다.
-- **OpenCode 설정 파일을 지정하지 않았을 때의 모델.** `agent.model.name`(`PROVIDER/MODEL`, 또는 키 provider의 모델 이름), 없으면 사용자 OpenCode 설정(`~/.config/opencode/opencode.json`, 주석 없는 JSON일 때)의 `model` 중 그 provider의 것, 없으면 provider별 기본값이다. OpenCode 실행 파일은 `agent.model.opencode`, 없으면 `~/.opencode/bin/opencode`, 없으면 PATH의 `opencode`다. 제한시간은 `agent.model.timeout_seconds`(1~1800, 기본 600)다. 요청 예산은 `agent.model.review_request_bytes`(40,000~1,048,576, 기본 262,144)와 `review_output_tokens`(1,536~65,536, 기본 16,384)다.
+- **OpenCode 설정 파일을 지정하지 않았을 때의 키.** 순서대로 찾는다.
+  - (1) `agent.model.credential_file`
+  - (2) `<state_dir>/secrets/model.json`(0600, 디렉터리 0700)
+  - (3) 사용자의 OpenCode `auth.json`(`$XDG_DATA_HOME/opencode/auth.json`, 기본 `~/.local/share/opencode/auth.json`)에서 모델 provider의 `api` 항목.
+  - OpenCode 2.x는 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않으므로 2.x로 추가한 키는 (3)에서 찾지 못한다.
+    - 그때는 (1)이나 (2)에 둔다.
+  - `agent.model.name`이 없으면 (3)은 아래 표의 provider를 표 순서로 찾는다.
+  - 환경변수 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` 중 처음 있는 것을 `codeye up`이 (2)에 쓴다(`instance.WriteModelSecretFromEnv`).
+    - 같은 키면 파일을 다시 쓰지 않는다.
+- **OpenCode 설정 파일을 지정하지 않았을 때의 모델.** `agent.model.name`(`PROVIDER/MODEL`, 또는 키 provider의 모델 이름), 없으면 사용자 OpenCode 설정(`~/.config/opencode/opencode.json`, 주석 없는 JSON일 때)의 `model` 중 그 provider의 것, 없으면 provider별 기본값이다.
+  - OpenCode 실행 파일은 `agent.model.opencode`, 없으면 `~/.opencode/bin/opencode`, 없으면 PATH의 `opencode`다.
+  - 제한시간은 `agent.model.timeout_seconds`(1~1800, 기본 600)다.
+  - 요청 예산은 `agent.model.review_request_bytes`(40,000~1,048,576, 기본 262,144)와 `review_output_tokens`(1,536~65,536, 기본 16,384)다.
 
 | provider | 키 환경변수 | 기본 모델 |
 |---|---|---|
@@ -2165,7 +2206,17 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 - 1.x 형식 파일은 두 실행 파일 모두에서 전과 같은 요청이다(`profile_pin_test`의 바이트 고정 프로필). 새 경로는 2.x 형식 항목에 호환 설정이 있고 실행 파일이 2.x일 때뿐이며, 그때만 관리 설정이 `provider` 대신 `providers`를 쓴다. 키 파일·`auth.json`·relay의 요청, argv, 환경은 바뀌지 않았다.
 - 2.x 형식 파일을 1.19.6에 주면 `maxTokensField: max_tokens`, `streamUsage`, `reasoningField`만 있는 항목은 호출한다(1.x가 그 요청을 손으로 옮긴 것과 같다). 그 밖의 호환 설정이 있으면 요청 없이 `model_compatibility_unsupported`로 끝난다. 실행 파일 버전은 `--version`을 부른 뒤에야 알 수 있어 이 판정은 그 뒤에 한다.
 - 2.x 형식과 1.x 형식에 같은 ID가 있으면 2.x 항목을 쓴다. 파일 참조(`{file:…}`)가 `settings.apiKey`와 머리글에 있으면 소스 보호 대상이고, 지원하지 않는 항목이어도 같다(`PinNativeConfig`는 항목 순서와 관계없이 같은 결과를 낸다).
-- 모델 이름은 `공급자/모델`이고 전체가 160자까지다. 모델 부분에만 공백을 허용한다(한 칸씩, 이어진 공백·앞뒤 공백·탭 없음). `:`, `@`, `+`, 둘째 `/`도 받는다. `#`은 2.x의 변형 구분자라 받지 않는다. 형식에 맞지 않는 이름과 인증정보처럼 생긴 이름(예: `sk-` 단어 뒤에 12자 이상이 이어지거나 `ghp_` 같은 접두사로 시작하는 이름)은 `model_name_invalid`이다. 호출 기록이 거절할 이름은 설정, 연결 확인, 역할 모델에서도 같은 규칙으로 거절하므로 한 규칙이 이 넷에 쓰인다. 모델이 비어 있으면 `model_not_configured`다. 이 형식은 한 정의(`internal/modelid`)를 호출 기록 검증과 보고서·기록 스키마(`model` 160자)도 쓴다. 공백이 있는 모델의 호출 기록이 검증을 통과해야 검토가 끝난다(`TestRegisteredModelNameCompletesReview`). 기록이 자체 검증을 통과하지 못해 남지 않으면 그 단계는 `review_record_invalid`로 실패한다. 파일을 쓰지 못한 `review_record_failed`와 다르다.
+- 모델 이름은 `공급자/모델`이고 전체가 160자까지다.
+  - 모델 부분에만 공백을 허용한다(한 칸씩, 이어진 공백·앞뒤 공백·탭 없음).
+  - `:`, `@`, `+`, 둘째 `/`도 받는다.
+  - `#`은 2.x의 변형 구분자라 받지 않는다.
+  - 형식에 맞지 않는 이름과 인증정보처럼 생긴 이름(예: `sk-` 단어 뒤에 12자 이상이 이어지거나 `ghp_` 같은 접두사로 시작하는 이름)은 `model_name_invalid`이다.
+    - 호출 기록이 거절할 이름은 설정, 연결 확인, 역할 모델에서도 같은 규칙으로 거절하므로 한 규칙이 이 넷에 쓰인다.
+  - 모델이 비어 있으면 `model_not_configured`다.
+  - 이 형식은 한 정의(`internal/modelid`)를 호출 기록 검증과 보고서·기록 스키마(`model` 160자)도 쓴다.
+    - 공백이 있는 모델의 호출 기록이 검증을 통과해야 검토가 끝난다(`TestRegisteredModelNameCompletesReview`).
+    - 기록이 자체 검증을 통과하지 못해 남지 않으면 그 단계는 `review_record_invalid`로 실패한다.
+    - 파일을 쓰지 못한 `review_record_failed`와 다르다.
 - 1.x 형식 파일의 기본 `model`이 `p/m#변형`이면 변형을 버리고 `p/m`을 쓴다(이전에는 `#` 때문에 거절했다). 기본 `model`은 모델 목록과 같은 파일 선택(`opencode.json`, 없으면 `opencode.jsonc`)과 같은 읽기(JSONC, BOM)로 읽는다. 그 파일이 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다.
 - provider ID가 `ollama`·`lmstudio`·`vllm`인 항목은 2.4.5가 선택한 provider 자신의 주소로 생존 확인 요청(`/api/tags`, `/api/v1/models`, `/health`)을 더 보낸다. 시험은 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 그 포트를 지켜보고(쓰이는 포트는 그 부분을 건너뛴다) 호출 프로세스에서 온 연결이 관찰되지 않았으며 호출은 끝났다. 연결의 주체는 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결이 0이라는 증명이 아니라 최선의 관찰 근거다. 1.19.6은 이 요청이 없다(`TestLiveSelectedLocalDiscoveryProvider`).
 - 요청의 일치. 2.4.5가 같은 파일로 보내는 요청과 CODEYE가 보내는 요청을 같은 loopback 가짜 upstream에서 비교했다(`TestLiveRegisteredModelFromTwoPointXFile`). 경로, 인증 머리글, 모델, 출력 상한의 필드 이름과 값(8192), `stream_options` 유무가 `max_tokens`+사용량, `max_tokens`, `max_completion_tokens` 세 경우 모두 같았다. 1.19.6은 손으로 옮긴 형식과 같은 요청을 보냈고 `max_completion_tokens`는 요청 없이 거절했다.
@@ -2178,17 +2229,60 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
   | OpenCode 판 | 2.x(2.4.5로 확인) | 1.x. 설정 파일 모델의 도구 왕복은 1.x에서 확인하지 않았다(키 파일의 두 종류는 1.19.6에서도 확인). 호출은 `--version`을 부른 뒤 모델 요청 없이 `model_settings_invalid`로 끝나고 `SettingsRule`이 판을 밝힌다 |
 
   - **같은 규칙의 세 자리.** 서비스 시작·`codeye agent`·`codeye model probe`의 설정 검사는 패키지만 본다(실행 파일 판은 `--version`을 불러야 알 수 있다). 호출은 판을 안 뒤 검사한다. 실행기(`executor`)의 명세 검사는 판을 받아 마지막 보루로 같은 조건을 다시 본다(`invalid_opencode_tools`). 읽을 수 없는 파일·키는 설정 검사가 판단하지 않고 그 파일을 읽는 호출이 자기 이유(`model_not_configured`, `model_credential_unavailable` 등)로 끝낸다.
-  - **도구가 닿는 길.** 다른 종류와 같다. 호출이 시작한 플랫폼의 도구 서버(`127.0.0.1`, 호출마다 token)를 관리 설정의 `mcp.codeye`로 주고, `permission`·`tools`는 `codeye_*`만 허용한다. 모델 항목은 그 호출에서만 도구 호출을 선언한다(`provider` 형식은 `tool_call: true`, `providers` 형식은 `capabilities.tools: true`). 파일의 `mcp`·권한·`tools`·`capabilities.tools`는 이 호출에서도 읽지 않는다. 관리 설정 만들기는 파일을 고치지 않고 읽기만 한다. 파일에 MCP 서버(프로세스를 띄우는 것과 주소)·플러그인·모든 도구 허용 권한이 있어도 모든 요청이 도구 세 개만 광고하고, 그 MCP 서버는 시작하지 않으며 주소는 요청을 받지 않는다. 직접 읽지 않는 호출의 요청은 이전과 같다(`TestSwitchOffCallsUnchanged`가 두 판·두 형식·세 패키지에서 이 기능 전 코드의 digest와 맞춘다).
+  - **도구가 닿는 길.** 다른 종류와 같다.
+    - 호출이 시작한 플랫폼의 도구 서버(`127.0.0.1`, 호출마다 token)를 관리 설정의 `mcp.codeye`로 주고, `permission`·`tools`는 `codeye_*`만 허용한다.
+    - 모델 항목은 그 호출에서만 도구 호출을 선언한다(`provider` 형식은 `tool_call: true`, `providers` 형식은 `capabilities.tools: true`).
+    - 파일의 `mcp`·권한·`tools`·`capabilities.tools`는 이 호출에서도 읽지 않는다.
+    - 관리 설정 만들기는 파일을 고치지 않고 읽기만 한다.
+    - 파일에 MCP 서버(프로세스를 띄우는 것과 주소)·플러그인·모든 도구 허용 권한이 있어도 모든 요청이 도구 세 개만 광고하고, 그 MCP 서버는 시작하지 않으며 주소는 요청을 받지 않는다.
+    - 직접 읽지 않는 호출의 요청은 이전과 같다(`TestSwitchOffCallsUnchanged`가 두 판·두 형식·세 패키지에서 이 기능 전 코드의 digest와 맞춘다).
   - **선언하는 컨텍스트.** 파일이 `limit.context`를 선언했으면 그 값이 그대로 가고 탐색 예산을 더하지 않는다. OpenCode는 한 단계의 사용량이 컨텍스트에서 출력 상한을 뺀 값에 닿으면 대화를 압축하므로 컨텍스트가 작은 모델은 긴 탐색 중에 압축될 수 있다(확인하지 않았다).
-  - **도구 호출이 되지 않는 모델.** 자체 서빙 모델은 도구 호출을 못 하거나 틀리게 하는 일이 있다. 막지 않고 알린다. 직접 읽기를 켜고 연결 확인(`codeye model probe`, `codeye up`의 시작 확인)을 하면 평범한 요청 뒤에 도구 왕복 호출을 한 번 더 한다. 모델이 `probe/check.txt`를 `codeye_read_source`로 읽고 답해야 하며, 판정은 모델의 말이 아니라 플랫폼 도구 서버가 받은 호출로 한다. 결과는 확인의 `verified`·종료 코드를 바꾸지 않고 따로 보인다(`--json`의 `explore_check`, 없으면 생략. 이 필드는 어느 schema에도 계약되어 있지 않은 진단 출력이다). `verified`: 플랫폼 도구를 불러 서버가 받았고 답함. `no_tool_call`: 답은 했으나 서버가 받은 도구 호출이 없음(그 모델의 직접 읽기 호출은 아무것도 읽지 않는다). `failed`: 호출이 실패함(도구를 거절하는 서버는 `model_unavailable`, 도구 호출을 글로 쓴 답은 `model_output_invalid`, 플랫폼 밖의 도구는 `policy_blocked`). `unsupported`: 이 설정은 직접 읽을 수 없음(규칙 문장). `not_checked`: 도구 왕복이 끝나지 않음(호출자의 제한시간·취소, 작업 폴더 없음). 이 확인은 기록되지 않은 것으로 다뤄 다음 `codeye up`이 다시 한다. 확인 지문에 직접 읽기 켬이 들어 있어 켜면 다음 `codeye up`이 한 번 다시 확인한다. 서비스 설정의 모델이 아닌 명시한 모델은 `codeye model probe --executable … --opencode-config-file … --explore`로 켜 보고, 같은 설정 검사를 먼저 거친다. 확인을 건너뛰거나 확인 뒤 모델이 바뀌어 실행이 그 모델로 이어지면 호출이 같은 모양으로 실패하거나 도구 없이 끝난다. 실패한 호출은 다른 직접 읽기 호출처럼 `model_unavailable`·`policy_blocked` 등 자기 이유로 기록되고 직접 읽기 없이 다시 보내지 않으며, 도구를 부르지 않고 끝난 호출은 호출 기록에 `turns`가 1 이상이고 `tool_calls`·`tool_digest`가 빈 직접 읽기 호출로 남고, 보고서의 역할별 직접 읽기 집계에서 호출 수는 세지만 도구 호출·읽기 요청은 0이다(새 한계 코드는 없다). 도구 왕복은 모델 전체 설정의 모델로 하며 역할별 모델은 따로 확인하지 않는다. 운영자 화면(`/admin/opencode`)의 연결 확인은 평범한 요청의 결과만 담고 도구 왕복을 하지 않으므로, 그 기록만으로는 직접 읽기 확인이 끝난 것으로 보지 않아 다음 `codeye up`이 도구 왕복을 한다.
-  - **한계.** 2026-12-08에 OpenCode 2.4.5와 loopback 가짜 upstream으로 확인했다(`TestLiveNativeConfigExplorationRoundTrip`: 패키지 세 가지, 2.x 형식의 항목 둘(호환 설정 있음·없음), provider ID `openai`·`anthropic`과 임의 ID). 같은 날 자체 서빙 모델 하나(`@ai-sdk/openai-compatible`)로 `codeye model probe --explore`를 돌려 `direct reading OK`를 받았다(도구 세 개를 선언한 요청에 도구 호출 1회, 그 뒤 답). 그 모델의 검토 실행에서 직접 읽기가 도는지는 확인하지 않았다. 회귀 실행의 직접 모델 모드는 설정 파일 모델에 직접 읽기를 켜고 보고서의 호출 기록으로 직접 읽기가 있었는지 센다([직접 모델 기능 확인](EVALUATION.md#직접-모델로-하는-기능-확인), [A126](DECISIONS.md)). 1.x 실행 파일, 다른 패키지, provider ID `ollama`·`lmstudio`·`vllm`(2.4.5가 생존 확인 요청을 더 보내는 ID), Windows·macOS는 확인하지 않았다. 직접 읽기가 발견을 늘린다는 주장은 하지 않는다.
-- 모델 목록. `GET /admin/opencode`의 `models`가 선택한 설정 파일(없으면 서비스 계정의 기본 `~/.config/opencode/opencode.json`, 없으면 `.jsonc`)에 등록된 모델의 이름만 싣는다. 키, 주소, 머리글, 파일 내용은 싣지 않는다. 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다. 제공자를 한 번만 읽고 500개 또는 살핀 항목 5000개에서 멈추며 `models_truncated`로 알린다. 잘린 목록에는 파일의 기본 모델이 빠질 수 있다. 그 모델은 모델 지정에 직접 입력해 쓸 수 있다. `GET /setup`은 목록을 읽지 않는다. 기본 설정이 홈 밖이면 `models_file`은 파일 이름만이다. 서비스 계정의 기본 파일은 `opencode.json`, 없으면 `opencode.jsonc` 중 먼저 있는 하나만 읽고 합치지 않는다. 워커는 시작할 때 이 파일을 정하지만(`cmd/codeye/instance_model.go`의 `localModelSettings`) 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다. 관리 화면은 목록에서 고른 모델을 모델 지정에 채우고, 기본 설정에서 읽은 것이면 그 파일을 설정 파일로 함께 채운다. 등록 모델이 있고 기본 모델이 없는 파일은 모델 없이 저장할 수 있다(`model_not_configured`로 표시).
+  - **도구 호출이 되지 않는 모델.** 자체 서빙 모델은 도구 호출을 못 하거나 틀리게 하는 일이 있다. 막지 않고 알린다.
+    - 직접 읽기를 켜고 연결 확인(`codeye model probe`, `codeye up`의 시작 확인)을 하면 평범한 요청 뒤에 도구 왕복 호출을 한 번 더 한다.
+    - 모델이 `probe/check.txt`를 `codeye_read_source`로 읽고 답해야 하며, 판정은 모델의 말이 아니라 플랫폼 도구 서버가 받은 호출로 한다.
+    - 결과는 확인의 `verified`·종료 코드를 바꾸지 않고 따로 보인다(`--json`의 `explore_check`, 없으면 생략. 이 필드는 어느 schema에도 계약되어 있지 않은 진단 출력이다).
+    - `verified`: 플랫폼 도구를 불러 서버가 받았고 답함.
+    - `no_tool_call`: 답은 했으나 서버가 받은 도구 호출이 없음(그 모델의 직접 읽기 호출은 아무것도 읽지 않는다).
+    - `failed`: 호출이 실패함(도구를 거절하는 서버는 `model_unavailable`, 도구 호출을 글로 쓴 답은 `model_output_invalid`, 플랫폼 밖의 도구는 `policy_blocked`).
+    - `unsupported`: 이 설정은 직접 읽을 수 없음(규칙 문장).
+    - `not_checked`: 도구 왕복이 끝나지 않음(호출자의 제한시간·취소, 작업 폴더 없음). 이 확인은 기록되지 않은 것으로 다뤄 다음 `codeye up`이 다시 한다.
+    - 확인 지문에 직접 읽기 켬이 들어 있어 켜면 다음 `codeye up`이 한 번 다시 확인한다.
+    - 서비스 설정의 모델이 아닌 명시한 모델은 `codeye model probe --executable … --opencode-config-file … --explore`로 켜 보고, 같은 설정 검사를 먼저 거친다.
+    - 확인을 건너뛰거나 확인 뒤 모델이 바뀌어 실행이 그 모델로 이어지면 호출이 같은 모양으로 실패하거나 도구 없이 끝난다.
+    - 실패한 호출은 다른 직접 읽기 호출처럼 `model_unavailable`·`policy_blocked` 등 자기 이유로 기록되고 직접 읽기 없이 다시 보내지 않으며, 도구를 부르지 않고 끝난 호출은 호출 기록에 `turns`가 1 이상이고 `tool_calls`·`tool_digest`가 빈 직접 읽기 호출로 남고, 보고서의 역할별 직접 읽기 집계에서 호출 수는 세지만 도구 호출·읽기 요청은 0이다(새 한계 코드는 없다).
+    - 도구 왕복은 모델 전체 설정의 모델로 하며 역할별 모델은 따로 확인하지 않는다.
+    - 운영자 화면(`/admin/opencode`)의 연결 확인은 평범한 요청의 결과만 담고 도구 왕복을 하지 않으므로, 그 기록만으로는 직접 읽기 확인이 끝난 것으로 보지 않아 다음 `codeye up`이 도구 왕복을 한다.
+  - **한계.** 2026-12-08에 OpenCode 2.4.5와 loopback 가짜 upstream으로 확인했다(`TestLiveNativeConfigExplorationRoundTrip`: 패키지 세 가지, 2.x 형식의 항목 둘(호환 설정 있음·없음), provider ID `openai`·`anthropic`과 임의 ID).
+    - 같은 날 자체 서빙 모델 하나(`@ai-sdk/openai-compatible`)로 `codeye model probe --explore`를 돌려 `direct reading OK`를 받았다(도구 세 개를 선언한 요청에 도구 호출 1회, 그 뒤 답).
+    - 그 모델의 검토 실행에서 직접 읽기가 도는지는 확인하지 않았다.
+    - 회귀 실행의 직접 모델 모드는 설정 파일 모델에 직접 읽기를 켜고 보고서의 호출 기록으로 직접 읽기가 있었는지 센다([직접 모델 기능 확인](EVALUATION.md#직접-모델로-하는-기능-확인), [A126](DECISIONS.md)).
+    - 1.x 실행 파일, 다른 패키지, provider ID `ollama`·`lmstudio`·`vllm`(2.4.5가 생존 확인 요청을 더 보내는 ID), Windows·macOS는 확인하지 않았다.
+    - 직접 읽기가 발견을 늘린다는 주장은 하지 않는다.
+- 모델 목록.
+  - `GET /admin/opencode`의 `models`가 선택한 설정 파일(없으면 서비스 계정의 기본 `~/.config/opencode/opencode.json`, 없으면 `.jsonc`)에 등록된 모델의 이름만 싣는다.
+  - 키, 주소, 머리글, 파일 내용은 싣지 않는다.
+  - 표시 이름은 제어·서식(Cf)·줄 구분 문자를 버리고 128자까지다.
+  - 제공자를 한 번만 읽고 500개 또는 살핀 항목 5000개에서 멈추며 `models_truncated`로 알린다.
+  - 잘린 목록에는 파일의 기본 모델이 빠질 수 있다.
+    - 그 모델은 모델 지정에 직접 입력해 쓸 수 있다.
+  - `GET /setup`은 목록을 읽지 않는다.
+  - 기본 설정이 홈 밖이면 `models_file`은 파일 이름만이다.
+  - 서비스 계정의 기본 파일은 `opencode.json`, 없으면 `opencode.jsonc` 중 먼저 있는 하나만 읽고 합치지 않는다.
+  - 워커는 시작할 때 이 파일을 정하지만(`cmd/codeye/instance_model.go`의 `localModelSettings`) 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다.
+  - 관리 화면은 목록에서 고른 모델을 모델 지정에 채우고, 기본 설정에서 읽은 것이면 그 파일을 설정 파일로 함께 채운다.
+  - 등록 모델이 있고 기본 모델이 없는 파일은 모델 없이 저장할 수 있다(`model_not_configured`로 표시).
 - **출력 상한(2.4.5).** 설정만으로 상한이 나가는지 확인했다. 2.4.5는 provider ID가 `openai`가 아니면 OpenAI 호환 chat completions 요청에 선언한 상한을 싣는다. 필드 이름은 `compatibility.maxTokensField: max_tokens`이면 `max_tokens`, 없으면 `max_completion_tokens`다(`TestLiveRegisteredModelFromTwoPointXFile`). ID가 `openai`이면 OpenCode 플러그인이 상한을 지워 설정으로는 바꿀 수 없으므로([OpenCode 2.x](#opencode-2x)의 표) 다른 ID로 등록해야 상한이 나간다. 1.x 실행 파일은 `max_tokens`만 보낸다.
 - **실모델 확인(2026-12-07).** 자체 서빙 OpenAI 호환 모델 하나로 2.x 형식 설정 파일의 공백이 있는 등록 모델을 relay 없이 호출해 확인했다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출의 프로세스 트리에 MCP 서버가 없고 요청의 도구가 0개였으며, 역할 출력 상한 8192·12288이 2.4.5 요청의 `max_tokens`로 실렸다(상한을 선언하지 않으면 설정 파일의 모델 출력 한도가 실리고 호출 기록은 상한을 주장하지 않는다). 모델 하나, 하루의 기능 확인이고 검토 품질을 말하지 않는다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
 
 ### 역할별 모델 설정
 
-검토 역할마다 추론 effort, 모델, 호출 출력 상한, 호출 제한시간을 따로 정할 수 있다([`roles.go`](../internal/worker/opencode/roles.go)). 아무것도 정하지 않으면 모든 호출이 이 설정이 생기기 전과 같은 요청이다. 관리 설정·argv·프롬프트가 바이트 단위로 같다(`TestProfilesWithoutRoleSettingsUnchanged`, `TestCallWithoutRoleSettingsUnchanged`). 한 커밋에서 기본 동작과 역할별 effort를 나란히 재기 위한 스위치이며, 값을 정하지 않는 한 제품 동작은 바뀌지 않는다. 기본값은 정하지 않음(effort를 보내지 않음)이다. 봉인한 보류 분할로 한 번 비교했을 때 사전에 정한 규칙으로 역할별 effort도, effort와 직접 읽기도 기본 동작보다 낫다고 보이지 않았다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)).
+검토 역할마다 추론 effort, 모델, 호출 출력 상한, 호출 제한시간을 따로 정할 수 있다([`roles.go`](../internal/worker/opencode/roles.go)).
+
+- 아무것도 정하지 않으면 모든 호출이 이 설정이 생기기 전과 같은 요청이다.
+  - 관리 설정·argv·프롬프트가 바이트 단위로 같다(`TestProfilesWithoutRoleSettingsUnchanged`, `TestCallWithoutRoleSettingsUnchanged`).
+- 한 커밋에서 기본 동작과 역할별 effort를 나란히 재기 위한 스위치이며, 값을 정하지 않는 한 제품 동작은 바뀌지 않는다.
+- 기본값은 정하지 않음(effort를 보내지 않음)이다.
+- 봉인한 보류 분할로 한 번 비교했을 때 사전에 정한 규칙으로 역할별 effort도, effort와 직접 읽기도 기본 동작보다 낫다고 보이지 않았다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)).
 
 ```json
 "agent": {"model": {
@@ -2209,8 +2303,18 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 | `roles.<역할>.timeout_seconds` | 1~1800 | 그 역할 호출의 제한시간. 없으면 `timeout_seconds`이고, 호출의 출력 상한이 32,000을 넘으면 600초 × 상한 ÷ 32,000과 그중 긴 값이다(64,000이면 1,200초) |
 | `agent.model.explore`, `roles.<역할>.explore`, `agent.model.explore_budget` | [모델 직접 읽기](#설정) | 조사·검증 호출의 직접 읽기 스위치와 예산 |
 
-- 역할은 `environment`, `documents`, `investigate`, `interpret`, `leads`, `triage`, `verify`, `contract`다. 다른 이름, 모르는 필드, 범위 밖 값은 설정 오류다. 다른 provider의 역할 모델이나 relay가 내지 않는 모델을 고르면 모델 설정 전체를 쓸 수 없다고 보고하고 다른 모델로 대신 보내지 않는다. `codeye up`·`codeye start`(모델 단계의 `model: role settings invalid (model_settings_invalid)`), `codeye model probe`(종료 코드 1), `GET /admin/opencode`(`reason: model_settings_invalid`와 `settings_error`)가 어느 역할의 어느 설정이 어떤 규칙을 어겼는지 보인다. 이때 서비스는 모델 없이 정적 분석만 한다.
-- 에이전트를 직접 시작하면 `--model-effort LEVEL`과 `--model-roles JSON`(위 `roles`와 같은 JSON 객체)으로 준다. 에이전트는 시작할 때 이 설정을 `--model`과 `--model-relay-file`에 맞춰 모두 검사하고, 어기면 역할을 밝힌 사용법 오류로 끝난다. 워커는 시작 인사의 `model_effort`·`model_roles`로 받는다. 모든 호출의 effort나 역할 모델이 바뀌면 연결 확인 기록을 낡은 것으로 보고 다시 확인하고, 둘 다 없으면 이전 기록의 fingerprint 그대로다. 연결 확인은 역할 설정을 받지 않는다. 서비스(`codeye up`)의 워커는 설정 파일을 attempt마다 다시 읽는다. 역할 모델이 OpenCode 설정 파일에서 파일 참조(`{file:…}` 머리글)를 쓰면 그 파일도 모델 자체의 파일처럼 소스에서 보호한다.
+- 역할은 `environment`, `documents`, `investigate`, `interpret`, `leads`, `triage`, `verify`, `contract`다.
+  - 다른 이름, 모르는 필드, 범위 밖 값은 설정 오류다.
+  - 다른 provider의 역할 모델이나 relay가 내지 않는 모델을 고르면 모델 설정 전체를 쓸 수 없다고 보고하고 다른 모델로 대신 보내지 않는다.
+  - `codeye up`·`codeye start`(모델 단계의 `model: role settings invalid (model_settings_invalid)`), `codeye model probe`(종료 코드 1), `GET /admin/opencode`(`reason: model_settings_invalid`와 `settings_error`)가 어느 역할의 어느 설정이 어떤 규칙을 어겼는지 보인다.
+    - 이때 서비스는 모델 없이 정적 분석만 한다.
+- 에이전트를 직접 시작하면 `--model-effort LEVEL`과 `--model-roles JSON`(위 `roles`와 같은 JSON 객체)으로 준다.
+  - 에이전트는 시작할 때 이 설정을 `--model`과 `--model-relay-file`에 맞춰 모두 검사하고, 어기면 역할을 밝힌 사용법 오류로 끝난다.
+  - 워커는 시작 인사의 `model_effort`·`model_roles`로 받는다.
+  - 모든 호출의 effort나 역할 모델이 바뀌면 연결 확인 기록을 낡은 것으로 보고 다시 확인하고, 둘 다 없으면 이전 기록의 fingerprint 그대로다.
+  - 연결 확인은 역할 설정을 받지 않는다.
+  - 서비스(`codeye up`)의 워커는 설정 파일을 attempt마다 다시 읽는다.
+  - 역할 모델이 OpenCode 설정 파일에서 파일 참조(`{file:…}` 머리글)를 쓰면 그 파일도 모델 자체의 파일처럼 소스에서 보호한다.
 - 어떤 effort 값을 받는지는 공급자가 판단하고 CODEYE는 확인하지 않는다. 확인한 것은 OpenCode가 값을 그대로 옮긴다는 것과 Anthropic SDK가 자기 목록에 없는 값을 보내기 전에 거부한다(`model_unavailable`)는 것뿐이다. 실제 공급자 API가 각 값을 받는지는 확인하지 않았다. 받지 않는 값은 호출이 실패하고 다른 값으로 바꿔 보내지 않는다.
 - **전송.** effort는 OpenCode 설정의 모델 `options`로 넣는다. `--variant`는 쓰지 않는다(OpenCode 목록에 없는 모델에는 아무것도 하지 않았고, 목록의 Claude 모델에서는 thinking 표시 방식도 바꿨다). 2026-12-01 OpenCode 1.19.6으로 `scripts/fake_model_upstream.py`가 받은 요청을 확인했다(`TestLiveEffortReachesTheUpstream`, 유료 호출 없음).
 
