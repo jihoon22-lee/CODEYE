@@ -1612,9 +1612,38 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 출력은 묶음마다 `problem`(조건·영향·고칠 방향과 묶음 문맥 안의 줄 인용), `harmless`(무해하게 만드는 코드 근거와 그 줄 인용), `unclear`(무엇이 더 필요한지) 중 하나다. 의존성·타입·헤더를 찾지 못해 생긴 진단은 분석 공백으로 보고 `unclear`로 둔다. 모델은 도구 상태·진단 수·원시 등급·규칙·기본 심각도를 바꾸지 못하고 심각도를 정하지 않는다.
 - **쓰지 않은 값·중복 분기 계열은 단서다.** 묶음의 계열이 `unused_code`나 `logic_error`이면 지침은 위생 문제로만 보지 않게 한다. 쓰지 않은 값이 본래 쓰였어야 할 자리를 같은 단위의 짝(함께 대입한 변수, 대칭 분기, 사례표)에서 찾고, 짝과 다른 변수·조건을 쓰는 곳은 두 쪽의 결과가 갈리는 구체적 입력과 코드가 돌려주는 값과 주변 코드·주석이 약속한 값을 `condition`·`mechanism`에 적게 한다. `problem`은 그 구체적 입력과 결과가 있을 때만, `harmless`는 의도한 쓰임이 설계상 없음을 보였을 때만이고 그 밖에는 `unclear`다. 이 내용은 모델 서술의 규칙이라 플랫폼이 검사하지 않고(요청의 `rule_families`만 구조다), 조사 지침에도 짝으로 설정한 변수·분기를 확인하라는 한 단락이 있다.
 - **판단 불가는 입력에 없는 것이 있을 때만이다.** `unclear` 답은 `missing`에 없는 것을 하나씩 적는다. 고정 종류(`definition`·`caller`·`external_behavior`·`dependency_or_type`·`build_condition`·`other`)와, 정의이면 그 식별자다. 요청에 묶음을 결정하는 코드가 있으면 `problem`이나 `harmless`로 답한다. `missing`은 검토 기록에 저장하지 않는다(이유 서술이 답의 기록이다). `missing`이 없거나 항목이 틀리면 형식 오류(`triage_missing_invalid`)이고, 복구 뒤에는 틀린 항목을 빼고 남은 항목이 없으면 이유만으로 받으며 한계 `triage_missing_unstated`를 남긴다.
-- **없다고 쓴 정의가 요청에 있는 경우.** 정확한 경우에만 확인한다. 묶음의 파일이 Go이고, 정의가 없다고 쓴 식별자가 같은 요청의 단위에 최상위 선언(함수·타입·변수·상수)으로 정확히 하나 있으며 그 파일이 같은 디렉터리·같은 package일 때 형식 오류(`triage_unclear_input_present`)다. 메서드·한정 이름·여러 선언·다른 package는 확인하지 않는다(메서드 이름만 쓴 답이 같은 이름의 최상위 함수를 가리키는 것으로 보일 수 있는 경우는 구별하지 않는다). 복구 요청은 정의를 담은 발췌 ID를 `items`로 가리키고 그 발췌를 함께 싣는다. 그 묶음은 복구 답에서 이 발췌도 인용할 수 있다(자기 묶음의 맥락만 인용하는 규칙의 예외다). 복구 뒤에도 그렇게 답하면 그 답이 모델의 답으로 남는다. 묶음은 `unclear`로 기록되고 한계 `triage_unclear_definition_in_request`(플랫폼이 요청에서 그 정의를 찾았다)가 붙는다. 아무것도 빼지 않고 이 일로 slot이 실패하지 않는다. 확인은 보이는 선언만 보므로 틀릴 수 있다(메서드 이름이 같은 이름의 함수와 겹침). 정의를 담은 발췌가 복구 요청의 크기에 들어가지 않으면 그 발췌 없이 복구한다. 전체 선언이 요청의 단위에 있어야 하고(여러 단위로 나뉜 큰 선언은 없는 것으로 본다) 빌드 조건이 붙은 파일(`//go:build`, GOOS·GOARCH 이름)은 쓰지 않는다. 다른 언어는 선언 이름의 색인이 정확하지 않아(단위 경계가 휴리스틱이다) 이 확인을 하지 않고, 그 언어의 `unclear` 답은 `missing` 형식만 확인한다.
-- **묶음의 일부만 분류.** 한 묶음의 진단이 서로 다르게 분류돼야 하면 부분마다 답 항목을 두고 각 항목의 `positions`에 묶음 `lines`의 1부터 센 위치를 적는다(묶음의 `diagnostics`는 진단 수이고 답의 필드가 아니다. 답이 그 이름을 되풀이해도 스키마 실패가 아니다). `positions`가 비면 묶음 전체의 답이다. 위치는 묶음 안이고 겹치지 않아야 하며 부분은 `max(1, min(4, 64 ÷ 요청의 묶음 수 − 1))`개 이하다(역할 계약 문자열에 같은 수를 적는다. 나머지 위치의 저장 묶음 하나를 더해도 기록의 묶음은 64개 이하다). `positions`와 `missing`은 항목마다 느슨하게 읽는다. 형식이 틀리면(숫자, 문자열 등) 그 항목의 형식 오류(`triage_diagnostics_invalid`, `triage_missing_invalid`)이지 출력 전체의 스키마 실패가 아니다. 위반하면 복구 요청에 그 묶음을 다시 싣고, 복구 뒤에도 남으면 유효한 부분을 남기고 틀린 부분의 위치는 분류하지 않는다(유효한 부분이 없으면 그 묶음을 분류하지 않는다, `triage_item_omitted`). 부분 답과 전체 답이 섞이거나 전체 답이 둘이면 `triage_group_duplicate`다. 검토 기록에는 부분마다 묶음이 하나씩 저장된다(그 부분의 관찰·`cross_tool`·문제 후보이고 기록 형식은 그대로다). 어느 부분도 가리키지 않은 위치는 분류하지 않은 묶음(`triage_answer_missing`)이 되어 `diagnostic_groups_not_triaged`를 남긴다. 모든 진단이 정확히 한 저장 묶음에 속하므로 보고서의 진단별 계산은 바뀌지 않는다. 묶음을 더 잘게 나누는 계획은 채택하지 않았다([A63](DECISIONS.md)).
-- 출력 오류는 [출력 오류 분류](#출력-오류-분류)를 따른다. 형식 오류가 있으면 남은 묶음과 그 발췌만 담은 복구를 한 번 보낸다. 복구 뒤에도 남은 형식 오류는 그 묶음만 분류하지 않고(`triage_item_omitted`; 첫 답에 형식 오류가 있었는데 복구 답이 그 묶음을 빠뜨린 경우도 같다), 무결성 오류는 그 답을 거부한다(`triage_item_rejected`). 답이 없는 묶음은 `triage_answer_missing`이다. 한 출력에 같은 묶음의 답이 둘이면 앞 답을 받아들였어도 `triage_group_duplicate`를 남긴다. `problem`·`harmless`·`unclear` 모두 자기 묶음의 발췌만 인용한다. 다른 묶음의 발췌를 인용하면 형식 오류(`triage_evidence_not_at_group`)이고, 복구 뒤에는 자기 묶음의 인용만 남겨 검사한다. 분류하지 않은 묶음이 있으면 `diagnostic_groups_not_triaged`를 남긴다. 분류한 묶음이 하나도 없으면 task가 실패한다.
+- **없다고 쓴 정의가 요청에 있는 경우.** 정확한 경우에만 확인한다.
+  - 묶음의 파일이 Go이고, 정의가 없다고 쓴 식별자가 같은 요청의 단위에 최상위 선언(함수·타입·변수·상수)으로 정확히 하나 있으며 그 파일이 같은 디렉터리·같은 package일 때 형식 오류(`triage_unclear_input_present`)다.
+  - 메서드·한정 이름·여러 선언·다른 package는 확인하지 않는다(메서드 이름만 쓴 답이 같은 이름의 최상위 함수를 가리키는 것으로 보일 수 있는 경우는 구별하지 않는다).
+  - 복구 요청은 정의를 담은 발췌 ID를 `items`로 가리키고 그 발췌를 함께 싣는다.
+    - 그 묶음은 복구 답에서 이 발췌도 인용할 수 있다(자기 묶음의 맥락만 인용하는 규칙의 예외다).
+    - 복구 뒤에도 그렇게 답하면 그 답이 모델의 답으로 남는다.
+  - 묶음은 `unclear`로 기록되고 한계 `triage_unclear_definition_in_request`(플랫폼이 요청에서 그 정의를 찾았다)가 붙는다.
+    - 아무것도 빼지 않고 이 일로 slot이 실패하지 않는다.
+  - 확인은 보이는 선언만 보므로 틀릴 수 있다(메서드 이름이 같은 이름의 함수와 겹침).
+  - 정의를 담은 발췌가 복구 요청의 크기에 들어가지 않으면 그 발췌 없이 복구한다.
+  - 전체 선언이 요청의 단위에 있어야 하고(여러 단위로 나뉜 큰 선언은 없는 것으로 본다) 빌드 조건이 붙은 파일(`//go:build`, GOOS·GOARCH 이름)은 쓰지 않는다.
+  - 다른 언어는 선언 이름의 색인이 정확하지 않아(단위 경계가 휴리스틱이다) 이 확인을 하지 않고, 그 언어의 `unclear` 답은 `missing` 형식만 확인한다.
+- **묶음의 일부만 분류.** 한 묶음의 진단이 서로 다르게 분류돼야 하면 부분마다 답 항목을 두고 각 항목의 `positions`에 묶음 `lines`의 1부터 센 위치를 적는다(묶음의 `diagnostics`는 진단 수이고 답의 필드가 아니다. 답이 그 이름을 되풀이해도 스키마 실패가 아니다).
+  - `positions`가 비면 묶음 전체의 답이다.
+  - 위치는 묶음 안이고 겹치지 않아야 하며 부분은 `max(1, min(4, 64 ÷ 요청의 묶음 수 − 1))`개 이하다(역할 계약 문자열에 같은 수를 적는다. 나머지 위치의 저장 묶음 하나를 더해도 기록의 묶음은 64개 이하다).
+  - `positions`와 `missing`은 항목마다 느슨하게 읽는다.
+    - 형식이 틀리면(숫자, 문자열 등) 그 항목의 형식 오류(`triage_diagnostics_invalid`, `triage_missing_invalid`)이지 출력 전체의 스키마 실패가 아니다.
+  - 위반하면 복구 요청에 그 묶음을 다시 싣고, 복구 뒤에도 남으면 유효한 부분을 남기고 틀린 부분의 위치는 분류하지 않는다(유효한 부분이 없으면 그 묶음을 분류하지 않는다, `triage_item_omitted`).
+  - 부분 답과 전체 답이 섞이거나 전체 답이 둘이면 `triage_group_duplicate`다.
+  - 검토 기록에는 부분마다 묶음이 하나씩 저장된다(그 부분의 관찰·`cross_tool`·문제 후보이고 기록 형식은 그대로다).
+  - 어느 부분도 가리키지 않은 위치는 분류하지 않은 묶음(`triage_answer_missing`)이 되어 `diagnostic_groups_not_triaged`를 남긴다.
+    - 모든 진단이 정확히 한 저장 묶음에 속하므로 보고서의 진단별 계산은 바뀌지 않는다.
+  - 묶음을 더 잘게 나누는 계획은 채택하지 않았다([A63](DECISIONS.md)).
+- 출력 오류는 [출력 오류 분류](#출력-오류-분류)를 따른다.
+  - 형식 오류가 있으면 남은 묶음과 그 발췌만 담은 복구를 한 번 보낸다.
+  - 복구 뒤에도 남은 형식 오류는 그 묶음만 분류하지 않고(`triage_item_omitted`; 첫 답에 형식 오류가 있었는데 복구 답이 그 묶음을 빠뜨린 경우도 같다), 무결성 오류는 그 답을 거부한다(`triage_item_rejected`).
+  - 답이 없는 묶음은 `triage_answer_missing`이다.
+  - 한 출력에 같은 묶음의 답이 둘이면 앞 답을 받아들였어도 `triage_group_duplicate`를 남긴다.
+  - `problem`·`harmless`·`unclear` 모두 자기 묶음의 발췌만 인용한다.
+    - 다른 묶음의 발췌를 인용하면 형식 오류(`triage_evidence_not_at_group`)이고, 복구 뒤에는 자기 묶음의 인용만 남겨 검사한다.
+  - 분류하지 않은 묶음이 있으면 `diagnostic_groups_not_triaged`를 남긴다.
+  - 분류한 묶음이 하나도 없으면 task가 실패한다.
 - **출력 한도.** 한 요청의 묶음 수는 묶음당 출력 1,024 토큰을 가정해 정한다. 실제 모델이 그보다 길게 써서 출력 토큰 한도에 답이 잘리면 출력은 JSON이 아니다(`output_not_json`). 이것은 형식 오류다. JSON이 아닌 답마다 재시도는 남은 묶음의 앞 절반(우선순위가 높은 쪽)만 묻고 나머지는 `triage_item_omitted`로 둔다(역할 호출 세 번 안에서, 7개면 7→4→2). 재시도 답에서 하나라도 받아들이면 slot은 성공하고 빠진 묶음은 `diagnostic_groups_not_triaged`로 보인다. 세 번 모두 JSON이 아니거나 묶음 하나만 남아도 JSON이 아니면 분류한 묶음이 없어 task가 실패한다(`review_output_invalid`). 그때도 호출과 묶음을 담은 실패 기록은 남는다.
 - 요청을 만들 수 없었거나(`review_input_too_large`) 호출 뒤에 취소된 slot도 실패 기록을 남긴다. 기록은 한 호출과 보낸 묶음을 모두 분류하지 않은 것으로 담아, 보고서가 무엇이 모델에 갔는지 안다. 요청을 만들기 전에 실패한 기록에는 묶음이 없다.
 - 문제로 분류한 묶음은 후보 `triage_N`(origin `triage`, 묶음의 관찰 ID)이 되고 `review.verify.tNNN`이 검증한다. 검증은 문서 기록과 그 slot의 분류 기록을 상류로 읽는다. 도구 진단, 모델 후보, 검증 판정은 서로 다른 기록이며 관찰 ID로 연결된다. 무해 판단은 도구 finding을 숨기지 않는다.
@@ -1765,7 +1794,13 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 위 읽기가 실패한 응답만 한 번 더 읽는다([결정 A124](DECISIONS.md), `internal/worker/opencode`의 `recoverAnswer`). 읽는 것은 둘뿐이다.
   - **답 뒤의 글.** 응답이 완전한 JSON 객체 하나(맨 JSON이거나 응답을 여는 펜스 하나 안)이고 그 뒤에 글만 있으면 객체를 읽고 글을 버린다. 맨 JSON 뒤의 글은 빈 줄을 사이에 두고 시작해야 하고 JSON을 잇는 문자(`,` `"` `:` 괄호)로 시작하면 안 된다. 어느 경우든 펜스 줄, `{`로 시작하는 줄, 객체를 열 수 있는 `{`(뒤에 공백만 두고 `"`나 `}`가 오는 것), `"workspace_proof"`를 담으면 둘째 답으로 보고 거부한다. 이 검사는 글을 한 번 훑는다. 코드는 `output_trailing_text_dropped`다.
   - **답 바로 뒤의 낱글자.** 맨 JSON 답의 마지막 닫는 괄호 바로 뒤에 빈 줄 없이 이어지는 것 가운데 둘만 위 글보다 느슨하게 버린다. 하나는 역따옴표 1~3개(연 적 없는 코드 펜스의 닫는 줄)이고 그 뒤에는 아무것도 없거나 위의 글 규칙(빈 줄로 시작, 위의 거부 검사)을 지키는 글이 온다. 다른 하나는 닫는 괄호 바로 뒤에 붙은 홑따옴표 `'` 하나이고 그 뒤에는 아무것도 없어야 한다. 응답의 어느 줄도 펜스로 시작하면 안 된다(역따옴표 4개 이상, 빈 줄 뒤나 같은 줄 글이 붙은 펜스, 따옴표 뒤의 다른 글은 읽지 않는다). 코드는 `output_trailing_text_dropped`다.
-  - **끝 닫는 괄호.** 본문이 끝의 닫는 괄호 묶음 앞까지 괄호가 맞고 그 묶음만 틀렸으면(남거나, 모자라거나, 종류가 다르면) 그 묶음을 열려 있는 컨테이너가 쌓인 순서대로 닫는 괄호로 바꾼다. 묶음이 얼마나 틀렸는지는 묶음을 필요한 닫는 괄호로 바꾸는 데 드는 괄호 하나씩의 삭제와 삽입 수의 최소로 잰다(통째로 버리고 다시 더하는 수가 아니라 이미 제자리에 있는 괄호는 세지 않는 정렬). 삭제 2개 이하, 삽입 2개 이하, 합 3개 이하다. 결과는 늘 필요한 닫는 괄호 그대로이며 잰 값은 얼마나 틀려도 읽는지만 정한다. 묶음 앞은 값의 끝이어야 하고(문자열 안, 쉼표·콜론·여는 괄호 뒤가 아니다), 응답은 닫는 괄호를 하나 이상 가지고 끝나야 하며(닫는 괄호 없이 열린 채 끝난 응답은 잘린 것으로 본다), 코드는 `output_closers_repaired`다. 끝 닫는 괄호를 바꿨으면 버리는 글에 `{ } [ ]`가 하나도 없어야 한다. 계산은 응답 크기에 선형이다.
+  - **끝 닫는 괄호.** 본문이 끝의 닫는 괄호 묶음 앞까지 괄호가 맞고 그 묶음만 틀렸으면(남거나, 모자라거나, 종류가 다르면) 그 묶음을 열려 있는 컨테이너가 쌓인 순서대로 닫는 괄호로 바꾼다.
+    - 묶음이 얼마나 틀렸는지는 묶음을 필요한 닫는 괄호로 바꾸는 데 드는 괄호 하나씩의 삭제와 삽입 수의 최소로 잰다(통째로 버리고 다시 더하는 수가 아니라 이미 제자리에 있는 괄호는 세지 않는 정렬).
+    - 삭제 2개 이하, 삽입 2개 이하, 합 3개 이하다.
+    - 결과는 늘 필요한 닫는 괄호 그대로이며 잰 값은 얼마나 틀려도 읽는지만 정한다.
+    - 묶음 앞은 값의 끝이어야 하고(문자열 안, 쉼표·콜론·여는 괄호 뒤가 아니다), 응답은 닫는 괄호를 하나 이상 가지고 끝나야 하며(닫는 괄호 없이 열린 채 끝난 응답은 잘린 것으로 본다), 코드는 `output_closers_repaired`다.
+    - 끝 닫는 괄호를 바꿨으면 버리는 글에 `{ } [ ]`가 하나도 없어야 한다.
+    - 계산은 응답 크기에 선형이다.
   - 읽은 결과는 정규 JSON 검사와 위의 뒤 검사를 같은 규칙으로 거친다. 크기 한도는 원문에 적용한다. 출력 한도에서 잘린 호출은 이 읽기에 이르지 않는다.
   - 응답 앞의 글, 블록 둘, 첫 객체 뒤의 둘째 객체(추론 끝 표지 뒤의 둘째 답 포함), 다른 언어 표지, 닫히지 않은 펜스, 맨 JSON 안의 펜스 줄, 문자열 안에서 끝난 답, 본문 중간의 오류는 그대로 JSON이 아니어서 `output_not_json`이다.
   - 복구한 응답의 호출은 `accepted`이고 `output_errors`에 위 코드를 남긴다. 기록에는 `review_output_degraded`가 남고 보고서는 그 한계와 복구한 호출 수를 보인다. 버린 글과 바꾼 괄호는 저장하지 않으며 프롬프트·로그·보고서에 가지 않는다. 이 코드는 오류가 아니므로 복구 요청에 싣지 않고 거부된 호출에는 붙지 않는다. 받아들인 문서 경로 선택 호출도 이 코드를 가질 수 있어 기록 검증은 그 호출의 `output_errors`로 복구 코드만 받는다. 연결 확인(`codeye model probe`)도 같은 읽기를 쓰므로 복구한 답은 확인을 통과하고, 글 출력은 복구 코드를 적은 `note` 줄을 하나 더 찍는다(`--json`과 저장하는 확인 기록은 그대로다).
@@ -1970,20 +2005,75 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - **버전.** 시험한 릴리스는 목록이다(`opencode.TestedVersions`). 릴리스마다 근거가 다르다.
   - 1.19.5: 고정 시험·예시가 쓰는 기준 릴리스(`opencode.Version`)다. 관리 설정의 권한 차단(`scripts/test_opencode_policy.py`), 시작 때의 npm 레지스트리 조회, 응답 대기 시간 기본값, 오프라인 모델 목록을 이 릴리스로 측정했다.
   - 1.19.6: 이 머신의 OpenCode가 2026-11-24 08:26(KST)에 스스로 갱신된 릴리스다. 그 뒤 소유자 예산의 실모델 실행(프로젝트 규모 5사례, 48회 호출의 회귀 실행)이 이 릴리스를 거쳤고 모든 호출이 수락됐다. 같은 머신에서 권한 차단 검사, `scripts/test_postgres.py --smokes-only --instance-model`, 가짜 upstream dry run을 통과했다.
-  - 갱신을 일으킨 CODEYE 경로는 찾지 못했다. 바이너리의 바뀐 시각(ctime 2026-11-24 08:26:28 KST)에 CODEYE 실행 기록이 없고, 같은 머신에서 사용자 설정(autoupdate 기본값 켬)으로 띄운 `opencode serve`가 그때 실행 중이었다. 모델 호출과 `codeye doctor`의 버전 확인은 관리 설정의 `autoupdate: false`와 `OPENCODE_DISABLE_AUTOUPDATE=1`로 실행한다. `codeye tools`의 버전 확인은 실행별 HOME에서 `--version`만 실행했지만 이 환경변수가 없었다. 2026-11-25부터 이 확인도 같은 변수를 준다. 운영자가 같은 바이너리를 자기 설정으로 띄우면(`opencode serve` 등) OpenCode 기본값으로 갱신될 수 있다. 목록에 없는 릴리스로 바뀌면 다음 호출부터 `opencode_version_untested`가 남는다.
-  - 2.4.5: 이 머신의 OpenCode가 1.19.6에서 2.4.5로 스스로 갱신되자 모든 호출이 `opencode_version_unsupported`로 끝났다(2.x의 `--version` 답이 `opencode v2.4.5`라서). 어댑터는 이제 두 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)). 2026-12-05 두 판의 사본(1.19.6 sha256 `aab0a58c…`, 2.4.5 sha256 `2447043d…`)과 가짜 upstream으로 계약 항목을 다시 확인했다(유료 호출 없음). 그 뒤 2026-12-06 소유자 예산의 실모델 실행이 이 릴리스를 거쳤고, 합성 회귀 집합 전체(27사례, 기본 검토 설정, 모델 `claude-sonnet-5-5`를 평가 relay의 Messages 앞단으로 호출)에서 모든 사례의 AI 검토가 수행되었다. 모델 호출 59회가 모두 2.4.5로 이루어졌고 58회는 첫 답이 수락되었다. 1회는 검증 답이 내용 검사(`evidence_id_duplicate`)에서 거부되어 재시도 답이 수락되었다. 어댑터나 전송 때문에 실패한 호출은 없었다. 그 근거로 목록에 넣었다. 2026-12-07에는 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로 relay와 장부 없이 2.x 형식 설정 파일의 등록 모델을 골라 확인했다(연결 확인은 2.4.5와 1.19.6, 합성 회귀 집합과 pull request 사례는 2.4.5, 호출 63회 중 46회 수락과 17회 출력 검사 거부, 선언한 출력 상한이 요청에 실림). 기능 확인이며 품질 근거가 아니다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)). 실모델로 확인하지 않은 것은 다음이다. `openai`·`anthropic` 공급자 ID로 직접 쓰는 공급자 키와 CODEYE 키 파일 경로, 탐색(읽기 전용 도구) 호출, Windows·macOS의 2.x. 앞의 둘은 탐색 호출과 함께 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)으로만 확인했고 Windows·macOS는 실행하지 않았다. 지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.x와 `claude-sonnet-5-5`로 한 것이고 2.4.5로 다시 재지 않았다.
-  - 호출마다 먼저 `--version`을 실행하며 확인에는 설정한 호출 제한시간과 30초 중 짧은 값을 적용한다. 실행 중인 버전 확인이 제한시간을 넘기면 모델 호출 전에 `opencode_version_timeout`을 기록한다. 확인과 요청은 호출당 전체 제한시간을 함께 사용한다. 답은 1.x의 `1.19.6`과 2.x의 `opencode v2.4.5`를 모두 릴리스로 읽는다(`opencode.ParseVersion`, 앞뒤 공백 허용, 그 밖의 글자가 붙으면 릴리스가 아님). 다른 릴리스(`MAJOR.MINOR.PATCH[-…]`)도 실행하고 그 단계 기록에 `opencode_version_untested`를 남긴다. 릴리스 형식이 아닌 응답만 `opencode_version_unsupported`다. 호출 기록의 `opencode_version`은 영숫자와 `._-+`를 받는다(`+`는 `2.4.5+abc123`처럼 빌드 정보를 단 릴리스를 위한 것이고, 지침 묶음의 버전 형식은 그대로다). 실행 인자는 주 버전으로만 나눈다(1은 1.x 인자, 2 이상은 2.x 인자). `codeye doctor`의 버전 확인은 모델 비용을 쓰지 않는다.
-- **운영자 설정.** 실행 파일은 절대 경로다. 모델 ID는 `PROVIDER/MODEL`이다. provider는 소문자·숫자·`._-`, 모델 부분은 영숫자와 `._:@+-/`이고 단어 사이의 한 칸 공백(이어진 공백·앞뒤 공백 없음)도 받으며 `.`·`..` 경로 조각은 받지 않는다(라우터식 `vendor/model`은 받는다). 전체는 160자까지다([설정 파일의 등록 모델](#설정-파일의-등록-모델)). 평가용 `codeye-gateway`의 모델(Sol·Terra·Luna와 `claude-opus-5-5`·`claude-sonnet-5-5`, relay가 받는 모델과 같다)은 relay 파일이 있을 때만 쓴다. relay 모델의 출력·문맥 한도는 요청 예산에서 정한다([요청 크기](#요청-크기)). 호출당 제한시간은 `--model-timeout`(기본 600초, 1초~30분)이다. 설정이 없거나 형식이 틀리면 요청을 보내지 않는다(`model_not_configured`). 공급자 변경은 운영자 선택이다([모델 설정](#모델-설정)).
+  - 갱신을 일으킨 CODEYE 경로는 찾지 못했다.
+    - 바이너리의 바뀐 시각(ctime 2026-11-24 08:26:28 KST)에 CODEYE 실행 기록이 없고, 같은 머신에서 사용자 설정(autoupdate 기본값 켬)으로 띄운 `opencode serve`가 그때 실행 중이었다.
+    - 모델 호출과 `codeye doctor`의 버전 확인은 관리 설정의 `autoupdate: false`와 `OPENCODE_DISABLE_AUTOUPDATE=1`로 실행한다.
+    - `codeye tools`의 버전 확인은 실행별 HOME에서 `--version`만 실행했지만 이 환경변수가 없었다.
+    - 2026-11-25부터 이 확인도 같은 변수를 준다.
+    - 운영자가 같은 바이너리를 자기 설정으로 띄우면(`opencode serve` 등) OpenCode 기본값으로 갱신될 수 있다.
+    - 목록에 없는 릴리스로 바뀌면 다음 호출부터 `opencode_version_untested`가 남는다.
+  - 2.4.5: 이 머신의 OpenCode가 1.19.6에서 2.4.5로 스스로 갱신되자 모든 호출이 `opencode_version_unsupported`로 끝났다(2.x의 `--version` 답이 `opencode v2.4.5`라서).
+    - 어댑터는 이제 두 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)).
+    - 2026-12-05 두 판의 사본(1.19.6 sha256 `aab0a58c…`, 2.4.5 sha256 `2447043d…`)과 가짜 upstream으로 계약 항목을 다시 확인했다(유료 호출 없음).
+    - 그 뒤 2026-12-06 소유자 예산의 실모델 실행이 이 릴리스를 거쳤고, 합성 회귀 집합 전체(27사례, 기본 검토 설정, 모델 `claude-sonnet-5-5`를 평가 relay의 Messages 앞단으로 호출)에서 모든 사례의 AI 검토가 수행되었다.
+    - 모델 호출 59회가 모두 2.4.5로 이루어졌고 58회는 첫 답이 수락되었다. 1회는 검증 답이 내용 검사(`evidence_id_duplicate`)에서 거부되어 재시도 답이 수락되었다. 어댑터나 전송 때문에 실패한 호출은 없었다. 그 근거로 목록에 넣었다.
+    - 2026-12-07에는 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로 relay와 장부 없이 2.x 형식 설정 파일의 등록 모델을 골라 확인했다(연결 확인은 2.4.5와 1.19.6, 합성 회귀 집합과 pull request 사례는 2.4.5, 호출 63회 중 46회 수락과 17회 출력 검사 거부, 선언한 출력 상한이 요청에 실림). 기능 확인이며 품질 근거가 아니다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
+    - 실모델로 확인하지 않은 것은 다음이다.
+    - `openai`·`anthropic` 공급자 ID로 직접 쓰는 공급자 키와 CODEYE 키 파일 경로, 탐색(읽기 전용 도구) 호출, Windows·macOS의 2.x. 앞의 둘은 탐색 호출과 함께 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)으로만 확인했고 Windows·macOS는 실행하지 않았다.
+    - 지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.x와 `claude-sonnet-5-5`로 한 것이고 2.4.5로 다시 재지 않았다.
+  - 호출마다 먼저 `--version`을 실행하며 확인에는 설정한 호출 제한시간과 30초 중 짧은 값을 적용한다.
+    - 실행 중인 버전 확인이 제한시간을 넘기면 모델 호출 전에 `opencode_version_timeout`을 기록한다. 확인과 요청은 호출당 전체 제한시간을 함께 사용한다.
+    - 답은 1.x의 `1.19.6`과 2.x의 `opencode v2.4.5`를 모두 릴리스로 읽는다(`opencode.ParseVersion`, 앞뒤 공백 허용, 그 밖의 글자가 붙으면 릴리스가 아님).
+    - 다른 릴리스(`MAJOR.MINOR.PATCH[-…]`)도 실행하고 그 단계 기록에 `opencode_version_untested`를 남긴다.
+    - 릴리스 형식이 아닌 응답만 `opencode_version_unsupported`다.
+    - 호출 기록의 `opencode_version`은 영숫자와 `._-+`를 받는다(`+`는 `2.4.5+abc123`처럼 빌드 정보를 단 릴리스를 위한 것이고, 지침 묶음의 버전 형식은 그대로다).
+    - 실행 인자는 주 버전으로만 나눈다(1은 1.x 인자, 2 이상은 2.x 인자).
+    - `codeye doctor`의 버전 확인은 모델 비용을 쓰지 않는다.
+- **운영자 설정.** 실행 파일은 절대 경로다.
+  - 모델 ID는 `PROVIDER/MODEL`이다.
+    - provider는 소문자·숫자·`._-`, 모델 부분은 영숫자와 `._:@+-/`이고 단어 사이의 한 칸 공백(이어진 공백·앞뒤 공백 없음)도 받으며 `.`·`..` 경로 조각은 받지 않는다(라우터식 `vendor/model`은 받는다).
+    - 전체는 160자까지다([설정 파일의 등록 모델](#설정-파일의-등록-모델)).
+  - 평가용 `codeye-gateway`의 모델(Sol·Terra·Luna와 `claude-opus-5-5`·`claude-sonnet-5-5`, relay가 받는 모델과 같다)은 relay 파일이 있을 때만 쓴다.
+    - relay 모델의 출력·문맥 한도는 요청 예산에서 정한다([요청 크기](#요청-크기)).
+  - 호출당 제한시간은 `--model-timeout`(기본 600초, 1초~30분)이다.
+  - 설정이 없거나 형식이 틀리면 요청을 보내지 않는다(`model_not_configured`).
+  - 공급자 변경은 운영자 선택이다([모델 설정](#모델-설정)).
 - **작업 디렉터리와 workspace digest.** 요청마다 attempt scratch 아래 새 디렉터리를 만든다. 그 안의 `identity.txt`에 snapshot digest, 요청 digest, 무작위 32바이트 nonce에 묶인 확인값을 쓰고 첨부로 준다. 응답의 `workspace_proof`가 이 값과 다르면 `workspace_unreachable`이다. 프롬프트와 선택된 데이터는 표준 입력으로만 전달한다. 요청 digest는 정확한 메시지 텍스트의 SHA-256이다.
-- **상태 격리(측정).** 제품의 모든 OpenCode 실행(모델 호출, 호출 앞의 `--version`, `codeye model probe`, `codeye tools`·`codeye doctor`의 버전 확인)은 실행기가 환경을 처음부터 만들어 `HOME`·`TMPDIR` 등을 실행별 디렉터리로 두고 호출자의 환경(`XDG_*` 포함)을 물려주지 않는다. `--instance-model` 가짜 upstream smoke 전체(OpenCode 24회: `run` 13, `--version` 11, probe 포함)와 `codeye tools`를 `strace -f`로 따라간 결과 OpenCode가 쓰기로 연 경로는 모두 그 실행의 `HOME`·`TMPDIR`(`.cache`·`.config`·`.local/state`·`.local/share`의 `opencode`와 bun이 푸는 `.so`·`.node`) 아래였고 사용자 홈의 `~/.cache/opencode`·`~/.local/state/opencode`·`~/.local/share/opencode`는 어느 프로세스도 열지 않았다. 사용자 홈의 OpenCode 경로는 `codeye start`가 운영자 설정을 찾느라 `~/.config/opencode/opencode.json`을 읽기 전용으로 연 것뿐이다(2026-11-25, 1.19.6, Linux). `codeye doctor`는 추적하지 않고 같은 탐지 코드(`toolfind`)가 같은 실행기로 부르는 것을 코드에서 확인했다. 그 파일의 갱신은 같은 머신에서 따로 떠 있는 사용자의 `opencode serve`가 낸 것이다. Windows·macOS에서는 추적하지 않았다. 이 격리는 `TestEnvIsolation`(호출자의 `XDG_*`를 물려주지 않음)이 지킨다.
-- **호출 중의 loopback 포트(2.x).** 2.x의 `run --standalone`은 호출마다 자식 `serve --stdio --port 0`을 띄우고 자식은 호출 동안 127.0.0.1의 임의 포트에서 듣는다. 클라이언트는 32바이트 무작위 비밀번호를 만들어 자식 환경 `OPENCODE_PASSWORD`로 주고 자식은 사용자 이름 `opencode`의 Basic 인증으로만 `/api/*`를 연다(인증정보 없이 401, 웹 화면 HTML만 200). 자식은 이 변수를 자기 환경에서 지우지만 처음 환경인 `/proc/<pid>/environ`(Linux, 모드 0400)에는 남는다. 그래서 같은 계정(또는 root)의 프로세스는 비밀번호를 읽어 그 세션을 조작할 수 있다(2026-12-05, 2.4.5: 읽은 값으로 `/api/session`이 200). 다른 계정은 `/proc/<pid>/environ`을 읽지 못하고 인증 없는 요청은 401이다. 같은 노드의 build·test 단계도 서비스 계정으로 돌므로, 호출과 겹쳐 실행되는 저장소 코드가 그 세션에 닿을 수 있다는 것이 같은 계정 안의 한계다. 위 상태 격리도 같은 계정 안의 격리다. 1.x에는 이 포트가 없다.
+- **상태 격리(측정).** 제품의 모든 OpenCode 실행(모델 호출, 호출 앞의 `--version`, `codeye model probe`, `codeye tools`·`codeye doctor`의 버전 확인)은 실행기가 환경을 처음부터 만들어 `HOME`·`TMPDIR` 등을 실행별 디렉터리로 두고 호출자의 환경(`XDG_*` 포함)을 물려주지 않는다.
+  - `--instance-model` 가짜 upstream smoke 전체(OpenCode 24회: `run` 13, `--version` 11, probe 포함)와 `codeye tools`를 `strace -f`로 따라간 결과 OpenCode가 쓰기로 연 경로는 모두 그 실행의 `HOME`·`TMPDIR`(`.cache`·`.config`·`.local/state`·`.local/share`의 `opencode`와 bun이 푸는 `.so`·`.node`) 아래였고 사용자 홈의 `~/.cache/opencode`·`~/.local/state/opencode`·`~/.local/share/opencode`는 어느 프로세스도 열지 않았다.
+  - 사용자 홈의 OpenCode 경로는 `codeye start`가 운영자 설정을 찾느라 `~/.config/opencode/opencode.json`을 읽기 전용으로 연 것뿐이다(2026-11-25, 1.19.6, Linux).
+  - `codeye doctor`는 추적하지 않고 같은 탐지 코드(`toolfind`)가 같은 실행기로 부르는 것을 코드에서 확인했다.
+    - 그 파일의 갱신은 같은 머신에서 따로 떠 있는 사용자의 `opencode serve`가 낸 것이다.
+  - Windows·macOS에서는 추적하지 않았다.
+  - 이 격리는 `TestEnvIsolation`(호출자의 `XDG_*`를 물려주지 않음)이 지킨다.
+- **호출 중의 loopback 포트(2.x).** 2.x의 `run --standalone`은 호출마다 자식 `serve --stdio --port 0`을 띄우고 자식은 호출 동안 127.0.0.1의 임의 포트에서 듣는다.
+  - 클라이언트는 32바이트 무작위 비밀번호를 만들어 자식 환경 `OPENCODE_PASSWORD`로 주고 자식은 사용자 이름 `opencode`의 Basic 인증으로만 `/api/*`를 연다(인증정보 없이 401, 웹 화면 HTML만 200).
+  - 자식은 이 변수를 자기 환경에서 지우지만 처음 환경인 `/proc/<pid>/environ`(Linux, 모드 0400)에는 남는다.
+    - 그래서 같은 계정(또는 root)의 프로세스는 비밀번호를 읽어 그 세션을 조작할 수 있다(2026-12-05, 2.4.5: 읽은 값으로 `/api/session`이 200).
+    - 다른 계정은 `/proc/<pid>/environ`을 읽지 못하고 인증 없는 요청은 401이다.
+  - 같은 노드의 build·test 단계도 서비스 계정으로 돌므로, 호출과 겹쳐 실행되는 저장소 코드가 그 세션에 닿을 수 있다는 것이 같은 계정 안의 한계다.
+    - 위 상태 격리도 같은 계정 안의 격리다.
+  - 1.x에는 이 포트가 없다.
 - **권한 차단.** 1.x는 `run --pure`, 2.x는 `run --standalone`([OpenCode 2.x](#opencode-2x))으로 실행하고, 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다. 설정은 `permission: deny`, 모든 도구 `false`(직접 읽기 호출만 플랫폼의 `codeye_*` 도구를 허용한다, [모델 직접 읽기](#도구)), share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다. 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
 - **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(직접 읽기 호출은 도구 단계 뒤의 마지막 답, [모델 직접 읽기](#도구)). 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`, `error`는 `model_unavailable`, 세션 불일치·순서 위반은 `model_output_invalid`, 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다. `reasoning` 이벤트와 같은 세션의 `retry` 이벤트(2.x가 재시도 때 낸다)는 버린다. 완료 뒤나 다른 세션의 `retry`는 순서 위반이다. 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
 - **공급자와 인증.** 워커는 선택한 provider와 모델만 요청별 `OPENCODE_CONFIG_CONTENT`에 넣는다. OpenCode의 전송 방식·엔드포인트·인증은 [모델 설정](#모델-설정)을 따른다. 키 값은 argv에 넣지 않으며 실행 기록과 표준 출력·오류에서 가린다. 워커는 격리한 HOME과 환경변수로 실행한다.
 - **relay 파일.** 예산 relay를 쓸 때 ready 파일은 일반 파일이고 그룹·기타 권한이 없어야 하며(Windows 제외) 4,096바이트 이하다. `base_url`은 `http://127.0.0.1:PORT/v1`, token은 32~256자다. OpenCode에는 이 임시 로컬 token만 넘기고 실행 기록에서 가린다. 상위 API 키는 relay만 가진다. relay 운영은 [평가](EVALUATION.md)에 있다.
 - **취소.** 컨텍스트 취소·제한시간은 프로세스 트리 정리까지 확인한다. 정리를 확인하지 못하면 `recovery_required`로 남기고 작업 디렉터리를 지우지 않는다. 이미 전송된 공급자 추론은 취소 뒤에도 청구될 수 있다. 공급자 측 생성의 확정 중단은 보장하지 않는다.
-- **실패 분류.** `opencode run`이 실패하면 JSON 오류 이벤트의 HTTP 상태와 오류 이름만 읽는다(1.x는 `error.name`·`error.data.statusCode`, 2.x는 `error.type`·`error.status`). 401·403·`provider.auth`는 `model_auth_failed`, 404·`provider.no-route`는 `model_not_found`, 429·`provider.rate-limit`·`provider.free-limit`는 `model_rate_limited`, 2.x의 `output-limit`은 상한 정지(아래 [상한에서 멈춘 호출](#역할별-모델-설정)), 나머지는 `model_unavailable`이다. 공급자의 오류 문장은 남기지 않는다. OpenCode는 5xx를 몇 번 다시 시도하므로 실패까지 1분 넘게 걸릴 수 있다(2.4.5는 10번, 가짜 upstream의 500에서 67~101초).
-- **직접 확인.** `codeye model probe`는 합성 입력으로 실제 추론을 한 번 요청한다. 비용이 드는 명령이다. 인자 없이(또는 `--config PATH`) 실행하면 서비스 설정에서 `codeye start`와 같은 방법으로 모델을 정해 확인한다. `--executable ABSOLUTE_PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH]`는 그 설정 그대로 확인한다. `--timeout`(기본 600초), `--json`. 출력은 provider, 모델, OpenCode 버전(시험한 버전인지), 성공 또는 실패한 단계(`configuration`·`credential`·`opencode`·`request`·`output`)와 사유 코드다. 실패하면 종료 코드 1이고, 분석은 그대로 실행된다. 답이 복구를 거쳐 읽혔으면(위 [출력 검사](#출력-검사)) 성공 줄 뒤에 복구 코드를 적은 `note` 줄을 한 줄 더 찍는다. `--json` 출력과 저장되는 확인 기록은 그대로다.
+- **실패 분류.** `opencode run`이 실패하면 JSON 오류 이벤트의 HTTP 상태와 오류 이름만 읽는다(1.x는 `error.name`·`error.data.statusCode`, 2.x는 `error.type`·`error.status`).
+  - 401·403·`provider.auth`는 `model_auth_failed`
+  - 404·`provider.no-route`는 `model_not_found`
+  - 429·`provider.rate-limit`·`provider.free-limit`는 `model_rate_limited`
+  - 2.x의 `output-limit`은 상한 정지(아래 [상한에서 멈춘 호출](#역할별-모델-설정))
+  - 나머지는 `model_unavailable`이다.
+  - 공급자의 오류 문장은 남기지 않는다.
+  - OpenCode는 5xx를 몇 번 다시 시도하므로 실패까지 1분 넘게 걸릴 수 있다(2.4.5는 10번, 가짜 upstream의 500에서 67~101초).
+- **직접 확인.** `codeye model probe`는 합성 입력으로 실제 추론을 한 번 요청한다. 비용이 드는 명령이다.
+  - 인자 없이(또는 `--config PATH`) 실행하면 서비스 설정에서 `codeye start`와 같은 방법으로 모델을 정해 확인한다.
+  - `--executable ABSOLUTE_PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH]`는 그 설정 그대로 확인한다. `--timeout`(기본 600초), `--json`.
+  - 출력은 provider, 모델, OpenCode 버전(시험한 버전인지), 성공 또는 실패한 단계(`configuration`·`credential`·`opencode`·`request`·`output`)와 사유 코드다.
+  - 실패하면 종료 코드 1이고, 분석은 그대로 실행된다.
+  - 답이 복구를 거쳐 읽혔으면(위 [출력 검사](#출력-검사)) 성공 줄 뒤에 복구 코드를 적은 `note` 줄을 한 줄 더 찍는다.
+    - `--json` 출력과 저장되는 확인 기록은 그대로다.
 - 네트워크 차단의 OS 수준 강제는 배포 환경에 의존한다([보안](SECURITY.md)).
 
 ### OpenCode 2.x
