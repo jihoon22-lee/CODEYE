@@ -117,7 +117,7 @@ codeye serve --listen 0.0.0.0:8443 --tls-cert /etc/codeye/tls/cert.pem --tls-key
   - 기존 설치의 `listen`을 loopback이 아닌 주소로 바꾸면 이 로컬 에이전트의 controller 주소가 `127.0.0.1:<포트 + 1>`로 달라진다.
   - 이 에이전트(`--controller-sources`)는 저장된 노드 신원(`node.json`)의 controller가 loopback 주소이고 새 주소도 loopback이면서, 새 주소가 controller 프로세스 기록(`run/controller.json`의 `origin`, 에이전트에 `--controller-record`로 넘긴다)이 적은 주소와 같을 때만 같은 노드로 인정해 주소만 갱신한다.
   - 두 번째 노드를 등록하지 않으며 `local_listen`을 고정할 필요가 없다.
-  - 기록이 없거나 다른 주소거나 임의의 loopback 포트이면(그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않도록) 그리고 loopback이 아닌 주소와 로컬이 아닌 에이전트도 이전처럼 `node.json belongs to a different --controller`로 거부한다.
+  - 기록이 없거나 다른 주소이거나 임의의 loopback 포트이면(그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않도록), 또 loopback이 아닌 주소이거나 로컬이 아닌 에이전트이면 `node.json belongs to a different --controller`로 거부한다.
   - 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
 - **평문 HTTP.** 믿을 수 있는 LAN에서는 `--plain-http`(설정 `plain_http: true`)로 TLS 없이 받는다. `0.0.0.0`·`[::]`에도 `--public-origin`이 필요 없다. 시작할 때 `plain HTTP on ADDR … sign-in cookies and passwords travel unencrypted on this network` 한 줄을 출력한다. 세션 cookie는 `codeye_session`이고 Secure가 아니며 HSTS를 보내지 않는다.
 - `codeye login-link --origin`은 `https://HOST[:PORT]`와 평문 HTTP의 `http://HOST[:PORT]`(loopback이 아닌 host)도 받는다.
@@ -305,9 +305,9 @@ CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리�
 - **사본을 쓰는 조건.** 모델을 정할 때마다(`up`·`start`, `codeye model probe`, 관리 화면의 OpenCode 연결) 기록이 `kept`이고, 설정의 원본 경로가 기록과 같고, 사본의 SHA-256이 기록과 같아야 사본을 쓴다.
   - 사본이 없거나 바뀌었거나 다른 원본이 설정되었거나 복사가 실패했거나 기록이 없으면 원본을 부르고, 원본을 부르는 경우 그 검토 단계에 `opencode_copy_unused`(참고)를 남긴다.
   - 예외는 상태 디렉터리가 없는 호출(설치가 아님)과 실행 파일을 직접 받은 에이전트(아래)로, 사본 확인이 없어 표시가 남지 않는다.
-  - 기록이 없는 설치(이 기능 전의 설치, 첫 복사의 기록 쓰기가 실패한 설치)는 다음 `up`·`start`가 사본을 만든다.
+  - 기록이 없는 설치(사본 기록을 만들지 않는 이전 빌드가 만든 설치, 첫 복사의 기록 쓰기가 실패한 설치)는 다음 `up`·`start`가 사본을 만든다.
   - 기록이 가리키는 사본이 없거나(복사 도중 멈춘 경우) SHA-256이 다르면 `up`·`start`는 지금 원본의 SHA-256이 기록의 원본 SHA-256과 같을 때만(같은 바이트, 같은 릴리스) 새로 뜬다.
-  - 원본이 그 사이 다른 판으로 바뀌었으면 새로 뜨지 않고 기록을 그대로 둔다. 그 사본은 쓰지 않는 것으로 세어 호출은 원본을 부르며 `opencode_copy_unused`를 남기고, 그 이유는 쓰던 사본이 없거나 달라졌고 원본이 그 뒤 바뀌었다고 말한다.
+  - 원본이 그 사이 다른 판으로 바뀌었으면 새로 뜨지 않고 기록을 그대로 둔다. 이때 사본은 상태 `unused`(쓰지 않음)가 되어 호출은 원본을 부르며 `opencode_copy_unused`를 남기고, 그 이유는 쓰던 사본이 없거나 달라졌고 원본이 그 뒤 바뀌었다고 말한다.
   - `up`·`start`는 `codeye up --refresh-opencode`로 새 판을 복사하라고 출력한다(판을 바꾸는 결정은 운영자 몫이다).
   - `up`·`start`가 띄운 에이전트의 워커는 attempt마다 모델을 다시 정하고 모델 호출마다 사본의 SHA-256을 다시 확인한다.
   - Linux·macOS·FreeBSD·NetBSD는 파일의 크기·수정 시각·장치·inode·상태 변경 시각(ctime, 되돌릴 수 없다)이 모두 같으면 앞서 잰 값을 쓰므로 바뀌지 않은 사본은 stat 한 번이다.
@@ -330,7 +330,7 @@ CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리�
   - 거기서 도구 권한을 열면 모델 호출의 도구 차단이 풀린다.
   - CODEYE는 1.x의 모든 호출에 이 디렉터리를 대신하는 변수(`OPENCODE_TEST_MANAGED_CONFIG_DIR`, 실행별 빈 디렉터리)를 준다.
   - 2.x에는 그런 변수가 없으므로 그 디렉터리에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면 모델을 호출하지 않고 그 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다.
-  - macOS 관리 환경설정 파일은 변수로 가릴 수 없어 판과 상관없이 같다.
+  - macOS 관리 환경설정 파일은 변수로 가릴 수 없어 1.x와 2.x 모두 그 파일이 있으면 같은 사유로 끝낸다.
   - 호출마다 디렉터리 목록만 보고 파일 내용은 읽지 않는다.
   - `codeye doctor`의 `opencode_cli`(`unavailable`, 막지 않음), `codeye tools`의 표, `codeye model probe`가 이를 보인다. 운영자는 그 디렉터리를 옮기거나 지우거나 OpenCode 1.19.x를 쓴다.
 - **로컬 모델 서버 조회.** OpenCode 2.x는 시작할 때 127.0.0.1의 11434·1234·8000에 로컬 모델 서버가 있는지 묻는다. CODEYE의 2.x 호출은 관리 설정에서 고른 provider가 아닌 `ollama`·`lmstudio`·`vllm`의 `baseURL`을 비워 이 조회를 끈다. 2.4.5의 native 설정 호출을 `strace -f`로 따라간 결과 연결은 가짜 upstream과 자식 서버 포트뿐이었다(2026-12-05).
@@ -623,8 +623,8 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
   - 새 보고서만 옮겨 열 수도 없다. v0.1.3은 저장된 보고서를 모르는 필드를 거절하는 해석기로 읽고, 생성기 29부터는 모든 리비전에 `overview.opening`이 있다.
   - 아래 [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)의 조치는 migration 번호가 같은 빌드 사이의 것이라 v0.1.3에는 해당하지 않는다.
 - **저장 보고서 확인을 앞뒤로.** 업그레이드 전에 새 실행 파일로 `report verify`를 실행해(schema `outdated`로 읽는다) v0.1.3이 만든 리비전(생성기 19 이하)을 새 실행 파일이 모두 여는지 보고, 업그레이드 뒤에 다시 실행한다(위 2·6단계).
-- **controller를 먼저, 노드를 그 뒤에.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올리므로 따로 할 일이 없다. 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 올리고 노드를 곧 이어 올린다([에이전트 갱신](#장애-대응-runbook)). 예를 들어 비밀정보 분석기가 읽었다고 보이지 않은 파일을 모델 입력에서 빼는 노드([A117](DECISIONS.md))를 그 전의 controller 아래에서 돌리면, 노드는 파일을 빼지만 그 controller의 보고서는 비밀값 선별 상태를 "screened"로 보이고 뺀 파일 목록을 보이지 않으며, 새 이유가 든 검토 기록은 받지 못할 수 있다.
-  - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 이전처럼 분석한다. 그 노드가 맡은 run에는 그 뒤에 더한 노드 쪽 기능이 없다. PR 검토는 변경 내용 없이 하고([PR 변경 내용](REVIEW.md#pr-변경-내용)), 저장소 설정 파일을 읽지 않으며(보고서 `repository_settings`가 `not_recorded`), 입력을 알리지 않으므로 예약 실행을 생략하지 않고, Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없고, 운영자의 복구 확인에 답하지 않는다(보호가 유지된다). 이 조합에서 새 controller가 v0.1.3 노드의 결과로 보고서를 만드는 것은 실제 v0.1.3 노드로 시험하지 않았다(확인하지 않음).
+- **controller를 먼저, 노드를 그 뒤에.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올리므로 따로 할 일이 없다. 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 올리고 노드를 곧 이어 올린다([에이전트 갱신](#장애-대응-runbook)). 예를 들어 비밀정보 분석기가 읽었다고 보이지 않은 파일을 모델 입력에서 빼는 노드([A117](DECISIONS.md))를 그 처리를 모르는 이전 controller 아래에서 돌리면, 노드는 파일을 빼지만 그 controller의 보고서는 비밀값 선별 상태를 "screened"로 보이고 뺀 파일 목록을 보이지 않으며, 새 이유가 든 검토 기록은 받지 못할 수 있다.
+  - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 분석한다. 그 노드가 맡은 run에는 그 뒤에 더한 노드 쪽 기능이 없다. PR 검토는 변경 내용 없이 하고([PR 변경 내용](REVIEW.md#pr-변경-내용)), 저장소 설정 파일을 읽지 않으며(보고서 `repository_settings`가 `not_recorded`), 입력을 알리지 않으므로 예약 실행을 생략하지 않고, Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없고, 운영자의 복구 확인에 답하지 않는다(보호가 유지된다). 이 조합에서 새 controller가 v0.1.3 노드의 결과로 보고서를 만드는 것은 실제 v0.1.3 노드로 시험하지 않았다(확인하지 않음).
   - **새 노드와 v0.1.3 controller.** 지원하지 않는다. v0.1.3 controller는 노드 요청 본문을 모르는 필드를 거절하며 읽고, 새 이벤트(`inputs_identified`)와 경로(`snapshot-releases`, `retention-sweeps`)를 모른다.
     - 알려진 것은 입력 보고가 거절되면 워커가 그냥 분석한다는 것, 그리고 controller의 표지가 없으면 노드가 이전 형태로 일한다는 것이다.
     - 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓰고, 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않으며, PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다.
@@ -680,7 +680,6 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 
 - 생성기 34는 설정 파일이 있든 없든 모든 리비전에 `repository_settings` 절을 쓰므로, 생성기 33 이하의 실행 파일로 되돌리면 생성기 34가 만든 리비전은 하나도 열리지 않는다.
 - 보고서 화면·API·내보내기·비교·추세가 그 리비전에서 `invalid`로 끝나고, `codeye report verify`는 `not_a_report`로 나열한다.
-- 생성기 29의 종합 첫머리(`overview.opening`)처럼 모든 리비전에 새 필드를 더한 이전 판에서도 같았다.
 - 리비전 자체는 바뀌지 않으므로 다시 새 배포판으로 올리면 그대로 열린다.
 - 이전 판에 머물러야 하면 필요한 프로젝트를 다시 분석해 이전 생성기의 리비전을 만든다.
 - 생성기 34의 리비전을 지우지 않는다.
@@ -688,16 +687,15 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 **복구한 모델 답의 표지와 되돌린 실행 파일.** 모델 답을 복구해 읽은 호출이 있는 리비전은 `coverage.review_calls[].output_recovered`와 `code_review.recovered_calls`를 싣는다([A124](DECISIONS.md)).
 
 - 두 객체 schema는 `additionalProperties: false`이고 `report.Decode`는 모르는 필드를 거절하므로, 이 필드가 없던 이전 실행 파일은 그런 리비전을 열지 못한다(화면·API·내보내기·비교·추세에서 `invalid`, `codeye report verify`는 `not_a_report`).
-- 복구한 호출이 없는 리비전은 이전과 같아 열린다.
+- 복구한 호출이 없는 리비전에는 이 필드가 없어 이전 실행 파일도 연다.
 - 리비전 자체는 바뀌지 않으므로 다시 올리면 그대로 열린다.
 - 검토 기록은 이전 실행 파일도 읽는다(`output_errors`는 코드 문자열 목록이다).
-- 보고서 생성기 버전은 올리지 않았다.
 
 **PR이 지운 줄의 merge base 검사와 이전 배포판.** 이 검사(A116)를 하는 controller는 PR 작업에 `removed_scan`을 실어 보내고, 노드는 그때만 검사하고 지운 줄을 보낸다.
 
 - 그 검토 기록에는 `change_context.base_scan`과 새 이유(`base_secret`·`base_not_scanned`)·제약(`removed_lines_secret_scanned`)이 들 수 있다.
 - 이전 배포판의 controller는 검토 기록을 엄격하게 읽으므로, 되돌린 뒤에는 그런 기록을 가진 run의 보고서를 다시 만들 수 없다(이미 게시한 리비전은 그대로 열린다).
-- 노드만 이전 배포판이면 이전처럼 패턴 검사만 거친 지운 줄을 보내고 새 controller가 그 기록을 읽는다.
+- 노드만 이전 배포판이면 merge base 검사 없이 패턴 검사만 거친 지운 줄을 보내고 새 controller가 그 기록을 읽는다.
 - 마이그레이션은 없다.
 - 지운 줄이 모델에 가려면 노드에 gitleaks가 설정되어 있어야 한다(`--gitleaks`, 또는 서비스가 찾은 도구. [분석기](ANALYZERS.md)).
 - 없으면 PR의 지운 줄은 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)로 남는다.
@@ -821,7 +819,7 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 
 설정 파일의 `retention`(위 [서비스 설정 파일](#서비스-설정-파일))이 정한다. 따로 띄운 controller는 `codeye serve --retention-mode report|apply|off --retention-every 24h --retention-older-than 720h`, 노드 에이전트는 `codeye agent`의 같은 플래그다. 주기는 1~720시간(에이전트는 1분부터), 기준은 1시간~36500일이고 범위 밖이면 시작하지 않는다.
 
-- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다. 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않고 그대로 두어 지울 차례를 기다리는 수(`files_queued`)로 보인다. 그래서 이 기능이 들어간 배포판으로 올려도 지워지는 것은 없다. 다만 `report`도 일을 시작한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다. 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다. 이것도 원하지 않으면 `off`다.
+- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다. 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않고 그대로 두어 지울 차례를 기다리는 수(`files_queued`)로 보인다. 그래서 배포판을 올려도 `apply`를 적기 전에는 지워지는 것이 없다. 다만 `report`도 일을 시작한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다. 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다. 이것도 원하지 않으면 `off`다.
 - **`apply`는 켜야만 지운다.** 기본값이 아니다. 켜면 controller가 기준보다 오래된 끝난 run의 원시 도구 출력(`stdout`·`stderr`·`raw_output`·`other`) 내용과 그 파일을, 노드 에이전트가 기준보다 오래된 snapshot 사본·작업 사본·은퇴한 에이전트 디렉터리를 지운다(아래 [대상과 남기는 것](#대상과-남기는-것)). 지운 원시 출력은 되돌릴 수 없고 그 run은 "원시 증거가 삭제됨"으로 보인다. 켜는 방법은 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작하는 것이다. 먼저 `report`의 결과나 `codeye cleanup`의 dry run으로 대상을 확인한다.
 - **controller.** 1분마다 할 차례인지 DB에서 확인한다(직전 정리가 `every`보다 오래됐거나, `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때. advisory lock으로 한 번에 하나). 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다. 대상은 `codeye cleanup`과 같고, 게시를 기다리는 run(마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run)의 내용은 뺀다. `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣은 뒤, 같은 정리에서 200개씩 파일을 지운다. 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
 - **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다(`apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시. 지운 것 없이 상한에 닿았으면 다음 주기). 대상은 `codeye cleanup --agent-state-dir`와 같다.
@@ -836,7 +834,7 @@ SELECT count(*) FROM runs r WHERE r.status='running'
   - 은퇴한 에이전트 디렉터리는 그 안의 journal이 모든 attempt를 정리 확인으로 보이고 모든 작업 사본을 알 때만 지운다. journal을 읽지 못하면 `unreadable`, journal 없이 사본이 있으면 `unknown`으로 남긴다.
   - 하위 항목을 읽을 수 없는 디렉터리는 자기 수정 시각으로 판단하지 않고 `unreadable`로 남긴다.
   - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다. 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`). 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다. 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 `report`에서도 한다(보존이 아니라 상한 유지다).
-  - **한계.** journal 파일이 없거나, 이 규칙 전의 에이전트가 journal을 압축하며 끝난 attempt의 기록을 버렸으면 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다.
+  - **한계.** journal 파일이 없거나, 이전 빌드의 에이전트가 journal을 압축하며 작업 사본이 남은 attempt의 기록을 버렸으면(지금의 압축은 작업 사본이 있는 동안 그 기록을 남긴다) 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다.
     - controller에 attempt의 정리 상태를 물을 노드 경로는 없다. 운영자가 `codeye cleanup`의 남긴 목록(`node_data.kept`)으로 확인하고, 그 run이 운영자 확인을 기다리지 않으면 손으로 지운다.
     - 운영자가 `codeye run recover`로 확인한 attempt는 노드가 그 확인을 받아 journal에 닫는 기록(`operator_confirmed`)을 남기면 보호가 끝난다([운영자 복구 확인](#운영자-복구-확인), A110).
     - 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다(그 attempt를 닫는 journal 기록이 없어 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 영원히 막힌다). 대신 은퇴한 디렉터리를 위 규칙으로 지킨다.

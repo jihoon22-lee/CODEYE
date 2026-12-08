@@ -561,7 +561,7 @@ task key와 단계의 대응:
 필수 여부는 계획 때 정한다. 역할별 필수 규칙은 [검토](REVIEW.md)에 있다.
 
 - 단서 후속 조사는 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기다. 단서를 받지 않았거나 남기지 않았거나 찾지 못했거나, 상한이 입장을 허락하지 않았거나 slot이 실행되지 않은 것만으로 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`).
-- 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 나머지 넷은 입력이 없던 역할처럼 그 목록에서 빠진다.
+- 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 단서 후속 조사의 나머지 다섯 사유(`leads_not_offered`·`no_leads`·`no_leads_resolved`·`leads_slot_not_run`·`leads_replaced_by_exploration`)는 입력이 없던 역할처럼 그 목록에서 빠진다.
 - 모델이 표준 라이브러리나 외부 모듈을 가리킨 단서는 흔히 찾지 못하고 후속 조사는 상한에서 가장 먼저 빠지므로, 이를 낮춤으로 세면 빠짐없이 끝난 검토 단계가 `partial`로 보인다.
 - 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 남긴다. slice는 판정 필수가 아니므로 run 상태에는 영향이 없다.
 

@@ -228,10 +228,10 @@ builder 6부터 보고서는 [모듈 단위 검토 분할](REVIEW.md#모듈-단�
   - `files_unreadable`
   - `files_budget_exhausted`(호출 상한으로 거절된 slot의 주요 파일)
   - `files_not_planned`(slot이 남지 않은 주요 파일)
-  - `files_secondary_not_reached`(builder 8: 거절됐거나 slot이 남지 않은 부차 파일)
+  - `files_secondary_not_reached`(builder 8부터: 거절됐거나 slot이 남지 않은 부차 파일)
   - `files_not_sent`(그 밖: overview가 보내지 못했거나 slot이 실패·생략됨)
 - 일곱 수의 합은 `files_eligible`이다.
-- builder 8은 schema 0.2 범위 산출물에서 `class`(`primary`·`secondary`, 모든 행에 함께 있다), `files_secondary`(부차 경로·생성 파일 수), `files_secondary_sent`(그중 보낸 파일)도 싣고 0인 수는 생략한다.
+- builder 8부터 schema 0.2 범위 산출물은 `class`(`primary`·`secondary`, 모든 행에 함께 있다), `files_secondary`(부차 경로·생성 파일 수), `files_secondary_sent`(그중 보낸 파일)도 싣고 0인 수는 생략한다.
 - 부차 모듈의 대상 파일은 모두 부차다.
 - 장부의 `primary_slots_budget_exhausted`는 호출 상한으로 거절된 주요 파일 slot 수다(보통 slot마다 호출 2회).
 - 주요 파일의 `files_budget_exhausted`가 있으면 반드시 있고, 분류가 없는 장부에는 없다.
@@ -249,7 +249,7 @@ builder 6부터 보고서는 [모듈 단위 검토 분할](REVIEW.md#모듈-단�
 모듈 행의 `files_requested`와 `files_accepted`는 각각 요청과 수락에 코드 발췌가 하나 이상 있는 파일을 센다. `files_sent_to_model`은 이 장부에서 `files_requested`와 같다. `bytes_sent`는 범위 산출물에서 크기를 대조할 수 있는 발췌의 합이다. `files_with_completed_review`는 수락된 조사 파일 중 실제 검증 결과에서 후보의 긍정·반대 근거가 된 파일을 센다. 후보가 없어 확인 역할이 모델 호출 없이 끝났다면 0이다. 모든 줄이 수락 범위에 들어갔더라도 줄마다의 해석이나 결함 유무는 측정할 수 없다.
 
 - **종합과 공백.** 장부에 모듈 행이 있으면 종합의 코드 분석 줄에 `files_sent_to_model`과 `files_not_sent_to_model`(대상 파일 − 보낸 파일)이 더해지고, 보내지 못한 파일이 있으면 먼저 볼 항목 `review_scope_not_sent`가 생긴다.
-- builder 8에서 부차 파일이 있으면 `primary_modules`·`primary_files`·`primary_files_sent_to_model`·`secondary_files`·`secondary_files_not_reached`가 더해지고, 먼저 볼 항목은 보내지 못한 주요 파일만 세는 `review_primary_not_sent`다.
+- builder 8부터 부차 파일이 있으면 `primary_modules`·`primary_files`·`primary_files_sent_to_model`·`secondary_files`·`secondary_files_not_reached`가 더해지고, 먼저 볼 항목은 보내지 못한 주요 파일만 세는 `review_primary_not_sent`다.
 - 분석 공백에는 모듈마다 `review_scope_budget_exhausted`·`review_scope_not_planned`·`review_scope_secondary_not_reached`·`review_scope_withheld`·`review_scope_unreadable`·`review_scope_not_sent`(대상 모듈 ID), 범위 산출물을 받지 못했으면 `review_scope_<결과>`(`review.scope`, 사유)가 들어간다.
 
 **검증.** 장부는 builder 6 이상이고 `review.scope` task가 있을 때만 있어야 하며, 있으면 반드시 있어야 한다. 분류는 builder 8 이상에서 모든 행에 함께 있거나 함께 없고, 부차 수는 대상·보낸 파일을 넘지 않는다. 모듈 행의 합, 보낸 파일 이하인 잘림·검증 완료 수, 상한 초과 파일이 있으면 그런 slice가 있을 것, 상태가 행과 task 행에서 다시 계산한 값과 같을 것, `calls_used`가 `review_calls` 수 이상일 것, 호출의 `task_key`가 같은 역할의 계획된 task일 것을 저장 시와 조회 시에 확인한다. 장부는 모듈 ID·task 키·코드·수만 담으므로 코드 미포함 projection에서도 그대로다. 세 형식과 웹 화면은 장부의 같은 수를 보인다.
@@ -384,7 +384,6 @@ builder 7부터 환경 절은 `deps.*` task마다 한 행(`environment.dependenc
     - `subject`는 분석기 task key다.
     - `go_modules_not_cached` task는 실패가 아니라 미지원이므로 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 세고, 성공하지 않은 필수 task가 이런 미지원뿐이면 그 줄의 색이 실패에서 주의로 바뀐다(`render_reading.go`, 실패가 하나라도 있으면 실패 색이다).
     - 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다.
-    - Python 조건은 아직 출시하지 않은 builder 7 안에서 더했으므로 builder 버전은 그대로다.
   - `dependency_versions_not_pinned`: lockfile이 버전을 고정하지 않아 받는 도구가 버전을 골랐다. 받은 것이 있는 기록(`prepared`·`partial`)에만 단다. 받기 전에 건너뛴 기록은 `pinned`가 false여도 달지 않는다.
 - 판정 규칙은 바뀌지 않는다. 의존성 task는 필수가 아니므로 실패해도 그것만으로 보고서가 `partial`이 되지 않는다. 의존성이 없어 분석기가 실패하면 그 분석기 task가 판정에 반영된다.
 - Markdown·HTML은 환경 절에 모듈·받는 도구·결과·받은 수·사유·한계 표를 보인다.
@@ -415,7 +414,7 @@ builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적�
   - `removed_lines_secret_scanned`는 지운 줄을 보낸 모든 기록이 가질 때만 든다(이전 노드의 기록이 섞이면 빠진다).
   - 검사하지 못한 이유는 문구로 적는다.
   - 세 렌더러와 웹이 변경 범위 문단에 수와 이유를 적는다.
-  - 검사 기록이 없는 이전 기록에서 만든 보고서에는 없다(생성기는 33 그대로다).
+  - 검사 기록이 없는 이전 기록에서 만든 보고서에는 없다.
 - `state`: `computed`(노드가 merge base부터 계산), `unavailable`(`unavailable`이 이유), `not_recorded`(변경 내용을 계산하지 않는 노드이거나 검토 요청이 없음).
 - `computed`이면 `merge_base`, `diff_sha256`, `files_changed`·`lines_added`·`lines_removed`, 요청이 실은 가장 작은 단계 `level`(`full`·`map`·`files`·`counts`·`none`)과 가장 많이 실은 파일 수 `files_listed`, 제목·설명 상태 `description`(`sent`·`truncated`·`withheld`·`none`), 실은 지운 줄 블록 수 `removed_blocks`. `limitations`는 기록의 변경 내용 제약(정렬)이다.
 - 발견마다 `change_relation`이 있다.
@@ -507,15 +506,14 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 - 클라이언트가 답 뒤의 글을 버리거나 끝 닫는 괄호를 바꿔 읽은 호출([출력 검사](REVIEW.md#출력-검사))은 `output_recovered`(`output_trailing_text_dropped`, `output_closers_repaired`)를 싣고, `code_review.recovered_calls`가 그런 수락 호출의 수를 `accepted_calls`와 따로 센다(`accepted_calls`에도 든다).
 - 둘 다 해당 호출이 없으면 필드가 없어 그 입력의 보고서는 이전과 같다.
 - Markdown 개요 줄이 수를 말하고 한계 `review_output_degraded`가 함께 남는다.
-- effort를 더할 때 생성기 버전은 그대로였다(26).
-- 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다.
+- 이 필드가 없는 입력의 보고서는 바이트까지 같다.
 - 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다.
 - 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다.
 - 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
 
 - 생성기 30부터 단계 연결 검사로 제외한 검토 기록(`review_lineage_mismatch:<task>`)도 호출은 남긴다.
 - 그 기록의 호출은 그 task의 `task_key`로 기록에 적힌 결과 그대로 `coverage.review_calls`에 오르고, 직접 읽기 수(`code_review.exploration`), 요청 바이트(`code_review.request_bytes`, 장부의 `request_bytes_sent`)와 장부의 호출 수에 든다.
-- 후보·판정·근거는 이전처럼 쓰지 않고, 모델에 보낸 파일 수(`llm_exposed_files`)는 모름(null)으로 남는다.
+- 후보·판정·근거는 쓰지 않고, 모델에 보낸 파일 수(`llm_exposed_files`)는 모름(null)으로 남는다.
 - 모델 요청은 했고 비용이 들었으므로 기록에 남은 호출을 보고서에서 빼지 않는다.
 - 그 전 생성기는 이런 기록의 호출을 목록에서 뺐다(계약 대조 task만 남겼다).
 - 저장된 리비전은 그대로 읽히고 그려진다(A102).
@@ -625,7 +623,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `repository_settings_excluded_files:<n>`, `repository_settings_rules_disabled`, `repository_settings_rejected`, `repository_settings_unavailable` | 저장소 설정 파일이 파일을 제외하거나 규칙을 껐거나, 항목을 거절했거나, PR base의 파일을 읽지 못했다([저장소 설정](#저장소-설정)). |
 | `compile_db_generated`, `compile_db_generation_partial`, `compile_db_generation_not_allowed`, `cmake_not_found`, `cmake_generator_not_found`, `repository_code_executed` 등 | C/C++ [compile DB 생성](ANALYZERS.md#compile-db-생성) 작업(`compile-db`)의 제약. 이 작업은 관찰 envelope를 쓰지 않으므로 builder가 결과 manifest의 그 task 제약 중 `cmake_*`·`compile_db_*`(`compile_db_generator_cmake` 제외)와 `repository_code_executed`를 보고서 한계로 옮긴다. |
 
-**compile DB 생성 작업.** `compile-db` task는 분석기 task가 아니므로 정적 분석 절의 도구 행이 되지 않는다(산출물이 없다는 `result_missing` 공백도 생기지 않는다). 성공하지 않았으면 분석 공백 `compile_db_not_generated`(절 `static_analysis`, `subject` `compile-db`, `detail`은 task 사유)가 생긴다. 이 task는 이 처리를 더한 worker부터 있으므로 같은 사실에서 이전 생성기의 결과가 달라지지 않는다. 그래서 이 처리 때문에 builder 버전을 올리지 않았다.
+**compile DB 생성 작업.** `compile-db` task는 분석기 task가 아니므로 정적 분석 절의 도구 행이 되지 않는다(산출물이 없다는 `result_missing` 공백도 생기지 않는다). 성공하지 않았으면 분석 공백 `compile_db_not_generated`(절 `static_analysis`, `subject` `compile-db`, `detail`은 task 사유)가 생긴다. 이 task는 이 처리를 더한 worker부터 있으므로, 그 전 worker의 기록에서 만든 보고서에는 이 공백이 없다.
 
 ### 현재 보고서에 없는 것
 
@@ -641,7 +639,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
   - 자격증명 패턴은 파일 어디에서든 한 번만 걸려도 그 파일의 모든 줄을 싣지 않는다.
   - 발췌의 패턴(접속 문자열의 `사용자:비밀번호@` 모양, `token = "…"` 등)은 모델 입력 검사보다 넓어서, 모델이 읽고 인용한 파일도 원문 없이 남을 수 있다.
   - 그런 인용은 생성기 31부터 이유 `excerpt_credential_screen`으로 보인다.
-- **형식 지정자 URL 예외.** 관리 서버가 `0.5`를 읽으면 비밀번호 자리가 정확히 형식 지정자 하나이거나 빈 `{}`인 URL(`postgres://%s:%s@` 등)은 세지 않는다([보안](SECURITY.md), [결정 A106](DECISIONS.md#보고서)).
+- **형식 지정자 URL 예외.** 관리 서버가 발췌 묶음 판 `0.5`를 읽는다고 알리면 비밀번호 자리가 정확히 형식 지정자 하나이거나 빈 `{}`인 URL(`postgres://%s:%s@` 등)은 세지 않는다([보안](SECURITY.md), [결정 A106](DECISIONS.md#보고서)).
   - 형식 지정자는 `%s`·`%v`·`%d`·`%q`와 `%[2]s` 같은 색인형이고 사용자 자리는 무엇이든 된다.
   - `{name}`·`$NAME`·`${NAME}`, 다른 글자가 붙은 지정자(`%sabc`), 이스케이프한 `%%s`, 낱말(`PASSWORD`, `changeme`)과 꺾쇠(`<password>`)는 예외가 아니다(실제 비밀번호가 그런 모양일 수 있다).
   - 이 예외는 사용자 정보 URL 패턴 하나에만 적용하고 다른 패턴(`password` 대입 포함)·모델 입력 검사·비밀값 탐지 파일·자격증명 경로 규칙은 그대로이며 검사는 파일 전체 단위다.
@@ -936,7 +934,7 @@ Markdown과 HTML의 기본은 요약 보기(`detail=summary`)다. 요약 보기�
 - **지표·비밀정보.** 복잡도와 중복 측정 도구의 상태, 처리 또는 전달 파일 수, 기준과 제외 범위를 읽는다. 복잡도는 함수 수가 기록됐으면 함께 보이고, 높은 값부터 함수 시작 줄을 보여 준다. 중복 쌍이 저장된 줄 범위를 공유하면 한 묶음에 표시하며, 펼치면 각 쌍의 위치를 확인할 수 있다. 상대 위치를 별도 필드에 저장하지 않은 이전 보고서는 원시 기록을 구분해서 제공한다. 코드 미포함 내보내기는 확인된 양쪽 위치와 측정값을 유지한다. 요약에는 높은 측정값이 있는 위치와 묶음부터 표시한다. 비밀정보는 주요 경로 탐지만 표로 보이고 부차 경로 탐지는 규칙별 수로 적는다.
 - **환경·문서.** 부차 경로 아래의 모듈·요구·판정·문서·문서 모듈·지침 겹침은 표에서 빼고 수로 적는다. 판정은 충족·불일치를 한 줄씩, 판단 불가는 도구·이유별로 묶는다. 불일치는 부차 모듈이어도 보인다. 읽지 않은 문서는 상태별로 묶는다.
 - **공백·부록.** 공백은 분석 영역, 종류, 사유별로 묶어 대상과 수를 한 번 표시한다. 해당 검사에서는 실패·미지원 상태와 “0건은 통과가 아님”을 표시하고 공백으로 연결한다. 공백 기록이 없는 이전 보고서는 검사에 저장된 사유를 표시한다. 요약 부록에서 실행·산출물 집계와 작업 식별자를 확인할 수 있다.
-- **부차 경로.** 경로 판단은 [검토 우선순위](REVIEW.md#검토-우선순위)의 기본 부차 경로 규칙(`record.DefaultSecondary`)을 경로에만 적용한다. 생성 파일 표지는 보지 않는다. 장부 행은 builder 8이면 저장된 `class`를, 그 이전이면 같은 경로 규칙을 쓴다.
+- **부차 경로.** 경로 판단은 [검토 우선순위](REVIEW.md#검토-우선순위)의 기본 부차 경로 규칙(`record.DefaultSecondary`)을 경로에만 적용한다. 생성 파일 표지는 보지 않는다. 장부 행은 builder 8부터는 저장된 `class`를, 그 전에는 같은 경로 규칙을 쓴다.
 - **근거.** "코드 보기"와 "문서 보기"에 파일과 줄 범위를 붙인다. 웹과 HTML의 상세 행에서 저장된 발췌를 보고서 안에서 읽는다. GitHub.com·GHES 고정 커밋 링크가 함께 있으면 펼친 곳에서 커밋의 인용 줄도 열 수 있다. 저장된 발췌가 없고 링크가 있으면 고정 커밋의 인용 줄을 새 탭에서 연다. 저장한 발췌가 인용 범위의 일부일 때는 실제 발췌 줄 범위를 표시한다. 종합과 문서 대조 항목에는 내부 범위 표기를 붙이지 않는다.
 - **판단 방식.** 종합의 주요 코드 근거가 있는 발견은 검증 상태에 따라 "코드 검토로 확인" 또는 "실행으로 재현"으로 표시한다. 지지·판단 보류 발견의 기록에 서술형 한계가 있으면 첫 한계를 "판단 범위"로 보여 준다. 지지된 발견은 원래 권고를 "조건 확인 후 조치"로 표시하고, 판단 보류 발견은 기록된 확인 방법을 표시한다. 이전 리비전에도 적용하며 저장된 판정과 집계는 보존한다. 코드에서 확인한 동작은 저장된 강점의 제목과 효과를 함께 보여 주며 해당 구성 요소의 적용 범위가 기록되어 있으면 함께 표시한다. 같은 문구가 반복되면 한 번만 표시한다. 아직 확인할 조건이 함께 있는 경우에도 제목과 효과를 먼저 읽을 수 있다.
 - **용어 풀이.** 웹과 HTML의 종합에서 선택한 판단·이유·확인 방법에 실제 나온 기술 용어와 인용 위치만 접힌 "용어 풀이"에 표시한다. HTTP 상태 코드 설명은 응답·코드 문맥에서만 제공한다. 두 화면은 같은 로컬 용어 목록을 쓰며, 코드 미포함 HTML에서는 생략한 문장을 용어 선택에 쓰지 않는다. 판단 근거가 부족할 때는 AI 검토 상태와 번역할 수 있는 기록 사유를 이용해 설명한다.
@@ -1308,7 +1306,7 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 - 첫 화면은 모든 사용자에게 같고, 폴더 경로·Git 주소 입력과 분석 단추를 맨 위에, 프로젝트 목록을 그 아래 행으로 둔다.
 - 빠른 시작이나 등록을 마치면 그 프로젝트(빠른 시작은 그 실행)의 화면으로 가고, 등록만 했으면 프로젝트 화면이 등록했다고 알린다.
 - 프로젝트 화면은 이름·소스·내 역할과 주된 동작 "새로 분석"을 머리에 둔다(다른 탭에서는 "새로 분석…"이 분석 탭으로 옮겨 시작 단추에 초점을 둔다).
-  - 그 아래에 실행을 막는 기능 공백(`execution_unavailable`, `report_unavailable`)을 그 아래에 보이고, 소스 상태(등록만 확인한 소스는 미검증), 프로젝트 ID, 설정 리비전, `source_access_unverified`는 "프로젝트 정보"에 접어 둔다.
+  - 그 아래에 실행을 막는 기능 공백(`execution_unavailable`, `report_unavailable`)을 보이고, 소스 상태(등록만 확인한 소스는 미검증), 프로젝트 ID, 설정 리비전, `source_access_unverified`는 "프로젝트 정보"에 접어 둔다.
 - 프로젝트를 고르면 최근 실행(링크가 가리킨 실행이 있으면 그 실행)을 바로 열고, 다른 실행을 보고 있으면 "최근 실행 보기"를 보인다.
 - 분석 탭에는 실행 패널과 예약 패널을 둔다.
 - 실행 화면에는 예약 패널이 없고, 실행이 보고서와 함께 끝나면 단계 목록은 "세부 단계"로 접힌다(보고서 없이 끝난 실패·취소 실행은 단계 목록이 펼쳐진 채 남는다. 끝나지 못한 이유를 거기서 읽기 때문이다).
