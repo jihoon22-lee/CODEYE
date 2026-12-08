@@ -20,14 +20,70 @@
 
 저장된 리비전은 뒤의 릴리스에서도 그대로 열려야 한다. 그래서 검증을 둘로 나눈다([A107](DECISIONS.md#보고서)).
 
-- **생성 검증(`ValidateBuilt`).** `Build`·`Marshal`(게시 서비스가 저장하는 바이트)과 시험이 부른다. 읽을 때의 확인 전부에 더해, 생성기가 이 릴리스의 규칙으로 정한 값이 오늘의 계산과 같은지 본다: `summary`(`ComputeSummary`), 두 절의 발견 집계 합, `quality_verdict`, `with-tests`의 `coverage.test_status`, 종합 블록(`overviewOf`)과 첫머리(`openingOf`), 관찰의 `path_class`, `candidate_not_shipped`·`hypothesis_not_shipped` 표시, 지표 묶음의 최댓값·임계값, 도구 진단 분류의 대상·버킷·수, 검토 장부의 상태, 관련 위치를 남기는 분석기. 정책 판단도 여기서만 한다: 비밀값 패턴(`record.Sensitive`), 실행 주장 문구와 길이 상한(`record.ProseText`), 자격증명 파일 이름(`SafePath`), 발췌 창의 크기·위치와 자격증명 검사, 원천 종류(`SourceKind`), 문서 주장의 범위, 사용자 안내 문서 판정, 완료 주장 문구, 통찰 항목의 수 상한과 인용 규칙.
-- **저장 리비전 검증(`ValidateStored`).** 저장 보고서를 읽는 모든 곳(보고서·내보내기, 비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기, `codeye run report`, `codeye report verify`)은 `report.OpenStored`로 읽는다. 이 함수는 본문의 SHA-256을 행의 `body_sha256`과 먼저 대조하고(다르면 `digest_mismatch`로 아무것도 쓰지 않는다) 그다음 `Unmarshal`(엄격한 해석과 이 검증)을 부른다. 몇 필드만 읽는 건너뛰기 기준과 언어 목록은 `CheckStoredDigest`로 대조만 먼저 한다. 패키지 밖에서 `report.Unmarshal`을 쓰거나 `reports.body`를 `body_sha256` 없이 읽는 질의를 시험이 막는다. 코드 미포함 내보내기는 `MarshalStored`로 오늘의 projection을 같은 검증으로 확인한다. 확인하는 것은 문서의 모양과 그 리비전을 쓴 생성기의 닫힌 코드 목록·버전 조건, 해석되는 참조(작업·산출물·관찰·발견·근거·우선순위·첫머리의 ID), 범위(줄 번호, 색인), 자기 목록을 세는 수(정적 분석 행의 수, 지표 묶음 수와 `summary.metric_observations`, PR 항목 수, 장부·후속 조사·직접 읽기의 수 합, 첫머리의 수), 종합 블록의 내부 일관성(있는 절마다 한 줄이고 다른 줄은 없음, 줄의 상태는 그 절의 단계 상태, 목록 길이를 세는 수(요구사항·메모·의존성, 문서·읽은 문서·읽지 않은 문서·계약·충돌·질문·지시 메모, 도구·관찰·지표, 탐지·파일, 호출, 빈칸)는 그 목록의 길이, 음수 없음, 주의 항목은 종합의 줄을 가리키고 양수이며 코드가 겹치지 않고 목록을 세는 주의(`secrets_detected`·`analysis_gaps`·`document_conflicts`)는 그 목록과 같음), 표시가 붙을 수 있는 발견의 종류, 코드 미포함 규칙, 렌더러가 기대는 발췌 모양(1부터 시작하는 줄, 범위만큼의 줄, NUL·제어 문자 없음)과 깨끗한 판정은 `completed`에만이라는 규칙이다. 오늘의 규칙으로 다시 계산해 같은지 보지 않는다. 도구 진단 분류는 `triaged`(분류 묶음이 가리킨 관찰 수)와 `triaged + interpreted ≤ diagnostics ≤ 관찰 수`만 본다. 표시 종류는 모양만 본다(`path_class`는 위치 있는 생성기 23 이상의 관찰에만 코드 모양으로 있다). 분류하는 수(조치 가능, 미확정, 배포 코드 아닌 진단 등)와 어떤 수·주의를 싣는지는 규칙이라 보지 않고, 수가 빠진 것도 오류가 아니다.
+- **생성 검증(`ValidateBuilt`).** `Build`·`Marshal`(게시 서비스가 저장하는 바이트)과 시험이 부른다.
+  - 읽을 때의 확인 전부에 더해, 생성기가 이 릴리스의 규칙으로 정한 값이 오늘의 계산과 같은지 본다: `summary`(`ComputeSummary`), 두 절의 발견 집계 합, `quality_verdict`, `with-tests`의 `coverage.test_status`, 종합 블록(`overviewOf`)과 첫머리(`openingOf`), 관찰의 `path_class`, `candidate_not_shipped`·`hypothesis_not_shipped` 표시, 지표 묶음의 최댓값·임계값, 도구 진단 분류의 대상·버킷·수, 검토 장부의 상태, 관련 위치를 남기는 분석기.
+  - 정책 판단도 여기서만 한다: 비밀값 패턴(`record.Sensitive`), 실행 주장 문구와 길이 상한(`record.ProseText`), 자격증명 파일 이름(`SafePath`), 발췌 창의 크기·위치와 자격증명 검사, 원천 종류(`SourceKind`), 문서 주장의 범위, 사용자 안내 문서 판정, 완료 주장 문구, 통찰 항목의 수 상한과 인용 규칙.
+- **저장 리비전 검증(`ValidateStored`).** 저장 보고서를 읽는 모든 곳(보고서·내보내기, 비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기, `codeye run report`, `codeye report verify`)은 `report.OpenStored`로 읽는다.
+  - 이 함수는 본문의 SHA-256을 행의 `body_sha256`과 먼저 대조하고(다르면 `digest_mismatch`로 아무것도 쓰지 않는다) 그다음 `Unmarshal`(엄격한 해석과 이 검증)을 부른다.
+  - 몇 필드만 읽는 건너뛰기 기준과 언어 목록은 `CheckStoredDigest`로 대조만 먼저 한다.
+  - 패키지 밖에서 `report.Unmarshal`을 쓰거나 `reports.body`를 `body_sha256` 없이 읽는 질의를 시험이 막는다.
+  - 코드 미포함 내보내기는 `MarshalStored`로 오늘의 projection을 같은 검증으로 확인한다.
+  - **확인 대상.**
+    - 문서의 모양과 그 리비전을 쓴 생성기의 닫힌 코드 목록·버전 조건
+    - 해석되는 참조(작업·산출물·관찰·발견·근거·우선순위·첫머리의 ID)
+    - 범위(줄 번호, 색인)
+    - 자기 목록을 세는 수(정적 분석 행의 수, 지표 묶음 수와 `summary.metric_observations`, PR 항목 수, 장부·후속 조사·직접 읽기의 수 합, 첫머리의 수)
+    - 종합 블록의 내부 일관성
+      - 있는 절마다 한 줄이고 다른 줄은 없음
+      - 줄의 상태는 그 절의 단계 상태
+      - 목록 길이를 세는 수(요구사항·메모·의존성, 문서·읽은 문서·읽지 않은 문서·계약·충돌·질문·지시 메모, 도구·관찰·지표, 탐지·파일, 호출, 빈칸)는 그 목록의 길이
+      - 음수 없음
+      - 주의 항목은 종합의 줄을 가리키고 양수이며 코드가 겹치지 않고 목록을 세는 주의(`secrets_detected`·`analysis_gaps`·`document_conflicts`)는 그 목록과 같음
+    - 표시가 붙을 수 있는 발견의 종류
+    - 코드 미포함 규칙
+    - 렌더러가 기대는 발췌 모양(1부터 시작하는 줄, 범위만큼의 줄, NUL·제어 문자 없음)
+    - 깨끗한 판정은 `completed`에만이라는 규칙
+  - 오늘의 규칙으로 다시 계산해 같은지 보지 않는다.
+  - 도구 진단 분류는 `triaged`(분류 묶음이 가리킨 관찰 수)와 `triaged + interpreted ≤ diagnostics ≤ 관찰 수`만 본다.
+  - 표시 종류는 모양만 본다(`path_class`는 위치 있는 생성기 23 이상의 관찰에만 코드 모양으로 있다).
+  - 분류하는 수(조치 가능, 미확정, 배포 코드 아닌 진단 등)와 어떤 수·주의를 싣는지는 규칙이라 보지 않고, 수가 빠진 것도 오류가 아니다.
 
-두 검증은 한 함수(`validateReport`)이고, 규칙에 기대는 확인은 이 릴리스의 규칙 집합(`rules`)을 매개변수로 받을 때만 한다. 저장 리비전 검증은 규칙 집합을 받지 않으므로 읽는 경로가 규칙에 기댈 수 없다. 전역 변수가 아니라 매개변수로 둔 것은 `-race`·병렬 시험에서 바꾼 규칙이 새지 않게 하려는 것이다. 읽을 수 없는 보고서(`digest_mismatch`, 해석·검증 실패)는 호출자가 알리던 대로 알린다: 내보내기·이슈 화면·비교는 `REPORT_INVALID`, 추세는 그 점의 `report_unreadable`, 발견 판정과 이슈 선점은 검증 실패(`ErrInvalid`, 422), PR 댓글은 `report_invalid`와 미리보기 오류, 건너뛰기 기준은 분석, 언어 목록은 언어 없음이다. 저장소는 판정 기록·이슈 선점·PR 댓글에 행의 `body_sha256`을 함께 넘긴다.
+- 두 검증은 한 함수(`validateReport`)이고, 규칙에 기대는 확인은 이 릴리스의 규칙 집합(`rules`)을 매개변수로 받을 때만 한다.
+- 저장 리비전 검증은 규칙 집합을 받지 않으므로 읽는 경로가 규칙에 기댈 수 없다.
+- 전역 변수가 아니라 매개변수로 둔 것은 `-race`·병렬 시험에서 바꾼 규칙이 새지 않게 하려는 것이다.
+- 읽을 수 없는 보고서(`digest_mismatch`, 해석·검증 실패)는 호출자가 알리던 대로 알린다:
+  - 내보내기·이슈 화면·비교는 `REPORT_INVALID`
+  - 추세는 그 점의 `report_unreadable`
+  - 발견 판정과 이슈 선점은 검증 실패(`ErrInvalid`, 422)
+  - PR 댓글은 `report_invalid`와 미리보기 오류
+  - 건너뛰기 기준은 분석
+  - 언어 목록은 언어 없음
+- 저장소는 판정 기록·이슈 선점·PR 댓글에 행의 `body_sha256`을 함께 넘긴다.
 
-**읽을 때 남은 의존.** 읽는 경로와 출력 경로가 쓰는 이 패키지 밖의 규칙은 생성기 버전 조건 없이 바꾸면 이전 리비전의 판정이나 표시를 바꾼다: 닫힌 코드 목록(상태, 분류, 단계 상태, 첫머리 코드, 탐색 거절 코드, 후속 조사 이유·처리, 노력 수준, 출력 상한, 장부 상한), `ExcerptID`와 `record`의 키·코드 모양, 문서 공백의 경로·기호 모양(`envdoc`), Go 패키지 그래프·시험 결과·Go 시험 실패 문서의 모양 확인(`gograph.Validate`, `resultdoc.ValidateCases`, `faildoc`), 증거 경로의 모양(`domain.ValidateEvidencePath`: 상대 경로, 4096바이트 이하, 역슬래시·콜론·제어 문자·빈 칸·`.`·`..` 없음), 관련 진단 메모의 글자 확인(`obsdoc.SafeText`, 상한 `relatedNoteBytes` 8192), 저장소 주소 해석(`domain.RepositoryHost`)과 Go 그래프의 순환·간접 경로 계산(`gograph.Cycle`·`Indirect`). 이 목록은 소스 digest로 고정되어([TC-616](TESTING.md)) 고치면 시험이 실패하고, 값을 빼거나 모양을 좁히거나 상한을 낮추려면 이전 생성기의 리비전에는 이전 규칙을 쓰도록 생성기 버전 조건을 두거나 이전 규칙을 이 패키지에 복사한다. 출력 경로에서 오늘의 규칙을 쓰는 것은 코드 미포함 projection의 비밀값 패턴 하나이고 더 가리는 쪽으로만 바뀐다([TC-617](TESTING.md)). 생성기 28 이하의 첫머리 대체 경로(`decideOpening`)는 고치면 이전 리비전의 첫머리가 바뀌므로 고정 출력 digest 시험이 드러낸다. 출력 경로 밖에서 저장 리비전에 오늘의 계산을 쓰는 곳(비교 화면의 판정 반영 수 `ComputeSummary`, PR 댓글의 짧은 목록 `FindingNotShipped`·`FindingHypothesisNotShipped`, 비교의 도구 지문·억제 계산)은 리비전을 열리지 않게 하지 않는다. 업그레이드에서 이런 남은 의존을 잡는 것이 `codeye report verify`다.
+- **읽을 때 남은 의존.** 읽는 경로와 출력 경로가 쓰는 이 패키지 밖의 규칙은 생성기 버전 조건 없이 바꾸면 이전 리비전의 판정이나 표시를 바꾼다:
+  - 닫힌 코드 목록(상태, 분류, 단계 상태, 첫머리 코드, 탐색 거절 코드, 후속 조사 이유·처리, 노력 수준, 출력 상한, 장부 상한)
+  - `ExcerptID`와 `record`의 키·코드 모양
+  - 문서 공백의 경로·기호 모양(`envdoc`)
+  - Go 패키지 그래프·시험 결과·Go 시험 실패 문서의 모양 확인(`gograph.Validate`, `resultdoc.ValidateCases`, `faildoc`)
+  - 증거 경로의 모양(`domain.ValidateEvidencePath`: 상대 경로, 4096바이트 이하, 역슬래시·콜론·제어 문자·빈 칸·`.`·`..` 없음)
+  - 관련 진단 메모의 글자 확인(`obsdoc.SafeText`, 상한 `relatedNoteBytes` 8192)
+  - 저장소 주소 해석(`domain.RepositoryHost`)
+  - Go 그래프의 순환·간접 경로 계산(`gograph.Cycle`·`Indirect`)
+- 이 목록은 소스 digest로 고정되어([TC-616](TESTING.md)) 고치면 시험이 실패하고, 값을 빼거나 모양을 좁히거나 상한을 낮추려면 이전 생성기의 리비전에는 이전 규칙을 쓰도록 생성기 버전 조건을 두거나 이전 규칙을 이 패키지에 복사한다.
+- 출력 경로에서 오늘의 규칙을 쓰는 것은 코드 미포함 projection의 비밀값 패턴 하나이고 더 가리는 쪽으로만 바뀐다([TC-617](TESTING.md)).
+- 생성기 28 이하의 첫머리 대체 경로(`decideOpening`)는 고치면 이전 리비전의 첫머리가 바뀌므로 고정 출력 digest 시험이 드러낸다.
+- 출력 경로 밖에서 저장 리비전에 오늘의 계산을 쓰는 곳(비교 화면의 판정 반영 수 `ComputeSummary`, PR 댓글의 짧은 목록 `FindingNotShipped`·`FindingHypothesisNotShipped`, 비교의 도구 지문·억제 계산)은 리비전을 열리지 않게 하지 않는다.
+- 업그레이드에서 이런 남은 의존을 잡는 것이 `codeye report verify`다.
 
-옮긴 확인은 그 리비전이 게시될 때 생성 검증을 통과했고, 저장 바이트는 `reports_body_digest` CHECK(삽입 때 `body_sha256 = sha256(body)`)와 수정 거부 트리거(UPDATE는 늘, DELETE는 프로젝트 삭제 중에만)로 지켜진다. 본문을 읽는 모든 곳은 읽을 때마다 바이트의 SHA-256을 행의 값과 다시 비교한다(`OpenStored`). 내용 정책(비밀값 패턴, 도구 메모와 발췌의 자격증명 검사, 자격증명 파일 이름)은 생성할 때 집행하고, 저장된 리비전에 오늘의 정책을 적용하면 무엇이 걸리는지는 `codeye report verify`가 코드만으로 알린다(`report.ContentPolicy`, 리비전을 닫지 않는다). 렌더러와 JSON projection도 생성기의 규칙을 부르지 않는다. 이전 생성기가 그릴 때 쓴 규칙(부차 경로, 제3자 디렉터리)은 이 패키지에 복사해 두고, 출력 때 오늘의 규칙을 쓰는 것은 코드 미포함 projection이 요구사항 제약을 비밀값 패턴으로 가리는 것 하나다(더 가리는 쪽으로만 바뀐다). 읽는 경로와 출력 경로가 쓰는 다른 패키지의 규칙(증거 경로 모양 등)은 소스 digest로 고정해 고치면 시험이 실패한다. 규칙을 바꾼 집합으로 그려도 저장 리비전의 출력이 같은 바이트인지는 생성기 19·23·28~32 고정 리비전의 출력 digest 고정 시험이 확인한다. 업그레이드 앞뒤로 모든 저장 리비전이 열리는지는 운영자가 [`codeye report verify`](OPERATIONS.md#저장-보고서-확인)로 확인한다. [검증](../internal/report/validate.go) · [규칙 집합](../internal/report/validate_rules.go)
+- 옮긴 확인은 그 리비전이 게시될 때 생성 검증을 통과했고, 저장 바이트는 `reports_body_digest` CHECK(삽입 때 `body_sha256 = sha256(body)`)와 수정 거부 트리거(UPDATE는 늘, DELETE는 프로젝트 삭제 중에만)로 지켜진다.
+- 본문을 읽는 모든 곳은 읽을 때마다 바이트의 SHA-256을 행의 값과 다시 비교한다(`OpenStored`).
+- 내용 정책(비밀값 패턴, 도구 메모와 발췌의 자격증명 검사, 자격증명 파일 이름)은 생성할 때 집행하고, 저장된 리비전에 오늘의 정책을 적용하면 무엇이 걸리는지는 `codeye report verify`가 코드만으로 알린다(`report.ContentPolicy`, 리비전을 닫지 않는다).
+- 렌더러와 JSON projection도 생성기의 규칙을 부르지 않는다.
+- 이전 생성기가 그릴 때 쓴 규칙(부차 경로, 제3자 디렉터리)은 이 패키지에 복사해 두고, 출력 때 오늘의 규칙을 쓰는 것은 코드 미포함 projection이 요구사항 제약을 비밀값 패턴으로 가리는 것 하나다(더 가리는 쪽으로만 바뀐다).
+- 읽는 경로와 출력 경로가 쓰는 다른 패키지의 규칙(증거 경로 모양 등)은 소스 digest로 고정해 고치면 시험이 실패한다.
+- 규칙을 바꾼 집합으로 그려도 저장 리비전의 출력이 같은 바이트인지는 생성기 19·23·28~32 고정 리비전의 출력 digest 고정 시험이 확인한다.
+- 업그레이드 앞뒤로 모든 저장 리비전이 열리는지는 운영자가 [`codeye report verify`](OPERATIONS.md#저장-보고서-확인)로 확인한다.
+- [검증](../internal/report/validate.go) · [규칙 집합](../internal/report/validate_rules.go)
 
 ### 게시와 리비전
 
@@ -110,9 +166,29 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 
 정적 분석 화면과 HTML·Markdown은 알려진 분석기·규칙에 한 문장 설명을 붙인다. 같은 분석기·규칙의 위치는 한 행에서 읽으며, 확인한 위치와 원시 진단을 상세 근거에서 볼 수 있다. 사용자가 정의한 의존 규칙은 규칙 이름과 해당 분석 방식으로 설명한다. 코드 미포함 내보내기에도 규칙 설명과 분석기 출처가 표시된다.
 
-정적 진단의 `related_locations`에는 도구가 보고한 관련 위치와 메모가 붙는다. 가정과 분기 위치를 주 진단에서 읽으며 진단 수는 한 건이다. 관련 위치를 싣는 분석기는 cppcheck, clang-tidy, GCC 분석기, Opengrep이다. Opengrep의 관련 위치(`kind=tool_flow_step`)는 요청 입력이 들어온 곳부터 위험한 호출까지 도구가 보고한 데이터 흐름 단계를 순서대로 담고, 문구는 단계 번호와 종류만 적은 고정 문장이다([Opengrep 패턴·taint 팩](ANALYZERS.md#opengrep-패턴taint-팩)). Opengrep 진단의 제목은 규칙 설명의 첫 문장(CWE 포함)이다. 규칙별 진단 묶음에는 설명의 앞 100자가 나온다. Opengrep 진단으로 만든 결함 후보는 설명의 앞 두 문장(위험과 그 이유)을 영향으로, 나머지(고치는 방법)를 개선 방향으로 싣는다. 두 문장 모두 고정 문구라 코드 없는 보고서에도 남는다. 검토가 근거 있음으로 판정한 후보의 조치 카드에 이 영향과 개선 방향이 나온다. 구조·중복 절의 `go_package_dependencies`에는 확인된 패키지·테스트 소비자와 의존 관계, 운영 코드의 순환을 뒷받침하는 import 줄이 있다. 적용 패키지와 사용한 빌드 구성을 함께 읽는다. [Go 패키지 관계](ANALYZERS.md#go-내부-패키지-의존-관계)
+- 정적 진단의 `related_locations`에는 도구가 보고한 관련 위치와 메모가 붙는다.
+  - 가정과 분기 위치를 주 진단에서 읽으며 진단 수는 한 건이다.
+  - 관련 위치를 싣는 분석기는 cppcheck, clang-tidy, GCC 분석기, Opengrep이다.
+- Opengrep의 관련 위치(`kind=tool_flow_step`)는 요청 입력이 들어온 곳부터 위험한 호출까지 도구가 보고한 데이터 흐름 단계를 순서대로 담고, 문구는 단계 번호와 종류만 적은 고정 문장이다([Opengrep 패턴·taint 팩](ANALYZERS.md#opengrep-패턴taint-팩)).
+- Opengrep 진단의 제목은 규칙 설명의 첫 문장(CWE 포함)이다.
+- 규칙별 진단 묶음에는 설명의 앞 100자가 나온다.
+- Opengrep 진단으로 만든 결함 후보는 설명의 앞 두 문장(위험과 그 이유)을 영향으로, 나머지(고치는 방법)를 개선 방향으로 싣는다.
+  - 두 문장 모두 고정 문구라 코드 없는 보고서에도 남는다.
+  - 검토가 근거 있음으로 판정한 후보의 조치 카드에 이 영향과 개선 방향이 나온다.
+- 구조·중복 절의 `go_package_dependencies`에는 확인된 패키지·테스트 소비자와 의존 관계, 운영 코드의 순환을 뒷받침하는 import 줄이 있다.
+  - 적용 패키지와 사용한 빌드 구성을 함께 읽는다. [Go 패키지 관계](ANALYZERS.md#go-내부-패키지-의존-관계)
 
-**분할.** 모든 관찰은 정적 분석·지표·비밀정보 중 정확히 한 절에 한 번 들어간다. 진단은 정적 분석 행, 지표 관찰은 지표 묶음, 비밀정보 분석기의 관찰은 탐지 목록이다. 모든 발견은 정적 분석(도구 발견)과 코드 분석(모델 후보) 중 정확히 한 곳에 들어간다. 비밀정보 탐지의 도구 발견은 정적 분석 쪽에 두고 탐지는 그 발견을 `finding_id`로 가리킨다. 두 절의 발견 집계를 같은 함수(`ComputeSummary`)로 계산해 더하면 `summary`와 같아야 한다. 정적 분석 행의 규칙별 수 합은 그 행의 관찰 수와 같고, 지표 묶음의 최댓값·임계값은 관찰에서 다시 계산한 값과 같아야 한다. 종합 블록은 다른 절에서 순수 함수로 다시 계산한 값과 같아야 한다. 분할과 규칙별 수 합은 생성할 때와 읽을 때 모두 확인하고, 다시 계산한 값과의 비교(두 절의 집계 합, 지표 묶음, 종합 블록)는 생성 검증(`ValidateBuilt`)만 한다([생성할 때와 읽을 때의 검증](#생성할-때와-읽을-때의-검증)).
+- **분할.** 모든 관찰은 정적 분석·지표·비밀정보 중 정확히 한 절에 한 번 들어간다.
+  - 진단은 정적 분석 행
+  - 지표 관찰은 지표 묶음
+  - 비밀정보 분석기의 관찰은 탐지 목록
+- 모든 발견은 정적 분석(도구 발견)과 코드 분석(모델 후보) 중 정확히 한 곳에 들어간다.
+  - 비밀정보 탐지의 도구 발견은 정적 분석 쪽에 두고 탐지는 그 발견을 `finding_id`로 가리킨다.
+- 두 절의 발견 집계를 같은 함수(`ComputeSummary`)로 계산해 더하면 `summary`와 같아야 한다.
+- 정적 분석 행의 규칙별 수 합은 그 행의 관찰 수와 같다.
+- 지표 묶음의 최댓값·임계값은 관찰에서 다시 계산한 값과 같아야 한다.
+- 종합 블록은 다른 절에서 순수 함수로 다시 계산한 값과 같아야 한다.
+- 분할과 규칙별 수 합은 생성할 때와 읽을 때 모두 확인하고, 다시 계산한 값과의 비교(두 절의 집계 합, 지표 묶음, 종합 블록)는 생성 검증(`ValidateBuilt`)만 한다([생성할 때와 읽을 때의 검증](#생성할-때와-읽을-때의-검증)).
 
 **분석기 목적.** 관찰이 어느 절에 들어갈지는 분석기 envelope의 `analyzer.purpose`(`metrics`, `secrets`, 없으면 진단)로 정한다([분석기](ANALYZERS.md#분석기-목적)). 생태계도 수락한 envelope의 `analyzer.ecosystem`에서 읽는다(go vet 문서는 `go`). 수락한 결과가 없는 task 행은 생태계를 모르므로 생태계 없는 묶음에 둔다.
 
@@ -146,19 +222,52 @@ builder 6부터 보고서는 [모듈 단위 검토 분할](REVIEW.md#모듈-단�
 | `status` | `complete`(줄 장부의 모든 대상 파일의 전체 원문 줄을 수락된 조사 응답에서 다룸. 이전 장부는 파일을 보냈고 확인 역할이 끝난 경우), `overview_only`(성공한 slice investigate가 없다), 그 밖은 `partial` |
 | `modules[]` | 범위 산출물의 모듈마다 한 행(모듈 ID 순) |
 
-모듈 행은 `module_id`, `discovered`(모듈 탐색이 같은 ID를 찾았는지), `files_eligible`과 그 파일을 한 번씩 나눈 수 `files_sent_to_model`·`files_withheld`(비밀값 탐지, 또는 비밀정보 분석기가 읽었다고 보이지 않음)·`files_unreadable`·`files_budget_exhausted`(호출 상한으로 거절된 slot의 주요 파일)·`files_not_planned`(slot이 남지 않은 주요 파일)·`files_secondary_not_reached`(builder 8: 거절됐거나 slot이 남지 않은 부차 파일)·`files_not_sent`(그 밖: overview가 보내지 못했거나 slot이 실패·생략됨)를 싣는다. 일곱 수의 합은 `files_eligible`이다. builder 8은 schema 0.2 범위 산출물에서 `class`(`primary`·`secondary`, 모든 행에 함께 있다), `files_secondary`(부차 경로·생성 파일 수), `files_secondary_sent`(그중 보낸 파일)도 싣고 0인 수는 생략한다. 부차 모듈의 대상 파일은 모두 부차다. 장부의 `primary_slots_budget_exhausted`는 호출 상한으로 거절된 주요 파일 slot 수다(보통 slot마다 호출 2회). 주요 파일의 `files_budget_exhausted`가 있으면 반드시 있고, 분류가 없는 장부에는 없다. 파일은 수락된 검토 기록 하나라도 그 파일의 발췌를 보냈으면 보낸 것으로 센다. verify가 반대 근거로 보낸 시험 파일 발췌도 들어가므로, 상한으로 거절된 slice의 파일도 보낸 쪽에 들 수 있다. `bytes_sent`는 실제 요청의 발췌가 아니라 보낸 파일의 범위 산출물 계획 바이트(첫 50줄, 파일당 2,400바이트 이하)의 합이고, `files_truncated`는 발췌가 파일 끝까지 닿지 않은 보낸 파일, `files_with_completed_review`는 보낸 파일 중 검증 역할 기록까지 수락된 파일(overview 파일은 전체 verify, slice 파일은 그 slice의 verify)이다. `slices[]`는 그 모듈 파일을 가진 slice task마다 `task_key`·`status`·`reason`이며 task 행과 같아야 한다. 분류가 있는 장부의 표(세 형식과 웹)는 모듈 뒤에 분류 열, 미계획 뒤에 "부차 경로·예산 밖"(`files_secondary_not_reached`) 열을 더해 행의 합이 대상 수와 맞게 보인다. 분류가 없는 장부의 표는 그대로다.
+- 모듈 행은 `module_id`, `discovered`(모듈 탐색이 같은 ID를 찾았는지), `files_eligible`과 그 파일을 한 번씩 나눈 수를 싣는다.
+  - `files_sent_to_model`
+  - `files_withheld`(비밀값 탐지, 또는 비밀정보 분석기가 읽었다고 보이지 않음)
+  - `files_unreadable`
+  - `files_budget_exhausted`(호출 상한으로 거절된 slot의 주요 파일)
+  - `files_not_planned`(slot이 남지 않은 주요 파일)
+  - `files_secondary_not_reached`(builder 8: 거절됐거나 slot이 남지 않은 부차 파일)
+  - `files_not_sent`(그 밖: overview가 보내지 못했거나 slot이 실패·생략됨)
+- 일곱 수의 합은 `files_eligible`이다.
+- builder 8은 schema 0.2 범위 산출물에서 `class`(`primary`·`secondary`, 모든 행에 함께 있다), `files_secondary`(부차 경로·생성 파일 수), `files_secondary_sent`(그중 보낸 파일)도 싣고 0인 수는 생략한다.
+- 부차 모듈의 대상 파일은 모두 부차다.
+- 장부의 `primary_slots_budget_exhausted`는 호출 상한으로 거절된 주요 파일 slot 수다(보통 slot마다 호출 2회).
+- 주요 파일의 `files_budget_exhausted`가 있으면 반드시 있고, 분류가 없는 장부에는 없다.
+- 파일은 수락된 검토 기록 하나라도 그 파일의 발췌를 보냈으면 보낸 것으로 센다.
+- verify가 반대 근거로 보낸 시험 파일 발췌도 들어가므로, 상한으로 거절된 slice의 파일도 보낸 쪽에 들 수 있다.
+- `bytes_sent`는 실제 요청의 발췌가 아니라 보낸 파일의 범위 산출물 계획 바이트(첫 50줄, 파일당 2,400바이트 이하)의 합이다.
+- `files_truncated`는 발췌가 파일 끝까지 닿지 않은 보낸 파일이다.
+- `files_with_completed_review`는 보낸 파일 중 검증 역할 기록까지 수락된 파일(overview 파일은 전체 verify, slice 파일은 그 slice의 verify)이다.
+- `slices[]`는 그 모듈 파일을 가진 slice task마다 `task_key`·`status`·`reason`이며 task 행과 같아야 한다.
+- 분류가 있는 장부의 표(세 형식과 웹)는 모듈 뒤에 분류 열, 미계획 뒤에 "부차 경로·예산 밖"(`files_secondary_not_reached`) 열을 더해 행의 합이 대상 수와 맞게 보인다.
+- 분류가 없는 장부의 표는 그대로다.
 
 **파일과 줄.** builder 16은 범위 산출물 0.3에서 `files[]`를 추가한다. `total_lines`는 스냅샷 원문 줄 수이며, 읽을 수 없거나 보류된 파일은 대신 `reason`을 싣는다. 보류 이유는 비밀값 탐지면 `secret_file_withheld`, 비밀정보 분석기가 읽었다고 보이지 않으면 `source_file_not_secret_scanned`다([A117](DECISIONS.md)). `sent_lines`는 기록된 조사 요청에 들어간 줄의 합집합, `reviewed_lines`는 응답이 수락된 조사에 들어간 줄의 합집합이다. `remaining[]`은 수락 범위 밖의 줄과 이유를 원래 줄 번호로 기록한다. `investigation`은 응답 수락, 수락되지 않은 요청, 요청 여부 미확인, 미요청을 구분한다.
 
 모듈 행의 `files_requested`와 `files_accepted`는 각각 요청과 수락에 코드 발췌가 하나 이상 있는 파일을 센다. `files_sent_to_model`은 이 장부에서 `files_requested`와 같다. `bytes_sent`는 범위 산출물에서 크기를 대조할 수 있는 발췌의 합이다. `files_with_completed_review`는 수락된 조사 파일 중 실제 검증 결과에서 후보의 긍정·반대 근거가 된 파일을 센다. 후보가 없어 확인 역할이 모델 호출 없이 끝났다면 0이다. 모든 줄이 수락 범위에 들어갔더라도 줄마다의 해석이나 결함 유무는 측정할 수 없다.
 
-**종합과 공백.** 장부에 모듈 행이 있으면 종합의 코드 분석 줄에 `files_sent_to_model`과 `files_not_sent_to_model`(대상 파일 − 보낸 파일)이 더해지고, 보내지 못한 파일이 있으면 먼저 볼 항목 `review_scope_not_sent`가 생긴다. builder 8에서 부차 파일이 있으면 `primary_modules`·`primary_files`·`primary_files_sent_to_model`·`secondary_files`·`secondary_files_not_reached`가 더해지고, 먼저 볼 항목은 보내지 못한 주요 파일만 세는 `review_primary_not_sent`다. 분석 공백에는 모듈마다 `review_scope_budget_exhausted`·`review_scope_not_planned`·`review_scope_secondary_not_reached`·`review_scope_withheld`·`review_scope_unreadable`·`review_scope_not_sent`(대상 모듈 ID), 범위 산출물을 받지 못했으면 `review_scope_<결과>`(`review.scope`, 사유)가 들어간다.
+- **종합과 공백.** 장부에 모듈 행이 있으면 종합의 코드 분석 줄에 `files_sent_to_model`과 `files_not_sent_to_model`(대상 파일 − 보낸 파일)이 더해지고, 보내지 못한 파일이 있으면 먼저 볼 항목 `review_scope_not_sent`가 생긴다.
+- builder 8에서 부차 파일이 있으면 `primary_modules`·`primary_files`·`primary_files_sent_to_model`·`secondary_files`·`secondary_files_not_reached`가 더해지고, 먼저 볼 항목은 보내지 못한 주요 파일만 세는 `review_primary_not_sent`다.
+- 분석 공백에는 모듈마다 `review_scope_budget_exhausted`·`review_scope_not_planned`·`review_scope_secondary_not_reached`·`review_scope_withheld`·`review_scope_unreadable`·`review_scope_not_sent`(대상 모듈 ID), 범위 산출물을 받지 못했으면 `review_scope_<결과>`(`review.scope`, 사유)가 들어간다.
 
 **검증.** 장부는 builder 6 이상이고 `review.scope` task가 있을 때만 있어야 하며, 있으면 반드시 있어야 한다. 분류는 builder 8 이상에서 모든 행에 함께 있거나 함께 없고, 부차 수는 대상·보낸 파일을 넘지 않는다. 모듈 행의 합, 보낸 파일 이하인 잘림·검증 완료 수, 상한 초과 파일이 있으면 그런 slice가 있을 것, 상태가 행과 task 행에서 다시 계산한 값과 같을 것, `calls_used`가 `review_calls` 수 이상일 것, 호출의 `task_key`가 같은 역할의 계획된 task일 것을 저장 시와 조회 시에 확인한다. 장부는 모듈 ID·task 키·코드·수만 담으므로 코드 미포함 projection에서도 그대로다. 세 형식과 웹 화면은 장부의 같은 수를 보인다.
 
-**비밀값 선별 상태.** builder 6부터 비밀정보 절의 `model_input`에 `screened`(완료된 탐지로 걸렀고 뺀 파일 없음)가 있다. builder 5는 이 경우를 `not_screened`로 읽었다. 비밀값 작업이 실행됐지만 결과를 쓸 수 없어(실패·부분 결과) 미선별로 검토한 실행도 `not_screened`다. 그 결과가 보고한 파일을 뺐어도(`secret_files_withheld`) `withheld`보다 `not_screened`가 앞선다. 나머지 입력은 거르지 않았기 때문이다. Markdown과 웹은 이때 쓸 수 없던 작업과 상태·사유를 적는다(예시 `internal/report/testdata/report-screen-unusable.json`). 이전 worker가 검토를 건너뛴 실행(`secret_screen_failed`)은 그대로 `screen_failed`로 읽는다. 비밀값 분석기가 읽었다고 보이지 않은 파일을 뺀 기록(`files_not_secret_scanned_withheld`, [A117](DECISIONS.md))도 `withheld`로 읽는다. 그 한계가 없던 기록은 읽는 법이 같으므로 생성기 판은 그대로다.
+- **비밀값 선별 상태.** builder 6부터 비밀정보 절의 `model_input`에 `screened`(완료된 탐지로 걸렀고 뺀 파일 없음)가 있다.
+- builder 5는 이 경우를 `not_screened`로 읽었다.
+- 비밀값 작업이 실행됐지만 결과를 쓸 수 없어(실패·부분 결과) 미선별로 검토한 실행도 `not_screened`다.
+  - 그 결과가 보고한 파일을 뺐어도(`secret_files_withheld`) `withheld`보다 `not_screened`가 앞선다.
+  - 나머지 입력은 거르지 않았기 때문이다.
+- Markdown과 웹은 이때 쓸 수 없던 작업과 상태·사유를 적는다(예시 `internal/report/testdata/report-screen-unusable.json`).
+- 이전 worker가 검토를 건너뛴 실행(`secret_screen_failed`)은 그대로 `screen_failed`로 읽는다.
+- 비밀값 분석기가 읽었다고 보이지 않은 파일을 뺀 기록(`files_not_secret_scanned_withheld`, [A117](DECISIONS.md))도 `withheld`로 읽는다.
+- 그 한계가 없던 기록은 읽는 법이 같으므로 생성기 판은 그대로다.
 
-예시는 [`examples/report-slices.json`](../examples/report-slices.json)과 [`examples/report-slices.md`](../examples/report-slices.md)이다. `fixtures/modules/slices/input`을 호출 상한 15로 실행해(작업마다 대본 응답 1회, 모델 호출 없음) 계획한 slot 9개 중 `review.scope`가 6개를 채우고, 그중 3개가 승인되고 3개가 `budget_exhausted`로, 빈 slot 3개가 `no_review_scope`로 끝난 합성 예시다. 이전 생성기가 쓴 같은 예시는 `internal/report/testdata/builder23`·`builder28`~`builder32`에 남아 계속 읽히는지 시험한다. 이 예시와 [`examples/report.md`](../examples/report.md)의 Markdown은 요약 보기이며, 생성 시험은 [`report_slices_example_test.go`](../internal/worker/review/report_slices_example_test.go)다.
+- 예시는 [`examples/report-slices.json`](../examples/report-slices.json)과 [`examples/report-slices.md`](../examples/report-slices.md)이다.
+- `fixtures/modules/slices/input`을 호출 상한 15로 실행해(작업마다 대본 응답 1회, 모델 호출 없음) 계획한 slot 9개 중 `review.scope`가 6개를 채우고, 그중 3개가 승인되고 3개가 `budget_exhausted`로, 빈 slot 3개가 `no_review_scope`로 끝난 합성 예시다.
+- 이전 생성기가 쓴 같은 예시는 `internal/report/testdata/builder23`·`builder28`~`builder32`에 남아 계속 읽히는지 시험한다.
+- 이 예시와 [`examples/report.md`](../examples/report.md)의 Markdown은 요약 보기이며, 생성 시험은 [`report_slices_example_test.go`](../internal/worker/review/report_slices_example_test.go)다.
 
 ### 도구 진단 분류
 
@@ -178,8 +287,30 @@ builder 22부터 분류 slot(`review.triage.tNNN`·`review.verify.tNNN`, [검토
 - 문제 묶음은 발견 `review_tNNN_triage_N`(코드 분석 절)이 되고 그 slot 검증의 판정을 싣는다. 도구 발견은 바뀌지 않으며 묶음의 관찰마다 도구 발견이 그대로 남는다. 두 도구가 함께 든 묶음(`cross_tool`)도 도구 발견은 도구마다 남는다(TC-102).
 - 코드 미포함 내보내기는 `reason`을 생략 문구로 바꾸고 위치·수·코드는 남긴다.
 - 종합의 코드 분석 수에 `diagnostics`(분류 대상 도구 진단)와 `diagnostics_triaged`(그중 모델이 답한 진단, 판단 보류 포함)가 더해진다. builder 23부터 시험·예제 등 배포 코드가 아닌 경로의 진단이 있으면 `diagnostics_not_shipped`(그중 그 경로의 진단)도 더해진다. 도구 진단 접힘의 제목은 `problem`·`harmless`로 판정한 진단과 `unclear`로 판단을 보류한 진단을 따로 센다.
-- builder 24부터 AI 코드 검토 절의 `candidates_not_shipped`와 종합의 같은 이름의 수("시험·예제 등 배포 코드가 아닌 경로만 인용해 검증하지 않은 모델 후보")는 인용한 코드·시험 근거가 모두 배포 코드가 아닌 경로에 있어 검증에 보내지 않은 조사 후보의 수다([모델 검토](REVIEW.md#검토-대상은-배포-코드다)). 보고서는 이 결정을 후보의 기록된 근거에서 다시 정한다(검증이 실패했거나 없어도 같다). 검토 범위에 배포 코드가 없으면(예제만 있는 저장소, 시험만 바꾼 PR) 아무 후보도 가리지 않고 코드 분석 절의 `subject`가 `non_shipped`다. 표지가 근거와 맞지 않는 보고서는 거부한다. 그 후보는 지워지지 않는다. 검증 상태 `unreviewed`와 한계 `candidate_not_shipped`를 가진 발견으로 남고, "예제·시험 입력 등에서 발견한 항목" 접힘(웹·Markdown·HTML)에 제목·위치와 고정 문구("검증하지 않음: 배포 코드가 아닌 경로의 줄만 인용한 조사 후보라 검증 요청에 보내지 않았다")로 나오며 접힘의 요약에 그 수가 붙는다. 조치 항목과 미확정 후보(요약의 `pending_candidates`)로 세지 않고 우선순위에 오르지 않아 `quality_verdict`와 `status`를 바꾸지 않는다(검증 호출이 없을 뿐 후보를 낸 AI 코드 검토가 없는 실행과 같은 판정이다). PR 댓글의 짧은 목록에는 오르지 않는다. 코드 미포함 내보내기는 제목 대신 위치와 같은 고정 문구를 남긴다. `candidates_not_shipped`는 이 발견의 수와 같아야 한다(검증이 확인한다).
-- builder 25부터 해석 가설(`review_interpret_N`) 가운데 가설의 관찰이 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 위치하고 가설이 인용한 코드·시험 근거도 모두 그런 경로에 있는 것은 발견에 한계 `hypothesis_not_shipped`를 갖는다([모델 검토](REVIEW.md#검토-대상은-배포-코드다), [A65](DECISIONS.md)). 이 가설은 검증을 그대로 거치므로 검증 상태는 모델 검증의 결과(`supported`·`inconclusive`·`refuted`·실패하면 `unreviewed`)이고 바뀌지 않는다. 그러나 조치 항목 카드, 요약의 `actionable_findings`·`pending_candidates`·`priorities`와 그에 따른 `quality_verdict`, PR 댓글의 짧은 목록에는 들지 않고 "예제·시험 입력 등에서 발견한 항목" 접힘(웹·Markdown·HTML)에 검증 상태와 함께 실린다. 접힘의 요약에는 그 수가, 행에는 고정 문구("조치 항목 아님: …")가 붙는다. 반증된(`refuted`) 가설은 기존 반증 목록에 있고 `hypotheses_not_shipped`에 세지 않는다. 보고서는 이 결정을 가설의 관찰 위치와 가설 자신의 인용(첫 주장의 근거)에서 다시 정한다. 검증이 더한 근거나 호출자 확장은 결정을 바꾸지 않고, 검증이 성공·불완전·실패·부재 어느 경우든 같다. 검토 범위에 배포 코드가 없으면(`subject: non_shipped`) 아무 가설도 가리지 않는다. 표지가 근거와 맞지 않거나 수가 다르거나 builder 25 이전 보고서에 있으면 거부한다. 코드 분석 절의 `hypotheses_not_shipped`와 종합의 같은 이름의 수("시험·예제 등 배포 코드가 아닌 경로의 도구 진단에 대한 모델 해석 가설")가 그 수다. 조사 후보의 `candidate_not_shipped`와 달리 검증은 하고 결과를 숨기지 않는다. 가설 자신의 관찰과 인용이 모두 그런 경로에 있으면 검증의 지지 근거가 배포 코드여도 조치 항목에서 빠지지만, 그 발견은 예제·시험 경로 목록에 검증 결과와 함께 계속 보이며, 시험 코드의 진단이 배포 코드의 결함을 가리키면 그 배포 코드를 인용하는 발견(조사 후보나 분류 문제 후보)으로 드러나리라고 본다(조사 후보의 결정과 같은 기준이다). 웹 화면(프로젝트 첫 화면, 조치 목록, 요약, 코드 분석 절)은 이 한계와 `candidate_not_shipped`를 그대로 읽고 같은 경로를 다시 추측하지 않는다. 이 한계가 없는 이전 리비전만 화면의 경로 규칙을 쓰고, builder 25 이전·24 이전 리비전에서 이 문자열은 모델 문장일 뿐이어서 검증도 처리도 하지 않는다(Go 판독기와 웹 파서가 같은 규칙으로 그 문자열을 뺀다).
+- builder 24부터 AI 코드 검토 절의 `candidates_not_shipped`와 종합의 같은 이름의 수("시험·예제 등 배포 코드가 아닌 경로만 인용해 검증하지 않은 모델 후보")는 인용한 코드·시험 근거가 모두 배포 코드가 아닌 경로에 있어 검증에 보내지 않은 조사 후보의 수다([모델 검토](REVIEW.md#검토-대상은-배포-코드다)).
+  - 보고서는 이 결정을 후보의 기록된 근거에서 다시 정한다(검증이 실패했거나 없어도 같다).
+  - 검토 범위에 배포 코드가 없으면(예제만 있는 저장소, 시험만 바꾼 PR) 아무 후보도 가리지 않고 코드 분석 절의 `subject`가 `non_shipped`다.
+  - 표지가 근거와 맞지 않는 보고서는 거부한다.
+  - 그 후보는 지워지지 않는다.
+  - 검증 상태 `unreviewed`와 한계 `candidate_not_shipped`를 가진 발견으로 남고, "예제·시험 입력 등에서 발견한 항목" 접힘(웹·Markdown·HTML)에 제목·위치와 고정 문구("검증하지 않음: 배포 코드가 아닌 경로의 줄만 인용한 조사 후보라 검증 요청에 보내지 않았다")로 나오며 접힘의 요약에 그 수가 붙는다.
+  - 조치 항목과 미확정 후보(요약의 `pending_candidates`)로 세지 않고 우선순위에 오르지 않아 `quality_verdict`와 `status`를 바꾸지 않는다(검증 호출이 없을 뿐 후보를 낸 AI 코드 검토가 없는 실행과 같은 판정이다).
+  - PR 댓글의 짧은 목록에는 오르지 않는다.
+  - 코드 미포함 내보내기는 제목 대신 위치와 같은 고정 문구를 남긴다.
+  - `candidates_not_shipped`는 이 발견의 수와 같아야 한다(검증이 확인한다).
+- builder 25부터 해석 가설(`review_interpret_N`) 가운데 가설의 관찰이 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 위치하고 가설이 인용한 코드·시험 근거도 모두 그런 경로에 있는 것은 발견에 한계 `hypothesis_not_shipped`를 갖는다([모델 검토](REVIEW.md#검토-대상은-배포-코드다), [A65](DECISIONS.md)).
+  - 이 가설은 검증을 그대로 거치므로 검증 상태는 모델 검증의 결과(`supported`·`inconclusive`·`refuted`·실패하면 `unreviewed`)이고 바뀌지 않는다.
+  - 그러나 조치 항목 카드, 요약의 `actionable_findings`·`pending_candidates`·`priorities`와 그에 따른 `quality_verdict`, PR 댓글의 짧은 목록에는 들지 않고 "예제·시험 입력 등에서 발견한 항목" 접힘(웹·Markdown·HTML)에 검증 상태와 함께 실린다.
+  - 접힘의 요약에는 그 수가, 행에는 고정 문구("조치 항목 아님: …")가 붙는다.
+  - 반증된(`refuted`) 가설은 기존 반증 목록에 있고 `hypotheses_not_shipped`에 세지 않는다.
+  - 보고서는 이 결정을 가설의 관찰 위치와 가설 자신의 인용(첫 주장의 근거)에서 다시 정한다.
+  - 검증이 더한 근거나 호출자 확장은 결정을 바꾸지 않고, 검증이 성공·불완전·실패·부재 어느 경우든 같다.
+  - 검토 범위에 배포 코드가 없으면(`subject: non_shipped`) 아무 가설도 가리지 않는다.
+  - 표지가 근거와 맞지 않거나 수가 다르거나 builder 25 이전 보고서에 있으면 거부한다.
+  - 코드 분석 절의 `hypotheses_not_shipped`와 종합의 같은 이름의 수("시험·예제 등 배포 코드가 아닌 경로의 도구 진단에 대한 모델 해석 가설")가 그 수다.
+  - 조사 후보의 `candidate_not_shipped`와 달리 검증은 하고 결과를 숨기지 않는다.
+  - 가설 자신의 관찰과 인용이 모두 그런 경로에 있으면 검증의 지지 근거가 배포 코드여도 조치 항목에서 빠지지만, 그 발견은 예제·시험 경로 목록에 검증 결과와 함께 계속 보이며, 시험 코드의 진단이 배포 코드의 결함을 가리키면 그 배포 코드를 인용하는 발견(조사 후보나 분류 문제 후보)으로 드러나리라고 본다(조사 후보의 결정과 같은 기준이다).
+  - 웹 화면(프로젝트 첫 화면, 조치 목록, 요약, 코드 분석 절)은 이 한계와 `candidate_not_shipped`를 그대로 읽고 같은 경로를 다시 추측하지 않는다.
+  - 이 한계가 없는 이전 리비전만 화면의 경로 규칙을 쓰고, builder 25 이전·24 이전 리비전에서 이 문자열은 모델 문장일 뿐이어서 검증도 처리도 하지 않는다(Go 판독기와 웹 파서가 같은 규칙으로 그 문자열을 뺀다).
 - builder 23부터 도구 진단 접힘과 그 분류 결과별 구간(확인이 필요한 진단·반증된 진단·무해하다고 판단한 진단·분류하지 않은 진단)은 배포 코드가 아닌 경로의 진단이 하나라도 있으면 "경로별: 시험·예제 등 배포 코드가 아닌 경로 N건, 배포 코드 M건" 한 줄을 보인다. 수는 관찰의 `path_class`(배포 코드가 아닌 경로의 종류. 위치가 있고 배포 코드가 아닐 때만 있다)에서 센다. 분류하지 않은 진단 구간에도 같은 줄이 있어 호출 상한에 밀린 진단이 어느 경로의 것인지 보인다. 웹·Markdown·HTML이 같은 값을 읽고 builder 22 이전 리비전에는 이 줄이 없다.
 
 ### 단서 후속 조사
@@ -247,7 +378,13 @@ builder 7부터 환경 절은 `deps.*` task마다 한 행(`environment.dependenc
 - 종합의 환경 절 수에 `dependencies`(의존성 task 수)와 `dependencies_prepared`(성공한 task 수)가 더해진다. 의존성 task가 없으면 두 수는 없다.
 - 공백(`gaps`, 절 `environment`):
   - `dependencies_not_prepared`: 성공하지 않은 의존성 task. 받을 것이 없어 건너뛴 task는 넣지 않는다. `subject`는 task key, `detail`은 사유다.
-  - `dependencies_not_fetched`: 그 생태계의 의존성 task가 없는데(의존성 받기가 꺼져 있었다) 분석기가 의존성을 풀지 못했다. 분석기 task가 `dependency_unavailable`이나 `go_modules_not_cached`(받기를 끈 노드의 Go 모듈 캐시에 없는 모듈, [분석기](ANALYZERS.md#받기를-끈-노드의-없는-모듈))로 끝났거나(`detail`은 그 사유), Python 타입 검사기가 성공했지만 coverage에 `import_unresolved` 단위와 `third_party_packages_not_installed`가 있다(`detail` `imports_unresolved`). `subject`는 분석기 task key다. `go_modules_not_cached` task는 실패가 아니라 미지원이므로 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 세고, 성공하지 않은 필수 task가 이런 미지원뿐이면 그 줄의 색이 실패에서 주의로 바뀐다(`render_reading.go`, 실패가 하나라도 있으면 실패 색이다). 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다. Python 조건은 아직 출시하지 않은 builder 7 안에서 더했으므로 builder 버전은 그대로다.
+  - `dependencies_not_fetched`: 그 생태계의 의존성 task가 없는데(의존성 받기가 꺼져 있었다) 분석기가 의존성을 풀지 못했다.
+    - 분석기 task가 `dependency_unavailable`이나 `go_modules_not_cached`(받기를 끈 노드의 Go 모듈 캐시에 없는 모듈, [분석기](ANALYZERS.md#받기를-끈-노드의-없는-모듈))로 끝났다(`detail`은 그 사유).
+    - 또는 Python 타입 검사기가 성공했지만 coverage에 `import_unresolved` 단위와 `third_party_packages_not_installed`가 있다(`detail` `imports_unresolved`).
+    - `subject`는 분석기 task key다.
+    - `go_modules_not_cached` task는 실패가 아니라 미지원이므로 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 세고, 성공하지 않은 필수 task가 이런 미지원뿐이면 그 줄의 색이 실패에서 주의로 바뀐다(`render_reading.go`, 실패가 하나라도 있으면 실패 색이다).
+    - 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다.
+    - Python 조건은 아직 출시하지 않은 builder 7 안에서 더했으므로 builder 버전은 그대로다.
   - `dependency_versions_not_pinned`: lockfile이 버전을 고정하지 않아 받는 도구가 버전을 골랐다. 받은 것이 있는 기록(`prepared`·`partial`)에만 단다. 받기 전에 건너뛴 기록은 `pinned`가 false여도 달지 않는다.
 - 판정 규칙은 바뀌지 않는다. 의존성 task는 필수가 아니므로 실패해도 그것만으로 보고서가 `partial`이 되지 않는다. 의존성이 없어 분석기가 실패하면 그 분석기 task가 판정에 반영된다.
 - Markdown·HTML은 환경 절에 모듈·받는 도구·결과·받은 수·사유·한계 표를 보인다.
@@ -267,11 +404,31 @@ builder 9부터 pull request run([pull request 분석](GITHUB.md#pull-request-�
 
 builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적는다([PR 변경 내용](REVIEW.md#pr-변경-내용), [A109](DECISIONS.md)). 수락한 검토 기록의 `change_context`에서만 만든다.
 
-- 노드가 diff의 일부를 남기지 못하면(`change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`) 그 코드도 `limitations`에 든다. 지운 줄을 싣지 않은 파일이 있으면 이유마다 `removed_lines_withheld:<이유>`(`file_deleted`·`not_in_snapshot`·`secret_file`·`not_secret_scanned`·`not_source`·`base_secret`·`base_not_scanned`·`repository_settings`·`credential_pattern`·`high_entropy`)가, 지운 줄을 실었으면 `removed_lines_pattern_screened`가, 그 줄을 노드의 비밀정보 분석기가 merge base 쪽에서 검사했으면 `removed_lines_secret_scanned`도 든다.
-- `base_scan`(선택)은 기록의 `change_context.base_scan`이다([A116](DECISIONS.md)). 지운 줄을 보낼 수 있던 파일 수 `files`와 그 merge base 쪽 내용을 gitleaks가 검사한 결과(`clean`, 비밀값을 찾은 `flagged`와 탐지 수 `findings`, 검사하지 못한 `not_scanned`와 이유 `not_scanned_reasons`), `analyzer`다. 찾은 것은 head의 발견이 아니라 이 변경 범위의 제약으로만 적고 찾은 파일은 앞 20개의 base 경로와 규칙 ID(`flagged_files`)만 싣고 값과 줄은 싣지 않는다. 저장소 이력에 남은 자격증명을 교체할지 사람이 판단할 수 있게 하기 위해서다. `removed_lines_secret_scanned`는 지운 줄을 보낸 모든 기록이 가질 때만 든다(이전 노드의 기록이 섞이면 빠진다). 검사하지 못한 이유는 문구로 적는다. 세 렌더러와 웹이 변경 범위 문단에 수와 이유를 적는다. 검사 기록이 없는 이전 기록에서 만든 보고서에는 없다(생성기는 33 그대로다).
+- 노드가 diff의 일부를 남기지 못하면(`change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`) 그 코드도 `limitations`에 든다.
+  - 지운 줄을 싣지 않은 파일이 있으면 이유마다 `removed_lines_withheld:<이유>`(`file_deleted`·`not_in_snapshot`·`secret_file`·`not_secret_scanned`·`not_source`·`base_secret`·`base_not_scanned`·`repository_settings`·`credential_pattern`·`high_entropy`)가 든다.
+  - 지운 줄을 실었으면 `removed_lines_pattern_screened`가 든다.
+  - 그 줄을 노드의 비밀정보 분석기가 merge base 쪽에서 검사했으면 `removed_lines_secret_scanned`도 든다.
+- `base_scan`(선택)은 기록의 `change_context.base_scan`이다([A116](DECISIONS.md)).
+  - 지운 줄을 보낼 수 있던 파일 수 `files`와 그 merge base 쪽 내용을 gitleaks가 검사한 결과(`clean`, 비밀값을 찾은 `flagged`와 탐지 수 `findings`, 검사하지 못한 `not_scanned`와 이유 `not_scanned_reasons`), `analyzer`다.
+  - 찾은 것은 head의 발견이 아니라 이 변경 범위의 제약으로만 적고 찾은 파일은 앞 20개의 base 경로와 규칙 ID(`flagged_files`)만 싣고 값과 줄은 싣지 않는다.
+  - 저장소 이력에 남은 자격증명을 교체할지 사람이 판단할 수 있게 하기 위해서다.
+  - `removed_lines_secret_scanned`는 지운 줄을 보낸 모든 기록이 가질 때만 든다(이전 노드의 기록이 섞이면 빠진다).
+  - 검사하지 못한 이유는 문구로 적는다.
+  - 세 렌더러와 웹이 변경 범위 문단에 수와 이유를 적는다.
+  - 검사 기록이 없는 이전 기록에서 만든 보고서에는 없다(생성기는 33 그대로다).
 - `state`: `computed`(노드가 merge base부터 계산), `unavailable`(`unavailable`이 이유), `not_recorded`(변경 내용을 계산하지 않는 노드이거나 검토 요청이 없음).
 - `computed`이면 `merge_base`, `diff_sha256`, `files_changed`·`lines_added`·`lines_removed`, 요청이 실은 가장 작은 단계 `level`(`full`·`map`·`files`·`counts`·`none`)과 가장 많이 실은 파일 수 `files_listed`, 제목·설명 상태 `description`(`sent`·`truncated`·`withheld`·`none`), 실은 지운 줄 블록 수 `removed_blocks`. `limitations`는 기록의 변경 내용 제약(정렬)이다.
-- 발견마다 `change_relation`이 있다. `on_changed_lines`(`changed_lines` 범위이거나 PR이 지운 줄을 인용), `in_changed_file`(`changed_file`·`changed_file_other_lines`), `outside_change`(`elsewhere`). 위치에서 플랫폼이 정하며 모델의 서술은 쓰지 않는다. 지운 줄을 인용한 발견은 현재 줄이 바뀌지 않았어도 변경 줄의 발견이고 `items`에 든다. 합친 발견(`merged_findings[]`)은 자기 근거 위치로 정한 `change_relation`을 따로 갖는다. 남는 발견의 관계와 PR 절의 범위·위치(`items`)는 자신과 합친 발견 중 변경에 가장 가까운 것(`on_changed_lines` > `in_changed_file` > `outside_change`)이고, 합친 발견이 정했으면 `change_relation_from`이 그 발견 ID다. Markdown·HTML·웹은 관계 뒤에 "합친 결과 ID의 근거 위치에서"를, 합친 결과 펼침에 그 결과의 관계를 보인다. 결과 댓글의 순서와 위치는 PR 절의 `items`를 따른다. 줄 댓글의 자리는 남는 발견 자신의 첫 위치이므로, 그 위치가 diff 밖이면 결과 댓글에서 변경 줄의 발견으로 올라도 줄 댓글 행은 "변경 밖"으로 센다.
+- 발견마다 `change_relation`이 있다.
+  - `on_changed_lines`(`changed_lines` 범위이거나 PR이 지운 줄을 인용)
+  - `in_changed_file`(`changed_file`·`changed_file_other_lines`)
+  - `outside_change`(`elsewhere`)
+  - 위치에서 플랫폼이 정하며 모델의 서술은 쓰지 않는다.
+  - 지운 줄을 인용한 발견은 현재 줄이 바뀌지 않았어도 변경 줄의 발견이고 `items`에 든다.
+  - 합친 발견(`merged_findings[]`)은 자기 근거 위치로 정한 `change_relation`을 따로 갖는다.
+  - 남는 발견의 관계와 PR 절의 범위·위치(`items`)는 자신과 합친 발견 중 변경에 가장 가까운 것(`on_changed_lines` > `in_changed_file` > `outside_change`)이고, 합친 발견이 정했으면 `change_relation_from`이 그 발견 ID다.
+  - Markdown·HTML·웹은 관계 뒤에 "합친 결과 ID의 근거 위치에서"를, 합친 결과 펼침에 그 결과의 관계를 보인다.
+  - 결과 댓글의 순서와 위치는 PR 절의 `items`를 따른다.
+  - 줄 댓글의 자리는 남는 발견 자신의 첫 위치이므로, 그 위치가 diff 밖이면 결과 댓글에서 변경 줄의 발견으로 올라도 줄 댓글 행은 "변경 밖"으로 센다.
 - 지운 줄 근거는 `kind: removed`이고 위치·blob·발췌가 없으며 `removed`(merge base 쪽 경로·줄과 diff digest)를 갖는다. 스냅샷 위치(`locations`)에 넣지 않는다. 지운 줄을 인용한 발견은 [합치기](#같은-결함의-검토-결과-합치기)에 참여하지 않는다.
 - 종합 절의 PR 문단 뒤에 변경 범위 문장과 제약이 붙는다. Markdown·HTML·웹은 발견 상세에 변경과의 관계를 보인다. PR 설명 원문은 보고서에 싣지 않는다.
 - 읽을 때는 구조만 본다. 관계가 위치 규칙과 맞는지는 생성할 때만 바꿔 시험하는 규칙(`rules.changeRelation`)으로 확인한다(A107). builder 32 리비전은 `testdata/builder32`의 고정 출력대로 열린다.
@@ -287,7 +444,14 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 - 문서 탐색은 유효 범위 전체를 기록하므로, 설정이 제외한 문서는 문서 절 `items[]`에서 `selected` 대신 `status: excluded`·`reason: repository_settings`로 보인다. 검토는 그 문서를 읽지 않았다.
 - 걸러 낸 관찰은 `observations`·발견·집계·SARIF에 없다. 제외 파일은 머리 수 `tool_processed_files`에서 빠지거나(처리 경로가 없으면 미상) 한계 `repository_settings_excluded_files:<n>`으로 남는다. 끈 규칙은 `repository_settings_rules_disabled`, 거절은 `repository_settings_rejected`, PR base를 읽지 못함은 `repository_settings_unavailable`이다.
 - 도구별 행(`coverage.tools[].processed_files`·`processed_paths`)은 도구가 실제로 읽은 파일을 그대로 세므로 제외 파일도 들어 있다. "분석한 파일" 머리 수만 제외 파일을 뺀다. PR 실행에서 제외 파일의 지운 줄은 모델에 보내지 않는다. 제외 파일은 검토의 초점 파일이 되지 않으므로 보통은 보류 이유도 남지 않고, 지운 줄 검사에 이르면 이유는 `repository_settings`다. 그 파일의 merge base 쪽 내용은 설정과 관계없이 비밀정보 분석기가 검사한다([A116](DECISIONS.md)).
-- 생성기는 기록을 스냅샷 manifest의 `.codeye.yml` 항목(브랜치·로컬 run의 상태와 digest, PR run의 head digest와 `pull_request_change`)과 대조하고 맞지 않으면 결과 manifest를 거절한다. `absent`는 항목이 없을 때만, `applied`·`ignored_by_project`는 그 항목의 digest로만 맞고, `pull_request_change`는 두 digest로 정해지는 값이어야 하며, 워커가 적은 제외 파일 수가 다시 센 수와 같아야 한다. 비교·추세에서 비밀정보 분석기의 발견은 설정의 영향을 받지 않는다(제외 경로에서 새로 생긴 키는 이유 없는 `new`, 사라진 키는 `resolved_observed`). 새 제외로 사라진 발견은 해결로 세지 않고 추세의 해결 수에도 들지 않는다. 발견 fingerprint는 설정과 관계없이 같다.
+- 생성기는 기록을 스냅샷 manifest의 `.codeye.yml` 항목(브랜치·로컬 run의 상태와 digest, PR run의 head digest와 `pull_request_change`)과 대조하고 맞지 않으면 결과 manifest를 거절한다.
+  - `absent`는 항목이 없을 때만 맞는다.
+  - `applied`·`ignored_by_project`는 그 항목의 digest로만 맞는다.
+  - `pull_request_change`는 두 digest로 정해지는 값이어야 한다.
+  - 워커가 적은 제외 파일 수가 다시 센 수와 같아야 한다.
+- 비교·추세에서 비밀정보 분석기의 발견은 설정의 영향을 받지 않는다(제외 경로에서 새로 생긴 키는 이유 없는 `new`, 사라진 키는 `resolved_observed`).
+- 새 제외로 사라진 발견은 해결로 세지 않고 추세의 해결 수에도 들지 않는다.
+- 발견 fingerprint는 설정과 관계없이 같다.
 - 개요에는 파일이 있었거나 PR이 파일을 바꿀 때 `repository_settings` 줄(제외 파일·패턴·끈 규칙·뺀 진단·거절 항목 수)과 주의 항목이 있다. 제외 파일 수와 뺀 진단 수, base를 읽지 못함은 첫 화면의 범위 문장에, PR이 파일을 바꿈은 알림에 나온다. Markdown·HTML은 종합 바로 뒤에 "저장소 설정" 절을, 웹은 종합 화면에 같은 내용을 보인다.
 - 기록이 스냅샷(제외 파일 수)이나 run(PR 여부·base SHA)과 맞지 않으면 result manifest를 `repository_settings_mismatch`로 거절한다.
 
@@ -314,7 +478,15 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 ### AI 검토 상태
 
-`coverage.ai_review.status`는 필수 검토 task가 실제로 수락됐는지를 나타낸다. task 행이 성공하고 등록된 decoder가 그 결과 바이트를 수락해야 수락으로 센다. task가 성공해도 결과를 수락하지 못하면 미수행이다. 예외는 일부 후보만 판정한 verify다(생성기 21부터, A59). verify task가 판정하지 못한 후보 때문에만 실패했고(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice) 그 수락 기록이 계보 검사를 통과하면 결과는 `accepted_incomplete`이고 수락으로 센다. 그 판정은 발견에 실리고 판정하지 못한 후보만 사유와 함께 `unreviewed`다. task는 실패로 남으므로 보고서는 `partial`이고, 한계 `review_verification_incomplete`와 분석 공백 `role_accepted_incomplete`(절 `code_review`)가 남는다. 생성기 20 이하의 보고서가 `accepted_incomplete`를 가지거나 그 결과와 한계가 어긋나면 검증 실패다. 모듈별 장부의 검증 완료 파일 수는 이 미완 verify를 완료로 세지 않는다.
+- `coverage.ai_review.status`는 필수 검토 task가 실제로 수락됐는지를 나타낸다.
+  - task 행이 성공하고 등록된 decoder가 그 결과 바이트를 수락해야 수락으로 센다.
+  - task가 성공해도 결과를 수락하지 못하면 미수행이다.
+- 예외는 일부 후보만 판정한 verify다(생성기 21부터, A59).
+  - verify task가 판정하지 못한 후보 때문에만 실패했고(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice) 그 수락 기록이 계보 검사를 통과하면 결과는 `accepted_incomplete`이고 수락으로 센다.
+  - 그 판정은 발견에 실리고 판정하지 못한 후보만 사유와 함께 `unreviewed`다.
+  - task는 실패로 남으므로 보고서는 `partial`이고, 한계 `review_verification_incomplete`와 분석 공백 `role_accepted_incomplete`(절 `code_review`)가 남는다.
+  - 생성기 20 이하의 보고서가 `accepted_incomplete`를 가지거나 그 결과와 한계가 어긋나면 검증 실패다.
+  - 모듈별 장부의 검증 완료 파일 수는 이 미완 verify를 완료로 세지 않는다.
 
 | 상태 | 뜻 |
 |---|---|
@@ -325,9 +497,28 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.
 
-`coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다. 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다. 공급자가 출력 상한에서 멈춘 호출은 선언한 상한을 `output_cap`에 싣고 호출 줄에 "출력 상한 N 소진"을 보이며(상한을 선언하지 않은 호출은 OpenCode가 보낸 값을 확실히 알 수 없어 둘 다 없다), 보고서 한계에 `model_output_cap_reached`가 남는다(검증은 결과가 `model_output_incomplete`인 호출에만 이 필드를 받는다). 웹 화면의 호출 목록은 아직 effort를 보이지 않는다. 보고서 검증은 schema와 같은 effort 값만 받는다. 클라이언트가 답 뒤의 글을 버리거나 끝 닫는 괄호를 바꿔 읽은 호출([출력 검사](REVIEW.md#출력-검사))은 `output_recovered`(`output_trailing_text_dropped`, `output_closers_repaired`)를 싣고, `code_review.recovered_calls`가 그런 수락 호출의 수를 `accepted_calls`와 따로 센다(`accepted_calls`에도 든다). 둘 다 해당 호출이 없으면 필드가 없어 그 입력의 보고서는 이전과 같다. Markdown 개요 줄이 수를 말하고 한계 `review_output_degraded`가 함께 남는다. effort를 더할 때 생성기 버전은 그대로였다(26). 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다. 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다. 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다. 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
+- `coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다.
+- 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
+- Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다.
+- 공급자가 출력 상한에서 멈춘 호출은 선언한 상한을 `output_cap`에 싣고 호출 줄에 "출력 상한 N 소진"을 보인다(상한을 선언하지 않은 호출은 OpenCode가 보낸 값을 확실히 알 수 없어 둘 다 없다).
+- 보고서 한계에 `model_output_cap_reached`가 남는다(검증은 결과가 `model_output_incomplete`인 호출에만 이 필드를 받는다).
+- 웹 화면의 호출 목록은 아직 effort를 보이지 않는다.
+- 보고서 검증은 schema와 같은 effort 값만 받는다.
+- 클라이언트가 답 뒤의 글을 버리거나 끝 닫는 괄호를 바꿔 읽은 호출([출력 검사](REVIEW.md#출력-검사))은 `output_recovered`(`output_trailing_text_dropped`, `output_closers_repaired`)를 싣고, `code_review.recovered_calls`가 그런 수락 호출의 수를 `accepted_calls`와 따로 센다(`accepted_calls`에도 든다).
+- 둘 다 해당 호출이 없으면 필드가 없어 그 입력의 보고서는 이전과 같다.
+- Markdown 개요 줄이 수를 말하고 한계 `review_output_degraded`가 함께 남는다.
+- effort를 더할 때 생성기 버전은 그대로였다(26).
+- 이전 생성기는 `effort`가 있는 기록을 받지 않았으므로 같은 입력이 다른 보고서가 되는 일이 없고, 이 필드가 없는 입력의 보고서는 바이트까지 같다.
+- 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다.
+- 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다.
+- 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
 
-생성기 30부터 단계 연결 검사로 제외한 검토 기록(`review_lineage_mismatch:<task>`)도 호출은 남긴다. 그 기록의 호출은 그 task의 `task_key`로 기록에 적힌 결과 그대로 `coverage.review_calls`에 오르고, 직접 읽기 수(`code_review.exploration`), 요청 바이트(`code_review.request_bytes`, 장부의 `request_bytes_sent`)와 장부의 호출 수에 든다. 후보·판정·근거는 이전처럼 쓰지 않고, 모델에 보낸 파일 수(`llm_exposed_files`)는 모름(null)으로 남는다. 모델 요청은 했고 비용이 들었으므로 기록에 남은 호출을 보고서에서 빼지 않는다. 그 전 생성기는 이런 기록의 호출을 목록에서 뺐다(계약 대조 task만 남겼다). 저장된 리비전은 그대로 읽히고 그려진다(A102).
+- 생성기 30부터 단계 연결 검사로 제외한 검토 기록(`review_lineage_mismatch:<task>`)도 호출은 남긴다.
+- 그 기록의 호출은 그 task의 `task_key`로 기록에 적힌 결과 그대로 `coverage.review_calls`에 오르고, 직접 읽기 수(`code_review.exploration`), 요청 바이트(`code_review.request_bytes`, 장부의 `request_bytes_sent`)와 장부의 호출 수에 든다.
+- 후보·판정·근거는 이전처럼 쓰지 않고, 모델에 보낸 파일 수(`llm_exposed_files`)는 모름(null)으로 남는다.
+- 모델 요청은 했고 비용이 들었으므로 기록에 남은 호출을 보고서에서 빼지 않는다.
+- 그 전 생성기는 이런 기록의 호출을 목록에서 뺐다(계약 대조 task만 남겼다).
+- 저장된 리비전은 그대로 읽히고 그려진다(A102).
 
 생성기 14부터 HTTP 경로 보충 선택을 호출했으면 문서 역할의 호출 내역에 `purpose=workflow_selection`을 표시한다. 상세의 모델 호출 기록과 전체 호출 수에 포함한다. 보충 응답이 실패해도 먼저 수락한 문서 응답을 보존한다.
 
@@ -364,7 +555,11 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `ai_review`, `review_calls` | [AI 검토 상태](#ai-검토-상태) |
 | `tools` | 분석기 task마다 한 행 |
 
-도구 행은 task key, 분석기 ID, 도구 버전, exit class, 부분 파싱 여부, 범위·처리·제외·미목록 파일 수, 패키지 상태별 수, stderr 실패·분석기 오류 수, 행별 한계를 담는다. Markdown·HTML의 도구 표는 단위 상태(패키지 상태별 수, "분석 완료, 진단 있음: 2"처럼 문구와 수)와 한계를 문구로 보이고, 분석 종류별 절의 정적 분석·구조 지표 행과 웹 화면의 같은 행은 이 둘을 **범위 단위와 한계** 접힘에 문구와 코드로 모은다(행의 사유와 같은 한계, 그 행의 줄에 이미 쓴 `format_input_limit`·`functions_measured`·제외 디렉터리 수·`no_file_reached_clone_thresholds`는 빼서 두 번 말하지 않는다). 처리 경로(`processed_paths`)는 성공·수락된 task의 경로만 싣고, 비교가 사라진 발견의 위치를 다시 검사했는지 판단할 때 쓴다. 규칙 문맥(`rule_context`: 규칙 팩·버전·선택·저장소 설정 처리·소스 안 억제 처리)의 정의와 분석기별 값은 [분석기](ANALYZERS.md)에 있다.
+- 도구 행은 task key, 분석기 ID, 도구 버전, exit class, 부분 파싱 여부, 범위·처리·제외·미목록 파일 수, 패키지 상태별 수, stderr 실패·분석기 오류 수, 행별 한계를 담는다.
+- Markdown·HTML의 도구 표는 단위 상태(패키지 상태별 수, "분석 완료, 진단 있음: 2"처럼 문구와 수)와 한계를 문구로 보인다.
+- 분석 종류별 절의 정적 분석·구조 지표 행과 웹 화면의 같은 행은 이 둘을 **범위 단위와 한계** 접힘에 문구와 코드로 모은다(행의 사유와 같은 한계, 그 행의 줄에 이미 쓴 `format_input_limit`·`functions_measured`·제외 디렉터리 수·`no_file_reached_clone_thresholds`는 빼서 두 번 말하지 않는다).
+- 처리 경로(`processed_paths`)는 성공·수락된 task의 경로만 싣고, 비교가 사라진 발견의 위치를 다시 검사했는지 판단할 때 쓴다.
+- 규칙 문맥(`rule_context`: 규칙 팩·버전·선택·저장소 설정 처리·소스 안 억제 처리)의 정의와 분석기별 값은 [분석기](ANALYZERS.md)에 있다.
 
 ### 테스트 결과
 
@@ -380,9 +575,29 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 ### 한계 코드
 
-`limitations`와 `notes`는 코드만 저장한다. 사유·한계·도구 행의 단위 코드의 한국어 문구는 하나의 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)에 있고, Go 렌더러(Markdown·HTML)와 웹 화면이 같은 파일을 읽는다([A72](DECISIONS.md)). 목록은 `reasons`(작업 사유·한계), `model_reasons`(`reasons` 뒤에 찾는 AI 검토 역할 수준의 사유), `units`(도구 행의 단위 카운터 키, 문구가 없으면 `reasons`의 문구), `upstream`(`upstream_<역할>_<상태>`처럼 부분으로 만든 코드)을 담는다. 분석기·검토가 낼 수 있는 코드에 문구가 없으면 시험이 실패한다([TC-329](TESTING.md)). 문구가 없는 코드는 여전히 그대로 보인다. 웹 화면(실행 화면과 보고서)은 일부 코드의 문구 뒤에 사용자가 어디서 조치하는지 알리는 웹 전용 힌트(`stages.reasonHints`)를 " — "로 붙이고, 내보내기는 붙이지 않는다. 코드 뒤에 `:` 상세가 오면 문구 뒤 괄호에 붙는다(`static_analysis_gap:go` → "… (go)", Go와 웹이 같다). 발견 항목의 한계에 든 코드도 같은 문구로 보이고 저장된 문장은 그대로 보인다. 문구는 일어난 일을 먼저 쓰고 뜻을 괄호로 붙이며(예: "(범위 공백, 결함 아님)", "(미지원, 0건 통과 아님)"), 실패·미지원·미실행·미검토를 성공처럼 쓰지 않는다. Markdown은 문구 뒤에 코드를 코드 범위로, HTML과 웹은 문구에 코드를 `title`로 붙이고(웹의 접힌 목록은 작은 코드도 함께) 보인다. 표시만 바뀌고 저장 본문은 같으므로 builder 버전을 올리지 않으며, 렌더링은 요청 시점에 하므로 이미 게시된 리비전에도 새 문구가 적용된다. 문구는 명사형("~함·~않음 (뜻)") 한 말투로 쓴다. 두 맥락에서 뜻이 달랐던 코드(`workspace_drift`, `snapshot_integrity_failed`, `lockfile_outdated`, `manifest_invalid`, `dependency_unavailable`)는 어느 맥락에서나 맞는 중립 문구다. 화면 안내(명령형)는 목록에 넣지 않고 웹 전용 힌트로 둔다. 설정 키(`agent.dependencies.go_proxy` 등)는 내보내기 독자에게도 도움이 되므로 문구에 남긴다. Go 패키지 그래프의 한계(`graph.limit.*`)와 검토 장부의 줄 사유(`ledger.line_reason.*`)는 해당 절에서만 나오므로 각자의 문구 맵을 쓴다.
+- `limitations`와 `notes`는 코드만 저장한다.
+- 사유·한계·도구 행의 단위 코드의 한국어 문구는 하나의 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)에 있고, Go 렌더러(Markdown·HTML)와 웹 화면이 같은 파일을 읽는다([A72](DECISIONS.md)).
+- 목록은 `reasons`(작업 사유·한계), `model_reasons`(`reasons` 뒤에 찾는 AI 검토 역할 수준의 사유), `units`(도구 행의 단위 카운터 키, 문구가 없으면 `reasons`의 문구), `upstream`(`upstream_<역할>_<상태>`처럼 부분으로 만든 코드)을 담는다.
+- 분석기·검토가 낼 수 있는 코드에 문구가 없으면 시험이 실패한다([TC-329](TESTING.md)).
+- 문구가 없는 코드는 여전히 그대로 보인다.
+- 웹 화면(실행 화면과 보고서)은 일부 코드의 문구 뒤에 사용자가 어디서 조치하는지 알리는 웹 전용 힌트(`stages.reasonHints`)를 " — "로 붙이고, 내보내기는 붙이지 않는다.
+- 코드 뒤에 `:` 상세가 오면 문구 뒤 괄호에 붙는다(`static_analysis_gap:go` → "… (go)", Go와 웹이 같다).
+- 발견 항목의 한계에 든 코드도 같은 문구로 보이고 저장된 문장은 그대로 보인다.
+- 문구는 일어난 일을 먼저 쓰고 뜻을 괄호로 붙이며(예: "(범위 공백, 결함 아님)", "(미지원, 0건 통과 아님)"), 실패·미지원·미실행·미검토를 성공처럼 쓰지 않는다.
+- Markdown은 문구 뒤에 코드를 코드 범위로, HTML과 웹은 문구에 코드를 `title`로 붙이고(웹의 접힌 목록은 작은 코드도 함께) 보인다.
+- 표시만 바뀌고 저장 본문은 같으므로 builder 버전을 올리지 않으며, 렌더링은 요청 시점에 하므로 이미 게시된 리비전에도 새 문구가 적용된다.
+- 문구는 명사형("~함·~않음 (뜻)") 한 말투로 쓴다.
+- 두 맥락에서 뜻이 달랐던 코드(`workspace_drift`, `snapshot_integrity_failed`, `lockfile_outdated`, `manifest_invalid`, `dependency_unavailable`)는 어느 맥락에서나 맞는 중립 문구다.
+- 화면 안내(명령형)는 목록에 넣지 않고 웹 전용 힌트로 둔다.
+- 설정 키(`agent.dependencies.go_proxy` 등)는 내보내기 독자에게도 도움이 되므로 문구에 남긴다.
+- Go 패키지 그래프의 한계(`graph.limit.*`)와 검토 장부의 줄 사유(`ledger.line_reason.*`)는 해당 절에서만 나오므로 각자의 문구 맵을 쓴다.
 
-**빠짐을 막는 시험.** Go 시험([TC-329](TESTING.md))이 `internal/worker`·`internal/domain`·`internal/report`의 비테스트 소스를 AST로 읽어, 사유·한계·카운터 키가 선언되는 자리(`Reason`·`Lim`·`Unit`·`Package`·`TU` 등으로 시작하는 상수, `Reason`·`Limitations` 필드, 한계 목록에 대한 대입·append·보조 함수 호출, 사유를 받는 호출, `Units`·`Packages`의 키)에서 코드를 모은다. 각 코드는 문구가 있거나 이유를 적은 제외 목록에 있어야 하고, 쓰이지 않는 제외 항목도 실패한다. 제외 목록에는 보고서 독자에게 문구 없이 나올 수 없다고 코드에서 확인한 것(내부 처리기 오류, 호출 기록의 `output_errors`에만 남는 코드, `PublicLimitations`가 거르는 탐색 기록, 어느 분석기도 내지 않는 상수, 단위 이름 같은 명사)만 둔다. 이 시험이 보지 못하는 것은 부분으로 만든 코드(`upstream_*`는 틀로 처리), 보조 함수가 돌려주는 리터럴, 변수를 거친 값이다. 그래서 저장된 예시 보고서와 관찰 문서(`examples/report*.json`, `observations-*.json`)의 한계·사유·단위에도 문구가 있어야 한다. 웹은 같은 파일을 가져오는지, 맵이 사본이 아닌지, 같은 저장 예시를 읽는지 시험한다.
+- **빠짐을 막는 시험.** Go 시험([TC-329](TESTING.md))이 `internal/worker`·`internal/domain`·`internal/report`의 비테스트 소스를 AST로 읽어, 사유·한계·카운터 키가 선언되는 자리(`Reason`·`Lim`·`Unit`·`Package`·`TU` 등으로 시작하는 상수, `Reason`·`Limitations` 필드, 한계 목록에 대한 대입·append·보조 함수 호출, 사유를 받는 호출, `Units`·`Packages`의 키)에서 코드를 모은다.
+- 각 코드는 문구가 있거나 이유를 적은 제외 목록에 있어야 하고, 쓰이지 않는 제외 항목도 실패한다.
+- 제외 목록에는 보고서 독자에게 문구 없이 나올 수 없다고 코드에서 확인한 것(내부 처리기 오류, 호출 기록의 `output_errors`에만 남는 코드, `PublicLimitations`가 거르는 탐색 기록, 어느 분석기도 내지 않는 상수, 단위 이름 같은 명사)만 둔다.
+- 이 시험이 보지 못하는 것은 부분으로 만든 코드(`upstream_*`는 틀로 처리), 보조 함수가 돌려주는 리터럴, 변수를 거친 값이다.
+- 그래서 저장된 예시 보고서와 관찰 문서(`examples/report*.json`, `observations-*.json`)의 한계·사유·단위에도 문구가 있어야 한다.
+- 웹은 같은 파일을 가져오는지, 맵이 사본이 아닌지, 같은 저장 예시를 읽는지 시험한다.
 
 주요 보고서 수준 코드는 다음과 같다. 분석기·검토 단계가 더하는 코드는 해당 문서에 있다.
 
@@ -421,11 +636,79 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 ### 근거 발췌와 문서 대조
 
-표시용 발췌는 워커가 크기와 blob SHA-256을 대조한 고정 스냅샷에서 가져온다. 워커는 비밀값 탐지 결과가 가리키는 파일, 자격증명 경로나 패턴에 해당하는 파일, 바이너리를 건너뛴다. 자격증명 패턴은 파일 어디에서든 한 번만 걸려도 그 파일의 모든 줄을 싣지 않는다. 발췌의 패턴(접속 문자열의 `사용자:비밀번호@` 모양, `token = "…"` 등)은 모델 입력 검사보다 넓어서, 모델이 읽고 인용한 파일도 원문 없이 남을 수 있다. 그런 인용은 생성기 31부터 이유 `excerpt_credential_screen`으로 보인다. 관리 서버가 `0.5`를 읽으면 비밀번호 자리가 정확히 형식 지정자 하나이거나 빈 `{}`인 URL(`postgres://%s:%s@` 등)은 세지 않는다([보안](SECURITY.md), [결정 A106](DECISIONS.md#보고서)). 형식 지정자는 `%s`·`%v`·`%d`·`%q`와 `%[2]s` 같은 색인형이고 사용자 자리는 무엇이든 된다. `{name}`·`$NAME`·`${NAME}`, 다른 글자가 붙은 지정자(`%sabc`), 이스케이프한 `%%s`, 낱말(`PASSWORD`, `changeme`)과 꺾쇠(`<password>`)는 예외가 아니다(실제 비밀번호가 그런 모양일 수 있다). 이 예외는 사용자 정보 URL 패턴 하나에만 적용하고 다른 패턴(`password` 대입 포함)·모델 입력 검사·비밀값 탐지 파일·자격증명 경로 규칙은 그대로이며 검사는 파일 전체 단위다. 도구 원문 검사(`SafeDiagnosticText`)와 경로 검사(`SafePath`)는 이전 패턴을 쓴다. 이전 관리 서버의 묶음 검사는 그런 창을 거절해 묶음 전체를 잃으므로 워커는 관리 서버가 `0.5`를 알릴 때만 이 예외를 쓴다. 발췌 묶음 검사(`Check`)는 이전 판의 `omitted`, 모르는 이유, 스냅샷에 없는 파일, 자격증명 경로, 창이 있는 인용, 중복을 거절한다. 도구 진단은 표시 줄 주변 최대 9줄을 저장한다. 모델 인용은 인용의 첫 줄부터 끝까지 최대 50줄을 연속해서 저장한다. 검토 기록 0.7의 인용은 워커가 좁힌 줄 범위(최대 80줄)이므로 대개 인용 전체가 보이고, 더 긴 인용은 앞부분만 보인다([인용](REVIEW.md#인용)). JSON 문자열로 인코딩한 크기가 1,800바이트를 넘기기 전의 마지막 완전한 줄에서 멈춘다. 생성기 18은 검증한 문서 인용의 전체 구간이 최대 40줄·2,000바이트에 맞을 때 마지막 인용 줄까지 저장할 수 있다. 이 문서 전용 창은 `source-excerpts` 산출물 `0.3`의 `kind: document` 항목으로 분리한다. 한 시도의 바이트 상한은 384 KiB다(창 하나는 원문 1,800바이트와 경로·줄을 더해 약 2 KB까지). 창 수는 `0.1`~`0.3`이 128개, `0.4`·`0.5`가 512개다. `0.5`는 `0.4`에 `omitted` 목록을 더한 판으로, 창을 받지 못한 발견 인용(경로·blob·첫 줄)과 이유(`credential_screen`: 자격증명 검사가 그 파일 전체를 뺌, `bundle_limit`: 읽을 수 있었으나 묶음의 바이트·창 수 상한에 자리가 없음)를 적는다. 관리 서버가 `0.5`를 알리면 워커는 창에 쓸 바이트에서 8 KiB(약 50개)를 이 목록 몫으로 남기고(창의 상한이 그만큼 줄어든다), 목록이 있을 때만 `0.5`로 쓴다. 관리 서버는 claim 응답의 `job.source_excerpt_editions`로 읽을 수 있는 판을 알린다([실행](EXECUTION.md)). 워커는 거기에 `0.4`가 있고 창이 128개를 넘을 때만 `0.4`로 쓰고(문서 창도 담을 수 있다), 그 밖에는 128개 안에서 이전 판으로 쓴다. `0.5`도 관리 서버가 알릴 때만 쓴다. 그래서 이 필드를 보내지 않거나 `0.5`를 모르는 이전 관리 서버도 새 워커의 묶음을 읽고(빠진 인용의 이유는 `excerpt_not_stored`), 이전 워커의 묶음을 읽는 새 관리 서버도 그 인용을 `excerpt_not_stored`로 적는다. 관리 서버가 읽지 못한 묶음은 발췌 없이 한계 `source_excerpts_unreadable:<이유>`(`edition_unknown`, `item_count`, `binding_mismatch`, `invalid_item`, `syntax`, `oversize`)를 남기고, 일반 한계 `controller_holds_no_snapshot_bytes`는 붙이지 않는다. 업그레이드는 관리 서버가 먼저다([운영](OPERATIONS.md#배포판-업그레이드)).
+- **원천.** 표시용 발췌는 워커가 크기와 blob SHA-256을 대조한 고정 스냅샷에서 가져온다.
+- **건너뛰는 파일.** 워커는 비밀값 탐지 결과가 가리키는 파일, 자격증명 경로나 패턴에 해당하는 파일, 바이너리를 건너뛴다.
+  - 자격증명 패턴은 파일 어디에서든 한 번만 걸려도 그 파일의 모든 줄을 싣지 않는다.
+  - 발췌의 패턴(접속 문자열의 `사용자:비밀번호@` 모양, `token = "…"` 등)은 모델 입력 검사보다 넓어서, 모델이 읽고 인용한 파일도 원문 없이 남을 수 있다.
+  - 그런 인용은 생성기 31부터 이유 `excerpt_credential_screen`으로 보인다.
+- **형식 지정자 URL 예외.** 관리 서버가 `0.5`를 읽으면 비밀번호 자리가 정확히 형식 지정자 하나이거나 빈 `{}`인 URL(`postgres://%s:%s@` 등)은 세지 않는다([보안](SECURITY.md), [결정 A106](DECISIONS.md#보고서)).
+  - 형식 지정자는 `%s`·`%v`·`%d`·`%q`와 `%[2]s` 같은 색인형이고 사용자 자리는 무엇이든 된다.
+  - `{name}`·`$NAME`·`${NAME}`, 다른 글자가 붙은 지정자(`%sabc`), 이스케이프한 `%%s`, 낱말(`PASSWORD`, `changeme`)과 꺾쇠(`<password>`)는 예외가 아니다(실제 비밀번호가 그런 모양일 수 있다).
+  - 이 예외는 사용자 정보 URL 패턴 하나에만 적용하고 다른 패턴(`password` 대입 포함)·모델 입력 검사·비밀값 탐지 파일·자격증명 경로 규칙은 그대로이며 검사는 파일 전체 단위다.
+  - 도구 원문 검사(`SafeDiagnosticText`)와 경로 검사(`SafePath`)는 이전 패턴을 쓴다.
+  - 이전 관리 서버의 묶음 검사는 그런 창을 거절해 묶음 전체를 잃으므로 워커는 관리 서버가 `0.5`를 알릴 때만 이 예외를 쓴다.
+- **묶음 검사와 창 크기.** 발췌 묶음 검사(`Check`)는 이전 판의 `omitted`, 모르는 이유, 스냅샷에 없는 파일, 자격증명 경로, 창이 있는 인용, 중복을 거절한다.
+  - 도구 진단은 표시 줄 주변 최대 9줄을 저장한다.
+  - 모델 인용은 인용의 첫 줄부터 끝까지 최대 50줄을 연속해서 저장한다.
+  - 검토 기록 0.7의 인용은 워커가 좁힌 줄 범위(최대 80줄)이므로 대개 인용 전체가 보이고, 더 긴 인용은 앞부분만 보인다([인용](REVIEW.md#인용)).
+  - JSON 문자열로 인코딩한 크기가 1,800바이트를 넘기기 전의 마지막 완전한 줄에서 멈춘다.
+  - 생성기 18은 검증한 문서 인용의 전체 구간이 최대 40줄·2,000바이트에 맞을 때 마지막 인용 줄까지 저장할 수 있다.
+  - 이 문서 전용 창은 `source-excerpts` 산출물 `0.3`의 `kind: document` 항목으로 분리한다.
+- **묶음 상한과 판.** 한 시도의 바이트 상한은 384 KiB다(창 하나는 원문 1,800바이트와 경로·줄을 더해 약 2 KB까지).
+  - 창 수는 `0.1`~`0.3`이 128개, `0.4`·`0.5`가 512개다.
+  - `0.5`는 `0.4`에 `omitted` 목록을 더한 판으로, 창을 받지 못한 발견 인용(경로·blob·첫 줄)과 이유(`credential_screen`: 자격증명 검사가 그 파일 전체를 뺌, `bundle_limit`: 읽을 수 있었으나 묶음의 바이트·창 수 상한에 자리가 없음)를 적는다.
+  - 관리 서버가 `0.5`를 알리면 워커는 창에 쓸 바이트에서 8 KiB(약 50개)를 이 목록 몫으로 남기고(창의 상한이 그만큼 줄어든다), 목록이 있을 때만 `0.5`로 쓴다.
+  - 관리 서버는 claim 응답의 `job.source_excerpt_editions`로 읽을 수 있는 판을 알린다([실행](EXECUTION.md)).
+  - 워커는 거기에 `0.4`가 있고 창이 128개를 넘을 때만 `0.4`로 쓰고(문서 창도 담을 수 있다), 그 밖에는 128개 안에서 이전 판으로 쓴다.
+  - `0.5`도 관리 서버가 알릴 때만 쓴다.
+  - 그래서 이 필드를 보내지 않거나 `0.5`를 모르는 이전 관리 서버도 새 워커의 묶음을 읽고(빠진 인용의 이유는 `excerpt_not_stored`), 이전 워커의 묶음을 읽는 새 관리 서버도 그 인용을 `excerpt_not_stored`로 적는다.
+- **읽지 못한 묶음.** 관리 서버가 읽지 못한 묶음은 발췌 없이 한계 `source_excerpts_unreadable:<이유>`(`edition_unknown`, `item_count`, `binding_mismatch`, `invalid_item`, `syntax`, `oversize`)를 남기고, 일반 한계 `controller_holds_no_snapshot_bytes`는 붙이지 않는다.
+  - 업그레이드는 관리 서버가 먼저다([운영](OPERATIONS.md#배포판-업그레이드)).
 
-워커가 창을 담는 순서는 다음과 같다. 먼저 보고서 발견이 보이는 인용(후보와 검증 판정이 인용한 줄)을 창 수 상한의 절반까지 담는다. 이어서 문서 대조의 사용 흐름 세 위치, 그 밖의 모델 인용(강점·문서 대조·문서 품질 등) 64개, 도구 진단 문맥 순이고, 마지막에 앞에서 자리를 받지 못한 창을 같은 순서로 다시 담는다. 각 종류는 뒤 종류의 바이트 바닥을 남긴다. 사용 흐름 8 KiB(창 셋), 그 밖의 모델 인용 32 KiB(약 15개), 도구 진단 64 KiB(9줄 창 약 30개 이상)이다. 그래서 발견 인용은 첫 단계에서 최대 280 KiB(근거 원문이 2 KB에 가까우면 약 140개)를 쓰고, 뒤 종류가 쓰지 않은 바닥은 다음 종류와 마지막 단계로 넘어간다. 바이트가 모자라 들어가지 못한 창은 끝난 것으로 치지 않아 남는 자리가 있는 뒤 단계가 다시 담는다. 끝내 들어가지 못한 발견 인용은 `0.5`의 `omitted`에 남아 보고서에서 `excerpt_bundle_limit`이다(이전 판의 묶음에서는 `excerpt_not_stored`). 단계마다 기록·관찰 문서별 목록에서 하나씩 번갈아 담으므로 인용이 많은 기록 하나가 다른 기록의 자리를 다 쓰지 않는다. 직접 읽기로 받은 줄의 인용도 같은 인용으로 담는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)). 이전 워커는 모델 인용 64개를 기록별로 번갈아 담은 뒤 도구 진단으로 128개를 채웠다. 그래서 인용이 많은 전체 조사·검증 기록은 뒤쪽 후보의 인용이 원문 없이 남을 수 있었다([결정 A93](DECISIONS.md#보고서)).
+워커가 창을 담는 순서는 다음과 같다.
 
-**원문 없는 인용(생성기 28).** 코드 포함 보고서에서 위치가 있는 발견의 `code`·`document` 근거에 발췌가 없으면 근거의 `excerpt_omitted`가 이유를 적는다. `excerpt_not_stored`는 발췌 묶음에 그 인용의 창이 없고 더 구체적인 이유를 모르는 경우다(읽을 수 없거나 크기·모델 입력 검사로 뺀 파일, 묶음 없음, 이유를 적지 않는 이전 판의 묶음). 생성기 31부터 `excerpt_credential_screen`은 인용 경로가 자격증명 경로이거나 묶음이 그 인용을 `credential_screen`으로 적은 경우(파일 전체를 뺐으므로 원문은 고정 커밋에서 직접 연다), `excerpt_bundle_limit`은 묶음이 `bundle_limit`으로 적은 경우다. `excerpt_secret_withheld`는 비밀값 탐지가 가리킨 파일, `excerpt_report_budget`는 보고서의 발췌 원문 상한(256 KiB)을 다 써서 저장된 창(문서 인용의 전체 창 포함)을 싣지 못한 경우다. 상한은 AI 검토 발견의 근거가 먼저 쓰고, 이어서 도구 발견과 절의 근거가 쓴다. AI 검토 발견에 이런 근거가 하나라도 있으면 한계 `review_evidence_excerpt_missing`을 남긴다. 검증(생성할 때와 읽을 때 모두)은 생성기 28부터 이유 없이 원문이 빠진 근거, 발췌가 있는 근거나 코드 미포함 내보내기의 이유, 모르는 이유 코드, 한계 없는 AI 검토 발견의 이유를 거부한다. 판정(`validation`)은 검증 기록의 구조화된 값이라 그대로 둔다. 원문이 없다고 `supported`를 낮추지 않고 그 사실을 근거와 한계에 드러낸다. Markdown·HTML·웹은 원문 자리에 이유 문구를 보인다. 생성기 31부터는 위치 있는 `code`·`document` 근거가 하나 이상이고 그 모두에 원문이 없는 `supported` AI 검토 발견의 판정 옆에 "인용한 원문이 이 보고서에 없음"을 붙인다(코드 포함 보고서). 붙는 곳은 Markdown·HTML의 조치 카드, 발견 카드, 후보 목록 줄, 전체 발견 상세와 웹의 조치 카드·조치 목록 줄·발견 카드·발견 상세다. 종합 첫머리의 결정 카드와 표의 판정 칸에는 붙이지 않는다. 판정 값과 집계는 그대로이고, 읽는 사람이 판정의 근거 줄을 보고서에서 확인할 수 없다는 표시다. 이 표시는 저장된 근거에서 렌더러가 정하며 생성기 30 이하의 리비전에는 붙이지 않는다(같은 리비전은 같은 바이트로 열린다). 이유가 없는 이전 리비전(생성기 27 이하)의 코드 포함 보고서에서 원문이 없는 위치는 `excerpt_not_stored`로 읽는다. 코드 미포함 내보내기는 발췌와 함께 이유를 생략한다. [생성](../internal/report/insights.go) · [검증](../internal/report/validate.go)
+1. 먼저 보고서 발견이 보이는 인용(후보와 검증 판정이 인용한 줄)을 창 수 상한의 절반까지 담는다.
+2. 이어서 문서 대조의 사용 흐름 세 위치
+3. 그 밖의 모델 인용(강점·문서 대조·문서 품질 등) 64개
+4. 도구 진단 문맥
+5. 마지막에 앞에서 자리를 받지 못한 창을 같은 순서로 다시 담는다.
+
+- 각 종류는 뒤 종류의 바이트 바닥을 남긴다.
+  - 사용 흐름 8 KiB(창 셋)
+  - 그 밖의 모델 인용 32 KiB(약 15개)
+  - 도구 진단 64 KiB(9줄 창 약 30개 이상)
+- 그래서 발견 인용은 첫 단계에서 최대 280 KiB(근거 원문이 2 KB에 가까우면 약 140개)를 쓰고, 뒤 종류가 쓰지 않은 바닥은 다음 종류와 마지막 단계로 넘어간다.
+- 바이트가 모자라 들어가지 못한 창은 끝난 것으로 치지 않아 남는 자리가 있는 뒤 단계가 다시 담는다.
+- 끝내 들어가지 못한 발견 인용은 `0.5`의 `omitted`에 남아 보고서에서 `excerpt_bundle_limit`이다(이전 판의 묶음에서는 `excerpt_not_stored`).
+- 단계마다 기록·관찰 문서별 목록에서 하나씩 번갈아 담으므로 인용이 많은 기록 하나가 다른 기록의 자리를 다 쓰지 않는다.
+- 직접 읽기로 받은 줄의 인용도 같은 인용으로 담는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
+- 이전 워커는 모델 인용 64개를 기록별로 번갈아 담은 뒤 도구 진단으로 128개를 채웠다.
+- 그래서 인용이 많은 전체 조사·검증 기록은 뒤쪽 후보의 인용이 원문 없이 남을 수 있었다([결정 A93](DECISIONS.md#보고서)).
+
+**원문 없는 인용(생성기 28).** 코드 포함 보고서에서 위치가 있는 발견의 `code`·`document` 근거에 발췌가 없으면 근거의 `excerpt_omitted`가 이유를 적는다.
+
+| 이유 | 경우 |
+|---|---|
+| `excerpt_not_stored` | 발췌 묶음에 그 인용의 창이 없고 더 구체적인 이유를 모르는 경우(읽을 수 없거나 크기·모델 입력 검사로 뺀 파일, 묶음 없음, 이유를 적지 않는 이전 판의 묶음) |
+| `excerpt_credential_screen`(생성기 31부터) | 인용 경로가 자격증명 경로이거나 묶음이 그 인용을 `credential_screen`으로 적은 경우(파일 전체를 뺐으므로 원문은 고정 커밋에서 직접 연다) |
+| `excerpt_bundle_limit`(생성기 31부터) | 묶음이 `bundle_limit`으로 적은 경우 |
+| `excerpt_secret_withheld` | 비밀값 탐지가 가리킨 파일 |
+| `excerpt_report_budget` | 보고서의 발췌 원문 상한(256 KiB)을 다 써서 저장된 창(문서 인용의 전체 창 포함)을 싣지 못한 경우 |
+
+- 상한은 AI 검토 발견의 근거가 먼저 쓰고, 이어서 도구 발견과 절의 근거가 쓴다.
+- AI 검토 발견에 이런 근거가 하나라도 있으면 한계 `review_evidence_excerpt_missing`을 남긴다.
+- 검증(생성할 때와 읽을 때 모두)은 생성기 28부터 이유 없이 원문이 빠진 근거, 발췌가 있는 근거나 코드 미포함 내보내기의 이유, 모르는 이유 코드, 한계 없는 AI 검토 발견의 이유를 거부한다.
+- 판정(`validation`)은 검증 기록의 구조화된 값이라 그대로 둔다.
+- 원문이 없다고 `supported`를 낮추지 않고 그 사실을 근거와 한계에 드러낸다.
+- Markdown·HTML·웹은 원문 자리에 이유 문구를 보인다.
+- 생성기 31부터는 위치 있는 `code`·`document` 근거가 하나 이상이고 그 모두에 원문이 없는 `supported` AI 검토 발견의 판정 옆에 "인용한 원문이 이 보고서에 없음"을 붙인다(코드 포함 보고서).
+  - 붙는 곳은 Markdown·HTML의 조치 카드, 발견 카드, 후보 목록 줄, 전체 발견 상세와 웹의 조치 카드·조치 목록 줄·발견 카드·발견 상세다.
+  - 종합 첫머리의 결정 카드와 표의 판정 칸에는 붙이지 않는다.
+  - 판정 값과 집계는 그대로이고, 읽는 사람이 판정의 근거 줄을 보고서에서 확인할 수 없다는 표시다.
+  - 이 표시는 저장된 근거에서 렌더러가 정하며 생성기 30 이하의 리비전에는 붙이지 않는다(같은 리비전은 같은 바이트로 열린다).
+- 이유가 없는 이전 리비전(생성기 27 이하)의 코드 포함 보고서에서 원문이 없는 위치는 `excerpt_not_stored`로 읽는다.
+- 코드 미포함 내보내기는 발췌와 함께 이유를 생략한다.
+- [생성](../internal/report/insights.go) · [검증](../internal/report/validate.go)
 
 관리 서버는 시도와 스냅샷이 일치하는 산출물을 확인한 뒤 인용 위치에 발췌를 붙인다. 발췌 산출물 `0.2` 이상에서는 같은 시작 줄에도 도구 문맥과 모델 인용이 각각 있을 수 있다. 같은 시작 줄을 가리키는 모델 인용은 저장한 공통 범위에서 각각의 인용 끝 줄까지 사용한다. 이전 산출물(`0.1`)과 이전 보고서는 당시 저장한 문맥을 읽는다. 인용과 발췌의 줄 범위가 다르면 실제 저장된 줄을 표시하고 사용할 수 있는 경우 고정 커밋의 인용 범위로 연결한다. 화면을 열 때 스냅샷이나 Git에서 원문을 다시 가져오지 않는다. 보고서에 붙이는 발췌 원문 상한은 256 KiB이며 코드 미포함 내보내기는 발췌 필드를 생략한다.
 
@@ -435,7 +718,17 @@ AI 코드 검토 절은 주요 경로의 근거로 지지하거나 재현한 조
 
 같은 문서 계약에 연결하여 전체 검토가 함께 읽은 조회 처리기·변경 처리기·테스트 단언의 위치가 있으면 **함께 읽은 코드와 테스트**에서 확인한다. 웹·HTML에서는 동작 상세와 종합의 해당 사용 흐름에서 펼칠 수 있으며 Markdown에서는 같은 인용을 읽을 수 있다. 테스트 실행 상태는 분석 기록에서 확인한다. 코드 미포함 내보내기는 파일·줄과 세 근거 ID를 보존한다. [API 응답](API.md#보고서-경로)
 
-선택 작업 `review.contract`가 처음에 미확인으로 기록한 항목 하나를 같은 문서와 적용 범위에서 다시 대조해 일치·부분 일치·불일치로 판정하면 `documents.comparisons[].followup`이 `true`다. 보고서 작성 시 같은 시도와 스냅샷의 수락된 문서·전체 조사 및 사용한 모듈 검토가 연결되는지 확인한다. 새 구현 위치와 함께 인용한 테스트 코드는 발췌와 줄 위치를 보이며, 테스트의 실행 상태는 실행 기록에서 결정한다. 기록이 없거나 남은 예산이 부족하거나 전송 정책·범위에 막히거나 선행 기록이 맞지 않으면 기존 판정과 이유를 유지한다. 이전 리비전에는 필드가 없다. 최종 대조가 여전히 미확인이어도 새 구현 줄을 인용했으면 `additional_observation`에 확인한 범위와 최종 대조가 인용한 코드·테스트 근거를 순서대로 싣는다. 처음 조사에서 읽었던 호출부가 새 구현과 함께 인용되면 두 위치를 모두 읽을 수 있다. 상세에서 두 설명이 공유하는 인용은 한 번 표시한다. 원래 판정·이유·근거와 미확인 수를 유지한다. 테스트만 인용하거나 처음 조사와 같은 줄만 인용했을 때는 추가 관찰을 싣지 않는다. 코드 미포함 내보내기는 추가 대조 여부, 판정, 적용 범위 및 문서·코드·테스트 위치를 유지하고 서술과 원문을 생략한다.
+- 선택 작업 `review.contract`가 처음에 미확인으로 기록한 항목 하나를 같은 문서와 적용 범위에서 다시 대조해 일치·부분 일치·불일치로 판정하면 `documents.comparisons[].followup`이 `true`다.
+- 보고서 작성 시 같은 시도와 스냅샷의 수락된 문서·전체 조사 및 사용한 모듈 검토가 연결되는지 확인한다.
+- 새 구현 위치와 함께 인용한 테스트 코드는 발췌와 줄 위치를 보이며, 테스트의 실행 상태는 실행 기록에서 결정한다.
+- 기록이 없거나 남은 예산이 부족하거나 전송 정책·범위에 막히거나 선행 기록이 맞지 않으면 기존 판정과 이유를 유지한다.
+- 이전 리비전에는 필드가 없다.
+- 최종 대조가 여전히 미확인이어도 새 구현 줄을 인용했으면 `additional_observation`에 확인한 범위와 최종 대조가 인용한 코드·테스트 근거를 순서대로 싣는다.
+- 처음 조사에서 읽었던 호출부가 새 구현과 함께 인용되면 두 위치를 모두 읽을 수 있다.
+- 상세에서 두 설명이 공유하는 인용은 한 번 표시한다.
+- 원래 판정·이유·근거와 미확인 수를 유지한다.
+- 테스트만 인용하거나 처음 조사와 같은 줄만 인용했을 때는 추가 관찰을 싣지 않는다.
+- 코드 미포함 내보내기는 추가 대조 여부, 판정, 적용 범위 및 문서·코드·테스트 위치를 유지하고 서술과 원문을 생략한다.
 
 ## 발견 항목 읽기
 
@@ -463,17 +756,54 @@ AI 코드 검토 절은 주요 경로의 근거로 지지하거나 재현한 조
 
 ### 발견 문장의 내부 식별자
 
-모델은 입력에서 본 후보 ID(`investigate_3`, `interpret_1`, `triage_2`)와 근거 ID(`ev_` 뒤 16진수 24자)를 문장에 쓰기도 한다. 이 ID는 읽는 사람에게 뜻이 없다. 생성기 28부터 AI 검토 발견의 문장(제목, 영향, 심각도 사유, 조건, 주장, 권고와 고려 사항, 확인 방법, 한계)에서 이 보고서의 ID와 같은 ASCII 식별자 토큰을 그 대상으로 바꾼다. 같은 검토 범위(전체 조사, 같은 모듈 묶음 `sNNN`, 같은 분류 slot `tNNN`)의 후보 ID는 그 발견의 제목을 ‘…’로 감싸 쓴다. 근거 ID는 인용 여부와 관계없이 이 실행의 검토 기록에 있는 근거(문맥·선언·직접 읽기 포함)면 `경로:시작-끝`으로 쓴다. 발견 ID(`review_…`)와 모듈 묶음을 붙인 후보 ID(`s002_investigate_1`)는 어느 발견에서도 그 발견을 가리킨다. 다른 검토 범위의 맨 후보 ID, 단서 ID(`lead_N`), 발견이 되지 않은 후보의 ID는 바꾸지 않는다. 제목 안의 후보 ID는 다른 제목을 끌어오지 않고 "다른 검토 후보"로 쓴다. 토큰은 영문·숫자·밑줄의 최대 연속이므로 `investigate_30`이나 `my_investigate_3`은 `investigate_3`이 아니고, 한국어 조사가 붙은 `investigate_3과`는 `investigate_3`이다. 이 보고서에 없는 ID와 도구 발견의 문장은 그대로 둔다. 백틱으로 감싼 코드(인라인과 펜스 블록) 안은 바꾸지 않는다. 후보 제목에서 온 주장과 단서 후속 조사가 고치기 전의 제목(`lead_refinement.original_title`)은 제목처럼 쓴다(다른 후보는 "다른 검토 후보"). 분석한 코드의 식별자가 우연히 이 보고서의 후보 ID와 같으면 함께 바뀌는 것이 남은 한계다. 지문(fp2)은 문장을 쓰지 않으므로 바뀌지 않는다. 모델 요청과 응답 검사, 검토 기록은 그대로다. [생성](../internal/report/review_prose_refs.go)
+- 모델은 입력에서 본 후보 ID(`investigate_3`, `interpret_1`, `triage_2`)와 근거 ID(`ev_` 뒤 16진수 24자)를 문장에 쓰기도 한다.
+  - 이 ID는 읽는 사람에게 뜻이 없다.
+- 생성기 28부터 AI 검토 발견의 문장(제목, 영향, 심각도 사유, 조건, 주장, 권고와 고려 사항, 확인 방법, 한계)에서 이 보고서의 ID와 같은 ASCII 식별자 토큰을 그 대상으로 바꾼다.
+  - 같은 검토 범위(전체 조사, 같은 모듈 묶음 `sNNN`, 같은 분류 slot `tNNN`)의 후보 ID는 그 발견의 제목을 ‘…’로 감싸 쓴다.
+  - 근거 ID는 인용 여부와 관계없이 이 실행의 검토 기록에 있는 근거(문맥·선언·직접 읽기 포함)면 `경로:시작-끝`으로 쓴다.
+  - 발견 ID(`review_…`)와 모듈 묶음을 붙인 후보 ID(`s002_investigate_1`)는 어느 발견에서도 그 발견을 가리킨다.
+  - 다른 검토 범위의 맨 후보 ID, 단서 ID(`lead_N`), 발견이 되지 않은 후보의 ID는 바꾸지 않는다.
+  - 제목 안의 후보 ID는 다른 제목을 끌어오지 않고 "다른 검토 후보"로 쓴다.
+  - 토큰은 영문·숫자·밑줄의 최대 연속이므로 `investigate_30`이나 `my_investigate_3`은 `investigate_3`이 아니고, 한국어 조사가 붙은 `investigate_3과`는 `investigate_3`이다.
+  - 이 보고서에 없는 ID와 도구 발견의 문장은 그대로 둔다.
+  - 백틱으로 감싼 코드(인라인과 펜스 블록) 안은 바꾸지 않는다.
+  - 후보 제목에서 온 주장과 단서 후속 조사가 고치기 전의 제목(`lead_refinement.original_title`)은 제목처럼 쓴다(다른 후보는 "다른 검토 후보").
+- 분석한 코드의 식별자가 우연히 이 보고서의 후보 ID와 같으면 함께 바뀌는 것이 남은 한계다.
+- 지문(fp2)은 문장을 쓰지 않으므로 바뀌지 않는다.
+- 모델 요청과 응답 검사, 검토 기록은 그대로다.
+- [생성](../internal/report/review_prose_refs.go)
 
 ### 같은 결함의 검토 결과 합치기
 
 전체 조사(`review.investigate`)와 모듈 묶음 조사(`review.investigate.sNNN`)는 각자의 verify 호출로 검증되고, 한 verify는 자기 범위의 후보만 본다. 모델 직접 읽기를 켜면 묶음이 전체 조사가 이미 읽은 코드를 다시 읽어 같은 결함을 다시 적을 수 있고, 두 판정이 모두 근거 있음이면 같은 결함이 발견 두 개로 남는다. 생성기 32부터 보고서는 이런 발견을 하나로 합친다([`review_fold.go`](../internal/report/review_fold.go), [A108](DECISIONS.md)). 판단은 구조화 필드로만 하고 제목·문장의 유사도는 쓰지 않는다.
 
-- **합치는 조건.** 두 발견이 모두 조사 후보에서 온 발견이고(`review_investigate_N`, `review_sNNN_investigate_N`), 서로 다른 검토 범위(전체 조사와 묶음, 또는 두 묶음)이며, 검증 상태가 같고 `supported` 또는 `inconclusive`이고, `category`가 같고, 게시 시점 판정과 그 version이 같고, 두 후보가 **좁혀 인용한 줄**이 두 집합의 합집합의 2/5 이상 겹칠 때다. 좁혀 인용한 줄은 후보가 받은 발췌 안에서 자기 줄 범위(`ID:시작-끝`)로 가리킨 `code` 줄(검토 기록의 `origin: cited`)과, 한 줄짜리 발췌를 통째로 인용한 그 줄이다. 플랫폼이 보낸 여러 줄 창(문맥·머리·선언·직접 읽기)을 통째로 인용한 것은 결함이 그 창의 어느 줄에 있는지 말하지 않으므로 세지 않고, 그런 인용만 있는 후보는 합치지 않는다. 같은 창을 인용했어도 좁힌 줄이 다르면 합치지 않는다. 이 줄은 생성할 때 검토 기록에서 읽고 보고서에 저장하지 않는다. 해석 가설·도구 진단 분류 발견(관찰 ID가 있다), 단서 후속 조사가 고친 후보, `refuted`·`unreviewed` 발견, 도구 발견은 합치지 않는다. 같은 범위의 후보 둘은 모델이 나눠 적고 verify가 따로 판정했으므로 합치지 않는다.
+- **합치는 조건.**
+  - 두 발견이 모두 조사 후보에서 온 발견이고(`review_investigate_N`, `review_sNNN_investigate_N`)
+  - 서로 다른 검토 범위(전체 조사와 묶음, 또는 두 묶음)이며
+  - 검증 상태가 같고 `supported` 또는 `inconclusive`이고
+  - `category`가 같고
+  - 게시 시점 판정과 그 version이 같고
+  - 두 후보가 **좁혀 인용한 줄**이 두 집합의 합집합의 2/5 이상 겹칠 때다.
+  - 좁혀 인용한 줄은 후보가 받은 발췌 안에서 자기 줄 범위(`ID:시작-끝`)로 가리킨 `code` 줄(검토 기록의 `origin: cited`)과, 한 줄짜리 발췌를 통째로 인용한 그 줄이다.
+  - 플랫폼이 보낸 여러 줄 창(문맥·머리·선언·직접 읽기)을 통째로 인용한 것은 결함이 그 창의 어느 줄에 있는지 말하지 않으므로 세지 않고, 그런 인용만 있는 후보는 합치지 않는다.
+  - 같은 창을 인용했어도 좁힌 줄이 다르면 합치지 않는다.
+  - 이 줄은 생성할 때 검토 기록에서 읽고 보고서에 저장하지 않는다.
+  - 해석 가설·도구 진단 분류 발견(관찰 ID가 있다), 단서 후속 조사가 고친 후보, `refuted`·`unreviewed` 발견, 도구 발견은 합치지 않는다.
+  - 같은 범위의 후보 둘은 모델이 나눠 적고 verify가 따로 판정했으므로 합치지 않는다.
 - **남는 발견.** 심각도가 높은 쪽, 같으면 발견 ID가 앞서는 쪽이 남는다. 호출 순서나 목록 순서는 영향이 없다. 남는 발견은 다른 범위의 발견을 범위마다 하나까지 받는다. 남는 발견의 필드는 하나도 바꾸지 않는다. 제목·판정·심각도·조건·식별(fingerprint)은 물론 `evidence`·`counterevidence_ids`·`locations`도 자기 verify가 정한 그대로다. 그래서 합쳐도 검증 상태가 올라가지 않고, 카드의 인용·"외 N곳"·고칠 요청·SARIF 결과와 관련 위치·원문 없는 인용 안내는 남는 발견 자신의 근거만 쓴다.
-- **잃지 않는 것.** 남는 발견의 `merged_findings`에 합친 발견마다 발견 ID, 조사 task(`task_key`), 제목·조건·영향(모델 서술, 코드 미포함 내보내기에서는 생략 문구), 심각도, 지닌 근거 항목(`evidence`: ID·종류·스냅샷 위치·blob, 발췌 없음), 그 판정의 반대 근거 ID, fingerprint와 그 basis가 ID 순으로 남는다. 문장은 생성할 때 발견의 문장과 같은 정책(길이, 비밀정보, 실행 주장)을 통과해야 한다. 코드 미포함 내보내기는 다른 식별처럼 fingerprint와 basis, 근거 위치의 기호 이름을 싣지 않는다. Markdown·HTML(두 화면)과 웹의 발견 카드, 조치 카드는 "같은 결함으로 합친 다른 검토 범위의 결과 · N건"을 접힌 펼침으로 보이고, 펼치면 합친 결과마다 제목, 조건, 영향, 근거 위치(반대 근거 표시), 검토 task와 심각도가 나온다. 이 위치는 남는 발견의 근거로 그리지 않는다.
+- **잃지 않는 것.** 남는 발견의 `merged_findings`에 합친 발견마다 발견 ID, 조사 task(`task_key`), 제목·조건·영향(모델 서술, 코드 미포함 내보내기에서는 생략 문구), 심각도, 지닌 근거 항목(`evidence`: ID·종류·스냅샷 위치·blob, 발췌 없음), 그 판정의 반대 근거 ID, fingerprint와 그 basis가 ID 순으로 남는다.
+  - 문장은 생성할 때 발견의 문장과 같은 정책(길이, 비밀정보, 실행 주장)을 통과해야 한다.
+  - 코드 미포함 내보내기는 다른 식별처럼 fingerprint와 basis, 근거 위치의 기호 이름을 싣지 않는다.
+  - Markdown·HTML(두 화면)과 웹의 발견 카드, 조치 카드는 "같은 결함으로 합친 다른 검토 범위의 결과 · N건"을 접힌 펼침으로 보이고, 펼치면 합친 결과마다 제목, 조건, 영향, 근거 위치(반대 근거 표시), 검토 task와 심각도가 나온다.
+  - 이 위치는 남는 발견의 근거로 그리지 않는다.
 - **집계.** 합친 발견은 `findings`에 없으므로 총계·조치·미확정 수에 들지 않는다. 코드 분석 절의 `code_review.merged_findings`가 합친 수이고, 보고서와 웹은 코드 분석 결과 앞에 "다른 검토 범위가 같은 결함으로 낸 결과 N건을 한 발견에 합쳤습니다…" 한 줄을 적는다. 같은 입력을 생성기 31로 만든 보고서보다 수가 줄 수 있다. [프로젝트 추세](#프로젝트-추세)는 점마다 `report.merged_findings`를 싣고, 표의 조치 항목 옆에 "같은 결함으로 합친 결과 N건은 한 번만 셈"을, 그런 점이 있으면 위에 세는 방식이 바뀌었다는 안내를 적는다. 그래서 합치기 시작한 실행에서 조치 항목이 줄어도 해결로 읽히지 않는다. 새로 생긴 것·해결된 것은 합친 발견도 비교하므로 바뀌지 않는다.
-- **비교·판정·이슈.** 합친 발견의 fingerprint도 그 보고서에 있는 것으로 센다. 비교는 `merged_findings`마다 남는 발견의 ID와 합친 발견의 심각도·첫 근거 위치로 발생 하나를 더하므로, 실행마다 남는 쪽이 바뀌거나 생성기 31 기준과 비교해도 두 식별 모두 유지(`persisting`)다. 판정이 한 발견에만 적용되는 조건(`DispositionCarries`)과 현재 판정 겹침은 합친 발견까지 센 수(`FingerprintOccurrences`)를 쓴다. 판정이 다른 두 발견은 합치지 않으므로 사람 판단이 다른 발견에 숨지 않는다. 합친 발견의 fingerprint에 걸린 사람의 검토는 비교 응답의 `findings[].merged[]`로 그 합친 결과의 펼침 항목에 "이 결과에 남긴 검토: …(위 발견에는 적용하지 않음)"으로 보이고, 남는 발견의 현재 판정과 집계에는 쓰지 않는다. 남는 발견에 내린 검토는 그 발견에만 적용된다. 남는 발견의 fingerprint에 만든 이슈가 없으면 합친 발견의 fingerprint로 만든 이슈를 남는 발견에 보이고, 둘 다 있으면 남는 발견에는 자기 이슈를, 펼침 항목에는 합친 발견의 이슈를 보인다.
+- **비교·판정·이슈.** 합친 발견의 fingerprint도 그 보고서에 있는 것으로 센다.
+  - 비교는 `merged_findings`마다 남는 발견의 ID와 합친 발견의 심각도·첫 근거 위치로 발생 하나를 더하므로, 실행마다 남는 쪽이 바뀌거나 생성기 31 기준과 비교해도 두 식별 모두 유지(`persisting`)다.
+  - 판정이 한 발견에만 적용되는 조건(`DispositionCarries`)과 현재 판정 겹침은 합친 발견까지 센 수(`FingerprintOccurrences`)를 쓴다.
+  - 판정이 다른 두 발견은 합치지 않으므로 사람 판단이 다른 발견에 숨지 않는다.
+  - 합친 발견의 fingerprint에 걸린 사람의 검토는 비교 응답의 `findings[].merged[]`로 그 합친 결과의 펼침 항목에 "이 결과에 남긴 검토: …(위 발견에는 적용하지 않음)"으로 보이고, 남는 발견의 현재 판정과 집계에는 쓰지 않는다.
+  - 남는 발견에 내린 검토는 그 발견에만 적용된다.
+  - 남는 발견의 fingerprint에 만든 이슈가 없으면 합친 발견의 fingerprint로 만든 이슈를 남는 발견에 보이고, 둘 다 있으면 남는 발견에는 자기 이슈를, 펼침 항목에는 합친 발견의 이슈를 보인다.
 - **pull request 줄 댓글.** 남는 발견에 댓글을 달 때 합친 발견마다 그 fingerprint의 다음 발생 번호로 행을 함께 기록하고(댓글의 줄과 같은 위치), 댓글에 그 행의 표지도 넣는다. 그래서 다음 실행에서 합치기가 풀려 합친 발견이 따로 실리거나 같은 fingerprint의 발생이 둘이 되어도 이미 단 댓글로 세고 다시 달지 않는다. 남는 발견의 fingerprint로 맞는 행이 없으면 합친 발견의 fingerprint로 이전 실행이 남긴 행을 찾는다(그 fingerprint의 발견이 직접 있으면 그쪽이 먼저). 스키마는 바꾸지 않았다.
 - **검증.** 읽을 때는 구조만 본다(생성기 32 이상, 조사 발견에만, 근거 있음·판단 보류 발견에만, 다른 범위의 계획된 조사 task, ID 순·중복 없음, 목록에 없는 발견 ID, 문장이 있음(코드 미포함이면 생략 문구), 근거가 스냅샷 위치를 가짐, 반대 근거가 그 근거 안, 코드 포함 여부와 식별의 일치, 합친 수가 음수가 아니고 생성기 32 이상에만 있음). 문장의 내용 정책, 합친 수가 발견의 `merged_findings` 수와 같은지, 이 규칙으로 다시 합칠 것이 남지 않았는지는 생성할 때만 확인한다([A107](DECISIONS.md)).
 - **한계.** 기준(2/5)과 좁힌 줄이라는 두 번째 키는 아래 A108의 같은 18개 프로젝트에서 정하고 같은 자료로 쟀다(표본 안). 다른 자료에서의 정확도는 재지 않았다. 두 번째 키 때문에 합칠지는 플랫폼의 발췌 창이 아니라 모델이 스스로 고른 줄 범위에 달려 있다. 모델이 줄을 좁히지 않고 창을 통째로 인용하면 같은 결함도 합치지 않는다.
@@ -502,7 +832,19 @@ AI 코드 검토 절은 주요 경로의 근거로 지지하거나 재현한 조
 
 도구 진단·모델 후보·재현된 결함·사람의 판단은 서로 다른 기록이다. 도구가 보고했다는 사실은 실제 결함 확정과 같지 않다. 검증 상태와 검토 우선순위는 별개다. 영향이 클 수 있지만 미확정인 후보도 우선 확인 목록에 들 수 있다.
 
-발견을 줄 세우거나 개수로 자르는 목록(요약의 `priorities`, PR 댓글의 발견, 보조 경로 발견 목록)은 검증 상태를 먼저 본다(검증하지 않은 조사 후보와 배포 코드가 아닌 경로의 해석 가설은 `priorities`와 PR 댓글에 들지 않는다). 순서는 `reproduced`, `supported`(요약의 `priorities`는 이 둘을 한 상태로 보고 심각도로 줄 세운다. 저장된 이전 보고서의 요약을 검사가 다시 계산하기 때문이다), 아직 확인하지 않은 분류 문제(`review_tNNN_…`의 `unreviewed`·`inconclusive`), 그 밖의 `unreviewed`·`inconclusive`(도구 finding·모델 후보), `refuted`이고 심각도는 같은 상태 안에서만 본다. 도구 finding은 기본 심각도 표로 `high`일 수 있지만 검토 전이므로, 지지된 발견을 짧은 목록 밖으로 밀어내지 않는다. 조치 카드와 확인 필요 후보 목록은 이미 한 상태만 담으므로 심각도 순이다. PR의 변경 줄 댓글은 조치 카드와 같은 목록(`report.ActionItems`: 요약의 `actionable_findings` 규칙, 주요 경로 먼저, 심각도 순)에서 변경 줄 위에 있는 것만 상한까지 남긴다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)). 모델의 숫자 confidence를 정확도처럼 표시하지 않는다. 검증 상태와 근거 종류로 정성적 근거 수준을 보여준다.
+- 발견을 줄 세우거나 개수로 자르는 목록(요약의 `priorities`, PR 댓글의 발견, 보조 경로 발견 목록)은 검증 상태를 먼저 본다(검증하지 않은 조사 후보와 배포 코드가 아닌 경로의 해석 가설은 `priorities`와 PR 댓글에 들지 않는다).
+- **순서.**
+  1. `reproduced`
+  2. `supported`(요약의 `priorities`는 이 둘을 한 상태로 보고 심각도로 줄 세운다. 저장된 이전 보고서의 요약을 검사가 다시 계산하기 때문이다)
+  3. 아직 확인하지 않은 분류 문제(`review_tNNN_…`의 `unreviewed`·`inconclusive`)
+  4. 그 밖의 `unreviewed`·`inconclusive`(도구 finding·모델 후보)
+  5. `refuted`
+- 심각도는 같은 상태 안에서만 본다.
+- 도구 finding은 기본 심각도 표로 `high`일 수 있지만 검토 전이므로, 지지된 발견을 짧은 목록 밖으로 밀어내지 않는다.
+- 조치 카드와 확인 필요 후보 목록은 이미 한 상태만 담으므로 심각도 순이다.
+- PR의 변경 줄 댓글은 조치 카드와 같은 목록(`report.ActionItems`: 요약의 `actionable_findings` 규칙, 주요 경로 먼저, 심각도 순)에서 변경 줄 위에 있는 것만 상한까지 남긴다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
+- 모델의 숫자 confidence를 정확도처럼 표시하지 않는다.
+- 검증 상태와 근거 종류로 정성적 근거 수준을 보여준다.
 
 ## 코드 미포함 내보내기
 
@@ -522,14 +864,52 @@ AI 코드 검토 절은 주요 경로의 근거로 지지하거나 재현한 조
 
 두 형식은 같은 view 모델에서 만든다. 분석 종류별 절이 있는 리비전은 상세도가 둘이다([내보내기 상세도](#내보내기-상세도)). 표지에는 프로젝트명, 등록한 Git URL 또는 로컬·NFS 경로, 실행 상태와 기록된 종료 또는 게시 시각을 표시한다. 시작·종료는 해당 시도의 워커 자원 배정과 반납 시각이다. HTML은 커밋을 표지에 두고 run·attempt·snapshot·digest가 있는 기술 상세를 접어 둔다. 배너는 부분·실패·취소 결과임을 첫머리에 알린다.
 
-- **분석 종류별 절이 있는 리비전.** 종합([조치 항목 우선 배치](#조치-항목-우선-배치): 조치와 확인 알림 한 목록, 문서 대조, 접힌 후보·도구 진단, 주요 결과 표와 접힌 범위·집계), 환경, 문서, 정적 분석(언어와 검사 목적별 실행 결과·진단·도구 발견), 구조·중복, 비밀정보, AI 코드 검토(역할·AI 코드 검토 발견·진단 해석의 한계), 분석 공백, 기술 부록(실행 기록, 산출물, 식별자), projection JSON digest 순이다. 각 절의 처음에 수행 결과를 표시한다. 전체 분석기 작업의 집계는 구조·중복과 비밀 탐지를 포함한다고 표시하고 펼쳐 볼 수 있게 둔다. 환경 메모와 문서 해석의 인용 위치에서 허용된 발췌와 고정 Git 커밋의 원본을 열 수 있다. 로컬 및 코드 미포함 보고서에서는 파일과 줄 범위를 확인할 수 있다. HTML은 절 목차와 절마다 `id`를 두고, 집계의 수 칸에 `data-count`를 붙인다.
+- **분석 종류별 절이 있는 리비전.** 절의 순서:
+  1. 종합([조치 항목 우선 배치](#조치-항목-우선-배치): 조치와 확인 알림 한 목록, 문서 대조, 접힌 후보·도구 진단, 주요 결과 표와 접힌 범위·집계)
+  2. 환경
+  3. 문서
+  4. 정적 분석(언어와 검사 목적별 실행 결과·진단·도구 발견)
+  5. 구조·중복
+  6. 비밀정보
+  7. AI 코드 검토(역할·AI 코드 검토 발견·진단 해석의 한계)
+  8. 분석 공백
+  9. 기술 부록(실행 기록, 산출물, 식별자)
+  10. projection JSON digest
+  - 각 절의 처음에 수행 결과를 표시한다.
+  - 전체 분석기 작업의 집계는 구조·중복과 비밀 탐지를 포함한다고 표시하고 펼쳐 볼 수 있게 둔다.
+  - 환경 메모와 문서 해석의 인용 위치에서 허용된 발췌와 고정 Git 커밋의 원본을 열 수 있다.
+  - 로컬 및 코드 미포함 보고서에서는 파일과 줄 범위를 확인할 수 있다.
+  - HTML은 절 목차와 절마다 `id`를 두고, 집계의 수 칸에 `data-count`를 붙인다.
 - **이전 리비전(builder 4 이하).** 상세도와 관계없이 요약 표, 우선 확인 목록, AI 검토(필수·선택 task와 모델 호출), 분석 범위와 도구 표, 작업 상태, 발견 항목, 원시 도구 관찰, 실행 기록, 산출물, 한계와 공백, projection JSON digest 순의 평면 배치다. 배치는 절 도입 전과 같다. 사유·한계·단위 코드는 현재의 [코드 문구](#한계-코드)로 보이고 도구 표에 한계 열이 더해졌으므로 출력은 코드 문구 도입 전과 바이트 단위로 같지 않다([`testdata`](../internal/report/testdata/report-go-vet.md)가 현재 출력을 고정한다).
 
 ### 조치 항목 우선 배치
 
 분석 종류별 절이 있는 리비전의 Markdown·HTML·웹 화면은 같은 저장 필드를 개발자가 먼저 고칠 것부터 읽는 순서로 놓는다. 저장 본문·집계·판정은 바뀌지 않으며 새 문장은 고정 문구와 저장 필드에서만 만든다. 점수·신뢰도·심각도 변경은 없다. builder 4 이하에서는 평면 배치를 유지하며 읽는 법과 한글 집계 이름을 제공한다.
 
-**한 모델을 세 출력이 그린다.** 생성기 29부터 무엇을 어떤 순서로 보일지는 생성기가 한 번 정해 `overview.opening`에 저장한다([`overview_opening.go`](../internal/report/overview_opening.go)의 `openingOf`). 모델은 ID·비교 색인·코드·수만 담고 문장은 담지 않는다: 첫 문장의 종류(`lead`), 이어지는 문단(`notes[]`: 부분 검토, AI 검토 미요청·미수행·일부, 검토 사유, 검토 범위, 결함 없음이 아니라는 안내, 후보·보조·불일치 수, 알림만 있음), 조치 카드의 발견 ID 순서(`actions`), 확인 알림(`notices`), 문서 불일치 색인(`mismatches`), 후보(`candidates`)와 부차 경로 항목(`secondary`), 범위 주의(`coverage`), 검토 범위에서 펼칠 남은 항목(`remaining_attention`, `remaining_priorities`)이다. Markdown·HTML([`render_actions.go`](../internal/report/render_actions.go))과 웹([`ReportActions.tsx`](../web/src/ReportActions.tsx))은 이 모델을 각자의 이름표 목록으로 글로 바꿀 뿐 다시 고르지 않는다. 검토 사유(`review_reason`)는 이름표가 있는지와 상관없이 구조화 기록에서 고른 코드(처음 기록된 필수 작업 사유, 없으면 AI 검토 자체의 사유)이고, 이름표가 없는 코드는 세 출력 모두 코드 그대로 보인다. 모델과 같은 규칙으로 다시 정하는 확인은 생성기와 시험에서만 한다. 저장 리비전을 읽을 때 검증기·웹 파서·bundle 검사는 구조만 확인한다(생성기 29 리비전에 모델이 있음, 아는 코드, 있는 발견 ID와 그 목록에 맞는 검증 상태, 중복 없음, 범위 안의 불일치 색인, 개요에 있는 알림, 목록 길이와 같은 수). 그래서 뒤의 릴리스가 규칙이나 이름표 목록을 바꿔도 저장 리비전은 계속 열린다. 같은 예제를 세 경로로 그린 결과를 시험이 비교한다(`render_opening_test.go`가 `testdata/opening-outputs.json`을 쓰고 `reportOpening.test.tsx`가 읽는다). 게시 뒤 사람이 판정하면 웹은 그 발견을 저장 목록에서 빼기만 하고 순서를 바꾸거나 다시 계산하지 않는다. 문단의 수는 게시 시점 값 그대로이고, 모든 카드가 판정되면 빈 목록 대신 판정한 수를 적는다. 그래서 세 출력은 같은 저장 모델을 그리고, 화면은 판정을 빼는 일만 더한다. 생성기 28 이하 리비전에는 모델이 없으므로 있는 것처럼 읽지 않는다. Go 렌더러는 이전과 같은 규칙(이름표가 있는 사유를 고름)으로, 웹은 이전 규칙 그대로 현재 판정을 뺀 뒤 그 자리에서 정한다(요소 속성 `data-opening="derived"`). 모든 카드가 판정되면 이전처럼 첫머리를 다시 정하며, 문구도 이전 화면과 같다. 그 리비전의 Markdown·HTML·코드 미포함 JSON은 바이트 단위로 이전과 같다. 종합 결과 표와 도구 진단 접힘의 묶음은 아직 Go와 웹이 따로 계산한다.
+- **한 모델을 세 출력이 그린다.** 생성기 29부터 무엇을 어떤 순서로 보일지는 생성기가 한 번 정해 `overview.opening`에 저장한다([`overview_opening.go`](../internal/report/overview_opening.go)의 `openingOf`).
+  - 모델은 ID·비교 색인·코드·수만 담고 문장은 담지 않는다:
+    - 첫 문장의 종류(`lead`)
+    - 이어지는 문단(`notes[]`: 부분 검토, AI 검토 미요청·미수행·일부, 검토 사유, 검토 범위, 결함 없음이 아니라는 안내, 후보·보조·불일치 수, 알림만 있음)
+    - 조치 카드의 발견 ID 순서(`actions`)
+    - 확인 알림(`notices`)
+    - 문서 불일치 색인(`mismatches`)
+    - 후보(`candidates`)와 부차 경로 항목(`secondary`)
+    - 범위 주의(`coverage`)
+    - 검토 범위에서 펼칠 남은 항목(`remaining_attention`, `remaining_priorities`)
+  - Markdown·HTML([`render_actions.go`](../internal/report/render_actions.go))과 웹([`ReportActions.tsx`](../web/src/ReportActions.tsx))은 이 모델을 각자의 이름표 목록으로 글로 바꿀 뿐 다시 고르지 않는다.
+  - 검토 사유(`review_reason`)는 이름표가 있는지와 상관없이 구조화 기록에서 고른 코드(처음 기록된 필수 작업 사유, 없으면 AI 검토 자체의 사유)이고, 이름표가 없는 코드는 세 출력 모두 코드 그대로 보인다.
+  - 모델과 같은 규칙으로 다시 정하는 확인은 생성기와 시험에서만 한다.
+  - 저장 리비전을 읽을 때 검증기·웹 파서·bundle 검사는 구조만 확인한다(생성기 29 리비전에 모델이 있음, 아는 코드, 있는 발견 ID와 그 목록에 맞는 검증 상태, 중복 없음, 범위 안의 불일치 색인, 개요에 있는 알림, 목록 길이와 같은 수).
+  - 그래서 뒤의 릴리스가 규칙이나 이름표 목록을 바꿔도 저장 리비전은 계속 열린다.
+  - 같은 예제를 세 경로로 그린 결과를 시험이 비교한다(`render_opening_test.go`가 `testdata/opening-outputs.json`을 쓰고 `reportOpening.test.tsx`가 읽는다).
+  - 게시 뒤 사람이 판정하면 웹은 그 발견을 저장 목록에서 빼기만 하고 순서를 바꾸거나 다시 계산하지 않는다.
+  - 문단의 수는 게시 시점 값 그대로이고, 모든 카드가 판정되면 빈 목록 대신 판정한 수를 적는다.
+  - 그래서 세 출력은 같은 저장 모델을 그리고, 화면은 판정을 빼는 일만 더한다.
+  - 생성기 28 이하 리비전에는 모델이 없으므로 있는 것처럼 읽지 않는다.
+    - Go 렌더러는 이전과 같은 규칙(이름표가 있는 사유를 고름)으로, 웹은 이전 규칙 그대로 현재 판정을 뺀 뒤 그 자리에서 정한다(요소 속성 `data-opening="derived"`).
+    - 모든 카드가 판정되면 이전처럼 첫머리를 다시 정하며, 문구도 이전 화면과 같다.
+    - 그 리비전의 Markdown·HTML·코드 미포함 JSON은 바이트 단위로 이전과 같다.
+  - 종합 결과 표와 도구 진단 접힘의 묶음은 아직 Go와 웹이 따로 계산한다.
 
 | 순서 | 내용 |
 |---|---|
@@ -607,7 +987,14 @@ Markdown과 HTML의 기본은 요약 보기(`detail=summary`)다. 요약 보기�
 
 ### 화면 자산
 
-웹과 절이 있는 HTML은 Tabler Core 1.7.5의 카드·버튼·배지·탐색 스타일과 Tabler Icons 3.52.0의 윤곽 아이콘 중 사용하는 항목을 함께 번들한다. CSS는 보고서에만 적용하도록 범위를 제한했다. MIT 고지는 코드와 함께 보관하며 HTML 파일에서도 하단의 "화면 자산 라이선스"에서 확인할 수 있다. [Tabler Core 원본](https://github.com/tabler/tabler/tree/4257ebcd1cd5494f71b84c485fd15749fc6d5f92), [Tabler Icons 원본](https://github.com/tabler/tabler-icons/releases/tag/v3.52.0), [Tabler Core 라이선스](../internal/report/reportui/LICENSE.tabler-core), [Tabler Icons 라이선스](../internal/report/reportui/LICENSE.tabler-icons), [Bootstrap 기반 스타일 라이선스](../internal/report/reportui/LICENSE.bootstrap)
+- 웹과 절이 있는 HTML은 Tabler Core 1.7.5의 카드·버튼·배지·탐색 스타일과 Tabler Icons 3.52.0의 윤곽 아이콘 중 사용하는 항목을 함께 번들한다.
+- CSS는 보고서에만 적용하도록 범위를 제한했다.
+- MIT 고지는 코드와 함께 보관하며 HTML 파일에서도 하단의 "화면 자산 라이선스"에서 확인할 수 있다.
+- [Tabler Core 원본](https://github.com/tabler/tabler/tree/4257ebcd1cd5494f71b84c485fd15749fc6d5f92)
+- [Tabler Icons 원본](https://github.com/tabler/tabler-icons/releases/tag/v3.52.0)
+- [Tabler Core 라이선스](../internal/report/reportui/LICENSE.tabler-core)
+- [Tabler Icons 라이선스](../internal/report/reportui/LICENSE.tabler-icons)
+- [Bootstrap 기반 스타일 라이선스](../internal/report/reportui/LICENSE.bootstrap)
 
 Noto Sans KR 2.004-H2를 FontTools 4.68.0으로 글꼴 굵기 400–750, KS X 1001 완성형 한글 2,350자, 기본 한글 자모, 라틴 문자와 구두점에 맞춰 WOFF2로 줄였다. 그 밖의 글자는 시스템 글꼴을 사용한다. 웹은 서비스에 동봉한 글꼴을, HTML 내보내기는 파일에 내장된 글꼴을 사용한다. [글꼴 원본](https://github.com/google/fonts/tree/b38c5c93af322c45f633e17ac440ec1e6c94d489/ofl/notosanskr), [SIL Open Font License](../internal/report/reportui/LICENSE.noto-sans-kr)
 
@@ -779,7 +1166,15 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 **일부 완료한 쪽이 있는 비교.** 실제 보고서는 `partial`이 흔하다(정적 분석 작업 하나의 실패, 미지원 언어, 하지 않은 AI 검토). 그래서 한쪽이 `partial`이어도 비교하되, 양쪽이 모두 같은 조건으로 살펴본 항목만 센다. 새로 생긴 것은 이유가 없는 `new`, 해결된 것은 `resolved_observed`뿐이다. 그 옆(그래프의 "*", 점의 이름, 표의 "세지 않은 것" 칸)에 이 실행이나 기준 실행이 일부 완료라는 것, 기준이 볼 수 없던 새 항목의 수(`new_left_out`), 사라졌지만 해결을 확인하지 못한 수(`absent_unverified`)를 적는다. 둘 다 `completed`여도 세지 않은 것이 있으면 같이 적는다. 추세는 run마다 독립된 두 리비전 비교이며 첫 발견 시각이나 run 사이의 연속 이력이 아니다(A95).
 
-**비용.** 창은 행만 읽는 한 문장이다(보고서 본문 없음). 본문에서 얻는 값(리비전의 집계·AI 검토 상태, 쌍의 비교 수)은 불변 리비전의 함수이므로 서버 프로세스 안에 run·리비전을 열쇠로 보관하고 무효화하지 않는다. 새 게시는 새 열쇠이고, 판정은 게시 시점 값을 바꾸지 않는다. 처음 요청은 필요한 본문을 하나씩 최대 2×`limit`번 읽고 얻은 값을 곧바로 보관한다. 요청 전체의 제한시간(20초)에 닿으면 계산한 점과 `not_computed_yet` 점을 `partial: true`로 돌려주고, 다음 요청이 이어 간다. 보관은 항목 수(8192)로 제한하고(가장 오래된 것부터 고리 순서로 잊는다) 재시작하면 비운다. 제한시간은 서버의 쓰기 제한(30초) 안에 답이 나가도록 정했다. controller가 여럿이어도 같은 값을 각자 다시 계산할 뿐이다. 저장 테이블은 만들지 않는다.
+- **비용.** 창은 행만 읽는 한 문장이다(보고서 본문 없음).
+- 본문에서 얻는 값(리비전의 집계·AI 검토 상태, 쌍의 비교 수)은 불변 리비전의 함수이므로 서버 프로세스 안에 run·리비전을 열쇠로 보관하고 무효화하지 않는다.
+- 새 게시는 새 열쇠이고, 판정은 게시 시점 값을 바꾸지 않는다.
+- 처음 요청은 필요한 본문을 하나씩 최대 2×`limit`번 읽고 얻은 값을 곧바로 보관한다.
+- 요청 전체의 제한시간(20초)에 닿으면 계산한 점과 `not_computed_yet` 점을 `partial: true`로 돌려주고, 다음 요청이 이어 간다.
+- 보관은 항목 수(8192)로 제한하고(가장 오래된 것부터 고리 순서로 잊는다) 재시작하면 비운다.
+- 제한시간은 서버의 쓰기 제한(30초) 안에 답이 나가도록 정했다.
+- controller가 여럿이어도 같은 값을 각자 다시 계산할 뿐이다.
+- 저장 테이블은 만들지 않는다.
 
 **화면.** 프로젝트 화면의 "추세" 탭이다. 첫 화면(분석 탭)에는 차트를 두지 않는다는 원칙을 지키고, 탭을 열 때 그 코드와 자료를 읽는다. 그래프는 SVG 한 장의 세 칸(조치 항목, 새로 생긴 것·해결된 것, 걸린 시간)이고 왼쪽이 오래된 실행이다.
 
@@ -822,7 +1217,14 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 ### 문체
 
-읽는 사람이 보는 문장은 합니다체로 쓴다. 웹 화면, 웹 보고서, HTML·Markdown 내보내기, pull request 댓글, 사유·한계 문구와 웹의 안내가 모두 같다. 이름표, 표 머리글, 표지와 상태 글자는 명사구로 쓰고, 사유·한계 문구는 "…생략함 (미실행)"처럼 명사형으로 끝낸다. 모델이나 도구가 쓴 글(발견 제목, 발생 조건, 도구 메시지)은 자료이므로 바꾸지 않는다. 생성기가 보고서 JSON에 넣는 문장(도구 진단 발견의 조건·영향·확인 방법, 기본 심각도 근거, 스냅샷 설명 등)은 저장 자료라 생성기 버전을 올리지 않고는 바꾸지 않는다. 생성기 29부터 이 문장도 합니다체로 쓰고, 영어 낱말은 한국어로 바꾸며(`snapshot`→스냅샷, `stream`→스트림 등) 뜻·코드·구조화 필드는 그대로 둔다(`stored_text_test.go`가 검사한다). 이전 리비전의 문장은 저장된 그대로 보이며, 코드 미포함 내보내기가 이전 문장을 고정 문구로 알아보도록 이전 문장 목록을 남긴다(`stored_text_legacy.go`, `severity.LegacyReasons`). 이름표 목록의 문장 끝은 시험이 검사한다(`internal/report/vocabulary_test.go`, `web/src/vocabulary.test.tsx`).
+- 읽는 사람이 보는 문장은 합니다체로 쓴다.
+  - 웹 화면, 웹 보고서, HTML·Markdown 내보내기, pull request 댓글, 사유·한계 문구와 웹의 안내가 모두 같다.
+- 이름표, 표 머리글, 표지와 상태 글자는 명사구로 쓰고, 사유·한계 문구는 "…생략함 (미실행)"처럼 명사형으로 끝낸다.
+- 모델이나 도구가 쓴 글(발견 제목, 발생 조건, 도구 메시지)은 자료이므로 바꾸지 않는다.
+- 생성기가 보고서 JSON에 넣는 문장(도구 진단 발견의 조건·영향·확인 방법, 기본 심각도 근거, 스냅샷 설명 등)은 저장 자료라 생성기 버전을 올리지 않고는 바꾸지 않는다.
+  - 생성기 29부터 이 문장도 합니다체로 쓰고, 영어 낱말은 한국어로 바꾸며(`snapshot`→스냅샷, `stream`→스트림 등) 뜻·코드·구조화 필드는 그대로 둔다(`stored_text_test.go`가 검사한다).
+  - 이전 리비전의 문장은 저장된 그대로 보이며, 코드 미포함 내보내기가 이전 문장을 고정 문구로 알아보도록 이전 문장 목록을 남긴다(`stored_text_legacy.go`, `severity.LegacyReasons`).
+- 이름표 목록의 문장 끝은 시험이 검사한다(`internal/report/vocabulary_test.go`, `web/src/vocabulary.test.tsx`).
 
 ## 웹 화면
 
@@ -845,7 +1247,17 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 ### 세션
 
-첫 화면은 세션 확인 중, 서버 연결 불가(재시도 버튼), 로그인 필요(링크 거부·만료·로그아웃 사유), 로그인됨 중 하나다. 로그인 링크의 토큰은 URL fragment에서 읽은 즉시 주소창에서 지운다. 인증 절차는 [API](API.md)에 있다. 머리글은 한 줄이다. 표지, 메뉴 "프로젝트"와 "도구"(`codeye up`이 기록한 도구가 있으면 언어별 도구 표, 없으면 환경 진단 파일 보기), 관리자에게는 "관리", 그리고 계정 메뉴가 있다. 계정 메뉴는 이름이 적힌 단추(펼침 상태를 `aria-expanded`로 알린다)와 그 아래 작은 패널이며, 패널 첫 줄은 모든 너비에서 로그인한 사람(표시 이름, 로그인 아이디, 관리자 표지)이고, 그 아래에 "비밀번호 바꾸기", 화면 색 선택, 로그아웃이 있다. Esc로 닫으면 초점이 단추로 돌아가고, 초점이나 클릭이 밖으로 나가면 붙잡지 않고 닫힌다. 휴대폰에서는 서비스 이름과 계정 이름을 접어 머리글이 한 줄에 들어간다. 비밀번호를 정해야 하는 세션은 메뉴 없이 로그아웃 단추만 보인다. 로그인 화면과 연결 불가 화면은 터미널에서 실행할 명령(`codeye open`, `codeye up`)을 복사 단추와 함께 보인다. 브라우저 탭 제목은 보고 있는 화면·프로젝트·실행 상태를 따른다.
+- 첫 화면은 세션 확인 중, 서버 연결 불가(재시도 버튼), 로그인 필요(링크 거부·만료·로그아웃 사유), 로그인됨 중 하나다.
+- 로그인 링크의 토큰은 URL fragment에서 읽은 즉시 주소창에서 지운다.
+- 인증 절차는 [API](API.md)에 있다.
+- 머리글은 한 줄이다.
+  - 표지, 메뉴 "프로젝트"와 "도구"(`codeye up`이 기록한 도구가 있으면 언어별 도구 표, 없으면 환경 진단 파일 보기), 관리자에게는 "관리", 그리고 계정 메뉴가 있다.
+  - 계정 메뉴는 이름이 적힌 단추(펼침 상태를 `aria-expanded`로 알린다)와 그 아래 작은 패널이며, 패널 첫 줄은 모든 너비에서 로그인한 사람(표시 이름, 로그인 아이디, 관리자 표지)이고, 그 아래에 "비밀번호 바꾸기", 화면 색 선택, 로그아웃이 있다.
+  - Esc로 닫으면 초점이 단추로 돌아가고, 초점이나 클릭이 밖으로 나가면 붙잡지 않고 닫힌다.
+  - 휴대폰에서는 서비스 이름과 계정 이름을 접어 머리글이 한 줄에 들어간다.
+  - 비밀번호를 정해야 하는 세션은 메뉴 없이 로그아웃 단추만 보인다.
+- 로그인 화면과 연결 불가 화면은 터미널에서 실행할 명령(`codeye open`, `codeye up`)을 복사 단추와 함께 보인다.
+- 브라우저 탭 제목은 보고 있는 화면·프로젝트·실행 상태를 따른다.
 
 ### 화면 주소
 
@@ -891,7 +1303,16 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 ### 프로젝트 등록과 상세
 
-등록 필수 입력은 Git URL+브랜치 또는 source root+상대 경로다. 이름은 비워 두면 서버가 정한다. 첫 화면은 모든 사용자에게 같고, 폴더 경로·Git 주소 입력과 분석 단추를 맨 위에, 프로젝트 목록을 그 아래 행으로 둔다. 빠른 시작이나 등록을 마치면 그 프로젝트(빠른 시작은 그 실행)의 화면으로 가고, 등록만 했으면 프로젝트 화면이 등록했다고 알린다. 프로젝트 화면은 이름·소스·내 역할과 주된 동작 "새로 분석"을 머리에 둔다(다른 탭에서는 "새로 분석…"이 분석 탭으로 옮겨 시작 단추에 초점을 둔다). 그 아래에 실행을 막는 기능 공백(`execution_unavailable`, `report_unavailable`)을 그 아래에 보이고, 소스 상태(등록만 확인한 소스는 미검증), 프로젝트 ID, 설정 리비전, `source_access_unverified`는 "프로젝트 정보"에 접어 둔다. 프로젝트를 고르면 최근 실행(링크가 가리킨 실행이 있으면 그 실행)을 바로 열고, 다른 실행을 보고 있으면 "최근 실행 보기"를 보인다. 분석 탭에는 실행 패널과 예약 패널을 둔다. 실행 화면에는 예약 패널이 없고, 실행이 보고서와 함께 끝나면 단계 목록은 "세부 단계"로 접힌다(보고서 없이 끝난 실패·취소 실행은 단계 목록이 펼쳐진 채 남는다. 끝나지 못한 이유를 거기서 읽기 때문이다). 탭은 "분석", "실행 기록", "추세"([프로젝트 추세](#프로젝트-추세)), "구성원"이고, 소유자·manager에게는 "감사 기록"과 "설정"이 더 있다.
+- 등록 필수 입력은 Git URL+브랜치 또는 source root+상대 경로다.
+- 이름은 비워 두면 서버가 정한다.
+- 첫 화면은 모든 사용자에게 같고, 폴더 경로·Git 주소 입력과 분석 단추를 맨 위에, 프로젝트 목록을 그 아래 행으로 둔다.
+- 빠른 시작이나 등록을 마치면 그 프로젝트(빠른 시작은 그 실행)의 화면으로 가고, 등록만 했으면 프로젝트 화면이 등록했다고 알린다.
+- 프로젝트 화면은 이름·소스·내 역할과 주된 동작 "새로 분석"을 머리에 둔다(다른 탭에서는 "새로 분석…"이 분석 탭으로 옮겨 시작 단추에 초점을 둔다).
+  - 그 아래에 실행을 막는 기능 공백(`execution_unavailable`, `report_unavailable`)을 그 아래에 보이고, 소스 상태(등록만 확인한 소스는 미검증), 프로젝트 ID, 설정 리비전, `source_access_unverified`는 "프로젝트 정보"에 접어 둔다.
+- 프로젝트를 고르면 최근 실행(링크가 가리킨 실행이 있으면 그 실행)을 바로 열고, 다른 실행을 보고 있으면 "최근 실행 보기"를 보인다.
+- 분석 탭에는 실행 패널과 예약 패널을 둔다.
+- 실행 화면에는 예약 패널이 없고, 실행이 보고서와 함께 끝나면 단계 목록은 "세부 단계"로 접힌다(보고서 없이 끝난 실패·취소 실행은 단계 목록이 펼쳐진 채 남는다. 끝나지 못한 이유를 거기서 읽기 때문이다).
+- 탭은 "분석", "실행 기록", "추세"([프로젝트 추세](#프로젝트-추세)), "구성원"이고, 소유자·manager에게는 "감사 기록"과 "설정"이 더 있다.
 
 ### 실행 기록과 설정
 
@@ -904,7 +1325,16 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 - 웹의 수동 실행은 `latest_at_acquire`로 소스를 고정한다. 기본 `deep-review`와 허용된 `with-tests`를 선택할 수 있다. 범위는 전체 또는 입력한 경로이며, 코드를 모델에 보낼 수 있으면 확장 검토를 선택할 수 있다. 응답을 받지 못해 같은 요청을 다시 보내면 Idempotency-Key를 재사용한다. [검토 범위](REVIEW.md#모듈-단위-검토-분할)
 - 실행 상태는 글자 배지로 보인다. 알 수 없는 상태는 원문과 안내를 함께 보인다.
-- **지금 하는 일 한 문장.** 배지 아래에 지금 하는 일을 쉬운 말로 한 문장 쓴다. 구조화된 실행 문서(run 상태, 단계 상태와 개수, 대기 사유)에서만 만들며 모델 문장이나 자유 문장을 읽지 않는다. 진행 중인 단계마다 "소스 사본을 준비하고 있습니다", "분석기를 실행하고 있습니다. 검사 12개 중 5개 끝남", "모델이 코드를 검토하고 있습니다. 검토 작업 6개 중 2개 끝남", "보고서를 작성하고 있습니다"처럼 말하고, 둘 이상이 함께 진행 중이면 모두 말한다. "N개 중"은 계획이 확정됐을 때만 쓴다. 대기 중이면 대기 사유 문구가 그 문장이다. 모르는 단계·사유·상태 코드는 본문에 나오지 않고 중립 문장이며 원문은 실행 세부 정보에서 본다. 이 문장은 진행 막대의 글자 대안(`aria-labelledby`)이다. 진행률에는 "추정"을 붙이고, 분모가 계획에 따라 바뀔 수 있다고 적는다. 진행 막대·백분율·추정 설명은 노드가 일하고 있는 실행에만 있고, 끝난 실행과 취소 처리 중·`recovery_required` 실행에는 없다. 그런 실행에서 저장된 상태가 아직 진행 중인 단계는 "멈추는 중"(취소 처리 중), "중단 여부 미확인"(`recovery_required`)으로 적는다.
+- **지금 하는 일 한 문장.** 배지 아래에 지금 하는 일을 쉬운 말로 한 문장 쓴다.
+  - 구조화된 실행 문서(run 상태, 단계 상태와 개수, 대기 사유)에서만 만들며 모델 문장이나 자유 문장을 읽지 않는다.
+  - 진행 중인 단계마다 "소스 사본을 준비하고 있습니다", "분석기를 실행하고 있습니다. 검사 12개 중 5개 끝남", "모델이 코드를 검토하고 있습니다. 검토 작업 6개 중 2개 끝남", "보고서를 작성하고 있습니다"처럼 말하고, 둘 이상이 함께 진행 중이면 모두 말한다.
+  - "N개 중"은 계획이 확정됐을 때만 쓴다.
+  - 대기 중이면 대기 사유 문구가 그 문장이다.
+  - 모르는 단계·사유·상태 코드는 본문에 나오지 않고 중립 문장이며 원문은 실행 세부 정보에서 본다.
+  - 이 문장은 진행 막대의 글자 대안(`aria-labelledby`)이다.
+  - 진행률에는 "추정"을 붙이고, 분모가 계획에 따라 바뀔 수 있다고 적는다.
+  - 진행 막대·백분율·추정 설명은 노드가 일하고 있는 실행에만 있고, 끝난 실행과 취소 처리 중·`recovery_required` 실행에는 없다.
+  - 그런 실행에서 저장된 상태가 아직 진행 중인 단계는 "멈추는 중"(취소 처리 중), "중단 여부 미확인"(`recovery_required`)으로 적는다.
 - **경과 시간.** 진행 중인 실행은 "시작한 지 12분"(노드가 맡은 시각부터), 대기 중이면 "대기 3분째"(대기열에 마지막으로 들어간 이벤트부터)를 보이며 추가 요청 없이 5초마다 다시 센다. 시각은 브라우저 시계가 아니라 서버가 실행을 읽은 시각(`progress.checked_at`)에 이 화면이 받은 뒤 지난 시간을 더해 계산하므로 두 시계가 달라도 맞는다. 끝난 실행은 "걸린 시간 12분 30초"(`duration_seconds`)만 보이고 타이머가 없다. `recovery_required` 실행도 흐르는 시간 없이 "마지막 진행 기록 …"만 보인다. 시각이 없는 구버전 서버에서는 경과 시간을 보이지 않는다.
 - **조용한 실행 안내.** 노드가 맡은 실행(준비·진행·보고서 작성·취소 처리)에서 마지막 진행 기록(`progress.last_event_at`, 서버가 받은 마지막 이벤트)이 오래되면 "N분째(길면 N시간째, N일째) 새 진행 기록이 없습니다. 마지막 진행 기록은 HH:MM입니다(이 화면의 시간대 기준)."(다른 날의 기록은 날짜가 붙는다)와 함께 큰 빌드나 긴 모델 호출처럼 조용한 단계도 있어 기다려도 된다는 말, 취소할 수 있다는 말(권한이 없으면 누가 할 수 있는지), 서비스 관리자에게는 서비스 머신에서 `codeye status`로 분석 에이전트를 확인하라는 말을 보인다. 멈췄다고 단정하지 않는다. 조용한 단계는 단계마다 다르므로 문턱도 다르다. 이 값은 판단이며 측정값이 아니다.
 
@@ -916,7 +1346,13 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
   | AI 코드 검토, 모르는 단계 | 15분 |
 
   둘 이상이 함께 진행 중이면 가장 긴 문턱을 쓴다. 이 화면이 서버 응답을 받지 못하는 동안(연결 오류, 숨긴 탭)은 안내하지 않는다. 그때의 조용함은 실행이 아니라 화면의 것이다. 대기 중·끝난·`recovery_required` 실행에는 안내가 없다.
-- **끝나지 못한 이유 한 줄.** 실패·일부 완료·취소·`recovery_required`(방어적으로 run 상태 `timed_out`)는 배지 바로 아래에 첫 비성공 단계와 그 사유를 한 줄로 쓴다. 단계는 고정된 순서에서 처음으로 실패·일부·취소인 단계이고, 사유는 그 단계의 첫 사유 코드를 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)의 문장(끝의 괄호 설명은 한 줄에서 뺀다. 단계 행에는 전체 문구가 있다)과 웹 힌트로 쓴다. 단계가 모두 "제외"뿐인 일부 완료 실행은 제외된 단계와 그 사유를 말한다. 문구가 없는 코드는 원문 없이 "설명하지 못하는 코드"라고 적고 단계 목록에서 본다. 시간 초과 건수는 단계의 상태별 건수에서 온다. 일부 완료는 끝나지 못한 단계를 말하고 보고서가 있으면 "끝난 부분의 결과는 보고서에서 볼 수 있습니다"를 붙인다. 한 줄 아래에 단계 목록으로(목록을 열고 초점을 옮긴다), 보고서가 있으면 보고서의 빠진 부분 탭으로 가는 링크가 있다.
+- **끝나지 못한 이유 한 줄.** 실패·일부 완료·취소·`recovery_required`(방어적으로 run 상태 `timed_out`)는 배지 바로 아래에 첫 비성공 단계와 그 사유를 한 줄로 쓴다.
+  - 단계는 고정된 순서에서 처음으로 실패·일부·취소인 단계이고, 사유는 그 단계의 첫 사유 코드를 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)의 문장(끝의 괄호 설명은 한 줄에서 뺀다. 단계 행에는 전체 문구가 있다)과 웹 힌트로 쓴다.
+  - 단계가 모두 "제외"뿐인 일부 완료 실행은 제외된 단계와 그 사유를 말한다.
+  - 문구가 없는 코드는 원문 없이 "설명하지 못하는 코드"라고 적고 단계 목록에서 본다.
+  - 시간 초과 건수는 단계의 상태별 건수에서 온다.
+  - 일부 완료는 끝나지 못한 단계를 말하고 보고서가 있으면 "끝난 부분의 결과는 보고서에서 볼 수 있습니다"를 붙인다.
+  - 한 줄 아래에 단계 목록으로(목록을 열고 초점을 옮긴다), 보고서가 있으면 보고서의 빠진 부분 탭으로 가는 링크가 있다.
 - **취소의 흐름.** 취소를 요청하면 run 상태(`cancel_requested`, `cancelling`)에서 정해지는 순서 목록이 "취소 요청 접수 → 실행 중인 도구를 멈추고 정리 확인 → 취소됨으로 기록"의 어디인지 보인다. 새로 고쳐도 같다. 이미 취소를 요청했으면 취소 단추는 이유와 함께 비활성이고 다시 시도도 취소가 끝난 뒤라고 이유와 함께 비활성이다. 대기 중 run은 곧바로 취소되고 취소 처리는 `recovery_required`로 끝날 수 있으므로 목록은 그 둘을 단계로 그리지 않는다. 행동할 수 없는 사람에게는 단추 대신 누가 할 수 있는지가 보인다.
 - **확인 요청(`recovery_required`).** 상태 배지는 "중단 확인 필요"다. 분석을 맡은 컴퓨터에서 하던 일이 완전히 멈췄는지 서비스가 확인하지 못했다는 일, 확인한다는 것이 그 컴퓨터에서 이 분석의 프로그램이 더 돌지 않는다는 것을 알리는 일이라는 뜻, 확인하면 같은 입력으로 처음부터 다시 실행하려고 하며 다시 실행하지 못하면 확인만 기록되고 실행은 "실패"로 끝난다는 그다음을 쉬운 말로 쓰고(보관한 프로젝트는 다시 실행하지 않는다고 단추를 누르기 전에 말하고 단추는 "확인만 기록"이다), 시스템 용어(`recovery_required`, lease)와 노드에서 확인하는 방법은 "기술 세부 정보" 접힘에 둔다. 확인 상자를 체크해야 "확인을 기록하고 다시 실행"이 켜지고 그 확인은 감사 기록에 남는다. 권한이 없는 사람에게는 누가 확인할 수 있는지만 보인다.
 - **중단 확인과 노드의 답.** 사람이 이 실행의 시도가 멈췄다고 확인한 기록이 있으면(`GET /runs/{id}`의 `operator_recoveries`) 실행 화면이 다른 안내와 같은 알림 모양으로 확인마다 노드의 답을 쉬운 말로 보인다: 아직 받지 않음, 받아서 작업 사본의 보호를 끝냄(받은 경우 검사 방법), 기록된 프로세스 N개가 아직 살아 있음, 스스로 검사할 수 없음(운영자가 노드에서 닫아야 함), 거부. 사유 코드, 확인·답 시각, 시도 ID가 함께 있고 모르는 답이나 검사 방법은 원문으로 보인다. 노드 이름·ID·lease epoch는 API가 보낸 경우(관리자)에만 보이고 화면이 따로 묻지 않는다. 확인이 없으면 이 부분이 없다([운영자 복구 확인](OPERATIONS.md#운영자-복구-확인)).
@@ -928,7 +1364,19 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 ### 보고서 패널
 
-종료된 실행에 게시 보고서가 있으면 최신 리비전의 코드 포함 JSON을 자동으로 읽는다(같은 프로젝트 읽기 권한자 전용). 프로젝트와 실행을 함께 지정한 공유 링크에서는 보고서가 화면에 그려진 뒤 제목으로 초점을 옮기고 종합의 시작을 표시한다. 사용자가 먼저 다른 곳으로 이동하거나 화면을 조작하면 현재 위치와 초점을 유지한다. 브라우저 탭이 숨겨져 있으면 화면이 다시 보일 때 한 번 이동한다. 실행 중에는 진행 상태를 표시한다. 보고서 아래의 "더 나은 결과를 얻으려면" 상자는 분석 공백에서 할 일을 만든다. 모델 호출 상한 때문에 주요 파일 slot이 거절됐으면 장부로 필요한 상한을 센다: `calls_used + 2 × (거절된 주요 slot − 1) + 2`(형식 복구가 없을 때, 파일 장부가 없는 이전 범위 산출물은 `+ 6`). 그 값이 상한 최댓값(일반 207, 확장 2,013)을 넘으면 그렇게 적고, slot 상한 밖의 파일은 상한을 올려도 닿지 않으므로 따로 적는다(`web/src/improve.ts`). 프로젝트 선택으로 풀 수 있는 것에는 "켜고 다시 시도" 단추를 두고, 서버에서 할 일은 서버 운영자가 무엇을 하면 되는지 말로 적는다. 서비스를 다시 시작하는 명령은 관리자에게만 접어서 보이고(도구 화면과 같다), 관리자가 아닌 사용자에게는 관리자에게 요청하라고 적는다. 보고서를 읽는 동안과 읽지 못했을 때는 다른 화면과 같은 자리 표시와 실패 상자(원인, 요청 ID, "보고서 다시 가져오기")를 쓴다. 왼쪽 목차가 "분석 보고서"라고 말하므로 보고서 제목 위에는 같은 표지를 다시 쓰지 않는다. 내보내기 단추는 형식 이름을 원래 표기대로 쓴다(JSON, Markdown, HTML, SARIF, Markdown 전체, HTML 전체).
+- 종료된 실행에 게시 보고서가 있으면 최신 리비전의 코드 포함 JSON을 자동으로 읽는다(같은 프로젝트 읽기 권한자 전용).
+- 프로젝트와 실행을 함께 지정한 공유 링크에서는 보고서가 화면에 그려진 뒤 제목으로 초점을 옮기고 종합의 시작을 표시한다.
+- 사용자가 먼저 다른 곳으로 이동하거나 화면을 조작하면 현재 위치와 초점을 유지한다.
+- 브라우저 탭이 숨겨져 있으면 화면이 다시 보일 때 한 번 이동한다.
+- 실행 중에는 진행 상태를 표시한다.
+- 보고서 아래의 "더 나은 결과를 얻으려면" 상자는 분석 공백에서 할 일을 만든다.
+  - 모델 호출 상한 때문에 주요 파일 slot이 거절됐으면 장부로 필요한 상한을 센다: `calls_used + 2 × (거절된 주요 slot − 1) + 2`(형식 복구가 없을 때, 파일 장부가 없는 이전 범위 산출물은 `+ 6`).
+  - 그 값이 상한 최댓값(일반 207, 확장 2,013)을 넘으면 그렇게 적고, slot 상한 밖의 파일은 상한을 올려도 닿지 않으므로 따로 적는다(`web/src/improve.ts`).
+  - 프로젝트 선택으로 풀 수 있는 것에는 "켜고 다시 시도" 단추를 두고, 서버에서 할 일은 서버 운영자가 무엇을 하면 되는지 말로 적는다.
+  - 서비스를 다시 시작하는 명령은 관리자에게만 접어서 보이고(도구 화면과 같다), 관리자가 아닌 사용자에게는 관리자에게 요청하라고 적는다.
+- 보고서를 읽는 동안과 읽지 못했을 때는 다른 화면과 같은 자리 표시와 실패 상자(원인, 요청 ID, "보고서 다시 가져오기")를 쓴다.
+- 왼쪽 목차가 "분석 보고서"라고 말하므로 보고서 제목 위에는 같은 표지를 다시 쓰지 않는다.
+- 내보내기 단추는 형식 이름을 원래 표기대로 쓴다(JSON, Markdown, HTML, SARIF, Markdown 전체, HTML 전체).
 
 보고서는 실행 화면의 폭을 다 쓴다. 다른 프로젝트나 최근 보고서는 위치 표시의 "프로젝트"로 목록에 돌아가 고른다. 종합 표의 상태는 글자와 도형, 테두리 모양으로 구분한다. 비밀정보 행은 탐지가 보고되면 **탐지 있음**, 검사를 완료하고 탐지가 0건이면 **탐지 없음**을 표시한다. 검사 범위에서 Git 이력이 빠진 경우 함께 적는다. 영역 탐색에는 이름과 기록된 대표 수치를 표시한다.
 
@@ -962,12 +1410,76 @@ AI 코드 검토 절에서는 표의 항목을 선택해 위치와 근거를 확
 
 발견 카드(목록의 카드와 AI 코드 검토 탭의 상세)는 펼치면 맨 위에서 그 발견을 처리한다. 화면 구현은 [`FindingActions.tsx`](../web/src/FindingActions.tsx), 수정 요청문과 이슈 본문의 builder는 [`fix_request.go`](../internal/report/fix_request.go)다. 판정은 기존 비교·판정 API, 수정 요청문과 GitHub 이슈는 [발견 API](API.md#발견의-수정-요청문과-github-이슈)를 쓴다. 결정은 [A87](DECISIONS.md#보고서)과 [A94](DECISIONS.md#보고서)다.
 
-- **판정.** "이 보고서(리비전 N) 게시 시점"(발견의 `disposition`)과 "현재 프로젝트 판정"(비교 응답의 `current_disposition`)을 따로 적는다. 다르면 이 보고서의 집계가 게시 시점 판정으로 계산한 값 그대로라는 안내가 붙는다. 비교를 읽는 중이거나 읽지 못하면 그렇게 적고 게시 시점 판정만 보인다. `can_review`이고 식별이 있으면 오탐(`false_positive`)·위험 수용(`accepted_risk`)·사용자가 수정함(`fixed_by_user`)·다시 열기(`open`, 열린 발견에는 없음) 단추가 있다. 단추는 `aria-expanded`·`aria-controls`로 양식을 가리킨다. 단추를 누르면 선택 사유 칸과 "판정 기록"이 나오고 Esc나 "취소"로 닫으며, 닫으면 초점이 양식을 연 단추로 돌아간다. 사유를 비우면 "발견 카드에서 '오탐' 판정을 기록함(사유 입력 없음)" 같은 고정 문장을 사유로 보낸다. 빠른 판정은 만료와 경로 범위를 두지 않는다. 현재 판정(만료되지 않은 최신 판정)에 만료일이나 적용 경로가 있으면 양식에 "여기서 기록하면 만료일과 적용 경로가 없는 판정으로 바뀝니다"와 자세한 양식으로 유지하거나 정하라는 안내가 나온다. 저장에 실패하면 양식과 적은 사유가 남고 오류가 알림으로 나오며, 같은 내용으로 다시 보내면 같은 Idempotency-Key를 쓴다. 기록하면 비교를 다시 읽고, 다시 읽기가 끝날 때까지 그 카드의 판정 단추는 쉰다(옛 version으로 보내는 두 번째 요청을 막는다). 판정 때문에 발견이 다른 목록(처리 상태가 기록된 발견, 판정으로 숨긴 발견)으로 옮겨 가면 그 자리를 열어 초점을 두고, 화면 낭독기에는 보고서 화면의 알림 영역이 기록 결과를 한 번 알린다. 다시 읽기가 실패하면 이 이동은 취소되어 나중에 다시 읽어도 화면이 움직이지 않는다. 보고서 본문·집계는 바뀌지 않는다.
-- **발견 링크.** "발견 링크 복사"는 `#/projects/{id}/runs/{run}/findings/{발견 ID}` 전체 주소를 복사한다. 비교 기준을 직접 골라 둔 화면이면 `…/compare/{run}/findings/{발견 ID}`로 그 기준을 싣고, 자동 기준이면 짧은 형식이다. 발견을 연 주소에서 비교 기준을 바꾸면 주소에 발견이 남는다. 복사 성공은 상태 알림, 실패는 오류 알림(`role="alert"`)으로 나온다. 이 주소를 열면 그 run의 최신 리비전을 읽고 발견이 있는 절·탭·접힘(판정으로 숨긴 목록 포함)을 열어 카드로 이동해 초점을 두고, 카드에 테두리와 "링크한 발견" 표지를 붙인다. 새로 고쳐도 같다. 그 리비전에 없는 발견이면 리비전 번호와 ID를 적은 알림이, 보고서에는 있지만 화면 목록에 없는 발견이면 JSON 내보내기를 보라는 알림이, 보고서가 아직 없거나 게시되지 않은 run이면 그 사실을 적은 안내가 나온다. 링크에는 리비전을 넣지 않는다.
-- **수정 요청문.** "수정 요청문 복사"는 코딩 도우미나 이슈에 붙여 넣을 Markdown 글을 복사하고, 같은 글을 "수정 요청문 미리 보기" 접힘에 보인다. 글은 복사 단추에 포인터나 초점이 닿거나 처음 복사하거나 미리 볼 때 서버(`GET /runs/{id}/findings/{fid}/fix-request`)에서 읽고, 현재 판정이 바뀌기 전까지 다시 읽지 않는다. 카드를 열기만 해서는 서버에 묻지 않는다. 읽는 사이에 브라우저가 복사를 허락하지 않으면 미리 보기를 펼쳐 선택하게 한다. 읽지 못하면 그 이유를 오류 알림으로 보이고 아무것도 복사하지 않는다. 글은 모델 호출 없이 저장 보고서(코드 포함)의 구조화 필드와 Go 이름표 목록([`messages_fix_request_ko.go`](../internal/report/messages_fix_request_ko.go))에서만 만든다. 순서는 제목, 출처(프로젝트, 실행·리비전, 발견 ID, 링크, 고정 입력, 커밋), 위치(경로와 줄 범위), 검증 상태(검증 값과 뜻, 출처 구분: 도구 진단·AI 코드 검토 후보, 심각도와 근거, 판정이 있으면 게시 시점과 현재, "모델의 확신은 측정한 정확도가 아닙니다"), 문제(영향), 발생 조건(확인·가정), 인용한 근거(주장, 근거 설명과 위치, 저장 발췌, 반대 근거), 판단 범위(기록된 한계), 개선 방향, 고친 뒤 확인할 것이다. 출처 구분은 `fingerprint_basis.producer`이고, 그것이 없는 코드 미포함 보고서에서는 발견 ID의 `review_` 접두로 정한다. 판정과 한계는 Go 보고서의 같은 이름표(예: "열림", "사용자가 수정함")로 적는다. 저장 발췌는 그 안의 백틱보다 긴 fence로 감싼다. 저장된 글이 붙여 넣은 글에서 절이나 코드 블록을 만들지 못하게, 제목·영향·조건·주장·근거 설명·경로·한계·확인 방법·심각도 근거는 줄바꿈과 연속 공백을 공백 하나로 줄여 한 줄로 쓴다. 개선 방향은 빈 줄로 나뉜 문단을 지키고 문단마다 한 줄로 쓰며, `#`, 백틱 세 개, `~~~`로 시작하는 문단 앞에는 `\`를 붙여 글자로 보이게 한다. 위치의 줄 범위가 없거나 올바르지 않은 발견은 경로만 적는다. fingerprint 같은 식별 digest는 넣지 않는다. 복사하는 글은 저장 글을 그대로 두고, GitHub 이슈 본문만 아래 규칙을 더 따른다.
-- **GitHub 이슈.** 카드의 "GitHub 이슈" 접힘을 처음 열 때 서버(`GET …/issue`)에서 상태를 읽는다. 같은 발견 식별(fp2)에 만든 이슈가 있으면 어느 실행에서 만들었든 "이슈 #N" 링크(새 창, 저장소 이름)와 만든 사람·시각을 보이고, 접힘 제목에도 "이슈 #N"을 붙인다. 만들 수 없으면 단추 대신 이유(로컬·NFS 폴더 프로젝트, 식별이 없는 이전 발견, 플랫폼 인증정보 없음, viewer, 그리고 GitHub가 답한 토큰 거부·이슈 쓰기 권한 없음·이슈 꺼짐·보관된 저장소·저장소 없음)를 한 문장으로 보인다. 모르는 이유는 "지금은 이 발견의 GitHub 이슈를 만들 수 없습니다"다. 만들 수 있으면 만들 곳(저장소), 플랫폼 계정으로 만든다는 안내, "코드 발췌와 서술 포함" 선택(기본 꺼짐), 서버가 만든 제목과 본문 전체의 미리 보기, "이 내용으로 GitHub 이슈 만들기" 단추가 있다. 선택을 바꾸면 그 projection의 미리 보기를 다시 읽고, 읽는 동안 단추는 쉰다. 단추는 미리 본 내용을 그대로 보내는 확인 단계다. 만들면 "이슈 #N" 링크와 상태 알림이 나온다. 결과를 모르는 실패(연결 끊김, 502, 503)는 오류 알림과 "다시 눌러도 이슈를 두 번 만들지 않습니다"를 보이고, 다시 누르면 같은 Idempotency-Key를 보낸다. 409는 다른 요청이 만드는 중이라는 안내다. 422 거절은 그 이유가 단추를 대신한다. 접힘·단추·선택 상자는 키보드로 다루고, 좁은 화면에서는 미리 보기가 줄을 바꿔 가로로 넘치지 않는다.
+- **판정.** "이 보고서(리비전 N) 게시 시점"(발견의 `disposition`)과 "현재 프로젝트 판정"(비교 응답의 `current_disposition`)을 따로 적는다.
+  - 다르면 이 보고서의 집계가 게시 시점 판정으로 계산한 값 그대로라는 안내가 붙는다.
+  - 비교를 읽는 중이거나 읽지 못하면 그렇게 적고 게시 시점 판정만 보인다.
+  - `can_review`이고 식별이 있으면 오탐(`false_positive`)·위험 수용(`accepted_risk`)·사용자가 수정함(`fixed_by_user`)·다시 열기(`open`, 열린 발견에는 없음) 단추가 있다.
+  - 단추는 `aria-expanded`·`aria-controls`로 양식을 가리킨다.
+  - 단추를 누르면 선택 사유 칸과 "판정 기록"이 나오고 Esc나 "취소"로 닫으며, 닫으면 초점이 양식을 연 단추로 돌아간다.
+  - 사유를 비우면 "발견 카드에서 '오탐' 판정을 기록함(사유 입력 없음)" 같은 고정 문장을 사유로 보낸다.
+  - 빠른 판정은 만료와 경로 범위를 두지 않는다.
+  - 현재 판정(만료되지 않은 최신 판정)에 만료일이나 적용 경로가 있으면 양식에 "여기서 기록하면 만료일과 적용 경로가 없는 판정으로 바뀝니다"와 자세한 양식으로 유지하거나 정하라는 안내가 나온다.
+  - 저장에 실패하면 양식과 적은 사유가 남고 오류가 알림으로 나오며, 같은 내용으로 다시 보내면 같은 Idempotency-Key를 쓴다.
+  - 기록하면 비교를 다시 읽고, 다시 읽기가 끝날 때까지 그 카드의 판정 단추는 쉰다(옛 version으로 보내는 두 번째 요청을 막는다).
+  - 판정 때문에 발견이 다른 목록(처리 상태가 기록된 발견, 판정으로 숨긴 발견)으로 옮겨 가면 그 자리를 열어 초점을 두고, 화면 낭독기에는 보고서 화면의 알림 영역이 기록 결과를 한 번 알린다.
+  - 다시 읽기가 실패하면 이 이동은 취소되어 나중에 다시 읽어도 화면이 움직이지 않는다.
+  - 보고서 본문·집계는 바뀌지 않는다.
+- **발견 링크.** "발견 링크 복사"는 `#/projects/{id}/runs/{run}/findings/{발견 ID}` 전체 주소를 복사한다.
+  - 비교 기준을 직접 골라 둔 화면이면 `…/compare/{run}/findings/{발견 ID}`로 그 기준을 싣고, 자동 기준이면 짧은 형식이다.
+  - 발견을 연 주소에서 비교 기준을 바꾸면 주소에 발견이 남는다.
+  - 복사 성공은 상태 알림, 실패는 오류 알림(`role="alert"`)으로 나온다.
+  - 이 주소를 열면 그 run의 최신 리비전을 읽고 발견이 있는 절·탭·접힘(판정으로 숨긴 목록 포함)을 열어 카드로 이동해 초점을 두고, 카드에 테두리와 "링크한 발견" 표지를 붙인다.
+  - 새로 고쳐도 같다.
+  - 그 리비전에 없는 발견이면 리비전 번호와 ID를 적은 알림이, 보고서에는 있지만 화면 목록에 없는 발견이면 JSON 내보내기를 보라는 알림이, 보고서가 아직 없거나 게시되지 않은 run이면 그 사실을 적은 안내가 나온다.
+  - 링크에는 리비전을 넣지 않는다.
+- **수정 요청문.** "수정 요청문 복사"는 코딩 도우미나 이슈에 붙여 넣을 Markdown 글을 복사하고, 같은 글을 "수정 요청문 미리 보기" 접힘에 보인다.
+  - 글은 복사 단추에 포인터나 초점이 닿거나 처음 복사하거나 미리 볼 때 서버(`GET /runs/{id}/findings/{fid}/fix-request`)에서 읽고, 현재 판정이 바뀌기 전까지 다시 읽지 않는다.
+  - 카드를 열기만 해서는 서버에 묻지 않는다.
+  - 읽는 사이에 브라우저가 복사를 허락하지 않으면 미리 보기를 펼쳐 선택하게 한다.
+  - 읽지 못하면 그 이유를 오류 알림으로 보이고 아무것도 복사하지 않는다.
+  - 글은 모델 호출 없이 저장 보고서(코드 포함)의 구조화 필드와 Go 이름표 목록([`messages_fix_request_ko.go`](../internal/report/messages_fix_request_ko.go))에서만 만든다.
+  - 순서는 제목, 출처(프로젝트, 실행·리비전, 발견 ID, 링크, 고정 입력, 커밋), 위치(경로와 줄 범위), 검증 상태(검증 값과 뜻, 출처 구분: 도구 진단·AI 코드 검토 후보, 심각도와 근거, 판정이 있으면 게시 시점과 현재, "모델의 확신은 측정한 정확도가 아닙니다"), 문제(영향), 발생 조건(확인·가정), 인용한 근거(주장, 근거 설명과 위치, 저장 발췌, 반대 근거), 판단 범위(기록된 한계), 개선 방향, 고친 뒤 확인할 것이다.
+  - 출처 구분은 `fingerprint_basis.producer`이고, 그것이 없는 코드 미포함 보고서에서는 발견 ID의 `review_` 접두로 정한다.
+  - 판정과 한계는 Go 보고서의 같은 이름표(예: "열림", "사용자가 수정함")로 적는다.
+  - 저장 발췌는 그 안의 백틱보다 긴 fence로 감싼다.
+  - 저장된 글이 붙여 넣은 글에서 절이나 코드 블록을 만들지 못하게, 제목·영향·조건·주장·근거 설명·경로·한계·확인 방법·심각도 근거는 줄바꿈과 연속 공백을 공백 하나로 줄여 한 줄로 쓴다.
+  - 개선 방향은 빈 줄로 나뉜 문단을 지키고 문단마다 한 줄로 쓰며, `#`, 백틱 세 개, `~~~`로 시작하는 문단 앞에는 `\`를 붙여 글자로 보이게 한다.
+  - 위치의 줄 범위가 없거나 올바르지 않은 발견은 경로만 적는다.
+  - fingerprint 같은 식별 digest는 넣지 않는다.
+  - 복사하는 글은 저장 글을 그대로 두고, GitHub 이슈 본문만 아래 규칙을 더 따른다.
+- **GitHub 이슈.** 카드의 "GitHub 이슈" 접힘을 처음 열 때 서버(`GET …/issue`)에서 상태를 읽는다.
+  - 같은 발견 식별(fp2)에 만든 이슈가 있으면 어느 실행에서 만들었든 "이슈 #N" 링크(새 창, 저장소 이름)와 만든 사람·시각을 보이고, 접힘 제목에도 "이슈 #N"을 붙인다.
+  - 만들 수 없으면 단추 대신 이유(로컬·NFS 폴더 프로젝트, 식별이 없는 이전 발견, 플랫폼 인증정보 없음, viewer, 그리고 GitHub가 답한 토큰 거부·이슈 쓰기 권한 없음·이슈 꺼짐·보관된 저장소·저장소 없음)를 한 문장으로 보인다.
+  - 모르는 이유는 "지금은 이 발견의 GitHub 이슈를 만들 수 없습니다"다.
+  - 만들 수 있으면 만들 곳(저장소), 플랫폼 계정으로 만든다는 안내, "코드 발췌와 서술 포함" 선택(기본 꺼짐), 서버가 만든 제목과 본문 전체의 미리 보기, "이 내용으로 GitHub 이슈 만들기" 단추가 있다.
+  - 선택을 바꾸면 그 projection의 미리 보기를 다시 읽고, 읽는 동안 단추는 쉰다.
+  - 단추는 미리 본 내용을 그대로 보내는 확인 단계다.
+  - 만들면 "이슈 #N" 링크와 상태 알림이 나온다.
+  - 결과를 모르는 실패(연결 끊김, 502, 503)는 오류 알림과 "다시 눌러도 이슈를 두 번 만들지 않습니다"를 보이고, 다시 누르면 같은 Idempotency-Key를 보낸다.
+  - 409는 다른 요청이 만드는 중이라는 안내다.
+  - 422 거절은 그 이유가 단추를 대신한다.
+  - 접힘·단추·선택 상자는 키보드로 다루고, 좁은 화면에서는 미리 보기가 줄을 바꿔 가로로 넘치지 않는다.
 - **접힌 카드의 이슈 번호.** 그 발견 식별로 만든 이슈가 있으면 접힌 발견 카드의 머리와 결과 목록의 행에도 "이슈 #N" 링크(새 창)가 보인다. 값은 보고서 화면이 이미 한 번 읽는 비교 응답의 `findings[].issue`([API](API.md#get-runsidcomparison))에서 오며 카드마다 따로 묻지 않고 GitHub도 호출하지 않는다. 링크를 눌러도 카드나 행이 펼쳐지지 않는다. 카드에서 이슈를 만들면 비교를 다시 읽어 표지가 붙는다. 비교를 읽지 못하면 표지는 없고 펼친 카드의 "GitHub 이슈" 접힘이 그대로 상태를 보인다.
-- **GitHub에 나가는 글.** 이슈 제목과 본문은 수정 요청문과 같은 builder가 만들고 저장 글에 다음을 더한다. 분석한 저장소나 모델에서 온 글(제목, 영향, 조건, 주장, 근거 설명, 경로, 한계 이름표의 세부 값, 개선 방향, 확인 방법, 심각도 근거)은 먼저 GitHub가 연결하는 글을 끊는다. `@`와 `#` 뒤, `GH-` 번호 앞, URL scheme(`https:`, `mailto:` 등)과 `www` 뒤(앞 글자가 무엇이든: `x_https://`, `1http://`, `_www.`도), 16진수 7자 이상의 연속(커밋 SHA로 읽히는 글)의 6자마다 보이지 않는 글자 U+2060을 넣어 멘션(`@사람`, `@조직/팀`), 이슈 참조(`#12`, `owner/repo#12`, `GH-12`), 커밋 참조, 자동 링크가 생기지 않는다. 그다음 ASCII의 GitHub Markdown 특수 문자 ``\ ` * _ { } [ ] ( ) # + - . ! | < > ~ & = : "``를 모두 역슬래시로 이스케이프해 강조, 링크, 표, HTML, 주석, 개체 참조가 글자로만 보인다. 수식(`$…$`, `$$…$$`)은 모든 `$` 앞에 U+2060을 넣어 막는다. GitHub는 역슬래시로 이스케이프한 `$`, `&#36;`, `$` 뒤의 U+2060으로는 수식을 그대로 그린다. CODEYE가 붙이는 식별자(실행·스냅샷·발견 ID, 커밋 SHA)는 끊지 않고 code span에 넣어 `git show <sha>`처럼 그대로 복사할 수 있다. 이슈에는 CODEYE 프로젝트 이름을 넣지 않는다. 저장 발췌는 이스케이프하지 않고 그 안의 가장 긴 백틱 연속보다 긴 fence 안에 둔다(fence 안은 Markdown이 아니다). 링크는 CODEYE가 만든 두 가지뿐이다: 위치마다 분석한 커밋의 저장소 위치 링크(`https://{host}/{owner}/{repo}/blob/{commit}/{경로}#L{시작}-L{끝}`, 코드 미포함 본문에도 있다. 경로·저장소 이름은 영문·숫자·`-._~` 밖의 모든 바이트를 percent-encoding해 주소 하나로만 읽힌다)와 서비스 공개 주소의 발견 링크(프로젝트가 보고서 링크 생략을 고르지 않았을 때). 본문 끝에는 숨은 표지 `<!-- codeye:finding-issue id=<임의 ID> -->`가 붙는다. 저장 글 안의 같은 표지 모양은 위 규칙으로 글자가 되므로 표지로 읽히지 않는다. 제목은 `[CODEYE] `와 발견 제목이며, 같은 끊기를 하고 백틱을 `'`로 바꾼 뒤 200자에서 자른다. 본문이 60,000바이트를 넘으면 글자 경계에서 자르고, 잘린 곳이 코드 블록 안이면 블록을 닫은 뒤 잘렸다는 고정 문장과 표지를 붙인다. 이 규칙은 표 기반 적대 시험(`fix_request_hostile_test.go`)이 필드 종류마다 확인한다. 시험의 검사기는 허용한 링크를 그 줄에서 지운 뒤 나머지를 검사하고, 앞에 U+2060이 없는 `$`를 수식으로 본다. GitHub의 Markdown 렌더링 API(gfm, 저장소 문맥)로 2026-12-03에 확인: 적대적 입력 표의 모든 항목이 링크·이미지·멘션·이슈/커밋 참조·수식 없이 표시된다. 실제로 만든 이슈의 알림·교차 참조, GHES, code scanning은 확인하지 않았다.
+- **GitHub에 나가는 글.** 이슈 제목과 본문은 수정 요청문과 같은 builder가 만들고 저장 글에 다음을 더한다.
+  - 분석한 저장소나 모델에서 온 글(제목, 영향, 조건, 주장, 근거 설명, 경로, 한계 이름표의 세부 값, 개선 방향, 확인 방법, 심각도 근거)은 먼저 GitHub가 연결하는 글을 끊는다.
+  - `@`와 `#` 뒤, `GH-` 번호 앞, URL scheme(`https:`, `mailto:` 등)과 `www` 뒤(앞 글자가 무엇이든: `x_https://`, `1http://`, `_www.`도), 16진수 7자 이상의 연속(커밋 SHA로 읽히는 글)의 6자마다 보이지 않는 글자 U+2060을 넣어 멘션(`@사람`, `@조직/팀`), 이슈 참조(`#12`, `owner/repo#12`, `GH-12`), 커밋 참조, 자동 링크가 생기지 않는다.
+  - 그다음 ASCII의 GitHub Markdown 특수 문자 ``\ ` * _ { } [ ] ( ) # + - . ! | < > ~ & = : "``를 모두 역슬래시로 이스케이프해 강조, 링크, 표, HTML, 주석, 개체 참조가 글자로만 보인다.
+  - 수식(`$…$`, `$$…$$`)은 모든 `$` 앞에 U+2060을 넣어 막는다.
+  - GitHub는 역슬래시로 이스케이프한 `$`, `&#36;`, `$` 뒤의 U+2060으로는 수식을 그대로 그린다.
+  - CODEYE가 붙이는 식별자(실행·스냅샷·발견 ID, 커밋 SHA)는 끊지 않고 code span에 넣어 `git show <sha>`처럼 그대로 복사할 수 있다.
+  - 이슈에는 CODEYE 프로젝트 이름을 넣지 않는다.
+  - 저장 발췌는 이스케이프하지 않고 그 안의 가장 긴 백틱 연속보다 긴 fence 안에 둔다(fence 안은 Markdown이 아니다).
+  - 링크는 CODEYE가 만든 두 가지뿐이다:
+    - 위치마다 분석한 커밋의 저장소 위치 링크(`https://{host}/{owner}/{repo}/blob/{commit}/{경로}#L{시작}-L{끝}`, 코드 미포함 본문에도 있다. 경로·저장소 이름은 영문·숫자·`-._~` 밖의 모든 바이트를 percent-encoding해 주소 하나로만 읽힌다)
+    - 서비스 공개 주소의 발견 링크(프로젝트가 보고서 링크 생략을 고르지 않았을 때)
+  - 본문 끝에는 숨은 표지 `<!-- codeye:finding-issue id=<임의 ID> -->`가 붙는다.
+  - 저장 글 안의 같은 표지 모양은 위 규칙으로 글자가 되므로 표지로 읽히지 않는다.
+  - 제목은 `[CODEYE] `와 발견 제목이며, 같은 끊기를 하고 백틱을 `'`로 바꾼 뒤 200자에서 자른다.
+  - 본문이 60,000바이트를 넘으면 글자 경계에서 자르고, 잘린 곳이 코드 블록 안이면 블록을 닫은 뒤 잘렸다는 고정 문장과 표지를 붙인다.
+  - 이 규칙은 표 기반 적대 시험(`fix_request_hostile_test.go`)이 필드 종류마다 확인한다.
+  - 시험의 검사기는 허용한 링크를 그 줄에서 지운 뒤 나머지를 검사하고, 앞에 U+2060이 없는 `$`를 수식으로 본다.
+  - GitHub의 Markdown 렌더링 API(gfm, 저장소 문맥)로 2026-12-03에 확인: 적대적 입력 표의 모든 항목이 링크·이미지·멘션·이슈/커밋 참조·수식 없이 표시된다.
+  - 실제로 만든 이슈의 알림·교차 참조, GHES, code scanning은 확인하지 않았다.
 
 ### 예약 화면
 
@@ -975,7 +1487,16 @@ AI 코드 검토 절에서는 표의 항목을 선택해 위치와 근거를 확
 
 ### 환경 진단 화면
 
-서비스의 **도구** 화면은 찾은 도구를 언어 묶음(공통, Go, Python, JS/TS, Java, C/C++, Rust)으로 나눠 보이고, AI 검토를 쓸 수 있는지 보여 준다. 묶음 순서는 이 사용자가 읽을 수 있는 프로젝트의 최근 보고서에 나온 언어(`GET /setup?include=project_languages`, [API](API.md#설치-정보))를 따른다. 그 언어의 묶음을 먼저 펼쳐 "내 프로젝트" 표지를 붙이고, 공통 묶음을 펼치고, 나머지는 "N개 중 M개 찾음"만 보이게 접는다. 언어를 모르면(이전 서버, 보고서 없음) 고정 순서로 모두 펼친다. 각 도구 행은 이름, 하는 일 한 줄, 상태(기호와 글자), 찾았으면 버전, 없거나 쓸 수 없으면 잃는 것과 "이 검사의 0건은 통과가 아닙니다."를 보인다. 한국어 문구는 도구 이름을 열쇠로 한 표([`tools-ko.ts`](../web/src/locales/tools-ko.ts))에 있고, 표에 없는 도구도 공통 묶음에 이름과 함께 나온다. CODEYE는 도구를 설치하지 않으며 서버 운영자가 추가하면 다음 서비스 시작이나 다시 찾기에서 찾는다는 문장을 맨 위에 둔다. 도구 위치와 설치 명령은 관리자에게만, 설치 명령은 접힌 채 복사할 수 있게 보인다. 관리자는 **OpenCode 연결**을 열어 서비스 머신의 경로를 저장하고 모델 응답을 확인한다. [관리자 설정](GUIDE.md#관리자-화면에서-연결하기)
+- 서비스의 **도구** 화면은 찾은 도구를 언어 묶음(공통, Go, Python, JS/TS, Java, C/C++, Rust)으로 나눠 보이고, AI 검토를 쓸 수 있는지 보여 준다.
+- 묶음 순서는 이 사용자가 읽을 수 있는 프로젝트의 최근 보고서에 나온 언어(`GET /setup?include=project_languages`, [API](API.md#설치-정보))를 따른다.
+  - 그 언어의 묶음을 먼저 펼쳐 "내 프로젝트" 표지를 붙이고, 공통 묶음을 펼치고, 나머지는 "N개 중 M개 찾음"만 보이게 접는다.
+  - 언어를 모르면(이전 서버, 보고서 없음) 고정 순서로 모두 펼친다.
+- 각 도구 행은 이름, 하는 일 한 줄, 상태(기호와 글자), 찾았으면 버전, 없거나 쓸 수 없으면 잃는 것과 "이 검사의 0건은 통과가 아닙니다."를 보인다.
+- 한국어 문구는 도구 이름을 열쇠로 한 표([`tools-ko.ts`](../web/src/locales/tools-ko.ts))에 있고, 표에 없는 도구도 공통 묶음에 이름과 함께 나온다.
+- CODEYE는 도구를 설치하지 않으며 서버 운영자가 추가하면 다음 서비스 시작이나 다시 찾기에서 찾는다는 문장을 맨 위에 둔다.
+- 도구 위치와 설치 명령은 관리자에게만, 설치 명령은 접힌 채 복사할 수 있게 보인다.
+- 관리자는 **OpenCode 연결**을 열어 서비스 머신의 경로를 저장하고 모델 응답을 확인한다.
+- [관리자 설정](GUIDE.md#관리자-화면에서-연결하기)
 
 `codeye doctor --format json`이 만든 파일(최대 1 MiB)을 브라우저 안에서만 읽어 호스트와 검사 결과 표를 보여준다. 업로드·저장하지 않는다. 검증기는 빌드 시 스키마에서 생성하며 브라우저에서 `eval`·`new Function`을 쓰지 않는다.
 
