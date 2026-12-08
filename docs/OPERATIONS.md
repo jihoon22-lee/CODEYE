@@ -290,7 +290,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 
 CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)).
 
-지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이고, 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것과 자체 서빙 모델 하나의 기능 확인만 했다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
+요금 모델의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이다. 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것을 확인했고, 자체 서빙 모델 하나로 기능 확인, 회귀 집합 실행, 프로젝트 규모 사례의 실행과 한 실행의 결함 포착 판정을 했다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델의-프로젝트-규모-집합-실행opencode-245-2026-12-08)).
 
 관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
 
@@ -635,7 +635,7 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
   - 2.x에서는 `/etc/opencode` 같은 시스템 설정 디렉터리에 항목이 있으면 도구 차단을 보장할 수 없어 호출하지 않고 `opencode_system_config_present`로 끝난다(검토가 모두 같은 사유로 끝나면 이 디렉터리부터 본다).
   - 2.x는 `opencode auth login`의 키 저장소(`opencode.db`)를 읽지 않으니 키는 CODEYE의 키 파일이나 설정 파일로 준다(읽을 키가 없고 그 저장소가 있으면 `up`·`start`·`model probe`가 `opencode_store_not_read`로 알린다).
   - provider ID가 `openai`인 모델은 OpenCode 2.x가 선언한 출력 상한을 요청에서 지우며 그 사실이 `model_setting_not_applied`로 남는다.
-  - 품질 측정은 1.19.6으로 한 것이다. [OpenCode 2.x](REVIEW.md#opencode-2x)
+  - 요금 모델의 품질 측정은 1.19.6으로 한 것이고 2.4.5의 측정은 자체 서빙 모델 하나의 것이다. [OpenCode 2.x](REVIEW.md#opencode-2x)
 - **등록된 모델 고르기와 기본 설정 파일.** OpenCode 설정 파일(1.x `provider`, 2.x `providers` 형식)에 등록한 모델을 서비스 설정의 `agent.model.config_file`과 `name`으로 고르거나 **관리 > OpenCode 연결**의 목록에서 고른다.
   - `config_file`을 비우면 서비스 계정의 기본 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)을 읽는다.
   - 기본 설정 파일은 워커가 시작할 때 정해지므로 새로 두거나 바꾼 뒤에는 서비스를 다시 시작해야 돌고 있는 워커가 본다.
