@@ -3,6 +3,7 @@ package review
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +18,9 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// The read-only exploration through the real OpenCode binary. Explicit
+// The read-only exploration through the real OpenCode binary, for a key file
+// (OpenAI, Anthropic) and for a model of an OpenCode configuration file
+// (needs OpenCode 2.x). Explicit
 // opt-in, never a paid call: run scripts/fake_model_upstream.py --tools
 // PLAN --dump DIR (CODEYE_TEST_EXPLORE_UPSTREAM=http://127.0.0.1:PORT/v1,
 // CODEYE_TEST_EXPLORE_PLAN=PLAN, a file this test rewrites before every
@@ -59,7 +62,18 @@ func TestLiveExploration(t *testing.T) {
 		t.Helper()
 		s := exploreStage(t, job)
 		s.explorer = s.newExploreSource()
-		cfg := opencode.Config{Executable: bin, Model: model, CredentialFile: cred(provider), Timeout: 2 * time.Minute, Explore: true, ExploreBudget: budget}
+		cfg := opencode.Config{Executable: bin, Model: model, Timeout: 2 * time.Minute, Explore: true, ExploreBudget: budget}
+		if provider == "native-compatible" {
+			// A model registered in an OpenCode configuration file.
+			dir := t.TempDir()
+			cfg.ConfigFile, cfg.NativeHome = filepath.Join(dir, "opencode.json"), dir
+			file := `{"model":"` + model + `","provider":{"local":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"` + upstream + `","apiKey":"fake-key-0123456789"},"models":{"Local LLM":{"name":"Local LLM"}}}}}`
+			if err := os.WriteFile(cfg.ConfigFile, []byte(file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			cfg.CredentialFile = cred(provider)
+		}
 		if err := cfg.ValidSettings(); err != nil {
 			t.Fatal(err)
 		}
@@ -100,8 +114,14 @@ func TestLiveExploration(t *testing.T) {
 		}
 	}
 
-	for _, p := range []struct{ provider, model string }{{"openai", "openai/gpt-6.2-sol"}, {"anthropic", "anthropic/claude-sonnet-5-5"}} {
+	for _, p := range []struct{ provider, model string }{{"openai", "openai/gpt-6.2-sol"}, {"anthropic", "anthropic/claude-sonnet-5-5"}, {"native-compatible", "local/Local LLM"}} {
 		t.Run("served and cited "+p.provider, func(t *testing.T) {
+			if p.provider == "native-compatible" {
+				answer, err := exec.Command(bin, "--version").Output()
+				if release, _ := opencode.ParseVersion(string(answer)); err != nil || !strings.HasPrefix(release, "2.") {
+					t.Skip("a configuration file model reads directly only with OpenCode 2.x")
+				}
+			}
 			setPlan("served", read("svc/b/charge.go", 2, 6), step{"codeye_search_source", map[string]any{"text": "func"}})
 			r, s := call(j, p.provider, p.model, explore.Budget{})
 			x := r.Exploration

@@ -188,8 +188,13 @@ func ValidExploreBudget(b explore.Budget) error {
 }
 
 // Explores reports whether a call of role explores: the role's switch, else
-// the model-wide one, for an exploring role only.
+// the model-wide one, for an exploring role only. The live probe's tool
+// round trip (ProbeExploration) is allowed whenever a role explores; no
+// review role is affected.
 func (cfg Config) Explores(role string) bool {
+	if role == "probe" {
+		return cfg.exploring()
+	}
 	if !ExploreRole(role) {
 		return false
 	}
@@ -217,11 +222,13 @@ func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.E
 // relay whose descriptor declares neither the Messages front nor a
 // self-served model's tool front (the plain chat completions front carries
 // no tool round trips), or a provider
-// kind whose tool calls were not verified (executor.ToolCallVerified; a
-// model that needs no key, a native configuration). p is the call's
-// provider when known.
+// kind whose tool calls were not verified (executor.ToolCallVerifiedOn; a
+// model that needs no key, a native configuration whose package is none of
+// executor.NativeToolPackages). p is the call's provider when known. The
+// OpenCode generation is not known here: a native configuration is also
+// refused on OpenCode 1.x once the call has asked for its version.
 func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, known bool) error {
-	bad := func(rule string) error { return &SettingsError{Role: role, Field: "explore", Rule: rule} }
+	bad := func(rule string) error { return &SettingsError{Role: settingsRole(role), Field: "explore", Rule: rule} }
 	switch {
 	case cfg.RelayFile != "" && strings.HasPrefix(cfg.Model, executor.GatewayProvider+"/gpt-"):
 		return bad("cannot run through the evaluation relay of " + cfg.Model + ": only a Claude relay carries tool round trips (its Messages front), or the relay of a self-served model (--served-model)")
@@ -230,7 +237,21 @@ func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, k
 	case cfg.RelayFile != "":
 		return nil
 	case cfg.ConfigFile != "":
-		return bad("needs an OpenAI or Anthropic credential: tool calls of a native OpenCode configuration were not verified")
+		pkg, read := "", false
+		if known && p != nil && p.Native != nil {
+			pkg, read = p.Native.Package, true
+		} else if _, selected, err := nativeSelection(cfg.ConfigFile, cfg.Model, cfg.CredentialFile, cfg.Offline, cfg.NativeHome, cfg.NativeConfigDigest); err == nil && selected.Native != nil {
+			pkg, read = selected.Native.Package, true
+		}
+		// A file or key that cannot be read has its own reason when the call
+		// reads them; the package is judged only from what was read.
+		if read && !executor.NativeToolPackage(pkg) {
+			if pkg == "" {
+				pkg = "(none)"
+			}
+			return bad(fmt.Sprintf("needs a provider package whose tool calls were verified (%s): tool calls of the package %s of the OpenCode configuration file's provider were not verified", strings.Join(executor.NativeToolPackages, ", "), pkg))
+		}
+		return nil
 	case cfg.Provider() != "openai" && cfg.Provider() != "anthropic":
 		return bad(fmt.Sprintf("needs an OpenAI or Anthropic credential: tool calls of the provider %q were not verified", cfg.Provider()))
 	case cfg.CredentialFile == "":
@@ -239,6 +260,15 @@ func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, k
 		return bad("needs an OpenAI or Anthropic credential: tool calls of an OpenAI-compatible endpoint were not verified")
 	}
 	return nil
+}
+
+// settingsRole is the role a settings error names: the live probe's tool
+// round trip is no review role and follows the model-wide switch.
+func settingsRole(role string) string {
+	if role == "probe" {
+		return ""
+	}
+	return role
 }
 
 // RoleModel is the model a role setting names, PROVIDER/MODEL, with model's

@@ -162,6 +162,64 @@ func TestProbeFingerprintFollowsModelSettings(t *testing.T) {
 	}
 }
 
+// Turning direct reading on or off for a model of an OpenCode configuration
+// file asks for a new check (the tool round trip is part of it); the
+// fingerprint of every other kind of model is what it was.
+func TestProbeFingerprintFollowsNativeExploration(t *testing.T) {
+	m := &ResolvedModel{ID: "local/Local LLM", OpenCode: "/opt/opencode", ConfigFile: filepath.Join(t.TempDir(), "absent.json")}
+	off := m.ProbeFingerprint()
+	m.Explore = true
+	if on := m.ProbeFingerprint(); on == off || !strings.HasSuffix(on, "\x00explore") {
+		t.Fatalf("direct reading is not in the fingerprint of a configuration file model: %q", on)
+	}
+	m.Explore, m.Roles = false, map[string]opencode.RoleSetting{"verify": {Explore: boolPtr(true)}}
+	if m.ProbeFingerprint() == off {
+		t.Fatal("a role's direct reading is not in the fingerprint")
+	}
+	for name, other := range map[string]*ResolvedModel{
+		"key file": {ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", CredentialFile: "/k.json", Explore: true},
+		"relay":    {ID: "codeye-gateway/claude-opus-5-5", OpenCode: "/opt/opencode", RelayFile: "/r.json", Explore: true},
+	} {
+		off := *other
+		off.Explore = false
+		if other.ProbeFingerprint() != off.ProbeFingerprint() {
+			t.Errorf("%s: direct reading changed the fingerprint", name)
+		}
+	}
+}
+
+// A probe recorded without the tool round trip (the admin screen's plain
+// check, or a round trip that was cut off) leaves a configuration file model
+// with direct reading due; a model without that round trip is not affected.
+func TestModelProbeDueUntilTheToolRoundTripIsChecked(t *testing.T) {
+	_, layout := modelConfig(t, "")
+	if err := os.MkdirAll(layout.RunDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := &ResolvedModel{ID: "local/Local LLM", OpenCode: "/opt/opencode", ConfigFile: filepath.Join(t.TempDir(), "absent.json"), Explore: true}
+	for name, record := range map[string]func() error{
+		"plain":         func() error { return RecordModelProbeFor(layout, m.ProbeFingerprint(), true, "") },
+		"not completed": func() error { return RecordModelProbeWith(layout, m.ProbeFingerprint(), true, "", false) },
+	} {
+		if err := record(); err != nil {
+			t.Fatal(err)
+		}
+		if !ModelProbeDue(layout, m) {
+			t.Errorf("%s: the tool round trip is not due", name)
+		}
+	}
+	if err := RecordModelProbeWith(layout, m.ProbeFingerprint(), true, "", true); err != nil || ModelProbeDue(layout, m) {
+		t.Fatalf("a probe with the round trip is not enough: %v", err)
+	}
+	// Direct reading off: the plain record is enough.
+	m.Explore = false
+	if err := RecordModelProbeFor(layout, m.ProbeFingerprint(), true, ""); err != nil || ModelProbeDue(layout, m) {
+		t.Fatalf("plain record, no round trip: %v", err)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
 func TestModelResolutionOrder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX modes")
