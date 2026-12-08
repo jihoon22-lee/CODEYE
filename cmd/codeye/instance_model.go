@@ -341,13 +341,17 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return m
 	}
 	probeCtx := ctx
+	what := "one check request"
+	if m.Caller().ProbesExploration() {
+		what += " and one tool round trip (direct reading)"
+	}
 	if bound > 0 {
 		var stop context.CancelFunc
 		probeCtx, stop = context.WithTimeout(ctx, bound)
 		defer stop()
-		fmt.Fprintf(out, "model: sending one check request to %s (codeye start waits at most %s; the service starts either way)\n", m.ID, probeWaitText(probeCtx, m.Timeout))
+		fmt.Fprintf(out, "model: sending %s to %s (codeye start waits at most %s; the service starts either way)\n", what, m.ID, probeWaitText(probeCtx, m.Timeout))
 	} else {
-		fmt.Fprintf(out, "model: sending one check request to %s (it may take up to %s; codeye up --no-probe skips it)\n", m.ID, probeWaitText(ctx, m.Timeout))
+		fmt.Fprintf(out, "model: sending %s to %s (it may take up to %s; codeye up --no-probe skips it)\n", what, m.ID, probeWaitText(ctx, m.Timeout))
 	}
 	r := probeModel(probeCtx, m.Caller())
 	if bound > 0 && !r.Verified && ctx.Err() == nil && probeCtx.Err() != nil {
@@ -355,7 +359,7 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return m
 	}
 	fmt.Fprint(out, r.text())
-	if err := instance.RecordModelProbe(layout, m, r.Verified, r.Reason); err != nil {
+	if err := instance.RecordModelProbeWith(layout, m.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked()); err != nil {
 		fmt.Fprintln(out, "model: cannot record the probe result (the next codeye up probes again):", err)
 	}
 	return m

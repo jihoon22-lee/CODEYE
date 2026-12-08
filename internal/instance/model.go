@@ -613,6 +613,9 @@ type modelProbe struct {
 	Fingerprint   string `json:"fingerprint"`
 	Verified      bool   `json:"verified"`
 	Reason        string `json:"reason,omitempty"`
+	// ExploreChecked is whether the probe included the tool round trip of a
+	// model of an OpenCode configuration file.
+	ExploreChecked bool `json:"explore_checked,omitempty"`
 }
 
 // ProbeFingerprint identifies selected model inputs without storing credential values.
@@ -641,6 +644,11 @@ func (m *ResolvedModel) ProbeFingerprint() string {
 	}
 	sort.Strings(roles)
 	parts = append(parts, roles...)
+	// A model of a configuration file whose direct reading is on also gets
+	// a tool round trip; turning it on or off asks for a new probe.
+	if m.Caller().ProbesExploration() {
+		parts = append(parts, "explore")
+	}
 	return strings.Join(parts, "\x00")
 }
 
@@ -652,7 +660,12 @@ func ModelProbeDue(layout Layout, m *ResolvedModel) bool {
 		return true
 	}
 	var p modelProbe
-	return json.Unmarshal(raw, &p) != nil || p.Fingerprint != m.ProbeFingerprint()
+	if json.Unmarshal(raw, &p) != nil || p.Fingerprint != m.ProbeFingerprint() {
+		return true
+	}
+	// A record made without the tool round trip (the admin screen's check,
+	// or one cut off) leaves that part due.
+	return m.Caller().ProbesExploration() && !p.ExploreChecked
 }
 
 // ModelProbeResult is the recorded probe outcome of m's configuration:
@@ -677,13 +690,19 @@ func ModelProbeStatus(layout Layout, m *ResolvedModel) (string, string) {
 
 // RecordModelProbe stores the outcome of a probe of m.
 func RecordModelProbe(layout Layout, m *ResolvedModel, verified bool, reason string) error {
-	return RecordModelProbeFor(layout, m.ProbeFingerprint(), verified, reason)
+	return RecordModelProbeWith(layout, m.ProbeFingerprint(), verified, reason, true)
 }
 
 // RecordModelProbeFor records the inputs captured before the call. A profile
 // edited while the provider is responding will still need its own check.
 func RecordModelProbeFor(layout Layout, fingerprint string, verified bool, reason string) error {
-	data, err := json.Marshal(modelProbe{SchemaVersion: recordSchema, Fingerprint: fingerprint, Verified: verified, Reason: reason})
+	return RecordModelProbeWith(layout, fingerprint, verified, reason, false)
+}
+
+// RecordModelProbeWith also says whether the probe included the tool round
+// trip of a model of an OpenCode configuration file.
+func RecordModelProbeWith(layout Layout, fingerprint string, verified bool, reason string, exploreChecked bool) error {
+	data, err := json.Marshal(modelProbe{SchemaVersion: recordSchema, Fingerprint: fingerprint, Verified: verified, Reason: reason, ExploreChecked: exploreChecked})
 	if err != nil {
 		return err
 	}

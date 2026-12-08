@@ -3,6 +3,7 @@ package executor
 import (
 	"encoding/json"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -159,10 +160,31 @@ func (t *ToolEndpoint) valid() bool {
 // tool_result blocks), the evaluation relay's Messages front (the same
 // Anthropic package, through scripts/model_budget_relay.py), and the relay's
 // self-served tool front (OpenAI-compatible chat completions with
-// tool_calls, verified with OpenCode 2.4.5 against a loopback fake). Native
-// models, the relay's plain chat completions front and keyless models were
-// not verified and cannot explore.
-func ToolCallVerified(p *ModelProvider) bool {
+// tool_calls, verified with OpenCode 2.4.5 against a loopback fake). A model
+// of an OpenCode configuration file is verified for OpenCode 2.x only
+// (ToolCallVerifiedOn). The relay's plain chat completions front and
+// keyless models were not verified and cannot explore.
+func ToolCallVerified(p *ModelProvider) bool { return ToolCallVerifiedOn(p, false) }
+
+// NativeToolPackages are the packages of an OpenCode configuration file's
+// provider whose tool calls through OpenCode 2.4.5 were verified against
+// scripts/fake_model_upstream.py --tools: chat completions with tool_calls
+// (@ai-sdk/openai-compatible, a self-served model), Responses
+// function_call items (@ai-sdk/openai) and Messages tool_use blocks
+// (@ai-sdk/anthropic). Any other package reaches its provider by a wire
+// nothing here exercised.
+var NativeToolPackages = []string{"@ai-sdk/openai-compatible", "@ai-sdk/openai", "@ai-sdk/anthropic"}
+
+// NativeToolPackage reports a package of NativeToolPackages.
+func NativeToolPackage(pkg string) bool { return slices.Contains(NativeToolPackages, pkg) }
+
+// ToolCallVerifiedOn is ToolCallVerified for a call through OpenCode 2.x
+// (serverGeneration) or 1.x. A model of an OpenCode configuration file
+// qualifies on 2.x only, when its package is one of NativeToolPackages.
+func ToolCallVerifiedOn(p *ModelProvider, serverGeneration bool) bool {
+	if p != nil && p.Native != nil {
+		return serverGeneration && p.relay == nil && NativeToolPackage(p.Native.Package)
+	}
 	if p != nil && p.chatTools {
 		return p.relay.ChatTools()
 	}
@@ -434,7 +456,9 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		if len(n.Headers) > 0 {
 			options["headers"] = n.Headers
 		}
-		entry := map[string]any{"tool_call": false}
+		// The operator's file never grants tools: the model declares tool
+		// calls only for a call that was given the platform's endpoint.
+		entry := map[string]any{"tool_call": tools != nil}
 		if n.ID != "" {
 			entry["id"] = n.ID
 		}
@@ -449,7 +473,7 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 			// The compatibility settings exist only in OpenCode 2.x's own
 			// `providers` form, which takes the whole entry: the same
 			// connection, limits, headers and effort, in that form.
-			settings["providers"] = map[string]any{provider: nativeProviders(p, options, entry, name)}
+			settings["providers"] = map[string]any{provider: nativeProviders(p, options, entry, name, tools != nil)}
 			break
 		}
 		block := map[string]any{"options": options, "models": map[string]any{name: entry}}
@@ -518,8 +542,9 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 
 // nativeProviders is the native model's entry in OpenCode 2.x's `providers`
 // form, built from the legacy entry's options (connection, timeouts, waits,
-// headers) and model entry (id, name, limit, effort, no tools).
-func nativeProviders(p *ModelProvider, options map[string]any, entry map[string]any, name string) map[string]any {
+// headers) and model entry (id, name, limit, effort). The model declares
+// tool calls only when the call is given the platform's tool endpoint.
+func nativeProviders(p *ModelProvider, options map[string]any, entry map[string]any, name string, tools bool) map[string]any {
 	n := p.Native
 	connection := map[string]any{}
 	for _, key := range []string{"baseURL", "apiKey", "timeout", "headerTimeout", "chunkTimeout"} {
@@ -527,7 +552,7 @@ func nativeProviders(p *ModelProvider, options map[string]any, entry map[string]
 			connection[key] = value
 		}
 	}
-	model := map[string]any{"capabilities": map[string]any{"tools": false}}
+	model := map[string]any{"capabilities": map[string]any{"tools": tools}}
 	if id, ok := entry["id"]; ok {
 		model["modelID"] = id
 	}
@@ -604,6 +629,12 @@ func ManagedServerProfile(model string, p *ModelProvider, timeout time.Duration,
 // tool endpoint t; it holds the endpoint's token as well.
 func ManagedExploreProfile(model string, p *ModelProvider, timeout time.Duration, t *ToolEndpoint) string {
 	return managedOpenCodeEnv(model, p, timeout, t, false)["OPENCODE_CONFIG_CONTENT"]
+}
+
+// ManagedServerExploreProfile is ManagedExploreProfile of a call through
+// OpenCode 2.x (serverGeneration) or 1.x.
+func ManagedServerExploreProfile(model string, p *ModelProvider, timeout time.Duration, t *ToolEndpoint, serverGeneration bool) string {
+	return managedOpenCodeEnv(model, p, timeout, t, serverGeneration)["OPENCODE_CONFIG_CONTENT"]
 }
 
 func withWaits(options, waits map[string]any) map[string]any {

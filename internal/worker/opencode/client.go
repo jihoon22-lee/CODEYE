@@ -264,7 +264,11 @@ type Reply struct {
 	// Exploration is what the tools of an exploring call did; nil for a
 	// call that did not explore. It is set for a failed call too: every
 	// range served was sent to the model.
-	Exploration   *Exploration
+	Exploration *Exploration
+	// SettingsRule is the rule of the SettingsError that ended an exploring
+	// call whose Reason is ReasonSettingsInvalid ("" otherwise). It names
+	// the role and the setting, never a key.
+	SettingsRule  string
 	proofMismatch bool
 }
 
@@ -460,6 +464,9 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	var se *SettingsError
 	if exploring && (!explores || (errors.As(settingsErr, &se) && strings.HasPrefix(se.Field, "explore"))) {
 		reply.Reason = ReasonSettingsInvalid
+		if se != nil {
+			reply.SettingsRule = se.Error()
+		}
 		return
 	}
 	if cfg.Model != "" && !executor.ValidOpenCodeModel(cfg.Model) {
@@ -526,7 +533,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	if exploring {
 		if err := cfg.exploreSettingsError(q.Role, provider, true); err != nil {
-			reply.Reason = ReasonSettingsInvalid
+			reply.Reason, reply.SettingsRule = ReasonSettingsInvalid, err.Error()
 			return
 		}
 	}
@@ -564,6 +571,14 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	if executor.NativeCompatibilityIssue(provider, major >= serverGeneration) != "" {
 		reply.Reason = ReasonCompatibilityUnsupported
+		return
+	}
+	if exploring && provider != nil && provider.Native != nil && !executor.ToolCallVerifiedOn(provider, major >= serverGeneration) {
+		// A model of an OpenCode configuration file: every other kind's tool
+		// calls were verified on both generations.
+		reply.Reason = ReasonSettingsInvalid
+		reply.SettingsRule = (&SettingsError{Role: settingsRole(q.Role), Field: "explore", Rule: fmt.Sprintf(
+			"needs OpenCode %d.x: tool calls of a model of an OpenCode configuration file were verified with it only, and this executable is %s", serverGeneration, release)}).Error()
 		return
 	}
 	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)
