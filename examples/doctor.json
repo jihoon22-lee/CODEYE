@@ -284,8 +284,8 @@
     ],
     "postgres": {
       "status": "found",
-      "version": "17.10",
-      "source": "database.postgres_bin_dir",
+      "version": "17.12",
+      "source": "bundled",
       "programs": [
         {
           "name": "initdb",

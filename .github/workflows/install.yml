@@ -1,0 +1,109 @@
+name: Install check
+
+# Builds the release pack with the published PostgreSQL bundle and installs it
+# in clean distribution containers (no network, unprivileged user, no
+# PostgreSQL installed): `up`, `status`, `stop`, `up` again must work on the
+# bundled programs alone (docs/DECISIONS.md A130, TC-1044). The bundle itself
+# is built and proven by postgres-bundle.yml.
+#
+# While scripts/postgres_bundle.json pins no published bundle this workflow
+# checks nothing: it says so in an annotation and in the job summary instead of
+# reporting a pass.
+
+on:
+  pull_request:
+    paths:
+      - scripts/postgres_bundle.json
+      - scripts/install_check.py
+      - scripts/install_check_inner.sh
+      - scripts/install_check_run.sh
+      - scripts/offline_pack.py
+      - scripts/offline_pack_install.md
+      - internal/instance/pgcluster.go
+      - cmd/codeye/instance_db.go
+      - cmd/codeye/status.go
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  install:
+    name: Install the pack (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Is a bundle published for this architecture
+        id: pin
+        run: |
+          set -euo pipefail
+          state=$(python3 -I scripts/install_check.py pin-status --arch "${{ matrix.arch }}")
+          echo "$state"
+          published=$(python3 -I -c 'import json,sys; print(str(json.loads(sys.argv[1])["published"]).lower())' "$state")
+          echo "published=$published" >>"$GITHUB_OUTPUT"
+          if [ "$published" != true ]; then
+            msg="NOT RUN: no published PostgreSQL bundle is pinned for linux-${{ matrix.arch }} in scripts/postgres_bundle.json, so the install check did not run. This job's success is not a pass."
+            echo "::warning title=Install check not run::$msg"
+            echo "### Install check NOT RUN (${{ matrix.arch }})" >>"$GITHUB_STEP_SUMMARY"
+            echo "$msg" >>"$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: steps.pin.outputs.published == 'true'
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: steps.pin.outputs.published == 'true'
+        with:
+          python-version: '3.14.4'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.pin.outputs.published == 'true'
+        with:
+          node-version: '24.18.0'
+      - name: Fetch the published bundle and build the pack with it
+        if: steps.pin.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bundle=$(python3 -I scripts/install_check.py fetch --arch "${{ matrix.arch }}" --out "$RUNNER_TEMP/bundle")
+          npm --prefix web ci
+          python3 scripts/offline_pack.py build --goarch "${{ matrix.arch }}" --postgres-bundle "$bundle" --out "$RUNNER_TEMP/pack"
+          ls -l "$RUNNER_TEMP/pack"
+      - name: Install on ubi8 (glibc 2.28), no network, unprivileged user
+        if: steps.pin.outputs.published == 'true'
+        run: |
+          image=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["prove_images"][0])' scripts/postgres_bundle.json)
+          scripts/install_check_run.sh "$RUNNER_TEMP/pack" "$image" "$RUNNER_TEMP/out-ubi8"
+      - name: Install on ubuntu 24.04, no network, unprivileged user
+        if: steps.pin.outputs.published == 'true'
+        run: |
+          image=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["prove_images"][1])' scripts/postgres_bundle.json)
+          scripts/install_check_run.sh "$RUNNER_TEMP/pack" "$image" "$RUNNER_TEMP/out-ubuntu"
+      - name: Recorded files of the install checks
+        if: always() && steps.pin.outputs.published == 'true'
+        run: |
+          for d in "$RUNNER_TEMP"/out-*; do
+            [ -d "$d" ] || continue
+            echo "== $d"
+            for f in "$d"/*.err "$d"/*.json "$d"/*.code; do [ -f "$f" ] && { echo "-- ${f##*/}"; tail -n 20 "$f"; }; done
+          done

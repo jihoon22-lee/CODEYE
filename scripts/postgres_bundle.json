@@ -1,5 +1,5 @@
 {
-  "note": "The build image content is not pinned by package version, so a rebuild may differ byte for byte. The release pack must always take the PUBLISHED bundle by its pinned SHA-256 in bundles and never rebuild it.",
+  "note": "The build image content is not pinned by package version, so a rebuild may differ byte for byte. The release pack must always take the PUBLISHED bundle by its pinned SHA-256 in bundles and never rebuild it. A null sha256 means not published yet: offline_pack.py build --postgres-bundle fails until it is filled.",
   "version": 1,
   "name": "postgres-bundle",
   "postgres": {
@@ -19,5 +19,16 @@
   ],
   "glibc_floor": "2.28",
   "archive_mtime": 1767225600,
-  "bundles": {}
+  "bundles": {
+    "linux-amd64": {
+      "file": "codeye-postgres-17.12-linux-amd64.tar.gz",
+      "release": null,
+      "sha256": null
+    },
+    "linux-arm64": {
+      "file": "codeye-postgres-17.12-linux-arm64.tar.gz",
+      "release": null,
+      "sha256": null
+    }
+  }
 }
