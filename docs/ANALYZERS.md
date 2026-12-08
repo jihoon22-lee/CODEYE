@@ -1129,7 +1129,7 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 
 ### Go 빌드 캐시
 
-go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다. 그래서 attempt의 첫 Go 분석기 task가 캐시를 찾을 때 워커가 `GOCACHE`와 `STATICCHECK_CACHE`를 한 번 정하고 세 도구가 함께 쓴다. 캐시가 없으면(스위치를 껐거나 배정에 프로젝트가 없으면) task마다 빈 캐시를 scratch에 만들어 각자 처음부터 컴파일한다.
+go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다. 그래서 attempt의 첫 Go 분석기 task가 캐시를 찾을 때 워커가 `GOCACHE`와 `STATICCHECK_CACHE`를 한 번 정하고 세 도구가 함께 쓴다. 공유 캐시가 없으면 task마다 빈 캐시를 scratch에 만들어 각자 처음부터 컴파일한다.
 
 Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attempt)는 프로젝트 캐시를 만들지도, 사용 시각을 바꾸지도, 정리하지도 않는다.
 
