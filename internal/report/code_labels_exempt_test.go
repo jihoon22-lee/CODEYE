@@ -31,7 +31,6 @@ var labelExempt = map[string]string{
 	"not_an_object":             "JSON 출력 해석 오류 종류(parse.decode_error)이며 보고서 사유로 보이지 않음",
 	"not_planned":               "unit-kind noun or a state of another record, not a tool coverage counter",
 	"observation_id_duplicate":  "호출 기록의 output_errors에만 남는 내부 출력 오류 코드로 보고서는 읽지 않음",
-	"output_not_json":           "호출 기록의 output_errors에만 남는 내부 출력 오류 코드로 보고서는 읽지 않음",
 	"overview_not_sent":         "unit-kind noun or a state of another record, not a tool coverage counter",
 	"package":                   "unit-kind noun or a state of another record, not a tool coverage counter",
 	"planned":                   "unit-kind noun or a state of another record, not a tool coverage counter",

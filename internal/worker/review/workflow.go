@@ -421,7 +421,7 @@ func (s *roleStage) supplementWorkflowChoices(routes []workflowRoute, contracts 
 	var selected []record.WorkflowSelection
 	switch {
 	case call.Outcome == "model_output_invalid":
-		call.Outcome, call.OutputErrors = callRejected, []string{"output_not_json"}
+		call.Outcome, call.OutputErrors = callRejected, []string{notJSONCode(reply)}
 	case call.Outcome == "":
 		call.Outcome = callAccepted
 		call.OutputErrors = nonNil(addLim(nil, reply.Recovered...))

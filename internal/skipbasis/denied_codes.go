@@ -82,7 +82,7 @@ var DeniedByDefault = []string{
 	"observation_id_duplicate", "observation_message_omitted", "observations_outside_interpret_input",
 	"observations_outside_scope_omitted", "observations_write_failed", "on_started_failed", "on_started_panic",
 	"opencode_copy_unused", "opencode_version_timeout", "opencode_version_untested", "opengrep_failed", "opengrep_not_run",
-	"out_of_scope", "output_not_json", "output_repair_not_sent", "output_truncated", "output_unparsed",
+	"out_of_scope", "output_repair_not_sent", "output_truncated", "output_unparsed",
 	"outside_workspace_diagnostics_dropped", "package_errors", "package_load_error", "parse_errors",
 	"pipe_unavailable", "plan_failed", "planned_files_not_processed", "planned_files_not_scanned",
 	"plugin_version_untested", "pmd_failed", "pmd_processing_errors", "prepared_packages_not_used",

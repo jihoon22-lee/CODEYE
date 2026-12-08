@@ -1,6 +1,11 @@
 package review
 
-import "github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+import (
+	"slices"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+)
 
 // Output error classes (docs/REVIEW.md#출력-오류-분류). Every code the
 // output handling of a role emits is registered here; an unregistered code
@@ -42,10 +47,46 @@ const (
 	limVerificationTrimmed   = "verification_list_trimmed"
 )
 
+// Codes of a reply that is not an accepted answer at all.
+const (
+	codeNotJSON = "output_not_json"
+	// codeEnvelopeMissing: the answer is one JSON object that holds neither
+	// workspace_proof nor result, as a result returned without its envelope.
+	// It is rejected like output_not_json (nothing is read from it, the
+	// proof is never filled in); only the code and the repair request name
+	// the cause.
+	codeEnvelopeMissing = "output_envelope_missing"
+)
+
+// notJSONCode is the output error of a reply the client rejected as an
+// invalid answer.
+func notJSONCode(reply opencode.Reply) string {
+	if reply.EnvelopeMissing && reply.Reason == "model_output_invalid" {
+		return codeEnvelopeMissing
+	}
+	return codeNotJSON
+}
+
+// envelopeRepairRules is added to a repair request whose output_errors name
+// codeEnvelopeMissing: it states what the fault was and the one way to fix it.
+const envelopeRepairRules = " The previous answer was a JSON object without the envelope: it held neither workspace_proof nor result. " +
+	"Return the same result as the value of \"result\" inside one JSON object that also holds \"workspace_proof\" copied from the attached identity.txt; " +
+	"the result object alone is rejected."
+
+// withEnvelopeRepair appends envelopeRepairRules to a repair request's
+// instructions when the repair names the missing envelope.
+func withEnvelopeRepair(text string, outputErrors []string) string {
+	if slices.Contains(outputErrors, codeEnvelopeMissing) {
+		return text + envelopeRepairRules
+	}
+	return text
+}
+
 // outputCodes maps each output error code to its class.
 var outputCodes = map[string]codeClass{
 	// Whole output.
-	"output_not_json":       classIntegrity,
+	codeNotJSON:             classIntegrity,
+	codeEnvelopeMissing:     classIntegrity,
 	"output_schema_invalid": classIntegrity,
 	"item_schema_invalid":   classIntegrity,
 	"no_items":              classIntegrity,

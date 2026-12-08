@@ -567,7 +567,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		}
 		text := instructions
 		if repair != nil {
-			text += s.repairRules()
+			text += withEnvelopeRepair(s.repairRules(), repair.OutputErrors)
 		}
 		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
 			Explore: s.exploreRequest()}
@@ -606,7 +606,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 			return end(failure(reply), "")
 		}
 		notJSON := reply.Reason != ""
-		errs := []string{"output_not_json"}
+		errs := []string{notJSONCode(reply)}
 		if !notJSON {
 			// The format repair is spent (or no call is left): parse now
 			// resolves faults of form instead of naming them.
