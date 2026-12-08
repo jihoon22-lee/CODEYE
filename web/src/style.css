@@ -63,7 +63,8 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-main { max-width: 1360px; margin: auto; padding: 0 var(--s5) var(--s7); }
+/* The page uses the window: wide screens get up to 1760px of content, the side space follows the width. */
+main { max-width: 1760px; margin: auto; padding: 0 clamp(var(--s4), 2.6vw, 48px) var(--s7); }
 
 /* --- header and navigation --- */
 main > header {
@@ -720,3 +721,76 @@ details.install > :not(summary) { margin-left: 0; }
 .error-state { border-left: 4px solid var(--bad-line); }
 .error-state h2 { font-size: var(--fs-lg); }
 .report-loading { color: var(--text-muted); padding: var(--s4) 0; }
+
+/* --- compact screens: the result first, the process second, the limits third --- */
+/* project list screen */
+.page-head { display: flex; align-items: baseline; gap: var(--s4); margin-top: var(--s4); }
+.page-head h1 { margin: 0; font-size: var(--fs-xl); }
+.help-link { margin-left: auto; }
+.start-panel { margin-top: var(--s3); }
+.quick-form > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.quick-form > .field > input[type='text'], .quick-form > button[type='submit'] { min-height: 44px; font-size: var(--fs-md); }
+.quick-form > .field > label { display: none; }
+.quick-form > .field > small { margin-top: var(--s1); }
+.quick-form > .limits-note, .quick-form > details { margin-top: var(--s2); }
+.limits-note { border: 1px solid var(--warn-line); background: var(--warn-soft); border-radius: var(--radius-sm); padding: var(--s1) var(--s3); }
+.limits-note > summary { color: var(--text); font-weight: 600; }
+.start-panel details > summary { display: inline-block; margin-right: var(--s5); }
+.list-panel { margin-top: var(--s4); }
+.list-panel > h2 { display: inline-block; margin-right: var(--s5); }
+.list-panel .project-list-content { margin-top: var(--s2); }
+.project-filters { margin: 0 0 var(--s2); }
+.project-filters .field { flex: 0 1 22rem; }
+.project-filters .field > input { min-height: 36px; }
+ul.projects { margin-top: 0; }
+ul.projects > li { grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) 7.5rem; padding: var(--s1) 0; }
+.activity { font-size: var(--fs-sm); }
+
+/* run screen: stages are cards in a grid; the failed or partial ones keep their reasons in view */
+.run > h3 { font-size: var(--fs-md); margin: var(--s1) 0 0; color: var(--text-muted); }
+.run-status .update-note { margin: 0 0 0 auto; }
+.run-progress { max-width: 56rem; margin: var(--s3) 0 var(--s2); }
+.stage-summary h4 { font-size: var(--fs-md); margin: var(--s3) 0 var(--s2); }
+ol.stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: var(--s2); border: 0; overflow: visible; }
+li.stage { border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius-sm); padding: var(--s2) var(--s3); }
+li.stage:last-child { border-bottom: 1px solid var(--border); }
+li.stage.st-succeeded { border-left-color: var(--ok-line); }
+li.stage.st-running { border-left-color: var(--info-line); }
+li.stage.st-partial, li.stage.st-unknown { border-left-color: var(--warn-line); }
+li.stage.st-failed { border-left-color: var(--bad); }
+li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
+.stage-toggle { width: 100%; justify-content: space-between; }
+.stage-toggle strong { min-width: 0; }
+.run .actions { margin: var(--s2) 0 0; }
+.run > details.disclosure { margin: var(--s2) 0; }
+.stage-digest { display: inline-flex; flex-wrap: wrap; gap: var(--s1) var(--s2); margin-left: var(--s3); vertical-align: middle; }
+.stage-chip { font-size: var(--fs-xs); font-weight: 600; padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--neutral-line); background: var(--neutral-soft); color: var(--neutral); }
+.stage-chip.st-failed { border-color: var(--bad-line); background: var(--bad-soft); color: var(--bad); }
+.stage-chip.st-partial, .stage-chip.st-unknown { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
+@media (max-width: 640px) {
+  .page-head { margin-top: var(--s3); }
+  ol.stages { grid-template-columns: 1fr; gap: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+  li.stage { border: 0; border-bottom: 1px solid var(--border); border-left-width: 4px; border-radius: 0; }
+  li.stage:last-child { border-bottom: 0; }
+  .run-status .update-note { margin-left: 0; }
+  ul.projects > li { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* wide run screen: the sentence on the left and the progress on the right of one band; the stages and
+   everything else span the width */
+.run-body { display: contents; }
+@media (min-width: 1000px) {
+  .run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 34rem); column-gap: var(--s6); grid-auto-flow: row dense; align-items: start; }
+  .run > * { grid-column: 1 / -1; }
+  .run > .run-now { grid-column: 1; margin-top: 0; }
+  .run-body > * { grid-column: 1 / -1; }
+  .run-body > .run-progress { grid-column: 2; margin: 0; max-width: none; }
+  .run > .actions { grid-column: 2; margin-top: var(--s2); }
+  ol.stages { align-items: start; }
+}
+/* project list screen: the field comes first, the limits and options below it */
+.quick-form > .limits-note { grid-row: 3; }
+.quick-form > details { grid-row: 4; }
+.quick-form > .field > :is(small, [role='alert']) { grid-row: 2; }
+.quick-form > .field > input[type='text'] { grid-row: 1; }
+.quick-form > button[type='submit'] { grid-row: 1; }

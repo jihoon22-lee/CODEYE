@@ -16,6 +16,8 @@ export const ko = {
     body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
     reload: '페이지 다시 불러오기',
   },
+  // One small link from a screen to the written guide, instead of explanatory paragraphs on the screen.
+  help: { label: '사용 안내', url: 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md' },
   nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---
@@ -78,7 +80,7 @@ export const ko = {
     openArchived: '그 프로젝트 열기',
     unarchiveLink: '보관 풀기(설정)',
     placeholder: '/home/me/project 또는 https://github.com/owner/repo',
-    help: 'Git 저장소 주소나, 서비스 계정이 읽을 수 있는 서버 폴더의 절대 경로를 붙여넣으세요. …/tree/브랜치 형식의 주소는 그 브랜치를, …/pull/번호는 그 pull request를 분석합니다.',
+    help: '서버 폴더의 절대 경로, Git 저장소, …/tree/브랜치, …/pull/번호',
     // Shown when the user may read no folder on the server and types a path (and with the
     // server's LOCAL_PATH_NOT_ALLOWED answer).
     noFolder: '이 서버에서 읽도록 허용된 폴더가 없습니다. Git 주소를 쓰거나 관리자에게 폴더 허용을 요청하세요.',
@@ -98,6 +100,7 @@ export const ko = {
     } as Record<string, string>,
     reasonUnknown: (raw: string) => `알 수 없는 이유 (${raw})`,
     limitsTitle: '이 서비스에서 지금 쓸 수 없는 것',
+    limitsCount: (n: number) => `쓸 수 없는 기능 ${n}건`,
     limitLabels: {
       git_url: 'Git 주소',
       local_path: '서버 폴더 경로',
@@ -398,7 +401,6 @@ export const ko = {
       start: (n: number) => `선택한 경로 ${n}곳 분석`, startTests: (n: number) => `선택한 경로 ${n}곳 테스트 포함 분석`,
     },
     starting: '요청하는 중…',
-    startNote: '요청은 대기열에 들어가고, 분석 에이전트가 차례로 가져가 실행합니다.',
     retryNote: '이전 요청의 결과를 확인하지 못했습니다. 다시 누르면 같은 요청으로 재시도하며 중복 실행을 만들지 않습니다.',
     accepted: (id: string) => `분석을 요청했습니다 (실행 ${id}).`,
     current: '현재 실행',
@@ -447,8 +449,8 @@ export const ko = {
       request_unavailable: '이전 요청의 분석 설정을 되살릴 수 없습니다. 새로 분석하세요.',
       execution_unavailable: '분석 에이전트가 아직 연결되지 않아 시작하지 못했습니다.',
     } as Record<string, string>,
-    terminalNote: '이 실행은 끝났습니다.',
-    polling: '5초마다 갱신합니다(이 탭이 보일 때만).',
+    terminalNote: '끝남',
+    polling: '5초마다 갱신',
     pollingHidden: '탭이 보이지 않아 갱신을 멈췄습니다.',
     pollError: '상태를 갱신하지 못했습니다. 마지막으로 받은 값을 보여 주며, 간격을 늘려 가며 다시 시도합니다.',
     pollStopped: '상태 갱신을 멈췄습니다.',
@@ -468,8 +470,8 @@ export const ko = {
     // --- retention removed the raw tool output ---
     rawEvidenceRemoved: (at: string) => `원시 증거가 삭제됨 (${at}): 보존 정리가 이 실행의 도구 원시 출력(stdout·stderr 등)을 지웠습니다. 보고서와 근거 위치는 그대로입니다.`,
     // --- event stream, plan revision, trigger ---
-    streamConnecting: '실시간 연결을 여는 중…',
-    streamLive: '실시간으로 갱신하고 있습니다.',
+    streamConnecting: '연결 중…',
+    streamLive: '실시간 갱신',
     streamFallback: '실시간 연결이 되지 않아 5초마다 갱신합니다. 잠시 뒤 다시 연결해 봅니다.',
     streamPaused: '탭이 보이지 않는 동안 실시간 연결을 닫았습니다. 탭으로 돌아오면 최신 상태를 받아 옵니다.',
     percentNote: '끝난 작업의 비중(가중치)으로 계산한 추정치입니다. 보고서를 만드는 시간, 대기 시간, 모델 토큰은 세지 않습니다.',

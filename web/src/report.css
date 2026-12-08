@@ -479,3 +479,56 @@
 @media (max-width: 480px) {
   .inspection-groups > div { grid-template-columns: 1fr; gap: .2rem; }
 }
+
+/* --- wide reading layout ---------------------------------------------------------------
+   The report fills the page width: a narrow rail, the result in numbers beside the title, and on a
+   wide window the overview puts the items to check first beside the table of what each part did. */
+.web-report .report-layout { padding: clamp(.5rem, 1.2cqi, 1rem); border-radius: .75rem; }
+.web-report .report-brand { flex-wrap: wrap; gap: .1rem .5rem; }
+.web-report .report-help { margin-inline-start: auto; font-size: .76rem; }
+
+.web-report .report-keyfacts { display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0 0; }
+.web-report .report-keyfacts > div { min-width: 4.6rem; padding: .3rem .7rem; border: 1px solid var(--report-line); border-radius: .5rem; background: var(--report-canvas); }
+.web-report .report-keyfacts dt { margin: 0; color: var(--report-muted); font-size: .74rem; font-weight: 600; }
+.web-report .report-keyfacts dd { margin: 0; font-size: 1.35rem; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.web-report .report-keyfacts .kf-critical, .web-report .report-keyfacts .kf-high { border-color: var(--bad-line, var(--report-bad)); }
+.web-report .report-keyfacts .kf-critical dd, .web-report .report-keyfacts .kf-high dd { color: var(--report-bad); }
+.web-report .report-keyfacts .kf-medium dd, .web-report .report-keyfacts .kf-warn dd { color: var(--report-warn); }
+.web-report .report-keyfacts .kf-warn { border-color: var(--report-warn); }
+
+@container codeye-report (min-width: 62rem) {
+  .web-report .report-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; align-items: start; }
+  .web-report .report-hero > * { grid-column: 1; }
+  .web-report .report-hero > .report-keyfacts { grid-column: 2; grid-row: 1 / span 5; margin: 0; justify-content: flex-end; max-width: 34rem; }
+}
+@container codeye-report (min-width: 80rem) {
+  .web-report #report-section-overview:not([hidden]) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 1.5rem; grid-auto-flow: row dense; align-items: start; }
+  .web-report #report-section-overview > * { grid-column: 1 / -1; }
+  .web-report #report-section-overview > .report-actions { grid-column: 1; }
+  .web-report #report-section-overview > .report-overview-results { grid-column: 2; margin-top: 0; }
+}
+
+/* the list of every finding, one row each: severity, title, place and who found it */
+.web-report .report-finding-index { margin: 1rem 0; min-width: 0; }
+.web-report .report-finding-index h6 { margin: 0 0 .4rem; }
+.web-report .report-finding-index ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-surface); overflow: hidden; }
+.web-report .report-finding-index li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .1rem .7rem; padding: .45rem .8rem; border-bottom: 1px solid var(--report-line); border-left: 4px solid var(--report-line); }
+.web-report .report-finding-index li:last-child { border-bottom: 0; }
+.web-report .report-finding-index li[data-severity='critical'], .web-report .report-finding-index li[data-severity='high'] { border-left-color: var(--report-bad); }
+.web-report .report-finding-index li[data-severity='medium'] { border-left-color: var(--report-warn); }
+.web-report .report-finding-index .fi-severity { font-size: .78rem; font-weight: 700; color: var(--report-muted); }
+.web-report .report-finding-index li[data-severity='critical'] .fi-severity, .web-report .report-finding-index li[data-severity='high'] .fi-severity { color: var(--report-bad); }
+.web-report .report-finding-index li[data-severity='medium'] .fi-severity { color: var(--report-warn); }
+.web-report .report-finding-index .fi-title { all: unset; cursor: pointer; font-weight: 650; font-size: .9rem; color: var(--report-ink); overflow-wrap: anywhere; }
+.web-report .report-finding-index .fi-title:hover { text-decoration: underline; }
+.web-report .report-finding-index .fi-title:focus-visible { outline: 3px solid var(--report-blue); outline-offset: 2px; }
+.web-report .report-finding-index .fi-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: .1rem .8rem; color: var(--report-muted); font-size: .78rem; }
+.web-report .report-finding-index .fi-meta code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
+@container codeye-report (min-width: 80rem) {
+  .web-report #report-section-overview > .report-finding-index { grid-column: 2; margin-top: 0; }
+}
+/* a narrow window: the finding list comes first, the notes and the process after it */
+@container codeye-report (max-width: 79.99rem) {
+  .web-report #report-section-overview:not([hidden]) { display: flex; flex-direction: column; }
+  .web-report #report-section-overview > .report-finding-index { order: -1; margin-top: .6rem; }
+}

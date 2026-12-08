@@ -9,8 +9,8 @@ import { Citations, FindingList, PinnedSourceLink, ReportCalls, ReportCounts, Re
 import { ReportAction, ReportIcon, ReportLayout } from './ReportLayout';
 import { ProjectOverview } from './ProjectOverview';
 import { ReportDocumentReading } from './ReportDocumentReading';
+import { ReportFindingIndex } from './ReportFindingIndex';
 import { ReportOverviewTable } from './ReportOverviewTable';
-import { ReadingGuide } from './ReportGlossary';
 import { actionPlan } from './reportActions';
 import { ReportActions, ReportCoverageNote } from './ReportActions';
 import { InspectionReading, MeasurementReading, StaticDiagnosticReading, ToolCoverageNotes } from './ReportInspections';
@@ -1035,7 +1035,6 @@ export function SectionedReport({ report, sections, history, links, comparison =
       <section id={anchor('overview')} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? tabId('overview') : 'report-overview'} hidden={tabbed && active!=='overview'} tabIndex={tabbed ? 0 : undefined}>
         <h5 id="report-overview" className="visually-hidden">{s.overview}</h5>
         {(!tabbed || active === 'overview') && <>
-          <ReadingGuide />
           <ReportCoverageNote plan={plan} openCoverage={() => {
             const table = document.getElementById('report-coverage');
             table?.scrollIntoView?.({ block: 'start' });
@@ -1048,6 +1047,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
               documentTarget.current = comparisonId(index);
               go('documents');
             }} />
+          <ReportFindingIndex report={report} open={id => navigateSearch({ kind: 'finding', id, section: cr.findings.includes(id) ? 'code_review' : 'static_analysis' })} />
           <ReportOverviewTable rows={readingSignals} open={section => {
             if (section !== 'tests') { go(section); return; }
             const tests = document.getElementById(testsId) as HTMLDetailsElement | null;

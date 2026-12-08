@@ -62,7 +62,7 @@ describe('status sentence and bar', () => {
     expect(screen.getByRole('progressbar', { name: sentence() })).toBeTruthy();
     expect(screenText()).toContain('25%');
     expect(screenText()).toContain(rp.estimate);
-    expect(screenText()).toContain(rp.estimateNote);
+    expect(screen.getByTitle(rp.estimateNote)).toBeTruthy();
     expect(document.title).toBe(t.pageTitle('분석 중 25% · sample'));
   });
 

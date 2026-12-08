@@ -557,7 +557,10 @@ export function ReportExports({ report }: { report: AnalysisReport }) {
             </a>
           ))}
         </div>
-        <p className="small">{t.exportNote}</p>
+        <details className="report-notices">
+          <summary>{t.keyFacts.exportHelp}</summary>
+          <p className="small">{t.exportNote}</p>
+        </details>
         <details className="report-notices">
           <summary>{t.reading.notices}</summary>
           <ul>

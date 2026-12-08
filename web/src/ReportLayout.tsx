@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, type ReactNode, type RefObject } fro
 import { sourceEvidenceURL, type AnalysisReport } from './analysisReport';
 import type { Citation } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
+import { ko as app } from './locales/ko';
 import { formatReportInstant, runStatusLabel } from './format';
 import '../../internal/report/reportui/font.css';
 import '../../internal/report/reportui/tabler.css';
@@ -35,6 +36,24 @@ export function useRailHeight(article: RefObject<HTMLElement | null>, rail: RefO
   }, [article, rail, present]);
 }
 
+// The result in numbers, read from the structured findings: how many, how severe, how many were refuted
+// and how many parts of the analysis have a gap. A count of zero gaps is not a pass (the gap list says what ran).
+const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
+export function ReportKeyFacts({ report }: { report: AnalysisReport }) {
+  const open = report.findings.filter(f => f.validation !== 'refuted');
+  const refuted = report.findings.length - open.length;
+  const gaps = report.sections?.gaps.length ?? null;
+  const known = SEVERITY_ORDER.filter(k => open.some(f => f.severity === k));
+  const other = open.filter(f => !SEVERITY_ORDER.includes(f.severity)).length;
+  return <dl className="report-keyfacts" aria-label={t.keyFacts.label}>
+    <div className="kf-total"><dt>{t.keyFacts.findings}</dt><dd>{open.length}</dd></div>
+    {known.map(k => <div key={k} className={`kf-severity kf-${k}`}><dt>{t.severity[k]}</dt><dd>{open.filter(f => f.severity === k).length}</dd></div>)}
+    {other > 0 && <div className="kf-severity"><dt>{t.unknown}</dt><dd>{other}</dd></div>}
+    {refuted > 0 && <div><dt>{t.keyFacts.refuted}</dt><dd>{refuted}</dd></div>}
+    {gaps !== null && <div className={gaps > 0 ? 'kf-gaps kf-warn' : 'kf-gaps'}><dt>{t.keyFacts.gaps}</dt><dd>{gaps}</dd></div>}
+  </dl>;
+}
+
 export function ReportLayout({ report, rail, children, className = '', purpose }: {
   report: AnalysisReport; rail?: ReactNode; children: ReactNode; className?: string; purpose?: Citation;
 }) {
@@ -56,7 +75,8 @@ export function ReportLayout({ report, rail, children, className = '', purpose }
     <article ref={article} className={`report-document review-theme web-report ${className}`} aria-label={t.title}>
       <div className="report-layout">
         {rail && <aside ref={bar} className="report-rail">
-          <div className="report-brand"><span className="report-mark"><ReportIcon name="mark" /></span><strong>{t.title}</strong></div>
+          <div className="report-brand"><span className="report-mark"><ReportIcon name="mark" /></span><strong>{t.title}</strong>
+            <a className="report-help" href={app.help.url} target="_blank" rel="noopener noreferrer">{app.help.label}</a></div>
           {rail}
         </aside>}
         <div className="report-main">
@@ -79,6 +99,7 @@ export function ReportLayout({ report, rail, children, className = '', purpose }
               {duration !== null && <span className="report-hero-time"><b>{t.duration}</b> {t.durationValue(duration)}</span>}
               {report.commit && <span className="report-hero-time"><b>{t.commit}</b> <code title={report.commit}>{report.commit.slice(0, 12)}</code></span>}
             </div>
+            <ReportKeyFacts report={report} />
           </header>
           {children}
         </div>
