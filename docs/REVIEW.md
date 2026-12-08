@@ -2254,7 +2254,8 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 운영자 화면(`/admin/opencode`)의 연결 확인은 평범한 요청의 결과만 담고 도구 왕복을 하지 않으므로, 그 기록만으로는 직접 읽기 확인이 끝난 것으로 보지 않아 다음 `codeye up`이 도구 왕복을 한다.
   - **한계.** 2026-12-08에 OpenCode 2.4.5와 loopback 가짜 upstream으로 확인했다(`TestLiveNativeConfigExplorationRoundTrip`: 패키지 세 가지, 2.x 형식의 항목 둘(호환 설정 있음·없음), provider ID `openai`·`anthropic`과 임의 ID).
     - 같은 날 자체 서빙 모델 하나(`@ai-sdk/openai-compatible`)로 `codeye model probe --explore`를 돌려 `direct reading OK`를 받았다(도구 세 개를 선언한 요청에 도구 호출 1회, 그 뒤 답).
-    - 그 모델의 검토 실행에서 직접 읽기가 도는지는 확인하지 않았다.
+    - 그 모델의 검토 실행은 직접 읽기를 켠 회귀 실행 한 사례로 확인했다(직접 읽기 호출 3회 가운데 1회가 도구를 3번 불렀고 읽기 1건이 서빙됨, 판정 `partial`).
+    - 전체 회귀 집합으로는 확인하지 않았다.
     - 회귀 실행의 직접 모델 모드는 설정 파일 모델에 직접 읽기를 켜고 보고서의 호출 기록으로 직접 읽기가 있었는지 센다([직접 모델 기능 확인](EVALUATION.md#직접-모델로-하는-기능-확인), [A126](DECISIONS.md)).
     - 1.x 실행 파일, 다른 패키지, provider ID `ollama`·`lmstudio`·`vllm`(2.4.5가 생존 확인 요청을 더 보내는 ID), Windows·macOS는 확인하지 않았다.
     - 직접 읽기가 발견을 늘린다는 주장은 하지 않는다.
