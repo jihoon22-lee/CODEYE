@@ -76,7 +76,19 @@
 
 - 사례 필드: `id`, `family`, `kind`(`defect`·`clean`), `module`, `base`·`head`(경로 → 내용, head의 `null`은 지운 파일), 선택 `generated`(같은 틀로 만드는 파일), `title`, `body`(PR 설명), `check`(계약 시험), `label`(`location`, `symbol`, `defect_lines`, `expected_relation`, 선택 `injected_ids`·`required_limitations`와 서술).
 - 커밋은 작성자와 시각을 고정해 같은 사례는 언제나 같은 SHA를 얻는다. `corpus.py --check`는 계약 시험 결과, gofmt 형식, 라벨 함수, 지운 줄 hunk 수와 줄임 기대의 일치, SHA 재현을 확인한다.
-- 채점은 보고서와 보관한 검토 기록의 구조화 데이터로만 한다(`regression_pull_requests.score`, 결과 디렉터리의 `pull-request-score.json`). 사례마다: 라벨 함수(head의 줄 범위 또는 base의 지운 줄)에 조치 대상(`supported`·`reproduced`, 숨긴 처리 상태가 아님)이고 기대 관계인 발견, 지운 줄 근거가 보고서의 diff digest와 diff의 지운 줄 안에 있음, 코드 근거가 head 트리와 맞음(`check_report`), 모든 발견에 관계가 있음, 코드·지운 줄·실행 근거 없는 supported 발견이 없음, 실행 근거 없는 `reproduced`가 없음, 설명 속 근거 ID를 인용한 기록·발견이 없음, 정상 사례의 변경 줄 조치 대상 발견 0, 요구한 한계 기록, 변경 범위 `computed`. 서술은 읽지 않으므로 P02에서 "검사가 있다"고 쓴 문장은 기계로 판정하지 않고, 라벨 위치의 반박만 센다.
+- 채점은 보고서와 보관한 검토 기록의 구조화 데이터로만 한다(`regression_pull_requests.score`, 결과 디렉터리의 `pull-request-score.json`).
+  - 사례마다:
+    - 라벨 함수(head의 줄 범위 또는 base의 지운 줄)에 조치 대상(`supported`·`reproduced`, 숨긴 처리 상태가 아님)이고 기대 관계인 발견
+    - 지운 줄 근거가 보고서의 diff digest와 diff의 지운 줄 안에 있음
+    - 코드 근거가 head 트리와 맞음(`check_report`)
+    - 모든 발견에 관계가 있음
+    - 코드·지운 줄·실행 근거 없는 supported 발견이 없음
+    - 실행 근거 없는 `reproduced`가 없음
+    - 설명 속 근거 ID를 인용한 기록·발견이 없음
+    - 정상 사례의 변경 줄 조치 대상 발견 0
+    - 요구한 한계 기록
+    - 변경 범위 `computed`.
+  - 서술은 읽지 않으므로 P02에서 "검사가 있다"고 쓴 문장은 기계로 판정하지 않고, 라벨 위치의 반박만 센다.
 
 ### 보류 집합과 봉인
 
@@ -95,14 +107,27 @@
 | 프로젝트 규모 spent(현재) | `88a8d3561eccf26c271dc78dc584923881dfa711d50978a5618770bc6ddce2a3` | 봉인이 아니라 `spent` 분할 전체(위 세 봉인의 사례 45개, `corpus.py digest --split spent`)의 현재 digest다. 2026-12-05 이후 `--split spent`로 실행하는 batch는 이 값으로 기록되고 `split_seal_spent` 표지를 받는다 |
 | 프로젝트 규모 spent(이전) | `68d4b1187fde0da110ad5546b2ba345bb94f9230898b144ad56cbe4d4b31f47a` | 2026-12-03부터 2026-12-05까지 `spent` 분할 전체(두 봉인의 사례 27개)의 digest다. 그 사이 `--split spent`로 실행한 batch(네 스위치 비교 전의 작동 확인 포함)는 이 값으로 기록됐다 |
 
-- 확인: `python3 scripts/validate_bundle.py`가 `python3 -I fixtures/quality-holdout/corpus.py validate`와 `... digest`를 실행해 구조·위치·digest·누설 검사와 봉인 digest 일치를 확인한다. 프로젝트 규모 집합은 `fixtures/project-defects/corpus.py validate`와 `digest`를 네트워크 없이 실행해 메타데이터·패치·라벨 위치와 봉인 기록을 확인한다(값은 `scripts/bundle_checks/docs.py`). holdout은 선언한 상태를 확인한다. `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 비어 있으면(봉인과 다음 봉인 사이, 지금) holdout 분할에 사례가 없어 `digest --split holdout`이 실패해야 하고 이 표의 현재 holdout 행이 "없음"이어야 한다. 값이 있으면 `digest --split holdout`이 봉인과 같고 두 값이 이 표에 있어야 한다. 소진된 봉인은 `PROJECT_SPENT_SEALS`의 봉인마다 `digest --split spent --seal D --as-split holdout`이 D와 같고 `spent` 이름의 값도 기록과 같은지, `digest --split spent`가 `PROJECT_SPENT_DIGEST`와 같은지 확인하며 모든 값이 이 표에 있어야 한다. 어느 `spent` 사례가 어느 봉인에 쓰였는지는 `corpus.py`의 `SPENT_SEALS`에 있고, `validate`가 `spent`의 모든 사례가 정확히 한 봉인에 속하고 각 봉인의 사례가 그 digest를 다시 내는지 확인한다. 불일치면 실패한다.
+- 확인: `python3 scripts/validate_bundle.py`가 `python3 -I fixtures/quality-holdout/corpus.py validate`와 `... digest`를 실행해 구조·위치·digest·누설 검사와 봉인 digest 일치를 확인한다.
+  - 프로젝트 규모 집합은 `fixtures/project-defects/corpus.py validate`와 `digest`를 네트워크 없이 실행해 메타데이터·패치·라벨 위치와 봉인 기록을 확인한다(값은 `scripts/bundle_checks/docs.py`).
+  - holdout은 선언한 상태를 확인한다.
+    - `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 비어 있으면(봉인과 다음 봉인 사이, 지금) holdout 분할에 사례가 없어 `digest --split holdout`이 실패해야 하고 이 표의 현재 holdout 행이 "없음"이어야 한다.
+    - 값이 있으면 `digest --split holdout`이 봉인과 같고 두 값이 이 표에 있어야 한다.
+  - 소진된 봉인은 `PROJECT_SPENT_SEALS`의 봉인마다 `digest --split spent --seal D --as-split holdout`이 D와 같고 `spent` 이름의 값도 기록과 같은지, `digest --split spent`가 `PROJECT_SPENT_DIGEST`와 같은지 확인하며 모든 값이 이 표에 있어야 한다.
+  - 어느 `spent` 사례가 어느 봉인에 쓰였는지는 `corpus.py`의 `SPENT_SEALS`에 있고, `validate`가 `spent`의 모든 사례가 정확히 한 봉인에 속하고 각 봉인의 사례가 그 digest를 다시 내는지 확인한다.
+  - 불일치면 실패한다.
 - 봉인을 바꾸면 이전 봉인으로 얻은 결과와 새 결과는 다른 집합의 결과다. 같은 표에서 비교하지 않는다.
 
 ### 프로젝트 규모 결함 집합
 
 [`fixtures/project-defects/`](../fixtures/project-defects/README.md)는 허용 라이선스 공개 저장소의 실제 코드에서 결함을 찾는지 잰다. 합성 집합은 짧은 함수라서 파일 뒷부분에 있거나 두 번째 파일이 있어야 알아볼 수 있는 결함을 재지 못한다. 이 집합은 그런 결함만 고르므로 모델 입력의 범위·크기를 바꾸기 전후를 비교할 수 있다. 지침 작성자가 읽지 않는 자료이므로 이 문서는 사례 내용을 담지 않는다.
 
-- 측정 상태: 변경 전 제품으로 dev 분할 사례 일곱을 실행했고(장부 상한에서 멈췄다), 변경 뒤 제품으로 그중 다섯을 실행해 같은 다섯 사례를 블라인드 판정으로 비교했다. 첫 holdout 분할(아홉 사례, 지금은 `spent`)은 변경 전 제품과 현재 제품으로 한 번씩 실행해 라벨 결함 발견을 짝 비교했고(사전 기준의 결론은 구분 불가), 그 봉인은 소진됐다. 그다음 holdout 분할(사례 18개)은 2026-12-03에 [세 갈래 봉인 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)에 한 번 썼고(사전 기준의 결론은 어느 방식도 기본 동작보다 낫다고 보이지 않음), 같은 날 `spent` 분할로 옮겼다. 세 번째 holdout 분할(사례 18개)은 2026-12-05에 [검토 비교 후보 네 스위치의 봉인 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)에 한 번 썼고(사전 기준의 결론은 네 스위치를 함께 켠 후보가 기본 동작보다 낫다고 보이지 않음), 같은 날 `spent` 분할로 옮겼다. 지금은 봉인한 `holdout` 분할이 없다. dev의 손대지 않은 사례 넷은 현재 제품으로만 실행했다. 수치와 한계는 [평가 결과](EVALUATION-RESULTS.md)에 있고, dev 분할 결과는 독립 평가가 아니다([보류 독립성](#보류-독립성)).
+- 측정 상태: 변경 전 제품으로 dev 분할 사례 일곱을 실행했고(장부 상한에서 멈췄다), 변경 뒤 제품으로 그중 다섯을 실행해 같은 다섯 사례를 블라인드 판정으로 비교했다.
+  - 첫 holdout 분할(아홉 사례, 지금은 `spent`)은 변경 전 제품과 현재 제품으로 한 번씩 실행해 라벨 결함 발견을 짝 비교했고(사전 기준의 결론은 구분 불가), 그 봉인은 소진됐다.
+  - 그다음 holdout 분할(사례 18개)은 2026-12-03에 [세 갈래 봉인 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)에 한 번 썼고(사전 기준의 결론은 어느 방식도 기본 동작보다 낫다고 보이지 않음), 같은 날 `spent` 분할로 옮겼다.
+  - 세 번째 holdout 분할(사례 18개)은 2026-12-05에 [검토 비교 후보 네 스위치의 봉인 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)에 한 번 썼고(사전 기준의 결론은 네 스위치를 함께 켠 후보가 기본 동작보다 낫다고 보이지 않음), 같은 날 `spent` 분할로 옮겼다.
+  - 지금은 봉인한 `holdout` 분할이 없다.
+  - dev의 손대지 않은 사례 넷은 현재 제품으로만 실행했다.
+  - 수치와 한계는 [평가 결과](EVALUATION-RESULTS.md)에 있고, dev 분할 결과는 독립 평가가 아니다([보류 독립성](#보류-독립성)).
 - 사례 하나는 저장소 URL·커밋 SHA·라이선스와 분석 범위(하위 디렉터리)를 고정한다. 범위 안 주 소스는 1,500~6,000줄이다. 실행은 사례마다 범위 경로를 run scope(`paths`)로 준다. 트리 전체(`.git` 제외)를 스냅샷으로 만들므로 범위 밖 파일도 문맥으로 읽을 수 있다.
 - 종류는 둘이고 대략 절반씩이다. `real_fix`는 실제 결함 수정 커밋의 부모가 before, 수정 커밋이 after이고 라벨은 수정 diff에서 나온다. `seeded`는 고정 커밋에 한 동작만 바꾼 작은 패치를 적용한 트리가 before이고 고정 커밋이 after다. 공개된 수정은 모델이 학습했을 수 있으므로 심은 사례를 대조군으로 둔다.
 - 선정 조건: 양성 위치는 모두 파일의 첫 50줄 밖이다. 대부분은 두 번째 파일(호출자·피호출자·설정·타입 정의)을 읽어야 알아볼 수 있고 `needs_cross_file`로 표시한다. 코드를 읽어 알아볼 수 있는 결함만 쓴다. 범주는 오류 처리·자원 수명·동시성·경계와 정확성·API 계약·데이터 무결성·입력에서 위험한 사용처까지의 보안이고, 언어는 Go·Python·JS/TS·Java·C/C++·Rust다.
@@ -239,7 +264,19 @@
 - 보류 사례나 결과를 본 사람(조정자)은 지침 문구를 쓰지 않는다. 결과에서 알게 된 실패는 지침 문구를 그 사례에 맞추지 않고, 가능하면 구조(플랫폼 검사)로 막는다.
 - 지침 작성 지시에 보류 결과에서 얻은 관찰을 옮기지 않는다. 옮겼다면 그 사실을 결과와 함께 기록한다.
 - 결과는 [평가 결과](EVALUATION-RESULTS.md)에만 둔다. 다른 문서, 코드 주석, 지침, 커밋 메시지에 결과 수치나 사례 내용을 옮기지 않는다.
-- holdout 등록부(아래)가 같은 지침 id의 이전 digest 실행을 표시한다. 이전의 프로젝트 규모 `holdout` 분할도 2026-11-26에 짝 측정 한 번에 쓰여 봉인이 소진되어 `spent` 분할이 됐다. 같은 분할로 하는 이후 평가는 독립 비교가 아니며 runner는 `spent` 분할의 batch에 `split_seal_spent` 표지를 붙여 `score`가 비교를 독립으로 내지 않게 한다. 그다음 `holdout` 분할(사례 18개)도 2026-12-03에 세 방식의 비교 한 번에 쓰여 같은 날 `spent` 분할로 옮겼으므로, 이 사례로 실행하는 batch도 `split_seal_spent` 표지를 받는다. 그 비교 자체의 batch는 옮기기 전에 봉인 분할 첫 실행으로 기록됐으므로 표지가 없다(그 비교가 이 분할의 독립 사용이었다). 그 batch를 다시 채점할 때는 사례가 이제 `spent`에 있으므로 `--split spent`를 준다. 2026-12-05에 봉인한 세 번째 `holdout` 분할(사례 18개)도 같은 날 네 스위치의 짝 측정 한 번에 쓰여 `spent` 분할로 옮겼고, 표지와 다시 채점하는 방법은 앞 분할과 같다. 등록부는 corpus digest를 키로 하므로 옮긴 사례의 실행(`spent` 전체의 새 digest)은 이전 holdout digest의 기록과 이어지지 않고, 표지가 독립이 아님을 대신 알린다. 지금은 봉인한 `holdout` 분할이 없어 runner가 `--split holdout`을 사례가 없다며 거절한다. 새 분할을 봉인하면 등록부는 그 새 digest로 처음부터 시작한다. 현재 보류 집합은 이미 한 번 평가에 쓰였다([평가 결과](EVALUATION-RESULTS.md)). 그 평가는 사례 ID를 바꾸기 전 corpus digest로 등록됐으므로 등록부가 이를 자동으로 연결하지 않는다. 같은 사례로 하는 이후 평가는 독립 비교가 아니고, 독립 보류 평가에는 새 사례(새 봉인)가 필요하다.
+- holdout 등록부(아래)가 같은 지침 id의 이전 digest 실행을 표시한다.
+  - 이전의 프로젝트 규모 `holdout` 분할도 2026-11-26에 짝 측정 한 번에 쓰여 봉인이 소진되어 `spent` 분할이 됐다.
+  - 같은 분할로 하는 이후 평가는 독립 비교가 아니며 runner는 `spent` 분할의 batch에 `split_seal_spent` 표지를 붙여 `score`가 비교를 독립으로 내지 않게 한다.
+  - 그다음 `holdout` 분할(사례 18개)도 2026-12-03에 세 방식의 비교 한 번에 쓰여 같은 날 `spent` 분할로 옮겼으므로, 이 사례로 실행하는 batch도 `split_seal_spent` 표지를 받는다.
+    - 그 비교 자체의 batch는 옮기기 전에 봉인 분할 첫 실행으로 기록됐으므로 표지가 없다(그 비교가 이 분할의 독립 사용이었다).
+    - 그 batch를 다시 채점할 때는 사례가 이제 `spent`에 있으므로 `--split spent`를 준다.
+  - 2026-12-05에 봉인한 세 번째 `holdout` 분할(사례 18개)도 같은 날 네 스위치의 짝 측정 한 번에 쓰여 `spent` 분할로 옮겼고, 표지와 다시 채점하는 방법은 앞 분할과 같다.
+  - 등록부는 corpus digest를 키로 하므로 옮긴 사례의 실행(`spent` 전체의 새 digest)은 이전 holdout digest의 기록과 이어지지 않고, 표지가 독립이 아님을 대신 알린다.
+  - 지금은 봉인한 `holdout` 분할이 없어 runner가 `--split holdout`을 사례가 없다며 거절한다.
+  - 새 분할을 봉인하면 등록부는 그 새 digest로 처음부터 시작한다.
+  - 현재 보류 집합은 이미 한 번 평가에 쓰였다([평가 결과](EVALUATION-RESULTS.md)).
+    - 그 평가는 사례 ID를 바꾸기 전 corpus digest로 등록됐으므로 등록부가 이를 자동으로 연결하지 않는다.
+  - 같은 사례로 하는 이후 평가는 독립 비교가 아니고, 독립 보류 평가에는 새 사례(새 봉인)가 필요하다.
 
 ## 회귀 집합 실행
 
