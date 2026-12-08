@@ -845,23 +845,70 @@ manifest(config)는 아래 파일이다.
 
 ## PR 변경 내용
 
-PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후속 조사(`leads`) 요청은 그 PR이 무엇을 바꿨는지(변경 지도), 지운 줄, PR 제목·설명을 함께 받는다([A109](DECISIONS.md)). 다른 실행과, 노드가 변경 내용을 계산하지 않은 PR 실행의 요청은 이 기능 전과 바이트까지 같다(`TestRequestsWithoutChangeContextKeepTheirBytes`가 예시 기록 20개 호출의 요청 digest로 고정한다). 환경·문서·해석·분류 역할에는 싣지 않는다. 호출 상한·역할 상한·effort·직접 읽기는 바꾸지 않았다. [계획](../internal/worker/review/change.go) · [기록](../internal/worker/review/record/change.go) · [노드의 계산](../internal/worker/source/change.go) · [지침](../prompts/review/change.md)
+PR 실행의 조사(`investigate`·slice 조사), 검증(`verify`), 단서 후속 조사(`leads`) 요청은 그 PR이 무엇을 바꿨는지(변경 지도), 지운 줄, PR 제목·설명을 함께 받는다([A109](DECISIONS.md)).
+
+- 다른 실행과, 노드가 변경 내용을 계산하지 않은 PR 실행의 요청은 이 기능 전과 바이트까지 같다(`TestRequestsWithoutChangeContextKeepTheirBytes`가 예시 기록 20개 호출의 요청 digest로 고정한다).
+- 환경·문서·해석·분류 역할에는 싣지 않는다.
+- 호출 상한·역할 상한·effort·직접 읽기는 바꾸지 않았다.
+
+[계획](../internal/worker/review/change.go) · [기록](../internal/worker/review/record/change.go) · [노드의 계산](../internal/worker/source/change.go) · [지침](../prompts/review/change.md)
 
 ### 노드의 계산
 
-- 변경 계산은 스냅샷을 꺼낸 뒤에 하고, 스냅샷 취득을 실패시키거나 불확실하게 만들지 않는다. 자기 제한시간(기본 2분, 취득에 남은 시간의 절반을 넘지 않음, 1초보다 적으면 하지 않음)과 자기 크기 한도(계산을 시작할 때부터 저장소가 늘어난 양, 기본 256 MiB와 가져오기 한도의 절반 중 작은 것)를 따로 갖는다. 한도에 걸린 Git 단계는 프로세스 그룹째 끝내고, 그룹이 사라진 것을 확인하면(Linux: `kill(-pgid, 0)`이 `ESRCH`가 될 때까지 2초 기다림) 변경 내용 없음(`history_too_large` 또는 `time_budget`)으로 끝나고 스냅샷은 그대로 쓴다. 정리를 확인하지 못하면 다른 Git 명령처럼 `recovery_required`다. Linux가 아닌 OS는 프로세스 그룹 확인 수단이 없어 한도에 걸린 단계를 늘 정리 미확인으로 본다(그 취득은 `recovery_required`, 한도에 걸리지 않으면 영향 없음). 취득 자체의 제한시간·취소는 이전과 같다.
+- 변경 계산은 스냅샷을 꺼낸 뒤에 하고, 스냅샷 취득을 실패시키거나 불확실하게 만들지 않는다.
+  - 자기 제한시간(기본 2분, 취득에 남은 시간의 절반을 넘지 않음, 1초보다 적으면 하지 않음)과 자기 크기 한도(계산을 시작할 때부터 저장소가 늘어난 양, 기본 256 MiB와 가져오기 한도의 절반 중 작은 것)를 따로 갖는다.
+  - 한도에 걸린 Git 단계는 프로세스 그룹째 끝내고, 그룹이 사라진 것을 확인하면(Linux: `kill(-pgid, 0)`이 `ESRCH`가 될 때까지 2초 기다림) 변경 내용 없음(`history_too_large` 또는 `time_budget`)으로 끝나고 스냅샷은 그대로 쓴다.
+  - 정리를 확인하지 못하면 다른 Git 명령처럼 `recovery_required`다.
+  - Linux가 아닌 OS는 프로세스 그룹 확인 수단이 없어 한도에 걸린 단계를 늘 정리 미확인으로 본다(그 취득은 `recovery_required`, 한도에 걸리지 않으면 영향 없음).
+  - 취득 자체의 제한시간·취소는 이전과 같다.
 - 노드는 PR head를 가져온 같은 bare 저장소를 원격(promisor)의 부분 복제로 표시하고, base 커밋을 트리 없이(`--filter=tree:0`) `--depth=1`로 가져와 `merge-base`를 구한다. 얕은 이력에서 찾지 못하면 트리 없이 32·64·128·256·512만큼 차례로 더 깊게 가져온다. diff는 필요한 트리·blob만 같은 원격에서 가져온다. 필터를 거절하는 원격은 전체 이력을 보내고, 그것은 크기 한도가 막는다. 모두 Git argv이고 가져오기와 같은 인증·환경을 쓴다. GitHub API는 부르지 않는다.
 - diff는 merge base부터 head까지 한 번 계산한다(`--raw --numstat -p -z -U0 --full-index -M -l1000`, 외부 diff·textconv 없음, 이름 바뀜 찾기 상한 1,000). patch가 32 MiB를 넘으면 목록과 수만 다시 읽고 hunk는 남기지 않는다. patch의 각 절은 이전·이후 객체 ID로 목록의 파일에 맞춘다. 그래서 형식이 바뀐 파일(파일↔링크, 파일↔서브모듈. 절이 둘)·모드만 바뀐 파일·이진 파일·빈 새 파일·이름 바뀜과 편집·지운 파일 모두 변경 내용을 깨지 않는다. 형식 변경은 수만 남는 이진 변경으로 적는다. 맞출 수 없는 절은 그 파일만 수만 남기고(`change_hunks_not_computed`) 나머지는 그대로다.
 - 파일마다 상태(`added`·`modified`·`deleted`·`renamed`·`copied`), 이전 경로, 추가·삭제 줄 수, 이진·모드만 바뀜, hunk(`[merge base 시작, 지운 줄 수, head 시작, 넣은 줄 수]`)와 지운 줄 원문을 남긴다.
 - 한계: 파일 3,000개, patch 32 MiB, hunk 파일당 1,000개·전체 50,000개, 지운 줄 원문 파일당 64 KiB·전체 4 MiB, 저장하는 `change-context.json` 48 MiB(쓰는 쪽과 읽는 쪽이 같은 상한을 쓴다. 넘으면 뒤 파일부터 hunk를 버린다). 넘으면 `change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`를 남기고, 검토 기록과 보고서의 변경 범위 제약에도 그대로 옮긴다.
 - base·merge base를 얻지 못하면 실패가 아니다. 이유(`base_unavailable`, `merge_base_not_found`, `history_too_large`, `time_budget`, `diff_failed`)를 단 변경 내용 없음으로 스냅샷을 그대로 쓰고, 검토 기록이 `change_context_unavailable`을 남긴다. "바뀐 것 없음"으로 바꾸지 않는다.
 - 결과는 스냅샷 옆의 `change-context.json`(digest 포함)이다. 스냅샷 manifest에 넣지 않으므로 소스 내용 digest(A97)는 그대로다. 고정 snapshot을 다시 쓰는 재시도는 이 파일을 읽고, 없거나 깨졌으면 `not_recorded`로 본다.
-- **merge base 쪽 비밀정보 검사**([A116](DECISIONS.md)). 변경을 계산한 뒤 bare 저장소를 지우기 전에, 지운 줄을 보낼 수 있는 파일(지운 파일·이진 파일이 아니고 원문을 남긴 지운 hunk가 있는 파일)의 merge base 쪽 파일 전체를 base 경로 그대로 scratch 트리에 쓰고 노드의 gitleaks로 검사한다. head 검사와 같은 argv·CODEYE 설정·보고 템플릿이다. 저장소의 `.gitleaksignore`는 적용하지 않고, gitleaks 기본 allowlist가 읽지 않는 경로는 검사하지 않은 것(`path_not_read`)이다. gitleaks는 이진으로 보이는 파일처럼 자기 규칙으로 말없이 건너뛰는 파일이 있으므로, 검사마다 새 난수 표지를 모든 파일 끝에 덧붙이고 그 표지만 맞는 규칙을 설정에 더한다. 표지가 그 파일의 마지막 줄로 보고된 파일만 깨끗할 수 있고, 아니면 보고가 없어도 `path_not_read`다(읽음 표지, [ANALYZERS](ANALYZERS.md#gitleaks)). 자기 제한시간(기본 1분, 취득에 남은 시간의 절반 이하)과 크기 한도(base 글 합 64 MiB, 파일마다 스냅샷의 파일 상한, base blob을 받는 양은 변경 계산과 같은 한도, 보고 4 MiB)가 있고, 넘거나 gitleaks가 없거나 실패하면 그 파일은 검사하지 않은 것이며 취득은 그대로 끝난다. gitleaks는 실행기가 argv·cwd·명시 환경·제한시간으로 실행하고, 제한시간에 걸리면 프로세스 그룹(Windows는 Job Object)이 비었는지 확인한 뒤 `time_budget`으로 끝난다. 확인하지 못하면 취득이 `recovery_required`다. gitleaks는 파일을 조각으로 읽고 조각 경계에 걸친 일치를 보고하지 않는다. 그래서 표지를 더해 한 조각(100,000바이트)에 드는 base 파일(99,952바이트 이하)만 쓰고, 더 큰 파일은 `size_budget`이다. 시험한 판(8.30.x)이 아닌 gitleaks는 검사로 쓰지 않는다(한 조각에 드는 파일만 깨끗할 수 있다, [ANALYZERS](ANALYZERS.md#gitleaks)). 결과는 스냅샷 옆 `change-base-scan.json`(change digest에 묶임)에 파일마다 `clean`·`flagged`(규칙과 base 줄)·`not_scanned`(이유)로 남고 값은 없다. 고정 재시도는 이 파일을 읽고, 없으면 모든 파일이 `not_recorded`다.
+- **merge base 쪽 비밀정보 검사**([A116](DECISIONS.md)).
+  - 변경을 계산한 뒤 bare 저장소를 지우기 전에, 지운 줄을 보낼 수 있는 파일(지운 파일·이진 파일이 아니고 원문을 남긴 지운 hunk가 있는 파일)의 merge base 쪽 파일 전체를 base 경로 그대로 scratch 트리에 쓰고 노드의 gitleaks로 검사한다.
+  - head 검사와 같은 argv·CODEYE 설정·보고 템플릿이다.
+  - 저장소의 `.gitleaksignore`는 적용하지 않고, gitleaks 기본 allowlist가 읽지 않는 경로는 검사하지 않은 것(`path_not_read`)이다.
+  - gitleaks는 이진으로 보이는 파일처럼 자기 규칙으로 말없이 건너뛰는 파일이 있으므로, 검사마다 새 난수 표지를 모든 파일 끝에 덧붙이고 그 표지만 맞는 규칙을 설정에 더한다.
+  - 표지가 그 파일의 마지막 줄로 보고된 파일만 깨끗할 수 있고, 아니면 보고가 없어도 `path_not_read`다(읽음 표지, [ANALYZERS](ANALYZERS.md#gitleaks)).
+  - 자기 제한시간(기본 1분, 취득에 남은 시간의 절반 이하)과 크기 한도(base 글 합 64 MiB, 파일마다 스냅샷의 파일 상한, base blob을 받는 양은 변경 계산과 같은 한도, 보고 4 MiB)가 있고, 넘거나 gitleaks가 없거나 실패하면 그 파일은 검사하지 않은 것이며 취득은 그대로 끝난다.
+  - gitleaks는 실행기가 argv·cwd·명시 환경·제한시간으로 실행하고, 제한시간에 걸리면 프로세스 그룹(Windows는 Job Object)이 비었는지 확인한 뒤 `time_budget`으로 끝난다.
+    - 확인하지 못하면 취득이 `recovery_required`다.
+  - gitleaks는 파일을 조각으로 읽고 조각 경계에 걸친 일치를 보고하지 않는다.
+    - 그래서 표지를 더해 한 조각(100,000바이트)에 드는 base 파일(99,952바이트 이하)만 쓰고, 더 큰 파일은 `size_budget`이다.
+  - 시험한 판(8.30.x)이 아닌 gitleaks는 검사로 쓰지 않는다(한 조각에 드는 파일만 깨끗할 수 있다, [ANALYZERS](ANALYZERS.md#gitleaks)).
+  - 결과는 스냅샷 옆 `change-base-scan.json`(change digest에 묶임)에 파일마다 `clean`·`flagged`(규칙과 base 줄)·`not_scanned`(이유)로 남고 값은 없다.
+  - 고정 재시도는 이 파일을 읽고, 없으면 모든 파일이 `not_recorded`다.
 
 ### 요청에 싣는 것
 
 - `scope.change`: merge base·head, 파일·추가·삭제 수, 파일 목록(상태·이전 경로·수·hunk, 파일당 hunk 32개까지), 빠진 파일 수, 변경 내용의 제약, `description`(제목, 2,000바이트까지의 본문, 잘림). 요청이 코드를 보내는 파일이 목록 앞에 오고 나머지는 경로 순이다.
-- 지운 줄은 `kind: removed`, `origin: removed` 발췌다. 경로와 줄 번호는 merge base 쪽이고, `sha256`은 diff의 digest다. 블록은 40줄까지이고 요청마다 24블록까지, 요청이 코드를 보내는 파일의 것만 싣는다. 지운 줄은 head의 소스 스캔(비밀정보 분석·발췌 검사)을 거치지 않은 글이므로 보수적으로 거른다. 파일의 지운 줄 전체가 다음을 모두 통과해야 보낸다. 그 파일이 지운 파일이 아니고, 저장소 설정 파일이 분석에서 뺀 파일이 아니며(빼면 `repository_settings`), head 스냅샷이 읽는 파일이며(manifest에 포함된 파일), 비밀정보 분석이 가린 파일이 아니고(탐지했으면 `secret_file`, 분석기가 읽었다고 보이지 않아 뺐으면 `not_secret_scanned`), 소스 경로이며 안전한 경로이고, 노드의 비밀정보 분석기가 그 파일의 merge base 쪽 내용을 읽고 아무것도 찾지 않았으며(찾았으면 `base_secret`, 검사하지 못했으면 이유와 관계없이 `base_not_scanned`. 두 번째 층인 아래 패턴 검사보다 먼저 본다), 올바른 UTF-8이며 `record.Sensitive`와 발췌 자격증명 검사(`sourceexcerpt.SafeExcerptText`)에 걸리지 않고, 비밀 이름(password·secret·token·api key·private key·credential 등)에 공백 없는 8자 이상 문자열을 주는 줄이 없으며, 생성된 키 모양의 값이 없다(밑줄·하이픈·점으로 나뉘지 않은 20자 이상의 글자·숫자·base64 문자 토큰 가운데 전부 16진수인 것, 숫자 3개·글자 6개 이상이고 글자당 엔트로피가 3.5비트를 넘는 것, 글자 16개 이상에 대문자가 30~70%이고 엔트로피가 길이에 맞춘 기준을 넘는 것, 대문자 16개 이상에 소문자가 없고 3.5비트를 넘는 것, 또는 숫자·대문자·소문자가 모두 있고 길이에 맞춘 기준을 넘는 20자 이상의 따옴표 문자열. 길이에 맞춘 기준은 그 길이가 가질 수 있는 최댓값보다 0.6비트 아래이고 4비트를 넘지 않는다. 보내지 않는 쪽으로 틀리는 검사라서 약어가 많은 식별자나 경로도 걸릴 수 있고, 그때는 그 파일의 지운 줄을 보내지 않는다. 보통의 식별자·UUID는 걸리지 않는다. 20자보다 짧은 값과 소문자만으로 된 값은 지나간다). 하나라도 걸리면 그 파일의 지운 줄을 하나도 싣지 않고 기록에 `removed_lines_withheld`와 이유(`change_context.removed_withheld`: `file_deleted`, `not_in_snapshot`, `secret_file`, `not_secret_scanned`, `not_source`, `base_secret`, `base_not_scanned`, `repository_settings`, `credential_pattern`, `high_entropy`)를 남기며, 보고서의 변경 범위 제약은 `removed_lines_withheld:<이유>`로 적는다. 검사의 수는 기록의 `change_context.base_scan`(분석기, 파일, 찾은 것 없음, 찾음, 탐지, 검사하지 못함과 그 이유, 찾은 파일 앞 20개의 base 경로와 규칙 ID)이다. 지운 줄을 실은 요청의 기록에는 `removed_lines_pattern_screened`(패턴 검사를 거침)와, 기록을 쓸 때 `removed_lines_secret_scanned`(비밀정보 분석기가 merge base 쪽을 검사함)를 남긴다. 뒤의 것은 요청을 다 만든 뒤 더하므로 요청 바이트를 바꾸지 않는다. 이전 노드의 기록처럼 앞의 것만 있으면 패턴 검사만 거친 글이다. 자격증명처럼 보이는 제목·설명도 싣지 않는다(`pull_request_description_withheld`).
+- 지운 줄은 `kind: removed`, `origin: removed` 발췌다.
+  - 경로와 줄 번호는 merge base 쪽이고, `sha256`은 diff의 digest다.
+  - 블록은 40줄까지이고 요청마다 24블록까지, 요청이 코드를 보내는 파일의 것만 싣는다.
+  - 지운 줄은 head의 소스 스캔(비밀정보 분석·발췌 검사)을 거치지 않은 글이므로 보수적으로 거른다.
+- 파일의 지운 줄 전체가 다음을 모두 통과해야 보낸다.
+  - 그 파일이 지운 파일이 아니고
+  - 저장소 설정 파일이 분석에서 뺀 파일이 아니며(빼면 `repository_settings`)
+  - head 스냅샷이 읽는 파일이며(manifest에 포함된 파일)
+  - 비밀정보 분석이 가린 파일이 아니고(탐지했으면 `secret_file`, 분석기가 읽었다고 보이지 않아 뺐으면 `not_secret_scanned`)
+  - 소스 경로이며 안전한 경로이고
+  - 노드의 비밀정보 분석기가 그 파일의 merge base 쪽 내용을 읽고 아무것도 찾지 않았으며(찾았으면 `base_secret`, 검사하지 못했으면 이유와 관계없이 `base_not_scanned`. 두 번째 층인 아래 패턴 검사보다 먼저 본다)
+  - 올바른 UTF-8이며 `record.Sensitive`와 발췌 자격증명 검사(`sourceexcerpt.SafeExcerptText`)에 걸리지 않고
+  - 비밀 이름(password·secret·token·api key·private key·credential 등)에 공백 없는 8자 이상 문자열을 주는 줄이 없으며
+  - 생성된 키 모양의 값이 없다(밑줄·하이픈·점으로 나뉘지 않은 20자 이상의 글자·숫자·base64 문자 토큰 가운데 전부 16진수인 것, 숫자 3개·글자 6개 이상이고 글자당 엔트로피가 3.5비트를 넘는 것, 글자 16개 이상에 대문자가 30~70%이고 엔트로피가 길이에 맞춘 기준을 넘는 것, 대문자 16개 이상에 소문자가 없고 3.5비트를 넘는 것, 또는 숫자·대문자·소문자가 모두 있고 길이에 맞춘 기준을 넘는 20자 이상의 따옴표 문자열).
+    - 길이에 맞춘 기준은 그 길이가 가질 수 있는 최댓값보다 0.6비트 아래이고 4비트를 넘지 않는다.
+    - 보내지 않는 쪽으로 틀리는 검사라서 약어가 많은 식별자나 경로도 걸릴 수 있고, 그때는 그 파일의 지운 줄을 보내지 않는다.
+    - 보통의 식별자·UUID는 걸리지 않는다.
+    - 20자보다 짧은 값과 소문자만으로 된 값은 지나간다.
+- 하나라도 걸리면 그 파일의 지운 줄을 하나도 싣지 않고 기록에 `removed_lines_withheld`와 이유(`change_context.removed_withheld`: `file_deleted`, `not_in_snapshot`, `secret_file`, `not_secret_scanned`, `not_source`, `base_secret`, `base_not_scanned`, `repository_settings`, `credential_pattern`, `high_entropy`)를 남기며, 보고서의 변경 범위 제약은 `removed_lines_withheld:<이유>`로 적는다.
+  - 검사의 수는 기록의 `change_context.base_scan`(분석기, 파일, 찾은 것 없음, 찾음, 탐지, 검사하지 못함과 그 이유, 찾은 파일 앞 20개의 base 경로와 규칙 ID)이다.
+- 지운 줄을 실은 요청의 기록에는 `removed_lines_pattern_screened`(패턴 검사를 거침)와, 기록을 쓸 때 `removed_lines_secret_scanned`(비밀정보 분석기가 merge base 쪽을 검사함)를 남긴다.
+  - 뒤의 것은 요청을 다 만든 뒤 더하므로 요청 바이트를 바꾸지 않는다.
+  - 이전 노드의 기록처럼 앞의 것만 있으면 패턴 검사만 거친 글이다.
+- 자격증명처럼 보이는 제목·설명도 싣지 않는다(`pull_request_description_withheld`).
 - 예산: 변경 내용의 몫은 코드 원문 상한의 1/6(2,048바이트~64 KiB)이다. 넘으면 정해진 순서로 줄인다. 코드를 보내지 않는 파일의 목록을 뒤에서부터, 지운 줄 블록을 뒤에서부터(남는 자리에 파일 목록을 다시), hunk 목록 전체(`files`), 파일 목록 전체(`counts`), 설명 본문을 반씩, 끝으로 변경 내용 전체(`none`, `change_context_omitted`). 줄일 때마다 `change_context_trimmed`를 남긴다. 전체 요청이 넘으면 조사는 `full`→`counts`→`none`, 검증은 모든 후보가 들어가는 가장 큰 단계(`map`→`files`→`counts`→`none`)로 내려간다. 변경 내용 때문에 후보가 검증에서 빠지지 않는다. 같은 입력은 같은 계획이 된다.
 - 변경 지침 `change.md`는 변경 내용을 실은 요청에만 붙고 그 호출의 digest·`pack_files`에 든다(직접 읽기 지침과 같은 방식). 변경 내용이 없는 요청의 지침 텍스트·계약·공통 규칙은 바꾸지 않았다.
 
