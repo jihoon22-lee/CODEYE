@@ -926,8 +926,8 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
         (output / DIRECT_READING_FILE).write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n")
         print(direct_reading_line(proof), flush=True)
         if proof["verdict"] != "verified":
-            print("NOTE: " + proof["verdict_text"] + "; this run is a functional check that did not show direct "
-                  "reading, not a verified one", file=sys.stderr, flush=True)
+            print("NOTE: " + proof["verdict_text"] + "; this run does not verify direct reading",
+                  file=sys.stderr, flush=True)
     if coverage_check:
         ceiling = int(os.environ.get("CODEYE_PILOT_REVIEW_MAX_CALLS") or DEFAULT_MAX_CALLS)
         failures, pilot = check_coverage(rows, output, root, ceiling, os.environ.get("CODEYE_PILOT_LEDGER"),
