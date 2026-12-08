@@ -950,7 +950,12 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ### 호출 상한과 승인
 
-- `codeye agent --review-max-calls N`과 서비스 설정 `agent.model.review_max_calls`는 attempt당 호출 수를 제한한다(기본 99, 15~2,013). 일반 검토에는 최대 207회가 적용된다. `scope.review_coverage: "extended"`를 선택하고 노드 상한이 207회를 넘을 때 96개 이후의 후속 조사도 실행할 수 있다. 전체 역할 다섯 개와 전체 조사의 단서 후속 조사(`review.leads`)의 최대 호출은 합쳐 15회이며 후속 조사보다 먼저 실행된다. [단서 후속 조사](#단서-후속-조사)는 같은 상한에서 가장 먼저 빠진다([후속 조사 계획과 호출 상한](#후속-조사-계획과-호출-상한)). [도구 진단 분류](#도구-진단-분류) slot은 계획의 끝, 후속 조사와 `review.contract` 뒤에서 같은 상한의 나머지와 분류 몫을 쓴다.
+- `codeye agent --review-max-calls N`과 서비스 설정 `agent.model.review_max_calls`는 attempt당 호출 수를 제한한다(기본 99, 15~2,013).
+  - 일반 검토에는 최대 207회가 적용된다.
+  - `scope.review_coverage: "extended"`를 선택하고 노드 상한이 207회를 넘을 때 96개 이후의 후속 조사도 실행할 수 있다.
+  - 전체 역할 다섯 개와 전체 조사의 단서 후속 조사(`review.leads`)의 최대 호출은 합쳐 15회이며 후속 조사보다 먼저 실행된다.
+  - [단서 후속 조사](#단서-후속-조사)는 같은 상한에서 가장 먼저 빠진다([후속 조사 계획과 호출 상한](#후속-조사-계획과-호출-상한)).
+  - [도구 진단 분류](#도구-진단-분류) slot은 계획의 끝, 후속 조사와 `review.contract` 뒤에서 같은 상한의 나머지와 분류 몫을 쓴다.
 - slice는 조사와 확인을 위해 두 호출이 남아 있을 때 시작한다. 조사 재시도는 확인에 쓸 한 호출을 보존한다. 후보가 없는 slot은 검증 호출 없이 완료된다. 형식 복구도 같은 상한을 쓰며, 호출을 남김없이 써야 하는 검토는 기존 복구 횟수보다 일찍 종료할 수 있다. 승인되지 않은 slot은 `budget_exhausted`(`review_budget_exhausted`)로 기록한다. 선택적 `review.contract`도 같은 계수의 잔여 호출을 사용한다.
 - 계수 파일(`review.calls`)은 attempt의 scratch에 둔다. 모든 모델 요청은 호출 전에 상한을 판단하고, 승인되면 task 키 한 줄을 기록한 뒤 호출한다. 계수를 읽거나 쓰지 못하면 해당 호출은 `review_call_count_failed`로 끝난다.
 
@@ -989,7 +994,12 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ### 범위 산출물과 모델 기록
 
-- 범위 산출물의 media type은 `application/vnd.codeye.review-scope+json`이고 현재 스키마는 0.3이다. `overview`에는 수락된 조사에 들어간 파일, `slices[].files`에는 시작 줄·줄 수·실제 JSON 바이트 수를 가진 예정 범위, `excluded`에는 보류 및 읽기 불가 파일, `unplanned`와 `omitted`에는 배정하지 못한 파일과 줄을 기록한다. 파일은 계획에 있지만 overview가 보내지 못했으면 `overview_not_sent`, slot이 남지 않았으면 계획 밖으로 센다. 같은 파일의 이어지는 줄은 여러 slot에 들어갈 수 있다. 0.1과 0.2 범위 산출물도 읽는다. [범위 스키마](../schemas/review-scope.schema.json) · [범위 예시](../examples/review/slices/scope.json)
+- 범위 산출물의 media type은 `application/vnd.codeye.review-scope+json`이고 현재 스키마는 0.3이다.
+  - `overview`에는 수락된 조사에 들어간 파일, `slices[].files`에는 시작 줄·줄 수·실제 JSON 바이트 수를 가진 예정 범위, `excluded`에는 보류 및 읽기 불가 파일, `unplanned`와 `omitted`에는 배정하지 못한 파일과 줄을 기록한다.
+  - 파일은 계획에 있지만 overview가 보내지 못했으면 `overview_not_sent`, slot이 남지 않았으면 계획 밖으로 센다.
+  - 같은 파일의 이어지는 줄은 여러 slot에 들어갈 수 있다.
+  - 0.1과 0.2 범위 산출물도 읽는다.
+  - [범위 스키마](../schemas/review-scope.schema.json) · [범위 예시](../examples/review/slices/scope.json)
 - 스냅샷 manifest의 경로와 내용 digest, 파일과 모듈 수, 범위의 상한과 중복을 검증한다. 각 slice 요청은 줄을 스냅샷에서 다시 읽어 계획된 범위와 인코딩 크기를 대조한다. 모든 입력은 같은 비밀값 선별과 읽기 필터를 거친다. 비밀정보 탐지가 미설정이거나 결과를 검증할 수 없으면 `model_input_not_secret_screened`를 기록하고 기본 선별을 적용한다.
 - slice는 overview와 같은 역할 지침을 쓴다. 문서·환경 맥락 때문에 코드 줄이 빠질 경우 먼저 덜 중요한 환경 메모와 문서 전달 항목을 줄인다. 전체 요청 한도 때문에 계획한 범위를 담지 못하면 `review_input_trimmed`로 남긴다. [조사 예시](../examples/review/slices/investigate.s001.json) · [검증 예시](../examples/review/slices/verify.s001.json)
 - 코드 강점은 요청에서 실행문을 찾을 수 있는 구현 발췌를 인용해야 한다. 근거가 부족한 강점을 제외해도 같은 응답의 유효한 후보와 계약 대조는 유지한다.
@@ -997,7 +1007,14 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ## 단서 후속 조사
 
-조사 요청이 범위의 파일이나 줄을 다 담지 못했으면(`files_outside_review_context`·`excerpt_only`) 조사 역할은 후보와 함께 단서를 남길 수 있다. 단서는 판정이 아니라, 원인 분기나 발생 조건이 요청에 없던 코드에 달린 의심이다. 플랫폼이 고정 스냅샷에서 단서가 가리키는 코드를 결정적으로 찾고, 조사마다 계획된 후속 조사 한 번이 그 코드를 보내 그 조사의 최종 후보를 받는다. 모델은 이 일에 파일 도구를 쓰지 않는다([A76](DECISIONS.md)). [모델 직접 읽기](#모델-직접-읽기)를 켠 조사가 도구를 불렀으면 단서 대신 직접 읽었으므로 후속 조사를 하지 않는다(`leads_replaced_by_exploration`). [해석](../internal/worker/review/leads_resolve.go) · [실행](../internal/worker/review/leads_run.go) · [지침](../prompts/review/leads.md)
+조사 요청이 범위의 파일이나 줄을 다 담지 못했으면(`files_outside_review_context`·`excerpt_only`) 조사 역할은 후보와 함께 단서를 남길 수 있다.
+
+- 단서는 판정이 아니라, 원인 분기나 발생 조건이 요청에 없던 코드에 달린 의심이다.
+- 플랫폼이 고정 스냅샷에서 단서가 가리키는 코드를 결정적으로 찾고, 조사마다 계획된 후속 조사 한 번이 그 코드를 보내 그 조사의 최종 후보를 받는다.
+- 모델은 이 일에 파일 도구를 쓰지 않는다([A76](DECISIONS.md)).
+- [모델 직접 읽기](#모델-직접-읽기)를 켠 조사가 도구를 불렀으면 단서 대신 직접 읽었으므로 후속 조사를 하지 않는다(`leads_replaced_by_exploration`).
+
+[해석](../internal/worker/review/leads_resolve.go) · [실행](../internal/worker/review/leads_run.go) · [지침](../prompts/review/leads.md)
 
 | task | 단계 | 판정 필수 | 모델 호출 | 내용 |
 |---|---|---|---|---|
@@ -1014,7 +1031,13 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ### 단서 해석
 
-플랫폼이 조사 task 끝에서 단서마다 찾는다. Go·Java의 정의 단서와 호출부 단서는 기존 소스 해석기(호출 연결)로, Python·JavaScript·TypeScript·Rust·C·C++의 정의 단서는 단서 전용의 언어별 이름 찾기로 찾는다([A78](DECISIONS.md)). 단서 전용 읽기는 호출 연결을 바꾸지 않으므로 호출 연결을 쓰는 다른 요청(계약 대조, 문서 대조)은 그대로다. Rust·C·C++ 앵커를 토큰으로 읽지 못하면(토큰 한도, C++ 원시 문자열·숫자 구분자) 호출 연결이 정하고, Python·JavaScript·TypeScript 앵커는 묶지 않는다. [언어별 읽기](../internal/worker/review/leads_scripts.go) · [Rust](../internal/worker/review/leads_rust.go) · [C·C++](../internal/worker/review/leads_native.go) · [메서드](../internal/worker/review/leads_methods.go) · [닫힌 세계](../internal/worker/review/leads_world.go) · [이유](../internal/worker/review/leads_visibility.go)
+플랫폼이 조사 task 끝에서 단서마다 찾는다.
+
+- Go·Java의 정의 단서와 호출부 단서는 기존 소스 해석기(호출 연결)로, Python·JavaScript·TypeScript·Rust·C·C++의 정의 단서는 단서 전용의 언어별 이름 찾기로 찾는다([A78](DECISIONS.md)).
+- 단서 전용 읽기는 호출 연결을 바꾸지 않으므로 호출 연결을 쓰는 다른 요청(계약 대조, 문서 대조)은 그대로다.
+- Rust·C·C++ 앵커를 토큰으로 읽지 못하면(토큰 한도, C++ 원시 문자열·숫자 구분자) 호출 연결이 정하고, Python·JavaScript·TypeScript 앵커는 묶지 않는다.
+
+[언어별 읽기](../internal/worker/review/leads_scripts.go) · [Rust](../internal/worker/review/leads_rust.go) · [C·C++](../internal/worker/review/leads_native.go) · [메서드](../internal/worker/review/leads_methods.go) · [닫힌 세계](../internal/worker/review/leads_world.go) · [이유](../internal/worker/review/leads_visibility.go)
 
 | 언어 | `definition` | `callers` |
 |---|---|---|
