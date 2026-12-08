@@ -50,14 +50,27 @@ codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--auto
 - `serve --listen`이 loopback이 아니면 `--tls-cert`, `--tls-key`, `--public-origin`이 모두 있거나 `--plain-http`가 있어야 한다. 아니면 종료 코드 2로 시작하지 않는다. 셋 중 일부만 주는 것도 loopback에서 같은 오류다. [TLS 수신](#tls-수신)을 본다.
 - `--local-listen`은 loopback 수신 주소를 하나 더 연다(같은 머신의 에이전트·명령용, 평문 loopback 규칙). `--state-dir`은 플랫폼 GitHub 인증정보·도구 기록·데이터 폴더 검사에 쓰는 상태 디렉터리다. 없으면 플랫폼 인증정보를 읽을 수 없고 `GET /setup`의 모델·도구가 null이다.
 - 로그인 링크와 등록 토큰은 0600 파일에만 쓴다. 표준 출력에는 토큰을 쓰지 않는다. DB에는 SHA-256만 저장한다.
-- 에이전트의 옵션은 모두 `codeye agent --help`에 있다. 의존성 받기(`--dependency-fetch`·`--dependency-*`·`--go-proxy`·`--npm-registry`·`--pip-index-url` 등), Go 빌드 캐시(`--go-build-cache`·`--go-build-cache-max-bytes`), 모델 호출 제한시간(`--model-timeout`), 보호 폴더(`--protected-dir`)도 포함한다. 명령이 정의한 플래그가 그 명령의 사용법에 없으면 `cmd/codeye`의 사용법 시험이 실패한다. 각 옵션의 규칙은 [실행의 명령](EXECUTION.md#명령)에 있다. `up`·`start`는 이것들을 [서비스 설정 파일](#서비스-설정-파일)과 상태·백업 디렉터리에서 정해 넘긴다. 풀의 최소·최대와 전역 상한은 `codeye pool set`, `codeye scheduler set`으로 조정한다. 노드 철회는 `codeye node revoke --id NODE_ID`다.
+- 에이전트의 옵션은 모두 `codeye agent --help`에 있다. 의존성 받기(`--dependency-fetch`·`--dependency-*`·`--go-proxy`·`--npm-registry`·`--pip-index-url` 등), Go 빌드 캐시(`--go-build-cache`·`--go-build-cache-max-bytes`), 모델 호출 제한시간(`--model-timeout`), 보호 폴더(`--protected-dir`)도 포함한다.
+  - 명령이 정의한 플래그가 그 명령의 사용법에 없으면 `cmd/codeye`의 사용법 시험이 실패한다.
+  - 각 옵션의 규칙은 [실행의 명령](EXECUTION.md#명령)에 있다.
+  - `up`·`start`는 이것들을 [서비스 설정 파일](#서비스-설정-파일)과 상태·백업 디렉터리에서 정해 넘긴다.
+  - 풀의 최소·최대와 전역 상한은 `codeye pool set`, `codeye scheduler set`으로 조정한다.
+  - 노드 철회는 `codeye node revoke --id NODE_ID`다.
 - 한 머신 밖의 노드를 쓰는 배포는 검증하지 않았다([서버·노드 배포](#서버노드-배포)).
 
 ### 계정과 관리자 CLI
 
 `codeye up`은 처음 실행할 때 관리자를 자동 생성한다. [링크로 로그인하거나 본인 이메일에 관리자 권한 부여하기](GUIDE.md#첫-관리자-로그인)
 
-운영자 CLI는 DB에 직접 접근하며 감사 기록에는 행위자 `operator_cli`로 남는다. 사용자는 `--id USER_ID` 또는 `--username NAME` 중 하나로 가리킨다. 대상 DB는 이렇게 정한다. `--config PATH`를 주거나 `CODEYE_DATABASE_URL`이 없으면 서비스 설치의 DB(`--config`의 기본값은 `up`·`status`와 같은 설정 파일 경로)를 쓰고, 별도로 띄운 controller처럼 `CODEYE_DATABASE_URL`을 주고 `--config`가 없으면 그 URL을 쓴다. 관리형 PostgreSQL이 떠 있지 않으면 DB를 새로 띄우지 않고 `the service's database is not running`과 `codeye start`를 안내하며 종료 코드 1로 끝난다. 이 선택은 `user`, `login-link`, `source-root`, `provider add`, `node token`·`node list`·`node revoke`, `pool`, `scheduler`에 같다. `login-link`는 서비스 DB를 쓸 때 `--output`·`--origin`의 기본값이 `start`와 같은 로그인 링크 파일과 서비스 주소다.
+운영자 CLI는 DB에 직접 접근하며 감사 기록에는 행위자 `operator_cli`로 남는다. 사용자는 `--id USER_ID` 또는 `--username NAME` 중 하나로 가리킨다.
+
+대상 DB는 이렇게 정한다.
+
+- `--config PATH`를 주거나 `CODEYE_DATABASE_URL`이 없으면 서비스 설치의 DB(`--config`의 기본값은 `up`·`status`와 같은 설정 파일 경로)를 쓴다.
+- 별도로 띄운 controller처럼 `CODEYE_DATABASE_URL`을 주고 `--config`가 없으면 그 URL을 쓴다.
+- 관리형 PostgreSQL이 떠 있지 않으면 DB를 새로 띄우지 않고 `the service's database is not running`과 `codeye start`를 안내하며 종료 코드 1로 끝난다.
+- 이 선택은 `user`, `login-link`, `source-root`, `provider add`, `node token`·`node list`·`node revoke`, `pool`, `scheduler`에 같다.
+- `login-link`는 서비스 DB를 쓸 때 `--output`·`--origin`의 기본값이 `start`와 같은 로그인 링크 파일과 서비스 주소다.
 
 ```text
 codeye user create --username admin --admin --name "운영 담당"   # 비밀번호를 터미널에서 두 번 입력. 서비스가 떠 있는 설치라면 --config PATH를 줄 수 있다
@@ -91,10 +104,21 @@ codeye serve --listen 0.0.0.0:8443 --tls-cert /etc/codeye/tls/cert.pem --tls-key
 - `--tls-cert`는 PEM 인증서 체인, `--tls-key`는 그 개인키다. 키 파일 mode가 group·other에 열려 있으면(예: 0640) 시작하지 않는다. 인증서·키를 읽지 못한 오류 문구는 파일 내용을 담지 않는다.
 - `--public-origin`은 사용자가 브라우저에 입력하는 `https://HOST[:PORT]`다. 여러 번 줄 수 있고 첫 값이 알려 줄 주소다. path·query·사용자 정보는 받지 않는다. 이 머신의 이름과 주소는 따로 주지 않아도 받는다([받는 주소](#받는-주소)). 인증서의 이름이 브라우저가 연 host와 맞아야 경고 없이 연결한다.
 - TLS 1.2 이상, HTTP/1.1이다. 세션 cookie는 `__Host-codeye_session`(Secure)이고 HSTS(`max-age=31536000`)를 보낸다. 같은 포트로 평문 HTTP 요청을 보내면 API를 주지 않는다.
-- 인증서 갱신은 재시작으로 반영한다. 서비스는 시작할 때 인증서 파일을 읽는다. `codeye status`(JSON의 `tls`)와 `codeye doctor --config`(`operations.tls`)는 설정한 `tls_cert` 파일에서 가장 먼저 만료되는 인증서(체인 파일이면 중간·루트 인증서 포함)의 만료일(`not_after`)과 남은 날(`days_remaining`)을 보이고, 어느 인증서인지(`subject`, 파일 안의 `position`/`chain_length`)를 말한다. 상태는 `valid`, 14일 미만이면 `expiring`(텍스트에 `WARNING`), 지났으면 `expired`, 파일이 없거나 인증서가 없으면 `unreadable`이다. 개인키나 내용은 출력하지 않는다. `status`는 파일을 읽으므로 갱신한 파일의 날짜를 보이지만 실행 중인 서비스는 재시작 전까지 이전 인증서를 쓴다. 절차와 `tailscale cert` 예는 [안내서](GUIDE.md#인증서-파일로-tls-제공하기와-갱신)에 있다.
+- 인증서 갱신은 재시작으로 반영한다. 서비스는 시작할 때 인증서 파일을 읽는다.
+  - `codeye status`(JSON의 `tls`)와 `codeye doctor --config`(`operations.tls`)는 설정한 `tls_cert` 파일에서 가장 먼저 만료되는 인증서(체인 파일이면 중간·루트 인증서 포함)의 만료일(`not_after`)과 남은 날(`days_remaining`)을 보이고, 어느 인증서인지(`subject`, 파일 안의 `position`/`chain_length`)를 말한다.
+  - 상태는 `valid`, 14일 미만이면 `expiring`(텍스트에 `WARNING`), 지났으면 `expired`, 파일이 없거나 인증서가 없으면 `unreadable`이다.
+  - 개인키나 내용은 출력하지 않는다.
+  - `status`는 파일을 읽으므로 갱신한 파일의 날짜를 보이지만 실행 중인 서비스는 재시작 전까지 이전 인증서를 쓴다.
+  - 절차와 `tailscale cert` 예는 [안내서](GUIDE.md#인증서-파일로-tls-제공하기와-갱신)에 있다.
 - Host 검사는 노드 경로에도 적용되므로 노드 에이전트도 `--controller https://HOST[:PORT]`(public origin)로 접속한다. 에이전트가 사설 CA나 자체 서명 인증서를 신뢰하게 하는 설정은 시험하지 않았다.
 - TLS를 앞단 reverse proxy에서 종료하는 배포는 지원하지 않는다. 서버가 forwarded 헤더를 읽지 않아 접속 주소별 로그인 제한과 Origin·Host 검사가 맞지 않는다.
-- `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다. 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다. 기존 설치의 `listen`을 loopback이 아닌 주소로 바꾸면 이 로컬 에이전트의 controller 주소가 `127.0.0.1:<포트 + 1>`로 달라진다. 이 에이전트(`--controller-sources`)는 저장된 노드 신원(`node.json`)의 controller가 loopback 주소이고 새 주소도 loopback이면서, 새 주소가 controller 프로세스 기록(`run/controller.json`의 `origin`, 에이전트에 `--controller-record`로 넘긴다)이 적은 주소와 같을 때만 같은 노드로 인정해 주소만 갱신한다. 두 번째 노드를 등록하지 않으며 `local_listen`을 고정할 필요가 없다. 기록이 없거나 다른 주소거나 임의의 loopback 포트이면(그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않도록) 그리고 loopback이 아닌 주소와 로컬이 아닌 에이전트도 이전처럼 `node.json belongs to a different --controller`로 거부한다. 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
+- `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다.
+  - 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다.
+  - 기존 설치의 `listen`을 loopback이 아닌 주소로 바꾸면 이 로컬 에이전트의 controller 주소가 `127.0.0.1:<포트 + 1>`로 달라진다.
+  - 이 에이전트(`--controller-sources`)는 저장된 노드 신원(`node.json`)의 controller가 loopback 주소이고 새 주소도 loopback이면서, 새 주소가 controller 프로세스 기록(`run/controller.json`의 `origin`, 에이전트에 `--controller-record`로 넘긴다)이 적은 주소와 같을 때만 같은 노드로 인정해 주소만 갱신한다.
+  - 두 번째 노드를 등록하지 않으며 `local_listen`을 고정할 필요가 없다.
+  - 기록이 없거나 다른 주소거나 임의의 loopback 포트이면(그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않도록) 그리고 loopback이 아닌 주소와 로컬이 아닌 에이전트도 이전처럼 `node.json belongs to a different --controller`로 거부한다.
+  - 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
 - **평문 HTTP.** 믿을 수 있는 LAN에서는 `--plain-http`(설정 `plain_http: true`)로 TLS 없이 받는다. `0.0.0.0`·`[::]`에도 `--public-origin`이 필요 없다. 시작할 때 `plain HTTP on ADDR … sign-in cookies and passwords travel unencrypted on this network` 한 줄을 출력한다. 세션 cookie는 `codeye_session`이고 Secure가 아니며 HSTS를 보내지 않는다.
 - `codeye login-link --origin`은 `https://HOST[:PORT]`와 평문 HTTP의 `http://HOST[:PORT]`(loopback이 아닌 host)도 받는다.
 
@@ -109,9 +133,21 @@ loopback으로만 들으면(`--listen` 없는 기본 `codeye up`) 다른 사람�
 
 상태를 바꾸는 요청의 `Origin`은 그 요청의 scheme + Host와 같아야 한다. 받는 주소 A로 연 화면이 받는 다른 주소 B의 Origin을 보내면 거절한다. 세션 cookie는 연 주소마다 따로다.
 
-`codeye up`은 받는 주소를 묶어 출력하고 관리 화면의 "이 서비스가 받는 주소"도 같다. 순서는 설정한 주소, LAN, VPN(Tailscale `100.64.0.0/10`·`fd7a:115c:a1e0::/48`, 이름이 `tailscale`·`wg`·`zt`·`tun`인 인터페이스), 이 머신 이름, 이 머신에서만(loopback)이다. 컨테이너 bridge(`docker*`, `br-*`, `veth*`, `virbr*`, `cni*`, `podman*` 등)와 link-local 주소는 보이지 않을 뿐 받는다. 특정 주소를 들으면 그 주소와 설정한 주소만 보인다. 알려 줄 주소(`Other people open …`, `service_origin`)는 첫 설정 주소, 없으면 첫 LAN, VPN, 이름 주소다. 관리 화면에서 만든 로그인 링크는 관리자가 지금 연 주소를 쓴다. 관리자가 loopback으로 열었으면 알려 줄 주소를 쓴다.
+`codeye up`은 받는 주소를 묶어 출력하고 관리 화면의 "이 서비스가 받는 주소"도 같다.
 
-받지 않는 Host의 요청은 403 `HOST_REJECTED`다. 브라우저가 연 화면이면 쓴 주소, 받는 주소, 그 주소를 더하는 명령(`codeye up --public-origin http://그주소:PORT`, 이미 설정한 주소도 함께)을 한국어 화면으로 보이고, API는 같은 내용을 `message`와 `details`(`host`, `accepted_origins`, `add_command`)로 준다. 쓴 주소는 `host[:port]` 모양일 때만 되풀이한다. 받는 주소 목록은 Host를 틀린 누구에게나 보이므로 이 머신의 인터페이스 주소가 드러난다([보안](SECURITY.md#네트워크와-브라우저)). `codeye up --public-origin …`만 주면 `public_origins`만 바꾸고(그 값으로 바꾼다) 듣는 방식은 그대로 둔다. 실행 중인 controller의 인자가 설정과 달라지면 `up`이 controller만 다시 띄운다(에이전트와 실행 중인 작업은 그대로).
+- 순서는 설정한 주소, LAN, VPN(Tailscale `100.64.0.0/10`·`fd7a:115c:a1e0::/48`, 이름이 `tailscale`·`wg`·`zt`·`tun`인 인터페이스), 이 머신 이름, 이 머신에서만(loopback)이다.
+- 컨테이너 bridge(`docker*`, `br-*`, `veth*`, `virbr*`, `cni*`, `podman*` 등)와 link-local 주소는 보이지 않을 뿐 받는다.
+- 특정 주소를 들으면 그 주소와 설정한 주소만 보인다.
+- 알려 줄 주소(`Other people open …`, `service_origin`)는 첫 설정 주소, 없으면 첫 LAN, VPN, 이름 주소다.
+- 관리 화면에서 만든 로그인 링크는 관리자가 지금 연 주소를 쓴다. 관리자가 loopback으로 열었으면 알려 줄 주소를 쓴다.
+
+받지 않는 Host의 요청은 403 `HOST_REJECTED`다.
+
+- 브라우저가 연 화면이면 쓴 주소, 받는 주소, 그 주소를 더하는 명령(`codeye up --public-origin http://그주소:PORT`, 이미 설정한 주소도 함께)을 한국어 화면으로 보이고, API는 같은 내용을 `message`와 `details`(`host`, `accepted_origins`, `add_command`)로 준다.
+- 쓴 주소는 `host[:port]` 모양일 때만 되풀이한다.
+- 받는 주소 목록은 Host를 틀린 누구에게나 보이므로 이 머신의 인터페이스 주소가 드러난다([보안](SECURITY.md#네트워크와-브라우저)).
+- `codeye up --public-origin …`만 주면 `public_origins`만 바꾸고(그 값으로 바꾼다) 듣는 방식은 그대로 둔다.
+- 실행 중인 controller의 인자가 설정과 달라지면 `up`이 controller만 다시 띄운다(에이전트와 실행 중인 작업은 그대로).
 
 ## codeye tools
 
@@ -119,7 +155,15 @@ loopback으로만 들으면(`--listen` 없는 기본 `codeye up`) 다른 사람�
 codeye tools [--config PATH] [--json | --checklist]
 ```
 
-이 머신에서 CODEYE가 쓸 수 있는 도구를 찾아 표로 보인다. 찾은 도구는 경로·버전을, 없는 도구는 한 줄 추가 방법을 보인다. `--json`은 같은 결과를 [tools schema](../schemas/tools.schema.json)의 문서로 낸다. `--config`(또는 기본 설정 파일)의 `agent.go`·`agent.tools`·`agent.model.opencode`는 탐색보다 우선하고, 설정 파일 없이도 동작한다. 설정이 있고 그 `state_dir`가 이미 있으면 결과를 `<state_dir>/tools.json`에 쓴다. 그 밖에는 아무것도 만들거나 설치하지 않는다. 탐색 규칙은 [도구 찾기](ANALYZERS.md#도구-찾기)다. 종료 코드는 도구가 없어도 0이고, 설정 오류만 2다. `--checklist`는 폐쇄망용 Markdown 점검표다([분석 도구 옮기기](#분석-도구-옮기기)). 설정이 있으면 표 아래 한 줄(`--json`은 `opencode_copy`)이 서비스의 OpenCode 사본 상태를 보인다([OpenCode 판 고정](#opencode-판-고정)). 이 값은 `tools.json`에 쓰지 않는다.
+이 머신에서 CODEYE가 쓸 수 있는 도구를 찾아 표로 보인다. 찾은 도구는 경로·버전을, 없는 도구는 한 줄 추가 방법을 보인다.
+
+- `--json`은 같은 결과를 [tools schema](../schemas/tools.schema.json)의 문서로 낸다.
+- `--config`(또는 기본 설정 파일)의 `agent.go`·`agent.tools`·`agent.model.opencode`는 탐색보다 우선하고, 설정 파일 없이도 동작한다.
+- 설정이 있고 그 `state_dir`가 이미 있으면 결과를 `<state_dir>/tools.json`에 쓴다. 그 밖에는 아무것도 만들거나 설치하지 않는다.
+- 탐색 규칙은 [도구 찾기](ANALYZERS.md#도구-찾기)다.
+- 종료 코드는 도구가 없어도 0이고, 설정 오류만 2다.
+- `--checklist`는 폐쇄망용 Markdown 점검표다([분석 도구 옮기기](#분석-도구-옮기기)).
+- 설정이 있으면 표 아래 한 줄(`--json`은 `opencode_copy`)이 서비스의 OpenCode 사본 상태를 보인다([OpenCode 판 고정](#opencode-판-고정)). 이 값은 `tools.json`에 쓰지 않는다.
 
 ```text
 TOOL         STATUS  VERSION   WHERE / HOW TO ADD
@@ -142,7 +186,13 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 호스트·도구·디스크·DB를 검사한다. 실제 모델 요청은 하지 않는다. 모델 연결은 `codeye model probe`(실제 추론을 요청하므로 비용이 들 수 있다)로 확인한다. [schema](../schemas/doctor.schema.json)와 [합성 예시](../examples/doctor.json)가 있다. 예시는 현재 머신의 실측 결과가 아니다.
 
-**검사 항목(12개).** `host`, `work_disk`, 도구 검사 다섯 개(`git`, `go`, `node`, `rust`(cargo), `opencode_cli`), `postgres_client`(`psql`), `analyzers`, `configured_tools`, `build_tools`, `database`. `build_tools`는 `agent.toolchain_path`에 compile DB 생성 도구(cmake, make 또는 ninja, C/C++ 컴파일러)가 있으면 `available`(`compile_db_generation_ready`), 없으면 `unavailable`(`build_tools_missing`)이며 막지 않는다. 도구는 PATH만 보지 않고 [도구 찾기](ANALYZERS.md#도구-찾기)와 같은 탐색으로 찾으므로 doctor가 보는 도구가 에이전트가 쓸 도구다. 보고서의 `tools` 배열에 이 탐색의 도구별 결과(경로 없이 상태·버전·시험한 계열 여부)를 싣고, 텍스트 출력은 `codeye tools`와 같은 표를 더한다. `schema_version`은 `0.1`이다. host에는 OS·arch·논리 CPU와, Linux에서는 RAM·디스크 관측치를 기록한다. Linux 외의 RAM·디스크 관측은 구현하지 않아 null이며 자원 한도를 적용한다는 뜻이 아니다.
+**검사 항목(12개).** `host`, `work_disk`, 도구 검사 다섯 개(`git`, `go`, `node`, `rust`(cargo), `opencode_cli`), `postgres_client`(`psql`), `analyzers`, `configured_tools`, `build_tools`, `database`.
+
+- `build_tools`는 `agent.toolchain_path`에 compile DB 생성 도구(cmake, make 또는 ninja, C/C++ 컴파일러)가 있으면 `available`(`compile_db_generation_ready`), 없으면 `unavailable`(`build_tools_missing`)이며 막지 않는다.
+- 도구는 PATH만 보지 않고 [도구 찾기](ANALYZERS.md#도구-찾기)와 같은 탐색으로 찾으므로 doctor가 보는 도구가 에이전트가 쓸 도구다.
+- 보고서의 `tools` 배열에 이 탐색의 도구별 결과(경로 없이 상태·버전·시험한 계열 여부)를 싣고, 텍스트 출력은 `codeye tools`와 같은 표를 더한다.
+- `schema_version`은 `0.1`이다.
+- host에는 OS·arch·논리 CPU와, Linux에서는 RAM·디스크 관측치를 기록한다. Linux 외의 RAM·디스크 관측은 구현하지 않아 null이며 자원 한도를 적용한다는 뜻이 아니다.
 
 | 상태 | 뜻 |
 |---|---|
@@ -167,13 +217,23 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - `backup`: `backup_dir`의 가장 최근 완성 세트(manifest 형식이 맞는 것). `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트 검증(hash)은 하지 않는다. 검증은 restore가 한다.
 - `processes`: [프로세스 상태 일관성](#프로세스-상태-일관성) 검사. `status`는 `consistent`·`inconsistent`·`unsupported`, 역할별 상태, `issues`다. start·stop이 진행 중이면 `operation_in_progress`이고 에이전트 lock은 확인하지 않는다.
 - `retention`: 설정한 주기적 [보존 정리](#보존-정리)의 `mode`·`every_hours`·`older_than_days`(기본값을 채운 값). doctor는 DB를 열지 않으므로 정리 결과는 `codeye status`와 관리자 화면에서 본다.
-- `opencode`: `credential`은 에이전트가 시작할 때와 같은 방법으로 모델을 정해 CODEYE가 읽을 수 있는 키가 있는지 말한다. `state`는 `found`(`source`: `config`·`state_secret`·`opencode_auth`·`opencode_config`·`relay`)·`not_needed`·`missing`(`reason`: `no_key`, 또는 OpenCode 2.x의 `opencode.db`가 있을 때 `opencode_store_not_read`)·`not_configured`(`model_not_configured`·`model_unresolved`)이고 키 값은 담지 않는다. `copy`는 [서비스 사본](#opencode-판-고정)의 `status`(`none`·`in_use`·`unused`), 원본·사본의 경로와 릴리스, 사본 SHA-256, `source_changed`, `reason`이다. 텍스트 출력은 `model_key …`와 `opencode copy …` 두 줄이다.
+- `opencode`: `credential`은 에이전트가 시작할 때와 같은 방법으로 모델을 정해 CODEYE가 읽을 수 있는 키가 있는지 말한다.
+  - `state`는 `found`(`source`: `config`·`state_secret`·`opencode_auth`·`opencode_config`·`relay`)·`not_needed`·`missing`(`reason`: `no_key`, 또는 OpenCode 2.x의 `opencode.db`가 있을 때 `opencode_store_not_read`)·`not_configured`(`model_not_configured`·`model_unresolved`)이고 키 값은 담지 않는다.
+  - `copy`는 [서비스 사본](#opencode-판-고정)의 `status`(`none`·`in_use`·`unused`), 원본·사본의 경로와 릴리스, 사본 SHA-256, `source_changed`, `reason`이다.
+  - 텍스트 출력은 `model_key …`와 `opencode copy …` 두 줄이다.
 
 schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasured`면 `bytes`가 null, `consistent`면 문제 없음 등)은 `if/then`으로 묶었다. 웹의 Ajv strict 검증기도 이 schema로 생성한다.
 
 ## 서비스 설정 파일
 
-기본 경로는 `$XDG_CONFIG_HOME/codeye/config.json`이며 `XDG_CONFIG_HOME`이 없으면 `~/.config/codeye/config.json`이다. `up`·`open`·`start`·`stop`·`status`·`backup`·`restore` 등 서비스 명령은 모두 `--config PATH`를 받는다. `codeye up`은 파일이 없으면 `{"schema_version": "0.1"}`만 담아 만들고(디렉터리 0700, 파일 0600), 그 뒤 자기가 다루는 필드(`--offline`의 `offline`, `--postgres-bin-dir`의 `database.postgres_bin_dir`, `--listen`·`--tls-cert`·`--tls-key`·`--public-origin`·`--plain-http`의 수신 필드)만 고친다. 다른 필드와 순서는 그대로이고 기본값은 쓰지 않는다. 고친 결과가 검증을 통과할 때만 바꾼다(같은 디렉터리의 rename, symlink면 그 대상). 형식은 JSON 하나다. 알 수 없는 필드, 뒤에 붙은 값, 상대 경로, 정리되지 않은 경로는 거부한다. 오류 메시지에는 설정 경로나 거부된 값을 넣지 않는다. 예시는 [examples/config.json](../examples/config.json)이고, 이 빌드의 도구 이름으로 읽힌다는 시험이 있다. 코드는 [internal/instance/config.go](../internal/instance/config.go)다.
+기본 경로는 `$XDG_CONFIG_HOME/codeye/config.json`이며 `XDG_CONFIG_HOME`이 없으면 `~/.config/codeye/config.json`이다. `up`·`open`·`start`·`stop`·`status`·`backup`·`restore` 등 서비스 명령은 모두 `--config PATH`를 받는다.
+
+- `codeye up`은 파일이 없으면 `{"schema_version": "0.1"}`만 담아 만들고(디렉터리 0700, 파일 0600), 그 뒤 자기가 다루는 필드(`--offline`의 `offline`, `--postgres-bin-dir`의 `database.postgres_bin_dir`, `--listen`·`--tls-cert`·`--tls-key`·`--public-origin`·`--plain-http`의 수신 필드)만 고친다.
+  - 다른 필드와 순서는 그대로이고 기본값은 쓰지 않는다.
+  - 고친 결과가 검증을 통과할 때만 바꾼다(같은 디렉터리의 rename, symlink면 그 대상).
+- 형식은 JSON 하나다. 알 수 없는 필드, 뒤에 붙은 값, 상대 경로, 정리되지 않은 경로는 거부한다.
+- 오류 메시지에는 설정 경로나 거부된 값을 넣지 않는다.
+- 예시는 [examples/config.json](../examples/config.json)이고, 이 빌드의 도구 이름으로 읽힌다는 시험이 있다. 코드는 [internal/instance/config.go](../internal/instance/config.go)다.
 
 | 필드 | 기본값 | 검증 |
 |---|---|---|
