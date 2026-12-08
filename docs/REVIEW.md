@@ -2020,7 +2020,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 2026-12-07에는 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로 relay와 장부 없이 2.x 형식 설정 파일의 등록 모델을 골라 확인했다(연결 확인은 2.4.5와 1.19.6, 합성 회귀 집합과 pull request 사례는 2.4.5, 호출 63회 중 46회 수락과 17회 출력 검사 거부, 선언한 출력 상한이 요청에 실림). 기능 확인이며 품질 근거가 아니다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
     - 실모델로 확인하지 않은 것은 다음이다.
     - `openai`·`anthropic` 공급자 ID로 직접 쓰는 공급자 키와 CODEYE 키 파일 경로, 탐색(읽기 전용 도구) 호출, Windows·macOS의 2.x. 앞의 둘은 탐색 호출과 함께 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)으로만 확인했고 Windows·macOS는 실행하지 않았다.
-    - 지금까지의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.x와 `claude-sonnet-5-5`로 한 것이고 2.4.5로 다시 재지 않았다.
+    - 요금 모델의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.x와 `claude-sonnet-5-5`로 한 것이고 2.4.5로 다시 재지 않았다. 2.4.5의 측정은 자체 서빙 모델 하나의 것이다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델의-프로젝트-규모-집합-실행opencode-245-2026-12-08)).
   - 호출마다 먼저 `--version`을 실행하며 확인에는 설정한 호출 제한시간과 30초 중 짧은 값을 적용한다.
     - 실행 중인 버전 확인이 제한시간을 넘기면 모델 호출 전에 `opencode_version_timeout`을 기록한다. 확인과 요청은 호출당 전체 제한시간을 함께 사용한다.
     - 답은 1.x의 `1.19.6`과 2.x의 `opencode v2.4.5`를 모두 릴리스로 읽는다(`opencode.ParseVersion`, 앞뒤 공백 허용, 그 밖의 글자가 붙으면 릴리스가 아님).
@@ -2132,7 +2132,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
     - 고칠 안은 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하는 것이다(다른 ID는 상한을 `max_completion_tokens`로 보낸다. 시험하지 않았다).
 - **WebSocket 전송.** OpenAI Responses 경로는 공급자 WebSocket을 먼저 시도하고 HTTP로 돌아온다. 가짜 upstream에서는 HTTP 경로만 확인했다.
 
-**요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다. 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다. 2026-12-05 `scripts/regression_pilot.py --dry-run`과 가짜 upstream `--dump`로 두 판을 같은 사례에 돌려 비교했다(Q01-before와 PR 사례 P01은 요청 5개씩, 직접 읽기를 켠 Q01-before는 요청 9개씩, Messages 앞단 relay와 Anthropic 키).
+**요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다(자체 서빙 모델의 실행만 2.4.5다). 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다. 2026-12-05 `scripts/regression_pilot.py --dry-run`과 가짜 upstream `--dump`로 두 판을 같은 사례에 돌려 비교했다(Q01-before와 PR 사례 P01은 요청 5개씩, 직접 읽기를 켠 Q01-before는 요청 9개씩, Messages 앞단 relay와 Anthropic 키).
 
 - 시스템 프롬프트: 1.19.6은 약 8.8 KB 한 블록(OpenCode 하네스 소개, TodoWrite 안내 등), 2.4.5는 약 2.4 KB 세 블록(하네스 문장, provider 이름을 밝히는 "# Your Model", 날짜와 작업 디렉터리·작업 루트·`/tmp/opencode` 안내). 캐시 지점은 첫째와 셋째 블록이다.
 - 확인값 블록: 1.x는 사용자 텍스트 블록 셋(첨부, 검토 입력), 2.x는 하나(검토 입력 뒤 `<file>` 블록).
