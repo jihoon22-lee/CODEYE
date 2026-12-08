@@ -90,10 +90,12 @@ jobs:
           path: ${{ runner.temp }}/bundle/logs
           if-no-files-found: ignore
 
+  # Only the default branch publishes: a tag on another ref would release
+  # unreviewed build scripts.
   publish:
     name: Publish prerelease
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

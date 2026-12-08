@@ -1,4 +1,5 @@
 {
+  "note": "The build image content is not pinned by package version, so a rebuild may differ byte for byte. The release pack must always take the PUBLISHED bundle by its pinned SHA-256 in bundles and never rebuild it.",
   "version": 1,
   "name": "postgres-bundle",
   "postgres": {
