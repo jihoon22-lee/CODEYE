@@ -182,34 +182,55 @@ func SetupGitHub(ctx context.Context, cfg *Config, host, apiURL string) (GitHubS
 		return st, nil
 	}
 	st.Reason, st.Detail = "", ""
-	if !github.ValidToken(token) {
-		st.Reason = "token_invalid"
+	probe := ProbeGitHub(ctx, cfg.CABundle, host, apiURL, github.APIBase(), token)
+	st.Login, st.Reason = probe.Login, probe.Reason
+	if !probe.Usable {
 		return st, nil
+	}
+	return st, &github.Credential{SchemaVersion: github.CredentialSchema, Host: host, Token: token, Source: github.SourcePlatform, Login: st.Login}
+}
+
+// GitHubProbe is the outcome of asking a host's API who a token belongs to.
+type GitHubProbe struct {
+	// Login is the account when GitHub answered; Reason is "" then, else why
+	// not (token_invalid, api_not_configured, token_refused, or a github_*
+	// kind).
+	Login, Reason string
+	// Usable: the token is worth storing. False for a token of an invalid
+	// form, an API address that is not configured and a token GitHub refused;
+	// true for a valid token and when GitHub could not be asked (the token is
+	// kept, unchecked, as at start).
+	Usable bool
+}
+
+// ProbeGitHub is the check of the service start and of an administrator's
+// saved token: GET /user on the host's API with token. publicAPI is the API
+// address of github.com when the provider has none of its own (tests point
+// it at a fake). The token is not part of the result.
+func ProbeGitHub(ctx context.Context, caBundle, host, apiURL, publicAPI, token string) GitHubProbe {
+	if !github.ValidToken(token) {
+		return GitHubProbe{Reason: "token_invalid"}
 	}
 	base, err := github.ProviderAPI(host, apiURL)
 	if err != nil {
-		st.Reason = "api_not_configured"
-		return st, nil
+		return GitHubProbe{Reason: "api_not_configured"}
 	}
 	if host == github.Host && apiURL == "" {
-		base = github.APIBase()
+		base = publicAPI
 	}
-	client, err := github.NewWithCA(base, token, cfg.CABundle)
+	client, err := github.NewWithCA(base, token, caBundle)
 	if err != nil {
-		st.Reason = "github_unavailable"
-		return st, nil
+		return GitHubProbe{Reason: "github_unavailable"}
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	user, err := client.User(probeCtx)
 	switch kind := github.KindOf(err); {
 	case err == nil:
-		st.Login = user.Login
+		return GitHubProbe{Login: user.Login, Usable: true}
 	case kind == github.KindUnauthorized:
-		st.Reason = "token_refused"
-		return st, nil
+		return GitHubProbe{Reason: "token_refused"}
 	default:
-		st.Reason = kind
+		return GitHubProbe{Reason: kind, Usable: true}
 	}
-	return st, &github.Credential{SchemaVersion: github.CredentialSchema, Host: host, Token: token, Source: "platform", Login: st.Login}
 }

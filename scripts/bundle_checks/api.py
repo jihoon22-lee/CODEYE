@@ -510,6 +510,8 @@ def check_account_contracts() -> None:
             credential.validate(item)
             ensure(item["can_check"] == (item["state"] in ("configured", "stored_unchecked")), "Only a stored token can be checked again")
             ensure((item["state"] == "configured") == (item["reason"] is None), "A GitHub credential state other than configured has a reason")
+            ensure(item["can_remove"] == (item["source"] == "administrator"), "Only a token an administrator saved can be removed")
+            ensure((item["config_source"] is not None) <= (item["source"] == "administrator"), "A config source that replaces the token is named only for an administrator-saved token")
         capability_names = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["GitHubCapabilityName"]["enum"]
         for perm in doc["github_permissions"]:
             permission.validate(perm)
@@ -549,6 +551,8 @@ def check_account_contracts() -> None:
         ("GitHub credential with its token", lambda d: d["github_credentials"]["items"][0].update(token="ghp_example")),
         ("GitHub credential state outside the vocabulary", lambda d: d["github_credentials"]["items"][0].update(state="valid")),
         ("re-check offered without a stored token", lambda d: d["github_credentials"]["items"][1].update(can_check=True)),
+        ("remove offered for a token from the configuration", lambda d: d["github_credentials"]["items"][0].update(can_remove=True)),
+        ("config source named for a token from the configuration", lambda d: d["github_credentials"]["items"][0].update(config_source="env CODEYE_PLATFORM_GITHUB_TOKEN")),
         ("permission check with its token", lambda d: d["github_permissions"][0].update(token="ghp_example")),
         ("permission state outside the vocabulary", lambda d: d["github_permissions"][0]["capabilities"][0].update(state="valid")),
         ("unexposed permission shown as granted", lambda d: d["github_permissions"][1]["capabilities"][4].update(state="granted")),

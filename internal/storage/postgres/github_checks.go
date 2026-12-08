@@ -137,3 +137,45 @@ func (s *Store) GitHubChecks(ctx context.Context, by Principal) (map[string]GitH
 		return out, rows.Err()
 	})
 }
+
+// RecordGitHubTokenSaved records that an administrator saved a platform
+// token for host and that GET /user with it answered for login: the host's
+// latest check becomes that valid result, and the save is audited
+// (account.github_token_set: host, login; never the token).
+func (s *Store) RecordGitHubTokenSaved(ctx context.Context, by Principal, host, login string) error {
+	host = strings.ToLower(host)
+	if by.operator || !by.valid() || domain.ValidateHost(host) != nil || !github.ValidLogin(login) {
+		return domain.ErrInvalid
+	}
+	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+		if err := requireAdmin(ctx, tx, by); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO github_credential_checks(host,attempted_at,checked_at,result,login,checked_by)
+			VALUES($1,clock_timestamp(),clock_timestamp(),'valid',$2,$3)
+			ON CONFLICT(host) DO UPDATE SET attempted_at=greatest(github_credential_checks.attempted_at,EXCLUDED.attempted_at),
+				checked_at=EXCLUDED.checked_at,result=EXCLUDED.result,login=EXCLUDED.login,checked_by=EXCLUDED.checked_by`,
+			host, login, by.user); err != nil {
+			return false, err
+		}
+		return true, writeAudit(ctx, tx, principalAudit(by, AuditGitHubTokenSet).target("service", "github_credential").with(map[string]any{"host": host, "login": login}))
+	})
+	return err
+}
+
+// RecordGitHubTokenRemoved audits an administrator's removal of the token
+// they or another administrator saved for host (account.github_token_removed:
+// host).
+func (s *Store) RecordGitHubTokenRemoved(ctx context.Context, by Principal, host string) error {
+	host = strings.ToLower(host)
+	if by.operator || !by.valid() || domain.ValidateHost(host) != nil {
+		return domain.ErrInvalid
+	}
+	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+		if err := requireAdmin(ctx, tx, by); err != nil {
+			return false, err
+		}
+		return true, writeAudit(ctx, tx, principalAudit(by, AuditGitHubTokenRemoved).target("service", "github_credential").with(map[string]any{"host": host}))
+	})
+	return err
+}
