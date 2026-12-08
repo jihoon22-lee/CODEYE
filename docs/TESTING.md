@@ -624,6 +624,15 @@ TC-134·TC-135에서 제품 문서 대조가 모두 미확인이고 주요 구�
 TC-134에서 지지·판단 보류 판정의 종합에 첫 서술형 한계를 표시한다. 지지된 발견은 한계 다음에 저장된 권고를 조건부 조치로 표시하고, 판단 보류 발견은 확인 방법을 표시한다. 사유 코드만 있는 경우 기존 판단을 유지한다. 게시한 판정과 집계를 보존하고 코드 미포함 내보내기에서 한계 서술을 생략한다(`TestProjectDecisionShowsRecordedLimitationBeforeAction`, `ReportSections.test.tsx`).
 
 TC-134에서 종합의 강점 제목·효과를 함께 읽을 수 있는지 확인한다. 효과가 제목을 반복하면 한 번만 표시한다. 관련 강점의 공통 코드 범위와 미확인 조건이 함께 있는 경우의 별도 인용 두 건을 확인한다(`TestStrengthOpeningKeepsSharedEvidenceWithoutRepeatingItsTitle`, `TestRelatedConfirmedControlAndPendingBehaviorHaveSeparateRanges`, `ReportSections.test.tsx`).
+| TC-1020 | 로그인 방식별 호출 환경(`worker/executor`의 `TestOpenCodeLoginEnvironments`) | `managed`는 격리 홈·데이터를 그대로 쓴다. `store`는 `XDG_DATA_HOME`만 공유 디렉터리이고 `home`은 `HOME`만 계정의 홈이다(`TMPDIR`는 호출마다 새로 만든다). 세 모드 모두 도구 거부 설정이 같고 공유 모드의 호출 설정에 `apiKey`가 없다 | REQ-026 |
+| TC-1021 | 공유 디렉터리 거절(`TestOpenCodeShareRefusals`) | 상대 경로, 없는 디렉터리, 다른 소유자, 작업 공간·임시·보호 경로와 겹침은 프로세스를 시작하지 않고 `invalid_opencode_share`·`opencode_data_overlaps_workspace`로 끝난다 | REQ-026; NFR-007 |
+| TC-1022 | 키 없는 provider의 프로필(`TestKeylessProfileIsTheKeyedOneWithoutTheKey`) | 키 없는 프로필은 키 있는 프로필에서 키 항목만 뺀 것과 같고, 공유 방식 없이 키 없는 provider를 주면 거절된다 | REQ-026 |
+| TC-1023 | 설정 검증(`instance`의 `TestOpenCodeLoginSettingIsValidated`, `TestOpenCodeEditSetsTheLogin`) | 모드 값, 인증 파일·relay와의 조합, `store` 밖의 데이터 디렉터리, 상대·정리되지 않은 경로를 거절한다. 관리자 편집은 값을 유지·지움·바꾼다 | REQ-026 |
+| TC-1024 | 공유 로그인의 모델 해석(`TestSharedLoginResolution`, `TestSharedLoginWithConfigFileReadsNoKey`) | 키 파일·`auth.json`을 읽지 않고 출처가 `opencode_login`이며 호출·확인 지문·doctor 상태에 모드와 디렉터리가 실린다. 오프라인은 설정 파일 없이는 거절한다 | REQ-026 |
+| TC-1025 | 노드 인자와 hello(`agent`의 `TestCheckOpenCodeLogin`, `cmd/codeye`의 `TestHelloFieldsDecided`·`TestModelConfigFieldsDecided`) | 모드별 필요·금지 인자를 확인하고 새 필드가 분류표에 있다 | REQ-026 |
+| TC-1026 | 관리 API 왕복(`httpapi`의 `TestAdminOpenCodeLoginFields`, Postgres 필요) | 선택 필드가 빠지면 저장값을 유지하고 잘못된 모드·조합·상대 경로는 422다 | REQ-026 |
+| TC-1027 | 사유와 한계의 기록(`review`의 `TestSharedLoginIsRecordedWhateverTheOutcome`, `worker/opencode`의 `TestSharedLoginCallCarriesShareAndRecordsIt`, `TestKeylessNativeSelectionReadsNoKey`, `TestSharedLoginSettingsRefusals`) | 모든 호출이 `model_auth_failed`여도 로그인 한계가 한 번 남고 실패가 성공으로 바뀌지 않는다. 공유 호출은 키 없이 공유 방식을 executor에 넘긴다 | REQ-026; NFR-007 |
+| TC-1028 | 화면과 문서 계약(`web`의 `AdminView.test.tsx`, `scripts/bundle_checks`의 doctor 사례, `schemas/doctor.schema.json`) | 선택 상자와 데이터 디렉터리 입력(`store`만), 만료 안내 문구, doctor 상태 `opencode_login`의 필드 규칙을 확인한다. 실제 OAuth 로그인으로 한 호출은 시험하지 않았다 | REQ-026 |
 
 TC-134·TC-135는 종합의 선택된 대조에 정확한 호출·입력·설정·반환값이 연결될 때 같은 저장 인용에서 읽은 설명서 예시 하나를 웹·HTML·Markdown에서 표시하는지 확인한다. 다른 호출, 옵션 누락과 중복, 서로 다른 제목이나 코드 블록 사이에 떨어진 결과, 서로 모순되는 결과, 잘린 발췌, 가린 값은 표시하지 않는다. HTML 태그처럼 보이는 값은 코드 글자로 읽히고 코드 미포함 보고서에는 예시가 없다. 웹 집계의 "도구가 보고한 항목"과 "소스 위치를 확인하지 못한 항목"은 게시된 수를 쓴다.
 

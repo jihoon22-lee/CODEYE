@@ -547,7 +547,7 @@ describe('OpenCode settings', () => {
   const opencode = a.opencode;
   const path = '/api/v1/admin/opencode';
   const defaults = { editable: true, executable: '', config_file: '', credential_file: '', model: '',
-    configured: false, effective_model: null, probe: 'not_probed' };
+    opencode_login: 'managed', opencode_data_dir: '', configured: false, effective_model: null, probe: 'not_probed' };
 
   it('saves only server paths and the model override, then checks the saved configuration', async () => {
     let settings = { ...defaults, effective_model: null as string | null };
@@ -571,7 +571,7 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(opencode.unsaved)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: opencode.save }));
     await flush();
-    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body).toEqual(values);
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body).toEqual({ ...values, opencode_login: 'managed', opencode_data_dir: '' });
     expect(screen.getByText(opencode.saved)).toBeTruthy();
     expect(probe.disabled).toBe(false);
     fireEvent.click(probe);
@@ -596,7 +596,42 @@ describe('OpenCode settings', () => {
     fireEvent.click(screen.getByRole('button', { name: opencode.save }));
     await flush();
     expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
-      .toEqual({ executable: '', config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM' });
+      .toEqual({ executable: '', config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM', opencode_login: 'managed', opencode_data_dir: '' });
+  });
+
+  it('chooses how the calls reach the login, shows the data directory for store only, and names an expired login', async () => {
+    let settings: Record<string, unknown> = { ...defaults };
+    const { calls } = await openAdmin({
+      [`GET ${path}`]: () => json(200, settings),
+      [`PUT ${path}`]: c => { settings = { ...settings, ...(c.body as object), configured: true, effective_model: 'openai/gpt-6.2-sol' }; return json(200, settings); },
+      [`POST ${path}/probe`]: () => json(200, { ...settings, probe: 'failed', reason: 'model_auth_failed' }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    const select = screen.getByLabelText(opencode.login.label) as HTMLSelectElement;
+    expect(Array.from(select.options).map(o => o.value)).toEqual(['managed', 'store', 'home']);
+    expect(select.value).toBe('managed');
+    expect(screen.queryByLabelText(opencode.login.dataDir.label)).toBeNull();
+    fireEvent.change(select, { target: { value: 'store' } });
+    expect(screen.getByText(opencode.login.help.store)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(opencode.login.dataDir.label), { target: { value: 'data/relative' } });
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    expect(screen.getByRole('alert').textContent).toContain(opencode.badPath(opencode.login.dataDir.label));
+    expect(calls.some(c => c.method === 'PUT' && c.url === path)).toBe(false);
+    fireEvent.change(screen.getByLabelText(opencode.login.dataDir.label), { target: { value: '/srv/oc-data' } });
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
+      .toMatchObject({ opencode_login: 'store', opencode_data_dir: '/srv/oc-data' });
+    // Another mode drops the directory: it belongs to the store mode alone.
+    fireEvent.change(screen.getByLabelText(opencode.login.label), { target: { value: 'home' } });
+    expect(screen.queryByLabelText(opencode.login.dataDir.label)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.filter(c => c.method === 'PUT' && c.url === path).at(-1)?.body).toMatchObject({ opencode_login: 'home', opencode_data_dir: '' });
+    fireEvent.click(screen.getByRole('button', { name: opencode.probe }));
+    await flush();
+    expect(screen.getByText(opencode.login.authFailed)).toBeTruthy();
   });
 
   it('says so when no model is registered or the file cannot be read', async () => {

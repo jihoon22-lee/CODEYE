@@ -238,6 +238,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 | GitHub API | controller와 CLI는 승인된 호스트의 HTTPS API를 쓴다. redirect와 다른 origin의 페이지 주소를 따르지 않는다. `GET /setup`은 값 없이 호스트별 플랫폼 계정 상태를 보여 준다 |
 | GitHub App key | 설계 계약(미구현, [Git 연결](GITHUB.md#다중-사용자-설치-설계-계약)) |
 
+- 서비스 계정의 OpenCode 로그인을 쓰는 모드(`agent.model.opencode_login`의 `store`·`home`)는 CODEYE가 키를 읽지 않고 호출 설정에도 싣지 않는다. 대신 호출 프로세스가 그 계정의 로그인 저장소에 접근한다. 호출에는 `managed`와 같은 도구 거부 설정을 주지만 `home`은 계정의 MCP 서버·플러그인 시작을 막지 못한다. CODEYE가 모르는 키는 출력에서 가리지 못한다. 공유 디렉터리는 서비스 계정 소유여야 하고 작업 공간·보호 경로와 겹치면 호출 전에 거절한다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식), 결정 A129).
 - 일시 credential은 만료와 삭제를 확인한다. 지금은 권한을 제한한 파일이고, 운영자 secret store는 설계 계약이다.
 - 비밀정보 검사 결과는 매칭 값 전체를 보존하지 않는다.
   - 비밀값 자체와 그 일부·hash는 DB, 로그, 보고서, 내보내기, 웹, 모델 입력 어디에도 저장하지 않는다. 마스킹된 유형·위치·제거/회전 방향만 제공한다.

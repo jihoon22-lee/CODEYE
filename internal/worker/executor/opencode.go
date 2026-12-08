@@ -50,6 +50,11 @@ type ModelProvider struct {
 	// APIKey goes only into OPENCODE_CONFIG_CONTENT and is masked in the
 	// recorded command and captured output.
 	APIKey string
+	// KeyInStore: the key is the one OpenCode keeps itself (its data
+	// directory or the account's own configuration), so APIKey is empty and
+	// the profile has no apiKey for the provider (a call with
+	// Spec.OpenCodeShare only).
+	KeyInStore bool
 	// BaseURL overrides the provider's endpoint (an http or https URL).
 	BaseURL string
 	// OpenAICompatible selects OpenCode's OpenAI-compatible (chat
@@ -360,6 +365,9 @@ func validOpenCode(name string, p *ModelProvider) bool {
 	if p.ID != provider {
 		return false
 	}
+	if p.KeyInStore {
+		return p.APIKey == "" && provider != GatewayProvider && (p.BaseURL == "" || ValidBaseURL(p.BaseURL))
+	}
 	if p.Native != nil && p.APIKey == "" {
 		return provider != GatewayProvider && (p.BaseURL == "" || ValidBaseURL(p.BaseURL))
 	}
@@ -482,7 +490,10 @@ func managedOpenCodeEnv(model string, p *ModelProvider, timeout time.Duration, t
 		}
 		settings["provider"] = map[string]any{provider: block}
 	case p != nil:
-		options := withWaits(map[string]any{"apiKey": p.APIKey}, waits)
+		options := withWaits(map[string]any{}, waits)
+		if !p.keyless() {
+			options["apiKey"] = p.APIKey
+		}
 		if p.BaseURL != "" {
 			options["baseURL"] = p.BaseURL
 		}
@@ -658,3 +669,44 @@ func relayModel(r *LocalModelRelay) map[string]any {
 	}
 	return m
 }
+
+// How a call reaches the provider's credential (docs/REVIEW.md#opencode-로그인-방식).
+const (
+	// LoginManaged: the profile carries the key and the call runs in an
+	// isolated home. The default; Spec.OpenCodeShare is nil.
+	LoginManaged = "managed"
+	// LoginStore: the call shares OpenCode's data directory (the login it
+	// kept) and nothing else of the service account's OpenCode.
+	LoginStore = "store"
+	// LoginHome: the call runs in the service account's own home, with its
+	// OpenCode configuration, plugins and MCP servers.
+	LoginHome = "home"
+)
+
+// ValidLogin reports whether mode is "" or one of the three modes.
+func ValidLogin(mode string) bool {
+	switch mode {
+	case "", LoginManaged, LoginStore, LoginHome:
+		return true
+	}
+	return false
+}
+
+// OpenCodeShare is the part of the service account's OpenCode a call shares.
+// The worker has no host environment of its own, so the agent resolves the
+// directories and the spec carries them.
+type OpenCodeShare struct {
+	// Mode is LoginStore or LoginHome.
+	Mode string
+	// DataHome (LoginStore) is the XDG data home whose opencode directory
+	// holds the login; the call's XDG_DATA_HOME. An absolute path of an
+	// existing directory owned by the service account that overlaps no
+	// protected root and none of the call's own directories.
+	DataHome string
+	// Home (LoginHome) is the service account's home, the call's HOME.
+	Home string
+}
+
+// keyless reports whether p's key is kept by OpenCode (a shared call): the
+// profile then carries no apiKey and the provider needs none from us.
+func (p *ModelProvider) keyless() bool { return p != nil && p.KeyInStore }

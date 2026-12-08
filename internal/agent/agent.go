@@ -86,6 +86,12 @@ type Config struct {
 	// OpenCode (--opencode-copy-unused); review steps carry
 	// opencode_copy_unused.
 	ModelCopyUnused bool
+	// ModelOpenCodeLogin, ModelOpenCodeDataDir and ModelOpenCodeHome are the
+	// shared OpenCode login of the calls (--opencode-login,
+	// --opencode-data-dir); the home is the agent's own account's.
+	ModelOpenCodeLogin   string
+	ModelOpenCodeDataDir string
+	ModelOpenCodeHome    string
 	// ModelReviewOptions are the review's comparison options
 	// (--model-investigation-split and the others,
 	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.
@@ -385,13 +391,17 @@ func New(cfg Config) (*Agent, error) {
 	// call where every review would fail model_not_configured.
 	if cfg.ModelName != "" {
 		check := opencode.Config{Model: cfg.ModelName, RelayFile: cfg.ModelRelayFile, CredentialFile: cfg.ModelCredentialFile, ConfigFile: cfg.ModelConfigFile,
-			Effort: cfg.ModelEffort, Roles: cfg.ModelRoles, Explore: cfg.ModelExplore, ExploreBudget: cfg.ModelExploreBudget}
+			Effort: cfg.ModelEffort, Roles: cfg.ModelRoles, Explore: cfg.ModelExplore, ExploreBudget: cfg.ModelExploreBudget,
+			Login: cfg.ModelOpenCodeLogin}
 		if err := check.ValidSettings(); err != nil {
 			return nil, &ExitError{ExitUsage, "--model-roles or --model-explore: " + err.Error()}
 		}
 	}
 	if cfg.ModelRelayFile != "" && cfg.ModelCredentialFile != "" {
 		return nil, &ExitError{ExitUsage, "--model-relay-file and --model-credential-file are alternatives"}
+	}
+	if err := checkOpenCodeLogin(cfg); err != nil {
+		return nil, &ExitError{ExitUsage, err.Error()}
 	}
 	if cfg.ModelRelayFile != "" && cfg.ModelConfigFile != "" {
 		return nil, &ExitError{ExitUsage, "--model-relay-file and --model-config-file are alternatives"}
@@ -696,3 +706,30 @@ var errStateLocked = errors.New("state dir locked")
 
 // normalizeURL is the identity binding key of a controller URL.
 func normalizeURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
+
+// checkOpenCodeLogin checks the shared OpenCode login flags: a mode the
+// product knows, the directories it needs as absolute paths, and no key
+// file or relay beside a login OpenCode keeps itself.
+func checkOpenCodeLogin(cfg Config) error {
+	switch cfg.ModelOpenCodeLogin {
+	case "", executor.LoginManaged:
+		if cfg.ModelOpenCodeDataDir != "" {
+			return errors.New("--opencode-data-dir needs --opencode-login store")
+		}
+		return nil
+	case executor.LoginStore:
+		if !filepath.IsAbs(cfg.ModelOpenCodeDataDir) {
+			return errors.New("--opencode-login store needs an absolute --opencode-data-dir")
+		}
+	case executor.LoginHome:
+		if cfg.ModelOpenCodeDataDir != "" || !filepath.IsAbs(cfg.ModelOpenCodeHome) {
+			return errors.New("--opencode-login home runs in the account's home and takes no --opencode-data-dir")
+		}
+	default:
+		return errors.New("--opencode-login must be managed, store or home")
+	}
+	if cfg.ModelRelayFile != "" || cfg.ModelCredentialFile != "" {
+		return errors.New("--opencode-login store or home uses the login OpenCode keeps: it is no alternative to --model-relay-file or --model-credential-file")
+	}
+	return nil
+}

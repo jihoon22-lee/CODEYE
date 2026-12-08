@@ -49,7 +49,7 @@ var usageGroups = []usageGroup{
 		{"report verify", "codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]",
 			"Open every stored report revision with this binary as the API does (read only; before and after an upgrade), and count those today's content policy would refuse. Exit 0 only when all opened (and, with --strict-policy, none would be refused); IDs, versions and codes only."},
 		{"model probe", "codeye model probe [--config PATH] [--timeout 600s] [--json]", "Ask the configured review model one small question."},
-		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH [--explore]] [--credential-file PATH | --relay-file PATH] [--timeout 600s] [--json]", "The same for a given OpenCode and model. --explore also checks that a model of an OpenCode configuration file calls the platform read tools (direct reading)."},
+		{"model probe", "codeye model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH [--explore]] [--credential-file PATH | --relay-file PATH | --opencode-login store|home [--opencode-data-dir PATH]] [--timeout 600s] [--json]", "The same for a given OpenCode and model. --explore also checks that a model of an OpenCode configuration file calls the platform read tools (direct reading). --opencode-login store|home uses the service account's own OpenCode login instead of a key file."},
 	}},
 	{"Administration of a separately run controller and nodes (CODEYE_DATABASE_URL), or of the service (--config)", []usageEntry{
 		{"migrate", "codeye migrate", ""},
@@ -97,9 +97,10 @@ var usageGroups = []usageGroup{
 			"             [--review-parallel 1..16] [--review-request-bytes 40000..1048576] [--review-output-tokens 1536..65536]\n" +
 			"             [--model-effort minimal|low|medium|high|xhigh|max] [--model-roles JSON]\n" +
 			"             [--model-explore] [--model-explore-budget JSON] [--opencode-copy-unused]\n" +
+			"             [--opencode-login managed|store|home [--opencode-data-dir /abs/xdg-data-home]]\n" +
 			"             [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] [--model-review-supplements]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
-			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes."},
+			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes; --opencode-login store|home: the model calls use the service account's own OpenCode login (its data directory, or its whole OpenCode home) instead of a key file."},
 	}},
 }
 

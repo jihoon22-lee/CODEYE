@@ -2102,7 +2102,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 | 상태 격리 | 실행별 HOME·TMPDIR 아래만 씀 | `run`과 `--version`을 `strace -f`로 따라간 결과 같음. 나가는 연결은 loopback뿐이고 npm 레지스트리 조회가 없음 | 같음 |
 | 듣는 포트 | 없음 | `--standalone`의 자식 서버가 호출 동안 127.0.0.1의 임의 포트를 연다. 인증정보 없는 요청에 `/api/*`는 401이고 웹 화면 HTML만 200이다 | 같은 계정만 인증정보를 얻는다([호출 중의 loopback 포트](#opencode-어댑터-계약)) |
 | loopback 조회 | 없음 | 시작할 때 127.0.0.1의 11434·1234·8000(로컬 모델 서버)을 묻는다. 설정의 `provider.{ollama,lmstudio,vllm}.options.baseURL: ""`로 없앨 수 있다 | 2.x 호출의 관리 설정이 고른 provider가 아닌 셋의 `baseURL`을 비운다. 제품 경로의 `strace -f`에서 이 포트 연결이 없음(`TestServerGenerationTurnsOffLocalDiscovery`) |
-| 키 저장 | `auth.json` | `opencode.db`(SQLite). 예전 `auth.json`은 한 번 가져오고 지우지 않음. 2.x로 추가한 키는 `auth.json`에 없음 | `auth.json`만 읽는다([모델 설정](#모델-설정)). 2.x 키는 CODEYE 키 파일로 둔다. 읽을 키가 없고 `opencode.db`가 있으면 `up`·`start`·`model probe`·`doctor --config`가 알린다(`opencode_store_not_read`) |
+| 키 저장 | `auth.json` | `opencode.db`(SQLite). 예전 `auth.json`은 한 번 가져오고 지우지 않음. 2.x로 추가한 키는 `auth.json`에 없음 | `auth.json`만 읽는다([모델 설정](#모델-설정)). 2.x 키는 CODEYE 키 파일로 두거나 [로그인 방식](#opencode-로그인-방식)을 고른다. 읽을 키가 없고 `opencode.db`가 있으면 `up`·`start`·`model probe`·`doctor --config`가 알린다(`opencode_store_not_read`) |
 | 시스템 설정 `/etc/opencode` | 관리 설정으로 마지막에 읽음. `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 바꿈 | 같은 위치를 마지막에 읽고 바꾸는 변수가 없음. 그 안의 `plugin/`도 실행 | 1.x는 모든 호출에 그 변수(실행별 빈 디렉터리)를 준다. 이 변수 때문에 1.x 호출의 환경은 전과 다르다(변수 하나가 늘었다). 요청은 같다(1.19.6 dry run의 요청 72개 비교, 차이 0). 2.x는 그 디렉터리에 항목이 있으면 호출하지 않는다(`opencode_system_config_present`, 아래) |
 | 광고하지 않은 도구 요청 | 실행하지 않고 `invalid` 도구 오류를 돌려보냄 | 실행하지 않고 `No tool named … is currently available` 오류를 돌려보냄. 관리 설정의 도구 끄기가 그대로 적용되어 요청에 도구가 0개 | 두 판 모두 `tool_use` 이벤트로 `policy_blocked`(`TestLiveRequestedToolIsNotRun`: shell·쓰기·편집·읽기·웹 조회·하위 에이전트·MCP 형 이름. 호출의 자기 디렉터리에 파일이 생기거나 바뀌지 않고 연결 흔적이 없다. 도구를 허용한 설정에서는 같은 응답이 파일을 만든다(`TestLiveRequestedToolRunsWhenAllowed`)) |
 | 직접 읽기 | 도구 세 개 광고, Responses `function_call`·Messages `tool_use` | 같음(`TestLiveExplorationRoundTrip`, OpenAI·Anthropic 키). 설정 파일에 등록한 모델은 이 판에서만 직접 읽는다(`TestLiveNativeConfigExplorationRoundTrip`, chat completions `tool_calls` 포함) | 키 파일·relay는 두 판, 설정 파일의 모델은 2.x만 |
@@ -2169,7 +2169,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
   - (2) `<state_dir>/secrets/model.json`(0600, 디렉터리 0700)
   - (3) 사용자의 OpenCode `auth.json`(`$XDG_DATA_HOME/opencode/auth.json`, 기본 `~/.local/share/opencode/auth.json`)에서 모델 provider의 `api` 항목.
   - OpenCode 2.x는 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않으므로 2.x로 추가한 키는 (3)에서 찾지 못한다.
-    - 그때는 (1)이나 (2)에 둔다.
+    - 그때는 (1)이나 (2)에 두거나, 서비스 계정의 OpenCode 로그인을 그대로 쓰는 [`agent.model.opencode_login`](#opencode-로그인-방식)을 고른다.
   - `agent.model.name`이 없으면 (3)은 아래 표의 provider를 표 순서로 찾는다.
   - 환경변수 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` 중 처음 있는 것을 `codeye up`이 (2)에 쓴다(`instance.WriteModelSecretFromEnv`).
     - 같은 키면 파일을 다시 쓰지 않는다.
@@ -2189,6 +2189,38 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 - OpenCode는 플러그인을 꺼도 시작할 때 npm 레지스트리에 `@opencode-ai/plugin`을 묻는다(1.19.5 측정. 2.4.5는 묻지 않았다). CODEYE는 OpenCode 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 그 요청이 loopback에서 바로 실패하게 한다. `--ca-bundle`이 있으면 `NODE_EXTRA_CA_CERTS` 등 CA 변수도 넣는다.
 - `codeye model probe`가 같은 해석으로 확인한다. `codeye up`은 모델 설정(모델 ID와 실행 파일 경로, 지정한 설정·인증 파일 정보)이 마지막 확인과 다를 때 한 번 확인하고 결과를 `<state_dir>/run/model-probe.json`에 둔다(키에서 나온 값은 없다). 설정 파일의 모델에 직접 읽기를 켰으면 확인이 도구 왕복 호출을 한 번 더 하고 결과를 따로 알린다([설정 파일의 등록 모델](#설정-파일의-등록-모델)의 직접 읽기).
 - 이 표의 기본값 중 `gpt-6.2-sol`은 OpenCode 1.19.5의 오프라인 모델 목록에 없다. OpenCode가 요청을 OpenAI Responses API(`POST {base_url}/responses`, 스트리밍)로 보내는 것은 가짜 upstream으로 확인했고, OpenAI가 이 요청을 받는지는 실제 확인 한 번으로만 알 수 있다.
+
+### OpenCode 로그인 방식
+
+`agent.model.opencode_login`은 호출이 모델 인증정보를 얻는 길을 정한다. OpenCode에 OAuth·SSO·구독 로그인을 한 계정도 그 로그인 그대로 검토에 쓸 수 있게 하는 설정이다(결정 A129).
+
+| 값 | 뜻 | 호출의 환경 |
+|---|---|---|
+| `managed`(기본) | 지금까지의 방식. CODEYE 키 파일, `auth.json`의 API 키, 설정 파일의 키, 환경변수 키, relay를 CODEYE가 읽어 호출마다 만든 설정에 싣는다 | 호출마다 새로 만든 격리 홈과 데이터 디렉터리. 서비스 계정의 OpenCode 로그인은 보이지 않는다 |
+| `store` | 서비스 계정의 OpenCode 데이터 디렉터리(`<XDG_DATA_HOME>/opencode`, 기본 `~/.local/share`)를 호출의 데이터 디렉터리로 쓴다. `opencode.db`와 `auth.json`에 든 로그인을 OpenCode가 직접 읽는다. CODEYE는 키를 읽지 않으므로 호출 설정에 `apiKey`가 없다 | `XDG_DATA_HOME`만 그 디렉터리를 가리킨다. 홈·설정·상태·캐시는 호출마다 새로 만들고 도구 거부 설정과 비활성 설정도 그대로다 |
+| `home` | 서비스 계정의 홈을 호출의 홈으로 쓴다. OpenCode가 자기 설정·데이터·플러그인·MCP 서버를 평소대로 읽는다. 모델도 `agent.model.name`이 없으면 그 계정의 기본 모델을 쓴다 | `HOME`(Windows는 `USERPROFILE`)이 계정의 홈이다. `TMPDIR`만 호출마다 새로 만든다 |
+
+- `opencode_data_dir`은 `store`에서만 쓰며 절대 경로다. 비우면 서비스 계정의 `XDG_DATA_HOME`(없으면 `~/.local/share`)이다. 다른 모드에 쓰면 설정 오류다.
+- `store`·`home`은 `credential_file`·`relay_file`과 함께 쓰지 못한다. 설정 파일(`config_file`)과는 쓸 수 있고, 그 파일의 연결(주소·패키지)만 가져오며 그 파일이 이름 붙인 키는 읽지 않는다.
+- 두 모드에서 도구 거부와 요청 형식은 그대로다. 모델이 요청한 도구는 실행되지 않고(`managed`와 같은 deny 설정) 직접 읽기만 CODEYE가 열어 둔 읽기 도구로 한다. 다만 `home`은 그 계정의 OpenCode 설정이 정의한 MCP 서버와 플러그인을 OpenCode가 시작할 수 있다. 관리 설정이 도구를 거부해도 서버 시작 자체를 막지는 못하므로 격리는 `managed`·`store`보다 약하다.
+- 공유 디렉터리는 서비스 계정이 소유해야 하고(POSIX), 작업 공간·호출의 임시 디렉터리·보호 경로와 겹치면 안 된다(`opencode_data_overlaps_workspace`). 그 밖의 것은 `invalid_opencode_share`로 호출 전에 거절한다. 설정 저장 때는 관리 화면의 이유 `opencode_data_dir_unavailable`로 알린다.
+- 이 모드의 호출은 한계 `opencode_login_store`·`opencode_login_home`을 호출 기록과 보고서에 남긴다. 호출이 모두 `model_auth_failed`로 끝나도 남는다. 보고서와 화면은 로그인 만료를 의심하라고 안내한다. CODEYE는 로그인을 갱신하거나 고치지 않는다.
+- 연결 확인과 `doctor --config`는 `operations.opencode.credential.state: opencode_login`(필드 `login`)으로 알린다. 키를 읽지 않으므로 키 출처(`source`)와 `not_stored_yet` 같은 이유는 없다. `codeye model probe`는 `--opencode-login`·`--opencode-data-dir`로 설정을 바꾸지 않고 미리 확인한다.
+- 노드는 `codeye agent --opencode-login store --opencode-data-dir ABSOLUTE_PATH` 또는 `--opencode-login home`으로 받는다. 서비스가 만드는 워커는 설정에서 이 값을 이어받고 호출마다 설정을 다시 읽는다.
+
+**확인한 것과 하지 못한 것**
+
+- 확인한 것: OpenCode 2.4.5의 환경 구성과 거부 설정이 두 모드에서 유지됨, 호출 설정에 키가 없음, 공유 디렉터리 검사와 거절 사유, 설정·API·화면·doctor 계약. 모두 가짜 OpenCode나 임시 디렉터리를 쓴 시험이다.
+- 확인하지 못한 것: 실제 OAuth·SSO·구독 로그인으로 한 모델 호출, 토큰 갱신, 플러그인이 만든 로그인. 이 저장소의 시험은 실제 로그인을 쓰지 않는다.
+
+**한계**
+
+- 갱신 경합: 갱신 토큰을 쓰는 로그인은 서비스 호출과 운영자의 OpenCode 사용이 같은 데이터베이스를 동시에 갱신할 수 있다. CODEYE는 잠그지 않는다. 검증하지 않았다.
+- 판 차이: 호출은 서비스가 고정한 OpenCode 사본(2.4.5)이 부르고, 데이터베이스는 계정의 OpenCode가 만든 것일 수 있다. 서로 다른 마이그레이션 판이면 읽기·쓰기가 실패할 수 있고, 그때는 `model_auth_failed` 등 호출 오류로 끝난다.
+- CODEYE가 보지 못한 키는 가리지 못한다. 키를 읽지 않으므로 가릴 값을 모른다. 모델이 키를 출력하는 경우는 `managed`에 있는 마스킹이 없다.
+- 2.4.5로만 확인했다. `home`은 `XDG_*` 기본이 아닌 디렉터리를 따르지 않는다(홈 아래의 기본 위치만).
+- `home`에서 `PATH`는 계정의 MCP 서버와 플러그인에 전달되지 않는다. 닫힌 npm 레지스트리에서는 설치되지 않은 플러그인을 받지 못한다. 오프라인 보증은 `home`에서 약해진다(계정의 설정이 만든 연결은 막지 못한다).
+- `store`·`home`은 호출이 서비스 계정의 데이터를 쓸 수 있다는 뜻이다. 신뢰할 수 없는 사용자가 쓰는 설치는 `managed`를 쓴다.
 
 ### 설정 파일의 등록 모델
 

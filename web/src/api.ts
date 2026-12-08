@@ -285,7 +285,10 @@ export type RuntimeTool = typeof runtimeTools[number];
 export type RuntimePaths = Partial<Record<RuntimeTool, string>>;
 export type RuntimePathSettings = { editable: boolean; auto_detect: boolean; paths: RuntimePaths; automatic_paths: RuntimePaths };
 
-export type OpenCodeSettingsInput = { executable: string; config_file: string; credential_file: string; model: string };
+/** How the calls reach the provider's credential: the key CODEYE passes (managed), OpenCode's data directory (store) or the service account's whole OpenCode home (home). */
+export type OpenCodeLogin = 'managed' | 'store' | 'home';
+export type OpenCodeSettingsInput = { executable: string; config_file: string; credential_file: string; model: string;
+  opencode_login: OpenCodeLogin; opencode_data_dir: string };
 /** A model registered in the selected OpenCode config file: names only. */
 export type RegisteredModel = { id: string; name: string; provider: string; default: boolean };
 export type OpenCodeSettings = OpenCodeSettingsInput & {
@@ -748,8 +751,10 @@ function parseRuntimePaths(v: unknown): RuntimePathSettings {
 }
 function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
   const o = rec(v);
-  const field = (name: keyof OpenCodeSettingsInput) => o[name] === '' ? '' : str(o[name]);
+  const field = (name: 'executable' | 'config_file' | 'credential_file' | 'model') => o[name] === '' ? '' : str(o[name]);
   return { executable: field('executable'), config_file: field('config_file'), credential_file: field('credential_file'), model: field('model'),
+    opencode_login: o.opencode_login === 'store' || o.opencode_login === 'home' ? o.opencode_login : 'managed',
+    opencode_data_dir: typeof o.opencode_data_dir === 'string' ? o.opencode_data_dir : '',
     editable: bool(o.editable), configured: bool(o.configured), effective_model: nullableStr(o.effective_model),
     probe: nullableStr(o.probe), reason: nullableStr(o.reason),
     models: Array.isArray(o.models) ? o.models.map(m => { const r = rec(m);

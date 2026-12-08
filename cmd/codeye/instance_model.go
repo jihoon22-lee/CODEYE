@@ -76,6 +76,12 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.OpenCodeCopy.Unused {
 		args = append(args, "--opencode-copy-unused")
 	}
+	if m.Login != "" {
+		args = append(args, "--opencode-login", m.Login)
+		if m.DataDir != "" {
+			args = append(args, "--opencode-data-dir", m.DataDir)
+		}
+	}
 	if m.ExploreBudget != (explore.Budget{}) {
 		budget, _ := json.Marshal(m.ExploreBudget)
 		args = append(args, "--model-explore-budget", string(budget))
@@ -107,7 +113,8 @@ func budgetArgs(maxCalls, parallel, requestBytes, outputTokens int) []string {
 
 func localModelSettings(path, root string, env instance.ModelEnv) *workerproto.ModelSettings {
 	return &workerproto.ModelSettings{InstancePath: path, StateDir: root, Home: env.Home,
-		Executable: env.FindOpenCode(), OpenCodeConfig: env.OpenCodeConfigFile(), OpenCodeAuth: env.OpenCodeAuthFile()}
+		Executable: env.FindOpenCode(), OpenCodeConfig: env.OpenCodeConfigFile(), OpenCodeAuth: env.OpenCodeAuthFile(),
+		OpenCodeDataHome: env.OpenCodeDataHome()}
 }
 
 // A worker serves multiple attempts. Review calls in one attempt share the
@@ -214,8 +221,14 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 		c.pinNative(c.static.ConfigFile, c.caller.Model, c.static.NativeHome)
 		return c.protected
 	}
-	c.protected = append(c.protected, c.settings.InstancePath, c.settings.OpenCodeAuth)
+	c.protected = append(c.protected, c.settings.InstancePath)
 	cfg, err := instance.LoadForStateDir(c.settings.InstancePath, knownTools(), c.settings.StateDir)
+	// OpenCode's own store is protected while CODEYE could read a key from
+	// it. A shared login uses that very directory, so it is no protected
+	// root there (the call's overlap check would refuse the default).
+	if err != nil || cfg.Agent.Model == nil || (cfg.Agent.Model.OpenCodeLogin != executor.LoginStore && cfg.Agent.Model.OpenCodeLogin != executor.LoginHome) {
+		c.protected = append(c.protected, c.settings.OpenCodeAuth)
+	}
 	if err != nil || filepath.Clean(cfg.StateDir) != c.settings.StateDir {
 		c.protected = append(c.protected, c.nativePath)
 		c.protected = append(c.protected, c.nativeRefs...)
@@ -224,7 +237,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	// The running agent's offline and CA policy applies until it is restarted.
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
 	env := instance.ModelEnv{Home: c.settings.Home, Executable: c.settings.Executable,
-		ConfigFile: c.settings.OpenCodeConfig, AuthFile: c.settings.OpenCodeAuth}
+		ConfigFile: c.settings.OpenCodeConfig, AuthFile: c.settings.OpenCodeAuth, DataHome: c.settings.OpenCodeDataHome}
 	if m := cfg.Agent.Model; m != nil {
 		c.protected = append(c.protected, m.ConfigFile, m.CredentialFile, m.RelayFile)
 	}
@@ -396,6 +409,8 @@ func modelSourceText(m *instance.ResolvedModel, layout instance.Layout) string {
 		return "OpenCode " + m.CredentialFile
 	case instance.ModelSourceOpenCodeConfig:
 		return "OpenCode settings in " + m.ConfigFile
+	case instance.ModelSourceOpenCodeLogin:
+		return "the OpenCode login of the service account (" + m.Login + ")"
 	case instance.ModelSourceRelay:
 		return "relay " + m.RelayFile
 	}

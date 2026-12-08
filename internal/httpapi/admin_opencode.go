@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
@@ -19,6 +20,13 @@ type OpenCodeFields struct {
 	ConfigFile     string `json:"config_file"`
 	CredentialFile string `json:"credential_file"`
 	Model          string `json:"model"`
+	// OpenCodeLogin is how the calls reach the provider's credential:
+	// managed (the key CODEYE passes), store (OpenCode's data directory) or
+	// home (the service account's whole OpenCode home); OpenCodeDataDir is
+	// the data directory of store, "" for the service account's own
+	// (docs/REVIEW.md#opencode-로그인-방식).
+	OpenCodeLogin   string `json:"opencode_login"`
+	OpenCodeDataDir string `json:"opencode_data_dir"`
 }
 
 type OpenCodeSettings struct {
@@ -92,7 +100,7 @@ func (s *Server) adminGetOpenCode(q *request) {
 		s.writeOpenCode(q, settings, err)
 		return
 	}
-	view := OpenCodeSettings{Models: []opencode.RegisteredModel{}, ModelsSource: ModelsSourceNone}
+	view := OpenCodeSettings{OpenCodeFields: OpenCodeFields{OpenCodeLogin: executor.LoginManaged}, Models: []opencode.RegisteredModel{}, ModelsSource: ModelsSourceNone}
 	if st := s.inst.readSetup(); st != nil && st.Model != nil {
 		view.Configured, view.EffectiveModel, view.Probe = true, &st.Model.ID, &st.Model.Probe
 	}
@@ -112,13 +120,38 @@ func (s *Server) adminPutOpenCode(q *request) {
 		ConfigFile     *string `json:"config_file"`
 		CredentialFile *string `json:"credential_file"`
 		Model          *string `json:"model"`
+		// Absent: the saved value stays.
+		OpenCodeLogin   *string `json:"opencode_login"`
+		OpenCodeDataDir *string `json:"opencode_data_dir"`
 	}
 	if domain.DecodeStrict(body, &in) != nil || in.Executable == nil || in.ConfigFile == nil || in.CredentialFile == nil || in.Model == nil {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "provide executable, config_file, credential_file and model as strings", false)
 		return
 	}
 	fields := OpenCodeFields{Executable: *in.Executable, ConfigFile: *in.ConfigFile, CredentialFile: *in.CredentialFile, Model: *in.Model}
-	for _, value := range []string{fields.Executable, fields.ConfigFile, fields.CredentialFile} {
+	if in.OpenCodeLogin == nil || in.OpenCodeDataDir == nil {
+		if s.inst == nil || s.inst.OpenCode == nil {
+			s.allowOpenCodeChange(q, "save")
+			return
+		}
+		saved, err := s.inst.OpenCode.Status()
+		if err != nil {
+			s.writeOpenCode(q, OpenCodeSettings{}, err)
+			return
+		}
+		fields.OpenCodeLogin, fields.OpenCodeDataDir = saved.OpenCodeLogin, saved.OpenCodeDataDir
+	}
+	if in.OpenCodeLogin != nil {
+		fields.OpenCodeLogin = *in.OpenCodeLogin
+	}
+	if in.OpenCodeDataDir != nil {
+		fields.OpenCodeDataDir = *in.OpenCodeDataDir
+	}
+	if fields.OpenCodeLogin == "" || !executor.ValidLogin(fields.OpenCodeLogin) || (fields.OpenCodeDataDir != "" && fields.OpenCodeLogin != executor.LoginStore) {
+		s.writeOpenCode(q, OpenCodeSettings{}, ErrOpenCodeValidation)
+		return
+	}
+	for _, value := range []string{fields.Executable, fields.ConfigFile, fields.CredentialFile, fields.OpenCodeDataDir} {
 		if len(value) > 4096 || strings.ContainsAny(value, "\x00\r\n") || (value != "" && !strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "~/")) {
 			s.writeOpenCode(q, OpenCodeSettings{}, ErrOpenCodeValidation)
 			return
@@ -174,7 +207,7 @@ func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error)
 	case errors.Is(err, ErrOpenCodeValidation):
 		details := map[string]any{}
 		switch settings.Reason {
-		case "opencode_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
+		case "opencode_unavailable", "opencode_data_dir_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
 			details["reason"] = settings.Reason
 		}
 		writeErrorDetails(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "check the service paths and model name", false, details)

@@ -44,6 +44,9 @@ type prepared struct {
 	stdoutCap  int64
 	stderrCap  int64
 	grace      time.Duration
+	// share is the checked OpenCodeShare of a shared-login call, nil for a
+	// managed call.
+	share *preparedShare
 }
 
 func prepare(spec Spec) (*prepared, *specError) {
@@ -190,6 +193,25 @@ func prepare(spec Spec) (*prepared, *specError) {
 		// exist. OpenCode 2.x has no such variable; the adapter refuses the
 		// call when that directory holds anything (opencode.SystemConfig).
 		env[ManagedConfigDirEnv] = filepath.Join(dir, ".managed-opencode")
+	}
+	if spec.OpenCodeProvider.keyless() && spec.OpenCodeShare == nil {
+		return nil, reject("invalid_opencode_model", "a provider without a key needs a shared OpenCode login")
+	}
+	if spec.OpenCodeShare != nil {
+		if spec.OpenCodeModel == "" || (spec.OpenCodeProvider != nil && !spec.OpenCodeProvider.keyless()) {
+			return nil, reject("invalid_opencode_share", "a shared OpenCode login call names a model and carries no key of its own")
+		}
+		share, serr := checkShare(spec.OpenCodeShare, ws, dir, tp, p.protected)
+		if serr != nil {
+			return nil, serr
+		}
+		p.share = share
+		if share.dataHome != "" {
+			// OpenCode keeps its login under <XDG_DATA_HOME>/opencode. The
+			// config and state directories and the caches stay in the
+			// call's isolated home.
+			env["XDG_DATA_HOME"] = share.dataHome
+		}
 	}
 	p.env = env
 	return p, nil

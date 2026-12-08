@@ -978,7 +978,7 @@
           ]
         },
         "opencode": {
-          "description": "The model key the agent would pass and the service's copy of OpenCode. credential.state missing with reason opencode_store_not_read: no key CODEYE can read was found while OpenCode 2.x's database (opencode.db, where 2.x keeps `opencode auth login` keys) exists; CODEYE does not read it. Never holds a key.",
+          "description": "The model key the agent would pass and the service's copy of OpenCode. credential.state missing with reason opencode_store_not_read: no key CODEYE can read was found while OpenCode 2.x's database (opencode.db, where 2.x keeps `opencode auth login` keys) exists; CODEYE does not read it. credential.state opencode_login: agent.model.opencode_login is store or home, OpenCode keeps the key and CODEYE neither reads nor passes it (login says which; whether a login is stored and still valid shows only in `codeye model probe`). Never holds a key.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -997,7 +997,8 @@
                     "found",
                     "not_needed",
                     "missing",
-                    "not_configured"
+                    "not_configured",
+                    "opencode_login"
                   ]
                 },
                 "provider": {
@@ -1019,6 +1020,12 @@
                     "no_key",
                     "model_not_configured",
                     "model_unresolved"
+                  ]
+                },
+                "login": {
+                  "enum": [
+                    "store",
+                    "home"
                   ]
                 }
               },
@@ -1119,6 +1126,36 @@
                           "model_unresolved"
                         ]
                       }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "const": "opencode_login"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "login",
+                      "provider"
+                    ],
+                    "properties": {
+                      "login": true,
+                      "provider": true,
+                      "reason": false,
+                      "source": false
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "login": false
                     }
                   }
                 }

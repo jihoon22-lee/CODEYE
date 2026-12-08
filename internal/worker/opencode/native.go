@@ -99,6 +99,17 @@ func NativeSelection(path, override, credential string, offline bool, home strin
 }
 
 func nativeSelection(path, override, credential string, offline bool, home, expectedDigest string) (string, *executor.ModelProvider, error) {
+	return nativeSelectionIn(path, override, credential, offline, home, expectedDigest, false)
+}
+
+// NativeSelectionKeyless is NativeSelection for a model whose key OpenCode
+// keeps itself (a shared login): the provider carries no key and a key the
+// file names is not read.
+func NativeSelectionKeyless(path, override string, offline bool, home string) (string, *executor.ModelProvider, error) {
+	return nativeSelectionIn(path, override, "", offline, home, "", true)
+}
+
+func nativeSelectionIn(path, override, credential string, offline bool, home, expectedDigest string, keyInStore bool) (string, *executor.ModelProvider, error) {
 	cfg, err := readNativeConfig(path)
 	if err != nil {
 		return "", nil, err
@@ -110,7 +121,7 @@ func nativeSelection(path, override, credential string, offline bool, home, expe
 	if err != nil {
 		return "", nil, err
 	}
-	p, err := cfg.selectedProvider(provider, model, credential, offline, filepath.Dir(path), home)
+	p, err := cfg.selectedProvider(provider, model, credential, offline, filepath.Dir(path), home, keyInStore)
 	return name, p, err
 }
 
@@ -182,7 +193,7 @@ func PinNativeConfig(path, override, home string) (string, []string) {
 	return cfg.digest, paths
 }
 
-func (cfg nativeConfig) selectedProvider(id, model, credential string, offline bool, directory, home string) (*executor.ModelProvider, error) {
+func (cfg nativeConfig) selectedProvider(id, model, credential string, offline bool, directory, home string, keyInStore bool) (*executor.ModelProvider, error) {
 	e := cfg.entry(id, model)
 	if !e.ok {
 		return nil, errNativeProvider
@@ -190,7 +201,11 @@ func (cfg nativeConfig) selectedProvider(id, model, credential string, offline b
 	provider, options, selected := e.provider, e.options, e.selected
 	p := &executor.ModelProvider{ID: id, APIKey: options.APIKey, BaseURL: firstNativeSetting(options.BaseURL, selected.Provider.API, provider.API)}
 	packageName := firstNativeSetting(selected.Provider.Package, provider.Package, builtinNativePackage(id))
-	if credential != "" {
+	if keyInStore {
+		// OpenCode finds the key itself: one the file names is not read,
+		// sent or checked.
+		p.APIKey, p.KeyInStore = "", true
+	} else if credential != "" {
 		key, err := ReadCredential(credential, id)
 		if err != nil {
 			return nil, ErrCredentialUnavailable
@@ -231,7 +246,7 @@ func (cfg nativeConfig) selectedProvider(id, model, credential string, offline b
 	if offline && p.BaseURL == "" {
 		return nil, ErrNativeEndpoint
 	}
-	if p.APIKey == "" && id != "opencode" && p.BaseURL == "" {
+	if p.APIKey == "" && !keyInStore && id != "opencode" && p.BaseURL == "" {
 		return nil, ErrNativeKeyMissing
 	}
 	limits := map[string]int{}

@@ -250,6 +250,18 @@ type Model struct {
 	// CredentialFile is a CODEYE model credential or an OpenCode auth.json.
 	CredentialFile string `json:"credential_file,omitempty"`
 	RelayFile      string `json:"relay_file,omitempty"`
+	// OpenCodeLogin is how the calls reach the provider's credential:
+	// "managed" (also absent) injects the key CODEYE reads into an isolated
+	// OpenCode home, "store" shares only OpenCode's data directory (the
+	// login the service account kept there) and "home" runs in the service
+	// account's own OpenCode home with its configuration, plugins and MCP
+	// servers (docs/REVIEW.md#opencode-로그인-방식). Operator-owned: a repository
+	// cannot set it.
+	OpenCodeLogin string `json:"opencode_login,omitempty"`
+	// OpenCodeDataDir (store only) is the XDG data home whose opencode
+	// directory holds the login; absent: the service account's
+	// $XDG_DATA_HOME or ~/.local/share.
+	OpenCodeDataDir string `json:"opencode_data_dir,omitempty"`
 	// TimeoutSeconds bounds one model call (default 600, 1..1800).
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 	// ReviewMaxCalls is the model call ceiling per review attempt
@@ -816,6 +828,17 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		if m.RelayFile != "" && m.ConfigFile != "" {
 			return errors.New("agent.model.relay_file and agent.model.config_file are alternatives")
+		}
+		if !executor.ValidLogin(m.OpenCodeLogin) {
+			return errors.New("agent.model.opencode_login must be managed, store or home")
+		}
+		if m.OpenCodeLogin == executor.LoginStore || m.OpenCodeLogin == executor.LoginHome {
+			if m.CredentialFile != "" || m.RelayFile != "" {
+				return errors.New("agent.model.opencode_login store or home uses the login OpenCode keeps: it cannot be combined with credential_file or relay_file")
+			}
+		}
+		if m.OpenCodeDataDir != "" && (m.OpenCodeLogin != executor.LoginStore || !absClean(m.OpenCodeDataDir)) {
+			return errors.New("agent.model.opencode_data_dir must be an absolute, clean path and needs agent.model.opencode_login store")
 		}
 		if m.TimeoutSeconds < 0 || m.TimeoutSeconds > 1800 {
 			return errors.New("agent.model.timeout_seconds must be 1..1800 (0 = 600)")

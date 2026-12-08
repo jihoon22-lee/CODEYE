@@ -980,6 +980,25 @@ def check_doctor_operations(validator, example) -> None:
     bad = copy.deepcopy(example)
     bad["operations"]["opencode"]["credential"]["reason"] = "opencode_store_not_read"
     cases.append(("a found model key with a missing-key reason", bad))
+    # A shared OpenCode login (agent.model.opencode_login) is its own state: CODEYE
+    # never read the key, so it is neither found nor missing.
+    shared = copy.deepcopy(example)
+    shared["operations"]["opencode"]["credential"] = {"state": "opencode_login", "provider": "anthropic", "login": "store"}
+    validator.validate(shared)
+    shared["operations"]["opencode"]["credential"]["login"] = "home"
+    validator.validate(shared)
+    bad = copy.deepcopy(shared)
+    del bad["operations"]["opencode"]["credential"]["login"]
+    cases.append(("a shared login without its mode", bad))
+    bad = copy.deepcopy(shared)
+    bad["operations"]["opencode"]["credential"]["login"] = "managed"
+    cases.append(("a shared login named managed", bad))
+    bad = copy.deepcopy(shared)
+    bad["operations"]["opencode"]["credential"]["source"] = "opencode_auth"
+    cases.append(("a shared login with a key source", bad))
+    bad = copy.deepcopy(example)
+    bad["operations"]["opencode"]["credential"]["login"] = "store"
+    cases.append(("a found model key with a login mode", bad))
     bad = copy.deepcopy(example)
     bad["operations"]["opencode"]["copy"].update(status="unused")
     cases.append(("an unused copy without a reason", bad))

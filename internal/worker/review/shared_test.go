@@ -106,3 +106,23 @@ func TestExpansionScopeAndBounds(t *testing.T) {
 		t.Fatal(extra, lims)
 	}
 }
+
+// A call made with the account's own OpenCode login records the matching
+// limitation once, whatever its outcome: a run in which every call is refused
+// by the provider still says which login was used, and the refusal stays a
+// failed model_auth_failed, never a success.
+func TestSharedLoginIsRecordedWhateverTheOutcome(t *testing.T) {
+	for login, want := range map[string]string{executor.LoginStore: opencode.LimLoginStore, executor.LoginHome: opencode.LimLoginHome} {
+		refused := opencode.Reply{Login: login, Reason: opencode.ReasonAuthFailed}
+		lims := noteVersion(noteVersion(nil, refused), refused)
+		if len(lims) != 1 || lims[0] != want {
+			t.Fatalf("%s: %v", login, lims)
+		}
+		if got := failure(refused); got.Status != domain.TaskFailed || got.Reason != opencode.ReasonAuthFailed {
+			t.Fatalf("%s: %+v", login, got)
+		}
+	}
+	if lims := noteVersion(nil, opencode.Reply{}); len(lims) != 0 {
+		t.Fatal(lims)
+	}
+}
