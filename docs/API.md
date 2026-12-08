@@ -300,7 +300,7 @@
 - 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없다고 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증할 수 없으면 `unverifiable`(코드)로 보호를 유지하며, 그 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다. 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
 - run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다.
   - 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다.
-  - run 화면은 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 같은 규칙이다.
+  - run 화면이 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 이 필드도 관리자에게만 준다.
   - 운영자 CLI(`codeye run status`)와 관리자 전용 `GET /admin/retention`(`operator_recoveries_open`, 최근 20개의 `operator_recoveries`)은 늘 노드를 보인다.
   - 확인한 run이 없으면 필드가 없다.
 - 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)). 노드가 메시지를 받을 수 없을 때(은퇴한 에이전트 디렉터리, 철회된 노드)나 노드가 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다([운영](OPERATIONS.md#운영자-복구-확인)).
@@ -581,14 +581,12 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 **문서와 구현 대조.** 기존 미확인 계약의 판정이 바뀌면 비교에 `followup: true`와 새 근거를 싣는다.
 
 - 결론을 유지하며 추가로 읽은 구현은 `additional_observation`에 둔다.
-- `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다.
+- `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다([연결된 근거 예시](../examples/review/investigate-workflow-reading.json)).
 - 테스트 실행 여부는 `coverage.test_status`에서 확인한다.
 - 조사 범위를 벗어나 생략한 항목은 `gaps[]`의 `document_scope_items_omitted`에 기록한다.
 - 형식 복구 뒤에도 검사를 통과하지 못해 뺀 대조는 `gaps[]`의 `contract_comparison_omitted`에 기록하고 그 계약은 미확인으로 둔다.
 - 형식 복구 뒤 뺀 다른 모델 출력 항목도 그 절의 `gaps[]`에 남는다(`document_items_omitted`, `environment_notes_omitted`, `review_candidate_omitted`, `interpretation_items_omitted`).
 - 일부 후보만 판정한 검증은 `coverage.ai_review`의 task 결과 `accepted_incomplete`와 한계 `review_verification_incomplete`로 보인다([AI 검토 상태](REPORT.md#ai-검토-상태)).
-
-[연결된 근거 예시](../examples/review/investigate-workflow-reading.json)
 
 **발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다. 도구 진단 문맥은 최대 9줄, 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트, 생성기 18의 문서 인용은 최대 40줄·2,000바이트다. 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`(`excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`)를 싣는다. `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
 

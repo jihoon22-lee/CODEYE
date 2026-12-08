@@ -112,7 +112,7 @@
 
 - 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
 - 패키지 관리자 `agent.tools.npm`·`pnpm`·`yarn`·`uv`·`python`은 같은 이름의 플래그다.
-- 저장소 코드 실행은 `codeye up`의 에이전트에서 프로젝트별 선택이다(관리자가 아닌 사람이 시작한 run은 관리자 스위치 안에서)(`source_roots[].repository_code`는 쓰이지 않는다, A40)([예시](../examples/config.json)).
+- 저장소 코드 실행은 `codeye up`의 에이전트에서 프로젝트별 선택이다(관리자가 아닌 사람이 시작한 run은 관리자 스위치 안에서). `source_roots[].repository_code`는 쓰이지 않는다(결정 A40). [예시](../examples/config.json)
 - `agent.tools`에 모르는 이름이 있으면 설정 오류다.
 
 ### 도구 찾기
@@ -519,9 +519,8 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
 
-- C/C++ [compile DB 생성](#compile-db-생성) 작업과 기존 테스트 실행은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
+- C/C++ [compile DB 생성](#compile-db-생성) 작업과 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
 - 저장소 ESLint 설정 실행과 CMake 밖의 build 설명(Meson, autotools `configure`, `bear`로 감싼 make)으로 compile DB를 만드는 일은 후속 작업이다.
-- [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### 범위에 없는 생태계와 팩 공백
 
@@ -628,7 +627,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 5. manifest와 맞고 억제되지 않은 비지표 관찰은 **검토 전 도구 finding**이 된다.
    - severity는 [기본 심각도](#기본-심각도) 표가 정한다.
      - builder `22`부터 적용한다. 그 전 보고서는 모두 `low`다.
-     - 시험·예제 등 배포 코드가 아닌 경로의 진단은 builder `23`부터 [경로 규칙](#기본-심각도)으로 낮춘다.
+     - 시험·예제 등 배포 코드가 아닌 경로의 진단은 builder `23`부터 [경로 규칙](#기본-심각도)(23은 `paths.1`, 24부터 `paths.2`)으로 낮춘다.
    - validation은 `unreviewed`, disposition은 `open`이며 검토 없이는 actionable이 아니다.
    - 문구는 도구 이름이나 코드를 담지 않는 고정 템플릿이다. 심각도 사유도 표가 정한 고정 문장이다.
    - 억제된 관찰과 지표 관찰은 보고서 관찰로만 남고, 그것을 인용하는 finding은 보고서 검증이 거부한다.
@@ -748,7 +747,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 명령·SQL·경로·코드 평가·역직렬화·HTML 출력은 요청 바이트가 명령·질의·파일 이름·코드·페이지가 되므로 `injection` 계열이다.
   - 같은 구성을 보고하는 bandit(셸·SQL·Markup), SpotBugs(SQL·경로·서블릿 XSS), clang-tidy(`bugprone-command-processor`), ESLint(eval 계열)와 같은 계열이다.
   - 그래서 같은 줄의 두 보고는 한 분류 묶음이 된다.
-- SSRF는 요청이 나가는 요청의 대상을 고르게 한다.
+- SSRF는 요청 입력이 서버가 보내는 요청의 대상을 고르게 한다.
   - 무엇이 드러나는지는 서버가 닿을 수 있는 곳에 달려 있어 `security_weakness` 계열이다.
   - 다른 도구 보고와 합치지 않는다.
 - **기본 심각도는 상한으로 낮춘다.** `injection` 규칙은 medium, SSRF는 low다.
@@ -951,7 +950,6 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
   - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
     - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.
-    - 이전에는 하위 설치 루트 모듈이 상위 루트의 설치 트리 때문에 `node_modules_outside_snapshot`으로 건너뛰어졌다.
   - 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다.
   - gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
 - **사유.**
@@ -1090,7 +1088,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ## Go 팩
 
-go vet은 기준 정적 분석기, Staticcheck는 심화 분석기, gofmt는 파일 형식 검사기다. 기존 Go 테스트 실행은 `with-tests`에서 별도로 수행한다. [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+go vet은 기준 정적 분석기, Staticcheck는 심화 분석기, gofmt는 파일 형식 검사기다. 기존 Go 테스트 실행은 `with-tests`에서 별도로 수행한다([기존 테스트 실행](EXECUTION.md#기존-테스트-실행)).
 
 - go vet과 Staticcheck는 테스트 파일을 포함한 패키지를 읽고 타입 검사한다. `-vettool`·`-toolexec`·`-exec`와 `go generate`는 사용하지 않는다.
 - `CGO_ENABLED=0`이므로 cgo 파일을 빌드하지 않고 C 컴파일러·`#cgo`·pkg-config를 호출하지 않는다.
@@ -1131,7 +1129,7 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 
 ### Go 빌드 캐시
 
-go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다. 예전에는 task마다 빈 `GOCACHE`와 `STATICCHECK_CACHE`를 scratch에 만들었으므로 셋이 표준 라이브러리, 의존 모듈, 프로젝트 패키지를 각자 처음부터 컴파일했다. 이제 attempt의 첫 Go 분석기 task가 캐시를 찾을 때 워커가 한 번 정하고 세 도구가 함께 쓴다.
+go vet·Staticcheck·errcheck는 모두 같은 패키지를 타입 검사한다. 그래서 attempt의 첫 Go 분석기 task가 캐시를 찾을 때 워커가 `GOCACHE`와 `STATICCHECK_CACHE`를 한 번 정하고 세 도구가 함께 쓴다. 공유 캐시가 없으면 task마다 빈 캐시를 scratch에 만들어 각자 처음부터 컴파일한다.
 
 Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attempt)는 프로젝트 캐시를 만들지도, 사용 시각을 바꾸지도, 정리하지도 않는다.
 
@@ -2136,7 +2134,6 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
   - 패키지는 `-mod=readonly`로 읽는다.
     - 모듈에 `vendor/modules.txt`가 있으면 go vet·Staticcheck(go 명령의 기본)처럼 `-mod=vendor`로 vendor 디렉터리에서 읽고 `vendor_directory_used`를 남긴다.
     - 선택(`rule_pack.selection`)이 실제 플래그다.
-    - 이전에는 vendor를 쓰는 모듈에서도 `-mod=readonly`가 오프라인 proxy에 모듈을 물어 `errcheck_packages_unavailable`로 실패했다.
   - 받기를 끈 노드의 캐시에 모듈이 없으면 `go_modules_not_cached`(unsupported)이고 조건은 [받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)과 같다.
   - 그 밖의 패키지 적재 실패는 `errcheck_packages_unavailable`(failed)·`go_packages_unavailable`(unsupported)이다.
 - **Rust rustdoc.** 저장소 코드 실행을 허용한 노드에서 `cargo doc --offline --locked --workspace --no-deps`로 현재 빌드 구성의 문서 참조를 확인한다.
@@ -2356,7 +2353,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - gitleaks 기본 allowlist에 걸린 텍스트 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, svg 등)은 읽음 검사가 다른 이름으로 선별만 한다. 보고가 있으면 모델 입력에서 빼지만 발견으로 내지 않고, 보고서에는 수로만 보인다(경로·규칙 ID는 아직 보이지 않는다). checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다. 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다. `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
 - `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다(검토 기록 한계 `files_not_secret_scanned_withheld`).
   - 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다.
-  - 이런 파일에서 탐지된 것은 없으므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`, PR 지운 줄의 이유는 `not_secret_scanned`다.
+  - 이런 파일은 탐지된 파일이 아니라 읽지 않은 파일이므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`, PR 지운 줄의 이유는 `not_secret_scanned`다.
   - 뺀 파일에서 끌어낸 사실(환경 문서의 요구 문자열 등)은 모델 입력에 남을 수 있다.
   - 읽음 표지가 없는 이전 envelope는 탐지 파일만 뺀다.
   - 직접 읽기 도구의 거절 `secret_withheld`와 단서의 `lead_secret_withheld`는 "비밀정보 검사로 제외"라는 뜻이라 탐지 파일과 읽지 않은 파일 두 경우에 함께 쓴다.
