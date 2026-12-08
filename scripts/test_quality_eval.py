@@ -421,10 +421,34 @@ class DirectModelRunTests(unittest.TestCase):
                 self.pilot.direct_model(env)
             self.assertIn("bills" if provider != "codeye-gateway" else "relay", str(stop.exception))
 
-    def test_direct_reading_points_to_the_self_served_relay(self):
+    def test_direct_reading_is_accepted_for_a_configuration_file(self):
+        # The product allows direct reading of a model chosen from an OpenCode configuration file
+        # (roles.go exploreSettingsError), so the run gives the same arguments with it on.
+        run = self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ("investigate", "verify"))
+        self.assertEqual(run["model_args"], ["--model", "local/Local LLM", "--model-config-file", self.config])
+        self.assertEqual(run["recorded_args"], ["--model", "local/Local LLM", "--model-config-file"])
+
+    def test_direct_reading_arguments_are_the_relay_modes(self):
+        # One code path: the switch and the budget become agent arguments through the function the
+        # relay mode uses, from the same environment variables.
+        import quality_eval
+        environ = {"CODEYE_PILOT_MODEL_EXPLORE": "1", "CODEYE_PILOT_MODEL_EXPLORE_BUDGET": '{"tool_calls": 12}'}
+        budget, timeout = self.pilot.pilot_settings(environ)
+        self.assertEqual(quality_eval.exploring_roles(budget), ("investigate", "verify"))
+        args = quality_eval.agent_setting_args(budget, timeout)
+        self.assertIn("--model-explore", args)
+        self.assertIn("--model-explore-budget", args)
+        self.assertEqual(json.loads(args[args.index("--model-explore-budget") + 1])["tool_calls"], 12)
+        explorers = quality_eval.exploring_roles(budget)
+        self.assertEqual(self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), explorers)["model"],
+                         "local/Local LLM")
+
+    def test_direct_reading_with_a_credential_file_names_the_product_rule(self):
         with self.assertRaises(SystemExit) as stop:
-            self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ("investigate",))
-        self.assertIn("--served-model", str(stop.exception))
+            self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential), ("investigate",))
+        self.assertIn("exploreSettingsError", str(stop.exception))
+        self.assertIn("OpenAI or Anthropic credential", str(stop.exception))
+        self.assertIn("CODEYE_PILOT_DIRECT_CONFIG_FILE", str(stop.exception))
 
     def test_refusals(self):
         for name, env, explorers in (
@@ -432,7 +456,12 @@ class DirectModelRunTests(unittest.TestCase):
             ("both files", self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential, CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ()),
             ("relay", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_RELAY_FILE="/r"), ()),
             ("ledger", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_LEDGER="/l"), ()),
-            ("direct reading", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), ("investigate",)),
+            ("direct reading with a credential file", self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential), ("investigate",)),
+            ("direct reading, relative configuration file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE="opencode.json"), ("investigate",)),
+            ("direct reading with the relay's provider", {"CODEYE_PILOT_DIRECT_MODEL": "codeye-gateway/m", "CODEYE_PILOT_DIRECT_UNMETERED": "codeye-gateway",
+                                                          "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ("investigate",)),
+            ("direct reading without the declaration", {"CODEYE_PILOT_DIRECT_MODEL": "local/Local LLM", "CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ("investigate",)),
+            ("direct reading with a relay", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config, CODEYE_PILOT_RELAY_FILE="/r"), ("investigate",)),
             ("relative file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE="opencode.json"), ()),
             ("missing file", self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config + ".none"), ()),
             ("file without model", {"CODEYE_PILOT_DIRECT_CONFIG_FILE": self.config}, ()),
@@ -444,6 +473,90 @@ class DirectModelRunTests(unittest.TestCase):
         ):
             with self.subTest(name), self.assertRaises(SystemExit):
                 self.pilot.direct_model(env, explorers)
+
+
+class DirectReadingProofTests(unittest.TestCase):
+    """regression_pilot.direct_reading_proof: what a direct model run's reports show of direct reading."""
+
+    def setUp(self):
+        import regression_pilot
+        self.pilot = regression_pilot
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.out = Path(self.dir.name)
+        self.rows = []
+
+    def report(self, case, calls, served=0):
+        """A report of case with calls, each (role, turns, tool_calls) of a sent call, and served reads."""
+        review_calls = [{"role": role, "request_sha256": "a" * 64, "outcome": "accepted",
+                         **({"turns": turns} if turns else {}), **({"tool_calls": used} if used else {})}
+                        for role, turns, used in calls]
+        body = {"coverage": {"review_calls": review_calls}}
+        if any(t for _, t, _ in calls):
+            body["code_review"] = {"exploration": {"roles": [{"role": "investigate", "calls": 1, "reads_served": served}]}}
+        (self.out / (case + ".json")).write_text(json.dumps(body))
+        self.rows.append({"case": case})
+
+    def proof(self, explorers=("investigate", "verify")):
+        return self.pilot.direct_reading_proof(self.rows, self.out, explorers)
+
+    def test_every_direct_reading_call_used_tools(self):
+        self.report("Q01-before", [("investigate", 3, 2), ("verify", 2, 1)], served=3)
+        self.report("Q02-after", [("investigate", 2, 4)], served=2)
+        proof = self.proof()
+        self.assertEqual(proof["verdict"], "verified")
+        self.assertEqual({k: proof[k] for k in ("exploring_role_calls", "direct_reading_calls", "calls_with_tool_calls", "tool_calls", "reads_served")},
+                         {"exploring_role_calls": 3, "direct_reading_calls": 3, "calls_with_tool_calls": 3, "tool_calls": 7, "reads_served": 5})
+        self.assertEqual(proof["roles"]["verify"]["tool_calls"], 1)
+        self.assertIn("verified", self.pilot.direct_reading_line(proof))
+        self.assertNotIn("(", self.pilot.direct_reading_line(proof))
+
+    def test_some_calls_used_no_tool(self):
+        self.report("Q01-before", [("investigate", 3, 2), ("investigate", 1, 0)], served=1)
+        proof = self.proof()
+        self.assertEqual(proof["verdict"], "partial")
+        self.assertEqual((proof["direct_reading_calls"], proof["calls_with_tool_calls"], proof["tool_calls"]), (2, 1, 2))
+        self.assertIn("in part", self.pilot.direct_reading_line(proof))
+
+    def test_no_call_used_a_tool_is_not_verified(self):
+        self.report("Q01-before", [("investigate", 1, 0), ("verify", 1, 0)], served=0)
+        proof = self.proof()
+        self.assertEqual(proof["verdict"], "no_tool_calls")
+        self.assertEqual((proof["direct_reading_calls"], proof["calls_with_tool_calls"], proof["tool_calls"], proof["reads_served"]), (2, 0, 0, 0))
+        self.assertIn("did not read directly", self.pilot.direct_reading_line(proof))
+
+    def test_tools_without_a_served_read_are_not_verified(self):
+        self.report("Q01-before", [("investigate", 2, 2)], served=0)
+        self.assertEqual(self.proof()["verdict"], "no_reads_served")
+
+    def test_no_exploring_call_at_all(self):
+        # Calls of the exploring roles without turns and calls of other roles are no direct reading;
+        # a report may have no call at all, and a run no report.
+        self.report("Q01-before", [("investigate", 0, 0), ("verify", 0, 0), ("leads", 2, 3)])
+        self.report("Q02-after", [])
+        proof = self.proof()
+        self.assertEqual(proof["verdict"], "no_exploring_calls")
+        self.assertEqual((proof["exploring_role_calls"], proof["direct_reading_calls"], proof["tool_calls"]), (2, 0, 0))
+        self.assertEqual(self.pilot.direct_reading_proof([], self.out, ("investigate",))["verdict"], "no_exploring_calls")
+
+    def test_unsent_calls_purpose_exchanges_and_other_roles_are_not_counted(self):
+        calls = [{"role": "investigate", "turns": 2, "tool_calls": 2, "request_sha256": "b" * 64},
+                 {"role": "investigate", "turns": 2, "tool_calls": 5},
+                 {"role": "investigate", "request_sha256": "b" * 64, "purpose": "contract_comparisons"},
+                 {"role": "verify", "turns": 4, "tool_calls": 9, "request_sha256": "b" * 64}]
+        (self.out / "Q01-before.json").write_text(json.dumps({"coverage": {"review_calls": calls}, "code_review": {"exploration": {
+            "roles": [{"role": "investigate", "reads_served": 1}, {"role": "verify", "reads_served": 7}]}}}))
+        self.rows.append({"case": "Q01-before"})
+        proof = self.proof(("investigate",))
+        self.assertEqual((proof["exploring_role_calls"], proof["direct_reading_calls"], proof["tool_calls"], proof["reads_served"]), (1, 1, 2, 1))
+        self.assertEqual(list(proof["roles"]), ["investigate"])
+
+    def test_a_missing_report_file_is_skipped(self):
+        self.rows.append({"case": "git"})
+        self.assertEqual(self.proof()["verdict"], "no_exploring_calls")
+
+    def test_the_verdicts_are_all_described(self):
+        self.assertEqual(set(self.pilot.DIRECT_READING_VERDICTS), {"verified", "partial", "no_reads_served", "no_tool_calls", "no_exploring_calls"})
 
 
 class RegressionPilotCoverageTests(unittest.TestCase):
