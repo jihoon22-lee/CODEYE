@@ -676,7 +676,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 		}
 		text := s.instructions(contract)
 		if repair != nil {
-			text += s.verifyRepairText()
+			text += withEnvelopeRepair(s.verifyRepairText(), repair.OutputErrors)
 		}
 		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
 			Explore: s.exploreRequest()}
@@ -740,7 +740,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 			want[p.ID] = true
 		}
 		notJSON := reply.Reason != ""
-		items, raws, outputErrs := map[string]verifyItem{}, map[string]json.RawMessage{}, []string{"output_not_json"}
+		items, raws, outputErrs := map[string]verifyItem{}, map[string]json.RawMessage{}, []string{notJSONCode(reply)}
 		if !notJSON {
 			// The repair's answer is the last chance of its candidates.
 			items, raws, outputErrs = parseVerificationItems(reply.Output, want, cite, observationIDs, s.limit().listText, repaired, hints)

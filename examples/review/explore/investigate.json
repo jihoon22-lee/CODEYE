@@ -142,8 +142,8 @@
         "languages/javascript.md",
         "pack.yaml"
       ],
-      "request_sha256": "1d879eb568b01ae923fb76221a87b52fd2a417f5180175d8de42ef31ae2473d4",
-      "request_bytes": 27087,
+      "request_sha256": "327ec4bc9216cd39cd5db295b3b2b2f1f1e183deba98952072b90295d75a7370",
+      "request_bytes": 27154,
       "usage": {
         "input": 10,
         "output": 10

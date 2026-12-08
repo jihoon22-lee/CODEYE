@@ -1329,6 +1329,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 직접 읽기와 역할별 effort는 기본값에서 모두 꺼져 있다.
   - 봉인한 보류 분할로 한 번 비교했을 때 사전에 정한 규칙으로 역할별 effort도, effort와 직접 읽기도 기본 동작보다 낫다고 보이지 않았다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)).
 
+직접 읽는 호출의 메시지 끝 문장은 마지막 메시지가 `workspace_proof`와 `result`를 모두 가진 JSON 객체 하나여야 한다고 쓴다. 읽지 않는 호출의 메시지는 바뀌지 않는다([결정 A127](DECISIONS.md)).
+
 [도구 서버](../internal/worker/explore/server.go) · [스냅샷 관문](../internal/worker/review/explore.go) · [지침](../prompts/review/exploration.md)
 
 ### 설정
@@ -1802,6 +1804,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 끝 닫는 괄호를 바꿨으면 버리는 글에 `{ } [ ]`가 하나도 없어야 한다.
     - 계산은 응답 크기에 선형이다.
   - 읽은 결과는 정규 JSON 검사와 위의 뒤 검사를 같은 규칙으로 거친다. 크기 한도는 원문에 적용한다. 출력 한도에서 잘린 호출은 이 읽기에 이르지 않는다.
+  - **포장 없는 결과.** 응답이 JSON 객체 하나인데 `workspace_proof`도 `result`도 없으면(요청한 결과 객체만 돌려준 답) 거부하되 코드는 `output_envelope_missing`이다([결정 A127](DECISIONS.md)). 확인값을 채우거나 결과를 포장 없이 받지 않는다. 둘 중 하나라도 있는 답의 틀림은 이전 그대로다(확인값이 다르면 `workspace_unreachable`, 그 밖은 `output_not_json`).
   - 응답 앞의 글, 블록 둘, 첫 객체 뒤의 둘째 객체(추론 끝 표지 뒤의 둘째 답 포함), 다른 언어 표지, 닫히지 않은 펜스, 맨 JSON 안의 펜스 줄, 문자열 안에서 끝난 답, 본문 중간의 오류는 그대로 JSON이 아니어서 `output_not_json`이다.
   - 복구한 응답의 호출은 `accepted`이고 `output_errors`에 위 코드를 남긴다. 기록에는 `review_output_degraded`가 남고 보고서는 그 한계와 복구한 호출 수를 보인다. 버린 글과 바꾼 괄호는 저장하지 않으며 프롬프트·로그·보고서에 가지 않는다. 이 코드는 오류가 아니므로 복구 요청에 싣지 않고 거부된 호출에는 붙지 않는다. 받아들인 문서 경로 선택 호출도 이 코드를 가질 수 있어 기록 검증은 그 호출의 `output_errors`로 복구 코드만 받는다. 연결 확인(`codeye model probe`)도 같은 읽기를 쓰므로 복구한 답은 확인을 통과하고, 글 출력은 복구 코드를 적은 `note` 줄을 하나 더 찍는다(`--json`과 저장하는 확인 기록은 그대로다).
 - 그 호출에 준 근거·관찰 ID만 인용할 수 있다. 오류 코드: `evidence_id_unknown`, `evidence_id_duplicate`, `evidence_kind_invalid`, `evidence_missing`, `evidence_list_too_long`, `observation_id_unknown`, `evidence_not_at_observation`, `code_evidence_missing`.
@@ -1834,6 +1837,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 코드 | 분류 | 복구 뒤 처리 |
 |---|---|---|
 | `output_not_json` | 무결성 | 재시도 한 번(복구 기회를 쓰지 않음). 두 번째도 JSON이 아니면 앞서 받아 둔 형식 오류 응답을 정리하거나 역할 실패 |
+| `output_envelope_missing` | 무결성 | `output_not_json`과 같은 재시도 한 번. 재시도 요청이 포장이 빠졌다고 지목하고 같은 결과를 `result`에 넣어 `identity.txt`의 값을 `workspace_proof`에 적도록 요구한다 |
 | `output_schema_invalid` | 무결성 | 응답 거부. 복구 뒤에도 남으면 역할 실패 |
 | `item_schema_invalid` | 무결성 | 응답 거부. 복구 뒤에도 남으면 역할 실패(verify는 그 후보 격리) |
 | `no_items` | 무결성 | 응답 거부(environment·interpret는 항목이 하나 이상이어야 한다). 복구 뒤 모든 항목을 빼서 비어도 같다 |
@@ -1948,7 +1952,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 모든 역할에 적용한다. 단계당 호출은 최대 3회(`record.RoleMaxCalls = 3`)이고 문서 계약 후속 검토는 최대 2회다. 각 호출은 attempt의 남은 예산을 확인한다.
 
 1. **형식 복구.** 출력이 JSON이지만 계약·근거 검사에서 거부되면, 고정 오류 코드와 거부된 항목(`repair.items`: 목록, 1부터 세는 번호, 필드, 인용 오류이면 그 발췌 ID, 코드)을 담은 복구 요청을 한 번 보낸다. 요청 크기를 넘으면 항목은 들어가는 만큼만 싣는다. verify는 거부된 후보와 그 오류(`issues`: 필드, 인용 오류이면 그 발췌 ID, 코드), 범위 없이 인용할 수 있는 근거 ID(`accepted_evidence_ids`), 범위를 붙여야만 인용할 수 있는 발췌(`range_required_evidence`)를 다시 보낸다. 모델 서술은 어느 쪽에도 넣지 않는다. 복구 뒤에도 남은 형식 오류는 [출력 오류 분류](#출력-오류-분류)대로 정리한다.
-2. **JSON이 아닌 응답의 재시도.** JSON이 아닌 응답은 항목에 대해 아무 정보도 주지 않는다. 코드 펜스 하나로 감싼 완전한 JSON과, 답 뒤의 글이나 끝 닫는 괄호의 틀림만 있는 응답은 JSON이 아닌 응답이 아니다([출력 검사](#출력-검사)). 형식 복구 기회를 쓰지 않고 한 번 더 요청한다. 재시도 요청은 같은 입력에 복구 규칙과 오류 코드 `output_not_json`을 담은 `repair` 블록을 붙인다. 앞서 복구 요청이 있었으면 그 오류 코드(verify는 후보별 오류)를 유지하고 `output_not_json`을 더한다.
+2. **JSON이 아닌 응답의 재시도.** JSON이 아닌 응답은 항목에 대해 아무 정보도 주지 않는다. 코드 펜스 하나로 감싼 완전한 JSON과, 답 뒤의 글이나 끝 닫는 괄호의 틀림만 있는 응답은 JSON이 아닌 응답이 아니다([출력 검사](#출력-검사)). 형식 복구 기회를 쓰지 않고 한 번 더 요청한다. 재시도 요청은 같은 입력에 복구 규칙과 오류 코드 `output_not_json`을 담은 `repair` 블록을 붙인다. 앞서 복구 요청이 있었으면 그 오류 코드(verify는 후보별 오류)를 유지하고 `output_not_json`을 더한다. 응답이 포장 없는 결과 객체였으면 `output_not_json` 대신 `output_envelope_missing`을 쓰고, 재시도 요청의 지침 끝에 포장이 빠졌다는 것과 고치는 방법을 한 문장으로 덧붙인다. 다른 복구 요청의 문구는 그대로다.
 3. **작업공간 확인값 불일치.** 완료 이벤트까지 검사한 모델 응답이 첨부의 확인값 검사를 통과하지 못하면 응답 전체를 버린다. 정리가 확인되고 단계와 attempt에 호출이 남아 있을 때 같은 요청을 새 디렉터리와 새 확인값으로 단계당 한 번 다시 보낸다. 기존 형식 복구가 있었다면 그 요청을 그대로 보낸다. 취소되거나 디렉터리·marker 쓰기, 공급자 호출 또는 정리에 실패하면 이 재시도를 하지 않는다. 원래 호출의 `workspace_unreachable` 사유와 제공된 사용량은 기록한다.
 4. **끝.** JSON이 아닌 응답이나 형식 거부가 각각 두 번 발생하거나 호출 상한에 닿으면 다시 보내지 않는다. 그때나 뒤 호출이 실패했을 때 형식 오류만 있던 마지막 응답이 있으면 정리해 받는다(취소 제외). 미수락 응답은 저장하지 않는다. 탐색 사실과 도구 관찰은 남는다.
 5. **관찰 ID만 틀린 verify 항목.** 항목의 오류가 `evidence_id_unknown` 하나뿐이고 범위 밖 ID가 모두 그 요청에 플랫폼이 넣은 관찰 ID일 때만, 그 ID를 빼고 같은 검사를 다시 한다. 통과하면 받아들이고 그 호출의 `output_errors`에 `evidence_id_dropped`를 남긴다. 게시되는 판정은 범위 안의 근거만 인용한다.

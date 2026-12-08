@@ -6,7 +6,7 @@
   {"example": "documents-workflow.json", "call": 0, "request_sha256": "389dec97d497c01bd960e90fcfb8cc8be0bcb35e0c28815115656425f614c3c2", "request_bytes": 15844},
   {"example": "documents.json", "call": 0, "request_sha256": "64a34438e7b3d39b146b487a121d67f7af2decbaf140d894db0834ae4b21cac6", "request_bytes": 18939},
   {"example": "environment.json", "call": 0, "request_sha256": "8aeda69fa8871e7e12dfb0cdef17af1fc4dc4950cd041767a7b706cad2e2e082", "request_bytes": 11329},
-  {"example": "explore/investigate.json", "call": 0, "request_sha256": "1d879eb568b01ae923fb76221a87b52fd2a417f5180175d8de42ef31ae2473d4", "request_bytes": 27087},
+  {"example": "explore/investigate.json", "call": 0, "request_sha256": "327ec4bc9216cd39cd5db295b3b2b2f1f1e183deba98952072b90295d75a7370", "request_bytes": 27154},
   {"example": "interpret.json", "call": 0, "request_sha256": "db0a599aa38dee82245bcdefd7ed15420106aead40298963306a754aaef0353e", "request_bytes": 12139},
   {"example": "investigate-probe.json", "call": 0, "request_sha256": "9acf7e1cbf7c208e9240a0bd2469ab367f8096cd082d1974fc5dd8abcee7123c", "request_bytes": 20586},
   {"example": "investigate-workflow-reading.json", "call": 0, "request_sha256": "799741091538517d77bbef22a1acadf1e7ca1115a11ae72f0836358e3d71b7ba", "request_bytes": 19442},

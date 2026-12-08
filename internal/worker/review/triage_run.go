@@ -536,7 +536,7 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 		}
 		text := instructions
 		if repair != nil {
-			text += s.repairRules() + triageRepairRules
+			text += withEnvelopeRepair(s.repairRules()+triageRepairRules, repair.OutputErrors)
 		}
 		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: body, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir}}
 		size := len(opencode.Prompt(q))
@@ -580,7 +580,7 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 			break
 		}
 		if reply.Reason != "" {
-			call.Outcome, call.OutputErrors = callRejected, []string{"output_not_json"}
+			call.Outcome, call.OutputErrors = callRejected, []string{notJSONCode(reply)}
 			s.rec.Calls = append(s.rec.Calls, call)
 			// An output that is not JSON is most often an answer the output
 			// token limit cut: each retry, within the role's calls, asks for
@@ -603,7 +603,7 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 				}
 				repair.Groups = slices.Clone(repair.Groups[:keep])
 			}
-			repair.OutputErrors = addLim(append([]string{}, repair.OutputErrors...), "output_not_json")
+			repair.OutputErrors = addLim(append([]string{}, repair.OutputErrors...), notJSONCode(reply))
 			continue
 		}
 		final := repaired || attempt == record.RoleMaxCalls
