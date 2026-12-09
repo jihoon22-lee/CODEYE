@@ -33,7 +33,7 @@ var jobFields = map[string]string{
 	"Profile":                "kept",
 	"Scope":                  "kept",
 	"Resources":              "the claim's reservation, not a result",
-	"Source":                 "kept, except its protected directories (a guard that refuses a folder, not a result)",
+	"Source":                 "kept, except its protected directories (a guard that refuses a folder, not a result) and its credential kind and file (a token decides access, not results)",
 	"Snapshot":               "a pinned rerun is never skipped",
 	"RunVersion":             "per claim",
 	"PullRequest":            "kept",
@@ -52,6 +52,7 @@ func jobInputs(job *workerproto.Job) workerproto.Job {
 	j := *job
 	j.Header, j.Attempt, j.Resources, j.Snapshot, j.RunVersion = workerproto.Header{}, workerproto.AttemptRef{}, nil, nil, 0
 	j.Source.ProtectedDirs = nil
+	j.Source.CredentialKind, j.Source.CredentialFile = "", ""
 	j.ProjectID, j.GoBuildCacheRefused = "", ""
 	if len(j.Scope) == 0 {
 		j.Scope = json.RawMessage("null")

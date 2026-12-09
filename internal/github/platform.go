@@ -31,6 +31,12 @@ func PlatformCredentialFile(stateDir string) string {
 type PlatformCredentials map[string]Credential
 
 func ReadPlatformCredentials(path string) (PlatformCredentials, error) {
+	return readCredentialFile(path, "platform GitHub")
+}
+
+// readCredentialFile reads a host -> Credential file (the platform file or
+// a user's personal token file); nil without a file.
+func readCredentialFile(path, what string) (PlatformCredentials, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -49,11 +55,11 @@ func ReadPlatformCredentials(path string) (PlatformCredentials, error) {
 	}
 	var creds PlatformCredentials
 	if len(raw) > maxSize || json.Unmarshal(raw, &creds) != nil {
-		return nil, errors.New("the platform GitHub credential file does not decode")
+		return nil, errors.New("the " + what + " credential file does not decode")
 	}
 	for host, cred := range creds {
 		if domain.ValidateHost(host) != nil || host != strings.ToLower(host) || cred.Host != host || cred.SchemaVersion != CredentialSchema || !ValidToken(cred.Token) {
-			return nil, errors.New("the platform GitHub credential file contains an invalid host or token")
+			return nil, errors.New("the " + what + " credential file contains an invalid host or token")
 		}
 	}
 	return creds, nil
@@ -134,6 +140,38 @@ type Platform struct {
 	Hosts          []string
 	// PublicAPI allows the public API fixture in tests.
 	PublicAPI string
+	// UserCredentialDir holds the users' personal token files ("" when the
+	// service has no state directory: no personal token can be read).
+	UserCredentialDir string
+}
+
+// PersonalClient returns a client for host that authenticates with user's
+// personal token, and the account recorded with it. A token that cannot be
+// read is ErrPersonalTokenUnavailable; a host that is not allowed or has no
+// usable API address is ErrNotGitHubProject. It never returns a client with
+// another credential.
+func (p Platform) PersonalClient(user, host, apiURL string) (*Client, string, error) {
+	if !HostAllowed(host, p.Offline, p.Hosts) {
+		return nil, "", ErrNotGitHubProject
+	}
+	base, err := ProviderAPI(host, apiURL)
+	if err != nil {
+		return nil, "", ErrNotGitHubProject
+	}
+	if host == Host && p.PublicAPI != "" && apiURL == "" {
+		base = p.PublicAPI
+	}
+	path := UserCredentialFile(p.UserCredentialDir, user)
+	token, err := UserHostToken(path, host)
+	if err != nil {
+		return nil, "", err
+	}
+	creds, _ := ReadUserCredentials(path)
+	client, err := NewWithCA(base, token, p.CABundle)
+	if err != nil {
+		return nil, "", err
+	}
+	return client, creds[host].Login, nil
 }
 
 // Client returns nil for an unavailable or incorrectly configured host.

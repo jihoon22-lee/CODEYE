@@ -141,6 +141,9 @@ func (ag *Agent) capabilities() []string {
 	}
 	if ag.cfg.ControllerSources {
 		set[nodeproto.ControllerSourcesCapability] = true
+		if ag.cfg.GitUserCredentialDir != "" && ag.cfg.GitExecutable != "" {
+			set[nodeproto.UserGitCredentialsCapability] = true
+		}
 	}
 	if ag.cfg.GitExecutable != "" {
 		for _, h := range ag.cfg.GitHosts {

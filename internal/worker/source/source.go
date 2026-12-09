@@ -34,6 +34,11 @@ var (
 	// credentials (a private or nonexistent repository). It also matches
 	// ErrUnavailable.
 	ErrAuthRequired = errors.New("source_auth_required")
+	// ErrAuthRefused: the Git host asked for authentication (HTTP 401):
+	// no credential was sent, or the one sent was refused. It also matches
+	// ErrAuthRequired and ErrUnavailable. A repository the credential's
+	// account cannot see (not found, 403) is ErrAuthRequired only.
+	ErrAuthRefused = errors.New("source_auth_refused")
 	// ErrHoldsProtected: the project folder contains, or lies inside, a
 	// directory the node keeps private (the service: CODEYE's state and
 	// backup directories).

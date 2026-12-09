@@ -272,7 +272,18 @@ type JobSource struct {
 	// one of these is refused before acquisition (the service: the state
 	// and backup directories).
 	ProtectedDirs []string `json:"protected_dirs,omitempty"`
+	// CredentialKind "personal": this fetch must use the project owner's
+	// personal token (A128) from CredentialFile, the owner's token file on
+	// the service machine, and nothing else. CredentialFile is "" when this
+	// agent cannot read personal tokens; the fetch then fails with
+	// personal_token_not_available_on_node. Both are empty for every other
+	// fetch, which reads the hello's GitCredentialFile as before.
+	CredentialKind string `json:"credential_kind,omitempty"`
+	CredentialFile string `json:"credential_file,omitempty"`
 }
+
+// CredentialPersonal is JobSource.CredentialKind of a personal-token fetch.
+const CredentialPersonal = "personal"
 
 // JobSnapshot pins a retry to a cached snapshot. Root is "" when the agent
 // has no cached copy (the worker then fails with snapshot_unavailable).

@@ -139,9 +139,15 @@ type Config struct {
 	// GitCredentialFile (--git-credential-file) is where workers read a Git
 	// host token for a fetch of that host; it may not exist yet.
 	GitCredentialFile string
-	GoExecutable      string
-	Tests             *workerproto.TestSettings
-	GoModCache        string
+	// GitUserCredentialDir (--git-user-credential-dir, with
+	// --controller-sources: only the agent the service starts on its own
+	// machine) holds the users' personal token files (A128). The agent then
+	// advertises nodeproto.UserGitCredentialsCapability and hands a worker
+	// the one file of the project owner a job names.
+	GitUserCredentialDir string
+	GoExecutable         string
+	Tests                *workerproto.TestSettings
+	GoModCache           string
 	// GoBuildCache (--go-build-cache) keeps each project's Go build and
 	// Staticcheck cache under <state>/cache/go-build between attempts
 	// (A105); off, each attempt keeps one cache in its scratch.
@@ -428,10 +434,13 @@ func New(cfg Config) (*Agent, error) {
 			return nil, &ExitError{ExitUsage, "tool paths must be absolute"}
 		}
 	}
-	for _, p := range []string{cfg.JavaClasspathCatalog, cfg.GitExecutable, cfg.GoExecutable, cfg.GoModCache, cfg.DependencyCacheDir, cfg.ModelExecutable, cfg.ModelRelayFile, cfg.ModelCredentialFile, cfg.ModelConfigFile, cfg.GitCredentialFile} {
+	for _, p := range []string{cfg.JavaClasspathCatalog, cfg.GitExecutable, cfg.GoExecutable, cfg.GoModCache, cfg.DependencyCacheDir, cfg.ModelExecutable, cfg.ModelRelayFile, cfg.ModelCredentialFile, cfg.ModelConfigFile, cfg.GitCredentialFile, cfg.GitUserCredentialDir} {
 		if p != "" && !filepath.IsAbs(p) {
 			return nil, &ExitError{ExitUsage, "tool paths must be absolute"}
 		}
+	}
+	if cfg.GitUserCredentialDir != "" && !cfg.ControllerSources {
+		return nil, &ExitError{ExitUsage, "--git-user-credential-dir needs --controller-sources (only the service's own agent reads personal tokens)"}
 	}
 	for _, p := range cfg.AnalyzerTools {
 		if p != "" && !filepath.IsAbs(p) {

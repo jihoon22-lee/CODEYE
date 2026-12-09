@@ -707,6 +707,9 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 			}
 		}
 		args = append(args, "--git-credential-file", github.PlatformCredentialFile(layout.Root))
+		// The users' personal tokens (A128): only this agent, on the
+		// service's own machine, reads them.
+		args = append(args, "--git-user-credential-dir", github.UserCredentialDir(layout.Root))
 	}
 	if a.Go != "" {
 		args = append(args, "--go", a.Go)

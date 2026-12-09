@@ -165,5 +165,6 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 }
 
 func platformGitHub(cfg *instance.Config, layout instance.Layout) github.Platform {
-	return github.Platform{CredentialFile: github.PlatformCredentialFile(layout.Root), CABundle: cfg.CABundle, Offline: cfg.Offline, Hosts: cfg.GitHosts, PublicAPI: github.APIBase()}
+	return github.Platform{CredentialFile: github.PlatformCredentialFile(layout.Root), UserCredentialDir: github.UserCredentialDir(layout.Root),
+		CABundle: cfg.CABundle, Offline: cfg.Offline, Hosts: cfg.GitHosts, PublicAPI: github.APIBase()}
 }
