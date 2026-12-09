@@ -192,8 +192,14 @@ func ValidExploreBudget(b explore.Budget) error {
 // round trip (ProbeExploration) is allowed whenever a role explores; no
 // review role is affected.
 func (cfg Config) Explores(role string) bool {
+	return cfg.exploresConfigured(role) && !cfg.homeWithoutDirectReading()
+}
+
+// exploresConfigured is the setting alone: whether the configuration asks
+// the role to explore.
+func (cfg Config) exploresConfigured(role string) bool {
 	if role == "probe" {
-		return cfg.exploring()
+		return cfg.exploresConfigured("investigate") || cfg.exploresConfigured("verify")
 	}
 	if !ExploreRole(role) {
 		return false
@@ -216,6 +222,13 @@ func (cfg Config) Exploration(_, role string) (bool, explore.Budget) {
 
 // exploring reports whether any role explores.
 func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.Explores("verify") }
+
+// homeWithoutDirectReading is a home-login call whose provider is not one
+// whose tool calls were verified (see homeDirectReading): it runs without
+// direct reading and the reply says so (Reply.DirectReadingOff).
+func (cfg Config) homeWithoutDirectReading() bool {
+	return cfg.Login == executor.LoginHome && !cfg.homeDirectReading()
+}
 
 // exploreSettingsError is the settings error of an exploring role whose
 // calls cannot explore: through the evaluation relay of a gpt model, or a
@@ -251,6 +264,11 @@ func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, k
 			}
 			return bad(fmt.Sprintf("needs a provider package whose tool calls were verified (%s): tool calls of the package %s of the OpenCode configuration file's provider were not verified", strings.Join(executor.NativeToolPackages, ", "), pkg))
 		}
+		return nil
+	case cfg.Login == executor.LoginHome:
+		// Whether the account's provider is one whose tool calls were
+		// verified is judged by Explores (homeDirectReading): a home call
+		// that is not never explores.
 		return nil
 	case cfg.Shared():
 		// Without a configuration file only OpenAI and Anthropic through the

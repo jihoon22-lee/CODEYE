@@ -207,4 +207,16 @@ func TestAdminOpenCodeLoginFields(t *testing.T) {
 	if kept.body["opencode_login"] != "store" || kept.body["opencode_data_dir"] != "/srv/oc-data" {
 		t.Fatalf("%s", kept.raw)
 	}
+	// An unrelated change keeps it too; only an explicit value changes it, and
+	// an explicit empty one means managed (the web client always sends the
+	// current value, so it never resets by omission).
+	other := with(map[string]any{"model": "openai/gpt-6.2-terra"})
+	changed := e.do("PUT", path, other, admin.o()).want(t, 200, "")
+	if changed.body["opencode_login"] != "store" || changed.body["model"] != "openai/gpt-6.2-terra" {
+		t.Fatalf("%s", changed.raw)
+	}
+	reset := e.do("PUT", path, with(map[string]any{"opencode_login": ""}), admin.o()).want(t, 200, "")
+	if reset.body["opencode_login"] != "managed" || reset.body["opencode_data_dir"] != "" {
+		t.Fatalf("%s", reset.raw)
+	}
 }

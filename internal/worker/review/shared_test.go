@@ -126,3 +126,15 @@ func TestSharedLoginIsRecordedWhateverTheOutcome(t *testing.T) {
 		t.Fatal(lims)
 	}
 }
+
+// A home call set to read directly that ran without records its own limit,
+// next to the login limit.
+func TestHomeWithoutDirectReadingIsALimit(t *testing.T) {
+	lims := noteVersion(nil, opencode.Reply{Login: executor.LoginHome, DirectReadingOff: true})
+	if len(lims) != 2 || !slices.Contains(lims, opencode.LimLoginHome) || !slices.Contains(lims, opencode.LimLoginHomeNoDirectReading) {
+		t.Fatalf("%v", lims)
+	}
+	if got := failure(opencode.Reply{Reason: opencode.ReasonInvalidShare}); got.Status != domain.TaskUnsupported || got.Reason != opencode.ReasonInvalidShare {
+		t.Fatalf("%+v", got)
+	}
+}

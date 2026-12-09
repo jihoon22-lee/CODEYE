@@ -166,7 +166,7 @@ func probeStage(reply opencode.Reply) string {
 		return probeStageOpenCode
 	case opencode.ReasonCredentialUnavailable, "model_relay_unavailable":
 		return probeStageCredential
-	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent:
+	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare:
 		return probeStageOpenCode
 	case "model_output_invalid", "model_output_incomplete", "workspace_unreachable", "policy_blocked":
 		if reply.Version != "" {
@@ -198,6 +198,7 @@ var probeHints = map[string]string{
 	"model_output_incomplete":               "the answer was cut off",
 	"workspace_unreachable":                 "the answer did not prove it read the request's workspace file",
 	"policy_blocked":                        "the model tried to use a tool",
+	opencode.ReasonInvalidShare:             "the login mode home needs an OpenCode 2.x executable (measured with 2.4.5 only), or the account's OpenCode configuration cannot be read as JSON to disable its MCP servers, or the shared directory is not usable",
 	opencode.ReasonExplorationUnavailable:   "OpenCode did not offer the platform's tools to the model",
 	"recovery_required":                     "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
 	"cancelled":                             "the probe was interrupted",

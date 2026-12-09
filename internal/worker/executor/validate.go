@@ -175,7 +175,7 @@ func prepare(spec Spec) (*prepared, *specError) {
 	if serr != nil {
 		return nil, serr
 	}
-	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !ToolCallVerifiedOn(spec.OpenCodeProvider, spec.OpenCodeServerGeneration)) {
+	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !ToolCallVerifiedOn(spec.OpenCodeProvider, spec.OpenCodeServerGeneration) && !homeTools(spec)) {
 		return nil, reject("invalid_opencode_tools", "invalid tool endpoint or a provider kind without verified tool calls")
 	}
 	if spec.OpenCodeModel != "" || spec.OpenCodeProvider != nil {

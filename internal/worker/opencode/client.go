@@ -235,6 +235,14 @@ const LimOpenCodeCopyUnused = "opencode_copy_unused"
 const (
 	LimLoginStore = "opencode_login_store"
 	LimLoginHome  = "opencode_login_home"
+	// LimLoginHomeNoDirectReading marks a home-login call of a role that is
+	// set to read the snapshot directly but ran without: its provider is the
+	// account's own and its tool calls were not verified.
+	LimLoginHomeNoDirectReading = "opencode_login_home_direct_reading_off"
+	// ReasonInvalidShare is the reason of a shared-login call that cannot
+	// run as asked (the executor's code of the same name; the adapter also
+	// uses it for the OpenCode generation).
+	ReasonInvalidShare = "invalid_opencode_share"
 )
 
 // ReasonModelNameInvalid: the model is not a name the managed profile
@@ -290,11 +298,15 @@ type Reply struct {
 	CopyUnused bool
 	// Login is the call's login mode when the call used the service
 	// account's OpenCode (executor.LoginStore or LoginHome), "" otherwise.
-	Login         string
-	Version       string
-	RequestDigest string
-	Cleanup       executor.Cleanup
-	Reason        string
+	Login string
+	// DirectReadingOff: the role is set to read the snapshot directly but a
+	// home-login call whose provider's tool calls were not verified ran
+	// without (Config.homeDirectReading).
+	DirectReadingOff bool
+	Version          string
+	RequestDigest    string
+	Cleanup          executor.Cleanup
+	Reason           string
 	// Recovered names what the reading of an accepted answer changed
 	// (RecoveredTrailingText, RecoveredClosers); empty for an answer read as
 	// written and for every failed call.
@@ -554,6 +566,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if cfg.Shared() {
 		reply.Login = cfg.Login
 	}
+	reply.DirectReadingOff = cfg.exploresConfigured(q.Role) && cfg.homeWithoutDirectReading()
 	reply.Cleanup = executor.CleanupNotStarted
 	var se *SettingsError
 	if exploring && (!explores || (errors.As(settingsErr, &se) && strings.HasPrefix(se.Field, "explore"))) {
@@ -658,6 +671,12 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	reply.Version = release
 	major := releaseMajor(release)
+	if cfg.Login == executor.LoginHome && major < serverGeneration {
+		// The dedicated agent, its selection and the disabling of the
+		// account's MCP servers were measured with OpenCode 2.4.5 only.
+		reply.Reason = ReasonInvalidShare
+		return
+	}
 	if _, present := SystemConfig(major); present {
 		// The managed profile's tool block would not be the last word.
 		reply.Reason = ReasonSystemConfigPresent

@@ -146,6 +146,10 @@ func (s *Server) adminPutOpenCode(q *request) {
 	}
 	if in.OpenCodeDataDir != nil {
 		fields.OpenCodeDataDir = *in.OpenCodeDataDir
+	} else if in.OpenCodeLogin != nil && *in.OpenCodeLogin != executor.LoginStore {
+		// A directory belongs to the store login: choosing another mode
+		// without naming one drops it.
+		fields.OpenCodeDataDir = ""
 	}
 	if fields.OpenCodeLogin == "" {
 		fields.OpenCodeLogin = executor.LoginManaged

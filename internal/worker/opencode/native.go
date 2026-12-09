@@ -202,8 +202,10 @@ func (cfg nativeConfig) selectedProvider(id, model, credential string, offline b
 	p := &executor.ModelProvider{ID: id, APIKey: options.APIKey, BaseURL: firstNativeSetting(options.BaseURL, selected.Provider.API, provider.API)}
 	packageName := firstNativeSetting(selected.Provider.Package, provider.Package, builtinNativePackage(id))
 	if keyInStore {
-		// OpenCode finds the key itself: one the file names is not read,
-		// sent or checked.
+		// OpenCode finds the key itself: the file's apiKey is not read,
+		// sent or checked. Its header values are still read and sent, as for
+		// any native model: some gateways take their credential as a header,
+		// and the file is the operator's own.
 		p.APIKey, p.KeyInStore = "", true
 	} else if credential != "" {
 		key, err := ReadCredential(credential, id)

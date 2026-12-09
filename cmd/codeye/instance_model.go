@@ -229,7 +229,11 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	// the list of what an analysed project folder may not be or contain; it
 	// is separate from the executor's protected roots of a call.
 	c.protected = append(c.protected, c.settings.OpenCodeAuth)
-	if err == nil && cfg.Agent.Model != nil {
+	switch {
+	case err != nil:
+		// The login mode is unknown: protect what any shared mode reads.
+		c.protected = append(c.protected, sharedLoginPaths(executor.LoginHome, "", c.settings.Home, c.settings.OpenCodeDataHome, c.settings.OpenCodeConfig)...)
+	case cfg.Agent.Model != nil:
 		c.protected = append(c.protected, sharedLoginPaths(cfg.Agent.Model.OpenCodeLogin, cfg.Agent.Model.OpenCodeDataDir,
 			c.settings.Home, c.settings.OpenCodeDataHome, c.settings.OpenCodeConfig)...)
 	}
@@ -284,7 +288,7 @@ func sharedLoginPaths(mode, dataDir, home, dataHome, configFile string) []string
 		}
 		if home != "" {
 			out = append(out, filepath.Join(home, ".local", "share", "opencode"), filepath.Join(home, ".config", "opencode"),
-				filepath.Join(home, ".local", "state", "opencode"), filepath.Join(home, ".opencode"))
+				filepath.Join(home, ".local", "state", "opencode"), filepath.Join(home, ".cache", "opencode"), filepath.Join(home, ".opencode"))
 		}
 	}
 	return out

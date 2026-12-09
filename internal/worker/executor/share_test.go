@@ -301,3 +301,90 @@ func TestHomeCallAgentAllowsOnlyThePlatformTools(t *testing.T) {
 		t.Fatalf("the platform's own server was replaced or another stayed on: %v", mcp)
 	}
 }
+
+// The servers a configuration names are read the way OpenCode 2.4.5 reads
+// them (measured: both `mcp.<name>` and `mcp.servers.<name>` start a server,
+// and a flat server may itself be named "servers"): every key of mcp is a
+// name, so is every object under mcp.servers, and nothing else is.
+func TestAccountMCPServersAreReadLikeOpenCodeReadsThem(t *testing.T) {
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"flat server named servers plus another": {map[string]string{"opencode.json": `{"mcp":{"servers":{"type":"local","command":["x"]},"a":{"type":"local","command":["y"]}}}`}, []string{"a", "servers"}},
+		"nested servers":                         {map[string]string{"opencode.json": `{"mcp":{"servers":{"b":{"type":"local"},"c":{"type":"remote","url":"u"}}}}`}, []string{"b", "c", "servers"}},
+		"both files are read":                    {map[string]string{"opencode.json": `{"mcp":{"d":{}}}`, "opencode.jsonc": "{// c\n\"mcp\":{\"e\":{},},}"}, []string{"d", "e"}},
+		"config.json is not loaded":              {map[string]string{"config.json": `{"mcp":{"f":{}}}`}, []string{}},
+		"no servers":                             {map[string]string{"opencode.json": `{"model":"x/y"}`}, []string{}},
+	} {
+		home := t.TempDir()
+		dir := filepath.Join(home, ".config", "opencode")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for file, body := range c.files {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := accountMCPServers(home)
+		if err != nil || strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
+		}
+	}
+	// A configuration that is not JSON, or an mcp that is not an object, is
+	// unknowable.
+	for _, body := range []string{`{"mcp": [`, `{"mcp": 3}`} {
+		home := t.TempDir()
+		dir := filepath.Join(home, ".config", "opencode")
+		_ = os.MkdirAll(dir, 0o700)
+		_ = os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(body), 0o600)
+		if _, err := accountMCPServers(home); err == nil {
+			t.Errorf("%s was accepted", body)
+		}
+	}
+}
+
+// A home call that reads directly carries the platform's tool server in its
+// profile (the account's own provider is not judged here: the adapter did),
+// and the dedicated agent allows its three tools and nothing else. Measured
+// with OpenCode 2.4.5 against a permissive account configuration: the model
+// was offered codeye_list_files, codeye_read_source and codeye_search_source
+// only, and its reads were served.
+func TestHomeCallWithTheToolsOffersOnlyThePlatformTools(t *testing.T) {
+	home := t.TempDir()
+	ws := newWorkspace(t)
+	spec := helperSpec(t, ws, "env")
+	spec.OpenCodeModel, spec.OpenCodeShare, spec.OpenCodeServerGeneration = "fake/m", &OpenCodeShare{Mode: LoginHome, Home: home}, true
+	spec.OpenCodeTools = &ToolEndpoint{URL: "http://127.0.0.1:45000/mcp", Token: strings.Repeat("t", 40)}
+	res := run(t, spec)
+	if res.Status != StatusExited {
+		t.Fatalf("%+v", res)
+	}
+	var list []string
+	if err := json.Unmarshal(res.Stdout.Data, &list); err != nil {
+		t.Fatal(err)
+	}
+	var profile map[string]any
+	for _, kv := range list {
+		if v, ok := strings.CutPrefix(kv, "OPENCODE_CONFIG_CONTENT="); ok {
+			if err := json.Unmarshal([]byte(v), &profile); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dedicated, _ := profile["agent"].(map[string]any)[HomeAgent].(map[string]any)
+	permission, _ := dedicated["permission"].(map[string]any)
+	tools, _ := dedicated["tools"].(map[string]any)
+	mcp, _ := profile["mcp"].(map[string]any)
+	if len(permission) != 2 || permission["*"] != "deny" || permission[ToolServer+"_*"] != "allow" || len(tools) != 2 || tools["*"] != false || tools[ToolServer+"_*"] != true ||
+		profile["default_agent"] != HomeAgent || mcp[ToolServer] == nil {
+		t.Fatalf("%v", profile)
+	}
+	// Without a provider of its own and without a home share the tools are
+	// still refused.
+	spec.OpenCodeShare = nil
+	if res := run(t, spec); res.Status != StatusRejected || res.Reason != "invalid_opencode_tools" {
+		t.Fatalf("%+v", res)
+	}
+}

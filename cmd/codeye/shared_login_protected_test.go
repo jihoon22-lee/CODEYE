@@ -23,13 +23,13 @@ func TestSharedLoginDirectoriesAreNeverAnalysisSources(t *testing.T) {
 		protected []string
 		free      []string
 	}{
-		{"", []string{".local/share/opencode"}, []string{".config/opencode", ".local/state/opencode", ".opencode"}},
-		{"store", []string{".local/share/opencode"}, []string{".config/opencode", ".local/state/opencode", ".opencode"}},
-		{"home", []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".opencode"}, nil},
+		{"", []string{".local/share/opencode"}, []string{".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"}},
+		{"store", []string{".local/share/opencode"}, []string{".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"}},
+		{"home", []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"}, nil},
 	} {
 		root := t.TempDir()
 		home := filepath.Join(root, "home")
-		for _, dir := range []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".opencode"} {
+		for _, dir := range []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"} {
 			if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +40,7 @@ func TestSharedLoginDirectoriesAreNeverAnalysisSources(t *testing.T) {
 			login = fmt.Sprintf(`,"opencode_login":%q`, c.login)
 		}
 		body := fmt.Sprintf(`{"schema_version":"0.1","database":{"mode":"external"},"agent":{"model":{"opencode":%q,"name":"openai/gpt-6.2-sol"%s}}}`,
-			filepath.ToSlash(filepath.Join(root, "opencode")), login)
+			filepath.Join(root, "opencode"), login)
 		if err := os.WriteFile(service, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -65,5 +65,29 @@ func TestSharedLoginDirectoriesAreNeverAnalysisSources(t *testing.T) {
 	}
 	if got := sharedLoginPaths("", store, "/home/x", store, ""); len(got) != 0 {
 		t.Fatalf("a managed call protects shared directories: %v", got)
+	}
+}
+
+// A service configuration that cannot be loaded does not say which login mode
+// is set, so everything any shared mode reads is protected.
+func TestUnreadableServiceConfigProtectsEverySharedDirectory(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	for _, dir := range []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"} {
+		if err := os.MkdirAll(filepath.Join(home, filepath.FromSlash(dir)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := filepath.Join(root, "service.json")
+	if err := os.WriteFile(service, []byte(`{"schema_version":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := instance.ModelEnv{Home: home, Getenv: func(string) string { return "" }}
+	worker := &instanceModelCaller{settings: localModelSettings(service, filepath.Join(root, "state"), env)}
+	protected := worker.prepareAttempt(filepath.Join(root, "attempt"))
+	for _, dir := range []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"} {
+		if err := source.CheckProtected(home, filepath.FromSlash(dir), protected); !errors.Is(err, source.ErrHoldsProtected) {
+			t.Errorf("%s is not protected: %v", dir, err)
+		}
 	}
 }

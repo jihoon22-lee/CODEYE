@@ -53,7 +53,7 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 		return result(domain.TaskCancelled, reply.Reason)
 	case "model_timeout", opencode.ReasonVersionTimeout:
 		return result(domain.TaskTimedOut, reply.Reason)
-	case "model_not_configured", "opencode_version_unsupported", opencode.ReasonCredentialUnavailable, opencode.ReasonSystemConfigPresent:
+	case "model_not_configured", "opencode_version_unsupported", opencode.ReasonCredentialUnavailable, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare:
 		return result(domain.TaskUnsupported, reply.Reason)
 	case "policy_blocked":
 		return result(domain.TaskSkippedPolicy, reply.Reason)
@@ -89,6 +89,9 @@ func noteVersion(lims []string, reply opencode.Reply) []string {
 	}
 	if reply.CopyUnused {
 		lims = addLim(lims, opencode.LimOpenCodeCopyUnused)
+	}
+	if reply.DirectReadingOff {
+		lims = addLim(lims, opencode.LimLoginHomeNoDirectReading)
 	}
 	switch reply.Login {
 	case executor.LoginStore:

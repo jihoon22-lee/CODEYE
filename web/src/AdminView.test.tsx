@@ -634,6 +634,21 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(opencode.login.authFailed)).toBeTruthy();
   });
 
+  it('sends the saved login mode and data directory with a save that changes something else', async () => {
+    const saved = { ...defaults, opencode_login: 'store', opencode_data_dir: '/srv/oc-data', model: 'openai/gpt-6.2-sol', configured: true, effective_model: 'openai/gpt-6.2-sol' };
+    const { calls } = await openAdmin({
+      [`GET ${path}`]: () => json(200, saved),
+      [`PUT ${path}`]: c => json(200, { ...saved, ...(c.body as object) }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    fireEvent.change(screen.getByLabelText(opencode.fields.model.label), { target: { value: 'openai/gpt-6.2-terra' } });
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
+      .toMatchObject({ model: 'openai/gpt-6.2-terra', opencode_login: 'store', opencode_data_dir: '/srv/oc-data' });
+  });
+
   it('says so when no model is registered or the file cannot be read', async () => {
     await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, models: [], models_source: 'none' }) });
     adminTab(a.tabs.opencode);

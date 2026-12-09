@@ -19,12 +19,16 @@ import (
 const HomeAgent = "codeye-review"
 
 // accountConfigNames are the configuration files of the account's OpenCode
-// directory that can name MCP servers.
-var accountConfigNames = []string{"opencode.json", "opencode.jsonc", "config.json"}
+// directory (~/.config/opencode) that OpenCode 2.4.5 loads: both are read when
+// both exist. config.json and ~/.opencode/opencode.json were not loaded.
+var accountConfigNames = []string{"opencode.json", "opencode.jsonc"}
 
 // accountMCPServers lists the MCP servers the account's OpenCode
-// configuration names, read as data only. A file that exists and cannot be
-// read as JSON makes the list unknowable, which refuses the call.
+// configuration names, read as data only. OpenCode 2.4.5 reads both
+// `mcp.<name>` and `mcp.servers.<name>`, and a flat server may itself be
+// named "servers" (it then has a type of its own), so every key of mcp is a
+// name and so is every object under mcp.servers. A file that exists and
+// cannot be read as JSON makes the list unknowable, which refuses the call.
 func accountMCPServers(home string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, name := range accountConfigNames {
@@ -42,18 +46,19 @@ func accountMCPServers(home string) ([]string, error) {
 			return nil, fmt.Errorf("%s is not readable as JSON", name)
 		}
 		for key, value := range doc.MCP {
+			seen[key] = true
 			if key != "servers" {
-				seen[key] = true
 				continue
 			}
-			var servers map[string]json.RawMessage
-			if json.Unmarshal(value, &servers) == nil {
-				for server := range servers {
+			var nested map[string]json.RawMessage
+			if json.Unmarshal(value, &nested) != nil {
+				continue
+			}
+			for server, entry := range nested {
+				var object map[string]json.RawMessage
+				if json.Unmarshal(entry, &object) == nil {
 					seen[server] = true
 				}
-			} else {
-				// A server that is itself named "servers".
-				seen[key] = true
 			}
 		}
 	}
@@ -97,4 +102,11 @@ func homeCallProfile(content string, explore bool, servers []string) (string, er
 	}
 	data, err := json.Marshal(settings)
 	return string(data), err
+}
+
+// homeTools reports a home-login call that carries the platform's tools: its
+// provider is the account's own, which the adapter has judged (the executor
+// cannot know it).
+func homeTools(spec Spec) bool {
+	return spec.OpenCodeShare != nil && spec.OpenCodeShare.Mode == LoginHome && spec.OpenCodeProvider == nil && spec.OpenCodeServerGeneration
 }
