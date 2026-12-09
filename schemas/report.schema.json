@@ -31,7 +31,12 @@
         "description": {"type": "string"},
         "commit_sha": {"type": ["string", "null"]},
         "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "profile": {"enum": ["deep-review", "with-tests", "focused"]}
+        "profile": {"enum": ["deep-review", "with-tests", "focused"]},
+        "source_credential": {
+          "$comment": "Git 스냅샷을 가져온 인증정보의 종류와 호스트(생성기 35부터). 토큰과 계정은 싣지 않는다.",
+          "type": "object", "additionalProperties": false, "required": ["kind", "host"],
+          "properties": {"kind": {"enum": ["personal", "platform", "none", "unknown"]}, "host": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[^A-Z\\s]+$"}}
+        }
       }
     },
     "summary": {
@@ -546,6 +551,9 @@
         {"required": ["metrics"], "properties": {"metrics": {"required": ["go_package_dependencies"]}}}
       ]},
       "then": {"required": ["builder"], "properties": {"builder": {"properties": {"version": {"pattern": "^(1[7-9]|[2-9][0-9]|[1-9][0-9]{2,})$"}}}}}},
+    {"$comment": "inputs.source_credential은 생성기 35부터 Git 스냅샷에만 있다.",
+     "if": {"required": ["inputs"], "properties": {"inputs": {"required": ["source_credential"]}}},
+     "then": {"required": ["builder"], "properties": {"builder": {"properties": {"version": {"pattern": "^(3[5-9]|[4-9][0-9]|[1-9][0-9]{2,})$"}}}, "inputs": {"properties": {"source_kind": {"const": "git"}}}}}},
     {"if": {"required": ["executions"], "properties": {"executions": {"contains": {"required": ["test_cases"]}}}},
      "then": {"required": ["builder", "attempt", "export"], "properties": {
        "builder": {"properties": {"version": {"pattern": "^(19|[2-9][0-9]|[1-9][0-9]{2,})$"}}},

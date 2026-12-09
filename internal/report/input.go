@@ -93,6 +93,10 @@ type Input struct {
 	// PullRequest is the pin of a pull-request run (nil for every other
 	// run): the report then carries the pull_request section.
 	PullRequest *domain.PullRequest
+	// SourceCredential is the credential the attempt that fetched the
+	// snapshot used (nil when not recorded: a folder source, a run claimed
+	// before it was recorded).
+	SourceCredential *SourceCredential
 }
 
 // MaxDecodedBytes bounds the artifact bytes the publisher loads for decoding.
@@ -129,6 +133,9 @@ func InputDigest(in Input) string {
 		w("project", p.Name, p.Source, p.StartedAt, p.FinishedAt)
 	}
 	w("snapshot", in.Snapshot.ID, in.Snapshot.ManifestDigest, in.Snapshot.Consistency, deref(in.Snapshot.SourceSHA))
+	if c := in.SourceCredential; c != nil {
+		w("source_credential", c.Kind, c.Host)
+	}
 	w("attempt", in.Attempt.ID, strconv.FormatInt(in.Attempt.Number, 10), strconv.FormatInt(in.Attempt.Epoch, 10), in.Attempt.CompletionStatus, in.Attempt.Cleanup, deref(in.Attempt.Reason))
 	tasks := append([]TaskFacts(nil), in.Tasks...)
 	sort.Slice(tasks, func(a, c int) bool { return tasks[a].ID < tasks[c].ID })

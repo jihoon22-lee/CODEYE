@@ -3,6 +3,7 @@ import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewB
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
 import { parseGitHubCredential, parseGitHubCredentials, parseGitHubPermissionCheck } from './githubCredentials';
+import { parseGitCredential, parseGitCredentials } from './gitCredentials';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
   parseEnabledUser, parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
@@ -63,6 +64,8 @@ export type Project = {
   can_delete?: boolean;
   // When the project was archived (null while it is not): it takes no new run.
   archived_at?: string | null;
+  // The owner's personal token reads this project's source (never who the owner's GitHub account is).
+  owner_personal_token?: boolean;
   // Optional: older servers do not send it (docs/API.md).
   activity?: ProjectActivity;
   analysis?: ProjectChoices;
@@ -229,6 +232,8 @@ export type RunView = {
   skip?: RunSkip;
   // Present only when an operator confirmed the recovery of one of the run's attempts.
   operator_recoveries?: OperatorRecovery[];
+  // Which credential the Git fetch used or tried (personal, platform, none, unknown) and the host.
+  source_credential?: { kind: string; host: string } | null;
 };
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
@@ -435,6 +440,11 @@ export function createApi(options: ApiOptions = {}) {
     createSession: (launchToken: string) => json({ method: 'POST', path: '/api/v1/session', body: { launch_token: launchToken }, session: true }, parseSession),
     deleteSession: () => json({ method: 'DELETE', path: '/api/v1/session', session: true }, () => undefined),
     // Every failed sign-in is the same 401; it is not a lost session, so it does not call onUnauthorized.
+    // The caller's own personal Git tokens (docs/GITHUB.md#개인-토큰). The token is sent once on save and never read back.
+    listGitCredentials: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/account/git-credentials', signal }, parseGitCredentials),
+    saveGitCredential: (host: string, token: string) => json({ method: 'PUT', path: '/api/v1/account/git-credentials', body: { host, token } }, parseGitCredential),
+    checkGitCredential: (host: string) => json({ method: 'POST', path: '/api/v1/account/git-credentials/check', body: { host } }, parseGitCredential),
+    removeGitCredential: (host: string) => json({ method: 'POST', path: '/api/v1/account/git-credentials/remove', body: { host } }, parseGitCredential),
     loginWithPassword: (identifier: string, password: string) =>
       json({ method: 'POST', path: '/api/v1/session', body: identifier.includes('@') ? { email: identifier, password } : { username: identifier, password }, session: true }, parseSession),
     registerAccount: (email: string, password: string) =>
@@ -679,6 +689,7 @@ function parseProject(v: unknown): Project {
     can_manage: bool(o.can_manage),
     can_delete: o.can_delete === true,
     archived_at: o.archived_at == null ? null : date(o.archived_at),
+    owner_personal_token: o.owner_personal_token === true,
     ...(o.activity == null ? {} : { activity: parseActivity(o.activity) }),
     ...(o.analysis == null ? {} : { analysis: parseChoices(o.analysis) }),
   };
@@ -1030,6 +1041,7 @@ export function parseRun(v: unknown): RunView {
     ...(o.pull_request == null ? {} : { pull_request: parseRunPullRequest(o.pull_request) }),
     ...(o.skip == null ? {} : { skip: parseRunSkip(o.skip) }),
     ...(o.operator_recoveries == null ? {} : { operator_recoveries: list(parseOperatorRecovery)(o.operator_recoveries) }),
+    ...(o.source_credential == null ? {} : { source_credential: { kind: str(rec(o.source_credential).kind), host: str(rec(o.source_credential).host) } }),
     progress: {
       stage: typeof p.stage === 'string' ? p.stage : '',
       plan_revision: nullableInt(p.plan_revision, 1),

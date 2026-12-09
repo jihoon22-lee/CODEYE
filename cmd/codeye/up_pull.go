@@ -92,9 +92,30 @@ func queuePullRequest(ctx context.Context, up *running, platform github.Platform
 	if err != nil {
 		return "", err
 	}
+	// The owner's personal token reads the repository when the owner keeps
+	// one for the host (A128); it is never replaced by the platform's.
+	owner, err := up.store.ProjectSourceCredential(ctx, up.user, projectID, provider.Host)
+	if err != nil {
+		return "", fmt.Errorf("cannot read the project: %w", err)
+	}
 	client, _ := platform.Client(provider.Host, provider.APIURL)
+	if owner.Personal {
+		if owner.Disabled {
+			return "", errors.New("the project owner's account is disabled, so its personal token is not used (the platform token is not used in its place)")
+		}
+		if client, _, err = platform.PersonalClient(owner.OwnerID, provider.Host, provider.APIURL); err != nil {
+			if errors.Is(err, github.ErrPersonalTokenUnavailable) {
+				return "", errors.New("the project owner's personal token cannot be read on this service; save it again on the account screen or remove it")
+			}
+			return "", pullRequestError(err, t)
+		}
+	}
 	pin, err := github.PinForProject(ctx, client, p.Source, ref, remembered, time.Now())
 	if err != nil {
+		if owner.Personal && github.KindOf(err) == github.KindUnauthorized {
+			_ = up.store.MarkGitCredentialRejected(ctx, owner.OwnerID, provider.Host, "token_refused")
+			return "", errors.New("GitHub refused the project owner's personal token (the platform token is not used in its place)")
+		}
 		return "", pullRequestError(err, t)
 	}
 	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": ref}

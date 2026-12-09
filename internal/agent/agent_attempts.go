@@ -202,6 +202,16 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 		}
 		job.Source.RepositoryURL, job.Source.AllowedLocalRoot = testGitMirror(job.Source.RepositoryURL, job.Source.AllowedHost)
 		job.PullRequest = j.PullRequest
+		if c := j.Source.Credential; c != nil {
+			// The owner's personal token (A128): the worker gets the path of
+			// that one account's file, and only on the service's own agent.
+			// Any other node, or a credential it does not know, gets no file
+			// and the fetch fails instead of using another credential.
+			job.Source.CredentialKind = workerproto.CredentialPersonal
+			if c.Kind == nodeproto.CredentialPersonal && ag.cfg.ControllerSources {
+				job.Source.CredentialFile = github.UserCredentialFile(ag.cfg.GitUserCredentialDir, c.UserID)
+			}
+		}
 	}
 	// The project's own choices; a job from a controller that sends none
 	// gets the defaults.

@@ -856,7 +856,7 @@ AI 검토 발견 일부가 인용한 줄의 원문이 보고서에 없어 위치
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000604` rev `1` |
-| digest | `e85663062baf` |
+| digest | `2aa2dae44696` |
 | status | `partial` |
 | quality\_verdict | `inconclusive` |
 | run | `0195f3a0-0000-7000-8000-000000000601` |
@@ -866,4 +866,4 @@ AI 검토 발견 일부가 인용한 줄의 원문이 보고서에 없어 위치
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `e85663062baf59b5d7a3d9c0d299eb84ad99d08e7730c1f8b72115104fdcf102`
+digest sha256: `2aa2dae446964f5f2a50bc04c2b35d76f25bac47a36d7abcc42989a721ae4e83`

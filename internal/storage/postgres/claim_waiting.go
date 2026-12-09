@@ -84,6 +84,9 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	switch {
 	case !fresh:
 		return reason(nodeproto.WaitingNodeStale)
+	case !capable && c.personal && c.snapshotID == nil:
+		// Only the service machine's own agent reads personal tokens.
+		return reason(nodeproto.WaitingPersonalTokenNode)
 	case !capable:
 		return reason(nodeproto.WaitingNoCapableNode)
 	}

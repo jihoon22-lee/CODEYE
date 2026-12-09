@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 type Lease struct {
@@ -324,6 +325,19 @@ func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completi
 		// of being pinned to that node again.
 		if c.Reason != nil && *c.Reason == "snapshot_unavailable" && r.SnapshotID != nil {
 			if _, err = tx.Exec(ctx, "DELETE FROM snapshot_locations WHERE snapshot_id=$1 AND node_id=$2", *r.SnapshotID, a.NodeID); err != nil {
+				return r, err
+			}
+		}
+		// The Git host refused the owner's personal token this attempt
+		// fetched with: its stored state says so until the owner saves or
+		// checks it again, or removes it (A128). Only the service's own
+		// agent (nodes.service_agent) can change it: another node never
+		// held the token, so its report is not believed.
+		if c.Reason != nil && *c.Reason == nodeproto.ReasonGitPersonalTokenRejected {
+			if _, err = tx.Exec(ctx, `UPDATE user_git_credentials g SET state='rejected',last_check_result='git_rejected',checked_at=clock_timestamp(),updated_at=clock_timestamp()
+				FROM attempts a JOIN runs ru ON ru.id=a.run_id JOIN projects p ON p.id=ru.project_id
+				WHERE a.id=$1 AND a.source_credential='personal' AND g.user_id=p.owner_id AND g.host=a.source_credential_host
+				AND EXISTS (SELECT 1 FROM nodes n WHERE n.id=a.node_id AND n.service_agent AND n.revoked_at IS NULL)`, a.ID); err != nil {
 				return r, err
 			}
 		}

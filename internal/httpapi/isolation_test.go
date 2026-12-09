@@ -190,9 +190,17 @@ func isoCases() map[string]isoCase {
 			}
 			return map[string]string{"launch_token": token}
 		}},
-		"session.get":      {need: signedIn, ok: 200},
-		"session.delete":   {need: signedIn, ok: 204, disposable: freshNamed},
-		"session.password": {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
+		"session.get": {need: signedIn, ok: 200},
+		// Personal tokens (TC-1017): this world has no git_hosts, so nothing can be saved
+		// and nothing is stored to check or remove.
+		"account.git_credentials.list": {need: signedIn, ok: 200},
+		"account.git_credentials.put": {need: signedIn, ok: 404, code: "NOT_FOUND", body: func(*isoWorld) any {
+			return map[string]string{"host": "github.com", "token": "gh" + "p_" + strings.Repeat("i", 36)}
+		}},
+		"account.git_credentials.check":  {need: signedIn, ok: 404, code: "NOT_FOUND", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
+		"account.git_credentials.remove": {need: signedIn, ok: 404, code: "NOT_FOUND", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
+		"session.delete":                 {need: signedIn, ok: 204, disposable: freshNamed},
+		"session.password":               {need: signedIn, ok: 200, disposable: freshNamed, body: func(*isoWorld) any { return map[string]string{"new_password": "a long enough passphrase"} }},
 		// A login-link-only user (like the first administrator) of its own per request.
 		"session.email": {need: signedIn, ok: 200, disposable: func(w *isoWorld) user {
 			id, err := w.e.store.CreateUserNamed(context.Background(), "")
@@ -302,7 +310,9 @@ func isoCases() map[string]isoCase {
 		"admin.providers.list": {need: adminRole, ok: 200},
 		// This world's controller manages no installation: the list says so,
 		// and a re-check is refused before anything is sent or written.
-		"admin.github_credentials.list":        {need: adminRole, ok: 200},
+		"admin.github_credentials.list": {need: adminRole, ok: 200},
+		"admin.users.git_credentials.remove": {need: adminRole, ok: 404, code: "NOT_FOUND", ids: func(w *isoWorld) []string { return []string{w.namedUser()} },
+			body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
 		"admin.github_credentials.permissions": {need: adminRole, ok: 200, query: "?host=github.com"},
 		"admin.github_credentials.check":       {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
 		"admin.github_credentials.token.put": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any {

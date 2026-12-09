@@ -124,6 +124,7 @@ function CredentialRow({ api, item, onChecked, onForbidden }: { api: Api; item: 
       {reason && <p className="small">{reason}</p>}
       {fileProblem && <p className="small">{g.tokenFile(fileProblem)}</p>}
       <p className="small">{g.source(item.source)}</p>
+      {item.personal_tokens ? <p className="small">{g.personalTokens(item.personal_tokens)}</p> : null}
     </td>
     <td role="cell" data-label={c2}>
       {item.last_check === null ? <span className="small">{g.never}</span> : <>

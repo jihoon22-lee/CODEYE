@@ -76,6 +76,7 @@ func (p *Instance) platform() github.Platform {
 		return platform
 	}
 	platform.CredentialFile = github.PlatformCredentialFile(p.StateDir)
+	platform.UserCredentialDir = github.UserCredentialDir(p.StateDir)
 	if p.GitHubAPI != "" {
 		platform.PublicAPI = p.GitHubAPI
 	}
@@ -85,6 +86,20 @@ func (p *Instance) platform() github.Platform {
 		platform.Offline, platform.Hosts, platform.CABundle = setup.Offline, setup.GitHosts, setup.CABundle
 	}
 	return platform
+}
+
+// platformCredentialHosts are the hosts the platform credential file holds
+// a token for (none when it cannot be read).
+func (p *Instance) platformCredentialHosts() []string {
+	creds, err := github.ReadPlatformCredentials(p.platform().CredentialFile)
+	if err != nil {
+		return nil
+	}
+	hosts := make([]string, 0, len(creds))
+	for h := range creds {
+		hosts = append(hosts, h)
+	}
+	return hosts
 }
 
 func (p *Instance) gitSourceContext(ctx context.Context) context.Context {

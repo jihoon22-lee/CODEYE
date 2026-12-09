@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/github/githubtest"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
@@ -207,4 +208,50 @@ func TestGitHubTokenUnmanaged(t *testing.T) {
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	e.do("PUT", "/api/v1/admin/github-credentials/token", map[string]string{"host": "github.com", "token": token}, admin.o()).want(t, 409, "CONFLICT")
 	e.do("POST", "/api/v1/admin/github-credentials/token/remove", map[string]string{"host": "github.com"}, admin.o()).want(t, 409, "CONFLICT")
+}
+
+// TC-1060: a first save whose audit row cannot be written is undone
+// completely: no credential file is left behind (not even an empty one),
+// and nothing of the token reaches the answer or the log.
+func TestAdministratorTokenSaveWithoutAuditRowLeavesNoFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("private file modes")
+	}
+	token := "gh" + "p_" + strings.Repeat("a", 36)
+	fake := githubtest.New("gh"+"p_"+strings.Repeat("c", 36), "platform-owner")
+	fake.Users = map[string]string{token: "octo"}
+	defer fake.Close()
+	e := newEnv(t)
+	ctx := context.Background()
+	state := filepath.Join(t.TempDir(), "state")
+	cfg := &instance.Config{StateDir: state, GitHosts: []string{"github.com"}}
+	e.inst = &Instance{StateDir: state, GitHubAPI: fake.URL, GitHubCredentials: credentialStates(func() ([]instance.GitHubCredentialState, error) {
+		return instance.GitHubCredentialStates(cfg), nil
+	})}
+	e.start(t.TempDir())
+	if _, _, err := e.store.EnsureProvider(ctx, "github.com"); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.login(e.newAdminAccount("root"))
+	schema := pgx.Identifier{e.schema}.Sanitize()
+	for _, q := range []string{
+		"CREATE FUNCTION " + schema + ".refuse_token_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit refused'; END $$",
+		"CREATE TRIGGER refuse_token_audit BEFORE INSERT ON " + schema + ".audit_events FOR EACH ROW WHEN (NEW.action = 'account.github_token_set') EXECUTE FUNCTION " + schema + ".refuse_token_audit()",
+	} {
+		if _, err := e.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := e.do("PUT", "/api/v1/admin/github-credentials/token", map[string]string{"host": "github.com", "token": token}, admin.o())
+	if r.status < 500 {
+		t.Fatalf("save without its audit row answered %d %s", r.status, r.raw)
+	}
+	if _, err := os.Stat(github.PlatformCredentialFile(state)); !os.IsNotExist(err) {
+		t.Fatalf("the undone first save left a file: %v", err)
+	}
+	for _, raw := range []string{string(r.raw), e.logs.String()} {
+		if strings.Contains(raw, token) {
+			t.Fatal("the token is in the answer or the log")
+		}
+	}
 }
