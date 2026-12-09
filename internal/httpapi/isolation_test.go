@@ -329,6 +329,7 @@ func isoCases() map[string]isoCase {
 		"admin.runtime_paths.get":    {need: adminRole, ok: 200},
 		"admin.runtime_paths.update": {need: adminRole, ok: 200, body: func(*isoWorld) any { return map[string]any{"paths": map[string]string{"go": ""}} }},
 		"admin.opencode.get":         {need: adminRole, ok: 200},
+		"admin.opencode.detected":    {need: adminRole, ok: 200},
 		"admin.opencode.put": {need: adminRole, ok: 200, body: func(*isoWorld) any {
 			return OpenCodeFields{Model: "opencode/example"}
 		}},
