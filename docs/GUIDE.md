@@ -14,18 +14,18 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 
 ## 첫 시작
 
-| Linux CPU | CODEYE v0.2.0 | 검증 파일 |
+| Linux CPU | CODEYE v0.2.1 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz.sha256) |
 
 1. 위 표에서 CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다.
 2. 그 폴더에서 검증하고, 풀고, 시작한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
    ```sh
-   sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
-     tar --keep-old-files -xzf codeye-v0.2.0-linux-amd64.tar.gz &&
-     cd codeye-v0.2.0-linux-amd64 &&
+   sha256sum -c codeye-v0.2.1-linux-amd64.tar.gz.sha256 &&
+     tar --keep-old-files -xzf codeye-v0.2.1-linux-amd64.tar.gz &&
+     cd codeye-v0.2.1-linux-amd64 &&
      sha256sum -c SHA256SUMS &&
      ./codeye up
    ```
@@ -836,7 +836,7 @@ PostgreSQL 프로그램은 배포 파일의 `postgres/`에 들어 있다. 분석
 
 새 배포판이 DB를 고치면(migration) 이전 배포판은 그 DB로 시작하지 않는다. 되돌릴 때는 1번의 백업을 복원한다.
 
-관리형·외부 PostgreSQL별 이전 절차, 서비스 재시작 방법, v0.1.3에서 올릴 때 달라지는 것은 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)에 있다.
+관리형·외부 PostgreSQL별 이전 절차, 서비스 재시작 방법, v0.2.0·v0.1.3에서 올릴 때 달라지는 것은 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)에 있다.
 
 **노드 에이전트를 다른 머신에 따로 둔 경우**
 
