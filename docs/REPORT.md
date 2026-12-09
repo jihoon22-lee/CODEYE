@@ -129,7 +129,7 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 |---|---|
 | `id`, `run_id`, `revision`, `created_at` | 리비전 식별과 게시 시각 |
 | `status`, `quality_verdict` | [상태와 판정](#상태와-판정) |
-| `inputs` | `snapshot_id`, `source_kind`(git·local), 고정 방식 설명, `commit_sha`(Git만), `manifest_sha256`, `profile` |
+| `inputs` | `snapshot_id`, `source_kind`(git·local), 고정 방식 설명, `commit_sha`(Git만), `manifest_sha256`, `profile`, 생성기 35부터 Git 스냅샷을 가져온 인증정보 `source_credential`(`kind`: `personal`·`platform`·`none`, `host`. 토큰과 계정은 없다. 식별 표의 **소스 인증**과 기술 표에 보인다, [개인 토큰](GITHUB.md#개인-토큰)) |
 | `attempt` | 보고서가 설명하는 attempt의 ID·번호·lease epoch·완료 시 run 상태·정리 상태·사유 |
 | `summary` | [집계](#집계) |
 | `coverage` | [분석 범위와 한계](#분석-범위와-한계) |

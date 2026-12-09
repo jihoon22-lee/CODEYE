@@ -637,15 +637,15 @@ claim 트랜잭션:
 
 1. `scheduler_limits` 행을 잠그고 노드 행을 잠근다. 노드 철회, heartbeat 신선도(20초), 전역 활성 예약 수 < 상한, 노드 여유, 노드 저장 영역 상한, 산출물 저장 상한, pool 상한을 확인한다.
 2. queued run을 공정 순서로 keyset page(200개)씩 끝까지 훑어 호환 run을 찾는다. 앞쪽의 비호환 run이 뒤 run을 굶기지 않는다. 프로젝트 동시 실행 상한에 걸린 프로젝트의 run은 건너뛴다.
-3. 호환 조건: `analysis:<profile>` 능력. local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root). Git이면 `source:git:<host>` 또는 `source:controller`(승인된 모든 host). 고정 snapshot이면 그 노드의 `snapshot_locations`. 저장된 요청·소스가 현재 규칙으로 해석되지 않는 run은 배정하지 않고 그대로 둔다.
-4. 후보의 project·run을 잠근 뒤 `queued` 여부와 미해제 attempt 부재를 다시 확인한다. 요청자가 비활성이거나 프로젝트 실행 권한을 잃었으면 `actor_revoked`로 run을 실패 처리하고 대기 task를 `skipped_policy`로 둔다.
+3. 호환 조건: `analysis:<profile>` 능력. local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root). Git이면 `source:git:<host>` 또는 `source:controller`(승인된 모든 host). 소유자가 그 호스트의 개인 토큰을 저장한 프로젝트의 새 Git 가져오기는 운영자 CLI가 서비스의 에이전트로 표시한 노드(`nodes.service_agent`)가 `source:controller`와 `source:controller:user-git-credentials`를 알릴 때만 호환이다(노드의 보고만으로는 아니다, A128). 고정 snapshot이면 그 노드의 `snapshot_locations`. 저장된 요청·소스가 현재 규칙으로 해석되지 않는 run은 배정하지 않고 그대로 둔다.
+4. 후보의 project·run을 잠근 뒤 `queued` 여부와 미해제 attempt 부재를 다시 확인한다. 요청자가 비활성이거나 프로젝트 실행 권한을 잃었으면 `actor_revoked`로 run을 실패 처리하고 대기 task를 `skipped_policy`로 둔다. 새 Git 가져오기면 소스 인증정보를 정한다. 현재 소유자가 그 호스트의 개인 토큰을 저장했으면 `personal`(소유자가 비활성이면 `git_personal_token_owner_disabled`로 run을 실패 처리), 아니면 컨트롤러의 플랫폼 파일에 그 호스트가 있으면 `platform`, 없으면 `none`이고, attempt와 `attempt.leased` 이벤트에 종류와 호스트를 적는다.
 5. attempt(epoch+1), `capacity_reservations`, run `preparing`, 워커 `busy`, 프로젝트 배정 시각, `attempt.leased` 이벤트, 멱등 응답을 같은 트랜잭션에 기록한다. 어느 단계든 실패하면 전부 rollback된다.
 
 claim 응답의 job:
 
 - local source는 `source_root_id`·`relative_path`만 보낸다. 서버는 노드 경로를 저장하지 않는다. `source:controller` 노드(`codeye up`이 띄운 에이전트, `--controller-sources`)에는 웹에서 더한 root도 쓸 수 있도록 controller의 root 경로(`root_path`)를 함께 보낸다. Git은 URL·branch·host를 보낸다.
 - `analysis`는 프로젝트의 분석 선택, `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`, 활성 관리자는 둘 다 true, 아니면 관리자 스위치)이다. 프로젝트 선택을 따르는 노드는 둘의 교집합만 하고, `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다.
-- Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+- Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. `personal` 작업은 `source.credential`에 종류와 소유자 ID만 싣고(토큰·경로 없음), 서비스의 에이전트가 자기 `--git-user-credential-dir`의 그 소유자 파일 경로를 워커에 주며 워커는 그 한 호스트 항목만 읽는다. 플랫폼 토큰으로 넘어가지 않는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다([개인 토큰](GITHUB.md#개인-토큰)). [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
 - `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓰고, 빠진 발견 인용의 이유 목록(`0.5`)은 목록에 그 판이 있을 때만 싣는다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
@@ -774,6 +774,7 @@ claim 응답의 job:
 | 4 | `no_capable_node` | 요청·소스를 해석할 수 없는 비고정 run |
 | 5 | `node_stale` | 신선한(20초 안 heartbeat) 노드가 없음 |
 | 6 | `no_capable_node` | 신선한 노드 중 호환 노드가 없음 |
+| 6 | `personal_token_not_available_on_node` | 위와 같은데, 소유자의 개인 토큰으로 새로 가져와야 하는 run이라 서비스의 에이전트만 호환이다 |
 | 7 | `project_limit` | 프로젝트 동시 실행 상한 |
 | 8 | `pool_paused` | 모든 호환 노드의 pool이 `max_workers=0` |
 | 9 | `capacity_full` | 전역 상한 |

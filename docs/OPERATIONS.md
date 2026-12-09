@@ -378,6 +378,7 @@ codeye status [--config PATH] [--format text|json]
 | `artifacts/` | controller 산출물 저장소 |
 | `secrets/model.json` | 모델 API 키 파일(`codeye up`이 환경변수에서 쓴다). 워커의 모델 호출만 읽는다 |
 | `secrets/github-platform.json` | 호스트별 플랫폼 GitHub 인증정보(0600). 컨트롤러와 워커의 Git 소스 확보만 읽는다. 백업에 포함하지 않는다 |
+| `secrets/github-users/<user_id>.json` | 사용자의 호스트별 개인 Git 토큰(디렉터리 0700, 파일 0600, 원자 쓰기). 컨트롤러(저장·확인·PR 조회)와 서비스가 띄운 에이전트의 워커만 읽는다. 백업에 포함하지 않는다([개인 토큰](GITHUB.md#개인-토큰)) |
 | `run/setup.json` | 화면의 설치 정보(`GET /setup`): 모델 ID와 마지막 확인 결과, git 사용 가능 여부와 호스트, 백업 디렉터리. 키는 없다 |
 | `tools.json` | `codeye up`·`start`가 마지막으로 찾은 도구([codeye tools](#codeye-tools)) |
 | `run/model-probe.json` | 마지막 모델 확인의 설정 지문(모델 ID·경로·키 파일 시각과 크기)과 결과. 키에서 나온 값은 없다 |
@@ -600,6 +601,8 @@ v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
+**migration 0024(개인 Git 토큰).** 표 `user_git_credentials`(토큰 없는 메타데이터)와 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 올린 뒤 처음 `up`·`start`가 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. 그 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 0024를 적용한 DB에서는 이전 바이너리가 시작하지 않는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). [개인 토큰](GITHUB.md#개인-토큰)
+
 ### v0.1.3에서 올릴 때
 
 v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성기 34)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
@@ -730,7 +733,7 @@ codeye backup  [--config PATH] [--output DIR] [--format text|json]
 codeye restore [--config PATH] --from DIR [--format text|json]
 ```
 
-백업은 전체 세트만 만든다. 증분, 압축, 암호화, 보존 개수, 자동 예약 백업은 없다. 백업 디렉터리 보호(권한·위치·외부 보관)는 운영자 책임이다. 세트에는 프로젝트 이름·경로·보고서와 웹 계정의 비밀번호 해시 등 운영 데이터가 들어 있다. 설정 파일, 모델·GitHub 인증 파일, TLS 키 등은 별도로 보관한다. 코드는 [internal/backup](../internal/backup/backup.go), [internal/pgtool](../internal/pgtool/pgtool.go)다.
+백업은 전체 세트만 만든다. 증분, 압축, 암호화, 보존 개수, 자동 예약 백업은 없다. 백업 디렉터리 보호(권한·위치·외부 보관)는 운영자 책임이다. 세트에는 프로젝트 이름·경로·보고서와 웹 계정의 비밀번호 해시 등 운영 데이터가 들어 있다. 설정 파일, 모델·GitHub 인증 파일, TLS 키 등은 별도로 보관한다. 사용자의 개인 Git 토큰(`secrets/github-users/`)도 세트에 없다. 복원한 서비스에서는 그 토큰이 계정 화면에 `unavailable`(읽을 수 없음)로 보이고, 그 사용자의 프로젝트는 플랫폼 토큰으로 넘어가지 않고 `git_personal_token_unavailable`로 실패한다. 사용자가 토큰을 다시 저장하거나 지운다. 같은 머신에서 파일을 옮겨 둘 수도 있으나 권장하지 않는다. 코드는 [internal/backup](../internal/backup/backup.go), [internal/pgtool](../internal/pgtool/pgtool.go)다.
 
 ### 백업
 
