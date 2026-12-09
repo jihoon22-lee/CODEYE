@@ -1520,7 +1520,7 @@
   - 이전 생성기가 쓴 리비전에는 저장 크기의 상한이 없어, `codeye report verify`는 리비전 하나마다 시간 상한을 둔다.
 - 자세한 동작: [생성할 때와 읽을 때의 검증](REPORT.md#생성할-때와-읽을-때의-검증)(읽을 때 남기는 확인, 저장 바이트 보호, 읽을 때 남은 의존) · [저장 보고서 확인](OPERATIONS.md#저장-보고서-확인)(명령, 이유 코드, 내용 정책 감사, 종료 코드) · [시험](TESTING.md)(TC-601~617: 고정 리비전의 출력 digest, 규칙을 바꾼 집합, 호출 그래프, 코드 미포함 projection)
 
-**A132 — 화면은 결과, 과정, 한계 순으로 놓고 설명 문단은 사용 안내로 옮긴다. 한계·실패·미실행·부분 표지는 접어도 건수와 함께 늘 보이고, 데스크톱에서는 창 너비를 쓰며 390px에서는 한 열이다.** (기록 2026-12-10) REQ-012/013/016, NFR-005와 TC-1070~TC-1074에 대해 웹 화면과 내보낸 HTML 보고서의 배치 규칙을 정한다. 프로젝트 목록·실행 화면·보고서 화면이 이 규칙을 따르고, 나머지 웹 화면과 내보낸 HTML 보고서도 이 규칙으로 고친다. 화면과 보고서에 안내문이 많아 결과를 찾기 어려웠고, 주 대상인 데스크톱 브라우저에서 내용이 창 가운데의 좁은 띠에 모여 있었다.
+**A132 — 화면은 결과, 과정, 한계 순으로 놓고 설명 문단은 사용 안내로 옮긴다. 한계·실패·미실행·부분 표지는 접어도 건수와 함께 늘 보이고, 데스크톱에서는 창 너비를 쓰며 390px에서는 한 열이다.** (기록 2026-12-10) REQ-012/013/016, NFR-005와 TC-1070~TC-1074, TC-1082~TC-1088에 대해 웹 화면과 내보낸 HTML 보고서의 배치 규칙을 정한다. 프로젝트 목록·실행 화면·보고서 화면이 이 규칙을 따르고, 나머지 웹 화면과 내보낸 HTML 보고서도 이 규칙으로 고친다. 화면과 보고서에 안내문이 많아 결과를 찾기 어려웠고, 주 대상인 데스크톱 브라우저에서 내용이 창 가운데의 좁은 띠에 모여 있었다.
 
 - 결정:
   - 내용은 세 등급으로 나눈다.
@@ -1536,11 +1536,16 @@
     - 두 열 띠: `.run`(1000px 이상에서 문장 왼쪽, 진행률과 단추 오른쪽), 끝난 실행의 한 줄 `.run-compact`.
     - 한계 줄과 접힘: `.limits-note`(경고 테두리의 `details`), `details.disclosure`, `details.improve`, `.stage-digest`·`.stage-chip`.
     - 보고서: `.report-keyfacts`(`ReportKeyFacts`, `web/src/ReportLayout.tsx`), `.report-overview-cols`와 `.report-overview-side`(넓으면 `3fr 2fr` 두 열), `.report-finding-index`(`ReportFindingIndex.tsx`, 넓으면 한 줄에 심각도·제목·위치·출처·검증 상태), `.report-coverage-note`(`ReportCoverageNote`, `ReportActions.tsx`). 이 클래스는 `web/src/report.css`에 있다.
-  - 보고서 클래스의 자리. 위의 보고서 클래스는 지금 `web/src/report.css`의 `.web-report` 아래에만 있어 내보낸 HTML은 읽지 않는다. 내보낸 HTML은 같은 클래스 이름과 구성을 쓰고, 웹과 내보내기가 함께 쓰는 규칙은 `internal/report/reportui/`의 CSS(`.review-theme`, `:is(.web-report, .report-export)` 아래)로 옮긴다. 웹에만 필요한 덮어쓰기는 `.web-report` 아래에 남긴다. `.report-coverage-note`(`actions.css`)와 `codeye-report` 컨테이너(`reportui/report.css`)가 이미 이렇게 나뉘어 있다.
+  - 보고서 클래스의 자리. 내보낸 HTML은 웹과 같은 클래스 이름과 구성(`.report-keyfacts`, `.report-overview-cols`와 `.report-overview-side`, `.report-finding-index`, `.report-coverage-note`)을 쓴다. 지금은 두 곳에 같은 내용의 규칙이 따로 있다: 웹은 `web/src/report.css`의 `.web-report` 아래, 내보낸 HTML은 `internal/report/reportui/export.css`의 `.review-theme.report-export` 아래다(웹은 `export.css`를 읽지 않는다). 함께 쓰는 규칙을 `reportui`의 `:is(.web-report, .report-export)` 아래 하나로 합치는 일은 아직 하지 않았다. 웹에만 필요한 덮어쓰기는 그때도 `.web-report` 아래에 남긴다. `codeye-report` 컨테이너(`reportui/report.css`)는 이미 둘이 함께 쓴다.
   - 경계. 웹 앱은 창 너비로 나눈다: 640px 이하(`@media (max-width: 640px)`)는 휴대폰 배치, 1000px 이상(`@media (min-width: 1000px)`)은 실행 화면의 두 열. 보고서는 보고서 상자 너비(`@container codeye-report`)로 나눈다: 52rem 미만은 목차가 위쪽 탭 줄, 62rem 이상은 수가 제목 오른쪽, 66rem 이상은 개요 두 열과 발견 목록의 한 줄 행. 이미 있는 경계(`style.css`의 760px, `web/src/report.css`의 480px, `reportui`의 31·32·36·57rem)는 그대로 두고, 새 경계를 더하지 않고 이 값들을 쓴다.
   - 휴대폰 너비(390px)는 한 열이고 수와 발견 목록이 먼저 온다(`.report-overview-cols`의 `order`). 문서 가로 스크롤이 없어야 한다(`document.documentElement.scrollWidth <= clientWidth`). 긴 경로와 코드는 줄을 바꾸거나 자기 상자 안에서 스크롤한다. 요약은 짧아져도 되지만 표지 규칙은 같다.
   - 화면 문자열은 `web/src/locales/`에만 둔다. Go 렌더러와 함께 쓰는 문구(`internal/report/reportui/code_labels_ko.json`의 코드 문구, `reading_guide_ko.json`)는 배치 때문에 바꾸지 않는다. 화면을 줄이려고 문구를 줄일 때는 그 화면 전용 문자열만 바꾼다(예: 갱신 방식 "실시간 갱신", "끝남").
   - 내보낸 HTML 보고서도 같은 등급·순서·표지 규칙을 따른다. 다만 서비스 밖에서 혼자 열리는 파일이므로 사용 안내 링크로 옮길 문단(읽는 법)은 지우지 않고 접힌 한 줄로 남긴다.
+    - 읽는 법은 표지 아래 "읽는 법 · 문단 N개" 닫힌 접힘이다. 절의 읽는 법 문단(정적 분석·구조·중복·비밀정보의 머리말, 지표의 뜻, 전체 보기 부록의 머리말)은 그 자리의 "이 절을 읽는 법 · 문단 N개" 닫힌 접힘이다. 접는 문단은 문구 키 목록으로 정하고(`render_export_layout.go`의 `guideLabelKeys`와 `measurement.meaning.*`), 단계 문장·한계·모델 해석 표시·공백 절 머리말은 접지 않는다.
+    - 범위 한계 줄은 웹처럼 머리말·건수·첫 문장의 한 줄 접힘이지만 자리는 종합 첫머리(제목 옆 수와 먼저 확인할 항목 사이)다. 웹의 오른쪽 열 맨 위보다 먼저 읽히는 자리를 택했다.
+    - 제목 옆 수, 두 열 종합, 전체 발견 목록과 그 행의 출처·검증 상태는 웹과 같다. 발견 목록의 행은 그 발견의 앵커가 파일 안에 있을 때만 링크다(요약 보기는 긴 목록을 묶어 앵커가 없는 발견이 있다).
+    - 순서는 결과(수, 범위 한계 한 줄, 먼저 확인할 항목, 전체 발견 목록, 주요 분석 결과 표) 다음 분석 절, 분석 공백 절, 실행 기록 부록이다. 공백 절과 부록의 순서는 Markdown과 함께 쓰는 절 순서라 바꾸지 않았다.
+    - 이 배치를 위해 Markdown·JSON·SARIF와 생성기 버전은 바꾸지 않는다. 고정 리비전의 HTML digest만 다시 고정했다.
 - 근거:
   - 결과를 보러 온 사람이 매번 지나가야 하는 문단은 결과를 늦게 보이게 한다. 같은 설명은 한 곳(GUIDE.md)에 두면 화면과 문서가 어긋나지 않는다.
   - 실패·미지원·미실행을 성공으로 보이게 하지 않는다는 규칙 때문에 한계 표지는 접힘 안에 숨길 수 없다. 사용자가 열지 않으면 한계를 모른 채 결과를 믿는다.
@@ -1555,7 +1560,8 @@
   - 소유자가 승인한 것은 세 화면의 그림이다. 접힌 안내가 사용자에게 충분한지는 사람으로 측정하지 않았다.
   - 사용 안내 링크는 저장소의 GUIDE.md를 연다. 인터넷이 없는 머신에서는 열리지 않는다.
   - 390px 가로 넘침 시험(TC-1073)은 예시 자료로만 잰다. 실제 보고서의 더 긴 값이 넘침을 만들 수 있다. 행이 아주 많은 목록의 성능은 보지 않았다.
-- 자세한 동작: [프로젝트와 source root](GUIDE.md#프로젝트와-source-root) · [실행 화면 읽는 법](GUIDE.md#실행-화면-읽는-법) · [보고서 읽기](GUIDE.md#보고서-읽기) · [보고서 패널](REPORT.md#보고서-패널) · [시험](TESTING.md)(TC-1070~1074)
+  - 내보낸 HTML(TC-1087, TC-1088)도 `examples/report.json`의 네 내보내기를 Chromium에서 390·1440px로만 쟀다. 인쇄는 `beforeprint` 뒤의 인쇄 매체 그림과 `page.pdf`의 그림으로만 보았고 실제 프린터와 다른 브라우저의 인쇄는 보지 않았다. 이 브라우저 시험은 개발 호스트에서 손으로 실행했고 CI의 브라우저 smoke 안에서는 아직 실행된 적이 없다.
+- 자세한 동작: [프로젝트와 source root](GUIDE.md#프로젝트와-source-root) · [실행 화면 읽는 법](GUIDE.md#실행-화면-읽는-법) · [보고서 읽기](GUIDE.md#보고서-읽기) · [보고서 패널](REPORT.md#보고서-패널) · [내보낸 HTML의 배치](REPORT.md#내보낸-html의-배치) · [시험](TESTING.md)(TC-1070~1074, TC-1082~1088)
 
 
 ## 계정과 권한

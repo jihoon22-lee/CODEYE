@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 // TestExportedHTMLExampleFiles writes to CODEYE_TEST_EXPORT_DIR (scripts/browser_smoke.py does both).
 // At phone and desktop width the page does not scroll sideways and every limit marker is in view
 // without opening anything; at phone width the finding list comes before the items to check first, at
-// desktop width the overview has two columns. Printed, every finding and marker is on the page.
+// desktop width the overview has two columns (TC-1087). Printed, every finding and marker is on the page (TC-1088).
 const dir = process.env.CODEYE_TEST_EXPORT_DIR;
 const FILES = ['report-summary.html', 'report-summary-nocode.html', 'report-full.html', 'report-full-nocode.html'];
 

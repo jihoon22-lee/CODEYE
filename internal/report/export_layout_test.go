@@ -526,7 +526,7 @@ func atoi(s string) int {
 	return n
 }
 
-// TC-1089: every row of the finding list that links somewhere links to an
+// TC-1086: every row of the finding list that links somewhere links to an
 // element of the same page, and a row links whenever its finding has its own
 // anchor there; text from the analysed project is escaped in the list.
 func TestExportFindingListLinksAndEscapes(t *testing.T) {
