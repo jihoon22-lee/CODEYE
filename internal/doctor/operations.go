@@ -68,12 +68,18 @@ func (o *OpenCodeOperations) write(w io.Writer) error {
 	if c.Source != "" {
 		line += " source=" + c.Source
 	}
+	if c.Login != "" {
+		line += " login=" + c.Login
+	}
 	if c.Reason != "" {
 		line += " reason=" + c.Reason
 	}
+	if c.State == "opencode_login" {
+		line += " (OpenCode keeps the key and CODEYE does not read it: whether a login is stored and still valid is shown only by codeye model probe)"
+	}
 	switch c.Reason {
 	case instance.ReasonOpenCodeStoreNotRead:
-		line += " (a key saved by `opencode auth login` of OpenCode 2.x is not read: set the provider's environment variable and run codeye up, or write the model key file)"
+		line += " (a key saved by `opencode auth login` of OpenCode 2.x is not read in the managed mode: set the provider's environment variable and run codeye up, write the model key file, or set agent.model.opencode_login to store)"
 	case "no_key":
 		line += " (set the provider's environment variable and run codeye up, or write the model key file)"
 	}

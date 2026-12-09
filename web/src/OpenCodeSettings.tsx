@@ -1,16 +1,17 @@
 import { Fragment, useEffect, useId, useState, type FormEvent } from 'react';
 import { LoadError, Skeleton } from './LoadState';
-import { ApiError, type Api, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
+import { ApiError, type Api, type OpenCodeLogin, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 
 const t = ko.accounts.admin.opencode;
 const fields = ['executable', 'config_file', 'credential_file', 'model'] as const;
+const logins: OpenCodeLogin[] = ['managed', 'store', 'home'];
 
 function formValues(settings: Settings): OpenCodeSettingsInput {
-  const { executable, config_file, credential_file, model } = settings;
-  return { executable, config_file, credential_file, model };
+  const { executable, config_file, credential_file, model, opencode_login, opencode_data_dir } = settings;
+  return { executable, config_file, credential_file, model, opencode_login, opencode_data_dir };
 }
 
 export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: () => void }) {
@@ -44,11 +45,16 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   }
 
   const values = { executable: draft.executable.trim(), config_file: draft.config_file.trim(),
-    credential_file: draft.credential_file.trim(), model: draft.model.trim() };
-  const dirty = fields.some(field => values[field] !== settings[field]);
+    credential_file: draft.credential_file.trim(), model: draft.model.trim(), opencode_login: draft.opencode_login,
+    // The data directory belongs to the store mode alone.
+    opencode_data_dir: draft.opencode_login === 'store' ? draft.opencode_data_dir.trim() : '' };
+  const dirty = fields.some(field => values[field] !== settings[field])
+    || values.opencode_login !== settings.opencode_login || values.opencode_data_dir !== settings.opencode_data_dir;
+  const shared = settings.opencode_login !== 'managed';
+  const authReason = (code: string) => code === 'model_auth_failed' && shared ? t.login.authFailed : t.reasons[code];
   const editable = settings.editable;
   const probeStatus = settings.probe === 'verified' ? t.verified : settings.probe === 'failed' ? t.failed : t.notProbed;
-  const reason = settings.reason && Object.hasOwn(t.reasons, settings.reason) ? t.reasons[settings.reason] : null;
+  const reason = settings.reason && Object.hasOwn(t.reasons, settings.reason) ? authReason(settings.reason) : null;
   async function change(operation: 'save' | 'probe') {
     if (busy || !editable || (operation === 'save' ? !dirty : dirty)) return;
     const invalidPath = operation === 'save' && fields.find(field => {
@@ -57,6 +63,10 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     });
     if (invalidPath) {
       setError({ message: t.badPath(t.fields[invalidPath].label), detail: null, requestId: null });
+      return;
+    }
+    if (operation === 'save' && values.opencode_data_dir !== '' && !values.opencode_data_dir.startsWith('/') && !values.opencode_data_dir.startsWith('~/')) {
+      setError({ message: t.badPath(t.login.dataDir.label), detail: null, requestId: null });
       return;
     }
     setBusy(operation);
@@ -71,7 +81,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       const problem = describeError(cause);
       const message = operation === 'save' ? t.saveFailed : t.probeFailed;
       const hint = cause instanceof ApiError && cause.reason && Object.hasOwn(t.reasons, cause.reason)
-        ? t.reasons[cause.reason] : problem.message;
+        ? authReason(cause.reason) : problem.message;
       setError({ ...problem, message: `${message} ${hint}`, detail: null });
       if (cause instanceof ApiError && cause.status === 403) onForbidden();
     } finally {
@@ -134,6 +144,22 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
           onChange={event => { setDraft({ ...draft, [field]: event.target.value }); setError(null); setSaved(false); }} />
         <small className="small" id={`${id}-${field}-help`}>{t.fields[field].help}</small>
       </div></Fragment>)}
+      <div className="field">
+        <label htmlFor={`${id}-login`}>{t.login.label}</label>
+        <select id={`${id}-login`} value={draft.opencode_login} disabled={!editable || busy !== null}
+          aria-describedby={`${id}-login-help`}
+          onChange={event => { setDraft({ ...draft, opencode_login: event.target.value as OpenCodeLogin }); setError(null); setSaved(false); }}>
+          {logins.map(mode => <option key={mode} value={mode} title={t.login.help[mode]}>{t.login.options[mode]}</option>)}
+        </select>
+        <small className="small" id={`${id}-login-help`}>{t.login.help[draft.opencode_login]}</small>
+      </div>
+      {draft.opencode_login === 'store' && <div className="field">
+        <label htmlFor={`${id}-data-dir`}>{t.login.dataDir.label}</label>
+        <input id={`${id}-data-dir`} type="text" value={draft.opencode_data_dir} disabled={!editable || busy !== null}
+          autoComplete="off" spellCheck={false} aria-describedby={`${id}-data-dir-help`}
+          onChange={event => { setDraft({ ...draft, opencode_data_dir: event.target.value }); setError(null); setSaved(false); }} />
+        <small className="small" id={`${id}-data-dir-help`}>{t.login.dataDir.help}</small>
+      </div>}
       <div className="actions">
         <button type="submit" className="primary" disabled={!editable || !dirty || busy !== null}>{busy === 'save' ? t.saving : t.save}</button>
         <button type="button" disabled={!editable || dirty || busy !== null} aria-describedby={`${id}-probe-help`}

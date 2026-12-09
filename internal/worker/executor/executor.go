@@ -111,6 +111,12 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 		return finish()
 	}
 	res.Command.TempDir = redactString(tempDir, secrets)
+	if p.share != nil && p.share.home != "" {
+		// A shared home call runs as the service account's own home; the
+		// per-run home stays empty and unused. Temporary files still go to
+		// the per-run tmp.
+		home = p.share.home
+	}
 	envList, envKeys := buildEnv(p.env, home, tmp)
 	res.Command.EnvKeys = envKeys
 

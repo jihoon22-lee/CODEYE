@@ -53,7 +53,7 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 		return result(domain.TaskCancelled, reply.Reason)
 	case "model_timeout", opencode.ReasonVersionTimeout:
 		return result(domain.TaskTimedOut, reply.Reason)
-	case "model_not_configured", "opencode_version_unsupported", opencode.ReasonCredentialUnavailable, opencode.ReasonSystemConfigPresent:
+	case "model_not_configured", "opencode_version_unsupported", opencode.ReasonCredentialUnavailable, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare:
 		return result(domain.TaskUnsupported, reply.Reason)
 	case "policy_blocked":
 		return result(domain.TaskSkippedPolicy, reply.Reason)
@@ -75,7 +75,8 @@ func outputCapReached(reply opencode.Reply) int {
 // OpenCode release other than the tested one, and model_setting_not_applied
 // when the call could not carry its effort or output cap, and
 // opencode_copy_unused when it ran the configured executable instead of the
-// service's copy.
+// service's copy, and the login limitation of a call that used the service
+// account's own OpenCode login.
 func noteVersion(lims []string, reply opencode.Reply) []string {
 	if opencode.VersionUntested(reply.Version) {
 		lims = addLim(lims, opencode.LimVersionUntested)
@@ -88,6 +89,15 @@ func noteVersion(lims []string, reply opencode.Reply) []string {
 	}
 	if reply.CopyUnused {
 		lims = addLim(lims, opencode.LimOpenCodeCopyUnused)
+	}
+	if reply.DirectReadingOff {
+		lims = addLim(lims, opencode.LimLoginHomeNoDirectReading)
+	}
+	switch reply.Login {
+	case executor.LoginStore:
+		lims = addLim(lims, opencode.LimLoginStore)
+	case executor.LoginHome:
+		lims = addLim(lims, opencode.LimLoginHome)
 	}
 	return lims
 }

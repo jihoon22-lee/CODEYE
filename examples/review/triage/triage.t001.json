@@ -2,7 +2,7 @@
   "schema_version": "0.8",
   "pack": {
     "id": "review",
-    "version": "2.14.0"
+    "version": "2.15.0"
   },
   "snapshot_manifest_digest": "840681d09d3bb73dce858521d38c9e5a92fed83224e675c8f629d617110adfc7",
   "run_id": "0195f3a0-0000-7000-8000-000000000a01",
@@ -27,7 +27,7 @@
     {
       "source": "review.interpret",
       "state": "accepted",
-      "sha256": "85e9db520d6334f42da630dd140dc63234c875c0d81358c903995c8360eb8217"
+      "sha256": "45fb9eafb01b7727e21c0cab85937a4ed92c6fd991e91ed0e7dbeca07e1e7e30"
     }
   ],
   "evidence": [
@@ -380,8 +380,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.14.0",
-      "pack_sha256": "9abc3ae3021a5187fb5d1247a6fa1f57fbd4ff793407bb4ba2d18da37d343957",
+      "pack_version": "2.15.0",
+      "pack_sha256": "56a89529f267506aaaa4cd7435ef289c21f0a1217e47e7f42ea0531e6526bae8",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -389,8 +389,8 @@
         "pack.yaml",
         "triage.md"
       ],
-      "request_sha256": "a7e5bfd9c5ecddb31f0abc1a15a7a582196b96122828f7870e7a18ac5631b226",
-      "request_bytes": 23210,
+      "request_sha256": "37eb6010ee1bd36518a731cedb53f609787cb503842aaf6d24800a1a188cefa0",
+      "request_bytes": 23707,
       "usage": {
         "input": 8059,
         "output": 50

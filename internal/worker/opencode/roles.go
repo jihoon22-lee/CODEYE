@@ -192,8 +192,14 @@ func ValidExploreBudget(b explore.Budget) error {
 // round trip (ProbeExploration) is allowed whenever a role explores; no
 // review role is affected.
 func (cfg Config) Explores(role string) bool {
+	return cfg.exploresConfigured(role) && !cfg.homeWithoutDirectReading()
+}
+
+// exploresConfigured is the setting alone: whether the configuration asks
+// the role to explore.
+func (cfg Config) exploresConfigured(role string) bool {
 	if role == "probe" {
-		return cfg.exploring()
+		return cfg.exploresConfigured("investigate") || cfg.exploresConfigured("verify")
 	}
 	if !ExploreRole(role) {
 		return false
@@ -216,6 +222,13 @@ func (cfg Config) Exploration(_, role string) (bool, explore.Budget) {
 
 // exploring reports whether any role explores.
 func (cfg Config) exploring() bool { return cfg.Explores("investigate") || cfg.Explores("verify") }
+
+// homeWithoutDirectReading is a home-login call whose provider is not one
+// whose tool calls were verified (see homeDirectReading): it runs without
+// direct reading and the reply says so (Reply.DirectReadingOff).
+func (cfg Config) homeWithoutDirectReading() bool {
+	return cfg.Login == executor.LoginHome && !cfg.homeDirectReading()
+}
 
 // exploreSettingsError is the settings error of an exploring role whose
 // calls cannot explore: through the evaluation relay of a gpt model, or a
@@ -240,7 +253,7 @@ func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, k
 		pkg, read := "", false
 		if known && p != nil && p.Native != nil {
 			pkg, read = p.Native.Package, true
-		} else if _, selected, err := nativeSelection(cfg.ConfigFile, cfg.Model, cfg.CredentialFile, cfg.Offline, cfg.NativeHome, cfg.NativeConfigDigest); err == nil && selected.Native != nil {
+		} else if _, selected, err := nativeSelectionIn(cfg.ConfigFile, cfg.Model, cfg.CredentialFile, cfg.Offline, cfg.NativeHome, cfg.NativeConfigDigest, cfg.Shared()); err == nil && selected.Native != nil {
 			pkg, read = selected.Native.Package, true
 		}
 		// A file or key that cannot be read has its own reason when the call
@@ -252,6 +265,20 @@ func (cfg Config) exploreSettingsError(role string, p *executor.ModelProvider, k
 			return bad(fmt.Sprintf("needs a provider package whose tool calls were verified (%s): tool calls of the package %s of the OpenCode configuration file's provider were not verified", strings.Join(executor.NativeToolPackages, ", "), pkg))
 		}
 		return nil
+	case cfg.Login == executor.LoginHome:
+		// Whether the account's provider is one whose tool calls were
+		// verified is judged by Explores (homeDirectReading): a home call
+		// that is not never explores.
+		return nil
+	case cfg.Shared():
+		// Without a configuration file only OpenAI and Anthropic through the
+		// data directory's login were verified (their wire is the key
+		// file's); the account's own OpenCode configuration (home) defines
+		// a provider whose package is not known here.
+		if cfg.Login == executor.LoginStore && (cfg.Provider() == "openai" || cfg.Provider() == "anthropic") && (!known || executor.ToolCallVerified(p)) {
+			return nil
+		}
+		return bad("a model of an OpenCode login reads directly only as an OpenAI or Anthropic provider of the store login, or through an OpenCode configuration file (agent.model.config_file)")
 	case cfg.Provider() != "openai" && cfg.Provider() != "anthropic":
 		return bad(fmt.Sprintf("needs an OpenAI or Anthropic credential: tool calls of the provider %q were not verified", cfg.Provider()))
 	case cfg.CredentialFile == "":

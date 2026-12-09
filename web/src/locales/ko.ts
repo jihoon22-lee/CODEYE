@@ -634,7 +634,7 @@ export const ko = {
       source_holds_codeye_data: '프로젝트가 든 하위 폴더를 고르세요',
       registry_unreachable: '네트워크를 확인하세요',
       model_not_configured: '안내서의 "모델 설정"을 확인하세요',
-      model_auth_failed: 'codeye model probe로 확인하세요',
+      model_auth_failed: 'codeye model probe로 확인하세요. OpenCode 로그인(store·home)을 쓰면 서비스 머신에서 그 계정으로 OpenCode에 다시 로그인했는지도 확인하세요',
       source_unstable: '폴더가 바뀌지 않는 동안 다시 분석하세요',
       lease_lost: '다시 분석하세요',
       artifact_upload_failed: '서버 저장 공간을 확인하고 다시 분석하세요',
@@ -944,6 +944,17 @@ export const ko = {
           credential_file: { label: '인증 파일 (선택)', help: 'API 키를 담은 OpenCode auth.json 또는 CODEYE 모델 키 파일의 경로입니다.' },
           model: { label: '모델 지정 (선택)', help: '기존 모델을 바꾸려면 공급자/모델 이름을 입력합니다.' },
         },
+        login: {
+          label: 'OpenCode 로그인 방식',
+          options: { managed: '키를 CODEYE가 넘김 (기본)', store: '서비스 계정의 OpenCode 로그인', home: '서비스 계정의 OpenCode 홈 전체' },
+          help: {
+            managed: '인증 파일의 키를 호출마다 넘기고, OpenCode는 호출마다 비어 있는 홈에서 실행됩니다.',
+            store: '서비스 계정이 OpenCode에 저장한 로그인(OAuth·SSO 포함)을 씁니다. 키는 넘기지 않으며 OpenCode가 요청 내용을 포함할 수 있는 자체 기록을 그 계정에 남깁니다.',
+            home: 'store에 더해 그 계정의 OpenCode 설정·플러그인·MCP 서버가 함께 동작합니다. 도구 차단과 모델 지정은 그대로 얹습니다.',
+          },
+          dataDir: { label: 'OpenCode 데이터 디렉터리 (선택)', help: '로그인이 든 XDG 데이터 홈입니다. 비우면 서비스 계정의 기본 위치(~/.local/share)를 씁니다.' },
+          authFailed: '공급자가 로그인을 거부했습니다. 서비스 머신의 OpenCode 로그인이 만료됐을 수 있으니 서비스 계정으로 OpenCode에 다시 로그인한 뒤 확인하세요.',
+        },
         models: {
           label: '등록된 모델에서 고르기',
           help: '선택한 설정 파일(없으면 서비스 계정의 기본 OpenCode 설정)에 등록된 모델입니다. 이름만 보여 주며 키와 주소는 읽어 오지 않습니다.',
@@ -969,6 +980,7 @@ export const ko = {
         reasons: {
           opencode_config_invalid: 'OpenCode 설정 파일이 읽을 수 있는 JSON·JSONC인지, 선택한 모델과 공급자가 있는지 확인하세요.',
           opencode_unavailable: '서비스 계정이 OpenCode 실행 파일과 설정을 사용할 수 있는지 확인하세요.',
+          opencode_data_dir_unavailable: 'OpenCode 데이터 디렉터리(또는 서비스 계정의 홈)가 있는 디렉터리이고 서비스 계정 소유인지 확인하세요.',
           model_not_configured: 'OpenCode 실행 파일과 사용할 모델을 지정하세요. 설정 파일에 등록된 모델이 있으면 목록에서 고를 수 있습니다.',
           model_name_invalid: '모델 이름 형식이 맞지 않습니다. 공급자/모델 형태로 쓰고, 모델 이름 안에는 한 칸 공백만 둘 수 있고 키나 토큰처럼 보이는 글자는 둘 수 없습니다. 목록에서 고르면 정확한 이름이 들어갑니다.',
           model_compatibility_unsupported: '이 모델 항목의 호환 설정을 지금의 OpenCode 버전이 전달하지 못해 호출하지 않았습니다. OpenCode 2.x 실행 파일을 지정하거나 호환 설정을 줄이세요.',
@@ -982,6 +994,7 @@ export const ko = {
           model_unavailable: 'OpenCode 또는 모델 공급자에 연결하지 못했습니다. 서버에서 모델 주소와 실행 파일을 확인하세요.',
           opencode_version_timeout: 'OpenCode 실행 파일이 제시간에 응답하지 않았습니다. 서비스 계정에서 실행되는지 확인하세요.',
           opencode_version_unsupported: '지정한 파일에서 OpenCode 버전을 확인하지 못했습니다. 실행 파일 경로를 확인하세요.',
+          invalid_opencode_share: '서비스 계정의 OpenCode 로그인 방식(home)을 쓸 수 없어 호출하지 않았습니다. OpenCode 2.x 실행 파일(2.4.5로 확인)을 지정하고, 계정의 OpenCode 설정이 JSON으로 읽히는지, 공유 디렉터리가 서비스 계정 소유인지 확인하세요.',
           opencode_system_config_present: '서비스 머신에 OpenCode 시스템 설정 디렉터리(/etc/opencode 등)가 있어 AI 검토를 호출하지 않았습니다. 그 디렉터리를 지우거나 옮기고, 그럴 수 없으면 OpenCode 1.19.x 실행 파일을 지정하세요.',
         } as Record<string, string>,
         probeHelp: '저장한 설정으로 모델에 짧은 요청을 보냅니다. 공급자에 따라 비용이 들 수 있습니다.',

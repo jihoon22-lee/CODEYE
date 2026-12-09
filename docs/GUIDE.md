@@ -621,7 +621,8 @@ AI 검토에는 서버에 설치된 OpenCode와 사용할 모델이 필요하다
 - 설정 파일을 비워 두면 서비스 계정의 기본 `~/.config/opencode/opencode.json`을 읽는다. 거기서 모델을 고르면 그 파일이 설정 파일 칸에도 채워진다.
 - 목록에는 이름만 나오고 키와 주소는 읽어 오지 않는다. OpenCode 1.x와 2.x 형식을 모두 읽는다.
 - 모델 이름 안에는 한 칸 공백을 쓸 수 있다. 필요하면 `공급자/모델` 이름과 인증 파일 경로를 직접 지정한다.
-- 인증 파일은 OpenCode `auth.json`의 API 키 항목이나 CODEYE 모델 키 파일을 쓸 수 있다. OpenCode에서 OAuth로 로그인했다면 공급자가 지원하는 API 인증정보를 따로 준비한다.
+- 인증 파일은 OpenCode `auth.json`의 API 키 항목이나 CODEYE 모델 키 파일을 쓸 수 있다.
+- OpenCode에 OAuth·SSO·구독으로 로그인한 계정은 **로그인 방식**을 `서비스 계정의 OpenCode 데이터`(`store`) 또는 `서비스 계정의 홈`(`home`)으로 고른다. CODEYE가 키를 읽지 않고 OpenCode가 그 로그인을 직접 쓴다. 로그인이 만료되면 검토가 `model_auth_failed`로 끝나니 서비스 계정에서 `opencode auth login`을 다시 한다. `home`은 그 계정의 MCP 서버와 플러그인도 실행할 수 있어 격리가 약하다. 자세한 조건과 한계는 [OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식).
 
 **알아 둘 한계**
 
