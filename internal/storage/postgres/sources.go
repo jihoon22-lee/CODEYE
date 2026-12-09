@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -345,6 +346,10 @@ type ProjectSummary struct {
 	// ArchivedAt is when the project was archived (nil while it is not):
 	// it takes no new run, and its runs and reports stay readable.
 	ArchivedAt *time.Time
+	// OwnerPersonalToken: the source is a Git repository on a host the
+	// owner keeps a personal token for, so the owner's token reads it
+	// (A128). Members see only this, never the owner's GitHub account.
+	OwnerPersonalToken bool
 	// representative is the run chosen per docs/ARCHITECTURE.md#대표-실행-선택 ("" without runs).
 	representative string
 }
@@ -370,7 +375,8 @@ const (
 const projectSummarySQL = `SELECT p.id::text,p.name,p.current_revision,r.config->'source',r.config->'analysis',p.created_at,lr.id::text,lr.status,
 	lp.run_id::text,lp.revision,lp.created_at,COALESCE(act.id,lr.id)::text,
 	(SELECT count(*) FROM runs o WHERE o.project_id=p.id AND o.status IN ` + nonTerminalRuns + `)-(CASE WHEN act.id IS NULL THEN 0 ELSE 1 END),
-	statement_timestamp(),p.owner_id::text,p.archived_at
+	statement_timestamp(),p.owner_id::text,p.archived_at,
+	(SELECT coalesce(array_agg(g.host),'{}') FROM user_git_credentials g WHERE g.user_id=p.owner_id)
 	FROM projects p
 	JOIN project_revisions r ON r.project_id=p.id AND r.revision=p.current_revision
 	LEFT JOIN LATERAL (SELECT id,status FROM runs WHERE project_id=p.id ORDER BY created_at DESC,id DESC LIMIT 1) lr ON true
@@ -396,9 +402,11 @@ func scanSummary(row pgx.Row) (ProjectSummary, time.Time, error) {
 		reportRev  *int
 		reportAt   *time.Time
 		represents *string
+		// ownerTokens are the hosts the owner keeps a personal token for.
+		ownerTokens []string
 	)
 	if err := row.Scan(&p.ID, &p.Name, &p.Revision, &source, &analysis, &created, &lastID, &lastStat,
-		&reportRun, &reportRev, &reportAt, &represents, &p.Activity.OtherActiveRuns, &p.Activity.CheckedAt, &p.OwnerID, &p.ArchivedAt); err != nil {
+		&reportRun, &reportRev, &reportAt, &represents, &p.Activity.OtherActiveRuns, &p.Activity.CheckedAt, &p.OwnerID, &p.ArchivedAt, &ownerTokens); err != nil {
 		return p, created, err
 	}
 	p.ArchivedAt = utc(p.ArchivedAt)
@@ -414,6 +422,11 @@ func scanSummary(row pgx.Row) (ProjectSummary, time.Time, error) {
 	}
 	if represents != nil {
 		p.representative = *represents
+	}
+	if src, err := domain.ParseSource(source); err == nil && src.Kind == domain.SourceGit {
+		if host, err := domain.RepositoryHost(src.RepositoryURL); err == nil {
+			p.OwnerPersonalToken = slices.Contains(ownerTokens, host)
+		}
 	}
 	if source != nil {
 		canonical, err := domain.CanonicalJSON(source)
@@ -587,6 +600,40 @@ type RunView struct {
 	// attempts and whether the node that ran each has acknowledged them
 	// (A110); empty for a run no operator recovered.
 	OperatorRecoveries []OperatorRecovery
+	// SourceCredential is the credential the run's fresh Git fetch used or
+	// was to use (A128): the latest attempt that fetched, or the claim that
+	// refused a disabled owner's personal token. nil for a folder source,
+	// before any claim, and for runs claimed before it was recorded.
+	SourceCredential *SourceCredential
+}
+
+// SourceCredential names a credential kind (personal, platform, none) and
+// the Git host, never a token or an account.
+type SourceCredential struct {
+	Kind, Host string
+}
+
+// loadSourceCredential reads the run's SourceCredential.
+func loadSourceCredential(ctx context.Context, tx pgx.Tx, run string) (*SourceCredential, error) {
+	var c SourceCredential
+	err := tx.QueryRow(ctx, `SELECT source_credential,source_credential_host FROM attempts
+		WHERE run_id=$1 AND source_credential IS NOT NULL ORDER BY number DESC LIMIT 1`, run).Scan(&c.Kind, &c.Host)
+	if err == nil {
+		return &c, nil
+	}
+	if err != pgx.ErrNoRows {
+		return nil, err
+	}
+	var kind, host *string
+	err = tx.QueryRow(ctx, `SELECT payload->>'source_credential',payload->>'source_credential_host' FROM events
+		WHERE run_id=$1 AND type='run.failed' AND payload ? 'source_credential' ORDER BY sequence DESC LIMIT 1`, run).Scan(&kind, &host)
+	if err == pgx.ErrNoRows || (err == nil && (kind == nil || host == nil)) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &SourceCredential{Kind: *kind, Host: *host}, nil
 }
 
 // RunSkip explains a skipped run. BasisRunID is the schedule's previous run
@@ -666,6 +713,9 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 		return v, err
 	}
 	if v.OperatorRecoveries, err = loadRunRecoveries(ctx, tx, id); err != nil {
+		return v, err
+	}
+	if v.SourceCredential, err = loadSourceCredential(ctx, tx, id); err != nil {
 		return v, err
 	}
 	if r.Status != domain.RunQueued {

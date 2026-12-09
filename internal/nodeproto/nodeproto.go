@@ -312,7 +312,25 @@ type JobSource struct {
 	RepositoryURL string `json:"repository_url,omitempty"`
 	Branch        string `json:"branch,omitempty"`
 	Host          string `json:"host,omitempty"`
+	// Credential is set only when the fetch must use the project owner's
+	// personal token (A128); only a node advertising
+	// UserGitCredentialsCapability receives it. It names the account whose
+	// token file the agent hands to the worker; the token never travels.
+	// Absent: the node's own Git credential file, as before.
+	Credential *JobCredential `json:"credential,omitempty"`
 }
+
+// JobCredential names the token a fetch uses without carrying it.
+type JobCredential struct {
+	// Kind is CredentialPersonal.
+	Kind string `json:"kind"`
+	// UserID is the project owner whose personal token file holds the
+	// host's token.
+	UserID string `json:"user_id"`
+}
+
+// CredentialPersonal: the project owner's personal token.
+const CredentialPersonal = "personal"
 
 // JobSnapshot is set only for a retry of a run whose snapshot is already fixed.
 // The worker must load it locally and must never re-acquire the source.
@@ -587,6 +605,10 @@ const (
 	WaitingRequestUnavailable   = "request_unavailable" // run created before requests were stored, whose request body is unknown
 	WaitingProjectLimit         = "project_limit"       // the project already runs project_max_running attempts
 	WaitingPoolPaused           = "pool_paused"         // every capable node's pool has max_workers = 0
+	// The project's owner keeps a personal token for its Git host and no
+	// fresh node that reads personal tokens (the service machine's own
+	// agent) is enrolled: the run waits for one.
+	WaitingPersonalTokenNode = "personal_token_not_available_on_node"
 	// A storage quota is reached (the artifact store, or a storage area
 	// of every capable node that would otherwise have room).
 	WaitingStorageQuotaExceeded = "storage_quota_exceeded"
@@ -599,6 +621,24 @@ const (
 	// ReasonSourceAuthRequired: the Git host serves the repository only
 	// with credentials (private or nonexistent); none are sent.
 	ReasonSourceAuthRequired = "source_auth_required"
+	// Personal-token fetch failures (A128). None of them falls back to
+	// the platform token or an anonymous fetch.
+	// ReasonGitPersonalTokenRejected: the Git host refused the owner's
+	// personal token (authentication failed); its stored state becomes
+	// rejected.
+	ReasonGitPersonalTokenRejected = "git_personal_token_rejected"
+	// ReasonGitPersonalTokenNoAccess: the Git host took the token but does
+	// not show the repository to its account (not found or forbidden).
+	ReasonGitPersonalTokenNoAccess = "git_personal_token_no_access"
+	// ReasonGitPersonalTokenUnavailable: the token file or its entry for
+	// the host is missing or unreadable (a restore on another machine).
+	ReasonGitPersonalTokenUnavailable = "git_personal_token_unavailable"
+	// ReasonGitPersonalTokenOwnerDisabled: the owner's account is disabled;
+	// its token is not used.
+	ReasonGitPersonalTokenOwnerDisabled = "git_personal_token_owner_disabled"
+	// ReasonPersonalTokenNotAvailableOnNode: a job that needs a personal
+	// token reached a node that cannot read the token files.
+	ReasonPersonalTokenNotAvailableOnNode = "personal_token_not_available_on_node"
 	// ReasonSourceUnreachable: the Git host could not be reached.
 	ReasonSourceUnreachable = "source_unreachable"
 	// ReasonSourceHoldsCodeyeData: the local project folder contains, or
@@ -656,10 +696,17 @@ const MaxCapabilities = 128
 // host the controller approves, and the claim sends it the root's path.
 const ControllerSourcesCapability = "source:controller"
 
+// UserGitCredentialsCapability is advertised by the agent the service
+// starts on its own machine (ControllerSourcesCapability with the
+// personal token directory): it may fetch a project with its owner's
+// personal token (A128). The claim gives personal-token jobs to no other
+// node.
+const UserGitCredentialsCapability = "source:controller:user-git-credentials"
+
 // ValidCapability reports whether c is one of the capability forms.
 func ValidCapability(c string) bool {
 	switch {
-	case c == ControllerSourcesCapability:
+	case c == ControllerSourcesCapability, c == UserGitCredentialsCapability:
 		return true
 	case strings.HasPrefix(c, "analysis:"):
 		return profilePattern.MatchString(strings.TrimPrefix(c, "analysis:"))

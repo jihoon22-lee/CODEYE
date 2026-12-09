@@ -112,6 +112,8 @@ var DeniedByDefault = []string{
 	"secret_files_withheld", "secret_values_withheld", "seeded_from_operator_cache",
 	"semantic_conflicts_not_assessed", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
+	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",
+	"git_personal_token_owner_disabled", "personal_token_not_available_on_node",
 	"source_bytes_limit_exceeded", "source_entries_limit_exceeded", "source_excerpts_unreadable",
 	"source_file_empty", "source_file_not_secret_scanned", "source_file_too_large", "source_file_unreadable", "source_files_not_analyzed",
 	"source_files_not_compared", "source_grant_revoked", "source_holds_codeye_data",

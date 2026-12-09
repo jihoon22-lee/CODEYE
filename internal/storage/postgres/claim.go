@@ -32,6 +32,21 @@ type ClaimResult struct {
 	Response *nodeproto.ClaimResponse
 }
 
+type platformCredentialHostsKey struct{}
+
+// WithPlatformCredentialHosts names the Git hosts the service holds a
+// platform token for, so a claim records which credential a fresh
+// acquisition uses (platform or none). Without it every non-personal
+// acquisition is recorded as none.
+func WithPlatformCredentialHosts(ctx context.Context, hosts []string) context.Context {
+	return context.WithValue(ctx, platformCredentialHostsKey{}, hosts)
+}
+
+func platformCredentialHost(ctx context.Context, host string) bool {
+	hosts, _ := ctx.Value(platformCredentialHostsKey{}).([]string)
+	return slices.Contains(hosts, host)
+}
+
 type offlineGitHostsKey struct{}
 
 // WithOfflineGitHosts restricts fresh Git acquisition to these controller hosts.
@@ -57,6 +72,10 @@ type candidate struct {
 	analysis    domain.AnalysisChoices
 	gitHost     string
 	snapshotID  *string
+	// personal: the project's owner keeps a personal token for gitHost, so
+	// a fresh acquisition reads with it (A128) and only a node that can read
+	// the service's personal token files may take it.
+	personal bool
 }
 
 // nodeView is a node's scheduling state. Accounting model (docs/EXECUTION.md): CPU is a
@@ -99,6 +118,11 @@ func (n nodeView) eligible(c candidate) bool {
 		}
 	case domain.SourceGit:
 		if c.gitHost == "" || (!follows && !n.caps[nodeproto.GitSourceCapability(c.gitHost)]) {
+			return false
+		}
+		// A personal token never leaves the service machine: only its own
+		// agent, which reads the token files, fetches with one.
+		if c.personal && c.snapshotID == nil && (!follows || !n.caps[nodeproto.UserGitCredentialsCapability]) {
 			return false
 		}
 	default:
@@ -162,7 +186,8 @@ func loadNode(ctx context.Context, tx pgx.Tx, id string, lock bool) (nodeView, *
 }
 
 const candidateSQL = `SELECT r.id::text,r.project_id::text,r.actor_id::text,r.request,pr.config->'source',pr.config->'analysis',r.snapshot_id::text,s.manifest_digest,r.created_at,
-	coalesce(pd.last_dispatched_at,'-infinity'::timestamptz),r.pull_request
+	coalesce(pd.last_dispatched_at,'-infinity'::timestamptz),r.pull_request,
+	(SELECT coalesce(array_agg(g.host),'{}') FROM user_git_credentials g WHERE g.user_id=p.owner_id)
 	FROM runs r
 	JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL
 	JOIN project_revisions pr ON pr.project_id=r.project_id AND pr.revision=r.project_revision
@@ -184,7 +209,8 @@ func scanCandidate(row pgx.Row) (candidate, bool, error) {
 	var c candidate
 	var req, src, analysis, pin []byte
 	var manifest *string
-	if err := row.Scan(&c.runID, &c.projectID, &c.actorID, &req, &src, &analysis, &c.snapshotID, &manifest, &c.createdAt, &c.dispatchedAt, &pin); err != nil {
+	var ownerTokens []string
+	if err := row.Scan(&c.runID, &c.projectID, &c.actorID, &req, &src, &analysis, &c.snapshotID, &manifest, &c.createdAt, &c.dispatchedAt, &pin, &ownerTokens); err != nil {
 		return c, false, err
 	}
 	// A pull-request run without a pin that decodes (or a pin without the
@@ -216,6 +242,7 @@ func scanCandidate(row pgx.Row) (candidate, bool, error) {
 			return c, false, nil
 		}
 		c.gitHost = host
+		c.personal = slices.Contains(ownerTokens, host)
 	}
 	// A snapshot taken before node protocol manifests has no manifest digest and no location: never pinned-retried.
 	if c.snapshotID != nil && manifest == nil {
@@ -342,7 +369,7 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 				return ClaimResult{}, err
 			}
 			for _, c := range page {
-				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability])
+				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability], n.caps[nodeproto.UserGitCredentialsCapability])
 				if err != nil {
 					return ClaimResult{}, err
 				}
@@ -439,7 +466,9 @@ func validIdemKey(k string) bool {
 // claimCandidate locks project -> run, re-checks the run and its actor, and
 // creates the lease. ok=false means the candidate is no longer claimable.
 // follows is the node's ControllerSourcesCapability: it gets the root path.
-func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker string, follows bool) (*nodeproto.ClaimResponse, bool, error) {
+// userCredentials is its UserGitCredentialsCapability: it may fetch with a
+// project owner's personal token.
+func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker string, follows, userCredentials bool) (*nodeproto.ClaimResponse, bool, error) {
 	var owner string
 	if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM projects WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", c.projectID).Scan(&owner); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -473,8 +502,42 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		}
 		return nil, false, transitionRun(ctx, tx, &r, domain.RunFailed, "run.failed", map[string]any{"status": domain.RunFailed, "reason": nodeproto.ReasonActorRevoked})
 	}
-	a, err := readAttempt(tx.QueryRow(ctx, "INSERT INTO attempts(id,run_id,node_id,worker_id,number,epoch,expires_at,status) SELECT $1,$2,$3,$4,coalesce(max(number),0)+1,$5,clock_timestamp()+$6*interval '1 second','leased' FROM attempts WHERE run_id=$2 RETURNING "+attemptColumns,
-		domain.NewID(), r.ID, node, worker, r.LeaseEpoch+1, LeaseTTL.Seconds()))
+	// The credential of a fresh Git acquisition is chosen now, from the
+	// current owner (A128): the owner's personal token for the host, else
+	// the platform token the service holds for it, else none.
+	var credential, credentialHost any
+	personal := false
+	if c.source.Kind == domain.SourceGit && r.SnapshotID == nil {
+		var disabled bool
+		if err := tx.QueryRow(ctx, `SELECT u.disabled_at IS NOT NULL,EXISTS(SELECT 1 FROM user_git_credentials g WHERE g.user_id=u.id AND g.host=$2)
+			FROM users u WHERE u.id=$1`, owner, c.gitHost).Scan(&disabled, &personal); err != nil {
+			return nil, false, err
+		}
+		switch {
+		case personal && disabled:
+			// A disabled account's token is not used, and the platform's is
+			// not used in its place: the run fails until the ownership
+			// changes or an administrator removes the stored token.
+			if _, err := tx.Exec(ctx, "UPDATE tasks SET status='skipped_policy',version=version+1,reason=$2,finished_at=clock_timestamp() WHERE run_id=$1 AND status IN ('queued','blocked')", r.ID, nodeproto.ReasonGitPersonalTokenOwnerDisabled); err != nil {
+				return nil, false, err
+			}
+			return nil, false, transitionRun(ctx, tx, &r, domain.RunFailed, "run.failed", map[string]any{"status": domain.RunFailed, "reason": nodeproto.ReasonGitPersonalTokenOwnerDisabled,
+				"source_credential": SourceCredentialPersonal, "source_credential_host": c.gitHost})
+		case personal && (!follows || !userCredentials):
+			// The token was saved after this page was read: another node
+			// takes the run.
+			return nil, false, nil
+		case personal:
+			credential = SourceCredentialPersonal
+		case platformCredentialHost(ctx, c.gitHost):
+			credential = SourceCredentialPlatform
+		default:
+			credential = SourceCredentialNone
+		}
+		credentialHost = c.gitHost
+	}
+	a, err := readAttempt(tx.QueryRow(ctx, "INSERT INTO attempts(id,run_id,node_id,worker_id,number,epoch,expires_at,status,source_credential,source_credential_host) SELECT $1,$2,$3,$4,coalesce(max(number),0)+1,$5,clock_timestamp()+$6*interval '1 second','leased',$7,$8 FROM attempts WHERE run_id=$2 RETURNING "+attemptColumns,
+		domain.NewID(), r.ID, node, worker, r.LeaseEpoch+1, LeaseTTL.Seconds(), credential, credentialHost))
 	if err != nil {
 		return nil, false, err
 	}
@@ -493,7 +556,11 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		ON CONFLICT(project_id) DO UPDATE SET last_dispatched_at=excluded.last_dispatched_at,dispatch_count=project_dispatch.dispatch_count+1`, r.ProjectID); err != nil {
 		return nil, false, err
 	}
-	if err = appendEvent(ctx, tx, &r, "attempt.leased", map[string]any{"attempt_id": a.ID, "epoch": a.Epoch, "node_id": node, "worker_id": worker}, true); err != nil {
+	leased := map[string]any{"attempt_id": a.ID, "epoch": a.Epoch, "node_id": node, "worker_id": worker}
+	if credential != nil {
+		leased["source_credential"], leased["source_credential_host"] = credential, credentialHost
+	}
+	if err = appendEvent(ctx, tx, &r, "attempt.leased", leased, true); err != nil {
 		return nil, false, err
 	}
 	resp := &nodeproto.ClaimResponse{
@@ -519,6 +586,11 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		}
 	case domain.SourceGit:
 		resp.Job.Source = nodeproto.JobSource{Kind: "git", RepositoryURL: c.source.RepositoryURL, Branch: c.source.Branch, Host: c.gitHost}
+		if personal {
+			// The owner's account names the token file on the service
+			// machine; the token itself never travels.
+			resp.Job.Source.Credential = &nodeproto.JobCredential{Kind: nodeproto.CredentialPersonal, UserID: owner}
+		}
 		if c.pullRequest != nil {
 			resp.Job.PullRequest = c.pullRequest.Job()
 		}
