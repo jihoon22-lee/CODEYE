@@ -22,13 +22,13 @@
   "bundles": {
     "linux-amd64": {
       "file": "codeye-postgres-17.12-linux-amd64.tar.gz",
-      "release": null,
-      "sha256": null
+      "release": "postgres-bundle-17.12-1",
+      "sha256": "93ce992aa7b65a8feeb745e4cdad3e6802ad88bb6883a96c03e74b61c773b1e3"
     },
     "linux-arm64": {
       "file": "codeye-postgres-17.12-linux-arm64.tar.gz",
-      "release": null,
-      "sha256": null
+      "release": "postgres-bundle-17.12-1",
+      "sha256": "94863c856fcdfb4e593203a154bda08e7c3b7e624b6f8a4b1cb87428a19cc87b"
     }
   }
 }
