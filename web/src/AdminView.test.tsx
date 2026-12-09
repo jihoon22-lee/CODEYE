@@ -25,10 +25,10 @@ const SETTINGS = { others_model_review: true, others_build_scripts: false, sched
   service_addresses: [{ origin: 'http://127.0.0.1:7331', kind: 'this_machine' }, { origin: 'http://main:7331', kind: 'name' },
     { origin: 'http://codeye.lan:7331', kind: 'lan' }, { origin: 'http://100.108.34.23:7331', kind: 'vpn' }] };
 const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecked', reason: 'no_token_last_start', token_file: 'token_file_mode',
-  source: 'file /home/svc/.config/codeye/github-token', account: 'octo', can_check: true, check_available_at: null,
+  source: 'file /home/svc/.config/codeye/github-token', config_source: null, account: 'octo', can_check: true, can_save: false, can_remove: false, check_available_at: null,
   last_check: { result: 'valid', checked_at: '2026-12-01T09:00:00Z', checked_by: 'start', checked_by_user_id: null, checked_by_username: null } };
 const CREDENTIALS = { managed: true, check_interval_seconds: 60, items: [CREDENTIAL,
-  { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', account: null, can_check: false, check_available_at: null, last_check: null }] };
+  { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', config_source: null, account: null, can_check: false, can_save: false, can_remove: false, check_available_at: null, last_check: null }] };
 const RETENTION = {
   mode: 'report', every_seconds: 86400, older_than_seconds: 2592000,
   controller: { scope: 'controller', node_id: null, node_name: null, mode: 'report', older_than_seconds: 2592000, started_at: '2026-11-30T03:00:00Z',
@@ -342,6 +342,58 @@ describe('platform GitHub credentials', () => {
     fireEvent.click(within(row('github.com')).getByRole('button', { name: g.checkFor('github.com') }));
     await flush();
     expect(row('github.com').textContent).toContain(g.checkWait(42));
+  });
+
+  // TC-1062
+  describe('saving a token', () => {
+    const TOKEN = 'gh' + 'p_' + 'a'.repeat(36);
+    const ITEM = { ...CREDENTIAL, host: 'github.com', source: 'env CODEYE_PLATFORM_GITHUB_TOKEN', can_save: true, state: 'missing', reason: 'not_stored_yet', can_check: false, account: null, last_check: null };
+    const SAVED = { ...CREDENTIAL, token_file: null, source: 'administrator', config_source: 'env CODEYE_PLATFORM_GITHUB_TOKEN', state: 'configured', reason: null, can_save: true, can_remove: true,
+      account: 'octo', last_check: { result: 'valid', checked_at: '2026-12-09T10:00:00Z', checked_by: 'administrator', checked_by_user_id: SESSION.user_id, checked_by_username: 'dana' } };
+    const input = (host: string) => within(row(host)).getByLabelText(g.tokenInput(host)) as HTMLInputElement;
+    const list = { 'GET /api/v1/admin/github-credentials': () => json(200, { managed: true, check_interval_seconds: 60, items: [ITEM] }) };
+
+    it('sends the pasted token once, shows the account and source, and clears the field', async () => {
+      const { calls } = await openAdmin({ ...list, 'PUT /api/v1/admin/github-credentials/token': () => json(200, SAVED) });
+      adminTab(a.tabs.providers);
+      await flush();
+      expect(input('github.com').type).toBe('password');
+      expect(row('github.com').textContent).toContain(g.configWins('env CODEYE_PLATFORM_GITHUB_TOKEN'));
+      fireEvent.change(input('github.com'), { target: { value: TOKEN } });
+      fireEvent.click(within(row('github.com')).getByRole('button', { name: g.save }));
+      await flush();
+      expect(calls.find(c => c.url === '/api/v1/admin/github-credentials/token')!.body).toEqual({ host: 'github.com', token: TOKEN });
+      expect(input('github.com').value).toBe('');
+      expect(row('github.com').textContent).toContain(g.saved('github.com', 'octo'));
+      expect(row('github.com').textContent).toContain(g.source('administrator'));
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+      expect(within(row('github.com')).getByRole('button', { name: g.removeFor('github.com') })).toBeTruthy();
+    });
+
+    it('says GitHub refused the token and keeps nothing in the field', async () => {
+      const { calls } = await openAdmin({ ...list, 'PUT /api/v1/admin/github-credentials/token': () => apiError(422, 'GITHUB_TOKEN_REFUSED', 'GitHub refused the token; nothing was saved', false) });
+      adminTab(a.tabs.providers);
+      await flush();
+      fireEvent.change(input('github.com'), { target: { value: TOKEN } });
+      fireEvent.click(within(row('github.com')).getByRole('button', { name: g.save }));
+      await flush();
+      expect(calls.filter(c => c.url === '/api/v1/admin/github-credentials/token')).toHaveLength(1);
+      expect(row('github.com').textContent).toContain(g.saveErrors.GITHUB_TOKEN_REFUSED);
+      expect(input('github.com').value).toBe('');
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
+    it('removes an administrator-saved token', async () => {
+      const { calls } = await openAdmin({ 'GET /api/v1/admin/github-credentials': () => json(200, { managed: true, check_interval_seconds: 60, items: [SAVED] }),
+        'POST /api/v1/admin/github-credentials/token/remove': () => json(200, ITEM) });
+      adminTab(a.tabs.providers);
+      await flush();
+      fireEvent.click(within(row('github.com')).getByRole('button', { name: g.removeFor('github.com') }));
+      await flush();
+      expect(calls.find(c => c.url === '/api/v1/admin/github-credentials/token/remove')!.body).toEqual({ host: 'github.com' });
+      expect(row('github.com').textContent).toContain(g.removed('github.com'));
+      expect(within(row('github.com')).queryByRole('button', { name: g.removeFor('github.com') })).toBeNull();
+    });
   });
 
   it('says so when the controller does not manage the installation', async () => {

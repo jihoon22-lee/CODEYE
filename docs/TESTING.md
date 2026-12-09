@@ -702,6 +702,12 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-995 | 직접 모델 회귀 실행의 직접 읽기 확인(`scripts/test_quality_eval.py`의 `DirectReadingProofTests`, 합성 보고서 집합) | 보고서의 호출 행(`turns`, `tool_calls`)과 `code_review.exploration`의 서빙한 읽기에서 호출 수·직접 읽기 호출 수·도구 호출이 있는 호출 수·도구 호출 수·서빙한 읽기 수를 센다. 모든 직접 읽기 호출이 도구를 부르고 읽기가 서빙되면 `verified`, 일부만이면 `partial`, 도구 호출이 0이면 `no_tool_calls`, 도구 호출은 있으나 서빙이 없으면 `no_reads_served`, 직접 읽기 호출이 없거나 보고서가 없으면 `no_exploring_calls`이고 `verified`가 아니면 출력 줄이 이유를 밝힌다. 보내지 않은 호출·목적 교환·다른 역할의 호출은 세지 않는다. 실행은 어느 판정에서도 멈추지 않고 결과는 `direct-reading.json`에 남는다. 이 시험은 실제 모델·DB를 쓰지 않으며 실제 모델로 직접 읽기가 도는지는 확인하지 않는다 | REQ-026 |
 | TC-996 | 포장 없는 결과 객체의 원인 표기(`worker/opencode`의 `TestEnvelopeMissingNamed`, 직접 읽는 호출의 메시지 문장은 `TestPromptText`) | `workspace_proof`와 `result`가 모두 없는 JSON 객체(펜스 포함)만 포장 없는 답으로 표시되고(`Reply.EnvelopeMissing`, 사유는 `model_output_invalid`) 거부된다. 한쪽이라도 있거나 확인값이 다르거나 JSON 객체가 아니면 이전 사유 그대로이며 확인값은 채우지 않는다. 직접 읽지 않는 호출의 메시지는 바이트 그대로다 | REQ-010,011; NFR-007 |
 | TC-997 | 포장 없는 답의 기록과 복구 요청(`worker/review`의 `TestEnvelopeMissingRepairNamesTheFault`) | 호출은 `output_rejected`와 `output_envelope_missing`으로 남고 재시도 요청의 지침이 포장이 빠졌음과 `identity.txt`의 값을 `workspace_proof`에 적는 방법을 말한다. 다른 복구 요청의 문구는 그대로이고 코드는 무결성으로 등록되어 있다 | REQ-010,011; NFR-007 |
+| TC-1060 | 관리자의 토큰 저장·삭제 API(`httpapi`의 `TestAdministratorSavesAndRemovesGitHubToken`, `TestGitHubTokenUnmanaged`, `TestRouteIsolationAndAuditTable`의 두 경로. PostgreSQL, 가짜 GitHub API) | 거부된 토큰(422 `GITHUB_TOKEN_REFUSED`), 닿지 못한 GitHub(502 `GITHUB_UNAVAILABLE`), 등록되지 않은 provider(502), `git_hosts`에 없는 호스트(404), 잘못된 토큰 형식·알 수 없는 필드(400), 비관리자(403), CSRF 없음(403)은 아무것도 저장하지 않는다. 유효한 토큰은 가짜 GitHub에 `GET /user` 한 번만 보낸 뒤 `0600` 파일에 `source: administrator`·계정과 함께 저장되고 컨트롤러의 플랫폼 클라이언트가 재시작 없이 쓴다. 저장은 호스트마다 1분 한도(429, `Retry-After`)를 쓴다. 목록은 출처 `administrator`와 설정이 대신할 출처를 보인다. 삭제는 관리자가 저장한 항목만 지우고 설정이 준 항목은 409, 모르는 호스트 404다. 감사 행은 host와 계정만 담는다. 설치를 관리하지 않는 controller는 409 | REQ-042; NFR-006 |
+| TC-1061 | 저장 경로의 비밀 누출 검사(TC-1060의 같은 시험) | 저장·거부·삭제 응답, 로그, 감사 행 전체, 상태 디렉터리의 다른 파일 어디에도 토큰 값이 없고 토큰은 인증정보 파일에만 있다 | NFR-006 |
+| TC-1062 | 웹의 토큰 저장 화면(`AdminView.test.tsx`의 "saving a token") | 호스트마다 password 입력과 저장·지우기, 설정에 출처가 있으면 한 줄 안내. 저장은 토큰을 한 번 보내고 입력란을 비우며 DOM 어디에도 토큰이 없다. 거부는 저장하지 않았다는 문장을 보이고 입력란이 빈다. 관리자가 저장한 토큰은 지울 수 있다 | REQ-042; NFR-006 |
+| TC-1063 | 시작이 관리자가 저장한 토큰을 다루는 규칙(`cmd/codeye`의 `TestStartKeepsAdministratorSavedToken`, TLS로 감싼 가짜 GitHub API) | 설정이 토큰을 주지 않으면(출처 없음·빈 변수·없는 파일) 토큰이 남고 `GET /user`로 다시 확인해 계정을 새로 쓴다. 거부(401)되면 지운다. GitHub에 닿지 못하면 이전 계정과 `unchecked`로 남긴다. `token_env`가 준 토큰은 대신하고 그 토큰이 거부되면 이전 토큰이 돌아오지 않는다. `github.enabled: false`와 `git_hosts`에서 뺀 호스트는 지운다. 출력에 토큰이 없다 | REQ-042; NFR-006 |
+| TC-1064 | 호스트별 상태의 출처(`instance`의 `TestGitHubCredentialStatesOfConfiguredHosts`) | `git_hosts`의 모든 호스트가 상태를 갖고(출처가 없으면 `missing`·`no_token_source`), 관리자가 저장한 항목은 출처 `administrator`와 설정이 대신할 출처를 보이며, 설정이 준 항목은 관리자 것이 아니다. 상태에 토큰이 없고 `github.enabled: false`는 상태가 없다. 예시와 계약 검사(`scripts/validate_bundle.py`)는 `can_save`·`can_remove`·`config_source`의 일관성을 확인한다 | REQ-042 |
+| TC-1065 | 인증정보 파일의 변경(`github`의 `TestUpdatePlatformCredentials`) | 동시에 변경한 네 호스트가 하나도 사라지지 않고, 읽을 수 없는 파일은 고치지 않으며, `source` 필드가 없거나 모르는 읽기도 파일을 읽는다 | NFR-006 |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
@@ -962,6 +968,12 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-615 | 출력 경로의 규칙(`report`의 `TestRenderPathAppliesOnlyDeclaredRules`): TC-601과 같은 호출 그래프를 `RenderMarkdownAt`·`RenderHTMLAt`·`RenderMarkdown`·`RenderHTML`·`RenderSARIF`·`Project`·`BuildFixRequest`·`ActionItems`·`BuildReviewComment`에서 따라감 | 닿는 선언이 규칙 도우미(TC-601의 목록과 `record.DefaultSecondary`, `anypack.ThirdPartyDirectory`)를 쓰는 곳은 둘뿐이다: `Project`가 쓰는 `record.Sensitive`(출력 때의 정책)와 `earlierOpening`이 쓰는 `decideOpening`(첫머리를 저장하지 않은 생성기의 대체 경로). 다른 곳에서 쓰거나 둘 가운데 하나가 더는 닿지 않으면 실패한다 | REQ-012,013 |
 | TC-616 | 다른 패키지의 규칙 고정(`report`의 `TestOutsideRulesOfStoredRevisionsArePinned`): 읽는 경로와 출력 경로(TC-615의 두 예외에서는 멈춤)가 닿는 이 패키지 밖의 모든 선언 | 선언의 소스와 그것이 쓰는 CODEYE 상수의 값을 패키지마다 이은 SHA-256이 고정한 값과 같고, 고정한 패키지 수와 닿는 패키지 수가 같다. `domain`(`ValidateEvidencePath` 포함)과 `obsdoc`(`SafeText`)이 그 안에 있다. 하나라도 고치면 그 패키지 이름과 함께 실패한다 | REQ-012,013 |
 | TC-617 | 코드 미포함 projection은 가리기만 한다(`report`의 `TestCodeFreeProjectionOnlyWithholds`): 코드를 담은 고정 리비전, 비밀값 패턴을 오늘의 것·아무것에도 맞지 않는 것·모두에 맞는 것으로 바꾼 projection | 요구사항 제약은 없어지거나 저장된 값 그대로이고 바뀌거나 생기지 않는다. 패턴이 맞지 않으면 버전 모양의 제약이 모두 남고 모두 맞으면 하나도 남지 않는다. 제약 밖의 바이트는 셋이 같고 결과는 저장 리비전 검증을 통과한다. 고정 리비전에 제약이 없으면 실패한다 | REQ-012,013; NFR-007 |
+| TC-1040 | PostgreSQL 프로그램 찾는 순서와 번들(`internal/instance`의 `TestFindPostgresBundled`): 번들과 설치본이 함께 있는 새 설치, 같은 주 버전 설치본이 있는 기존 cluster, 번들만 같은 주 버전인 기존 cluster, 다른 주 버전 cluster(번들만 있을 때와 다른 설치본이 있을 때), 명시한 설정, 번들 디렉터리가 없거나 프로그램이 빠진 번들 | 새 설치는 번들(`bundled`)이 설치본보다 먼저다. 기존 cluster는 같은 주 버전의 설치본이 먼저이고 번들은 주 버전이 같을 때만 쓴다. 주 버전이 다르면 `CheckVersion`이 번들의 주 버전과 `database.postgres_bin_dir`를 적어 거부한다. 명시한 설정은 그대로 배타적이고 쓸 수 없으면 오류다. 번들이 없으면 이전 동작이고, 아무것도 없을 때의 오류는 팩의 `postgres/`가 실행 파일 옆에 없음과 설치본을 가리키는 방법을 말한다. 프로그램이 빠진 번들은 이유를 밝힌다 | REQ-004; NFR-006 |
+| TC-1041 | `status`의 프로그램 출처와 external 모드(`cmd/codeye`의 `TestInstanceDatabaseBundledSource`), doctor 예시·schema(`scripts/validate_bundle.py`) | 번들을 쓰는 관리형 설치는 `bundled`를 출처로 하고 `bin_dir`이 번들의 `postgres/bin`이다. external 모드는 번들 디렉터리를 쓰지 않는다. doctor schema의 `source`에 `bundled`가 있고 예시가 그 값으로 검증된다 | REQ-004; NFR-006 |
+| TC-1042 | 번들을 담은 배포팩(`scripts/test_offline_pack.py`의 `PostgresBundle`, 작은 가짜 번들): 해시가 고정된 번들, 고정이 없는(게시 전) 항목, 다른 해시, 다른 아키텍처, 팩 밖으로 나가는 항목, 라이선스 없는 번들 | 고정한 SHA-256과 같을 때만 `postgres/`로 풀고(심볼릭·하드 링크는 일반 파일 사본) 고지를 `THIRD_PARTY_NOTICES/postgres/`에 둔다. 게시 전 항목·다른 해시·다른 아키텍처·안전하지 않은 항목·고지 없음은 이유를 밝히며 실패한다. 같은 번들이면 같은 바이트이고 `verify`가 통과한다 | REQ-030; NFR-006 |
+| TC-1043 | 설치 확인의 판정(`scripts/test_install_check.py`): 깨끗한 기록, PATH의 PostgreSQL, 다른 출처·버전·`bin_dir`, 사용할 수 없는 DB, 데이터 재사용 실패, 실패한 단계, 멈춘 뒤에도 실행 중, 고정 항목의 게시 여부 | 깨끗한 기록만 통과하고 나머지는 이유를 하나씩 밝히며 실패한다. 게시 전 항목은 `published: false`다. 컨테이너를 띄우지 않는 단위 시험이다 | REQ-004; NFR-006 |
+| TC-1044 | 번들 빌드와 증명(`.github/workflows/postgres-bundle.yml`, `scripts/postgres_bundle_build.sh`·`postgres_bundle_prove.sh`): 고정한 소스와 이미지로 amd64·arm64 빌드, ELF마다 glibc 심볼 상한, UBI 8.10과 Ubuntu 24.04의 네트워크 없는 컨테이너에서 일반 사용자로 `initdb`·소켓 전용 기동·`pg_isready`·`psql`·`pg_dump -Fc`·`pg_restore`·정지 | 소스 해시가 다르거나 glibc 2.28을 넘거나 RUNPATH·의존 라이브러리가 어긋나면 빌드가 실패한다. 증명이 두 이미지에서 모두 통과해야 아티팩트를 올린다. amd64의 빌드와 두 이미지의 증명은 개발 호스트에서 실행했고 같은 소스·이미지의 세 번 빌드가 같은 해시를 냈다. ARM64와 워크플로 자체(게시 작업 포함)는 CI의 실행이 근거다 | REQ-004; NFR-006 |
+| TC-1045 | 번들을 담은 팩의 설치(`.github/workflows/install.yml`, `scripts/install_check.py`·`install_check_inner.sh`): 게시한 번들로 만든 팩을 UBI 8.10과 Ubuntu 24.04의 네트워크 없는 컨테이너에서 일반 사용자로 풂 | PATH에 PostgreSQL 프로그램이 없고, `up --no-open --no-probe`가 번들로 cluster를 만들고, `status --format json`이 실행 중·주 버전 17·`source: bundled`를 보이며, `stop` 뒤 `stopped`, 다시 `up`하면 같은 데이터를 쓴다. 번들이 게시되어 고정되기 전에는 이 작업이 아무것도 확인하지 않고 "NOT RUN" 주석과 요약만 남긴다(통과가 아니다). 실행한 적이 없다 | REQ-004; NFR-006 |
 
 `codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
 
@@ -1015,7 +1027,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 
 | 요구 | 주요 문서 | 수용 테스트 |
 |---|---|---|
-| REQ-001,004,005 | ARCHITECTURE, REVIEW, REPORT, OPERATIONS | TC-01,05,96,97,265 |
+| REQ-001,004,005 | ARCHITECTURE, REVIEW, REPORT, OPERATIONS | TC-01,05,96,97,265, TC-1040~1045 |
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354 |
@@ -1031,7 +1043,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994 |
 | REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
-| REQ-030 | SECURITY, OPERATIONS | TC-30,240~245 |
+| REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |
 | REQ-032,033 | REQUIREMENTS | TC-35 |
 | REQ-036,037 | API, REPORT | TC-360~365, TC-410,430,432,433,435,436,594 |
@@ -1170,6 +1182,8 @@ python3 scripts/offline_smoke.py --pack .codeye/pack/codeye-VERSION-linux-amd64.
 | Web / tests and build (ubuntu-24.04) | 10분 | `npm ci`, `npm test`, `npm run build`, 빌드한 화면의 외부 주소 검사(`offline_pack.py check-web web/dist`) |
 
 Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 그 합이 전체와 같은지 검사한다. workflow를 읽어 matrix 값을 채운 뒤 다음 중 하나라도 어기면 실패한다. Go race 시험의 모든 부분(`go_shard_names`)과 `test_postgres.py`의 모든 smoke(`SMOKES`)를 Linux 작업 하나가 정확히 한 번 고른다. `scripts/test_*.py`(실행기인 `test_postgres.py`는 빼고)와 `fixtures/cleanup/test_*.py`는 unittest 줄 하나가 정확히 한 번 실행한다. `scripts/*_smoke.py`는 `SMOKES`의 모듈이다. `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다. 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다. matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다. CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다. 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 확인할 뿐 고른 시험이 skip되지 않았는지는 확인하지 않는다. skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
+
+번들 빌드와 설치 확인은 별도 워크플로다. [`postgres-bundle.yml`](../.github/workflows/postgres-bundle.yml)(TC-1044)은 번들을 만들어 증명하고 수동 실행의 `publish`로 사전 릴리스를 만들며, [`install.yml`](../.github/workflows/install.yml)(TC-1045)은 게시한 번들로 만든 팩을 설치해 본다. 이 둘은 `verify.yml`이 아니라서 `ci_coverage.py`가 보지 않는다. `scripts/test_install_check.py`(TC-1043)는 verify의 문서·계약 작업이 실행한다.
 
 CI 러너에는 go vet 말고 분석 도구가 없어 실도구 시험은 skip되고 재생 시험만 돈다. Windows CI의 단위 시험은 Windows 11의 NativeExecutor·DB·전체 플랫폼 수용 시험을 대신하지 않는다.
 

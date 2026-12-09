@@ -11,7 +11,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 | 보관·복구 | [저장 영역과 상한](#저장-영역과-상한) · [백업과 복원](#백업과-복원) · [장애 대응](#장애-대응-runbook) |
 | 여러 노드·인터넷 없는 머신 | [서버·노드 배포](#서버노드-배포) · [폐쇄망 배포팩](#폐쇄망-배포팩) |
 
-관련 요구사항은 REQ-018·021·022, NFR-003·006·007이며 수용 시험은 [시험](TESTING.md)의 TC-32, TC-124~127, TC-170~175, TC-246~255에 있다. [보안 경계와 보관 정책](SECURITY.md) · [실행기와 워커 정책](EXECUTION.md)
+관련 요구사항은 REQ-018·021·022, NFR-003·006·007이며 수용 시험은 [시험](TESTING.md)의 TC-32, TC-124~127, TC-170~175, TC-246~255, TC-1040~1045에 있다. [보안 경계와 보관 정책](SECURITY.md) · [실행기와 워커 정책](EXECUTION.md)
 
 ## 지원 범위
 
@@ -22,6 +22,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 | WSL2 Linux(커널 6.18), PostgreSQL 17.10 | 시작·재사용·정지, 웹과 로컬 에이전트, 관리형 DB의 백업·복원. 출력한 로그인 링크를 Playwright Chromium에서 열었다. 시스템 브라우저 자동 실행은 별도 시험하지 않았다 |
 | Ubuntu 24.04 CI | Go 시험·vet, 웹 시험·빌드, 관리형 PostgreSQL을 쓰는 `codeye up` smoke |
 | Linux ARM64(QEMU 에뮬레이션) | 배포 실행 파일 시작, PostgreSQL migration과 웹 서비스 실행. 실제 ARM64 머신에서는 실행하지 않았다 |
+| PostgreSQL 번들(amd64): UBI 8.10(glibc 2.28)과 Ubuntu 24.04 컨테이너, 네트워크 없음, 일반 사용자, 설치된 PostgreSQL 없음 | 번들의 `initdb`(scram, C 로케일, UTF8), 소켓 전용 기동, `pg_isready`, `psql`, `pg_dump -Fc`, `pg_restore`, 정지(TC-1044). ARM64 번들과 GitHub 러너의 실행, 번들을 담은 팩의 `up`은 CI가 처음 돌아야 확인된다(TC-1045). SELinux 호스트는 확인하지 않았다 |
 | Red Hat UBI 8.10 사용자 공간, WSL2 커널, PostgreSQL 17 | 일반 계정으로 오프라인 시작, 읽기 전용 폴더와 격리된 테스트 NFSv4.1 분석, 로그인·웹·HTML 보고서. [소스 확보 시험](TESTING.md#소스-확보) |
 | Windows Server 2025 CI | Go 단위 시험·vet·빌드. Windows의 `doctor`는 동작하고 Linux용 서비스 명령은 미지원 오류를 반환한다 |
 
@@ -251,7 +252,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `offline` | false | true면 [오프라인 모드](#오프라인-모드). `codeye up --offline`이 이 값을 저장한다 |
 | `ca_bundle` | 빈 값 | 시스템 CA와 운영자 CA를 합친 PEM 파일의 절대 경로([운영자 CA](#운영자-ca)) |
 | `git_hosts` | `["github.com"]`(필드가 없을 때, 오프라인이면 `[]`) | 서로 다른 DNS 호스트 이름(선택 포트) 0~16개, 소문자로 바꾼다. `up`·`start`가 호스트마다 provider를 등록하고(`github.com`은 `github`, 그 밖은 `ghes`) 찾은 git과 함께 에이전트에 `--git`·`--git-host`로 넘긴다. 빈 목록이면 Git 주소를 받지 않는다. 오프라인에서는 여기에 명시한 호스트만 사용한다 |
-| `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
+| `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. 설정 없이도 관리자가 웹에서 토큰을 저장할 수 있으며, 설정이 토큰을 주는 시작은 그 값으로 바꾼다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | `agent.name` | `local` | 100자 이하 |
 | `agent.max_workers` | min(4, 논리 CPU 수/2), 최소 1 | 1~16. 에이전트는 `--autoscale --max-workers N`으로 시작하고, `up`·`start`가 `default` 풀의 최대 워커 수를 같은 값으로 둔다 |
 | `agent.analyzer_slots` | 에이전트가 쓸 수 있는 CPU 수(`GOMAXPROCS`, 컨테이너 CPU 할당량을 따름) ÷ `agent.max_workers`, 1~4 | 1~64. attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수이고 에이전트의 `--analyzer-slots`로 간다. 1이면 모든 작업을 하나씩 실행한다. 한 머신의 합은 많아야 `max_workers` × 이 값이므로 메모리가 작은 머신은 낮춘다. 보고서 내용은 값과 관계없이 같다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)) |
@@ -436,11 +437,11 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 
 ### status
 
-프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
+프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `source`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
 
 - JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다.
 - 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)).
-- 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다.
+- `git_hosts`의 호스트마다 `github[]`(호스트별 `configured`·`stored_unchecked`·`missing`·`unreadable`, 출처 `env NAME`·`file PATH`·`stored`·`administrator`(관리자가 웹에서 저장), 사유, 관리자 저장 토큰을 다음 시작에 바꿀 설정 출처 `config_replaces_at_start`. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다.
 - DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다.
 - 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
@@ -531,9 +532,17 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 ## 관리형 PostgreSQL
 
-`database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL은 내려받거나 설치하지 않는다.
+`database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL 서버 프로그램은 배포팩의 `postgres/`에 들어 있다. 설치 때 내려받지 않고, 설치된 PostgreSQL을 쓸 수도 있다([A130](DECISIONS.md)).
 
-**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치 위치는 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시한다. 자동 탐색은 PATH, `/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`, `/usr/local/pgsql/bin`을 사용한다. 기존 cluster의 `PG_VERSION`에 맞는 버전을 우선하고 새 설치는 가장 높은 버전을 고른다.
+**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치 위치는 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
+
+1. 데이터 디렉터리가 이미 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`, `/usr/local/pgsql/bin`)을 먼저 쓴다. 없으면 실행 파일 옆 `postgres/bin`의 번들이 같은 주 버전일 때 쓴다. 둘 다 아니면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다(번들의 주 버전도 오류에 적는다).
+2. 새 설치(데이터 디렉터리 없음)는 번들을 먼저 쓴다. 번들이 없거나 쓸 수 없으면 설치된 프로그램 가운데 가장 높은 주 버전을 고른다.
+3. 실행 파일만 옮겨 놓아 `postgres/`가 옆에 없으면 번들 없이 설치된 프로그램만 찾는다. 아무것도 없으면 오류가 "배포팩의 `postgres/` 디렉터리가 실행 파일 옆에 없음"과 설치된 프로그램을 가리키는 방법을 알린다. 번들의 프로그램 일부가 없거나 실행되지 않으면 그 이유를 오류에 적는다.
+
+`database.mode: external`은 번들을 쓰지 않는다(`pg_dump`·`pg_restore`는 `database.postgres_bin_dir`에서만 찾는다). 번들은 OpenSSL 없이 만들어서 `sslmode=require` 같은 TLS 연결을 하지 못하고, 관리형 cluster는 `127.0.0.1`에서만 받으므로 필요하지 않다. `status`의 `database.source`와 `doctor`의 `offline.postgres.source`는 어디서 찾았는지(`--postgres-bin-dir`, `database.postgres_bin_dir`, `CODEYE_POSTGRES_BIN_DIR`, `PATH`, `system`, `bundled`)를 보인다.
+
+**번들.** `postgres/`는 PostgreSQL 소스(17.12)를 최소 구성으로 빌드한 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`·`pg_isready`·`psql`, `libpq`, 확장 모듈, `share` 파일, 라이선스 고지(`postgres/licenses/`, 팩의 `THIRD_PARTY_NOTICES/postgres/`)다. 빌드는 glibc 2.28 계열 이미지(AlmaLinux 8, 다이제스트 고정)에서 하고, 실행 파일의 RUNPATH가 `$ORIGIN/../lib`라 어느 디렉터리에 풀어도 동작한다. ICU·readline·OpenSSL·libxml 등은 빼고 zlib은 정적으로 연결해 libc 밖의 공유 라이브러리가 필요 없다. 이 빌드의 한계는 다음과 같다. 로케일은 `C`만 쓰고(CODEYE의 cluster와 같다), TLS·ICU 정렬·XML·확장(contrib)은 없으며, SELinux가 켜진 호스트에서 확인하지 않았다. 번들은 [postgres-bundle 워크플로](../.github/workflows/postgres-bundle.yml)(`scripts/postgres_bundle_build.sh`)가 만들어 증명하고 GitHub 사전 릴리스로 게시한다. 배포팩은 그 게시본을 `scripts/postgres_bundle.json`에 고정한 SHA-256으로만 받고 다시 빌드하지 않는다. 이미지의 패키지 버전을 고정하지 않아 같은 소스를 다시 빌드한 결과가 바이트까지 같다는 보장이 없기 때문이다.
 
 **데이터와 포트.** CODEYE는 `<state_dir>/postgres/data`에 UTF-8 cluster와 전용 DB를 만들고 인증 비밀번호를 `postgres/password`(0600)에 저장한다. 다시 시작할 때 데이터와 프로그램의 주 버전이 달라졌다면 이전 버전의 프로그램을 지정한다. PostgreSQL을 올리려면 이전 버전에서 백업하고 새 `state_dir`에 복원한다. 수신 주소는 `127.0.0.1`이다. 이전 포트나 55432부터 첫 빈 포트를 쓴다. 문제는 `<state_dir>/logs/postgres.log`에서 확인한다.
 
@@ -586,7 +595,7 @@ v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.
    "$new/codeye" report verify --config "$config"
    ```
 
-3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
+3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남고, 관리자가 웹에서 저장한 토큰은 설정이 토큰을 주지 않는 한 `GET /user`로 확인한 뒤 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
 4. 관리형 PostgreSQL은 기존 cluster의 주 버전과 맞는 서버 프로그램을 계속 쓴다. CODEYE의 DB schema가 뒤처졌으면 새 `up` 또는 `start`가 dump를 만든 뒤 schema를 갱신한다. 두 배포판의 migration 번호가 같고 DB의 적용 이력이 일치하면 그대로 시작한다. external 모드에서 schema 갱신이 필요하면 정상 백업을 확인한 뒤 같은 `CODEYE_DATABASE_URL`로 `"$new/codeye" migrate`를 먼저 실행한다. [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql)
 5. 새 배포판으로 기존 설정을 열고 상태를 확인한다. 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다. 정지하지 않은 서비스에서 `up`·`start`를 실행해도 된다. 실행 중인 controller·에이전트의 실행 파일 경로나 빌드(`status`의 `version`·`binary`)가 새 실행 파일과 다르면 에이전트는 진행 중인 작업을 끝낸 뒤(최대 `stop.drain_timeout_seconds`) 새 실행 파일로 다시 시작하고 controller도 새로 시작한다. 구성이 바뀐 경우와 같은 경로다.
 
@@ -1006,7 +1015,8 @@ python3 scripts/offline_pack.py check-web web/dist
 
 - **실행 파일에 들어 있는 것.** DB migration(`migrations/sql`)과 검토 지침(`prompts/review`)은 Go embed로 실행 파일 안에 있다. MANIFEST의 `embedded`가 migration마다 이름·sha256, 지침의 id·version·파일 수·sha256을 적는다. `codeye version [--json]`이 실행 파일의 버전·commit·빌드 시각·Go 버전·OS/arch·최신 migration 번호를 보인다.
 - **파일로 싣는 것.** 웹 화면, 문서, 설정 예시. `codeye`는 옆의 `web/dist`를 쓴다.
-- **싣지 않는 것**(`not_included`). 분석 도구, 언어 toolchain, PostgreSQL, OpenCode, 프로젝트 의존성. 운영자가 따로 옮긴다([분석 도구 옮기기](#분석-도구-옮기기)).
+- **PostgreSQL 번들.** `offline_pack.py build --postgres-bundle 파일`은 게시된 번들 파일의 SHA-256이 `scripts/postgres_bundle.json`의 `bundles`에 고정한 값과 같을 때만 `postgres/`로 풀고, 라이선스 고지를 `THIRD_PARTY_NOTICES/postgres/`에 두며, MANIFEST의 `postgres_bundle`에 버전·아키텍처·번들 SHA-256·glibc 하한을 적는다. 고정한 해시가 없으면(게시 전) 빌드가 이유를 밝히고 실패한다. 옵션 없이 빌드하면 PostgreSQL이 없는 팩이고 `not_included`에 PostgreSQL이 남는다. 같은 번들이면 팩은 바이트까지 같다.
+- **싣지 않는 것**(`not_included`). 분석 도구, 언어 toolchain, OpenCode, 프로젝트 의존성, 그리고 번들 없이 빌드한 팩의 PostgreSQL. 운영자가 따로 옮긴다([분석 도구 옮기기](#분석-도구-옮기기)).
 - **웹 화면이 외부를 부르지 않음.** 응답의 CSP가 `default-src 'self'`라 브라우저가 다른 출처를 불러오지 않는다. 그와 별도로 `check-web`이 `web/dist`의 HTML·CSS·JS에서 `http(s)://`·`//host` 형태의 주소와 원격 source map을 찾아, 식별자·문구로만 쓰이는 주소(`www.w3.org`, `json-schema.org`, React 오류 안내 주소, `codeye.invalid`, 입력란 예시 `https://github.com/owner/repo`) 밖의 것이 있으면 실패한다. CI의 웹 작업이 빌드 뒤 이 검사를 실행하고, `scripts/test_offline_pack.py`가 글꼴·CDN·`@import`·`url()`·`fetch`·원격 source map 각각이 실패하는지 시험한다.
 
 ### 오프라인 모드
@@ -1075,7 +1085,7 @@ CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는
 
 - `enabled`, `ca_bundle`(`status`가 `not_configured`, `available`(`certificates`에 인증서 수), `unavailable`(`ca_bundle_unreadable`: 읽을 수 없거나 인증서가 없음)).
 - `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 `kind`(`go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`git_host`·`github_api`·`model_endpoint`), `value`, `origin`(`config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`), 접속하지 않으면 `reason`. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
-- `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지와 버전.
+- `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지, 버전, 찾은 곳(`source`, 배포팩의 번들은 `bundled`). 번들은 `psql`도 담으므로 이 목록은 그대로다. external 모드에서는 번들을 찾지 않는다.
 - `languages[]`: Go·Python·JS/TS·Rust·C/C++·Java·공통·모델마다 없는 도구와 의존성 준비 상태.
 
 schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는 [examples/doctor.json](../examples/doctor.json)이다.

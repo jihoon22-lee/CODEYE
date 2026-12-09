@@ -55,6 +55,8 @@ type Store interface {
 	GitHubChecks(ctx context.Context, by postgres.Principal) (map[string]postgres.GitHubCheck, error)
 	ReserveGitHubCheck(ctx context.Context, by postgres.Principal, host string, interval time.Duration) error
 	RecordGitHubCheck(ctx context.Context, by postgres.Principal, host, result, login string) error
+	RecordGitHubTokenSaved(ctx context.Context, by postgres.Principal, host, login string) error
+	RecordGitHubTokenRemoved(ctx context.Context, by postgres.Principal, host string) error
 	SetAdmin(ctx context.Context, by postgres.Principal, id string, admin bool) (postgres.User, error)
 	ResetPassword(ctx context.Context, by postgres.Principal, id, tokenSHA256 string, ttl time.Duration) (postgres.User, error)
 	ListSourceRootAccess(ctx context.Context, by postgres.Principal) ([]postgres.SourceRootAccess, error)
