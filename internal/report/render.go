@@ -750,6 +750,7 @@ var htmlFuncs = template.FuncMap{
 	"pathSegments":    func(value string) []string { return strings.SplitAfter(value, "/") },
 	"groupIcon":       groupIcon,
 	"findingCitation": findingCitation,
+	"splitGuide":      splitGuide,
 }
 
 var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`<!DOCTYPE html>

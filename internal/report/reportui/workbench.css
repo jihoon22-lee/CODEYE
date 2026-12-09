@@ -385,7 +385,6 @@
 @container codeye-report (max-width: 36rem) {
   .review-theme.report-export .export-brand-bar { display: none; }
   .review-theme.report-export .export-page { padding-block-start: .6rem; gap: .6rem; }
-  .review-theme.report-export .report-hero-note { display: none; }
   .review-theme.report-export .export-target code { word-break: normal; overflow-wrap: anywhere; }
   .review-theme.report-export #overview > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .review-theme.report-export #overview { margin-block-start: .6rem; }

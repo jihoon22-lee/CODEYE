@@ -21,7 +21,7 @@
 
 .export-brand-inner,
 .export-page {
-  width: min(100% - 2rem, 75rem);
+  width: min(100% - 2rem, 110rem);
   margin-inline: auto;
 }
 
@@ -449,7 +449,7 @@
 @container codeye-report (min-width: 57rem) {
   .export-brand-inner,
   .export-page {
-    width: min(100% - 4.5rem, 75rem);
+    width: min(100% - 4.5rem, 110rem);
   }
 
   .export-page {
@@ -500,6 +500,78 @@
   .report-export #overview:has(.report-behaviors) > h2 { margin-block-end: .45rem; padding-block-end: .35rem; font-size: 1.28rem; }
   .report-export .report-behaviors { margin-block-start: .45rem; }
 }
+
+/* --- wide reading layout (docs/DECISIONS.md A132) ------------------------------------
+   The same composition as the web report: the result in numbers beside the title, the items to
+   check first beside the table of what each part did, and the list of every finding under them at
+   the full width. A narrow page is one column with the finding list first. These rules repeat the
+   web report's `.web-report` rules (web/src/report.css) for the saved page, which does not load
+   that file. */
+.review-theme.report-export .report-keyfacts { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
+.review-theme.report-export .report-keyfacts > div { min-width: 4.6rem; padding: .3rem .7rem; border: 1px solid var(--report-line); border-radius: .5rem; background: var(--report-canvas); }
+.review-theme.report-export .report-keyfacts dt { margin: 0; color: var(--report-muted); font-size: .74rem; font-weight: 600; }
+.review-theme.report-export .report-keyfacts dd { margin: 0; font-size: 1.35rem; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.review-theme.report-export .report-keyfacts :is(.kf-critical, .kf-high) { border-color: var(--bad-line, var(--report-bad)); }
+.review-theme.report-export .report-keyfacts :is(.kf-critical, .kf-high) dd { color: var(--report-bad); }
+.review-theme.report-export .report-keyfacts :is(.kf-medium, .kf-warn) dd { color: var(--report-warn); }
+.review-theme.report-export .report-keyfacts .kf-warn { border-color: var(--report-warn); }
+
+@container codeye-report (min-width: 62rem) {
+  .review-theme.report-export .report-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; align-items: start; }
+  .review-theme.report-export .report-hero > * { grid-column: 1; }
+  .review-theme.report-export .report-hero > .report-keyfacts { grid-column: 2; grid-row: 1 / span 6; margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
+  .review-theme.report-export .report-keyfacts > div { min-width: 3.7rem; padding: .25rem .55rem; }
+}
+
+.review-theme.report-export .report-finding-index { margin: 1rem 0; min-width: 0; }
+.review-theme.report-export .report-finding-index h3 { margin: 0 0 .4rem; font-size: 1rem; font-weight: 750; }
+.review-theme.report-export .report-finding-index ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-surface); overflow: hidden; }
+.review-theme.report-export .report-finding-index li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .1rem .7rem; padding: .45rem .8rem; border-bottom: 1px solid var(--report-line); border-left: 4px solid var(--report-line); }
+.review-theme.report-export .report-finding-index li:last-child { border-bottom: 0; }
+.review-theme.report-export .report-finding-index li:is([data-severity='critical'], [data-severity='high']) { border-left-color: var(--report-bad); }
+.review-theme.report-export .report-finding-index li[data-severity='medium'] { border-left-color: var(--report-warn); }
+.review-theme.report-export .report-finding-index .fi-severity { font-size: .78rem; font-weight: 700; color: var(--report-muted); }
+.review-theme.report-export .report-finding-index li:is([data-severity='critical'], [data-severity='high']) .fi-severity { color: var(--report-bad); }
+.review-theme.report-export .report-finding-index li[data-severity='medium'] .fi-severity { color: var(--report-warn); }
+.review-theme.report-export .report-finding-index .fi-title { font-weight: 650; font-size: .9rem; color: var(--report-ink); overflow-wrap: anywhere; }
+.review-theme.report-export .report-finding-index a.fi-title { text-decoration: none; }
+.review-theme.report-export .report-finding-index a.fi-title:hover { text-decoration: underline; }
+.review-theme.report-export .report-finding-index .fi-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: .1rem .8rem; color: var(--report-muted); font-size: .78rem; }
+.review-theme.report-export .report-finding-index .fi-meta code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
+
+.review-theme.report-export .report-overview-cols { display: flex; flex-direction: column; gap: 0 1.5rem; }
+.review-theme.report-export .report-overview-cols > * { min-width: 0; }
+.review-theme.report-export .report-overview-cols > .report-finding-index { order: -1; margin-top: .6rem; }
+.review-theme.report-export .report-overview-cols > .report-overview-side { order: 1; }
+@container codeye-report (min-width: 66rem) {
+  .review-theme.report-export .report-overview-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .review-theme.report-export .report-overview-cols > .report-actions { grid-column: 1; grid-row: 1; order: 0; }
+  .review-theme.report-export .report-overview-cols > .report-overview-side { grid-column: 2; grid-row: 1; }
+  .review-theme.report-export .report-overview-cols > .report-finding-index { grid-column: 1 / -1; grid-row: 2; order: 0; margin-top: .4rem; }
+  .review-theme.report-export .report-overview-side > :first-child { margin-top: 1rem; }
+  .review-theme.report-export .report-finding-index li { grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: baseline; padding: .3rem .8rem; }
+  .review-theme.report-export .report-finding-index .fi-meta { grid-column: 3; flex-wrap: nowrap; justify-content: flex-end; white-space: nowrap; }
+  .review-theme.report-export .report-finding-index .fi-meta code { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* the limits of the analysis: one visible line with the count, the whole text on expand */
+.review-theme.report-export .report-coverage-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .8rem; margin: .6rem 0; padding: .4rem .7rem; border: 1px solid var(--report-warn); border-radius: .5rem; background: color-mix(in srgb, var(--report-warn) 8%, var(--report-surface)); color: var(--report-ink); }
+.review-theme.report-export .report-coverage-note > details { flex: 1 1 100%; min-width: 0; }
+.review-theme.report-export .report-coverage-note summary { display: flex; align-items: baseline; gap: .5rem; cursor: pointer; }
+.review-theme.report-export .report-coverage-note summary strong { color: var(--report-warn); white-space: nowrap; }
+.review-theme.report-export .report-coverage-note .rcn-count { color: var(--report-muted); font-size: .8rem; white-space: nowrap; }
+.review-theme.report-export .report-coverage-note .rcn-first { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--report-muted); font-size: .84rem; }
+.review-theme.report-export .report-coverage-note details[open] .rcn-first { display: none; }
+.review-theme.report-export .report-coverage-note p { margin: .3rem 0 0; font-size: .86rem; line-height: 1.5; }
+
+/* a long validation note in the narrow state column of the result list wraps inside its column
+   instead of running past the page edge */
+.review-theme.report-export .export-workbench-select .report-status-badge { white-space: normal; }
+
+/* reading guidance of a section: one closed line, muted, at the place of the paragraph */
+.review-theme.report-export .export-guide { margin: .2rem 0 .5rem; color: var(--report-muted); font-size: .84rem; }
+.review-theme.report-export .export-guide > summary { cursor: pointer; width: fit-content; }
+.review-theme.report-export .export-guide > p { margin: .25rem 0 0; }
 
 @media print {
   .export-brand-bar {

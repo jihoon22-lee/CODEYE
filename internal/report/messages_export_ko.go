@@ -1,0 +1,20 @@
+package report
+
+// Labels of the saved HTML page only (render_export_layout.go): the result in
+// numbers, the list of every finding and the folded reading guidance.
+func init() {
+	for k, v := range map[string]string{
+		"keyfacts.label":          "결과 요약",
+		"keyfacts.findings":       "발견",
+		"keyfacts.severity_other": "심각도 미상",
+		"keyfacts.index":          "발견 %d건",
+		"keyfacts.index_refuted":  " · 반증됨 %d건",
+		"keyfacts.producer_tool":  "도구",
+		"keyfacts.producer_model": "AI 코드 검토",
+		"actions.coverage_count":  "%d건",
+		"export.reading_guide":    "읽는 법 · 문단 %d개",
+		"export.section_guide":    "이 절을 읽는 법 · 문단 %d개",
+	} {
+		Korean.Labels[k] = v
+	}
+}
