@@ -16,6 +16,14 @@ def run(base: Path, root: Path, env: dict):
     # answers: no sideways scrolling and every failure or limit marker in view (TC-1073).
     subprocess.run(["npm", "run", "test:e2e", "--", "screens.spec.ts"],
                    cwd=root / "web", env=env, check=True, timeout=120)
+    # The saved HTML report opened from disk (TC-1087, TC-1088): the Go test writes the four exports
+    # of examples/report.json, the browser checks width, markers and printing. No service is needed.
+    exports = base / "exports"
+    exports.mkdir()
+    subprocess.run(["go", "test", "./internal/report", "-run", "^TestExportedHTMLExampleFiles$", "-count=1"],
+                   cwd=root, env=dict(env, CODEYE_EXPORT_HTML_DIR=str(exports)), check=True, timeout=300)
+    subprocess.run(["npm", "run", "test:e2e", "--", "exportLayout.spec.ts"],
+                   cwd=root / "web", env=dict(env, CODEYE_TEST_EXPORT_DIR=str(exports)), check=True, timeout=120)
 
     def cli(*args):
         result = subprocess.run([str(binary), *args], cwd=root, env=env, capture_output=True, timeout=20)

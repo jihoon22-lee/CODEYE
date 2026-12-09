@@ -1,0 +1,97 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// The saved HTML report opened from disk, as a user opens a downloaded file: the four exports of
+// examples/report.json ("HTML" and "HTML 전체", with and without code), which the Go test
+// TestExportedHTMLExampleFiles writes to CODEYE_TEST_EXPORT_DIR (scripts/browser_smoke.py does both).
+// At phone and desktop width the page does not scroll sideways and every limit marker is in view
+// without opening anything; at phone width the finding list comes before the items to check first, at
+// desktop width the overview has two columns. Printed, every finding and marker is on the page.
+const dir = process.env.CODEYE_TEST_EXPORT_DIR;
+const FILES = ['report-summary.html', 'report-summary-nocode.html', 'report-full.html', 'report-full-nocode.html'];
+
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+// Not inside a closed details, unless it is that details' own summary line.
+const unfolded = (marker: Locator) => marker.evaluate(element => {
+  for (let fold = element.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) {
+    if (fold.open) continue;
+    if (!fold.querySelector(':scope > summary')?.contains(element)) return false;
+  }
+  return true;
+});
+const top = async (l: Locator) => (await l.boundingBox())!.y;
+// Seen: visible, not folded, and inside the page width.
+async function inView(page: Page, marker: Locator) {
+  await expect(marker).toBeVisible();
+  expect(await unfolded(marker)).toBe(true);
+  const box = (await marker.boundingBox())!;
+  const width = page.viewportSize()!.width;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+}
+
+for (const file of FILES) {
+  for (const width of [390, 1440]) {
+    test(`saved report ${file} at ${width}px keeps the markers in view without sideways scrolling`, async ({ page }) => {
+      test.skip(!dir, 'CODEYE_TEST_EXPORT_DIR가 없습니다 (scripts/browser_smoke.py가 만든다)');
+      const path = join(dir!, file);
+      expect(existsSync(path)).toBe(true);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(pathToFileURL(path).href);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      await inView(page, page.locator('.report-verdict .badge'));
+      await inView(page, page.locator('.report-hero-note[role="status"]'));
+      if (file.includes('nocode')) await inView(page, page.locator('.report-hero-note:not([role])'));
+      const facts = page.getByLabel('결과 요약');
+      await inView(page, facts);
+      await inView(page, facts.locator('[data-keyfact="gaps"]'));
+      await expect(facts.locator('.kf-gaps')).toHaveClass(/kf-warn/);
+      const coverage = page.locator('.report-coverage-note');
+      await inView(page, coverage.locator('summary .rcn-count'));
+      await expect(coverage.locator('summary')).toContainText(/분석 범위의 한계\s*\d+건/);
+      await inView(page, coverage.locator('a[href="#coverage"]'));
+      expect(await coverage.locator('details').evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
+      for (const badge of await page.locator('.report-overview-results .report-status-badge').all()) await inView(page, badge);
+      const guide = page.locator('details.export-reading-guide');
+      await expect(guide.locator(':scope > summary')).toHaveText(/^읽는 법 · 문단 \d+개$/);
+      expect(await guide.evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
+
+      const index = page.locator('.report-finding-index');
+      const actions = page.locator('.report-actions');
+      for (const row of await index.locator('li').all()) await inView(page, row);
+      if (width < 640) expect(await top(index)).toBeLessThan(await top(actions));
+      else {
+        expect(await top(actions)).toBeLessThan(await top(index));
+        const side = (await page.locator('.report-overview-side').boundingBox())!;
+        const first = (await actions.boundingBox())!;
+        expect(side.x).toBeGreaterThan(first.x + first.width - 1);
+        await inView(page, page.locator('.report-keyfacts'));
+        // The counts sit beside the title, not under it.
+        const title = (await page.locator('.report-name').boundingBox())!;
+        expect((await facts.boundingBox())!.y).toBeLessThan(title.y + title.height);
+      }
+      // Opened, the long paths and code wrap or scroll in their own boxes: the page still does not widen.
+      await page.evaluate(() => { for (const fold of document.querySelectorAll('main details')) (fold as HTMLDetailsElement).open = true; });
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test(`saved report ${file} prints every finding and marker`, async ({ page }) => {
+    test.skip(!dir, 'CODEYE_TEST_EXPORT_DIR가 없습니다 (scripts/browser_smoke.py가 만든다)');
+    await page.setViewportSize({ width: 1000, height: 1400 });
+    await page.goto(pathToFileURL(join(dir!, file)).href);
+    // Printing fires beforeprint, on which the page opens its folds; emulating print media alone does not.
+    await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({ media: 'print' });
+    for (const selector of ['.report-keyfacts', '.report-coverage-note', '.report-finding-index', '.report-overview-results', '#gaps table']) {
+      await expect(page.locator(selector).first()).toBeVisible();
+    }
+    for (const finding of await page.locator('[data-finding]').all()) await expect(finding).toBeVisible();
+    for (const row of await page.locator('.report-finding-index li').all()) await expect(row).toBeVisible();
+    expect(await page.locator('main details:not([open])').count()).toBe(0);
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  });
+}
