@@ -4,7 +4,7 @@
 
 ## 저장소 등록
 
-**폴더 경로 또는 Git 주소**에 HTTPS 저장소·브랜치·PR 주소를 넣고 **분석**을 누른다. `git`이 설치되어 있어야 한다. GitHub.com은 온라인 설치에서 기본으로 승인된다. GHES는 관리자가 **관리 > Git 공급자 > 호스트 추가**에서 승인하거나 서비스 설정 `git_hosts`에 적는다. [서비스 설정](OPERATIONS.md#서비스-설정-파일)
+첫 화면 맨 위 입력란에 HTTPS 저장소·브랜치·PR 주소를 넣고 **분석**을 누른다. `git`이 설치되어 있어야 한다. GitHub.com은 온라인 설치에서 기본으로 승인된다. GHES는 관리자가 **관리 > Git 공급자 > 호스트 추가**에서 승인하거나 서비스 설정 `git_hosts`에 적는다. [서비스 설정](OPERATIONS.md#서비스-설정-파일)
 
 ```sh
 codeye up https://github.com/OWNER/REPO                # 기본 브랜치

@@ -64,6 +64,8 @@ for (const width of [390, 1440]) {
     test('the project list keeps the limit line and the stage markers in view', async ({ page }) => {
       await open(page, '#/projects');
       await expect(page.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
+      // The field's label is not drawn, but it still names the field.
+      await expect(page.getByLabel('폴더 경로 또는 Git 주소', { exact: true })).toBeVisible();
       const limits = page.locator('#start-unavailable');
       await expect(limits.locator('summary')).toBeVisible();
       await expect(limits.locator('summary')).toContainText('쓸 수 없는 기능 1건');
@@ -108,7 +110,7 @@ for (const width of [390, 1440]) {
       expect(await coverage.locator('details').evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
       // The hints to improve the next run: title and count visible, the list folded.
       const hints = page.getByRole('group', { name: /^더 나은 결과를 얻으려면 · \d+건$/ });
-      await expect(hints.locator('summary')).toBeVisible();
+      await expect(hints.locator(':scope > summary')).toBeVisible();
       expect(await hints.evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
       // The reading guide is behind the help link, not on the overview.
       await expect(article.getByText('읽는 법', { exact: true })).toHaveCount(0);

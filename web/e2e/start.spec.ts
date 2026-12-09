@@ -43,9 +43,10 @@ test('a folder path goes straight to its run, and the report opens with what wou
   // An installation without a model directs its administrator to the connection settings.
   // The hints are folded under a line with their count; opened, they name the connection settings.
   const hints = page.getByRole('group', { name: /^더 나은 결과를 얻으려면 · \d+건$/ });
-  await expect(hints.locator('summary')).toBeVisible();
-  await hints.locator('summary').click();
-  await expect(hints.getByText(/관리 화면의 OpenCode 연결/)).toBeVisible();
+  await expect(hints.locator(':scope > summary')).toBeVisible();
+  await expect(hints).toContainText('관리 화면의 OpenCode 연결');
+  await hints.locator(':scope > summary').click();
+  await expect(hints.locator('li').filter({ hasText: '관리 화면의 OpenCode 연결' }).first()).toBeVisible();
 });
 
 test('a GitHub address is analyzed the same way; turning the build scripts on retries it', async () => {
@@ -55,9 +56,10 @@ test('a GitHub address is analyzed the same way; turning the build scripts on re
   await expect(page.getByRole('article', { name: '분석 보고서' })).toBeVisible({ timeout: 150_000 });
   if (!env.CODEYE_TEST_START_BUILD_HINT) return;
   const hints = page.getByRole('group', { name: /^더 나은 결과를 얻으려면 · \d+건$/ });
-  await expect(hints.locator('summary')).toBeVisible();
-  await hints.locator('summary').click();
-  await expect(hints.getByText(/저장소의 빌드 스크립트 실행/)).toBeVisible();
+  await expect(hints.locator(':scope > summary')).toBeVisible();
+  await expect(hints).toContainText('저장소의 빌드 스크립트 실행');
+  await hints.locator(':scope > summary').click();
+  await expect(hints.locator('li').filter({ hasText: '저장소의 빌드 스크립트 실행' }).first()).toBeVisible();
   await hints.getByRole('button', { name: '켜고 다시 시도', exact: true }).click();
   await expect(page.getByText('소스를 다시 받아 새 실행을 시작했습니다.', { exact: true })).toBeVisible();
   await expect(page.getByRole('article', { name: '분석 보고서' })).toBeVisible({ timeout: 150_000 });

@@ -6,8 +6,9 @@ const T0 = Date.now();
 const ago = (ms: number) => new Date(T0 - ms).toISOString();
 const MIN = 60_000, HOUR = 3_600_000;
 
+// An administrator: the run screen then also offers the folded restart command inside the hints.
 export const SESSION = { user_id: '11111111-2222-4333-8444-555555555555', csrf_token: 'x', expires_at: '2099-01-01T00:00:00Z',
-  username: null, email: 'dana@example.com', display_name: 'Dana', is_admin: false, must_change_password: false, has_password: true };
+  username: null, email: 'dana@example.com', display_name: 'Dana', is_admin: true, must_change_password: false, has_password: true };
 
 type Stage = Record<string, unknown> & { key: string; state: string };
 const stage = (key: string, state: string, o: Record<string, unknown> = {}): Stage => ({ key, state, planned: 1, finished: state === 'succeeded' ? 1 : 0,
@@ -56,7 +57,7 @@ export const PROJECTS = [
 ];
 
 // One option the service does not offer, so the start form has a limit to show.
-export const SETUP = { is_admin: false, service_origin: null, model: { configured: true, id: 'Local LLM', probe: 'ok' }, git: { available: true, hosts: ['github.com'] },
+export const SETUP = { is_admin: true, service_origin: null, model: { configured: true, id: 'Local LLM', probe: 'ok' }, git: { available: true, hosts: ['github.com'] },
   readable_folders: ['/srv/projects'], analysis_defaults: { local: analysis, git: analysis },
   available: { git_url: { available: true, reason: null }, local_path: { available: true, reason: null }, pull_requests: { available: true, reason: null },
     model_review: { available: true, reason: null }, build_scripts: { available: false, reason: 'not_offered' }, fetch_dependencies: { available: true, reason: null } },
