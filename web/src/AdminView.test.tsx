@@ -651,6 +651,111 @@ describe('OpenCode settings', () => {
       .toEqual({ executable: '', config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM', opencode_login: 'managed', opencode_data_dir: '' });
   });
 
+  describe('found on the service machine', () => {
+    const detected = `${path}/detected`;
+    const found = {
+      executables: [{ path: '~/.opencode/bin/opencode', version: '2.4.5', support: 'tested' }, { path: '/usr/local/bin/opencode', version: '', support: 'unknown' }],
+      config_file: { exists: true, name: 'opencode.json', path: '~/.config/opencode/opencode.json', models_truncated: false,
+        models: [{ id: 'local/Local LLM', name: 'Local LLM', provider: 'Local', default: true }, { id: 'local/other', name: 'Other', provider: 'Local', default: false }] },
+      login: { store_found: true },
+    };
+
+    it('lists what was found, fills one field per action and saves only when asked', async () => {
+      const { calls } = await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(200, found),
+        [`PUT ${path}`]: c => json(200, { ...defaults, ...(c.body as object), configured: true, effective_model: 'local/Local LLM' }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      const list = screen.getByRole('list', { name: opencode.found.label });
+      expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+      expect(list.textContent).toContain(opencode.found.version('2.4.5'));
+      expect(list.textContent).toContain(opencode.found.support.tested);
+      expect(list.textContent).toContain(opencode.found.support.unknown);
+      expect(list.textContent).toContain(opencode.found.models(2));
+      // Nothing is applied by finding.
+      expect(calls.some(c => c.method === 'PUT')).toBe(false);
+      const field = (name: 'executable' | 'config_file' | 'model') => (screen.getByLabelText(opencode.fields[name].label) as HTMLInputElement).value;
+      expect(field('executable')).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: `${opencode.found.use}: ~/.opencode/bin/opencode` }));
+      fireEvent.click(screen.getByRole('button', { name: `${opencode.found.use}: ~/.config/opencode/opencode.json` }));
+      fireEvent.click(screen.getByRole('button', { name: `${opencode.found.use}: ${opencode.found.login}` }));
+      expect(field('executable')).toBe('~/.opencode/bin/opencode');
+      expect(field('config_file')).toBe('~/.config/opencode/opencode.json');
+      expect(field('model')).toBe('local/Local LLM');
+      expect((screen.getByLabelText(opencode.login.label) as HTMLSelectElement).value).toBe('store');
+      expect(within(list).getAllByText(opencode.found.inUse)).toHaveLength(3);
+      expect(calls.some(c => c.method === 'PUT')).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+      await flush();
+      expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body).toEqual({ executable: '~/.opencode/bin/opencode',
+        config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM', opencode_login: 'store', opencode_data_dir: '' });
+      // Typing a path by hand still works.
+      fireEvent.change(screen.getByLabelText(opencode.fields.executable.label), { target: { value: '/opt/oc/opencode' } });
+      expect(field('executable')).toBe('/opt/oc/opencode');
+    });
+
+    it('does not replace a model the administrator already chose and gives a file outside the home no button', async () => {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, { ...defaults, model: 'other/chosen' }),
+        [`GET ${detected}`]: () => json(200, { ...found, executables: [], login: { store_found: false },
+          config_file: { ...found.config_file, path: '' } }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByRole('button', { name: new RegExp(`^${opencode.found.use}:`) })).toBeNull();
+      expect(screen.getByText(opencode.found.outsideHome, { exact: false })).toBeTruthy();
+    });
+
+    it('says in one line that nothing was found, with the one help link', async () => {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(200, { executables: [], config_file: { exists: false, models: [], models_truncated: false }, login: { store_found: false } }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.getByText(opencode.found.none, { exact: false })).toBeTruthy();
+      expect(screen.queryByRole('list', { name: opencode.found.label })).toBeNull();
+      expect(screen.getAllByRole('link', { name: opencode.found.help })).toHaveLength(1);
+    });
+
+    it('shows nothing when the reading fails and nothing for an installation set on the server', async () => {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(503, { code: 'UNAVAILABLE', message: 'x', retryable: true }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByRole('button', { name: opencode.found.refresh })).toBeNull();
+      expect(screen.queryByText(opencode.found.none, { exact: false })).toBeNull();
+      expect(screen.getByLabelText(opencode.fields.executable.label)).toBeTruthy();
+    });
+
+    it('is not asked for when the settings are not editable', async () => {
+      const { calls } = await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, editable: false }) });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(calls.some(c => c.url === detected)).toBe(false);
+      expect(screen.queryByRole('button', { name: opencode.found.refresh })).toBeNull();
+    });
+
+    it('looks again on request', async () => {
+      let n = 0;
+      const { calls } = await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(200, n++ === 0 ? { ...found, executables: [] } : found),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByRole('button', { name: `${opencode.found.use}: ~/.opencode/bin/opencode` })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: opencode.found.refresh }));
+      await flush();
+      expect(screen.getByRole('button', { name: `${opencode.found.use}: ~/.opencode/bin/opencode` })).toBeTruthy();
+      expect(calls.filter(c => c.url === detected)).toHaveLength(2);
+    });
+  });
+
   it('chooses how the calls reach the login, shows the data directory for store only, and names an expired login', async () => {
     let settings: Record<string, unknown> = { ...defaults };
     const { calls } = await openAdmin({
