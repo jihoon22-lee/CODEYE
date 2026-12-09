@@ -27,7 +27,8 @@ func paragraphs(t *testing.T, name string) []string {
 // investigate.md word for word, each in the half it applies to: the defect
 // file keeps everything investigate.md says about finding defects (the
 // shipped-code rule, tracing, candidates, paired variables, strengths, direct
-// calls) and the contract file every comparison and probe rule; investigate.md
+// calls, the candidate output) and the contract file every comparison and
+// probe rule with the comparison output; investigate.md
 // itself is unchanged, so a request without the option is the one before it.
 // The second defect exchange's file keeps every defect-finding rule as well,
 // strengths aside (its output has none).
@@ -39,8 +40,8 @@ func TestSplitInvestigationKeepsEveryRule(t *testing.T) {
 	contains := func(list []string, p string) bool {
 		return slices.ContainsFunc(list, func(x string) bool { return strings.Contains(x, p) })
 	}
-	defectRules := []string{"검토의 대상은 배포되는 코드다", "진입점에서 결과까지 추적한다", "코드 발췌는 대개 파일 전체나 선언 단위다", "짝으로 설정한 변수나 분기", "강점에는 구현이 지키는", "`scope.direct_calls`가 있으면"}
-	contractRules := []string{"전체 조사에서 계약마다 각각 판정한다", "- 일치(`match`)", "`scope.direct_calls`가 있으면", "`navigation_candidates`에서", "`scope.workflow_routes`가 있으면"}
+	defectRules := []string{"검토의 대상은 배포되는 코드다", "진입점에서 결과까지 추적한다", "코드 발췌는 대개 파일 전체나 선언 단위다", "짝으로 설정한 변수나 분기", "강점에는 구현이 지키는", "`scope.direct_calls`가 있으면", "`candidates`는 비어도"}
+	contractRules := []string{"전체 조사에서 계약마다 각각 판정한다", "- 일치(`match`)", "`scope.direct_calls`가 있으면", "`navigation_candidates`에서", "`scope.workflow_routes`가 있으면", "전체 조사(`scope.whole_run`", "`contract_comparisons`는 계약마다"}
 	for _, p := range whole {
 		inDefects, inContracts := contains(defects, p), contains(contracts, p)
 		if !inDefects && !inContracts {

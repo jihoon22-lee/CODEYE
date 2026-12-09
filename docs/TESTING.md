@@ -730,6 +730,7 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-1063 | 시작이 관리자가 저장한 토큰을 다루는 규칙(`cmd/codeye`의 `TestStartKeepsAdministratorSavedToken`, TLS로 감싼 가짜 GitHub API) | 설정이 토큰을 주지 않으면(출처 없음·빈 변수·없는 파일) 토큰이 남고 `GET /user`로 다시 확인해 계정을 새로 쓴다. 거부(401)되면 지운다. GitHub에 닿지 못하면 이전 계정과 `unchecked`로 남긴다. `token_env`가 준 토큰은 대신하고 그 토큰이 거부되면 이전 토큰이 돌아오지 않으며, 출력은 관리자의 토큰이 아니라 설정의 토큰이 거부되었다고 말한다. `github.enabled: false`와 `git_hosts`에서 뺀 호스트는 지운다. 출력에 토큰이 없다 | REQ-042; NFR-006 |
 | TC-1064 | 호스트별 상태의 출처(`instance`의 `TestGitHubCredentialStatesOfConfiguredHosts`) | `git_hosts`의 모든 호스트가 상태를 갖고(출처가 없으면 `missing`·`no_token_source`), 관리자가 저장한 항목은 출처 `administrator`와 설정이 대신할 출처를 보이며, 설정이 준 항목은 관리자 것이 아니다. 상태에 토큰이 없고 `github.enabled: false`는 상태가 없다. 예시와 계약 검사(`scripts/validate_bundle.py`)는 `can_save`·`can_remove`·`config_source`의 일관성을 확인한다 | REQ-042 |
 | TC-1065 | 인증정보 파일의 변경(`github`의 `TestUpdatePlatformCredentials`) | 동시에 변경한 네 호스트가 하나도 사라지지 않고, 읽을 수 없는 파일은 고치지 않으며, `source` 필드가 없거나 모르는 읽기도 파일을 읽는다. 항목을 모두 지운 변경은 빈 파일 대신 파일을 지운다 | NFR-006 |
+| TC-1090 | 단계 지침의 세 부분(`reviewpack`의 `TestStageInstructionsHaveThreeParts`) | 공통 지침, 역할 지침 여덟, 조사 분리 세 파일, 직접 읽기·변경 지침이 `## 단계의 작동`, `## 집중할 일`, `## 결과 내기`를 이 순서로 한 번씩 갖는다. 빠지거나 겹치거나 순서가 바뀐 파일을 이름으로 알린다 | REQ-027; REQ-011 |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
