@@ -14,6 +14,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -183,8 +184,27 @@ func (s *Server) handleWebhookDelivery(ctx context.Context, d postgres.WebhookDe
 	if err != nil || src.Kind != domain.SourceGit || hostErr != nil || host != d.Host || !strings.EqualFold(domain.RepositoryPath(src.RepositoryURL), d.Repository) {
 		return "project_source_changed", false
 	}
-	client, login := s.platformGitHub(ctx, host)
+	platform, login := s.platformGitHub(ctx, host)
+	// The repository is read like the project's source: with the owner's
+	// personal token when the owner keeps one for the host (A128). The
+	// mention account stays the platform's.
+	sc, err := s.sourceGitHub(ctx, d.ActorID, d.ProjectID, host)
+	switch {
+	case errors.Is(err, errPersonalTokenOwnerDisabled):
+		return nodeproto.ReasonGitPersonalTokenOwnerDisabled, false
+	case errors.Is(err, errPersonalTokenUnavailable):
+		return nodeproto.ReasonGitPersonalTokenUnavailable, false
+	case err != nil && !errors.Is(err, github.ErrNotGitHubProject):
+		return webhookStoreFailure(err)
+	}
+	client := sc.client
+	if !sc.personal {
+		client = platform
+	}
 	if client == nil || client.Token == "" {
+		return "platform_github_unavailable", true
+	}
+	if d.Commenter != "" && (platform == nil || platform.Token == "") {
 		return "platform_github_unavailable", true
 	}
 	if d.Commenter != "" {
@@ -193,7 +213,7 @@ func (s *Server) handleWebhookDelivery(ctx context.Context, d postgres.WebhookDe
 		}
 		allowed, err := client.CanRequestReview(ctx, d.Repository, d.Commenter, d.CommenterID)
 		if err != nil {
-			return webhookProviderFailure(err)
+			return s.webhookSourceFailure(ctx, sc, host, err)
 		}
 		if !allowed {
 			return "comment_author_denied", false
@@ -201,7 +221,7 @@ func (s *Server) handleWebhookDelivery(ctx context.Context, d postgres.WebhookDe
 	}
 	pin, allowed, err := github.ResolveWebhook(ctx, client, host, d.Repository, d.RepositoryID, d.PullNumber, d.HeadSHA, time.Now())
 	if err != nil {
-		return webhookProviderFailure(err)
+		return s.webhookSourceFailure(ctx, sc, host, err)
 	}
 	if !allowed {
 		return "pull_request_ineligible", false
@@ -223,6 +243,17 @@ func webhookStoreFailure(err error) (string, bool) {
 		return "project_source_changed", false
 	}
 	return "storage_unavailable", true
+}
+
+// webhookSourceFailure is webhookProviderFailure for a call that read the
+// repository: a refused personal token is recorded and named, and nothing
+// is retried with another credential.
+func (s *Server) webhookSourceFailure(ctx context.Context, sc sourceClient, host string, err error) (string, bool) {
+	if sc.personal && github.KindOf(err) == github.KindUnauthorized {
+		s.personalTokenRefused(ctx, sc, host)
+		return nodeproto.ReasonGitPersonalTokenRejected, false
+	}
+	return webhookProviderFailure(err)
 }
 
 func webhookProviderFailure(err error) (string, bool) {

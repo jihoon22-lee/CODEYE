@@ -130,7 +130,8 @@
         "can_check": true,
         "can_save": true,
         "can_remove": false,
-        "check_available_at": null
+        "check_available_at": null,
+        "personal_tokens": 1
       },
       {
         "host": "git.example.test",
@@ -145,7 +146,8 @@
         "can_check": false,
         "can_save": true,
         "can_remove": false,
-        "check_available_at": null
+        "check_available_at": null,
+        "personal_tokens": 0
       },
       {
         "host": "ghes.example.test",
@@ -166,7 +168,8 @@
         "can_check": true,
         "can_save": true,
         "can_remove": true,
-        "check_available_at": null
+        "check_available_at": null,
+        "personal_tokens": 0
       }
     ]
   },
@@ -207,5 +210,12 @@
         {"name": "write_issues", "state": "missing", "reason": "classic_scope_missing"},
         {"name": "read_collaborator_permission", "state": "not_checked", "reason": "repository_not_given"}
       ]}
-  ]
+  ],
+  "git_credentials": {"items": [
+    {"host": "git.example.test", "state": "none", "login": null, "token_kind": null, "last_check": null, "saved_at": null, "can_save": true, "check_available_at": null},
+    {"host": "github.com", "state": "valid", "login": "dana-gh", "token_kind": "fine_grained", "last_check": {"result": "valid", "checked_at": "2026-12-09T09:00:00Z"},
+     "saved_at": "2026-12-09T09:00:00Z", "can_save": true, "check_available_at": "2026-12-09T09:01:00Z"},
+    {"host": "ghes.example.test", "state": "rejected", "login": "dana", "token_kind": "classic", "last_check": {"result": "git_rejected", "checked_at": "2026-12-09T10:12:00Z"},
+     "saved_at": "2026-11-30T08:00:00Z", "can_save": true, "check_available_at": null}
+  ]}
 }

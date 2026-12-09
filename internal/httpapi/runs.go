@@ -154,6 +154,17 @@ type runView struct {
 	// attempts and what the node that ran each answered (A110). Absent when
 	// no operator confirmed a recovery of the run.
 	OperatorRecoveries []operatorRecoveryView `json:"operator_recoveries,omitempty"`
+	// SourceCredential is which credential the run's Git fetch used or was
+	// to use (A128); null for a folder source and before any claim.
+	SourceCredential *sourceCredentialView `json:"source_credential"`
+}
+
+// sourceCredentialView names the kind (personal: the project owner's
+// personal token, platform, none) and the Git host; never a token or an
+// account.
+type sourceCredentialView struct {
+	Kind string `json:"kind"`
+	Host string `json:"host"`
 }
 
 // operatorRecoveryView is one confirmation: node_state is pending (the node
@@ -236,6 +247,9 @@ func runViewOf(v postgres.RunView, admin bool) runView {
 		RawEvidenceRemovedAt: v.RawEvidenceRemovedAt,
 		PullRequest:          pullRequestViewOf(v.PullRequest),
 		InputsReason:         v.InputsReason, OperatorRecoveries: operatorRecoveryViews(v.OperatorRecoveries, admin)}
+	if c := v.SourceCredential; c != nil {
+		out.SourceCredential = &sourceCredentialView{Kind: c.Kind, Host: c.Host}
+	}
 	if k := v.Skip; k != nil {
 		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}
 		if k.BasisReportRevision != nil {

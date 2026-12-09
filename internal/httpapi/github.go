@@ -9,6 +9,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/prcomment"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
@@ -20,6 +21,61 @@ func (s *Server) platformGitHub(ctx context.Context, host string) (*github.Clien
 		return nil, ""
 	}
 	return s.inst.platform().Client(provider.Host, provider.APIURL)
+}
+
+// Why a project's personal-token reading cannot go ahead (A128). None of
+// them falls back to the platform token.
+var (
+	errPersonalTokenUnavailable   = errors.New(nodeproto.ReasonGitPersonalTokenUnavailable)
+	errPersonalTokenOwnerDisabled = errors.New(nodeproto.ReasonGitPersonalTokenOwnerDisabled)
+)
+
+// sourceClient reads a project's registered repository through the GitHub
+// API: with the project owner's personal token when the owner keeps one for
+// the host (personal, owner), else with the platform's. Only read-only
+// calls that register and analyse the source use it (pull-request lookup
+// and pinning); comments, issues and the mention account stay with the
+// platform client.
+type sourceClient struct {
+	client   *github.Client
+	personal bool
+	owner    string
+}
+
+// sourceGitHub resolves the client for project's repository on host, read
+// for actor (who must be able to read the project).
+func (s *Server) sourceGitHub(ctx context.Context, actor, project, host string) (sourceClient, error) {
+	owner, err := s.store.ProjectSourceCredential(ctx, actor, project, host)
+	if err != nil {
+		return sourceClient{}, err
+	}
+	if !owner.Personal {
+		client, _ := s.platformGitHub(ctx, host)
+		return sourceClient{client: client}, nil
+	}
+	if owner.Disabled {
+		return sourceClient{personal: true, owner: owner.OwnerID}, errPersonalTokenOwnerDisabled
+	}
+	provider, err := s.store.ProviderForHost(ctx, host)
+	if err != nil {
+		return sourceClient{personal: true, owner: owner.OwnerID}, github.ErrNotGitHubProject
+	}
+	client, _, err := s.inst.platform().PersonalClient(owner.OwnerID, provider.Host, provider.APIURL)
+	if errors.Is(err, github.ErrPersonalTokenUnavailable) {
+		err = errPersonalTokenUnavailable
+	}
+	return sourceClient{client: client, personal: true, owner: owner.OwnerID}, err
+}
+
+// personalTokenRefused records that the host refused the owner's personal
+// token (its state becomes rejected).
+func (s *Server) personalTokenRefused(ctx context.Context, sc sourceClient, host string) {
+	if !sc.personal {
+		return
+	}
+	if err := s.store.MarkGitCredentialRejected(ctx, sc.owner, host, "token_refused"); err != nil {
+		s.log.Warn("personal token state not recorded", "error_class", errorClass(err))
+	}
 }
 
 // pinPullRequest checks the project role before contacting the approved host.
@@ -37,10 +93,30 @@ func (s *Server) pinPullRequest(q *request, project string, ref domain.PullReque
 	}
 	src, _ := domain.ParseSource(p.Source)
 	host, _ := domain.RepositoryHost(src.RepositoryURL)
-	client, _ := s.platformGitHub(ctx, host)
-	pin, err := github.PinForProject(ctx, client, p.Source, ref, p.Analysis.CommentOnPullRequest, time.Now())
+	var sc sourceClient
+	if src.Kind == domain.SourceGit && domain.ValidateHost(host) == nil {
+		if sc, err = s.sourceGitHub(ctx, q.session.UserID, project, host); err != nil && !errors.Is(err, github.ErrNotGitHubProject) {
+			s.personalTokenError(q, err)
+			return domain.PullRequest{}, false
+		}
+	}
+	pin, err := github.PinForProject(ctx, sc.client, p.Source, ref, p.Analysis.CommentOnPullRequest, time.Now())
 	if err == nil {
 		return pin, true
+	}
+	if sc.personal {
+		switch github.KindOf(err) {
+		case github.KindUnauthorized:
+			s.personalTokenRefused(ctx, sc, host)
+			writeError(q.w, q.r, http.StatusUnprocessableEntity, "GIT_PERSONAL_TOKEN_REJECTED", "GitHub refused the project owner's personal token; the platform token is not used in its place", false)
+			return domain.PullRequest{}, false
+		case github.KindNotFound:
+			writeError(q.w, q.r, http.StatusUnprocessableEntity, "PULL_REQUEST_NOT_FOUND", "GitHub shows no such pull request to the account of the project owner's personal token", false)
+			return domain.PullRequest{}, false
+		case github.KindForbidden:
+			writeError(q.w, q.r, http.StatusUnprocessableEntity, "GITHUB_FORBIDDEN", "the account of the project owner's personal token may not read this pull request", false)
+			return domain.PullRequest{}, false
+		}
 	}
 	switch kind := github.KindOf(err); {
 	case errors.Is(err, github.ErrNotGitHubProject):
@@ -201,4 +277,17 @@ func (s *Server) previewPullRequestComment(q *request) {
 		"head_sha": src.Pin.HeadSHA, "current_head_sha": currentHead, "head_moved": current != "" && current != src.Pin.HeadSHA,
 		"comment": pullRequestViewOf(&postgres.RunPullRequest{Pin: src.Pin, Comment: src.Comment}).Comment,
 	})
+}
+
+// personalTokenError answers a project whose owner's personal token cannot
+// be used now (A128).
+func (s *Server) personalTokenError(q *request, err error) {
+	switch {
+	case errors.Is(err, errPersonalTokenOwnerDisabled):
+		writeError(q.w, q.r, http.StatusConflict, "GIT_PERSONAL_TOKEN_OWNER_DISABLED", "the project owner's account is disabled, so its personal token is not used; the platform token is not used in its place", false)
+	case errors.Is(err, errPersonalTokenUnavailable):
+		writeError(q.w, q.r, http.StatusConflict, "GIT_PERSONAL_TOKEN_UNAVAILABLE", "the project owner's personal token cannot be read on this service; the owner saves it again or removes it", false)
+	default:
+		s.storeError(q, err)
+	}
 }

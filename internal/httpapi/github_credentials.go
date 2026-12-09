@@ -74,6 +74,9 @@ type githubCredentialView struct {
 	LastCheck *githubCheckView `json:"last_check"`
 	// CanCheck: a token is stored, so a re-check has something to send.
 	CanCheck bool `json:"can_check"`
+	// PersonalTokens is how many web users keep a personal token for the
+	// host (A128): all an administrator sees of them.
+	PersonalTokens int `json:"personal_tokens"`
 	// CheckAvailableAt is when the next re-check is accepted (null: now).
 	CheckAvailableAt *time.Time `json:"check_available_at"`
 }
@@ -112,6 +115,10 @@ func (s *Server) githubCredentialItems(ctx context.Context, q *request) (githubC
 	if err != nil {
 		return out, err
 	}
+	personal, err := s.store.GitCredentialCounts(ctx, q.principal())
+	if err != nil {
+		return out, err
+	}
 	kinds := map[string]string{}
 	for _, p := range provs {
 		kinds[p.Host] = p.Kind
@@ -119,7 +126,7 @@ func (s *Server) githubCredentialItems(ctx context.Context, q *request) (githubC
 	for _, st := range states {
 		it := githubCredentialView{Host: st.Host, State: st.State, Reason: optStr(st.Reason), TokenFile: optStr(st.TokenFile), Source: st.Source,
 			ConfigSource: optStr(st.ConfigSource), CanSave: st.GitHost, CanRemove: st.Administrator,
-			CanCheck: st.State == instance.GitHubConfigured || st.State == instance.GitHubStoredUnchecked}
+			CanCheck: st.State == instance.GitHubConfigured || st.State == instance.GitHubStoredUnchecked, PersonalTokens: personal[st.Host]}
 		if k, ok := kinds[st.Host]; ok {
 			it.Kind = &k
 		}
