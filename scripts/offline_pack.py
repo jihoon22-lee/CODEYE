@@ -2,6 +2,7 @@
 """Build and verify the CODEYE offline pack (docs/OPERATIONS.md#폐쇄망-배포팩).
 
   offline_pack.py build [--out DIR] [--version V] [--goos linux] [--goarch amd64] [--skip-web-build] [--allow-dirty]
+                        [--postgres-bundle FILE]
   offline_pack.py verify ARCHIVE.tar.gz|DIR
   offline_pack.py check-web DIR
 
@@ -12,8 +13,12 @@ and SHA256SUMS, plus its .sha256. The archive is byte-for-byte the same for the
 same commit, Go and Node.js versions: sorted entries, the commit time as every
 timestamp, owner 0, gzip without a name or time. verify checks every hash and
 that no file is missing or added. On the target `sha256sum -c SHA256SUMS` in the
-unpacked directory does the same with coreutils only. check-web fails when the
-built web app names an external host it could load from.
+unpacked directory does the same with coreutils only. --postgres-bundle puts
+the PostgreSQL programs of the published bundle (scripts/postgres_bundle.json,
+docs/DECISIONS.md A130) into postgres/ of the pack; the file must have the
+SHA-256 pinned there for the target architecture, and a pin without a hash
+("not published yet") fails the build. check-web fails when the built web app
+names an external host it could load from.
 
 Stdlib only.
 """
@@ -50,6 +55,15 @@ INSTALL_TEMPLATE = ROOT / "scripts" / "offline_pack_install.md"
 SOURCE_URL = "https://github.com/jihoon22-lee/CODEYE"
 WEB_NOTICES = ".vite/license.md"
 NOTICES = "THIRD_PARTY_NOTICES"
+POSTGRES_PIN = ROOT / "scripts" / "postgres_bundle.json"
+POSTGRES_DIR = "postgres"
+# The sentences of INSTALL.md that depend on whether the pack carries PostgreSQL.
+POSTGRES_TEXT = {
+    True: ("이 묶음의 `postgres/`에 PostgreSQL 서버 프로그램이 들어 있어 따로 설치하지 않는다. CODEYE가 전용 데이터베이스를 초기화하고 시작한다. 라이선스 고지는 `THIRD_PARTY_NOTICES/postgres/`에 있다.",
+           "이미 설치된 PostgreSQL을 쓰려면 `./codeye up --postgres-bin-dir /절대/경로/bin`으로 위치를 지정한다. `postgres/`를 실행 파일 옆에 두지 않으면 설치된 PostgreSQL을 찾는다."),
+    False: ("기본 설치에는 PostgreSQL 서버 프로그램 14 이상이 필요하다. CODEYE가 전용 데이터베이스를 초기화하고 시작한다.",
+            "PostgreSQL을 찾지 못하면 `./codeye up --postgres-bin-dir /절대/경로/bin`으로 위치를 지정한다."),
+}
 MARKDOWN_LINK = re.compile(r"\]\(([^()\s]+)\)")
 
 # Hosts a built web app may name without loading anything from them: XML and
@@ -213,6 +227,94 @@ def embedded_inventory() -> dict:
     return {"migrations": migrations, "prompt_packs": packs}
 
 
+def postgres_pin(goos: str, goarch: str, pin_path: Path | None = None) -> dict:
+    """The pinned published bundle for the target, or ValueError saying why none can be used."""
+    pin = json.loads((pin_path or POSTGRES_PIN).read_text(encoding="utf-8"))
+    if goos != "linux":
+        raise ValueError(f"the PostgreSQL bundle is built for linux only, not {goos}")
+    entry = pin.get("bundles", {}).get(f"linux-{goarch}")
+    if not isinstance(entry, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(entry.get("sha256") or "")):
+        raise ValueError(f"the PostgreSQL bundle for linux-{goarch} is not published yet: {POSTGRES_PIN.name} pins no SHA-256 for it "
+                         "(run the postgres-bundle workflow with publish, then pin the hash of the published archive); "
+                         "build without --postgres-bundle for a pack without PostgreSQL")
+    return {"postgres_version": pin["postgres"]["version"], **entry}
+
+
+def install_postgres_bundle(archive: Path, stage: Path, goos: str, goarch: str, pin_path: Path | None = None) -> dict:
+    """Verify the bundle against its pinned hash and unpack it to stage/postgres.
+
+    Returns the manifest entry. Raises ValueError on any mismatch or unsafe member.
+    The archive's one symlink style (lib/libpq.so.5 -> libpq.so.5.17) becomes a
+    copy, because a pack holds regular files only.
+    """
+    pinned = postgres_pin(goos, goarch, pin_path)
+    digest = sha256_file(archive)
+    if digest != pinned["sha256"]:
+        raise ValueError(f"{archive.name}: SHA-256 {digest} is not the pinned {pinned['sha256']} for linux-{goarch}")
+    root = stage / POSTGRES_DIR
+    links: list[tuple[str, str]] = []
+    hardlinks: list[tuple[str, str]] = []
+    with tarfile.open(archive, "r:gz") as tar:
+        for m in tar.getmembers():
+            parts = m.name.split("/")
+            if m.name.startswith("/") or ".." in parts or parts[0] != POSTGRES_DIR:
+                raise ValueError(f"{m.name}: outside {POSTGRES_DIR}/ in the bundle")
+            target = stage.joinpath(*parts)
+            if m.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                target.chmod(0o755)
+            elif m.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(tar.extractfile(m).read())
+                target.chmod(0o755 if m.mode & 0o111 else 0o644)
+            elif m.islnk():
+                # zic writes equal time zone files as hard links.
+                if m.linkname.startswith("/") or ".." in m.linkname.split("/") or m.linkname.split("/")[0] != POSTGRES_DIR:
+                    raise ValueError(f"{m.name}: hard link target {m.linkname} is outside {POSTGRES_DIR}/")
+                hardlinks.append((m.name, m.linkname))
+            elif m.issym():
+                if "/" in m.linkname or m.linkname in ("", ".", ".."):
+                    raise ValueError(f"{m.name}: symlink target {m.linkname} is not a sibling file")
+                links.append((m.name, m.linkname))
+            else:
+                raise ValueError(f"{m.name}: not a regular file, directory, hard link or sibling symlink")
+    for name, target_name in hardlinks:
+        source = stage.joinpath(*target_name.split("/"))
+        if not source.is_file():
+            raise ValueError(f"{name}: hard link target {target_name} is missing")
+        link = stage.joinpath(*name.split("/"))
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.write_bytes(source.read_bytes())
+        link.chmod(source.stat().st_mode & 0o777)
+    for name, linkname in links:
+        link = stage.joinpath(*name.split("/"))
+        source = link.parent / linkname
+        if not source.is_file():
+            raise ValueError(f"{name}: symlink target {linkname} is missing")
+        link.write_bytes(source.read_bytes())
+        link.chmod(source.stat().st_mode & 0o777)
+    try:
+        info = json.loads((root / "BUNDLE.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError("the bundle has no readable postgres/BUNDLE.json") from None
+    if info.get("arch") != goarch or info.get("postgres_version") != pinned["postgres_version"]:
+        raise ValueError(f"BUNDLE.json says {info.get('postgres_version')} {info.get('arch')}, the pin says {pinned['postgres_version']} {goarch}")
+    for prog in info.get("programs", []):
+        if not (root / "bin" / prog).is_file():
+            raise ValueError(f"the bundle lacks postgres/bin/{prog}")
+    if not info.get("programs"):
+        raise ValueError("BUNDLE.json lists no programs")
+    notices = root / "licenses"
+    if not notices.is_dir() or not any(notices.iterdir()):
+        raise ValueError("the bundle carries no licence notices")
+    dest = stage / NOTICES / "postgres"
+    dest.mkdir(parents=True)
+    for n in sorted(notices.iterdir()):
+        shutil.copyfile(n, dest / n.name)
+    return {"postgres_version": info["postgres_version"], "arch": goarch, "archive": archive.name, "archive_sha256": digest,
+            "glibc_floor": info.get("glibc_floor"), "build_image": info.get("build_image"), "openssl": info.get("openssl")}
+
+
 def write_archive(stage: Path, top: str, target: Path, mtime: int) -> None:
     """A deterministic tar.gz of stage under top/: sorted, fixed owner and time."""
     entries = sorted(p for p in stage.rglob("*"))
@@ -239,6 +341,17 @@ def write_archive(stage: Path, top: str, target: Path, mtime: int) -> None:
 
 def build(args) -> int:
     goos, goarch = args.goos, args.goarch
+    bundle = Path(args.postgres_bundle).resolve() if args.postgres_bundle else None
+    if bundle is not None:
+        # Fail before the long build when no bundle can be used.
+        try:
+            postgres_pin(goos, goarch)
+        except ValueError as err:
+            print(err, file=sys.stderr)
+            return 1
+        if not bundle.is_file():
+            print(f"{bundle} is not a file", file=sys.stderr)
+            return 2
     commit = run(["git", "-C", str(ROOT), "rev-parse", "HEAD"])
     dirty = bool(run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all"]))
     if dirty and not args.allow_dirty:
@@ -301,6 +414,13 @@ def build(args) -> int:
         except ValueError as err:
             print(err, file=sys.stderr)
             return 1
+        postgres_entry = None
+        if bundle is not None:
+            try:
+                postgres_entry = install_postgres_bundle(bundle, stage, goos, goarch)
+            except ValueError as err:
+                print(err, file=sys.stderr)
+                return 1
         for rel in DOCS:
             (stage / rel).parent.mkdir(parents=True, exist_ok=True)
             text = (ROOT / rel).read_text(encoding="utf-8")
@@ -310,7 +430,9 @@ def build(args) -> int:
             shutil.copyfile(ROOT / rel, stage / rel)
         install = release_doc(INSTALL_TEMPLATE.read_text(encoding="utf-8"),
                               INSTALL_TEMPLATE.relative_to(ROOT).as_posix(), commit, destination="INSTALL.md")
-        (stage / "INSTALL.md").write_text(install.replace("{{version}}", version).replace("{{top}}", top).replace("{{os}}", goos).replace("{{arch}}", goarch), encoding="utf-8")
+        (stage / "INSTALL.md").write_text(install.replace("{{version}}", version).replace("{{top}}", top).replace("{{os}}", goos).replace("{{arch}}", goarch)
+                                         .replace("{{postgres_requirement}}", POSTGRES_TEXT[bool(postgres_entry)][0])
+                                         .replace("{{postgres_hint}}", POSTGRES_TEXT[bool(postgres_entry)][1]), encoding="utf-8")
         files = []
         for p in sorted(x for x in stage.rglob("*") if x.is_file()):
             rel = p.relative_to(stage).as_posix()
@@ -319,7 +441,8 @@ def build(args) -> int:
             "schema_version": SCHEMA_VERSION, "name": "codeye", "version": version, "commit": commit, "dirty": dirty,
             "build_time": build_time, "os": goos, "arch": goarch, "go_version": go_version, "node_version": node_version or None,
             "cgo_enabled": False, "linking": linking, "embedded": embedded_inventory(),
-            "not_included": ["analyzer tools", "language toolchains", "PostgreSQL", "OpenCode", "project dependencies"],
+            "postgres_bundle": postgres_entry,
+            "not_included": ["analyzer tools", "language toolchains", *([] if postgres_entry else ["PostgreSQL"]), "OpenCode", "project dependencies"],
             "files": files,
         }
         (stage / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -406,6 +529,7 @@ def main(argv=None) -> int:
     b.add_argument("--goarch", default="amd64")
     b.add_argument("--skip-web-build", action="store_true", help="use the existing web/dist")
     b.add_argument("--allow-dirty", action="store_true")
+    b.add_argument("--postgres-bundle", default="", metavar="FILE", help="the published PostgreSQL bundle (pinned SHA-256) to ship in postgres/")
     v = sub.add_parser("verify")
     v.add_argument("target", type=Path)
     c = sub.add_parser("check-web")
