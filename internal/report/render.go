@@ -190,6 +190,16 @@ func mdHeader(p func(...string), r Report, v view, l Locale) {
 	p()
 }
 
+// SourceCredentialText names the credential of the snapshot's Git fetch
+// and its host ("" when the report does not record one).
+func (v view) SourceCredentialText() string {
+	c := v.R.Inputs.SourceCredential
+	if c == nil {
+		return ""
+	}
+	return v.L.Label("credential."+c.Kind) + " · " + c.Host
+}
+
 // Identity shows only recorded facts. Older revisions have a publication time
 // but no worker interval or project metadata.
 func (v view) Identity() []countRow {
@@ -208,6 +218,7 @@ func (v view) Identity() []countRow {
 	if v.R.Inputs.CommitSHA != nil {
 		add("identity.commit", *v.R.Inputs.CommitSHA)
 	}
+	add("identity.credential", v.SourceCredentialText())
 	add("identity.status", v.L.Label("status."+v.R.Status))
 	add("identity.verdict", v.L.Label("verdict."+v.R.QualityVerdict))
 	if v.R.Project == nil || v.R.Project.FinishedAt == "" {
@@ -232,6 +243,9 @@ func mdTechnical(p func(...string), r Report, v view, l Locale) {
 	row("snapshot", mdCode(r.Inputs.SnapshotID)+" manifest "+mdCode(v.ManifestShort))
 	if r.Inputs.CommitSHA != nil {
 		row("commit", mdCode(*r.Inputs.CommitSHA))
+	}
+	if c := r.Inputs.SourceCredential; c != nil {
+		row("source_credential", mdCode(c.Kind)+" "+mdCode(c.Host))
 	}
 	row("profile", mdCode(r.Inputs.Profile))
 	row("created_at", mdCode(r.CreatedAt))

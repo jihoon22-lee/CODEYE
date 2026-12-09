@@ -123,6 +123,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// A Git host token file (the service's GitHub token): workers read it
 	// for a fetch of its host; the token is never an argument.
 	gitCredential := fs.String("git-credential-file", "", "")
+	gitUserCredentials := fs.String("git-user-credential-dir", "", "")
 	controllerSources := fs.Bool("controller-sources", false, "")
 	controllerRecord := fs.String("controller-record", "", "")
 	goExe := fs.String("go", "", "")
@@ -280,7 +281,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	cfg := agent.Config{
 		ControllerURL: *controller, StateDir: abs, Name: *name, EnrollTokenFile: *tokenFile,
 		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers, AnalyzerSlots: *analyzerSlots,
-		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
+		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GitUserCredentialDir: *gitUserCredentials, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
 		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore, ModelCopyUnused: *modelCopyUnused,
 		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements},

@@ -106,7 +106,7 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 		if cred != nil {
 			creds[host] = *cred
 		}
-		kept, savedByAdmin := false, false
+		kept, savedByAdmin, adminRefused := false, false, false
 		if old, ok := earlier[host]; ok && cred == nil && cfg.GitHub.On() {
 			switch {
 			case old.Source == github.SourceAdministrator && (instance.NoTokenSupplied(st.Reason) || st.Reason == "no_token"):
@@ -116,6 +116,7 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 				probe := instance.ProbeGitHub(ctx, cfg.CABundle, host, api, github.APIBase(), old.Token)
 				if probe.Reason == "token_refused" {
 					st.Login, st.Reason, st.Detail = "", probe.Reason, ""
+					adminRefused = true
 					break
 				}
 				old.Unchecked = probe.Login == ""
@@ -150,8 +151,14 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 			if st.Detail != "" {
 				fmt.Fprintf(out, "github: %s\n", st.Detail)
 			}
-			if _, was := earlier[host]; was && earlier[host].Source == github.SourceAdministrator && st.Reason == "token_refused" {
+			switch old, was := earlier[host]; {
+			case adminRefused:
 				fmt.Fprintf(out, "github: %s: the token saved by an administrator was refused and is removed\n", host)
+			case was && old.Source == github.SourceAdministrator && cred == nil && st.Reason == "token_refused":
+				// The configuration supplied a token and GitHub refused it. A
+				// supplied token replaces an administrator's (A131), so the
+				// earlier entry is not used in its place and is removed.
+				fmt.Fprintf(out, "github: %s: the token from the configuration was refused; the token an administrator saved earlier is not used in its place while the configuration supplies one, and is removed\n", host)
 			}
 		}
 	}
@@ -165,5 +172,6 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 }
 
 func platformGitHub(cfg *instance.Config, layout instance.Layout) github.Platform {
-	return github.Platform{CredentialFile: github.PlatformCredentialFile(layout.Root), CABundle: cfg.CABundle, Offline: cfg.Offline, Hosts: cfg.GitHosts, PublicAPI: github.APIBase()}
+	return github.Platform{CredentialFile: github.PlatformCredentialFile(layout.Root), UserCredentialDir: github.UserCredentialDir(layout.Root),
+		CABundle: cfg.CABundle, Offline: cfg.Offline, Hosts: cfg.GitHosts, PublicAPI: github.APIBase()}
 }

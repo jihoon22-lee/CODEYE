@@ -249,7 +249,12 @@ func (g gitRunner) exec(ctx context.Context, input io.Reader, max int64, over fu
 // so the messages are git's English ones). The diagnostics are not kept.
 func gitFailure(stderr []byte) error {
 	msg := strings.ToLower(string(stderr))
-	for _, s := range []string{"could not read username", "authentication failed", "terminal prompts disabled", "repository not found", "returned error: 401", "returned error: 403"} {
+	for _, s := range []string{"could not read username", "authentication failed", "terminal prompts disabled", "returned error: 401"} {
+		if strings.Contains(msg, s) {
+			return errors.Join(ErrAuthRefused, ErrAuthRequired, ErrUnavailable)
+		}
+	}
+	for _, s := range []string{"repository not found", "returned error: 403"} {
 		if strings.Contains(msg, s) {
 			return errors.Join(ErrAuthRequired, ErrUnavailable)
 		}

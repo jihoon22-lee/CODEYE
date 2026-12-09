@@ -210,6 +210,9 @@ func (s *Store) ReviseProject(ctx context.Context, actor, id string, expected in
 		if err != nil {
 			return 0, err
 		}
+		if err := requireOwnerForGitSourceChange(ctx, tx, actor, id, canonical); err != nil {
+			return 0, err
+		}
 		var revision int64
 		if err := tx.QueryRow(ctx, "UPDATE projects SET current_revision=current_revision+1 WHERE id=$1 AND current_revision=$2 RETURNING current_revision", id, expected).Scan(&revision); err != nil {
 			if err == pgx.ErrNoRows {

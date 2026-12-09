@@ -48,6 +48,9 @@ const (
 	AuditGitHubTokenSet        = "account.github_token_set"
 	AuditGitHubTokenRemoved    = "account.github_token_removed"
 	AuditGitHubChecked         = "github.credential_checked"
+	AuditGitCredentialSaved    = "account.git_credential_saved"
+	AuditGitCredentialChecked  = "account.git_credential_checked"
+	AuditGitCredentialRemoved  = "account.git_credential_removed"
 	AuditProjectRegistered     = "project.registered"
 	AuditProjectRevised        = "project.revised"
 	AuditMemberSet             = "project.member_set"
@@ -330,6 +333,7 @@ var auditActions = map[string]bool{
 	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
 	AuditProjectUnarchived: true, AuditProjectDeleted: true, AuditLoginEmailSet: true, AuditUserEnabled: true, AuditGitHubChecked: true,
 	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true,
+	AuditGitCredentialSaved: true, AuditGitCredentialChecked: true, AuditGitCredentialRemoved: true,
 }
 
 // AuditActions lists the closed action vocabulary.

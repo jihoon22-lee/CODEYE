@@ -269,6 +269,123 @@ paths:
         '422': {$ref: '#/components/responses/Error'}
         '503': {description: 'UNAVAILABLE: DB 또는 KDF 계산 자리 부족(재시도 가능)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/account/git-credentials:
+    get:
+      operationId: listGitCredentials
+      x-codeye-status: implemented
+      description: >-
+        호출한 사용자 자신의 개인 Git 접근 토큰(docs/GITHUB.md#개인-토큰). 설정의 git_hosts에 든 호스트와 토큰을 저장한 호스트마다 한
+        항목이다. 다른 사용자의 항목은 없고, 토큰과 그 일부는 어디에도 없다. 감사하지 않는다.
+      responses:
+        '200':
+          description: 호스트별 항목
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, personal_fetch_available]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/GitCredential'}}
+                  personal_fetch_available: {description: GitCredential의 personal_fetch_available과 같다, type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: saveGitCredential
+      x-codeye-status: implemented
+      description: >-
+        개인 토큰을 저장하거나 바꾼다. host는 설정의 git_hosts에 있어야 한다(아니면 404). 플랫폼 토큰과 같은 확인(그 호스트 API에
+        GET /user)이 계정을 알려 줄 때만 저장한다. 거부된 토큰 422 GITHUB_TOKEN_REFUSED, 권한 없음 422 GITHUB_FORBIDDEN, 한도 소진
+        503 GITHUB_RATE_LIMITED, GitHub에 닿지 못했거나 알 수 없는 응답 또는 provider 미등록 502 GITHUB_UNAVAILABLE이며 어느 경우도
+        저장하지 않는다. 같은 사용자·호스트의 마지막 저장·다시 확인 시도(실패한 저장 포함)에서 1분 안이면 GitHub에 묻지 않고 429 RATE_LIMITED와 Retry-After다. 토큰은 서비스 상태 디렉터리의
+        secrets/github-users/<user_id>.json(0600)에만 쓰고 DB에는 호스트·계정·종류·상태만 둔다. 토큰은 요청 본문에만 있고 응답·오류·로그·감사에
+        없다. 감사 action account.git_credential_saved(detail host. 관리자가 감사 기록을 읽으므로 계정은 넣지 않는다).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host, token]
+              properties:
+                host: {type: string, minLength: 1, maxLength: 253}
+                token: {type: string, minLength: 8, maxLength: 512, writeOnly: true, description: 한 줄의 출력 가능한 ASCII 글자. 앞뒤 공백은 지운다}
+      responses:
+        '200':
+          description: 저장한 호스트의 항목(state valid)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitCredential'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '502': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/account/git-credentials/check:
+    post:
+      operationId: checkGitCredential
+      x-codeye-status: implemented
+      description: >-
+        저장한 개인 토큰으로 GET /user를 한 번 더 보낸다. 거부되면 state rejected, 계정을 알려 주면 valid이고 그 밖의 결과(한도, 연결 실패)는
+        상태를 바꾸지 않는다. 마지막 시도에서 1분 안이면 429 RATE_LIMITED와 Retry-After. 저장한 토큰이 없으면 404, 이 서비스가 토큰
+        파일을 읽을 수 없으면(다른 머신에 복원한 뒤 등) 409 GIT_PERSONAL_TOKEN_UNAVAILABLE. 감사 action account.git_credential_checked
+        (detail host, status).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host]
+              properties:
+                host: {type: string, minLength: 1, maxLength: 253}
+      responses:
+        '200':
+          description: 새 last_check를 담은 그 호스트의 항목
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitCredential'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/account/git-credentials/remove:
+    post:
+      operationId: removeGitCredential
+      x-codeye-status: implemented
+      description: >-
+        개인 토큰을 지운다: 토큰 파일의 항목과 DB 행을 함께 지운다. 이후 그 호스트의 소유 프로젝트는 플랫폼 토큰(없으면 익명)으로 읽는다.
+        저장한 토큰이 없으면 404. 설정의 git_hosts에서 빠진 호스트도 지울 수 있고, 그때 응답은 state none·can_save false 항목이다. 감사 action account.git_credential_removed(detail host, user_id).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host]
+              properties:
+                host: {type: string, minLength: 1, maxLength: 253}
+      responses:
+        '200':
+          description: 지운 뒤의 그 호스트의 항목(state none)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitCredential'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/source-roots:
     get:
       operationId: listSourceRoots
@@ -421,6 +538,9 @@ paths:
         Git 저장소가 아닌 프로젝트와 승인되지 않았거나 오프라인 정책이 막는 호스트는 422 PULL_REQUEST_UNSUPPORTED, GitHub이 보여 주지 않는 pull request는 422
         PULL_REQUEST_NOT_FOUND, 거부된 인증정보는 422 GITHUB_TOKEN_REFUSED, 권한 없음은 422 GITHUB_FORBIDDEN,
         rate limit은 503 GITHUB_RATE_LIMITED(retryable), 연결 실패는 502 GITHUB_UNAVAILABLE이다.
+        소유자가 그 호스트의 개인 토큰을 저장한 프로젝트는 누가 요청해도 소유자의 개인 토큰으로 묻고, 거부되면 플랫폼 토큰으로 다시 묻지 않고
+        422 GIT_PERSONAL_TOKEN_REJECTED(토큰은 rejected가 된다), 토큰 파일을 읽을 수 없으면 409 GIT_PERSONAL_TOKEN_UNAVAILABLE, 소유자 계정이
+        비활성이면 409 GIT_PERSONAL_TOKEN_OWNER_DISABLED다.
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
         - {$ref: '#/components/parameters/CSRF'}
@@ -1432,6 +1552,44 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/UserView'}
         '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/users/{user_id}/git-credentials/remove:
+    parameters:
+      - {name: user_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: adminRemoveGitCredential
+      x-codeye-status: implemented
+      description: >-
+        관리자가 다른 계정의 개인 토큰을 지운다(비활성 소유자의 프로젝트를 플랫폼 토큰으로 다시 읽게 할 때). 관리자는 토큰을 읽지 못하고
+        응답은 지웠다는 사실만 준다. 저장한 토큰이 없으면 404. 감사 action account.git_credential_removed(detail host, user_id).
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host]
+              properties:
+                host: {type: string, minLength: 1, maxLength: 253}
+      responses:
+        '200':
+          description: 지운 항목
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [user_id, host, removed]
+                properties:
+                  user_id: {type: string, format: uuid}
+                  host: {type: string}
+                  removed: {const: true}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/users/{user_id}/password-reset:
     parameters:
@@ -2515,7 +2673,8 @@ components:
         CONFLICT/EMAIL_TAKEN/RESET_NOT_APPLICABLE/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS(retryable)/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/
         RUN_NOT_FINISHED/RUN_NOT_RECOVERY_REQUIRED(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
         VALIDATION_FAILED/SOURCE_UNSUPPORTED/ATTACHMENTS_UNSUPPORTED/ISSUE_UNAVAILABLE/FOLDER_NOT_FOUND/FOLDER_NOT_READABLE/
-        FOLDER_HOLDS_CODEYE_DATA/PULL_REQUEST_UNSUPPORTED/PULL_REQUEST_NOT_FOUND/GITHUB_TOKEN_REFUSED/GITHUB_FORBIDDEN(422),
+        FOLDER_HOLDS_CODEYE_DATA/PULL_REQUEST_UNSUPPORTED/PULL_REQUEST_NOT_FOUND/GITHUB_TOKEN_REFUSED/GITHUB_FORBIDDEN/GIT_PERSONAL_TOKEN_REJECTED(422),
+        GIT_PERSONAL_TOKEN_UNAVAILABLE/GIT_PERSONAL_TOKEN_OWNER_DISABLED(409),
         GITHUB_UNAVAILABLE(502, retryable), GITHUB_RATE_LIMITED(503, retryable), RATE_LIMITED(429, retryable, Retry-After),
         INTERNAL/REPORT_INVALID(500), UNAVAILABLE(503, retryable). HOST_REJECTED의 message는 쓴 주소, 받는 주소와
         그 주소를 더하는 명령을 한국어로 말하고 details에 host·accepted_origins·add_command가 있다(브라우저가 연 화면이면 같은
@@ -2710,6 +2869,11 @@ components:
         can_run: {type: boolean, description: 실행 요청·취소·사람 판정 가능(owner, manager, runner)}
         can_manage: {type: boolean, description: 예약·구성원·프로젝트 감사 기록·이름 바꾸기·보관(owner, manager)}
         can_delete: {type: boolean, description: 프로젝트 영구 삭제(owner만)}
+        owner_personal_token:
+          type: boolean
+          description: >-
+            이 프로젝트는 소유자 계정의 개인 토큰으로 소스를 읽는다(소유자가 저장소 호스트의 개인 토큰을 저장함. docs/GITHUB.md#개인-토큰).
+            구성원에게도 이 사실만 보이고 소유자의 GitHub 계정은 보이지 않는다. 이 동안 저장소 주소와 호스트는 소유자만 바꾼다.
         archived_at:
           type: [string, 'null']
           format: date-time
@@ -3071,6 +3235,9 @@ components:
         - account.github_token_set
         - account.github_token_removed
         - github.credential_checked
+        - account.git_credential_saved
+        - account.git_credential_checked
+        - account.git_credential_removed
     AuditEvent:
       type: object
       additionalProperties: false
@@ -3216,6 +3383,38 @@ components:
         kind: {enum: [github, ghes]}
         host: {type: string}
         api_url: {type: [string, 'null']}
+    GitCredential:
+      description: >-
+        호출한 사용자의 한 호스트 개인 Git 접근 토큰(docs/GITHUB.md#개인-토큰). 토큰과 그 일부는 어디에도 없다.
+      type: object
+      additionalProperties: false
+      required: [host, state, login, token_kind, last_check, saved_at, can_save, check_available_at, personal_fetch_available]
+      properties:
+        host: {type: string}
+        state:
+          description: >-
+            none(저장한 토큰 없음), valid(마지막 확인이 계정을 알려 줌), rejected(GitHub가 토큰을 거부함. 그 호스트의 소유 프로젝트 분석은
+            git_personal_token_rejected로 실패하고 플랫폼 토큰으로 대신 읽지 않는다), unavailable(행은 있으나 이 서비스가 토큰 파일을 읽지 못함)
+          enum: [none, valid, rejected, unavailable]
+        login: {description: '토큰이 답한 GitHub 계정. 본인의 항목에만 있다', type: [string, 'null']}
+        token_kind: {description: '토큰 글자의 형식으로 본 종류(ghp_ classic, github_pat_ fine_grained). 그 밖은 null', enum: [classic, fine_grained, null]}
+        last_check:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [result, checked_at]
+              properties:
+                result: {description: 'valid, token_refused, git_rejected(분석의 가져오기에서 거부됨), github_forbidden, github_rate_limited, github_unavailable 등', type: string, pattern: '^[a-z][a-z0-9_]{0,63}$'}
+                checked_at: {type: string, format: date-time}
+        saved_at: {type: [string, 'null'], format: date-time}
+        can_save: {description: '설정의 git_hosts에 든 호스트라 저장할 수 있다', type: boolean}
+        check_available_at: {description: '다음 저장·다시 확인을 받는 시각. null이면 지금. 토큰이 없는 호스트도 실패한 저장 뒤에는 시각이 있다', type: [string, 'null'], format: date-time}
+        personal_fetch_available:
+          description: >-
+            지금 개인 토큰으로 가져올 수 있는 서비스 에이전트가 있다(codeye up·start가 표시한 노드, 철회되지 않음, heartbeat가 신선함,
+            컨트롤러 소스와 개인 토큰 폴더를 받음). false인 동안 개인 토큰으로 읽는 run은 personal_token_not_available_on_node로 기다린다.
+          type: boolean
     GitHubCredential:
       description: >-
         한 Git 호스트의 플랫폼 GitHub 인증정보. state·reason·token_file·source는 codeye status·doctor의 github 항목과 같은
@@ -3223,7 +3422,7 @@ components:
         GET /user의 결과다. 토큰과 그 일부는 어디에도 없다.
       type: object
       additionalProperties: false
-      required: [host, kind, state, reason, token_file, source, config_source, account, last_check, can_check, can_save, can_remove, check_available_at]
+      required: [host, kind, state, reason, token_file, source, config_source, account, last_check, can_check, can_save, can_remove, check_available_at, personal_tokens]
       properties:
         host: {type: string}
         kind: {description: '승인된 provider의 종류. 승인되지 않은 호스트는 null', enum: [github, ghes, null]}
@@ -3258,6 +3457,7 @@ components:
         can_save: {description: '설정의 git_hosts에 든 호스트라 토큰을 저장할 수 있다', type: boolean}
         can_remove: {description: '저장된 토큰이 관리자가 저장한 것이라 지울 수 있다', type: boolean}
         check_available_at: {description: '다음 다시 확인을 받는 시각. null이면 지금', type: [string, 'null'], format: date-time}
+        personal_tokens: {description: '이 호스트에 개인 토큰을 저장한 계정 수. 누구의 것인지와 토큰은 주지 않는다', type: integer, minimum: 0}
     GitHubCapabilityName:
       description: >-
         CODEYE가 GitHub에서 하는 일. read_repository(GET /repos/{o}/{r}), read_contents(분석의 Git 가져오기, GET …/commits로 확인),
@@ -3727,6 +3927,19 @@ components:
         snapshot_id: {type: [string, 'null']}
         quality_verdict: {enum: [attention_required, no_actionable_findings, inconclusive, null]}
         pull_request: {$ref: '#/components/schemas/RunPullRequest', description: pull request run에만 있다}
+        source_credential:
+          description: >-
+            Git 소스를 가져올 때 쓴(또는 쓰려다 실패한) 인증정보의 종류와 호스트. 노드가 시도를 맡을 때 정한다. personal(소유자 개인 토큰),
+            platform(플랫폼 토큰), none(익명), unknown(서비스 에이전트가 아닌 노드가 자기 머신의 인증정보 파일로 가져와 서비스가 종류를
+            모름). platform과 none은 서비스 에이전트가 맡은 시도에만 적는다. Git이 아니거나 아직 맡지 않은 run은 null. 토큰과 계정은 없다.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [kind, host]
+              properties:
+                kind: {enum: [personal, platform, none, unknown]}
+                host: {type: string}
         inputs_reason: {$ref: '#/components/schemas/InputsReason'}
         operator_recoveries:
           type: array

@@ -66,6 +66,9 @@ type Publication struct {
 	Reviews []FindingReview
 	// PullRequest is the pin of a pull-request run, nil otherwise.
 	PullRequest *domain.PullRequest
+	// SourceCredential is the credential of the run's latest Git fetch
+	// (the one that fixed the snapshot; A128), nil when not recorded.
+	SourceCredential *SourceCredential
 }
 
 const pendingReportsSQL = `SELECT r.id::text FROM runs r
@@ -119,6 +122,17 @@ func (s *Store) LoadPublication(ctx context.Context, runID string) (Publication,
 				return p, domain.ErrInvalid
 			}
 			p.PullRequest = &pr
+		}
+		// Only attempts that fetched record a credential; a pinned retry
+		// reuses the snapshot the latest of them fixed.
+		var kind, host *string
+		err = tx.QueryRow(ctx, `SELECT source_credential,source_credential_host FROM attempts
+			WHERE run_id=$1 AND source_credential IS NOT NULL ORDER BY number DESC LIMIT 1`, runID).Scan(&kind, &host)
+		switch {
+		case err == nil && kind != nil && host != nil:
+			p.SourceCredential = &SourceCredential{Kind: *kind, Host: *host}
+		case err != nil && err != pgx.ErrNoRows:
+			return p, err
 		}
 		var req struct {
 			Profile string       `json:"profile"`
