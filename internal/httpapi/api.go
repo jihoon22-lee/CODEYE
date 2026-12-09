@@ -147,6 +147,8 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "admin/github-credentials", "admin.github_credentials.list", true, false, (*Server).adminGitHubCredentials).admins(),
 		r("GET", "admin/github-credentials/permissions", "admin.github_credentials.permissions", true, false, (*Server).adminGitHubPermissions).admins(),
 		r("POST", "admin/github-credentials/check", "admin.github_credentials.check", true, true, (*Server).adminCheckGitHubCredential).admins().audits(postgres.AuditGitHubChecked),
+		r("PUT", "admin/github-credentials/token", "admin.github_credentials.token.put", true, true, (*Server).adminSaveGitHubToken).admins().audits(postgres.AuditGitHubTokenSet),
+		r("POST", "admin/github-credentials/token/remove", "admin.github_credentials.token.remove", true, true, (*Server).adminRemoveGitHubToken).admins().audits(postgres.AuditGitHubTokenRemoved),
 		r("GET", "admin/runtime-paths", "admin.runtime_paths.get", true, false, (*Server).adminRuntimePaths).admins(),
 		r("PATCH", "admin/runtime-paths", "admin.runtime_paths.update", true, true, (*Server).adminRuntimePaths).admins().audits(postgres.AuditServiceSettingsSet),
 		r("GET", "admin/opencode", "admin.opencode.get", true, false, (*Server).adminGetOpenCode).admins(),

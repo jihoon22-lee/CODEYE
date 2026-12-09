@@ -299,6 +299,9 @@ func (o *Operations) write(w io.Writer) error {
 		if g.TokenFile != "" {
 			line += " token_file=" + g.TokenFile
 		}
+		if g.ConfigSource != "" {
+			line += " config_replaces_at_start=" + g.ConfigSource
+		}
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err
 		}

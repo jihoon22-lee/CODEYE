@@ -305,8 +305,12 @@ func isoCases() map[string]isoCase {
 		"admin.github_credentials.list":        {need: adminRole, ok: 200},
 		"admin.github_credentials.permissions": {need: adminRole, ok: 200, query: "?host=github.com"},
 		"admin.github_credentials.check":       {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
-		"audit.list":                           {need: adminRole, ok: 200},
-		"admin.retention.get":                  {need: adminRole, ok: 200},
+		"admin.github_credentials.token.put": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any {
+			return map[string]string{"host": "github.com", "token": "gh" + "p_" + strings.Repeat("a", 36)}
+		}},
+		"admin.github_credentials.token.remove": {need: adminRole, ok: 409, code: "CONFLICT", body: func(*isoWorld) any { return map[string]string{"host": "github.com"} }},
+		"audit.list":                            {need: adminRole, ok: 200},
+		"admin.retention.get":                   {need: adminRole, ok: 200},
 		// Each actor stores a token of its own (the fake GitHub knows whose).
 		"admin.source_roots.create": {need: adminRole, ok: 201, body: func(w *isoWorld) any {
 			return map[string]any{"path": w.e.t.TempDir(), "label": w.name("folder"), "everyone": true}

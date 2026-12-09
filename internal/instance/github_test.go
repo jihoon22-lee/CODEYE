@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -232,5 +233,56 @@ func TestKeptCredentialIsItsOwnState(t *testing.T) {
 	}
 	if st := one(); st.State != GitHubStoredUnchecked || st.TokenFile != "ok" {
 		t.Fatalf("kept, file now fine: %+v", st)
+	}
+}
+
+// TC-1064: every configured Git host has a state, so an administrator can save
+// a token for it; a host without a token source says so. A token saved by an
+// administrator is reported as such, with the configured source that would
+// replace it at the next start; the value is never part of a state.
+func TestGitHubCredentialStatesOfConfiguredHosts(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	token := "gh" + "p_" + strings.Repeat("a", 36)
+	cfg := &Config{StateDir: state, GitHosts: []string{"github.com", "ghe.example.test"}}
+	by := func(host string) GitHubCredentialState {
+		t.Helper()
+		for _, st := range GitHubCredentialStates(cfg) {
+			if st.Host == host {
+				return st
+			}
+		}
+		t.Fatalf("no state for %s", host)
+		return GitHubCredentialState{}
+	}
+	if st := by("github.com"); st.State != GitHubMissing || st.Reason != "no_token_source" || st.Source != "stored" || !st.GitHost || st.Administrator || st.ConfigSource != "" {
+		t.Fatalf("no source: %+v", st)
+	}
+	creds := github.PlatformCredentials{"github.com": {SchemaVersion: github.CredentialSchema, Host: "github.com", Token: token, Source: github.SourceAdministrator, Login: "octo"}}
+	if err := github.WritePlatformCredentials(github.PlatformCredentialFile(state), creds); err != nil {
+		t.Fatal(err)
+	}
+	if st := by("github.com"); st.State != GitHubConfigured || st.Source != "administrator" || !st.Administrator || st.ConfigSource != "" {
+		t.Fatalf("administrator: %+v", st)
+	}
+	cfg.GitHub.TokenEnv = map[string]string{"github.com": "CODEYE_PLATFORM_GITHUB_TOKEN"}
+	if st := by("github.com"); st.Source != "administrator" || st.ConfigSource != "env CODEYE_PLATFORM_GITHUB_TOKEN" {
+		t.Fatalf("with a configured source: %+v", st)
+	}
+	// A token of the configuration is not an administrator's.
+	creds["github.com"] = github.Credential{SchemaVersion: github.CredentialSchema, Host: "github.com", Token: token, Source: github.SourcePlatform}
+	if err := github.WritePlatformCredentials(github.PlatformCredentialFile(state), creds); err != nil {
+		t.Fatal(err)
+	}
+	if st := by("github.com"); st.Administrator || st.Source != "env CODEYE_PLATFORM_GITHUB_TOKEN" || st.ConfigSource != "" {
+		t.Fatalf("platform: %+v", st)
+	}
+	for _, st := range GitHubCredentialStates(cfg) {
+		if raw, _ := json.Marshal(st); strings.Contains(string(raw), token) {
+			t.Fatalf("token in %s", raw)
+		}
+	}
+	cfg.GitHub.Enabled = new(bool)
+	if len(GitHubCredentialStates(cfg)) != 0 {
+		t.Fatal("states of a disabled platform GitHub")
 	}
 }

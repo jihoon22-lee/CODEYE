@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -64,6 +65,30 @@ func WritePlatformCredentials(path string, creds PlatformCredentials) error {
 		return err
 	}
 	return writeTokenFile(filepath.Dir(path), path, raw)
+}
+
+var platformCredentialsMu sync.Mutex
+
+// UpdatePlatformCredentials applies change to the stored credentials under a
+// process-wide lock and writes the result atomically, so two administrator
+// requests do not lose each other's change. A file that cannot be read is
+// returned as the error and left untouched; the service start (a separate
+// process) is not covered by the lock. change may edit the map in place; it
+// returns false to write nothing.
+func UpdatePlatformCredentials(path string, change func(PlatformCredentials) (bool, error)) error {
+	platformCredentialsMu.Lock()
+	defer platformCredentialsMu.Unlock()
+	creds, err := ReadPlatformCredentials(path)
+	if err != nil {
+		return err
+	}
+	if creds == nil {
+		creds = PlatformCredentials{}
+	}
+	if write, err := change(creds); err != nil || !write {
+		return err
+	}
+	return WritePlatformCredentials(path, creds)
 }
 
 // HostAllowed applies the offline policy after the host has been approved

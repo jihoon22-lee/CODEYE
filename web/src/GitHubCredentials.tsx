@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
@@ -56,17 +56,52 @@ export function GitHubCredentials({ api, onForbidden }: { api: Api; onForbidden:
   </section>;
 }
 
+// What an error of saving a token says: the codes of this request first, then the shared texts.
+function saveErrorText(e: unknown): ErrorText {
+  const text = describeError(e);
+  return e instanceof ApiError && Object.hasOwn(g.saveErrors, e.code) ? { ...text, message: g.saveErrors[e.code]! } : text;
+}
+
 function CredentialRow({ api, item, onChecked, onForbidden }: { api: Api; item: GitHubCredential; onChecked: (i: GitHubCredential) => void; onForbidden: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorText | null>(null);
   const [wait, setWait] = useState<number | null>(null);
   const [done, setDone] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  // The pasted token lives only in the input element: it is read once on submit and cleared when the request ends.
+  const tokenInput = useRef<HTMLInputElement>(null);
   const [c0, c1, c2, c3] = g.columns;
+  async function mutate(run: () => Promise<GitHubCredential>, text: (saved: GitHubCredential) => string) {
+    setBusy(true);
+    setError(null);
+    setWait(null);
+    setDone(false);
+    setNotice(null);
+    try {
+      const saved = await run();
+      onChecked(saved);
+      setNotice(text(saved));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) setWait(e.retryAfter ?? 60);
+      else setError(saveErrorText(e));
+      if (e instanceof ApiError && e.status === 403) onForbidden();
+    } finally {
+      if (tokenInput.current) tokenInput.current.value = '';
+      setBusy(false);
+    }
+  }
+  function save(e: FormEvent) {
+    e.preventDefault();
+    const token = tokenInput.current?.value.trim() ?? '';
+    if (token === '') return;
+    void mutate(() => api.saveGitHubToken(item.host, token), saved => g.saved(item.host, saved.account));
+  }
   async function check() {
     setBusy(true);
     setError(null);
     setWait(null);
     setDone(false);
+    setNotice(null);
     try {
       onChecked(await api.checkGitHubCredential(item.host));
       setDone(true);
@@ -100,7 +135,14 @@ function CredentialRow({ api, item, onChecked, onForbidden }: { api: Api; item: 
       {item.can_check
         ? <button type="button" onClick={() => void check()} disabled={busy} aria-busy={busy} aria-label={g.checkFor(item.host)}>{busy ? g.checking : g.check}</button>
         : <span className="small">{g.noToken}</span>}
+      {item.can_save && <form onSubmit={save}>
+        <input ref={tokenInput} type="password" autoComplete="off" spellCheck={false} aria-label={g.tokenInput(item.host)} disabled={busy} />
+        <button type="submit" disabled={busy} aria-busy={busy}>{busy ? g.saving : g.save}</button>
+        {(item.config_source !== null || /^(env|file) /.test(item.source)) && <p className="small">{g.configWins(item.config_source ?? item.source)}</p>}
+      </form>}
+      {item.can_remove && <button type="button" onClick={() => void mutate(() => api.removeGitHubToken(item.host), () => g.removed(item.host))} disabled={busy} aria-label={g.removeFor(item.host)}>{g.remove}</button>}
       <div aria-live="polite">
+        {notice && <p role="status" className="small">{notice}</p>}
         {done && <p role="status" className="small">{g.checked(item.host)}</p>}
         {wait !== null && <p role="alert" className="small">{g.checkWait(wait)}</p>}
       </div>
