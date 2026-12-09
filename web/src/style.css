@@ -352,6 +352,9 @@ ul.projects > li > a { justify-self: end; margin-right: var(--s2); }
 .tabs + .panel, .tabs + section { margin-top: var(--s4); }
 .opencode-form { max-width: 42rem; }
 .opencode-form select { max-width: 100%; text-overflow: ellipsis; }
+.opencode-found { max-width: 42rem; margin: var(--s3) 0; }
+.opencode-found ul { list-style: none; margin: 0 0 var(--s2); padding: 0; }
+.opencode-found li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); padding: var(--s1) 0; }
 .model-name { overflow-wrap: anywhere; }
 .opencode-form .label { display: block; font-weight: 600; }
 

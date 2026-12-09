@@ -13,10 +13,10 @@ import (
 // Analysis summaries and additional evidence can change between revisions
 // that still compare the same findings by fp2 and rule context.
 func TestEarlierBuilderBaselinesAgainstCurrentBuilder(t *testing.T) {
-	if report.BuilderVersion != "34" {
+	if report.BuilderVersion != "35" {
 		t.Fatalf("builder version %s: revisit this test", report.BuilderVersion)
 	}
-	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33"} {
+	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34"} {
 		t.Run(version, func(t *testing.T) { checkHistoricalBaseline(t, version) })
 	}
 }
@@ -35,6 +35,8 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 			Notices: []report.Attention{}, Mismatches: []int{}, Candidates: []string{}, Secondary: []string{}, Coverage: []report.OpeningNote{},
 			RemainingAttention: []report.Attention{}, RemainingPriorities: []string{}}}
 	cur.Report.StaticAnalysis = &report.StaticAnalysisSection{Languages: []report.StaticLanguage{}}
+	// Builder 35 names the credential kind and host of the Git fetch.
+	cur.Report.Inputs.SourceCredential = &report.SourceCredential{Kind: "personal", Host: "github.com"}
 	// Builder 33 states the change the review saw and each finding's relation
 	// to it.
 	cur.Report.PullRequest = &report.PullRequestSection{Number: 7, Items: []report.PullRequestItem{},

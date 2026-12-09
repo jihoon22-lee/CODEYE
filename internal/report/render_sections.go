@@ -1155,10 +1155,11 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <div class="report-verdict" data-status="{{.R.Status}}">
 <span class="badge">{{if .HasStatusBanner}}{{reportIcon "clock"}}{{else}}{{reportIcon "circle-check"}}{{end}} {{.ReportStatus}}</span>
 </div>
-{{$timing := .HeaderTiming}}{{if or $timing.Times .R.Inputs.CommitSHA}}<dl class="export-hero-meta">
+{{$timing := .HeaderTiming}}{{if or $timing.Times .R.Inputs.CommitSHA .R.Inputs.SourceCredential}}<dl class="export-hero-meta">
 {{range $timing.Times}}<div>{{reportIcon "clock"}}<dt>{{.Label}}</dt><dd><time datetime="{{.Original}}">{{.Display}}</time></dd></div>{{end}}
 {{with $timing.Duration}}<div><dt>{{$.L.Label "identity.duration"}}</dt><dd>{{.}}</dd></div>{{end}}
-{{with .R.Inputs.CommitSHA}}<div>{{reportIcon "git-commit"}}<dt>{{$.L.Label "identity.commit"}}</dt><dd><code title="{{.}}">{{short .}}</code></dd></div>{{end}}
+{{with .R.Inputs.CommitSHA}}<div>{{reportIcon "git-commit"}}<dt>{{$.L.Label "identity.commit"}}</dt><dd><code title="{{.}}">{{short .}}</code></dd></div>{{end}}{{with .SourceCredentialText}}
+<div><dt>{{$.L.Label "identity.credential"}}</dt><dd>{{.}}</dd></div>{{end}}
 </dl>{{end}}
 {{if .HasStatusBanner}}<p class="report-hero-note" role="status">{{.Banner}}</p>{{end}}
 {{if not .R.Export.IncludeCode}}<p class="report-hero-note">{{.L.Label "opening.code_free"}}</p>{{end}}

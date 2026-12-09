@@ -3,6 +3,7 @@ import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewB
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
 import { parseGitHubCredential, parseGitHubCredentials, parseGitHubPermissionCheck } from './githubCredentials';
+import { parseGitCredential, parseGitCredentials } from './gitCredentials';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
   parseEnabledUser, parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
@@ -63,6 +64,8 @@ export type Project = {
   can_delete?: boolean;
   // When the project was archived (null while it is not): it takes no new run.
   archived_at?: string | null;
+  // The owner's personal token reads this project's source (never who the owner's GitHub account is).
+  owner_personal_token?: boolean;
   // Optional: older servers do not send it (docs/API.md).
   activity?: ProjectActivity;
   analysis?: ProjectChoices;
@@ -229,6 +232,8 @@ export type RunView = {
   skip?: RunSkip;
   // Present only when an operator confirmed the recovery of one of the run's attempts.
   operator_recoveries?: OperatorRecovery[];
+  // Which credential the Git fetch used or tried (personal, platform, none, unknown) and the host.
+  source_credential?: { kind: string; host: string } | null;
 };
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
@@ -299,6 +304,16 @@ export type OpenCodeSettings = OpenCodeSettingsInput & {
   editable: boolean; configured: boolean; effective_model: string | null; probe: string | null; reason: string | null;
   /** The role setting and the rule it breaks when reason is model_settings_invalid. */
   settings_error?: string;
+};
+/** What the service found for the OpenCode connection on its own machine (admin only); nothing in it is applied. */
+export type DetectedSupport = 'tested' | 'untested' | 'unknown';
+export type OpenCodeDetection = {
+  /** path is the form the executable field takes; version is '' when --version did not answer. */
+  executables: { path: string; version: string; support: DetectedSupport }[];
+  /** path is the form the config_file field takes, '' when the file lies outside the service account's home. */
+  config_file: { exists: boolean; name: string; path: string; models: RegisteredModel[]; models_truncated: boolean; models_error: string };
+  /** The service account's OpenCode data directory (a stored login) exists. */
+  login: { store_found: boolean };
 };
 export type AddSourceRootBody = { path: string; label?: string; everyone?: boolean };
 
@@ -425,6 +440,11 @@ export function createApi(options: ApiOptions = {}) {
     createSession: (launchToken: string) => json({ method: 'POST', path: '/api/v1/session', body: { launch_token: launchToken }, session: true }, parseSession),
     deleteSession: () => json({ method: 'DELETE', path: '/api/v1/session', session: true }, () => undefined),
     // Every failed sign-in is the same 401; it is not a lost session, so it does not call onUnauthorized.
+    // The caller's own personal Git tokens (docs/GITHUB.md#개인-토큰). The token is sent once on save and never read back.
+    listGitCredentials: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/account/git-credentials', signal }, parseGitCredentials),
+    saveGitCredential: (host: string, token: string) => json({ method: 'PUT', path: '/api/v1/account/git-credentials', body: { host, token } }, parseGitCredential),
+    checkGitCredential: (host: string) => json({ method: 'POST', path: '/api/v1/account/git-credentials/check', body: { host } }, parseGitCredential),
+    removeGitCredential: (host: string) => json({ method: 'POST', path: '/api/v1/account/git-credentials/remove', body: { host } }, parseGitCredential),
     loginWithPassword: (identifier: string, password: string) =>
       json({ method: 'POST', path: '/api/v1/session', body: identifier.includes('@') ? { email: identifier, password } : { username: identifier, password }, session: true }, parseSession),
     registerAccount: (email: string, password: string) =>
@@ -484,6 +504,8 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'GET', path: '/api/v1/admin/opencode', signal }, parseOpenCodeSettings),
     putOpenCodeSettings: (body: OpenCodeSettingsInput) =>
       json({ method: 'PUT', path: '/api/v1/admin/opencode', body }, parseOpenCodeSettings),
+    getOpenCodeDetection: (signal?: AbortSignal) =>
+      json({ method: 'GET', path: '/api/v1/admin/opencode/detected', signal }, parseOpenCodeDetection),
     probeOpenCodeSettings: () =>
       json({ method: 'POST', path: '/api/v1/admin/opencode/probe' }, parseOpenCodeSettings),
     listAudit: (filter: AuditFilter, cursor: string | null, signal?: AbortSignal) =>
@@ -667,6 +689,7 @@ function parseProject(v: unknown): Project {
     can_manage: bool(o.can_manage),
     can_delete: o.can_delete === true,
     archived_at: o.archived_at == null ? null : date(o.archived_at),
+    owner_personal_token: o.owner_personal_token === true,
     ...(o.activity == null ? {} : { activity: parseActivity(o.activity) }),
     ...(o.analysis == null ? {} : { analysis: parseChoices(o.analysis) }),
   };
@@ -765,6 +788,20 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
     models_source: o.models_source === 'config_file' || o.models_source === 'default_config' ? o.models_source : 'none',
     models_file: typeof o.models_file === 'string' ? o.models_file : '', models_error: typeof o.models_error === 'string' ? o.models_error : '', models_truncated: o.models_truncated === true,
     ...(typeof o.settings_error === 'string' && o.settings_error ? { settings_error: o.settings_error } : {}) };
+}
+function parseOpenCodeDetection(v: unknown): OpenCodeDetection {
+  const o = rec(v);
+  const cf = rec(o.config_file);
+  const support = (x: unknown): DetectedSupport => x === 'tested' || x === 'untested' ? x : 'unknown';
+  return {
+    executables: Array.isArray(o.executables) ? o.executables.map(e => { const r = rec(e);
+      return { path: str(r.path), version: typeof r.version === 'string' ? r.version : '', support: support(r.support) }; }) : [],
+    config_file: { exists: cf.exists === true, name: typeof cf.name === 'string' ? cf.name : '', path: typeof cf.path === 'string' ? cf.path : '',
+      models: Array.isArray(cf.models) ? cf.models.map(m => { const r = rec(m);
+        return { id: str(r.id), name: str(r.name), provider: str(r.provider), default: bool(r.default) }; }) : [],
+      models_truncated: cf.models_truncated === true, models_error: typeof cf.models_error === 'string' ? cf.models_error : '' },
+    login: { store_found: rec(o.login).store_found === true },
+  };
 }
 const ADDRESS_KINDS: readonly ServiceAddressKind[] = ['configured', 'this_machine', 'name', 'lan', 'vpn'];
 function parseServiceAddress(v: unknown): ServiceAddress {
@@ -1004,6 +1041,7 @@ export function parseRun(v: unknown): RunView {
     ...(o.pull_request == null ? {} : { pull_request: parseRunPullRequest(o.pull_request) }),
     ...(o.skip == null ? {} : { skip: parseRunSkip(o.skip) }),
     ...(o.operator_recoveries == null ? {} : { operator_recoveries: list(parseOperatorRecovery)(o.operator_recoveries) }),
+    ...(o.source_credential == null ? {} : { source_credential: { kind: str(rec(o.source_credential).kind), host: str(rec(o.source_credential).host) } }),
     progress: {
       stage: typeof p.stage === 'string' ? p.stage : '',
       plan_revision: nullableInt(p.plan_revision, 1),

@@ -163,6 +163,19 @@ func (s *Store) RecordAttemptEvent(ctx context.Context, node string, o Ownership
 	})
 }
 
+// clearPersonalTokenRejection: attempt fetched a fresh Git snapshot with
+// the owner's personal token, so the host accepted it; a stored rejected
+// state becomes valid again (A128). As for the rejection, only an attempt of
+// the service's own agent (nodes.service_agent) is believed: another node
+// never held the token.
+func clearPersonalTokenRejection(ctx context.Context, tx pgx.Tx, attempt string) error {
+	_, err := tx.Exec(ctx, `UPDATE user_git_credentials g SET state='valid',last_check_result='valid',checked_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM attempts a JOIN runs ru ON ru.id=a.run_id JOIN projects p ON p.id=ru.project_id
+		WHERE a.id=$1 AND a.source_credential='personal' AND g.user_id=p.owner_id AND g.host=a.source_credential_host AND g.state='rejected'
+		AND EXISTS (SELECT 1 FROM nodes n WHERE n.id=a.node_id AND n.service_agent AND n.revoked_at IS NULL)`, attempt)
+	return err
+}
+
 // fixSnapshotNode fixes (or, for a pinned retry, confirms) the run's snapshot
 // from an uploaded source manifest and records that node holds a copy.
 func fixSnapshotNode(ctx context.Context, tx pgx.Tx, r *Run, a attempt, node string, p nodeproto.SnapshotFixedPayload) (string, error) {
@@ -209,6 +222,11 @@ func fixSnapshotNode(ctx context.Context, tx pgx.Tx, r *Run, a attempt, node str
 	r.SnapshotID = &id
 	if _, err := tx.Exec(ctx, "INSERT INTO snapshot_locations(snapshot_id,node_id) VALUES($1,$2)", id, node); err != nil {
 		return "", err
+	}
+	if p.Kind == "git" {
+		if err := clearPersonalTokenRejection(ctx, tx, a.ID); err != nil {
+			return "", err
+		}
 	}
 	return id, appendEvent(ctx, tx, r, "snapshot.fixed", map[string]any{"snapshot_id": id, "manifest_digest": p.ManifestDigest, "consistency": p.Consistency}, true)
 }

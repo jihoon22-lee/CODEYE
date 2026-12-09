@@ -35,6 +35,7 @@ export function ReportIdentity({ report, showStatus = true }: { report: Analysis
     { label: t.finish, value: p?.finish && formatInstant(p.finish) },
     { label: t.published, value: !p?.finish && report.published ? formatInstant(report.published) : null },
     { label: t.commit, value: report.commit, wide: true },
+    { label: t.sourceCredential, value: report.sourceCredential && `${label(t.sourceCredentials, report.sourceCredential.kind)} · ${report.sourceCredential.host}` },
   ];
   return <dl className="report-identity">
     {facts.map(({ label, value, wide }) => value && (

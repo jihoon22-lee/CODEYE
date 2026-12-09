@@ -1048,7 +1048,7 @@ const MaxRetries = 3
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000504` rev `1` |
-| digest | `08a27c4bc1b9` |
+| digest | `91e072a997bf` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000501` |
@@ -1058,4 +1058,4 @@ const MaxRetries = 3
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `08a27c4bc1b962a67d76c7ee91ce31b8aae4b2dc558ed97497ac041abba10b1d`
+digest sha256: `91e072a997bfaabf4c53ec3db3f1c9f29a23594e1404ef4ca9e5098e6aa874a5`

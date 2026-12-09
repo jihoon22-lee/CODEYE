@@ -41,6 +41,9 @@ type projectView struct {
 	CanDelete bool `json:"can_delete"`
 	// ArchivedAt is when the project was archived (null while it is not).
 	ArchivedAt *time.Time `json:"archived_at"`
+	// OwnerPersonalToken: the owner's personal token reads this project's
+	// repository (A128). Only the kind is shown, never the owner's account.
+	OwnerPersonalToken bool `json:"owner_personal_token"`
 }
 
 func viewOf(p postgres.ProjectSummary, gaps []string) projectView {
@@ -49,7 +52,8 @@ func viewOf(p postgres.ProjectSummary, gaps []string) projectView {
 		gaps = append(gaps, string(domain.GapReportUnavailable))
 	}
 	v := projectView{ID: p.ID, Name: p.Name, Source: p.Source, Analysis: p.Analysis, Revision: p.Revision,
-		SourceStatus: "declared_unverified", CapabilityGaps: gaps, Activity: activityOf(p.Activity), Role: p.Role, ArchivedAt: p.ArchivedAt}
+		SourceStatus: "declared_unverified", CapabilityGaps: gaps, Activity: activityOf(p.Activity), Role: p.Role, ArchivedAt: p.ArchivedAt,
+		OwnerPersonalToken: p.OwnerPersonalToken}
 	switch p.Role {
 	case postgres.RoleOwner:
 		v.CanRun, v.CanManage, v.CanDelete = true, true, true

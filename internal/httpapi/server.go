@@ -57,6 +57,19 @@ type Store interface {
 	RecordGitHubCheck(ctx context.Context, by postgres.Principal, host, result, login string) error
 	RecordGitHubTokenSaved(ctx context.Context, by postgres.Principal, host, login string) error
 	RecordGitHubTokenRemoved(ctx context.Context, by postgres.Principal, host string) error
+	// Personal Git tokens (A128).
+	GitCredentials(ctx context.Context, user string) ([]postgres.GitCredential, error)
+	GitCredentialOf(ctx context.Context, user, host string) (postgres.GitCredential, error)
+	ReserveGitCredentialCheck(ctx context.Context, user, host string, interval time.Duration) error
+	ReserveGitCredentialSave(ctx context.Context, user, host string, interval time.Duration) error
+	GitCredentialAttempts(ctx context.Context, user string) (map[string]time.Time, error)
+	PersonalFetchAvailable(ctx context.Context) (bool, error)
+	SaveGitCredential(ctx context.Context, user, host, login, tokenKind string) (postgres.GitCredential, error)
+	RecordGitCredentialCheck(ctx context.Context, user, host, result, login string) (postgres.GitCredential, error)
+	MarkGitCredentialRejected(ctx context.Context, user, host, result string) error
+	RemoveGitCredential(ctx context.Context, by postgres.Principal, user, host string) (postgres.GitCredential, error)
+	GitCredentialCounts(ctx context.Context, by postgres.Principal) (map[string]int, error)
+	ProjectSourceCredential(ctx context.Context, actor, project, host string) (postgres.SourceCredentialOwner, error)
 	SetAdmin(ctx context.Context, by postgres.Principal, id string, admin bool) (postgres.User, error)
 	ResetPassword(ctx context.Context, by postgres.Principal, id, tokenSHA256 string, ttl time.Duration) (postgres.User, error)
 	ListSourceRootAccess(ctx context.Context, by postgres.Principal) ([]postgres.SourceRootAccess, error)

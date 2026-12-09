@@ -91,6 +91,8 @@ codeye user create [--name NAME]                                  # 사용자 �
 - 마지막 활성 관리자는 `user disable`, `user admin --unset`이 종료 코드 1로 거부한다.
 - `user enable`은 비활성 동안 남아 있던 구성원 자격·소유 프로젝트·관리자 역할을 다시 적용한다. 다른 관리자가 `admin.json`의 첫 관리자를 비활성화하면 `codeye up`이 시작을 거부하므로 웹이나 `user enable --id`로 되살린다.
 - `user passwd --email`은 사용자 이름도 이메일도 없는 계정에만 쓴다. 이후에도 `codeye open`·`login-link`가 발급하는 링크는 그 계정을 로그인시킨다.
+- 첫 관리자가 이메일을 정할 때 확인 메일은 보내지 않고, 정한 이메일은 바꿀 수 없다. 이메일을 정한 계정은 보통 계정이 되어 다른 관리자가 비밀번호를 재설정할 수 있다. 그때도 서비스 머신의 운영자가 `codeye open`으로 받는 링크가 이 계정을 되찾는 길이다.
+- 관리자가 비밀번호를 잊으면 서비스 머신에서 `codeye open --no-open`으로 새 링크를 받아 들어간다. 새 비밀번호는 서비스 머신에서 `codeye user passwd --id USER_ID`로 정하고, ID는 `codeye user list`로 본다.
 - 관리자 역할은 프로젝트를 열지 않는다. 운영자가 다른 사람의 프로젝트를 봐야 하면 프로젝트 manager가 구성원으로 추가한다.
 - 관리자 API의 사용자 생성·재설정이 주는 로그인 링크는 응답에만 있다. 관리자는 메신저 등 신뢰하는 경로로 사용자에게 전달하고, 10분 안에 쓰이지 않으면 다시 재설정한다.
 
@@ -280,6 +282,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다.
   - 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다).
   - `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다.
+  - `GET /admin/opencode/detected`는 서비스 계정이 가진 것을 찾아 보인다: 설치 프로그램의 위치와 서비스 프로세스 PATH의 `opencode` 실행 파일(고정된 목록, 재귀 탐색 없음, 앞의 64개 디렉터리만, 최대 8개)을 `--version`으로 읽고(OpenCode 복사본을 만들 때와 같은 방식: 빈 임시 홈과 XDG 디렉터리, 자동 갱신 끔, 제한시간 10초, 끝난 뒤 프로세스 그룹 정리), 기본 설정 파일과 그 등록 모델, OpenCode 데이터 디렉터리가 있는지를 알린다. 서비스 계정의 OpenCode 홈·설정·로그인을 읽거나 쓰지 않고 아무것도 적용하지 않는다([A134](DECISIONS.md)). `codeye doctor`와 시작 출력에는 이 찾기를 더하지 않았다(실행 파일을 못 찾으면 시작 출력이 같은 두 위치를 들어 알린다).
   - 워커는 시작할 때 그 파일을 정하고 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다.
   - 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다.
   - 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
@@ -380,6 +383,7 @@ codeye status [--config PATH] [--format text|json]
 | `artifacts/` | controller 산출물 저장소 |
 | `secrets/model.json` | 모델 API 키 파일(`codeye up`이 환경변수에서 쓴다). 워커의 모델 호출만 읽는다 |
 | `secrets/github-platform.json` | 호스트별 플랫폼 GitHub 인증정보(0600). 컨트롤러와 워커의 Git 소스 확보만 읽는다. 백업에 포함하지 않는다 |
+| `secrets/github-users/<user_id>.json` | 사용자의 호스트별 개인 Git 토큰(디렉터리 0700, 파일 0600, 원자 쓰기). 컨트롤러(저장·확인·PR 조회)와 서비스가 띄운 에이전트의 워커만 읽는다. 백업에 포함하지 않는다([개인 토큰](GITHUB.md#개인-토큰)) |
 | `run/setup.json` | 화면의 설치 정보(`GET /setup`): 모델 ID와 마지막 확인 결과, git 사용 가능 여부와 호스트, 백업 디렉터리. 키는 없다 |
 | `tools.json` | `codeye up`·`start`가 마지막으로 찾은 도구([codeye tools](#codeye-tools)) |
 | `run/model-probe.json` | 마지막 모델 확인의 설정 지문(모델 ID·경로·키 파일 시각과 크기)과 결과. 키에서 나온 값은 없다 |
@@ -535,7 +539,7 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 `database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL 서버 프로그램은 배포팩의 `postgres/`에 들어 있다. 설치 때 내려받지 않고, 설치된 PostgreSQL을 쓸 수도 있다([A130](DECISIONS.md)).
 
-**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치 위치는 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
+**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치된 PostgreSQL(Ubuntu: `sudo apt install postgresql`)을 쓰려면 그 프로그램이 있는 디렉터리를 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
 
 1. 데이터 디렉터리가 이미 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`, `/usr/local/pgsql/bin`)을 먼저 쓴다. 없으면 실행 파일 옆 `postgres/bin`의 번들이 같은 주 버전일 때 쓴다. 둘 다 아니면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다(번들의 주 버전도 오류에 적는다).
 2. 새 설치(데이터 디렉터리 없음)는 번들을 먼저 쓴다. 번들이 없거나 쓸 수 없으면 설치된 프로그램 가운데 가장 높은 주 버전을 고른다.
@@ -609,6 +613,8 @@ v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
+
+**migration 0024(개인 Git 토큰).** 표 `user_git_credentials`(토큰 없는 메타데이터)와 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 올린 뒤 처음 `up`·`start`가 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. 그 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 0024를 적용한 DB에서는 이전 바이너리가 시작하지 않는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). [개인 토큰](GITHUB.md#개인-토큰)
 
 ### v0.1.3에서 올릴 때
 
@@ -740,7 +746,7 @@ codeye backup  [--config PATH] [--output DIR] [--format text|json]
 codeye restore [--config PATH] --from DIR [--format text|json]
 ```
 
-백업은 전체 세트만 만든다. 증분, 압축, 암호화, 보존 개수, 자동 예약 백업은 없다. 백업 디렉터리 보호(권한·위치·외부 보관)는 운영자 책임이다. 세트에는 프로젝트 이름·경로·보고서와 웹 계정의 비밀번호 해시 등 운영 데이터가 들어 있다. 설정 파일, 모델·GitHub 인증 파일, TLS 키 등은 별도로 보관한다. 코드는 [internal/backup](../internal/backup/backup.go), [internal/pgtool](../internal/pgtool/pgtool.go)다.
+백업은 전체 세트만 만든다. 증분, 압축, 암호화, 보존 개수, 자동 예약 백업은 없다. 백업 디렉터리 보호(권한·위치·외부 보관)는 운영자 책임이다. 세트에는 프로젝트 이름·경로·보고서와 웹 계정의 비밀번호 해시 등 운영 데이터가 들어 있다. 설정 파일, 모델·GitHub 인증 파일, TLS 키 등은 별도로 보관한다. 사용자의 개인 Git 토큰(`secrets/github-users/`)도 세트에 없다. 복원한 서비스에서는 그 토큰이 계정 화면에 `unavailable`(읽을 수 없음)로 보이고, 그 사용자의 프로젝트는 플랫폼 토큰으로 넘어가지 않고 `git_personal_token_unavailable`로 실패한다. 사용자가 토큰을 다시 저장하거나 지운다. 같은 머신에서 파일을 옮겨 둘 수도 있으나 권장하지 않는다. 코드는 [internal/backup](../internal/backup/backup.go), [internal/pgtool](../internal/pgtool/pgtool.go)다.
 
 ### 백업
 

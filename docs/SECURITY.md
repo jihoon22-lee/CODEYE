@@ -166,7 +166,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 
 ### 모델 설정 파일 목록
 
-관리자가 OpenCode 설정의 `config_file`을 정하면(정하지 않으면 서비스 계정의 기본 `~/.config/opencode/opencode.json`, 없으면 `.jsonc`) 서비스는 그 파일을 읽어 등록 모델의 공급자 ID, 모델 키, 모델과 공급자의 표시 이름, 파일 자체의 기본 모델 여부를 관리자에게 보여 준다(홈 밖의 기본 설정은 파일 이름만 알린다). 서비스 계정이 읽을 수 있는 JSON 파일이면 OpenCode 설정이 아니어도 이 항목(`provider`·`providers`의 키와 `name`, 기본 `model`)이 보일 수 있다. 그 밖의 내용(키, 주소, 머리글, 값)은 돌려주지 않고, 파일은 1 MiB까지만 읽는다. 그 설정은 관리자만 바꾼다.
+관리자가 OpenCode 설정의 `config_file`을 정하면(정하지 않으면 서비스 계정의 기본 `~/.config/opencode/opencode.json`, 없으면 `.jsonc`) 서비스는 그 파일을 읽어 등록 모델의 공급자 ID, 모델 키, 모델과 공급자의 표시 이름, 파일 자체의 기본 모델 여부를 관리자에게 보여 준다(홈 밖의 기본 설정은 파일 이름만 알린다). 서비스 계정이 읽을 수 있는 JSON 파일이면 OpenCode 설정이 아니어도 이 항목(`provider`·`providers`의 키와 `name`, 기본 `model`)이 보일 수 있다. 그 밖의 내용(키, 주소, 머리글, 값)은 돌려주지 않고, 파일은 1 MiB까지만 읽는다. 그 설정은 관리자만 바꾼다. 같은 화면은 열릴 때(버튼 없이) 서비스 프로세스 PATH의 앞 64개 디렉터리와 `~/.opencode/bin`에서 찾은 `opencode`라는 이름의 실행 파일을 서비스 계정 권한으로 `--version`만 주어 실행해 판을 읽으므로, 서비스 PATH의 어느 디렉터리에든 그 이름의 파일이 있으면 그 순간 실행된다. 빈 임시 홈과 작업 디렉터리에서 실행해 계정의 OpenCode 홈에는 닿지 않는다([A134](DECISIONS.md)).
 
 ### 플랫폼 GitHub 계정
 
@@ -180,9 +180,24 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 - 관리자는 **관리 > Git 공급자**에서 `codeye status`와 같은 호스트별 상태·사유와 마지막 확인(시작이나 관리자가 저장된 토큰으로 보낸 `GET /user`의 결과·시각)을 보고, 호스트마다 1분에 한 번 다시 확인할 수 있다.
 - 다시 확인은 그 요청 하나만 보내고 파일을 바꾸지 않으며 응답·로그·감사에 토큰이 없다.
 - 같은 화면의 **권한 확인**은 저장소마다 GET 요청만 보내 권한을 확인하고 시험 댓글·이슈 같은 쓰기를 하지 않는다. 결과는 저장하지 않고 토큰과 그 일부를 응답·로그에 넣지 않으며(토큰의 SHA-256은 30초 재사용의 키로만 메모리에 둔다) GitHub가 알려 주지 않는 권한은 가능으로 보이지 않는다(결정 A99, [권한 확인](GITHUB.md#권한-확인)).
-- 기존 사용자별 토큰은 서비스 연결로 가져오지 않는다.
+- 예전 사용자별 토큰 파일(단일 객체 형식)은 읽지 않는다. 그 사용자가 개인 토큰을 저장하면 새 형식으로 바꿔 쓴다([개인 토큰](#개인-git-토큰)).
 - Git과 API가 대상 호스트에 맞는 플랫폼 자격증명을 선택하며, 오프라인에서는 설정한 GHES만 대상으로 한다.
 - 프로젝트 권한과 관리자 분석 스위치는 요청한 웹 계정을 기준으로 적용한다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+
+### 개인 Git 토큰
+
+사용자는 자기 계정의 개인 토큰을 호스트(`git_hosts`)마다 선택으로 저장한다(A128, [개인 토큰](GITHUB.md#개인-토큰)).
+
+- **경로와 보호.** `GET·PUT /account/git-credentials`, `POST …/check`, `POST …/remove`는 다른 계정 경로와 같은 세션·CSRF·Origin 검사를 거친다. 저장은 `GET /user`가 계정을 알려 줄 때만 하고, 저장과 다시 확인은 사용자·호스트마다 1분에 한 번이다. 거부되어 토큰 행이 생기지 않은 저장도 시각(`user_git_credential_attempts`)을 남기므로 첫 저장부터 한도가 있고, 한도 안의 두 번째 요청은 GitHub에 묻지 않고 429다.
+- **저장 위치.** 토큰은 `<state>/secrets/github-users/<user_id>.json`(디렉터리 0700, 파일 0600, 원자 쓰기)에만 있다. DB `user_git_credentials`에는 호스트·계정·형식으로 본 종류·상태·마지막 결과·시각만 있고 토큰 열은 없다. 파일을 쓴 뒤 행을 쓰며, 행을 쓰지 못하면 파일을 이전 상태로 되돌린다. 지울 때는 파일 항목을 먼저 지우고 행을 지우지 못하면 되돌린다.
+- **보이는 것.** 사용자는 자기 항목만 본다. 어떤 응답도 토큰을 주지 않는다. 관리자는 호스트별 저장 수(`personal_tokens`)만 보고, 다른 계정의 토큰을 지울 수는 있으나(`POST /admin/users/{id}/git-credentials/remove`) 읽지 못한다. 구성원에게는 "소유자 계정의 토큰으로 읽는다"는 사실만 보이고 계정 이름은 보이지 않는다.
+- **쓰는 곳.** 소유자가 소유한 프로젝트의 등록된 저장소에서 소스 가져오기와 읽기 전용 조회에만 쓴다. 댓글·이슈·멘션은 플랫폼 계정이다. 소유자가 아닌 사람은 Git 프로젝트의 저장소 주소·호스트를 바꾸지 못하므로(저장 계층에서 거부) 구성원이 소유자의 토큰을 다른 저장소로 향하게 할 수 없다. 비활성 소유자의 토큰은 쓰지 않는다.
+- **실패.** 거부되거나 읽을 수 없는 개인 토큰은 플랫폼 토큰으로 바꾸지 않는다. 실행은 `source_auth_required` 계열의 구조화된 사유로 끝나고 저장된 상태는 거부됨이 된다. 뒤에 서비스 에이전트의 attempt가 그 토큰으로 새 Git 스냅샷을 고정하면 상태는 다시 `valid`다(거부와 같은 서버 쪽 확인: 표시된 노드의 attempt만).
+- **노드.** 서비스가 띄운 에이전트만 `secrets/github-users/`를 받는다. 노드 프로토콜의 작업에는 종류와 소유자 ID만 있고 토큰도 파일 경로도 없다. 워커는 자기 에이전트가 설정으로 받은 디렉터리에서 그 소유자 파일의 한 호스트 항목을 가져올 때 읽어 git 환경변수의 header로만 보낸다.
+- **서비스 에이전트는 서버가 정한다.** 어느 노드가 서비스 머신의 에이전트인지는 노드가 heartbeat로 알리는 능력이 아니라 `nodes.service_agent`(migration 0024)로 정한다. 이 표시는 운영자 CLI(`codeye up`·`start`)만 상태 디렉터리의 에이전트 `node.json`에 적힌 노드에 붙이고 다른 노드의 표시를 지운다(철회되지 않은 표시 노드는 하나). 시작마다 다시 붙이므로 에이전트가 새 노드 ID로 다시 등록하면 다음 시작이 새 노드로 옮긴다. 붙이지 못하면 시작 출력이 이유와 함께 한 줄로 알린다. 배정은 표시가 있고 `source:controller`와 `source:controller:user-git-credentials`를 알리는 노드에만 개인 토큰 작업을 주고, `git_personal_token_rejected` 보고도 그 노드의 attempt에서 온 것만 저장된 상태를 바꾼다.
+- **원격 노드가 할 수 있는 것과 없는 것.** 노드 secret을 가진 원격 노드가 고장 나거나 악의로 그 능력들을 알려도 개인 토큰 작업을 받지 못한다(그 실행은 `personal_token_not_available_on_node`로 기다린다). 토큰 파일은 서비스 머신에만 있고 어떤 응답도 토큰이나 그 경로를 노드에 보내지 않으므로 그 노드는 토큰을 읽을 수 없고, 사용자의 저장된 상태를 거부됨으로 바꿀 수도 없다. 반면 `source:controller`는 지금도 노드의 보고대로 믿는다(폴더 루트 경로와 모든 승인 호스트의 플랫폼 토큰 작업을 받는다). 이 능력을 알리는 원격 노드는 서비스 머신의 폴더 경로를 받고, 플랫폼 토큰으로 가져오는 작업에서 그 노드에 설정된 플랫폼 파일을 쓴다. 이 신뢰는 이번 변경에서 바꾸지 않았다(노드를 등록하는 운영자 권한 안의 일로 본 A53의 판단 그대로다). 다만 그런 노드가 가져온 attempt의 인증정보 종류는 `unknown`으로 적는다. 그 노드는 자기 머신의 파일을 읽으므로 컨트롤러가 `platform`·`none`을 단정할 수 없다.
+- **감사.** `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(host, 확인 결과, 지운 계정의 user_id). 토큰도 GitHub 계정도 없다. 관리자가 감사 기록을 읽으므로 계정은 사용자 자신의 계정 화면에만 보인다.
+- **시험.** 시험은 토큰 모양 문자열을 조각으로 만들고, 응답·로그·감사·DB의 모든 표·상태 디렉터리의 다른 파일에 토큰이 없는지 훑는다. GitHub는 가짜 API로만 시험했다.
 
 **발견에서 만드는 GitHub 이슈.** 이슈는 플랫폼 GitHub 계정으로 만들며 사용자의 토큰을 받지 않는다.
 
@@ -201,10 +216,10 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 
 ### 로컬 상태와 백업
 
-- 상태 디렉터리는 0700, 민감 파일은 0600이다. 소유자가 다르거나 symlink인 상태 디렉터리는 거부한다. 설정에는 DB URL이나 토큰을 쓰지 않는다. 상태 디렉터리에는 관리형 PostgreSQL의 생성 비밀번호(`postgres/password`), 플랫폼 GitHub 인증정보(`secrets/github-platform.json`), 설치가 관리하는 모델 키(`secrets/model.json`) 등을 보관한다. 관리형 cluster는 127.0.0.1에서만 받고 scram-sha-256으로 인증하며 socket은 상태 디렉터리 안에 둔다(A38). [상태 디렉터리](OPERATIONS.md#상태-디렉터리)
+- 상태 디렉터리는 0700, 민감 파일은 0600이다. 소유자가 다르거나 symlink인 상태 디렉터리는 거부한다. 설정에는 DB URL이나 토큰을 쓰지 않는다. 상태 디렉터리에는 관리형 PostgreSQL의 생성 비밀번호(`postgres/password`), 플랫폼 GitHub 인증정보(`secrets/github-platform.json`), 사용자의 개인 Git 토큰(`secrets/github-users/<user_id>.json`), 설치가 관리하는 모델 키(`secrets/model.json`) 등을 보관한다. 관리형 cluster는 127.0.0.1에서만 받고 scram-sha-256으로 인증하며 socket은 상태 디렉터리 안에 둔다(A38). [상태 디렉터리](OPERATIONS.md#상태-디렉터리)
 - external 모드의 DB 연결은 실행 환경의 `CODEYE_DATABASE_URL`로만 받는다. 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드는 그 변수들을 프로세스에서 지우고 알린 뒤 자기 cluster에만 연결한다. `codeye up`·`open`은 일회용 로그인 링크를 터미널에 출력한다. 자식 프로세스(`pg_dump` 등)에는 연결 정보를 argv가 아닌 환경으로만 전달하고 오류 문구의 비밀번호를 `[REDACTED]`로 바꾼다.
 - 신호는 기록한 프로세스 ID와 시작 시각이 같은 프로세스에만 보낸다. 기록 없는 프로세스에는 어떤 명령도 신호를 보내지 않는다. 강제 종료(SIGKILL)는 하지 않는다.
-- 백업 세트에는 DB dump와 확정 산출물이 들어 있다. 프로젝트·경로·보고서와 웹 계정 비밀번호 해시가 포함되므로 세트의 접근을 제한한다. 설정과 인증 파일은 별도로 보관한다. 복원할 때 이전 노드·세션·쓰지 않은 토큰은 무효화하고 진행 중 lease는 `recovery_required`로 넘긴다. [백업과 복원](OPERATIONS.md#백업과-복원)
+- 백업 세트에는 DB dump와 확정 산출물이 들어 있다. 프로젝트·경로·보고서와 웹 계정 비밀번호 해시가 포함되므로 세트의 접근을 제한한다. 설정과 인증 파일은 별도로 보관한다(개인 Git 토큰도 백업에 없어 복원 뒤 사용자가 다시 저장한다). 복원할 때 이전 노드·세션·쓰지 않은 토큰은 무효화하고 진행 중 lease는 `recovery_required`로 넘긴다. [백업과 복원](OPERATIONS.md#백업과-복원)
 
 ## 프롬프트 주입
 
@@ -239,7 +254,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 | TLS 키 | 운영자가 준 파일 경로. group·other 접근 불가 mode만 받는다. 내용은 오류 문구에 넣지 않는다 |
 | 노드 | 일회용 등록 토큰과 노드 credential. 0600 파일, hash 저장 |
 | 모델 | 관리자는 웹에서 서비스 계정의 OpenCode 실행 파일·설정·인증 파일 경로를 지정한다. 파일 내용과 인증값은 웹에 보내지 않는다. 워커는 선택한 모델의 연결 정보만 격리한 OpenCode에 전달하고, 키와 인증 헤더 값을 실행 기록에서 가린다. [모델 설정](REVIEW.md#모델-설정) |
-| Git | 사용자 Git 설정과 credential helper를 차단한다. 에이전트는 플랫폼 인증정보 파일 경로를 받고, 워커가 호스트를 정확히 일치시켜 Git 자식 프로세스 환경의 HTTP header로 전달한다. 값은 URL·argv·작업 사본·snapshot·분석기·모델 입력에 없다 |
+| Git | 사용자 Git 설정과 credential helper를 차단한다. 에이전트는 플랫폼 인증정보 파일 경로(서비스의 에이전트는 개인 토큰 디렉터리도)를 받고, 워커가 호스트를 정확히 일치시켜 Git 자식 프로세스 환경의 HTTP header로 전달한다. 값은 URL·argv·작업 사본·snapshot·분석기·모델 입력에 없다 |
 | GitHub API | controller와 CLI는 승인된 호스트의 HTTPS API를 쓴다. redirect와 다른 origin의 페이지 주소를 따르지 않는다. `GET /setup`은 값 없이 호스트별 플랫폼 계정 상태를 보여 준다 |
 | GitHub App key | 설계 계약(미구현, [Git 연결](GITHUB.md#다중-사용자-설치-설계-계약)) |
 
@@ -359,7 +374,7 @@ action 목록(의미가 같은 이름은 묶음):
 | 인증 | `auth.login_succeeded`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`, `auth.password_change_failed`, `auth.password_set`(운영자 CLI), `auth.password_reset`(관리자의 재설정. 사용자에게 보이는 재설정 안내는 기간이 지나면 사라지며 따로 감사하지 않음), `auth.login_link_issued`(운영자 CLI), `auth.login_email_set`(링크 전용 계정이 이메일·비밀번호를 정함. 주소 없음) |
 | 계정 | `user.created`, `user.disabled`, `user.enabled`(되살릴 때의 관리자 역할), `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
-| 서비스·계정 | `service.settings_set`(바뀐 설정 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음) |
+| 서비스·계정 | `service.settings_set`(바뀐 설정 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음), `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(개인 토큰: host, 확인 결과, 지운 계정의 user_id. token과 GitHub 계정 없음) |
 | 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deletion_requested`(삭제 요청. 이름과 run 수), `project.deletion_retried`(실패한 삭제의 다시 시도. detail `failure`에 실패 사유. 이 action을 더한 [0021 migration](../migrations/sql/0021_background_delete_and_retention.sql)의 주석은 `reason`이라 적었지만 기록하는 키는 `failure`다. 적용된 migration 파일은 checksum으로 고정되어 고치지 않는다), `project.deleted`(백그라운드 작업이 행과 파일을 모두 지운 뒤 요청한 사용자로. 이름과 지운 run 수) |
 | 실행·결과 | `run.requested`, `run.cancel_requested`, `run.recovery_confirmed`(recovery_required attempt의 프로세스가 끝났다는 사람의 확인), `report.exported`, `finding_review.recorded`, `finding_issue.created` |
 | 보존 | `storage.retention_applied`(`codeye cleanup --apply`는 운영자 CLI, 주기 정리의 `apply`는 행위자 종류 `system`. 지운 수·바이트·기준 일수) |
@@ -368,7 +383,7 @@ action 목록(의미가 같은 이름은 묶음):
 | 배치 한도 | `pool.policy_set`, `scheduler.limits_set`, `scheduler.artifact_quota_set` |
 | fencing | `attempt.stale_rejected` |
 
-목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019·0021이 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
+목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019·0021·0024가 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
 
 감사 행을 쓰지 않는 변경: 노드 프로토콜 쓰기(위), 보고서 게시·거부(run 이벤트 `report.published`·`report.rejected`), 노드 heartbeat가 보고한 정리 결과 중 오래된 attempt에 대한 것(응답 본문으로만 알린다), 복원 직후의 세션·토큰·노드 무효화(새 DB에 복원하는 운영자 명령 `codeye restore`의 일부다).
 

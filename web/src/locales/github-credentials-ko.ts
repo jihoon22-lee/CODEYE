@@ -31,6 +31,7 @@ export const githubCredentialsKo = {
   } as Record<string, string>,
   reasonUnknown: (raw: string) => `사유: ${raw}`,
   tokenFile: (text: string) => `토큰 파일: ${text}`,
+  personalTokens: (n: number) => `개인 토큰을 저장한 계정 ${n}개`,
   source: (source: string) => `토큰 출처: ${source === 'administrator' ? '관리자가 저장' : source}`,
   configWins: (configSource: string | null) => `설정${configSource ? `(${configSource})` : ''}이 토큰을 주는 시작에서는 설정 값이 저장한 토큰을 대신합니다.`,
   tokenInput: (host: string) => `${host} 토큰`,

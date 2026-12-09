@@ -302,6 +302,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	if ctrlUp && agentUp {
 		res.already = true
 		res.controllerPID, res.agentPID = ctrlRec.PID, agentRec.PID
+		markServiceAgent(opCtx, store, layout, stderr)
 		return res, 0
 	}
 	if ctrlRec != nil {
@@ -408,7 +409,37 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 		}
 		res.agentPID = arec.PID
 	}
+	markServiceAgent(opCtx, store, layout, stderr)
 	return res, 0
+}
+
+// markServiceAgent records the node of the local agent's node.json as the
+// service's own agent (nodes.service_agent), the only node that fetches
+// with a user's personal token (A128). The controller learns it from this
+// operator step, never from what a node reports. A failure leaves personal
+// tokens unused (their runs wait) and is said, not fatal.
+//
+// It runs on every start, including one that finds both processes running,
+// so a local agent that enrolled again under a new node ID is marked in
+// place of the old one (MarkServiceAgent clears every other mark).
+func markServiceAgent(ctx context.Context, store *postgres.Store, layout instance.Layout, stderr io.Writer) {
+	node, err := layout.AgentNodeID()
+	why := ""
+	switch {
+	case err != nil:
+		why = "its node.json cannot be read"
+	case node == "":
+		why = "it has not enrolled"
+	default:
+		if err = store.MarkServiceAgent(ctx, node); errors.Is(err, domain.ErrNotFound) {
+			why = "its node is revoked or unknown"
+		} else if err != nil {
+			why = "the database did not accept the mark"
+		}
+	}
+	if why != "" {
+		fmt.Fprintf(stderr, "cannot record the local agent as the service's agent (%s); analyses read with a personal Git token wait until a later codeye start records it\n", why)
+	}
 }
 
 // controllerListenArgs are the controller flags of a service other machines
@@ -707,6 +738,9 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 			}
 		}
 		args = append(args, "--git-credential-file", github.PlatformCredentialFile(layout.Root))
+		// The users' personal tokens (A128): only this agent, on the
+		// service's own machine, reads them.
+		args = append(args, "--git-user-credential-dir", github.UserCredentialDir(layout.Root))
 	}
 	if a.Go != "" {
 		args = append(args, "--go", a.Go)

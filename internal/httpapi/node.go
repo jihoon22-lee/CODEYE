@@ -218,6 +218,8 @@ func (s *Server) claimAttempt(q *request) {
 	}
 	ctx, cancel := q.ctx()
 	defer cancel()
+	// The claim records which credential a fresh Git fetch uses (A128).
+	ctx = postgres.WithPlatformCredentialHosts(ctx, s.inst.platformCredentialHosts())
 	res, err := s.store.ClaimAttempt(ctx, q.node.ID, in.WorkerID, key)
 	if err != nil {
 		s.nodeError(q, err)

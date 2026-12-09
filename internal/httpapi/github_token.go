@@ -134,15 +134,18 @@ func (s *Server) adminSaveGitHubToken(q *request) {
 	rctx, rcancel := q.ctx()
 	defer rcancel()
 	if err := s.store.RecordGitHubTokenSaved(rctx, q.principal(), host, probe.Login); err != nil {
-		// No save without its audit row: put the earlier entry back.
-		_ = github.UpdatePlatformCredentials(path, func(c github.PlatformCredentials) (bool, error) {
+		// No save without its audit row: put the earlier entry back (no
+		// file when there was none).
+		if rerr := github.UpdatePlatformCredentials(path, func(c github.PlatformCredentials) (bool, error) {
 			if had {
 				c[host] = previous
 			} else {
 				delete(c, host)
 			}
 			return true, nil
-		})
+		}); rerr != nil {
+			s.log.Error("the platform token saved without its audit row could not be undone", "host", host, "error", rerr.Error())
+		}
 		s.githubCredentialError(q, err)
 		return
 	}
@@ -194,10 +197,12 @@ func (s *Server) adminRemoveGitHubToken(q *request) {
 	ctx, cancel := q.ctx()
 	defer cancel()
 	if err := s.store.RecordGitHubTokenRemoved(ctx, q.principal(), host); err != nil {
-		_ = github.UpdatePlatformCredentials(path, func(c github.PlatformCredentials) (bool, error) {
+		if rerr := github.UpdatePlatformCredentials(path, func(c github.PlatformCredentials) (bool, error) {
 			c[host] = previous
 			return true, nil
-		})
+		}); rerr != nil {
+			s.log.Error("the platform token removed without its audit row could not be put back", "host", host, "error", rerr.Error())
+		}
 		s.githubCredentialError(q, err)
 		return
 	}
