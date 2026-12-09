@@ -252,7 +252,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `offline` | false | true면 [오프라인 모드](#오프라인-모드). `codeye up --offline`이 이 값을 저장한다 |
 | `ca_bundle` | 빈 값 | 시스템 CA와 운영자 CA를 합친 PEM 파일의 절대 경로([운영자 CA](#운영자-ca)) |
 | `git_hosts` | `["github.com"]`(필드가 없을 때, 오프라인이면 `[]`) | 서로 다른 DNS 호스트 이름(선택 포트) 0~16개, 소문자로 바꾼다. `up`·`start`가 호스트마다 provider를 등록하고(`github.com`은 `github`, 그 밖은 `ghes`) 찾은 git과 함께 에이전트에 `--git`·`--git-host`로 넘긴다. 빈 목록이면 Git 주소를 받지 않는다. 오프라인에서는 여기에 명시한 호스트만 사용한다 |
-| `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
+| `github.enabled`, `github.token_env`, `github.token_file` | `true`, 없음, 없음 | `token_env`의 키는 `git_hosts`의 호스트, 값은 토큰을 받을 환경변수 이름이다. `token_file`의 값은 토큰만 담은 파일의 절대 경로이며 서비스 계정만 읽을 수 있어야 한다(group·other가 읽을 수 있으면 거부하고 `chmod 600`을 안내한다). systemd 사용자 서비스에는 셸 환경변수가 없으므로 `token_file`을 쓴다. 한 호스트에 둘 다 있으면 변수를 먼저 읽는다. 설정 없이도 관리자가 웹에서 토큰을 저장할 수 있으며, 설정이 토큰을 주는 시작은 그 값으로 바꾼다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) |
 | `agent.name` | `local` | 100자 이하 |
 | `agent.max_workers` | min(4, 논리 CPU 수/2), 최소 1 | 1~16. 에이전트는 `--autoscale --max-workers N`으로 시작하고, `up`·`start`가 `default` 풀의 최대 워커 수를 같은 값으로 둔다 |
 | `agent.analyzer_slots` | 에이전트가 쓸 수 있는 CPU 수(`GOMAXPROCS`, 컨테이너 CPU 할당량을 따름) ÷ `agent.max_workers`, 1~4 | 1~64. attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수이고 에이전트의 `--analyzer-slots`로 간다. 1이면 모든 작업을 하나씩 실행한다. 한 머신의 합은 많아야 `max_workers` × 이 값이므로 메모리가 작은 머신은 낮춘다. 보고서 내용은 값과 관계없이 같다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)) |
@@ -441,7 +441,7 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 
 - JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다.
 - 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)).
-- 플랫폼 GitHub 인증정보가 있거나 출처가 설정돼 있으면 `github[]`(호스트별 `configured`·`missing`·`unreadable`, 출처, 사유. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다.
+- `git_hosts`의 호스트마다 `github[]`(호스트별 `configured`·`stored_unchecked`·`missing`·`unreadable`, 출처 `env NAME`·`file PATH`·`stored`·`administrator`(관리자가 웹에서 저장), 사유, 관리자 저장 토큰을 다음 시작에 바꿀 설정 출처 `config_replaces_at_start`. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 14일 미만이면 경고)가 붙는다.
 - DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다.
 - 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
@@ -595,7 +595,7 @@ v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.
    "$new/codeye" report verify --config "$config"
    ```
 
-3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
+3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남고, 관리자가 웹에서 저장한 토큰은 설정이 토큰을 주지 않는 한 `GET /user`로 확인한 뒤 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
 4. 관리형 PostgreSQL은 기존 cluster의 주 버전과 맞는 서버 프로그램을 계속 쓴다. CODEYE의 DB schema가 뒤처졌으면 새 `up` 또는 `start`가 dump를 만든 뒤 schema를 갱신한다. 두 배포판의 migration 번호가 같고 DB의 적용 이력이 일치하면 그대로 시작한다. external 모드에서 schema 갱신이 필요하면 정상 백업을 확인한 뒤 같은 `CODEYE_DATABASE_URL`로 `"$new/codeye" migrate`를 먼저 실행한다. [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql)
 5. 새 배포판으로 기존 설정을 열고 상태를 확인한다. 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다. 정지하지 않은 서비스에서 `up`·`start`를 실행해도 된다. 실행 중인 controller·에이전트의 실행 파일 경로나 빌드(`status`의 `version`·`binary`)가 새 실행 파일과 다르면 에이전트는 진행 중인 작업을 끝낸 뒤(최대 `stop.drain_timeout_seconds`) 새 실행 파일로 다시 시작하고 controller도 새로 시작한다. 구성이 바뀐 경우와 같은 경로다.
 

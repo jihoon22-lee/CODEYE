@@ -461,6 +461,9 @@ export function createApi(options: ApiOptions = {}) {
     listGitHubCredentials: (signal?: AbortSignal) => json({ method: 'GET', path: '/api/v1/admin/github-credentials', signal }, parseGitHubCredentials),
     // Sends the start's check (GET /user with the stored token) once more; at most once a minute per host.
     checkGitHubCredential: (host: string) => json({ method: 'POST', path: '/api/v1/admin/github-credentials/check', body: { host } }, parseGitHubCredential),
+    // Saves a platform token for a configured host after GET /user answered for it; the token is sent once and never read back.
+    saveGitHubToken: (host: string, token: string) => json({ method: 'PUT', path: '/api/v1/admin/github-credentials/token', body: { host, token } }, parseGitHubCredential),
+    removeGitHubToken: (host: string) => json({ method: 'POST', path: '/api/v1/admin/github-credentials/token/remove', body: { host } }, parseGitHubCredential),
     // What the platform credential may do on a repository (read-only requests to GitHub; kept 30 seconds).
     checkGitHubPermissions: (host: string, repository: string, signal?: AbortSignal) => {
       const q = new URLSearchParams({ host });

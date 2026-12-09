@@ -19,7 +19,9 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 ## 플랫폼 GitHub 계정
 
 1. 플랫폼 계정에 대상 저장소 내용과 PR의 읽기 권한을 준다. 결과 댓글을 게시하려면 댓글 쓰기 권한도, 발견에서 이슈를 만들려면 이슈 쓰기 권한(fine-grained 토큰의 Issues: Read and write, classic 토큰의 `repo` 또는 공개 저장소의 `public_repo`)도 준다.
-2. 서비스 설정의 `git_hosts`에 호스트를, `github.token_env`에 호스트별 토큰을 전달할 환경변수 이름을 적는다. 토큰 값은 해당 환경변수에 공급하고 `codeye up` 또는 `codeye start`를 실행한다. 온라인 설치의 예시다.
+2. 토큰을 서비스에 준다. 두 방법 중 하나다.
+   - **화면에서 저장(가장 쉬운 방법).** 서비스 설정의 `git_hosts`에 호스트(기본은 `github.com`)가 있으면, 관리자가 웹의 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**에서 그 호스트의 입력란에 토큰을 붙여 넣고 **저장하고 확인**을 누른다. 서비스는 먼저 그 호스트의 API에 `GET /user`를 보내 토큰의 계정을 확인하고, 계정을 알려 줄 때만 저장한다. 설정 파일 수정, 환경변수, 재시작이 필요 없고 다음 분석부터 쓴다. 토큰은 저장한 뒤 화면에 다시 나오지 않고, 관리자가 저장한 토큰은 **지우기**로 지운다. GitHub가 토큰을 거부하면(401) 저장하지 않고, GitHub에 닿지 못하면 확인하지 못한 토큰을 저장하지 않고 그렇게 알린다. GHES 호스트는 `git_hosts`에 있고 서비스 시작이 그 provider를 등록해 두어야 한다.
+   - **설정으로 공급.** 서비스 설정의 `git_hosts`에 호스트를, `github.token_env`에 호스트별 토큰을 전달할 환경변수 이름을 적는다. 토큰 값은 해당 환경변수에 공급하고 `codeye up` 또는 `codeye start`를 실행한다. 온라인 설치의 예시다.
 
    ```json
    {
@@ -44,6 +46,8 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
    }
    ```
 
+   **설정이 화면보다 우선한다.** 시작이 `token_env`·`token_file`로 토큰을 받으면 그 값이 관리자가 화면에서 저장한 토큰을 대신한다. 설정에 출처가 없거나 그 출처가 비어 있으면(변수가 비었거나 파일이 없거나 읽을 수 없음) 저장한 토큰이 그대로 남고 이번 시작에 `GET /user`로 다시 확인한다. 화면은 설정에 출처가 있는 호스트에 이 사실을 한 줄로 알린다.
+
 3. 시작 출력이나 **도구** 화면에서 호스트와 플랫폼 계정 이름을 확인한다.
    - `codeye status`와 `codeye doctor --config`는 호스트별 인증정보 상태를 `configured`(저장됨), `missing`(토큰 출처는 있으나 저장된 것이 없음), `unreadable`(저장된 파일이나 토큰 파일을 읽을 수 없음)로 보인다. 값은 보이지 않는다.
    - 관리자는 웹의 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**에서 같은 상태와 사유, 마지막 확인(서비스 시작이나 관리자가 저장된 토큰으로 보낸 `GET /user`의 결과·시각·주체)을 본다. **다시 확인**은 같은 요청을 한 번 더 보내고(호스트마다 1분에 한 번) 인증정보 파일은 바꾸지 않는다.
@@ -51,23 +55,24 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
    - 토큰을 바꿀 때는 시작 환경의 값을 교체하고 다시 시작 명령을 실행한다.
    - 설치의 플랫폼 토큰 사용을 끄려면 `github.enabled: false`를 설정한다.
 
-서비스는 시작 시 호스트별 `GET /user`로 계정을 확인한다. 401로 거부된 토큰은 저장하지 않는다. 인증이 필요한 소스에서 읽기 권한을 확인하지 못하면 `source_auth_required`, 연결에 실패하면 `source_unreachable`이 보고된다. `GH_TOKEN`·`GITHUB_TOKEN`은 설정에 지정한 경우에만 사용하며 `gh` 로그인과 기존 웹 사용자별 토큰은 사용하지 않는다.
+서비스는 시작 시 호스트별 `GET /user`로 계정을 확인한다. 401로 거부된 토큰은 저장하지 않는다(관리자가 저장한 토큰도 시작의 확인에서 거부되면 지운다. GitHub에 닿지 못했다면 확인하지 않은 채 남긴다). 인증이 필요한 소스에서 읽기 권한을 확인하지 못하면 `source_auth_required`, 연결에 실패하면 `source_unreachable`이 보고된다. `GH_TOKEN`·`GITHUB_TOKEN`은 설정에 지정한 경우에만 사용하며 `gh` 로그인과 기존 웹 사용자별 토큰은 사용하지 않는다.
 
 워커는 토큰 파일의 경로만 받고 소스를 가져올 때마다 읽어 해당 호스트의 HTTPS 요청 header로만 보낸다.
 
 - header는 git 환경변수(`GIT_CONFIG_COUNT`의 `http.https://<호스트>/.extraHeader`)로 가서 URL·argv·작업 사본에 남지 않는다. 분석기와 모델은 토큰을 받지 않는다.
 - 토큰은 `<state_dir>/secrets/github-platform.json`(권한 `0600`)에 저장된다. 이 파일은 컨트롤러와 에이전트가 읽는 사본이며 재부팅 뒤의 유일한 사본일 수 있다.
-- 그래서 이번 시작에 토큰이 없으면(변수가 비었거나 `token_file`이 없거나 읽을 수 없거나 group·other가 읽을 수 있음) 이전 시작이 저장한 그 호스트의 항목을 그대로 두고 `no token on this start … keeping the credential stored by an earlier start, not checked now`를 출력한다.
-- 유지한 항목에는 `unchecked` 표지가 붙고 `status`·`doctor`가 `stored_unchecked`(`no_token_last_start`)로 보인다.
+- 그래서 이번 시작에 설정이 준 토큰이 없으면(변수가 비었거나 `token_file`이 없거나 읽을 수 없거나 group·other가 읽을 수 있음) 이전 시작이 저장한 그 호스트의 항목을 그대로 두고 `no token on this start … keeping the credential stored by an earlier start, not checked now`를 출력한다.
+- 관리자가 저장한 항목은 이 경우에도 `GET /user`로 다시 확인한다. 그 외의 유지한 항목에는 `unchecked` 표지가 붙고 `status`·`doctor`가 `stored_unchecked`(`no_token_last_start`)로 보인다.
 - 토큰 파일이 문제면 저장된 항목이 있어도 `token_file=token_file_mode` 같은 값으로 따로 보인다.
 - 유지한 토큰은 이번에 확인하지 않으므로 폐기됐다면 인증이 필요한 소스에서 `source_auth_required`가 보고된다.
 
-**저장된 인증정보를 없애려면** 설정에서 그 호스트의 `token_env`·`token_file` 항목을 지우거나 `git_hosts`에서 호스트를 빼거나 `github.enabled: false`로 두고 `codeye up`·`start`를 다시 실행한다.
+**저장된 인증정보를 없애려면** 관리자가 화면에서 저장한 토큰은 **지우기**로 지운다. 설정이 준 토큰은 설정에서 그 호스트의 `token_env`·`token_file` 항목을 지우거나 `git_hosts`에서 호스트를 빼거나 `github.enabled: false`로 두고 `codeye up`·`start`를 다시 실행한다.
 
 - 변수만 비우거나 토큰 파일만 지우는 것으로는 없어지지 않는다(저장된 사본이 남는다).
 - 거부된 토큰(401)은 저장하지 않고 저장돼 있던 항목도 지운다.
 - 환경변수의 토큰이 거부되거나 형식이 틀리면 `token_file`로 넘어가지 않고 그 사유로 끝난다.
-- 저장된 파일을 읽을 수 없을 때는 파일을 건드리지 않고 알리기만 한다.
+- 저장된 파일을 읽을 수 없을 때는 파일을 건드리지 않고 알리기만 한다(화면의 저장도 거부한다).
+- 저장 항목의 `source` 필드는 `platform`(설정이 준 토큰)이나 `administrator`(화면에서 저장)다. 필드를 모르는 이전 바이너리는 둘을 같게 읽어 파일을 그대로 쓸 수 있으나, 그 바이너리의 시작은 설정에 출처가 없는 호스트의 항목(관리자가 저장한 것 포함)을 지운다. 이전 바이너리로 되돌릴 때는 화면에서 저장한 토큰을 설정으로 옮긴다.
 - `token_file`은 일반 파일이어야 한다(링크·디렉터리·파이프는 거부).
 - `token_env`에는 변수 **이름**만 적는다. 토큰처럼 보이는 값(`ghp_…`, `github_pat_…` 등)이나 64자보다 긴 값은 설정 검증이 값을 되풀이하지 않고 거부한다.
 - 복원했다면 시작 환경에서 다시 공급한다.

@@ -118,6 +118,7 @@
         "reason": "no_token_last_start",
         "token_file": "token_file_mode",
         "source": "file /home/codeye/.config/codeye/github-token",
+        "config_source": null,
         "account": "octo-platform",
         "last_check": {
           "result": "valid",
@@ -127,6 +128,8 @@
           "checked_by_username": "admin@example.test"
         },
         "can_check": true,
+        "can_save": true,
+        "can_remove": false,
         "check_available_at": null
       },
       {
@@ -136,9 +139,33 @@
         "reason": "not_stored_yet",
         "token_file": null,
         "source": "env CODEYE_PLATFORM_GHES_TOKEN",
+        "config_source": null,
         "account": null,
         "last_check": null,
         "can_check": false,
+        "can_save": true,
+        "can_remove": false,
+        "check_available_at": null
+      },
+      {
+        "host": "ghes.example.test",
+        "kind": "ghes",
+        "state": "configured",
+        "reason": null,
+        "token_file": null,
+        "source": "administrator",
+        "config_source": "env CODEYE_PLATFORM_GHES_TOKEN",
+        "account": "octo-platform",
+        "last_check": {
+          "result": "valid",
+          "checked_at": "2026-12-01T09:30:00Z",
+          "checked_by": "administrator",
+          "checked_by_user_id": "0d6c1f0e-3d43-4a52-9b1e-6b7f2c9a1e10",
+          "checked_by_username": "admin@example.test"
+        },
+        "can_check": true,
+        "can_save": true,
+        "can_remove": true,
         "check_available_at": null
       }
     ]
