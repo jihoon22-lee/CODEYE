@@ -8,7 +8,6 @@ import { ErrorNote } from './RunPanel';
 const t = ko.accounts.admin.opencode;
 const fields = ['executable', 'config_file', 'credential_file', 'model'] as const;
 /** The one help link of this screen: the guide's section on connecting OpenCode. */
-const HELP_URL = 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md#관리자-화면에서-연결하기';
 const logins: OpenCodeLogin[] = ['managed', 'store', 'home'];
 
 function formValues(settings: Settings): OpenCodeSettingsInput {
@@ -152,7 +151,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   ] : [];
   const foundList = !editable || !found ? null : <div className="opencode-found">
     {foundRows.length > 0 ? <ul aria-label={ft.label}>{foundRows}</ul>
-      : <p className="small">{ft.none} <a href={HELP_URL} target="_blank" rel="noreferrer noopener">{ft.help}</a></p>}
+      : <p className="small">{ft.none}</p>}
     <button type="button" disabled={finding || busy !== null} onClick={() => setFinds(n => n + 1)}>{finding ? ft.refreshing : ft.refresh}</button>
   </div>;
   const picked = settings.models.some(m => m.id === draft.model.trim()) ? draft.model.trim() : '';
@@ -176,7 +175,6 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   </div>;
 
   return <>
-    <p>{t.intro}</p>
     <div aria-live="polite">
       <p><strong>{settings.configured ? t.configured : t.notConfigured}</strong>{` · ${probeStatus}`}</p>
       {settings.effective_model && <p className="small">{t.effectiveModel} <code className="model-name" title={settings.effective_model}>{settings.effective_model}</code></p>}

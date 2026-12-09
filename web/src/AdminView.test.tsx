@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
 import { githubCredentialsKo, githubPermissionsKo } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
-import { SESSION, apiError, json, rateLimited, type Call } from './test-utils';
+import { SESSION, apiError, inView, json, rateLimited, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
@@ -717,7 +717,8 @@ describe('OpenCode settings', () => {
       await flush();
       expect(screen.getByText(opencode.found.none, { exact: false })).toBeTruthy();
       expect(screen.queryByRole('list', { name: opencode.found.label })).toBeNull();
-      expect(screen.getAllByRole('link', { name: opencode.found.help })).toHaveLength(1);
+      // The screen's one help link (beside the title) opens the connection guide; the line adds none.
+      expect(screen.getAllByRole('link', { name: t.help.label }).map(l => l.getAttribute('href'))).toEqual([t.help.adminOpenCode]);
     });
 
     it('shows nothing when the reading fails and nothing for an installation set on the server', async () => {
@@ -994,5 +995,73 @@ describe('admin retention', () => {
     expect(calls.filter(c => c.url === '/api/v1/admin/retention')).toHaveLength(2);
     expect(screen.getByText(t.retention.never)).toBeTruthy();
     expect(screen.getByText(t.retention.noNodes)).toBeTruthy();
+  });
+});
+
+// TC-1077: each administrator tab opens with one help link beside the title (the tab's guide section);
+// the line that the role opens no project stays under the title; the limits and failures of the tab
+// stay in view while the side explanations are in the guide or folded.
+describe('administrator tabs with their help link', () => {
+  const links = () => screen.getAllByRole('link', { name: t.help.label }).map(l => l.getAttribute('href'));
+  it('every tab has exactly its own help link and keeps the no-project-access line in view', async () => {
+    await openAdmin({ 'GET /api/v1/admin/runtime-paths': () => json(200, { editable: true, auto_detect: true, paths: {}, automatic_paths: {} }),
+      'GET /api/v1/admin/opencode': () => json(200, { editable: true, executable: '', config_file: '', credential_file: '', model: '', opencode_login: 'managed', opencode_data_dir: '', configured: false, effective_model: null, probe: 'not_probed' }),
+      'GET /api/v1/admin/opencode/detected': () => json(200, { executables: [], config_file: { exists: false, models: [] }, login: { store_found: false } }) });
+    const help = { users: t.help.adminUsers, service: t.help.adminService, runtimes: t.help.adminRuntimes, opencode: t.help.adminOpenCode, providers: t.help.adminProviders, audit: t.help.adminAudit };
+    for (const [tab, href] of Object.entries(help)) {
+      adminTab(a.tabs[tab as keyof typeof help]);
+      await flush();
+      expect(links()).toEqual([href]);
+      expect(inView(screen.getByText(a.noProjectAccess))).toBe(true);
+    }
+  });
+
+  it('service: the sweep failure, its reason and the counts stay in view; what the sweep keeps is folded', async () => {
+    await openAdmin();
+    adminTab(a.tabs.service);
+    await flush();
+    const intro = document.querySelector<HTMLDetailsElement>('details[data-retention-intro]')!;
+    expect(intro.open).toBe(false);
+    expect(inView(intro.querySelector('summary')!)).toBe(true);
+    expect(inView(screen.getByText(t.retention.intro))).toBe(false);
+    expect(inView(screen.getByText(t.retention.reasons.controller_unreachable!))).toBe(true);
+    expect(inView(screen.getByText(t.retention.files(2, 1)))).toBe(true);
+  });
+
+  it('users: a disabled account keeps its marker in view', async () => {
+    await openAdmin({ 'GET /api/v1/admin/users': () => json(200, { items: [DANA, user({ id: ERIN.id, username: 'erin', display_name: 'Erin', disabled: true, disabled_at: '2026-11-20T00:00:00Z' })], next_cursor: null }) });
+    await flush();
+    expect(inView(screen.getAllByText(a.badgeDisabled, { exact: false })[0]!)).toBe(true);
+  });
+
+  it('providers: a missing platform token and the limits of the check stay in view', async () => {
+    await openAdmin();
+    adminTab(a.tabs.providers);
+    await flush();
+    expect(inView(screen.getByText(githubCredentialsKo.limits))).toBe(true);
+    expect(inView(screen.getAllByText(githubCredentialsKo.states.missing!, { exact: false })[0]!)).toBe(true);
+  });
+});
+
+// TC-1078: the OpenCode connection. The login mode that runs the service account's own OpenCode
+// settings, plugins and MCP servers says so in view, and a failed connection check keeps its reason
+// in view; the connection guide is the screen's one help link.
+describe('OpenCode connection markers', () => {
+  it('keeps the home login mode warning and a failed check in view', async () => {
+    await openAdmin({
+      'GET /api/v1/admin/opencode': () => json(200, { editable: true, executable: '/usr/local/bin/opencode', config_file: '', credential_file: '', model: 'local/local-llm',
+        opencode_login: 'home', opencode_data_dir: '', configured: true, effective_model: 'local/local-llm', probe: 'failed', reason: 'model_auth_failed' }),
+      'GET /api/v1/admin/opencode/detected': () => json(200, { executables: [{ path: '/usr/local/bin/opencode', version: '1.0.0', support: 'untested' }], config_file: { exists: false, models: [] }, login: { store_found: true } }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    const warning = screen.getByText(a.opencode.login.help.home);
+    expect(inView(warning)).toBe(true);
+    expect(warning.closest('details')).toBeNull();
+    expect(inView(screen.getByText(a.opencode.found.support.untested!, { exact: false }))).toBe(true);
+    expect(screen.getAllByRole('link', { name: t.help.label }).map(l => l.getAttribute('href'))).toEqual([t.help.adminOpenCode]);
+    expect(inView(screen.getByText(a.opencode.failed, { exact: false }))).toBe(true);
+    // With a login of the service account the reason says to sign in again there.
+    expect(inView(screen.getByText(a.opencode.login.authFailed))).toBe(true);
   });
 });

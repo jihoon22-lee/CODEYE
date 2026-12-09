@@ -77,4 +77,16 @@ describe('help links of the screens', () => {
     const text = section(ko.help.manage);
     for (const words of ['기본 목록에서 숨겨진다', '새 분석', '끝까지 진행된다', '보관 풀기', '예약']) expect(text).toContain(words);
   });
+
+  it('the administrator tabs open the sections that say what the removed lines said', () => {
+    const service = section(ko.help.adminService);
+    for (const words of ['관리자가 시작한 분석은', '다음 분석부터']) expect(service).toContain(words);
+    const runtimes = section(ko.help.adminRuntimes);
+    for (const words of ['서비스 머신', '다음 로컬 분석부터']) expect(runtimes).toContain(words);
+    expect(section(ko.help.adminOpenCode)).toContain('AI 검토에 사용할 OpenCode를 연결한다');
+    const providers = section(ko.help.adminProviders);
+    for (const words of ['저장소를 받을 수 있는 Git 호스트', '토큰 값은 어디에도 보이지 않는다', '1분에 한 번', '읽기 요청만', '시험 이슈를 만들지 않는다', '30초']) expect(providers).toContain(words);
+    expect(section(ko.help.adminAudit)).toContain('서버 전체의 감사 기록');
+    expect(section(ko.help.adminUsers)).toContain('사용자 비활성화');
+  });
 });

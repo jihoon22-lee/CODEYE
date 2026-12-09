@@ -35,12 +35,17 @@ export const ko = {
     members: `${GUIDE_URL}#구성원과-감사-기록`,
     audit: `${GUIDE_URL}#구성원과-감사-기록`,
     manage: `${GUIDE_URL}#이름-바꾸기-보관-삭제`,
+    adminUsers: `${GUIDE_URL}#사용자-더하기`,
+    adminService: `${GUIDE_URL}#다른-사람이-분석할-수-있는-것`,
+    adminRuntimes: `${GUIDE_URL}#언어-도구-경로`,
+    adminOpenCode: `${GUIDE_URL}#관리자-화면에서-연결하기`,
+    adminProviders: `${GUIDE_URL}#git-공급자와-플랫폼-토큰`,
+    adminAudit: `${GUIDE_URL}#구성원과-감사-기록`,
   },
   nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---
   runtimePaths: {
-    intro: '서비스 머신에서 사용할 실행 파일이나 설치 디렉터리를 지정하세요. 저장한 경로는 다음 로컬 분석부터 사용합니다.',
     automatic: '비워 두면 자동 탐색', disabled: '자동 탐색 꺼짐', missing: '자동으로 찾은 경로가 없습니다.',
     readOnly: '별도로 실행한 노드의 도구 경로는 해당 머신에서 설정합니다.',
     save: '경로 저장', saving: '저장 중…', saved: '경로를 저장했습니다.', reload: '다시 불러오기',
@@ -961,7 +966,6 @@ export const ko = {
       noProjectAccess: 'ⓘ 관리자 권한으로는 프로젝트를 볼 수 없습니다. 프로젝트를 보려면 그 프로젝트의 구성원으로 추가되어야 합니다.',
       tabs: { label: '관리 화면', runtimes: '언어 도구 경로', service: '서비스', opencode: 'OpenCode 연결', users: '사용자', roots: '폴더', providers: 'Git 공급자', audit: '감사 기록' },
       opencode: {
-        intro: 'AI 검토에 사용할 OpenCode를 연결합니다.',
         defaults: '서버의 절대 경로나 ~/로 시작하는 경로를 입력하세요. ~/는 CODEYE 서비스 계정의 홈입니다.',
         defaultsEmpty: '비운 항목은 설치의 기본값을 씁니다.',
         fields: {
@@ -999,7 +1003,6 @@ export const ko = {
           refresh: '다시 찾기',
           refreshing: '찾는 중…',
           none: '이 서비스 계정에서 OpenCode 실행 파일, 설정 파일, 로그인을 찾지 못했습니다. OpenCode를 설치하거나 아래에 경로를 입력하세요.',
-          help: '연결 안내',
           executable: '실행 파일',
           configFile: '설정 파일',
           login: '저장된 OpenCode 로그인',
@@ -1057,7 +1060,6 @@ export const ko = {
       serviceAddressesHelp: '상대의 네트워크에서 닿는 주소를 전달하세요. 사용자 탭의 로그인 링크는 지금 이 화면을 연 주소로 만들어집니다(이 컴퓨터의 loopback으로 열었으면 위의 주소).',
       addressKinds: { configured: '설정한 주소', lan: 'LAN', vpn: 'VPN', name: '이 머신 이름', this_machine: '이 컴퓨터에서만' },
       switches: '다른 사용자가 쓸 수 있는 기능',
-      switchesNote: '관리자가 시작한 분석은 이 스위치와 상관없이 쓸 수 있습니다. 바꾸면 다음 분석부터 적용됩니다.',
       othersModelReview: '다른 사용자도 AI 검토 사용',
       othersModelReviewHelp: '끄면 관리자가 아닌 사용자가 시작한 분석은 정적 분석만 하고, 보고서와 시작 화면에 그 이유를 표시합니다.',
       othersBuildScripts: '다른 사용자의 저장소 빌드 스크립트 실행 허용',
@@ -1173,7 +1175,6 @@ export const ko = {
       grant: '허가',
       granting: '허가 중…',
       changed: '✓ 저장했습니다.',
-      providersIntro: '이 서비스가 저장소를 받을 수 있는 Git 호스트입니다.',
       providersLoadFailed: 'Git 공급자를 불러오지 못했습니다.',
       providersEmpty: '등록된 Git 공급자가 없습니다.',
       providersCaption: 'Git 공급자 목록',
@@ -1425,6 +1426,7 @@ export const ko = {
   },
   // --- periodic retention (the administrator's service tab) ---
   retention: {
+    introTitle: '정리가 남기는 것',
     title: '보존 정리',
     intro: '오래된 분석 결과 파일과 노드의 작업 사본·스냅샷 사본을 주기적으로 정리합니다. 최신 보고서, 끝나지 않은 분석, 같은 스냅샷의 다시 실행, 비교 기준이 쓰는 것은 남깁니다.',
     modes: { off: '꺼짐', report: '세기만 함(지우지 않음)', apply: '지움' } as Record<string, string>,
