@@ -73,6 +73,13 @@ for (const file of FILES) {
         const title = (await page.locator('.report-name').boundingBox())!;
         expect((await facts.boundingBox())!.y).toBeLessThan(title.y + title.height);
       }
+      // A row of the finding list opens the folds around its finding and brings it into view.
+      const link = index.locator('a.fi-title').last();
+      const target = page.locator(`[id="${(await link.getAttribute('href'))!.slice(1)}"]`);
+      await link.click();
+      await expect(target).toBeVisible();
+      await expect(target).toBeInViewport();
+      expect(await unfolded(target)).toBe(true);
       // Opened, the long paths and code wrap or scroll in their own boxes: the page still does not widen.
       await page.evaluate(() => { for (const fold of document.querySelectorAll('main details')) (fold as HTMLDetailsElement).open = true; });
       expect(await sideways(page)).toBeLessThanOrEqual(0);
