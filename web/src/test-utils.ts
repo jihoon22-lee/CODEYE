@@ -58,6 +58,17 @@ export const PROJECT = {
   can_manage: true,
 };
 
+// True when the element can be seen without opening anything: no closed details around it, unless it
+// is part of that details' own summary line. jsdom renders the content of a closed details, so a text
+// query alone does not tell a folded explanation from a marker in view.
+export function inView(element: Element): boolean {
+  for (let fold = element.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) {
+    if (fold.open) continue;
+    if (!fold.querySelector(':scope > summary')?.contains(element)) return false;
+  }
+  return true;
+}
+
 export const runView = (over: Record<string, unknown> = {}, progress: Record<string, unknown> = {}) => ({
   id: 'run1',
   project_id: 'p1',

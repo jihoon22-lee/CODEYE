@@ -2,6 +2,8 @@ import { codeLabels } from './codeLabels';
 
 // Said once above a list of things to pass to the service's administrator, and in front of each one in a plain text.
 const askAdminLead = '이 서비스의 관리자가 할 일입니다. 필요하면 다음을 전달하세요: ';
+// The written guide the screens link to (docs/GUIDE.md of the repository).
+const GUIDE_URL = 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md';
 
 // All user-visible strings live here so another locale can mirror this shape.
 export const ko = {
@@ -19,8 +21,14 @@ export const ko = {
     body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
     reload: '페이지 다시 불러오기',
   },
-  // One small link from a screen to the written guide, instead of explanatory paragraphs on the screen.
-  help: { label: '사용 안내', url: 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md' },
+  // One small link from a screen to the section of the written guide that holds the explanation the
+  // screen does not repeat. Each anchor is a heading of docs/GUIDE.md (helpLinks.test.ts checks them).
+  help: {
+    label: '사용 안내',
+    projects: `${GUIDE_URL}#프로젝트와-source-root`,
+    run: `${GUIDE_URL}#실행-화면-읽는-법`,
+    report: `${GUIDE_URL}#보고서-읽기`,
+  },
   nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 
   // --- tools panel (GET /setup; the doctor file view when the service recorded no tools) ---

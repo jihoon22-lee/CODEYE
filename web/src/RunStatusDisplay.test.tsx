@@ -5,11 +5,11 @@ import { advance, backend, flush, renderApp, runCalls } from './harness';
 import { formatClock } from './format';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
-import { STAGE_ORDER } from './format';
+import { STAGE_ORDER, stageName, stageStateText } from './format';
 import { statusSentence } from './runProgress';
 import { parseRun } from './api';
 import sectioned from '../../examples/report.json';
-import { FakeEventSource, PROJECT, SESSION, json, runView } from './test-utils';
+import { FakeEventSource, PROJECT, SESSION, inView, json, runView } from './test-utils';
 
 // The run screen's words, as a person reads them: the status sentence, the elapsed time, the
 // quiet notice, the one-line reason, the cancel flow and the recovery question. The run is opened
@@ -635,5 +635,46 @@ describe('a partial run whose stages were only skipped', () => {
     expect(sentence()).toContain('일부만 끝났습니다.');
     expect(sentence()).toContain('제외된 곳: 문서 단계.');
     expect(sentence()).toContain(rp.headline.reportNone);
+  });
+});
+
+describe('the run screen folds its guidance and keeps the stages that did not succeed in view', () => {
+  const MIXED = [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'documents', state: 'skipped', counts: { skipped_policy: 1 }, reasons: ['no_documents'] }),
+    stage({ key: 'build', state: 'failed', planned: 1, finished: 1, counts: { failed: 1 }, reasons: ['toolchain_unavailable'] }),
+    stage({ key: 'static_analysis', state: 'partial', planned: 4, finished: 4, succeeded: 3, counts: { failed: 1 } })];
+
+  it('a running run: the failed, partial and skipped stage cards are open with their reasons; the estimate note is a title, the guide a link', async () => {
+    await open(() => live({}, [...MIXED, stage({ key: 'code_review', state: 'running', planned: 4, finished: 1 })], { estimated_percent: 40 }));
+    for (const state of ['failed', 'partial', 'skipped']) {
+      const card = document.querySelector(`li.stage.st-${state}`)!;
+      expect(card).toBeTruthy();
+      expect(inView(card)).toBe(true);
+    }
+    expect(document.querySelector('li.stage.st-failed')!.textContent).toContain('사유');
+    expect(screenText()).not.toContain(rp.estimateNote);
+    expect(screen.getByTitle(rp.estimateNote).textContent).toContain(rp.estimate);
+    expect(screen.getByRole('link', { name: t.help.label }).getAttribute('href')).toBe(t.help.run);
+  });
+
+  it('a finished run with its report: one compact row, the stage list folded, the stages that did not succeed named beside it', async () => {
+    const doc = structuredClone(sectioned) as Record<string, any>;
+    doc.demo = false;
+    doc.run_id = 'run1';
+    await open(() => live({ status: 'partial', report: { revision: 1, status: 'partial', sha256: 'a'.repeat(64), url: 'x' }, finished_at: minutesAgo(1), duration_seconds: 60 }, MIXED),
+      {}, false, { 'GET /api/v1/runs/run1/report': () => json(200, doc) });
+    await flush();
+    expect(document.querySelector('.run')!.classList.contains('run-compact')).toBe(true);
+    const list = document.querySelector('.run > details.disclosure') as HTMLDetailsElement;
+    expect(list.open).toBe(false);
+    expect(inView(list.querySelector('li.stage.st-failed')!)).toBe(false);
+    const chips = [...list.querySelectorAll(':scope > summary .stage-chip')];
+    expect(chips.map(c => c.textContent)).toEqual([['documents', 'skipped'], ['build', 'failed'], ['static_analysis', 'partial']].map(([k, st]) => `${stageName(k!)} ${stageStateText(st!)}`));
+    for (const chip of chips) expect(inView(chip)).toBe(true);
+    // The hints for a better result: title and count in view, the hints themselves folded.
+    const hints = screen.getByRole('group', { name: new RegExp(`^${t.improve.title} · `) }) as HTMLDetailsElement;
+    expect(hints.open).toBe(false);
+    expect(inView(hints.querySelector(':scope > summary')!)).toBe(true);
+    expect(hints.querySelector(':scope > summary')!.textContent).toMatch(/· \d+건$/);
+    for (const item of hints.querySelectorAll('li')) expect(inView(item)).toBe(false);
   });
 });

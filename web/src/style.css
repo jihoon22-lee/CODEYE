@@ -727,8 +727,10 @@ details.install > :not(summary) { margin-left: 0; }
 
 /* --- compact screens: the result first, the process second, the limits third --- */
 /* project list screen */
-.page-head { display: flex; align-items: baseline; gap: var(--s4); margin-top: var(--s4); }
+.page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); margin-top: var(--s4); }
 .page-head h1 { margin: 0; font-size: var(--fs-xl); }
+/* A screen that still has an introduction keeps it on its own line under the title. */
+.page-head > p { flex: 1 0 100%; margin: 0; }
 .help-link { margin-left: auto; }
 .start-panel { margin-top: var(--s3); }
 .quick-form > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

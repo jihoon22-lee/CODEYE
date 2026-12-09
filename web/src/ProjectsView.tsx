@@ -260,7 +260,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
   if (selectedId === null) return <>
     <section className="page-head" aria-labelledby="projects-title">
       <h1 id="projects-title">{p.title}</h1>
-      <a className="help-link small" href={t.help.url} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
+      <a className="help-link small" href={t.help.projects} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
     </section>
     <ProjectDeletions api={api} requested={deleted} />
     {create}

@@ -486,6 +486,12 @@
 .web-report .report-layout { padding: clamp(.5rem, 1.2cqi, 1rem); border-radius: .75rem; }
 .web-report .report-brand { flex-wrap: wrap; gap: .1rem .5rem; }
 .web-report .report-help { margin-inline-start: auto; font-size: .76rem; }
+/* One help link is shown at a time: in the rail's brand line, or in the title block when the rail
+   is the narrow tab bar without its brand line. */
+.web-report .report-help-narrow { display: none; }
+@container codeye-report (width < 52rem) {
+  .web-report .report-help-narrow { display: inline; }
+}
 
 .web-report .report-keyfacts { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
 .web-report .report-keyfacts > div { min-width: 4.6rem; padding: .3rem .7rem; border: 1px solid var(--report-line); border-radius: .5rem; background: var(--report-canvas); }

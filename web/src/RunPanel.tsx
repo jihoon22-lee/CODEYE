@@ -232,7 +232,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         {status !== null && <span className="visually-hidden">{announced}</span>}
       </div>
       <p className="update-note">
-        {terminal ? t.runs.terminalNote : hidden && mode !== 'paused' ? t.runs.pollingHidden : stopped ? t.runs.pollStopped : updateText(mode)}
+        <span>{terminal ? t.runs.terminalNote : hidden && mode !== 'paused' ? t.runs.pollingHidden : stopped ? t.runs.pollStopped : updateText(mode)}</span>
+        {/* How to read this screen (the queue, the estimate, a quiet stage) is in the guide, not on it. */}
+        {' · '}<a className="help-link" href={t.help.run} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
       </p>
     </div>
     {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
@@ -490,7 +492,7 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
       : <small> {i.needsManager}</small>)}
   </li>;
   // Closed, with the number of items in its summary: the hints are a follow-up, not the result.
-  return <details className="notice improve">
+  return <details className="notice improve" aria-labelledby={`improve-${runId}`}>
     <summary id={`improve-${runId}`}>{i.title} · {i.count(hints.length)}</summary>
     {own.length > 0 && <ul>{own.map(h => item(h, h.text))}</ul>}
     {forAdmin.length > 0 && <>

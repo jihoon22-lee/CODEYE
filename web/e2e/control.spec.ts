@@ -28,7 +28,7 @@ test('real session, project registration, durable request and cancellation', asy
   await expect(page.locator('.run-sentence')).toHaveText('분석 에이전트가 아직 연결되지 않아 시작하지 못했습니다.');
   // Chromium has EventSource, so the panel follows the run's event stream (same origin,
   // session cookie, CSP connect-src 'self') instead of polling.
-  await expect(page.getByText(/^실시간으로 갱신하고 있습니다/)).toBeVisible();
+  await expect(page.getByText('실시간 갱신', { exact: true })).toBeVisible();
   // Stages come from the same server aggregation for detail and list. A queued
   // run has not started source acquisition and has no plan yet.
   const source = page.getByRole('button', { name: '소스 준비 ◷ 대기', exact: true });
