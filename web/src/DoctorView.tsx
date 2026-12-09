@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { parseReport, type Report } from './doctor';
 import { CopyText } from './CopyText';
+import { HelpLink } from './HelpLink';
 import { ko as t } from './locales/ko';
 
 // Alternate view: reads a doctor JSON file locally. Nothing is uploaded or stored.
@@ -9,7 +10,7 @@ export function DoctorView() {
   const [error, setError] = useState(false);
   const importRevision = useRef(0);
   return <>
-    <section className="page-head"><h1>{t.title}</h1><p>{t.intro}</p></section>
+    <section className="page-head"><h1>{t.title}</h1><HelpLink href={t.help.doctor} /></section>
     <section className="panel" aria-labelledby="diagnostic"><h2 id="diagnostic">{t.diagnostic}</h2><p>{t.commandHelp}</p><p><CopyText text="codeye doctor --format json > doctor.json" /></p>
       <label className="file">{t.open}<input type="file" accept=".json,application/json" onChange={async event => {
         const file = event.target.files?.[0]; if (!file) return;

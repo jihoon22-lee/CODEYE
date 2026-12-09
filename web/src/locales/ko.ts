@@ -28,6 +28,8 @@ export const ko = {
     projects: `${GUIDE_URL}#프로젝트와-source-root`,
     run: `${GUIDE_URL}#실행-화면-읽는-법`,
     report: `${GUIDE_URL}#보고서-읽기`,
+    tools: `${GUIDE_URL}#사용할-수-있는-도구-확인`,
+    doctor: `${GUIDE_URL}#환경-진단-파일-보기`,
   },
   nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 
@@ -43,8 +45,6 @@ export const ko = {
   },
   tools: {
     title: '도구',
-    intro: '이 서비스가 찾은 분석 도구와 모델, Git입니다. 내 프로젝트에 쓰이는 언어의 도구를 먼저 보여 줍니다.',
-    noInstall: 'CODEYE는 도구를 설치하지 않습니다. 서버 운영자가 도구를 추가하면 다음에 서비스를 시작하거나 도구를 다시 찾을 때 찾습니다.',
     loading: '불러오는 중…',
     failed: '설치 정보를 불러오지 못했습니다.',
     reload: '다시 불러오기',
@@ -61,6 +61,7 @@ export const ko = {
     statusUnknown: (raw: string) => `알 수 없음 (${raw})`,
     none: '아직 찾아본 적이 없습니다. 터미널에서 codeye up을 실행하면 도구를 찾습니다.',
     detectedAt: (at: string) => `마지막으로 찾은 시각: ${at}`,
+    addAfterTitle: '설치한 도구를 찾게 하려면',
     addAfter: '없는 도구를 설치한 뒤 터미널에서 codeye up을 다시 실행하면 찾습니다. 그다음 보고서의 "다시 시도"를 누르면 그 도구로 다시 분석합니다.',
     command: '다시 찾기',
     model: '모델',
@@ -79,7 +80,6 @@ export const ko = {
     githubAccount: (account: string) => `계정 ${account}`,
     githubConfigured: '인증정보 설정됨. 계정 확인 대기 중',
     githubPublic: '공개 저장소 접근',
-    githubConfigHelp: '비공개 저장소를 연결하려면 저장소에서 플랫폼 계정에 읽기 권한을 부여하고 서비스 설정의 github.token_env를 지정하세요.',
     pathsAdminOnly: '도구의 위치와 설치 방법은 관리자에게만 보입니다.',
   },
 
@@ -200,7 +200,6 @@ export const ko = {
 
   // --- doctor viewer (alternate view) ---
   title: '환경 진단',
-  intro: '분석을 실행할 컴퓨터가 CODEYE에 필요한 것(작업 디스크, 데이터베이스, 분석 도구)을 갖췄는지 확인합니다.',
   limitation: '진단 파일에 기록된 환경과 검사마다 확인한 범위를 보여 줍니다.',
   diagnostic: '내 환경 확인',
   commandHelp: '그 컴퓨터의 터미널에서 아래 명령을 실행하고, 만들어진 JSON 파일을 여기서 여세요. 명령의 종료 코드가 1이면 꼭 필요한 항목(작업 디스크, 설정한 데이터베이스, 쓸 수 있는 기준 분석기, 설정에 적은 도구) 중 실패한 것이 있다는 뜻입니다.',

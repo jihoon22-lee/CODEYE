@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DoctorView } from './DoctorView';
 import example from '../../examples/doctor.json';
+import { ko as t } from './locales/ko';
+import { inView } from './test-utils';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function upload(text: () => Promise<string>) {
@@ -28,4 +30,13 @@ it('keeps the newest import when an older file finishes later', async () => {
   await act(async () => finish(JSON.stringify(example)));
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+// TC-1075: what the diagnostic is lives in the guide behind the help link; what the file view can and
+// cannot show (read only here, the checks the file recorded) stays in view.
+it('links the guide for what the diagnostic is and keeps the limits of the file view in view', () => {
+  render(<DoctorView />);
+  expect(screen.getByRole('link', { name: t.help.label }).getAttribute('href')).toBe(t.help.doctor);
+  expect(document.querySelector('.page-head p')).toBeNull();
+  for (const text of [t.limitation, t.privacy, t.commandHelp]) expect(inView(screen.getByText(text))).toBe(true);
 });

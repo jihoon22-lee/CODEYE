@@ -22,9 +22,13 @@ const sections = new Map<string, string>();
 const anchorOf = (url: string) => decodeURIComponent(new URL(url).hash.slice(1));
 const section = (url: string) => sections.get(anchorOf(url)) ?? '';
 
-describe('help links of the three main screens', () => {
+// Every screen's link: each key of ko.help except the link's own label.
+const links = Object.entries(ko.help).filter(([key]) => key !== 'label').map(([key, url]) => [key, url as string] as const);
+
+describe('help links of the screens', () => {
   it('each lands on an existing heading of docs/GUIDE.md', () => {
-    for (const url of [ko.help.projects, ko.help.run, ko.help.report]) {
+    expect(links.length).toBeGreaterThan(3);
+    for (const [, url] of links) {
       expect(new URL(url).pathname.endsWith('/docs/GUIDE.md')).toBe(true);
       expect([...sections.keys()]).toContain(anchorOf(url));
     }
@@ -44,5 +48,16 @@ describe('help links of the three main screens', () => {
     const text = section(ko.help.report);
     for (const state of ['unreviewed', 'inconclusive', 'refuted', 'supported', 'reproduced']) expect(text).toContain(reportKo.validation[state]);
     for (const words of ['도구 진단', '모델 후보', '분석 공백']) expect(text).toContain(words);
+  });
+
+  // TC-1081: the explanation each remaining screen no longer shows is in the section its link opens.
+  it('the tools section says CODEYE installs nothing, how to find a tool again and how to connect a private repository', () => {
+    const text = section(ko.help.tools);
+    for (const words of ['설치하지 않는다', '내 프로젝트', 'codeye up', '다시 시도', 'github.token_env', '읽기 권한']) expect(text).toContain(words);
+  });
+
+  it('the diagnostic file section says what the diagnostic checks', () => {
+    const text = section(ko.help.doctor);
+    for (const words of ['작업 디스크', '데이터베이스', '분석 도구', 'codeye doctor']) expect(text).toContain(words);
   });
 });

@@ -1,56 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { PROJECTS, RETENTION, RUN_DONE, RUN_RUNNING, SESSION, SETTINGS, SETUP, report } from './screenStubs';
+import { openStubbed, type Who } from './screenStubs';
 
 // The project list, a running run and a finished run with its report, from the built web app (web/dist)
 // with made-up API answers and no service (scripts/browser_smoke.py runs it). At phone width the page
 // does not scroll sideways and the counts and the finding list come first; at desktop width the overview
 // uses two columns. At both widths every failure, partial or limit marker is visible without opening
 // anything, while the explanation behind it stays folded.
-const dist = new URL('../dist/', import.meta.url);
-const ORIGIN = 'http://codeye.test';
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
-
-async function open(page: Page, hash: string) {
-  if (!existsSync(new URL('index.html', dist))) throw new Error('web/dist가 없습니다. npm run build 뒤에 실행합니다');
-  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  const missing = json({ error: { code: 'NOT_FOUND', message: 'not found', retryable: false, request_id: 'r' } }, 404);
-  let settings = SETTINGS;
-  await page.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== ORIGIN) return route.abort();
-    const p = url.pathname;
-    if (!p.startsWith('/api/')) {
-      const file = new URL('.' + (p === '/' ? '/index.html' : p), dist);
-      if (!existsSync(file)) return route.fulfill({ status: 404 });
-      const ext = p === '/' ? '.html' : p.slice(p.lastIndexOf('.'));
-      return route.fulfill({ status: 200, contentType: TYPES[ext] ?? 'application/octet-stream', body: readFileSync(file) });
-    }
-    if (p === '/api/v1/session') return route.fulfill(json(SESSION));
-    if (p === '/api/v1/source-roots') return route.fulfill(json({ items: [{ id: 'root1', label: 'team-root' }] }));
-    if (p === '/api/v1/providers') return route.fulfill(json({ items: [{ id: 'gh', kind: 'github', host: 'github.com' }] }));
-    if (p === '/api/v1/setup') return route.fulfill(json(SETUP));
-    if (p === '/api/v1/project-deletions') return route.fulfill(json({ items: [] }));
-    if (p === '/api/v1/projects') return route.fulfill(json({ items: PROJECTS, next_cursor: null }));
-    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(p);
-    if (project) { const found = PROJECTS.find(x => x.id === project[1]); return route.fulfill(found ? json(found) : missing); }
-    if (/\/schedules$/.test(p)) return route.fulfill(json({ items: [], can_manage: true }));
-    if (/\/projects\/[^/]+\/runs$/.test(p)) return route.fulfill(json({ items: [], next_cursor: null }));
-    if (/finding-reviews/.test(p)) return route.fulfill(json({ items: [] }));
-    if (p === '/api/v1/runs/run-live') return route.fulfill(json(RUN_RUNNING));
-    if (p === '/api/v1/runs/run-done') return route.fulfill(json(RUN_DONE));
-    if (p === '/api/v1/runs/run-done/report') return route.fulfill(json(report()));
-    if (p === '/api/v1/admin/users') return route.fulfill(json({ items: [], next_cursor: null }));
-    if (p === '/api/v1/admin/retention') return route.fulfill(json(RETENTION));
-    if (p === '/api/v1/admin/settings') {
-      if (route.request().method() === 'PUT') settings = { ...settings, ...JSON.parse(route.request().postData() ?? '{}') };
-      return route.fulfill(json(settings));
-    }
-    return route.fulfill(missing);
-  });
-  // The run screen polls instead of opening an event stream.
-  await page.addInitScript(() => { (window as { EventSource?: unknown }).EventSource = undefined; });
-  await page.goto(`${ORIGIN}/${hash}`);
+async function open(page: Page, hash: string, who: Who = 'admin') {
+  await openStubbed(page, hash, { who });
 }
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

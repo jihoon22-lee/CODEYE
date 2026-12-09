@@ -30,7 +30,8 @@ test('the tools panel lists what was found and how to add the rest', async () =>
   await page.getByRole('button', { name: '도구', exact: true }).click();
   // One table per language group; the go row says the tool was found.
   await expect(page.locator('details[data-group="go"] [data-tool="go"]')).toContainText('찾음');
-  await expect(page.getByText('CODEYE는 도구를 설치하지 않습니다.', { exact: false })).toBeVisible();
+  // That CODEYE installs no tool is said in the guide section the screen's one help link opens.
+  await expect(page.getByRole('link', { name: '사용 안내' })).toHaveAttribute('href', /GUIDE\.md#사용할-수-있는-도구-확인$/);
   await expect(page.getByText('서버 폴더', { exact: true })).toBeVisible();
   await expect(page.getByText(/연결할 수 있는 호스트: github\.com/)).toBeVisible();
 });
