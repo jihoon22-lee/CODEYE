@@ -51,8 +51,13 @@ type PostgresBin struct {
 	Dir     string
 	Version string // e.g. "17.10"
 	Major   int
-	// Source says where Dir came from (flag, config, environment, PATH, system).
+	// Source says where Dir came from (flag, config, environment, PATH, system,
+	// bundled).
 	Source string
+	// BundledMajor is the major version of the usable PostgreSQL shipped in
+	// the release pack, 0 when there is none. It is set on every result of a
+	// search that looked at the bundle, so a refusal can name it.
+	BundledMajor int
 }
 
 // PostgresSearch says where to look for PostgreSQL binaries. Explicit
@@ -60,9 +65,17 @@ type PostgresBin struct {
 // installation; otherwise PATH and the usual system locations are searched
 // and the highest major version is used (or the one matching DataMajor, the
 // version of an existing data directory, when it is installed).
+//
+// BundledDir is the postgres/bin directory of the release pack beside the
+// executable (see BundledPostgresDir); callers leave it empty when the bundle
+// must not be used (external database mode). Without a data directory the
+// bundle is preferred over installed programs. With one, installed programs of
+// the data directory's major version come first and the bundle is used only
+// when its major version matches.
 type PostgresSearch struct {
 	Flag, Config, Env string
 	PathEnv           string
+	BundledDir        string
 	DataMajor         int
 	// SystemGlobs replace the system locations (tests).
 	SystemGlobs []string
@@ -119,9 +132,29 @@ func FindPostgres(ctx context.Context, s PostgresSearch) (PostgresBin, error) {
 			consider(m, "system")
 		}
 	}
-	if len(found) == 0 {
-		return PostgresBin{}, fmt.Errorf("%w (searched: CODEYE_POSTGRES_BIN_DIR, PATH, %s; version %d or newer with %s). Install `postgresql` (Ubuntu: `sudo apt install postgresql`), or set `database.postgres_bin_dir`, or use `database.mode: external`",
-			ErrPostgresNotFound, strings.Join(globs, ", "), MinPostgresMajor, strings.Join(postgresPrograms, ", "))
+	var bundled *PostgresBin
+	bundleNote := ""
+	if s.BundledDir != "" {
+		if b, err := probePostgresDir(ctx, filepath.Clean(s.BundledDir)); err == nil {
+			b.Source = "bundled"
+			bundled = &b
+			for i := range found {
+				found[i].BundledMajor = b.Major
+			}
+		} else if _, serr := os.Stat(s.BundledDir); serr != nil {
+			bundleNote = fmt.Sprintf("the pack's postgres/ directory was not found beside the executable (%s)", s.BundledDir)
+		} else {
+			bundleNote = fmt.Sprintf("the bundled PostgreSQL in %s is unusable: %v", s.BundledDir, err)
+		}
+	}
+	best := func(list []PostgresBin) PostgresBin {
+		b := list[0]
+		for _, c := range list[1:] {
+			if c.Major > b.Major {
+				b = c
+			}
+		}
+		return b
 	}
 	if s.DataMajor > 0 {
 		for _, b := range found {
@@ -129,14 +162,35 @@ func FindPostgres(ctx context.Context, s PostgresSearch) (PostgresBin, error) {
 				return b, nil
 			}
 		}
-	}
-	best := found[0]
-	for _, b := range found[1:] {
-		if b.Major > best.Major {
-			best = b
+		if bundled != nil && bundled.Major == s.DataMajor {
+			return *bundled, nil
 		}
+	} else if bundled != nil {
+		return *bundled, nil
 	}
-	return best, nil
+	if len(found) > 0 {
+		return best(found), nil
+	}
+	if bundled != nil {
+		// Only the bundle exists and its major version differs from the data
+		// directory's: CheckVersion refuses it and names both.
+		return *bundled, nil
+	}
+	if bundleNote != "" {
+		bundleNote = "; " + bundleNote
+	}
+	return PostgresBin{}, fmt.Errorf("%w (searched: CODEYE_POSTGRES_BIN_DIR, PATH, %s; version %d or newer with %s%s). Unpack the release pack so its postgres/ directory sits beside the codeye executable, or install `postgresql` (Ubuntu: `sudo apt install postgresql`), or set `database.postgres_bin_dir` to the directory of installed programs, or use `database.mode: external`",
+		ErrPostgresNotFound, strings.Join(globs, ", "), MinPostgresMajor, strings.Join(postgresPrograms, ", "), bundleNote)
+}
+
+// BundledPostgresDir is the directory of the PostgreSQL programs shipped in
+// the release pack: postgres/bin beside the real executable exe. It is only a
+// location; FindPostgres checks that it holds a usable installation.
+func BundledPostgresDir(exe string) string {
+	if exe == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), "postgres", "bin")
 }
 
 func exeName(name string) string {
@@ -221,6 +275,14 @@ func (c Cluster) CheckVersion() error {
 	major, err := c.Layout.DataMajor()
 	if err != nil {
 		return err
+	}
+	if major != 0 && major != c.Bin.Major && c.Bin.Source == "bundled" {
+		return fmt.Errorf("the managed data directory %s was created by PostgreSQL %d, but the PostgreSQL bundled in this pack is %d and no installed PostgreSQL %d was found - point `database.postgres_bin_dir` at PostgreSQL %d binaries, or back up with those and restore into a new state_dir",
+			c.Layout.PostgresData(), major, c.Bin.Major, major, major)
+	}
+	if major != 0 && major != c.Bin.Major && c.Bin.BundledMajor != 0 {
+		return fmt.Errorf("the managed data directory %s was created by PostgreSQL %d, found %d binaries (%s) and the bundled PostgreSQL %d - point `database.postgres_bin_dir` at PostgreSQL %d binaries, or back up with those and restore into a new state_dir",
+			c.Layout.PostgresData(), major, c.Bin.Major, c.Bin.Dir, c.Bin.BundledMajor, major)
 	}
 	if major != 0 && major != c.Bin.Major {
 		return fmt.Errorf("the managed data directory %s was created by PostgreSQL %d, found %d binaries (%s) - point `database.postgres_bin_dir` at PostgreSQL %d binaries, or back up with those and restore into a new state_dir",

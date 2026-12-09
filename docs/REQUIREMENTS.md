@@ -45,7 +45,7 @@ CODEYE 저장소 자체의 자동 테스트(GitHub Actions)는 위 CI 비목표�
 
 | 영역 | 현재 제공 |
 |---|---|
-| 실행 형태 | 상태 디렉터리의 관리형 PostgreSQL(기본) 또는 운영자가 준비한 PostgreSQL, controller(loopback, 또는 다른 머신용 TLS·명시적 평문 HTTP)와 로컬 에이전트. `codeye up`·`open`·`start`·`stop`·`status`(Linux 전용), 한 머신의 여러 워커와 최소·최대 자동 증감, 취소, lease·fencing |
+| 실행 형태 | 상태 디렉터리의 관리형 PostgreSQL(기본, 서버 프로그램은 배포팩에 포함하며 설치된 PostgreSQL도 쓸 수 있다) 또는 운영자가 준비한 PostgreSQL, controller(loopback, 또는 다른 머신용 TLS·명시적 평문 HTTP)와 로컬 에이전트. `codeye up`·`open`·`start`·`stop`·`status`(Linux 전용), 한 머신의 여러 워커와 최소·최대 자동 증감, 취소, lease·fencing |
 | 계정 | 이메일·비밀번호 회원가입과 로그인, 기존 사용자 이름·일회용 링크 로그인. 같은 소스를 등록해도 사용자마다 프로젝트·실행·보고서를 소유하고 접근은 프로젝트 ACL로 관리한다 |
 | 입력 | 서비스 Linux 계정이 읽을 수 있는 서버·NFS 폴더, 승인된 HTTPS 호스트의 Git 저장소 브랜치와 GitHub.com/GHES pull request. 저장소 웹훅과 PR 댓글 멘션으로도 분석을 요청한다. 비공개 저장소는 설치에 지정한 플랫폼 GitHub 계정으로 읽는다. 설명 없이 등록하고 문서·환경·모듈을 자동 탐색. 저장소 루트의 `.codeye.yml`(선택)로 분석 범위를 좁힌다(REQ-051) |
 | 정적 분석 | Java, Go, Python, JS/TS, C/C++, Rust에서 언어별 검사기를 실행한다. 도구별 검사 목적, 처리 범위와 진단 위치를 확인할 수 있다. [분석기 목록](ANALYZERS.md#분석기-목록) |

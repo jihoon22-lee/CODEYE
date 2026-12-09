@@ -1499,7 +1499,8 @@
                 "database.postgres_bin_dir",
                 "CODEYE_POSTGRES_BIN_DIR",
                 "PATH",
-                "system"
+                "system",
+                "bundled"
               ]
             },
             "programs": {

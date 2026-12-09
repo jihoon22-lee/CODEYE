@@ -198,7 +198,16 @@ func modelDestination(cfg *instance.Config, menv instance.ModelEnv) Destination 
 func findPostgres(ctx context.Context, cfg *instance.Config) Postgres {
 	pg := Postgres{Status: "not_found", Programs: []Program{}}
 	dir := ""
-	if b, err := instance.FindPostgres(ctx, instance.PostgresSearch{Config: cfg.Database.PostgresBinDir, Env: os.Getenv("CODEYE_POSTGRES_BIN_DIR"), PathEnv: os.Getenv("PATH")}); err == nil {
+	search := instance.PostgresSearch{Config: cfg.Database.PostgresBinDir, Env: os.Getenv("CODEYE_POSTGRES_BIN_DIR"), PathEnv: os.Getenv("PATH")}
+	if cfg.Managed() {
+		// The bundle belongs to the managed cluster; external mode never uses it.
+		if exe, err := os.Executable(); err == nil {
+			if real, err := filepath.EvalSymlinks(exe); err == nil {
+				search.BundledDir = instance.BundledPostgresDir(real)
+			}
+		}
+	}
+	if b, err := instance.FindPostgres(ctx, search); err == nil {
 		pg.Status, pg.Version, pg.Source, dir = "found", b.Version, b.Source, b.Dir
 	}
 	for _, name := range postgresPrograms {
