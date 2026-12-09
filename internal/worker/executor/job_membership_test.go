@@ -1,7 +1,10 @@
 package executor
 
 import (
+	"encoding/json"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,5 +157,156 @@ func TestDescribeJobReading(t *testing.T) {
 	got = describeJobReading(jobReading{active: 1, assigned: 1, capacity: 8}, mainPID, jobUnresolved)
 	if !strings.Contains(got, "unresolved") || !strings.Contains(got, "listed_besides_main=0") {
 		t.Errorf("%q", got)
+	}
+}
+
+// memberKind sorts a Job member other than the main process by what it can
+// be after a plain exit, in the measurement of how the Job looks then.
+type memberKind int
+
+const (
+	// memberHost: the console host (conhost.exe) that Windows creates for a
+	// tool that has a console of its own. It is a member for a moment after
+	// the tool exits.
+	memberHost memberKind = iota
+	// memberGone: the process had already terminated when it was looked at;
+	// the Job still counted it.
+	memberGone
+	// memberTool: anything else, including a running process that cannot be
+	// identified. A plain exit must leave none of these behind.
+	memberTool
+)
+
+// classifyMember sorts a member by its image base name ("" when it could not
+// be read) and whether its process had already terminated. The console host
+// is recognised by name only here, in the measurement; the executor does not
+// exempt any image from its leftover verdict.
+func classifyMember(image string, terminated bool) memberKind {
+	switch {
+	case terminated:
+		return memberGone
+	case strings.EqualFold(image, "conhost.exe"):
+		return memberHost
+	default:
+		return memberTool
+	}
+}
+
+// membershipGiveUp ends the observation of one plain exit whose Job is still
+// not empty. The executor waits jobSettle for the Job to empty and reports
+// what remains after that, so the measurement keeps watching for twice that
+// long: a member that is gone between jobSettle and this bound is a late
+// teardown the executor would have reported, and one that is still there at
+// this bound is a Job that does not empty.
+const membershipGiveUp = 2 * jobSettle
+
+// membershipSummary describes how a Job looked between the moment the main
+// process handle was signalled and the first empty reading.
+type membershipSummary struct {
+	Runs          int            `json:"runs"`
+	NotEmptyFirst int            `json:"not_empty_first"`
+	Shapes        map[string]int `json:"shapes"`
+	// OtherImages counts, per image base name, the members other than the
+	// main process that were seen (once per run and process).
+	OtherImages map[string]int `json:"other_images"`
+	// ToolImages is the part of OtherImages that is neither the console host
+	// nor a process that had already terminated.
+	ToolImages map[string]int `json:"tool_images"`
+	// MaxToNoTool is the longest time after the exit until a reading showed
+	// no member of kind memberTool; MaxToEmpty until the Job was empty,
+	// console host included. Both are timed only for runs whose first reading
+	// was not already that way.
+	MaxToNoTool time.Duration `json:"max_to_no_tool"`
+	MaxToEmpty  time.Duration `json:"max_to_empty"`
+	// HostPastSettle counts runs in which a console host was still listed
+	// after jobSettle. The executor would report such a member as a leftover.
+	HostPastSettle int      `json:"host_past_settle"`
+	NeverEmpty     int      `json:"never_empty"`
+	Errors         []string `json:"errors"`
+}
+
+// problems lists what a plain exit must not show: a read error, a Job that
+// never became empty, or a member that is not the console host (or already
+// terminated) still there after jobSettle. A console host that leaves later
+// than jobSettle is not a problem of this measurement; it is counted in
+// HostPastSettle for the log.
+func (s membershipSummary) problems() []string {
+	var out []string
+	if len(s.Errors) > 0 {
+		out = append(out, "read errors: "+strings.Join(s.Errors, "; "))
+	}
+	if s.NeverEmpty > 0 {
+		out = append(out, "the Job was not empty "+membershipGiveUp.String()+" after the exit in "+strconv.Itoa(s.NeverEmpty)+" runs")
+	}
+	if s.MaxToNoTool > jobSettle {
+		out = append(out, "a member other than the console host stayed for "+s.MaxToNoTool.String()+", longer than the settle bound "+jobSettle.String()+": "+strings.Join(sortedKeys(s.ToolImages), ", "))
+	}
+	return out
+}
+
+func sortedKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func (s membershipSummary) check(t *testing.T, label string) {
+	t.Helper()
+	b, _ := json.Marshal(s)
+	t.Logf("%s: max time to no tool member %s, to empty %s, console host past the settle bound in %d of %d runs (settle bound %s): %s",
+		label, s.MaxToNoTool, s.MaxToEmpty, s.HostPastSettle, s.Runs, jobSettle, b)
+	for _, p := range s.problems() {
+		t.Errorf("%s: %s", label, p)
+	}
+}
+
+func TestClassifyMember(t *testing.T) {
+	cases := []struct {
+		image      string
+		terminated bool
+		want       memberKind
+	}{
+		{"conhost.exe", false, memberHost},
+		{"CONHOST.EXE", false, memberHost},
+		{"conhost.exe", true, memberGone},
+		{"", true, memberGone},
+		{"", false, memberTool},
+		{"(no image name)", false, memberTool},
+		{"codeye.test.exe", false, memberTool},
+		{"conhost.exe.bak", false, memberTool},
+	}
+	for _, c := range cases {
+		if got := classifyMember(c.image, c.terminated); got != c.want {
+			t.Errorf("classifyMember(%q, %v) = %d, want %d", c.image, c.terminated, got, c.want)
+		}
+	}
+}
+
+// A console host that stays well past the settle bound is only counted; a
+// member that is not the console host, a Job that never empties, and a read
+// error are failures.
+func TestMembershipProblems(t *testing.T) {
+	host := membershipSummary{Runs: 15, MaxToEmpty: 1500 * time.Millisecond, MaxToNoTool: 40 * time.Millisecond, HostPastSettle: 11}
+	if p := host.problems(); len(p) != 0 {
+		t.Fatalf("a slow console host alone must not fail: %v", p)
+	}
+	tool := host
+	tool.MaxToNoTool = jobSettle + time.Millisecond
+	tool.ToolImages = map[string]int{"codeye.test.exe": 1}
+	if p := tool.problems(); len(p) != 1 || !strings.Contains(p[0], "codeye.test.exe") {
+		t.Fatalf("a lingering tool process must fail: %v", p)
+	}
+	never := host
+	never.NeverEmpty = 1
+	if len(never.problems()) != 1 {
+		t.Fatalf("a Job that never empties must fail: %v", never.problems())
+	}
+	failed := host
+	failed.Errors = []string{"read: boom"}
+	if len(failed.problems()) != 1 {
+		t.Fatalf("a read error must fail: %v", failed.problems())
 	}
 }
