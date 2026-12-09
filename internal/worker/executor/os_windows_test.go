@@ -5,6 +5,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -83,24 +84,15 @@ func platformHelper(mode string, args []string) bool {
 	return true
 }
 
-// membershipSummary describes how a Job looked between the moment the main
-// process handle was signalled and the first empty reading.
-type membershipSummary struct {
-	Runs          int            `json:"runs"`
-	NotEmptyFirst int            `json:"not_empty_first"`
-	Shapes        map[string]int `json:"shapes"`
-	OtherImages   map[string]int `json:"other_images"`
-	MaxToEmpty    time.Duration  `json:"max_to_empty"`
-	NeverEmpty    int            `json:"never_empty"`
-	Errors        []string       `json:"errors"`
-}
-
 // observePlainExits starts a helper that only exits, n times, in a Job like
-// Run does, and reads the Job without sleeping from the moment the main
-// handle is signalled until a reading is empty (at most 2 s). Members other
-// than the main process are recorded by image base name only.
+// Run does, and reads the Job from the moment the main handle is signalled
+// until a reading is empty, pausing pollInterval between readings as the
+// executor does (reading without a pause measured a slower console host
+// teardown on a loaded runner than the executor ever sees). A member other
+// than the main process is recorded by image base name and sorted by
+// classifyMember; it gives up after membershipGiveUp.
 func observePlainExits(n int, pipes bool) membershipSummary {
-	s := membershipSummary{Shapes: map[string]int{}, OtherImages: map[string]int{}}
+	s := membershipSummary{Shapes: map[string]int{}, OtherImages: map[string]int{}, ToolImages: map[string]int{}}
 	self, err := os.Executable()
 	if err != nil {
 		s.Errors = append(s.Errors, "executable unknown")
@@ -128,43 +120,71 @@ func observePlainExits(n int, pipes bool) membershipSummary {
 		s.Runs++
 		<-p.exited()
 		begin := time.Now()
-		seen := map[uintptr]bool{}
+		counted := map[uintptr]bool{}
+		noTool, hostPast := false, false
 		for first := true; ; first = false {
 			rd, err := p.readJob()
 			if err != nil {
 				s.Errors = append(s.Errors, "read: "+err.Error())
 				break
 			}
+			elapsed := time.Since(begin)
 			v := classifyJob(rd, p.pid)
+			// A list that did not fit holds at least one member that is not
+			// the main process and cannot be named.
+			tool, host := rd.moreData, false
+			mainListed, others := false, 0
+			if v != jobEmpty {
+				for _, id := range rd.ids {
+					if int(id) == p.pid {
+						mainListed = true
+						continue
+					}
+					others++
+					image, terminated := memberImage(uint32(id))
+					switch classifyMember(image, terminated) {
+					case memberHost:
+						host = true
+					case memberTool:
+						tool = true
+					}
+					if !counted[id] {
+						counted[id] = true
+						s.OtherImages[image]++
+						if classifyMember(image, terminated) == memberTool {
+							s.ToolImages[image]++
+						}
+					}
+				}
+			}
+			if !tool && !noTool {
+				noTool = true
+				if !first {
+					s.MaxToNoTool = max(s.MaxToNoTool, elapsed)
+				}
+			}
+			if host && elapsed > jobSettle && !hostPast {
+				hostPast = true
+				s.HostPastSettle++
+			}
 			if v == jobEmpty {
 				// Timed only when a reading was not empty; otherwise the
 				// time is just this goroutine's scheduling.
 				if !first {
-					s.MaxToEmpty = max(s.MaxToEmpty, time.Since(begin))
+					s.MaxToEmpty = max(s.MaxToEmpty, elapsed)
 				}
 				break
 			}
 			if first {
 				s.NotEmptyFirst++
 			}
-			mainListed, others := false, 0
-			for _, id := range rd.ids {
-				if int(id) == p.pid {
-					mainListed = true
-					continue
-				}
-				others++
-				if !seen[id] {
-					seen[id] = true
-					s.OtherImages[imageBaseName(uint32(id))]++
-				}
-			}
 			s.Shapes[fmt.Sprintf("%s active=%d assigned=%d listed=%d main_listed=%v others=%d more_data=%v",
 				v, rd.active, rd.assigned, len(rd.ids), mainListed, others, rd.moreData)]++
-			if time.Since(begin) > 2*time.Second {
+			if elapsed > membershipGiveUp {
 				s.NeverEmpty++
 				break
 			}
+			time.Sleep(pollInterval)
 		}
 		_ = cmd.Wait()
 		p.release()
@@ -173,27 +193,25 @@ func observePlainExits(n int, pipes bool) membershipSummary {
 	return s
 }
 
-func imageBaseName(pid uint32) string {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+// memberImage names the image of a Job member by its base name and reports
+// whether its process had already terminated. A name that cannot be read is
+// "(no image name)" or "(cannot open)".
+func memberImage(pid uint32) (image string, terminated bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
 	if err != nil {
-		return "(cannot open)"
+		// No process with that PID any more: the Job still counted it.
+		return "(cannot open)", errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 	}
 	defer windows.CloseHandle(h)
+	if ev, err := windows.WaitForSingleObject(h, 0); err == nil && ev == windows.WAIT_OBJECT_0 {
+		terminated = true
+	}
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n := uint32(len(buf))
 	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
-		return "(no image name)"
+		return "(no image name)", terminated
 	}
-	return filepath.Base(windows.UTF16ToString(buf[:n]))
-}
-
-func (s membershipSummary) check(t *testing.T, label string) {
-	t.Helper()
-	b, _ := json.Marshal(s)
-	t.Logf("%s: max time to empty %s (settle bound %s): %s", label, s.MaxToEmpty, jobSettle, b)
-	if len(s.Errors) > 0 || s.NeverEmpty > 0 || s.MaxToEmpty > jobSettle {
-		t.Errorf("%s: the Job did not become empty within the settle bound after a plain exit", label)
-	}
+	return filepath.Base(windows.UTF16ToString(buf[:n])), terminated
 }
 
 type freshConsoleResult struct {
