@@ -74,6 +74,7 @@ export function backend(over: Partial<Record<string, Override>> = {}): Handler {
       case 'POST /api/v1/runs/run1/cancel': return json(202, { id: 'run1', status: 'cancel_requested', version: 2, url: null });
       case 'GET /api/v1/projects/p1/schedules': return json(200, { items: [], can_manage: false });
       case 'GET /api/v1/project-deletions': return json(200, { items: [] });
+      case 'GET /api/v1/account/git-credentials': return json(200, { items: [] });
     }
     return apiError(404, 'NOT_FOUND');
   };

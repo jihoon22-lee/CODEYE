@@ -40,6 +40,8 @@ const n = (value: number) => summaryNumber.format(value);
 
 export const reportKo = {
   sourcePath: '분석 경로', commit: '커밋', start: '시작 시각', finish: '종료 시각', published: '작성 시각',
+  sourceCredential: '소스 인증',
+  sourceCredentials: { personal: '소유자 개인 토큰', platform: '플랫폼 토큰', none: '인증 없음' } as Record<string, string>,
   duration: '소요 시간',
   durationValue: (seconds: number) => [
     Math.floor(seconds / 3600) > 0 ? `${Math.floor(seconds / 3600)}시간` : '',

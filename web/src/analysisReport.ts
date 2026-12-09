@@ -155,6 +155,8 @@ export type AnalysisReport = {
   changeScope?: ChangeScope;
   repositorySettings?: RepositorySettings;
   commit?: string | null;
+  // The kind (personal, platform, none) and host of the credential the Git snapshot was fetched with.
+  sourceCredential?: { kind: string; host: string };
   sourceBase?: string;
   includesCode?: boolean;
   published?: string | null;
@@ -580,6 +582,11 @@ export function parseAnalysisReport(
   const aiReview = object(coverage.ai_review);
   const input = object(r.inputs);
   const commit = nullable(input.commit_sha);
+  const sourceCredential = input.source_credential == null ? undefined : (() => {
+    const c = object(input.source_credential);
+    if (input.source_kind !== 'git') invalid();
+    return { kind: str(c.kind), host: str(c.host) };
+  })();
   const project = r.project == null ? undefined : (() => {
     const p = object(r.project);
     return { name: str(p.name), source: nullable(p.source), start: nullable(p.started_at), finish: nullable(p.finished_at) };
@@ -699,6 +706,7 @@ export function parseAnalysisReport(
     }),
     project,
     commit,
+    ...(sourceCredential ? { sourceCredential } : {}),
     includesCode,
     sourceBase: includesCode && input.source_kind === 'git' ? pinnedSourceBase(project?.source, commit, head) : undefined,
     ...(changeScope ? { changeScope } : {}),

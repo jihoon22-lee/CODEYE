@@ -353,6 +353,8 @@ function RunDetails({ run, sentenceId, confirmedAt }: { run: RunView; sentenceId
         {confirmedAt && <><dt>{d.lastAnswer}</dt><dd>{formatClock(confirmedAt)}</dd></>}
         <dt>{t.runs.tasks}</dt><dd>{t.runs.tasksValue(p.completed_tasks, p.total_tasks)}</dd>
         <dt>{t.runs.snapshot}</dt><dd>{run.snapshot_id ? <code>{run.snapshot_id}</code> : t.runs.snapshotNone}</dd>
+        {run.source_credential && <><dt>{t.runs.sourceCredential}</dt>
+          <dd>{Object.hasOwn(t.runs.sourceCredentials, run.source_credential.kind) ? t.runs.sourceCredentials[run.source_credential.kind] : shorten(run.source_credential.kind, 40)} · <code>{run.source_credential.host}</code></dd></>}
         {showBar && <><dt>{t.runs.percent}</dt>
         <dd>{p.estimated_percent === null ? t.runs.percentUnknown : `${p.estimated_percent}%`}
           {p.planned_weight !== undefined && <p className="small">{t.runs.percentNote}</p>}</dd></>}
