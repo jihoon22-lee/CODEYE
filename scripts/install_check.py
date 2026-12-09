@@ -84,7 +84,10 @@ def verify(directory: Path) -> list[str]:
         if code != "0":
             tail = (read(directory, f"{step}.err") or "").strip().splitlines()[-5:]
             problems.append(f"{step} exited {code}" + (": " + " | ".join(tail) if tail else ""))
-    up1, up2 = read(directory, "up1.err") or "", read(directory, "up2.err") or ""
+    # up writes its notices to standard output or standard error depending on
+    # the caller's streams, so both recorded files are read.
+    up1 = (read(directory, "up1.out") or "") + (read(directory, "up1.err") or "")
+    up2 = (read(directory, "up2.out") or "") + (read(directory, "up2.err") or "")
     if f"initialized a PostgreSQL {WANT_MAJOR}." not in up1:
         problems.append(f"the first up did not report initializing a PostgreSQL {WANT_MAJOR} cluster")
     if "initialized a PostgreSQL" in up2:

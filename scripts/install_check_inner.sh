@@ -29,13 +29,19 @@ step() { # name command...
   echo $? >"$out/$name.code"
 }
 
+status() { # name: the JSON answer goes to NAME.json, which verify reads
+  local name=$1
+  ./codeye status --format json >"$out/$name.json" 2>"$out/$name.err"
+  echo $? >"$out/$name.code"
+}
+
 step up1 ./codeye up --no-open --no-probe
-step status1 ./codeye status --format json
+status status1
 data_marker >"$out/data1.txt"
 step stop1 ./codeye stop
-step status_stopped ./codeye status --format json
+status status_stopped
 step up2 ./codeye up --no-open --no-probe
-step status2 ./codeye status --format json
+status status2
 data_marker >"$out/data2.txt"
 step stop2 ./codeye stop
 # A start that fails leaves its processes behind; do not leave them to the container.

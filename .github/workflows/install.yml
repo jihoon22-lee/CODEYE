@@ -105,5 +105,5 @@ jobs:
           for d in "$RUNNER_TEMP"/out-*; do
             [ -d "$d" ] || continue
             echo "== $d"
-            for f in "$d"/*.err "$d"/*.json "$d"/*.code; do [ -f "$f" ] && { echo "-- ${f##*/}"; tail -n 20 "$f"; }; done
+            for f in "$d"/*.out "$d"/*.err "$d"/*.json "$d"/*.txt "$d"/*.code; do [ -f "$f" ] && { echo "-- ${f##*/}"; tail -n 20 "$f"; }; done
           done
