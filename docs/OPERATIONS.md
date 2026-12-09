@@ -578,7 +578,7 @@ codeye up
 
 ## 배포판 업그레이드
 
-v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16이었으므로 v0.1.3에서 올리면 0017~0023이 적용된다. v0.1.3에서 v0.2.0으로 올리는 운영자가 알아야 할 것은 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
+v0.2.1의 DB migration은 24개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16, v0.2.0은 23이었으므로 v0.2.0에서 올리면 0024가, v0.1.3에서 올리면 0017~0024가 적용된다. v0.2.0에서 올리는 운영자가 알아야 할 것은 [v0.2.0에서 올릴 때](#v020에서-올릴-때)에, v0.1.3에서 올리는 운영자는 거기에 더해 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
 
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
 
@@ -614,11 +614,22 @@ v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
-**migration 0024(개인 Git 토큰).** 표 `user_git_credentials`(토큰 없는 메타데이터)와 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 올린 뒤 처음 `up`·`start`가 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. 그 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 0024를 적용한 DB에서는 이전 바이너리가 시작하지 않는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). [개인 토큰](GITHUB.md#개인-토큰)
+### v0.2.0에서 올릴 때
+
+v0.2.0(migration 23, 보고서 생성기 34, 검토 지침 2.14.0)에서 v0.2.1(migration 24, 생성기 35, 지침 2.15.0)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+
+- **migration 0024(개인 Git 토큰)가 적용된다.** 표 `user_git_credentials`(토큰 없는 메타데이터)와 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 23 to 24`를 출력한다(사본을 쓰지 못하면 schema를 바꾸지 않고 멈춘다). 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다. [개인 토큰](GITHUB.md#개인-토큰)
+- **되돌리기는 백업 복원뿐이다.** 0024를 적용한 DB에서는 v0.2.0 실행 파일이 시작하지 않는다(schema `newer`). 위 2단계에서 만든 백업 세트를 v0.2.0 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원하며, 올린 뒤에 생긴 실행·보고서·판정·계정 변경은 잃는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). 관리자가 화면에서 저장한 플랫폼 GitHub 토큰은 되돌린 v0.2.0의 시작이 설정에 출처가 없는 항목으로 보고 지우므로, 되돌릴 때는 그 토큰을 설정(`github.token_env`·`token_file`)으로 옮긴다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+- **올린 뒤 `codeye up` 또는 `start`를 한 번은 실행한다.** 이 명령이 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다(systemd unit의 `ExecStart`가 `start`이므로 unit을 다시 시작해도 같다). 표시가 붙기 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 개인 토큰을 저장한 사용자가 없는 동안에는 이 표시가 필요한 작업이 없다. 위 5단계의 `up`이 이 일을 한다. 붙이지 못하면 시작 출력이 이유를 한 줄로 알린다. [개인 토큰](GITHUB.md#개인-토큰)
+- **배포팩에 PostgreSQL 프로그램이 들어 있다.** 팩의 `postgres/`에 PostgreSQL 17.12의 서버 프로그램이 있다. 기존 설치는 이 번들로 바뀌지 않는다. 기존 데이터 디렉터리가 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin` 등)을 먼저 쓰고, 번들은 그 주 버전이 17일 때만 쓴다. 데이터 디렉터리가 17이 아니고 같은 주 버전의 설치본도 없으면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다. `database.postgres_bin_dir`(또는 `--postgres-bin-dir`, `CODEYE_POSTGRES_BIN_DIR`)를 이미 지정했다면 그 위치만 쓰고 번들을 찾지 않으며, `database.mode: external`은 번들을 쓰지 않는다. 어느 프로그램을 쓰는지는 `status`의 `database.source`로 확인한다. [관리형 PostgreSQL](#관리형-postgresql) · [A130](DECISIONS.md)
+- **OpenCode 로그인 방식.** `agent.model.opencode_login`의 기본값은 `managed`이고 필드가 없는 설정도 `managed`다. 기존 모델 설정(`credential_file`, `config_file`, `relay_file`, `name`)과 호출의 요청·인자·환경은 바뀌지 않는다. `store`·`home`은 관리 화면이나 설정으로 고를 때만 쓰이고, 그때 보고서에 한계(`opencode_login_store`·`opencode_login_home`)가 남는다. [OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일(검토 지침 2.15.0과 보고서 생성기 35가 들어 있다)이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다(v0.1.3에서 올릴 때의 같은 항목과 이유가 같다). 그 뒤 입력이 같으면 다시 `skipped`(`inputs_unchanged`)로 끝날 수 있다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+- **노드를 따로 둔 설치.** 서비스 머신의 에이전트는 `up`·`start`가 새 실행 파일로 다시 시작한다. 다른 머신의 노드는 개인 토큰 작업을 받지 않는다(그 실행은 `personal_token_not_available_on_node`로 기다린다). v0.2.0 노드와 v0.2.1 controller를 함께 두는 조합의 확인은 이 문서에도 시험 목록에도 없다(확인하지 않음). 노드도 같은 판으로 올린다.
+- **화면과 내보낸 HTML은 배치만 바뀌었다.** 저장 본문·집계·판정은 그대로이고 렌더링은 요청할 때 하므로 이미 게시된 보고서도 새 배치로 열리고 내보내진다. Markdown·JSON·SARIF는 그대로다. 설명 문단은 화면에서 사용 안내 링크로 옮겼다. [A132](DECISIONS.md)
 
 ### v0.1.3에서 올릴 때
 
-v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성기 34)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성기 34)이 되며 바뀐 것이다. v0.1.3에서 v0.2.1로 올릴 때는 [v0.2.0에서 올릴 때](#v020에서-올릴-때)도 함께 확인한다. 기능마다 자세한 내용은 연결한 문서에 있다.
 
 - **적용되는 migration.** 다음 일곱 개가 차례로 적용된다. 표·열·제약·트리거를 더하며, 각 파일의 머리말대로 기존 행은 바꾸지 않는다.
 
@@ -632,7 +643,7 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
   | `0022_pull_request_line_comments` | PR 변경 줄 댓글 |
   | `0023_operator_recoveries` | 운영자의 복구 확인을 노드에 전하는 기록 |
 
-- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다. 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
+- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다(v0.2.1로 올리면 16에서 24). 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
 - **되돌리기는 백업 복원뿐이다.** v0.1.3 실행 파일은 자기보다 새 schema의 DB에서 시작하지 않는다(`database schema is newer than this codeye binary`).
   - v0.1.3으로 돌아가려면 위 2단계에서 만든 백업 세트를 v0.1.3 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다([복원 실행](#복원-실행)).
   - 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 그 세트에 없으므로 잃는다.
@@ -995,13 +1006,13 @@ controller 하나와 노드 에이전트(`codeye serve`·`codeye agent`, 등록�
 공개 배포 파일과 옆의 SHA-256 검증 파일을 인터넷이 연결된 머신에서 받아 함께 옮긴다. 설치 대상에서는 묶음의 `INSTALL.md`를 따라 검증하고 `./codeye up --offline`으로 실행한다. 운영자가 배포팩을 직접 만들 때는 연결된 빌드 머신에서 Go·Node와 [scripts/offline_pack.py](../scripts/offline_pack.py)를 쓴다. [배포 파일과 검증 파일](GUIDE.md#첫-시작)
 
 ```text
-python3 scripts/offline_pack.py build [--out .codeye/pack] [--goos linux] [--goarch amd64] [--skip-web-build] [--allow-dirty]
+python3 scripts/offline_pack.py build [--out .codeye/pack] [--version V] [--goos linux] [--goarch amd64] [--skip-web-build] [--allow-dirty] [--postgres-bundle FILE]
 python3 scripts/offline_pack.py verify codeye-VERSION-linux-amd64.tar.gz | 풀어 놓은 디렉터리
 python3 scripts/offline_pack.py check-web web/dist
 ```
 
 - `build`는 `npm --prefix web run build`(생략 가능), `CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.buildVersion=… -X main.buildCommit=… -X main.buildTime=…"`, 웹 외부 주소 검사, 파일 hash, 묶음 쓰기 순이다. 작업 트리에 커밋하지 않은 변경이 있으면 `--allow-dirty` 없이는 만들지 않는다(그때 버전에 `-dirty`가 붙고 MANIFEST의 `dirty`가 true다).
-- 버전은 `git describe --tags --always --dirty`, 빌드 시각은 commit 시각(`SOURCE_DATE_EPOCH`가 있으면 그것)이다.
+- 버전은 `--version`을 주면 그 값, 아니면 `git describe --tags --always --dirty`(태그가 붙은 커밋을 깨끗한 작업 트리에서 만들면 태그 이름)이고, 빌드 시각은 commit 시각(`SOURCE_DATE_EPOCH`가 있으면 그것)이다.
 - **재현성.** 같은 commit·같은 Go·Node 버전·같은 `web/node_modules`에서 두 번 만든 묶음은 바이트가 같다(이 머신에서 새로 clone한 사본으로 두 번 만들어 sha256이 같음을 확인했다). `--skip-web-build`로 만들면 웹을 만든 Node 버전을 모르므로 MANIFEST의 `node_version`이 null이 되어 바이트가 다르다. 항목 정렬, 모든 항목의 mtime을 빌드 시각으로, uid/gid 0, gzip 헤더의 시각 0·파일 이름 없음으로 쓴다. Go 버전, Node·Vite 버전, 의존성 잠금이 다르면 실행 파일·웹 산출물 바이트가 달라질 수 있고 그것까지 고정하지 않는다. 서명은 없다. 무결성은 sha256으로만 확인한다.
 
 ### 배포팩 내용
