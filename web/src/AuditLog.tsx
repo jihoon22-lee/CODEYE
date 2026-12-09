@@ -11,7 +11,7 @@ import { ErrorNote } from './RunPanel';
 
 export type ActorOption = { id: string; label: string };
 type Load = (filter: AuditFilter, cursor: string | null, signal?: AbortSignal) => Promise<AuditPage>;
-type Props = { load: Load; actors: ActorOption[]; projectFilter: boolean; intro: string; onForbidden?: () => void };
+type Props = { load: Load; actors: ActorOption[]; projectFilter: boolean; onForbidden?: () => void };
 type Draft = { since: string; until: string; actor: string; action: string; project: string };
 const EMPTY: Draft = { since: '', until: '', actor: '', action: '', project: '' };
 
@@ -40,7 +40,7 @@ export function toFilter(draft: Draft, projectFilter: boolean): { filter: AuditF
   return { filter };
 }
 
-export function AuditLog({ load, actors, projectFilter, intro, onForbidden }: Props) {
+export function AuditLog({ load, actors, projectFilter, onForbidden }: Props) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [applied, setApplied] = useState<AuditFilter>({});
   const [items, setItems] = useState<AuditEvent[]>([]);
@@ -106,7 +106,6 @@ export function AuditLog({ load, actors, projectFilter, intro, onForbidden }: Pr
   const set = (key: keyof Draft) => (e: { target: { value: string } }) => setDraft(d => ({ ...d, [key]: e.target.value }));
 
   return <div>
-    <p className="small">{intro}</p>
     <form onSubmit={apply} noValidate aria-labelledby={`${uid}-filters`}>
       <h3 id={`${uid}-filters`}>{s.filters}</h3>
       <div className="filters">

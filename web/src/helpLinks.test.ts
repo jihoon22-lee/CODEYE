@@ -60,4 +60,21 @@ describe('help links of the screens', () => {
     const text = section(ko.help.doctor);
     for (const words of ['작업 디스크', '데이터베이스', '분석 도구', 'codeye doctor']) expect(text).toContain(words);
   });
+
+  it('the run history section says what the list holds, and how the trend counts', () => {
+    expect(ko.help.trend).toBe(ko.help.runs);
+    const text = section(ko.help.runs);
+    for (const words of ['요청한 분석', '최근 것이 위', '다른 실행과 비교', '게시할 때의 값', '비교 기준이 바뀌면', '양쪽이 모두 살펴본 항목만 세고', '세지 않은 수']) expect(text).toContain(words);
+  });
+
+  it('the members and audit section says who sees the log, what it holds and that it cannot be changed', () => {
+    expect(ko.help.audit).toBe(ko.help.members);
+    const text = section(ko.help.audit);
+    for (const words of ['내 역할', '변경과 보고서 조회 기록', '최신 기록부터', '서버 전체의 감사 기록', '지우거나 고칠 수 없다']) expect(text).toContain(words);
+  });
+
+  it('the rename, archive and delete section says what archiving does', () => {
+    const text = section(ko.help.manage);
+    for (const words of ['기본 목록에서 숨겨진다', '새 분석', '끝까지 진행된다', '보관 풀기', '예약']) expect(text).toContain(words);
+  });
 });

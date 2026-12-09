@@ -3,6 +3,7 @@ import { ApiError, type Api, type Project, type ProjectDeletion } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
+import { HelpLink } from './HelpLink';
 
 const t = ko.projectManage;
 
@@ -12,7 +13,8 @@ export function ProjectSettings({ api, project, onChanged, onDeleted, onForbidde
   api: Api; project: Project; onChanged: (project: Project) => void; onDeleted: (d: ProjectDeletion) => void; onForbidden: () => void;
 }) {
   return <section className="panel project-settings" aria-labelledby="manage-title">
-    <h2 id="manage-title">{t.title}</h2>
+    {/* What renaming and archiving do is in the guide; what deleting removes stays on the screen. */}
+    <div className="page-head"><h2 id="manage-title">{t.title}</h2><HelpLink href={ko.help.manage} /></div>
     {project.can_manage ? <>
       <RenameForm api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
       <ArchiveControl api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
@@ -88,7 +90,6 @@ function ArchiveControl({ api, project, onChanged, onForbidden }: Common & { onC
   }
   return <section aria-labelledby="archive-title">
     <h3 id="archive-title">{t.archiveTitle}</h3>
-    <p className="small">{t.archiveExplain}</p>
     <div className="actions">
       <button type="button" onClick={() => void toggle()} disabled={busy} aria-busy={busy}>
         {archived ? (busy ? t.unarchiving : t.unarchive) : (busy ? t.archiving : t.archive)}
@@ -113,8 +114,9 @@ function RepositorySettingsControl({ api, project, onChanged, onForbidden }: Com
   }
   return <section aria-labelledby="repository-settings-title">
     <h3 id="repository-settings-title">{t.repositorySettingsTitle}</h3>
-    <p className="small">{t.repositorySettingsExplain}</p>
     <p role="status">{ignored ? t.repositorySettingsIgnored : t.repositorySettingsApplied}</p>
+    {/* What the file may change: a side explanation, folded under one line. */}
+    <details className="disclosure" data-repository-settings-explain><summary>{t.repositorySettingsWhat}</summary><p className="small">{t.repositorySettingsExplain}</p></details>
     <div className="actions">
       <button type="button" onClick={() => void toggle()} disabled={busy} aria-busy={busy}>
         {busy ? t.repositorySettingsSaving : ignored ? t.repositorySettingsApply : t.repositorySettingsIgnore}

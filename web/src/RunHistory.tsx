@@ -4,6 +4,7 @@ import type { Api, RunListItem, RunTrigger } from './api';
 import { describeError, formatInstant, isKnownRunStatus, runStatusLabel, shorten, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
+import { HelpLink } from './HelpLink';
 
 const t = ko.runHistory;
 
@@ -54,8 +55,8 @@ export function RunHistory({ api, projectId, openRunId, href }: { api: Api; proj
   const { page, more } = useRunPages(api, projectId, reloads);
   const c = t.columns;
   return <section className="panel run-history" aria-labelledby="run-history-title">
-    <h2 id="run-history-title">{t.title}</h2>
-    <p className="small">{t.intro}</p>
+    {/* What the list holds and how to compare is in the guide behind the help link. */}
+    <div className="page-head"><h2 id="run-history-title">{t.title}</h2><HelpLink href={ko.help.runs} /></div>
     {page.error && <LoadError error={page.error} prefix={t.loadFailed} onRetry={() => setReloads(n => n + 1)} retryLabel={t.reload} />}
     <div aria-live="polite" aria-busy={page.loading}>
       {page.loading && page.items.length === 0 ? <Skeleton label={t.loading} live={false} /> : page.items.length === 0 && !page.error ? <p className="small">{t.empty}</p> : null}

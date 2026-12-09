@@ -103,7 +103,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
       {tab === 'runtimes' && <RuntimePathForm api={api} onForbidden={forbidden} />}
       {tab === 'opencode' && <OpenCodeSettings api={api} onForbidden={forbidden} />}
       {tab === 'providers' && <Providers api={api} onForbidden={forbidden} />}
-      {tab === 'audit' && <AuditLog load={loadAudit} actors={actors} projectFilter intro={t.accounts.audit.globalIntro} onForbidden={forbidden} />}
+      {tab === 'audit' && <AuditLog load={loadAudit} actors={actors} projectFilter onForbidden={forbidden} />}
     </section>
   </>;
 }

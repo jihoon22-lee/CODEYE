@@ -6,6 +6,7 @@ import { describeError, roleLabel, type ErrorText } from './format';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 import { useWait } from './wait';
+import { HelpLink } from './HelpLink';
 
 // Project members (docs/API.md "구성원"). Only the owner and managers may list or change them;
 // everyone else sees their own role. The server enforces every change; a refusal here re-reads the
@@ -19,7 +20,7 @@ export function MembersPanel({ api, project, me, onAccessChange }: Props) {
   const s = t.accounts.members;
   if (!project.can_manage) {
     return <section className="panel" aria-labelledby="members-title">
-      <h2 id="members-title">{s.title}</h2>
+      <div className="page-head"><h2 id="members-title">{s.title}</h2><HelpLink href={t.help.members} /></div>
       <p><strong>{s.myRole(roleLabel(project.role))}</strong></p>
       {project.owner_personal_token && <p className="small">{t.projects.ownerPersonalToken}</p>}
       {Object.hasOwn(t.accounts.roleAllows, project.role) && <p className="small">{t.accounts.roleAllows[project.role]}</p>}
@@ -58,7 +59,7 @@ function ManagedMembers({ api, project, me, onAccessChange }: Props) {
   }, [reload, onAccessChange]);
 
   return <section className="panel" aria-labelledby="members-title">
-    <h2 id="members-title">{s.title}</h2>
+    <div className="page-head"><h2 id="members-title">{s.title}</h2><HelpLink href={t.help.members} /></div>
     <p><strong>{s.myRole(roleLabel(project.role))}</strong></p>
     {project.owner_personal_token && <p className="small">{t.projects.ownerPersonalToken}</p>}
     {error && <LoadError error={error} prefix={s.loadFailed} onRetry={reload} retryLabel={s.reload} />}
