@@ -44,9 +44,13 @@ func (c *managedOpenCode) load() (*instance.Config, error) {
 func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpapi.OpenCodeSettings, *instance.ResolvedModel) {
 	view := httpapi.OpenCodeSettings{Editable: true, Models: []opencode.RegisteredModel{}, ModelsSource: httpapi.ModelsSourceNone}
 	if m := cfg.Agent.Model; m != nil {
-		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name}
+		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name,
+			OpenCodeLogin: m.OpenCodeLogin, OpenCodeDataDir: m.OpenCodeDataDir}
 		view.Effort, view.Roles, view.Explore, view.ExploreBudget = m.Effort, m.Roles, m.Explore, m.ExploreBudget
 		view.ReviewOptions = m.ReviewOptions().Names()
+	}
+	if view.OpenCodeLogin == "" {
+		view.OpenCodeLogin = executor.LoginManaged
 	}
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
 	if listModels {
@@ -60,6 +64,8 @@ func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpap
 		view.Reason = "opencode_unavailable"
 	case errors.As(err, &settingsErr):
 		view.Reason, view.SettingsError = opencode.ReasonSettingsInvalid, "agent.model."+settingsErr.Error()
+	case errors.Is(err, instance.ErrOpenCodeDataDir):
+		view.Reason = "opencode_data_dir_unavailable"
 	case errors.Is(err, opencode.ErrNativeEndpoint):
 		view.Reason = "model_endpoint_not_configured"
 	case errors.Is(err, opencode.ErrNativeKeyMissing), errors.Is(err, opencode.ErrCredentialUnavailable), errors.As(err, &keyRef):
@@ -187,7 +193,11 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		return httpapi.OpenCodeSettings{Reason: opencode.ReasonModelNameInvalid}, httpapi.ErrOpenCodeValidation
 	}
 	home := instanceModelEnv().Home
-	edit := instance.OpenCodeEdit{Model: fields.Model}
+	login := fields.OpenCodeLogin
+	if login == "" {
+		login = executor.LoginManaged
+	}
+	edit := instance.OpenCodeEdit{Model: fields.Model, Login: &login}
 	for _, field := range []struct {
 		raw  string
 		dest *string
@@ -200,6 +210,11 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		}
 		*field.dest = path
 	}
+	dataDir, err := servicePath(fields.OpenCodeDataDir, home)
+	if err != nil {
+		return httpapi.OpenCodeSettings{}, err
+	}
+	edit.DataDir = &dataDir
 	var view httpapi.OpenCodeSettings
 	cfg, err := instance.EditFileChecked(c.path, knownTools(), instance.ConfigEdit{OpenCode: &edit}, func(cfg *instance.Config) error {
 		if cfg.StateDir != c.layout.Root {
@@ -211,7 +226,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		// and one chosen.
 		listsModels := edit.ConfigFile != "" && edit.Model == "" && view.Reason == "model_not_configured" && len(view.Models) > 0
 		if edit.Executable != "" && !usableExecutable(edit.Executable) ||
-			(edit.CredentialFile != "" || edit.ConfigFile != "") && !view.Configured && !listsModels {
+			(edit.CredentialFile != "" || edit.ConfigFile != "" || login != executor.LoginManaged) && !view.Configured && !listsModels {
 			return httpapi.ErrOpenCodeValidation
 		}
 		return nil

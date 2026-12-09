@@ -76,6 +76,12 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.OpenCodeCopy.Unused {
 		args = append(args, "--opencode-copy-unused")
 	}
+	if m.Login != "" {
+		args = append(args, "--opencode-login", m.Login)
+		if m.DataDir != "" {
+			args = append(args, "--opencode-data-dir", m.DataDir)
+		}
+	}
 	if m.ExploreBudget != (explore.Budget{}) {
 		budget, _ := json.Marshal(m.ExploreBudget)
 		args = append(args, "--model-explore-budget", string(budget))
@@ -107,7 +113,8 @@ func budgetArgs(maxCalls, parallel, requestBytes, outputTokens int) []string {
 
 func localModelSettings(path, root string, env instance.ModelEnv) *workerproto.ModelSettings {
 	return &workerproto.ModelSettings{InstancePath: path, StateDir: root, Home: env.Home,
-		Executable: env.FindOpenCode(), OpenCodeConfig: env.OpenCodeConfigFile(), OpenCodeAuth: env.OpenCodeAuthFile()}
+		Executable: env.FindOpenCode(), OpenCodeConfig: env.OpenCodeConfigFile(), OpenCodeAuth: env.OpenCodeAuthFile(),
+		OpenCodeDataHome: env.OpenCodeDataHome()}
 }
 
 // A worker serves multiple attempts. Review calls in one attempt share the
@@ -205,6 +212,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	c.protected = nil
 	if c.settings == nil {
 		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile, c.static.RelayFile)
+		c.protected = append(c.protected, sharedLoginPaths(c.static.Login, c.static.DataDir, c.static.AccountHome, c.static.DataDir, "")...)
 		c.caller = c.static
 		if c.static.ConfigFile != "" {
 			if name, _, err := opencode.NativeSelection(c.static.ConfigFile, c.static.Model, c.static.CredentialFile, c.static.Offline, c.static.NativeHome); err == nil {
@@ -214,8 +222,21 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 		c.pinNative(c.static.ConfigFile, c.caller.Model, c.static.NativeHome)
 		return c.protected
 	}
-	c.protected = append(c.protected, c.settings.InstancePath, c.settings.OpenCodeAuth)
+	c.protected = append(c.protected, c.settings.InstancePath)
 	cfg, err := instance.LoadForStateDir(c.settings.InstancePath, knownTools(), c.settings.StateDir)
+	// OpenCode's own credential store is never an analysis source, and a
+	// shared login adds the directories its calls read and write. This is
+	// the list of what an analysed project folder may not be or contain; it
+	// is separate from the executor's protected roots of a call.
+	c.protected = append(c.protected, c.settings.OpenCodeAuth)
+	switch {
+	case err != nil:
+		// The login mode is unknown: protect what any shared mode reads.
+		c.protected = append(c.protected, sharedLoginPaths(executor.LoginHome, "", c.settings.Home, c.settings.OpenCodeDataHome, c.settings.OpenCodeConfig)...)
+	case cfg.Agent.Model != nil:
+		c.protected = append(c.protected, sharedLoginPaths(cfg.Agent.Model.OpenCodeLogin, cfg.Agent.Model.OpenCodeDataDir,
+			c.settings.Home, c.settings.OpenCodeDataHome, c.settings.OpenCodeConfig)...)
+	}
 	if err != nil || filepath.Clean(cfg.StateDir) != c.settings.StateDir {
 		c.protected = append(c.protected, c.nativePath)
 		c.protected = append(c.protected, c.nativeRefs...)
@@ -224,7 +245,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	// The running agent's offline and CA policy applies until it is restarted.
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
 	env := instance.ModelEnv{Home: c.settings.Home, Executable: c.settings.Executable,
-		ConfigFile: c.settings.OpenCodeConfig, AuthFile: c.settings.OpenCodeAuth}
+		ConfigFile: c.settings.OpenCodeConfig, AuthFile: c.settings.OpenCodeAuth, DataHome: c.settings.OpenCodeDataHome}
 	if m := cfg.Agent.Model; m != nil {
 		c.protected = append(c.protected, m.ConfigFile, m.CredentialFile, m.RelayFile)
 	}
@@ -242,6 +263,35 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 		c.nativePath, c.nativeRefs = "", nil
 	}
 	return c.protected
+}
+
+// sharedLoginPaths are the places a shared OpenCode login reads and writes,
+// which an analysed project must not be or contain: for store the OpenCode
+// directory of the data home, for home also the account's OpenCode
+// configuration, state and installation directories. Empty for managed.
+func sharedLoginPaths(mode, dataDir, home, dataHome, configFile string) []string {
+	var out []string
+	switch mode {
+	case executor.LoginStore:
+		if dataDir != "" {
+			dataHome = dataDir
+		}
+		if dataHome != "" {
+			out = append(out, filepath.Join(dataHome, "opencode"))
+		}
+	case executor.LoginHome:
+		if dataHome != "" {
+			out = append(out, filepath.Join(dataHome, "opencode"))
+		}
+		if configFile != "" {
+			out = append(out, filepath.Dir(configFile))
+		}
+		if home != "" {
+			out = append(out, filepath.Join(home, ".local", "share", "opencode"), filepath.Join(home, ".config", "opencode"),
+				filepath.Join(home, ".local", "state", "opencode"), filepath.Join(home, ".cache", "opencode"), filepath.Join(home, ".opencode"))
+		}
+	}
+	return out
 }
 
 // servesOneAtATime reports whether the model the attempt in scratch resolved
@@ -396,6 +446,8 @@ func modelSourceText(m *instance.ResolvedModel, layout instance.Layout) string {
 		return "OpenCode " + m.CredentialFile
 	case instance.ModelSourceOpenCodeConfig:
 		return "OpenCode settings in " + m.ConfigFile
+	case instance.ModelSourceOpenCodeLogin:
+		return "the OpenCode login of the service account (" + m.Login + ")"
 	case instance.ModelSourceRelay:
 		return "relay " + m.RelayFile
 	}

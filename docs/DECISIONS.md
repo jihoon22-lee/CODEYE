@@ -1290,6 +1290,25 @@
   - 네 스위치의 효과를 따로 재지 않았다.
 - 자세한 동작: [평가 결과의 "사전 규칙에 따른 결정"](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)(수치와 두 판독) · [실행 중의 사고와 두 덧붙임](EVALUATION-RESULTS.md#실행-중의-사고와-두-덧붙임) · [검토](REVIEW.md#조사-분리와-보충-후보) · [평가](EVALUATION.md#보류-집합과-봉인)
 
+**A129 — 서비스 계정의 OpenCode 로그인을 그대로 쓰는 방식(`agent.model.opencode_login`)을 둔다. 기본은 지금까지의 `managed`다.** (기록 2026-12-09) REQ-026에 대해 OAuth·SSO·구독으로 OpenCode에 로그인한 계정이 키 파일을 따로 만들지 않고 검토를 돌릴 수 있게 `store`(서비스 계정의 OpenCode 데이터 디렉터리를 호출의 `XDG_DATA_HOME`으로)와 `home`(계정의 홈을 호출의 `HOME`으로)을 더했다. CODEYE는 이 모드에서 키를 읽지 않고 호출 설정에 `apiKey`를 싣지 않으며, 도구 거부 설정과 요청 형식은 `managed`와 같다.
+- 결정:
+  - 모드는 `managed`·`store`·`home`이고 `store`만 `opencode_data_dir`을 받는다. 두 공유 모드는 CODEYE 키 파일·relay와 함께 쓰지 못한다.
+  - 공유 디렉터리는 서비스 계정 소유(POSIX)여야 하고 작업 공간·임시 디렉터리·보호 경로와 겹치면 호출 전에 거절한다. 공유 모드의 호출은 한계 `opencode_login_store`·`opencode_login_home`을 남기고 doctor는 `credential.state: opencode_login`으로 알린다.
+  - 설정은 인스턴스 설정, 관리 화면·API, 노드 인자, 워커 hello, 연결 확인에 같은 값으로 흐른다.
+- 근거: OpenCode 2.x는 로그인을 `opencode.db`에 두고 CODEYE는 이를 읽지 않아 OAuth 계정은 사용할 수 없었다. OpenCode가 직접 읽게 하면 CODEYE가 로그인 형식을 해석할 필요가 없다.
+- 대안:
+  - `opencode.db`를 CODEYE가 읽어 키를 꺼내는 안: OpenCode의 내부 형식에 묶이고 OAuth 토큰 갱신을 따로 구현해야 한다.
+  - 기본을 공유 모드로 바꾸는 안: 격리가 약해지므로 운영자가 고를 때만 켠다.
+- 한계:
+  - 실제 OAuth·SSO·갱신·플러그인 로그인은 시험하지 않았다. 시험은 가짜 OpenCode와 임시 디렉터리다.
+  - 갱신 경합은 잠그지 않았고 검증하지 않았다. 고정한 사본과 계정의 OpenCode가 데이터베이스 판이 다르면 실패할 수 있다.
+  - CODEYE가 모르는 키는 출력에서 가리지 못한다. 2.4.5로만 확인했고 `home`은 기본이 아닌 XDG 위치를 따르지 않는다.
+  - `home`은 OpenCode 2.x에서만 쓰고(1.x는 `invalid_opencode_share`), 계정의 설정이 읽히므로 전용 deny 에이전트(`codeye-review`)로 호출한다(2.4.5로 확인). 계정의 `~/.config/opencode/opencode.json`·`opencode.jsonc`(2.4.5가 읽는 파일)에 이름이 있는 MCP 서버(`mcp.<이름>`·`mcp.servers.<이름>`·`servers`라는 이름의 서버)를 `enabled: false`로 끄고, 그 파일이 JSON으로 읽히지 않으면 호출을 거절한다. 계정의 플러그인 디렉터리 플러그인의 실행과 플러그인·원격 설정이 더하는 서버는 막지 못한다. `PATH`는 플러그인에 전달되지 않고 오프라인 보증이 약해진다. `{env:}` 참조는 빈 문자열이 된다.
+  - `home`의 직접 읽기는 2.4.5에서 계정의 OpenAI 호환 공급자로 확인했다(도구는 세 읽기 도구뿐). 공급자의 도구 호출이 검증된 경우(설정의 검증된 패키지, 또는 항목 없는 `openai`·`anthropic`)에만 켜고 그 밖은 직접 읽기 없이 호출하며 한계 `opencode_login_home_direct_reading_off`를 남긴다.
+  - 설정 파일이 있는 키 없는 모드는 파일의 `apiKey`만 읽지 않고 머리글은 `managed`처럼 읽어 보낸다(게이트웨이가 머리글로 인증하는 경우가 있다).
+  - 분석 소스 보호 목록(분석 대상 폴더가 될 수 없는 경로)은 모든 모드에서 OpenCode 인증 파일을 포함하고 공유 모드에서는 공유 디렉터리(`store`: 데이터 홈의 `opencode`, `home`: 계정의 OpenCode 데이터·설정·상태·캐시·설치 디렉터리)를 더하며, 설정을 읽지 못하면 전부 보호한다. 아직 없는 경로는 가장 가까운 기존 상위 디렉터리를 풀어 비교한다. 이는 호출의 실행기 보호 경로와 다른 목록이다.
+- 자세한 동작: [OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)
+
 **A122 — OpenCode 설정 파일의 1.x·2.x 두 형식을 같은 내부 연결로 읽고, 연결 항목만 가져오며, 등록된 모델은 이름만 목록으로 보인다.** (기록 2026-12-07) REQ-026에 대해 `provider`(1.x)와 `providers`(2.x)를 하나의 내부 연결(`ModelProvider`의 `NativeModel`)로 읽어 관리 설정을 한 경로(`managedOpenCodeEnv`)로 만들고, 읽는 것은 패키지·주소·키·머리글·타임아웃·모델 ID·이름·`limit`·호환 설정뿐이며, 모델 목록은 이름만 보인다. CODEYE 키 파일, `auth.json`, relay, 1.x 형식 설정의 요청·argv·환경은 바뀌지 않는다.
 
 - 근거:

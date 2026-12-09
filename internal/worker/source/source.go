@@ -157,15 +157,28 @@ func CheckProtected(root, relative string, protected []string) error {
 		if d == "" {
 			continue
 		}
-		if r, e := filepath.EvalSymlinks(d); e == nil {
-			d = r
-		}
-		d = filepath.Clean(d)
+		d = resolveNearest(d)
 		if within(project, d) || within(d, project) {
 			return ErrHoldsProtected
 		}
 	}
 	return nil
+}
+
+// resolveNearest resolves symlinks of path, or, when it does not exist yet, of
+// its nearest existing parent with the rest appended, so a protected
+// directory that is not there still cannot be reached through a symlinked
+// parent.
+func resolveNearest(path string) string {
+	path = filepath.Clean(path)
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(r)
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Join(resolveNearest(parent), filepath.Base(path))
 }
 
 func ResolveLocal(root, relative string) (string, error) {

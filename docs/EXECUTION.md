@@ -264,7 +264,8 @@ codeye agent --controller URL --state-dir DIR [--name NAME] [--enroll-token-file
               [--npm /abs/npm-cli.js] [--pnpm /abs/pnpm.cjs] [--yarn /abs/yarn.js]
               [--python /abs/python3] [--uv /abs/uv] [--pip-index-url URL]]
              [--opencode /abs/opencode --model PROVIDER/MODEL
-              [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]]
+              [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]
+              [--opencode-login managed|store|home] [--opencode-data-dir PATH]]
              [--model-timeout 180s] [--model-source-root ID ...]
              [--review-max-calls 15..2013] [--review-parallel 1..16]
              [--go-build-cache=false] [--go-build-cache-max-bytes N]
@@ -290,6 +291,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
 | `--dependency-fetch` 외 의존성 옵션 | 의존성 받기 운영자 스위치(기본 꺼짐)와 캐시·예산·Go 받기 설정, npm 레지스트리(`--npm-registry`)와 Python index(`--pip-index-url`), 패키지 관리자 경로(`--npm`·`--pnpm`·`--yarn`·`--python`·`--uv`, JS 관리자는 `--node`도 쓴다). 패키지 관리자는 hello `dependencies.package_managers`로 간다. 스위치가 꺼져 있으면 다른 의존성 옵션은 쓰이지 않는다. 켜면 hello `dependencies`로 워커에 전달되고, run마다 프로젝트 선택 `fetch_dependencies`도 켜져 있어야 계획한다([의존성 준비](ARCHITECTURE.md#의존성-준비), [분석기](ANALYZERS.md#에이전트-플래그)). |
 | `--opencode`, `--model`, `--model-config-file`, `--model-credential-file`, `--model-relay-file`, `--model-timeout`, `--model-source-root` | 모델 실행, OpenCode JSON·JSONC 설정과 인증 파일(경로만 받고 워커가 읽는다), 호출당 제한시간(기본 600초, 1초~30분), root별 모델 전송 승인([검토](REVIEW.md#모델-설정)). 키 파일과 relay 파일은 함께 쓰지 않는다. |
+| `--opencode-login managed\|store\|home`, `--opencode-data-dir ABSOLUTE_PATH` | 호출이 모델 인증정보를 얻는 길. `store`는 데이터 디렉터리(필수), `home`은 서비스 계정의 홈(`HOME`)을 쓰며 둘 다 키 파일·relay와 함께 쓰지 않는다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)). |
 | `--model-effort LEVEL`, `--model-roles JSON` | 모든 검토 호출의 추론 effort와 역할별 모델·effort·호출 출력 상한·호출 제한시간(`agent.model.effort`·`roles`와 같은 값, JSON 객체 하나가 argv 한 칸). 주지 않으면 effort를 보내지 않고 모든 역할이 위 설정을 쓴다. 틀린 값은 사용 오류다. Hello `model_effort`·`model_roles`로 워커에 간다([검토](REVIEW.md#역할별-모델-설정)). |
 | `--model-explore`, `--model-explore-budget JSON` | 조사·검증 호출의 모델 직접 읽기와 그 예산(`agent.model.explore`·`explore_budget`과 같은 값, `{tool_calls, bytes, read_lines, read_bytes, grace}`, 0은 기본값). 역할별로 끄거나 켜는 값은 `--model-roles`의 `explore`다. 주지 않으면 어떤 호출도 직접 읽지 않는다. 확인하지 않은 provider 종류, relay, 기록이 담지 못하는 예산은 사용 오류다. Hello `model_explore`·`model_explore_budget`으로 워커에 간다([검토](REVIEW.md#모델-직접-읽기)). |
 | `--opencode-copy-unused` | `--opencode`가 서비스의 OpenCode 사본이 아니다(사본이 없거나 맞지 않거나 복사가 실패함, [운영](OPERATIONS.md#opencode-판-고정)). `up`·`start`가 붙이는 표시일 뿐 부르는 실행 파일은 바꾸지 않으며, 검토 단계 기록에 `opencode_copy_unused`가 남는다. Hello `model_copy_unused`로 워커에 간다. |

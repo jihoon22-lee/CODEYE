@@ -144,6 +144,10 @@ type ConfigEdit struct {
 // OpenCodeEdit contains only the connection fields a service administrator edits.
 type OpenCodeEdit struct {
 	Executable, ConfigFile, CredentialFile, Model string
+	// Login and DataDir are agent.model.opencode_login and
+	// agent.model.opencode_data_dir: nil leaves the saved value, "" (and
+	// "managed" for Login) removes it.
+	Login, DataDir *string
 }
 
 func (e OpenCodeEdit) apply(doc *document) error {
@@ -170,6 +174,20 @@ func (e OpenCodeEdit) apply(doc *document) error {
 	}
 	if e.ConfigFile != "" || e.CredentialFile != "" {
 		delete(model, "relay_file")
+	}
+	for name, value := range map[string]*string{"opencode_login": e.Login, "opencode_data_dir": e.DataDir} {
+		if value == nil {
+			continue
+		}
+		if *value == "" || (name == "opencode_login" && *value == "managed") {
+			delete(model, name)
+		} else {
+			model[name], _ = json.Marshal(*value)
+		}
+	}
+	if e.Login != nil && *e.Login != "store" {
+		// The data directory belongs to the store mode alone.
+		delete(model, "opencode_data_dir")
 	}
 	if len(model) == 0 {
 		delete(agent, "model")

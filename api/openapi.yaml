@@ -1974,6 +1974,8 @@ paths:
                 executable: {type: string, description: 서버의 실행 파일 경로}
                 config_file: {type: string, description: '서버의 OpenCode JSON 또는 JSONC 파일 경로(1.x의 `provider` 형식, 2.x의 `providers` 형식). 등록 모델이 있고 기본 모델이 없는 파일은 model이 비어 있어도 저장한다(configured: false, reason: model_not_configured)'}
                 credential_file: {type: string, description: 서버의 OpenCode 또는 CODEYE 인증 파일 경로}
+                opencode_login: {type: string, enum: [managed, store, home], description: '모델 인증정보를 얻는 길. 빠지면 저장된 값을 유지한다. store·home은 서비스 계정의 OpenCode 로그인을 그대로 쓰며 credential_file·relay와 함께 쓰지 못한다'}
+                opencode_data_dir: {type: string, description: 'store 로그인의 OpenCode 데이터 디렉터리(절대 경로). 빠지면 저장된 값을 유지하고 빈 값은 서비스 계정의 기본'}
                 model: {type: string, description: '사용할 모델. PROVIDER/MODEL 또는 파일 하나의 provider의 모델 이름. 모델 부분에 글자 사이의 공백을 쓸 수 있다'}
       responses:
         '200':
@@ -3549,6 +3551,8 @@ components:
         executable: {type: string}
         config_file: {type: string}
         credential_file: {type: string}
+        opencode_login: {type: string, enum: [managed, store, home], description: 설정한 로그인 방식(기본 managed)}
+        opencode_data_dir: {type: string, description: store 로그인의 데이터 디렉터리. 없으면 빈 문자열}
         model: {type: string}
         editable: {type: boolean, description: 관리형 단일 머신 설치에서 수정 가능}
         configured: {type: boolean, description: 설치의 현재 설정에서 모델을 선택할 수 있음}

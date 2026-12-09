@@ -43,3 +43,26 @@ func TestCheckProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A protected directory that does not exist yet is compared through its
+// nearest existing parent, so a symlinked parent cannot slip past: the
+// project folder reached by the symlink's target still holds it.
+func TestProtectedPathThatDoesNotExistYetFollowsItsParentSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need a privilege on Windows")
+	}
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(real, "project"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	// opencode does not exist under the link yet; the project is its target.
+	protected := []string{filepath.Join(link, "project", "opencode", "auth.json")}
+	if err := CheckProtected(real, "project", protected); !errors.Is(err, ErrHoldsProtected) {
+		t.Fatalf("a protected path below a symlinked parent was not compared on real paths: %v", err)
+	}
+}

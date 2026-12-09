@@ -195,12 +195,55 @@ type Config struct {
 	// not be taken or used); every call's record carries
 	// LimOpenCodeCopyUnused. Left out of the JSON when false.
 	CopyUnused bool `json:",omitzero"`
+	// Login is how the calls reach the provider's credential
+	// (executor.LoginManaged, the default, LoginStore, LoginHome;
+	// docs/REVIEW.md#opencode-로그인-방식). In a shared mode the profile carries no
+	// key: OpenCode finds the one it keeps. DataDir is the XDG data home of
+	// LoginStore and AccountHome the home of LoginHome, both resolved by the
+	// agent (the worker has no host environment). Left out of the JSON in
+	// the managed mode, so its digest is the one before the setting.
+	Login       string `json:",omitzero"`
+	DataDir     string `json:",omitzero"`
+	AccountHome string `json:",omitzero"`
+}
+
+// Shared reports whether the calls use the service account's own OpenCode
+// login (store or home).
+func (cfg Config) Shared() bool {
+	return cfg.Login == executor.LoginStore || cfg.Login == executor.LoginHome
+}
+
+// share is the typed spec field of a shared call.
+func (cfg Config) share() *executor.OpenCodeShare {
+	switch cfg.Login {
+	case executor.LoginStore:
+		return &executor.OpenCodeShare{Mode: cfg.Login, DataHome: cfg.DataDir}
+	case executor.LoginHome:
+		return &executor.OpenCodeShare{Mode: cfg.Login, Home: cfg.AccountHome}
+	}
+	return nil
 }
 
 // LimOpenCodeCopyUnused marks records whose calls ran the configured OpenCode
 // executable instead of the service's verified copy
 // (docs/OPERATIONS.md#opencode-판-고정).
 const LimOpenCodeCopyUnused = "opencode_copy_unused"
+
+// The limitations of records whose calls used the service account's own
+// OpenCode login (docs/REVIEW.md#opencode-로그인-방식): the mode says what was
+// shared. Recorded for every call of such a configuration, a failed one too.
+const (
+	LimLoginStore = "opencode_login_store"
+	LimLoginHome  = "opencode_login_home"
+	// LimLoginHomeNoDirectReading marks a home-login call of a role that is
+	// set to read the snapshot directly but ran without: its provider is the
+	// account's own and its tool calls were not verified.
+	LimLoginHomeNoDirectReading = "opencode_login_home_direct_reading_off"
+	// ReasonInvalidShare is the reason of a shared-login call that cannot
+	// run as asked (the executor's code of the same name; the adapter also
+	// uses it for the OpenCode generation).
+	ReasonInvalidShare = "invalid_opencode_share"
+)
 
 // ReasonModelNameInvalid: the model is not a name the managed profile
 // accepts (PROVIDER/MODEL; the model part may hold single spaces inside it).
@@ -252,11 +295,18 @@ type Reply struct {
 	OutputCapReached bool
 	// CopyUnused: the call ran the configured executable, not the service's
 	// copy (Config.CopyUnused).
-	CopyUnused    bool
-	Version       string
-	RequestDigest string
-	Cleanup       executor.Cleanup
-	Reason        string
+	CopyUnused bool
+	// Login is the call's login mode when the call used the service
+	// account's OpenCode (executor.LoginStore or LoginHome), "" otherwise.
+	Login string
+	// DirectReadingOff: the role is set to read the snapshot directly but a
+	// home-login call whose provider's tool calls were not verified ran
+	// without (Config.homeDirectReading).
+	DirectReadingOff bool
+	Version          string
+	RequestDigest    string
+	Cleanup          executor.Cleanup
+	Reason           string
 	// Recovered names what the reading of an accepted answer changed
 	// (RecoveredTrailingText, RecoveredClosers); empty for an answer read as
 	// written and for every failed call.
@@ -322,6 +372,19 @@ func (cfg Config) Provider() string {
 }
 
 func (cfg Config) valid() bool {
+	if !executor.ValidLogin(cfg.Login) {
+		return false
+	}
+	if cfg.Shared() {
+		// The key is OpenCode's own: no key file, relay or evaluation relay
+		// provider beside it, and the directories the agent resolved.
+		if cfg.RelayFile != "" || cfg.CredentialFile != "" || cfg.Provider() == executor.GatewayProvider {
+			return false
+		}
+		if (cfg.Login == executor.LoginStore && !filepath.IsAbs(cfg.DataDir)) || (cfg.Login == executor.LoginHome && !filepath.IsAbs(cfg.AccountHome)) {
+			return false
+		}
+	}
 	if !filepath.IsAbs(cfg.Executable) || !executor.ValidOpenCodeModel(cfg.Model) || cfg.Timeout <= 0 || cfg.Timeout > MaxTimeout {
 		return false
 	}
@@ -349,6 +412,9 @@ func VersionUntested(v string) bool { return v != "" && !VersionTested(v) }
 // front, exploring or not, so all arms of an evaluation share one transport;
 // a relay that declares none is used exactly as before the front existed.
 func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
+	if cfg.Shared() {
+		return cfg.sharedProvider()
+	}
 	switch {
 	case cfg.RelayFile != "":
 		relay, err := readRelay(cfg.RelayFile)
@@ -403,6 +469,37 @@ func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
 		// A keyless model answers from the provider's public endpoint.
 		return nil, ReasonEndpointNotConfigured
 	}
+	return nil, ""
+}
+
+// sharedProvider is the provider of a call that uses the service account's
+// OpenCode login: it names the endpoint and the model the operator's
+// configuration file selects, and never a key. Offline, OpenCode's own
+// configuration is not read for an endpoint, so only a configuration file
+// that names one can be used.
+func (cfg Config) sharedProvider() (*executor.ModelProvider, string) {
+	if cfg.ConfigFile != "" {
+		_, p, err := nativeSelectionIn(cfg.ConfigFile, cfg.Model, "", cfg.Offline, cfg.NativeHome, cfg.NativeConfigDigest, true)
+		switch {
+		case errors.Is(err, ErrNativeEndpoint):
+			return nil, ReasonEndpointNotConfigured
+		case errors.Is(err, ErrNativeModelInvalid):
+			return nil, ReasonModelNameInvalid
+		case err != nil:
+			return nil, "model_not_configured"
+		}
+		return p, ""
+	}
+	if cfg.Offline {
+		return nil, ReasonEndpointNotConfigured
+	}
+	if cfg.Login == executor.LoginStore {
+		// The model is declared in the profile with the provider's own
+		// settings left to OpenCode: a model its offline catalog does not
+		// list is not found without it (measured with 2.4.5).
+		return &executor.ModelProvider{ID: cfg.Provider(), KeyInStore: true}, ""
+	}
+	// Home: the account's own OpenCode configuration defines the provider.
 	return nil, ""
 }
 
@@ -466,6 +563,10 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	cfg, effort, outputCap := cfg.forRole(q.Role)
 	reply.Model = cfg.Model
 	reply.CopyUnused = cfg.CopyUnused
+	if cfg.Shared() {
+		reply.Login = cfg.Login
+	}
+	reply.DirectReadingOff = cfg.exploresConfigured(q.Role) && cfg.homeWithoutDirectReading()
 	reply.Cleanup = executor.CleanupNotStarted
 	var se *SettingsError
 	if exploring && (!explores || (errors.As(settingsErr, &se) && strings.HasPrefix(se.Field, "explore"))) {
@@ -545,7 +646,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	reply.Effort, reply.SettingNotApplied = cfg.applySettings(provider, effort, outputCap, exploring)
 	reply.OutputCap = executor.DeclaredOutputCap(provider)
-	if provider != nil {
+	if provider != nil && !provider.KeyInStore {
 		spec.OpenCodeProvider = provider
 		spec.Redact = []string{provider.APIKey}
 	}
@@ -570,6 +671,12 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	reply.Version = release
 	major := releaseMajor(release)
+	if cfg.Login == executor.LoginHome && major < serverGeneration {
+		// The dedicated agent, its selection and the disabling of the
+		// account's MCP servers were measured with OpenCode 2.4.5 only.
+		reply.Reason = ReasonInvalidShare
+		return
+	}
 	if _, present := SystemConfig(major); present {
 		// The managed profile's tool block would not be the last word.
 		reply.Reason = ReasonSystemConfigPresent
@@ -587,7 +694,17 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 			"needs OpenCode %d.x: tool calls of a model of an OpenCode configuration file were verified with it only, and this executable is %s", serverGeneration, release)}).Error()
 		return
 	}
+	if shared := cfg.share(); shared != nil {
+		// The version answer came from the managed environment: the login is
+		// shared only by the call that needs it.
+		spec.OpenCodeProvider, spec.OpenCodeShare = provider, shared
+	}
 	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)
+	if cfg.Login == executor.LoginHome {
+		// The call runs as the dedicated agent the executor defines, never
+		// as one the account's own configuration may have loosened.
+		spec.Args = slices.Insert(spec.Args, slices.Index(spec.Args, "--model"), "--agent", executor.HomeAgent)
+	}
 	if major >= serverGeneration {
 		spec.OpenCodeServerGeneration = true
 		env := map[string]string{serverLogLevel: "ERROR"}

@@ -141,6 +141,16 @@ type Hello struct {
 	// of OpenCode (docs/OPERATIONS.md#opencode-판-고정); review steps carry
 	// opencode_copy_unused.
 	ModelCopyUnused bool `json:"model_copy_unused,omitempty"`
+	// ModelOpenCodeLogin is how the calls reach the provider's credential:
+	// "store" or "home" use the service account's own OpenCode login
+	// (agent.model.opencode_login, codeye agent --opencode-login), absent is
+	// the managed mode. The worker has no host environment, so the agent
+	// resolves the directories: ModelOpenCodeDataDir is the XDG data home of
+	// "store" and ModelOpenCodeHome the account's home of "home"
+	// (docs/REVIEW.md#opencode-로그인-방식). Paths, never a key.
+	ModelOpenCodeLogin   string `json:"model_opencode_login,omitempty"`
+	ModelOpenCodeDataDir string `json:"model_opencode_data_dir,omitempty"`
+	ModelOpenCodeHome    string `json:"model_opencode_home,omitempty"`
 	// ModelReviewOptions are the names of the review's comparison options
 	// turned on, sorted (codeye agent --model-investigation-split and the
 	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
@@ -216,6 +226,9 @@ type ModelSettings struct {
 	Executable     string `json:"executable,omitempty"`
 	OpenCodeConfig string `json:"opencode_config,omitempty"`
 	OpenCodeAuth   string `json:"opencode_auth,omitempty"`
+	// OpenCodeDataHome is the XDG data home of the service account's
+	// OpenCode, as the agent resolved it (the default of the store login).
+	OpenCodeDataHome string `json:"opencode_data_home,omitempty"`
 }
 
 // Dependencies configures the dependency tasks of a worker.

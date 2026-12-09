@@ -82,6 +82,12 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// The service's copy of OpenCode is not used (docs/OPERATIONS.md#opencode-판-고정):
 	// review steps carry opencode_copy_unused.
 	modelCopyUnused := fs.Bool("opencode-copy-unused", false, "")
+	// How the calls reach the provider's credential: the service account's
+	// own OpenCode login (store: its data directory; home: its whole OpenCode
+	// home), docs/REVIEW.md#opencode-로그인-방식. The data directory defaults to the
+	// account's own.
+	openCodeLogin := fs.String("opencode-login", "", "")
+	openCodeDataDir := fs.String("opencode-data-dir", "", "")
 	modelExploreBudget := fs.String("model-explore-budget", "", "")
 	// The review's comparison options (docs/REVIEW.md#조사-분리와-보충-후보).
 	modelSplit := fs.Bool("model-investigation-split", false, "")
@@ -290,6 +296,15 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		Log:                       stderr,
 	}
 	cfg.ModelConfigFile = *modelConfig
+	cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir = *openCodeLogin, *openCodeDataDir
+	switch *openCodeLogin {
+	case executor.LoginStore:
+		if cfg.ModelOpenCodeDataDir == "" {
+			cfg.ModelOpenCodeDataDir = instanceModelEnv().OpenCodeDataHome()
+		}
+	case executor.LoginHome:
+		cfg.ModelOpenCodeHome = instanceModelEnv().Home
+	}
 	if *modelRoles != "" {
 		if err := domain.DecodeStrict([]byte(*modelRoles), &cfg.ModelRoles); err != nil {
 			fmt.Fprintln(stderr, "invalid --model-roles: expected a JSON object of review roles to {effort, model, output_tokens, timeout_seconds, explore}")
@@ -406,7 +421,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
 		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions),
-		CopyUnused: h.ModelCopyUnused}
+		CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
 // checkHelloOptions refuses a hello whose review option list does not

@@ -162,6 +162,9 @@ var modelConfigFields = map[string]string{
 	"ExploreBudget":      "kept",
 	"Options":            "kept",
 	"CopyUnused":         "kept; which executable ran is in executable",
+	"Login":              "kept; the login the calls used decides what OpenCode reads, and its state is outside the digest",
+	"DataDir":            "kept as a path; the login's content is not hashed (a stored key is never read here)",
+	"AccountHome":        "kept as a path; the account's OpenCode files are not hashed",
 }
 
 // providerOf is the provider part of PROVIDER/MODEL; a role model without
@@ -309,6 +312,9 @@ var helloFields = map[string]string{
 	"ModelRoles":               "kept",
 	"ModelExplore":             "kept",
 	"ModelCopyUnused":          "kept; which executable ran is in the model facts",
+	"ModelOpenCodeLogin":       "kept; in the model facts' config",
+	"ModelOpenCodeDataDir":     "kept; in the model facts' config",
+	"ModelOpenCodeHome":        "kept; in the model facts' config",
 	"ModelExploreBudget":       "kept",
 	"ModelReviewOptions":       "kept",
 	"GitCredentialFile":        "kept; a token decides access, not results",

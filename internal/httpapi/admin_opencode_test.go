@@ -174,3 +174,49 @@ func TestOpenCodeSettingsModelsShape(t *testing.T) {
 		t.Fatalf("%s", data)
 	}
 }
+
+// The login mode and the data directory are optional in a save: an absent
+// field keeps what the connection has, a given one is validated, and a data
+// directory belongs to the store login alone.
+func TestAdminOpenCodeLoginFields(t *testing.T) {
+	const path = "/api/v1/admin/opencode"
+	e := newEnv(t)
+	e.inst = &Instance{StateDir: filepath.Join(t.TempDir(), "state"), OpenCode: &testOpenCodeConnection{}}
+	e.start(t.TempDir())
+	admin := e.login(e.newAdminAccount("login-admin"))
+	base := map[string]any{"model": "openai/gpt-6.2-sol", "executable": "", "config_file": "", "credential_file": ""}
+	with := func(extra map[string]any) map[string]any {
+		out := map[string]any{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	e.do("PUT", path, with(map[string]any{"opencode_login": "both"}), admin.o()).want(t, 422, "VALIDATION_FAILED")
+	e.do("PUT", path, with(map[string]any{"opencode_data_dir": "/srv/oc-data"}), admin.o()).want(t, 422, "VALIDATION_FAILED")
+	e.do("PUT", path, with(map[string]any{"opencode_login": "store", "opencode_data_dir": "relative"}), admin.o()).want(t, 422, "VALIDATION_FAILED")
+	saved := e.do("PUT", path, with(map[string]any{"opencode_login": "store", "opencode_data_dir": "/srv/oc-data"}), admin.o()).want(t, 200, "")
+	if saved.body["opencode_login"] != "store" || saved.body["opencode_data_dir"] != "/srv/oc-data" {
+		t.Fatalf("%s", saved.raw)
+	}
+	// An older client that names neither field keeps the saved login.
+	kept := e.do("PUT", path, with(nil), admin.o()).want(t, 200, "")
+	if kept.body["opencode_login"] != "store" || kept.body["opencode_data_dir"] != "/srv/oc-data" {
+		t.Fatalf("%s", kept.raw)
+	}
+	// An unrelated change keeps it too; only an explicit value changes it, and
+	// an explicit empty one means managed (the web client always sends the
+	// current value, so it never resets by omission).
+	other := with(map[string]any{"model": "openai/gpt-6.2-terra"})
+	changed := e.do("PUT", path, other, admin.o()).want(t, 200, "")
+	if changed.body["opencode_login"] != "store" || changed.body["model"] != "openai/gpt-6.2-terra" {
+		t.Fatalf("%s", changed.raw)
+	}
+	reset := e.do("PUT", path, with(map[string]any{"opencode_login": ""}), admin.o()).want(t, 200, "")
+	if reset.body["opencode_login"] != "managed" || reset.body["opencode_data_dir"] != "" {
+		t.Fatalf("%s", reset.raw)
+	}
+}
