@@ -2,6 +2,7 @@ package executor
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -106,5 +107,52 @@ func TestSettleJobStopsOnReadError(t *testing.T) {
 	v, err := settleJob(func() (jobVerdict, error) { n++; return jobOthers, boom }, 10*time.Second, time.Millisecond)
 	if !errors.Is(err, boom) || v != jobOthers || n != 1 {
 		t.Fatalf("verdict=%s err=%v reads=%d", v, err, n)
+	}
+}
+
+// The wait after a plain exit has to outlast the console host that a tool
+// with a console of its own leaves in the Job: one executor run on a CI
+// runner saw it still there after 250 ms, and a Job read in a tight loop saw
+// it for 1.5 s.
+func TestJobSettleOutlastsTheConsoleHostLinger(t *testing.T) {
+	if jobSettle < 1500*time.Millisecond+250*time.Millisecond {
+		t.Fatalf("jobSettle = %s", jobSettle)
+	}
+}
+
+// A member that is gone before the bound is not reported, however late in the
+// bound it goes; one that is still there when the bound ends is.
+func TestSettleJobAtTheProductionBound(t *testing.T) {
+	const bound = 120 * time.Millisecond
+	begin := time.Now()
+	v, err := settleJob(func() (jobVerdict, error) {
+		if time.Since(begin) > bound*3/4 {
+			return jobEmpty, nil
+		}
+		return jobOthers, nil
+	}, bound, 5*time.Millisecond)
+	if err != nil || v != jobEmpty {
+		t.Fatalf("a member that left before the bound: verdict=%s err=%v", v, err)
+	}
+	v, _ = settleJob(func() (jobVerdict, error) { return jobOthers, nil }, bound, 5*time.Millisecond)
+	if v != jobOthers {
+		t.Fatalf("a member still there at the bound: verdict=%s", v)
+	}
+}
+
+func TestDescribeJobReading(t *testing.T) {
+	const mainPID = 4242
+	got := describeJobReading(jobReading{active: 2, assigned: 2, ids: []uintptr{mainPID, 77}, capacity: 8}, mainPID, jobOthers)
+	for _, want := range []string{"others", "active=2", "listed=2", "listed_besides_main=1", "list_incomplete=false"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "77") || strings.Contains(got, "4242") {
+		t.Errorf("%q names a process", got)
+	}
+	got = describeJobReading(jobReading{active: 1, assigned: 1, capacity: 8}, mainPID, jobUnresolved)
+	if !strings.Contains(got, "unresolved") || !strings.Contains(got, "listed_besides_main=0") {
+		t.Errorf("%q", got)
 	}
 }
