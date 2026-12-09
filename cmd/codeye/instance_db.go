@@ -65,7 +65,7 @@ func instanceDatabase(ctx context.Context, cfg *instance.Config, layout instance
 		return db, nil
 	}
 	bin, err := instance.FindPostgres(ctx, instance.PostgresSearch{Flag: o.flagBinDir, Config: cfg.Database.PostgresBinDir,
-		Env: os.Getenv("CODEYE_POSTGRES_BIN_DIR"), PathEnv: os.Getenv("PATH"), DataMajor: major})
+		Env: os.Getenv("CODEYE_POSTGRES_BIN_DIR"), PathEnv: os.Getenv("PATH"), BundledDir: bundledPostgresDir(), DataMajor: major})
 	if err != nil {
 		return nil, err
 	}
@@ -215,4 +215,15 @@ func preMigrationDump(ctx context.Context, cfg *instance.Config, db *instanceDB,
 		return "", err
 	}
 	return file, nil
+}
+
+// bundledPostgresDir is the postgres/bin directory of the release pack beside
+// the executable ("" when the executable cannot be resolved). Only managed
+// mode asks for it; external mode never uses the bundle.
+func bundledPostgresDir() string {
+	exe, err := instanceExecutable()
+	if err != nil {
+		return ""
+	}
+	return instance.BundledPostgresDir(exe)
 }

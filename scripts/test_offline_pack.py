@@ -154,6 +154,106 @@ class Archive(unittest.TestCase):
             self.assertIn("codeye: missing", problems)
 
 
+class PostgresBundle(unittest.TestCase):
+    """TC-1042: the pack takes the published bundle by its pinned SHA-256."""
+
+    PROGRAMS = ["initdb", "pg_ctl", "postgres", "pg_dump", "pg_restore", "pg_isready", "psql"]
+
+    def fake_bundle(self, path: Path, *, arch="amd64", extra=None, licenses=True) -> None:
+        import io
+        import tarfile
+        info = {"name": "codeye-postgres", "postgres_version": "17.12", "arch": arch, "glibc_floor": "2.28",
+                "build_image": "image@sha256:test", "openssl": False, "programs": self.PROGRAMS}
+        with tarfile.open(path, "w:gz") as tar:
+            def add(name, data=b"", mode=0o644, kind=tarfile.REGTYPE, link=""):
+                m = tarfile.TarInfo(name)
+                m.type, m.mode, m.size, m.linkname = kind, mode, len(data) if kind == tarfile.REGTYPE else 0, link
+                tar.addfile(m, io.BytesIO(data) if kind == tarfile.REGTYPE else None)
+            add("postgres", kind=tarfile.DIRTYPE, mode=0o755)
+            add("postgres/BUNDLE.json", json.dumps(info).encode())
+            for prog in self.PROGRAMS:
+                add(f"postgres/bin/{prog}", b"\x7fELF " + prog.encode(), 0o755)
+            add("postgres/lib/libpq.so.5.17", b"\x7fELF libpq", 0o755)
+            add("postgres/lib/libpq.so.5", kind=tarfile.SYMTYPE, link="libpq.so.5.17")
+            add("postgres/share/postgresql/timezone/Etc/UTC", b"TZif")
+            add("postgres/share/postgresql/timezone/UTC", kind=tarfile.LNKTYPE, link="postgres/share/postgresql/timezone/Etc/UTC")
+            if licenses:
+                add("postgres/licenses/PostgreSQL-COPYRIGHT.txt", b"Portions Copyright\n")
+            for name, kwargs in (extra or {}).items():
+                add(name, **kwargs)
+
+    def pin(self, root: Path, sha256, arch="amd64") -> Path:
+        pin = root / "pin.json"
+        pin.write_text(json.dumps({"postgres": {"version": "17.12"}, "bundles": {f"linux-{arch}": {"file": "f", "release": None, "sha256": sha256}}}))
+        return pin
+
+    def test_unpacked_with_notices_copies_for_links_and_a_reproducible_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            bundle = root / "bundle.tar.gz"
+            self.fake_bundle(bundle)
+            pin = self.pin(root, offline_pack.sha256_file(bundle))
+            archives = []
+            for name in ("a", "b"):
+                stage = root / name
+                stage.mkdir()
+                (stage / offline_pack.NOTICES).mkdir()
+                entry = offline_pack.install_postgres_bundle(bundle, stage, "linux", "amd64", pin)
+                self.assertEqual(entry["archive_sha256"], offline_pack.sha256_file(bundle))
+                self.assertEqual(entry["postgres_version"], "17.12")
+                self.assertFalse((stage / "postgres" / "lib" / "libpq.so.5").is_symlink())
+                self.assertEqual((stage / "postgres" / "lib" / "libpq.so.5").read_bytes(), b"\x7fELF libpq")
+                self.assertEqual((stage / "postgres" / "share" / "postgresql" / "timezone" / "UTC").read_bytes(), b"TZif")
+                self.assertTrue(os.access(stage / "postgres" / "bin" / "initdb", os.X_OK))
+                self.assertFalse(os.access(stage / "postgres" / "BUNDLE.json", os.X_OK))
+                self.assertEqual((stage / offline_pack.NOTICES / "postgres" / "PostgreSQL-COPYRIGHT.txt").read_text(), "Portions Copyright\n")
+                self.assertEqual(offline_pack.read_pack(stage)[1], [])
+                target = root / f"{name}.tar.gz"
+                offline_pack.write_archive(stage, "codeye-v-linux-amd64", target, 1700000000)
+                archives.append(target.read_bytes())
+            self.assertEqual(archives[0], archives[1])
+
+    def test_unpublished_pin_wrong_hash_wrong_arch_and_unsafe_members_fail(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            bundle = root / "bundle.tar.gz"
+            self.fake_bundle(bundle)
+            with self.assertRaisesRegex(ValueError, "not published yet"):
+                offline_pack.install_postgres_bundle(bundle, root, "linux", "amd64", self.pin(root, None))
+            with self.assertRaisesRegex(ValueError, "not published yet"):
+                offline_pack.install_postgres_bundle(bundle, root, "linux", "arm64", self.pin(root, "0" * 64))
+            with self.assertRaisesRegex(ValueError, "linux only"):
+                offline_pack.install_postgres_bundle(bundle, root, "windows", "amd64", self.pin(root, "0" * 64))
+            with self.assertRaisesRegex(ValueError, "is not the pinned"):
+                offline_pack.install_postgres_bundle(bundle, root, "linux", "amd64", self.pin(root, "0" * 64))
+            wrong = root / "arm.tar.gz"
+            self.fake_bundle(wrong, arch="arm64")
+            with self.assertRaisesRegex(ValueError, "BUNDLE.json says"):
+                offline_pack.install_postgres_bundle(wrong, root / "x", "linux", "amd64", self.pin(root, offline_pack.sha256_file(wrong)))
+            unsafe = root / "unsafe.tar.gz"
+            self.fake_bundle(unsafe, extra={"postgres/../escape": {"data": b"x"}})
+            with self.assertRaisesRegex(ValueError, "outside postgres/"):
+                offline_pack.install_postgres_bundle(unsafe, root / "y", "linux", "amd64", self.pin(root, offline_pack.sha256_file(unsafe)))
+            nolic = root / "nolic.tar.gz"
+            self.fake_bundle(nolic, licenses=False)
+            (root / "z" / offline_pack.NOTICES).mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "no licence notices"):
+                offline_pack.install_postgres_bundle(nolic, root / "z", "linux", "amd64", self.pin(root, offline_pack.sha256_file(nolic)))
+
+    def test_the_repository_pin_is_unpublished_or_a_full_hash(self):
+        pin = json.loads(offline_pack.POSTGRES_PIN.read_text(encoding="utf-8"))
+        for key, entry in pin["bundles"].items():
+            self.assertRegex(key, r"^linux-(amd64|arm64)$")
+            self.assertTrue(entry["sha256"] is None or len(entry["sha256"]) == 64, key)
+            if entry["sha256"] is not None:
+                self.assertTrue(entry["release"], f"{key}: a pinned hash names the release it comes from")
+
+    def test_install_text_follows_whether_postgres_is_included(self):
+        self.assertIn("{{postgres_requirement}}", offline_pack.INSTALL_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("postgres/", offline_pack.POSTGRES_TEXT[True][0])
+        self.assertIn("14 이상", offline_pack.POSTGRES_TEXT[False][0])
+
+
 class Linking(unittest.TestCase):
     def test_linux_target_machine(self):
         with tempfile.TemporaryDirectory() as directory:

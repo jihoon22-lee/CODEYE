@@ -165,3 +165,89 @@ func TestClusterVersionMismatch(t *testing.T) {
 		t.Fatal("a non-empty directory without PG_VERSION was accepted")
 	}
 }
+
+// TC-1040: the PostgreSQL shipped in the release pack. A new installation
+// prefers it to installed programs; an existing data directory keeps installed
+// programs of its own major version and uses the bundle only when the majors
+// match; otherwise the refusal names the bundled major and the way out. An
+// explicit setting is exclusive and never falls back to the bundle.
+func TestFindPostgresBundled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fakes")
+	}
+	ctx := context.Background()
+	base := t.TempDir()
+	bundle := fakePostgres(t, filepath.Join(base, "pack", "postgres", "bin"), "17.12")
+	v16 := fakePostgres(t, filepath.Join(base, "pg16", "bin"), "16.4")
+	v17 := fakePostgres(t, filepath.Join(base, "pg17", "bin"), "17.10")
+	globs := []string{filepath.Join(base, "pg*", "bin")}
+	exe := filepath.Join(base, "pack", "codeye")
+	if got := BundledPostgresDir(exe); got != bundle {
+		t.Fatalf("BundledPostgresDir = %s, want %s", got, bundle)
+	}
+
+	// Fresh installation: the bundle wins over installed programs.
+	b, err := FindPostgres(ctx, PostgresSearch{BundledDir: bundle, SystemGlobs: globs})
+	if err != nil || b.Dir != bundle || b.Source != "bundled" || b.Major != 17 {
+		t.Fatalf("fresh: %+v %v", b, err)
+	}
+	// Without a bundle the installed programs behave as before.
+	if b, err = FindPostgres(ctx, PostgresSearch{BundledDir: filepath.Join(base, "none", "postgres", "bin"), SystemGlobs: globs}); err != nil || b.Dir != v17 || b.Source != "system" {
+		t.Fatalf("no bundle: %+v %v", b, err)
+	}
+	// Existing cluster of the same major with installed programs: those stay.
+	if b, err = FindPostgres(ctx, PostgresSearch{BundledDir: bundle, SystemGlobs: globs, DataMajor: 17}); err != nil || b.Dir != v17 || b.Source != "system" {
+		t.Fatalf("existing, installed same major: %+v %v", b, err)
+	}
+	// Existing cluster of the same major without installed programs: the bundle.
+	if b, err = FindPostgres(ctx, PostgresSearch{BundledDir: bundle, SystemGlobs: []string{}, DataMajor: 17}); err != nil || b.Dir != bundle || b.Source != "bundled" {
+		t.Fatalf("existing, bundle only: %+v %v", b, err)
+	}
+	// Existing cluster of another major with the bundle only: refused by
+	// CheckVersion, naming the bundled major and database.postgres_bin_dir.
+	b, err = FindPostgres(ctx, PostgresSearch{BundledDir: bundle, SystemGlobs: []string{}, DataMajor: 16})
+	if err != nil || b.Source != "bundled" {
+		t.Fatalf("other major, bundle only: %+v %v", b, err)
+	}
+	l := Layout{Root: t.TempDir()}
+	if err := os.MkdirAll(l.PostgresData(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.PostgresData(), "PG_VERSION"), []byte("16\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = Cluster{Bin: b, Layout: l}.CheckVersion()
+	if err == nil || !strings.Contains(err.Error(), "created by PostgreSQL 16") || !strings.Contains(err.Error(), "bundled in this pack is 17") || !strings.Contains(err.Error(), "database.postgres_bin_dir") {
+		t.Fatalf("other major refusal: %v", err)
+	}
+	// Existing cluster of another major with other installed programs: the
+	// refusal still names the bundle.
+	other := fakePostgres(t, filepath.Join(base, "pg15", "bin"), "15.2")
+	b, err = FindPostgres(ctx, PostgresSearch{BundledDir: bundle, SystemGlobs: []string{other}, DataMajor: 16})
+	if err != nil || b.Dir != other || b.BundledMajor != 17 {
+		t.Fatalf("other major with installed: %+v %v", b, err)
+	}
+	if err = (Cluster{Bin: b, Layout: l}).CheckVersion(); err == nil || !strings.Contains(err.Error(), "bundled PostgreSQL 17") {
+		t.Fatalf("refusal does not name the bundle: %v", err)
+	}
+	// Explicit settings stay exclusive: an unusable directory is an error, a
+	// usable one wins over the bundle.
+	if _, err = FindPostgres(ctx, PostgresSearch{Config: filepath.Join(base, "missing"), BundledDir: bundle, SystemGlobs: globs}); err == nil || !strings.Contains(err.Error(), "database.postgres_bin_dir") {
+		t.Fatalf("explicit unusable: %v", err)
+	}
+	if b, err = FindPostgres(ctx, PostgresSearch{Flag: v16, BundledDir: bundle, SystemGlobs: globs}); err != nil || b.Dir != v16 || b.Source != "--postgres-bin-dir" {
+		t.Fatalf("explicit: %+v %v", b, err)
+	}
+	// Nothing at all: the message says the pack's directory is missing and how
+	// to point at installed programs. A copied-alone executable has no bundle.
+	_, err = FindPostgres(ctx, PostgresSearch{BundledDir: filepath.Join(base, "alone", "postgres", "bin"), SystemGlobs: []string{filepath.Join(base, "none*")}})
+	if !errors.Is(err, ErrPostgresNotFound) || !strings.Contains(err.Error(), "postgres/ directory was not found beside the executable") || !strings.Contains(err.Error(), "database.postgres_bin_dir") {
+		t.Fatalf("not found: %v", err)
+	}
+	// An unusable bundle is reported, not skipped silently, when nothing else exists.
+	broken := fakePostgres(t, filepath.Join(base, "broken", "postgres", "bin"), "17.12", "initdb", "pg_ctl")
+	_, err = FindPostgres(ctx, PostgresSearch{BundledDir: broken, SystemGlobs: []string{filepath.Join(base, "none*")}})
+	if !errors.Is(err, ErrPostgresNotFound) || !strings.Contains(err.Error(), "unusable") {
+		t.Fatalf("broken bundle: %v", err)
+	}
+}

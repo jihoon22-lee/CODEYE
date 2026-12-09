@@ -6,14 +6,15 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 
 | 하려는 일 | 준비물 |
 |---|---|
-| 웹 서비스 시작 | Linux x86-64 또는 ARM64(WSL2 포함), 일반 Linux 계정, CODEYE 배포 파일, PostgreSQL 서버 프로그램 14 이상. [지원 범위](OPERATIONS.md#지원-범위) |
+| 웹 서비스 시작 | Linux x86-64 또는 ARM64(WSL2 포함), 일반 Linux 계정, CODEYE 배포 파일(PostgreSQL 서버 프로그램이 `postgres/`에 들어 있다). [지원 범위](OPERATIONS.md#지원-범위) |
 | 폴더 분석 | 서비스 Linux 계정이 읽을 수 있는 프로젝트 폴더의 절대 경로. WSL 파일과 서버에 마운트된 NFS도 같은 방식으로 입력한다 |
 | Git 저장소 분석 | `git`과 HTTPS 주소. 비공개 GitHub.com·GHES는 [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)에 읽기 권한을 준다 |
 | 정적 분석과 AI 검토 | 프로젝트 언어의 [분석 도구](ANALYZERS.md). AI 검토를 쓰려면 [서버의 OpenCode와 사용할 모델](#모델-설정) |
 
-**PostgreSQL.** Ubuntu에서는 `sudo apt install postgresql`로 설치한다. CODEYE가 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`를 찾아 전용 DB를 준비한다.
+**PostgreSQL.** 배포 파일을 풀면 `postgres/`에 서버 프로그램이 있어 따로 설치하지 않는다. `codeye` 실행 파일 옆에 `postgres/` 디렉터리를 그대로 두면 CODEYE가 그것으로 전용 DB를 준비한다. `codeye` 파일만 따로 옮기면 번들을 찾지 못하므로 아래처럼 설치된 PostgreSQL을 쓴다.
 
-- 프로그램이 다른 경로에 있으면 `./codeye up --postgres-bin-dir /절대/경로/bin`으로 지정한다.
+- 설치된 PostgreSQL을 쓰려면(Ubuntu: `sudo apt install postgresql`) `./codeye up --postgres-bin-dir /절대/경로/bin`으로 그 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 있는 디렉터리를 지정한다. 지정한 디렉터리는 번들보다 먼저고, 쓸 수 없으면 오류다.
+- 이미 만든 DB가 있으면 그 PostgreSQL 주 버전의 프로그램이 필요하다. 번들의 주 버전과 다르면 위 옵션으로 해당 버전을 지정한다.
 - 이미 쓰는 DB 서버를 연결하려면 [외부 PostgreSQL](OPERATIONS.md#외부-postgresql)을 따른다.
 
 ## 첫 시작
@@ -780,7 +781,7 @@ Linux의 systemd 사용자 서비스로 실행한다. `codeye service install`�
 2. 묶음 안 `INSTALL.md`의 검증 절차를 마친다.
 3. `./codeye up --offline /절대/프로젝트/경로`를 실행한다. 한 번 지정한 오프라인 설정은 저장된다.
 
-PostgreSQL, 분석 도구, 모델 실행기는 대상과 같은 OS/arch용으로 따로 준비한다. [폐쇄망 배포팩](OPERATIONS.md#폐쇄망-배포팩)
+PostgreSQL 프로그램은 배포 파일의 `postgres/`에 들어 있다. 분석 도구와 모델 실행기는 대상과 같은 OS/arch용으로 따로 준비한다. [폐쇄망 배포팩](OPERATIONS.md#폐쇄망-배포팩)
 
 <a id="업그레이드-설계-절차-시험-안-함"></a>
 
@@ -809,7 +810,7 @@ PostgreSQL, 분석 도구, 모델 실행기는 대상과 같은 OS/arch용으로
 
 | 증상 | 확인할 것 |
 |---|---|
-| PostgreSQL 프로그램을 찾지 못함 | 설정한 `database.postgres_bin_dir`에 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`가 모두 있는지 확인한다. 기존 관리형 DB에는 해당 DB를 만든 PostgreSQL 주 버전이 필요하다. [관리형 PostgreSQL](OPERATIONS.md#관리형-postgresql) |
+| PostgreSQL 프로그램을 찾지 못함 | 배포 파일의 `postgres/` 디렉터리가 `codeye` 실행 파일 옆에 있는지 확인한다. 설치된 PostgreSQL을 쓰려면 설정한 `database.postgres_bin_dir`에 `initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`가 모두 있는지 확인한다. 기존 관리형 DB에는 해당 DB를 만든 PostgreSQL 주 버전이 필요하다. [관리형 PostgreSQL](OPERATIONS.md#관리형-postgresql) |
 | 외부 DB 연결 또는 schema 오류 | `CODEYE_DATABASE_URL`과 연결에 영향을 주는 `PG*` 변수를 확인한다. DB가 이 실행 파일보다 새 schema라면 그 schema에 맞는 배포판을 사용한다. [외부 PostgreSQL](OPERATIONS.md#외부-postgresql) |
 | 웹 화면 없음(`web UI not found` 또는 `web UI not built`) | 릴리스에서는 압축을 푼 `web` 폴더를 `codeye` 실행 파일 옆에 둔다(`web/dist/index.html`). 소스 저장소에서는 `cd web && npm ci && npm run build`를 실행한다. 다른 위치를 쓴다면 `web_dir`를 설정한다. |
 | 기본 포트 또는 지정한 포트 사용 중 | 기본 포트가 사용 중이면 `up`이 선택한 주소를 터미널에서 확인한다. 직접 지정한 `listen`의 포트가 사용 중이면 설정을 바꾸거나 그 프로그램을 중지한다. [받는 주소](OPERATIONS.md#받는-주소) |

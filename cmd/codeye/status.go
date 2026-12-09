@@ -123,6 +123,7 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if dberr == nil && db.cluster.Bin.Dir != "" {
 			rep.Database["version"] = db.cluster.Bin.Version
 			rep.Database["bin_dir"] = db.cluster.Bin.Dir
+			rep.Database["source"] = db.cluster.Bin.Source
 		}
 		rep.Database["data_dir"] = layout.PostgresData()
 	}
