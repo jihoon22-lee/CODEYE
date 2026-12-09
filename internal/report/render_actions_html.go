@@ -5,7 +5,7 @@ import "html/template"
 // The HTML of the action-first opening. These templates join the sectioned
 // page template so they can reuse its citation and source preview blocks.
 var _ = template.Must(htmlSectionsTemplate.Parse(`
-{{define "action_coverage"}}{{with .Actions}}{{if .CoverageLine}}<p class="report-coverage-note" role="note"><strong>{{.CoverageLead}}</strong> {{.CoverageLine}} <a href="#coverage">{{.CoverageLabel}}</a></p>{{end}}{{end}}{{end}}
+{{define "action_coverage"}}{{$l := .L}}{{with .Actions}}{{if .CoverageLine}}<div class="report-coverage-note" role="note"><details><summary><strong>{{.CoverageLead}}</strong> <span class="rcn-count">{{.CoverageCount $l}}</span> <span class="rcn-first">{{.CoverageFirst}}</span></summary><p>{{.CoverageLine}}</p></details><a href="#coverage">{{.CoverageLabel}}</a></div>{{end}}{{end}}{{end}}
 {{define "action_row"}}<div><dt>{{.Label}}</dt><dd>{{if .Text}}{{if .Inline}}{{range inlineCodeParts .Text}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{else}}{{.Text}}{{end}}{{end}}{{range .Codes}} <code>{{.}}</code>{{end}}{{range .Sources}}{{template "citation" .}}{{end}}</dd></div>{{end}}
 {{define "action_block"}}{{with .Actions}}{{if not .Empty}}
 <section class="report-actions" id="actions" aria-labelledby="actions-heading">

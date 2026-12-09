@@ -242,7 +242,7 @@ func TestCoverageLineLinksToTheStatusTable(t *testing.T) {
 	complete := r
 	complete.Overview = &Overview{Sections: r.Overview.Sections}
 	complete.Coverage.AIReview.Status = AIReviewPerformed
-	if _, html := renderBoth(t, complete, DetailSummary); strings.Contains(html, `<p class="report-coverage-note"`) {
+	if _, html := renderBoth(t, complete, DetailSummary); strings.Contains(html, `class="report-coverage-note"`) {
 		t.Fatal("a report with nothing unanalysed shows a coverage line")
 	}
 }

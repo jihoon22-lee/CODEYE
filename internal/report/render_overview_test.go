@@ -107,7 +107,15 @@ func TestSummaryExportsLabelExampleAndTestFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, out := range []string{string(h), string(RenderMarkdownAt(r, "0", Korean, DetailSummary))} {
+	// The list of every finding at the top of the HTML overview names all of
+	// them on purpose; the grouping is checked in the sections below it.
+	page := string(h)
+	if start, end := strings.Index(page, `<section class="report-finding-index"`), strings.Index(page, `<div class="report-overview-side">`); start < 0 || end < start {
+		t.Fatal("the summary HTML has no finding list before the overview's side column")
+	} else {
+		page = page[:start] + page[end:]
+	}
+	for _, out := range []string{page, string(RenderMarkdownAt(r, "0", Korean, DetailSummary))} {
 		before, exampleSection, found := strings.Cut(out, Korean.Label("summary.findings_secondary"))
 		if !found || !strings.Contains(before, keep.Title) || strings.Contains(before, "예제의 인자 검증") || strings.Contains(before, "시험의 예상값") ||
 			!strings.Contains(exampleSection, "예제의 인자 검증") || !strings.Contains(exampleSection, "시험의 예상값") {

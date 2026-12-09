@@ -105,6 +105,10 @@ type diagFold struct {
 // actionBlock is the opening shown before the status tables.
 type actionBlock struct {
 	CoverageLead, CoverageLine, CoverageLabel string
+	// coverageNotes and coverageFirst are the count and the first sentence
+	// of the coverage line; only the HTML page draws them (its folded note).
+	coverageNotes int
+	coverageFirst string
 
 	Heading, Lead string
 	Paras         []string
@@ -187,6 +191,14 @@ func (v secView) buildActions() actionBlock {
 		a.CoverageLead = l.Label("actions.coverage_lead")
 		a.CoverageLine = strings.Join(coverage, " ")
 		a.CoverageLabel = l.Label("actions.coverage_link")
+		for _, sentence := range coverage {
+			if sentence != "" {
+				if a.coverageNotes == 0 {
+					a.coverageFirst = sentence
+				}
+				a.coverageNotes++
+			}
+		}
 	}
 	for _, x := range o.Notices {
 		// The anchors are section ids; drop a link to a section that is absent.
