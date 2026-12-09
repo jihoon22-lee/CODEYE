@@ -54,12 +54,12 @@ func TestOpenCodeCandidatesAreAFixedBoundedList(t *testing.T) {
 		}
 		return ""
 	}}
-	got := env.OpenCodeCandidates()
+	got := env.OpenCodeCandidates(t.Context())
 	if want := []string{installed, first, second}; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("candidates %v, want %v", got, want)
 	}
 	// No home and no PATH: nothing, not an error.
-	if got := (ModelEnv{}).OpenCodeCandidates(); len(got) != 0 {
+	if got := (ModelEnv{}).OpenCodeCandidates(t.Context()); len(got) != 0 {
 		t.Fatalf("candidates without home or PATH: %v", got)
 	}
 	// The bound.
@@ -70,7 +70,7 @@ func TestOpenCodeCandidatesAreAFixedBoundedList(t *testing.T) {
 		dirs = append(dirs, dir)
 	}
 	env.Getenv = func(string) string { return strings.Join(dirs, string(os.PathListSeparator)) }
-	if got := env.OpenCodeCandidates(); len(got) != maxOpenCodeCandidates {
+	if got := env.OpenCodeCandidates(t.Context()); len(got) != maxOpenCodeCandidates {
 		t.Fatalf("candidates are not bounded: %d", len(got))
 	}
 }
@@ -125,7 +125,7 @@ func TestDetectOpenCodeReadsTheVersionInAFreshHome(t *testing.T) {
 		}
 	}
 	record := filepath.Join(t.TempDir(), "record")
-	script := "#!/bin/sh\n{ echo \"args=$*\"; echo \"home=$HOME\"; echo \"xdg_config=$XDG_CONFIG_HOME\"; echo \"xdg_data=$XDG_DATA_HOME\"; echo \"pwd=$(pwd)\"; echo \"update=$OPENCODE_DISABLE_AUTOUPDATE\"; } > '" + record + "'\necho 'opencode v2.4.5'\n"
+	script := "#!/bin/sh\n{ echo \"args=$*\"; echo \"home=$HOME\"; echo \"xdg_config=$XDG_CONFIG_HOME\"; echo \"xdg_data=$XDG_DATA_HOME\"; echo \"pwd=$(pwd)\"; echo \"tmpdir=$TMPDIR\"; echo \"update=$OPENCODE_DISABLE_AUTOUPDATE\"; } > '" + record + "'\necho 'opencode v2.4.5'\n"
 	exe := writeExecutable(t, t.TempDir(), "opencode", script, 0o755)
 	t.Setenv("HOME", account)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(account, ".config"))
@@ -144,6 +144,20 @@ func TestDetectOpenCodeReadsTheVersionInAFreshHome(t *testing.T) {
 			t.Fatalf("the probe did not run as expected (%q):\n%s", want, seen)
 		}
 	}
+	// The working directory and HOME are the probe's temporary directory: not
+	// the service's own directory, not the account's home, not the candidate's.
+	field := func(name string) string {
+		_, after, _ := strings.Cut(seen, name+"=")
+		line, _, _ := strings.Cut(after, "\n")
+		return line
+	}
+	pwd, home, own := field("pwd"), field("home"), mustGetwd(t)
+	if pwd == "" || pwd != home || pwd == own || pwd == filepath.Dir(exe) || pwd == account || !strings.HasPrefix(pwd, os.TempDir()) {
+		t.Fatalf("working directory %q and home %q are not the probe's temporary directory:\n%s", pwd, home, seen)
+	}
+	if _, err := os.Stat(pwd); err == nil {
+		t.Fatalf("the probe's temporary directory %s was left behind", pwd)
+	}
 	if strings.Contains(seen, account) {
 		t.Fatalf("the probe saw the account's home:\n%s", seen)
 	}
@@ -151,5 +165,78 @@ func TestDetectOpenCodeReadsTheVersionInAFreshHome(t *testing.T) {
 		if entries, _ := os.ReadDir(filepath.Join(account, dir)); len(entries) != 0 {
 			t.Fatalf("%s was written: %v", dir, entries)
 		}
+	}
+}
+
+func mustGetwd(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// At most maxOpenCodePathEntries directories are examined: a program in a
+// directory beyond the cap is not found, one inside it is.
+func TestOpenCodeCandidatesExamineABoundedNumberOfPathEntries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("execute permission bits do not apply on Windows")
+	}
+	root := t.TempDir()
+	var dirs []string
+	for i := range maxOpenCodePathEntries + 10 {
+		dirs = append(dirs, filepath.Join(root, "d", string(rune('a'+i%26)), string(rune('a'+i/26))))
+	}
+	inside := writeExecutable(t, dirs[maxOpenCodePathEntries-1], "opencode", "#!/bin/sh\n", 0o755)
+	writeExecutable(t, dirs[maxOpenCodePathEntries], "opencode", "#!/bin/sh\n", 0o755)
+	var examined int
+	saved := statFile
+	statFile = func(path string) (os.FileInfo, error) { examined++; return os.Stat(path) }
+	t.Cleanup(func() { statFile = saved })
+	env := ModelEnv{Getenv: func(string) string { return strings.Join(dirs, string(os.PathListSeparator)) }}
+	if got := env.OpenCodeCandidates(t.Context()); len(got) != 1 || got[0] != inside || examined != maxOpenCodePathEntries {
+		t.Fatalf("candidates %v after %d examined entries, want [%s] after %d", got, examined, inside, maxOpenCodePathEntries)
+	}
+}
+
+// A directory that never answers ends the listing at the context's deadline
+// with no candidates, and what it returns is not touched by the abandoned call.
+func TestOpenCodeCandidatesEndWithTheDeadlineWhenAStatHangs(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	saved := statFile
+	statFile = func(path string) (os.FileInfo, error) {
+		close(entered)
+		<-release
+		return nil, os.ErrNotExist
+	}
+	t.Cleanup(func() { close(release); time.Sleep(50 * time.Millisecond); statFile = saved })
+	dir := t.TempDir()
+	env := ModelEnv{Getenv: func(string) string { return dir }}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	got := env.OpenCodeCandidates(ctx)
+	<-entered
+	if len(got) != 0 || time.Since(started) > 3*time.Second {
+		t.Fatalf("listing %v after %v", got, time.Since(started))
+	}
+}
+
+// A reading that panics is one unknown candidate, never a tested one, and the
+// others keep their answers.
+func TestDetectOpenCodeSurvivesAPanickingReading(t *testing.T) {
+	saved := probeOpenCodeVersion
+	t.Cleanup(func() { probeOpenCodeVersion = saved })
+	probeOpenCodeVersion = func(ctx context.Context, path string) (string, error) {
+		if filepath.Base(path) == "boom" {
+			panic("probe failed badly")
+		}
+		return "2.4.5", nil
+	}
+	got := DetectOpenCode(t.Context(), []string{"/x/ok", "/x/boom"})
+	if got[0] != (FoundOpenCode{"/x/ok", "2.4.5", OpenCodeSupportTested}) || got[1] != (FoundOpenCode{"/x/boom", "", OpenCodeSupportUnknown}) {
+		t.Fatalf("readings: %+v", got)
 	}
 }

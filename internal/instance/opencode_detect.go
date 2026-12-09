@@ -40,18 +40,54 @@ type FoundOpenCode struct {
 	Support string
 }
 
+// maxOpenCodePathEntries bounds the directories examined: the installer's
+// location and the first PATH entries. Entries beyond it are not looked at.
+const maxOpenCodePathEntries = 64
+
+// statFile and evalLinks are the file system calls of the listing (tests
+// replace them to stand in for a directory that never answers).
+var (
+	statFile  = os.Stat
+	evalLinks = filepath.EvalSymlinks
+)
+
 // OpenCodeCandidates are the OpenCode executables the service account can
 // run: the official installer's location under its home, then each directory
-// of its PATH, in that order. Each is a regular executable file; symlinks to
-// the same file count once. No directory is searched recursively and a
-// relative PATH entry (which would depend on the working directory) is
-// skipped.
-func (e ModelEnv) OpenCodeCandidates() []string {
+// of its PATH, in that order, at most maxOpenCodePathEntries directories in
+// all. Each is a regular executable file; symlinks to the same file count
+// once. No directory is searched recursively and a relative PATH entry (which
+// would depend on the working directory) is skipped.
+//
+// The listing ends with ctx: when a file system call does not return in time
+// the call returns no candidates and the goroutine that is still waiting for
+// the call only drops its own result afterwards (it shares no state).
+func (e ModelEnv) OpenCodeCandidates(ctx context.Context) []string {
+	done := make(chan []string, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				done <- nil
+			}
+		}()
+		done <- e.listOpenCodeCandidates()
+	}()
+	select {
+	case found := <-done:
+		return found
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+func (e ModelEnv) listOpenCodeCandidates() []string {
 	var dirs []string
 	if e.Home != "" {
 		dirs = append(dirs, filepath.Join(e.Home, ".opencode", "bin"))
 	}
 	dirs = append(dirs, filepath.SplitList(e.get("PATH"))...)
+	if len(dirs) > maxOpenCodePathEntries {
+		dirs = dirs[:maxOpenCodePathEntries]
+	}
 	name := exeName("opencode")
 	var found []string
 	seen := map[string]bool{}
@@ -60,11 +96,11 @@ func (e ModelEnv) OpenCodeCandidates() []string {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		st, err := os.Stat(path)
+		st, err := statFile(path)
 		if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0 {
 			continue
 		}
-		real, err := filepath.EvalSymlinks(path)
+		real, err := evalLinks(path)
 		if err != nil {
 			real = path
 		}
@@ -80,12 +116,21 @@ func (e ModelEnv) OpenCodeCandidates() []string {
 	return found
 }
 
+// FindOpenCode lists the candidates of env and reads their releases, the
+// listing and the readings together under one deadline.
+func FindOpenCode(ctx context.Context, env ModelEnv) []FoundOpenCode {
+	ctx, cancel := context.WithTimeout(ctx, openCodeDetectDeadline)
+	defer cancel()
+	return DetectOpenCode(ctx, env.OpenCodeCandidates(ctx))
+}
+
 // DetectOpenCode reads the release of each candidate with the version probe
-// the OpenCode copy uses: a fresh home and XDG directories, the updater off,
-// the executable's own working directory, a bounded wait and the process group
-// ended afterwards. The service account's OpenCode home, configuration and
-// login are neither read nor written. The readings run side by side under one
-// deadline; a candidate that does not answer in time is Unknown.
+// the OpenCode copy uses: a fresh temporary home, XDG directories and working
+// directory, the updater off, a bounded wait and the process group ended
+// afterwards. The service account's OpenCode home, configuration and login are
+// neither read nor written. The readings run side by side under one deadline;
+// a candidate that does not answer in time, or whose reading panics, is
+// Unknown.
 func DetectOpenCode(ctx context.Context, paths []string) []FoundOpenCode {
 	ctx, cancel := context.WithTimeout(ctx, openCodeDetectDeadline)
 	defer cancel()
@@ -96,6 +141,11 @@ func DetectOpenCode(ctx context.Context, paths []string) []FoundOpenCode {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if recover() != nil {
+					found[i] = FoundOpenCode{Path: path, Support: OpenCodeSupportUnknown}
+				}
+			}()
 			version, err := probeOpenCodeVersion(ctx, path)
 			if err != nil {
 				return

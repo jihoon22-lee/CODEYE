@@ -287,7 +287,7 @@ func (c *managedOpenCode) Detect(ctx context.Context) (httpapi.OpenCodeDetection
 	defer c.detecting.Unlock()
 	env := instanceModelEnv()
 	out := httpapi.OpenCodeDetection{Executables: []httpapi.DetectedExecutable{}, ConfigFile: httpapi.DetectedConfigFile{Models: []opencode.RegisteredModel{}}}
-	for _, f := range instance.DetectOpenCode(ctx, env.OpenCodeCandidates()) {
+	for _, f := range instance.FindOpenCode(ctx, env) {
 		path := f.Path
 		if rel, ok := homeRelative(env.Home, path); ok {
 			path = rel
