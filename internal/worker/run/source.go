@@ -77,18 +77,12 @@ func (w *worker) acquire(a *attempt) string {
 		}
 		opts := source.GitOptions{Executable: w.hello.GitExecutable, AllowedHost: job.Source.AllowedHost, AllowedLocalRoot: job.Source.AllowedLocalRoot, Timeout: 10 * time.Minute, CABundle: w.hello.CABundle}
 		personal := job.Source.CredentialKind != ""
-		if personal {
-			// The owner's personal token, or no fetch at all (A128): never
-			// the platform token, never anonymous.
-			token, why := personalToken(job.Source)
-			if why != "" {
-				err, reason = source.ErrUnavailable, why
-				break
-			}
-			opts.Token = token
-		} else {
-			opts.Token = source.ReadHostToken(w.hello.GitCredentialFile, job.Source.AllowedHost)
+		token, why := fetchToken(job.Source, w.hello.GitCredentialFile)
+		if why != "" {
+			err, reason = source.ErrUnavailable, why
+			break
 		}
+		opts.Token = token
 		a.anyProc.Store(true)
 		branch := job.Source.Branch
 		if pr := job.PullRequest; pr != nil {
@@ -172,6 +166,17 @@ func (t treeScanner) MaxFileBytes() int64 { return t.scanner.MaxFileBytes() }
 func (t treeScanner) Scan(ctx context.Context, work, tree string, timeout time.Duration) source.BaseScanRun {
 	t.onStart()
 	return t.scanner.ScanTree(ctx, t.runner, work, tree, timeout)
+}
+
+// fetchToken is the token a Git fetch sends: for a personal-token job the
+// owner's personal token, or no fetch at all with the reason (A128): never
+// the platform token, never anonymous. Any other job reads the platform
+// file's entry for the host ("" is anonymous).
+func fetchToken(src workerproto.JobSource, platformFile string) (string, string) {
+	if src.CredentialKind != "" {
+		return personalToken(src)
+	}
+	return source.ReadHostToken(platformFile, src.AllowedHost), ""
 }
 
 // personalToken reads the host's entry of the owner's token file the agent

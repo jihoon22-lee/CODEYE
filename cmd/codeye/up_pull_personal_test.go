@@ -3,21 +3,25 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/github/githubtest"
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
-// TC-1019: `codeye up` with a pull-request address pins the pull request of
+// TC-1005, TC-1019: `codeye up` with a pull-request address pins the pull request of
 // a project whose owner keeps a personal token with that token, and a token
 // GitHub refuses fails the command and marks the token rejected without
-// asking with the platform token.
+// asking with the platform token. A member running `codeye up URL` gets a
+// project of its own.
 func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("private file modes")
@@ -89,5 +93,89 @@ func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	}
 	if strings.Contains(out.String(), personal) {
 		t.Fatal("the token reached the output")
+	}
+
+	// `codeye up URL` run by a member of the owner's project reuses only a
+	// project the member owns: the member gets a project of its own, which
+	// the owner's token never reads.
+	member, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMember(ctx, owner, p.ID, member, domain.RoleManager); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &instance.Config{Agent: instance.Agent{Git: "/usr/bin/git"}}
+	plain := &upTarget{repoURL: "https://github.com/acme/widget", host: github.Host}
+	mine, _, err := analyzeTarget(ctx, &running{store: store, user: member}, cfg, instance.Layout{}, plain, pullOptions{}, &out)
+	if err != nil || mine == p.ID {
+		t.Fatalf("member's up reused the owner's project: %s %v", mine, err)
+	}
+	if again, _, err := analyzeTarget(ctx, &running{store: store, user: member}, cfg, instance.Layout{}, plain, pullOptions{}, &out); err != nil || again != mine {
+		t.Fatalf("member's second up %s %v", again, err)
+	}
+	if c, err := store.ProjectSourceCredential(ctx, member, mine, github.Host); err != nil || c.Personal || c.OwnerID != member {
+		t.Fatalf("member's project credential %+v %v", c, err)
+	}
+}
+
+// TC-1010: codeye up/start marks the node of its agent's node.json as the
+// service's agent (nodes.service_agent) and clears any earlier mark; without
+// a readable node.json it says so on stderr and marks nothing.
+func TestStartMarksItsAgentAsTheServiceAgent(t *testing.T) {
+	check, _ := isolatedStore(t)
+	ctx := context.Background()
+	store, err := openStore(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	enroll := func(name string) string {
+		token, secret := strings.Repeat("a", 63)+name[:1], strings.Repeat("b", 63)+name[:1]
+		if _, err := store.IssueEnrollmentToken(ctx, "default", nil, token, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		n, err := store.EnrollNode(ctx, postgres.Enrollment{TokenSHA256: token, SecretSHA256: secret, Name: name, OS: "linux", Arch: "amd64", Protocol: "0.1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.ID
+	}
+	earlier, local := enroll("1-earlier"), enroll("2-local")
+	if err := store.MarkServiceAgent(ctx, earlier); err != nil {
+		t.Fatal(err)
+	}
+	layout := instance.Layout{Root: t.TempDir()}
+	var stderr bytes.Buffer
+	markServiceAgent(ctx, store, layout, &stderr)
+	if !strings.Contains(stderr.String(), "cannot record the local agent") {
+		t.Fatalf("no node.json: %q", stderr.String())
+	}
+	if err := os.MkdirAll(layout.AgentDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(layout.AgentNodeFile(), []byte(`{"node_id":"`+local+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	markServiceAgent(ctx, store, layout, &stderr)
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr %q", stderr.String())
+	}
+	var marked []string
+	rows, err := check.Query(ctx, "SELECT id::text FROM nodes WHERE service_agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		marked = append(marked, id)
+	}
+	rows.Close()
+	if len(marked) != 1 || marked[0] != local {
+		t.Fatalf("marked %v, want only %s", marked, local)
 	}
 }

@@ -38,11 +38,19 @@ func TestPersonalTokenFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := workerproto.JobSource{Kind: "git", AllowedHost: "github.com", CredentialKind: workerproto.CredentialPersonal}
+	// With the platform file holding the host, a personal job without its
+	// own entry still never gets the platform token.
+	if tok, why := fetchToken(src, platformFile); tok != "" || why != nodeproto.ReasonPersonalTokenNotAvailableOnNode {
+		t.Fatalf("personal job without a file fell back: %q", why)
+	}
+	if tok, why := fetchToken(workerproto.JobSource{Kind: "git", AllowedHost: "github.com"}, platformFile); tok != platform || why != "" {
+		t.Fatalf("platform job: %q", why)
+	}
 	if _, why := personalToken(src); why != nodeproto.ReasonPersonalTokenNotAvailableOnNode {
 		t.Fatalf("no file: %q", why)
 	}
 	src.CredentialFile = userFile
-	if _, why := personalToken(src); why != nodeproto.ReasonGitPersonalTokenUnavailable {
+	if tok, why := fetchToken(src, platformFile); tok != "" || why != nodeproto.ReasonGitPersonalTokenUnavailable {
 		t.Fatalf("missing file: %q", why)
 	}
 	if err := github.UpdateUserCredentials(userFile, func(c github.PlatformCredentials) (bool, error) {
@@ -51,7 +59,7 @@ func TestPersonalTokenFetch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, why := personalToken(src); why != nodeproto.ReasonGitPersonalTokenUnavailable {
+	if tok, why := fetchToken(src, platformFile); tok != "" || why != nodeproto.ReasonGitPersonalTokenUnavailable {
 		t.Fatalf("entry of another host: %q", why)
 	}
 	if err := github.UpdateUserCredentials(userFile, func(c github.PlatformCredentials) (bool, error) {
@@ -60,7 +68,7 @@ func TestPersonalTokenFetch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	token, why := personalToken(src)
+	token, why := fetchToken(src, platformFile)
 	if why != "" || token != personal {
 		t.Fatalf("personal token: %q", why)
 	}
