@@ -215,3 +215,89 @@ func TestKeylessProfileIsTheKeyedOneWithoutTheKey(t *testing.T) {
 		t.Fatal("login modes")
 	}
 }
+
+// A home call runs as a dedicated agent that allows nothing, so an account
+// configuration that loosens the built-in agents (permission allow, shell and
+// edit tools) or names MCP servers cannot reach the call: the profile defines
+// the agent, makes it the default and disables every server the account's
+// files name. Measured with OpenCode 2.4.5: without this the build agent of
+// such a configuration was offered edit, shell and write, and a requested
+// shell call ran; with it no tool was offered. The managed and store profiles
+// are not changed.
+func TestHomeCallRunsAsTheDedicatedDenyAgent(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "opencode")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	permissive := `{
+	  // the account's own loosened configuration
+	  "permission": "allow",
+	  "agent": {"build": {"permission": {"bash": "allow", "edit": "allow"}, "tools": {"bash": true, "write": true}}},
+	  "default_agent": "build",
+	  "mcp": {"one": {"type": "local", "command": ["x"]}, "servers": {"two": {"type": "remote", "url": "http://127.0.0.1:9"}}},
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "opencode.jsonc"), []byte(permissive), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env, res := shareRun(t, nil, &OpenCodeShare{Mode: LoginHome, Home: home})
+	if env == nil {
+		t.Fatalf("%+v", res)
+	}
+	profile := profileOf(t, env)
+	agents, _ := profile["agent"].(map[string]any)
+	dedicated, _ := agents[HomeAgent].(map[string]any)
+	permission, _ := dedicated["permission"].(map[string]any)
+	tools, _ := dedicated["tools"].(map[string]any)
+	if len(agents) != 1 || profile["default_agent"] != HomeAgent || len(permission) != 1 || permission["*"] != "deny" || len(tools) != 1 || tools["*"] != false {
+		t.Fatalf("dedicated agent: %v", profile)
+	}
+	mcp, _ := profile["mcp"].(map[string]any)
+	for _, name := range []string{"one", "two"} {
+		entry, _ := mcp[name].(map[string]any)
+		if entry["enabled"] != false || entry["type"] != "local" {
+			t.Errorf("server %s is not disabled: %v", name, mcp)
+		}
+	}
+	if _, loosened := agents["build"]; loosened || profile["permission"] != "deny" {
+		t.Fatalf("profile: %v", profile)
+	}
+	// The same profile for a store and a managed call has neither.
+	store, _ := shareRun(t, &ModelProvider{ID: "openai", KeyInStore: true}, &OpenCodeShare{Mode: LoginStore, DataHome: t.TempDir()})
+	for _, key := range []string{"agent", "default_agent", "mcp"} {
+		if _, set := profileOf(t, store)[key]; set {
+			t.Errorf("store profile has %s", key)
+		}
+	}
+	// A configuration that cannot be read as data refuses the call: the
+	// servers it names are unknowable.
+	if err := os.WriteFile(filepath.Join(dir, "opencode.jsonc"), []byte(`{"mcp": [`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, res := shareRun(t, nil, &OpenCodeShare{Mode: LoginHome, Home: home}); res.Status != StatusRejected || res.Reason != "invalid_opencode_share" {
+		t.Fatalf("unreadable account configuration: %+v", res)
+	}
+}
+
+// With direct reading the dedicated agent allows the platform's reading tools
+// and nothing else.
+func TestHomeCallAgentAllowsOnlyThePlatformTools(t *testing.T) {
+	content, err := homeCallProfile(`{"permission":"deny","mcp":{"codeye":{"type":"remote"}}}`, true, []string{"codeye", "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile map[string]any
+	if err := json.Unmarshal([]byte(content), &profile); err != nil {
+		t.Fatal(err)
+	}
+	dedicated := profile["agent"].(map[string]any)[HomeAgent].(map[string]any)
+	permission := dedicated["permission"].(map[string]any)
+	tools := dedicated["tools"].(map[string]any)
+	if len(permission) != 2 || permission["*"] != "deny" || permission[ToolServer+"_*"] != "allow" || len(tools) != 2 || tools["*"] != false || tools[ToolServer+"_*"] != true {
+		t.Fatalf("%v", dedicated)
+	}
+	mcp := profile["mcp"].(map[string]any)
+	if mcp["codeye"].(map[string]any)["type"] != "remote" || mcp["other"].(map[string]any)["enabled"] != false {
+		t.Fatalf("the platform's own server was replaced or another stayed on: %v", mcp)
+	}
+}

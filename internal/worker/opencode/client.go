@@ -681,6 +681,11 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		spec.OpenCodeProvider, spec.OpenCodeShare = provider, shared
 	}
 	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)
+	if cfg.Login == executor.LoginHome {
+		// The call runs as the dedicated agent the executor defines, never
+		// as one the account's own configuration may have loosened.
+		spec.Args = slices.Insert(spec.Args, slices.Index(spec.Args, "--model"), "--agent", executor.HomeAgent)
+	}
 	if major >= serverGeneration {
 		spec.OpenCodeServerGeneration = true
 		env := map[string]string{serverLogLevel: "ERROR"}

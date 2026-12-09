@@ -147,7 +147,10 @@ func (s *Server) adminPutOpenCode(q *request) {
 	if in.OpenCodeDataDir != nil {
 		fields.OpenCodeDataDir = *in.OpenCodeDataDir
 	}
-	if fields.OpenCodeLogin == "" || !executor.ValidLogin(fields.OpenCodeLogin) || (fields.OpenCodeDataDir != "" && fields.OpenCodeLogin != executor.LoginStore) {
+	if fields.OpenCodeLogin == "" {
+		fields.OpenCodeLogin = executor.LoginManaged
+	}
+	if !executor.ValidLogin(fields.OpenCodeLogin) || (fields.OpenCodeDataDir != "" && fields.OpenCodeLogin != executor.LoginStore) {
 		s.writeOpenCode(q, OpenCodeSettings{}, ErrOpenCodeValidation)
 		return
 	}

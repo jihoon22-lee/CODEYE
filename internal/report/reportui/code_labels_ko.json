@@ -397,7 +397,7 @@
     "on_started_failed": "프로세스 시작 알림 기록에 실패해 프로세스를 종료함 (취소, 코드가 이미 실행됐을 수 있음)",
     "on_started_panic": "프로세스 시작 알림 처리 중 오류(panic)가 나 프로세스를 종료함 (취소, 코드가 이미 실행됐을 수 있음)",
     "opencode_copy_unused": "서비스가 보관한 OpenCode 사본을 쓸 수 없어 설정한 실행 파일로 모델을 호출함 (참고)",
-    "opencode_login_home": "서비스 계정의 OpenCode 홈을 그대로 써서 모델을 호출함: CODEYE는 키를 넘기지 않았고, 그 계정의 OpenCode 설정·플러그인·MCP 서버가 함께 동작했으며, OpenCode가 요청 내용을 포함할 수 있는 자체 기록을 그 계정에 남김. 인증 실패(model_auth_failed)면 서비스 머신의 OpenCode 로그인이 만료됐을 수 있으니 그곳에서 OpenCode로 다시 로그인함 (참고)",
+    "opencode_login_home": "서비스 계정의 OpenCode 홈을 그대로 써서 모델을 호출함: CODEYE는 키를 넘기지 않았고, 그 계정의 OpenCode 설정이 읽혔고 계정의 플러그인이 실행될 수 있었으나(모델이 쓸 수 있는 도구는 없는 전용 에이전트로 호출하고 그 계정의 MCP 서버는 끔), OpenCode가 요청 내용을 포함할 수 있는 자체 기록을 그 계정에 남김. 인증 실패(model_auth_failed)면 서비스 머신의 OpenCode 로그인이 만료됐을 수 있으니 그곳에서 OpenCode로 다시 로그인함 (참고)",
     "opencode_login_store": "서비스 계정이 OpenCode에 저장한 로그인으로 모델을 호출함: CODEYE는 키를 넘기지 않았고, OpenCode가 요청 내용을 포함할 수 있는 자체 기록을 그 계정의 데이터 디렉터리에 남김. 인증 실패(model_auth_failed)면 서비스 머신의 OpenCode 로그인이 만료됐을 수 있으니 그곳에서 OpenCode로 다시 로그인함 (참고)",
     "opencode_system_config_present": "서비스 머신에 OpenCode 시스템 설정(예: /etc/opencode)이 있어 도구 차단을 보장할 수 없으므로 모델을 호출하지 않음 (미지원)",
     "opencode_version_timeout": "모델 호출 전 OpenCode 버전 확인이 제한시간을 넘김",

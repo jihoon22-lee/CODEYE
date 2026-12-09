@@ -212,6 +212,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	c.protected = nil
 	if c.settings == nil {
 		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile, c.static.RelayFile)
+		c.protected = append(c.protected, sharedLoginPaths(c.static.Login, c.static.DataDir, c.static.AccountHome, c.static.DataDir, "")...)
 		c.caller = c.static
 		if c.static.ConfigFile != "" {
 			if name, _, err := opencode.NativeSelection(c.static.ConfigFile, c.static.Model, c.static.CredentialFile, c.static.Offline, c.static.NativeHome); err == nil {
@@ -223,11 +224,14 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	}
 	c.protected = append(c.protected, c.settings.InstancePath)
 	cfg, err := instance.LoadForStateDir(c.settings.InstancePath, knownTools(), c.settings.StateDir)
-	// OpenCode's own store is protected while CODEYE could read a key from
-	// it. A shared login uses that very directory, so it is no protected
-	// root there (the call's overlap check would refuse the default).
-	if err != nil || cfg.Agent.Model == nil || (cfg.Agent.Model.OpenCodeLogin != executor.LoginStore && cfg.Agent.Model.OpenCodeLogin != executor.LoginHome) {
-		c.protected = append(c.protected, c.settings.OpenCodeAuth)
+	// OpenCode's own credential store is never an analysis source, and a
+	// shared login adds the directories its calls read and write. This is
+	// the list of what an analysed project folder may not be or contain; it
+	// is separate from the executor's protected roots of a call.
+	c.protected = append(c.protected, c.settings.OpenCodeAuth)
+	if err == nil && cfg.Agent.Model != nil {
+		c.protected = append(c.protected, sharedLoginPaths(cfg.Agent.Model.OpenCodeLogin, cfg.Agent.Model.OpenCodeDataDir,
+			c.settings.Home, c.settings.OpenCodeDataHome, c.settings.OpenCodeConfig)...)
 	}
 	if err != nil || filepath.Clean(cfg.StateDir) != c.settings.StateDir {
 		c.protected = append(c.protected, c.nativePath)
@@ -255,6 +259,35 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 		c.nativePath, c.nativeRefs = "", nil
 	}
 	return c.protected
+}
+
+// sharedLoginPaths are the places a shared OpenCode login reads and writes,
+// which an analysed project must not be or contain: for store the OpenCode
+// directory of the data home, for home also the account's OpenCode
+// configuration, state and installation directories. Empty for managed.
+func sharedLoginPaths(mode, dataDir, home, dataHome, configFile string) []string {
+	var out []string
+	switch mode {
+	case executor.LoginStore:
+		if dataDir != "" {
+			dataHome = dataDir
+		}
+		if dataHome != "" {
+			out = append(out, filepath.Join(dataHome, "opencode"))
+		}
+	case executor.LoginHome:
+		if dataHome != "" {
+			out = append(out, filepath.Join(dataHome, "opencode"))
+		}
+		if configFile != "" {
+			out = append(out, filepath.Dir(configFile))
+		}
+		if home != "" {
+			out = append(out, filepath.Join(home, ".local", "share", "opencode"), filepath.Join(home, ".config", "opencode"),
+				filepath.Join(home, ".local", "state", "opencode"), filepath.Join(home, ".opencode"))
+		}
+	}
+	return out
 }
 
 // servesOneAtATime reports whether the model the attempt in scratch resolved

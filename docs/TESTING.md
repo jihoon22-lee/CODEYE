@@ -633,6 +633,8 @@ TC-134에서 종합의 강점 제목·효과를 함께 읽을 수 있는지 확�
 | TC-1026 | 관리 API 왕복(`httpapi`의 `TestAdminOpenCodeLoginFields`, Postgres 필요) | 선택 필드가 빠지면 저장값을 유지하고 잘못된 모드·조합·상대 경로는 422다 | REQ-026 |
 | TC-1027 | 사유와 한계의 기록(`review`의 `TestSharedLoginIsRecordedWhateverTheOutcome`, `worker/opencode`의 `TestSharedLoginCallCarriesShareAndRecordsIt`, `TestKeylessNativeSelectionReadsNoKey`, `TestSharedLoginSettingsRefusals`) | 모든 호출이 `model_auth_failed`여도 로그인 한계가 한 번 남고 실패가 성공으로 바뀌지 않는다. 공유 호출은 키 없이 공유 방식을 executor에 넘긴다 | REQ-026; NFR-007 |
 | TC-1028 | 화면과 문서 계약(`web`의 `AdminView.test.tsx`, `scripts/bundle_checks`의 doctor 사례, `schemas/doctor.schema.json`) | 선택 상자와 데이터 디렉터리 입력(`store`만), 만료 안내 문구, doctor 상태 `opencode_login`의 필드 규칙을 확인한다. 실제 OAuth 로그인으로 한 호출은 시험하지 않았다 | REQ-026 |
+| TC-1029 | `home` 호출의 전용 deny 에이전트(`executor`의 `TestHomeCallRunsAsTheDedicatedDenyAgent`, `TestHomeCallAgentAllowsOnlyThePlatformTools`, `worker/opencode`의 `TestSharedLoginCallCarriesShareAndRecordsIt`) | 계정 설정이 허용을 열어도 프로필이 전용 에이전트(`*: deny`, 도구 없음, 직접 읽기만 `codeye_*`)를 정의해 기본으로 정하고 계정 설정의 MCP 서버를 `enabled: false`로 끈다. 인자에 `--agent codeye-review`가 있고 `managed`·`store`의 프로필과 인자는 그대로다. 읽을 수 없는 계정 설정은 `invalid_opencode_share`로 거절한다. 실제 2.4.5의 해석은 시험이 아니라 손으로 확인했다(REVIEW) | REQ-026; NFR-007 |
+| TC-1030 | 소스 보호 목록(`cmd/codeye`의 `TestSharedLoginDirectoriesAreNeverAnalysisSources`) | 모든 모드에서 OpenCode 인증 파일이, 공유 모드에서는 공유 디렉터리가 분석 대상 폴더가 될 수 없다 | REQ-026; NFR-007 |
 
 TC-134·TC-135는 종합의 선택된 대조에 정확한 호출·입력·설정·반환값이 연결될 때 같은 저장 인용에서 읽은 설명서 예시 하나를 웹·HTML·Markdown에서 표시하는지 확인한다. 다른 호출, 옵션 누락과 중복, 서로 다른 제목이나 코드 블록 사이에 떨어진 결과, 서로 모순되는 결과, 잘린 발췌, 가린 값은 표시하지 않는다. HTML 태그처럼 보이는 값은 코드 글자로 읽히고 코드 미포함 보고서에는 예시가 없다. 웹 집계의 "도구가 보고한 항목"과 "소스 위치를 확인하지 못한 항목"은 게시된 수를 쓴다.
 

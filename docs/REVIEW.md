@@ -2202,7 +2202,14 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 - `opencode_data_dir`은 `store`에서만 쓰며 절대 경로다. 비우면 서비스 계정의 `XDG_DATA_HOME`(없으면 `~/.local/share`)이다. 다른 모드에 쓰면 설정 오류다.
 - `store`·`home`은 `credential_file`·`relay_file`과 함께 쓰지 못한다. 설정 파일(`config_file`)과는 쓸 수 있고, 그 파일의 연결(주소·패키지)만 가져오며 그 파일이 이름 붙인 키는 읽지 않는다.
-- 두 모드에서 도구 거부와 요청 형식은 그대로다. 모델이 요청한 도구는 실행되지 않고(`managed`와 같은 deny 설정) 직접 읽기만 CODEYE가 열어 둔 읽기 도구로 한다. 다만 `home`은 그 계정의 OpenCode 설정이 정의한 MCP 서버와 플러그인을 OpenCode가 시작할 수 있다. 관리 설정이 도구를 거부해도 서버 시작 자체를 막지는 못하므로 격리는 `managed`·`store`보다 약하다.
+- `store`는 호출의 홈·설정·상태·캐시를 호출마다 새로 만들어 계정의 OpenCode 설정을 읽지 않으므로 `managed`와 같은 deny 설정과 요청 형식이다.
+- `home`은 계정의 OpenCode 설정이 함께 읽힌다. OpenCode 2.4.5로 확인한 것(`env -i`, 임시 홈, 모델 자리에 loopback의 가짜 서버):
+  - 계정의 설정이 전역 `permission: allow`와 `build` 에이전트의 `bash`·`edit` 허용·`default_agent: build`를 두면 호출의 전역 `permission: deny`가 이기지 못한다. 에이전트 단위 규칙이 deny 뒤에 와서, 그 호출의 모델에는 `edit`·`shell`·`write`가 제공되었고 모델이 요청한 shell이 실제로 실행되었다(확인).
+  - 그래서 `home` 호출은 프로필에 전용 에이전트(`codeye-review`: 권한 `*: deny`, 도구 `*: false`, 직접 읽기를 켠 호출은 `codeye_*`만 허용)를 정의하고 기본 에이전트로 정하며 `--agent codeye-review`로 고른다. 같은 계정 설정에서 모델에 도구가 하나도 제공되지 않았고 요청한 shell은 실행되지 않았다(확인). 이 구성은 `home`에만 쓴다. `managed`와 `store`의 프로필 바이트는 그대로다.
+  - 계정 설정의 MCP 서버는 전용 에이전트로도 OpenCode가 시작했다(확인: 서버 프로세스가 실행됨). 이름과 `type`·`command`·`enabled: false`를 모두 적은 항목을 뒤 문서가 주면 시작하지 않았다(확인. `enabled: false`만 적은 항목과 빈 `mcp`는 막지 못했다). CODEYE는 계정의 `opencode.json`·`opencode.jsonc`·`config.json`을 데이터로만 읽어 서버 이름을 모아 모두 끈다. 그 파일이 JSON으로 읽히지 않으면 서버를 알 수 없어 호출 전에 `invalid_opencode_share`로 거절한다. 설정 파일이 가리키는 다른 위치나 원격 설정이 정의한 서버는 찾지 못한다.
+  - 계정의 `plugin/`·`plugins/` 디렉터리의 플러그인은 프로필의 `plugin: []`에도 실행되었다(확인: 최상위 코드 실행). 이름으로 끌 수 없어 막지 못하고, 거절하면 플러그인 로그인을 쓸 수 없으므로 거절하지 않는다. 설정 항목 `plugin`의 `file://` 플러그인은 이 시험에서 실행되지 않았다(시험 파일이 2.x 형식에 맞는지 확인하지 못했으므로 막힌다고 단정하지 않는다).
+  - 플러그인이 만든 도구를 전용 에이전트가 막는지는 확인하지 못했다(`tools: *: false`이므로 제공되지 않으리라는 추정). 직접 읽기를 켠 `home` 호출에서 `codeye_*` 허용이 전용 에이전트에서 실제로 도구를 여는지도 확인하지 못했다(규칙의 모양만 시험).
+  - 따라서 `home`에서 악의적인 저장소(분석 대상)가 닿을 수 있는 것은 모델의 답을 바꾸는 입력뿐이다. 프로젝트 설정은 읽지 않고(`OPENCODE_DISABLE_PROJECT_CONFIG`) 모델에는 도구가 없다. 계정의 플러그인과 알 수 없는 MCP 서버는 계정 권한으로 실행될 수 있으나 저장소가 바꿀 수 있는 코드가 아니라 운영자가 계정에 둔 코드다.
 - 공유 디렉터리는 서비스 계정이 소유해야 하고(POSIX), 작업 공간·호출의 임시 디렉터리·보호 경로와 겹치면 안 된다(`opencode_data_overlaps_workspace`). 그 밖의 것은 `invalid_opencode_share`로 호출 전에 거절한다. 설정 저장 때는 관리 화면의 이유 `opencode_data_dir_unavailable`로 알린다.
 - 이 모드의 호출은 한계 `opencode_login_store`·`opencode_login_home`을 호출 기록과 보고서에 남긴다. 호출이 모두 `model_auth_failed`로 끝나도 남는다. 보고서와 화면은 로그인 만료를 의심하라고 안내한다. CODEYE는 로그인을 갱신하거나 고치지 않는다.
 - 연결 확인과 `doctor --config`는 `operations.opencode.credential.state: opencode_login`(필드 `login`)으로 알린다. 키를 읽지 않으므로 키 출처(`source`)와 `not_stored_yet` 같은 이유는 없다. `codeye model probe`는 `--opencode-login`·`--opencode-data-dir`로 설정을 바꾸지 않고 미리 확인한다.
@@ -2219,7 +2226,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 - 판 차이: 호출은 서비스가 고정한 OpenCode 사본(2.4.5)이 부르고, 데이터베이스는 계정의 OpenCode가 만든 것일 수 있다. 서로 다른 마이그레이션 판이면 읽기·쓰기가 실패할 수 있고, 그때는 `model_auth_failed` 등 호출 오류로 끝난다.
 - CODEYE가 보지 못한 키는 가리지 못한다. 키를 읽지 않으므로 가릴 값을 모른다. 모델이 키를 출력하는 경우는 `managed`에 있는 마스킹이 없다.
 - 2.4.5로만 확인했다. `home`은 `XDG_*` 기본이 아닌 디렉터리를 따르지 않는다(홈 아래의 기본 위치만).
-- `home`에서 `PATH`는 계정의 MCP 서버와 플러그인에 전달되지 않는다. 닫힌 npm 레지스트리에서는 설치되지 않은 플러그인을 받지 못한다. 오프라인 보증은 `home`에서 약해진다(계정의 설정이 만든 연결은 막지 못한다).
+- `home`에서 `PATH`는 계정의 플러그인에 전달되지 않고(끈 MCP 서버는 시작하지 않는다) 위의 막지 못하는 것이 남는다. 닫힌 npm 레지스트리에서는 설치되지 않은 플러그인을 받지 못한다. 오프라인 보증은 `home`에서 약해진다(계정의 설정이 만든 연결은 막지 못한다).
 - `store`·`home`은 호출이 서비스 계정의 데이터를 쓸 수 있다는 뜻이다. 신뢰할 수 없는 사용자가 쓰는 설치는 `managed`를 쓴다.
 
 ### 설정 파일의 등록 모델

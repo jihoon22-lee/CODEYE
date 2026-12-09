@@ -1,9 +1,11 @@
 package instance
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,6 +17,13 @@ import (
 // data directory belongs to store alone and is an absolute, clean path.
 func TestOpenCodeLoginSettingIsValidated(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state")
+	// Absolute paths in the platform's own form, as JSON strings.
+	q := func(name string) string {
+		b, _ := json.Marshal(filepath.Join(t.TempDir(), name))
+		return string(b)
+	}
+	rawDir, _ := json.Marshal(filepath.Join(t.TempDir(), "a") + string(filepath.Separator) + ".." + string(filepath.Separator) + "oc-data")
+	uncleaned := string(rawDir)
 	for name, c := range map[string]struct {
 		model string
 		ok    bool
@@ -22,17 +31,17 @@ func TestOpenCodeLoginSettingIsValidated(t *testing.T) {
 		"absent":                            {`{"name":"openai/gpt-6.2-sol"}`, true},
 		"managed":                           {`{"opencode_login":"managed"}`, true},
 		"store":                             {`{"opencode_login":"store","name":"openai/gpt-6.2-sol"}`, true},
-		"store with a directory":            {`{"opencode_login":"store","opencode_data_dir":"/srv/oc-data"}`, true},
+		"store with a directory":            {`{"opencode_login":"store","opencode_data_dir":` + q("oc-data") + `}`, true},
 		"home":                              {`{"opencode_login":"home"}`, true},
 		"unknown":                           {`{"opencode_login":"both"}`, false},
-		"store with a key file":             {`{"opencode_login":"store","credential_file":"/srv/model.json"}`, false},
-		"home with a relay":                 {`{"opencode_login":"home","relay_file":"/srv/relay.json"}`, false},
-		"a directory, no login":             {`{"opencode_data_dir":"/srv/oc-data"}`, false},
-		"a directory with home":             {`{"opencode_login":"home","opencode_data_dir":"/srv/oc-data"}`, false},
+		"store with a key file":             {`{"opencode_login":"store","credential_file":` + q("model.json") + `}`, false},
+		"home with a relay":                 {`{"opencode_login":"home","relay_file":` + q("relay.json") + `}`, false},
+		"a directory, no login":             {`{"opencode_data_dir":` + q("oc-data") + `}`, false},
+		"a directory with home":             {`{"opencode_login":"home","opencode_data_dir":` + q("oc-data") + `}`, false},
 		"a relative directory":              {`{"opencode_login":"store","opencode_data_dir":"data"}`, false},
-		"an unclean directory":              {`{"opencode_login":"store","opencode_data_dir":"/srv/../oc-data"}`, false},
-		"a managed key file":                {`{"opencode_login":"managed","credential_file":"/srv/model.json"}`, true},
-		"a shared login with a config file": {`{"opencode_login":"store","config_file":"/srv/opencode.json"}`, true},
+		"an unclean directory":              {`{"opencode_login":"store","opencode_data_dir":` + uncleaned + `}`, false},
+		"a managed key file":                {`{"opencode_login":"managed","credential_file":` + q("model.json") + `}`, true},
+		"a shared login with a config file": {`{"opencode_login":"store","config_file":` + q("opencode.json") + `}`, true},
 	} {
 		_, err := Parse([]byte(cfg(state, `,"agent":{"model":`+c.model+`}`)), tools)
 		if (err == nil) != c.ok {
@@ -58,6 +67,9 @@ func loginEnv(t *testing.T) (ModelEnv, string) {
 // directories are the account's own (or the setting's), the source says so,
 // and doctor's view of the credential is its own state, never found.
 func TestSharedLoginResolution(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script stands in for OpenCode")
+	}
 	env, data := loginEnv(t)
 	// A key CODEYE could read exists; the shared login must not use it.
 	if err := os.WriteFile(filepath.Join(data, "opencode", "auth.json"), []byte(`{"openai":{"type":"api","key":"auth-json-credential"}}`), 0o600); err != nil {
@@ -128,6 +140,9 @@ func TestSharedLoginResolution(t *testing.T) {
 // in the file and no key file: the file names the endpoint and the model, a
 // key it names (even one it reads from the environment) is not looked at.
 func TestSharedLoginWithConfigFileReadsNoKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script stands in for OpenCode")
+	}
 	env, _ := loginEnv(t)
 	file := filepath.Join(env.Home, "opencode.json")
 	body := `{"model":"local/Local LLM","provider":{"local":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:9/v1","apiKey":"{env:LOCAL_KEY}"},"models":{"Local LLM":{"name":"Local LLM"}}}}}`
@@ -178,13 +193,14 @@ func TestOpenCodeEditSetsTheLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	str := func(s string) *string { return &s }
-	c, err := EditFile(path, tools, ConfigEdit{OpenCode: &OpenCodeEdit{Model: "openai/gpt-6.2-sol", Login: str("store"), DataDir: str("/srv/oc-data")}})
-	if err != nil || c.Agent.Model.OpenCodeLogin != "store" || c.Agent.Model.OpenCodeDataDir != "/srv/oc-data" {
+	dir := filepath.Join(t.TempDir(), "oc-data")
+	c, err := EditFile(path, tools, ConfigEdit{OpenCode: &OpenCodeEdit{Model: "openai/gpt-6.2-sol", Login: str("store"), DataDir: str(dir)}})
+	if err != nil || c.Agent.Model.OpenCodeLogin != "store" || c.Agent.Model.OpenCodeDataDir != dir {
 		t.Fatalf("%+v %v", c.Agent.Model, err)
 	}
 	// Absent values leave the saved ones.
 	c, err = EditFile(path, tools, ConfigEdit{OpenCode: &OpenCodeEdit{Model: "openai/gpt-6.2-sol"}})
-	if err != nil || c.Agent.Model.OpenCodeLogin != "store" || c.Agent.Model.OpenCodeDataDir != "/srv/oc-data" {
+	if err != nil || c.Agent.Model.OpenCodeLogin != "store" || c.Agent.Model.OpenCodeDataDir != dir {
 		t.Fatalf("%+v %v", c.Agent.Model, err)
 	}
 	c, err = EditFile(path, tools, ConfigEdit{OpenCode: &OpenCodeEdit{Model: "openai/gpt-6.2-sol", Login: str("home")}})

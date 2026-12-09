@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,12 +61,17 @@ func TestSharedLoginCallCarriesShareAndRecordsIt(t *testing.T) {
 		if login == executor.LoginHome && seen.OpenCodeProvider != nil {
 			t.Fatalf("home: provider %+v", seen.OpenCodeProvider)
 		}
+		// Only a home call selects the dedicated deny-all agent.
+		agent := slices.Index(seen.Args, "--agent")
+		if (login == executor.LoginHome) != (agent >= 0) || (agent >= 0 && seen.Args[agent+1] != executor.HomeAgent) {
+			t.Fatalf("%s: argv %v", login, seen.Args)
+		}
 	}
 	// A managed call shares nothing.
 	var seen executor.Spec
 	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: time.Minute}
 	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
-	if reply := cfg.Review(t.Context(), captureRun(t, &seen), q); reply.Login != "" || seen.OpenCodeShare != nil {
+	if reply := cfg.Review(t.Context(), captureRun(t, &seen), q); reply.Login != "" || seen.OpenCodeShare != nil || slices.Contains(seen.Args, "--agent") {
 		t.Fatalf("managed: %+v %+v", reply, seen.OpenCodeShare)
 	}
 }

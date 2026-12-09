@@ -212,6 +212,17 @@ func prepare(spec Spec) (*prepared, *specError) {
 			// call's isolated home.
 			env["XDG_DATA_HOME"] = share.dataHome
 		}
+		if share.home != "" {
+			servers, err := accountMCPServers(share.home)
+			if err != nil {
+				return nil, reject("invalid_opencode_share", "the account's OpenCode configuration cannot be read to disable its MCP servers: %v", err)
+			}
+			content, err := homeCallProfile(env["OPENCODE_CONFIG_CONTENT"], spec.OpenCodeTools != nil, servers)
+			if err != nil {
+				return nil, reject("invalid_opencode_share", "the call's profile cannot be extended")
+			}
+			env["OPENCODE_CONFIG_CONTENT"] = content
+		}
 	}
 	p.env = env
 	return p, nil
