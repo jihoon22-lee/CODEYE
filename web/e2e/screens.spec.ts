@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
-import { PROJECTS, RUN_DONE, RUN_RUNNING, SESSION, SETUP, report } from './screenStubs';
+import { PROJECTS, RETENTION, RUN_DONE, RUN_RUNNING, SESSION, SETTINGS, SETUP, report } from './screenStubs';
 
 // The project list, a running run and a finished run with its report, from the built web app (web/dist)
 // with made-up API answers and no service (scripts/browser_smoke.py runs it). At phone width the page
@@ -15,6 +15,7 @@ async function open(page: Page, hash: string) {
   if (!existsSync(new URL('index.html', dist))) throw new Error('web/dist가 없습니다. npm run build 뒤에 실행합니다');
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const missing = json({ error: { code: 'NOT_FOUND', message: 'not found', retryable: false, request_id: 'r' } }, 404);
+  let settings = SETTINGS;
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
@@ -39,6 +40,12 @@ async function open(page: Page, hash: string) {
     if (p === '/api/v1/runs/run-live') return route.fulfill(json(RUN_RUNNING));
     if (p === '/api/v1/runs/run-done') return route.fulfill(json(RUN_DONE));
     if (p === '/api/v1/runs/run-done/report') return route.fulfill(json(report()));
+    if (p === '/api/v1/admin/users') return route.fulfill(json({ items: [], next_cursor: null }));
+    if (p === '/api/v1/admin/retention') return route.fulfill(json(RETENTION));
+    if (p === '/api/v1/admin/settings') {
+      if (route.request().method() === 'PUT') settings = { ...settings, ...JSON.parse(route.request().postData() ?? '{}') };
+      return route.fulfill(json(settings));
+    }
     return route.fulfill(missing);
   });
   // The run screen polls instead of opening an event stream.
@@ -127,6 +134,18 @@ for (const width of [390, 1440]) {
         const first = (await actions.boundingBox())!;
         expect(side.x).toBeGreaterThan(first.x + first.width - 1);
       }
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
+    test('the service tab names its saved notice apart from the copy button of the address', async ({ page }) => {
+      await open(page, '#/admin/service');
+      await expect(page.locator('#service-address-value')).toContainText('codeye.example.com');
+      // The copy button carries an empty live region of its own: an unfiltered status locator would
+      // match it (and pass on it) before the switch is saved.
+      await expect(page.getByRole('status')).toHaveCount(1);
+      await page.locator('#switch-others-build-scripts').click();
+      await expect(page.getByRole('status').filter({ hasText: '저장했습니다' })).toBeVisible();
+      await expect(page.locator('#switch-others-build-scripts')).toBeChecked();
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
   });

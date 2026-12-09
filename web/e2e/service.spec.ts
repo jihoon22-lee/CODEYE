@@ -73,7 +73,8 @@ test('two people on one codeye up service', async ({ browser }) => {
     await expect(admin.locator('#switch-others-build-scripts')).not.toBeChecked();
     // A controlled box: it turns on once the server accepted the change.
     await admin.locator('#switch-others-build-scripts').click();
-    await expect(admin.getByRole('status')).toBeVisible();
+    // The saved notice by its words: the copy button of the service address has its own (empty) live region.
+    await expect(admin.getByRole('status').filter({ hasText: '저장했습니다' })).toBeVisible();
     await expect(admin.locator('#switch-others-build-scripts')).toBeChecked();
     await shot(admin, 'admin-settings');
 
@@ -84,7 +85,7 @@ test('two people on one codeye up service', async ({ browser }) => {
     await expect(bob.locator('#start-unavailable [data-unavailable="build_scripts"]')).toHaveCount(0);
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_STATE!);
     await bob.locator('#start-submit').click();
-    await expect(bob.getByRole('alert')).toContainText('CODEYE');
+    await expect(bob.getByRole('alert').filter({ hasText: 'CODEYE' })).toBeVisible();
     await bob.getByRole('button', { name: '도구', exact: true }).click();
     await expect(bob.getByText('계정 codeye-platform')).toBeVisible();
     await expect(bob.locator('#menu-github')).toHaveCount(0);
