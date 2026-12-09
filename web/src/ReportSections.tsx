@@ -412,7 +412,9 @@ function DependencyBlock({ dependencies, gapTasks, openGap }: { dependencies: De
   return (
     <>
       <h6>{l.heading}</h6>
-      <p>{l.lead}</p>
+      {/* What fetching covers and what a module left unfetched means: folded under one line; each
+          module's state and the gap link stay in the table below. */}
+      <details className="disclosure" data-dependencies-lead><summary>{l.leadTitle}</summary><p>{l.lead}</p></details>
       <Table
         head={[s.col.module, l.col.manager, l.col.state, l.col.prepared, s.col.reason, l.col.limitations]}
         rows={dependencies.map((x) => [
@@ -996,7 +998,6 @@ export function SectionedReport({ report, sections, history, links, comparison =
     gaps: (
       <>
         <p>{s.gapsLead}</p>
-        {sections.gaps.length > 0 && <p className="small">{sm.gapGroups}</p>}
         <Table
           head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]}
           rows={gapGroups(sections.gaps).map((g) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>])}

@@ -169,7 +169,7 @@ function AddMember({ api, projectId, onAdded }: { api: Api; projectId: string; o
   }
 
   const blocked = remaining > 0;
-  return <form onSubmit={submit} noValidate aria-labelledby={`${uid}-title`}>
+  return <form className="form-grid" onSubmit={submit} noValidate aria-labelledby={`${uid}-title`}>
     <h3 id={`${uid}-title`}>{s.add}</h3>
     <div className="field">
       <label htmlFor={`${uid}-user`}>{s.addUsername}</label>

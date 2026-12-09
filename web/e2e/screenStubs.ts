@@ -69,7 +69,8 @@ export const SETUP = { is_admin: true, service_origin: null, model: { configured
 // examples/*.json with the example organisation and host of these screens.
 function example(name: string) {
   const text = readFileSync(new URL(`../../examples/${name}`, import.meta.url), 'utf8')
-    .replaceAll('acme/', 'example-org/').replaceAll('.example.test', '.example.com').replaceAll('@example.test', '@example.com');
+    .replaceAll('acme/', 'example-org/').replaceAll('.example.test', '.example.com').replaceAll('@example.test', '@example.com')
+    .replaceAll('octo-platform', 'example-platform').replaceAll('/home/codeye', '/srv/example').replaceAll('/home/user', '/srv/example');
   return JSON.parse(text);
 }
 
@@ -117,19 +118,31 @@ const ROOTS = { items: [{ id: 'root1', label: 'team-root', path: '/srv/projects'
 const RUNTIMES = { editable: true, auto_detect: true, paths: { java: '/opt/jdk-21' }, automatic_paths: { go: '/usr/local/go/bin/go', python: '/usr/bin/python3' } };
 // The OpenCode connection with the login mode that reads the service account's whole OpenCode home.
 const LOCAL_MODEL = { id: 'local/local-llm', name: 'Local LLM', provider: 'local', default: true };
-const OPENCODE = { executable: '/usr/local/bin/opencode', config_file: '/home/codeye/.config/opencode/opencode.json', credential_file: '', model: 'local/local-llm',
+const OPENCODE = { executable: '/usr/local/bin/opencode', config_file: '/srv/example/.config/opencode/opencode.json', credential_file: '', model: 'local/local-llm',
   opencode_login: 'home', opencode_data_dir: '', editable: true, configured: true, effective_model: 'local/local-llm', probe: 'verified', reason: null,
-  models: [LOCAL_MODEL], models_source: 'config_file', models_file: '/home/codeye/.config/opencode/opencode.json', models_error: '', models_truncated: false };
+  models: [LOCAL_MODEL], models_source: 'config_file', models_file: '/srv/example/.config/opencode/opencode.json', models_error: '', models_truncated: false };
 const DETECTED = { executables: [{ path: '/usr/local/bin/opencode', version: '1.0.0', support: 'untested' }],
-  config_file: { exists: true, name: 'opencode.json', path: '/home/codeye/.config/opencode/opencode.json', models: [LOCAL_MODEL], models_truncated: false, models_error: '' },
+  config_file: { exists: true, name: 'opencode.json', path: '/srv/example/.config/opencode/opencode.json', models: [LOCAL_MODEL], models_truncated: false, models_error: '' },
   login: { store_found: true } };
 
-export type Who = 'admin' | 'member' | 'anonymous' | 'unavailable';
+// A pull request run whose result comment failed and whose line comments were partly left out.
+export const RUN_PR = { ...RUN_DONE, id: 'run-pr', pull_request: { number: 42, url: 'https://github.com/example-org/billing-gateway/pull/42', repository: 'example-org/billing-gateway',
+  title: 'Retry the gateway call once', base_ref: 'main', base_sha: '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b', head_ref: 'retry-once', head_sha: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432',
+  head_repository: 'example-org/billing-gateway', changed_files: 3,
+  comment: { requested: true, state: 'failed', attempts: 3, next_attempt_at: null, reason: 'permission_denied', url: null,
+    inline: { state: 'partial', limit: 20, posted: 1, already_posted: 0, outside_changes: 2, over_limit: 0, not_posted: 1, reason: 'permission_denied', review_url: null } } } };
+// A project deletion that could not remove some files.
+const DELETIONS = { items: [{ project_id: 'p9', project_name: 'legacy-batch', requested_at: ago(3 * HOUR), state: 'failed', phase: 'files', step: 3, steps: 4,
+  runs_total: 12, rows_deleted: 480, files_total: 40, files_removed: 37, files_kept: 0, files_failed: 3, retries: 2, waiting_reason: null,
+  failure_reason: 'files_not_removed', conflict_table: null, blocking_runs: [], updated_at: ago(HOUR), finished_at: null }] };
+
+export type Who = 'admin' | 'member' | 'anonymous' | 'unavailable' | 'forced';
 const ORIGIN = 'http://codeye.test';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 // Serves the built app from dist and answers the API from the values above, then opens the hash route.
-export async function openStubbed(page: Page, hash: string, { who = 'admin', dist = new URL('../dist/', import.meta.url) }: { who?: Who; dist?: URL } = {}) {
+// fail answers the matching API paths with a server error; hang never answers them (a loading state).
+export async function openStubbed(page: Page, hash: string, { who = 'admin', dist = new URL('../dist/', import.meta.url), fail, hang }: { who?: Who; dist?: URL; fail?: RegExp; hang?: RegExp } = {}) {
   if (!existsSync(new URL('index.html', dist))) throw new Error('web/dist가 없습니다. npm run build 뒤에 실행합니다');
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const error = (status: number, code: string) => json({ error: { code, message: code.toLowerCase(), retryable: false, request_id: 'r' } }, status);
@@ -147,17 +160,19 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
       const ext = p === '/' ? '.html' : p.slice(p.lastIndexOf('.'));
       return route.fulfill({ status: 200, contentType: TYPES[ext] ?? 'application/octet-stream', body: readFileSync(file) });
     }
+    if (fail?.test(p)) return route.fulfill(error(500, 'INTERNAL'));
+    if (hang?.test(p)) return;
     if (p === '/api/v1/session') {
       if (who === 'anonymous') return route.fulfill(error(401, 'UNAUTHENTICATED'));
       if (who === 'unavailable') return route.fulfill(error(503, 'UNAVAILABLE'));
-      return route.fulfill(json(who === 'member' ? MEMBER : SESSION));
+      return route.fulfill(json(who === 'member' ? MEMBER : who === 'forced' ? { ...MEMBER, must_change_password: true } : SESSION));
     }
     const admin = who === 'admin';
     if (p.startsWith('/api/v1/admin/') && !admin) return route.fulfill(error(403, 'FORBIDDEN'));
     if (p === '/api/v1/source-roots') return route.fulfill(json({ items: [{ id: 'root1', label: 'team-root' }] }));
     if (p === '/api/v1/providers') return route.fulfill(json({ items: [{ id: 'gh', kind: 'github', host: 'github.com' }] }));
     if (p === '/api/v1/setup') return route.fulfill(json(url.search.includes('project_languages') ? { ...SETUP_TOOLS(), is_admin: admin } : { ...SETUP, is_admin: admin }));
-    if (p === '/api/v1/project-deletions') return route.fulfill(json({ items: [] }));
+    if (p === '/api/v1/project-deletions') return route.fulfill(json(who === 'admin' ? DELETIONS : { items: [] }));
     if (p === '/api/v1/projects') return route.fulfill(json({ items: PROJECTS, next_cursor: null }));
     const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(p);
     if (project) { const found = PROJECTS.find(x => x.id === project[1]); return route.fulfill(found ? json(found) : missing); }
@@ -169,6 +184,9 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
     if (/finding-reviews/.test(p)) return route.fulfill(json({ items: [] }));
     if (p === '/api/v1/runs/run-live') return route.fulfill(json(RUN_RUNNING));
     if (p === '/api/v1/runs/run-done') return route.fulfill(json(RUN_DONE));
+    if (p === '/api/v1/runs/run-pr') return route.fulfill(json(RUN_PR));
+    if (p === '/api/v1/runs/run-pr/report') return route.fulfill(json({ ...report(), run_id: 'run-pr' }));
+    if (p === '/api/v1/runs/run-pr/pull-request-comment') return route.fulfill(json({ body: '## CODEYE\n\n발견 4건 (example)', head_sha: RUN_PR.pull_request.head_sha, current_head_sha: null, head_moved: false, report_revision: 1 }));
     if (p === '/api/v1/runs/run-done/report') return route.fulfill(json(report()));
     if (p === '/api/v1/runs/run-done/comparison') return route.fulfill(json({ ...example('comparison.json'), run_id: 'run-done', revision: 1 }));
     if (p === '/api/v1/account/git-credentials') return route.fulfill(json(accounts.git_credentials));

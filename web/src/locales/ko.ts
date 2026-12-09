@@ -971,7 +971,7 @@ export const ko = {
         defaultsEmpty: '비운 항목은 설치의 기본값을 씁니다.',
         fields: {
           executable: { label: 'OpenCode 실행 파일', help: '예 ~/.opencode/bin/opencode' },
-          config_file: { label: 'OpenCode 설정 파일 (선택)', help: '기존 opencode.json 또는 opencode.jsonc의 경로입니다. 자체 서빙 모델은 주소가 설정된 파일을 사용합니다.' },
+          config_file: { label: 'OpenCode 설정 파일 (선택)', help: '기존 opencode.json 또는 opencode.jsonc의 경로' },
           credential_file: { label: '인증 파일 (선택)', help: 'API 키를 담은 OpenCode auth.json 또는 CODEYE 모델 키 파일의 경로입니다.' },
           model: { label: '모델 지정 (선택)', help: '기존 모델을 바꾸려면 공급자/모델 이름을 입력합니다.' },
         },
@@ -1091,7 +1091,7 @@ export const ko = {
       rootEveryoneOn: '모든 사용자가 읽을 수 있습니다. 아래 사용자별 허가는 다시 닫을 때를 위해 남습니다.',
       addProvider: 'Git 호스트 승인',
       addProviderHost: '호스트 (예: github.example.com)',
-      addProviderHelp: 'HTTPS로 받을 Git 호스트입니다. github.com이 아니면 GitHub Enterprise Server로 등록합니다. 승인된 호스트의 저장소 주소는 모든 사용자가 쓸 수 있습니다.',
+      addProviderHelp: 'HTTPS로 받을 Git 호스트 이름 (예: github.example.com)',
       addProviderSubmit: '호스트 추가',
       addingProvider: '추가하는 중…',
       addProviderEmpty: '호스트를 입력하세요.',

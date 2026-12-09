@@ -56,7 +56,7 @@ export function ProjectForm({ api, providers, onCreated }: Props) {
     </div>;
   }
 
-  return <form onSubmit={submit} noValidate aria-labelledby={`${uid}-title`}>
+  return <form className="form-grid" onSubmit={submit} noValidate aria-labelledby={`${uid}-title`}>
     <h3 id={`${uid}-title`}>{p.createTitle}</h3>
     {field('name', p.name, props => <input {...props} type="text" maxLength={200} autoComplete="off" value={values.name} onChange={e => set('name', e.target.value)} />, p.nameHelp)}
     <fieldset>

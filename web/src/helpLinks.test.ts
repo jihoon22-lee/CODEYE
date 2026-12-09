@@ -49,7 +49,7 @@ describe('help links of the screens', () => {
     for (const state of ['unreviewed', 'inconclusive', 'refuted', 'supported', 'reproduced']) expect(text).toContain(reportKo.validation[state]);
     for (const words of ['도구 진단', '모델 후보', '분석 공백']) expect(text).toContain(words);
     // The static analysis page's note on the rule tables (TC-1081).
-    for (const words of ['억제되지 않은 진단', '언어·분석기·규칙', '도구가 보고한 값']) expect(text).toContain(words);
+    for (const words of ['억제되지 않은 진단', '언어·분석기·규칙', '도구가 보고한 값', '독립 경로', '토큰 흐름이 반복되는 블록을 쌍으로', '같은 공백과 세부를 한 행으로']) expect(text).toContain(words);
   });
 
   // TC-1081: the explanation each remaining screen no longer shows is in the section its link opens.
@@ -86,8 +86,9 @@ describe('help links of the screens', () => {
     const runtimes = section(ko.help.adminRuntimes);
     for (const words of ['서비스 머신', '다음 로컬 분석부터']) expect(runtimes).toContain(words);
     expect(section(ko.help.adminOpenCode)).toContain('AI 검토에 사용할 OpenCode를 연결한다');
+    expect(section(ko.help.adminOpenCode)).toContain('자체 서빙 모델은 주소가 설정된 설정 파일을 쓴다');
     const providers = section(ko.help.adminProviders);
-    for (const words of ['저장소를 받을 수 있는 Git 호스트', '토큰 값은 어디에도 보이지 않는다', '1분에 한 번', '읽기 요청만', '시험 이슈를 만들지 않는다', '30초']) expect(providers).toContain(words);
+    for (const words of ['저장소를 받을 수 있는 Git 호스트', 'GitHub Enterprise Server로 등록한다', '모든 사용자가 쓸 수 있다', '토큰 값은 어디에도 보이지 않는다', '1분에 한 번', '읽기 요청만', '시험 이슈를 만들지 않는다', '30초']) expect(providers).toContain(words);
     expect(section(ko.help.adminAudit)).toContain('서버 전체의 감사 기록');
     expect(section(ko.help.adminUsers)).toContain('사용자 비활성화');
   });

@@ -174,7 +174,10 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       && <small className="small model-name">{settings.models_file.startsWith('~/') ? mt.fromDefault(settings.models_file) : mt.fromElsewhere(settings.models_file)}</small>}
   </div>;
 
-  return <>
+  // On a desktop window the connection state and what was found sit in a column left of the form
+  // (DOM order = reading order); below 1000px they stay above it.
+  return <div className="form-with-side">
+    <div>
     <div aria-live="polite">
       <p><strong>{settings.configured ? t.configured : t.notConfigured}</strong>{` · ${probeStatus}`}</p>
       {settings.effective_model && <p className="small">{t.effectiveModel} <code className="model-name" title={settings.effective_model}>{settings.effective_model}</code></p>}
@@ -184,7 +187,8 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     </div>
     {!editable && <p className="notice">{t.readOnly}</p>}
     {foundList}
-    <form className="opencode-form" onSubmit={submit} aria-describedby={`${id}-defaults`}>
+    </div>
+    <form className="opencode-form form-grid" onSubmit={submit} aria-describedby={`${id}-defaults`}>
       <p id={`${id}-defaults`} className="small">{t.defaults} {t.defaultsEmpty}</p>
       {fields.map(field => <Fragment key={field}>{field === 'model' && modelList}<div className="field">
         <label htmlFor={`${id}-${field}`}>{t.fields[field].label}</label>
@@ -218,7 +222,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       {saved && <p role="status">{t.saved}</p>}
       {error && <ErrorNote error={error} />}
     </form>
-  </>;
+  </div>;
 }
 
 /** A long option text cut for the list; the full text stays in the option's title. */

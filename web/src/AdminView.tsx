@@ -235,7 +235,7 @@ function AddProvider({ api, onAdded, onForbidden }: { api: Api; onAdded: () => v
       setBusy(false);
     }
   }
-  return <form className="panel" onSubmit={submit} noValidate aria-labelledby="add-provider-title">
+  return <form className="panel form-grid" onSubmit={submit} noValidate aria-labelledby="add-provider-title">
     <h3 id="add-provider-title">{s.addProvider}</h3>
     <div className="field">
       <label htmlFor="add-provider-host">{s.addProviderHost}</label>

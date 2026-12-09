@@ -82,7 +82,8 @@ function TokenRow({ api, item, onChange }: { api: Api; item: GitCredential; onCh
     void mutate(() => api.saveGitCredential(item.host, token), g.saved(item.host));
   }
   const stored = item.state !== 'none';
-  return <li>
+  // The host and its stored state beside the token field on a desktop window.
+  return <li className="form-with-side">
     <p><code>{item.host}</code>{' '}<span className="badge">{label(g.states, item.state, g.stateUnknown)}</span>
       {item.login && <span className="small">{' '}{g.login(item.login)}</span>}
       {item.token_kind && <span className="small">{' · '}{label(g.kinds, item.token_kind, x => x)}</span>}</p>

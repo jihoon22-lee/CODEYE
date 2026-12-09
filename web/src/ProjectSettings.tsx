@@ -12,7 +12,7 @@ const t = ko.projectManage;
 export function ProjectSettings({ api, project, onChanged, onDeleted, onForbidden }: {
   api: Api; project: Project; onChanged: (project: Project) => void; onDeleted: (d: ProjectDeletion) => void; onForbidden: () => void;
 }) {
-  return <section className="panel project-settings" aria-labelledby="manage-title">
+  return <section className="panel project-settings form-grid" aria-labelledby="manage-title">
     {/* What renaming and archiving do is in the guide; what deleting removes stays on the screen. */}
     <div className="page-head"><h2 id="manage-title">{t.title}</h2><HelpLink href={ko.help.manage} /></div>
     {project.can_manage ? <>
@@ -68,7 +68,7 @@ function RenameForm({ api, project, onChanged, onForbidden }: Common & { onChang
       onChanged(next);
     }
   }
-  return <form onSubmit={submit} aria-labelledby="rename-title" noValidate>
+  return <form className="form-cell" onSubmit={submit} aria-labelledby="rename-title" noValidate>
     <h3 id="rename-title">{t.renameTitle}</h3>
     <label className="field">{t.renameLabel}
       <input value={name} onChange={e => { setName(e.target.value); setDone(false); }} required aria-invalid={trimmed === '' || tooLong ? true : undefined} />
@@ -88,7 +88,7 @@ function ArchiveControl({ api, project, onChanged, onForbidden }: Common & { onC
     const next = await run(() => api.setProjectArchived(project.id, !archived), onForbidden);
     if (next) onChanged(next);
   }
-  return <section aria-labelledby="archive-title">
+  return <section className="form-cell" aria-labelledby="archive-title">
     <h3 id="archive-title">{t.archiveTitle}</h3>
     <div className="actions">
       <button type="button" onClick={() => void toggle()} disabled={busy} aria-busy={busy}>
@@ -112,7 +112,7 @@ function RepositorySettingsControl({ api, project, onChanged, onForbidden }: Com
     const next = await run(() => api.setProjectAnalysis(project.id, { ...choices, ignore_repository_settings: !ignored }), onForbidden);
     if (next) onChanged(next);
   }
-  return <section aria-labelledby="repository-settings-title">
+  return <section className="form-cell" aria-labelledby="repository-settings-title">
     <h3 id="repository-settings-title">{t.repositorySettingsTitle}</h3>
     <p role="status">{ignored ? t.repositorySettingsIgnored : t.repositorySettingsApplied}</p>
     {/* What the file may change: a side explanation, folded under one line. */}

@@ -662,6 +662,7 @@ export const reportKo = {
     // The environment section's dependency table: one row per dependency task.
     dependencies: {
       heading: '의존성 받기',
+      leadTitle: '받기의 범위와 한계',
       lead: '분석기가 import한 외부 라이브러리까지 확인할 수 있도록, 모듈 파일과 lockfile에 적힌 의존성을 분석 전에 받은 결과입니다. 받을 때 빌드 스크립트는 실행하지 않습니다. 받지 못한 모듈에서는 분석기가 import를 확인하지 못했을 수 있습니다.',
       state: {
         prepared: '✓ 받음',
@@ -827,7 +828,6 @@ export const reportKo = {
       secondaryDetections: (n: number) => `부차 경로의 탐지(${n}건)`,
       secondaryRows: (n: number) => `부차 경로 모듈의 행(${n}개)`,
       secondaryDocuments: (n: number) => `부차 경로 문서(${n}개)`,
-      gapGroups: '같은 공백과 세부를 한 행으로 묶었습니다.',
       allGaps: (n: number) => `공백 전체(${n}건)`,
     },
     col: {
