@@ -24,7 +24,7 @@ except ImportError as exc:
 
 # Other scripts import these names from validate_bundle.
 from bundle_checks.common import ROOT, ensure, expect_invalid, json_file, make_validators, within_root, yaml_file
-from bundle_checks.report import check_analyzer, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_observations, check_plan, check_report
+from bundle_checks.report import check_analyzer, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report
 from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_contracts, check_opengrep_pack, check_python_pack, check_rust_pack, check_staticcheck_pack_contracts, check_structure_pack_contracts
 from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report, check_options_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
@@ -149,6 +149,8 @@ def main() -> None:
     print(f"PASS: findings of two review scopes folded into one (builder 32); {merged_negatives} negative cases")
     change_negatives = check_change_scope_contracts(validators, json_file(ROOT / "internal/report/testdata/report-pr-change.json"), json_file(ROOT / "examples/review/investigate.json"))
     print(f"PASS: pull-request change scope, relations, removed-line evidence and record change context (builder 33); {change_negatives} negative cases")
+    credential_negatives = check_source_credential_contract(validators, report)
+    print(f"PASS: a Git report names the kind and host of its fetch credential only (builder 35); {credential_negatives} negative cases")
     validators["analyzer.schema.json"].validate(analyzer)
     validators["analyzer.schema.json"].validate(go_vet)
     validators["go-vet-observations.schema.json"].validate(observations)

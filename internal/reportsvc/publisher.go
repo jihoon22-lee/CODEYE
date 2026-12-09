@@ -149,6 +149,9 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 		Attempt: report.AttemptFacts{ID: a.ID, Number: a.Number, Epoch: a.Epoch, Cleanup: a.Cleanup, Reason: a.CompletionReason,
 			CompletionStatus: "not_recorded"},
 		SourceManifest: src, Bodies: map[string][]byte{}, PullRequest: pub.PullRequest}
+	if c := pub.SourceCredential; c != nil {
+		in.SourceCredential = &report.SourceCredential{Kind: c.Kind, Host: c.Host}
+	}
 	if a.CompletionStatus != nil {
 		in.Attempt.CompletionStatus = *a.CompletionStatus
 	}

@@ -89,6 +89,10 @@ func validateReport(r Report, x *rules) error {
 	if !domain.ValidID(r.Inputs.SnapshotID) || !hex64.MatchString(r.Inputs.ManifestSHA256) || !profiles[r.Inputs.Profile] {
 		return invalidf("inputs are invalid")
 	}
+	if c := r.Inputs.SourceCredential; c != nil && (!builderAtLeast(r.Builder.Version, SourceCredentialSince) || !sourceCredentialKinds[c.Kind] ||
+		r.Inputs.SourceKind != string(domain.SourceGit) || domain.ValidateHost(c.Host) != nil || c.Host != strings.ToLower(c.Host)) {
+		return invalidf("inputs.source_credential is invalid")
+	}
 	if r.Tasks == nil || r.Executions == nil || r.Artifacts == nil || r.Observations == nil || r.Findings == nil || r.Limitations == nil || r.Coverage.Notes == nil || r.Coverage.Tools == nil || r.Summary.Priorities == nil {
 		return invalidf("arrays must not be null")
 	}
@@ -799,3 +803,5 @@ func safeTexts(in []string) []string {
 	}
 	return out
 }
+
+var sourceCredentialKinds = map[string]bool{"personal": true, "platform": true, "none": true}

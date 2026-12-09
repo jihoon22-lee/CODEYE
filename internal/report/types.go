@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "34"
+	BuilderVersion             = "35"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -202,7 +202,23 @@ type Inputs struct {
 	CommitSHA      *string `json:"commit_sha"`
 	ManifestSHA256 string  `json:"manifest_sha256"`
 	Profile        string  `json:"profile"`
+	// SourceCredential is which credential fetched the Git snapshot
+	// (builder SourceCredentialSince on, when the controller recorded it;
+	// A128). It never holds a token or an account.
+	SourceCredential *SourceCredential `json:"source_credential,omitempty"`
 }
+
+// SourceCredential names the kind of credential a Git fetch used and the
+// host it was sent to: personal (the project owner's personal token),
+// platform (the service's token for the host) or none (anonymous).
+type SourceCredential struct {
+	Kind string `json:"kind"`
+	Host string `json:"host"`
+}
+
+// SourceCredentialSince is the first builder that records the credential
+// of the snapshot's Git fetch in inputs.source_credential.
+const SourceCredentialSince = 35
 
 // Attempt is the attempt whose accepted completion the report describes.
 // CompletionStatus is the run status the controller recorded at completion.

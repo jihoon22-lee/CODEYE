@@ -218,6 +218,38 @@ def check_merged_finding_contracts(validators: dict, folded: dict) -> int:
     return len(cases)
 
 
+def check_source_credential_contract(validators: dict, report: dict) -> int:
+    """inputs.source_credential (builder 35, docs/GITHUB.md#개인-토큰): a Git
+    snapshot's report names the credential kind and host of the fetch and
+    nothing else. It validates on a Git source from builder 35; before
+    builder 35, on a local source, with an unknown kind, an upper-case host
+    or a token or login beside it, it does not. Returns the negative cases
+    run."""
+    check_report_schema = validators["report.schema.json"].validate
+
+    def with_credential(edit=None, **credential) -> dict:
+        out = copy.deepcopy(report)
+        out["inputs"].update(source_kind="git", commit_sha="c" * 40, source_credential={"kind": "personal", "host": "github.com", **credential})
+        out["builder"]["version"] = "35"
+        if edit:
+            edit(out)
+        return out
+
+    for kind in ("personal", "platform", "none"):
+        check_report_schema(with_credential(kind=kind))
+    cases = {
+        "a credential in a builder 34 report": with_credential(lambda r: r["builder"].update(version="34")),
+        "a credential on a local source": with_credential(lambda r: r["inputs"].update(source_kind="local")),
+        "an unknown credential kind": with_credential(kind="administrator"),
+        "an upper-case credential host": with_credential(host="GitHub.com"),
+        "a credential with its login": with_credential(login="alice"),
+        "a credential with its token": with_credential(token="tok"),
+    }
+    for name, doc in cases.items():
+        expect_invalid(name, check_report_schema, doc)
+    return len(cases)
+
+
 def check_change_scope_contracts(validators: dict, report: dict, record: dict) -> int:
     """The change scope of a pull-request report (builder 33,
     internal/report/testdata/report-pr-change.json) and the change context of
