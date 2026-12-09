@@ -41,6 +41,8 @@ type winProc struct {
 	stop  windows.Handle
 	done  chan struct{}
 	quit  chan struct{}
+	// settled describes the reading that made leftover report a member.
+	settled string
 }
 
 func startContained(cmd *exec.Cmd) (platformProc, *startFailure) {
@@ -217,9 +219,23 @@ func (p *winProc) jobState() (jobVerdict, error) {
 // it. A descendant that outlives the main process stays listed under its own
 // PID for the whole settle, so it is still reported.
 func (p *winProc) leftover() (bool, error) {
-	v, err := settleJob(p.jobState, jobSettle, pollInterval)
+	var last jobReading
+	v, err := settleJob(func() (jobVerdict, error) {
+		r, err := p.readJob()
+		if err != nil {
+			return jobOthers, err
+		}
+		last = r
+		return classifyJob(r, p.pid), nil
+	}, jobSettle, pollInterval)
+	if err == nil && v != jobEmpty {
+		p.settled = describeJobReading(last, p.pid, v)
+	}
 	return v != jobEmpty, err
 }
+
+// leftoverDetail is the description recorded by leftover.
+func (p *winProc) leftoverDetail() string { return p.settled }
 
 // terminate has no graceful phase: Windows has no portable SIGTERM for
 // console tools, so the whole job is terminated at once. Cleanup is
