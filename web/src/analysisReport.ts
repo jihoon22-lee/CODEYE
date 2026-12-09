@@ -155,7 +155,7 @@ export type AnalysisReport = {
   changeScope?: ChangeScope;
   repositorySettings?: RepositorySettings;
   commit?: string | null;
-  // The kind (personal, platform, none) and host of the credential the Git snapshot was fetched with.
+  // The kind (personal, platform, none, unknown) and host of the credential the Git snapshot was fetched with.
   sourceCredential?: { kind: string; host: string };
   sourceBase?: string;
   includesCode?: boolean;

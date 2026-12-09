@@ -232,7 +232,7 @@ export type RunView = {
   skip?: RunSkip;
   // Present only when an operator confirmed the recovery of one of the run's attempts.
   operator_recoveries?: OperatorRecovery[];
-  // Which credential the Git fetch used or tried (personal, platform, none) and the host.
+  // Which credential the Git fetch used or tried (personal, platform, none, unknown) and the host.
   source_credential?: { kind: string; host: string } | null;
 };
 
