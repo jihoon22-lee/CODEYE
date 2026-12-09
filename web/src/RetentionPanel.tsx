@@ -42,7 +42,8 @@ export function RetentionPanel({ api, onForbidden }: { api: Api; onForbidden: ()
 
   return <section className="panel" aria-labelledby="retention-title" aria-busy={loading}>
     <h3 id="retention-title">{t.title}</h3>
-    <p className="small">{t.intro}</p>
+    {/* What the sweep keeps and removes: folded under one line; the settings and counts below stay in view. */}
+    <details className="disclosure" data-retention-intro><summary>{t.introTitle}</summary><p className="small">{t.intro}</p></details>
     {loading && status === null && <p className="small">{t.loading}</p>}
     {error && <><ErrorNote error={{ ...error, message: `${t.loadFailed} ${error.message}` }} />
       <div className="actions"><button type="button" onClick={() => setReads(n => n + 1)}>{t.reload}</button></div></>}

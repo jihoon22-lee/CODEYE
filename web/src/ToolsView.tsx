@@ -4,6 +4,7 @@ import type { Api, Setup, SetupTool } from './api';
 import { DoctorView } from './DoctorView';
 import { describeError, formatInstant, type ErrorText } from './format';
 import { CopyText } from './CopyText';
+import { HelpLink } from './HelpLink';
 import { ko } from './locales/ko';
 import { TOOL_GROUPS, groupOfEcosystem, toolGroupNames, toolTexts, type ToolGroup } from './locales/tools-ko';
 
@@ -24,7 +25,8 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
     api.getSetup(controller.signal, { languages: true }).then(setSetup, e => { if (!controller.signal.aborted) setError(describeError(e)); });
     return () => controller.abort();
   }, [api, loads]);
-  const head = <section className="page-head" aria-labelledby="tools-title"><h1 id="tools-title">{t.title}</h1><p>{t.intro}</p></section>;
+  // What the screen is, that CODEYE installs nothing and how a platform token is set are in the guide.
+  const head = <section className="page-head" aria-labelledby="tools-title"><h1 id="tools-title">{t.title}</h1><HelpLink href={ko.help.tools} /></section>;
   if (error) return <>{head}<section className="section"><LoadError error={error} prefix={t.failed} onRetry={() => setLoads(n => n + 1)} retryLabel={t.reload} /></section></>;
   if (!setup) return <>{head}<section className="section"><Skeleton label={t.loading} shape="table" count={6} /></section></>;
   const openCode = setup.is_admin && onOpenCode && <button type="button" onClick={onOpenCode}>{ko.accounts.admin.tabs.opencode}</button>;
@@ -43,12 +45,15 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
     {head}
     <section className="section" aria-labelledby="tools-table">
       <h2 id="tools-table" className="visually-hidden">{t.table}</h2>
-      <p className="notice-line">{t.noInstall}</p>
       {runtimePaths}
       {setup.tools?.detected_at && <p className="small">{t.detectedAt(formatInstant(setup.tools.detected_at))}</p>}
       {tools.length === 0 ? <p>{t.none}</p> : <ToolGroups tools={tools} languages={setup.project_languages} admin={setup.is_admin} status={status} />}
       {!setup.is_admin && <p className="small">{t.pathsAdminOnly}</p>}
-      {setup.is_admin && tools.some(x => x.status !== 'found') && <><p className="small">{t.addAfter}</p><CopyText text="codeye up" label={t.command} /></>}
+      {/* How to pick up an installed tool: folded under the command, which an administrator copies. */}
+      {setup.is_admin && tools.some(x => x.status !== 'found') && <details className="disclosure" data-add-after>
+        <summary>{t.addAfterTitle}</summary>
+        <p className="small">{t.addAfter}</p><CopyText text="codeye up" label={t.command} />
+      </details>}
     </section>
     <section className="section" aria-labelledby="tools-setup">
       <h2 id="tools-setup" className="visually-hidden">{t.model}</h2>
@@ -61,8 +66,7 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
         <dd>{t.foldersNote}</dd>
         {(setup.github_connections?.length ?? 0) > 0 && <>
           <dt>{t.githubConnections}</dt>
-          <dd><ul className="plain">{setup.github_connections?.map(g => <li key={g.host}><code>{g.host}</code> {g.account ? t.githubAccount(g.account) : g.token ? t.githubConfigured : t.githubPublic}</li>)}</ul>
-          {setup.is_admin && <p className="small">{t.githubConfigHelp}</p>}</dd>
+          <dd><ul className="plain">{setup.github_connections?.map(g => <li key={g.host}><code>{g.host}</code> {g.account ? t.githubAccount(g.account) : g.token ? t.githubConfigured : t.githubPublic}</li>)}</ul></dd>
         </>}
       </dl>
     </section>

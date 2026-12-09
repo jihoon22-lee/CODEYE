@@ -1,56 +1,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { PROJECTS, RETENTION, RUN_DONE, RUN_RUNNING, SESSION, SETTINGS, SETUP, report } from './screenStubs';
+import { openStubbed, type Who } from './screenStubs';
 
-// The project list, a running run and a finished run with its report, from the built web app (web/dist)
-// with made-up API answers and no service (scripts/browser_smoke.py runs it). At phone width the page
+// Every screen of the web app, from the built web app (web/dist) with made-up API answers and no service
+// (scripts/browser_smoke.py runs it): the project list, a running run, a finished run with its report and
+// (TC-1081) the tools, the diagnostic file, the project tabs, the administrator tabs, the account and the
+// report's static analysis page, each with one help link. At phone width the page
 // does not scroll sideways and the counts and the finding list come first; at desktop width the overview
 // uses two columns. At both widths every failure, partial or limit marker is visible without opening
 // anything, while the explanation behind it stays folded.
-const dist = new URL('../dist/', import.meta.url);
-const ORIGIN = 'http://codeye.test';
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
-
-async function open(page: Page, hash: string) {
-  if (!existsSync(new URL('index.html', dist))) throw new Error('web/dist가 없습니다. npm run build 뒤에 실행합니다');
-  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  const missing = json({ error: { code: 'NOT_FOUND', message: 'not found', retryable: false, request_id: 'r' } }, 404);
-  let settings = SETTINGS;
-  await page.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== ORIGIN) return route.abort();
-    const p = url.pathname;
-    if (!p.startsWith('/api/')) {
-      const file = new URL('.' + (p === '/' ? '/index.html' : p), dist);
-      if (!existsSync(file)) return route.fulfill({ status: 404 });
-      const ext = p === '/' ? '.html' : p.slice(p.lastIndexOf('.'));
-      return route.fulfill({ status: 200, contentType: TYPES[ext] ?? 'application/octet-stream', body: readFileSync(file) });
-    }
-    if (p === '/api/v1/session') return route.fulfill(json(SESSION));
-    if (p === '/api/v1/source-roots') return route.fulfill(json({ items: [{ id: 'root1', label: 'team-root' }] }));
-    if (p === '/api/v1/providers') return route.fulfill(json({ items: [{ id: 'gh', kind: 'github', host: 'github.com' }] }));
-    if (p === '/api/v1/setup') return route.fulfill(json(SETUP));
-    if (p === '/api/v1/project-deletions') return route.fulfill(json({ items: [] }));
-    if (p === '/api/v1/projects') return route.fulfill(json({ items: PROJECTS, next_cursor: null }));
-    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(p);
-    if (project) { const found = PROJECTS.find(x => x.id === project[1]); return route.fulfill(found ? json(found) : missing); }
-    if (/\/schedules$/.test(p)) return route.fulfill(json({ items: [], can_manage: true }));
-    if (/\/projects\/[^/]+\/runs$/.test(p)) return route.fulfill(json({ items: [], next_cursor: null }));
-    if (/finding-reviews/.test(p)) return route.fulfill(json({ items: [] }));
-    if (p === '/api/v1/runs/run-live') return route.fulfill(json(RUN_RUNNING));
-    if (p === '/api/v1/runs/run-done') return route.fulfill(json(RUN_DONE));
-    if (p === '/api/v1/runs/run-done/report') return route.fulfill(json(report()));
-    if (p === '/api/v1/admin/users') return route.fulfill(json({ items: [], next_cursor: null }));
-    if (p === '/api/v1/admin/retention') return route.fulfill(json(RETENTION));
-    if (p === '/api/v1/admin/settings') {
-      if (route.request().method() === 'PUT') settings = { ...settings, ...JSON.parse(route.request().postData() ?? '{}') };
-      return route.fulfill(json(settings));
-    }
-    return route.fulfill(missing);
-  });
-  // The run screen polls instead of opening an event stream.
-  await page.addInitScript(() => { (window as { EventSource?: unknown }).EventSource = undefined; });
-  await page.goto(`${ORIGIN}/${hash}`);
+async function open(page: Page, hash: string, who: Who = 'admin', opts: { fail?: RegExp; hang?: RegExp } = {}) {
+  await openStubbed(page, hash, { who, ...opts });
 }
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -146,6 +105,163 @@ for (const width of [390, 1440]) {
       await page.locator('#switch-others-build-scripts').click();
       await expect(page.getByRole('status').filter({ hasText: '저장했습니다' })).toBeVisible();
       await expect(page.locator('#switch-others-build-scripts')).toBeChecked();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
+    // Every other screen: one help link to its guide section, no sideways scrolling, and its failure,
+    // limit or not-run markers in view while the explanations are in the guide or folded.
+    type Screen = { name: string; hash: string; who?: Who; opts?: { fail?: RegExp; hang?: RegExp }; anchor?: string; markers: (page: Page) => Locator[]; folded?: (page: Page) => Locator[]; before?: (page: Page) => Promise<void> };
+    const SCREENS: Screen[] = [
+      { name: 'tools (administrator)', hash: '#/tools', anchor: '사용할-수-있는-도구-확인',
+        markers: p => [p.locator('[data-tool="gitleaks"]').getByText('이 검사의 0건은 통과가 아닙니다.'), p.locator('details[data-group="python"] > summary').getByText(/개 중 \d+개 찾음/)],
+        folded: p => [p.locator('details[data-add-after]')] },
+      { name: 'tools (member)', hash: '#/tools', who: 'member', anchor: '사용할-수-있는-도구-확인',
+        markers: p => [p.getByText('도구의 위치와 설치 방법은 관리자에게만 보입니다.'), p.locator('[data-tool="gitleaks"]').getByText('이 검사의 0건은 통과가 아닙니다.')] },
+      { name: 'diagnostic file', hash: '#/doctor', anchor: '환경-진단-파일-보기',
+        markers: p => [p.getByText('진단 파일에 기록된 환경과 검사마다 확인한 범위를 보여 줍니다.')] },
+      { name: 'run history', hash: '#/projects/p1/runs', anchor: '지난-실행-찾기',
+        markers: p => [p.locator('.run-history-list .badge.s-failed'), p.locator('.run-history-list .badge.s-skipped'), p.locator('.run-history-list .badge.s-partial')] },
+      { name: 'trend', hash: '#/projects/p1/trend', anchor: '지난-실행-찾기',
+        markers: p => [p.locator('.project-trend table').getByText('실패한 실행').first()] },
+      { name: 'members (viewer)', hash: '#/projects/p6/members', who: 'member', anchor: '구성원과-감사-기록',
+        markers: p => [p.getByText('🔒 구성원 목록과 변경은 소유자와 관리 담당(manager)만 할 수 있습니다.')] },
+      { name: 'project audit', hash: '#/projects/p1/audit', anchor: '구성원과-감사-기록', markers: p => [p.locator('.panel table, .panel ol, .panel ul').first()] },
+      { name: 'project settings', hash: '#/projects/p1/manage', anchor: '이름-바꾸기-보관-삭제',
+        markers: p => [p.getByText('삭제하면 되돌릴 수 없습니다. 다음이 모두 지워집니다.'), p.getByRole('button', { name: '영구 삭제' })],
+        folded: p => [p.locator('details[data-repository-settings-explain]')] },
+      { name: 'admin users', hash: '#/admin', anchor: '사용자-더하기', markers: p => [p.getByText(/관리자 권한으로는 프로젝트를 볼 수 없습니다/), p.getByText('⊘ 비활성').first()] },
+      { name: 'admin service', hash: '#/admin/service', anchor: '다른-사람이-분석할-수-있는-것',
+        markers: p => [p.getByText(/관리자 권한으로는 프로젝트를 볼 수 없습니다/), p.locator('#switch-others-build-scripts')], folded: p => [p.locator('details[data-retention-intro]')] },
+      { name: 'admin language tool paths', hash: '#/admin/runtimes', anchor: '언어-도구-경로', markers: p => [p.getByLabel('JDK', { exact: true })] },
+      { name: 'admin OpenCode', hash: '#/admin/opencode', anchor: '관리자-화면에서-연결하기',
+        markers: p => [p.getByText(/플러그인·MCP 서버가 함께 동작합니다/), p.getByText(/시험하지 않은 버전/)] },
+      { name: 'admin Git providers', hash: '#/admin/providers', anchor: 'git-공급자와-플랫폼-토큰',
+        markers: p => [p.getByText('저장한 토큰 값은 어디에도 보이지 않습니다.'), p.getByText(/^다시 확인은 토큰이 유효한지만 봅니다/), p.getByText(/○ 토큰 없음/).first()] },
+      { name: 'admin audit', hash: '#/admin/audit', anchor: '구성원과-감사-기록', markers: p => [p.getByRole('heading', { name: '감사 기록', exact: true })] },
+      { name: 'account', hash: '#/account', who: 'member', anchor: '내-비공개-저장소-분석',
+        markers: p => [p.getByText('내가 소유한 프로젝트의 소스를 이 토큰으로 읽습니다. 저장한 값은 다시 보이지 않습니다.'), p.getByText(/✗ 거부됨/), p.getByText(/다른 모든 세션이 로그아웃되고/)] },
+      { name: 'report static analysis page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
+        before: async p => { await p.getByRole('tab', { name: /^정적 분석/ }).click(); },
+        markers: p => [p.locator('#report-section-static_analysis').getByText(/✕ 실패/).first()] },
+      { name: 'report environment page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
+        before: async p => { await p.getByRole('tab', { name: /^환경/ }).click(); },
+        markers: p => [p.locator('#report-section-environment').getByText('✕ 받지 못함')], folded: p => [p.locator('details[data-dependencies-lead]')] },
+      { name: 'report structure page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
+        before: async p => { await p.getByRole('tab', { name: /^구조/ }).click(); },
+        markers: p => [p.getByText('구조 지표는 임계값을 넘은 측정값이며 결함이 아닙니다.', { exact: false })] },
+      { name: 'report gaps page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
+        before: async p => { await p.getByRole('tab', { name: /^분석 공백/ }).click(); },
+        markers: p => [p.getByText(/이 범위의 결과는 0건이 아니라 미확인입니다/)] },
+      { name: 'report finding page', hash: '#/projects/p1/runs/run-done/findings/review_investigate_1', anchor: '보고서-읽기',
+        markers: p => [p.getByText('반증됨 · 보통')] },
+      { name: 'pull request run', hash: '#/projects/p1/runs/run-pr', anchor: '보고서-읽기',
+        markers: p => [p.getByText(/게시하지 못함 \(permission_denied\)/), p.getByText(/변경 파일 3개를 먼저 검토하고/)] },
+      { name: 'project list that failed to load, with a failed deletion', hash: '#/projects', anchor: '프로젝트와-source-root', opts: { fail: /^\/api\/v1\/projects$/ },
+        markers: p => [p.getByText('삭제하지 못함'), p.getByText(/프로젝트 목록을 불러오지 못했습니다/)] },
+      { name: 'run history while loading', hash: '#/projects/p1/runs', anchor: '지난-실행-찾기', opts: { hang: /\/runs$/ },
+        markers: p => [p.locator('.skeleton').first()] },
+      { name: 'first password', hash: '#/projects', who: 'forced',
+        markers: p => [p.getByText(/비밀번호를 정하기 전에는 다른 화면을 쓸 수 없습니다/), p.getByText(/다른 모든 세션이 로그아웃되고/)] },
+    ];
+    for (const screen of SCREENS) {
+      test(`${screen.name}: one help link, markers in view, no sideways scrolling`, async ({ page }) => {
+        await open(page, screen.hash, screen.who, screen.opts);
+        await screen.before?.(page);
+        const help = page.getByRole('link', { name: '사용 안내' }).filter({ visible: true });
+        if (screen.anchor) {
+          // Retried as a whole: while a report is still loading, the run's own help link is the one
+          // in view, and the report's link replaces it once the report is drawn.
+          await expect(async () => {
+            await expect(help).toHaveCount(1);
+            expect(decodeURIComponent((await help.getAttribute('href'))!)).toMatch(new RegExp(`GUIDE\\.md#${screen.anchor}$`));
+          }).toPass({ timeout: 10_000 });
+        }
+        for (const marker of screen.markers(page)) {
+          await expect(marker).toBeVisible();
+          expect(await unfolded(marker)).toBe(true);
+        }
+        for (const fold of screen.folded?.(page) ?? []) {
+          await expect(fold.locator(':scope > summary')).toBeVisible();
+          expect(await fold.evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
+        }
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+      });
+    }
+    // The long forms share one layout (.form-grid): at desktop width the fields take more than one
+    // column and no input or submit button is wider than the input cap; at phone width one column without sideways scrolling.
+    // A settings panel's related status sits beside its form (.form-with-side), first in reading order.
+    const FORMS: { name: string; hash: string; who?: Who; form: string; before?: (page: Page) => Promise<void> }[] = [
+      { name: 'OpenCode connection', hash: '#/admin/opencode', form: 'form.form-grid' },
+      { name: 'language tool paths', hash: '#/admin/runtimes', form: 'form.form-grid' },
+      { name: 'new user', hash: '#/admin', form: 'form.form-grid' },
+      { name: 'password', hash: '#/account', who: 'member', form: 'form.form-grid' },
+      { name: 'project registration', hash: '#/projects', form: 'form.form-grid',
+        before: async p => { for (const name of ['고급', '프로젝트 등록만 하기']) await p.locator('summary').filter({ hasText: name }).first().click(); } },
+      { name: 'project settings', hash: '#/projects/p1/manage', form: '.form-grid' },
+      { name: 'analysis choices', hash: '#/projects', form: 'details > .form-grid',
+        before: async p => { await p.locator('summary').filter({ hasText: '고급' }).first().click(); } },
+    ];
+    for (const f of FORMS) {
+      test(`${f.name}: the shared form layout`, async ({ page }) => {
+        await open(page, f.hash, f.who);
+        await f.before?.(page);
+        const form = page.locator(f.form).filter({ visible: true }).first();
+        await expect(form).toBeVisible();
+        const cells = await form.evaluate(el => [...el.children]
+          .filter(c => c.matches('.field, .form-cell, fieldset') && (c as HTMLElement).offsetParent !== null)
+          .map(c => Math.round(c.getBoundingClientRect().left)));
+        expect(cells.length).toBeGreaterThan(1);
+        const widest = await form.evaluate(el => Math.max(...[...el.querySelectorAll('.field input:not([type=checkbox]):not([type=radio]), .field select, :scope > button')]
+          .filter(i => (i as HTMLElement).offsetParent !== null).map(i => i.getBoundingClientRect().width)));
+        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+        if (width >= 1000) {
+          expect(new Set(cells).size).toBeGreaterThan(1);
+          expect(widest).toBeLessThanOrEqual(32 * rem + 1);
+        } else {
+          expect(new Set(cells).size).toBe(1);
+        }
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+      });
+    }
+
+    test('the OpenCode status sits beside its form and Tab follows the reading order', async ({ page }) => {
+      await open(page, '#/admin/opencode');
+      const side = page.locator('.form-with-side').first();
+      const [status, form] = [side.locator(':scope > :first-child'), side.locator(':scope > form')];
+      const [s, f] = [(await status.boundingBox())!, (await form.boundingBox())!];
+      if (width >= 1000) expect(s.x + s.width).toBeLessThanOrEqual(f.x + 1);
+      else expect(s.y + s.height).toBeLessThanOrEqual(f.y + 1);
+      // Tab from the first field: each next field starts below the row of the last one or, in the
+      // same row, to its right.
+      await form.locator('input, select, textarea').filter({ visible: true }).first().focus();
+      const seen: { top: number; left: number }[] = [];
+      for (let i = 0; i < 8; i++) {
+        const at = await page.evaluate(() => {
+          const a = document.activeElement as HTMLElement | null;
+          const cell = a?.closest('form.form-grid') ? a.closest('.field, .form-cell, fieldset') ?? a : null;
+          if (!cell) return null;
+          const r = cell.getBoundingClientRect();
+          return { top: Math.round(r.top + scrollY), left: Math.round(r.left + scrollX) };
+        });
+        if (!at) break;
+        const last = seen[seen.length - 1];
+        if (!last || last.top !== at.top || last.left !== at.left) seen.push(at);
+        await page.keyboard.press('Tab');
+      }
+      expect(seen.length).toBeGreaterThan(1);
+      for (let i = 1; i < seen.length; i++) {
+        const [a, b] = [seen[i - 1], seen[i]];
+        expect(b.top > a.top + 2 || (Math.abs(b.top - a.top) <= 2 && b.left > a.left)).toBe(true);
+      }
+    });
+
+    test('an opened finding keeps its conditions and checks at the width of their column', async ({ page }) => {
+      await open(page, '#/projects/p1/runs/run-done/findings/review_investigate_1');
+      const item = page.locator('.finding-body dd li').filter({ hasText: 'svc/b' }).first();
+      await expect(item).toBeVisible();
+      // The text itself, not the item's box: a grid rule from another list once squeezed it to one word a line.
+      const lines = await item.evaluate(li => { const r = document.createRange(); r.selectNodeContents(li); return r.getClientRects().length; });
+      expect(lines).toBeLessThanOrEqual(2);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
   });

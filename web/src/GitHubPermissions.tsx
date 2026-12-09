@@ -45,8 +45,7 @@ export function GitHubPermissions({ api, hosts, onForbidden }: { api: Api; hosts
 
   return <section className="panel" aria-labelledby={id + '-title'}>
     <h3 id={id + '-title'}>{p.title}</h3>
-    <p className="small">{p.intro}</p>
-    <form onSubmit={submit} noValidate>
+    <form className="form-grid" onSubmit={submit} noValidate>
       <div className="field">
         <label htmlFor={id + '-host'}>{p.host}</label>
         <select id={id + '-host'} value={chosen} onChange={e => setHost(e.target.value)}>

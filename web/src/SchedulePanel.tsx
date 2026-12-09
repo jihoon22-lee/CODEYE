@@ -133,21 +133,31 @@ function ScheduleForm({ api, projectId, onCreated }: { api: Api; projectId: stri
     }
   }
 
-  return <form onSubmit={submit} aria-label={s.create}>
-    <label>{s.cron}<input value={cron} onChange={e => setCron(e.target.value)} required maxLength={200} spellCheck={false} /></label>
-    <p className="small">{s.cronHint}</p>
-    <label>{s.timezone}<input value={timezone} onChange={e => setTimezone(e.target.value)} required maxLength={64} spellCheck={false} /></label>
-    <p className="small">{s.timezoneHint}</p>
-    <label>{s.overlap}<select value={overlap} onChange={e => setOverlap(e.target.value)}>
-      {Object.entries(s.overlapLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select></label>
-    <label>{s.misfire}<select value={misfire} onChange={e => setMisfire(e.target.value)}>
-      {Object.entries(s.misfireLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select></label>
-    <label>{s.skipChoice}<select value={skipChoice} onChange={e => setSkipChoice(e.target.value)} aria-describedby={`${projectId}-skip-hint`}>
-      {Object.entries(s.skipChoiceLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select></label>
-    <p id={`${projectId}-skip-hint`} className="small">{s.skipChoiceHint}</p>
+  return <form className="form-grid" onSubmit={submit} aria-label={s.create}>
+    <div className="field">
+      <label>{s.cron}<input value={cron} onChange={e => setCron(e.target.value)} required maxLength={200} spellCheck={false} /></label>
+      <p className="small">{s.cronHint}</p>
+    </div>
+    <div className="field">
+      <label>{s.timezone}<input value={timezone} onChange={e => setTimezone(e.target.value)} required maxLength={64} spellCheck={false} /></label>
+      <p className="small">{s.timezoneHint}</p>
+    </div>
+    <div className="field">
+      <label>{s.overlap}<select value={overlap} onChange={e => setOverlap(e.target.value)}>
+        {Object.entries(s.overlapLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select></label>
+    </div>
+    <div className="field">
+      <label>{s.misfire}<select value={misfire} onChange={e => setMisfire(e.target.value)}>
+        {Object.entries(s.misfireLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select></label>
+    </div>
+    <div className="field">
+      <label>{s.skipChoice}<select value={skipChoice} onChange={e => setSkipChoice(e.target.value)} aria-describedby={`${projectId}-skip-hint`}>
+        {Object.entries(s.skipChoiceLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select></label>
+      <p id={`${projectId}-skip-hint`} className="small">{s.skipChoiceHint}</p>
+    </div>
     <button type="submit" className="primary" disabled={pending} aria-busy={pending}>{pending ? s.creating : s.create}</button>
     {error && <><ErrorNote error={error} />{unknownOutcome && <p className="small">{s.retryNote}</p>}</>}
     {done && <p role="status">{s.created}</p>}

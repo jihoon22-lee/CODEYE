@@ -351,7 +351,6 @@ ul.projects > li > a { justify-self: end; margin-right: var(--s2); }
 .tabs button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .tabs button[aria-current='page'], .tabs button[aria-current='page']:hover:not(:disabled) { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
 .tabs + .panel, .tabs + section { margin-top: var(--s4); }
-.opencode-form { max-width: 42rem; }
 .opencode-form select { max-width: 100%; text-overflow: ellipsis; }
 .opencode-found { max-width: 42rem; margin: var(--s3) 0; }
 .opencode-found ul { list-style: none; margin: 0 0 var(--s2); padding: 0; }
@@ -729,6 +728,11 @@ details.install > :not(summary) { margin-left: 0; }
 /* project list screen */
 .page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); margin-top: var(--s4); }
 .page-head h1 { margin: 0; font-size: var(--fs-xl); }
+/* A token field on its own line in a list keeps within a phone-width column. */
+input[type='password'] { max-width: 100%; }
+/* A tab or a panel of a screen puts its own heading and help link on the same row. */
+.page-head > :is(h2, h3) { margin: 0; }
+:is(.panel, .section) > .page-head:first-child { margin-top: 0; }
 /* A screen that still has an introduction keeps it on its own line under the title. */
 .page-head > p { flex: 1 0 100%; margin: 0; }
 .help-link { margin-left: auto; }
@@ -820,4 +824,20 @@ details.improve > summary { font-weight: 700; }
   .run.run-compact { display: flex; }
   .run > .actions { justify-content: flex-end; }
   .run-progress .bar { width: 100%; }
+}
+
+/* --- forms on a desktop window: the fields side by side in columns, an input no wider than it reads well ---
+   One shared class for every long form. Each cell (.field, .form-cell for a part of a settings panel, a fieldset) keeps
+   its label, input and one-line hint together; anything else (headings, notes, buttons, status lines)
+   takes the whole row. The cells keep the DOM order, so Tab follows the reading order. */
+.form-grid .field :is(input:not([type='checkbox']):not([type='radio']), select) { max-width: 32rem; }
+/* Related status beside a form: the status column first (left), the form second. */
+@media (min-width: 1000px) {
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); column-gap: var(--s6); align-items: start; }
+  .form-grid > * { grid-column: 1 / -1; }
+  .form-grid > :is(button, input[type="submit"]) { justify-self: start; }
+  .form-grid > :is(.field, .form-cell, fieldset) { grid-column: auto; margin: var(--s2) 0; min-width: 0; }
+  .form-with-side { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 3fr); column-gap: var(--s6); align-items: start; }
+  .form-with-side > * { grid-column: 2; min-width: 0; }
+  .form-with-side > :first-child { grid-column: 1; grid-row: 1 / span 20; }
 }

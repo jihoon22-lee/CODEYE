@@ -151,6 +151,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
     </details>}
     <details>
       <summary>{q.advanced}</summary>
+      <div className="form-grid">
       <div className="field">
         <label htmlFor={`${uid}-name`}>{q.name}</label>
         <input id={`${uid}-name`} type="text" maxLength={200} autoComplete="off" value={name} onChange={e => setName(e.target.value)} />
@@ -185,6 +186,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
         <small id={`${uid}-inline-help`} className="small">{t.pullRequest.inlineHelp}</small>
         <small id={`${uid}-comment-help`} className="small">{t.pullRequest.commentHelp}</small>
       </div>}
+      </div>
     </details>
     <button id="start-submit" type="submit" className="primary" disabled={submitting} aria-busy={submitting}>{submitting ? q.submitting : q.submit}</button>
     {serverError && <ErrorNote error={serverError} />}

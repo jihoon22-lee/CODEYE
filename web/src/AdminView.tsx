@@ -7,6 +7,7 @@ import { CopyText } from './CopyText';
 import { AuditLog, type ActorOption } from './AuditLog';
 import { describeError, shorten, type ErrorText } from './format';
 import { GitHubCredentials } from './GitHubCredentials';
+import { HelpLink } from './HelpLink';
 import { ko as t } from './locales/ko';
 import { RuntimePathForm } from './RuntimePathForm';
 import { OpenCodeSettings } from './OpenCodeSettings';
@@ -19,6 +20,9 @@ import type { SessionController } from './session';
 
 export type AdminTab = 'users' | 'service' | 'runtimes' | 'opencode' | 'providers' | 'audit';
 const TABS: AdminTab[] = ['users', 'service', 'runtimes', 'opencode', 'providers', 'audit'];
+// The guide section each tab's one help link opens.
+const HELP: Record<AdminTab, string> = { users: t.help.adminUsers, service: t.help.adminService, runtimes: t.help.adminRuntimes,
+  opencode: t.help.adminOpenCode, providers: t.help.adminProviders, audit: t.help.adminAudit };
 // Pickers need every user; the list is small in practice, so follow the cursor to a fixed bound.
 const MAX_USER_PAGES = 50;
 
@@ -84,6 +88,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
   return <>
     <section className="page-head" aria-labelledby="admin-title">
       <h1 id="admin-title">{s.title}</h1>
+      <HelpLink href={HELP[tab]} />
       <p className="notice-line">{s.noProjectAccess}</p>
     </section>
     <nav aria-label={s.tabs.label} className="tabs">
@@ -103,7 +108,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
       {tab === 'runtimes' && <RuntimePathForm api={api} onForbidden={forbidden} />}
       {tab === 'opencode' && <OpenCodeSettings api={api} onForbidden={forbidden} />}
       {tab === 'providers' && <Providers api={api} onForbidden={forbidden} />}
-      {tab === 'audit' && <AuditLog load={loadAudit} actors={actors} projectFilter intro={t.accounts.audit.globalIntro} onForbidden={forbidden} />}
+      {tab === 'audit' && <AuditLog load={loadAudit} actors={actors} projectFilter onForbidden={forbidden} />}
     </section>
   </>;
 }
@@ -168,7 +173,6 @@ function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onFor
   </div>;
   return <div aria-busy={loading}>
     <h3>{s.switches}</h3>
-    <p className="small">{s.switchesNote}</p>
     {box('others_model_review', s.othersModelReview, s.othersModelReviewHelp)}
     {box('others_build_scripts', s.othersBuildScripts, s.othersBuildScriptsHelp)}
     {settings.schedule_skip_unchanged !== undefined && <>
@@ -231,7 +235,7 @@ function AddProvider({ api, onAdded, onForbidden }: { api: Api; onAdded: () => v
       setBusy(false);
     }
   }
-  return <form className="panel" onSubmit={submit} noValidate aria-labelledby="add-provider-title">
+  return <form className="panel form-grid" onSubmit={submit} noValidate aria-labelledby="add-provider-title">
     <h3 id="add-provider-title">{s.addProvider}</h3>
     <div className="field">
       <label htmlFor="add-provider-host">{s.addProviderHost}</label>
@@ -248,7 +252,6 @@ function Providers({ api, onForbidden }: { api: Api; onForbidden: () => void }) 
   const { items, error, reload } = useAdminList<AdminProvider>(signal => api.listAdminProviders(signal), onForbidden);
   const s = t.accounts.admin;
   return <>
-    <p className="small">{s.providersIntro}</p>
     <AddProvider api={api} onAdded={reload} onForbidden={onForbidden} />
     <GitHubCredentials api={api} onForbidden={onForbidden} />
     {error && <LoadError error={error} prefix={s.providersLoadFailed} onRetry={reload} retryLabel={s.reload} />}

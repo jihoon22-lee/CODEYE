@@ -3,7 +3,7 @@
 
 export const githubCredentialsKo = {
   title: '플랫폼 GitHub 인증정보',
-  intro: 'GitHub 저장소와 PR을 읽고 결과 댓글·이슈를 남길 때 쓰는 플랫폼 계정 토큰의 상태입니다. 토큰 값은 어디에도 보이지 않습니다. 다시 확인은 저장된 토큰으로 GitHub에 계정 정보를 한 번 묻고, 같은 호스트는 1분에 한 번만 할 수 있습니다.',
+  valueHidden: '저장한 토큰 값은 어디에도 보이지 않습니다.',
   limits: '다시 확인은 토큰이 유효한지만 봅니다. 저장소에서 무엇을 할 수 있는지는 아래 권한 확인에서 봅니다. 권한이 없어도 실행은 막지 않으며, 거부되면 그 실행과 발견 화면이 사유를 보입니다.',
   unmanaged: '이 서비스는 설치 설정을 관리하지 않아 인증정보 상태를 보일 수 없습니다. 서비스 머신에서 codeye status로 확인하세요.',
   empty: '설정된 Git 호스트가 없습니다.',
@@ -75,7 +75,6 @@ export const githubCredentialsKo = {
 // what is lost without it and where it is granted; states and reasons are the service's codes.
 export const githubPermissionsKo = {
   title: '권한 확인',
-  intro: '플랫폼 계정이 저장소에서 CODEYE의 기능을 쓸 수 있는지 GitHub에 읽기 요청만 보내 확인합니다. 시험 댓글이나 시험 이슈를 만들지 않습니다. 같은 확인은 30초 동안 같은 결과를 보입니다.',
   host: '호스트',
   repository: '저장소 (OWNER/REPO, 비우면 토큰만)',
   repositoryInvalid: '저장소는 OWNER/REPO 형식으로 적으세요.',

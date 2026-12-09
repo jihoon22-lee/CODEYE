@@ -60,7 +60,7 @@ export function PasswordForm({ controller, user, forced, onDone }: Props) {
     <h1 id={titleId}>{forced ? s.forcedTitle : s.title}</h1>
     {emailSet && <p role="status">{s.emailDone}</p>}
     {forced && <p className="notice">{s.forcedIntro}</p>}
-    <form onSubmit={submit} noValidate aria-labelledby={titleId}>
+    <form className="form-grid" onSubmit={submit} noValidate aria-labelledby={titleId}>
       {/* Lets password managers attach the new password to the right account. */}
       <input type="text" name="username" autoComplete="username" value={identifier} readOnly hidden />
       {needsCurrent && <div className="field">
@@ -123,7 +123,7 @@ function LoginEmailForm({ controller, onDone }: { controller: SessionController;
   return <section className="panel" aria-labelledby={titleId}>
     <h1 id={titleId}>{s.emailTitle}</h1>
     <p className="notice">{s.emailIntro}</p>
-    <form onSubmit={submit} noValidate aria-labelledby={titleId}>
+    <form className="form-grid" onSubmit={submit} noValidate aria-labelledby={titleId}>
       <div className="field">
         <label htmlFor={`${uid}-email`}>{s.emailLabel}</label>
         <input id={`${uid}-email`} type="email" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254}

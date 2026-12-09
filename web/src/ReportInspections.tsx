@@ -381,7 +381,7 @@ export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapT
         {' · '}{shown(tool) ? scope(tool) : status(tool, gapTasks?.has(JSON.stringify([tool.task, tool.reason])) ? openGap : undefined)}
         {shown(tool) && tool.units.functions_measured !== undefined && <> · {i.totalFunctions(tool.units.functions_measured)}</>}
         {m && (shown(tool) || rows.length > 0) && <> · {i.threshold(m.floor)}</>}</p>
-      {m && <p className="small">{m.meaning}</p>}
+      {/* What the measure means (CCN, clone pairs) is in the guide behind the report's help link. */}
       {!!tool.paths?.length && <details className="inspection-paths">
         <summary>{id === 'any.jscpd' ? i.submittedPaths(tool.paths.length) : i.processedPaths(tool.paths.length)}</summary>
         <ul className="plain">{tool.paths.map(path => <li key={path}><code>{path}</code></li>)}</ul>

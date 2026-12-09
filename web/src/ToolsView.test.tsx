@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
 import { ko as t } from './locales/ko';
 import { toolGroupNames, toolTexts } from './locales/tools-ko';
-import { SESSION, json } from './test-utils';
+import { SESSION, inView, json } from './test-utils';
 
 // The tools screen groups the tools by language, puts the groups of the user's projects first and
 // open, says what a missing tool costs, and shows the install command to administrators only.
@@ -68,7 +68,6 @@ describe('tools screen', () => {
     // A tool this screen has no words for still shows, under the common group, with its name.
     expect(group('common').contains(row('newtool'))).toBe(true);
     expect(row('newtool').textContent).toContain(t.tools.unknownLoses);
-    expect(screen.getByText(t.tools.noInstall)).toBeTruthy();
   });
 
   it('shows the install command to administrators only, folded and copyable', async () => {
@@ -98,5 +97,34 @@ describe('tools screen', () => {
     await flush();
     expect(order()).toEqual(['common', 'go', 'python', 'javascript', 'cpp', 'rust']);
     expect(group('rust').open).toBe(true);
+  });
+
+  // TC-1075: the screen's explanation is behind its help link; a missing or unusable tool keeps its
+  // status and "zero is not a pass" in view, the folded groups keep their found count on the summary
+  // line, and the way to pick up an installed tool is folded.
+  it('keeps the missing-tool markers and counts in view while the explanation is folded or in the guide', async () => {
+    open(setup({ is_admin: true, project_languages: ['go'] }), true);
+    await flush();
+    expect(screen.getByRole('link', { name: t.help.label }).getAttribute('href')).toBe(t.help.tools);
+    expect(document.querySelector('.page-head p')).toBeNull();
+    const js = group('javascript');
+    expect(js.open).toBe(false);
+    expect(inView(js.querySelector('summary')!)).toBe(true);
+    expect(js.querySelector('summary')!.textContent).toContain(t.tools.groupCount(0, 1));
+    for (const name of ['staticcheck', 'newtool']) {
+      expect(inView(row(name))).toBe(true);
+      expect(row(name).textContent).toContain(t.tools.statuses.not_found!);
+      expect(row(name).textContent).toContain(t.tools.zeroIsNotPass);
+    }
+    const addAfter = document.querySelector<HTMLDetailsElement>('details[data-add-after]')!;
+    expect(addAfter.open).toBe(false);
+    expect(addAfter.querySelector('summary')!.textContent).toBe(t.tools.addAfterTitle);
+    expect(inView(screen.getByText(t.tools.addAfter))).toBe(false);
+    cleanup();
+    // A member sees that the paths are for administrators, in view.
+    open(setup({ project_languages: ['go'] }));
+    await flush();
+    expect(inView(screen.getByText(t.tools.pathsAdminOnly))).toBe(true);
+    expect(document.querySelector('details[data-add-after]')).toBeNull();
   });
 });

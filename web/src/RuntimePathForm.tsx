@@ -60,8 +60,7 @@ export function RuntimePathForm({ api, onForbidden }: { api: Api; onForbidden: (
     }
   }
 
-  return <form className="opencode-form" onSubmit={save}>
-    <p>{t.intro}</p>
+  return <form className="opencode-form form-grid" onSubmit={save}>
     {runtimeTools.map(name => <div className="field" key={name}>
       <label htmlFor={id + name}>{t.fields[name]}</label>
       <input id={id + name} value={draft[name] ?? ''} placeholder={t.examples[name]} spellCheck={false}

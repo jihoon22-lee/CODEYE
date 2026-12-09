@@ -6,6 +6,7 @@ import type { GitCredential } from './gitCredentials';
 import { gitTokensKo as g } from './locales/git-tokens-ko';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
+import { HelpLink } from './HelpLink';
 
 // The caller's own personal Git access tokens on the account screen: one row per configured host with
 // its state and account, a password input to save (checked by the service before it is kept), a
@@ -40,7 +41,9 @@ export function GitTokens({ api }: { api: Api }) {
   // Only a stored token makes runs wait for the service's agent, so the line shows only then.
   const waits = !fetchAvailable && items?.some(x => x.state !== 'none');
   return <section className="panel" aria-labelledby="git-tokens-title">
-    <h3 id="git-tokens-title">{g.title}</h3>
+    {/* How to make a token and what happens when it is refused is in the guide; that the token is
+        stored on the service and not shown again stays in view. */}
+    <div className="page-head"><h3 id="git-tokens-title">{g.title}</h3><HelpLink href={t.help.account} /></div>
     <p className="small">{g.hint}</p>
     {error && <LoadError error={error} prefix={g.loadFailed} onRetry={reload} retryLabel={t.accounts.admin.reload} />}
     {items === null && !error && <Skeleton label={t.accounts.admin.loading} shape="table" />}
@@ -79,7 +82,8 @@ function TokenRow({ api, item, onChange }: { api: Api; item: GitCredential; onCh
     void mutate(() => api.saveGitCredential(item.host, token), g.saved(item.host));
   }
   const stored = item.state !== 'none';
-  return <li>
+  // The host and its stored state beside the token field on a desktop window.
+  return <li className="form-with-side">
     <p><code>{item.host}</code>{' '}<span className="badge">{label(g.states, item.state, g.stateUnknown)}</span>
       {item.login && <span className="small">{' '}{g.login(item.login)}</span>}
       {item.token_kind && <span className="small">{' · '}{label(g.kinds, item.token_kind, x => x)}</span>}</p>

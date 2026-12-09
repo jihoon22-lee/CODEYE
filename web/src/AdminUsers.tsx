@@ -104,7 +104,7 @@ function CreateUser({ api, onCreated, onForbidden }: { api: Api; onCreated: (r: 
     }
   }
 
-  return <form onSubmit={submit} noValidate aria-labelledby={`${uid}-title`}>
+  return <form className="form-grid" onSubmit={submit} noValidate aria-labelledby={`${uid}-title`}>
     <h3 id={`${uid}-title`}>{s.create}</h3>
     <p className="small">{s.createNote}</p>
     <div className="field">

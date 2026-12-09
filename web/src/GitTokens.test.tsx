@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, openAccountMenu, renderApp } from './harness';
 import { gitTokensKo as g } from './locales/git-tokens-ko';
 import { ko as t } from './locales/ko';
-import { PROJECT, apiError, json, rateLimited, type Call } from './test-utils';
+import { PROJECT, apiError, inView, json, rateLimited, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
@@ -107,5 +107,18 @@ describe('a project read with the owner\'s token', () => {
     await flush();
     expect(within(screen.getByRole('region', { name: t.accounts.members.title })).getByText(t.projects.ownerPersonalToken)).toBeTruthy();
     expect(screen.getAllByText(t.projects.ownerPersonalToken)).toHaveLength(2);
+  });
+});
+
+// TC-1079: the account screen. Its one help link opens how to make and use a personal token; that the
+// token is stored on the service and not shown again, a refused token and what changing the password
+// does to the other sessions stay in view.
+describe('account screen markers', () => {
+  it('keeps the stored-token line, a refused token and the password effect in view, with one help link', async () => {
+    await openAccount({ 'GET /api/v1/account/git-credentials': () => json(200, { items: [{ ...VALID, host: 'git.example.com', state: 'rejected', last_check: { result: 'git_rejected', checked_at: '2026-12-09T10:00:00Z' } }], personal_fetch_available: true }) });
+    expect(screen.getAllByRole('link', { name: t.help.label }).map(l => l.getAttribute('href'))).toEqual([t.help.account]);
+    expect(inView(within(panel()).getByText(g.hint))).toBe(true);
+    expect(inView(within(panel()).getByText(g.states.rejected!, { exact: false }))).toBe(true);
+    expect(inView(screen.getByText(t.accounts.password.effect))).toBe(true);
   });
 });

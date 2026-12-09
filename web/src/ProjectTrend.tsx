@@ -4,6 +4,7 @@ import type { Api, ProjectTrend as Trend, TrendPoint } from './api';
 import { describeError, isKnownRunStatus, runStatusLabel, shorten, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { trendKo as t } from './locales/trend-ko';
+import { HelpLink } from './HelpLink';
 
 // The project trend tab (docs/REPORT.md#프로젝트-추세): one small SVG chart and the same values
 // as a table. Every number is the server's; a withheld or unknown value is drawn as a mark with
@@ -196,8 +197,8 @@ export function ProjectTrend({ api, projectId, href, compareHref }: {
   const reload = () => setReloads(n => n + 1);
   const trend = load.state === 'ready' ? load.trend : null;
   return <section className="panel project-trend" aria-labelledby="trend-title" aria-busy={busy}>
-    <h2 id="trend-title">{t.title}</h2>
-    <p className="small">{t.intro} {t.partialIntro}</p>
+    {/* How the trend counts (published values, a changing baseline, partial runs) is in the guide. */}
+    <div className="page-head"><h2 id="trend-title">{t.title}</h2><HelpLink href={ko.help.trend} /></div>
     {points.some(p => (p.report?.merged_findings ?? 0) > 0) && <p className="small" data-merged-intro>{t.mergedIntro}</p>}
     {load.state === 'failed' && <LoadError error={load.error} prefix={t.loadFailed} onRetry={reload} retryLabel={t.reload} />}
     <div aria-live="polite">
