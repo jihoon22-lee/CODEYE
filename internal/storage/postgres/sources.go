@@ -607,8 +607,9 @@ type RunView struct {
 	SourceCredential *SourceCredential
 }
 
-// SourceCredential names a credential kind (personal, platform, none) and
-// the Git host, never a token or an account.
+// SourceCredential names a credential kind (personal, platform, none, or
+// unknown for a node other than the service's agent) and the Git host,
+// never a token or an account.
 type SourceCredential struct {
 	Kind, Host string
 }
