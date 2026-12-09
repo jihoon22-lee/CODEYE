@@ -302,6 +302,7 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	if ctrlUp && agentUp {
 		res.already = true
 		res.controllerPID, res.agentPID = ctrlRec.PID, agentRec.PID
+		markServiceAgent(opCtx, store, layout, stderr)
 		return res, 0
 	}
 	if ctrlRec != nil {
@@ -408,7 +409,23 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 		}
 		res.agentPID = arec.PID
 	}
+	markServiceAgent(opCtx, store, layout, stderr)
 	return res, 0
+}
+
+// markServiceAgent records the node of the local agent's node.json as the
+// service's own agent (nodes.service_agent), the only node that fetches
+// with a user's personal token (A128). The controller learns it from this
+// operator step, never from what a node reports. A failure leaves personal
+// tokens unused (their runs wait) and is said, not fatal.
+func markServiceAgent(ctx context.Context, store *postgres.Store, layout instance.Layout, stderr io.Writer) {
+	node, err := layout.AgentNodeID()
+	if err == nil && node != "" {
+		err = store.MarkServiceAgent(ctx, node)
+	}
+	if err != nil || node == "" {
+		fmt.Fprintln(stderr, "cannot record the local agent as the service's agent; projects read with a personal Git token wait until the next codeye start")
+	}
 }
 
 // controllerListenArgs are the controller flags of a service other machines

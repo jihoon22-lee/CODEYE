@@ -62,6 +62,18 @@ CREATE TRIGGER attempts_source_credential_guard
     FOR EACH ROW EXECUTE FUNCTION codeye_attempts_source_credential_guard();
 
 -- ---------------------------------------------------------------------------
+-- nodes.service_agent: 서비스 머신에서 codeye up·start가 띄운 에이전트의 노드
+-- ---------------------------------------------------------------------------
+-- 개인 토큰 파일은 서비스 머신에만 있다. 그 파일을 읽는 작업을 맡기고 그 작업이 보낸 git_personal_token_rejected를
+-- 받아들이는 근거는 노드가 heartbeat로 알리는 능력이 아니라 이 열이다. 노드 프로토콜은 이 열을 쓰지 않는다.
+-- 운영자 CLI(codeye up·start)가 상태 디렉터리의 에이전트 node.json에 적힌 노드를 표시하고 다른 노드의 표시를 지운다.
+-- 철회되지 않은 표시 노드는 하나뿐이다. 기존 노드는 false로 시작하고 다음 codeye up·start가 표시한다.
+
+ALTER TABLE nodes ADD COLUMN service_agent boolean NOT NULL DEFAULT false;
+
+CREATE UNIQUE INDEX nodes_one_service_agent ON nodes ((true)) WHERE service_agent AND revoked_at IS NULL;
+
+-- ---------------------------------------------------------------------------
 -- 감사 action(0021 목록에 더한다)
 -- ---------------------------------------------------------------------------
 -- account.git_credential_saved: 사용자가 개인 토큰을 저장했다(detail host, login).

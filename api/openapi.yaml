@@ -362,7 +362,7 @@ paths:
       x-codeye-status: implemented
       description: >-
         개인 토큰을 지운다: 토큰 파일의 항목과 DB 행을 함께 지운다. 이후 그 호스트의 소유 프로젝트는 플랫폼 토큰(없으면 익명)으로 읽는다.
-        저장한 토큰이 없으면 404. 감사 action account.git_credential_removed(detail host, login).
+        저장한 토큰이 없으면 404. 감사 action account.git_credential_removed(detail host, login, user_id).
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       requestBody:

@@ -8,7 +8,8 @@ import (
 // TestPersonalGitCredentialsMigration applies 0001-0023 with a user, then
 // 0024: the personal token table holds only metadata (no token column), one
 // row per user and lower-case host, a state of valid or rejected and a
-// structured last result; attempts gain the credential kind and host, both
+// structured last result; nodes gain the server-side service_agent mark
+// (one unrevoked node at most); attempts gain the credential kind and host, both
 // or neither and only personal/platform/none; the audit vocabulary takes the
 // three personal token actions and is still closed; reapplying changes
 // nothing and a 0023 binary refuses the result.
@@ -47,6 +48,15 @@ func TestPersonalGitCredentialsMigration(t *testing.T) {
 	}
 	if !relationExists(t, ctx, c, schema, "user_git_credentials_host_idx") {
 		t.Fatal("host index missing")
+	}
+	// nodes.service_agent: false by default, at most one unrevoked node.
+	var serviceColumn int
+	if err := c.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema=$1 AND table_name='nodes'
+		AND column_name='service_agent' AND is_nullable='NO' AND column_default='false'`, schema).Scan(&serviceColumn); err != nil || serviceColumn != 1 {
+		t.Fatalf("nodes.service_agent %d %v", serviceColumn, err)
+	}
+	if !relationExists(t, ctx, c, schema, "nodes_one_service_agent") {
+		t.Fatal("service agent index missing")
 	}
 	audit := "INSERT INTO audit_events(actor_kind,actor_user_id,action) VALUES('user',$1,$2)"
 	for _, a := range []string{"account.git_credential_saved", "account.git_credential_checked", "account.git_credential_removed", "account.github_token_set", "attempt.stale_rejected"} {

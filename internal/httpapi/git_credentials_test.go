@@ -328,6 +328,14 @@ func TestPersonalGitTokenReadsTheOwnersProjects(t *testing.T) {
 	worker := domain.NewID()
 	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
 	e.node("POST", "/api/v1/nodes/"+node.NodeID+"/heartbeat", heartbeatBody([]string{worker}, caps), nreq{secret: node.NodeSecret}).want(t, 200, "")
+	// Reporting the capabilities is not enough: until codeye up/start marks
+	// it as the service's agent the node is offered nothing.
+	if r := e.node("POST", "/api/v1/nodes/"+node.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: worker}, nreq{secret: node.NodeSecret, header: map[string]string{"Idempotency-Key": "p0"}}); r.status != 204 {
+		t.Fatalf("unmarked node claimed %d %s", r.status, r.raw)
+	}
+	if err := e.store.MarkServiceAgent(ctx, node.NodeID); err != nil {
+		t.Fatal(err)
+	}
 	cl := e.node("POST", "/api/v1/nodes/"+node.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: worker}, nreq{secret: node.NodeSecret, header: map[string]string{"Idempotency-Key": "p1"}}).want(t, 200, "")
 	w.raws = append(w.raws, string(cl.raw))
 	var claim nodeproto.ClaimResponse

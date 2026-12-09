@@ -699,8 +699,10 @@ const ControllerSourcesCapability = "source:controller"
 // UserGitCredentialsCapability is advertised by the agent the service
 // starts on its own machine (ControllerSourcesCapability with the
 // personal token directory): it may fetch a project with its owner's
-// personal token (A128). The claim gives personal-token jobs to no other
-// node.
+// personal token (A128). It only says the agent was given the directory:
+// the claim also requires the server-side mark the operator CLI sets on the
+// service's own node (nodes.service_agent), so a node that reports it on
+// its own gains nothing.
 const UserGitCredentialsCapability = "source:controller:user-git-credentials"
 
 // ValidCapability reports whether c is one of the capability forms.

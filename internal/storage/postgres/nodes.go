@@ -176,6 +176,31 @@ func (s *Store) AuthenticateNode(ctx context.Context, secretSHA256 string) (Node
 // RevokeNode permanently revokes a node. Its secret stops authenticating
 // immediately; its leases can no longer be renewed and expire into
 // recovery_required. Revoking twice succeeds.
+// MarkServiceAgent records node as the agent `codeye up`/`start` runs on
+// the service machine (the node of the agent's node.json in the state
+// directory) and clears the mark of every other node. Only this operator
+// path sets nodes.service_agent; the node protocol never does. The mark
+// alone lets a node fetch with a user's personal token (A128).
+func (s *Store) MarkServiceAgent(ctx context.Context, node string) error {
+	if !validIDs(node) {
+		return domain.ErrInvalid
+	}
+	_, err := transaction(ctx, s, func(tx pgx.Tx) (bool, error) {
+		if _, err := tx.Exec(ctx, "UPDATE nodes SET service_agent=false WHERE service_agent AND id<>$1", node); err != nil {
+			return false, err
+		}
+		tag, err := tx.Exec(ctx, "UPDATE nodes SET service_agent=true WHERE id=$1 AND revoked_at IS NULL", node)
+		if err != nil {
+			return false, err
+		}
+		if tag.RowsAffected() == 0 {
+			return false, domain.ErrNotFound
+		}
+		return true, nil
+	})
+	return err
+}
+
 func (s *Store) RevokeNode(ctx context.Context, id string) error {
 	if !validIDs(id) {
 		return domain.ErrInvalid

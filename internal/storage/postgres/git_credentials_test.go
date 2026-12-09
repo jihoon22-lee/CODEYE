@@ -35,6 +35,10 @@ func newGitEnv(t *testing.T) *gitEnv {
 	e := &gitEnv{nodeEnv: &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}, prov: prov}
 	e.member = e.nodeEnv.member(domain.RoleRunner)
 	e.local, e.remote = e.enroll("service"), e.enroll("remote")
+	// codeye up/start marks its own agent's node; nothing a node reports does.
+	if err := s.MarkServiceAgent(ctx, e.local.id); err != nil {
+		t.Fatal(err)
+	}
 	e.localCaps = []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
 	e.remoteCaps = []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}
 	e.projectLimit(10)
@@ -274,6 +278,63 @@ func TestClaimChoosesTheOwnersCredential(t *testing.T) {
 	raw, _ := json.Marshal(c)
 	if strings.Contains(string(raw), "token") {
 		t.Fatalf("claim mentions a token: %s", raw)
+	}
+}
+
+// TC-1010: which node is the service's own agent is a server-side fact
+// (nodes.service_agent, set by codeye up/start), not a capability a node
+// reports. A remote node that reports every capability of the service's
+// agent is never offered a personal-token job (the run waits with
+// personal_token_not_available_on_node; the job would carry only the
+// owner's ID anyway, never a token or a path), and a rejection reported for
+// an attempt of a node that is not the service's agent does not change the
+// owner's stored state. One node at a time carries the mark.
+func TestOnlyTheServiceAgentFetchesWithAPersonalToken(t *testing.T) {
+	e := newGitEnv(t)
+	e.saveToken(e.user)
+	pretender := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability, nodeproto.GitSourceCapability("github.com")}
+	e.beat(e.remote, hb(e.remote.workers, "idle", pretender))
+	r := e.enqueueAs(e.member, "pretender")
+	e.noClaim(e.remote, e.remote.workers[0], "p1")
+	if w := e.waiting(r.ID); w != nodeproto.WaitingPersonalTokenNode {
+		t.Fatalf("waiting %q", w)
+	}
+	if e.count("SELECT count(*) FROM attempts WHERE run_id=$1", r.ID) != 0 {
+		t.Fatal("the pretending node got an attempt")
+	}
+	// The service's agent takes it; the job names the owner only.
+	e.beat(e.local, hb(e.local.workers, "idle", e.localCaps))
+	c := e.claimOK(e.local, e.local.workers[0], "l1")
+	raw, _ := json.Marshal(c.Job)
+	if c.Job.Source.Credential == nil || strings.Contains(string(raw), "secrets") || strings.Contains(string(raw), "github-users") {
+		t.Fatalf("job %s", raw)
+	}
+	// The mark moves to another node (a later codeye start): a rejection
+	// reported for the earlier attempt is no longer believed.
+	other := e.enroll("next-service")
+	if err := e.s.MarkServiceAgent(e.ctx, other.id); err != nil {
+		t.Fatal(err)
+	}
+	if e.count("SELECT count(*) FROM nodes WHERE service_agent") != 1 || e.count("SELECT count(*) FROM nodes WHERE service_agent AND id=$1", other.id) != 1 {
+		t.Fatal("the service mark is not on one node")
+	}
+	e.release(e.local, c, nodeproto.ReasonGitPersonalTokenRejected)
+	if cred, _ := e.s.GitCredentialOf(e.ctx, e.user, "github.com"); cred.State != GitCredentialValid {
+		t.Fatalf("a node that is not the service's agent changed the stored state: %+v", cred)
+	}
+	// The earlier node, no longer marked, is not offered the next one.
+	e.beat(e.local, hb(e.local.workers, "idle", e.localCaps))
+	next := e.enqueueAs(e.member, "next")
+	e.noClaim(e.local, e.local.workers[0], "l2")
+	if w := e.waiting(next.ID); w != nodeproto.WaitingPersonalTokenNode {
+		t.Fatalf("waiting after the mark moved %q", w)
+	}
+	// A revoked node cannot be marked.
+	if err := e.s.RevokeNode(e.ctx, e.remote.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.MarkServiceAgent(e.ctx, e.remote.id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("revoked node marked: %v", err)
 	}
 }
 

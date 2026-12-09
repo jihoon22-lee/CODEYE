@@ -100,6 +100,11 @@ type nodeView struct {
 	unseenMemory       int64
 	unseenDisk         int64
 	lastBeatOK         bool
+	// serviceAgent: the operator CLI marked this node as the agent
+	// `codeye up`/`start` runs on the service machine (nodes.service_agent).
+	// It is a server-side fact, never taken from the node's own report, and
+	// it alone lets a node fetch with a personal token (A128).
+	serviceAgent bool
 	// quotaExceeded are the storage areas the node last reported at or over
 	// their limit; a non-empty list refuses new attempts on the node.
 	quotaExceeded []string
@@ -121,14 +126,22 @@ func (n nodeView) eligible(c candidate) bool {
 			return false
 		}
 		// A personal token never leaves the service machine: only its own
-		// agent, which reads the token files, fetches with one.
-		if c.personal && c.snapshotID == nil && (!follows || !n.caps[nodeproto.UserGitCredentialsCapability]) {
+		// agent, which reads the token files, fetches with one. Which node
+		// that is comes from nodes.service_agent, not from the capabilities a
+		// node reports about itself.
+		if c.personal && c.snapshotID == nil && !n.personalFetcher() {
 			return false
 		}
 	default:
 		return false
 	}
 	return c.snapshotID == nil || n.snapshots[*c.snapshotID]
+}
+
+// personalFetcher: the node is the service's own agent (server-side mark)
+// and reports that it was given the personal token directory.
+func (n nodeView) personalFetcher() bool {
+	return n.serviceAgent && n.caps[nodeproto.ControllerSourcesCapability] && n.caps[nodeproto.UserGitCredentialsCapability]
 }
 
 func (n nodeView) hasRoom() bool {
@@ -141,7 +154,7 @@ func (n nodeView) hasRoom() bool {
 // loadNode reads a node's scheduling view. lock takes the node row FOR UPDATE.
 func loadNode(ctx context.Context, tx pgx.Tx, id string, lock bool) (nodeView, *time.Time, error) {
 	q := `SELECT revoked_at,capabilities,coalesce(cpu_cores,0),coalesce(memory_available_bytes,0),coalesce(disk_available_bytes,0),
-		coalesce(last_heartbeat_at>clock_timestamp()-$2*interval '1 millisecond',false),pool_id::text,worker_scaling,coalesce(max_workers,0),storage_quota_exceeded FROM nodes WHERE id=$1`
+		coalesce(last_heartbeat_at>clock_timestamp()-$2*interval '1 millisecond',false),pool_id::text,worker_scaling,coalesce(max_workers,0),storage_quota_exceeded,service_agent FROM nodes WHERE id=$1`
 	if lock {
 		q += " FOR UPDATE"
 	}
@@ -149,7 +162,7 @@ func loadNode(ctx context.Context, tx pgx.Tx, id string, lock bool) (nodeView, *
 	var revoked *time.Time
 	var caps []string
 	var cores float64
-	if err := tx.QueryRow(ctx, q, id, NodeStaleAfter.Milliseconds()).Scan(&revoked, &caps, &cores, &n.freeMemory, &n.freeDisk, &n.lastBeatOK, &n.poolID, &n.scaling, &n.maxWorkers, &n.quotaExceeded); err != nil {
+	if err := tx.QueryRow(ctx, q, id, NodeStaleAfter.Milliseconds()).Scan(&revoked, &caps, &cores, &n.freeMemory, &n.freeDisk, &n.lastBeatOK, &n.poolID, &n.scaling, &n.maxWorkers, &n.quotaExceeded, &n.serviceAgent); err != nil {
 		return n, nil, err
 	}
 	for _, c := range caps {
@@ -369,7 +382,7 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 				return ClaimResult{}, err
 			}
 			for _, c := range page {
-				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability], n.caps[nodeproto.UserGitCredentialsCapability])
+				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability], n.personalFetcher())
 				if err != nil {
 					return ClaimResult{}, err
 				}
@@ -466,7 +479,8 @@ func validIdemKey(k string) bool {
 // claimCandidate locks project -> run, re-checks the run and its actor, and
 // creates the lease. ok=false means the candidate is no longer claimable.
 // follows is the node's ControllerSourcesCapability: it gets the root path.
-// userCredentials is its UserGitCredentialsCapability: it may fetch with a
+// userCredentials is nodeView.personalFetcher (the service's own agent, by
+// the server-side mark, given the token directory): it may fetch with a
 // project owner's personal token.
 func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker string, follows, userCredentials bool) (*nodeproto.ClaimResponse, bool, error) {
 	var owner string
