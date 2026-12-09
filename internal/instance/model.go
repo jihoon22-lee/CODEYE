@@ -2,6 +2,7 @@ package instance
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,7 +53,16 @@ const (
 	ModelSourceOpenCodeConfig = "opencode_config" // explicit OpenCode config_file
 	ModelSourceRelay          = "relay"           // agent.model.relay_file
 	ModelSourceNone           = "none"            // a provider that needs no key
+	// ModelSourceOpenCodeLogin: OpenCode keeps the key itself and the calls
+	// share its login (agent.model.opencode_login store or home); CODEYE
+	// neither reads nor passes a key.
+	ModelSourceOpenCodeLogin = "opencode_login"
 )
+
+// ErrOpenCodeDataDir means the shared login's data directory (or home)
+// cannot be used: it does not exist, is not a directory or is not owned by
+// the service account.
+var ErrOpenCodeDataDir = errors.New("the OpenCode data directory of agent.model.opencode_login must be an existing directory owned by the service account")
 
 // SecretsDir holds files only the worker's model call reads (0700).
 func (l Layout) SecretsDir() string { return filepath.Join(l.Root, "secrets") }
@@ -71,6 +81,9 @@ type ModelEnv struct {
 	LookPath func(string) (string, error)
 	// Model defaults passed to a managed worker without the host environment.
 	Executable, AuthFile, ConfigFile string
+	// DataHome is the XDG data home the agent resolved (the worker has no
+	// host environment of its own); empty: derived like the agent does.
+	DataHome string
 }
 
 // SystemModelEnv is the process environment and the user's home.
@@ -97,12 +110,21 @@ func (e ModelEnv) xdg(variable, fallback string) string {
 	return filepath.Join(e.Home, fallback)
 }
 
+// OpenCodeDataHome is the XDG data home of the service account's OpenCode:
+// the directory that holds its opencode data directory.
+func (e ModelEnv) OpenCodeDataHome() string {
+	if e.DataHome != "" {
+		return e.DataHome
+	}
+	return e.xdg("XDG_DATA_HOME", filepath.Join(".local", "share"))
+}
+
 // OpenCodeAuthFile is the user's OpenCode credential store.
 func (e ModelEnv) OpenCodeAuthFile() string {
 	if e.AuthFile != "" {
 		return e.AuthFile
 	}
-	d := e.xdg("XDG_DATA_HOME", filepath.Join(".local", "share"))
+	d := e.OpenCodeDataHome()
 	if d == "" {
 		return ""
 	}
@@ -112,7 +134,7 @@ func (e ModelEnv) OpenCodeAuthFile() string {
 // OpenCodeStoreFile is OpenCode 2.x's database beside auth.json: 2.x keeps
 // the keys of `opencode auth login` there. CODEYE does not read it.
 func (e ModelEnv) OpenCodeStoreFile() string {
-	d := e.xdg("XDG_DATA_HOME", filepath.Join(".local", "share"))
+	d := e.OpenCodeDataHome()
 	if d == "" {
 		return ""
 	}
@@ -134,7 +156,7 @@ func (e ModelEnv) OpenCodeStoreNote() string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	return "a key stored by `opencode auth login` of OpenCode 2.x (in " + path + ") is not read by CODEYE: set the provider's environment variable and run codeye up, or write the model key file"
+	return "a key stored by `opencode auth login` of OpenCode 2.x (in " + path + ") is not read by CODEYE: set the provider's environment variable and run codeye up, write the model key file, or let OpenCode use its own login with agent.model.opencode_login (store)"
 }
 
 // ModelCredentialState is `codeye doctor --config`'s view of the model key:
@@ -142,9 +164,14 @@ func (e ModelEnv) OpenCodeStoreNote() string {
 // It never holds the key.
 type ModelCredentialState struct {
 	// State: found, not_needed (a provider without a key), missing,
-	// not_configured (no model, or the model does not resolve).
+	// not_configured (no model, or the model does not resolve), or
+	// opencode_login (OpenCode keeps the key and the calls share its login:
+	// CODEYE does not read it, so it cannot say whether one is stored or
+	// still valid).
 	State    string `json:"state"`
 	Provider string `json:"provider,omitempty"`
+	// Login (State opencode_login) is store or home.
+	Login string `json:"login,omitempty"`
 	// Source is a ModelSource* value (State found).
 	Source string `json:"source,omitempty"`
 	// Reason (State missing or not_configured): opencode_store_not_read
@@ -175,6 +202,8 @@ func ModelCredential(cfg *Config, layout Layout, env ModelEnv) ModelCredentialSt
 		return missing("")
 	case m == nil:
 		return ModelCredentialState{State: "not_configured", Reason: "model_not_configured"}
+	case m.Login != "":
+		return ModelCredentialState{State: "opencode_login", Provider: m.Provider(), Login: m.Login}
 	case m.Source == ModelSourceNone && m.Provider() == "opencode":
 		return ModelCredentialState{State: "not_needed", Provider: m.Provider()}
 	case m.Source == ModelSourceNone:
@@ -251,6 +280,13 @@ type ResolvedModel struct {
 	// Review is the review's comparison options (agent.model.investigation_split
 	// and the others; all off by default).
 	Review opencode.ReviewOptions
+	// Login is store or home when the calls use the service account's own
+	// OpenCode login (agent.model.opencode_login); "" is the managed mode.
+	// DataDir (store) and AccountHome (home) are the directories the calls
+	// share.
+	Login       string
+	DataDir     string
+	AccountHome string
 	// Source says where the credential comes from (ModelSource*).
 	Source string
 	// Notice explains a problem that will make model calls fail (for
@@ -273,7 +309,7 @@ func (m *ResolvedModel) Caller() opencode.Config {
 	return opencode.Config{Executable: m.OpenCode, Model: m.ID, RelayFile: m.RelayFile, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
 		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes,
 		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review,
-		CopyUnused: m.OpenCodeCopy.Unused}
+		CopyUnused: m.OpenCodeCopy.Unused, Login: m.Login, DataDir: m.DataDir, AccountHome: m.AccountHome}
 }
 
 // ResolveModel decides the local agent's model. It returns (nil, nil) when
@@ -313,8 +349,16 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	if m.TimeoutSeconds > 0 {
 		res.Timeout = time.Duration(m.TimeoutSeconds) * time.Second
 	}
+	if m.OpenCodeLogin == executor.LoginStore || m.OpenCodeLogin == executor.LoginHome {
+		if err := res.share(m, env); err != nil {
+			return nil, err
+		}
+	}
 	if m.ConfigFile != "" {
 		return resolveNativeModel(cfg, m, res, layout, env)
+	}
+	if res.Login != "" {
+		return resolveSharedModel(cfg, m, res, env)
 	}
 	provider, model, _ := strings.Cut(m.Name, "/")
 	if !strings.Contains(m.Name, "/") {
@@ -401,11 +445,74 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	return resolveModelExecutable(m, res, env)
 }
 
+// share resolves the directories the calls of a shared login use: the data
+// home of store (the setting, else the service account's own) and the home
+// of home. The calls check them again when they start.
+func (res *ResolvedModel) share(m *Model, env ModelEnv) error {
+	res.Login = m.OpenCodeLogin
+	dir := env.Home
+	if res.Login == executor.LoginStore {
+		dir = cmp.Or(m.OpenCodeDataDir, env.OpenCodeDataHome())
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("agent.model.opencode_login %s: %w", res.Login, ErrOpenCodeDataDir)
+	}
+	if why := executor.CheckShareDir(dir); why != "" {
+		return fmt.Errorf("agent.model.opencode_login %s: %w", res.Login, ErrOpenCodeDataDir)
+	}
+	if res.Login == executor.LoginStore {
+		res.DataDir = dir
+	} else {
+		res.AccountHome = dir
+	}
+	return nil
+}
+
+// resolveSharedModel is the model of a shared login without a configuration
+// file: the provider and model come from agent.model.name, else from the
+// default model of the service account's own OpenCode configuration.
+// OpenCode finds the key; nothing of CODEYE's key lookup applies.
+func resolveSharedModel(cfg *Config, m *Model, res *ResolvedModel, env ModelEnv) (*ResolvedModel, error) {
+	res.Source = ModelSourceOpenCodeLogin
+	if cfg.Offline {
+		// The endpoint would be the provider's public one; only a
+		// configuration file names an internal one.
+		return nil, opencode.ErrNativeEndpoint
+	}
+	name := m.Name
+	if name == "" || !strings.Contains(name, "/") {
+		configured, err := opencode.NativeDefaultModel(env.OpenCodeConfigFile())
+		if err != nil && name == "" {
+			return nil, errors.New("agent.model.name must be PROVIDER/MODEL: the service account's OpenCode configuration names no default model")
+		}
+		if name == "" {
+			name = configured
+		} else if provider, _, ok := strings.Cut(configured, "/"); ok {
+			name = provider + "/" + name
+		}
+	}
+	if !strings.Contains(name, "/") || !executor.ValidOpenCodeModel(name) || strings.HasPrefix(name, executor.GatewayProvider+"/") {
+		return nil, errors.New("agent.model.name must be PROVIDER/MODEL when OpenCode keeps the key")
+	}
+	res.ID = name
+	return resolveModelExecutable(m, res, env)
+}
+
 func resolveNativeModel(cfg *Config, m *Model, res *ResolvedModel, layout Layout, env ModelEnv) (*ResolvedModel, error) {
 	res.ConfigFile, res.CredentialFile, res.nativeHome = m.ConfigFile, m.CredentialFile, env.Home
 	res.Source = ModelSourceOpenCodeConfig
 	if res.CredentialFile != "" {
 		res.Source = ModelSourceConfig
+	}
+	if res.Login != "" {
+		// OpenCode keeps the key: the file names the endpoint and the model
+		// only, and nothing here looks for a key.
+		name, selected, err := opencode.NativeSelectionKeyless(res.ConfigFile, m.Name, cfg.Offline, env.Home)
+		if err != nil {
+			return nil, fmt.Errorf("agent.model.config_file: %w", err)
+		}
+		res.ID, res.NativeEndpoint, res.Source = name, selected.BaseURL, ModelSourceOpenCodeLogin
+		return resolveModelExecutable(m, res, env)
 	}
 	name, selected, err := opencode.NativeSelection(res.ConfigFile, m.Name, res.CredentialFile, cfg.Offline, env.Home)
 	provider, _, _ := strings.Cut(name, "/")
@@ -621,6 +728,10 @@ type modelProbe struct {
 // ProbeFingerprint identifies selected model inputs without storing credential values.
 func (m *ResolvedModel) ProbeFingerprint() string {
 	parts := []string{m.ID, m.OpenCode, m.CredentialFile, m.RelayFile}
+	if m.Login != "" {
+		// Another login (or another directory) is another credential.
+		parts = append(parts, "login="+m.Login, m.DataDir, m.AccountHome)
+	}
 	if st, err := os.Stat(m.CredentialFile); m.CredentialFile != "" && err == nil {
 		parts = append(parts, st.ModTime().UTC().Format(time.RFC3339Nano), fmt.Sprint(st.Size()))
 	}

@@ -110,6 +110,11 @@ type Spec struct {
 	// local model servers (docs/REVIEW.md#opencode-2x). False keeps the 1.x
 	// profile byte for byte.
 	OpenCodeServerGeneration bool `json:"-"`
+	// OpenCodeShare makes the call use the service account's own OpenCode
+	// login instead of the credential the managed profile carries
+	// (docs/REVIEW.md#opencode-로그인-방식). nil is the managed call: an
+	// isolated home and the key in the profile.
+	OpenCodeShare *OpenCodeShare `json:"-"`
 
 	// Stdin bytes; nil means the null device.
 	Stdin []byte `json:"-"`
