@@ -722,6 +722,16 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-1063 | 시작이 관리자가 저장한 토큰을 다루는 규칙(`cmd/codeye`의 `TestStartKeepsAdministratorSavedToken`, TLS로 감싼 가짜 GitHub API) | 설정이 토큰을 주지 않으면(출처 없음·빈 변수·없는 파일) 토큰이 남고 `GET /user`로 다시 확인해 계정을 새로 쓴다. 거부(401)되면 지운다. GitHub에 닿지 못하면 이전 계정과 `unchecked`로 남긴다. `token_env`가 준 토큰은 대신하고 그 토큰이 거부되면 이전 토큰이 돌아오지 않는다. `github.enabled: false`와 `git_hosts`에서 뺀 호스트는 지운다. 출력에 토큰이 없다 | REQ-042; NFR-006 |
 | TC-1064 | 호스트별 상태의 출처(`instance`의 `TestGitHubCredentialStatesOfConfiguredHosts`) | `git_hosts`의 모든 호스트가 상태를 갖고(출처가 없으면 `missing`·`no_token_source`), 관리자가 저장한 항목은 출처 `administrator`와 설정이 대신할 출처를 보이며, 설정이 준 항목은 관리자 것이 아니다. 상태에 토큰이 없고 `github.enabled: false`는 상태가 없다. 예시와 계약 검사(`scripts/validate_bundle.py`)는 `can_save`·`can_remove`·`config_source`의 일관성을 확인한다 | REQ-042 |
 | TC-1065 | 인증정보 파일의 변경(`github`의 `TestUpdatePlatformCredentials`) | 동시에 변경한 네 호스트가 하나도 사라지지 않고, 읽을 수 없는 파일은 고치지 않으며, `source` 필드가 없거나 모르는 읽기도 파일을 읽는다 | NFR-006 |
+| TC-1100 | 실행 파일 후보(`internal/instance`의 `TestOpenCodeCandidatesAreAFixedBoundedList`) | 설치 프로그램의 위치가 먼저이고 PATH 디렉터리가 순서대로 이어진다. 실행 권한이 없는 파일, 상대 경로 항목, 같은 파일의 다른 이름, 같은 디렉터리의 되풀이는 한 번도 더하지 않고 홈과 PATH가 없으면 빈 목록이며 8개에서 멈춘다 | REQ-026 |
+| TC-1101 | 판의 분류(`internal/instance`의 `TestDetectOpenCodeClassifiesVersions`) | 시험한 판은 `tested`, 읽은 다른 판은 `untested`, 답하지 않거나 시간 안에 끝나지 않은 후보는 `unknown`으로 남고 목록에서 빠지지 않는다. 한 후보의 멈춤이 전체 기한을 넘기지 않는다 | REQ-026 |
+| TC-1102 | 판 읽기의 안전(`internal/instance`의 `TestDetectOpenCodeReadsTheVersionInAFreshHome`, POSIX) | 후보는 `--version` 인자만으로 실행되고 빈 임시 홈·XDG 디렉터리와 자동 갱신 끔 환경을 받으며 서비스 계정의 홈은 보이지 않고, 그 계정의 `.config/opencode`·`.local/share/opencode`에 아무것도 쓰이지 않는다 | REQ-026, NFR-006 |
+| TC-1103 | 깨끗한 계정(`cmd/codeye`의 `TestManagedOpenCodeDetectsNothingOnAFreshAccount`) | 설정 파일도 OpenCode도 없는 계정의 찾기는 오류 없이 빈 `executables`·`models`와 `exists: false`·`store_found: false`이고 응답 모양이 고정이다 | REQ-026 |
+| TC-1104 | 찾은 것의 내용(`cmd/codeye`의 `TestManagedOpenCodeDetectsWhatTheAccountHas`, POSIX) | 설치 위치(`~/.opencode/bin/opencode`)와 PATH의 실행 파일이 판·지원 여부와 함께, 기본 설정 파일이 `~/` 경로와 모델 이름으로, 데이터 디렉터리가 있는지만으로 나온다. 응답에 키·주소·머리글·홈 경로·파일 내용이 없다. 홈 밖의 설정 파일은 이름만이고 경로가 없으며 읽지 못하는 파일은 `models_error: unreadable`이다 | REQ-026, NFR-006 |
+| TC-1105 | 한 번에 하나(`cmd/codeye`의 `TestManagedOpenCodeDetectionIsOneAtATime`) | 찾기가 돌고 있을 때 다른 찾기는 실행 파일을 실행하지 않고 `ErrOpenCodeBusy`다 | REQ-026 |
+| TC-1106 | 찾기 API(`httpapi`의 `TestAdminOpenCodeDetection`, `TestAdminOpenCodeDetectionNeedsManagedInstallation`, DB 필요) | 관리자만 받고(비관리자 403, 쿼리 문자열 400), 응답은 문서의 모양이며, 감사 행을 남기지 않고, `GET /setup` 등 다른 사용자의 응답에 서비스 머신의 경로·모델 이름이 없다. 실행 중이면 409, 내부 오류는 503, 웹이 관리하지 않는 설치는 409다 | REQ-026, NFR-006 |
+| TC-1107 | 화면: 찾은 항목(`web`의 `AdminView.test.tsx` "found on the service machine") | 찾은 실행 파일(판·지원 여부)·설정 파일(모델 수)·로그인이 목록으로 나오고 각 **사용**이 해당 칸만 채운다(설정 파일은 비어 있는 모델에 파일의 기본 모델을 함께). 저장 요청은 관리자가 저장을 누를 때만 가고 손으로 입력한 경로도 그대로 저장된다. 홈 밖 설정 파일에는 버튼이 없다 | REQ-026 |
+| TC-1108 | 화면: 찾지 못함·실패·읽기 전용(`AdminView.test.tsx`) | 아무것도 없으면 한 줄과 도움말 링크 하나가 나오고, 찾기가 실패하면 아무것도 보이지 않으며, 수정할 수 없는 설치는 찾기를 요청하지 않는다. **다시 찾기**가 다시 요청한다 | REQ-026 |
+| TC-1109 | 계약 문서(`scripts/validate_bundle.py`: `api/openapi.yaml`의 `OpenCodeDetection`·`adminDetectOpenCode`, `docs/API.md`의 경로 표), 빌드(`GOOS=windows`·`darwin`) | 경로와 schema가 API 문서·구현의 경로와 맞는다. 이 항목은 보조 검증이고 TC-1100~1108의 대체가 아니다 | REQ-026 |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
@@ -1054,7 +1064,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
-| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994 |
+| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109 |
 | REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
