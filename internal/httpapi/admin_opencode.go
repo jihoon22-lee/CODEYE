@@ -86,6 +86,49 @@ type OpenCodeConnection interface {
 	Status() (OpenCodeSettings, error)
 	Save(OpenCodeFields) (OpenCodeSettings, error)
 	Probe(context.Context) (OpenCodeSettings, error)
+	// Detect looks for what the service account has on this machine; it
+	// changes nothing. ErrOpenCodeBusy when another detection is running.
+	Detect(context.Context) (OpenCodeDetection, error)
+}
+
+// OpenCodeDetection is what the service found on its own machine for the
+// OpenCode connection (GET /admin/opencode/detected). Nothing in it is applied.
+// It holds paths of the service machine and goes to administrators only.
+type OpenCodeDetection struct {
+	// Executables are the OpenCode executables of the service account's
+	// installer location and PATH, at most eight.
+	Executables []DetectedExecutable `json:"executables"`
+	ConfigFile  DetectedConfigFile   `json:"config_file"`
+	Login       DetectedLogin        `json:"login"`
+}
+
+// DetectedExecutable is one executable found. Path is the form the
+// executable field takes ("~/..." below the service account's home, else
+// absolute). Version is "" when --version did not answer; Support is
+// tested, untested or unknown.
+type DetectedExecutable struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Support string `json:"support"`
+}
+
+// DetectedConfigFile is the service account's default OpenCode configuration
+// file. Name is its base name; Path is the form the config_file field takes
+// and is "" when the file lies outside the service account's home (it is then
+// named by Name alone). Models are names only, as in OpenCodeSettings.
+type DetectedConfigFile struct {
+	Exists          bool                       `json:"exists"`
+	Name            string                     `json:"name,omitempty"`
+	Path            string                     `json:"path,omitempty"`
+	Models          []opencode.RegisteredModel `json:"models"`
+	ModelsTruncated bool                       `json:"models_truncated"`
+	ModelsError     string                     `json:"models_error,omitempty"`
+}
+
+// DetectedLogin says whether the service account's OpenCode data directory
+// (where a stored login lives) exists. Only its existence is looked at.
+type DetectedLogin struct {
+	StoreFound bool `json:"store_found"`
 }
 
 var ErrOpenCodeValidation = errors.New("invalid OpenCode connection")
@@ -191,6 +234,25 @@ func (s *Server) adminProbeOpenCode(q *request) {
 	_ = http.NewResponseController(q.w).SetWriteDeadline(time.Now().Add(opencode.MaxTimeout + time.Minute))
 	settings, err := s.inst.OpenCode.Probe(q.r.Context())
 	s.writeOpenCode(q, settings, err)
+}
+
+func (s *Server) adminDetectOpenCode(q *request) {
+	if !onlyQuery(q) {
+		return
+	}
+	if s.inst == nil || s.inst.OpenCode == nil {
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "OpenCode settings are managed on the service machine", false)
+		return
+	}
+	detection, err := s.inst.OpenCode.Detect(q.r.Context())
+	switch {
+	case err == nil:
+		writeJSON(q.w, http.StatusOK, detection)
+	case errors.Is(err, ErrOpenCodeBusy):
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "another OpenCode detection is in progress", true)
+	default:
+		writeError(q.w, q.r, http.StatusServiceUnavailable, "UNAVAILABLE", "cannot look for OpenCode on the service machine", true)
+	}
 }
 
 func (s *Server) allowOpenCodeChange(q *request, operation string) bool {

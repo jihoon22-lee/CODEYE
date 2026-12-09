@@ -305,6 +305,16 @@ export type OpenCodeSettings = OpenCodeSettingsInput & {
   /** The role setting and the rule it breaks when reason is model_settings_invalid. */
   settings_error?: string;
 };
+/** What the service found for the OpenCode connection on its own machine (admin only); nothing in it is applied. */
+export type DetectedSupport = 'tested' | 'untested' | 'unknown';
+export type OpenCodeDetection = {
+  /** path is the form the executable field takes; version is '' when --version did not answer. */
+  executables: { path: string; version: string; support: DetectedSupport }[];
+  /** path is the form the config_file field takes, '' when the file lies outside the service account's home. */
+  config_file: { exists: boolean; name: string; path: string; models: RegisteredModel[]; models_truncated: boolean; models_error: string };
+  /** The service account's OpenCode data directory (a stored login) exists. */
+  login: { store_found: boolean };
+};
 export type AddSourceRootBody = { path: string; label?: string; everyone?: boolean };
 
 // ---- schedules (members list; managers create and delete) ----
@@ -494,6 +504,8 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'GET', path: '/api/v1/admin/opencode', signal }, parseOpenCodeSettings),
     putOpenCodeSettings: (body: OpenCodeSettingsInput) =>
       json({ method: 'PUT', path: '/api/v1/admin/opencode', body }, parseOpenCodeSettings),
+    getOpenCodeDetection: (signal?: AbortSignal) =>
+      json({ method: 'GET', path: '/api/v1/admin/opencode/detected', signal }, parseOpenCodeDetection),
     probeOpenCodeSettings: () =>
       json({ method: 'POST', path: '/api/v1/admin/opencode/probe' }, parseOpenCodeSettings),
     listAudit: (filter: AuditFilter, cursor: string | null, signal?: AbortSignal) =>
@@ -776,6 +788,20 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
     models_source: o.models_source === 'config_file' || o.models_source === 'default_config' ? o.models_source : 'none',
     models_file: typeof o.models_file === 'string' ? o.models_file : '', models_error: typeof o.models_error === 'string' ? o.models_error : '', models_truncated: o.models_truncated === true,
     ...(typeof o.settings_error === 'string' && o.settings_error ? { settings_error: o.settings_error } : {}) };
+}
+function parseOpenCodeDetection(v: unknown): OpenCodeDetection {
+  const o = rec(v);
+  const cf = rec(o.config_file);
+  const support = (x: unknown): DetectedSupport => x === 'tested' || x === 'untested' ? x : 'unknown';
+  return {
+    executables: Array.isArray(o.executables) ? o.executables.map(e => { const r = rec(e);
+      return { path: str(r.path), version: typeof r.version === 'string' ? r.version : '', support: support(r.support) }; }) : [],
+    config_file: { exists: cf.exists === true, name: typeof cf.name === 'string' ? cf.name : '', path: typeof cf.path === 'string' ? cf.path : '',
+      models: Array.isArray(cf.models) ? cf.models.map(m => { const r = rec(m);
+        return { id: str(r.id), name: str(r.name), provider: str(r.provider), default: bool(r.default) }; }) : [],
+      models_truncated: cf.models_truncated === true, models_error: typeof cf.models_error === 'string' ? cf.models_error : '' },
+    login: { store_found: rec(o.login).store_found === true },
+  };
 }
 const ADDRESS_KINDS: readonly ServiceAddressKind[] = ['configured', 'this_machine', 'name', 'lan', 'vpn'];
 function parseServiceAddress(v: unknown): ServiceAddress {

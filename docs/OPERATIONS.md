@@ -280,6 +280,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다.
   - 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다).
   - `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다.
+  - `GET /admin/opencode/detected`는 서비스 계정이 가진 것을 찾아 보인다: 설치 프로그램의 위치와 서비스 프로세스 PATH의 `opencode` 실행 파일(고정된 목록, 재귀 탐색 없음, 앞의 64개 디렉터리만, 최대 8개)을 `--version`으로 읽고(OpenCode 복사본을 만들 때와 같은 방식: 빈 임시 홈과 XDG 디렉터리, 자동 갱신 끔, 제한시간 10초, 끝난 뒤 프로세스 그룹 정리), 기본 설정 파일과 그 등록 모델, OpenCode 데이터 디렉터리가 있는지를 알린다. 서비스 계정의 OpenCode 홈·설정·로그인을 읽거나 쓰지 않고 아무것도 적용하지 않는다([A134](DECISIONS.md)). `codeye doctor`와 시작 출력에는 이 찾기를 더하지 않았다(실행 파일을 못 찾으면 시작 출력이 같은 두 위치를 들어 알린다).
   - 워커는 시작할 때 그 파일을 정하고 관리 화면은 요청마다 다시 읽으므로, 이 파일을 새로 두거나 바꾼 뒤에는 서비스를 다시 시작(`codeye stop`, `codeye up`)해야 돌고 있는 워커가 본다.
   - 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다.
   - 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).

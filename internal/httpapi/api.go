@@ -158,6 +158,7 @@ func (s *Server) apiRoutes() []route {
 		r("PATCH", "admin/runtime-paths", "admin.runtime_paths.update", true, true, (*Server).adminRuntimePaths).admins().audits(postgres.AuditServiceSettingsSet),
 		r("GET", "admin/opencode", "admin.opencode.get", true, false, (*Server).adminGetOpenCode).admins(),
 		r("PUT", "admin/opencode", "admin.opencode.put", true, true, (*Server).adminPutOpenCode).admins().audits(postgres.AuditServiceSettingsSet),
+		r("GET", "admin/opencode/detected", "admin.opencode.detected", true, false, (*Server).adminDetectOpenCode).admins(),
 		r("POST", "admin/opencode/probe", "admin.opencode.probe", true, false, (*Server).adminProbeOpenCode).admins().audits(postgres.AuditServiceSettingsSet),
 		r("GET", "admin/settings", "admin.settings.get", true, false, (*Server).adminGetSettings).admins(),
 		r("PUT", "admin/settings", "admin.settings.put", true, true, (*Server).adminPutSettings).admins().audits(postgres.AuditServiceSettingsSet),

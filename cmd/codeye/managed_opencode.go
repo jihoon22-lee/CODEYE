@@ -21,6 +21,9 @@ type managedOpenCode struct {
 	offline  bool
 	caBundle string
 	mutating sync.Mutex
+	// detecting keeps one detection at a time: each runs the found
+	// executables.
+	detecting sync.Mutex
 }
 
 func newManagedOpenCode(path, stateDir string, offline bool, caBundle string) *managedOpenCode {
@@ -114,14 +117,8 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 		// shown in a form that can be pasted back (~/...); a file elsewhere
 		// is shown by its base name alone, never an absolute path.
 		view.ModelsFile = filepath.Base(path)
-		if env.Home != "" {
-			// Compared on cleaned paths so a home written with a trailing
-			// separator still contains its files.
-			rel, err := filepath.Rel(filepath.Clean(env.Home), filepath.Clean(path))
-			if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				// Slashes on every system: the form the settings accept back.
-				view.ModelsFile = "~/" + filepath.ToSlash(rel)
-			}
+		if rel, ok := homeRelative(env.Home, path); ok {
+			view.ModelsFile = rel
 		}
 	}
 	models, truncated, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))
@@ -130,6 +127,20 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 		return
 	}
 	view.Models, view.ModelsTruncated = models, truncated
+}
+
+// homeRelative is path as "~/..." (slashes on every system, the form the
+// settings accept back) when it lies below home. It compares cleaned paths, so
+// a home written with a trailing separator still contains its files.
+func homeRelative(home, path string) (string, bool) {
+	if home == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(filepath.Clean(home), filepath.Clean(path))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return "~/" + filepath.ToSlash(rel), true
 }
 
 func servicePathOrSelf(path, home string) string {
@@ -263,4 +274,45 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 		return httpapi.OpenCodeSettings{}, err
 	}
 	return c.Get()
+}
+
+// Detect is what the service account has on this machine for the connection:
+// OpenCode executables with their release, the default configuration file
+// with its registered models, and whether OpenCode's data directory (a stored
+// login) exists. It reads and applies nothing.
+func (c *managedOpenCode) Detect(ctx context.Context) (httpapi.OpenCodeDetection, error) {
+	if !c.detecting.TryLock() {
+		return httpapi.OpenCodeDetection{}, httpapi.ErrOpenCodeBusy
+	}
+	defer c.detecting.Unlock()
+	env := instanceModelEnv()
+	out := httpapi.OpenCodeDetection{Executables: []httpapi.DetectedExecutable{}, ConfigFile: httpapi.DetectedConfigFile{Models: []opencode.RegisteredModel{}}}
+	for _, f := range instance.FindOpenCode(ctx, env) {
+		path := f.Path
+		if rel, ok := homeRelative(env.Home, path); ok {
+			path = rel
+		}
+		out.Executables = append(out.Executables, httpapi.DetectedExecutable{Path: path, Version: f.Version, Support: f.Support})
+	}
+	// The listing of registered models of the default file, as the settings
+	// screen reads it while no file is selected.
+	var view httpapi.OpenCodeSettings
+	registeredModels(&view, env)
+	if view.ModelsSource == httpapi.ModelsSourceDefaultConfig {
+		cf := &out.ConfigFile
+		cf.Exists, cf.ModelsTruncated, cf.ModelsError = true, view.ModelsTruncated, view.ModelsError
+		cf.Name = view.ModelsFile[strings.LastIndex(view.ModelsFile, "/")+1:]
+		if strings.HasPrefix(view.ModelsFile, "~/") {
+			cf.Path = view.ModelsFile
+		}
+		if view.Models != nil {
+			cf.Models = view.Models
+		}
+	}
+	if dir := env.OpenCodeDataHome(); dir != "" {
+		if st, err := os.Stat(filepath.Join(dir, "opencode")); err == nil && st.IsDir() {
+			out.Login.StoreFound = true
+		}
+	}
+	return out, nil
 }

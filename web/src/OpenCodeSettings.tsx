@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useId, useState, type FormEvent } from 'react';
 import { LoadError, Skeleton } from './LoadState';
-import { ApiError, type Api, type OpenCodeLogin, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
+import { ApiError, type Api, type OpenCodeLogin, type OpenCodeDetection, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 
 const t = ko.accounts.admin.opencode;
 const fields = ['executable', 'config_file', 'credential_file', 'model'] as const;
+/** The one help link of this screen: the guide's section on connecting OpenCode. */
+const HELP_URL = 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md#관리자-화면에서-연결하기';
 const logins: OpenCodeLogin[] = ['managed', 'store', 'home'];
 
 function formValues(settings: Settings): OpenCodeSettingsInput {
@@ -22,6 +24,25 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   const [error, setError] = useState<ErrorText | null>(null);
   const [saved, setSaved] = useState(false);
   const [loads, setLoads] = useState(0);
+  // What the service found on its machine; a failed or absent reading shows nothing.
+  const [found, setFound] = useState<OpenCodeDetection | null>(null);
+  const [finds, setFinds] = useState(0);
+  const [finding, setFinding] = useState(false);
+  const editableSettings = settings?.editable === true;
+
+  useEffect(() => {
+    if (!editableSettings) return;
+    const abort = new AbortController();
+    setFinding(true);
+    api.getOpenCodeDetection(abort.signal).then(result => {
+      if (!abort.signal.aborted) setFound(result);
+    }, () => {
+      if (!abort.signal.aborted) setFound(null);
+    }).finally(() => {
+      if (!abort.signal.aborted) setFinding(false);
+    });
+    return () => abort.abort();
+  }, [api, editableSettings, finds]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -105,6 +126,35 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     setError(null);
     setSaved(false);
   }
+  const ft = t.found;
+  // Using a found item fills its field only; saving stays the administrator's action.
+  function useFound(patch: Partial<OpenCodeSettingsInput>) {
+    if (!draft) return;
+    setDraft({ ...draft, ...patch });
+    setError(null);
+    setSaved(false);
+  }
+  const foundItem = (key: string, kind: string, what: string, note: string | null, inUse: boolean, onUse: (() => void) | null) =>
+    <li key={key}><span className="small">{kind}</span>{what && <>{' '}<code className="model-name">{what}</code></>}{note && <span className="small"> · {note}</span>}{' '}
+      {inUse ? <span className="small">{ft.inUse}</span>
+        : onUse && <button type="button" disabled={busy !== null} aria-label={`${ft.use}: ${what || kind}`} onClick={onUse}>{ft.use}</button>}</li>;
+  const foundRows = found ? [
+    ...found.executables.map(e => foundItem(`exe-${e.path}`, ft.executable, e.path,
+      [e.version ? ft.version(e.version) : null, ft.support[e.support]].filter(Boolean).join(' · '),
+      draft.executable.trim() === e.path, () => useFound({ executable: e.path }))),
+    ...(found.config_file.exists ? [foundItem('config', ft.configFile, found.config_file.path || found.config_file.name,
+      found.config_file.models_error ? ft.unreadable : found.config_file.path ? ft.models(found.config_file.models.length) : ft.outsideHome,
+      found.config_file.path !== '' && draft.config_file.trim() === found.config_file.path,
+      found.config_file.path ? () => useFound({ config_file: found.config_file.path,
+        ...(draft.model.trim() === '' && found.config_file.models.some(m => m.default) ? { model: found.config_file.models.find(m => m.default)!.id } : {}) }) : null)] : []),
+    ...(found.login.store_found ? [foundItem('login', ft.login, '', null, draft.opencode_login !== 'managed',
+      () => useFound({ opencode_login: 'store', opencode_data_dir: '' }))] : []),
+  ] : [];
+  const foundList = !editable || !found ? null : <div className="opencode-found">
+    {foundRows.length > 0 ? <ul aria-label={ft.label}>{foundRows}</ul>
+      : <p className="small">{ft.none} <a href={HELP_URL} target="_blank" rel="noreferrer noopener">{ft.help}</a></p>}
+    <button type="button" disabled={finding || busy !== null} onClick={() => setFinds(n => n + 1)}>{finding ? ft.refreshing : ft.refresh}</button>
+  </div>;
   const picked = settings.models.some(m => m.id === draft.model.trim()) ? draft.model.trim() : '';
   const hasList = !settings.models_error && settings.models.length > 0;
   const modelList = <div className="field">
@@ -135,6 +185,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       {settings.settings_error && <p className="small"><code>{settings.settings_error}</code></p>}
     </div>
     {!editable && <p className="notice">{t.readOnly}</p>}
+    {foundList}
     <form className="opencode-form" onSubmit={submit} aria-describedby={`${id}-defaults`}>
       <p id={`${id}-defaults`} className="small">{t.defaults} {t.defaultsEmpty}</p>
       {fields.map(field => <Fragment key={field}>{field === 'model' && modelList}<div className="field">

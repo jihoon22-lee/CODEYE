@@ -1984,6 +1984,23 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OpenCodeSettings'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/admin/opencode/detected:
+    get:
+      operationId: adminDetectOpenCode
+      x-codeye-status: implemented
+      description: >-
+        서비스 계정이 이 머신에서 쓸 수 있는 OpenCode 실행 파일(설치 프로그램의 `~/.opencode/bin/opencode`와 서비스 프로세스 PATH의
+        디렉터리, 최대 8개)과 그 버전, 기본 OpenCode 설정 파일(`~/.config/opencode/opencode.json`, 없으면 `.jsonc`)과 등록한 모델의
+        이름, OpenCode 데이터 디렉터리(저장된 로그인)가 있는지를 알려 준다. 읽기만 하고 아무것도 적용하거나 저장하지 않으며 감사 기록을
+        남기지 않는다. 버전은 OpenCode 복사본과 같은 방식(빈 임시 홈, 자동 갱신 끔, 제한시간)으로 `--version`만 실행해 읽는다. 서비스
+        머신의 경로를 담으므로 관리자만 받는다. 웹이 OpenCode를 관리하지 않는 설치는 409다.
+      responses:
+        '200':
+          description: 찾은 항목
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenCodeDetection'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/opencode/probe:
     post:
       operationId: adminProbeOpenCode
@@ -3613,6 +3630,51 @@ components:
             read_lines: {type: integer, minimum: 1, maximum: 1000}
             read_bytes: {type: integer, minimum: 256, maximum: 40960}
             grace: {type: integer, minimum: 1, maximum: 10}
+    OpenCodeDetection:
+      type: object
+      additionalProperties: false
+      required: [executables, config_file, login]
+      properties:
+        executables:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, version, support]
+            properties:
+              path: {type: string, description: '실행 파일 칸에 그대로 넣는 값. 서비스 계정 홈 아래면 ~/로 줄이고 그 밖은 절대 경로'}
+              version: {type: string, description: '`--version`이 답한 판(예 2.4.5). 답하지 못하면 빈 문자열'}
+              support: {enum: [tested, untested, unknown], description: 'tested: CODEYE가 시험한 판, untested: 읽었으나 시험하지 않은 판(호출에 opencode_version_untested 한계가 붙는다), unknown: 판을 읽지 못함'}
+        config_file:
+          type: object
+          additionalProperties: false
+          required: [exists, models, models_truncated]
+          properties:
+            exists: {type: boolean, description: 서비스 계정의 기본 OpenCode 설정 파일이 있다}
+            name: {type: string, description: '파일 이름(exists일 때)'}
+            path: {type: string, description: '설정 파일 칸에 넣는 값(~/로 줄인 경로). 서비스 계정 홈 밖의 파일이면 경로를 싣지 않고 생략'}
+            models:
+              type: array
+              maxItems: 500
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, name, provider, default]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  provider: {type: string}
+                  default: {type: boolean}
+              description: 'GET /admin/opencode의 models와 같은 목록(이름만, 키·주소·머리글·파일 내용 없음)'
+            models_truncated: {type: boolean}
+            models_error: {enum: [unreadable], description: '파일이 있는데 JSON·JSONC OpenCode 설정으로 읽지 못함. 없으면 생략'}
+        login:
+          type: object
+          additionalProperties: false
+          required: [store_found]
+          properties:
+            store_found: {type: boolean, description: '서비스 계정의 OpenCode 데이터 디렉터리가 있다(`store`·`home` 로그인이 쓰는 곳). 있는지만 보고 내용은 읽지 않는다'}
     ServiceSettings:
       type: object
       additionalProperties: false

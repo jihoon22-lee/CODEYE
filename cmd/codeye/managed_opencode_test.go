@@ -6,6 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
@@ -202,5 +205,127 @@ func TestManagedOpenCodeListsRegisteredModels(t *testing.T) {
 	registeredModels(&listing, instance.ModelEnv{Home: home})
 	if listing.ModelsSource != httpapi.ModelsSourceConfigFile || listing.ModelsError != "unreadable" || len(listing.Models) != 0 {
 		t.Fatalf("an unreadable file: %#v", listing)
+	}
+}
+
+// Detection on a fresh account with no settings and nothing installed finds
+// nothing and says so with empty lists, not errors.
+func TestManagedOpenCodeDetectsNothingOnAFreshAccount(t *testing.T) {
+	home := t.TempDir()
+	previousEnv := instanceModelEnv
+	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{Home: home} }
+	t.Cleanup(func() { instanceModelEnv = previousEnv })
+	connection := newManagedOpenCode(filepath.Join(home, "no-settings.json"), filepath.Join(home, "state"), true, "")
+	found, err := connection.Detect(t.Context())
+	if err != nil || found.Executables == nil || len(found.Executables) != 0 || found.ConfigFile.Exists || found.ConfigFile.Models == nil ||
+		len(found.ConfigFile.Models) != 0 || found.ConfigFile.Path != "" || found.Login.StoreFound {
+		t.Fatalf("a fresh account: %+v, %v", found, err)
+	}
+	raw, _ := json.Marshal(found)
+	if string(raw) != `{"executables":[],"config_file":{"exists":false,"models":[],"models_truncated":false},"login":{"store_found":false}}` {
+		t.Fatalf("shape: %s", raw)
+	}
+}
+
+// Detection lists the installer's executable and the PATH ones with their
+// release, the default configuration file with the registered models by name
+// only, and whether OpenCode's data directory exists (not what is in it). A
+// configuration file outside the account's home is named but has no path to
+// paste, and an unreadable one is reported as such.
+func TestManagedOpenCodeDetectsWhatTheAccountHas(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in executables are POSIX shell scripts")
+	}
+	home := t.TempDir()
+	onPath := t.TempDir()
+	fake := func(dir, version string) string {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "opencode")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\necho '"+version+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	fake(filepath.Join(home, ".opencode", "bin"), "opencode v2.4.5")
+	pathExe := fake(onPath, "9.9.9")
+	write := func(path, contents string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := "fixture-" + "key-0000000000"
+	write(filepath.Join(home, ".config", "opencode", "opencode.json"), `{"model":"local/Local LLM","provider":{"local":{"name":"Local","npm":"@ai-sdk/openai-compatible",
+	  "options":{"baseURL":"http://127.0.0.1:9000/v1","apiKey":"`+secret+`","headers":{"X-Token":"`+secret+`"}},"models":{"Local LLM":{},"Other":{}}}}}`)
+	write(filepath.Join(home, ".local", "share", "opencode", "opencode.db"), secret)
+	env := instance.ModelEnv{Home: home, Getenv: func(k string) string {
+		if k == "PATH" {
+			return onPath
+		}
+		return ""
+	}}
+	previousEnv := instanceModelEnv
+	instanceModelEnv = func() instance.ModelEnv { return env }
+	t.Cleanup(func() { instanceModelEnv = previousEnv })
+	connection := newManagedOpenCode(filepath.Join(home, "no-settings.json"), filepath.Join(home, "state"), true, "")
+
+	found, err := connection.Detect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantExe := []httpapi.DetectedExecutable{{Path: "~/.opencode/bin/opencode", Version: "2.4.5", Support: "tested"}, {Path: pathExe, Version: "9.9.9", Support: "untested"}}
+	if !reflect.DeepEqual(found.Executables, wantExe) {
+		t.Fatalf("executables %+v, want %+v", found.Executables, wantExe)
+	}
+	cf := found.ConfigFile
+	if !cf.Exists || cf.Name != "opencode.json" || cf.Path != "~/.config/opencode/opencode.json" || len(cf.Models) != 2 || cf.Models[0].ID != "local/Local LLM" ||
+		!cf.Models[0].Default || cf.ModelsError != "" || !found.Login.StoreFound {
+		t.Fatalf("configuration or login: %+v", found)
+	}
+	raw, _ := json.Marshal(found)
+	for _, leaked := range []string{secret, "127.0.0.1", "X-Token", "baseURL", home} {
+		if bytes.Contains(raw, []byte(leaked)) {
+			t.Fatalf("the detection holds %q: %s", leaked, raw)
+		}
+	}
+
+	// A configuration file outside the home is named only.
+	elsewhere := t.TempDir()
+	write(filepath.Join(elsewhere, "opencode", "opencode.json"), `{"provider":{"own":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:9002/v1"},"models":{"alias":{}}}}}`)
+	env.ConfigFile = filepath.Join(elsewhere, "opencode", "opencode.json")
+	found, _ = connection.Detect(t.Context())
+	if cf := found.ConfigFile; !cf.Exists || cf.Name != "opencode.json" || cf.Path != "" || len(cf.Models) != 1 || strings.Contains(string(mustJSON(t, found)), elsewhere) {
+		t.Fatalf("a configuration outside the home: %+v", found.ConfigFile)
+	}
+	// An unreadable file exists, lists no model and says why.
+	write(env.ConfigFile, `{not json`)
+	found, _ = connection.Detect(t.Context())
+	if cf := found.ConfigFile; !cf.Exists || cf.ModelsError != "unreadable" || len(cf.Models) != 0 || cf.Models == nil {
+		t.Fatalf("an unreadable configuration: %+v", cf)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// One detection runs at a time: a second request while one runs is busy.
+func TestManagedOpenCodeDetectionIsOneAtATime(t *testing.T) {
+	connection := newManagedOpenCode(filepath.Join(t.TempDir(), "x.json"), t.TempDir(), true, "")
+	connection.detecting.Lock()
+	defer connection.detecting.Unlock()
+	if _, err := connection.Detect(t.Context()); !errors.Is(err, httpapi.ErrOpenCodeBusy) {
+		t.Fatalf("a second detection: %v", err)
 	}
 }

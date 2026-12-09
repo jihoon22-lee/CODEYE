@@ -20,6 +20,9 @@ type testOpenCodeConnection struct {
 	settings OpenCodeSettings
 	// listings counts the Get calls (which list models); statuses the Status calls.
 	listings, statuses int
+	// detections counts the Detect calls; detectErr is what they answer.
+	detections int
+	detectErr  error
 }
 
 func (m *testOpenCodeConnection) Status() (OpenCodeSettings, error) {
@@ -63,6 +66,24 @@ func (m *testOpenCodeConnection) Probe(ctx context.Context) (OpenCodeSettings, e
 	view := m.settings
 	view.Reason = "model_auth_failed"
 	return view, nil
+}
+
+func (m *testOpenCodeConnection) Detect(ctx context.Context) (OpenCodeDetection, error) {
+	if err := ctx.Err(); err != nil {
+		return OpenCodeDetection{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.detections++
+	if m.detectErr != nil {
+		return OpenCodeDetection{}, m.detectErr
+	}
+	return OpenCodeDetection{
+		Executables: []DetectedExecutable{{Path: "~/.opencode/bin/opencode", Version: "2.4.5", Support: "tested"}},
+		ConfigFile: DetectedConfigFile{Exists: true, Name: "opencode.json", Path: "~/.config/opencode/opencode.json",
+			Models: []opencode.RegisteredModel{{ID: "local/Local LLM", Name: "Local LLM", Provider: "Local", Default: true}}},
+		Login: DetectedLogin{StoreFound: true},
+	}, nil
 }
 
 func TestAdminOpenCodeConnection(t *testing.T) {
@@ -219,4 +240,71 @@ func TestAdminOpenCodeLoginFields(t *testing.T) {
 	if reset.body["opencode_login"] != "managed" || reset.body["opencode_data_dir"] != "" {
 		t.Fatalf("%s", reset.raw)
 	}
+}
+
+// The detection is for administrators only, reads and changes nothing (no
+// audit row, no saved setting), and is answered in the documented shape. A
+// busy detection and an installation the web does not manage are conflicts.
+func TestAdminOpenCodeDetection(t *testing.T) {
+	const path = "/api/v1/admin/opencode/detected"
+	e := newEnv(t)
+	conn := &testOpenCodeConnection{}
+	e.inst = &Instance{StateDir: filepath.Join(t.TempDir(), "state"), OpenCode: conn}
+	e.start(t.TempDir())
+	admin := e.login(e.newAdminAccount("detect-admin"))
+	member := e.newUser()
+	e.do("GET", path, nil, member.o()).want(t, 403, "FORBIDDEN")
+	e.do("GET", path+"?x=1", nil, admin.o()).want(t, 400, "INVALID_REQUEST")
+	if conn.detections != 0 {
+		t.Fatalf("a refused request ran the detection %d times", conn.detections)
+	}
+	got := e.do("GET", path, nil, admin.o()).want(t, 200, "")
+	if conn.detections != 1 {
+		t.Fatalf("detections: %d", conn.detections)
+	}
+	var shape struct {
+		Executables []map[string]any `json:"executables"`
+		ConfigFile  map[string]any   `json:"config_file"`
+		Login       map[string]any   `json:"login"`
+	}
+	if err := json.Unmarshal(got.raw, &shape); err != nil || len(got.body) != 3 {
+		t.Fatalf("shape: %s", got.raw)
+	}
+	if len(shape.Executables) != 1 || len(shape.Executables[0]) != 3 || shape.Executables[0]["path"] != "~/.opencode/bin/opencode" ||
+		shape.Executables[0]["version"] != "2.4.5" || shape.Executables[0]["support"] != "tested" {
+		t.Fatalf("executables: %s", got.raw)
+	}
+	if shape.ConfigFile["exists"] != true || shape.ConfigFile["path"] != "~/.config/opencode/opencode.json" || shape.ConfigFile["name"] != "opencode.json" ||
+		shape.ConfigFile["models_truncated"] != false || shape.Login["store_found"] != true {
+		t.Fatalf("configuration or login: %s", got.raw)
+	}
+	if models, _ := shape.ConfigFile["models"].([]any); len(models) != 1 || len(models[0].(map[string]any)) != 4 {
+		t.Fatalf("models: %s", got.raw)
+	}
+	// Reading changes nothing: no settings audit row for the detection.
+	var rows int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_events WHERE target_type='service' AND target_id='opencode'`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("audit rows after detection: %d, %v", rows, err)
+	}
+	// What the service machine holds is not in what other users read.
+	setup := e.do("GET", "/api/v1/setup", nil, member.o()).want(t, 200, "")
+	for _, leaked := range []string{".opencode", "opencode.json", "Local LLM"} {
+		if strings.Contains(string(setup.raw), leaked) {
+			t.Fatalf("setup holds %q: %s", leaked, setup.raw)
+		}
+	}
+	conn.detectErr = ErrOpenCodeBusy
+	e.do("GET", path, nil, admin.o()).want(t, 409, "CONFLICT")
+	conn.detectErr = errors.New("boom")
+	e.do("GET", path, nil, admin.o()).want(t, 503, "UNAVAILABLE")
+}
+
+// An installation whose OpenCode connection is not managed by the web has
+// nothing to detect for.
+func TestAdminOpenCodeDetectionNeedsManagedInstallation(t *testing.T) {
+	e := newEnv(t)
+	e.inst = &Instance{StateDir: filepath.Join(t.TempDir(), "state")}
+	e.start(t.TempDir())
+	admin := e.login(e.newAdminAccount("detect-static"))
+	e.do("GET", "/api/v1/admin/opencode/detected", nil, admin.o()).want(t, 409, "CONFLICT")
 }
