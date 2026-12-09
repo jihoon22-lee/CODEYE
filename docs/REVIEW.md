@@ -24,7 +24,7 @@
 
 | `pack.yaml` id·version | 기록 schema | 역할 |
 |---|---|---|
-| `review` 2.14.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
+| `review` 2.15.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
 
 - 지침 개정은 이 지침 하나에 한다. 개정의 검증 절차는 [평가](EVALUATION.md)에 있다.
 - 보고서는 Go가 만들므로 종합·보고 역할에 모델을 호출하지 않는다.
@@ -37,6 +37,9 @@
   - 2.13.0은 `change.md`를 더한 판이다.
   - 2.14.0은 비교 후보 스위치를 켠 요청에만 쓰는 여덟 파일을 더한 판이다([조사 분리와 보충 후보](#조사-분리와-보충-후보)).
     - 스위치를 끈 요청은 그 파일을 고르지 않는다.
+  - 2.15.0은 공통 지침, 역할 지침, 조사 분리 세 파일, 직접 읽기·변경 지침을 같은 세 제목(`## 단계의 작동`, `## 집중할 일`, `## 결과 내기`)으로 다시 쓴 판이다([A133](DECISIONS.md)).
+    - 결과 내기는 그 단계의 검사가 쓰는 거부 코드를 이름으로 적고, JSON 골격은 Go 계약 문장에만 둔다.
+    - 영역 지침과 보충 지침 다섯(`repository-map.md` 등)은 단계가 아니어서 그 구조를 따르지 않는다.
 - 한 역할의 지침 텍스트는 공통, 역할, 영역, 고른 언어 지침 순으로 이어 붙인다.
 - 언어 지침은 스냅샷 scope 안에 소스가 있는 생태계만 생태계 이름 순서로 붙는다. 판별은 분석기 팩의 공백 계획과 같은 `pack.InScope`다([분석기](ANALYZERS.md)). 소스 확장자로 세고, data·vendor 디렉터리는 빼며, build 파일만으로는 생태계가 들어오지 않는다. 지원 생태계가 없으면 언어 지침을 붙이지 않는다.
 - 역할별 digest는 SHA-256이다. 입력은 `pack.yaml`과 실제로 고른 파일이고, UTF-8 상대 경로 오름차순으로 `경로 NUL 내용 NUL`을 이어 해시한다. 따라서 같은 역할도 생태계 조합마다 digest가 다르고, `pack.yaml`의 version·status가 바뀌면 모든 역할 digest가 바뀐다.
@@ -810,13 +813,15 @@ manifest(config)는 아래 파일이다.
 - 예산이 모자라면 목록 뒤쪽이 먼저 빠진다.
   - 첫 순회에서 생태계 이름 순으로 뒤인 언어의 발췌가 여기에 해당한다.
   - 여섯 생태계가 모두 범위에 있으면 언어 지침이 커져 코드 발췌가 줄고, 최대 길이 후보가 많은 verify는 일부 후보를 보내지 못할 수 있다.
-  - 합성 최악 입력(모든 서술 필드를 최대 길이로 쓴 후보)에서 최소 예산의 verify는 후보 6개 중 4개를 보내고, 기본과 최대 예산은 모두 보낸다(`TestReviewRequestSizeWorstCase`).
+  - 합성 최악 입력(모든 서술 필드를 최대 길이로 쓴 후보)에서 최소 예산의 verify는 후보 6개 중 4개를 보내고, 기본과 최대 예산은 모두 보낸다(`TestReviewRequestSizeWorstCase`, 2.15.0에서 잰 값이며 2.14.0에서는 5개였다).
   - 보내지 못한 후보는 `unreviewed`(`verification_budget_exceeded`)다.
 - 서술 필드 한도와 조사 후보 상한은 출력 토큰에서만 정한다.
   - 후보 수는 그 상한 안에서 보낸 코드에 따라 는다.
   - 작은 요청 바이트에 큰 출력 토큰을 짝지으면 후보 서술이 verify 요청의 자리를 차지해, 최대 길이로 쓴 후보는 일부만 검증되고 나머지는 `unreviewed`(`verification_budget_exceeded`, task `review_input_incomplete`)로 남는다.
   - 합성 최악 입력에서 최소 요청 바이트(40,000)에 기본 출력 토큰(16,384)을 짝지으면 verify는 후보 6개 중 2개만 보낸다.
   - 최소 출력 토큰과 짝지으면 4개다(`TestReviewRequestSizeWorstCase`).
+  - 같은 짝(40,000바이트와 기본 출력 토큰)에서 Go 하나의 전체 조사 요청은 큰 문서 인계 옆에 발췌를 겨우 싣는다. 공통·조사·영역 지침이 약 75바이트만 더 커져도 `review_input_too_large`로 끝난다.
+  - 여섯 생태계가 모두 범위에 있으면 이 짝의 전체 조사는 지금도 `review_input_too_large`다. 이 조합은 시험으로 고정되어 있지 않다.
   - 요청 바이트를 줄일 때는 출력 토큰도 함께 줄인다.
 
 #### relay 예약과 비용
@@ -1810,7 +1815,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 그 호출에 준 근거·관찰 ID만 인용할 수 있다. 오류 코드: `evidence_id_unknown`, `evidence_id_duplicate`, `evidence_kind_invalid`, `evidence_missing`, `evidence_list_too_long`, `observation_id_unknown`, `evidence_not_at_observation`, `code_evidence_missing`.
 - 탐색에서 정한 문서의 적용 경로보다 상위로 넓히면 거부한다(`scope_generalized`, `scope_unknown_path`, `scope_invalid`). 충돌의 두 쪽은 서로 다른 문서를 인용해야 한다(`conflict_same_document`).
 - 실행·재현·테스트 통과를 주장하는 서술은 거부한다. 호출 오류 코드는 `execution_claim`이고, 단계 기록에는 `execution_claim_rejected` 한계가 남는다. 이 검사는 정규식 휴리스틱이다. 놓친 주장이 있어도 상태·재현·통계는 구조화 기록에서만 정하므로 모델 서술이 판정을 바꾸지 못한다.
-- 서술 필드는 출력 토큰이 정한 JSON 인코딩 바이트 이하다([요청 크기](#요청-크기), 기본 1,200바이트, 최소 출력 예산 400바이트). 요청은 그 3/10 글자 이하의 간결한 한국어를 요구한다(기본 360자, 짧은 문단 하나). 후보는 무엇이 잘못되는지(`title`), 발생 조건(`condition`), 인용한 줄이 실패를 만드는 과정(`mechanism`, 서술 필드의 두 배까지), 영향, 수정이 지켜야 할 속성(`improvement`), 반박 근거나 남은 불확실성(`counterpoint`)을 쓴다. `mechanism`은 선택이다. 기록에 남는 모델 서술은 schema 0.7에서 1,200바이트(`mechanism` 2,400바이트), 이전 schema에서 400바이트 이하이고 민감값 패턴에 걸리지 않아야 한다.
+- 서술 필드는 출력 토큰이 정한 JSON 인코딩 바이트 이하다([요청 크기](#요청-크기), 기본 1,200바이트, 최소 출력 예산 400바이트). 요청은 그 3/10 글자 이하의 간결한 한국어를 요구한다(기본 360자, 짧은 문단 하나). 후보는 무엇이 잘못되는지(`title`), 발생 조건(`condition`), 인용한 줄이 실패를 만드는 과정(`mechanism`, 서술 필드의 두 배까지), 영향, 수정이 지켜야 할 속성(`improvement`), 반박 근거나 남은 불확실성(`counterpoint`)을 쓴다. `mechanism`은 조사·해석·단서 후보에서 필수이고(없으면 `mechanism_missing`), 분류(triage)의 문제 항목에서만 선택이다. 기록에 남는 모델 서술은 schema 0.7에서 1,200바이트(`mechanism` 2,400바이트), 이전 schema에서 400바이트 이하이고 민감값 패턴에 걸리지 않아야 한다.
 - 환경 메모는 플랫폼 판정을 다시 쓰거나 올리지 못한다. 판정 필드를 붙인 출력은 거부한다.
 
 ### 출력 오류 분류

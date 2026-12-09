@@ -47,13 +47,15 @@ func TestSharedLoginDirectoriesAreNeverAnalysisSources(t *testing.T) {
 		env := instance.ModelEnv{Home: home, Getenv: func(string) string { return "" }}
 		worker := &instanceModelCaller{settings: localModelSettings(service, state, env)}
 		protected := worker.prepareAttempt(filepath.Join(root, "attempt"))
+		// The project path of a local folder is slash-separated on every OS
+		// (ResolveLocal refuses any other form), so the names go in as written.
 		for _, dir := range c.protected {
-			if err := source.CheckProtected(home, filepath.FromSlash(dir), protected); !errors.Is(err, source.ErrHoldsProtected) {
+			if err := source.CheckProtected(home, dir, protected); !errors.Is(err, source.ErrHoldsProtected) {
 				t.Errorf("%q: %s is not protected: %v", c.login, dir, err)
 			}
 		}
 		for _, dir := range c.free {
-			if err := source.CheckProtected(home, filepath.FromSlash(dir), protected); err != nil {
+			if err := source.CheckProtected(home, dir, protected); err != nil {
 				t.Errorf("%q: %s is protected without need: %v", c.login, dir, err)
 			}
 		}
@@ -86,7 +88,7 @@ func TestUnreadableServiceConfigProtectsEverySharedDirectory(t *testing.T) {
 	worker := &instanceModelCaller{settings: localModelSettings(service, filepath.Join(root, "state"), env)}
 	protected := worker.prepareAttempt(filepath.Join(root, "attempt"))
 	for _, dir := range []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", ".cache/opencode", ".opencode"} {
-		if err := source.CheckProtected(home, filepath.FromSlash(dir), protected); !errors.Is(err, source.ErrHoldsProtected) {
+		if err := source.CheckProtected(home, dir, protected); !errors.Is(err, source.ErrHoldsProtected) {
 			t.Errorf("%s is not protected: %v", dir, err)
 		}
 	}

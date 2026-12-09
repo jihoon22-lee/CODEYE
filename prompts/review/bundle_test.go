@@ -45,7 +45,7 @@ func guidesOf(files []string) []string {
 
 func TestDefaultPackSelection(t *testing.T) {
 	id, version, err := Identity()
-	if err != nil || id != "review" || version != "2.14.0" {
+	if err != nil || id != "review" || version != "2.15.0" {
 		t.Fatal(id, version, err)
 	}
 	pack, err := os.ReadFile("pack.yaml")
@@ -182,14 +182,14 @@ func mustEmbedded(t *testing.T, name string) []byte {
 // changing an instruction byte changes them together.
 func TestGoSelectionDigestsPinned(t *testing.T) {
 	want := map[string]string{
-		"environment": "0e4c166ce0884b23c6c4c818e2a22ede970ab8d3ca65ade5066086ebf496b76e",
-		"documents":   "254be3c093b0caf3fd1177c7d77eb18dcac7f80fee9ab853ea793bbf6b3429d7",
-		"investigate": "8ae20b815d0332a2f22e5d59f1acd7e6f894862ea23a16caa07899b52c80ba2c",
-		"interpret":   "49608e62c0cea345ab8eaee4d8e5ebf229ddce4c424eacc50f0693ed5b7dad78",
-		"leads":       "17d5e9f25b3a07e5e0402bd333cac5baebc769c0fe7896e2b4798d1658ea35f2",
-		"triage":      "9abc3ae3021a5187fb5d1247a6fa1f57fbd4ff793407bb4ba2d18da37d343957",
-		"verify":      "a8c587f53691b6d91a4fa370c4da309061be898155a93cda72c1980369f606f6",
-		"contract":    "f68311998e9d0dc6006727efe0de624cb340a12edd20be0347e3a5bc6e04ef89",
+		"environment": "d0eb5ae173d02234b3c06c506157780b5ff64b5ad46f2f64465c4e0b777344be",
+		"documents":   "87d0f4d7ee9857f77ee25e0994cb687fa6310192ff4d469d2767e4fea7301f72",
+		"investigate": "8969454abfec4758ed0f28730ee884909fdd0e12fae08d51ee3641b8299c9f96",
+		"interpret":   "b0bdf2b77d3354f65b1fe24823dfcf8112e9173eb688ab75d848738490861b5e",
+		"leads":       "ecdcade61f65aeea617bd8a6dfc4f3f2ac02001d567d4d2aeb49a7b9a50a7b43",
+		"triage":      "56a89529f267506aaaa4cd7435ef289c21f0a1217e47e7f42ea0531e6526bae8",
+		"verify":      "f6d8ae69ceecf90f798a05fdb53fa74910069cdf1a2763708e8e95bf653a0e7c",
+		"contract":    "b77d90bb33f53f7d680fc9cf26b3d8372349bacd6496550278ab5da680e4f865",
 	}
 	for _, role := range Roles {
 		s, err := For(role, []string{"go"})
