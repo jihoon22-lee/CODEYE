@@ -1016,6 +1016,26 @@ describe('administrator tabs with their help link', () => {
     }
   });
 
+  it('the long forms use the shared form layout and keep their hints to one input-format line', async () => {
+    await openAdmin({ 'GET /api/v1/admin/runtime-paths': () => json(200, { editable: true, auto_detect: true, paths: {}, automatic_paths: {} }),
+      'GET /api/v1/admin/opencode': () => json(200, { editable: true, executable: '', config_file: '', credential_file: '', model: '', opencode_login: 'managed', opencode_data_dir: '', configured: false, effective_model: null, probe: 'not_probed' }),
+      'GET /api/v1/admin/opencode/detected': () => json(200, { executables: [], config_file: { exists: false, models: [] }, login: { store_found: false } }) });
+    for (const tab of ['users', 'runtimes', 'opencode', 'providers'] as const) {
+      adminTab(a.tabs[tab]);
+      await flush();
+      expect(document.querySelectorAll('.form-grid').length).toBeGreaterThan(0);
+    }
+    // Providers: the host hint is one line of what to type; what an approved host allows is in the guide.
+    expect(screen.getByText(a.addProviderHelp)).toBeTruthy();
+    adminTab(a.tabs.opencode);
+    await flush();
+    // The connection state comes first in the reading order, then the form beside it.
+    const side = document.querySelector('.form-with-side')!;
+    expect(side.firstElementChild!.tagName).not.toBe('FORM');
+    expect(side.querySelector(':scope > form.form-grid')).not.toBeNull();
+    expect(screen.getByText(a.opencode.fields.config_file.help)).toBeTruthy();
+  });
+
   it('service: the sweep failure, its reason and the counts stay in view; what the sweep keeps is folded', async () => {
     await openAdmin();
     adminTab(a.tabs.service);

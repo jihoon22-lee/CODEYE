@@ -835,6 +835,7 @@ details.improve > summary { font-weight: 700; }
 @media (min-width: 1000px) {
   .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); column-gap: var(--s6); align-items: start; }
   .form-grid > * { grid-column: 1 / -1; }
+  .form-grid > :is(button, input[type="submit"]) { justify-self: start; }
   .form-grid > :is(.field, .form-cell, fieldset) { grid-column: auto; margin: var(--s2) 0; min-width: 0; }
   .form-with-side { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 3fr); column-gap: var(--s6); align-items: start; }
   .form-with-side > * { grid-column: 2; min-width: 0; }

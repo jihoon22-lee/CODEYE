@@ -1541,4 +1541,37 @@ describe('static analysis section page markers', () => {
     expect(failed.length).toBeGreaterThan(0);
     for (const marker of failed) expect(marker.closest('details')).toBeNull();
   });
+
+  const page = (tab: RegExp, key: string) => {
+    const doc = structuredClone(sectioned) as any;
+    doc.demo = false;
+    const { container } = render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+    fireEvent.click(screen.getByRole('tab', { name: tab }));
+    return container.querySelector(`#report-section-${key}`) as HTMLElement;
+  };
+
+  it('folds what fetching dependencies covers while each module that was not fetched stays in view', () => {
+    const section = page(/^환경/, 'environment');
+    const lead = section.querySelector('details[data-dependencies-lead]') as HTMLDetailsElement;
+    expect(lead.open).toBe(false);
+    expect(lead.querySelector(':scope > summary')!.textContent).toBe(t.sections.dependencies.leadTitle);
+    // The limit is folded, not removed.
+    expect(lead.textContent).toContain('받지 못한 모듈에서는 분석기가 import를 확인하지 못했을 수 있습니다');
+    const failed = within(section).getByText(t.sections.dependencies.state.failed!);
+    expect(failed.closest('details')).toBeNull();
+  });
+
+  it('keeps the structure limit line while what CCN and clones mean is in the guide', () => {
+    const section = page(/^구조/, 'metrics');
+    expect(section.textContent).toContain('구조 지표는 임계값을 넘은 측정값이며 결함이 아닙니다');
+    expect(section.textContent).not.toContain('독립 경로를 나타내는 값입니다');
+    expect(section.textContent).not.toContain('토큰 흐름이 반복되는 블록을 쌍으로 셉니다');
+  });
+
+  it('keeps the gaps limit line while how rows are grouped is in the guide', () => {
+    const section = page(/^분석 공백/, 'gaps');
+    const limit = within(section).getByText(/이 범위의 결과는 0건이 아니라 미확인입니다/);
+    expect(limit.closest('details')).toBeNull();
+    expect(section.textContent).not.toContain('같은 공백과 세부를 한 행으로 묶었습니다');
+  });
 });
