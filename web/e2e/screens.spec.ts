@@ -136,7 +136,7 @@ for (const width of [390, 1440]) {
       { name: 'admin OpenCode', hash: '#/admin/opencode', anchor: '관리자-화면에서-연결하기',
         markers: p => [p.getByText(/플러그인·MCP 서버가 함께 동작합니다/), p.getByText(/시험하지 않은 버전/)] },
       { name: 'admin Git providers', hash: '#/admin/providers', anchor: 'git-공급자와-플랫폼-토큰',
-        markers: p => [p.getByText(/^다시 확인은 토큰이 유효한지만 봅니다/), p.getByText(/○ 토큰 없음/).first()] },
+        markers: p => [p.getByText('저장한 토큰 값은 어디에도 보이지 않습니다.'), p.getByText(/^다시 확인은 토큰이 유효한지만 봅니다/), p.getByText(/○ 토큰 없음/).first()] },
       { name: 'admin audit', hash: '#/admin/audit', anchor: '구성원과-감사-기록', markers: p => [p.getByRole('heading', { name: '감사 기록', exact: true })] },
       { name: 'account', hash: '#/account', who: 'member', anchor: '내-비공개-저장소-분석',
         markers: p => [p.getByText('내가 소유한 프로젝트의 소스를 이 토큰으로 읽습니다. 저장한 값은 다시 보이지 않습니다.'), p.getByText(/✗ 거부됨/), p.getByText(/다른 모든 세션이 로그아웃되고/)] },

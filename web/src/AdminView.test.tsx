@@ -1039,6 +1039,7 @@ describe('administrator tabs with their help link', () => {
     adminTab(a.tabs.providers);
     await flush();
     expect(inView(screen.getByText(githubCredentialsKo.limits))).toBe(true);
+    expect(inView(screen.getByText(githubCredentialsKo.valueHidden))).toBe(true);
     expect(inView(screen.getAllByText(githubCredentialsKo.states.missing!, { exact: false })[0]!)).toBe(true);
   });
 });

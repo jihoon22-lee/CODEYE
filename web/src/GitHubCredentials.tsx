@@ -41,6 +41,8 @@ export function GitHubCredentials({ api, onForbidden }: { api: Api; onForbidden:
 
   return <section className="panel" aria-labelledby="github-credentials-title">
     <h3 id="github-credentials-title">{g.title}</h3>
+    {/* The rest of the introduction is in the guide; that the value is never shown stays in view. */}
+    <p className="small">{g.valueHidden}</p>
     {error && <LoadError error={error} prefix={g.loadFailed} onRetry={reload} retryLabel={t.accounts.admin.reload} />}
     {data === null && !error && <Skeleton label={t.accounts.admin.loading} shape="table" />}
     {data && !data.managed && <p>{g.unmanaged}</p>}

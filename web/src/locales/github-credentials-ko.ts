@@ -3,6 +3,7 @@
 
 export const githubCredentialsKo = {
   title: '플랫폼 GitHub 인증정보',
+  valueHidden: '저장한 토큰 값은 어디에도 보이지 않습니다.',
   limits: '다시 확인은 토큰이 유효한지만 봅니다. 저장소에서 무엇을 할 수 있는지는 아래 권한 확인에서 봅니다. 권한이 없어도 실행은 막지 않으며, 거부되면 그 실행과 발견 화면이 사유를 보입니다.',
   unmanaged: '이 서비스는 설치 설정을 관리하지 않아 인증정보 상태를 보일 수 없습니다. 서비스 머신에서 codeye status로 확인하세요.',
   empty: '설정된 Git 호스트가 없습니다.',

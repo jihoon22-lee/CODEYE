@@ -7,6 +7,7 @@ import { ko as t } from './locales/ko';
 import { trendKo } from './locales/trend-ko';
 import { PROJECT, inView, json, mockFetch } from './test-utils';
 import { createApi } from './api';
+import { formatInstant } from './format';
 import { ProjectTrend } from './ProjectTrend';
 
 // TC-1076: the tabs of a project screen. Each tab's explanation is behind its one help link; a failed
@@ -73,6 +74,6 @@ describe('project tabs', () => {
 
   it('settings of an archived project: the archived line stays in view', async () => {
     await openTab('manage', { archived_at: '2026-12-01T09:00:00Z' });
-    expect(inView(screen.getByText(t.projectManage.archived('2026-12-01 18:00:00'), { exact: false }))).toBe(true);
+    expect(inView(screen.getByText(t.projectManage.archived(formatInstant('2026-12-01T09:00:00Z')), { exact: false }))).toBe(true);
   });
 });
