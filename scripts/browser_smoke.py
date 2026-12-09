@@ -13,7 +13,7 @@ import urllib.request
 def run(base: Path, root: Path, env: dict):
     binary = base / "codeye"
     # The three main screens of the built web app at phone and desktop width, with made-up API
-    # answers: no sideways scrolling and every failure or limit marker in view (TC-1073, TC-1074).
+    # answers: no sideways scrolling and every failure or limit marker in view (TC-1073).
     subprocess.run(["npm", "run", "test:e2e", "--", "screens.spec.ts"],
                    cwd=root / "web", env=env, check=True, timeout=120)
 
