@@ -227,6 +227,9 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 				rep.note = joinNote("containment_query_failed", rep.note)
 			case left:
 				res.LeftoverKilled = true
+				if d, ok := proc.(interface{ leftoverDetail() string }); ok {
+					res.Detail = d.leftoverDetail()
+				}
 				rep = proc.terminate(p.grace, killWait)
 			default:
 				rep = stopReport{confirmed: true}

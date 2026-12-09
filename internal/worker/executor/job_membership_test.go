@@ -113,6 +113,53 @@ func TestSettleJobStopsOnReadError(t *testing.T) {
 	}
 }
 
+// The wait after a plain exit has to outlast the console host that a tool
+// with a console of its own leaves in the Job: one executor run on a CI
+// runner saw it still there after 250 ms, and a Job read in a tight loop saw
+// it for 1.5 s.
+func TestJobSettleOutlastsTheConsoleHostLinger(t *testing.T) {
+	if jobSettle < 1500*time.Millisecond+250*time.Millisecond {
+		t.Fatalf("jobSettle = %s", jobSettle)
+	}
+}
+
+// A member that is gone before the bound is not reported, however late in the
+// bound it goes; one that is still there when the bound ends is.
+func TestSettleJobAtTheProductionBound(t *testing.T) {
+	const bound = 120 * time.Millisecond
+	begin := time.Now()
+	v, err := settleJob(func() (jobVerdict, error) {
+		if time.Since(begin) > bound*3/4 {
+			return jobEmpty, nil
+		}
+		return jobOthers, nil
+	}, bound, 5*time.Millisecond)
+	if err != nil || v != jobEmpty {
+		t.Fatalf("a member that left before the bound: verdict=%s err=%v", v, err)
+	}
+	v, _ = settleJob(func() (jobVerdict, error) { return jobOthers, nil }, bound, 5*time.Millisecond)
+	if v != jobOthers {
+		t.Fatalf("a member still there at the bound: verdict=%s", v)
+	}
+}
+
+func TestDescribeJobReading(t *testing.T) {
+	const mainPID = 4242
+	got := describeJobReading(jobReading{active: 2, assigned: 2, ids: []uintptr{mainPID, 77}, capacity: 8}, mainPID, jobOthers)
+	for _, want := range []string{"others", "active=2", "listed=2", "listed_besides_main=1", "list_incomplete=false"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "77") || strings.Contains(got, "4242") {
+		t.Errorf("%q names a process", got)
+	}
+	got = describeJobReading(jobReading{active: 1, assigned: 1, capacity: 8}, mainPID, jobUnresolved)
+	if !strings.Contains(got, "unresolved") || !strings.Contains(got, "listed_besides_main=0") {
+		t.Errorf("%q", got)
+	}
+}
+
 // memberKind sorts a Job member other than the main process by what it can
 // be after a plain exit, in the measurement of how the Job looks then.
 type memberKind int
@@ -146,11 +193,12 @@ func classifyMember(image string, terminated bool) memberKind {
 }
 
 // membershipGiveUp ends the observation of one plain exit whose Job is still
-// not empty. No documented time exists for how long a console host stays a
-// member; the longest seen on a CI runner is about 1.5 s while the Job was
-// read without pause, so 5 s only separates a slow teardown from one that
-// does not end.
-const membershipGiveUp = 5 * time.Second
+// not empty. The executor waits jobSettle for the Job to empty and reports
+// what remains after that, so the measurement keeps watching for twice that
+// long: a member that is gone between jobSettle and this bound is a late
+// teardown the executor would have reported, and one that is still there at
+// this bound is a Job that does not empty.
+const membershipGiveUp = 2 * jobSettle
 
 // membershipSummary describes how a Job looked between the moment the main
 // process handle was signalled and the first empty reading.
