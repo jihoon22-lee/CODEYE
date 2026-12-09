@@ -1,16 +1,26 @@
 package executor
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // jobSettle bounds how long a Windows Job is re-read after the main process
 // has exited (and again after it is reaped) before members other than the
 // main process are treated as leftovers. Around a process exit the Job can
-// still count a member that its PID list no longer shows, so the first read is
-// not trusted. No documented duration exists for that window; 250 ms lets an
-// exit path that was preempted for a long Windows Server scheduling quantum
-// finish. A real leftover is reported (and killed) at most this much later
-// than it would be without the settle.
-const jobSettle = 250 * time.Millisecond
+// still count a member that its PID list no longer shows, and a tool that has
+// a console of its own leaves its console host (conhost.exe) in the Job for a
+// while after it exits. That console host is not exempted by name, so it must
+// be waited out. No documented duration exists for either. On GitHub's Windows
+// runner the console host was gone within 23 ms in one run, within 114 ms in
+// another, still there after 250 ms in an executor run that otherwise ended
+// normally (a false leftover), and up to 1.5 s in a run that read the Job in a
+// tight loop. 2 s covers the longest of these. A plain exit costs nothing
+// extra, because the wait ends at the first empty reading. A real leftover is
+// reported (and killed) at most this much later than it would be without the
+// settle, and a descendant that ends on its own within the bound is not
+// reported.
+const jobSettle = 2 * time.Second
 
 // jobReading is one read of a Job's membership: ActiveProcesses from the
 // basic accounting information and, when that is not zero, the
@@ -91,4 +101,20 @@ func settleJob(read func() (jobVerdict, error), bound, interval time.Duration) (
 		}
 		time.Sleep(min(interval, max(time.Until(deadline), 0)))
 	}
+}
+
+// describeJobReading says what a reading that ended a settle showed, without
+// naming any process: how many members were listed besides the main process,
+// whether the list was complete, and the counts the Job gave. It goes into
+// the result of a run reported as having left processes behind, so that a
+// false report can be told from a real one afterwards.
+func describeJobReading(r jobReading, mainPID int, v jobVerdict) string {
+	others := 0
+	for _, id := range r.ids {
+		if int(id) != mainPID {
+			others++
+		}
+	}
+	return fmt.Sprintf("job members after %s: %s, active=%d assigned=%d listed=%d listed_besides_main=%d list_incomplete=%v",
+		jobSettle, v, r.active, r.assigned, len(r.ids), others, r.moreData)
 }

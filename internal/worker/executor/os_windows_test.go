@@ -215,12 +215,15 @@ func memberImage(pid uint32) (image string, terminated bool) {
 }
 
 type freshConsoleResult struct {
-	OwnConsole   bool              `json:"own_console"`
-	ChildConsole string            `json:"child_console"`
-	Runs         int               `json:"runs"`
-	Leftovers    int               `json:"leftovers"`
-	NotConfirmed []string          `json:"not_confirmed"`
-	Membership   membershipSummary `json:"membership"`
+	OwnConsole   bool     `json:"own_console"`
+	ChildConsole string   `json:"child_console"`
+	Runs         int      `json:"runs"`
+	Leftovers    int      `json:"leftovers"`
+	NotConfirmed []string `json:"not_confirmed"`
+	// LeftoverReadings holds the Detail of each run reported as a leftover:
+	// the Job reading that ended the settle.
+	LeftoverReadings []string          `json:"leftover_readings"`
+	Membership       membershipSummary `json:"membership"`
 }
 
 func freshConsoleReport() {
@@ -245,6 +248,7 @@ func freshConsoleReport() {
 		out.Runs++
 		if res.LeftoverKilled {
 			out.Leftovers++
+			out.LeftoverReadings = append(out.LeftoverReadings, res.Detail)
 		}
 		if res.Status != StatusExited || res.Cleanup != CleanupConfirmed {
 			out.NotConfirmed = append(out.NotConfirmed, fmt.Sprintf("run %d: %s/%s %s", i, res.Status, res.Cleanup, res.CleanupNote))
@@ -332,7 +336,7 @@ func TestPlainExitInFreshConsoleNeverReportsLeftover(t *testing.T) {
 	if err := json.Unmarshal(out, &r); err != nil {
 		t.Fatalf("fresh-console output %q: %v", out, err)
 	}
-	t.Logf("own_console=%v child_console=%s runs=%d leftovers=%d not_confirmed=%v", r.OwnConsole, r.ChildConsole, r.Runs, r.Leftovers, r.NotConfirmed)
+	t.Logf("own_console=%v child_console=%s runs=%d leftovers=%d not_confirmed=%v leftover_readings=%q", r.OwnConsole, r.ChildConsole, r.Runs, r.Leftovers, r.NotConfirmed, r.LeftoverReadings)
 	if r.Leftovers > 0 || len(r.NotConfirmed) > 0 {
 		t.Errorf("plain exit reported a leftover or unconfirmed cleanup")
 	}
