@@ -1,6 +1,6 @@
 # CODEYE {{version}} 설치 ({{os}}/{{arch}})
 
-이 묶음에는 `codeye` 실행 파일, 빌드된 웹 화면, 사용·운영 문서, 오프라인 설정 예시가 있다. 배포판의 아키텍처를 확인하고, 분석할 폴더를 읽을 수 있는 Linux 일반 계정으로 실행한다. 기본 설치에는 PostgreSQL 서버 프로그램 14 이상이 필요하다. CODEYE가 전용 데이터베이스를 초기화하고 시작한다. 프로젝트별 분석 도구, `git`, OpenCode는 필요에 따라 따로 준비한다. [준비물과 설치](../docs/GUIDE.md#첫-시작)
+이 묶음에는 `codeye` 실행 파일, 빌드된 웹 화면, 사용·운영 문서, 오프라인 설정 예시가 있다. 배포판의 아키텍처를 확인하고, 분석할 폴더를 읽을 수 있는 Linux 일반 계정으로 실행한다. {{postgres_requirement}} 프로젝트별 분석 도구, `git`, OpenCode는 필요에 따라 따로 준비한다. [준비물과 설치](../docs/GUIDE.md#첫-시작)
 
 ## 파일 확인
 
@@ -23,7 +23,7 @@ sha256sum -c {{top}}.tar.gz.sha256 &&
 
 브라우저가 열리지 않으면 터미널에 나온 관리자 로그인 링크를 연다. 첫 화면의 **폴더 경로 또는 Git 주소**에 값을 넣고 **분석**을 누른다. 다시 들어갈 때는 `./codeye open`으로 관리자 링크를 발급받을 수 있다. 다른 사용자는 서비스 주소의 가입 화면에서 이메일과 비밀번호로 계정을 만든다. 이메일 계정으로 관리하려면 최초 관리자 화면의 **관리 > 사용자**에서 해당 이메일의 **관리자로 지정**을 누른다.
 
-PostgreSQL을 찾지 못하면 `./codeye up --postgres-bin-dir /절대/경로/bin`으로 위치를 지정한다. 설정은 기본적으로 `~/.config/codeye/config.json`, 관리형 DB와 분석 데이터는 `~/.local/state/codeye`에 저장된다. [서비스 설정 파일](../docs/OPERATIONS.md#서비스-설정-파일)
+{{postgres_hint}} 설정은 기본적으로 `~/.config/codeye/config.json`, 관리형 DB와 분석 데이터는 `~/.local/state/codeye`에 저장된다. [서비스 설정 파일](../docs/OPERATIONS.md#서비스-설정-파일)
 
 ## 분석 도구 확인
 
