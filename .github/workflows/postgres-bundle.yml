@@ -1,0 +1,140 @@
+name: PostgreSQL bundle
+
+# Builds the PostgreSQL programs that ship inside the release pack (see
+# docs/DECISIONS.md A130) from the pinned source, on an old-glibc image, and
+# proves the result on clean distribution images without network. It is a
+# separate workflow from verify.yml: the bundle changes rarely, and only the
+# build script, its pin file or this file can change it.
+
+on:
+  pull_request:
+    paths:
+      - scripts/postgres_bundle.json
+      - scripts/postgres_bundle_build.sh
+      - scripts/postgres_bundle_inner.sh
+      - scripts/postgres_bundle_prove.sh
+      - scripts/postgres_bundle_prove_inner.sh
+      - scripts/postgres_bundle_notices/**
+      - .github/workflows/postgres-bundle.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the built archives as a GitHub prerelease (postgres-bundle-<version>-<n>)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and prove (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build in the pinned old-glibc image
+        run: scripts/postgres_bundle_build.sh --out "$RUNNER_TEMP/bundle" --arch "${{ matrix.arch }}"
+      - name: Archive checksum and highest glibc symbol version of every ELF file
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c ./*.tar.gz.sha256
+          floor=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["glibc_floor"])' "$GITHUB_WORKSPACE/scripts/postgres_bundle.json")
+          mkdir "$RUNNER_TEMP/elfcheck"
+          tar xzf ./*.tar.gz -C "$RUNNER_TEMP/elfcheck"
+          fail=0
+          while IFS= read -r f; do
+            head -c4 "$f" | grep -q ELF || continue
+            v=$(objdump -T "$f" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -1)
+            echo "${f#"$RUNNER_TEMP"/elfcheck/}  highest GLIBC_${v:-none}"
+            if [ -n "$v" ] && [ "$(printf '%s\n%s\n' "$v" "$floor" | sort -V | tail -1)" != "$floor" ]; then
+              echo "::error::$f needs GLIBC_$v, above the floor $floor"
+              fail=1
+            fi
+          done < <(find "$RUNNER_TEMP/elfcheck" -type f | LC_ALL=C sort)
+          exit $fail
+      - name: Prove on ubi8 (glibc 2.28), no network, unprivileged user
+        run: |
+          image=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["prove_images"][0])' scripts/postgres_bundle.json)
+          scripts/postgres_bundle_prove.sh "$RUNNER_TEMP"/bundle/codeye-postgres-*-linux-${{ matrix.arch }}.tar.gz "$image"
+      - name: Prove on ubuntu 24.04, no network, unprivileged user
+        run: |
+          image=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["prove_images"][1])' scripts/postgres_bundle.json)
+          scripts/postgres_bundle_prove.sh "$RUNNER_TEMP"/bundle/codeye-postgres-*-linux-${{ matrix.arch }}.tar.gz "$image"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: postgres-bundle-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/bundle/codeye-postgres-*.tar.gz
+            ${{ runner.temp }}/bundle/codeye-postgres-*.tar.gz.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: postgres-bundle-build-logs-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bundle/logs
+          if-no-files-found: ignore
+
+  # Only the default branch publishes: a tag on another ref would release
+  # unreviewed build scripts.
+  publish:
+    name: Publish prerelease
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: postgres-bundle-amd64
+          path: ${{ runner.temp }}/assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: postgres-bundle-arm64
+          path: ${{ runner.temp }}/assets
+      - name: Create the prerelease with the four files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          find . -type f -printf '%f %s\n' | LC_ALL=C sort
+          archives=(./*.tar.gz); sums=(./*.tar.gz.sha256)
+          test "${#archives[@]}" = 2
+          test "${#sums[@]}" = 2
+          sha256sum -c ./*.tar.gz.sha256
+          pgv=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["postgres"]["version"])' "$GITHUB_WORKSPACE/scripts/postgres_bundle.json")
+          n=1
+          while gh release view "postgres-bundle-$pgv-$n" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do n=$((n + 1)); done
+          tag="postgres-bundle-$pgv-$n"
+          {
+            echo "PostgreSQL $pgv programs for the CODEYE release pack, built from commit $GITHUB_SHA by workflow run $GITHUB_RUN_ID."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat ./*.tar.gz.sha256
+            echo '```'
+          } >"$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "PostgreSQL $pgv bundle ($n)" --notes-file "$RUNNER_TEMP/notes.md" ./*.tar.gz ./*.tar.gz.sha256
+          echo "published $tag"

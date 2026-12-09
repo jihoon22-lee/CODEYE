@@ -1,0 +1,7 @@
+Time zone code and data (PostgreSQL src/timezone and its data directory)
+
+The time zone code (localtime.c, strftime.c, zic.c and their headers) and the
+IANA time zone database compiled from src/timezone/data are in the public
+domain, as their file headers and src/timezone/README of the PostgreSQL source
+tree state. No notice is required; it is listed here so that the component is
+accounted for.
