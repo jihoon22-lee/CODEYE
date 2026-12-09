@@ -1163,14 +1163,18 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 </dl>{{end}}
 {{if .HasStatusBanner}}<p class="report-hero-note" role="status">{{.Banner}}</p>{{end}}
 {{if not .R.Export.IncludeCode}}<p class="report-hero-note">{{.L.Label "opening.code_free"}}</p>{{end}}
+{{template "key_facts" .}}
 </header>
-{{template "part" (pair .L .ReadingGuide)}}
-{{template "action_coverage" .}}
+{{template "reading_guide" .}}
 {{$l := .L}}{{range .Sections}}<section id="{{.ID}}" data-section="{{.ID}}" class="export-section">
 <h2>{{.Title}}</h2>
 {{if eq .ID "overview"}}
 {{if $.Summary}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}
+{{template "action_coverage" $}}
+<div class="report-overview-cols">
 {{template "action_block" $}}
+{{template "finding_index" $}}
+<div class="report-overview-side">
 {{template "reading_overview" $}}
 {{if eq $.R.Inputs.Profile "with-tests"}}<div id="test-results" class="report-test-results" data-test-status="{{$.R.Coverage.TestStatus}}">{{template "part" (pair $l $.TestRunPart)}}</div>{{end}}
 <details class="card report-disclosure">
@@ -1182,12 +1186,14 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <summary>{{reportIcon "chevron-down"}} {{$l.Label "opening.coverage_details"}}</summary>
 {{if $.Summary}}{{range $.OverviewDetail}}{{template "part" (pair $l .)}}{{end}}{{else}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}
 </details>
+</div>
+</div>
 {{else}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}</section>
 {{end}}<section id="appendix" class="export-section">
 <h2>{{.L.Label "section.appendix"}}</h2>
 {{if .Summary}}<details class="card report-disclosure"><summary>{{reportIcon "chevron-down"}} {{.L.Label "opening.run_details"}}</summary>
 {{range .Appendix}}{{template "part" (pair $l .)}}{{end}}</details>
-{{else}}<p>{{.L.Label "appendix.lead"}}</p>
+{{else}}<details class="export-guide"><summary>{{tf .L "export.section_guide" 1}}</summary><p>{{.L.Label "appendix.lead"}}</p></details>
 <h3>{{.L.Label "ai_review"}}</h3>
 <p>상태: <code data-field="ai_review">{{.R.Coverage.AIReview.Status}}</code> {{with .R.Coverage.AIReview.Reason}}{{reasonHTML $l .}}{{end}}</p>
 {{if .R.Coverage.ReviewCalls}}<ul>{{range .R.Coverage.ReviewCalls}}<li>모델 호출 <code>{{.Role}}</code>{{if .Purpose}} ({{$l.Label (printf "call.%s" .Purpose)}}){{end}} · <code>{{.Model}}</code>{{if .Effort}} · effort <code>{{.Effort}}</code>{{end}}{{if .OutputCap}} · 출력 상한 <code>{{.OutputCap}}</code> 소진{{end}} · OpenCode <code>{{.Version}}</code> · <code>{{.Outcome}}</code> · 지침{{if .PackID}} <code>{{.PackID}}@{{.PackVersion}}</code>{{end}} <code>{{.PackDigest}}</code></li>{{end}}</ul>{{end}}
@@ -1242,6 +1248,20 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <script id="report-export-navigation">` + reportExportNavigation + `</script>
 </body>
 </html>
+{{define "reading_guide"}}{{with .ReadingGuide}}<details class="report-reading-records export-reading-guide"><summary>{{tf $.L "export.reading_guide" (len .Paras)}}</summary>
+{{range .Paras}}<p>{{.}}</p>
+{{end}}</details>{{end}}{{end}}
+{{define "key_facts"}}{{with .KeyFacts}}<dl class="report-keyfacts" aria-label="{{.Label}}">
+<div class="kf-total"><dt>{{.FindingsLabel}}</dt><dd data-keyfact="findings">{{.Findings}}</dd></div>
+{{range .Severities}}<div class="kf-severity{{with .Code}} kf-{{.}}{{end}}"><dt>{{.Label}}</dt><dd data-keyfact="severity{{with .Code}}.{{.}}{{end}}">{{.Count}}</dd></div>
+{{end}}{{if .Refuted}}<div><dt>{{.RefutedLabel}}</dt><dd data-keyfact="refuted">{{.Refuted}}</dd></div>
+{{end}}<div class="kf-gaps{{if .Gaps}} kf-warn{{end}}"><dt>{{.GapsLabel}}</dt><dd data-keyfact="gaps">{{.Gaps}}</dd></div>
+</dl>{{end}}{{end}}
+{{define "finding_index"}}{{with .FindingIndex}}{{if .Rows}}<section class="report-finding-index" aria-labelledby="finding-index-heading">
+<h3 id="finding-index-heading">{{.Heading}}</h3>
+<ul>{{range .Rows}}<li data-severity="{{.Severity}}"><span class="fi-severity">{{.SeverityLabel}}</span>{{if .Link}}<a class="fi-title" href="#{{.Link}}">{{.Title}}</a>{{else}}<span class="fi-title">{{.Title}}</span>{{end}}<span class="fi-meta">{{with .Location}}<code>{{.}}</code>{{end}}{{with .Producer}}<span>{{.}}</span>{{end}}<span>{{.Validation}}</span></span></li>
+{{end}}</ul>
+</section>{{end}}{{end}}{{end}}
 {{define "reading_overview"}}{{$l := .L}}{{with .ReadingOverview}}<section class="report-overview-results" id="coverage" aria-label="{{$l.Label "reading.outcome"}}">
 <h3>{{$l.Label "reading.outcome"}}</h3>
 <table><thead><tr><th scope="col">{{$l.Label "reading.area"}}</th><th scope="col">{{$l.Label "col.status"}}</th><th scope="col">{{$l.Label "reading.result"}}</th></tr></thead>
@@ -1349,8 +1369,10 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{if .Cards}}<section class="report-group" data-tone="{{.Tone}}">
 <div class="report-group-title"><span class="report-group-mark">{{reportIcon (groupIcon .Tone)}}</span><h3>{{.Heading}}</h3>{{if .Model}}<p class="report-group-note" role="note">{{.Model}}</p>{{end}}</div>
 {{else if .Heading}}<h3{{if .Anchor}} id="{{.Anchor}}" tabindex="-1"{{end}}>{{.Heading}}</h3>
-{{end}}{{template "section_reading" $args}}{{range .Paras}}<p>{{.}}</p>
-{{end}}{{if and .Model (not .Cards)}}<p class="model" role="note">{{.Model}}</p>
+{{end}}{{template "section_reading" $args}}{{with splitGuide $l .Paras}}{{range .Before}}<p>{{.}}</p>
+{{end}}{{if .Guide}}<details class="export-guide"><summary>{{tf $l "export.section_guide" (len .Guide)}}</summary>{{range .Guide}}<p>{{.}}</p>{{end}}</details>
+{{end}}{{range .After}}<p>{{.}}</p>
+{{end}}{{end}}{{if and .Model (not .Cards)}}<p class="model" role="note">{{.Model}}</p>
 {{end}}{{if .Counts}}<table><tr><th>{{$l.Label "col.item"}}</th><th>{{$l.Label "col.count"}}</th></tr>
 {{range .Counts}}<tr><td>{{.Label}}</td><td data-count="{{.Name}}">{{.Value}}</td></tr>
 {{end}}</table>
