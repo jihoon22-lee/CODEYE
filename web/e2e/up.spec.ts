@@ -21,5 +21,6 @@ test('the codeye up link signs in and opens the project run with its report', as
   await page.getByRole('button', { name: '언어 도구 경로', exact: true }).click();
   await page.getByLabel('JDK', { exact: true }).fill('/nonexistent/codeye-missing-jdk');
   await page.getByRole('button', { name: '경로 저장' }).click();
-  await expect(page.getByRole('alert')).toContainText('JDK');
+  // The path error by its words: the alert of this field, not any other on the administrator screen.
+  await expect(page.getByRole('alert').filter({ hasText: 'JDK' })).toBeVisible();
 });

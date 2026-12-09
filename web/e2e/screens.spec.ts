@@ -1,8 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openStubbed, type Who } from './screenStubs';
 
-// The project list, a running run and a finished run with its report, from the built web app (web/dist)
-// with made-up API answers and no service (scripts/browser_smoke.py runs it). At phone width the page
+// Every screen of the web app, from the built web app (web/dist) with made-up API answers and no service
+// (scripts/browser_smoke.py runs it): the project list, a running run, a finished run with its report and
+// (TC-1081) the tools, the diagnostic file, the project tabs, the administrator tabs, the account and the
+// report's static analysis page, each with one help link. At phone width the page
 // does not scroll sideways and the counts and the finding list come first; at desktop width the overview
 // uses two columns. At both widths every failure, partial or limit marker is visible without opening
 // anything, while the explanation behind it stays folded.
@@ -105,5 +107,61 @@ for (const width of [390, 1440]) {
       await expect(page.locator('#switch-others-build-scripts')).toBeChecked();
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
+
+    // Every other screen: one help link to its guide section, no sideways scrolling, and its failure,
+    // limit or not-run markers in view while the explanations are in the guide or folded.
+    type Screen = { name: string; hash: string; who?: Who; anchor: string; markers: (page: Page) => Locator[]; folded?: (page: Page) => Locator[]; before?: (page: Page) => Promise<void> };
+    const SCREENS: Screen[] = [
+      { name: 'tools (administrator)', hash: '#/tools', anchor: '사용할-수-있는-도구-확인',
+        markers: p => [p.locator('[data-tool="gitleaks"]').getByText('이 검사의 0건은 통과가 아닙니다.'), p.locator('details[data-group="python"] > summary').getByText(/개 중 \d+개 찾음/)],
+        folded: p => [p.locator('details[data-add-after]')] },
+      { name: 'tools (member)', hash: '#/tools', who: 'member', anchor: '사용할-수-있는-도구-확인',
+        markers: p => [p.getByText('도구의 위치와 설치 방법은 관리자에게만 보입니다.'), p.locator('[data-tool="gitleaks"]').getByText('이 검사의 0건은 통과가 아닙니다.')] },
+      { name: 'diagnostic file', hash: '#/doctor', anchor: '환경-진단-파일-보기',
+        markers: p => [p.getByText('진단 파일에 기록된 환경과 검사마다 확인한 범위를 보여 줍니다.')] },
+      { name: 'run history', hash: '#/projects/p1/runs', anchor: '지난-실행-찾기',
+        markers: p => [p.locator('.run-history-list .badge.s-failed'), p.locator('.run-history-list .badge.s-skipped'), p.locator('.run-history-list .badge.s-partial')] },
+      { name: 'trend', hash: '#/projects/p1/trend', anchor: '지난-실행-찾기',
+        markers: p => [p.locator('.project-trend table').getByText('실패한 실행').first()] },
+      { name: 'members (viewer)', hash: '#/projects/p6/members', who: 'member', anchor: '구성원과-감사-기록',
+        markers: p => [p.getByText('🔒 구성원 목록과 변경은 소유자와 관리 담당(manager)만 할 수 있습니다.')] },
+      { name: 'project audit', hash: '#/projects/p1/audit', anchor: '구성원과-감사-기록', markers: p => [p.locator('.panel table, .panel ol, .panel ul').first()] },
+      { name: 'project settings', hash: '#/projects/p1/manage', anchor: '이름-바꾸기-보관-삭제',
+        markers: p => [p.getByText('삭제하면 되돌릴 수 없습니다. 다음이 모두 지워집니다.'), p.getByRole('button', { name: '영구 삭제' })],
+        folded: p => [p.locator('details[data-repository-settings-explain]')] },
+      { name: 'admin users', hash: '#/admin', anchor: '사용자-더하기', markers: p => [p.getByText(/관리자 권한으로는 프로젝트를 볼 수 없습니다/), p.getByText('⊘ 비활성').first()] },
+      { name: 'admin service', hash: '#/admin/service', anchor: '다른-사람이-분석할-수-있는-것',
+        markers: p => [p.getByText(/관리자 권한으로는 프로젝트를 볼 수 없습니다/), p.locator('#switch-others-build-scripts')], folded: p => [p.locator('details[data-retention-intro]')] },
+      { name: 'admin language tool paths', hash: '#/admin/runtimes', anchor: '언어-도구-경로', markers: p => [p.getByLabel('JDK', { exact: true })] },
+      { name: 'admin OpenCode', hash: '#/admin/opencode', anchor: '관리자-화면에서-연결하기',
+        markers: p => [p.getByText(/플러그인·MCP 서버가 함께 동작합니다/), p.getByText(/시험하지 않은 버전/)] },
+      { name: 'admin Git providers', hash: '#/admin/providers', anchor: 'git-공급자와-플랫폼-토큰',
+        markers: p => [p.getByText(/^다시 확인은 토큰이 유효한지만 봅니다/), p.getByText(/○ 토큰 없음/).first()] },
+      { name: 'admin audit', hash: '#/admin/audit', anchor: '구성원과-감사-기록', markers: p => [p.getByRole('heading', { name: '감사 기록', exact: true })] },
+      { name: 'account', hash: '#/account', who: 'member', anchor: '내-비공개-저장소-분석',
+        markers: p => [p.getByText('내가 소유한 프로젝트의 소스를 이 토큰으로 읽습니다. 저장한 값은 다시 보이지 않습니다.'), p.getByText(/✗ 거부됨/), p.getByText(/다른 모든 세션이 로그아웃되고/)] },
+      { name: 'report static analysis page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
+        before: async p => { await p.getByRole('tab', { name: /^정적 분석/ }).click(); },
+        markers: p => [p.locator('#report-section-static_analysis').getByText(/✕ 실패/).first()] },
+    ];
+    for (const screen of SCREENS) {
+      test(`${screen.name}: one help link, markers in view, no sideways scrolling`, async ({ page }) => {
+        await open(page, screen.hash, screen.who);
+        await screen.before?.(page);
+        const help = page.getByRole('link', { name: '사용 안내' }).filter({ visible: true });
+        await expect(help).toHaveCount(1);
+        expect(decodeURIComponent((await help.getAttribute('href'))!)).toMatch(new RegExp(`GUIDE\\.md#${screen.anchor}$`));
+        for (const marker of screen.markers(page)) {
+          await expect(marker).toBeVisible();
+          expect(await unfolded(marker)).toBe(true);
+        }
+        for (const fold of screen.folded?.(page) ?? []) {
+          await expect(fold.locator(':scope > summary')).toBeVisible();
+          expect(await fold.evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
+        }
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+      });
+    }
   });
 }
+

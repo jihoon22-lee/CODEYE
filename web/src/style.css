@@ -729,6 +729,8 @@ details.install > :not(summary) { margin-left: 0; }
 /* project list screen */
 .page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); margin-top: var(--s4); }
 .page-head h1 { margin: 0; font-size: var(--fs-xl); }
+/* A token field on its own line in a list keeps within a phone-width column. */
+input[type='password'] { max-width: 100%; }
 /* A tab or a panel of a screen puts its own heading and help link on the same row. */
 .page-head > :is(h2, h3) { margin: 0; }
 :is(.panel, .section) > .page-head:first-child { margin-top: 0; }
