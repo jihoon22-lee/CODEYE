@@ -23,7 +23,10 @@ import (
 // missing or unreadable token file) keeps the credential an earlier start
 // stored for that host, says so, and does not check it again. A token that
 // was supplied and refused, a host that is no longer configured and
-// github.enabled=false still remove the stored credential.
+// github.enabled=false still remove the stored credential. A token an
+// administrator saved in the web is kept when the start supplies none, and
+// is checked like a supplied one; a token supplied by token_env or
+// token_file replaces it.
 func configurePlatformGitHub(ctx context.Context, s *postgres.Store, cfg *instance.Config, layout instance.Layout, out io.Writer) ([]httpapi.SetupGitHub, error) {
 	connections, err := writePlatformGitHub(ctx, cfg, layout, out, func(ctx context.Context, host string) (string, error) {
 		provider, err := s.ProviderForHost(ctx, host)
@@ -103,14 +106,39 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 		if cred != nil {
 			creds[host] = *cred
 		}
-		kept := false
-		if old, ok := earlier[host]; ok && cred == nil && cfg.GitHub.On() && instance.NoTokenSupplied(st.Reason) {
-			old.Unchecked = true
-			creds[host], kept = old, true
-			st.Login = old.Login
+		kept, savedByAdmin, adminRefused := false, false, false
+		if old, ok := earlier[host]; ok && cred == nil && cfg.GitHub.On() {
+			switch {
+			case old.Source == github.SourceAdministrator && (instance.NoTokenSupplied(st.Reason) || st.Reason == "no_token"):
+				// A token an administrator saved in the web stays when the
+				// configuration supplies none, and is checked like a supplied
+				// one: a refusal drops it, a host that cannot be reached keeps it.
+				probe := instance.ProbeGitHub(ctx, cfg.CABundle, host, api, github.APIBase(), old.Token)
+				if probe.Reason == "token_refused" {
+					st.Login, st.Reason, st.Detail = "", probe.Reason, ""
+					adminRefused = true
+					break
+				}
+				old.Unchecked = probe.Login == ""
+				if probe.Login != "" {
+					old.Login = probe.Login
+				}
+				creds[host], kept, savedByAdmin = old, true, true
+				st.Login, st.Reason, st.Detail = old.Login, probe.Reason, ""
+			case instance.NoTokenSupplied(st.Reason):
+				old.Unchecked = true
+				creds[host], kept = old, true
+				st.Login = old.Login
+			}
 		}
 		connections = append(connections, httpapi.SetupGitHub{Enabled: cfg.GitHub.On(), Host: host, Token: cred != nil || kept, Account: st.Login, Reason: st.Reason})
 		switch {
+		case savedByAdmin:
+			if st.Reason == "" {
+				fmt.Fprintf(out, "github: platform account %s on %s (token saved by an administrator in the web; no token_env or token_file supplied one)\n", st.Login, host)
+			} else {
+				fmt.Fprintf(out, "github: %s: keeping the token saved by an administrator; GitHub could not be asked (%s)\n", host, st.Reason)
+			}
 		case kept:
 			fmt.Fprintf(out, "github: %s: no token on this start (%s); keeping the credential stored by an earlier start, not checked now\n", host, st.Reason)
 			if st.Detail != "" {
@@ -122,6 +150,15 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 			fmt.Fprintf(out, "github: %s (%s)\n", host, st.Reason)
 			if st.Detail != "" {
 				fmt.Fprintf(out, "github: %s\n", st.Detail)
+			}
+			switch old, was := earlier[host]; {
+			case adminRefused:
+				fmt.Fprintf(out, "github: %s: the token saved by an administrator was refused and is removed\n", host)
+			case was && old.Source == github.SourceAdministrator && cred == nil && st.Reason == "token_refused":
+				// The configuration supplied a token and GitHub refused it. A
+				// supplied token replaces an administrator's (A131), so the
+				// earlier entry is not used in its place and is removed.
+				fmt.Fprintf(out, "github: %s: the token from the configuration was refused; the token an administrator saved earlier is not used in its place while the configuration supplies one, and is removed\n", host)
 			}
 		}
 	}
@@ -135,5 +172,6 @@ func writePlatformGitHub(ctx context.Context, cfg *instance.Config, layout insta
 }
 
 func platformGitHub(cfg *instance.Config, layout instance.Layout) github.Platform {
-	return github.Platform{CredentialFile: github.PlatformCredentialFile(layout.Root), CABundle: cfg.CABundle, Offline: cfg.Offline, Hosts: cfg.GitHosts, PublicAPI: github.APIBase()}
+	return github.Platform{CredentialFile: github.PlatformCredentialFile(layout.Root), UserCredentialDir: github.UserCredentialDir(layout.Root),
+		CABundle: cfg.CABundle, Offline: cfg.Offline, Hosts: cfg.GitHosts, PublicAPI: github.APIBase()}
 }

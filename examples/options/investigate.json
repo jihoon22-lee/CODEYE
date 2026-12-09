@@ -2,7 +2,7 @@
   "schema_version": "0.9",
   "pack": {
     "id": "review",
-    "version": "2.14.0"
+    "version": "2.15.0"
   },
   "snapshot_manifest_digest": "8ad8fa496fbcbddae92f77eea5a8a9fd2ef52b9e48db86be7c13a7405e937b1e",
   "run_id": "0195f3a0-0000-7000-8000-000000000881",
@@ -13,12 +13,12 @@
     {
       "source": "review.environment",
       "state": "accepted",
-      "sha256": "0368fde03e143a6cf7147678aeb5808c65947fd6c1ff5e21cf7cb4c0e5e814f9"
+      "sha256": "15b587cd7a0a92ba9bd6309108c19f731c3dd67a8f5b8fc0e287d23c69101f5a"
     },
     {
       "source": "review.documents",
       "state": "accepted",
-      "sha256": "59ae323c57d5368a1693a008545cba287ae71dcc24af21db07e6bae70d9e529c"
+      "sha256": "b57f908440d0e1c92b67174a87f41bbc938ebe839d58f2ef5885276481bc6b85"
     }
   ],
   "evidence": [
@@ -230,8 +230,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.14.0",
-      "pack_sha256": "b5b16ec60b794bcdf3e36c4fb8b425956bdd7f283ba261014b10474b2bfe3783",
+      "pack_version": "2.15.0",
+      "pack_sha256": "4b359917ba70cf463995143e3bbf008016da942779725bb83c950e0cc158be09",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -241,8 +241,8 @@
         "pack.yaml",
         "repository-map.md"
       ],
-      "request_sha256": "aa5395006f68855bf8c0fbdffcc311725868616f8f73d287889e1c0645f17313",
-      "request_bytes": 54561,
+      "request_sha256": "4844099a7418572274ba567173982c7624b1880506c6751a90f26db24ee99631",
+      "request_bytes": 54946,
       "usage": {
         "input": 39585,
         "output": 50
@@ -257,8 +257,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.14.0",
-      "pack_sha256": "a0e949696b6546664044700725dcc3cd8f8615c78d8a91b3016bf2f6ebbc7313",
+      "pack_version": "2.15.0",
+      "pack_sha256": "b57998e138922982bf648808ffb73afa928d793e6d72d9b56dbecac464250ece",
       "pack_files": [
         "00-core.md",
         "contract-comparison.md",
@@ -267,8 +267,8 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "63776e88f1c8656efceae4672b44b9fef9b45cabb00c0aeb4fae3c88ba07483a",
-      "request_bytes": 49776,
+      "request_sha256": "4f64eb56525d163995bd2ea1f6c22c85729322d5b6cd06dee0ace38de0e500a9",
+      "request_bytes": 49500,
       "usage": {
         "input": 36711,
         "output": 50
@@ -283,8 +283,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.14.0",
-      "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
+      "pack_version": "2.15.0",
+      "pack_sha256": "c04971761edcbf807beec472a21fab564e1fb58585df7931d9699fc4c53fc22a",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -292,8 +292,8 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "5281b6ae67846e7646b2c230a0379f8ee4df0f7e37bc5ab26e2c1c22e3e4dead",
-      "request_bytes": 50048,
+      "request_sha256": "de962041b09df3de33e7533049896d7316fe7af187bfdf2533e7130214ac7888",
+      "request_bytes": 50006,
       "usage": {
         "input": 36879,
         "output": 50
@@ -310,8 +310,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.14.0",
-      "pack_sha256": "48526cb6baef82abd5979ac42ab32c0d5fa435e49b92f16f66b50c0fee0ae9e1",
+      "pack_version": "2.15.0",
+      "pack_sha256": "c04971761edcbf807beec472a21fab564e1fb58585df7931d9699fc4c53fc22a",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -319,8 +319,8 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "8aba84eb1369e6471e98e607046f7a14c79f17ee349b1e252e54a51157912aa0",
-      "request_bytes": 50509,
+      "request_sha256": "93cfbd7f4d170fc7c451ae89efc48c83f6a4cd265d81e6408b2c22bc1b67045c",
+      "request_bytes": 50467,
       "usage": {
         "input": 36932,
         "output": 50

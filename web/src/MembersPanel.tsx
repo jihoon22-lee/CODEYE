@@ -21,6 +21,7 @@ export function MembersPanel({ api, project, me, onAccessChange }: Props) {
     return <section className="panel" aria-labelledby="members-title">
       <h2 id="members-title">{s.title}</h2>
       <p><strong>{s.myRole(roleLabel(project.role))}</strong></p>
+      {project.owner_personal_token && <p className="small">{t.projects.ownerPersonalToken}</p>}
       {Object.hasOwn(t.accounts.roleAllows, project.role) && <p className="small">{t.accounts.roleAllows[project.role]}</p>}
       <p className="small">{s.readOnly}</p>
     </section>;
@@ -59,6 +60,7 @@ function ManagedMembers({ api, project, me, onAccessChange }: Props) {
   return <section className="panel" aria-labelledby="members-title">
     <h2 id="members-title">{s.title}</h2>
     <p><strong>{s.myRole(roleLabel(project.role))}</strong></p>
+    {project.owner_personal_token && <p className="small">{t.projects.ownerPersonalToken}</p>}
     {error && <LoadError error={error} prefix={s.loadFailed} onRetry={reload} retryLabel={s.reload} />}
     {members === null && !error && <Skeleton label={s.loading} shape="table" />}
     <div aria-live="polite">{notice && <p role="status">{notice}</p>}</div>

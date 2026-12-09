@@ -16,10 +16,15 @@ export type GitHubCredential = {
   reason: string | null;
   token_file: string | null;
   source: string;
+  config_source: string | null;
   account: string | null;
   last_check: GitHubCheck | null;
   can_check: boolean;
+  can_save: boolean;
+  can_remove: boolean;
   check_available_at: string | null;
+  // How many accounts keep a personal token for this host (who, and the tokens, are never shown).
+  personal_tokens?: number;
 };
 
 export type GitHubCredentials = { managed: boolean; check_interval_seconds: number; items: GitHubCredential[] };
@@ -55,8 +60,10 @@ export function parseGitHubCredential(v: unknown): GitHubCredential {
   const o = rec(v);
   return {
     host: str(o.host), kind: nullableStr(o.kind), state: str(o.state), reason: nullableStr(o.reason), token_file: nullableStr(o.token_file),
-    source: str(o.source), account: nullableStr(o.account), last_check: parseCheck(o.last_check), can_check: bool(o.can_check),
+    source: str(o.source), config_source: nullableStr(o.config_source), account: nullableStr(o.account), last_check: parseCheck(o.last_check),
+    can_check: bool(o.can_check), can_save: bool(o.can_save), can_remove: bool(o.can_remove),
     check_available_at: o.check_available_at === null ? null : date(o.check_available_at),
+    ...(typeof o.personal_tokens === 'number' && Number.isInteger(o.personal_tokens) && o.personal_tokens >= 0 ? { personal_tokens: o.personal_tokens } : {}),
   };
 }
 

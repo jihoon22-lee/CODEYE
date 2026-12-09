@@ -25,10 +25,10 @@ const SETTINGS = { others_model_review: true, others_build_scripts: false, sched
   service_addresses: [{ origin: 'http://127.0.0.1:7331', kind: 'this_machine' }, { origin: 'http://main:7331', kind: 'name' },
     { origin: 'http://codeye.lan:7331', kind: 'lan' }, { origin: 'http://100.108.34.23:7331', kind: 'vpn' }] };
 const CREDENTIAL = { host: 'github.com', kind: 'github', state: 'stored_unchecked', reason: 'no_token_last_start', token_file: 'token_file_mode',
-  source: 'file /home/svc/.config/codeye/github-token', account: 'octo', can_check: true, check_available_at: null,
+  source: 'file /home/svc/.config/codeye/github-token', config_source: null, account: 'octo', can_check: true, can_save: false, can_remove: false, check_available_at: null,
   last_check: { result: 'valid', checked_at: '2026-12-01T09:00:00Z', checked_by: 'start', checked_by_user_id: null, checked_by_username: null } };
 const CREDENTIALS = { managed: true, check_interval_seconds: 60, items: [CREDENTIAL,
-  { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', account: null, can_check: false, check_available_at: null, last_check: null }] };
+  { host: 'git.example.test', kind: null, state: 'missing', reason: 'not_stored_yet', token_file: null, source: 'env CODEYE_GHES_TOKEN', config_source: null, account: null, can_check: false, can_save: false, can_remove: false, check_available_at: null, last_check: null }] };
 const RETENTION = {
   mode: 'report', every_seconds: 86400, older_than_seconds: 2592000,
   controller: { scope: 'controller', node_id: null, node_name: null, mode: 'report', older_than_seconds: 2592000, started_at: '2026-11-30T03:00:00Z',
@@ -344,6 +344,58 @@ describe('platform GitHub credentials', () => {
     expect(row('github.com').textContent).toContain(g.checkWait(42));
   });
 
+  // TC-1062
+  describe('saving a token', () => {
+    const TOKEN = 'gh' + 'p_' + 'a'.repeat(36);
+    const ITEM = { ...CREDENTIAL, host: 'github.com', source: 'env CODEYE_PLATFORM_GITHUB_TOKEN', can_save: true, state: 'missing', reason: 'not_stored_yet', can_check: false, account: null, last_check: null };
+    const SAVED = { ...CREDENTIAL, token_file: null, source: 'administrator', config_source: 'env CODEYE_PLATFORM_GITHUB_TOKEN', state: 'configured', reason: null, can_save: true, can_remove: true,
+      account: 'octo', last_check: { result: 'valid', checked_at: '2026-12-09T10:00:00Z', checked_by: 'administrator', checked_by_user_id: SESSION.user_id, checked_by_username: 'dana' } };
+    const input = (host: string) => within(row(host)).getByLabelText(g.tokenInput(host)) as HTMLInputElement;
+    const list = { 'GET /api/v1/admin/github-credentials': () => json(200, { managed: true, check_interval_seconds: 60, items: [ITEM] }) };
+
+    it('sends the pasted token once, shows the account and source, and clears the field', async () => {
+      const { calls } = await openAdmin({ ...list, 'PUT /api/v1/admin/github-credentials/token': () => json(200, SAVED) });
+      adminTab(a.tabs.providers);
+      await flush();
+      expect(input('github.com').type).toBe('password');
+      expect(row('github.com').textContent).toContain(g.configWins('env CODEYE_PLATFORM_GITHUB_TOKEN'));
+      fireEvent.change(input('github.com'), { target: { value: TOKEN } });
+      fireEvent.click(within(row('github.com')).getByRole('button', { name: g.save }));
+      await flush();
+      expect(calls.find(c => c.url === '/api/v1/admin/github-credentials/token')!.body).toEqual({ host: 'github.com', token: TOKEN });
+      expect(input('github.com').value).toBe('');
+      expect(row('github.com').textContent).toContain(g.saved('github.com', 'octo'));
+      expect(row('github.com').textContent).toContain(g.source('administrator'));
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+      expect(within(row('github.com')).getByRole('button', { name: g.removeFor('github.com') })).toBeTruthy();
+    });
+
+    it('says GitHub refused the token and keeps nothing in the field', async () => {
+      const { calls } = await openAdmin({ ...list, 'PUT /api/v1/admin/github-credentials/token': () => apiError(422, 'GITHUB_TOKEN_REFUSED', 'GitHub refused the token; nothing was saved', false) });
+      adminTab(a.tabs.providers);
+      await flush();
+      fireEvent.change(input('github.com'), { target: { value: TOKEN } });
+      fireEvent.click(within(row('github.com')).getByRole('button', { name: g.save }));
+      await flush();
+      expect(calls.filter(c => c.url === '/api/v1/admin/github-credentials/token')).toHaveLength(1);
+      expect(row('github.com').textContent).toContain(g.saveErrors.GITHUB_TOKEN_REFUSED);
+      expect(input('github.com').value).toBe('');
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
+    it('removes an administrator-saved token', async () => {
+      const { calls } = await openAdmin({ 'GET /api/v1/admin/github-credentials': () => json(200, { managed: true, check_interval_seconds: 60, items: [SAVED] }),
+        'POST /api/v1/admin/github-credentials/token/remove': () => json(200, ITEM) });
+      adminTab(a.tabs.providers);
+      await flush();
+      fireEvent.click(within(row('github.com')).getByRole('button', { name: g.removeFor('github.com') }));
+      await flush();
+      expect(calls.find(c => c.url === '/api/v1/admin/github-credentials/token/remove')!.body).toEqual({ host: 'github.com' });
+      expect(row('github.com').textContent).toContain(g.removed('github.com'));
+      expect(within(row('github.com')).queryByRole('button', { name: g.removeFor('github.com') })).toBeNull();
+    });
+  });
+
   it('says so when the controller does not manage the installation', async () => {
     await openAdmin({ 'GET /api/v1/admin/github-credentials': () => json(200, { managed: false, check_interval_seconds: 60, items: [] }) });
     adminTab(a.tabs.providers);
@@ -547,7 +599,7 @@ describe('OpenCode settings', () => {
   const opencode = a.opencode;
   const path = '/api/v1/admin/opencode';
   const defaults = { editable: true, executable: '', config_file: '', credential_file: '', model: '',
-    configured: false, effective_model: null, probe: 'not_probed' };
+    opencode_login: 'managed', opencode_data_dir: '', configured: false, effective_model: null, probe: 'not_probed' };
 
   it('saves only server paths and the model override, then checks the saved configuration', async () => {
     let settings = { ...defaults, effective_model: null as string | null };
@@ -571,7 +623,7 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(opencode.unsaved)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: opencode.save }));
     await flush();
-    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body).toEqual(values);
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body).toEqual({ ...values, opencode_login: 'managed', opencode_data_dir: '' });
     expect(screen.getByText(opencode.saved)).toBeTruthy();
     expect(probe.disabled).toBe(false);
     fireEvent.click(probe);
@@ -596,7 +648,162 @@ describe('OpenCode settings', () => {
     fireEvent.click(screen.getByRole('button', { name: opencode.save }));
     await flush();
     expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
-      .toEqual({ executable: '', config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM' });
+      .toEqual({ executable: '', config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM', opencode_login: 'managed', opencode_data_dir: '' });
+  });
+
+  describe('found on the service machine', () => {
+    const detected = `${path}/detected`;
+    const found = {
+      executables: [{ path: '~/.opencode/bin/opencode', version: '2.4.5', support: 'tested' }, { path: '/usr/local/bin/opencode', version: '', support: 'unknown' }],
+      config_file: { exists: true, name: 'opencode.json', path: '~/.config/opencode/opencode.json', models_truncated: false,
+        models: [{ id: 'local/Local LLM', name: 'Local LLM', provider: 'Local', default: true }, { id: 'local/other', name: 'Other', provider: 'Local', default: false }] },
+      login: { store_found: true },
+    };
+
+    it('lists what was found, fills one field per action and saves only when asked', async () => {
+      const { calls } = await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(200, found),
+        [`PUT ${path}`]: c => json(200, { ...defaults, ...(c.body as object), configured: true, effective_model: 'local/Local LLM' }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      const list = screen.getByRole('list', { name: opencode.found.label });
+      expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+      expect(list.textContent).toContain(opencode.found.version('2.4.5'));
+      expect(list.textContent).toContain(opencode.found.support.tested);
+      expect(list.textContent).toContain(opencode.found.support.unknown);
+      expect(list.textContent).toContain(opencode.found.models(2));
+      // Nothing is applied by finding.
+      expect(calls.some(c => c.method === 'PUT')).toBe(false);
+      const field = (name: 'executable' | 'config_file' | 'model') => (screen.getByLabelText(opencode.fields[name].label) as HTMLInputElement).value;
+      expect(field('executable')).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: `${opencode.found.use}: ~/.opencode/bin/opencode` }));
+      fireEvent.click(screen.getByRole('button', { name: `${opencode.found.use}: ~/.config/opencode/opencode.json` }));
+      fireEvent.click(screen.getByRole('button', { name: `${opencode.found.use}: ${opencode.found.login}` }));
+      expect(field('executable')).toBe('~/.opencode/bin/opencode');
+      expect(field('config_file')).toBe('~/.config/opencode/opencode.json');
+      expect(field('model')).toBe('local/Local LLM');
+      expect((screen.getByLabelText(opencode.login.label) as HTMLSelectElement).value).toBe('store');
+      expect(within(list).getAllByText(opencode.found.inUse)).toHaveLength(3);
+      expect(calls.some(c => c.method === 'PUT')).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+      await flush();
+      expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body).toEqual({ executable: '~/.opencode/bin/opencode',
+        config_file: '~/.config/opencode/opencode.json', credential_file: '', model: 'local/Local LLM', opencode_login: 'store', opencode_data_dir: '' });
+      // Typing a path by hand still works.
+      fireEvent.change(screen.getByLabelText(opencode.fields.executable.label), { target: { value: '/opt/oc/opencode' } });
+      expect(field('executable')).toBe('/opt/oc/opencode');
+    });
+
+    it('does not replace a model the administrator already chose and gives a file outside the home no button', async () => {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, { ...defaults, model: 'other/chosen' }),
+        [`GET ${detected}`]: () => json(200, { ...found, executables: [], login: { store_found: false },
+          config_file: { ...found.config_file, path: '' } }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByRole('button', { name: new RegExp(`^${opencode.found.use}:`) })).toBeNull();
+      expect(screen.getByText(opencode.found.outsideHome, { exact: false })).toBeTruthy();
+    });
+
+    it('says in one line that nothing was found, with the one help link', async () => {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(200, { executables: [], config_file: { exists: false, models: [], models_truncated: false }, login: { store_found: false } }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.getByText(opencode.found.none, { exact: false })).toBeTruthy();
+      expect(screen.queryByRole('list', { name: opencode.found.label })).toBeNull();
+      expect(screen.getAllByRole('link', { name: opencode.found.help })).toHaveLength(1);
+    });
+
+    it('shows nothing when the reading fails and nothing for an installation set on the server', async () => {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(503, { code: 'UNAVAILABLE', message: 'x', retryable: true }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByRole('button', { name: opencode.found.refresh })).toBeNull();
+      expect(screen.queryByText(opencode.found.none, { exact: false })).toBeNull();
+      expect(screen.getByLabelText(opencode.fields.executable.label)).toBeTruthy();
+    });
+
+    it('is not asked for when the settings are not editable', async () => {
+      const { calls } = await openAdmin({ [`GET ${path}`]: () => json(200, { ...defaults, editable: false }) });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(calls.some(c => c.url === detected)).toBe(false);
+      expect(screen.queryByRole('button', { name: opencode.found.refresh })).toBeNull();
+    });
+
+    it('looks again on request', async () => {
+      let n = 0;
+      const { calls } = await openAdmin({
+        [`GET ${path}`]: () => json(200, defaults),
+        [`GET ${detected}`]: () => json(200, n++ === 0 ? { ...found, executables: [] } : found),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByRole('button', { name: `${opencode.found.use}: ~/.opencode/bin/opencode` })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: opencode.found.refresh }));
+      await flush();
+      expect(screen.getByRole('button', { name: `${opencode.found.use}: ~/.opencode/bin/opencode` })).toBeTruthy();
+      expect(calls.filter(c => c.url === detected)).toHaveLength(2);
+    });
+  });
+
+  it('chooses how the calls reach the login, shows the data directory for store only, and names an expired login', async () => {
+    let settings: Record<string, unknown> = { ...defaults };
+    const { calls } = await openAdmin({
+      [`GET ${path}`]: () => json(200, settings),
+      [`PUT ${path}`]: c => { settings = { ...settings, ...(c.body as object), configured: true, effective_model: 'openai/gpt-6.2-sol' }; return json(200, settings); },
+      [`POST ${path}/probe`]: () => json(200, { ...settings, probe: 'failed', reason: 'model_auth_failed' }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    const select = screen.getByLabelText(opencode.login.label) as HTMLSelectElement;
+    expect(Array.from(select.options).map(o => o.value)).toEqual(['managed', 'store', 'home']);
+    expect(select.value).toBe('managed');
+    expect(screen.queryByLabelText(opencode.login.dataDir.label)).toBeNull();
+    fireEvent.change(select, { target: { value: 'store' } });
+    expect(screen.getByText(opencode.login.help.store)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(opencode.login.dataDir.label), { target: { value: 'data/relative' } });
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    expect(screen.getByRole('alert').textContent).toContain(opencode.badPath(opencode.login.dataDir.label));
+    expect(calls.some(c => c.method === 'PUT' && c.url === path)).toBe(false);
+    fireEvent.change(screen.getByLabelText(opencode.login.dataDir.label), { target: { value: '/srv/oc-data' } });
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
+      .toMatchObject({ opencode_login: 'store', opencode_data_dir: '/srv/oc-data' });
+    // Another mode drops the directory: it belongs to the store mode alone.
+    fireEvent.change(screen.getByLabelText(opencode.login.label), { target: { value: 'home' } });
+    expect(screen.queryByLabelText(opencode.login.dataDir.label)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.filter(c => c.method === 'PUT' && c.url === path).at(-1)?.body).toMatchObject({ opencode_login: 'home', opencode_data_dir: '' });
+    fireEvent.click(screen.getByRole('button', { name: opencode.probe }));
+    await flush();
+    expect(screen.getByText(opencode.login.authFailed)).toBeTruthy();
+  });
+
+  it('sends the saved login mode and data directory with a save that changes something else', async () => {
+    const saved = { ...defaults, opencode_login: 'store', opencode_data_dir: '/srv/oc-data', model: 'openai/gpt-6.2-sol', configured: true, effective_model: 'openai/gpt-6.2-sol' };
+    const { calls } = await openAdmin({
+      [`GET ${path}`]: () => json(200, saved),
+      [`PUT ${path}`]: c => json(200, { ...saved, ...(c.body as object) }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    fireEvent.change(screen.getByLabelText(opencode.fields.model.label), { target: { value: 'openai/gpt-6.2-terra' } });
+    fireEvent.click(screen.getByRole('button', { name: opencode.save }));
+    await flush();
+    expect(calls.find(c => c.method === 'PUT' && c.url === path)?.body)
+      .toMatchObject({ model: 'openai/gpt-6.2-terra', opencode_login: 'store', opencode_data_dir: '/srv/oc-data' });
   });
 
   it('says so when no model is registered or the file cannot be read', async () => {

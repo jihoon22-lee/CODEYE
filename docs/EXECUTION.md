@@ -207,6 +207,10 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
     - 센 수는 하나인데 목록이 빈 읽기도 3번 있었다.
     - Job이 비기까지 가장 오래 걸린 시간은 23 ms였다.
     - console을 물려받은 실행(pipe 60번, null device 60번)에서는 비어 있지 않은 읽기가 없었다.
+  - 같은 시험의 다른 GitHub runner 실행(2026-12-08)에서는 console host가 Job에 1.5초까지 남은 것이 한 번 보였다.
+    - 그 읽기는 쉬지 않고 Job을 읽는 반복이었고(56만 번), 같은 실행에서 실행기로 돌린 15번은 모두 잔류 없이 정리가 확인되었다.
+    - 반복이 runner의 CPU를 차지해 console host의 종료를 늦췄는지는 확인하지 못했다.
+    - 그래서 시험은 실행기처럼 20 ms 간격으로 읽는다.
   - 아래 규칙은 두 경우 모두에서 맞다.
   - 그래서 Job을 한 번 읽으면 세 가지 가운데 하나로 판정한다.
     - 셀 프로세스가 없거나 목록에 주 PID만 있고 센 수가 목록 길이를 넘지 않으면 "비었음"이다.
@@ -224,6 +228,8 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
   - 그 사이에 스스로 끝난 자손은 남은 것이 아니므로 잔류로 세지 않는다.
   - 주 프로세스가 끝난 뒤 자손이 새로 만든 프로세스도 Job 안에 있으므로 같은 규칙으로 잡힌다.
 - 이미지 이름(예: `conhost.exe`)이나 부모 PID로 구성원을 빼지 않는다. 검토 대상 도구가 그 이름을 쓰면 잔류 판정을 피할 수 있기 때문이다. console host가 Job의 구성원으로 잠시 남는 것은 위 기록처럼 실제로 일어나지만, 이름으로 가리지 않고 위의 읽기 규칙과 기다림만 쓴다.
+  - 실행기의 판정은 그대로다. console host가 250 ms가 지나도 남아 있으면 실행기는 그것을 잔류로 보고한다.
+  - Windows 시험의 Job 읽기 측정만 이름으로 가린다. 측정은 `conhost.exe`와 이미 끝난 프로세스를 도구 구성원과 따로 세어 기록한다. 도구 구성원이 250 ms 뒤에도 남거나 Job이 5초 안에 비지 않으면 실패한다. console host가 250 ms 뒤에도 남은 실행 수는 기록만 한다.
 - timeout·취소·잔류 종료 뒤의 정리 확인은 settle 없이 "비었음" 판정과 주 프로세스 종료를 `KillWait` 안에서 기다린다. "끝나는 중인 구성원"이 남아 있으면 확인하지 않는다.
 - Windows graceful 종료(CTRL_BREAK 등)는 없다.
 - PowerShell 종료만 확인하고 손자 빌드 프로세스가 끝났다고 처리하지 않는다. OS 접근 권한 격리는 Job Object만으로 제공되지 않는다.
@@ -264,7 +270,8 @@ codeye agent --controller URL --state-dir DIR [--name NAME] [--enroll-token-file
               [--npm /abs/npm-cli.js] [--pnpm /abs/pnpm.cjs] [--yarn /abs/yarn.js]
               [--python /abs/python3] [--uv /abs/uv] [--pip-index-url URL]]
              [--opencode /abs/opencode --model PROVIDER/MODEL
-              [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]]
+              [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]
+              [--opencode-login managed|store|home] [--opencode-data-dir PATH]]
              [--model-timeout 180s] [--model-source-root ID ...]
              [--review-max-calls 15..2013] [--review-parallel 1..16]
              [--go-build-cache=false] [--go-build-cache-max-bytes N]
@@ -290,6 +297,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
 | `--dependency-fetch` 외 의존성 옵션 | 의존성 받기 운영자 스위치(기본 꺼짐)와 캐시·예산·Go 받기 설정, npm 레지스트리(`--npm-registry`)와 Python index(`--pip-index-url`), 패키지 관리자 경로(`--npm`·`--pnpm`·`--yarn`·`--python`·`--uv`, JS 관리자는 `--node`도 쓴다). 패키지 관리자는 hello `dependencies.package_managers`로 간다. 스위치가 꺼져 있으면 다른 의존성 옵션은 쓰이지 않는다. 켜면 hello `dependencies`로 워커에 전달되고, run마다 프로젝트 선택 `fetch_dependencies`도 켜져 있어야 계획한다([의존성 준비](ARCHITECTURE.md#의존성-준비), [분석기](ANALYZERS.md#에이전트-플래그)). |
 | `--opencode`, `--model`, `--model-config-file`, `--model-credential-file`, `--model-relay-file`, `--model-timeout`, `--model-source-root` | 모델 실행, OpenCode JSON·JSONC 설정과 인증 파일(경로만 받고 워커가 읽는다), 호출당 제한시간(기본 600초, 1초~30분), root별 모델 전송 승인([검토](REVIEW.md#모델-설정)). 키 파일과 relay 파일은 함께 쓰지 않는다. |
+| `--opencode-login managed\|store\|home`, `--opencode-data-dir ABSOLUTE_PATH` | 호출이 모델 인증정보를 얻는 길. `store`는 데이터 디렉터리(필수), `home`은 서비스 계정의 홈(`HOME`)을 쓰며 둘 다 키 파일·relay와 함께 쓰지 않는다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)). |
 | `--model-effort LEVEL`, `--model-roles JSON` | 모든 검토 호출의 추론 effort와 역할별 모델·effort·호출 출력 상한·호출 제한시간(`agent.model.effort`·`roles`와 같은 값, JSON 객체 하나가 argv 한 칸). 주지 않으면 effort를 보내지 않고 모든 역할이 위 설정을 쓴다. 틀린 값은 사용 오류다. Hello `model_effort`·`model_roles`로 워커에 간다([검토](REVIEW.md#역할별-모델-설정)). |
 | `--model-explore`, `--model-explore-budget JSON` | 조사·검증 호출의 모델 직접 읽기와 그 예산(`agent.model.explore`·`explore_budget`과 같은 값, `{tool_calls, bytes, read_lines, read_bytes, grace}`, 0은 기본값). 역할별로 끄거나 켜는 값은 `--model-roles`의 `explore`다. 주지 않으면 어떤 호출도 직접 읽지 않는다. 확인하지 않은 provider 종류, relay, 기록이 담지 못하는 예산은 사용 오류다. Hello `model_explore`·`model_explore_budget`으로 워커에 간다([검토](REVIEW.md#모델-직접-읽기)). |
 | `--opencode-copy-unused` | `--opencode`가 서비스의 OpenCode 사본이 아니다(사본이 없거나 맞지 않거나 복사가 실패함, [운영](OPERATIONS.md#opencode-판-고정)). `up`·`start`가 붙이는 표시일 뿐 부르는 실행 파일은 바꾸지 않으며, 검토 단계 기록에 `opencode_copy_unused`가 남는다. Hello `model_copy_unused`로 워커에 간다. |
@@ -637,15 +645,15 @@ claim 트랜잭션:
 
 1. `scheduler_limits` 행을 잠그고 노드 행을 잠근다. 노드 철회, heartbeat 신선도(20초), 전역 활성 예약 수 < 상한, 노드 여유, 노드 저장 영역 상한, 산출물 저장 상한, pool 상한을 확인한다.
 2. queued run을 공정 순서로 keyset page(200개)씩 끝까지 훑어 호환 run을 찾는다. 앞쪽의 비호환 run이 뒤 run을 굶기지 않는다. 프로젝트 동시 실행 상한에 걸린 프로젝트의 run은 건너뛴다.
-3. 호환 조건: `analysis:<profile>` 능력. local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root). Git이면 `source:git:<host>` 또는 `source:controller`(승인된 모든 host). 고정 snapshot이면 그 노드의 `snapshot_locations`. 저장된 요청·소스가 현재 규칙으로 해석되지 않는 run은 배정하지 않고 그대로 둔다.
-4. 후보의 project·run을 잠근 뒤 `queued` 여부와 미해제 attempt 부재를 다시 확인한다. 요청자가 비활성이거나 프로젝트 실행 권한을 잃었으면 `actor_revoked`로 run을 실패 처리하고 대기 task를 `skipped_policy`로 둔다.
+3. 호환 조건: `analysis:<profile>` 능력. local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root). Git이면 `source:git:<host>` 또는 `source:controller`(승인된 모든 host). 소유자가 그 호스트의 개인 토큰을 저장한 프로젝트의 새 Git 가져오기는 운영자 CLI가 서비스의 에이전트로 표시한 노드(`nodes.service_agent`)가 `source:controller`와 `source:controller:user-git-credentials`를 알릴 때만 호환이다(노드의 보고만으로는 아니다, A128). 고정 snapshot이면 그 노드의 `snapshot_locations`. 저장된 요청·소스가 현재 규칙으로 해석되지 않는 run은 배정하지 않고 그대로 둔다.
+4. 후보의 project·run을 잠근 뒤 `queued` 여부와 미해제 attempt 부재를 다시 확인한다. 요청자가 비활성이거나 프로젝트 실행 권한을 잃었으면 `actor_revoked`로 run을 실패 처리하고 대기 task를 `skipped_policy`로 둔다. 새 Git 가져오기면 소스 인증정보를 정한다. 현재 소유자가 그 호스트의 개인 토큰을 저장했으면 `personal`(소유자가 비활성이면 `git_personal_token_owner_disabled`로 run을 실패 처리), 아니면 맡는 노드가 서비스 에이전트(`nodes.service_agent`)일 때 컨트롤러의 플랫폼 파일에 그 호스트가 있으면 `platform`, 없으면 `none`이다. 다른 노드는 자기 머신의 인증정보 파일을 읽어 컨트롤러가 알 수 없으므로 `unknown`이다. attempt와 `attempt.leased` 이벤트에 종류와 호스트를 적는다.
 5. attempt(epoch+1), `capacity_reservations`, run `preparing`, 워커 `busy`, 프로젝트 배정 시각, `attempt.leased` 이벤트, 멱등 응답을 같은 트랜잭션에 기록한다. 어느 단계든 실패하면 전부 rollback된다.
 
 claim 응답의 job:
 
 - local source는 `source_root_id`·`relative_path`만 보낸다. 서버는 노드 경로를 저장하지 않는다. `source:controller` 노드(`codeye up`이 띄운 에이전트, `--controller-sources`)에는 웹에서 더한 root도 쓸 수 있도록 controller의 root 경로(`root_path`)를 함께 보낸다. Git은 URL·branch·host를 보낸다.
 - `analysis`는 프로젝트의 분석 선택, `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`, 활성 관리자는 둘 다 true, 아니면 관리자 스위치)이다. 프로젝트 선택을 따르는 노드는 둘의 교집합만 하고, `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다.
-- Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+- Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. `personal` 작업은 `source.credential`에 종류와 소유자 ID만 싣고(토큰·경로 없음), 서비스의 에이전트가 자기 `--git-user-credential-dir`의 그 소유자 파일 경로를 워커에 주며 워커는 그 한 호스트 항목만 읽는다. 플랫폼 토큰으로 넘어가지 않는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다([개인 토큰](GITHUB.md#개인-토큰)). [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
 - `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓰고, 빠진 발견 인용의 이유 목록(`0.5`)은 목록에 그 판이 있을 때만 싣는다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
@@ -774,6 +782,7 @@ claim 응답의 job:
 | 4 | `no_capable_node` | 요청·소스를 해석할 수 없는 비고정 run |
 | 5 | `node_stale` | 신선한(20초 안 heartbeat) 노드가 없음 |
 | 6 | `no_capable_node` | 신선한 노드 중 호환 노드가 없음 |
+| 6 | `personal_token_not_available_on_node` | 위와 같은데, 소유자의 개인 토큰으로 새로 가져와야 하는 run이라 서비스의 에이전트만 호환이다 |
 | 7 | `project_limit` | 프로젝트 동시 실행 상한 |
 | 8 | `pool_paused` | 모든 호환 노드의 pool이 `max_workers=0` |
 | 9 | `capacity_full` | 전역 상한 |

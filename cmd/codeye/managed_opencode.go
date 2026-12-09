@@ -21,6 +21,9 @@ type managedOpenCode struct {
 	offline  bool
 	caBundle string
 	mutating sync.Mutex
+	// detecting keeps one detection at a time: each runs the found
+	// executables.
+	detecting sync.Mutex
 }
 
 func newManagedOpenCode(path, stateDir string, offline bool, caBundle string) *managedOpenCode {
@@ -44,9 +47,13 @@ func (c *managedOpenCode) load() (*instance.Config, error) {
 func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpapi.OpenCodeSettings, *instance.ResolvedModel) {
 	view := httpapi.OpenCodeSettings{Editable: true, Models: []opencode.RegisteredModel{}, ModelsSource: httpapi.ModelsSourceNone}
 	if m := cfg.Agent.Model; m != nil {
-		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name}
+		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name,
+			OpenCodeLogin: m.OpenCodeLogin, OpenCodeDataDir: m.OpenCodeDataDir}
 		view.Effort, view.Roles, view.Explore, view.ExploreBudget = m.Effort, m.Roles, m.Explore, m.ExploreBudget
 		view.ReviewOptions = m.ReviewOptions().Names()
+	}
+	if view.OpenCodeLogin == "" {
+		view.OpenCodeLogin = executor.LoginManaged
 	}
 	cfg.Offline, cfg.CABundle = c.offline, c.caBundle
 	if listModels {
@@ -60,6 +67,8 @@ func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpap
 		view.Reason = "opencode_unavailable"
 	case errors.As(err, &settingsErr):
 		view.Reason, view.SettingsError = opencode.ReasonSettingsInvalid, "agent.model."+settingsErr.Error()
+	case errors.Is(err, instance.ErrOpenCodeDataDir):
+		view.Reason = "opencode_data_dir_unavailable"
 	case errors.Is(err, opencode.ErrNativeEndpoint):
 		view.Reason = "model_endpoint_not_configured"
 	case errors.Is(err, opencode.ErrNativeKeyMissing), errors.Is(err, opencode.ErrCredentialUnavailable), errors.As(err, &keyRef):
@@ -108,14 +117,8 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 		// shown in a form that can be pasted back (~/...); a file elsewhere
 		// is shown by its base name alone, never an absolute path.
 		view.ModelsFile = filepath.Base(path)
-		if env.Home != "" {
-			// Compared on cleaned paths so a home written with a trailing
-			// separator still contains its files.
-			rel, err := filepath.Rel(filepath.Clean(env.Home), filepath.Clean(path))
-			if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				// Slashes on every system: the form the settings accept back.
-				view.ModelsFile = "~/" + filepath.ToSlash(rel)
-			}
+		if rel, ok := homeRelative(env.Home, path); ok {
+			view.ModelsFile = rel
 		}
 	}
 	models, truncated, err := opencode.ListNativeModels(servicePathOrSelf(path, env.Home))
@@ -124,6 +127,20 @@ func registeredModels(view *httpapi.OpenCodeSettings, env instance.ModelEnv) {
 		return
 	}
 	view.Models, view.ModelsTruncated = models, truncated
+}
+
+// homeRelative is path as "~/..." (slashes on every system, the form the
+// settings accept back) when it lies below home. It compares cleaned paths, so
+// a home written with a trailing separator still contains its files.
+func homeRelative(home, path string) (string, bool) {
+	if home == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(filepath.Clean(home), filepath.Clean(path))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return "~/" + filepath.ToSlash(rel), true
 }
 
 func servicePathOrSelf(path, home string) string {
@@ -187,7 +204,11 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		return httpapi.OpenCodeSettings{Reason: opencode.ReasonModelNameInvalid}, httpapi.ErrOpenCodeValidation
 	}
 	home := instanceModelEnv().Home
-	edit := instance.OpenCodeEdit{Model: fields.Model}
+	login := fields.OpenCodeLogin
+	if login == "" {
+		login = executor.LoginManaged
+	}
+	edit := instance.OpenCodeEdit{Model: fields.Model, Login: &login}
 	for _, field := range []struct {
 		raw  string
 		dest *string
@@ -200,6 +221,11 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		}
 		*field.dest = path
 	}
+	dataDir, err := servicePath(fields.OpenCodeDataDir, home)
+	if err != nil {
+		return httpapi.OpenCodeSettings{}, err
+	}
+	edit.DataDir = &dataDir
 	var view httpapi.OpenCodeSettings
 	cfg, err := instance.EditFileChecked(c.path, knownTools(), instance.ConfigEdit{OpenCode: &edit}, func(cfg *instance.Config) error {
 		if cfg.StateDir != c.layout.Root {
@@ -211,7 +237,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		// and one chosen.
 		listsModels := edit.ConfigFile != "" && edit.Model == "" && view.Reason == "model_not_configured" && len(view.Models) > 0
 		if edit.Executable != "" && !usableExecutable(edit.Executable) ||
-			(edit.CredentialFile != "" || edit.ConfigFile != "") && !view.Configured && !listsModels {
+			(edit.CredentialFile != "" || edit.ConfigFile != "" || login != executor.LoginManaged) && !view.Configured && !listsModels {
 			return httpapi.ErrOpenCodeValidation
 		}
 		return nil
@@ -248,4 +274,45 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 		return httpapi.OpenCodeSettings{}, err
 	}
 	return c.Get()
+}
+
+// Detect is what the service account has on this machine for the connection:
+// OpenCode executables with their release, the default configuration file
+// with its registered models, and whether OpenCode's data directory (a stored
+// login) exists. It reads and applies nothing.
+func (c *managedOpenCode) Detect(ctx context.Context) (httpapi.OpenCodeDetection, error) {
+	if !c.detecting.TryLock() {
+		return httpapi.OpenCodeDetection{}, httpapi.ErrOpenCodeBusy
+	}
+	defer c.detecting.Unlock()
+	env := instanceModelEnv()
+	out := httpapi.OpenCodeDetection{Executables: []httpapi.DetectedExecutable{}, ConfigFile: httpapi.DetectedConfigFile{Models: []opencode.RegisteredModel{}}}
+	for _, f := range instance.FindOpenCode(ctx, env) {
+		path := f.Path
+		if rel, ok := homeRelative(env.Home, path); ok {
+			path = rel
+		}
+		out.Executables = append(out.Executables, httpapi.DetectedExecutable{Path: path, Version: f.Version, Support: f.Support})
+	}
+	// The listing of registered models of the default file, as the settings
+	// screen reads it while no file is selected.
+	var view httpapi.OpenCodeSettings
+	registeredModels(&view, env)
+	if view.ModelsSource == httpapi.ModelsSourceDefaultConfig {
+		cf := &out.ConfigFile
+		cf.Exists, cf.ModelsTruncated, cf.ModelsError = true, view.ModelsTruncated, view.ModelsError
+		cf.Name = view.ModelsFile[strings.LastIndex(view.ModelsFile, "/")+1:]
+		if strings.HasPrefix(view.ModelsFile, "~/") {
+			cf.Path = view.ModelsFile
+		}
+		if view.Models != nil {
+			cf.Models = view.Models
+		}
+	}
+	if dir := env.OpenCodeDataHome(); dir != "" {
+		if st, err := os.Stat(filepath.Join(dir, "opencode")); err == nil && st.IsDir() {
+			out.Login.StoreFound = true
+		}
+	}
+	return out, nil
 }

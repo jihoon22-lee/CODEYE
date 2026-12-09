@@ -49,7 +49,11 @@ func TestPullRequestSectionClassifiesTheChanges(t *testing.T) {
 	}
 	f.in.PullRequest = testPin(files...)
 	head := strings.Repeat("2", 40)
-	f.in.Snapshot.SourceSHA = &head
+	// A pull request's head is a Git fetch; this one read with the project
+	// owner's personal token (A128), so the pinned example carries
+	// inputs.source_credential.
+	f.in.Snapshot.SourceSHA, f.in.Snapshot.Consistency = &head, "git_commit"
+	f.in.SourceCredential = &SourceCredential{Kind: "personal", Host: "github.com"}
 	r := build(t, f.in, DefaultRegistry())
 	if r.Builder.InputDigest == plain.Builder.InputDigest {
 		t.Fatal("the pin is not part of the input digest")
@@ -97,7 +101,8 @@ func TestPullRequestSectionClassifiesTheChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored, err := Unmarshal(bytes.TrimSpace(have)); err != nil || stored.PullRequest == nil || stored.Builder.Version != BuilderVersion {
+	if stored, err := Unmarshal(bytes.TrimSpace(have)); err != nil || stored.PullRequest == nil || stored.Builder.Version != BuilderVersion ||
+		stored.Inputs.SourceCredential == nil || *stored.Inputs.SourceCredential != (SourceCredential{Kind: "personal", Host: "github.com"}) {
 		t.Fatalf("%s is not a current pull-request report (%v); rerun with CODEYE_UPDATE_EXAMPLES=1", example, err)
 	}
 	md := string(RenderMarkdownAt(r, "d", Korean, DetailSummary))

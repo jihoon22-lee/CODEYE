@@ -369,7 +369,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
       <details className="disclosure">
         <summary>{p.details}</summary>
         <dl>
-          <dt>{p.sourceLabel}</dt><dd>{source}</dd>
+          <dt>{p.sourceLabel}</dt><dd>{source}{project.owner_personal_token && <><br /><span className="small">{p.ownerPersonalToken}</span></>}</dd>
           <dt>{p.sourceStatus}</dt><dd>{status}</dd>
           <dt>{p.projectId}</dt><dd><code>{project.id}</code></dd>
           <dt>{p.revisionLabel}</dt><dd>{project.revision}</dd>

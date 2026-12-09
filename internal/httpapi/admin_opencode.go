@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
@@ -19,6 +20,13 @@ type OpenCodeFields struct {
 	ConfigFile     string `json:"config_file"`
 	CredentialFile string `json:"credential_file"`
 	Model          string `json:"model"`
+	// OpenCodeLogin is how the calls reach the provider's credential:
+	// managed (the key CODEYE passes), store (OpenCode's data directory) or
+	// home (the service account's whole OpenCode home); OpenCodeDataDir is
+	// the data directory of store, "" for the service account's own
+	// (docs/REVIEW.md#opencode-로그인-방식).
+	OpenCodeLogin   string `json:"opencode_login"`
+	OpenCodeDataDir string `json:"opencode_data_dir"`
 }
 
 type OpenCodeSettings struct {
@@ -78,6 +86,49 @@ type OpenCodeConnection interface {
 	Status() (OpenCodeSettings, error)
 	Save(OpenCodeFields) (OpenCodeSettings, error)
 	Probe(context.Context) (OpenCodeSettings, error)
+	// Detect looks for what the service account has on this machine; it
+	// changes nothing. ErrOpenCodeBusy when another detection is running.
+	Detect(context.Context) (OpenCodeDetection, error)
+}
+
+// OpenCodeDetection is what the service found on its own machine for the
+// OpenCode connection (GET /admin/opencode/detected). Nothing in it is applied.
+// It holds paths of the service machine and goes to administrators only.
+type OpenCodeDetection struct {
+	// Executables are the OpenCode executables of the service account's
+	// installer location and PATH, at most eight.
+	Executables []DetectedExecutable `json:"executables"`
+	ConfigFile  DetectedConfigFile   `json:"config_file"`
+	Login       DetectedLogin        `json:"login"`
+}
+
+// DetectedExecutable is one executable found. Path is the form the
+// executable field takes ("~/..." below the service account's home, else
+// absolute). Version is "" when --version did not answer; Support is
+// tested, untested or unknown.
+type DetectedExecutable struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Support string `json:"support"`
+}
+
+// DetectedConfigFile is the service account's default OpenCode configuration
+// file. Name is its base name; Path is the form the config_file field takes
+// and is "" when the file lies outside the service account's home (it is then
+// named by Name alone). Models are names only, as in OpenCodeSettings.
+type DetectedConfigFile struct {
+	Exists          bool                       `json:"exists"`
+	Name            string                     `json:"name,omitempty"`
+	Path            string                     `json:"path,omitempty"`
+	Models          []opencode.RegisteredModel `json:"models"`
+	ModelsTruncated bool                       `json:"models_truncated"`
+	ModelsError     string                     `json:"models_error,omitempty"`
+}
+
+// DetectedLogin says whether the service account's OpenCode data directory
+// (where a stored login lives) exists. Only its existence is looked at.
+type DetectedLogin struct {
+	StoreFound bool `json:"store_found"`
 }
 
 var ErrOpenCodeValidation = errors.New("invalid OpenCode connection")
@@ -92,7 +143,7 @@ func (s *Server) adminGetOpenCode(q *request) {
 		s.writeOpenCode(q, settings, err)
 		return
 	}
-	view := OpenCodeSettings{Models: []opencode.RegisteredModel{}, ModelsSource: ModelsSourceNone}
+	view := OpenCodeSettings{OpenCodeFields: OpenCodeFields{OpenCodeLogin: executor.LoginManaged}, Models: []opencode.RegisteredModel{}, ModelsSource: ModelsSourceNone}
 	if st := s.inst.readSetup(); st != nil && st.Model != nil {
 		view.Configured, view.EffectiveModel, view.Probe = true, &st.Model.ID, &st.Model.Probe
 	}
@@ -112,13 +163,45 @@ func (s *Server) adminPutOpenCode(q *request) {
 		ConfigFile     *string `json:"config_file"`
 		CredentialFile *string `json:"credential_file"`
 		Model          *string `json:"model"`
+		// Absent: the saved value stays.
+		OpenCodeLogin   *string `json:"opencode_login"`
+		OpenCodeDataDir *string `json:"opencode_data_dir"`
 	}
 	if domain.DecodeStrict(body, &in) != nil || in.Executable == nil || in.ConfigFile == nil || in.CredentialFile == nil || in.Model == nil {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "provide executable, config_file, credential_file and model as strings", false)
 		return
 	}
 	fields := OpenCodeFields{Executable: *in.Executable, ConfigFile: *in.ConfigFile, CredentialFile: *in.CredentialFile, Model: *in.Model}
-	for _, value := range []string{fields.Executable, fields.ConfigFile, fields.CredentialFile} {
+	if in.OpenCodeLogin == nil || in.OpenCodeDataDir == nil {
+		if s.inst == nil || s.inst.OpenCode == nil {
+			s.allowOpenCodeChange(q, "save")
+			return
+		}
+		saved, err := s.inst.OpenCode.Status()
+		if err != nil {
+			s.writeOpenCode(q, OpenCodeSettings{}, err)
+			return
+		}
+		fields.OpenCodeLogin, fields.OpenCodeDataDir = saved.OpenCodeLogin, saved.OpenCodeDataDir
+	}
+	if in.OpenCodeLogin != nil {
+		fields.OpenCodeLogin = *in.OpenCodeLogin
+	}
+	if in.OpenCodeDataDir != nil {
+		fields.OpenCodeDataDir = *in.OpenCodeDataDir
+	} else if in.OpenCodeLogin != nil && *in.OpenCodeLogin != executor.LoginStore {
+		// A directory belongs to the store login: choosing another mode
+		// without naming one drops it.
+		fields.OpenCodeDataDir = ""
+	}
+	if fields.OpenCodeLogin == "" {
+		fields.OpenCodeLogin = executor.LoginManaged
+	}
+	if !executor.ValidLogin(fields.OpenCodeLogin) || (fields.OpenCodeDataDir != "" && fields.OpenCodeLogin != executor.LoginStore) {
+		s.writeOpenCode(q, OpenCodeSettings{}, ErrOpenCodeValidation)
+		return
+	}
+	for _, value := range []string{fields.Executable, fields.ConfigFile, fields.CredentialFile, fields.OpenCodeDataDir} {
 		if len(value) > 4096 || strings.ContainsAny(value, "\x00\r\n") || (value != "" && !strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "~/")) {
 			s.writeOpenCode(q, OpenCodeSettings{}, ErrOpenCodeValidation)
 			return
@@ -153,6 +236,25 @@ func (s *Server) adminProbeOpenCode(q *request) {
 	s.writeOpenCode(q, settings, err)
 }
 
+func (s *Server) adminDetectOpenCode(q *request) {
+	if !onlyQuery(q) {
+		return
+	}
+	if s.inst == nil || s.inst.OpenCode == nil {
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "OpenCode settings are managed on the service machine", false)
+		return
+	}
+	detection, err := s.inst.OpenCode.Detect(q.r.Context())
+	switch {
+	case err == nil:
+		writeJSON(q.w, http.StatusOK, detection)
+	case errors.Is(err, ErrOpenCodeBusy):
+		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "another OpenCode detection is in progress", true)
+	default:
+		writeError(q.w, q.r, http.StatusServiceUnavailable, "UNAVAILABLE", "cannot look for OpenCode on the service machine", true)
+	}
+}
+
 func (s *Server) allowOpenCodeChange(q *request, operation string) bool {
 	if s.inst == nil || s.inst.OpenCode == nil {
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "OpenCode settings are managed on the service machine", false)
@@ -174,7 +276,7 @@ func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error)
 	case errors.Is(err, ErrOpenCodeValidation):
 		details := map[string]any{}
 		switch settings.Reason {
-		case "opencode_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
+		case "opencode_unavailable", "opencode_data_dir_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
 			details["reason"] = settings.Reason
 		}
 		writeErrorDetails(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "check the service paths and model name", false, details)

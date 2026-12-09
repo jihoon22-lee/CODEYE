@@ -75,9 +75,15 @@ func (w *worker) acquire(a *attempt) string {
 			err, reason = source.ErrUnsupported, nodeproto.ReasonSourceUnsupported
 			break
 		}
+		opts := source.GitOptions{Executable: w.hello.GitExecutable, AllowedHost: job.Source.AllowedHost, AllowedLocalRoot: job.Source.AllowedLocalRoot, Timeout: 10 * time.Minute, CABundle: w.hello.CABundle}
+		personal := job.Source.CredentialKind != ""
+		token, why := fetchToken(job.Source, w.hello.GitCredentialFile)
+		if why != "" {
+			err, reason = source.ErrUnavailable, why
+			break
+		}
+		opts.Token = token
 		a.anyProc.Store(true)
-		opts := source.GitOptions{Executable: w.hello.GitExecutable, AllowedHost: job.Source.AllowedHost, AllowedLocalRoot: job.Source.AllowedLocalRoot, Timeout: 10 * time.Minute, CABundle: w.hello.CABundle,
-			Token: source.ReadHostToken(w.hello.GitCredentialFile, job.Source.AllowedHost)}
 		branch := job.Source.Branch
 		if pr := job.PullRequest; pr != nil {
 			// A pull request names its own head; the project's branch is not fetched.
@@ -94,6 +100,9 @@ func (w *worker) acquire(a *attempt) string {
 		}
 		s, err = source.AcquireGit(a.ctx, job.Source.RepositoryURL, branch, w.hello.DataRoot, w.limits(), opts)
 		reason = sourceReason(err)
+		if personal {
+			reason = personalReason(err, reason)
+		}
 	default:
 		err, reason = source.ErrUnsupported, nodeproto.ReasonSourceUnsupported
 	}
@@ -157,4 +166,41 @@ func (t treeScanner) MaxFileBytes() int64 { return t.scanner.MaxFileBytes() }
 func (t treeScanner) Scan(ctx context.Context, work, tree string, timeout time.Duration) source.BaseScanRun {
 	t.onStart()
 	return t.scanner.ScanTree(ctx, t.runner, work, tree, timeout)
+}
+
+// fetchToken is the token a Git fetch sends: for a personal-token job the
+// owner's personal token, or no fetch at all with the reason (A128): never
+// the platform token, never anonymous. Any other job reads the platform
+// file's entry for the host ("" is anonymous).
+func fetchToken(src workerproto.JobSource, platformFile string) (string, string) {
+	if src.CredentialKind != "" {
+		return personalToken(src)
+	}
+	return source.ReadHostToken(platformFile, src.AllowedHost), ""
+}
+
+// personalToken reads the host's entry of the owner's token file the agent
+// named for this job, or says why the fetch cannot use it.
+func personalToken(src workerproto.JobSource) (string, string) {
+	if src.CredentialKind != workerproto.CredentialPersonal || src.CredentialFile == "" {
+		return "", nodeproto.ReasonPersonalTokenNotAvailableOnNode
+	}
+	token, err := github.UserHostToken(src.CredentialFile, src.AllowedHost)
+	if err != nil {
+		return "", nodeproto.ReasonGitPersonalTokenUnavailable
+	}
+	return token, ""
+}
+
+// personalReason names a personal-token fetch's authentication failure:
+// the host refused the token (401) or did not show the repository to its
+// account (not found, 403). Other failures keep their reason.
+func personalReason(err error, reason string) string {
+	switch {
+	case errors.Is(err, source.ErrAuthRefused):
+		return nodeproto.ReasonGitPersonalTokenRejected
+	case errors.Is(err, source.ErrAuthRequired):
+		return nodeproto.ReasonGitPersonalTokenNoAccess
+	}
+	return reason
 }

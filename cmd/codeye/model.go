@@ -29,8 +29,12 @@ const (
 
 // modelProbeResult is what `codeye model probe` prints (never the key).
 type modelProbeResult struct {
-	Provider      string           `json:"provider"`
-	Model         string           `json:"model"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	// Login is store or home when the probe shared the service account's
+	// OpenCode login (docs/REVIEW.md#opencode-로그인-방식); absent for the managed
+	// mode.
+	Login         string           `json:"opencode_login,omitempty"`
 	Version       string           `json:"opencode_version,omitempty"`
 	VersionTested bool             `json:"opencode_version_tested"`
 	Verified      bool             `json:"verified"`
@@ -86,7 +90,7 @@ func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
 // probeModelPlain is the probe without the tool round trip of a model of an
 // OpenCode configuration file.
 func probeModelPlain(ctx context.Context, cfg opencode.Config) modelProbeResult {
-	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Roles: cfg.Roles, Explore: exploringRoles(cfg),
+	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Login: sharedLogin(cfg), Roles: cfg.Roles, Explore: exploringRoles(cfg),
 		ReviewOptions:  cfg.Options.Names(),
 		HighEffortKind: cfg.HighEffortKind()}
 	dir, err := os.MkdirTemp("", "codeye-model-probe-")
@@ -162,7 +166,7 @@ func probeStage(reply opencode.Reply) string {
 		return probeStageOpenCode
 	case opencode.ReasonCredentialUnavailable, "model_relay_unavailable":
 		return probeStageCredential
-	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent:
+	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare:
 		return probeStageOpenCode
 	case "model_output_invalid", "model_output_incomplete", "workspace_unreachable", "policy_blocked":
 		if reply.Version != "" {
@@ -194,6 +198,7 @@ var probeHints = map[string]string{
 	"model_output_incomplete":               "the answer was cut off",
 	"workspace_unreachable":                 "the answer did not prove it read the request's workspace file",
 	"policy_blocked":                        "the model tried to use a tool",
+	opencode.ReasonInvalidShare:             "the login mode home needs an OpenCode 2.x executable (measured with 2.4.5 only), or the account's OpenCode configuration cannot be read as JSON to disable its MCP servers, or the shared directory is not usable",
 	opencode.ReasonExplorationUnavailable:   "OpenCode did not offer the platform's tools to the model",
 	"recovery_required":                     "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
 	"cancelled":                             "the probe was interrupted",
@@ -210,6 +215,37 @@ func init() {
 var systemConfigHint = "a system-wide OpenCode configuration (" + strings.Join(opencode.SystemConfigDirs(runtime.GOOS, os.Getenv("ProgramData")), " or ") +
 	") holds files that OpenCode 2.x applies over CODEYE's tool block, so no call is made: remove or move it, or set agent.model.opencode to an OpenCode 1.19.x executable"
 
+// sharedLogin is the login mode of a call that uses the service account's
+// OpenCode login, "" otherwise.
+func sharedLogin(cfg opencode.Config) string {
+	if cfg.Shared() {
+		return cfg.Login
+	}
+	return ""
+}
+
+// loginNote says, in one line, what the probe used of the service account's
+// OpenCode.
+func (r modelProbeResult) loginNote() string {
+	switch r.Login {
+	case executor.LoginStore:
+		return "model probe: OpenCode login: store - the login OpenCode keeps in the service account's data directory is used; CODEYE passes no key, and OpenCode writes its own records there\n"
+	case executor.LoginHome:
+		return "model probe: OpenCode login: home - the service account's own OpenCode home is used, with its configuration, plugins and MCP servers; CODEYE passes no key, and OpenCode writes its own records there\n"
+	}
+	return ""
+}
+
+// hint is the one-line explanation of a failed probe's reason. A rejected
+// login of a shared mode is the account's own OpenCode login, which CODEYE
+// cannot renew.
+func (r modelProbeResult) hint() string {
+	if r.Login != "" && r.Reason == opencode.ReasonAuthFailed {
+		return "the provider rejected the login: the OpenCode login of the service account may have expired - log in again with OpenCode on the service machine (as the service account)"
+	}
+	return probeHints[r.Reason]
+}
+
 // text is the human form of r.
 func (r modelProbeResult) text() string {
 	var b strings.Builder
@@ -221,6 +257,7 @@ func (r modelProbeResult) text() string {
 		version += " (not a tested release: " + opencode.TestedVersionList() + "; results are marked opencode_version_untested)"
 	}
 	fmt.Fprintf(&b, "model probe: provider %s, model %s, OpenCode %s\n", r.Provider, r.Model, version)
+	b.WriteString(r.loginNote())
 	if settings := roleSettingsText(r.Model, r.Effort, r.Roles, r.Explore, r.ReviewOptions, r.HighEffortKind); settings != "" {
 		fmt.Fprintf(&b, "model settings: %s\n", settings)
 	}
@@ -232,7 +269,7 @@ func (r modelProbeResult) text() string {
 		b.WriteString(r.exploreCheckText())
 		return b.String()
 	}
-	hint := probeHints[r.Reason]
+	hint := r.hint()
 	if hint == "" {
 		hint = "see docs/REVIEW.md#실패와-task-결과"
 	}
@@ -274,7 +311,7 @@ func (r modelProbeResult) exploreCheckText() string {
 // start passes it to the agent).
 func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "probe" {
-		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH [--explore]] [--credential-file PATH | --relay-file PATH]")
+		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH [--explore]] [--credential-file PATH | --relay-file PATH | --opencode-login store|home [--opencode-data-dir PATH]]")
 		return 2
 	}
 	flags := flag.NewFlagSet("model probe", flag.ContinueOnError)
@@ -292,6 +329,8 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	flags.StringVar(&cfg.RelayFile, "relay-file", "", "")
 	flags.StringVar(&cfg.CredentialFile, "credential-file", "", "")
 	flags.StringVar(&cfg.ConfigFile, "opencode-config-file", "", "")
+	flags.StringVar(&cfg.Login, "opencode-login", "", "")
+	flags.StringVar(&cfg.DataDir, "opencode-data-dir", "", "")
 	flags.DurationVar(&cfg.Timeout, "timeout", 0, "")
 	flags.StringVar(&configPath, "config", "", "")
 	flags.BoolVar(&asJSON, "json", false, "")
@@ -347,6 +386,20 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = opencode.DefaultTimeout
+	}
+	if explicit {
+		if !executor.ValidLogin(cfg.Login) || (cfg.DataDir != "" && cfg.Login != executor.LoginStore) || (cfg.Shared() && (cfg.RelayFile != "" || cfg.CredentialFile != "")) {
+			fmt.Fprintln(stderr, "--opencode-login must be managed, store or home; --opencode-data-dir goes with store; a shared login is no alternative to --relay-file or --credential-file")
+			return 2
+		}
+		switch cfg.Login {
+		case executor.LoginStore:
+			if cfg.DataDir == "" {
+				cfg.DataDir = instanceModelEnv().OpenCodeDataHome()
+			}
+		case executor.LoginHome:
+			cfg.AccountHome = instanceModelEnv().Home
+		}
 	}
 	if explicit && cfg.ConfigFile != "" {
 		if cfg.RelayFile != "" || !filepath.IsAbs(cfg.ConfigFile) {

@@ -44,6 +44,9 @@ type prepared struct {
 	stdoutCap  int64
 	stderrCap  int64
 	grace      time.Duration
+	// share is the checked OpenCodeShare of a shared-login call, nil for a
+	// managed call.
+	share *preparedShare
 }
 
 func prepare(spec Spec) (*prepared, *specError) {
@@ -172,7 +175,7 @@ func prepare(spec Spec) (*prepared, *specError) {
 	if serr != nil {
 		return nil, serr
 	}
-	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !ToolCallVerifiedOn(spec.OpenCodeProvider, spec.OpenCodeServerGeneration)) {
+	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !ToolCallVerifiedOn(spec.OpenCodeProvider, spec.OpenCodeServerGeneration) && !homeTools(spec)) {
 		return nil, reject("invalid_opencode_tools", "invalid tool endpoint or a provider kind without verified tool calls")
 	}
 	if spec.OpenCodeModel != "" || spec.OpenCodeProvider != nil {
@@ -190,6 +193,36 @@ func prepare(spec Spec) (*prepared, *specError) {
 		// exist. OpenCode 2.x has no such variable; the adapter refuses the
 		// call when that directory holds anything (opencode.SystemConfig).
 		env[ManagedConfigDirEnv] = filepath.Join(dir, ".managed-opencode")
+	}
+	if spec.OpenCodeProvider.keyless() && spec.OpenCodeShare == nil {
+		return nil, reject("invalid_opencode_model", "a provider without a key needs a shared OpenCode login")
+	}
+	if spec.OpenCodeShare != nil {
+		if spec.OpenCodeModel == "" || (spec.OpenCodeProvider != nil && !spec.OpenCodeProvider.keyless()) {
+			return nil, reject("invalid_opencode_share", "a shared OpenCode login call names a model and carries no key of its own")
+		}
+		share, serr := checkShare(spec.OpenCodeShare, ws, dir, tp, p.protected)
+		if serr != nil {
+			return nil, serr
+		}
+		p.share = share
+		if share.dataHome != "" {
+			// OpenCode keeps its login under <XDG_DATA_HOME>/opencode. The
+			// config and state directories and the caches stay in the
+			// call's isolated home.
+			env["XDG_DATA_HOME"] = share.dataHome
+		}
+		if share.home != "" {
+			servers, err := accountMCPServers(share.home)
+			if err != nil {
+				return nil, reject("invalid_opencode_share", "the account's OpenCode configuration cannot be read to disable its MCP servers: %v", err)
+			}
+			content, err := homeCallProfile(env["OPENCODE_CONFIG_CONTENT"], spec.OpenCodeTools != nil, servers)
+			if err != nil {
+				return nil, reject("invalid_opencode_share", "the call's profile cannot be extended")
+			}
+			env["OPENCODE_CONFIG_CONTENT"] = content
+		}
 	}
 	p.env = env
 	return p, nil

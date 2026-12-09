@@ -1,16 +1,19 @@
 import { Fragment, useEffect, useId, useState, type FormEvent } from 'react';
 import { LoadError, Skeleton } from './LoadState';
-import { ApiError, type Api, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
+import { ApiError, type Api, type OpenCodeLogin, type OpenCodeDetection, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 
 const t = ko.accounts.admin.opencode;
 const fields = ['executable', 'config_file', 'credential_file', 'model'] as const;
+/** The one help link of this screen: the guide's section on connecting OpenCode. */
+const HELP_URL = 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md#관리자-화면에서-연결하기';
+const logins: OpenCodeLogin[] = ['managed', 'store', 'home'];
 
 function formValues(settings: Settings): OpenCodeSettingsInput {
-  const { executable, config_file, credential_file, model } = settings;
-  return { executable, config_file, credential_file, model };
+  const { executable, config_file, credential_file, model, opencode_login, opencode_data_dir } = settings;
+  return { executable, config_file, credential_file, model, opencode_login, opencode_data_dir };
 }
 
 export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: () => void }) {
@@ -21,6 +24,25 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   const [error, setError] = useState<ErrorText | null>(null);
   const [saved, setSaved] = useState(false);
   const [loads, setLoads] = useState(0);
+  // What the service found on its machine; a failed or absent reading shows nothing.
+  const [found, setFound] = useState<OpenCodeDetection | null>(null);
+  const [finds, setFinds] = useState(0);
+  const [finding, setFinding] = useState(false);
+  const editableSettings = settings?.editable === true;
+
+  useEffect(() => {
+    if (!editableSettings) return;
+    const abort = new AbortController();
+    setFinding(true);
+    api.getOpenCodeDetection(abort.signal).then(result => {
+      if (!abort.signal.aborted) setFound(result);
+    }, () => {
+      if (!abort.signal.aborted) setFound(null);
+    }).finally(() => {
+      if (!abort.signal.aborted) setFinding(false);
+    });
+    return () => abort.abort();
+  }, [api, editableSettings, finds]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -44,11 +66,16 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
   }
 
   const values = { executable: draft.executable.trim(), config_file: draft.config_file.trim(),
-    credential_file: draft.credential_file.trim(), model: draft.model.trim() };
-  const dirty = fields.some(field => values[field] !== settings[field]);
+    credential_file: draft.credential_file.trim(), model: draft.model.trim(), opencode_login: draft.opencode_login,
+    // The data directory belongs to the store mode alone.
+    opencode_data_dir: draft.opencode_login === 'store' ? draft.opencode_data_dir.trim() : '' };
+  const dirty = fields.some(field => values[field] !== settings[field])
+    || values.opencode_login !== settings.opencode_login || values.opencode_data_dir !== settings.opencode_data_dir;
+  const shared = settings.opencode_login !== 'managed';
+  const authReason = (code: string) => code === 'model_auth_failed' && shared ? t.login.authFailed : t.reasons[code];
   const editable = settings.editable;
   const probeStatus = settings.probe === 'verified' ? t.verified : settings.probe === 'failed' ? t.failed : t.notProbed;
-  const reason = settings.reason && Object.hasOwn(t.reasons, settings.reason) ? t.reasons[settings.reason] : null;
+  const reason = settings.reason && Object.hasOwn(t.reasons, settings.reason) ? authReason(settings.reason) : null;
   async function change(operation: 'save' | 'probe') {
     if (busy || !editable || (operation === 'save' ? !dirty : dirty)) return;
     const invalidPath = operation === 'save' && fields.find(field => {
@@ -57,6 +84,10 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     });
     if (invalidPath) {
       setError({ message: t.badPath(t.fields[invalidPath].label), detail: null, requestId: null });
+      return;
+    }
+    if (operation === 'save' && values.opencode_data_dir !== '' && !values.opencode_data_dir.startsWith('/') && !values.opencode_data_dir.startsWith('~/')) {
+      setError({ message: t.badPath(t.login.dataDir.label), detail: null, requestId: null });
       return;
     }
     setBusy(operation);
@@ -71,7 +102,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       const problem = describeError(cause);
       const message = operation === 'save' ? t.saveFailed : t.probeFailed;
       const hint = cause instanceof ApiError && cause.reason && Object.hasOwn(t.reasons, cause.reason)
-        ? t.reasons[cause.reason] : problem.message;
+        ? authReason(cause.reason) : problem.message;
       setError({ ...problem, message: `${message} ${hint}`, detail: null });
       if (cause instanceof ApiError && cause.status === 403) onForbidden();
     } finally {
@@ -95,6 +126,35 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     setError(null);
     setSaved(false);
   }
+  const ft = t.found;
+  // Using a found item fills its field only; saving stays the administrator's action.
+  function useFound(patch: Partial<OpenCodeSettingsInput>) {
+    if (!draft) return;
+    setDraft({ ...draft, ...patch });
+    setError(null);
+    setSaved(false);
+  }
+  const foundItem = (key: string, kind: string, what: string, note: string | null, inUse: boolean, onUse: (() => void) | null) =>
+    <li key={key}><span className="small">{kind}</span>{what && <>{' '}<code className="model-name">{what}</code></>}{note && <span className="small"> · {note}</span>}{' '}
+      {inUse ? <span className="small">{ft.inUse}</span>
+        : onUse && <button type="button" disabled={busy !== null} aria-label={`${ft.use}: ${what || kind}`} onClick={onUse}>{ft.use}</button>}</li>;
+  const foundRows = found ? [
+    ...found.executables.map(e => foundItem(`exe-${e.path}`, ft.executable, e.path,
+      [e.version ? ft.version(e.version) : null, ft.support[e.support]].filter(Boolean).join(' · '),
+      draft.executable.trim() === e.path, () => useFound({ executable: e.path }))),
+    ...(found.config_file.exists ? [foundItem('config', ft.configFile, found.config_file.path || found.config_file.name,
+      found.config_file.models_error ? ft.unreadable : found.config_file.path ? ft.models(found.config_file.models.length) : ft.outsideHome,
+      found.config_file.path !== '' && draft.config_file.trim() === found.config_file.path,
+      found.config_file.path ? () => useFound({ config_file: found.config_file.path,
+        ...(draft.model.trim() === '' && found.config_file.models.some(m => m.default) ? { model: found.config_file.models.find(m => m.default)!.id } : {}) }) : null)] : []),
+    ...(found.login.store_found ? [foundItem('login', ft.login, '', null, draft.opencode_login !== 'managed',
+      () => useFound({ opencode_login: 'store', opencode_data_dir: '' }))] : []),
+  ] : [];
+  const foundList = !editable || !found ? null : <div className="opencode-found">
+    {foundRows.length > 0 ? <ul aria-label={ft.label}>{foundRows}</ul>
+      : <p className="small">{ft.none} <a href={HELP_URL} target="_blank" rel="noreferrer noopener">{ft.help}</a></p>}
+    <button type="button" disabled={finding || busy !== null} onClick={() => setFinds(n => n + 1)}>{finding ? ft.refreshing : ft.refresh}</button>
+  </div>;
   const picked = settings.models.some(m => m.id === draft.model.trim()) ? draft.model.trim() : '';
   const hasList = !settings.models_error && settings.models.length > 0;
   const modelList = <div className="field">
@@ -125,6 +185,7 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
       {settings.settings_error && <p className="small"><code>{settings.settings_error}</code></p>}
     </div>
     {!editable && <p className="notice">{t.readOnly}</p>}
+    {foundList}
     <form className="opencode-form" onSubmit={submit} aria-describedby={`${id}-defaults`}>
       <p id={`${id}-defaults`} className="small">{t.defaults} {t.defaultsEmpty}</p>
       {fields.map(field => <Fragment key={field}>{field === 'model' && modelList}<div className="field">
@@ -134,6 +195,22 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
           onChange={event => { setDraft({ ...draft, [field]: event.target.value }); setError(null); setSaved(false); }} />
         <small className="small" id={`${id}-${field}-help`}>{t.fields[field].help}</small>
       </div></Fragment>)}
+      <div className="field">
+        <label htmlFor={`${id}-login`}>{t.login.label}</label>
+        <select id={`${id}-login`} value={draft.opencode_login} disabled={!editable || busy !== null}
+          aria-describedby={`${id}-login-help`}
+          onChange={event => { setDraft({ ...draft, opencode_login: event.target.value as OpenCodeLogin }); setError(null); setSaved(false); }}>
+          {logins.map(mode => <option key={mode} value={mode} title={t.login.help[mode]}>{t.login.options[mode]}</option>)}
+        </select>
+        <small className="small" id={`${id}-login-help`}>{t.login.help[draft.opencode_login]}</small>
+      </div>
+      {draft.opencode_login === 'store' && <div className="field">
+        <label htmlFor={`${id}-data-dir`}>{t.login.dataDir.label}</label>
+        <input id={`${id}-data-dir`} type="text" value={draft.opencode_data_dir} disabled={!editable || busy !== null}
+          autoComplete="off" spellCheck={false} aria-describedby={`${id}-data-dir-help`}
+          onChange={event => { setDraft({ ...draft, opencode_data_dir: event.target.value }); setError(null); setSaved(false); }} />
+        <small className="small" id={`${id}-data-dir-help`}>{t.login.dataDir.help}</small>
+      </div>}
       <div className="actions">
         <button type="submit" className="primary" disabled={!editable || !dirty || busy !== null}>{busy === 'save' ? t.saving : t.save}</button>
         <button type="button" disabled={!editable || dirty || busy !== null} aria-describedby={`${id}-probe-help`}

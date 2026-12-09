@@ -9,6 +9,7 @@ import { CopyText } from './CopyText';
 import { ko as t } from './locales/ko';
 import { Mark } from './Mark';
 import { PasswordForm } from './PasswordForm';
+import { GitTokens } from './GitTokens';
 import { ProjectsView } from './ProjectsView';
 import { createRouter, screenKey, type Route, type Router } from './router';
 import type { SessionController, SessionState } from './session';
@@ -125,6 +126,7 @@ export function App({ api, controller, idempotency, router: given }: Props) {
           : !signedIn ? <ConnectionPanel session={session} controller={controller} />
           : shown === 'account' ? <>
             <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
+            {!forced && <GitTokens api={api} />}
             {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
           </>
           : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />

@@ -24,7 +24,7 @@
 
 | `pack.yaml` id·version | 기록 schema | 역할 |
 |---|---|---|
-| `review` 2.14.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
+| `review` 2.15.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
 
 - 지침 개정은 이 지침 하나에 한다. 개정의 검증 절차는 [평가](EVALUATION.md)에 있다.
 - 보고서는 Go가 만들므로 종합·보고 역할에 모델을 호출하지 않는다.
@@ -37,6 +37,9 @@
   - 2.13.0은 `change.md`를 더한 판이다.
   - 2.14.0은 비교 후보 스위치를 켠 요청에만 쓰는 여덟 파일을 더한 판이다([조사 분리와 보충 후보](#조사-분리와-보충-후보)).
     - 스위치를 끈 요청은 그 파일을 고르지 않는다.
+  - 2.15.0은 공통 지침, 역할 지침, 조사 분리 세 파일, 직접 읽기·변경 지침을 같은 세 제목(`## 단계의 작동`, `## 집중할 일`, `## 결과 내기`)으로 다시 쓴 판이다([A133](DECISIONS.md)).
+    - 결과 내기는 그 단계의 검사가 쓰는 거부 코드를 이름으로 적고, JSON 골격은 Go 계약 문장에만 둔다.
+    - 영역 지침과 보충 지침 다섯(`repository-map.md` 등)은 단계가 아니어서 그 구조를 따르지 않는다.
 - 한 역할의 지침 텍스트는 공통, 역할, 영역, 고른 언어 지침 순으로 이어 붙인다.
 - 언어 지침은 스냅샷 scope 안에 소스가 있는 생태계만 생태계 이름 순서로 붙는다. 판별은 분석기 팩의 공백 계획과 같은 `pack.InScope`다([분석기](ANALYZERS.md)). 소스 확장자로 세고, data·vendor 디렉터리는 빼며, build 파일만으로는 생태계가 들어오지 않는다. 지원 생태계가 없으면 언어 지침을 붙이지 않는다.
 - 역할별 digest는 SHA-256이다. 입력은 `pack.yaml`과 실제로 고른 파일이고, UTF-8 상대 경로 오름차순으로 `경로 NUL 내용 NUL`을 이어 해시한다. 따라서 같은 역할도 생태계 조합마다 digest가 다르고, `pack.yaml`의 version·status가 바뀌면 모든 역할 digest가 바뀐다.
@@ -810,13 +813,15 @@ manifest(config)는 아래 파일이다.
 - 예산이 모자라면 목록 뒤쪽이 먼저 빠진다.
   - 첫 순회에서 생태계 이름 순으로 뒤인 언어의 발췌가 여기에 해당한다.
   - 여섯 생태계가 모두 범위에 있으면 언어 지침이 커져 코드 발췌가 줄고, 최대 길이 후보가 많은 verify는 일부 후보를 보내지 못할 수 있다.
-  - 합성 최악 입력(모든 서술 필드를 최대 길이로 쓴 후보)에서 최소 예산의 verify는 후보 6개 중 4개를 보내고, 기본과 최대 예산은 모두 보낸다(`TestReviewRequestSizeWorstCase`).
+  - 합성 최악 입력(모든 서술 필드를 최대 길이로 쓴 후보)에서 최소 예산의 verify는 후보 6개 중 4개를 보내고, 기본과 최대 예산은 모두 보낸다(`TestReviewRequestSizeWorstCase`, 2.15.0에서 잰 값이며 2.14.0에서는 5개였다).
   - 보내지 못한 후보는 `unreviewed`(`verification_budget_exceeded`)다.
 - 서술 필드 한도와 조사 후보 상한은 출력 토큰에서만 정한다.
   - 후보 수는 그 상한 안에서 보낸 코드에 따라 는다.
   - 작은 요청 바이트에 큰 출력 토큰을 짝지으면 후보 서술이 verify 요청의 자리를 차지해, 최대 길이로 쓴 후보는 일부만 검증되고 나머지는 `unreviewed`(`verification_budget_exceeded`, task `review_input_incomplete`)로 남는다.
   - 합성 최악 입력에서 최소 요청 바이트(40,000)에 기본 출력 토큰(16,384)을 짝지으면 verify는 후보 6개 중 2개만 보낸다.
   - 최소 출력 토큰과 짝지으면 4개다(`TestReviewRequestSizeWorstCase`).
+  - 같은 짝(40,000바이트와 기본 출력 토큰)에서 Go 하나의 전체 조사 요청은 큰 문서 인계 옆에 발췌를 겨우 싣는다. 공통·조사·영역 지침이 약 75바이트만 더 커져도 `review_input_too_large`로 끝난다.
+  - 여섯 생태계가 모두 범위에 있으면 이 짝의 전체 조사는 지금도 `review_input_too_large`다. 이 조합은 시험으로 고정되어 있지 않다.
   - 요청 바이트를 줄일 때는 출력 토큰도 함께 줄인다.
 
 #### relay 예약과 비용
@@ -1810,7 +1815,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - 그 호출에 준 근거·관찰 ID만 인용할 수 있다. 오류 코드: `evidence_id_unknown`, `evidence_id_duplicate`, `evidence_kind_invalid`, `evidence_missing`, `evidence_list_too_long`, `observation_id_unknown`, `evidence_not_at_observation`, `code_evidence_missing`.
 - 탐색에서 정한 문서의 적용 경로보다 상위로 넓히면 거부한다(`scope_generalized`, `scope_unknown_path`, `scope_invalid`). 충돌의 두 쪽은 서로 다른 문서를 인용해야 한다(`conflict_same_document`).
 - 실행·재현·테스트 통과를 주장하는 서술은 거부한다. 호출 오류 코드는 `execution_claim`이고, 단계 기록에는 `execution_claim_rejected` 한계가 남는다. 이 검사는 정규식 휴리스틱이다. 놓친 주장이 있어도 상태·재현·통계는 구조화 기록에서만 정하므로 모델 서술이 판정을 바꾸지 못한다.
-- 서술 필드는 출력 토큰이 정한 JSON 인코딩 바이트 이하다([요청 크기](#요청-크기), 기본 1,200바이트, 최소 출력 예산 400바이트). 요청은 그 3/10 글자 이하의 간결한 한국어를 요구한다(기본 360자, 짧은 문단 하나). 후보는 무엇이 잘못되는지(`title`), 발생 조건(`condition`), 인용한 줄이 실패를 만드는 과정(`mechanism`, 서술 필드의 두 배까지), 영향, 수정이 지켜야 할 속성(`improvement`), 반박 근거나 남은 불확실성(`counterpoint`)을 쓴다. `mechanism`은 선택이다. 기록에 남는 모델 서술은 schema 0.7에서 1,200바이트(`mechanism` 2,400바이트), 이전 schema에서 400바이트 이하이고 민감값 패턴에 걸리지 않아야 한다.
+- 서술 필드는 출력 토큰이 정한 JSON 인코딩 바이트 이하다([요청 크기](#요청-크기), 기본 1,200바이트, 최소 출력 예산 400바이트). 요청은 그 3/10 글자 이하의 간결한 한국어를 요구한다(기본 360자, 짧은 문단 하나). 후보는 무엇이 잘못되는지(`title`), 발생 조건(`condition`), 인용한 줄이 실패를 만드는 과정(`mechanism`, 서술 필드의 두 배까지), 영향, 수정이 지켜야 할 속성(`improvement`), 반박 근거나 남은 불확실성(`counterpoint`)을 쓴다. `mechanism`은 조사·해석·단서 후보에서 필수이고(없으면 `mechanism_missing`), 분류(triage)의 문제 항목에서만 선택이다. 기록에 남는 모델 서술은 schema 0.7에서 1,200바이트(`mechanism` 2,400바이트), 이전 schema에서 400바이트 이하이고 민감값 패턴에 걸리지 않아야 한다.
 - 환경 메모는 플랫폼 판정을 다시 쓰거나 올리지 못한다. 판정 필드를 붙인 출력은 거부한다.
 
 ### 출력 오류 분류
@@ -2102,7 +2107,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 | 상태 격리 | 실행별 HOME·TMPDIR 아래만 씀 | `run`과 `--version`을 `strace -f`로 따라간 결과 같음. 나가는 연결은 loopback뿐이고 npm 레지스트리 조회가 없음 | 같음 |
 | 듣는 포트 | 없음 | `--standalone`의 자식 서버가 호출 동안 127.0.0.1의 임의 포트를 연다. 인증정보 없는 요청에 `/api/*`는 401이고 웹 화면 HTML만 200이다 | 같은 계정만 인증정보를 얻는다([호출 중의 loopback 포트](#opencode-어댑터-계약)) |
 | loopback 조회 | 없음 | 시작할 때 127.0.0.1의 11434·1234·8000(로컬 모델 서버)을 묻는다. 설정의 `provider.{ollama,lmstudio,vllm}.options.baseURL: ""`로 없앨 수 있다 | 2.x 호출의 관리 설정이 고른 provider가 아닌 셋의 `baseURL`을 비운다. 제품 경로의 `strace -f`에서 이 포트 연결이 없음(`TestServerGenerationTurnsOffLocalDiscovery`) |
-| 키 저장 | `auth.json` | `opencode.db`(SQLite). 예전 `auth.json`은 한 번 가져오고 지우지 않음. 2.x로 추가한 키는 `auth.json`에 없음 | `auth.json`만 읽는다([모델 설정](#모델-설정)). 2.x 키는 CODEYE 키 파일로 둔다. 읽을 키가 없고 `opencode.db`가 있으면 `up`·`start`·`model probe`·`doctor --config`가 알린다(`opencode_store_not_read`) |
+| 키 저장 | `auth.json` | `opencode.db`(SQLite). 예전 `auth.json`은 한 번 가져오고 지우지 않음. 2.x로 추가한 키는 `auth.json`에 없음 | `auth.json`만 읽는다([모델 설정](#모델-설정)). 2.x 키는 CODEYE 키 파일로 두거나 [로그인 방식](#opencode-로그인-방식)을 고른다. 읽을 키가 없고 `opencode.db`가 있으면 `up`·`start`·`model probe`·`doctor --config`가 알린다(`opencode_store_not_read`) |
 | 시스템 설정 `/etc/opencode` | 관리 설정으로 마지막에 읽음. `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 바꿈 | 같은 위치를 마지막에 읽고 바꾸는 변수가 없음. 그 안의 `plugin/`도 실행 | 1.x는 모든 호출에 그 변수(실행별 빈 디렉터리)를 준다. 이 변수 때문에 1.x 호출의 환경은 전과 다르다(변수 하나가 늘었다). 요청은 같다(1.19.6 dry run의 요청 72개 비교, 차이 0). 2.x는 그 디렉터리에 항목이 있으면 호출하지 않는다(`opencode_system_config_present`, 아래) |
 | 광고하지 않은 도구 요청 | 실행하지 않고 `invalid` 도구 오류를 돌려보냄 | 실행하지 않고 `No tool named … is currently available` 오류를 돌려보냄. 관리 설정의 도구 끄기가 그대로 적용되어 요청에 도구가 0개 | 두 판 모두 `tool_use` 이벤트로 `policy_blocked`(`TestLiveRequestedToolIsNotRun`: shell·쓰기·편집·읽기·웹 조회·하위 에이전트·MCP 형 이름. 호출의 자기 디렉터리에 파일이 생기거나 바뀌지 않고 연결 흔적이 없다. 도구를 허용한 설정에서는 같은 응답이 파일을 만든다(`TestLiveRequestedToolRunsWhenAllowed`)) |
 | 직접 읽기 | 도구 세 개 광고, Responses `function_call`·Messages `tool_use` | 같음(`TestLiveExplorationRoundTrip`, OpenAI·Anthropic 키). 설정 파일에 등록한 모델은 이 판에서만 직접 읽는다(`TestLiveNativeConfigExplorationRoundTrip`, chat completions `tool_calls` 포함) | 키 파일·relay는 두 판, 설정 파일의 모델은 2.x만 |
@@ -2169,7 +2174,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
   - (2) `<state_dir>/secrets/model.json`(0600, 디렉터리 0700)
   - (3) 사용자의 OpenCode `auth.json`(`$XDG_DATA_HOME/opencode/auth.json`, 기본 `~/.local/share/opencode/auth.json`)에서 모델 provider의 `api` 항목.
   - OpenCode 2.x는 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않으므로 2.x로 추가한 키는 (3)에서 찾지 못한다.
-    - 그때는 (1)이나 (2)에 둔다.
+    - 그때는 (1)이나 (2)에 두거나, 서비스 계정의 OpenCode 로그인을 그대로 쓰는 [`agent.model.opencode_login`](#opencode-로그인-방식)을 고른다.
   - `agent.model.name`이 없으면 (3)은 아래 표의 provider를 표 순서로 찾는다.
   - 환경변수 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` 중 처음 있는 것을 `codeye up`이 (2)에 쓴다(`instance.WriteModelSecretFromEnv`).
     - 같은 키면 파일을 다시 쓰지 않는다.
@@ -2189,6 +2194,48 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 - OpenCode는 플러그인을 꺼도 시작할 때 npm 레지스트리에 `@opencode-ai/plugin`을 묻는다(1.19.5 측정. 2.4.5는 묻지 않았다). CODEYE는 OpenCode 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 그 요청이 loopback에서 바로 실패하게 한다. `--ca-bundle`이 있으면 `NODE_EXTRA_CA_CERTS` 등 CA 변수도 넣는다.
 - `codeye model probe`가 같은 해석으로 확인한다. `codeye up`은 모델 설정(모델 ID와 실행 파일 경로, 지정한 설정·인증 파일 정보)이 마지막 확인과 다를 때 한 번 확인하고 결과를 `<state_dir>/run/model-probe.json`에 둔다(키에서 나온 값은 없다). 설정 파일의 모델에 직접 읽기를 켰으면 확인이 도구 왕복 호출을 한 번 더 하고 결과를 따로 알린다([설정 파일의 등록 모델](#설정-파일의-등록-모델)의 직접 읽기).
 - 이 표의 기본값 중 `gpt-6.2-sol`은 OpenCode 1.19.5의 오프라인 모델 목록에 없다. OpenCode가 요청을 OpenAI Responses API(`POST {base_url}/responses`, 스트리밍)로 보내는 것은 가짜 upstream으로 확인했고, OpenAI가 이 요청을 받는지는 실제 확인 한 번으로만 알 수 있다.
+
+### OpenCode 로그인 방식
+
+`agent.model.opencode_login`은 호출이 모델 인증정보를 얻는 길을 정한다. OpenCode에 OAuth·SSO·구독 로그인을 한 계정도 그 로그인 그대로 검토에 쓸 수 있게 하는 설정이다(결정 A129).
+
+| 값 | 뜻 | 호출의 환경 |
+|---|---|---|
+| `managed`(기본) | 지금까지의 방식. CODEYE 키 파일, `auth.json`의 API 키, 설정 파일의 키, 환경변수 키, relay를 CODEYE가 읽어 호출마다 만든 설정에 싣는다 | 호출마다 새로 만든 격리 홈과 데이터 디렉터리. 서비스 계정의 OpenCode 로그인은 보이지 않는다 |
+| `store` | 서비스 계정의 OpenCode 데이터 디렉터리(`<XDG_DATA_HOME>/opencode`, 기본 `~/.local/share`)를 호출의 데이터 디렉터리로 쓴다. `opencode.db`와 `auth.json`에 든 로그인을 OpenCode가 직접 읽는다. CODEYE는 키를 읽지 않으므로 호출 설정에 `apiKey`가 없다 | `XDG_DATA_HOME`만 그 디렉터리를 가리킨다. 홈·설정·상태·캐시는 호출마다 새로 만들고 도구 거부 설정과 비활성 설정도 그대로다 |
+| `home` | 서비스 계정의 홈을 호출의 홈으로 쓴다. OpenCode가 자기 설정·데이터·플러그인·MCP 서버를 평소대로 읽는다. 모델도 `agent.model.name`이 없으면 그 계정의 기본 모델을 쓴다 | `HOME`(Windows는 `USERPROFILE`)이 계정의 홈이다. `TMPDIR`만 호출마다 새로 만든다 |
+
+- `opencode_data_dir`은 `store`에서만 쓰며 절대 경로다. 비우면 서비스 계정의 `XDG_DATA_HOME`(없으면 `~/.local/share`)이다. 다른 모드에 쓰면 설정 오류다.
+- `store`·`home`은 `credential_file`·`relay_file`과 함께 쓰지 못한다. 설정 파일(`config_file`)과는 쓸 수 있다. 그 파일의 연결(주소·패키지)과 머리글은 `managed`와 같이 읽어 보내고, 그 파일의 `apiKey`만 읽지 않는다(키는 OpenCode가 로그인에서 찾는다). 머리글은 일부 게이트웨이가 인증정보를 머리글로 받으므로 남겼다. 머리글에 `{file:}`로 담긴 인증정보는 CODEYE가 읽는다.
+- `store`는 호출의 홈·설정·상태·캐시를 호출마다 새로 만들어 계정의 OpenCode 설정을 읽지 않으므로 `managed`와 같은 deny 설정과 요청 형식이다. 1.x 실행 파일로는 시험하지 않았다(한계). 거절하지는 않는다. 바뀌는 것이 데이터 디렉터리 환경변수 하나뿐이고 안전하지 않다고 볼 구체적인 이유가 없기 때문이다.
+- `home`은 OpenCode 2.x에서만 쓴다. 전용 에이전트·기본 에이전트·서버 끄기는 2.4.5로만 확인했으므로 1.x 실행 파일은 모델 요청 전에 `invalid_opencode_share`로 끝난다(상태 `unsupported`, 연결 확인은 OpenCode 단계에서 알림).
+- `home`은 계정의 OpenCode 설정이 함께 읽힌다. OpenCode 2.4.5로 확인한 것(`env -i`, 임시 홈, 모델 자리에 loopback의 가짜 서버):
+  - 계정의 설정이 전역 `permission: allow`와 `build` 에이전트의 `bash`·`edit` 허용·`default_agent: build`를 두면 호출의 전역 `permission: deny`가 이기지 못한다. 에이전트 단위 규칙이 deny 뒤에 와서, 그 호출의 모델에는 `edit`·`shell`·`write`가 제공되었고 모델이 요청한 shell이 실제로 실행되었다(확인).
+  - 그래서 `home` 호출은 프로필에 전용 에이전트(`codeye-review`: 권한 `*: deny`, 도구 `*: false`, 직접 읽기를 켠 호출은 `codeye_*`만 허용)를 정의하고 기본 에이전트로 정하며 `--agent codeye-review`로 고른다. 같은 계정 설정에서 모델에 도구가 하나도 제공되지 않았고 요청한 shell은 실행되지 않았다(확인). 이 구성은 `home`에만 쓴다. `managed`와 `store`의 프로필 바이트는 그대로다.
+  - **직접 읽기(확인).** 위의 허용적인 계정 설정과 계정이 정의한 OpenAI 호환 공급자(`@ai-sdk/openai-compatible`)에서 요청마다 도구가 `codeye_list_files`·`codeye_read_source`·`codeye_search_source` 세 개뿐이었고 모델의 읽기 요청이 처리되었다. 계정의 모델 항목에 `tool_call`이 없거나 `false`여도 같았다(`TestLiveHomeExploration`, 실행기 쪽은 `TestHomeCallWithTheToolsOffersOnlyThePlatformTools`). 공급자를 CODEYE가 알 수 없으므로 직접 읽기는 공급자의 도구 호출이 검증된 경우에만 켠다: 설정 파일(`agent.model.config_file`) 또는 계정의 `~/.config/opencode/opencode.jsonc`·`opencode.json`의 공급자 항목 패키지가 검증된 패키지(`@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`)이거나, 그런 항목 없이 공급자 이름이 `openai`·`anthropic`일 때다. 그 밖(알 수 없는 공급자, 다른 패키지)은 직접 읽기 없이 호출하고 보고서에 한계 `opencode_login_home_direct_reading_off`를 남긴다. 검토 실패나 설정 오류가 아니다. 측정은 openai 호환 패키지 하나로 했다. `openai`·`anthropic` 이름의 내장 공급자와 `@ai-sdk/openai`·`@ai-sdk/anthropic`은 `store`·키 파일 경로의 검증을 따른 것이고 `home`에서 따로 측정하지 않았다.
+  - **계정의 MCP 서버.** 전용 에이전트로도 OpenCode가 계정 설정의 MCP 서버를 시작했다(확인). 뒤 문서가 같은 이름으로 `type`·`command`·`enabled: false`를 모두 적은 항목을 주면 시작하지 않았다(확인. `enabled: false`만 적은 항목과 빈 `mcp`는 막지 못했다). 2.4.5는 `mcp.<이름>`과 `mcp.servers.<이름>` 두 모양을 모두 서버로 읽고, `servers`라는 이름의 평평한 서버도 있다(확인). 그래서 CODEYE는 `mcp`의 모든 키와 `mcp.servers` 아래의 모든 객체를 이름으로 보고 같은 방식으로 끈다.
+  - **읽는 위치(확인).** 2.4.5가 설정으로 읽는 것은 `~/.config/opencode/opencode.json`과 `opencode.jsonc`(둘 다 있으면 둘 다)와 그 디렉터리다. `~/.config/opencode/config.json`, `~/.opencode/opencode.json`·`opencode.jsonc`, 같은 디렉터리 `agent/*.md`의 머리말에 적은 `mcp`는 서버를 시작하지 않았다. CODEYE는 앞의 두 파일만 데이터로 읽어 서버 이름을 모으고, 그중 JSON으로 읽히지 않는 파일이 있으면 서버 이름을 알 수 없어 호출 전에 `invalid_opencode_share`로 거절한다. 실행기는 `OPENCODE_CONFIG`·`OPENCODE_CONFIG_DIR`를 설정하지 않는다(환경을 처음부터 만들고, 명세의 `OPENCODE_*`는 두 스위치 외에는 거절한다).
+  - **끄지 못하는 것.** 계정의 `plugin/`·`plugins/` 디렉터리의 플러그인은 프로필의 `plugin: []`에도 실행되었다(확인: 최상위 코드 실행). 이름으로 끌 수 없고, 거절하면 플러그인 로그인을 쓸 수 없으므로 거절하지 않는다. 원격 설정이나 플러그인이 더하는 MCP 서버는 CODEYE가 찾지 못하고 끄지 못한다. 설정 항목 `plugin`의 `file://` 플러그인은 이 시험에서 실행되지 않았다(시험 파일이 2.x 형식에 맞는지 확인하지 못했으므로 막힌다고 단정하지 않는다). 플러그인이 만든 도구를 전용 에이전트가 막는지는 확인하지 못했다(`tools: *: false`이므로 제공되지 않으리라는 추정).
+  - 따라서 `home`에서 악의적인 저장소(분석 대상)가 닿을 수 있는 것은 모델의 답을 바꾸는 입력뿐이다. 프로젝트 설정은 읽지 않고(`OPENCODE_DISABLE_PROJECT_CONFIG`) 모델에는 도구가 없다(직접 읽기의 세 읽기 도구만 예외). 계정의 플러그인과 CODEYE가 찾지 못한 MCP 서버는 계정 권한으로 실행될 수 있으나 저장소가 바꿀 수 있는 코드가 아니라 운영자가 계정에 둔 코드다.
+  - 계정 설정의 `{env:이름}`은 실행기의 깨끗한 환경에서 풀린다. 환경에 없는 변수는 빈 문자열이 되므로(확인) 환경변수로만 공급하는 공급자 키는 `home`에서 동작하지 않는다. `{file:}`은 읽힌다.
+- 공유 디렉터리는 서비스 계정이 소유해야 하고(POSIX), 작업 공간·호출의 임시 디렉터리·보호 경로와 겹치면 안 된다(`opencode_data_overlaps_workspace`). 그 밖의 것은 `invalid_opencode_share`로 호출 전에 거절한다. 설정 저장 때는 관리 화면의 이유 `opencode_data_dir_unavailable`로 알린다.
+- 이 모드의 호출은 한계 `opencode_login_store`·`opencode_login_home`을 호출 기록과 보고서에 남긴다. 호출이 모두 `model_auth_failed`로 끝나도 남는다. 보고서와 화면은 로그인 만료를 의심하라고 안내한다. CODEYE는 로그인을 갱신하거나 고치지 않는다.
+- 연결 확인과 `doctor --config`는 `operations.opencode.credential.state: opencode_login`(필드 `login`)으로 알린다. 키를 읽지 않으므로 키 출처(`source`)와 `not_stored_yet` 같은 이유는 없다. `codeye model probe`는 `--opencode-login`·`--opencode-data-dir`로 설정을 바꾸지 않고 미리 확인한다.
+- 노드는 `codeye agent --opencode-login store --opencode-data-dir ABSOLUTE_PATH` 또는 `--opencode-login home`으로 받는다. 서비스가 만드는 워커는 설정에서 이 값을 이어받고 호출마다 설정을 다시 읽는다.
+
+**확인한 것과 하지 못한 것**
+
+- 확인한 것: OpenCode 2.4.5의 환경 구성과 거부 설정이 두 모드에서 유지됨, 호출 설정에 키가 없음, 공유 디렉터리 검사와 거절 사유, 설정·API·화면·doctor 계약. 모두 가짜 OpenCode나 임시 디렉터리를 쓴 시험이다.
+- 확인하지 못한 것: 실제 OAuth·SSO·구독 로그인으로 한 모델 호출, 토큰 갱신, 플러그인이 만든 로그인. 이 저장소의 시험은 실제 로그인을 쓰지 않는다.
+
+**한계**
+
+- 갱신 경합: 갱신 토큰을 쓰는 로그인은 서비스 호출과 운영자의 OpenCode 사용이 같은 데이터베이스를 동시에 갱신할 수 있다. CODEYE는 잠그지 않는다. 검증하지 않았다.
+- 판 차이: 호출은 서비스가 고정한 OpenCode 사본(2.4.5)이 부르고, 데이터베이스는 계정의 OpenCode가 만든 것일 수 있다. 서로 다른 마이그레이션 판이면 읽기·쓰기가 실패할 수 있고, 그때는 `model_auth_failed` 등 호출 오류로 끝난다.
+- CODEYE가 보지 못한 키는 가리지 못한다. 키를 읽지 않으므로 가릴 값을 모른다. 모델이 키를 출력하는 경우는 `managed`에 있는 마스킹이 없다.
+- 2.4.5로만 확인했다. `home`은 1.x에서 거절하고, `store`는 1.x로 시험하지 않았다. `home`은 `XDG_*` 기본이 아닌 디렉터리를 따르지 않는다(홈 아래의 기본 위치만).
+- `home`에서 `PATH`는 계정의 플러그인에 전달되지 않고, 위의 "끄지 못하는 것"이 남는다. 닫힌 npm 레지스트리에서는 설치되지 않은 플러그인을 받지 못한다. 오프라인 보증은 `home`에서 약해진다(계정의 설정이 만든 연결은 막지 못한다).
+- `store`·`home`은 호출이 서비스 계정의 데이터를 쓸 수 있다는 뜻이다. 신뢰할 수 없는 사용자가 쓰는 설치는 `managed`를 쓴다.
 
 ### 설정 파일의 등록 모델
 

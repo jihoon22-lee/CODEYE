@@ -141,6 +141,16 @@ type Hello struct {
 	// of OpenCode (docs/OPERATIONS.md#opencode-판-고정); review steps carry
 	// opencode_copy_unused.
 	ModelCopyUnused bool `json:"model_copy_unused,omitempty"`
+	// ModelOpenCodeLogin is how the calls reach the provider's credential:
+	// "store" or "home" use the service account's own OpenCode login
+	// (agent.model.opencode_login, codeye agent --opencode-login), absent is
+	// the managed mode. The worker has no host environment, so the agent
+	// resolves the directories: ModelOpenCodeDataDir is the XDG data home of
+	// "store" and ModelOpenCodeHome the account's home of "home"
+	// (docs/REVIEW.md#opencode-로그인-방식). Paths, never a key.
+	ModelOpenCodeLogin   string `json:"model_opencode_login,omitempty"`
+	ModelOpenCodeDataDir string `json:"model_opencode_data_dir,omitempty"`
+	ModelOpenCodeHome    string `json:"model_opencode_home,omitempty"`
 	// ModelReviewOptions are the names of the review's comparison options
 	// turned on, sorted (codeye agent --model-investigation-split and the
 	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
@@ -216,6 +226,9 @@ type ModelSettings struct {
 	Executable     string `json:"executable,omitempty"`
 	OpenCodeConfig string `json:"opencode_config,omitempty"`
 	OpenCodeAuth   string `json:"opencode_auth,omitempty"`
+	// OpenCodeDataHome is the XDG data home of the service account's
+	// OpenCode, as the agent resolved it (the default of the store login).
+	OpenCodeDataHome string `json:"opencode_data_home,omitempty"`
 }
 
 // Dependencies configures the dependency tasks of a worker.
@@ -272,7 +285,18 @@ type JobSource struct {
 	// one of these is refused before acquisition (the service: the state
 	// and backup directories).
 	ProtectedDirs []string `json:"protected_dirs,omitempty"`
+	// CredentialKind "personal": this fetch must use the project owner's
+	// personal token (A128) from CredentialFile, the owner's token file on
+	// the service machine, and nothing else. CredentialFile is "" when this
+	// agent cannot read personal tokens; the fetch then fails with
+	// personal_token_not_available_on_node. Both are empty for every other
+	// fetch, which reads the hello's GitCredentialFile as before.
+	CredentialKind string `json:"credential_kind,omitempty"`
+	CredentialFile string `json:"credential_file,omitempty"`
 }
+
+// CredentialPersonal is JobSource.CredentialKind of a personal-token fetch.
+const CredentialPersonal = "personal"
 
 // JobSnapshot pins a retry to a cached snapshot. Root is "" when the agent
 // has no cached copy (the worker then fails with snapshot_unavailable).
