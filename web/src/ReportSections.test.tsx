@@ -1522,3 +1522,23 @@ it('gives a projected flat tool finding a localized title without replacing its 
   expect(report.findings[0]).toMatchObject({ title: stored.title, fingerprint: stored.fingerprint ?? null,
     displayTitle: expect.stringContaining('외부에서 받은 가변 객체를 그대로 저장') });
 });
+
+// TC-1080: the sections of the report in the web app. The reading note of the rule tables is in the
+// guide behind the report's help link; a failed tool's status stays on the section page, not inside a
+// fold of its own.
+describe('static analysis section page markers', () => {
+  it('keeps the failed-tool markers while the reading note is in the guide', () => {
+    const doc = structuredClone(sectioned) as any;
+    doc.demo = false;
+    const r = parseAnalysisReport(doc, doc.run_id);
+    const { container } = render(<ReportDocument report={r} />);
+    // The section page opens from its tab, as in the web app.
+    fireEvent.click(screen.getByRole('tab', { name: /^정적 분석/ }));
+    const section = container.querySelector('#report-section-static_analysis') as HTMLElement;
+    expect(section.textContent).toContain('go vet');
+    expect(section.textContent).not.toContain('억제되지 않은 진단을 언어·분석기·규칙으로 묶었습니다');
+    const failed = within(section).getAllByText(new RegExp(t.sections.taskStatus.failed!));
+    expect(failed.length).toBeGreaterThan(0);
+    for (const marker of failed) expect(marker.closest('details')).toBeNull();
+  });
+});

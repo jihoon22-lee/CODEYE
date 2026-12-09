@@ -844,7 +844,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         ))}
         <details><summary>{inspectionsKo.allAnalyzerCounts}</summary><SectionCounts sections={sections} keyName="static_analysis" /></details>
         <details><summary>{t.glossary}</summary><Table head={[s.col.tool,s.col.message]} rows={Object.entries(t.tools)} /></details>
-        <p className="small">{sm.rulesNote}</p>
+        {/* How the rule tables group and rate diagnostics is in the guide behind the report's help link. */}
         {suppressed > 0 && <p className="small">{sm.suppressedRows(suppressed)}</p>}
         <More title={sm.allDiagnostics(allDiagnostics.length)} reveal={findingTarget?.section === 'static_analysis' ? findingTarget : undefined}>
           {() => (

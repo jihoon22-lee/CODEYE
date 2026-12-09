@@ -48,6 +48,8 @@ describe('help links of the screens', () => {
     const text = section(ko.help.report);
     for (const state of ['unreviewed', 'inconclusive', 'refuted', 'supported', 'reproduced']) expect(text).toContain(reportKo.validation[state]);
     for (const words of ['도구 진단', '모델 후보', '분석 공백']) expect(text).toContain(words);
+    // The static analysis page's note on the rule tables (TC-1081).
+    for (const words of ['억제되지 않은 진단', '언어·분석기·규칙', '도구가 보고한 값']) expect(text).toContain(words);
   });
 
   // TC-1081: the explanation each remaining screen no longer shows is in the section its link opens.

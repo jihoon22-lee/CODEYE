@@ -816,7 +816,6 @@ export const reportKo = {
       gaps: (n: number, kinds: number) => `분석 공백 ${n}건(종류 ${kinds}가지).`,
       tools: '분석기별 결과',
       rules: '규칙별 진단',
-      rulesNote: '억제되지 않은 진단을 언어·분석기·규칙으로 묶었습니다. 심각도는 진단이 만든 발견의 것이고, 없으면 도구가 보고한 값입니다.',
       suppressedRows: (n: number) => `소스의 억제 표시가 숨긴 진단 ${n}건은 규칙별 표에 넣지 않았습니다.`,
       allDiagnostics: (n: number) => `작업별 결과·개별 진단·도구 발견 전체(진단 ${n}건)`,
       supported: '근거로 지지한 발견(주요 경로)',
