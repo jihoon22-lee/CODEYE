@@ -25,6 +25,7 @@ export const gitTokensKo = {
   saved: (host: string) => `${host} 토큰을 저장했습니다.`,
   checked: (host: string) => `${host} 토큰을 다시 확인했습니다.`,
   removed: (host: string) => `${host} 토큰을 지웠습니다.`,
+  fetchUnavailable: '⚠ 지금은 서비스의 분석 에이전트가 개인 토큰을 쓸 수 없어, 개인 토큰으로 읽는 분석은 기다립니다.',
   wait: (seconds: number) => `⏳ ${seconds}초 뒤에 다시 할 수 있습니다.`,
   errors: {
     GITHUB_TOKEN_REFUSED: '✗ GitHub가 토큰을 거부했습니다. 저장하지 않았습니다.',

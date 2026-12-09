@@ -160,8 +160,9 @@ type runView struct {
 }
 
 // sourceCredentialView names the kind (personal: the project owner's
-// personal token, platform, none) and the Git host; never a token or an
-// account.
+// personal token, platform, none; unknown: a node other than the service's
+// agent fetched with its own machine's credentials) and the Git host; never
+// a token or an account.
 type sourceCredentialView struct {
 	Kind string `json:"kind"`
 	Host string `json:"host"`

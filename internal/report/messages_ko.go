@@ -103,6 +103,7 @@ var Korean = Locale{
 		"credential.personal":      "소유자 개인 토큰",
 		"credential.platform":      "플랫폼 토큰",
 		"credential.none":          "인증 없음",
+		"credential.unknown":       "분석 노드의 인증정보(서비스가 모름)",
 		"identity.status":          "진행 상태",
 		"identity.verdict":         "검토 결과",
 		"identity.published":       "보고서 작성 시각",

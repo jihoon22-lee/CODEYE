@@ -40,8 +40,9 @@ func TestReportRecordsTheSourceCredential(t *testing.T) {
 	if !strings.Contains(string(html), "소유자 개인 토큰 · github.com") {
 		t.Fatal("HTML lacks the credential")
 	}
-	for kind, label := range map[string]string{"platform": "플랫폼 토큰", "none": "인증 없음"} {
+	for kind, label := range map[string]string{"platform": "플랫폼 토큰", "none": "인증 없음", "unknown": "분석 노드의 인증정보(서비스가 모름)"} {
 		f.in.SourceCredential = &SourceCredential{Kind: kind, Host: "ghe.example.test"}
+		label = strings.NewReplacer("(", `\(`, ")", `\)`).Replace(label)
 		if md := string(RenderMarkdown(build(t, f.in, DefaultRegistry()), strings.Repeat("0", 64), Korean)); !strings.Contains(md, label+` · ghe\.example\.test`) {
 			t.Fatalf("%s not shown", kind)
 		}

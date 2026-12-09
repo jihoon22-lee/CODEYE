@@ -10,7 +10,7 @@ import (
 // row per user and lower-case host, a state of valid or rejected and a
 // structured last result; nodes gain the server-side service_agent mark
 // (one unrevoked node at most); attempts gain the credential kind and host, both
-// or neither and only personal/platform/none; the audit vocabulary takes the
+// or neither and only personal/platform/none/unknown; the audit vocabulary takes the
 // three personal token actions and is still closed; reapplying changes
 // nothing and a 0023 binary refuses the result.
 // TC-1018
@@ -38,7 +38,7 @@ func TestPersonalGitCredentialsMigration(t *testing.T) {
 	execState(t, ctx, c, "23503", insert, newID(), "e.example.test", "octo", nil, "valid", "valid")
 	var tokenColumns int
 	if err := c.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema=$1 AND table_name='user_git_credentials'
-		AND column_name NOT IN ('user_id','host','login','token_kind','state','last_check_result','created_at','updated_at','checked_at','attempted_at')`, schema).Scan(&tokenColumns); err != nil || tokenColumns != 0 {
+		AND column_name NOT IN ('user_id','host','login','token_kind','state','last_check_result','created_at','updated_at','checked_at')`, schema).Scan(&tokenColumns); err != nil || tokenColumns != 0 {
 		t.Fatalf("unexpected columns %d %v", tokenColumns, err)
 	}
 	var attemptColumns int
@@ -48,6 +48,16 @@ func TestPersonalGitCredentialsMigration(t *testing.T) {
 	}
 	if !relationExists(t, ctx, c, schema, "user_git_credentials_host_idx") {
 		t.Fatal("host index missing")
+	}
+	// The save and re-check throttle keeps a row per user and host whether or
+	// not a token row exists, and holds no token.
+	mustExec(t, ctx, c, "INSERT INTO user_git_credential_attempts(user_id,host) VALUES($1,'github.com')", user)
+	execState(t, ctx, c, "23505", "INSERT INTO user_git_credential_attempts(user_id,host) VALUES($1,'github.com')", user)
+	execState(t, ctx, c, "23514", "INSERT INTO user_git_credential_attempts(user_id,host) VALUES($1,'GitHub.com')", user)
+	var throttleColumns int
+	if err := c.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema=$1 AND table_name='user_git_credential_attempts'
+		AND column_name NOT IN ('user_id','host','attempted_at')`, schema).Scan(&throttleColumns); err != nil || throttleColumns != 0 {
+		t.Fatalf("unexpected throttle columns %d %v", throttleColumns, err)
 	}
 	// nodes.service_agent: false by default, at most one unrevoked node.
 	var serviceColumn int

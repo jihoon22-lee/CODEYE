@@ -105,7 +105,7 @@ func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	if err := store.SetMember(ctx, owner, p.ID, member, domain.RoleManager); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &instance.Config{Agent: instance.Agent{Git: "/usr/bin/git"}}
+	cfg := &instance.Config{Agent: instance.Agent{Git: filepath.Join(t.TempDir(), "git")}}
 	plain := &upTarget{repoURL: "https://github.com/acme/widget", host: github.Host}
 	mine, _, err := analyzeTarget(ctx, &running{store: store, user: member}, cfg, instance.Layout{}, plain, pullOptions{}, &out)
 	if err != nil || mine == p.ID {
@@ -177,5 +177,24 @@ func TestStartMarksItsAgentAsTheServiceAgent(t *testing.T) {
 	rows.Close()
 	if len(marked) != 1 || marked[0] != local {
 		t.Fatalf("marked %v, want only %s", marked, local)
+	}
+	// The local agent enrolled again under a new node ID: the next start
+	// marks the new node in place of the old one.
+	renewed := enroll("3-renewed")
+	if err := os.WriteFile(layout.AgentNodeFile(), []byte(`{"node_id":"`+renewed+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	markServiceAgent(ctx, store, layout, &stderr)
+	var only string
+	if err := check.QueryRow(ctx, "SELECT string_agg(id::text,',') FROM nodes WHERE service_agent").Scan(&only); err != nil || only != renewed || stderr.Len() != 0 {
+		t.Fatalf("after a new enrollment marked %q, want %s (%v, %q)", only, renewed, err, stderr.String())
+	}
+	// A revoked node is not marked, and the start says what that means in one line.
+	if err := store.RevokeNode(ctx, renewed); err != nil {
+		t.Fatal(err)
+	}
+	markServiceAgent(ctx, store, layout, &stderr)
+	if line := stderr.String(); strings.Count(line, "\n") != 1 || !strings.Contains(line, "revoked") || !strings.Contains(line, "wait until a later codeye start") {
+		t.Fatalf("revoked node: %q", line)
 	}
 }

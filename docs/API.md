@@ -75,12 +75,13 @@
 | 경로 | 본문 | 결과 |
 |---|---|---|
 | `GET /account/git-credentials` | — | `{items: GitCredential[]}`. 설정의 `git_hosts`와 토큰을 저장한 호스트마다 `{host, state, login, token_kind, last_check, saved_at, can_save, check_available_at}`. `state`는 `none`·`valid`·`rejected`·`unavailable`(행은 있으나 이 서비스가 토큰 파일을 읽지 못함). 자기 항목만 보인다 |
-| `PUT /account/git-credentials` | `{host, token}` | 200 `GitCredential`(`state: "valid"`). 호스트는 `git_hosts`에 있어야 한다(아니면 404). 그 호스트 API에 `GET /user`를 보내 계정을 알려 줄 때만 `secrets/github-users/<user_id>.json`에 쓰고 DB 행을 만든다. 거부 422 `GITHUB_TOKEN_REFUSED`, 권한 없음 422 `GITHUB_FORBIDDEN`, 한도 소진 503 `GITHUB_RATE_LIMITED`, GitHub에 닿지 못함·provider 미등록 502 `GITHUB_UNAVAILABLE`이며 어느 경우도 저장하지 않는다. 형식 오류 400, 이미 저장한 호스트는 마지막 시도에서 1분 안이면 429 `RATE_LIMITED`와 `Retry-After`. 예전 형식의 사용자 파일은 새 형식으로 바뀐다. 감사 `account.git_credential_saved`(host, login) |
-| `POST /account/git-credentials/check` | `{host}` | 200 `GitCredential`. 저장한 토큰으로 `GET /user`를 한 번 더 보낸다. 거부되면 `rejected`, 계정을 알려 주면 `valid`이고 한도·연결 실패는 상태를 바꾸지 않는다. 1분 한도(429), 저장한 토큰이 없으면 404, 파일을 읽지 못하면 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`. 감사 `account.git_credential_checked`(host, status, login) |
-| `POST /account/git-credentials/remove` | `{host}` | 200 `GitCredential`(`state: "none"`). 파일 항목과 행을 함께 지운다. 그 호스트의 소유 프로젝트는 플랫폼 토큰으로 돌아간다. 없으면 404. 감사 `account.git_credential_removed`(host, login, user_id) |
+| `PUT /account/git-credentials` | `{host, token}` | 200 `GitCredential`(`state: "valid"`). 호스트는 `git_hosts`에 있어야 한다(아니면 404). 그 호스트 API에 `GET /user`를 보내 계정을 알려 줄 때만 `secrets/github-users/<user_id>.json`에 쓰고 DB 행을 만든다. 거부 422 `GITHUB_TOKEN_REFUSED`, 권한 없음 422 `GITHUB_FORBIDDEN`, 한도 소진 503 `GITHUB_RATE_LIMITED`, GitHub에 닿지 못함·provider 미등록 502 `GITHUB_UNAVAILABLE`이며 어느 경우도 저장하지 않는다. 형식 오류 400. 같은 사용자·호스트의 마지막 저장·다시 확인 시도(거부된 저장 포함)에서 1분 안이면 GitHub에 묻지 않고 429 `RATE_LIMITED`와 `Retry-After`. 예전 형식의 사용자 파일은 새 형식으로 바뀐다. 감사 `account.git_credential_saved`(host) |
+| `POST /account/git-credentials/check` | `{host}` | 200 `GitCredential`. 저장한 토큰으로 `GET /user`를 한 번 더 보낸다. 거부되면 `rejected`, 계정을 알려 주면 `valid`이고 한도·연결 실패는 상태를 바꾸지 않는다. 1분 한도(429), 저장한 토큰이 없으면 404, 파일을 읽지 못하면 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`. 감사 `account.git_credential_checked`(host, status) |
+| `POST /account/git-credentials/remove` | `{host}` | 200 `GitCredential`(`state: "none"`). 파일 항목과 행을 함께 지운다. 그 호스트의 소유 프로젝트는 플랫폼 토큰으로 돌아간다. 설정의 `git_hosts`에서 빠진 호스트도 지우며, 그때 답은 `can_save: false`인 같은 모양이다. 저장한 토큰이 없으면 404. 감사 `account.git_credential_removed`(host, user_id) |
 
 - 프로젝트 보기(`Project`)의 `owner_personal_token`은 소유자가 그 프로젝트 호스트의 개인 토큰을 저장했는지다. 구성원에게도 이 사실만 보이고 계정 이름은 없다.
-- 실행 보기(`RunView`)의 `source_credential`은 Git 가져오기에 쓴(또는 쓰려 한) 인증정보 `{kind, host}`(`personal`·`platform`·`none`)이고, 아직 맡지 않았거나 Git이 아니면 null이다.
+- 목록과 각 항목(저장·다시 확인·지우기의 답 포함)의 `personal_fetch_available`은 지금 개인 토큰으로 가져올 수 있는 서비스 에이전트가 있는지다(표시됨, 철회되지 않음, heartbeat가 신선함, 개인 토큰 폴더를 받음). false인 동안 개인 토큰으로 읽는 run은 `personal_token_not_available_on_node`로 기다리고, 계정 화면은 토큰을 저장한 사용자에게 이를 한 줄로 알린다.
+- 실행 보기(`RunView`)의 `source_credential`은 Git 가져오기에 쓴(또는 쓰려 한) 인증정보 `{kind, host}`(`personal`·`platform`·`none`·`unknown`)이고, 아직 맡지 않았거나 Git이 아니면 null이다. `platform`·`none`은 서비스 에이전트가 맡은 시도에만 적고, 다른 노드는 자기 머신의 인증정보 파일을 읽으므로 `unknown`이다.
 - 개인 토큰이 있는 프로젝트의 PR 고정은 그 토큰으로 묻는다. 거부되면 플랫폼 토큰으로 다시 묻지 않고 422 `GIT_PERSONAL_TOKEN_REJECTED`, 파일을 읽지 못하면 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`, 소유자가 비활성이면 409 `GIT_PERSONAL_TOKEN_OWNER_DISABLED`다([pull request run](#pull-request-run)).
 
 ### CSRF
@@ -399,7 +400,7 @@
 | `progress.waiting_reason` | [대기 사유](#대기-사유). `queued`일 때만 값이 있다. |
 | `raw_evidence_removed_at` | [보존 정리](OPERATIONS.md#보존-정리)가 이 run의 원시 산출물 내용을 지운 마지막 시각. 지운 적이 없으면 null. 보고서는 그대로다. |
 | `pull_request` | pull request run에만 있다. 고정한 pull request와 결과 댓글 상태([pull request run](#pull-request-run)) |
-| `source_credential` | Git 가져오기에 쓴(또는 쓰려다 실패한) 인증정보의 종류(`personal`·`platform`·`none`)와 호스트. 배정할 때 정하고 바뀌지 않는다. 아직 맡지 않았거나 Git이 아니면 null([개인 Git 토큰](#개인-git-토큰)) |
+| `source_credential` | Git 가져오기에 쓴(또는 쓰려다 실패한) 인증정보의 종류(`personal`·`platform`·`none`·`unknown`)와 호스트. 배정할 때 정하고 바뀌지 않는다. 아직 맡지 않았거나 Git이 아니면 null([개인 Git 토큰](#개인-git-토큰)) |
 
 ### 단계 집계
 

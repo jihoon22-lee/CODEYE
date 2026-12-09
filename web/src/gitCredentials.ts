@@ -13,7 +13,12 @@ export type GitCredential = {
   saved_at: string | null;
   can_save: boolean;
   check_available_at: string | null;
+  // The service's own agent can fetch with a personal token now; while false, analyses that read
+  // with one wait (personal_token_not_available_on_node).
+  personal_fetch_available: boolean;
 };
+
+export type GitCredentials = { items: GitCredential[]; personal_fetch_available: boolean };
 
 function rec(v: unknown): Record<string, unknown> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new TypeError('object');
@@ -33,7 +38,7 @@ const nullableDate = (v: unknown): string | null => (v === null || v === undefin
 
 export function parseGitCredential(v: unknown): GitCredential {
   const o = rec(v);
-  if (typeof o.can_save !== 'boolean') throw new TypeError('boolean');
+  if (typeof o.can_save !== 'boolean' || typeof o.personal_fetch_available !== 'boolean') throw new TypeError('boolean');
   let check: GitCredentialCheck | null = null;
   if (o.last_check != null) {
     const c = rec(o.last_check);
@@ -42,11 +47,13 @@ export function parseGitCredential(v: unknown): GitCredential {
   return {
     host: str(o.host), state: str(o.state), login: nullableStr(o.login), token_kind: nullableStr(o.token_kind), last_check: check,
     saved_at: nullableDate(o.saved_at), can_save: o.can_save, check_available_at: nullableDate(o.check_available_at),
+    personal_fetch_available: o.personal_fetch_available,
   };
 }
 
-export function parseGitCredentials(v: unknown): GitCredential[] {
-  const items = rec(v).items;
-  if (!Array.isArray(items)) throw new TypeError('array');
-  return items.map(parseGitCredential);
+export function parseGitCredentials(v: unknown): GitCredentials {
+  const o = rec(v);
+  if (!Array.isArray(o.items)) throw new TypeError('array');
+  if (typeof o.personal_fetch_available !== 'boolean') throw new TypeError('boolean');
+  return { items: o.items.map(parseGitCredential), personal_fetch_available: o.personal_fetch_available };
 }

@@ -610,7 +610,7 @@ v0.2.0의 DB migration은 23개다(`codeye version --json`의 `migrations`). v0.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
-**migration 0024(개인 Git 토큰).** 표 `user_git_credentials`(토큰 없는 메타데이터)와 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 올린 뒤 처음 `up`·`start`가 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. 그 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 0024를 적용한 DB에서는 이전 바이너리가 시작하지 않는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). [개인 토큰](GITHUB.md#개인-토큰)
+**migration 0024(개인 Git 토큰).** 표 `user_git_credentials`(토큰 없는 메타데이터)와 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 올린 뒤 처음 `up`·`start`가 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. 그 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 0024를 적용한 DB에서는 이전 바이너리가 시작하지 않는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). [개인 토큰](GITHUB.md#개인-토큰)
 
 ### v0.1.3에서 올릴 때
 

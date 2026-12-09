@@ -60,10 +60,17 @@ type gitCredentialView struct {
 	// CheckAvailableAt is when the next save or re-check is allowed, null
 	// when it is allowed now.
 	CheckAvailableAt *time.Time `json:"check_available_at"`
+	// PersonalFetchAvailable: the service's own agent can fetch with a
+	// personal token now (marked by codeye up/start, heartbeat fresh, token
+	// directory given). While false, runs that read with a personal token
+	// wait with personal_token_not_available_on_node.
+	PersonalFetchAvailable bool `json:"personal_fetch_available"`
 }
 
 type gitCredentialsView struct {
 	Items []gitCredentialView `json:"items"`
+	// PersonalFetchAvailable is gitCredentialView.PersonalFetchAvailable.
+	PersonalFetchAvailable bool `json:"personal_fetch_available"`
 }
 
 // gitHosts are the configured git_hosts this service fetches from.
@@ -96,11 +103,24 @@ func (s *Server) gitCredentialItems(q *request) (gitCredentialsView, error) {
 		}
 	}
 	sort.Strings(hosts)
+	attempts, err := s.store.GitCredentialAttempts(ctx, q.session.UserID)
+	if err != nil {
+		return gitCredentialsView{}, err
+	}
+	available, err := s.store.PersonalFetchAvailable(ctx)
+	if err != nil {
+		return gitCredentialsView{}, err
+	}
 	file := s.personalFile(q.session.UserID)
 	stored, _ := github.ReadUserCredentials(file)
-	out := gitCredentialsView{Items: []gitCredentialView{}}
+	out := gitCredentialsView{Items: []gitCredentialView{}, PersonalFetchAvailable: available}
 	for _, h := range hosts {
-		it := gitCredentialView{Host: h, State: personalNone, CanSave: slices.Contains(configured, h) && file != ""}
+		it := gitCredentialView{Host: h, State: personalNone, CanSave: slices.Contains(configured, h) && file != "", PersonalFetchAvailable: available}
+		if at, ok := attempts[h]; ok {
+			if next := at.Add(githubCheckInterval); next.After(time.Now()) {
+				it.CheckAvailableAt = &next
+			}
+		}
 		if r, ok := byHost[h]; ok {
 			it.State = r.State
 			if e, has := stored[h]; !has || e.Source != github.SourcePersonal {
@@ -111,9 +131,6 @@ func (s *Server) gitCredentialItems(q *request) (gitCredentialsView, error) {
 			saved := r.UpdatedAt
 			it.SavedAt = &saved
 			it.LastCheck = &gitCredentialCheckView{Result: r.LastCheckResult, CheckedAt: r.CheckedAt}
-			if next := r.Attempted.Add(githubCheckInterval); next.After(time.Now()) {
-				it.CheckAvailableAt = &next
-			}
 		}
 		out.Items = append(out.Items, it)
 	}
@@ -140,6 +157,10 @@ func (s *Server) listGitCredentials(q *request) {
 	writeJSON(q.w, http.StatusOK, v)
 }
 
+// writeGitCredentialItem answers with host's entry as the list shows it. A
+// host the list no longer shows (its token was just removed and it is not
+// one of the configured git_hosts any more) is answered as an entry
+// without a token that cannot be saved.
 func (s *Server) writeGitCredentialItem(q *request, host string) {
 	v, err := s.gitCredentialItems(q)
 	if err != nil {
@@ -152,7 +173,7 @@ func (s *Server) writeGitCredentialItem(q *request, host string) {
 			return
 		}
 	}
-	writeError(q.w, q.r, http.StatusNotFound, "NOT_FOUND", "this host is not one of the configured git_hosts", false)
+	writeJSON(q.w, http.StatusOK, gitCredentialView{Host: host, State: personalNone, PersonalFetchAvailable: v.PersonalFetchAvailable})
 }
 
 // readHost decodes {"host": string} (plus token when withToken).
@@ -260,14 +281,16 @@ func (s *Server) saveGitCredential(q *request) {
 	defer scancel()
 	if _, err := s.store.SaveGitCredential(sctx, q.session.UserID, host, login, postgres.TokenKind(token)); err != nil {
 		// No token without its row and audit row: put the earlier entry back.
-		_ = github.UpdateUserCredentials(file, func(c github.PlatformCredentials) (bool, error) {
+		if rerr := github.UpdateUserCredentials(file, func(c github.PlatformCredentials) (bool, error) {
 			if had {
 				c[host] = previous
 			} else {
 				delete(c, host)
 			}
 			return true, nil
-		})
+		}); rerr != nil {
+			s.log.Error("a personal token saved without its row could not be undone", "host", host, "error", rerr.Error())
+		}
 		s.githubCredentialError(q, err)
 		return
 	}
@@ -372,10 +395,12 @@ func (s *Server) removePersonal(q *request, by postgres.Principal, user, host st
 	defer cancel()
 	if _, err := s.store.RemoveGitCredential(ctx, by, user, host); err != nil {
 		if had {
-			_ = github.UpdateUserCredentials(file, func(c github.PlatformCredentials) (bool, error) {
+			if rerr := github.UpdateUserCredentials(file, func(c github.PlatformCredentials) (bool, error) {
 				c[host] = previous
 				return true, nil
-			})
+			}); rerr != nil {
+				s.log.Error("a personal token whose row could not be removed could not be put back", "host", host, "error", rerr.Error())
+			}
 		}
 		if errors.Is(err, domain.ErrNotFound) {
 			writeError(q.w, q.r, http.StatusNotFound, "NOT_FOUND", "no personal token is saved for this host", false)

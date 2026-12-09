@@ -35,7 +35,7 @@
         "source_credential": {
           "$comment": "Git 스냅샷을 가져온 인증정보의 종류와 호스트(생성기 35부터). 토큰과 계정은 싣지 않는다.",
           "type": "object", "additionalProperties": false, "required": ["kind", "host"],
-          "properties": {"kind": {"enum": ["personal", "platform", "none"]}, "host": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[^A-Z\\s]+$"}}
+          "properties": {"kind": {"enum": ["personal", "platform", "none", "unknown"]}, "host": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[^A-Z\\s]+$"}}
         }
       }
     },

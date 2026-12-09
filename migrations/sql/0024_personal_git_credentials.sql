@@ -13,7 +13,6 @@
 --   token_kind: 값의 모양으로 알 수 있는 종류(classic, fine_grained), 알 수 없으면 NULL
 --   state: valid(마지막 확인이나 저장이 계정을 받음) · rejected(GitHub나 git이 토큰을 거부함)
 --   last_check_result: 마지막 확인의 구조화된 코드(valid, token_refused, git_rejected, github_* 종류)
---   attempted_at: 마지막 확인 시도 시각. 다시 확인을 사용자·호스트마다 일정 간격으로 제한한다
 -- 파일 항목이 없어진 경우(다른 머신에 복원 등)는 행에 적지 않고 읽을 때 파일을 보고 알린다.
 
 CREATE TABLE user_git_credentials (
@@ -26,7 +25,6 @@ CREATE TABLE user_git_credentials (
     created_at        timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at        timestamptz NOT NULL DEFAULT clock_timestamp(),
     checked_at        timestamptz NOT NULL DEFAULT clock_timestamp(),
-    attempted_at      timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (user_id, host)
 );
 
@@ -34,14 +32,30 @@ CREATE TABLE user_git_credentials (
 CREATE INDEX user_git_credentials_host_idx ON user_git_credentials (host);
 
 -- ---------------------------------------------------------------------------
+-- user_git_credential_attempts: 사용자와 호스트마다 마지막으로 GET /user를 물은 시각
+-- ---------------------------------------------------------------------------
+-- 저장과 다시 확인은 모두 호스트의 API에 묻는다. 사용자·호스트마다 일정 간격(플랫폼 토큰과 같은 1분)에 한 번만
+-- 묻도록 시각을 적는다. 저장이 실패해 user_git_credentials 행이 생기지 않아도 이 행은 남아 다음 저장을 막는다.
+-- 토큰과 계정은 적지 않는다.
+
+CREATE TABLE user_git_credential_attempts (
+    user_id      uuid        NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    host         text        NOT NULL CHECK (char_length(host) BETWEEN 1 AND 253 AND host = lower(host)),
+    attempted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (user_id, host)
+);
+
+-- ---------------------------------------------------------------------------
 -- attempts.source_credential: 그 attempt의 소스 가져오기에 쓴 인증정보의 종류와 호스트
 -- ---------------------------------------------------------------------------
--- claim이 정해 attempt를 만들 때 함께 적는다. personal(소유자의 개인 토큰) · platform(플랫폼 토큰) · none(익명).
+-- claim이 정해 attempt를 만들 때 함께 적는다. personal(소유자의 개인 토큰) · platform(플랫폼 토큰) · none(익명) ·
+-- unknown(서비스 에이전트가 아닌 노드가 가져왔다. 그 노드는 자기 머신의 인증정보 파일을 읽으므로 컨트롤러는 무엇을 썼는지 모른다).
+-- platform과 none은 서비스 에이전트가 가져온 attempt에만 적는다.
 -- 새로 가져오는 Git attempt에만 있고, 고정된 snapshot을 다시 쓰는 attempt와 폴더 소스는 NULL이다. 토큰과 계정은 적지 않는다.
 -- 한 번 적은 값은 바뀌지 않는다.
 
 ALTER TABLE attempts
-    ADD COLUMN source_credential      text NULL CHECK (source_credential IS NULL OR source_credential IN ('personal', 'platform', 'none')),
+    ADD COLUMN source_credential      text NULL CHECK (source_credential IS NULL OR source_credential IN ('personal', 'platform', 'none', 'unknown')),
     ADD COLUMN source_credential_host text NULL CHECK (source_credential_host IS NULL OR
                                                        (char_length(source_credential_host) BETWEEN 1 AND 253 AND source_credential_host = lower(source_credential_host))),
     ADD CONSTRAINT attempts_source_credential_host CHECK ((source_credential IS NULL) = (source_credential_host IS NULL));
@@ -76,10 +90,10 @@ CREATE UNIQUE INDEX nodes_one_service_agent ON nodes ((true)) WHERE service_agen
 -- ---------------------------------------------------------------------------
 -- 감사 action(0021 목록에 더한다)
 -- ---------------------------------------------------------------------------
--- account.git_credential_saved: 사용자가 개인 토큰을 저장했다(detail host, login).
--- account.git_credential_checked: 사용자가 개인 토큰을 다시 확인했다(detail host, status, login).
--- account.git_credential_removed: 사용자가 자기 개인 토큰을, 또는 관리자가 다른 사용자의 개인 토큰을 지웠다(detail host, login, user_id).
--- 어느 행에도 토큰 값은 없다.
+-- account.git_credential_saved: 사용자가 개인 토큰을 저장했다(detail host).
+-- account.git_credential_checked: 사용자가 개인 토큰을 다시 확인했다(detail host, status).
+-- account.git_credential_removed: 사용자가 자기 개인 토큰을, 또는 관리자가 다른 사용자의 개인 토큰을 지웠다(detail host, user_id).
+-- 어느 행에도 토큰 값과 GitHub 계정(login)은 없다. 관리자가 감사 기록을 읽으므로 계정은 사용자 자신의 화면에만 보인다.
 
 ALTER TABLE audit_events DROP CONSTRAINT audit_events_action_check;
 

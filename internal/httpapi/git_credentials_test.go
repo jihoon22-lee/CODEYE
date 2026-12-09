@@ -113,7 +113,7 @@ func (w *personalWorld) logins(n int) map[string]int {
 
 func (w *personalWorld) rewind() {
 	w.e.t.Helper()
-	if _, err := w.e.pool.Exec(context.Background(), "UPDATE user_git_credentials SET attempted_at=attempted_at-interval '2 minutes'"); err != nil {
+	if _, err := w.e.pool.Exec(context.Background(), "UPDATE user_git_credential_attempts SET attempted_at=attempted_at-interval '2 minutes'"); err != nil {
 		w.e.t.Fatal(err)
 	}
 }
@@ -134,16 +134,28 @@ func TestPersonalGitCredentialsOverHTTP(t *testing.T) {
 	e, ctx := w.e, context.Background()
 	file := github.UserCredentialFile(github.UserCredentialDir(w.state), w.owner.id)
 
-	if it := w.item(w.owner); it["state"] != "none" || it["can_save"] != true || it["login"] != nil {
+	if it := w.item(w.owner); it["state"] != "none" || it["can_save"] != true || it["login"] != nil || it["personal_fetch_available"] != false {
 		t.Fatalf("nothing saved %v", it)
 	}
 	// A refused token: nothing stored, nothing written.
 	refused := personalTestToken("r")
 	w.call("PUT", "/api/v1/account/git-credentials", map[string]string{"host": "github.com", "token": refused}, w.owner, 422, "GITHUB_TOKEN_REFUSED")
+	// A second save inside the minute is refused before GitHub is asked,
+	// though the first left no token row.
+	asked := len(w.fake.Requests())
+	again := w.call("PUT", "/api/v1/account/git-credentials", map[string]string{"host": "github.com", "token": personalTestToken("s")}, w.owner, 429, "RATE_LIMITED")
+	if again.header.Get("Retry-After") == "" || len(w.fake.Requests()) != asked {
+		t.Fatalf("second save inside the interval reached GitHub or had no Retry-After: %d requests", len(w.fake.Requests())-asked)
+	}
+	if it := w.item(w.owner); it["state"] != "none" || it["check_available_at"] == nil {
+		t.Fatalf("the list does not say when a save is allowed again %v", it)
+	}
+	w.rewind()
 	// The API cannot be reached: nothing stored either.
 	w.fake.FailPrefix, w.fake.FailStatus = "/user", 502
 	w.call("PUT", "/api/v1/account/git-credentials", map[string]string{"host": "github.com", "token": w.personal}, w.owner, 502, "GITHUB_UNAVAILABLE")
 	w.fake.FailPrefix = ""
+	w.rewind()
 	// A host that is not one of git_hosts, and bad bodies.
 	w.call("PUT", "/api/v1/account/git-credentials", map[string]string{"host": "git.example.test", "token": w.personal}, w.owner, 404, "NOT_FOUND")
 	w.call("PUT", "/api/v1/account/git-credentials", map[string]any{"host": "github.com"}, w.owner, 400, "INVALID_REQUEST")
@@ -237,6 +249,7 @@ func TestPersonalGitCredentialsOverHTTP(t *testing.T) {
 	w.call("POST", "/api/v1/account/git-credentials/remove", map[string]string{"host": "github.com"}, w.owner, 404, "NOT_FOUND")
 
 	// Removal by an administrator; a non-administrator is refused.
+	w.rewind()
 	w.call("PUT", "/api/v1/account/git-credentials", map[string]string{"host": "github.com", "token": w.personal}, w.owner, 200, "")
 	w.call("POST", "/api/v1/admin/users/"+w.owner.id+"/git-credentials/remove", map[string]string{"host": "github.com"}, w.member, 403, "FORBIDDEN")
 	if r := w.call("POST", "/api/v1/admin/users/"+w.owner.id+"/git-credentials/remove", map[string]string{"host": "github.com"}, w.root, 200, ""); r.body["removed"] != true || strings.Contains(string(r.raw), "alice") {
@@ -261,6 +274,49 @@ func TestPersonalGitCredentialsOverHTTP(t *testing.T) {
 	rs.Close()
 	if audits["account.git_credential_saved"] != 2 || audits["account.git_credential_checked"] != 1 || audits["account.git_credential_removed"] != 2 {
 		t.Fatalf("audit rows %v", audits)
+	}
+	// Administrators read audit rows: they name the host, never the login.
+	var withLogin, withHost int
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FILTER (WHERE detail ? 'login'),count(*) FILTER (WHERE detail->>'host'='github.com') FROM audit_events WHERE action LIKE 'account.git_credential_%'").Scan(&withLogin, &withHost); err != nil || withLogin != 0 || withHost != 5 {
+		t.Fatalf("audit details: %d with login, %d with host, %v", withLogin, withHost, err)
+	}
+	if a := w.call("GET", "/api/v1/audit", nil, w.root, 200, ""); strings.Contains(string(a.raw), "alice") || !strings.Contains(string(a.raw), "account.git_credential_saved") {
+		t.Fatalf("audit list %s", a.raw)
+	}
+
+	// The flag says whether the service's agent can fetch with a personal
+	// token: only a marked node with a fresh heartbeat reporting the token
+	// directory makes it true.
+	node := e.enrollNode()
+	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
+	e.node("POST", "/api/v1/nodes/"+node.NodeID+"/heartbeat", heartbeatBody([]string{domain.NewID()}, caps), nreq{secret: node.NodeSecret}).want(t, 200, "")
+	if v := w.call("GET", "/api/v1/account/git-credentials", nil, w.owner, 200, ""); v.body["personal_fetch_available"] != false {
+		t.Fatalf("an unmarked node made personal fetches available %s", v.raw)
+	}
+	if err := e.store.MarkServiceAgent(ctx, node.NodeID); err != nil {
+		t.Fatal(err)
+	}
+	if v := w.call("GET", "/api/v1/account/git-credentials", nil, w.owner, 200, ""); v.body["personal_fetch_available"] != true {
+		t.Fatalf("the marked agent is not reported %s", v.raw)
+	}
+
+	// A host taken out of git_hosts while a token is still stored: removal
+	// succeeds and answers an entry without a token, not 404.
+	w.rewind()
+	if r := w.call("PUT", "/api/v1/account/git-credentials", map[string]string{"host": "github.com", "token": w.personal}, w.owner, 200, ""); r.body["personal_fetch_available"] != true {
+		t.Fatalf("save answer without the flag %s", r.raw)
+	}
+	if err := os.WriteFile(filepath.Join(w.state, "run", InstanceSetupFile), []byte(`{"schema_version":"0.1","model":null,"git":true,"git_hosts":[],"offline":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if it := w.item(w.owner); it["state"] != "valid" || it["can_save"] != false {
+		t.Fatalf("a stored token of a host outside git_hosts %v", it)
+	}
+	if r := w.call("POST", "/api/v1/account/git-credentials/remove", map[string]string{"host": "github.com"}, w.owner, 200, ""); r.body["state"] != "none" || r.body["host"] != "github.com" || r.body["can_save"] != false {
+		t.Fatalf("removal of a host outside git_hosts %s", r.raw)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("file after removal: %v", err)
 	}
 	w.scan(t, w.personal, refused)
 }

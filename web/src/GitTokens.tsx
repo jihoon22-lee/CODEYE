@@ -21,23 +21,30 @@ function errorText(e: unknown): ErrorText {
 
 export function GitTokens({ api }: { api: Api }) {
   const [items, setItems] = useState<GitCredential[] | null>(null);
+  const [fetchAvailable, setFetchAvailable] = useState(true);
   const [error, setError] = useState<ErrorText | null>(null);
   const [loads, setLoads] = useState(0);
   const reload = useCallback(() => setLoads(n => n + 1), []);
   useEffect(() => {
     const abort = new AbortController();
     api.listGitCredentials(abort.signal).then(
-      v => { setItems(v); setError(null); },
+      v => { setItems(v.items); setFetchAvailable(v.personal_fetch_available); setError(null); },
       e => { if (!abort.signal.aborted) setError(describeError(e)); },
     );
     return () => abort.abort();
   }, [api, loads]);
-  const replace = (item: GitCredential) => setItems(list => list && list.map(x => (x.host === item.host ? item : x)));
+  const replace = (item: GitCredential) => {
+    setItems(list => list && list.map(x => (x.host === item.host ? item : x)));
+    setFetchAvailable(item.personal_fetch_available);
+  };
+  // Only a stored token makes runs wait for the service's agent, so the line shows only then.
+  const waits = !fetchAvailable && items?.some(x => x.state !== 'none');
   return <section className="panel" aria-labelledby="git-tokens-title">
     <h3 id="git-tokens-title">{g.title}</h3>
     <p className="small">{g.hint}</p>
     {error && <LoadError error={error} prefix={g.loadFailed} onRetry={reload} retryLabel={t.accounts.admin.reload} />}
     {items === null && !error && <Skeleton label={t.accounts.admin.loading} shape="table" />}
+    {waits && <p role="status" className="small">{g.fetchUnavailable}</p>}
     {items?.length === 0 && <p>{g.empty}</p>}
     {items && items.length > 0 && <ul className="stack">{items.map(item => <TokenRow key={item.host} api={api} item={item} onChange={replace} />)}</ul>}
   </section>;

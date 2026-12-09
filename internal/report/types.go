@@ -210,7 +210,9 @@ type Inputs struct {
 
 // SourceCredential names the kind of credential a Git fetch used and the
 // host it was sent to: personal (the project owner's personal token),
-// platform (the service's token for the host) or none (anonymous).
+// platform (the service's token for the host), none (anonymous) or unknown
+// (a node other than the service's agent fetched with its own machine's
+// credentials, which the controller does not see).
 type SourceCredential struct {
 	Kind string `json:"kind"`
 	Host string `json:"host"`

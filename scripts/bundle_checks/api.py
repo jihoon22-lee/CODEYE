@@ -513,8 +513,10 @@ def check_account_contracts() -> None:
             ensure((item["state"] == "configured") == (item["reason"] is None), "A GitHub credential state other than configured has a reason")
             ensure(item["can_remove"] == (item["source"] == "administrator"), "Only a token an administrator saved can be removed")
             ensure((item["config_source"] is not None) <= (item["source"] == "administrator"), "A config source that replaces the token is named only for an administrator-saved token")
+        ensure(isinstance(doc["git_credentials"].get("personal_fetch_available"), bool), "The personal token list says whether the service's agent can use one")
         for item in doc["git_credentials"]["items"]:
             personal.validate(item)
+            ensure(item["personal_fetch_available"] == doc["git_credentials"]["personal_fetch_available"], "Every personal token entry carries the list's personal_fetch_available")
             stored = item["state"] != "none"
             ensure(all((item[k] is not None) == stored for k in ("login", "saved_at", "last_check")),
                    "A personal token entry has login, saved_at and last_check exactly when a token is stored")
@@ -563,6 +565,8 @@ def check_account_contracts() -> None:
         ("personal token entry with its token", lambda d: d["git_credentials"]["items"][1].update(token="tok")),
         ("personal token state outside the vocabulary", lambda d: d["git_credentials"]["items"][1].update(state="configured")),
         ("personal token login without a stored token", lambda d: d["git_credentials"]["items"][0].update(login="dana-gh")),
+        ("personal token entry without the agent flag", lambda d: d["git_credentials"]["items"][1].pop("personal_fetch_available")),
+        ("personal token entry disagreeing with the list's agent flag", lambda d: d["git_credentials"]["items"][2].update(personal_fetch_available=False)),
         ("administrator count of personal tokens missing", lambda d: d["github_credentials"]["items"][0].pop("personal_tokens")),
         ("permission check with its token", lambda d: d["github_permissions"][0].update(token="ghp_example")),
         ("permission state outside the vocabulary", lambda d: d["github_permissions"][0]["capabilities"][0].update(state="valid")),

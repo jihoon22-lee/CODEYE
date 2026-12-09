@@ -80,7 +80,8 @@ var platformCredentialsMu sync.Mutex
 // requests do not lose each other's change. A file that cannot be read is
 // returned as the error and left untouched; the service start (a separate
 // process) is not covered by the lock. change may edit the map in place; it
-// returns false to write nothing.
+// returns false to write nothing. A change that leaves no entry removes the
+// file, so undoing the first save leaves no file rather than an empty one.
 func UpdatePlatformCredentials(path string, change func(PlatformCredentials) (bool, error)) error {
 	platformCredentialsMu.Lock()
 	defer platformCredentialsMu.Unlock()
@@ -93,6 +94,12 @@ func UpdatePlatformCredentials(path string, change func(PlatformCredentials) (bo
 	}
 	if write, err := change(creds); err != nil || !write {
 		return err
+	}
+	if len(creds) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.New("cannot remove the platform credential file")
+		}
+		return nil
 	}
 	return WritePlatformCredentials(path, creds)
 }

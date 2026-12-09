@@ -410,7 +410,7 @@ export const ko = {
     snapshot: '소스 스냅샷',
     snapshotNone: '아직 소스를 받지 않음',
     sourceCredential: '소스 인증',
-    sourceCredentials: { personal: '소유자 개인 토큰', platform: '플랫폼 토큰', none: '인증 없음' } as Record<string, string>,
+    sourceCredentials: { personal: '소유자 개인 토큰', platform: '플랫폼 토큰', none: '인증 없음', unknown: '분석 노드의 인증정보(서비스가 모름)' } as Record<string, string>,
     stage: '단계',
     tasks: '작업',
     tasksValue: (done: number, total: number | null) => (total === null ? `${done} 완료 / 전체 미정` : `${done} / ${total} 완료`),

@@ -201,6 +201,19 @@ func (s *Store) MarkServiceAgent(ctx context.Context, node string) error {
 	return err
 }
 
+// PersonalFetchAvailable reports whether a node can fetch with a personal
+// token now: the marked, unrevoked service agent, with a fresh heartbeat
+// that reports the controller's sources and the personal token directory
+// (nodeView.personalFetcher). Without one, runs that read with a personal
+// token wait with personal_token_not_available_on_node.
+func (s *Store) PersonalFetchAvailable(ctx context.Context) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM nodes WHERE service_agent AND revoked_at IS NULL
+		AND last_heartbeat_at>clock_timestamp()-$1*interval '1 millisecond' AND capabilities @> $2::text[])`,
+		NodeStaleAfter.Milliseconds(), []string{nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}).Scan(&ok)
+	return ok, err
+}
+
 func (s *Store) RevokeNode(ctx context.Context, id string) error {
 	if !validIDs(id) {
 		return domain.ErrInvalid

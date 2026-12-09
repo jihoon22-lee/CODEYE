@@ -25,14 +25,17 @@ func TestPersonalTokenJobsOnlyOnTheServiceAgent(t *testing.T) {
 	if _, err := New(Config{StateDir: t.TempDir(), GitUserCredentialDir: "relative", ControllerSources: true}); err == nil {
 		t.Fatal("a relative personal token directory")
 	}
-	service := &Agent{cfg: Config{ControllerSources: true, GitUserCredentialDir: dir, GitExecutable: "/usr/bin/git"}}
+	// The capabilities only ask whether a git executable is configured: an
+	// absolute path under the test's directory serves on every OS.
+	git := filepath.Join(t.TempDir(), "git")
+	service := &Agent{cfg: Config{ControllerSources: true, GitUserCredentialDir: dir, GitExecutable: git}}
 	if caps := service.capabilities(); !slices.Contains(caps, nodeproto.UserGitCredentialsCapability) || !slices.Contains(caps, nodeproto.ControllerSourcesCapability) {
 		t.Fatalf("service agent %v", caps)
 	}
 	for _, other := range []*Agent{
-		{cfg: Config{ControllerSources: true, GitExecutable: "/usr/bin/git"}},
+		{cfg: Config{ControllerSources: true, GitExecutable: git}},
 		{cfg: Config{ControllerSources: true, GitUserCredentialDir: dir}},
-		{cfg: Config{GitExecutable: "/usr/bin/git", GitHosts: []string{"github.com"}}},
+		{cfg: Config{GitExecutable: git, GitHosts: []string{"github.com"}}},
 	} {
 		if slices.Contains(other.capabilities(), nodeproto.UserGitCredentialsCapability) {
 			t.Fatalf("%+v advertises personal tokens", other.cfg)
@@ -46,7 +49,7 @@ func TestPersonalTokenJobsOnlyOnTheServiceAgent(t *testing.T) {
 	if j.Source.CredentialKind != workerproto.CredentialPersonal || j.Source.CredentialFile != filepath.Join(dir, owner+".json") || j.Source.AllowedHost != "github.com" {
 		t.Fatalf("service job %+v", j.Source)
 	}
-	remote := &Agent{cfg: Config{GitExecutable: "/usr/bin/git", GitHosts: []string{"github.com"}}}
+	remote := &Agent{cfg: Config{GitExecutable: git, GitHosts: []string{"github.com"}}}
 	if j := remote.buildJob(&a); j.Source.CredentialKind != workerproto.CredentialPersonal || j.Source.CredentialFile != "" {
 		t.Fatalf("remote job %+v", j.Source)
 	}

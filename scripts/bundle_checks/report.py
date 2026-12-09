@@ -235,7 +235,7 @@ def check_source_credential_contract(validators: dict, report: dict) -> int:
             edit(out)
         return out
 
-    for kind in ("personal", "platform", "none"):
+    for kind in ("personal", "platform", "none", "unknown"):
         check_report_schema(with_credential(kind=kind))
     cases = {
         "a credential in a builder 34 report": with_credential(lambda r: r["builder"].update(version="34")),

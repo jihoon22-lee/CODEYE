@@ -85,7 +85,8 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 - 플랫폼 토큰과 같은 확인(그 호스트 API에 `GET /user`)이 계정을 알려 줄 때만 저장한다. 거부(401)·권한 없음·한도 소진·GitHub에 닿지 못함은 아무것도 저장하지 않는다.
 - 화면은 상태(`none` 없음, `valid` 저장됨, `rejected` 거부됨, `unavailable` 읽을 수 없음)와 토큰이 답한 GitHub 계정, 토큰 글자의 형식으로 본 종류(classic·fine-grained)를 보인다. 토큰은 다시 보이지 않는다.
-- **다시 확인**은 같은 `GET /user`를 보내고(호스트마다 1분에 한 번), **지우기**는 파일의 항목과 DB 행을 함께 지운다. 지우면 그 호스트의 소유 프로젝트는 플랫폼 토큰으로 돌아간다.
+- 저장과 **다시 확인**은 같은 `GET /user`를 보내고 사용자·호스트마다 1분에 한 번이다(거부된 저장도 센다). **지우기**는 파일의 항목과 DB 행을 함께 지운다. 지우면 그 호스트의 소유 프로젝트는 플랫폼 토큰으로 돌아간다. `git_hosts`에서 빠진 호스트의 토큰도 지울 수 있다.
+- 서비스의 에이전트가 지금 개인 토큰을 쓸 수 없으면(표시가 없거나 응답이 끊김) 토큰을 저장한 사용자의 화면에 한 줄로 알린다. 그동안 개인 토큰으로 읽는 분석은 기다린다.
 - 토큰에는 저장소 내용 읽기만 있으면 된다(fine-grained 토큰의 Contents: Read와 Metadata, PR 분석은 Pull requests: Read. classic 토큰은 `repo`).
 
 **어디에 쓰는가.**
@@ -103,14 +104,14 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 | `git_personal_token_no_access` | 토큰은 받아들여졌지만 그 계정에 저장소가 보이지 않는다(not found·403). 상태는 바꾸지 않는다 |
 | `git_personal_token_unavailable` | 서비스가 토큰 파일의 항목을 읽지 못했다(복원 뒤 등) |
 | `git_personal_token_owner_disabled` | 소유자 계정이 비활성이다. 그 토큰은 쓰지 않는다 |
-| `personal_token_not_available_on_node` | 개인 토큰 작업이 서비스 머신이 아닌 노드에 닿았다(보통은 배정이 막는다) |
+| `personal_token_not_available_on_node` | 개인 토큰 작업이 서비스 머신이 아닌 노드에 닿았다(보통은 배정이 막는다). 대기 사유로는 서비스 에이전트가 없거나 응답이 끊겨 기다리는 중이다 |
 
-PR을 고정하는 요청은 같은 경우에 422 `GIT_PERSONAL_TOKEN_REJECTED`, 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`·`GIT_PERSONAL_TOKEN_OWNER_DISABLED`로 답한다. 실행 화면과 보고서의 원천 정보는 쓴(또는 쓰려 한) 인증정보의 종류(`personal`·`platform`·`none`)와 호스트를 보인다. 계정 이름은 소유자 자신의 계정 화면에만 있다. 되돌아가는 길은 토큰을 다시 저장하거나 지우는 것이다. 비활성 소유자의 토큰은 관리자가 지울 수 있다(`POST /admin/users/{id}/git-credentials/remove`). 관리자는 토큰을 읽지 못하고 호스트별 저장 수만 본다.
+PR을 고정하는 요청은 같은 경우에 422 `GIT_PERSONAL_TOKEN_REJECTED`, 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`·`GIT_PERSONAL_TOKEN_OWNER_DISABLED`로 답한다. 실행 화면과 보고서의 원천 정보는 쓴(또는 쓰려 한) 인증정보의 종류(`personal`·`platform`·`none`, 서비스 에이전트가 아닌 노드가 가져왔으면 `unknown`)와 호스트를 보인다. 서비스 에이전트가 그 토큰으로 다시 가져오는 데 성공하면 `rejected`는 `valid`로 돌아간다. 계정 이름은 소유자 자신의 계정 화면에만 있다. 되돌아가는 길은 토큰을 다시 저장하거나 지우는 것이다. 비활성 소유자의 토큰은 관리자가 지울 수 있다(`POST /admin/users/{id}/git-credentials/remove`). 관리자는 토큰을 읽지 못하고 호스트별 저장 수만 본다.
 
 **저장과 전달.**
 
 - 토큰은 `<state_dir>/secrets/github-users/<user_id>.json`(디렉터리 `0700`, 파일 `0600`, 원자 쓰기)에 호스트별로 둔다. 형식은 플랫폼 파일과 같은 항목(`source: "personal"`)이다. DB(`user_git_credentials`)에는 호스트·계정·종류·상태·확인 시각만 있다.
-- 이 디렉터리는 서비스가 띄운 에이전트만 받는다(`--git-user-credential-dir`). 배정은 개인 토큰이 필요한 새 Git 가져오기를 `codeye up`·`start`가 서비스의 에이전트로 표시한 노드(`nodes.service_agent`)에만 준다. 노드가 스스로 알리는 능력만으로는 받지 못한다. 다른 노드만 있으면 실행은 `personal_token_not_available_on_node`로 기다린다. 이 버전으로 올린 뒤 처음 `codeye up`·`start`를 실행할 때 표시가 붙는다.
+- 이 디렉터리는 서비스가 띄운 에이전트만 받는다(`--git-user-credential-dir`). 배정은 개인 토큰이 필요한 새 Git 가져오기를 `codeye up`·`start`가 서비스의 에이전트로 표시한 노드(`nodes.service_agent`)에만 준다. 노드가 스스로 알리는 능력만으로는 받지 못한다. 다른 노드만 있으면 실행은 `personal_token_not_available_on_node`로 기다린다. 이 버전으로 올린 뒤 처음 `codeye up`·`start`를 실행할 때 표시가 붙고, 시작마다 다시 붙인다(에이전트가 새 노드 ID로 등록했으면 그 노드로 옮긴다). 붙이지 못하면 시작 출력이 이유를 한 줄로 알린다.
 - 노드 프로토콜의 작업에는 종류와 소유자 ID만 있고 토큰은 없다. 워커는 작업마다 그 소유자의 파일 경로를 받아 가져올 때 그 호스트 항목 하나만 읽고, 플랫폼 토큰과 같은 git 환경변수 header로 보낸다.
 - 백업은 비밀을 담지 않는다. 복원한 서비스에서는 상태가 `unavailable`로 보이고 사용자가 토큰을 다시 저장한다.
 

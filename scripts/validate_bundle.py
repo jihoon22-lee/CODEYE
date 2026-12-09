@@ -211,6 +211,9 @@ def main() -> None:
            "Repository settings report without its applied section, its sums or its excluded document")
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
+    ensure(pull_request["inputs"]["source_kind"] == "git"
+           and pull_request["inputs"].get("source_credential") == {"kind": "personal", "host": "github.com"},
+           "The pull-request example does not name the credential kind and host of its Git fetch")
     pr = pull_request["pull_request"]
     ensure(pr["files_listed"] == pr["files_removed"] + pr["review"]["reviewable"]
            and len(pr["items"]) == sum(pr[k]["changed_lines"] + pr[k]["changed_file"] for k in ("findings", "observations"))

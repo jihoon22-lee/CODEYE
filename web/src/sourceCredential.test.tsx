@@ -33,6 +33,10 @@ describe('source credential', () => {
     expect(screen.getByText(`${t.sourceCredentials.personal} · github.com`)).toBeTruthy();
     const local = withCredential(i => { i.source_credential = { kind: 'personal', host: 'github.com' }; });
     expect(() => parseAnalysisReport(local, local.run_id)).toThrow();
+    cleanup();
+    const remote = withCredential(i => { i.source_kind = 'git'; i.commit_sha = 'c'.repeat(40); i.source_credential = { kind: 'unknown', host: 'github.com' }; });
+    render(<ReportIdentity report={parseAnalysisReport(remote, remote.run_id)} />);
+    expect(screen.getByText(`${t.sourceCredentials.unknown} · github.com`)).toBeTruthy();
     const plain = withCredential(() => {});
     expect(parseAnalysisReport(plain, plain.run_id).sourceCredential).toBeUndefined();
   });

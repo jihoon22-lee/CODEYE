@@ -80,6 +80,10 @@ describe('status sentence and bar', () => {
     await open(() => live({ status: 'queued', started_at: null }, [], { waiting_reason: 'capacity_full', plan_revision: null, estimated_percent: null }));
     expect(sentence()).toBe(t.runs.waitingLabels.capacity_full);
     cleanup();
+    // A run read with the owner's personal token waits for the service's own agent, and says so.
+    await open(() => live({ status: 'queued', started_at: null }, [], { waiting_reason: 'personal_token_not_available_on_node', plan_revision: null, estimated_percent: null }));
+    expect(sentence()).toBe(t.runs.waitingLabels.personal_token_not_available_on_node);
+    cleanup();
     await open(() => live({ status: 'queued', started_at: null }, [], { waiting_reason: 'moon_phase', plan_revision: null, estimated_percent: null }));
     expect(sentence()).toBe(rp.queuedUnknownReason);
     expect(screenText()).not.toContain('moon_phase');

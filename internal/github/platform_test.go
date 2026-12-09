@@ -77,6 +77,13 @@ func TestUpdatePlatformCredentials(t *testing.T) {
 	if err := UpdatePlatformCredentials(path, func(PlatformCredentials) (bool, error) { return false, nil }); err != nil {
 		t.Fatal(err)
 	}
+	// A change that leaves no entry removes the file instead of writing {}.
+	if err := UpdatePlatformCredentials(path, func(c PlatformCredentials) (bool, error) { clear(c); return true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("an empty change left a file: %v", err)
+	}
 	// An entry without the source field decodes (an older file).
 	old := `{"github.com":{"schema_version":"0.1","host":"github.com","token":"` + token + `","source":"platform"}}`
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {

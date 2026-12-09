@@ -155,7 +155,7 @@ func TestStartKeepsAdministratorSavedToken(t *testing.T) {
 	if _, err := writePlatformGitHub(context.Background(), cfg, layout, &out, func(_ context.Context, h string) (string, error) { return "https://" + h + "/api/v3", nil }); err != nil {
 		t.Fatal(err)
 	}
-	if len(stored()) != 0 || !strings.Contains(out.String(), "token_refused") || !strings.Contains(out.String(), "removed") {
+	if len(stored()) != 0 || !strings.Contains(out.String(), "token_refused") || !strings.Contains(out.String(), "the token saved by an administrator was refused and is removed") {
 		t.Fatalf("a refused saved token stays: %v\n%s", stored(), out.String())
 	}
 
@@ -177,9 +177,14 @@ func TestStartKeepsAdministratorSavedToken(t *testing.T) {
 	// A token the configuration supplies and GitHub refuses does not bring the saved one back.
 	store("old-account")
 	t.Setenv("CODEYE_TEST_SUPPLIED_TOKEN", "gh"+"p_"+strings.Repeat("r", 36))
-	start(config(instance.GitHub{TokenEnv: map[string]string{host: "CODEYE_TEST_SUPPLIED_TOKEN"}}, host))
+	refusedText := start(config(instance.GitHub{TokenEnv: map[string]string{host: "CODEYE_TEST_SUPPLIED_TOKEN"}}, host))
 	if len(stored()) != 0 {
 		t.Fatalf("a refused configured token left %v", stored())
+	}
+	// The start says which token was refused: the configuration's, not the
+	// administrator's, whose entry is not used while the configuration supplies one.
+	if !strings.Contains(refusedText, "the token from the configuration was refused") || strings.Contains(refusedText, "the token saved by an administrator was refused") {
+		t.Fatalf("refused configured token message:\n%s", refusedText)
 	}
 
 	// Disabled, or a host that is no longer configured: removed.

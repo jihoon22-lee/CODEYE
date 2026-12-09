@@ -30,6 +30,10 @@ const (
 	SourceCredentialPersonal = "personal"
 	SourceCredentialPlatform = "platform"
 	SourceCredentialNone     = "none"
+	// SourceCredentialUnknown: a node other than the service agent fetched,
+	// reading its own machine's credential file, so the controller does not
+	// know what it used.
+	SourceCredentialUnknown = "unknown"
 )
 
 // ErrSourceOwnerOnly: only the project's owner may change where a Git
@@ -46,16 +50,16 @@ type GitCredential struct {
 	State string
 	// LastCheckResult is valid, token_refused, git_rejected or a github_*
 	// error kind.
-	LastCheckResult                            string
-	CreatedAt, UpdatedAt, CheckedAt, Attempted time.Time
+	LastCheckResult                 string
+	CreatedAt, UpdatedAt, CheckedAt time.Time
 }
 
-const gitCredentialColumns = "user_id::text,host,login,token_kind,state,last_check_result,created_at,updated_at,checked_at,attempted_at"
+const gitCredentialColumns = "user_id::text,host,login,token_kind,state,last_check_result,created_at,updated_at,checked_at"
 
 func scanGitCredential(row pgx.Row) (GitCredential, error) {
 	var c GitCredential
-	err := row.Scan(&c.UserID, &c.Host, &c.Login, &c.TokenKind, &c.State, &c.LastCheckResult, &c.CreatedAt, &c.UpdatedAt, &c.CheckedAt, &c.Attempted)
-	c.CreatedAt, c.UpdatedAt, c.CheckedAt, c.Attempted = c.CreatedAt.UTC(), c.UpdatedAt.UTC(), c.CheckedAt.UTC(), c.Attempted.UTC()
+	err := row.Scan(&c.UserID, &c.Host, &c.Login, &c.TokenKind, &c.State, &c.LastCheckResult, &c.CreatedAt, &c.UpdatedAt, &c.CheckedAt)
+	c.CreatedAt, c.UpdatedAt, c.CheckedAt = c.CreatedAt.UTC(), c.UpdatedAt.UTC(), c.CheckedAt.UTC()
 	return c, err
 }
 
@@ -152,33 +156,55 @@ func (s *Store) ProjectSourceCredential(ctx context.Context, actor, project, hos
 	})
 }
 
-// ReserveGitCredentialCheck starts the user's re-check of their token for
-// host: at most one per interval, counted from the last attempt (the save
-// counts too). A refused reservation is *ThrottledError; a host without a
-// token is domain.ErrNotFound.
-func (s *Store) ReserveGitCredentialCheck(ctx context.Context, user, host string, interval time.Duration) error {
-	if !validIDs(user) || !validGitHost(host) || interval < time.Second {
-		return domain.ErrInvalid
+// GitCredentialAttempts is, per host, when the user last asked a host's API
+// about a personal token (a save, failed or not, or a re-check).
+func (s *Store) GitCredentialAttempts(ctx context.Context, user string) (map[string]time.Time, error) {
+	if !validIDs(user) {
+		return nil, domain.ErrInvalid
 	}
-	wait, err := transaction(ctx, s, func(tx pgx.Tx) (time.Duration, error) {
-		if err := requireEnabledUser(ctx, tx, user); err != nil {
-			return 0, err
-		}
-		var ms float64
-		err := tx.QueryRow(ctx, `SELECT greatest(extract(epoch FROM attempted_at+$3*interval '1 millisecond'-clock_timestamp())*1000,0)
-			FROM user_git_credentials WHERE user_id=$1 AND host=$2 FOR UPDATE`, user, host, interval.Milliseconds()).Scan(&ms)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, domain.ErrNotFound
-		}
+	return transaction(ctx, s, func(tx pgx.Tx) (map[string]time.Time, error) {
+		rows, err := tx.Query(ctx, "SELECT host,attempted_at FROM user_git_credential_attempts WHERE user_id=$1", user)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		if ms > 0 {
-			return time.Duration(max(ms, 1)) * time.Millisecond, nil
+		defer rows.Close()
+		out := map[string]time.Time{}
+		for rows.Next() {
+			var host string
+			var at time.Time
+			if err := rows.Scan(&host, &at); err != nil {
+				return nil, err
+			}
+			out[host] = at.UTC()
 		}
-		_, err = tx.Exec(ctx, "UPDATE user_git_credentials SET attempted_at=clock_timestamp() WHERE user_id=$1 AND host=$2", user, host)
-		return 0, err
+		return out, rows.Err()
 	})
+}
+
+// reserveGitCredentialAttempt takes the user's one GET /user per interval
+// for host, counted from the last save or re-check whether or not a token is
+// stored. It returns the remaining wait when the reservation is refused.
+func reserveGitCredentialAttempt(ctx context.Context, tx pgx.Tx, user, host string, interval time.Duration) (time.Duration, error) {
+	var reserved bool
+	err := tx.QueryRow(ctx, `INSERT INTO user_git_credential_attempts(user_id,host,attempted_at) VALUES($1,$2,clock_timestamp())
+		ON CONFLICT(user_id,host) DO UPDATE SET attempted_at=clock_timestamp()
+		WHERE user_git_credential_attempts.attempted_at <= clock_timestamp()-$3*interval '1 millisecond'
+		RETURNING true`, user, host, interval.Milliseconds()).Scan(&reserved)
+	if err == nil {
+		return 0, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	var ms float64
+	if err := tx.QueryRow(ctx, `SELECT greatest(extract(epoch FROM attempted_at+$3*interval '1 millisecond'-clock_timestamp())*1000,1)
+		FROM user_git_credential_attempts WHERE user_id=$1 AND host=$2`, user, host, interval.Milliseconds()).Scan(&ms); err != nil {
+		return 0, err
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+func throttled(wait time.Duration, err error) error {
 	if err != nil {
 		return err
 	}
@@ -188,19 +214,48 @@ func (s *Store) ReserveGitCredentialCheck(ctx context.Context, user, host string
 	return nil
 }
 
-// ReserveGitCredentialSave limits saves the same way as re-checks: a save
-// asks the host's API too. A user without a token for host always may.
-func (s *Store) ReserveGitCredentialSave(ctx context.Context, user, host string, interval time.Duration) error {
-	err := s.ReserveGitCredentialCheck(ctx, user, host, interval)
-	if errors.Is(err, domain.ErrNotFound) {
-		return nil
+// ReserveGitCredentialCheck starts the user's re-check of their token for
+// host: at most one GET /user per interval per user and host, saves
+// included. A refused reservation is *ThrottledError; a host without a token
+// is domain.ErrNotFound.
+func (s *Store) ReserveGitCredentialCheck(ctx context.Context, user, host string, interval time.Duration) error {
+	if !validIDs(user) || !validGitHost(host) || interval < time.Second {
+		return domain.ErrInvalid
 	}
-	return err
+	return throttled(transaction(ctx, s, func(tx pgx.Tx) (time.Duration, error) {
+		if err := requireEnabledUser(ctx, tx, user); err != nil {
+			return 0, err
+		}
+		var has bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM user_git_credentials WHERE user_id=$1 AND host=$2)", user, host).Scan(&has); err != nil {
+			return 0, err
+		}
+		if !has {
+			return 0, domain.ErrNotFound
+		}
+		return reserveGitCredentialAttempt(ctx, tx, user, host, interval)
+	}))
+}
+
+// ReserveGitCredentialSave limits saves like re-checks: a save asks the
+// host's API too, and a refused token leaves no token row, so the limit is
+// kept per user and host whether or not a token is stored.
+func (s *Store) ReserveGitCredentialSave(ctx context.Context, user, host string, interval time.Duration) error {
+	if !validIDs(user) || !validGitHost(host) || interval < time.Second {
+		return domain.ErrInvalid
+	}
+	return throttled(transaction(ctx, s, func(tx pgx.Tx) (time.Duration, error) {
+		if err := requireEnabledUser(ctx, tx, user); err != nil {
+			return 0, err
+		}
+		return reserveGitCredentialAttempt(ctx, tx, user, host, interval)
+	}))
 }
 
 // SaveGitCredential records that user saved a token for host whose GET /user
 // answered for login: the row becomes valid, and the save is audited
-// (account.git_credential_saved: host, login; never the token).
+// (account.git_credential_saved: host; never the login or the token: an
+// administrator reads audit rows, and only the user sees their login).
 func (s *Store) SaveGitCredential(ctx context.Context, user, host, login, tokenKind string) (GitCredential, error) {
 	if !validIDs(user) || !validGitHost(host) || !github.ValidLogin(login) || (tokenKind != "" && tokenKind != "classic" && tokenKind != "fine_grained") {
 		return GitCredential{}, domain.ErrInvalid
@@ -216,19 +271,19 @@ func (s *Store) SaveGitCredential(ctx context.Context, user, host, login, tokenK
 		c, err := scanGitCredential(tx.QueryRow(ctx, `INSERT INTO user_git_credentials(user_id,host,login,token_kind,state,last_check_result)
 			VALUES($1,$2,$3,$4,'valid','valid')
 			ON CONFLICT(user_id,host) DO UPDATE SET login=EXCLUDED.login,token_kind=EXCLUDED.token_kind,state='valid',last_check_result='valid',
-				updated_at=clock_timestamp(),checked_at=clock_timestamp(),attempted_at=clock_timestamp()
+				updated_at=clock_timestamp(),checked_at=clock_timestamp()
 			RETURNING `+gitCredentialColumns, user, host, login, kind))
 		if err != nil {
 			return c, err
 		}
-		return c, writeAudit(ctx, tx, userAudit(ctx, user, AuditGitCredentialSaved).target("user", user).with(map[string]any{"host": host, "login": login}))
+		return c, writeAudit(ctx, tx, userAudit(ctx, user, AuditGitCredentialSaved).target("user", user).with(map[string]any{"host": host}))
 	})
 }
 
 // RecordGitCredentialCheck stores the user's re-check of their token for
 // host: valid (login answered) makes it valid, token_refused makes it
 // rejected, and any other result (GitHub could not be asked) keeps the state.
-// The check is audited (account.git_credential_checked: host, status, login).
+// The check is audited (account.git_credential_checked: host, status).
 func (s *Store) RecordGitCredentialCheck(ctx context.Context, user, host, result, login string) (GitCredential, error) {
 	if !validIDs(user) || !validGitHost(host) || !checkResultForm.MatchString(result) || (login != "" && !github.ValidLogin(login)) || (result == "valid") != (login != "") {
 		return GitCredential{}, domain.ErrInvalid
@@ -252,7 +307,7 @@ func (s *Store) RecordGitCredentialCheck(ctx context.Context, user, host, result
 		if err != nil {
 			return c, err
 		}
-		return c, writeAudit(ctx, tx, userAudit(ctx, user, AuditGitCredentialChecked).target("user", user).with(map[string]any{"host": host, "status": result, "login": c.Login}))
+		return c, writeAudit(ctx, tx, userAudit(ctx, user, AuditGitCredentialChecked).target("user", user).with(map[string]any{"host": host, "status": result}))
 	})
 }
 
@@ -281,7 +336,7 @@ func (s *Store) MarkGitCredentialRejected(ctx context.Context, user, host, resul
 // RemoveGitCredential deletes user's token row for host: by the user
 // themself, or by an administrator for another account (who may remove but
 // never read it). It returns the removed row; domain.ErrNotFound when there
-// was none. Audited as account.git_credential_removed (host, login, user_id).
+// was none. Audited as account.git_credential_removed (host, user_id).
 func (s *Store) RemoveGitCredential(ctx context.Context, by Principal, user, host string) (GitCredential, error) {
 	if !by.valid() || !validIDs(user) || !validGitHost(host) {
 		return GitCredential{}, domain.ErrInvalid
@@ -299,7 +354,7 @@ func (s *Store) RemoveGitCredential(ctx context.Context, by Principal, user, hos
 		if err != nil {
 			return c, err
 		}
-		return c, writeAudit(ctx, tx, principalAudit(by, AuditGitCredentialRemoved).target("user", user).with(map[string]any{"host": host, "login": c.Login, "user_id": user}))
+		return c, writeAudit(ctx, tx, principalAudit(by, AuditGitCredentialRemoved).target("user", user).with(map[string]any{"host": host, "user_id": user}))
 	})
 }
 

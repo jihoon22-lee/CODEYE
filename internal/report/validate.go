@@ -804,4 +804,4 @@ func safeTexts(in []string) []string {
 	return out
 }
 
-var sourceCredentialKinds = map[string]bool{"personal": true, "platform": true, "none": true}
+var sourceCredentialKinds = map[string]bool{"personal": true, "platform": true, "none": true, "unknown": true}

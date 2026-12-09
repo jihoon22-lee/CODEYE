@@ -418,13 +418,27 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 // with a user's personal token (A128). The controller learns it from this
 // operator step, never from what a node reports. A failure leaves personal
 // tokens unused (their runs wait) and is said, not fatal.
+//
+// It runs on every start, including one that finds both processes running,
+// so a local agent that enrolled again under a new node ID is marked in
+// place of the old one (MarkServiceAgent clears every other mark).
 func markServiceAgent(ctx context.Context, store *postgres.Store, layout instance.Layout, stderr io.Writer) {
 	node, err := layout.AgentNodeID()
-	if err == nil && node != "" {
-		err = store.MarkServiceAgent(ctx, node)
+	why := ""
+	switch {
+	case err != nil:
+		why = "its node.json cannot be read"
+	case node == "":
+		why = "it has not enrolled"
+	default:
+		if err = store.MarkServiceAgent(ctx, node); errors.Is(err, domain.ErrNotFound) {
+			why = "its node is revoked or unknown"
+		} else if err != nil {
+			why = "the database did not accept the mark"
+		}
 	}
-	if err != nil || node == "" {
-		fmt.Fprintln(stderr, "cannot record the local agent as the service's agent; projects read with a personal Git token wait until the next codeye start")
+	if why != "" {
+		fmt.Fprintf(stderr, "cannot record the local agent as the service's agent (%s); analyses read with a personal Git token wait until a later codeye start records it\n", why)
 	}
 }
 

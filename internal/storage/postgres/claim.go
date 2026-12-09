@@ -35,9 +35,10 @@ type ClaimResult struct {
 type platformCredentialHostsKey struct{}
 
 // WithPlatformCredentialHosts names the Git hosts the service holds a
-// platform token for, so a claim records which credential a fresh
-// acquisition uses (platform or none). Without it every non-personal
-// acquisition is recorded as none.
+// platform token for, so a claim by the service's own agent records which
+// credential a fresh acquisition uses (platform or none). Without it every
+// such acquisition is recorded as none. Another node reads its own
+// machine's credential file, so its acquisitions are recorded as unknown.
 func WithPlatformCredentialHosts(ctx context.Context, hosts []string) context.Context {
 	return context.WithValue(ctx, platformCredentialHostsKey{}, hosts)
 }
@@ -382,7 +383,7 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 				return ClaimResult{}, err
 			}
 			for _, c := range page {
-				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability], n.personalFetcher())
+				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability], n.personalFetcher(), n.serviceAgent)
 				if err != nil {
 					return ClaimResult{}, err
 				}
@@ -481,8 +482,9 @@ func validIdemKey(k string) bool {
 // follows is the node's ControllerSourcesCapability: it gets the root path.
 // userCredentials is nodeView.personalFetcher (the service's own agent, by
 // the server-side mark, given the token directory): it may fetch with a
-// project owner's personal token.
-func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker string, follows, userCredentials bool) (*nodeproto.ClaimResponse, bool, error) {
+// project owner's personal token. serviceAgent is the server-side mark
+// alone: such a node reads the service's own platform credential file.
+func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker string, follows, userCredentials, serviceAgent bool) (*nodeproto.ClaimResponse, bool, error) {
 	var owner string
 	if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM projects WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", c.projectID).Scan(&owner); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -518,7 +520,9 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 	}
 	// The credential of a fresh Git acquisition is chosen now, from the
 	// current owner (A128): the owner's personal token for the host, else
-	// the platform token the service holds for it, else none.
+	// the platform token the service holds for it, else none. A node other
+	// than the service's agent reads its own machine's credential file,
+	// which the controller cannot see: unknown.
 	var credential, credentialHost any
 	personal := false
 	if c.source.Kind == domain.SourceGit && r.SnapshotID == nil {
@@ -543,6 +547,8 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 			return nil, false, nil
 		case personal:
 			credential = SourceCredentialPersonal
+		case !serviceAgent:
+			credential = SourceCredentialUnknown
 		case platformCredentialHost(ctx, c.gitHost):
 			credential = SourceCredentialPlatform
 		default:

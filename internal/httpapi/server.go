@@ -62,6 +62,8 @@ type Store interface {
 	GitCredentialOf(ctx context.Context, user, host string) (postgres.GitCredential, error)
 	ReserveGitCredentialCheck(ctx context.Context, user, host string, interval time.Duration) error
 	ReserveGitCredentialSave(ctx context.Context, user, host string, interval time.Duration) error
+	GitCredentialAttempts(ctx context.Context, user string) (map[string]time.Time, error)
+	PersonalFetchAvailable(ctx context.Context) (bool, error)
 	SaveGitCredential(ctx context.Context, user, host, login, tokenKind string) (postgres.GitCredential, error)
 	RecordGitCredentialCheck(ctx context.Context, user, host, result, login string) (postgres.GitCredential, error)
 	MarkGitCredentialRejected(ctx context.Context, user, host, result string) error

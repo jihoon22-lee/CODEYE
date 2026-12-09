@@ -11,7 +11,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); sessionSt
 
 // Token-shaped values are put together from parts: the repository is public.
 const TOKEN = 'gh' + 'p_' + 'u'.repeat(36);
-const NONE = { host: 'github.com', state: 'none', login: null, token_kind: null, last_check: null, saved_at: null, can_save: true, check_available_at: null };
+const NONE = { host: 'github.com', state: 'none', login: null, token_kind: null, last_check: null, saved_at: null, can_save: true, check_available_at: null, personal_fetch_available: true };
 const VALID = { ...NONE, state: 'valid', login: 'dana-gh', token_kind: 'classic', last_check: { result: 'valid', checked_at: '2026-12-09T09:00:00Z' },
   saved_at: '2026-12-09T09:00:00Z', check_available_at: '2026-12-09T09:01:00Z' };
 
@@ -30,7 +30,7 @@ const input = () => within(panel()).getByLabelText(g.tokenInput('github.com')) a
 describe('personal Git access tokens', () => {
   it('saves a pasted token once, shows state and account, and keeps no value', async () => {
     const { calls } = await openAccount({
-      'GET /api/v1/account/git-credentials': () => json(200, { items: [NONE] }),
+      'GET /api/v1/account/git-credentials': () => json(200, { items: [NONE], personal_fetch_available: true }),
       'PUT /api/v1/account/git-credentials': () => json(200, VALID),
     });
     expect(panel().textContent).toContain(g.states.none);
@@ -49,7 +49,7 @@ describe('personal Git access tokens', () => {
 
   it('says why a token was not saved', async () => {
     await openAccount({
-      'GET /api/v1/account/git-credentials': () => json(200, { items: [NONE] }),
+      'GET /api/v1/account/git-credentials': () => json(200, { items: [NONE], personal_fetch_available: true }),
       'PUT /api/v1/account/git-credentials': () => apiError(422, 'GITHUB_TOKEN_REFUSED', 'GitHub refused the token; nothing was saved', false),
     });
     fireEvent.change(input(), { target: { value: TOKEN } });
@@ -65,7 +65,7 @@ describe('personal Git access tokens', () => {
     const answers = [rateLimited(30), json(200, { ...VALID, state: 'rejected', last_check: { result: 'token_refused', checked_at: '2026-12-09T10:00:00Z' } })];
     let n = 0;
     const { calls } = await openAccount({
-      'GET /api/v1/account/git-credentials': () => json(200, { items: [VALID] }),
+      'GET /api/v1/account/git-credentials': () => json(200, { items: [VALID], personal_fetch_available: true }),
       'POST /api/v1/account/git-credentials/check': () => answers[n++]!,
       'POST /api/v1/account/git-credentials/remove': () => json(200, NONE),
     });
@@ -81,6 +81,21 @@ describe('personal Git access tokens', () => {
     expect(calls.find(c => c.url === '/api/v1/account/git-credentials/remove')!.body).toEqual({ host: 'github.com' });
     expect(panel().textContent).toContain(g.states.none);
     expect(panel().textContent).toContain(g.removed('github.com'));
+  });
+  it('says in one line when analyses read with a personal token would wait', async () => {
+    await openAccount({
+      'GET /api/v1/account/git-credentials': () => json(200, { items: [NONE], personal_fetch_available: false }),
+      'PUT /api/v1/account/git-credentials': () => json(200, { ...VALID, personal_fetch_available: false }),
+      'POST /api/v1/account/git-credentials/check': () => json(200, VALID),
+    });
+    expect(panel().textContent).not.toContain(g.fetchUnavailable);
+    fireEvent.change(input(), { target: { value: TOKEN } });
+    fireEvent.click(within(panel()).getByRole('button', { name: g.save }));
+    await flush();
+    expect(panel().textContent).toContain(g.fetchUnavailable);
+    fireEvent.click(within(panel()).getByRole('button', { name: g.checkFor('github.com') }));
+    await flush();
+    expect(panel().textContent).not.toContain(g.fetchUnavailable);
   });
 });
 

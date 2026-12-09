@@ -75,6 +75,17 @@ func (e *gitEnv) release(n testNode, c *nodeproto.ClaimResponse, reason string) 
 	}
 }
 
+// fixGitSnapshot reports that c's attempt fetched a Git commit (tag makes
+// the manifest distinct).
+func (e *gitEnv) fixGitSnapshot(n testNode, c *nodeproto.ClaimResponse, tag string) {
+	e.t.Helper()
+	o := owner(n, c)
+	manifest := domain.Digest([]byte("git manifest " + tag))
+	mid := e.artifact(n, o, "source_manifest", manifest)
+	sha := strings.Repeat(tag, 40)
+	e.mustEvent(n, o, nodeproto.EventSnapshotFixed, nodeproto.SnapshotFixedPayload{ManifestDigest: manifest, Kind: "git", Consistency: "git_commit", SourceSHA: &sha, ManifestArtifactID: mid})
+}
+
 func (e *gitEnv) attemptCredential(attempt string) (string, string) {
 	e.t.Helper()
 	var kind, host *string
@@ -103,6 +114,9 @@ func TestGitCredentialRows(t *testing.T) {
 	if _, err := e.s.SaveGitCredential(e.ctx, e.user, "github.com", "octo", "pat"); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("an unknown token kind: %v", err)
 	}
+	if err := e.s.ReserveGitCredentialSave(e.ctx, e.user, "github.com", time.Minute); err != nil {
+		t.Fatalf("first save: %v", err)
+	}
 	c, err := e.s.SaveGitCredential(e.ctx, e.user, "github.com", "octo", "fine_grained")
 	if err != nil || c.State != GitCredentialValid || c.LastCheckResult != "valid" || c.Login != "octo" || c.TokenKind == nil || *c.TokenKind != "fine_grained" {
 		t.Fatalf("saved %+v %v", c, err)
@@ -110,7 +124,7 @@ func TestGitCredentialRows(t *testing.T) {
 	if e.count("SELECT count(*) FROM information_schema.columns WHERE table_name='user_git_credentials' AND column_name ILIKE '%token' AND column_name<>'token_kind'") != 0 {
 		t.Fatal("the metadata table has a token column")
 	}
-	// The save counts against the re-check interval.
+	// The save's reservation counts against the re-check interval.
 	var throttled *ThrottledError
 	if err := e.s.ReserveGitCredentialCheck(e.ctx, e.user, "github.com", time.Minute); !errors.As(err, &throttled) {
 		t.Fatalf("re-check right after the save: %v", err)
@@ -118,10 +132,21 @@ func TestGitCredentialRows(t *testing.T) {
 	if err := e.s.ReserveGitCredentialCheck(e.ctx, e.user, "git.example.test", time.Minute); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("re-check without a token: %v", err)
 	}
+	// A first save is limited too: a refused token leaves no token row, so
+	// the limit does not depend on one.
 	if err := e.s.ReserveGitCredentialSave(e.ctx, e.member, "github.com", time.Minute); err != nil {
 		t.Fatalf("first save of another user: %v", err)
 	}
-	sqlExec(t, e.s, "UPDATE user_git_credentials SET attempted_at=attempted_at-interval '2 minutes'")
+	if err := e.s.ReserveGitCredentialSave(e.ctx, e.member, "github.com", time.Minute); !errors.As(err, &throttled) || throttled.RetryAfter <= 0 {
+		t.Fatalf("second save inside the interval without a token row: %v", err)
+	}
+	if err := e.s.ReserveGitCredentialSave(e.ctx, e.member, "git.example.test", time.Minute); err != nil {
+		t.Fatalf("another host has its own interval: %v", err)
+	}
+	if at, err := e.s.GitCredentialAttempts(e.ctx, e.member); err != nil || len(at) != 2 {
+		t.Fatalf("attempts %v %v", at, err)
+	}
+	sqlExec(t, e.s, "UPDATE user_git_credential_attempts SET attempted_at=attempted_at-interval '2 minutes'")
 	if err := e.s.ReserveGitCredentialCheck(e.ctx, e.user, "github.com", time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +182,7 @@ func TestGitCredentialRows(t *testing.T) {
 	if _, err := e.s.RemoveGitCredential(e.ctx, UserPrincipal(e.user), e.user, "github.com"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("second removal: %v", err)
 	}
-	if n := e.count("SELECT count(*) FROM audit_events WHERE action IN ('account.git_credential_saved','account.git_credential_checked','account.git_credential_removed') AND detail->>'host'='github.com' AND detail ? 'login'"); n != 7 {
+	if n := e.count("SELECT count(*) FROM audit_events WHERE action IN ('account.git_credential_saved','account.git_credential_checked','account.git_credential_removed') AND detail->>'host'='github.com' AND NOT detail ? 'login'"); n != 7 {
 		t.Fatalf("audit rows %d", n)
 	}
 }
@@ -165,20 +190,23 @@ func TestGitCredentialRows(t *testing.T) {
 // TC-1002, TC-1010: the claim decides the credential of a fresh Git fetch
 // from the current owner: the owner's personal token whoever started the
 // run (a member, a schedule, a webhook pull request), else the platform
-// token, else none. Only the service's own node, which reads the token
+// token, else none; a claim by a node other than the service's agent is
+// recorded as unknown. Only the service's own node, which reads the token
 // files, gets a personal-token job (the job names the owner, never a token);
 // a remote node is never offered it, and the run says why it waits.
 func TestClaimChoosesTheOwnersCredential(t *testing.T) {
 	e := newGitEnv(t)
 	e.idleBoth()
-	// Without a personal token: the remote node may take it; platform or none.
+	// Without a personal token: the remote node may take it. It reads its own
+	// machine's credential file, so the controller records unknown, never
+	// platform or none, whatever the service holds.
 	r := e.enqueueAs(e.member, "plain")
 	c := e.claimOK(e.remote, e.remote.workers[0], "p1")
 	if c.Lease.RunID != r.ID || c.Job.Source.Credential != nil {
 		t.Fatalf("plain job %+v", c.Job.Source)
 	}
-	if k, h := e.attemptCredential(c.Lease.AttemptID); k != SourceCredentialNone || h != "github.com" {
-		t.Fatalf("plain attempt %s %s", k, h)
+	if k, h := e.attemptCredential(c.Lease.AttemptID); k != SourceCredentialUnknown || h != "github.com" {
+		t.Fatalf("remote attempt %s %s", k, h)
 	}
 	e.release(e.remote, c, "source_auth_required")
 	e.idleBoth()
@@ -186,12 +214,31 @@ func TestClaimChoosesTheOwnersCredential(t *testing.T) {
 	e.enqueueAs(e.member, "platform")
 	res, err := e.s.ClaimAttempt(ctx, e.remote.id, e.remote.workers[0], "p2")
 	if err != nil || res.Response == nil || res.Response.Job.Source.Credential != nil {
-		t.Fatalf("platform claim %+v %v", res, err)
+		t.Fatalf("remote claim %+v %v", res, err)
 	}
-	if k, _ := e.attemptCredential(res.Response.Lease.AttemptID); k != SourceCredentialPlatform {
-		t.Fatalf("platform attempt %s", k)
+	if k, _ := e.attemptCredential(res.Response.Lease.AttemptID); k != SourceCredentialUnknown {
+		t.Fatalf("remote attempt with a platform token on the service %s", k)
 	}
 	e.release(e.remote, res.Response, "source_auth_required")
+	e.idleBoth()
+	// The service's agent reads the service's platform file: platform when
+	// it holds the host, none otherwise.
+	e.enqueueAs(e.member, "local-platform")
+	res, err = e.s.ClaimAttempt(ctx, e.local.id, e.local.workers[0], "p2l")
+	if err != nil || res.Response == nil || res.Response.Job.Source.Credential != nil {
+		t.Fatalf("service agent claim %+v %v", res, err)
+	}
+	if k, _ := e.attemptCredential(res.Response.Lease.AttemptID); k != SourceCredentialPlatform {
+		t.Fatalf("service agent attempt %s", k)
+	}
+	e.release(e.local, res.Response, "source_auth_required")
+	e.idleBoth()
+	e.enqueueAs(e.member, "local-none")
+	c = e.claimOK(e.local, e.local.workers[0], "p2n")
+	if k, _ := e.attemptCredential(c.Lease.AttemptID); k != SourceCredentialNone {
+		t.Fatalf("service agent attempt without a platform token %s", k)
+	}
+	e.release(e.local, c, "source_auth_required")
 	e.idleBoth()
 
 	// The owner saves a personal token: every trigger's run reads with it.
@@ -342,7 +389,8 @@ func TestOnlyTheServiceAgentFetchesWithAPersonalToken(t *testing.T) {
 // platform token is not used instead: the run fails at the claim with its
 // own reason (the credential that was to be used recorded) until an
 // administrator removes the token. A fetch the host refused marks the
-// owner's token rejected; a repository the token cannot see does not.
+// owner's token rejected; a repository the token cannot see does not. A
+// later fetch with it by the marked service agent makes it valid again.
 func TestDisabledOwnerAndRejectedToken(t *testing.T) {
 	e := newGitEnv(t)
 	e.idleBoth()
@@ -361,6 +409,31 @@ func TestDisabledOwnerAndRejectedToken(t *testing.T) {
 		t.Fatalf("a refused fetch did not mark the token: %+v", cred)
 	}
 	_ = ok
+	// A later fresh fetch with the token clears the rejection, but only when
+	// the attempt is the marked service agent's: the mark moved away after
+	// this claim, so the snapshot of the first one changes nothing.
+	e.idleBoth()
+	e.enqueueAs(e.member, "unmarked")
+	c = e.claimOK(e.local, e.local.workers[0], "l2u")
+	if err := e.s.MarkServiceAgent(e.ctx, e.remote.id); err != nil {
+		t.Fatal(err)
+	}
+	e.fixGitSnapshot(e.local, c, "1")
+	if cred, _ := e.s.GitCredentialOf(e.ctx, e.user, "github.com"); cred.State != GitCredentialRejected {
+		t.Fatalf("an unmarked node's fetch cleared the rejection: %+v", cred)
+	}
+	e.release(e.local, c, "source_unavailable")
+	if err := e.s.MarkServiceAgent(e.ctx, e.local.id); err != nil {
+		t.Fatal(err)
+	}
+	e.idleBoth()
+	e.enqueueAs(e.member, "fetched")
+	c = e.claimOK(e.local, e.local.workers[0], "l2f")
+	e.fixGitSnapshot(e.local, c, "2")
+	if cred, _ := e.s.GitCredentialOf(e.ctx, e.user, "github.com"); cred.State != GitCredentialValid || cred.LastCheckResult != "valid" {
+		t.Fatalf("a successful fetch did not clear the rejection: %+v", cred)
+	}
+	e.release(e.local, c, "source_unavailable")
 	e.idleBoth()
 	if err := e.s.DisableUser(e.ctx, e.user); err != nil {
 		t.Fatal(err)
@@ -388,7 +461,8 @@ func TestDisabledOwnerAndRejectedToken(t *testing.T) {
 	if err != nil || res.Response == nil || res.Response.Lease.RunID != again.ID || res.Response.Job.Source.Credential != nil {
 		t.Fatalf("after the administrator's removal %+v %v", res, err)
 	}
-	if k, _ := e.attemptCredential(res.Response.Lease.AttemptID); k != SourceCredentialPlatform {
+	// The remote node takes it again; it reads its own credential file.
+	if k, _ := e.attemptCredential(res.Response.Lease.AttemptID); k != SourceCredentialUnknown {
 		t.Fatalf("after removal %s", k)
 	}
 	// The recorded credential of an attempt is fixed.
