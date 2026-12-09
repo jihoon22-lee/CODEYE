@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
 import { hostSideHint, improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
-import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, runStatusLabel, shorten, stageName, type ErrorText } from './format';
+import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, runStatusLabel, shorten, stageName, stageStateText, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
@@ -118,7 +118,6 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
           aria-describedby="run-extended-note" /> {t.runs.extendedReview}</label>
         <p id="run-extended-note" className="small">{t.runs.extendedReviewNote}</p>
       </>}
-      <p className="small">{t.runs.startNote}</p>
     </details>;
   const startButtons = <div className="actions">
     <button type="button" className={activeId ? undefined : 'primary'} onClick={() => start(RUN_BODY.profile)} disabled={pending || !canRun || !scope} aria-busy={pending && lastBody.profile === RUN_BODY.profile} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
@@ -220,7 +219,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
   const fresh = error === null && !hidden && mode !== 'paused' && !stopped && !ackPending;
   const showStages = () => { setStagesOpen(true); setFocusStages(n => n + 1); };
   const cancelling = status === 'cancel_requested' || status === 'cancelling';
-  return <div className="run" aria-labelledby="run-current">
+  // A finished run whose report is shown is one compact row; the report starts right below it.
+  const compact = terminal && run?.reportRevision !== undefined;
+  return <div className={compact ? 'run run-compact' : 'run'} aria-labelledby="run-current">
     <h3 id="run-current" data-screen-heading={`run:${project.id}:${runId}`}>{t.runs.current}</h3>
     <div className="run-status">
       {/* Read out when the status or the stage changes, never for each tick of a count or a clock. */}
@@ -231,18 +232,15 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         {status !== null && <span className="visually-hidden">{announced}</span>}
       </div>
       <p className="update-note">
-        {terminal ? t.runs.terminalNote : hidden && mode !== 'paused' ? t.runs.pollingHidden : stopped ? t.runs.pollStopped : updateText(mode)}
+        <span>{terminal ? t.runs.terminalNote : hidden && mode !== 'paused' ? t.runs.pollingHidden : stopped ? t.runs.pollStopped : updateText(mode)}</span>
+        {/* How to read this screen (the queue, the estimate, a quiet stage) is in the guide, not on it. */}
+        {' · '}<a className="help-link" href={t.help.run} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
       </p>
     </div>
     {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
     {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
     {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} />}
-    {run && (terminal && run.reportRevision
-      ? <details className="disclosure" open={stagesOpen} onToggle={e => setStagesOpen(e.currentTarget.open)}><summary>{t.stages.title}</summary><div ref={stageDetails}><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div></details>
-      : <div ref={stageDetails}><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div>)}
-    {!run && <dl><dt>{t.runs.id}</dt><dd><code>{runId}</code></dd>{version !== null && <><dt>{t.runs.version}</dt><dd>{version}</dd></>}</dl>}
-    {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}{confirmedAt && <small> {t.stages.lastConfirmed(formatClock(confirmedAt))}</small>}</p>}
     <div className="actions">
       {(!terminal || (run?.snapshot_id && !run.reportRevision)) && <button type="button" onClick={refresh}>{t.runs.refresh}</button>}
       {terminal && status !== null && RETRYABLE.has(status) && (canStart
@@ -259,6 +257,11 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         ? <CancelControl api={api} runId={runId} status={status} onAck={applyAck} onForbidden={onRunChange} />
         : <p className="small">{t.accounts.cancelNotAllowed}</p>)}
     </div>
+    {run && (terminal && run.reportRevision
+      ? <details className="disclosure" open={stagesOpen} onToggle={e => setStagesOpen(e.currentTarget.open)}><summary>{t.stages.title}<StageDigest run={run} /></summary><div ref={stageDetails} className="run-body"><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div></details>
+      : <div ref={stageDetails} className="run-body"><RunDetails run={run} sentenceId={sentenceId} confirmedAt={confirmedAt} /></div>)}
+    {!run && <dl><dt>{t.runs.id}</dt><dd><code>{runId}</code></dd>{version !== null && <><dt>{t.runs.version}</dt><dd>{version}</dd></>}</dl>}
+    {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}{confirmedAt && <small> {t.stages.lastConfirmed(formatClock(confirmedAt))}</small>}</p>}
     {run?.operator_recoveries && run.operator_recoveries.length > 0 && <OperatorRecoveries items={run.operator_recoveries} />}
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
     {finding && run && !foreign && !(terminal && run.reportRevision) && <p role="note" className="notice">{terminal ? fa.noReport : fa.noReportYet}</p>}
@@ -269,6 +272,14 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
       extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
   </div>;
+}
+
+// The stages that did not end in success, named beside the closed stage list: a limit or a failure
+// stays visible without opening it.
+function StageDigest({ run }: { run: RunView }) {
+  const stages = (run.progress.stages?.detail === 'recorded' ? run.progress.stages.stages : []).filter(x => x.state !== 'succeeded' && x.state !== 'no_tasks');
+  if (stages.length === 0) return null;
+  return <span className="stage-digest">{stages.map(x => <span key={x.key} className={`stage-chip st-${x.state}`}>{stageName(x.key)} {stageStateText(x.state)}</span>)}</span>;
 }
 
 // How the panel is kept up to date. polling keeps the wording used without a stream.
@@ -330,9 +341,8 @@ function RunDetails({ run, sentenceId, confirmedAt }: { run: RunView; sentenceId
       {showBar && <div className="bar">
         {p.estimated_percent === null
           ? <span className="small">{t.runs.percent}: {t.runs.percentUnknown}</span>
-          : <><progress max={100} value={p.estimated_percent} aria-labelledby={sentenceId} /> <span className="figure-wrap"><span className="figure">{p.estimated_percent}%</span> <span className="small">{rp.estimate}</span></span></>}
+          : <><progress max={100} value={p.estimated_percent} aria-labelledby={sentenceId} /> <span className="figure-wrap" title={rp.estimateNote}><span className="figure">{p.estimated_percent}%</span> <span className="small">{rp.estimate}</span></span></>}
       </div>}
-      {showBar && p.estimated_percent !== null && <p className="small run-estimate-note">{rp.estimateNote}</p>}
       {run.quality_verdict !== null && <p className="run-facts">
         <span><span className="visually-hidden">{t.runs.verdict} </span><strong>{Object.hasOwn(t.runs.verdictLabels, run.quality_verdict) ? t.runs.verdictLabels[run.quality_verdict] : t.runs.statusUnknown}</strong></span>
       </p>}
@@ -473,16 +483,25 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
   // Hints the server operator acts on say what to do in words; the restart command is offered,
   // folded, only to an administrator (as on the tools screen).
   const command = operator && hints.some(h => hostSideHint(h.key));
-  return <section className="notice improve" aria-labelledby={`improve-${runId}`}>
-    <h4 id={`improve-${runId}`}>{i.title}</h4>
-    <ul>{hints.map(h => <li key={h.key}>{h.text}
-      {h.turnOn && (project.can_manage && canRun
-        ? <> <button type="button" onClick={() => void turnOn(h.turnOn!)} disabled={sending} aria-busy={sending}>{sending ? i.sending : action[h.turnOn]}</button></>
-        : <small> {i.needsManager}</small>)}
-    </li>)}</ul>
+  // A hint for the administrator carries the same lead-in; it is said once above those hints.
+  const forAdmin = hints.filter(h => h.text.startsWith(i.askAdminLead));
+  const own = hints.filter(h => !h.text.startsWith(i.askAdminLead));
+  const item = (h: Hint, text: string) => <li key={h.key}>{text}
+    {h.turnOn && (project.can_manage && canRun
+      ? <> <button type="button" onClick={() => void turnOn(h.turnOn!)} disabled={sending} aria-busy={sending}>{sending ? i.sending : action[h.turnOn]}</button></>
+      : <small> {i.needsManager}</small>)}
+  </li>;
+  // Closed, with the number of items in its summary: the hints are a follow-up, not the result.
+  return <details className="notice improve" aria-labelledby={`improve-${runId}`}>
+    <summary id={`improve-${runId}`}>{i.title} · {i.count(hints.length)}</summary>
+    {own.length > 0 && <ul>{own.map(h => item(h, h.text))}</ul>}
+    {forAdmin.length > 0 && <>
+      <p className="small improve-lead">{i.askAdminLead.trim()}</p>
+      <ul>{forAdmin.map(h => item(h, h.text.slice(i.askAdminLead.length)))}</ul>
+    </>}
     {command && <details className="disclosure"><summary>{i.commandTitle}</summary><CopyText text={i.command} label={i.commandLabel} /></details>}
     {error && <ErrorNote error={error} />}
-  </section>;
+  </details>;
 }
 
 // The cancel request. Once it was made the run's status carries the flow (CancelFlow), so the

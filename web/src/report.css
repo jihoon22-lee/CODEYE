@@ -479,3 +479,84 @@
 @media (max-width: 480px) {
   .inspection-groups > div { grid-template-columns: 1fr; gap: .2rem; }
 }
+
+/* --- wide reading layout ---------------------------------------------------------------
+   The report fills the page width: a narrow rail, the result in numbers beside the title, and on a
+   wide window the overview puts the items to check first beside the table of what each part did. */
+.web-report .report-layout { padding: clamp(.5rem, 1.2cqi, 1rem); border-radius: .75rem; }
+.web-report .report-brand { flex-wrap: wrap; gap: .1rem .5rem; }
+.web-report .report-help { margin-inline-start: auto; font-size: .76rem; }
+/* One help link is shown at a time: in the rail's brand line, or in the title block when the rail
+   is the narrow tab bar without its brand line. */
+.web-report .report-help-narrow { display: none; }
+@container codeye-report (width < 52rem) {
+  .web-report .report-help-narrow { display: inline; }
+}
+
+.web-report .report-keyfacts { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
+.web-report .report-keyfacts > div { min-width: 4.6rem; padding: .3rem .7rem; border: 1px solid var(--report-line); border-radius: .5rem; background: var(--report-canvas); }
+.web-report .report-keyfacts dt { margin: 0; color: var(--report-muted); font-size: .74rem; font-weight: 600; }
+.web-report .report-keyfacts dd { margin: 0; font-size: 1.35rem; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.web-report .report-keyfacts .kf-critical, .web-report .report-keyfacts .kf-high { border-color: var(--bad-line, var(--report-bad)); }
+.web-report .report-keyfacts .kf-critical dd, .web-report .report-keyfacts .kf-high dd { color: var(--report-bad); }
+.web-report .report-keyfacts .kf-medium dd, .web-report .report-keyfacts .kf-warn dd { color: var(--report-warn); }
+.web-report .report-keyfacts .kf-warn { border-color: var(--report-warn); }
+
+@container codeye-report (min-width: 62rem) {
+  .web-report .report-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; align-items: start; }
+  .web-report .report-hero > * { grid-column: 1; }
+  .web-report .report-hero > .report-keyfacts { grid-column: 2; grid-row: 1 / span 5; margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
+  .web-report .report-keyfacts > div { min-width: 3.7rem; padding: .25rem .55rem; }
+}
+
+/* the list of every finding, one row each: severity, title, place and who found it */
+.web-report .report-finding-index { margin: 1rem 0; min-width: 0; }
+.web-report .report-finding-index h6 { margin: 0 0 .4rem; }
+.web-report .report-finding-index ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-surface); overflow: hidden; }
+.web-report .report-finding-index li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .1rem .7rem; padding: .45rem .8rem; border-bottom: 1px solid var(--report-line); border-left: 4px solid var(--report-line); }
+.web-report .report-finding-index li:last-child { border-bottom: 0; }
+.web-report .report-finding-index li[data-severity='critical'], .web-report .report-finding-index li[data-severity='high'] { border-left-color: var(--report-bad); }
+.web-report .report-finding-index li[data-severity='medium'] { border-left-color: var(--report-warn); }
+.web-report .report-finding-index .fi-severity { font-size: .78rem; font-weight: 700; color: var(--report-muted); }
+.web-report .report-finding-index li[data-severity='critical'] .fi-severity, .web-report .report-finding-index li[data-severity='high'] .fi-severity { color: var(--report-bad); }
+.web-report .report-finding-index li[data-severity='medium'] .fi-severity { color: var(--report-warn); }
+.web-report .report-finding-index .fi-title { all: unset; cursor: pointer; font-weight: 650; font-size: .9rem; color: var(--report-ink); overflow-wrap: anywhere; }
+.web-report .report-finding-index .fi-title:hover { text-decoration: underline; }
+.web-report .report-finding-index .fi-title:focus-visible { outline: 3px solid var(--report-blue); outline-offset: 2px; }
+.web-report .report-finding-index .fi-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: .1rem .8rem; color: var(--report-muted); font-size: .78rem; }
+.web-report .report-finding-index .fi-meta code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
+
+/* the report sits under the project header that already names the project: a smaller title */
+.web-report.review-theme .report-name { font-size: 1.25rem; }
+
+/* overview: the items to check first and the table of what each part did, the limits and the folded
+   groups sit side by side; the list of every finding runs below them at the full width, one line per
+   finding. A narrow window stacks them: the finding list first. */
+.web-report .report-overview-cols { display: flex; flex-direction: column; gap: 0 1.5rem; }
+.web-report .report-overview-cols > * { min-width: 0; }
+.web-report .report-overview-cols > .report-finding-index { order: -1; margin-top: .6rem; }
+.web-report .report-overview-cols > .report-overview-side { order: 1; }
+@container codeye-report (min-width: 66rem) {
+  .web-report .report-overview-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .web-report .report-overview-cols > .report-actions { grid-column: 1; grid-row: 1; order: 0; }
+  .web-report .report-overview-cols > .report-overview-side { grid-column: 2; grid-row: 1; }
+  .web-report .report-overview-cols > .report-finding-index { grid-column: 1 / -1; grid-row: 2; order: 0; margin-top: .4rem; }
+  .web-report .report-overview-side > :first-child { margin-top: .6rem; }
+}
+
+/* the limits of the analysis: one visible line, the whole text on expand */
+.web-report .report-coverage-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .8rem; margin: .6rem 0; padding: .4rem .7rem; border: 1px solid var(--report-warn); border-radius: .5rem; background: color-mix(in srgb, var(--report-warn) 8%, var(--report-surface)); color: var(--report-ink); }
+.web-report .report-coverage-note > details { flex: 1 1 100%; min-width: 0; }
+.web-report .report-coverage-note summary { display: flex; align-items: baseline; gap: .5rem; cursor: pointer; }
+.web-report .report-coverage-note summary strong { color: var(--report-warn); white-space: nowrap; }
+.web-report .report-coverage-note .rcn-count { color: var(--report-muted); font-size: .8rem; white-space: nowrap; }
+.web-report .report-coverage-note .rcn-first { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--report-muted); font-size: .84rem; }
+.web-report .report-coverage-note details[open] .rcn-first { display: none; }
+.web-report .report-coverage-note p { margin: .3rem 0 0; font-size: .86rem; line-height: 1.5; }
+
+/* wide: one line per finding (severity, title, place and source at the right end) */
+@container codeye-report (min-width: 66rem) {
+  .web-report .report-finding-index li { grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: baseline; padding: .3rem .8rem; }
+  .web-report .report-finding-index .fi-meta { grid-column: 3; flex-wrap: nowrap; justify-content: flex-end; white-space: nowrap; }
+  .web-report .report-finding-index .fi-meta code { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; }
+}

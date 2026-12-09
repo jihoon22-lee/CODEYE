@@ -275,10 +275,15 @@ function openingNoteText(n: OpeningNote, plan: ActionPlan): string | null {
 export function ReportCoverageNote({ plan, openCoverage }: { plan: ActionPlan; openCoverage: () => void }) {
   const sentences = plan.opening.coverage.map(n => openingNoteText(n, plan)).filter((x): x is string => !!x);
   if (sentences.length === 0) return null;
-  return <p className="report-coverage-note" role="note" data-opening={plan.stored ? 'stored' : 'derived'}>
-    <strong>{a.coverageLead}</strong> {sentences.join(' ')}{' '}
+  // One visible line (the lead, the count and the first sentence) that opens to the whole text; the
+  // link to the scope and state table stays beside it.
+  return <div className="report-coverage-note" role="note" data-opening={plan.stored ? 'stored' : 'derived'}>
+    <details>
+      <summary><strong>{a.coverageLead}</strong> <span className="rcn-count">{a.coverageCount(sentences.length)}</span> <span className="rcn-first">{sentences[0]}</span></summary>
+      <p>{sentences.join(' ')}</p>
+    </details>
     <button type="button" className="report-plain-action" onClick={openCoverage}>{a.coverageLink}</button>
-  </p>;
+  </div>;
 }
 
 // ReportActions is the opening of the overview: what to fix and why, then the

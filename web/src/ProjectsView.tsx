@@ -213,7 +213,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
     <h2 id="list-title">{filter.archived ? l.archivedTitle : p.listTitle}</h2>
     <div className="project-list-content">
       <div className="project-filters" role="search">
-        <label className="field">{l.filterLabel}
+        <label className="field"><span className="visually-hidden">{l.filterLabel}</span>
           <input type="search" value={nameInput} placeholder={l.filterPlaceholder} maxLength={200} onChange={e => setNameInput(e.target.value)} />
         </label>
         <label className="check"><input type="checkbox" checked={filter.archived === true} onChange={e => setFilter(f => ({ ...f, archived: e.target.checked }))} /> {l.archivedToggle}</label>
@@ -260,7 +260,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
   if (selectedId === null) return <>
     <section className="page-head" aria-labelledby="projects-title">
       <h1 id="projects-title">{p.title}</h1>
-      <p>{p.intro}</p>
+      <a className="help-link small" href={t.help.projects} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
     </section>
     <ProjectDeletions api={api} requested={deleted} />
     {create}

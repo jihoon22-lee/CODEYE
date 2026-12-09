@@ -12,6 +12,7 @@ import { FindingCard } from './ReportParts';
 import { actionPlan } from './reportActions';
 import { readingSummary } from './reportGroups';
 import { reportKo as t } from './locales/report-ko';
+import { ko } from './locales/ko';
 import { reportActionsKo as a } from './locales/report-actions-ko';
 
 afterEach(cleanup);
@@ -213,8 +214,9 @@ describe('action-first overview', () => {
     const note = overview.querySelector('.report-coverage-note')!;
     expect(note.textContent).toContain(a.coverageLead);
     expect(note.textContent).toContain('분석하지 못했거나 일부만 분석한 범위가 7건 있습니다.');
-    const first = overview.querySelector('.report-action-card')!;
-    expect(note.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The note is one visible line in the column beside the items to check first, not hidden in a fold.
+    expect(note.querySelector('summary')!.textContent).toContain(a.coverageLead);
+    expect(overview.querySelector('.report-action-card')).not.toBeNull();
     const table = overview.querySelector<HTMLElement>('#report-coverage')!;
     fireEvent.click(within(note as HTMLElement).getByRole('button', { name: a.coverageLink }));
     expect(document.activeElement).toBe(table);
@@ -421,7 +423,7 @@ describe('a finding that folds another review scope', () => {
   });
 });
 
-it('keeps one action group, a reading guide and folded coverage records', () => {
+it('keeps one action group, no inline reading guide and folded coverage records', () => {
   const doc = example('report.json');
   const report = parseAnalysisReport(doc, doc.run_id);
   render(<ReportDocument report={report} />);
@@ -429,7 +431,9 @@ it('keeps one action group, a reading guide and folded coverage records', () => 
   expect(group.textContent).toContain('비밀정보로 보이는 값');
   expect(group.textContent).not.toMatch(/unreviewed|supported|inconclusive|refuted|reproduced|review_interpret_1/);
   expect(group.textContent?.match(/발생 조건/g)).toHaveLength(1);
-  expect(screen.getByText('읽는 법').closest('details')?.open).toBe(false);
+  // The reading guide is the written guide behind the help link, not a block of the overview.
+  expect(screen.queryByText('읽는 법')).toBeNull();
+  expect(screen.getAllByRole('link', {name: ko.help.label}).length).toBeGreaterThan(0);
   expect(screen.queryByRole('heading', {name: '함께 확인할 것'})).toBeNull();
   fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.code_review}));
   for (const title of [/단서 후속 조사.*0/, /모듈 3개 중 2개/]) {
@@ -466,9 +470,8 @@ it('names the review task and file line coverage tables', () => {
 });
 
 it('uses the published badges in the reading guide and localizes the rejected reproduction reason', () => {
-  const {overview} = overviewOf(parsed('report.json'));
-  const guide=within(overview).getByText(t.readingGuide).closest('details')!;
-  for(const state of ['unreviewed','inconclusive','refuted','supported','reproduced']) expect(guide.textContent).toContain(t.validation[state]);
+  const guide = t.guideLines.join(' ');
+  for(const state of ['unreviewed','inconclusive','refuted','supported','reproduced']) expect(guide).toContain(t.validation[state]);
   expect(t.reasons.reproduction_claim_rejected).toContain(t.validation.inconclusive);
   expect(t.reasons.reproduction_claim_rejected).not.toMatch(/inconclusive/);
 });

@@ -5,7 +5,7 @@ import sectioned from '../../examples/report.json';
 import { backend, flush, renderApp } from './harness';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
-import { PROJECT, SESSION, apiError, json, runView, type Call } from './test-utils';
+import { PROJECT, SESSION, apiError, inView, json, runView, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -234,7 +234,8 @@ describe('retry, report and hints', () => {
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush(10);
     expect(screen.getByRole('article', { name: '분석 보고서' })).toBeTruthy();
-    const hints = screen.getByRole('region', { name: t.improve.title });
+    const hints = screen.getByText(new RegExp(`^${t.improve.title}`)).closest('details')!;
+    hints.open = true;
     const items = within(hints).getAllByRole('listitem').map(li => li.textContent);
     expect(items[0]).toContain(t.improve.tool('cppcheck', 'apt install cppcheck'));
     expect(items[1]).toContain(t.improve.model);
@@ -265,7 +266,8 @@ describe('retry, report and hints', () => {
     type(t.quick.field, 'https://github.com/o/r');
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush(10);
-    const hints = screen.getByRole('region', { name: t.improve.title });
+    const hints = screen.getByText(new RegExp(`^${t.improve.title}`)).closest('details')!;
+    hints.open = true;
     expect(within(hints).getByText(t.improve.fetchDependencies('go-vet'))).toBeTruthy();
     fireEvent.click(within(hints).getByRole('button', { name: t.improve.fetchDependenciesAction }));
     await flush();
@@ -342,5 +344,40 @@ describe('tools panel', () => {
     fireEvent.click(screen.getByRole('button', { name: t.nav.doctor }));
     await flush();
     expect(screen.getByLabelText(t.open)).toBeTruthy();
+  });
+});
+
+describe('the project list folds its guidance and keeps its limits in view', () => {
+  const stage = (key: string, state: string, reasons: string[] = []) => ({ key, state, planned: 1, finished: 1, succeeded: state === 'succeeded' ? 1 : 0,
+    counts: state === 'failed' ? { failed: 1 } : {}, reasons, started_at: null, finished_at: null });
+  const FAILED = { ...REPO, activity: { run: { id: 'r1', status: 'partial', requested_at: '2026-12-01T00:00:00Z' }, other_active_runs: 0, detail: 'recorded',
+    stages: [stage('source', 'succeeded'), stage('documents', 'skipped', ['no_documents']), stage('build', 'failed', ['toolchain_unavailable']), stage('static_analysis', 'partial')],
+    last_event_at: null, checked_at: '2026-12-01T00:00:00Z', last_report: { run_id: 'r1', revision: 1, published_at: '2026-12-01T00:00:00Z' } } };
+
+  it('shows the unavailable options as one line with their count, the reasons folded under it', async () => {
+    renderApp(service({ 'GET /api/v1/setup': () => json(200, MEMBER_SETUP) }));
+    await flush();
+    const limits = document.getElementById('start-unavailable') as HTMLDetailsElement;
+    expect(limits.tagName).toBe('DETAILS');
+    expect(limits.open).toBe(false);
+    const summary = limits.querySelector(':scope > summary')!;
+    expect(inView(summary)).toBe(true);
+    expect(summary.textContent).toBe(`${t.quick.limitsTitle} · ${t.quick.limitsCount(1)}`);
+    // The reason is written, folded: it is not on the screen until the line is opened.
+    const reason = limits.querySelector('[data-unavailable="build_scripts"]')!;
+    expect(reason.textContent).toContain(t.quick.reasons.not_offered);
+    expect(inView(reason)).toBe(false);
+  });
+
+  it('has no introduction paragraph; a help link leads to the guide, and the failed and partial stages of a row are in view', async () => {
+    renderApp(service({ 'GET /api/v1/setup': () => json(200, MEMBER_SETUP), 'GET /api/v1/projects': () => json(200, { items: [FAILED], next_cursor: null }) }));
+    await flush();
+    const head = document.querySelector('.page-head')!;
+    expect(head.querySelector('p')).toBeNull();
+    expect(within(head as HTMLElement).getByRole('link', { name: t.help.label }).getAttribute('href')).toBe(t.help.projects);
+    const row = document.querySelector('ul.projects > li')!;
+    const marker = within(row as HTMLElement).getByText(/빌드 ✕ 실패/);
+    expect(marker.textContent).toContain('정적 분석 △ 일부 수행');
+    expect(inView(marker)).toBe(true);
   });
 });

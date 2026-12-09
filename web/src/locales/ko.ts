@@ -1,5 +1,10 @@
 import { codeLabels } from './codeLabels';
 
+// Said once above a list of things to pass to the service's administrator, and in front of each one in a plain text.
+const askAdminLead = '이 서비스의 관리자가 할 일입니다. 필요하면 다음을 전달하세요: ';
+// The written guide the screens link to (docs/GUIDE.md of the repository).
+const GUIDE_URL = 'https://github.com/jihoon22-lee/CODEYE/blob/main/docs/GUIDE.md';
+
 // All user-visible strings live here so another locale can mirror this shape.
 export const ko = {
   // --- shell ---
@@ -15,6 +20,14 @@ export const ko = {
     title: '이 화면을 그리지 못했습니다',
     body: '화면을 만드는 중에 오류가 났습니다. 저장된 분석과 보고서는 그대로입니다. 페이지를 다시 불러오거나 위 메뉴에서 다른 화면으로 이동하세요.',
     reload: '페이지 다시 불러오기',
+  },
+  // One small link from a screen to the section of the written guide that holds the explanation the
+  // screen does not repeat. Each anchor is a heading of docs/GUIDE.md (helpLinks.test.ts checks them).
+  help: {
+    label: '사용 안내',
+    projects: `${GUIDE_URL}#프로젝트와-source-root`,
+    run: `${GUIDE_URL}#실행-화면-읽는-법`,
+    report: `${GUIDE_URL}#보고서-읽기`,
   },
   nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 
@@ -78,7 +91,7 @@ export const ko = {
     openArchived: '그 프로젝트 열기',
     unarchiveLink: '보관 풀기(설정)',
     placeholder: '/home/me/project 또는 https://github.com/owner/repo',
-    help: 'Git 저장소 주소나, 서비스 계정이 읽을 수 있는 서버 폴더의 절대 경로를 붙여넣으세요. …/tree/브랜치 형식의 주소는 그 브랜치를, …/pull/번호는 그 pull request를 분석합니다.',
+    help: '서버 폴더의 절대 경로, Git 저장소, …/tree/브랜치, …/pull/번호',
     // Shown when the user may read no folder on the server and types a path (and with the
     // server's LOCAL_PATH_NOT_ALLOWED answer).
     noFolder: '이 서버에서 읽도록 허용된 폴더가 없습니다. Git 주소를 쓰거나 관리자에게 폴더 허용을 요청하세요.',
@@ -98,6 +111,7 @@ export const ko = {
     } as Record<string, string>,
     reasonUnknown: (raw: string) => `알 수 없는 이유 (${raw})`,
     limitsTitle: '이 서비스에서 지금 쓸 수 없는 것',
+    limitsCount: (n: number) => `쓸 수 없는 기능 ${n}건`,
     limitLabels: {
       git_url: 'Git 주소',
       local_path: '서버 폴더 경로',
@@ -134,6 +148,7 @@ export const ko = {
   // --- "더 나은 결과를 얻으려면": derived from the report's gaps ---
   improve: {
     title: '더 나은 결과를 얻으려면',
+    count: (n: number) => `${n}건`,
     tool: (name: string, how: string) => `${name}: 서버 운영자가 이 도구를 설치하면 다음 분석부터 씁니다. 설치 방법: ${how}`,
     toolGeneric: (name: string) => `${name}: 서버 운영자가 이 도구를 설치하고 서비스를 다시 시작하면 다음 분석부터 씁니다.`,
     toolchain: (task: string) => `${task}: 서버 운영자가 필요한 언어 toolchain을 설치하고 서비스를 다시 시작하면 다음 분석부터 씁니다.`,
@@ -173,7 +188,8 @@ export const ko = {
     // as something to ask the person who runs the service.
     askAdminTools: (names: string) => `이 서비스에 ${names}이(가) 없어 그 분석을 하지 못했습니다. 필요하면 이 서비스의 관리자에게 설치를 요청하세요.`,
     askAdminModel: 'AI 검토가 필요하면 관리자에게 관리 화면의 OpenCode 연결에서 모델을 설정해 달라고 요청하세요.',
-    askAdmin: (text: string) => `이 서비스의 관리자가 할 일입니다. 필요하면 다음을 전달하세요: ${text}`,
+    askAdminLead,
+    askAdmin: (text: string) => `${askAdminLead}${text}`,
     sending: '바꾸는 중…',
     needsManager: '프로젝트 관리자만 바꿀 수 있습니다.',
     command: 'codeye up',
@@ -399,7 +415,6 @@ export const ko = {
       start: (n: number) => `선택한 경로 ${n}곳 분석`, startTests: (n: number) => `선택한 경로 ${n}곳 테스트 포함 분석`,
     },
     starting: '요청하는 중…',
-    startNote: '요청은 대기열에 들어가고, 분석 에이전트가 차례로 가져가 실행합니다.',
     retryNote: '이전 요청의 결과를 확인하지 못했습니다. 다시 누르면 같은 요청으로 재시도하며 중복 실행을 만들지 않습니다.',
     accepted: (id: string) => `분석을 요청했습니다 (실행 ${id}).`,
     current: '현재 실행',
@@ -451,8 +466,8 @@ export const ko = {
       execution_unavailable: '분석 에이전트가 아직 연결되지 않아 시작하지 못했습니다.',
       personal_token_not_available_on_node: '소유자의 개인 토큰은 서비스 머신의 분석 에이전트만 읽을 수 있어 그 에이전트를 기다리고 있습니다.',
     } as Record<string, string>,
-    terminalNote: '이 실행은 끝났습니다.',
-    polling: '5초마다 갱신합니다(이 탭이 보일 때만).',
+    terminalNote: '끝남',
+    polling: '5초마다 갱신',
     pollingHidden: '탭이 보이지 않아 갱신을 멈췄습니다.',
     pollError: '상태를 갱신하지 못했습니다. 마지막으로 받은 값을 보여 주며, 간격을 늘려 가며 다시 시도합니다.',
     pollStopped: '상태 갱신을 멈췄습니다.',
@@ -472,8 +487,8 @@ export const ko = {
     // --- retention removed the raw tool output ---
     rawEvidenceRemoved: (at: string) => `원시 증거가 삭제됨 (${at}): 보존 정리가 이 실행의 도구 원시 출력(stdout·stderr 등)을 지웠습니다. 보고서와 근거 위치는 그대로입니다.`,
     // --- event stream, plan revision, trigger ---
-    streamConnecting: '실시간 연결을 여는 중…',
-    streamLive: '실시간으로 갱신하고 있습니다.',
+    streamConnecting: '연결 중…',
+    streamLive: '실시간 갱신',
     streamFallback: '실시간 연결이 되지 않아 5초마다 갱신합니다. 잠시 뒤 다시 연결해 봅니다.',
     streamPaused: '탭이 보이지 않는 동안 실시간 연결을 닫았습니다. 탭으로 돌아오면 최신 상태를 받아 옵니다.',
     percentNote: '끝난 작업의 비중(가중치)으로 계산한 추정치입니다. 보고서를 만드는 시간, 대기 시간, 모델 토큰은 세지 않습니다.',

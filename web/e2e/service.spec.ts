@@ -52,6 +52,9 @@ test('two people on one codeye up service', async ({ browser }) => {
   const { context: bobContext, page: bob } = await register(browser);
   try {
     await expect(bob.locator('#start-target')).toBeVisible();
+    // The limit is one visible line with its count; the reason is in the fold under it.
+    await expect(bob.locator('#start-unavailable > summary')).toBeVisible();
+    await expect(bob.locator('#start-unavailable > summary')).toContainText(/쓸 수 없는 기능 \d+건/);
     await expect(bob.locator('#start-unavailable [data-unavailable="build_scripts"]')).toContainText('관리자가 다른 사용자에게 허용하지 않았습니다');
     await shot(bob, 'second-user-start');
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_ROOT!);
@@ -70,7 +73,8 @@ test('two people on one codeye up service', async ({ browser }) => {
     await expect(admin.locator('#switch-others-build-scripts')).not.toBeChecked();
     // A controlled box: it turns on once the server accepted the change.
     await admin.locator('#switch-others-build-scripts').click();
-    await expect(admin.getByRole('status')).toBeVisible();
+    // The saved notice by its words: the copy button of the service address has its own (empty) live region.
+    await expect(admin.getByRole('status').filter({ hasText: '저장했습니다' })).toBeVisible();
     await expect(admin.locator('#switch-others-build-scripts')).toBeChecked();
     await shot(admin, 'admin-settings');
 
@@ -81,7 +85,7 @@ test('two people on one codeye up service', async ({ browser }) => {
     await expect(bob.locator('#start-unavailable [data-unavailable="build_scripts"]')).toHaveCount(0);
     await bob.locator('#start-target').fill(env.CODEYE_TEST_SERVICE_STATE!);
     await bob.locator('#start-submit').click();
-    await expect(bob.getByRole('alert')).toContainText('CODEYE');
+    await expect(bob.getByRole('alert').filter({ hasText: 'CODEYE' })).toBeVisible();
     await bob.getByRole('button', { name: '도구', exact: true }).click();
     await expect(bob.getByText('계정 codeye-platform')).toBeVisible();
     await expect(bob.locator('#menu-github')).toHaveCount(0);

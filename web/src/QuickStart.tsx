@@ -145,10 +145,10 @@ export function QuickStart({ api, userId, idempotency, setup, providers, onStart
       </div>}
 
     </div>
-    {limits.length > 0 && <div id="start-unavailable" className="notice small">
-      <p>{q.limitsTitle}</p>
+    {limits.length > 0 && <details id="start-unavailable" className="limits-note small">
+      <summary>{q.limitsTitle} · {q.limitsCount(limits.length)}</summary>
       <ul className="plain">{limits.map(([key, reason]) => <li key={key} data-unavailable={key}>{q.limitLabels[key] ?? key}: {reason}</li>)}</ul>
-    </div>}
+    </details>}
     <details>
       <summary>{q.advanced}</summary>
       <div className="field">
