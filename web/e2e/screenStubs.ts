@@ -69,3 +69,9 @@ export function report() {
   d.run_id = 'run-done';
   return d;
 }
+
+// The administrator's service tab: the address to share (with its copy button) and the switches.
+export const SETTINGS = { others_model_review: true, others_build_scripts: false, schedule_skip_unchanged: true, schedule_skip_max_age_hours: 168,
+  updated_at: ago(HOUR), service_origin: 'https://codeye.example.com', service_addresses: [{ origin: 'https://codeye.example.com', kind: 'configured' }] };
+export const RETENTION = { mode: null, every_seconds: null, older_than_seconds: null, controller: null, nodes: [],
+  files_queued: 0, files_failed: 0, deletions_running: 0, deletions_failed: 0 };
