@@ -169,8 +169,12 @@ for (const width of [390, 1440]) {
         await screen.before?.(page);
         const help = page.getByRole('link', { name: '사용 안내' }).filter({ visible: true });
         if (screen.anchor) {
-          await expect(help).toHaveCount(1);
-          expect(decodeURIComponent((await help.getAttribute('href'))!)).toMatch(new RegExp(`GUIDE\\.md#${screen.anchor}$`));
+          // Retried as a whole: while a report is still loading, the run's own help link is the one
+          // in view, and the report's link replaces it once the report is drawn.
+          await expect(async () => {
+            await expect(help).toHaveCount(1);
+            expect(decodeURIComponent((await help.getAttribute('href'))!)).toMatch(new RegExp(`GUIDE\\.md#${screen.anchor}$`));
+          }).toPass({ timeout: 10_000 });
         }
         for (const marker of screen.markers(page)) {
           await expect(marker).toBeVisible();
