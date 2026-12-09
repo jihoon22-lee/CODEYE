@@ -2018,7 +2018,7 @@
   - 시스템 패키지(deb·rpm): 배포판마다 다르고 root가 필요하다.
 - 한계:
   - 번들은 `C` 로케일(CODEYE cluster와 같다), ICU·readline·OpenSSL·libxml·확장(contrib) 없이 만든다. `psql`에 줄 편집이 없다.
-  - amd64 번들의 빌드와 UBI 8.10·Ubuntu 24.04 컨테이너 증명은 개발 호스트에서 실행했다. ARM64 번들, GitHub 러너의 실행, 게시, 번들을 담은 팩의 `up`(TC-1045)은 CI의 실행으로만 확인되고 지금은 실행한 적이 없다. SELinux가 켜진 호스트에서는 확인하지 않았다.
+  - amd64·arm64 번들은 `postgres-bundle` 워크플로가 GitHub 러너에서 빌드·증명해 사전 릴리스(`postgres-bundle-17.12-1`)로 게시했고, 번들을 담은 팩의 `up`(TC-1045)은 `install` 워크플로가 amd64·arm64 러너의 UBI 8.10·Ubuntu 24.04 컨테이너에서 실행해 통과했다. SELinux가 켜진 호스트에서는 확인하지 않았다.
   - 번들의 주 버전(17)이 기존 cluster와 다르면 시작하지 않고 `database.postgres_bin_dir`를 안내한다. 주 버전을 올리는 길은 백업·복원이다.
 - 자세한 동작: [프로그램 찾기와 번들](OPERATIONS.md#관리형-postgresql) · [배포팩](OPERATIONS.md#폐쇄망-배포팩) · [첫 시작](GUIDE.md#첫-시작)
 
