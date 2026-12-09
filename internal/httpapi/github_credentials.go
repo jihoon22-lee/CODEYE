@@ -59,8 +59,16 @@ type githubCredentialView struct {
 	// TokenFile is "ok" or why the configured token file cannot be used;
 	// null without a token_file setting.
 	TokenFile *string `json:"token_file"`
-	// Source names the token source: "env NAME", "file PATH" or "stored".
+	// Source names the token source: "env NAME", "file PATH", "stored", or
+	// "administrator" for a token an administrator saved in the web.
 	Source string `json:"source"`
+	// ConfigSource is the configured source ("env NAME", "file PATH") that
+	// replaces an administrator-saved token at a start that supplies one.
+	ConfigSource *string `json:"config_source"`
+	// CanSave: the host is one of the git_hosts, so a token may be saved.
+	CanSave bool `json:"can_save"`
+	// CanRemove: the stored token was saved by an administrator.
+	CanRemove bool `json:"can_remove"`
 	// Account is the GitHub login the last valid check reported.
 	Account   *string          `json:"account"`
 	LastCheck *githubCheckView `json:"last_check"`
@@ -110,6 +118,7 @@ func (s *Server) githubCredentialItems(ctx context.Context, q *request) (githubC
 	}
 	for _, st := range states {
 		it := githubCredentialView{Host: st.Host, State: st.State, Reason: optStr(st.Reason), TokenFile: optStr(st.TokenFile), Source: st.Source,
+			ConfigSource: optStr(st.ConfigSource), CanSave: st.GitHost, CanRemove: st.Administrator,
 			CanCheck: st.State == instance.GitHubConfigured || st.State == instance.GitHubStoredUnchecked}
 		if k, ok := kinds[st.Host]; ok {
 			it.Kind = &k

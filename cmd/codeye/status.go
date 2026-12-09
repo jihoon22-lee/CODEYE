@@ -250,6 +250,9 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 			if g.TokenFile != "" {
 				line += " token_file=" + g.TokenFile
 			}
+			if g.ConfigSource != "" {
+				line += " config_replaces_at_start=" + g.ConfigSource
+			}
 			fmt.Fprintln(out, line)
 		}
 		for _, i := range rep.Issues {
