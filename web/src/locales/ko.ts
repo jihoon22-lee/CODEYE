@@ -41,6 +41,7 @@ export const ko = {
     adminOpenCode: `${GUIDE_URL}#관리자-화면에서-연결하기`,
     adminProviders: `${GUIDE_URL}#git-공급자와-플랫폼-토큰`,
     adminAudit: `${GUIDE_URL}#구성원과-감사-기록`,
+    account: `${GUIDE_URL}#내-비공개-저장소-분석`,
   },
   nav: { label: '주 메뉴', projects: '프로젝트', doctor: '도구', breadcrumb: '현재 위치' },
 

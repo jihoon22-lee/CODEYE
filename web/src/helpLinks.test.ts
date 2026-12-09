@@ -89,4 +89,9 @@ describe('help links of the screens', () => {
     expect(section(ko.help.adminAudit)).toContain('서버 전체의 감사 기록');
     expect(section(ko.help.adminUsers)).toContain('사용자 비활성화');
   });
+
+  it('the account link opens how to make and use a personal token', () => {
+    const text = section(ko.help.account);
+    for (const words of ['토큰', '내가 소유한 프로젝트', '다시 보이지 않는다', '저장하고 확인']) expect(text).toContain(words);
+  });
 });
