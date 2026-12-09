@@ -91,6 +91,8 @@ codeye user create [--name NAME]                                  # 사용자 �
 - 마지막 활성 관리자는 `user disable`, `user admin --unset`이 종료 코드 1로 거부한다.
 - `user enable`은 비활성 동안 남아 있던 구성원 자격·소유 프로젝트·관리자 역할을 다시 적용한다. 다른 관리자가 `admin.json`의 첫 관리자를 비활성화하면 `codeye up`이 시작을 거부하므로 웹이나 `user enable --id`로 되살린다.
 - `user passwd --email`은 사용자 이름도 이메일도 없는 계정에만 쓴다. 이후에도 `codeye open`·`login-link`가 발급하는 링크는 그 계정을 로그인시킨다.
+- 첫 관리자가 이메일을 정할 때 확인 메일은 보내지 않고, 정한 이메일은 바꿀 수 없다. 이메일을 정한 계정은 보통 계정이 되어 다른 관리자가 비밀번호를 재설정할 수 있다. 그때도 서비스 머신의 운영자가 `codeye open`으로 받는 링크가 이 계정을 되찾는 길이다.
+- 관리자가 비밀번호를 잊으면 서비스 머신에서 `codeye open --no-open`으로 새 링크를 받아 들어간다. 새 비밀번호는 서비스 머신에서 `codeye user passwd --id USER_ID`로 정하고, ID는 `codeye user list`로 본다.
 - 관리자 역할은 프로젝트를 열지 않는다. 운영자가 다른 사람의 프로젝트를 봐야 하면 프로젝트 manager가 구성원으로 추가한다.
 - 관리자 API의 사용자 생성·재설정이 주는 로그인 링크는 응답에만 있다. 관리자는 메신저 등 신뢰하는 경로로 사용자에게 전달하고, 10분 안에 쓰이지 않으면 다시 재설정한다.
 
@@ -537,7 +539,7 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 `database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL 서버 프로그램은 배포팩의 `postgres/`에 들어 있다. 설치 때 내려받지 않고, 설치된 PostgreSQL을 쓸 수도 있다([A130](DECISIONS.md)).
 
-**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치 위치는 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
+**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치된 PostgreSQL(Ubuntu: `sudo apt install postgresql`)을 쓰려면 그 프로그램이 있는 디렉터리를 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
 
 1. 데이터 디렉터리가 이미 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`, `/usr/local/pgsql/bin`)을 먼저 쓴다. 없으면 실행 파일 옆 `postgres/bin`의 번들이 같은 주 버전일 때 쓴다. 둘 다 아니면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다(번들의 주 버전도 오류에 적는다).
 2. 새 설치(데이터 디렉터리 없음)는 번들을 먼저 쓴다. 번들이 없거나 쓸 수 없으면 설치된 프로그램 가운데 가장 높은 주 버전을 고른다.

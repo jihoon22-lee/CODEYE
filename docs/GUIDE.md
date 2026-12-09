@@ -4,78 +4,62 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 
 ## 준비물
 
-| 하려는 일 | 준비물 |
-|---|---|
-| 웹 서비스 시작 | Linux x86-64 또는 ARM64(WSL2 포함), 일반 Linux 계정, CODEYE 배포 파일(PostgreSQL 서버 프로그램이 `postgres/`에 들어 있다). [지원 범위](OPERATIONS.md#지원-범위) |
-| 폴더 분석 | 서비스 Linux 계정이 읽을 수 있는 프로젝트 폴더의 절대 경로. WSL 파일과 서버에 마운트된 NFS도 같은 방식으로 입력한다 |
-| Git 저장소 분석 | `git`과 HTTPS 주소. 비공개 GitHub.com·GHES는 [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)에 읽기 권한을 주고, 관리자가 그 토큰을 **관리 > Git 공급자**에서 붙여 넣는다 |
-| 정적 분석과 AI 검토 | 프로젝트 언어의 [분석 도구](ANALYZERS.md). AI 검토를 쓰려면 [서버의 OpenCode와 사용할 모델](#모델-설정) |
+시작에 필요한 것은 Linux x86-64 또는 ARM64(WSL2 포함) 일반 계정과 CODEYE 배포 파일이다. PostgreSQL 서버 프로그램은 배포 파일에 들어 있다. [지원 범위](OPERATIONS.md#지원-범위)
 
-**PostgreSQL.** 배포 파일을 풀면 `postgres/`에 서버 프로그램이 있어 따로 설치하지 않는다. `codeye` 실행 파일 옆에 `postgres/` 디렉터리를 그대로 두면 CODEYE가 그것으로 전용 DB를 준비한다. `codeye` 파일만 따로 옮기면 번들을 찾지 못하므로 아래처럼 설치된 PostgreSQL을 쓴다.
+- 폴더 분석: 서비스 Linux 계정이 읽을 수 있는 프로젝트 폴더의 절대 경로. WSL 파일과 마운트된 NFS도 같다.
+- Git 저장소 분석: `git`과 HTTPS 주소. 비공개 저장소는 [내 비공개 저장소 분석](#내-비공개-저장소-분석)을 따른다.
+- 정적 분석과 AI 검토: 프로젝트 언어의 [분석 도구](ANALYZERS.md). AI 검토에는 서버의 OpenCode와 모델([모델 설정](#모델-설정)).
 
-- 설치된 PostgreSQL을 쓰려면(Ubuntu: `sudo apt install postgresql`) `./codeye up --postgres-bin-dir /절대/경로/bin`으로 그 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 있는 디렉터리를 지정한다. 지정한 디렉터리는 번들보다 먼저고, 쓸 수 없으면 오류다.
-- 이미 만든 DB가 있으면 그 PostgreSQL 주 버전의 프로그램이 필요하다. 번들의 주 버전과 다르면 위 옵션으로 해당 버전을 지정한다.
-- 이미 쓰는 DB 서버를 연결하려면 [외부 PostgreSQL](OPERATIONS.md#외부-postgresql)을 따른다.
+설치된 PostgreSQL, 다른 주 버전의 기존 DB, 외부 PostgreSQL을 쓰려면 [관리형 PostgreSQL](OPERATIONS.md#관리형-postgresql)과 [외부 PostgreSQL](OPERATIONS.md#외부-postgresql)을 본다.
 
 ## 첫 시작
-
-CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다. 압축을 이미 풀었다면 그 안의 `INSTALL.md`를 연다.
 
 | Linux CPU | CODEYE v0.2.0 | 검증 파일 |
 |---|---|---|
 | x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-amd64.tar.gz.sha256) |
 | ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.0/codeye-v0.2.0-linux-arm64.tar.gz.sha256) |
 
-**이미 설치한 배포판이 있다면** 기존 설정과 상태 디렉터리에서 계속 실행한다. 백업, 배포 파일 교체와 DB 처리 순서는 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)를 따른다.
+1. 위 표에서 CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다.
+2. 그 폴더에서 검증하고, 풀고, 시작한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
-처음 설치하는 x86-64 머신에서는 내려받은 폴더에서 다음과 같이 실행한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
+   ```sh
+   sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
+     tar --keep-old-files -xzf codeye-v0.2.0-linux-amd64.tar.gz &&
+     cd codeye-v0.2.0-linux-amd64 &&
+     sha256sum -c SHA256SUMS &&
+     ./codeye up
+   ```
 
-```sh
-sha256sum -c codeye-v0.2.0-linux-amd64.tar.gz.sha256 &&
-  tar --keep-old-files -xzf codeye-v0.2.0-linux-amd64.tar.gz &&
-  cd codeye-v0.2.0-linux-amd64 &&
-  sha256sum -c SHA256SUMS &&
-  ./codeye up
-```
+   `up`이 데이터베이스, 웹 서버, 로컬 에이전트를 시작한다. 기본 주소는 `http://127.0.0.1:7331`이고 사용 중이면 7340까지 다음 빈 포트를 쓴다. [실행 명령과 설정 경로](OPERATIONS.md#up-open-start-stop-status)
+3. 브라우저가 열리고 관리자로 로그인된다. 열리지 않으면 터미널의 링크를 연다.
+4. **폴더 경로 또는 Git 주소**에 절대 경로, HTTPS 저장소·브랜치·PR 주소를 넣고 **분석**을 누른다. 분석 전에 등록만 하려면 **프로젝트 등록만 하기**를, 이름과 분석 조건을 바꾸려면 **고급**을 연다. [프로젝트별 분석 선택](#프로젝트별-분석-선택) · [Git 주소 예시](GITHUB.md#저장소-등록)
+5. 실행 화면에서 진행을 보면 끝난 뒤 그 화면에 보고서가 열린다. [보고서 읽기](#보고서-읽기)
 
-1. `up`이 데이터베이스, 웹 서버와 로컬 에이전트를 시작한다. 기본 주소는 `http://127.0.0.1:7331`이다. 이 포트가 사용 중이면 7340까지 다음 빈 포트를 고른다. [실행 명령과 설정 경로](OPERATIONS.md#up-open-start-stop-status)
-2. 브라우저가 열리고 관리자 계정으로 로그인된다. 브라우저가 열리지 않으면 터미널에 출력된 링크를 연다.
-3. **폴더 경로 또는 Git 주소**에 절대 경로, HTTPS 저장소·브랜치·PR 주소를 넣고 **분석**을 누른다.
-   - **고급**에서 이름과 분석 조건을 바꿀 수 있다.
-   - 분석 전에 등록만 하려면 **프로젝트 등록만 하기**를 연다.
-   - [프로젝트별 분석 선택](#프로젝트별-분석-선택) · [Git 주소 예시](GITHUB.md#저장소-등록)
-4. 실행 화면에서 진행 단계를 확인한다. 분석이 끝나면 그 화면에 보고서가 열린다. [보고서 읽기](#보고서-읽기)
-5. 모델을 연결하려면 **관리 > OpenCode 연결**을 연다. [OpenCode 연결](#관리자-화면에서-연결하기)
+이미 설치한 배포판이 있으면 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)를 따른다. 압축을 이미 풀었다면 그 안의 `INSTALL.md`를 연다.
 
-터미널에서 바로 분석을 요청할 수도 있다. 이 안내서의 `codeye`는 PATH에 둔 실행 파일이다. 배포 폴더에서 직접 실행하면 `./codeye`를 쓴다.
+**그다음에 할 수 있는 일**
 
-```sh
-./codeye up ~/src/my-project
-./codeye up https://github.com/OWNER/REPO
-```
+- 이메일과 비밀번호 정하기: [첫 관리자 로그인](#첫-관리자-로그인)
+- 모델 연결: **관리 > OpenCode 연결**이 OpenCode 실행 파일, 기본 설정 파일, 등록된 모델을 스스로 찾는다. [모델 설정](#관리자-화면에서-연결하기)
+- 비공개 저장소 분석: 관리자는 **관리 > Git 공급자**에 플랫폼 토큰을, 각 사용자는 계정 화면의 **Git 접근 토큰**에 개인 토큰을 넣는다. [내 비공개 저장소 분석](#내-비공개-저장소-분석) · [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+- 다른 사람 초대: [다른 사람 초대](#다른-사람-초대)
+- 터미널에서 바로 분석: `./codeye up ~/src/my-project` 또는 `./codeye up https://github.com/OWNER/REPO`. PATH에 둔 `codeye`는 `./`가 없어도 된다.
 
 ### 첫 관리자 로그인
 
 `./codeye up`을 처음 실행하면 서비스가 관리자 계정을 만들고, 그 계정은 링크로 로그인한다.
 
 - 링크는 10분 동안 한 번 쓸 수 있고, 로그인은 7일 동안 유지된다.
-- 브라우저가 없는 서버에서는 `./codeye up --no-open`을 실행하고 터미널에 표시된 링크를 연다.
+- 브라우저가 없는 서버에서는 `./codeye up --no-open`을 실행하고 터미널의 링크를 연다.
 - 링크를 다시 받으려면 서비스 머신에서 같은 Linux 계정으로 `./codeye open`을 실행한다. 링크만 출력하려면 `./codeye open --no-open`을 쓴다.
 
-**이메일과 비밀번호 정하기.** 링크로 처음 들어온 관리자 화면 위에 이메일과 비밀번호를 정하라는 안내가 있다. 계정 메뉴에도 같은 **이메일과 비밀번호 정하기**가 있다.
+**이메일과 비밀번호 정하기.** 링크로 처음 들어온 관리자 화면 위의 안내나 **내 계정** 메뉴의 **이메일과 비밀번호 정하기**에서 정한다.
 
 1. 본인 이메일과 비밀번호를 입력한다.
 2. 정하는 순간 이 브라우저를 뺀 다른 로그인과 아직 쓰지 않은 링크는 끝난다.
 3. 이후에는 링크가 만료되거나 서비스를 다시 시작해도 그 이메일과 비밀번호로 로그인한다.
 
-**알아 둘 점**
-
-- 확인 메일은 보내지 않는다. 이메일은 한 번 정하면 바꿀 수 없다.
-- 이메일을 정한 계정은 보통 계정이 되어 다른 관리자가 그 비밀번호를 재설정할 수 있다. 그때도 서비스 머신의 운영자가 CLI로 받는 링크가 이 계정을 되찾는 길이다.
-- 비밀번호를 잊으면 서비스 머신에서 `./codeye open --no-open`으로 새 링크를 받아 들어간다. 새 비밀번호는 서비스 머신에서 `codeye user passwd --id 관리자ID`로 정한다. 관리자 ID는 `codeye user list`로 본다.
-- 터미널에서 이메일과 비밀번호를 정하려면 `codeye user passwd --id 관리자ID --email 주소`를 쓴다. 아직 이메일도 사용자 이름도 없는 링크 전용 계정에만 쓸 수 있다.
-
-[계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
+확인 메일은 보내지 않고, 정한 이메일은 바꿀 수 없다. 비밀번호를 잊었거나 다른 관리자가 재설정했다면 서비스 머신에서 `./codeye open --no-open`으로 새 링크를 받는다. [계정과 관리자 CLI](OPERATIONS.md#계정과-관리자-cli)
 
 ## 다른 사람 초대
 
@@ -176,7 +160,7 @@ CODEYE 웹 계정은 프로젝트를 열거나 실행할 권한을 정한다. �
 플랫폼 GitHub 계정에 읽기를 줄 수 없는 내 저장소(개인 계정의 비공개 저장소 등)는 내 토큰으로 읽는다.
 
 1. GitHub에서 그 저장소를 읽을 수 있는 토큰을 만든다(fine-grained 토큰이면 그 저장소의 Contents: Read와 Metadata, PR도 분석하려면 Pull requests: Read).
-2. 오른쪽 위 계정 메뉴의 **계정 > Git 접근 토큰**에서 호스트 옆에 붙여 넣고 **저장하고 확인**을 누른다. 확인을 통과해야 저장되고, 값은 다시 보이지 않는다.
+2. 오른쪽 위 **내 계정** 메뉴에서 계정 화면을 열고, **Git 접근 토큰**의 호스트 옆에 붙여 넣고 **저장하고 확인**을 누른다. 확인을 통과해야 저장되고, 값은 다시 보이지 않는다.
 3. 저장소 주소를 넣고 **분석**을 누른다.
 
 이 토큰은 내가 소유한 프로젝트의 소스를 읽을 때만 쓰인다. 내 프로젝트에 초대한 구성원이 시작한 분석과 예약도 내 토큰으로 읽고, 구성원은 저장소 주소를 바꿀 수 없다. 토큰이 거부되면 분석은 플랫폼 토큰으로 바꿔 읽지 않고 그 이유로 끝난다. 그때는 토큰을 다시 저장하거나 **지우기**를 누른다(지우면 플랫폼 토큰으로 돌아간다). 서비스를 백업에서 복원했다면 토큰을 다시 저장한다. [개인 토큰](GITHUB.md#개인-토큰)
