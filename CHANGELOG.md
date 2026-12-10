@@ -4,6 +4,7 @@
 
 | 영역 | 달라진 점 |
 |---|---|
+| 실제 서비스에서의 확인 | 사용자 unit으로 띄운 서비스 하나(systemd 259, WSL2 사용자 manager, 번들 PostgreSQL, 유휴)에서 2026-12-10에 공개된 v0.2.2 amd64 배포판으로 확인했다. `./codeye upgrade --dry-run`은 v0.2.1이 쓴 unit을 읽고 아무것도 바꾸지 않은 채 통과했고, `./codeye upgrade`는 v0.2.1에서 v0.2.2로 `upgraded`, 종료 코드 0으로 끝났다(바꾼 뒤 확인 전부 통과, migration 없음). 올리는 동안 돈 감시는 아무것도 하지 않고 0으로 끝났다. 올린 뒤 에이전트를 SIGKILL로 죽이자 감시가 `reload`로 다시 띄워 `reload_unit`·`recovered`가 기록됐다. 확인하지 않은 것: unit이 `failed`로 끝나 감시가 `start`로 다시 띄우는 길(실제 메모리 부족 포함), controller나 PostgreSQL을 죽인 경우, 멈춤과 기다림 규칙, migration이 일어나는 업그레이드, 업그레이드의 실패 경로 전부와 바꾸기 중의 중단, systemd 259 밖의 판, ARM64. [업그레이드](docs/OPERATIONS.md#codeye-upgrade) · [자동 복구](docs/OPERATIONS.md#자동-복구) · [A135](docs/DECISIONS.md) · [A137](docs/DECISIONS.md) |
 
 ## v0.2.2 · 2026-12-10
 

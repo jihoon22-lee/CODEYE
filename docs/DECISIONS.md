@@ -254,7 +254,8 @@
 - 한계:
   - `OOMPolicy=continue`에서는 unit 결과가 `success`로 남아 `oom-kill`은 journal에만 있다. 기록은 죽어 있던 프로세스를 적는다.
   - 프로세스가 살아 있지만 응답하지 않는 경우는 다시 띄우지 않는다.
-  - 실제 CODEYE 서비스를 이 unit 셋으로 띄워 메모리 부족을 겪게 한 시험은 하지 않았다. 대리 unit의 동작, 결정 표의 단위 시험, 빌드한 감시 명령을 대리 본 unit과 실제 user manager에 돌린 확인(TC-1127)으로 확인했다.
+  - 위의 systemd 동작과 결정은 대리 unit의 동작, 결정 표의 단위 시험, 빌드한 감시 명령을 대리 본 unit과 실제 user manager에 돌린 확인(TC-1127)으로 확인한 것이다.
+  - 실제 서비스에서의 확인(기록 2026-12-10): 이 unit 셋으로 띄운 서비스 하나(systemd 259, WSL2 사용자 manager, 번들 PostgreSQL, 유휴)에서 에이전트 프로세스를 SIGKILL로 죽이자 32초 뒤 감시가 `not running: agent`를 알리고 본 unit에 `reload`를 불렀고 5초 뒤 서비스가 다시 돌았다. 기록은 `reload_unit`·`recovered`이고 `codeye status`가 복구 줄을 보였으며 controller와 PostgreSQL은 내내 살아 있었다. 실제 서비스로 확인하지 않은 것: unit이 `failed`로 끝나 감시가 `start`로 다시 띄우는 길(실제 메모리 부족의 `oom-kill` 포함), controller나 PostgreSQL을 죽인 경우, 멈춤과 기다림 규칙, systemd 259 밖의 판, ARM64.
   - `SERVICE_RESULT`를 넘기지 않는 오래된 systemd(232 이전)에서는 OOM 뒤의 ExecStop도 운영자 정지 표지를 남겨 다시 띄우지 않는다.
 - 자세한 동작: [사용자 서비스](OPERATIONS.md#사용자-서비스)
 
@@ -287,8 +288,9 @@
   - 멈추기가 0이 아니게 끝나도 프로세스가 모두 멈췄으면 경고로 적고 새 판을 시작하는 안: `recovery_required`(정리를 확인하지 못한 취소)를 운영자가 보기 전에 새 판이 그 위에서 작업을 다시 잡는다.
   - 백업 성공을 이전 판의 별도 검사 명령으로 확인하는 안: 이전 판들에는 그런 명령이 없고, 세트 형식이 같으므로 이 판의 `backup.Verify`가 `restore`와 같은 검사를 한다.
 - 한계:
-  - 실제 unit으로 띄운 CODEYE 서비스의 업그레이드는 운영 배포 때 처음 한다. unit 경로와 감시 잠금은 가짜 user manager의 단위 시험으로, unit 없는 경로는 격리한 컨테이너에서 같은 트리의 두 배포팩으로 확인한다(schema가 같아 migration이 일어나지 않는다). migration이 일어나는 실패 경로는 가짜로만 확인했다. ExecStop이 실패하면 unit이 `failed`(Result가 `success`가 아님)로 남는다는 것, 중단과 끊김의 동작도 가짜 user manager와 이 프로세스 안의 신호로만 확인했다.
-  - 시험은 가짜 user manager를 통해 다음 systemd 동작을 가정한다: ExecStop이 0이 아니게 끝나면 unit이 `failed`가 된다, `systemctl --user stop`은 ExecStop이 끝날 때까지 기다린다, unit으로 띄운 서비스의 프로세스는 unit의 cgroup에 있어 `systemctl stop` 뒤에 남지 않는다. 그래서 "멈추기에 실패한 뒤 이전 판이 그대로 다 돎" 경로는 unit 없는 설치나 unit 밖에서 띄운 서비스에서만 일어난다. 이 가정들은 실제 배포에서 처음 확인한다.
+  - 실제 서비스에서의 확인(기록 2026-12-10): 사용자 unit으로 띄운 서비스 하나(systemd 259, WSL2 사용자 manager, 번들 PostgreSQL, 유휴)를 공개된 v0.2.2 amd64 배포판의 `./codeye upgrade`로 v0.2.1에서 v0.2.2로 올렸고 `upgraded`, 종료 코드 0으로 끝났다. 바꾼 뒤의 확인이 모두 통과했고 migration은 적용되지 않았다(24에서 24). 올리는 동안 돈 감시는 `another watch is running`을 내고 아무것도 하지 않았다. `--dry-run`은 v0.2.1이 쓴 unit을 읽고 아무것도 바꾸지 않은 채 통과했다. 실제 서비스로 확인하지 않은 것: migration이 일어나는 업그레이드, 멈추기·시작 실패와 이전 판 되돌림, 끝나지 않은 기록의 이어받기, `--accept-checks`, 실제 바꾸기 중의 중단과 끊김, systemd 259 밖의 판, ARM64. 아래의 나머지 한계는 그 경로들에 대한 것이다.
+  - unit 경로와 감시 잠금은 가짜 user manager의 단위 시험으로, unit 없는 경로는 격리한 컨테이너에서 같은 트리의 두 배포팩으로 확인한다(schema가 같아 migration이 일어나지 않는다). migration이 일어나는 실패 경로는 가짜로만 확인했다. ExecStop이 실패하면 unit이 `failed`(Result가 `success`가 아님)로 남는다는 것, 중단과 끊김의 동작도 가짜 user manager와 이 프로세스 안의 신호로만 확인했다.
+  - 시험은 가짜 user manager를 통해 다음 systemd 동작을 가정한다: ExecStop이 0이 아니게 끝나면 unit이 `failed`가 된다, `systemctl --user stop`은 ExecStop이 끝날 때까지 기다린다, unit으로 띄운 서비스의 프로세스는 unit의 cgroup에 있어 `systemctl stop` 뒤에 남지 않는다. 그래서 "멈추기에 실패한 뒤 이전 판이 그대로 다 돎" 경로는 unit 없는 설치나 unit 밖에서 띄운 서비스에서만 일어난다. 이 가정 가운데 `systemctl --user stop`이 이전 판의 프로세스를 남기지 않는다는 것과 새 판의 start는 2026-12-10의 실제 서비스 업그레이드에서 맞았다. 나머지(ExecStop 실패 뒤의 `failed` 등)는 실제 서비스로 확인하지 않았다.
   - 이전 배포판의 `codeye backup`이 `--output`과 `--format json`을 알아야 한다(v0.1.0부터 있다).
   - 다른 머신의 노드는 올리지 않는다.
 - 자세한 동작: [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)
