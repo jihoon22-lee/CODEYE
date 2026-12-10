@@ -358,7 +358,7 @@ codeye status [--config PATH] [--format text|json]
 - `codeye start`(systemd unit)의 확인은 60초로 제한한다.
 - 단계마다 시간 예산이 따로 있어(DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분) 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다.
 - 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력하며 결과를 기록하지 않는다(다음 `codeye up`이 다시 확인한다).
-- 호출 자체가 실패한 확인은 `failed`로 기록된다.
+- 호출 자체가 실패한 확인은 `failed`로 기록된다. 공급자 때문에 실패했으면 공급자의 HTTP 상태와 오류 종류도 함께 기록·출력한다. 공급자가 계속 실패하면 OpenCode의 재시도 알림으로 확인이 일찍 끝나므로(60초 제한보다 다음 시도가 늦으면 첫 알림에서) 같은 사유가 잘리지 않고 나온다([공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때)).
 - `codeye model probe`는 서비스 설정의 모델을 확인하면 그 결과를 같은 곳에 기록하므로 다시 확인하면 `up`과 설정 화면의 상태가 갱신된다.
 
 `codeye --help`는 자주 쓰는 명령(서비스 띄우기와 분석, 다른 머신에 열기, open·status·stop·tools·doctor)을 먼저 보이고, 그다음 운영(백업·복원, 정리, 사용자 서비스, 실행 복구, 모델 확인), 따로 띄운 controller와 노드의 관리 명령 순으로 묶는다. `codeye COMMAND --help`(또는 `-h`)는 그 명령의 사용법만 보이고 0으로 끝난다(`codeye user --help`는 user 명령 모두).
@@ -812,7 +812,7 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 | 상황 | 보이는 것 | 할 일 | 확인 | 훈련 |
 |---|---|---|---|---|
-| 모델 endpoint 실패 | `codeye model probe`가 `FAILED at request: …`. run은 정적 분석을 마치고 `partial`, 보고서의 모델 검토가 `not_performed`와 사유(`model_unavailable`·`model_timeout`·`model_auth_failed` 등, Markdown에 문장) | 공급자 상태·키 파일·`base_url`을 고친다. 재시작은 필요 없다(키 파일은 호출마다 읽는다). 고친 뒤 다시 시도 | `model probe`가 `OK`, 다음 run의 모델 검토가 `performed` | D1: HTTP 500을 OpenCode가 호출 제한시간까지 재시도해 사유는 `model_timeout`, 제한시간 60초에서 run 136초 |
+| 모델 endpoint 실패 | `codeye model probe`가 `FAILED at request: …`(공급자가 답했으면 `(the model provider answered HTTP 530, provider.internal)`처럼 상태와 오류 종류). run은 정적 분석을 마치고 `partial`, 보고서의 모델 검토가 `not_performed`와 사유(`model_unavailable`·`model_timeout`·`model_auth_failed` 등, Markdown에 문장)이고 AI 검토 절이 공급자의 응답과 끝난·보내지 않은 호출 수를 말한다. OpenCode 2.x는 계속 실패하는 공급자의 호출을 몇 초~2분 안에 끝내고 같은 실행의 뒤 호출은 보내지 않는다([A136](DECISIONS.md)) | 공급자 상태·키 파일·`base_url`을 고친다. 재시작은 필요 없다(키 파일은 호출마다 읽는다). 고친 뒤 다시 시도 | `model probe`가 `OK`, 다음 run의 모델 검토가 `performed` | D1: HTTP 500을 OpenCode가 호출 제한시간까지 재시도해 사유는 `model_timeout`, 제한시간 60초에서 run 136초 |
 | 노드 offline(사망) | `codeye node list`의 `last_heartbeat_at`이 20초보다 오래됨, 그 노드만 할 수 있는 run은 `node_stale`·`no_capable_node`로 대기. 실행 중이던 run은 lease 만료 뒤 `recovery_required` | 노드가 돌아오면 기다린다(에이전트가 정리 보고를 보내 run이 `failed`가 되고 다시 시도할 수 있다). 돌아오지 않으면 그 노드에 그 run의 프로세스(`codeye worker`와 자식)가 없는지 확인한 뒤 `codeye run recover --id RUN_ID --confirm-cleanup`(또는 실행 화면의 확인 상자와 "확인을 기록하고 다시 실행") | 출력의 `retry`가 `same_run`·`new_run`이고 그 run이 끝난다. 감사 `run.recovery_confirmed` | D2·TC-251: SIGKILL 뒤 `recovery_required` 34~35초, 확인 뒤 다른 노드에서 끝남 |
 | 노드와 controller 사이 연결 끊김 | 노드 stale, 노드 로그 `heartbeat_failed`·`lease_lost`. run은 `recovery_required` | 연결을 복구한다. 노드가 돌아오면 정리 보고로 run이 `failed`가 된다. 같은 run은 그 사이 다른 노드에서 실행되지 않는다 | 노드 로그 `cleanup_reported accepted=true`, run `failed`, `POST /runs/{id}/retry`로 다시 실행 | TC-252: 차단 → `lease_lost` 19초, 복구 → `failed` 1초 미만 |
 | DB unavailable | `GET /api/v1/ready`가 503 `database_unavailable`, 화면·API가 503. 노드 로그 `heartbeat_failed reply_code=unavailable` | PostgreSQL을 되살린다. controller·에이전트는 재시작하지 않아도 다시 연결한다. lease 여유(20초)보다 오래 끊겼으면 진행 중 작업은 에이전트가 멈췄고 DB가 돌아온 뒤 `failed`가 된다 | `/ready` 200, `codeye doctor`의 database `available`, 정합성 질의(아래) 0건, 새 run이 끝남 | D3: 8초 중단은 작업이 그대로 끝남. 40초 중단은 `lease_lost` 20초, DB 복귀 뒤 4.7초에 `failed` |
