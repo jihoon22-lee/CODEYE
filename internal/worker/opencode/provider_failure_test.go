@@ -134,11 +134,11 @@ func TestEventFailureKeepsStatusAndTypeOnly(t *testing.T) {
 		}
 	}
 	for line, want := range map[string]*ProviderFailure{
-		`{"type":"error","error":{"name":"APIError","data":{"statusCode":503}}}`:              {Status: 503, Error: "APIError"},
-		`{"type":"error","error":{"type":"provider.internal","status":530}}`:                   {Status: 530, Error: "provider.internal"},
-		`{"type":"error","error":{"type":"has space <b>","status":99999}}`:                     nil,
-		`{"type":"retry","error":{"type":"provider.network"}}`:                                 {Error: "provider.network"},
-		`{"type":"step_finish","sessionID":"s","part":{"reason":"stop"}}`:                      nil,
+		`{"type":"error","error":{"name":"APIError","data":{"statusCode":503}}}`:           {Status: 503, Error: "APIError"},
+		`{"type":"error","error":{"type":"provider.internal","status":530}}`:               {Status: 530, Error: "provider.internal"},
+		`{"type":"error","error":{"type":"has space <b>","status":99999}}`:                 nil,
+		`{"type":"retry","error":{"type":"provider.network"}}`:                             {Error: "provider.network"},
+		`{"type":"step_finish","sessionID":"s","part":{"reason":"stop"}}`:                  nil,
 		`{"type":"error","error":{"type":"` + strings.Repeat("a", 65) + `","status":500}}`: {Status: 500},
 	} {
 		if got := eventFailure([]byte(line)); !reflect.DeepEqual(got, want) {
