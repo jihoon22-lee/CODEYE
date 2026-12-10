@@ -49,6 +49,12 @@ func runHelper(mode string, args []string) int {
 		fmt.Print(os.Args[0])
 	case "stdin":
 		_, _ = io.Copy(os.Stdout, os.Stdin)
+	case "say-then-sleep":
+		// One line on stdout, then a long sleep (OnStdout sees the line
+		// while the process runs).
+		writePid("sleep")
+		fmt.Println(args[0])
+		time.Sleep(120 * time.Second)
 	case "sleep":
 		writePid("sleep")
 		time.Sleep(120 * time.Second)

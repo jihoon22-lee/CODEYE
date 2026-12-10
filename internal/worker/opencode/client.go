@@ -320,6 +320,15 @@ type Reply struct {
 	// the role and the setting, never a key.
 	SettingsRule  string
 	proofMismatch bool
+	// Provider is what the model provider answered when the call ended
+	// because of it (ProviderReason: unavailable, rate limited,
+	// authentication, model not found) and OpenCode named a status or an
+	// error type; nil for every other call. ProviderEarlier: the call was
+	// not sent, because an earlier call of the same attempt to the same
+	// model ended for the provider and that still holds (A136); Provider
+	// and Reason are that call's.
+	Provider        *ProviderFailure
+	ProviderEarlier bool
 	// EnvelopeMissing: the answer was one JSON object holding neither
 	// workspace_proof nor result, and Reason is model_output_invalid. The
 	// reply is rejected like any invalid answer; only the cause is named,
@@ -594,6 +603,18 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Reason = "invalid_review_role"
 		return
 	}
+	if held, ok := heldReason(q.Scratch, cfg.Model, time.Now()); ok {
+		// An earlier call of this attempt found the provider failing: this
+		// one ends at once with what that call was answered.
+		reply.Reason, reply.ProviderEarlier = held.Reason, true
+		reply.Provider = &ProviderFailure{Status: held.Status, Error: held.Error}
+		return
+	}
+	defer func() {
+		if reply.Cleanup == executor.CleanupConfirmed {
+			holdFailure(q.Scratch, cfg.Model, reply, time.Now())
+		}
+	}()
 	ctx, cancel := context.WithTimeoutCause(ctx, cfg.Timeout, errReviewDeadline)
 	defer cancel()
 	// The platform's cap cancels an exploring call the model will not end.
@@ -718,6 +739,10 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	spec.Stdin = []byte(prompt)
 	spec.Timeout, spec.StdoutLimit, spec.StderrLimit = cfg.Timeout, 4*maxOutput, 32<<10
+	// OpenCode's retry notices are read as they come: a provider that keeps
+	// failing ends the call (retryVerdict) instead of its whole time limit.
+	watch := newRetryWatch(ctx, stop)
+	spec.OnStdout = watch.feed
 	var tools *explore.Server
 	if exploring {
 		tools, err = explore.Start(q.Explore, budget, stop)
@@ -760,6 +785,14 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Reason = ReasonExplorationBudget
 		return
 	}
+	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), errProviderFailing) {
+		var f ProviderFailure
+		reply.Reason, f = watch.result()
+		if f != (ProviderFailure{}) {
+			reply.Provider = &f
+		}
+		return
+	}
 	if reply.Reason != "" {
 		if run.Cleanup == executor.CleanupConfirmed && ctx.Err() != context.Canceled && providerLimited(run.Stderr.Data) {
 			reply.Reason = "model_rate_limited"
@@ -771,6 +804,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		}
 		if reply.Reason == "model_unavailable" && run.Cleanup == executor.CleanupConfirmed {
 			reply.Reason = providerFailure(run.Stdout.Data)
+			reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
 		}
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
@@ -790,6 +824,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	} else {
 		reply.Output, reply.Usage, reply.Recovered, reply.Reason = collect(run.Stdout.Data, proof)
 	}
+	reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
 	if reply.Reason == reasonProofMismatch {
 		reply.proofMismatch = true
 		reply.Reason = "workspace_unreachable"
@@ -884,6 +919,24 @@ func providerFailure(stdout []byte) string {
 		}
 	}
 	return "model_unavailable"
+}
+
+// errorFailure is the provider failure of the run's first error event when
+// reason is one a provider answer ends a call with; nil otherwise or when
+// the event names neither a status nor a type.
+func errorFailure(stdout []byte, reason string) *ProviderFailure {
+	if !ProviderReason(reason) {
+		return nil
+	}
+	for line := range bytes.Lines(stdout) {
+		var event struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Type == "error" {
+			return eventFailure(line)
+		}
+	}
+	return nil
 }
 
 func cappedStep(line []byte) bool {
