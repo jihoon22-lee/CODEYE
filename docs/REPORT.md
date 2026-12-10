@@ -501,7 +501,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 - Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다.
 - 공급자가 출력 상한에서 멈춘 호출은 선언한 상한을 `output_cap`에 싣고 호출 줄에 "출력 상한 N 소진"을 보인다(상한을 선언하지 않은 호출은 OpenCode가 보낸 값을 확실히 알 수 없어 둘 다 없다).
 - 보고서 한계에 `model_output_cap_reached`가 남는다(검증은 결과가 `model_output_incomplete`인 호출에만 이 필드를 받는다).
-- 모델 공급자 때문에 끝난 호출(결과 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`)은 OpenCode가 알린 HTTP 상태를 `provider_status`, 오류 종류를 `provider_error`에 싣고, 같은 실행의 앞선 호출이 그렇게 끝나 보내지 않은 호출은 `provider_failure_earlier: true`를 싣는다(요청 digest와 OpenCode 버전이 비어 있다, [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때), A136).
+- 모델 공급자 때문에 끝난 호출(결과 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`)은 OpenCode가 알린 HTTP 상태를 `provider_status`, 오류 종류를 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)에 싣고, 같은 실행의 앞선 호출이 그렇게 끝나 보내지 않은 호출은 `provider_failure_earlier: true`를 싣는다(요청 digest와 OpenCode 버전이 비어 있다, [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때), A136).
   - 호출 줄은 "공급자 HTTP 530 · 공급자 오류 `provider.internal`", "앞선 호출의 공급자 실패로 보내지 않음"을 보인다. 웹 화면의 호출 기록도 같다.
   - AI 검토 절은 상태 줄 아래에 상태·종류마다 "모델 공급자 응답: HTTP 530 `provider.internal` · 이 응답으로 끝난 호출 N개 · 그 때문에 보내지 않은 호출 M개"를 한 줄씩 보여 AI 검토가 수행되지 않았거나 일부만 된 이유를 말한다. 저장 본문의 호출 필드에서 그리므로 생성기 번호는 그대로다.
   - 검증은 이 필드를 그 네 결과의 호출에만 받는다. 이 필드가 없는 기록과 보고서는 바이트까지 같다.
