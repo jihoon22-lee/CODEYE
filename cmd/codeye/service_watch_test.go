@@ -632,7 +632,7 @@ func noDatabase(t *testing.T) *int {
 	return n
 }
 
-// TC-1117: an operator's codeye stop made while the watch waits for its
+// TC-1128: an operator's codeye stop made while the watch waits for its
 // request is not undone: the start the watch asked for (ExecReload with
 // --requested-by-watch, or ExecStart while the requesting watch waits)
 // refuses, keeps the mark and starts nothing, and the recovery is recorded as
@@ -788,7 +788,7 @@ func treeOf(t *testing.T, root string) []string {
 	return out
 }
 
-// TC-1119: an unreadable record (or one of an unknown schema) is never read
+// TC-1129: an unreadable record (or one of an unknown schema) is never read
 // as empty: the watch does not recover, says why on stderr and ends non-zero;
 // codeye stop (by hand or as ExecStop after a failure) and start rewrite it.
 func TestUnreadableRecordStopsTheWatchUntilRewritten(t *testing.T) {
