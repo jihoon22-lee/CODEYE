@@ -14,18 +14,18 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 
 ## 첫 시작
 
-| Linux CPU | CODEYE v0.2.1 | 검증 파일 |
+| Linux CPU | CODEYE v0.2.2 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-arm64.tar.gz.sha256) |
 
 1. 위 표에서 CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다.
 2. 그 폴더에서 검증하고, 풀고, 시작한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
    ```sh
-   sha256sum -c codeye-v0.2.1-linux-amd64.tar.gz.sha256 &&
-     tar --keep-old-files -xzf codeye-v0.2.1-linux-amd64.tar.gz &&
-     cd codeye-v0.2.1-linux-amd64 &&
+   sha256sum -c codeye-v0.2.2-linux-amd64.tar.gz.sha256 &&
+     tar --keep-old-files -xzf codeye-v0.2.2-linux-amd64.tar.gz &&
+     cd codeye-v0.2.2-linux-amd64 &&
      sha256sum -c SHA256SUMS &&
      ./codeye up
    ```
