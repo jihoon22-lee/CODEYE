@@ -82,7 +82,7 @@ describe('help links of the screens', () => {
 
   it('the administrator tabs open the sections that say what the removed lines said', () => {
     const service = section(ko.help.adminService);
-    for (const words of ['관리자가 시작한 분석은', '다음 분석부터']) expect(service).toContain(words);
+    for (const words of ['관리자가 시작한 분석은', '다음 분석부터', '만료 30일 안이면 경고', '자동 복구', '실패는 복구됨으로 보이지 않는다', 'systemctl --user start codeye']) expect(service).toContain(words);
     const runtimes = section(ko.help.adminRuntimes);
     for (const words of ['서비스 머신', '다음 로컬 분석부터']) expect(runtimes).toContain(words);
     expect(section(ko.help.adminOpenCode)).toContain('AI 검토에 사용할 OpenCode를 연결한다');
