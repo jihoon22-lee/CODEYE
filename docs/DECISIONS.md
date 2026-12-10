@@ -254,7 +254,7 @@
 - 한계:
   - `OOMPolicy=continue`에서는 unit 결과가 `success`로 남아 `oom-kill`은 journal에만 있다. 기록은 죽어 있던 프로세스를 적는다.
   - 프로세스가 살아 있지만 응답하지 않는 경우는 다시 띄우지 않는다.
-  - 실제 CODEYE 서비스를 이 unit 셋으로 띄워 메모리 부족을 겪게 한 시험은 하지 않았다. 대리 unit의 동작과 결정 표의 단위 시험으로 확인했다.
+  - 실제 CODEYE 서비스를 이 unit 셋으로 띄워 메모리 부족을 겪게 한 시험은 하지 않았다. 대리 unit의 동작, 결정 표의 단위 시험, 빌드한 감시 명령을 대리 본 unit과 실제 user manager에 돌린 확인(TC-1127)으로 확인했다.
   - `SERVICE_RESULT`를 넘기지 않는 오래된 systemd(232 이전)에서는 OOM 뒤의 ExecStop도 운영자 정지 표지를 남겨 다시 띄우지 않는다.
 - 자세한 동작: [사용자 서비스](OPERATIONS.md#사용자-서비스)
 
