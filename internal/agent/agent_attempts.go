@@ -98,10 +98,11 @@ func (ag *Agent) claimIdle() {
 		return
 	}
 	for _, w := range ag.workers {
-		if w.state != nodeproto.WorkerIdle || w.att != nil || w.draining || !w.registered || len(w.handlers) == 0 {
+		if w.state != nodeproto.WorkerIdle || w.att != nil || w.claimInFlight || w.draining || !w.registered || len(w.handlers) == 0 {
 			continue
 		}
 		w.registered = false // one claim per idle report; re-armed by the next heartbeat
+		w.claimInFlight = true
 		ag.claiming++
 		if w.claimKey == "" {
 			// A key without a definitive answer is reused, so a claim that
@@ -113,10 +114,16 @@ func (ag *Agent) claimIdle() {
 	}
 }
 
+// claimAnswered, set only by tests, runs after a claim answer carrying a
+// lease and before that lease is journaled and installed: the window in which
+// a heartbeat still reports the worker idle.
+var claimAnswered func(workerID string)
+
 func (ag *Agent) claimFor(w *workerProc, key string) {
 	defer func() {
 		ag.mu.Lock()
 		ag.claiming--
+		w.claimInFlight = false
 		ag.mu.Unlock()
 		ag.kick()
 	}()
@@ -144,6 +151,33 @@ func (ag *Agent) claimFor(w *workerProc, key string) {
 	l := resp.Lease
 	if l.WorkerID != w.id || !domain.ValidID(l.AttemptID) {
 		ag.log("error", "claim_mismatch", "worker_id", w.id)
+		return
+	}
+	if claimAnswered != nil {
+		claimAnswered(w.id)
+	}
+	ag.mu.Lock()
+	held := w.att
+	ag.mu.Unlock()
+	if held != nil {
+		if held.lease.AttemptID == l.AttemptID && held.lease.LeaseEpoch == l.LeaseEpoch {
+			// A replay of the lease the worker already runs: nothing to do.
+			ag.log("warn", "claim_replayed_held_lease", "attempt_id", l.AttemptID, "worker_id", w.id)
+			return
+		}
+		// A worker runs one attempt at a time. The controller believes this
+		// worker owns the second lease, so it is ended at once as failed with
+		// cleanup confirmed (nothing ran) rather than left to expire into
+		// recovery_required.
+		ag.log("error", "claim_for_busy_worker", "attempt_id", l.AttemptID, "worker_id", w.id, "held_attempt_id", held.lease.AttemptID)
+		reason := "worker_busy"
+		req := nodeproto.CompleteRequest{WorkerID: w.id, LeaseEpoch: l.LeaseEpoch, Outcome: nodeproto.OutcomeFailed, CleanupState: nodeproto.CleanupConfirmed, Reason: &reason}
+		if err := retry(ag.ctx, 4, func() error {
+			_, e := ag.client.Complete(ag.ctx, l.AttemptID, req)
+			return e
+		}); err != nil {
+			ag.log("warn", "complete_rejected", "attempt_id", l.AttemptID, "reply_code", replyCode(err))
+		}
 		return
 	}
 	att := &activeAttempt{lease: l, job: resp.Job, artifactIDs: map[string]string{}, lastRenew: sent}

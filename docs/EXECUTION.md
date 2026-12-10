@@ -343,6 +343,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - `source:git:<host>`는 `--git`과 `--git-host`가 모두 있을 때만 알린다.
   - 능력 목록은 최대 128개다.
 - claim은 마지막 heartbeat에서 `idle`로 보고한 워커 하나당 한 번만 한다. attempt가 끝나면 즉시 heartbeat를 보낸다. 워커는 자신의 `idle` 메시지를 받은 뒤에야 idle로 바뀐다.
+- 한 워커의 claim은 한 번에 하나다. claim을 보낸 뒤 그 답을 처리하고 lease를 journal에 적어 설치할 때까지 그 워커에는 새 claim을 보내지 않는다. 그동안 답을 받은 heartbeat는 claim 전에 찍은 상태라 워커를 아직 `idle`로 보고하므로, 이것으로 claim을 다시 허용하면 같은 lease를 두 번 설치·전달하거나 일하는 워커에 두 번째 job을 받는다.
+- 이미 lease를 가진 워커에 다른 lease가 오면 실행하지 않는다. controller는 그 워커가 lease를 가졌다고 보므로 버려 두지 않고 곧바로 `failed`(reason `worker_busy`, 정리 `confirmed`, 실행한 것이 없다)로 끝낸다. 가진 lease와 같은 attempt·epoch의 replay는 무시한다.
 - claim `Idempotency-Key`는 `<worker_id>:<agent 실행 nonce>-<counter>`다. HTTP 응답을 확정적으로 받을 때까지 같은 key를 다시 쓴다. 그래서 commit됐지만 응답을 잃은 claim도 replay로 회수한다.
 - HTTP 요청 제한시간은 60초다. 연속 실패는 지수 backoff(최대 64초)로 재시도한다.
 
@@ -523,6 +525,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - `lease_lost`
   - `agent_shutdown`
   - `worker_lost`
+  - `worker_busy`(이미 lease를 가진 워커에 온 lease)
   - `cancelled`
   - `handler_error`
   - `artifact_upload_failed`

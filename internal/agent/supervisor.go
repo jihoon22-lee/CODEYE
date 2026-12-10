@@ -41,6 +41,11 @@ type workerProc struct {
 	att        *activeAttempt
 	claimSeq   int64
 	claimKey   string // reused until a definitive claim answer
+	// claimInFlight is set from the start of a claim until its answer is
+	// handled (lease installed or refused). A heartbeat answered meanwhile
+	// still saw the worker idle; it must not arm a second claim, which would
+	// either lease a second job to the worker or replay the first lease twice.
+	claimInFlight bool
 
 	uplink chan any // event/artifact/complete, served in order off the reader
 }
