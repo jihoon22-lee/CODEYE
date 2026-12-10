@@ -19,13 +19,19 @@ import (
 // against a self-served model whose front answered HTTP 530): the next
 // attempt's time and the provider's response body, which is never kept.
 func retryLine(attempt int, kind string, status int, wait time.Duration) string {
+	return retryLineAt(attempt, kind, status, 0, wait)
+}
+
+// retryLineAt is a notice OpenCode stamped at after now (its own clock).
+func retryLineAt(attempt int, kind string, status int, at, wait time.Duration) string {
 	errBody := map[string]any{"type": kind, "message": "Provider request failed with HTTP 530 (POST http://127.0.0.1:9/v1/chat/completions)",
 		"response": map[string]any{"body": "<!doctype html><title>front error | host.example</title>"}}
 	if status != 0 {
 		errBody["status"] = status
 	}
-	line, _ := json.Marshal(map[string]any{"type": "retry", "timestamp": time.Now().UnixMilli(), "sessionID": "session", "messageID": "msg", "attempt": attempt,
-		"nextRetryAt": time.Now().Add(wait).UnixMilli(), "error": errBody})
+	stamp := time.Now().Add(at)
+	line, _ := json.Marshal(map[string]any{"type": "retry", "timestamp": stamp.UnixMilli(), "sessionID": "session", "messageID": "msg", "attempt": attempt,
+		"nextRetryAt": stamp.Add(wait).UnixMilli(), "error": errBody})
 	return string(line) + "\n"
 }
 
@@ -88,32 +94,36 @@ func localConfig(t *testing.T, timeout time.Duration) Config {
 }
 
 // The rule's numbers: a transient failure ends at its second notice in a
-// row, a rate limit at its third, authentication and a model not served at
-// once, and any notice whose next attempt leaves less than answerRoom.
+// row once the row has lasted 30 seconds, a rate limit at its third,
+// authentication and a model not served at once, and any notice whose next
+// attempt leaves less than answerRoom.
 func TestRetryVerdict(t *testing.T) {
 	unavailable := ProviderFailure{Status: 530, Error: "provider.internal"}
 	for _, tc := range []struct {
-		name        string
-		f           ProviderFailure
-		consecutive int
-		wait, left  time.Duration
-		want        string
+		name              string
+		f                 ProviderFailure
+		consecutive       int
+		since, wait, left time.Duration
+		want              string
 	}{
-		{"first 530 with time to wait", unavailable, 1, 120 * time.Second, 599 * time.Second, ""},
-		{"second 530 in a row", unavailable, 2, 2 * time.Second, 590 * time.Second, "model_unavailable"},
-		{"first 530 whose wait does not fit", unavailable, 1, 120 * time.Second, 60 * time.Second, "model_unavailable"},
-		{"wait that leaves too little to answer", unavailable, 1, 31 * time.Second, 60 * time.Second, "model_unavailable"},
-		{"no deadline", unavailable, 1, 120 * time.Second, -1, ""},
-		{"no announced wait", unavailable, 1, -1, 10 * time.Second, ""},
-		{"network failure without status", ProviderFailure{}, 2, time.Second, time.Minute, "model_unavailable"},
-		{"rate limit tolerated twice", ProviderFailure{Status: 429, Error: "provider.rate-limit"}, 2, 10 * time.Second, 500 * time.Second, ""},
-		{"rate limit third", ProviderFailure{Status: 429}, 3, 10 * time.Second, 500 * time.Second, "model_rate_limited"},
-		{"rate limit retry-after beyond the call", ProviderFailure{Error: "provider.rate-limit"}, 1, 15 * time.Minute, 590 * time.Second, "model_rate_limited"},
-		{"auth", ProviderFailure{Status: 401, Error: "provider.auth"}, 1, time.Second, time.Hour, ReasonAuthFailed},
-		{"forbidden", ProviderFailure{Status: 403}, 1, time.Second, time.Hour, ReasonAuthFailed},
-		{"not found", ProviderFailure{Status: 404}, 1, time.Second, time.Hour, ReasonModelNotFound},
+		{"first 530 with time to wait", unavailable, 1, 0, 120 * time.Second, 599 * time.Second, ""},
+		{"second 530 after the announced 120 s", unavailable, 2, 120 * time.Second, 120 * time.Second, 479 * time.Second, "model_unavailable"},
+		{"fast retries within 30 s", unavailable, 4, 13 * time.Second, 10 * time.Second, 580 * time.Second, ""},
+		{"fast retries past 30 s", unavailable, 6, 31 * time.Second, 10 * time.Second, 560 * time.Second, "model_unavailable"},
+		{"first 530 whose wait does not fit", unavailable, 1, 0, 120 * time.Second, 60 * time.Second, "model_unavailable"},
+		{"wait that leaves too little to answer", unavailable, 1, 0, 31 * time.Second, 60 * time.Second, "model_unavailable"},
+		{"no deadline", unavailable, 1, 0, 120 * time.Second, -1, ""},
+		{"no announced wait", unavailable, 1, 0, -1, 10 * time.Second, ""},
+		{"network failure without status", ProviderFailure{}, 2, 40 * time.Second, time.Second, time.Minute, "model_unavailable"},
+		{"rate limit tolerated twice", ProviderFailure{Status: 429, Error: "provider.rate-limit"}, 2, 40 * time.Second, 10 * time.Second, 500 * time.Second, ""},
+		{"rate limit third", ProviderFailure{Status: 429}, 3, 40 * time.Second, 10 * time.Second, 500 * time.Second, "model_rate_limited"},
+		{"rate limit third within 30 s", ProviderFailure{Status: 429}, 3, 5 * time.Second, 10 * time.Second, 500 * time.Second, ""},
+		{"rate limit retry-after beyond the call", ProviderFailure{Error: "provider.rate-limit"}, 1, 0, 15 * time.Minute, 590 * time.Second, "model_rate_limited"},
+		{"auth", ProviderFailure{Status: 401, Error: "provider.auth"}, 1, 0, time.Second, time.Hour, ReasonAuthFailed},
+		{"forbidden", ProviderFailure{Status: 403}, 1, 0, time.Second, time.Hour, ReasonAuthFailed},
+		{"not found", ProviderFailure{Status: 404}, 1, 0, time.Second, time.Hour, ReasonModelNotFound},
 	} {
-		if got := retryVerdict(tc.f, tc.consecutive, tc.wait, tc.left); got != tc.want {
+		if got := retryVerdict(tc.f, tc.consecutive, tc.since, tc.wait, tc.left); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -170,6 +180,10 @@ func TestRetryWatchCountsNoticesInARow(t *testing.T) {
 		t.Fatalf("an over-long line did not count as progress: %q", reason)
 	}
 	w.feed([]byte(retryLine(5, "provider.internal", 500, 2*time.Second)))
+	if reason, _ := w.result(); reason != "" {
+		t.Fatalf("two notices within 30 s ended the call: %q", reason)
+	}
+	w.feed([]byte(retryLineAt(6, "provider.internal", 500, 31*time.Second, 2*time.Second)))
 	if reason, f := w.result(); reason != "model_unavailable" || f.Status != 500 || cause != errProviderFailing {
 		t.Fatalf("%q %+v %v", reason, f, cause)
 	}
@@ -181,7 +195,7 @@ func TestRetryWatchCountsNoticesInARow(t *testing.T) {
 // executor's (confirmed here).
 func TestRetryNoticesEndTheCallWithTheProviderStatus(t *testing.T) {
 	scratch := t.TempDir()
-	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 120*time.Second), retryLine(3, "provider.internal", 530, 120*time.Second)}}
+	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 120*time.Second), retryLineAt(3, "provider.internal", 530, 120*time.Second, 120*time.Second)}}
 	begin := time.Now()
 	reply := localConfig(t, 10*time.Minute).Review(t.Context(), r, probeRequest(t, scratch))
 	if reply.Reason != "model_unavailable" || reply.Provider == nil || *reply.Provider != (ProviderFailure{Status: 530, Error: "provider.internal"}) ||
@@ -216,16 +230,23 @@ func TestOneRetryThenAnAnswerSucceeds(t *testing.T) {
 			t.Fatalf("%s: %+v", kind.error, reply)
 		}
 	}
-	// Two rate-limit notices are tolerated too.
+	// Two rate-limit notices are tolerated too, and so are OpenCode's own
+	// short retries of a provider that fails three times within 30 s.
 	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.rate-limit", 429, time.Second), retryLine(3, "provider.rate-limit", 429, time.Second)}, answer: sumAnswer}
 	if reply := localConfig(t, 10*time.Minute).Review(t.Context(), r, probeRequest(t, t.TempDir())); reply.Reason != "" {
 		t.Fatalf("two rate limits: %+v", reply)
+	}
+	r = &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 2*time.Second), retryLineAt(3, "provider.internal", 530, 2*time.Second, 4*time.Second),
+		retryLineAt(4, "provider.internal", 530, 6*time.Second, 7*time.Second)}, answer: sumAnswer}
+	if reply := localConfig(t, 10*time.Minute).Review(t.Context(), r, probeRequest(t, t.TempDir())); reply.Reason != "" || reply.Provider != nil {
+		t.Fatalf("three fast 530s then an answer: %+v", reply)
 	}
 }
 
 // A rate limit that keeps coming ends model_rate_limited with the status.
 func TestRateLimitNoticesEndRateLimited(t *testing.T) {
-	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.rate-limit", 429, time.Second), retryLine(3, "provider.rate-limit", 429, time.Second), retryLine(4, "provider.rate-limit", 429, time.Second)}}
+	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.rate-limit", 429, 20*time.Second), retryLineAt(3, "provider.rate-limit", 429, 20*time.Second, 20*time.Second),
+		retryLineAt(4, "provider.rate-limit", 429, 40*time.Second, 20*time.Second)}}
 	reply := localConfig(t, 10*time.Minute).Review(t.Context(), r, probeRequest(t, t.TempDir()))
 	if reply.Reason != "model_rate_limited" || reply.Provider == nil || *reply.Provider != (ProviderFailure{Status: 429, Error: "provider.rate-limit"}) {
 		t.Fatalf("%+v", reply)
@@ -293,7 +314,7 @@ func TestErrorEventCarriesTheProviderStatus(t *testing.T) {
 // and the end of the hold call again. Authentication holds for the attempt.
 func TestLaterCallsOfTheAttemptStopEarly(t *testing.T) {
 	scratch := t.TempDir()
-	dead := []string{stepStartLine(), retryLine(2, "provider.internal", 530, time.Second), retryLine(3, "provider.internal", 530, time.Second)}
+	dead := []string{stepStartLine(), retryLine(2, "provider.internal", 530, time.Second), retryLineAt(3, "provider.internal", 530, 31*time.Second, time.Second)}
 	first := &streamingRunner{lines: dead}
 	if reply := localConfig(t, 10*time.Minute).Review(t.Context(), first, probeRequest(t, scratch)); reply.Reason != "model_unavailable" {
 		t.Fatalf("first: %+v", reply)
@@ -327,6 +348,28 @@ func TestLaterCallsOfTheAttemptStopEarly(t *testing.T) {
 	}
 	if h, held := heldReason(auth, "opencode/fixture", time.Now().Add(24*time.Hour)); !held || h.Reason != ReasonAuthFailed || h.Status != 401 {
 		t.Fatalf("auth hold: %+v %v", h, held)
+	}
+	// A request the provider refused alone (400) and OpenCode's own error
+	// are the call's: nothing is held; a final 5xx is held.
+	for stdout, want := range map[string]bool{
+		`{"type":"error","sessionID":"session","error":{"type":"provider.invalid-request","status":400}}`: false,
+		`{"type":"error","sessionID":"session","error":{"type":"unknown","message":"File not found"}}`:    false,
+		`{"type":"error","sessionID":"session","error":{"type":"provider.internal","status":503}}`:        true,
+	} {
+		scratch := t.TempDir()
+		reply := localConfig(t, time.Minute).Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful("opencode v2.4.5\n")
+			}
+			code := 1
+			return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(stepStartLine() + stdout + "\n")}}
+		}), probeRequest(t, scratch))
+		if _, held := heldReason(scratch, "opencode/fixture", time.Now()); held != want || reply.Reason != "model_unavailable" {
+			t.Fatalf("%s: held %v, %+v", stdout, held, reply)
+		}
+		if strings.Contains(stdout, "unknown") && reply.Provider != nil {
+			t.Fatalf("OpenCode's own error recorded as the provider's: %+v", reply.Provider)
+		}
 	}
 	// A rejected answer is the call's own: nothing is held.
 	content := t.TempDir()

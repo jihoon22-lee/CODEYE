@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -88,17 +89,22 @@ var errProviderFailing = errors.New("model provider keeps failing")
 // at the notice that
 //   - names an authentication failure (401, 403, provider.auth) or a model
 //     the provider does not serve (404, provider.no-route): at once;
-//   - is the transientRetries-th in a row of any other failure, or the
-//     rateLimitRetries-th of a rate limit (429, provider.rate-limit,
-//     provider.free-limit);
+//   - is at least the transientRetries-th in a row of any other failure, or
+//     the rateLimitRetries-th of a rate limit (429, provider.rate-limit,
+//     provider.free-limit), and comes failingFor or more after the first
+//     notice of the run of notices;
 //   - announces a next attempt that would leave less than answerRoom of the
 //     call's time.
 //
 // A notice followed by any other event (the answer streaming) starts the
-// count again, so a blip the next attempt survives costs nothing.
+// count again, so a blip the next attempt survives costs nothing. The time
+// bound keeps OpenCode's own short retries (2.4.5: 2 to 12 seconds apart)
+// for a provider that fails a few times and then answers; a provider that
+// announces a long wait (Retry-After: 120) ends at its second notice.
 const (
 	transientRetries = 2
 	rateLimitRetries = 3
+	failingFor       = 30 * time.Second
 	answerRoom       = 30 * time.Second
 	// retryLineLimit bounds the line a retry notice is read from (it carries
 	// the provider's response body); a longer line is not read and counts as
@@ -108,19 +114,20 @@ const (
 
 // retryVerdict is the reason a call ends with at a retry notice that
 // failure is the consecutive-th in a row, "" to let OpenCode try again.
-// wait is how long until the announced next attempt (negative: not
-// announced) and left the time left of the call (negative: no deadline).
-func retryVerdict(f ProviderFailure, consecutive int, wait, left time.Duration) string {
+// since is how long ago the first notice of the row came, wait how long
+// until the announced next attempt (negative: not announced) and left the
+// time left of the call (negative: no deadline).
+func retryVerdict(f ProviderFailure, consecutive int, since, wait, left time.Duration) string {
 	reason := failureReason(f)
 	switch reason {
 	case ReasonAuthFailed, ReasonModelNotFound:
 		return reason
 	case "model_rate_limited":
-		if consecutive >= rateLimitRetries {
+		if consecutive >= rateLimitRetries && since >= failingFor {
 			return reason
 		}
 	default:
-		if consecutive >= transientRetries {
+		if consecutive >= transientRetries && since >= failingFor {
 			return reason
 		}
 	}
@@ -156,6 +163,7 @@ type retryWatch struct {
 	line        []byte
 	overflow    bool
 	consecutive int
+	first       time.Time
 	reason      string
 	failure     ProviderFailure
 }
@@ -198,6 +206,7 @@ func (w *retryWatch) feed(chunk []byte) {
 func (w *retryWatch) event(line []byte) {
 	var event struct {
 		Type        string `json:"type"`
+		Timestamp   int64  `json:"timestamp"`
 		NextRetryAt int64  `json:"nextRetryAt"`
 		Error       struct {
 			RetryAfterMs int64 `json:"retryAfterMs"`
@@ -210,12 +219,21 @@ func (w *retryWatch) event(line []byte) {
 		w.consecutive = 0
 		return
 	}
+	now := w.now()
+	// The row's length is read on OpenCode's own clock (each event's
+	// timestamp) when it gives one.
+	at := now
+	if event.Timestamp > 0 {
+		at = time.UnixMilli(event.Timestamp)
+	}
+	if w.consecutive == 0 {
+		w.first = at
+	}
 	w.consecutive++
 	f := eventFailure(line)
 	if f == nil {
 		f = &ProviderFailure{}
 	}
-	now := w.now()
 	wait := time.Duration(-1)
 	switch {
 	case event.NextRetryAt > 0:
@@ -227,7 +245,7 @@ func (w *retryWatch) event(line []byte) {
 	if dl, ok := w.ctx.Deadline(); ok {
 		left = dl.Sub(now)
 	}
-	if reason := retryVerdict(*f, w.consecutive, wait, left); reason != "" {
+	if reason := retryVerdict(*f, w.consecutive, at.Sub(w.first), wait, left); reason != "" {
 		w.reason, w.failure = reason, *f
 		w.stop(errProviderFailing)
 	}
@@ -271,7 +289,7 @@ func heldPath(scratch, model string) string {
 // calls of model. A failure to write leaves the later calls to find out for
 // themselves.
 func holdFailure(scratch, model string, reply Reply, now time.Time) {
-	if reply.Provider == nil || reply.ProviderEarlier || !ProviderReason(reply.Reason) {
+	if !holdWorthy(reply) {
 		return
 	}
 	h := heldFailure{Reason: reply.Reason, Status: reply.Provider.Status, Error: reply.Provider.Error}
@@ -296,6 +314,41 @@ func holdFailure(scratch, model string, reply Reply, now time.Time) {
 	if err != nil {
 		_ = os.Remove(f.Name())
 	}
+}
+
+// holdWorthy reports whether reply ended for a failure of the provider
+// itself that later calls would meet too: authentication, a model not
+// served, a rate limit, a provider that kept failing through OpenCode's
+// retries, or a final 5xx. One request the provider refused (another 4xx)
+// and OpenCode's own errors are the call's alone.
+func holdWorthy(reply Reply) bool {
+	f := reply.Provider
+	if f == nil || reply.ProviderEarlier {
+		return false
+	}
+	switch reply.Reason {
+	case ReasonAuthFailed, ReasonModelNotFound, "model_rate_limited":
+		return true
+	case "model_unavailable":
+		return reply.providerRepeated || f.Status >= 500
+	}
+	return false
+}
+
+// providerSide reports whether an error event's detail is the provider's
+// answer: it names an HTTP status, or an error type of OpenCode's provider
+// classes (2.x provider.*, 1.x API and provider errors). OpenCode's own
+// errors (2.x unknown, a file not found) are not.
+func providerSide(f ProviderFailure) bool {
+	switch {
+	case f.Status != 0, strings.HasPrefix(f.Error, "provider."):
+		return true
+	}
+	switch f.Error {
+	case "APIError", "ProviderAuthError", "ProviderModelNotFoundError", "ModelNotFoundError":
+		return true
+	}
+	return false
 }
 
 // heldReason is the failure an earlier call of the attempt recorded for

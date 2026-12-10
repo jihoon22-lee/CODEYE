@@ -22,8 +22,9 @@ import (
 )
 
 // deadProvider is a fake OpenCode 2.x whose provider answers every request
-// with HTTP 530: each model run prints OpenCode's two retry notices, then
-// waits in silence until the call is ended, as measured.
+// with HTTP 530: each model run prints OpenCode's retry notices of the
+// first 31 seconds (stamped on OpenCode's clock), then waits in silence
+// until the call is ended.
 type deadProvider struct{ runs atomic.Int32 }
 
 func (d *deadProvider) Run(ctx context.Context, s executor.Spec) executor.Result {
@@ -35,7 +36,8 @@ func (d *deadProvider) Run(ctx context.Context, s executor.Spec) executor.Result
 	var out strings.Builder
 	out.WriteString(`{"type":"step_start","sessionID":"s","part":{"sessionID":"s","messageID":"m","type":"step-start"}}` + "\n")
 	for attempt := 2; attempt <= 3; attempt++ {
-		line, _ := json.Marshal(map[string]any{"type": "retry", "sessionID": "s", "messageID": "m", "attempt": attempt, "nextRetryAt": time.Now().Add(2 * time.Second).UnixMilli(),
+		stamp := time.Now().Add(time.Duration(attempt-2) * 31 * time.Second)
+		line, _ := json.Marshal(map[string]any{"type": "retry", "timestamp": stamp.UnixMilli(), "sessionID": "s", "messageID": "m", "attempt": attempt, "nextRetryAt": stamp.Add(2 * time.Second).UnixMilli(),
 			"error": map[string]any{"type": "provider.internal", "status": 530, "message": "Provider request failed with HTTP 530"}})
 		out.Write(line)
 		out.WriteByte('\n')
@@ -91,7 +93,7 @@ func TestProviderFailureEndsTheAttemptsLaterCallsEarly(t *testing.T) {
 			}
 			if c.ProviderEarlier {
 				held++
-				if c.RequestDigest != "" || c.Version != "" || c.Usage != nil {
+				if c.RequestDigest != "" || c.RequestBytes != 0 || c.Version != "" || c.Usage != nil {
 					t.Fatalf("%s: a held call claims a request %+v", key, c)
 				}
 			} else {

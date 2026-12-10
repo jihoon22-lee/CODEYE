@@ -462,13 +462,13 @@
         "tool_calls_sha256":{"$ref":"#/$defs/digest","description":"d0 = SHA-256(빈 값), d(i) = SHA-256(d(i-1) ‖ 도구 호출 i의 JSON)의 마지막 값(hex)."},
         "provider_status":{"type":"integer","minimum":100,"maximum":599,"description":"공급자 때문에 끝난 호출(outcome model_unavailable·model_rate_limited·model_auth_failed·model_not_found)에 OpenCode가 알린 공급자의 HTTP 상태. 다른 호출에는 없다(docs/REVIEW.md#공급자가-계속-실패할-때, A136)."},
         "provider_error":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9._-]{0,63}$","description":"같은 호출에 OpenCode가 알린 오류 종류(2.x error.type, 1.x error.name). 공급자의 문장·응답 본문·주소는 싣지 않는다."},
-        "provider_failure_earlier":{"const":true,"description":"보내지 않은 호출: 같은 실행의 앞선 호출이 같은 모델에서 공급자 때문에 끝났고 그 보류가 아직 유효했다. 상태와 종류는 그 호출의 것이다."}
+        "provider_failure_earlier":{"const":true,"description":"보내지 않은 호출: 같은 실행의 앞선 호출이 같은 모델에서 공급자 때문에 끝났고 그 보류가 아직 유효했다. 상태와 종류는 그 호출의 것이고 요청 digest·크기·버전·usage는 비어 있다."}
       },
       "dependentRequired":{"tool_calls":["turns","tool_calls_sha256"],"tool_calls_sha256":["tool_calls"]},
       "allOf":[
         {"if":{"required":["output_cap"]},"then":{"properties":{"outcome":{"const":"model_output_incomplete"}}}},
         {"if":{"anyOf":[{"required":["provider_status"]},{"required":["provider_error"]},{"required":["provider_failure_earlier"]}]},"then":{"properties":{"outcome":{"enum":["model_unavailable","model_rate_limited","model_auth_failed","model_not_found"]}}}},
-        {"if":{"required":["provider_failure_earlier"]},"then":{"properties":{"request_sha256":{"const":""},"opencode_version":{"const":""},"usage":{"const":null}},"not":{"required":["tool_calls"]}}}
+        {"if":{"required":["provider_failure_earlier"]},"then":{"properties":{"request_sha256":{"const":""},"request_bytes":{"const":0},"opencode_version":{"const":""},"usage":{"const":null}},"not":{"required":["tool_calls"]}}}
       ]
     },
     "tool_call": {

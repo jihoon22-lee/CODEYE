@@ -329,6 +329,8 @@ type Reply struct {
 	// and Reason are that call's.
 	Provider        *ProviderFailure
 	ProviderEarlier bool
+	// providerRepeated: the call was ended by its retry notices (retryWatch).
+	providerRepeated bool
 	// EnvelopeMissing: the answer was one JSON object holding neither
 	// workspace_proof nor result, and Reason is model_output_invalid. The
 	// reply is rejected like any invalid answer; only the cause is named,
@@ -788,6 +790,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), errProviderFailing) {
 		var f ProviderFailure
 		reply.Reason, f = watch.result()
+		reply.providerRepeated = true
 		if f != (ProviderFailure{}) {
 			reply.Provider = &f
 		}
@@ -933,7 +936,10 @@ func errorFailure(stdout []byte, reason string) *ProviderFailure {
 			Type string `json:"type"`
 		}
 		if json.Unmarshal(line, &event) == nil && event.Type == "error" {
-			return eventFailure(line)
+			if f := eventFailure(line); f != nil && providerSide(*f) {
+				return f
+			}
+			return nil
 		}
 	}
 	return nil

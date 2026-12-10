@@ -22,6 +22,7 @@ func TestValidCallProvider(t *testing.T) {
 		{"not sent", Call{Outcome: "model_unavailable", ProviderStatus: 530, ProviderEarlier: true}, true},
 		{"not sent with a request", Call{Outcome: "model_unavailable", ProviderStatus: 530, ProviderEarlier: true, RequestDigest: "x"}, false},
 		{"not sent with usage", Call{Outcome: "model_unavailable", ProviderEarlier: true, Usage: &Usage{}}, false},
+		{"not sent with a request size", Call{Outcome: "model_unavailable", ProviderEarlier: true, RequestBytes: 1024}, false},
 		{"not sent on an accepted call", Call{Outcome: OutcomeAccepted, ProviderEarlier: true}, false},
 	} {
 		if got := ValidCallProvider(tc.c); got != tc.want {

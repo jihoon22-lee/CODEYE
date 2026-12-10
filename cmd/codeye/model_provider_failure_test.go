@@ -16,13 +16,15 @@ import (
 
 // deadProviderOpenCode writes an executable that answers --version as
 // OpenCode 2.4.5 and every run as OpenCode does when the provider's front
-// answers HTTP 530: two retry notices, then silence (it sleeps on).
+// answers HTTP 530: retry notices 31 s apart on its clock, then silence (it
+// sleeps on).
 func deadProviderOpenCode(t *testing.T, dir string) string {
 	t.Helper()
 	exe := filepath.Join(dir, "opencode")
-	next := time.Now().Add(2 * time.Second).UnixMilli()
 	notice := func(attempt int) string {
-		line, _ := json.Marshal(map[string]any{"type": "retry", "sessionID": "s", "messageID": "m", "attempt": attempt, "nextRetryAt": next,
+		// OpenCode's clock: the second notice 31 s after the first.
+		stamp := time.Now().Add(time.Duration(attempt-2) * 31 * time.Second)
+		line, _ := json.Marshal(map[string]any{"type": "retry", "timestamp": stamp.UnixMilli(), "sessionID": "s", "messageID": "m", "attempt": attempt, "nextRetryAt": stamp.Add(2 * time.Second).UnixMilli(),
 			"error": map[string]any{"type": "provider.internal", "message": "Provider request failed with HTTP 530 (POST http://127.0.0.1:9/v1/chat/completions)", "status": 530,
 				"response": map[string]any{"body": "error code: 1033"}}})
 		return string(line)

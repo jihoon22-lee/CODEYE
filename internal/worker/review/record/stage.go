@@ -228,7 +228,7 @@ var providerError = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,63}$`)
 // ValidCallProvider reports whether a call's provider detail is absent or
 // belongs to a call that ended for its provider: a status 100..599 and a
 // well-formed error type, each optional; a call not sent for an earlier
-// failure carries no request digest, OpenCode version or usage.
+// failure carries no request digest or size, OpenCode version or usage.
 func ValidCallProvider(c Call) bool {
 	if c.ProviderStatus == 0 && c.ProviderError == "" && !c.ProviderEarlier {
 		return true
@@ -237,7 +237,7 @@ func ValidCallProvider(c Call) bool {
 		(c.ProviderError != "" && !providerError.MatchString(c.ProviderError)) {
 		return false
 	}
-	return !c.ProviderEarlier || (c.RequestDigest == "" && c.Version == "" && c.Usage == nil && len(c.ToolCalls) == 0)
+	return !c.ProviderEarlier || (c.RequestDigest == "" && c.RequestBytes == 0 && c.Version == "" && c.Usage == nil && len(c.ToolCalls) == 0)
 }
 
 // SliceRef names the review slice of a 0.3 record and the modules its
