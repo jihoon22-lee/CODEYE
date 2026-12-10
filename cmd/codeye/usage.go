@@ -30,7 +30,7 @@ var usageGroups = []usageGroup{
 		{"open", "codeye open [--config PATH] [--no-open]", "Print and open a new signed-in browser link."},
 		{"status", "codeye status [--config PATH] [--format text|json]", "Show the processes, the database, the node and its running work."},
 		{"stop", "codeye stop [--config PATH] [--format text|json]", "Stop the service: running work gets stop.drain_timeout_seconds to finish, then is cancelled."},
-		{"start", "codeye start [--config PATH]", "Start the service without a project or a browser (the user service runs this)."},
+		{"start", "codeye start [--config PATH] [--requested-by-watch]", "Start the service without a project or a browser (the user service runs this). --requested-by-watch (the user unit's reload): the service watch asked, so it neither starts over nor removes an operator's codeye stop."},
 		{"tools", "codeye tools [--config PATH] [--json | --checklist]", "List the analysis tools found here, what is missing and how to add it (--checklist: offline preparation)."},
 		{"doctor", "codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PATH]", "Check this machine: work disk (a temporary directory by default), database, tools, and the service's configuration when there is one."},
 		{"version", "codeye version [--json]", "Print the version."},
