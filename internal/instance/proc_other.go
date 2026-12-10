@@ -31,6 +31,9 @@ var ErrBusy = errors.New("another codeye start, stop, backup or restore is runni
 // Lock is unsupported outside Linux.
 func (l Layout) Lock() (func(), error) { return nil, ErrUnsupported }
 
+// WatchLock is unsupported outside Linux.
+func (l Layout) WatchLock() (func(), error) { return nil, ErrUnsupported }
+
 // Managed operation is Linux-only. Still serialize local config edits on
 // platforms that use the parsing and editing helpers without a service.
 var configEditMu sync.Mutex

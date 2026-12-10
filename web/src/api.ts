@@ -283,7 +283,15 @@ export type ServiceAddress = { origin: string; kind: ServiceAddressKind };
 // GET/PUT /admin/settings: the two service switches, the address to share and every address the service answers on.
 // schedule_skip_*: skipping a scheduled run whose inputs did not change, and the basis report's maximum age (absent on an older server).
 export type ServiceSettings = { others_model_review: boolean; others_build_scripts: boolean; schedule_skip_unchanged?: boolean; schedule_skip_max_age_hours?: number;
-  updated_at: string; service_origin: string | null; service_addresses: ServiceAddress[] };
+  updated_at: string; service_origin: string | null; service_addresses: ServiceAddress[];
+  // The served certificate file's end date (null without TLS) and the service watch's record (null for a controller
+  // without the installation's state directory); undefined from an older server.
+  tls?: CertificateStatus | null; self_recovery?: SelfRecovery | null };
+export type CertificateStatus = { path: string; state: 'valid' | 'expiring' | 'expired' | 'unreadable'; not_after: string | null; days_remaining: number | null; reason: string | null };
+export type ServiceRecovery = { noticed_at: string; found: string[]; unit_result: string | null; action: string; outcome: string;
+  finished_at: string | null; running_again_at: string | null; detail: string | null };
+export type SelfRecovery = { recoveries: ServiceRecovery[]; operator_stop: { at: string; by: string } | null;
+  gave_up: { at: string; reason: string; attempts: number } | null; record_unreadable: boolean };
 export type ServiceSettingsPatch = Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts' | 'schedule_skip_unchanged' | 'schedule_skip_max_age_hours'>>;
 export const runtimeTools = ['python', 'java', 'go', 'cargo', 'node'] as const;
 export type RuntimeTool = typeof runtimeTools[number];
@@ -763,7 +771,30 @@ function parseSettings(v: unknown): ServiceSettings {
     ...(o.schedule_skip_unchanged === undefined ? {} : { schedule_skip_unchanged: bool(o.schedule_skip_unchanged) }),
     ...(o.schedule_skip_max_age_hours === undefined ? {} : { schedule_skip_max_age_hours: int(o.schedule_skip_max_age_hours, 1) }),
     updated_at: date(o.updated_at), service_origin: nullableStr(o.service_origin),
-    service_addresses: list(parseServiceAddress)(o.service_addresses ?? []) };
+    service_addresses: list(parseServiceAddress)(o.service_addresses ?? []),
+    ...(o.tls === undefined ? {} : { tls: o.tls === null ? null : parseCertificate(o.tls) }),
+    ...(o.self_recovery === undefined ? {} : { self_recovery: o.self_recovery === null ? null : parseSelfRecovery(o.self_recovery) }) };
+}
+function parseCertificate(v: unknown): CertificateStatus {
+  const o = rec(v);
+  const state = o.state === 'valid' || o.state === 'expiring' || o.state === 'expired' ? o.state : 'unreadable';
+  return { path: str(o.path), state, not_after: typeof o.not_after === 'string' ? date(o.not_after) : null,
+    days_remaining: typeof o.days_remaining === 'number' ? o.days_remaining : null, reason: typeof o.reason === 'string' ? o.reason : null };
+}
+function parseSelfRecovery(v: unknown): SelfRecovery {
+  const o = rec(v);
+  const optDate = (x: unknown) => typeof x === 'string' ? date(x) : null;
+  const optStr = (x: unknown) => typeof x === 'string' && x !== '' ? x : null;
+  const stop = o.operator_stop == null ? null : rec(o.operator_stop);
+  const gave = o.gave_up == null ? null : rec(o.gave_up);
+  return {
+    recoveries: Array.isArray(o.recoveries) ? o.recoveries.map(x => { const r = rec(x);
+      return { noticed_at: date(r.noticed_at), found: Array.isArray(r.found) ? r.found.map(str) : [], unit_result: optStr(r.unit_result), action: str(r.action),
+        outcome: str(r.outcome), finished_at: optDate(r.finished_at), running_again_at: optDate(r.running_again_at), detail: optStr(r.detail) }; }) : [],
+    operator_stop: stop && { at: date(stop.at), by: str(stop.by) },
+    gave_up: gave && { at: date(gave.at), reason: str(gave.reason), attempts: typeof gave.attempts === 'number' ? gave.attempts : 0 },
+    record_unreadable: o.record_unreadable === true,
+  };
 }
 function parseRuntimePaths(v: unknown): RuntimePathSettings {
   const o = rec(v);

@@ -57,6 +57,27 @@ func (l Layout) Lock() (func(), error) {
 	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil
 }
 
+// WatchLock takes the lock only `codeye service watch` uses, without
+// waiting, so two watches (the timer's and one run by hand) never handle the
+// same recovery. It is released when the process exits.
+func (l Layout) WatchLock() (func(), error) {
+	if err := os.MkdirAll(l.RunDir(), 0o700); err != nil {
+		return nil, errors.New("cannot create the run directory")
+	}
+	f, err := os.OpenFile(filepath.Join(l.RunDir(), "service-watch.lock"), os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return nil, errors.New("cannot open the watch lock file")
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, errors.New("cannot lock the watch lock file")
+	}
+	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil
+}
+
 func lockConfigFile(path string) (func(), error) {
 	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {

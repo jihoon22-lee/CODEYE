@@ -34,8 +34,8 @@ func writeCertificate(t *testing.T, path string, notAfter time.Time) {
 	}
 }
 
-// TC-376: the certificate file's end date is reported with a warning below
-// 14 days, an expired state, and an unreadable state that names no content.
+// TC-376, TC-1125: the certificate file's end date is reported with a
+// warning below 30 days, an expired state, and an unreadable state that names no content.
 func TestCertificateExpiry(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix paths")
@@ -54,8 +54,9 @@ func TestCertificateExpiry(t *testing.T) {
 		days  int
 	}{
 		{"far", now.Add(60*24*time.Hour + time.Hour), CertValid, 60},
-		{"exactly the warning window", now.Add(CertWarnBefore), CertValid, 14},
-		{"just inside", now.Add(CertWarnBefore - time.Hour), CertExpiring, 13},
+		{"exactly the warning window", now.Add(CertWarnBefore), CertValid, 30},
+		{"just inside", now.Add(CertWarnBefore - time.Hour), CertExpiring, 29},
+		{"twenty days", now.Add(20*24*time.Hour + time.Hour), CertExpiring, 20},
 		{"tomorrow", now.Add(36 * time.Hour), CertExpiring, 1},
 		{"today", now.Add(3 * time.Hour), CertExpiring, 0},
 		{"an hour ago", now.Add(-time.Hour), CertExpired, -1},
