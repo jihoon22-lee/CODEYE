@@ -537,7 +537,8 @@ func TestServiceRecoveryRecordIsBounded(t *testing.T) {
 	if err != nil || len(got.Recoveries) != instance.MaxRecoveries || !got.Recoveries[0].NoticedAt.Equal(base) {
 		t.Fatalf("%v %d", err, len(got.Recoveries))
 	}
-	if info, err := os.Stat(l.ServiceRecoveryFile()); err != nil || info.Mode().Perm() != 0o600 {
+	// Windows reports no POSIX mode; elsewhere the record is private.
+	if info, err := os.Stat(l.ServiceRecoveryFile()); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("%v %v", err, info.Mode())
 	}
 	if err := os.WriteFile(l.ServiceRecoveryFile(), []byte("{"), 0o600); err != nil {
