@@ -34,13 +34,18 @@ type modelProbeResult struct {
 	// Login is store or home when the probe shared the service account's
 	// OpenCode login (docs/REVIEW.md#opencode-로그인-방식); absent for the managed
 	// mode.
-	Login         string           `json:"opencode_login,omitempty"`
-	Version       string           `json:"opencode_version,omitempty"`
-	VersionTested bool             `json:"opencode_version_tested"`
-	Verified      bool             `json:"verified"`
-	Stage         string           `json:"stage,omitempty"`
-	Reason        string           `json:"reason,omitempty"`
-	Cleanup       executor.Cleanup `json:"cleanup"`
+	Login         string `json:"opencode_login,omitempty"`
+	Version       string `json:"opencode_version,omitempty"`
+	VersionTested bool   `json:"opencode_version_tested"`
+	Verified      bool   `json:"verified"`
+	Stage         string `json:"stage,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	// ProviderStatus and ProviderError are what the model provider answered
+	// a probe that failed because of it: the HTTP status and OpenCode's
+	// error type (opencode.Reply.Provider, A136); absent otherwise.
+	ProviderStatus int              `json:"provider_status,omitempty"`
+	ProviderError  string           `json:"provider_error,omitempty"`
+	Cleanup        executor.Cleanup `json:"cleanup"`
 	// Effort and Roles are the configured effort and role settings the
 	// review calls use (the probe itself sends the model-wide effort).
 	Effort string                          `json:"effort,omitempty"`
@@ -118,8 +123,34 @@ func probeModelPlain(ctx context.Context, cfg opencode.Config) modelProbeResult 
 	r.Verified, r.Reason, r.Cleanup = reply.Reason == "", reply.Reason, reply.Cleanup
 	if !r.Verified {
 		r.Stage = probeStage(reply)
+		if f := reply.Provider; f != nil && opencode.ProviderReason(reply.Reason) {
+			r.ProviderStatus, r.ProviderError = f.Status, f.Error
+		}
 	}
 	return r
+}
+
+// provider is the provider detail of a failed probe (nil without one), as
+// it is recorded.
+func (r modelProbeResult) provider() *opencode.ProviderFailure {
+	if r.ProviderStatus == 0 && r.ProviderError == "" {
+		return nil
+	}
+	return &opencode.ProviderFailure{Status: r.ProviderStatus, Error: r.ProviderError}
+}
+
+// providerText says what the model provider answered a probe that failed
+// because of it ("" without detail): the status and OpenCode's error type.
+func (r modelProbeResult) providerText() string {
+	switch {
+	case r.ProviderStatus != 0 && r.ProviderError != "":
+		return fmt.Sprintf(" (the model provider answered HTTP %d, %s)", r.ProviderStatus, r.ProviderError)
+	case r.ProviderStatus != 0:
+		return fmt.Sprintf(" (the model provider answered HTTP %d)", r.ProviderStatus)
+	case r.ProviderError != "":
+		return fmt.Sprintf(" (OpenCode reported the provider error %s)", r.ProviderError)
+	}
+	return ""
 }
 
 // probeExploration adds the tool round trip to a verified probe. A round
@@ -273,7 +304,7 @@ func (r modelProbeResult) text() string {
 	if hint == "" {
 		hint = "see docs/REVIEW.md#실패와-task-결과"
 	}
-	fmt.Fprintf(&b, "model probe: FAILED at %s: %s - %s\n", r.Stage, r.Reason, hint)
+	fmt.Fprintf(&b, "model probe: FAILED at %s: %s%s - %s\n", r.Stage, r.Reason, r.providerText(), hint)
 	b.WriteString("model probe: analysis still runs; model review is reported as not performed with this reason\n")
 	return b.String()
 }
@@ -420,7 +451,7 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	}
 	r := probeModel(ctx, cfg)
 	if recordModel != nil && r.Reason != "cancelled" {
-		if err := instance.RecordModelProbeWith(recordLayout, recordModel.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked()); err != nil {
+		if err := instance.RecordModelProbeWith(recordLayout, recordModel.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked(), r.provider()); err != nil {
 			fmt.Fprintln(stderr, "model: cannot record the probe result:", err)
 		}
 	}

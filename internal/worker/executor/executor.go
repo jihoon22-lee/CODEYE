@@ -174,8 +174,8 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 	res.Containment = proc.containment()
 	res.Process = proc.identity()
 
-	outC := startCapture(stdoutR, p.stdoutCap)
-	errC := startCapture(stderrR, p.stderrCap)
+	outC := startCapture(stdoutR, p.stdoutCap, spec.OnStdout)
+	errC := startCapture(stderrR, p.stderrCap, nil)
 	if stdinW != nil {
 		go func() {
 			_, _ = io.Copy(stdinW, bytes.NewReader(spec.Stdin))
@@ -375,13 +375,18 @@ type capture struct {
 	total int64
 }
 
-func startCapture(r *os.File, limit int64) *capture {
+// startCapture reads r until EOF. tap, when set, sees every chunk as it is
+// read (Spec.OnStdout).
+func startCapture(r *os.File, limit int64, tap func([]byte)) *capture {
 	c := &capture{r: r, limit: limit, done: make(chan struct{})}
 	go func() {
 		defer close(c.done)
 		buf := make([]byte, 32*1024)
 		for {
 			n, err := r.Read(buf)
+			if n > 0 && tap != nil {
+				tap(buf[:n])
+			}
 			if n > 0 {
 				c.mu.Lock()
 				c.total += int64(n)

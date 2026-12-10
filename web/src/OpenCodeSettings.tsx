@@ -181,6 +181,8 @@ export function OpenCodeSettings({ api, onForbidden }: { api: Api; onForbidden: 
     <div aria-live="polite">
       <p><strong>{settings.configured ? t.configured : t.notConfigured}</strong>{` · ${probeStatus}`}</p>
       {settings.effective_model && <p className="small">{t.effectiveModel} <code className="model-name" title={settings.effective_model}>{settings.effective_model}</code></p>}
+      {settings.probe === 'failed' && (settings.provider_status !== null || settings.provider_error !== null) &&
+        <p className="small">{t.providerAnswer(settings.provider_status, settings.provider_error)}</p>}
       {settings.probe === 'failed' ? <p className="small">{reason ?? t.failureHint}</p>
         : !settings.configured && editable && <p className="small">{reason ?? t.configureHint}</p>}
       {settings.settings_error && <p className="small"><code>{settings.settings_error}</code></p>}

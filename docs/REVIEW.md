@@ -1989,6 +1989,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | 직접 읽기 설정이 규칙을 어김 | `failed`(`model_settings_invalid`) |
 | 완료 사유가 `stop`이 아니거나 출력이 잘림(출력 상한에서 멈춘 호출 포함) | `failed`(`model_output_incomplete`) |
 | 그 밖의 OpenCode·공급자 오류 | `failed`(`model_unavailable`) |
+| 같은 실행의 앞선 호출이 같은 모델에서 공급자 때문에 끝났고 보류가 유효함 | 그 호출의 사유(`failed`, `model_unavailable` 등). 보내지 않는다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)) |
 | 작업공간 준비 실패·복구되지 않은 확인값 불일치 | `failed`(`workspace_unreachable`) |
 | 예상 밖의 도구 호출·권한 이벤트 | `skipped_policy`(`policy_blocked`) |
 | 모델 요청 제한시간 초과 | `timed_out`(`model_timeout`) |
@@ -2005,7 +2006,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 시험하지 않은 OpenCode 릴리스로 호출한 단계는 실행하고, 그 기록의 `limitations`에 `opencode_version_untested`를 남긴다(보고서 한계에 나온다). 모델 호출이 실패해도 정적 분석·탐색 task는 그대로 끝나고, 보고서는 `ai_review: not_performed`와 각 검토 task의 사유 코드를 싣는다.
 
-실패한 모델 호출도 가능한 범위에서 시도 번호, 모델·OpenCode 버전, 지침 팩·요청 digest, 제공된 사용량을 보존한다. 상태와 부분 완료 여부는 워커가 결정한다. 통신 단절이나 모델 사용량 미제공은 미확인으로 남는다.
+실패한 모델 호출도 가능한 범위에서 시도 번호, 모델·OpenCode 버전, 지침 팩·요청 digest, 제공된 사용량을 보존한다. 공급자 때문에 끝난 호출(`model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`)은 OpenCode가 알린 HTTP 상태와 오류 종류를 `provider_status`·`provider_error`로 함께 남기고, 앞선 호출의 실패로 보내지 않은 호출은 `provider_failure_earlier`를 남긴다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)). 상태와 부분 완료 여부는 워커가 결정한다. 통신 단절이나 모델 사용량 미제공은 미확인으로 남는다.
 
 ## OpenCode 어댑터 계약
 
@@ -2064,7 +2065,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 위 상태 격리도 같은 계정 안의 격리다.
   - 1.x에는 이 포트가 없다.
 - **권한 차단.** 1.x는 `run --pure`, 2.x는 `run --standalone`([OpenCode 2.x](#opencode-2x))으로 실행하고, 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다. 설정은 `permission: deny`, 모든 도구 `false`(직접 읽기 호출만 플랫폼의 `codeye_*` 도구를 허용한다, [모델 직접 읽기](#도구)), share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다. 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
-- **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(직접 읽기 호출은 도구 단계 뒤의 마지막 답, [모델 직접 읽기](#도구)). 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`, `error`는 `model_unavailable`, 세션 불일치·순서 위반은 `model_output_invalid`, 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다. `reasoning` 이벤트와 같은 세션의 `retry` 이벤트(2.x가 재시도 때 낸다)는 버린다. 완료 뒤나 다른 세션의 `retry`는 순서 위반이다. 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
+- **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(직접 읽기 호출은 도구 단계 뒤의 마지막 답, [모델 직접 읽기](#도구)). 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`, `error`는 아래 실패 분류, 세션 불일치·순서 위반은 `model_output_invalid`, 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다. `reasoning` 이벤트는 버린다. 같은 세션의 `retry` 이벤트(2.x가 공급자 요청을 다시 보낼 때 낸다)는 답으로 읽지 않지만 호출이 도는 동안 읽어 공급자가 계속 실패하는지 판정한다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)). 완료 뒤나 다른 세션의 `retry`는 순서 위반이다. 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
 - **공급자와 인증.** 워커는 선택한 provider와 모델만 요청별 `OPENCODE_CONFIG_CONTENT`에 넣는다. OpenCode의 전송 방식·엔드포인트·인증은 [모델 설정](#모델-설정)을 따른다. 키 값은 argv에 넣지 않으며 실행 기록과 표준 출력·오류에서 가린다. 워커는 격리한 HOME과 환경변수로 실행한다.
 - **relay 파일.** 예산 relay를 쓸 때 ready 파일은 일반 파일이고 그룹·기타 권한이 없어야 하며(Windows 제외) 4,096바이트 이하다. `base_url`은 `http://127.0.0.1:PORT/v1`, token은 32~256자다. OpenCode에는 이 임시 로컬 token만 넘기고 실행 기록에서 가린다. 상위 API 키는 relay만 가진다. relay 운영은 [평가](EVALUATION.md)에 있다.
 - **취소.** 컨텍스트 취소·제한시간은 프로세스 트리 정리까지 확인한다. 정리를 확인하지 못하면 `recovery_required`로 남기고 작업 디렉터리를 지우지 않는다. 이미 전송된 공급자 추론은 취소 뒤에도 청구될 수 있다. 공급자 측 생성의 확정 중단은 보장하지 않는다.
@@ -2074,16 +2075,44 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
   - 429·`provider.rate-limit`·`provider.free-limit`는 `model_rate_limited`
   - 2.x의 `output-limit`은 상한 정지(아래 [상한에서 멈춘 호출](#역할별-모델-설정))
   - 나머지는 `model_unavailable`이다.
-  - 공급자의 오류 문장은 남기지 않는다.
-  - OpenCode는 5xx를 몇 번 다시 시도하므로 실패까지 1분 넘게 걸릴 수 있다(2.4.5는 10번, 가짜 upstream의 500에서 67~101초).
+  - 공급자의 오류 문장·응답 본문·주소는 남기지 않는다. HTTP 상태(100~599)와 오류 종류(형식 `^[A-Za-z][A-Za-z0-9._-]{0,63}$`에 맞을 때만)는 위 네 사유의 호출에 `provider_status`·`provider_error`로 남는다.
+  - OpenCode는 5xx를 몇 번 다시 시도한다(2.4.5는 10번, 가짜 upstream의 500에서 67~101초, 530 `text/plain`에서 약 80초). 공급자가 `Retry-After`를 주면 시도마다 그 간격(2.4.5는 15분까지)을 기다려 호출 제한시간을 넘긴다(대역 서버의 `Retry-After: 120`: 600초에 5번째 요청). 2.x는 그때마다 `retry` 이벤트를 내므로 CODEYE가 아래 규칙으로 호출을 일찍 끝낸다.
+
 - **직접 확인.** `codeye model probe`는 합성 입력으로 실제 추론을 한 번 요청한다. 비용이 드는 명령이다.
   - 인자 없이(또는 `--config PATH`) 실행하면 서비스 설정에서 `codeye start`와 같은 방법으로 모델을 정해 확인한다.
   - `--executable ABSOLUTE_PATH --model PROVIDER/MODEL [--credential-file PATH | --relay-file PATH]`는 그 설정 그대로 확인한다. `--timeout`(기본 600초), `--json`.
   - 출력은 provider, 모델, OpenCode 버전(시험한 버전인지), 성공 또는 실패한 단계(`configuration`·`credential`·`opencode`·`request`·`output`)와 사유 코드다.
+  - 공급자 때문에 실패하면 공급자의 HTTP 상태와 오류 종류를 함께 보인다(글은 `FAILED at request: model_unavailable (the model provider answered HTTP 530, provider.internal)`, `--json`은 `provider_status`·`provider_error`). 확인 기록에도 남아 관리 화면이 보인다.
   - 실패하면 종료 코드 1이고, 분석은 그대로 실행된다.
   - 답이 복구를 거쳐 읽혔으면(위 [출력 검사](#출력-검사)) 성공 줄 뒤에 복구 코드를 적은 `note` 줄을 한 줄 더 찍는다.
     - `--json` 출력과 저장되는 확인 기록은 그대로다.
 - 네트워크 차단의 OS 수준 강제는 배포 환경에 의존한다([보안](SECURITY.md)).
+
+### 공급자가 계속 실패할 때
+
+자체 서빙 모델의 앞단이 모든 요청에 HTTP 530으로 답하자 OpenCode 2.4.5가 120초마다 다시 시도하며 호출마다 제한시간(600초)을 다 썼다. 그동안 OpenCode는 첫 1초 안에 표준 출력의 `retry` 이벤트로 상태 530과 오류 종류 `provider.internal`, 다음 시도 시각(`nextRetryAt`)과 `retryAfterMs: 120000`을 알렸다. 앞단이 어떤 머리글로 120초를 정했는지는 확인하지 못했다. loopback 대역 서버에서는 530에 `Retry-After: 120`을 붙이면 같은 이벤트와 같은 600초가 나오고, 머리글 없는 530은 2~12초 간격의 재시도 10번 뒤 약 80초에 오류로 끝난다([TC-1142](TESTING.md)). 그래서 워커는 호출이 도는 동안 표준 출력을 읽는다(`executor.Spec.OnStdout`, 기록하는 출력은 같다). 결정과 근거는 [A136](DECISIONS.md)이다.
+
+- **호출을 끝내는 규칙.** `retry` 이벤트가 연속으로 올 때, 다음 이벤트에서 호출을 끝낸다. 그 밖의 이벤트(답의 진행)가 오면 횟수를 다시 센다. 줄은 `type`부터 읽어, `retry`가 아닌 줄은 다른 필드가 예상 밖의 모양이어도(`"error":"문장"`, 문자열 `timestamp`) 읽을 수 없는 줄이어도 횟수를 다시 센다. 연속의 길이는 연속의 첫 알림과 지금 알림이 모두 쓸 수 있는 시각(`timestamp`: 숫자이고 작업자 시계와 1분 안)을 가지면 OpenCode의 시각으로, 아니면 작업자 시계로 잰다. 두 시계를 한 길이에 섞지 않는다. 다음 시도까지의 시간은 `nextRetryAt`과 같은 이벤트의 `timestamp`의 차이고, `nextRetryAt`이 없으면 `error.retryAfterMs`(측정한 모양) 또는 위 수준의 `retryAfterMs`다.
+  - 인증 실패(401·403·`provider.auth`)와 없는 모델(404·`provider.no-route`): 첫 알림. 사유는 `model_auth_failed`·`model_not_found`. 종류 없는 403·404도 마지막 오류 이벤트와 같은 분류로 이 사유이고 상태가 옆에 실린다.
+  - 사용량 제한(429·`provider.rate-limit`·`provider.free-limit`): 연속 세 번째 이상이고 첫 알림에서 30초가 지난 알림. 사유는 `model_rate_limited`.
+  - 그 밖(5xx, 네트워크 오류 등): 연속 두 번째 이상이고 첫 알림에서 30초가 지난 알림. 사유는 `model_unavailable`. OpenCode의 짧은 재시도(2~12초 간격)로 몇 번 실패한 뒤 답하는 공급자는 그대로 성공하고, 계속 실패하면 30초 남짓(대역 서버 37초)에, 120초를 기다리라는 알림이면 두 번째 알림(약 2분)에서 끝난다.
+  - 어느 경우든 알린 다음 시도 시각이 호출 기한 30초 전보다 늦으면 그 알림에서 끝낸다(`Retry-After`가 남은 시간보다 긴 429, `codeye start`의 짧은 확인).
+  - 끝낼 때는 호출의 컨텍스트를 취소하고, 프로세스 트리 정리는 다른 취소와 같다. 정리를 확인하지 못하면 `recovery_required`다. 호출자의 취소가 먼저면 `cancelled`다.
+  - 알림이 없고 시간이 다 된 호출은 그대로 `model_timeout`이고 공급자 상세가 없다.
+  - 알림의 줄은 1 MiB까지만 읽는다(응답 본문이 실려 온다). 더 긴 줄은 진행으로 센다.
+- **같은 실행의 뒤 호출.** 공급자 자체의 실패로 끝난 호출은 attempt scratch에 그 모델의 보류 파일을 남길 수 있다. 보류가 걸린 동안 같은 attempt에서 같은 모델(역할별 모델이면 그 모델)을 부르는 뒤 호출은 OpenCode를 띄우지 않고 같은 사유와 상세, `provider_failure_earlier`로 바로 끝난다. 그 호출 기록의 요청 digest·크기·버전·usage는 비어 있어 보고서의 보낸 요청 수와 바이트에 들지 않는다. 보류의 범위는 실패의 근거에 따른다.
+  - OpenCode가 종류를 붙인 인증 실패·없는 모델(`provider.auth`·`ProviderAuthError`·`provider.no-route`·`ProviderModelNotFoundError`·`ModelNotFoundError`)과 401: attempt 끝까지.
+  - 요청마다 실패한 공급자: 재시도 알림이 연속 두 번 이상 온 뒤 끝난 호출(알림으로 끝냈든, 그 뒤 OpenCode가 마지막 오류로 끝냈든)은 바로 10분.
+  - 요청 하나의 실패: 종류 없는 403·404, 알림 하나나 알림 없이 끝난 사용량 제한과 5xx는 보류 없이 표시만 남긴다. 10분 안에 같은 attempt의 다른 호출이 같은 방식(사유·상태·종류가 모두 같게)으로 실패하면 그때 10분 보류한다. 다른 방식의 실패는 표시를 새로 시작하고, 그 사이 수락된 답이 오면 표시를 지운다.
+  - 요청 하나만 거절한 다른 4xx(400 `provider.invalid-request` 등), OpenCode 자신의 오류(2.x `unknown` 등, 공급자 상세도 남기지 않는다), 내용 거절은 그 호출만의 실패라 아무것도 남기지 않는다.
+  - 10분 뒤 첫 호출이 다시 시도하고, 다시 실패하면 같은 규칙으로 끝나고 보류나 표시를 새로 남긴다.
+  - 보류 파일은 링크를 따라가지 않고 일반 파일만 4 KiB까지 읽는다. FIFO·링크·더 큰 파일은 보류 없음으로 읽고 기다리지 않는다.
+  - 범위는 한 attempt(워커 하나의 scratch)다. 새 attempt(재시도한 run)는 다시 부른다. 노드 사이에 공유하지 않는다.
+  - 동시 검토(`--review-parallel`, 예: 4개)에서 이미 보낸 호출은 각자 자기 알림으로 같은 규칙에 따라 끝나고(서로 취소하지 않는다), 그 뒤 시작하는 호출이 보류를 읽는다.
+  - 막지 않는다: 정적 분석과 run의 나머지는 그대로 돌고, 보고서는 AI 검토를 `not_performed`·`partial`로 남기며 AI 검토 절이 공급자의 응답과 끝난·보내지 않은 호출 수를 말한다([AI 검토 상태](REPORT.md#ai-검토-상태)). 미리 확인해 run을 막는 절차는 없다.
+- **OpenCode 1.x.** 1.x의 이벤트에는 `retry`가 없다(아래 [OpenCode 2.x](#opencode-2x) 표). 1.x는 몇 번 다시 시도한 뒤 오류 이벤트로 끝나고, 그 오류의 상태와 이름(`data.statusCode`·`error.name`)이 같은 상세로 남는다. 알림이 없으므로 1.x의 5xx·사용량 제한·종류 없는 403·404는 요청 하나의 실패로 보아 두 번째 같은 실패에서 보류하고, `ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`와 401은 첫 실패에서 attempt 끝까지 보류한다. 1.x의 재시도 중 조기 종료는 없다(1.x 실행 파일로 다시 재지 않았다).
+- **오류 종류.** 기록·보고서·API·화면에 싣는 오류 종류는 CODEYE가 아는 목록(OpenCode 2.4.5 실행 파일에서 찾은 `provider.*` 오류 종류 이름과 1.x의 `APIError`·`ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`)뿐이다. 목록의 이름이 모두 실제 오류로 관찰된 것은 아니다. 목록에 없는 종류는 `other`로 싣고 상태는 그대로 둔다. 목록은 기록 schema의 `provider_error` enum이다.
+- **확인.** `codeye model probe`(글과 `--json`), `codeye up`·`start`의 확인, 관리 화면의 연결 확인이 같은 사유와 상태를 보인다. 실제 OpenCode 2.4.5와 loopback의 대역 서버로 잰 값은 [TC-1142](TESTING.md)다.
 
 ### OpenCode 2.x
 
@@ -2097,7 +2126,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 | 실행 인자 | `run --pure --print-logs --log-level ERROR … --dir D --file identity.txt` | `--pure`·`--dir` 없음, `--log-level`은 클라이언트만 따름 | 2 이상은 `run --standalone --print-logs --log-level error … --file identity.txt`, cwd는 작업 디렉터리, 환경에 `OPENCODE_LOG_LEVEL=ERROR`(서버 로그 수준) |
 | 작업 디렉터리 확인값 | 첨부를 Read 도구 결과처럼 별도 블록으로 보냄 | 첨부를 사용자 메시지 끝의 `<file>` 블록으로 보냄 | 같은 확인값이 모델에 간다. 가짜 upstream은 두 모양을 읽는다 |
 | 이벤트 | `step_start`·`text`·`tool_use`·`step_finish`(`reason`, `tokens`)·`error`(`name`, `data.statusCode`)·`permission` | 앞의 넷은 같은 모양. `retry`(part 없음) 추가, `error`는 `{type, message, status}`, `permission` 이벤트 없음(거부된 도구는 오류 상태의 `tool_use`) | `retry`는 건너뛰고 두 오류 모양을 읽는다. 거부된 도구도 `policy_blocked` |
-| 재시도 | 5xx를 몇 번 | 10번(500에서 67~101초), `retry-after`는 15분까지, 네트워크 단절은 1시간까지 | 호출 제한시간이 끊는다. 긴 `retry-after`의 429는 `model_rate_limited`가 아니라 `model_timeout`으로 끝날 수 있다(확인하지 않음) |
+| 재시도 | 5xx를 몇 번 | 10번(500에서 67~101초), `retry-after`는 15분까지, 네트워크 단절은 1시간까지. 시도마다 `retry` 이벤트(상태, 오류 종류, `nextRetryAt`) | `retry` 이벤트를 호출 중에 읽어 계속 실패하면 일찍 끝낸다. 기한 안에 못 오는 `retry-after`의 429는 `model_rate_limited`다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)) |
 | 상한 정지 | 완료 사유 `length` | `length` 뒤 이어 쓰기 요청을 두 번 더 보내고 `output-limit` 오류 | 첫 `length` 단계에서 상한 정지로 끝내고 이어 쓴 메시지는 답으로 받지 않는다. `output-limit`도, `length` 단계 뒤의 다른 오류도 상한 정지다. 요청 수는 아래 [상한 정지의 요청 수](#opencode-2x) |
 | 상한을 정하지 않은 호출 | 32,000(Anthropic·OpenAI) | Anthropic 128,000, OpenAI는 보내지 않음 | 기록하지 않는 값이라 바꾸지 않음. 아래 요청 차이 |
 | provider ID `openai`의 선언 상한 | Responses `max_output_tokens`, chat completions `max_tokens`로 감 | provider ID가 `openai`면 패키지와 관계없이(OpenAI 호환 키 파일 포함) OpenCode 플러그인이 지워 보내지 않음. 다른 ID의 OpenAI 호환 provider는 `max_tokens` 대신 `max_completion_tokens`로 보냄 | ID `openai`의 호출은 `output_cap`을 비우고 `model_setting_not_applied`. relay(`codeye-gateway`)·Anthropic·다른 ID는 그대로 기록 |

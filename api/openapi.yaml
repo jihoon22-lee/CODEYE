@@ -3576,6 +3576,8 @@ components:
         effective_model: {type: [string, 'null'], description: 사용할 공급자/모델}
         probe: {enum: [null, not_probed, verified, failed]}
         reason: {type: [string, 'null'], description: '선택 또는 연결 확인의 사유 코드. 모델 이름이 형식에 맞지 않으면 model_name_invalid(PROVIDER/MODEL, 모델 부분은 영숫자와 . _ : @ + / - 및 글자 사이의 한 칸 공백, 전체 160자까지. 키·토큰 모양의 이름도 거부한다)'}
+        provider_status: {type: integer, minimum: 100, maximum: 599, description: '마지막 연결 확인이 모델 공급자 때문에 실패했을 때(reason model_unavailable·model_rate_limited·model_auth_failed·model_not_found) OpenCode가 알린 공급자의 HTTP 상태. 없으면 생략(docs/REVIEW.md#공급자가-계속-실패할-때)'}
+        provider_error: {type: string, enum: [APIError, ModelNotFoundError, ProviderAuthError, ProviderModelNotFoundError, provider.auth, provider.budget-limit, provider.chatgpt-limit, provider.chatgpt-workspace-limit, provider.content-filter, provider.error, provider.free-limit, provider.go-limit, provider.internal, provider.invalid-output, provider.invalid-request, provider.model-budget-limit, provider.no-route, provider.quota, provider.rate-limit, provider.timeout, provider.transport, provider.unknown, provider.unsupported-operation, other], description: '같은 확인에 OpenCode가 알린 오류 종류(2.x error.type, 1.x error.name). 이 목록에 없는 종류는 other. 공급자의 문장·응답 본문·주소는 싣지 않는다. 없으면 생략'}
         models:
           type: array
           maxItems: 500

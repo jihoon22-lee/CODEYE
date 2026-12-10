@@ -116,6 +116,14 @@ type Spec struct {
 	// isolated home and the key in the profile.
 	OpenCodeShare *OpenCodeShare `json:"-"`
 
+	// OnStdout, if set, sees each chunk of standard output as it is read,
+	// while the process runs: before the StdoutLimit cut and before Redact
+	// masking, so it must keep none of the bytes beyond the fixed facts it
+	// extracts. It runs on the reader goroutine and must return quickly; it
+	// may cancel the run's context (the run then ends as any cancelled run,
+	// with the same process tree cleanup). The recorded Stdout is unchanged.
+	OnStdout func([]byte) `json:"-"`
+
 	// Stdin bytes; nil means the null device.
 	Stdin []byte `json:"-"`
 

@@ -656,6 +656,7 @@ func (s *roleStage) recordCall(reply opencode.Reply, size, attempt int) record.C
 	call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, OutputCap: outputCapReached(reply), Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 		PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size,
 		Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
+	noteProvider(&call, reply)
 	s.noteExploration(&call, reply)
 	return call
 }

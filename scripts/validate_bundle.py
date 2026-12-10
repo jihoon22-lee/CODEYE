@@ -355,6 +355,43 @@ def main() -> None:
     expect_invalid("review call with an unknown effort", review_validator.validate, with_effort)
     with_effort["calls"][0]["effort"] = ""
     expect_invalid("review call with an empty effort", review_validator.validate, with_effort)
+    # A call that ended for its provider names its HTTP status and OpenCode's
+    # error type; a call not sent for an earlier such failure claims no
+    # request (docs/REVIEW.md#공급자가-계속-실패할-때, A136).
+    provider = copy.deepcopy(role_docs["investigate"])
+    failed_call = provider["calls"][0]
+    failed_call.update(outcome="model_unavailable", provider_status=530, provider_error="provider.internal")
+    review_validator.validate(provider)
+    review_validator.validate(dict(provider, calls=[dict(failed_call, provider_error="other")]))
+    # One list of provider error types: the record and report schemas, the
+    # API and the worker's record package name the same ones.
+    provider_errors = json_file(ROOT / "schemas/review-record.schema.json")["$defs"]["call"]["properties"]["provider_error"]["enum"]
+    ensure(json_file(ROOT / "schemas/report.schema.json")["$defs"]["reviewCall"]["properties"]["provider_error"]["enum"] == provider_errors, "report provider_error enum differs from the review record's")
+    ensure(yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["OpenCodeSettings"]["properties"]["provider_error"]["enum"] == provider_errors, "OpenCodeSettings provider_error enum differs from the review record's")
+    go_list = re.search(r"var providerErrors = \[\]string\{(.*?)\}", (ROOT / "internal/worker/review/record/stage.go").read_text(encoding="utf-8"), re.S)
+    ensure(go_list is not None and re.findall(r'"([^"]+)"', go_list.group(1)) + ["other"] == provider_errors, "record.providerErrors differs from the schema enum")
+    web_list = re.search(r"export const providerErrors: readonly string\[\] = \[(.*?)\];", (ROOT / "web/src/providerErrors.ts").read_text(encoding="utf-8"), re.S)
+    ensure(web_list is not None and re.findall(r"'([^']+)'", web_list.group(1)) == provider_errors, "web providerErrors differs from the schema enum")
+    provider["calls"].append(dict(failed_call, attempt=2, request_sha256="", request_bytes=0, opencode_version="", usage=None, provider_failure_earlier=True))
+    review_validator.validate(provider)
+    for name, change in {
+        "review call with provider detail on an accepted call": lambda c: c.update(outcome="accepted"),
+        "review call with a provider status out of range": lambda c: c.update(provider_status=1033),
+        "review call with a malformed provider error": lambda c: c.update(provider_error="<html>"),
+        "review call with an unlisted provider error": lambda c: c.update(provider_error="provider.network"),
+    }.items():
+        bad = copy.deepcopy(provider)
+        change(bad["calls"][0])
+        expect_invalid(name, review_validator.validate, bad)
+    for name, change in {
+        "review call not sent with a request digest": lambda c: c.update(request_sha256="a" * 64),
+        "review call not sent with a request size": lambda c: c.update(request_bytes=1024),
+        "review call not sent with an OpenCode version": lambda c: c.update(opencode_version="2.4.5"),
+        "review call not sent with a timeout outcome": lambda c: c.update(outcome="model_timeout"),
+    }.items():
+        bad = copy.deepcopy(provider)
+        change(bad["calls"][1])
+        expect_invalid(name, review_validator.validate, bad)
     # Schema 0.7 (docs/REVIEW.md#schema-07줄-번호-인용): narrowed citations, a
     # candidate's mechanism, wider candidate IDs and longer prose; none of them
     # is valid in an earlier record, which keeps its own bounds.
@@ -631,6 +668,20 @@ def main() -> None:
     validators["report.schema.json"].validate(effort)
     effort["coverage"]["review_calls"][0]["effort"] = "HIGH"
     expect_invalid("report review call with an unknown effort", validators["report.schema.json"].validate, effort)
+    provider = copy.deepcopy(role_calls)
+    calls = provider["coverage"]["review_calls"]
+    calls[0].update(outcome="model_unavailable", provider_status=530, provider_error="provider.internal")
+    calls.append(dict(calls[0], request_sha256="", opencode_version="", provider_failure_earlier=True))
+    validators["report.schema.json"].validate(provider)
+    for name, change in {
+        "report review call with provider detail on an accepted call": lambda d: d["coverage"]["review_calls"][0].update(outcome="accepted"),
+        "report review call not sent with a request digest": lambda d: d["coverage"]["review_calls"][-1].update(request_sha256="a" * 64),
+        "report review call with a provider status out of range": lambda d: d["coverage"]["review_calls"][0].update(provider_status=99),
+        "report review call with an unlisted provider error": lambda d: d["coverage"]["review_calls"][0].update(provider_error="provider.network"),
+    }.items():
+        bad = copy.deepcopy(provider)
+        change(bad)
+        expect_invalid(name, validators["report.schema.json"].validate, bad)
     # The largest operator-set call ceiling fits the report.
     most = copy.deepcopy(role_calls)
     most["coverage"]["review_calls"] = [dict(role_calls["coverage"]["review_calls"][0]) for _ in range(2013)]

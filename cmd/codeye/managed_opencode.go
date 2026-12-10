@@ -88,8 +88,11 @@ func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpap
 	case !usableExecutable(m.OpenCode):
 		view.Reason = "opencode_unavailable"
 	default:
-		status, reason := instance.ModelProbeStatus(c.layout, m)
+		status, reason, provider := instance.ModelProbeDetail(c.layout, m)
 		view.Configured, view.EffectiveModel, view.Probe, view.Reason = true, &m.ID, &status, reason
+		if provider != nil {
+			view.ProviderStatus, view.ProviderError = provider.Status, provider.Error
+		}
 		return view, m
 	}
 	return view, nil
@@ -270,7 +273,7 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 	// The admin check is the plain request; the tool round trip stays due
 	// for the next codeye up or codeye model probe.
 	result := probeModelPlain(ctx, model.Caller())
-	if err := instance.RecordModelProbeFor(c.layout, identity, result.Verified, result.Reason); err != nil {
+	if err := instance.RecordModelProbeFor(c.layout, identity, result.Verified, result.Reason, result.provider()); err != nil {
 		return httpapi.OpenCodeSettings{}, err
 	}
 	return c.Get()

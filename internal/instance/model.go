@@ -723,6 +723,10 @@ type modelProbe struct {
 	// ExploreChecked is whether the probe included the tool round trip of a
 	// model of an OpenCode configuration file.
 	ExploreChecked bool `json:"explore_checked,omitempty"`
+	// ProviderStatus and ProviderError are what the model provider answered
+	// a probe that failed because of it (opencode.Reply.Provider, A136).
+	ProviderStatus int    `json:"provider_status,omitempty"`
+	ProviderError  string `json:"provider_error,omitempty"`
 }
 
 // ProbeFingerprint identifies selected model inputs without storing credential values.
@@ -788,15 +792,41 @@ func ModelProbeResult(layout Layout, m *ResolvedModel) string {
 
 // ModelProbeStatus includes the adapter's reason for a failed saved probe.
 func ModelProbeStatus(layout Layout, m *ResolvedModel) (string, string) {
+	status, reason, _ := ModelProbeDetail(layout, m)
+	return status, reason
+}
+
+// ModelProbeDetail is ModelProbeStatus with what the model provider answered
+// a saved probe that failed because of it (nil otherwise).
+func ModelProbeDetail(layout Layout, m *ResolvedModel) (string, string, *opencode.ProviderFailure) {
 	raw, err := os.ReadFile(layout.ModelProbeRecord())
 	var p modelProbe
 	if err != nil || json.Unmarshal(raw, &p) != nil || p.Fingerprint != m.ProbeFingerprint() {
-		return "not_probed", ""
+		return "not_probed", "", nil
 	}
 	if p.Verified {
-		return "verified", ""
+		return "verified", "", nil
 	}
-	return "failed", p.Reason
+	return "failed", p.Reason, probeProvider(p)
+}
+
+// probeProvider is the provider detail of a saved failed probe, kept only
+// when it has the recorded shape.
+func probeProvider(p modelProbe) *opencode.ProviderFailure {
+	if !opencode.ProviderReason(p.Reason) {
+		return nil
+	}
+	f := opencode.ProviderFailure{Status: p.ProviderStatus, Error: p.ProviderError}
+	if !opencode.ValidProviderStatus(f.Status) {
+		f.Status = 0
+	}
+	if !opencode.ValidProviderError(f.Error) {
+		f.Error = ""
+	}
+	if f == (opencode.ProviderFailure{}) {
+		return nil
+	}
+	return &f
 }
 
 // RecordModelProbe stores the outcome of a probe of m.
@@ -806,14 +836,20 @@ func RecordModelProbe(layout Layout, m *ResolvedModel, verified bool, reason str
 
 // RecordModelProbeFor records the inputs captured before the call. A profile
 // edited while the provider is responding will still need its own check.
-func RecordModelProbeFor(layout Layout, fingerprint string, verified bool, reason string) error {
-	return RecordModelProbeWith(layout, fingerprint, verified, reason, false)
+func RecordModelProbeFor(layout Layout, fingerprint string, verified bool, reason string, provider ...*opencode.ProviderFailure) error {
+	return RecordModelProbeWith(layout, fingerprint, verified, reason, false, provider...)
 }
 
 // RecordModelProbeWith also says whether the probe included the tool round
-// trip of a model of an OpenCode configuration file.
-func RecordModelProbeWith(layout Layout, fingerprint string, verified bool, reason string, exploreChecked bool) error {
-	data, err := json.Marshal(modelProbe{SchemaVersion: recordSchema, Fingerprint: fingerprint, Verified: verified, Reason: reason, ExploreChecked: exploreChecked})
+// trip of a model of an OpenCode configuration file, and keeps what the
+// model provider answered a probe that failed because of it (provider; nil
+// for any other outcome).
+func RecordModelProbeWith(layout Layout, fingerprint string, verified bool, reason string, exploreChecked bool, provider ...*opencode.ProviderFailure) error {
+	p := modelProbe{SchemaVersion: recordSchema, Fingerprint: fingerprint, Verified: verified, Reason: reason, ExploreChecked: exploreChecked}
+	if len(provider) > 0 && provider[0] != nil && !verified && opencode.ProviderReason(reason) {
+		p.ProviderStatus, p.ProviderError = provider[0].Status, provider[0].Error
+	}
+	data, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
