@@ -221,20 +221,52 @@ func ProviderOutcome(outcome string) bool {
 	return false
 }
 
-// providerError is the shape of a recorded provider error type (the same
-// rule as opencode.ValidProviderError; this package imports no model code).
-var providerError = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,63}$`)
+// providerErrors are the provider error types a call is recorded with as
+// they are; any other type OpenCode named is recorded as "other". The list
+// is opencode.ProviderErrors (this package imports no model code; a test
+// there compares the two) and the enum of the schemas.
+var providerErrors = []string{
+	"APIError",
+	"ModelNotFoundError",
+	"ProviderAuthError",
+	"ProviderModelNotFoundError",
+	"provider.auth",
+	"provider.budget-limit",
+	"provider.chatgpt-limit",
+	"provider.chatgpt-workspace-limit",
+	"provider.content-filter",
+	"provider.error",
+	"provider.free-limit",
+	"provider.go-limit",
+	"provider.internal",
+	"provider.invalid-output",
+	"provider.invalid-request",
+	"provider.model-budget-limit",
+	"provider.no-route",
+	"provider.quota",
+	"provider.rate-limit",
+	"provider.timeout",
+	"provider.transport",
+	"provider.unknown",
+	"provider.unsupported-operation",
+}
+
+// ProviderErrors is the list of provider error types recorded as they are.
+func ProviderErrors() []string { return slices.Clone(providerErrors) }
+
+// validProviderError reports whether s is a recordable provider error type.
+func validProviderError(s string) bool { return s == "other" || slices.Contains(providerErrors, s) }
 
 // ValidCallProvider reports whether a call's provider detail is absent or
 // belongs to a call that ended for its provider: a status 100..599 and a
-// well-formed error type, each optional; a call not sent for an earlier
+// known error type (or "other"), each optional; a call not sent for an earlier
 // failure carries no request digest or size, OpenCode version or usage.
 func ValidCallProvider(c Call) bool {
 	if c.ProviderStatus == 0 && c.ProviderError == "" && !c.ProviderEarlier {
 		return true
 	}
 	if !ProviderOutcome(c.Outcome) || (c.ProviderStatus != 0 && (c.ProviderStatus < 100 || c.ProviderStatus > 599)) ||
-		(c.ProviderError != "" && !providerError.MatchString(c.ProviderError)) {
+		(c.ProviderError != "" && !validProviderError(c.ProviderError)) {
 		return false
 	}
 	return !c.ProviderEarlier || (c.RequestDigest == "" && c.RequestBytes == 0 && c.Version == "" && c.Usage == nil && len(c.ToolCalls) == 0)

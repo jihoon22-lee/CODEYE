@@ -19,6 +19,8 @@ func TestValidCallProvider(t *testing.T) {
 		{"timeout with status", Call{Outcome: "model_timeout", ProviderStatus: 530}, false},
 		{"status out of range", Call{Outcome: "model_unavailable", ProviderStatus: 1033}, false},
 		{"malformed type", Call{Outcome: "model_unavailable", ProviderError: "<html>"}, false},
+		{"well-formed type not in the list", Call{Outcome: "model_unavailable", ProviderError: "provider.network"}, false},
+		{"other type", Call{Outcome: "model_unavailable", ProviderStatus: 502, ProviderError: "other"}, true},
 		{"not sent", Call{Outcome: "model_unavailable", ProviderStatus: 530, ProviderEarlier: true}, true},
 		{"not sent with a request", Call{Outcome: "model_unavailable", ProviderStatus: 530, ProviderEarlier: true, RequestDigest: "x"}, false},
 		{"not sent with usage", Call{Outcome: "model_unavailable", ProviderEarlier: true, Usage: &Usage{}}, false},

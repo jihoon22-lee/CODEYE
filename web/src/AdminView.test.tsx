@@ -880,14 +880,26 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(opencode.reasons.model_unavailable)).toBeTruthy();
   });
 
-  it('shows no provider answer for a check that failed without one', async () => {
+  it('shows no provider answer for a check that failed without one or with a type outside the list', async () => {
+    for (const providerError of ['<b>bad</b>', 'provider.network']) {
+      await openAdmin({
+        [`GET ${path}`]: () => json(200, { ...defaults, configured: true, effective_model: 'local/Local LLM', probe: 'failed', reason: 'model_timeout', provider_error: providerError }),
+      });
+      adminTab(a.tabs.opencode);
+      await flush();
+      expect(screen.queryByText(/모델 공급자가/)).toBeNull();
+      expect(screen.getByText(opencode.reasons.model_timeout)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('names an unlisted error type as other', async () => {
     await openAdmin({
-      [`GET ${path}`]: () => json(200, { ...defaults, configured: true, effective_model: 'local/Local LLM', probe: 'failed', reason: 'model_timeout', provider_error: '<b>bad</b>' }),
+      [`GET ${path}`]: () => json(200, { ...defaults, configured: true, effective_model: 'local/Local LLM', probe: 'failed', reason: 'model_unavailable', provider_status: 502, provider_error: 'other' }),
     });
     adminTab(a.tabs.opencode);
     await flush();
-    expect(screen.queryByText(/모델 공급자가/)).toBeNull();
-    expect(screen.getByText(opencode.reasons.model_timeout)).toBeTruthy();
+    expect(screen.getByText(opencode.providerAnswer(502, 'other')).textContent).toBe('모델 공급자가 HTTP 502(other)로 답했습니다.');
   });
 
   it('sends the saved login mode and data directory with a save that changes something else', async () => {

@@ -8,9 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,21 +21,69 @@ import (
 
 // ProviderFailure is what the model provider answered a failed request, as
 // OpenCode reported it: the HTTP status (0 when OpenCode named none) and
-// OpenCode's error type (2.x error.type, 1.x error.name; "" when it does
-// not match ProviderErrorRule). The provider's message, the response body,
-// the URL and every host name are never kept.
+// OpenCode's error type (2.x error.type, 1.x error.name) when it is one of
+// providerErrors, OtherProviderError for any other type and "" when OpenCode
+// named none. The provider's message, the response body, the URL and every
+// host name are never kept.
 type ProviderFailure struct {
 	Status int    `json:"status,omitempty"`
 	Error  string `json:"error,omitempty"`
 }
 
-// providerErrorRule is the shape of an error type kept from an event
-// ("provider.internal", "APIError"); anything else is dropped.
-var providerErrorRule = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,63}$`)
+// providerErrors are the error types a failed provider request is recorded
+// with as they are: OpenCode 2.x's provider error types (2.4.5) and 1.x's
+// provider error names. Every other type is recorded as OtherProviderError,
+// so nothing a provider or a proxy writes reaches a record as text. The
+// same list is record.ProviderErrors and the enum of the schemas, the API
+// and the web client.
+var providerErrors = []string{
+	"APIError",
+	"ModelNotFoundError",
+	"ProviderAuthError",
+	"ProviderModelNotFoundError",
+	"provider.auth",
+	"provider.budget-limit",
+	"provider.chatgpt-limit",
+	"provider.chatgpt-workspace-limit",
+	"provider.content-filter",
+	"provider.error",
+	"provider.free-limit",
+	"provider.go-limit",
+	"provider.internal",
+	"provider.invalid-output",
+	"provider.invalid-request",
+	"provider.model-budget-limit",
+	"provider.no-route",
+	"provider.quota",
+	"provider.rate-limit",
+	"provider.timeout",
+	"provider.transport",
+	"provider.unknown",
+	"provider.unsupported-operation",
+}
+
+// OtherProviderError is recorded for an error type not in providerErrors.
+const OtherProviderError = "other"
+
+// ProviderErrors is the list of error types recorded as they are.
+func ProviderErrors() []string { return slices.Clone(providerErrors) }
+
+// providerErrorType is the error type kept for OpenCode's type s.
+func providerErrorType(s string) string {
+	switch {
+	case s == "":
+		return ""
+	case slices.Contains(providerErrors, s):
+		return s
+	}
+	return OtherProviderError
+}
 
 // ValidProviderError reports whether s may be recorded as a provider error
-// type.
-func ValidProviderError(s string) bool { return providerErrorRule.MatchString(s) }
+// type: one of providerErrors or OtherProviderError.
+func ValidProviderError(s string) bool {
+	return s == OtherProviderError || slices.Contains(providerErrors, s)
+}
 
 // ValidProviderStatus reports whether n may be recorded as the provider's
 // HTTP status.
@@ -48,35 +99,80 @@ func ProviderReason(reason string) bool {
 	return false
 }
 
+// streamEvent is what the provider failure rules read of one line of the
+// event stream. Every field is read on its own and a field of an unexpected
+// type reads as absent, so a line whose type is known is judged by its type
+// whatever else it holds.
+type streamEvent struct {
+	Type string
+	// Timestamp and NextRetryAt are Unix milliseconds on OpenCode's clock;
+	// RetryAfter is milliseconds (error.retryAfterMs, else retryAfterMs).
+	Timestamp, NextRetryAt, RetryAfter int64
+	Failure                            ProviderFailure
+}
+
+func readEvent(line []byte) streamEvent {
+	var top map[string]json.RawMessage
+	var ev streamEvent
+	if json.Unmarshal(line, &top) != nil {
+		return ev
+	}
+	ev.Type = text(top["type"])
+	ev.Timestamp = whole(top["timestamp"])
+	ev.NextRetryAt = whole(top["nextRetryAt"])
+	ev.RetryAfter = whole(top["retryAfterMs"])
+	var detail map[string]json.RawMessage
+	if json.Unmarshal(top["error"], &detail) != nil {
+		return ev
+	}
+	ev.RetryAfter = cmp.Or(whole(detail["retryAfterMs"]), ev.RetryAfter)
+	status := whole(detail["status"])
+	var data map[string]json.RawMessage
+	if json.Unmarshal(detail["data"], &data) == nil {
+		status = cmp.Or(whole(data["statusCode"]), status)
+	}
+	if ValidProviderStatus(int(status)) {
+		ev.Failure.Status = int(status)
+	}
+	ev.Failure.Error = providerErrorType(cmp.Or(text(detail["type"]), text(detail["name"])))
+	return ev
+}
+
+// text is a JSON string's value, "" for anything else.
+func text(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return s
+}
+
+// whole is a JSON number (or a string holding one) as a positive whole
+// number, 0 for anything else.
+func whole(raw json.RawMessage) int64 {
+	var f float64
+	if json.Unmarshal(raw, &f) != nil {
+		s := text(raw)
+		var err error
+		if f, err = strconv.ParseFloat(strings.TrimSpace(s), 64); err != nil {
+			return 0
+		}
+	}
+	if f < 1 || f > 1<<53 || f != math.Trunc(f) {
+		return 0
+	}
+	return int64(f)
+}
+
 // eventFailure reads the provider failure of an error or retry event (both
 // shapes, docs/REVIEW.md#공급자가-계속-실패할-때); nil when the line is neither or names
 // neither a status nor a type.
 func eventFailure(line []byte) *ProviderFailure {
-	var event struct {
-		Type  string `json:"type"`
-		Error struct {
-			Name string `json:"name"`
-			Data struct {
-				StatusCode int `json:"statusCode"`
-			} `json:"data"`
-			Type   string `json:"type"`
-			Status int    `json:"status"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(line, &event) != nil || (event.Type != "error" && event.Type != retryEvent) {
+	ev := readEvent(line)
+	if (ev.Type != "error" && ev.Type != retryEvent) || ev.Failure == (ProviderFailure{}) {
 		return nil
 	}
-	f := ProviderFailure{Status: cmp.Or(event.Error.Data.StatusCode, event.Error.Status), Error: cmp.Or(event.Error.Type, event.Error.Name)}
-	if !ValidProviderStatus(f.Status) {
-		f.Status = 0
-	}
-	if !ValidProviderError(f.Error) {
-		f.Error = ""
-	}
-	if f == (ProviderFailure{}) {
-		return nil
-	}
-	return &f
+	return &ev.Failure
 }
 
 // errProviderFailing is the cause a call is cancelled with when OpenCode's
@@ -106,6 +202,10 @@ const (
 	rateLimitRetries = 3
 	failingFor       = 30 * time.Second
 	answerRoom       = 30 * time.Second
+	// clockSkew is how far an event's timestamp may be from the worker's
+	// clock and still be read: beyond it OpenCode's clock is not the
+	// worker's and the worker's own clock times the row.
+	clockSkew = time.Minute
 	// retryLineLimit bounds the line a retry notice is read from (it carries
 	// the provider's response body); a longer line is not read and counts as
 	// progress.
@@ -138,7 +238,9 @@ func retryVerdict(f ProviderFailure, consecutive int, since, wait, left time.Dur
 }
 
 // failureReason is the reason code of a provider failure (the classes of
-// errorEventReason).
+// errorEventReason). A bare 403 or 404 is an authentication failure or a
+// model not found like OpenCode's typed ones; only the typed ones
+// (typedFailure) hold the model for the rest of the attempt.
 func failureReason(f ProviderFailure) string {
 	switch {
 	case f.Status == 401 || f.Status == 403 || f.Error == "provider.auth" || f.Error == "ProviderAuthError":
@@ -151,9 +253,23 @@ func failureReason(f ProviderFailure) string {
 	return "model_unavailable"
 }
 
+// typedFailure reports whether f is an authentication failure or a model
+// not found that OpenCode itself typed so (or a 401): the provider refused
+// the account or does not serve the model, and every later call would be
+// refused the same way. A bare 403 or 404 may as well be a proxy or a path
+// refusing one request.
+func typedFailure(f ProviderFailure) bool {
+	switch f.Error {
+	case "provider.auth", "ProviderAuthError", "provider.no-route", "ProviderModelNotFoundError", "ModelNotFoundError":
+		return true
+	}
+	return f.Status == 401
+}
+
 // retryWatch reads a call's event stream while OpenCode runs
 // (executor.Spec.OnStdout) and cancels the call with errProviderFailing
-// when retryVerdict ends it. It keeps only the failure it ended on.
+// when retryVerdict ends it. It keeps only the failure it ended on and how
+// many notices in a row came before it or before the run's error event.
 type retryWatch struct {
 	ctx  context.Context
 	stop context.CancelCauseFunc
@@ -166,6 +282,9 @@ type retryWatch struct {
 	first       time.Time
 	reason      string
 	failure     ProviderFailure
+	// ended is the row's length at the notice the watch ended the call on;
+	// beforeError the row's length when the last error event came.
+	ended, beforeError int
 }
 
 func newRetryWatch(ctx context.Context, stop context.CancelCauseFunc) *retryWatch {
@@ -202,51 +321,46 @@ func (w *retryWatch) feed(chunk []byte) {
 	}
 }
 
-// event judges one complete line.
+// event judges one complete line. Only a line whose type is retry continues
+// the row; every other line, an unreadable one included, starts it again.
 func (w *retryWatch) event(line []byte) {
-	var event struct {
-		Type        string `json:"type"`
-		Timestamp   int64  `json:"timestamp"`
-		NextRetryAt int64  `json:"nextRetryAt"`
-		Error       struct {
-			RetryAfterMs int64 `json:"retryAfterMs"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(line, &event) != nil {
-		return
-	}
-	if event.Type != retryEvent {
+	ev := readEvent(line)
+	if ev.Type != retryEvent {
+		if ev.Type == "error" {
+			w.beforeError = w.consecutive
+		}
 		w.consecutive = 0
 		return
 	}
 	now := w.now()
 	// The row's length is read on OpenCode's own clock (each event's
-	// timestamp) when it gives one.
+	// timestamp) when it gives one close to the worker's.
 	at := now
-	if event.Timestamp > 0 {
-		at = time.UnixMilli(event.Timestamp)
+	if ev.Timestamp > 0 {
+		if t := time.UnixMilli(ev.Timestamp); t.Sub(now).Abs() <= clockSkew {
+			at = t
+		}
 	}
 	if w.consecutive == 0 {
 		w.first = at
 	}
 	w.consecutive++
-	f := eventFailure(line)
-	if f == nil {
-		f = &ProviderFailure{}
-	}
 	wait := time.Duration(-1)
 	switch {
-	case event.NextRetryAt > 0:
-		wait = max(0, time.UnixMilli(event.NextRetryAt).Sub(now))
-	case event.Error.RetryAfterMs > 0:
-		wait = time.Duration(event.Error.RetryAfterMs) * time.Millisecond
+	case ev.NextRetryAt > 0 && ev.Timestamp > 0:
+		// Both on OpenCode's clock, however far it is from the worker's.
+		wait = max(0, time.UnixMilli(ev.NextRetryAt).Sub(time.UnixMilli(ev.Timestamp)))
+	case ev.NextRetryAt > 0:
+		wait = max(0, time.UnixMilli(ev.NextRetryAt).Sub(now))
+	case ev.RetryAfter > 0:
+		wait = time.Duration(ev.RetryAfter) * time.Millisecond
 	}
 	left := time.Duration(-1)
 	if dl, ok := w.ctx.Deadline(); ok {
 		left = dl.Sub(now)
 	}
-	if reason := retryVerdict(*f, w.consecutive, at.Sub(w.first), wait, left); reason != "" {
-		w.reason, w.failure = reason, *f
+	if reason := retryVerdict(ev.Failure, w.consecutive, at.Sub(w.first), wait, left); reason != "" {
+		w.reason, w.failure, w.ended = reason, ev.Failure, w.consecutive
 		w.stop(errProviderFailing)
 	}
 }
@@ -259,16 +373,39 @@ func (w *retryWatch) result() (string, ProviderFailure) {
 	return w.reason, w.failure
 }
 
+// repeated reports whether the provider failed request after request: the
+// watch ended the call at the transientRetries-th notice in a row or later,
+// or the run's error event came after that many.
+func (w *retryWatch) repeated() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.reason != "" {
+		return w.ended >= transientRetries
+	}
+	return w.beforeError >= transientRetries
+}
+
 // The record of a provider failure of an attempt: later calls of the same
 // attempt (Request.Scratch) to the same model do not call it again while it
 // holds (docs/REVIEW.md#공급자가-계속-실패할-때, A136). It is a file in the attempt's
 // scratch directory, so it lives exactly as long as the attempt's other
 // review state and needs nothing shared between processes.
+//
+//   - A typed authentication failure or model not found (typedFailure)
+//     holds for the rest of the attempt.
+//   - A provider that failed request after request (retryWatch.repeated)
+//     holds for providerHold.
+//   - Any other failure of the provider (a bare 403 or 404, a rate limit or
+//     a 5xx of one request) is a strike: it holds nothing, and the next call
+//     of the attempt that fails the same way (reason, status and type)
+//     within providerHold holds for providerHold.
 const (
 	// providerHold is how long a provider that was unavailable or rate
 	// limited is not called again; the first call after it tries again.
 	providerHold = 10 * time.Minute
 	heldPrefix   = "opencode.provider-failure-"
+	// heldLimit bounds the record read; a longer file is no record.
+	heldLimit = 4 << 10
 )
 
 type heldFailure struct {
@@ -276,8 +413,10 @@ type heldFailure struct {
 	Status int    `json:"status,omitempty"`
 	Error  string `json:"error,omitempty"`
 	// Until is the end of the hold (Unix seconds); 0 holds for the rest of
-	// the attempt (authentication, model not found).
-	Until int64 `json:"until,omitempty"`
+	// the attempt. A strike's Until is when a second failure no longer
+	// counts.
+	Until  int64 `json:"until,omitempty"`
+	Strike bool  `json:"strike,omitempty"`
 }
 
 func heldPath(scratch, model string) string {
@@ -289,77 +428,101 @@ func heldPath(scratch, model string) string {
 // calls of model. A failure to write leaves the later calls to find out for
 // themselves.
 func holdFailure(scratch, model string, reply Reply, now time.Time) {
-	if !holdWorthy(reply) {
+	f := reply.Provider
+	if f == nil || reply.ProviderEarlier || !ProviderReason(reply.Reason) {
 		return
 	}
-	h := heldFailure{Reason: reply.Reason, Status: reply.Provider.Status, Error: reply.Provider.Error}
-	if reply.Reason != ReasonAuthFailed && reply.Reason != ReasonModelNotFound {
-		h.Until = now.Add(providerHold).Unix()
+	h := heldFailure{Reason: reply.Reason, Status: f.Status, Error: f.Error, Until: now.Add(providerHold).Unix()}
+	switch {
+	case (reply.Reason == ReasonAuthFailed || reply.Reason == ReasonModelNotFound) && typedFailure(*f):
+		h.Until = 0
+	case reply.providerRepeated && (reply.Reason == "model_unavailable" || reply.Reason == "model_rate_limited"):
+	case strikeWorthy(reply.Reason, *f):
+		prev, ok := readHeld(scratch, model)
+		if ok && !prev.Strike && (prev.Until == 0 || now.Unix() < prev.Until) {
+			// A concurrent call's hold stays.
+			return
+		}
+		h.Strike = !ok || !prev.Strike || now.Unix() >= prev.Until ||
+			prev.Reason != h.Reason || prev.Status != h.Status || prev.Error != h.Error
+	default:
+		return
 	}
 	data, err := json.Marshal(h)
 	if err != nil {
 		return
 	}
-	f, err := os.CreateTemp(scratch, heldPrefix+"*.tmp")
+	tmp, err := os.CreateTemp(scratch, heldPrefix+"*.tmp")
 	if err != nil {
 		return
 	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), heldPath(scratch, model))
+		err = os.Rename(tmp.Name(), heldPath(scratch, model))
 	}
 	if err != nil {
-		_ = os.Remove(f.Name())
+		_ = os.Remove(tmp.Name())
 	}
 }
 
-// holdWorthy reports whether reply ended for a failure of the provider
-// itself that later calls would meet too: authentication, a model not
-// served, a rate limit, a provider that kept failing through OpenCode's
-// retries, or a final 5xx. One request the provider refused (another 4xx)
-// and OpenCode's own errors are the call's alone.
-func holdWorthy(reply Reply) bool {
-	f := reply.Provider
-	if f == nil || reply.ProviderEarlier {
-		return false
-	}
-	switch reply.Reason {
+// strikeWorthy reports whether a failure of one request may be the
+// provider's own that later calls would meet too: an authentication
+// failure, a model not found, a rate limit or a 5xx. Another 4xx the
+// provider refused one request with and OpenCode's own errors are the
+// call's alone.
+func strikeWorthy(reason string, f ProviderFailure) bool {
+	switch reason {
 	case ReasonAuthFailed, ReasonModelNotFound, "model_rate_limited":
 		return true
 	case "model_unavailable":
-		return reply.providerRepeated || f.Status >= 500
+		return f.Status >= 500
 	}
 	return false
 }
 
 // providerSide reports whether an error event's detail is the provider's
 // answer: it names an HTTP status, or an error type of OpenCode's provider
-// classes (2.x provider.*, 1.x API and provider errors). OpenCode's own
-// errors (2.x unknown, a file not found) are not.
+// classes (providerErrors). OpenCode's own errors (2.x unknown, a file not
+// found) are not.
 func providerSide(f ProviderFailure) bool {
-	switch {
-	case f.Status != 0, strings.HasPrefix(f.Error, "provider."):
-		return true
-	}
-	switch f.Error {
-	case "APIError", "ProviderAuthError", "ProviderModelNotFoundError", "ModelNotFoundError":
-		return true
-	}
-	return false
+	return f.Status != 0 || slices.Contains(providerErrors, f.Error)
 }
 
 // heldReason is the failure an earlier call of the attempt recorded for
-// model and that still holds; ok false when there is none.
+// model and that still holds; ok false when there is none (a strike holds
+// nothing).
 func heldReason(scratch, model string, now time.Time) (heldFailure, bool) {
-	data, err := os.ReadFile(heldPath(scratch, model))
-	if err != nil || len(data) > 4096 {
+	h, ok := readHeld(scratch, model)
+	if !ok || h.Strike || (h.Until != 0 && now.Unix() >= h.Until) {
+		return heldFailure{}, false
+	}
+	return h, true
+}
+
+// readHeld reads the attempt's record for model. Only a regular file of at
+// most heldLimit bytes, opened without following a link, is read: anything
+// else (a FIFO, a link, a larger file) is no record and never blocks. The
+// record is the worker's own file in the attempt's scratch directory; code
+// running as the worker's account could forge it, as it could the call
+// records themselves.
+func readHeld(scratch, model string) (heldFailure, bool) {
+	file, err := openHeld(heldPath(scratch, model))
+	if err != nil {
+		return heldFailure{}, false
+	}
+	defer file.Close()
+	if st, err := file.Stat(); err != nil || !st.Mode().IsRegular() {
+		return heldFailure{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(file, heldLimit+1))
+	if err != nil || len(data) > heldLimit {
 		return heldFailure{}, false
 	}
 	var h heldFailure
-	if json.Unmarshal(data, &h) != nil || !ProviderReason(h.Reason) || (h.Until != 0 && now.Unix() >= h.Until) {
+	if json.Unmarshal(data, &h) != nil || !ProviderReason(h.Reason) {
 		return heldFailure{}, false
 	}
 	if !ValidProviderStatus(h.Status) {

@@ -808,6 +808,13 @@ function parseRuntimePaths(v: unknown): RuntimePathSettings {
   }
   return { editable: bool(o.editable), auto_detect: bool(o.auto_detect), paths: paths(o.paths), automatic_paths: paths(o.automatic_paths) };
 }
+// The error types the service reports a provider failure with (the API's
+// enum, docs/REVIEW.md#공급자가-계속-실패할-때); any other value is dropped.
+export const providerErrors: readonly string[] = ['APIError', 'ModelNotFoundError', 'ProviderAuthError', 'ProviderModelNotFoundError',
+  'provider.auth', 'provider.budget-limit', 'provider.chatgpt-limit', 'provider.chatgpt-workspace-limit', 'provider.content-filter',
+  'provider.error', 'provider.free-limit', 'provider.go-limit', 'provider.internal', 'provider.invalid-output', 'provider.invalid-request',
+  'provider.model-budget-limit', 'provider.no-route', 'provider.quota', 'provider.rate-limit', 'provider.timeout', 'provider.transport',
+  'provider.unknown', 'provider.unsupported-operation', 'other'];
 function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
   const o = rec(v);
   const field = (name: 'executable' | 'config_file' | 'credential_file' | 'model') => o[name] === '' ? '' : str(o[name]);
@@ -817,7 +824,7 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
     editable: bool(o.editable), configured: bool(o.configured), effective_model: nullableStr(o.effective_model),
     probe: nullableStr(o.probe), reason: nullableStr(o.reason),
     provider_status: typeof o.provider_status === 'number' && Number.isInteger(o.provider_status) && o.provider_status >= 100 && o.provider_status <= 599 ? o.provider_status : null,
-    provider_error: typeof o.provider_error === 'string' && /^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(o.provider_error) ? o.provider_error : null,
+    provider_error: typeof o.provider_error === 'string' && providerErrors.includes(o.provider_error) ? o.provider_error : null,
     models: Array.isArray(o.models) ? o.models.map(m => { const r = rec(m);
       return { id: str(r.id), name: str(r.name), provider: str(r.provider), default: bool(r.default) }; }) : [],
     models_source: o.models_source === 'config_file' || o.models_source === 'default_config' ? o.models_source : 'none',

@@ -329,7 +329,8 @@ type Reply struct {
 	// and Reason are that call's.
 	Provider        *ProviderFailure
 	ProviderEarlier bool
-	// providerRepeated: the call was ended by its retry notices (retryWatch).
+	// providerRepeated: the provider failed request after request before
+	// the call ended (retryWatch.repeated).
 	providerRepeated bool
 	// EnvelopeMissing: the answer was one JSON object holding neither
 	// workspace_proof nor result, and Reason is model_output_invalid. The
@@ -790,7 +791,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), errProviderFailing) {
 		var f ProviderFailure
 		reply.Reason, f = watch.result()
-		reply.providerRepeated = true
+		reply.providerRepeated = watch.repeated()
 		if f != (ProviderFailure{}) {
 			reply.Provider = &f
 		}
@@ -808,6 +809,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		if reply.Reason == "model_unavailable" && run.Cleanup == executor.CleanupConfirmed {
 			reply.Reason = providerFailure(run.Stdout.Data)
 			reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
+			reply.providerRepeated = watch.repeated()
 		}
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
@@ -828,6 +830,7 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Output, reply.Usage, reply.Recovered, reply.Reason = collect(run.Stdout.Data, proof)
 	}
 	reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
+	reply.providerRepeated = watch.repeated()
 	if reply.Reason == reasonProofMismatch {
 		reply.proofMismatch = true
 		reply.Reason = "workspace_unreachable"
@@ -932,12 +935,9 @@ func errorFailure(stdout []byte, reason string) *ProviderFailure {
 		return nil
 	}
 	for line := range bytes.Lines(stdout) {
-		var event struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(line, &event) == nil && event.Type == "error" {
-			if f := eventFailure(line); f != nil && providerSide(*f) {
-				return f
+		if ev := readEvent(line); ev.Type == "error" {
+			if providerSide(ev.Failure) {
+				return &ev.Failure
 			}
 			return nil
 		}

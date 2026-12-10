@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // retryLine is a 2.x retry notice as OpenCode 2.4.5 prints it (measured
@@ -89,6 +91,21 @@ func probeRequest(t *testing.T, scratch string) Request {
 	return Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "probe", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
 }
 
+// exitingRunner is a fake OpenCode whose model run prints stdout through
+// Spec.OnStdout and exits 1.
+func exitingRunner(stdout string) runnerFunc {
+	return func(_ context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		if s.OnStdout != nil {
+			s.OnStdout([]byte(stdout))
+		}
+		code := 1
+		return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(stdout)}}
+	}
+}
+
 func localConfig(t *testing.T, timeout time.Duration) Config {
 	return Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: timeout}
 }
@@ -129,8 +146,8 @@ func TestRetryVerdict(t *testing.T) {
 	}
 }
 
-// Only the status and a well-formed error type are kept from an event:
-// never the message, the body, the URL or a host name.
+// Only the status and a known error type (any other type as "other") are
+// kept from an event: never the message, the body, the URL or a host name.
 func TestEventFailureKeepsStatusAndTypeOnly(t *testing.T) {
 	line := retryLine(2, "provider.internal", 530, time.Minute)
 	f := eventFailure([]byte(line))
@@ -146,10 +163,14 @@ func TestEventFailureKeepsStatusAndTypeOnly(t *testing.T) {
 	for line, want := range map[string]*ProviderFailure{
 		`{"type":"error","error":{"name":"APIError","data":{"statusCode":503}}}`:           {Status: 503, Error: "APIError"},
 		`{"type":"error","error":{"type":"provider.internal","status":530}}`:               {Status: 530, Error: "provider.internal"},
-		`{"type":"error","error":{"type":"has space <b>","status":99999}}`:                 nil,
-		`{"type":"retry","error":{"type":"provider.network"}}`:                             {Error: "provider.network"},
+		`{"type":"error","error":{"type":"has space <b>","status":99999}}`:                 {Error: OtherProviderError},
+		`{"type":"retry","error":{"type":"provider.network"}}`:                             {Error: OtherProviderError},
 		`{"type":"step_finish","sessionID":"s","part":{"reason":"stop"}}`:                  nil,
-		`{"type":"error","error":{"type":"` + strings.Repeat("a", 65) + `","status":500}}`: {Status: 500},
+		`{"type":"error","error":{"type":"` + strings.Repeat("a", 65) + `","status":500}}`: {Status: 500, Error: OtherProviderError},
+		`{"type":"error","error":"Provider request failed"}`:                               nil,
+		`{"type":"retry","error":{"type":7,"status":"530"}}`:                               {Status: 530},
+		`{"type":"retry","error":{"type":"provider.internal","status":530.5}}`:             {Error: "provider.internal"},
+		`{"type":"error","error":{"name":"UnknownError","data":"text"}}`:                   {Error: OtherProviderError},
 	} {
 		if got := eventFailure([]byte(line)); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", line, got, want)
@@ -195,12 +216,17 @@ func TestRetryWatchCountsNoticesInARow(t *testing.T) {
 // executor's (confirmed here).
 func TestRetryNoticesEndTheCallWithTheProviderStatus(t *testing.T) {
 	scratch := t.TempDir()
-	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 120*time.Second), retryLineAt(3, "provider.internal", 530, 120*time.Second, 120*time.Second)}}
+	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 120*time.Second), retryLineAt(3, "provider.internal", 530, 45*time.Second, 120*time.Second)}}
 	begin := time.Now()
 	reply := localConfig(t, 10*time.Minute).Review(t.Context(), r, probeRequest(t, scratch))
 	if reply.Reason != "model_unavailable" || reply.Provider == nil || *reply.Provider != (ProviderFailure{Status: 530, Error: "provider.internal"}) ||
 		reply.ProviderEarlier || reply.Cleanup != executor.CleanupConfirmed || time.Since(begin) > 30*time.Second {
 		t.Fatalf("%+v after %s", reply, time.Since(begin))
+	}
+	// Failed request after request: the attempt's later calls wait out the
+	// hold at once.
+	if h, held := heldReason(scratch, "opencode/fixture", time.Now()); !held || h.Until == 0 {
+		t.Fatalf("not held for a bounded time: %+v %v", h, held)
 	}
 	// The first notice alone waits while its next attempt fits the call.
 	one := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 120*time.Second)}}
@@ -212,8 +238,13 @@ func TestRetryNoticesEndTheCallWithTheProviderStatus(t *testing.T) {
 	// A call whose time cannot hold the announced wait ends at the first
 	// notice (codeye start's bounded check is such a call).
 	short := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.internal", 530, 120*time.Second)}}
-	if reply := localConfig(t, time.Minute).Review(t.Context(), short, probeRequest(t, t.TempDir())); reply.Reason != "model_unavailable" || reply.Provider == nil || reply.Provider.Status != 530 {
+	shortScratch := t.TempDir()
+	if reply := localConfig(t, time.Minute).Review(t.Context(), short, probeRequest(t, shortScratch)); reply.Reason != "model_unavailable" || reply.Provider == nil || reply.Provider.Status != 530 {
 		t.Fatalf("short call: %+v", reply)
+	}
+	// One request's failure holds nothing yet.
+	if _, held := heldReason(shortScratch, "opencode/fixture", time.Now()); held {
+		t.Fatal("one failed request held the model")
 	}
 }
 
@@ -253,13 +284,53 @@ func TestRateLimitNoticesEndRateLimited(t *testing.T) {
 	}
 }
 
-// An authentication failure announced in a retry notice ends the call at
-// that notice.
+// An authentication failure or a model not served announced in a retry
+// notice ends the call at that notice. What OpenCode typed so (or a 401)
+// holds the model for the rest of the attempt; a bare 403 or 404 holds
+// nothing until a second call of the attempt fails the same way, and then
+// for providerHold only.
 func TestAuthFailureInARetryNoticeEndsAtOnce(t *testing.T) {
-	r := &streamingRunner{lines: []string{stepStartLine(), retryLine(2, "provider.auth", 401, time.Second)}}
-	reply := localConfig(t, 10*time.Minute).Review(t.Context(), r, probeRequest(t, t.TempDir()))
-	if reply.Reason != ReasonAuthFailed || reply.Provider == nil || reply.Provider.Status != 401 || reply.Cleanup != executor.CleanupConfirmed {
-		t.Fatalf("%+v", reply)
+	for _, tc := range []struct {
+		name, kind string
+		status     int
+		reason     string
+		forAttempt bool
+	}{
+		{"typed auth", "provider.auth", 401, ReasonAuthFailed, true},
+		{"bare 401", "", 401, ReasonAuthFailed, true},
+		{"typed no route", "provider.no-route", 404, ReasonModelNotFound, true},
+		{"bare 403", "", 403, ReasonAuthFailed, false},
+		{"bare 404", "", 404, ReasonModelNotFound, false},
+		{"404 of another type", "provider.invalid-request", 404, ReasonModelNotFound, false},
+	} {
+		scratch := t.TempDir()
+		notice := []string{stepStartLine(), retryLine(2, tc.kind, tc.status, time.Second)}
+		reply := localConfig(t, 10*time.Minute).Review(t.Context(), &streamingRunner{lines: notice}, probeRequest(t, scratch))
+		if reply.Reason != tc.reason || reply.Provider == nil || reply.Provider.Status != tc.status || reply.Cleanup != executor.CleanupConfirmed {
+			t.Fatalf("%s: %+v", tc.name, reply)
+		}
+		h, held := heldReason(scratch, "opencode/fixture", time.Now().Add(24*time.Hour))
+		if tc.forAttempt {
+			if !held || h.Reason != tc.reason || h.Status != tc.status || h.Until != 0 {
+				t.Fatalf("%s: not held for the attempt: %+v %v", tc.name, h, held)
+			}
+			continue
+		}
+		if _, now := heldReason(scratch, "opencode/fixture", time.Now()); now || held {
+			t.Fatalf("%s: one refused request held the model", tc.name)
+		}
+		// The second call of the attempt that fails the same way holds the
+		// model for providerHold, not for the attempt.
+		second := &streamingRunner{lines: notice}
+		if reply := localConfig(t, 10*time.Minute).Review(t.Context(), second, probeRequest(t, scratch)); reply.Reason != tc.reason || second.runs.Load() != 1 {
+			t.Fatalf("%s: second call: %+v", tc.name, reply)
+		}
+		if h, held := heldReason(scratch, "opencode/fixture", time.Now()); !held || h.Reason != tc.reason || h.Until == 0 {
+			t.Fatalf("%s: second failure not held: %+v %v", tc.name, h, held)
+		}
+		if _, held := heldReason(scratch, "opencode/fixture", time.Now().Add(providerHold)); held {
+			t.Fatalf("%s: held past providerHold", tc.name)
+		}
 	}
 }
 
@@ -350,26 +421,41 @@ func TestLaterCallsOfTheAttemptStopEarly(t *testing.T) {
 		t.Fatalf("auth hold: %+v %v", h, held)
 	}
 	// A request the provider refused alone (400) and OpenCode's own error
-	// are the call's: nothing is held; a final 5xx is held.
-	for stdout, want := range map[string]bool{
-		`{"type":"error","sessionID":"session","error":{"type":"provider.invalid-request","status":400}}`: false,
-		`{"type":"error","sessionID":"session","error":{"type":"unknown","message":"File not found"}}`:    false,
-		`{"type":"error","sessionID":"session","error":{"type":"provider.internal","status":503}}`:        true,
+	// are the call's: nothing is held, however often. A final 5xx of one
+	// request holds the model once a second call fails the same way; after
+	// notices of failed request after request it holds at once.
+	for _, tc := range []struct {
+		stdout             string
+		afterOne, afterTwo bool
+	}{
+		{`{"type":"error","sessionID":"session","error":{"type":"provider.invalid-request","status":400}}`, false, false},
+		{`{"type":"error","sessionID":"session","error":{"type":"unknown","message":"File not found"}}`, false, false},
+		{`{"type":"error","sessionID":"session","error":{"type":"provider.internal","status":503}}`, false, true},
+		{retryLine(2, "provider.internal", 503, time.Second) + retryLine(3, "provider.internal", 503, time.Second) +
+			`{"type":"error","sessionID":"session","error":{"type":"provider.internal","status":503}}`, true, true},
 	} {
 		scratch := t.TempDir()
-		reply := localConfig(t, time.Minute).Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-			if reflect.DeepEqual(s.Args, []string{"--version"}) {
-				return successful("opencode v2.4.5\n")
+		final := exitingRunner(stepStartLine() + tc.stdout + "\n")
+		for i, want := range []bool{tc.afterOne, tc.afterTwo} {
+			reply := localConfig(t, time.Minute).Review(t.Context(), final, probeRequest(t, scratch))
+			if _, held := heldReason(scratch, "opencode/fixture", time.Now()); held != want || reply.Reason != "model_unavailable" || reply.ProviderEarlier {
+				t.Fatalf("%s: call %d held %v, %+v", tc.stdout, i+1, held, reply)
 			}
-			code := 1
-			return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(stepStartLine() + stdout + "\n")}}
-		}), probeRequest(t, scratch))
-		if _, held := heldReason(scratch, "opencode/fixture", time.Now()); held != want || reply.Reason != "model_unavailable" {
-			t.Fatalf("%s: held %v, %+v", stdout, held, reply)
+			if strings.Contains(tc.stdout, "unknown") && reply.Provider != nil {
+				t.Fatalf("OpenCode's own error recorded as the provider's: %+v", reply.Provider)
+			}
+			if want {
+				break
+			}
 		}
-		if strings.Contains(stdout, "unknown") && reply.Provider != nil {
-			t.Fatalf("OpenCode's own error recorded as the provider's: %+v", reply.Provider)
-		}
+	}
+	// A second failure of another kind starts the count again.
+	mixed := t.TempDir()
+	for _, status := range []int{503, 502} {
+		localConfig(t, time.Minute).Review(t.Context(), exitingRunner(stepStartLine()+`{"type":"error","error":{"type":"provider.internal","status":`+strconv.Itoa(status)+`}}`+"\n"), probeRequest(t, mixed))
+	}
+	if _, held := heldReason(mixed, "opencode/fixture", time.Now()); held {
+		t.Fatal("two different failures held the model")
 	}
 	// A rejected answer is the call's own: nothing is held.
 	content := t.TempDir()
@@ -379,5 +465,178 @@ func TestLaterCallsOfTheAttemptStopEarly(t *testing.T) {
 	}
 	if _, held := heldReason(content, "opencode/fixture", time.Now()); held {
 		t.Fatal("a rejected answer was held")
+	}
+}
+
+// measuredNotice is a retry notice in the shape OpenCode 2.4.5 printed for
+// a front that answered 530 with Retry-After: 120, without nextRetryAt: the
+// wait is read from error.retryAfterMs (or a top-level retryAfterMs).
+func measuredNotice(topLevel bool) string {
+	errBody := `{"type":"provider.internal","message":"Provider request failed with HTTP 530 (POST http://127.0.0.1:9/v1/chat/completions)","status":530,"response":{"body":"<!doctype html>"}`
+	if topLevel {
+		return `{"type":"retry","timestamp":` + strconv.FormatInt(time.Now().UnixMilli(), 10) + `,"sessionID":"s","messageID":"m","attempt":2,"retryAfterMs":120000,"error":` + errBody + "}}\n"
+	}
+	return `{"type":"retry","timestamp":` + strconv.FormatInt(time.Now().UnixMilli(), 10) + `,"sessionID":"s","messageID":"m","attempt":2,"error":` + errBody + `,"retryAfterMs":120000}}` + "\n"
+}
+
+// A notice without nextRetryAt is timed by its retryAfterMs, in the error
+// (measured) or at the top level: a call whose time cannot hold the wait
+// ends at the first one.
+func TestRetryAfterWithoutNextRetryAt(t *testing.T) {
+	for _, top := range []bool{false, true} {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		var cause error
+		w := newRetryWatch(ctx, func(err error) { cause = err })
+		w.feed([]byte(measuredNotice(top)))
+		cancel()
+		if reason, f := w.result(); reason != "model_unavailable" || f != (ProviderFailure{Status: 530, Error: "provider.internal"}) || cause != errProviderFailing {
+			t.Fatalf("top level %v: %q %+v", top, reason, f)
+		}
+	}
+	// With time to wait, the same notice lets OpenCode try again.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
+	w := newRetryWatch(ctx, func(error) {})
+	w.feed([]byte(measuredNotice(false)))
+	if reason, _ := w.result(); reason != "" {
+		t.Fatalf("ended with time to wait: %q", reason)
+	}
+}
+
+// A line is judged by its type first: any line that is not a retry notice
+// starts the row again, whatever its other fields hold (an error given as
+// text, a timestamp as a string) and an unreadable line too; a notice with
+// a timestamp of another type is timed by the worker's clock.
+func TestRetryWatchReadsUnexpectedShapes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
+	for _, between := range []string{
+		`{"type":"text","error":"text","timestamp":"soon","part":{"text":"x"}}`,
+		`{"type":"step_start","timestamp":"2026-12-10T00:00:00Z","error":7}`,
+		`{"type":"error","error":"Provider request failed"}`,
+		`not json`,
+		`{"type":["retry"]}`,
+	} {
+		w := newRetryWatch(ctx, func(error) {})
+		w.feed([]byte(retryLine(2, "provider.internal", 530, time.Second)))
+		w.feed([]byte(between + "\n"))
+		w.feed([]byte(retryLineAt(3, "provider.internal", 530, 31*time.Second, time.Second)))
+		if reason, _ := w.result(); reason != "" {
+			t.Fatalf("%s did not start the row again: %q", between, reason)
+		}
+	}
+	// Notices whose fields have unexpected types still count, on the
+	// worker's clock.
+	base := time.Now()
+	clock := base
+	w := newRetryWatch(ctx, func(error) {})
+	w.now = func() time.Time { return clock }
+	w.feed([]byte(`{"type":"retry","timestamp":"later","nextRetryAt":"x","error":{"type":"provider.internal","status":"530","retryAfterMs":"2000"}}` + "\n"))
+	clock = base.Add(31 * time.Second)
+	w.feed([]byte(`{"type":"retry","timestamp":{},"attempt":"3","error":{"type":"provider.internal","status":530}}` + "\n"))
+	if reason, f := w.result(); reason != "model_unavailable" || f.Status != 530 {
+		t.Fatalf("notices of unexpected field types: %q %+v", reason, f)
+	}
+}
+
+// A timestamp more than clockSkew from the worker's clock, ahead or
+// behind, is not read: the worker's clock times the row, so neither a clock
+// far ahead ends a call at its second notice nor does one far behind keep
+// a failing provider waiting.
+func TestRetryWatchFallsBackToTheWorkerClock(t *testing.T) {
+	for _, skew := range []time.Duration{10 * time.Minute, -10 * time.Minute, 2 * time.Hour, -2 * time.Hour} {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+		base := time.Now()
+		clock := base
+		w := newRetryWatch(ctx, func(error) {})
+		w.now = func() time.Time { return clock }
+		notice := func(attempt int, stamp time.Time) []byte {
+			line, _ := json.Marshal(map[string]any{"type": "retry", "timestamp": stamp.UnixMilli(), "attempt": attempt,
+				"nextRetryAt": stamp.Add(2 * time.Second).UnixMilli(), "error": map[string]any{"type": "provider.internal", "status": 530}})
+			return append(line, '\n')
+		}
+		// OpenCode's clock says 40 s passed (skewed further), the worker's 1 s.
+		w.feed(notice(2, base.Add(skew)))
+		clock = base.Add(time.Second)
+		w.feed(notice(3, base.Add(skew+40*time.Second)))
+		if reason, _ := w.result(); reason != "" {
+			t.Fatalf("skew %s: a skewed clock ended the call: %q", skew, reason)
+		}
+		// The worker's clock says 31 s passed since the row began.
+		clock = base.Add(31 * time.Second)
+		w.feed(notice(4, base.Add(skew+41*time.Second)))
+		if reason, _ := w.result(); reason != "model_unavailable" {
+			t.Fatalf("skew %s: the worker's clock did not time the row: %q", skew, reason)
+		}
+		cancel()
+	}
+	// Within clockSkew OpenCode's own clock times the row.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
+	w := newRetryWatch(ctx, func(error) {})
+	w.feed([]byte(retryLineAt(2, "provider.internal", 530, -40*time.Second, time.Second)))
+	w.feed([]byte(retryLine(3, "provider.internal", 530, time.Second)))
+	if reason, _ := w.result(); reason != "model_unavailable" {
+		t.Fatalf("OpenCode's clock within the skew was not read: %q", reason)
+	}
+}
+
+// The caller's cancel that comes before the watch's verdict is a cancel:
+// a notice that would end the call after it changes nothing and holds
+// nothing.
+func TestCallerCancelBeforeTheVerdict(t *testing.T) {
+	scratch := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	runner := runnerFunc(func(rctx context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		first := stepStartLine() + retryLine(2, "provider.internal", 530, time.Second)
+		s.OnStdout([]byte(first))
+		cancel()
+		<-rctx.Done()
+		second := retryLineAt(3, "provider.internal", 530, 31*time.Second, time.Second)
+		s.OnStdout([]byte(second))
+		return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(first + second)}}
+	})
+	reply := localConfig(t, 10*time.Minute).Review(ctx, runner, probeRequest(t, scratch))
+	if reply.Reason != "cancelled" || reply.Provider != nil {
+		t.Fatalf("%+v", reply)
+	}
+	if _, err := os.Stat(heldPath(scratch, "opencode/fixture")); !os.IsNotExist(err) {
+		t.Fatalf("a cancelled call left a hold record: %v", err)
+	}
+}
+
+// A call the watch ends whose process cleanup is uncertain is
+// recovery_required, like any such call, and holds nothing: the call's end
+// is not known.
+func TestStopWithUncertainCleanupIsRecoveryRequired(t *testing.T) {
+	scratch := t.TempDir()
+	runner := runnerFunc(func(rctx context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		out := stepStartLine() + retryLine(2, "provider.internal", 530, time.Second) + retryLineAt(3, "provider.internal", 530, 31*time.Second, time.Second)
+		s.OnStdout([]byte(out))
+		<-rctx.Done()
+		return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupUncertain, Stdout: executor.Stream{Data: []byte(out)}}
+	})
+	reply := localConfig(t, 10*time.Minute).Review(t.Context(), runner, probeRequest(t, scratch))
+	if reply.Reason != "recovery_required" || reply.Cleanup != executor.CleanupUncertain || reply.Provider != nil {
+		t.Fatalf("%+v", reply)
+	}
+	if _, err := os.Stat(heldPath(scratch, "opencode/fixture")); !os.IsNotExist(err) {
+		t.Fatalf("a call of uncertain cleanup left a hold record: %v", err)
+	}
+}
+
+// Error types are recorded from one list, the record package's too.
+func TestProviderErrorsAreTheRecordsList(t *testing.T) {
+	if !reflect.DeepEqual(ProviderErrors(), record.ProviderErrors()) {
+		t.Fatalf("opencode %v, record %v", ProviderErrors(), record.ProviderErrors())
+	}
+	if !ValidProviderError(OtherProviderError) || ValidProviderError("provider.network") || ValidProviderError("") {
+		t.Fatal("ValidProviderError")
 	}
 }

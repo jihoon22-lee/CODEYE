@@ -362,12 +362,21 @@ def main() -> None:
     failed_call = provider["calls"][0]
     failed_call.update(outcome="model_unavailable", provider_status=530, provider_error="provider.internal")
     review_validator.validate(provider)
+    review_validator.validate(dict(provider, calls=[dict(failed_call, provider_error="other")]))
+    # One list of provider error types: the record and report schemas, the
+    # API and the worker's record package name the same ones.
+    provider_errors = json_file(ROOT / "schemas/review-record.schema.json")["$defs"]["call"]["properties"]["provider_error"]["enum"]
+    ensure(json_file(ROOT / "schemas/report.schema.json")["$defs"]["reviewCall"]["properties"]["provider_error"]["enum"] == provider_errors, "report provider_error enum differs from the review record's")
+    ensure(yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["OpenCodeSettings"]["properties"]["provider_error"]["enum"] == provider_errors, "OpenCodeSettings provider_error enum differs from the review record's")
+    go_list = re.search(r"var providerErrors = \[\]string\{(.*?)\}", (ROOT / "internal/worker/review/record/stage.go").read_text(encoding="utf-8"), re.S)
+    ensure(go_list is not None and re.findall(r'"([^"]+)"', go_list.group(1)) + ["other"] == provider_errors, "record.providerErrors differs from the schema enum")
     provider["calls"].append(dict(failed_call, attempt=2, request_sha256="", request_bytes=0, opencode_version="", usage=None, provider_failure_earlier=True))
     review_validator.validate(provider)
     for name, change in {
         "review call with provider detail on an accepted call": lambda c: c.update(outcome="accepted"),
         "review call with a provider status out of range": lambda c: c.update(provider_status=1033),
         "review call with a malformed provider error": lambda c: c.update(provider_error="<html>"),
+        "review call with an unlisted provider error": lambda c: c.update(provider_error="provider.network"),
     }.items():
         bad = copy.deepcopy(provider)
         change(bad["calls"][0])
@@ -665,6 +674,7 @@ def main() -> None:
         "report review call with provider detail on an accepted call": lambda d: d["coverage"]["review_calls"][0].update(outcome="accepted"),
         "report review call not sent with a request digest": lambda d: d["coverage"]["review_calls"][-1].update(request_sha256="a" * 64),
         "report review call with a provider status out of range": lambda d: d["coverage"]["review_calls"][0].update(provider_status=99),
+        "report review call with an unlisted provider error": lambda d: d["coverage"]["review_calls"][0].update(provider_error="provider.network"),
     }.items():
         bad = copy.deepcopy(provider)
         change(bad)
