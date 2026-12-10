@@ -88,6 +88,11 @@ type upgradeWorld struct {
 	showFailFrom, shows int
 	// hangupIgnored: the run asked to survive a lost terminal.
 	hangupIgnored bool
+	// backupTime is the created_at of the sets the fake backup writes.
+	backupTime time.Time
+	// stopLeavesAgent: the first codeye stop stops the controller only and
+	// exits 1; the next one stops the rest.
+	stopLeavesAgent bool
 	// unitResult is the main unit's Result.
 	unitResult string
 
@@ -105,7 +110,8 @@ func newUpgradeWorld(t *testing.T, withUnit bool) *upgradeWorld {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	w := &upgradeWorld{t: t, base: base, unitDir: filepath.Join(home, ".config", "systemd", "user"),
 		oldBuild: "0.1.0+old", newBuild: "0.2.0+new", running: "old", pg: true, schema: 24, latest: 24,
-		rows: map[string]int64{"projects": 3, "reports": 7, "runs": 9}, unitActive: "inactive"}
+		rows: map[string]int64{"projects": 3, "reports": 7, "runs": 9}, unitActive: "inactive",
+		backupTime: time.Now().UTC().Truncate(time.Second)}
 	w.oldExe = writeExe(t, filepath.Join(base, "releases", "old"))
 	w.newExe = writeExe(t, filepath.Join(base, "releases", "new"))
 	w.cfg = filepath.Join(base, "config.json")
@@ -115,6 +121,11 @@ func newUpgradeWorld(t *testing.T, withUnit bool) *upgradeWorld {
 	}
 	w.layout = instance.Layout{Root: filepath.Join(base, "state")}
 	if err := w.layout.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	// The local agent has enrolled: its node id is what the in-flight check
+	// asks the database about.
+	if err := writePrivateFile(w.layout.AgentNodeFile(), []byte(`{"node_id":"node-upgrade"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if withUnit {
@@ -244,6 +255,8 @@ func (w *upgradeWorld) procs() upgradeProcs {
 	case "new":
 		p.controller = &instance.Record{Role: instance.RoleController, PID: 21, Executable: w.newExe, Version: w.newBuild}
 		p.agent = &instance.Record{Role: instance.RoleAgent, PID: 22, Executable: w.newExe, Version: w.newBuild}
+	case "oldagent":
+		p.agent = &instance.Record{Role: instance.RoleAgent, PID: 12, Executable: w.oldExe, Version: w.oldBuild}
 	}
 	p.postgres = w.pg
 	return p
@@ -264,12 +277,16 @@ func (w *upgradeWorld) command(exe string, args []string) int {
 			}
 			return 0
 		}
-		writeBackupSet(w.t, out, w.schema)
+		writeBackupSet(w.t, out, w.schema, w.backupTime)
 		return 0
 	case "stop":
 		// codeye stop by hand leaves the operator's stop mark (A135).
 		if err := w.layout.MarkOperatorStop(instance.StoppedByCommand, time.Now()); err != nil {
 			w.t.Fatal(err)
+		}
+		if w.stopLeavesAgent && w.running == "old" {
+			w.running = "oldagent"
+			return 1
 		}
 		if w.stopLeavesRunning {
 			return 1
@@ -359,6 +376,11 @@ func (m *upgradeWorldManager) run(ctx context.Context, verb, unit string) error 
 			w.unitActive, w.unitResult = "failed", "exit-code"
 		}
 	case "start":
+		if w.unitActive == "active" {
+			// Type=oneshot, RemainAfterExit=yes: starting an active unit
+			// runs nothing.
+			return nil
+		}
 		if w.command(exe, []string{"start"}) != 0 {
 			w.unitActive, w.unitResult = "failed", "exit-code"
 			return errors.New("exit 1")
@@ -420,7 +442,7 @@ func (d *upgradeWorldDB) close() {
 
 // writeBackupSet writes a backup set that backup.Verify accepts: an empty
 // dump file and no artifact contents.
-func writeBackupSet(t *testing.T, dir string, migration int) {
+func writeBackupSet(t *testing.T, dir string, migration int, at time.Time) {
 	t.Helper()
 	dump, list := []byte("PGDMP fake"), []byte("[]")
 	for name, data := range map[string][]byte{backup.DumpFile: dump, backup.ArtifactsFile: list} {
@@ -432,7 +454,7 @@ func writeBackupSet(t *testing.T, dir string, migration int) {
 		sum := sha256.Sum256(data)
 		return backup.FileEntry{File: name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
 	}
-	m := backup.Manifest{Format: backup.Format, CreatedAt: time.Date(2026, 12, 10, 1, 2, 3, 0, time.UTC), Consistency: "snapshot", MigrationVersion: migration,
+	m := backup.Manifest{Format: backup.Format, CreatedAt: at, Consistency: "snapshot", MigrationVersion: migration,
 		Database: entry(backup.DumpFile, dump), Artifacts: backup.ArtifactsEntry{List: entry(backup.ArtifactsFile, list)}}
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -1334,7 +1356,7 @@ func TestStatusShowsUnfinishedUpgrade(t *testing.T) {
 		if has := strings.Contains(out.String(), "upgrade WARNING: the upgrade from "+w.oldExe+" to "+w.newExe+" stopped in phase "+phase); has != unfinished {
 			t.Errorf("phase %s text:\n%s", phase, out.String())
 		}
-		if has := strings.Contains(out.String(), "upgrade WARNING: "+w.newExe+" runs, but checks after the switch failed") && strings.Contains(out.String(), "--accept-checks"); has != checks {
+		if has := strings.Contains(out.String(), "upgrade WARNING: "+w.newExe+" runs, but the checks after the switch") && strings.Contains(out.String(), "--accept-checks"); has != checks {
 			t.Errorf("phase %s text:\n%s", phase, out.String())
 		}
 	}
@@ -1378,6 +1400,16 @@ func TestUpgradeFailedStopProtectsThePrevious(t *testing.T) {
 	code, res, _ := w.upgrade()
 	if s := stepOf(res, "rollback"); code != upgradeFailedAfter || s.Result != stepFailed || !strings.Contains(s.Detail, "stop mark remains") || !strings.Contains(s.Detail, "is failed") {
 		t.Errorf("start failed: exit %d %+v", code, s)
+	}
+	// Not "restored": codeye status reports it although the previous
+	// release runs.
+	r := w.record()
+	if r.Phase != phaseRestoreIncomplete || len(r.Problems) == 0 {
+		t.Errorf("record: phase %s problems %v", r.Phase, r.Problems)
+	}
+	up := unfinishedUpgrade(w.layout, map[string]string{instance.RoleController: w.oldExe, instance.RoleAgent: w.oldExe})
+	if up == nil || upgradeIssue(up) != "upgrade_restore_incomplete" || len(up.Problems) == 0 {
+		t.Errorf("status: %+v", up)
 	}
 }
 
@@ -1453,10 +1485,10 @@ func TestUpgradeVerifiesTheBackup(t *testing.T) {
 	}
 	// A good set: the step names its time from the manifest.
 	w = newUpgradeWorld(t, true)
-	if code, res, _ := w.upgrade(); code != upgradeDone || !strings.Contains(stepOf(res, "backup").Detail, "at 2026-12-10T01:02:03Z, verified") {
+	if code, res, _ := w.upgrade(); code != upgradeDone || !strings.Contains(stepOf(res, "backup").Detail, "at "+w.backupTime.Format(time.RFC3339)+", verified") {
 		t.Errorf("good set: exit %d %+v", code, stepOf(res, "backup"))
 	}
-	if r := w.record(); !r.BackupAt.Equal(time.Date(2026, 12, 10, 1, 2, 3, 0, time.UTC)) {
+	if r := w.record(); !r.BackupAt.Equal(w.backupTime) {
 		t.Errorf("record backup_at %v", r.BackupAt)
 	}
 }
@@ -1501,7 +1533,7 @@ func TestUpgradeContinuesAnotherReleasesRecord(t *testing.T) {
 		}
 	}
 	joined := strings.Join(record, "\n")
-	if !strings.Contains(joined, "this release continues it") || !strings.Contains(joined, " ago, phase left_stopped since ") || !strings.Contains(joined, "was made at 2026-12-10T01:02:03Z") {
+	if !strings.Contains(joined, "this release continues it") || !strings.Contains(joined, " ago, phase left_stopped since ") || !strings.Contains(joined, "was made at "+w.backupTime.Format(time.RFC3339)) {
 		t.Errorf("record steps:\n%s", joined)
 	}
 	if r := w.record(); r.Phase != phaseFinished || r.To.Executable != w.newExe || r.Build != w.newBuild {
@@ -1775,5 +1807,199 @@ func TestUpgradeDryRunOverAnotherReleasesRecord(t *testing.T) {
 	}
 	if after := dirState(t, w.base); !mapsEqual(before, after) {
 		t.Error("a dry run changed files")
+	}
+}
+
+// TC-1167: after a codeye stop by hand the oneshot unit stays active
+// (exited); a resumed upgrade stops the unit before it starts this release
+// through it, or the start would do nothing.
+func TestUpgradeResumeStopsAnActiveUnit(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.stopRecoveryRequired = true
+	if code, _, _ := w.upgrade(); code != upgradeFailedAfter || w.record().Phase != phaseLeftStopped {
+		t.Fatal("setup")
+	}
+	// The operator: systemctl --user start, then codeye stop by hand.
+	w.stopRecoveryRequired, w.unitActive, w.unitResult, w.calls = false, "active", "success", nil
+	code, res, _ := w.upgrade()
+	if code != upgradeDone || res.State != serviceRunningNew || w.running != "new" {
+		t.Fatalf("exit %d state %s calls %v %+v", code, res.State, w.calls, res.Steps)
+	}
+	stop, start := slices.Index(w.calls, "systemctl stop "+upgradeUnitName+".service"), slices.Index(w.calls, "systemctl start "+upgradeUnitName+".service")
+	if stop < 0 || start < stop {
+		t.Errorf("calls %v", w.calls)
+	}
+}
+
+// TC-1167: a first stop that left part of the service running and reported
+// a problem, then a second stop that succeeds: no release is started over it
+// (the stop's problem is carried forward), the service stays stopped.
+func TestUpgradeStopProblemsCarryToTheRollback(t *testing.T) {
+	w := newUpgradeWorld(t, false)
+	w.stopLeavesAgent = true
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedAfter || res.State != serviceStopped || w.running != "" || slices.Contains(w.calls, "old start") || slices.Contains(w.calls, "new start") {
+		t.Fatalf("exit %d state %s calls %v %+v", code, res.State, w.calls, res.Steps)
+	}
+	if s := stepOf(res, "rollback"); !strings.Contains(s.Detail, "no release was started") || !strings.Contains(s.Detail, "old") {
+		t.Errorf("rollback: %+v", s)
+	}
+	if r := w.record(); r.Phase != phaseLeftStopped {
+		t.Errorf("phase %s", r.Phase)
+	}
+	if next := strings.Join(res.Next, "\n"); !strings.Contains(next, "run recover --id RUN_ID --confirm-cleanup") {
+		t.Errorf("next: %s", next)
+	}
+}
+
+// TC-1168: a resumed upgrade with the service stopped repeats the checks
+// that change nothing (reports, work left of this node) before it touches the
+// service, and makes a fresh backup when the record's one is older than the
+// bound or the service may have run since the record; on a migrated schema
+// it keeps the record's backup.
+func TestUpgradeResumeRepeatsTheChecks(t *testing.T) {
+	stopped := func(t *testing.T) *upgradeWorld {
+		w := newUpgradeWorld(t, false)
+		w.stopRecoveryRequired = true
+		if code, _, _ := w.upgrade(); code != upgradeFailedAfter || w.record().Phase != phaseLeftStopped {
+			t.Fatal("setup")
+		}
+		w.stopRecoveryRequired, w.calls = false, nil
+		return w
+	}
+	w := stopped(t)
+	w.reportsFail = true
+	if code, res, _ := w.upgrade(); code != upgradeFailedBefore || len(w.calls) != 0 || stepOf(res, "reports").Result != stepFailed {
+		t.Errorf("reports: exit %d calls %v %+v", code, w.calls, res.Steps)
+	}
+	w.reportsFail = false
+	w.inFlight = []attemptReport{{ID: "a1", RunID: "r1", Status: "recovery_required"}}
+	if code, res, _ := w.upgrade(); code != upgradeFailedBefore || len(w.calls) != 0 || !strings.Contains(stepOf(res, "in_flight").Detail, "r1 recovery_required") {
+		t.Errorf("in flight: exit %d calls %v %+v", code, w.calls, res.Steps)
+	}
+	if w.record().Phase != phaseLeftStopped {
+		t.Error("a failed check changed the record")
+	}
+	w.inFlight = nil
+	// A fresh record: no new backup.
+	if code, res, _ := w.upgrade(); code != upgradeDone || slices.Contains(w.calls, "old backup") {
+		t.Errorf("fresh: exit %d calls %v %+v", code, w.calls, stepOf(res, "backup"))
+	}
+	// An old backup: made again before the switch.
+	w = stopped(t)
+	rec := w.record()
+	old := rec.Backup
+	rec.BackupAt = time.Now().Add(-7 * time.Hour)
+	raw, _ := json.Marshal(rec)
+	if err := w.layout.WriteRunFile(upgradeRecordFile, raw); err != nil {
+		t.Fatal(err)
+	}
+	code, res, _ := w.upgrade()
+	if code != upgradeDone || !slices.Equal(w.calls[:1], []string{"old backup"}) || res.Backup.Set == old || !strings.Contains(stepOf(res, "backup").Detail, "a fresh backup because the backup is 7h0m0s old") {
+		t.Errorf("old backup: exit %d calls %v %+v", code, w.calls, stepOf(res, "backup"))
+	}
+	if r := w.record(); r.Backup == old || r.Backup != res.Backup.Set {
+		t.Errorf("record backup %s", r.Backup)
+	}
+	// The previous release ran since (its start removed the stop mark).
+	w = stopped(t)
+	if err := w.layout.ClearOperatorStop(); err != nil {
+		t.Fatal(err)
+	}
+	if code, res, _ := w.upgrade(); code != upgradeDone || !strings.Contains(stepOf(res, "backup").Detail, "the service may have run since") {
+		t.Errorf("ran since: exit %d %+v", code, stepOf(res, "backup"))
+	}
+	// A migrated schema keeps the record's backup.
+	w = newUpgradeWorld(t, true)
+	w.schema = 23
+	w.newStartMigrates, w.newStartFails = true, true
+	if code, _, _ := w.upgrade(); code != upgradeFailedAfter {
+		t.Fatal("setup")
+	}
+	w.newStartFails, w.calls = false, nil
+	_ = w.layout.ClearOperatorStop()
+	if code, res, _ := w.upgrade(); code != upgradeDone || slices.Contains(w.calls, "old backup") || slices.Contains(w.calls, "new backup") || stepOf(res, "backup").Result != stepSkipped {
+		t.Errorf("migrated: exit %d calls %v %+v", code, w.calls, stepOf(res, "backup"))
+	}
+}
+
+// TC-1168: taking over another release's record takes the watch lock before
+// it starts the managed PostgreSQL for the checks.
+func TestUpgradeTakeoverLocksFirst(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.schema = 23
+	w.newStartMigrates, w.newStartFails = true, true
+	if code, _, _ := w.upgrade(); code != upgradeFailedAfter {
+		t.Fatal("setup")
+	}
+	w.newExe = writeExe(t, filepath.Join(w.base, "releases", "next"))
+	w.newBuild = "0.3.0+next"
+	release, err := w.layout.WatchLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	w.calls, w.dbStarts = nil, 0
+	if code, res, _ := w.upgrade(); code == upgradeDone || w.dbStarts != 0 || len(w.calls) != 0 || stepOf(res, "watch_lock").Result != stepFailed {
+		t.Errorf("exit %d starts %d calls %v %+v", code, w.dbStarts, w.calls, res.Steps)
+	}
+}
+
+// TC-1169: without the agent's node id the in-flight check is not made and
+// says why; the upgrade goes on.
+func TestUpgradeInFlightWithoutANodeID(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	if err := os.Remove(w.layout.AgentNodeFile()); err != nil {
+		t.Fatal(err)
+	}
+	code, res, _ := w.upgrade()
+	if s := stepOf(res, "in_flight"); code != upgradeDone || s.Result != stepNotChecked || !strings.Contains(s.Detail, "no node id") {
+		t.Errorf("exit %d %+v", code, s)
+	}
+}
+
+// TC-1161: the failed checks are stored and named; a failed schema (or
+// reports) check cannot be accepted.
+func TestUpgradeAcceptChecksRefusesTheSchema(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.latest = 25 // the start does not migrate: the schema stays outdated
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedAfter || stepOf(res, "schema").Result != stepFailed {
+		t.Fatalf("exit %d %+v", code, res.Steps)
+	}
+	if r := w.record(); r.Phase != phaseChecksFailed || !slices.Equal(r.FailedChecks, []string{"schema"}) {
+		t.Errorf("record %s %v", r.Phase, r.FailedChecks)
+	}
+	if next := strings.Join(res.Next, "\n"); strings.Contains(next, "--accept-checks") || !strings.Contains(next, "schema cannot be accepted") {
+		t.Errorf("next: %s", next)
+	}
+	code, res, _ = w.upgrade("--accept-checks")
+	if s := stepOf(res, "record"); code != upgradeFailedBefore || !strings.Contains(s.Detail, "cannot be accepted") || w.record().Phase != phaseChecksFailed {
+		t.Errorf("accept: exit %d %+v", code, s)
+	}
+}
+
+// TC-1166: an upgrade record whose previous release runs in full again is
+// shown as information, without an issue; the other phases keep theirs.
+func TestStatusUpgradeIssueWhenThePreviousRuns(t *testing.T) {
+	w := newUpgradeWorld(t, false)
+	for _, phase := range []string{phaseLeftStopped, phaseChecksFailed, phaseRestoreIncomplete} {
+		rec := upgradeRecord{SchemaVersion: "0.1", Phase: phase, From: upgradeRelease{Executable: w.oldExe}, To: upgradeRelease{Executable: w.newExe}, FailedChecks: []string{"rows"}}
+		raw, _ := json.Marshal(rec)
+		if err := w.layout.WriteRunFile(upgradeRecordFile, raw); err != nil {
+			t.Fatal(err)
+		}
+		prev := map[string]string{instance.RoleController: w.oldExe, instance.RoleAgent: w.oldExe}
+		up := unfinishedUpgrade(w.layout, prev)
+		want := ""
+		if phase == phaseRestoreIncomplete {
+			want = "upgrade_restore_incomplete"
+		}
+		if up == nil || upgradeIssue(up) != want {
+			t.Errorf("%s with the previous release running: %+v", phase, up)
+		}
+		if up := unfinishedUpgrade(w.layout, map[string]string{}); up == nil || upgradeIssue(up) == "" || up.PreviousRuns {
+			t.Errorf("%s with nothing running: %+v", phase, up)
+		}
 	}
 }

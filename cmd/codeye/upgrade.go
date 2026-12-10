@@ -74,6 +74,9 @@ const (
 	// phaseChecksFailed: this release runs, a check after the switch failed;
 	// the operator decides (run again to repeat the checks, or accept them).
 	phaseChecksFailed = "checks_failed"
+	// phaseRestoreIncomplete: the previous release runs, but bringing it
+	// back under its unit and the service watch did not hold.
+	phaseRestoreIncomplete = "restore_incomplete"
 )
 
 // Final states of the service.
@@ -179,6 +182,12 @@ type upgradeRecord struct {
 	WatchTimerBefore string           `json:"watch_timer_before,omitempty"`
 	SchemaBefore     int              `json:"schema_before"`
 	RowsBefore       map[string]int64 `json:"rows_before"`
+	// FailedChecks are the checks after the switch that failed
+	// (checks_failed).
+	FailedChecks []string `json:"failed_checks,omitempty"`
+	// Problems is what is still wrong when the upgrade ended without the
+	// state it wanted (restore_incomplete).
+	Problems []string `json:"problems,omitempty"`
 }
 
 // upgradeProcs is what runs of the service.
@@ -330,6 +339,10 @@ type upgrader struct {
 	timerBefore string
 	// recordFailed: a write of the record failed after the switch began.
 	recordFailed bool
+	// stopProblems are what the stops of this run reported although they
+	// may have stopped everything (A137: a stop problem leaves the service
+	// stopped).
+	stopProblems []string
 }
 
 func runUpgrade(ctx context.Context, d upgradeDeps, o upgradeOptions, out, stderr io.Writer) int {
@@ -587,6 +600,9 @@ func (u *upgrader) accept(procs upgradeProcs) {
 	case !procs.runsBuild(u.res.To.Executable, u.build):
 		u.failBefore("service", "this release does not run; run "+u.res.To.Executable+" upgrade to continue instead")
 		return
+	case len(unacceptable(rec.FailedChecks)) > 0:
+		u.failBefore("record", fmt.Sprintf("the failed checks %s cannot be accepted (%s: the schema and the stored reports are not for an operator to wave through); fix the cause or restore the backup, then run %s upgrade again", strings.Join(rec.FailedChecks, ", "), strings.Join(unacceptable(rec.FailedChecks), ", "), u.res.To.Executable))
+		return
 	}
 	u.rec = rec
 	u.res.From = rec.From
@@ -596,9 +612,24 @@ func (u *upgrader) accept(procs upgradeProcs) {
 		u.failBefore("record", "cannot write the upgrade record: "+err.Error())
 		return
 	}
-	u.step("record", stepPassed, fmt.Sprintf("the operator accepted the checks that failed at %s; the upgrade to %s is finished", rec.UpdatedAt.Format(time.RFC3339), u.res.To.Version))
+	u.step("record", stepPassed, fmt.Sprintf("the operator accepted the checks that failed at %s (%s); the upgrade to %s is finished", rec.UpdatedAt.Format(time.RFC3339), orNone(strings.Join(rec.FailedChecks, ", ")), u.res.To.Version))
 	u.res.State = serviceRunningNew
 	u.res.Outcome = outcomeUpgraded
+}
+
+// unacceptable lists the failed checks --accept-checks refuses: a schema
+// that is not current, stored reports this release does not open, and a
+// record that could not be written (its state is unknown). The others (rows,
+// the address, the PostgreSQL programs, the previous release's directory, the
+// watch timer, the processes) are for the operator to judge.
+func unacceptable(failed []string) []string {
+	var out []string
+	for _, f := range failed {
+		if f == "schema" || f == "reports_after" || f == "record" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func (u *upgrader) readRecord() *upgradeRecord {
@@ -678,8 +709,14 @@ func (u *upgrader) preChecks(ctx context.Context, newExe string) upgradeDB {
 			}
 			u.step("database", stepPassed, fmt.Sprintf("schema %d, this release %d (%s)", st.Applied, st.Latest, what))
 		}
-		node, _ := u.layout.AgentNodeID()
-		if a, err := db.inFlight(ctx, node); err != nil {
+		node, nodeErr := u.layout.AgentNodeID()
+		if node == "" {
+			reason := "this installation's agent has no node id yet"
+			if nodeErr != nil {
+				reason = "the agent's node id cannot be read: " + nodeErr.Error()
+			}
+			u.step("in_flight", stepNotChecked, reason+"; the work in flight was not checked")
+		} else if a, err := db.inFlight(ctx, node); err != nil {
 			fail("in_flight", "cannot read the work in flight: "+err.Error())
 		} else if len(a) > 0 {
 			ids := []string{}
@@ -890,24 +927,26 @@ func (u *upgrader) resume(ctx context.Context) {
 		}
 	}
 	age := u.d.now().Sub(r.StartedAt).Round(time.Second)
-	u.step("record", stepPassed, fmt.Sprintf("continuing the upgrade from %s started at %s (%s ago, phase %s since %s); the backup %s was made at %s; the checks and the backup are not repeated",
+	u.step("record", stepPassed, fmt.Sprintf("continuing the upgrade from %s started at %s (%s ago, phase %s since %s); the backup %s was made at %s",
 		r.From.Version, r.StartedAt.Format(time.RFC3339), age, r.Phase, r.UpdatedAt.Format(time.RFC3339), r.Backup, r.BackupAt.Format(time.RFC3339)))
 	if !u.o.dryRun {
 		if f, err := openAppend(u.logFile(r.Dir, "upgrade")); err == nil {
 			u.log = f
 		}
 	}
-	if u.adopted && u.o.dryRun {
-		// A dry run starts no server: the schema is read by the real run.
-		u.step("database", stepNotChecked, "a dry run does not start the managed PostgreSQL to read the schema; the upgrade reads it before it changes anything")
-	} else if u.adopted && !u.schemaNotNewer(ctx) {
-		return
-	}
+	stopped := !u.d.inspect(ctx, u.cfg, u.layout).anyRunning()
 	if u.o.dryRun {
+		if stopped {
+			// A dry run starts no server: the real run reads the database
+			// before it changes anything.
+			u.step("database", stepNotChecked, "a dry run does not start the managed PostgreSQL to read the schema, the work in flight and the reports; the upgrade reads them before it changes anything")
+		}
 		u.res.Outcome = outcomePlanned
 		u.next("continue: stop what does not run this release, start this release, then check")
 		return
 	}
+	// The lock first: the checks below may start the managed PostgreSQL,
+	// which a service watch must not take for the service coming back.
 	release, err := u.watchLock(ctx)
 	if err != nil {
 		u.step("watch_lock", stepFailed, err.Error())
@@ -916,22 +955,42 @@ func (u *upgrader) resume(ctx context.Context) {
 		return
 	}
 	u.release = release
+	if stopped && !u.resumeChecks(ctx) {
+		return
+	}
 	u.switchOver(ctx)
 }
 
-// schemaNotNewer checks, for an adopted record, that this release reads the
-// schema another release may have migrated (the managed PostgreSQL is started
-// for the read and stopped again). Nothing is changed when it fails.
-func (u *upgrader) schemaNotNewer(ctx context.Context) bool {
+// upgradeBackupMaxAge bounds the age of the record's backup a resumed
+// upgrade starts this release over: an older one is made again first.
+const upgradeBackupMaxAge = 6 * time.Hour
+
+// resumeChecks repeats, with the service stopped, the checks that change
+// nothing (the managed PostgreSQL is started for the reads and stopped
+// again), and makes a fresh backup when the record's one may be stale: it is
+// older than upgradeBackupMaxAge, or the service may have run since the
+// record was written (no operator stop mark, or one set after it). Nothing
+// of the service is changed when a check fails.
+func (u *upgrader) resumeChecks(ctx context.Context) bool {
+	r := u.rec
+	switch n, err := verifySums(filepath.Dir(u.res.To.Executable)); {
+	case errors.Is(err, os.ErrNotExist):
+		u.step("checksums", stepNotChecked, "no SHA256SUMS beside "+u.res.To.Executable)
+	case err != nil:
+		u.failBefore("checksums", err.Error())
+		return false
+	default:
+		u.step("checksums", stepPassed, fmt.Sprintf("%d files match SHA256SUMS", n))
+	}
 	dctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
 	db, err := u.d.openDB(dctx, u.cfg, u.layout, true)
+	cancel()
 	if err != nil {
 		u.failBefore("database", "cannot read the schema: "+err.Error())
 		return false
 	}
 	defer db.close()
-	st, err := db.schema(dctx)
+	st, err := db.schema(ctx)
 	switch {
 	case err != nil:
 		u.failBefore("database", "cannot read the schema: "+err.Error())
@@ -942,6 +1001,84 @@ func (u *upgrader) schemaNotNewer(ctx context.Context) bool {
 	}
 	u.res.Schema.Latest = st.Latest
 	u.step("database", stepPassed, fmt.Sprintf("schema %d, this release %d", st.Applied, st.Latest))
+	switch node, nodeErr := u.layout.AgentNodeID(); {
+	case node == "":
+		reason := "this installation's agent has no node id yet"
+		if nodeErr != nil {
+			reason = "the agent's node id cannot be read: " + nodeErr.Error()
+		}
+		u.step("in_flight", stepNotChecked, reason+"; the work in flight was not checked")
+	default:
+		a, err := db.inFlight(ctx, node)
+		if err != nil {
+			u.failBefore("in_flight", "cannot read the work in flight: "+err.Error())
+			return false
+		}
+		if len(a) > 0 {
+			ids := []string{}
+			for _, x := range a {
+				ids = append(ids, x.RunID+" "+x.Status)
+			}
+			u.failBefore("in_flight", fmt.Sprintf("%d attempt(s) of this node are not finished (runs %s); for a recovery_required run check on its node that no process of it is left, then codeye run recover --id RUN_ID --confirm-cleanup --config %s, and run the upgrade again", len(a), strings.Join(ids, ", "), u.res.Config))
+			return false
+		}
+		u.step("in_flight", stepPassed, "no work in flight")
+	}
+	if res, code := db.verifyReports(ctx); code != verifyAllOpened {
+		u.failBefore("reports", fmt.Sprintf("this release does not open every stored report (%s: %d opened, %d failed); see codeye report verify --config %s", res.Outcome, res.Opened, res.Failed, u.res.Config))
+		return false
+	} else {
+		u.step("reports", stepPassed, fmt.Sprintf("this release opens all %d stored report revisions", res.Opened))
+	}
+	// A fresh backup when the record's one may be stale. On a migrated
+	// schema the previous release cannot have run (it refuses the schema),
+	// and the record's backup stays the way back to it.
+	var why []string
+	if age := u.d.now().Sub(r.BackupAt); age > upgradeBackupMaxAge {
+		why = append(why, fmt.Sprintf("the backup is %s old (more than %s)", age.Round(time.Minute), upgradeBackupMaxAge))
+	}
+	if log, err := u.layout.ReadServiceRecovery(); err != nil || log.OperatorStop == nil || log.OperatorStop.At.After(r.UpdatedAt) {
+		why = append(why, "the service may have run since the record was written (no operator stop mark from before it)")
+	}
+	if len(why) == 0 || st.Applied != r.SchemaBefore {
+		if len(why) > 0 {
+			u.step("backup", stepSkipped, strings.Join(why, "; ")+", but the schema was migrated (applied "+strconv.Itoa(st.Applied)+", before "+strconv.Itoa(r.SchemaBefore)+"): the previous release cannot have run on it, and the backup "+r.Backup+" stays the way back")
+		}
+		return true
+	}
+	with, made := u.res.From.Executable, "previous"
+	if !u.res.From.Exists {
+		with, made = u.res.To.Executable, "this"
+	}
+	set := filepath.Join(r.Dir, "backup-"+u.d.now().UTC().Format("20060102T150405Z"))
+	bctx, bcancel := context.WithTimeout(ctx, 2*time.Hour)
+	code, err := u.d.codeye(bctx, with, u.childEnv(), u.logFile(r.Dir, "backup-again"), "backup", "--config", u.res.Config, "--output", set, "--format", "json")
+	bcancel()
+	if err != nil || code != 0 {
+		u.failBefore("backup", fmt.Sprintf("a fresh backup (%s) failed: %s backup exit %d%s; see %s", strings.Join(why, "; "), with, code, errText(err), u.logFile(r.Dir, "backup-again")))
+		return false
+	}
+	verified, err := backup.Verify(set)
+	if err != nil {
+		u.failBefore("backup", fmt.Sprintf("a fresh backup (%s): %s backup exited 0 but the set %s does not verify: %v", strings.Join(why, "; "), with, set, err))
+		return false
+	}
+	rows, err := db.rows(ctx)
+	if err != nil {
+		u.failBefore("counts", "cannot count the rows: "+err.Error())
+		return false
+	}
+	r.Backup, r.BackupWith, r.BackupAt, r.RowsBefore = set, made, verified.Manifest.CreatedAt, rows
+	if err := u.writeRecord(r.Phase); err != nil {
+		u.failBefore("record", "cannot write the upgrade record: "+err.Error())
+		return false
+	}
+	u.res.Backup = &upgradeBackupView{Dir: r.Dir, Set: set, MadeWith: made}
+	u.res.Rows = u.res.Rows[:0]
+	for _, t := range sortedTables(rows) {
+		u.res.Rows = append(u.res.Rows, upgradeRowCount{Table: t, Before: rows[t]})
+	}
+	u.step("backup", stepDone, fmt.Sprintf("a fresh backup because %s: set %s made with %s at %s, verified; the rows were counted again", strings.Join(why, "; "), set, with, verified.Manifest.CreatedAt.Format(time.RFC3339)))
 	return true
 }
 
@@ -984,7 +1121,9 @@ func (u *upgrader) switchOver(ctx context.Context) {
 			u.failBefore("record", "cannot write the upgrade record before the switch: "+err.Error()+"; nothing was changed")
 			return
 		}
-		if procs.anyRunning() && !u.stopService(ctx, procs, unitBefore) {
+		// A oneshot unit stays active (exited) after a codeye stop by hand:
+		// it is stopped too, or the later start would do nothing.
+		if (procs.anyRunning() || (u.rec.Unit != "" && busyUnit(unitBefore.Active))) && !u.stopService(ctx, procs, unitBefore) {
 			return
 		}
 		if u.rec.Unit != "" && !u.writeUnits(ctx) {
@@ -1051,6 +1190,7 @@ func (u *upgrader) stopService(ctx context.Context, procs upgradeProcs, unitBefo
 		}
 		procs = u.d.inspect(ctx, u.cfg, u.layout)
 	}
+	u.stopProblems = append(u.stopProblems, problems...)
 	if procs.anyRunning() {
 		u.step("stop", stepFailed, "the service did not stop: "+strings.Join(append(append(notes, problems...), "still running: "+procsText(procs)), "; "))
 		u.res.Outcome = outcomeFailedAfter
@@ -1068,23 +1208,29 @@ func (u *upgrader) stopService(ctx context.Context, procs upgradeProcs, unitBefo
 		u.step("stop", stepFailed, "the previous release stopped, but: "+strings.Join(problems, "; ")+"; this release was not started")
 		u.res.Outcome = outcomeFailedAfter
 		u.res.State = serviceStopped
-		where := u.logFile(u.rec.Dir, "stop")
-		if u.rec.Unit != "" {
-			where = "journalctl --user -u " + u.o.name + " (the unit's codeye stop) and " + where
-		}
-		// The previous executable knows the schema as it is; this one might
-		// migrate it when it opens the database.
-		recoverWith := u.res.From.Executable
-		if !u.res.From.Exists {
-			recoverWith = u.res.To.Executable
-		}
-		u.next("the stop's output (%s) lists each attempt and its run; for a run left recovery_required, check on its node that no process of it is left, then %s run recover --id RUN_ID --confirm-cleanup --config %s (it starts the stopped database for the command)", where, recoverWith, u.res.Config)
-		u.next("then run %s upgrade again to start this release, or start the previous one: %s", u.res.To.Executable, u.startPreviousCommand())
+		u.recoveryNext("stop")
 		u.recordPhase(phaseLeftStopped)
 		return false
 	}
 	u.step("stop", stepDone, strings.Join(notes, "; "))
 	return true
+}
+
+// recoveryNext names what to do after a stop that stopped everything but
+// reported a problem; log is the name of the upgrade's stop log.
+func (u *upgrader) recoveryNext(log string) {
+	where := u.logFile(u.rec.Dir, log)
+	if u.rec.Unit != "" {
+		where = "journalctl --user -u " + u.o.name + " (the unit's codeye stop) and " + where
+	}
+	// The previous executable knows the schema as it is; this one might
+	// migrate it when it opens the database.
+	recoverWith := u.res.From.Executable
+	if !u.res.From.Exists {
+		recoverWith = u.res.To.Executable
+	}
+	u.next("the stop's output (%s) lists each attempt and its run; for a run left recovery_required, check on its node that no process of it is left, then %s run recover --id RUN_ID --confirm-cleanup --config %s (it starts the stopped database for the command)", where, recoverWith, u.res.Config)
+	u.next("then run %s upgrade again to start this release, or start the previous one: %s", u.res.To.Executable, u.startPreviousCommand())
 }
 
 // busyUnit: the unit is (or is going) up; a start would not run ExecStart.
@@ -1160,12 +1306,17 @@ func (u *upgrader) protectPrevious(ctx context.Context, why string) {
 		}
 	}
 	u.res.State = u.currentState(ctx)
-	u.recordPhase(phaseRestored)
 	if len(missing) > 0 {
+		// codeye status reports this phase until an upgrade or the operator
+		// sets it right.
+		u.rec.Problems = missing
+		u.recordPhase(phaseRestoreIncomplete)
 		u.step("rollback", stepFailed, why+"; "+strings.Join(append(notes, missing...), "; "))
 		u.next("%s", strings.Join(missing, "; "))
 		return
 	}
+	u.rec.Problems = nil
+	u.recordPhase(phaseRestored)
 	u.step("rollback", stepDone, why+"; the previous release keeps running and is looked after again: "+strings.Join(notes, "; "))
 	u.next("check codeye status --config %s (work in flight keeps the agent from stopping) and run the upgrade again; nothing was switched", u.res.Config)
 }
@@ -1283,8 +1434,12 @@ func (u *upgrader) rollback(ctx context.Context, started bool, why string) {
 		stopWith = u.res.From.Executable
 	}
 	sctx, cancel := context.WithTimeout(ctx, u.stopBudget()+time.Minute)
-	stopCode, stopErr := u.d.codeye(sctx, stopWith, u.childEnv(), u.logFile(u.rec.Dir, "stop-after-failure"), "stop", "--config", u.res.Config)
+	stopLog := u.logFile(u.rec.Dir, "stop-after-failure")
+	stopCode, stopErr := u.d.codeye(sctx, stopWith, u.childEnv(), stopLog, "stop", "--config", u.res.Config)
 	cancel()
+	if stopCode != 0 || stopErr != nil {
+		u.stopProblems = append(u.stopProblems, fmt.Sprintf("%s stop exited %d (outcome %s; see %s)", stopWith, stopCode, orUnknown(stopOutcome(stopLog)), stopLog))
+	}
 	procs := u.d.inspect(ctx, u.cfg, u.layout)
 	restore := fmt.Sprintf("to go back to %s with the data of the backup: %s restore --config <a configuration with a new, empty state_dir> --from %s, then start %s with that configuration (the upgrade never rolls data back by itself)",
 		u.res.From.Version, u.res.From.Executable, u.backupSet(), u.res.From.Executable)
@@ -1314,6 +1469,25 @@ func (u *upgrader) rollback(ctx context.Context, started bool, why string) {
 			u.next("or try the previous release first: %s (it refuses with \"database schema is newer\" when the schema was migrated); if it refuses, restore the backup", u.startPreviousCommand())
 		}
 		u.next("%s", restore)
+		u.recordPhase(phaseLeftStopped)
+	case len(u.stopProblems) > 0:
+		// A stop reported a problem (work cancelled without a confirmed
+		// cleanup, for example): no release is started over it.
+		notes := []string{}
+		if u.rec.Unit != "" && !started {
+			put, err := u.putBackUnits(ctx)
+			if err != nil {
+				put = append(put, err.Error())
+			}
+			notes = append(notes, put...)
+		}
+		detail := fmt.Sprintf("%s; everything stopped, but: %s; no release was started", why, strings.Join(u.stopProblems, "; "))
+		if len(notes) > 0 {
+			detail += " (" + strings.Join(notes, "; ") + ")"
+		}
+		u.step("rollback", stepDone, detail)
+		u.res.State = serviceStopped
+		u.recoveryNext("stop-after-failure")
 		u.recordPhase(phaseLeftStopped)
 	default:
 		u.startPrevious(ctx, why)
@@ -1455,7 +1629,15 @@ func (u *upgrader) verifyAfter(ctx context.Context) {
 	newExe, newDir, oldDir := u.res.To.Executable, filepath.Dir(u.res.To.Executable), u.res.OldReleaseDir
 	u.res.State = serviceRunningNew
 	failed := u.recordFailed
-	fail := func(name, detail string) { u.step(name, stepFailed, detail); failed = true }
+	var failedNames []string
+	if u.recordFailed {
+		failedNames = append(failedNames, "record")
+	}
+	fail := func(name, detail string) {
+		u.step(name, stepFailed, detail)
+		failed = true
+		failedNames = append(failedNames, name)
+	}
 	procs := u.d.inspect(ctx, u.cfg, u.layout)
 	if procs.runsBuild(newExe, u.build) && procs.postgres {
 		u.step("processes", stepPassed, fmt.Sprintf("controller pid %d and agent pid %d run %s, PostgreSQL runs", procs.controller.PID, procs.agent.PID, u.build))
@@ -1580,15 +1762,21 @@ func (u *upgrader) verifyAfter(ctx context.Context) {
 	}
 	u.next("roll back (data as of the backup): stop the service, then %s restore --config <a configuration with a new, empty state_dir> --from %s and start %s with it; the upgrade never rolls data back by itself", u.res.From.Executable, u.backupSet(), u.res.From.Executable)
 	phase := phaseFinished
+	u.rec.FailedChecks = nil
 	if failed {
 		phase = phaseChecksFailed
+		u.rec.FailedChecks = failedNames
 	}
 	if err := u.writeRecord(phase); err != nil {
 		fail("record", "cannot write the upgrade record: "+err.Error()+"; codeye status may report the upgrade as unfinished")
 	}
 	if failed {
 		u.res.Outcome = outcomeFailedAfter
-		u.next("this release runs, but a check after the switch failed; see the failed steps. Run %s upgrade again to repeat the checks, or, once you judged them, %s upgrade --accept-checks", newExe, newExe)
+		if blocked := unacceptable(failedNames); len(blocked) > 0 {
+			u.next("this release runs, but checks after the switch failed (%s); %s cannot be accepted: fix the cause (or restore the backup) and run %s upgrade again to repeat the checks", strings.Join(failedNames, ", "), strings.Join(blocked, ", "), newExe)
+		} else {
+			u.next("this release runs, but checks after the switch failed (%s); see the failed steps. Run %s upgrade again to repeat the checks, or, once you judged them, %s upgrade --accept-checks", strings.Join(failedNames, ", "), newExe, newExe)
+		}
 		return
 	}
 	u.res.Outcome = outcomeUpgraded
