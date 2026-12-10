@@ -527,6 +527,9 @@ func systemctlCapture(ctx context.Context, out io.Writer, timeout time.Duration,
 	}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"--user"}, args...)...)
 	cmd.Env = userManagerEnv()
+	// An interrupt at the terminal goes to the codeye command, not to
+	// systemctl: a start or stop job the command asked for is waited for.
+	ownProcessGroup(cmd)
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError

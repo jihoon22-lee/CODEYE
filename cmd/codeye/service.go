@@ -326,27 +326,36 @@ func serviceUnitTexts(exe, config, path, name string, stop time.Duration) map[st
 // start the watch timer. Nothing is written unless every file is codeye's or
 // absent. reached is false when a systemctl call failed.
 func installServiceUnits(dir, exe, config, path, name string, stop time.Duration, out io.Writer, sysctl func(args ...string) bool) (bool, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, errors.New("cannot create " + dir)
-	}
-	files := serviceUnitFiles(name)
-	for _, f := range files {
-		p := filepath.Join(dir, f)
-		if existing, err := os.ReadFile(p); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
-			return false, errors.New(p + " exists and was not written by codeye; not replaced")
-		}
-	}
-	texts := serviceUnitTexts(exe, config, path, name, stop)
-	for _, f := range files {
-		if err := writeUnitFile(filepath.Join(dir, f), []byte(texts[f])); err != nil {
-			return false, err
-		}
-		fmt.Fprintln(out, "wrote", filepath.Join(dir, f))
+	if err := writeServiceUnitFiles(dir, exe, config, path, name, stop, out); err != nil {
+		return false, err
 	}
 	// The main unit is enabled, not started (a service already run by
 	// codeye up must not be started a second time); the watch timer starts
 	// now and does nothing while the unit is not started.
 	return sysctl("daemon-reload") && sysctl("enable", name+".service") && sysctl("enable", "--now", name+"-watch.timer"), nil
+}
+
+// writeServiceUnitFiles writes the three files only (codeye upgrade keeps the
+// units' enabled state as the operator left it).
+func writeServiceUnitFiles(dir, exe, config, path, name string, stop time.Duration, out io.Writer) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return errors.New("cannot create " + dir)
+	}
+	files := serviceUnitFiles(name)
+	for _, f := range files {
+		p := filepath.Join(dir, f)
+		if existing, err := os.ReadFile(p); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
+			return errors.New(p + " exists and was not written by codeye; not replaced")
+		}
+	}
+	texts := serviceUnitTexts(exe, config, path, name, stop)
+	for _, f := range files {
+		if err := writeUnitFile(filepath.Join(dir, f), []byte(texts[f])); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "wrote", filepath.Join(dir, f))
+	}
+	return nil
 }
 
 // writeUnitFile replaces path with data (0644, through a rename).

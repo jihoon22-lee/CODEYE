@@ -8,15 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/backup"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
@@ -57,6 +61,24 @@ type upgradeWorld struct {
 	systemctlFails string
 	// during runs inside the fake user manager's start and stop.
 	during func(verb string)
+	// backupInvalid: codeye backup exits 0 but leaves a set that does not
+	// verify.
+	backupInvalid bool
+	// stopRecoveryRequired: codeye stop stops everything but exits 1 with
+	// the outcome recovery_required.
+	stopRecoveryRequired bool
+	// unitSticky: this many systemctl stops of the main unit leave it active.
+	unitSticky int
+	// cancel and cancelOn: the call ("old backup", "systemctl stop
+	// NAME.service", ...) during which the interrupt arrives.
+	cancel   func()
+	cancelOn string
+	// underArgs are the directories the after-check looked in.
+	underArgs [][2]string
+	// dbFails: the database cannot be opened.
+	dbFails bool
+	// unitResult is the main unit's Result.
+	unitResult string
 
 	calls []string
 	envs  [][]string
@@ -122,8 +144,12 @@ func (w *upgradeWorld) deps() upgradeDeps {
 		build:   func() string { return w.newBuild },
 		unitDir: func() (string, error) { return w.unitDir, nil },
 		manager: (*upgradeWorldManager)(w),
-		systemctl: func(_ context.Context, args ...string) error {
+		systemctl: func(ctx context.Context, args ...string) error {
 			w.calls = append(w.calls, "systemctl "+strings.Join(args, " "))
+			if ctx.Err() != nil {
+				// systemctl is killed with the context.
+				return ctx.Err()
+			}
 			switch strings.Join(args, " ") {
 			case "enable --now " + upgradeUnitName + "-watch.timer":
 				w.timerActive = true
@@ -135,20 +161,35 @@ func (w *upgradeWorld) deps() upgradeDeps {
 			}
 			return nil
 		},
-		codeye: func(_ context.Context, exe string, env []string, log string, args ...string) (int, error) {
-			w.calls = append(w.calls, w.which(exe)+" "+args[0])
+		codeye: func(ctx context.Context, exe string, env []string, log string, args ...string) (int, error) {
+			call := w.which(exe) + " " + args[0]
+			w.calls = append(w.calls, call)
 			w.envs = append(w.envs, env)
-			return w.command(exe, args), nil
+			if ctx.Err() != nil {
+				// The child is killed with the context before it acts.
+				return -1, ctx.Err()
+			}
+			w.interrupt(call)
+			code := w.command(exe, args)
+			if args[0] == "stop" && w.stopRecoveryRequired && log != "" {
+				_ = os.MkdirAll(filepath.Dir(log), 0o700)
+				_ = os.WriteFile(log, []byte("stopping\noutcome: recovery_required\n"), 0o600)
+			}
+			return code, nil
 		},
 		inspect: func(context.Context, *instance.Config, instance.Layout) upgradeProcs { return w.procs() },
 		openDB: func(_ context.Context, _ *instance.Config, _ instance.Layout, start bool) (upgradeDB, error) {
+			if w.dbFails {
+				return nil, errors.New("connection refused")
+			}
 			if !w.pg && !start {
 				return nil, errors.New("the managed PostgreSQL is not running")
 			}
 			return &upgradeWorldDB{w: w, started: !w.pg}, nil
 		},
 		ready: func(string) bool { return w.running == "new" },
-		under: func(string) []string {
+		under: func(dir, except string) []string {
+			w.underArgs = append(w.underArgs, [2]string{dir, except})
 			if w.running == "old" {
 				return []string{"pid 100 " + w.oldExe}
 			}
@@ -156,6 +197,13 @@ func (w *upgradeWorld) deps() upgradeDeps {
 		},
 		now: time.Now, lockWait: 0, readyWait: 0,
 		pathEnv: func() string { return "/caller/bin:/usr/bin" },
+	}
+}
+
+// interrupt cancels the run's context when call is the one named.
+func (w *upgradeWorld) interrupt(call string) {
+	if w.cancel != nil && call == w.cancelOn {
+		w.cancel()
 	}
 }
 
@@ -191,9 +239,14 @@ func (w *upgradeWorld) command(exe string, args []string) int {
 			return 1
 		}
 		out := args[slices.Index(args, "--output")+1]
-		if err := writePrivateFile(filepath.Join(out, "manifest.json"), []byte("{}")); err != nil {
-			w.t.Fatal(err)
+		if w.backupInvalid {
+			// A set whose dump is missing.
+			if err := writePrivateFile(filepath.Join(out, "manifest.json"), []byte("{}")); err != nil {
+				w.t.Fatal(err)
+			}
+			return 0
 		}
+		writeBackupSet(w.t, out, w.schema)
 		return 0
 	case "stop":
 		// codeye stop by hand leaves the operator's stop mark (A135).
@@ -204,6 +257,9 @@ func (w *upgradeWorld) command(exe string, args []string) int {
 			return 1
 		}
 		w.running, w.pg = "", false
+		if w.stopRecoveryRequired {
+			return 1
+		}
 		return 0
 	case "start":
 		if exe == w.newExe {
@@ -243,12 +299,16 @@ func (m *upgradeWorldManager) show(_ context.Context, unit string) (unitState, e
 		}
 		return unitState{Load: "loaded", Active: "inactive"}, nil
 	}
-	return unitState{Load: "loaded", Active: w.unitActive}, nil
+	return unitState{Load: "loaded", Active: w.unitActive, Result: w.unitResult}, nil
 }
 
-func (m *upgradeWorldManager) run(_ context.Context, verb, unit string) error {
+func (m *upgradeWorldManager) run(ctx context.Context, verb, unit string) error {
 	w := (*upgradeWorld)(m)
 	w.calls = append(w.calls, "systemctl "+verb+" "+unit)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	w.interrupt("systemctl " + verb + " " + unit)
 	raw, err := os.ReadFile(filepath.Join(w.unitDir, unit))
 	if err != nil {
 		w.t.Fatalf("no unit file for %s", unit)
@@ -259,6 +319,10 @@ func (m *upgradeWorldManager) run(_ context.Context, verb, unit string) error {
 	}
 	switch verb {
 	case "stop":
+		if w.unitSticky > 0 {
+			w.unitSticky--
+			return nil
+		}
 		if w.unitActive == "active" {
 			// ExecStop with SERVICE_RESULT=success: the unit's mark.
 			_ = w.layout.MarkOperatorStop(instance.StoppedByUnit, time.Now())
@@ -267,12 +331,16 @@ func (m *upgradeWorldManager) run(_ context.Context, verb, unit string) error {
 			}
 		}
 		w.unitActive = "inactive"
+		if w.stopRecoveryRequired {
+			// ExecStop (codeye stop) exited 1: the unit ends failed.
+			w.unitActive, w.unitResult = "failed", "exit-code"
+		}
 	case "start":
 		if w.command(exe, []string{"start"}) != 0 {
-			w.unitActive = "failed"
+			w.unitActive, w.unitResult = "failed", "exit-code"
 			return errors.New("exit 1")
 		}
-		w.unitActive = "active"
+		w.unitActive, w.unitResult = "active", "success"
 	}
 	return nil
 }
@@ -327,7 +395,37 @@ func (d *upgradeWorldDB) close() {
 	}
 }
 
+// writeBackupSet writes a backup set that backup.Verify accepts: an empty
+// dump file and no artifact contents.
+func writeBackupSet(t *testing.T, dir string, migration int) {
+	t.Helper()
+	dump, list := []byte("PGDMP fake"), []byte("[]")
+	for name, data := range map[string][]byte{backup.DumpFile: dump, backup.ArtifactsFile: list} {
+		if err := writePrivateFile(filepath.Join(dir, name), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := func(name string, data []byte) backup.FileEntry {
+		sum := sha256.Sum256(data)
+		return backup.FileEntry{File: name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
+	}
+	m := backup.Manifest{Format: backup.Format, CreatedAt: time.Date(2026, 12, 10, 1, 2, 3, 0, time.UTC), Consistency: "snapshot", MigrationVersion: migration,
+		Database: entry(backup.DumpFile, dump), Artifacts: backup.ArtifactsEntry{List: entry(backup.ArtifactsFile, list)}}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateFile(filepath.Join(dir, backup.ManifestFile), raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (w *upgradeWorld) upgrade(args ...string) (int, upgradeResult, string) {
+	w.t.Helper()
+	return w.upgradeCtx(context.Background(), args...)
+}
+
+func (w *upgradeWorld) upgradeCtx(ctx context.Context, args ...string) (int, upgradeResult, string) {
 	w.t.Helper()
 	o := upgradeOptions{name: upgradeUnitName, format: "json"}
 	for i := 0; i < len(args); i++ {
@@ -348,7 +446,7 @@ func (w *upgradeWorld) upgrade(args ...string) (int, upgradeResult, string) {
 		o.config = w.cfg
 	}
 	var out, errb bytes.Buffer
-	code := runUpgrade(context.Background(), w.deps(), o, &out, &errb)
+	code := runUpgrade(ctx, w.deps(), o, &out, &errb)
 	var res upgradeResult
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		w.t.Fatalf("output is not JSON: %v\n%s", err, out.String())
@@ -642,7 +740,9 @@ func TestUpgradeWithAUnit(t *testing.T) {
 		t.Fatalf("exit %d %s %+v", code, stderr, res)
 	}
 	u := upgradeUnitName
-	want := []string{"old backup", "systemctl stop " + u + ".service", "systemctl daemon-reload", "systemctl enable " + u + ".service",
+	// The main unit is rewritten in place and keeps its enabled state: no
+	// systemctl enable of it.
+	want := []string{"old backup", "systemctl stop " + u + ".service", "systemctl daemon-reload",
 		"systemctl enable --now " + u + "-watch.timer", "systemctl start " + u + ".service"}
 	if !slices.Equal(w.calls, want) {
 		t.Errorf("calls\n%v\nwant\n%v", w.calls, want)
@@ -683,7 +783,21 @@ func TestUpgradeWithoutAUnitScrubsTheEnvironment(t *testing.T) {
 		t.Setenv(k, secret)
 	}
 	t.Setenv("HOME", filepath.Join(w.base, "home"))
+	// The proxy and CA variables a service started from the shell had are
+	// kept (TC-1169).
+	kept := map[string]string{"HTTPS_PROXY": "http://proxy.example:3128", "https_proxy": "http://proxy.example:3128", "HTTP_PROXY": "http://proxy.example:3128",
+		"http_proxy": "http://proxy.example:3128", "NO_PROXY": "localhost", "no_proxy": "localhost", "SSL_CERT_FILE": "/etc/ssl/ca.pem", "SSL_CERT_DIR": "/etc/ssl/certs"}
+	for k, v := range kept {
+		t.Setenv(k, v)
+	}
 	code, res, stderr := w.upgrade()
+	for _, env := range w.envs {
+		for k, v := range kept {
+			if !slices.Contains(env, k+"="+v) {
+				t.Errorf("%s was not kept: %v", k, env)
+			}
+		}
+	}
 	if code != upgradeDone || res.Unit != nil {
 		t.Fatalf("exit %d %s %+v", code, stderr, res.Steps)
 	}
@@ -1024,7 +1138,7 @@ func TestUpgradeReadsUnitsOfEarlierReleases(t *testing.T) {
 func TestUpgradeUnitStepFailures(t *testing.T) {
 	w := newUpgradeWorld(t, true)
 	before, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
-	w.systemctlFails = "enable " + upgradeUnitName + ".service"
+	w.systemctlFails = "daemon-reload"
 	code, res, _ := w.upgrade()
 	if code != upgradeFailedAfter || res.State != serviceRunningOld || stepOf(res, "units").Result != stepFailed || slices.Contains(w.calls, "new start") {
 		t.Fatalf("unit write: exit %d state %s calls %v %+v", code, res.State, w.calls, res.Steps)
@@ -1063,5 +1177,433 @@ func TestUpgradeOverThePreviousDirectory(t *testing.T) {
 	}
 	if !strings.Contains(stepOf(res, "service").Detail, "unpacked over the previous one") {
 		t.Errorf("service: %s", stepOf(res, "service").Detail)
+	}
+}
+
+// TC-1166: an interrupt before the first stop ends the upgrade with nothing
+// changed in the service (exit 4, the record only "prepared"), and the next
+// run starts over with new checks and a new backup; an interrupt after the
+// first stop does not cancel the switch: it is finished and checked, and the
+// command says so once on stderr.
+func TestUpgradeInterrupt(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.cancel, w.cancelOn = cancel, "old backup"
+	code, res, _ := w.upgradeCtx(ctx)
+	if code != upgradeFailedBefore || res.State != serviceUnchanged || w.running != "old" || w.unitActive != "active" {
+		t.Fatalf("interrupt during the backup: exit %d state %s %+v", code, res.State, res.Steps)
+	}
+	if s := stepOf(res, "stop"); s.Result != stepFailed || !strings.Contains(s.Detail, "nothing was changed") {
+		t.Errorf("stop: %+v", s)
+	}
+	if !slices.Equal(w.calls, []string{"old backup"}) {
+		t.Errorf("calls %v", w.calls)
+	}
+	if r := w.record(); r.Phase != phasePrepared {
+		t.Errorf("phase %s", r.Phase)
+	}
+	// The prepared record is not continued: new checks and a new backup.
+	w.cancel, w.calls = nil, nil
+	code, res, _ = w.upgrade()
+	if code != upgradeDone || res.Resumed || !slices.Contains(w.calls, "old backup") {
+		t.Fatalf("after a prepared record: exit %d resumed %v calls %v", code, res.Resumed, w.calls)
+	}
+	if s := stepOf(res, "record"); s.Result != stepSkipped || !strings.Contains(s.Detail, "starts over") {
+		t.Errorf("record: %+v", s)
+	}
+	// After the first stop: with and without a unit.
+	for _, unit := range []bool{true, false} {
+		w := newUpgradeWorld(t, unit)
+		ctx, cancel := context.WithCancel(context.Background())
+		w.cancel, w.cancelOn = cancel, "old stop"
+		if unit {
+			w.cancelOn = "systemctl stop " + upgradeUnitName + ".service"
+		}
+		code, res, stderr := w.upgradeCtx(ctx)
+		cancel()
+		if code != upgradeDone || res.State != serviceRunningNew || w.running != "new" {
+			t.Fatalf("unit %v: interrupt after the stop: exit %d state %s %+v", unit, code, res.State, res.Steps)
+		}
+		if strings.Count(stderr, "past the point of stopping") != 1 {
+			t.Errorf("unit %v: stderr %q", unit, stderr)
+		}
+		if r := w.record(); r.Phase != phaseFinished {
+			t.Errorf("unit %v: phase %s", unit, r.Phase)
+		}
+	}
+}
+
+// TC-1166: codeye status reports an upgrade that touched the service and
+// reached no end (phase and time, text and JSON) as the issue
+// upgrade_unfinished; a prepared or finished one is no issue.
+func TestStatusShowsUnfinishedUpgrade(t *testing.T) {
+	w := newUpgradeWorld(t, false)
+	t.Setenv("CODEYE_DATABASE_URL", "")
+	at := time.Date(2026, 12, 10, 4, 5, 6, 0, time.UTC)
+	for _, phase := range []string{phaseSwitching, phaseStarted, phaseLeftStopped, phasePrepared, phaseFinished, phaseRestored} {
+		rec := upgradeRecord{SchemaVersion: "0.1", StartedAt: at, UpdatedAt: at, Phase: phase, Backup: "/b/set",
+			From: upgradeRelease{Executable: w.oldExe}, To: upgradeRelease{Executable: w.newExe}}
+		raw, _ := json.Marshal(rec)
+		if err := w.layout.WriteRunFile(upgradeRecordFile, raw); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		run(context.Background(), []string{"status", "--config", w.cfg, "--format", "json"}, &out, &errb)
+		var rep struct {
+			Issues  []string
+			Upgrade *upgradeStatus `json:"upgrade"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		unfinished := upgradeUnfinished(phase)
+		if slices.Contains(rep.Issues, "upgrade_unfinished") != unfinished || (rep.Upgrade != nil) != unfinished {
+			t.Errorf("phase %s: issues %v upgrade %+v", phase, rep.Issues, rep.Upgrade)
+		}
+		if unfinished && (rep.Upgrade.Phase != phase || !rep.Upgrade.UpdatedAt.Equal(at) || rep.Upgrade.To != w.newExe || rep.Upgrade.Backup != "/b/set") {
+			t.Errorf("phase %s: %+v", phase, rep.Upgrade)
+		}
+		out.Reset()
+		run(context.Background(), []string{"status", "--config", w.cfg}, &out, &errb)
+		if has := strings.Contains(out.String(), "upgrade WARNING: the upgrade from "+w.oldExe+" to "+w.newExe+" stopped in phase "+phase); has != unfinished {
+			t.Errorf("phase %s text:\n%s", phase, out.String())
+		}
+	}
+	if !upgradeUnfinished(phaseSwitching) || upgradeUnfinished(phasePrepared) {
+		t.Error("the phases that count as unfinished")
+	}
+}
+
+// TC-1167: a stop that leaves the previous release running puts it back
+// under the operator's care: its own start (the unit, or its codeye start)
+// clears the stop mark its codeye stop left, the unit is active again, and
+// the result is checked.
+func TestUpgradeFailedStopProtectsThePrevious(t *testing.T) {
+	for _, unit := range []bool{true, false} {
+		w := newUpgradeWorld(t, unit)
+		w.stopLeavesRunning = true
+		code, res, _ := w.upgrade()
+		if code != upgradeFailedAfter || res.State != serviceRunningOld || w.running != "old" {
+			t.Fatalf("unit %v: exit %d state %s %+v", unit, code, res.State, res.Steps)
+		}
+		if log, _ := w.layout.ReadServiceRecovery(); log.OperatorStop != nil {
+			t.Errorf("unit %v: the stop mark stayed: the watch would not restart the previous release", unit)
+		}
+		if unit && w.unitActive != "active" {
+			t.Errorf("the unit is %s", w.unitActive)
+		}
+		if s := stepOf(res, "rollback"); s.Result != stepDone || !strings.Contains(s.Detail, "looked after again") {
+			t.Errorf("unit %v: rollback %+v", unit, s)
+		}
+		if want := "old start"; !unit && !slices.Contains(w.calls, want) {
+			t.Errorf("calls %v", w.calls)
+		}
+	}
+	// The previous release's start does not clear the mark (it fails): said
+	// so, not reported as done.
+	w := newUpgradeWorld(t, true)
+	w.stopLeavesRunning, w.oldStartFails = true, true
+	if err := writeServiceUnitFiles(w.unitDir, w.oldExe, w.cfg, "/usr/local/bin:/usr/bin:/bin", upgradeUnitName, time.Minute, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	code, res, _ := w.upgrade()
+	if s := stepOf(res, "rollback"); code != upgradeFailedAfter || s.Result != stepFailed || !strings.Contains(s.Detail, "stop mark remains") || !strings.Contains(s.Detail, "is failed") {
+		t.Errorf("start failed: exit %d %+v", code, s)
+	}
+}
+
+// TC-1167: a stop that stopped everything but did not end cleanly (codeye
+// stop exit 1 with recovery_required, the unit failed by its ExecStop, or the
+// unit still active after two stops) does not start this release over it:
+// exit 5, the service stopped, the record left_stopped and the way on named.
+// One extra stop of a unit that stayed active is enough when it then stops.
+func TestUpgradeStopProblems(t *testing.T) {
+	for _, unit := range []bool{false, true} {
+		w := newUpgradeWorld(t, unit)
+		w.stopRecoveryRequired = true
+		code, res, _ := w.upgrade()
+		if code != upgradeFailedAfter || res.State != serviceStopped || slices.Contains(w.calls, "new start") || slices.Contains(w.calls, "systemctl start "+upgradeUnitName+".service") {
+			t.Fatalf("unit %v: exit %d state %s calls %v %+v", unit, code, res.State, w.calls, res.Steps)
+		}
+		want := "recovery_required"
+		if unit {
+			want = "ended failed (result exit-code)"
+		}
+		if s := stepOf(res, "stop"); s.Result != stepFailed || !strings.Contains(s.Detail, want) || !strings.Contains(s.Detail, "this release was not started") {
+			t.Errorf("unit %v: stop %+v", unit, s)
+		}
+		if r := w.record(); r.Phase != phaseLeftStopped {
+			t.Errorf("unit %v: phase %s", unit, r.Phase)
+		}
+		if next := strings.Join(res.Next, "\n"); !strings.Contains(next, "run recover") || !strings.Contains(next, "upgrade again") {
+			t.Errorf("unit %v: next %s", unit, next)
+		}
+		// After the recovery the next run continues from the record.
+		w.stopRecoveryRequired, w.calls = false, nil
+		if code, res, _ := w.upgrade(); code != upgradeDone || !res.Resumed || res.State != serviceRunningNew {
+			t.Errorf("unit %v: rerun exit %d %+v", unit, code, res.Steps)
+		}
+	}
+	stops := func(calls []string) int {
+		n := 0
+		for _, c := range calls {
+			if c == "systemctl stop "+upgradeUnitName+".service" {
+				n++
+			}
+		}
+		return n
+	}
+	w := newUpgradeWorld(t, true)
+	w.unitSticky = 1
+	if code, _, _ := w.upgrade(); code != upgradeDone || stops(w.calls) != 2 {
+		t.Errorf("active once more: exit %d calls %v", code, w.calls)
+	}
+	w = newUpgradeWorld(t, true)
+	w.unitSticky = 2
+	code, res, _ := w.upgrade()
+	if s := stepOf(res, "stop"); code != upgradeFailedAfter || !strings.Contains(s.Detail, "still active after systemctl --user stop") || slices.Contains(w.calls, "systemctl start "+upgradeUnitName+".service") {
+		t.Errorf("still active: exit %d %+v calls %v", code, s, w.calls)
+	}
+}
+
+// TC-1168: a backup whose command exits 0 but whose set does not verify
+// (the check codeye restore makes) stops the upgrade before anything is
+// stopped: exit 4, no record.
+func TestUpgradeVerifiesTheBackup(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.backupInvalid = true
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedBefore || w.running != "old" || !slices.Equal(w.calls, []string{"old backup"}) {
+		t.Fatalf("exit %d calls %v %+v", code, w.calls, res.Steps)
+	}
+	if s := stepOf(res, "backup"); s.Result != stepFailed || !strings.Contains(s.Detail, "exited 0 but the set") || !strings.Contains(s.Detail, "does not verify") {
+		t.Errorf("backup: %+v", s)
+	}
+	if _, err := os.Stat(filepath.Join(w.layout.RunDir(), upgradeRecordFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a record was written")
+	}
+	// A good set: the step names its time from the manifest.
+	w = newUpgradeWorld(t, true)
+	if code, res, _ := w.upgrade(); code != upgradeDone || !strings.Contains(stepOf(res, "backup").Detail, "at 2026-12-10T01:02:03Z, verified") {
+		t.Errorf("good set: exit %d %+v", code, stepOf(res, "backup"))
+	}
+	if r := w.record(); !r.BackupAt.Equal(time.Date(2026, 12, 10, 1, 2, 3, 0, time.UTC)) {
+		t.Errorf("record backup_at %v", r.BackupAt)
+	}
+}
+
+// TC-1168: a record another release's upgrade left with the service stopped
+// (left_stopped) is continued by a later release, without a new backup, when
+// it reads the schema; a schema newer than it knows stops it with nothing
+// changed. A resumed run says how old the record and the backup are.
+func TestUpgradeContinuesAnotherReleasesRecord(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.schema = 23
+	w.newStartMigrates, w.newStartFails = true, true
+	if code, _, _ := w.upgrade(); code != upgradeFailedAfter || w.record().Phase != phaseLeftStopped {
+		t.Fatal("setup")
+	}
+	failed := w.newExe
+	// The operator unpacks the next release and runs its upgrade.
+	w.newExe = writeExe(t, filepath.Join(w.base, "releases", "next"))
+	w.newBuild = "0.3.0+next"
+	w.newStartFails = false
+	// A schema newer than the next release knows: refused, nothing touched.
+	w.schema, w.calls = 25, nil
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedBefore || len(w.calls) != 0 || !strings.Contains(stepOf(res, "database").Detail, "the schema is newer") {
+		t.Fatalf("newer schema: exit %d calls %v %+v", code, w.calls, res.Steps)
+	}
+	if r := w.record(); r.Phase != phaseLeftStopped || r.To.Executable != failed {
+		t.Errorf("the record changed: %+v", r)
+	}
+	w.schema = 24
+	code, res, _ = w.upgrade()
+	if code != upgradeDone || !res.Resumed || res.State != serviceRunningNew || w.running != "new" {
+		t.Fatalf("continued: exit %d %+v", code, res.Steps)
+	}
+	if slices.Contains(w.calls, "old backup") || slices.Contains(w.calls, "new backup") {
+		t.Errorf("a second backup: %v", w.calls)
+	}
+	var record []string
+	for _, s := range res.Steps {
+		if s.Name == "record" {
+			record = append(record, s.Detail)
+		}
+	}
+	joined := strings.Join(record, "\n")
+	if !strings.Contains(joined, "this release continues it") || !strings.Contains(joined, " ago, phase left_stopped since ") || !strings.Contains(joined, "was made at 2026-12-10T01:02:03Z") {
+		t.Errorf("record steps:\n%s", joined)
+	}
+	if r := w.record(); r.Phase != phaseFinished || r.To.Executable != w.newExe || r.Build != w.newBuild {
+		t.Errorf("record: %+v", r)
+	}
+	if exe := unitExecutable(readFile(t, filepath.Join(w.unitDir, upgradeUnitName+".service"))); exe != w.newExe {
+		t.Errorf("the unit runs %s", exe)
+	}
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// TC-1169: an install whose watch timer the operator turned off keeps it off
+// (no systemctl enable of the timer or of the main unit), the check after the
+// switch accepts it and says so; the main unit is never enabled by the
+// upgrade.
+func TestUpgradeKeepsTheUnitStates(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	if err := writeServiceUnitFiles(w.unitDir, w.oldExe, w.cfg, "/usr/local/bin:/usr/bin:/bin", upgradeUnitName, time.Minute, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	w.timerActive = false
+	code, res, _ := w.upgrade()
+	if code != upgradeDone || w.timerActive {
+		t.Fatalf("exit %d timer %v %+v", code, w.timerActive, res.Steps)
+	}
+	for _, c := range w.calls {
+		if strings.HasPrefix(c, "systemctl enable") {
+			t.Errorf("enabled: %v", w.calls)
+		}
+	}
+	if s := stepOf(res, "watch_timer"); s.Result != stepPassed || !strings.Contains(s.Detail, "as it was before the upgrade") {
+		t.Errorf("watch_timer: %+v", s)
+	}
+	if s := stepOf(res, "units"); !strings.Contains(s.Detail, "kept as it was (inactive)") || !strings.Contains(s.Detail, "enabled state left as it was") {
+		t.Errorf("units: %+v", s)
+	}
+	if r := w.record(); r.WatchTimerBefore != "inactive" {
+		t.Errorf("record: %q", r.WatchTimerBefore)
+	}
+	// An active timer stays active without a new enable.
+	w = newUpgradeWorld(t, true)
+	if err := writeServiceUnitFiles(w.unitDir, w.oldExe, w.cfg, "/usr/local/bin:/usr/bin:/bin", upgradeUnitName, time.Minute, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	w.timerActive = true
+	if code, res, _ := w.upgrade(); code != upgradeDone || res.Unit.WatchTimer != "active" || slices.Contains(w.calls, "systemctl enable --now "+upgradeUnitName+"-watch.timer") {
+		t.Errorf("active timer: exit %d calls %v", code, w.calls)
+	}
+}
+
+// TC-1169: the schema cannot be read after a failed start: the previous
+// release is not started, and the output names the command to try first and
+// what its refusal means.
+func TestUpgradeRollbackWithAnUnreadableSchema(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.schema = 23
+	w.newStartFails = true
+	w.during = func(verb string) {
+		if verb == "start" {
+			w.dbFails = true
+		}
+	}
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedAfter || res.State != serviceStopped || slices.Contains(w.calls, "old start") {
+		t.Fatalf("exit %d state %s calls %v", code, res.State, w.calls)
+	}
+	if s := stepOf(res, "rollback"); !strings.Contains(s.Detail, "the schema could not be read") {
+		t.Errorf("rollback: %+v", s)
+	}
+	if next := strings.Join(res.Next, "\n"); !strings.Contains(next, "try the previous release first: systemctl --user start "+upgradeUnitName) || !strings.Contains(next, "database schema is newer") {
+		t.Errorf("next: %s", next)
+	}
+}
+
+// TC-1169: a release unpacked inside the previous release's directory is not
+// counted as the previous release in the check after the switch.
+func TestUpgradeNewReleaseInsideThePrevious(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.newExe = writeExe(t, filepath.Join(filepath.Dir(w.oldExe), "next"))
+	if code, res, _ := w.upgrade(); code != upgradeDone || stepOf(res, "old_release").Result != stepPassed {
+		t.Fatalf("exit %d %+v", code, res.Steps)
+	}
+	if len(w.underArgs) != 1 || w.underArgs[0] != [2]string{filepath.Dir(w.oldExe), filepath.Dir(w.newExe)} {
+		t.Errorf("under %v", w.underArgs)
+	}
+	// processesUnder leaves out what lies inside except.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^$")
+	cmd.Stdin = nil
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	dir := filepath.Dir(exe)
+	if got := processesUnder(filepath.Dir(dir), ""); len(got) == 0 {
+		t.Skip("cannot read /proc here")
+	}
+	if got := processesUnder(filepath.Dir(dir), dir); len(got) != 0 && slices.ContainsFunc(got, func(s string) bool { return strings.HasSuffix(s, " "+exe) }) {
+		t.Errorf("listed a process inside except: %v", got)
+	}
+}
+
+// TC-1169: the wait for a running service watch ends when the upgrade is
+// interrupted, not only after the wait.
+func TestUpgradeWatchLockWaitEndsOnInterrupt(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	release, err := w.layout.WatchLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	deps := w.deps()
+	deps.lockWait = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	start := time.Now()
+	var out, errb bytes.Buffer
+	code := runUpgrade(ctx, deps, upgradeOptions{name: upgradeUnitName, format: "json"}, &out, &errb)
+	if time.Since(start) > 10*time.Second || code != upgradeFailedBefore || len(w.calls) != 0 {
+		t.Fatalf("exit %d after %v calls %v\n%s", code, time.Since(start), w.calls, out.String())
+	}
+	if !strings.Contains(out.String(), "interrupted while waiting for the service watch") {
+		t.Errorf("%s", out.String())
+	}
+}
+
+// TC-1169: the managed PostgreSQL counts as stopped only when that is
+// certain: no postmaster.pid, or no process (or another program) with its
+// pid. A pid file that cannot be read counts as running.
+func TestPostmasterAlive(t *testing.T) {
+	dir := t.TempDir()
+	if postmasterAlive(dir) {
+		t.Error("no pid file")
+	}
+	pidFile := filepath.Join(dir, "postmaster.pid")
+	write := func(s string) {
+		if err := os.WriteFile(pidFile, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("garbage\n")
+	if !postmasterAlive(dir) {
+		t.Error("an unreadable pid counts as running")
+	}
+	write("2147483646\n/data\n")
+	if postmasterAlive(dir) {
+		t.Error("no such process")
+	}
+	write(strconv.Itoa(os.Getpid()) + "\n/data\n")
+	if postmasterAlive(dir) {
+		t.Error("the pid is another program's")
+	}
+	if err := os.Remove(pidFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(pidFile, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !postmasterAlive(dir) {
+		t.Error("a pid file that cannot be read counts as running")
 	}
 }

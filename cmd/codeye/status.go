@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +62,10 @@ type statusReport struct {
 	// automatic recoveries, the operator's stop mark and whether the watch
 	// gave up.
 	SelfRecovery *httpapi.SelfRecoveryView `json:"self_recovery"`
+	// Upgrade is an unfinished codeye upgrade (its record in
+	// run/upgrade.json touched the service and reached no end); absent
+	// otherwise.
+	Upgrade *upgradeStatus `json:"upgrade,omitempty"`
 	// Retention is the configured retention and the latest controller and
 	// node sweeps with the project deletions in progress or failed (absent
 	// without the database).
@@ -182,6 +188,10 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if issue := tlsIssue(rep.TLS); issue != "" {
 		rep.Issues = append(rep.Issues, issue)
 	}
+	if up := unfinishedUpgrade(layout); up != nil {
+		rep.Upgrade = up
+		rep.Issues = append(rep.Issues, "upgrade_unfinished")
+	}
 	sr := httpapi.SelfRecoveryOf(layout.Root)
 	rep.SelfRecovery = &sr
 	rep.Issues = append(rep.Issues, recoveryIssues(sr, healthy && len(state.Issues) == 0)...)
@@ -255,6 +265,10 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		if rep.SelfRecovery != nil {
 			writeSelfRecoveryText(out, *rep.SelfRecovery)
+		}
+		if up := rep.Upgrade; up != nil {
+			fmt.Fprintf(out, "upgrade WARNING: the upgrade from %s to %s stopped in phase %s at %s; run %s upgrade again to finish it (backup %s)\n",
+				up.From, up.To, up.Phase, up.UpdatedAt.Local().Format(time.RFC3339), up.To, up.Backup)
 		}
 		for _, g := range rep.GitHub {
 			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
@@ -410,4 +424,32 @@ func writeSelfRecoveryText(out io.Writer, log httpapi.SelfRecoveryView) {
 		}
 		fmt.Fprintln(out, line)
 	}
+}
+
+// upgradeStatus is the unfinished upgrade codeye status reports.
+type upgradeStatus struct {
+	Phase     string    `json:"phase"`
+	UpdatedAt time.Time `json:"updated_at"`
+	From      string    `json:"from"`
+	To        string    `json:"to"`
+	Backup    string    `json:"backup_set"`
+}
+
+// unfinishedUpgrade reads run/upgrade.json: an upgrade that touched the
+// service and reached no end (it was interrupted, or it failed and left the
+// service as its output said), nil otherwise.
+func unfinishedUpgrade(layout instance.Layout) *upgradeStatus {
+	raw, err := os.ReadFile(filepath.Join(layout.RunDir(), upgradeRecordFile))
+	if err != nil {
+		return nil
+	}
+	var r upgradeRecord
+	if json.Unmarshal(raw, &r) != nil || !upgradeUnfinished(r.Phase) {
+		return nil
+	}
+	at := r.UpdatedAt
+	if at.IsZero() {
+		at = r.StartedAt
+	}
+	return &upgradeStatus{Phase: r.Phase, UpdatedAt: at, From: r.From.Executable, To: r.To.Executable, Backup: r.Backup}
 }
