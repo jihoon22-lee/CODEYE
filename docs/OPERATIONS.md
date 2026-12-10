@@ -971,6 +971,7 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit을 둔다.
 - `start`를 쓰는 것은 로그인 링크가 journal에 남지 않게 하기 위해서다. 링크는 `codeye open`으로 새로 받는다.
 - 로그아웃 뒤에도 유지하려면 `loginctl enable-linger <사용자>`가 필요하다. CODEYE는 이것을 바꾸지 않는다.
 - WSL2(사용자 systemd, `XDG_RUNTIME_DIR=/run/user/1000`)에서 install → start(`running`) → stop(`stopped`, PostgreSQL 정지) → uninstall을 임시 이름과 설정으로 확인했다. 재부팅·로그아웃 뒤 유지는 시험하지 않았다.
+- 머신의 메모리가 바닥나 커널이 이 unit의 프로세스 하나를 죽이면 systemd가 unit 전체를 멈추고 `failed`(`Result: oom-kill`)로 둔다. unit은 다시 시작하지 않으므로 서비스는 누가 `systemctl --user start <name>`을 할 때까지 내려가 있다(`systemctl --user status <name>`과 `journalctl --user -u <name>`에 이유가 남는다). 다시 시작하면 PostgreSQL이 스스로 복구하고 `start`가 남은 controller·에이전트 기록을 지운 뒤 띄운다. 다른 프로그램이 메모리를 다 쓴 WSL2 머신에서 이 순서를 확인했다(진행 중인 실행이 없을 때).
 
 ## 배포 전 점검
 
