@@ -155,26 +155,26 @@ type upgradeResult struct {
 // upgradeRecord is <state_dir>/run/upgrade.json: what a second run needs
 // once the unit no longer names the previous executable.
 type upgradeRecord struct {
-	SchemaVersion string           `json:"schema_version"`
-	StartedAt     time.Time        `json:"started_at"`
-	UpdatedAt     time.Time        `json:"updated_at"`
-	Phase         string           `json:"phase"`
-	Config        string           `json:"config"`
-	Unit          string           `json:"unit,omitempty"`
-	UnitPath      string           `json:"unit_path,omitempty"`
-	UnitFiles     []string         `json:"unit_files"`
-	From          upgradeRelease   `json:"from"`
-	To            upgradeRelease   `json:"to"`
-	Build         string           `json:"build"`
-	Dir           string           `json:"dir"`
-	Backup        string           `json:"backup_set"`
-	BackupWith    string           `json:"backup_made_with"`
-	BackupAt      time.Time        `json:"backup_at"`
+	SchemaVersion string         `json:"schema_version"`
+	StartedAt     time.Time      `json:"started_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+	Phase         string         `json:"phase"`
+	Config        string         `json:"config"`
+	Unit          string         `json:"unit,omitempty"`
+	UnitPath      string         `json:"unit_path,omitempty"`
+	UnitFiles     []string       `json:"unit_files"`
+	From          upgradeRelease `json:"from"`
+	To            upgradeRelease `json:"to"`
+	Build         string         `json:"build"`
+	Dir           string         `json:"dir"`
+	Backup        string         `json:"backup_set"`
+	BackupWith    string         `json:"backup_made_with"`
+	BackupAt      time.Time      `json:"backup_at"`
 	// WatchTimerBefore is the watch timer's ActiveState before the upgrade
 	// ("" when the install had no watch timer).
-	WatchTimerBefore string `json:"watch_timer_before,omitempty"`
-	SchemaBefore  int              `json:"schema_before"`
-	RowsBefore    map[string]int64 `json:"rows_before"`
+	WatchTimerBefore string           `json:"watch_timer_before,omitempty"`
+	SchemaBefore     int              `json:"schema_before"`
+	RowsBefore       map[string]int64 `json:"rows_before"`
 }
 
 // upgradeProcs is what runs of the service.
