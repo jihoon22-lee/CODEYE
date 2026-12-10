@@ -1563,7 +1563,7 @@ func TestUpgradeWatchLockWaitEndsOnInterrupt(t *testing.T) {
 	start := time.Now()
 	var out, errb bytes.Buffer
 	code := runUpgrade(ctx, deps, upgradeOptions{name: upgradeUnitName, format: "json"}, &out, &errb)
-	if time.Since(start) > 10*time.Second || code != upgradeFailedBefore || len(w.calls) != 0 {
+	if time.Since(start) > 900*time.Millisecond || code != upgradeFailedBefore || len(w.calls) != 0 {
 		t.Fatalf("exit %d after %v calls %v\n%s", code, time.Since(start), w.calls, out.String())
 	}
 	if !strings.Contains(out.String(), "interrupted while waiting for the service watch") {
