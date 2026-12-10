@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/backup"
@@ -318,8 +319,13 @@ type upgrader struct {
 	// log is <upgrade dir>/logs/upgrade.log once the directory exists: the
 	// steps stay readable when the terminal went away.
 	log io.WriteCloser
-	// stopNotice ends the interrupt notice of the committed switch.
+	// stopNotice ends the interrupt notice of the committed switch;
+	// noticeDone is closed once a started notice has been written.
 	stopNotice func() bool
+	noticeDone chan struct{}
+	// errMu orders the writes to stderr: the interrupt notice is written
+	// from its own goroutine.
+	errMu sync.Mutex
 	// timerBefore: the watch timer's ActiveState before ("" without one).
 	timerBefore string
 	// recordFailed: a write of the record failed after the switch began.
@@ -337,8 +343,9 @@ func runUpgrade(ctx context.Context, d upgradeDeps, o upgradeOptions, out, stder
 		d.hangup()
 	}
 	u.run(ctx)
-	if u.stopNotice != nil {
-		u.stopNotice()
+	if u.stopNotice != nil && !u.stopNotice() {
+		// The notice had begun: it is written before the command returns.
+		<-u.noticeDone
 	}
 	if u.release != nil {
 		u.release()
@@ -361,6 +368,13 @@ func runUpgrade(ctx context.Context, d upgradeDeps, o upgradeOptions, out, stder
 		return upgradeFailedAfter
 	}
 	return upgradeFailedBefore
+}
+
+// warn writes one line to stderr.
+func (u *upgrader) warn(line string) {
+	u.errMu.Lock()
+	defer u.errMu.Unlock()
+	fmt.Fprintln(u.stderr, line)
 }
 
 func (u *upgrader) step(name, result, detail string) {
@@ -935,8 +949,10 @@ func (u *upgrader) schemaNotNewer(ctx context.Context) bool {
 // finished whatever arrives, so it runs on a context an interrupt does not
 // cancel, and an interrupt is answered once on stderr.
 func (u *upgrader) commit(ctx context.Context) context.Context {
+	u.noticeDone = make(chan struct{})
 	u.stopNotice = context.AfterFunc(ctx, func() {
-		fmt.Fprintln(u.stderr, "codeye upgrade: interrupt received; the switch is past the point of stopping and is finished and checked first")
+		defer close(u.noticeDone)
+		u.warn("codeye upgrade: interrupt received; the switch is past the point of stopping and is finished and checked first")
 	})
 	return context.WithoutCancel(ctx)
 }
@@ -1381,7 +1397,7 @@ func (u *upgrader) recordPhase(phase string) {
 		return
 	}
 	if err := u.writeRecord(phase); err != nil {
-		fmt.Fprintln(u.stderr, "cannot write the upgrade record:", err)
+		u.warn("cannot write the upgrade record: " + err.Error())
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -469,14 +470,36 @@ func (w *upgradeWorld) upgradeCtx(ctx context.Context, args ...string) (int, upg
 		// this test's).
 		o.config = w.cfg
 	}
-	var out, errb bytes.Buffer
-	code := runUpgrade(ctx, w.deps(), o, &out, &errb)
+	var out bytes.Buffer
+	errb := &slowWriter{}
+	code := runUpgrade(ctx, w.deps(), o, &out, errb)
 	var res upgradeResult
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		w.t.Fatalf("output is not JSON: %v\n%s", err, out.String())
 	}
 	checkUpgradeSchema(w.t, out.Bytes())
 	return code, res, errb.String()
+}
+
+// slowWriter is a stderr that takes its time with each write, so a line
+// written from another goroutine after the command returned is missed (and
+// the race detector sees an unsynchronised one).
+type slowWriter struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *slowWriter) Write(p []byte) (int, error) {
+	time.Sleep(50 * time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+func (s *slowWriter) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
 }
 
 // checkUpgradeSchema compares the output with schemas/upgrade.schema.json
